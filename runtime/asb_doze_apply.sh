@@ -1,0 +1,447 @@
+#!/system/bin/sh
+# asb_doze_apply.sh - how quickly Android puts the phone into deep sleep when it is idle.
+#
+# WHY THIS ONE
+#
+# The full-day capture from an OP15 showed the idle phase sitting at 45.5% CPU-awake over
+# 116 minutes, against the report's own target of under 5%. The wakelock ranking named only
+# ordinary Android and GMS components - nothing the module could switch off. What CAN be
+# moved is when the framework stops letting them run at all, and that is Doze.
+#
+# Doze is Android's own mechanism, so this is not a workaround: it just stops waiting so
+# long before using it. Stock waits 30 minutes of screen-off before even entering INACTIVE,
+# which on a phone picked up every few minutes is 30 minutes that never elapse.
+#
+#   doze_level = stock | moderate | aggressive
+#
+#   stock       the key is deleted and Android's own timings apply. Nothing is changed.
+#   moderate    idle begins after 5 minutes instead of 30. The change most people want.
+#   aggressive  2 minutes, and the sensing and locating windows are shortened too.
+#
+# THE COST, PLAINLY
+#
+# In Doze the system batches background work and holds most network access until the next
+# maintenance window. That is exactly where the saving comes from, and it is also why chat
+# messages can arrive late. Apps using high-priority FCM still break through - that is the
+# path Android guarantees - but an app that polls on its own will be delayed. If messages
+# arriving on time matters more than standby drain, stock is the right answer.
+#
+# Everything is one Settings.Global key, so leaving is deleting it: no residue.
+
+MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
+CONF="$MODDIR/config/governor.conf"
+_DZ_DIR="${ASB_DOZE_STATE_DIR:-/data/adb/asb}"
+
+[ -f "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
+
+_cfg() {
+  grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r'
+}
+
+_lvl="$(_cfg doze_level)"
+case "$_lvl" in stock|moderate|aggressive|night) : ;; *) _lvl=stock ;; esac
+
+_doze_rule_protected() {
+  case "$1" in
+    *authenticator*|*.auth.*|*.otp.*|*twofactor*|*two_factor*|\
+    com.azure.authenticator|com.google.android.apps.authenticator*|\
+    com.duosecurity.duomobile|org.fedorahosted.freeotp|com.authy.authy|\
+    com.beemdevelopment.aegis|com.yubico.yubioath|com.symantec.mobile.idsafe|\
+    *.mfa.*|*passkey*|\
+    com.android.bluetooth|com.google.android.bluetooth|*.bluetooth.*|\
+    *bluetoothmidiservice*|com.android.server.telecom|\
+    *wearable*|*.wear.*|*.wearos.*|*watch*plugin*|*galaxywatch*|*.watch.*|\
+    *fitbit*|*garmin*|*amazfit*|*zepp*|*huami*|*huawei.health*|*heytap.health*|\
+    *oplus.health*|*xiaomi.wearable*|*mi.health*|*polar.*|*suunto*|*withings*|\
+    *truecaller*|*callerid*|*callblock*|*whoscall*|*getcontact*|com.webascender.callerid)
+      return 0 ;;
+  esac
+  return 1
+}
+
+_doze_list_file() {
+  [ -f "$_DZ_DIR/doze_whitelist_$1" ] || return 0
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in *[!A-Za-z0-9_.]*|'') continue ;; esac
+    echo "$2 $_l"
+  done < "$_DZ_DIR/doze_whitelist_$1"
+}
+
+_doze_night_window() {
+  _nw="$_DZ_DIR/night_window.conf"
+  _min_s="$(_cfg night_quiet_auto_min_samples)"; case "$_min_s" in ''|*[!0-9]*) _min_s=3 ;; esac
+  _auto="$(_cfg night_quiet_auto)"
+  _s_min=""; _e_min=""
+  if [ "$_auto" = "1" ] && [ -f "$_nw" ]; then
+    _sm="$(grep -E '^sleep_min=' "$_nw" 2>/dev/null | head -1 | sed 's/.*=//')"
+    _wm="$(grep -E '^wake_min='  "$_nw" 2>/dev/null | head -1 | sed 's/.*=//')"
+    _ns="$(grep -E '^samples='   "$_nw" 2>/dev/null | head -1 | sed 's/.*=//')"
+    case "$_sm$_wm$_ns" in *[!0-9]*|'') : ;; *)
+      if [ "$_ns" -ge "$_min_s" ] 2>/dev/null; then
+        _s_min=$(( (_sm + 15) % 1440 ))
+        _e_min=$(( (_wm - 20 + 1440) % 1440 ))
+      fi ;;
+    esac
+  fi
+  if [ -z "$_s_min" ]; then
+    _nq_s="$(_cfg night_quiet_hour_start)"; _nq_e="$(_cfg night_quiet_hour_end)"
+    case "$_nq_s" in ''|*[!0-9]*) _nq_s=23 ;; esac
+    case "$_nq_e" in ''|*[!0-9]*) _nq_e=6  ;; esac
+    _s_min=$(( _nq_s * 60 )); _e_min=$(( _nq_e * 60 ))
+  fi
+  _now_min="$(date +%H:%M 2>/dev/null | awk -F: '{print ($1*60)+$2}')"
+  case "$_now_min" in ''|*[!0-9]*) _now_min=720 ;; esac
+  _in_night=0
+  if [ "$_s_min" -gt "$_e_min" ] 2>/dev/null; then
+    { [ "$_now_min" -ge "$_s_min" ] || [ "$_now_min" -lt "$_e_min" ]; } 2>/dev/null && _in_night=1
+  else
+    { [ "$_now_min" -ge "$_s_min" ] && [ "$_now_min" -lt "$_e_min" ]; } 2>/dev/null && _in_night=1
+  fi
+}
+
+if [ "${1:-}" = list ]; then
+  _tr=0
+  case "$(_cfg doze_trim_whitelist)" in
+    1|on|true) case "$_lvl" in aggressive|night) _tr=1 ;; esac ;;
+  esac
+  echo "trim=$_tr"
+  echo "level=$_lvl"
+  if [ "$_lvl" = night ]; then
+    _doze_night_window
+    echo "window=$_in_night"
+    printf 'night=%02d:%02d-%02d:%02d\n' $((_s_min / 60)) $((_s_min % 60)) $((_e_min / 60)) $((_e_min % 60))
+  fi
+  for _p in $(pm list packages -3 2>/dev/null | sed 's/^package://'); do
+    case "$_p" in *[!A-Za-z0-9_.]*|'') continue ;; esac
+    if _doze_rule_protected "$_p"; then echo "A $_p p"; else echo "A $_p -"; fi
+  done
+  for _p in $(dumpsys deviceidle whitelist 2>/dev/null | grep -E '^user,' | cut -d, -f2); do
+    case "$_p" in *[!A-Za-z0-9_.]*|'') continue ;; esac
+    echo "E $_p"
+  done
+  _doze_list_file removed R
+  _doze_list_file added G
+  _doze_list_file keep K
+  exit 0
+fi
+
+# Only the timings that decide WHEN idle starts. Deliberately not touching the maintenance
+# window lengths or the quota constants: those govern how much work gets done once idle,
+# and shrinking them is how you turn "battery saving" into "my alarms stopped firing".
+# "night" applies aggressive timings only inside the sleep window.
+#
+# Chosen from a real overnight capture: 9.5 hours screen-off at 0.52 %/h with awake 9%.
+# The wakelock report named what was doing it - 21 alarms, the GMS scheduler, GOOGLE_C2DM,
+# and eight *walarm*:com.android.systemui.aod.HIDE_TIME - none of which needs to run on
+# time at 04:00. Applying aggressive doze around the clock would make messages arrive late
+# during the day, which is a bad trade; applying it only while the user is asleep is not,
+# because there is nobody waiting for the notification.
+#
+# Alarm clocks are unaffected: AlarmManager.setAlarmClock() is exempt from doze by design,
+# and these constants do not touch that path.
+case "$_lvl" in
+  moderate)
+    # Light doze is tuned too, not just deep.
+    #
+    # Deep doze only starts once the device has been STILL for inactive_to - a phone in a
+    # pocket or on a moving desk never gets there, so on an ordinary day the only phase
+    # that actually runs is light. Tuning deep alone means tuning the phase that rarely
+    # happens, which is why the previous version of this had so little visible effect
+    # outside a night on the nightstand.
+    #
+    # Light phase: enter sooner (30s -> 15s), longer idle windows, and a shorter
+    # maintenance budget - maintenance is when apps are let out to run, and its length is
+    # what the battery actually pays for.
+    _c="inactive_to=300000,idle_after_inactive_to=300000,motion_inactive_to=300000"
+    _c="${_c},light_after_inactive_to=15000,light_idle_to=20000,light_idle_factor=3.0"
+    _c="${_c},light_idle_maintenance_max_budget=10000"
+    ;;
+  aggressive)
+    _c="inactive_to=120000,idle_after_inactive_to=120000,motion_inactive_to=120000,sensing_to=60000,locating_to=15000"
+    # Light phase pushed harder: in at 10s, 30s windows growing 4x, maintenance cut to
+    # 5s. max_idle_to is left alone deliberately - capping how long a light-idle window
+    # may grow is what keeps a long screen-off period from becoming one unbroken block
+    # where nothing gets a chance to sync at all.
+    _c="${_c},light_after_inactive_to=10000,light_idle_to=30000,light_idle_factor=4.0"
+    _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000"
+    _c="${_c},light_pre_idle_to=2000"
+    ;;
+  night)
+    # Prefer the LEARNED window over the fixed one.
+    #
+    # The governor already watches when the screen actually goes dark and comes back, and
+    # writes the result to night_window.conf - on this device it learned 00:16 to 09:31
+    # from four nights, against the 23:00-06:00 the config assumes. Using the static hours
+    # here would have started the aggressive window 75 minutes before the user was asleep
+    # and ended it three and a half hours before they woke: the wrong end of both.
+    #
+    # Minute granularity, because that is what the learner produces. Below the sample
+    # threshold the learned value is not trusted yet and the configured hours stand.
+    # Same margins the governor uses on this window (asb_smart_defs.h): start 15
+    # minutes late and end 20 minutes early. The learned time is an average, so the
+    # real one moves either side of it by a few minutes on any given night - hugging
+    # the average exactly means being wrong half the time, and being wrong at the
+    # END means the phone is still in aggressive doze when the alarm-adjacent apps
+    # need to catch up. Erring inward costs a few minutes of saving and cannot make
+    # the user miss anything.
+    _doze_night_window
+    if [ "$_in_night" = "1" ]; then
+      _c="inactive_to=120000,idle_after_inactive_to=120000,motion_inactive_to=120000,sensing_to=60000,locating_to=15000"
+      _c="${_c},light_after_inactive_to=10000,light_idle_to=30000,light_idle_factor=4.0"
+      _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000"
+      _c="${_c},light_pre_idle_to=2000"
+    else
+      _c=""   # outside the window this behaves exactly like stock
+    fi
+
+    # Always-On Display, inside the window only.
+    #
+    # The wakelock report named *walarm*:com.android.systemui.aod.HIDE_TIME eight times -
+    # AOD redrawing the clock on an RTC timer, all night, for nobody. It is the single
+    # largest named wakeup source in that capture, and an OLED panel lighting pixels is
+    # real current rather than a scheduling artefact.
+    #
+    # The user's own setting is captured before the first change and restored when the
+    # window closes, so this borrows AOD for the night rather than turning it off. If they
+    # never had it on, nothing happens at all.
+    _aod_base="/data/adb/asb/aod_baseline"
+    # Look for the vendor key too, not just the AOSP one.
+    #
+    # doze_always_on came back EMPTY on a CPH2581 while the wakelock report showed 25 AOD
+    # alarms an hour - HIDE_TIME x16 plus UPDATE_TIME x9, the largest single group of RTC
+    # wakeups in that capture. Empty is not "off": ColorOS and OxygenOS keep the switch
+    # under their own key, so the AOSP one is simply never written and the pause never
+    # armed on the devices that needed it most.
+    #
+    # First key that answers wins, and its name is remembered so the restore writes back
+    # to the same place. A device that uses none of them still reports empty and is left
+    # alone, exactly as before.
+    _aod_key=""
+    for _ak in secure:doze_always_on \
+               secure:aod_mode \
+               system:aod_mode \
+               secure:oplus_aod_switch \
+               system:oplus_customize_aod_switch; do
+      _aod_ns="${_ak%%:*}"; _aod_nm="${_ak##*:}"
+      _aod_try="$(asb_set_get "$_aod_ns" "$_aod_nm")"
+      case "$_aod_try" in ''|null) continue ;; esac
+      _aod_key="$_ak"; break
+    done
+    [ -n "$_aod_key" ] || _aod_key="secure:doze_always_on"
+    _aod_ns="${_aod_key%%:*}"; _aod_nm="${_aod_key##*:}"
+    _aod_now="$(asb_set_get "$_aod_ns" "$_aod_nm")"
+    if [ "$_in_night" = "1" ]; then
+      if [ "$_aod_now" = "1" ]; then
+        [ -f "$_aod_base" ] || printf '1\n' > "$_aod_base" 2>/dev/null
+        printf '%s\n' "$_aod_key" > "${_aod_base}.key" 2>/dev/null
+        asb_set_put "$_aod_ns" "$_aod_nm" 0 >/dev/null 2>&1 \
+          && echo "doze: AOD paused for the night window ($_aod_key)"
+      fi
+    elif [ -f "$_aod_base" ]; then
+      # Restore through the key we actually paused, not the AOSP default.
+      _aod_rk="$(cat "${_aod_base}.key" 2>/dev/null || echo 'secure:doze_always_on')"
+      asb_set_put "${_aod_rk%%:*}" "${_aod_rk##*:}" "$(cat "$_aod_base" 2>/dev/null || echo 1)" >/dev/null 2>&1
+      rm -f "$_aod_base" "${_aod_base}.key" 2>/dev/null
+      echo "doze: AOD restored"
+    fi
+    ;;
+esac
+
+# night outside its window is stock, and has to actually clear the constants rather than
+# leaving last night's aggressive values in place all day.
+# Whitelist trimming, aggressive and night only.
+#
+# Constants decide how soon Doze starts; the whitelist decides who ignores it. An app on
+# the exemption list keeps its alarms and network through every idle window, so a phone
+# can sit in deep doze all night while three exempted apps wake it anyway. This is the
+# part Frosty gets at by freezing packages outright - we do not freeze anything, but we
+# can stop apps that added THEMSELVES to the list from being exempt.
+#
+# System entries are never touched: the list also contains the dialer, the SMS app, the
+# alarm clock and the root manager, and dropping those is how a module ends up being
+# blamed for a missed alarm. Only user-installed packages, and only ones the user has not
+# separately marked as unrestricted in Android's own battery settings.
+# Packages that keep their exemption whatever the level. 0 = protected.
+#
+# Authenticators: a 2FA push that arrives late is a login that fails (user report, Microsoft
+# Authenticator). The Bluetooth stack and telecom: a trimmed A2DP stack showed up as
+# headphones dropping in 1-5 minute fragments. Wearable companions ride the same link: an
+# OP15 had com.samsung.wearable.watch7plugin trimmed, and a watch plugin under Doze loses
+# its Bluetooth session and the notifications it forwards. Caller-ID / call blockers act on
+# an incoming call in real time - Truecaller was trimmed on the same phone.
+#
+# Matched on substring so vendor variants and regional builds are covered without
+# maintaining an exhaustive list of package names.
+_doze_protected() {
+  _doze_rule_protected "$1" && return 0
+  if [ -f "${_DZ_DIR}/doze_whitelist_keep" ] && \
+     grep -qxF "$1" "${_DZ_DIR}/doze_whitelist_keep" 2>/dev/null; then
+    return 0
+  fi
+  return 1
+}
+
+asb_doze_keep_grants() {
+  command -v dumpsys >/dev/null 2>&1 || return 0
+  [ -n "${_third:-}" ] || _third="$(pm list packages -3 2>/dev/null | sed 's/^package://')"
+  [ -n "$_third" ] || return 0
+  mkdir -p "$_DZ_DIR" 2>/dev/null
+  _ga_file="${_DZ_DIR}/doze_whitelist_added"
+  _kp_file="${_DZ_DIR}/doze_whitelist_keep"
+  if [ -s "$_ga_file" ]; then
+    _ga_keep=""
+    while IFS= read -r _p || [ -n "$_p" ]; do
+      case "$_p" in *[!A-Za-z0-9_.]*|'') continue ;; esac
+      if printf '%s\n' "$_third" | grep -qxF "$_p" && grep -qxF "$_p" "$_kp_file" 2>/dev/null; then
+        _ga_keep="${_ga_keep}${_p}
+"
+      else
+        dumpsys deviceidle whitelist "-$_p" >/dev/null 2>&1
+        echo "doze: $_p is no longer kept - the exemption ASB gave it is withdrawn"
+      fi
+    done < "$_ga_file"
+    printf '%s' "$_ga_keep" > "$_ga_file" 2>/dev/null
+  fi
+  if [ -f "$_kp_file" ]; then
+    _wl_now="$(dumpsys deviceidle whitelist 2>/dev/null | grep -E '^user,' | cut -d, -f2)"
+    while IFS= read -r _p || [ -n "$_p" ]; do
+      case "$_p" in *[!A-Za-z0-9_.]*|'') continue ;; esac
+      printf '%s\n' "$_third" | grep -qxF "$_p" || continue
+      printf '%s\n' "$_wl_now" | grep -qxF "$_p" && continue
+      if dumpsys deviceidle whitelist "+$_p" >/dev/null 2>&1; then
+        grep -qxF "$_p" "$_ga_file" 2>/dev/null || echo "$_p" >> "$_ga_file"
+        echo "doze: $_p is kept - ASB made it exempt from Doze"
+      fi
+    done < "$_kp_file"
+  fi
+}
+
+asb_doze_trim_whitelist() {
+  command -v dumpsys >/dev/null 2>&1 || return 0
+  command -v pm >/dev/null 2>&1 || return 0
+  _wl_file="${_DZ_DIR}/doze_whitelist_removed"
+  mkdir -p "$_DZ_DIR" 2>/dev/null
+  # Third-party packages only: pm list packages -3 is the definition Android itself uses.
+  _third="$(pm list packages -3 2>/dev/null | sed 's/^package://')"
+  [ -n "$_third" ] || return 0
+
+  # Give back what an earlier run trimmed and the rules now protect (or the user has since
+  # put on the keep-list, or a system app the old substring test let through): the record
+  # says we took it, so we return it.
+  if [ -s "$_wl_file" ]; then
+    _wl_keep=""
+    while IFS= read -r _p; do
+      [ -n "$_p" ] || continue
+      if _doze_protected "$_p" || ! printf '%s\n' "$_third" | grep -qxF "$_p"; then
+        dumpsys deviceidle whitelist "+$_p" >/dev/null 2>&1
+        echo "doze: $_p exempt again (protected or not a user app)"
+      else
+        _wl_keep="${_wl_keep}${_p}
+"
+      fi
+    done < "$_wl_file"
+    printf '%s' "$_wl_keep" > "$_wl_file" 2>/dev/null
+  fi
+
+  asb_doze_keep_grants
+
+  for _p in $(dumpsys deviceidle whitelist 2>/dev/null \
+              | grep -E '^user,' | cut -d, -f2); do
+    # A package name is [A-Za-z0-9_.] and nothing else. It reaches a shell command, and the
+    # keep-list is a user-editable file, so anything carrying a quote, a slash or a space is
+    # refused outright rather than escaped.
+    case "$_p" in
+      *[!A-Za-z0-9_.]*|'') continue ;;
+    esac
+    # Whole-line match against the third-party list. A substring test let the system
+    # Gboard (com.google.android.inputmethod.latin) through because a third-party fork is
+    # named dev.jason.com.google.android.inputmethod.latin - an OP15 had both trimmed.
+    printf '%s\n' "$_third" | grep -qxF "$_p" || continue
+    _doze_protected "$_p" && continue
+    if dumpsys deviceidle whitelist "-$_p" >/dev/null 2>&1; then
+      grep -qxF "$_p" "$_wl_file" 2>/dev/null || echo "$_p" >> "$_wl_file"
+    fi
+  done
+  [ -s "$_wl_file" ] && echo "doze: $(wc -l < "$_wl_file") user app(s) removed from the exemption list"
+}
+
+# Put them all back. Called when the level returns to stock and from uninstall.sh - an
+# exemption the user granted deliberately must survive the module being removed.
+asb_doze_withdraw_added() {
+  command -v dumpsys >/dev/null 2>&1 || return 0
+  _ga_file="${_DZ_DIR}/doze_whitelist_added"
+  if [ -f "$_ga_file" ]; then
+    while IFS= read -r _p || [ -n "$_p" ]; do
+      case "$_p" in *[!A-Za-z0-9_.]*|'') continue ;; esac
+      dumpsys deviceidle whitelist "-$_p" >/dev/null 2>&1
+    done < "$_ga_file"
+    rm -f "$_ga_file" 2>/dev/null
+    echo "doze: exemptions ASB gave to kept apps withdrawn"
+  fi
+}
+
+asb_doze_restore_removed() {
+  command -v dumpsys >/dev/null 2>&1 || return 0
+  _wl_file="${_DZ_DIR}/doze_whitelist_removed"
+  [ -f "$_wl_file" ] || return 0
+  while IFS= read -r _p; do
+    [ -n "$_p" ] && dumpsys deviceidle whitelist "+$_p" >/dev/null 2>&1
+  done < "$_wl_file"
+  rm -f "$_wl_file" 2>/dev/null
+  echo "doze: exemption list restored"
+}
+
+asb_doze_restore_whitelist() {
+  asb_doze_withdraw_added
+  asb_doze_restore_removed
+}
+
+_doze_off_restore() {
+  case "$(_cfg doze_trim_whitelist)" in 1|on|true) _dz_trim_on=1 ;; *) _dz_trim_on=0 ;; esac
+  if [ "$_lvl" = night ] && [ "$_dz_trim_on" = 1 ]; then
+    asb_doze_restore_removed
+    asb_doze_keep_grants
+    echo "doze: night - outside the sleep window trimmed apps are back, ticked apps keep their exemption"
+  else
+    asb_doze_restore_whitelist
+  fi
+}
+
+if [ "$_lvl" = "stock" ] || [ -z "$_c" ]; then
+  if [ -n "$(asb_set_get global device_idle_constants)" ]; then
+    asb_set_del global device_idle_constants
+    _doze_off_restore
+    echo "doze: stock - Android's own timings, nothing set by ASB"
+  else
+    # The exemptions are their own record: a constants write the ROM refused still left
+    # trimmed apps behind, and they came back only on uninstall.
+    _doze_off_restore
+    echo "doze: stock (no constants had been set)"
+  fi
+  exit 0
+fi
+
+# Trimming the exemption list is its own opt-in: constants are timings and reversible on
+# the next boot, but removing an app's exemption changes when that app can reach the
+# network, and a user who put it there had a reason.
+case "$(_cfg doze_trim_whitelist)" in
+  1|on|true)
+    case "$_lvl" in
+      aggressive|night) asb_doze_trim_whitelist ;;
+      *)                asb_doze_restore_whitelist ;;
+    esac ;;
+  *) asb_doze_restore_whitelist ;;
+esac
+
+if asb_set_put global device_idle_constants "$_c"; then
+  case "$_lvl" in
+    moderate)   echo "doze: moderate - idle begins after 5 minutes of screen-off instead of 30" ;;
+    aggressive) echo "doze: aggressive - idle after 2 minutes; background messages may arrive late" ;;
+    night)      echo "doze: night - aggressive idle inside the sleep window only, stock during the day" ;;
+  esac
+else
+  # Some ROMs guard this key. Say so rather than leaving the card looking applied - the
+  # value not sticking is indistinguishable from success unless it is read back.
+  echo "doze: this ROM refused the setting - Android's own timings still apply"
+fi
+exit 0

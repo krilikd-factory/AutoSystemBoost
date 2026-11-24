@@ -1,0 +1,310 @@
+// ASB DSP attacher.
+//
+// WHY THIS EXISTS
+// On OxygenOS 16 the framework does not apply the <postprocess> section of
+// audio_effects_config.xml at all: AudioPolicyEffects logs
+//   "addOutputSessionEffects(): no output processing needed for this stream"
+// for EVERY stream, including the stock music_helper entry. Effects on this device are
+// attached programmatically by apps through the AudioEffect API instead - ViperFX does it
+// from com.llsl.viper4android, OPlus from com.oplus.audio.effectcenter. Confirmed on the
+// device: ViperFX has only <library> + <effect> lines and NO <apply> anywhere, yet it sits
+// live in audioflinger as "Effect ID 59, UUID 90380da3-...".
+//
+// ASB ships no Android app, so nothing ever asked the framework to instantiate our effect:
+// the library was loaded and the factory listed it (8 -> 9 effects), but no client created
+// it. This tiny daemon is that client. It creates the effect on session 0
+// (AUDIO_SESSION_OUTPUT_MIX = the global mix, which is where ViperFX and OplusAudioX sit),
+// enables it, and stays alive so the effect is not torn down.
+//
+// It re-checks periodically: audioserver restarts (and our own asb_audio_apply.sh triggers
+// one on slider changes) drop all effects, so the daemon re-attaches instead of dying.
+
+#include <unistd.h>
+#include <sys/system_properties.h>
+
+#include <csignal>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+
+#include <binder/IPCThreadState.h>
+#include <binder/IServiceManager.h>
+#include <binder/ProcessState.h>
+#include <media/AudioEffect.h>
+#include <system/audio_effects/effect_loudnessenhancer.h>
+#include <utils/Log.h>
+#include <utils/RefBase.h>
+#include <android/content/AttributionSourceState.h>
+
+using android::sp;
+using android::status_t;
+using android::OK;
+
+// Must match kAsbImplUuid / kAsbTypeUuid in asb_effect_aidl.cpp and the uuid/type written
+// into audio_effects_config.xml by common/install.sh. Keep all three in sync.
+//   impl: a5b10001-7e55-4c60-9f21-415342445350  ("ASBDSP" in the node bytes)
+//   type: fe3199be-aed0-413f-87bb-11260eb63cf1  (standard Loudness Enhancer)
+static const effect_uuid_t kAsbImplUuid = {
+        0xa5b10001, 0x7e55, 0x4c60, 0x9f21, {0x41, 0x53, 0x42, 0x44, 0x53, 0x50}};
+static const effect_uuid_t kAsbTypeUuid = {
+        0xfe3199be, 0xaed0, 0x413f, 0x87bb, {0x11, 0x26, 0x0e, 0xb6, 0x3c, 0xf1}};
+
+static void logline(const char* fmt, ...) {
+    // Plain stdout; the launcher redirects it to /data/adb/asb/dsp_attach.log so the state
+    // is inspectable without logcat.
+    va_list ap;
+    va_start(ap, fmt);
+    char ts[32];
+    time_t now = time(nullptr);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    strftime(ts, sizeof(ts), "%H:%M:%S", &tmv);
+    printf("[%s] ", ts);
+    vprintf(fmt, ap);
+    printf("\n");
+    fflush(stdout);
+    va_end(ap);
+}
+
+// Push the gain into the effect as a standard LoudnessEnhancer parameter.
+//
+// Why this exists: the effect runs inside the vendor HAL process, while the module writes
+// its settings to persist.asb.dsp.* with resetprop. Those land in the default_prop SELinux
+// context (confirmed on device with `getprop -Z`), which a vendor domain generally cannot
+// read - so the effect saw none of them, configured itself with the built-in defaults
+// (enable=0, gain=0) and passed audio through untouched while looking perfectly healthy in
+// dumpsys: registered, ACTIVE, enabled, not suspended.
+//
+// The daemon has no such problem: it runs in the system context and reads the properties
+// fine. libaudiohal converts this legacy parameter into the AIDL
+// Parameter::Specific::loudnessEnhancer the effect implements, so the value arrives over
+// binder and bypasses property visibility entirely.
+// Output routing, decided here rather than inside the effect.
+//
+// The effect runs in the vendor HAL process and cannot reliably read persist.asb.dsp.* -
+// the file says so twelve lines up, and it is why the gain travels over binder in the
+// first place. The output filter was written as a property read inside the effect, so it
+// got an empty string, treated that as "no filter" and processed everything. Rebuilding
+// the library did not help because the library was never the part that could not see the
+// setting. Reported twice: outputs=bt, speaker still boosted.
+//
+// This daemon CAN read the properties. So it resolves the filter against the live route
+// and pushes gain 0 when the current output is not selected - which the effect already
+// understands as "pass through untouched", no new plumbing and nothing to keep in sync.
+static int route_allows_dsp(void) {
+    char filter[64] = {0};
+    if (__system_property_get("persist.asb.dsp.outputs", filter) <= 0 || !filter[0])
+        return 1;                       // unset
+    if (strcmp(filter, "all") == 0) return 1;
+
+    char route[32] = {0};
+    if (__system_property_get("persist.asb.dsp.route", route) <= 0 || !route[0]) {
+        // Route unknown: process only if the filter names every output, i.e. behave as
+        // "all". Guessing the other way is what produced the reported bug.
+        return (strstr(filter, "speaker") && strstr(filter, "wired") && strstr(filter, "bt"))
+               ? 1 : 0;
+    }
+    return strstr(filter, route) != NULL ? 1 : 0;
+}
+
+static status_t push_gain(const sp<android::AudioEffect>& fx, int gain_mb) {
+    if (fx == nullptr) return android::NO_INIT;
+    uint8_t buf[sizeof(effect_param_t) + 2 * sizeof(int32_t)] = {0};
+    effect_param_t* p = reinterpret_cast<effect_param_t*>(buf);
+    p->psize = sizeof(int32_t);
+    p->vsize = sizeof(int32_t);
+    int32_t param = LOUDNESS_ENHANCER_PARAM_TARGET_GAIN_MB;
+    int32_t value = gain_mb;
+    memcpy(p->data, &param, sizeof(param));
+    memcpy(p->data + sizeof(param), &value, sizeof(value));
+    return fx->setParameter(p);
+}
+
+// SIGUSR1 only exists to interrupt the poll sleep so a settings change applies at once.
+// A handler must be installed: the default action for SIGUSR1 is to terminate.
+// SIGUSR1 interrupts the poll sleep so a settings change applies at once. A handler must
+// be installed: the default action for SIGUSR1 is to terminate. The flag also forces a
+// push, because the settings that changed may not be the gain.
+static volatile sig_atomic_t g_wake = 0;
+static void on_wake(int) { g_wake = 1; }
+
+// Signature of every tunable the effect reads besides the gain. The effect re-reads all of
+// them whenever a gain parameter arrives, so any change here has to trigger a push too -
+// otherwise a postgain or compressor edit is written to the properties and never applied,
+// which is exactly what made the saturation slider look dead while the gain slider worked.
+static void asb_tunables_sig(char *out, size_t n) {
+    char a[PROP_VALUE_MAX] = {0}, b[PROP_VALUE_MAX] = {0}, c[PROP_VALUE_MAX] = {0};
+    char d[PROP_VALUE_MAX] = {0}, e[PROP_VALUE_MAX] = {0}, f[PROP_VALUE_MAX] = {0};
+    char g[PROP_VALUE_MAX] = {0}, h[PROP_VALUE_MAX] = {0}, w[PROP_VALUE_MAX] = {0};
+    char j[PROP_VALUE_MAX] = {0}, r[PROP_VALUE_MAX] = {0};
+    __system_property_get("persist.asb.dsp.ceiling_mb", a);
+    __system_property_get("persist.asb.dsp.comp", b);
+    __system_property_get("persist.asb.dsp.comp_ratio_x10", c);
+    __system_property_get("persist.asb.dsp.comp_thresh_mb", d);
+    __system_property_get("persist.asb.dsp.softclip", e);
+    __system_property_get("persist.asb.dsp.postgain_x100", f);
+    __system_property_get("persist.asb.dsp.bass_db", g);
+    __system_property_get("persist.asb.dsp.voice", h);   // fix75 voice tone
+    __system_property_get("persist.asb.dsp.width", w);   // fix160 stereo width
+    __system_property_get("persist.asb.dsp.clarity", j); // fix238 high shelf
+    __system_property_get("persist.asb.dsp.rumble_hz", r); // fix238 sub-bass filter
+    snprintf(out, n, "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s", a, b, c, d, e, f, g, h, w, j, r);
+}
+
+int main(int /*argc*/, char** /*argv*/) {
+    android::ProcessState::self()->startThreadPool();
+    signal(SIGUSR1, on_wake);
+
+    android::content::AttributionSourceState attributionSource;
+    attributionSource.packageName = "asb_dsp";
+    attributionSource.uid = static_cast<int32_t>(getuid());
+    attributionSource.pid = static_cast<int32_t>(getpid());
+    attributionSource.token = android::sp<android::BBinder>::make();
+
+    sp<android::AudioEffect> fx;
+    int attached = 0;
+    int was_on = -1;
+    int fails = 0;   // consecutive failures, used to back off
+    int pushed_gain = -1;   // gain last handed to the effect over binder
+    char pushed_sig[224] = "";  // tunables last handed over, so any edit triggers a push
+
+    for (;;) {
+        // Battery: only hold the effect while the DSP is actually on. An attached effect
+        // processes every frame during playback AND can push the stream off the hardware
+        // compress-offload path onto software decoding, which costs real power. With the
+        // slider at 0 there is nothing to process, so we release it completely and the audio
+        // path goes back to exactly what it was without the module.
+        char pv[PROP_VALUE_MAX] = {0};
+        __system_property_get("persist.asb.dsp.enable", pv);
+        int want_on = (pv[0] == '1');
+        int gain = 0;
+        char gv[PROP_VALUE_MAX] = {0};
+        __system_property_get("persist.asb.dsp.gain_mb", gv);
+        gain = atoi(gv);
+        if (gain <= 0) want_on = 0;
+
+        if (want_on != was_on) {
+            logline("dsp %s (gain_mb=%d)", want_on ? "enabled" : "disabled", gain);
+            was_on = want_on;
+        }
+
+        // Route not selected: let go of the effect instead of keeping it attached at gain 0.
+        //
+        // Gain 0 makes the effect a bit-exact pass-through, but an ENABLED effect on the
+        // global mix still counts as non-offloadable for the audio policy, so the stream
+        // stays off the DSP offload path and the CPU stays awake for every buffer. With
+        // dsp_outputs=speaker and music on Bluetooth with the screen off that is the
+        // whole listening session at 90-100% awake for no processing at all. Released,
+        // the output can go back to offload; service.sh sends SIGUSR1 on every route
+        // change, so the effect is back the moment a selected output is in use.
+        int route_ok = route_allows_dsp();
+        if (want_on && !route_ok) {
+            if (fx != nullptr) {
+                logline("released (route not selected)");
+                fx.clear(); attached = 0; pushed_gain = -1; pushed_sig[0] = 0;
+            }
+            g_wake = 0;
+            sleep(60);
+            continue;
+        }
+
+        if (!want_on) {
+            if (fx != nullptr) { logline("releasing effect (dsp off)"); fx.clear(); attached = 0; pushed_gain = -1; pushed_sig[0] = 0; }
+            // Nothing to maintain - poll lazily. nanosleep uses CLOCK_MONOTONIC, which does
+            // not advance while the device is suspended, so this never wakes the SoC by
+            // itself; it simply resumes when the device is already awake.
+            sleep(60);
+            continue;
+        }
+
+        // Re-attach whenever the effect is gone: audioserver restarts (including the ones
+        // asb_audio_apply.sh fires when the slider moves) tear every effect down.
+        bool alive = (fx != nullptr && fx->initCheck() == OK);
+        if (!alive) {
+            if (attached) logline("effect lost (audioserver restart?) - re-attaching");
+            fx.clear();
+
+            sp<android::AudioEffect> next = sp<android::AudioEffect>::make(attributionSource);
+            // Pass BOTH type and implementation uuid: the type gets us past the vendor
+            // factory's type table (a custom type is silently skipped - the log shows that
+            // happening to "audiosphere"), while the uuid pins the instance to OUR effect
+            // rather than the stock Loudness Enhancer that shares the type.
+            status_t st = next->set(&kAsbTypeUuid,
+                                    &kAsbImplUuid,
+                                    /*priority=*/0,
+                                    /*cbf=*/nullptr,
+                                    /*user=*/nullptr,
+                                    /*sessionId=*/AUDIO_SESSION_OUTPUT_MIX,
+                                    /*io=*/AUDIO_IO_HANDLE_NONE);
+            status_t ic = (st == OK) ? next->initCheck() : st;
+            if (ic == OK) {
+                status_t en = next->setEnabled(true);
+                if (en == OK) {
+                    fx = next;
+                    if (!attached) logline("attached to session 0 and enabled");
+                    attached = 1;
+                    fails = 0;
+                    int _eff_gain = route_allows_dsp() ? gain : 0;
+                    status_t pg = push_gain(fx, _eff_gain);
+                    logline("pushed gain_mb=%d -> %d", gain, (int)pg);
+                    pushed_gain = (pg == OK) ? gain : -1;
+                    if (pg == OK) asb_tunables_sig(pushed_sig, sizeof(pushed_sig));
+                    else pushed_sig[0] = 0;
+                } else {
+                    logline("setEnabled failed: %d", (int)en);
+                }
+            } else {
+                if (++fails <= 3 || (fails % 20) == 0)
+                    logline("create failed: set=%d initCheck=%d (attempt %d)", (int)st, (int)ic, fails);
+                // Back off after repeated failures instead of hammering the audio stack every
+                // 30 s forever. If the effect cannot be created, retrying harder does not help
+                // and only adds load (and log spam) while something else is wrong.
+                if (fails >= 10) {
+                    if (fails == 10) logline("too many failures - backing off to 5 min");
+                    sleep(300);
+                    continue;
+                }
+            }
+        }
+        // A settings change reached us: hand the values to the live effect. The effect
+        // re-reads every tunable when a gain parameter arrives, so one push carries the
+        // postgain and compressor edits too. Previously this only fired when the gain
+        // itself differed, so the saturation slider changed the properties and nothing
+        // else - the effect kept running with whatever it had read at creation.
+        char _sig[224];
+        asb_tunables_sig(_sig, sizeof(_sig));
+        int _forced = g_wake;
+        g_wake = 0;
+        // Route is part of the signature: a headphone unplug changes nothing in the
+        // settings but must still change what the effect does.
+        int _allowed = route_allows_dsp();
+        int _eff_gain = _allowed ? gain : 0;
+        if (fx != nullptr && (_forced || _eff_gain != pushed_gain || strcmp(_sig, pushed_sig) != 0)) {
+            status_t pg = push_gain(fx, _eff_gain);
+            logline("settings change -> gain=%d%s [%s] (status %d)", _eff_gain,
+                    _allowed ? "" : " (route not selected)", _sig, (int)pg);
+            if (pg == OK) {
+                pushed_gain = _eff_gain;
+                snprintf(pushed_sig, sizeof(pushed_sig), "%s", _sig);
+            }
+        }
+        // Poll fast while the effect is not attached, slowly once it is.
+        //
+        // A flat 30 s is inaudible for a re-attach after an audioserver restart, but it is
+        // very audible at the START of playback: the user opens YouTube, hears stock volume
+        // for up to half a minute, and then the boost arrives. That is the report from the
+        // field, and it makes the feature feel broken even though it works.
+        //
+        // The two cases are not the same. While fx is null there is nothing to maintain and
+        // everything to gain from noticing a new stream quickly; once attached, the effect
+        // stays attached and there is no reason to look often. Two seconds unattached costs
+        // a local file read and two property reads - no IPC - and only runs in the window
+        // between playback starting and the effect landing.
+        sleep(fx == nullptr ? 2 : 30);
+    }
+
+    android::IPCThreadState::self()->joinThreadPool();
+    return 0;
+}

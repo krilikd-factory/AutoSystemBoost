@@ -1,0 +1,1913 @@
+{
+  "schema": 1,
+  "release": "AutoSystemBoost-V66-test23-source",
+  "base": "AutoSystemBoost-V66-test22-source.zip",
+  "hash_algorithm": "SHA-256",
+  "manifest_coverage": "Every regular file of the release source archive except RELEASE_MANIFEST.json itself. bin/ and zygisk/ binaries are listed with the hashes of the CI build that produced the archive and are not present in a bare repository checkout; the prebuilt DSP AIDL libraries under src/DSP_AIDL/prebuilt are build inputs and are not listed. No symlinks or other non-regular entries are present.",
+  "file_count_excluding_manifest": 287,
+  "inventory_vs_base": {
+    "changed": [
+      ".github/workflows/build-release.yml",
+      "docs/TELEGRAM_POST.txt",
+      "docs/V66_BUILD_HISTORY.md",
+      "runtime/asb_debug_support.sh",
+      "runtime/asb_vendor_cap.sh",
+      "src/asb_governor.c",
+      "src/btcodec/asb/BtCodec.java",
+      "tests/asb_system.sh",
+      "tools/asb_tree.sha256",
+      "webroot/index.html"
+    ],
+    "added": [],
+    "deleted": [],
+    "mode_changes": [],
+    "counts": {
+      "changed": 10,
+      "added": 0,
+      "deleted": 0,
+      "mode_changes": 0
+    }
+  },
+  "executable_files": [
+    "action.sh",
+    "apply_profile.sh",
+    "bin/arm64-v8a/asb",
+    "common/arabictext.sh",
+    "common/armeniantext.sh",
+    "common/chinesetext.sh",
+    "common/englishtext.sh",
+    "common/frenchtext.sh",
+    "common/functions.sh",
+    "common/germantext.sh",
+    "common/indonesiantext.sh",
+    "common/install.sh",
+    "common/italiantext.sh",
+    "common/portuguesetext.sh",
+    "common/russiantext.sh",
+    "common/spanishtext.sh",
+    "common/turkishtext.sh",
+    "common/ukrainiantext.sh",
+    "config/profile_bounds.generated.sh",
+    "customize.sh",
+    "post-fs-data.sh",
+    "profiles/balanced.sh",
+    "profiles/battery.sh",
+    "profiles/performance.sh",
+    "runtime/asb_active_efficiency_envelope.sh",
+    "runtime/asb_anim_apply.sh",
+    "runtime/asb_apply_ledger.sh",
+    "runtime/asb_apply_managed_props.sh",
+    "runtime/asb_appops.sh",
+    "runtime/asb_arbiter.sh",
+    "runtime/asb_art_compile.sh",
+    "runtime/asb_athena_apply.sh",
+    "runtime/asb_audio_apply.sh",
+    "runtime/asb_baseline.sh",
+    "runtime/asb_blur_apply.sh",
+    "runtime/asb_boot_timeline.sh",
+    "runtime/asb_bt_codec.sh",
+    "runtime/asb_bt_link_watch.sh",
+    "runtime/asb_camera_grade.sh",
+    "runtime/asb_camera_tools.sh",
+    "runtime/asb_capabilities.sh",
+    "runtime/asb_config_safe.sh",
+    "runtime/asb_debug_support.sh",
+    "runtime/asb_device_bounds.sh",
+    "runtime/asb_device_pack_manifest.sh",
+    "runtime/asb_device_tier.sh",
+    "runtime/asb_display_ui_apply.sh",
+    "runtime/asb_documentsui_fix.sh",
+    "runtime/asb_doze_apply.sh",
+    "runtime/asb_dsp_abi_apply.sh",
+    "runtime/asb_gfx_probe.sh",
+    "runtime/asb_gms_freeze.sh",
+    "runtime/asb_gms_trim.sh",
+    "runtime/asb_gnss_trim.sh",
+    "runtime/asb_haptics_apply.sh",
+    "runtime/asb_heytap_mcs.sh",
+    "runtime/asb_io_scheduler.sh",
+    "runtime/asb_junk_cleanup.sh",
+    "runtime/asb_kernel_controls.sh",
+    "runtime/asb_log_apply.sh",
+    "runtime/asb_lpm.sh",
+    "runtime/asb_lsposed.sh",
+    "runtime/asb_lsposed_info.sh",
+    "runtime/asb_lte_screenoff.sh",
+    "runtime/asb_ltpo_apply.sh",
+    "runtime/asb_ltpo_touch.sh",
+    "runtime/asb_media_apply.sh",
+    "runtime/asb_mmfeed_apply.sh",
+    "runtime/asb_net_apply.sh",
+    "runtime/asb_net_mtu.sh",
+    "runtime/asb_net_offload.sh",
+    "runtime/asb_net_routes.sh",
+    "runtime/asb_night_charge.sh",
+    "runtime/asb_odm_rebind.sh",
+    "runtime/asb_overlay_guard.sh",
+    "runtime/asb_package_state.sh",
+    "runtime/asb_page_export.sh",
+    "runtime/asb_policy_preview.sh",
+    "runtime/asb_pressure.sh",
+    "runtime/asb_pressure_snapshot.sh",
+    "runtime/asb_quick_restart.sh",
+    "runtime/asb_reconcile.sh",
+    "runtime/asb_rom_telemetry.sh",
+    "runtime/asb_screenoff_class.sh",
+    "runtime/asb_settings.sh",
+    "runtime/asb_smart_reset.sh",
+    "runtime/asb_soter_fix.sh",
+    "runtime/asb_stock_policy.sh",
+    "runtime/asb_system_tweaks.sh",
+    "runtime/asb_trial.sh",
+    "runtime/asb_tweaks.sh",
+    "runtime/asb_utils.sh",
+    "runtime/asb_vendor_cap.sh",
+    "runtime/asb_volume_curves.sh",
+    "runtime/asb_wakelock_watch.sh",
+    "runtime/asb_wakeup_blocker.sh",
+    "runtime/asb_watchdog.sh",
+    "runtime/asb_wifi_fallback.sh",
+    "runtime/asb_zygisk.sh",
+    "runtime/asb_zygisk_info.sh",
+    "runtime/profile_core.sh",
+    "runtime/smart_dynamic_tune.sh",
+    "service.sh",
+    "src/btcodec/build.sh",
+    "src/build_ndk_release.sh",
+    "src/build_termux.sh",
+    "system/bin/asb",
+    "system/bin/asbdiag",
+    "system/bin/asbtrial",
+    "tests/asb_features.sh",
+    "tests/asb_package_tweaks.sh",
+    "tests/asb_smart.sh",
+    "tests/asb_system.sh",
+    "tests/asb_ui.sh",
+    "tests/asb_zygisk.sh",
+    "tools/asb_audit_state.sh",
+    "tools/asb_camera_repair.sh",
+    "tools/asb_config_backup.sh",
+    "tools/asb_device_info.sh",
+    "tools/asb_diag.sh",
+    "tools/asb_discover.sh",
+    "tools/asb_doctor.sh",
+    "tools/asb_drain_analyzer.sh",
+    "tools/asb_effective_policy.sh",
+    "tools/asb_field_report.sh",
+    "tools/asb_full_regression.sh",
+    "tools/asb_install_probe.sh",
+    "tools/asb_intent.sh",
+    "tools/asb_io_scheduler_ab.sh",
+    "tools/asb_kernel_uv_coexist.sh",
+    "tools/asb_lint.sh",
+    "tools/asb_native_warning_budget.sh",
+    "tools/asb_profile_details.sh",
+    "tools/asb_recents_probe.sh",
+    "tools/asb_schema_sync.sh",
+    "tools/asb_smart_mode.sh",
+    "tools/asb_source_regression.sh",
+    "tools/asb_state_sampler.sh",
+    "tools/asb_synthesize_bounds.sh",
+    "tools/asb_sysui_watch.sh",
+    "tools/asb_vendor_thermal_probe.sh",
+    "tools/asb_verify_device.sh",
+    "tools/dsp_stubs/asb_dsp_syntax_check.sh",
+    "tools/gen_bounds.sh",
+    "tools/logkit/_asb_logkit_common.sh",
+    "tools/logkit/asb_audio_ab.sh",
+    "tools/logkit/asb_fullday_digest.sh",
+    "tools/logkit/asb_log_battery_mixed.sh",
+    "tools/logkit/asb_log_battery_sleep.sh",
+    "tools/logkit/asb_log_bgtrim_snapshot.sh",
+    "tools/logkit/asb_log_full_day.sh",
+    "tools/logkit/asb_log_perf.sh",
+    "tools/logkit/asb_log_smart_daily.sh",
+    "tools/logkit/asb_log_smart_gaming.sh",
+    "tools/logkit/asb_log_smart_sleep.sh",
+    "uninstall.sh"
+  ],
+  "files": [
+    {
+      "path": ".github/ISSUE_TEMPLATE/bug_report.yml",
+      "bytes": 1690,
+      "mode": "0644",
+      "sha256": "6c53a63e66f55d2cae9a9568f1037fee4a450a7f156b68c1d6d478c72a71dbac"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/config.yml",
+      "bytes": 336,
+      "mode": "0644",
+      "sha256": "04c1c0f2c139954c493a74e71d4d7586c352962f698fd5bb1ee6ab0a6a7915c7"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/feature_request.yml",
+      "bytes": 608,
+      "mode": "0644",
+      "sha256": "5096f1cbf101e03e254e99d909bd42201134cf2472af33b400bec46b5b910289"
+    },
+    {
+      "path": ".github/scripts/telegram_post.py",
+      "bytes": 9667,
+      "mode": "0644",
+      "sha256": "4ce7938c60d2adf23ab37f1033b46506e5764d77500522d9c2499d37abdc3eb5"
+    },
+    {
+      "path": ".github/workflows/build-dsp-aidl.yml",
+      "bytes": 62757,
+      "mode": "0644",
+      "sha256": "9867f0ff5bb8d4e9bd60402efd08c573692af4c94f5014bfa4734e3a0aad5414"
+    },
+    {
+      "path": ".github/workflows/build-dsp-attach.yml",
+      "bytes": 34089,
+      "mode": "0644",
+      "sha256": "c0f7f16868d5d8ada65a710460f266563924cde4a3f1a38d81998aea3abcf93f"
+    },
+    {
+      "path": ".github/workflows/build-release.yml",
+      "bytes": 44323,
+      "mode": "0644",
+      "sha256": "7902576f1f9ec5286eea04ee733f3811340e111fb0191d9281d1f98de059cdef"
+    },
+    {
+      "path": ".github/workflows/build-test.yml",
+      "bytes": 44187,
+      "mode": "0644",
+      "sha256": "5ca11906586712edec94c32665fc1204abed0cd9ccbdeb1575f36a17ca0d5aba"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "bytes": 12541,
+      "mode": "0644",
+      "sha256": "d6b05ae01902563378c0e1480a3c9527c521452387b20c996ef315b5d02ab813"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 1068,
+      "mode": "0644",
+      "sha256": "03e84186c43b21a78b7159d3c4fb2015bf20af06daa732a5f0ba0ed4e0e28859"
+    },
+    {
+      "path": "README.md",
+      "bytes": 30729,
+      "mode": "0644",
+      "sha256": "6bd37fa018986439a5c34049ef869d59718754eeb5d8fec2487feac7b70e371b"
+    },
+    {
+      "path": "action.sh",
+      "bytes": 149898,
+      "mode": "0755",
+      "sha256": "d8a7d691ad6390c42a327324bdc683b266a61fc94d8044074e491fda0dae2428"
+    },
+    {
+      "path": "apply_profile.sh",
+      "bytes": 15247,
+      "mode": "0755",
+      "sha256": "378e8de761a86fae2be12be9d245abe89f3340fd1b266823c6317ab6964a622f"
+    },
+    {
+      "path": "banner2.png",
+      "bytes": 387532,
+      "mode": "0644",
+      "sha256": "41b8327fbd717d0eee221dd7961d30b27afd8d6f7d4205d98fcdc8e6bf698e8c"
+    },
+    {
+      "path": "bin/arm64-v8a/asb",
+      "bytes": 368616,
+      "mode": "0755",
+      "sha256": "9c480c320f37407696622dbc3e3d42319076fadbd790a0c6dfa2cfd65e7dc06a"
+    },
+    {
+      "path": "bin/arm64-v8a/libasbdsp.so",
+      "bytes": 14440,
+      "mode": "0644",
+      "sha256": "3b10ce8273968d1d67855660cebff52b527d3e202cdae3068698ad393fbf283d"
+    },
+    {
+      "path": "bin/armeabi-v7a/libasbdsp.so",
+      "bytes": 12260,
+      "mode": "0644",
+      "sha256": "385399246182533211dd3a5527a36761a50858a37a646c605d461765ef1e0b95"
+    },
+    {
+      "path": "common/arabictext.sh",
+      "bytes": 12124,
+      "mode": "0755",
+      "sha256": "e75b1361dda572394c6e31a3aa3d36e67357c593c0df73af3e2e86edb39da267"
+    },
+    {
+      "path": "common/armeniantext.sh",
+      "bytes": 14273,
+      "mode": "0755",
+      "sha256": "90a7781e6d1bb808ae312520a2993a1d6375264fc917de98190a5652689ef53f"
+    },
+    {
+      "path": "common/chinesetext.sh",
+      "bytes": 8352,
+      "mode": "0755",
+      "sha256": "9ef1dee0fd5839c6088eddae8f90c108ea17cbf951704150c74f7b15bc936832"
+    },
+    {
+      "path": "common/englishtext.sh",
+      "bytes": 8757,
+      "mode": "0755",
+      "sha256": "be94600be938e64713945545d4e434f364d672147711adc1cc731d139de65d2e"
+    },
+    {
+      "path": "common/frenchtext.sh",
+      "bytes": 9609,
+      "mode": "0755",
+      "sha256": "341abb575b5fee95b88099da376fae8b747f8406304c71403e469ef81cc06c41"
+    },
+    {
+      "path": "common/functions.sh",
+      "bytes": 13582,
+      "mode": "0755",
+      "sha256": "d02b49d9135020ac1e0f50ff3d2372834fcd02f9278eb303bb4b3240be93a689"
+    },
+    {
+      "path": "common/germantext.sh",
+      "bytes": 9500,
+      "mode": "0755",
+      "sha256": "e71f436641074d51bc56f7544720897bc2fb2791c67d8597aad7e8c9f90de4d3"
+    },
+    {
+      "path": "common/indonesiantext.sh",
+      "bytes": 9027,
+      "mode": "0755",
+      "sha256": "03fb42d0f371fcc4a897709bc87c4d57890eab17ef12abe46444aeeddad55686"
+    },
+    {
+      "path": "common/install.sh",
+      "bytes": 254046,
+      "mode": "0755",
+      "sha256": "068ae9aec7683488597635cbf19244474e63e625dffdaac3ed399d4edf48f6e7"
+    },
+    {
+      "path": "common/italiantext.sh",
+      "bytes": 9160,
+      "mode": "0755",
+      "sha256": "bdca32a49427a210cf28e75b849b5ee500ff1a290a056bb7cd8c9d93fd44029a"
+    },
+    {
+      "path": "common/portuguesetext.sh",
+      "bytes": 9508,
+      "mode": "0755",
+      "sha256": "198720413dc0601b397cfcc3daccea81c4f31fbb2fa4d99208d1566b966af110"
+    },
+    {
+      "path": "common/russiantext.sh",
+      "bytes": 13562,
+      "mode": "0755",
+      "sha256": "a33ef241a92df69fdf1014ee23d72ebcb10f032c45030d29ff9d48a694e7034f"
+    },
+    {
+      "path": "common/spanishtext.sh",
+      "bytes": 9594,
+      "mode": "0755",
+      "sha256": "46ab9f697f3ace58f82bd8ea1773fa933972aadbe41cada859a2e5bef2c060ad"
+    },
+    {
+      "path": "common/turkishtext.sh",
+      "bytes": 9488,
+      "mode": "0755",
+      "sha256": "84e714ae4677fee9f1cdec173578f0f39eb5c12a43c3b25350b59ef110698170"
+    },
+    {
+      "path": "common/ukrainiantext.sh",
+      "bytes": 13436,
+      "mode": "0755",
+      "sha256": "2cfe853ee3af0fdc1d2fc6ed62224750fa45125e46cdaedeb649ec053ba39d4e"
+    },
+    {
+      "path": "config/governor.conf",
+      "bytes": 49746,
+      "mode": "0644",
+      "sha256": "14ddfc836a706ca1dc0446d022a6a2750df38e3dd70635e3bcf47bc1189d837f"
+    },
+    {
+      "path": "config/governor.conf.shipped",
+      "bytes": 49746,
+      "mode": "0644",
+      "sha256": "14ddfc836a706ca1dc0446d022a6a2750df38e3dd70635e3bcf47bc1189d837f"
+    },
+    {
+      "path": "config/key_ownership.tsv",
+      "bytes": 14201,
+      "mode": "0644",
+      "sha256": "58e7ca85461ed4e1bb4662c29654cbcb4afe3a6ce5fb898386a723d30d40efc4"
+    },
+    {
+      "path": "config/profile_bounds.conf",
+      "bytes": 2818,
+      "mode": "0644",
+      "sha256": "d2690a17a0811b633541dd1407cb9efee5e85e45c558678067f162fcc8cb62ad"
+    },
+    {
+      "path": "config/profile_bounds.generated.sh",
+      "bytes": 629,
+      "mode": "0755",
+      "sha256": "a836eac021e2dedced34352490b88247f21bfc73a69fa73d289025b2ec91503b"
+    },
+    {
+      "path": "config/wakeup_blocklist.conf",
+      "bytes": 0,
+      "mode": "0644",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "current_profile",
+      "bytes": 5,
+      "mode": "0644",
+      "sha256": "fcf33dfbe13c2354bf0e1b063f9fb422747a46cee00b7420bceff2b81457b345"
+    },
+    {
+      "path": "customize.sh",
+      "bytes": 6180,
+      "mode": "0755",
+      "sha256": "8e06bd6d58b78cdb487de07ea1a83b88047c7eaaa134d3efbc56f672177258dd"
+    },
+    {
+      "path": "docs/README.advanced.md",
+      "bytes": 185702,
+      "mode": "0644",
+      "sha256": "5e0bfe1713e5bf6d01bfe906bd404940facbc162c78672723a879562aea3834c"
+    },
+    {
+      "path": "docs/README.advanced.ru.md",
+      "bytes": 303947,
+      "mode": "0644",
+      "sha256": "351722c521bafd0531a32e7aada425b406d548d8d381d0aed4de475ea10ad999"
+    },
+    {
+      "path": "docs/README.ru.md",
+      "bytes": 52211,
+      "mode": "0644",
+      "sha256": "7ca7390470c5897027990f5ff419fa21716ac5c7d80c346d6babea4b9f9005f0"
+    },
+    {
+      "path": "docs/TELEGRAM_POST.txt",
+      "bytes": 1350,
+      "mode": "0644",
+      "sha256": "03876912c9d9f4eab557e2e7c1ad04f5f689af6802dee9a965955c1f415251c6"
+    },
+    {
+      "path": "docs/TELEGRAM_RELEASE.txt",
+      "bytes": 953,
+      "mode": "0644",
+      "sha256": "4ee101cbf0bd3bf1bd0d8fcc3f07030755eed454bed70086d354eeffcc9421b0"
+    },
+    {
+      "path": "docs/V64_EFFICIENCY_AUDIT_PATCH_RU.md",
+      "bytes": 2213,
+      "mode": "0644",
+      "sha256": "1525615f544468c73fa015afca23736db08eea040f3d8ed5177619d9d02abcde"
+    },
+    {
+      "path": "docs/V65_BUILD_HISTORY.md",
+      "bytes": 564911,
+      "mode": "0644",
+      "sha256": "816e644fa8bbc74670ab5f7807916f1610e0ae10bbf9085bf4b98c2bc8e1030e"
+    },
+    {
+      "path": "docs/V66_BUILD_HISTORY.md",
+      "bytes": 333271,
+      "mode": "0644",
+      "sha256": "6e29e478c6b2c3d964baeac6ded37d0098c7f83e4fbd9e743647a497659f12c2"
+    },
+    {
+      "path": "docs/assets/banner.png",
+      "bytes": 1041289,
+      "mode": "0644",
+      "sha256": "86844e9d4eb44a2ca187c3b8210813f50b7eb6021b9c57dc82e1c2b2d04b00a5"
+    },
+    {
+      "path": "docs/field_baseline/fix150.json",
+      "bytes": 16879,
+      "mode": "0644",
+      "sha256": "45094269e95656c087b46fae758914536228b23ca5d1412e1708dd0870bccb36"
+    },
+    {
+      "path": "docs/log_schemas.md",
+      "bytes": 74813,
+      "mode": "0644",
+      "sha256": "7de67d37a6c29ee96ca380a9cf236ad7407e3f01d282b1d9715be6f7683a3577"
+    },
+    {
+      "path": "docs/reference_models.md",
+      "bytes": 1102,
+      "mode": "0644",
+      "sha256": "c8d79467d5c4f6cc0984efc90e05b738136b62caa60208f01974d6c41715bd89"
+    },
+    {
+      "path": "docs/reference_models/asb_allocator_reference_model.py",
+      "bytes": 10279,
+      "mode": "0644",
+      "sha256": "fc1e9cd366e6a51087a63c939373f10835a7864d5a06312a423ac5a53cecb2d3"
+    },
+    {
+      "path": "features.conf",
+      "bytes": 1517,
+      "mode": "0644",
+      "sha256": "09dc4c607d2a7046d2bc548119846acb29c5a4157c767d962d6cdbf6aabd72fe"
+    },
+    {
+      "path": "module.prop",
+      "bytes": 367,
+      "mode": "0644",
+      "sha256": "bc2870b8efaf255b5662490999fdf1c3fe883faa3606e8e32fecb4d537786d6e"
+    },
+    {
+      "path": "post-fs-data.sh",
+      "bytes": 22941,
+      "mode": "0755",
+      "sha256": "deaf44e0245699e5f6ddf7ecaeb4cc4045aa0315016bde000be32fad72239ed9"
+    },
+    {
+      "path": "profiles/balanced.sh",
+      "bytes": 3934,
+      "mode": "0755",
+      "sha256": "05a145b6c3d2e3ddf5be56c9fce66f3446e8304bdb1daa42a6155a7884aaa070"
+    },
+    {
+      "path": "profiles/battery.sh",
+      "bytes": 3273,
+      "mode": "0755",
+      "sha256": "4cdb4f5819f1c0cc9cd29647cb1a6c6637eafc49821140207261c8473219eaa8"
+    },
+    {
+      "path": "profiles/performance.sh",
+      "bytes": 2461,
+      "mode": "0755",
+      "sha256": "4006174ea794038384f592fe048d1af2922daf66dde39b72ac65434fb1cab02b"
+    },
+    {
+      "path": "runtime/asb_active_efficiency_envelope.sh",
+      "bytes": 4799,
+      "mode": "0755",
+      "sha256": "c2f178959a1690e9474aab2ed0720aec0546c2fd2d8a1b2af852d60396c4b205"
+    },
+    {
+      "path": "runtime/asb_anim_apply.sh",
+      "bytes": 2419,
+      "mode": "0755",
+      "sha256": "e10f09d7482c625e556b3403ac492b4043fb083ba8c6d8cc19086f3f55a795df"
+    },
+    {
+      "path": "runtime/asb_apply_ledger.sh",
+      "bytes": 10611,
+      "mode": "0755",
+      "sha256": "a7ee0da11afbc05eb1c54de314308b26876cd43cb78e8808994ba469bfac4f7b"
+    },
+    {
+      "path": "runtime/asb_apply_managed_props.sh",
+      "bytes": 4051,
+      "mode": "0755",
+      "sha256": "288b15114024b3dbb218a00deffc600fad137a7e9e63c976c29af9465208e9df"
+    },
+    {
+      "path": "runtime/asb_appops.sh",
+      "bytes": 917,
+      "mode": "0755",
+      "sha256": "511dc570e8e72d442e9eba9544dc33a03c562449e3a9d58200c1543dd0cf9f71"
+    },
+    {
+      "path": "runtime/asb_arbiter.sh",
+      "bytes": 9134,
+      "mode": "0755",
+      "sha256": "cfe74e8aad7d3aa4a841deda4da8fed007e40c7a804eec2c6cc02afa9084d6fe"
+    },
+    {
+      "path": "runtime/asb_art_compile.sh",
+      "bytes": 7130,
+      "mode": "0755",
+      "sha256": "16e3445d5f576adda2957a600022b0743ee618790ee65b11f95ab4f9d2c8bc78"
+    },
+    {
+      "path": "runtime/asb_athena_apply.sh",
+      "bytes": 3004,
+      "mode": "0755",
+      "sha256": "61d63a36db062a842c5a90c7b3c084f384333b878358ea84850a8f5357d71bd6"
+    },
+    {
+      "path": "runtime/asb_audio_activity.sh",
+      "bytes": 2894,
+      "mode": "0644",
+      "sha256": "fdbc3c558248e5c3ec84ee0c4656a5c4bab024f2203131143ff8aef5e9ee668b"
+    },
+    {
+      "path": "runtime/asb_audio_apply.sh",
+      "bytes": 30389,
+      "mode": "0755",
+      "sha256": "aec3f069c3ae2ca8ba8416199b208007868e652cecfe93f206ef5c3cc5d0ee9b"
+    },
+    {
+      "path": "runtime/asb_baseline.sh",
+      "bytes": 8849,
+      "mode": "0755",
+      "sha256": "8fdec78bb3020b83774dbd9b0b2ef0d5bf5253f7d1f110abdb4e87b77b3475b6"
+    },
+    {
+      "path": "runtime/asb_battery_fix.sh",
+      "bytes": 11661,
+      "mode": "0644",
+      "sha256": "b81c047e1953cfbe189c2317a871708abe0e8859751c8024202dcd72fe38819b"
+    },
+    {
+      "path": "runtime/asb_bg_buckets.sh",
+      "bytes": 1066,
+      "mode": "0644",
+      "sha256": "d531716dc4d313af8b2417b059ef90c14bbd9457172cf57d0ce5a07d79a07e50"
+    },
+    {
+      "path": "runtime/asb_blur_apply.sh",
+      "bytes": 11897,
+      "mode": "0755",
+      "sha256": "213a664631cc0fbb22d3c85e61563ea2170f6c32741fbb73a3c0998df25b118c"
+    },
+    {
+      "path": "runtime/asb_boot_timeline.sh",
+      "bytes": 2608,
+      "mode": "0755",
+      "sha256": "23415e2dbe9ac1eea623a6ca23bec3a1273da3ec9899dd5234571f8e5404a1fc"
+    },
+    {
+      "path": "runtime/asb_bt_codec.sh",
+      "bytes": 3772,
+      "mode": "0755",
+      "sha256": "8795c9211a9719d4a3d0113c08bddd2f7d628c14b90c044d5b5d4252cd196b53"
+    },
+    {
+      "path": "runtime/asb_bt_link_watch.sh",
+      "bytes": 5566,
+      "mode": "0755",
+      "sha256": "2a9bdb2cd44f7bed328fb582114acc4962af99877ffef6001913f2c7f3950fab"
+    },
+    {
+      "path": "runtime/asb_camera_grade.sh",
+      "bytes": 17370,
+      "mode": "0755",
+      "sha256": "83e2d78d48bb37d08b69fc4dc3268aaf59701771a928f11287a052ac9c72ecd1"
+    },
+    {
+      "path": "runtime/asb_camera_tools.sh",
+      "bytes": 18409,
+      "mode": "0755",
+      "sha256": "e82d2a70fbc8f464e8b0870dacd6198a5fa5b5d28b04abd0583ea29fa3bc103d"
+    },
+    {
+      "path": "runtime/asb_capabilities.sh",
+      "bytes": 7314,
+      "mode": "0755",
+      "sha256": "da9876a8b4e2aab60e5af8637290c36269f6b3bfd233acc9094afe8cacb5ef14"
+    },
+    {
+      "path": "runtime/asb_cgroup.sh",
+      "bytes": 2162,
+      "mode": "0644",
+      "sha256": "a12df36f7b18e6db5710cd5aa306ef05e5a0140394f9b6e62c072b1fce428eaf"
+    },
+    {
+      "path": "runtime/asb_config_safe.sh",
+      "bytes": 30304,
+      "mode": "0755",
+      "sha256": "3f715fc48ec9e6c5afa3d6d3f83a6e70d9c54dee21b15fbf9a02b7a4f6cf4663"
+    },
+    {
+      "path": "runtime/asb_debug_support.sh",
+      "bytes": 51536,
+      "mode": "0755",
+      "sha256": "24104ffb2de5e789eb1a408917712e8d17aa8935709909d7788b7d2d45b8878d"
+    },
+    {
+      "path": "runtime/asb_device_bounds.sh",
+      "bytes": 9270,
+      "mode": "0755",
+      "sha256": "40eebf80dab0d8062b25f6a7e2985241dad80e383eb189e818788adebffb5593"
+    },
+    {
+      "path": "runtime/asb_device_db.sh",
+      "bytes": 11766,
+      "mode": "0644",
+      "sha256": "5f7c8cfd727ee8456e7b1b1017432c333b323dc27dc72bd8ba04a506814bdab7"
+    },
+    {
+      "path": "runtime/asb_device_pack_manifest.sh",
+      "bytes": 1850,
+      "mode": "0755",
+      "sha256": "60e76132a7aeaa1e87e5c083115ad399ad31b2016840011aa9f3e6f4c695db07"
+    },
+    {
+      "path": "runtime/asb_device_tier.sh",
+      "bytes": 965,
+      "mode": "0755",
+      "sha256": "c61c62662f6bfd7bbaac8b2649b7ba106c4b78ac1bba180276d0a4b7daea2692"
+    },
+    {
+      "path": "runtime/asb_display_ui_apply.sh",
+      "bytes": 12596,
+      "mode": "0755",
+      "sha256": "6336f770a6e7cba6ea0526d753a7acc407539b69709ddbc5a32d1ade8ea2f91b"
+    },
+    {
+      "path": "runtime/asb_documentsui_fix.sh",
+      "bytes": 7625,
+      "mode": "0755",
+      "sha256": "95f7d9fa3f4d60abd57890120eaaa17e18c2f19b1f412cfb35ee24d9922d549c"
+    },
+    {
+      "path": "runtime/asb_doze_apply.sh",
+      "bytes": 20798,
+      "mode": "0755",
+      "sha256": "25de68e73c647a5b66f959e234c015868b519648b0211a12de3c33aef96eecd1"
+    },
+    {
+      "path": "runtime/asb_drain_meter.sh",
+      "bytes": 16301,
+      "mode": "0644",
+      "sha256": "627b81d7f0d4a91ec7fd2acbbbe3f935cd449fa3063b471d770cf1d8d5013b05"
+    },
+    {
+      "path": "runtime/asb_dsp_abi_apply.sh",
+      "bytes": 3177,
+      "mode": "0755",
+      "sha256": "9f46a1866c4a8eb21e7f44a1b2af55c55787c44fa3f898d56850a5088cd298b8"
+    },
+    {
+      "path": "runtime/asb_dsp_live.sh",
+      "bytes": 4022,
+      "mode": "0644",
+      "sha256": "66adbfe9291350f5b1b7affb82c942098d74b94c5cdf5aca74237d51afedc265"
+    },
+    {
+      "path": "runtime/asb_dsp_thermal.sh",
+      "bytes": 8411,
+      "mode": "0644",
+      "sha256": "5d29d625ed52edb95f9de82075c5cda6ae280c8ca12b6c2685d3dccd46771e4a"
+    },
+    {
+      "path": "runtime/asb_gfx_probe.sh",
+      "bytes": 2425,
+      "mode": "0755",
+      "sha256": "9be905aae61652d3a61aff740a48c53d1a219c30a4fd99d8c05b1780eee74bb4"
+    },
+    {
+      "path": "runtime/asb_gms_freeze.sh",
+      "bytes": 8665,
+      "mode": "0755",
+      "sha256": "f0e7dd80971220b2e039e2a93d9d21593d50af202d6bce156a58f14cff563548"
+    },
+    {
+      "path": "runtime/asb_gms_trim.sh",
+      "bytes": 4901,
+      "mode": "0755",
+      "sha256": "ced1ff213f59792a680bbe1497e9252a7df67fc95a5259d0eb886fe989c8a38f"
+    },
+    {
+      "path": "runtime/asb_gnss_trim.sh",
+      "bytes": 8537,
+      "mode": "0755",
+      "sha256": "cb437310cae4c5085a398b38f4785bde6f4647911f383a06adb9436a73fe278f"
+    },
+    {
+      "path": "runtime/asb_haptics_apply.sh",
+      "bytes": 8498,
+      "mode": "0755",
+      "sha256": "4aea1e22a92046020b6f776d8913bd6b74d0e1f237ecfe673f609676cc334a85"
+    },
+    {
+      "path": "runtime/asb_heytap_mcs.sh",
+      "bytes": 3618,
+      "mode": "0755",
+      "sha256": "8ade81c2d2d1f8c9a2c4322db104a4373b31928b373b529a499297f24fef0427"
+    },
+    {
+      "path": "runtime/asb_io_scheduler.sh",
+      "bytes": 13585,
+      "mode": "0755",
+      "sha256": "b5e0cf2019bfb69a430a7f9bf5520712e6f0e1f20d9601cae8eab5ff79e6402e"
+    },
+    {
+      "path": "runtime/asb_junk_cleanup.sh",
+      "bytes": 8716,
+      "mode": "0755",
+      "sha256": "d0a9bf1a3e2d2fd8a4297f65ab91af008e3be4c60f0e731ec12dfe952b8972e9"
+    },
+    {
+      "path": "runtime/asb_kernel_controls.sh",
+      "bytes": 26433,
+      "mode": "0755",
+      "sha256": "d503686f500591376e4e49055d316c98900a03fe36a64f16824baf0c9b619d03"
+    },
+    {
+      "path": "runtime/asb_log_apply.sh",
+      "bytes": 5711,
+      "mode": "0755",
+      "sha256": "b8c5baf06ee594766603ab96b0ce0cd4af8e28b8e1b5760912f139893cefa6fe"
+    },
+    {
+      "path": "runtime/asb_lpm.sh",
+      "bytes": 16998,
+      "mode": "0755",
+      "sha256": "541d841d1888b1a788ea253123e940a11bb27bde3bad49515726e2e76b29ae6f"
+    },
+    {
+      "path": "runtime/asb_lsposed.sh",
+      "bytes": 11264,
+      "mode": "0755",
+      "sha256": "19825225e9bce13896a8edc14eddb795bf9cebde663b9e22564fad824404ebea"
+    },
+    {
+      "path": "runtime/asb_lsposed_info.sh",
+      "bytes": 13999,
+      "mode": "0755",
+      "sha256": "057267e608fb46bffcb36364d834471cfce5b039f0fe4eca05ee3388414ac39c"
+    },
+    {
+      "path": "runtime/asb_lsposed_lite.sh",
+      "bytes": 21510,
+      "mode": "0644",
+      "sha256": "57ad906487d64ab49e406a1f32e0472e706b99e5974421d76c2618f5a2b14a15"
+    },
+    {
+      "path": "runtime/asb_lte_screenoff.sh",
+      "bytes": 35978,
+      "mode": "0755",
+      "sha256": "053d699517d0a85a9a1bb1240c39068ebd06d1d9787a0b9d5497ad38de602b2d"
+    },
+    {
+      "path": "runtime/asb_ltpo_apply.sh",
+      "bytes": 18402,
+      "mode": "0755",
+      "sha256": "c8544e31017a90a8fa05cabc6f132cbea4a7d595922f08d870ae88d43f856e47"
+    },
+    {
+      "path": "runtime/asb_ltpo_lock.sh",
+      "bytes": 2891,
+      "mode": "0644",
+      "sha256": "8ab1ad383504c86743e9f5b4b3c9b64b2f7ac9575d676620099404684075f74d"
+    },
+    {
+      "path": "runtime/asb_ltpo_touch.sh",
+      "bytes": 8685,
+      "mode": "0755",
+      "sha256": "368bfd3daf5e85e86f4f4410a940316598f42abad51826349bdaadaa32f881f7"
+    },
+    {
+      "path": "runtime/asb_ltpo_video.sh",
+      "bytes": 19183,
+      "mode": "0644",
+      "sha256": "7dcb552c76612023ee41bafcb8f3252e2d263674d551e9a2809e47588316e17f"
+    },
+    {
+      "path": "runtime/asb_managed.props",
+      "bytes": 33731,
+      "mode": "0644",
+      "sha256": "f297a7fbd81398c69d4b9b2d1c7f64cc6308913f8f1347eaf4d185c325424042"
+    },
+    {
+      "path": "runtime/asb_media_apply.sh",
+      "bytes": 2244,
+      "mode": "0755",
+      "sha256": "1b6c846a6129a9c7ca1435a5cdc0bd9811a19b6f4589523b013f7b602a0debd9"
+    },
+    {
+      "path": "runtime/asb_mmfeed_apply.sh",
+      "bytes": 5693,
+      "mode": "0755",
+      "sha256": "0f2b262363b7c63f1fde17dcbc377e0538fb4c590f243b3075b655f46297730e"
+    },
+    {
+      "path": "runtime/asb_module_desc.sh",
+      "bytes": 3268,
+      "mode": "0644",
+      "sha256": "083d7fe13e20cc25dacf33dd8826b080bda976706613ae7a058e3a417b9eb563"
+    },
+    {
+      "path": "runtime/asb_net_apply.sh",
+      "bytes": 41398,
+      "mode": "0755",
+      "sha256": "312fedf5d87f8d7b5916030ba276afa524d6c6a07e690e4cd1aeb5dd97dcb9b5"
+    },
+    {
+      "path": "runtime/asb_net_mtu.sh",
+      "bytes": 2682,
+      "mode": "0755",
+      "sha256": "4a1d6a331425215e04a954afa41798a45626e345d11d9f5124b1ccbb48d990ad"
+    },
+    {
+      "path": "runtime/asb_net_offload.sh",
+      "bytes": 9682,
+      "mode": "0755",
+      "sha256": "c906273b18c6d4f9eb2e928e71deaff0b068c80d418b51f753f3ca704764d536"
+    },
+    {
+      "path": "runtime/asb_net_routes.sh",
+      "bytes": 21445,
+      "mode": "0755",
+      "sha256": "a871c8e657477fb08fb7d3e2ec1820f6e38cb6efb7711db2d4411f33d1bf7634"
+    },
+    {
+      "path": "runtime/asb_night_charge.sh",
+      "bytes": 14974,
+      "mode": "0755",
+      "sha256": "e99ac707fdbc139e1b50edd1702bf732c5f5f8323b14cd6747586e8fe620ba11"
+    },
+    {
+      "path": "runtime/asb_notif_fix.sh",
+      "bytes": 10028,
+      "mode": "0644",
+      "sha256": "62963ac75ee4b6990531bd9f6521ad2addbebe21fba37c2af0bfc5c3a454ee38"
+    },
+    {
+      "path": "runtime/asb_odm_rebind.sh",
+      "bytes": 10260,
+      "mode": "0755",
+      "sha256": "5a58d8e67f3e73828b446b27183ab98ff3a4f51a2eb1158258e8050f91802259"
+    },
+    {
+      "path": "runtime/asb_overlay_guard.sh",
+      "bytes": 2296,
+      "mode": "0755",
+      "sha256": "73d4767a6c0391f53b4ac8933d5fd609ac3f1b02f71991a02ea157667224126f"
+    },
+    {
+      "path": "runtime/asb_package_state.sh",
+      "bytes": 2872,
+      "mode": "0755",
+      "sha256": "3c6c5bdee8697a47c132b02bf103b4511582539167ba8a786bcfe4a3d82654b7"
+    },
+    {
+      "path": "runtime/asb_page_export.sh",
+      "bytes": 2175,
+      "mode": "0755",
+      "sha256": "8727980e598a677d4c870a66fdefbaa414f7bacb4a72900ef8361acf2222d6b4"
+    },
+    {
+      "path": "runtime/asb_policy_preview.sh",
+      "bytes": 5202,
+      "mode": "0755",
+      "sha256": "53e0400b17a72efea9460ed8b9aaf751da887ef20412935bd89100be2e741825"
+    },
+    {
+      "path": "runtime/asb_pressure.sh",
+      "bytes": 10373,
+      "mode": "0755",
+      "sha256": "95f1e5a76ac43cac4e129fc5fa3d130ca2d212f2b352869997ea6fd681098493"
+    },
+    {
+      "path": "runtime/asb_pressure_snapshot.sh",
+      "bytes": 774,
+      "mode": "0755",
+      "sha256": "ede68ba8c98a992ef9deaccd1bdf725eb052394dffeab8f3ca1dfa4e39db2757"
+    },
+    {
+      "path": "runtime/asb_procstate.sh",
+      "bytes": 2175,
+      "mode": "0644",
+      "sha256": "1fe72e2cc62533122d7f00040100eec45b2c3b5cce07b4baecc65e42ed29f9f2"
+    },
+    {
+      "path": "runtime/asb_quick_restart.sh",
+      "bytes": 1731,
+      "mode": "0755",
+      "sha256": "87e22d968555742235b219549f8963f74bab893aa18cc4075ecb37ac40ef0637"
+    },
+    {
+      "path": "runtime/asb_reconcile.sh",
+      "bytes": 19157,
+      "mode": "0755",
+      "sha256": "f2151116a1f86767469c15b7ffffaad20a6fae93fc4b622298fc1fd697fdfca2"
+    },
+    {
+      "path": "runtime/asb_rom_telemetry.sh",
+      "bytes": 4594,
+      "mode": "0755",
+      "sha256": "94f2e02d3ae373c109f0d574fec4118508adda978430c17a6f357328ebd5e97b"
+    },
+    {
+      "path": "runtime/asb_screenoff_class.sh",
+      "bytes": 5448,
+      "mode": "0755",
+      "sha256": "17d9192653cbb75002c25b8706fff67ddde360edd3ebc07fcf245112cf1964df"
+    },
+    {
+      "path": "runtime/asb_settings.sh",
+      "bytes": 5282,
+      "mode": "0755",
+      "sha256": "8cf73c3914f5840ef20eff84d84e3217daf718aea56ab3172e64950459229d6a"
+    },
+    {
+      "path": "runtime/asb_smart7.sh",
+      "bytes": 12358,
+      "mode": "0644",
+      "sha256": "31b87fd7e5be257a5532fb7409fc2d03a85e2fa8a8272994e1f4b00251d1ffa0"
+    },
+    {
+      "path": "runtime/asb_smart_reset.sh",
+      "bytes": 2887,
+      "mode": "0755",
+      "sha256": "92d86565619aa5e1976442102fb4bcaab0f311fcd59fb22a5f756c7ab8be830d"
+    },
+    {
+      "path": "runtime/asb_soter_fix.sh",
+      "bytes": 14474,
+      "mode": "0755",
+      "sha256": "a3ec0ed9d96575b672725baa093b4fef4d5d7676a28cbf0e829eb0636cde3be2"
+    },
+    {
+      "path": "runtime/asb_stock_policy.sh",
+      "bytes": 5022,
+      "mode": "0755",
+      "sha256": "8a8cbb74ea67b91bec4a529728b97b744da7694a484b1c4ea4b84daafc3821b4"
+    },
+    {
+      "path": "runtime/asb_system_tweaks.sh",
+      "bytes": 5685,
+      "mode": "0755",
+      "sha256": "fa50e35d7bed56283ac23225ec99111479de8deb0654302147c4bb9760863e25"
+    },
+    {
+      "path": "runtime/asb_trial.sh",
+      "bytes": 10635,
+      "mode": "0755",
+      "sha256": "c9b77ebcfe57e076c447e9279d511fe73d6f30030c5f05f6df43f90ed7c006b6"
+    },
+    {
+      "path": "runtime/asb_tweaks.sh",
+      "bytes": 25460,
+      "mode": "0755",
+      "sha256": "cd8709d266a0b52c8ff4065a2f2cb073b2bf9b7d79a7c74615ad820064059f2c"
+    },
+    {
+      "path": "runtime/asb_utils.sh",
+      "bytes": 8899,
+      "mode": "0755",
+      "sha256": "867b321e85067bf43cc3a6c02b04c1430d9057d1bde1f4d47c219a376f3003ad"
+    },
+    {
+      "path": "runtime/asb_vendor_cap.sh",
+      "bytes": 7260,
+      "mode": "0755",
+      "sha256": "4f91f647fdcc1d2885c585c0cfcc99b7b5fabd5eaf9fc16108ef4d5c0ce85ed6"
+    },
+    {
+      "path": "runtime/asb_volume_curves.sh",
+      "bytes": 7194,
+      "mode": "0755",
+      "sha256": "d4d9f6a2510612998c81284538d8ef5829f667d85083b9aafcc696e6801541d3"
+    },
+    {
+      "path": "runtime/asb_wakelock_watch.sh",
+      "bytes": 75957,
+      "mode": "0755",
+      "sha256": "16600957c655cb87d57ee0cb8730d399812722df5842d941c5a34309933a9efc"
+    },
+    {
+      "path": "runtime/asb_wakeup_blocker.sh",
+      "bytes": 18051,
+      "mode": "0755",
+      "sha256": "41039acb02cc0bef5961d3bec2d7f38426a7cb66ccc287e994b800cbc401e363"
+    },
+    {
+      "path": "runtime/asb_watchdog.sh",
+      "bytes": 9026,
+      "mode": "0755",
+      "sha256": "551302f199b6c7b4adebefdc14d24aa314ad2859e92aaeeade072ca2a73aada2"
+    },
+    {
+      "path": "runtime/asb_wifi_fallback.sh",
+      "bytes": 30321,
+      "mode": "0755",
+      "sha256": "620b7d4cb1145708cc11e5d65eab8f80df54957473dd186cdd05e13d989ecd1d"
+    },
+    {
+      "path": "runtime/asb_zygisk.sh",
+      "bytes": 19212,
+      "mode": "0755",
+      "sha256": "5b896ff6a7603db8019d32208c6cad025b5c630dd7db60784bc65f428d200f0a"
+    },
+    {
+      "path": "runtime/asb_zygisk_aot.sh",
+      "bytes": 17780,
+      "mode": "0644",
+      "sha256": "05315a135fdf397ef5daa2ce60d6fb61b1d561d00233176111d0267a4d67e812"
+    },
+    {
+      "path": "runtime/asb_zygisk_guard.sh",
+      "bytes": 23769,
+      "mode": "0644",
+      "sha256": "c837e9b004120f9bb50eee38ac1a8f02b0bd8758a7fed72681e1a7093b58a30a"
+    },
+    {
+      "path": "runtime/asb_zygisk_info.sh",
+      "bytes": 21418,
+      "mode": "0755",
+      "sha256": "fdadf3bfeebaa5498a41ed6d824b93390e0f7e8d93c34bd0c776b4c33d5e7310"
+    },
+    {
+      "path": "runtime/asb_zygisk_link.sh",
+      "bytes": 12746,
+      "mode": "0644",
+      "sha256": "4945debe5b6f0d09150970fee2cbcb9fde8d97d971040f2a54f023888df54705"
+    },
+    {
+      "path": "runtime/asb_zygisk_park.sh",
+      "bytes": 3011,
+      "mode": "0644",
+      "sha256": "8b7cf4b414b2bd58c5190d3cd2d8d5b02be1b2c44a5bb573ae2d8fa0404c0925"
+    },
+    {
+      "path": "runtime/i18n/action_ar.sh",
+      "bytes": 24027,
+      "mode": "0644",
+      "sha256": "edd765433908b4b46ac48c123463edb7d0bf28ad607a2f81c9aec15370d12688"
+    },
+    {
+      "path": "runtime/i18n/action_de.sh",
+      "bytes": 18260,
+      "mode": "0644",
+      "sha256": "82a0e2549068585ebb8ba96e0483e5e94e9491e1cee248c7211573bac18acfc2"
+    },
+    {
+      "path": "runtime/i18n/action_es.sh",
+      "bytes": 19039,
+      "mode": "0644",
+      "sha256": "0b43855e9eb675a2de6680763ccf672065a67bdb32a28606dba8c52c207fece0"
+    },
+    {
+      "path": "runtime/i18n/action_fr.sh",
+      "bytes": 19500,
+      "mode": "0644",
+      "sha256": "4159cdd6a8ce4653ad813fd746d5854103ae89e6202c4638a59ce3ba4dfe51a4"
+    },
+    {
+      "path": "runtime/i18n/action_hy.sh",
+      "bytes": 29344,
+      "mode": "0644",
+      "sha256": "a5a556ead6527d9888f5ca4e2649475960b3c3a5a580012723d17e3ec084ce6f"
+    },
+    {
+      "path": "runtime/i18n/action_id.sh",
+      "bytes": 20314,
+      "mode": "0644",
+      "sha256": "d846d97ed35f5264eae719d21b11c822e675f53ad98d5ff5c1e0a649e4e24fa1"
+    },
+    {
+      "path": "runtime/i18n/action_it.sh",
+      "bytes": 18750,
+      "mode": "0644",
+      "sha256": "d0129fce945f7dbe7e54e6ae8f4babfd18e39b70e8ea67dcb697d7099b1ec87c"
+    },
+    {
+      "path": "runtime/i18n/action_pt.sh",
+      "bytes": 18803,
+      "mode": "0644",
+      "sha256": "c0a7964153a423449209cf7f343ce57d1e5705d650b7c6c3d71a679b13aa7584"
+    },
+    {
+      "path": "runtime/i18n/action_ru.sh",
+      "bytes": 27794,
+      "mode": "0644",
+      "sha256": "b896e724a31cb5b0979261783122b5d18ffea5066a500a8dce7a8ca0b29f9e93"
+    },
+    {
+      "path": "runtime/i18n/action_tr.sh",
+      "bytes": 18754,
+      "mode": "0644",
+      "sha256": "20342fe074f70e0808d7196e67104b3487a47c710dea451c8ac429ca721e3b33"
+    },
+    {
+      "path": "runtime/i18n/action_uk.sh",
+      "bytes": 27767,
+      "mode": "0644",
+      "sha256": "042583e6fa1edbd6db1d7bbe48a94747105d59ee5638a3cf1114121f230c44f5"
+    },
+    {
+      "path": "runtime/i18n/action_zh.sh",
+      "bytes": 17347,
+      "mode": "0644",
+      "sha256": "6905be3a0d2393683c1ed0d30ff0d25663b843e5d1847ec8226171d887717a0a"
+    },
+    {
+      "path": "runtime/profile_core.sh",
+      "bytes": 42790,
+      "mode": "0755",
+      "sha256": "49610ce14ca2ca42ca4a6dbbb538e808a7553d21ebfa8ad54c2c5a3f2e8351e6"
+    },
+    {
+      "path": "runtime/smart_dynamic_tune.sh",
+      "bytes": 17388,
+      "mode": "0755",
+      "sha256": "00ce1bcc63ca52e93542bac3c77fae9de5525555b4e15fea2c6d47bca36f97f0"
+    },
+    {
+      "path": "service.sh",
+      "bytes": 229004,
+      "mode": "0755",
+      "sha256": "e1ef33587793aaf3a94dac7adde8ad63d00a090f8102a9b735375f265c58b090"
+    },
+    {
+      "path": "src/DSP/asb_dsp.c",
+      "bytes": 16340,
+      "mode": "0644",
+      "sha256": "f2304d1f1c5eabb2bba363640e45459d393f45dad34c677d7d59189d8e3d3640"
+    },
+    {
+      "path": "src/DSP/asb_effect_abi.h",
+      "bytes": 7904,
+      "mode": "0644",
+      "sha256": "185a2a193318f9af8f69b287bff5109bc866b449306e92541c90cfdad61a4459"
+    },
+    {
+      "path": "src/DSP_AIDL/Android.bp",
+      "bytes": 8618,
+      "mode": "0644",
+      "sha256": "b1050a0e30c129ff13b7a80468b3d452ecd8048991fbfa801f88fc0cc287c0bb"
+    },
+    {
+      "path": "src/DSP_AIDL/asb_dsp_attach.cpp",
+      "bytes": 16087,
+      "mode": "0644",
+      "sha256": "4c45c1117519b997b01ee32412e525f9c132dd17bace4e3f75544ebed6ef7b3e"
+    },
+    {
+      "path": "src/DSP_AIDL/asb_dsp_core.h",
+      "bytes": 32577,
+      "mode": "0644",
+      "sha256": "8859c3244f4158281792b9ed3bf8325894f70efafb5c45a5abe44a81652a2262"
+    },
+    {
+      "path": "src/DSP_AIDL/asb_effect_aidl.cpp",
+      "bytes": 29969,
+      "mode": "0644",
+      "sha256": "5afd4f305dfc37731bafd2fa2511496ac859bf832897d96e6ccbadc4b3ed4aaa"
+    },
+    {
+      "path": "src/DSP_AIDL/build-dsp-attach.yml",
+      "bytes": 29484,
+      "mode": "0644",
+      "sha256": "88d80a1bddaefbf710e66453a37c6cfd5f10e4886175bc9a50f9f24dadeada1e"
+    },
+    {
+      "path": "src/DSP_AIDL/manifest/asb_aidl_min.xml",
+      "bytes": 6380,
+      "mode": "0644",
+      "sha256": "4b6ad7c9b09b35387c03570c920f507ec88618d51d459f84397af3e62539900c"
+    },
+    {
+      "path": "src/Makefile",
+      "bytes": 1133,
+      "mode": "0644",
+      "sha256": "94dfb479ee27a9a1517d41d626aaaf2192a7158d5ec35fe9f11bb19fa09b6774"
+    },
+    {
+      "path": "src/asb_config.h",
+      "bytes": 51977,
+      "mode": "0644",
+      "sha256": "84465bd398b0be4eebd18a48ece15e11e17b97c5421293ce1caf824e1f99ab3f"
+    },
+    {
+      "path": "src/asb_energy.h",
+      "bytes": 15986,
+      "mode": "0644",
+      "sha256": "a03f021980cda8f4d7eeeef7275dca1a8cede56cead03a036e63f134ae7c47de"
+    },
+    {
+      "path": "src/asb_fsm.h",
+      "bytes": 192541,
+      "mode": "0644",
+      "sha256": "0bdc8e7cf36eae4f476c35656f8457fada5b69a1324634c64b1125a369259910"
+    },
+    {
+      "path": "src/asb_fsm_bounds.generated.h",
+      "bytes": 3001,
+      "mode": "0644",
+      "sha256": "a6bf160e89ace6d1e8f7415d4ede466d1885737c81596deb57b28492c2b9943f"
+    },
+    {
+      "path": "src/asb_governor.c",
+      "bytes": 660515,
+      "mode": "0644",
+      "sha256": "bcaf61cb026bbb2df0c14228fa8973989cf4a58d27ea3a2ada359dafd74398ec"
+    },
+    {
+      "path": "src/asb_lab.h",
+      "bytes": 61182,
+      "mode": "0644",
+      "sha256": "37b7280997cc1ec556860e64916d50beecfea08a54c695f5766142c8aa388d76"
+    },
+    {
+      "path": "src/asb_learner.h",
+      "bytes": 7930,
+      "mode": "0644",
+      "sha256": "c6b273eddd1b2afe8dbd573b4bfd38585cceceabe5dfd381678f5247356f5c29"
+    },
+    {
+      "path": "src/asb_log_feedback.h",
+      "bytes": 6450,
+      "mode": "0644",
+      "sha256": "2b5d97097a5539fea0b761062f3da02bab082c2fa94c4af95d711b2cfe455c12"
+    },
+    {
+      "path": "src/asb_lspd.h",
+      "bytes": 33784,
+      "mode": "0644",
+      "sha256": "41ff1f4a9d345801f7014b969a2158a6b0d4d8b501e069d12c9c448e464cecbe"
+    },
+    {
+      "path": "src/asb_metrics.h",
+      "bytes": 125270,
+      "mode": "0644",
+      "sha256": "8a61830dc5b33e8d6fe436699c5e457f19fa4b4dba85fc066532d9a4561dad5d"
+    },
+    {
+      "path": "src/asb_record.h",
+      "bytes": 56665,
+      "mode": "0644",
+      "sha256": "d54980cef21f1ef1efc7585840f4de01c28a88ff9758eb90d37d89e34468c70e"
+    },
+    {
+      "path": "src/asb_smart.h",
+      "bytes": 114812,
+      "mode": "0644",
+      "sha256": "4e9c7d175dcb5a8383bb94f391a22827d5560f478c32ad4e4509318e534a038b"
+    },
+    {
+      "path": "src/asb_smart_defs.h",
+      "bytes": 13862,
+      "mode": "0644",
+      "sha256": "88b5cad3de02958336ad1b2c648bd7b3a5be59453536e1dbaedb67d90821427b"
+    },
+    {
+      "path": "src/asb_socket.h",
+      "bytes": 2270,
+      "mode": "0644",
+      "sha256": "a6442733ea4885d8c51e232282372d64dc9dcd8699b7d82a4414f6ebb76c4b05"
+    },
+    {
+      "path": "src/asb_writer.h",
+      "bytes": 146179,
+      "mode": "0644",
+      "sha256": "b3a2c4f530e7b0d88fbd9bdb180b547249dfd920ea1bc0eda2f65dc64e4271d1"
+    },
+    {
+      "path": "src/btcodec/asb/BtCodec.java",
+      "bytes": 21146,
+      "mode": "0644",
+      "sha256": "bf72f727587735876492f2b73a714c1b347b4bc4860d438467d2231aa51b72b5"
+    },
+    {
+      "path": "src/btcodec/build.sh",
+      "bytes": 1452,
+      "mode": "0755",
+      "sha256": "972c9458883637252d40b080175f318b23634cda1669e6b259acabca097b53d7"
+    },
+    {
+      "path": "src/build_ndk_release.sh",
+      "bytes": 15171,
+      "mode": "0755",
+      "sha256": "6432b3630781ad92d883f710a3ba9f86026a6c78aef11a276a9ba4a88489d4d2"
+    },
+    {
+      "path": "src/build_termux.sh",
+      "bytes": 1110,
+      "mode": "0755",
+      "sha256": "e91cb442fee24c8cdff3c99fa5d594df2876af94421b24321e037825e834b2d9"
+    },
+    {
+      "path": "src/zygisk/asb_observer.cpp",
+      "bytes": 38292,
+      "mode": "0644",
+      "sha256": "4f22dc72334df43a3665a44697117800c084646d75efd8adc694393bcb3d12dc"
+    },
+    {
+      "path": "src/zygisk/asb_observer_core.h",
+      "bytes": 9103,
+      "mode": "0644",
+      "sha256": "0b701dc15e6ae1513c354f859db6847dd728a191358b771d0247106861329c90"
+    },
+    {
+      "path": "src/zygisk/asb_observer_protocol.h",
+      "bytes": 15759,
+      "mode": "0644",
+      "sha256": "93e50593e83c063cf817395425f3bb2810139ca806a28f197257e7d89d11aa10"
+    },
+    {
+      "path": "src/zygisk/zygisk.hpp",
+      "bytes": 6250,
+      "mode": "0644",
+      "sha256": "0e34527e208232920fc9e246e92c37e99b814b1fe89b745a39ff66c6abf332cd"
+    },
+    {
+      "path": "system.prop",
+      "bytes": 376,
+      "mode": "0644",
+      "sha256": "c216da0374ed7b3e493710283e37057789f8a4ee2aea30206b25ea1bbd941365"
+    },
+    {
+      "path": "system/bin/asb",
+      "bytes": 69,
+      "mode": "0755",
+      "sha256": "cebd5cbd92dbb2181d414f7487c0470075fac4198e8fc91a08404ab039e4cea2"
+    },
+    {
+      "path": "system/bin/asbdiag",
+      "bytes": 338208,
+      "mode": "0755",
+      "sha256": "a2b93cc90774548a7bc335b559fb60cf4399f40b76efd43432c8c52165421cfa"
+    },
+    {
+      "path": "system/bin/asbtrial",
+      "bytes": 253,
+      "mode": "0755",
+      "sha256": "a5aa29d815bc595909d63ab662581027f4349ebc2392328c064a1317c46d4419"
+    },
+    {
+      "path": "tests/asb_features.sh",
+      "bytes": 815904,
+      "mode": "0755",
+      "sha256": "b2359d58ca91c43fcae14353aa400df74a53a8a1ba2895f05d53e524667eedef"
+    },
+    {
+      "path": "tests/asb_package_tweaks.sh",
+      "bytes": 29942,
+      "mode": "0755",
+      "sha256": "ae061077bad107f6f27b231a942fceb32d6fa9dbbc327b0bd110c111041ac167"
+    },
+    {
+      "path": "tests/asb_smart.sh",
+      "bytes": 467736,
+      "mode": "0755",
+      "sha256": "897c4c395a92ed2c25235543261c0d6f651d73ad87d5b54a2dc4ac96783312f5"
+    },
+    {
+      "path": "tests/asb_system.sh",
+      "bytes": 698493,
+      "mode": "0755",
+      "sha256": "c13bd2b7bbc01e48dd8db81564989f2de6f9104808f689e5c811b93f5a82c5cc"
+    },
+    {
+      "path": "tests/asb_ui.sh",
+      "bytes": 1291677,
+      "mode": "0755",
+      "sha256": "73a0f93a85e5424f96be0f9db6064e5fac29af3e65efdc93b4ba9a30314c4dbe"
+    },
+    {
+      "path": "tests/asb_zygisk.sh",
+      "bytes": 157935,
+      "mode": "0755",
+      "sha256": "a7e4e844d5885a9586cc84f5eeb51cbdc3a9842ba802167abb34bf105bce0cce"
+    },
+    {
+      "path": "tools/asb_analyze.py",
+      "bytes": 22390,
+      "mode": "0644",
+      "sha256": "9ba0e6b858a5b048ef1b824797e4f9fdb692087375397c8c0e8bfde5bd75dbba"
+    },
+    {
+      "path": "tools/asb_audit_state.sh",
+      "bytes": 3394,
+      "mode": "0755",
+      "sha256": "2570d2abc2a80c20bf09616a5d433be8c234942d083f13eb9eddcc2a4c7dd69e"
+    },
+    {
+      "path": "tools/asb_camera_repair.sh",
+      "bytes": 4998,
+      "mode": "0755",
+      "sha256": "419e03af3b1aacfb0126e06e215c669f613c5add19b8487e30b7a3a59addfcc3"
+    },
+    {
+      "path": "tools/asb_capture_compare.py",
+      "bytes": 21538,
+      "mode": "0644",
+      "sha256": "45d928cc9017f27f90c5eb32e4ab615052473f0d62fa802c64ea02690fadb3a8"
+    },
+    {
+      "path": "tools/asb_ci_summary.py",
+      "bytes": 12167,
+      "mode": "0644",
+      "sha256": "e7bc50aec55e322ea44de071afb4d7f63d26bc6aadebbcf667f811c28eb100ed"
+    },
+    {
+      "path": "tools/asb_compare_sessions.py",
+      "bytes": 16105,
+      "mode": "0644",
+      "sha256": "5513d932951c6969a12405bedb8b02fbcee06913ddcb6b484c3a31b1a2e80723"
+    },
+    {
+      "path": "tools/asb_config_backup.sh",
+      "bytes": 44179,
+      "mode": "0755",
+      "sha256": "c01ac5c08b5f4de8202e4e7985c2e6173a053e1d24a647279aff1a13d6bd1159"
+    },
+    {
+      "path": "tools/asb_css_bucket.py",
+      "bytes": 14583,
+      "mode": "0644",
+      "sha256": "377b10daaf9a9abeff29e826e3af1c17643f474d35577d02ad35824633ca30dc"
+    },
+    {
+      "path": "tools/asb_device_info.sh",
+      "bytes": 58257,
+      "mode": "0755",
+      "sha256": "7e3981e7d2c561bf23ccf410e04aa57ce6902a25dda7c9519dfb8efd75c19862"
+    },
+    {
+      "path": "tools/asb_diag.sh",
+      "bytes": 338208,
+      "mode": "0755",
+      "sha256": "a2b93cc90774548a7bc335b559fb60cf4399f40b76efd43432c8c52165421cfa"
+    },
+    {
+      "path": "tools/asb_discover.sh",
+      "bytes": 4720,
+      "mode": "0755",
+      "sha256": "98a969b24dd99b4289e9622991c6923c3d40dc2e978fb7dca9e2af95498889fb"
+    },
+    {
+      "path": "tools/asb_doctor.sh",
+      "bytes": 10362,
+      "mode": "0755",
+      "sha256": "da3914425fedd128c92a57306cadf7953cb53551ca0b76012f977bbab0f1de7d"
+    },
+    {
+      "path": "tools/asb_drain_analyzer.sh",
+      "bytes": 3944,
+      "mode": "0755",
+      "sha256": "c3018c92ce512f006137fe76190cec32cdbfafb8700895bd9a1655ac9458c081"
+    },
+    {
+      "path": "tools/asb_effective_policy.sh",
+      "bytes": 10820,
+      "mode": "0755",
+      "sha256": "87068037f36d62851aafebbd47448225e112fb64306b2e0171d28dcc3cd9cb63"
+    },
+    {
+      "path": "tools/asb_field_report.py",
+      "bytes": 26979,
+      "mode": "0644",
+      "sha256": "d02a09f9fa5f65113a56abc52a776e4c8d243c4c1aaf7245d4bf751d8e4f86ce"
+    },
+    {
+      "path": "tools/asb_field_report.sh",
+      "bytes": 1482,
+      "mode": "0755",
+      "sha256": "f4c4ce20a79f6ce6827ed9b5471005ff85a6f085695fa4b5bb7d0b709bb2e2c9"
+    },
+    {
+      "path": "tools/asb_full_regression.sh",
+      "bytes": 5808,
+      "mode": "0755",
+      "sha256": "48ed849d003e4383beea4caa800bfa0d90f4fbee5114c2de3283bd3effe34dde"
+    },
+    {
+      "path": "tools/asb_install_probe.sh",
+      "bytes": 13483,
+      "mode": "0755",
+      "sha256": "90d85ce8b86f43e31e074a6bb25eb1f28eced3134541361c5b9ffd68dd4e9005"
+    },
+    {
+      "path": "tools/asb_intent.sh",
+      "bytes": 2199,
+      "mode": "0755",
+      "sha256": "f3c793383465eac5117459d8a5a14afce50471835f238acf9d72da0bc20a89d8"
+    },
+    {
+      "path": "tools/asb_io_scheduler_ab.sh",
+      "bytes": 6099,
+      "mode": "0755",
+      "sha256": "911ba5b0d35ee5104f37b885e15e37e6c01173e291d6a874a2afa67536ab3002"
+    },
+    {
+      "path": "tools/asb_kernel_uv_coexist.sh",
+      "bytes": 4255,
+      "mode": "0755",
+      "sha256": "5f15acbe2c7f0b1d589aa53233a8e4465539e8e6ca9046da8237a9825644e4f9"
+    },
+    {
+      "path": "tools/asb_lint.sh",
+      "bytes": 59430,
+      "mode": "0755",
+      "sha256": "bc75d177037f40622177023e06e1d909d77351fc7a108ef25ece15dd2957192a"
+    },
+    {
+      "path": "tools/asb_native_warning_baseline.txt",
+      "bytes": 3,
+      "mode": "0644",
+      "sha256": "606b7d0891b4db74edb21c241c302f298bf6ca4a6158deca6b58c15c950ab5f2"
+    },
+    {
+      "path": "tools/asb_native_warning_budget.sh",
+      "bytes": 4110,
+      "mode": "0755",
+      "sha256": "6a9cefaf3fac7b7c831bc08f99bb30f75549bdc2f8d914419aba4aee92fb6cd1"
+    },
+    {
+      "path": "tools/asb_native_warning_inventory.gcc.txt",
+      "bytes": 5193,
+      "mode": "0644",
+      "sha256": "5b64930797d14ca08ccdca5e55a1c542358d7a511a450365d8dde2eb2b75e263"
+    },
+    {
+      "path": "tools/asb_profile_details.sh",
+      "bytes": 5371,
+      "mode": "0755",
+      "sha256": "8e9c432bfa41f9b95cd214f36c5831ec69319a81e17f6bb8279a31987859bcb8"
+    },
+    {
+      "path": "tools/asb_recents_probe.sh",
+      "bytes": 4832,
+      "mode": "0755",
+      "sha256": "77ff5c4ad6a85ce2aefcd34f88539cb9f55ef0fa31f46e4c68d807cf42a0c4bb"
+    },
+    {
+      "path": "tools/asb_scheduler_ab.py",
+      "bytes": 13461,
+      "mode": "0644",
+      "sha256": "c768d7af06d7b63ee18345dfbc773f60d59da4d82525bb1eb7b977904e5c7a76"
+    },
+    {
+      "path": "tools/asb_schema_sync.sh",
+      "bytes": 1312,
+      "mode": "0755",
+      "sha256": "e15f74a098a8e169cd8cc9897f8fc20aa95a797cdad7d1797c7fcd24463f7d2d"
+    },
+    {
+      "path": "tools/asb_session_report.py",
+      "bytes": 40332,
+      "mode": "0644",
+      "sha256": "d592b6612267722ce7052df3f6c00ff3928d8e3a590d29cba68e4ff5eaf6e16c"
+    },
+    {
+      "path": "tools/asb_slim_package.py",
+      "bytes": 7338,
+      "mode": "0644",
+      "sha256": "cfc07e553fd4f1bb6f008275e2957b81f2dc8fe0bfedd35f4d6d11a4bb34b503"
+    },
+    {
+      "path": "tools/asb_smart_mode.sh",
+      "bytes": 5066,
+      "mode": "0755",
+      "sha256": "360629c0176e8420c054066ebb44e5a209a56417a2aee807c5d5c210dcb255d2"
+    },
+    {
+      "path": "tools/asb_source_regression.sh",
+      "bytes": 347,
+      "mode": "0755",
+      "sha256": "7c1ab78415ff66bbe5a1b61b1dad9a50ececa1f47102de272919d870b3e4d09d"
+    },
+    {
+      "path": "tools/asb_state_sampler.sh",
+      "bytes": 4929,
+      "mode": "0755",
+      "sha256": "6b2ba4c3fe5b083069f6bbbecfe1a55e2defc7fb97c8e4e6cf1345d1bf742d54"
+    },
+    {
+      "path": "tools/asb_synthesize_bounds.sh",
+      "bytes": 12022,
+      "mode": "0755",
+      "sha256": "13937f780e8dc4dca6f7cb8df86ba995778e6b6bfa660fac729b5615d96fbef3"
+    },
+    {
+      "path": "tools/asb_sysui_watch.sh",
+      "bytes": 5866,
+      "mode": "0755",
+      "sha256": "94c583615d271ef84ca79ad0d63b3ef72058195d2b6abaca0323705bbef3b680"
+    },
+    {
+      "path": "tools/asb_tree.sha256",
+      "bytes": 24992,
+      "mode": "0644",
+      "sha256": "26b82d9559082e44bc170bbfab168bae4c238f3a4bda2252d012cabcd308ea21"
+    },
+    {
+      "path": "tools/asb_tree_check.sh",
+      "bytes": 2969,
+      "mode": "0644",
+      "sha256": "5d0473c2aaaa34fadfcca196f65ccfd997406169d8ead3cb05dc8fcf5219461f"
+    },
+    {
+      "path": "tools/asb_vendor_thermal_probe.sh",
+      "bytes": 5563,
+      "mode": "0755",
+      "sha256": "4daf828e4b6691b9b76ff2f7ca9a23c619714a7693c6dcc9bd1a133640147137"
+    },
+    {
+      "path": "tools/asb_verify_device.sh",
+      "bytes": 17101,
+      "mode": "0755",
+      "sha256": "64ff554ee1a1a27289829d9cc4a595dd654492ce49695e5299ec703f8d113902"
+    },
+    {
+      "path": "tools/dsp_stubs/asb_dsp_syntax_check.sh",
+      "bytes": 5070,
+      "mode": "0755",
+      "sha256": "1fac0aed23fa72b9516c8acc382eab896bb52c66959033cb9fc8591d6ce526c5"
+    },
+    {
+      "path": "tools/gen_bounds.sh",
+      "bytes": 5902,
+      "mode": "0755",
+      "sha256": "758842d1dc8d4ed8fd4af7b34edb2f4c898f49a5a04e690450bf4964c412389d"
+    },
+    {
+      "path": "tools/logkit/_asb_logkit_common.sh",
+      "bytes": 239269,
+      "mode": "0755",
+      "sha256": "0f634dfd3b5c68d82fc37a1d7776e9000b5fd829f53bca86a7300d347f585f4d"
+    },
+    {
+      "path": "tools/logkit/asb_audio_ab.sh",
+      "bytes": 5651,
+      "mode": "0755",
+      "sha256": "cffefb98596f6a69fd220a73f09a06ecbcc273223482ae393d1df18683f2ff0d"
+    },
+    {
+      "path": "tools/logkit/asb_fullday_digest.sh",
+      "bytes": 82363,
+      "mode": "0755",
+      "sha256": "036c03dfc22d414a7980c2a3de0071e13c34282b72da25b231381488413af8e8"
+    },
+    {
+      "path": "tools/logkit/asb_log_battery_mixed.sh",
+      "bytes": 1934,
+      "mode": "0755",
+      "sha256": "dba2f5f47508c82827b32914ddf9fab39cd93ef14d65f1bd4553a6c81ba9ed7d"
+    },
+    {
+      "path": "tools/logkit/asb_log_battery_sleep.sh",
+      "bytes": 1658,
+      "mode": "0755",
+      "sha256": "5a9799b93aa03d0c2a3b211c4222632546f8f9f0c06a946cd587d6fdaecb094b"
+    },
+    {
+      "path": "tools/logkit/asb_log_bgtrim_snapshot.sh",
+      "bytes": 517,
+      "mode": "0755",
+      "sha256": "abc85633cb420b6dfe22cfbf501dc39c7b65211bf67724d42704dea0852114ff"
+    },
+    {
+      "path": "tools/logkit/asb_log_full_day.sh",
+      "bytes": 143242,
+      "mode": "0755",
+      "sha256": "c32054cf44bbdbef342294a62a6355e500ed2ef11a09dd4907a79e168c524420"
+    },
+    {
+      "path": "tools/logkit/asb_log_perf.sh",
+      "bytes": 3702,
+      "mode": "0755",
+      "sha256": "eae76e28dab41c0ee860844813b131810ff4880d45248ba08f48c36752a441a0"
+    },
+    {
+      "path": "tools/logkit/asb_log_smart_daily.sh",
+      "bytes": 5374,
+      "mode": "0755",
+      "sha256": "920c6bb20bfdff5c2e025dea64c1c3f7c4f4355f7b2ee2b174a6169fe9c22b9b"
+    },
+    {
+      "path": "tools/logkit/asb_log_smart_gaming.sh",
+      "bytes": 6259,
+      "mode": "0755",
+      "sha256": "572c49a1d54b161ab03fc055d48861b41bcf8797dc1ad9a5bb83555e27b758a4"
+    },
+    {
+      "path": "tools/logkit/asb_log_smart_sleep.sh",
+      "bytes": 9679,
+      "mode": "0755",
+      "sha256": "9054ebebea5b059d088d1a8ce29977f8b2d2fcbb918049aac9095d11da601f88"
+    },
+    {
+      "path": "tools/release_tools.list",
+      "bytes": 1928,
+      "mode": "0644",
+      "sha256": "b9d95fdc1576e9c5ec38f7b8b2d7335c1a63e4e27c599d542e38331f053949c6"
+    },
+    {
+      "path": "uninstall.sh",
+      "bytes": 40309,
+      "mode": "0755",
+      "sha256": "8ba1b89e977f42ae175531175224fd8dfb9de76e7e0331b152d6f4827b2986ab"
+    },
+    {
+      "path": "update.json",
+      "bytes": 238,
+      "mode": "0644",
+      "sha256": "0f5f01f4e182cf408d4df4d065cede3b892da04181525b063e528305d19508b3"
+    },
+    {
+      "path": "webroot/config.json",
+      "bytes": 452,
+      "mode": "0644",
+      "sha256": "6f0acdaeeb334f4cc954c1efdc8a5d9e73051e8a003e5d319f9f3b9cf3d8a058"
+    },
+    {
+      "path": "webroot/device_info.json",
+      "bytes": 89,
+      "mode": "0644",
+      "sha256": "d3172e1d991c3343a778ee2750fb50820f82c262d90756942a4fb1dc2b38886c"
+    },
+    {
+      "path": "webroot/i18n/ar.json",
+      "bytes": 437904,
+      "mode": "0644",
+      "sha256": "38a423f6fa4f9c1570361a967fd0c3d4c5651597104e6a210fb07072c130d825"
+    },
+    {
+      "path": "webroot/i18n/de.json",
+      "bytes": 352154,
+      "mode": "0644",
+      "sha256": "78b17ce99da9bfae543095744c78d316895db86a04775e874351b8828b3d7653"
+    },
+    {
+      "path": "webroot/i18n/en.json",
+      "bytes": 318406,
+      "mode": "0644",
+      "sha256": "ff9c1bf4b7a6ffc34d0c8320d4761100aab6dacedebae4422b805f31a256dfd6"
+    },
+    {
+      "path": "webroot/i18n/es.json",
+      "bytes": 353503,
+      "mode": "0644",
+      "sha256": "e463432ff7ec33a962e13f4ebaba338f8fd16c5c93add508effaa7cf65c0c99c"
+    },
+    {
+      "path": "webroot/i18n/fr.json",
+      "bytes": 368211,
+      "mode": "0644",
+      "sha256": "22a0831d0ea4e222ccdd5e9fedf014be84edfb43d8ef8059eede261bcb571bee"
+    },
+    {
+      "path": "webroot/i18n/hy.json",
+      "bytes": 532346,
+      "mode": "0644",
+      "sha256": "592e772c9560fc25b2d8f3e302fe57ba096a2c4ebcd693d30e2489cbd018c519"
+    },
+    {
+      "path": "webroot/i18n/id.json",
+      "bytes": 338793,
+      "mode": "0644",
+      "sha256": "075a462d45dc63557b0ec41bed26d277a7824cf1ec584ba2a583095b3a863f17"
+    },
+    {
+      "path": "webroot/i18n/it.json",
+      "bytes": 348990,
+      "mode": "0644",
+      "sha256": "e4d6c5bd706d22953c734a52b0dd35eb1556f31facfe11afa1ccbc6c3e57be87"
+    },
+    {
+      "path": "webroot/i18n/pt.json",
+      "bytes": 348742,
+      "mode": "0644",
+      "sha256": "d5b31734b8469e474d558f2de940c03677d0078375f342ed1689a8a07186e084"
+    },
+    {
+      "path": "webroot/i18n/ru.json",
+      "bytes": 520399,
+      "mode": "0644",
+      "sha256": "741da086819815cd5dfed8cad9474713d72dada435f283fe35255408c993c664"
+    },
+    {
+      "path": "webroot/i18n/tr.json",
+      "bytes": 350241,
+      "mode": "0644",
+      "sha256": "1513fe6691e2b78328cd6bfb4cbbe674bc6b143b199244f600747009bfd9bdbd"
+    },
+    {
+      "path": "webroot/i18n/uk.json",
+      "bytes": 503836,
+      "mode": "0644",
+      "sha256": "75a2f1cec949936f4ab41b92186884e24fa7e9aa6eca9b12ad5703164e2b971e"
+    },
+    {
+      "path": "webroot/i18n/zh.json",
+      "bytes": 311436,
+      "mode": "0644",
+      "sha256": "7acbf42931dbeb05179ca0b22d2468aa527acbf38cf023ec0e8b9599a7fb2c64"
+    },
+    {
+      "path": "webroot/icon.png",
+      "bytes": 104380,
+      "mode": "0644",
+      "sha256": "a182c3160f47fac682678aec541fbda0b8517e8c909ad26b6dcca251a6c63866"
+    },
+    {
+      "path": "webroot/index.html",
+      "bytes": 1852661,
+      "mode": "0644",
+      "sha256": "00a9ef61bffe1587c1c9ad090d5de4b32f397cd535427067d109cdd465520939"
+    },
+    {
+      "path": "zygisk/arm64-v8a.so",
+      "bytes": 455448,
+      "mode": "0644",
+      "sha256": "08bc1e1de801e04c6c21c3c09b54ccc9d7035afc27aa186e7e9b929ad555a980"
+    },
+    {
+      "path": "zygisk/armeabi-v7a.so",
+      "bytes": 279656,
+      "mode": "0644",
+      "sha256": "29246ad2ea72d508d257ff75901f63ad3eb5379f856a043a066ef9da3a4137ca"
+    }
+  ]
+}
