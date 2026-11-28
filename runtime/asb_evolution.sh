@@ -508,7 +508,8 @@ case "${1:-status}" in
   evaluate) _guarded 0; [ -n "$EV" ] && printf '%s\n' "$EV"; true ;;
   selftest) _policy; _identity; _meter; rm -f "$D/trust" 2>/dev/null; _trust
     echo "trust=$TRUST"; echo "trust_reason=$TRUST_WHY"; echo "engine_hash=$ENGINE_HASH" ;;
-  verify) _policy; _verify full; echo "journal=$J_STATE"; [ "$J_STATE" = damaged ] && echo "journal_bad=$J_BAD"; true ;;
+  # V66 test31: a damaged journal is also a non-zero exit (7, as for every other refusal on it).
+  verify) _policy; _verify full; echo "journal=$J_STATE"; if [ "$J_STATE" = damaged ]; then echo "journal_bad=$J_BAD"; exit 7; fi ;;
   advise) _guarded 0; printf '%s\n' "$EV" | _advise ;;
   export)
     # Sanitized report: verdicts, reasons, identity hashes and the journal's shape. App slots
