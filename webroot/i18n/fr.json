@@ -947,11 +947,11 @@
     },
     "bt_ldac_quality": {
       "name": "Qualité de lecture LDAC/LHDC",
-      "desc": "Conserve la qualité LDAC ou LHDC choisie après chaque reconnexion, au lieu de revenir au débit adaptatif. C’est le même réglage que dans les options pour développeurs, réappliqué quand le casque se connecte ou que le codec change, puis relu. Pour le LHDC, les mêmes boutons signifient High 900, Mid 500 et Low 400 kbit/s et adaptatif ; la valeur n’est écrite que si le téléphone indique la qualité LHDC dans son format habituel, sinon elle reste telle quelle et l’état le signale. Rien ne change pour AAC, aptX ni SBC. Le palier le plus élevé exige une liaison radio propre ; en cas d’interférences, le son peut saccader – choisissez alors un palier inférieur ou adaptatif. Tant qu’une qualité fixe est choisie, un petit assistant reste en arrière-plan ; Auto le retire."
+      "desc": "Conserve la qualité LDAC ou LHDC choisie après chaque reconnexion. Système laisse le choix à Android (pas d’assistant). Maximum demande le mieux que la liaison accepte : LDAC 990/909, LHDC High 900 kbit/s, et revient à la qualité propre de la liaison si elle n’est pas conservée. Une valeur fixe est le même réglage que dans les options pour développeurs : pour le LHDC, les mêmes boutons signifient High 900, Mid 500, Low 400 kbit/s et adaptatif, écrits seulement si le téléphone indique la qualité LHDC dans son format habituel. Chaque changement est relu ; la ligne sous la carte montre le codec, la demande, la relecture et le résultat de la dernière tentative (non conservé, conflit, non pris en charge sont nommés ainsi). ASB s’arrête après un nombre limité d’essais et ne lutte pas contre un changement fait dans les options pour développeurs. Rien ne change pour AAC, aptX ni SBC. Le palier le plus élevé exige une liaison radio propre."
     },
     "bt_ldac_rate": {
       "name": "Fréquence d’échantillonnage LDAC/LHDC",
-      "desc": "Conserve la fréquence d’échantillonnage LDAC choisie après chaque reconnexion et redémarrage, au lieu des 48 kHz auxquels Android revient souvent. C’est le même choix que dans les Options pour les développeurs, redemandé quand le casque se connecte ou que le codec change, puis relu. Une fréquence que le casque ne propose pas (grisée dans les Options pour les développeurs) n’est jamais imposée : l’actuelle est gardée. Fonctionne avec le LDAC et tout autre codec qui propose cette fréquence, comme le LHDC ; les autres codecs gardent la leur. 96 et 192 kHz demandent plus de débit ; si le son saccade, associez-les à la qualité 660/606 ou adaptative. Auto retire l’assistant si la qualité LDAC est aussi sur Auto."
+      "desc": "Conserve la fréquence d’échantillonnage LDAC/LHDC choisie après chaque reconnexion et redémarrage. Système laisse la fréquence à Android (souvent 48 kHz) et ne lance aucun assistant. Maximum choisit la fréquence la plus haute que le casque déclare sélectionnable pour le codec actif (par exemple 192 kHz si elle est proposée) et, si elle n’est pas conservée, la suivante en dessous - affichée comme inférieure au maximum, jamais comme maximum. Maximum ne vaut que pour LDAC et LHDC. Une fréquence fixe que le casque ne propose pas (grisée dans les options pour développeurs) n’est jamais imposée : la carte indique non prise en charge. Si le téléphone n’expose pas la liste, rien n’est écrit et la carte le dit. Chaque changement est relu et réessayé un nombre limité de fois ; la ligne sous la carte montre la demande, la relecture et le résultat. 96 et 192 kHz demandent plus de bande passante ; si le son saccade, choisissez une fréquence ou une qualité plus basse."
     },
     "cpu_vendor_unlock": {
       "name": "Plafond CPU du fabricant",
@@ -3516,14 +3516,16 @@
       "auto": "stock"
     },
     "bt_ldac_quality": {
-      "auto": "Auto",
+      "auto": "Système",
+      "max": "Maximum",
       "990": "990/909",
       "660": "660/606",
       "330": "330/303",
       "abr": "Adaptatif"
     },
     "bt_ldac_rate": {
-      "auto": "Auto",
+      "auto": "Système",
+      "max": "Maximum",
       "44": "44,1 kHz",
       "48": "48 kHz",
       "88": "88,2 kHz",
@@ -4354,6 +4356,13 @@
   "cmp_pick_empty": "Aucune app utilisateur correspondante",
   "cmp_pick_components": "Composants",
   "ldac_helper_missing": "L’assistant LDAC est absent de cette version ; rien n’a été modifié",
+  "bt_live_policy_max": "Maximum pris en charge",
+  "bt_live_policy_manual": "Manuel",
+  "bt_live_policy_system": "Par défaut du système",
+  "bt_live_none": "aucune tentative pour l’instant",
+  "bt_live_now": "actuel",
+  "bt_live_last": "dernière tentative",
+  "t_cfg_saved_checking": " · enregistré, vérification du casque",
   "wl_component_state_declared_manual": "Déclaré dans le paquet · inactif pour l’instant · désactivable par un second appui",
   "cmp_card_summary": "Désactive un écran ou un service précis d’une app sans geler l’app.",
   "cmp_row_saved": "Désactivés par ASB",

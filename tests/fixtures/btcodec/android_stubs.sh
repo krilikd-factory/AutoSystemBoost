@@ -1,0 +1,35 @@
+# Writes android.* stubs for running the real BtCodec.java in a plain JVM ($1 = source dir).
+J="$1"; mkdir -p "$J/android/bluetooth" "$J/android/content" "$J/android/os"
+printf 'package android.bluetooth; public final class BluetoothAdapter { public static BluetoothAdapter getDefaultAdapter() { return null; } public boolean getProfileProxy(android.content.Context c, BluetoothProfile.ServiceListener l, int p) { return false; } }\n' > "$J/android/bluetooth/BluetoothAdapter.java"
+printf 'package android.bluetooth; public final class BluetoothDevice {}\n' > "$J/android/bluetooth/BluetoothDevice.java"
+printf 'package android.bluetooth; public interface BluetoothProfile { int A2DP = 2; interface ServiceListener { void onServiceConnected(int p, BluetoothProfile x); void onServiceDisconnected(int p); } }\n' > "$J/android/bluetooth/BluetoothProfile.java"
+printf 'package android.content; public abstract class BroadcastReceiver { public abstract void onReceive(Context c, Intent i); }\n' > "$J/android/content/BroadcastReceiver.java"
+printf 'package android.content; public abstract class Context { public abstract Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String p, android.os.Handler h); }\n' > "$J/android/content/Context.java"
+printf 'package android.content; public class Intent { private final String a; public Intent() { a = null; } public Intent(String a) { this.a = a; } public String getAction() { return a; } }\n' > "$J/android/content/Intent.java"
+printf 'package android.content; public class IntentFilter { public void addAction(String a) {} }\n' > "$J/android/content/IntentFilter.java"
+cat > "$J/android/os/Handler.java" <<'X'
+package android.os;
+public class Handler {
+    public static java.util.List<Long> delays = new java.util.ArrayList<Long>();
+    static final class T { long at; Runnable r; }
+    static final java.util.List<T> q = new java.util.ArrayList<T>();
+    public Handler(Looper l) {}
+    public final boolean postDelayed(Runnable r, long d) { delays.add(d); T t = new T(); t.at = SystemClock.now + d; t.r = r; q.add(t); return true; }
+    public final void removeCallbacks(Runnable r) { java.util.Iterator<T> i = q.iterator(); while (i.hasNext()) if (i.next().r == r) i.remove(); }
+    public final void removeCallbacksAndMessages(Object o) { if (o == null) q.clear(); }
+    /* Runs every task due up to the given uptime, in time order, moving the clock. */
+    public static void runUntil(long until) {
+        while (true) {
+            T best = null;
+            for (T t : q) if (t.at <= until && (best == null || t.at < best.at)) best = t;
+            if (best == null) break;
+            q.remove(best);
+            if (best.at > SystemClock.now) SystemClock.now = best.at;
+            best.r.run();
+        }
+        if (until > SystemClock.now) SystemClock.now = until;
+    }
+}
+X
+printf 'package android.os; public final class Looper { public static void prepareMainLooper() {} public static Looper getMainLooper() { return null; } public static void loop() {} }\n' > "$J/android/os/Looper.java"
+printf 'package android.os; public final class SystemClock { public static long now = 0; public static long uptimeMillis() { return now; } }\n' > "$J/android/os/SystemClock.java"

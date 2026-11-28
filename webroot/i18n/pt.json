@@ -947,11 +947,11 @@
     },
     "bt_ldac_quality": {
       "name": "Qualidade de reprodução LDAC/LHDC",
-      "desc": "Mantém a qualidade LDAC ou LHDC escolhida após cada reconexão, em vez de voltar à taxa de bits adaptativa. É a mesma configuração das Opções do desenvolvedor, aplicada de novo quando o fone conecta ou o codec muda, e lida de volta depois. Para LHDC os mesmos botões significam High 900, Mid 500 e Low 400 kbps e adaptativo; o valor só é gravado se o telefone informar a qualidade LHDC no formato habitual, senão fica como está e o estado diz isso. Nada muda para AAC, aptX ou SBC. O nível mais alto exige um enlace de rádio limpo; com interferência pode falhar: então escolha um nível menor ou adaptativo. Enquanto uma qualidade fixa estiver escolhida, um pequeno auxiliar fica em segundo plano; Auto o remove."
+      "desc": "Mantém a qualidade LDAC ou LHDC escolhida após cada reconexão. Sistema deixa a escolha ao Android (sem auxiliar). Máximo pede o melhor que o enlace aceita: LDAC 990/909, LHDC High 900 kbps, e volta à qualidade própria do enlace se não for mantida. Um valor fixo é a mesma configuração das Opções do desenvolvedor: para LHDC os mesmos botões significam High 900, Mid 500, Low 400 kbps e adaptativo, gravados só se o telefone informar a qualidade LHDC no formato habitual. Cada mudança é relida; a linha sob o cartão mostra o codec, o pedido, a releitura e o resultado da última tentativa (não mantido, conflito, não suportado aparecem assim). O ASB para após um número limitado de tentativas e não briga com uma mudança feita nas Opções do desenvolvedor. Nada muda para AAC, aptX ou SBC. O nível mais alto exige um enlace de rádio limpo."
     },
     "bt_ldac_rate": {
       "name": "Taxa de amostragem LDAC/LHDC",
-      "desc": "Mantém a taxa de amostragem LDAC escolhida após cada reconexão e reinício, em vez dos 48 kHz a que o Android costuma voltar. É a mesma escolha das Opções do desenvolvedor, pedida de novo quando o fone conecta ou o codec muda, e lida de volta depois. Uma taxa que o fone não oferece (em cinza nas Opções do desenvolvedor) nunca é forçada: a atual é mantida. Funciona com LDAC e com qualquer outro codec que ofereça essa taxa, como LHDC; os demais codecs mantêm a sua. 96 e 192 kHz exigem mais banda; se o som falhar, combine-as com a qualidade 660/606 ou adaptativa. Auto remove o auxiliar quando a qualidade LDAC também está em Auto."
+      "desc": "Mantém a taxa de amostragem LDAC/LHDC escolhida após cada reconexão e reinício. Sistema deixa a taxa ao Android (muitas vezes 48 kHz) e não executa auxiliar. Máximo escolhe a taxa mais alta que o fone lista como selecionável para o codec ativo (por exemplo 192 kHz se for oferecida) e, se não for mantida, a seguinte abaixo - mostrada como abaixo do máximo, nunca como máximo. Máximo vale só para LDAC e LHDC. Uma taxa fixa que o fone não oferece (cinza nas Opções do desenvolvedor) nunca é forçada: o cartão indica não suportada. Se o telefone não expõe a lista, nada é gravado e o cartão diz isso. Cada mudança é relida e repetida um número limitado de vezes; a linha sob o cartão mostra o pedido, a releitura e o resultado. 96 e 192 kHz exigem mais banda; se o som falhar, escolha uma taxa ou qualidade menor."
     },
     "cpu_vendor_unlock": {
       "name": "Teto de CPU do fabricante",
@@ -3516,14 +3516,16 @@
       "auto": "stock"
     },
     "bt_ldac_quality": {
-      "auto": "Auto",
+      "auto": "Sistema",
+      "max": "Máximo",
       "990": "990/909",
       "660": "660/606",
       "330": "330/303",
       "abr": "Adaptativo"
     },
     "bt_ldac_rate": {
-      "auto": "Auto",
+      "auto": "Sistema",
+      "max": "Máximo",
       "44": "44,1 kHz",
       "48": "48 kHz",
       "88": "88,2 kHz",
@@ -4354,6 +4356,13 @@
   "cmp_pick_empty": "Nenhum app de usuário correspondente",
   "cmp_pick_components": "Componentes",
   "ldac_helper_missing": "O auxiliar LDAC não está nesta versão; nada foi alterado",
+  "bt_live_policy_max": "Máximo suportado",
+  "bt_live_policy_manual": "Manual",
+  "bt_live_policy_system": "Padrão do sistema",
+  "bt_live_none": "nenhuma tentativa ainda",
+  "bt_live_now": "agora",
+  "bt_live_last": "última tentativa",
+  "t_cfg_saved_checking": " · salvo, verificando o fone",
   "wl_component_state_declared_manual": "Declarado no pacote · não está em execução · pode ser desativado com um segundo toque",
   "cmp_card_summary": "Desativa uma tela ou serviço exato de um app sem congelar o app.",
   "cmp_row_saved": "Desativados pelo ASB",

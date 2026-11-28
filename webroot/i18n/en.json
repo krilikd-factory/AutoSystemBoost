@@ -841,11 +841,11 @@
     },
     "bt_ldac_quality": {
       "name": "LDAC/LHDC Playback Quality",
-      "desc": "Keeps the LDAC or LHDC quality you pick after every reconnect, instead of falling back to adaptive bitrate. It is the same setting as Developer options, applied again when the headset connects or the codec changes, and read back afterwards. For LHDC the same buttons mean High 900, Mid 500 and Low 400 kbps and adaptive; it is written only when the phone reports the LHDC quality in its usual format, otherwise it is left as it is and the status says so. Nothing changes for AAC, aptX or SBC. The highest step needs a clean radio link; on a busy link it can stutter, then choose a lower step or adaptive. A small background helper stays resident while a fixed quality is selected; Auto removes it."
+      "desc": "Keeps the LDAC or LHDC quality you pick after every reconnect. System leaves the choice to Android (no helper). Max asks for the best the link takes: LDAC 990/909, LHDC High 900 kbps, and falls back to the link's own quality if that is not kept. A fixed value is the same setting as Developer options: for LHDC the same buttons mean High 900, Mid 500, Low 400 kbps and adaptive, written only when the phone reports LHDC quality in its usual format. Every change is read back; the line below the card shows the codec, what was asked, what the phone reads back and the result of the last attempt (not kept, conflict, unsupported are shown as such). ASB stops after a bounded number of tries and does not fight a change made in Developer options. Nothing changes for AAC, aptX or SBC. The highest step needs a clean radio link."
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC Sample Rate",
-      "desc": "Keeps the LDAC sample rate you pick after every reconnect and reboot, instead of the 48 kHz Android often falls back to. It is the sample-rate choice from Developer options, asked for again when the headset connects or the codec changes, and read back afterwards. A rate the headset does not offer (greyed out in Developer options) is never forced: the current one is kept. It works on LDAC and on any other codec that offers the rate, such as LHDC; other codecs keep their rate. 96 and 192 kHz need more bandwidth; if the sound stutters, pair them with 660/606 or adaptive quality. Auto removes the helper when LDAC quality is Auto too."
+      "desc": "Keeps the LDAC/LHDC sample rate you pick after every reconnect and reboot. System leaves the rate to Android (often 48 kHz) and runs no helper. Max picks the highest rate the headset lists as selectable for the active codec (for example 192 kHz when it is offered) and, if that is not kept, the next one down - shown as lower than max, never as maximum. Max is for LDAC and LHDC only. A fixed rate the headset does not list (greyed out in Developer options) is never forced: the card says unsupported. When the phone does not expose the list, nothing is written and the card says so. Every change is read back and retried a bounded number of times; the line below the card shows what was asked, what the phone reads back and the result. 96 and 192 kHz need more bandwidth; if the sound stutters, choose a lower rate or quality."
     },
     "cpu_vendor_unlock": {
       "name": "Vendor CPU Ceiling",
@@ -3409,14 +3409,16 @@
       "auto": "Stock"
     },
     "bt_ldac_quality": {
-      "auto": "Auto",
+      "auto": "System",
+      "max": "Max",
       "990": "990/909",
       "660": "660/606",
       "330": "330/303",
       "abr": "Adaptive"
     },
     "bt_ldac_rate": {
-      "auto": "Auto",
+      "auto": "System",
+      "max": "Max",
       "44": "44.1 kHz",
       "48": "48 kHz",
       "88": "88.2 kHz",
@@ -4247,6 +4249,13 @@
   "cmp_pick_empty": "No matching user apps",
   "cmp_pick_components": "Components",
   "ldac_helper_missing": "LDAC helper is not available in this build; nothing was changed",
+  "bt_live_policy_max": "Maximum supported",
+  "bt_live_policy_manual": "Manual",
+  "bt_live_policy_system": "System default",
+  "bt_live_none": "no attempt recorded yet",
+  "bt_live_now": "now",
+  "bt_live_last": "last attempt",
+  "t_cfg_saved_checking": " · saved, checking the headset",
   "wl_component_state_declared_manual": "Declared in the package · not running now · can be disabled with a second tap",
   "cmp_card_summary": "Turns off one exact screen or service of an app without freezing the app.",
   "cmp_row_saved": "Disabled by ASB",

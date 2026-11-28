@@ -17648,7 +17648,7 @@ for n in sorted(os.listdir(d)):
     for k in keys:
         assert j.get(k), (n, k)
         if n != 'en.json': assert j[k] != en[k], (n, k)
-    assert j['cfg']['bt_ldac_quality']['name'] and set(j['optFor']['bt_ldac_quality']) == {'auto', '990', '660', '330', 'abr'}, n
+    assert j['cfg']['bt_ldac_quality']['name'] and set(j['optFor']['bt_ldac_quality']) == {'auto', 'max', '990', '660', '330', 'abr'} and set(j['optFor']['bt_ldac_rate']) == {'auto', 'max', '44', '48', '88', '96', '192'}, n
 P
   echo 'PASS webui picker/dock/infirmary: app picker, single dock, deferred Infirmary loads, LDAC card'
 )

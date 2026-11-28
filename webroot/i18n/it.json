@@ -947,11 +947,11 @@
     },
     "bt_ldac_quality": {
       "name": "Qualità di riproduzione LDAC/LHDC",
-      "desc": "Mantiene la qualità LDAC o LHDC scelta dopo ogni riconnessione, invece di tornare al bitrate adattivo. È la stessa impostazione delle Opzioni sviluppatore, riapplicata quando le cuffie si collegano o il codec cambia, e poi riletta. Per LHDC gli stessi pulsanti indicano High 900, Mid 500 e Low 400 kbps e adattivo; il valore viene scritto solo se il telefono riporta la qualità LHDC nel formato consueto, altrimenti resta invariato e lo stato lo indica. Nulla cambia per AAC, aptX o SBC. Il livello più alto richiede un collegamento radio pulito; con interferenze può scattare: allora scegli un livello inferiore o adattivo. Finché è scelta una qualità fissa, resta attivo un piccolo assistente in background; Auto lo rimuove."
+      "desc": "Mantiene la qualità LDAC o LHDC scelta dopo ogni riconnessione. Sistema lascia la scelta ad Android (nessun assistente). Massimo chiede il meglio che il collegamento accetta: LDAC 990/909, LHDC High 900 kbps, e torna alla qualità propria del collegamento se non viene mantenuta. Un valore fisso è la stessa impostazione delle Opzioni sviluppatore: per LHDC gli stessi pulsanti indicano High 900, Mid 500, Low 400 kbps e adattivo, scritti solo se il telefono riporta la qualità LHDC nel formato consueto. Ogni modifica viene riletta; la riga sotto la scheda mostra codec, richiesta, rilettura ed esito dell’ultimo tentativo (non mantenuto, conflitto, non supportato sono indicati così). ASB si ferma dopo un numero limitato di tentativi e non contrasta una modifica fatta nelle Opzioni sviluppatore. Nulla cambia per AAC, aptX o SBC. Il livello più alto richiede un collegamento radio pulito."
     },
     "bt_ldac_rate": {
       "name": "Frequenza di campionamento LDAC/LHDC",
-      "desc": "Mantiene la frequenza di campionamento LDAC scelta dopo ogni riconnessione e riavvio, invece dei 48 kHz a cui Android spesso ritorna. È la stessa scelta delle Opzioni sviluppatore, richiesta di nuovo quando le cuffie si collegano o il codec cambia, e poi riletta. Una frequenza che le cuffie non offrono (grigia nelle Opzioni sviluppatore) non viene mai forzata: resta quella attuale. Funziona con LDAC e con qualsiasi altro codec che offra quella frequenza, come LHDC; gli altri codec mantengono la propria. 96 e 192 kHz richiedono più banda; se l'audio si interrompe, abbinale alla qualità 660/606 o adattiva. Auto rimuove l'helper se anche la qualità LDAC è su Auto."
+      "desc": "Mantiene la frequenza di campionamento LDAC/LHDC scelta dopo ogni riconnessione e riavvio. Sistema lascia la frequenza ad Android (spesso 48 kHz) e non avvia l’assistente. Massimo sceglie la frequenza più alta che le cuffie elencano come selezionabile per il codec attivo (per esempio 192 kHz se offerta) e, se non viene mantenuta, la successiva più bassa - mostrata come inferiore al massimo, mai come massimo. Massimo vale solo per LDAC e LHDC. Una frequenza fissa che le cuffie non offrono (grigia nelle Opzioni sviluppatore) non viene mai forzata: la scheda indica non supportata. Se il telefono non espone l’elenco, nulla viene scritto e la scheda lo dice. Ogni modifica viene riletta e ritentata un numero limitato di volte; la riga sotto la scheda mostra richiesta, rilettura ed esito. 96 e 192 kHz richiedono più banda; se il suono scatta, scegli una frequenza o una qualità più bassa."
     },
     "cpu_vendor_unlock": {
       "name": "Tetto CPU del produttore",
@@ -3516,14 +3516,16 @@
       "auto": "stock"
     },
     "bt_ldac_quality": {
-      "auto": "Auto",
+      "auto": "Sistema",
+      "max": "Massimo",
       "990": "990/909",
       "660": "660/606",
       "330": "330/303",
       "abr": "Adattivo"
     },
     "bt_ldac_rate": {
-      "auto": "Auto",
+      "auto": "Sistema",
+      "max": "Massimo",
       "44": "44,1 kHz",
       "48": "48 kHz",
       "88": "88,2 kHz",
@@ -4354,6 +4356,13 @@
   "cmp_pick_empty": "Nessuna app utente corrispondente",
   "cmp_pick_components": "Componenti",
   "ldac_helper_missing": "L’assistente LDAC non è presente in questa build; nulla è stato modificato",
+  "bt_live_policy_max": "Massimo supportato",
+  "bt_live_policy_manual": "Manuale",
+  "bt_live_policy_system": "Predefinito di sistema",
+  "bt_live_none": "nessun tentativo ancora",
+  "bt_live_now": "ora",
+  "bt_live_last": "ultimo tentativo",
+  "t_cfg_saved_checking": " · salvato, verifica delle cuffie",
   "wl_component_state_declared_manual": "Dichiarato nel pacchetto · non in esecuzione ora · disattivabile con un secondo tocco",
   "cmp_card_summary": "Disattiva una schermata o un servizio preciso di un’app senza congelare l’app.",
   "cmp_row_saved": "Disattivati da ASB",

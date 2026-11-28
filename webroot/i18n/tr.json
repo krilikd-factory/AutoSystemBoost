@@ -947,11 +947,11 @@
     },
     "bt_ldac_quality": {
       "name": "LDAC/LHDC Oynatma Kalitesi",
-      "desc": "Seçtiğiniz LDAC veya LHDC kalitesini her yeniden bağlanmadan sonra korur, uyarlanabilir bit hızına dönmez. Geliştirici seçeneklerindeki ayarın aynısıdır; kulaklık bağlandığında veya codec değiştiğinde yeniden uygulanır ve ardından geri okunur. LHDC için aynı düğmeler High 900, Mid 500 ve Low 400 kbps ile uyarlanabilir anlamına gelir; değer yalnızca telefon LHDC kalitesini alışılmış biçimde bildirirse yazılır, aksi halde olduğu gibi bırakılır ve durum bunu belirtir. AAC, aptX ve SBC için hiçbir şey değişmez. En yüksek kademe temiz bir radyo bağlantısı ister; parazitte takılabilir, o zaman daha düşük bir kademe veya uyarlanabilir seçin. Sabit kalite seçiliyken küçük bir arka plan yardımcısı çalışır; Otomatik onu kaldırır."
+      "desc": "Seçtiğiniz LDAC veya LHDC kalitesini her yeniden bağlanmadan sonra korur. Sistem seçimi Android'e bırakır (yardımcı yok). Azami, bağlantının kabul ettiği en iyisini ister: LDAC 990/909, LHDC High 900 kbps; tutulmazsa bağlantının kendi kalitesine döner. Sabit değer Geliştirici seçeneklerindeki ayarın aynısıdır: LHDC için aynı düğmeler High 900, Mid 500, Low 400 kbps ve uyarlanabilir anlamına gelir ve yalnızca telefon LHDC kalitesini alışılmış biçimde bildirirse yazılır. Her değişiklik geri okunur; kartın altındaki satır codec'i, isteneni, geri okunanı ve son denemenin sonucunu gösterir (tutulmadı, çakışma, desteklenmiyor aynen yazılır). ASB sınırlı sayıda denemeden sonra durur ve Geliştirici seçeneklerindeki bir değişiklikle çekişmez. AAC, aptX ve SBC için hiçbir şey değişmez. En yüksek kademe temiz bir radyo bağlantısı ister."
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC örnekleme hızı",
-      "desc": "Seçtiğiniz LDAC örnekleme hızını her yeniden bağlanma ve yeniden başlatmadan sonra korur; Android'in sık sık döndüğü 48 kHz'e düşmez. Geliştirici seçeneklerindeki aynı seçimdir; kulaklık bağlandığında veya codec değiştiğinde yeniden istenir ve ardından geri okunur. Kulaklığın sunmadığı bir hız (Geliştirici seçeneklerinde gri) asla zorlanmaz: mevcut hız kalır. LDAC ve bu hızı sunan LHDC gibi diğer codec'lerle çalışır; diğer codec'ler kendi hızını korur. 96 ve 192 kHz daha fazla bant genişliği ister; ses takılırsa 660/606 veya uyarlanabilir kaliteyle birlikte kullanın. LDAC kalitesi de Otomatik ise Otomatik yardımcıyı kaldırır."
+      "desc": "Seçtiğiniz LDAC/LHDC örnekleme hızını her yeniden bağlanma ve yeniden başlatmadan sonra korur. Sistem hızı Android'e bırakır (çoğu zaman 48 kHz) ve yardımcı çalıştırmaz. Azami, kulaklığın etkin codec için seçilebilir olarak listelediği en yüksek hızı seçer (örneğin sunuluyorsa 192 kHz); tutulmazsa bir alttakini seçer - bu azami olarak değil, azaminin altında olarak gösterilir. Azami yalnızca LDAC ve LHDC içindir. Kulaklığın sunmadığı sabit bir hız (Geliştirici seçeneklerinde gri) asla zorlanmaz: kart desteklenmiyor yazar. Telefon listeyi göstermezse hiçbir şey yazılmaz ve kart bunu belirtir. Her değişiklik geri okunur ve sınırlı sayıda yeniden denenir; kartın altındaki satır isteneni, geri okunanı ve sonucu gösterir. 96 ve 192 kHz daha fazla bant genişliği ister; ses takılırsa daha düşük bir hız veya kalite seçin."
     },
     "cpu_vendor_unlock": {
       "name": "Üretici CPU tavanı",
@@ -3516,14 +3516,16 @@
       "auto": "stok"
     },
     "bt_ldac_quality": {
-      "auto": "Otomatik",
+      "auto": "Sistem",
+      "max": "Azami",
       "990": "990/909",
       "660": "660/606",
       "330": "330/303",
       "abr": "Uyarlanabilir"
     },
     "bt_ldac_rate": {
-      "auto": "Otomatik",
+      "auto": "Sistem",
+      "max": "Azami",
       "44": "44,1 kHz",
       "48": "48 kHz",
       "88": "88,2 kHz",
@@ -4354,6 +4356,13 @@
   "cmp_pick_empty": "Eşleşen kullanıcı uygulaması yok",
   "cmp_pick_components": "Bileşenler",
   "ldac_helper_missing": "LDAC yardımcısı bu derlemede yok; hiçbir şey değiştirilmedi",
+  "bt_live_policy_max": "Desteklenen en yüksek",
+  "bt_live_policy_manual": "Elle",
+  "bt_live_policy_system": "Sistem varsayılanı",
+  "bt_live_none": "henüz deneme yok",
+  "bt_live_now": "şimdi",
+  "bt_live_last": "son deneme",
+  "t_cfg_saved_checking": " · kaydedildi, kulaklık denetleniyor",
   "wl_component_state_declared_manual": "Pakette bildirilmiş · şu an çalışmıyor · ikinci dokunuşla devre dışı bırakılabilir",
   "cmp_card_summary": "Uygulamayı dondurmadan tek bir ekranı veya hizmeti kapatır.",
   "cmp_row_saved": "ASB tarafından kapatılan",

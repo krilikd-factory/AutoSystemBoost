@@ -34,10 +34,13 @@ import java.util.List;
  * rates (the same list Developer options greys out); otherwise the current rate is kept.
  *
  * Modes:
- *   status            print the active codec and LDAC quality, then exit
- *   apply <q> [s] [r] set the quality (and rate r) once on the active LDAC device, read back, exit
- *   watch <q> [s] [r] stay resident: re-apply after codec/active-device/connection events
- * q is 990/660/330/abr or keep, r is 44/48/88/96/192 or keep, s the state file.
+ *   status            print the active codec, quality, rate and selectable rates, then exit
+ *   apply <q> [s] [r] one attempt on the active LDAC/LHDC device, read back, exit with its verdict
+ *   watch <q> [s] [r] stay resident: a new attempt on each connection, device, codec or
+ *                     capability change; bounded writes, then a terminal outcome (see evaluate)
+ * q is 990/660/330/abr, max or keep; r is 44/48/88/96/192, max or keep; s the state file.
+ * max (V66 test31) = Maximum supported: the best quality the codec takes and the highest rate the
+ * headset lists as selectable for the active codec, with a bounded, reported fallback.
  *
  * The watch uses broadcasts when the framework accepts the registration; otherwise it falls back
  * to an uptime-based check (Handler uses uptime, so nothing runs while the phone is suspended).
@@ -70,8 +73,9 @@ public final class BtCodec {
     private static boolean events = false;
     private static boolean eventsSeen = false;   /* a broadcast has actually been received */
     private static int followups = 0;
-    private static long lastApply = 0;
-    private static int retries = 0;
+    private static java.nio.channels.FileChannel lockChannel;   /* held for the life of a watcher */
+    private static final long Q_MAX = 9999;              /* "max": the best quality the codec takes */
+    private static final int R_MAX = 0x40000000;         /* "max": the highest selectable rate */
 
     public static void main(String[] args) {
         try {
@@ -86,7 +90,8 @@ public final class BtCodec {
             handler = new Handler(Looper.getMainLooper());
             final Context ctx = systemContext();
             if (ctx == null) { state("failed", "reason=no_context"); out("result=unavailable\nreason=no_context"); System.exit(3); }
-            if (!"watch".equals(mode)) handler.postDelayed(() -> finish("result=timeout", 4), 8000);
+            if ("watch".equals(mode) && !lock()) { out("result=busy\nreason=another_watcher_holds_the_lock"); System.exit(8); }
+            if (!"watch".equals(mode)) handler.postDelayed(() -> finish("result=timeout", 4), 20000);
             start(ctx);
             Looper.loop();
         } catch (Throwable t) {
@@ -95,6 +100,16 @@ public final class BtCodec {
             out("result=failed\nreason=" + why);
             System.exit(5);
         }
+    }
+
+    /* One watcher per state file: a second instance (a stale pid file, a start racing another)
+     * exits instead of writing the codec preference alongside the first. */
+    private static boolean lock() {
+        if (stateFile == null) return true;
+        try {
+            lockChannel = new java.io.RandomAccessFile(stateFile + ".lock", "rw").getChannel();
+            return lockChannel.tryLock() != null;
+        } catch (Throwable t) { return false; }
     }
 
     private static String reason(Throwable t) {
@@ -162,6 +177,7 @@ public final class BtCodec {
         if ("660".equals(s) || "sq".equals(s) || "1001".equals(s)) return 1001;
         if ("330".equals(s) || "mq".equals(s) || "1002".equals(s)) return 1002;
         if ("abr".equals(s) || "adaptive".equals(s) || "1003".equals(s)) return 1003;
+        if ("max".equals(s)) return Q_MAX;
         if ("keep".equals(s) || "auto".equals(s)) return 0;
         return -1;
     }
@@ -173,6 +189,7 @@ public final class BtCodec {
         if ("88".equals(s) || "88200".equals(s)) return 0x4;
         if ("96".equals(s) || "96000".equals(s)) return 0x8;
         if ("192".equals(s) || "192000".equals(s)) return 0x20;
+        if ("max".equals(s)) return R_MAX;
         if ("keep".equals(s) || "auto".equals(s)) return 0;
         return -1;
     }
@@ -297,12 +314,17 @@ public final class BtCodec {
 
     private static void connected(Context ctx) {
         if ("status".equals(mode)) { finish(describe(), 0); return; }
-        if ("apply".equals(mode)) { applyOnce(true); return; }
+        if ("apply".equals(mode)) { evaluate(true); return; }
         try {
             IntentFilter f = new IntentFilter();
             f.addAction(CODEC_CHANGED); f.addAction(ACTIVE_CHANGED); f.addAction(CONN_CHANGED);
             ctx.registerReceiver(new BroadcastReceiver() {
-                @Override public void onReceive(Context c, Intent i) { eventsSeen = true; followups = 3; schedule(1200); }
+                @Override public void onReceive(Context c, Intent i) {
+                    eventsSeen = true; followups = 3;
+                    String a = i == null ? null : i.getAction();
+                    if (CONN_CHANGED.equals(a) || ACTIVE_CHANGED.equals(a)) ctxLost = true;   /* a new link: a new attempt */
+                    schedule(1200);
+                }
             }, f, null, handler);
             events = true;
         } catch (Throwable t) {
@@ -312,17 +334,19 @@ public final class BtCodec {
         schedule(500);
     }
 
+    /* Only the tick is replaced on an event: a readback already posted for a write stays due
+     * (removing every callback used to drop it, leaving the write without a verdict). */
+    private static final Runnable TICK = BtCodec::tick;
     private static void schedule(long ms) {
-        handler.removeCallbacksAndMessages(null);
-        handler.postDelayed(BtCodec::tick, ms);
+        handler.removeCallbacks(TICK);
+        handler.postDelayed(TICK, ms);
     }
 
     private static void tick() {
-        applyOnce(false);
+        evaluate(false);
         long next = events && eventsSeen ? 1800000 : (activeCodec() != null ? 120000 : 300000);
         if (followups > 0) { next = followups == 3 ? 5000 : (followups == 2 ? 15000 : 45000); followups--; }
-        if (retries > 0 && retries < 4) next = 3000;
-        handler.postDelayed(BtCodec::tick, next);
+        handler.postDelayed(TICK, next);
     }
 
     private static Object activeDevice() {
@@ -361,56 +385,296 @@ public final class BtCodec {
             + "\nbits=" + num(cfg, "getBitsPerSample")
             + "\nquality=" + (ldac || isLhdc(cfg) ? String.valueOf(num(cfg, "getCodecSpecific1")) : "none")
             + "\nrate=" + rateText(num(cfg, "getSampleRate"))
-            + "\nrates_selectable=" + (sel < 0 ? "unknown" : String.valueOf(sel));
+            + "\nrates_selectable=" + (sel < 0 ? "unknown" : String.valueOf(sel))
+            + "\nrates_selectable_list=" + rateList(sel)
+            + "\nmax_rate_candidate=" + (rateCandidates(sel).isEmpty() ? "unknown" : rateText(rateCandidates(sel).get(0)))
+            + "\nlhdc_quality_format=" + (!isLhdc(cfg) ? "not_lhdc" : lhdcQuality(1000, num(cfg, "getCodecSpecific1")) >= 0 ? "known_0x80xx" : "unknown");
     }
 
-    private static void applyOnce(boolean exit) {
+    /* ---- one attempt: the profiles to try on this device + codec + capabilities ----
+     *
+     * V66 test31. An attempt belongs to one context (the active device, its codec type and the
+     * selectable rates it lists); a context change - another device, a codec change, new
+     * capabilities, a (re)connection - cancels it and starts a new one, so a late readback of
+     * the old link never closes the new attempt and an old success is never carried over.
+     * Quality and rate are two axes with their own requested / candidate / sent / readback /
+     * verdict. They are written together (setCodecConfigPreference takes one config), so a pair
+     * that is not kept is reported as not kept on the pair: which axis the stack refused is not
+     * known from one combined write. Each profile gets a bounded number of writes; then the
+     * next profile (Maximum only), then a terminal outcome. Nothing is written again in the same
+     * context after that, except once if a kept value later changes; a second change is a
+     * conflict (Developer options or the stack itself - not told apart) and ASB stops there.
+     * "applied" needs a readback equal to what was sent; "retained" needs a later check too. */
+    private static final int WRITES_PER_PROFILE_MANUAL = 3;
+    private static final int WRITES_PER_PROFILE_MAX = 2;
+    private static final int MAX_PROFILES = 4;
+    private static final int MAX_WRITES = 6;
+    private static final long READBACK_MS = 1500, RETRY_MS = 3000;
+
+    static final class Profile { final long q; final long r; Profile(long q, long r) { this.q = q; this.r = r; } }
+
+    private static int attempt = 0;
+    private static Object ctxDev = null;
+    private static String ctxKey = null;
+    private static boolean ctxLost = true;        /* no device seen since the last context, or a (re)connection */
+    private static java.util.List<Profile> profiles = new java.util.ArrayList<>();
+    private static int prof = 0, profWrites = 0, writes = 0, writeSeq = 0, stale = 0, drifts = 0, checks = 0;
+    private static boolean awaiting = false;
+    private static long sentAt = 0;
+    private static String terminal = null, reason = "", prevOutcome = "";
+    private static long sentQ = -1, sentR = -1, readQ = -1, readR = -1, startQ = -1, startR = -1;
+    private static String qVerdict = "", rVerdict = "", qPre = "", rPre = "", qReq = "", rReq = "", caps = "";
+    private static String codecLabel = "";
+
+    private static boolean isMaxQ() { return want == Q_MAX; }
+    private static boolean isMaxR() { return wantRate == R_MAX; }
+
+    /* Known sample-rate bits, best first. */
+    private static final long[] RATE_ORDER = { 0x20, 0x10, 0x8, 0x4, 0x2, 0x1 };
+
+    static java.util.List<Long> rateCandidates(long sel) {
+        java.util.List<Long> l = new java.util.ArrayList<>();
+        if (sel <= 0) return l;
+        for (long b : RATE_ORDER) if ((sel & b) != 0) l.add(b);
+        return l;
+    }
+
+    static String rateList(long sel) {
+        if (sel < 0) return "unknown";
+        StringBuilder b = new StringBuilder();
+        for (long x : rateCandidates(sel)) b.append(b.length() == 0 ? "" : ",").append(rateText(x));
+        return b.length() == 0 ? "none" : b.toString();
+    }
+
+    private static String qName(long w) {
+        if (w == Q_MAX) return "max";
+        if (w == 1000) return "high";
+        if (w == 1001) return "standard";
+        if (w == 1002) return "connection";
+        if (w == 1003) return "adaptive";
+        return w == 0 ? "keep" : "invalid";
+    }
+
+    /* The quality candidates for this codec, best first; the current value stands for "leave the
+     * quality as the link has it". */
+    private static java.util.List<Long> qualityCandidates(boolean ldac, boolean lhdc, long cur) {
+        java.util.List<Long> l = new java.util.ArrayList<>();
+        if (want == 0) { qPre = "not_requested"; l.add(cur); return l; }
+        long best = want == Q_MAX ? 1000 : want;
+        if (ldac) { l.add(best); qPre = ""; }
+        else if (lhdc) {
+            long lq = lhdcQuality(best, cur);
+            if (lq >= 0) { l.add(lq); qPre = ""; }
+            else qPre = "encoding_unknown";
+        } else qPre = "not_applicable";
+        if (l.isEmpty()) l.add(cur);
+        else if (want == Q_MAX && l.get(0) != cur) l.add(cur);   /* Maximum may fall back to the link's own quality */
+        return l;
+    }
+
+    private static java.util.List<Long> rateTargets(long sel, long cur, boolean hiRes) {
+        java.util.List<Long> l = new java.util.ArrayList<>();
+        if (wantRate == 0) { rPre = "not_requested"; l.add(cur); return l; }
+        /* Maximum is for LDAC/LHDC only; a fixed rate still goes to any codec that lists it. */
+        if (wantRate == R_MAX && !hiRes) { rPre = "not_applicable"; l.add(cur); return l; }
+        if (sel < 0) { rPre = "caps_unknown"; l.add(cur); return l; }      /* not exposed: nothing forced */
+        if (wantRate == R_MAX) {
+            l.addAll(rateCandidates(sel));
+            if (l.isEmpty()) { rPre = "caps_none"; l.add(cur); }
+            else rPre = "";
+            return l;
+        }
+        if ((sel & wantRate) == 0) { rPre = "unsupported"; l.add(cur); return l; }
+        rPre = ""; l.add((long) wantRate);
+        return l;
+    }
+
+    private static void newAttempt(String why, Object dev, Object cfg, long sel, String key) {
+        if (attempt > 0 && terminal == null) prevOutcome = "cancelled:" + why;
+        else if (attempt > 0) prevOutcome = terminal;
+        attempt++;
+        ctxDev = dev; ctxKey = key; ctxLost = false;
+        prof = 0; profWrites = 0; writes = 0; drifts = 0; checks = 0;
+        awaiting = false; terminal = null; reason = "";
+        sentQ = -1; sentR = -1; qVerdict = ""; rVerdict = "";
+        final boolean ldac = isLdac(cfg), lhdc = !ldac && isLhdc(cfg);
+        startQ = num(cfg, "getCodecSpecific1"); startR = num(cfg, "getSampleRate");
+        readQ = startQ; readR = startR;
+        codecLabel = label(cfg);
+        caps = sel < 0 ? "unknown" : String.valueOf(sel);
+        qReq = qName(want);
+        rReq = wantRate == R_MAX ? "max" : wantRate == 0 ? "keep" : rateText(wantRate);
+        java.util.List<Long> qs = qualityCandidates(ldac, lhdc, startQ);
+        java.util.List<Long> rs = rateTargets(sel, startR, ldac || lhdc);
+        profiles = new java.util.ArrayList<>();
+        for (long r : rs) for (long q : qs) if (profiles.size() < MAX_PROFILES) profiles.add(new Profile(q, r));
+        if (!ldac && !lhdc && rs.size() == 1 && rs.get(0) == startR) {
+            terminal = "not_applicable"; reason = "codec_not_ldac_or_lhdc";
+            qVerdict = qPre.isEmpty() ? "not_applicable" : qPre; rVerdict = rPre.isEmpty() ? "not_applicable" : rPre;
+        }
+    }
+
+    private static void evaluate(boolean exit) {
         Object dev = activeDevice();
         Object cfg = dev == null ? null : codecConfig(dev);
-        if (dev == null || cfg == null) { retries = 0; done(exit, "result=no_device", 0); return; }
-        final boolean ldac = isLdac(cfg);
-        final boolean lhdc = !ldac && isLhdc(cfg);
-        if (!ldac && !(lhdc && want > 0) && wantRate == 0) { retries = 0; done(exit, "result=not_ldac\ncodec=" + label(cfg), 0); return; }
-        final long cur1 = num(cfg, "getCodecSpecific1");
-        long q1 = cur1;
-        String rateNote = "";
-        if (want > 0) {
-            if (ldac) q1 = want;
-            else if (lhdc) {
-                long lq = lhdcQuality(want, cur1);
-                if (lq >= 0) q1 = lq; else rateNote = "\nquality_skipped=lhdc_encoding_unknown";
-            } else rateNote = "\nquality_skipped=not_ldac";
-        }
-        final long q = q1;
-        long r = num(cfg, "getSampleRate");
-        if (wantRate > 0 && r != wantRate) {
-            long sel = selectableRates(dev, num(cfg, "getCodecType"));
-            if (sel < 0) rateNote = rateNote + "\nrate_support=unknown\nrate_kept=" + rateText(r);
-            else if ((sel & wantRate) == 0) rateNote = rateNote + "\nrate_unsupported=" + rateText(wantRate);
-            else r = wantRate;
-        }
-        final long rt = r;
-        final String ok = "result=applied\ncodec=" + label(cfg) + "\nquality=" + q + "\nrate=" + rateText(rt) + rateNote;
-        if (num(cfg, "getCodecSpecific1") == q && num(cfg, "getSampleRate") == rt) { retries = 0; done(exit, ok, 0); return; }
-        long now = SystemClock.uptimeMillis();
-        if (!exit && now - lastApply < 2500) return;
-        lastApply = now;
-        try {
-            Object next = build(cfg, q, (int) rt);
-            a2dp.getClass().getMethod("setCodecConfigPreference", BluetoothDevice.class, next.getClass()).invoke(a2dp, dev, next);
-        } catch (Throwable t) {
-            retries = 0;
-            done(exit, "result=refused\ncodec=" + label(cfg) + "\nreason=" + reason(t), 6);
+        if (dev == null || cfg == null) {
+            if (!ctxLost && terminal == null) prevOutcome = "cancelled:device_lost";
+            ctxLost = true; awaiting = false;
+            publish(exit, "waiting_device", "no_active_a2dp_device", 0);
             return;
         }
-        handler.postDelayed(() -> {
-            Object after = codecConfig(dev);
-            long got = after == null ? -1 : num(after, "getCodecSpecific1");
-            long gotRate = after == null ? -1 : num(after, "getSampleRate");
-            if (got == q && gotRate == rt) { retries = 0; done(exit, ok, 0); }
-            else if (exit) done(true, "result=not_kept\ncodec=" + label(cfg) + "\nquality=" + got + "\nrate=" + rateText(gotRate), 7);
-            else { retries++; state("pending", "codec=" + label(cfg) + "\nquality=" + got + "\nrate=" + rateText(gotRate) + "\nretries=" + retries); }
-        }, 1500);
+        long type = num(cfg, "getCodecType");
+        long sel = selectableRates(dev, type);
+        String key = type + "|" + sel;
+        String why = null;
+        if (ctxLost || ctxDev == null) why = "connection";
+        else if (!dev.equals(ctxDev)) why = "device_changed";
+        else if (!key.equals(ctxKey)) why = ctxKey.startsWith(type + "|") ? "caps_changed" : "codec_changed";
+        if (why != null) newAttempt(why, dev, cfg, sel, key);
+        long q = num(cfg, "getCodecSpecific1"), r = num(cfg, "getSampleRate");
+        readQ = q; readR = r;
+        if (awaiting) {
+            if (SystemClock.uptimeMillis() - sentAt < 10000) return;   /* its readback is still due */
+            awaiting = false; stale++;
+        }
+        if (terminal != null) {
+            if (!kept(terminal)) { publish(exit, terminal, reason, rcFor(terminal)); return; }
+            Profile p = profiles.get(Math.min(prof, profiles.size() - 1));
+            if (q == p.q && r == p.r) {
+                checks++;
+                if ("applied".equals(terminal) || "reapplied".equals(terminal)) terminal = "retained";
+                else if ("applied_lower".equals(terminal)) terminal = "retained_lower";
+                publish(exit, terminal, reason, 0);
+                return;
+            }
+            drifts++;
+            if (drifts >= 2) { terminal = "conflict"; reason = "changed_outside_asb_twice"; publish(exit, terminal, reason, 9); return; }
+            terminal = null; reason = "changed_outside_asb"; profWrites = 0; checks = 0;
+            if (writes >= MAX_WRITES) writes = MAX_WRITES - 1;   /* exactly one re-apply */
+        }
+        Profile p = profiles.get(prof);
+        if (q == p.q && r == p.r) {
+            if (writes == 0) {
+                /* Nothing to write - but a requested axis that could not be targeted is said so. */
+                if ("unsupported".equals(rPre)) { terminal = "unsupported"; reason = "rate_not_selectable"; }
+                else if ("caps_unknown".equals(rPre) || "caps_none".equals(rPre)) { terminal = "not_exposed"; reason = "selectable_rates_" + ("caps_none".equals(rPre) ? "missing_for_codec" : "unreadable"); }
+                else if ("encoding_unknown".equals(qPre)) { terminal = "unknown"; reason = "lhdc_quality_format_unknown"; }
+                else if ("not_applicable".equals(qPre) && "not_applicable".equals(rPre)) { terminal = "not_applicable"; reason = "codec_not_ldac_or_lhdc"; }
+                else { terminal = "already_active"; reason = "no_write_needed"; }
+            }
+            else { terminal = drifts > 0 ? "reapplied" : prof == 0 ? "applied" : "applied_lower"; }
+            setAxisVerdicts(p, q, r);
+            publish(exit, terminal, reason, 0);
+            return;
+        }
+        int perProfile = isMaxQ() || isMaxR() ? WRITES_PER_PROFILE_MAX : WRITES_PER_PROFILE_MANUAL;
+        if (profWrites >= perProfile) {
+            if (prof + 1 < profiles.size() && writes < MAX_WRITES) { prof++; profWrites = 0; p = profiles.get(prof); }
+            else {
+                terminal = "not_kept"; reason = "pair_not_kept_cause_unknown";
+                setAxisVerdicts(p, q, r);
+                publish(exit, terminal, reason, 7);
+                return;
+            }
+        }
+        if (writes >= MAX_WRITES) {
+            terminal = "not_kept"; reason = "write_budget_spent";
+            setAxisVerdicts(p, q, r);
+            publish(exit, terminal, reason, 7);
+            return;
+        }
+        write(exit, dev, cfg, p);
+    }
+
+    /* Outcomes where the link holds what ASB targeted (or already had it). */
+    private static boolean kept(String t) {
+        return "applied".equals(t) || "applied_lower".equals(t) || "already_active".equals(t) || "retained".equals(t)
+            || "retained_lower".equals(t) || "reapplied".equals(t);
+    }
+
+    private static int rcFor(String t) {
+        if ("not_kept".equals(t)) return 7;
+        if ("refused".equals(t) || "not_exposed".equals(t)) return 6;
+        if ("conflict".equals(t)) return 9;
+        return 0;
+    }
+
+    /* An axis verdict from facts only: what was targeted, what the link had before, what it reads. */
+    static String axisVerdict(String preset, long target, long best, long start, long read, boolean pairKept) {
+        if (!preset.isEmpty()) return preset;               /* not requested / not applicable / unknown caps */
+        if (read != target) return "not_kept";
+        if (target == start) return target == best ? "already_active" : "kept_current";
+        if (!pairKept) return "matched_in_unkept_pair";
+        return target == best ? "applied" : "lower_than_max";
+    }
+
+    private static void setAxisVerdicts(Profile p, long q, long r) {
+        Profile best = profiles.get(0);
+        boolean kept = q == p.q && r == p.r;
+        qVerdict = axisVerdict(qPre, p.q, best.q, startQ, q, kept);
+        rVerdict = axisVerdict(rPre, p.r, best.r, startR, r, kept);
+    }
+
+    private static void write(final boolean exit, final Object dev, Object cfg, final Profile p) {
+        final int myAttempt = attempt, mySeq = ++writeSeq;
+        try {
+            Object next = build(cfg, p.q, (int) p.r);
+            Method m;
+            try { m = a2dp.getClass().getMethod("setCodecConfigPreference", BluetoothDevice.class, next.getClass()); }
+            catch (NoSuchMethodException e) {
+                terminal = "not_exposed"; reason = "api_not_exposed";
+                publish(exit, terminal, reason, 6);
+                return;
+            }
+            m.invoke(a2dp, dev, next);
+        } catch (Throwable t) {
+            terminal = "refused"; reason = reason(t);
+            publish(exit, terminal, reason, 6);
+            return;
+        }
+        writes++; profWrites++;
+        sentQ = p.q; sentR = p.r; awaiting = true; sentAt = SystemClock.uptimeMillis();
+        publish(exit, "sent", "awaiting_readback", -1);
+        handler.postDelayed(() -> readback(exit, myAttempt, mySeq), READBACK_MS);
+    }
+
+    private static void readback(boolean exit, int myAttempt, int mySeq) {
+        if (myAttempt != attempt || mySeq != writeSeq) { stale++; return; }   /* an older link or write */
+        awaiting = false;
+        Object after = ctxDev == null ? null : codecConfig(ctxDev);
+        /* Gone, or another codec by now: that is a new context, not a verdict on this write. */
+        if (after == null || ctxKey == null || !ctxKey.startsWith(num(after, "getCodecType") + "|")) { evaluate(exit); return; }
+        readQ = num(after, "getCodecSpecific1"); readR = num(after, "getSampleRate");
+        if (readQ == sentQ && readR == sentR) { evaluate(exit); return; }
+        publish(exit, "pending", "readback_mismatch", -1);
+        handler.postDelayed(() -> { if (myAttempt == attempt && !awaiting) evaluate(exit); }, RETRY_MS);
+    }
+
+    private static String axis(String name, String req, long sent, long read, String verdict, boolean isRate) {
+        String sentText = sent < 0 ? "none" : isRate ? rateText(sent) : String.valueOf(sent);
+        String readText = read < 0 ? "unknown" : isRate ? rateText(read) : String.valueOf(read);
+        String match = sent < 0 ? "not_written" : sent == read ? "matched" : "mismatched";
+        Profile c = profiles.isEmpty() ? null : profiles.get(0);
+        String cand = c == null ? "none" : isRate ? rateText(c.r) : String.valueOf(c.q);
+        return "\n" + name + "_requested=" + req + "\n" + name + "_candidate=" + cand + "\n" + name + "_sent=" + sentText
+            + "\n" + name + "_readback=" + readText + "\n" + name + "_match=" + match
+            + "\n" + name + "_verdict=" + (!verdict.isEmpty() ? verdict : terminal == null ? "pending" : "unknown");
+    }
+
+    private static void publish(boolean exit, String st, String why, int rc) {
+        String body = "outcome=" + (terminal == null ? "none" : terminal) + "\nreason=" + why
+            + "\nattempt=" + attempt + "\ncodec=" + (codecLabel.isEmpty() ? "none" : codecLabel)
+            + "\ncaps_rates=" + caps + "\ncaps_rates_list=" + (caps.isEmpty() || "unknown".equals(caps) ? "unknown" : rateList(Long.parseLong(caps)))
+            + "\nprofile=" + (profiles.isEmpty() ? 0 : prof + 1) + "/" + profiles.size()
+            + axis("q", qReq, sentQ, readQ, terminal == null && qVerdict.isEmpty() ? qPre : qVerdict, false)
+            + axis("r", rReq, sentR, readR, terminal == null && rVerdict.isEmpty() ? rPre : rVerdict, true)
+            + "\nretained=" + ("retained".equals(terminal) || "retained_lower".equals(terminal) ? "yes" : "conflict".equals(terminal) ? "no" : "unchecked")
+            + "\nwrites=" + writes + "\ndrifts=" + drifts + "\nstale_readbacks=" + stale
+            + (prevOutcome.isEmpty() ? "" : "\nprev_outcome=" + prevOutcome)
+            + "\nquality=" + readQ + "\nrate=" + rateText(readR)
+            + "\nuptime_s=" + (SystemClock.uptimeMillis() / 1000);
+        if (exit && rc >= 0) { finish("result=" + st + "\n" + body, rc); return; }
+        state(st, body);
     }
 
     private static Object build(Object cfg, long cs1, int rate) throws Exception {

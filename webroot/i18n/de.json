@@ -947,11 +947,11 @@
     },
     "bt_ldac_quality": {
       "name": "LDAC/LHDC-Wiedergabequalität",
-      "desc": "Behält die gewählte LDAC- oder LHDC-Qualität nach jedem erneuten Verbinden, statt auf adaptive Bitrate zurückzufallen. Es ist dieselbe Einstellung wie in den Entwickleroptionen, erneut angewendet, wenn sich das Headset verbindet oder der Codec wechselt, und danach zurückgelesen. Für LHDC bedeuten dieselben Tasten High 900, Mid 500 und Low 400 kbit/s sowie adaptiv; geschrieben wird nur, wenn das Telefon die LHDC-Qualität im üblichen Format meldet, sonst bleibt sie unverändert und der Status sagt es. Für AAC, aptX und SBC ändert sich nichts. Die höchste Stufe braucht eine saubere Funkverbindung; bei Störungen kann es stocken – dann eine niedrigere Stufe oder adaptiv wählen. Solange eine feste Qualität gewählt ist, bleibt ein kleiner Hintergrundhelfer aktiv; Auto entfernt ihn."
+      "desc": "Behält die gewählte LDAC- oder LHDC-Qualität nach jedem erneuten Verbinden. System überlässt die Wahl Android (kein Helfer). Maximum fordert das Beste an, was die Verbindung annimmt: LDAC 990/909, LHDC High 900 kbit/s, und fällt auf die eigene Qualität der Verbindung zurück, wenn das nicht gehalten wird. Ein fester Wert ist dieselbe Einstellung wie in den Entwickleroptionen: für LHDC bedeuten dieselben Tasten High 900, Mid 500, Low 400 kbit/s und adaptiv, geschrieben nur, wenn das Telefon die LHDC-Qualität im üblichen Format meldet. Jede Änderung wird zurückgelesen; die Zeile unter der Karte zeigt Codec, Anforderung, Rücklesewert und das Ergebnis des letzten Versuchs (nicht gehalten, Konflikt, nicht unterstützt werden so benannt). ASB hört nach einer begrenzten Zahl von Versuchen auf und kämpft nicht gegen eine Änderung in den Entwickleroptionen. Für AAC, aptX und SBC ändert sich nichts. Die höchste Stufe braucht eine saubere Funkverbindung."
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC-Abtastrate",
-      "desc": "Behält die gewählte LDAC-Abtastrate nach jeder Neuverbindung und jedem Neustart bei, statt der 48 kHz, auf die Android oft zurückfällt. Es ist dieselbe Wahl wie in den Entwickleroptionen, erneut angefordert, wenn das Headset verbindet oder der Codec wechselt, und danach zurückgelesen. Eine Rate, die das Headset nicht anbietet (in den Entwickleroptionen ausgegraut), wird nie erzwungen: die aktuelle bleibt. Wirkt bei LDAC und jedem anderen Codec, der diese Rate anbietet, etwa LHDC; andere Codecs behalten ihre Rate. 96 und 192 kHz brauchen mehr Bandbreite; stockt der Ton, kombiniere sie mit 660/606 oder adaptiver Qualität. Auto entfernt den Helfer, wenn auch die LDAC-Qualität auf Auto steht."
+      "desc": "Behält die gewählte LDAC/LHDC-Abtastrate nach jedem erneuten Verbinden und Neustart. System überlässt die Rate Android (oft 48 kHz) und startet keinen Helfer. Maximum wählt die höchste Rate, die der Kopfhörer für den aktiven Codec als wählbar meldet (etwa 192 kHz, wenn angeboten), und wenn sie nicht gehalten wird, die nächstniedrigere - angezeigt als unter dem Maximum, nie als Maximum. Maximum gilt nur für LDAC und LHDC. Eine feste Rate, die der Kopfhörer nicht anbietet (in den Entwickleroptionen ausgegraut), wird nie erzwungen: die Karte meldet nicht unterstützt. Gibt das Telefon die Liste nicht preis, wird nichts geschrieben und die Karte sagt es. Jede Änderung wird zurückgelesen und begrenzt oft wiederholt; die Zeile unter der Karte zeigt Anforderung, Rücklesewert und Ergebnis. 96 und 192 kHz brauchen mehr Bandbreite; bei Aussetzern eine niedrigere Rate oder Qualität wählen."
     },
     "cpu_vendor_unlock": {
       "name": "Hersteller-CPU-Obergrenze",
@@ -3516,14 +3516,16 @@
       "auto": "Stock"
     },
     "bt_ldac_quality": {
-      "auto": "Auto",
+      "auto": "System",
+      "max": "Maximum",
       "990": "990/909",
       "660": "660/606",
       "330": "330/303",
       "abr": "Adaptiv"
     },
     "bt_ldac_rate": {
-      "auto": "Auto",
+      "auto": "System",
+      "max": "Maximum",
       "44": "44,1 kHz",
       "48": "48 kHz",
       "88": "88,2 kHz",
@@ -4354,6 +4356,13 @@
   "cmp_pick_empty": "Keine passenden Nutzer-Apps",
   "cmp_pick_components": "Komponenten",
   "ldac_helper_missing": "Der LDAC-Helfer fehlt in diesem Build; nichts wurde geändert",
+  "bt_live_policy_max": "Höchste unterstützte",
+  "bt_live_policy_manual": "Manuell",
+  "bt_live_policy_system": "Systemstandard",
+  "bt_live_none": "noch kein Versuch",
+  "bt_live_now": "jetzt",
+  "bt_live_last": "letzter Versuch",
+  "t_cfg_saved_checking": " · gespeichert, Kopfhörer wird geprüft",
   "wl_component_state_declared_manual": "Im Paket deklariert · läuft gerade nicht · mit einem zweiten Tipp deaktivierbar",
   "cmp_card_summary": "Schaltet einen bestimmten Bildschirm oder Dienst einer App ab, ohne die App einzufrieren.",
   "cmp_row_saved": "Von ASB deaktiviert",
