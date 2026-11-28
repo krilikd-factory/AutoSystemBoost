@@ -40,6 +40,13 @@ Status: WAITING_FOR_FIELD_VALIDATION. Host regression only; nothing below is a p
   the same handlers; «Движок Эволюции»/Evolution Engine (inline atom, its own accent token) sits
   left of the Infirmary and opens an evidence-first page whose controls follow the Gate.
 - Field steps: `docs/evolution-field-protocol.md`.
+- **WorkManager Workers in the component dialog** (a user report: "OneTimePushReceiveWorker is
+  not in service discovery"). A Worker is not an Android component and cannot be disabled on
+  its own; Android's job tags name the shared host it ran in. `component-list` now adds
+  evidence-only `worker|pkg/Host|Worker` lines (never component lines); the dialog finds the
+  host when the Worker's name is searched, lists the Workers seen in it, and - opened from a
+  report's "background task X" (main night holder, live holders, what kept the phone awake) -
+  explains that disabling the shared SystemJobService stops every WorkManager task of the app.
 
 ## V66-test30, third build - Evolution Engine, stage 3.5: correctness and evidence integrity
 

@@ -4751,5 +4751,8 @@
   "evox_recorder": "记录器",
   "evox_r_thermal_critical": "governor 报告了温控限制",
   "evox_r_restore_unverified": "无法证明已恢复：请重启以重置总线",
-  "evox_r_crash_in_challenger_window": "governor 在挑战者窗口内停止"
+  "evox_r_crash_in_challenger_window": "governor 在挑战者窗口内停止",
+  "wl_worker_note": "%1 是 WorkManager 后台任务，不是 Android 组件，因此无法单独停用。Android 在该应用的共享服务 %2 中运行它。停用该服务会停止此应用的所有 WorkManager 任务（推送接收、同步、上传），直到“恢复”。替代方案：保持不变，或在 Android 电池设置中限制整个应用的后台活动。",
+  "wl_worker_note_nohost": "%1 是 WorkManager 后台任务，不是 Android 组件，因此无法单独停用。Android 任务历史目前没有显示是哪个共享服务运行了它；请使用该应用或等待任务运行后刷新。",
+  "wl_component_workers": "在此看到的 WorkManager 任务：%s"
 }
