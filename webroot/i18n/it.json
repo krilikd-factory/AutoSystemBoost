@@ -946,8 +946,8 @@
       "desc": "Passa-alto a 20 Hz prima degli stadi di tono. Richiede DSP advanced-v1."
     },
     "bt_ldac_quality": {
-      "name": "Qualità di riproduzione LDAC",
-      "desc": "Mantiene la qualità LDAC scelta dopo ogni riconnessione, invece di tornare al bitrate adattivo. È la stessa impostazione delle Opzioni sviluppatore, riapplicata quando le cuffie si collegano o il codec cambia, e poi riletta. Nulla cambia per AAC, aptX, SBC, LHDC o cuffie senza LDAC. 990/909 kbps richiede un collegamento radio pulito; con interferenze può scattare: allora scegli 660/606 o adattivo. Finché è scelta una qualità fissa, resta attivo un piccolo assistente in background; Auto lo rimuove."
+      "name": "Qualità di riproduzione LDAC/LHDC",
+      "desc": "Mantiene la qualità LDAC o LHDC scelta dopo ogni riconnessione, invece di tornare al bitrate adattivo. È la stessa impostazione delle Opzioni sviluppatore, riapplicata quando le cuffie si collegano o il codec cambia, e poi riletta. Per LHDC gli stessi pulsanti indicano High 900, Mid 500 e Low 400 kbps e adattivo; il valore viene scritto solo se il telefono riporta la qualità LHDC nel formato consueto, altrimenti resta invariato e lo stato lo indica. Nulla cambia per AAC, aptX o SBC. Il livello più alto richiede un collegamento radio pulito; con interferenze può scattare: allora scegli un livello inferiore o adattivo. Finché è scelta una qualità fissa, resta attivo un piccolo assistente in background; Auto lo rimuove."
     },
     "bt_ldac_rate": {
       "name": "Frequenza di campionamento LDAC/LHDC",

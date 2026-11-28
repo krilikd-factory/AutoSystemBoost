@@ -946,8 +946,8 @@
       "desc": "High-pass 20 Hz sebelum tahap nada. Memerlukan DSP advanced-v1."
     },
     "bt_ldac_quality": {
-      "name": "Kualitas Pemutaran LDAC",
-      "desc": "Mempertahankan kualitas LDAC yang Anda pilih setelah setiap penyambungan ulang, alih-alih kembali ke bitrate adaptif. Ini pengaturan yang sama dengan Opsi pengembang, diterapkan lagi saat headset tersambung atau codec berubah, lalu dibaca ulang. Tidak ada yang berubah untuk AAC, aptX, SBC, LHDC, atau headset tanpa LDAC. 990/909 kbps butuh tautan radio yang bersih; saat ada gangguan suara bisa tersendat, pilih 660/606 atau adaptif. Selama kualitas tetap dipilih, pembantu kecil tetap berjalan di latar belakang; Otomatis menghapusnya."
+      "name": "Kualitas Pemutaran LDAC/LHDC",
+      "desc": "Mempertahankan kualitas LDAC atau LHDC yang Anda pilih setelah setiap penyambungan ulang, alih-alih kembali ke bitrate adaptif. Ini pengaturan yang sama dengan Opsi pengembang, diterapkan lagi saat headset tersambung atau codec berubah, lalu dibaca ulang. Untuk LHDC tombol yang sama berarti High 900, Mid 500, dan Low 400 kbps serta adaptif; nilai hanya ditulis jika ponsel melaporkan kualitas LHDC dalam format biasanya, jika tidak dibiarkan apa adanya dan status menyebutkannya. Tidak ada yang berubah untuk AAC, aptX, atau SBC. Tingkat tertinggi butuh tautan radio yang bersih; saat ada gangguan suara bisa tersendat, pilih tingkat lebih rendah atau adaptif. Selama kualitas tetap dipilih, pembantu kecil tetap berjalan di latar belakang; Otomatis menghapusnya."
     },
     "bt_ldac_rate": {
       "name": "Laju sampel LDAC/LHDC",

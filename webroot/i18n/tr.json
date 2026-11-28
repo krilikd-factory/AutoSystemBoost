@@ -946,8 +946,8 @@
       "desc": "Ton katmanlarından önce 20 Hz yüksek geçiren filtre. Advanced-v1 DSP gerektirir."
     },
     "bt_ldac_quality": {
-      "name": "LDAC Oynatma Kalitesi",
-      "desc": "Seçtiğiniz LDAC kalitesini her yeniden bağlanmadan sonra korur, uyarlanabilir bit hızına dönmez. Geliştirici seçeneklerindeki ayarın aynısıdır; kulaklık bağlandığında veya codec değiştiğinde yeniden uygulanır ve ardından geri okunur. AAC, aptX, SBC, LHDC veya LDAC kullanmayan kulaklıklar için hiçbir şey değişmez. 990/909 kbps temiz bir radyo bağlantısı ister; parazitte takılabilir, o zaman 660/606 veya uyarlanabilir seçin. Sabit kalite seçiliyken küçük bir arka plan yardımcısı çalışır; Otomatik onu kaldırır."
+      "name": "LDAC/LHDC Oynatma Kalitesi",
+      "desc": "Seçtiğiniz LDAC veya LHDC kalitesini her yeniden bağlanmadan sonra korur, uyarlanabilir bit hızına dönmez. Geliştirici seçeneklerindeki ayarın aynısıdır; kulaklık bağlandığında veya codec değiştiğinde yeniden uygulanır ve ardından geri okunur. LHDC için aynı düğmeler High 900, Mid 500 ve Low 400 kbps ile uyarlanabilir anlamına gelir; değer yalnızca telefon LHDC kalitesini alışılmış biçimde bildirirse yazılır, aksi halde olduğu gibi bırakılır ve durum bunu belirtir. AAC, aptX ve SBC için hiçbir şey değişmez. En yüksek kademe temiz bir radyo bağlantısı ister; parazitte takılabilir, o zaman daha düşük bir kademe veya uyarlanabilir seçin. Sabit kalite seçiliyken küçük bir arka plan yardımcısı çalışır; Otomatik onu kaldırır."
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC örnekleme hızı",
