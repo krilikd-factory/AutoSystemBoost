@@ -3905,11 +3905,17 @@ html[data-asb-theme="light"] .cfg-inf-emblem svg { filter: drop-shadow(0 1px 1px
   .inf-stop-a, .inf-stop-b { stop-color: ButtonText; }
 }
 /* V66 test30: Configs (one button, a menu of three) and the Evolution Engine entry.
- * --evolution-accent is its own token: an electric violet with a magenta glow, kept apart
- * from the profile, success/warning/error and Infirmary hues and from the lavender of the
- * Interface category by saturation; the atom and the name carry the meaning, not the colour. */
-:root { --evolution-accent: #8b5cf6; --evolution-glow: rgba(217,70,239,.30); --evolution-ink: #e4dcff; }
-html[data-asb-theme="light"] { --evolution-accent: #6d28d9; --evolution-glow: rgba(109,40,217,.20); --evolution-ink: #4c1d95; }
+ * V66 test31: --evolution-accent is a technical cobalt with an ice-blue ink and a steel rim -
+ * no violet, purple or pink anywhere on the Evolution entry, page, glow or gradients. It stays
+ * apart from the mint accent, Performance red, Balanced amber, Battery/success green, the
+ * warning amber and error red used on the same screens; the atom and the words carry the
+ * meaning, never the colour alone. Every Evolution colour below comes from these tokens. */
+:root { --evolution-accent: #6f9bff; --evolution-glow: rgba(80,130,255,.28); --evolution-ink: #dbe7ff;
+  --evolution-rim: rgba(122,160,255,.58); --evolution-tint: rgba(80,130,255,.16); --evolution-tint-strong: rgba(80,130,255,.28);
+  --evolution-base: rgba(6,10,20,.94); --evolution-emblem: #a9c4ff; }
+html[data-asb-theme="light"] { --evolution-accent: #1d4fd7; --evolution-glow: rgba(29,79,215,.18); --evolution-ink: #12307a;
+  --evolution-rim: rgba(29,79,215,.42); --evolution-tint: #e8efff; --evolution-tint-strong: #dbe6ff;
+  --evolution-base: #f4f7ff; --evolution-emblem: #1d4fd7; }
 #cfgConfigsWrap { position: relative; min-width: 0; display: flex; }
 #cfgConfigsWrap .cfg-configs-btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .cfg-configs-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3922,25 +3928,25 @@ html[data-asb-theme="light"] .cfg-configs-pop button.reset { color: #a3261b; }
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 6px 7px 6px 6px; white-space: normal; overflow: visible; text-overflow: clip;
   color: var(--evolution-ink) !important; font-weight: 750; letter-spacing: .1px;
-  background: linear-gradient(135deg, rgba(139,92,246,.30) 0%, rgba(217,70,239,.12) 60%, rgba(56,189,248,.07) 100%), rgba(10,6,22,.94) !important;
-  border: 1px solid rgba(167,139,250,.62) !important;
-  box-shadow: inset 0 1px 0 rgba(235,225,255,.18), 0 5px 18px var(--evolution-glow) !important;
+  background: linear-gradient(135deg, var(--evolution-tint-strong) 0%, rgba(120,170,230,.10) 60%, rgba(148,163,184,.06) 100%), var(--evolution-base) !important;
+  border: 1px solid var(--evolution-rim) !important;
+  box-shadow: inset 0 1px 0 rgba(225,235,255,.18), 0 5px 18px var(--evolution-glow) !important;
   transition: transform .12s ease, box-shadow .2s ease;
 }
-#cfgActionsRow .cfg-evolution-btn:hover { box-shadow: inset 0 1px 0 rgba(235,225,255,.22), 0 6px 22px var(--evolution-glow) !important; }
+#cfgActionsRow .cfg-evolution-btn:hover { box-shadow: inset 0 1px 0 rgba(225,235,255,.22), 0 6px 22px var(--evolution-glow) !important; }
 #cfgActionsRow .cfg-evolution-btn:active { transform: scale(.965); }
 #cfgActionsRow .cfg-evolution-btn:focus-visible { outline: 2px solid var(--evolution-accent); outline-offset: 2px; }
 #cfgActionsRow .cfg-evolution-btn:disabled { opacity: .55; filter: saturate(.4); }
-.cfg-evo-emblem { flex: 0 0 auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 8px; color: #c4b5fd;
-  background: radial-gradient(circle at 50% 45%, rgba(196,181,253,.28), rgba(196,181,253,0) 72%); }
-.cfg-evo-emblem svg { width: 18px; height: 18px; display: block; filter: drop-shadow(0 0 3px rgba(217,70,239,.65)); }
+.cfg-evo-emblem { flex: 0 0 auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 8px; color: var(--evolution-emblem);
+  background: radial-gradient(circle at 50% 45%, rgba(169,196,255,.26), rgba(169,196,255,0) 72%); }
+.cfg-evo-emblem svg { width: 18px; height: 18px; display: block; filter: drop-shadow(0 0 3px var(--evolution-glow)); }
 /* A long name ("Движок Эволюции") wraps onto two lines instead of being cut off. */
 .cfg-evo-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.12; text-align: left; font-size: 11px; }
 html[data-asb-theme="light"] #cfgActionsRow .cfg-evolution-btn {
-  background: linear-gradient(135deg, #ede6ff 0%, #f5e8ff 60%, #e6f2fb 100%) !important;
-  border-color: rgba(109,40,217,.48) !important; box-shadow: inset 0 1px 0 #fff, 0 4px 14px var(--evolution-glow) !important;
+  background: linear-gradient(135deg, #e3ecff 0%, #eaf3ff 60%, #eef2f7 100%) !important;
+  border-color: var(--evolution-rim) !important; box-shadow: inset 0 1px 0 #fff, 0 4px 14px var(--evolution-glow) !important;
 }
-html[data-asb-theme="light"] .cfg-evo-emblem { color: #6d28d9; }
+html[data-asb-theme="light"] .cfg-evo-emblem { color: var(--evolution-emblem); }
 html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
 @media (prefers-reduced-motion: reduce) {
   #cfgActionsRow .cfg-backup.cfg-evolution-btn, #cfgActionsRow .cfg-backup.cfg-evolution-btn:active { transition: none; transform: none; }
@@ -3953,7 +3959,7 @@ html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
 /* The Evolution Engine page: evidence first. */
 .evo-pg { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 18px; }
 .evo-pg-hero { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 10px; align-items: center; padding: 12px; border-radius: 16px;
-  border: 1px solid rgba(167,139,250,.42); background: linear-gradient(135deg, rgba(139,92,246,.16), rgba(10,6,22,.6)); }
+  border: 1px solid var(--evolution-rim); background: linear-gradient(135deg, var(--evolution-tint), rgba(6,10,20,.6)); }
 .evo-pg-hero .cfg-evo-emblem { width: 38px; height: 38px; border-radius: 12px; }
 .evo-pg-hero .cfg-evo-emblem svg { width: 30px; height: 30px; }
 .evo-pg-state { font-size: 15px; font-weight: 800; color: var(--evolution-ink); overflow-wrap: anywhere; }
@@ -3967,7 +3973,7 @@ html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
 .evo-pg-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .evo-pg-chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); }
 .evo-pg-chip.debt { border-color: rgba(255,207,138,.5); color: #ffcf8a; }
-.evo-pg-chip.ok { border-color: rgba(167,139,250,.5); }
+.evo-pg-chip.ok { border-color: var(--evolution-rim); }
 .evo-pg-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .evo-pg-tile { padding: 8px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); min-width: 0; }
 .evo-pg-tile b { display: block; font-size: 11px; opacity: .75; }
@@ -3976,21 +3982,23 @@ html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
 .evo-pg-tile .v.harm { color: #ff9c8f; }
 .evo-pg-tile small { display: block; font-size: 10.5px; opacity: .7; overflow-wrap: anywhere; }
 .evo-pg-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
-.evo-pg-btn { min-height: 40px; padding: 7px 8px; border-radius: 11px; border: 1px solid rgba(167,139,250,.5); background: rgba(139,92,246,.14);
+.evo-pg-btn { min-height: 40px; padding: 7px 8px; border-radius: 11px; border: 1px solid var(--evolution-rim); background: var(--evolution-tint);
   color: var(--evolution-ink); font-weight: 700; font-size: 12px; text-align: left; white-space: normal; overflow-wrap: anywhere; transition: transform .1s ease; }
-.evo-pg-btn:active { transform: scale(.97); }
+.evo-pg-btn:not(:disabled):hover { background: var(--evolution-tint-strong); }
+.evo-pg-btn:not(:disabled):active { transform: scale(.97); background: var(--evolution-tint-strong); box-shadow: inset 0 0 0 1px var(--evolution-accent); }
 .evo-pg-btn:focus-visible { outline: 2px solid var(--evolution-accent); outline-offset: 2px; }
 .evo-pg-btn.armed { border-color: #ffcf8a; color: #ffe2b5; }
 .evo-pg-btn.stop { border-color: rgba(255,156,143,.6); background: rgba(255,120,100,.12); color: #ffd3cc; }
-.evo-pg-btn:disabled { opacity: .5; }
+.evo-pg-btn:disabled { opacity: .62; border-style: dashed; }
 .evo-pg-btn small { display: block; font-weight: 500; font-size: 10.5px; opacity: .8; }
 .evo-pg-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10.5px; max-height: 260px; overflow: auto; margin: 6px 0 0; }
 .evo-pg-note { font-size: 11px; opacity: .75; }
 html[data-asb-theme="light"] .evo-pg-sec { background: rgba(255,255,255,.7); border-color: rgba(0,0,0,.10); }
-html[data-asb-theme="light"] .evo-pg-hero { background: linear-gradient(135deg, #efe8ff, #fff); }
+html[data-asb-theme="light"] .evo-pg-hero { background: linear-gradient(135deg, var(--evolution-tint), #fff); }
 html[data-asb-theme="light"] .evo-pg-row.warn > :last-child, html[data-asb-theme="light"] .evo-pg-chip.debt { color: #8a4b00; border-color: rgba(138,75,0,.4); }
 html[data-asb-theme="light"] .evo-pg-tile .v.harm { color: #a3261b; }
-html[data-asb-theme="light"] .evo-pg-btn { background: #f3eeff; }
+html[data-asb-theme="light"] .evo-pg-btn { background: var(--evolution-tint); }
+html[data-asb-theme="light"] .evo-pg-btn:not(:disabled):hover, html[data-asb-theme="light"] .evo-pg-btn:not(:disabled):active { background: var(--evolution-tint-strong); }
 html[data-asb-theme="light"] .evo-pg-btn.stop { color: #8a1c12; background: #fff0ee; }
 
 /* dev18: Infirmary page - the hero line and the Battery Fix stepper card. */
@@ -6591,6 +6599,67 @@ html:root[data-asb-glass="1"] .cfg-reset-dialog {
   html:root[data-asb-glass="1"][data-asb-glass="1"] :is(body,.page,.live-page,.config-page,.pbtn,.cfg-tile,.cfg-row,.live-cell,.lgr-sec,.lgr-hero,.lgr-quality,.asb-tabbar,.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav,.log-menu,.cfg-lang-pop,.cfg-sel-pop,.cfg-profile-sheet,.cfg-reset-dialog,input,select,textarea,button) {
     background:Canvas !important; color:CanvasText !important; border-color:ButtonBorder !important;
     box-shadow:none !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+  }
+}
+
+/* V66 test31: the Evolution page inside the global Liquid Glass material (the --glass-* tokens
+ * of fix322/fix351 below), not a decoration of its own. Outer surfaces are glass with the
+ * shared blur; nested tiles and controls are the quieter glass without a second blur (nested
+ * blur has nothing to blur); the cobalt stays a tint over the glass. Reduced transparency and
+ * forced colours fall back to opaque surfaces, as everywhere else. No animation is added. */
+/* Over light glass the cobalt tints are translucent too, so the material shows through. */
+html:root[data-asb-glass="1"][data-asb-theme="light"] { --evolution-tint: rgba(29,79,215,.09); --evolution-tint-strong: rgba(29,79,215,.16); }
+html:root[data-asb-glass="1"] .evo-pg-sec,
+html:root[data-asb-glass="1"] .evo-pg-pre {
+  background: var(--glass-wash), var(--glass-surface) !important; border-color: var(--glass-edge) !important;
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-underlight) !important;
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+html:root[data-asb-glass="1"] .evo-pg-pre { padding: 8px; border: 1px solid var(--glass-edge); border-radius: 12px; }
+html:root[data-asb-glass="1"] .evo-pg-hero {
+  background: linear-gradient(135deg, var(--evolution-tint), rgba(255,255,255,.02) 62%), var(--glass-wash), var(--glass-surface) !important;
+  border-color: var(--evolution-rim) !important;
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-underlight) !important;
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+html:root[data-asb-glass="1"] .evo-pg-tile,
+html:root[data-asb-glass="1"] .evo-pg-chip {
+  background: var(--glass-wash), var(--glass-surface-quiet) !important; border-color: var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+html:root[data-asb-glass="1"] .evo-pg-chip.debt { border-color: rgba(255,207,138,.5); }
+html:root[data-asb-glass="1"] .evo-pg-chip.ok { border-color: var(--evolution-rim); }
+html:root[data-asb-glass="1"] .evo-pg-btn {
+  background: linear-gradient(135deg, var(--evolution-tint), rgba(255,255,255,.02)), var(--glass-control) !important;
+  border-color: var(--evolution-rim) !important; box-shadow: inset 0 1px 0 var(--glass-highlight) !important;
+}
+html:root[data-asb-glass="1"] .evo-pg-btn:not(:disabled):hover,
+html:root[data-asb-glass="1"] .evo-pg-btn:not(:disabled):active {
+  background: linear-gradient(135deg, var(--evolution-tint-strong), rgba(255,255,255,.03)), var(--glass-control) !important;
+}
+html:root[data-asb-glass="1"] .evo-pg-btn.stop { background: linear-gradient(135deg, rgba(255,120,100,.14), rgba(255,255,255,.02)), var(--glass-control) !important; border-color: rgba(255,156,143,.6) !important; }
+html:root[data-asb-glass="1"] .evo-pg-btn.armed { border-color: #ffcf8a !important; }
+html:root[data-asb-glass="1"] #cfgActionsRow .cfg-backup.cfg-evolution-btn {
+  background: linear-gradient(135deg, var(--evolution-tint-strong), rgba(255,255,255,.03) 64%), var(--glass-wash), var(--glass-surface) !important;
+  border-color: var(--evolution-rim) !important;
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-row.warn > :last-child,
+html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-chip.debt { color: #8a4b00; border-color: rgba(138,75,0,.4); }
+html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.stop { color: #8a1c12; }
+html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: rgba(138,75,0,.55) !important; }
+@media (prefers-reduced-transparency: reduce) {
+  html:root[data-asb-glass="1"] .evo-pg-sec, html:root[data-asb-glass="1"] .evo-pg-hero, html:root[data-asb-glass="1"] .evo-pg-pre,
+  html:root[data-asb-glass="1"] #cfgActionsRow .cfg-backup.cfg-evolution-btn {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    background: var(--evolution-base) !important;
+  }
+  html:root[data-asb-glass="1"] .evo-pg-tile, html:root[data-asb-glass="1"] .evo-pg-chip, html:root[data-asb-glass="1"] .evo-pg-btn { background: var(--evolution-base) !important; }
+}
+@media (forced-colors: active) {
+  .evo-pg-sec, .evo-pg-hero, .evo-pg-tile, .evo-pg-chip, .evo-pg-btn, .evo-pg-pre {
+    background: Canvas !important; color: CanvasText !important; border-color: ButtonBorder !important;
+    box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   }
 }
 
@@ -12663,8 +12732,8 @@ function cfgConfigsMenuAction(e, kind) {
 const EVOX_CMD = function (a) { return 'MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_evolution_exec.sh') + ' ' + a; };
 const EVOX_STATES = ['shadow','blocked','held','aa_required','aa_running','aa_failed','ready_for_manual_aba','experiment_A','experiment_B',
   'restoring','eligible_for_holdout','holdout_running','field_validated','rejected','inconclusive','rolled_back','restore_failed',
-  'owner_conflict','safe_mode','journal_damaged','evaluator_untrusted'];
-const EVOX_STATE_TEXT = {"shadow": "shadow only", "blocked": "blocked", "held": "held", "aa_required": "field A/A needed first", "aa_running": "field A/A running",
+  'owner_conflict','safe_mode','journal_damaged','evaluator_untrusted','capability_pending'];
+const EVOX_STATE_TEXT = {"shadow": "shadow only", "blocked": "memory-bus experiment blocked", "capability_pending": "memory-bus probe not published yet", "held": "held", "aa_required": "field A/A needed first", "aa_running": "field A/A running",
   "aa_failed": "field A/A failed", "ready_for_manual_aba": "ready for a manual A/B/A", "experiment_A": "A/B/A: champion window", "experiment_B": "A/B/A: challenger window",
   "restoring": "restoring the champion", "eligible_for_holdout": "eligible for a holdout check", "holdout_running": "holdout running",
   "field_validated": "validated on this device and generation", "rejected": "rejected", "inconclusive": "inconclusive", "rolled_back": "rolled back",
@@ -12675,7 +12744,9 @@ const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "j
   "too_few_pairs": "too few pairs", "insufficient_jank_coverage": "frames not counted", "meter_inconsistent": "charge counter and SOC disagree",
   "mixed_context": "windows not comparable (temperature, charge, traffic or time)", "field_AA_missing": "no field A/A on this generation yet",
   "field_AA_failed": "field A/A found a difference where there is none", "holdout_missing": "no holdout yet", "holdout_failed": "the holdout did not repeat the result",
-  "safe_mode": "Safe mode", "owner_conflict": "another writer holds a bus voter", "restore_failed": "the champion did not read back", "not_exposed": "not exposed on this device",
+  "safe_mode": "Safe mode", "owner_conflict": "another writer holds a bus voter", "restore_failed": "the champion did not read back", "not_exposed": "memory-bus capability not confirmed (not exposed)",
+  "capability_probe_pending": "the Smart lab has not published its memory-bus probe yet: read again in a minute", "field_aa_required": "memory bus found: a field A/A is needed first",
+  "field_aa_failed": "the field A/A found a difference where there is none", "exp_dir_unwritable": "the Executor's directory could not be written", "packet_unwritable": "the packet could not be written",
   "unknown": "unknown", "owner_unreachable": "the governor does not answer", "owner_busy": "the owner is running an experiment", "policy_invalid": "the Executor's rules failed their check",
   "evaluator_policy_invalid": "the evaluator's rules failed their check", "generation_unknown": "device generation unknown", "lab_off": "the Smart lab is off",
   "champion_unknown": "the current champion is not published", "experiment_running": "an experiment is running", "daily_budget": "one experiment of this kind per day",
@@ -12800,10 +12871,17 @@ function evolutionPagePaint() {
   tx.appendChild(evoxEl('div', 'evo-pg-state', _evoPg.busy === 'read' && !g ? T('evox_reading', 'Reading…')
     : (st ? T('evox_s_' + st, EVOX_STATE_TEXT[st]) : T('evox_unreadable', 'The Evolution Engine could not be read.'))));
   if (g) {
-    const main = (st === 'blocked' || st === 'aa_required' || st === 'owner_conflict') ? (g.ctl.start_aa && g.ctl.start_aa.why) || kv.x_reason : kv.x_reason;
-    tx.appendChild(evoxEl('div', 'evo-pg-why', evoxReason(main) || T('evox_no_reason', 'no limit reported')));
+    /* V66 test31: the Executor's structured primary reason (x_primary_reason); older output
+     * falls back to the Gate's reasons. "no limit reported" only where nothing is blocked. */
+    const pr = evoxCode(kv.x_primary_reason);
+    const main = pr && pr !== '-' ? pr : ((st === 'blocked' || st === 'aa_required' || st === 'owner_conflict' || st === 'capability_pending') ? (g.ctl.start_aa && g.ctl.start_aa.why) || kv.x_reason : kv.x_reason);
+    const blockedSt = st === 'blocked' || st === 'capability_pending' || st === 'owner_conflict' || st === 'aa_required';
+    tx.appendChild(evoxEl('div', 'evo-pg-why', evoxReason(main) || (blockedSt ? T('evo_unknown', 'unknown') : T('evox_no_reason', 'no limit reported'))));
   }
   hero.appendChild(tx); root.appendChild(hero);
+  /* A blocked experiment is that experiment's state, not the page's: the read-only parts stay. */
+  if (g && (st === 'blocked' || st === 'capability_pending' || st === 'owner_conflict'))
+    root.appendChild(evoxEl('div', 'evo-pg-note evo-pg-scope', T('evox_scope_mem', 'This concerns the memory-bus experiment only. Status, the Capability Passport, history and the export stay readable below.')));
   if (_evoPg.msg) root.appendChild(evoxEl('div', 'evo-pg-note', _evoPg.msg));
   if (g && _evoPg.err) root.appendChild(evoxEl('div', 'evo-pg-note', T('evox_stale', 'The last read failed: this is the previous reading.')));
   if (!g) {
@@ -12820,7 +12898,9 @@ function evolutionPagePaint() {
   evoxRow(cc, T('evox_knob', 'Setting'), T('evo_k_membus_off', 'Memory bus, screen off'));
   evoxRow(cc, T('evox_champion', 'Champion'), evoxArm(kv.x_champion));
   const chal = g.cand && evoxNum(g.cand.chal, 0, 2) !== null ? evoxArm(g.cand.chal) : T('evox_none', 'none');
-  evoxRow(cc, T('evox_challenger', 'Challenger (the one change)'), chal);
+  /* A proposed challenger is not a running one, and no saving is implied (V66 test31). */
+  const chalRunning = ['experiment_A', 'experiment_B', 'holdout_running'].indexOf(kv.x_state) >= 0;
+  evoxRow(cc, T('evox_challenger', 'Challenger (the one change)'), chal + (g.cand && !chalRunning ? ' \u00b7 ' + T('evox_proposed', 'proposed, not running') : ''));
   evoxRow(cc, T('evox_context', 'Context'), T('evox_ctx_off', 'screen off, quiet idle, off the charger'));
   evoxRow(cc, T('evox_why', 'Why this one'), T('evox_hyp', 'a lower memory-bus cap in quiet screen-off idle may cost less; the owner reads every write back and gives the bus back when the screen comes on'));
   /* 4. Build identity, generation, freshness, record outcome. */

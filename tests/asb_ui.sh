@@ -576,6 +576,48 @@ for lang, d in L.items():
     assert len(set(d[k] for k in ('evo_btn', 'cfg_configs', 'sec_config'))) == 3, lang
 print('ok')
 PY
+# --- V66 test31: the cobalt accent, no violet left on Evolution, the page inside Liquid Glass.
+python3 - "$H" <<'PY' || fail 'evolution colour / glass'
+import re, sys
+h = open(sys.argv[1], encoding='utf-8').read()
+css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
+evo = '\n'.join(l for l in css.split('\n') if re.search(r'evo|evolution', l))
+violet = r'139,\s*92,\s*246|217,\s*70,\s*239|167,\s*139,\s*250|196,\s*181,\s*253|109,\s*40,\s*217|#8b5cf6|#6d28d9|#c4b5fd|#4c1d95|#e4dcff|#ede6ff|#f5e8ff|#efe8ff|#f3eeff|#a855f7|#d946ef|#ec4899'
+assert not re.search(violet, evo, re.I), re.search(violet, evo, re.I).group(0)
+def hue(x):
+    r, g, b = (int(x[i:i + 2], 16) / 255 for i in (1, 3, 5)); mx, mn = max(r, g, b), min(r, g, b)
+    if mx == mn: return 0
+    d = mx - mn
+    return (60 * ((g - b) / d % 6) if mx == r else 60 * ((b - r) / d + 2) if mx == g else 60 * ((r - g) / d + 4))
+toks = re.findall(r'--evolution-(?:accent|ink|emblem):\s*(#[0-9a-fA-F]{6})', css)
+assert len(toks) >= 6, toks
+for t in toks: assert 200 <= hue(t) <= 235, (t, hue(t))   # cobalt / ice-blue, not violet (260+) or teal
+def lum(x):
+    c = [int(x[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+def cr(a, b):
+    la, lb = sorted((lum(a), lum(b)), reverse=True); return (la + .05) / (lb + .05)
+def over(fg_rgba, bg):
+    r, g, b, a = fg_rgba; br, bgc, bb = (int(bg[i:i + 2], 16) for i in (1, 3, 5))
+    return '#%02x%02x%02x' % tuple(round(a * f + (1 - a) * k) for f, k in ((r, br), (g, bgc), (b, bb)))
+dark_btn = over((80, 130, 255, .16), '#000000'); light_btn = '#e8efff'
+pairs = {'dark ink on button': cr('#dbe7ff', dark_btn), 'dark ink on black': cr('#dbe7ff', '#000000'),
+         'light ink on button': cr('#12307a', light_btn), 'light ink on white': cr('#12307a', '#ffffff'),
+         'dark accent ring on black': cr('#6f9bff', '#000000'), 'light accent ring on white': cr('#1d4fd7', '#ffffff')}
+for k, v in pairs.items():
+    assert v >= (3.0 if 'ring' in k else 4.5), (k, round(v, 2))
+print('contrast ' + ', '.join('%s %.2f:1' % (k, v) for k, v in pairs.items()))
+for sel in ('.evo-pg-sec', '.evo-pg-hero', '.evo-pg-tile', '.evo-pg-chip', '.evo-pg-btn', '#cfgActionsRow .cfg-backup.cfg-evolution-btn'):
+    assert re.search(r'html:root\[data-asb-glass="1"\] ' + re.escape(sel) + r'[,\s{]', css), 'no glass rule for ' + sel
+g = css[css.index('html:root[data-asb-glass="1"] .evo-pg-sec'):]
+assert 'var(--glass-surface)' in g[:600] and 'var(--glass-blur)' in g[:600], 'Evolution glass does not use the shared tokens'
+rt = css[css.index('@media (prefers-reduced-transparency: reduce) {\n  html:root[data-asb-glass="1"] .evo-pg-sec'):][:700]
+assert 'backdrop-filter: none' in rt and 'evolution-base' in rt, 'no opaque reduced-transparency fallback'
+assert re.search(r'@media \(forced-colors: active\) \{\n  \.evo-pg-sec', css), 'no forced-colours fallback'
+assert '.evo-pg-btn:not(:disabled):hover' in css and '.evo-pg-btn:not(:disabled):active' in css and '.evo-pg-btn:disabled' in css, 'states'
+print('ok')
+PY
 # --- The page in node, over a minimal DOM.
 {
   cat <<'JS'
@@ -652,6 +694,27 @@ next = base;
   // With nothing read yet, a failed read says so and offers to read again.
   _evoPg.data = null; await evolutionPageLoad();
   chk(nodes.evoPageRoot.textContent.indexOf('could not be read') >= 0 && nodes.evoPageRoot.textContent.indexOf('Read again') >= 0, 'unreadable status');
+  // V66 test31: the owner's two snapshots of one build render as two states, never mixed.
+  asbRunDetached = async function (tag, cmd) { calls.push(cmd); return { errno: 0, stdout: next }; };
+  const e0 = base.replace('x_state=ready_for_manual_aba', 'x_state=capability_pending').replace('x_gen_complete=1', 'x_gen_complete=0').replace('x_gen=491d6bf3af54', 'x_gen=4e05b9c4e238')
+    .replace('ctl|start_aa|0|experiment_running', 'ctl|start_aa|0|capability_probe_pending').replace('ctl|start_aba|1|-', 'ctl|start_aba|0|capability_probe_pending,field_AA_missing')
+    .replace('x_reason=no_systematic_difference', 'x_reason=capability_probe_pending') + '\nx_primary_reason=capability_probe_pending\nx_reasons=-';
+  next = e0; _evoPg.data = null; await evolutionPageLoad();
+  let t0 = nodes.evoPageRoot.textContent;
+  chk(t0.indexOf('memory-bus probe not published yet') >= 0 && t0.indexOf('read again in a minute') >= 0, 'E0 state/reason: ' + t0.slice(0, 160));
+  chk(t0.indexOf('memory-bus experiment only') >= 0 && t0.indexOf('History') >= 0 && t0.indexOf('Build and generation') >= 0, 'E0 hides the read-only parts');
+  chk(t0.indexOf('no limit reported') < 0 && t0.indexOf('not available on this device') < 0, 'E0 claims a global unavailability or no limit');
+  const e1 = base.replace('x_state=ready_for_manual_aba', 'x_state=aa_required').replace('x_gen=491d6bf3af54', 'x_gen=5fc4f0f0e8d6')
+    .replace('ctl|start_aa|0|experiment_running', 'ctl|start_aa|1|-').replace('ctl|start_aba|1|-', 'ctl|start_aba|0|field_AA_missing').replace('x_aa_state=passed', 'x_aa_state=')
+    + '\nx_primary_reason=field_aa_required\nx_reasons=field_AA_missing';
+  next = e1; await evolutionPageLoad();
+  const t1 = nodes.evoPageRoot.textContent;
+  const b1 = nodes.evoPageRoot.all().filter(e => e.tag === 'button' && e.getAttribute('data-act'));
+  const by1 = k => b1.filter(b => b.getAttribute('data-act') === k)[0];
+  chk(t1.indexOf('field A/A needed first') >= 0 && t1.indexOf('memory bus found: a field A/A is needed first') >= 0, 'E1 banner: ' + t1.slice(0, 160));
+  chk(t1.indexOf('no limit reported') < 0, 'E1 says no limit reported next to disabled controls');
+  chk(t1.indexOf('4e05b9c4e238') < 0 && t1.indexOf('5fc4f0f0e8d6') >= 0 && t1.indexOf('probe not published') < 0, 'E1 mixes the E0 snapshot');
+  chk(by1('start_aa') && !by1('start_aa').disabled && by1('start_aba').disabled && by1('promote').disabled, 'E1 controls do not follow the gate');
   process.exit(bad ? 1 : 0);
 })();
 JS
@@ -688,7 +751,7 @@ const { chromium } = require('playwright');
     if (!r.order) { console.log('FAIL order ' + tag); bad++; }
     if (r.overflow) { console.log('FAIL overflow ' + tag); bad++; }
     if (r.clipped) { console.log('FAIL the Russian label is cut ' + tag); bad++; }
-    if (r.accent !== (theme === 'light' ? '#6d28d9' : '#8b5cf6')) { console.log('FAIL accent ' + tag + ' ' + r.accent); bad++; }
+    if (r.accent !== (theme === 'light' ? '#1d4fd7' : '#6f9bff')) { console.log('FAIL accent ' + tag + ' ' + r.accent); bad++; }
     if (motion === 'reduce' && !/^0s/.test(r.transition)) { console.log('FAIL motion ' + tag + ' ' + r.transition); bad++; }
     await p.close();
   }
@@ -696,6 +759,59 @@ const { chromium } = require('playwright');
 })();
 JS
   node "$T/lay.js" "$T/row.html" || fail 'layout'
+  # V66 test31: the page's own surfaces under Liquid Glass (dark and light), solid themes and
+  # reduced transparency: translucent shared glass with blur, opaque fallbacks, no violet.
+  python3 - "$H" > "$T/pg.html" <<'PY'
+import re, sys
+h = open(sys.argv[1], encoding='utf-8').read()
+css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
+body = ('<div class="evo-pg"><div class="evo-pg-hero" id="hero"><span class="cfg-evo-emblem"></span><div><div class="evo-pg-state">field A/A needed first</div>'
+        '<div class="evo-pg-why">memory bus found</div></div></div><div class="evo-pg-sec" id="sec"><div class="evo-pg-h">Evidence</div>'
+        '<div class="evo-pg-tiles"><div class="evo-pg-tile" id="tile"><b>Energy</b><span class="v unknown">unknown</span></div></div>'
+        '<div class="evo-pg-acts"><button class="evo-pg-btn" id="on" type="button">Start field A/A</button><button class="evo-pg-btn" id="off" type="button" disabled>Start manual A/B/A<small>no field A/A</small></button></div></div></div>')
+print('<!DOCTYPE html><html><head><style>%s</style></head><body style="width:360px;margin:0;padding:8px"><div class="config-page">%s</div></body></html>' % (css, body))
+PY
+  cat > "$T/pg.js" <<'JS'
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch(); let bad = 0;
+  const violet = (c) => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c); if (!m) return false; const [r, g, bl] = m.slice(1).map(Number); return r > bl * 0.8 && r > g + 20 && bl > g + 20; };
+  for (const v of [['dark', 1, 'no-preference'], ['light', 1, 'no-preference'], ['dark', 0, 'no-preference'], ['light', 0, 'no-preference'], ['dark', 1, 'reduce']]) {
+    const [theme, glass, transp] = v;
+    const p = await b.newPage({ viewport: { width: 360, height: 640 } });
+    await p.emulateMedia({ reducedMotion: 'no-preference' });
+    await p.goto('file://' + process.argv[2]);
+    const r = await p.evaluate(([t, g, red]) => {
+      if (t === 'light') document.documentElement.setAttribute('data-asb-theme', 'light');
+      if (g) document.documentElement.setAttribute('data-asb-glass', '1');
+      if (red === 'reduce') { const st = document.createElement('style'); st.textContent = ''; document.head.appendChild(st); }
+      const cs = id => getComputedStyle(document.getElementById(id));
+      return { sec: [cs('sec').backgroundImage, cs('sec').backgroundColor, cs('sec').backdropFilter || cs('sec').webkitBackdropFilter],
+               hero: [cs('hero').backgroundImage, cs('hero').borderTopColor], btn: [cs('on').backgroundImage, cs('on').borderTopColor, cs('on').color],
+               off: [cs('off').opacity, cs('off').borderTopStyle], tile: cs('tile').backdropFilter };
+    }, [theme, glass, transp]);
+    const tag = theme + '/' + (glass ? 'glass' : 'solid') + '/' + transp;
+    if (glass && transp !== 'reduce' && !/blur\(/.test(r.sec[2] || '')) { console.log('FAIL no shared glass blur on the page ' + tag + ' ' + r.sec[2]); bad++; }
+    if (glass && !/rgba\([^)]*0?\.\d+\)/.test(r.sec[0] + ' ' + r.sec[1])) { console.log('FAIL the section is not translucent glass ' + tag + ' ' + r.sec.join(' | ')); bad++; }
+    if (glass && /blur\(/.test(r.tile || '')) { console.log('FAIL a nested tile blurs again ' + tag); bad++; }
+    for (const c of [r.hero[1], r.btn[1], r.btn[2]]) if (violet(c)) { console.log('FAIL violet ' + tag + ' ' + c); bad++; }
+    if (!(parseFloat(r.off[0]) < 1 && r.off[1] === 'dashed')) { console.log('FAIL disabled state ' + tag + ' ' + r.off.join(' ')); bad++; }
+    if (process.argv[3]) await p.screenshot({ path: process.argv[3] + '/evo_' + tag.replace(/\//g, '_') + '.png' });
+    await p.close();
+  }
+  // Reduced transparency: emulate the media feature where Chromium offers it.
+  try {
+    const p = await b.newPage({ viewport: { width: 360, height: 640 } });
+    await p.emulateMedia({ reducedTransparency: 'reduce' });
+    await p.goto('file://' + process.argv[2]);
+    const f = await p.evaluate(() => { document.documentElement.setAttribute('data-asb-glass', '1'); return matchMedia('(prefers-reduced-transparency: reduce)').matches ? getComputedStyle(document.getElementById('sec')).backdropFilter : 'unsupported'; });
+    if (f !== 'unsupported' && f !== 'none') { console.log('FAIL reduced transparency keeps blur: ' + f); bad++; }
+    await p.close();
+  } catch (e) { /* this Playwright has no reducedTransparency emulation */ }
+  await b.close(); process.exit(bad ? 1 : 0);
+})();
+JS
+  node "$T/pg.js" "$T/pg.html" "${ASB_EVO_SHOTS:-}" || fail 'evolution page glass / colour in Chromium'
 else
   echo 'note webui evolution page: no playwright, layout fixture skipped'
 fi
@@ -9933,7 +10049,8 @@ for token in (
     assert token in b, token
 # fix351: every painted surface family carries the lower inner edge light; the count is
 # exact so a silently dropped family fails here instead of on the device.
-assert b.count('inset 0 -1px 0 var(--glass-underlight)') == 10
+# V66 test31: +2 for the Evolution page family (its sections and its hero) on the same tokens.
+assert b.count('inset 0 -1px 0 var(--glass-underlight)') == 12
 # The same SOLID canvas reaches root/body/drill-in pages and the status scrim. Card materials
 # may keep their own washes; the canvas itself must not reintroduce radial/linear paint.
 for selector in ('html:root[data-asb-glass="1"] {', 'html:root[data-asb-glass="1"][data-asb-theme="light"] {'):
