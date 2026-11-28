@@ -2099,6 +2099,7 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
         else pct = li.idle_quiet ? g_lab_mem_off_pct : 0;
     }
     asb_mem_apply(pct, now);
+    asb_lab_evo_after_apply(pct);
 }
 
 /* The three apps that cost the most with the screen on, from the energy table - keyboards and
@@ -9994,6 +9995,17 @@ int main(int argc, char **argv) {
                     build_status_json(&fsm, &metrics, cur_pred, jbuf, sizeof(jbuf));
                     asb_sock_reply(sockfd, &src, srclen, jbuf);
                 }
+                /* Evolution Engine, stage 4: the Executor asks the lab (the knob's only owner)
+                 * to read its request at the next tick, and reads the owner's state back. */
+                else if (strcmp(cmd, "evo-check") == 0) {
+                    g_lab_evo_poke = 1;
+                    asb_sock_reply(sockfd, &src, srclen, "queued");
+                }
+                else if (strcmp(cmd, "evo-status") == 0) {
+                    char ebuf[384];
+                    asb_lab_evo_status(ebuf, sizeof(ebuf));
+                    asb_sock_reply(sockfd, &src, srclen, ebuf);
+                }
                 else if (strcmp(cmd, "reset-stats") == 0) {
                     session_reset_and_replan(&fsm, metrics.misc.screen_on);
                     asb_log("session telemetry reset by cmd");
@@ -12277,7 +12289,9 @@ int main(int argc, char **argv) {
     /* fix184: the records and night wakes, which save at most every 15 minutes otherwise. */
     if (g_rec_loaded && g_rec_dirty && asb_rec_save() == 0) asb_log("smart records flushed on shutdown");
     if (g_en_loaded && g_en_dirty && asb_en_save() == 0) asb_log("smart energy flushed on shutdown");
+    asb_lab_evo_shutdown((long)time(NULL));
     asb_mem_apply(0, (long)time(NULL));
+    asb_lab_evo_after_apply(0);
     if (g_lab_loaded && g_lab_dirty && asb_lab_save() == 0) asb_log("smart lab flushed on shutdown");
     asb_log("persistent stats saved: sessions=%d degrade=%d", g_pstats.session_count, g_pstats.degrade_count);
     unlink(ASB_SOCK_PATH);

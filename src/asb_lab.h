@@ -50,6 +50,7 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <stdarg.h>
 
 #ifndef ASB_LAB_FILE
 #define ASB_LAB_FILE        "/data/adb/asb/smart_lab.bin"
@@ -65,6 +66,17 @@
 #endif
 #ifndef ASB_MEM_DEVFREQ
 #define ASB_MEM_DEVFREQ     "/sys/class/devfreq"
+#endif
+/* Evolution Engine, stage 4: the one request file asb_evolution_exec.sh may write (tmpfs: gone
+ * at reboot), the owner's account of what it did with it, and the Safe-mode marker. */
+#ifndef ASB_LAB_EVO_PIN
+#define ASB_LAB_EVO_PIN     "/dev/.asb/evo_pin"
+#endif
+#ifndef ASB_LAB_EVO_OUT
+#define ASB_LAB_EVO_OUT     "/dev/.asb/evo_lab.txt"
+#endif
+#ifndef ASB_LAB_EVO_SAFE
+#define ASB_LAB_EVO_SAFE    "/dev/.asb/safe_mode"
 #endif
 #define ASB_LAB_MAGIC       0x4153424cu
 #define ASB_LAB_VERSION     2
@@ -158,6 +170,10 @@ typedef struct {
     char      pkg[48];
     int       glances;
     long long pause_ms, paused_at;   /* V66 dev13: time spent waiting, and since when (0 = running) */
+    /* Evolution (stage 4): this block is a window of an experiment the user started. */
+    int       evo, evo_idx, evo_ab;      /* evo_ab: 0 not applied yet, 1 read back as asked, 2 mismatch */
+    char      evo_ph;                    /* the plan letter: A champion, B challenger; a/b holdout */
+    long long evo_chk_ms;
 } asb_lab_blk_t;
 
 typedef struct {
@@ -215,14 +231,15 @@ static unsigned long g_lab_early_stops = 0;
  * byte of the knob record, so the layout and the version do not change) and printed in the
  * summary; and the build the verdicts were made on. */
 enum { LAB_V_NONE = 0, LAB_V_WON, LAB_V_DEARER, LAB_V_JANK, LAB_V_CEILING, LAB_V_HEAT, LAB_V_NO_GAIN,
-       LAB_V_RETEST_COST, LAB_V_RETEST_AGE, LAB_V_RETEST_BUILD, LAB_V_N };
+       LAB_V_RETEST_COST, LAB_V_RETEST_AGE, LAB_V_RETEST_BUILD, LAB_V_EVO_ADOPTED, LAB_V_N };
 static const char *const g_lab_verdict_names[LAB_V_N] = {
     "-", "won_energy", "lost_dearer", "lost_jank", "lost_ceiling", "lost_heat", "no_clear_saving",
-    "retest_cost", "retest_age", "retest_build"
+    "retest_cost", "retest_age", "retest_build", "evolution_adopted"
 };
 static const char *const g_lab_verdict_text[LAB_V_N] = {
     "-", "cheaper", "dearer", "more janky frames", "cores at their ceiling more often", "warms faster",
-    "no clear saving", "costs more than when it won", "three weeks since the verdict", "another ROM or kernel"
+    "no clear saving", "costs more than when it won", "three weeks since the verdict", "another ROM or kernel",
+    "adopted after an Evolution holdout"
 };
 static uint32_t g_lab_build_id = 0;      /* set by the governor before asb_lab_load; 0 = unknown */
 static uint32_t g_lab_build_prev = 0;    /* the older full-release hash: a store written with it is migrated, not retested */
@@ -243,6 +260,40 @@ static asb_lab_last_t g_lab_pend;
 static int   g_lab_pend_k = -1, g_lab_pend_slot = 0, g_lab_pend_arm = 0;
 static long  g_lab_pend_ts = 0, g_lab_pend_fr0 = -1, g_lab_pend_jk0 = -1;
 static char  g_lab_pend_pkg[48];
+
+/* ---- Evolution Engine, stage 4: one bounded experiment, run by this owner -------------------
+ * runtime/asb_evolution_exec.sh (the Executor) never writes a bus node. It writes one request
+ * line to ASB_LAB_EVO_PIN; the lab - the only owner of the screen-off bus knob - checks it
+ * itself and runs the plan through its own blocks, writes and read-backs:
+ *   evo1|exp=<hex>|knob=membus_off|kind=run|plan=<A/B letters>|arm=<n>|champ=<n>|issued=<t>|until=<t>
+ *   (kind=adopt, plan=-: make a holdout-validated arm the champion)
+ * It is read only when a screen-off bus block starts, when "asb evo-check" pokes the next tick,
+ * and every 5 minutes inside an experiment's own window - no new poller. While a request runs,
+ * the lab's own trial of this knob is paused: an experiment window is never a lab pair.
+ * Refused, fail closed: another knob, an arm that is not the next existing step, a champion
+ * that changed, Safe mode, no bus voters, an expired or malformed line, and a line issued before
+ * this governor started (a restart or a reboot never resumes a challenger). The owner stops a
+ * plan by itself when a challenger window is clearly dearer, or its cap does not read back.
+ * Every step is one line in ASB_LAB_EVO_OUT, the Executor's only source of read-back. */
+#define ASB_EVO_PLAN_MAX   24
+#define ASB_EVO_TTL_MAX_S  (72L * 3600)
+#define ASB_EVO_OUT_MAX    400
+typedef struct {
+    int  active, arm, champ, idx, n, dearer_run, unusable, ab_pending, have_a;
+    char exp[20], plan[ASB_EVO_PLAN_MAX + 1];
+    long issued, until;
+    asb_lab_last_t last_a;
+} asb_lab_evo_t;
+static asb_lab_evo_t g_lab_evo;
+static long g_lab_evo_t0 = 0;            /* this governor's first tick: a request issued before it is stale */
+static int  g_lab_evo_poke = 0;          /* "asb evo-check": read the request at the next tick */
+static int  g_lab_evo_rp = 0;            /* a release waits for its restore read-back */
+static int  g_lab_evo_rp_chal = 0;       /* the challenger's bus share, which must be gone after it */
+static int  g_lab_evo_lines = 0;
+static char g_lab_evo_rp_exp[20], g_lab_evo_done[20], g_lab_evo_ref[20], g_lab_evo_ref_why[24];
+static long g_lab_off_spell = 0;         /* when this screen-off spell began */
+static void asb_lab_evo_out(const char *fmt, ...);
+static void asb_lab_evo_end(asb_lab_blk_t *b, const asb_lab_in_t *in, long dur, int stopped);
 
 static const int g_lab_mem_on_arm[3]  = { 0, 75, 55 };
 static const int g_lab_mem_off_arm[3] = { 0, 50, -1 };
@@ -568,6 +619,15 @@ static void asb_lab_blk_begin(asb_lab_blk_t *b, int k, const asb_lab_in_t *in, c
     b->knob = k;
     b->slot = (kn->challenger != kn->champion) ? kn->alt : 0;
     b->arm = b->slot ? kn->challenger : kn->champion;
+    if (k == LAB_MEM_OFF && g_lab_evo.active && g_lab_evo.idx < g_lab_evo.n) {
+        char c = g_lab_evo.plan[g_lab_evo.idx];
+        b->evo = 1; b->evo_idx = g_lab_evo.idx; b->evo_ph = c; b->evo_ab = 0; b->evo_chk_ms = in->now_ms;
+        b->slot = 0;
+        b->arm = (c == 'B' || c == 'b') ? g_lab_evo.arm : g_lab_evo.champ;
+        g_lab_evo.ab_pending = (c == 'B' || c == 'b');
+        asb_lab_evo_out("beg|%s|%d|%c|%d|%ld|%d|%d|%ld\n", g_lab_evo.exp, b->evo_idx, c, b->arm, in->wall,
+                        in->bat_temp_dc, in->soc, g_lab_off_spell);
+    }
     b->t0_ms = b->last_ms = in->now_ms;
     b->wall0 = in->wall;
     b->t0_dc = b->tlast_dc = b->tmin_dc = b->tmax_dc = in->bat_temp_dc;
@@ -602,11 +662,31 @@ static void asb_lab_blk_track(asb_lab_blk_t *b, const asb_lab_in_t *in) {
     }
 }
 
+/* A screen-off bus block's cost from the charge counter, or why it cannot be used. One rule for
+ * the lab's own blocks and for an Evolution window. */
+enum { OFFM_OK = 0, OFFM_CC, OFFM_BUSY, OFFM_TRAFFIC };
+static int asb_lab_off_measure(const asb_lab_blk_t *b, long dur, asb_lab_last_t *s, long *cc1_out) {
+    long cc1 = g_lab_read_cc ? g_lab_read_cc() : -1;
+    if (cc1_out) *cc1_out = cc1;
+    if (b->cc0 <= 0 || cc1 <= 0 || cc1 >= b->cc0 || b->v_n == 0) return OFFM_CC;
+    if (b->ticks >= 4 && b->ticks_busy * 4 > b->ticks) return OFFM_BUSY;
+    if (b->net0 >= 0 && g_lab_read_net) {
+        long long n1 = g_lab_read_net();
+        if (n1 >= b->net0 && (n1 - b->net0) / 1024 / dur >= ASB_LAB_NET_KIBPS_MAX) return OFFM_TRAFFIC;
+        if (n1 >= b->net0) s->traffic = (float)((double)(n1 - b->net0) / 1024.0 / (double)dur);
+    }
+    double ma = ((double)(b->cc0 - cc1) / 1000.0) / ((double)dur / 3600.0);
+    double v = ((double)b->v_sum / (double)b->v_n) / 1e6;
+    s->mw = (float)(ma * v);
+    return OFFM_OK;
+}
+
 static void asb_lab_blk_end(asb_lab_blk_t *b, const asb_lab_in_t *in) {
     if (!b->active) return;
     b->active = 0;
     int k = b->knob;
     long dur = asb_lab_blk_active_s(b, in->now_ms);
+    if (b->evo) { asb_lab_evo_end(b, in, dur, 0); return; }
     long min_s = (k == LAB_MEM_OFF) ? ASB_LAB_OFF_MIN_S :
                  (asb_lab_is_app(k) ? ASB_LAB_APP_MIN_S : (k == LAB_RADIO ? ASB_LAB_RADIO_MIN_S : ASB_LAB_ON_MIN_S));
     if (dur < min_s) { asb_lab_short(k); return; }
@@ -620,21 +700,8 @@ static void asb_lab_blk_end(asb_lab_blk_t *b, const asb_lab_in_t *in) {
     s.traffic = -1.0f;
     if (b->tmax_dc - b->tmin_dc > ASB_LAB_CLIMATE_DC) { g_lab_blocks_rejected++; return; }
     if (k == LAB_MEM_OFF) {
-        long cc1 = g_lab_read_cc ? g_lab_read_cc() : -1;
-        if (b->cc0 <= 0 || cc1 <= 0 || cc1 >= b->cc0 || b->v_n == 0) { g_lab_blocks_rejected++; return; }
-        if (b->ticks >= 4 && b->ticks_busy * 4 > b->ticks) { g_lab_blocks_rejected++; return; }
-        if (b->net0 >= 0 && g_lab_read_net) {
-            long long n1 = g_lab_read_net();
-            if (n1 >= b->net0 && (n1 - b->net0) / 1024 / dur >= ASB_LAB_NET_KIBPS_MAX) {
-                g_lab_blocks_rejected++;
-                g_lab_blocks_radio++;
-                return;
-            }
-            if (n1 >= b->net0) s.traffic = (float)((double)(n1 - b->net0) / 1024.0 / (double)dur);
-        }
-        double ma = ((double)(b->cc0 - cc1) / 1000.0) / ((double)dur / 3600.0);
-        double v = ((double)b->v_sum / (double)b->v_n) / 1e6;
-        s.mw = (float)(ma * v);
+        int r = asb_lab_off_measure(b, dur, &s, NULL);
+        if (r != OFFM_OK) { g_lab_blocks_rejected++; if (r == OFFM_TRAFFIC) g_lab_blocks_radio++; return; }
     } else {
         if (b->s < 0.7 * (double)dur || b->s <= 0.0) { g_lab_blocks_rejected++; return; }
         s.mw = (float)(b->j / b->s * 1000.0);
@@ -975,6 +1042,226 @@ static int asb_mem_active_voters(void) {
     return n;
 }
 
+/* ---- Evolution Engine, stage 4: the owner side (see ASB_LAB_EVO_PIN above) ---------------- */
+static void asb_lab_evo_out(const char *fmt, ...) {
+    if (g_lab_evo_lines >= ASB_EVO_OUT_MAX) return;
+    FILE *f = fopen(ASB_LAB_EVO_OUT, "ae");
+    if (!f) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fclose(f);
+    g_lab_evo_lines++;
+}
+
+static void asb_lab_evo_refuse(const char *exp, const char *why, long wall) {
+    if (!strcmp(exp, g_lab_evo_ref) && !strcmp(why, g_lab_evo_ref_why)) return;   /* said once */
+    snprintf(g_lab_evo_ref, sizeof(g_lab_evo_ref), "%.19s", exp);
+    snprintf(g_lab_evo_ref_why, sizeof(g_lab_evo_ref_why), "%.23s", why);
+    asb_lab_evo_out("ref|%s|%s|%ld\n", exp, why, wall);
+}
+
+/* The experiment ends: its window under way ends now, the champion applies from this tick, and
+ * the next bus write is read back as the restore proof (asb_lab_evo_after_apply). */
+static void asb_lab_evo_release(const asb_lab_in_t *in, const char *why) {
+    asb_lab_evo_t *e = &g_lab_evo;
+    if (!e->active) return;
+    if (g_lab_off.active && g_lab_off.evo) {
+        g_lab_off.active = 0;
+        asb_lab_evo_end(&g_lab_off, in, asb_lab_blk_active_s(&g_lab_off, in->now_ms), 1);
+    }
+    e->active = 0;
+    e->ab_pending = 0;
+    snprintf(g_lab_evo_done, sizeof(g_lab_evo_done), "%.19s", e->exp);
+    snprintf(g_lab_evo_rp_exp, sizeof(g_lab_evo_rp_exp), "%.19s", e->exp);
+    g_lab_evo_rp_chal = g_lab_mem_off_arm[e->arm];
+    g_lab_evo_rp = 1;
+    asb_lab_evo_out("rel|%s|%s|%ld\n", e->exp, why, in->wall);
+}
+
+static void asb_lab_evo_end(asb_lab_blk_t *b, const asb_lab_in_t *in, long dur, int stopped) {
+    asb_lab_evo_t *e = &g_lab_evo;
+    asb_lab_last_t s;
+    memset(&s, 0, sizeof(s));
+    s.ts = (uint32_t)in->wall;
+    s.temp_dc = (int16_t)b->t0_dc;
+    s.soc = (uint8_t)(b->soc0 < 0 ? 0 : (b->soc0 > 100 ? 100 : b->soc0));
+    s.band = -1; s.jank = -1.0f; s.traffic = -1.0f;
+    long cc1 = -1;
+    const char *res = "kept";
+    int chal = (b->evo_ph == 'B' || b->evo_ph == 'b');
+    if (stopped) res = "stopped";
+    else if (dur < ASB_LAB_OFF_MIN_S) res = "short";
+    else if (b->tmax_dc - b->tmin_dc > ASB_LAB_CLIMATE_DC) res = "climate";
+    else {
+        int r = asb_lab_off_measure(b, dur, &s, &cc1);
+        if (r == OFFM_CC) res = "no_charge_counter";
+        else if (r == OFFM_BUSY) res = "busy";
+        else if (r == OFFM_TRAFFIC) res = "traffic";
+        else if (s.mw <= 1.0f || s.mw > 30000.0f) res = "out_of_range";
+        else if (chal && b->evo_ab != 1) res = (b->evo_ab == 2) ? "readback_mismatch" : "not_applied";
+    }
+    int kept = !strcmp(res, "kept");
+    asb_lab_evo_out("win|%s|%d|%c|%d|%s|%ld|%.1f|%ld|%ld|%d|%d|%d|%d|%d|%.2f|%d|%ld|%s|%ld\n",
+                    e->exp, b->evo_idx, b->evo_ph, b->arm, res, dur, kept ? (double)s.mw : 0.0, b->cc0, cc1,
+                    b->soc0, in->soc, b->t0_dc, b->tmin_dc, b->tmax_dc, (double)s.traffic,
+                    b->ticks > 0 ? b->ticks_busy * 100 / b->ticks : -1, g_lab_off_spell,
+                    b->evo_ab == 1 ? "ok" : (b->evo_ab == 2 ? "mismatch" : "none"), in->wall);
+    b->evo = 0;
+    e->ab_pending = 0;
+    if (stopped || !e->active) return;
+    if (!strcmp(res, "readback_mismatch")) { asb_lab_evo_release(in, "readback_mismatch"); return; }
+    if (!kept) {
+        /* The same window runs again at the next block. A short one (the screen came back on)
+         * is ordinary; an experiment whose windows keep failing to measure ends instead of
+         * retrying until it expires. */
+        if (strcmp(res, "short") && ++e->unusable > 2 * e->n) asb_lab_evo_release(in, "too_many_unusable_windows");
+        return;
+    }
+    if (chal) {
+        /* Early harm, owned here because nobody may be looking: a challenger window clearly
+         * dearer than the champion window before it stops the plan (once 30 % dearer, or 15 %
+         * dearer twice running). The Evaluator judges the rest afterwards. */
+        if (e->have_a && e->last_a.mw > 0.0f && asb_lab_pairable(LAB_MEM_OFF, &s, &e->last_a)) {
+            double d = ((double)s.mw - (double)e->last_a.mw) / (double)e->last_a.mw;
+            if (d >= 2.0 * ASB_LAB_DEARER) { asb_lab_evo_release(in, "early_dearer"); return; }
+            if (d >= ASB_LAB_DEARER) { if (++e->dearer_run >= 2) { asb_lab_evo_release(in, "early_dearer"); return; } }
+            else e->dearer_run = 0;
+        }
+    } else {
+        e->last_a = s; e->have_a = 1;
+    }
+    e->idx++;
+    if (e->idx >= e->n) {
+        asb_lab_evo_out("done|%s|%ld\n", e->exp, in->wall);
+        asb_lab_evo_release(in, "plan_done");
+    }
+}
+
+/* Reads the request: at a screen-off bus block's start, and when poked. */
+static void asb_lab_evo_check(const asb_lab_in_t *in) {
+    FILE *f = fopen(ASB_LAB_EVO_PIN, "re");
+    if (!f) { if (g_lab_evo.active) asb_lab_evo_release(in, "pin_removed"); return; }
+    char line[256] = {0};
+    size_t n = fread(line, 1, sizeof(line) - 1, f);
+    fclose(f);
+    line[n] = 0;
+    char *nl = strchr(line, '\n');
+    if (nl) *nl = 0;
+    char exp[20] = {0}, knob[16] = {0}, kind[8] = {0}, plan[ASB_EVO_PLAN_MAX + 2] = {0};
+    int arm = -1, champ = -1, used = 0;
+    long issued = 0, until = 0;
+    int got = sscanf(line, "evo1|exp=%19[0-9a-f]|knob=%15[a-z_]|kind=%7[a-z]|plan=%25[ABab-]|arm=%d|champ=%d|issued=%ld|until=%ld%n",
+                     exp, knob, kind, plan, &arm, &champ, &issued, &until, &used);
+    if (got != 8 || line[used] != 0 || strlen(exp) < 8) {
+        if (g_lab_evo.active) asb_lab_evo_release(in, "malformed_pin");
+        asb_lab_evo_refuse(exp[0] ? exp : "-", "malformed_pin", in->wall);
+        return;
+    }
+    if (g_lab_evo.active) {
+        if (!strcmp(exp, g_lab_evo.exp)) {
+            if (in->wall >= g_lab_evo.until) asb_lab_evo_release(in, "expired");
+            else if (access(ASB_LAB_EVO_SAFE, F_OK) == 0) asb_lab_evo_release(in, "safe_mode");
+            return;
+        }
+        asb_lab_evo_release(in, "superseded");
+    }
+    if (!strcmp(exp, g_lab_evo_done)) return;             /* finished or released: never again */
+    asb_lab_knob_t *kn = &g_lab.k[LAB_MEM_OFF];
+    size_t pl = strlen(plan);
+    int run = !strcmp(kind, "run"), adopt = !strcmp(kind, "adopt");
+    const char *why = NULL;
+    if (strcmp(knob, "membus_off")) why = "knob_not_allowed";
+    else if (!run && !adopt) why = "malformed_pin";
+    else if (issued < g_lab_evo_t0) why = "stale_pin";
+    else if (until <= issued || until - issued > ASB_EVO_TTL_MAX_S || in->wall >= until) why = "expired";
+    else if (access(ASB_LAB_EVO_SAFE, F_OK) == 0) why = "safe_mode";
+    else if (!in->enabled) why = "lab_off";
+    else if (!in->mem_ok || g_mem_probe != 1 || asb_mem_active_voters() == 0) why = "not_exposed";
+    else if (champ != (int)kn->champion) why = "champion_changed";
+    else if (arm < 0 || arm >= asb_lab_narms(LAB_MEM_OFF)) why = "arm_out_of_range";
+    else if (run) {
+        int hasb = strpbrk(plan, "Bb") != NULL;
+        if (pl < 2 || pl > ASB_EVO_PLAN_MAX || strchr(plan, '-')) why = "malformed_pin";
+        else if (hasb && arm != champ + 1) why = "arm_not_next_step";
+        else if (!hasb && arm != champ) why = "malformed_pin";
+    } else if (strcmp(plan, "-") || (arm != champ + 1 && arm != champ - 1)) why = "malformed_pin";   /* adopt: one step up after a holdout, one step back for a rollback */
+    if (why) { asb_lab_evo_refuse(exp, why, in->wall); return; }
+    if (adopt) {
+        /* The user confirmed a holdout-validated arm: it becomes this knob's champion, the way
+         * a won trial does, and the lab's own re-checks (cost drift, age, a new ROM/kernel)
+         * keep applying to it. */
+        kn->champion = (uint8_t)arm;
+        kn->challenger = (uint8_t)arm;
+        asb_lab_trial_reset(kn);
+        asb_lab_converge(kn, in->wall);
+        kn->last_verdict = LAB_V_EVO_ADOPTED;
+        asb_lab_drop_blocks(LAB_MEM_OFF);
+        g_lab_dirty = 1; g_lab_saved_ts = 0;
+        snprintf(g_lab_evo_done, sizeof(g_lab_evo_done), "%.19s", exp);
+        asb_lab_evo_out("adopt|%s|%d|%d|%ld\n", exp, champ, arm, in->wall);
+        return;
+    }
+    /* A new experiment starts its own account. */
+    FILE *o = fopen(ASB_LAB_EVO_OUT, "we");
+    if (o) fclose(o);
+    g_lab_evo_lines = 0;
+    memset(&g_lab_evo, 0, sizeof(g_lab_evo));
+    snprintf(g_lab_evo.exp, sizeof(g_lab_evo.exp), "%.19s", exp);
+    snprintf(g_lab_evo.plan, sizeof(g_lab_evo.plan), "%.24s", plan);
+    g_lab_evo.arm = arm; g_lab_evo.champ = champ; g_lab_evo.n = (int)pl;
+    g_lab_evo.issued = issued; g_lab_evo.until = until;
+    g_lab_evo.active = 1;
+    /* A lab block of this knob under way was set up for the lab's own trial: it ends. */
+    if (g_lab_off.active && !g_lab_off.evo) { g_lab_off.active = 0; asb_lab_short(LAB_MEM_OFF); }
+    asb_lab_evo_out("acc|%s|%s|%d|%d|%ld|%ld|%ld|%u\n", exp, plan, arm, champ, issued, until, in->wall, g_lab.build);
+}
+
+/* After each bus write: the first write of a challenger window, and the first write after a
+ * release, are read back from the owner's own voter state. */
+static void asb_lab_evo_after_apply(int pct) {
+    if (!g_lab_evo.ab_pending && !g_lab_evo_rp) return;
+    int owned = 0, yielded = 0;
+    for (int i = 0; i < g_mem_nv; i++) { if (g_mem_v[i].owned) owned++; if (g_mem_v[i].yielded) yielded++; }
+    if (g_lab_evo.ab_pending && g_lab_off.active && g_lab_off.evo) {
+        int want = g_lab_mem_off_arm[g_lab_evo.arm];
+        if (pct == want && want != 0) {
+            int ok = g_mem_cap_now == want && owned > 0 && yielded == 0;
+            g_lab_off.evo_ab = ok ? 1 : 2;
+            g_lab_evo.ab_pending = 0;
+            asb_lab_evo_out("ab|%s|%d|%d|%d|%d|%d|%s\n", g_lab_evo.exp, g_lab_off.evo_idx, pct, g_mem_cap_now, owned, yielded,
+                            ok ? "ok" : "mismatch");
+        }
+    }
+    if (g_lab_evo_rp && pct != g_lab_evo_rp_chal) {
+        int ok = g_mem_cap_now == pct && (pct != 0 || owned == 0);
+        asb_lab_evo_out("rp|%s|%d|%d|%d|%d|%s\n", g_lab_evo_rp_exp, pct, g_mem_cap_now, owned, yielded, ok ? "ok" : "failed");
+        g_lab_evo_rp = 0;
+    }
+}
+
+/* "asb evo-status": the owner's state in one line, for the Executor's read-back. */
+static void asb_lab_evo_status(char *buf, size_t len) {
+    int owned = 0, yielded = 0;
+    for (int i = 0; i < g_mem_nv; i++) { if (g_mem_v[i].owned) owned++; if (g_mem_v[i].yielded) yielded++; }
+    const asb_lab_evo_t *e = &g_lab_evo;
+    snprintf(buf, len, "evo|active=%d|exp=%s|idx=%d|n=%d|phase=%c|window=%d|arm=%d|champ=%d|off_pct=%d|cap_now=%d|owned=%d|yielded=%d|rp_pending=%d|t0=%ld|done=%s",
+             e->active, e->active ? e->exp : "-", e->idx, e->n, (e->active && e->idx < e->n) ? e->plan[e->idx] : '-',
+             (g_lab_off.active && g_lab_off.evo) ? 1 : 0, e->arm, e->champ, g_lab_mem_off_pct, g_mem_cap_now,
+             owned, yielded, g_lab_evo_rp, g_lab_evo_t0, g_lab_evo_done[0] ? g_lab_evo_done : "-");
+}
+
+/* The governor stops: the experiment ends with it, and the caps go back with the rest. */
+static void asb_lab_evo_shutdown(long wall) {
+    if (!g_lab_evo.active) return;
+    asb_lab_in_t in;
+    memset(&in, 0, sizeof(in));
+    in.wall = wall;
+    in.now_ms = g_lab_off.active ? g_lab_off.last_ms : 0;
+    asb_lab_evo_release(&in, "governor_stop");
+}
+
 /* ---- persistence --------------------------------------------------------------------- */
 static void asb_lab_init(void) {
     memset(&g_lab, 0, sizeof(g_lab));
@@ -1112,6 +1399,11 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
         fprintf(f, "voter|%s|%s|%s\n", (m->dom >= 0 && m->dom < g_mem_ndom) ? g_mem_dom[m->dom].name : "-", nm,
                 m->yielded ? "yielded" : (m->owned ? "capped" : "free"));
     }
+    {
+        char eb[384];
+        asb_lab_evo_status(eb, sizeof(eb));
+        fprintf(f, "%s\n", eb);
+    }
     fprintf(f, "now|radio_arm=%d|lift_pct=%d|mem_on=%d|mem_off=%d|app_front=%d|on_block=%s|off_block=%s|glances=%d|kept=%lu|short=%lu|rejected=%lu|wins=%u|reopened=%u|radio_set_aside=%lu|early_stops=%lu|short_on=%lu|short_app=%lu|short_off=%lu|short_lift=%lu|pauses=%lu|resumes=%lu|followups=%lu\n",
             g_lab_radio_arm, g_lab_lift_pct, g_lab_mem_on_pct, g_lab_mem_off_pct, g_lab_app_front,
             g_lab_on.active ? g_lab_names[g_lab_on.knob] : "-", g_lab_off.active ? g_lab_names[g_lab_off.knob] : "-",
@@ -1203,7 +1495,11 @@ static void asb_lab_reset_outputs(void) {
 /* Once per governor tick. */
 static void asb_lab_tick(const asb_lab_in_t *in) {
     if (!g_lab_loaded) return;
+    if (!g_lab_evo_t0) g_lab_evo_t0 = in->wall > 0 ? in->wall : 1;
+    if (!in->screen_on && g_lab_prev_on != 0) g_lab_off_spell = in->wall;
+    if (g_lab_evo_poke) { g_lab_evo_poke = 0; asb_lab_evo_check(in); }
     if (!in->enabled) {
+        asb_lab_evo_release(in, "lab_off");
         g_lab_on.active = g_lab_off.active = g_lab_lift.active = 0;
         asb_lab_reset_outputs();
         asb_lab_radio_publish();
@@ -1273,12 +1569,21 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     int off_ok = !in->screen_on && !in->charging && in->mem_ok && g_mem_probe == 1 && !in->rec_off_busy &&
                  !in->cooldown && !in->thermal_cap && in->soc >= 10 && in->unplug_age_s >= ASB_LAB_SETTLE_S &&
                  asb_mem_active_voters() > 0;
+    /* Inside an experiment's own window the request is looked at every 5 minutes: removed,
+     * expired or Safe mode ends the window at once (the champion applies from this tick). */
+    if (g_lab_off.active && g_lab_off.evo && in->now_ms - g_lab_off.evo_chk_ms >= 300000LL) {
+        g_lab_off.evo_chk_ms = in->now_ms;
+        asb_lab_evo_check(in);
+    }
     if (g_lab_off.active) {
         long dur = (long)((in->now_ms - g_lab_off.t0_ms) / 1000);
         if (!off_ok || dur >= ASB_LAB_OFF_BLOCK_S) asb_lab_blk_end(&g_lab_off, in);
         else asb_lab_blk_track(&g_lab_off, in);
     }
-    if (!g_lab_off.active && off_ok) asb_lab_blk_begin(&g_lab_off, LAB_MEM_OFF, in, NULL);
+    if (!g_lab_off.active && off_ok) {
+        asb_lab_evo_check(in);
+        asb_lab_blk_begin(&g_lab_off, LAB_MEM_OFF, in, NULL);
+    }
 
     if (g_lab_prev_on == 1 && !in->screen_on) asb_lab_lift_close(in);
     if (!g_lab_lift.active && !in->screen_on && !in->charging)
