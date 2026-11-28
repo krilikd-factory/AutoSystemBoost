@@ -946,8 +946,8 @@
       "desc": "Filtre passe-haut 20 Hz avant les étages de tonalité. Nécessite DSP advanced-v1."
     },
     "bt_ldac_quality": {
-      "name": "Qualité de lecture LDAC",
-      "desc": "Conserve la qualité LDAC choisie après chaque reconnexion, au lieu de revenir au débit adaptatif. C’est le même réglage que dans les options pour développeurs, réappliqué quand le casque se connecte ou que le codec change, puis relu. Rien ne change pour AAC, aptX, SBC, LHDC ni pour les casques sans LDAC. 990/909 kbit/s exige une liaison radio propre ; en cas d’interférences, le son peut saccader – choisissez alors 660/606 ou adaptatif. Tant qu’une qualité fixe est choisie, un petit assistant reste en arrière-plan ; Auto le retire."
+      "name": "Qualité de lecture LDAC/LHDC",
+      "desc": "Conserve la qualité LDAC ou LHDC choisie après chaque reconnexion, au lieu de revenir au débit adaptatif. C’est le même réglage que dans les options pour développeurs, réappliqué quand le casque se connecte ou que le codec change, puis relu. Pour le LHDC, les mêmes boutons signifient High 900, Mid 500 et Low 400 kbit/s et adaptatif ; la valeur n’est écrite que si le téléphone indique la qualité LHDC dans son format habituel, sinon elle reste telle quelle et l’état le signale. Rien ne change pour AAC, aptX ni SBC. Le palier le plus élevé exige une liaison radio propre ; en cas d’interférences, le son peut saccader – choisissez alors un palier inférieur ou adaptatif. Tant qu’une qualité fixe est choisie, un petit assistant reste en arrière-plan ; Auto le retire."
     },
     "bt_ldac_rate": {
       "name": "Fréquence d’échantillonnage LDAC/LHDC",

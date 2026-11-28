@@ -946,8 +946,8 @@
       "desc": "Paso alto de 20 Hz antes de las etapas de tono. Requiere DSP advanced-v1."
     },
     "bt_ldac_quality": {
-      "name": "Calidad de reproducción LDAC",
-      "desc": "Mantiene la calidad LDAC elegida tras cada reconexión, en lugar de volver a la tasa de bits adaptativa. Es el mismo ajuste que en Opciones de desarrollador, aplicado de nuevo cuando se conectan los auriculares o cambia el códec, y leído después. No cambia nada para AAC, aptX, SBC, LHDC ni para auriculares sin LDAC. 990/909 kbps necesita un enlace de radio limpio; con interferencias puede entrecortarse: entonces elige 660/606 o adaptativo. Mientras haya una calidad fija, un pequeño asistente queda en segundo plano; Auto lo quita."
+      "name": "Calidad de reproducción LDAC/LHDC",
+      "desc": "Mantiene la calidad LDAC o LHDC elegida tras cada reconexión, en lugar de volver a la tasa de bits adaptativa. Es el mismo ajuste que en Opciones de desarrollador, aplicado de nuevo cuando se conectan los auriculares o cambia el códec, y leído después. Para LHDC los mismos botones significan High 900, Mid 500 y Low 400 kbps y adaptativo; solo se escribe si el teléfono informa la calidad LHDC en su formato habitual; si no, se deja como está y el estado lo indica. No cambia nada para AAC, aptX ni SBC. El nivel más alto necesita un enlace de radio limpio; con interferencias puede entrecortarse: entonces elige un nivel inferior o adaptativo. Mientras haya una calidad fija, un pequeño asistente queda en segundo plano; Auto lo quita."
     },
     "bt_ldac_rate": {
       "name": "Frecuencia de muestreo LDAC/LHDC",

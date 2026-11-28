@@ -946,8 +946,8 @@
       "desc": "20-Hz-Hochpass vor den Klangstufen. Erfordert Advanced-v1-DSP."
     },
     "bt_ldac_quality": {
-      "name": "LDAC-Wiedergabequalität",
-      "desc": "Behält die gewählte LDAC-Qualität nach jedem erneuten Verbinden, statt auf adaptive Bitrate zurückzufallen. Es ist dieselbe Einstellung wie in den Entwickleroptionen, erneut angewendet, wenn sich das Headset verbindet oder der Codec wechselt, und danach zurückgelesen. Für AAC, aptX, SBC, LHDC oder Headsets ohne LDAC ändert sich nichts. 990/909 kbit/s braucht eine saubere Funkverbindung; bei Störungen kann es stocken – dann 660/606 oder adaptiv wählen. Solange eine feste Qualität gewählt ist, bleibt ein kleiner Hintergrundhelfer aktiv; Auto entfernt ihn."
+      "name": "LDAC/LHDC-Wiedergabequalität",
+      "desc": "Behält die gewählte LDAC- oder LHDC-Qualität nach jedem erneuten Verbinden, statt auf adaptive Bitrate zurückzufallen. Es ist dieselbe Einstellung wie in den Entwickleroptionen, erneut angewendet, wenn sich das Headset verbindet oder der Codec wechselt, und danach zurückgelesen. Für LHDC bedeuten dieselben Tasten High 900, Mid 500 und Low 400 kbit/s sowie adaptiv; geschrieben wird nur, wenn das Telefon die LHDC-Qualität im üblichen Format meldet, sonst bleibt sie unverändert und der Status sagt es. Für AAC, aptX und SBC ändert sich nichts. Die höchste Stufe braucht eine saubere Funkverbindung; bei Störungen kann es stocken – dann eine niedrigere Stufe oder adaptiv wählen. Solange eine feste Qualität gewählt ist, bleibt ein kleiner Hintergrundhelfer aktiv; Auto entfernt ihn."
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC-Abtastrate",
