@@ -18,7 +18,9 @@
 # existing boot waiter) to mark where a new build generation starts. Nothing it stores names an
 # account, a serial, a network or the content of an app.
 #
-#   sh asb_evolution.sh status | record | evaluate | selftest | advise | verify | export | clear
+#   sh asb_evolution.sh status | record | evaluate | selftest | advise | verify | export | note | clear
+# It stays the read-only Evaluator: the one bounded writer of a setting request is the separate
+# Executor (asb_evolution_exec.sh), which only adds its entries to this journal through "note".
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 D="${ASB_EVO_DIR:-/data/adb/asb/evolution}"
 LAB="${ASB_EVO_LAB:-/dev/.asb/smart_lab.txt}"
@@ -29,7 +31,8 @@ MANIFEST="${ASB_EVO_MANIFEST:-$MODDIR/release-manifest.json}"
 ENGINE="${ASB_EVO_ENGINE:-$0}"
 J="$D/journal"
 KNOBS='radio wake_lift membus_on membus_off app1 app2 app3'
-SCHEMA=3          # journal/kstat/fixture contract; part of the trust key
+SCHEMA=4          # journal/kstat/fixture contract; part of the trust key (4: executor notes, range checks)
+EXEC_STATE="${ASB_EVO_EXEC_STATE:-$D/exp/state}"
 
 _now() { case "${ASB_EVO_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_EVO_NOW" ;; esac; }
 _sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -c1-64; else cksum | tr -c '0-9\n' ' ' | awk '{ printf "ck%s\n", $1 }'; fi; }
@@ -72,7 +75,9 @@ _identity() {
   _src="$(sed -n 's/.*"source_commit"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p' "$MANIFEST" 2>/dev/null | head -n 1)"
   _pay="$(sed -n 's/.*"payload_sha256"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{64\}\)".*/\1/p' "$MANIFEST" 2>/dev/null | head -n 1)"
   # ROM and kernel as one opaque short hash: a change starts a new generation, nothing more.
-  _env="$( { getprop ro.build.fingerprint 2>/dev/null; uname -r 2>/dev/null; } | _sha | cut -c1-10)"
+  # Neither source readable is unknown - never the hash of an empty string (stage 3.6 review).
+  _envraw="$( { getprop ro.build.fingerprint 2>/dev/null; uname -r 2>/dev/null; } | tr -d '\r')"
+  if [ -n "$(printf '%s' "$_envraw" | tr -d '[:space:]')" ]; then _env="$(printf '%s\n' "$_envraw" | _sha | cut -c1-10)"; else _env=unknown; fi
   ID="$(printf '%s' "${_src:-unknown}" | cut -c1-12):$(printf '%s' "${_pay:-unknown}" | cut -c1-12):${_env:-unknown}"
   case "$ID" in unknown:*|*:unknown:*|*:unknown) ID_OK=0 ;; *) ID_OK=1 ;; esac
 }
@@ -172,6 +177,10 @@ _verify() {
   if [ "$J_STATE" = ok ] && [ -s "$D/head" ]; then
     read -r _hs _hhh < "$D/head"
     case "$_hs" in ''|*[!0-9]*) : ;; *) [ "$_from" -lt "$_hs" ] && { J_STATE=damaged; J_BAD=truncated; } ;; esac
+  elif [ "$J_STATE" = ok ] && grep -Eq ';sv=2|;nb=|^[0-9]+[|][0-9]+[|]note:' "$J" 2>/dev/null; then
+    # A 3.5+ engine writes the head mark with every entry; a 3.5+ journal without it lost the
+    # mark that detects a cut-off tail. Only a pre-3.5 journal may lack it.
+    J_STATE=damaged; J_BAD=head_missing
   fi
   if [ "$J_STATE" = ok ]; then
     _n="$(wc -l < "$J" | tr -d ' ')"
@@ -210,6 +219,10 @@ FILENAME == jf {
 $1 == "knob" && (NF == 18 || NF == 20) { st[$2] = $3; be[$2] = $4; tr[$2] = $5; lv[$2] = (NF == 20 ? $19 : "-"); seen[$2] = 1; next }
 $1 == "kstat" && NF == 10 {
   if (!(numok($3) && numok($4) && numok($5) && numok($6) && numok($7) && numok($8) && numok($9))) { bad[$2] = 1; next }
+  # Out of range is malformed too: a pair count that is not a whole number, more jank pairs
+  # than pairs, a negative variance, a relative cost at or below -100 %, a share outside +-1.
+  if ($3 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/ || $6 + 0 > $3 + 0 || $5 + 0 < 0 || $4 + 0 <= -1 || $4 + 0 > 100 ||
+      $7 + 0 < -1 || $7 + 0 > 1 || $8 + 0 < -1 || $8 + 0 > 1 || $9 + 0 < -10000 || $9 + 0 > 10000) { bad[$2] = 1; next }
   n[$2] = $3 + 0; m[$2] = $4 + 0; v[$2] = $5 + 0; jp[$2] = $6 + 0; pr[$2] = $7 + 0; jk[$2] = $8 + 0; ht[$2] = $9 + 0; lb[$2] = $10; ks[$2] = 1; next
 }
 END {
@@ -238,6 +251,8 @@ END {
       if (meter == "high") quality = "valid"; else if (meter == "medium" || meter == "low") quality = "limited"; else quality = "unknown"
       qwhy = (meter == "high") ? "" : (meter == "unknown" ? "meter_unknown" : "meter_limited")
       if (quality == "valid" && screen_on && jpb == 0) { quality = "limited"; qwhy = "insufficient_jank_coverage" }
+      # A summary the lab has not rewritten for a day is stale evidence for a positive verdict.
+      if (quality == "valid" && lab_age > 86400) { quality = "limited"; qwhy = "stale_evidence" }
     }
     # The lab exempts the screen-off bus and the wake lift from the warming gate; so does this.
     heatgate = (k != "membus_off" && k != "wake_lift")
@@ -271,10 +286,10 @@ END {
     printf "ev|%s|%s|%s|%s|%d|%d|%.4f|%.4f|%.2f|%.4f|%.4f|%.1f|%s|%s|%s|%s|%d\n", k, st[k], be[k], tr[k], n[k], nb, mb, sd, t, pb, jb, hb, verdict, why, lv[k], quality, jpb
   }
 }'
-_evaluate() {  # lab_file journal_file trust safe journal_state id_ok cur_id meter
-  set -- "$1" "$( [ -r "$2" ] && printf '%s' "$2" || printf /dev/null)" "$3" "$4" "$5" "$6" "$7" "$8"
+_evaluate() {  # lab_file journal_file trust safe journal_state id_ok cur_id meter [lab_age_s]
+  set -- "$1" "$( [ -r "$2" ] && printf '%s' "$2" || printf /dev/null)" "$3" "$4" "$5" "$6" "$7" "$8" "${9:-0}"
   [ -r "$1" ] || return 0
-  awk -F'|' -v jf="$2" -v allow="$P_ALLOW" -v policy_ok="$P_OK" -v trust="$3" -v safe="$4" \
+  awk -F'|' -v jf="$2" -v allow="$P_ALLOW" -v policy_ok="$P_OK" -v trust="$3" -v safe="$4" -v lab_age="$9" \
     -v journal="$5" -v id_ok="$6" -v cur_id="$7" -v meter="$8" \
     -v min_pairs="${P_min_pairs:-6}" -v min_gain="${P_min_gain:-0.03}" -v t_min="${P_t_min:-2.5}" \
     -v dearer="${P_dearer:-0.15}" -v early_jank="${P_early_jank:-0.02}" -v early_press="${P_early_press:-0.15}" \
@@ -320,6 +335,9 @@ _selftest() {
   [ -n "$_why" ] || [ "$(_fx "$_t/old" | cut -d= -f2)" = blocked:no_pair_statistics ] || _why=fixture:no_stats
   printf 'knob|radio|testing|a|b|5|0|0|0|0|0|0|0|0|0|0|0|-|-|-1\nkstat|radio|5|nan|0.1|0|0|0|0|1\n' > "$_t/bad"
   [ -n "$_why" ] || [ "$(_fx "$_t/bad" | cut -d= -f2)" = blocked:malformed_statistics ] || _why=fixture:malformed
+  printf 'knob|radio|testing|a|b|5|0|0|0|0|0|0|0|0|0|0|0|-|-|-1\nkstat|radio|5|-0.1|-0.0004|7|0|0|0|1\n' > "$_t/range"
+  [ -n "$_why" ] || [ "$(_fx "$_t/range" | cut -d= -f2)" = blocked:malformed_statistics ] || _why=fixture:range
+  [ -n "$_why" ] || [ "$(_evaluate "$_t/lab" "$_t/j" trusted 0 ok 1 fx high 90000 | awk -F'|' '$2 == "membus_on" { print $14 ":" $15 }')" = inconclusive:stale_evidence ] || _why=fixture:stale
   rm -rf "$_t"
   if [ "$P_OK" != 1 ]; then TRUST=untrusted; TRUST_WHY=policy_invalid
   elif [ -z "$ENGINE_HASH" ] || [ "$ENGINE_HASH" = none ]; then TRUST=untrusted; TRUST_WHY=engine_unreadable
@@ -371,7 +389,7 @@ _record() {
   case "$_changed" in *w*) _wrote=1 ;; esac
   _trust; _sm=0; [ -e "$SAFE" ] && _sm=1
   _verify inc
-  _evaluate "$LAB" "$J" "$TRUST" "$_sm" "$J_STATE" "$ID_OK" "$ID" "$METER" | \
+  _evaluate "$LAB" "$J" "$TRUST" "$_sm" "$J_STATE" "$ID_OK" "$ID" "$METER" "$(_lab_age)" | \
   while IFS='|' read -r _e _k _st _be _tr _n _nb _m _sd _t _pr _jk _ht _v _w _lv _q _jpb; do
     _seg="$(printf '%s' "$_be/$_tr" | _clean)"
     _p="knob=$_k;verdict=$_v;why=$_w;n=$_n;nb=$_nb;t=$_t;quality=$_q;seg=$_seg;lab=$_st;labv=$_lv;policy=$P_HASH;trust=$TRUST;id=$ID"
@@ -441,7 +459,13 @@ _guarded() {  # record_first(0|1)
   _policy; _identity; _meter; _trust; _sm=0; [ -e "$SAFE" ] && _sm=1
   if [ "$1" = 1 ]; then _record; else REC=not_requested; fi
   _verify inc
-  EV="$(_evaluate "$LAB" "$J" "$TRUST" "$_sm" "$J_STATE" "$ID_OK" "$ID" "$METER")"
+  EV="$(_evaluate "$LAB" "$J" "$TRUST" "$_sm" "$J_STATE" "$ID_OK" "$ID" "$METER" "$(_lab_age)")"
+}
+_lab_age() {  # seconds since the lab summary was written; 0 when it cannot be told
+  # File time and wall clock on the same clock (the real one), whatever the journal clock is.
+  case "${ASB_EVO_LAB_AGE:-}" in ''|*[!0-9]*) : ;; *) echo "$ASB_EVO_LAB_AGE"; return 0 ;; esac
+  _m="$(stat -c %Y "$LAB" 2>/dev/null)"; _w="$(date +%s 2>/dev/null)"
+  case "$_m$_w" in ''|*[!0-9]*) echo 0 ;; *) _a=$(( _w - _m )); [ "$_a" -gt 0 ] && echo "$_a" || echo 0 ;; esac
 }
 
 _status() {
@@ -461,8 +485,11 @@ _status() {
   echo "safe_mode=$_sm"
   if [ -r "$LAB" ]; then echo 'lab=present'; else echo 'lab=absent'; fi
   echo "meter=$METER"
-  echo "field_aa=missing"
-  echo "holdout=missing"
+  # Field A/A and holdout are the executor's (asb_evolution_exec.sh); read, never written here.
+  _aa="$(sed -n 's/^aa_state=\([a-z_]*\)$/\1/p' "$EXEC_STATE" 2>/dev/null | head -n 1)"
+  _ho="$(sed -n 's/^holdout_state=\([a-z_]*\)$/\1/p' "$EXEC_STATE" 2>/dev/null | head -n 1)"
+  echo "field_aa=${_aa:-missing}"
+  echo "holdout=${_ho:-missing}"
   echo "record=$REC"
   echo "observed_at=${_obs:-0}"
   echo "journal=$J_STATE"
@@ -487,10 +514,19 @@ case "${1:-status}" in
     # Sanitized report: verdicts, reasons, identity hashes and the journal's shape. App slots
     # are named app1..app3 only; the lab's package names stay on the phone.
     _status | grep -E '^(version|stage|stage_next|policy|policy_hash|min_pairs|engine_hash|identity|identity_complete|trust|trust_reason|safe_mode|lab|meter|field_aa|holdout|record|observed_at|journal|journal_bad|journal_entries)=|^(ev|advice|audit)[|]' ;;
+  note)
+    # The executor's entries (asb_evolution_exec.sh): a fixed set of kinds, sanitized payload,
+    # chained like every other entry. Never onto a damaged journal.
+    case "${2:-}" in proposal|gate|apply|readback|window|restore|rollback|verdict|promote|stop|recover|canary|aa|abort|adopt) : ;;
+      *) echo 'result=invalid_kind'; exit 2 ;; esac
+    _policy; _lock || { echo 'result=busy'; exit 3; }
+    _verify inc
+    if [ "$J_STATE" = damaged ]; then _unlock; echo 'result=journal_damaged'; exit 7; fi
+    if _append "note:$2" "${3:-}"; then _trim; _unlock; echo 'result=recorded'; else _unlock; echo 'result=error'; exit 6; fi ;;
   clear)
     _lock || { echo 'result=busy'; exit 3; }
     rm -f "$J" "$J.tmp" "$D/anchor" "$D/verified" "$D/head" "$D/last" "$D/last.t" "$D/trust" "$D/observed" 2>/dev/null
     _unlock; _policy; _identity; _lock && { _append cleared "by=user;id=$ID"; _unlock; }
     echo 'result=cleared' ;;
-  *) echo 'usage: asb_evolution.sh status|record|evaluate|selftest|advise|verify|export|clear' >&2; exit 2 ;;
+  *) echo 'usage: asb_evolution.sh status|record|evaluate|selftest|advise|verify|export|note|clear' >&2; exit 2 ;;
 esac

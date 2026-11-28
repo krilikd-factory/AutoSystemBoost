@@ -1248,6 +1248,24 @@ _wl_cmp_jobs() {
       }
     }' | sort -u
 }
+# WorkManager Workers seen in the same exact job tags, with the real component that ran them:
+# *job*[r]/#<Worker>#@[<namespace>@]<pkg>/<HostService>. A Worker is not an Android component
+# (it cannot be disabled on its own); this only names which shared host it runs inside, so a
+# report's "background task X" can be found in the component list.
+_wl_cmp_workers() {
+  _cp="${1:-}"
+  _wl_man_pkgok "$_cp" || return 1
+  _wl_bs_dump | awk -v p="$_cp" '
+    /[*]job[*]/ {
+      s = $0
+      while (match(s, /#[A-Za-z0-9_.$-]+#@([A-Za-z0-9_.$-]+@)?[A-Za-z0-9_.]+\/[A-Za-z0-9_.$]+/)) {
+        t = substr(s, RSTART + 1, RLENGTH - 1); s = substr(s, RSTART + RLENGTH)
+        w = t; sub(/#.*/, "", w)
+        c = t; sub(/^[^#]*#@/, "", c); sub(/^[A-Za-z0-9_.$-]+@/, "", c)
+        if (index(c, p "/") == 1 && length(w) <= 120) print "worker|" c "|" w
+      }
+    }' | sort -u
+}
 _wl_cmp_declared() {
   _cp="${1:-}"
   awk -v p="$_cp" '
@@ -1296,6 +1314,10 @@ _wl_cmp_status() {
         [ "$_ss" = 1 ] && { _origin=saved; _act=1; }
         printf 'component|%s|%s|%s|%s|%s|%s|%s\n' "$_ck" "$_sc" "$_ss" "$_st" "$_run" "$_origin" "$_act"
       done
+  # Evidence only, never a component line: which Worker ran inside which shared host.
+  _wl_cmp_workers "$_sp" | while IFS='|' read -r _wk _wc _wn; do
+    _wl_svc_compok "$_sp" "$_wc" && printf 'worker|%s|%s\n' "$_wc" "$_wn"
+  done
 }
 _wl_cmp_disable() {
   _sp="${1:-}"; _sc="${2:-}"; _ck="${3:-service}"; _cm="${4:-}"

@@ -145,6 +145,9 @@ jobs:
             runtime/asb_smart7.sh \
             runtime/asb_evolution.sh \
             runtime/asb_evolution.policy \
+            runtime/asb_evolution_exec.sh \
+            runtime/asb_evolution_exec.policy \
+            runtime/asb_passport.sh \
             runtime/asb_zygisk_link.sh \
             runtime/asb_zygisk_park.sh \
             runtime/asb_device_db.sh \
@@ -720,6 +723,9 @@ jobs:
             "runtime/asb_smart7.sh" \
             "runtime/asb_evolution.sh" \
             "runtime/asb_evolution.policy" \
+            "runtime/asb_evolution_exec.sh" \
+            "runtime/asb_evolution_exec.policy" \
+            "runtime/asb_passport.sh" \
             "runtime/asb_zygisk_link.sh" \
             "runtime/asb_zygisk_park.sh" \
             "runtime/asb_device_db.sh" \
