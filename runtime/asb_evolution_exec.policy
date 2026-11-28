@@ -1,0 +1,40 @@
+# ASB Evolution Engine - the Executor's constitution (schema 1).
+#
+# Rules for the one bounded writer of a setting REQUEST (runtime/asb_evolution_exec.sh). No ASB
+# component writes this file; it ships with the module and changes only through the developer /
+# pull-request loop. A value may tighten a rule, never loosen it below the floor the Executor
+# enforces; a file that fails the check blocks every apply path (fail closed).
+schema=1
+# Knobs that may run a manual experiment. Only the screen-off memory bus (its owner, the Smart
+# lab, reads every write back and gives the bus back when the screen comes on). Every other lab
+# knob stays shadow-only until it has had the same capability/owner/read-back review.
+active=membus_off
+# Field A/A: champion against itself, windows fixed before any result is seen.
+aa_plan=AAAAAA
+aa_min_pairs=3
+aa_max_bias=0.03
+aa_t=2.5
+aa_max_age_days=14
+# Manual A/B/A selection, and the predeclared holdout run only after it (never used to select).
+aba_plan=ABABABA
+aba_min_pairs=3
+holdout_plan=ababa
+holdout_min_pairs=2
+# Benefit and harm, the lab's own numbers: 3 % cheaper with t >= 2.5; 15 % dearer is harm.
+min_gain=0.03
+t_min=2.5
+dearer=0.15
+# A request expires by itself after this many hours (the owner refuses longer ones).
+ttl_h=36
+# Experiments started per rolling 24 hours, each kind.
+daily_budget=1
+# SOC change against the charge counter: compared only once the SOC moved this many points;
+# a ratio further than this from 1 is meter_inconsistent (no correction factor is applied).
+soc_min_points=3
+meter_ratio_tol=0.35
+# A night verdict needs one continuous screen-off spell this long (minutes).
+night_min=180
+# Windows older than this many days are stale evidence.
+stale_days=7
+# Stage 5: off. It cannot be turned on from this file; see the Executor's canary lock.
+canary=off
