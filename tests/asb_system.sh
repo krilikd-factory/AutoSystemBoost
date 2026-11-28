@@ -10867,7 +10867,11 @@ t_bt_ldac_quality_runtime() (
     || fail 'unreadable headset capabilities still lead to a rate write'
   sed -n '/private static void state(String s, String extra)/,/^    }/p' "$j" | grep -q 'renameTo' || fail 'the helper state file is still truncated in place (a concurrent status read sees it empty)'
   grep -q 'getField("SOURCE_CODEC_TYPE_LDAC")' "$j" && grep -q 'n.contains("LDAC")' "$j" || fail 'LDAC found by a hard-coded number only (OPlus LHDC builds renumber codecs)'
-  grep -q 'if (!ldac && wantRate == 0)' "$j" || fail 'a fixed rate is still limited to LDAC'
+  grep -qF 'if (!ldac && !(lhdc && want > 0) && wantRate == 0)' "$j" || fail 'a fixed rate is still limited to LDAC, or LHDC quality is ignored'
+  # V66 test30: the LDAC choice is applied to LHDC in its own codecSpecific1 format, and only
+  # where the link already reports it that way; any other encoding is named and left alone.
+  grep -qF 'quality_skipped=lhdc_encoding_unknown' "$j" || fail 'an LHDC link in an unknown quality format is not named'
+  grep -qF '(ldac || isLhdc(cfg) ? String.valueOf(num(cfg, "getCodecSpecific1"))' "$j" || fail 'the LHDC quality is not shown in the helper status'
   grep -q 'state("failed"' "$j" || fail 'a helper that dies at start leaves no trace'
   grep -q 'invoke(ctx, "bluetooth")' "$j" || fail 'the adapter still comes only from getDefaultAdapter (null in app_process on Android 16+)'
   grep -q 'state("waiting"' "$j" && grep -q 'handler.postDelayed(() -> start(ctx)' "$j" || fail 'a watcher exits when Bluetooth is not up yet instead of waiting'
@@ -10911,13 +10915,17 @@ public final class Cadence {
         f("eventsSeen").setBoolean(null, true); f("followups").setInt(null, 3);   // what onReceive sets
         for (int i = 0; i < 4; i++) o.append(' ').append(tick());
         f("events").setBoolean(null, false); o.append(' ').append(tick());       // no broadcasts at all
+        Method lq = BtCodec.class.getDeclaredMethod("lhdcQuality", long.class, long.class); lq.setAccessible(true);
+        o.append(" |");
+        long[][] c = { {1000, 0x8009}, {1001, 0x8009}, {1002, 0x8009}, {1003, 0x8007}, {1000, 0x18009}, {1000, 0x9}, {1000, 0x800A}, {1000, -1}, {0, 0x8009} };
+        for (long[] x : c) o.append(' ').append(Long.toHexString((Long) lq.invoke(null, x[0], x[1])));
         System.out.println(o);
     }
 }
 X
     if javac --release 8 -nowarn -d "$J/c" $(find "$J/src" -name '*.java') "$ROOT/src/btcodec/asb/BtCodec.java" 2>"$J/err"; then
       got="$(java -cp "$J/c" asb.Cadence 2>/dev/null)"
-      [ "$got" = '300000 5000 15000 45000 1800000 300000' ] || fail "watcher cadence: $got"
+      [ "$got" = '300000 5000 15000 45000 1800000 300000 | 8007 8006 8005 8009 18007 ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff' ] || fail "watcher cadence / LHDC mapping: $got"
     else
       cat "$J/err" >&2; fail 'BtCodec.java does not compile'
     fi
@@ -10928,7 +10936,7 @@ X
   grep -q 'bt_ldac_quality=auto' "$ROOT/config/governor.conf" || fail 'default missing'
   grep -q '^bt_ldac_quality|' "$ROOT/config/key_ownership.tsv" || fail 'ownership missing'
   grep -q 'asb_bt_codec.sh" stop' "$ROOT/uninstall.sh" || fail 'uninstall does not stop the helper'
-  echo 'PASS bt ldac quality: auto removes the helper, a fixed value needs it, LDAC-only with read-back'
+  echo 'PASS bt ldac quality: auto removes the helper, a fixed value needs it, LDAC and known-format LHDC with read-back'
 )
 
 t_component_state_class_only() (

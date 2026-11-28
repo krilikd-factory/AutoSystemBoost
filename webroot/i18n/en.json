@@ -840,8 +840,8 @@
       "desc": "20 Hz high-pass before tone stages. Requires advanced-v1 DSP."
     },
     "bt_ldac_quality": {
-      "name": "LDAC Playback Quality",
-      "desc": "Keeps the LDAC quality you pick after every reconnect, instead of falling back to adaptive bitrate. It is the same setting as Developer options, applied again when the headset connects or the codec changes, and read back afterwards. Nothing changes for AAC, aptX, SBC or LHDC, or for headsets that do not use LDAC. 990/909 kbps needs a clean radio link; on a busy link it can stutter, then choose 660/606 or adaptive. A small background helper stays resident while a fixed quality is selected; Auto removes it."
+      "name": "LDAC/LHDC Playback Quality",
+      "desc": "Keeps the LDAC or LHDC quality you pick after every reconnect, instead of falling back to adaptive bitrate. It is the same setting as Developer options, applied again when the headset connects or the codec changes, and read back afterwards. For LHDC the same buttons mean High 900, Mid 500 and Low 400 kbps and adaptive; it is written only when the phone reports the LHDC quality in its usual format, otherwise it is left as it is and the status says so. Nothing changes for AAC, aptX or SBC. The highest step needs a clean radio link; on a busy link it can stutter, then choose a lower step or adaptive. A small background helper stays resident while a fixed quality is selected; Auto removes it."
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC Sample Rate",

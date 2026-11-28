@@ -48,6 +48,14 @@ Status: WAITING_FOR_FIELD_VALIDATION. Host regression only; nothing below is a p
   first one arrives (until then the existing 2/5-minute uptime cadence applies), and each
   connection/codec event gets three bounded follow-up checks (5, 15, 45 s) against the stack's
   own renegotiation. Tested in a JVM on the real helper; not yet confirmed on the phone.
+- **Playback quality for LHDC too** (owner's request). The quality card is now LDAC/LHDC: the
+  same choice is written to an LHDC link in LHDC's own codecSpecific1 format - 0x8000 plus a mode
+  index (Savitech's Android convention: 7 High 900, 6 Mid 500, 5 Low 400, 9 ABR kbps), its
+  other bits kept - and read back like LDAC. It is written only where the link already reports
+  its quality in that format (the owner's asbdiag: LHDC with 0x8009, ABR); any other encoding is
+  left alone and named `quality_skipped=lhdc_encoding_unknown`. The mapping is the vendor's
+  public convention, not read from this ROM: whether the OPlus stack keeps it is a phone result
+  still to come. AAC/aptX/SBC are not touched.
 - **WorkManager Workers in the component dialog** (a user report: "OneTimePushReceiveWorker is
   not in service discovery"). A Worker is not an Android component and cannot be disabled on
   its own; Android's job tags name the shared host it ran in. `component-list` now adds
