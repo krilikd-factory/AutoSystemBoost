@@ -3865,7 +3865,7 @@ html[data-asb-theme="light"] .kernel-card.cat-kernel .kernel-clear:not(:disabled
 #cfgToolsRow   { width: 100%; align-self: stretch; display: flex; gap: 7px; margin: 0 0 6px; align-items: stretch; min-width: 0; }
 /* All profile actions intentionally share one row. Their compact labels stay readable in
  * Russian while releasing a complete row for the footer to align with the other pages. */
-#cfgActionsRow { width: 100%; align-self: stretch; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.32fr); gap: 7px; margin: 0 0 10px; align-items: stretch; min-width: 0; }
+#cfgActionsRow { width: 100%; align-self: stretch; display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.34fr) minmax(0, 1.22fr); gap: 7px; margin: 0 0 10px; align-items: stretch; min-width: 0; }
 /* dev18: the Infirmary button is the one special entry in this row, so it reads as one: a
  * green pharmacy cross with its own glow on a lit green glass capsule, a little wider than
  * its neighbours so the name never collapses into an ellipsis. Everything here is static. */
@@ -3903,6 +3903,94 @@ html[data-asb-theme="light"] .cfg-inf-emblem svg { filter: drop-shadow(0 1px 1px
   #cfgActionsRow .cfg-infirmary-btn { border-color: ButtonText !important; box-shadow: none !important; background: ButtonFace !important; color: ButtonText !important; }
   .inf-stop-a, .inf-stop-b { stop-color: ButtonText; }
 }
+/* V66 test30: Configs (one button, a menu of three) and the Evolution Engine entry.
+ * --evolution-accent is its own token: an electric violet with a magenta glow, kept apart
+ * from the profile, success/warning/error and Infirmary hues and from the lavender of the
+ * Interface category by saturation; the atom and the name carry the meaning, not the colour. */
+:root { --evolution-accent: #8b5cf6; --evolution-glow: rgba(217,70,239,.30); --evolution-ink: #e4dcff; }
+html[data-asb-theme="light"] { --evolution-accent: #6d28d9; --evolution-glow: rgba(109,40,217,.20); --evolution-ink: #4c1d95; }
+#cfgConfigsWrap { position: relative; min-width: 0; display: flex; }
+#cfgConfigsWrap .cfg-configs-btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.cfg-configs-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-configs-caret { flex: 0 0 auto; font-size: 10px; opacity: .7; }
+.cfg-configs-pop { min-width: 190px; }
+.cfg-configs-pop button { display: block; width: 100%; text-align: left; }
+.cfg-configs-pop button.reset { color: #ffb4a8; }
+html[data-asb-theme="light"] .cfg-configs-pop button.reset { color: #a3261b; }
+#cfgActionsRow .cfg-backup.cfg-evolution-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 6px 7px 6px 6px; white-space: normal; overflow: visible; text-overflow: clip;
+  color: var(--evolution-ink) !important; font-weight: 750; letter-spacing: .1px;
+  background: linear-gradient(135deg, rgba(139,92,246,.30) 0%, rgba(217,70,239,.12) 60%, rgba(56,189,248,.07) 100%), rgba(10,6,22,.94) !important;
+  border: 1px solid rgba(167,139,250,.62) !important;
+  box-shadow: inset 0 1px 0 rgba(235,225,255,.18), 0 5px 18px var(--evolution-glow) !important;
+  transition: transform .12s ease, box-shadow .2s ease;
+}
+#cfgActionsRow .cfg-evolution-btn:hover { box-shadow: inset 0 1px 0 rgba(235,225,255,.22), 0 6px 22px var(--evolution-glow) !important; }
+#cfgActionsRow .cfg-evolution-btn:active { transform: scale(.965); }
+#cfgActionsRow .cfg-evolution-btn:focus-visible { outline: 2px solid var(--evolution-accent); outline-offset: 2px; }
+#cfgActionsRow .cfg-evolution-btn:disabled { opacity: .55; filter: saturate(.4); }
+.cfg-evo-emblem { flex: 0 0 auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 8px; color: #c4b5fd;
+  background: radial-gradient(circle at 50% 45%, rgba(196,181,253,.28), rgba(196,181,253,0) 72%); }
+.cfg-evo-emblem svg { width: 18px; height: 18px; display: block; filter: drop-shadow(0 0 3px rgba(217,70,239,.65)); }
+/* A long name ("Движок Эволюции") wraps onto two lines instead of being cut off. */
+.cfg-evo-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.12; text-align: left; font-size: 11px; }
+html[data-asb-theme="light"] #cfgActionsRow .cfg-evolution-btn {
+  background: linear-gradient(135deg, #ede6ff 0%, #f5e8ff 60%, #e6f2fb 100%) !important;
+  border-color: rgba(109,40,217,.48) !important; box-shadow: inset 0 1px 0 #fff, 0 4px 14px var(--evolution-glow) !important;
+}
+html[data-asb-theme="light"] .cfg-evo-emblem { color: #6d28d9; }
+html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  #cfgActionsRow .cfg-backup.cfg-evolution-btn, #cfgActionsRow .cfg-backup.cfg-evolution-btn:active { transition: none; transform: none; }
+  .evo-pg-btn, .evo-pg-btn:active { transition: none; transform: none; }
+}
+@media (forced-colors: active) {
+  #cfgActionsRow .cfg-evolution-btn { border-color: ButtonText !important; box-shadow: none !important; background: ButtonFace !important; color: ButtonText !important; }
+  .cfg-evo-emblem { color: ButtonText; }
+}
+/* The Evolution Engine page: evidence first. */
+.evo-pg { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 18px; }
+.evo-pg-hero { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 10px; align-items: center; padding: 12px; border-radius: 16px;
+  border: 1px solid rgba(167,139,250,.42); background: linear-gradient(135deg, rgba(139,92,246,.16), rgba(10,6,22,.6)); }
+.evo-pg-hero .cfg-evo-emblem { width: 38px; height: 38px; border-radius: 12px; }
+.evo-pg-hero .cfg-evo-emblem svg { width: 30px; height: 30px; }
+.evo-pg-state { font-size: 15px; font-weight: 800; color: var(--evolution-ink); overflow-wrap: anywhere; }
+.evo-pg-why { font-size: 12px; opacity: .85; overflow-wrap: anywhere; margin-top: 2px; }
+.evo-pg-sec { padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,.10); background: rgba(5,7,7,.55); }
+.evo-pg-h { font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; opacity: .7; margin-bottom: 6px; }
+.evo-pg-row { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 8px; font-size: 12px; padding: 3px 0; }
+.evo-pg-row > :first-child { opacity: .72; }
+.evo-pg-row > :last-child { overflow-wrap: anywhere; }
+.evo-pg-row.warn > :last-child { color: #ffcf8a; }
+.evo-pg-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.evo-pg-chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); }
+.evo-pg-chip.debt { border-color: rgba(255,207,138,.5); color: #ffcf8a; }
+.evo-pg-chip.ok { border-color: rgba(167,139,250,.5); }
+.evo-pg-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.evo-pg-tile { padding: 8px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); min-width: 0; }
+.evo-pg-tile b { display: block; font-size: 11px; opacity: .75; }
+.evo-pg-tile .v { font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
+.evo-pg-tile .v.unknown { opacity: .55; font-style: italic; font-weight: 600; }
+.evo-pg-tile .v.harm { color: #ff9c8f; }
+.evo-pg-tile small { display: block; font-size: 10.5px; opacity: .7; overflow-wrap: anywhere; }
+.evo-pg-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.evo-pg-btn { min-height: 40px; padding: 7px 8px; border-radius: 11px; border: 1px solid rgba(167,139,250,.5); background: rgba(139,92,246,.14);
+  color: var(--evolution-ink); font-weight: 700; font-size: 12px; text-align: left; white-space: normal; overflow-wrap: anywhere; transition: transform .1s ease; }
+.evo-pg-btn:active { transform: scale(.97); }
+.evo-pg-btn:focus-visible { outline: 2px solid var(--evolution-accent); outline-offset: 2px; }
+.evo-pg-btn.armed { border-color: #ffcf8a; color: #ffe2b5; }
+.evo-pg-btn.stop { border-color: rgba(255,156,143,.6); background: rgba(255,120,100,.12); color: #ffd3cc; }
+.evo-pg-btn:disabled { opacity: .5; }
+.evo-pg-btn small { display: block; font-weight: 500; font-size: 10.5px; opacity: .8; }
+.evo-pg-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10.5px; max-height: 260px; overflow: auto; margin: 6px 0 0; }
+.evo-pg-note { font-size: 11px; opacity: .75; }
+html[data-asb-theme="light"] .evo-pg-sec { background: rgba(255,255,255,.7); border-color: rgba(0,0,0,.10); }
+html[data-asb-theme="light"] .evo-pg-hero { background: linear-gradient(135deg, #efe8ff, #fff); }
+html[data-asb-theme="light"] .evo-pg-row.warn > :last-child, html[data-asb-theme="light"] .evo-pg-chip.debt { color: #8a4b00; border-color: rgba(138,75,0,.4); }
+html[data-asb-theme="light"] .evo-pg-tile .v.harm { color: #a3261b; }
+html[data-asb-theme="light"] .evo-pg-btn { background: #f3eeff; }
+html[data-asb-theme="light"] .evo-pg-btn.stop { color: #8a1c12; background: #fff0ee; }
 
 /* dev18: Infirmary page - the hero line and the Battery Fix stepper card. */
 .inf-hero {
@@ -7386,7 +7474,7 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu { background: #f
 
   <div class="sec">
     <div class="sec-line"></div>
-    <div class="sec-label" data-i18n="sec_config">Configuration</div>
+    <div class="sec-label" data-i18n="sec_config">Menu</div>
     <div class="sec-line"></div>
   </div>
 
@@ -7423,10 +7511,24 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu { background: #f
 
     <!-- Profile actions share one compact row so the config hub has the same footer level
          as the other pages. The translated labels are deliberately short. -->
+    <!-- V66 test30: one Configs button holds the three config actions (save, open, reset - the
+         same handlers as before, reset still behind its own confirmation dialog); the
+         Evolution Engine button sits left of the Infirmary. DOM order = visual order. -->
     <div id="cfgActionsRow" aria-label="Saved settings profiles">
-      <button class="cfg-backup" onclick="cfgExport()" data-i18n="cfg_profile_save_short">↑ Save</button>
-      <button class="cfg-backup" onclick="cfgImport()" data-i18n="cfg_profile_load_short">↓ Open</button>
-      <button class="cfg-backup" onclick="cfgResetDialogOpen()" data-i18n="cfg_smart_reset">↺ Reset</button>
+      <div id="cfgConfigsWrap">
+        <button class="cfg-backup cfg-configs-btn" id="cfgConfigsBtn" type="button"
+                onclick="cfgConfigsMenuToggle(event)" onkeydown="cfgConfigsMenuKey(event)"
+                aria-haspopup="menu" aria-expanded="false" aria-controls="cfgConfigsPop"><span class="cfg-configs-label" data-i18n="cfg_configs">Configs</span><span class="cfg-configs-caret" aria-hidden="true">▾</span></button>
+        <div class="cfg-lang-pop cfg-configs-pop" id="cfgConfigsPop" role="menu" aria-label="Configs" hidden>
+          <button class="save" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'save')"><span data-i18n="cfg_profile_save_short">↑ Save</span></button>
+          <button class="open" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'open')"><span data-i18n="cfg_profile_load_short">↓ Open</span></button>
+          <button class="reset" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'reset')"><span data-i18n="cfg_smart_reset">↺ Reset</span></button>
+        </div>
+      </div>
+      <button class="cfg-backup cfg-evolution-btn" id="cfgEvolutionBtn" type="button" onclick="cfgOpenEvolution()">
+        <span class="cfg-evo-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.55"><ellipse cx="12" cy="12" rx="9.6" ry="3.7"/><ellipse cx="12" cy="12" rx="9.6" ry="3.7" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.6" ry="3.7" transform="rotate(120 12 12)"/></g><circle cx="12" cy="12" r="2.1" fill="currentColor"/></svg></span>
+        <span class="cfg-evo-label" data-i18n="evo_btn">Evolution Engine</span>
+      </button>
       <button class="cfg-backup cfg-infirmary-btn" id="cfgInfirmaryBtn" type="button" onclick="cfgOpenInfirmary()">
         <span class="cfg-inf-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><defs><linearGradient id="asbInfBtnGrad" x1="0" y1="0" x2="1" y2="1"><stop class="inf-stop-a" offset="0"/><stop class="inf-stop-b" offset="1"/></linearGradient></defs><path d="M9.4 3h5.2A1.4 1.4 0 0 1 16 4.4V8h3.6A1.4 1.4 0 0 1 21 9.4v5.2a1.4 1.4 0 0 1-1.4 1.4H16v3.6a1.4 1.4 0 0 1-1.4 1.4H9.4A1.4 1.4 0 0 1 8 19.6V16H4.4A1.4 1.4 0 0 1 3 14.6V9.4A1.4 1.4 0 0 1 4.4 8H8V4.4A1.4 1.4 0 0 1 9.4 3z" fill="url(#asbInfBtnGrad)"/></svg></span>
         <span class="cfg-inf-label" data-i18n="inf_title">Infirmary</span>
@@ -7816,6 +7918,7 @@ const TECH_ICON_PATHS = {
   /* a display with a waveform rising to a top line - the panel's maximum while touched. */
   refresh_peak: '<rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M7.3 14.5l2.2-2.2 2 1.6 3-4.4 2.2 1.2"/><path d="M7 6.8h10"/>',
   pharmacy: '<rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/>',
+  atom: '<ellipse cx="12" cy="12" rx="9.6" ry="3.7"/><ellipse cx="12" cy="12" rx="9.6" ry="3.7" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.6" ry="3.7" transform="rotate(120 12 12)"/><circle cx="12" cy="12" r="1.6"/>',
   wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L4 17l3 3 5.5-5.5a4 4 0 0 0 5.2-5.2l-2.3 2.3-2.4-.6-.6-2.4z"/>',
   /* soter_fix (dev47): a fingerprint with a small repair arrow - the payment-biometric key
      server being reset and restarted, not a generic wrench. */
@@ -11864,7 +11967,8 @@ const CFG_GROUPS = [
  * this side table. cfgGroupMeta is the one lookup both the hub groups and the Infirmary pass
  * through, so a header or a search badge resolves for either. */
 const CFG_EXTRA_GROUPS = {
-  infirmary: { id:'infirmary', icon:'pharmacy', name:'Infirmary', ru:'\u041B\u0435\u0447\u0435\u0431\u043D\u0438\u0446\u0430' }
+  infirmary: { id:'infirmary', icon:'pharmacy', name:'Infirmary', ru:'\u041B\u0435\u0447\u0435\u0431\u043D\u0438\u0446\u0430' },
+  evolution: { id:'evolution', icon:'atom', name:'Evolution Engine', ru:'\u0414\u0432\u0438\u0436\u043E\u043A \u042D\u0432\u043E\u043B\u044E\u0446\u0438\u0438' }
 };
 function cfgGroupMeta(id) { return CFG_GROUPS.filter(x => x.id === id)[0] || CFG_EXTRA_GROUPS[id] || null; }
 // Where each tunable lives. BG_TRIM and cool_gaming sit under Battery rather than their
@@ -12477,6 +12581,341 @@ function asbPharmacyCross(gid) {
     + '<path d="M9.6 4.4h4.8M4.6 9.4" stroke="rgba(255,255,255,.55)" stroke-width="1" stroke-linecap="round"/></svg>';
 }
 function cfgOpenInfirmary() { uiSound('nav'); cfgShowGroup('infirmary'); }
+/* V66 test30: one Configs button, a menu of the three config actions it replaced. The actions
+ * are the same handlers as before (cfgExport / cfgImport / cfgResetDialogOpen): the reset
+ * still opens its own confirmation dialog, cancelling it changes nothing. */
+let _cfgConfigsMenuArmed = false;
+function cfgConfigsMenuItems() {
+  const pop = _el('cfgConfigsPop');
+  return pop ? Array.prototype.slice.call(pop.querySelectorAll('button[role="menuitem"]')) : [];
+}
+function cfgConfigsMenuClose(restoreFocus) {
+  const pop = _el('cfgConfigsPop'), btn = _el('cfgConfigsBtn');
+  if (pop) pop.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && btn && btn.focus) btn.focus();
+}
+function cfgConfigsMenuInit() {
+  if (_cfgConfigsMenuArmed) return;
+  _cfgConfigsMenuArmed = true;
+  const pop0 = _el('cfgConfigsPop');
+  if (pop0 && document.body && pop0.parentNode !== document.body) document.body.appendChild(pop0);
+  document.addEventListener('click', function (ev) {
+    const pop = _el('cfgConfigsPop'), wrap = _el('cfgConfigsWrap');
+    if (!pop || pop.hidden || (wrap && wrap.contains(ev.target)) || pop.contains(ev.target)) return;
+    cfgConfigsMenuClose(false);
+  });
+  document.addEventListener('keydown', function (ev) {
+    const pop = _el('cfgConfigsPop');
+    if (!pop || pop.hidden) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cfgConfigsMenuClose(true); return; }
+    if (['ArrowDown','ArrowUp','Home','End'].indexOf(ev.key) < 0) return;
+    const items = cfgConfigsMenuItems(); if (!items.length) return;
+    ev.preventDefault(); ev.stopPropagation();
+    let i = items.indexOf(document.activeElement);
+    if (ev.key === 'Home') i = 0;
+    else if (ev.key === 'End') i = items.length - 1;
+    else if (ev.key === 'ArrowDown') i = (i + 1 + items.length) % items.length;
+    else i = (i - 1 + items.length) % items.length;
+    items[i].focus();
+  }, true);
+  window.addEventListener('resize', function () { cfgConfigsMenuClose(false); });
+}
+function cfgConfigsMenuToggle(e) {
+  if (e) e.stopPropagation();
+  const pop = _el('cfgConfigsPop'), btn = _el('cfgConfigsBtn');
+  if (!pop || !btn) return;
+  if (!pop.hidden) { cfgConfigsMenuClose(true); return; }
+  if (typeof cfgRebootMenuClose === 'function') cfgRebootMenuClose(false);
+  const lang = _el('cfgLangPop'); if (lang) lang.hidden = true;
+  cfgConfigsMenuInit();
+  pop.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  const z = window._asbUiScale || 1;
+  const r = btn.getBoundingClientRect();
+  pop.style.position = 'fixed'; pop.style.right = 'auto';
+  pop.style.left = (Math.max(8, r.left) / z) + 'px';
+  pop.style.bottom = 'auto';
+  pop.style.top = ((r.bottom + 8) / z) + 'px';
+  pop.style.maxHeight = (Math.max(152, (window.innerHeight || 640) - r.bottom - 24) / z) + 'px';
+  const items = cfgConfigsMenuItems();
+  if (items[0] && items[0].focus) items[0].focus();
+}
+function cfgConfigsMenuKey(e) {
+  if (!e || e.key !== 'ArrowDown') return;
+  const pop = _el('cfgConfigsPop');
+  if (pop && pop.hidden) { e.preventDefault(); cfgConfigsMenuToggle(e); }
+}
+function cfgConfigsMenuAction(e, kind) {
+  if (e) e.stopPropagation();
+  cfgConfigsMenuClose(false);
+  if (kind === 'save') cfgExport();
+  else if (kind === 'open') cfgImport();
+  else if (kind === 'reset') cfgResetDialogOpen();
+}
+
+/* V66 test30: the Evolution Engine page - a screen of its own, like the Infirmary. One read of
+ * runtime/asb_evolution_exec.sh status when the page opens (and on Refresh or after an
+ * action); no timer and no polling. Every value is parsed strictly and inserted as text. The
+ * page draws no gate of its own: a control is enabled exactly when the Executor's Safety Gate
+ * says so, and a disabled one names the Gate's reason. */
+const EVOX_CMD = function (a) { return 'MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_evolution_exec.sh') + ' ' + a; };
+const EVOX_STATES = ['shadow','blocked','held','aa_required','aa_running','aa_failed','ready_for_manual_aba','experiment_A','experiment_B',
+  'restoring','eligible_for_holdout','holdout_running','field_validated','rejected','inconclusive','rolled_back','restore_failed',
+  'owner_conflict','safe_mode','journal_damaged','evaluator_untrusted'];
+const EVOX_STATE_TEXT = {"shadow": "shadow only", "blocked": "blocked", "held": "held", "aa_required": "field A/A needed first", "aa_running": "field A/A running",
+  "aa_failed": "field A/A failed", "ready_for_manual_aba": "ready for a manual A/B/A", "experiment_A": "A/B/A: champion window", "experiment_B": "A/B/A: challenger window",
+  "restoring": "restoring the champion", "eligible_for_holdout": "eligible for a holdout check", "holdout_running": "holdout running",
+  "field_validated": "validated on this device and generation", "rejected": "rejected", "inconclusive": "inconclusive", "rolled_back": "rolled back",
+  "restore_failed": "restore failed", "owner_conflict": "owner conflict", "safe_mode": "Safe mode", "journal_damaged": "journal damaged", "evaluator_untrusted": "evaluator untrusted"};
+const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "journal_damaged": "journal damaged", "evaluator_untrusted": "the evaluator's self-check failed",
+  "record_busy": "journal busy: this reading was not recorded", "no_lab": "the Smart lab has written no summary", "stale_evidence": "the evidence is too old",
+  "unproven_pair_identity": "no pairs proven to be from this build", "generation_mismatch": "measured on another build, ROM, kernel or capability set",
+  "too_few_pairs": "too few pairs", "insufficient_jank_coverage": "frames not counted", "meter_inconsistent": "charge counter and SOC disagree",
+  "mixed_context": "windows not comparable (temperature, charge, traffic or time)", "field_AA_missing": "no field A/A on this generation yet",
+  "field_AA_failed": "field A/A found a difference where there is none", "holdout_missing": "no holdout yet", "holdout_failed": "the holdout did not repeat the result",
+  "safe_mode": "Safe mode", "owner_conflict": "another writer holds a bus voter", "restore_failed": "the champion did not read back", "not_exposed": "not exposed on this device",
+  "unknown": "unknown", "owner_unreachable": "the governor does not answer", "owner_busy": "the owner is running an experiment", "policy_invalid": "the Executor's rules failed their check",
+  "evaluator_policy_invalid": "the evaluator's rules failed their check", "generation_unknown": "device generation unknown", "lab_off": "the Smart lab is off",
+  "champion_unknown": "the current champion is not published", "experiment_running": "an experiment is running", "daily_budget": "one experiment of this kind per day",
+  "no_next_step": "no further step to try", "holdout_not_ready": "the A/B/A has not made it eligible", "restore_unproven": "restore not proven yet",
+  "champion_changed": "the champion changed since", "no_promotion": "nothing promoted to roll back", "canary_prerequisites_missing": "needs several holdout-validated runs on this generation",
+  "canary_not_in_this_build": "not part of this build", "no_experiment": "nothing running", "confirmation_required": "confirm first",
+  "insufficient_window_coverage": "not enough usable windows", "readback_unavailable": "a setting did not read back", "meter_unknown": "battery capacity not readable",
+  "user_stop": "stopped by you", "plan_done": "all windows measured", "early_dearer": "clearly dearer: stopped early", "dearer": "dearer", "dearer_significant": "dearer, beyond the noise",
+  "within_noise": "difference within the noise", "cheaper_significant": "cheaper, beyond the noise", "replicated": "the holdout repeated it",
+  "no_systematic_difference": "no systematic difference", "interrupted": "interrupted by a restart", "interrupted_by_reboot": "interrupted by a reboot",
+  "pin_removed": "request withdrawn", "expired": "the request expired", "requested": "requested", "field_AA_running": "field A/A running",
+  "recorder_overhead_limited": "the recorder's own cost limits the reading", "thermal_critical": "the governor reports a thermal cap", "restore_unverified": "restore not provable: reboot to reset the bus", "crash_in_challenger_window": "the governor stopped inside a challenger window", "journal_unwritable": "the journal could not be written", "owner_not_answered_yet": "the owner has not answered yet"};
+const EVOX_ACT = {"start_aa": ["evox_act_aa", "Start field A/A", "start-aa", 0], "start_aba": ["evox_act_aba", "Start manual A/B/A", "start-aba confirm", 1],
+  "continue_holdout": ["evox_act_holdout", "Run the holdout", "continue-holdout confirm", 1], "stop": ["evox_act_stop", "Stop and restore the champion", "stop", 0],
+  "promote": ["evox_act_promote", "Make it the champion", "promote", 1], "rollback": ["evox_act_rollback", "Roll back the champion", "rollback", 1],
+  "canary": ["evox_act_canary", "Canary (stage 5)", "canary-optin", 0]};
+const EVOX_ARMS = ['bus free', 'bus 50%', 'bus lowest'];
+let _evoPg = { seq: 0, data: null, err: '', busy: '', armed: '', armedAt: 0, msg: '', exportText: '', passport: '' };
+function evoxNum(v, lo, hi) {
+  if (!/^-?\d+(\.\d+)?$/.test(String(v))) return null;
+  const n = parseFloat(v);
+  if (!isFinite(n) || (lo !== undefined && n < lo) || (hi !== undefined && n > hi)) return null;
+  return n;
+}
+function evoxCode(v) { return /^[A-Za-z0-9_]{1,40}$/.test(String(v || '')) ? String(v) : ''; }
+function evoxReason(code) {
+  return String(code || '').split(',').map(evoxCode).filter(Boolean)
+    .map(function (c) { return T('evox_r_' + c, EVOX_REASON_TEXT[c] || c.replace(/_/g, ' ')); }).join(' · ');
+}
+function evoxParse(out) {
+  const g = { ok: false, kv: {}, ctl: {}, debt: [], hist: [], strat: [], cand: null, shadow: [], ev: [], win: [] };
+  String(out || '').split('\n').forEach(function (ln) {
+    ln = ln.trim();
+    const m = /^([a-z_]+)=([A-Za-z0-9_.:,%+-]{0,120})$/.exec(ln);
+    if (m) { g.kv[m[1]] = m[2]; if (m[1] === 'x_version' && m[2] === '1') g.ok = true; return; }
+    const f = ln.split('|');
+    if (f[0] === 'ctl' && f.length === 4 && EVOX_ACT[f[1]] !== undefined || (f[0] === 'ctl' && f.length === 4 && f[1] === 'export')) {
+      if (f[2] === '0' || f[2] === '1') g.ctl[f[1]] = { on: f[2] === '1', why: f[3] === '-' ? '' : f[3] };
+    } else if (f[0] === 'debt' && f.length === 4 && /^[a-z_]+$/.test(f[1])) {
+      g.debt.push({ k: f[1], have: evoxNum(f[2], 0, 1e6), need: evoxNum(f[3], 0, 1e6) });
+    } else if (f[0] === 'hist' && f.length === 10) {
+      g.hist.push({ ts: evoxNum(f[1], 0), kind: evoxCode(f[3]), v: evoxCode(f[4]), why: evoxCode(f[5]), n: evoxNum(f[6], 0, 1000), mean: evoxNum(f[7], -1, 10), rel: evoxCode(f[8].split(':')[0]), restore: evoxCode(f[9]) });
+    } else if (f[0] === 'strat' && f.length >= 9) {
+      const o = {}; f.slice(1).forEach(function (x) { const p = x.indexOf('='); if (p > 0) o[x.slice(0, p)] = x.slice(p + 1); });
+      g.strat.push({ status: evoxCode(o.status), arm: evoxNum(o.arm, 0, 2), why: evoxCode(o.why), scope: evoxCode(o.scope) });
+    } else if (f[0] === 'cand' && f.length >= 3) {
+      g.cand = { knob: evoxCode(f[1]) }; f.slice(2).forEach(function (x) { const p = x.indexOf('='); if (p > 0) g.cand[x.slice(0, p)] = evoxCode(x.slice(p + 1)); });
+    } else if (f[0] === 'ev' && f.length === 18 && EVO_KNOBS.indexOf(f[1]) >= 0 && EVO_VERDICTS.indexOf(f[13]) >= 0) {
+      g.ev.push({ knob: f[1], verdict: f[13], why: evoxCode(f[14]) });
+    } else if (f[0] === 'xwin' && f.length === 20) {
+      g.win.push({ idx: evoxNum(f[2], 0, 64), ph: /^[ABab]$/.test(f[3]) ? f[3] : '?', res: evoxCode(f[5]), mw: evoxNum(f[7], 0, 30000) });
+    }
+  });
+  return g;
+}
+function evoxEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; }
+function evoxRow(sec, k, v, warn) { const r = evoxEl('div', 'evo-pg-row' + (warn ? ' warn' : '')); r.appendChild(evoxEl('span', '', k)); r.appendChild(evoxEl('span', '', v)); sec.appendChild(r); return r; }
+function evoxSec(root, title) { const s = evoxEl('div', 'evo-pg-sec'); s.appendChild(evoxEl('div', 'evo-pg-h', title)); root.appendChild(s); return s; }
+function evoxArm(v) { const n = evoxNum(v, 0, 2); return n === null ? T('evo_unknown', 'unknown') : T('evox_arm_' + n, EVOX_ARMS[n]); }
+function evoxPct(v) { const n = evoxNum(v, -1, 10); return n === null ? null : (n > 0 ? '+' : '') + (n * 100).toFixed(1) + ' %'; }
+function cfgOpenEvolution() { uiSound('nav'); cfgShowGroup('evolution'); }
+function evolutionPageRender(list) {
+  const root = evoxEl('div', 'evo-pg'); root.id = 'evoPageRoot';
+  list.appendChild(root);
+  evolutionPagePaint();
+  if (!_evoPg.data && !_evoPg.busy) evolutionPageLoad();
+}
+async function evolutionPageLoad() {
+  const seq = ++_evoPg.seq;
+  _evoPg.busy = 'read'; evolutionPagePaint();
+  let r = null;
+  try { r = await asbRunDetached('evox', EVOX_CMD('status'), 30000); } catch (e) { r = null; }
+  if (seq !== _evoPg.seq) return;
+  _evoPg.busy = '';
+  /* A failed read keeps the last good one on screen, marked as old - it is never wiped. */
+  const g = r && r.errno === 0 ? evoxParse(r.stdout) : null;
+  if (g && g.ok) { _evoPg.data = g; _evoPg.err = ''; } else { _evoPg.err = 'unreadable'; }
+  evolutionPagePaint();
+}
+async function evolutionPageAct(action) {
+  const a = EVOX_ACT[action]; if (!a || _evoPg.busy) return;
+  const g = _evoPg.data; const c = g && g.ctl[action];
+  if (!c || !c.on) return;
+  /* Starting a run, the holdout, a promotion or a rollback takes a second tap within 4 s. */
+  if (a[3] && !(_evoPg.armed === action && Date.now() - _evoPg.armedAt <= 4000)) {
+    _evoPg.armed = action; _evoPg.armedAt = Date.now(); evolutionPagePaint(); return;
+  }
+  _evoPg.armed = '';
+  let arg = a[2];
+  if (action === 'promote') arg += ' ' + shQuote(evoxCode(g.kv.x_holdout_exp) || '-');
+  if (action === 'rollback') arg += ' ' + shQuote(evoxCode(g.kv.x_promo_exp) || '-');
+  _evoPg.busy = action; _evoPg.msg = ''; evolutionPagePaint();
+  let r = null;
+  try { r = await asbRunDetached('evoxa', EVOX_CMD(arg), 45000); } catch (e) { r = null; }
+  const res = r ? (/^result=([a-z_]+)$/m.exec(r.stdout || '') || [])[1] : '';
+  const why = r ? (/^reason=([A-Za-z0-9_,]+)$/m.exec(r.stdout || '') || [])[1] : '';
+  _evoPg.msg = res ? T('evox_res_' + res, res.replace(/_/g, ' ')) + (why ? ' · ' + evoxReason(why) : '') : T('evox_res_error', 'the action did not answer');
+  _evoPg.busy = '';
+  await evolutionPageLoad();
+}
+async function evolutionPageExport(kind) {
+  if (_evoPg.busy) return;
+  _evoPg.busy = kind; evolutionPagePaint();
+  let r = null;
+  try { r = await asbRunDetached('evoxe', EVOX_CMD(kind), 30000); } catch (e) { r = null; }
+  _evoPg.busy = '';
+  const txt = r && r.errno === 0 ? String(r.stdout || '').slice(0, 20000) : T('evox_res_error', 'the action did not answer');
+  if (kind === 'passport') _evoPg.passport = txt; else _evoPg.exportText = txt;
+  evolutionPagePaint();
+}
+function evolutionPagePaint() {
+  const root = _el('evoPageRoot'); if (!root) return;
+  root.textContent = '';
+  const g = _evoPg.data, kv = g ? g.kv : {};
+  /* 1. State and the main reason. */
+  const hero = evoxEl('div', 'evo-pg-hero');
+  const em = evoxEl('span', 'cfg-evo-emblem'); const btnIco = _el('cfgEvolutionBtn'); const svg = btnIco && btnIco.querySelector('svg');
+  if (svg) em.appendChild(svg.cloneNode(true));
+  hero.appendChild(em);
+  const tx = evoxEl('div', '');
+  const st = g && EVOX_STATES.indexOf(kv.x_state) >= 0 ? kv.x_state : '';
+  tx.appendChild(evoxEl('div', 'evo-pg-state', _evoPg.busy === 'read' && !g ? T('evox_reading', 'Reading…')
+    : (st ? T('evox_s_' + st, EVOX_STATE_TEXT[st]) : T('evox_unreadable', 'The Evolution Engine could not be read.'))));
+  if (g) {
+    const main = (st === 'blocked' || st === 'aa_required' || st === 'owner_conflict') ? (g.ctl.start_aa && g.ctl.start_aa.why) || kv.x_reason : kv.x_reason;
+    tx.appendChild(evoxEl('div', 'evo-pg-why', evoxReason(main) || T('evox_no_reason', 'no limit reported')));
+  }
+  hero.appendChild(tx); root.appendChild(hero);
+  if (_evoPg.msg) root.appendChild(evoxEl('div', 'evo-pg-note', _evoPg.msg));
+  if (g && _evoPg.err) root.appendChild(evoxEl('div', 'evo-pg-note', T('evox_stale', 'The last read failed: this is the previous reading.')));
+  if (!g) {
+    const b = evoxEl('button', 'evo-pg-btn', T('evox_refresh', 'Read again')); b.type = 'button'; b.disabled = !!_evoPg.busy;
+    b.onclick = function () { evolutionPageLoad(); }; root.appendChild(b); return;
+  }
+  /* 2. Mode and its locks. */
+  const mode = evoxSec(root, T('evox_h_mode', 'Mode'));
+  evoxRow(mode, T('evox_mode', 'Active mode'), T('evox_mode_manual', 'Manual A/B/A - nothing runs without your tap'));
+  evoxRow(mode, T('evox_canary', 'Canary'), T('evox_locked', 'locked') + ' · ' + evoxReason(g.ctl.canary ? g.ctl.canary.why : 'unknown'), true);
+  evoxRow(mode, T('evox_shadow', 'Shadow'), T('evox_shadow_val', 'the other lab knobs are re-checked only'));
+  /* 3. Champion, challenger, context. */
+  const cc = evoxSec(root, T('evox_h_cc', 'Champion and challenger'));
+  evoxRow(cc, T('evox_knob', 'Setting'), T('evo_k_membus_off', 'Memory bus, screen off'));
+  evoxRow(cc, T('evox_champion', 'Champion'), evoxArm(kv.x_champion));
+  const chal = g.cand && evoxNum(g.cand.chal, 0, 2) !== null ? evoxArm(g.cand.chal) : T('evox_none', 'none');
+  evoxRow(cc, T('evox_challenger', 'Challenger (the one change)'), chal);
+  evoxRow(cc, T('evox_context', 'Context'), T('evox_ctx_off', 'screen off, quiet idle, off the charger'));
+  evoxRow(cc, T('evox_why', 'Why this one'), T('evox_hyp', 'a lower memory-bus cap in quiet screen-off idle may cost less; the owner reads every write back and gives the bus back when the screen comes on'));
+  /* 4. Build identity, generation, freshness, record outcome. */
+  const id = evoxSec(root, T('evox_h_build', 'Build and generation'));
+  const idp = String(kv.identity || '').split(':');
+  evoxRow(id, T('evo_row_build', 'Build'), kv.identity_complete === '1' ? T('evo_build_val', 'source %1 · payload %2').replace('%1', idp[0] || '?').replace('%2', idp[1] || '?')
+    : T('evo_build_bad', 'identity incomplete: every verdict is held'), kv.identity_complete !== '1');
+  evoxRow(id, T('evox_gen', 'Generation'), (kv.x_gen_complete === '1' ? '' : T('evo_unknown', 'unknown') + ' · ') + (evoxCode(kv.x_gen) || '?'), kv.x_gen_complete !== '1');
+  const obs = evoxNum(kv.observed_at, 1);
+  const age = obs ? Math.round(Date.now() / 1000 - obs) : null;
+  evoxRow(id, T('evo_row_fresh', 'Reading'), (age === null || age < 0 ? T('evo_fresh_unknown', 'time of the last reading unknown')
+    : (age < 120 ? T('evo_fresh_now', 'read just now') : T('evo_fresh_min', 'read %s min ago').replace('%s', String(Math.round(age / 60)))))
+    + ' · ' + T('evo_rec_' + (evoxCode(kv.record) || 'none'), EVO_RECORD_TEXT[kv.record] || T('evo_unknown', 'unknown')), !(kv.record === 'recorded' || kv.record === 'unchanged'));
+  evoxRow(id, T('evox_owner', 'Owner (Smart lab)'), kv.x_owner === 'reachable' ? T('evox_owner_ok', 'answers') : T('evox_r_owner_unreachable', 'the governor does not answer'), kv.x_owner !== 'reachable');
+  /* 5. Evidence debt. */
+  const debt = evoxSec(root, T('evox_h_debt', 'Evidence still missing'));
+  const chips = evoxEl('div', 'evo-pg-chips');
+  g.debt.forEach(function (d) {
+    const short = d.have === null || d.need === null || d.have < d.need;
+    chips.appendChild(evoxEl('span', 'evo-pg-chip ' + (short ? 'debt' : 'ok'),
+      T('evox_d_' + d.k, d.k.replace(/_/g, ' ')) + ': ' + (d.have === null ? '?' : d.have) + '/' + (d.need === null ? '?' : d.need)));
+  });
+  debt.appendChild(chips);
+  /* 6. Trade-offs, side by side: energy never above the side effects. */
+  const tr = evoxSec(root, T('evox_h_trade', 'Trade-offs of the last A/B/A'));
+  const tiles = evoxEl('div', 'evo-pg-tiles');
+  function tile(name, val, sub, harm) {
+    const t = evoxEl('div', 'evo-pg-tile'); t.appendChild(evoxEl('b', '', name));
+    t.appendChild(evoxEl('span', 'v' + (val === null ? ' unknown' : (harm ? ' harm' : '')), val === null ? T('evo_unknown', 'unknown') : val));
+    t.appendChild(evoxEl('small', '', sub)); tiles.appendChild(t);
+  }
+  const pairs = evoxNum(kv.x_sel_pairs, 0, 1000), e = evoxPct(kv.x_sel_mean);
+  tile(T('evox_t_energy', 'Energy (charge counter)'), pairs ? e : null, T('evox_t_energy_sub', '%1 pair(s) · quality %2').replace('%1', pairs === null ? '?' : String(pairs))
+    .replace('%2', T('evo_q_' + (evoxCode(kv.x_sel_quality) || 'unknown'), evoxCode(kv.x_sel_quality) || 'unknown')), (evoxNum(kv.x_sel_mean, -1, 10) || 0) > 0);
+  tile(T('evox_t_jank', 'Smoothness'), null, T('evox_t_na_off', 'not measured: the screen is off in this context'));
+  tile(T('evox_t_heat', 'Heat'), null, T('evox_t_heat_sub', 'not judged for the screen-off bus (the lab exempts it); the owner stops on climate changes'));
+  tile(T('evox_t_press', 'Cores at their ceiling'), null, T('evox_t_na_off', 'not measured: the screen is off in this context'));
+  tr.appendChild(tiles);
+  evoxRow(tr, T('evox_aa', 'Field A/A'), T('evox_v_' + (evoxCode(kv.x_aa_state) || 'missing'), evoxCode(kv.x_aa_state) || 'missing') + (kv.x_aa_reason ? ' · ' + evoxReason(kv.x_aa_reason) : ''), kv.x_aa_state !== 'passed');
+  evoxRow(tr, T('evox_sel', 'A/B/A'), T('evox_v_' + (evoxCode(kv.x_sel_state) || 'missing'), evoxCode(kv.x_sel_state) || 'missing') + (kv.x_sel_reason ? ' · ' + evoxReason(kv.x_sel_reason) : ''), kv.x_sel_state !== 'eligible_for_holdout');
+  evoxRow(tr, T('evox_holdout', 'Holdout'), T('evox_v_' + (evoxCode(kv.x_holdout_state) || 'missing'), evoxCode(kv.x_holdout_state) || 'missing') + (kv.x_holdout_reason ? ' · ' + evoxReason(kv.x_holdout_reason) : ''), kv.x_holdout_state !== 'passed');
+  evoxRow(tr, T('evox_restore', 'Restore proof'), T('evox_v_' + (evoxCode(kv.x_restore_state) || 'none'), evoxCode(kv.x_restore_state) || 'none'), kv.x_restore_state === 'failed' || kv.x_restore_state === 'pending');
+  /* 7. What blocks the next step. */
+  const blk = evoxSec(root, T('evox_h_gates', 'Failed gates and confounders'));
+  let any = false;
+  ['start_aa', 'start_aba', 'continue_holdout', 'promote'].forEach(function (k) {
+    const c = g.ctl[k]; if (!c || c.on) return; any = true;
+    evoxRow(blk, T(EVOX_ACT[k][0], EVOX_ACT[k][1]), evoxReason(c.why), true);
+  });
+  if (kv.x_recorder === 'recorder_overhead_limited') { any = true; evoxRow(blk, T('evox_recorder', 'Recorder'), evoxReason('recorder_overhead_limited'), true); }
+  if (!any) blk.appendChild(evoxEl('div', 'evo-pg-note', T('evox_no_gate', 'no gate blocks the next step')));
+  /* 8. Next step and the real actions. */
+  const act = evoxSec(root, T('evox_h_next', 'Next safe step'));
+  const acts = evoxEl('div', 'evo-pg-acts');
+  ['start_aa', 'start_aba', 'continue_holdout', 'stop', 'promote', 'rollback'].forEach(function (k) {
+    const c = g.ctl[k] || { on: false, why: 'unknown' };
+    const b = evoxEl('button', 'evo-pg-btn' + (k === 'stop' ? ' stop' : '') + (_evoPg.armed === k ? ' armed' : ''));
+    b.type = 'button'; b.setAttribute('data-act', k);
+    b.appendChild(document.createTextNode(_evoPg.armed === k ? T('evox_confirm', 'Tap again to confirm') : T(EVOX_ACT[k][0], EVOX_ACT[k][1])));
+    if (!c.on) b.appendChild(evoxEl('small', '', evoxReason(c.why)));
+    b.disabled = !c.on || !!_evoPg.busy;
+    b.onclick = function () { evolutionPageAct(k); };
+    acts.appendChild(b);
+  });
+  act.appendChild(acts);
+  act.appendChild(evoxEl('div', 'evo-pg-note', _evoPg.busy && _evoPg.busy !== 'read' ? T('evox_working', 'Working…') : T('evox_act_note', 'A run uses the next screen-off windows; the phone measures while you are not using it. Stop restores the champion at once.')));
+  /* 9. History, rejected and rolled back included; registry entries with their scope. */
+  const hs = evoxSec(root, T('evox_h_hist', 'History'));
+  if (!g.hist.length) hs.appendChild(evoxEl('div', 'evo-pg-note', T('evox_no_hist', 'no runs yet')));
+  g.hist.slice(-8).reverse().forEach(function (h) {
+    evoxRow(hs, T('evox_k_' + h.kind, h.kind || '?'), T('evox_v_' + (h.v || 'unknown'), h.v || '?') + ' · ' + evoxReason(h.why) + (h.n !== null ? ' · ' + h.n + ' ' + T('evox_pairs', 'pair(s)') : '')
+      + ' · ' + T('evox_restore', 'Restore proof') + ': ' + T('evox_v_' + (h.restore || 'none'), h.restore || '?'), h.v === 'rejected' || h.v === 'failed');
+  });
+  g.strat.slice(-6).forEach(function (s) {
+    evoxRow(hs, T('evox_reg', 'Registry'), T('evox_v_' + (s.status || 'unknown'), s.status || '?') + ' · ' + evoxArm(s.arm) + (s.why ? ' · ' + evoxReason(s.why) : '')
+      + ' · ' + (s.scope === 'this_generation' ? T('evox_scope_this', 'this generation') : T('evox_scope_other', 'another generation: needs a new run')), s.scope !== 'this_generation');
+  });
+  /* Shadow: the lab's own trials, re-checked by the read-only evaluator. */
+  if (g.ev.length) {
+    const sh = evoxSec(root, T('evox_h_shadow', 'Shadow: the lab\'s own trials'));
+    g.ev.forEach(function (x) { evoxRow(sh, evolutionKnobName(x.knob), T('evo_v_' + x.verdict, EVO_VERDICT_TEXT[x.verdict] || x.verdict) + ' · ' + T('evo_r_' + x.why, EVO_REASON_TEXT[x.why] || x.why.replace(/_/g, ' '))); });
+  }
+  /* 10. Sanitized export and the capability passport, on demand. */
+  const ex = evoxSec(root, T('evox_h_export', 'Report'));
+  const acts2 = evoxEl('div', 'evo-pg-acts');
+  [['export', T('evox_export', 'Sanitized report')], ['passport', T('evox_passport', 'Capability passport')], ['refresh', T('evox_refresh', 'Read again')]].forEach(function (p) {
+    const b = evoxEl('button', 'evo-pg-btn', p[1]); b.type = 'button'; b.disabled = !!_evoPg.busy;
+    b.onclick = function () { if (p[0] === 'refresh') { _evoPg.msg = ''; evolutionPageLoad(); } else evolutionPageExport(p[0]); };
+    acts2.appendChild(b);
+  });
+  ex.appendChild(acts2);
+  if (_evoPg.exportText) ex.appendChild(evoxEl('pre', 'evo-pg-pre', _evoPg.exportText));
+  if (_evoPg.passport) ex.appendChild(evoxEl('pre', 'evo-pg-pre', _evoPg.passport));
+  ex.appendChild(evoxEl('div', 'evo-pg-note', T('evox_note', 'Host tests are not a phone test. A verdict here is about this device, its generation and this context only, and no saving is claimed before a holdout.')));
+}
+
 const _cfgInfQueue = { fns:[], armed:false, gen:0 };
 function cfgInfLater(key, fn) {
   _cfgInfQueue.fns = _cfgInfQueue.fns.filter(function (x) { return x.key !== key; });
@@ -13413,6 +13852,7 @@ function cfgRenderParametricEqCard(list) {
 }
 
 function cfgRenderGroup(list, groupId) {
+  if (groupId === 'evolution') { evolutionPageRender(list); return; }
   if (groupId === 'kernel') kernelPanelEnsure();
   const items = CFG_ITEMS.filter(it => cfgGroupOf(it.key) === groupId);
   const sections = CFG_GROUP_SECTIONS[groupId];
@@ -13795,7 +14235,7 @@ function cfgSmartNetworkRefresh() {
  * historical metadata; deriving colours from it used to make Kernel green/grey and
  * Display & Haptics grey instead of matching their hub tiles. */
 function cfgGroupCatClass(groupId) {
-  const cat = groupId === 'ui' ? 'ux' : (groupId === 'infirmary' ? 'system' : groupId);
+  const cat = groupId === 'ui' ? 'ux' : ((groupId === 'infirmary' || groupId === 'evolution') ? 'system' : groupId);
   return 'cat-' + (cat || 'system');
 }
 function cfgCatClass(key){ return cfgGroupCatClass(cfgGroupOf(key)); }
@@ -23558,6 +23998,7 @@ function evolutionCard() {
     T('evo_audit', '%1 promotion(s): %2 agreed, %3 disputed, %4 unconfirmed, %5 on another trial or build · %6 rejection(s)')
       .replace('%1', g.audit[0]).replace('%2', g.audit[1]).replace('%3', g.audit[2]).replace('%4', g.audit[3]).replace('%5', g.audit[4]).replace('%6', g.audit[5]), g.audit[2] > 0));
   card.appendChild(logReportNote(T('evo_note', 'A verdict re-checks the measured pairs against the shipped rules. It applies nothing and is not a guaranteed saving.')));
+  card.appendChild(logReportNote(T('evo_page_link', 'Field A/A, manual A/B/A and the holdout: Settings → Menu → Evolution Engine.')));
   return card;
 }
 async function zygiskPageLoad(user) {
@@ -26993,11 +27434,12 @@ function cfgSyncChrome() {
       const g = cfgGroupMeta(_cfgGroup);
       lbl.textContent = grpName(g);
     } else {
-      lbl.textContent = T('sec_config', 'Configuration');
+      lbl.textContent = T('sec_config', 'Menu');
     }
   }
   // Restart actions live in the hub toolbar; never leave a hidden popup over a category.
   if (_cfgGroup) cfgRebootMenuClose(false);
+  if (_cfgGroup) cfgConfigsMenuClose(false);
   cfgRebootMenuPaint();
   const tr = _el('cfgToolsRow');
   if (tr) { tr.style.display = _cfgGroup ? 'none' : 'flex'; cfgFillLangs(); uiSoundPaintBtn(); }
@@ -27029,6 +27471,7 @@ function cfgBack() {
 
 function closeConfigPage(toMain) {
   cfgRebootMenuClose(false);
+  cfgConfigsMenuClose(false);
   const p = _el('configPage');
   if (!p) return;
   asbNavAnimMark();

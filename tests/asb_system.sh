@@ -5987,7 +5987,10 @@ need "$UI" 'data-i18n="cfg_profile_load_short"'
 absent "$UI" 'data-i18n="cfg_profile_storage_hint"'
 need "$UI" 'grid-template-columns: repeat(3, minmax(0, 1fr))'
 need "$UI" '#cfgActionsRow .cfg-backup { min-width: 0; min-height: 40px; padding: 8px 5px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }'
-need "$UI" 'onclick="cfgResetDialogOpen()" data-i18n="cfg_smart_reset"'
+# V66 test30: Reset moved into the one Configs menu (the owner's request); the menu item keeps its
+# label and calls the same confirmation dialog.
+need "$UI" 'onclick="cfgConfigsMenuAction(event,'"'"'reset'"'"')"><span data-i18n="cfg_smart_reset">'
+need "$UI" "else if (kind === 'reset') cfgResetDialogOpen();"
 absent "$UI" 'id="cfgResetRow"'
 need "$UI" 'id="cfgResetModal"'
 need "$UI" '.cfg-reset-modal { position:fixed; z-index:1410; inset:0; display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(0,0,0,.91); backdrop-filter:none; -webkit-backdrop-filter:none; }'
