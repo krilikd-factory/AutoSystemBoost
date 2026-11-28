@@ -8448,7 +8448,7 @@ printf '%s\n' "$out" | grep -x 'identity_complete=0' >/dev/null && printf '%s\n'
 rm -rf "$T/d"; lab 0 0 0 0; run record >/dev/null; lab 8 -0.06 0.0004 4; run record >/dev/null; lab 9 -0.06 0.0004 5; run record >/dev/null
 run verify | grep -x 'journal=ok' >/dev/null || fail "fresh journal"
 sed -i '$d' "$T/d/journal"; rm -f "$T/d/head" "$T/d/verified"
-out="$(run verify)"; printf '%s\n' "$out" | grep -x 'journal=damaged' >/dev/null && printf '%s\n' "$out" | grep -x 'journal_bad=head_missing' >/dev/null \
+out="$(run verify || true)"; printf '%s\n' "$out" | grep -x 'journal=damaged' >/dev/null && printf '%s\n' "$out" | grep -x 'journal_bad=head_missing' >/dev/null \
   || fail "a cut tail with its head mark removed passed: $out"
 # A pre-3.5 journal (no sv=2 or nb= entries) without a head mark is still readable.
 rm -rf "$T/d"; mkdir -p "$T/d"
@@ -8642,6 +8642,54 @@ grep -n 'fopen(ASB_LAB_EVO_PIN' "$L" | wc -l | grep -qx 1 || fail "the request i
 echo "PASS evolution owner native: A/A without a cap, A/B/A with apply and restore read-backs, early harm stopped by the owner, stop mid-window, unreadable cap never kept, a restart never resumes a challenger, shutdown releases, refusals named once without a bus write, validated adoption"
 )
 
+t_lab_probe_publish_runtime() (
+# Runtime (V66 test31): the REAL src/asb_lab.h. The governor writes the lab summary at start,
+# before the bus probe ("mem|unprobed"); the probe ran on the first lab tick but the summary was
+# rewritten only on the next 15-minute save of changed state, so readers (Passport, Evolution)
+# saw "unprobed" long after the probe had found bus_dcvs - E0 blocked/not_exposed, then E1
+# aa_required on the same build after a wait. The probe's result is now published on the tick
+# it is known, once (no timer): bus_dcvs, devfreq-less "none", and no rewrite on later ticks.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL lab probe publish: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo "SKIP lab probe publish: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bus/DDR/soc:qcom,memlat:ddr:gold" "$T/bus/LLCC/soc:qcom,memlat:llcc:gold" "$T/devfreq"
+printf '4224000\n' > "$T/bus/DDR/hw_max_freq"; printf '547000\n' > "$T/bus/DDR/hw_min_freq"
+printf '547000 2092000 4224000\n' > "$T/bus/DDR/available_frequencies"; printf '4224000\n' > "$T/bus/DDR/soc:qcom,memlat:ddr:gold/max_freq"
+printf '1066000\n' > "$T/bus/LLCC/hw_max_freq"; printf '300000\n' > "$T/bus/LLCC/hw_min_freq"
+printf '300000 600000 1066000\n' > "$T/bus/LLCC/available_frequencies"; printf '1066000\n' > "$T/bus/LLCC/soc:qcom,memlat:llcc:gold/max_freq"
+cat > "$T/main.c" <<'X'
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
+    asb_lab_load();
+    asb_lab_summary_write(NULL);                     /* governor start: nothing probed yet */
+    asb_lab_in_t in; memset(&in, 0, sizeof(in));
+    in.enabled = 1; in.mem_ok = 1; in.screen_on = 1; in.soc = 60; in.bright_band = -1;
+    in.wall = 1792368000L; in.now_ms = 30000;
+    g_lab_dirty = 0; g_lab_saved_ts = in.wall;       /* no save due for 15 minutes */
+    asb_mem_probe_run();                             /* what asb_lab_run does on the first tick */
+    asb_lab_tick(&in);
+    printf("after_tick unpublished=%d\n", g_mem_probe_unpublished);
+    return 0;
+}
+X
+for v in dcvs none; do
+  { printf '#define ASB_LAB_FILE "%s/lab.bin"\n#define ASB_LAB_SUMMARY "%s/lab.txt"\n#define ASB_LAB_RADIO_FILE "%s/lab_radio"\n' "$T" "$T" "$T"
+    if [ $v = dcvs ]; then printf '#define ASB_MEM_ROOT "%s/bus"\n' "$T"; else printf '#define ASB_MEM_ROOT "%s/nobus"\n' "$T"; fi
+    printf '#define ASB_MEM_DEVFREQ "%s/devfreq"\n#define ASB_LAB_EVO_PIN "%s/pin"\n#define ASB_LAB_EVO_OUT "%s/out"\n#define ASB_LAB_EVO_SAFE "%s/safe"\n' "$T" "$T" "$T" "$T"
+    printf '#include "%s"\n' "$ROOT/src/asb_lab.h"; cat "$T/main.c"; } > "$T/$v.c"
+  "$CC" -std=gnu11 -O1 -w -o "$T/$v" "$T/$v.c" -lm 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness $v does not build"; }
+  rm -f "$T/lab.bin" "$T/lab.txt"
+  out="$("$T/$v")"
+  [ "$out" = 'after_tick unpublished=0' ] || fail "$v: $out"
+  want=bus_dcvs; [ $v = none ] && want=none
+  grep -q "^mem|$want|" "$T/lab.txt" || fail "$v: the probe result is not published on its tick: $(grep '^mem|' "$T/lab.txt")"
+done
+echo 'PASS lab probe publish: bus_dcvs and none are published on the probe tick, not 15 minutes later'
+)
+
 t_evolution_executor_runtime() (
 # Runtime (V66 test30, stages 3.6-5): the REAL Executor, Planner, Safety Gate, Evaluator and
 # Passport over a fake device stack and a fake owner. The fake owner only answers the way the
@@ -8722,7 +8770,7 @@ emit() {  # exp plan costA costB wall0 [release] [rp]
 # --- Fail closed before anything: an unknown owner, capability, generation, schema.
 out="$(x status)"
 [ "$(kv "$out" x_state)" = aa_required ] && [ "$(ctl "$out" start_aa)" = 1:- ] || fail "a healthy stack does not offer A/A: $(kv "$out" x_state) $(ctl "$out" start_aa)"
-[ "$(ctl "$out" start_aba)" = 0:field_AA_missing,generation_mismatch,stale_evidence ] || fail "A/B/A offered before A/A: $(ctl "$out" start_aba)"
+[ "$(ctl "$out" start_aba)" = 0:field_AA_missing ] && [ "$(kv "$out" x_primary_reason)" = field_aa_required ] && [ "$(kv "$out" x_reasons)" = field_AA_missing ] || fail "A/B/A offered before A/A, or derived reasons listed: $(ctl "$out" start_aba) $(kv "$out" x_primary_reason)"
 case "$(ctl "$out" canary)" in 0:*canary_prerequisites_missing,canary_not_in_this_build*) : ;; *) fail "canary not locked: $(ctl "$out" canary)" ;; esac
 [ "$(ctl "$out" stop)" = 0:no_experiment ] || fail "a stop control without an experiment"
 touch "$T/owner_down"; out="$(x status)"; case "$(ctl "$out" start_aa)" in 0:*owner_unreachable*) : ;; *) fail "an unreachable owner allowed A/A" ;; esac; rm -f "$T/owner_down"
@@ -8874,6 +8922,158 @@ grep -nE '> *"?/(sys|proc)|resetprop|setprop|settings (put|delete)|appops|while 
 grep -q 'asb_evolution_exec.sh" recover' "$ROOT/service.sh" || fail "no boot recovery"
 grep -q 'evo_pin' "$ROOT/uninstall.sh" || fail "uninstall leaves the request"
 echo "PASS evolution executor: fails closed on owner/identity/capability/policy, takes no knob/value/path/command, one budgeted request at a time, failed A/A and mixed context block positive verdicts, holdout never selects, generation-scoped champions, confirmed promotion through the owner, canary locked against fixtures, stop/restore proofs, restore failure and unproven restore never success, reboot/restart/Safe mode/journal/generation recovery, history kept, sanitized export"
+)
+
+t_evolution_review31_runtime() (
+# Runtime (V66 test31): the owner's two snapshots of ONE build - E0 (bus "unprobed", blocked,
+# A/A disabled, empty x_reason, generation 4e05b9c4e238) and E1 (bus_dcvs, aa_required, A/A
+# enabled, generation 5fc4f0f0e8d6) - as fixtures of the REAL Executor/Passport/Evaluator; the
+# reason contract; an A/A that requests no challenger; devpacket with no "exp" directory (E1's
+# error), a read-only parent, stale temp files and concurrent calls; a tampered COPY of the
+# journal and a held lock, with the source left untouched.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL evolution review31: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+M="$T/mod"; mkdir -p "$M/runtime" "$M/bin" "$T/dev" "$T/batt" "$T/sys/devices/system/cpu/cpufreq/policy0" "$T/sys/devices/system/cpu/cpufreq/policy6"
+cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
+printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' 0123456789abcdef0123456789abcdef01234567 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/release-manifest.json"
+echo 5000000 > "$T/batt/charge_full"
+echo 0-5 > "$T/sys/devices/system/cpu/cpufreq/policy0/related_cpus"; echo 3500000 > "$T/sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq"
+echo 6-7 > "$T/sys/devices/system/cpu/cpufreq/policy6/related_cpus"; echo 4300000 > "$T/sys/devices/system/cpu/cpufreq/policy6/cpuinfo_max_freq"
+printf '#!/bin/sh\ncase "$1" in ro.build.fingerprint) cat "%s/rom" ;; ro.build.version.sdk) echo 36 ;; ro.build.version.oplusrom) echo V16 ;; ro.board.platform) echo sun ;; esac\n' "$T" > "$M/bin/getprop"
+echo 'OnePlus/A/B:16/x' > "$T/rom"
+echo 'meter|gauge_x100=97|windows=40|confidence=high|basis=gauge_corrected' > "$T/energy"
+lab() {  # champion arm name, yielded voters
+  { printf 'knob|membus_off|testing|%s|-|0|0|0|0|0|0|0|0|0|0|0|0|-|-|-1\n' "$1"
+    printf 'kstat|membus_off|0|0.000000|0.000000|0|0.000000|0.000000|0.000|7\n'
+    printf 'mem|bus_dcvs|voters=3|active=3|doms=2|cap_now=0|writes=0|restores=0|yields=%s|fails=0\n' "${2:-0}"
+    printf 'voter|DDR|gold|free\nvoter|DDR|bwmon|free\n'; [ "${2:-0}" = 0 ] && printf 'voter|LLCC|gold|free\n' || printf 'voter|LLCC|gold|yielded\n'; } > "$T/lab"
+}
+lab 'bus free'
+idle() { echo "evo|active=0|exp=-|idx=0|n=0|phase=-|window=0|arm=0|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=${1:--}" > "$T/owner"; }
+idle
+# The fake owner: evo-status prints its state; evo-check accepts a well-formed request (or
+# refuses with $T/refuse), and answers a removed request with its release and restore proof.
+cat > "$M/bin/asb" <<EOF
+#!/bin/sh
+O="$T/dev/out"; P="$T/dev/pin"
+case "\$1" in
+  evo-status) [ -e "$T/owner_down" ] || cat "$T/owner" ;;
+  evo-check)
+    [ -e "$T/owner_down" ] && exit 0
+    if [ -r "\$P" ]; then
+      e=\$(sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "\$P"); k=\$(sed -n 's/.*kind=\([a-z]*\)|.*/\1/p' "\$P")
+      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
+      if [ -s "$T/refuse" ]; then echo "ref|\$e|\$(cat "$T/refuse")|1" >> "\$O"; exit 0; fi
+      if [ "\$k" = adopt ]; then echo "adopt|\$e|0|1|1" >> "\$O"; exit 0; fi
+      : > "\$O"; echo "acc|\$e|x" >> "\$O"
+      echo "evo|active=1|exp=\$e|idx=0|n=6|phase=A|window=0|arm=1|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=-" > "$T/owner"
+    else
+      e=\$(sed -n 's/.*|exp=\([0-9a-f]*\)|.*/\1/p' "$T/owner")
+      [ -n "\$e" ] && { echo "rel|\$e|pin_removed|1" >> "\$O"; [ -s "$T/rp" ] && echo "rp|\$e|\$(cat "$T/rp")" >> "\$O"; }
+      echo "evo|active=0|exp=-|idx=0|n=0|phase=-|window=0|arm=0|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=\$e" > "$T/owner"
+    fi ;;
+esac
+EOF
+chmod +x "$M/bin/asb" "$M/bin/getprop"
+echo '0|0|0|0|ok' > "$T/rp"
+# A new scenario starts from no run and no budget used - its history is kept.
+reset_x() { rm -f "$T/d/exp/state" "$T/d/exp/starts"; }
+x() { PATH="$M/bin:$PATH" MODDIR="$M" ASB_EVO_DIR="$T/d" ASB_EVO_LAB="$T/lab" ASB_EVO_SAFE="$T/dev/safe" ASB_EXEC_PIN="$T/dev/pin" \
+  ASB_EXEC_OWNER_OUT="$T/dev/out" ASB_EXEC_BATTERY="$T/batt" ASB_EXEC_WAIT_S=0 ASB_EVO_ENERGY="$T/energy" ASB_PP_DEV="$T/dev" \
+  ASB_PP_SYS="$T/sys" ASB_PP_ADB="$T/adb" ASB_EVO_LAB_AGE=60 ASB_EVO_NOW="${NOW:-1795000000}" sh "$M/runtime/asb_evolution_exec.sh" "$@"; }
+kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+ctl() { printf '%s\n' "$1" | awk -F'|' -v a="$2" '$1 == "ctl" && $2 == a { print $3 ":" $4 }'; }
+
+xd() { _dd="$1"; shift; ASB_EVO_DIR="$_dd" PATH="$M/bin:$PATH" MODDIR="$M" ASB_EVO_LAB="$T/lab" ASB_EVO_SAFE="$T/dev/safe" ASB_EXEC_PIN="$T/dev/pin" \
+  ASB_EXEC_OWNER_OUT="$T/dev/out" ASB_EXEC_BATTERY="$T/batt" ASB_EXEC_WAIT_S=0 ASB_EVO_ENERGY="$T/energy" ASB_PP_DEV="$T/dev" \
+  ASB_PP_SYS="$T/sys" ASB_PP_ADB="$T/adb" ASB_EVO_LAB_AGE=60 ASB_EVO_NOW=1795000000 sh "$M/runtime/asb_evolution_exec.sh" "$@"; }
+# ---- E0: same source, payload and config; the lab has not published its probe yet.
+printf 'knob|membus_off|testing|bus free|-|0|0|0|0|0|0|0|0|0|0|0|0|-|-|-1\nkstat|membus_off|0|0.000000|0.000000|0|0.000000|0.000000|0.000|7\nmem|unprobed|voters=0|active=0|doms=0|cap_now=0|writes=0|restores=0|yields=0|fails=0\n' > "$T/lab"
+e0="$(x status)"
+[ "$(kv "$e0" x_state)" = capability_pending ] || fail "E0 state: $(kv "$e0" x_state)"
+[ "$(kv "$e0" x_primary_reason)" = capability_probe_pending ] && [ "$(kv "$e0" x_reason)" = capability_probe_pending ] || fail "E0 has no primary reason: $(kv "$e0" x_primary_reason)/$(kv "$e0" x_reason)"
+[ "$(kv "$e0" x_gen_complete)" = 0 ] || fail 'an unprobed passport makes a complete generation'
+case "$(ctl "$e0" start_aa)" in 0:capability_probe_pending*) : ;; *) fail "E0 start_aa: $(ctl "$e0" start_aa)" ;; esac
+case "$(ctl "$e0" start_aa)" in *not_exposed*|*generation_unknown*) fail "E0 calls a pending probe not exposed: $(ctl "$e0" start_aa)" ;; esac
+g0="$(kv "$e0" x_gen)"
+# ---- E1: the probe is published - nothing else changed.
+lab 'bus free'
+e1="$(x status)"
+[ "$(kv "$e1" x_state)" = aa_required ] && [ "$(kv "$e1" x_gen_complete)" = 1 ] || fail "E1: $(kv "$e1" x_state) $(kv "$e1" x_gen_complete)"
+[ "$(ctl "$e1" start_aa)" = 1:- ] || fail "E1 A/A not offered: $(ctl "$e1" start_aa)"
+[ "$(ctl "$e1" start_aba)" = 0:field_AA_missing ] || fail "E1 A/B/A: $(ctl "$e1" start_aba)"
+[ "$(kv "$e1" x_primary_reason)" = field_aa_required ] && [ "$(kv "$e1" x_bus_kind)" = bus_dcvs ] || fail "E1 reason/bus: $(kv "$e1" x_primary_reason) $(kv "$e1" x_bus_kind)"
+[ "$(kv "$e1" x_gen)" != "$g0" ] || fail 'the generation did not change with the published capability'
+printf '%s\n' "$e1" | grep -q '^x_bus_kind=unprobed' && fail 'E1 output mixes the E0 bus state'
+[ -n "$(kv "$e1" x_snapshot_ts)" ] && [ -n "$(kv "$e1" x_lab_age_s)" ] || fail 'no snapshot marker'
+# The same read three times at once: one generation (idempotent, no state change).
+x status > "$T/s1" & x status > "$T/s2" & x status > "$T/s3" & wait
+[ "$(sed -n 's/^x_gen=//p' "$T/s1")" = "$(kv "$e1" x_gen)" ] && [ "$(sed -n 's/^x_gen=//p' "$T/s2")" = "$(kv "$e1" x_gen)" ] && [ "$(sed -n 's/^x_gen=//p' "$T/s3")" = "$(kv "$e1" x_gen)" ] || fail 'concurrent reads disagree on the generation'
+# Probed, nothing usable: blocked with not_exposed as the primary reason, never pending.
+sed -i 's/^mem|bus_dcvs|voters=3|active=3/mem|none|voters=0|active=0/; /^voter|/d' "$T/lab"
+o="$(x status)"; [ "$(kv "$o" x_state)" = blocked ] && [ "$(kv "$o" x_primary_reason)" = not_exposed ] || fail "probed none: $(kv "$o" x_state) $(kv "$o" x_primary_reason)"
+# No lab summary at all: blocked, a primary reason, the bus readback named unavailable.
+mv "$T/lab" "$T/lab.off"; o="$(x status)"
+[ "$(kv "$o" x_state)" = blocked ] && [ -n "$(kv "$o" x_primary_reason)" ] && [ "$(kv "$o" x_primary_reason)" != - ] || fail "no lab: $(kv "$o" x_state) $(kv "$o" x_primary_reason)"
+[ "$(kv "$o" x_bus_kind)" = readback_unavailable ] || fail "no lab bus kind: $(kv "$o" x_bus_kind)"
+rm -f "$T/lab.off"; lab 'bus free'
+# ---- devpacket: no exp directory yet (a phone that never ran an experiment).
+rm -rf "$T/d/exp"
+rc=0; out="$(x devpacket 2>"$T/dperr")" || rc=$?
+[ "$rc" = 0 ] && [ ! -s "$T/dperr" ] || fail "devpacket without exp: rc=$rc $(cat "$T/dperr")"
+printf '%s\n' "$out" | grep -qx 'packet_state=no_experiment' && printf '%s\n' "$out" | grep -q '^x_gen=' && printf '%s\n' "$out" | grep -q '^x_bus_kind=bus_dcvs$' || fail "devpacket content: $out"
+[ -d "$T/d/exp" ] && [ -z "$(ls -A "$T/d/exp" | grep '^\.dp\.' || true)" ] || fail 'devpacket left temp files or no exp'
+[ "$(stat -c %a "$T/d/exp")" = 700 ] || fail "exp mode $(stat -c %a "$T/d/exp")"
+# Again: idempotent. A stale temp file of a dead process is removed; three at once all succeed.
+: > "$T/d/exp/.dp.999999"; : > "$T/d/exp/.dp.999999.out"
+x devpacket > "$T/p0" 2>&1 || fail 'second devpacket failed'
+[ ! -e "$T/d/exp/.dp.999999" ] && [ ! -e "$T/d/exp/.dp.999999.out" ] || fail 'stale devpacket temp files stay'
+x devpacket > "$T/p1" 2>&1 & x devpacket > "$T/p2" 2>&1 & x devpacket > "$T/p3" 2>&1 & wait
+for f in p1 p2 p3; do grep -qx 'packet_state=no_experiment' "$T/$f" && ! grep -q 'No such file\|can.t create' "$T/$f" || fail "concurrent devpacket $f: $(cat "$T/$f")"; done
+[ -z "$(ls -A "$T/d/exp" | grep '^\.dp\.' || true)" ] || fail 'concurrent devpackets left temp files'
+# An unwritable state directory: one structured error, exit 4, nothing printed as a packet.
+if [ "$(id -u)" != 0 ]; then
+  mkdir -p "$T/ro/d"; cp "$T/d/journal" "$T/ro/d/" 2>/dev/null || true; chmod 555 "$T/ro/d"
+  rc=0; out="$(xd "$T/ro/d" devpacket 2>"$T/roerr")" || rc=$?
+  chmod 755 "$T/ro/d"
+  [ "$rc" = 4 ] && [ "$out" = "$(printf 'result=error\nreason=exp_dir_unwritable')" ] && [ ! -s "$T/roerr" ] || fail "read-only devpacket: rc=$rc out=$out err=$(cat "$T/roerr")"
+fi
+# A/A asks the owner for the champion only: no B in its plan, its arm is the champion.
+reset_x; rm -f "$T/dev/pin" "$T/dev/out"
+o="$(x start-aa)"; [ "$(kv "$o" result)" = accepted ] || fail "A/A start: $o"
+grep -q '|plan=AAAAAA|arm=0|champ=0|' "$T/dev/pin" || fail "A/A pin carries a challenger: $(cat "$T/dev/pin")"
+case "$(sed -n 's/.*|plan=\([A-Za-z]*\)|.*/\1/p' "$T/dev/pin")" in *[Bb]*) fail 'A/A plan has B windows' ;; esac
+x stop >/dev/null 2>&1 || true; reset_x; rm -f "$T/dev/pin"
+# ---- A tampered COPY of the journal: fail closed there, source untouched.
+MODDIR="$M" ASB_EVO_DIR="$T/d" ASB_EVO_LAB="$T/lab" ASB_EVO_NOW=1795000000 sh "$M/runtime/asb_evolution.sh" record >/dev/null 2>&1 || true
+[ -s "$T/d/journal" ] || fail 'no journal to copy'
+h0="$(sha256sum "$T/d/journal" | cut -c1-64)"
+rm -rf "$T/c"; cp -r "$T/d" "$T/c"
+sed -i '1s/^\([0-9]*\)|[0-9]*|/\1|1|/' "$T/c/journal"
+rc=0; MODDIR="$M" ASB_EVO_DIR="$T/c" ASB_EVO_LAB="$T/lab" sh "$M/runtime/asb_evolution.sh" verify > "$T/v" 2>&1 || rc=$?
+[ "$rc" != 0 ] && grep -qx 'journal=damaged' "$T/v" || fail "tampered copy verifies: rc=$rc $(cat "$T/v")"
+o="$(xd "$T/c" status)"
+[ "$(kv "$o" journal)" = damaged ] && [ "$(kv "$o" x_state)" = journal_damaged ] && [ "$(kv "$o" x_primary_reason)" = journal_damaged ] || fail "tampered copy status: $(kv "$o" journal) $(kv "$o" x_state)"
+# The field protocol's next line (step 4) also hides the manifest: that, not the journal, is
+# what made identity_complete=0 in the owner's output; the state stays journal_damaged.
+o="$(ASB_EVO_MANIFEST=/nonexistent xd "$T/c" status)"
+[ "$(kv "$o" identity_complete)" = 0 ] && [ "$(kv "$o" x_state)" = journal_damaged ] || fail "no manifest on the damaged copy: $(kv "$o" identity_complete) $(kv "$o" x_state)"
+rc=0; o="$(xd "$T/c" start-aa)" || rc=$?
+[ "$rc" != 0 ] && [ ! -e "$T/dev/pin" ] || fail "a damaged copy started an A/A: $o"
+[ "$(sha256sum "$T/d/journal" | cut -c1-64)" = "$h0" ] && [ "$(kv "$(x status)" journal)" = ok ] || fail 'the source journal changed or is not ok'
+# ---- A held lock: busy, exit 3, no partial write; afterwards it records normally.
+mkdir "$T/d/.lock"; h1="$(sha256sum "$T/d/journal" | cut -c1-64)"; s1="$(cat "$T/d/exp/state" 2>/dev/null | sha256sum | cut -c1-64)"
+rc=0; o="$(MODDIR="$M" ASB_EVO_DIR="$T/d" ASB_EVO_LAB="$T/lab" ASB_EVO_NOW=1795003600 sh "$M/runtime/asb_evolution.sh" record 2>&1)" || rc=$?
+[ "$rc" = 3 ] && printf '%s\n' "$o" | grep -qx 'result=busy' || fail "held lock: rc=$rc $o"
+[ "$(sha256sum "$T/d/journal" | cut -c1-64)" = "$h1" ] && [ "$(cat "$T/d/exp/state" 2>/dev/null | sha256sum | cut -c1-64)" = "$s1" ] || fail 'a busy record changed the journal or state'
+ls "$T/d" | grep -q '\.t$\|\.tmp$' && fail 'a busy record left a partial file'
+rmdir "$T/d/.lock"
+rc=0; MODDIR="$M" ASB_EVO_DIR="$T/d" ASB_EVO_LAB="$T/lab" ASB_EVO_NOW=1795003600 sh "$M/runtime/asb_evolution.sh" record >/dev/null 2>&1 || rc=$?
+[ "$rc" = 0 ] && [ "$(kv "$(x status)" journal)" = ok ] || fail "record after the lock: rc=$rc"
+echo 'PASS evolution review31: E0 unprobed -> E1 bus_dcvs on one build, primary reasons, A/A without a challenger, devpacket lifecycle, tampered copy and busy lock fail closed'
 )
 
 t_evolution_passport_runtime() (

@@ -836,6 +836,11 @@ typedef struct {
 static asb_mem_voter_t g_mem_v[ASB_MEM_MAX_V];
 static asb_mem_dom_t   g_mem_dom[4];
 static int  g_mem_nv = 0, g_mem_ndom = 0, g_mem_probe = 0;
+/* V66 test31: the summary is written at governor start (bus "unprobed") and then only on the
+ * lab's 15-minute save of changed state, so a probe that finished a tick later stayed
+ * published as "unprobed" until the next save (owner's OP15: Evolution blocked as not_exposed,
+ * then aa_required on the same build after a wait). The probe result is published at once. */
+static int  g_mem_probe_unpublished = 0;
 static const char *g_mem_kind = "-";
 static int  g_mem_cap_now = 0;
 static unsigned long g_mem_writes = 0, g_mem_restores = 0, g_mem_yields = 0, g_mem_fails = 0;
@@ -959,6 +964,7 @@ static void asb_mem_probe_run(void) {
         }
     }
     if (g_mem_nv > 0) g_mem_probe = 1;
+    g_mem_probe_unpublished = 1;
 }
 
 /* The step a cap of pct (or -1: the lowest step) asks for: the lowest listed step at or above
@@ -1602,5 +1608,9 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     if (g_lab_dirty && (g_lab_saved_ts == 0 || in->wall - g_lab_saved_ts >= ASB_LAB_SAVE_EVERY_S || in->wall < g_lab_saved_ts)) {
         if (asb_lab_save() == 0) { g_lab_dirty = 0; g_lab_saved_ts = in->wall; }
         asb_lab_summary_write(in);
+        g_mem_probe_unpublished = 0;
+    } else if (g_mem_probe_unpublished) {
+        asb_lab_summary_write(in);              /* the bus probe's result, once, not on a timer */
+        g_mem_probe_unpublished = 0;
     }
 }
