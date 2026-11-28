@@ -715,7 +715,7 @@ asb_migrate_governor_conf
   fi
 ) >/dev/null 2>&1 &
 case "$(grep -E '^[[:space:]]*bt_ldac_(quality|rate)=' "$MODDIR/config/governor.conf" 2>/dev/null | sed 's/.*=//' | tr -d ' \r' | grep -v '^auto$' | head -1)" in
-  990|660|330|abr|44|48|88|96|192)
+  max|990|660|330|abr|44|48|88|96|192)
     ( exec </dev/null >/dev/null 2>&1
       _ld_i=0
       while [ "$(getprop sys.boot_completed 2>/dev/null)" != 1 ] && [ "$_ld_i" -lt 120 ]; do sleep 5; _ld_i=$((_ld_i + 1)); done
@@ -3105,13 +3105,22 @@ apply_bt_audio_hygiene() {
     resetprop -p --delete persist.vendor.bt.a2dp.lhdc.bitrate >/dev/null 2>&1 || true
     resetprop -p --delete persist.bluetooth.a2dp.lhdc.bitrate >/dev/null 2>&1 || true
   fi
+  # V66 test31: while the owner picked an LDAC/LHDC rate or quality (manual or Maximum), the codec
+  # helper is the single owner of that axis; these boot props (96 kHz, "best") are then not
+  # set as a second, conflicting owner. Whether this ROM's stack reads them at all is not known.
+  _bth_rate="$(grep -E '^[[:space:]]*bt_ldac_rate=' "$MODDIR/config/governor.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
+  _bth_q="$(grep -E '^[[:space:]]*bt_ldac_quality=' "$MODDIR/config/governor.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
   if has resetprop; then
-    resetprop -n persist.bluetooth.a2dp.lhdc.samplerate 96000 >/dev/null 2>&1 || true
-    resetprop -n persist.vendor.bluetooth.a2dp.lhdc.samplerate 96000 >/dev/null 2>&1 || true
+    if [ "${_bth_rate:-auto}" = auto ]; then
+      resetprop -n persist.bluetooth.a2dp.lhdc.samplerate 96000 >/dev/null 2>&1 || true
+      resetprop -n persist.vendor.bluetooth.a2dp.lhdc.samplerate 96000 >/dev/null 2>&1 || true
+    fi
     resetprop -n persist.bluetooth.a2dp.lhdc.bitdepth 24 >/dev/null 2>&1 || true
     resetprop -n persist.vendor.bluetooth.a2dp.lhdc.bitdepth 24 >/dev/null 2>&1 || true
-    resetprop -n persist.bluetooth.a2dp.lhdc.quality best >/dev/null 2>&1 || true
-    resetprop -n persist.vendor.bluetooth.a2dp.lhdc.quality best >/dev/null 2>&1 || true
+    if [ "${_bth_q:-auto}" = auto ]; then
+      resetprop -n persist.bluetooth.a2dp.lhdc.quality best >/dev/null 2>&1 || true
+      resetprop -n persist.vendor.bluetooth.a2dp.lhdc.quality best >/dev/null 2>&1 || true
+    fi
     resetprop -n persist.bluetooth.a2dp.lhdc.channelmode stereo >/dev/null 2>&1 || true
     resetprop -n persist.vendor.bluetooth.a2dp.lhdc.channelmode stereo >/dev/null 2>&1 || true
     resetprop -n persist.bluetooth.a2dp.lhdc.version 5 >/dev/null 2>&1 || true

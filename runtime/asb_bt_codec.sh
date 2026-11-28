@@ -21,12 +21,13 @@ _want() {
     660) echo 660 ;;
     330) echo 330 ;;
     abr) echo abr ;;
+    max) echo max ;;
     *) echo auto ;;
   esac
 }
 _rate() {
   case "$(_cfg bt_ldac_rate)" in
-    44|48|88|96|192) _cfg bt_ldac_rate ;;
+    44|48|88|96|192|max) _cfg bt_ldac_rate ;;
     *) echo auto ;;
   esac
 }
@@ -112,6 +113,8 @@ case "${1:-status}" in
     _wr="$(_rate)"
     [ "$_w" = auto ] && [ "$_wr" = auto ] && { echo "result=stock"; exit 0; }
     _ready || exit 1
+    # The watcher is the single writer of the codec preference while it runs.
+    if _alive; then echo "result=busy"; echo "reason=watcher_running"; exit 8; fi
     _run apply "$_w" - "$_wr"
     ;;
   stop)
@@ -120,9 +123,15 @@ case "${1:-status}" in
     echo "result=stopped"
     ;;
   status)
-    echo "version=1"
+    echo "version=2"
     echo "want=$(_want)"
     echo "want_rate=$(_rate)"
+    # auto = the system's own choice (no helper); max = ASB picks the best the link offers.
+    case "$(_want)/$(_rate)" in
+      auto/auto) echo "policy=system_default" ;;
+      max/*|*/max) echo "policy=maximum_supported" ;;
+      *) echo "policy=manual" ;;
+    esac
     if [ -f "$DEX" ]; then echo "helper=1"; else echo "helper=0"; fi
     if _alive; then echo "watch=1"; else echo "watch=0"; fi
     [ -s "$STF" ] && sed 's/^/live_/' "$STF" 2>/dev/null
