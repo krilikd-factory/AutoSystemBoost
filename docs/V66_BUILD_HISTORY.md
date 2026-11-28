@@ -5,6 +5,46 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test31 candidate (not built) - LDAC/LHDC attempts and Maximum, Evolution probe timing and reasons, cobalt Liquid Glass page
+
+Status: host regression only. Device evidence used: the owner's asbdiag of build 2b9ec778 (B0),
+two Evolution snapshots of that same build (E0 unprobed/blocked, E1 bus_dcvs/aa_required) and
+an external report of an LHDC headset left at 48 kHz while 192 kHz was selectable by hand.
+The current main had the same source tree as that device build.
+
+- **LDAC/LHDC.** Proven cause of the endless `pending` (`live_retries=11`): no bound on writes.
+  An attempt now belongs to one context (device, codec type, selectable rates; a connection
+  starts a new one); quality and rate each report requested / candidate / sent / readback /
+  match / verdict; each profile has a bounded number of writes, then a terminal outcome.
+  `success` needs a readback equal to what was sent; `retained` a later check; an already
+  active value is `already_active`. Late readbacks of older writes or links are ignored; an
+  outside change of a kept value is re-applied once, a second one is a `conflict` and ASB
+  stops. Why the stack kept 0x8009 after 0x8007 was sent is NOT known (mapping, the OPlus
+  stack, the headset or the combined write): it stays `not_kept`, cause unknown.
+- **Maximum supported** (`max`, new; `auto` stays the system default, existing configs keep
+  their meaning): the best quality the codec takes and the highest rate the headset lists for
+  the active LDAC/LHDC codec (mask 42 = 48/96/192 kHz -> 192 first), with a bounded fallback
+  (quality first, then the next rate) reported as `applied_lower`/`lower_than_max`.
+- The boot LHDC samplerate/quality props (96000, best) are not set while the helper owns that
+  axis; whether this ROM reads them is not known.
+- **Evolution E0 -> E1.** Proven cause: the governor publishes the lab summary at start with the
+  bus "unprobed"; the probe ran on the first lab tick but the summary was rewritten only on the
+  next 15-minute save of changed state, so the Passport and the Executor saw `unprobed` (and a
+  generation hashed from it) until then. The probe result is now published on its tick; an
+  `unprobed` passport makes an incomplete generation and the state `capability_pending` with
+  the primary reason `capability_probe_pending` (never `not_exposed`).
+- **Reasons.** `x_primary_reason` + `x_reasons`; a blocked state always has a primary reason;
+  derived reasons (generation, age, champion of a result that does not exist yet) are listed
+  only once that result exists - the gates stay closed.
+- **devpacket.** Proven cause: nothing created `exp` before a first run, and the packet was
+  written there (E0's three-line packet was the same failure with stderr hidden). The Executor
+  now owns `exp` (made on first need, 0700), the packet is built in private temp files, printed
+  only when complete, and a failure is one `result=error` with exit 4. `verify` on a damaged
+  journal now exits 7.
+- **WebUI.** Cobalt/ice-blue Evolution tokens (no violet left), the page and its button inside
+  the shared Liquid Glass tokens with opaque reduced-transparency/forced-colours fallbacks, a
+  memory-bus-only banner, live per-axis line under both Bluetooth cards. Chromium fixtures only.
+
 ## V66-test30, fourth round (not built yet) - Evolution Engine stages 3.6 and 4: field A/A and a manual bounded A/B/A
 
 Status: WAITING_FOR_FIELD_VALIDATION. Host regression only; nothing below is a phone result.
