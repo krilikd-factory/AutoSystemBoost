@@ -4751,5 +4751,8 @@
   "evox_recorder": "Kayıt",
   "evox_r_thermal_critical": "governor bir ısıl sınır bildiriyor",
   "evox_r_restore_unverified": "geri yükleme kanıtlanamıyor: veri yolunu sıfırlamak için yeniden başlatın",
-  "evox_r_crash_in_challenger_window": "governor bir aday penceresi içinde durdu"
+  "evox_r_crash_in_challenger_window": "governor bir aday penceresi içinde durdu",
+  "wl_worker_note": "%1 bir WorkManager arka plan görevidir, Android bileşeni değildir; bu yüzden tek başına devre dışı bırakılamaz. Android onu uygulamanın ortak %2 hizmeti içinde çalıştırdı. Onu devre dışı bırakmak bu uygulamanın tüm WorkManager görevlerini (push teslimi, eşitleme, yüklemeler) Geri yükle’ye kadar durdurur. Alternatifler: olduğu gibi bırakmak veya Android pil ayarlarında tüm uygulamanın arka plan çalışmasını kısıtlamak.",
+  "wl_worker_note_nohost": "%1 bir WorkManager arka plan görevidir, Android bileşeni değildir; tek başına devre dışı bırakılamaz. Android görev geçmişi şu an onu hangi ortak hizmetin çalıştırdığını göstermiyor; uygulamayı kullanın veya görevin çalışmasını bekleyip yenileyin.",
+  "wl_component_workers": "Burada görülen WorkManager görevleri: %s"
 }

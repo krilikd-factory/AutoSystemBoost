@@ -4751,5 +4751,8 @@
   "evox_recorder": "المسجل",
   "evox_r_thermal_critical": "يبلغ الـ governor عن حد حراري",
   "evox_r_restore_unverified": "لا يمكن إثبات الاستعادة: أعد التشغيل لإعادة ضبط الناقل",
-  "evox_r_crash_in_challenger_window": "توقف الـ governor داخل نافذة المنافس"
+  "evox_r_crash_in_challenger_window": "توقف الـ governor داخل نافذة المنافس",
+  "wl_worker_note": "%1 مهمة خلفية من WorkManager وليست مكوّنًا في Android، لذا لا يمكن تعطيلها وحدها. شغّلها Android داخل الخدمة المشتركة للتطبيق %2. تعطيلها يوقف كل مهام WorkManager لهذا التطبيق (استلام الإشعارات، المزامنة، الرفع) حتى الاستعادة. البدائل: تركها، أو تقييد العمل في الخلفية للتطبيق كله من إعدادات البطارية في Android.",
+  "wl_worker_note_nohost": "%1 مهمة خلفية من WorkManager وليست مكوّنًا في Android، لذا لا يمكن تعطيلها وحدها. لا يُظهر سجل مهام Android الآن أي خدمة مشتركة شغّلتها؛ استخدم التطبيق أو انتظر تشغيل المهمة ثم حدّث.",
+  "wl_component_workers": "مهام WorkManager التي شوهدت هنا: %s"
 }

@@ -702,6 +702,75 @@ fi
 echo "PASS webui evolution page: MENU, one Configs menu over the same three handlers, the atom Evolution Engine button before the Infirmary with its own accent, strict-number evidence-first page with gate-driven real controls and confirmations, no timer, hostile text inert, 13 locales; 320 px Chromium layout in both themes with the full Russian label and reduced motion (browser fixture, not ColorOS WebView)"
 )
 
+t_webui_worker_component_runtime() (
+# Runtime (V66 test30): a report's "background task OneTimePushReceiveWorker" (RuStore) must be
+# findable in the Activity/Service dialog. The REAL parser, matcher and note: a worker| line maps
+# the Worker to the shared host Android ran it in; searching the Worker finds that host; the
+# note says it cannot be disabled alone and what disabling the host stops; no component is
+# fabricated from a Worker name; the report links pass the Worker as context.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL webui worker component: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui worker component: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{
+  cat <<'JS'
+const T = (k, d) => d; const nodes = {}; const _el = id => nodes[id] || null;
+const _wlService = { tok: 0, busy: false, pkg: '', rows: [], armed: '', armedAt: 0, armTimer: 0, query: '', worker: '', workers: {} };
+JS
+  for fn in wlServiceParse wlWorkerShort wlServiceMatches wlServiceWorkerNote logReportWorkerCtx; do
+    sed -n "/^function $fn(/,/^}/p" "$H" | head -n 200
+  done
+  cat <<'JS'
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const host = 'ru.vk.store/androidx.work.impl.background.systemjob.SystemJobService';
+const out = ['version=3', 'scan=ok', 'selected=0', 'component|service|' + host + '|0|default|0|job_history|1',
+  'component|activity|ru.vk.store/ru.vk.store.DefaultIconAlias|0|default|1|running|1',
+  'worker|' + host + '|OneTimePushReceiveWorker', 'worker|' + host + '|ru.vk.store.sync.UploadWorker',
+  'worker|com.other/x.Service|Foreign', 'worker|' + host + '|<img src=x>', 'worker|' + host + '|$(id)'].join('\n');
+const d = wlServiceParse(out, 'ru.vk.store');
+chk(d.rows.length === 2, 'rows: ' + d.rows.length);
+const sj = d.rows.filter(a => a.comp === host)[0];
+chk(sj && sj.workers.join() === 'OneTimePushReceiveWorker,ru.vk.store.sync.UploadWorker', 'workers on the host: ' + (sj && sj.workers));
+chk(!d.workers['com.other/x.Service'], 'another package\'s Worker kept');
+chk(d.rows.every(a => a.comp.indexOf('Worker') < 0), 'a component was fabricated from a Worker');
+const q = 'onetimepushreceiveworker';
+const shown = d.rows.filter(a => wlServiceMatches(a, q));
+chk(shown.length === 1 && shown[0].comp === host, 'searching the Worker did not find its host');
+chk(d.rows.filter(a => wlServiceMatches(a, 'uploadworker')).length === 1, 'a Worker by its short name');
+chk(d.rows.filter(a => wlServiceMatches(a, 'defaulticon')).length === 1, 'component search broke');
+chk(wlWorkerShort('ru.vk.store.sync.UploadWorker') === 'UploadWorker', 'short name');
+// The note: with the host seen, it names the host and what disabling it stops.
+nodes.wlServiceWorker = { hidden: true, textContent: '' };
+_wlService.worker = 'OneTimePushReceiveWorker'; _wlService.workers = d.workers; wlServiceWorkerNote();
+const n = nodes.wlServiceWorker;
+chk(!n.hidden && n.textContent.indexOf('cannot be disabled on its own') >= 0 && n.textContent.indexOf('androidx.work.impl.background.systemjob.SystemJobService') >= 0
+  && n.textContent.indexOf('every WorkManager task of this app') >= 0, 'note with host: ' + n.textContent);
+_wlService.workers = {}; wlServiceWorkerNote();
+chk(n.textContent.indexOf('does not show which shared service') >= 0, 'note without host: ' + n.textContent);
+_wlService.worker = ''; wlServiceWorkerNote(); chk(n.hidden, 'note shown without a Worker');
+chk(JSON.stringify(logReportWorkerCtx({ kind: 'worker', tag: 'OneTimePushReceiveWorker' })) === '{"worker":"OneTimePushReceiveWorker"}' && logReportWorkerCtx({ kind: 'sync', tag: 'x' }) === null
+  && logReportWorkerCtx(null) === null, 'report context');
+process.exit(bad ? 1 : 0);
+JS
+} > "$T/w.js"
+node "$T/w.js" || fail 'assertions'
+# The three report entries pass the Worker; the dialog searches it and shows the note.
+grep -q "holderRow.pkg, '', true, holder, logReportWorkerCtx(holderRow))" "$H" && grep -q 'logReportPackageRow(w.pkg, w.pkg, logReportDurSec(w.sec), undefined, undefined, logReportWorkerCtx(lv))' "$H" \
+  && grep -q "w.pct >= 30 && (+w.min || 0) >= 1, undefined, logReportWorkerCtx(w))" "$H" && grep -q 'void wlServiceOpen(pkg, ctx || null)' "$H" || fail 'report links do not pass the Worker'
+grep -q "_el('wlServiceSearch').value = w;" "$H" && grep -q 'id="wlServiceWorker" hidden' "$H" || fail 'dialog does not search the Worker or lacks the note'
+python3 - "$ROOT" <<'PY' || fail 'locales'
+import json, pathlib, sys
+for f in sorted((pathlib.Path(sys.argv[1]) / 'webroot/i18n').glob('*.json')):
+    d = json.loads(f.read_text(encoding='utf-8'))
+    for k in ('wl_worker_note', 'wl_worker_note_nohost', 'wl_component_workers'):
+        assert k in d, (f.name, k)
+    assert '%1' in d['wl_worker_note'] and '%2' in d['wl_worker_note'] and '%s' in d['wl_component_workers'], f.name
+PY
+echo "PASS webui worker component: a report's WorkManager Worker is found through the shared host Android ran it in, explained (cannot be disabled alone; what the host stops), never turned into a component; all three report links pass it; 13 locales"
+)
+
 t_asbdiag_write_ratio_runtime() (
 # Runtime (fix179): "writes per transition" is judged against the phone's own cpufreq slots,
 # and chatter by how often the state changes. A CPH2691 read "13 (8+ ... suggests the ladder
@@ -5636,7 +5705,7 @@ const CFG_ITEMS = [
 ];
 EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
-  for fn in Tcfg Topt cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportHeatEvidence logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
+  for fn in Tcfg Topt cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -11589,7 +11658,7 @@ global.run=async c=>{runs.push(c);return{out:'result=disabled\neffective=disable
 global.wlServicePaint=d=>{painted=d}; global.wlServiceLoad=async()=>{loads++};
 global.liveInfoOpenData=d=>{opened=d};
 eval("var _wlService = { tok: 0, busy: false, pkg: '', rows: [], armed: '', armedAt: 0, armTimer: 0 };");
-for(const n of ['wlServiceArmed','wlServiceParse','wlServiceState','wlServiceRow','wlServiceSet','logReportDetailBind'])eval(grab(n));
+for(const n of ['wlServiceArmed','wlServiceParse','wlWorkerShort','wlServiceMatches','wlServiceState','wlServiceRow','wlServiceSet','logReportDetailBind'])eval(grab(n));
 const realServicePaint=eval(grab('wlServicePaint')+';wlServicePaint;'),servicePaintStub=global.wlServicePaint;
 global.bfxEl=(tag,cls,text)=>{const e=new E(tag);e.className=cls;e.textContent=text;return e;};
 const parsed=wlServiceParse('scan=ok\nselected=1\ncomponent|service|com.example.app/.SyncService|0|default|1\ncomponent|service|com.example.app/.MediaService|1|disabled|0\nservice|com.other/.Wrong|0|enabled|1\nservice|com.example.app/bad name|0|enabled|1\nservice|com.example.app/.OddService|0|not-exposed|0\n','com.example.app');

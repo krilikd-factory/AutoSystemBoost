@@ -4644,5 +4644,8 @@
   "evox_recorder": "Recorder",
   "evox_r_thermal_critical": "the governor reports a thermal cap",
   "evox_r_restore_unverified": "restore not provable: reboot to reset the bus",
-  "evox_r_crash_in_challenger_window": "the governor stopped inside a challenger window"
+  "evox_r_crash_in_challenger_window": "the governor stopped inside a challenger window",
+  "wl_worker_note": "%1 is a WorkManager background task, not an Android component, so it cannot be disabled on its own. Android ran it inside the app's shared %2. Disabling that stops every WorkManager task of this app (push delivery, sync, uploads) until Restore. Alternatives: leave it, or restrict the whole app's background work in Android's battery settings.",
+  "wl_worker_note_nohost": "%1 is a WorkManager background task, not an Android component, so it cannot be disabled on its own. Android's job history does not show which shared service ran it right now; use the app or wait until the task runs, then refresh.",
+  "wl_component_workers": "WorkManager tasks seen here: %s"
 }

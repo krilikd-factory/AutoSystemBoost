@@ -4751,5 +4751,8 @@
   "evox_recorder": "Registrazione",
   "evox_r_thermal_critical": "il governor segnala un limite termico",
   "evox_r_restore_unverified": "ripristino non dimostrabile: riavvia per azzerare il bus",
-  "evox_r_crash_in_challenger_window": "il governor si è fermato in una finestra dello sfidante"
+  "evox_r_crash_in_challenger_window": "il governor si è fermato in una finestra dello sfidante",
+  "wl_worker_note": "%1 è un'attività in background di WorkManager, non un componente Android, quindi non si può disattivare da sola. Android l'ha eseguita nel servizio condiviso %2 dell'app. Disattivarlo ferma tutte le attività WorkManager di questa app (consegna push, sincronizzazione, caricamenti) fino a Ripristina. Alternative: lasciarla com'è o limitare il lavoro in background dell'intera app nelle impostazioni batteria di Android.",
+  "wl_worker_note_nohost": "%1 è un'attività in background di WorkManager, non un componente Android, quindi non si può disattivare da sola. La cronologia delle attività di Android ora non mostra quale servizio condiviso l'ha eseguita; usa l'app o attendi che l'attività parta, poi aggiorna.",
+  "wl_component_workers": "Attività WorkManager viste qui: %s"
 }
