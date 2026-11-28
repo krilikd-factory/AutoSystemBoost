@@ -40,6 +40,14 @@ Status: WAITING_FOR_FIELD_VALIDATION. Host regression only; nothing below is a p
   the same handlers; «Движок Эволюции»/Evolution Engine (inline atom, its own accent token) sits
   left of the Infirmary and opens an evidence-first page whose controls follow the Gate.
 - Field steps: `docs/evolution-field-protocol.md`.
+- **LDAC quality / LDAC-LHDC sample rate after a reboot.** The values were saved and the
+  watcher was restarted at boot (asbdiag 2026-11-27: three starts, LHDC at 96 kHz applied), but
+  it trusted an accepted broadcast registration at once and then checked only every 30 minutes.
+  Started before the headset connected, it missed the connection when the broadcast did not
+  reach the app_process, and the stack's default rate stayed. Broadcasts now count only after the
+  first one arrives (until then the existing 2/5-minute uptime cadence applies), and each
+  connection/codec event gets three bounded follow-up checks (5, 15, 45 s) against the stack's
+  own renegotiation. Tested in a JVM on the real helper; not yet confirmed on the phone.
 - **WorkManager Workers in the component dialog** (a user report: "OneTimePushReceiveWorker is
   not in service discovery"). A Worker is not an Android component and cannot be disabled on
   its own; Android's job tags name the shared host it ran in. `component-list` now adds

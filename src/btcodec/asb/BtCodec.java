@@ -37,6 +37,15 @@ import java.util.List;
  *
  * The watch uses broadcasts when the framework accepts the registration; otherwise it falls back
  * to an uptime-based check (Handler uses uptime, so nothing runs while the phone is suspended).
+ *
+ * V66 test30: a registration the framework accepts is not proof that broadcasts reach this
+ * app_process. The watcher used to trust it at once and check only every 30 minutes; started
+ * at boot before the headset connected, it then saw no connection and kept the stack's default
+ * rate for half an hour of awake time - "the setting does not survive a reboot", while a start
+ * from the WebUI with the headset already connected applied at once. Broadcasts now count only
+ * after the first one actually arrives; until then the uptime cadence of the fallback applies.
+ * After each connection, active-device or codec event three bounded follow-up checks (5, 15,
+ * 45 s) catch the stack's own renegotiation, which can overwrite a preference just set.
  */
 public final class BtCodec {
     /* AOSP numbering; the ROM's own constant and codec names are preferred at run time, because
@@ -55,6 +64,8 @@ public final class BtCodec {
     private static int wantRate = 0;
     private static String stateFile = null;
     private static boolean events = false;
+    private static boolean eventsSeen = false;   /* a broadcast has actually been received */
+    private static int followups = 0;
     private static long lastApply = 0;
     private static int retries = 0;
 
@@ -273,13 +284,13 @@ public final class BtCodec {
             IntentFilter f = new IntentFilter();
             f.addAction(CODEC_CHANGED); f.addAction(ACTIVE_CHANGED); f.addAction(CONN_CHANGED);
             ctx.registerReceiver(new BroadcastReceiver() {
-                @Override public void onReceive(Context c, Intent i) { schedule(1200); }
+                @Override public void onReceive(Context c, Intent i) { eventsSeen = true; followups = 3; schedule(1200); }
             }, f, null, handler);
             events = true;
         } catch (Throwable t) {
             events = false;
         }
-        state("watch", "events=" + (events ? "broadcast" : "uptime"));
+        state("watch", "");
         schedule(500);
     }
 
@@ -290,7 +301,8 @@ public final class BtCodec {
 
     private static void tick() {
         applyOnce(false);
-        long next = events ? 1800000 : (activeCodec() != null ? 120000 : 300000);
+        long next = events && eventsSeen ? 1800000 : (activeCodec() != null ? 120000 : 300000);
+        if (followups > 0) { next = followups == 3 ? 5000 : (followups == 2 ? 15000 : 45000); followups--; }
         if (retries > 0 && retries < 4) next = 3000;
         handler.postDelayed(BtCodec::tick, next);
     }
@@ -419,7 +431,7 @@ public final class BtCodec {
         if (stateFile == null) return;
         java.io.File tmp = new java.io.File(stateFile + ".tmp");
         try (FileOutputStream f = new FileOutputStream(tmp)) {
-            f.write(("state=" + s + "\nwant=" + want + "\nwant_rate=" + rateText(wantRate) + "\nevents=" + (events ? "broadcast" : "uptime")
+            f.write(("state=" + s + "\nwant=" + want + "\nwant_rate=" + rateText(wantRate) + "\nevents=" + (events ? (eventsSeen ? "broadcast" : "broadcast_unverified") : "uptime")
                 + (extra.isEmpty() ? "" : "\n" + extra) + "\nts=" + (System.currentTimeMillis() / 1000) + "\n").getBytes("UTF-8"));
             f.getFD().sync();
         } catch (Throwable ignored) { tmp.delete(); return; }
