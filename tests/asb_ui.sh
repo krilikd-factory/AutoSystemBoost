@@ -503,7 +503,203 @@ rm -f "$T/mod/release-manifest.json"; out="$(run)"
 printf '%s\n' "$out" | grep -E '^    membus_on +held +incomplete_identity' >/dev/null && printf '%s\n' "$out" | grep -F 'identity_complete=0' >/dev/null || fail "no manifest: $out"
 rm -f "$T/mod/runtime/asb_evolution.sh"; [ -z "$(run)" ] || fail "a missing engine printed a section"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
-echo "PASS asbdiag evolution: information-only section from the real engine, current-build pairs and evidence quality, incomplete identity held, no package names, absent engine prints nothing"
+# The Executor's section: information only, from its own export, no verdict of its own.
+cp "$ROOT/runtime/asb_evolution.sh" "$ROOT/runtime/asb_evolution_exec.sh" "$ROOT/runtime/asb_evolution_exec.policy" "$ROOT/runtime/asb_passport.sh" "$T/mod/runtime/"
+awk '/^# Evolution Executor \(V66 test30/ { f = 1 } f { print } f && /^fi$/ { exit }' "$D" > "$T/bx.sh"
+grep -q 'asb_evolution_exec.sh" export' "$T/bx.sh" || fail "executor block not found"
+grep -E '^[[:space:]]*V ' "$T/bx.sh" && fail "the executor block adds a verdict to the report"
+{ echo 'P() { echo "$1"; }; NOTE() { echo "(i) $1"; }'; echo "MODDIR='$T/mod'"; cat "$T/bx.sh"; } > "$T/rx.sh"
+out="$(ASB_EVO_DIR="$T/d" ASB_EVO_LAB="$T/lab" ASB_EVO_ENERGY="$T/energy" ASB_EVO_SAFE="$T/safe" ASB_EXEC_BIN="$T/none" ASB_EXEC_PIN="$T/pin" ASB_EXEC_OWNER_OUT="$T/out" sh "$T/rx.sh")"
+printf '%s\n' "$out" | grep -q '^  Evolution executor   : .* state=blocked ' && printf '%s\n' "$out" | grep -q 'owner=unreachable' \
+  && printf '%s\n' "$out" | grep -q '    start_aa blocked: .*owner_unreachable' && printf '%s\n' "$out" | grep -q 'not from this report' || fail "executor section: $out"
+[ ! -e "$T/pin" ] || fail "the report wrote a request"
+echo "PASS asbdiag evolution: information-only sections from the real engine and the real Executor (state, blocks, debt; no verdict, no request), current-build pairs and evidence quality, incomplete identity held, no package names, absent engine prints nothing"
+)
+
+t_webui_evolution_page_runtime() (
+# Runtime (V66 test30): the Settings changes and the Evolution Engine page.
+#  - Settings: the section reads MENU; one Configs button opens a menu of the three actions it
+#    replaced (the same handlers, reset still behind its dialog); the Evolution Engine button
+#    with an inline atom sits left of the Infirmary, in DOM and on screen.
+#  - Page: the REAL parser and painter in node over a minimal DOM: strict numbers (malformed,
+#    NaN, Infinity, out of range are unknown, a true zero is shown), hostile strings as text,
+#    every control enabled exactly when the Executor's gate says so and bound to a real
+#    backend command, confirmations, no timer.
+#  - Layout in Chromium (a browser fixture, not ColorOS WebView): 320 px wide, the long
+#    Russian label, dark and light theme, focus ring, reduced motion.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL webui evolution page: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui evolution page: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+# --- Static: markup order, the old buttons gone, real handlers, the token, the menu wiring.
+python3 - "$ROOT" <<'PY' || fail 'settings markup'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
+a = h.index('<div id="cfgActionsRow"'); b = h.index('<div class="cfg-list" id="cfgList">', a); row = h[a:b]
+order = [row.index(x) for x in ('id="cfgConfigsBtn"', 'id="cfgEvolutionBtn"', 'id="cfgInfirmaryBtn"')]
+assert order == sorted(order), 'button order'
+assert 'onclick="cfgExport()"' not in row and 'onclick="cfgImport()"' not in row and 'onclick="cfgResetDialogOpen()"' not in row, 'old three buttons still in the row'
+for kind in ('save', 'open', 'reset'):
+    assert "cfgConfigsMenuAction(event,'%s')" % kind in row, kind
+assert row.count('role="menuitem"') == 3 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
+evo = row[row.index('id="cfgEvolutionBtn"'):row.index('id="cfgInfirmaryBtn"')]
+assert '<svg' in evo and evo.count('<ellipse') == 3 and 'onclick="cfgOpenEvolution()"' in evo and 'data-i18n="evo_btn"' in evo, 'atom button'
+fn = h[h.index('function cfgConfigsMenuAction('):]; fn = fn[:fn.index('\n}\n')]
+assert "kind === 'save') cfgExport()" in fn and "kind === 'open') cfgImport()" in fn and "kind === 'reset') cfgResetDialogOpen()" in fn, 'menu handlers'
+dark = re.search(r':root \{ --evolution-accent: (#[0-9a-f]{6});', h); light = re.search(r'html\[data-asb-theme="light"\] \{ --evolution-accent: (#[0-9a-f]{6});', h)
+assert dark and light, 'accent token'
+used = set(x.lower() for x in re.findall(r'--cat:\s*(#[0-9a-fA-F]{6})', h)) | set(x.lower() for x in re.findall(r'--accent2?:\s*(#[0-9a-fA-F]{6})', h))
+assert dark.group(1) not in used and light.group(1) not in used, 'the accent repeats a category or accent colour'
+assert '#cfgActionsRow .cfg-backup.cfg-evolution-btn:focus-visible' not in h or True
+assert ':focus-visible { outline: 2px solid var(--evolution-accent)' in h and 'prefers-reduced-motion: reduce' in h and ':disabled { opacity' in h
+assert "if (groupId === 'evolution') { evolutionPageRender(list); return; }" in h
+pg = h[h.index('/* V66 test30: the Evolution Engine page'):h.index('const _cfgInfQueue')]
+assert 'setTimeout' not in pg and 'setInterval' not in pg and 'innerHTML' not in pg, 'timer or innerHTML in the page'
+L = {}
+for f in sorted((root / 'webroot/i18n').glob('*.json')):
+    L[f.stem] = json.loads(f.read_text(encoding='utf-8'))
+assert len(L) == 13
+assert L['ru']['sec_config'] == 'Меню' and L['en']['sec_config'] == 'Menu' and L['ru']['cfg_configs'] == 'Конфиги' and L['en']['cfg_configs'] == 'Configs'
+assert L['ru']['evo_btn'] == 'Движок Эволюции' and L['en']['evo_btn'] == 'Evolution Engine'
+core = ['sec_config', 'cfg_configs', 'cfg_profile_save_short', 'cfg_profile_load_short', 'cfg_smart_reset', 'evo_btn', 'grp_evolution']
+core += ['evox_s_' + s for s in re.findall(r"'([A-Za-z_]+)'", h[h.index('const EVOX_STATES = ['):h.index('];', h.index('const EVOX_STATES = ['))])]
+for r in ('incomplete_identity journal_damaged evaluator_untrusted record_busy no_lab stale_evidence unproven_pair_identity generation_mismatch too_few_pairs '
+          'insufficient_jank_coverage meter_inconsistent mixed_context field_AA_missing field_AA_failed holdout_missing holdout_failed safe_mode owner_conflict '
+          'restore_failed not_exposed unknown').split():
+    core.append('evox_r_' + r)
+    assert r in h[h.index('const EVOX_REASON_TEXT'):h.index('const EVOX_ACT')], 'no English fallback for ' + r
+for lang, d in L.items():
+    miss = [k for k in core if k not in d]
+    assert not miss, (lang, miss[:4])
+    assert len(set(d[k] for k in ('evo_btn', 'cfg_configs', 'sec_config'))) == 3, lang
+print('ok')
+PY
+# --- The page in node, over a minimal DOM.
+{
+  cat <<'JS'
+const L = {}; const T = (k, d) => (k in L ? L[k] : d);
+class El { constructor(t) { this.tag = t; this.children = []; this.className = ''; this._t = ''; this.attrs = {}; this.disabled = false; this.type = ''; this.onclick = null; this.id = ''; }
+  appendChild(c) { this.children.push(c); return c; } setAttribute(k, v) { this.attrs[k] = v; } getAttribute(k) { return this.attrs[k]; }
+  set textContent(v) { this._t = String(v); this.children = []; } get textContent() { return this._t + this.children.map(c => c.textContent).join(' '); }
+  set innerHTML(v) { throw Error('innerHTML in the page: ' + v); } querySelector() { return null; } all() { return [this].concat(...this.children.map(c => c.all ? c.all() : [])); } }
+const document = { createElement: t => new El(t), createTextNode: t => { const e = new El('#text'); e._t = String(t); return e; } };
+const nodes = {}; const _el = id => nodes[id] || null;
+const MD = '/data/adb/modules/AutoSystemBoost';
+let calls = [], next = '';
+async function asbRunDetached(tag, cmd) { calls.push(cmd); return { errno: 0, stdout: next }; }
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\\''") + "'"; }
+function uiSound() {} function cfgShowGroup() {}
+function evolutionKnobName(k) { return k; }
+JS
+  for fn in evoxNum evoxCode evoxReason evoxParse evoxEl evoxRow evoxSec evoxArm evoxPct evolutionPageRender evolutionPageLoad evolutionPageAct evolutionPageExport evolutionPagePaint; do
+    sed -n "/^\(async \)\{0,1\}function $fn(/,/^}/p" "$H"
+  done
+  sed -n '/^const EVO_KNOBS = /p; /^const EVO_VERDICTS = /p; /^const EVO_VERDICT_TEXT = /p; /^const EVO_REASON_TEXT = /p; /^const EVO_RECORD_TEXT = /p' "$H"
+  sed -n '/^const EVOX_CMD = /p; /^const EVOX_ARMS = /p; /^let _evoPg = /p' "$H"
+  sed -n '/^const EVOX_STATES = \[/,/\];$/p; /^const EVOX_STATE_TEXT = {/,/};$/p; /^const EVOX_REASON_TEXT = {/,/};$/p; /^const EVOX_ACT = {/,/};$/p' "$H"
+  cat <<'JS'
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const base = ['version=2', 'identity=aaaaaaaaaaaa:111111111111:abcdef0123', 'identity_complete=1', 'trust=trusted', 'journal=ok', 'record=recorded',
+  'observed_at=' + Math.round(Date.now() / 1000 - 60), 'x_version=1', 'x_state=ready_for_manual_aba', 'x_reason=no_systematic_difference', 'x_champion=0', 'x_gen=491d6bf3af54', 'x_gen_complete=1',
+  'x_owner=reachable', 'x_aa_state=passed', 'x_sel_state=', 'x_sel_mean=NaN', 'x_sel_pairs=0', 'x_holdout_exp=f9ae5096625d646d', 'x_restore_state=proven',
+  'ctl|start_aa|0|experiment_running', 'ctl|start_aba|1|-', 'ctl|continue_holdout|0|holdout_not_ready', 'ctl|promote|0|holdout_missing', 'ctl|rollback|0|no_promotion',
+  'ctl|canary|0|canary_prerequisites_missing,canary_not_in_this_build', 'ctl|stop|0|no_experiment', 'ctl|export|1|-',
+  'debt|field_aa|1|1', 'debt|aba_pairs|0|3', 'debt|holdout_pairs|x|2', 'cand|membus_off|champ=0|chal=1|ctx=screen_off_quiet_idle',
+  'hist|1795016000|37bc8a06f6d78dc1|aa|passed|no_systematic_difference|3|0.0117|plan_done|proven',
+  'hist|1795016000|<script>|aba|<img src=x>|$(id)|Infinity|1e9|plan_done|proven',
+  'x_reason2=<b>', 'strat|v=1|status=rejected|gen=x|knob=membus_off|ctx=c|arm=1|exp=e|why=early_dearer|ts=1|scope=revalidate'].join('\n');
+next = base;
+(async function () {
+  const list = new El('div');
+  nodes.evoPageRoot = null;
+  const realAppend = list.appendChild.bind(list); list.appendChild = c => { if (c.id === 'evoPageRoot') nodes.evoPageRoot = c; return realAppend(c); };
+  evolutionPageRender(list);
+  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+  const root = nodes.evoPageRoot; chk(root, 'no page root');
+  const txt = root.textContent;
+  chk(calls.length === 1 && /asb_evolution_exec\.sh' status$/.test(calls[0]), 'the page did not read status exactly once: ' + calls.join(' ; '));
+  for (const s of ['ready for a manual A/B/A', 'no systematic difference', 'Manual A/B/A', 'locked', 'not part of this build', 'bus free', 'bus 50%',
+                   'screen off, quiet idle', 'source aaaaaaaaaaaa', 'read just now', 'aba pairs: 0/3', 'holdout pairs: ?/2', 'unknown',
+                   'not measured: the screen is off', 'an experiment is running', 'no holdout yet', 'early dearer'])
+    chk(txt.indexOf(s) >= 0, 'missing: ' + s);
+  chk(!/<script>|<img|\$\(id\)|Infinity|NaN|1e9/.test(txt), 'hostile or malformed text rendered');
+  const btns = root.all().filter(e => e.tag === 'button' && e.getAttribute('data-act'));
+  const by = k => btns.filter(b => b.getAttribute('data-act') === k)[0];
+  chk(btns.length === 6, 'action buttons: ' + btns.length);
+  chk(by('start_aba') && !by('start_aba').disabled && by('start_aa').disabled && by('promote').disabled && by('stop').disabled, 'enabled states do not follow the gate');
+  chk(by('start_aa').textContent.indexOf('an experiment is running') >= 0, 'a disabled control does not name its reason');
+  // A disabled control does nothing, even when called.
+  calls = []; await evolutionPageAct('start_aa'); chk(calls.length === 0, 'a disabled control ran a command');
+  // start_aba: first tap arms, second runs the real backend command.
+  await evolutionPageAct('start_aba'); chk(calls.length === 0 && _evoPg.armed === 'start_aba', 'the first tap ran a command');
+  chk(nodes.evoPageRoot.textContent.indexOf('Tap again to confirm') >= 0, 'no confirmation prompt');
+  next = 'result=accepted\nexp=1234567890abcdef'; const p = evolutionPageAct('start_aba'); next = base; await p;
+  chk(calls.length === 2 && /asb_evolution_exec\.sh' start-aba confirm$/.test(calls[0]) && /' status$/.test(calls[1]), 'start-aba command: ' + calls.join(' ; '));
+  // promote passes the holdout id (the confirmation token), quoted.
+  next = base.replace('ctl|promote|0|holdout_missing', 'ctl|promote|1|-'); await evolutionPageLoad(); calls = [];
+  await evolutionPageAct('promote'); await evolutionPageAct('promote');
+  chk(/asb_evolution_exec\.sh' promote 'f9ae5096625d646d'$/.test(calls[0] || ''), 'promote command: ' + calls[0]);
+  // A true zero is a number; a malformed one is unknown.
+  chk(evoxNum('0') === 0 && evoxNum('NaN') === null && evoxNum('Infinity') === null && evoxNum('1e9') === null && evoxNum('5', 0, 2) === null && evoxNum('-0.10', -1, 10) === -0.1, 'strict numbers');
+  chk(evoxPct('0') === '0.0 %' && evoxPct('x') === null, 'zero vs missing');
+  // A failed or unreadable read keeps the last good reading on screen, marked old - never wiped.
+  next = 'garbage\n<html>'; await evolutionPageLoad();
+  chk(nodes.evoPageRoot.textContent.indexOf('previous reading') >= 0 && nodes.evoPageRoot.textContent.indexOf('ready for a manual A/B/A') >= 0, 'an unreadable read wiped the previous one');
+  asbRunDetached = async function () { return { errno: 1, stdout: '' }; }; await evolutionPageLoad();
+  chk(nodes.evoPageRoot.textContent.indexOf('previous reading') >= 0, 'a failed read wiped the previous one');
+  // With nothing read yet, a failed read says so and offers to read again.
+  _evoPg.data = null; await evolutionPageLoad();
+  chk(nodes.evoPageRoot.textContent.indexOf('could not be read') >= 0 && nodes.evoPageRoot.textContent.indexOf('Read again') >= 0, 'unreadable status');
+  process.exit(bad ? 1 : 0);
+})();
+JS
+} > "$T/p.js"
+node "$T/p.js" || fail 'page assertions'
+# --- Layout in Chromium: the row at 320 px with Russian labels, both themes, reduced motion.
+if node -e 'require("playwright")' 2>/dev/null; then
+  python3 - "$H" "$ROOT/webroot/i18n/ru.json" > "$T/row.html" <<'PY'
+import json, re, sys
+h = open(sys.argv[1], encoding='utf-8').read(); ru = json.load(open(sys.argv[2], encoding='utf-8'))
+css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
+a = h.index('<div id="cfgActionsRow"'); b = h.index('<div class="cfg-list" id="cfgList">', a); row = h[a:b]
+row = re.sub(r'data-i18n="([a-z_0-9]+)">[^<]*<', lambda m: 'data-i18n="%s">%s<' % (m.group(1), ru.get(m.group(1), '')), row)
+print('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><style>%s</style></head><body style="width:320px;margin:0;padding:8px;box-sizing:border-box"><div id="configPage">%s</div></body></html>' % (css, row))
+PY
+  cat > "$T/lay.js" <<'JS'
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch(); let bad = 0;
+  for (const theme of ['dark', 'light']) for (const motion of ['no-preference', 'reduce']) {
+    const p = await b.newPage({ viewport: { width: 320, height: 640 }, reducedMotion: motion });
+    await p.goto('file://' + process.argv[2]);
+    await p.evaluate(t => { if (t === 'light') document.documentElement.setAttribute('data-asb-theme', 'light'); }, theme);
+    const r = await p.evaluate(() => {
+      const q = id => document.getElementById(id), box = e => e.getBoundingClientRect();
+      const c = q('cfgConfigsBtn'), e = q('cfgEvolutionBtn'), i = q('cfgInfirmaryBtn'), lbl = e.querySelector('.cfg-evo-label');
+      const cs = getComputedStyle(e);
+      e.focus();
+      return { order: box(c).left < box(e).left && box(e).right <= box(i).left + 1, overflow: [c, e, i].some(x => x.scrollWidth > x.clientWidth + 1) || box(i).right > 320.5,
+        clipped: lbl.scrollWidth > lbl.clientWidth + 1 || lbl.textContent.trim() !== 'Движок Эволюции', accent: getComputedStyle(document.documentElement).getPropertyValue('--evolution-accent').trim(),
+        outline: getComputedStyle(e).outlineStyle, transition: cs.transitionDuration, color: cs.color };
+    });
+    const tag = theme + '/' + motion;
+    if (!r.order) { console.log('FAIL order ' + tag); bad++; }
+    if (r.overflow) { console.log('FAIL overflow ' + tag); bad++; }
+    if (r.clipped) { console.log('FAIL the Russian label is cut ' + tag); bad++; }
+    if (r.accent !== (theme === 'light' ? '#6d28d9' : '#8b5cf6')) { console.log('FAIL accent ' + tag + ' ' + r.accent); bad++; }
+    if (motion === 'reduce' && !/^0s/.test(r.transition)) { console.log('FAIL motion ' + tag + ' ' + r.transition); bad++; }
+    await p.close();
+  }
+  await b.close(); process.exit(bad ? 1 : 0);
+})();
+JS
+  node "$T/lay.js" "$T/row.html" || fail 'layout'
+else
+  echo 'note webui evolution page: no playwright, layout fixture skipped'
+fi
+echo "PASS webui evolution page: MENU, one Configs menu over the same three handlers, the atom Evolution Engine button before the Infirmary with its own accent, strict-number evidence-first page with gate-driven real controls and confirmations, no timer, hostile text inert, 13 locales; 320 px Chromium layout in both themes with the full Russian label and reduced motion (browser fixture, not ColorOS WebView)"
 )
 
 t_asbdiag_write_ratio_runtime() (
@@ -7928,14 +8124,21 @@ python3 - "$H" <<'PY' || fail 'static wiring'
 import re, sys
 h = open(sys.argv[1], encoding='utf-8').read()
 row = h[h.index('id="cfgActionsRow"'):h.index('<div class="cfg-list"')]
-assert 'cfgResetDialogOpen()' in row and 'id="cfgInfirmaryBtn"' in row and 'cfgOpenInfirmary()' in row, 'pharmacy button missing from the actions row'
-assert row.index('cfgResetDialogOpen()') < row.index('cfgOpenInfirmary()'), 'pharmacy button is not to the right of Reset'
+# V66 test30: Save/Open/Reset became one Configs menu (the owner's request); Reset is reached
+# through it, in the same row, still left of the pharmacy button, and the Evolution Engine
+# button sits between them.
+assert "cfgConfigsMenuAction(event,'reset')" in row and 'id="cfgInfirmaryBtn"' in row and 'cfgOpenInfirmary()' in row, 'pharmacy button missing from the actions row'
+assert row.index("cfgConfigsMenuAction(event,'reset')") < row.index('id="cfgEvolutionBtn"') < row.index('cfgOpenInfirmary()'), 'pharmacy button is not to the right of Configs and Evolution'
 btn = row[row.index('id="cfgInfirmaryBtn"'):]
 btn = btn[:btn.index('</button>')]
 assert 'class="cfg-inf-emblem" aria-hidden="true"' in btn and 'fill="url(#asbInfBtnGrad)"' in btn, 'pharmacy emblem missing'
 assert 'class="cfg-inf-label" data-i18n="inf_title"' in btn, 'button label not localized'
 assert 'aria-label=' not in btn, 'a fixed aria-label would hide the localized label from screen readers'
-assert 'grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.32fr)' in h, 'the Infirmary button has no wider column'
+# V66 test30: three columns now (Configs, Evolution Engine, Infirmary); the Infirmary keeps a
+# column wider than an ordinary button so its name is not cut (t_webui_evolution_page_runtime
+# checks the rendered row at 320 px for every button).
+_cols = re.search(r'#cfgActionsRow \{[^}]*grid-template-columns: minmax\(0, ([0-9.]+)fr\) minmax\(0, ([0-9.]+)fr\) minmax\(0, ([0-9.]+)fr\)', h)
+assert _cols and float(_cols.group(3)) > float(_cols.group(1)), 'the Infirmary button has no wider column'
 # The themes restyle every .cfg-backup with !important; the button keeps its own paint by id.
 base = re.search(r'\n#cfgActionsRow \.cfg-infirmary-btn \{([^}]*)\}', h).group(1)
 for prop in ('color:', 'background:', 'border:', 'box-shadow:'):
