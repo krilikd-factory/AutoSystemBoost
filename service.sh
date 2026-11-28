@@ -4502,6 +4502,12 @@ asb_timeline_mark boot_wait_begin
   # Evolution Engine: one record soon after boot marks where this build generation's pairs
   # start, so pairs measured before anyone opens the WebUI are not lost to "unproven". Bounded
   # (at most 20 checks, 30 s apart, for the lab's first summary), then this waiter ends.
+  # Evolution Executor: a run that was in progress before this boot is recorded as interrupted
+  # and never resumed (its request lived on tmpfs and is gone). Runs in Safe mode too: it only
+  # records and removes, it never starts anything.
+  if [ -f "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
+    MODDIR="$MODDIR" ASB_EXEC_WAIT_S=0 sh "$MODDIR/runtime/asb_evolution_exec.sh" recover >/dev/null 2>&1
+  fi
   if [ ! -f /dev/.asb/safe_mode ] && [ -f "$MODDIR/runtime/asb_evolution.sh" ]; then
     _ew=0
     while [ ! -s /dev/.asb/smart_lab.txt ] && [ "$_ew" -lt 20 ]; do sleep 30; _ew=$((_ew + 1)); done
