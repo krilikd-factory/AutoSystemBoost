@@ -8419,6 +8419,533 @@ CASES
 echo "PASS evolution harm parity: $c cases below the pair count, the lab's early stops and the evaluator's early harm agree (dearer, jank, ceiling, heat, and none)"
 )
 
+t_evolution_review36_runtime() (
+# Runtime (V66 test30, stage 3.6 review): bypasses found by re-reading the stage 3.5 code, each
+# shown on the REAL engine. (1) Neither getprop nor uname readable made the ROM/kernel part the
+# hash of an empty string, so identity read "complete". (2) Deleting the head mark together with
+# the tail hid the truncation. (3) Out-of-range pair statistics (negative variance, more jank
+# pairs than pairs) were judged as numbers. (4) A summary the lab has not rewritten for a day
+# is stale evidence. (5) The executor's journal entries: fixed kinds, never onto damage.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_evolution.sh"
+fail() { echo "FAIL evolution review 3.6: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/mod/runtime" "$T/d" "$T/bin" "$T/nobin"; cp "$ROOT/runtime/asb_evolution.policy" "$T/mod/runtime/"
+printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  1111111111111111111111111111111111111111111111111111111111111111 > "$T/mod/release-manifest.json"
+echo 'meter|gauge_x100=97|windows=40|confidence=high|basis=gauge_corrected' > "$T/energy"
+lab() { printf 'knob|membus_on|testing|bus free|bus 75%%|%s|0|0|0|0|0|0|0|0|0|0|0|-|-|-1\nkstat|membus_on|%s|%s|%s|%s|0.01|0.002|2|7\n' "$1" "$1" "$2" "$3" "$4" > "$T/lab"; }
+run() { ASB_EVO_DIR="$T/d" MODDIR="$T/mod" ASB_EVO_LAB="$T/lab" ASB_EVO_ENERGY="$T/energy" ASB_EVO_SAFE="$T/safe" \
+  ASB_EVO_LAB_AGE="${AGE:-60}" ASB_EVO_NOW=1800000000 sh "$S" "$@"; }
+ev() { printf '%s\n' "$1" | awk -F'|' -v k="${2:-membus_on}" '$1 == "ev" && $2 == k { print $14 ":" $15 }'; }
+# (1) No ROM/kernel source: getprop and uname that print nothing.
+printf '#!/bin/sh\nexit 0\n' > "$T/nobin/getprop"; printf '#!/bin/sh\nexit 0\n' > "$T/nobin/uname"; chmod +x "$T/nobin/getprop" "$T/nobin/uname"
+out="$(PATH="$T/nobin:$PATH" run status)"
+printf '%s\n' "$out" | grep -x 'identity_complete=0' >/dev/null && printf '%s\n' "$out" | grep -x 'identity=aaaaaaaaaaaa:111111111111:unknown' >/dev/null \
+  || fail "no ROM/kernel source still made a complete identity: $(printf '%s\n' "$out" | grep '^identity')"
+# (2) Head mark deleted together with the tail.
+rm -rf "$T/d"; lab 0 0 0 0; run record >/dev/null; lab 8 -0.06 0.0004 4; run record >/dev/null; lab 9 -0.06 0.0004 5; run record >/dev/null
+run verify | grep -x 'journal=ok' >/dev/null || fail "fresh journal"
+sed -i '$d' "$T/d/journal"; rm -f "$T/d/head" "$T/d/verified"
+out="$(run verify)"; printf '%s\n' "$out" | grep -x 'journal=damaged' >/dev/null && printf '%s\n' "$out" | grep -x 'journal_bad=head_missing' >/dev/null \
+  || fail "a cut tail with its head mark removed passed: $out"
+# A pre-3.5 journal (no sv=2 or nb= entries) without a head mark is still readable.
+rm -rf "$T/d"; mkdir -p "$T/d"
+body='1|1800000000|obs|knob=membus_on;state=testing;best=bus_free;try=bus_75%;n=0;labv=-|genesis'
+printf '%s|%s\n' "$body" "$(printf '%s' "$body" | sha256sum | cut -c1-64)" > "$T/d/journal"
+run verify | grep -x 'journal=ok' >/dev/null || fail "a legacy journal without a head mark was called damaged"
+# (3) Out-of-range statistics are malformed, never judged.
+rm -rf "$T/d"; lab 0 0 0 0; run record >/dev/null
+for bad in '8 -0.06 -0.0004 4' '8 -0.06 0.0004 9' '8 -1.5 0.0004 4' '8.5 -0.06 0.0004 4'; do
+  lab $bad; [ "$(ev "$(run evaluate)")" = blocked:malformed_statistics ] || fail "out-of-range statistics judged: $bad"
+done
+lab 8 -0.06 0.0004 4; [ "$(ev "$(run evaluate)")" = eligible_for_holdout:cheaper_significant ] || fail "in-range statistics no longer judged"
+# (4) A day-old lab summary limits a positive verdict and never softens a harm one.
+[ "$(ev "$(AGE=90000 run evaluate)")" = inconclusive:stale_evidence ] || fail "a day-old summary kept a positive verdict"
+lab 8 0.2 0.0004 4; [ "$(ev "$(AGE=90000 run evaluate)")" = rejected:dearer ] || fail "staleness softened a harm verdict"
+# (5) note: fixed kinds, chained, refused on a damaged journal.
+r="$(run note bogus 'x=1' || true)"; [ "$r" = result=invalid_kind ] || fail "an unknown note kind was accepted: $r"
+[ "$(run note proposal 'exp=ab12;knob=membus_off')" = result=recorded ] || fail "a proposal note was not recorded"
+tail -n 1 "$T/d/journal" | grep -q '|note:proposal|exp=ab12;knob=membus_off|' || fail "note not in the journal"
+run verify | grep -x 'journal=ok' >/dev/null || fail "a note broke the chain"
+r="$(run note proposal 'exp=<script>;$(id)')"; tail -n 1 "$T/d/journal" | grep -q '[<>$()]' && fail "an unsanitized note payload"
+sed -i '1s/^\([0-9]*\)|[0-9]*|/\1|1|/' "$T/d/journal"; n0="$(wc -l < "$T/d/journal")"
+rc=0; r="$(run note stop 'exp=ab12')" || rc=$?
+[ "$r" = result=journal_damaged ] && [ "$rc" = 7 ] && [ "$(wc -l < "$T/d/journal")" = "$n0" ] || fail "a note was chained onto a damaged journal: $r rc=$rc"
+echo "PASS evolution review 3.6: empty ROM/kernel sources are unknown identity, a removed head mark is damage (legacy journals excepted), out-of-range statistics are malformed, day-old evidence limits only positive verdicts, executor notes are fixed-kind, sanitized and never chained onto damage"
+)
+
+t_evolution_owner_native_runtime() (
+# Runtime (V66 test30, stage 4): the Smart lab is the only owner of the screen-off bus knob, and
+# the Evolution Executor can only ASK it. The REAL src/asb_lab.h runs a simulated night (screen
+# off, quiet idle, a charge counter, a bus with three voters) in the governor's order: tick,
+# bus write, read-back hook. Cases: a field A/A plan, an A/B/A plan with apply and restore
+# read-backs, early harm stopped by the owner, a stop while a challenger window runs, a write
+# that does not read back, a request from before a restart, the shutdown path, adoption of a
+# validated arm, and every malformed or out-of-contract request refused without a bus write.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+L="$ROOT/src/asb_lab.h"
+fail() { echo "FAIL evolution owner native: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo "SKIP evolution owner native: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkbus() {
+  rm -rf "$T/bus"; mkdir -p "$T/bus/DDR/soc:qcom,memlat:ddr:gold" "$T/bus/DDR/19091000.qcom,bwmon-ddr" "$T/bus/LLCC/soc:qcom,memlat:llcc:gold" "$T/devfreq"
+  printf '4224000\n' > "$T/bus/DDR/hw_max_freq"; printf '547000\n' > "$T/bus/DDR/hw_min_freq"
+  printf '547000 1555000 2092000 3196000 4224000\n' > "$T/bus/DDR/available_frequencies"
+  printf '1066000\n' > "$T/bus/LLCC/hw_max_freq"; printf '300000\n' > "$T/bus/LLCC/hw_min_freq"
+  printf '300000 466000 600000 806000 1066000\n' > "$T/bus/LLCC/available_frequencies"
+  printf '4224000\n' > "$T/bus/DDR/soc:qcom,memlat:ddr:gold/max_freq"
+  printf '4224000\n' > "$T/bus/DDR/19091000.qcom,bwmon-ddr/max_freq"
+  printf '1066000\n' > "$T/bus/LLCC/soc:qcom,memlat:llcc:gold/max_freq"
+}
+mk() {  # name [extra define]
+  { printf '#define ASB_LAB_FILE "%s/lab.bin"\n#define ASB_LAB_SUMMARY "%s/lab.txt"\n#define ASB_LAB_RADIO_FILE "%s/lab_radio"\n' "$T" "$T" "$T"
+    printf '#define ASB_MEM_ROOT "%s/bus"\n#define ASB_MEM_DEVFREQ "%s/devfreq"\n' "$T" "$T"
+    printf '#define ASB_LAB_EVO_PIN "%s/pin"\n#define ASB_LAB_EVO_OUT "%s/out"\n#define ASB_LAB_EVO_SAFE "%s/safe"\n%s\n' "$T" "$T" "$T" "${2:-}"
+    printf '#include "%s"\n' "$L"; cat "$T/main.c"; } > "$T/$1.c"
+  "$CC" -std=gnu11 -O1 -w -o "$T/$1" "$T/$1.c" -lm 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness $1 does not build"; }
+}
+cat > "$T/main.c" <<'X'
+static long g_cc = 4000000, g_wall = 1792368000L; static long long g_ms = 0;
+static long rcc(void) { return g_cc; }
+/* mode: run <hours> <chal_cost_pct> [stop_at_s] [crash_at_s] [start_wall] | shutdown | adopt <arm> | champ <arm> */
+int main(int argc, char **argv) {
+    const char *mode = argv[1];
+    asb_lab_load();
+    g_lab_read_cc = rcc;
+    if (argc > 6) g_wall = atol(argv[6]);
+    if (!strcmp(mode, "champ")) { g_lab.k[LAB_MEM_OFF].champion = (uint8_t)atoi(argv[2]); g_lab.k[LAB_MEM_OFF].challenger = g_lab.k[LAB_MEM_OFF].champion; return asb_lab_save(); }
+    asb_mem_probe_run();
+    asb_lab_in_t in; memset(&in, 0, sizeof(in));
+    in.enabled = 1; in.explore = 1; in.screen_on = 0; in.soc = 60; in.bat_temp_dc = 300; in.voltage_uv = 4000000;
+    in.unplug_age_s = 100000; in.mem_ok = 1; in.idle_quiet = 1; in.bright_band = -1;
+    double hours = argc > 2 ? atof(argv[2]) : 6.0, chal = argc > 3 ? atof(argv[3]) : 100.0;
+    long stop_at = argc > 4 ? atol(argv[4]) : -1, crash_at = argc > 5 ? atol(argv[5]) : -1;
+    int caps_seen = 0, caps_lab = 0;   /* caps in experiment windows; caps of the lab's own trial while an experiment is active */
+    for (long t = 0; t < (long)(hours * 3600); t += 30) {
+        g_ms += 30000; g_wall += 30; in.now_ms = g_ms; in.wall = g_wall;
+        /* 60 mW at the champion; the challenger costs chal % of that while its cap is in force. */
+        double mw = 60.0 * ((g_mem_cap_now != 0) ? chal / 100.0 : 1.0);
+        g_cc -= (long)(mw / 4.0 * 30.0 / 3600.0 * 1000.0 + 0.5);
+        if (!strcmp(mode, "adopt") && t == 60) g_lab_evo_poke = 1;
+        if (stop_at >= 0 && t == stop_at) unlink(ASB_LAB_EVO_PIN);
+        asb_lab_tick(&in);
+        int pct = in.idle_quiet ? g_lab_mem_off_pct : 0;
+        asb_mem_apply(pct, g_wall);
+        asb_lab_evo_after_apply(pct);
+        if (g_mem_cap_now != 0 && g_lab_off.active && g_lab_off.evo) caps_seen++;
+        else if (g_mem_cap_now != 0 && g_lab_evo.active) caps_lab++;
+        if (crash_at >= 0 && t >= crash_at) { printf("crashed cap_now=%d\n", g_mem_cap_now); return 0; }
+        if (!strcmp(mode, "shutdown") && g_lab_off.active && g_lab_off.evo && g_mem_cap_now != 0) {
+            asb_lab_evo_shutdown(g_wall); asb_mem_apply(0, g_wall); asb_lab_evo_after_apply(0); break;
+        }
+    }
+    /* The governor's next write after the night: the screen comes on, the off cap goes. */
+    in.screen_on = 1; g_ms += 30000; g_wall += 30; in.now_ms = g_ms; in.wall = g_wall;
+    asb_lab_tick(&in); asb_mem_apply(0, g_wall); asb_lab_evo_after_apply(0);
+    char st[384]; asb_lab_evo_status(st, sizeof(st));
+    printf("%s\ncaps_seen=%d caps_lab=%d cap_now=%d champion=%d last=%s lab_pairs=%u\n", st, caps_seen, caps_lab, g_mem_cap_now,
+           g_lab.k[LAB_MEM_OFF].champion, g_lab_verdict_names[g_lab.k[LAB_MEM_OFF].last_verdict], g_lab.k[LAB_MEM_OFF].pairs);
+    return 0;
+}
+X
+mkbus; mk h; mk round '#define ASB_MEM_FIXTURE_ROUND 3196000'
+W0=1792368000
+pin() {  # exp kind plan arm champ [issued] [until] [knob]
+  printf 'evo1|exp=%s|knob=%s|kind=%s|plan=%s|arm=%s|champ=%s|issued=%s|until=%s\n' "$1" "${8:-membus_off}" "$2" "$3" "$4" "$5" "${6:-$((W0 + 30))}" "${7:-$((W0 + 48 * 3600))}" > "$T/pin"
+}
+fresh() { rm -f "$T/out" "$T/pin" "$T/lab.bin" "$T/safe"; mkbus; }
+orig() { [ "$(cat "$T/bus/DDR/soc:qcom,memlat:ddr:gold/max_freq")" = 4224000 ] && [ "$(cat "$T/bus/LLCC/soc:qcom,memlat:llcc:gold/max_freq")" = 1066000 ] && [ "$(cat "$T/bus/DDR/19091000.qcom,bwmon-ddr/max_freq")" = 4224000 ]; }
+cnt() { grep -c "^$1|" "$T/out" 2>/dev/null || true; }
+# 1. Field A/A: four champion windows, no bus cap ever written, done and released.
+fresh; pin aa00000000000001 run AAAA 0 0
+out="$("$T/h" run 4 100)"
+[ "$(grep -c '^win|aa00000000000001|[0-9]|A|0|kept|' "$T/out")" = 4 ] && grep -q '^done|aa00000000000001|' "$T/out" && grep -q '^rel|aa00000000000001|plan_done|' "$T/out" \
+  || fail "A/A plan: $(cat "$T/out")"
+printf '%s\n' "$out" | grep -q 'caps_seen=0 ' && orig || fail "an A/A plan capped the bus: $out"
+# Nothing to restore in an A/A plan (its challenger is the champion): the first write after it
+# is whatever the owner applies next (here the lab's own resumed trial), read back as written.
+grep -Eq '^rp[|]aa00000000000001[|](-?[0-9]+)[|]\1[|][0-9]+[|]0[|]ok$' "$T/out" || fail "A/A restore proof: $(grep '^rp' "$T/out" || echo none)"
+printf '%s\n' "$out" | grep -q 'caps_lab=0 ' || fail "the lab's own trial capped the bus during an experiment: $out"
+# The lab's own trial of this knob is paused for the whole plan: a long A/A plan, the night
+# shorter than the plan - no lab pair, no lab cap.
+fresh; pin aa0000000000000a run AAAAAAAAAAAA 0 0
+out="$("$T/h" run 6 100)"; printf '%s\n' "$out" | grep -q 'evo|active=1|' && printf '%s\n' "$out" | grep -q 'caps_seen=0 caps_lab=0 .*lab_pairs=0' || fail "the lab's trial was not paused: $out"
+# 2. A/B/A, challenger 10 % cheaper: each B window applied and read back, the plan runs out,
+#    the restore is read back and every voter holds its value from before.
+fresh; pin ab00000000000002 run ABABA 1 0
+out="$("$T/h" run 5 90)"
+[ "$(grep -c '^ab|ab00000000000002|[0-9]|50|50|[1-9]|0|ok$' "$T/out")" = 2 ] || fail "apply read-back: $(cat "$T/out")"
+[ "$(grep -c '^win|ab00000000000002|[0-9]|B|1|kept|.*|ok|' "$T/out")" = 2 ] && [ "$(grep -c '^win|ab00000000000002|[0-9]|A|0|kept|' "$T/out")" = 3 ] || fail "A/B/A windows: $(cat "$T/out")"
+grep -q '^rel|ab00000000000002|plan_done|' "$T/out" && grep -q '^rp|ab00000000000002|0|0|0|0|ok$' "$T/out" && orig || fail "A/B/A restore: $(cat "$T/out")"
+printf '%s\n' "$out" | grep -q 'evo|active=0|' && printf '%s\n' "$out" | grep -q 'cap_now=0 champion=0' || fail "owner state after the plan: $out"
+# The windows' costs: B about 54 mW, A about 60 mW (charge counter, not a correction factor).
+awk -F'|' '$1 == "win" && $6 == "kept" { if ($4 == "B" && ($8 < 50 || $8 > 58)) bad = 1; if ($4 == "A" && ($8 < 56 || $8 > 64)) bad = 1 } END { exit bad }' "$T/out" || fail "window costs: $(grep '^win' "$T/out")"
+# 3. Early harm: a challenger 40 % dearer is stopped by the owner after its first window.
+fresh; pin a300000000000003 run ABABABA 1 0
+out="$("$T/h" run 8 140)"
+grep -q '^rel|a300000000000003|early_dearer|' "$T/out" && [ "$(cnt win | tr -d ' ')" -le 3 ] && orig || fail "early harm not stopped: $(cat "$T/out")"
+grep -q '^rp|a300000000000003|0|0|0|0|ok$' "$T/out" || fail "restore after early harm"
+# 4. Stop while a challenger window runs: the request is removed 50 minutes in (window 2 is B).
+fresh; pin b400000000000004 run ABAB 1 0
+out="$("$T/h" run 4 90 3000)"
+grep -q '^win|b400000000000004|1|B|1|stopped|' "$T/out" && grep -q '^rel|b400000000000004|pin_removed|' "$T/out" && orig || fail "stop: $(cat "$T/out")"
+grep -q '^rp|b400000000000004|0|0|0|0|ok$' "$T/out" || fail "restore proof after stop"
+printf '%s\n' "$out" | grep -q 'caps_seen=[1-9]' || fail "the stopped plan never applied its challenger"
+# 5. A cap the kernel rounds: the write does not read back, the owner gives the voter back,
+#    the window is not used and the plan ends - never a success.
+fresh; pin c500000000000005 run ABAB 1 0
+"$T/round" run 4 90 >/dev/null
+grep -q '^ab|c500000000000005|1|50|50|[0-9]|[1-9]|mismatch$' "$T/out" && grep -q '^win|c500000000000005|1|B|1|readback_mismatch|' "$T/out" \
+  && grep -q '^rel|c500000000000005|readback_mismatch|' "$T/out" || fail "read-back mismatch: $(cat "$T/out")"
+grep -q '|B|1|kept|' "$T/out" && fail "a window without its read-back was kept"
+# 6. Crash in a challenger window, then a new governor: the old request is stale and refused;
+#    the new process never resumes the challenger.
+fresh; pin c600000000000006 run ABAB 1 0
+"$T/h" run 2 90 -1 2700 >/dev/null
+grep -q '^beg|c600000000000006|1|B|' "$T/out" || fail "crash case never reached its challenger"
+out="$("$T/h" run 3 90 -1 -1 $((W0 + 4 * 3600)))"
+grep -q '^ref|c600000000000006|stale_pin|' "$T/out" && printf '%s\n' "$out" | grep -q 'caps_seen=0 ' || fail "a restarted governor resumed the challenger: $(tail -n 3 "$T/out") $out"
+# 7. Governor shutdown inside a challenger window: released, and the caps go back.
+fresh; pin d700000000000007 run ABAB 1 0
+"$T/h" shutdown 4 90 >/dev/null
+grep -q '^rel|d700000000000007|governor_stop|' "$T/out" && grep -q '^rp|d700000000000007|0|0|0|0|ok$' "$T/out" && orig || fail "shutdown: $(cat "$T/out")"
+# 8. Refused requests: nothing is written to the bus, the reason is named once.
+for c in 'e1 knob_not_allowed run ABAB 1 0 - - radio' 'e2 arm_not_next_step run ABAB 2 0' 'e3 arm_out_of_range run ABAB 7 0' \
+         'e4 champion_changed run ABAB 1 0' 'e5 expired run ABAB 1 0 1792368030 1792368020' 'e6 expired run ABAB 1 0 1792368030 1792900000' \
+         'e7 malformed_pin run AB;rm 1 0' 'e8 malformed_pin run AAAA 1 0' 'ea malformed_pin adopt AB 1 0'; do
+  set -- $c; fresh; [ "$2" = champion_changed ] && "$T/h" champ 1
+  pin "${1}00000000000008" "$3" "$4" "$5" "$6" "$( [ "${7:--}" = - ] && echo $((W0 + 30)) || echo "$7")" "$( [ "${8:--}" = - ] && echo $((W0 + 48 * 3600)) || echo "$8")" "${9:-membus_off}"
+  out="$("$T/h" run 2 90)"
+  printf '%s\n' "$out" | grep -q 'caps_seen=0 ' && orig || fail "a refused request ($2) capped the bus"
+  grep -q "^ref|.*|$2|" "$T/out" || fail "refusal $2 not named: $(cat "$T/out" 2>/dev/null)"
+  [ "$(cnt ref | tr -d ' ')" = 1 ] || fail "refusal $2 repeated: $(cat "$T/out")"
+done
+fresh; : > "$T/safe"; pin e900000000000009 run ABAB 1 0
+out="$("$T/h" run 2 90)"; grep -q '^ref|e900000000000009|safe_mode|' "$T/out" && printf '%s\n' "$out" | grep -q 'caps_seen=0 ' || fail "Safe mode did not refuse"
+printf 'evo1|exp=zz|knob=membus_off\n' > "$T/pin"; rm -f "$T/out" "$T/safe"; "$T/h" run 1 90 >/dev/null; grep -q '^ref|.*|malformed_pin|' "$T/out" || fail "a truncated request was not refused"
+printf 'evo1|exp=aa00000000000010|knob=membus_off|kind=run|plan=ABAB|arm=1|champ=0|issued=%s|until=%s|path=/sys/x\n' $((W0 + 30)) $((W0 + 9000)) > "$T/pin"
+rm -f "$T/out"; "$T/h" run 1 90 >/dev/null; grep -q '^ref|.*|malformed_pin|' "$T/out" || fail "a request with an extra field was not refused"
+# 9. Adoption of a validated arm: the champion changes in the owner's own store, once.
+fresh; pin ad00000000000011 adopt - 1 0
+out="$("$T/h" adopt 1 100)"
+grep -q '^adopt|ad00000000000011|0|1|' "$T/out" && printf '%s\n' "$out" | grep -q 'champion=1 last=evolution_adopted' || fail "adopt: $(cat "$T/out") $out"
+# The governor hooks: the read-back after every bus write, the shutdown, the socket commands.
+G="$ROOT/src/asb_governor.c"
+grep -q 'asb_mem_apply(pct, now);$' "$G" && grep -A1 'asb_mem_apply(pct, now);$' "$G" | grep -q 'asb_lab_evo_after_apply(pct);' || fail "no read-back hook after the bus write"
+grep -B1 'asb_mem_apply(0, (long)time(NULL));' "$G" | grep -q 'asb_lab_evo_shutdown' || fail "shutdown does not release the experiment"
+grep -q '"evo-check"' "$G" && grep -q '"evo-status"' "$G" || fail "socket commands missing"
+grep -n 'fopen(ASB_LAB_EVO_PIN' "$L" | wc -l | grep -qx 1 || fail "the request is read in more than one place"
+echo "PASS evolution owner native: A/A without a cap, A/B/A with apply and restore read-backs, early harm stopped by the owner, stop mid-window, unreadable cap never kept, a restart never resumes a challenger, shutdown releases, refusals named once without a bus write, validated adoption"
+)
+
+t_evolution_executor_runtime() (
+# Runtime (V66 test30, stages 3.6-5): the REAL Executor, Planner, Safety Gate, Evaluator and
+# Passport over a fake device stack and a fake owner. The fake owner only answers the way the
+# real one (tests: evolution_owner_native_runtime) does: it accepts or refuses a request, and
+# its windows, read-backs, releases and restore proofs are written by this test, so every
+# verdict below comes from the Executor's own reading of an owner account.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL evolution executor: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+M="$T/mod"; mkdir -p "$M/runtime" "$M/bin" "$T/dev" "$T/batt" "$T/sys/devices/system/cpu/cpufreq/policy0" "$T/sys/devices/system/cpu/cpufreq/policy6"
+cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
+printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' 0123456789abcdef0123456789abcdef01234567 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/release-manifest.json"
+echo 5000000 > "$T/batt/charge_full"
+echo 0-5 > "$T/sys/devices/system/cpu/cpufreq/policy0/related_cpus"; echo 3500000 > "$T/sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq"
+echo 6-7 > "$T/sys/devices/system/cpu/cpufreq/policy6/related_cpus"; echo 4300000 > "$T/sys/devices/system/cpu/cpufreq/policy6/cpuinfo_max_freq"
+printf '#!/bin/sh\ncase "$1" in ro.build.fingerprint) cat "%s/rom" ;; ro.build.version.sdk) echo 36 ;; ro.build.version.oplusrom) echo V16 ;; ro.board.platform) echo sun ;; esac\n' "$T" > "$M/bin/getprop"
+echo 'OnePlus/A/B:16/x' > "$T/rom"
+echo 'meter|gauge_x100=97|windows=40|confidence=high|basis=gauge_corrected' > "$T/energy"
+lab() {  # champion arm name, yielded voters
+  { printf 'knob|membus_off|testing|%s|-|0|0|0|0|0|0|0|0|0|0|0|0|-|-|-1\n' "$1"
+    printf 'kstat|membus_off|0|0.000000|0.000000|0|0.000000|0.000000|0.000|7\n'
+    printf 'mem|bus_dcvs|voters=3|active=3|doms=2|cap_now=0|writes=0|restores=0|yields=%s|fails=0\n' "${2:-0}"
+    printf 'voter|DDR|gold|free\nvoter|DDR|bwmon|free\n'; [ "${2:-0}" = 0 ] && printf 'voter|LLCC|gold|free\n' || printf 'voter|LLCC|gold|yielded\n'; } > "$T/lab"
+}
+lab 'bus free'
+idle() { echo "evo|active=0|exp=-|idx=0|n=0|phase=-|window=0|arm=0|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=${1:--}" > "$T/owner"; }
+idle
+# The fake owner: evo-status prints its state; evo-check accepts a well-formed request (or
+# refuses with $T/refuse), and answers a removed request with its release and restore proof.
+cat > "$M/bin/asb" <<EOF
+#!/bin/sh
+O="$T/dev/out"; P="$T/dev/pin"
+case "\$1" in
+  evo-status) [ -e "$T/owner_down" ] || cat "$T/owner" ;;
+  evo-check)
+    [ -e "$T/owner_down" ] && exit 0
+    if [ -r "\$P" ]; then
+      e=\$(sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "\$P"); k=\$(sed -n 's/.*kind=\([a-z]*\)|.*/\1/p' "\$P")
+      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
+      if [ -s "$T/refuse" ]; then echo "ref|\$e|\$(cat "$T/refuse")|1" >> "\$O"; exit 0; fi
+      if [ "\$k" = adopt ]; then echo "adopt|\$e|0|1|1" >> "\$O"; exit 0; fi
+      : > "\$O"; echo "acc|\$e|x" >> "\$O"
+      echo "evo|active=1|exp=\$e|idx=0|n=6|phase=A|window=0|arm=1|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=-" > "$T/owner"
+    else
+      e=\$(sed -n 's/.*|exp=\([0-9a-f]*\)|.*/\1/p' "$T/owner")
+      [ -n "\$e" ] && { echo "rel|\$e|pin_removed|1" >> "\$O"; [ -s "$T/rp" ] && echo "rp|\$e|\$(cat "$T/rp")" >> "\$O"; }
+      echo "evo|active=0|exp=-|idx=0|n=0|phase=-|window=0|arm=0|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=\$e" > "$T/owner"
+    fi ;;
+esac
+EOF
+chmod +x "$M/bin/asb" "$M/bin/getprop"
+echo '0|0|0|0|ok' > "$T/rp"
+# A new scenario starts from no run and no budget used - its history is kept.
+reset_x() { rm -f "$T/d/exp/state" "$T/d/exp/starts"; }
+x() { PATH="$M/bin:$PATH" MODDIR="$M" ASB_EVO_DIR="$T/d" ASB_EVO_LAB="$T/lab" ASB_EVO_SAFE="$T/dev/safe" ASB_EXEC_PIN="$T/dev/pin" \
+  ASB_EXEC_OWNER_OUT="$T/dev/out" ASB_EXEC_BATTERY="$T/batt" ASB_EXEC_WAIT_S=0 ASB_EVO_ENERGY="$T/energy" ASB_PP_DEV="$T/dev" \
+  ASB_PP_SYS="$T/sys" ASB_PP_ADB="$T/adb" ASB_EVO_LAB_AGE=60 ASB_EVO_NOW="${NOW:-1795000000}" sh "$M/runtime/asb_evolution_exec.sh" "$@"; }
+kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+ctl() { printf '%s\n' "$1" | awk -F'|' -v a="$2" '$1 == "ctl" && $2 == a { print $3 ":" $4 }'; }
+pinexp() { sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "$T/dev/pin"; }
+# Owner windows: plan, champion cost, challenger cost, start wall, [result of window i:j], [ab]
+W=1795000000
+emit() {  # exp plan costA costB wall0 [release] [rp]
+  e=$1; plan=$2; n=${#plan}; i=0; w0=$5
+  while [ $i -lt $n ]; do
+    c=$(printf '%s' "$plan" | cut -c$((i + 1)))
+    case $c in B|b) m=$4; ab=ok ;; *) m=$3; ab=none ;; esac
+    m=$(awk -v m="$m" -v i=$i 'BEGIN { printf "%.1f", m + (i % 3 - 1) * 0.3 }')
+    [ $ab = ok ] && echo "ab|$e|$i|50|50|3|0|ok" >> "$T/dev/out"
+    echo "win|$e|$i|$c|$([ $ab = ok ] && echo 1 || echo 0)|kept|2400|$m|4000000|3990000|60|60|300|300|301|-1.00|0|$((w0 - 100))|$ab|$((w0 + i * 2500))" >> "$T/dev/out"
+    i=$((i + 1))
+  done
+  echo "done|$e|1" >> "$T/dev/out"; echo "rel|$e|${6:-plan_done}|1" >> "$T/dev/out"; [ "${7:-ok}" = none ] || echo "rp|$e|0|0|0|0|${7:-ok}" >> "$T/dev/out"
+  idle "$e"; rm -f "$T/dev/pin"
+}
+# --- Fail closed before anything: an unknown owner, capability, generation, schema.
+out="$(x status)"
+[ "$(kv "$out" x_state)" = aa_required ] && [ "$(ctl "$out" start_aa)" = 1:- ] || fail "a healthy stack does not offer A/A: $(kv "$out" x_state) $(ctl "$out" start_aa)"
+[ "$(ctl "$out" start_aba)" = 0:field_AA_missing,generation_mismatch,stale_evidence ] || fail "A/B/A offered before A/A: $(ctl "$out" start_aba)"
+case "$(ctl "$out" canary)" in 0:*canary_prerequisites_missing,canary_not_in_this_build*) : ;; *) fail "canary not locked: $(ctl "$out" canary)" ;; esac
+[ "$(ctl "$out" stop)" = 0:no_experiment ] || fail "a stop control without an experiment"
+touch "$T/owner_down"; out="$(x status)"; case "$(ctl "$out" start_aa)" in 0:*owner_unreachable*) : ;; *) fail "an unreachable owner allowed A/A" ;; esac; rm -f "$T/owner_down"
+# A critical thermal state blocks a start; an unknown bus count is not_exposed, not a conflict.
+echo 'thermal=1' > "$T/govstate"; out="$(ASB_EXEC_GOV_STATE="$T/govstate" x status)"; case "$(ctl "$out" start_aa)" in 0:*thermal_critical*) : ;; *) fail "thermal cap did not block" ;; esac; rm -f "$T/govstate"
+sed -i '/^voter|/d' "$T/lab"; out="$(x status)"; case "$(ctl "$out" start_aa)" in *owner_conflict*) fail "an unknown voter count was called a conflict" ;; 0:*not_exposed*) : ;; *) fail "an unlisted bus was not blocked" ;; esac; lab 'bus free'
+lab 'bus free' 1; out="$(x status)"; [ "$(kv "$out" x_state)" = owner_conflict ] && case "$(ctl "$out" start_aa)" in 0:*owner_conflict*) true ;; *) false ;; esac || fail "a yielded voter is not an owner conflict"; lab 'bus free'
+mv "$M/release-manifest.json" "$T/man"; out="$(x status)"; case "$(ctl "$out" start_aa)" in 0:*incomplete_identity*generation_unknown*) : ;; *) fail "no manifest: $(ctl "$out" start_aa)" ;; esac; mv "$T/man" "$M/release-manifest.json"
+cp "$M/runtime/asb_evolution_exec.policy" "$T/pol"
+for loose in active=radio active=membus_off,radio aa_plan=AAAAA aa_plan=AABB aba_plan=ABBA dearer=0.3 t_min=2 aa_max_bias=0.1 daily_budget=5 ttl_h=200 canary=on schema=2 night_min=60; do
+  cp "$T/pol" "$M/runtime/asb_evolution_exec.policy"; sed -i "s/^${loose%%=*}=.*/$loose/" "$M/runtime/asb_evolution_exec.policy"
+  out="$(x status)"; [ "$(kv "$out" x_policy)" = invalid ] && case "$(ctl "$out" start_aa)" in 0:*policy_invalid*) true ;; *) false ;; esac || fail "a looser executor policy was accepted: $loose"
+done
+cp "$T/pol" "$M/runtime/asb_evolution_exec.policy"
+# --- No arbitrary input: actions take no knob, value, path or command; an unknown action is denied.
+r="$(x gate 'membus_off;rm -rf /' || true)"; [ "$r" = 'gate|membus_off;rm -rf /|deny|unknown_action' ] || fail "an unknown action: $r"
+r="$(x start-aa /sys/devices/x 9 || true)"; grep -q 'knob=membus_off|kind=run|plan=AAAAAA|arm=0|champ=0|' "$T/dev/pin" || fail "arguments reached the request: $(cat "$T/dev/pin")"
+grep -c . "$T/dev/pin" | grep -qx 1 || fail "the request is not one line"
+[ "$(stat -c %a "$T/dev/pin")" = 600 ] || fail "the request is readable by others"
+E1="$(pinexp)"
+# The proposal is the full declarative contract: owner, interface, read-back, restore, plan,
+# holdout, window, metrics, harm gates, exclusions, identity and generation.
+_c="$(grep "|note:proposal|exp=$E1;" "$T/d/journal")"
+for f in kind=aa schema=1 xpolicy= xengine= gen= id=0123456789ab:aaaaaaaaaaaa: stack= knob=membus_off ctx=screen_off_quiet_idle champ=0 arm=0 changes=1 owner=smart_lab \
+         iface=evo_pin readback=ab: restore=champion restore_verify=rp: plan=AAAAAA holdout=ababa window= metrics= harm= excl=short ttl_h=36; do
+  printf '%s' "$_c" | grep -q "$f" || fail "the contract lacks $f: $_c"; done
+# --- A/A running: no second experiment, the budget is one a day.
+out="$(x status)"; [ "$(kv "$out" x_state)" = aa_running ] && [ "$(kv "$out" field_aa)" = running ] && [ "$(ctl "$out" stop)" = 1:- ] || fail "A/A running: $(kv "$out" x_state)"
+case "$(ctl "$out" start_aa)" in 0:*experiment_running*) : ;; *) fail "a second experiment was allowed" ;; esac
+# --- A no-op bias: the champion measured against itself comes out 10 % different -> A/A failed,
+#     and every A/B/A path stays blocked.
+emit "$E1" AAAAAA 60 60 $W
+sed -i "s/^\(win|$E1|[135]|A|0|kept|2400|\)[0-9.]*|/\166.0|/" "$T/dev/out"; sed -i "s/^\(win|$E1|[135]|A|0|kept|2400|\)[0-9.]*|/\166.0|/" "$T/dev/out"
+NOW=$((W + 16000)) out="$(NOW=$((W + 16000)) x status)"
+[ "$(kv "$out" x_aa_state)" = failed ] && [ "$(kv "$out" x_state)" = aa_failed ] && [ "$(kv "$out" field_aa)" = failed ] || fail "a biased A/A passed: $(kv "$out" x_aa_state) $(kv "$out" x_state)"
+case "$(ctl "$out" start_aba)" in 0:*field_AA_missing*) : ;; *) fail "A/B/A allowed after a failed A/A" ;; esac
+r="$(NOW=$((W + 16000)) x start-aba confirm || true)"; printf '%s\n' "$r" | grep -q '^result=blocked' && [ ! -e "$T/dev/pin" ] || fail "start-aba after a failed A/A: $r"
+grep -q "|note:verdict|exp=$E1;kind=aa;verdict=failed;why=field_AA_failed;" "$T/d/journal" || fail "the failed A/A is not in the journal"
+# --- A healthy A/A the next day.
+NOW=$((W + 90000)) x start-aa >/dev/null; E2="$(pinexp)"; emit "$E2" AAAAAA 60 60 $((W + 90000))
+out="$(NOW=$((W + 110000)) x status)"
+[ "$(kv "$out" x_aa_state)" = passed ] && [ "$(kv "$out" x_state)" = ready_for_manual_aba ] && [ "$(ctl "$out" start_aba)" = 1:- ] || fail "healthy A/A: $(kv "$out" x_aa_state) $(ctl "$out" start_aba)"
+# --- A/B/A needs an explicit confirmation; the request is the next existing step only.
+r="$(NOW=$((W + 110000)) x start-aba || true)"; printf '%s\n' "$r" | grep -qx 'reason=confirmation_required' || fail "A/B/A without confirmation: $r"
+NOW=$((W + 110000)) x start-aba confirm >/dev/null; E3="$(pinexp)"
+grep -q "knob=membus_off|kind=run|plan=ABABABA|arm=1|champ=0|" "$T/dev/pin" || fail "A/B/A request: $(cat "$T/dev/pin")"
+# Mixed context: one challenger window 5 C warmer than both champion windows next to it.
+emit "$E3" ABABABA 60 54 $((W + 110000))
+sed -i "s/^\(win|$E3|3|B|1|kept|2400|[0-9.]*|4000000|3990000|60|60|\)300|/\1360|/" "$T/dev/out"
+out="$(NOW=$((W + 130000)) x status)"
+[ "$(kv "$out" x_sel_state)" = inconclusive ] && [ "$(kv "$out" x_sel_reason)" = mixed_context ] || fail "mixed context gave a verdict: $(kv "$out" x_sel_state) $(kv "$out" x_sel_reason)"
+grep -q '|note:verdict|exp='"$E3"';kind=aba;verdict=inconclusive;why=mixed_context;' "$T/d/journal" || fail "the inconclusive run is not in the journal"
+# A clean A/B/A two days later (a new A/A first: the generation's A/A is still fresh).
+NOW=$((W + 300000)) x start-aba confirm >/dev/null; E4="$(pinexp)"; emit "$E4" ABABABA 60 54 $((W + 300000))
+out="$(NOW=$((W + 320000)) x status)"
+[ "$(kv "$out" x_state)" = eligible_for_holdout ] && [ "$(kv "$out" x_sel_pairs)" = 3 ] && [ "$(kv "$out" x_sel_quality)" = valid ] || fail "clean A/B/A: $(kv "$out" x_state) $(kv "$out" x_sel_reason)"
+[ "$(ctl "$out" promote)" = 0:holdout_missing ] || fail "promotion offered before the holdout: $(ctl "$out" promote)"
+printf '%s\n' "$out" | grep -q '^x_state=field_validated' && fail "validated before the holdout"
+# --- The holdout never selects: holdout windows with a wild value leave the selection verdict.
+NOW=$((W + 320000)) x continue-holdout confirm >/dev/null; E5="$(pinexp)"
+grep -q "kind=run|plan=ababa|arm=1|champ=0|" "$T/dev/pin" || fail "holdout request"
+emit "$E5" ababa 60 30 $((W + 320000))
+out="$(NOW=$((W + 340000)) x status)"
+[ "$(kv "$out" x_sel_mean)" = -0.1000 ] && [ "$(kv "$out" x_sel_pairs)" = 3 ] || fail "the holdout changed the selection: $(kv "$out" x_sel_mean)"
+[ "$(kv "$out" x_holdout_state)" = passed ] && [ "$(kv "$out" x_state)" = field_validated ] || fail "holdout: $(kv "$out" x_holdout_state)"
+[ "$(ctl "$out" promote)" = 1:- ] || fail "promote not offered after the holdout: $(ctl "$out" promote)"
+# A champion validated on THIS generation only: a ROM change makes the entry "revalidate" and
+# blocks its promotion.
+echo 'OnePlus/A/B:16/y' > "$T/rom"; out="$(NOW=$((W + 340000)) x status)"
+case "$(ctl "$out" promote)" in 0:*generation_mismatch*) : ;; *) fail "a champion carried over a ROM change: $(ctl "$out" promote)" ;; esac
+printf '%s\n' "$out" | grep -q '^strat|.*status=field_validated.*|scope=revalidate$' || fail "the other generation's entry is not marked revalidate"
+echo 'OnePlus/A/B:16/x' > "$T/rom"
+# A field A/A that fails after the holdout blocks the promotion.
+sed -i 's/^aa_state=passed$/aa_state=failed/' "$T/d/exp/state"; out="$(NOW=$((W + 340000)) x status)"
+case "$(ctl "$out" promote)" in 0:*field_AA_missing*) : ;; *) fail "promotion allowed after a failed A/A: $(ctl "$out" promote)" ;; esac
+sed -i 's/^aa_state=failed$/aa_state=passed/' "$T/d/exp/state"
+# Promotion needs the holdout's own id (the user's confirmation) and the owner's adoption.
+r="$(NOW=$((W + 340000)) x promote || true)"; printf '%s\n' "$r" | grep -qx 'reason=confirmation_required' || fail "promote without confirmation"
+r="$(NOW=$((W + 340000)) x promote "$E5")"; printf '%s\n' "$r" | grep -qx 'result=promoted' || fail "promote: $r"
+out="$(NOW=$((W + 340000)) x status)"; [ "$(kv "$out" x_promo_state)" = promoted ] || fail "promotion not recorded"
+grep -q '|note:adopt|exp=[0-9a-f]*;owner=adopted;arm=1|' "$T/d/journal" || fail "adopt note: $(grep adopt "$T/d/journal")"
+# --- Canary: three validated entries from host fixtures still cannot open it.
+for i in 1 2 3; do printf 'strat|v=1|status=field_validated|gen=%s|knob=membus_off|ctx=x|arm=1|exp=e|ts=1\n' "$(kv "$out" x_gen)" >> "$T/d/registry"; done
+r="$(NOW=$((W + 340000)) x canary-optin || true)"; [ "$r" = "$(printf 'result=blocked\nreason=owner_busy,canary_not_in_this_build')" ] || [ "$r" = "$(printf 'result=blocked\nreason=canary_not_in_this_build')" ] || fail "canary opened: $r"
+# --- Stop in a challenger window: the owner releases and proves the restore.
+idle; NOW=$((W + 700000)) x start-aa >/dev/null; E6="$(pinexp)"; emit "$E6" AAAAAA 60 60 $((W + 700000))
+NOW=$((W + 720000)) x status >/dev/null
+NOW=$((W + 800000)) x start-aba confirm >/dev/null; E7="$(pinexp)"
+sed -i 's/phase=A/phase=B|x=1/' "$T/owner"
+out="$(NOW=$((W + 800100)) x status)"; [ "$(kv "$out" x_state)" = experiment_B ] || fail "challenger window not shown: $(kv "$out" x_state)"
+r="$(NOW=$((W + 800200)) x stop)"; printf '%s\n' "$r" | grep -qx 'result=restored' || fail "stop: $r"
+out="$(NOW=$((W + 800300)) x status)"; [ "$(kv "$out" x_state)" = rolled_back ] && [ "$(kv "$out" x_restore_state)" = proven ] || fail "after stop: $(kv "$out" x_state)"
+grep -q "|note:stop|exp=$E7;why=user_stop|" "$T/d/journal" && grep -q "|note:restore|exp=$E7;" "$T/d/journal" || fail "stop/restore not journaled"
+# --- A restore that does not read back is restore_failed, never success, and blocks new runs.
+NOW=$((W + 900000)) x start-aa >/dev/null; E8="$(pinexp)"; echo '0|0|2|0|failed' > "$T/rp"
+r="$(NOW=$((W + 900100)) x stop)"; printf '%s\n' "$r" | grep -qx 'result=failed' || fail "failed restore reported as: $r"
+out="$(NOW=$((W + 900200)) x status)"; [ "$(kv "$out" x_state)" = restore_failed ] || fail "restore failure masked: $(kv "$out" x_state)"
+case "$(ctl "$out" start_aa)" in 0:*restore_failed*) : ;; *) fail "a new run allowed after a failed restore" ;; esac
+echo '0|0|0|0|ok' > "$T/rp"; reset_x; idle
+# --- No restore proof at all (the owner gone after a stop): restoring, not success.
+NOW=$((W + 1000000)) x start-aa >/dev/null; touch "$T/owner_down"
+r="$(NOW=$((W + 1000100)) x stop)"; printf '%s\n' "$r" | grep -qx 'result=restoring' || fail "an unproven restore: $r"
+[ "$(kv "$(NOW=$((W + 1000200)) x status)" x_state)" = restoring ] || fail "an unproven restore left restoring"
+rm -f "$T/owner_down"; reset_x; idle
+# --- Interruptions: a reboot (request and owner account gone with tmpfs), a governor restart
+#     (the owner refuses the old request as stale), Safe mode, a damaged journal, a generation change.
+NOW=$((W + 1100000)) x start-aa >/dev/null; echo "beg|$(pinexp)|0|A|0|1|300|60|1" >> "$T/dev/out"
+rm -f "$T/dev/pin" "$T/dev/out"; idle
+r="$(NOW=$((W + 1100100)) x recover)"; [ "$r" = result=rolled_back ] || fail "reboot recovery: $r"
+out="$(NOW=$((W + 1100200)) x status)"; [ "$(kv "$out" x_restore_src)" = owner_state_after_restart ] || fail "reboot restore proof: $(kv "$out" x_restore_src)"
+reset_x
+NOW=$((W + 1200000)) x start-aa >/dev/null; e="$(pinexp)"; echo "beg|$e|0|A|0|1|300|60|1" >> "$T/dev/out"; echo "ref|$e|stale_pin|2" >> "$T/dev/out"; idle
+out="$(NOW=$((W + 1200100)) x status)"; [ "$(kv "$out" x_state)" = rolled_back ] && [ ! -e "$T/dev/pin" ] || fail "a restart left the run: $(kv "$out" x_state)"
+grep -q "|note:verdict|exp=$e;kind=aa;verdict=inconclusive;why=interrupted;" "$T/d/journal" || fail "interrupted run verdict"
+reset_x
+# A governor that stopped inside a challenger window, without a reboot: the cap may still be on
+# the bus, so the restore is unverified (held, reboot advised) - never proven by a new owner.
+NOW=$((W + 1250000)) x start-aa >/dev/null; e="$(pinexp)"; echo "beg|$e|1|B|1|1|300|60|1" >> "$T/dev/out"; echo "ref|$e|stale_pin|2" >> "$T/dev/out"; idle
+out="$(NOW=$((W + 1250100)) x status)"
+[ "$(kv "$out" x_restore_state)" = unverified ] && [ "$(kv "$out" x_state)" = held ] && [ "$(kv "$out" x_restore_src)" = crash_in_challenger_window ] || fail "a crash in a challenger window was called restored: $(kv "$out" x_restore_state) $(kv "$out" x_state)"
+case "$(ctl "$out" start_aa)" in 0:*restore_unverified*) : ;; *) fail "a new run allowed with an unverified restore" ;; esac
+grep -q "|note:verdict|exp=$e;verdict=restore_unverified;why=crash_in_challenger_window;advice=reboot|" "$T/d/journal" || fail "unverified restore not journaled"
+reset_x
+for g in safe journal gen; do
+  NOW=$((W + 1300000)) x start-aa >/dev/null; [ -e "$T/dev/pin" ] || fail "start for guard $g"
+  case $g in safe) : > "$T/dev/safe" ;; journal) cp "$T/d/journal" "$T/j.keep"; sed -i '2s/^\([0-9]*\)|[0-9]*|/\1|1|/' "$T/d/journal" ;; gen) echo 'OnePlus/A/B:16/z' > "$T/rom" ;; esac
+  out="$(NOW=$((W + 1300100)) x status)"
+  [ ! -e "$T/dev/pin" ] || fail "guard $g left the request in place"
+  case $g in safe) [ "$(kv "$out" x_state)" = safe_mode ] ;; journal) [ "$(kv "$out" x_state)" = journal_damaged ] ;; gen) [ "$(kv "$out" x_reason)" = generation_mismatch ] || [ "$(kv "$out" x_state)" = rolled_back ] ;; esac || fail "guard $g: $(kv "$out" x_state) $(kv "$out" x_reason)"
+  rm -f "$T/dev/safe"; [ -e "$T/j.keep" ] && mv "$T/j.keep" "$T/d/journal"; echo 'OnePlus/A/B:16/x' > "$T/rom"; reset_x; idle
+done
+# --- Owner refusals are named and need no restore.
+NOW=$((W + 1400000)); echo champion_changed > "$T/refuse"
+r="$(NOW=$((W + 1400000)) x start-aa)"; printf '%s\n' "$r" | grep -qx 'result=refused' && printf '%s\n' "$r" | grep -qx 'reason=champion_changed' || fail "refusal: $r"
+out="$(NOW=$((W + 1400100)) x status)"; [ "$(kv "$out" x_restore_state)" = not_needed ] || fail "a refused run needed a restore"
+: > "$T/refuse"
+# --- Kept: rejected, inconclusive and rolled-back runs stay in history and journal.
+out="$(NOW=$((W + 1400200)) x export)"
+[ "$(printf '%s\n' "$out" | grep -c '^hist|')" -ge 6 ] || fail "history lost runs: $(printf '%s\n' "$out" | grep -c '^hist|')"
+printf '%s\n' "$out" | grep -q '^hist|.*|aa|failed|field_AA_failed|' && printf '%s\n' "$out" | grep -q '^hist|.*|aba|inconclusive|mixed_context|' || fail "failed/inconclusive runs missing from history"
+printf '%s\n' "$out" | grep -E -v '^[A-Za-z_]+=|^(ev|audit|ctl|debt|cand|shadow|priority|hist|strat|contract|xwin|xab|xrp|xrel|xref)[|]' | grep . && fail "export has unsanitized lines"
+x devpacket | grep -q '^metric|runs=' || fail "developer packet"
+# --- Journal still whole after all of it.
+MODDIR="$M" ASB_EVO_DIR="$T/d" sh "$M/runtime/asb_evolution.sh" verify | grep -x 'journal=ok' >/dev/null || fail "the journal broke"
+# --- Static: the Executor writes only its request and its own state; no worker.
+S="$ROOT/runtime/asb_evolution_exec.sh"
+grep -nE '> *"?/(sys|proc)|resetprop|setprop|settings (put|delete)|appops|while true|sleep [0-9]+ *;? *done' "$S" && fail "a writer or a loop in the Executor"
+[ "$(grep -c 'sleep 1' "$S")" = 1 ] && grep -q '_max="${ASB_EXEC_WAIT_S:-12}"' "$S" || fail "the only wait is not the bounded owner answer"
+grep -q 'asb_evolution_exec.sh" recover' "$ROOT/service.sh" || fail "no boot recovery"
+grep -q 'evo_pin' "$ROOT/uninstall.sh" || fail "uninstall leaves the request"
+echo "PASS evolution executor: fails closed on owner/identity/capability/policy, takes no knob/value/path/command, one budgeted request at a time, failed A/A and mixed context block positive verdicts, holdout never selects, generation-scoped champions, confirmed promotion through the owner, canary locked against fixtures, stop/restore proofs, restore failure and unproven restore never success, reboot/restart/Safe mode/journal/generation recovery, history kept, sanitized export"
+)
+
+t_evolution_passport_runtime() (
+# Runtime (V66 test30): the Capability Passport over fake device stacks. A device is its stack:
+# a different cluster layout, ROM, kernel, thermal set or Zygisk provider is a different
+# generation; a missing interface is not_exposed (never "unsupported", never a typical value);
+# ASB's own payload changes the Champion key (through the identity), not the capability set;
+# nothing identifying is printed in clear; nothing is written.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+P="$ROOT/runtime/asb_passport.sh"
+fail() { echo "FAIL evolution passport: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/runtime"
+printf '#!/bin/sh\ncase "$1" in ro.build.fingerprint) cat "%s/fp" ;; ro.build.version.sdk) echo 36 ;; ro.build.version.release) echo 16 ;; ro.build.version.oplusrom) cat "%s/rom" 2>/dev/null ;; ro.board.platform) echo sun ;; esac\n' "$T" "$T" > "$T/bin/getprop"
+printf '#!/bin/sh\ncase "$1" in -r) cat "%s/kr" ;; -v) cat "%s/kv" ;; *) echo Linux ;; esac\n' "$T" "$T" > "$T/bin/uname"; echo '#1 SMP PREEMPT' > "$T/kv"
+chmod +x "$T/bin/getprop" "$T/bin/uname"
+echo 'OnePlus/PJZ110/OP5D:16/BP2A/serial-like-0123456789:user/release-keys' > "$T/fp"; echo V16.0 > "$T/rom"; echo 6.6.30-android15-8 > "$T/kr"
+stack() {  # dir layout...  (layout: cpus:maxfreq)
+  d="$1"; shift; rm -rf "$d"; mkdir -p "$d/sys/devices/system/cpu/cpufreq" "$d/sys/class/thermal" "$d/proc/sys/net/ipv4" "$d/proc/sys/net/core" "$d/proc/pressure" "$d/dev" "$d/adb/modules"
+  i=0; for l in "$@"; do p="$d/sys/devices/system/cpu/cpufreq/policy$i"; mkdir -p "$p"; echo "${l%%:*}" > "$p/related_cpus"; echo 300000 > "$p/cpuinfo_min_freq"; echo "${l#*:}" > "$p/cpuinfo_max_freq"
+    echo walt > "$p/scaling_governor"; echo 'walt performance' > "$p/scaling_available_governors"; i=$((i + 4)); done
+  mkdir -p "$d/sys/class/kgsl/kgsl-3d0" "$d/sys/block/zram0" "$d/sys/kernel/mm/lru_gen"; echo 1100000000 > "$d/sys/class/kgsl/kgsl-3d0/max_gpuclk"
+  echo 'lzo [lz4] zstd' > "$d/sys/block/zram0/comp_algorithm"; echo 8589934592 > "$d/sys/block/zram0/disksize"; echo 0x0007 > "$d/sys/kernel/mm/lru_gen/enabled"
+  for z in cpu-0-0 battery skin; do mkdir -p "$d/sys/class/thermal/thermal_zone_$z"; echo "$z" > "$d/sys/class/thermal/thermal_zone_$z/type"; done
+  echo bbr > "$d/proc/sys/net/ipv4/tcp_congestion_control"; echo 'reno cubic bbr' > "$d/proc/sys/net/ipv4/tcp_available_congestion_control"; echo fq_codel > "$d/proc/sys/net/core/default_qdisc"
+  echo 'some avg10=0.00' > "$d/proc/pressure/memory"; printf 'MemTotal:       15500000 kB\n' > "$d/proc/meminfo"; mkdir -p "$d/adb/modules/zygisksu"
+  printf 'mem|bus_dcvs|voters=2|active=2|doms=2\nvoter|DDR|gold|free\nvoter|LLCC|gold|free\n' > "$d/lab"
+}
+pp() { PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_PP_SYS="$1/sys" ASB_PP_PROC="$1/proc" ASB_PP_DEV="$1/dev" ASB_PP_ADB="$1/adb" ASB_EVO_LAB="$1/lab" sh "$P" "${2:-show}"; }
+kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+stack "$T/a" 0-1:3530000 2-5:4320000 6-7:4600000
+a="$(pp "$T/a")"
+[ "$(kv "$a" cpu_policies)" = 3 ] && [ "$(kv "$a" gpu)" = kgsl ] && [ "$(kv "$a" zram)" = present:lz4 ] && [ "$(kv "$a" mglru)" = 0x0007 ] && [ "$(kv "$a" psi_memory)" = exposed ] \
+  && [ "$(kv "$a" tcp_cc)" = bbr ] && [ "$(kv "$a" default_qdisc)" = fq_codel ] && [ "$(kv "$a" zygisk_provider)" = zygisk_next ] && [ "$(kv "$a" thermal_zones)" = 3 ] \
+  && [ "$(kv "$a" rom_family)" = oplus ] && [ "$(kv "$a" mem_gib)" = 15 ] && [ "$(kv "$a" bus_kind)" = bus_dcvs ] && [ "$(kv "$a" bus_yielded)" = 0 ] || fail "full stack: $a"
+for k in sched_features audio_hal camera_stack webview; do [ "$(kv "$a" $k)" = not_runtime-discoverable ] || fail "$k claimed: $(kv "$a" $k)"; done
+printf '%s\n' "$a" | grep -qi 'serial-like\|0123456789\|PJZ110' && fail "the fingerprint is printed in clear"
+for g in stack_gen rom_gen kernel_gen cap_gen; do kv "$a" $g | grep -Eq '^[0-9a-f]{12}$' || fail "$g: $(kv "$a" $g)"; done
+# Another cluster layout is another stack; the same layout again is the same one.
+stack "$T/b" 0-3:3200000 4-6:4100000 7:4500000; b="$(pp "$T/b")"
+[ "$(kv "$b" stack_gen)" != "$(kv "$a" stack_gen)" ] && [ "$(kv "$b" cap_gen)" != "$(kv "$a" cap_gen)" ] || fail "a different layout kept the generation"
+[ "$(kv "$(pp "$T/a")" stack_gen)" = "$(kv "$a" stack_gen)" ] && [ "$(kv "$(pp "$T/a")" cap_gen)" = "$(kv "$a" cap_gen)" ] || fail "the generation is not stable"
+# ROM and kernel: their own generations.
+echo 'OnePlus/PJZ110/OP5D:16/BP2A/other:user/release-keys' > "$T/fp"; c="$(pp "$T/a")"
+[ "$(kv "$c" rom_gen)" != "$(kv "$a" rom_gen)" ] && [ "$(kv "$c" stack_gen)" = "$(kv "$a" stack_gen)" ] || fail "ROM change"
+echo 6.6.31-android15-9 > "$T/kr"; c="$(pp "$T/a")"; [ "$(kv "$c" kernel_gen)" != "$(kv "$a" kernel_gen)" ] || fail "kernel change"
+# Thermal and Zygisk variants.
+rm -rf "$T/a/sys/class/thermal/thermal_zone_skin"; c="$(pp "$T/a")"; [ "$(kv "$c" cap_gen)" != "$(kv "$a" cap_gen)" ] || fail "a thermal variant kept the capability generation"
+rm -rf "$T/a/adb/modules/zygisksu"; mkdir -p "$T/a/adb/modules/rezygisk"; [ "$(kv "$(pp "$T/a")" zygisk_provider)" = rezygisk ] || fail "Zygisk variant"
+# Missing interfaces: not_exposed, never a typical value, no generation from nothing.
+mkdir -p "$T/e/sys" "$T/e/proc" "$T/e/dev" "$T/e/adb"; : > "$T/e/lab"; : > "$T/fp"; : > "$T/kr"; : > "$T/kv"; : > "$T/rom"
+e="$(pp "$T/e")"
+for k in cpu_policies cpu_capacity gpu zram mglru psi_memory tcp_cc tcp_cc_available default_qdisc thermal_zones mem_gib; do
+  [ "$(kv "$e" $k)" = not_exposed ] || fail "missing $k reads as $(kv "$e" $k)"; done
+[ "$(kv "$e" bus_kind)" = readback_unavailable ] && [ "$(kv "$e" stack_gen)" = unknown ] && [ "$(kv "$e" rom_gen)" = unknown ] && [ "$(kv "$e" kernel_gen)" = unknown ] || fail "generations from nothing: $e"
+printf '%s\n' "$e" | grep -qiE 'unsupported|=0$' && printf '%s\n' "$e" | grep -iE 'unsupported' && fail "absence called unsupported"
+# A bus whose voters are not all listed: the yielded count is unknown, not 0.
+printf 'mem|bus_dcvs|voters=3|active=3|doms=2\nvoter|DDR|gold|free\n' > "$T/b/lab"; [ "$(kv "$(pp "$T/b")" bus_yielded)" = readback_unavailable ] || fail "an unlisted voter counted as 0"
+# ASB's payload is not a capability: it changes the identity (the Champion key), not cap_gen.
+echo 'OnePlus/x/y:16/z' > "$T/fp"; echo 6.6.30 > "$T/kr"; echo '#1 SMP' > "$T/kv"
+printf '{"source_commit": "%s", "payload_sha256": "%s"}\n' 0123456789abcdef0123456789abcdef01234567 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$T/mod/release-manifest.json"
+g1="$(kv "$(pp "$T/a")" cap_gen)"
+printf '{"source_commit": "%s", "payload_sha256": "%s"}\n' 0123456789abcdef0123456789abcdef01234567 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb > "$T/mod/release-manifest.json"
+o="$(pp "$T/a")"; [ "$(kv "$o" cap_gen)" = "$g1" ] && [ "$(kv "$o" asb_payload)" = bbbbbbbbbbbb ] || fail "the payload moved the capability generation"
+grep -q '"$_id" "$_sg" "$_rg" "$_kg" "$_cg"' "$ROOT/runtime/asb_evolution_exec.sh" || fail "the Champion key does not combine identity and every generation"
+# Read-only.
+touch "$T/mark"; sleep 1; pp "$T/a" >/dev/null; find "$T" -newer "$T/mark" -type f | grep . && fail "the passport wrote a file"
+grep -nE '> *"?\$?(SYS|PROC)|echo .* > /sys|resetprop|setprop' "$P" && fail "a writer in the passport"
+echo "PASS evolution passport: stack/ROM/kernel/capability generations from the real stack, layouts, thermal and Zygisk variants told apart, missing interfaces not_exposed (no typical values, no generation from nothing), unlisted bus voters unknown, payload in the identity not the capabilities, no clear identifiers, read-only"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
