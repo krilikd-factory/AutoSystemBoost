@@ -1,4 +1,4 @@
-# Evolution Engine — field protocol (OnePlus 15, V66-test30 stage 4)
+# Evolution Engine and LDAC/LHDC — field protocol (OnePlus 15, V66-test30 stage 4, test31 fixes)
 
 Host tests (`tests/asb_smart.sh`, `tests/asb_ui.sh`) run the real code over fixtures. They do
 not prove anything about a physical OnePlus 15, ColorOS or its WebView. This protocol is what
@@ -24,6 +24,12 @@ $E status | grep -E '^x_(state|gen|gen_complete|owner|bus_kind|policy)='
 Expect `identity_complete=1`, `trust=trusted`, `journal=ok|empty`, `x_owner=reachable`,
 `x_policy=ok`, `x_bus_kind=bus_dcvs` (or `devfreq`).
 
+test31: right after a boot the Smart lab may not have published its bus probe yet. The page
+then reads «проверка шины памяти ещё не опубликована» (`x_state=capability_pending`,
+`x_primary_reason=capability_probe_pending`, `x_gen_complete=0`): that is `unknown`, not
+"not supported" - start nothing, read again a minute later. One read gives one snapshot:
+`x_snapshot_ts` and `x_lab_age_s` say when and how fresh; never combine lines of two reads.
+
 ## 2. The real ColorOS WebView
 
 Open Settings: the section reads «МЕНЮ»; the row is «Конфиги» · «Движок Эволюции» (atom) ·
@@ -46,7 +52,7 @@ $E export > /sdcard/evo_export.txt
 ```sh
 T=/data/local/tmp/evo_test; rm -rf $T; mkdir -p $T; cp -r /data/adb/asb/evolution/. $T/ 2>/dev/null
 export ASB_EVO_DIR=$T
-sed -i '1s/^\([0-9]*\)|[0-9]*|/\1|1|/' $T/journal; sh $M/runtime/asb_evolution.sh verify   # journal=damaged
+sed -i '1s/^\([0-9]*\)|[0-9]*|/\1|1|/' $T/journal; sh $M/runtime/asb_evolution.sh verify; echo "exit=$?"   # journal=damaged exit=7
 ASB_EVO_MANIFEST=/nonexistent $E status | grep -E '^(identity_complete|x_state)='     # 0 / blocked
 mkdir $T/.lock; sh $M/runtime/asb_evolution.sh record; echo "exit=$?"                     # result=busy exit=3
 rmdir $T/.lock; unset ASB_EVO_DIR; rm -rf $T
@@ -81,14 +87,59 @@ declared at the A/B/A start and never took part in the selection.
 ## 9. Send
 
 ```sh
-$E export > /sdcard/evo_export.txt; $E devpacket > /sdcard/evo_devpacket.txt
+$E export > /sdcard/evo_export.txt; $E devpacket > /sdcard/evo_devpacket.txt; echo "devpacket exit=$?"
 sh $M/runtime/asb_passport.sh show > /sdcard/evo_passport.txt; asbdiag
 ```
 
-The export contains states, reasons, receipts, debt, generations and history only.
+The export contains states, reasons, receipts, debt, generations and history only. test31:
+`devpacket` makes the Executor's `exp` directory itself if it is missing; it must end with
+exit 0 and `packet_state=no_experiment` (no runs yet) or `history`. Any `result=error` line
+with exit 4 is a finding to send, not a packet. Check the files' times before sending: a copy
+on /sdcard that did not change since the last read is not a new snapshot.
 
 ## 10. Not before the data is checked
 
 Do not promote («Сделать чемпионом») and do not treat anything as `field_validated` until the
 exported windows of steps 5–8 have been looked at. The canary (stage 5) stays locked in this
 build whatever the results.
+
+## 11. After installing the test31 fix (no step below is done by the module for you)
+
+Nothing here is a PASS until it is done on the phone; what was not run is reported `not_run`.
+
+1. Wait for a stable probe: `x_bus_kind`, `x_gen` and the page agree in ONE read; if it stays
+   `unprobed`, write down `unknown` and start nothing.
+2. Tap «Начать полевой A/A» once. Nothing starts before the tap; the request has only A
+   (champion) windows: `cat /dev/.asb/evo_pin` shows `plan=AAAAAA` and `arm=` = `champ=`.
+3. Let the three A/A pairs run in quiet screen-off idle, off the charger; do not shorten windows
+   and do not carry results to another generation.
+4. Check the owner never wrote a challenger during A/A: `asb evo-status` and the `ab|` lines of
+   the export (an A/A has no `ab|...|ok` line). A stop, conflict or climate exclusion is its
+   own outcome, never a valid pair.
+5. Only then may «Начать ручной A/B/A» be enabled; it is a separate tap. Its first challenger
+   window must show a read-back (`ab|`) and the release a restore proof (`rp|...|ok`); on a
+   mismatch or owner conflict the owner stops and restores.
+6. Repeat `status`, `evaluate`, `export`, `devpacket`: one generation, `journal=ok`, no missing
+   `exp` error. Holdout and promotion stay closed until their prerequisites; no saving is
+   claimed before a holdout; smoothness and ceiling in screen-off stay "not measured".
+7. On the ColorOS WebView: solid and Liquid Glass, light and dark, RU and EN, enabled and
+   disabled buttons, a read after the probe transition (no stale `unprobed`), and the cobalt
+   accent (no violet) on the Evolution button, page banner, atom and report buttons.
+
+## 12. Bluetooth LDAC/LHDC (test31)
+
+For each case send the sanitized block of `asbdiag` («LDAC/sample-rate helper»): `live_outcome`,
+`live_reason`, `live_q_*` and `live_r_*` (requested / candidate / sent / readback / match /
+verdict), `live_caps_rates_list`, `live_codec`, `live_retained`. It holds no MAC address,
+serial or account. Do not use Developer options as the fix; a value already set there by hand
+may be reported as a control observation only.
+
+1. The OnePlus 15 with the LHDC V5 headset: quality 990/909 with rate 96 kHz (manual) - expect
+   a terminal outcome within about 15 s (`applied`/`retained`, or `not_kept` with
+   `q_readback=32777` if the stack keeps 0x8009 - never an endless `pending`); then quality
+   «Максимум» + rate «Максимум» - with `caps_rates_list=192000,96000,48000` the first
+   candidate is 192000; report what reads back after a minute and after a reconnect.
+2. The headset from the external report (if its owner can send a new asbdiag): start from 48 kHz,
+   choose «Максимум», read back, reconnect, read back again.
+3. LDAC headphones, if any: one manual value and «Максимум». Without LDAC hardware this item
+   stays `not_run`.
