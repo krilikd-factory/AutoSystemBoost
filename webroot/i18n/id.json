@@ -947,11 +947,11 @@
     },
     "bt_ldac_quality": {
       "name": "Kualitas Pemutaran LDAC/LHDC",
-      "desc": "Mempertahankan kualitas LDAC atau LHDC yang Anda pilih setelah setiap penyambungan ulang, alih-alih kembali ke bitrate adaptif. Ini pengaturan yang sama dengan Opsi pengembang, diterapkan lagi saat headset tersambung atau codec berubah, lalu dibaca ulang. Untuk LHDC tombol yang sama berarti High 900, Mid 500, dan Low 400 kbps serta adaptif; nilai hanya ditulis jika ponsel melaporkan kualitas LHDC dalam format biasanya, jika tidak dibiarkan apa adanya dan status menyebutkannya. Tidak ada yang berubah untuk AAC, aptX, atau SBC. Tingkat tertinggi butuh tautan radio yang bersih; saat ada gangguan suara bisa tersendat, pilih tingkat lebih rendah atau adaptif. Selama kualitas tetap dipilih, pembantu kecil tetap berjalan di latar belakang; Otomatis menghapusnya."
+      "desc": "Mempertahankan kualitas LDAC atau LHDC pilihan Anda setelah setiap penyambungan ulang. Sistem menyerahkan pilihan ke Android (tanpa pembantu). Maksimum meminta yang terbaik yang diterima tautan: LDAC 990/909, LHDC High 900 kbps, dan kembali ke kualitas tautan sendiri jika tidak bertahan. Nilai tetap adalah pengaturan yang sama dengan Opsi pengembang: untuk LHDC tombol yang sama berarti High 900, Mid 500, Low 400 kbps dan adaptif, ditulis hanya jika ponsel melaporkan kualitas LHDC dalam format biasanya. Setiap perubahan dibaca ulang; baris di bawah kartu menunjukkan codec, yang diminta, hasil baca ulang, dan hasil percobaan terakhir (tidak bertahan, konflik, tidak didukung ditulis apa adanya). ASB berhenti setelah jumlah percobaan terbatas dan tidak melawan perubahan di Opsi pengembang. Tidak ada yang berubah untuk AAC, aptX, atau SBC. Tingkat tertinggi butuh tautan radio yang bersih."
     },
     "bt_ldac_rate": {
       "name": "Laju sampel LDAC/LHDC",
-      "desc": "Mempertahankan laju sampel LDAC pilihan Anda setelah setiap sambung ulang dan mulai ulang, bukan 48 kHz yang sering dipakai kembali oleh Android. Ini pilihan yang sama dengan di Opsi pengembang, diminta lagi saat headset tersambung atau codec berubah, lalu dibaca ulang. Laju yang tidak ditawarkan headset (abu-abu di Opsi pengembang) tidak pernah dipaksakan: laju saat ini dipertahankan. Berlaku untuk LDAC dan codec lain yang menawarkan laju itu, seperti LHDC; codec lain mempertahankan lajunya. 96 dan 192 kHz butuh bandwidth lebih; jika suara tersendat, padukan dengan kualitas 660/606 atau adaptif. Otomatis menghapus helper bila kualitas LDAC juga Otomatis."
+      "desc": "Mempertahankan sample rate LDAC/LHDC pilihan Anda setelah setiap penyambungan ulang dan mulai ulang. Sistem menyerahkan rate ke Android (sering 48 kHz) dan tidak menjalankan pembantu. Maksimum memilih rate tertinggi yang dicantumkan headset sebagai dapat dipilih untuk codec aktif (misalnya 192 kHz bila ditawarkan) dan, jika tidak bertahan, yang berikutnya di bawahnya - ditampilkan sebagai di bawah maksimum, tidak pernah sebagai maksimum. Maksimum hanya untuk LDAC dan LHDC. Rate tetap yang tidak ditawarkan headset (abu-abu di Opsi pengembang) tidak pernah dipaksakan: kartu menulis tidak didukung. Jika ponsel tidak menampilkan daftarnya, tidak ada yang ditulis dan kartu menyebutkannya. Setiap perubahan dibaca ulang dan dicoba ulang dalam jumlah terbatas; baris di bawah kartu menunjukkan yang diminta, hasil baca ulang, dan hasilnya. 96 dan 192 kHz butuh bandwidth lebih besar; jika suara tersendat, pilih rate atau kualitas lebih rendah."
     },
     "cpu_vendor_unlock": {
       "name": "Batas CPU pabrikan",
@@ -3516,14 +3516,16 @@
       "auto": "stok"
     },
     "bt_ldac_quality": {
-      "auto": "Otomatis",
+      "auto": "Sistem",
+      "max": "Maksimum",
       "990": "990/909",
       "660": "660/606",
       "330": "330/303",
       "abr": "Adaptif"
     },
     "bt_ldac_rate": {
-      "auto": "Otomatis",
+      "auto": "Sistem",
+      "max": "Maksimum",
       "44": "44,1 kHz",
       "48": "48 kHz",
       "88": "88,2 kHz",
@@ -4354,6 +4356,13 @@
   "cmp_pick_empty": "Tidak ada aplikasi pengguna yang cocok",
   "cmp_pick_components": "Komponen",
   "ldac_helper_missing": "Pembantu LDAC tidak ada di build ini; tidak ada yang diubah",
+  "bt_live_policy_max": "Maksimum yang didukung",
+  "bt_live_policy_manual": "Manual",
+  "bt_live_policy_system": "Bawaan sistem",
+  "bt_live_none": "belum ada percobaan",
+  "bt_live_now": "sekarang",
+  "bt_live_last": "percobaan terakhir",
+  "t_cfg_saved_checking": " · tersimpan, memeriksa headset",
   "wl_component_state_declared_manual": "Dideklarasikan dalam paket · tidak berjalan sekarang · bisa dinonaktifkan dengan ketukan kedua",
   "cmp_card_summary": "Mematikan satu layar atau layanan tertentu dari aplikasi tanpa membekukan aplikasinya.",
   "cmp_row_saved": "Dinonaktifkan ASB",

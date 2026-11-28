@@ -2934,6 +2934,7 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
 .cfg-tile-count.has-on { color: rgba(255,255,255,0.72); }
 .cfg-tile-active { display:inline-block; color:var(--cat,var(--accent)); white-space:nowrap; }
 .cfg-smart-live { display:inline-flex; min-width:0; max-width:100%; padding:2px 6px; border:1px solid color-mix(in srgb,var(--cat,var(--accent)) 24%,var(--border)); border-radius:8px; color:var(--text-secondary); font:600 9px/1.3 var(--mono); overflow-wrap:anywhere; }
+.cfg-bt-live { margin-top:4px; color:var(--text-secondary); font:600 10px/1.35 var(--mono); overflow-wrap:anywhere; }
 .cfg-tile-active.is-zero { color:var(--text-secondary); opacity:.72; }
 
 /* The twelve per-category rgba rules that lived here collapsed into --cat + color-mix
@@ -11533,10 +11534,10 @@ const CFG_ITEMS = [
     desc:'Stock = one shared scale: the phone slider moves the headset volume directly. Disabled = the two are independent, so the phone applies its own gain on top of whatever the headset is set to - usually louder, and what ViPER/EQ need. The trade is that the two scales no longer line up, which on some headsets makes the lowest steps too quiet. Applies without a reboot.' },
   { key:'bt_link_stability', type:'seg', def:'stock', stock:'stock', opts:['stock','stable'], name:'Bluetooth Link Stability',
     desc:'Optional workaround for Bluetooth audio dropouts during playback. Stable suppresses Wi-Fi scanning while audio plays, which can help on devices where the two radios interfere. New networks may appear more slowly. No codec is forced and pairing is unchanged. Leave this off if your connection is already stable.' },
-  { key:'bt_ldac_quality', type:'seg', def:'auto', stock:'auto', opts:['auto','990','660','330','abr'], name:'LDAC/LHDC Playback Quality',
-    desc:'Keeps the LDAC or LHDC quality you pick after every reconnect, instead of falling back to adaptive bitrate. It is the same setting as Developer options, applied again when the headset connects or the codec changes, and read back afterwards. For LHDC the same buttons mean High 900, Mid 500 and Low 400 kbps and adaptive; it is written only when the phone reports the LHDC quality in its usual format, otherwise it is left as it is and the status says so. Nothing changes for AAC, aptX or SBC. The highest step needs a clean radio link; on a busy link it can stutter, then choose a lower step or adaptive. A small background helper stays resident while a fixed quality is selected; Auto removes it.' },
-  { key:'bt_ldac_rate', type:'seg', def:'auto', stock:'auto', opts:['auto','44','48','88','96','192'], name:'LDAC/LHDC Sample Rate',
-    desc:'Keeps the LDAC sample rate you pick after every reconnect and reboot, instead of the 48 kHz Android often falls back to. It is the sample-rate choice from Developer options, asked for again when the headset connects or the codec changes, and read back afterwards. A rate the headset does not offer (greyed out in Developer options) is never forced: the current one is kept. It works on LDAC and on any other codec that offers the rate, such as LHDC; other codecs keep their rate. 96 and 192 kHz need more bandwidth; if the sound stutters, pair them with 660/606 or adaptive quality. Auto removes the helper when LDAC quality is Auto too.' },
+  { key:'bt_ldac_quality', type:'seg', def:'auto', stock:'auto', opts:['auto','max','990','660','330','abr'], name:'LDAC/LHDC Playback Quality',
+    desc:'Keeps the LDAC or LHDC quality you pick after every reconnect. System leaves the choice to Android (no helper). Max asks for the best the link takes: LDAC 990/909, LHDC High 900 kbps, and falls back to the link\'s own quality if that is not kept. A fixed value is the same setting as Developer options: for LHDC the same buttons mean High 900, Mid 500, Low 400 kbps and adaptive, written only when the phone reports LHDC quality in its usual format. Every change is read back; the line below the card shows the codec, what was asked, what the phone reads back and the result of the last attempt (not kept, conflict, unsupported are shown as such). ASB stops after a bounded number of tries and does not fight a change made in Developer options. Nothing changes for AAC, aptX or SBC. The highest step needs a clean radio link.' },
+  { key:'bt_ldac_rate', type:'seg', def:'auto', stock:'auto', opts:['auto','max','44','48','88','96','192'], name:'LDAC/LHDC Sample Rate',
+    desc:'Keeps the LDAC/LHDC sample rate you pick after every reconnect and reboot. System leaves the rate to Android (often 48 kHz) and runs no helper. Max picks the highest rate the headset lists as selectable for the active codec (for example 192 kHz when it is offered) and, if that is not kept, the next one down - shown as lower than max, never as maximum. Max is for LDAC and LHDC only. A fixed rate the headset does not list (greyed out in Developer options) is never forced: the card says unsupported. When the phone does not expose the list, nothing is written and the card says so. Every change is read back and retried a bounded number of times; the line below the card shows what was asked, what the phone reads back and the result. 96 and 192 kHz need more bandwidth; if the sound stutters, choose a lower rate or quality.' },
   { key:'bt_a2dp_offload', type:'seg', def:'auto', opts:['auto','on','off'], name:'Bluetooth Audio Offload',
     desc:'Whether Bluetooth audio is encoded by the dedicated hardware block or by the CPU.\n\n🔋 Battery life: Auto or On\n🎛️ Bluetooth equaliser apps: Off\n✋ Not sure: Auto' },
   { key:'dsp_outputs', type:'seg', def:'all', stock:'all', opts:['off','all','speaker','wired','bt','speaker+wired','speaker+bt','wired+bt'], name:'DSP Outputs',
@@ -16123,6 +16124,42 @@ function cfgUpdatePendingBar() {
   bar.textContent = T('t_pending_reboot', '\u21BB Changes await a reboot') + ' \u00b7 ' + n;
 }
 
+/* V66 test31: what the LDAC/LHDC helper last saw and did - read once on demand (card render,
+ * a setting change), never on a timer. Values from the phone go in through textContent. */
+let _btCodecLive = null, _btCodecLiveBusy = false;
+function btCodecLiveParse(txt) {
+  const m = {};
+  String(txt || '').split('\n').forEach(function (l) { const i = l.indexOf('='); if (i > 0) m[l.slice(0, i)] = l.slice(i + 1); });
+  return m;
+}
+async function btCodecLiveLoad(delayMs) {
+  if (_btCodecLiveBusy) return;
+  _btCodecLiveBusy = true;
+  try {
+    if (delayMs) await new Promise(function (r) { setTimeout(r, delayMs); });
+    const out = await run('sh ' + MD + '/runtime/asb_bt_codec.sh status 2>/dev/null');
+    _btCodecLive = btCodecLiveParse(out ? runText(out) : '');
+  } catch (e) { _btCodecLive = {}; }
+  _btCodecLiveBusy = false;
+  document.querySelectorAll('.cfg-bt-live').forEach(function (el) { btCodecLiveFill(el); });
+}
+function btCodecLiveFill(el) {
+  const m = _btCodecLive || {};
+  const pol = m.policy === 'maximum_supported' ? T('bt_live_policy_max', 'Maximum supported')
+    : m.policy === 'manual' ? T('bt_live_policy_manual', 'Manual') : T('bt_live_policy_system', 'System default');
+  if (!m.live_outcome) { el.textContent = pol + ' \u00b7 ' + T('bt_live_none', 'no attempt recorded yet'); return; }
+  el.textContent = pol + ' \u00b7 ' + T('bt_live_now', 'now') + ': ' + (m.live_codec || '?') + ', ' + (m.live_r_readback || '?') + ' Hz, q ' +
+    (m.live_q_readback || '?') + ' \u00b7 ' + T('bt_live_last', 'last attempt') + ': ' + m.live_outcome +
+    ' (q ' + (m.live_q_verdict || '?') + ', rate ' + (m.live_r_verdict || '?') + ')';
+}
+function btCodecLiveLine(main) {
+  const el = document.createElement('div');
+  el.className = 'cfg-bt-live';
+  main.appendChild(el);
+  btCodecLiveFill(el);
+  if (_btCodecLive === null) btCodecLiveLoad(0);
+}
+
 function cfgRenderRow(list, it, showCat) {
   /* Extracted from cfgRender so search results can reuse it verbatim.
    *
@@ -16226,6 +16263,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
         statusRow.appendChild(live);
       }
     }
+    if (it.key === 'bt_ldac_quality' || it.key === 'bt_ldac_rate') btCodecLiveLine(main);
     top.appendChild(main);
 
     if (it.type === 'bool') {
@@ -17459,9 +17497,10 @@ async function cfgSet(key, val, ctl) {
         let lr = null;
         try { lr = await run('sh ' + MD + '/runtime/asb_bt_codec.sh apply 2>/dev/null'); } catch (e) {}
         const lres = (/^result=([a-z_]+)/m.exec(lr ? runText(lr) : '') || [])[1] || 'failed';
-        if (lres === 'started' || lres === 'running' || lres === 'stock') toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
+        if (lres === 'started' || lres === 'running' || lres === 'stock') toast(cfgToastText(key, val) + T('t_cfg_saved_checking', ' \u00b7 saved, checking the headset'), cfgToastType(key));
         else toast(T('ldac_helper_missing', 'LDAC helper is not available in this build; nothing was changed'), 'warn');
         cfgRender();
+        btCodecLiveLoad(6000);   /* one read once the helper had time to write and read back */
         if (ctl) ctl.classList.remove('busy');
         return;
       }

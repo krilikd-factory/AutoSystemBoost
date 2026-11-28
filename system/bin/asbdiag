@@ -2468,7 +2468,19 @@ fi
 if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != auto ] || [ "$(cfg bt_ldac_rate)" != auto ]; } \
    && [ -n "$(cfg bt_ldac_quality)$(cfg bt_ldac_rate)" ]; then
   P "  LDAC/sample-rate helper (bt_ldac_quality=$(cfg bt_ldac_quality) bt_ldac_rate=$(cfg bt_ldac_rate)):"
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_bt_codec.sh" status probe 2>/dev/null | head -n 30 | while IFS= read -r _bl; do P "    $_bl"; done
+  _bts="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_bt_codec.sh" status probe 2>/dev/null | head -n 90)"
+  printf '%s\n' "$_bts" | while IFS= read -r _bl; do [ -n "$_bl" ] && P "    $_bl"; done
+  # V66 test31: a running helper and a held codec preference are two different checks.
+  V "codec helper process is running (not proof the preference is held)" 1 "$(printf '%s\n' "$_bts" | sed -n 's/^watch=//p' | head -n 1)" eq
+  _bto="$(printf '%s\n' "$_bts" | sed -n 's/^live_outcome=//p' | head -n 1)"
+  case "$_bto" in
+    applied|retained|already_active|reapplied|applied_lower|retained_lower)
+      V "codec preference read back as targeted (live_q_verdict / live_r_verdict per axis)" held held eq ;;
+    not_kept|conflict|refused)
+      V "codec preference read back as targeted (live_q_verdict / live_r_verdict per axis)" held "$_bto" eq ;;
+    *)
+      V "codec preference read back as targeted (${_bto:-no attempt yet}: not a verdict)" held "" has ;;
+  esac
 fi
 _rs_c="$(cfg audio_resampler)"
 _rs_live="$(gp ro.audio.resampler.psd.stopband)/$(gp ro.audio.resampler.psd.halflength)"

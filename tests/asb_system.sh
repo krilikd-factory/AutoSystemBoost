@@ -10861,16 +10861,16 @@ t_bt_ldac_quality_runtime() (
   MODDIR="$T/m" ASB_CONFIG_STATE="$T/s" sh "$sc" status | grep -qx 'want_rate=auto' || fail 'bad rate is not auto'
   j="$ROOT/src/btcodec/asb/BtCodec.java"
   grep -q 'SOURCE_CODEC_TYPE_LDAC' "$j" && grep -q 'getCodecSpecific1' "$j" || fail 'helper does not check LDAC/read back'
-  grep -q 'getCodecsSelectableCapabilities' "$j" && grep -q 'gotRate == rt' "$j" || fail 'rate not checked against the headset or read back'
-  sed -n '/private static void applyOnce/,/final long rt = r;/p' "$j" > "$T/apply.java"
-  grep -q 'if (sel < 0) rateNote = rateNote + "\\nrate_support=unknown' "$T/apply.java" && ! grep -q 'sel >= 0 && (sel & wantRate) == 0' "$T/apply.java" \
-    || fail 'unreadable headset capabilities still lead to a rate write'
+  # V66 test31: rates come from the headset's selectable list, every write is read back, and an
+  # unreadable list never leads to a rate write (the JVM scenarios in t_bt_codec_attempts_runtime).
+  grep -q 'getCodecsSelectableCapabilities' "$j" && grep -qF 'if (readQ == sentQ && readR == sentR)' "$j" || fail 'rate not checked against the headset or read back'
+  grep -qF 'if (sel < 0) { rPre = "caps_unknown"; l.add(cur); return l; }' "$j" || fail 'unreadable headset capabilities still lead to a rate write'
   sed -n '/private static void state(String s, String extra)/,/^    }/p' "$j" | grep -q 'renameTo' || fail 'the helper state file is still truncated in place (a concurrent status read sees it empty)'
   grep -q 'getField("SOURCE_CODEC_TYPE_LDAC")' "$j" && grep -q 'n.contains("LDAC")' "$j" || fail 'LDAC found by a hard-coded number only (OPlus LHDC builds renumber codecs)'
-  grep -qF 'if (!ldac && !(lhdc && want > 0) && wantRate == 0)' "$j" || fail 'a fixed rate is still limited to LDAC, or LHDC quality is ignored'
+  grep -qF 'if (wantRate == R_MAX && !hiRes) { rPre = "not_applicable"' "$j" || fail 'Maximum reaches codecs other than LDAC/LHDC'
   # V66 test30: the LDAC choice is applied to LHDC in its own codecSpecific1 format, and only
   # where the link already reports it that way; any other encoding is named and left alone.
-  grep -qF 'quality_skipped=lhdc_encoding_unknown' "$j" || fail 'an LHDC link in an unknown quality format is not named'
+  grep -qF 'else qPre = "encoding_unknown";' "$j" || fail 'an LHDC link in an unknown quality format is not named'
   grep -qF '(ldac || isLhdc(cfg) ? String.valueOf(num(cfg, "getCodecSpecific1"))' "$j" || fail 'the LHDC quality is not shown in the helper status'
   grep -q 'state("failed"' "$j" || fail 'a helper that dies at start leaves no trace'
   grep -q 'invoke(ctx, "bluetooth")' "$j" || fail 'the adapter still comes only from getDefaultAdapter (null in app_process on Android 16+)'
@@ -10883,20 +10883,11 @@ t_bt_ldac_quality_runtime() (
   # arrive; otherwise 2 min with a headset, 5 min without, uptime only); a registration that is
   # accepted but never delivers no longer leaves a post-boot connection unchecked for 30 min.
   grep -qF 'events && eventsSeen ? 1800000 : (activeCodec() != null ? 120000 : 300000)' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'the helper polls too often'
-  grep -qF 'eventsSeen = true; followups = 3; schedule(1200);' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'a received broadcast does not prove delivery or start the bounded follow-ups'
+  grep -qF 'eventsSeen = true; followups = 3;' "$ROOT/src/btcodec/asb/BtCodec.java" && grep -qF 'schedule(1200);' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'a received broadcast does not prove delivery or start the bounded follow-ups'
   # The real helper in a JVM over android.* stubs: the delays its Handler is given.
   if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
-    J="$T/j"; mkdir -p "$J/src/android/bluetooth" "$J/src/android/content" "$J/src/android/os" "$J/src/asb"
-    printf 'package android.bluetooth; public final class BluetoothAdapter { public static BluetoothAdapter getDefaultAdapter() { return null; } public boolean getProfileProxy(android.content.Context c, BluetoothProfile.ServiceListener l, int p) { return false; } }\n' > "$J/src/android/bluetooth/BluetoothAdapter.java"
-    printf 'package android.bluetooth; public final class BluetoothDevice {}\n' > "$J/src/android/bluetooth/BluetoothDevice.java"
-    printf 'package android.bluetooth; public interface BluetoothProfile { int A2DP = 2; interface ServiceListener { void onServiceConnected(int p, BluetoothProfile x); void onServiceDisconnected(int p); } }\n' > "$J/src/android/bluetooth/BluetoothProfile.java"
-    printf 'package android.content; public abstract class BroadcastReceiver { public abstract void onReceive(Context c, Intent i); }\n' > "$J/src/android/content/BroadcastReceiver.java"
-    printf 'package android.content; public abstract class Context { public abstract Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String p, android.os.Handler h); }\n' > "$J/src/android/content/Context.java"
-    printf 'package android.content; public class Intent {}\n' > "$J/src/android/content/Intent.java"
-    printf 'package android.content; public class IntentFilter { public void addAction(String a) {} }\n' > "$J/src/android/content/IntentFilter.java"
-    printf 'package android.os; public class Handler { public static java.util.List<Long> delays = new java.util.ArrayList<Long>(); public Handler(Looper l) {} public final boolean postDelayed(Runnable r, long d) { delays.add(d); return true; } public final void removeCallbacksAndMessages(Object t) {} }\n' > "$J/src/android/os/Handler.java"
-    printf 'package android.os; public final class Looper { public static void prepareMainLooper() {} public static Looper getMainLooper() { return null; } public static void loop() {} }\n' > "$J/src/android/os/Looper.java"
-    printf 'package android.os; public final class SystemClock { public static long uptimeMillis() { return 0; } }\n' > "$J/src/android/os/SystemClock.java"
+    J="$T/j"; mkdir -p "$J/src/asb"
+    sh "$ROOT/tests/fixtures/btcodec/android_stubs.sh" "$J/src"
     cat > "$J/src/asb/Cadence.java" <<'X'
 package asb;
 import java.lang.reflect.*;
@@ -10937,6 +10928,39 @@ X
   grep -q '^bt_ldac_quality|' "$ROOT/config/key_ownership.tsv" || fail 'ownership missing'
   grep -q 'asb_bt_codec.sh" stop' "$ROOT/uninstall.sh" || fail 'uninstall does not stop the helper'
   echo 'PASS bt ldac quality: auto removes the helper, a fixed value needs it, LDAC and known-format LHDC with read-back'
+)
+
+t_bt_codec_attempts_runtime() (
+  # V66 test31: the real BtCodec over a simulated A2DP stack (tests/fixtures/btcodec/BtSim.java):
+  # per-axis requested/candidate/sent/readback/verdict, bounded writes, Maximum supported,
+  # stale readbacks, reconnects, codec/device changes and outside changes. One JVM per scenario.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL bt codec attempts: $*" >&2; exit 1; }
+  if ! command -v javac >/dev/null 2>&1 || ! command -v java >/dev/null 2>&1; then echo 'SKIP bt codec attempts: no JDK'; exit 0; fi
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/src/asb" "$T/c"
+  sh "$ROOT/tests/fixtures/btcodec/android_stubs.sh" "$T/src"
+  cp "$ROOT/tests/fixtures/btcodec/BtSim.java" "$T/src/asb/"
+  javac --release 8 -nowarn -d "$T/c" $(find "$T/src" -name '*.java') "$ROOT/src/btcodec/asb/BtCodec.java" 2>"$T/err" || { cat "$T/err" >&2; fail 'does not compile'; }
+  for sc in F01_stack_keeps_0x8009 F01_stack_accepts_0x8007 F02_max_48_to_192 F02_max_192_not_kept F02_max_nothing_kept \
+            F03_only_48 F03_48_96 F03_manual_192_not_offered F03_caps_unreadable F03_caps_empty F03_caps_change_after_reconnect \
+            F04_ldac_values F04_ldac_max F04_lhdc_unknown_format F05_rate_only F05_quality_only F05_both_ignored F05_already_active \
+            F06_codec_switch_while_pending F06_device_change F06_late_readback F06_external_override F06_disconnect \
+            F06_second_watcher F06_api_not_exposed F06_refused F06_aac_untouched; do
+    out="$(java -cp "$T/c" asb.BtSim "$sc" 2>&1 | grep -v '^Picked up')" || fail "$out"
+    [ "$out" = "ok $sc" ] || fail "$out"
+  done
+  rc=0; out="$(java -cp "$T/c" asb.BtSim once_not_kept 2>/dev/null)" || rc=$?
+  [ "$rc" = 7 ] && printf '%s\n' "$out" | grep -qx 'result=not_kept' && printf '%s\n' "$out" | grep -qx 'q_readback=32777' || fail "one-shot verdict: rc=$rc $out"
+  # The shell side: Maximum starts the helper, one-shot never races a running watcher.
+  sc="$ROOT/runtime/asb_bt_codec.sh"; mkdir -p "$T/m/config" "$T/s"
+  printf 'bt_ldac_quality=max\nbt_ldac_rate=max\n' > "$T/m/config/governor.conf"
+  MODDIR="$T/m" ASB_CONFIG_STATE="$T/s" sh "$sc" status | grep -qx 'want=max' || fail 'max quality is not read'
+  MODDIR="$T/m" ASB_CONFIG_STATE="$T/s" sh "$sc" status | grep -qx 'want_rate=max' || fail 'max rate is not read'
+  grep -q "bt_ldac_(quality|rate)=" "$ROOT/service.sh" && grep -q 'max|990|660|330|abr|44|48|88|96|192' "$ROOT/service.sh" || fail 'boot does not start the helper for Maximum'
+  grep -q 'result=busy' "$sc" || fail 'a one-shot apply can still race the watcher'
+  echo 'PASS bt codec attempts: 27 JVM scenarios on the real helper, one-shot verdict, Maximum wiring'
 )
 
 t_component_state_class_only() (
