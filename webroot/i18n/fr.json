@@ -4751,5 +4751,8 @@
   "evox_recorder": "Enregistrement",
   "evox_r_thermal_critical": "le governor signale une limite thermique",
   "evox_r_restore_unverified": "restauration non prouvable : redémarrez pour réinitialiser le bus",
-  "evox_r_crash_in_challenger_window": "le governor s’est arrêté dans une fenêtre du challenger"
+  "evox_r_crash_in_challenger_window": "le governor s’est arrêté dans une fenêtre du challenger",
+  "wl_worker_note": "%1 est une tâche d'arrière-plan WorkManager, pas un composant Android : elle ne peut pas être désactivée seule. Android l'a exécutée dans le service partagé %2 de l'application. Le désactiver arrête toutes les tâches WorkManager de cette application (réception des push, synchronisation, envois) jusqu'à Restaurer. Alternatives : la laisser, ou restreindre le travail en arrière-plan de toute l'application dans les réglages de batterie d'Android.",
+  "wl_worker_note_nohost": "%1 est une tâche d'arrière-plan WorkManager, pas un composant Android : elle ne peut pas être désactivée seule. L'historique des tâches d'Android ne montre pas pour l'instant quel service partagé l'a exécutée ; utilisez l'application ou attendez que la tâche s'exécute, puis actualisez.",
+  "wl_component_workers": "Tâches WorkManager vues ici : %s"
 }

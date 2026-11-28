@@ -11069,6 +11069,10 @@ out="$(run sh "$SRC" component-list ru.vk.store)"
 printf '%s\n' "$out" | grep -x "component|service|$rjob|0|default|0|job_history|1" >/dev/null || f "RuStore SystemJobService job evidence missing: $out"
 printf '%s\n' "$out" | grep -x "component|activity|$ract|0|default|0|declared|0" >/dev/null || f "declared Activity is not read-only: $out"
 printf '%s\n' "$out" | grep -q 'OneTimePushReceiveWorker|' && f 'Worker was fabricated as a Service component'
+# V66 test30: the Worker is named as evidence of the host it ran in, on a line of its own -
+# never a component line (so it can never be selected or disabled by itself).
+printf '%s\n' "$out" | grep -x "worker|$rjob|OneTimePushReceiveWorker" >/dev/null || f "the Worker is not mapped to its host: $out"
+printf '%s\n' "$out" | grep '^component|' | grep -q 'OneTimePushReceiveWorker' && f 'a Worker appears on a component line'
 out="$(run sh "$SRC" component-set ru.vk.store disable "$ract" activity)"
 printf '%s\n' "$out" | grep -x 'result=not_running' >/dev/null || f "declared-only Activity became writable: $out"
 out="$(run sh "$SRC" component-set ru.vk.store disable "$rjob" service)"

@@ -4751,5 +4751,8 @@
   "evox_recorder": "Registro",
   "evox_r_thermal_critical": "o governor informa um limite térmico",
   "evox_r_restore_unverified": "restauração não comprovável: reinicie para redefinir o barramento",
-  "evox_r_crash_in_challenger_window": "o governor parou dentro de uma janela do desafiante"
+  "evox_r_crash_in_challenger_window": "o governor parou dentro de uma janela do desafiante",
+  "wl_worker_note": "%1 é uma tarefa em segundo plano do WorkManager, não um componente do Android, então não pode ser desativada sozinha. O Android a executou dentro do serviço compartilhado %2 do app. Desativá-lo interrompe todas as tarefas do WorkManager deste app (entrega de push, sincronização, uploads) até Restaurar. Alternativas: deixar como está ou restringir o trabalho em segundo plano do app inteiro nas configurações de bateria do Android.",
+  "wl_worker_note_nohost": "%1 é uma tarefa em segundo plano do WorkManager, não um componente do Android, então não pode ser desativada sozinha. O histórico de tarefas do Android não mostra agora qual serviço compartilhado a executou; use o app ou espere a tarefa rodar e atualize.",
+  "wl_component_workers": "Tarefas do WorkManager vistas aqui: %s"
 }
