@@ -61,8 +61,15 @@ _ms() { _t="$(date +%s%N 2>/dev/null)"; case "$_t" in *[!0-9]*|'') echo $(( $(da
 
 # ---- state ----------------------------------------------------------------------------------
 _get() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | head -n 1; }
+# V66 test31: the Executor owns the lifecycle of its directory "exp" (state, windows, starts,
+# history). It is made on first need, idempotently, private to root; nothing else creates it,
+# so a phone that never ran an experiment has none (owner's E1: devpacket failed on it).
+_ensure_x() {
+  [ -d "$X" ] && [ -w "$X" ] && return 0
+  mkdir -p "$X" 2>/dev/null && chmod 0700 "$X" 2>/dev/null; [ -d "$X" ] && [ -w "$X" ]
+}
 _set() {  # key value [key value ...] - one atomic rewrite
-  mkdir -p "$X" 2>/dev/null || return 1
+  _ensure_x || return 1
   __acc=''; while [ $# -ge 2 ]; do __acc="$__acc$1=$(printf '%s' "$2" | _clean)
 "; shift 2; done
   { printf '%s' "$__acc"; if [ -r "$ST" ]; then awk -F= -v keys="$(printf '%s' "$__acc" | cut -d= -f1 | tr '\n' ' ')" 'BEGIN { n = split(keys, k, " "); for (i = 1; i <= n; i++) s[k[i]] = 1 } !($1 in s)' "$ST"; fi; } > "$ST.t" && mv -f "$ST.t" "$ST"
@@ -124,9 +131,13 @@ _pp() { printf '%s\n' "$PP" | sed -n "s/^$1=//p" | head -n 1; }
 GEN=''
 _gen() {
   _id="$(_ev identity)"; _sg="$(_pp stack_gen)"; _rg="$(_pp rom_gen)"; _kg="$(_pp kernel_gen)"; _cg="$(_pp cap_gen)"
-  GEN_OK=1
+  GEN_OK=1; GEN_WHY=''
   case "$_id:$_sg:$_rg:$_kg:$_cg" in *unknown*|*::*|:*|*:) GEN_OK=0 ;; esac
   [ "$(_ev identity_complete)" = 1 ] || GEN_OK=0
+  # V66 test31: a passport read before the lab published its bus probe hashes "unprobed" into
+  # cap_gen; such a generation is incomplete (it changes by itself once the probe is known -
+  # owner's 4e05b9c4e238 -> 5fc4f0f0e8d6 on one build) and is never compared or stored.
+  [ "$(_pp bus_kind)" = unprobed ] && { GEN_OK=0; GEN_WHY=capability_probe_pending; }
   GEN="$(printf '%s|%s|%s|%s|%s|%s|%s|%s' "$_id" "$_sg" "$_rg" "$_kg" "$_cg" "$(_lab_build)" "$KNOB" "$CTX" | _sha | cut -c1-12)"
 }
 _battery_full() {  # uAh, or nothing
@@ -233,23 +244,29 @@ GATE_WHY=''
 _deny() { case ",$GATE_WHY," in *",$1,"*) : ;; *) GATE_WHY="${GATE_WHY:+$GATE_WHY,}$1" ;; esac; }
 _gate() {  # action: start_aa | start_aba | continue_holdout | promote | rollback | canary
   GATE_WHY=''
+  # V66 test31: the first reason is the primary one (x_primary_reason); the order runs from
+  # what overrides everything to what follows from something earlier.
+  [ -e "$SAFE" ] && _deny safe_mode
+  case "$(_ev journal)" in ok|empty) : ;; *) _deny journal_damaged ;; esac
   _xpolicy || _deny policy_invalid
   [ "$(_ev policy)" = ok ] || _deny evaluator_policy_invalid
-  [ -e "$SAFE" ] && _deny safe_mode
   [ "$(_ev trust)" = trusted ] || _deny evaluator_untrusted
-  case "$(_ev journal)" in ok|empty) : ;; *) _deny journal_damaged ;; esac
   [ "$(_ev identity_complete)" = 1 ] || _deny incomplete_identity
-  [ "$GEN_OK" = 1 ] || _deny generation_unknown
+  [ "$(_pp bus_kind)" = unprobed ] && _deny capability_probe_pending
+  [ "$GEN_OK" = 1 ] || [ "$GEN_WHY" = capability_probe_pending ] || _deny generation_unknown
   [ -r "$LAB" ] || _deny no_lab
   case "$(_lab_state)" in ''|off|free) _deny lab_off ;; esac
   _c="$(_lab_champ)"; case "$_c" in [0-2]) : ;; *) _deny champion_unknown ;; esac
   # The owner: reachable, of the version that reads back, idle, holding no foreign value.
   case "$OWNER" in *'|rp_pending='*) : ;; *) _deny owner_unreachable ;; esac
-  case "$(_pp bus_kind)" in bus_dcvs|devfreq) : ;; *) _deny not_exposed ;; esac
-  # A conflict is claimed only when it is seen (a voter yielded to another writer); an unknown
-  # count is not_exposed, not a conflict.
-  case "$(_pp bus_yielded)" in 0) : ;; ''|*[!0-9]*) _deny not_exposed ;; *) _deny owner_conflict ;; esac
-  case "$(_pp bus_active)" in ''|*[!0-9]*|0) _deny not_exposed ;; esac
+  # Not probed yet is said above; a probed bus without a usable kind or voter is not_exposed.
+  if [ "$(_pp bus_kind)" != unprobed ]; then
+    case "$(_pp bus_kind)" in bus_dcvs|devfreq) : ;; *) _deny not_exposed ;; esac
+    # A conflict is claimed only when it is seen (a voter yielded to another writer); an unknown
+    # count is not_exposed, not a conflict.
+    case "$(_pp bus_yielded)" in 0) : ;; ''|*[!0-9]*) _deny not_exposed ;; *) _deny owner_conflict ;; esac
+    case "$(_pp bus_active)" in ''|*[!0-9]*|0) _deny not_exposed ;; esac
+  fi
   # A critical thermal state (the governor's own thermal cap) blocks new runs; the owner also
   # refuses windows under it. An unreadable state leaves that to the owner, and says so.
   [ "$(sed -n 's/^thermal=//p' "$GSTATE" 2>/dev/null | head -n 1)" = 1 ] && _deny thermal_critical
@@ -264,28 +281,39 @@ _gate() {  # action: start_aa | start_aba | continue_holdout | promote | rollbac
       [ "${_n:-0}" -lt "${XP_daily_budget:-1}" ] || _deny daily_budget ;;
   esac
   case "$1" in
+    # V66 test31: a reason that only compares against an earlier result (its generation, age,
+    # champion) is checked once that result exists; before it, the missing result is the one
+    # reason (the gate stays closed either way - nothing is allowed by leaving one out).
     start_aba)
-      [ "$(_get aa_state)" = passed ] || _deny field_AA_missing
-      [ "$(_get aa_gen)" = "$GEN" ] || _deny generation_mismatch
-      _ats="$(_get aa_ts | tr -cd '0-9')"; _age=$(( $(_now) - ${_ats:-0} )); [ "$_age" -le $(( ${XP_aa_max_age_days:-14} * 86400 )) ] || _deny stale_evidence
+      if [ "$(_get aa_state)" != passed ]; then _deny field_AA_missing
+      else
+        [ "$(_get aa_gen)" = "$GEN" ] || _deny generation_mismatch
+        _ats="$(_get aa_ts | tr -cd '0-9')"; _age=$(( $(_now) - ${_ats:-0} )); [ "$_age" -le $(( ${XP_aa_max_age_days:-14} * 86400 )) ] || _deny stale_evidence
+      fi
       case "$_c" in 0|1) : ;; *) _deny no_next_step ;; esac ;;
     continue_holdout)
       [ "$(_get aa_state)" = passed ] && [ "$(_get aa_gen)" = "$GEN" ] || _deny field_AA_missing
-      [ "$(_get sel_state)" = eligible_for_holdout ] || _deny holdout_not_ready
-      [ "$(_get sel_gen)" = "$GEN" ] || _deny generation_mismatch
-      [ "$(_get restore_state)" = proven ] || _deny restore_unproven
-      [ "$(_get sel_champ)" = "$_c" ] || _deny champion_changed ;;
+      if [ "$(_get sel_state)" != eligible_for_holdout ]; then _deny holdout_not_ready
+      else
+        [ "$(_get sel_gen)" = "$GEN" ] || _deny generation_mismatch
+        [ "$(_get restore_state)" = proven ] || _deny restore_unproven
+        [ "$(_get sel_champ)" = "$_c" ] || _deny champion_changed
+      fi ;;
     promote)
       [ "$(_get aa_state)" = passed ] && [ "$(_get aa_gen)" = "$GEN" ] || _deny field_AA_missing
-      [ "$(_get holdout_state)" = passed ] || _deny holdout_missing
-      [ "$(_get sel_gen)" = "$GEN" ] || _deny generation_mismatch
-      [ "$(_get restore_state)" = proven ] || _deny restore_unproven
-      [ "$(_get sel_champ)" = "$_c" ] || _deny champion_changed
+      if [ "$(_get holdout_state)" != passed ]; then _deny holdout_missing
+      else
+        [ "$(_get sel_gen)" = "$GEN" ] || _deny generation_mismatch
+        [ "$(_get restore_state)" = proven ] || _deny restore_unproven
+        [ "$(_get sel_champ)" = "$_c" ] || _deny champion_changed
+      fi
       [ "$(_ow active)" = 0 ] || _deny owner_busy ;;
     rollback)
-      [ "$(_get promo_state)" = promoted ] || _deny no_promotion
-      [ "$(_get promo_gen)" = "$GEN" ] || _deny generation_mismatch
-      [ "$(_get promo_arm)" = "$_c" ] || _deny champion_changed
+      if [ "$(_get promo_state)" != promoted ]; then _deny no_promotion
+      else
+        [ "$(_get promo_gen)" = "$GEN" ] || _deny generation_mismatch
+        [ "$(_get promo_arm)" = "$_c" ] || _deny champion_changed
+      fi
       [ "$(_ow active)" = 0 ] || _deny owner_busy ;;
     canary)
       # Stage 5 is locked in this build: its prerequisites are field evidence (several manual
@@ -325,7 +353,7 @@ _await() {  # grep pattern in owner output
 }
 
 _start() {  # kind(aa|aba|holdout) plan arm champ
-  mkdir -p "$X" 2>/dev/null
+  _ensure_x || { echo 'result=error'; echo 'reason=exp_dir_unwritable'; return 6; }
   _e="$(_exp_id)"
   _note proposal "$(_contract "$_e" "$1" "$2" "$3" "$4")" | grep -q '^result=recorded$' \
     || { echo 'result=blocked'; echo 'reason=journal_unwritable'; return 5; }
@@ -375,7 +403,7 @@ _sync() {
   _e="$(_get exp_id)"; _s="$(_get exp_state)"
   [ -n "$_e" ] || return 0
   case "$_s" in aa_running|experiment_A|experiment_B|holdout_running|restoring) : ;; *) return 0 ;; esac
-  mkdir -p "$X" 2>/dev/null
+  _ensure_x
   _import "$_e"
   # Guards that end a running request at once.
   if [ "$_s" != restoring ] && [ -e "$PIN" ]; then
@@ -529,9 +557,26 @@ _display_state() {
   case "$_s" in
     ''|none|blocked|aa_required|aa_failed)
       if _gate start_aa; then [ "$_s" = aa_failed ] && echo aa_failed || echo aa_required
-      else case "$GATE_WHY" in *owner_conflict*) echo owner_conflict ;; *) [ "$_s" = aa_failed ] && echo aa_failed || echo blocked ;; esac; fi ;;
+      else case "$GATE_WHY" in *owner_conflict*) echo owner_conflict ;; capability_probe_pending*) echo capability_pending ;; *) [ "$_s" = aa_failed ] && echo aa_failed || echo blocked ;; esac; fi ;;
     *) echo "$_s" ;;
   esac
+}
+# V66 test31: the reason contract. The page and asbdiag read structured codes, never prose:
+# x_primary_reason is the one reason that explains the state, x_reasons the further unmet
+# prerequisites of the next step (evidence debt stays on its own debt| lines). A blocked state
+# always carries a primary reason.
+_reasons() {  # display state
+  _pr=''; _rs=''
+  case "$1" in
+    safe_mode|journal_damaged|evaluator_untrusted|restore_failed|held) _pr="$1" ;;
+    blocked|capability_pending|owner_conflict) _gate start_aa; _pr="${GATE_WHY%%,*}"; _rs="${GATE_WHY#"$_pr"}"; _rs="${_rs#,}"; [ -n "$_pr" ] || _pr=unknown ;;
+    aa_required) _pr=field_aa_required; _gate start_aba; _rs="$GATE_WHY" ;;
+    aa_failed) _pr=field_aa_failed ;;
+    ready_for_manual_aba) _pr=-; _gate start_aba || _rs="$GATE_WHY" ;;
+    *) _pr="$(_get last_reason)"; [ -n "$_pr" ] || _pr=- ;;
+  esac
+  echo "x_primary_reason=$_pr"
+  echo "x_reasons=${_rs:--}"
 }
 XENGINE="$( [ -r "$0" ] && _sha < "$0" | cut -c1-12 || echo none)"
 _status() {
@@ -548,8 +593,18 @@ _status() {
   echo "x_policy_hash=$XP_HASH"
   echo "x_engine_hash=$XENGINE"
   echo "x_mode=manual_aba"
-  echo "x_state=$(_display_state)"
-  echo "x_reason=$(_get last_reason)"
+  _dst="$(_display_state)"
+  echo "x_state=$_dst"
+  _rsn="$(_reasons "$_dst")"
+  printf '%s\n' "$_rsn"
+  # x_reason: the primary reason while blocked, the last run's reason otherwise.
+  case "$_dst" in blocked|capability_pending|owner_conflict|safe_mode|journal_damaged|evaluator_untrusted) echo "x_reason=$(printf '%s\n' "$_rsn" | sed -n 's/^x_primary_reason=//p')" ;;
+    *) echo "x_reason=$(_get last_reason)" ;; esac
+  # One snapshot: every line of this output comes from the same read; the lab summary's age
+  # says how fresh the bus/capability part of it is.
+  echo "x_snapshot_ts=$(_now)"
+  _lm="$(stat -c %Y "$LAB" 2>/dev/null | tr -cd '0-9')"
+  echo "x_lab_age_s=$( [ -n "$_lm" ] && echo $(( $(_now) - _lm )) || echo unknown)"
   for k in exp_id exp_kind exp_plan exp_arm exp_champ aa_state aa_reason aa_pairs aa_mean aa_t aa_quality sel_state sel_reason sel_pairs sel_mean sel_t sel_quality sel_arm holdout_state holdout_reason holdout_pairs holdout_mean holdout_exp restore_state restore_src promo_state promo_arm promo_exp last_release; do
     echo "x_$k=$(_get "$k")"; done
   echo "x_knob=$KNOB"
@@ -653,17 +708,30 @@ case "${1:-status}" in
   devpacket)
     # Stage 6, the sanitized developer packet: the evidence a human needs to judge a change in
     # the normal diff/test/PR loop. It proposes nothing to itself and changes nothing.
-    _status > "$X/.dp.$$" 2>/dev/null
-    echo 'packet_version=1'
-    grep -E '^(identity|identity_complete|x_gen|x_passport_stack|x_passport_cap|x_bus_kind|x_policy_hash|x_engine_hash|engine_hash|policy_hash)=' "$X/.dp.$$"
+    # V66 test31: built in private temporary files inside the Executor's own directory (made
+    # here if it is missing), printed only once complete, removed on success, failure or a
+    # signal. A missing or unwritable directory is one error with a non-zero exit - never a
+    # string of grep errors around a packet that looks valid.
+    _ensure_x || { echo 'result=error'; echo 'reason=exp_dir_unwritable'; exit 4; }
+    for _f in "$X"/.dp.*; do [ -e "$_f" ] || continue; _p="${_f##*.}"; case "$_p" in *[!0-9]*|'') continue ;; esac; [ -d "/proc/$_p" ] || rm -f "$_f" "$_f.out"; done
+    DPF="$X/.dp.$$"; DPO="$X/.dp.$$.out"
+    trap 'rm -f "$DPF" "$DPO"' EXIT; trap 'rm -f "$DPF" "$DPO"; exit 130' INT TERM HUP
+    ( umask 077; _status > "$DPF" ) 2>/dev/null && [ -s "$DPF" ] || { echo 'result=error'; echo 'reason=packet_unwritable'; exit 4; }
+    {
+    echo 'packet_version=2'
+    if [ -s "$X/history" ]; then echo 'packet_state=history'; else echo 'packet_state=no_experiment'; fi
+    grep -E '^(identity|identity_complete|x_gen|x_gen_complete|x_state|x_primary_reason|x_snapshot_ts|x_lab_age_s|x_passport_stack|x_passport_cap|x_bus_kind|x_policy_hash|x_engine_hash|engine_hash|policy_hash)=' "$DPF"
     awk -F'|' '$1 == "hist" { n++; k[$4 ":" $5]++; if ($5 == "rejected") r++; if ($9 == "user_stop" || $9 ~ /^interrupted/) rb++; if ($5 == "inconclusive") inc[$6]++; if ($4 == "aa" && $5 == "failed") aaf++; if ($4 == "holdout") { h++; if ($5 == "passed") hp++ } }
       END { printf "metric|runs=%d|rejected=%d|rollbacks=%d|aa_failed=%d|holdouts=%d|holdout_passed=%d\n", n, r, rb, aaf, h, hp; for (x in inc) printf "metric|inconclusive_reason=%s|n=%d\n", x, inc[x] }' "$X/history" 2>/dev/null
     awk -F'|' '$1 == "strat" && $3 == "status=champion" { c++ } $1 == "strat" && $3 == "status=rolled_back" { rb++ } END { printf "metric|promotions=%d|later_rolled_back=%d\n", c, rb }' "$REG" 2>/dev/null
     awk -F'|' '$1 == "win" { n++; if ($6 == "kept") k++ } END { printf "metric|cost_windows=%d|kept_windows=%d\n", n, k }' "$WIN" 2>/dev/null
-    grep -E '^(x_overhead)=' "$X/.dp.$$"
-    grep -E '^(hist|strat)[|]' "$X/.dp.$$"
+    grep -E '^(x_overhead)=' "$DPF"
+    grep -E '^(hist|strat)[|]' "$DPF"
+    # Proposals are suggestions for a human, not evidence that any experiment ran.
     echo 'proposal|regression=add the window lines of this packet as a fixture of tests/asb_smart.sh t_evolution_executor_runtime'
     echo 'proposal|rollback=asb_evolution_exec.sh rollback <promotion exp> (the owner adopts the previous arm)'
-    rm -f "$X/.dp.$$" ;;
+    } > "$DPO" 2>/dev/null || { echo 'result=error'; echo 'reason=packet_unwritable'; exit 4; }
+    cat "$DPO"
+    rm -f "$DPF" "$DPO" ;;
   *) echo 'usage: asb_evolution_exec.sh status|propose|gate <action>|start-aa|start-aba confirm|continue-holdout confirm|stop|promote <exp>|rollback <exp>|canary-optin|export|devpacket|recover|passport' >&2; exit 2 ;;
 esac

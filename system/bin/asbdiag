@@ -3250,7 +3250,7 @@ fi
 if [ -r "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
   _evx="$(MODDIR="$MODDIR" ASB_EXEC_WAIT_S=0 sh "$MODDIR/runtime/asb_evolution_exec.sh" export 2>/dev/null)"
   if [ -n "$_evx" ]; then
-    P "  Evolution executor   : $(printf '%s\n' "$_evx" | awk -F= '$1 ~ /^x_(state|reason|mode|knob|champion|gen_complete|aa_state|sel_state|holdout_state|restore_state|restore_src|promo_state|canary|owner|bus_kind|policy)$/ { printf "%s=%s ", substr($1, 3), $2 }')"
+    P "  Evolution executor   : $(printf '%s\n' "$_evx" | awk -F= '$1 ~ /^x_(state|primary_reason|reasons|reason|mode|knob|champion|gen_complete|lab_age_s|aa_state|sel_state|holdout_state|restore_state|restore_src|promo_state|canary|owner|bus_kind|policy)$/ { printf "%s=%s ", substr($1, 3), $2 }')"
     printf '%s\n' "$_evx" | awk -F'|' '$1 == "ctl" && $3 == "0" && ($2 == "start_aa" || $2 == "start_aba") { printf "    %s blocked: %s\n", $2, $4 }
       $1 == "debt" { printf "    evidence debt %s: %s of %s\n", $2, $3, $4 }
       $1 == "hist" { n++; last = sprintf("    last run: %s %s (%s, %s pair(s), restore %s)", $4, $5, $6, $7, $10) } END { if (n) print last }' \
