@@ -24,8 +24,12 @@ import java.util.List;
  * keeps a codec preference for the current link. This helper asks the framework for the same
  * preference the Developer options screen sets (codecSpecific1 1000/1001/1002/1003) and reads the
  * codec status back. It never changes the codec type, bit depth or channel mode. The LDAC quality
- * is set only while the active codec is LDAC (found by the framework's own codec name, so an
- * OPlus build that numbers LHDC/LDAC differently is still recognised). The sample rate
+ * is set while the active codec is LDAC (found by the framework's own codec name, so an OPlus
+ * build that numbers LHDC/LDAC differently is still recognised). V66 test30: the same choice is
+ * also applied to LHDC, whose quality lives in the same codecSpecific1 field in its own format -
+ * 0x8000 plus a mode index (Savitech's Android convention: 5 Low 400, 6 Mid 500, 7 High 900,
+ * 9 ABR kbps). It is written only where the link already reports its quality in that format
+ * (0x80xx with an index of at most 9); any other encoding is left as it is and named. The sample rate
  * is changed only when the owner picked one and the headset lists it among its selectable LDAC
  * rates (the same list Developer options greys out); otherwise the current rate is kept.
  *
@@ -37,6 +41,15 @@ import java.util.List;
  *
  * The watch uses broadcasts when the framework accepts the registration; otherwise it falls back
  * to an uptime-based check (Handler uses uptime, so nothing runs while the phone is suspended).
+ *
+ * V66 test30: a registration the framework accepts is not proof that broadcasts reach this
+ * app_process. The watcher used to trust it at once and check only every 30 minutes; started
+ * at boot before the headset connected, it then saw no connection and kept the stack's default
+ * rate for half an hour of awake time - "the setting does not survive a reboot", while a start
+ * from the WebUI with the headset already connected applied at once. Broadcasts now count only
+ * after the first one actually arrives; until then the uptime cadence of the fallback applies.
+ * After each connection, active-device or codec event three bounded follow-up checks (5, 15,
+ * 45 s) catch the stack's own renegotiation, which can overwrite a preference just set.
  */
 public final class BtCodec {
     /* AOSP numbering; the ROM's own constant and codec names are preferred at run time, because
@@ -55,6 +68,8 @@ public final class BtCodec {
     private static int wantRate = 0;
     private static String stateFile = null;
     private static boolean events = false;
+    private static boolean eventsSeen = false;   /* a broadcast has actually been received */
+    private static int followups = 0;
     private static long lastApply = 0;
     private static int retries = 0;
 
@@ -121,6 +136,20 @@ public final class BtCodec {
         String n = codecName(cfg).toUpperCase(java.util.Locale.ROOT);
         if (!n.isEmpty()) return n.contains("LDAC");
         return num(cfg, "getCodecType") == ldacType();
+    }
+
+    private static boolean isLhdc(Object cfg) {
+        return codecName(cfg).toUpperCase(java.util.Locale.ROOT).contains("LHDC");
+    }
+
+    /* The LDAC choice (1000 high, 1001 standard, 1002 connection, 1003 adaptive) as the LHDC mode
+     * in the link's own codecSpecific1, its other bits kept; -1 when the link does not report its
+     * quality in the 0x80xx format (then nothing is written). */
+    private static final long LHDC_MAGIC = 0x8000L;
+    private static long lhdcQuality(long ldacWant, long cur) {
+        if (cur < 0 || (cur & 0xFF00L) != LHDC_MAGIC || (cur & 0xFFL) > 9) return -1;
+        long idx = ldacWant == 1000 ? 7 : ldacWant == 1001 ? 6 : ldacWant == 1002 ? 5 : ldacWant == 1003 ? 9 : -1;
+        return idx < 0 ? -1 : (cur & ~0xFFL) | idx;
     }
 
     private static String label(Object cfg) {
@@ -273,13 +302,13 @@ public final class BtCodec {
             IntentFilter f = new IntentFilter();
             f.addAction(CODEC_CHANGED); f.addAction(ACTIVE_CHANGED); f.addAction(CONN_CHANGED);
             ctx.registerReceiver(new BroadcastReceiver() {
-                @Override public void onReceive(Context c, Intent i) { schedule(1200); }
+                @Override public void onReceive(Context c, Intent i) { eventsSeen = true; followups = 3; schedule(1200); }
             }, f, null, handler);
             events = true;
         } catch (Throwable t) {
             events = false;
         }
-        state("watch", "events=" + (events ? "broadcast" : "uptime"));
+        state("watch", "");
         schedule(500);
     }
 
@@ -290,7 +319,8 @@ public final class BtCodec {
 
     private static void tick() {
         applyOnce(false);
-        long next = events ? 1800000 : (activeCodec() != null ? 120000 : 300000);
+        long next = events && eventsSeen ? 1800000 : (activeCodec() != null ? 120000 : 300000);
+        if (followups > 0) { next = followups == 3 ? 5000 : (followups == 2 ? 15000 : 45000); followups--; }
         if (retries > 0 && retries < 4) next = 3000;
         handler.postDelayed(BtCodec::tick, next);
     }
@@ -329,7 +359,7 @@ public final class BtCodec {
         return "result=ok\ncodec=" + (ldac ? "ldac" : String.valueOf(type))
             + "\ncodec_name=" + label(cfg) + "\nldac_type=" + ldacType()
             + "\nbits=" + num(cfg, "getBitsPerSample")
-            + "\nquality=" + (ldac ? String.valueOf(num(cfg, "getCodecSpecific1")) : "none")
+            + "\nquality=" + (ldac || isLhdc(cfg) ? String.valueOf(num(cfg, "getCodecSpecific1")) : "none")
             + "\nrate=" + rateText(num(cfg, "getSampleRate"))
             + "\nrates_selectable=" + (sel < 0 ? "unknown" : String.valueOf(sel));
     }
@@ -339,10 +369,20 @@ public final class BtCodec {
         Object cfg = dev == null ? null : codecConfig(dev);
         if (dev == null || cfg == null) { retries = 0; done(exit, "result=no_device", 0); return; }
         final boolean ldac = isLdac(cfg);
-        if (!ldac && wantRate == 0) { retries = 0; done(exit, "result=not_ldac\ncodec=" + label(cfg), 0); return; }
-        final long q = want > 0 && ldac ? want : num(cfg, "getCodecSpecific1");
+        final boolean lhdc = !ldac && isLhdc(cfg);
+        if (!ldac && !(lhdc && want > 0) && wantRate == 0) { retries = 0; done(exit, "result=not_ldac\ncodec=" + label(cfg), 0); return; }
+        final long cur1 = num(cfg, "getCodecSpecific1");
+        long q1 = cur1;
+        String rateNote = "";
+        if (want > 0) {
+            if (ldac) q1 = want;
+            else if (lhdc) {
+                long lq = lhdcQuality(want, cur1);
+                if (lq >= 0) q1 = lq; else rateNote = "\nquality_skipped=lhdc_encoding_unknown";
+            } else rateNote = "\nquality_skipped=not_ldac";
+        }
+        final long q = q1;
         long r = num(cfg, "getSampleRate");
-        String rateNote = ldac ? "" : "\nquality_skipped=not_ldac";
         if (wantRate > 0 && r != wantRate) {
             long sel = selectableRates(dev, num(cfg, "getCodecType"));
             if (sel < 0) rateNote = rateNote + "\nrate_support=unknown\nrate_kept=" + rateText(r);
@@ -419,7 +459,7 @@ public final class BtCodec {
         if (stateFile == null) return;
         java.io.File tmp = new java.io.File(stateFile + ".tmp");
         try (FileOutputStream f = new FileOutputStream(tmp)) {
-            f.write(("state=" + s + "\nwant=" + want + "\nwant_rate=" + rateText(wantRate) + "\nevents=" + (events ? "broadcast" : "uptime")
+            f.write(("state=" + s + "\nwant=" + want + "\nwant_rate=" + rateText(wantRate) + "\nevents=" + (events ? (eventsSeen ? "broadcast" : "broadcast_unverified") : "uptime")
                 + (extra.isEmpty() ? "" : "\n" + extra) + "\nts=" + (System.currentTimeMillis() / 1000) + "\n").getBytes("UTF-8"));
             f.getFD().sync();
         } catch (Throwable ignored) { tmp.delete(); return; }

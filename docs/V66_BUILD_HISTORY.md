@@ -5,6 +5,65 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test30, fourth round (not built yet) - Evolution Engine stages 3.6 and 4: field A/A and a manual bounded A/B/A
+
+Status: WAITING_FOR_FIELD_VALIDATION. Host regression only; nothing below is a phone result.
+
+- **Review of stage 3.5 first.** Three bypasses found and closed, each with its own test
+  (`t_evolution_review36_runtime`): an empty ROM/kernel source hashed as a complete identity; a
+  deleted head mark hid a cut-off journal; out-of-range pair statistics were judged as numbers.
+  A day-old lab summary is now `stale_evidence` for a positive verdict.
+- **The owner runs experiments, the Executor only asks.** The Smart lab (the governor) is the
+  single owner of the screen-off memory bus. `runtime/asb_evolution_exec.sh` writes one request
+  line to `/dev/.asb/evo_pin` (tmpfs) and pokes the governor through its existing control socket
+  (`asb evo-check`); the lab checks the request itself (knob, next existing arm only, unchanged
+  champion, Safe mode, voters, expiry, issued after this governor started), pauses its own trial
+  of that knob, runs the windows through its own blocks and bus writes, reads each challenger
+  write back, stops on early harm by itself (+30 % once or +15 % twice), and proves the restore
+  from its next write. A restart or reboot never resumes a challenger.
+- **Field A/A and A/B/A.** A/A (champion against itself, six windows fixed in advance) must
+  pass on the current generation before an A/B/A (A·B·A·B·A·B·A); a predeclared holdout
+  (a·b·a·b·a) runs only after the selection is eligible and never takes part in it. Charge
+  counter and SOC are kept as separate measures (no correction factor); disagreement,
+  incomparable windows, missing read-back or old windows limit only a positive verdict.
+- **Safety Gate, registry, receipts.** Fail closed on an unknown owner, identity, capability,
+  policy, thermal cap, yielded voter (owner conflict), budget (one per kind per day) or restore
+  state; promotion needs the holdout's id and the owner's adoption; champions are keyed to
+  device stack + ASB payload + ROM/kernel + capability generation + knob + context; rejected,
+  inconclusive and rolled-back runs stay in history, journal and registry. A crash inside a
+  challenger window without a reboot is `restore_unverified`, never success.
+- **Capability Passport** (`runtime/asb_passport.sh`): the real stack, `not_exposed` /
+  `not_runtime-discoverable` where evidence is missing, opaque generations.
+- **Canary (stage 5)** locked: no executor for it in this build. **Stage 6** is a sanitized
+  developer packet only.
+- **WebUI:** Settings section «МЕНЮ»/MENU; Save/Open/Reset are one «Конфиги»/Configs menu with
+  the same handlers; «Движок Эволюции»/Evolution Engine (inline atom, its own accent token) sits
+  left of the Infirmary and opens an evidence-first page whose controls follow the Gate.
+- Field steps: `docs/evolution-field-protocol.md`.
+- **LDAC quality / LDAC-LHDC sample rate after a reboot.** The values were saved and the
+  watcher was restarted at boot (asbdiag 2026-11-27: three starts, LHDC at 96 kHz applied), but
+  it trusted an accepted broadcast registration at once and then checked only every 30 minutes.
+  Started before the headset connected, it missed the connection when the broadcast did not
+  reach the app_process, and the stack's default rate stayed. Broadcasts now count only after the
+  first one arrives (until then the existing 2/5-minute uptime cadence applies), and each
+  connection/codec event gets three bounded follow-up checks (5, 15, 45 s) against the stack's
+  own renegotiation. Tested in a JVM on the real helper; not yet confirmed on the phone.
+- **Playback quality for LHDC too** (owner's request). The quality card is now LDAC/LHDC: the
+  same choice is written to an LHDC link in LHDC's own codecSpecific1 format - 0x8000 plus a mode
+  index (Savitech's Android convention: 7 High 900, 6 Mid 500, 5 Low 400, 9 ABR kbps), its
+  other bits kept - and read back like LDAC. It is written only where the link already reports
+  its quality in that format (the owner's asbdiag: LHDC with 0x8009, ABR); any other encoding is
+  left alone and named `quality_skipped=lhdc_encoding_unknown`. The mapping is the vendor's
+  public convention, not read from this ROM: whether the OPlus stack keeps it is a phone result
+  still to come. AAC/aptX/SBC are not touched.
+- **WorkManager Workers in the component dialog** (a user report: "OneTimePushReceiveWorker is
+  not in service discovery"). A Worker is not an Android component and cannot be disabled on
+  its own; Android's job tags name the shared host it ran in. `component-list` now adds
+  evidence-only `worker|pkg/Host|Worker` lines (never component lines); the dialog finds the
+  host when the Worker's name is searched, lists the Workers seen in it, and - opened from a
+  report's "background task X" (main night holder, live holders, what kept the phone awake) -
+  explains that disabling the shared SystemJobService stops every WorkManager task of the app.
+
 ## V66-test30, third build - Evolution Engine, stage 3.5: correctness and evidence integrity
 
 Built again as V66-test30 at the owner's request; told apart from the two earlier test30 builds

@@ -1,0 +1,126 @@
+#!/system/bin/sh
+# ASB Capability Passport (Evolution Engine): what this device stack exposes, read-only and on
+# demand (the Evolution page, asbdiag, the Executor's Safety Gate). No timer, no write.
+#
+# A device is its actual stack, not its marketing name: CPU clusters and their policies, GPU,
+# ROM/SDK, kernel, thermal zones, memory, network algorithms, the Zygisk provider, the memory
+# bus the Smart lab owns, and ASB's own build. Missing read-only evidence is reported as
+# not_exposed, not_runtime-discoverable or readback_unavailable - never as "unsupported", and
+# never replaced by a typical value. Nothing here names an account, a serial, a network or the
+# content of an app; identifying build strings appear only as opaque hashes.
+#
+# Generations (opaque, stable across boots): stack_gen (CPU layout + platform + SDK + ROM
+# family), rom_gen (build fingerprint), kernel_gen (kernel release/version), cap_gen (every
+# static capability line below). A Champion is keyed to them: a different stack never inherits
+# one.
+#
+#   sh asb_passport.sh [show|gen]
+MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
+SYS="${ASB_PP_SYS:-/sys}"
+PROC="${ASB_PP_PROC:-/proc}"
+DEVA="${ASB_PP_DEV:-/dev/.asb}"
+LAB="${ASB_EVO_LAB:-$DEVA/smart_lab.txt}"
+ADB="${ASB_PP_ADB:-/data/adb}"
+MANIFEST="${ASB_EVO_MANIFEST:-$MODDIR/release-manifest.json}"
+
+_sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -c1-64; else cksum | tr -c '0-9\n' ' ' | awk '{ printf "ck%s\n", $1 }'; fi; }
+_h() { _sha | cut -c1-12; }
+_rd() { [ -r "$1" ] && head -c 256 "$1" 2>/dev/null | tr -d '\r' | head -n 1 | tr -cd 'A-Za-z0-9_.,:;+=%/ ()[]-'; }
+_prop() { getprop "$1" 2>/dev/null | tr -cd 'A-Za-z0-9_.,:+=/-' | cut -c1-64; }
+_kv() { printf '%s=%s\n' "$1" "${2:-not_exposed}"; }
+
+_collect() {
+  echo 'pp_version=1'
+  # CPU: one line per cpufreq policy (cluster), static limits only.
+  _np=0
+  for p in "$SYS"/devices/system/cpu/cpufreq/policy*; do
+    [ -d "$p" ] || continue
+    _np=$((_np + 1))
+    printf 'cpu_policy|%s|cpus=%s|min=%s|max=%s|gov=%s|govs=%s\n' "${p##*/}" "$(_rd "$p/related_cpus" | tr ' ' ',')" \
+      "$(_rd "$p/cpuinfo_min_freq")" "$(_rd "$p/cpuinfo_max_freq")" "$(_rd "$p/scaling_governor")" \
+      "$(_rd "$p/scaling_available_governors" | wc -w | tr -d ' ')"
+  done
+  _kv cpu_policies "$([ "$_np" -gt 0 ] && echo "$_np")"
+  _cap="$(for c in "$SYS"/devices/system/cpu/cpu[0-9]*; do _rd "$c/cpu_capacity"; done | grep -v '^$' | tr '\n' ',' | sed 's/,$//')"
+  _kv cpu_capacity "$_cap"
+  # Scheduler features live in debugfs, which is not read: not runtime-discoverable here.
+  _kv sched_features not_runtime-discoverable
+  _kv sched_util_clamp "$([ -r "$PROC/sys/kernel/sched_util_clamp_min" ] && echo exposed)"
+  # GPU.
+  if [ -d "$SYS/class/kgsl/kgsl-3d0" ]; then _kv gpu kgsl; _kv gpu_max "$(_rd "$SYS/class/kgsl/kgsl-3d0/max_gpuclk")"
+  else _g="$(ls "$SYS/class/devfreq" 2>/dev/null | grep -i -m1 -E 'gpu|mali')"; _kv gpu "${_g:+devfreq}"; fi
+  # ROM and SDK: release numbers and an opaque family marker, never the fingerprint itself.
+  _kv sdk "$(_prop ro.build.version.sdk)"
+  _kv android_release "$(_prop ro.build.version.release)"
+  _fam=unknown; [ -n "$(_prop ro.build.version.oplusrom)" ] && _fam=oplus
+  _kv rom_family "$_fam"
+  _kv platform "$(_prop ro.board.platform)"
+  # Kernel.
+  _kv kernel_release "$(uname -r 2>/dev/null | tr -cd 'A-Za-z0-9_.+-' | cut -c1-48)"
+  _kv kernel_config "$([ -r "$PROC/config.gz" ] && echo readable)"
+  # Thermal: zones and their types as a count and an opaque set; the owner of a throttle is
+  # the governor's (thermal_owner in its state), not decided here.
+  _nz=0; for z in "$SYS"/class/thermal/thermal_zone*; do [ -r "$z/type" ] && _nz=$((_nz + 1)); done
+  _kv thermal_zones "$([ "$_nz" -gt 0 ] && echo "$_nz")"
+  _kv thermal_types "$([ "$_nz" -gt 0 ] && for z in "$SYS"/class/thermal/thermal_zone*; do _rd "$z/type"; done | sort | _h)"
+  _kv thermal_owner_rules governor_published
+  # Memory: totals as a band, zRAM, MGLRU, PSI - present or not, nothing tuned.
+  _mt="$(awk '/^MemTotal:/ { printf "%d", ($2 / 1048576) + 0.5 }' "$PROC/meminfo" 2>/dev/null)"
+  _kv mem_gib "$_mt"
+  _za="$(_rd "$SYS/block/zram0/comp_algorithm" | sed -n 's/.*\[\([a-z0-9-]*\)\].*/\1/p')"
+  _kv zram "$([ -r "$SYS/block/zram0/disksize" ] && echo "present${_za:+:$_za}")"
+  _kv mglru "$(_rd "$SYS/kernel/mm/lru_gen/enabled")"
+  _kv psi_memory "$([ -r "$PROC/pressure/memory" ] && echo exposed)"
+  # Network: the algorithms in force and on offer. Radio technology and signal are context of a
+  # window, not a capability, and are not read here.
+  _kv tcp_cc "$(_rd "$PROC/sys/net/ipv4/tcp_congestion_control")"
+  _kv tcp_cc_available "$(_rd "$PROC/sys/net/ipv4/tcp_available_congestion_control" | tr ' ' ',')"
+  _kv default_qdisc "$(_rd "$PROC/sys/net/core/default_qdisc")"
+  # Audio, camera and WebView stacks are not identified from read-only nodes on this ROM.
+  _kv audio_hal not_runtime-discoverable
+  _kv camera_stack not_runtime-discoverable
+  _kv webview not_runtime-discoverable
+  # Zygisk provider, by module presence (not read further, never changed).
+  _zp=unknown
+  [ -d "$ADB/modules/zygisksu" ] && _zp=zygisk_next
+  [ -d "$ADB/modules/rezygisk" ] && _zp=rezygisk
+  _kv zygisk_provider "$_zp"
+  _kv safe_mode "$([ -e "$DEVA/safe_mode" ] && echo 1 || echo 0)"
+  # The memory bus the Smart lab owns (its own summary): kind, voters, any yielded to another
+  # writer - a yielded voter is an owner conflict for an experiment.
+  _mem="$(grep -m1 '^mem|' "$LAB" 2>/dev/null)"
+  if [ -n "$_mem" ]; then
+    printf '%s\n' "$_mem" | awk -F'|' '{ v = a = "-"; for (i = 3; i <= NF; i++) { if ($i ~ /^voters=/) v = substr($i, 8); if ($i ~ /^active=/) a = substr($i, 8) }
+      printf "bus_kind=%s\nbus_voters=%s\nbus_active=%s\n", $2, v, a }'
+    # Every declared voter must be listed to count the yielded ones; otherwise it is unknown.
+    _vd="$(printf '%s\n' "$_mem" | sed -n 's/.*|voters=\([0-9]*\)|.*/\1/p')"; _vl="$(grep -c '^voter|' "$LAB" 2>/dev/null)"
+    if [ -n "$_vd" ] && [ "$_vd" = "$_vl" ]; then _kv bus_yielded "$(grep -c '^voter|.*|yielded$' "$LAB" 2>/dev/null)"; else _kv bus_yielded readback_unavailable; fi
+  else _kv bus_kind readback_unavailable; fi
+  # ASB itself.
+  _kv asb_version "$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | tr -cd 'A-Za-z0-9_.-' | cut -c1-32)"
+  _kv asb_source "$(sed -n 's/.*"source_commit"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{12\}\).*/\1/p' "$MANIFEST" 2>/dev/null | head -n 1)"
+  _kv asb_payload "$(sed -n 's/.*"payload_sha256"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{12\}\).*/\1/p' "$MANIFEST" 2>/dev/null | head -n 1)"
+  # Engine code hashes; the Evaluator's constitution is named by the Evaluator itself (policy_hash).
+  for f in asb_evolution.sh asb_evolution_exec.sh asb_evolution_exec.policy asb_passport.sh; do
+    _kv "hash_$(printf '%s' "$f" | tr '.' '_')" "$( [ -r "$MODDIR/runtime/$f" ] && _h < "$MODDIR/runtime/$f")"
+  done
+}
+
+_gens() {  # stdin: the collected lines
+  _all="$(cat)"
+  _layout="$(printf '%s\n' "$_all" | grep '^cpu_policy|' | cut -d'|' -f2-5)"
+  _sdk="$(printf '%s\n' "$_all" | sed -n 's/^sdk=//p')"; _fam="$(printf '%s\n' "$_all" | sed -n 's/^rom_family=//p')"
+  _plat="$(printf '%s\n' "$_all" | sed -n 's/^platform=//p')"
+  _fp="$(getprop ro.build.fingerprint 2>/dev/null)"; _kr="$(uname -r 2>/dev/null; uname -v 2>/dev/null)"
+  if [ -n "$_layout" ]; then echo "stack_gen=$(printf '%s|%s|%s|%s' "$_layout" "$_sdk" "$_fam" "$_plat" | _h)"; else echo 'stack_gen=unknown'; fi
+  if [ -n "$_fp" ]; then echo "rom_gen=$(printf '%s' "$_fp" | _h)"; else echo 'rom_gen=unknown'; fi
+  if [ -n "$(printf '%s' "$_kr" | tr -d '[:space:]')" ]; then echo "kernel_gen=$(printf '%s' "$_kr" | _h)"; else echo 'kernel_gen=unknown'; fi
+  # Static capability lines only (no safe_mode, no live bus counts, no ASB hashes).
+  echo "cap_gen=$(printf '%s\n' "$_all" | grep -v -E '^(safe_mode|bus_active|bus_yielded|asb_|hash_)' | _h)"
+}
+
+case "${1:-show}" in
+  show) _c="$(_collect)"; printf '%s\n' "$_c"; printf '%s\n' "$_c" | _gens ;;
+  gen) _collect | _gens ;;
+  *) echo 'usage: asb_passport.sh show|gen' >&2; exit 2 ;;
+esac

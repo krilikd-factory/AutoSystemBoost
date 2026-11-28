@@ -328,6 +328,8 @@ if [ -f "$MODDIR/runtime/asb_smart7.sh" ]; then
 fi
 rm -rf /data/adb/asb/smart7 2>/dev/null
 rm -rf /data/adb/asb/evolution 2>/dev/null
+# Evolution Executor: a request and the owner's account on tmpfs (normally gone after a reboot).
+rm -f /dev/.asb/evo_pin /dev/.asb/evo_pin.t /dev/.asb/evo_lab.txt 2>/dev/null
 rm -rf /data/adb/asb/zygisk_aot /data/adb/asb/zygisk_aot_apps /data/adb/asb/zygisk_aot_count /data/adb/asb/zygisk_aot_launch /data/adb/asb/zygisk_aot_scan /data/adb/asb/zygisk_aot_log /data/adb/asb/zygisk_aot_exclude /data/adb/asb/zygisk_aot.lock 2>/dev/null
 if [ -f "$MODDIR/runtime/asb_zygisk_link.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_link.sh" restore-all >/dev/null 2>&1
