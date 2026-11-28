@@ -195,6 +195,7 @@ public final class BtCodec {
     }
 
     private static String rateText(long bits) {
+        if (bits == R_MAX) return "max";
         if (bits == 0x1) return "44100";
         if (bits == 0x2) return "48000";
         if (bits == 0x4) return "88200";
@@ -723,7 +724,7 @@ public final class BtCodec {
         if (stateFile == null) return;
         java.io.File tmp = new java.io.File(stateFile + ".tmp");
         try (FileOutputStream f = new FileOutputStream(tmp)) {
-            f.write(("state=" + s + "\nwant=" + want + "\nwant_rate=" + rateText(wantRate) + "\nevents=" + (events ? (eventsSeen ? "broadcast" : "broadcast_unverified") : "uptime")
+            f.write(("state=" + s + "\nwant=" + (want == Q_MAX ? "max" : String.valueOf(want)) + "\nwant_rate=" + rateText(wantRate) + "\nevents=" + (events ? (eventsSeen ? "broadcast" : "broadcast_unverified") : "uptime")
                 + (extra.isEmpty() ? "" : "\n" + extra) + "\nts=" + (System.currentTimeMillis() / 1000) + "\n").getBytes("UTF-8"));
             f.getFD().sync();
         } catch (Throwable ignored) { tmp.delete(); return; }
