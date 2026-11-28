@@ -4751,5 +4751,8 @@
   "evox_recorder": "Aufzeichnung",
   "evox_r_thermal_critical": "der Governor meldet eine Wärmegrenze",
   "evox_r_restore_unverified": "Wiederherstellung nicht nachweisbar: Neustart setzt den Bus zurück",
-  "evox_r_crash_in_challenger_window": "der Governor stoppte in einem Herausforderer-Fenster"
+  "evox_r_crash_in_challenger_window": "der Governor stoppte in einem Herausforderer-Fenster",
+  "wl_worker_note": "%1 ist eine WorkManager-Hintergrundaufgabe, keine Android-Komponente, und lässt sich daher nicht einzeln deaktivieren. Android hat sie im gemeinsamen Dienst %2 der App ausgeführt. Dessen Deaktivierung stoppt alle WorkManager-Aufgaben dieser App (Push-Zustellung, Sync, Uploads) bis zum Wiederherstellen. Alternativen: so lassen oder die Hintergrundarbeit der ganzen App in den Akku-Einstellungen von Android einschränken.",
+  "wl_worker_note_nohost": "%1 ist eine WorkManager-Hintergrundaufgabe, keine Android-Komponente, und lässt sich nicht einzeln deaktivieren. Der Aufgabenverlauf von Android zeigt gerade nicht, welcher gemeinsame Dienst sie ausgeführt hat; nutzen Sie die App oder warten Sie, bis die Aufgabe läuft, und aktualisieren Sie dann.",
+  "wl_component_workers": "Hier gesehene WorkManager-Aufgaben: %s"
 }

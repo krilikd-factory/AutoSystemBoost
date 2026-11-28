@@ -4751,5 +4751,8 @@
   "evox_recorder": "Pencatat",
   "evox_r_thermal_critical": "governor melaporkan batas termal",
   "evox_r_restore_unverified": "pemulihan tidak dapat dibuktikan: reboot untuk mengatur ulang bus",
-  "evox_r_crash_in_challenger_window": "governor berhenti di dalam jendela penantang"
+  "evox_r_crash_in_challenger_window": "governor berhenti di dalam jendela penantang",
+  "wl_worker_note": "%1 adalah tugas latar WorkManager, bukan komponen Android, jadi tidak dapat dinonaktifkan sendiri. Android menjalankannya di dalam layanan bersama aplikasi %2. Menonaktifkannya menghentikan semua tugas WorkManager aplikasi ini (pengiriman push, sinkronisasi, unggahan) sampai Pulihkan. Alternatif: biarkan, atau batasi kerja latar seluruh aplikasi di pengaturan baterai Android.",
+  "wl_worker_note_nohost": "%1 adalah tugas latar WorkManager, bukan komponen Android, jadi tidak dapat dinonaktifkan sendiri. Riwayat tugas Android saat ini tidak menunjukkan layanan bersama mana yang menjalankannya; gunakan aplikasi atau tunggu tugas berjalan, lalu muat ulang.",
+  "wl_component_workers": "Tugas WorkManager yang terlihat di sini: %s"
 }

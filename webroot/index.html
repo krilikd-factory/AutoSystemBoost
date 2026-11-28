@@ -18192,7 +18192,7 @@ async function wlManualSet(a) {
 /* Individual Activity/Service components are different from package WAKE_LOCK AppOps.
  * Discovery is on demand from Android's current activity/service records plus ASB's exact
  * restoration ledger. No process/package freeze and no background polling are involved. */
-const _wlService = { tok: 0, busy: false, pkg: '', rows: [], armed: '', armedAt: 0, armTimer: 0, query: '' };
+const _wlService = { tok: 0, busy: false, pkg: '', rows: [], armed: '', armedAt: 0, armTimer: 0, query: '', worker: '', workers: {} };
 function wlServiceArmed(comp) { return !!comp && _wlService.armed === comp && Date.now() - _wlService.armedAt < 5000; }
 function wlServiceEnsure() {
   let m = _el('wlServiceModal');
@@ -18204,6 +18204,7 @@ function wlServiceEnsure() {
     + '<button class="cfg-profile-close" id="wlServiceRefresh" type="button" aria-label="Refresh">↻</button>'
     + '<button class="cfg-profile-close" id="wlServiceX" type="button" aria-label="Close">×</button></div></div>'
     + '<div class="cfg-profile-copy wl-manual-copy" id="wlServiceCopy"></div>'
+    + '<div class="cfg-profile-copy wl-manual-copy wl-worker-note" id="wlServiceWorker" hidden></div>'
     + '<div class="wl-manual-meta" id="wlServiceMeta"></div>'
     + '<input class="cfg-profile-name doze-keep-search" id="wlServiceSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">'
     + '<div class="wl-manual-list" id="wlServiceList"></div>'
@@ -18222,15 +18223,24 @@ function wlServiceEnsure() {
   };
   _el('wlServiceSearch').oninput = function () {
     _wlService.query = this.value.trim().toLowerCase();
-    wlServicePaint({ scan:'ok', selected:_wlService.rows.filter(function (x) { return x.selected; }).length, rows:_wlService.rows });
+    wlServicePaint({ scan:'ok', selected:_wlService.rows.filter(function (x) { return x.selected; }).length, rows:_wlService.rows, workers:_wlService.workers });
   };
   return m;
 }
+/* V66 test30: a WorkManager Worker ("background task OneTimePushReceiveWorker" in a report) is
+ * not an Android component and cannot be disabled on its own; Android's job tags name the
+ * shared component that ran it. worker|pkg/HostClass|WorkerName lines map one to the other, so
+ * searching a Worker's name finds its host - never a fabricated component. */
 function wlServiceParse(out, pkg) {
-  const d = { scan: 'unavailable', selected: 0, rows: [] };
+  const d = { scan: 'unavailable', selected: 0, rows: [], workers: {} };
   String(out || '').split('\n').forEach(function (ln) {
     if (ln.indexOf('scan=') === 0) { d.scan = ln.slice(5); return; }
     if (ln.indexOf('selected=') === 0) { d.selected = Math.max(0, parseInt(ln.slice(9), 10) || 0); return; }
+    const wk = /^worker\|([A-Za-z0-9_.]+\/[A-Za-z0-9_.$]+)\|([A-Za-z0-9_.$-]{1,120})$/.exec(ln);
+    if (wk) {
+      if (wk[1].indexOf(pkg + '/') === 0) (d.workers[wk[1]] = d.workers[wk[1]] || []).indexOf(wk[2]) < 0 && d.workers[wk[1]].push(wk[2]);
+      return;
+    }
     const f = ln.split('|'), legacy = f[0] === 'service';
     const comp = legacy ? (f[1] || '') : (f[2] || '');
     if ((!legacy && f[0] !== 'component') || (legacy ? f.length !== 5 : (f.length !== 6 && f.length !== 8)) || comp.indexOf(pkg + '/') !== 0) return;
@@ -18238,9 +18248,36 @@ function wlServiceParse(out, pkg) {
     const kind = legacy ? 'service' : f[1];
     const origin = !legacy && f.length === 8 ? f[6] : (f[legacy ? 4 : 5] === '1' ? 'running' : 'saved');
     const actionable = legacy || f.length === 6 ? (f[legacy ? 4 : 5] === '1' || f[legacy ? 2 : 3] === '1') : f[7] === '1';
-    d.rows.push({ kind:/^(activity|service|component)$/.test(kind) ? kind : 'component', comp:comp, selected:f[legacy ? 2 : 3] === '1', state:/^(default|enabled|disabled)$/.test(f[legacy ? 3 : 4]) ? f[legacy ? 3 : 4] : 'unknown', running:f[legacy ? 4 : 5] === '1', origin:origin, actionable:actionable || (origin === 'declared' && (kind === 'activity' || kind === 'service')), manual:!actionable && origin === 'declared' });
+    d.rows.push({ kind:/^(activity|service|component)$/.test(kind) ? kind : 'component', comp:comp, workers:[], selected:f[legacy ? 2 : 3] === '1', state:/^(default|enabled|disabled)$/.test(f[legacy ? 3 : 4]) ? f[legacy ? 3 : 4] : 'unknown', running:f[legacy ? 4 : 5] === '1', origin:origin, actionable:actionable || (origin === 'declared' && (kind === 'activity' || kind === 'service')), manual:!actionable && origin === 'declared' });
   });
+  d.rows.forEach(function (a) { a.workers = d.workers[a.comp] || []; });
   return d;
+}
+function wlWorkerShort(w) {
+  const p = String(w || '').split('.');
+  return p[p.length - 1] || String(w || '');
+}
+/* A row matches the search by its component or by a Worker Android ran inside it. */
+function wlServiceMatches(a, q) {
+  if (!q) return true;
+  if (a.comp.toLowerCase().indexOf(q) >= 0) return true;
+  return (a.workers || []).some(function (w) { return w.toLowerCase().indexOf(q) >= 0; });
+}
+/* The note shown when the dialog was opened for a Worker: what it is, which shared host ran it
+ * (from Android's job tags), and what disabling that host would stop. */
+function wlServiceWorkerNote() {
+  const el = _el('wlServiceWorker'); if (!el) return;
+  const w = _wlService.worker;
+  if (!w) { el.hidden = true; el.textContent = ''; return; }
+  const q = w.toLowerCase(); let host = '';
+  Object.keys(_wlService.workers || {}).forEach(function (c) {
+    if (!host && _wlService.workers[c].some(function (x) { return x.toLowerCase() === q || wlWorkerShort(x).toLowerCase() === q; })) host = c;
+  });
+  el.hidden = false;
+  el.textContent = host
+    ? T('wl_worker_note', '%1 is a WorkManager background task, not an Android component, so it cannot be disabled on its own. Android ran it inside the app\'s shared %2. Disabling that stops every WorkManager task of this app (push delivery, sync, uploads) until Restore. Alternatives: leave it, or restrict the whole app\'s background work in Android\'s battery settings.')
+        .replace('%1', w).replace('%2', host.slice(host.indexOf('/') + 1))
+    : T('wl_worker_note_nohost', '%1 is a WorkManager background task, not an Android component, so it cannot be disabled on its own. Android\'s job history does not show which shared service ran it right now; use the app or wait until the task runs, then refresh.').replace('%1', w);
 }
 function wlServiceState(a) {
   if (a.selected && a.state === 'disabled') return T('wl_service_state_disabled', 'Disabled · read-back confirmed');
@@ -18257,7 +18294,12 @@ function wlServiceRow(a) {
   const tx = document.createElement('div'), name = document.createElement('div'), sub = document.createElement('div');
   name.className = 'wl-manual-name'; name.textContent = (a.kind === 'activity' ? T('wl_component_activity', 'Activity') : a.kind === 'service' ? T('wl_component_service', 'Service') : T('wl_component_saved', 'Saved component')) + ' · ' + a.comp.slice(_wlService.pkg.length + 1);
   sub.className = 'wl-manual-sub'; sub.textContent = a.comp + ' · ' + wlServiceState(a);
-  tx.appendChild(name); tx.appendChild(sub); row.appendChild(tx);
+  tx.appendChild(name); tx.appendChild(sub);
+  if (a.workers && a.workers.length) {
+    const ws = a.workers.map(wlWorkerShort), more = ws.length > 4 ? ' +' + (ws.length - 4) : '';
+    tx.appendChild(bfxEl('div', 'wl-manual-sub', T('wl_component_workers', 'WorkManager tasks seen here: %s').replace('%s', ws.slice(0, 4).join(', ') + more)));
+  }
+  row.appendChild(tx);
   const b = document.createElement('button'); b.type = 'button';
   b.className = 'wl-manual-action' + (a.selected ? ' is-restore' : '');
   const armed = !a.selected && wlServiceArmed(a.comp);
@@ -18281,7 +18323,8 @@ function wlServicePaint(d) {
   _wlService.rows = d.rows || [];
   const list = _el('wlServiceList'); list.textContent = '';
   const q = _wlService.query || '';
-  const shown = _wlService.rows.filter(function (a) { return !q || a.comp.toLowerCase().indexOf(q) >= 0; });
+  _wlService.workers = d.workers || _wlService.workers || {};
+  const shown = _wlService.rows.filter(function (a) { return wlServiceMatches(a, q); });
   shown.sort(function (a, b) { return (b.selected - a.selected) || (b.running - a.running) || a.comp.localeCompare(b.comp); });
   if (!_wlService.rows.length) {
     const e = document.createElement('div'); e.className = 'cfg-profile-empty';
@@ -18312,12 +18355,20 @@ async function wlServiceLoad() {
   let r = null;
   try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-list ' + shQuote(pkg) + ' 2>/dev/null'); } catch (e) {}
   if (tok !== _wlService.tok || m.hidden || pkg !== _wlService.pkg) return;
-  wlServicePaint(r && r.errno === 0 ? wlServiceParse(runText(r), pkg) : { scan: 'unavailable', selected: 0, rows: [] });
+  const d = r && r.errno === 0 ? wlServiceParse(runText(r), pkg) : { scan: 'unavailable', selected: 0, rows: [], workers: {} };
+  _wlService.workers = d.workers || {};
+  wlServicePaint(d);
+  wlServiceWorkerNote();
 }
-async function wlServiceOpen(pkg) {
+async function wlServiceOpen(pkg, ctx) {
   if (!dozePkgOk(pkg)) return;
   const m = wlServiceEnsure(); _wlService.pkg = pkg; _wlService.rows = []; _wlService.armed = ''; _wlService.query = '';
-  _el('wlServiceSearch').value = '';
+  _wlService.workers = {};
+  /* Opened from a report's "background task X": search for X; the note says where it runs. */
+  const w = ctx && /^[A-Za-z0-9_.$-]{1,120}$/.test(String(ctx.worker || '')) ? String(ctx.worker) : '';
+  _wlService.worker = w; _wlService.query = w.toLowerCase();
+  _el('wlServiceSearch').value = w;
+  wlServiceWorkerNote();
   m.hidden = false; m.setAttribute('aria-hidden', 'false'); navSyncSoon();
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () { const x = _el('wlServiceX'); if (x && x.focus) x.focus(); });
   await wlServiceLoad();
@@ -21070,7 +21121,10 @@ function logReportRow(k, v, warn) {
   r.appendChild(b);
   return r;
 }
-function logReportPackageRow(k, pkg, value, warn, display) {
+function logReportWorkerCtx(w) {
+  return w && w.kind === 'worker' && w.tag ? { worker: String(w.tag) } : null;
+}
+function logReportPackageRow(k, pkg, value, warn, display, ctx) {
   const labels = dozeKeepLabels([pkg]), appName = labels[pkg] || '';
   if (!dozePkgOk(pkg)) return logReportRow(k, display || appName || pkg, warn);
   const r = document.createElement('div'); r.className = 'lgr-row lgr-package-row';
@@ -21084,7 +21138,7 @@ function logReportPackageRow(k, pkg, value, warn, display) {
   b.textContent = display || appName || pkg;
   b.title = logReportT('lr_open_components', 'Open Activity/Service controls for {pkg}', { pkg:pkg }) + (appName ? ' · ' + pkg : '');
   b.setAttribute('aria-label', b.title);
-  b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); void wlServiceOpen(pkg); };
+  b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); void wlServiceOpen(pkg, ctx || null); };
   box.appendChild(b);
   if (value) {
     const v = document.createElement('span'); v.className = 'lgr-package-meta' + (warn ? ' lgr-warn' : '');
@@ -26064,7 +26118,7 @@ function logReportRender(d) {
     /* fix222: the holder list is capture-wide - naming it "at night" over a 40-minute
        daytime stretch blamed SystemUI's AOD for a night that never happened. */
     if (holder && !shortNight)
-      s.appendChild(logReportPackageRow(T('lr_nd_holder', 'Main holder at night'), holderRow.pkg, '', true, holder));
+      s.appendChild(logReportPackageRow(T('lr_nd_holder', 'Main holder at night'), holderRow.pkg, '', true, holder, logReportWorkerCtx(holderRow)));
     /* fix213 (audit 8.8): the microwake learner's long-term answer to "does my phone
        sleep at night?" - how rarely it stirs and for how long. A calm fact, not an
        alarm, so it sits among the rows, not in the advice. */
@@ -26351,9 +26405,9 @@ function logReportRender(d) {
     const s = logReportSec(T('lr_sec_wake', '⏰ What kept the phone awake')); s.id = 'lgr-wake';
     if (d.wl.length) {
       d.wl.forEach(function (w) {
-        s.appendChild(logReportPackageRow(w.pkg, w.pkg, logReportDurSec(w.sec)));
         /* fix246: the same app caught by the power-manager samples says WHAT it held. */
         const lv = d.wlive.filter(function (x) { return x.pkg === w.pkg && x.kind && x.kind !== 'lock'; })[0];
+        s.appendChild(logReportPackageRow(w.pkg, w.pkg, logReportDurSec(w.sec), undefined, undefined, logReportWorkerCtx(lv)));
         if (lv)
           s.appendChild(logReportNote(logReportT('lr_wl_live_note', '↳ {what} - in {pct}% of screen-off checks', {
             what: logReportHolderWhat(lv), pct: String(lv.pct) }), lv.pct >= 30));
@@ -26375,7 +26429,7 @@ function logReportRender(d) {
       const label = w.pkg ? (w.pkg + ' · ' + what) : what;
       const liveValue = logReportT('lr_wlive_fmt', 'held in {pct}% of checks · longest {dur}', {
         pct: String(w.pct), dur: logReportDur(w.min) });
-      s.appendChild(w.pkg ? logReportPackageRow(w.pkg, w.pkg, what + ' · ' + liveValue, w.pct >= 30 && (+w.min || 0) >= 1)
+      s.appendChild(w.pkg ? logReportPackageRow(w.pkg, w.pkg, what + ' · ' + liveValue, w.pct >= 30 && (+w.min || 0) >= 1, undefined, logReportWorkerCtx(w))
         : logReportRow(label, liveValue, w.pct >= 30 && (+w.min || 0) >= 1));
       liveShown++;
     });
