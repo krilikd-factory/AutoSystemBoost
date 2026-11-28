@@ -5,6 +5,42 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test30, fourth round (not built yet) - Evolution Engine stages 3.6 and 4: field A/A and a manual bounded A/B/A
+
+Status: WAITING_FOR_FIELD_VALIDATION. Host regression only; nothing below is a phone result.
+
+- **Review of stage 3.5 first.** Three bypasses found and closed, each with its own test
+  (`t_evolution_review36_runtime`): an empty ROM/kernel source hashed as a complete identity; a
+  deleted head mark hid a cut-off journal; out-of-range pair statistics were judged as numbers.
+  A day-old lab summary is now `stale_evidence` for a positive verdict.
+- **The owner runs experiments, the Executor only asks.** The Smart lab (the governor) is the
+  single owner of the screen-off memory bus. `runtime/asb_evolution_exec.sh` writes one request
+  line to `/dev/.asb/evo_pin` (tmpfs) and pokes the governor through its existing control socket
+  (`asb evo-check`); the lab checks the request itself (knob, next existing arm only, unchanged
+  champion, Safe mode, voters, expiry, issued after this governor started), pauses its own trial
+  of that knob, runs the windows through its own blocks and bus writes, reads each challenger
+  write back, stops on early harm by itself (+30 % once or +15 % twice), and proves the restore
+  from its next write. A restart or reboot never resumes a challenger.
+- **Field A/A and A/B/A.** A/A (champion against itself, six windows fixed in advance) must
+  pass on the current generation before an A/B/A (A·B·A·B·A·B·A); a predeclared holdout
+  (a·b·a·b·a) runs only after the selection is eligible and never takes part in it. Charge
+  counter and SOC are kept as separate measures (no correction factor); disagreement,
+  incomparable windows, missing read-back or old windows limit only a positive verdict.
+- **Safety Gate, registry, receipts.** Fail closed on an unknown owner, identity, capability,
+  policy, thermal cap, yielded voter (owner conflict), budget (one per kind per day) or restore
+  state; promotion needs the holdout's id and the owner's adoption; champions are keyed to
+  device stack + ASB payload + ROM/kernel + capability generation + knob + context; rejected,
+  inconclusive and rolled-back runs stay in history, journal and registry. A crash inside a
+  challenger window without a reboot is `restore_unverified`, never success.
+- **Capability Passport** (`runtime/asb_passport.sh`): the real stack, `not_exposed` /
+  `not_runtime-discoverable` where evidence is missing, opaque generations.
+- **Canary (stage 5)** locked: no executor for it in this build. **Stage 6** is a sanitized
+  developer packet only.
+- **WebUI:** Settings section «МЕНЮ»/MENU; Save/Open/Reset are one «Конфиги»/Configs menu with
+  the same handlers; «Движок Эволюции»/Evolution Engine (inline atom, its own accent token) sits
+  left of the Infirmary and opens an evidence-first page whose controls follow the Gate.
+- Field steps: `docs/evolution-field-protocol.md`.
+
 ## V66-test30, third build - Evolution Engine, stage 3.5: correctness and evidence integrity
 
 Built again as V66-test30 at the owner's request; told apart from the two earlier test30 builds
