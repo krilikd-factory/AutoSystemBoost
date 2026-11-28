@@ -10875,7 +10875,53 @@ t_bt_ldac_quality_runtime() (
   grep -q 'setBluetoothServiceManager' "$j" && grep -q 'ensureServiceManager();' "$j" || fail 'app_process never gets the Bluetooth binder, so the adapter stays null on Android 13+'
   grep -q '"no_adapter" + (adapterWhy' "$j" || fail 'a missing adapter does not say why'
   grep -qF 'grep -q asb_btcodec "/proc/$_bt_p/cmdline"' "$ROOT/service.sh" || fail 'the 5-minute pass starts a shell and reads the config even while the helper runs'
-  grep -qF 'events ? 1800000 : (activeCodec() != null ? 120000 : 300000)' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'the helper polls too often'
+  # V66 test30: the steady cadence is unchanged (30 min only once broadcasts are proven to
+  # arrive; otherwise 2 min with a headset, 5 min without, uptime only); a registration that is
+  # accepted but never delivers no longer leaves a post-boot connection unchecked for 30 min.
+  grep -qF 'events && eventsSeen ? 1800000 : (activeCodec() != null ? 120000 : 300000)' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'the helper polls too often'
+  grep -qF 'eventsSeen = true; followups = 3; schedule(1200);' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'a received broadcast does not prove delivery or start the bounded follow-ups'
+  # The real helper in a JVM over android.* stubs: the delays its Handler is given.
+  if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
+    J="$T/j"; mkdir -p "$J/src/android/bluetooth" "$J/src/android/content" "$J/src/android/os" "$J/src/asb"
+    printf 'package android.bluetooth; public final class BluetoothAdapter { public static BluetoothAdapter getDefaultAdapter() { return null; } public boolean getProfileProxy(android.content.Context c, BluetoothProfile.ServiceListener l, int p) { return false; } }\n' > "$J/src/android/bluetooth/BluetoothAdapter.java"
+    printf 'package android.bluetooth; public final class BluetoothDevice {}\n' > "$J/src/android/bluetooth/BluetoothDevice.java"
+    printf 'package android.bluetooth; public interface BluetoothProfile { int A2DP = 2; interface ServiceListener { void onServiceConnected(int p, BluetoothProfile x); void onServiceDisconnected(int p); } }\n' > "$J/src/android/bluetooth/BluetoothProfile.java"
+    printf 'package android.content; public abstract class BroadcastReceiver { public abstract void onReceive(Context c, Intent i); }\n' > "$J/src/android/content/BroadcastReceiver.java"
+    printf 'package android.content; public abstract class Context { public abstract Intent registerReceiver(BroadcastReceiver r, IntentFilter f, String p, android.os.Handler h); }\n' > "$J/src/android/content/Context.java"
+    printf 'package android.content; public class Intent {}\n' > "$J/src/android/content/Intent.java"
+    printf 'package android.content; public class IntentFilter { public void addAction(String a) {} }\n' > "$J/src/android/content/IntentFilter.java"
+    printf 'package android.os; public class Handler { public static java.util.List<Long> delays = new java.util.ArrayList<Long>(); public Handler(Looper l) {} public final boolean postDelayed(Runnable r, long d) { delays.add(d); return true; } public final void removeCallbacksAndMessages(Object t) {} }\n' > "$J/src/android/os/Handler.java"
+    printf 'package android.os; public final class Looper { public static void prepareMainLooper() {} public static Looper getMainLooper() { return null; } public static void loop() {} }\n' > "$J/src/android/os/Looper.java"
+    printf 'package android.os; public final class SystemClock { public static long uptimeMillis() { return 0; } }\n' > "$J/src/android/os/SystemClock.java"
+    cat > "$J/src/asb/Cadence.java" <<'X'
+package asb;
+import java.lang.reflect.*;
+public final class Cadence {
+    static Field f(String n) throws Exception { Field x = BtCodec.class.getDeclaredField(n); x.setAccessible(true); return x; }
+    static long tick() throws Exception {
+        android.os.Handler.delays.clear();
+        Method t = BtCodec.class.getDeclaredMethod("tick"); t.setAccessible(true); t.invoke(null);
+        return android.os.Handler.delays.get(android.os.Handler.delays.size() - 1);
+    }
+    public static void main(String[] a) throws Exception {
+        f("handler").set(null, new android.os.Handler(null));
+        f("events").setBoolean(null, true);
+        StringBuilder o = new StringBuilder();
+        o.append(tick());                                  // registered, nothing received yet, no headset
+        f("eventsSeen").setBoolean(null, true); f("followups").setInt(null, 3);   // what onReceive sets
+        for (int i = 0; i < 4; i++) o.append(' ').append(tick());
+        f("events").setBoolean(null, false); o.append(' ').append(tick());       // no broadcasts at all
+        System.out.println(o);
+    }
+}
+X
+    if javac --release 8 -nowarn -d "$J/c" $(find "$J/src" -name '*.java') "$ROOT/src/btcodec/asb/BtCodec.java" 2>"$J/err"; then
+      got="$(java -cp "$J/c" asb.Cadence 2>/dev/null)"
+      [ "$got" = '300000 5000 15000 45000 1800000 300000' ] || fail "watcher cadence: $got"
+    else
+      cat "$J/err" >&2; fail 'BtCodec.java does not compile'
+    fi
+  fi
   grep -q 'bt_ldac_rate=auto' "$ROOT/config/governor.conf" || fail 'rate default missing'
   grep -q '^bt_ldac_rate|' "$ROOT/config/key_ownership.tsv" || fail 'rate ownership missing'
   grep -q 'bt_ldac_(quality|rate)=' "$ROOT/service.sh" || fail 'boot does not start the helper for a fixed rate'
