@@ -3232,6 +3232,22 @@ if [ -r "$MODDIR/runtime/asb_evolution.sh" ]; then
     P "  Evolution check      : unavailable"
   fi
 fi
+# Evolution Executor (V66 test30, stage 4): the manual A/B/A workflow's state, read from its
+# own status (no new collector). Information only: no PASS or FAIL - a missing field run is not
+# a fault, and nothing here is a measured saving.
+if [ -r "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
+  _evx="$(MODDIR="$MODDIR" ASB_EXEC_WAIT_S=0 sh "$MODDIR/runtime/asb_evolution_exec.sh" export 2>/dev/null)"
+  if [ -n "$_evx" ]; then
+    P "  Evolution executor   : $(printf '%s\n' "$_evx" | awk -F= '$1 ~ /^x_(state|reason|mode|knob|champion|gen_complete|aa_state|sel_state|holdout_state|restore_state|restore_src|promo_state|canary|owner|bus_kind|policy)$/ { printf "%s=%s ", substr($1, 3), $2 }')"
+    printf '%s\n' "$_evx" | awk -F'|' '$1 == "ctl" && $3 == "0" && ($2 == "start_aa" || $2 == "start_aba") { printf "    %s blocked: %s\n", $2, $4 }
+      $1 == "debt" { printf "    evidence debt %s: %s of %s\n", $2, $3, $4 }
+      $1 == "hist" { n++; last = sprintf("    last run: %s %s (%s, %s pair(s), restore %s)", $4, $5, $6, $7, $10) } END { if (n) print last }' \
+      | while IFS= read -r _evl; do P "$_evl"; done
+    NOTE "evolution executor: experiments run only after an explicit user action, one knob (screen-off memory bus) through its owner; field A/A, holdout and restore proof come from the phone, not from this report"
+  else
+    P "  Evolution executor   : unavailable"
+  fi
+fi
 P "  optional forks       : $(_rget fork_budget_hour /dev/.asb/state 2>/dev/null) this hour (budget 240), $(_rget fork_budget_skips /dev/.asb/state 2>/dev/null) skipped (budget or camera), $(_rget fork_budget_total /dev/.asb/state 2>/dev/null) since start · top-app answers with only a keyboard: $(_rget probe_topapp_keyboard_only /dev/.asb/state 2>/dev/null)"
 _scg="$(_rget smart_cold_guard /dev/.asb/state 2>/dev/null)"
 [ "$_scg" = 1 ] && NOTE "cold battery under 40 %: Smart holds the CPU peaks down until it warms up or charges (smart_cold_guard=$(cfg smart_cold_guard))"
