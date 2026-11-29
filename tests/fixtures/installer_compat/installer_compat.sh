@@ -15,8 +15,13 @@
 set -u
 # Run by tests/asb_system.sh (t_installer_compat_runtime); ROOT is the module tree.
 ROOT="${ASB_INSTALLER_COMPAT_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)}"
-SH="${ASB_TEST_SHELL:-busybox ash}"
-case "$SH" in "busybox ash") command -v busybox >/dev/null 2>&1 || SH="sh" ;; esac
+# Target shells only: Android's busybox ash, or mksh (Android's /system/bin/sh).
+SH="${ASB_TEST_SHELL:-}"
+if [ -z "$SH" ]; then
+  if command -v busybox >/dev/null 2>&1; then SH="busybox ash"
+  elif command -v mksh >/dev/null 2>&1; then SH="mksh"
+  else echo "SKIP installer_compat: neither busybox nor mksh available"; exit 0; fi
+fi
 if [ "$(id -u)" = 0 ]; then
   echo "SKIP installer_compat: refuses to run as root (stubs must be the only way to /mnt)"
   exit 0
@@ -49,6 +54,15 @@ cat > "$STAGE/common/install.sh" <<'EOF'
 echo "provider=${ASB_PROVIDER:-unset} mirrors=${ASB_MIRRORS_OWNED:-false}" > "$MODPATH/.install_sh_reached"
 [ "${ASB_T_ABORT_IN_INSTALL:-0}" = 1 ] && abort "fixture abort after unpack"
 EOF
+# The template's mirror roots are absolute (/mnt for KernelSU, /sbin or /debug_ramdisk for
+# Magisk). A GitHub runner can write /mnt (it is the temporary disk), so the staged copy points
+# them into the sandbox; nothing else in functions.sh is changed.
+mkdir -p "$W/rootfs/mnt" "$W/rootfs/debug_ramdisk"
+sed -i -e "s|MAGISKTMP=\"/mnt\"|MAGISKTMP=\"$W/rootfs/mnt\"|" \
+       -e "s|\[ -d /sbin \] && MAGISKTMP=/sbin \|\| MAGISKTMP=/debug_ramdisk|MAGISKTMP=\"$W/rootfs/debug_ramdisk\"|" \
+       "$STAGE/common/functions.sh"
+grep -q "MAGISKTMP=\"$W/rootfs/mnt\"" "$STAGE/common/functions.sh" && grep -q "MAGISKTMP=\"$W/rootfs/debug_ramdisk\"" "$STAGE/common/functions.sh" \
+  || { echo "FAIL fixture: mirror roots not redirected into the sandbox"; exit 1; }
 ( cd "$STAGE" && zip -qr -X "$W/asb.zip" . ) || { echo "FAIL zip"; exit 1; }
 mkdir -p "$W/nested/AutoSystemBoost-main" && cp -R "$STAGE/." "$W/nested/AutoSystemBoost-main/"
 ( cd "$W/nested" && zip -qr -X "$W/asb-nested.zip" AutoSystemBoost-main )
@@ -133,6 +147,11 @@ run_case() {
   C="$W/case-$_n"; rm -rf "$C"; mkdir -p "$C/data/adb/modules" "$C/dev" "$C/host"
   : > "$C/calls"
   {
+    # Shell functions win over busybox applets ("prefer applets" builds ignore PATH) and over
+    # PATH, so no real mount/umount/chcon/chown/setfattr can run whatever busybox this is.
+    for _c in mount umount chcon chown setfattr; do
+      printf '%s() { echo "%s $*" >> "$ASB_T_CALLS"; return 0; }\n' "$_c" "$_c"
+    done
     case "$_mode" in
       # installer.sh derives BOOTMODE from a running zygote, which a host does not have.
       real-kagami) echo 'BOOTMODE=true'; echo ". \"$ASB_YUKISU_INSTALLER\""; cat "$W/model_installer.sh" | sed -n '/^set_perm()/,/^}/p;/^set_perm_recursive()/,/^}/p;/^mount_partitions()/p;/^api_level_arch_detect()/p;/^boot_actions()/p;/^recovery_actions()/p;/^check_managed_features()/p' ;;
@@ -146,7 +165,7 @@ run_case() {
     esac
   } > "$C/wrapper.sh"
   ( cd "$C" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$C" ASB_T_CALLS="$C/calls" ASB_T_HOSTROOT="$C/host" \
-      OUTFD=1 ZIPFILE="$_zip" "$@" $SH "$C/wrapper.sh" > "$C/out" 2>"$C/err" )
+      ASH_STANDALONE=1 OUTFD=1 ZIPFILE="$_zip" "$@" $SH "$C/wrapper.sh" > "$C/out" 2>"$C/err" )
   echo $? > "$C/rc"
 }
 rc() { cat "$W/case-$1/rc"; }
@@ -161,7 +180,7 @@ installed() { [ "$(rc "$1")" = 0 ] && [ -f "$(mp "$1")/.install_sh_reached" ] &&
 # I-04 / native: YukiSU 10785, Kagami built-in metainstall
 run_case I04 kagami "$W/asb.zip" $YUKI
 if installed I04 && ! out_has I04 "Please install KernelSU" && grep -q 'provider=yukisu mirrors=false' "$(mp I04)/.install_sh_reached"; then ok "I-04 YukiSU 10785 installs (native Kagami path)"; else bad "I-04" "$(tail -3 "$W/case-I04/out") rc=$(rc I04)"; fi
-calls_has I04 '^(mount|umount) ' && bad "I-04 mounts" "$(grep -E '^(mount|umount)' "$W/case-I04/calls" | head -2)" || ok "I-04 no mount/umount/remount on YukiSU (global /mnt untouched)"
+{ calls_has I04 '^(mount|umount) ' || [ -n "$(ls -A "$W/rootfs/mnt")" ]; } && bad "I-04 mounts" "$(grep -E '^(mount|umount)' "$W/case-I04/calls" | head -2)" || ok "I-04 no mount/umount/remount on YukiSU (global /mnt untouched)"
 [ -f "$(mp I04)/.ksu_hot_install" ] && bad "I-04 hot install" "requested" || ok "I-04 no hot-install request"
 # NoMount metainstall path
 run_case NM nomount "$W/asb.zip" $YUKI
@@ -172,7 +191,7 @@ if installed NM && out_has NM "- Using NoMount metainstall" && out_has NM "- Ins
 run_case I05 kagami "$W/asb.zip" $YUKI API=notanumber
 # api_level_arch_detect resets API, so take the capability away inside the wrapper instead.
 sed -i 's|^NVBASE=|api_level_arch_detect() { API=36x; ABI=arm64-v8a; ARCH=arm64; IS64BIT=true; }\nNVBASE=|' "$W/case-I05/wrapper.sh"
-( cd "$W/case-I05" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-I05" ASB_T_CALLS="$W/case-I05/calls" ASB_T_HOSTROOT="$W/case-I05/host" OUTFD=1 ZIPFILE="$W/asb.zip" $YUKI $SH "$W/case-I05/wrapper.sh" > "$W/case-I05/out" 2>&1; echo $? > "$W/case-I05/rc" )
+( cd "$W/case-I05" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-I05" ASB_T_CALLS="$W/case-I05/calls" ASB_T_HOSTROOT="$W/case-I05/host" ASH_STANDALONE=1 OUTFD=1 ZIPFILE="$W/asb.zip" $YUKI $SH "$W/case-I05/wrapper.sh" > "$W/case-I05/out" 2>&1; echo $? > "$W/case-I05/rc" )
 if [ "$(rc I05)" != 0 ] && out_has I05 "ASB installer compatibility check failed:" && out_has I05 "missing or invalid capability: API is not a plain number" \
    && out_has I05 "No provider settings were changed." && ! out_has I05 "Please install KernelSU"; then ok "I-05 missing capability -> specific fail-closed refusal"; else bad "I-05" "$(tail -4 "$W/case-I05/out")"; fi
 # I-06 module-compat off (no YUKISU_MODULE_COMPAT) is I-04; I-07 compat on with an override value
@@ -181,9 +200,17 @@ if installed I07 && out_has I07 "module_compat=on" && out_has I07 "provider=yuki
 ok "I-06 module-compat off: same as I-04 (no compat required)"
 # I-01 / I-02 KernelSU(-Next) supported code: legacy behaviour incl. the template mirrors
 run_case I01 plain "$W/asb.zip" KSU=true KSU_VER=v1.0.5 KSU_VER_CODE=12797
-# (the ro remount at cleanup needs /mnt/mirror, which an unprivileged host cannot create)
-if installed I01 && grep -q 'provider=kernelsu-compatible mirrors=true' "$(mp I01)/.install_sh_reached" && calls_has I01 '^mount -o rw,remount /mnt$'; then ok "I-01/I-02 KernelSU-compatible >= 11184 installs, legacy mirror setup kept"; else bad "I-01" "$(tail -3 "$W/case-I01/out") rc=$(rc I01)"; fi
-grep -E '^umount ' "$W/case-I01/calls" | grep -vq '^umount -l /mnt/mirror/' && bad "I-01 umount scope" "$(grep '^umount' "$W/case-I01/calls" | head -2)" || ok "I-01 cleanup unmounts only ASB's own /mnt/mirror entries"
+M="$W/rootfs/mnt"
+why() {  # first unmet condition of a successful KernelSU-compatible install with template mirrors
+  installed "$1" || { echo "not installed: rc=$(rc "$1") $(tail -2 "$W/case-$1/out" | tr '\n' ' ')"; return; }
+  grep -q "provider=$2 mirrors=true" "$(mp "$1")/.install_sh_reached" || { echo "marker: $(cat "$(mp "$1")/.install_sh_reached")"; return; }
+  calls_has "$1" "^mount -o rw,remount $3\$" || { echo "no rw remount of $3: $(head -3 "$W/case-$1/calls" | tr '\n' ' ')"; return; }
+  calls_has "$1" "^mount -o ro,remount $3\$" || { echo "no ro remount of $3 at cleanup"; return; }
+  [ ! -e "$3/mirror" ] || { echo "mirror dir left behind"; return; }
+}
+_w="$(why I01 kernelsu-compatible "$M")"
+[ -z "$_w" ] && ok "I-01/I-02 KernelSU-compatible >= 11184 installs, legacy mirror setup and cleanup kept" || bad "I-01" "$_w"
+grep -E '^umount ' "$W/case-I01/calls" | grep -vq "^umount -l $M/mirror/" && bad "I-01 umount scope" "$(grep '^umount' "$W/case-I01/calls" | head -2)" || ok "I-01 cleanup unmounts only ASB's own mirror entries"
 # I-03 legacy KSU below the minimum
 run_case I03 plain "$W/asb.zip" KSU=true KSU_VER=v0.6.5 KSU_VER_CODE=11100
 [ "$(rc I03)" != 0 ] && out_has I03 "Please install KernelSU v0.6.6+!" && ok "I-03 legacy KernelSU < 11184 refused with the legacy message" || bad "I-03" "rc=$(rc I03)"
@@ -193,7 +220,7 @@ run_case I09 plain "$W/asb.zip" KSU=true KSU_VER=v1.9.0 KSU_VER_CODE=10785
 # I-08 unknown KSU-compatible provider with a supported code but an incomplete contract
 run_case I08 plain "$W/asb.zip" KSU=true KSU_VER=v3 KSU_VER_CODE=40000
 sed -i 's|^NVBASE=|ui_print() { echo "$1"; }; unset -f set_perm_recursive 2>/dev/null\nNVBASE=|' "$W/case-I08/wrapper.sh"
-( cd "$W/case-I08" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-I08" ASB_T_CALLS="$W/case-I08/calls" ASB_T_HOSTROOT="$W/case-I08/host" OUTFD=1 ZIPFILE="$W/asb.zip" KSU=true KSU_VER=v3 KSU_VER_CODE=40000 $SH "$W/case-I08/wrapper.sh" > "$W/case-I08/out" 2>&1; echo $? > "$W/case-I08/rc" )
+( cd "$W/case-I08" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-I08" ASB_T_CALLS="$W/case-I08/calls" ASB_T_HOSTROOT="$W/case-I08/host" ASH_STANDALONE=1 OUTFD=1 ZIPFILE="$W/asb.zip" KSU=true KSU_VER=v3 KSU_VER_CODE=40000 $SH "$W/case-I08/wrapper.sh" > "$W/case-I08/out" 2>&1; echo $? > "$W/case-I08/rc" )
 if [ "$(rc I08)" != 0 ] && out_has I08 "root provider: KernelSU-compatible" && out_has I08 "installer command set_perm_recursive is missing" && ! out_has I08 "YukiSU"; then ok "I-08 unknown provider decided by contract only, not labelled YukiSU"; else bad "I-08" "$(tail -4 "$W/case-I08/out")"; fi
 # I-10 / I-11 / I-12 malformed version codes (YukiSU and KernelSU-compatible)
 _mal_fail=0
@@ -206,10 +233,11 @@ run_case MAL2 plain "$W/asb.zip" KSU=true KSU_VER_CODE=
 [ "$(rc MAL2)" != 0 ] && out_has MAL2 "KSU_VER_CODE is not a plain number" && ok "I-10 legacy path: empty code no longer passes silently" || bad "I-10 legacy" "rc=$(rc MAL2)"
 # I-13 Magisk path: KSU unset, YukiSU logic idle
 run_case I13 plain "$W/asb.zip" MAGISK_VER=27.0 MAGISK_VER_CODE=27000 ASB_T_MAGISK_PATH=/debug_ramdisk YUKISU=1
-if installed I13 && grep -q 'provider=none mirrors=true' "$(mp I13)/.install_sh_reached"; then ok "I-13 Magisk path unchanged (provider none, template mirrors)"; else bad "I-13" "$(tail -3 "$W/case-I13/out") rc=$(rc I13)"; fi
+if installed I13 && grep -q 'provider=none mirrors=true' "$(mp I13)/.install_sh_reached" && ! calls_has I13 'remount' && [ ! -e "$W/rootfs/debug_ramdisk/mirror" ]; then ok "I-13 Magisk path unchanged (provider none, template mirrors, no remount)"; else bad "I-13" "rc=$(rc I13) $(cat "$(mp I13)/.install_sh_reached" 2>/dev/null) $(head -2 "$W/case-I13/calls" | tr '\n' ' ')"; fi
 # I-14 APatch path (APATCH=true, KSU unset): normalised after the check as before
 run_case I14 plain "$W/asb.zip" APATCH=true
-if installed I14 && grep -q 'provider=none mirrors=true' "$(mp I14)/.install_sh_reached"; then ok "I-14 APatch path unchanged"; else bad "I-14" "$(tail -3 "$W/case-I14/out") rc=$(rc I14)"; fi
+_w="$(why I14 none "$M")"
+[ -z "$_w" ] && ok "I-14 APatch path unchanged (KSU=true after the check, template mirrors)" || bad "I-14" "$_w"
 # I-15 recovery: uninstall-only policy kept
 run_case I15 plain "$W/asb.zip" BOOTMODE=false
 if [ "$(rc I15)" = 0 ] && out_has I15 "- Only uninstall is supported in recovery" && [ -f "$W/case-I15/data/adb/modules/AutoSystemBoost/remove" ]; then ok "I-15 recovery keeps the uninstall-only policy"; else bad "I-15" "$(tail -3 "$W/case-I15/out") rc=$(rc I15)"; fi
@@ -232,11 +260,11 @@ _o="$($SH "$W/i16/run.sh" 2>&1)"; _after="$(cd "$W/i16" && find . | LC_ALL=C sor
 # update over an existing ASB
 run_case UPD kagami "$W/asb.zip" $YUKI
 mkdir -p "$W/case-UPD/data/adb/modules/AutoSystemBoost"; echo "id=AutoSystemBoost" > "$W/case-UPD/data/adb/modules/AutoSystemBoost/module.prop"; echo old > "$W/case-UPD/data/adb/modules/AutoSystemBoost/service.sh"
-( cd "$W/case-UPD" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-UPD" ASB_T_CALLS="$W/case-UPD/calls" ASB_T_HOSTROOT="$W/case-UPD/host" OUTFD=1 ZIPFILE="$W/asb.zip" $YUKI $SH "$W/case-UPD/wrapper.sh" > "$W/case-UPD/out" 2>&1; echo $? > "$W/case-UPD/rc" )
+( cd "$W/case-UPD" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-UPD" ASB_T_CALLS="$W/case-UPD/calls" ASB_T_HOSTROOT="$W/case-UPD/host" ASH_STANDALONE=1 OUTFD=1 ZIPFILE="$W/asb.zip" $YUKI $SH "$W/case-UPD/wrapper.sh" > "$W/case-UPD/out" 2>&1; echo $? > "$W/case-UPD/rc" )
 if installed UPD && [ "$(cat "$W/case-UPD/data/adb/modules/AutoSystemBoost/service.sh")" = old ]; then ok "update: staged in modules_update, running copy untouched until reboot"; else bad "update" "rc=$(rc UPD)"; fi
 # repeat install: second run replaces the staged copy with an identical tree
 _l1="$(cd "$(mp UPD)" && find . -type f | LC_ALL=C sort | cksum)"
-( cd "$W/case-UPD" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-UPD" ASB_T_CALLS="$W/case-UPD/calls" ASB_T_HOSTROOT="$W/case-UPD/host" OUTFD=1 ZIPFILE="$W/asb.zip" $YUKI $SH "$W/case-UPD/wrapper.sh" > "$W/case-UPD/out2" 2>&1; echo $? > "$W/case-UPD/rc" )
+( cd "$W/case-UPD" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-UPD" ASB_T_CALLS="$W/case-UPD/calls" ASB_T_HOSTROOT="$W/case-UPD/host" ASH_STANDALONE=1 OUTFD=1 ZIPFILE="$W/asb.zip" $YUKI $SH "$W/case-UPD/wrapper.sh" > "$W/case-UPD/out2" 2>&1; echo $? > "$W/case-UPD/rc" )
 _l2="$(cd "$(mp UPD)" && find . -type f | LC_ALL=C sort | cksum)"
 [ "$(rc UPD)" = 0 ] && [ "$_l1" = "$_l2" ] && ok "repeat install: identical staged tree" || bad "repeat install" "$_l1 vs $_l2"
 # abort after unpacking: MODPATH and TMPDIR removed, nothing unmounted on YukiSU
@@ -245,8 +273,9 @@ if [ "$(rc ABT)" != 0 ] && [ ! -d "$(mp ABT)" ] && [ ! -d "$W/case-ABT/dev/tmp" 
 # early abort: the guard refuses before any unpack; legacy umount_mirrors no longer sweeps /*
 run_case EAB kagami "$W/asb.zip" KSU=true YUKISU=1 KSU_VER_CODE=bad
 if [ "$(rc EAB)" != 0 ] && [ ! -f "$(mp EAB)/service.sh" ] && ! calls_has EAB '^umount'; then ok "early refusal: nothing unpacked, nothing unmounted"; else bad "early refusal" "$(head -3 "$W/case-EAB/calls")"; fi
-_u="$W/um.sh"; { sed -n '/^umount_mirrors() {/,/^}/p' "$ROOT/common/functions.sh"; echo 'KSU=false; ORIGDIR=; umount_mirrors; echo done'; } > "$_u"
-( cd "$W" && env -i PATH="$W/stub:/usr/bin:/bin" ASB_T_CALLS="$W/um.calls" $SH "$_u" >/dev/null 2>&1 ); [ ! -s "$W/um.calls" ] && ok "umount_mirrors with empty ORIGDIR and no owned mirrors does nothing" || bad "umount_mirrors empty" "$(head -2 "$W/um.calls")"
+_u="$W/um.sh"; { for _c in mount umount rm; do printf '%s() { echo "%s $*" >> "$ASB_T_CALLS"; return 0; }\n' "$_c" "$_c"; done
+  sed -n '/^umount_mirrors() {/,/^}/p' "$ROOT/common/functions.sh"; echo 'KSU=true; ORIGDIR=; umount_mirrors; echo done'; } > "$_u"
+( cd "$W" && env -i PATH="$W/stub:/usr/bin:/bin" ASH_STANDALONE=1 ASB_T_CALLS="$W/um.calls" $SH "$_u" >/dev/null 2>&1 ); [ ! -s "$W/um.calls" ] && ok "umount_mirrors with empty ORIGDIR and no owned mirrors does nothing" || bad "umount_mirrors empty" "$(head -2 "$W/um.calls")"
 # containing-folder ZIP: the installer itself refuses it, no partial module
 run_case NEST kagami "$W/asb-nested.zip" $YUKI
 [ "$(rc NEST)" != 0 ] && out_has NEST "Unable to extract zip file" && [ ! -d "$(mp NEST)" ] && ok "containing-folder ZIP refused, no partial module" || bad "nested zip" "rc=$(rc NEST)"
