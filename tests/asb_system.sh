@@ -11380,6 +11380,16 @@ print('PASS workflow external action references are full commit IDs')
 PY
 )
 
+t_installer_compat_runtime() (
+# Root provider / installer contract (docs/yukisu-compatibility.md): ASB's real customize.sh and
+# common/functions.sh under a model of the KernelSU-lineage install_module (native Kagami and
+# NoMount metainstall paths), with mount/umount/chcon stubs. YukiSU 10785 must install; legacy
+# KernelSU, Magisk, APatch and recovery behaviour must stay; malformed input must be refused.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+sh "$ROOT/tests/fixtures/installer_compat/installer_compat.sh"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
