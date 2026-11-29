@@ -6692,6 +6692,11 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color:
   }
   html:root[data-asb-glass="1"] .evo-pg-tile, html:root[data-asb-glass="1"] .evo-pg-chip, html:root[data-asb-glass="1"] .evo-pg-btn { background: var(--evolution-base) !important; }
 }
+/* A WebView without backdrop-filter would show raw translucency over the page: dense surfaces. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html:root[data-asb-glass="1"] .evo-pg-sec, html:root[data-asb-glass="1"] .evo-pg-hero, html:root[data-asb-glass="1"] .evo-pg-pre,
+  html:root[data-asb-glass="1"] #cfgActionsRow .cfg-backup.cfg-evolution-btn { background: var(--evolution-base) !important; }
+}
 @media (forced-colors: active) {
   .evo-pg-sec, .evo-pg-hero, .evo-pg-tile, .evo-pg-chip, .evo-pg-btn, .evo-pg-pre {
     background: Canvas !important; color: CanvasText !important; border-color: ButtonBorder !important;
