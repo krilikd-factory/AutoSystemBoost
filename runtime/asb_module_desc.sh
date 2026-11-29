@@ -17,13 +17,21 @@ asb_md_zstate() {
     printf 'not_installed\n'
   elif [ -e "$ASB_MD_ZDIR/disable" ]; then
     printf 'safe\n'
-  elif [ -s "$ASB_MD_RUN/state.arm64-v8a.tsv" ] || [ -s "$ASB_MD_RUN/state.armeabi-v7a.tsv" ]; then
-    printf 'connected\n'
-  elif [ ! -s "$ASB_MD_ZDIR/packages.list" ] && [ "$(asb_md_cfg zygisk_launch)" != 1 ] && [ "$(asb_md_cfg zygisk_ledger)" != 1 ]; then
-    printf 'idle\n'
   else
-    printf 'waiting\n'
+    _amd_l="$(asb_md_link)"
+    case "$_amd_l" in
+      connected|confirmed|waiting|idle|quiet|stale|rejected|degraded|safe) printf '%s\n' "$_amd_l" ;;
+      off) printf 'off\n' ;;
+      *) printf 'unknown\n' ;;
+    esac
   fi
+}
+
+asb_md_link() {
+  [ -f "$ASB_MD_MODDIR/runtime/asb_zygisk.sh" ] || { printf 'unknown\n'; return 0; }
+  ASB_ZYGISK_MODDIR="$ASB_MD_MODDIR" ASB_ZYGISK_DIR="$ASB_MD_ZDIR" ASB_ZYGISK_RUN_DIR="$ASB_MD_RUN" \
+    sh "$ASB_MD_MODDIR/runtime/asb_zygisk.sh" link-status 2>/dev/null \
+    | awk -F '\t' '$1 == "D" && $2 == "zygisk_observer" && $3 == "link_state" { v = $4 } END { print (v ~ /^[a-z]+$/ ? v : "unknown") }'
 }
 
 asb_md_zygisk() {
@@ -33,8 +41,14 @@ asb_md_zygisk() {
     not_installed) printf '[Zygisk 🧩 not installed ⛔]' ;;
     safe) printf '[Zygisk 🧩 safe mode 🛟]' ;;
     connected) printf '[Zygisk 🧩 connected ✅]' ;;
+    confirmed) printf '[Zygisk 🧩 channel confirmed ✅]' ;;
+    quiet) printf '[Zygisk 🧩 confirmed · quiet 💤]' ;;
     idle) printf '[Zygisk 🧩 idle 💤]' ;;
-    *) printf '[Zygisk 🧩 waiting ⏳]' ;;
+    waiting) printf '[Zygisk 🧩 waiting ⏳]' ;;
+    rejected) printf '[Zygisk 🧩 companion rejected events ⚠️]' ;;
+    degraded) printf '[Zygisk 🧩 degraded ⚠️]' ;;
+    stale) printf '[Zygisk 🧩 no fresh evidence ⏳]' ;;
+    *) printf '[Zygisk 🧩 status unknown ❔]' ;;
   esac
 }
 

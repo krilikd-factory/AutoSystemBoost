@@ -263,8 +263,16 @@ if [ -f "$_ZY_S" ] || [ -f "$_ZY_L" ]; then
       add("memory_kb", U["memory_kb"])
       add("ledger_top_screen_off", U["ledger_top_screen_off"])
       add("ledger_restart_loops", U["ledger_restart_loops"])
+      # V66 test32: refused-frame reasons and sender authentication are latest snapshots of a
+      # fixed vocabulary; anything outside it is reported as unknown, never passed through.
+      rr=U["invalid_reasons"]
+      if (rr !~ /^(none|not_reported|[a-z_]+=[0-9]+(,[a-z_]+=[0-9]+)*)$/ || length(rr) > 600) rr="unknown"
+      add("invalid_reasons", rr)
+      rc=U["invalid_reasons_consistent"]; if (rc !~ /^(yes|no|not_reported)$/) rc="unknown"; add("invalid_reasons_consistent", rc)
+      ac=U["auth_by_credentials"]; if (ac !~ /^([0-9]+|not_reported)$/) ac="unknown"; add("auth_by_credentials", ac)
+      ap=U["auth_by_peercred"]; if (ap !~ /^([0-9]+|not_reported)$/) ap="unknown"; add("auth_by_peercred", ap)
       reset=0; launch_reset=0
-      nd=split("events_total spawn_events launch_events launch_accepted launch_vetoed launch_unavailable launch_throttled launch_screen_off launch_long launch_short launch_class_fallback denylist_spawns policy_hints hints_accepted hints_vetoed hints_screen_off ledger_events events_dropped_total ipc_cpu_ms ipc_wakeups", keys, " ")
+      nd=split("events_total spawn_events launch_events launch_accepted launch_vetoed launch_unavailable launch_throttled launch_screen_off launch_long launch_short launch_class_fallback denylist_spawns policy_hints hints_accepted hints_vetoed hints_screen_off ledger_events events_dropped_total events_dropped_invalid ipc_cpu_ms ipc_wakeups", keys, " ")
       # A decreasing cold-start outcome proves a restart/reset of the whole launch
       # counter family. The total and the other outcomes can look monotonic by chance:
       # an unchanged 10 -> 10 beside accepted 8 -> 9 and unavailable 2 -> 1 is not a

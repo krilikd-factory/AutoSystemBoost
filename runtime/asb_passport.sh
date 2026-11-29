@@ -93,6 +93,13 @@ _collect() {
   _kv zygisk_runtime "$(_zrv runtime_state)"
   _kv root_stack "$(_zrv root_stack)"
   _kv zygisk_registry_schema "$(_zrv registry_schema)"
+  _kv zygisk_coexistence "$(_zrv coexistence_class)"
+  _kv zygisk_builtin_payload "$(_zrv builtin_payload_state)"
+  # V66 test32: the live link verdict from the same read-only collector as the WebUI, Actions and
+  # asbdiag. It is a state of this moment, so cap_gen below leaves it out.
+  _zl="$( [ -f "$MODDIR/runtime/asb_zygisk.sh" ] && ASB_ZYGISK_MODDIR="$MODDIR" ASB_ZYGISK_DATA="$ADB" ASB_ZYGISK_PROC="$PROC" \
+    sh "$MODDIR/runtime/asb_zygisk.sh" link-status 2>/dev/null | awk -F '\t' '$1 == "D" && $2 == "zygisk_observer" && $3 == "link_state" { v = $4 } END { if (v ~ /^[a-z]+$/) print v }')"
+  _kv zygisk_link "$_zl"
   _kv safe_mode "$([ -e "$DEVA/safe_mode" ] && echo 1 || echo 0)"
   # The memory bus the Smart lab owns (its own summary): kind, voters, any yielded to another
   # writer - a yielded voter is an owner conflict for an experiment.
@@ -123,8 +130,8 @@ _gens() {  # stdin: the collected lines
   if [ -n "$_layout" ]; then echo "stack_gen=$(printf '%s|%s|%s|%s' "$_layout" "$_sdk" "$_fam" "$_plat" | _h)"; else echo 'stack_gen=unknown'; fi
   if [ -n "$_fp" ]; then echo "rom_gen=$(printf '%s' "$_fp" | _h)"; else echo 'rom_gen=unknown'; fi
   if [ -n "$(printf '%s' "$_kr" | tr -d '[:space:]')" ]; then echo "kernel_gen=$(printf '%s' "$_kr" | _h)"; else echo 'kernel_gen=unknown'; fi
-  # Static capability lines only (no safe_mode, no live bus counts, no ASB hashes).
-  echo "cap_gen=$(printf '%s\n' "$_all" | grep -v -E '^(safe_mode|bus_active|bus_yielded|asb_|hash_)' | _h)"
+  # Static capability lines only (no safe_mode, no live bus counts, no link verdict, no ASB hashes).
+  echo "cap_gen=$(printf '%s\n' "$_all" | grep -v -E '^(safe_mode|bus_active|bus_yielded|zygisk_link|asb_|hash_)' | _h)"
 }
 
 case "${1:-show}" in
