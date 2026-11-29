@@ -2,66 +2,57 @@
 # Read-only observer diagnostics. Requires _emit, _read, MODDIR, PROC and DATA from the collector.
 # Missing state is not proof that Zygisk or an application facility is unsupported.
 
-# Provider identity comes only from installed module metadata. IDs are not sufficient:
-# zygisksu has been shared by Zygisk Next, NeoZygisk and NyaZygisk, while rezygisk is
-# shared by ReZygisk-derived builds. No process maps, account data or secrets are read.
+# Provider identity comes from the shared registry (asb_zygisk_providers.sh, V66 test31), the
+# same result the parking decision, the Passport and asbdiag use. IDs are not sufficient:
+# zygisksu is shared by Zygisk Next, NeoZygisk and NyaZygisk, rezygisk by ReZygisk-derived builds.
+# No process maps, account data or secrets are read.
 _asb_zygisk_provider_info() {
-  _zp_root="${ASB_ZYGISK_MODULES_DIR:-$DATA/modules}"
-  _zp_total=0; _zp_enabled=0; _zp_scanned=0
-  _zp_provider=unknown; _zp_version=unknown; _zp_install_state=not_detected
-  _zp_installed=''; _zp_enabled_list=''; _zp_conflict=none; _zp_evidence='none'
-  for _zp_dir in "$_zp_root"/*; do
-    [ -d "$_zp_dir" ] || continue
-    [ "$_zp_scanned" -lt 64 ] || { _zp_conflict='scan limit reached; provider ambiguous'; break; }
-    _zp_scanned=$((_zp_scanned + 1))
-    _zp_prop="$_zp_dir/module.prop"
-    [ -r "$_zp_prop" ] || continue
-    _zp_name="$(sed -n 's/^name=//p' "$_zp_prop" 2>/dev/null | head -n 1 | tr -d '\r')"
-    _zp_norm="$(printf '%s' "$_zp_name" | tr 'A-Z' 'a-z' | tr -d ' _-')"
-    case "$_zp_norm" in
-      nyazygisk) _zp_kind=NyaZygisk ;;
-      neozygisk) _zp_kind=NeoZygisk ;;
-      brezygisk) _zp_kind=BreZygisk ;;
-      rezygisk) _zp_kind=ReZygisk ;;
-      zygisknext) _zp_kind='Zygisk Next' ;;
-      *) continue ;;
-    esac
-    _zp_ver="$(sed -n 's/^version=//p' "$_zp_prop" 2>/dev/null | head -n 1 | tr -d '\r')"
-    [ -n "$_zp_ver" ] || _zp_ver=unknown
-    if [ -e "$_zp_dir/remove" ]; then _zp_state=pending_removal
-    elif [ -e "$_zp_dir/disable" ]; then _zp_state=disabled
-    else _zp_state=enabled; fi
-    _zp_total=$((_zp_total + 1))
-    _zp_installed="${_zp_installed}${_zp_installed:+, }$_zp_kind ($_zp_state)"
-    _zp_evidence="${_zp_dir}/module.prop (name/version) plus disable/remove markers"
-    if [ "$_zp_state" = enabled ]; then
-      _zp_enabled=$((_zp_enabled + 1))
-      _zp_one="$_zp_kind"; _zp_one_ver="$_zp_ver"
-      _zp_enabled_list="${_zp_enabled_list}${_zp_enabled_list:+, }$_zp_kind"
-    else
-      _zp_inactive="$_zp_kind"; _zp_inactive_ver="$_zp_ver"; _zp_inactive_state="$_zp_state"
-    fi
-  done
-  if [ "$_zp_enabled" -eq 1 ]; then
-    _zp_provider="$_zp_one"; _zp_version="$_zp_one_ver"; _zp_install_state=enabled
-  elif [ "$_zp_enabled" -gt 1 ]; then
-    _zp_provider=conflict; _zp_version=unknown; _zp_install_state=multiple_enabled
-    _zp_conflict="multiple enabled providers: $_zp_enabled_list"
-  elif [ "$_zp_total" -eq 1 ]; then
-    _zp_provider="$_zp_inactive"; _zp_version="$_zp_inactive_ver"; _zp_install_state="$_zp_inactive_state"
-  elif [ "$_zp_total" -gt 1 ]; then
-    _zp_provider=unknown; _zp_version=unknown; _zp_install_state=multiple_inactive
-    _zp_conflict='no enabled provider; installed metadata is ambiguous'
+  _zp_out="$(ASB_ZP_MODULES="${ASB_ZYGISK_MODULES_DIR:-$DATA/modules}" ASB_ZP_ADB="${ASB_ZYGISK_ADB_DIR:-$DATA}" MODDIR="$MODDIR" \
+    sh "${ASB_ZP_REGISTRY:-$MODDIR/runtime/asb_zygisk_providers.sh}" show 2>/dev/null || true)"
+  # A missing registry is an unknown provider, never a crash of the whole collector.
+  [ -n "$_zp_out" ] || _zp_out="$(printf 'provider_kind=unknown\nprovider_family=unknown\ninstall_state=unknown\nparking_reason=registry_missing\n')"
+  _zr() { printf '%s\n' "$_zp_out" | sed -n "s/^$1=//p" | head -n 1; }
+  _zp_disp() { case "$1" in nyazygisk) echo NyaZygisk ;; neozygisk) echo NeoZygisk ;; zygisk_next) echo 'Zygisk Next' ;; rezygisk) echo ReZygisk ;;
+    brezygisk) echo BreZygisk ;; onyxzygisk) echo OnyxZygisk ;; yukizygisk) echo YukiZygisk ;; *) echo unknown ;; esac; }
+  _zp_kind="$(_zr provider_kind)"; _zp_install="$(_zr install_state)"; _zp_enabled="$(_zr enabled_providers)"
+  _zp_installed="$(printf '%s\n' "$_zp_out" | awk -F'|' '$1 == "provider" { n = $2; s = $4
+      if (n == "nyazygisk") n = "NyaZygisk"; else if (n == "neozygisk") n = "NeoZygisk"; else if (n == "zygisk_next") n = "Zygisk Next"
+      else if (n == "rezygisk") n = "ReZygisk"; else if (n == "brezygisk") n = "BreZygisk"; else if (n == "onyxzygisk") n = "OnyxZygisk"
+      else if (n == "yukizygisk") n = "YukiZygisk"; else if (n == "ambiguous") n = "unidentified " $3; else n = "unidentified"
+      if (s == "pending_remove") s = "pending_removal"
+      out = out (out ? ", " : "") n " (" s ")" } END { print out }')"
+  _zp_provider="$(_zp_disp "$_zp_kind")"; _zp_version="$(_zr provider_version)"; _zp_conflict=none
+  case "$_zp_install" in
+    present) _zp_state=enabled ;;
+    ambiguous) _zp_state=multiple_enabled; _zp_provider=conflict; _zp_version=unknown; _zp_conflict="$(_zr parking_reason)" ;;
+    absent) _zp_state=not_detected ;;
+    pending_remove) _zp_state=pending_removal ;;
+    disabled) _zp_state=disabled ;;
+    *) _zp_state=unknown; _zp_conflict="$(_zr parking_reason)" ;;
+  esac
+  [ "$_zp_kind" = magisk_builtin ] && _zp_provider='Magisk Zygisk'
+  # No enabled provider: a single installed but inactive one is still named, with its state.
+  if [ "${_zp_enabled:-0}" = 0 ] && [ "$_zp_provider" = unknown ]; then
+    _zp_one="$(printf '%s\n' "$_zp_out" | awk -F'|' '$1 == "provider" && $4 != "enabled" { n++; k = $2; v = $5; s = $4 } END { if (n == 1) print k "|" v "|" s }')"
+    if [ -n "$_zp_one" ]; then
+      _zp_provider="$(_zp_disp "${_zp_one%%|*}")"; _zp_rest="${_zp_one#*|}"; _zp_version="${_zp_rest%%|*}"
+      case "${_zp_rest#*|}" in pending_remove) _zp_state=pending_removal ;; *) _zp_state=disabled ;; esac
+    elif [ "$(printf '%s\n' "$_zp_out" | grep -c '^provider|')" -gt 1 ]; then _zp_state=multiple_inactive; _zp_conflict='no enabled provider; installed metadata is ambiguous'; fi
   fi
   _emit zygisk_provider provider "$_zp_provider"
-  _emit zygisk_provider version "$_zp_version"
-  _emit zygisk_provider install_state "$_zp_install_state"
+  _emit zygisk_provider version "${_zp_version:-unknown}"
+  _emit zygisk_provider install_state "$_zp_state"
   _emit zygisk_provider installed_providers "${_zp_installed:-none}"
-  _emit zygisk_provider enabled_count "$_zp_enabled"
+  _emit zygisk_provider enabled_count "${_zp_enabled:-0}"
   _emit zygisk_provider runtime_state 'not runtime-discoverable from module metadata alone'
   _emit zygisk_provider active_evidence 'not exposed by this read-only collector'
   _emit zygisk_provider conflict "$_zp_conflict"
-  _emit zygisk_provider evidence "$_zp_evidence"
+  _emit zygisk_provider evidence "$(_zr evidence) ($(_zr confidence))"
+  _emit zygisk_provider provider_kind "${_zp_kind:-unknown}"
+  _emit zygisk_provider provider_family "$(_zr provider_family)"
+  _emit zygisk_provider root_stack "$(_zr root_stack)"
+  _emit zygisk_provider registry_schema "$(_zr registry_schema)"
+  _emit zygisk_provider parking_decision "$(_zr parking_decision) ($(_zr parking_reason))"
   if [ -d "$MODDIR/zygisk" ]; then _emit zygisk_provider asb_libraries active
   elif [ -d "$MODDIR/zygisk.off" ]; then _emit zygisk_provider asb_libraries parked
   else _emit zygisk_provider asb_libraries none

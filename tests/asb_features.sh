@@ -4725,8 +4725,8 @@ H="$ROOT/runtime/asb_zygisk_info.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 fail() { echo "FAIL Zygisk provider dev63: $*" >&2; exit 1; }
 sh -n "$H" || fail 'syntax'
-DATA="$T/data"; MODDIR="$T/mod"; PROC="$T/proc"
-export DATA MODDIR PROC
+DATA="$T/data"; MODDIR="$T/mod"; PROC="$T/proc"; ASB_ZP_REGISTRY="$ROOT/runtime/asb_zygisk_providers.sh"
+export DATA MODDIR PROC ASB_ZP_REGISTRY
 _emit() { printf 'D\t%s\t%s\t%s\n' "$1" "$2" "$3"; }
 _read() { [ -r "$1" ] && cat "$1" 2>/dev/null; }
 . "$H"
