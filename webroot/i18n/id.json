@@ -4885,5 +4885,18 @@
   "evox_r_owner_restore_pending": "pemilik masih memulihkan mode awal",
   "evox_r_owner_build_unknown": "build governor tidak diketahui: semua putusan ditahan",
   "evox_r_owner_build_invalid": "identitas build governor tidak valid: semua putusan ditahan",
-  "evox_r_no_owner_readback_review": "hanya diperiksa ulang: tanpa tinjauan baca-balik pemilik"
+  "evox_r_no_owner_readback_review": "hanya diperiksa ulang: tanpa tinjauan baca-balik pemilik",
+  "bt_l_nodevice": "Tidak ada perangkat LDAC/LHDC aktif",
+  "bt_l_conflict": "Diubah di luar ASB",
+  "bt_l_conflict_d": "ASB berhenti menerapkan ulang",
+  "bt_l_unsupported": "Tidak didukung koneksi ini",
+  "bt_l_notexposed": "Tidak diekspos oleh sistem",
+  "bt_d_none": "tidak ada",
+  "bt_d_best": "Kandidat terbaik",
+  "bt_d_failed": "Tidak bertahan",
+  "bt_d_untested": "Belum dicoba",
+  "bt_d_policy": "Urutan cadangan",
+  "bt_d_rate_first": "pertahankan laju tertinggi, turunkan kualitas dulu",
+  "bt_d_joint": "Pasangan yang didukung",
+  "bt_d_joint_ne": "tidak diekspos sistem: pasangan hanya diketahui setelah dicoba"
 }

@@ -4885,5 +4885,18 @@
   "evox_r_owner_restore_pending": "der Eigentümer stellt den Ausgangsmodus noch wieder her",
   "evox_r_owner_build_unknown": "der Governor-Build ist unbekannt: jedes Urteil wird zurückgehalten",
   "evox_r_owner_build_invalid": "die Build-Kennung des Governors ist ungültig: jedes Urteil wird zurückgehalten",
-  "evox_r_no_owner_readback_review": "nur nachgeprüft: keine Rücklese-Prüfung durch den Eigentümer"
+  "evox_r_no_owner_readback_review": "nur nachgeprüft: keine Rücklese-Prüfung durch den Eigentümer",
+  "bt_l_nodevice": "Kein aktives LDAC/LHDC-Gerät",
+  "bt_l_conflict": "Außerhalb von ASB geändert",
+  "bt_l_conflict_d": "ASB wendet nicht erneut an",
+  "bt_l_unsupported": "Von dieser Verbindung nicht unterstützt",
+  "bt_l_notexposed": "Vom System nicht offengelegt",
+  "bt_d_none": "keine",
+  "bt_d_best": "Bester Kandidat",
+  "bt_d_failed": "Nicht gehalten",
+  "bt_d_untested": "Nicht versucht",
+  "bt_d_policy": "Ausweichreihenfolge",
+  "bt_d_rate_first": "höchste Abtastrate halten, zuerst die Qualität senken",
+  "bt_d_joint": "Unterstützte Paare",
+  "bt_d_joint_ne": "vom System nicht offengelegt: ein Paar ist erst nach dem Versuch bekannt"
 }

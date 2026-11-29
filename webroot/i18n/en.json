@@ -4778,5 +4778,18 @@
   "evox_r_owner_restore_pending": "the owner is still restoring the champion",
   "evox_r_owner_build_unknown": "the governor build is unknown: every verdict is held",
   "evox_r_owner_build_invalid": "the governor build identity is invalid: every verdict is held",
-  "evox_r_no_owner_readback_review": "re-checked only: no owner readback review"
+  "evox_r_no_owner_readback_review": "re-checked only: no owner readback review",
+  "bt_l_nodevice": "No active LDAC/LHDC device",
+  "bt_l_conflict": "Changed outside ASB",
+  "bt_l_conflict_d": "ASB stopped re-applying",
+  "bt_l_unsupported": "Not supported by this link",
+  "bt_l_notexposed": "Not exposed by the system",
+  "bt_d_none": "none",
+  "bt_d_best": "Best candidate",
+  "bt_d_failed": "Did not hold",
+  "bt_d_untested": "Not tried",
+  "bt_d_policy": "Fallback order",
+  "bt_d_rate_first": "keep the highest rate, lower the quality first",
+  "bt_d_joint": "Supported pairs",
+  "bt_d_joint_ne": "not exposed by the system: each pair is only known once tried"
 }

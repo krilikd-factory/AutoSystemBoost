@@ -2498,6 +2498,10 @@ if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != a
     failed) V "codec preference read back as targeted: $_btax" full "$_bto" eq ;;
     *) V "codec preference read back (${_bto:-no attempt yet}, grade ${_btg:-none}: not a verdict)" full "" has ;;
   esac
+  # V66 test30r: the pairs as facts (quality and rate go to the stack as one config): the
+  # best candidate, what did not hold, what a fallback left untried. Information, not a verdict.
+  _btpb="$(printf '%s\n' "$_bts" | sed -n 's/^live_pair_best=//p' | head -n 1)"
+  [ -z "$_btpb" ] || echo "  [INFO] codec pairs (quality@rate): best $_btpb, kept $(printf '%s\n' "$_bts" | sed -n 's/^live_pair_final=//p' | head -n 1), did not hold $(printf '%s\n' "$_bts" | sed -n 's/^live_pairs_failed=//p' | head -n 1), not tried $(printf '%s\n' "$_bts" | sed -n 's/^live_pairs_untested=//p' | head -n 1), fallback $(printf '%s\n' "$_bts" | sed -n 's/^live_fallback_policy=//p' | head -n 1), supported pairs $(printf '%s\n' "$_bts" | sed -n 's/^live_joint_caps=//p' | head -n 1)"
 fi
 _rs_c="$(cfg audio_resampler)"
 _rs_live="$(gp ro.audio.resampler.psd.stopband)/$(gp ro.audio.resampler.psd.halflength)"
