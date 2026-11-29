@@ -578,72 +578,254 @@ node "$T/m.js" "$T/m.html" "${ASB_UI_SHOTS:-}" || fail 'menu layer, opacity or c
 echo 'PASS webui configs menu: above the Settings page, opaque in solid/glass dark/light, real clicks on Save/Open/Reset reach their handlers (browser fixture, not ColorOS WebView)'
 )
 
+# V66 test32: the REAL index.html in Chromium, served over HTTP so i18n/*.json load, with the
+# root bridge (window.ksu) replaced by a fixture. Nothing else is stubbed: the renderers, CSS,
+# translations and event handlers under test are the product's own. Host Chromium, not ColorOS
+# WebView. ASB_UI_WEBROOT points a run at another tree (the baseline proof).
+_ui_realpage_js() {
+  cat <<'JS'
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+exports.open = async function (webroot, o) {
+  o = o || {};
+  const srv = http.createServer((q, r) => {
+    const f = path.join(webroot, decodeURIComponent(q.url.split('?')[0]));
+    if (f.indexOf(webroot) !== 0) { r.statusCode = 403; r.end(); return; }
+    fs.readFile(f, (e, d) => { if (e) { r.statusCode = 404; r.end(); return; } r.setHeader('content-type', /\.html$/.test(f) ? 'text/html' : /\.json$/.test(f) ? 'application/json' : 'application/octet-stream'); r.end(d); });
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: o.width || 360, height: o.height || 800 }, reducedMotion: o.motion || 'no-preference', forcedColors: o.forced || 'none' });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(String(e)));
+  await p.addInitScript(lang => {
+    try { localStorage.setItem('asb_lang', lang); } catch (e) {}
+    window.__cmds = []; window.__bt = ''; window.__btDefer = false; window.__btq = [];
+    window.ksu = { toast() {}, exec(cmd, opt, cb) {
+      window.__cmds.push(cmd);
+      const done = (e, out) => setTimeout(() => { if (window[cb]) window[cb](e, out, ''); }, 2);
+      if (/asb_bt_codec\.sh status/.test(cmd)) {
+        if (window.__btDefer) { window.__btq.push(done); return; }
+        return window.__bt === 'ERR' ? done(1, '') : done(0, window.__bt || '');
+      }
+      done(0, '');
+    } };
+  }, o.lang || 'en');
+  await p.goto('http://127.0.0.1:' + srv.address().port + '/index.html');
+  await p.waitForFunction(() => typeof cfgShowGroup === 'function' && typeof I18N === 'object');
+  await p.waitForTimeout(900);
+  return { b, p, errs, close: async () => { await b.close(); srv.close(); } };
+};
+/* Words of at least 4 letters split over two lines, inside el (a mid-word break). */
+exports.brokenWords = function (el) {
+  const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const re = /[\p{L}\p{N}]{4,}/gu; let m;
+    while ((m = re.exec(n.nodeValue))) {
+      const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+      const tops = new Set([...r.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top)));
+      if (tops.size > 1) out.push(m[0]);
+    }
+  }
+  return out;
+};
+JS
+}
+
 t_webui_bt_live_panel_runtime() (
-# V66 test31 (owner: the LDAC/LHDC state was one grey line of codes). The REAL panel functions
-# and CSS in Chromium over the owner's V66-test30 session (LHDC, rate 192000 held, quality High
-# asked, ABR kept): a "partly applied" badge, tiles with 192 kHz / ABR and each axis' verdict,
-# the asked High shown apart; full, failed and no-attempt states; no overflow at 320-400 px,
-# hostile values inert. Browser fixture, not ColorOS WebView.
+# V66 test32 (owner screenshot: the LDAC/LHDC status of both cards squeezed into three ~32 px
+# tiles next to the select, words torn apart, "?" and two identical heavy panels). The REAL
+# page: Settings -> Audio renders both codec cards with cfgRenderRow() and the real select.
+#  - one status read for both cards on entry; one trailing read for a request during a read;
+#    an older answer never overwrites a newer snapshot;
+#  - the state is a full-width line under the control row, never columns inside .cfg-main;
+#    the select stays visible, unobstructed and opens on a real click without toggling the
+#    description; no overflow, no clipped text, no mid-word breaks at 320/360/384/400 px,
+#    RU/EN/AR, dark/light x solid/glass, 100/115/130 % zoom;
+#  - every state from real fields: loading, no attempt, no codec, malformed, Auto, the field
+#    session (High 900 -> ABR, 192 kHz held, session), full, failed, already active, reconnect,
+#    unchecked, explicit pending, error without/with previous data, helper missing, hostile
+#    values inert; human values in the main line, no machine codes.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-H="$ROOT/webroot/index.html"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
 fail() { echo "FAIL webui bt live panel: $*" >&2; exit 1; }
 command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui bt live panel: no node/playwright'; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-python3 - "$H" "$ROOT/webroot/i18n/ru.json" > "$T/p.html" <<'PY'
-import json, re, sys
-h = open(sys.argv[1], encoding='utf-8').read(); ru = json.load(open(sys.argv[2], encoding='utf-8'))
-css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
-parts = [h[h.index('const BT_Q_LDAC = '):h.index('function btCodecLiveLine(main) {')]]
-js = 'const L = %s; let LANG = "en"; const T = (k, d) => LANG === "ru" && k in L ? L[k] : d; let _btCodecLive = null;\n' % json.dumps(ru) + parts[0]
-print('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><style>%s</style></head><body style="margin:0;padding:8px">'
-      '<div class="cfg-row"><div class="cfg-main" id="main"><div class="cfg-bt-live" id="p"></div></div></div><script>%s</script></body></html>' % (css, js))
-PY
-cat > "$T/p.js" <<'JS'
-const { chromium } = require('playwright');
-const field = { policy: 'maximum_supported', live_outcome: 'retained_lower', live_grade: 'partial', live_codec: 'LHDC_V5/19',
-  live_r_candidate: '192000', live_r_readback: '192000', live_r_verdict: 'applied', live_q_candidate: '32775', live_q_readback: '32777',
-  live_q_verdict: 'kept_current', live_retained: 'session' };
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/bt.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3], SHOTS = process.argv[4] || '';
+const F = { version: '2', want: 'max', want_rate: 'max', policy: 'maximum_supported', helper: '1', watch: '1', live_state: 'retained_lower', live_outcome: 'retained_lower',
+  live_grade: 'partial', live_codec: 'LHDC_V5/19', live_r_requested: 'max', live_r_candidate: '192000', live_r_readback: '192000', live_r_verdict: 'applied', live_r_candidate_match: '1',
+  live_q_requested: 'max', live_q_candidate: '32775', live_q_readback: '32777', live_q_verdict: 'kept_current', live_q_candidate_match: '0', live_retained: 'session', live_ts: '1764400000' };
+const kv = (o, drop) => Object.keys(o).filter(k => !(drop || []).includes(k)).map(k => k + '=' + o[k]).join('\n');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+async function enter(p) {
+  await p.evaluate(async () => { openConfigPage(); await new Promise(r => setTimeout(r, 400)); cfgShowGroup('audio'); await new Promise(r => setTimeout(r, 300)); });
+}
+const state = p => p.evaluate(() => [...document.querySelectorAll('.cfg-bt-live')].map(e => ({ axis: e.getAttribute('data-axis'), st: e.getAttribute('data-state'), txt: e.textContent, html: e.innerHTML })));
+const reads = p => p.evaluate(() => __cmds.filter(c => /asb_bt_codec\.sh status/.test(c)).length);
+async function load(p, o, drop) { await p.evaluate(v => { window.__bt = v; return btCodecLiveLoad(0); }, typeof o === 'string' ? o : kv(o, drop)); await p.waitForTimeout(60); return state(p); }
 (async () => {
-  const b = await chromium.launch(); let bad = 0;
-  const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
-  for (const w of [320, 360, 384, 400]) for (const theme of ['dark', 'light']) for (const lang of ['en', 'ru']) {
-    const p = await b.newPage({ viewport: { width: w, height: 400 } });
-    await p.goto('file://' + process.argv[2]);
-    const r = await p.evaluate(([f, t, l]) => {
-      if (t === 'light') document.documentElement.setAttribute('data-asb-theme', 'light');
-      LANG = l; _btCodecLive = f; const el = document.getElementById('p'); btCodecLiveFill(el);
-      const over = [...el.querySelectorAll('*')].some(e => e.scrollWidth > e.clientWidth + 1) || el.scrollWidth > el.clientWidth + 1;
-      return { txt: el.textContent, badge: (el.querySelector('.bt-live-badge') || {}).className, ax: [...el.querySelectorAll('.bt-live-ax')].map(e => e.className), over };
-    }, [field, theme, lang]);
-    const tag = w + '/' + theme + '/' + lang;
-    chk(r.badge === 'bt-live-badge partial', tag + ' badge ' + r.badge);
-    chk(/192 (kHz|кГц)/.test(r.txt) && r.txt.indexOf('ABR') >= 0 && r.txt.indexOf('High 900') >= 0 && r.txt.indexOf('LHDC V5') >= 0, tag + ' values: ' + r.txt);
-    chk(r.ax.join() === 'bt-live-ax ok,bt-live-ax warn', tag + ' axis tones: ' + r.ax.join());
-    chk(!/32777|32775|retained_lower|kept_current|LHDC_V5\/19/.test(r.txt), tag + ' raw codes shown: ' + r.txt);
-    chk(!r.over, tag + ' overflow');
-    if (lang === 'ru') chk(r.txt.indexOf('применено частично') >= 0 && r.txt.indexOf('оставлено как было') >= 0, tag + ' Russian labels: ' + r.txt);
-    if (process.argv[3] && w === 360 && lang === 'ru') await p.screenshot({ path: process.argv[3] + '/btlive_' + theme + '.png' });
-    await p.close();
+  /* ---------- Russian: lifecycle, meaning, layout ---------- */
+  const s = await rp.open(WEB, { lang: 'ru', width: 360 }); const p = s.p;
+  await p.evaluate(() => { window.__btDefer = true; });
+  await enter(p);
+  let st = await state(p);
+  chk(st.length === 2 && st.every(x => x.st === 'loading'), 'both cards are not in the loading state before the read returns: ' + JSON.stringify(st.map(x => x.st)));
+  chk(st.every(x => /Читаем состояние кодека/.test(x.txt) && x.txt.indexOf('?') < 0), 'loading text: ' + st.map(x => x.txt).join(' | '));
+  chk(await reads(p) === 1, 'two cards made ' + await reads(p) + ' status reads');
+  // A request while the read is out: one trailing read, not a queue.
+  await p.evaluate(() => { btCodecLiveLoad(0); btCodecLiveLoad(0); btCodecLiveLoad(0); });
+  chk(await reads(p) === 1, 'parallel requests started more reads');
+  await p.evaluate(f => { window.__bt = f; window.__btq.shift()(0, f); }, kv(F)); await p.waitForTimeout(80);
+  chk(await reads(p) === 2, 'no single trailing read: ' + await reads(p));
+  await p.evaluate(f => { window.__btDefer = false; while (window.__btq.length) window.__btq.shift()(0, f); }, kv(F)); await p.waitForTimeout(80);
+  chk(await reads(p) === 2, 'the trailing read repeated');
+  // Repaints of the same entry do not read again.
+  await p.evaluate(() => { cfgRender(); cfgRender(); }); await p.waitForTimeout(60);
+  chk(await reads(p) === 2, 'a repaint read the status again');
+  // One frozen snapshot for both cards; an older answer is dropped.
+  chk(await p.evaluate(() => typeof _btLive !== 'undefined' && Object.isFrozen(_btLive.snap)), 'no frozen shared snapshot');
+  chk(await p.evaluate(() => { if (typeof btLiveApply !== 'function') return false; const before = _btLive.snap; const ok = btLiveApply(_btLive.applied - 1, true, 'version=2\npolicy=manual\nhelper=1'); return !ok && _btLive.snap === before; }), 'an older answer overwrote the newer snapshot');
+  st = await state(p);
+  const q = st.find(x => x.axis === 'quality') || Object.assign({}, st[0], { axis: 'card 1' }), r = st.find(x => x.axis === 'rate') || Object.assign({}, st[1], { axis: 'card 2' });
+  chk(/^Применено частично/.test(q.txt) && /сейчас ABR/.test(q.txt) && /вместо High 900/.test(q.txt), 'quality line: ' + q.txt);
+  chk(/^192 кГц применено/.test(r.txt), 'rate line: ' + r.txt);
+  chk(!/частично/.test(r.txt) && !/Применено полностью/.test(q.txt + r.txt), 'the rate card claims the whole request or the quality card a full success');
+  for (const x of st) chk(!/32775|32777|retained_lower|kept_current|LHDC_V5|\/19|\?/.test(x.txt), x.axis + ' line shows machine codes: ' + x.txt);
+  // The shared snapshot, on demand.
+  const det = await p.evaluate(() => { const d = document.querySelector('.cfg-bt-live[data-axis=quality] details'); if (!d) return 'no details'; d.open = true; return new Promise(r => setTimeout(() => r(d.querySelector('.bt-live-rows').textContent), 30)); });
+  chk(/LHDC V5/.test(det) && /192 кГц — применено/.test(det) && /ABR — оставлено как было/.test(det) && /из-за качества/.test(det) && /в этом подключении/.test(det), 'details: ' + det);
+  chk(!/32775|32777|retained_lower|kept_current|LHDC_V5/.test(det), 'details show machine codes: ' + det);
+  // Layout matrix: width x theme x material x zoom (the page stays loaded).
+  const geo = [];
+  for (const w of [320, 360, 384, 400]) for (const theme of ['dark', 'light']) for (const glass of [0, 1]) for (const z of [1, 1.15, 1.3]) {
+    await p.setViewportSize({ width: w, height: 800 });
+    const g = await p.evaluate(([t, gl, zz]) => {
+      const de = document.documentElement;
+      if (t === 'light') de.setAttribute('data-asb-theme', 'light'); else de.removeAttribute('data-asb-theme');
+      if (gl) de.setAttribute('data-asb-glass', '1'); else de.removeAttribute('data-asb-glass');
+      de.style.zoom = String(zz);
+      const out = [];
+      document.querySelectorAll('.cfg-row[data-key=bt_ldac_quality], .cfg-row[data-key=bt_ldac_rate]').forEach(row => {
+        row.scrollIntoView({ block: 'center' });
+        const top = row.querySelector('.cfg-row-top'), live = row.querySelector('.cfg-bt-live'), main = row.querySelector('.cfg-main'), sel = row.querySelector('.cfg-sel-btn');
+        const R = e => e.getBoundingClientRect(), rr = R(row), lt = R(live), tp = R(top), sr = R(sel);
+        const cx = sr.left + sr.width / 2, cy = sr.top + sr.height / 2, hit = document.elementFromPoint(cx, cy);
+        const grids = [...main.querySelectorAll('*')].filter(e => { const c = getComputedStyle(e); return c.display.indexOf('grid') >= 0 && c.gridTemplateColumns.split(' ').length > 1; }).length;
+        /* Geometry by rectangles: the page scales itself with CSS zoom (_asbUiScale), where
+         * scrollWidth and clientWidth are not in the same units. */
+        const over = [...row.querySelectorAll('*')].filter(e => e.offsetParent !== null && !e.closest('.cfg-sel-pop') && !e.closest('.cfg-collapse')).filter(e => {
+          const b = R(e); return b.width > 0 && (b.right > rr.right + 1 || b.left < rr.left - 1);
+        }).concat([...live.querySelectorAll('span')].filter(e => [...e.getClientRects()].some(b => b.right > lt.right + 1 || b.left < lt.left - 1)))
+          .map(e => (e.className || e.tagName) + ':' + Math.round(R(e).left) + '-' + Math.round(R(e).right) + ' in ' + Math.round(rr.left) + '-' + Math.round(rr.right)).join(',');
+        const clipped = [...live.querySelectorAll('*')].filter(e => { const c = getComputedStyle(e); return c.whiteSpace === 'nowrap' || c.webkitLineClamp !== 'none' && c.webkitLineClamp !== '' || (c.overflow === 'hidden' && e.scrollHeight > e.clientHeight + 1); }).length;
+        out.push({ key: row.getAttribute('data-key'), inMain: !!main.querySelector('.cfg-bt-live'), tiles: row.querySelectorAll('.bt-live-tile').length, grids,
+          full: lt.width >= (rr.width - 40) * 0.8, below: lt.top >= tp.bottom - 1, selVisible: sr.width > 20 && sr.height > 20 && sr.right <= rr.right + 1,
+          selHit: !!hit && (hit === sel || sel.contains(hit)), over, clipped, docOver: de.scrollWidth > de.clientWidth + 1 });
+      });
+      return out;
+    }, [theme, glass, z]);
+    geo.push([w, theme, glass, z, g]);
   }
-  const p = await b.newPage({ viewport: { width: 360, height: 400 } }); await p.goto('file://' + process.argv[2]);
-  const o = await p.evaluate(f => {
-    const el = document.getElementById('p'), out = {};
-    _btCodecLive = Object.assign({}, f, { live_grade: 'full', live_q_verdict: 'applied', live_q_readback: '32775' }); btCodecLiveFill(el); out.full = el.textContent + '|' + el.querySelector('.bt-live-badge').className;
-    _btCodecLive = Object.assign({}, f, { live_grade: 'failed', live_outcome: 'not_kept', live_r_verdict: 'not_kept', live_r_readback: '48000' }); btCodecLiveFill(el); out.failed = el.textContent + '|' + el.querySelector('.bt-live-badge').className;
-    _btCodecLive = { policy: 'manual' }; btCodecLiveFill(el); out.none = el.textContent;
-    _btCodecLive = Object.assign({}, f, { live_codec: '<img src=x onerror=alert(1)>', live_r_readback: '<b>1</b>', live_q_readback: 'NaN' }); btCodecLiveFill(el); out.hostile = el.innerHTML;
-    return out;
-  }, field);
-  chk(/fully applied.*\|bt-live-badge full$/.test(o.full) && o.full.indexOf('asked') < 0, 'full state: ' + o.full);
-  chk(/not kept.*48 kHz.*asked 192 kHz.*\|bt-live-badge failed$/.test(o.failed), 'failed state: ' + o.failed);
-  chk(o.none.indexOf('Manual') >= 0 && o.none.indexOf('no attempt recorded yet') >= 0, 'no attempt: ' + o.none);
-  chk(o.hostile.indexOf('<img') < 0 && o.hostile.indexOf('<b>') < 0, 'hostile values became markup: ' + o.hostile);
-  await b.close(); process.exit(bad ? 1 : 0);
-})();
+  await p.evaluate(() => { document.documentElement.style.zoom = '1'; document.documentElement.removeAttribute('data-asb-glass'); document.documentElement.removeAttribute('data-asb-theme'); });
+  await p.setViewportSize({ width: 360, height: 800 });
+  for (const [w, theme, glass, z, g] of geo) for (const x of g) {
+    const tag = [x.key, w, theme, glass ? 'glass' : 'solid', z].join('/');
+    chk(!x.inMain && x.tiles === 0 && x.grids === 0, tag + ': status inside .cfg-main or in columns');
+    chk(x.full && x.below, tag + ': the status is not a full-width line under the control row');
+    chk(x.selVisible && x.selHit, tag + ': the select is hidden or covered');
+    chk(!x.over && !x.docOver && x.clipped === 0, tag + ': overflow/clip ' + x.over + '/' + x.docOver + '/' + x.clipped);
+  }
+  // Words: no ordinary word is split over two lines.
+  for (const w of [320, 360]) {
+    await p.setViewportSize({ width: w, height: 800 });
+    // The status block whole; in the card titles the short words (a 15-letter word such as
+    // "воспроизведения" may still need the title column's own break at 320 px).
+    const br = await p.evaluate(src => { const f = eval('(' + src + ')'); return [...document.querySelectorAll('.cfg-bt-live')].flatMap(e => f(e))
+      .concat([...document.querySelectorAll('.cfg-row[data-key^=bt_ldac] .cfg-name')].flatMap(e => f(e)).filter(w => w.length <= 10)); }, rp.brokenWords.toString());
+    chk(br.length === 0, w + ' px: words broken mid-word: ' + br.join(','));
+  }
+  // A real click on the select opens its menu without toggling the description.
+  const sel = await p.evaluate(async () => {
+    const row = document.querySelector('.cfg-row[data-key=bt_ldac_quality]'); row.scrollIntoView({ block: 'center' });
+    await new Promise(r => setTimeout(r, 50)); const b = row.querySelector('.cfg-sel-btn').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2];
+  });
+  await p.mouse.click(sel[0], sel[1]); await p.waitForTimeout(80);
+  chk(await p.evaluate(() => { const row = document.querySelector('.cfg-row[data-key=bt_ldac_quality]'); return !row.querySelector('.cfg-sel-pop').hidden && !row.classList.contains('desc-open'); }), 'the select did not open or the row toggled');
+  // Close the menu the way a user does (the first outside tap only dismisses it).
+  await p.mouse.click(4, 400); await p.waitForTimeout(80);
+  // Details toggle does not toggle the description either.
+  // A real pointer click (Playwright scrolls it into view and checks nothing covers it).
+  await p.locator('.cfg-row[data-key=bt_ldac_rate] summary').click({ timeout: 3000 }); await p.waitForTimeout(60);
+  const tg = await p.evaluate(() => { const row = document.querySelector('.cfg-row[data-key=bt_ldac_rate]'); return [row.querySelector('details').open, row.classList.contains('desc-open')]; });
+  chk(tg[0] && !tg[1], 'opening the details toggled the description (open, desc): ' + tg);
+  if (SHOTS) for (const [theme, glass] of [['dark', 0], ['light', 0], ['dark', 1], ['light', 1]]) for (const w of [320, 360]) {
+    await p.setViewportSize({ width: w, height: 760 });
+    await p.evaluate(([t, g]) => { const de = document.documentElement; if (t === 'light') de.setAttribute('data-asb-theme', 'light'); else de.removeAttribute('data-asb-theme'); if (g) de.setAttribute('data-asb-glass', '1'); else de.removeAttribute('data-asb-glass'); document.querySelector('.cfg-row[data-key=bt_ldac_quality]').scrollIntoView({ block: 'start' }); }, [theme, glass]);
+    await p.waitForTimeout(80); await p.screenshot({ path: SHOTS + '/bt_' + w + '_' + theme + '_' + (glass ? 'glass' : 'solid') + '.png' });
+  }
+  await p.evaluate(() => { const de = document.documentElement; de.removeAttribute('data-asb-theme'); de.removeAttribute('data-asb-glass'); });
+  await p.setViewportSize({ width: 360, height: 800 });
+  // ---------- states, each from real fields ----------
+  const line = (sts, a) => (sts.find(x => x.axis === a) || {}).txt || '';
+  let x;
+  x = await load(p, { version: '2', policy: 'maximum_supported', helper: '1', watch: '0' });
+  chk(/Результата проверки пока нет/.test(line(x, 'quality')) && !/подключ|наушник/i.test(line(x, 'quality')), 'no attempt: ' + line(x, 'quality'));
+  x = await load(p, Object.assign({}, F, { live_codec: 'none', live_grade: 'skipped', live_outcome: 'not_applicable' }));
+  chk(/Активный LDAC\/LHDC-кодек не обнаружен/.test(line(x, 'rate')), 'codec none: ' + line(x, 'rate'));
+  x = await load(p, F, ['version']);
+  chk(/неизвестно/.test(line(x, 'quality')) && !/Применено/.test(line(x, 'quality')), 'malformed (no version): ' + line(x, 'quality'));
+  x = await load(p, F, ['policy']);
+  chk(/неизвестно/.test(line(x, 'quality')) && !/ASB не меняет/.test(line(x, 'quality')), 'missing policy read as system default: ' + line(x, 'quality'));
+  x = await load(p, F, ['live_grade', 'live_q_verdict']);
+  chk(!/Проверяем|проверяется/.test(line(x, 'quality')), 'a missing verdict/grade shown as pending: ' + line(x, 'quality'));
+  x = await load(p, { version: '2', policy: 'system_default', helper: '1', live_grade: 'full', live_outcome: 'applied' });
+  chk(x.every(y => /ASB не меняет настройки кодека/.test(y.txt) && !/применено/i.test(y.txt)) && x.every(y => y.html.indexOf('<details') < 0), 'Auto: ' + x.map(y => y.txt).join(' | '));
+  x = await load(p, Object.assign({}, F, { live_grade: 'full', live_q_verdict: 'applied', live_q_readback: '32775', live_q_candidate_match: '1' }));
+  chk(/High 900 применено/.test(line(x, 'quality')) && /192 кГц применено/.test(line(x, 'rate')), 'full: ' + x.map(y => y.txt).join(' | '));
+  x = await load(p, Object.assign({}, F, { live_grade: 'failed', live_outcome: 'not_kept', live_r_verdict: 'not_kept', live_r_readback: '48000', live_r_candidate_match: '0' }));
+  chk(/^Не удержано/.test(line(x, 'rate')) && /сейчас 48 кГц/.test(line(x, 'rate')) && /запрошено 192 кГц/.test(line(x, 'rate')), 'failed: ' + line(x, 'rate'));
+  x = await load(p, Object.assign({}, F, { live_grade: 'full', live_outcome: 'already_active', live_r_verdict: 'already_active', live_q_verdict: 'already_active', live_q_readback: '32775', live_q_candidate_match: '1' }));
+  chk(/уже активно/.test(line(x, 'rate')) && !/применено/.test(line(x, 'rate')), 'already active: ' + line(x, 'rate'));
+  for (const [ret, re] of [['reconnect', /после переподключения/], ['unchecked', /после переподключения ещё не проверено/]]) {
+    await load(p, Object.assign({}, F, { live_retained: ret }));
+    const d = await p.evaluate(() => { const d = document.querySelector('.cfg-bt-live[data-axis=rate] details'); d.open = true; return new Promise(r => setTimeout(() => r(d.textContent), 20)); });
+    chk(re.test(d), ret + ': ' + d);
+  }
+  x = await load(p, Object.assign({}, F, { live_grade: 'pending', live_state: 'pending', live_q_verdict: 'pending', live_r_verdict: 'pending' }));
+  chk(x.every(y => /Проверяем текущее подключение/.test(y.txt)), 'explicit pending: ' + x.map(y => y.txt).join(' | '));
+  x = await load(p, F);
+  x = await load(p, 'ERR');
+  chk(x.every(y => /предыдущие данные/.test(y.txt)) && /^Применено частично/.test(line(x, 'quality')), 'error with previous data: ' + x.map(y => y.txt).join(' | '));
+  const dd = await p.evaluate(() => { const d = document.querySelector('.cfg-bt-live[data-axis=quality] details'); d.open = true; return new Promise(r => setTimeout(() => r(d.textContent), 20)); });
+  chk(/предыдущие данные · обновить не удалось/.test(dd), 'previous data not marked in details: ' + dd);
+  x = await p.evaluate(async () => { if (typeof _btLive === 'undefined') return ['no state model']; _btLive.snap = null; _btLive.failed = false; window.__bt = 'ERR'; await btCodecLiveLoad(0); return [...document.querySelectorAll('.cfg-bt-live')].map(e => e.textContent); });
+  chk(x.every(t => /Не удалось прочитать состояние кодека/.test(t) && !/ASB не меняет/.test(t)), 'error without data: ' + x.join(' | '));
+  x = await load(p, { version: '2', policy: 'maximum_supported', helper: '0' });
+  chk(x.every(y => /Помощник кодека недоступен/.test(y.txt)), 'helper missing: ' + x.map(y => y.txt).join(' | '));
+  x = await load(p, Object.assign({}, F, { live_codec: '<img src=x onerror=alert(1)>', live_r_readback: '<b>1</b>', live_q_readback: 'NaN', live_q_verdict: '<i>x</i>', live_retained: '"><svg>' }));
+  await p.evaluate(() => document.querySelectorAll('.cfg-bt-live details').forEach(d => d.open = true)); await p.waitForTimeout(30);
+  const hz = await p.evaluate(() => [...document.querySelectorAll('.cfg-bt-live')].map(e => e.innerHTML + '|' + e.querySelectorAll('img,b,i,svg,script').length).join('\n'));
+  chk(!/<img|<b>|<i>|<svg/.test(hz) && !/\|[1-9]/.test(hz), 'hostile values became markup');
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.join(' | '));
+  await s.close();
+  /* ---------- English and Arabic (RTL): the field session ---------- */
+  for (const lang of ['en', 'ar']) {
+    const t = await rp.open(WEB, { lang, width: 320 }); await t.p.evaluate(f => { window.__bt = f; }, kv(F)); await enter(t.p); await t.p.waitForTimeout(100);
+    const y = await state(t.p);
+    if (lang === 'en') chk(/^Partly applied/.test(line(y, 'quality')) && /now ABR/.test(line(y, 'quality')) && /instead of High 900/.test(line(y, 'quality')) && /^192 kHz applied/.test(line(y, 'rate')), 'EN: ' + y.map(z => z.txt).join(' | '));
+    else chk(/طُبِّق جزئيًا/.test(line(y, 'quality')) && /ABR/.test(line(y, 'quality')) && await t.p.evaluate(() => document.documentElement.getAttribute('dir')) === 'rtl', 'AR: ' + y.map(z => z.txt).join(' | '));
+    const o = await t.p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+    chk(!o, lang + ' 320 px horizontal overflow');
+    await t.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
 JS
-node "$T/p.js" "$T/p.html" "${ASB_UI_SHOTS:-}" || fail 'panel'
-echo 'PASS webui bt live panel: the field High->ABR + 192 kHz session reads "partly applied" with 192 kHz/ABR tiles and per-axis tones, full/failed/no-attempt states, RU/EN, dark/light, 320-400 px without overflow, hostile values inert (browser fixture)'
+node "$T/bt.js" "$T/rp.js" "$WEB" "${ASB_UI_SHOTS:-}" || fail 'see above'
+echo 'PASS webui bt live panel: real page, one shared frozen snapshot from one read (+1 trailing, older answers dropped), full-width status under the real select (no columns in .cfg-main) at 320-400 px x RU/EN/AR x dark/light x solid/glass x 100-130 % without overflow, clipping or mid-word breaks; partial High 900 -> ABR vs 192 kHz applied, and every other state from real fields; hostile values inert (host Chromium, not ColorOS WebView)'
 )
 
 t_webui_evolution_page_runtime() (
@@ -738,119 +920,23 @@ pairs = {'dark ink on button': cr('#dbe7ff', dark_btn), 'dark ink on black': cr(
 for k, v in pairs.items():
     assert v >= (3.0 if 'ring' in k else 4.5), (k, round(v, 2))
 print('contrast ' + ', '.join('%s %.2f:1' % (k, v) for k, v in pairs.items()))
-for sel in ('.evo-pg-sec', '.evo-pg-hero', '.evo-pg-tile', '.evo-pg-chip', '.evo-pg-btn', '#cfgActionsRow .cfg-backup.cfg-evolution-btn'):
+# V66 test32: the page's surfaces are the shared .lgr-sec (shared glass); Evolution adds only
+# the hero rim, the controls and <pre>, each with glass, reduced-transparency, no-backdrop and
+# forced-colours rules. The old parallel .evo-pg-sec/row/note/tile/chip system is gone.
+assert not re.search(r'\.evo-pg-(sec|row|note|hero|tile|chip|h|state|why)\b', css), 'the parallel Evolution card system is back'
+assert re.search(r'html:root\[data-asb-glass="1"\] \.lgr-sec,', css), 'no shared glass for .lgr-sec'
+for sel in ('.lgr-sec.evo-hero', '.evo-pg-btn', '.evo-pg-pre', '#cfgActionsRow .cfg-backup.cfg-evolution-btn'):
     assert re.search(r'html:root\[data-asb-glass="1"\] ' + re.escape(sel) + r'[,\s{]', css), 'no glass rule for ' + sel
-g = css[css.index('html:root[data-asb-glass="1"] .evo-pg-sec'):]
-assert 'var(--glass-surface)' in g[:600] and 'var(--glass-blur)' in g[:600], 'Evolution glass does not use the shared tokens'
-rt = css[css.index('@media (prefers-reduced-transparency: reduce) {\n  html:root[data-asb-glass="1"] .evo-pg-sec'):][:700]
+g = css[css.index('html:root[data-asb-glass="1"] .lgr-sec.evo-hero {'):]
+assert 'var(--glass-surface)' in g[:400] and 'var(--evolution-rim)' in g[:400], 'Evolution hero does not use the shared glass tokens'
+rt = css[css.index('@media (prefers-reduced-transparency: reduce) {\n  html:root[data-asb-glass="1"] .lgr-sec.evo-hero'):][:700]
 assert 'backdrop-filter: none' in rt and 'evolution-base' in rt, 'no opaque reduced-transparency fallback'
-assert re.search(r'@media \(forced-colors: active\) \{\n  \.evo-pg-sec', css), 'no forced-colours fallback'
+assert re.search(r'@media \(forced-colors: active\) \{\n  \.lgr-sec\.evo-hero', css), 'no forced-colours fallback'
 assert '@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {' in css, 'no fallback for a WebView without backdrop-filter'
 assert '.evo-pg-btn:not(:disabled):hover' in css and '.evo-pg-btn:not(:disabled):active' in css and '.evo-pg-btn:disabled' in css, 'states'
 print('ok')
 PY
-# --- The page in node, over a minimal DOM.
-{
-  cat <<'JS'
-const L = {}; const T = (k, d) => (k in L ? L[k] : d);
-class El { constructor(t) { this.tag = t; this.children = []; this.className = ''; this._t = ''; this.attrs = {}; this.disabled = false; this.type = ''; this.onclick = null; this.id = ''; }
-  appendChild(c) { this.children.push(c); return c; } setAttribute(k, v) { this.attrs[k] = v; } getAttribute(k) { return this.attrs[k]; }
-  set textContent(v) { this._t = String(v); this.children = []; } get textContent() { return this._t + this.children.map(c => c.textContent).join(' '); }
-  set innerHTML(v) { throw Error('innerHTML in the page: ' + v); } querySelector() { return null; } all() { return [this].concat(...this.children.map(c => c.all ? c.all() : [])); } }
-const document = { createElement: t => new El(t), createTextNode: t => { const e = new El('#text'); e._t = String(t); return e; } };
-const nodes = {}; const _el = id => nodes[id] || null;
-const MD = '/data/adb/modules/AutoSystemBoost';
-let calls = [], next = '';
-async function asbRunDetached(tag, cmd) { calls.push(cmd); return { errno: 0, stdout: next }; }
-function shQuote(v) { return "'" + String(v).replace(/'/g, "'\\''") + "'"; }
-function uiSound() {} function cfgShowGroup() {}
-function evolutionKnobName(k) { return k; }
-JS
-  for fn in evoxNum evoxCode evoxReason evoxParse evoxEl evoxRow evoxSec evoxArm evoxPct evolutionPageRender evolutionPageLoad evolutionPageAct evolutionPageExport evolutionPagePaint; do
-    sed -n "/^\(async \)\{0,1\}function $fn(/,/^}/p" "$H"
-  done
-  sed -n '/^const EVO_KNOBS = /p; /^const EVO_VERDICTS = /p; /^const EVO_VERDICT_TEXT = /p; /^const EVO_REASON_TEXT = /p; /^const EVO_RECORD_TEXT = /p' "$H"
-  sed -n '/^const EVOX_CMD = /p; /^const EVOX_ARMS = /p; /^let _evoPg = /p' "$H"
-  sed -n '/^const EVOX_STATES = \[/,/\];$/p; /^const EVOX_STATE_TEXT = {/,/};$/p; /^const EVOX_REASON_TEXT = {/,/};$/p; /^const EVOX_ACT = {/,/};$/p' "$H"
-  cat <<'JS'
-let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
-const base = ['version=2', 'identity=aaaaaaaaaaaa:111111111111:abcdef0123', 'identity_complete=1', 'trust=trusted', 'journal=ok', 'record=recorded',
-  'observed_at=' + Math.round(Date.now() / 1000 - 60), 'x_version=1', 'x_state=ready_for_manual_aba', 'x_reason=no_systematic_difference', 'x_champion=0', 'x_gen=491d6bf3af54', 'x_gen_complete=1',
-  'x_owner=reachable', 'x_aa_state=passed', 'x_sel_state=', 'x_sel_mean=NaN', 'x_sel_pairs=0', 'x_holdout_exp=f9ae5096625d646d', 'x_restore_state=proven',
-  'ctl|start_aa|0|experiment_running', 'ctl|start_aba|1|-', 'ctl|continue_holdout|0|holdout_not_ready', 'ctl|promote|0|holdout_missing', 'ctl|rollback|0|no_promotion',
-  'ctl|canary|0|canary_prerequisites_missing,canary_not_in_this_build', 'ctl|stop|0|no_experiment', 'ctl|export|1|-',
-  'debt|field_aa|1|1', 'debt|aba_pairs|0|3', 'debt|holdout_pairs|x|2', 'cand|membus_off|champ=0|chal=1|ctx=screen_off_quiet_idle',
-  'hist|1795016000|37bc8a06f6d78dc1|aa|passed|no_systematic_difference|3|0.0117|plan_done|proven',
-  'hist|1795016000|<script>|aba|<img src=x>|$(id)|Infinity|1e9|plan_done|proven',
-  'x_reason2=<b>', 'strat|v=1|status=rejected|gen=x|knob=membus_off|ctx=c|arm=1|exp=e|why=early_dearer|ts=1|scope=revalidate'].join('\n');
-next = base;
-(async function () {
-  const list = new El('div');
-  nodes.evoPageRoot = null;
-  const realAppend = list.appendChild.bind(list); list.appendChild = c => { if (c.id === 'evoPageRoot') nodes.evoPageRoot = c; return realAppend(c); };
-  evolutionPageRender(list);
-  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
-  const root = nodes.evoPageRoot; chk(root, 'no page root');
-  const txt = root.textContent;
-  chk(calls.length === 1 && /asb_evolution_exec\.sh' status$/.test(calls[0]), 'the page did not read status exactly once: ' + calls.join(' ; '));
-  for (const s of ['ready for a manual A/B/A', 'no systematic difference', 'Manual A/B/A', 'locked', 'not part of this build', 'bus free', 'bus 50%',
-                   'screen off, quiet idle', 'source aaaaaaaaaaaa', 'read just now', 'aba pairs: 0/3', 'holdout pairs: ?/2', 'unknown',
-                   'not measured: the screen is off', 'an experiment is running', 'no holdout yet', 'early dearer'])
-    chk(txt.indexOf(s) >= 0, 'missing: ' + s);
-  chk(!/<script>|<img|\$\(id\)|Infinity|NaN|1e9/.test(txt), 'hostile or malformed text rendered');
-  const btns = root.all().filter(e => e.tag === 'button' && e.getAttribute('data-act'));
-  const by = k => btns.filter(b => b.getAttribute('data-act') === k)[0];
-  chk(btns.length === 6, 'action buttons: ' + btns.length);
-  chk(by('start_aba') && !by('start_aba').disabled && by('start_aa').disabled && by('promote').disabled && by('stop').disabled, 'enabled states do not follow the gate');
-  chk(by('start_aa').textContent.indexOf('an experiment is running') >= 0, 'a disabled control does not name its reason');
-  // A disabled control does nothing, even when called.
-  calls = []; await evolutionPageAct('start_aa'); chk(calls.length === 0, 'a disabled control ran a command');
-  // start_aba: first tap arms, second runs the real backend command.
-  await evolutionPageAct('start_aba'); chk(calls.length === 0 && _evoPg.armed === 'start_aba', 'the first tap ran a command');
-  chk(nodes.evoPageRoot.textContent.indexOf('Tap again to confirm') >= 0, 'no confirmation prompt');
-  next = 'result=accepted\nexp=1234567890abcdef'; const p = evolutionPageAct('start_aba'); next = base; await p;
-  chk(calls.length === 2 && /asb_evolution_exec\.sh' start-aba confirm$/.test(calls[0]) && /' status$/.test(calls[1]), 'start-aba command: ' + calls.join(' ; '));
-  // promote passes the holdout id (the confirmation token), quoted.
-  next = base.replace('ctl|promote|0|holdout_missing', 'ctl|promote|1|-'); await evolutionPageLoad(); calls = [];
-  await evolutionPageAct('promote'); await evolutionPageAct('promote');
-  chk(/asb_evolution_exec\.sh' promote 'f9ae5096625d646d'$/.test(calls[0] || ''), 'promote command: ' + calls[0]);
-  // A true zero is a number; a malformed one is unknown.
-  chk(evoxNum('0') === 0 && evoxNum('NaN') === null && evoxNum('Infinity') === null && evoxNum('1e9') === null && evoxNum('5', 0, 2) === null && evoxNum('-0.10', -1, 10) === -0.1, 'strict numbers');
-  chk(evoxPct('0') === '0.0 %' && evoxPct('x') === null, 'zero vs missing');
-  // A failed or unreadable read keeps the last good reading on screen, marked old - never wiped.
-  next = 'garbage\n<html>'; await evolutionPageLoad();
-  chk(nodes.evoPageRoot.textContent.indexOf('previous reading') >= 0 && nodes.evoPageRoot.textContent.indexOf('ready for a manual A/B/A') >= 0, 'an unreadable read wiped the previous one');
-  asbRunDetached = async function () { return { errno: 1, stdout: '' }; }; await evolutionPageLoad();
-  chk(nodes.evoPageRoot.textContent.indexOf('previous reading') >= 0, 'a failed read wiped the previous one');
-  // With nothing read yet, a failed read says so and offers to read again.
-  _evoPg.data = null; await evolutionPageLoad();
-  chk(nodes.evoPageRoot.textContent.indexOf('could not be read') >= 0 && nodes.evoPageRoot.textContent.indexOf('Read again') >= 0, 'unreadable status');
-  // V66 test31: the owner's two snapshots of one build render as two states, never mixed.
-  asbRunDetached = async function (tag, cmd) { calls.push(cmd); return { errno: 0, stdout: next }; };
-  const e0 = base.replace('x_state=ready_for_manual_aba', 'x_state=capability_pending').replace('x_gen_complete=1', 'x_gen_complete=0').replace('x_gen=491d6bf3af54', 'x_gen=4e05b9c4e238')
-    .replace('ctl|start_aa|0|experiment_running', 'ctl|start_aa|0|capability_probe_pending').replace('ctl|start_aba|1|-', 'ctl|start_aba|0|capability_probe_pending,field_AA_missing')
-    .replace('x_reason=no_systematic_difference', 'x_reason=capability_probe_pending') + '\nx_primary_reason=capability_probe_pending\nx_reasons=-';
-  next = e0; _evoPg.data = null; await evolutionPageLoad();
-  let t0 = nodes.evoPageRoot.textContent;
-  chk(t0.indexOf('memory-bus probe not published yet') >= 0 && t0.indexOf('read again in a minute') >= 0, 'E0 state/reason: ' + t0.slice(0, 160));
-  chk(t0.indexOf('memory-bus experiment only') >= 0 && t0.indexOf('History') >= 0 && t0.indexOf('Build and generation') >= 0, 'E0 hides the read-only parts');
-  chk(t0.indexOf('no limit reported') < 0 && t0.indexOf('not available on this device') < 0, 'E0 claims a global unavailability or no limit');
-  const e1 = base.replace('x_state=ready_for_manual_aba', 'x_state=aa_required').replace('x_gen=491d6bf3af54', 'x_gen=5fc4f0f0e8d6')
-    .replace('ctl|start_aa|0|experiment_running', 'ctl|start_aa|1|-').replace('ctl|start_aba|1|-', 'ctl|start_aba|0|field_AA_missing').replace('x_aa_state=passed', 'x_aa_state=')
-    + '\nx_primary_reason=field_aa_required\nx_reasons=field_AA_missing';
-  next = e1; await evolutionPageLoad();
-  const t1 = nodes.evoPageRoot.textContent;
-  const b1 = nodes.evoPageRoot.all().filter(e => e.tag === 'button' && e.getAttribute('data-act'));
-  const by1 = k => b1.filter(b => b.getAttribute('data-act') === k)[0];
-  chk(t1.indexOf('field A/A needed first') >= 0 && t1.indexOf('memory bus found: a field A/A is needed first') >= 0, 'E1 banner: ' + t1.slice(0, 160));
-  chk(t1.indexOf('no limit reported') < 0, 'E1 says no limit reported next to disabled controls');
-  chk(t1.indexOf('4e05b9c4e238') < 0 && t1.indexOf('5fc4f0f0e8d6') >= 0 && t1.indexOf('probe not published') < 0, 'E1 mixes the E0 snapshot');
-  chk(by1('start_aa') && !by1('start_aa').disabled && by1('start_aba').disabled && by1('promote').disabled, 'E1 controls do not follow the gate');
-  process.exit(bad ? 1 : 0);
-})();
-JS
-} > "$T/p.js"
-node "$T/p.js" || fail 'page assertions'
+# --- The page itself: tested on the real index.html (t_webui_evolution_real_runtime).
 # --- Layout in Chromium: the row at 320 px with Russian labels, both themes, reduced motion.
 if node -e 'require("playwright")' 2>/dev/null; then
   python3 - "$H" "$ROOT/webroot/i18n/ru.json" > "$T/row.html" <<'PY'
@@ -890,63 +976,253 @@ const { chromium } = require('playwright');
 })();
 JS
   node "$T/lay.js" "$T/row.html" || fail 'layout'
-  # V66 test31: the page's own surfaces under Liquid Glass (dark and light), solid themes and
-  # reduced transparency: translucent shared glass with blur, opaque fallbacks, no violet.
-  python3 - "$H" > "$T/pg.html" <<'PY'
-import re, sys
-h = open(sys.argv[1], encoding='utf-8').read()
-css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
-body = ('<div class="evo-pg"><div class="evo-pg-hero" id="hero"><span class="cfg-evo-emblem"></span><div><div class="evo-pg-state">field A/A needed first</div>'
-        '<div class="evo-pg-why">memory bus found</div></div></div><div class="evo-pg-sec" id="sec"><div class="evo-pg-h">Evidence</div>'
-        '<div class="evo-pg-tiles"><div class="evo-pg-tile" id="tile"><b>Energy</b><span class="v unknown">unknown</span></div></div>'
-        '<div class="evo-pg-acts"><button class="evo-pg-btn" id="on" type="button">Start field A/A</button><button class="evo-pg-btn" id="off" type="button" disabled>Start manual A/B/A<small>no field A/A</small></button></div></div></div>')
-print('<!DOCTYPE html><html><head><style>%s</style></head><body style="width:360px;margin:0;padding:8px"><div class="config-page">%s</div></body></html>' % (css, body))
-PY
-  cat > "$T/pg.js" <<'JS'
-const { chromium } = require('playwright');
-(async () => {
-  const b = await chromium.launch(); let bad = 0;
-  const violet = (c) => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c); if (!m) return false; const [r, g, bl] = m.slice(1).map(Number); return r > bl * 0.8 && r > g + 20 && bl > g + 20; };
-  for (const v of [['dark', 1, 'no-preference'], ['light', 1, 'no-preference'], ['dark', 0, 'no-preference'], ['light', 0, 'no-preference'], ['dark', 1, 'reduce']]) {
-    const [theme, glass, transp] = v;
-    const p = await b.newPage({ viewport: { width: 360, height: 640 } });
-    await p.emulateMedia({ reducedMotion: 'no-preference' });
-    await p.goto('file://' + process.argv[2]);
-    const r = await p.evaluate(([t, g, red]) => {
-      if (t === 'light') document.documentElement.setAttribute('data-asb-theme', 'light');
-      if (g) document.documentElement.setAttribute('data-asb-glass', '1');
-      if (red === 'reduce') { const st = document.createElement('style'); st.textContent = ''; document.head.appendChild(st); }
-      const cs = id => getComputedStyle(document.getElementById(id));
-      return { sec: [cs('sec').backgroundImage, cs('sec').backgroundColor, cs('sec').backdropFilter || cs('sec').webkitBackdropFilter],
-               hero: [cs('hero').backgroundImage, cs('hero').borderTopColor], btn: [cs('on').backgroundImage, cs('on').borderTopColor, cs('on').color],
-               off: [cs('off').opacity, cs('off').borderTopStyle], tile: cs('tile').backdropFilter };
-    }, [theme, glass, transp]);
-    const tag = theme + '/' + (glass ? 'glass' : 'solid') + '/' + transp;
-    if (glass && transp !== 'reduce' && !/blur\(/.test(r.sec[2] || '')) { console.log('FAIL no shared glass blur on the page ' + tag + ' ' + r.sec[2]); bad++; }
-    if (glass && !/rgba\([^)]*0?\.\d+\)/.test(r.sec[0] + ' ' + r.sec[1])) { console.log('FAIL the section is not translucent glass ' + tag + ' ' + r.sec.join(' | ')); bad++; }
-    if (glass && /blur\(/.test(r.tile || '')) { console.log('FAIL a nested tile blurs again ' + tag); bad++; }
-    for (const c of [r.hero[1], r.btn[1], r.btn[2]]) if (violet(c)) { console.log('FAIL violet ' + tag + ' ' + c); bad++; }
-    if (!(parseFloat(r.off[0]) < 1 && r.off[1] === 'dashed')) { console.log('FAIL disabled state ' + tag + ' ' + r.off.join(' ')); bad++; }
-    if (process.argv[3]) await p.screenshot({ path: process.argv[3] + '/evo_' + tag.replace(/\//g, '_') + '.png' });
-    await p.close();
-  }
-  // Reduced transparency: emulate the media feature where Chromium offers it.
-  try {
-    const p = await b.newPage({ viewport: { width: 360, height: 640 } });
-    await p.emulateMedia({ reducedTransparency: 'reduce' });
-    await p.goto('file://' + process.argv[2]);
-    const f = await p.evaluate(() => { document.documentElement.setAttribute('data-asb-glass', '1'); return matchMedia('(prefers-reduced-transparency: reduce)').matches ? getComputedStyle(document.getElementById('sec')).backdropFilter : 'unsupported'; });
-    if (f !== 'unsupported' && f !== 'none') { console.log('FAIL reduced transparency keeps blur: ' + f); bad++; }
-    await p.close();
-  } catch (e) { /* this Playwright has no reducedTransparency emulation */ }
-  await b.close(); process.exit(bad ? 1 : 0);
-})();
-JS
-  node "$T/pg.js" "$T/pg.html" "${ASB_EVO_SHOTS:-}" || fail 'evolution page glass / colour in Chromium'
 else
   echo 'note webui evolution page: no playwright, layout fixture skipped'
 fi
-echo "PASS webui evolution page: MENU, one Configs menu over the same three handlers, the atom Evolution Engine button before the Infirmary with its own accent, strict-number evidence-first page with gate-driven real controls and confirmations, no timer, hostile text inert, 13 locales; 320 px Chromium layout in both themes with the full Russian label and reduced motion (browser fixture, not ColorOS WebView)"
+echo "PASS webui evolution page: MENU, one Configs menu over the same three handlers, the atom Evolution Engine button before the Infirmary with its own accent, the page on the shared report primitives with glass/reduced-transparency/no-backdrop/forced-colours fallbacks, no timer, 13 locales; 320 px Chromium layout in both themes with the full Russian label and reduced motion (browser fixture, not ColorOS WebView)"
+)
+
+t_webui_evolution_real_runtime() (
+# V66 test32: the Evolution Engine page on the REAL index.html in Chromium, with the status read
+# (asbRunDetached) held open by the test so every assertion is made BEFORE the answer:
+#  - first entry: the shared loading card only (role=status, aria-busy), no Read again, no
+#    actions, no empty sections; asbPaintYield before the root read; exactly one read;
+#  - error without data: one compact Read again, which reads once and disappears while loading;
+#  - previous data + refresh: kept, marked "Updating…"/"Previous data", actions blocked, a
+#    direct handler call does nothing; success clears the mark;
+#  - every entry reads once; repaints, theme, fold toggles do not; a late answer of an older
+#    read never paints over a newer one;
+#  - basic screen: at most four calm blocks, one primary step from the Executor's gate only
+#    (start_aa -> start_aba -> continue_holdout -> promote), Stop during a run, rollback never
+#    picked, no grid of disabled buttons, no unproven percentage; all old content in folds;
+#  - commands and confirmations unchanged; hostile text inert; shared .lgr-sec geometry equal
+#    to a report section; no overflow at 320-400 px x RU/EN/AR x dark/light x solid/glass.
+# Host Chromium, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui evolution real page: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui evolution real page: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/evo.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3], SHOTS = process.argv[4] || '';
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const obs = Math.round(Date.now() / 1000 - 60);
+const BASE = ['version=2', 'identity=aaaaaaaaaaaa:111111111111:abcdef0123', 'identity_complete=1', 'trust=trusted', 'journal=ok', 'record=recorded', 'observed_at=' + obs,
+  'x_version=1', 'x_state=ready_for_manual_aba', 'x_reason=no_systematic_difference', 'x_champion=0', 'x_gen=491d6bf3af54', 'x_gen_complete=1', 'x_owner=reachable',
+  'x_aa_state=passed', 'x_sel_state=', 'x_sel_mean=NaN', 'x_sel_pairs=0', 'x_holdout_exp=f9ae5096625d646d', 'x_restore_state=proven', 'x_snapshot=shared', 'x_snapshot_age_ms=420',
+  'ctl|start_aa|0|experiment_running', 'ctl|start_aba|1|-', 'ctl|continue_holdout|0|holdout_not_ready', 'ctl|promote|0|holdout_missing', 'ctl|rollback|0|no_promotion',
+  'ctl|canary|0|canary_prerequisites_missing,canary_not_in_this_build', 'ctl|stop|0|no_experiment', 'ctl|export|1|-',
+  'debt|field_aa|1|1', 'debt|aba_pairs|0|3', 'debt|holdout_pairs|x|2', 'cand|membus_off|champ=0|chal=1|ctx=screen_off_quiet_idle',
+  'hist|1795016000|37bc8a06f6d78dc1|aa|passed|no_systematic_difference|3|0.0117|plan_done|proven',
+  'hist|1795016000|<script>|aba|<img src=x>|$(id)|Infinity|1e9|plan_done|proven',
+  'strat|v=1|status=rejected|gen=x|knob=membus_off|ctx=c|arm=1|exp=e|why=early_dearer|ts=1|scope=revalidate'].join('\n');
+const sub = (t, a, b) => t.split(a).join(b);
+const E0 = sub(sub(sub(sub(sub(BASE, 'x_state=ready_for_manual_aba', 'x_state=capability_pending'), 'x_gen_complete=1', 'x_gen_complete=0'), 'x_gen=491d6bf3af54', 'x_gen=4e05b9c4e238'),
+  'ctl|start_aa|0|experiment_running', 'ctl|start_aa|0|capability_probe_pending'), 'ctl|start_aba|1|-', 'ctl|start_aba|0|capability_probe_pending,field_AA_missing') + '\nx_primary_reason=capability_probe_pending\nx_reasons=-';
+const E1 = sub(sub(sub(sub(sub(BASE, 'x_state=ready_for_manual_aba', 'x_state=aa_required'), 'x_gen=491d6bf3af54', 'x_gen=5fc4f0f0e8d6'), 'ctl|start_aa|0|experiment_running', 'ctl|start_aa|1|-'),
+  'ctl|start_aba|1|-', 'ctl|start_aba|0|field_AA_missing'), 'x_aa_state=passed', 'x_aa_state=') + '\nx_primary_reason=field_aa_required\nx_reasons=field_AA_missing';
+const RUN = sub(sub(sub(BASE, 'x_state=ready_for_manual_aba', 'x_state=experiment_B'), 'ctl|stop|0|no_experiment', 'ctl|stop|1|-'), 'ctl|start_aba|1|-', 'ctl|start_aba|0|experiment_running');
+const PROMO = sub(sub(sub(BASE, 'ctl|promote|0|holdout_missing', 'ctl|promote|1|-'), 'ctl|start_aba|1|-', 'ctl|start_aba|0|daily_budget'), 'x_state=ready_for_manual_aba', 'x_state=field_validated');
+const ROLLONLY = sub(sub(BASE, 'ctl|start_aba|1|-', 'ctl|start_aba|0|daily_budget'), 'ctl|rollback|0|no_promotion', 'ctl|rollback|1|-') + '\nx_promo_exp=0123456789abcdef';
+const NONE = sub(BASE, 'ctl|start_aba|1|-', 'ctl|start_aba|0|daily_budget');
+const PRELIM = sub(sub(sub(sub(BASE, 'x_sel_pairs=0', 'x_sel_pairs=3'), 'x_sel_mean=NaN', 'x_sel_mean=-0.052'), 'x_sel_state=', 'x_sel_state=eligible_for_holdout'), 'x_state=ready_for_manual_aba', 'x_state=eligible_for_holdout');
+(async () => {
+  const s = await rp.open(WEB, { lang: 'en', width: 360 }); const p = s.p;
+  await p.evaluate(() => {
+    window.__reads = []; window.__seq = [];
+    window.asbRunDetached = (tag, cmd) => { __seq.push('read:' + cmd.replace(/^.*asb_evolution_exec\.sh' /, '')); return new Promise(res => __reads.push({ cmd, res })); };
+    const py = asbPaintYield; window.asbPaintYield = () => { __seq.push('yield'); return py(); };
+    openConfigPage();
+  });
+  await p.waitForTimeout(400);
+  const look = () => p.evaluate(() => {
+    const r = _el('evoPageRoot'); if (!r) return null;
+    const vis = e => e.offsetParent !== null || e.closest('details[open]');
+    const basicBtns = [...r.querySelectorAll('button')].filter(b => !b.closest('.evo-more'));
+    return { txt: r.textContent, loading: !!r.querySelector('.dev-loading[role=status][aria-busy=true]'), refresh: r.querySelectorAll('[data-evox=refresh]').length, readAgain: [...r.querySelectorAll('button')].filter(b => /Read again|Прочитать заново/.test(b.textContent)).length,
+      secs: [...r.children].filter(c => c.classList.contains('lgr-sec') && !c.classList.contains('evo-more')).length, acts: r.querySelectorAll('[data-act]').length,
+      basicActs: basicBtns.filter(b => b.getAttribute('data-act')).map(b => b.getAttribute('data-act') + (b.disabled ? ':off' : ':on')),
+      basicDisabled: basicBtns.filter(b => b.disabled && b.getAttribute('data-act')).length, primary: (r.querySelector('.evo-pg-btn.primary') || {}).getAttribute ? r.querySelector('.evo-pg-btn.primary').getAttribute('data-act') : '',
+      status: (r.querySelector('.rpt-meta-row .lgr-status') || {}).textContent || '', basicTxt: [...r.children].filter(c => !c.classList.contains('evo-more')).map(c => c.textContent).join(' | '),
+      cls: { body: r.classList.contains('lgr-body'), sec: !!r.querySelector('.lgr-sec'), note: !!r.querySelector('.lgr-note') } };
+  });
+  const reads = () => p.evaluate(() => __reads.length);
+  const answer = (i, out, errno) => p.evaluate(([i, o, e]) => __reads[i].res({ errno: e === undefined ? 0 : e, stdout: o, stderr: e ? 'detached timeout' : '' }), [i, out, errno]).then(() => p.waitForTimeout(80));
+  /* 1. First entry: loading only. */
+  await p.evaluate(() => cfgOpenEvolution()); await p.waitForTimeout(150);
+  let v = await look();
+  chk(v && v.loading && v.refresh === 0 && v.readAgain === 0 && v.acts === 0 && v.secs === 0, 'first entry is not the shared loading card alone: ' + JSON.stringify(v && { l: v.loading, r: v.refresh, readAgain: v.readAgain, a: v.acts, s: v.secs }));
+  chk(await reads() === 1, 'first entry reads ' + await reads() + ' times');
+  chk((await p.evaluate(() => __seq.join(','))).indexOf('yield,read:status') >= 0, 'asbPaintYield did not run before the root read: ' + await p.evaluate(() => __seq.join(',')));
+  /* 2. Success: loading gone, basic screen. */
+  await answer(0, E1); v = await look();
+  chk(!v.loading && v.cls.body && v.cls.sec && v.cls.note, 'loaded page not on the shared primitives / loading still shown');
+  chk(v.secs <= 4, 'more than four basic blocks: ' + v.secs);
+  chk(v.primary === 'start_aa' && v.basicActs.join() === 'start_aa:on' && v.basicDisabled === 0, 'E1 primary/basic actions: ' + v.primary + ' ' + v.basicActs);
+  chk(/field A\/A needed first/.test(v.txt) && /memory bus found: a field A\/A is needed first/.test(v.txt) && !/no limit reported/.test(v.txt), 'E1 hero: ' + v.basicTxt.slice(0, 200));
+  chk(!/x_|ctl\||32775|aa_required|field_aa_required|5fc4f0f0e8d6/.test(v.basicTxt), 'raw codes on the basic screen: ' + v.basicTxt);
+  chk(/No proven result yet/.test(v.basicTxt) && !/%/.test(v.basicTxt), 'no evidence -> no proven result, no percentage');
+  /* 3. Repaints / theme / folds: no new read. Entry: exactly one. */
+  await p.evaluate(() => { cfgRender(); cfgRender(); document.documentElement.setAttribute('data-asb-theme', 'light'); cfgRender(); document.documentElement.removeAttribute('data-asb-theme');
+    const d = document.querySelector('#evoPageRoot details[data-fold=gates]'); d.open = true; d.open = false; });
+  await p.waitForTimeout(120);
+  chk(await reads() === 1, 'a repaint, theme change or fold read the status again');
+  await p.evaluate(() => cfgOpenEvolution()); await p.waitForTimeout(150);
+  chk(await reads() === 2, 'a new entry did not read exactly once');
+  v = await look();
+  chk(!v.loading && /Updating/.test(v.status) && v.refresh === 0 && v.basicActs.every(a => /:off$/.test(a)), 'previous data while updating: ' + v.status + ' ' + v.basicActs);
+  /* 4. Late answer: re-enter again (read 3), answer 3 with E0, then the older read 2 with E1. */
+  await p.evaluate(() => cfgOpenEvolution()); await p.waitForTimeout(150);
+  await answer(2, E0); await answer(1, E1);
+  v = await look();
+  chk(/memory-bus probe not published yet/.test(v.txt) && !/field A\/A needed first/.test(v.txt), 'an older answer painted over a newer one: ' + v.basicTxt.slice(0, 160));
+  chk(/memory-bus experiment only/.test(v.txt) && !/no limit reported/.test(v.txt), 'E0 scope/reason: ' + v.basicTxt.slice(0, 200));
+  await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=build]'); d.open = true; }); await p.waitForTimeout(40);
+  v = await look();
+  chk(/4e05b9c4e238/.test(v.txt) && !/5fc4f0f0e8d6/.test(v.txt), 'E0/E1 generations mixed');
+  /* 5. Refresh error with previous data: kept, marked, actions blocked (also direct calls). */
+  await p.evaluate(() => document.querySelector('#evoPageRoot [data-evox=refresh]').click()); await p.waitForTimeout(120);
+  const n5 = await reads(); await answer(n5 - 1, '', 1);
+  v = await look();
+  chk(/Previous data · the refresh failed/.test(v.status) && /memory-bus probe not published yet/.test(v.txt), 'previous data not kept and marked: ' + v.status);
+  await p.evaluate(() => { const o = Object.assign({}, _evoPg.data); _evoPg.data.ctl.start_aa = { on: true, why: '' }; });
+  await p.evaluate(() => evolutionPageAct('start_aa')); await p.waitForTimeout(60);
+  chk(await reads() === n5, 'an action ran on previous data');
+  /* 6. Error without data: one compact Read again, which reads once and vanishes while loading. */
+  await p.evaluate(() => { _evoPg.data = null; _evoPg.err = ''; cfgOpenEvolution(); }); await p.waitForTimeout(150);
+  const n6 = await reads(); await answer(n6 - 1, 'garbage', 0);
+  v = await look();
+  chk(!v.loading && v.refresh === 1 && v.acts === 0 && /Could not read the state\. No settings were changed\./.test(v.txt), 'error without data: ' + JSON.stringify({ r: v.refresh, a: v.acts, t: v.txt.slice(0, 120) }));
+  await p.evaluate(() => document.querySelector('#evoPageRoot [data-evox=refresh]').click()); await p.waitForTimeout(120);
+  v = await look();
+  chk(v.loading && v.refresh === 0 && await reads() === n6 + 1, 'Read again did not start exactly one read with the loading card');
+  /* 7. Gate fixtures: primary step from ctl only; commands and confirmations unchanged. */
+  const show = async (out) => { await p.evaluate(() => { _evoPg.busy = ''; evolutionPageLoad(); }); await p.waitForTimeout(120); await answer((await reads()) - 1, out); return look(); };
+  v = await show(BASE);
+  chk(v.primary === 'start_aba' && v.basicActs.join() === 'start_aba:on', 'A/B/A primary: ' + v.primary + ' ' + v.basicActs);
+  await p.evaluate(() => document.querySelector('#evoPageRoot .evo-pg-btn.primary').click()); await p.waitForTimeout(60);
+  chk(/Tap again to confirm/.test((await look()).txt) && (await p.evaluate(() => __seq.filter(x => /start-aba/.test(x)).length)) === 0, 'the first tap ran start-aba');
+  await p.evaluate(() => document.querySelector('#evoPageRoot .evo-pg-btn.primary').click()); await p.waitForTimeout(80);
+  chk(await p.evaluate(() => /start-aba confirm$/.test(__reads[__reads.length - 1].cmd)), 'start-aba command: ' + await p.evaluate(() => __reads[__reads.length - 1].cmd));
+  await p.evaluate(() => __reads[__reads.length - 1].res({ errno: 0, stdout: 'result=accepted\nexp=1234567890abcdef' })); await p.waitForTimeout(200);
+  chk(await p.evaluate(() => /' status$/.test(__reads[__reads.length - 1].cmd)), 'no fresh read after the action');
+  v = await show(RUN);
+  chk(v.primary === 'stop' && v.basicActs.join() === 'stop:on' && /A run is in progress/.test(v.txt) && /does not need to stay open/.test(v.txt), 'running: ' + v.basicActs);
+  await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=acts]'); d.open = true; }); await p.waitForTimeout(40);
+  chk(await p.evaluate(() => [...document.querySelectorAll('#evoPageRoot details[data-fold=acts] [data-act]')].map(b => b.getAttribute('data-act')).join()) === 'start_aa,start_aba,continue_holdout,promote,rollback', 'other actions while running');
+  await p.evaluate(() => document.querySelector('#evoPageRoot .evo-pg-btn.primary').click()); await p.waitForTimeout(60);
+  chk(await p.evaluate(() => /' stop$/.test(__reads[__reads.length - 1].cmd)), 'Stop did not run the stop command at once');
+  await p.evaluate(() => __reads[__reads.length - 1].res({ errno: 0, stdout: 'result=accepted' })); await p.waitForTimeout(200);
+  v = await show(PROMO);
+  chk(v.primary === 'promote' && /Result confirmed for this configuration/.test(v.txt), 'promote primary');
+  await p.evaluate(() => document.querySelector('#evoPageRoot .evo-pg-btn.primary').click()); await p.waitForTimeout(40);
+  await p.evaluate(() => document.querySelector('#evoPageRoot .evo-pg-btn.primary').click()); await p.waitForTimeout(80);
+  chk(await p.evaluate(() => /' promote 'f9ae5096625d646d'$/.test(__reads[__reads.length - 1].cmd)), 'promote command: ' + await p.evaluate(() => __reads[__reads.length - 1].cmd));
+  await p.evaluate(() => __reads[__reads.length - 1].res({ errno: 0, stdout: 'result=blocked\nreason=holdout_missing' })); await p.waitForTimeout(200);
+  v = await show(ROLLONLY);
+  chk(!v.primary && v.basicActs.length === 0 && /Nothing to do right now/.test(v.txt) && /Change applied/.test(v.txt), 'rollback picked as the next step: ' + v.primary + ' ' + v.basicActs);
+  await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=acts]'); d.open = true; }); await p.waitForTimeout(40);
+  chk(await p.evaluate(() => { const b = document.querySelector('#evoPageRoot details[data-fold=acts] [data-act=rollback]'); return b && !b.disabled; }), 'rollback is not available under Other actions');
+  v = await show(NONE);
+  chk(!v.primary && v.basicDisabled === 0 && /Nothing to do right now/.test(v.txt) && /one experiment of this kind per day/.test(v.txt), 'all disabled: ' + v.basicTxt.slice(0, 200));
+  await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=gates]'); d.open = true; }); await p.waitForTimeout(40);
+  const gt = await p.evaluate(() => document.querySelector('#evoPageRoot details[data-fold=gates]').textContent);
+  chk(/one experiment of this kind per day/.test(gt) && /not part of this build/.test(gt) && /nothing running/.test(gt) && /nothing promoted to roll back/.test(gt), 'gate reasons missing: ' + gt.slice(-400));
+  await p.evaluate(() => evolutionPageAct('start_aa')); await p.waitForTimeout(60);
+  chk(await p.evaluate(() => !/start-aa$/.test(__reads[__reads.length - 1].cmd)), 'a disabled action ran');
+  v = await show(PRELIM);
+  chk(/A preliminary result exists/.test(v.basicTxt) && !/%/.test(v.basicTxt), 'preliminary percentage on the basic screen: ' + v.basicTxt);
+  await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=evid]'); d.open = true; }); await p.waitForTimeout(40);
+  chk(/-5\.2 % · preliminary/.test(await p.evaluate(() => document.querySelector('#evoPageRoot details[data-fold=evid]').textContent)), 'preliminary figure not labelled under Evidence');
+  /* Hostile history stays text; strict numbers. */
+  await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=hist]'); d.open = true; }); await p.waitForTimeout(40);
+  chk(await p.evaluate(() => !document.querySelector('#evoPageRoot script, #evoPageRoot img') && !/<script>|<img|\$\(id\)|Infinity|1e9|NaN/.test(_el('evoPageRoot').textContent)), 'hostile or malformed text rendered');
+  chk(await p.evaluate(() => evoxNum('0') === 0 && evoxNum('NaN') === null && evoxNum('Infinity') === null && evoxNum('1e9') === null && evoxNum('5', 0, 2) === null && evoxPct('0') === '0.0 %' && evoxPct('x') === null), 'strict numbers');
+  /* Fold state survives a repaint; canary never enabled. */
+  await p.evaluate(() => cfgRender()); await p.waitForTimeout(60);
+  chk(await p.evaluate(() => document.querySelector('#evoPageRoot details[data-fold=hist]').open && !document.querySelector('#evoPageRoot [data-act=canary]')), 'fold state lost on repaint or a canary control appeared');
+  /* Shared geometry equals a report section. */
+  const geo = await p.evaluate(() => {
+    const ref = logReportSec('Reference'); ref.appendChild(logReportRow('k', 'v')); document.getElementById('evoPageRoot').appendChild(ref);
+    const a = getComputedStyle(document.querySelector('#evoPageRoot > .lgr-sec:not(.evo-hero)')), b = getComputedStyle(ref);
+    const at = getComputedStyle(document.querySelector('#evoPageRoot > .lgr-sec:not(.evo-hero) .lgr-sec-t')), bt = getComputedStyle(ref.querySelector('.lgr-sec-t'));
+    const out = ['borderTopLeftRadius', 'paddingTop', 'paddingLeft', 'backgroundImage'].every(k => a[k] === b[k]) && ['fontSize', 'fontWeight', 'textTransform'].every(k => at[k] === bt[k]);
+    ref.remove(); return out;
+  });
+  chk(geo, 'Evolution sections differ from the shared report section');
+  /* Layout matrix. */
+  for (const lang of ['ru', 'en', 'ar']) {
+    const t = lang === 'en' ? s : await rp.open(WEB, { lang, width: 360 }); const q = t.p;
+    if (lang !== 'en') await q.evaluate(o => { window.asbRunDetached = async () => ({ errno: 0, stdout: o }); openConfigPage(); }, BASE);
+    else await q.evaluate(o => { window.asbRunDetached = async () => ({ errno: 0, stdout: o }); }, BASE);
+    await q.waitForTimeout(300); await q.evaluate(() => cfgOpenEvolution()); await q.waitForTimeout(400);
+    for (const w of [320, 360, 384, 400]) for (const theme of ['dark', 'light']) for (const glass of [0, 1]) {
+      await q.setViewportSize({ width: w, height: 900 });
+      const r = await q.evaluate(([t, g]) => {
+        const de = document.documentElement;
+        if (t === 'light') de.setAttribute('data-asb-theme', 'light'); else de.removeAttribute('data-asb-theme');
+        if (g) de.setAttribute('data-asb-glass', '1'); else de.removeAttribute('data-asb-glass');
+        document.querySelectorAll('#evoPageRoot details').forEach(d => d.open = true);
+        const root = _el('evoPageRoot'), R = e => e.getBoundingClientRect(), rr = R(root);
+        const out = [...root.querySelectorAll('*')].filter(e => e.offsetParent !== null && e.tagName !== 'PRE').filter(e => { const b = R(e); return b.width > 0 && (b.right > rr.right + 1.5 || b.left < rr.left - 1.5); }).map(e => e.className || e.tagName);
+        const cta = root.querySelector('.evo-pg-btn.primary'); const cr = cta ? R(cta) : null;
+        return { out: out.slice(0, 4), doc: de.scrollWidth > de.clientWidth + 1, cta: !cta || (cr.width > 40 && cr.right <= rr.right + 1), dir: de.getAttribute('dir') };
+      }, [theme, glass]);
+      const tag = [lang, w, theme, glass ? 'glass' : 'solid'].join('/');
+      chk(!r.out.length && !r.doc && r.cta, tag + ': overflow ' + r.out.join(',') + ' doc=' + r.doc + ' cta=' + r.cta);
+      if (lang === 'ar') chk(r.dir === 'rtl', tag + ': not RTL');
+      if (SHOTS && (w === 320 || w === 360) && lang === 'ru') await q.screenshot({ path: SHOTS + '/evo_' + w + '_' + theme + '_' + (glass ? 'glass' : 'solid') + '.png', fullPage: true });
+    }
+    if (lang !== 'en') await t.close();
+  }
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.join(' | '));
+  await s.close();
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
+JS
+node "$T/evo.js" "$T/rp.js" "$WEB" "${ASB_EVO_SHOTS:-}" || fail 'see above'
+echo 'PASS webui evolution real page: loading card alone with asbPaintYield before one read, error -> one Read again, previous data kept and marked with actions blocked, one read per entry and none per repaint, late answers dropped, <=4 basic blocks with one gate-chosen step (Stop while running, rollback never picked), commands/confirmations unchanged, everything else in folds, hostile text inert, shared section geometry, 320-400 px x RU/EN/AR x dark/light x solid/glass (host Chromium, not ColorOS WebView)'
+)
+
+t_webui_bt_evo_locale_parity() (
+# V66 test32: every key the codec cards and the Evolution page can show is in all 13 locales -
+# the literal T('key', …) calls AND the keys built at run time from the catalogues
+# (EVOX_STATES, EVOX_REASON_TEXT, EVOX_ACT, the verdict/grade/retention maps, the asbCosmicLoading
+# steps), and every reason the Executor can emit has a text. No English fallback in disguise:
+# a non-English value equal to English is allowed only for codes/brand words.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+python3 - "$ROOT" <<'PY2' || { echo 'FAIL webui bt/evolution locale parity' >&2; exit 1; }
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
+L = {f.stem: json.loads(f.read_text(encoding='utf-8')) for f in (root / 'webroot/i18n').glob('*.json')}
+assert len(L) == 13, sorted(L)
+reg = h[h.index("/* V66 test32: the LDAC/LHDC helper's state"):h.index('function cfgRenderRow(list, it, showCat) {')]
+reg += h[h.index('const EVOX_CMD = '):h.index('const _cfgInfQueue')]
+keys = set(re.findall(r"T\('([a-z0-9_]+)',", reg)) | set(re.findall(r"\['((?:bt|evox|evo)_[a-z0-9_]+)', '", reg))
+keys |= set(re.findall(r"(?:titleKey|subKey): '([a-z0-9_]+)'", reg))
+def obj(name):
+    a = h.index('const %s = {' % name); return re.findall(r'"([A-Za-z0-9_]+)":', h[a:h.index('};', a)])
+states = re.findall(r"'([A-Za-z_]+)'", h[h.index('const EVOX_STATES = ['):h.index('];', h.index('const EVOX_STATES = ['))])
+keys |= {'evox_s_' + x for x in states} | {'evox_r_' + x for x in obj('EVOX_REASON_TEXT')}
+a = h.index('const EVOX_ACT = {'); keys |= set(re.findall(r'\["(evox_act_[a-z]+)"', h[a:h.index('};', a)]))
+keys |= {'evox_snap_' + x for x in ('fresh', 'shared', 'cached')} | {'evox_arm_%d' % i for i in range(3)}
+x = (root / 'runtime/asb_evolution_exec.sh').read_text(encoding='utf-8')
+emitted = set(re.findall(r'reason=([a-z][a-z0-9_]+)', x)) | set(re.findall(r'ctl\|[a-z_]+\|0\|([a-z][a-z0-9_]+)', x)) | set(re.findall(r"WHY=['\"]?([a-z][a-z0-9_]+)", x))
+missing_text = sorted(emitted - set(obj('EVOX_REASON_TEXT')))
+assert not missing_text, 'Executor reasons without a text: %s' % missing_text
+dyn_missing = {k: [l for l, d in L.items() if k not in d] for k in sorted(keys)}
+dyn_missing = {k: v for k, v in dyn_missing.items() if v}
+assert not dyn_missing, 'missing locale keys: %s' % list(dyn_missing.items())[:8]
+same_ok = re.compile(r'^(?:[A-Z0-9/ .%+-]+|.*%s.*|Executor.*|.*A/B/A.*|.*A/A.*|Canary.*|LDAC.*|ABR|Status|Mode|Details|Snapshot)$')
+for lang, d in L.items():
+    if lang == 'en': continue
+    same = [k for k in keys if d.get(k) == L['en'].get(k) and not same_ok.match(L['en'].get(k) or '')]
+    assert len(same) <= 10, (lang, same[:12])   # loanwords such as Build, Codec, kHz, Holdout
+print('PASS webui bt/evolution locale parity: %d keys incl. runtime catalogues in 13 locales; every Executor reason has a text' % len(keys))
+PY2
 )
 
 t_webui_worker_component_runtime() (
