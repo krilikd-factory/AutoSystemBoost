@@ -5,6 +5,63 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test30 (rebuilt) - readable LDAC/LHDC cards, a calm Evolution Engine page
+
+Status: host regression; device check pending. Input: the owner's screenshots of the two codec
+cards (the status squeezed into three ~32 px tiles next to the select, words broken mid-word, a
+"?", the same heavy panel twice) and of the Evolution page ("Reading…" next to a large disabled
+"Read again" card, ten technical blocks and six buttons on the first screen).
+
+- **LDAC/LHDC cards.**
+  - One read of `asb_bt_codec.sh status` per Settings entry feeds both cards: a frozen
+    snapshot, single flight, one trailing read for a request made during a read, and a sequence
+    guard so an older answer never overwrites a newer one. No timer; the delayed read after a
+    setting change re-arms one timeout.
+  - The status is a full-width line under the control row, never in the narrow column next to
+    the select. Each card names its own axis in words: quality "Partly applied · now ABR ·
+    instead of High 900", rate "192 kHz applied". The shared snapshot (mode, codec, both axes,
+    overall result and why, how long it was kept, freshness) opens on demand as label/value
+    rows.
+  - States come only from real fields: loading, no attempt, no codec, malformed, Auto
+    ("ASB does not change the codec settings"), pending only when the helper says pending,
+    error without data, previous data after a failed refresh (marked), helper missing.
+    Unknown stays unknown. Machine codes (32775, retained_lower, kept_current, LHDC_V5/19) are
+    not on the cards.
+- **Evolution Engine page.**
+  - Built from the shared report primitives (`.lgr-body`, `.lgr-sec`, `.lgr-row`,
+    `.lgr-note`, the shared loading card, the `rpt-meta` status row) like Zygisk, Device and the
+    Eternal Log; cobalt stays an accent only.
+  - Lifecycle: the first entry shows the loading card only, with `asbPaintYield()` before one
+    bounded read. An error without data shows one compact Read again. A refresh keeps the
+    previous data, marked "Updating…" or "Previous data · the refresh failed", with actions
+    blocked until a fresh read. Every entry reads once; repaints, theme changes and folds do
+    not. A late answer of an older read is dropped.
+  - Basic screen: what is happening (plus "How it works"), the next safe step, the result, and
+    the stage of a run when there is one. The one step comes from the Executor's gate:
+    start_aa, then start_aba, then continue_holdout, then promote. A run offers Stop. Rollback is
+    never chosen by itself. A percentage appears only once confirmed; a preliminary figure is
+    labelled under Evidence.
+  - Everything the page had stays in closed folds: current experiment, evidence and limits,
+    why actions are unavailable, other actions (rollback included), build and generation,
+    history and registry, reports and technical data. Commands, confirmations, the canary lock
+    and the Executor are unchanged.
+- **Locales:** 94 new keys and 13 Executor reasons that had no text, in all 13 locales; the
+  obsolete tile keys are removed.
+- **Tests (real index.html in Chromium; only the root bridge is a fixture):**
+  - `t_webui_bt_live_panel_runtime` (rewritten): runs against the real `cfgRenderRow()` and
+    the real select at 320-400 px × RU/EN/AR × dark/light × solid/glass × 100-130 %, with
+    every state.
+  - `t_webui_evolution_real_runtime`: answers held open, so each lifecycle assertion is made
+    before the answer, plus gate fixtures, commands, the layout matrix and shared geometry.
+  - `t_webui_bt_evo_locale_parity`: includes the runtime catalogues.
+  - On source `58a33a68` the codec test fails with 248 assertions (tiles inside `.cfg-main`,
+    no single read, …) and the Evolution test fails with 9 (a "Read again" button during
+    loading, no `asbPaintYield`, six buttons on the first screen, …).
+  - The handwritten `.evo-pg` fixtures of the old tests are gone; their functional assertions
+    moved to the real-page test.
+- Host Chromium is not a ColorOS WebView check. The 15-letter word "воспроизведения" in the
+  card title still breaks inside the 320 px title column (title text unchanged).
+
 ## V66-test31, second round (not built) - honest grades, A/A without writes, one provider registry
 
 Status: host regression only. Input: the owner's V66-test30 field snapshot (source ab51c5dc):
