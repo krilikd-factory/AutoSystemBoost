@@ -3424,6 +3424,7 @@ ui_print "      + ${ASB_D_IDENTIFIED:-identified}: ${ASB_DEVICE_NAME:-unknown}"
 _soc="$(asb_prop_first ro.soc.model ro.board.platform 2>/dev/null)"
 [ -n "$_soc" ] && ui_print "      + ${ASB_D_SOC:-SoC}: ${_soc}"
 if [ "${ASB_IS_APATCH:-false}" = "true" ]; then _mgr="APatch"
+elif [ "${KSU:-}" = "true" ] && [ "${YUKISU:-}" = "1" ]; then _mgr="YukiSU"
 elif [ -n "${KSU:-}" ] || [ -d /data/adb/ksu ]; then _mgr="KernelSU"
 elif [ -d /data/adb/magisk ] || [ -n "${MAGISK_VER:-}" ]; then _mgr="Magisk"
 else _mgr=""; fi
