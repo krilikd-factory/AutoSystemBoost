@@ -10456,8 +10456,9 @@ for token in (
     assert token in b, token
 # fix351: every painted surface family carries the lower inner edge light; the count is
 # exact so a silently dropped family fails here instead of on the device.
-# V66 test31: +2 for the Evolution page family (its sections and its hero) on the same tokens.
-assert b.count('inset 0 -1px 0 var(--glass-underlight)') == 12
+# V66 test31 added 2 for the Evolution page's own sections and hero; V66 test32 removed them
+# again: the page is built from the shared .lgr-sec, which already carries the underlight.
+assert b.count('inset 0 -1px 0 var(--glass-underlight)') == 10
 # The same SOLID canvas reaches root/body/drill-in pages and the status scrim. Card materials
 # may keep their own washes; the canvas itself must not reintroduce radial/linear paint.
 for selector in ('html:root[data-asb-glass="1"] {', 'html:root[data-asb-glass="1"][data-asb-theme="light"] {'):
@@ -12486,7 +12487,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 {
   cat <<'EOF'
 const fs=require('fs'),h=fs.readFileSync(process.argv[2],'utf8');
-let _cfgGroup=null,renders=0,sounds=0,fits=0;
+let _cfgGroup=null,_cfgEntry=0,renders=0,sounds=0,fits=0;
 const page={scrollTop:0};
 function _el(id){return id==='configPage'?page:null}
 function cfgRender(){renders++} function uiSound(){sounds++}
