@@ -25,6 +25,16 @@
 #                from build files outside the reviewed tree; ASB keeps its earlier mapping
 #                (id rezygisk, name ReZygisk). BreZygisk: no public source was found; name only.
 #
+# YukiSU's ksud stages its embedded YukiZygisk payload in /data/adb/ksu/lib/yukizygisk
+# (userspace/ksud/src/core/assets.cpp ensure_yukizygisk) whenever the assets are embedded, so on
+# YukiSU that directory exists next to the standalone YukiZygisk module too. A staged payload is
+# not a second enabled provider: exactly one enabled module that the exact classifier names
+# YukiZygisk (id yukizygisk, name YukiZygisk*), on a stack classified yukisu_lkm, beside that
+# payload is coexistence_class=standalone_with_builtin_payload, the standalone module is the
+# provider and the payload's activity is not claimed. Any other provider beside the payload
+# (another family, name-only or family evidence, two modules, an unexpected root stack, a
+# binary-only zygiskd) stays ambiguous and no_mutation.
+#
 # Parking decision (fail-safe): allow_unpark only for exactly one enabled provider identified by
 # exact/family/name evidence, or Magisk's own Zygisk switched on; allow_park only after a
 # complete enumeration proves no provider at all; everything else - ambiguous, unknown, binary
@@ -120,17 +130,27 @@ zp_registry() {
   _rk=0; _ra=0; _rm=0
   [ -d "$ADB/ksu" ] && _rk=1; [ -d "$ADB/ap" ] && _ra=1; { [ -d "$ADB/magisk" ] || command -v magisk >/dev/null 2>&1; } && _rm=1
   case "$_rk$_ra$_rm" in
-    100) [ "$_yuki" = 1 ] && ROOT_STACK=yukisu_lkm || ROOT_STACK=kernelsu ;;
-    010) ROOT_STACK=apatch ;; 001) ROOT_STACK=magisk ;; 000) ROOT_STACK=unknown ;; *) ROOT_STACK=ambiguous ;;
+    100) if [ "$_yuki" = 1 ]; then ROOT_STACK=yukisu_lkm; ROOT_EVID=ksu_dir+yukizygisk_payload_path; else ROOT_STACK=kernelsu; ROOT_EVID=ksu_dir; fi ;;
+    010) ROOT_STACK=apatch; ROOT_EVID=ap_dir ;; 001) ROOT_STACK=magisk; ROOT_EVID=magisk_dir_or_binary ;;
+    000) ROOT_STACK=unknown; ROOT_EVID=none ;; *) ROOT_STACK=ambiguous; ROOT_EVID=multiple_root_dirs ;;
   esac
   _mb=0; _zp_magisk_builtin && _mb=1
 
   KIND=unknown; FAMILY=unknown; INSTALL=unknown; CONF=none; VER=unknown; EVID=none; INJ=unknown
-  DECISION=no_mutation; REASON=''
+  DECISION=no_mutation; REASON=''; COEX=none
+  BUILTIN=absent; [ "$_yuki" = 1 ] && BUILTIN=present
   if [ "$_scan" != complete ]; then
     REASON="module_scan_$_scan"
-  elif [ "$_en" -gt 1 ] || { [ "$_en" -ge 1 ] && [ "$_yuki" = 1 ]; } || { [ "$_en" -ge 1 ] && [ "$_mb" = 1 ]; }; then
-    KIND=ambiguous; FAMILY=unknown; INSTALL=ambiguous; REASON=multiple_enabled_providers
+  elif [ "$_en" -gt 1 ] || { [ "$_en" -ge 1 ] && [ "$_mb" = 1 ]; }; then
+    KIND=ambiguous; FAMILY=unknown; INSTALL=ambiguous; REASON=multiple_enabled_providers; COEX=conflict
+  elif [ "$_en" = 1 ] && [ "$_yuki" = 1 ] && [ "$_en_kind" = yukizygisk ] && [ "$_en_conf" = exact ] \
+       && [ "$ROOT_STACK" = yukisu_lkm ] && [ "$_binonly" = 0 ]; then
+    # The standalone YukiZygisk module beside YukiSU's own staged payload: one provider.
+    KIND=yukizygisk; FAMILY=yukizygisk_standalone; INSTALL=present; CONF=exact; VER="$_en_ver"; EVID="$_en_ev"
+    COEX=standalone_with_builtin_payload; REASON=one_enabled_provider_with_builtin_payload; DECISION=allow_unpark
+  elif [ "$_en" -ge 1 ] && [ "$_yuki" = 1 ]; then
+    # Another provider (or one not proven to be the standalone YukiZygisk) beside the payload.
+    KIND=ambiguous; FAMILY=unknown; INSTALL=ambiguous; REASON=provider_beside_builtin_payload_unproven; COEX=conflict
   elif [ "$_en" = 1 ]; then
     KIND="$_en_kind"; FAMILY="$_en_fam"; INSTALL=present; CONF="$_en_conf"; VER="$_en_ver"; EVID="$_en_ev"
     # A shared id without a telling name proves that SOME provider of that family is enabled
@@ -140,7 +160,7 @@ zp_registry() {
     [ "$_binonly" -gt 0 ] && { DECISION=no_mutation; KIND=ambiguous; INSTALL=ambiguous; REASON=provider_plus_unidentified_zygiskd; }
   elif [ "$_yuki" = 1 ]; then
     KIND=yukizygisk; FAMILY=yukisu_builtin; INSTALL=present; CONF=path_marker; EVID='path:ksu/lib/yukizygisk|ksu/yukizygisk'; INJ=kernel
-    REASON=yukisu_builtin_enabled_state_not_readable
+    REASON=yukisu_builtin_enabled_state_not_readable; COEX=builtin_only
   elif [ "$_mb" = 1 ]; then
     KIND=magisk_builtin; FAMILY=magisk_builtin; INSTALL=present; CONF=exact; EVID='magisk:settings.zygisk=1'; DECISION=allow_unpark; REASON=magisk_zygisk_on
   elif [ "$_binonly" -gt 0 ]; then
@@ -175,12 +195,21 @@ zp_show() {
   echo "runtime_state=not_runtime-discoverable"
   echo "injection_model=$INJ"
   echo "root_stack=$ROOT_STACK"
+  # Directory layout only: a classification by the registry, not the root daemon's own word.
+  echo "root_stack_evidence=${ROOT_EVID:-none}"
   echo "zygisk_api=unknown"
   echo "observer_state=not_probed"
   echo "evidence=$EVID"
   echo "confidence=$CONF"
   echo "module_scan=$_scan"
   echo "enabled_providers=$_en"
+  # Additive (schema 1 readers ignore them): the module count above never includes the
+  # built-in payload, which is reported on its own and is not runtime evidence.
+  echo "enabled_module_provider_count=$_en"
+  echo "builtin_payload_state=$BUILTIN"
+  echo "coexistence_class=$COEX"
+  echo "identity_confidence=$CONF"
+  case "$COEX" in conflict) echo "conflict_reason=$REASON" ;; *) [ "$_scan" = complete ] && echo "conflict_reason=none" || echo "conflict_reason=$REASON" ;; esac
   echo "zygisk_modules_without_provider=$( [ "$_en" = 0 ] && [ "$_mb" = 0 ] && [ "$_yuki" = 0 ] && echo "$_users" || echo 0)"
   echo "parking_decision=$DECISION"
   echo "parking_reason=$REASON"

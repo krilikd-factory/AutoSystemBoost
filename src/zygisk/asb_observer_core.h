@@ -29,8 +29,10 @@ public:
         /* fix339: an allowlisted app's SPAWN frame starts the record too; the companion then
          * watches the exit through a process fd instead of relying on the app keeping a socket. */
         const bool observe_spawn = frame.kind == ASB_OBSERVER_EVENT_SPAWN && (frame.flags & ASB_OBSERVER_FLAG_OBSERVE);
-        if (!asb_observer_frame_valid(frame) || (frame.kind != ASB_OBSERVER_EVENT_PROCESS_START && !observe_spawn)) {
-            ++invalid_; ++dropped_; return AsbObserverResult::invalid;
+        const int reason = asb_observer_frame_reason(frame);
+        if (reason >= 0 || (frame.kind != ASB_OBSERVER_EVENT_PROCESS_START && !observe_spawn)) {
+            reject_invalid(reason >= 0 ? static_cast<unsigned>(reason) : ASB_REJECT_FRAME_KIND);
+            return AsbObserverResult::invalid;
         }
         if (processes_.count(frame.pid)) { ++duplicate_; ++dropped_; return AsbObserverResult::duplicate; }
         auto &history = history_[frame.package];
@@ -55,7 +57,12 @@ public:
         return AsbObserverResult::accepted;
     }
 
-    void reject_invalid() { ++invalid_; ++dropped_; }
+    /* One rejected input, one primary reason: the reasons always sum to invalid(). */
+    void reject_invalid(unsigned reason) {
+        ++invalid_; ++dropped_;
+        ++rejects_[reason < ASB_REJECT_COUNT ? reason : static_cast<unsigned>(ASB_REJECT_FRAME_KIND)];
+    }
+    uint64_t rejected(unsigned reason) const { return reason < ASB_REJECT_COUNT ? rejects_[reason] : 0; }
 
     bool exit(int pid) {
         auto it = processes_.find(pid);
@@ -188,6 +195,7 @@ private:
     uint64_t ledger_events_ = 0, ledger_evicted_ = 0;
     uint64_t events_total_ = 0, dropped_ = 0, rate_limited_ = 0;
     uint64_t duplicate_ = 0, invalid_ = 0, capacity_dropped_ = 0;
+    std::array<uint64_t, ASB_REJECT_COUNT> rejects_{};
 };
 
 #endif
