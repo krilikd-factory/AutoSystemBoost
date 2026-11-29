@@ -16401,6 +16401,30 @@ function btCodecLiveLoad(delayMs) {
   })();
   return _btLive.pending;
 }
+/* V66 test30r: after a setting change the helper needs ~10-11 s for a Maximum fallback (two
+ * writes of the best pair, then the next pair, each with a 1.5 s readback); one read at 6 s
+ * caught it in the middle. A bounded chain of one-shot reads now follows it: the first at 6 s,
+ * then every 4 s while the state is still in flight, ending at the first terminal state or 26 s
+ * after the change. A new change replaces the chain; nothing repeats on its own. */
+const BT_FOLLOW_FIRST_MS = 6000, BT_FOLLOW_NEXT_MS = 4000, BT_FOLLOW_LIMIT_MS = 26000;
+function btLiveInFlight(m) {
+  if (!m || m.policy === 'system_default' || m.helper === '0') return false;
+  return m.live_grade === 'pending' || m.live_state === 'sent' || m.live_state === 'pending' || (!m.live_state && m.watch === '1');
+}
+function btCodecLiveFollow() {
+  const gen = (_btLive.followGen || 0) + 1, until = Date.now() + BT_FOLLOW_LIMIT_MS;
+  _btLive.followGen = gen;
+  clearTimeout(_btLive.timer);
+  const step = function (delay) {
+    _btLive.timer = setTimeout(async function () {
+      _btLive.timer = 0;
+      if (_btLive.followGen !== gen) return;
+      await btCodecLiveLoad(0);
+      if (_btLive.followGen === gen && btLiveInFlight(_btLive.snap) && Date.now() + BT_FOLLOW_NEXT_MS <= until) step(BT_FOLLOW_NEXT_MS);
+    }, delay);
+  };
+  step(BT_FOLLOW_FIRST_MS);
+}
 const BT_Q_LDAC = { '1000': '990/909', '1001': '660/606', '1002': '330/303', '1003': 'ABR' };
 const BT_Q_LHDC = { 5: 'Low 400', 6: 'Mid 500', 7: 'High 900', 9: 'ABR' };
 function btQualityName(v, codec) {
@@ -16449,6 +16473,7 @@ function btLiveModel() {
   if (m.helper === '0') return Object.assign(o, { kind: 'helper' });
   if (m.helper !== '1') return Object.assign(o, { kind: 'malformed' });
   const g = m.live_grade;
+  if (m.live_state === 'waiting_device') return Object.assign(o, { kind: 'no_device' });
   if (!m.live_outcome && !m.live_state && !g) return Object.assign(o, { kind: 'none' });
   if (m.live_codec === 'none') return Object.assign(o, { kind: 'no_codec' });
   if (g === 'none') return Object.assign(o, { kind: 'none' });
@@ -16475,7 +16500,12 @@ function btLiveLine(mo, a) {
     case 'none': return [T('bt_l_none', 'No check result yet'), '', 'muted'];
     case 'no_codec': return [T('bt_l_nocodec', 'No active LDAC/LHDC codec found'), '', 'muted'];
     case 'pending': return [T('bt_l_pending', 'Checking the current connection…'), '', 'wait'];
+    case 'no_device': return [T('bt_l_nodevice', 'No active LDAC/LHDC device'), '', 'muted'];
   }
+  if (mo.m.live_outcome === 'conflict')
+    return [T('bt_l_conflict', 'Changed outside ASB'), T('bt_l_conflict_d', 'ASB stopped re-applying'), 'bad'];
+  if (mo.grade === 'skipped' && mo.m.live_outcome === 'unsupported') return [T('bt_l_unsupported', 'Not supported by this link'), '', 'muted'];
+  if (mo.grade === 'skipped' && mo.m.live_outcome === 'not_exposed') return [T('bt_l_notexposed', 'Not exposed by the system'), '', 'muted'];
   const x = btLiveAxis(mo.m, a), now = x.now || unk;
   const nowTxt = T('bt_l_now', 'now %s').replace('%s', now);
   if (mo.grade === 'partial' && x.match === '0')
@@ -16508,6 +16538,20 @@ function btLiveDetails(body, mo) {
     gtxt += ' · ' + (q0 && !r0 ? T('bt_d_by_quality', 'because of the quality') : r0 && !q0 ? T('bt_d_by_rate', 'because of the sample rate') : T('bt_d_by_both', 'on both axes'));
   }
   rows.push([T('bt_d_overall', 'Overall result'), gtxt, gr[2] === 'bad']);
+  /* The pairs (quality + rate go to the stack as one config): what was asked, the best candidate,
+   * what did not hold, what a fallback left untried. Machine values become names here. */
+  const pairName = function (v) {
+    const x = /^(\d{1,10})@(\d{4,6})$/.exec(String(v || ''));
+    return x ? (btQualityName(x[1], m.live_codec) || x[1]) + ' \u00b7 ' + btRateName(x[2]) : '';
+  };
+  const pairList = function (v) { return String(v || '') === 'none' ? T('bt_d_none', 'none') : String(v || '').split(',').map(pairName).filter(Boolean).join('; '); };
+  if (pairName(m.live_pair_best)) {
+    rows.push([T('bt_d_best', 'Best candidate'), pairName(m.live_pair_best)]);
+    if (m.live_pairs_failed && m.live_pairs_failed !== 'none') rows.push([T('bt_d_failed', 'Did not hold'), pairList(m.live_pairs_failed), true]);
+    if (m.live_pairs_untested && m.live_pairs_untested !== 'none') rows.push([T('bt_d_untested', 'Not tried'), pairList(m.live_pairs_untested)]);
+    if (m.live_fallback_policy === 'rate_first') rows.push([T('bt_d_policy', 'Fallback order'), T('bt_d_rate_first', 'keep the highest rate, lower the quality first')]);
+    if (m.live_joint_caps === 'not_exposed') rows.push([T('bt_d_joint', 'Supported pairs'), T('bt_d_joint_ne', 'not exposed by the system: each pair is only known once tried')]);
+  }
   const ret = BT_RET[m.live_retained];
   rows.push([T('bt_d_kept', 'Kept'), ret ? T(ret[0], ret[1]) : T('bt_vd_unknown', 'unknown'), !ret || m.live_retained === 'no']);
   rows.push([T('bt_d_read', 'Read'), mo.stale ? T('bt_d_previous', 'previous data') + (mo.failed ? ' · ' + T('bt_d_refresh_failed', 'refresh failed') : '') : T('bt_d_fresh', 'just now') + (_btLive.at ? ' · ' + btLiveTime(_btLive.at) : ''), mo.stale]);
@@ -17893,7 +17937,7 @@ async function cfgSet(key, val, ctl) {
         if (lres === 'started' || lres === 'running' || lres === 'stock') toast(cfgToastText(key, val) + T('t_cfg_saved_checking', ' \u00b7 saved, checking the headset'), cfgToastType(key));
         else toast(T('ldac_helper_missing', 'LDAC helper is not available in this build; nothing was changed'), 'warn');
         cfgRender();
-        btCodecLiveLoad(6000);   /* one read once the helper had time to write and read back */
+        btCodecLiveFollow();   /* one-shot reads until the helper reaches a terminal outcome (bounded) */
         if (ctl) ctl.classList.remove('busy');
         return;
       }

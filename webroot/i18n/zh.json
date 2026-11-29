@@ -4885,5 +4885,18 @@
   "evox_r_owner_restore_pending": "所有者仍在恢复原始模式",
   "evox_r_owner_build_unknown": "governor 构建未知：所有结论暂缓",
   "evox_r_owner_build_invalid": "governor 构建标识无效：所有结论暂缓",
-  "evox_r_no_owner_readback_review": "仅复查：无所有者回读审核"
+  "evox_r_no_owner_readback_review": "仅复查：无所有者回读审核",
+  "bt_l_nodevice": "没有活动的 LDAC/LHDC 设备",
+  "bt_l_conflict": "在 ASB 之外被更改",
+  "bt_l_conflict_d": "ASB 已停止重新应用",
+  "bt_l_unsupported": "此连接不支持",
+  "bt_l_notexposed": "系统未公开",
+  "bt_d_none": "无",
+  "bt_d_best": "最佳候选",
+  "bt_d_failed": "未保持",
+  "bt_d_untested": "未尝试",
+  "bt_d_policy": "回退顺序",
+  "bt_d_rate_first": "保持最高采样率，先降低音质",
+  "bt_d_joint": "支持的组合",
+  "bt_d_joint_ne": "系统未公开：每种组合只有尝试后才知道"
 }

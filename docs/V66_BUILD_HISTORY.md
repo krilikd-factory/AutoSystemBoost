@@ -5,6 +5,51 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test30 (rebuilt again) - LDAC/LHDC quality and rate judged as one pair
+
+Status: host regression and JVM simulation; no Bluetooth field matrix yet. Input: two asbdiag
+snapshots of V66-test30 (source e3c69f17), both with LHDC V5, max/max, rates 192/96/48 offered:
+- quality asked High 900 (0x8007), read back ABR (0x8009); 192 kHz sent and read back;
+- profile 2/4, 3 writes, drifts 0, stale_readbacks 0;
+- states applied_lower, then retained_lower, grade partial.
+
+- **What the snapshots prove.** Rate worked; quality did not reach High 900. The fallback was the
+  documented order: High 900 + 192 kHz was refused twice, then ABR + 192 kHz held. High 900 +
+  96 kHz was never tried, so nothing says High 900 fails at every rate. No second writer, no
+  drift and no reconnect failure appear in these sessions.
+- **Helper (Variant A, no change of priority):**
+  - Profiles are no longer silently capped at 4: with three offered rates, 48 kHz used to
+    vanish before the attempt. MAX_WRITES (6) still bounds the work.
+  - The state file records the pairs as facts: `pair_requested`, `pair_best`, `pair_final`,
+    `pairs_failed`, `pairs_untested`, `fallback_policy` (rate_first: keep the highest rate,
+    lower the quality first) and `joint_caps=not_exposed`. The selectable capabilities list each
+    axis alone and no quality+rate pairs, so a pair is only known once tried.
+  - A fixed value never falls back.
+- **WebUI.**
+  - After a setting change the codec cards follow the helper with one-shot reads: at 6 s, then
+    every 4 s only while it is still in flight, stopping at the first terminal state or 26 s. A
+    new change replaces the chain; no setInterval.
+  - New named states: no active LDAC/LHDC device, changed outside ASB, not supported, not
+    exposed.
+  - The details list the best candidate, the pairs that did not hold, the pairs not tried
+    (e.g. "High 900 · 96 kHz") and the fallback order, in words.
+- **asbdiag:** an [INFO] line with the pairs (no verdict change; `tools/asb_diag.sh` and
+  `system/bin/asbdiag` identical).
+- **Config:** the `bt_ldac_quality` / `bt_ldac_rate` comments in `governor.conf` and `.shipped`
+  describe LDAC and LHDC, `max`, the joint write and the fallback. Defaults and the schema are
+  unchanged.
+- **Tests:**
+  - 6 new JVM scenarios: `reject_only_high_192`, `high_192_accepted_then_reverted`,
+    `three_rates_budget`, `manual_high_192_not_kept`, `ldac_joint_rejection`,
+    `reconnect_without_broadcasts`.
+  - 4 new mutations: profile cap, bit depth/channel mode in the write, the High candidate swapped
+    for ABR, and the stale-readback guard.
+  - `t_webui_bt_follow_runtime` on the real page with a virtual clock.
+  - The asbdiag pairs line.
+  - The new JVM scenarios that assert pairs fail on e3c69f17; the follow test fails there too.
+- Not proven: why the stack refused High 900 + 192 kHz, whether High 900 + 96 kHz works on this
+  headset, any LDAC field behaviour, reboot/Bluetooth off-on/multipoint retention.
+
 ## V66-test30 (rebuilt) - readable LDAC/LHDC cards, a calm Evolution Engine page
 
 Status: host regression; device check pending. Input: the owner's screenshots of the two codec
