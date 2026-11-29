@@ -5229,6 +5229,8 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
     if [ -f "$MODDIR/runtime/asb_zygisk_park.sh" ]; then
       _zk_out="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_park.sh" status 2>/dev/null)"
       P "     libraries  : $(printf '%s\n' "$_zk_out" | sed -n 's/^asb_libraries=//p' | head -1) provider=$(printf '%s\n' "$_zk_out" | sed -n 's/^provider=//p' | head -1) seen_before=$(printf '%s\n' "$_zk_out" | sed -n 's/^provider_seen=//p' | head -1)"
+      # V66 test31: the shared registry's kind/family and the fail-safe parking decision.
+      P "     registry   : kind=$(printf '%s\n' "$_zk_out" | sed -n 's/^provider_kind=//p' | head -1) family=$(printf '%s\n' "$_zk_out" | sed -n 's/^provider_family=//p' | head -1) parking=$(printf '%s\n' "$_zk_out" | sed -n 's/^parking_decision=//p' | head -1) ($(printf '%s\n' "$_zk_out" | sed -n 's/^parking_reason=//p' | head -1)) runtime=not_runtime-discoverable"
     fi
     if [ -f "$MODDIR/runtime/asb_zygisk_link.sh" ]; then
       _zl_out="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_link.sh" status 2>/dev/null)"

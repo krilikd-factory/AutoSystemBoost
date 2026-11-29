@@ -3,54 +3,133 @@
 # No Android app is injected here; on-device Zygisk validation remains a separate requirement.
 
 t_zygisk_park_runtime() (
-  # KernelSU-Next hides the WebUI and action of a module whose zygisk/ folder has
-  # files while no Zygisk provider runs. ASB sets its libraries aside at boot when no provider
-  # is enabled, brings them back when one is, and its scripts follow the parked folder.
+  # KernelSU-Next hides the WebUI and action of a module whose zygisk/ folder has files while no
+  # Zygisk provider runs. ASB sets its libraries aside when the shared registry PROVES there is
+  # no provider and brings them back when it proves one is enabled. V66 test31: unknown,
+  # ambiguous, binary-only, YukiSU built-in, a Zygisk module without a known provider, an
+  # unreadable or partial scan change nothing - byte for byte. Only ASB's own folders move.
   set -eu
   ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
   fail() { echo "FAIL zygisk park: $*" >&2; exit 1; }
-  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  T="$(mktemp -d)"; trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT
   M="$T/modules"; A="$M/AutoSystemBoost"
-  mkdir -p "$A/zygisk" "$A/config"
+  mkdir -p "$A/zygisk" "$A/config" "$A/runtime" "$T/adb"
+  cp "$ROOT/runtime/asb_zygisk_providers.sh" "$A/runtime/"
   : > "$A/zygisk/arm64-v8a.so"; echo x > "$A/zygisk/policy"
-  run() { env -u KSU -u APATCH -u ZYGISK_ENABLED PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_SEEN="$T/seen" sh "$ROOT/runtime/asb_zygisk_park.sh" "$@"; }
-  out="$(run boot)"; [ "$out" = asb_libraries=parked ] || fail "no provider: $out"
-  [ ! -e "$A/zygisk" ] && [ -f "$A/zygisk.off/arm64-v8a.so" ] || fail 'libraries not parked'
-  out="$(run boot)"; [ "$out" = asb_libraries=parked ] || fail "second boot: $out"
+  run() { env -u KSU -u APATCH -u ZYGISK_ENABLED PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" ASB_ZP_SEEN="$T/seen" sh "$ROOT/runtime/asb_zygisk_park.sh" "$@"; }
+  lib() { run "$@" | sed -n 's/^asb_libraries=//p'; }
+  snap() { (cd "$A" && find . -print | LC_ALL=C sort; cat "$A"/zygisk*/arm64-v8a.so "$A"/zygisk*/policy 2>/dev/null) | sha256sum; }
+  same() {  # label cmd: the libraries' state must not change at all
+    _b="$(snap)"; _o="$(run "$2")"; [ "$(snap)" = "$_b" ] || fail "$1 changed the libraries: $_o"
+    printf '%s\n' "$_o" | grep -qx 'parking_decision=no_mutation' || fail "$1 is not no_mutation: $_o"
+  }
+  prov() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=%s\n' "$2" "$3" "${4:-1.0}" > "$M/$1/module.prop"; }
+  # Proven absent (complete scan, nothing provider-like): parked, idempotently.
+  [ "$(lib boot)" = parked ] && [ ! -e "$A/zygisk" ] && [ -f "$A/zygisk.off/arm64-v8a.so" ] || fail 'no provider: not parked'
+  [ "$(lib boot)" = parked ] || fail 'second boot'
   grep -q '^POLICY="${ASB_ZYGISK_POLICY:-$ZMOD/policy}"' "$ROOT/runtime/asb_zygisk.sh" || fail 'asb_zygisk.sh does not follow the parked folder'
-  ( MODDIR="$A"; . /dev/null; ZMOD="$MODDIR/zygisk"; [ -d "$ZMOD" ] || [ ! -d "$MODDIR/zygisk.off" ] || ZMOD="$MODDIR/zygisk.off"; [ "$ZMOD" = "$A/zygisk.off" ] ) || fail 'resolver'
-  mkdir -p "$M/zygisksu/bin"; printf 'name=NeoZygisk\n' > "$M/zygisksu/module.prop"; : > "$M/zygisksu/disable"
-  out="$(run unpark)"; [ "$out" = asb_libraries=parked ] || fail "disabled provider unparked: $out"
+  ( MODDIR="$A"; ZMOD="$MODDIR/zygisk"; [ -d "$ZMOD" ] || [ ! -d "$MODDIR/zygisk.off" ] || ZMOD="$MODDIR/zygisk.off"; [ "$ZMOD" = "$A/zygisk.off" ] ) || fail 'resolver'
+  # A disabled provider is not an enabled one.
+  prov zygisksu zygisksu NeoZygisk; : > "$M/zygisksu/disable"
+  [ "$(lib unpark)" = parked ] || fail 'disabled provider unparked'
   rm -f "$M/zygisksu/disable"
-  out="$(run unpark)"; [ "$out" = asb_libraries=active ] || fail "enabled provider: $out"
-  [ -f "$A/zygisk/arm64-v8a.so" ] && [ ! -e "$A/zygisk.off" ] || fail 'libraries not restored'
+  out="$(run unpark)"; printf '%s\n' "$out" | grep -qx 'asb_libraries=active' && printf '%s\n' "$out" | grep -qx 'park_result=unparked' || fail "enabled provider: $out"
+  [ -f "$A/zygisk/arm64-v8a.so" ] && [ ! -e "$A/zygisk.off" ] && [ -f "$T/seen" ] || fail 'libraries not restored / sighting not remembered'
+  [ "$(lib unpark)" = active ] || fail 'unpark is not idempotent'
   : > "$M/zygisksu/remove"
-  out="$(run unpark)"; [ "$out" = asb_libraries=active ] || fail 'unpark must never park'
-  out="$(run boot)"; [ "$out" = asb_libraries=parked ] || fail "pending removal still counted: $out"
-  rm -f "$M/zygisksu/remove" "$M/zygisksu/module.prop"; : > "$M/zygisksu/bin/zygiskd"
-  out="$(run boot)"; [ "$out" = asb_libraries=active ] || fail "bin/zygiskd provider not seen: $out"
-  rm -rf "$M/zygisksu"; rm -f "$T/seen"
-  out="$(run boot)"; [ "$out" = asb_libraries=parked ] || fail "provider gone: $out"
-  mkdir -p "$M/zn"; printf 'id=zygisksu\nname=Zygisk Next (fork)\n' > "$M/zn/module.prop"
-  out="$(run boot)"; [ "$out" = asb_libraries=active ] || fail "provider by module id not seen: $out"
-  rm -rf "$M/zn"; rm -f "$T/seen"; run boot >/dev/null
-  mkdir -p "$M/lsp/zygisk"; printf 'id=zygisk_lsposed\nname=LSPosed\n' > "$M/lsp/module.prop"; : > "$M/lsp/zygisk/arm64-v8a.so"
-  : > "$M/lsp/disable"
-  out="$(run boot)"; [ "$out" = asb_libraries=parked ] || fail "disabled Zygisk module counted: $out"
-  rm -f "$M/lsp/disable"
-  out="$(run boot)"; [ "$out" = asb_libraries=active ] || fail "built-in provider with a Zygisk module not seen: $out"
-  [ -f "$T/seen" ] || fail 'provider sighting not remembered'
-  rm -rf "$M/lsp"
-  out="$(run boot)"; [ "$out" = asb_libraries=active ] || fail "remembered provider parked at boot: $out"
-  run status | grep -qx provider_seen=1 || fail 'status lacks the remembered sighting'
-  out="$(run unpark)"; [ "$out" = asb_libraries=active ] || fail "unpark parked: $out"
+  # The boot after a sighting: one boot of grace; the post-boot pass never parks and forgets it.
+  out="$(run boot)"; printf '%s\n' "$out" | grep -q 'boot_grace_after_sighting' && [ "$(lib status)" = active ] || fail "grace: $out"
+  [ "$(lib unpark)" = active ] || fail 'unpark must never park'
   [ ! -e "$T/seen" ] || fail 'sighting kept without a provider'
-  out="$(run boot)"; [ "$out" = asb_libraries=parked ] || fail "stale sighting kept the libraries: $out"
+  [ "$(lib boot)" = parked ] || fail 'pending removal still counted'
+  rm -rf "$M/zygisksu"
+  # Unknown evidence: nothing moves (parked stays parked, active stays active).
+  mkdir -p "$M/odd/bin"; : > "$M/odd/bin/zygiskd"; same 'binary-only zygiskd' boot; rm -rf "$M/odd"
+  mkdir -p "$M/lsp/zygisk"; printf 'id=zygisk_lsposed\nname=LSPosed\n' > "$M/lsp/module.prop"; : > "$M/lsp/zygisk/arm64-v8a.so"
+  same 'a Zygisk module without a known provider' boot
+  : > "$M/lsp/disable"; [ "$(lib boot)" = parked ] || fail 'a disabled Zygisk module counted'; rm -rf "$M/lsp"
+  mkdir -p "$T/adb/ksu/lib/yukizygisk"; same 'YukiSU built-in (no module dir)' boot
+  out="$(run status)"; printf '%s\n' "$out" | grep -qx 'provider_kind=yukizygisk' && printf '%s\n' "$out" | grep -qx 'provider_family=yukisu_builtin' || fail "Yuki built-in: $out"
+  rm -rf "$T/adb/ksu"
+  prov a zygisksu NyaZygisk; prov b zygisksu NeoZygisk; same 'two enabled providers' boot; rm -rf "$M/a" "$M/b"
+  if [ "$(id -u)" != 0 ]; then
+    prov p zygisksu NyaZygisk; chmod 000 "$M/p/module.prop"; same 'an unreadable module.prop' boot; chmod 644 "$M/p/module.prop"; rm -rf "$M/p"
+  fi
+  i=0; while [ $i -lt 70 ]; do mkdir -p "$M/m$i"; i=$((i + 1)); done; same 'a partial scan (over 64 modules)' boot; rm -rf "$M"/m[0-9]*
+  # Unpark with an enabled Zygisk Next (id + name), then the folders' own safety.
+  prov zn zygisksu 'Zygisk Next'; [ "$(lib unpark)" = active ] || fail 'Zygisk Next not seen'
+  mkdir -p "$A/zygisk.off"; same 'both folders present' boot; rmdir "$A/zygisk.off"
+  rm -rf "$M/zn"; rm -f "$T/seen"
+  if [ "$(id -u)" != 0 ]; then
+    chmod 555 "$A"; out="$(run boot)"; chmod 755 "$A"
+    printf '%s\n' "$out" | grep -qx 'park_result=failed' && [ -d "$A/zygisk" ] || fail "a failed rename reported as success: $out"
+  fi
   grep -q 'asb_zygisk_park.sh" boot' "$ROOT/post-fs-data.sh" || fail 'post-fs-data does not park'
   awk '/asb_zygisk_park.sh" boot/{p=NR} /asb_zygisk.sh" sync/{s=NR} END{exit !(p && s && p < s)}' "$ROOT/post-fs-data.sh" || fail 'park must run before the policy sync'
   grep -q 'asb_zygisk_park.sh" unpark' "$ROOT/service.sh" || fail 'service does not unpark'
   grep -q "asb_libraries" "$ROOT/runtime/asb_zygisk_info.sh" || fail 'provider section lacks the library state'
-  echo 'PASS zygisk park: libraries set aside without an enabled provider, restored with one, unpark never parks, scripts follow the parked folder'
+  ! grep -q 'rm -rf' "$ROOT/runtime/asb_zygisk_park.sh" || fail 'the parking script deletes files'
+  echo 'PASS zygisk park: proven absent parks, one enabled provider unparks, unknown/ambiguous/binary-only/Yuki built-in/Zygisk module without provider/unreadable/partial change nothing byte for byte, boot grace, both folders and failed renames never reported as success, nothing deleted'
+)
+
+t_zygisk_providers_runtime() (
+  # V66 test31: the shared provider registry on fixtures of the seven providers (module.prop
+  # markers from the reviewed sources named in asb_zygisk_providers.sh), shared ids, Onyx by
+  # id/name/binary, both Yuki forms, conflicting and hostile metadata - and the SAME result in
+  # the parking script, the device page collector and the Passport. Nothing is written.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk providers: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  M="$T/modules"; A="$M/AutoSystemBoost"; mkdir -p "$A/runtime" "$T/adb"; cp "$ROOT/runtime/asb_zygisk_providers.sh" "$A/runtime/"
+  reg() { env -u KSU -u APATCH -u ZYGISK_ENABLED PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" sh "$ROOT/runtime/asb_zygisk_providers.sh" show; }
+  kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+  clean() { find "$M" -mindepth 1 -maxdepth 1 ! -name AutoSystemBoost -exec rm -rf {} +; rm -rf "$T/adb"; mkdir -p "$T/adb"; }
+  prov() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=%s\n' "$2" "$3" "${4:-1.0}" > "$M/$1/module.prop"; }
+  for spec in 'nyazygisk:zygisksu:NyaZygisk:zygisksu' 'neozygisk:zygisksu:NeoZygisk:zygisksu' 'zygisk_next:zygisksu:Zygisk Next:zygisksu' \
+              'rezygisk:rezygisk:ReZygisk:rezygisk' 'brezygisk:rezygisk:BreZygisk:rezygisk' 'onyxzygisk:onyxzygisk:OnyxZygisk:onyxzygisk' \
+              'yukizygisk:yukizygisk:YukiZygisk:yukizygisk_standalone'; do
+    kind="${spec%%:*}"; r="${spec#*:}"; id="${r%%:*}"; r="${r#*:}"; name="${r%%:*}"; fam="${r#*:}"
+    clean; prov "$kind-dir" "$id" "$name" 'v2.6 (100)'; o="$(reg)"
+    [ "$(kv "$o" provider_kind)" = "$kind" ] && [ "$(kv "$o" provider_family)" = "$fam" ] && [ "$(kv "$o" confidence)" = exact ] \
+      && [ "$(kv "$o" install_state)" = present ] && [ "$(kv "$o" parking_decision)" = allow_unpark ] && [ "$(kv "$o" runtime_state)" = not_runtime-discoverable ] \
+      || fail "$kind: $o"
+  done
+  # Shared ids without a telling name: the family, never a guessed kind.
+  clean; prov x zygisksu 'Some Zygisk'; o="$(reg)"; [ "$(kv "$o" provider_kind)" = unknown ] && [ "$(kv "$o" provider_family)" = zygisksu ] && [ "$(kv "$o" confidence)" = family ] || fail "shared zygisksu: $o"
+  clean; prov x rezygisk 'Something'; o="$(reg)"; [ "$(kv "$o" provider_kind)" = unknown ] && [ "$(kv "$o" provider_family)" = rezygisk ] || fail "shared rezygisk: $o"
+  # Onyx: id+name exact (above), name under another id, binary only - three confidences.
+  clean; prov o other OnyxZygisk; o="$(reg)"; [ "$(kv "$o" provider_kind)" = onyxzygisk ] && [ "$(kv "$o" confidence)" = name_only ] || fail "onyx name only: $o"
+  clean; mkdir -p "$M/o/bin"; : > "$M/o/bin/zygiskd64"; o="$(reg)"
+  [ "$(kv "$o" provider_kind)" = unknown ] && [ "$(kv "$o" confidence)" = binary_only ] && [ "$(kv "$o" parking_decision)" = no_mutation ] || fail "binary only: $o"
+  # Yuki: built-in (no module dir) vs standalone module.
+  clean; mkdir -p "$T/adb/ksu/lib/yukizygisk"; o="$(reg)"
+  [ "$(kv "$o" provider_family)" = yukisu_builtin ] && [ "$(kv "$o" install_state)" = present ] && [ "$(kv "$o" injection_model)" = kernel ] \
+    && [ "$(kv "$o" root_stack)" = yukisu_lkm ] && [ "$(kv "$o" parking_decision)" = no_mutation ] || fail "Yuki built-in: $o"
+  # YukiSU disables other Zygisk implementations when its own is on: that is not "absent".
+  prov n zygisksu NyaZygisk; : > "$M/n/disable"; o="$(reg)"; [ "$(kv "$o" parking_decision)" = no_mutation ] || fail "Yuki built-in with a disabled module: $o"
+  clean; mkdir -p "$T/adb/ksu"; prov y yukizygisk YukiZygisk; o="$(reg)"; [ "$(kv "$o" provider_family)" = yukizygisk_standalone ] && [ "$(kv "$o" root_stack)" = kernelsu ] || fail "Yuki standalone: $o"
+  # Conflicts, states, hostile metadata.
+  clean; prov a zygisksu NyaZygisk; prov b rezygisk ReZygisk; o="$(reg)"; [ "$(kv "$o" provider_kind)" = ambiguous ] && [ "$(kv "$o" parking_decision)" = no_mutation ] || fail "two enabled: $o"
+  : > "$M/b/disable"; o="$(reg)"; [ "$(kv "$o" provider_kind)" = nyazygisk ] && printf '%s\n' "$o" | grep -q '^provider|rezygisk|rezygisk|disabled|' || fail "one enabled one disabled: $o"
+  clean; prov a zygisksu NyaZygisk; : > "$M/a/remove"; o="$(reg)"; [ "$(kv "$o" install_state)" = pending_remove ] && [ "$(kv "$o" parking_decision)" = allow_park ] || fail "pending removal: $o"
+  clean; o="$(reg)"; [ "$(kv "$o" install_state)" = absent ] && [ "$(kv "$o" parking_decision)" = allow_park ] || fail "none: $o"
+  clean; mkdir -p "$M/h"; printf 'id=zygisksu\r\nname=Nya`id`$(id)Zygisk<b>\r\nversion=$(reboot);x\r\n' > "$M/h/module.prop"; o="$(reg)"
+  printf '%s\n' "$o" | grep -q '\$(\|`\|<b>' && fail "hostile metadata echoed: $o"
+  # One registry for every reader: park, the device page collector and the Passport agree.
+  clean; prov n zygisksu NyaZygisk 'v2.6'
+  p="$(env -u KSU -u APATCH PATH=/usr/bin:/bin MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" ASB_ZP_SEEN="$T/seen" sh "$ROOT/runtime/asb_zygisk_park.sh" status)"
+  [ "$(kv "$p" provider_kind)" = nyazygisk ] && [ "$(kv "$p" parking_decision)" = allow_unpark ] || fail "park disagrees: $p"
+  i="$(DATA="$T/x" MODDIR="$A" PROC="$T/proc" ASB_ZYGISK_MODULES_DIR="$M" ASB_ZYGISK_ADB_DIR="$T/adb" ASB_ZP_REGISTRY="$ROOT/runtime/asb_zygisk_providers.sh" sh -c '
+      _emit() { printf "%s|%s=%s\n" "$1" "$2" "$3"; }; _read() { cat "$1" 2>/dev/null; }; . "$1"; _asb_zygisk_provider_info' x "$ROOT/runtime/asb_zygisk_info.sh")"
+  printf '%s\n' "$i" | grep -qx 'zygisk_provider|provider=NyaZygisk' && printf '%s\n' "$i" | grep -qx 'zygisk_provider|provider_kind=nyazygisk' || fail "device page disagrees: $i"
+  mkdir -p "$T/pp/adb"; ln -s "$M" "$T/pp/adb/modules"
+  q="$(MODDIR="$A" ASB_ZP_REGISTRY="$ROOT/runtime/asb_zygisk_providers.sh" ASB_PP_ADB="$T/pp/adb" ASB_PP_SYS="$T/none" ASB_PP_PROC="$T/none" ASB_PP_DEV="$T/none" ASB_EVO_LAB="$T/none" sh "$ROOT/runtime/asb_passport.sh" show 2>/dev/null)"
+  [ "$(kv "$q" zygisk_provider)" = nyazygisk ] && [ "$(kv "$q" zygisk_family)" = zygisksu ] || fail "Passport disagrees: $(kv "$q" zygisk_provider)"
+  # Read-only, no process or network access.
+  ! grep -Eq '(^|[^a-z_])(rm|mv|touch|chmod|setprop|resetprop|insmod|reboot)[[:space:]]' "$ROOT/runtime/asb_zygisk_providers.sh" || fail 'the registry contains a writer'
+  ! grep -Eq 'curl|wget|/proc/[0-9*]+/cmdline|ps -A|pidof' "$ROOT/runtime/asb_zygisk_providers.sh" || fail 'the registry scans processes or the network'
+  echo 'PASS zygisk providers: Nya/Neo/Zygisk Next/Re/Bre/Onyx/Yuki exact; shared ids as family; Onyx name-only and binary-only; Yuki built-in vs standalone; conflicts, states, hostile metadata; park, device page and Passport read one registry; read-only'
 )
 
 t_zygisk_native_core_runtime() (
@@ -1193,7 +1272,7 @@ t_zygisk_info_runtime() (
   fail() { echo "FAIL observer diagnostics: $*" >&2; exit 1; }
   T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/mod/runtime" "$T/mod/config" "$T/mod/zygisk" "$T/data/asb/zygisk_observer" "$T/run" "$T/proc/4242"
-  cp "$ROOT/runtime/asb_zygisk.sh" "$ROOT/runtime/asb_zygisk_info.sh" "$T/mod/runtime/"
+  cp "$ROOT/runtime/asb_zygisk.sh" "$ROOT/runtime/asb_zygisk_info.sh" "$ROOT/runtime/asb_zygisk_providers.sh" "$T/mod/runtime/"
   printf 'zygisk_enabled=1\nzygisk_mode=observer\nzygisk_hints=1\nzygisk_launch=1\nzygisk_ledger=1\n' > "$T/mod/config/governor.conf"
   printf 'com.example.app\n' > "$T/data/asb/zygisk_observer/packages.list"
   printf 'v=2\ngen=42\nobserver=1\nhints=1\nlaunch=1\nledger=1\npkg=com.example.app\n' > "$T/mod/zygisk/policy"

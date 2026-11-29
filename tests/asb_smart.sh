@@ -9306,14 +9306,15 @@ stack() {  # dir layout...  (layout: cpus:maxfreq)
   for z in cpu-0-0 battery skin; do mkdir -p "$d/sys/class/thermal/thermal_zone_$z"; echo "$z" > "$d/sys/class/thermal/thermal_zone_$z/type"; done
   echo bbr > "$d/proc/sys/net/ipv4/tcp_congestion_control"; echo 'reno cubic bbr' > "$d/proc/sys/net/ipv4/tcp_available_congestion_control"; echo fq_codel > "$d/proc/sys/net/core/default_qdisc"
   echo 'some avg10=0.00' > "$d/proc/pressure/memory"; printf 'MemTotal:       15500000 kB\n' > "$d/proc/meminfo"; mkdir -p "$d/adb/modules/zygisksu"
+  printf 'id=zygisksu\nname=NyaZygisk\nversion=v2.6\n' > "$d/adb/modules/zygisksu/module.prop"
   printf 'mem|bus_dcvs|voters=2|active=2|doms=2\nvoter|DDR|gold|free\nvoter|LLCC|gold|free\n' > "$d/lab"
 }
-pp() { PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_PP_SYS="$1/sys" ASB_PP_PROC="$1/proc" ASB_PP_DEV="$1/dev" ASB_PP_ADB="$1/adb" ASB_EVO_LAB="$1/lab" sh "$P" "${2:-show}"; }
+pp() { PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_ZP_REGISTRY="$ROOT/runtime/asb_zygisk_providers.sh" ASB_PP_SYS="$1/sys" ASB_PP_PROC="$1/proc" ASB_PP_DEV="$1/dev" ASB_PP_ADB="$1/adb" ASB_EVO_LAB="$1/lab" sh "$P" "${2:-show}"; }
 kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
 stack "$T/a" 0-1:3530000 2-5:4320000 6-7:4600000
 a="$(pp "$T/a")"
 [ "$(kv "$a" cpu_policies)" = 3 ] && [ "$(kv "$a" gpu)" = kgsl ] && [ "$(kv "$a" zram)" = present:lz4 ] && [ "$(kv "$a" mglru)" = 0x0007 ] && [ "$(kv "$a" psi_memory)" = exposed ] \
-  && [ "$(kv "$a" tcp_cc)" = bbr ] && [ "$(kv "$a" default_qdisc)" = fq_codel ] && [ "$(kv "$a" zygisk_provider)" = zygisk_next ] && [ "$(kv "$a" thermal_zones)" = 3 ] \
+  && [ "$(kv "$a" tcp_cc)" = bbr ] && [ "$(kv "$a" default_qdisc)" = fq_codel ] && [ "$(kv "$a" zygisk_provider)" = nyazygisk ] && [ "$(kv "$a" zygisk_family)" = zygisksu ] && [ "$(kv "$a" thermal_zones)" = 3 ] \
   && [ "$(kv "$a" rom_family)" = oplus ] && [ "$(kv "$a" mem_gib)" = 15 ] && [ "$(kv "$a" bus_kind)" = bus_dcvs ] && [ "$(kv "$a" bus_yielded)" = 0 ] || fail "full stack: $a"
 for k in sched_features audio_hal camera_stack webview; do [ "$(kv "$a" $k)" = not_runtime-discoverable ] || fail "$k claimed: $(kv "$a" $k)"; done
 printf '%s\n' "$a" | grep -qi 'serial-like\|0123456789\|PJZ110' && fail "the fingerprint is printed in clear"
@@ -9328,7 +9329,13 @@ echo 'OnePlus/PJZ110/OP5D:16/BP2A/other:user/release-keys' > "$T/fp"; c="$(pp "$
 echo 6.6.31-android15-9 > "$T/kr"; c="$(pp "$T/a")"; [ "$(kv "$c" kernel_gen)" != "$(kv "$a" kernel_gen)" ] || fail "kernel change"
 # Thermal and Zygisk variants.
 rm -rf "$T/a/sys/class/thermal/thermal_zone_skin"; c="$(pp "$T/a")"; [ "$(kv "$c" cap_gen)" != "$(kv "$a" cap_gen)" ] || fail "a thermal variant kept the capability generation"
-rm -rf "$T/a/adb/modules/zygisksu"; mkdir -p "$T/a/adb/modules/rezygisk"; [ "$(kv "$(pp "$T/a")" zygisk_provider)" = rezygisk ] || fail "Zygisk variant"
+# V66 test31: the owner's NyaZygisk on the shared id zygisksu was named zygisk_next from the
+# directory name alone; a directory without identity names nothing; a provider change is a
+# capability change.
+c="$(pp "$T/a")"; rm -f "$T/a/adb/modules/zygisksu/module.prop"
+[ "$(kv "$(pp "$T/a")" zygisk_provider)" = unknown ] || fail "a bare zygisksu directory was named a provider: $(kv "$(pp "$T/a")" zygisk_provider)"
+rm -rf "$T/a/adb/modules/zygisksu"; mkdir -p "$T/a/adb/modules/rezygisk"; printf 'id=rezygisk\nname=ReZygisk\n' > "$T/a/adb/modules/rezygisk/module.prop"
+d="$(pp "$T/a")"; [ "$(kv "$d" zygisk_provider)" = rezygisk ] && [ "$(kv "$d" cap_gen)" != "$(kv "$c" cap_gen)" ] || fail "Zygisk variant: $(kv "$d" zygisk_provider)"
 # Missing interfaces: not_exposed, never a typical value, no generation from nothing.
 mkdir -p "$T/e/sys" "$T/e/proc" "$T/e/dev" "$T/e/adb"; : > "$T/e/lab"; : > "$T/fp"; : > "$T/kr"; : > "$T/kv"; : > "$T/rom"
 e="$(pp "$T/e")"
