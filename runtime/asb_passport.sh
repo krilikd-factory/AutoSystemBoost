@@ -80,11 +80,19 @@ _collect() {
   _kv audio_hal not_runtime-discoverable
   _kv camera_stack not_runtime-discoverable
   _kv webview not_runtime-discoverable
-  # Zygisk provider, by module presence (not read further, never changed).
-  _zp=unknown
-  [ -d "$ADB/modules/zygisksu" ] && _zp=zygisk_next
-  [ -d "$ADB/modules/rezygisk" ] && _zp=rezygisk
-  _kv zygisk_provider "$_zp"
+  # Zygisk provider and root stack from the shared registry (V66 test31) - the same result the
+  # parking decision, the device page and asbdiag use. A shared id (zygisksu: Zygisk Next,
+  # NeoZygisk, NyaZygisk) is never named by its directory alone: the owner's NyaZygisk read as
+  # zygisk_next here before. Read-only; nothing of a provider is changed.
+  _zr="$(ASB_ZP_MODULES="$ADB/modules" ASB_ZP_ADB="$ADB" MODDIR="$MODDIR" sh "${ASB_ZP_REGISTRY:-$MODDIR/runtime/asb_zygisk_providers.sh}" show 2>/dev/null)"
+  _zrv() { printf '%s\n' "$_zr" | sed -n "s/^$1=//p" | head -n 1; }
+  _kv zygisk_provider "$(_zrv provider_kind)"
+  _kv zygisk_family "$(_zrv provider_family)"
+  _kv zygisk_install "$(_zrv install_state)"
+  _kv zygisk_confidence "$(_zrv confidence)"
+  _kv zygisk_runtime "$(_zrv runtime_state)"
+  _kv root_stack "$(_zrv root_stack)"
+  _kv zygisk_registry_schema "$(_zrv registry_schema)"
   _kv safe_mode "$([ -e "$DEVA/safe_mode" ] && echo 1 || echo 0)"
   # The memory bus the Smart lab owns (its own summary): kind, voters, any yielded to another
   # writer - a yielded voter is an owner conflict for an experiment.
