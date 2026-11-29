@@ -9773,7 +9773,14 @@ H="$ROOT/runtime/asb_module_desc.sh"
 fail() { echo "FAIL module desc zygisk: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 M="$T/mod"; Z="$T/zdir"; R="$T/run"
-mkdir -p "$M/config" "$M/zygisk" "$M/runtime" "$Z" "$R"
+mkdir -p "$M/config" "$M/zygisk" "$M/runtime" "$Z" "$R" "$T/proc/4242" "$T/data"
+# V66 test32: the card takes the collector's verdict (asb_zygisk.sh link-status), so the
+# fixture module carries the same read-only helpers the device does.
+cp "$ROOT/runtime/asb_zygisk.sh" "$ROOT/runtime/asb_zygisk_info.sh" "$ROOT/runtime/asb_zygisk_providers.sh" "$M/runtime/"
+printf '1000.0 0.0\n' > "$T/proc/uptime"
+printf '4242 (app) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 19\n' > "$T/proc/4242/stat"
+export ASB_ZYGISK_PROC="$T/proc" ASB_ZYGISK_DATA="$T/data"
+fresh() { printf 'Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t3\n' > "$R/state.arm64-v8a.tsv"; [ "${1:-}" != live ] || printf 'P\t4242\t777\tcom.example.app\t100\n' >> "$R/state.arm64-v8a.tsv"; }
 cfg() { printf 'zygisk_enabled=%s\nzygisk_launch=%s\nzygisk_ledger=0\n' "$1" "${2:-0}" > "$M/config/governor.conf"; }
 hx() { MODDIR="$M" ASB_ZYGISK_DIR="$Z" ASB_ZYGISK_RUN_DIR="$R" sh "$H" "$@"; }
 chk() { [ "$(hx state)" = "$1" ] && [ "$(hx suffix)" = "$2" ] || fail "want $1 / $2, got $(hx state) / $(hx suffix)"; }
@@ -9783,7 +9790,12 @@ cfg 1; chk not_installed '[Zygisk 🧩 not installed ⛔]'
 cfg 1 1; chk waiting '[Zygisk 🧩 waiting ⏳]'
 cfg 1 0; printf 'com.example.app\n' > "$Z/packages.list"; chk waiting '[Zygisk 🧩 waiting ⏳]'
 : > "$R/state.arm64-v8a.tsv"; chk waiting '[Zygisk 🧩 waiting ⏳]'
-printf 'Z\tevents_total\t3\n' > "$R/state.arm64-v8a.tsv"; chk connected '[Zygisk 🧩 connected ✅]'
+# A non-empty state file is not a connection (field V66-test30: card "connected", page "waiting").
+printf 'Z\tevents_total\t3\n' > "$R/state.arm64-v8a.tsv"; chk waiting '[Zygisk 🧩 waiting ⏳]'
+fresh; chk confirmed '[Zygisk 🧩 channel confirmed ✅]'
+printf 'Z\tupdated_boottime_ms\t999000\nZ\tevents_dropped_invalid\t277\nZ\tinvalid_peer_pid_mismatch\t277\n' > "$R/state.arm64-v8a.tsv"
+chk rejected '[Zygisk 🧩 companion rejected events ⚠️]'
+fresh live; chk connected '[Zygisk 🧩 connected ✅]'
 : > "$Z/disable"; chk safe '[Zygisk 🧩 safe mode 🛟]'
 rm -f "$Z/disable"
 printf 'smart\n' > "$M/current_profile"
@@ -9827,7 +9839,7 @@ _n=0
 _n=$((_n + 1))
 printf '%s\n' "$_n" > "$ASB_MD_TEST_COUNT"
 [ "${ASB_MD_TEST_PUBLISH:-0}" = 1 ] || exit 0
-[ "$_n" -lt 2 ] || printf 'Z\tevents_total\t1\n' > "$ASB_MD_TEST_STATE"
+[ "$_n" -lt 2 ] || printf 'Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t1\nP\t4242\t777\tcom.example.app\t100\n' > "$ASB_MD_TEST_STATE"
 SH
 chmod +x "$T/bin/sleep"
 : > "$T/settle.count"
@@ -9842,7 +9854,7 @@ grep -qxF 'description=[Smart Mode 🤖 active ✅]   [Zygisk 🧩 waiting ⏳]'
 cp "$H" "$M/runtime/asb_module_desc.sh"
 printf 'description=old\n' > "$M/module.prop"
 { echo 'MODDIR="$1"'; sed -n '/^asb_update_desc() {/,/^}/p' "$ROOT/runtime/profile_core.sh"; echo 'asb_update_desc'; } > "$T/desc.sh"
-printf 'Z\tevents_total\t3\n' > "$R/state.arm64-v8a.tsv"
+fresh live
 printf 'battery\n' > "$M/current_profile"
 ASB_ZYGISK_DIR="$Z" ASB_ZYGISK_RUN_DIR="$R" bash "$T/desc.sh" "$M"
 grep -qxF 'description=[Battery 🔋 active ✅]   [Zygisk 🧩 connected ✅]' "$M/module.prop" || fail "profile writer: $(cat "$M/module.prop")"
@@ -9866,7 +9878,7 @@ f = h[h.index('async function zygiskHeaderRefresh()'):h.index('\n}\n', h.index('
 assert 'if (!_asbModuleDescSynced) {' in f and "asb_module_desc.sh') + ' refresh" in f and f.index('zygiskHeaderPublish(d);') < f.index('_asbModuleDescSynced = true')
 PY
 grep -nE '^[[:space:]]*#|[[:space:]]#[[:space:]]' "$H" | grep -v '^1:#!' && fail 'comments in module shell code'
-echo 'PASS module desc zygisk: "[Smart Mode 🤖 active ✅]   [Zygisk 🧩 connected ✅]", six Zygisk states, one wording in every writer, old-format lines replaced, unchanged refresh writes nothing, bounded 10 s settle after boot, profile writer appends it, WebUI refresh once per session'
+echo 'PASS module desc zygisk: "[Smart Mode 🤖 active ✅]   [Zygisk 🧩 connected ✅]", the collector link verdict (a non-empty state file alone is never connected; 277 refused frames read rejected), one wording in every writer, old-format lines replaced, unchanged refresh writes nothing, bounded 10 s settle after boot, profile writer appends it, WebUI refresh once per session'
 )
 
 t_display_ui_settings_runtime_dev64() (
@@ -11388,6 +11400,50 @@ t_installer_compat_runtime() (
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 sh "$ROOT/tests/fixtures/installer_compat/installer_compat.sh"
+)
+
+t_diag_bind_namespace_runtime() (
+# Field report 29.11: asbdiag read FAIL "LTPO patch live (bound, but live content differs)" and
+# "MMFEED bind active ... not bound" from the root shell's own mount namespace, while the bind
+# owners mount in init's namespace (nsenter -t 1 -m), where the display/feedback services read.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+fail() { echo "FAIL diag bind namespace: $*" >&2; exit 1; }
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail 'asbdiag entry points differ'
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+{ printf 'P() { printf "%%s\\n" "$1"; }\n'; sed -n '/^_ns_mounted() {$/,/^_ns_log() {$/p' "$D"; sed -n '/^_ns_log() {$/,/^}$/p' "$D" | sed 1d; } > "$T/h.sh"
+. "$T/h.sh"
+export ASB_DIAG_INIT_MOUNTINFO="$T/init.mi" ASB_DIAG_SELF_MOUNTS="$T/self.mounts" ASB_DIAG_NO_NSENTER=1 ASB_DIAG_MOUNTS_LOG="$T/vm.log"
+TG="$T/my_product/etc/oplus_vrr_config.json"; PL="$T/payload.json"; mkdir -p "${TG%/*}"
+printf 'patched\n' > "$PL"; printf 'patched\n' > "$TG"
+printf '1 0 259:1 / / rw - ext4 /dev/root rw\n' > "$T/init.mi"; : > "$T/self.mounts"
+_ns_mounted "$TG" && fail 'nothing is mounted anywhere'
+[ "$(_ns_where "$TG")" = 'init namespace=no  this shell=no' ] || fail "where: $(_ns_where "$TG")"
+printf '812 30 254:40 /asb/ltpo_patched/x %s ro,relatime shared:1 - f2fs /dev/block/dm-40 rw\n' "$TG" >> "$T/init.mi"
+_ns_mounted "$TG" || fail 'a bind visible only in init namespace was missed (the field false FAIL)'
+[ "$(_ns_where "$TG")" = 'init namespace=yes  this shell=no' ] || fail "where init: $(_ns_where "$TG")"
+_ns_same "$TG" "$PL" || fail 'matching content read as differs'
+printf 'stock\n' > "$TG"; _ns_same "$TG" "$PL" && fail 'differing content read as match'
+: > "$T/init.mi"; printf '/dev/x %s ext4 ro 0 0\n' "$TG" > "$T/self.mounts"
+_ns_mounted "$TG" || fail 'this shell view is no longer a fallback'
+rm -f "$T/init.mi"; [ "$(_ns_where "$TG")" = 'init namespace=unreadable  this shell=yes' ] || fail "unreadable: $(_ns_where "$TG")"
+printf 'ts=1 action=ltpo_bind result=applied owner=asb\nts=2 action=mmfeed_bind result=applied\nts=3 action=ltpo_range result=skipped\nts=4 action=ltpo_bind result=removed\n' > "$T/vm.log"
+[ "$(_ns_log ltpo_bind | wc -l)" = 2 ] && _ns_log ltpo_bind | grep -q 'result=removed' && ! _ns_log ltpo_bind | grep -q ltpo_range || fail 'log tail'
+[ "$(_ns_log mmfeed_bind)" = '    ts=2 action=mmfeed_bind result=applied' ] || fail 'mmfeed log tail'
+# Both sections read through the helpers; neither still asks only this shell's table.
+python3 - "$D" <<'PY' || fail 'sections still read only this shell mount table'
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+l = s[s.index('SEC "0b2. LTPO REFRESH PATCH'):s.index('SEC "0b3. MULTIMEDIA TELEMETRY PATCH')]
+m = s[s.index('SEC "0b3. MULTIMEDIA TELEMETRY PATCH'):s.index('SEC "0c. AUDIO CONFIG TREE')]
+for sec, t in ((l, '_lt_t'), (m, '_mf_t')):
+    assert '/proc/mounts' not in sec, t
+    assert '_ns_mounted "$%s"' % t in sec and '_ns_same "$%s"' % t in sec and '_ns_where "$%s"' % t in sec
+assert '_ns_log ltpo_bind' in l and '_ns_log mmfeed_bind' in m and '_ns_cat "$_mf_t"' in m
+PY
+grep -nE '(^|[[:space:]])(mount|umount)[[:space:]]' "$T/h.sh" && fail 'the diagnostic helpers gained a mount writer'
+echo 'PASS diag bind namespace: LTPO/MMFEED read the bind from init namespace first (where the owners mount and the services read), this shell as fallback, content compared through it, last bind log lines shown, read-only'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

@@ -2272,6 +2272,472 @@ g++ -std=c++17 -Wall -Wextra -Werror -I"$ROOT/src/zygisk" "$T/test.cpp" -o "$T/t
 echo 'PASS screenshot policy: per-user scope, bounded entries, fail-closed malformed input'
 )
 
+t_zygisk_provider_coexistence_runtime() (
+  # YukiSU stages its embedded YukiZygisk payload in /data/adb/ksu/lib/yukizygisk; beside it the
+  # standalone YukiZygisk module is ONE provider, not a conflict (a field report said
+  # multiple_enabled_providers with enabled_count=1). P-01..P-15: every other combination beside
+  # the payload stays fail-closed, NoMount is never a provider, and the registry, parking,
+  # device page and Passport agree. Libraries move only when the decision allows it.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk provider coexistence: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT
+  M="$T/modules"; A="$M/AutoSystemBoost"; R="$ROOT/runtime/asb_zygisk_providers.sh"
+  mkdir -p "$A/runtime" "$A/config" "$T/adb"; cp "$R" "$A/runtime/"
+  reg() { env -u KSU -u APATCH -u ZYGISK_ENABLED PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" sh "$R" show; }
+  park() { env -u KSU -u APATCH -u ZYGISK_ENABLED PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" ASB_ZP_SEEN="$T/seen" ASB_ZP_REGISTRY="$R" sh "$ROOT/runtime/asb_zygisk_park.sh" "$@"; }
+  dev() { DATA="$T/x" MODDIR="$A" PROC="$T/proc" ASB_ZYGISK_MODULES_DIR="$M" ASB_ZYGISK_ADB_DIR="$T/adb" ASB_ZP_REGISTRY="$R" sh -c '
+      _emit() { printf "%s|%s=%s\n" "$1" "$2" "$3"; }; _read() { cat "$1" 2>/dev/null; }; . "$1"; _asb_zygisk_provider_info' x "$ROOT/runtime/asb_zygisk_info.sh"; }
+  pass() { mkdir -p "$T/pp/adb"; ln -sfn "$M" "$T/pp/adb/modules"; rm -rf "$T/pp/adb/ksu" "$T/pp/adb/ap"; [ -d "$T/adb/ksu" ] && cp -R "$T/adb/ksu" "$T/pp/adb/ksu"; [ -d "$T/adb/ap" ] && cp -R "$T/adb/ap" "$T/pp/adb/ap"
+    MODDIR="$A" ASB_ZP_REGISTRY="$R" ASB_PP_ADB="$T/pp/adb" ASB_PP_SYS="$T/none" ASB_PP_PROC="$T/none" ASB_PP_DEV="$T/none" ASB_EVO_LAB="$T/none" sh "$ROOT/runtime/asb_passport.sh" show 2>/dev/null; }
+  kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+  clean() { find "$M" -mindepth 1 -maxdepth 1 ! -name AutoSystemBoost -exec rm -rf {} +; rm -rf "$T/adb" "$T/seen" "$A/zygisk" "$A/zygisk.off"; mkdir -p "$T/adb" "$A/zygisk"; : > "$A/zygisk/arm64-v8a.so"; echo gen=1 > "$A/zygisk/policy"; }
+  prov() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=%s\n' "$2" "$3" "${4:-1.0}" > "$M/$1/module.prop"; }
+  builtin() { mkdir -p "$T/adb/ksu/lib/yukizygisk"; : > "$T/adb/ksu/lib/yukizygisk/libzygisk64.so"; : > "$T/adb/ksu/lib/yukizygisk/libyukizncore64.so"; }
+  nomount() { mkdir -p "$M/nomount"; printf 'id=nomount\nname=NoMount\nversion=v2.3.1\nversionCode=786\nmetamodule=1\n' > "$M/nomount/module.prop"; }
+  snap() { (cd "$A" && find . -print | LC_ALL=C sort; cat "$A"/zygisk*/arm64-v8a.so "$A"/zygisk*/policy 2>/dev/null; cd "$T/adb" && find . -print | LC_ALL=C sort) | sha256sum; }
+  nomut() {  # label: registry no_mutation and parking changes nothing, byte for byte
+    o="$(reg)"; [ "$(kv "$o" parking_decision)" = no_mutation ] || fail "$1 not no_mutation: $o"
+    _b="$(snap)"; park boot >/dev/null; park unpark >/dev/null; [ "$(snap)" = "$_b" ] || fail "$1 parking changed files"
+  }
+  target() { clean; builtin; prov yukizygisk yukizygisk YukiZygisk 'v0.5.0-10165'; }
+  # P-01 built-in only: unchanged earlier verdict, nothing moves.
+  clean; builtin; o="$(reg)"
+  [ "$(kv "$o" provider_family)" = yukisu_builtin ] && [ "$(kv "$o" coexistence_class)" = builtin_only ] && [ "$(kv "$o" enabled_module_provider_count)" = 0 ] || fail "P-01: $o"
+  nomut P-01
+  # P-02 standalone only (KSU root dir, no staged payload).
+  clean; mkdir -p "$T/adb/ksu"; prov yukizygisk yukizygisk YukiZygisk; o="$(reg)"
+  [ "$(kv "$o" install_state)" = present ] && [ "$(kv "$o" parking_decision)" = allow_unpark ] && [ "$(kv "$o" enabled_providers)" = 1 ] \
+    && [ "$(kv "$o" builtin_payload_state)" = absent ] && [ "$(kv "$o" coexistence_class)" = none ] || fail "P-02: $o"
+  # P-03 the field case: yukisu_lkm + payload + one exact standalone + NoMount.
+  target; nomount; o3="$(reg)"
+  for want in provider_kind=yukizygisk provider_family=yukizygisk_standalone install_state=present enabled_providers=1 \
+      enabled_module_provider_count=1 builtin_payload_state=present coexistence_class=standalone_with_builtin_payload \
+      conflict_reason=none parking_decision=allow_unpark root_stack=yukisu_lkm confidence=exact; do
+    printf '%s\n' "$o3" | grep -qx "$want" || fail "P-03 missing $want: $o3"
+  done
+  printf '%s\n' "$o3" | grep -q '^provider|.*nomount' && fail "P-03 NoMount listed as a provider: $o3"
+  # its consumers: parking unparks ASB's own folder only; device page and Passport say the same
+  mv "$A/zygisk" "$A/zygisk.off"; _adb0="$(cd "$T/adb" && find . -print | LC_ALL=C sort | sha256sum)"
+  p="$(park boot)"; printf '%s\n' "$p" | grep -qx 'park_result=unparked' && [ -d "$A/zygisk" ] && [ ! -e "$A/zygisk.off" ] || fail "P-03 park: $p"
+  [ "$(cd "$T/adb" && find . -print | LC_ALL=C sort | sha256sum)" = "$_adb0" ] || fail 'P-03 parking touched the YukiSU payload'
+  [ -f "$T/adb/ksu/lib/yukizygisk/libzygisk64.so" ] && [ -f "$M/nomount/module.prop" ] || fail 'P-03 foreign files changed'
+  i="$(dev)"
+  for want in 'zygisk_provider|provider=YukiZygisk' 'zygisk_provider|install_state=enabled' 'zygisk_provider|enabled_count=1' \
+      'zygisk_provider|conflict=none' 'zygisk_provider|coexistence_class=standalone_with_builtin_payload' 'zygisk_provider|builtin_payload=present' \
+      'zygisk_provider|root_stack=yukisu_lkm'; do
+    printf '%s\n' "$i" | grep -qxF "$want" || fail "P-03 device page missing $want: $i"
+  done
+  q="$(pass)"; [ "$(kv "$q" zygisk_provider)" = yukizygisk ] && [ "$(kv "$q" zygisk_family)" = yukizygisk_standalone ] \
+    && [ "$(kv "$q" zygisk_install)" = present ] && [ "$(kv "$q" zygisk_coexistence)" = standalone_with_builtin_payload ] || fail "P-03 Passport: $q"
+  # P-04 the same without NoMount: the identical verdict (NoMount is not counted anywhere).
+  rm -rf "$M/nomount"; o4="$(reg)"; [ "$o4" = "$o3" ] || fail "P-04 verdict depends on NoMount: $(printf '%s\n%s' "$o3" "$o4" | sort | uniq -u)"
+  # P-05 another family beside the payload: fail-closed.
+  clean; builtin; prov n zygisksu NyaZygisk; o="$(reg)"
+  [ "$(kv "$o" provider_kind)" = ambiguous ] && [ "$(kv "$o" coexistence_class)" = conflict ] || fail "P-05: $o"; nomut P-05
+  clean; builtin; prov r rezygisk ReZygisk; nomut P-05-rezygisk
+  # P-06 two enabled modules, one of them the exact standalone YukiZygisk.
+  target; prov n zygisksu NyaZygisk; o="$(reg)"
+  [ "$(kv "$o" parking_reason)" = multiple_enabled_providers ] && [ "$(kv "$o" enabled_module_provider_count)" = 2 ] || fail "P-06: $o"; nomut P-06
+  # P-07 lookalikes: name only under another id, the yukizygisk id with another name.
+  clean; builtin; prov y yukizygisk_fork 'YukiZygisk'; o="$(reg)"; [ "$(kv "$o" confidence)" != exact ] || fail "P-07 exact by name: $o"; nomut P-07-name
+  clean; builtin; prov y yukizygisk 'Something Else'; nomut P-07-family
+  # P-08 an unexpected root stack beside payload + standalone (KSU and APatch roots both present).
+  target; mkdir -p "$T/adb/ap"; o="$(reg)"; [ "$(kv "$o" root_stack)" = ambiguous ] || fail "P-08 stack: $o"; nomut P-08
+  # P-09 a disabled standalone beside the payload: built-in only, unchanged.
+  target; : > "$M/yukizygisk/disable"; o="$(reg)"; [ "$(kv "$o" provider_family)" = yukisu_builtin ] || fail "P-09: $o"; nomut P-09
+  target; : > "$M/yukizygisk/remove"; nomut P-09-remove
+  # P-10 two independent providers, no payload: conflict as before.
+  clean; prov a zygisksu NyaZygisk; prov b rezygisk ReZygisk; o="$(reg)"; [ "$(kv "$o" parking_reason)" = multiple_enabled_providers ] || fail "P-10: $o"; nomut P-10
+  # P-11 a partial scan (more than 64 modules): no verdict, nothing moves.
+  target; _i=0; while [ "$_i" -lt 70 ]; do mkdir -p "$M/m$_i"; _i=$((_i + 1)); done
+  o="$(reg)"; [ "$(kv "$o" module_scan)" = partial ] || fail "P-11: $o"; nomut P-11
+  # P-12 binary-only zygiskd: never YukiZygisk; beside the target pair it blocks the coexistence verdict.
+  clean; builtin; mkdir -p "$M/bin1/bin"; : > "$M/bin1/bin/zygiskd64"; o="$(reg)"; [ "$(kv "$o" provider_kind)" != yukizygisk ] || [ "$(kv "$o" provider_family)" = yukisu_builtin ] || fail "P-12: $o"; nomut P-12
+  target; mkdir -p "$M/bin1/bin"; : > "$M/bin1/bin/zygiskd64"; nomut P-12-beside-target
+  # P-13 park safety in the target case: both ASB folders present, a failed rename.
+  target; mkdir -p "$A/zygisk.off"; _b="$(snap)"; p="$(park boot)"; [ "$(snap)" = "$_b" ] && printf '%s\n' "$p" | grep -q both_folders_present || fail "P-13 both: $p"
+  target; mv "$A/zygisk" "$A/zygisk.off"; mkdir -p "$A/zygisk_x"; chmod 555 "$A"
+  p="$(park boot)"; chmod 755 "$A"
+  if [ "$(id -u)" != 0 ]; then printf '%s\n' "$p" | grep -qx 'park_result=failed' && [ -d "$A/zygisk.off" ] || fail "P-13 failed rename reported as $p"; fi
+  # P-14 hostile metadata on the standalone id: classified, never echoed or executed.
+  target; printf 'id=yukizygisk\nname=YukiZygisk`id`$(touch %s/pwn)<b>\tx\nversion=$(reboot);`id`\n' "$T" > "$M/yukizygisk/module.prop"; o="$(reg)"
+  [ ! -e "$T/pwn" ] || fail 'P-14 metadata executed'
+  printf '%s\n' "$o" | grep -q '\$(\|`\|<b>' && fail "P-14 metadata echoed: $o"
+  [ "$(printf '%s\n' "$o" | awk -F'|' '$1 == "provider" && NF != 7' | wc -l)" = 0 ] || fail "P-14 broken provider row: $o"
+  # P-15 every earlier provider verdict: the existing fixture suite runs in this regression too.
+  grep -q '^t_zygisk_providers_runtime() ($' "$0" && grep -q '^t_zygisk_park_runtime() ($' "$0" || fail 'P-15 legacy suites missing'
+  echo 'PASS zygisk provider coexistence: P-01..P-15 (payload alone, standalone alone, payload+standalone+NoMount = one provider and allow_unpark, NoMount never counted, other families/two modules/lookalikes/unexpected stack/disabled/partial/binary-only/hostile metadata fail-closed and byte-for-byte unchanged; registry, parking, device page and Passport agree)'
+)
+
+t_zygisk_companion_reasons_runtime() (
+  # V66 test32: the REAL companion (asb_observer.cpp) counts one primary reason per refused
+  # frame (O-01..O-12). The YukiZygisk topology - zygiskd creates the socketpair and hands one
+  # end to the app, one to the companion (zygiskd.cpp send_companion_connection) - makes
+  # SO_PEERCRED name zygiskd, never the app: a plain write is refused as peer_pid_mismatch, the
+  # field symptom. The app's kernel-checked SCM_CREDENTIALS (send_spawn) authenticate the real
+  # sender; forging them is refused by the kernel; start-tick, frame and policy checks are
+  # unchanged; reasons always sum to events_dropped_invalid. Host evidence, not a phone.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL companion reasons: $*" >&2; exit 1; }
+  command -v g++ >/dev/null 2>&1 || { echo 'SKIP companion reasons: no g++'; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/inc" "$T/run"
+  cat > "$T/inc/jni.h" <<'JNI'
+#pragma once
+#include <cstdint>
+#include <string>
+typedef int32_t jint; typedef int64_t jlong; typedef uint8_t jboolean; typedef void* jobject; typedef jobject jstring; typedef jobject jintArray; typedef jobject jobjectArray;
+struct JNINativeMethod { const char* name; const char* signature; void* fnPtr; };
+struct JNIEnv { const char* GetStringUTFChars(jstring, void*){return "";} void ReleaseStringUTFChars(jstring,const char*){} bool ExceptionCheck(){return false;} void ExceptionClear(){} };
+JNI
+  cat > "$T/reasons.cpp" <<'CPP'
+#include "asb_observer.cpp"
+#include <arpa/inet.h>
+#include <cassert>
+#include <fstream>
+#include <iostream>
+#include <netinet/in.h>
+#include <sys/wait.h>
+#include <thread>
+static std::string state(){ std::ifstream f(std::string(ASB_ZYGISK_RUN_DIR)+"/state.arm64-v8a.tsv"); return std::string((std::istreambuf_iterator<char>(f)),{}); }
+static long zval(const std::string &s, const char *key){ std::string k=std::string("Z\t")+key+"\t"; size_t at=s.find(k);
+  return at==std::string::npos ? -1 : std::atol(s.c_str()+at+k.size()); }
+static void put_policy(const char *text){ std::ofstream f(ASB_ZYGISK_POLICY_ABS); f<<text; }
+static void send_fd(int sock,int fd){ char d=0; iovec io{&d,1}; char cb[CMSG_SPACE(sizeof(int))]{}; msghdr m{}; m.msg_iov=&io; m.msg_iovlen=1;
+  m.msg_control=cb; m.msg_controllen=sizeof(cb); cmsghdr *c=CMSG_FIRSTHDR(&m); c->cmsg_level=SOL_SOCKET; c->cmsg_type=SCM_RIGHTS;
+  c->cmsg_len=CMSG_LEN(sizeof(int)); memcpy(CMSG_DATA(c),&fd,sizeof(fd)); assert(sendmsg(sock,&m,0)==1); }
+static int recv_fd(int sock){ char d=0; iovec io{&d,1}; char cb[CMSG_SPACE(sizeof(int))]{}; msghdr m{}; m.msg_iov=&io; m.msg_iovlen=1;
+  m.msg_control=cb; m.msg_controllen=sizeof(cb); assert(recvmsg(sock,&m,0)==1); int fd=-1; memcpy(&fd,CMSG_DATA(CMSG_FIRSTHDR(&m)),sizeof(fd)); return fd; }
+/* zygiskd: another process creates the pair and hands both ends over (send_companion_connection). */
+static void zygiskd_pair(int &app,int &comp){ int ctl[2]; assert(!socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,ctl));
+  pid_t d=fork(); assert(d>=0);
+  if(d==0){ int sv[2]; if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,sv)) _exit(1); send_fd(ctl[1],sv[0]); send_fd(ctl[1],sv[1]); _exit(0); }
+  app=recv_fd(ctl[0]); comp=recv_fd(ctl[0]); int st=0; waitpid(d,&st,0); close(ctl[0]); close(ctl[1]); }
+static void same_pair(int &app,int &comp){ int sv[2]; assert(!socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,sv)); app=sv[0]; comp=sv[1]; }
+static void run_companion(int comp){ std::thread t(zygisk_companion_entry,comp); t.join(); }
+/* legacy sender: plain write queued before the companion asks for credentials */
+static void legacy(int app,int comp,const AsbObserverFrame &f){ assert(write(app,&f,sizeof(f))==(ssize_t)sizeof(f)); close(app); run_companion(comp); }
+static void current(int app,int comp,const AsbObserverFrame &f){ assert(send_spawn(app,&f,sizeof(f))); close(app); run_companion(comp); }
+static long delta(const char *key, long before){ return zval(state(),key)-before; }
+static long sum_reasons(const std::string &s){ long t=0; for(unsigned r=0;r<ASB_REJECT_COUNT;++r){ std::string k=std::string("invalid_")+asb_observer_reject_name(r); long v=zval(s,k.c_str()); assert(v>=0); t+=v; } return t; }
+int main(){
+  const uint32_t led=ASB_OBSERVER_FLAG_LEDGER;
+  put_policy("v=2\ngen=31\nobserver=1\nhints=0\nlaunch=0\nledger=1\n");
+  int app,comp; std::string s;
+  // O-05 the field defect: on the zygiskd topology a legacy (credential-less) frame is refused
+  // as peer_pid_mismatch, although it is a genuine frame of this process.
+  zygiskd_pair(app,comp); legacy(app,comp,make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"));
+  s=state(); assert(zval(s,"invalid_peer_pid_mismatch")==1 && zval(s,"events_dropped_invalid")==1 && zval(s,"ledger_events")==0);
+  // O-01 the same topology, current sender: SCM_CREDENTIALS authenticate it, the frame is taken.
+  long led0=zval(s,"ledger_events"), inv0=zval(s,"events_dropped_invalid");
+  zygiskd_pair(app,comp); current(app,comp,make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"));
+  s=state(); assert(zval(s,"auth_by_credentials")==1 && zval(s,"events_dropped_invalid")==inv0 && zval(s,"ledger_events")==led0+1);
+  // O-11 a Magisk-style pair (the app end connected by the app): legacy frames still pass through SO_PEERCRED.
+  same_pair(app,comp); legacy(app,comp,make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.two"));
+  s=state(); assert(zval(s,"auth_by_peercred")==1 && zval(s,"events_dropped_invalid")==inv0);
+  // ...and a reader that never asks for credentials receives the current frame byte for byte.
+  same_pair(app,comp); { AsbObserverFrame f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.two"), g{};
+    assert(send_spawn(app,&f,sizeof(f))); assert(recv(comp,&g,sizeof(g),MSG_WAITALL)==(ssize_t)sizeof(g) && !memcmp(&f,&g,sizeof(f))); close(app); close(comp); }
+  // O-05/O-12 a frame naming another PID: by the kernel's credentials (current sender) or by
+  // SO_PEERCRED (legacy sender) - refused either way, with its own reason.
+  { AsbObserverFrame f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"); f.pid=1234567;
+    long a=zval(state(),"invalid_cred_pid_mismatch"); zygiskd_pair(app,comp); current(app,comp,f); assert(delta("invalid_cred_pid_mismatch",a)==1);
+    long b=zval(state(),"invalid_peer_pid_mismatch"); same_pair(app,comp); legacy(app,comp,f); assert(delta("invalid_peer_pid_mismatch",b)==1); }
+  // O-12 forging the credentials themselves: the kernel refuses another pid to an unprivileged sender.
+  if (getuid()!=0) { int sv[2]; assert(!socketpair(AF_UNIX,SOCK_STREAM,0,sv)); AsbObserverFrame f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"x.y");
+    iovec io{&f,sizeof(f)}; union{char b[CMSG_SPACE(sizeof(ucred))]; cmsghdr a;} cb{}; msghdr m{}; m.msg_iov=&io; m.msg_iovlen=1; m.msg_control=cb.b; m.msg_controllen=sizeof(cb.b);
+    cmsghdr *c=CMSG_FIRSTHDR(&m); c->cmsg_level=SOL_SOCKET; c->cmsg_type=SCM_CREDENTIALS; c->cmsg_len=CMSG_LEN(sizeof(ucred));
+    ucred forged{getpid()+1,getuid(),getgid()}; memcpy(CMSG_DATA(c),&forged,sizeof(forged));
+    assert(sendmsg(sv[0],&m,MSG_NOSIGNAL)<0 && errno==EPERM); close(sv[0]); close(sv[1]); }
+  // O-06 start ticks: missing, forged and unavailable (the process has exited) are told apart.
+  { AsbObserverFrame f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"); f.process_start_ticks=0;
+    long a=zval(state(),"invalid_start_ticks_missing"); zygiskd_pair(app,comp); current(app,comp,f); assert(delta("invalid_start_ticks_missing",a)==1);
+    f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"); f.process_start_ticks+=1;
+    a=zval(state(),"invalid_start_ticks_mismatch"); zygiskd_pair(app,comp); current(app,comp,f); assert(delta("invalid_start_ticks_mismatch",a)==1);
+    a=zval(state(),"invalid_start_ticks_unavailable"); zygiskd_pair(app,comp);
+    pid_t c=fork(); assert(c>=0); if(c==0){ AsbObserverFrame g=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"); _exit(send_spawn(app,&g,sizeof(g))?0:1); }
+    int st=0; waitpid(c,&st,0); assert(WIFEXITED(st)&&WEXITSTATUS(st)==0); close(app); run_companion(comp); assert(delta("invalid_start_ticks_unavailable",a)==1); }
+  // O-02 a truncated stream and a read error.
+  { AsbObserverFrame f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"); long a=zval(state(),"invalid_read_truncated");
+    same_pair(app,comp); assert(write(app,&f,sizeof(f)/2)>0); close(app); run_companion(comp); assert(delta("invalid_read_truncated",a)==1);
+    int pfd[2]; assert(!pipe(pfd)); a=zval(state(),"invalid_read_error"); close(pfd[1]); run_companion(pfd[0]); assert(delta("invalid_read_error",a)==1); }
+  // O-04 no credentials at all (a transport without SO_PEERCRED / SCM_CREDENTIALS).
+  { int l=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0); sockaddr_in a{}; a.sin_family=AF_INET; a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    assert(l>=0 && bind(l,(sockaddr*)&a,sizeof(a))==0 && listen(l,1)==0); socklen_t al=sizeof(a); getsockname(l,(sockaddr*)&a,&al);
+    int c=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0); assert(connect(c,(sockaddr*)&a,sizeof(a))==0); int srv=accept(l,nullptr,nullptr); close(l);
+    long b=zval(state(),"invalid_peer_cred_unavailable"); legacy(c,srv,make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"));
+    assert(delta("invalid_peer_cred_unavailable",b)==1); }
+  // O-03 malformed frames (structure before sender; the remaining fields after it).
+  struct Case { const char *key; void (*edit)(AsbObserverFrame&); };
+  const Case cases[] = {
+    {"invalid_frame_magic",[](AsbObserverFrame &f){ f.magic=0; }}, {"invalid_frame_version",[](AsbObserverFrame &f){ f.version=99; }},
+    {"invalid_frame_size",[](AsbObserverFrame &f){ f.size=7; }}, {"invalid_frame_time",[](AsbObserverFrame &f){ f.monotonic_ms=0; }},
+    {"invalid_frame_flags",[](AsbObserverFrame &f){ f.flags|=0x80000000u; }}, {"invalid_frame_package",[](AsbObserverFrame &f){ memset(f.package,'a',sizeof(f.package)); }},
+    {"invalid_frame_kind",[](AsbObserverFrame &f){ f.kind=9; }} };
+  for (const auto &c : cases) { AsbObserverFrame f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"); c.edit(f);
+    long a=zval(state(),c.key); zygiskd_pair(app,comp); current(app,comp,f); assert(delta(c.key,a)==1); }
+  { AsbObserverFrame f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.one"); f.pid=1;
+    assert(asb_observer_frame_reason(f)==ASB_REJECT_FRAME_PID); f=make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"system_server");
+    assert(asb_observer_frame_reason(f)==ASB_REJECT_FRAME_PACKAGE); }
+  // O-07 policy absent and an owner exclusion are their own counters, never "invalid".
+  { long inv=zval(state(),"events_dropped_invalid"), abs0=zval(state(),"events_policy_absent");
+    unlink(ASB_ZYGISK_POLICY_ABS); zygiskd_pair(app,comp); current(app,comp,make_frame(ASB_OBSERVER_EVENT_PROCESS_START,0,"com.example.one"));
+    s=state(); assert(zval(s,"events_policy_absent")==abs0+1 && zval(s,"events_dropped_invalid")==inv);
+    put_policy("v=2\ngen=32\nobserver=1\nhints=0\nlaunch=0\nledger=1\nxpkg=com.example.blocked\n"); long ex0=zval(s,"excluded_spawns");
+    zygiskd_pair(app,comp); current(app,comp,make_frame(ASB_OBSERVER_EVENT_SPAWN,led,"com.example.blocked"));
+    s=state(); assert(zval(s,"excluded_spawns")==ex0+1 && zval(s,"events_dropped_invalid")==inv); }
+  // O-08 a duplicate START stays a duplicate.
+  { put_policy("v=2\ngen=33\nobserver=1\nhints=0\nlaunch=0\nledger=0\npkg=com.example.dup\n");
+    long inv=zval(state(),"events_dropped_invalid"); AsbObserverFrame f=make_frame(ASB_OBSERVER_EVENT_PROCESS_START,0,"com.example.dup");
+    int a1,c1,a2,c2; zygiskd_pair(a1,c1); zygiskd_pair(a2,c2);
+    assert(send_spawn(a1,&f,sizeof(f)) && send_spawn(a2,&f,sizeof(f)));
+    std::thread t1(zygisk_companion_entry,c1); std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::thread t2(zygisk_companion_entry,c2); std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    close(a2); t2.join(); close(a1); t1.join();
+    s=state(); assert(zval(s,"events_dropped_duplicate")>=1 && zval(s,"events_dropped_invalid")==inv); }
+  // Counter consistency: the reasons always sum to the aggregate.
+  s=state(); assert(sum_reasons(s)==zval(s,"events_dropped_invalid") && zval(s,"events_dropped_invalid")>0);
+  // No payload in the counters: no package name of a refused frame, no PID, no tick.
+  assert(s.find("com.example.blocked")==std::string::npos);
+  std::cout << "ok\n"; return 0;
+}
+CPP
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers -pthread \
+    -I"$T/inc" -I"$ROOT/src/zygisk" -DASB_ABI_TAG='"arm64-v8a"' \
+    -DASB_ZYGISK_POLICY_ABS="\"$T/policy\"" -DASB_ZYGISK_RUN_DIR="\"$T/run\"" -DASB_ZYGISK_CLASSES_ABS="\"$T/classes\"" \
+    -DASB_GOVERNOR_SOCKET="\"$T/gov.sock\"" -DASB_GOVERNOR_STATE="\"$T/gov.state\"" -DASB_GOVERNOR_CLIENT_DIR="\"$T\"" \
+    -o "$T/reasons" "$T/reasons.cpp" 2> "$T/cc.log" || { cat "$T/cc.log" >&2; fail 'build'; }
+  out="$("$T/reasons" 2>&1)" || fail "runtime: $out"
+  [ "$out" = ok ] || fail "$out"
+  # The state reader takes the new rows (bounded names) and nothing else from them.
+  grep -q 'peer_pid_mismatch cred_pid_mismatch' "$ROOT/runtime/asb_zygisk_info.sh" && grep -q 'invalid_reasons_consistent' "$ROOT/runtime/asb_zygisk_info.sh" || fail 'collector does not read the reason counters'
+  echo 'PASS companion reasons: zygiskd-created pair refused as peer_pid_mismatch for credential-less frames (field symptom) and accepted with the app'"'"'s kernel-checked SCM_CREDENTIALS; Magisk-style pairs still pass by SO_PEERCRED; forged PIDs and forged credentials refused; start ticks missing/forged/unavailable, truncated, read error, no credentials, every malformed field counted apart; policy-absent, exclusion and duplicates never invalid; reasons sum to events_dropped_invalid'
+)
+
+t_zygisk_unified_verdict_runtime() (
+  # V66 test32 U-01..U-10 and D-01..D-06: one evidence model for the module card, WebUI link
+  # state/header, Actions, asbdiag, Passport and the capture digest. Field shape (V66-test30):
+  # fresh state, nothing accepted, 277 refused frames - the card said connected, WebUI waiting.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL unified verdict: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  M="$T/mod"; Z="$T/data/asb/zygisk_observer"; R="$T/run"; PR="$T/proc"
+  mkdir -p "$M/config" "$M/zygisk" "$M/runtime" "$M/tools" "$Z" "$R" "$PR/4242" "$T/data/modules"
+  cp "$ROOT/runtime/asb_zygisk.sh" "$ROOT/runtime/asb_zygisk_info.sh" "$ROOT/runtime/asb_zygisk_providers.sh" \
+     "$ROOT/runtime/asb_module_desc.sh" "$ROOT/runtime/asb_passport.sh" "$M/runtime/"
+  : > "$M/zygisk/arm64-v8a.so"; printf 'gen=7\n' > "$M/zygisk/policy"
+  printf '1000.0 0.0\n' > "$PR/uptime"
+  printf '4242 (app) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 19\n' > "$PR/4242/stat"
+  printf 'VmRSS:\t100 kB\n' > "$PR/4242/status"
+  export ASB_ZYGISK_MODDIR="$M" ASB_ZYGISK_DIR="$Z" ASB_ZYGISK_RUN_DIR="$R" ASB_ZYGISK_PROC="$PR" ASB_ZYGISK_DATA="$T/data"
+  cfg() { printf 'zygisk_enabled=%s\nzygisk_mode=observer\nzygisk_hints=0\nzygisk_launch=%s\nzygisk_ledger=0\n' "$1" "${2:-0}" > "$M/config/governor.conf"; }
+  sel() { printf 'com.example.app\n' > "$Z/packages.list"; }
+  st() { printf '%b' "$1" > "$R/state.arm64-v8a.tsv"; }
+  link() { sh "$M/runtime/asb_zygisk.sh" link-status > "$T/link.out"; awk -F '\t' '$1 == "D" && $2 == "zygisk_observer" && $3 == "link_state" { print $4 }' "$T/link.out"; }
+  card() { MODDIR="$M" sh "$M/runtime/asb_module_desc.sh" state; }
+  # Actions block, exactly as shipped.
+  {
+    sed -n '/^T_ZY_HEAD=/,/^T_ZY_UNKNOWN=/p' "$ROOT/action.sh"
+    printf '_f() { _sfmt="$1"; shift; printf "$_sfmt\\n" "$@"; }\n'
+    sed -n '/# Compact, current Zygisk evidence/,/^echo "  ⚙️  \${H_SYSTEM}"$/p' "$ROOT/action.sh" | sed '$d'
+  } > "$T/action.zy.sh"
+  actions() { MODDIR="$M" sh "$T/action.zy.sh"; }
+  # asbdiag Zygisk block and C. VERDICT, exactly as shipped; ZYF/ZYD are printed afterwards.
+  {
+    printf 'P() { printf "%%s\\n" "$*"; }\nNOTE() { printf "%%s\\n" "$*"; }\nZYF=0; ZYF_LIST=""; ZYD=0\n'
+    printf '_asb_observer_diag="$(cat "$T/diag.rows")"\n'
+    sed -n '/^    _asb_zdiag_field() {/,/^    P "  RAW PRESSURE/p' "$ROOT/tools/asb_diag.sh" | sed '$d'
+    printf 'FAIL=0; HELDN=0; DEGN=0; _ux_refused=0; PASS=5; NA=0; OFFN=0; INFO=0; CHK_LIST=""; HELD_LIST=""\n'
+    sed -n '/^P "  C. VERDICT"$/,/^P "     Why another phone/p' "$ROOT/tools/asb_diag.sh" | sed '$d'
+    sed -n '/^P "  PASS=\$PASS   FAIL=/p' "$ROOT/tools/asb_diag.sh"
+    printf 'echo "ZYF=$ZYF ZYD=$ZYD"\n'
+  } > "$T/diag.zy.sh"
+  diag() {
+    awk -F '\t' '$1 == "D" && ($2 == "zygisk_observer" || $2 == "zygisk_provider") { print $2 "\t" $3 "\t" $4 }' "$T/link.out" > "$T/diag.rows"
+    MODDIR="$M" T="$T" sh "$T/diag.zy.sh"
+  }
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag entry points differ'
+  # WebUI functions, exactly as shipped, fed the same link-status rows.
+  command -v node >/dev/null 2>&1 && HAVE_NODE=1 || HAVE_NODE=0
+  {
+    cat <<'JS'
+const fs=require('fs');function T(k,d){return d;}
+function deviceFill(k,d,v){let t=T(k,d);Object.keys(v||{}).forEach(function(x){t=t.split('{'+x+'}').join(String(v[x]));});return t;}
+function deviceVal(d,s,k){return d&&d.sections&&d.sections[s]&&d.sections[s][k]!=null?String(d.sections[s][k]):'—';}
+function mk(tag){const e={tagName:tag,className:'',children:[],attrs:{},setAttribute(k,v){e.attrs[k]=String(v);},appendChild(c){e.children.push(c);return c;}};Object.defineProperty(e,'textContent',{get(){return e._t||'';},set(v){e._t=String(v);}});Object.defineProperty(e,'innerHTML',{set(){throw new Error('innerHTML used');}});return e;}
+const document={createElement:mk};
+JS
+    sed -n '/^function deviceIsLimitedValue(/,/^}/p; /^function deviceZygiskLinkState(/,/^}/p; /^function deviceZygiskLinkVerdict(/,/^}/p; /^function deviceZygiskLink(/,/^}/p; /^function deviceRootManagerDisplay(/,/^}/p' "$ROOT/webroot/index.html"
+    cat <<'JS'
+const d={sections:{}};
+for(const l of fs.readFileSync(process.argv[2],'utf8').split('\n')){const p=l.split('\t');if(p[0]==='D'&&p.length>=4){(d.sections[p[1]]=d.sections[p[1]]||{})[p[2]]=p.slice(3).join('\t');}}
+const v=deviceZygiskLinkVerdict(d);const w=deviceZygiskLink(d);
+const txt=[];(function walk(n){if(n._t)txt.push(n._t);(n.children||[]).forEach(walk);})(w);
+process.stdout.write(deviceZygiskLinkState(d)+'\n'+v.status+'\n'+v.detail+'\n'+w.className+'\n');
+JS
+  } > "$T/ui.js"
+  ui() { [ "$HAVE_NODE" = 1 ] || { echo skip; return 0; }; node "$T/ui.js" "$T/link.out"; }
+  agree() {  # U-08: every representation says the same word for one fixture
+    _w="$1"; _l="$(link)"; [ "$_l" = "$_w" ] || fail "$2: collector $_l, want $_w"
+    _c="$(card)"; [ "$_c" = "$_w" ] || fail "$2: module card $_c, want $_w"
+    if [ "$HAVE_NODE" = 1 ]; then _u="$(ui | head -n 1)"; [ "$_u" = "$_w" ] || fail "$2: WebUI $_u, want $_w"; fi
+    _p="$(MODDIR="$M" ASB_PP_ADB="$T/data" ASB_PP_PROC="$PR" ASB_PP_SYS="$T/sys" ASB_PP_DEV="$T/dev" sh "$M/runtime/asb_passport.sh" show 2>/dev/null | sed -n 's/^zygisk_link=//p')"
+    [ "$_p" = "$_w" ] || fail "$2: Passport $_p, want $_w"
+  }
+  FIELD='Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t0\nZ\tspawn_events\t0\nZ\tpolicy_generation_seen\t0\nZ\tevents_dropped_total\t277\nZ\tevents_dropped_invalid\t277\nZ\tinvalid_peer_pid_mismatch\t277\nZ\tauth_by_credentials\t0\nZ\tauth_by_peercred\t0\n'
+
+  # U-01 the field snapshot -> rejected, never waiting or connected; D-01 asbdiag cannot end in a plain FAIL=0.
+  cfg 1; sel; st "$FIELD"; agree rejected U-01
+  grep -Fqx "$(printf 'D\tzygisk_observer\tinvalid_reasons\tpeer_pid_mismatch=277')" "$T/link.out" || fail 'U-01 reasons'
+  grep -Fqx "$(printf 'D\tzygisk_observer\tinvalid_reasons_consistent\tyes')" "$T/link.out" || fail 'U-01 reason sum'
+  a="$(actions)"; printf '%s\n' "$a" | grep -q 'Zygisk · ASB link: Companion rejected events' || fail "U-01 Actions: $a"
+  printf '%s\n' "$a" | grep -q 'Refused frames: 277 · reasons peer_pid_mismatch=277' || fail 'U-01 Actions refused line'
+  o="$(diag)"; printf '%s\n' "$o" | grep -q 'link       : REJECTED' || fail "U-01 asbdiag verdict: $o"
+  printf '%s\n' "$o" | grep -q 'health     : FAIL - companion rejected every frame (peer_pid_mismatch=277)' || fail 'D-01 health line'
+  printf '%s\n' "$o" | grep -q 'ZYGISK_FAIL=1 - overall health is NOT PASS even when FAIL=0' || fail 'D-01 verdict line'
+  printf '%s\n' "$o" | grep -q 'FAIL=0 for settings readbacks only - overall health is NOT PASS' || fail 'D-01 FAIL=0 still reads as all-clear'
+  ! printf '%s\n' "$o" | grep -q 'everything this report can check for your settings is in effect' || fail 'D-01 unqualified all-clear'
+  printf '%s\n' "$o" | grep -q 'PASS=5   FAIL=0 .*ZYGISK_FAIL=1' || fail 'D-01 totals line'
+  if [ "$HAVE_NODE" = 1 ]; then u="$(ui)"
+    printf '%s\n' "$u" | sed -n 2p | grep -qx 'Companion rejected events' || fail "U-01 WebUI label: $u"
+    printf '%s\n' "$u" | sed -n 3p | grep -q 'refused all 277 frames (peer_pid_mismatch=277)' || fail "U-01 WebUI detail: $u"
+    printf '%s\n' "$u" | sed -n 4p | grep -q 'dev-zygisk-link-rejected' || fail 'U-01 WebUI class'
+  fi
+  [ "$(MODDIR="$M" sh "$M/runtime/asb_module_desc.sh" suffix)" = '[Zygisk 🧩 companion rejected events ⚠️]' ] || fail 'U-01 card text'
+
+  # U-02 a non-empty state file without accepted evidence is never connected.
+  st 'Z\tevents_total\t3\n'; agree waiting U-02
+  rm -f "$Z/packages.list"; agree idle U-02-idle
+  st 'Z\tupdated_boottime_ms\t999000\n'; sel; agree waiting U-02-fresh-empty
+  # U-03 validated live process stays connected; U-04 accepted event / policy ack stays confirmed.
+  st 'Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t3\nP\t4242\t777\tcom.example.app\t100\n'; agree connected U-03
+  st 'Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t1\n'; agree confirmed U-04
+  st 'Z\tupdated_boottime_ms\t999000\nZ\tpolicy_generation_seen\t7\n'; agree confirmed U-04-ack
+  # U-05 accepted health is not hidden by a few refusals; refusals >= accepted reads degraded.
+  st 'Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t10\nZ\tevents_dropped_invalid\t2\nZ\tinvalid_frame_time\t2\nP\t4242\t777\tcom.example.app\t100\n'; agree connected U-05
+  actions | grep -q 'Refused frames: 2 · reasons frame_time=2' || fail 'U-05 refusals not visible beside a healthy link'
+  st 'Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t2\nZ\tevents_dropped_invalid\t5\nZ\tinvalid_peer_pid_mismatch\t5\n'; agree degraded U-05-degraded
+  o="$(diag)"; printf '%s\n' "$o" | grep -q 'ZYF=0 ZYD=1' && printf '%s\n' "$o" | grep -q 'ZYGISK_DEGRADED=1' || fail "U-05 asbdiag degraded: $o"
+  # U-06 stale / quiet / policy mismatch keep the suspend-aware rules (pure decision).
+  . "$ROOT/runtime/asb_zygisk_info.sh"
+  dec() { asb_zygisk_link_decide "$@"; }
+  [ "$(dec 1 off stale_over_5_minutes 0 3 5 7 7 1 0 0 0)" = quiet ] || fail 'U-06 quiet'
+  [ "$(dec 1 off stale_over_5_minutes 0 3 5 6 7 1 0 0 0)" = stale ] || fail 'U-06 policy mismatch'
+  [ "$(dec 1 off stale_over_5_minutes 0 0 0 0 7 1 0 0 277)" = stale ] || fail 'U-06 stale rejection is not current'
+  printf '1400.0 0.0\n' > "$PR/uptime"; st "$FIELD"
+  [ "$(link)" = stale ] && [ "$(card)" = stale ] || fail 'U-06 an old rejection is stale, not current'; printf '1000.0 0.0\n' > "$PR/uptime"
+  # U-07 off / safe / idle / unknown: no false protocol failure, no false connection.
+  cfg 0; st "$FIELD"; agree off U-07-off
+  o="$(diag)"; printf '%s\n' "$o" | grep -q 'ZYF=0 ZYD=0' && printf '%s\n' "$o" | grep -q 'health     : OFF' || fail "D-02 off counted: $o"
+  printf '%s\n' "$o" | grep -q 'FAIL=0 - everything this report can check' || fail 'D-02 off changed the plain verdict'
+  cfg 1; : > "$Z/disable"; [ "$(link)" = safe ] && [ "$(card)" = safe ] || fail 'U-07 safe'
+  o="$(diag)"; printf '%s\n' "$o" | grep -q 'ZYF=0' || fail 'D-02 safe counted'; rm -f "$Z/disable"
+  rm -f "$Z/packages.list"; st 'Z\tupdated_boottime_ms\t999000\n'; agree idle U-07-idle
+  o="$(diag)"; printf '%s\n' "$o" | grep -q 'ZYF=0 ZYD=0' && printf '%s\n' "$o" | grep -q 'health     : N/A - nothing selected' || fail "D-02 idle: $o"
+  [ "$(dec 1 off 'not exposed' 0 0 0 0 0 1 0 0 9)" = unknown ] || fail 'U-07 unknown freshness'
+  [ "$(dec x off current 1 1 1 1 1 1 0 0 0)" = off ] || fail 'U-07 malformed enable'
+  # U-09 malformed counters: negative, overflow, non-numeric, duplicate and hostile rows never
+  # become connected and never execute; the reason list stays a fixed vocabulary.
+  sel
+  st 'Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t-5\nZ\tevents_total\t99999999999999999999999\nZ\tevents_dropped_invalid\t$(touch '"$T"'/pwn)\nZ\tinvalid_peer_pid_mismatch\t1;touch '"$T"'/pwn2\nZ\tinvalid_<script>\t4\nP\t4242\t999\tcom.example.app\t1\nP\t$(id)\t777\tx\t1\n'
+  l="$(link)"; [ "$l" != connected ] && [ "$l" != confirmed ] || fail "U-09 malformed counters raised the link: $l"
+  [ ! -e "$T/pwn" ] && [ ! -e "$T/pwn2" ] || fail 'U-09 counter text executed'
+  ! grep -q 'script\|touch\|id)' "$T/link.out" || fail 'U-09 hostile row text leaked'
+  [ "$(dec 1 off current 0 0 0 0 0 1 0 0 -3)" = waiting ] && [ "$(dec 1 off current 0 '' 0 0 0 1 0 0 '1x')" = waiting ] || fail 'U-09 pure decision with malformed numbers'
+  [ "$(dec 1 off current 0 0 0 0 0 1 0 0 1234567890123456789012)" = waiting ] || fail 'U-09 overflow'
+  st 'Z\tupdated_boottime_ms\t999000\nZ\tevents_dropped_invalid\t5\nZ\tinvalid_peer_pid_mismatch\t2\nZ\tinvalid_peer_pid_mismatch\t2\n'
+  link >/dev/null; grep -Fqx "$(printf 'D\tzygisk_observer\tinvalid_reasons_consistent\tno')" "$T/link.out" || fail 'U-09 duplicate rows hid a mismatched sum'
+  if [ "$HAVE_NODE" = 1 ]; then
+    sed -i 's/^\(D\tzygisk_observer\tinvalid_reasons\t\).*/\1x=1,<b>=2/' "$T/link.out"
+    ui | sed -n 3p | grep -q 'reason not reported' || fail 'U-09 WebUI took unvalidated reasons'
+    sed -i 's/^\(D\tzygisk_observer\tevents_dropped_invalid\t\).*/\1broken/; s/^\(D\tzygisk_observer\tlink_state\t\).*/\1hacked/' "$T/link.out"
+    [ "$(ui | head -n 1)" = unknown ] || fail 'U-09 WebUI malformed invalid counter'
+  fi
+  # U-10 locales and DOM: every shipped locale carries the new keys with the same placeholders;
+  # values are set with textContent (the DOM stub throws on innerHTML); no new polling API.
+  python3 - "$ROOT" <<'PY' || fail 'U-10 locales'
+import json, re, sys, glob, os
+root = sys.argv[1]
+en = json.load(open(os.path.join(root, 'webroot/i18n/en.json'), encoding='utf-8'))
+keys = ['dev_zygisk_link_rejected', 'dev_zygisk_link_rejected_detail', 'dev_zygisk_link_degraded', 'dev_zygisk_link_degraded_detail',
+        'dev_zygisk_link_reasons_unknown', 'dev_root_stack_classification', 'dev_root_stack_evidence', 'dev_root_registry_class', 'dev_insight_root_registry']
+files = sorted(glob.glob(os.path.join(root, 'webroot/i18n/*.json')))
+assert len(files) == 13, files
+for f in files:
+    d = json.load(open(f, encoding='utf-8'))
+    for k in keys:
+        assert k in d and d[k].strip(), (f, k)
+        assert sorted(re.findall(r'\{\w+\}', d[k])) == sorted(re.findall(r'\{\w+\}', en[k])), (f, k)
+        if not f.endswith('en.json') and k != 'dev_zygisk_link_reasons_unknown': assert d[k] != en[k], (f, k, 'English fallback')
+h = open(os.path.join(root, 'webroot/index.html'), encoding='utf-8').read()
+assert h.count('setInterval') == 1, 'new interval timer'
+for k in ('dev_zygisk_link_reasons_unknown', 'dev_root_registry_class', 'dev_insight_root_registry'): assert "'" + k + "'" in h, k
+assert "T('dev_zygisk_link_' + state" in h and "'stack_classification', 'stack_evidence'" in h
+for l in glob.glob(os.path.join(root, 'runtime/i18n/action_*.sh')):
+    s = open(l, encoding='utf-8').read()
+    for k in ('T_ZY_REJECTED', 'T_ZY_DEGRADED', 'T_ZY_REFUSED'): assert '\n' + k + '="' in s, (l, k)
+    assert re.search(r'\nT_ZY_REFUSED="[^"\n]*(%s[^"\n]*){4}"', s), (l, 'four %s')
+PY
+
+  # D-03 provider conflict: two enabled module providers beside the YukiSU payload.
+  mkdir -p "$T/data/ksu/lib/yukizygisk" "$T/data/modules/zygisksu" "$T/data/modules/rezygisk"
+  printf 'id=zygisksu\nname=NeoZygisk\nversion=1\n' > "$T/data/modules/zygisksu/module.prop"
+  printf 'id=rezygisk\nname=ReZygisk\nversion=1\n' > "$T/data/modules/rezygisk/module.prop"
+  before="$(find "$T/data" -type f -exec sha256sum {} + | sort)"
+  st 'Z\tupdated_boottime_ms\t999000\nZ\tevents_total\t1\n'; link >/dev/null
+  o="$(diag)"; printf '%s\n' "$o" | grep -q 'ZYF=1' && printf '%s\n' "$o" | grep -q 'provider conflict' || fail "D-03 conflict not in health: $o"
+  r="$(ASB_ZP_MODULES="$T/data/modules" ASB_ZP_ADB="$T/data" MODDIR="$M" sh "$M/runtime/asb_zygisk_providers.sh" show)"
+  printf '%s\n' "$r" | grep -qx 'parking_decision=no_mutation' && printf '%s\n' "$r" | grep -qx 'coexistence_class=conflict' || fail 'D-03 parking'
+  [ "$before" = "$(find "$T/data" -type f -exec sha256sum {} + | sort)" ] || fail 'D-03 provider files changed'
+  rm -rf "$T/data/modules/rezygisk" "$T/data/modules/zygisksu"
+
+  # D-04 root wording: registry classification and daemon self-identification stay apart.
+  r="$(ASB_ZP_MODULES="$T/data/modules" ASB_ZP_ADB="$T/data" MODDIR="$M" sh "$M/runtime/asb_zygisk_providers.sh" show)"
+  printf '%s\n' "$r" | grep -qx 'root_stack=yukisu_lkm' && printf '%s\n' "$r" | grep -qx 'root_stack_evidence=ksu_dir+yukizygisk_payload_path' || fail 'D-04 registry evidence'
+  awk '/^if \[ "\$_root_mgr" = .ksu. \]; then/,/^fi$/' "$ROOT/tools/asb_device_info.sh" > "$T/rootblk"
+  ! grep -qi "yukisu\|10785" "$T/rootblk" || fail 'D-04 daemon variant guessed from a name list or a hardcoded version'
+  grep -q 'stack_classification' "$ROOT/tools/asb_device_info.sh" && grep -q 'stack_evidence' "$ROOT/tools/asb_device_info.sh" || fail 'D-04 collector rows'
+  if [ "$HAVE_NODE" = 1 ]; then
+    cat > "$T/root.js" <<'JS'
+const fs=require('fs');eval(fs.readFileSync(process.argv[2],'utf8').split('const d={sections:{}};')[0]);
+const mkd=(r)=>({sections:{root:r}});
+const g=deviceRootManagerDisplay('ksu',mkd({variant:'not exposed',version:'1.0.5',stack_classification:'yukisu_lkm',stack_evidence:'ksu_dir+yukizygisk_payload_path'}));
+if(!/registry classification: yukisu_lkm \(directory layout\)/.test(g)||!/exact variant not exposed/.test(g)||/YukiSU|SukiSU|KernelSU Next/.test(g)){console.log('bad generic '+g);process.exit(1);}
+const e=deviceRootManagerDisplay('ksu',mkd({variant:'SukiSU Ultra',version:'3.1',stack_classification:'yukisu_lkm'}));
+if(e!=='SukiSU Ultra 3.1'){console.log('bad exact '+e);process.exit(1);}
+const u=deviceRootManagerDisplay('ksu',mkd({variant:'not exposed',stack_classification:'ambiguous'}));
+if(/registry classification/.test(u)){console.log('ambiguous named');process.exit(1);}
+JS
+    node "$T/root.js" "$T/ui.js" || fail 'D-04 WebUI root wording'
+  fi
+  # D-05 managed properties: wording and readback only; the collector writes no property.
+  grep -q "readback_vocabulary 'configured = the value in the ASB block that was selected" "$ROOT/tools/asb_device_info.sh" || fail 'D-05 vocabulary row'
+  ! grep -nE '(^|[^_a-z])(setprop|resetprop)([^_a-z]|$)' "$ROOT/tools/asb_device_info.sh" "$ROOT/runtime/asb_zygisk_info.sh" "$ROOT/runtime/asb_passport.sh" "$ROOT/runtime/asb_module_desc.sh" \
+    || fail 'D-05 a read-only collector gained a property writer'
+  # D-06 digest: the refused counter joins the reset rule; reasons are a bounded snapshot.
+  CAP="$T/cap"; mkdir -p "$CAP"; printf 'current_profile: smart\n' > "$CAP/env.txt"
+  snap() { { printf 'M\tcaptured_epoch=1000\nD\tzygisk_observer\tlink_state\t%s\n' "$2"
+      printf 'D\tzygisk_observer\tevents_total\t%s\nD\tzygisk_observer\tevents_dropped_invalid\t%s\nD\tzygisk_observer\tinvalid_reasons\t%s\n' "$3" "$4" "$5"
+      printf 'D\tzygisk_observer\tauth_by_credentials\t%s\nD\tzygisk_observer\tinvalid_reasons_consistent\tyes\n' "$6"; } > "$1"; }
+  dg() { ASB_LK_LOCK="$T/no-lock" ASB_LK_STATE_DIR="$T/lkstate" ASB_CFG_FILE="$T/no-config" sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$CAP" | awk -F '\t' '$1 == "zygisk"'; }
+  snap "$CAP/zygisk_observer_start.tsv" rejected 0 239 peer_pid_mismatch=239 0
+  snap "$CAP/zygisk_observer_latest.tsv" rejected 0 277 peer_pid_mismatch=277 0
+  zy="$(dg)"; printf '%s\n' "$zy" | grep -q $'\tevents_dropped_invalid_delta=38\t' && printf '%s\n' "$zy" | grep -q $'\tinvalid_reasons=peer_pid_mismatch=277\t' \
+    && printf '%s\n' "$zy" | grep -q $'\tstate=rejected\t' || fail "D-06 growth: $zy"
+  snap "$CAP/zygisk_observer_latest.tsv" confirmed 4 3 'frame_time=3' 4
+  zy="$(dg)"; printf '%s\n' "$zy" | grep -q $'\tevents_dropped_invalid_delta=unknown\t' && printf '%s\n' "$zy" | grep -q $'\tdeltas=counter_reset_or_restart' \
+    && printf '%s\n' "$zy" | grep -q $'\tauth_by_credentials=4\t' || fail "D-06 restart invented a delta: $zy"
+  snap "$CAP/zygisk_observer_latest.tsv" confirmed 4 3 "$(printf 'a=1;rm -rf /,%%0a')" 'x'
+  zy="$(dg)"; printf '%s\n' "$zy" | grep -q $'\tinvalid_reasons=unknown\t' && printf '%s\n' "$zy" | grep -q $'\tauth_by_credentials=unknown' || fail "D-06 hostile reasons: $zy"
+  rm "$CAP/zygisk_observer_start.tsv"; zy="$(dg)"
+  printf '%s\n' "$zy" | grep -q $'coverage=latest_only' && printf '%s\n' "$zy" | grep -q $'events_dropped_invalid_delta=unknown' || fail 'D-06 single snapshot'
+  grep -q "events_dropped_invalid: (/^\\\\d{1,15}\$/.test(z.events_dropped_invalid_latest" "$ROOT/webroot/index.html" || fail 'D-06 capture page does not pass refusals to the shared verdict'
+  echo 'PASS unified verdict: U-01 field snapshot (277 refused, nothing accepted) reads rejected in collector, module card, WebUI, Actions, asbdiag and Passport; U-02 state file alone never connected; U-03/U-04 connected/confirmed kept; U-05 refusals visible, degraded when refusals >= accepted; U-06 quiet/stale; U-07 off/safe/idle/unknown; U-09 malformed/hostile rows inert; U-10 13 locales, textContent, no new timer; D-01 FAIL=0 qualified + ZYGISK_FAIL; D-02 off/idle no FAIL; D-03 provider conflict FAIL + no_mutation; D-04 registry vs daemon wording; D-05 no property writer; D-06 digest reset/bounded reasons'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

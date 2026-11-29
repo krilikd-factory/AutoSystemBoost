@@ -534,6 +534,7 @@ button.badge:active { color: var(--accent); }
 }
 .zygisk-header-connected, .zygisk-header-confirmed, .zygisk-header-quiet { --zygisk-header-color: var(--bat); }
 .zygisk-header-waiting, .zygisk-header-stale, .zygisk-header-safe { --zygisk-header-color: var(--bal); }
+.zygisk-header-rejected, .zygisk-header-degraded { --zygisk-header-color: var(--perf); }
 .zygisk-header-dot {
   flex: 0 0 auto;
   width: 7px;
@@ -2212,6 +2213,7 @@ html[data-asb-theme="light"] :is(.device-page,.live-info-sheet) .dev-pressure-mo
 .dev-zygisk-link { --link-color: var(--text-tertiary); display: grid; grid-template-columns: 9px minmax(0,1fr); gap: 10px; align-items: start; margin: 2px 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(255,255,255,.025); }
 .dev-zygisk-link-connected, .dev-zygisk-link-confirmed, .dev-zygisk-link-quiet { --link-color: var(--bat); }
 .dev-zygisk-link-waiting, .dev-zygisk-link-stale, .dev-zygisk-link-safe { --link-color: var(--bal); }
+.dev-zygisk-link-rejected, .dev-zygisk-link-degraded { --link-color: var(--perf); }
 .dev-zygisk-link-dot { width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; background: var(--link-color); box-shadow: 0 0 0 3px color-mix(in srgb,var(--link-color) 14%,transparent); }
 .dev-zygisk-link-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .dev-zygisk-link-title { color: var(--text); font-size: 12px; font-weight: 750; }
@@ -21990,7 +21992,7 @@ const DEVICE_SECTION_ORDER = [
   ['kernel_runtime', 'dev_sec_kernel_runtime', 'Live kernel facilities', 'kernel'],
   ['kernel_external', 'dev_sec_kernel_external', 'External kernel / UV evidence', 'kernel'],
   ['kernel_config', 'dev_sec_kernel_config', 'Kernel configuration', 'kernel'],
-  ['root', 'dev_sec_root', 'Root implementation', 'root', ['manager', 'variant', 'version', 'variant_evidence', 'version_evidence']],
+  ['root', 'dev_sec_root', 'Root implementation', 'root', ['manager', 'stack_classification', 'stack_evidence', 'variant', 'version', 'variant_evidence', 'version_evidence']],
   ['susfs', 'dev_sec_susfs', 'SuSFS interface', 'root'],
   ['metamodule', 'dev_sec_metamodule', 'Metamodule', 'root'],
   ['companion_modules', 'dev_sec_companion_modules', 'Kernel companion modules', 'root'],
@@ -22215,7 +22217,12 @@ function deviceRootManagerDisplay(value, d) {
   const hasVariant = variant !== '—' && !deviceIsLimitedValue(variant);
   const hasVersion = version !== '—' && !deviceIsLimitedValue(version);
   if (hasVariant) return variant + (hasVersion ? ' ' + version : '');
-  return T('dev_root_ksu_family', 'KernelSU-compatible family') + (hasVersion ? ' ' + version : '') +
+  /* V66 test32: the registry's directory-layout classification is named as such; it never
+   * stands in for the daemon's own word, and a generic version string names no fork. */
+  const stack = d ? deviceVal(d, 'root', 'stack_classification') : '—';
+  const cls = /^[a-z_]{1,32}$/.test(stack) && stack !== 'unknown' && stack !== 'ambiguous'
+    ? ' · ' + deviceFill('dev_root_registry_class', 'registry classification: {stack} (directory layout)', { stack: stack }) : '';
+  return T('dev_root_ksu_family', 'KernelSU-compatible family') + (hasVersion ? ' ' + version : '') + cls +
     ' · ' + T('dev_root_fork_possible', 'exact variant not exposed; a fork is possible');
 }
 function deviceDisplayValue(sec, key, value, d) {
@@ -22463,6 +22470,12 @@ function deviceInfoInsights(d) {
         { variant: variant }),
       targets: ['dev-sec-root', 'dev-sec-asb-caps'], label: T('dev_sec_root', 'Root implementation')
     });
+    const stack = deviceVal(d, 'root', 'stack_classification');
+    if (!identified && /^[a-z_]{1,32}$/.test(stack) && stack !== 'unknown' && stack !== 'ambiguous') out.push({
+      text: deviceFill('dev_insight_root_registry', 'The shared registry classifies this root stack as {stack} from its directory layout ({evidence}). The root daemon itself does not name its fork, so its variant stays "not exposed"; the two are shown separately.',
+        { stack: stack, evidence: deviceVal(d, 'root', 'stack_evidence') }),
+      targets: ['dev-sec-root', 'dev-sec-zygisk-provider'], label: T('dev_sec_root', 'Root implementation')
+    });
   }
   const policies = (d.sections && d.sections.cpu_policy) || {};
   let capped = 0;
@@ -22541,7 +22554,7 @@ function deviceZygiskLinkState(d) {
   if (enabled !== '1' || (safe !== 'off' && safe !== 'on')) return 'unknown';
   if (safe === 'on') return 'safe';
   const reported = deviceVal(d, sec, 'link_state');
-  if (/^(connected|confirmed|waiting|idle|quiet|stale)$/.test(reported)) return reported;
+  if (/^(connected|confirmed|waiting|idle|quiet|stale|rejected|degraded)$/.test(reported)) return reported;
   const freshness = deviceVal(d, sec, 'state_freshness');
   if (freshness !== 'current' && freshness !== 'stale_over_5_minutes' && freshness !== 'no event state') return 'unknown';
   const count = function (key) {
@@ -22550,11 +22563,17 @@ function deviceZygiskLinkState(d) {
   };
   const loaded = count('loaded_processes'), events = count('events_total');
   const spawn = count('spawn_events'), seen = count('policy_seen_generation');
-  if (loaded === null || events === null || spawn === null || seen === null) return 'unknown';
+  /* V66 test32: refused frames; a collector older than the counter reports none. */
+  const invalid = deviceVal(d, sec, 'events_dropped_invalid') === '—' ? 0 : count('events_dropped_invalid');
+  if (loaded === null || events === null || spawn === null || seen === null || invalid === null) return 'unknown';
   /* fix280: the channel speaks only when an app process starts; an acknowledged current
    * policy plus earlier events is a quiet channel, not a lost one. */
   if (freshness === 'stale_over_5_minutes' && seen > 0 && count('policy_generation') === seen && (spawn > 0 || events > 0)) return 'quiet';
   if (freshness === 'stale_over_5_minutes') return 'stale';
+  /* Same order as asb_zygisk_link_decide: a reachable companion that refused every frame is
+   * not "waiting", and refusals at least as many as accepted frames are not "connected". */
+  if (freshness === 'current' && invalid > 0 && events + spawn === 0 && seen === 0 && loaded === 0) return 'rejected';
+  if (freshness === 'current' && (loaded > 0 || events + spawn > 0 || seen > 0) && invalid > 0 && invalid >= events + spawn) return 'degraded';
   if (freshness === 'current' && loaded > 0) return 'connected';
   if (freshness === 'current' && (events > 0 || spawn > 0 || seen > 0)) return 'confirmed';
   const packages = count('enabled_packages');
@@ -22566,7 +22585,8 @@ function deviceZygiskLinkState(d) {
 function deviceZygiskLinkVerdict(d) {
   const state = deviceZygiskLinkState(d);
   const labels = { connected: 'Connected', confirmed: 'Channel confirmed', waiting: 'Waiting for a selected process',
-    idle: 'Enabled · nothing selected', quiet: 'Channel confirmed · quiet', stale: 'No fresh evidence', safe: 'Safe mode', off: 'Disabled', unknown: 'Status unknown' };
+    idle: 'Enabled · nothing selected', quiet: 'Channel confirmed · quiet', stale: 'No fresh evidence', safe: 'Safe mode', off: 'Disabled', unknown: 'Status unknown',
+    rejected: 'Companion rejected events', degraded: 'Degraded · events rejected' };
   const details = { connected: 'Validated live observed processes: {n}',
     confirmed: 'Fresh companion evidence; this does not mean total control of Zygisk.',
     waiting: 'No companion events yet. Start or restart a selected app.',
@@ -22575,11 +22595,17 @@ function deviceZygiskLinkVerdict(d) {
     stale: 'Earlier activity only; no current connection is claimed.',
     safe: 'New injection and requests are disabled.',
     off: 'Observer is off for new processes.',
-    unknown: 'Insufficient evidence; Zygisk support is not ruled out.' };
+    unknown: 'Insufficient evidence; Zygisk support is not ruled out.',
+    rejected: 'The companion is reachable but refused all {i} frames ({r}); no app process was accepted.',
+    degraded: 'Accepted {a} events, but refused {i} ({r}).' };
+  const zr = deviceVal(d, 'zygisk_observer', 'invalid_reasons');
+  const reasons = /^[a-z_]{1,40}=\d{1,18}(,[a-z_]{1,40}=\d{1,18}){0,15}$/.test(zr) ? zr.split(',').slice(0, 3).join(', ') : T('dev_zygisk_link_reasons_unknown', 'reason not reported');
+  const zn = function (k) { const v = deviceVal(d, 'zygisk_observer', k); return /^\d{1,15}$/.test(v) ? Number(v) : 0; };
   return {
     state: state,
     status: T('dev_zygisk_link_' + state, labels[state]),
     detail: deviceFill('dev_zygisk_link_' + state + '_detail', details[state], { n: deviceVal(d, 'zygisk_observer', 'loaded_processes'),
+      i: String(zn('events_dropped_invalid')), a: String(zn('events_total') + zn('spawn_events')), r: reasons,
       m: (/^\d+$/.test(deviceVal(d, 'zygisk_observer', 'state_age_ms')) ? String(Math.round(parseInt(deviceVal(d, 'zygisk_observer', 'state_age_ms'), 10) / 60000)) : '>5') })
   };
 }
@@ -26056,7 +26082,10 @@ function logReportZygisk(d) {
       events_total: z.events_total_latest || '0', spawn_events: z.spawn_events_latest || '0',
       policy_generation: z.policy_generation || '0',
       policy_seen_generation: z.policy_seen_generation || '0', enabled_packages: z.packages || '0',
-      launch_hints: z.launch_hints || '0', spawn_ledger: z.spawn_ledger || '0'
+      launch_hints: z.launch_hints || '0', spawn_ledger: z.spawn_ledger || '0',
+      /* V66 test32: refused frames take part in the same verdict; a capture without the counter has none. */
+      events_dropped_invalid: (/^\d{1,15}$/.test(z.events_dropped_invalid_latest || '') ? z.events_dropped_invalid_latest : '0'),
+      invalid_reasons: z.invalid_reasons || ''
     };
     sec.appendChild(deviceZygiskLink({ sections: { zygisk_observer: observer } }));
   }

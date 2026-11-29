@@ -147,24 +147,68 @@ int governor_screen_on() {
 
 /* dev46: app startup must never wait for optional telemetry. A full companion queue can
  * drop this one small frame; it must not block preAppSpecialize. A partial frame is also
- * abandoned, and the companion rejects it as truncated instead of acting on corrupt data. */
+ * abandoned, and the companion rejects it as truncated instead of acting on corrupt data.
+ *
+ * V66 test32: the frame carries SCM_CREDENTIALS with this process's own pid/uid/gid. The
+ * kernel refuses any other pid from an unprivileged sender (__scm_check_creds), so the
+ * companion learns who really wrote the frame even when the socket was not connected by this
+ * process: YukiZygisk's zygiskd creates the pair itself (send_companion_connection:
+ * socketpair()), and SO_PEERCRED on such a pair names zygiskd, never the app. A transport that
+ * refuses the ancillary data gets the frame without it, as before. */
 bool send_spawn(int fd, const void *data, size_t size) {
+    struct iovec iov {const_cast<void *>(data), size};
+    union { char buf[CMSG_SPACE(sizeof(struct ucred))]; struct cmsghdr align; } control {};
+    struct msghdr msg {};
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control.buf;
+    msg.msg_controllen = sizeof(control.buf);
+    struct cmsghdr *cm = CMSG_FIRSTHDR(&msg);
+    cm->cmsg_level = SOL_SOCKET;
+    cm->cmsg_type = SCM_CREDENTIALS;
+    cm->cmsg_len = CMSG_LEN(sizeof(struct ucred));
+    const struct ucred self {getpid(), getuid(), getgid()};
+    std::memcpy(CMSG_DATA(cm), &self, sizeof(self));
+    bool with_creds = true;
     for (;;) {
-        const ssize_t n = send(fd, data, size, MSG_NOSIGNAL | MSG_DONTWAIT);
+        const ssize_t n = with_creds ? sendmsg(fd, &msg, MSG_NOSIGNAL | MSG_DONTWAIT)
+                                     : send(fd, data, size, MSG_NOSIGNAL | MSG_DONTWAIT);
         if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && with_creds && (errno == EPERM || errno == EINVAL || errno == EOPNOTSUPP)) { with_creds = false; continue; }
         return n >= 0 && static_cast<size_t>(n) == size;
     }
 }
 
-// 1 = complete frame, 0 = orderly disconnect, -1 = malformed/truncated stream.
-int read_frame(int fd, AsbObserverFrame &frame) {
+/* The sender as the kernel reports it with each received chunk (SO_PASSCRED on the reader). */
+struct AsbSenderCred { bool present = false; bool consistent = true; pid_t pid = 0; };
+
+// 1 = complete frame, 0 = orderly disconnect, -1 = read error, -2 = truncated stream.
+int read_frame(int fd, AsbObserverFrame &frame, AsbSenderCred *cred = nullptr) {
     char *p = reinterpret_cast<char *>(&frame);
     size_t done = 0;
     while (done < sizeof(frame)) {
-        const ssize_t n = recv(fd, p + done, sizeof(frame) - done, 0);
+        struct iovec iov {p + done, sizeof(frame) - done};
+        union { char buf[CMSG_SPACE(sizeof(struct ucred))]; struct cmsghdr align; } control {};
+        struct msghdr msg {};
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control.buf;
+        msg.msg_controllen = sizeof(control.buf);
+        const ssize_t n = recvmsg(fd, &msg, MSG_CMSG_CLOEXEC);
         if (n < 0 && errno == EINTR) continue;
-        if (n == 0) return done == 0 ? 0 : -1;
+        if (n == 0) return done == 0 ? 0 : -2;
         if (n < 0) return -1;
+        if (cred) {
+            for (struct cmsghdr *cm = CMSG_FIRSTHDR(&msg); cm; cm = CMSG_NXTHDR(&msg, cm)) {
+                if (cm->cmsg_level != SOL_SOCKET || cm->cmsg_type != SCM_CREDENTIALS ||
+                    cm->cmsg_len < CMSG_LEN(sizeof(struct ucred))) continue;
+                struct ucred uc {};
+                std::memcpy(&uc, CMSG_DATA(cm), sizeof(uc));
+                if (uc.pid <= 0) continue;          /* a chunk without credentials */
+                if (!cred->present) { cred->present = true; cred->pid = uc.pid; }
+                else if (cred->pid != uc.pid) cred->consistent = false;
+            }
+        }
         done += static_cast<size_t>(n);
     }
     return 1;
@@ -261,13 +305,17 @@ public:
     static Broker &instance() { static Broker broker; return broker; }
 
     void handle(int client) {
+        /* Ask the kernel for the sender of every chunk; failure only means the SO_PEERCRED check. */
+        const int passcred = 1;
+        (void)setsockopt(client, SOL_SOCKET, SO_PASSCRED, &passcred, sizeof(passcred));
         int owned_pid = -1;
         uint64_t owned_ticks = 0;
         SpawnTrack spawned = SpawnTrack::none;
         for (;;) {
             const uint64_t cpu_before = cpu_us();
             AsbObserverFrame frame {};
-            const int result = read_frame(client, frame);
+            AsbSenderCred cred;
+            const int result = read_frame(client, frame, &cred);
             const int64_t now = asb_observer_boottime_ms();
             AsbObserverPolicy policy;
             load_policy_cached(policy);
@@ -276,14 +324,9 @@ public:
                 std::lock_guard<std::mutex> lock(mutex_);
                 ++wakeups_;
                 if (result == 1) {
-                    // SO_PEERCRED was fixed when pre-specialize connected the socket.
-                    struct ucred peer {};
-                    socklen_t len = sizeof(peer);
-                    const bool peer_ok = getsockopt(client, SOL_SOCKET, SO_PEERCRED, &peer, &len) == 0;
-                    const bool start_ok = process_start_ticks(frame.pid) == frame.process_start_ticks &&
-                                          frame.process_start_ticks != 0;
-                    if (!peer_ok || peer.pid != frame.pid || !start_ok || !asb_observer_frame_valid(frame)) {
-                        core_.reject_invalid();
+                    const int reason = sender_reason_locked(client, frame, cred);
+                    if (reason >= 0) {
+                        core_.reject_invalid(static_cast<unsigned>(reason));
                     } else if (frame.kind == ASB_OBSERVER_EVENT_SPAWN) {
                         request = spawn_locked(frame, policy, now, spawned);
                     } else if (spawned == SpawnTrack::tracked && core_.has(frame.pid, frame.process_start_ticks)) {
@@ -311,7 +354,7 @@ public:
                         request = refresh_locked(changed, policy, now);
                     }
                 } else {
-                    if (result < 0) core_.reject_invalid();
+                    if (result < 0) core_.reject_invalid(result == -2 ? ASB_REJECT_READ_TRUNCATED : ASB_REJECT_READ_ERROR);
                     const bool changed = owned_pid > 0 && core_.exit_if(owned_pid, owned_ticks);
                     if (changed) ++exits_peer_;
                     core_.prune(now);
@@ -326,6 +369,33 @@ public:
     }
 
 private:
+    /* -1 when the frame is from the process it names and well formed; otherwise the one
+     * primary reason. Order: frame structure, the sender (kernel-checked SCM_CREDENTIALS
+     * when the frame carries them, else SO_PEERCRED as before), the start tick (PID reuse),
+     * then every remaining field. No check is skipped for any provider. */
+    int sender_reason_locked(int client, const AsbObserverFrame &frame, const AsbSenderCred &cred) {
+        const int structure = asb_observer_frame_structure_reason(frame);
+        if (structure >= 0) return structure;
+        if (cred.present) {
+            if (!cred.consistent || cred.pid != frame.pid) return ASB_REJECT_CRED_PID_MISMATCH;
+            ++auth_credentials_;
+        } else {
+            // SO_PEERCRED was fixed when the socket was connected (or the pair was created).
+            struct ucred peer {};
+            socklen_t len = sizeof(peer);
+            /* pid 0 is what a socket without peer credentials (not AF_UNIX) reports. */
+            if (getsockopt(client, SOL_SOCKET, SO_PEERCRED, &peer, &len) != 0 || peer.pid <= 0)
+                return ASB_REJECT_PEER_CRED_UNAVAILABLE;
+            if (peer.pid != frame.pid) return ASB_REJECT_PEER_PID_MISMATCH;
+            ++auth_peercred_;
+        }
+        if (frame.process_start_ticks == 0) return ASB_REJECT_START_TICKS_MISSING;
+        const uint64_t actual = process_start_ticks(frame.pid);
+        if (actual == 0) return ASB_REJECT_START_TICKS_UNAVAILABLE;
+        if (actual != frame.process_start_ticks) return ASB_REJECT_START_TICKS_MISMATCH;
+        return asb_observer_frame_reason(frame);
+    }
+
     enum class Request { none, refresh, launch, launch_long, launch_short };
     enum class SpawnTrack { none, tracked, dropped, untracked };
     struct Watch { int pid; uint64_t start_ticks; };
@@ -604,6 +674,12 @@ private:
         out << "Z\tevents_dropped_duplicate\t" << core_.duplicate() << "\n";
         out << "Z\tevents_dropped_invalid\t" << core_.invalid() << "\n";
         out << "Z\tevents_dropped_capacity\t" << core_.capacity_dropped() << "\n";
+        /* V66 test32: the primary reason of every invalid frame (they sum to events_dropped_invalid)
+         * and how accepted senders were authenticated. Counters only. */
+        for (unsigned r = 0; r < ASB_REJECT_COUNT; ++r)
+            out << "Z\tinvalid_" << asb_observer_reject_name(r) << "\t" << core_.rejected(r) << "\n";
+        out << "Z\tauth_by_credentials\t" << auth_credentials_ << "\n";
+        out << "Z\tauth_by_peercred\t" << auth_peercred_ << "\n";
         out << "Z\tevents_policy_absent\t" << policy_absent_ << "\n";
         out << "Z\tipc_cpu_ms\t" << ipc_cpu_us_ / 1000 << "\n";
         out << "Z\tipc_wakeups\t" << wakeups_ << "\n";
@@ -704,6 +780,7 @@ private:
     uint64_t classes_reads_ = 0, classes_ino_ = 0;
     uint64_t observe_requested_ = 0, observe_retained_ = 0, observe_pidfd_ = 0, observe_untracked_ = 0;
     uint64_t exits_pidfd_ = 0, exits_peer_ = 0;
+    uint64_t auth_credentials_ = 0, auth_peercred_ = 0;
     std::map<int, Watch> watches_;
     int wake_fd_ = -1;
     bool reaper_running_ = false;
