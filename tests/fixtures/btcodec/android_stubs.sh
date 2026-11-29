@@ -13,6 +13,7 @@ public class Handler {
     public static java.util.List<Long> delays = new java.util.ArrayList<Long>();
     static final class T { long at; Runnable r; }
     static final java.util.List<T> q = new java.util.ArrayList<T>();
+    public static int pending() { return q.size(); }
     public Handler(Looper l) {}
     public final boolean postDelayed(Runnable r, long d) { delays.add(d); T t = new T(); t.at = SystemClock.now + d; t.r = r; q.add(t); return true; }
     public final void removeCallbacks(Runnable r) { java.util.Iterator<T> i = q.iterator(); while (i.hasNext()) if (i.next().r == r) i.remove(); }
