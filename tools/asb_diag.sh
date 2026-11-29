@@ -41,6 +41,33 @@ P()  { printf '%s\n' "$1"; [ -n "$OUT1" ] && printf '%s\n' "$1" >> "$OUT1"; [ -n
 HR() { P "----------------------------------------------------------------"; }
 SEC(){ P ""; P "================================================================"; P " $1"; P "================================================================"; }
 
+# The /my_product bind owners (asb_ltpo_apply.sh, asb_mmfeed_apply.sh) mount in init's
+# namespace (nsenter -t 1 -m), where the display and feedback services read the files. This
+# shell can sit in the root manager's own namespace, whose /proc/mounts does not show those
+# binds - a field report read "not bound" / "differs" from there. Read what init's namespace
+# sees first; this shell's own view is the fallback when init's table is not readable.
+_ns_mounted() {
+  grep -qs " $1 " "${ASB_DIAG_INIT_MOUNTINFO:-/proc/1/mountinfo}" || grep -qs " $1 " "${ASB_DIAG_SELF_MOUNTS:-/proc/mounts}"
+}
+_ns_where() {
+  _nw_i=no; _nw_s=no
+  [ -r "${ASB_DIAG_INIT_MOUNTINFO:-/proc/1/mountinfo}" ] || _nw_i=unreadable
+  grep -qs " $1 " "${ASB_DIAG_INIT_MOUNTINFO:-/proc/1/mountinfo}" && _nw_i=yes
+  grep -qs " $1 " "${ASB_DIAG_SELF_MOUNTS:-/proc/mounts}" && _nw_s=yes
+  printf 'init namespace=%s  this shell=%s' "$_nw_i" "$_nw_s"
+}
+_ns_cat() {
+  if [ -z "${ASB_DIAG_NO_NSENTER:-}" ] && command -v nsenter >/dev/null 2>&1; then
+    _nc_out="$(nsenter -t 1 -m -- cat "$1" 2>/dev/null)"
+    [ -n "$_nc_out" ] && { printf '%s\n' "$_nc_out"; return 0; }
+  fi
+  cat "$1" 2>/dev/null
+}
+_ns_same() { _ns_cat "$1" | cmp -s - "$2" 2>/dev/null; }
+_ns_log() {
+  grep -s "action=$1 " "${ASB_DIAG_MOUNTS_LOG:-/data/adb/asb/vendor_mounts.log}" | tail -n 3 | while IFS= read -r _nl; do P "    $_nl"; done
+}
+
 PASS=0; FAIL=0; NA=0; INFO=0; OFFN=0; OFF_LIST=""; CHK_LIST=""
 # verdict: $1 label  $2 expected  $3 actual  $4 mode(eq|has|ge|present)
 V() {
@@ -80,6 +107,7 @@ OFF(){ P "  [OFF ] $1"; OFFN=$((OFFN+1)); OFF_LIST="${OFF_LIST:+$OFF_LIST, }$2";
 # best quality). Neither PASS (it is not what was asked) nor FAIL (something was kept): counted
 # apart, appended to the totals line only when present, so older parsers keep "PASS=n FAIL=n".
 DEGN=0; DEG_LIST=""
+ZYF=0; ZYF_LIST=""; ZYD=0
 DEG(){
   P "  [DEGR] $1"
   P "         want: $2   live: $3"
@@ -789,14 +817,16 @@ if [ -f /data/adb/asb/ltpo_bind_manifest.txt ]; then
   _lt_t="$(cut -d'|' -f1 /data/adb/asb/ltpo_bind_manifest.txt 2>/dev/null | head -1)"
   _lt_p="$(cut -d'|' -f2 /data/adb/asb/ltpo_bind_manifest.txt 2>/dev/null | head -1)"
   NOTE "manifest target: ${_lt_t:-<malformed>}"
+  NOTE "mount seen: $(_ns_where "$_lt_t")   runtime: ${_lt_runtime:-none}"
+  _ns_log ltpo_bind
   if [ -z "$_lt_t" ] || [ -z "$_lt_p" ]; then
     V "LTPO manifest parses (target|payload)" "well-formed" "malformed"
   elif [ ! -f "$_lt_p" ]; then
     V "LTPO payload exists" "present" "missing"
-  elif [ "$_lt_runtime" = "ltpo_external_bind" ] && grep -q " $_lt_t " /proc/mounts 2>/dev/null; then
+  elif [ "$_lt_runtime" = "ltpo_external_bind" ] && _ns_mounted "$_lt_t"; then
     NOTE "an external module owns the live LTPO table; ASB leaves its bind and refresh policy untouched"
     NOTE "  this is external ownership evidence, not an ASB patch success or failure"
-  elif grep -q " $_lt_t " /proc/mounts 2>/dev/null &&
+  elif _ns_mounted "$_lt_t" &&
        [ "$_lt_force" != "1" ] && [ ! -f /data/adb/asb/ltpo_bind.active ]; then
     # Toggle off and no bind of ours on record, yet the file is a mountpoint: something
     # else shadows it - another refresh-rate module or a root-manager overlay. A field report
@@ -804,11 +834,11 @@ if [ -f /data/adb/asb/ltpo_bind_manifest.txt ]; then
     # never bound anything, which blamed the module for another module's file.
     NOTE "toggle is off and ASB holds no bind, but $_lt_t is a mountpoint"
     NOTE "  another module or the root manager shadows this file - not ASB's patch"
-    if cmp -s "$_lt_t" "$_lt_p" 2>/dev/null; then
+    if _ns_same "$_lt_t" "$_lt_p"; then
       NOTE "  (its content happens to equal ASB's payload)"
     fi
-  elif grep -q " $_lt_t " /proc/mounts 2>/dev/null; then
-    if cmp -s "$_lt_t" "$_lt_p" 2>/dev/null; then
+  elif _ns_mounted "$_lt_t"; then
+    if _ns_same "$_lt_t" "$_lt_p"; then
       V "LTPO patch live (bound, live content matches payload)" "match" "match"
     else
       V "LTPO patch live (bound, but live content differs from payload)" "match" "differs"
@@ -850,18 +880,20 @@ if [ -f /data/adb/asb/mmfeed_bind_manifest.txt ]; then
   _mf_t="$(cut -d'|' -f1 /data/adb/asb/mmfeed_bind_manifest.txt 2>/dev/null | head -1)"
   _mf_p="$(cut -d'|' -f2 /data/adb/asb/mmfeed_bind_manifest.txt 2>/dev/null | head -1)"
   NOTE "manifest target: ${_mf_t:-<malformed>}"
+  NOTE "mount seen: $(_ns_where "$_mf_t")   runtime: $( [ -f /data/adb/modules/AutoSystemBoost/runtime/asb_mmfeed_apply.sh ] && MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_mmfeed_apply.sh status 2>/dev/null)"
+  _ns_log mmfeed_bind
   if [ -z "$_mf_t" ] || [ -z "$_mf_p" ]; then
     V "MMFEED manifest parses (target|payload)" "well-formed" "malformed"
   elif [ ! -f "$_mf_p" ]; then
     V "MMFEED payload exists" "present" "missing"
-  elif grep -q " $_mf_t " /proc/mounts 2>/dev/null; then
-    if cmp -s "$_mf_t" "$_mf_p" 2>/dev/null; then
+  elif _ns_mounted "$_mf_t"; then
+    if _ns_same "$_mf_t" "$_mf_p"; then
       V "MMFEED patch live (bound, live content matches payload)" "match" "match"
     else
       V "MMFEED patch live (bound, but live content differs from payload)" "match" "differs"
     fi
     if [ -n "$_mf_t" ]; then
-      _mf_open="$(grep -m1 '<isOpen>' "$_mf_t" 2>/dev/null | tr -d ' \r')"
+      _mf_open="$(_ns_cat "$_mf_t" | grep -m1 '<isOpen>'  | tr -d ' \r')"
       case "$_mf_open" in
         *false*) NOTE "isOpen through the bind: ${_mf_open:-<unreadable>} (collector closed)" ;;
         *)       V "isOpen through the bind is false" "false" "${_mf_open:-<unreadable>}" ;;
@@ -5175,7 +5207,7 @@ _ux_rows="$( {
 P ""
 P "  CURRENT SYSTEM PRESSURE + ZYGISK OBSERVER + LSPOSED HOOKS (informational, no changes applied)"
 if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
-  _asb_observer_diag="$(sh "$MODDIR/tools/asb_device_info.sh" 2>/dev/null | awk -F '\t' '$1 == "D" && ($2 == "system_load" || $2 == "zygisk_observer" || $2 == "lsposed_hooks") { print $2 "\t" $3 "\t" $4 }')"
+  _asb_observer_diag="$(sh "$MODDIR/tools/asb_device_info.sh" 2>/dev/null | awk -F '\t' '$1 == "D" && ($2 == "system_load" || $2 == "zygisk_observer" || $2 == "zygisk_provider" || $2 == "lsposed_hooks") { print $2 "\t" $3 "\t" $4 }')"
   if [ -n "$_asb_observer_diag" ]; then
     _asb_zdiag_field() {
       printf '%s\n' "$_asb_observer_diag" | awk -F '\t' -v k="$1" '$1 == "zygisk_observer" && $2 == k { print $3; found=1; exit } END { if (!found) print "unknown" }'
@@ -5190,10 +5222,39 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
       stale) _zd_verdict='STALE - historical state only; no current injection is claimed' ;;
       safe) _zd_verdict='SAFE MODE - new injection and requests are disabled' ;;
       off) _zd_verdict='DISABLED - observer is off for new processes' ;;
+      rejected) _zd_verdict='REJECTED - the companion is reachable but refused every frame; no app process was accepted' ;;
+      degraded) _zd_verdict='DEGRADED - events were accepted, but refused frames are at least as many' ;;
       *) _zd_verdict='UNKNOWN - insufficient read-only evidence; support is not ruled out' ;;
     esac
+    # V66 test32: link and provider health join the verdict as their own counters. Settings
+    # FAIL keeps its meaning; off, idle, safe and unknown never count as a Zygisk failure.
+    _zd_pfield() {
+      printf '%s\n' "$_asb_observer_diag" | awk -F '\t' -v k="$1" '$1 == "zygisk_provider" && $2 == k { print $3; found=1; exit } END { if (!found) print "unknown" }'
+    }
+    if [ "$(_asb_zdiag_field enabled)" = 1 ] && [ "$(_asb_zdiag_field safe_mode)" != on ]; then
+      case "$_zd_state" in
+        rejected) ZYF=$((ZYF + 1)); ZYF_LIST="${ZYF_LIST:+$ZYF_LIST, }companion rejected every frame ($(_asb_zdiag_field invalid_reasons | tr -cd 'a-z0-9_=,'))" ;;
+        degraded) ZYD=$((ZYD + 1)) ;;
+      esac
+      if [ "$(_zd_pfield coexistence_class)" = conflict ] || [ "$(_zd_pfield install_state)" = multiple_enabled ] \
+         || [ "$(_zd_pfield provider_kind)" = ambiguous ]; then
+        ZYF=$((ZYF + 1)); ZYF_LIST="${ZYF_LIST:+$ZYF_LIST, }provider conflict ($(_zd_pfield conflict | tr -cd 'a-z0-9_ '))"
+      fi
+    fi
+    if [ "${ZYF:-0}" -gt 0 ]; then _zd_health="FAIL - $ZYF_LIST"
+    elif [ "${ZYD:-0}" -gt 0 ]; then _zd_health='DEGRADED - accepted events with as many refusals'
+    else case "$_zd_state" in
+      connected|confirmed) _zd_health='PASS - by the evidence below (no improvement percentage is claimed)' ;;
+      quiet) _zd_health='PASS (quiet) - confirmed earlier with the current policy; not a current connection' ;;
+      off) _zd_health='OFF - observer disabled' ;; safe) _zd_health='N/A - safe mode' ;;
+      idle) _zd_health='N/A - nothing selected' ;; waiting) _zd_health='N/A - waiting for a selected app start' ;;
+      stale) _zd_health='UNKNOWN - no fresh evidence' ;; *) _zd_health='UNKNOWN - insufficient evidence' ;;
+    esac; fi
     P "  ASB <-> ZYGISK / INJECTION VERDICT"
     P "     link       : $_zd_verdict"
+    P "     health     : $_zd_health"
+    P "     refused    : invalid=$(_asb_zdiag_field events_dropped_invalid) reasons=$(_asb_zdiag_field invalid_reasons) consistent=$(_asb_zdiag_field invalid_reasons_consistent) auth_by_credentials=$(_asb_zdiag_field auth_by_credentials) auth_by_peercred=$(_asb_zdiag_field auth_by_peercred)"
+    P "     provider   : kind=$(_zd_pfield provider_kind) builtin_payload=$(_zd_pfield builtin_payload) coexistence=$(_zd_pfield coexistence_class) root_stack=$(_zd_pfield root_stack)"
     P "     injection  : loaded=$(_asb_zdiag_field loaded_processes) freshness=$(_asb_zdiag_field state_freshness) age_ms=$(_asb_zdiag_field state_age_ms) events=$(_asb_zdiag_field events_total) spawn=$(_asb_zdiag_field spawn_events)"
     P "     tracking   : allowlisted_starts=$(_asb_zdiag_field observe_requested) legacy_socket_kept=$(_asb_zdiag_field observe_retained) process_fd=$(_asb_zdiag_field observe_pidfd) untracked=$(_asb_zdiag_field observe_untracked) watching_now=$(_asb_zdiag_field observe_watching) exits_by_fd=$(_asb_zdiag_field exits_pidfd) exits_by_socket=$(_asb_zdiag_field exits_peer) excluded=$(_asb_zdiag_field excluded_spawns)"
     P "     policy     : written_gen=$(_asb_zdiag_field policy_generation) acknowledged_gen=$(_asb_zdiag_field policy_seen_generation) allowlisted_apps=$(_asb_zdiag_field enabled_packages)"
@@ -5379,12 +5440,16 @@ else
 fi
 P ""
 P "  C. VERDICT"
+[ "${ZYF:-0}" -gt 0 ] && P "     ZYGISK_FAIL=$ZYF - overall health is NOT PASS even when FAIL=0: $ZYF_LIST (Zygisk section above)."
+[ "${ZYD:-0}" -gt 0 ] && P "     ZYGISK_DEGRADED=$ZYD - the companion accepted events but refused at least as many (Zygisk section above)."
 if [ "$FAIL" -eq 0 ] && [ "$HELDN" -gt 0 ]; then
   P "     FAIL=0 · HELD=$HELDN - no install failure, but $HELD_LIST is kept off on purpose by an ASB safety guard (details above); it stays off until the guard's cause is investigated."
   [ "$_ux_refused" -gt 0 ] && P "     REFUSED=$_ux_refused - Android also kept $_ux_refused requested system setting(s) unchanged (listed above)."
 elif [ "$FAIL" -eq 0 ]; then
   if [ "$_ux_refused" -gt 0 ]; then
     P "     FAIL=0 · REFUSED=$_ux_refused - every live check passed, but $_ux_refused Android system setting(s) are not in effect (listed above)."
+  elif [ "${ZYF:-0}" -gt 0 ]; then
+    P "     FAIL=0 for settings readbacks only - overall health is NOT PASS: ZYGISK_FAIL=$ZYF (above)."
   else
     P "     FAIL=0 - everything this report can check for your settings is in effect."
   fi
@@ -5403,7 +5468,7 @@ P "     11 PASS and 30 PASS with FAIL=0 are both healthy installs. Read FAIL, no
 P ""
 # HELD is appended only when present, so every report without a held guard keeps the line
 # it always had (log intake and older readers parse "PASS=n FAIL=n").
-P "  PASS=$PASS   FAIL=$FAIL   N/A=$NA   OFF=$OFFN   info=$INFO$([ "$HELDN" -gt 0 ] && printf '   HELD=%s' "$HELDN")$([ "$DEGN" -gt 0 ] && printf '   DEGRADED=%s' "$DEGN")"
+P "  PASS=$PASS   FAIL=$FAIL   N/A=$NA   OFF=$OFFN   info=$INFO$([ "$HELDN" -gt 0 ] && printf '   HELD=%s' "$HELDN")$([ "$DEGN" -gt 0 ] && printf '   DEGRADED=%s' "$DEGN")$([ "${ZYF:-0}" -gt 0 ] && printf '   ZYGISK_FAIL=%s' "$ZYF")$([ "${ZYD:-0}" -gt 0 ] && printf '   ZYGISK_DEGRADED=%s' "$ZYD")"
 [ "$DEGN" -gt 0 ] && P "  DEGRADED = checks that held only in part (not counted as PASS or FAIL): $DEG_LIST"
 [ "$HELDN" -gt 0 ] && P "  HELD = checks kept off on purpose by an ASB safety guard: $HELD_LIST (excluded from pass_ratio)"
 [ "$OFFN" -gt 0 ] && P "  OFF = checks not run because the setting is off/auto here: $OFF_LIST"

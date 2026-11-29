@@ -1096,6 +1096,7 @@ fi
 _emit asb_properties managed_selected "$_mp_selected"
 _emit asb_properties managed_not_selected "$_mp_not_selected"
 _emit asb_properties managed_evidence 'Per-property readback is shown; aggregate owner counts alone do not prove an individual write'
+_emit asb_properties readback_vocabulary 'configured = the value in the ASB block that was selected; live = getprop now; mismatch = the live value differs and may belong to the ROM, vendor init or another module: audit evidence, not rewritten and not proof of an ASB fault'
 # This known runtime owner is outside both file payloads. Include it only when its exact
 # ASB setting and AUDIO feature select it; unrelated dynamic/vendor properties are excluded.
 _asb_safe_media="$(_kv "$MODDIR/config/governor.conf" audio_remove_volume_limit)"
@@ -1107,6 +1108,12 @@ fi
 # Pressure and observer metrics stay separate: neither is a health score or a policy input.
 command -v _asb_pressure_collect >/dev/null 2>&1 && _asb_pressure_collect
 command -v _asb_zygisk_info >/dev/null 2>&1 && _asb_zygisk_info
+# V66 test32: the registry's directory-layout classification of the root stack, kept apart from
+# the root daemon's self-identification above (root variant/version from ksud --version).
+if [ -n "${_zp_out:-}" ]; then
+  _emit root stack_classification "$(printf '%s\n' "$_zp_out" | sed -n 's/^root_stack=//p' | head -n 1 | tr -cd 'a-z_' | sed 's/^$/unknown/')"
+  _emit root stack_evidence "$(printf '%s\n' "$_zp_out" | sed -n 's/^root_stack_evidence=//p' | head -n 1 | tr -cd 'a-z_+' | sed 's/^$/none/')"
+fi
 if [ "${ASB_DEVINFO_LSPOSED:-1}" = 0 ]; then
   command -v _asb_lsposed_quick >/dev/null 2>&1 && _asb_lsposed_quick
 else

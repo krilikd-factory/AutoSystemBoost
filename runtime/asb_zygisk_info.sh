@@ -6,6 +6,47 @@
 # same result the parking decision, the Passport and asbdiag use. IDs are not sufficient:
 # zygisksu is shared by Zygisk Next, NeoZygisk and NyaZygisk, rezygisk by ReZygisk-derived builds.
 # No process maps, account data or secrets are read.
+# Unified link verdict (V66 test32). Pure function: no file, process or socket access, so the
+# collector, asb_zygisk.sh link-status, the module card, Actions, asbdiag and the capture digest
+# all reduce the same counters to the same word. Arguments, in order:
+#   enabled safe(on|off) freshness(current|stale_over_5_minutes|no event state) loaded events
+#   spawn seen_gen policy_gen packages launch(0|1) ledger(0|1) invalid
+# events counts ACCEPTED frames only; invalid counts frames the companion refused.
+# rejected: fresh state, nothing accepted, no policy acknowledged, no live process, but refused
+#   frames exist -> the channel is reachable and every sender failed authentication or framing.
+# degraded: something was accepted, yet refused frames are at least as many as accepted ones.
+#   Counters belong to one companion lifetime, so an old burst cannot outlive a restart.
+# Malformed numbers count as 0 and can only lower confidence, never raise it to connected.
+asb_zygisk_link_decide() {
+  _ld_en="$1"; _ld_safe="$2"; _ld_fr="$3"; shift 3
+  _ld_n=''
+  for _ld_v in "$@"; do
+    case "$_ld_v" in ''|*[!0-9]*) _ld_v=0 ;; esac
+    [ "${#_ld_v}" -le 18 ] || _ld_v=0
+    _ld_n="$_ld_n $_ld_v"
+  done
+  # shellcheck disable=SC2086
+  set -- $_ld_n
+  _ld_loaded="${1:-0}"; _ld_ev="${2:-0}"; _ld_sp="${3:-0}"; _ld_seen="${4:-0}"; _ld_pol="${5:-0}"
+  _ld_pk="${6:-0}"; _ld_la="${7:-0}"; _ld_lg="${8:-0}"; _ld_inv="${9:-0}"
+  _ld_ok=$((_ld_ev + _ld_sp))
+  if [ "$_ld_en" != 1 ]; then _ld_r=off
+  elif [ "$_ld_safe" = on ]; then _ld_r=safe
+  elif [ "$_ld_fr" = stale_over_5_minutes ] && [ "$_ld_seen" -gt 0 ] && [ "$_ld_seen" = "$_ld_pol" ] \
+       && [ "$_ld_ok" -gt 0 ]; then _ld_r=quiet
+  elif [ "$_ld_fr" = stale_over_5_minutes ]; then _ld_r=stale
+  elif [ "$_ld_fr" = current ] && [ "$_ld_inv" -gt 0 ] && [ "$_ld_ok" = 0 ] && [ "$_ld_seen" = 0 ] \
+       && [ "$_ld_loaded" = 0 ]; then _ld_r=rejected
+  elif [ "$_ld_fr" = current ] && { [ "$_ld_loaded" -gt 0 ] || [ "$_ld_ok" -gt 0 ] || [ "$_ld_seen" -gt 0 ]; } \
+       && [ "$_ld_inv" -gt 0 ] && [ "$_ld_inv" -ge "$_ld_ok" ]; then _ld_r=degraded
+  elif [ "$_ld_fr" = current ] && [ "$_ld_loaded" -gt 0 ]; then _ld_r=connected
+  elif [ "$_ld_fr" = current ] && { [ "$_ld_ok" -gt 0 ] || [ "$_ld_seen" -gt 0 ]; }; then _ld_r=confirmed
+  elif [ "$_ld_pk" = 0 ] && [ "$_ld_la" = 0 ] && [ "$_ld_lg" = 0 ]; then _ld_r=idle
+  elif [ "$_ld_fr" = current ] || [ "$_ld_fr" = 'no event state' ]; then _ld_r=waiting
+  else _ld_r=unknown; fi
+  printf '%s\n' "$_ld_r"
+}
+
 _asb_zygisk_provider_info() {
   _zp_out="$(ASB_ZP_MODULES="${ASB_ZYGISK_MODULES_DIR:-$DATA/modules}" ASB_ZP_ADB="${ASB_ZYGISK_ADB_DIR:-$DATA}" MODDIR="$MODDIR" \
     sh "${ASB_ZP_REGISTRY:-$MODDIR/runtime/asb_zygisk_providers.sh}" show 2>/dev/null || true)"
@@ -52,6 +93,9 @@ _asb_zygisk_provider_info() {
   _emit zygisk_provider provider_family "$(_zr provider_family)"
   _emit zygisk_provider root_stack "$(_zr root_stack)"
   _emit zygisk_provider registry_schema "$(_zr registry_schema)"
+  # Additive registry fields: the staged YukiSU payload is reported apart from the module count.
+  _emit zygisk_provider coexistence_class "$(_zr coexistence_class | tr -cd 'a-z_' | sed 's/^$/unknown/')"
+  _emit zygisk_provider builtin_payload "$(_zr builtin_payload_state | tr -cd 'a-z_' | sed 's/^$/unknown/')"
   _emit zygisk_provider parking_decision "$(_zr parking_decision) ($(_zr parking_reason))"
   if [ -d "$MODDIR/zygisk" ]; then _emit zygisk_provider asb_libraries active
   elif [ -d "$MODDIR/zygisk.off" ]; then _emit zygisk_provider asb_libraries parked
@@ -186,6 +230,22 @@ _asb_zygisk_info() {
     done < "$_zi_file"
   done
 
+  # V66 test32: the companion's primary reason per refused frame, and how accepted senders were
+  # authenticated. Names are a fixed list, values bounded decimals; nothing else is taken.
+  _zi_reasons="$(awk -F '\t' 'BEGIN { n = split("read_error read_truncated peer_cred_unavailable peer_pid_mismatch cred_pid_mismatch start_ticks_missing start_ticks_unavailable start_ticks_mismatch frame_magic frame_version frame_size frame_pid frame_time frame_flags frame_package frame_kind", L, " "); for (i = 1; i <= n; i++) ok["invalid_" L[i]] = 1 }
+      $1 == "Z" && ($2 in ok || $2 == "auth_by_credentials" || $2 == "auth_by_peercred") && $3 ~ /^[0-9]+$/ && length($3) <= 18 { v[$2] += $3; seen = 1 }
+      END { t = 0; out = ""
+        for (i = 1; i <= n; i++) { k = "invalid_" L[i]; t += v[k]; if (v[k] > 0) out = out (out ? "," : "") L[i] "=" v[k] }
+        printf "%s\t%d\t%d\t%d\t%d\n", (seen ? (out ? out : "none") : "not_reported"), t, v["auth_by_credentials"], v["auth_by_peercred"], seen }' \
+      $( [ -r "$_zi_run/state.arm64-v8a.tsv" ] && printf '%s' "$_zi_run/state.arm64-v8a.tsv" ) \
+      $( [ -r "$_zi_run/state.armeabi-v7a.tsv" ] && printf '%s' "$_zi_run/state.armeabi-v7a.tsv" ) < /dev/null 2>/dev/null)"
+  _zi_rlist="$(printf '%s' "$_zi_reasons" | cut -f1)"; _zi_rsum="$(printf '%s' "$_zi_reasons" | cut -f2)"
+  _zi_auth_c="$(printf '%s' "$_zi_reasons" | cut -f3)"; _zi_auth_p="$(printf '%s' "$_zi_reasons" | cut -f4)"
+  case "$_zi_rlist" in ''|*[!a-z0-9_=,]*) _zi_rlist=not_reported ;; esac
+  for _zi_v in _zi_rsum _zi_auth_c _zi_auth_p; do eval "case \"\$$_zi_v\" in ''|*[!0-9]*) $_zi_v=0 ;; esac"; done
+  if [ "$_zi_rlist" = not_reported ]; then _zi_rcons=not_reported
+  elif [ "$_zi_rsum" = "$_zi_invalid" ]; then _zi_rcons=yes; else _zi_rcons=no; fi
+
   _zi_uptime_ms="$(awk '{printf "%.0f",$1*1000}' "$PROC/uptime" 2>/dev/null)"
   _zi_now_s="${ASB_ZYGISK_NOW_S:-$(date +%s 2>/dev/null)}"
   _zi_age='unknown'; _zi_freshness='no event state'; _zi_age_clock=none
@@ -224,17 +284,8 @@ _asb_zygisk_info() {
 
   # One machine-readable verdict for Actions, asbdiag, log capture and WebUI.
   # Configuration and staged ABI files are deliberately absent from the positive tests.
-  _zi_link=unknown
-  if [ "$_zi_enabled" = 0 ]; then _zi_link=off
-  elif [ "$_zi_safe" = on ]; then _zi_link=safe
-  elif [ "$_zi_freshness" = stale_over_5_minutes ] && [ "$_zi_seen_gen" -gt 0 ] && [ "$_zi_seen_gen" = "$_zi_policy_gen" ] \
-       && { [ "$_zi_spawn" -gt 0 ] || [ "$_zi_events" -gt 0 ]; }; then _zi_link=quiet
-  elif [ "$_zi_freshness" = stale_over_5_minutes ]; then _zi_link=stale
-  elif [ "$_zi_freshness" = current ] && [ "$_zi_loaded" -gt 0 ]; then _zi_link=connected
-  elif [ "$_zi_freshness" = current ] && { [ "$_zi_events" -gt 0 ] || [ "$_zi_spawn" -gt 0 ] || [ "$_zi_seen_gen" -gt 0 ]; }; then _zi_link=confirmed
-  elif [ "$_zi_packages" = 0 ] && [ "$_zi_launch_on" = 0 ] && [ "$_zi_ledger_on" = 0 ]; then _zi_link=idle
-  elif [ "$_zi_freshness" = current ] || [ "$_zi_freshness" = 'no event state' ]; then _zi_link=waiting
-  fi
+  _zi_link="$(asb_zygisk_link_decide "$_zi_enabled" "$_zi_safe" "$_zi_freshness" "$_zi_loaded" "$_zi_events" \
+    "$_zi_spawn" "$_zi_seen_gen" "$_zi_policy_gen" "$_zi_packages" "$_zi_launch_on" "$_zi_ledger_on" "$_zi_invalid")"
 
   _zi_abis='not installed'
   if [ -f "$_zi_zmod/arm64-v8a.so" ] || [ -f "$_zi_zmod/armeabi-v7a.so" ]; then
@@ -271,6 +322,10 @@ _asb_zygisk_info() {
   _emit zygisk_observer events_dropped_duplicate "$_zi_duplicate"
   _emit zygisk_observer events_dropped_invalid "$_zi_invalid"
   _emit zygisk_observer events_dropped_capacity "$_zi_capacity"
+  _emit zygisk_observer invalid_reasons "$_zi_rlist"
+  _emit zygisk_observer invalid_reasons_consistent "$_zi_rcons"
+  _emit zygisk_observer auth_by_credentials "$_zi_auth_c"
+  _emit zygisk_observer auth_by_peercred "$_zi_auth_p"
   _emit zygisk_observer ipc_cpu_ms "$_zi_cpu"
   _emit zygisk_observer ipc_wakeups "$_zi_wake"
   _emit zygisk_observer memory_kb "$_zi_memory"

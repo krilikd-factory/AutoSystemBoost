@@ -157,24 +157,73 @@ inline bool asb_observer_regular_app_uid(int uid) {
     return app_id >= 10000 && app_id <= 19999;
 }
 
-inline bool asb_observer_frame_valid(const AsbObserverFrame &frame) {
-    if (frame.magic != ASB_OBSERVER_MAGIC || frame.version != ASB_OBSERVER_VERSION ||
-        frame.size != sizeof(AsbObserverFrame) || frame.pid <= 1 || frame.monotonic_ms <= 0 ||
-        (frame.flags & ~ASB_OBSERVER_FLAGS_KNOWN) != 0) return false;
-    if (std::memchr(frame.package, '\0', sizeof(frame.package)) == nullptr) return false;
+/* Why a frame was refused: exactly one primary reason per rejected input, bounded and
+ * payload-free (no package, PID or tick value is ever recorded with it). The companion counts
+ * them apart instead of one undifferentiated "invalid" (a field report had 277 of 277 refused
+ * with no way to tell which gate). The checks themselves are unchanged. */
+enum AsbObserverReject : unsigned {
+    ASB_REJECT_READ_ERROR = 0,      /* recv failed */
+    ASB_REJECT_READ_TRUNCATED,      /* the stream ended inside a frame */
+    ASB_REJECT_PEER_CRED_UNAVAILABLE, /* no SCM_CREDENTIALS and SO_PEERCRED failed */
+    ASB_REJECT_PEER_PID_MISMATCH,   /* SO_PEERCRED pid differs from the frame pid */
+    ASB_REJECT_CRED_PID_MISMATCH,   /* kernel-checked SCM_CREDENTIALS pid differs from the frame pid */
+    ASB_REJECT_START_TICKS_MISSING, /* the frame carries no start tick */
+    ASB_REJECT_START_TICKS_UNAVAILABLE, /* /proc/<pid>/stat unreadable: process gone or hidden */
+    ASB_REJECT_START_TICKS_MISMATCH, /* PID reused or forged start tick */
+    ASB_REJECT_FRAME_MAGIC,
+    ASB_REJECT_FRAME_VERSION,
+    ASB_REJECT_FRAME_SIZE,
+    ASB_REJECT_FRAME_PID,
+    ASB_REJECT_FRAME_TIME,
+    ASB_REJECT_FRAME_FLAGS,
+    ASB_REJECT_FRAME_PACKAGE,
+    ASB_REJECT_FRAME_KIND,
+    ASB_REJECT_COUNT
+};
+
+inline const char *asb_observer_reject_name(unsigned reason) {
+    static const char *const names[ASB_REJECT_COUNT] = {
+        "read_error", "read_truncated", "peer_cred_unavailable", "peer_pid_mismatch",
+        "cred_pid_mismatch", "start_ticks_missing", "start_ticks_unavailable", "start_ticks_mismatch",
+        "frame_magic", "frame_version", "frame_size", "frame_pid", "frame_time", "frame_flags",
+        "frame_package", "frame_kind" };
+    return reason < ASB_REJECT_COUNT ? names[reason] : "invalid_other";
+}
+
+/* Structure first (magic, version, size): when those are wrong no other field can be read
+ * reliably. The companion checks the sender between this and the remaining fields. */
+inline int asb_observer_frame_structure_reason(const AsbObserverFrame &frame) {
+    if (frame.magic != ASB_OBSERVER_MAGIC) return ASB_REJECT_FRAME_MAGIC;
+    if (frame.version != ASB_OBSERVER_VERSION) return ASB_REJECT_FRAME_VERSION;
+    if (frame.size != sizeof(AsbObserverFrame)) return ASB_REJECT_FRAME_SIZE;
+    return -1;
+}
+
+/* -1 for a valid frame, otherwise the first failing check. */
+inline int asb_observer_frame_reason(const AsbObserverFrame &frame) {
+    const int structure = asb_observer_frame_structure_reason(frame);
+    if (structure >= 0) return structure;
+    if (frame.pid <= 1) return ASB_REJECT_FRAME_PID;
+    if (frame.monotonic_ms <= 0) return ASB_REJECT_FRAME_TIME;
+    if ((frame.flags & ~ASB_OBSERVER_FLAGS_KNOWN) != 0) return ASB_REJECT_FRAME_FLAGS;
+    if (std::memchr(frame.package, '\0', sizeof(frame.package)) == nullptr) return ASB_REJECT_FRAME_PACKAGE;
     const std::string package(frame.package);
     if (frame.kind == ASB_OBSERVER_EVENT_PROCESS_START)
-        return asb_observer_package_valid(package) && !asb_observer_package_denied(package);
-    if (frame.kind != ASB_OBSERVER_EVENT_SPAWN) return false;
+        return asb_observer_package_valid(package) && !asb_observer_package_denied(package) ? -1 : static_cast<int>(ASB_REJECT_FRAME_PACKAGE);
+    if (frame.kind != ASB_OBSERVER_EVENT_SPAWN) return ASB_REJECT_FRAME_KIND;
     if (!(frame.flags & (ASB_OBSERVER_FLAG_LAUNCH | ASB_OBSERVER_FLAG_LEDGER | ASB_OBSERVER_FLAG_OBSERVE)))
-        return false;
+        return ASB_REJECT_FRAME_FLAGS;
     if ((frame.flags & ASB_OBSERVER_FLAG_LAUNCH) && !(frame.flags & ASB_OBSERVER_FLAG_TOP_APP))
-        return false;
+        return ASB_REJECT_FRAME_FLAGS;
     /* A ledger or observe event must name a valid package. fix286: a launch-only event may
      * name one too, for the launch-class lookup only (never stored, never sent on); empty is
      * still valid. */
-    if (!(frame.flags & (ASB_OBSERVER_FLAG_LEDGER | ASB_OBSERVER_FLAG_OBSERVE)) && package.empty()) return true;
-    return asb_observer_package_valid(package) && !asb_observer_package_denied(package);
+    if (!(frame.flags & (ASB_OBSERVER_FLAG_LEDGER | ASB_OBSERVER_FLAG_OBSERVE)) && package.empty()) return -1;
+    return asb_observer_package_valid(package) && !asb_observer_package_denied(package) ? -1 : static_cast<int>(ASB_REJECT_FRAME_PACKAGE);
+}
+
+inline bool asb_observer_frame_valid(const AsbObserverFrame &frame) {
+    return asb_observer_frame_reason(frame) < 0;
 }
 
 /* fix286: launch classes. "slow=" apps get the longer cold-start lift, "fast=" apps the

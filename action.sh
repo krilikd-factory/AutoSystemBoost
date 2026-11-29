@@ -810,6 +810,9 @@ T_ZY_STALE="No fresh evidence"
 T_ZY_QUIET="Channel confirmed · quiet (no app started recently)"
 T_ZY_SAFE="Safe mode"
 T_ZY_DISABLED="Disabled"
+T_ZY_REJECTED="Companion rejected events"
+T_ZY_DEGRADED="Degraded · events rejected"
+T_ZY_REFUSED="Refused frames: %s · reasons %s · authenticated by credentials %s / peer %s"
 T_ZY_UNKNOWN="Status unknown"
 T_ZY_AUTO="Automatic setup: on · observation list selected from user apps and usage history"
 T_LEAN_NOW="Battery lean: %s%% now"
@@ -2673,6 +2676,7 @@ case "$_zy_state" in
   connected) _zy_label="$T_ZY_CONNECTED" ;; confirmed) _zy_label="$T_ZY_CONFIRMED" ;;
   waiting) _zy_label="$T_ZY_WAITING" ;; idle) _zy_label="$T_ZY_IDLE" ;;
   stale) _zy_label="$T_ZY_STALE" ;; quiet) _zy_label="$T_ZY_QUIET" ;; safe) _zy_label="$T_ZY_SAFE" ;;
+  rejected) _zy_label="$T_ZY_REJECTED" ;; degraded) _zy_label="$T_ZY_DEGRADED" ;;
   off) _zy_label="$T_ZY_DISABLED" ;; *) _zy_label="$T_ZY_UNKNOWN" ;;
 esac
 _zy_onoff() { [ "$1" = 1 ] && printf '%s' "$T_ZY_ON" || printf '%s' "$T_ZY_OFF"; }
@@ -2681,6 +2685,10 @@ _f "     $T_ZY_EVIDENCE" "$(_zygisk_field state_freshness)" "$(_zygisk_field loa
 _f "     $T_ZY_FEATURES" "$(_zy_onoff "$(_zygisk_field enabled)")" "$(_zy_onoff "$(_zygisk_field lifecycle_hints)")" "$(_zy_onoff "$(_zygisk_field launch_hints)")" "$(_zy_onoff "$(_zygisk_field spawn_ledger)")" "$(_zygisk_field enabled_packages)"
 _f "     $T_ZY_POLICY" "$(_zygisk_field policy_generation)" "$(_zygisk_field policy_seen_generation)" "$(_zygisk_field installed_abis)"
 _f "     $T_ZY_COST" "$(_zygisk_field ipc_cpu_ms)" "$(_zygisk_field ipc_wakeups)" "$(_zygisk_field memory_kb)"
+_zy_inv="$(_zygisk_field events_dropped_invalid)"
+case "$_zy_inv" in ''|*[!0-9]*|0) : ;; *)
+  _f "     $T_ZY_REFUSED" "$_zy_inv" "$(_zygisk_field invalid_reasons | tr -cd 'a-z0-9_=,')" "$(_zygisk_field auth_by_credentials)" "$(_zygisk_field auth_by_peercred)" ;;
+esac
 if [ "$(_zygisk_field auto_mode)" = 1 ]; then
   _f "     $T_ZY_AUTO"
 fi
