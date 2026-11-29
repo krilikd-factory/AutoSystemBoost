@@ -35,8 +35,8 @@ _asb_zygisk_provider_info() {
   if [ "${_zp_enabled:-0}" = 0 ] && [ "$_zp_provider" = unknown ]; then
     _zp_one="$(printf '%s\n' "$_zp_out" | awk -F'|' '$1 == "provider" && $4 != "enabled" { n++; k = $2; v = $5; s = $4 } END { if (n == 1) print k "|" v "|" s }')"
     if [ -n "$_zp_one" ]; then
-      _zp_provider="$(_zp_disp "${_zp_one%%|*}")"; _zp_rest="${_zp_one#*|}"; _zp_version="${_zp_rest%%|*}"
-      case "${_zp_rest#*|}" in pending_remove) _zp_state=pending_removal ;; *) _zp_state=disabled ;; esac
+      _zp_provider="$(_zp_disp "$(printf '%s' "$_zp_one" | cut -d'|' -f1)")"; _zp_version="$(printf '%s' "$_zp_one" | cut -d'|' -f2)"
+      case "$(printf '%s' "$_zp_one" | cut -d'|' -f3)" in pending_remove) _zp_state=pending_removal ;; *) _zp_state=disabled ;; esac
     elif [ "$(printf '%s\n' "$_zp_out" | grep -c '^provider|')" -gt 1 ]; then _zp_state=multiple_inactive; _zp_conflict='no enabled provider; installed metadata is ambiguous'; fi
   fi
   _emit zygisk_provider provider "$_zp_provider"
