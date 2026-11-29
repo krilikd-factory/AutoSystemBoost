@@ -1184,7 +1184,14 @@ static void asb_lab_evo_check(const asb_lab_in_t *in) {
     else if (until <= issued || until - issued > ASB_EVO_TTL_MAX_S || in->wall >= until) why = "expired";
     else if (access(ASB_LAB_EVO_SAFE, F_OK) == 0) why = "safe_mode";
     else if (!in->enabled) why = "lab_off";
-    else if (!in->mem_ok || g_mem_probe != 1 || asb_mem_active_voters() == 0) why = "not_exposed";
+    /* V66 test31: a field A/A of the free champion writes nothing (every window is the champion
+     * "bus free", pct 0), so it needs the lab's screen-off measurement but no bus write: it is
+     * accepted once the probe is known, even with no usable voter. Anything with a B window, or
+     * a capped champion, still needs a probed bus with an active voter. */
+    else if (!in->mem_ok) why = "not_exposed";
+    else if (g_mem_probe == 0) why = "probe_pending";
+    else if ((g_mem_probe != 1 || asb_mem_active_voters() == 0) &&
+             !(run && !strpbrk(plan, "Bb") && champ == 0 && arm == 0)) why = "not_exposed";
     else if (champ != (int)kn->champion) why = "champion_changed";
     else if (arm < 0 || arm >= asb_lab_narms(LAB_MEM_OFF)) why = "arm_out_of_range";
     else if (run) {
@@ -1572,9 +1579,12 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         }
     }
 
-    int off_ok = !in->screen_on && !in->charging && in->mem_ok && g_mem_probe == 1 && !in->rec_off_busy &&
+    /* A running field A/A of the free champion measures without a bus write (see the request
+     * check), so its windows do not need an active voter. */
+    int evo_aa_free = g_lab_evo.active && g_lab_evo.champ == 0 && g_lab_evo.arm == 0 && !strpbrk(g_lab_evo.plan, "Bb");
+    int off_ok = !in->screen_on && !in->charging && in->mem_ok && !in->rec_off_busy &&
                  !in->cooldown && !in->thermal_cap && in->soc >= 10 && in->unplug_age_s >= ASB_LAB_SETTLE_S &&
-                 asb_mem_active_voters() > 0;
+                 ((g_mem_probe == 1 && asb_mem_active_voters() > 0) || (g_mem_probe != 0 && evo_aa_free));
     /* Inside an experiment's own window the request is looked at every 5 minutes: removed,
      * expired or Safe mode ends the window at once (the champion applies from this tick). */
     if (g_lab_off.active && g_lab_off.evo && in->now_ms - g_lab_off.evo_chk_ms >= 300000LL) {

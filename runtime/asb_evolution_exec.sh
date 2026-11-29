@@ -57,7 +57,19 @@ ARMS='bus_free bus_50% bus_lowest'
 _now() { case "${ASB_EVO_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_EVO_NOW" ;; esac; }
 _sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -c1-64; else cksum | tr -c '0-9\n' ' ' | awk '{ printf "ck%s\n", $1 }'; fi; }
 _clean() { tr ' ' '_' | tr -cd 'A-Za-z0-9_.:=,;+%/-'; }
-_ms() { _t="$(date +%s%N 2>/dev/null)"; case "$_t" in *[!0-9]*|'') echo $(( $(date +%s) * 1000 )) ;; *) [ "${#_t}" -gt 12 ] && echo $((_t / 1000000)) || echo $(( _t * 1000 )) ;; esac; }
+# Milliseconds modulo 1e9 (about 11.5 days), built from the digits as a string: Android's
+# /system/bin/sh (mksh) does 32-bit arithmetic, where the old $((ns / 1000000)) overflowed and
+# every duration from it was noise (V66 test31). A difference across the wrap is negative and
+# is treated as unknown by its callers.
+_ms() {
+  _t="$(date +%s%N 2>/dev/null)"
+  case "$_t" in ''|*[!0-9]*) _t="$(date +%s 2>/dev/null)000000" ;; esac
+  case "$_t" in ''|*[!0-9]*) echo 0; return ;; esac
+  [ "${#_t}" -gt 12 ] && _t="${_t%??????}" || _t="${_t}000"
+  [ "${#_t}" -gt 9 ] && _t="${_t#"${_t%?????????}"}"
+  while [ "${#_t}" -gt 1 ] && [ "${_t#0}" != "$_t" ]; do _t="${_t#0}"; done
+  echo "$_t"
+}
 
 # ---- state ----------------------------------------------------------------------------------
 _get() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | head -n 1; }
@@ -75,6 +87,62 @@ _set() {  # key value [key value ...] - one atomic rewrite
   { printf '%s' "$__acc"; if [ -r "$ST" ]; then awk -F= -v keys="$(printf '%s' "$__acc" | cut -d= -f1 | tr '\n' ' ')" 'BEGIN { n = split(keys, k, " "); for (i = 1; i <= n; i++) s[k[i]] = 1 } !($1 in s)' "$ST"; fi; } > "$ST.t" && mv -f "$ST.t" "$ST"
 }
 _note() { MODDIR="$MODDIR" ASB_EVO_DIR="$D" sh "$EVAL" note "$1" "$2" 2>/dev/null; }
+
+# ---- serialization (V66 test31) ----------------------------------------------------------------
+# One Executor operation at a time: every compound mutation (start, stop, promote, rollback,
+# recover, the sync inside a status read) holds $D/.xlock for its whole sequence - journal
+# notes, request line, state and the owner poke - not only one journal append. The lock names
+# its holder by pid and that process's start time (its own bounded metadata, no cmdline): a
+# lock whose holder is gone is taken over; a live holder means "busy" (exit 3, nothing changed).
+# A start also leaves an intent ($X/txn) until its state is written; the next holder of the lock
+# finds an interrupted start there, withdraws its request and journals the abort (a new entry,
+# nothing rewritten).
+XL="$D/.xlock"; XL_HELD=0
+_starttime() { sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{ print $20 }'; }
+_xunlock() { [ "$XL_HELD" = 1 ] || return 0; rm -f "$XL/owner" 2>/dev/null; rmdir "$XL" 2>/dev/null; XL_HELD=0; }
+_xlock() {  # op [notrap]
+  mkdir -p "$D" 2>/dev/null || return 1
+  _xi=0
+  while [ "$_xi" -lt 2 ]; do
+    if mkdir "$XL" 2>/dev/null; then
+      printf '%s %s %s %s\n' "$$" "$(_starttime $$)" "$(_now)" "$1" > "$XL/owner.t" 2>/dev/null && mv -f "$XL/owner.t" "$XL/owner" 2>/dev/null
+      XL_HELD=1
+      [ "${2:-}" = notrap ] || { trap '_xunlock' EXIT; trap '_xunlock; exit 130' INT TERM HUP; }
+      _txn_recover
+      # Test hook only: keeps the lock for a while so a parallel call meets it (ASB_EXEC_HOLD_S).
+      [ "$1" != status ] && [ -n "${ASB_EXEC_HOLD_S:-}" ] && sleep "$ASB_EXEC_HOLD_S"
+      return 0
+    fi
+    _lp=''; _ls=''
+    [ -r "$XL/owner" ] && read -r _lp _ls _lt _lo < "$XL/owner" 2>/dev/null
+    case "$_lp" in
+      ''|*[!0-9]*)
+        # A holder between its mkdir and its owner line is live; a lock left like that for over
+        # a minute is a holder that died in between.
+        [ -n "$(find "$XL" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1 ;;
+      *) if [ -d "/proc/$_lp" ] && [ "$(_starttime "$_lp")" = "$_ls" ]; then return 1; fi ;;
+    esac
+    mv "$XL" "$XL.dead.$$" 2>/dev/null && rm -rf "$XL.dead.$$" 2>/dev/null
+    _xi=$((_xi + 1))
+  done
+  return 1
+}
+_busy() { echo 'result=busy'; echo 'reason=executor_busy'; exit 3; }
+_txn() { _ensure_x && printf 'exp=%s\nkind=%s\nstep=%s\n' "$1" "$2" "$3" > "$X/txn.t" && mv -f "$X/txn.t" "$X/txn"; }
+# Test hook only: dies at a named step without cleanup (ASB_EXEC_CRASH_AT), as a killed process.
+_crash() { [ "${ASB_EXEC_CRASH_AT:-}" = "$1" ] && kill -KILL $$; return 0; }
+_txn_recover() {
+  [ -s "$X/txn" ] || return 0
+  _te="$(sed -n 's/^exp=//p' "$X/txn" | head -n 1)"; _tstep="$(sed -n 's/^step=//p' "$X/txn" | head -n 1 | _clean)"
+  case "$_te" in ''|*[!0-9a-f]*) rm -f "$X/txn"; return 0 ;; esac
+  if [ "$(_get exp_id)" != "$_te" ]; then
+    # It never reached its state: no run of it exists. Its request is withdrawn.
+    if grep -q "|exp=$_te|" "$PIN" 2>/dev/null; then rm -f "$PIN" 2>/dev/null; _poke; fi
+    _note abort "exp=$_te;why=interrupted_start;step=${_tstep:-unknown}" >/dev/null
+    _set last_reason interrupted_start
+  fi
+  rm -f "$X/txn"
+}
 
 # ---- constitution ---------------------------------------------------------------------------
 _xpolicy() {
@@ -138,6 +206,15 @@ _gen() {
   # cap_gen; such a generation is incomplete (it changes by itself once the probe is known -
   # owner's 4e05b9c4e238 -> 5fc4f0f0e8d6 on one build) and is never compared or stored.
   [ "$(_pp bus_kind)" = unprobed ] && { GEN_OK=0; GEN_WHY=capability_probe_pending; }
+  # V66 test31: the owner's build identity (the ROM/kernel hash its store is keyed to, kstat
+  # field 10) must be a real uint32: missing or 0 is unknown, anything else malformed - and no
+  # usable generation is made from it.
+  _lb="$(_lab_build)"
+  case "$_lb" in
+    ''|0) GEN_OK=0; GEN_WHY="${GEN_WHY:-owner_build_unknown}" ;;
+    *[!0-9]*) GEN_OK=0; GEN_WHY="${GEN_WHY:-owner_build_invalid}" ;;
+    *) if [ "${#_lb}" -gt 10 ] || { [ "${#_lb}" = 10 ] && [ "$_lb" \> 4294967295 ]; }; then GEN_OK=0; GEN_WHY="${GEN_WHY:-owner_build_invalid}"; fi ;;
+  esac
   GEN="$(printf '%s|%s|%s|%s|%s|%s|%s|%s' "$_id" "$_sg" "$_rg" "$_kg" "$_cg" "$(_lab_build)" "$KNOB" "$CTX" | _sha | cut -c1-12)"
 }
 _battery_full() {  # uAh, or nothing
@@ -253,19 +330,27 @@ _gate() {  # action: start_aa | start_aba | continue_holdout | promote | rollbac
   [ "$(_ev trust)" = trusted ] || _deny evaluator_untrusted
   [ "$(_ev identity_complete)" = 1 ] || _deny incomplete_identity
   [ "$(_pp bus_kind)" = unprobed ] && _deny capability_probe_pending
-  [ "$GEN_OK" = 1 ] || [ "$GEN_WHY" = capability_probe_pending ] || _deny generation_unknown
+  case "$GEN_OK:$GEN_WHY" in 1:*|0:capability_probe_pending) : ;; 0:owner_build_*) _deny "$GEN_WHY" ;; *) _deny generation_unknown ;; esac
   [ -r "$LAB" ] || _deny no_lab
   case "$(_lab_state)" in ''|off|free) _deny lab_off ;; esac
   _c="$(_lab_champ)"; case "$_c" in [0-2]) : ;; *) _deny champion_unknown ;; esac
   # The owner: reachable, of the version that reads back, idle, holding no foreign value.
   case "$OWNER" in *'|rp_pending='*) : ;; *) _deny owner_unreachable ;; esac
-  # Not probed yet is said above; a probed bus without a usable kind or voter is not_exposed.
+  # V66 test31: write capability is checked per action. A field A/A of the free champion writes
+  # nothing (the owner accepts it on a probed stack without a usable voter and measures its
+  # champion windows); everything with a challenger, an adoption or a capped champion needs a
+  # probed bus with an active voter. Not probed yet is said above. A voter seen yielded to
+  # another writer is an owner conflict for every action (it confounds A/A windows too); an
+  # unknown count is not_exposed, not a conflict.
+  BUS_OK=1
   if [ "$(_pp bus_kind)" != unprobed ]; then
-    case "$(_pp bus_kind)" in bus_dcvs|devfreq) : ;; *) _deny not_exposed ;; esac
-    # A conflict is claimed only when it is seen (a voter yielded to another writer); an unknown
-    # count is not_exposed, not a conflict.
-    case "$(_pp bus_yielded)" in 0) : ;; ''|*[!0-9]*) _deny not_exposed ;; *) _deny owner_conflict ;; esac
-    case "$(_pp bus_active)" in ''|*[!0-9]*|0) _deny not_exposed ;; esac
+    case "$(_pp bus_kind)" in bus_dcvs|devfreq) : ;; *) BUS_OK=0 ;; esac
+    case "$(_pp bus_yielded)" in 0) : ;; ''|*[!0-9]*) BUS_OK=0 ;; *) _deny owner_conflict ;; esac
+    case "$(_pp bus_active)" in ''|*[!0-9]*|0) BUS_OK=0 ;; esac
+    case "$1" in
+      start_aa) [ "$BUS_OK" = 1 ] || [ "$_c" = 0 ] || _deny not_exposed ;;
+      *) [ "$BUS_OK" = 1 ] || _deny not_exposed ;;
+    esac
   fi
   # A critical thermal state (the governor's own thermal cap) blocks new runs; the owner also
   # refuses windows under it. An unreadable state leaves that to the owner, and says so.
@@ -337,7 +422,7 @@ _exp_id() {
 _write_pin() {  # exp kind plan arm champ
   _iss="$(_now)"; _unt=$(( _iss + ${XP_ttl_h:-36} * 3600 ))
   mkdir -p "$(dirname "$PIN")" 2>/dev/null
-  printf 'evo1|exp=%s|knob=%s|kind=%s|plan=%s|arm=%s|champ=%s|issued=%s|until=%s\n' "$1" "$KNOB" "$2" "$3" "$4" "$5" "$_iss" "$_unt" > "$PIN.t" \
+  printf 'evo1|exp=%s|knob=%s|kind=%s|plan=%s|arm=%s|champ=%s|issued=%s|until=%s\n' "$1" "$KNOB" "$2" "$3" "$4" "$5" "$_iss" "$_unt" 2>/dev/null > "$PIN.t" \
     && chmod 600 "$PIN.t" 2>/dev/null && mv -f "$PIN.t" "$PIN"
 }
 _pull_pin() { [ -e "$PIN" ] && mv -f "$PIN" "$PIN.stopped" 2>/dev/null; rm -f "$PIN.stopped" 2>/dev/null; _poke; }
@@ -355,10 +440,18 @@ _await() {  # grep pattern in owner output
 _start() {  # kind(aa|aba|holdout) plan arm champ
   _ensure_x || { echo 'result=error'; echo 'reason=exp_dir_unwritable'; return 6; }
   _e="$(_exp_id)"
+  _txn "$_e" "$1" begin || { echo 'result=error'; echo 'reason=exp_dir_unwritable'; return 6; }
+  _crash begin
   _note proposal "$(_contract "$_e" "$1" "$2" "$3" "$4")" | grep -q '^result=recorded$' \
-    || { echo 'result=blocked'; echo 'reason=journal_unwritable'; return 5; }
+    || { rm -f "$X/txn"; echo 'result=blocked'; echo 'reason=journal_unwritable'; return 5; }
+  _txn "$_e" "$1" proposal; _crash proposal
   _note gate "exp=$_e;decision=allow;gen=$GEN" >/dev/null
-  _write_pin "$_e" run "$2" "$3" "$4" || { echo 'result=error'; echo 'reason=request_unwritable'; return 6; }
+  if ! _write_pin "$_e" run "$2" "$3" "$4"; then
+    # Proposed but never requested: the abort is a new journal entry, never "accepted".
+    rm -f "$PIN.t" 2>/dev/null; _note abort "exp=$_e;why=request_unwritable" >/dev/null; rm -f "$X/txn"
+    echo 'result=error'; echo 'reason=request_unwritable'; return 6
+  fi
+  _txn "$_e" "$1" pin; _crash pin
   # Windows of earlier runs stay (each line names its run); bounded.
   [ -s "$WIN" ] && tail -n 500 "$WIN" > "$WIN.t" 2>/dev/null && mv -f "$WIN.t" "$WIN"
   printf '%s %s\n' "$1" "$(_now)" >> "$X/starts"
@@ -366,6 +459,8 @@ _start() {  # kind(aa|aba|holdout) plan arm champ
        exp_state "$( [ "$1" = aa ] && echo aa_running || ([ "$1" = holdout ] && echo holdout_running || echo experiment_A))" \
        restore_state none last_reason requested halt_reason ""
   case "$1" in aa) _set aa_state running aa_exp "$_e" ;; holdout) _set holdout_state running holdout_exp "$_e" ;; aba) _set sel_state running sel_exp "$_e" sel_arm "$3" sel_champ "$4" sel_gen "$GEN" holdout_state missing ;; esac
+  _crash state
+  rm -f "$X/txn"
   _poke
   if _await "^acc|$_e|"; then _note apply "exp=$_e;owner=accepted" >/dev/null; echo 'result=accepted'
   elif _r="$(grep -m1 "^ref|$_e|" "$OWNER_OUT" 2>/dev/null)"; then echo 'result=refused'; echo "reason=$(printf '%s' "$_r" | cut -d'|' -f3)"
@@ -510,7 +605,10 @@ _finish_kind() {  # how why
 # The candidate contract, declarative: what is changed, by whom, how it is read back, restored and
 # judged, and what excludes a window. Journaled with every proposal; shown on the page.
 _contract() {  # exp kind plan arm champ
-  printf 'exp=%s;kind=%s;schema=%s;xpolicy=%s;xengine=%s;gen=%s;id=%s;stack=%s;knob=%s;ctx=%s;champ=%s;arm=%s;changes=1;owner=smart_lab;iface=evo_pin+evo_check;readback=ab:cap_now==arm_pct,owned>0,yielded==0;restore=champion;restore_verify=rp:cap_now==applied,owned==0_if_free;plan=%s;holdout=%s;window=1200-2400s_screen_off;metrics=cc_mw,soc,temp,traffic,busy;harm=owner:+30%%_once_or_+15%%_twice,eval:dearer_0.15;excl=short,climate,busy,traffic,no_charge_counter,out_of_range,not_applied,readback_mismatch;ttl_h=%s' \
+  # changes = settings the run may change; system_writes = bus writes it may make (an A/A of the
+  # champion changes nothing and writes nothing beyond what the champion already does).
+  _chg=1; [ "$2" = aa ] && _chg=0
+  printf 'exp=%s;kind=%s;schema=%s;xpolicy=%s;xengine=%s;gen=%s;id=%s;stack=%s;knob=%s;ctx=%s;champ=%s;arm=%s;changes='"$_chg"';system_writes='"$_chg"';owner=smart_lab;iface=evo_pin+evo_check;readback=ab:cap_now==arm_pct,owned>0,yielded==0;restore=champion;restore_verify=rp:cap_now==applied,owned==0_if_free;plan=%s;holdout=%s;window=1200-2400s_screen_off;metrics=cc_mw,soc,temp,traffic,busy;harm=owner:+30%%_once_or_+15%%_twice,eval:dearer_0.15;excl=short,climate,busy,traffic,no_charge_counter,out_of_range,not_applied,readback_mismatch;ttl_h=%s' \
     "$1" "$2" "$XSCHEMA" "$XP_HASH" "$XENGINE" "$GEN" "$(_ev identity)" "$(_pp stack_gen)" "$KNOB" "$CTX" "$5" "$4" "$3" "${XP_holdout_plan:-ababa}" "${XP_ttl_h:-36}"
 }
 
@@ -581,8 +679,11 @@ _reasons() {  # display state
 XENGINE="$( [ -r "$0" ] && _sha < "$0" | cut -c1-12 || echo none)"
 _status() {
   _t0="$(_ms)"
-  _xpolicy; _evaluator; _owner; _passport; _gen
-  _sync
+  _xpolicy; _tA="$(_ms)"; _evaluator; _tB="$(_ms)"; _owner; _tC="$(_ms)"; _passport; _tD="$(_ms)"; _gen
+  # The sync imports the owner's account and may finish a run: a mutation, so it runs only
+  # under the Executor lock; while an action holds it this read stays read-only and says so.
+  if _xlock status notrap; then _sync; _xunlock; SYNC=done; else SYNC=skipped_busy; fi
+  _tE="$(_ms)"
   _owner
   # The Evaluator read the A/A and holdout state before this sync; the current values replace them.
   printf '%s\n' "$EVOUT" | sed -e "s/^field_aa=.*/field_aa=$(_get aa_state | grep . || echo missing)/" \
@@ -632,6 +733,10 @@ _status() {
   grep -E '^(win|ab|rp|rel|ref)[|]' "$WIN" 2>/dev/null | tail -n 30 | sed 's/^/x/'
   tail -n 12 "$X/history" 2>/dev/null
   grep '^strat|' "$REG" 2>/dev/null | tail -n 12 | awk -F'|' -v g="$GEN" '{ s = ($4 == "gen=" g) ? "this_generation" : "revalidate"; print $0 "|scope=" s }'
+  echo "x_sync=$SYNC"
+  # Where a read's time goes (V66 test31): evaluator, owner query, passport, sync, the rest.
+  _tF="$(_ms)"
+  echo "x_timing=eval:$((_tB - _tA)),owner:$((_tC - _tB)),passport:$((_tD - _tC)),sync:$((_tE - _tD)),gates:$((_tF - _tE)),total:$((_tF - _t0))"
   # Overhead ledger: what this read cost.
   _dt=$(( $(_ms) - _t0 )); [ "$_dt" -ge 0 ] || _dt=0
   printf 'led|status|%s|%s\n' "$_dt" "$( [ -s "$D/journal" ] && wc -c < "$D/journal" | tr -d ' ' || echo 0)" >> "$LEDGER" 2>/dev/null
@@ -641,26 +746,76 @@ _status() {
 
 _action_prelude() { _xpolicy; _evaluator; _owner; _passport; _gen; _sync; _owner; }
 
+# ---- read-only snapshots: single-flight and a short bounded cache (V66 test31) ----------------
+# Parallel reads of the same state (the page, asbdiag, export) share ONE real read: the first
+# computes while the others wait (bounded) and then take its result. A snapshot is reused only
+# while it is younger than ASB_EXEC_SNAP_TTL_MS (3 s) AND nothing it depends on changed
+# (Executor state, journal, lab summary, request line, owner account, Safe mode, registry,
+# windows, constitution, governor state, manifest, the owner's own status line); every action
+# drops it. Each output says fresh|shared|cached, its id and its age.
+SNAP="$D/.snap"; RL="$D/.rlock"
+_vkey() { { for _vf in "$ST" "$D/journal" "$LAB" "$PIN" "$OWNER_OUT" "$SAFE" "$REG" "$WIN" "$XPOL" "$GSTATE" "${ASB_EVO_MANIFEST:-$MODDIR/release-manifest.json}"; do
+    stat -c '%y.%s' "$_vf" 2>/dev/null || echo -; done; "$ASB_BIN" evo-status 2>/dev/null | grep -m1 '^evo|active='; } | _sha | cut -c1-16; }
+_snap_valid() {  # prints the snapshot if usable
+  [ -s "$SNAP" ] || return 1
+  # cut, not ${var#..|..}: mksh reads a bare | in a pattern as an alternative.
+  _sh="$(head -n 1 "$SNAP")"; _sts="$(printf '%s' "$_sh" | cut -d'|' -f2)"; _skey="$(printf '%s' "$_sh" | cut -d'|' -f4)"
+  case "$_sh" in snap'|'*) : ;; *) return 1 ;; esac
+  case "$_sts" in ''|*[!0-9]*) return 1 ;; esac
+  _age=$(( $(_ms) - _sts )); [ "$_age" -ge 0 ] && [ "$_age" -lt "${ASB_EXEC_SNAP_TTL_MS:-3000}" ] || return 1
+  [ "$_skey" = "$(_vkey)" ] || return 1
+  SNAP_AGE="$_age"; SNAP_ID="$(printf '%s' "$_sh" | cut -d'|' -f3)"
+  return 0
+}
+_snap_drop() { rm -f "$SNAP" 2>/dev/null; }
+_status_shared() {
+  mkdir -p "$D" 2>/dev/null
+  if _snap_valid; then tail -n +2 "$SNAP"; echo 'x_snapshot=cached'; echo "x_snapshot_id=$SNAP_ID"; echo "x_snapshot_age_ms=$SNAP_AGE"; return 0; fi
+  if ! mkdir "$RL" 2>/dev/null; then
+    _rp=''; [ -r "$RL/owner" ] && read -r _rp _rs < "$RL/owner" 2>/dev/null
+    if [ -n "$_rp" ] && [ -d "/proc/$_rp" ] && [ "$(_starttime "$_rp")" = "$_rs" ]; then
+      _w=0; while [ -d "$RL" ] && [ "$_w" -lt "${ASB_EXEC_SNAP_WAIT:-40}" ]; do sleep 0.25; _w=$((_w + 1)); done
+      if _snap_valid; then tail -n +2 "$SNAP"; echo 'x_snapshot=shared'; echo "x_snapshot_id=$SNAP_ID"; echo "x_snapshot_age_ms=$SNAP_AGE"; return 0; fi
+    else rm -rf "$RL" 2>/dev/null; fi
+    mkdir "$RL" 2>/dev/null || { _status; echo 'x_snapshot=fresh'; echo "x_snapshot_id=-"; echo 'x_snapshot_age_ms=0'; return 0; }
+  fi
+  printf '%s %s\n' "$$" "$(_starttime $$)" > "$RL/owner" 2>/dev/null
+  _sid="$(printf '%s%s' "$(_ms)" "$$" | _sha | cut -c1-12)"
+  _st0="$(_ms)"
+  # Test hook only: a slow read, so parallel readers meet it (ASB_EXEC_SLOW_READ_S).
+  [ -n "${ASB_EXEC_SLOW_READ_S:-}" ] && sleep "$ASB_EXEC_SLOW_READ_S"
+  _status > "$SNAP.$$" 2>/dev/null
+  # The key is taken after the read: a sync inside it may have changed the state it covers.
+  { printf 'snap|%s|%s|%s\n' "$_st0" "$_sid" "$(_vkey)"; cat "$SNAP.$$"; } > "$SNAP.$$.t" && mv -f "$SNAP.$$.t" "$SNAP"
+  cat "$SNAP.$$"; rm -f "$SNAP.$$"
+  echo 'x_snapshot=fresh'; echo "x_snapshot_id=$_sid"; echo 'x_snapshot_age_ms=0'
+  rm -f "$RL/owner"; rmdir "$RL" 2>/dev/null
+}
+
 case "${1:-status}" in
-  status) _status ;;
+  status) _status_shared ;;
   passport) MODDIR="$MODDIR" ASB_EVO_LAB="$LAB" sh "$PASSPORT" show ;;
   propose) _xpolicy; _propose ;;
   gate) _action_prelude; if _gate "${2:-}"; then echo "gate|${2:-}|allow|-"; else echo "gate|${2:-}|deny|$GATE_WHY"; exit 1; fi ;;
   start-aa)
+    _xlock start_aa || _busy; _snap_drop
     _action_prelude
     _gate start_aa || { _note gate "decision=deny;action=start_aa;why=$GATE_WHY" >/dev/null; echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
     _c="$(_lab_champ)"; _start aa "${XP_aa_plan:-AAAAAA}" "$_c" "$_c" ;;
   start-aba)
     [ "${2:-}" = confirm ] || { echo 'result=blocked'; echo 'reason=confirmation_required'; exit 1; }
+    _xlock start_aba || _busy; _snap_drop
     _action_prelude
     _gate start_aba || { _note gate "decision=deny;action=start_aba;why=$GATE_WHY" >/dev/null; echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
     _c="$(_lab_champ)"; _start aba "${XP_aba_plan:-ABABABA}" "$((_c + 1))" "$_c" ;;
   continue-holdout)
     [ "${2:-}" = confirm ] || { echo 'result=blocked'; echo 'reason=confirmation_required'; exit 1; }
+    _xlock continue_holdout || _busy; _snap_drop
     _action_prelude
     _gate continue_holdout || { echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
     _start holdout "${XP_holdout_plan:-ababa}" "$(_get sel_arm)" "$(_get sel_champ)" ;;
   stop)
+    _xlock stop || _busy; _snap_drop
     _action_prelude
     case "$(_get exp_state)" in aa_running|experiment_A|experiment_B|holdout_running|restoring) : ;; *) echo 'result=nothing_running'; exit 0 ;; esac
     _halt user_stop
@@ -668,6 +823,7 @@ case "${1:-status}" in
     if _await "^rp|$_e|"; then _sync; _owner; echo "result=$(_get restore_state | sed 's/^proven$/restored/')"
     else echo 'result=restoring'; echo 'reason=owner_restore_pending'; fi ;;
   promote)
+    _xlock promote || _busy; _snap_drop
     _action_prelude
     [ -n "${2:-}" ] && [ "$2" = "$(_get holdout_exp)" ] || { echo 'result=blocked'; echo 'reason=confirmation_required'; exit 1; }
     _gate promote || { echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
@@ -681,6 +837,7 @@ case "${1:-status}" in
       _note adopt "exp=$_e;owner=adopted;arm=$_a" >/dev/null; echo 'result=promoted'
     else _r="$(grep -m1 "^ref|$_e|" "$OWNER_OUT" 2>/dev/null | cut -d'|' -f3)"; rm -f "$PIN" 2>/dev/null; echo "result=$([ -n "$_r" ] && echo refused || echo pending)"; echo "reason=${_r:-owner_not_answered_yet}"; fi ;;
   rollback)
+    _xlock rollback || _busy; _snap_drop
     _action_prelude
     [ -n "${2:-}" ] && [ "$2" = "$(_get promo_exp)" ] || { echo 'result=blocked'; echo 'reason=confirmation_required'; exit 1; }
     _gate rollback || { echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
@@ -696,6 +853,7 @@ case "${1:-status}" in
   recover)
     # From the boot waiter: a request from before this boot is gone (tmpfs) or stale; a run
     # that was in progress is recorded as interrupted, never resumed.
+    _xlock recover || _busy; _snap_drop
     _xpolicy; _evaluator; _owner; _passport; _gen
     rm -f "$PIN" "$PIN.t" 2>/dev/null
     case "$(_get exp_state)" in aa_running|experiment_A|experiment_B|holdout_running|restoring)
