@@ -5,6 +5,34 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test31, second round (not built) - honest grades, A/A without writes, one provider registry
+
+Status: host regression only. Input: the owner's V66-test30 field snapshot (source ab51c5dc):
+LHDC rate 192000 sent/read back/retained, quality High (32775) asked but ABR (32777) kept by the
+bounded fallback (retained_lower), printed by asbdiag as a full PASS; Evolution A/A available,
+no field run yet; x_overhead avg 416-437 ms, max 3769 ms; the Passport named the owner's
+NyaZygisk "zygisk_next"; the Configs menu see-through and its items dead.
+
+- **Bluetooth grade.** grade=full|partial|failed|skipped|pending and q_/r_candidate_match
+  (readback against the best candidate, not against the last value sent); retained=session|
+  reconnect|unchecked|no. asbdiag shows a partial Maximum as DEGRADED, neither PASS nor FAIL.
+  The LDAC/LHDC cards show a panel (badge, codec / 192 kHz / High 900 / ABR tiles, per-axis
+  verdicts) instead of one grey line of codes.
+- **Configs menu.** Moved to <body> at the shared z-index 40, it sat under the Settings page
+  (120): seen through its glass, every tap hit the page. Now 1200 and opaque.
+- **Evolution.** A field A/A of the free champion writes nothing: the owner accepts it without a
+  usable voter once the probe is known; the Executor checks write capability per action.
+  Every compound action holds one Executor lock (busy = exit 3, nothing changed); an
+  interrupted start is recovered with a journaled abort; the owner build id must be a non-zero
+  uint32; parallel reads share one snapshot. **The x_overhead numbers from the phone are not
+  reliable:** _ms overflowed in mksh's 32-bit arithmetic (Android's /system/bin/sh); fixed.
+- **Zygisk providers.** One read-only registry (runtime/asb_zygisk_providers.sh) for parking,
+  the device page, the Passport and asbdiag; markers from reviewed sources pinned by full SHA;
+  shared ids give a family, never a guessed kind; parking only on proof (unknown, ambiguous,
+  YukiSU built-in, binary-only, unreadable or partial scans change nothing).
+- **KRILIKD** (separate repository): an experimental YukiSU external-LKM line; on the
+  android16-6.12 Kleaf build it reports lkm_built=blocked (no external-module KDIR).
+
 ## V66-test31 candidate (not built) - LDAC/LHDC attempts and Maximum, Evolution probe timing and reasons, cobalt Liquid Glass page
 
 Status: host regression only. Device evidence used: the owner's asbdiag of build 2b9ec778 (B0),

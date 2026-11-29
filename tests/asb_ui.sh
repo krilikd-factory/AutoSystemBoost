@@ -745,6 +745,7 @@ assert 'var(--glass-surface)' in g[:600] and 'var(--glass-blur)' in g[:600], 'Ev
 rt = css[css.index('@media (prefers-reduced-transparency: reduce) {\n  html:root[data-asb-glass="1"] .evo-pg-sec'):][:700]
 assert 'backdrop-filter: none' in rt and 'evolution-base' in rt, 'no opaque reduced-transparency fallback'
 assert re.search(r'@media \(forced-colors: active\) \{\n  \.evo-pg-sec', css), 'no forced-colours fallback'
+assert '@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {' in css, 'no fallback for a WebView without backdrop-filter'
 assert '.evo-pg-btn:not(:disabled):hover' in css and '.evo-pg-btn:not(:disabled):active' in css and '.evo-pg-btn:disabled' in css, 'states'
 print('ok')
 PY
