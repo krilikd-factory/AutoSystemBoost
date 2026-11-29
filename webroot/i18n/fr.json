@@ -4885,5 +4885,18 @@
   "evox_r_owner_restore_pending": "le propriétaire rétablit encore le mode d’origine",
   "evox_r_owner_build_unknown": "la version du governor est inconnue : chaque verdict est suspendu",
   "evox_r_owner_build_invalid": "l’identité de version du governor est invalide : chaque verdict est suspendu",
-  "evox_r_no_owner_readback_review": "revérifié seulement : pas de revue de relecture par le propriétaire"
+  "evox_r_no_owner_readback_review": "revérifié seulement : pas de revue de relecture par le propriétaire",
+  "bt_l_nodevice": "Aucun appareil LDAC/LHDC actif",
+  "bt_l_conflict": "Modifié en dehors d’ASB",
+  "bt_l_conflict_d": "ASB a cessé de réappliquer",
+  "bt_l_unsupported": "Non pris en charge par cette liaison",
+  "bt_l_notexposed": "Non exposé par le système",
+  "bt_d_none": "aucun",
+  "bt_d_best": "Meilleur candidat",
+  "bt_d_failed": "Non conservé",
+  "bt_d_untested": "Non essayé",
+  "bt_d_policy": "Ordre de repli",
+  "bt_d_rate_first": "garder la fréquence la plus haute, baisser d’abord la qualité",
+  "bt_d_joint": "Paires prises en charge",
+  "bt_d_joint_ne": "non exposé par le système : une paire n’est connue qu’après essai"
 }

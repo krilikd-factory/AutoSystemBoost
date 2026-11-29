@@ -841,11 +841,22 @@ bt_link_stability=stock
 # BUT audio effect engines (ViPER4Android, JamesDSP, etc.) CANNOT process Bluetooth audio while
 # it is offloaded — the stream bypasses the effect chain in the DSP.
 bt_a2dp_offload=auto
-# LDAC playback quality kept across reconnects: auto|990|660|330|abr. auto = the ROM/Developer options decide;
-# other values re-apply the same LDAC quality the Developer options set, only while the active codec is LDAC.
+# LDAC/LHDC playback quality kept across reconnects: auto|max|990|660|330|abr.
+#   auto = Android/Developer options decide and no ASB helper runs.
+#   LDAC: 990 = 990/909 kbps, 660 = 660/606, 330 = 330/303, abr = adaptive.
+#   LHDC (only when the link already reports quality as 0x80xx): 990 = High 900, abr = ABR; any
+#   other LHDC encoding is left alone and reported as unknown.
+#   max = the best quality the codec takes, with a bounded, visible fallback (below).
+# Quality and rate are written TOGETHER as one codec config. The best quality and the best rate
+# are not guaranteed to work as a pair; Android does not list which pairs a headset accepts.
+# With max, ASB keeps the highest rate and lowers the quality first, then the rate (2 writes per
+# pair, 6 in all); a fallback is reported as partial with the pairs it did not try - never as the
+# maximum. A fixed value is never replaced by a fallback; a rate the codec does not offer is never
+# forced. Codec type, bit depth and channel mode are kept as the link has them.
 bt_ldac_quality=auto
-# LDAC sample rate kept across reconnects: auto|44|48|88|96|192 (kHz). auto = the ROM/Developer options decide;
-# other values ask for that rate only while the codec is LDAC and the headset lists it as selectable.
+# LDAC/LHDC sample rate kept across reconnects: auto|max|44|48|88|96|192 (kHz). auto = Android
+# decides; max = the highest rate the active codec offers; a fixed rate is asked for only while
+# the codec lists it as selectable. See bt_ldac_quality for how the two are written as a pair.
 bt_ldac_rate=auto
 
 # Region: allow system locale as a last-resort source for Wi-Fi country code

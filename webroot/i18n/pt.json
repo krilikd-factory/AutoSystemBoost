@@ -4885,5 +4885,18 @@
   "evox_r_owner_restore_pending": "o proprietário ainda está a repor o modo original",
   "evox_r_owner_build_unknown": "a compilação do governor é desconhecida: todos os veredictos ficam retidos",
   "evox_r_owner_build_invalid": "a identidade da compilação do governor é inválida: todos os veredictos ficam retidos",
-  "evox_r_no_owner_readback_review": "apenas reverificado: sem revisão de leitura do proprietário"
+  "evox_r_no_owner_readback_review": "apenas reverificado: sem revisão de leitura do proprietário",
+  "bt_l_nodevice": "Nenhum dispositivo LDAC/LHDC ativo",
+  "bt_l_conflict": "Alterado fora do ASB",
+  "bt_l_conflict_d": "O ASB deixou de reaplicar",
+  "bt_l_unsupported": "Não suportado por esta ligação",
+  "bt_l_notexposed": "Não exposto pelo sistema",
+  "bt_d_none": "nenhum",
+  "bt_d_best": "Melhor candidato",
+  "bt_d_failed": "Não se manteve",
+  "bt_d_untested": "Não testado",
+  "bt_d_policy": "Ordem de recurso",
+  "bt_d_rate_first": "manter a taxa mais alta e baixar primeiro a qualidade",
+  "bt_d_joint": "Pares suportados",
+  "bt_d_joint_ne": "não exposto pelo sistema: cada par só se conhece depois de testado"
 }

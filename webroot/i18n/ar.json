@@ -4885,5 +4885,18 @@
   "evox_r_owner_restore_pending": "لا يزال المالك يستعيد الوضع الأصلي",
   "evox_r_owner_build_unknown": "إصدار governor غير معروف: تُعلَّق كل الأحكام",
   "evox_r_owner_build_invalid": "هوية إصدار governor غير صالحة: تُعلَّق كل الأحكام",
-  "evox_r_no_owner_readback_review": "مراجعة فقط: لا مراجعة لقراءة المالك"
+  "evox_r_no_owner_readback_review": "مراجعة فقط: لا مراجعة لقراءة المالك",
+  "bt_l_nodevice": "لا يوجد جهاز LDAC/LHDC نشط",
+  "bt_l_conflict": "تغيّر خارج ASB",
+  "bt_l_conflict_d": "توقف ASB عن إعادة التطبيق",
+  "bt_l_unsupported": "غير مدعوم في هذا الاتصال",
+  "bt_l_notexposed": "لا يكشفه النظام",
+  "bt_d_none": "لا شيء",
+  "bt_d_best": "أفضل مرشح",
+  "bt_d_failed": "لم يثبت",
+  "bt_d_untested": "لم يُجرَّب",
+  "bt_d_policy": "ترتيب البديل",
+  "bt_d_rate_first": "يُبقى أعلى معدل وتُخفَّض الجودة أولًا",
+  "bt_d_joint": "الأزواج المدعومة",
+  "bt_d_joint_ne": "لا يكشفه النظام: يُعرف كل زوج فقط بعد تجربته"
 }

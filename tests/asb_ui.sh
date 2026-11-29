@@ -828,6 +828,79 @@ node "$T/bt.js" "$T/rp.js" "$WEB" "${ASB_UI_SHOTS:-}" || fail 'see above'
 echo 'PASS webui bt live panel: real page, one shared frozen snapshot from one read (+1 trailing, older answers dropped), full-width status under the real select (no columns in .cfg-main) at 320-400 px x RU/EN/AR x dark/light x solid/glass x 100-130 % without overflow, clipping or mid-word breaks; partial High 900 -> ABR vs 192 kHz applied, and every other state from real fields; hostile values inert (host Chromium, not ColorOS WebView)'
 )
 
+t_webui_bt_follow_runtime() (
+# V66 test30r (owner: the LDAC/LHDC settings often look not applied). A Maximum fallback takes
+# ~10-11 s (best pair twice, then the next pair, 1.5 s readbacks); the page read once at 6 s and
+# showed the in-flight state. On the REAL page with a virtual clock: after a setting change the
+# reads are one-shot at 6 s, then every 4 s only while the helper is still in flight, stopping at
+# the first terminal state or 26 s; a second change replaces the chain (no parallel chains, no
+# setInterval). Plus the states the card must name: no device, changed outside ASB, not supported,
+# not exposed, and the tried/untried pairs in human words (High 900 · 96 kHz not tried).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui bt follow: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui bt follow: no node/playwright'; exit 0; }
+grep -q 'setInterval' <(sed -n '/^const BT_FOLLOW_FIRST_MS/,/^const BT_Q_LDAC/p' "$WEB/index.html") && fail 'setInterval in the follow-up chain'
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/f.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const base = 'version=2\nwant=max\nwant_rate=max\npolicy=maximum_supported\nhelper=1\nwatch=1\n';
+const PEND = base + 'live_state=pending\nlive_outcome=none\nlive_grade=pending\nlive_codec=LHDC_V5/19\nlive_q_verdict=pending\nlive_r_verdict=pending';
+const FINAL = base + 'live_state=applied_lower\nlive_outcome=applied_lower\nlive_grade=partial\nlive_codec=LHDC_V5/19\nlive_r_candidate=192000\nlive_r_readback=192000\nlive_r_verdict=applied\nlive_r_candidate_match=1\n'
+  + 'live_q_candidate=32775\nlive_q_readback=32777\nlive_q_verdict=kept_current\nlive_q_candidate_match=0\nlive_retained=unchecked\n'
+  + 'live_pair_requested=max@max\nlive_pair_best=32775@192000\nlive_pair_final=32777@192000\nlive_pairs_failed=32775@192000\nlive_pairs_untested=32775@96000,32777@96000,32775@48000,32777@48000\nlive_fallback_policy=rate_first\nlive_joint_caps=not_exposed';
+(async () => {
+  const s = await rp.open(WEB, { lang: 'ru', width: 360 }); const p = s.p;
+  await p.clock.install();
+  await p.evaluate(f => { window.__bt = f; }, FINAL);
+  await p.evaluate(async () => { openConfigPage(); cfgShowGroup('audio'); });
+  await p.clock.runFor(1500);
+  const reads = () => p.evaluate(() => __cmds.filter(c => /asb_bt_codec\.sh status/.test(c)).length);
+  const r0 = await reads();
+  // A setting change: the helper is in flight for the first two reads, terminal at the third.
+  await p.evaluate(f => { window.__seq = f; window.__bt = f[0]; btCodecLiveFollow(); }, [PEND, PEND, FINAL]);
+  await p.clock.runFor(5900); chk(await reads() === r0, 'read before 6 s');
+  await p.clock.runFor(200); chk(await reads() === r0 + 1, '6 s read missing');
+  chk(/Проверяем текущее подключение/.test(await p.evaluate(() => document.querySelector('.cfg-bt-live[data-axis=quality]').textContent)), 'pending not shown while in flight');
+  await p.evaluate(() => { window.__bt = __seq[1]; });
+  await p.clock.runFor(4000); chk(await reads() === r0 + 2, 'no follow-up read while still pending');
+  await p.evaluate(() => { window.__bt = __seq[2]; });
+  await p.clock.runFor(4000); chk(await reads() === r0 + 3, 'no read after the second pending');
+  const q = await p.evaluate(() => document.querySelector('.cfg-bt-live[data-axis=quality]').textContent);
+  chk(/^Применено частично/.test(q) && /сейчас ABR/.test(q) && /вместо High 900/.test(q), 'terminal partial not shown: ' + q);
+  await p.clock.runFor(30000); chk(await reads() === r0 + 3, 'reads continued after the terminal state');
+  // Deadline: an endless pending stops at 26 s.
+  const r1 = await reads();
+  await p.evaluate(f => { window.__bt = f; btCodecLiveFollow(); }, PEND);
+  await p.clock.runFor(60000);
+  const n = (await reads()) - r1; chk(n >= 5 && n <= 6, 'deadline: ' + n + ' reads for a pending that never ends');
+  // Two quick changes: one chain only.
+  const r2 = await reads();
+  await p.evaluate(f => { window.__bt = f; btCodecLiveFollow(); btCodecLiveFollow(); }, FINAL);
+  await p.clock.runFor(30000); chk((await reads()) - r2 === 1, 'two changes made parallel chains: ' + ((await reads()) - r2));
+  // The pairs in words.
+  await p.evaluate(() => { document.querySelector('.cfg-bt-live[data-axis=quality] details').open = true; }); await p.clock.runFor(100);
+  const d = await p.evaluate(() => document.querySelector('.cfg-bt-live[data-axis=quality] details').textContent);
+  chk(/Лучший кандидат\s*High 900 · 192 кГц/.test(d) && /Не удержалось\s*High 900 · 192 кГц/.test(d) && /Не проверено\s*High 900 · 96 кГц; ABR · 96 кГц; High 900 · 48 кГц; ABR · 48 кГц/.test(d)
+    && /сохраняется максимальная частота, сначала снижается качество/.test(d) && /система не сообщает/.test(d), 'pair rows: ' + d);
+  chk(!/32775|32777|@/.test(d), 'machine pair values in the details: ' + d);
+  // Named states.
+  const line = async (out) => { await p.evaluate(v => { window.__bt = v; return btCodecLiveLoad(0); }, out); await p.clock.runFor(100); return p.evaluate(() => document.querySelector('.cfg-bt-live[data-axis=rate]').textContent); };
+  chk(/Нет активного LDAC\/LHDC-устройства/.test(await line(base + 'live_state=waiting_device\nlive_grade=pending\nlive_outcome=none')), 'no device');
+  chk(/^Конфликт с внешним изменением/.test(await line(FINAL.replace('live_outcome=applied_lower', 'live_outcome=conflict').replace('live_grade=partial', 'live_grade=failed').replace('live_state=applied_lower', 'live_state=conflict'))), 'conflict');
+  chk(/Не поддерживается этим подключением/.test(await line(base + 'live_state=unsupported\nlive_outcome=unsupported\nlive_grade=skipped\nlive_codec=LHDC_V5/19\nlive_r_verdict=unsupported')), 'unsupported');
+  chk(/Система не сообщает возможности/.test(await line(base + 'live_state=not_exposed\nlive_outcome=not_exposed\nlive_grade=skipped\nlive_codec=LHDC_V5/19\nlive_r_verdict=caps_unknown')), 'not exposed');
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
+JS
+node "$T/f.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui bt follow: one-shot reads at 6 s then every 4 s only while in flight, stop at the terminal partial or 26 s, one chain per change, no setInterval; no device / changed outside ASB / not supported / not exposed named; pairs in words (High 900 · 96 kHz not tried) (host Chromium, virtual clock)'
+)
+
 t_webui_evolution_page_runtime() (
 # Runtime (V66 test30): the Settings changes and the Evolution Engine page.
 #  - Settings: the section reads MENU; one Configs button opens a menu of the three actions it
