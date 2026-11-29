@@ -5,6 +5,44 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test30 (group) - YukiSU + YukiZygisk: one provider, an authenticated companion, one link verdict
+
+Input: the owner's V66-test30 asbdiag/device/Zygisk exports (YukiSU LKM, YukiZygisk, NoMount):
+provider `multiple_enabled_providers` with one standalone module beside the built-in payload, 277/277
+companion frames refused, module card "connected" while the WebUI said "waiting", asbdiag `FAIL=0`.
+A local candidate (V66-test33, source `ca184531`, payload `163ca7e0…`) then read on the phone:
+`link_state=connected`, `auth_by_credentials=144`, `events_dropped_invalid=0`.
+
+- **Provider registry:** a staged YukiSU payload (`/data/adb/ksu/lib/yukizygisk`) is not a second
+  provider. Exactly one exact `yukizygisk` module beside it on `yukisu_lkm` is
+  `standalone_with_builtin_payload` and may unpark; any other family beside the payload stays
+  `no_mutation`. New fields: `enabled_module_provider_count`, `builtin_payload_state`,
+  `coexistence_class`, `identity_confidence`, `conflict_reason`, `root_stack_evidence`.
+- **Companion:** YukiZygisk's zygiskd creates the app/companion socketpair itself, so `SO_PEERCRED`
+  named zygiskd and every frame failed the PID check. The app now sends kernel-checked
+  `SCM_CREDENTIALS` (own pid/uid/gid, same non-blocking flags); the companion sets `SO_PASSCRED`
+  and falls back to `SO_PEERCRED` without them. Start ticks and frame checks are unchanged; the
+  frame layout and protocol version are unchanged. 16 bounded refusal reasons and
+  `auth_by_credentials` / `auth_by_peercred` are written to the state file.
+- **One link verdict:** `asb_zygisk_link_decide` (collector) feeds the module card, WebUI headers,
+  Settings, Zygisk and Device pages, Actions, asbdiag, Passport (`zygisk_link`, not in `cap_gen`) and
+  the capture digest. New states: `rejected` (fresh state, nothing accepted, refusals) and
+  `degraded` (refusals at least as many as accepted frames). A non-empty state file alone is never
+  "connected".
+- **asbdiag:** `refused`, `provider` and `health` lines; `ZYGISK_FAIL` / `ZYGISK_DEGRADED` beside the
+  settings counters, and `FAIL=0` is qualified when `ZYGISK_FAIL` is set. The LTPO and multimedia
+  telemetry binds are read from init's mount namespace first (where their owners mount and the
+  services read), this shell's table as fallback, with the last bind log lines: the 29.11 report
+  read "differs" / "not bound" from the root shell's own namespace. Whether those two binds
+  actually hold is the next report's question; nothing about the binds themselves changed.
+- **Device page:** the registry's root-stack classification and its evidence are separate rows from
+  the daemon's self-identification; a generic `ksud` version names no fork. Property readback
+  vocabulary (configured / live / mismatch) is spelled out; no property writer was added.
+- **Tests:** `t_zygisk_provider_coexistence_runtime` (P-01..P-15), `t_zygisk_companion_reasons_runtime`
+  (O-01..O-12, production `asb_observer.cpp`), `t_zygisk_unified_verdict_runtime` (U-01..U-10,
+  D-01..D-06), `t_diag_bind_namespace_runtime`; `t_module_desc_zygisk_dev57` no longer pins
+  "non-empty state = connected".
+
 ## V66-test30 (rebuilt again) - LDAC/LHDC quality and rate judged as one pair
 
 Status: host regression and JVM simulation; no Bluetooth field matrix yet. Input: two asbdiag
