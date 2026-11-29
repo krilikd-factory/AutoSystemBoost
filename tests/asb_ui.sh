@@ -516,6 +516,136 @@ printf '%s\n' "$out" | grep -q '^  Evolution executor   : .* state=blocked ' && 
 echo "PASS asbdiag evolution: information-only sections from the real engine and the real Executor (state, blocks, debt; no verdict, no request), current-build pairs and evidence quality, incomplete identity held, no package names, absent engine prints nothing"
 )
 
+t_webui_configs_menu_layer_runtime() (
+# V66 test31 (owner report: the Configs menu looked almost transparent and Save / Open / Reset
+# did nothing). The REAL menu functions and CSS in Chromium, over a Settings page at its real
+# z-index: the menu (moved to <body>) must be the topmost element at each item's centre, opaque
+# in solid and glass, dark and light, and a real pointer click on each item must reach its
+# handler. Browser fixture, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL webui configs menu: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui configs menu: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+python3 - "$H" > "$T/m.html" <<'PY'
+import re, sys
+h = open(sys.argv[1], encoding='utf-8').read()
+css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
+a = h.index('<div id="cfgActionsRow"'); b = h.index('<div class="cfg-list" id="cfgList">', a); row = h[a:b]
+fns = []
+for fn in ('cfgConfigsMenuItems', 'cfgConfigsMenuClose', 'cfgConfigsMenuInit', 'cfgConfigsMenuToggle', 'cfgConfigsMenuKey', 'cfgConfigsMenuAction'):
+    i = h.index('function %s(' % fn); fns.append(h[i:h.index('\n}\n', i) + 3])
+js = ('let _cfgConfigsMenuArmed = false; const _el = id => document.getElementById(id); window.did = [];'
+      'function cfgExport() { did.push("save"); } function cfgImport() { did.push("open"); } function cfgResetDialogOpen() { did.push("reset"); }'
+      'function cfgOpenEvolution() {} function cfgOpenInfirmary() {}' + '\n'.join(fns))
+print('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><style>%s</style></head><body>'
+      '<div id="configPage" class="page config-page open" style="position:fixed;top:0;left:0;right:0;bottom:0;width:auto;transform:none;opacity:1;visibility:visible;overflow:auto;background:rgba(10,14,12,.55)"><div style="height:120px"></div>%s<div style="height:900px">cards</div></div>'
+      '<script>%s</script></body></html>' % (css, row, js))
+PY
+cat > "$T/m.js" <<'JS'
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch(); let bad = 0;
+  for (const [theme, glass] of [['dark', 0], ['light', 0], ['dark', 1], ['light', 1]]) {
+    const p = await b.newPage({ viewport: { width: 360, height: 760 } });
+    await p.goto('file://' + process.argv[2]);
+    await p.evaluate(([t, g]) => { if (t === 'light') document.documentElement.setAttribute('data-asb-theme', 'light'); if (g) document.documentElement.setAttribute('data-asb-glass', '1'); }, [theme, glass]);
+    const tag = theme + '/' + (glass ? 'glass' : 'solid');
+    for (const kind of ['save', 'open', 'reset']) {
+      await p.click('#cfgConfigsBtn'); await p.waitForTimeout(350);   // after the 0.18 s pop-in
+      const r = await p.evaluate(k => {
+        const pop = document.getElementById('cfgConfigsPop'), it = pop.querySelector('button.' + k), bx = it.getBoundingClientRect();
+        const top = document.elementFromPoint(bx.left + bx.width / 2, bx.top + bx.height / 2);
+        const cs = getComputedStyle(pop);
+        return { hidden: pop.hidden, top: !!(top && (top === it || it.contains(top))), bg: cs.backgroundColor, img: cs.backgroundImage, z: cs.zIndex, op: cs.opacity };
+      }, kind);
+      if (r.hidden || !r.top) { console.log('FAIL ' + tag + ' ' + kind + ': the menu item is not the topmost element (z=' + r.z + ')'); bad++; }
+      const m = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(r.bg);
+      const opaqueBase = (m && (m[4] === undefined || parseFloat(m[4]) >= 0.99)) || /#0b0e12|#fafcfb|rgb\(11, 14, 18\)|rgb\(250, 252, 251\)/.test(r.img);
+      if (!opaqueBase || parseFloat(r.op) < 1) { console.log('FAIL ' + tag + ' ' + kind + ': the menu is see-through: opacity ' + r.op + ' ' + r.bg + ' | ' + r.img.slice(0, 120)); bad++; }
+      try { await p.click('#cfgConfigsPop button.' + kind, { timeout: 2000 }); } catch (e) { console.log('FAIL ' + tag + ' ' + kind + ': a real click cannot reach the item: ' + String(e.message).split('\n')[0]); bad++; }
+      const did = await p.evaluate(() => did.slice());
+      if (did[did.length - 1] !== kind) { console.log('FAIL ' + tag + ' ' + kind + ': handler not called: ' + did.join(',')); bad++; }
+      if (process.argv[3] && kind === 'save') { await p.click('#cfgConfigsBtn'); await p.waitForTimeout(350); await p.screenshot({ path: process.argv[3] + '/configs_' + tag.replace('/', '_') + '.png' }); await p.click('#cfgConfigsBtn'); }
+    }
+    await p.close();
+  }
+  await b.close(); process.exit(bad ? 1 : 0);
+})();
+JS
+node "$T/m.js" "$T/m.html" "${ASB_UI_SHOTS:-}" || fail 'menu layer, opacity or clicks'
+echo 'PASS webui configs menu: above the Settings page, opaque in solid/glass dark/light, real clicks on Save/Open/Reset reach their handlers (browser fixture, not ColorOS WebView)'
+)
+
+t_webui_bt_live_panel_runtime() (
+# V66 test31 (owner: the LDAC/LHDC state was one grey line of codes). The REAL panel functions
+# and CSS in Chromium over the owner's V66-test30 session (LHDC, rate 192000 held, quality High
+# asked, ABR kept): a "partly applied" badge, tiles with 192 kHz / ABR and each axis' verdict,
+# the asked High shown apart; full, failed and no-attempt states; no overflow at 320-400 px,
+# hostile values inert. Browser fixture, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL webui bt live panel: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui bt live panel: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+python3 - "$H" "$ROOT/webroot/i18n/ru.json" > "$T/p.html" <<'PY'
+import json, re, sys
+h = open(sys.argv[1], encoding='utf-8').read(); ru = json.load(open(sys.argv[2], encoding='utf-8'))
+css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
+parts = [h[h.index('const BT_Q_LDAC = '):h.index('function btCodecLiveLine(main) {')]]
+js = 'const L = %s; let LANG = "en"; const T = (k, d) => LANG === "ru" && k in L ? L[k] : d; let _btCodecLive = null;\n' % json.dumps(ru) + parts[0]
+print('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><style>%s</style></head><body style="margin:0;padding:8px">'
+      '<div class="cfg-row"><div class="cfg-main" id="main"><div class="cfg-bt-live" id="p"></div></div></div><script>%s</script></body></html>' % (css, js))
+PY
+cat > "$T/p.js" <<'JS'
+const { chromium } = require('playwright');
+const field = { policy: 'maximum_supported', live_outcome: 'retained_lower', live_grade: 'partial', live_codec: 'LHDC_V5/19',
+  live_r_candidate: '192000', live_r_readback: '192000', live_r_verdict: 'applied', live_q_candidate: '32775', live_q_readback: '32777',
+  live_q_verdict: 'kept_current', live_retained: 'session' };
+(async () => {
+  const b = await chromium.launch(); let bad = 0;
+  const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+  for (const w of [320, 360, 384, 400]) for (const theme of ['dark', 'light']) for (const lang of ['en', 'ru']) {
+    const p = await b.newPage({ viewport: { width: w, height: 400 } });
+    await p.goto('file://' + process.argv[2]);
+    const r = await p.evaluate(([f, t, l]) => {
+      if (t === 'light') document.documentElement.setAttribute('data-asb-theme', 'light');
+      LANG = l; _btCodecLive = f; const el = document.getElementById('p'); btCodecLiveFill(el);
+      const over = [...el.querySelectorAll('*')].some(e => e.scrollWidth > e.clientWidth + 1) || el.scrollWidth > el.clientWidth + 1;
+      return { txt: el.textContent, badge: (el.querySelector('.bt-live-badge') || {}).className, ax: [...el.querySelectorAll('.bt-live-ax')].map(e => e.className), over };
+    }, [field, theme, lang]);
+    const tag = w + '/' + theme + '/' + lang;
+    chk(r.badge === 'bt-live-badge partial', tag + ' badge ' + r.badge);
+    chk(/192 (kHz|кГц)/.test(r.txt) && r.txt.indexOf('ABR') >= 0 && r.txt.indexOf('High 900') >= 0 && r.txt.indexOf('LHDC V5') >= 0, tag + ' values: ' + r.txt);
+    chk(r.ax.join() === 'bt-live-ax ok,bt-live-ax warn', tag + ' axis tones: ' + r.ax.join());
+    chk(!/32777|32775|retained_lower|kept_current|LHDC_V5\/19/.test(r.txt), tag + ' raw codes shown: ' + r.txt);
+    chk(!r.over, tag + ' overflow');
+    if (lang === 'ru') chk(r.txt.indexOf('применено частично') >= 0 && r.txt.indexOf('оставлено как было') >= 0, tag + ' Russian labels: ' + r.txt);
+    if (process.argv[3] && w === 360 && lang === 'ru') await p.screenshot({ path: process.argv[3] + '/btlive_' + theme + '.png' });
+    await p.close();
+  }
+  const p = await b.newPage({ viewport: { width: 360, height: 400 } }); await p.goto('file://' + process.argv[2]);
+  const o = await p.evaluate(f => {
+    const el = document.getElementById('p'), out = {};
+    _btCodecLive = Object.assign({}, f, { live_grade: 'full', live_q_verdict: 'applied', live_q_readback: '32775' }); btCodecLiveFill(el); out.full = el.textContent + '|' + el.querySelector('.bt-live-badge').className;
+    _btCodecLive = Object.assign({}, f, { live_grade: 'failed', live_outcome: 'not_kept', live_r_verdict: 'not_kept', live_r_readback: '48000' }); btCodecLiveFill(el); out.failed = el.textContent + '|' + el.querySelector('.bt-live-badge').className;
+    _btCodecLive = { policy: 'manual' }; btCodecLiveFill(el); out.none = el.textContent;
+    _btCodecLive = Object.assign({}, f, { live_codec: '<img src=x onerror=alert(1)>', live_r_readback: '<b>1</b>', live_q_readback: 'NaN' }); btCodecLiveFill(el); out.hostile = el.innerHTML;
+    return out;
+  }, field);
+  chk(/fully applied.*\|bt-live-badge full$/.test(o.full) && o.full.indexOf('asked') < 0, 'full state: ' + o.full);
+  chk(/not kept.*48 kHz.*asked 192 kHz.*\|bt-live-badge failed$/.test(o.failed), 'failed state: ' + o.failed);
+  chk(o.none.indexOf('Manual') >= 0 && o.none.indexOf('no attempt recorded yet') >= 0, 'no attempt: ' + o.none);
+  chk(o.hostile.indexOf('<img') < 0 && o.hostile.indexOf('<b>') < 0, 'hostile values became markup: ' + o.hostile);
+  await b.close(); process.exit(bad ? 1 : 0);
+})();
+JS
+node "$T/p.js" "$T/p.html" "${ASB_UI_SHOTS:-}" || fail 'panel'
+echo 'PASS webui bt live panel: the field High->ABR + 192 kHz session reads "partly applied" with 192 kHz/ABR tiles and per-axis tones, full/failed/no-attempt states, RU/EN, dark/light, 320-400 px without overflow, hostile values inert (browser fixture)'
+)
+
 t_webui_evolution_page_runtime() (
 # Runtime (V66 test30): the Settings changes and the Evolution Engine page.
 #  - Settings: the section reads MENU; one Configs button opens a menu of the three actions it
