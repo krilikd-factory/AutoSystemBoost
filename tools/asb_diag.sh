@@ -76,6 +76,18 @@ OFF(){ P "  [OFF ] $1"; OFFN=$((OFFN+1)); OFF_LIST="${OFF_LIST:+$OFF_LIST, }$2";
 # had unbound the effect itself. Counted apart, listed in B and named in the verdict, so the
 # held feature stays visible without being called an install failure.
 # $1 label  $2 guard and its record  $3 short name for the summary list
+# V66 test31: a check that held only in part (e.g. Bluetooth Maximum kept 192 kHz but not the
+# best quality). Neither PASS (it is not what was asked) nor FAIL (something was kept): counted
+# apart, appended to the totals line only when present, so older parsers keep "PASS=n FAIL=n".
+DEGN=0; DEG_LIST=""
+DEG(){
+  P "  [DEGR] $1"
+  P "         want: $2   live: $3"
+  DEGN=$((DEGN+1))
+  case ", $DEG_LIST, " in *", $4, "*) : ;; *) DEG_LIST="${DEG_LIST:+$DEG_LIST, }$4" ;; esac
+  CHK_LIST="${CHK_LIST}DEGR	${1}	${2}	${3}
+"
+}
 HELDN=0; HELD_LIST=""
 HELD(){
   P "  [HELD] $1"
@@ -2473,13 +2485,18 @@ if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != a
   # V66 test31: a running helper and a held codec preference are two different checks.
   V "codec helper process is running (not proof the preference is held)" 1 "$(printf '%s\n' "$_bts" | sed -n 's/^watch=//p' | head -n 1)" eq
   _bto="$(printf '%s\n' "$_bts" | sed -n 's/^live_outcome=//p' | head -n 1)"
-  case "$_bto" in
-    applied|retained|already_active|reapplied|applied_lower|retained_lower)
-      V "codec preference read back as targeted (live_q_verdict / live_r_verdict per axis)" held held eq ;;
-    not_kept|conflict|refused)
-      V "codec preference read back as targeted (live_q_verdict / live_r_verdict per axis)" held "$_bto" eq ;;
-    *)
-      V "codec preference read back as targeted (${_bto:-no attempt yet}: not a verdict)" held "" has ;;
+  _btg="$(printf '%s\n' "$_bts" | sed -n 's/^live_grade=//p' | head -n 1)"
+  _btax="quality $(printf '%s\n' "$_bts" | sed -n 's/^live_q_verdict=//p' | head -n 1) (candidate $(printf '%s\n' "$_bts" | sed -n 's/^live_q_candidate=//p' | head -n 1), read back $(printf '%s\n' "$_bts" | sed -n 's/^live_q_readback=//p' | head -n 1)) / rate $(printf '%s\n' "$_bts" | sed -n 's/^live_r_verdict=//p' | head -n 1) (candidate $(printf '%s\n' "$_bts" | sed -n 's/^live_r_candidate=//p' | head -n 1), read back $(printf '%s\n' "$_bts" | sed -n 's/^live_r_readback=//p' | head -n 1))"
+  # The aggregate grade decides (full / partial / failed); an older helper without it falls
+  # back to the outcome, where a lower or kept-current result is never a full PASS.
+  [ -n "$_btg" ] || case "$_bto" in
+    applied|retained|already_active|reapplied) _btg=full ;; applied_lower|retained_lower) _btg=partial ;;
+    not_kept|conflict|refused) _btg=failed ;; '') _btg='' ;; *) _btg=skipped ;; esac
+  case "$_btg" in
+    full) V "codec preference read back as the best candidate on every requested axis" full full eq ;;
+    partial) DEG "codec preference held only in part (${_bto}): $_btax" full "partial" bt_codec ;;
+    failed) V "codec preference read back as targeted: $_btax" full "$_bto" eq ;;
+    *) V "codec preference read back (${_bto:-no attempt yet}, grade ${_btg:-none}: not a verdict)" full "" has ;;
   esac
 fi
 _rs_c="$(cfg audio_resampler)"
@@ -5380,7 +5397,8 @@ P "     11 PASS and 30 PASS with FAIL=0 are both healthy installs. Read FAIL, no
 P ""
 # HELD is appended only when present, so every report without a held guard keeps the line
 # it always had (log intake and older readers parse "PASS=n FAIL=n").
-P "  PASS=$PASS   FAIL=$FAIL   N/A=$NA   OFF=$OFFN   info=$INFO$([ "$HELDN" -gt 0 ] && printf '   HELD=%s' "$HELDN")"
+P "  PASS=$PASS   FAIL=$FAIL   N/A=$NA   OFF=$OFFN   info=$INFO$([ "$HELDN" -gt 0 ] && printf '   HELD=%s' "$HELDN")$([ "$DEGN" -gt 0 ] && printf '   DEGRADED=%s' "$DEGN")"
+[ "$DEGN" -gt 0 ] && P "  DEGRADED = checks that held only in part (not counted as PASS or FAIL): $DEG_LIST"
 [ "$HELDN" -gt 0 ] && P "  HELD = checks kept off on purpose by an ASB safety guard: $HELD_LIST (excluded from pass_ratio)"
 [ "$OFFN" -gt 0 ] && P "  OFF = checks not run because the setting is off/auto here: $OFF_LIST"
 # Normalized score so devices are comparable. Raw PASS counts mislead (a device
