@@ -2934,7 +2934,31 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
 .cfg-tile-count.has-on { color: rgba(255,255,255,0.72); }
 .cfg-tile-active { display:inline-block; color:var(--cat,var(--accent)); white-space:nowrap; }
 .cfg-smart-live { display:inline-flex; min-width:0; max-width:100%; padding:2px 6px; border:1px solid color-mix(in srgb,var(--cat,var(--accent)) 24%,var(--border)); border-radius:8px; color:var(--text-secondary); font:600 9px/1.3 var(--mono); overflow-wrap:anywhere; }
-.cfg-bt-live { margin-top:4px; color:var(--text-secondary); font:600 10px/1.35 var(--mono); overflow-wrap:anywhere; }
+.cfg-bt-live { margin-top:6px; display:flex; flex-direction:column; gap:6px; min-width:0; }
+.bt-live-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.bt-live-pol { font:700 10.5px/1.2 var(--mono); letter-spacing:.2px; color:var(--text-secondary); }
+.bt-live-badge { font:800 10px/1 var(--mono); padding:4px 8px; border-radius:999px; border:1px solid currentColor; letter-spacing:.3px; }
+.bt-live-badge.full { color:#34d399; background:rgba(52,211,153,.10); }
+.bt-live-badge.partial { color:#fbbf24; background:rgba(251,191,36,.10); }
+.bt-live-badge.failed { color:#f87171; background:rgba(248,113,113,.10); }
+.bt-live-badge.skipped { color:var(--text-tertiary); background:transparent; }
+.bt-live-badge.pending { color:var(--accent2,#65efc9); background:transparent; }
+.bt-live-tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.bt-live-tile { min-width:0; display:flex; flex-direction:column; gap:2px; padding:7px 8px; border-radius:11px;
+  border:1px solid var(--border); background:color-mix(in srgb, var(--surface) 70%, transparent); }
+.bt-live-k { font:600 9.5px/1.2 var(--mono); text-transform:uppercase; letter-spacing:.5px; color:var(--text-tertiary); }
+.bt-live-v { font:800 13px/1.2 var(--mono); color:var(--text); overflow-wrap:anywhere; }
+.bt-live-ax { font:700 9.5px/1.2 var(--mono); }
+.bt-live-ax.ok { color:#34d399; } .bt-live-ax.warn { color:#fbbf24; } .bt-live-ax.bad { color:#f87171; }
+.bt-live-ax.muted { color:var(--text-tertiary); } .bt-live-ax.wait { color:var(--accent2,#65efc9); }
+.bt-live-sub { font:600 9.5px/1.2 var(--mono); color:var(--text-tertiary); overflow-wrap:anywhere; }
+.bt-live-note { font:600 10px/1.3 var(--mono); color:var(--text-secondary); }
+.bt-live-note.bad { color:#f87171; }
+html[data-asb-theme="light"] .bt-live-badge.full, html[data-asb-theme="light"] .bt-live-ax.ok { color:#08753c; }
+html[data-asb-theme="light"] .bt-live-badge.partial, html[data-asb-theme="light"] .bt-live-ax.warn { color:#8a5700; }
+html[data-asb-theme="light"] .bt-live-badge.failed, html[data-asb-theme="light"] .bt-live-ax.bad, html[data-asb-theme="light"] .bt-live-note.bad { color:#b42318; }
+html:root[data-asb-glass="1"] .bt-live-tile { background:var(--glass-wash), var(--glass-surface-quiet); border-color:var(--glass-edge); }
+@media (max-width: 340px) { .bt-live-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .cfg-tile-active.is-zero { color:var(--text-secondary); opacity:.72; }
 
 /* The twelve per-category rgba rules that lived here collapsed into --cat + color-mix
@@ -3921,6 +3945,18 @@ html[data-asb-theme="light"] { --evolution-accent: #1d4fd7; --evolution-glow: rg
 .cfg-configs-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfg-configs-caret { flex: 0 0 auto; font-size: 10px; opacity: .7; }
 .cfg-configs-pop { min-width: 190px; }
+/* V66 test31: the menu is moved to <body> (so no card clips it) - it must then sit ABOVE the
+ * Settings page (#configPage, z-index 120): at the shared .cfg-lang-pop z-index 40 it was drawn
+ * under that page, seen through its glass as a faint ghost, and every tap on Save / Open /
+ * Reset landed on the page instead and only closed the menu. Opaque, like the other menus. */
+.cfg-lang-pop.cfg-configs-pop { z-index: 1200; opacity: 1; background: #0b0e12; }
+html[data-asb-theme="light"] .cfg-lang-pop.cfg-configs-pop { background: #ffffff; }
+html:root[data-asb-glass="1"] .cfg-lang-pop.cfg-configs-pop {
+  background: var(--glass-wash), linear-gradient(var(--glass-surface-strong), var(--glass-surface-strong)), #0b0e12 !important;
+}
+html:root[data-asb-glass="1"][data-asb-theme="light"] .cfg-lang-pop.cfg-configs-pop {
+  background: var(--glass-wash), linear-gradient(var(--glass-surface-strong), var(--glass-surface-strong)), #fafcfb !important;
+}
 .cfg-configs-pop button { display: block; width: 100%; text-align: left; }
 .cfg-configs-pop button.reset { color: #ffb4a8; }
 html[data-asb-theme="light"] .cfg-configs-pop button.reset { color: #a3261b; }
@@ -16223,14 +16259,75 @@ async function btCodecLiveLoad(delayMs) {
   _btCodecLiveBusy = false;
   document.querySelectorAll('.cfg-bt-live').forEach(function (el) { btCodecLiveFill(el); });
 }
+/* V66 test31: the helper's state as a small panel instead of one grey line - the policy, an
+ * aggregate badge (full / partial / failed / skipped / checking), then codec, sample rate and
+ * quality as tiles with human values (192 kHz, High 900, ABR) and each axis' own verdict.
+ * Every value from the phone is parsed strictly and goes in through textContent. */
+const BT_Q_LDAC = { '1000': '990/909', '1001': '660/606', '1002': '330/303', '1003': 'ABR' };
+const BT_Q_LHDC = { 5: 'Low 400', 6: 'Mid 500', 7: 'High 900', 9: 'ABR' };
+function btQualityName(v, codec) {
+  if (!/^\d{1,10}$/.test(String(v || ''))) return '?';
+  const n = parseInt(v, 10);
+  if (/LDAC/i.test(codec || '') && BT_Q_LDAC[v]) return BT_Q_LDAC[v];
+  if (/LHDC/i.test(codec || '') && (n & 0xFF00) === 0x8000 && BT_Q_LHDC[n & 0xFF]) return BT_Q_LHDC[n & 0xFF];
+  return '0x' + n.toString(16);
+}
+function btRateName(v) {
+  if (!/^\d{4,6}$/.test(String(v || ''))) return v === 'max' ? T('bt_live_policy_max', 'Maximum supported') : '?';
+  const k = parseInt(v, 10) / 1000;
+  return (k % 1 ? k.toFixed(1) : String(k)) + ' ' + T('bt_live_khz', 'kHz');
+}
+function btCodecName(v) {
+  const c = String(v || '').replace(/\/\d+$/, '').replace(/_/g, ' ').replace(/[^A-Za-z0-9 .+-]/g, '').slice(0, 24);
+  return c || '?';
+}
+/* An axis verdict -> [label key, English, tone]; tone: ok | warn | bad | muted | wait */
+function btAxisTone(v) {
+  switch (v) {
+    case 'applied': case 'already_active': return ['bt_ax_ok', 'held', 'ok'];
+    case 'lower_than_max': return ['bt_ax_lower', 'below max', 'warn'];
+    case 'kept_current': return ['bt_ax_kept', 'left as it was', 'warn'];
+    case 'not_kept': case 'matched_in_unkept_pair': return ['bt_ax_notkept', 'not kept', 'bad'];
+    case 'unsupported': case 'caps_unknown': case 'caps_none': case 'encoding_unknown': case 'not_applicable': case 'unknown':
+      return ['bt_ax_unknown', 'not available', 'muted'];
+    case 'not_requested': return ['bt_ax_notreq', 'system', 'muted'];
+    default: return ['bt_ax_pending', 'checking', 'wait'];
+  }
+}
 function btCodecLiveFill(el) {
   const m = _btCodecLive || {};
+  el.textContent = '';
+  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
   const pol = m.policy === 'maximum_supported' ? T('bt_live_policy_max', 'Maximum supported')
     : m.policy === 'manual' ? T('bt_live_policy_manual', 'Manual') : T('bt_live_policy_system', 'System default');
-  if (!m.live_outcome) { el.textContent = pol + ' \u00b7 ' + T('bt_live_none', 'no attempt recorded yet'); return; }
-  el.textContent = pol + ' \u00b7 ' + T('bt_live_now', 'now') + ': ' + (m.live_codec || '?') + ', ' + (m.live_r_readback || '?') + ' Hz, q ' +
-    (m.live_q_readback || '?') + ' \u00b7 ' + T('bt_live_last', 'last attempt') + ': ' + m.live_outcome +
-    ' (q ' + (m.live_q_verdict || '?') + ', rate ' + (m.live_r_verdict || '?') + ')';
+  const head = mk('div', 'bt-live-head');
+  head.appendChild(mk('span', 'bt-live-pol', pol));
+  const g = /^(full|partial|failed|skipped|pending)$/.test(m.live_grade || '') ? m.live_grade : '';
+  const GT = { full: ['bt_grade_full', 'fully applied'], partial: ['bt_grade_partial', 'partly applied'], failed: ['bt_grade_failed', 'not kept'],
+    skipped: ['bt_grade_skipped', 'nothing to change'], pending: ['bt_grade_pending', 'checking'] };
+  if (g) head.appendChild(mk('span', 'bt-live-badge ' + g, T(GT[g][0], GT[g][1])));
+  el.appendChild(head);
+  if (!m.live_outcome) { el.appendChild(mk('div', 'bt-live-note', T('bt_live_none', 'no attempt recorded yet'))); return; }
+  const tiles = mk('div', 'bt-live-tiles');
+  function tile(label, value, verdict, sub) {
+    const t = mk('div', 'bt-live-tile');
+    t.appendChild(mk('span', 'bt-live-k', label));
+    t.appendChild(mk('span', 'bt-live-v', value));
+    if (verdict !== null) { const a = btAxisTone(verdict); t.appendChild(mk('span', 'bt-live-ax ' + a[2], T(a[0], a[1]))); }
+    if (sub) t.appendChild(mk('span', 'bt-live-sub', sub));
+    tiles.appendChild(t);
+  }
+  const codec = btCodecName(m.live_codec);
+  tile(T('bt_live_codec', 'Codec'), codec, null, '');
+  const rc = m.live_r_candidate && m.live_r_candidate !== m.live_r_readback && /^\d+$/.test(m.live_r_candidate) ? T('bt_live_asked', 'asked') + ' ' + btRateName(m.live_r_candidate) : '';
+  tile(T('bt_live_rate', 'Sample rate'), btRateName(m.live_r_readback), m.live_r_verdict || '', rc);
+  const qc = m.live_q_candidate && m.live_q_candidate !== m.live_q_readback && /^\d+$/.test(m.live_q_candidate) ? T('bt_live_asked', 'asked') + ' ' + btQualityName(m.live_q_candidate, m.live_codec) : '';
+  tile(T('bt_live_quality', 'Quality'), btQualityName(m.live_q_readback, m.live_codec), m.live_q_verdict || '', qc);
+  el.appendChild(tiles);
+  const RT = { session: ['bt_ret_session', 'kept on this connection'], reconnect: ['bt_ret_reconnect', 'kept after reconnecting'],
+    unchecked: ['bt_ret_unchecked', 'not rechecked yet'], no: ['bt_ret_no', 'changed outside ASB'] };
+  const r = RT[m.live_retained] ? m.live_retained : '';
+  if (r) el.appendChild(mk('div', 'bt-live-note' + (r === 'no' ? ' bad' : ''), T(RT[r][0], RT[r][1])));
 }
 function btCodecLiveLine(main) {
   const el = document.createElement('div');
