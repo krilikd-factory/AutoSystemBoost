@@ -31,14 +31,15 @@ public final class BtSim {
         public List<Cfg> getCodecsSelectableCapabilities() { return caps; }
     }
     public static class A2dp {
-        public BluetoothDevice dev = new BluetoothDevice(); public Cfg cur; public long sel = -1; public boolean capsNull = false;
+        public BluetoothDevice dev = new BluetoothDevice(); public Cfg cur; public long sel = -1; public boolean capsNull = false; public long foreignSel = 0;
         public String policy = "accept"; public int writes; public final List<String> sent = new ArrayList<>();
         public BluetoothDevice getActiveDevice() { return dev; }
         public List<BluetoothDevice> getConnectedDevices() { return dev == null ? Collections.<BluetoothDevice>emptyList() : Collections.singletonList(dev); }
         public Status getCodecStatus(BluetoothDevice d) {
             if (d == null || d != dev || cur == null) return null;
             Status s = new Status(); s.cfg = cur;
-            if (!capsNull) { s.caps = new ArrayList<>(); if (sel > 0) { Cfg c = cur.copy(); c.rate = (int) sel; s.caps.add(c); } }
+            if (!capsNull) { s.caps = new ArrayList<>(); if (sel > 0) { Cfg c = cur.copy(); c.rate = (int) sel; s.caps.add(c); }
+                if (foreignSel > 0) { Cfg f = Cfg.of("LDAC", cur.type == 4 ? 19 : 4, (int) foreignSel, 1000); s.caps.add(f); } }
             return s;
         }
     }
@@ -110,7 +111,7 @@ public final class BtSim {
             setup(lhdc(0x8, 0x8009, 0x2A, "accept"), "990", "96"); start(); run(4000);
             expect(sc, "state", "applied"); expect(sc, "q_readback", "32775"); expect(sc, "q_match", "matched"); expect(sc, "q_verdict", "applied");
             expect(sc, "r_verdict", "already_active"); expect(sc, "retained", "unchecked"); expectWrites(sc, 1);
-            run(130000); expect(sc, "state", "retained"); expect(sc, "retained", "yes"); expectWrites(sc, 1);
+            run(130000); expect(sc, "state", "retained"); expect(sc, "retained", "session"); expect(sc, "grade", "full"); expect(sc, "q_candidate_match", "1"); expectWrites(sc, 1);
             break; }
         case "F02_max_48_to_192": {   /* the realme report: 48 kHz by default, 192 offered */
             setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "max", "max"); start(); run(4000);
@@ -122,7 +123,7 @@ public final class BtSim {
         case "F02_max_192_not_kept": {
             setup(lhdc(0x2, 0x8009, 0x2A, "no_192"), "max", "max"); start(); run(60000);
             expect(sc, "state", "applied_lower"); expect(sc, "profile", "3/4");
-            run(130000); expect(sc, "state", "retained_lower"); expect(sc, "retained", "yes"); expect(sc, "r_readback", "96000"); expect(sc, "r_verdict", "lower_than_max");
+            run(130000); expect(sc, "state", "retained_lower"); expect(sc, "retained", "session"); expect(sc, "grade", "partial"); expect(sc, "r_candidate_match", "0"); expect(sc, "r_readback", "96000"); expect(sc, "r_verdict", "lower_than_max");
             expect(sc, "q_verdict", "applied"); expectWrites(sc, 5);
             break; }
         case "F02_max_nothing_kept": {
@@ -244,6 +245,39 @@ public final class BtSim {
         case "F06_aac_untouched": {
             A2dp x = new A2dpSet(); x.cur = Cfg.of("AAC", 2, 0x2, 0); x.sel = 0x3; setup(x, "max", "max"); start(); run(4000);
             expect(sc, "state", "not_applicable"); expectWrites(sc, 0);
+            break; }
+        case "F17_field_high_to_abr_192": {   /* the owner's V66-test30 session: rate 192 kept, High not, ABR kept */
+            setup(lhdc(0x2, 0x8009, 0x2A, "rate_only"), "max", "max"); start(); run(20000);
+            expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/4"); expectWrites(sc, 3);
+            expect(sc, "q_requested", "max"); expect(sc, "q_candidate", "32775"); expect(sc, "q_sent", "32777"); expect(sc, "q_readback", "32777");
+            expect(sc, "q_match", "matched"); expect(sc, "q_candidate_match", "0"); expect(sc, "q_verdict", "kept_current");
+            expect(sc, "r_candidate", "192000"); expect(sc, "r_sent", "192000"); expect(sc, "r_readback", "192000"); expect(sc, "r_verdict", "applied"); expect(sc, "r_candidate_match", "1");
+            expect(sc, "grade", "partial"); expect(sc, "drifts", "0"); expect(sc, "stale_readbacks", "0");
+            run(130000); expect(sc, "state", "retained_lower"); expect(sc, "retained", "session"); expect(sc, "grade", "partial"); expectWrites(sc, 3);
+            break; }
+        case "F18_high_already_active": {
+            setup(lhdc(0x20, 0x8007, 0x2A, "accept"), "max", "max"); start(); run(4000);
+            expect(sc, "state", "already_active"); expect(sc, "grade", "full"); expect(sc, "q_candidate_match", "1"); expect(sc, "r_candidate_match", "1"); expectWrites(sc, 0);
+            break; }
+        case "F05_foreign_caps": {   /* only another codec lists 192 kHz: never borrowed */
+            A2dp x = lhdc(0x2, 0x8009, 0, "accept"); x.foreignSel = 0x2A; setup(x, "max", "max"); start(); run(4000);
+            expect(sc, "r_verdict", "caps_none"); expect(sc, "r_sent", "48000"); expect(sc, "q_verdict", "applied"); expect(sc, "grade", "partial");
+            if (a.sent.toString().contains("@32 ")) { System.out.println("FAIL " + sc + ": a foreign codec's 192 kHz was used: " + a.sent); fails++; }
+            break; }
+        case "F09_event_storm": {   /* 60 broadcasts around a write: one pipeline, bounded writes, the readback survives */
+            setup(lhdc(0x8, 0x8009, 0x2A, "ignore"), "990", "keep"); start();
+            for (int i = 0; i < 60; i++) { event("android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"); run(250); }
+            run(60000);
+            expect(sc, "state", "not_kept"); expectWrites(sc, 3);
+            if (Handler.pending() > 3) { System.out.println("FAIL " + sc + ": queued callbacks grow: " + Handler.pending()); fails++; }
+            run(7200000); expectWrites(sc, 3);
+            break; }
+        case "F08_reconnect_scope": {
+            setup(lhdc(0x8, 0x8009, 0x2A, "accept"), "990", "keep"); start(); run(130000);
+            expect(sc, "retained", "session");
+            a.cur = Cfg.of("LHDC V5", 19, 0x8, 0x8009); event("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED"); run(1300);
+            expect(sc, "retained", "unchecked"); expect(sc, "attempt", "2");          /* the old proof is not carried over */
+            run(130000); expect(sc, "retained", "reconnect"); expectWrites(sc, 2);
             break; }
         case "once_not_kept": {   /* the one-shot path exits with the terminal verdict */
             setup(lhdc(0x8, 0x8009, 0x2A, "ignore"), "990", "keep"); f("stateFile").set(null, null); f("mode").set(null, "apply");

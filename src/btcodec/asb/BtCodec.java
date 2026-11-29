@@ -426,6 +426,7 @@ public final class BtCodec {
     private static long sentQ = -1, sentR = -1, readQ = -1, readR = -1, startQ = -1, startR = -1;
     private static String qVerdict = "", rVerdict = "", qPre = "", rPre = "", qReq = "", rReq = "", caps = "";
     private static String codecLabel = "";
+    private static String ctxWhy = "";
 
     private static boolean isMaxQ() { return want == Q_MAX; }
     private static boolean isMaxR() { return wantRate == R_MAX; }
@@ -494,7 +495,7 @@ public final class BtCodec {
         if (attempt > 0 && terminal == null) prevOutcome = "cancelled:" + why;
         else if (attempt > 0) prevOutcome = terminal;
         attempt++;
-        ctxDev = dev; ctxKey = key; ctxLost = false;
+        ctxDev = dev; ctxKey = key; ctxLost = false; ctxWhy = why;
         prof = 0; profWrites = 0; writes = 0; drifts = 0; checks = 0;
         awaiting = false; terminal = null; reason = "";
         sentQ = -1; sentR = -1; qVerdict = ""; rVerdict = "";
@@ -651,6 +652,43 @@ public final class BtCodec {
         handler.postDelayed(() -> { if (myAttempt == attempt && !awaiting) evaluate(exit); }, RETRY_MS);
     }
 
+    /* V66 test31: one aggregate for the whole request, kept apart from the per-axis verdicts.
+     *   full     every requested axis reads back its BEST candidate (the max, or the fixed value)
+     *   partial  something was kept, but at least one requested axis is below its best candidate
+     *            (bounded fallback, kept_current, lower_than_max) or could not be targeted
+     *            (unknown LHDC encoding, unreadable or missing rate list, unsupported rate)
+     *   failed   not_kept, refused or conflict
+     *   skipped  nothing could be written at all (not_exposed, unknown, unsupported, not_applicable)
+     *   pending  a write is out, or no terminal outcome yet
+     * A sent value that reads back (q_match=matched) is not a candidate match: the candidate
+     * match compares the readback with the best candidate of the axis. */
+    static String grade() {
+        if (terminal == null) return attempt == 0 ? "none" : "pending";
+        if ("not_kept".equals(terminal) || "refused".equals(terminal) || "conflict".equals(terminal)) return "failed";
+        if (!kept(terminal)) return "skipped";
+        String q = candMatch(qReq, qPre, readQ, true), r = candMatch(rReq, rPre, readR, false);
+        if ("0".equals(q) || "0".equals(r)) return "partial";
+        return "full";
+    }
+
+    /* 1 = the axis reads back its best candidate, 0 = it does not (or could not be targeted),
+     * n/a = the axis was not requested. */
+    static String candMatch(String req, String pre, long read, boolean quality) {
+        if ("keep".equals(req) || "not_requested".equals(pre) || profiles.isEmpty()) return "n/a";
+        if (!pre.isEmpty()) return "0";                       /* requested but not targetable */
+        long best = quality ? profiles.get(0).q : profiles.get(0).r;
+        return read == best ? "1" : "0";
+    }
+
+    /* Where "retained" was proven: session = rechecked later on the link that was written;
+     * reconnect = proven on a link that came up again (a new attempt after a connection
+     * event); otherwise unchecked, or no after a conflict. Nothing carries over a reboot. */
+    private static String retainedScope() {
+        if ("conflict".equals(terminal)) return "no";
+        if (!"retained".equals(terminal) && !"retained_lower".equals(terminal)) return "unchecked";
+        return attempt > 1 && "connection".equals(ctxWhy) ? "reconnect" : "session";
+    }
+
     private static String axis(String name, String req, long sent, long read, String verdict, boolean isRate) {
         String sentText = sent < 0 ? "none" : isRate ? rateText(sent) : String.valueOf(sent);
         String readText = read < 0 ? "unknown" : isRate ? rateText(read) : String.valueOf(read);
@@ -659,7 +697,8 @@ public final class BtCodec {
         String cand = c == null ? "none" : isRate ? rateText(c.r) : String.valueOf(c.q);
         return "\n" + name + "_requested=" + req + "\n" + name + "_candidate=" + cand + "\n" + name + "_sent=" + sentText
             + "\n" + name + "_readback=" + readText + "\n" + name + "_match=" + match
-            + "\n" + name + "_verdict=" + (!verdict.isEmpty() ? verdict : terminal == null ? "pending" : "unknown");
+            + "\n" + name + "_verdict=" + (!verdict.isEmpty() ? verdict : terminal == null ? "pending" : "unknown")
+            + "\n" + name + "_candidate_match=" + (terminal == null ? "pending" : candMatch(req, isRate ? rPre : qPre, read, !isRate));
     }
 
     private static void publish(boolean exit, String st, String why, int rc) {
@@ -669,7 +708,8 @@ public final class BtCodec {
             + "\nprofile=" + (profiles.isEmpty() ? 0 : prof + 1) + "/" + profiles.size()
             + axis("q", qReq, sentQ, readQ, terminal == null && qVerdict.isEmpty() ? qPre : qVerdict, false)
             + axis("r", rReq, sentR, readR, terminal == null && rVerdict.isEmpty() ? rPre : rVerdict, true)
-            + "\nretained=" + ("retained".equals(terminal) || "retained_lower".equals(terminal) ? "yes" : "conflict".equals(terminal) ? "no" : "unchecked")
+            + "\nretained=" + retainedScope()
+            + "\ngrade=" + grade()
             + "\nwrites=" + writes + "\ndrifts=" + drifts + "\nstale_readbacks=" + stale
             + (prevOutcome.isEmpty() ? "" : "\nprev_outcome=" + prevOutcome)
             + "\nquality=" + readQ + "\nrate=" + rateText(readR)
