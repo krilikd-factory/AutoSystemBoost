@@ -758,7 +758,7 @@ _vkey() { { for _vf in "$ST" "$D/journal" "$LAB" "$PIN" "$OWNER_OUT" "$SAFE" "$R
     stat -c '%y.%s' "$_vf" 2>/dev/null || echo -; done; "$ASB_BIN" evo-status 2>/dev/null | grep -m1 '^evo|active='; } | _sha | cut -c1-16; }
 _snap_valid() {  # prints the snapshot if usable
   [ -s "$SNAP" ] || return 1
-  # cut, not ${var#..|..}: mksh reads a bare | in a pattern as an alternative.
+  # cut, not a parameter pattern: mksh reads a bare pipe sign in one as an alternative.
   _sh="$(head -n 1 "$SNAP")"; _sts="$(printf '%s' "$_sh" | cut -d'|' -f2)"; _skey="$(printf '%s' "$_sh" | cut -d'|' -f4)"
   case "$_sh" in snap'|'*) : ;; *) return 1 ;; esac
   case "$_sts" in ''|*[!0-9]*) return 1 ;; esac
