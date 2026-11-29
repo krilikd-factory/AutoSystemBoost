@@ -10948,7 +10948,9 @@ t_bt_codec_attempts_runtime() (
             F04_ldac_values F04_ldac_max F04_lhdc_unknown_format F05_rate_only F05_quality_only F05_both_ignored F05_already_active \
             F06_codec_switch_while_pending F06_device_change F06_late_readback F06_external_override F06_disconnect \
             F06_second_watcher F06_api_not_exposed F06_refused F06_aac_untouched \
-            F17_field_high_to_abr_192 F18_high_already_active F05_foreign_caps F09_event_storm F08_reconnect_scope; do
+            F17_field_high_to_abr_192 F18_high_already_active F05_foreign_caps F09_event_storm F08_reconnect_scope \
+            F19_reject_only_high_192 F20_high_192_accepted_then_reverted F21_three_rates_budget F22_manual_high_192_not_kept \
+            F23_ldac_joint_rejection F24_reconnect_without_broadcasts; do
     out="$(java -cp "$T/c" asb.BtSim "$sc" 2>&1 | grep -v '^Picked up')" || fail "$out"
     [ "$out" = "ok $sc" ] || fail "$out"
   done
@@ -10956,13 +10958,21 @@ t_bt_codec_attempts_runtime() (
   # A - the old removeCallbacksAndMessages(null) that dropped a pending readback,
   # B - a degraded Maximum reported as a full one, C - no bound on writes per profile.
   mkdir -p "$T/m"
-  for mut in A:F06_late_readback B:F17_field_high_to_abr_192 C:F01_stack_keeps_0x8009; do
+  # V66 test30r: D - the old silent cap on profiles, E - a write that changes bit depth and
+  # channel mode, F - the High candidate swapped for the link's current ABR before the first write,
+  # G - the stale-readback guard removed.
+  for mut in A:F06_late_readback B:F17_field_high_to_abr_192 C:F01_stack_keeps_0x8009 D:F21_three_rates_budget \
+             E:F02_max_48_to_192 F:F19_reject_only_high_192 G:F06_late_readback; do
     m="${mut%%:*}"; sc="${mut#*:}"
     cp "$ROOT/src/btcodec/asb/BtCodec.java" "$T/m/BtCodec.java"
     case "$m" in
       A) sed -i 's/handler.removeCallbacks(TICK);/handler.removeCallbacksAndMessages(null);/' "$T/m/BtCodec.java" ;;
       B) sed -i 's/        if ("0".equals(q) || "0".equals(r)) return "partial";//' "$T/m/BtCodec.java" ;;
       C) sed -i 's/if (profWrites >= perProfile) {/if (false) {/' "$T/m/BtCodec.java" ;;
+      D) sed -i 's/for (long r : rs) for (long q : qs) profiles.add(new Profile(q, r));/for (long r : rs) for (long q : qs) if (profiles.size() < 4) profiles.add(new Profile(q, r));/' "$T/m/BtCodec.java" ;;
+      E) sed -i 's/rate, bits, ch, cs1, c2, c3, c4);/rate, 4, 1, cs1, c2, c3, c4);/' "$T/m/BtCodec.java" ;;
+      F) sed -i 's/        long best = want == Q_MAX ? 1000 : want;/        long best = want == Q_MAX \&\& lhdc ? (cur \& 0xFF) : want == Q_MAX ? 1000 : want;/' "$T/m/BtCodec.java" ;;
+      G) sed -i 's/        if (myAttempt != attempt || mySeq != writeSeq) { stale++; return; }/        if (false) { stale++; return; }/' "$T/m/BtCodec.java" ;;
     esac
     ! cmp -s "$T/m/BtCodec.java" "$ROOT/src/btcodec/asb/BtCodec.java" || fail "mutation $m no longer applies"
     rm -rf "$T/mc"; mkdir "$T/mc"
@@ -10979,7 +10989,7 @@ t_bt_codec_attempts_runtime() (
   MODDIR="$T/m" ASB_CONFIG_STATE="$T/s" sh "$sc" status | grep -qx 'want_rate=max' || fail 'max rate is not read'
   grep -q "bt_ldac_(quality|rate)=" "$ROOT/service.sh" && grep -q 'max|990|660|330|abr|44|48|88|96|192' "$ROOT/service.sh" || fail 'boot does not start the helper for Maximum'
   grep -q 'result=busy' "$sc" || fail 'a one-shot apply can still race the watcher'
-  echo 'PASS bt codec attempts: 32 JVM scenarios on the real helper (field High->ABR at 192 kHz = partial), 3 mutations caught, one-shot verdict, Maximum wiring'
+  echo 'PASS bt codec attempts: 38 JVM scenarios on the real helper (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
 )
 
 t_bt_diag_grade_runtime() (
@@ -10993,7 +11003,7 @@ t_bt_diag_grade_runtime() (
   fail() { echo "FAIL bt diag grade: $*" >&2; exit 1; }
   T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/m/runtime"
-  sed -n '/_bts="$(MODDIR="$MODDIR" sh "$MODDIR\/runtime\/asb_bt_codec.sh" status probe/,/^  esac$/p' "$ROOT/tools/asb_diag.sh" > "$T/block.sh"
+  sed -n '/_bts="$(MODDIR="$MODDIR" sh "$MODDIR\/runtime\/asb_bt_codec.sh" status probe/,/^  \[ -z "\$_btpb" \]/p' "$ROOT/tools/asb_diag.sh" > "$T/block.sh"
   [ "$(wc -l < "$T/block.sh")" -gt 10 ] || fail 'diag block not found'
   run() {  # fixture lines
     printf '#!/bin/sh\ncat "%s/fix"\n' "$T" > "$T/m/runtime/asb_bt_codec.sh"; printf '%s\n' "$@" > "$T/fix"
@@ -11013,6 +11023,10 @@ t_bt_diag_grade_runtime() (
   printf '%s\n' "$old" | grep -q '^DEG|' || fail "an older helper without a grade still passes a lower result: $old"
   bad="$(run watch=1 live_outcome=not_kept live_grade=failed)"
   printf '%s\n' "$bad" | grep -q '^V|codec preference read back as targeted: .*|full|not_kept|eq$' || fail "failed case: $bad"
+  pairs="$(run watch=1 live_outcome=applied_lower live_grade=partial live_pair_best=32775@192000 live_pair_final=32777@192000 live_pairs_failed=32775@192000 \
+    live_pairs_untested=32775@96000,32777@96000 live_fallback_policy=rate_first live_joint_caps=not_exposed)"
+  printf '%s\n' "$pairs" | grep -qx '  \[INFO\] codec pairs (quality@rate): best 32775@192000, kept 32777@192000, did not hold 32775@192000, not tried 32775@96000,32777@96000, fallback rate_first, supported pairs not_exposed' \
+    || fail "pairs line: $pairs"
   none="$(run watch=1)"
   printf '%s\n' "$none" | grep -q '^V|codec preference read back (no attempt yet, grade none: not a verdict)|full||has$' || fail "no attempt: $none"
   grep -q 'DEGRADED=%s' "$ROOT/tools/asb_diag.sh" && cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'totals line or asbdiag copy'

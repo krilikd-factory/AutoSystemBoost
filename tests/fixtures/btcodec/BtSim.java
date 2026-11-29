@@ -52,6 +52,8 @@ public final class BtSim {
             if ("rate_only".equals(policy)) { cur.rate = c.rate; return; }
             if ("quality_only".equals(policy)) { cur.c1 = c.c1; return; }
             if ("no_192".equals(policy) && c.rate == 0x20) return;
+            /* The best quality is refused only together with 192 kHz; each axis alone is fine. */
+            if ("reject_only_high_192".equals(policy) && c.rate == 0x20 && (c.c1 == 0x8007 || c.c1 == 1000)) return;
             Cfg n = c.copy(); n.name = cur.name; cur = n;
         }
     }
@@ -117,12 +119,12 @@ public final class BtSim {
             setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "max", "max"); start(); run(4000);
             expect(sc, "q_requested", "max"); expect(sc, "r_requested", "max"); expect(sc, "r_candidate", "192000"); expect(sc, "q_candidate", "32775");
             expect(sc, "r_sent", "192000"); expect(sc, "r_readback", "192000"); expect(sc, "r_verdict", "applied"); expect(sc, "q_verdict", "applied");
-            expect(sc, "state", "applied"); expect(sc, "profile", "1/4"); expectWrites(sc, 1);
+            expect(sc, "state", "applied"); expect(sc, "profile", "1/6"); expectWrites(sc, 1);
             if (!a.sent.get(0).equals("8007@32 t19 b2 ch2 c2=17 c3=119 c4=5")) { System.out.println("FAIL " + sc + ": the write changed other fields: " + a.sent); fails++; }
             break; }
         case "F02_max_192_not_kept": {
             setup(lhdc(0x2, 0x8009, 0x2A, "no_192"), "max", "max"); start(); run(60000);
-            expect(sc, "state", "applied_lower"); expect(sc, "profile", "3/4");
+            expect(sc, "state", "applied_lower"); expect(sc, "profile", "3/6");
             run(130000); expect(sc, "state", "retained_lower"); expect(sc, "retained", "session"); expect(sc, "grade", "partial"); expect(sc, "r_candidate_match", "0"); expect(sc, "r_readback", "96000"); expect(sc, "r_verdict", "lower_than_max");
             expect(sc, "q_verdict", "applied"); expectWrites(sc, 5);
             break; }
@@ -248,7 +250,7 @@ public final class BtSim {
             break; }
         case "F17_field_high_to_abr_192": {   /* the owner's V66-test30 session: rate 192 kept, High not, ABR kept */
             setup(lhdc(0x2, 0x8009, 0x2A, "rate_only"), "max", "max"); start(); run(20000);
-            expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/4"); expectWrites(sc, 3);
+            expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/6"); expectWrites(sc, 3);
             expect(sc, "q_requested", "max"); expect(sc, "q_candidate", "32775"); expect(sc, "q_sent", "32777"); expect(sc, "q_readback", "32777");
             expect(sc, "q_match", "matched"); expect(sc, "q_candidate_match", "0"); expect(sc, "q_verdict", "kept_current");
             expect(sc, "r_candidate", "192000"); expect(sc, "r_sent", "192000"); expect(sc, "r_readback", "192000"); expect(sc, "r_verdict", "applied"); expect(sc, "r_candidate_match", "1");
@@ -278,6 +280,48 @@ public final class BtSim {
             a.cur = Cfg.of("LHDC V5", 19, 0x8, 0x8009); event("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED"); run(1300);
             expect(sc, "retained", "unchecked"); expect(sc, "attempt", "2");          /* the old proof is not carried over */
             run(130000); expect(sc, "retained", "reconnect"); expectWrites(sc, 2);
+            break; }
+        case "F19_reject_only_high_192": {   /* High+192 refused, High+96 and ABR+192 accepted: the fallback is told, not called the maximum */
+            setup(lhdc(0x2, 0x8009, 0x2A, "reject_only_high_192"), "max", "max"); start(); run(20000);
+            expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/6"); expectWrites(sc, 3); expect(sc, "grade", "partial");
+            expect(sc, "pair_requested", "max@max"); expect(sc, "pair_best", "32775@192000"); expect(sc, "pair_final", "32777@192000");
+            expect(sc, "pairs_failed", "32775@192000"); expect(sc, "pairs_untested", "32775@96000,32777@96000,32775@48000,32777@48000");
+            expect(sc, "fallback_policy", "rate_first"); expect(sc, "joint_caps", "not_exposed");
+            if (a.sent.toString().contains("8007@8 ")) { System.out.println("FAIL " + sc + ": High+96 was written: " + a.sent); fails++; }
+            break; }
+        case "F20_high_192_accepted_then_reverted": {   /* kept, then the stack goes back to ABR twice: one re-apply, then conflict */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "max", "max"); start(); run(4000);
+            expect(sc, "state", "applied"); expect(sc, "grade", "full"); expect(sc, "pair_final", "32775@192000"); expect(sc, "pairs_untested", "none");
+            a.cur.c1 = 0x8009; run(130000); expectWrites(sc, 2);
+            a.cur.c1 = 0x8009; run(130000);
+            expect(sc, "state", "conflict"); expect(sc, "grade", "failed"); expectWrites(sc, 2);
+            run(7200000); expectWrites(sc, 2);
+            break; }
+        case "F21_three_rates_budget": {   /* 192/96/48 offered, nothing kept: 48 stays in the model, the budget bounds the writes */
+            setup(lhdc(0x2, 0x8009, 0x2A, "ignore"), "max", "max"); start(); run(120000);
+            expect(sc, "state", "not_kept"); expect(sc, "profile", "3/6"); expectWrites(sc, 6);
+            expect(sc, "pairs_failed", "32775@192000,32777@192000,32775@96000"); expect(sc, "pairs_untested", "32777@96000,32775@48000,32777@48000");
+            expect(sc, "pair_final", "none"); expect(sc, "grade", "failed");
+            break; }
+        case "F22_manual_high_192_not_kept": {   /* a fixed High 900 + 192 kHz never turns into a Maximum fallback */
+            setup(lhdc(0x2, 0x8009, 0x2A, "reject_only_high_192"), "990", "192"); start(); run(60000);
+            expect(sc, "state", "not_kept"); expectWrites(sc, 3); expect(sc, "fallback_policy", "none");
+            expect(sc, "pairs_failed", "32775@192000"); expect(sc, "pairs_untested", "none"); expect(sc, "pair_final", "none");
+            if (a.sent.toString().contains("8009@")) { System.out.println("FAIL " + sc + ": a fixed request fell back to ABR: " + a.sent); fails++; }
+            break; }
+        case "F23_ldac_joint_rejection": {   /* the same matrix on LDAC: no LHDC 0x80xx value is ever written */
+            setup(ldac(0x8, 1003, 0x2A, "reject_only_high_192"), "max", "max"); start(); run(20000);
+            expect(sc, "state", "applied_lower"); expect(sc, "pair_best", "1000@192000"); expect(sc, "pair_final", "1003@192000");
+            expect(sc, "pairs_failed", "1000@192000"); expect(sc, "grade", "partial"); expectWrites(sc, 3);
+            for (String w : a.sent) if (w.startsWith("80")) { System.out.println("FAIL " + sc + ": an LHDC value went to LDAC: " + a.sent); fails++; }
+            break; }
+        case "F24_reconnect_without_broadcasts": {   /* no broadcast ever arrives: a reconnect seen on the uptime path starts over, nothing is carried */
+            setup(lhdc(0x8, 0x8009, 0x2A, "accept"), "990", "keep"); start(); run(130000);
+            expect(sc, "retained", "session"); expect(sc, "events", "uptime");
+            BluetoothDevice d = a.dev; a.dev = null; run(400000); expect(sc, "state", "waiting_device");
+            a.dev = d; a.cur = Cfg.of("LHDC V5", 19, 0x8, 0x8009); run(400000);
+            expect(sc, "attempt", "2"); expect(sc, "events", "uptime");
+            expect(sc, "retained", "reconnect");   /* proven by a later check of the NEW link, not carried over */
             break; }
         case "once_not_kept": {   /* the one-shot path exits with the terminal verdict */
             setup(lhdc(0x8, 0x8009, 0x2A, "ignore"), "990", "keep"); f("stateFile").set(null, null); f("mode").set(null, "apply");

@@ -408,7 +408,9 @@ public final class BtCodec {
      * "applied" needs a readback equal to what was sent; "retained" needs a later check too. */
     private static final int WRITES_PER_PROFILE_MANUAL = 3;
     private static final int WRITES_PER_PROFILE_MAX = 2;
-    private static final int MAX_PROFILES = 4;
+    /* V66 test30r: no cap on the number of profiles. The old MAX_PROFILES=4 dropped candidates
+     * (48 kHz with three offered rates) before the attempt began; MAX_WRITES alone bounds the
+     * work, and the profiles a fallback never reached are reported as untested. */
     private static final int MAX_WRITES = 6;
     private static final long READBACK_MS = 1500, RETRY_MS = 3000;
 
@@ -427,6 +429,7 @@ public final class BtCodec {
     private static String qVerdict = "", rVerdict = "", qPre = "", rPre = "", qReq = "", rReq = "", caps = "";
     private static String codecLabel = "";
     private static String ctxWhy = "";
+    private static java.util.BitSet tried = new java.util.BitSet();   /* profiles written in this attempt */
 
     private static boolean isMaxQ() { return want == Q_MAX; }
     private static boolean isMaxR() { return wantRate == R_MAX; }
@@ -496,7 +499,7 @@ public final class BtCodec {
         else if (attempt > 0) prevOutcome = terminal;
         attempt++;
         ctxDev = dev; ctxKey = key; ctxLost = false; ctxWhy = why;
-        prof = 0; profWrites = 0; writes = 0; drifts = 0; checks = 0;
+        prof = 0; profWrites = 0; writes = 0; drifts = 0; checks = 0; tried = new java.util.BitSet();
         awaiting = false; terminal = null; reason = "";
         sentQ = -1; sentR = -1; qVerdict = ""; rVerdict = "";
         final boolean ldac = isLdac(cfg), lhdc = !ldac && isLhdc(cfg);
@@ -509,7 +512,10 @@ public final class BtCodec {
         java.util.List<Long> qs = qualityCandidates(ldac, lhdc, startQ);
         java.util.List<Long> rs = rateTargets(sel, startR, ldac || lhdc);
         profiles = new java.util.ArrayList<>();
-        for (long r : rs) for (long q : qs) if (profiles.size() < MAX_PROFILES) profiles.add(new Profile(q, r));
+        /* Rate outer, quality inner: for Maximum the highest rate is kept and the quality steps down
+         * first (rate_first). Quality and rate go to the stack as ONE config, so a pair is judged as
+         * a pair; the selectable capabilities list each axis on its own (joint_caps=not_exposed). */
+        for (long r : rs) for (long q : qs) profiles.add(new Profile(q, r));
         if (!ldac && !lhdc && rs.size() == 1 && rs.get(0) == startR) {
             terminal = "not_applicable"; reason = "codec_not_ldac_or_lhdc";
             qVerdict = qPre.isEmpty() ? "not_applicable" : qPre; rVerdict = rPre.isEmpty() ? "not_applicable" : rPre;
@@ -634,7 +640,7 @@ public final class BtCodec {
             publish(exit, terminal, reason, 6);
             return;
         }
-        writes++; profWrites++;
+        writes++; profWrites++; tried.set(prof);
         sentQ = p.q; sentR = p.r; awaiting = true; sentAt = SystemClock.uptimeMillis();
         publish(exit, "sent", "awaiting_readback", -1);
         handler.postDelayed(() -> readback(exit, myAttempt, mySeq), READBACK_MS);
@@ -650,6 +656,40 @@ public final class BtCodec {
         if (readQ == sentQ && readR == sentR) { evaluate(exit); return; }
         publish(exit, "pending", "readback_mismatch", -1);
         handler.postDelayed(() -> { if (myAttempt == attempt && !awaiting) evaluate(exit); }, RETRY_MS);
+    }
+
+    /* V66 test30r: the quality+rate pairs of this attempt, as facts: requested, the best candidate,
+     * the pair kept (none until one is), the pairs written and not kept, and the pairs a fallback
+     * never wrote. A fallback (rate_first) is reported as one, never as "the maximum pair". */
+    static String pairText(Profile p) { return p.q + "@" + rateText(p.r); }
+    private static String wantText() {
+        if (want == Q_MAX) return "max";
+        if (want == 0) return "keep";
+        if (want == 1000) return "990";
+        if (want == 1001) return "660";
+        if (want == 1002) return "330";
+        if (want == 1003) return "abr";
+        return "invalid";
+    }
+    private static String pairs() {
+        if (profiles.isEmpty()) return "";
+        boolean keptNow = terminal != null && kept(terminal);
+        java.util.List<String> failed = new java.util.ArrayList<>(), untested = new java.util.ArrayList<>();
+        for (int i = 0; i < profiles.size(); i++) {
+            if (keptNow && i == prof) continue;
+            String t = pairText(profiles.get(i));
+            if (tried.get(i)) { if (terminal != null || i < prof) failed.add(t); }
+            /* Untested only means something once a fallback was used or nothing was kept: the best
+             * pair kept at once leaves nothing that a fallback skipped. */
+            else if (terminal != null && i >= prof && !(keptNow && prof == 0)) untested.add(t);
+        }
+        return "\npair_requested=" + wantText() + "@" + rReq
+            + "\npair_best=" + pairText(profiles.get(0))
+            + "\npair_final=" + (keptNow ? pairText(profiles.get(Math.min(prof, profiles.size() - 1))) : "none")
+            + "\npairs_failed=" + (failed.isEmpty() ? "none" : String.join(",", failed))
+            + "\npairs_untested=" + (untested.isEmpty() ? "none" : String.join(",", untested))
+            + "\nfallback_policy=" + ((isMaxQ() || isMaxR()) && profiles.size() > 1 ? "rate_first" : "none")
+            + "\njoint_caps=not_exposed";
     }
 
     /* V66 test31: one aggregate for the whole request, kept apart from the per-axis verdicts.
@@ -710,6 +750,7 @@ public final class BtCodec {
             + axis("r", rReq, sentR, readR, terminal == null && rVerdict.isEmpty() ? rPre : rVerdict, true)
             + "\nretained=" + retainedScope()
             + "\ngrade=" + grade()
+            + pairs()
             + "\nwrites=" + writes + "\ndrifts=" + drifts + "\nstale_readbacks=" + stale
             + (prevOutcome.isEmpty() ? "" : "\nprev_outcome=" + prevOutcome)
             + "\nquality=" + readQ + "\nrate=" + rateText(readR)

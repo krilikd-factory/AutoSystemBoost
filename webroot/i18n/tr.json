@@ -4885,5 +4885,18 @@
   "evox_r_owner_restore_pending": "sahip hâlâ ilk modu geri yüklüyor",
   "evox_r_owner_build_unknown": "governor sürümü bilinmiyor: tüm kararlar bekletiliyor",
   "evox_r_owner_build_invalid": "governor sürüm kimliği geçersiz: tüm kararlar bekletiliyor",
-  "evox_r_no_owner_readback_review": "yalnızca yeniden kontrol: sahip geri okuma incelemesi yok"
+  "evox_r_no_owner_readback_review": "yalnızca yeniden kontrol: sahip geri okuma incelemesi yok",
+  "bt_l_nodevice": "Etkin LDAC/LHDC cihazı yok",
+  "bt_l_conflict": "ASB dışında değiştirildi",
+  "bt_l_conflict_d": "ASB yeniden uygulamayı durdurdu",
+  "bt_l_unsupported": "Bu bağlantı desteklemiyor",
+  "bt_l_notexposed": "Sistem bunu bildirmiyor",
+  "bt_d_none": "yok",
+  "bt_d_best": "En iyi aday",
+  "bt_d_failed": "Tutunmadı",
+  "bt_d_untested": "Denenmedi",
+  "bt_d_policy": "Geri çekilme sırası",
+  "bt_d_rate_first": "en yüksek hız korunur, önce kalite düşürülür",
+  "bt_d_joint": "Desteklenen çiftler",
+  "bt_d_joint_ne": "sistem bildirmiyor: her çift ancak denendiğinde bilinir"
 }
