@@ -143,3 +143,21 @@ may be reported as a control observation only.
    choose «Максимум», read back, reconnect, read back again.
 3. LDAC headphones, if any: one manual value and «Максимум». Without LDAC hardware this item
    stays `not_run`.
+
+## 13. Second round of test31 (A/A prerequisites, timing, providers)
+
+- A/A and A/B/A have different prerequisites now. A field A/A of the free champion ("bus free")
+  needs a known bus probe, a reachable owner, a complete identity and generation, a trusted
+  evaluator and an intact journal - but no usable bus voter, because it writes nothing
+  (`changes=0;system_writes=0` in its contract). The A/B/A, the holdout, promotion and rollback
+  still need a probed bus with an active voter and no owner conflict. A passed A/A proves the
+  measuring method, never a saving.
+- Two taps at once: one runs, the other answers `result=busy` (exit 3) and changes nothing.
+- `x_overhead` from earlier builds is not usable: its milliseconds overflowed in mksh. Compare
+  only readings of this build; `x_timing` splits a read into evaluator / owner / passport /
+  sync / gates; `x_snapshot=fresh|shared|cached` with its age says whether a reading was reused.
+- Evidence freshness: identify a reading by source_commit + payload_sha256 + experiment id +
+  observed_at (x_snapshot_ts). A copied file with the same bytes is the same reading.
+- Zygisk provider: `sh $M/runtime/asb_zygisk_providers.sh` shows kind, family, install state,
+  confidence and the parking decision. Runtime state stays not_runtime-discoverable; other
+  providers than the one installed are `not_tested_on_device`.
