@@ -4,7 +4,7 @@
 
 # Provider identity comes from the shared registry (asb_zygisk_providers.sh, V66 test31), the
 # same result the parking decision, the Passport and asbdiag use. IDs are not sufficient:
-# zygisksu is shared by Zygisk Next, NeoZygisk and NyaZygisk, rezygisk by ReZygisk-derived builds.
+# zygisksu is shared by Zygisk Next, NeoZygisk, NyaZygisk and KriZygisk, rezygisk by ReZygisk-derived builds.
 # No process maps, account data or secrets are read.
 # Unified link verdict (V66 test32). Pure function: no file, process or socket access, so the
 # collector, asb_zygisk.sh link-status, the module card, Actions, asbdiag and the capture digest
@@ -47,17 +47,72 @@ asb_zygisk_link_decide() {
   printf '%s\n' "$_ld_r"
 }
 
+# KriZygisk (ASB's own Zygisk provider) documents a read-only status interface in its work
+# directory: its monitor rewrites module.prop there (monitor_status, zygote_<abi>_status,
+# daemon_<abi>_status) on every change, its daemon writes watcher.status, and its opt-in
+# property profile writes safe-resetprop.status. Only fixed codes are taken from them ([a-z0-9_]),
+# only when that module.prop names KriZygisk, and a file older than this boot is reported as
+# stale instead of current (the directory survives a reboot). Nothing is written or probed.
+_krz_val() {  # file key -> sanitized first value
+  sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1 | tr -d '\r' | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9_' | cut -c1-32
+}
+_asb_krz_runtime() {
+  _kz_dir="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}"
+  _kz_prop="$_kz_dir/module.prop"
+  if [ ! -r "$_kz_prop" ] || ! sed -n 's/^name=//p' "$_kz_prop" 2>/dev/null | head -n 1 | grep -q '^KriZygisk'; then
+    _emit zygisk_provider runtime_state 'not reported (KriZygisk status file missing)'
+    _emit zygisk_provider active_evidence 'KriZygisk status interface not found'
+    return 0
+  fi
+  _kz_fresh=current
+  _kz_up="$(cut -d' ' -f1 "${PROC:-/proc}/uptime" 2>/dev/null | cut -d. -f1)"
+  _kz_mt="$(stat -c %Y "$_kz_prop" 2>/dev/null)"
+  _kz_now="$(date +%s 2>/dev/null)"
+  case "$_kz_up$_kz_mt$_kz_now" in *[!0-9]*|'') _kz_fresh=unknown ;; *)
+    [ "$_kz_mt" -lt $((_kz_now - _kz_up - 5)) ] && _kz_fresh=stale_from_previous_boot ;; esac
+  _kz_mon="$(_krz_val "$_kz_prop" monitor_status)"; [ -n "$_kz_mon" ] || _kz_mon=unknown
+  _kz_zy=''; _kz_dm=''; _kz_ok=1
+  for _kz_k in $(sed -n 's/^\(zygote_[0-9a-z_]*_status\)=.*/\1/p' "$_kz_prop" 2>/dev/null | head -n 4); do
+    _kz_v="$(_krz_val "$_kz_prop" "$_kz_k")"; _kz_a="$(printf '%s' "$_kz_k" | sed 's/^zygote_//; s/_status$//' | tr -cd 'a-z0-9_')"
+    _kz_zy="${_kz_zy:+$_kz_zy, }$_kz_a=${_kz_v:-unknown}"; [ "$_kz_v" = injected ] || _kz_ok=0
+  done
+  for _kz_k in $(sed -n 's/^\(daemon_[0-9a-z_]*_status\)=.*/\1/p' "$_kz_prop" 2>/dev/null | head -n 4); do
+    _kz_v="$(_krz_val "$_kz_prop" "$_kz_k")"; _kz_a="$(printf '%s' "$_kz_k" | sed 's/^daemon_//; s/_status$//' | tr -cd 'a-z0-9_')"
+    _kz_dm="${_kz_dm:+$_kz_dm, }$_kz_a=${_kz_v:-unknown}"; [ "$_kz_v" = running ] || _kz_ok=0
+  done
+  [ -n "$_kz_zy" ] || _kz_ok=0
+  if [ "$_kz_fresh" != current ]; then _kz_rt="$_kz_fresh"
+  elif [ "$_kz_mon" = tracing ] && [ "$_kz_ok" = 1 ]; then _kz_rt=running
+  elif [ "$_kz_mon" = tracing ]; then _kz_rt=partial
+  else _kz_rt=not_running; fi
+  _emit zygisk_provider runtime_state "$_kz_rt"
+  _emit zygisk_provider active_evidence 'KriZygisk status interface (monitor, zygote, daemon)'
+  _emit zygisk_provider krizygisk_monitor "$_kz_mon"
+  _emit zygisk_provider krizygisk_zygote "${_kz_zy:-unknown}"
+  _emit zygisk_provider krizygisk_daemon "${_kz_dm:-unknown}"
+  _kz_w="$_kz_dir/watcher.status"
+  if [ -r "$_kz_w" ]; then
+    _kz_wm="$(_krz_val "$_kz_w" watcher_mode)"; _kz_wr="$(_krz_val "$_kz_w" last_result)"; _kz_we="$(_krz_val "$_kz_w" last_error)"
+    _emit zygisk_provider krizygisk_config_watcher "${_kz_wm:-unknown} (last ${_kz_wr:-none}${_kz_we:+, error ${_kz_we}})"
+  else
+    _emit zygisk_provider krizygisk_config_watcher 'not reported'
+  fi
+  _kz_s="$_kz_dir/safe-resetprop.status"
+  if [ -r "$_kz_s" ]; then _emit zygisk_provider krizygisk_safe_resetprop "$(_krz_val "$_kz_s" state | sed 's/^$/unknown/')"
+  else _emit zygisk_provider krizygisk_safe_resetprop 'not run'; fi
+}
+
 _asb_zygisk_provider_info() {
   _zp_out="$(ASB_ZP_MODULES="${ASB_ZYGISK_MODULES_DIR:-$DATA/modules}" ASB_ZP_ADB="${ASB_ZYGISK_ADB_DIR:-$DATA}" MODDIR="$MODDIR" \
     sh "${ASB_ZP_REGISTRY:-$MODDIR/runtime/asb_zygisk_providers.sh}" show 2>/dev/null || true)"
   # A missing registry is an unknown provider, never a crash of the whole collector.
   [ -n "$_zp_out" ] || _zp_out="$(printf 'provider_kind=unknown\nprovider_family=unknown\ninstall_state=unknown\nparking_reason=registry_missing\n')"
   _zr() { printf '%s\n' "$_zp_out" | sed -n "s/^$1=//p" | head -n 1; }
-  _zp_disp() { case "$1" in nyazygisk) echo NyaZygisk ;; neozygisk) echo NeoZygisk ;; zygisk_next) echo 'Zygisk Next' ;; rezygisk) echo ReZygisk ;;
+  _zp_disp() { case "$1" in krizygisk) echo KriZygisk ;; nyazygisk) echo NyaZygisk ;; neozygisk) echo NeoZygisk ;; zygisk_next) echo 'Zygisk Next' ;; rezygisk) echo ReZygisk ;;
     brezygisk) echo BreZygisk ;; onyxzygisk) echo OnyxZygisk ;; yukizygisk) echo YukiZygisk ;; *) echo unknown ;; esac; }
   _zp_kind="$(_zr provider_kind)"; _zp_install="$(_zr install_state)"; _zp_enabled="$(_zr enabled_providers)"
   _zp_installed="$(printf '%s\n' "$_zp_out" | awk -F'|' '$1 == "provider" { n = $2; s = $4
-      if (n == "nyazygisk") n = "NyaZygisk"; else if (n == "neozygisk") n = "NeoZygisk"; else if (n == "zygisk_next") n = "Zygisk Next"
+      if (n == "krizygisk") n = "KriZygisk"; else if (n == "nyazygisk") n = "NyaZygisk"; else if (n == "neozygisk") n = "NeoZygisk"; else if (n == "zygisk_next") n = "Zygisk Next"
       else if (n == "rezygisk") n = "ReZygisk"; else if (n == "brezygisk") n = "BreZygisk"; else if (n == "onyxzygisk") n = "OnyxZygisk"
       else if (n == "yukizygisk") n = "YukiZygisk"; else if (n == "ambiguous") n = "unidentified " $3; else n = "unidentified"
       if (s == "pending_remove") s = "pending_removal"
@@ -88,8 +143,12 @@ _asb_zygisk_provider_info() {
   _emit zygisk_provider install_state "$_zp_state"
   _emit zygisk_provider installed_providers "${_zp_installed:-none}"
   _emit zygisk_provider enabled_count "${_zp_enabled:-0}"
-  _emit zygisk_provider runtime_state 'not runtime-discoverable from module metadata alone'
-  _emit zygisk_provider active_evidence 'not exposed by this read-only collector'
+  if [ "$_zp_kind" = krizygisk ] && [ "$_zp_state" = enabled ]; then
+    _asb_krz_runtime
+  else
+    _emit zygisk_provider runtime_state 'not runtime-discoverable from module metadata alone'
+    _emit zygisk_provider active_evidence 'not exposed by this read-only collector'
+  fi
   _emit zygisk_provider conflict "$_zp_conflict"
   _emit zygisk_provider evidence "$(_zr evidence) ($(_zr confidence))"
   _emit zygisk_provider provider_kind "${_zp_kind:-unknown}"

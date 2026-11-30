@@ -2719,7 +2719,8 @@ JS
   fi
   # D-05 managed properties: wording and readback only; the collector writes no property.
   grep -q "readback_vocabulary 'configured = the value in the ASB block that was selected" "$ROOT/tools/asb_device_info.sh" || fail 'D-05 vocabulary row'
-  ! grep -nE '(^|[^_a-z])(setprop|resetprop)([^_a-z]|$)' "$ROOT/tools/asb_device_info.sh" "$ROOT/runtime/asb_zygisk_info.sh" "$ROOT/runtime/asb_passport.sh" "$ROOT/runtime/asb_module_desc.sh" \
+  # (the KriZygisk status file name safe-resetprop.status is read, not run: "-resetprop." is no call)
+  ! grep -nE '(^|[^_a-z-])(setprop|resetprop)([^_a-z.]|$)' "$ROOT/tools/asb_device_info.sh" "$ROOT/runtime/asb_zygisk_info.sh" "$ROOT/runtime/asb_passport.sh" "$ROOT/runtime/asb_module_desc.sh" \
     || fail 'D-05 a read-only collector gained a property writer'
   # D-06 digest: the refused counter joins the reset rule; reasons are a bounded snapshot.
   CAP="$T/cap"; mkdir -p "$CAP"; printf 'current_profile: smart\n' > "$CAP/env.txt"
@@ -2957,6 +2958,73 @@ t_zygisk_provider_root_identity_runtime() (
   o="$(MODDIR="$T/none" T="$T" sh "$T/diag.sh")"; printf '%s\n' "$o" | grep -q 'ZYF=1 ZYU=0' && printf '%s\n' "$o" | grep -q 'companion  : PASS' || fail "diag true conflict: $o"
   grep -q 'ZYGISK_UNPROVEN=' "$ROOT/tools/asb_diag.sh" && cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag totals/identity'
   echo 'PASS zygisk provider root identity: KernelSU Next + BreZygisk + stale payload = kernelsu_next, ONE provider, coexistence unproven, no_mutation (not yukisu_lkm, not multiple_enabled); YukiSU only with its daemon marker; true conflicts and binary-only stay fail-closed; asbdiag UNPROVEN with companion PASS shown apart'
+)
+
+t_zygisk_krizygisk_provider_runtime() (
+  # Owner 30.11: KriZygisk (ASB's own Zygisk, id zygisksu, name KriZygisk) was not recognised on
+  # the device page - the registry knew zygisksu only as Zygisk Next / NeoZygisk / NyaZygisk and
+  # called it an ambiguous family. Now it is an exact provider, parking may unpark for it, and
+  # its documented status interface (work-dir module.prop, watcher.status, safe-resetprop.status)
+  # gives the device page and asbdiag a real runtime state - fixed codes only, only when that
+  # file names KriZygisk, and a file from before this boot is reported as stale.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk krizygisk provider: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  M="$T/modules"; A="$M/AutoSystemBoost"; R="$ROOT/runtime/asb_zygisk_providers.sh"; K="$T/krz"
+  mkdir -p "$A/zygisk" "$T/adb/ksu" "$K" "$T/proc"; : > "$A/zygisk/arm64-v8a.so"
+  printf '\177ELF KernelSU Next ksud\n' > "$T/adb/ksud"
+  reg() { env -u KSU -u APATCH PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" sh "$R" show; }
+  dev() { DATA="$T/x" MODDIR="$A" PROC="$T/proc" ASB_KRZ_DIR="$K" ASB_ZYGISK_MODULES_DIR="$M" ASB_ZYGISK_ADB_DIR="$T/adb" ASB_ZP_REGISTRY="$R" sh -c '
+      _emit() { printf "%s|%s=%s\n" "$1" "$2" "$3"; }; _read() { cat "$1" 2>/dev/null; }; . "$1"; _asb_zygisk_provider_info' x "$ROOT/runtime/asb_zygisk_info.sh"; }
+  has() { printf '%s\n' "$2" | grep -qxF "$3" || fail "$1: missing [$3] in: $(printf '%s' "$2" | tr '\n' ' ')"; }
+  mkdir -p "$M/zygisksu"; printf 'id=zygisksu\nname=KriZygisk\nversion=v2.6-kri.1 (412-0365de2-release)\nversionCode=412\n' > "$M/zygisksu/module.prop"
+  awk 'BEGIN { srand(); print 3600 ".00 1.00" }' > "$T/proc/uptime"
+  o="$(reg)"
+  for w in provider_kind=krizygisk provider_family=zygisksu provider_display=KriZygisk confidence=exact install_state=present parking_decision=allow_unpark root_stack=kernelsu_next; do
+    printf '%s\n' "$o" | grep -qx "$w" || fail "registry missing $w: $(printf '%s' "$o" | tr '\n' ' ')"
+  done
+  # Healthy KriZygisk status interface.
+  printf 'name=KriZygisk\nversion=v2.6-kri.1\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
+  printf 'watcher_mode=inotify\nlast_result=applied\nlast_error=none\n' > "$K/watcher.status"
+  printf 'state=already_ok\napplied=0\n' > "$K/safe-resetprop.status"
+  i="$(dev)"
+  for w in 'zygisk_provider|provider=KriZygisk' 'zygisk_provider|install_state=enabled' 'zygisk_provider|runtime_state=running' \
+      'zygisk_provider|krizygisk_monitor=tracing' 'zygisk_provider|krizygisk_zygote=64=injected' 'zygisk_provider|krizygisk_daemon=64=running' \
+      'zygisk_provider|krizygisk_config_watcher=inotify (last applied, error none)' 'zygisk_provider|krizygisk_safe_resetprop=already_ok' \
+      'zygisk_provider|active_evidence=KriZygisk status interface (monitor, zygote, daemon)'; do has healthy "$i" "$w"; done
+  printf '%s\n' "$i" | grep -q 'unknown\|ambiguous\|not runtime-discoverable' && fail "healthy KriZygisk still unknown: $i"
+  # Partial (daemon crashed), not running (monitor stopped).
+  printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=crashed\n' > "$K/module.prop"
+  has partial "$(dev)" 'zygisk_provider|runtime_state=partial'
+  printf 'name=KriZygisk\nmonitor_status=stopped\nzygote_64_status=not_injected\ndaemon_64_status=crashed\n' > "$K/module.prop"
+  has stopped "$(dev)" 'zygisk_provider|runtime_state=not_running'
+  # A status file from the previous boot is not current.
+  printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
+  touch -d '@1000000000' "$K/module.prop"
+  has stale "$(dev)" 'zygisk_provider|runtime_state=stale_from_previous_boot'
+  # A status file that does not name KriZygisk is not trusted.
+  printf 'name=NyaZygisk\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
+  i="$(dev)"; has foreign "$i" 'zygisk_provider|runtime_state=not reported (KriZygisk status file missing)'
+  printf '%s\n' "$i" | grep -q 'krizygisk_monitor' && fail "foreign status file was read: $i"
+  # Hostile values are reduced to fixed codes.
+  printf 'name=KriZygisk\nmonitor_status=<img src=x onerror=1>$(id)\nzygote_64_status=injected;rm\ndaemon_64_status=running\n' > "$K/module.prop"
+  printf 'watcher_mode=inotify<b>\nlast_result=$(reboot)\n' > "$K/watcher.status"
+  i="$(dev)"; printf '%s\n' "$i" | grep 'krizygisk_' | grep -q '[<>$;`]' && fail "hostile value passed through: $i"
+  has hostile "$i" 'zygisk_provider|krizygisk_monitor=imgsrcxonerror1id'
+  # NyaZygisk and NeoZygisk keep their own names; no runtime claim for them.
+  printf 'id=zygisksu\nname=NyaZygisk\nversion=v2.6\n' > "$M/zygisksu/module.prop"
+  i="$(dev)"; has nya "$i" 'zygisk_provider|provider=NyaZygisk'
+  has nya "$i" 'zygisk_provider|runtime_state=not runtime-discoverable from module metadata alone'
+  # asbdiag prints the KriZygisk line from the collector rows.
+  grep -q 'krizygisk  : runtime=\$(_zd_pfield runtime_state)' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag KriZygisk line'
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+  for f in "$ROOT"/webroot/i18n/*.json; do
+    for k in krizygisk_monitor krizygisk_zygote krizygisk_daemon krizygisk_config_watcher krizygisk_safe_resetprop rt_running rt_partial rt_not_running rt_stale_from_previous_boot; do
+      grep -q "\"dev_zygisk_provider_$k\"" "$f" || fail "${f##*/} missing dev_zygisk_provider_$k"
+    done
+  done
+  echo 'PASS zygisk KriZygisk provider: exact (zygisksu + KriZygisk), allow_unpark on KernelSU Next, device page/asbdiag read its status interface (running/partial/not_running/stale), foreign or hostile status inert, NyaZygisk/NeoZygisk unchanged, 13 locales'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
