@@ -2984,6 +2984,13 @@ t_zygisk_krizygisk_provider_runtime() (
   for w in provider_kind=krizygisk provider_family=zygisksu provider_display=KriZygisk confidence=exact install_state=present parking_decision=allow_unpark root_stack=kernelsu_next; do
     printf '%s\n' "$o" | grep -qx "$w" || fail "registry missing $w: $(printf '%s' "$o" | tr '\n' ' ')"
   done
+  # The card name styled like ASB's ("-" and Unicode bold letters) is still exactly KriZygisk.
+  printf 'id=zygisksu\nname=-\360\235\227\236\360\235\227\277\360\235\227\266\360\235\227\255\360\235\230\206\360\235\227\264\360\235\227\266\360\235\230\200\360\235\227\270\nversion=v2.6-kri.1\n' > "$M/zygisksu/module.prop"
+  o="$(reg)"
+  for w in provider_kind=krizygisk provider_display=KriZygisk confidence=exact parking_decision=allow_unpark; do
+    printf '%s\n' "$o" | grep -qx "$w" || fail "bold-name registry missing $w: $(printf '%s' "$o" | tr '\n' ' ')"
+  done
+  printf 'id=zygisksu\nname=KriZygisk\nversion=v2.6-kri.1 (412-0365de2-release)\nversionCode=412\n' > "$M/zygisksu/module.prop"
   # Healthy KriZygisk status interface.
   printf 'name=KriZygisk\nversion=v2.6-kri.1\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
   printf 'watcher_mode=inotify\nlast_result=applied\nlast_error=none\n' > "$K/watcher.status"
