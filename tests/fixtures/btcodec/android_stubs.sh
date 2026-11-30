@@ -34,3 +34,10 @@ public class Handler {
 X
 printf 'package android.os; public final class Looper { public static void prepareMainLooper() {} public static Looper getMainLooper() { return null; } public static void loop() {} }\n' > "$J/android/os/Looper.java"
 printf 'package android.os; public final class SystemClock { public static long now = 0; public static long uptimeMillis() { return now; } }\n' > "$J/android/os/SystemClock.java"
+mkdir -p "$J/android/media"
+# V66 test31: the AudioManager callbacks the watcher registers (public API signatures). The sim
+# drives them through BtCodec.audioDevices / playbackChanged, as the framework would.
+printf 'package android.media; public class AudioDeviceInfo { public int type = 8; public int getType() { return type; } }\n' > "$J/android/media/AudioDeviceInfo.java"
+printf 'package android.media; public abstract class AudioDeviceCallback { public void onAudioDevicesAdded(AudioDeviceInfo[] d) {} public void onAudioDevicesRemoved(AudioDeviceInfo[] d) {} }\n' > "$J/android/media/AudioDeviceCallback.java"
+printf 'package android.media; public final class AudioPlaybackConfiguration { public int state = 2; public int getPlayerState() { return state; } }\n' > "$J/android/media/AudioPlaybackConfiguration.java"
+printf 'package android.media; public class AudioManager { public abstract static class AudioPlaybackCallback { public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> c) {} } public void registerAudioDeviceCallback(AudioDeviceCallback c, android.os.Handler h) {} public void registerAudioPlaybackCallback(AudioPlaybackCallback c, android.os.Handler h) {} public java.util.List<AudioPlaybackConfiguration> getActivePlaybackConfigurations() { return new java.util.ArrayList<AudioPlaybackConfiguration>(); } }\n' > "$J/android/media/AudioManager.java"

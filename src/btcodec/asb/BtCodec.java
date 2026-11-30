@@ -63,6 +63,22 @@ public final class BtCodec {
     private static final String CODEC_CHANGED = "android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED";
     private static final String ACTIVE_CHANGED = "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED";
     private static final String CONN_CHANGED = "android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED";
+    private static final String ADAPTER_CHANGED = "android.bluetooth.adapter.action.STATE_CHANGED";
+
+    /* V66 test31 event-first watcher. Field 30.11 (OnePlus 15, LHDC V5): no broadcast ever reached
+     * this app_process (events=broadcast_unverified for whole sessions), so a headset that came
+     * later was found by an uptime cadence, and a healthy link was re-read every 2-30 min. Now:
+     * framework callbacks (Bluetooth broadcasts, AudioManager device and playback callbacks) and
+     * one-shot follow-ups only; one "is it kept" check after a write; a bounded fallback series
+     * only while no event source can tell a connection. A healthy idle link schedules nothing. */
+    private static boolean registered = false, devCb = false, pbCb = false, playbackActive = false, noDevice = true;
+    private static boolean tickPending = false, verifyArmed = false, lastWriteInPlayback = false, activatedInPlayback = false, rearmBusy = false;
+    private static int evConn = 0, evActive = 0, evCodec = 0, evAdapter = 0, evDevice = 0, evPlayback = 0, fallbackCount = 0, rearmCount = 0;
+    private static String lastEventAction = "none", trigger = "boot_initial", lastEvalTrigger = "none", nextReason = "none";
+    private static String rearmState = "not_needed", lastSt = "watch", lastWhy = "", ledgerKey = "";
+    private static long lastEventUptime = -1, lastEvalUptime = -1;
+    static final int FALLBACK_MAX = 6;
+    static final long FALLBACK_MS = 300000, VERIFY_MS = 120000, DEBOUNCE_MS = 1200;
 
     private static Object a2dp;
     private static Handler handler;
@@ -238,7 +254,11 @@ public final class BtCodec {
             Object listener = java.lang.reflect.Proxy.newProxyInstance(BtCodec.class.getClassLoader(),
                 new Class<?>[] { BluetoothProfile.ServiceListener.class }, (p, m, a) -> {
                     if ("onServiceConnected".equals(m.getName())) { a2dp = a[1]; connected(ctx); }
-                    else if ("onServiceDisconnected".equals(m.getName())) { a2dp = null; if (!"watch".equals(mode)) finish("result=unavailable\nreason=profile_lost", 3); }
+                    else if ("onServiceDisconnected".equals(m.getName())) {
+                        a2dp = null;
+                        if (!"watch".equals(mode)) finish("result=unavailable\nreason=profile_lost", 3);
+                        else { ctxLost = true; event("profile_lost", true, DEBOUNCE_MS); }
+                    }
                     return null;
                 });
             try {
@@ -250,7 +270,10 @@ public final class BtCodec {
         if (why == null) return;
         if (!"watch".equals(mode)) { finish("result=unavailable\nreason=" + why, 3); return; }
         adapterTries++;
-        state("waiting", "reason=" + why + "\ntries=" + adapterTries);
+        /* Bounded readiness: 10 tries 30 s apart, then 6 tries 5 min apart, then the watcher waits
+         * for an Apply or a restart instead of retrying forever. */
+        if (adapterTries > 16) { state("waiting", "reason=" + why + "\ntries=" + adapterTries + "\nschedule_mode=waiting\nnext_callback_reason=none\nfallback=adapter_retry_exhausted"); return; }
+        state("waiting", "reason=" + why + "\ntries=" + adapterTries + "\nschedule_mode=degraded\nnext_callback_reason=adapter_retry");
         handler.postDelayed(() -> start(ctx), adapterTries < 10 ? 30000 : 300000);
     }
 
@@ -316,23 +339,101 @@ public final class BtCodec {
     private static void connected(Context ctx) {
         if ("status".equals(mode)) { finish(describe(), 0); return; }
         if ("apply".equals(mode)) { evaluate(true); return; }
-        try {
-            IntentFilter f = new IntentFilter();
-            f.addAction(CODEC_CHANGED); f.addAction(ACTIVE_CHANGED); f.addAction(CONN_CHANGED);
-            ctx.registerReceiver(new BroadcastReceiver() {
-                @Override public void onReceive(Context c, Intent i) {
-                    eventsSeen = true; followups = 3;
-                    String a = i == null ? null : i.getAction();
-                    if (CONN_CHANGED.equals(a) || ACTIVE_CHANGED.equals(a)) ctxLost = true;   /* a new link: a new attempt */
-                    schedule(1200);
-                }
-            }, f, null, handler);
-            events = true;
-        } catch (Throwable t) {
-            events = false;
+        /* Registered once per process: the profile proxy reconnects after Bluetooth off/on and
+         * calls this again; a second registration would double every event. */
+        if (!registered) {
+            registered = true;
+            try {
+                IntentFilter f = new IntentFilter();
+                f.addAction(CODEC_CHANGED); f.addAction(ACTIVE_CHANGED); f.addAction(CONN_CHANGED); f.addAction(ADAPTER_CHANGED);
+                ctx.registerReceiver(new BroadcastReceiver() {
+                    @Override public void onReceive(Context c, Intent i) {
+                        eventsSeen = true;
+                        String a = i == null ? null : i.getAction();
+                        if (CONN_CHANGED.equals(a)) { evConn++; ctxLost = true; event("connection", true, DEBOUNCE_MS); }
+                        else if (ACTIVE_CHANGED.equals(a)) { evActive++; ctxLost = true; event("active_device", true, DEBOUNCE_MS); }
+                        else if (ADAPTER_CHANGED.equals(a)) { evAdapter++; ctxLost = true; event("adapter", true, DEBOUNCE_MS); }
+                        else { evCodec++; event("codec", true, DEBOUNCE_MS); }
+                    }
+                }, f, null, handler);
+                events = true;
+            } catch (Throwable t) {
+                events = false;
+            }
+            audioCallbacks(ctx);
         }
         state("watch", "");
+        /* Receivers first, then the state as it is now: a headset already connected does not
+         * wait for a broadcast that will not come. */
+        trigger = "profile_initial";
         schedule(500);
+    }
+
+    /* AudioManager callbacks come over the audio service's own binder, not the broadcast path that
+     * never reached this process in the field: a Bluetooth A2DP output appearing or going away, and
+     * playback starting (only whether something plays - no package, no track, no player). */
+    private static void audioCallbacks(Context ctx) {
+        Object am = null;
+        try { am = ctx.getClass().getMethod("getSystemService", String.class).invoke(ctx, "audio"); } catch (Throwable ignored) { }
+        if (!(am instanceof android.media.AudioManager)) return;
+        final android.media.AudioManager m = (android.media.AudioManager) am;
+        try {
+            m.registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
+                @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) { audioDevices(true, hasA2dp(d)); }
+                @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) { audioDevices(false, hasA2dp(d)); }
+            }, handler);
+            devCb = true;
+        } catch (Throwable ignored) { devCb = false; }
+        try {
+            m.registerAudioPlaybackCallback(new android.media.AudioManager.AudioPlaybackCallback() {
+                @Override public void onPlaybackConfigChanged(List<android.media.AudioPlaybackConfiguration> c) { playbackChanged(playing(c)); }
+            }, handler);
+            pbCb = true;
+            try { playbackActive = playing(m.getActivePlaybackConfigurations()); } catch (Throwable ignored) { }
+        } catch (Throwable ignored) { pbCb = false; }
+    }
+
+    static boolean hasA2dp(android.media.AudioDeviceInfo[] d) {
+        if (d == null) return false;
+        for (android.media.AudioDeviceInfo x : d) {
+            try { if (x != null && x.getType() == 8) return true; } catch (Throwable ignored) { }   /* TYPE_BLUETOOTH_A2DP */
+        }
+        return false;
+    }
+
+    /* A player counts as playing when its state says started (hidden accessor, read by reflection);
+     * where that is not readable, any active configuration counts. */
+    static boolean playing(List<?> c) {
+        if (c == null || c.isEmpty()) return false;
+        for (Object x : c) {
+            try {
+                Method g = x.getClass().getMethod("getPlayerState");
+                if (((Number) g.invoke(x)).intValue() == 2) return true;            /* PLAYER_STATE_STARTED */
+            } catch (Throwable t) { return true; }
+        }
+        return false;
+    }
+
+    static void audioDevices(boolean added, boolean a2dpDevice) {
+        if (!a2dpDevice) return;
+        evDevice++;
+        ctxLost = true;
+        event(added ? "a2dp_output_added" : "a2dp_output_removed", true, DEBOUNCE_MS);
+    }
+
+    static void playbackChanged(boolean now) {
+        boolean was = playbackActive;
+        playbackActive = now;
+        if (now && !was) { evPlayback++; event("playback", false, DEBOUNCE_MS); }   /* a start, not every track or pause */
+    }
+
+    /* One relevant framework event: count it, then one coalesced evaluation after a short debounce
+     * and the bounded 5/15/45 s follow-ups. Never a write by itself. */
+    static void event(String what, boolean followUp, long ms) {
+        lastEventAction = what; lastEventUptime = SystemClock.uptimeMillis() / 1000;
+        if (followUp) followups = 3;
+        trigger = what;
+        schedule(ms);
     }
 
     /* Only the tick is replaced on an event: a readback already posted for a write stays due
@@ -341,13 +442,47 @@ public final class BtCodec {
     private static void schedule(long ms) {
         handler.removeCallbacks(TICK);
         handler.postDelayed(TICK, ms);
+        tickPending = true;
+        nextReason = "debounce";
     }
 
     private static void tick() {
+        tickPending = false;
+        lastEvalTrigger = trigger; lastEvalUptime = SystemClock.uptimeMillis() / 1000; trigger = "followup";
         evaluate(false);
-        long next = events && eventsSeen ? 1800000 : (activeCodec() != null ? 120000 : 300000);
-        if (followups > 0) { next = followups == 3 ? 5000 : (followups == 2 ? 15000 : 45000); followups--; }
-        handler.postDelayed(TICK, next);
+        plan(true);
+    }
+
+    /* The only place a later check is planned; nothing here repeats by itself. */
+    private static boolean noEventSource() { return !events && !devCb && !pbCb; }
+    private static void plan(boolean fromTick) {
+        if (tickPending) { republish(); return; }
+        long next = -1; String why = "none";
+        if (fromTick && followups > 0) { next = followups == 3 ? 5000 : (followups == 2 ? 15000 : 45000); followups--; why = "followup"; }
+        else if (awaiting || rearmBusy) why = "readback";
+        else if (terminal != null && checks == 0 && !verifyArmed
+                 && ("applied".equals(terminal) || "applied_lower".equals(terminal) || "reapplied".equals(terminal))) {
+            next = VERIFY_MS; why = "verify"; verifyArmed = true;               /* one "is it kept" check per write */
+        }
+        else if (fallbackCount < FALLBACK_MAX && (noEventSource() || (noDevice && !devCb))) {
+            next = FALLBACK_MS; why = "fallback"; fallbackCount++;               /* bounded, per connection generation */
+        }
+        if (next >= 0) { handler.removeCallbacks(TICK); handler.postDelayed(TICK, next); tickPending = true; trigger = why; }
+        nextReason = why;
+        republish();
+    }
+
+    private static String scheduleMode() {
+        if (awaiting || rearmBusy) return rearmBusy ? "rearm" : "one_shot";
+        if (tickPending) return "fallback".equals(nextReason) ? "degraded" : "one_shot";
+        if ("conflict".equals(terminal) || "not_kept".equals(terminal)) return "terminal";
+        if (noDevice) return "waiting";
+        return noEventSource() ? "degraded" : "event_idle";
+    }
+
+    private static void republish() {
+        if (!"watch".equals(mode) || stateFile == null) return;
+        publish(false, lastSt, lastWhy, -1);
     }
 
     private static Object activeDevice() {
@@ -499,6 +634,8 @@ public final class BtCodec {
         else if (attempt > 0) prevOutcome = terminal;
         attempt++;
         ctxDev = dev; ctxKey = key; ctxLost = false; ctxWhy = why;
+        rearmBusy = false; rearmCount = 0; rearmState = "not_needed"; activatedInPlayback = false; lastWriteInPlayback = false;
+        verifyArmed = false; fallbackCount = 0;
         prof = 0; profWrites = 0; writes = 0; drifts = 0; checks = 0; tried = new java.util.BitSet();
         awaiting = false; terminal = null; reason = "";
         sentQ = -1; sentR = -1; qVerdict = ""; rVerdict = "";
@@ -527,7 +664,7 @@ public final class BtCodec {
         Object cfg = dev == null ? null : codecConfig(dev);
         if (dev == null || cfg == null) {
             if (!ctxLost && terminal == null) prevOutcome = "cancelled:device_lost";
-            ctxLost = true; awaiting = false;
+            ctxLost = true; awaiting = false; noDevice = true; rearmBusy = false;
             publish(exit, "waiting_device", "no_active_a2dp_device", 0);
             return;
         }
@@ -538,7 +675,9 @@ public final class BtCodec {
         if (ctxLost || ctxDev == null) why = "connection";
         else if (!dev.equals(ctxDev)) why = "device_changed";
         else if (!key.equals(ctxKey)) why = ctxKey.startsWith(type + "|") ? "caps_changed" : "codec_changed";
+        noDevice = false;
         if (why != null) newAttempt(why, dev, cfg, sel, key);
+        if (rearmBusy) return;                                          /* its own readbacks are due */
         long q = num(cfg, "getCodecSpecific1"), r = num(cfg, "getSampleRate");
         readQ = q; readR = r;
         if (awaiting) {
@@ -549,6 +688,7 @@ public final class BtCodec {
             if (!kept(terminal)) { publish(exit, terminal, reason, rcFor(terminal)); return; }
             Profile p = profiles.get(Math.min(prof, profiles.size() - 1));
             if (q == p.q && r == p.r) {
+                if (maybeRearm(exit, dev, cfg, p, sel)) return;
                 checks++;
                 if ("applied".equals(terminal) || "reapplied".equals(terminal)) terminal = "retained";
                 else if ("applied_lower".equals(terminal)) terminal = "retained_lower";
@@ -570,8 +710,9 @@ public final class BtCodec {
                 else if ("not_applicable".equals(qPre) && "not_applicable".equals(rPre)) { terminal = "not_applicable"; reason = "codec_not_ldac_or_lhdc"; }
                 else { terminal = "already_active"; reason = "no_write_needed"; }
             }
-            else { terminal = drifts > 0 ? "reapplied" : prof == 0 ? "applied" : "applied_lower"; }
+            else { terminal = drifts > 0 ? "reapplied" : prof == 0 ? "applied" : "applied_lower"; activatedInPlayback = lastWriteInPlayback; }
             setAxisVerdicts(p, q, r);
+            if (kept(terminal) && maybeRearm(exit, dev, cfg, p, sel)) return;
             publish(exit, terminal, reason, 0);
             return;
         }
@@ -640,7 +781,7 @@ public final class BtCodec {
             publish(exit, terminal, reason, 6);
             return;
         }
-        writes++; profWrites++; tried.set(prof);
+        writes++; profWrites++; tried.set(prof); lastWriteInPlayback = playbackActive; verifyArmed = false;
         sentQ = p.q; sentR = p.r; awaiting = true; sentAt = SystemClock.uptimeMillis();
         publish(exit, "sent", "awaiting_readback", -1);
         handler.postDelayed(() -> readback(exit, myAttempt, mySeq), READBACK_MS);
@@ -653,9 +794,77 @@ public final class BtCodec {
         /* Gone, or another codec by now: that is a new context, not a verdict on this write. */
         if (after == null || ctxKey == null || !ctxKey.startsWith(num(after, "getCodecType") + "|")) { evaluate(exit); return; }
         readQ = num(after, "getCodecSpecific1"); readR = num(after, "getSampleRate");
-        if (readQ == sentQ && readR == sentR) { evaluate(exit); return; }
+        if (readQ == sentQ && readR == sentR) { evaluate(exit); if (!exit) plan(false); return; }
         publish(exit, "pending", "readback_mismatch", -1);
-        handler.postDelayed(() -> { if (myAttempt == attempt && !awaiting) evaluate(exit); }, RETRY_MS);
+        handler.postDelayed(() -> { if (myAttempt == attempt && !awaiting) { evaluate(exit); if (!exit) plan(false); } }, RETRY_MS);
+    }
+
+    /* ---- activation rearm (V66 test31) ----
+     * Field 30.11, LHDC V5 192 kHz: a watcher whose link already READ 192 kHz wrote nothing
+     * (already_active - "Maximum" did nothing), and a 192 kHz write made at connection time, before
+     * any playback, was not what the player's chain showed later. A 96 kHz and then a 192 kHz write
+     * while music played gave the chain "48 -> Android -> 48 -> 192" and LHDC V5 192. So: when
+     * playback starts on a link that reads the requested 192 kHz but has had no value-changing
+     * write during playback in this connection, one bounded rearm - 96 kHz (only when the headset
+     * offers it), then the requested pair - counted in the write budget, once per
+     * connection generation, never on every track. The final A2DP rate is not readable here
+     * (final_a2dp_rate=not_exposed); a rearm is reported as final_a2dp_unverified. */
+    static boolean maybeRearm(boolean exit, Object dev, Object cfg, Profile p, long sel) {
+        if (exit || !playbackActive || activatedInPlayback || rearmCount > 0 || p.r != 0x20) return false;
+        if (!(wantRate == 0x20 || (wantRate == R_MAX && prof == 0))) return false;
+        if ("conflict".equals(terminal)) return false;
+        if (writes + 2 > MAX_WRITES) { rearmState = "skipped_write_budget"; return false; }
+        if (sel < 0 || (sel & 0x8) == 0) { rearmState = "not_possible_96_not_exposed"; return false; }
+        final long inter = 0x8;                                         /* 96 kHz, the field's working step */
+        rearmCount++; rearmState = "pending"; rearmBusy = true;
+        sendRearm(exit, dev, cfg, p, inter, 1);
+        return true;
+    }
+
+    private static void sendRearm(final boolean exit, final Object dev, Object cfg, final Profile p, final long inter, final int stage) {
+        final int myAttempt = attempt, mySeq = ++writeSeq;
+        final long r = stage == 1 ? inter : p.r;
+        try {
+            Object next = build(cfg, p.q, (int) r);
+            a2dp.getClass().getMethod("setCodecConfigPreference", BluetoothDevice.class, next.getClass()).invoke(a2dp, dev, next);
+        } catch (Throwable t) {
+            rearmBusy = false; rearmState = "failed:" + (t instanceof NoSuchMethodException ? "api_not_exposed" : "refused");
+            evaluate(exit); plan(false);
+            return;
+        }
+        writes++; lastWriteInPlayback = playbackActive;
+        sentQ = p.q; sentR = r; sentAt = SystemClock.uptimeMillis();
+        publish(exit, "rearm", stage == 1 ? "intermediate_sent" : "requested_sent", -1);
+        handler.postDelayed(() -> rearmReadback(exit, myAttempt, mySeq, p, inter, stage), READBACK_MS);
+    }
+
+    private static void rearmReadback(boolean exit, int myAttempt, int mySeq, Profile p, long inter, int stage) {
+        if (myAttempt != attempt || mySeq != writeSeq) { stale++; return; }       /* another link or write since */
+        Object after = ctxDev == null ? null : codecConfig(ctxDev);
+        if (after == null || ctxKey == null || !ctxKey.startsWith(num(after, "getCodecType") + "|")) {
+            rearmBusy = false; rearmState = "failed:context_changed"; evaluate(exit); plan(false); return;
+        }
+        readQ = num(after, "getCodecSpecific1"); readR = num(after, "getSampleRate");
+        if (stage == 1) {
+            rearmState = readR == inter ? "intermediate_applied" : "failed:intermediate_not_kept";
+            if (readQ == p.q && readR == p.r) { rearmBusy = false; evaluate(exit); plan(false); return; }   /* nothing moved */
+            if (writes < MAX_WRITES) { sendRearm(exit, ctxDev, after, p, inter, 2); return; }
+            rearmBusy = false; evaluate(exit); plan(false); return;
+        }
+        rearmBusy = false;
+        if (readQ == p.q && readR == p.r) {
+            if ("intermediate_applied".equals(rearmState)) rearmState = "success";
+            else rearmState = "requested_restored";
+            activatedInPlayback = true;
+            terminal = "applied"; reason = "activated_during_playback"; checks = 0; verifyArmed = false;
+            setAxisVerdicts(p, readQ, readR);
+            publish(exit, terminal, reason, 0);
+        } else {
+            rearmState = "failed:requested_not_restored";
+            terminal = null; reason = "rearm_not_restored";
+            evaluate(exit);
+        }
+        plan(false);
     }
 
     /* V66 test30r: the quality+rate pairs of this attempt, as facts: requested, the best candidate,
@@ -754,9 +963,60 @@ public final class BtCodec {
             + "\nwrites=" + writes + "\ndrifts=" + drifts + "\nstale_readbacks=" + stale
             + (prevOutcome.isEmpty() ? "" : "\nprev_outcome=" + prevOutcome)
             + "\nquality=" + readQ + "\nrate=" + rateText(readR)
-            + "\nuptime_s=" + (SystemClock.uptimeMillis() / 1000);
+            + "\nuptime_s=" + (SystemClock.uptimeMillis() / 1000)
+            + diagFields();
         if (exit && rc >= 0) { finish("result=" + st + "\n" + body, rc); return; }
+        lastSt = st; lastWhy = why;
         state(st, body);
+        ledger(st);
+    }
+
+    /* Additive, sanitized: counters, enums and monotonic seconds only - no device name or address,
+     * no package, no track. Uptime values are seconds (as uptime_s). */
+    private static String diagFields() {
+        String scope = activatedInPlayback ? "final_a2dp_unverified" : "nominal_bluetooth_codec_pair";
+        return "\nevent_registration=" + (registered ? (events ? "registered" : "failed") : "not_registered")
+            + "\naudio_device_callback=" + (devCb ? "registered" : "not_registered")
+            + "\nplayback_callback=" + (pbCb ? "available" : "not_exposed")
+            + "\nplayback_active=" + (playbackActive ? 1 : 0)
+            + "\nevents_connection_count=" + evConn + "\nevents_active_device_count=" + evActive
+            + "\nevents_codec_count=" + evCodec + "\nevents_adapter_count=" + evAdapter
+            + "\nevents_audio_device_count=" + evDevice + "\nevents_playback_count=" + evPlayback
+            + "\nlast_event_action=" + lastEventAction + "\nlast_event_uptime=" + lastEventUptime
+            + "\nlast_eval_trigger=" + lastEvalTrigger + "\nlast_eval_uptime=" + lastEvalUptime
+            + "\nfallback_count=" + fallbackCount + "\nfallback=" + (fallbackCount >= FALLBACK_MAX ? "exhausted" : "available")
+            + "\nfollowups_remaining=" + followups
+            + "\nschedule_mode=" + scheduleMode() + "\nnext_callback_reason=" + (tickPending || awaiting || rearmBusy ? nextReason : "none")
+            + "\nrecurring_tick_scheduled=no"
+            + "\nresult_scope=" + (terminal != null && kept(terminal) ? scope : "none")
+            + "\nnominal_codec_rate=" + rateText(readR)
+            + "\nfinal_a2dp_rate=not_exposed\nfinal_a2dp_evidence=not_exposed"
+            + "\nsame_value_apply=skipped"
+            + "\nactivated_during_playback=" + (activatedInPlayback ? 1 : 0)
+            + "\nrearm_state=" + rearmState + "\nrearm_count=" + rearmCount;
+    }
+
+    /* The last 8 outcomes survive a watcher restart (a new max / 96 / 192 choice restarts it), so a
+     * final green state no longer hides why the previous choice did nothing. One line per change. */
+    private static void ledger(String st) {
+        if (stateFile == null || !"watch".equals(mode)) return;
+        if (!"rearm".equals(st) && (terminal == null || "sent".equals(st) || "pending".equals(st))) return;
+        String key = attempt + "|" + st + "|" + terminal + "|" + rearmState + "|" + writes;
+        if (key.equals(ledgerKey)) return;
+        ledgerKey = key;
+        String line = "u=" + (SystemClock.uptimeMillis() / 1000) + " t=" + lastEvalTrigger + " req=" + wantText() + "@" + rReq
+            + " out=" + (terminal == null ? st : terminal) + " sent=" + (sentQ < 0 ? "none" : sentQ + "@" + rateText(sentR))
+            + " read=" + readQ + "@" + rateText(readR) + " w=" + writes + " rearm=" + rearmState + " pb=" + (playbackActive ? 1 : 0);
+        java.io.File f = new java.io.File(stateFile + ".ledger");
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        try { if (f.exists()) lines.addAll(java.nio.file.Files.readAllLines(f.toPath())); } catch (Throwable ignored) { }
+        lines.add(line);
+        while (lines.size() > 8) lines.remove(0);
+        java.io.File tmp = new java.io.File(stateFile + ".ledger.tmp");
+        try (FileOutputStream o = new FileOutputStream(tmp)) {
+            o.write((String.join("\n", lines) + "\n").getBytes("UTF-8"));
+        } catch (Throwable t) { tmp.delete(); return; }
+        if (!tmp.renameTo(f)) tmp.delete();
     }
 
     private static Object build(Object cfg, long cs1, int rate) throws Exception {

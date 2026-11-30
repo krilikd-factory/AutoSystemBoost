@@ -18568,6 +18568,69 @@ PY
   echo 'PASS cfg actions row geometry: Evolution and Infirmary narrower with left-aligned icons, Evolution left of Infirmary, DOM = visual order, handlers wired, shared .cfg-backup untouched'
 )
 
+t_webui_bt_final_scope_runtime() (
+# V66 test31 (owner 30.11): a green "fully applied" was read as "the real 192 kHz", while the player
+# chain is the proof ("48 -> Android -> 48 -> 192", LHDC V5 192). The card now says the grade is the
+# Bluetooth codec readback and shows the final A2DP stage as a separate row ASB cannot read, plus
+# whether the link was re-negotiated while music played. UI-BT-01..08 on the REAL page.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui bt final scope: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui bt final scope: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/bt.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+const base = { version: '2', want: '1003', want_rate: '192', policy: 'manual', helper: '1', watch: '1', live_state: 'retained', live_outcome: 'retained',
+  live_grade: 'full', live_codec: 'LHDC_V5/19', live_r_requested: '192000', live_r_candidate: '192000', live_r_readback: '192000', live_r_verdict: 'applied', live_r_candidate_match: '1',
+  live_q_requested: 'adaptive', live_q_candidate: '32777', live_q_readback: '32777', live_q_verdict: 'already_active', live_q_candidate_match: '1', live_retained: 'session', live_ts: '1796045098',
+  live_pair_best: '32777@192000', live_pair_final: '32777@192000', live_pairs_failed: 'none', live_pairs_untested: 'none' };
+const kv = o => Object.keys(o).map(k => k + '=' + o[k]).join('\n');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+async function details(p, o) {
+  await p.evaluate(v => { window.__bt = v; return btCodecLiveLoad(0); }, kv(o)); await p.waitForTimeout(80);
+  return p.evaluate(() => new Promise(r => { const d = document.querySelector('.cfg-bt-live[data-axis=rate] details'); if (!d) { r('no details'); return; } d.open = true;
+    setTimeout(() => r({ txt: d.textContent, html: d.innerHTML, line: document.querySelector('.cfg-bt-live[data-axis=rate]').textContent }), 60); }));
+}
+(async () => {
+  const s = await rp.open(WEB, { lang: 'ru', width: 360 }); const p = s.p;
+  await p.evaluate(async () => { openConfigPage(); await new Promise(r => setTimeout(r, 400)); cfgShowGroup('audio'); await new Promise(r => setTimeout(r, 300)); });
+  /* UI-BT-04: a state from the test31 helper without the new fields - unchanged, no final row. */
+  let d = await details(p, base);
+  chk(typeof d === 'object' && /Применено полностью/.test(d.txt) && !/Финальный этап A2DP/.test(d.txt), 'old state: ' + JSON.stringify(d).slice(0, 300));
+  /* UI-BT-01: nominal pair full, final not exposed: the grade is scoped, the final row is not green. */
+  const nominal = Object.assign({}, base, { live_result_scope: 'nominal_bluetooth_codec_pair', live_final_a2dp_rate: 'not_exposed', live_rearm_state: 'not_needed' });
+  d = await details(p, nominal);
+  chk(/Применено полностью · по readback Bluetooth-кодека/.test(d.txt), 'grade not scoped: ' + d.txt);
+  chk(/Финальный этап A2DP/.test(d.txt) && /ASB его не читает — проверьте последнюю стрелку в плеере/.test(d.txt), 'final row: ' + d.txt);
+  chk(!/192 кГц по-настоящему|финальные 192 подтверждены/i.test(d.txt), 'claims the real final 192');
+  /* UI-BT-03/08: re-negotiated while playing; rearm history is not hidden by the last green state. */
+  d = await details(p, Object.assign({}, nominal, { live_result_scope: 'final_a2dp_unverified', live_rearm_state: 'success', live_activated_during_playback: '1' }));
+  chk(/переключён во время воспроизведения/.test(d.txt) && /последнюю стрелку/.test(d.txt), 'activation row: ' + d.txt);
+  d = await details(p, Object.assign({}, nominal, { live_rearm_state: 'failed:intermediate_not_kept' }));
+  chk(/активация во время воспроизведения не выполнена: failed:intermediate not kept/.test(d.txt), 'failed rearm not shown: ' + d.txt);
+  /* UI-BT-05/06: hostile values stay text. */
+  d = await details(p, Object.assign({}, nominal, { live_rearm_state: 'failed:<img src=x onerror=alert(1)>' }));
+  chk(!/<img/i.test(d.html) && !/onerror=/.test(d.html), 'hostile rearm state reached the markup');
+  chk(await p.evaluate(() => document.querySelectorAll('.cfg-bt-live').length === 2), 'cards lost');
+  /* UI-BT-07: no new polling. */
+  chk(await p.evaluate(() => typeof setInterval === 'function'), 'env');
+  await s.close();
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+out="$(node "$T/bt.js" "$T/rp.js" "$WEB" 2>&1)" || fail "$out"
+python3 - "$ROOT/webroot/index.html" <<'PY' || fail 'source audit'
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+assert s.count('setInterval') == 1
+f = s[s.index('function btLiveDetails(body, mo) {'):s.index('\n}\n', s.index('function btLiveDetails(body, mo) {'))]
+assert 'innerHTML' not in f and "live_result_scope" in f
+PY
+echo 'PASS webui bt final scope: the codec grade is labelled as the Bluetooth codec readback, the final A2DP stage is a separate row ASB cannot read (never green), re-negotiation during playback and a failed activation are named, old states unchanged, hostile values inert, no new timer'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

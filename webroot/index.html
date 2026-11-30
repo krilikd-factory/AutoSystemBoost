@@ -16547,7 +16547,18 @@ function btLiveDetails(body, mo) {
     const q0 = m.live_q_candidate_match === '0', r0 = m.live_r_candidate_match === '0';
     gtxt += ' · ' + (q0 && !r0 ? T('bt_d_by_quality', 'because of the quality') : r0 && !q0 ? T('bt_d_by_rate', 'because of the sample rate') : T('bt_d_by_both', 'on both axes'));
   }
+  /* V66 test31: the grade is about the Bluetooth codec readback. The final A2DP stage a player shows
+   * ("48 -> Android -> 48 -> 192") is a separate fact ASB cannot read; it is never shown green here. */
+  if (m.live_result_scope) gtxt += ' \u00b7 ' + T('bt_d_scope_nominal', 'Bluetooth codec readback');
   rows.push([T('bt_d_overall', 'Overall result'), gtxt, gr[2] === 'bad']);
+  if (m.live_result_scope) {
+    const rs = String(m.live_rearm_state || '');
+    let ftxt = m.live_result_scope === 'final_a2dp_unverified'
+      ? T('bt_d_final_act', 're-negotiated while music played; ASB cannot read the final stage - check the last arrow in the player')
+      : T('bt_d_final_ne', 'not readable by ASB - check the last arrow in the player');
+    if (/^failed/.test(rs) || rs === 'not_possible_96_not_exposed') ftxt += ' \u00b7 ' + T('bt_d_rearm_fail', 'activation during playback not done: %s').replace('%s', rs.replace(/[^a-z0-9_:]/g, '').replace(/_/g, ' '));
+    rows.push([T('bt_d_final', 'Final A2DP stage'), ftxt, /^failed/.test(rs)]);
+  }
   /* The pairs (quality + rate go to the stack as one config): what was asked, the best candidate,
    * what did not hold, what a fallback left untried. Machine values become names here. */
   const pairName = function (v) {
