@@ -5,6 +5,32 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test31 - the manager's ZYGISK_ENABLED is not Magisk, a header that reads at start, LTPO order restored
+
+Input: the owner's V66-test30 reports of 30.11 (intake 35cd458c): YukiZygisk-Standalone (m219/m221/m222) and
+BreZygisk (m225) beside the YukiSU payload read `multiple_enabled_providers` with `enabled_count=1`
+while the companion was healthy (`invalid=0`, accepted credentials, policy ACK).
+
+- **Provider registry:** with one enabled module that verdict needs the Magisk built-in flag, and on
+  `yukisu_lkm` no magisk binary or directory exists, so only `ZYGISK_ENABLED=1` could set it.
+  YukiZygisk publishes that variable into the KernelSU manager's process (its core.cpp and README),
+  and everything the WebUI starts inherits it. The variable now names Magisk's Zygisk only on a
+  `magisk` or `unknown` root stack. Standalone YukiZygisk + payload is one provider again;
+  BreZygisk + payload stays a conflict, now for its honest reason; two modules stay a conflict.
+- **Header:** `zygiskHeaderInit` ends with the existing one-shot `zygiskHeaderRefreshLazy()`; the
+  badge no longer waits for the Zygisk or report page. Single flight and sequence check unchanged;
+  no timer.
+- **LTPO:** `_active()` is back to the order before a18a243d (Settings peak write, then the
+  SurfaceFlinger force with ltpo_peak_force=1). With ltpo_peak_force=0 neither order calls it.
+- **LDAC/LHDC after a reboot:** the field timeline shows the boot watcher applying abr@192000 by
+  itself, up to one 300 s uptime check after the headset appears, because broadcasts never reach
+  the app_process helper. The cadence is unchanged; the card now says when the helper last looked
+  instead of a flat "no device". Why broadcasts are not delivered is not established.
+- **WebUI:** Evolution Engine and Infirmary about 5.5 % narrower with left-aligned icons.
+- **Tests:** `t_zygisk_provider_manager_env_runtime`, `t_zygisk_header_startup_runtime`,
+  `t_bt_codec_boot_launcher_runtime`, `t_cfg_actions_row_geometry_runtime`; the LTPO order test
+  pins Settings before SurfaceFlinger.
+
 ## V66-test30 (group) - YukiSU + YukiZygisk: one provider, an authenticated companion, one link verdict
 
 Input: the owner's V66-test30 asbdiag/device/Zygisk exports (YukiSU LKM, YukiZygisk, NoMount):
