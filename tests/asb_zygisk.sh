@@ -1463,7 +1463,7 @@ function cfgRenderRow(list,it){const cur=_cfgVals[it.key]===undefined?it.def:_cf
 function deviceSnapshotCard(title,value,detail,tone){const e=mk('div');e.textContent=title+' '+value+' '+detail+' '+tone;return e;} function deviceSizeKb(v){return v+' KiB';}
 let commands=[],refreshes=0,toastText=''; async function asbPaintYield(){paintYields++;} async function run(c){commands.push(c);return {errno:0,stdout:''};} function runOk(r){return r.errno===0;} function runText(r){return r.stdout||'';} function toast(t){toastText=t;} function asbDeviceInfoLoad(){refreshes++;}
 JS
-    sed -n '/^const TECH_ICON_PATHS = {/,/^};/p; /^function parseDeviceInfo(/,/^}/p; /^function devicePressureScale(/,/^}/p; /^function deviceZygiskLinkState(/,/^}/p; /^function deviceZygiskLinkVerdict(/,/^}/p; /^function deviceZygiskLink(/,/^}/p; /^let _zygiskHeaderSeq/p; /^let _zygiskHeaderAt/p; /^const ZYGISK_HEADER_TTL_MS/p; /^const _ASB_PART/p; /^const _asbBatchCache = /p; /^const _asbBatchPerf = /p; /^function runBatchCmd(/,/^}/p; /^function runBatchSplit(/,/^}/p; /^async function runBatch(/,/^}/p; /^let _zygiskLoadSeq/p; /^const ZYGISK_MODES = \[/,/^\];/p; /^function zygiskModeOf(/,/^}/p; /^function zygiskModeLabel(/,/^}/p; /^function zygiskAutoCard(/,/^}/p; /^const ZYGISK_CONTROL_KEYS =/p; /^const ZYGISK_FEATURE_KEYS =/p; /^let _zygiskControlBusy/p; /^let _zygiskControlsExpanded/p; /^function zygiskControlsCard(/,/^}/p; /^async function zygiskControlSet(/,/^}/p; /^function zygiskOpenSettings(/,/^}/p; /^function zygiskOffCard(/,/^}/p; /^async function zygiskAutoSet(/,/^}/p; /^async function zygiskGuardPackage(/,/^}/p; /^function zygiskModeCard(/,/^}/p; /^async function zygiskModeSet(/,/^}/p; /^function zygiskHeaderPaint(/,/^}/p; /^function zygiskHeaderWordmark(/,/^}/p; /^const ZYGISK_HEADER_CACHE_KEY/p; /^const ZYGISK_HEADER_CACHE_MAX_MS/p; /^function zygiskHeaderCacheSave(/,/^}/p; /^function zygiskHeaderCacheLoad(/,/^}/p; /^function zygiskHeaderInit(/,/^}/p; /^function zygiskHeaderPublish(/,/^}/p; /^async function zygiskHeaderRefresh(/,/^}/p; /^function cfgConsoleGroupPanel(/,/^}/p; /^function cfgRenderZygiskCard(/,/^}/p; /^function deviceZygiskOverview(/,/^}/p; /^function deviceZygiskEditor(/,/^}/p' "$ROOT/webroot/index.html"
+    sed -n '/^const TECH_ICON_PATHS = {/,/^};/p; /^function parseDeviceInfo(/,/^}/p; /^function devicePressureScale(/,/^}/p; /^function deviceZygiskLinkState(/,/^}/p; /^function deviceZygiskLinkVerdict(/,/^}/p; /^function deviceZygiskLink(/,/^}/p; /^let _zygiskHeaderSeq/p; /^let _zygiskHeaderAt/p; /^const ZYGISK_HEADER_TTL_MS/p; /^const _ASB_PART/p; /^const _asbBatchCache = /p; /^const _asbBatchPerf = /p; /^function runBatchCmd(/,/^}/p; /^function runBatchSplit(/,/^}/p; /^async function runBatch(/,/^}/p; /^let _zygiskLoadSeq/p; /^const ZYGISK_MODES = \[/,/^\];/p; /^function zygiskModeOf(/,/^}/p; /^function zygiskModeLabel(/,/^}/p; /^function zygiskAutoCard(/,/^}/p; /^const ZYGISK_CONTROL_KEYS =/p; /^const ZYGISK_FEATURE_KEYS =/p; /^let _zygiskControlBusy/p; /^let _zygiskControlsExpanded/p; /^function zygiskControlsCard(/,/^}/p; /^async function zygiskControlSet(/,/^}/p; /^function zygiskOpenSettings(/,/^}/p; /^function zygiskOffCard(/,/^}/p; /^async function zygiskAutoSet(/,/^}/p; /^async function zygiskGuardPackage(/,/^}/p; /^function zygiskModeCard(/,/^}/p; /^async function zygiskModeSet(/,/^}/p; /^function zygiskHeaderPaint(/,/^}/p; /^function zygiskHeaderWordmark(/,/^}/p; /^const ZYGISK_HEADER_CACHE_KEY/p; /^const ZYGISK_HEADER_CACHE_MAX_MS/p; /^function zygiskHeaderCacheSave(/,/^}/p; /^function zygiskHeaderCacheLoad(/,/^}/p; /^function zygiskHeaderInit(/,/^}/p; /^function zygiskHeaderPublish(/,/^}/p; /^async function zygiskHeaderRefresh(/,/^}/p; /^function zygiskHeaderRefreshLazy(/,/^}/p; /^function asbAfterNavAnim(/,/^}/p; /^var _asbNavAnimUntil = 0, _asbNavAnimTimer = 0;$/p; /^function cfgConsoleGroupPanel(/,/^}/p; /^function cfgRenderZygiskCard(/,/^}/p; /^function deviceZygiskOverview(/,/^}/p; /^function deviceZygiskEditor(/,/^}/p' "$ROOT/webroot/index.html"
     cat <<'JS'
 let bad=0;const chk=(c,m)=>{if(!c){console.log('FAIL '+m);bad++;}};
 function find(n,c){if(n.className&&n.className.split(/\s+/).includes(c))return n;for(const x of n.children||[]){const r=find(x,c);if(r)return r;}return null;}
@@ -2736,6 +2736,154 @@ JS
   printf '%s\n' "$zy" | grep -q $'coverage=latest_only' && printf '%s\n' "$zy" | grep -q $'events_dropped_invalid_delta=unknown' || fail 'D-06 single snapshot'
   grep -q "events_dropped_invalid: (/^\\\\d{1,15}\$/.test(z.events_dropped_invalid_latest" "$ROOT/webroot/index.html" || fail 'D-06 capture page does not pass refusals to the shared verdict'
   echo 'PASS unified verdict: U-01 field snapshot (277 refused, nothing accepted) reads rejected in collector, module card, WebUI, Actions, asbdiag and Passport; U-02 state file alone never connected; U-03/U-04 connected/confirmed kept; U-05 refusals visible, degraded when refusals >= accepted; U-06 quiet/stale; U-07 off/safe/idle/unknown; U-09 malformed/hostile rows inert; U-10 13 locales, textContent, no new timer; D-01 FAIL=0 qualified + ZYGISK_FAIL; D-02 off/idle no FAIL; D-03 provider conflict FAIL + no_mutation; D-04 registry vs daemon wording; D-05 no property writer; D-06 digest reset/bounded reasons'
+)
+
+t_zygisk_provider_manager_env_runtime() (
+  # Field 30.11 (V66-test30, source 88abac33): YukiSU LKM + staged payload + ONE enabled module
+  # (YukiZygisk in m219/m221/m222, BreZygisk in m225) read enabled_count=1 but
+  # multiple_enabled_providers. With one enabled module that verdict needs _mb=1, and with
+  # root_stack=yukisu_lkm no magisk binary or directory exists, so only ZYGISK_ENABLED=1 can set
+  # it: YukiZygisk publishes that variable into the KernelSU manager's process, and the WebUI's
+  # children inherit it. The earlier fixtures ran with ZYGISK_ENABLED unset and never saw it.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk provider manager env: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  M="$T/modules"; A="$M/AutoSystemBoost"; R="$ROOT/runtime/asb_zygisk_providers.sh"
+  mkdir -p "$A/zygisk" "$T/adb"; : > "$A/zygisk/arm64-v8a.so"
+  reg() { env -u KSU -u APATCH ZYGISK_ENABLED="${ZE:-1}" PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" sh "$R" show; }
+  park() { env -u KSU -u APATCH ZYGISK_ENABLED="${ZE:-1}" PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" ASB_ZP_SEEN="$T/seen" ASB_ZP_REGISTRY="$R" sh "$ROOT/runtime/asb_zygisk_park.sh" "$@"; }
+  kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+  want() { for w in $2; do printf '%s\n' "$3" | grep -qx "$w" || fail "$1 missing $w: $(printf '%s' "$3" | grep -v '^provider|' | tr '\n' ' ')"; done; }
+  reset() { find "$M" -mindepth 1 -maxdepth 1 ! -name AutoSystemBoost -exec rm -rf {} +; rm -rf "$T/adb"; mkdir -p "$T/adb"; }
+  prov() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=1\n' "$2" "$3" > "$M/$1/module.prop"; }
+  payload() { mkdir -p "$T/adb/ksu/lib/yukizygisk"; : > "$T/adb/ksu/lib/yukizygisk/libzygisk64.so"; }
+  snap() { (cd "$T" && find . -print | LC_ALL=C sort) | sha256sum; }
+  # ZP-02/ZP-03 m219-like: exact standalone YukiZygisk + payload on yukisu_lkm, manager env set.
+  reset; payload; prov yukizygisk yukizygisk YukiZygisk; o="$(reg)"
+  want ZP-02 'root_stack=yukisu_lkm enabled_providers=1 provider_kind=yukizygisk coexistence_class=standalone_with_builtin_payload conflict_reason=none parking_decision=allow_unpark' "$o"
+  ZE= o0="$(ZE=0 reg)"; [ "$(kv "$o0" coexistence_class)" = standalone_with_builtin_payload ] || fail "ZP-02 without the variable: $o0"
+  # ZP-05 m225-like: BreZygisk beside the payload stays a conflict, but for the honest reason.
+  reset; payload; prov rezygisk rezygisk BreZygisk; o="$(reg)"
+  want ZP-05 'provider_kind=ambiguous coexistence_class=conflict parking_decision=no_mutation conflict_reason=provider_beside_builtin_payload_unproven enabled_providers=1' "$o"
+  b="$(snap)"; park boot >/dev/null; park unpark >/dev/null; [ "$(snap)" = "$b" ] || fail 'ZP-05 parking changed files'
+  # ZP-01/ZP-12 m213/m228-like: payload only, manager env set -> built-in, not Magisk.
+  reset; payload; o="$(reg)"
+  want ZP-01 'provider_family=yukisu_builtin coexistence_class=builtin_only parking_decision=no_mutation enabled_providers=0' "$o"
+  # ZP-04 two enabled modules stay a conflict with or without the variable.
+  reset; payload; prov yukizygisk yukizygisk YukiZygisk; prov rezygisk rezygisk ReZygisk
+  for ze in 1 0; do o="$(ZE=$ze reg)"; want "ZP-04/$ze" 'conflict_reason=multiple_enabled_providers parking_decision=no_mutation coexistence_class=conflict' "$o"; done
+  # Plain KernelSU / APatch: the variable alone is not Magisk either.
+  reset; mkdir -p "$T/adb/ksu"; prov zygisksu zygisksu 'Zygisk Next'; o="$(reg)"
+  want ZP-03-ksu 'root_stack=kernelsu provider_kind=zygisk_next parking_decision=allow_unpark' "$o"
+  reset; mkdir -p "$T/adb/ap"; o="$(reg)"; [ "$(kv "$o" provider_kind)" != magisk_builtin ] || fail "ZP-03 apatch: $o"
+  # Magisk keeps its meaning: its own variable still names Magisk's built-in Zygisk ...
+  reset; mkdir -p "$T/adb/magisk"; o="$(reg)"
+  want ZP-03-magisk 'root_stack=magisk provider_kind=magisk_builtin parking_decision=allow_unpark' "$o"
+  # ... and a Zygisk module beside Magisk's own Zygisk is still two providers.
+  prov zygisksu zygisksu 'Zygisk Next'; o="$(reg)"; want ZP-03-magisk2 'conflict_reason=multiple_enabled_providers parking_decision=no_mutation' "$o"
+  # Before the root stack is known (no root directory at all), the variable keeps its old reading.
+  reset; o="$(reg)"; want ZP-03-unknown 'root_stack=unknown provider_kind=magisk_builtin' "$o"
+  # ZP-11 ambiguous root (two root directories): never the Magisk built-in from the variable.
+  reset; mkdir -p "$T/adb/ksu" "$T/adb/magisk"; o="$(reg)"; [ "$(kv "$o" root_stack)" = ambiguous ] && [ "$(kv "$o" provider_kind)" != magisk_builtin ] || fail "ZP-11: $o"
+  grep -q '_zp_magisk_builtin "$ROOT_STACK"' "$R" || fail 'the detector does not see the root stack'
+  echo 'PASS zygisk provider manager env: ZYGISK_ENABLED=1 from the YukiZygisk-specialized manager no longer reads as Magisk built-in on yukisu_lkm/kernelsu/apatch/ambiguous (m219: standalone + payload = one provider; m225: BreZygisk + payload = conflict for the honest reason); two modules stay a conflict; Magisk and unknown keep the old meaning; parking unchanged where no_mutation'
+)
+
+t_zygisk_header_startup_runtime() (
+  # Field 30.11: the shared ZYGISK header badge stayed grey (unknown) until the Zygisk or report
+  # page was opened - zygiskHeaderInit painted the cache/unknown and nothing read live evidence.
+  # ZH-01..ZH-08: one coalesced read after the first paint through the existing lazy/refresh
+  # path, single flight, newest sequence wins, a failed read is not a fresh verdict, no timer.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk header startup: $*" >&2; exit 1; }
+  command -v node >/dev/null 2>&1 || { echo 'SKIP zygisk header startup: no node'; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  H="$ROOT/webroot/index.html"
+  {
+    cat <<'JS'
+const window=globalThis; const MD='/m'; let _asbModuleDescSynced=true;
+function T(k,d){return d;} function deviceFill(k,d,v){let t=d;Object.keys(v||{}).forEach(function(x){t=t.split('{'+x+'}').join(String(v[x]));});return t;}
+function deviceVal(d,s,k){return d&&d.sections&&d.sections[s]&&d.sections[s][k]!=null?String(d.sections[s][k]):'—';}
+function shQuote(s){return "'"+s+"'";} function runText(r){return r.stdout||'';} function _el(){return null;} function openZygiskPage(){} function run(){return Promise.resolve({errno:0});}
+const store={}; const localStorage={getItem(k){return k in store?store[k]:null;},setItem(k,v){store[k]=String(v);}};
+let now=1e6; Date.now=()=>now; const performance={now:()=>now};
+let timers=[]; globalThis.setTimeout=function(fn,ms){timers.push({fn,at:now+(ms||0)});return timers.length;}; globalThis.setInterval=function(){throw new Error('setInterval used');};
+async function flush(){for(let i=0;i<20;i++){const due=timers.filter(t=>t.at<=now+100000);timers=timers.filter(t=>t.at>now+100000);if(!due.length)break;for(const t of due)t.fn();await new Promise(r=>setImmediate(r));}}
+let requests=[]; function asbRunDetached(tag,cmd){let res;const p=new Promise(r=>res=r);requests.push({tag,cmd,res});return p;}
+function mk(tag){const e={tagName:tag,className:'',children:[],attrs:{},setAttribute(k,v){e.attrs[k]=String(v);},getAttribute(k){return e.attrs[k];},appendChild(c){e.children.push(c);return c;},querySelector(sel){return find(e,sel.slice(1));}};Object.defineProperty(e,'innerHTML',{set(v){e._h=v;}});Object.defineProperty(e,'textContent',{get(){return e._t||'';},set(v){e._t=String(v);}});return e;}
+function find(n,c){if(n.className&&n.className.split(/\s+/).includes(c))return n;for(const x of n.children||[]){const r=find(x,c);if(r)return r;}return null;}
+const hosts=[mk('div'),mk('div'),mk('div')];
+const document={hidden:false,createElement:mk,querySelectorAll(sel){if(sel==='.hdr-info')return hosts;if(sel==='.zygisk-header-link')return hosts.map(h=>find(h,'zygisk-header-link')).filter(Boolean);return [];}};
+JS
+    sed -n '/^function parseDeviceInfo(/,/^}/p; /^function deviceIsLimitedValue(/,/^}/p; /^function deviceZygiskLinkState(/,/^}/p; /^function deviceZygiskLinkVerdict(/,/^}/p; /^let _zygiskHeaderSeq/p; /^let _zygiskHeaderAt/p; /^const ZYGISK_HEADER_TTL_MS/p; /^function zygiskHeaderRefreshLazy(/,/^}/p; /^function zygiskHeaderPaint(/,/^}/p; /^function zygiskHeaderWordmark(/,/^}/p; /^const ZYGISK_HEADER_CACHE_KEY/p; /^const ZYGISK_HEADER_CACHE_MAX_MS/p; /^function zygiskHeaderCacheSave(/,/^}/p; /^function zygiskHeaderCacheLoad(/,/^}/p; /^function zygiskHeaderInit(/,/^}/p; /^function zygiskHeaderPublish(/,/^}/p; /^async function zygiskHeaderRefresh(/,/^}/p; /^function asbAfterNavAnim(/,/^}/p; /^var _asbNavAnimUntil = 0, _asbNavAnimTimer = 0;$/p' "$H"
+    cat <<'JS'
+const zrows=o=>Object.keys(o).map(k=>'D\tzygisk_observer\t'+k+'\t'+o[k]).join('\n');
+const base={enabled:'1',safe_mode:'off',state_freshness:'current',loaded_processes:'0',events_total:'0',spawn_events:'0',policy_seen_generation:'0',policy_generation:'7',enabled_packages:'3',launch_hints:'0',spawn_ledger:'1',events_dropped_invalid:'0'};
+const CONNECTED=zrows(Object.assign({},base,{loaded_processes:'3',events_total:'29',spawn_events:'242',policy_seen_generation:'7',link_state:'connected'}));
+const REJECTED=zrows(Object.assign({},base,{events_dropped_invalid:'277',invalid_reasons:'peer_pid_mismatch=277',link_state:'rejected'}));
+const states=()=>hosts.map(h=>find(h,'zygisk-header-link').attrs['data-state']);
+const cls=()=>find(hosts[0],'zygisk-header-link').className;
+let bad=0; const chk=(c,m)=>{if(!c){console.log('FAIL '+m);bad++;}};
+(async function(){
+  const S=process.env.SCEN;
+  if(S==='main'){
+    zygiskHeaderInit();
+    chk(requests.length===0,'ZH-02 a request before the first paint');
+    chk(states().every(s=>s==='unknown'),'ZH-02 initial badge is not unknown: '+states());
+    await flush();
+    chk(requests.length===1,'ZH-01 no live read after init without visiting the Zygisk page: '+requests.length);
+    if(!requests.length){process.exit(1);}
+    zygiskHeaderInit(); zygiskHeaderRefreshLazy(); await flush();
+    chk(requests.length===1,'ZH-03 startup + repeated init + lazy made '+requests.length+' requests');
+    chk(requests[0].tag==='zyhdr' && /asb_zygisk\.sh' link-status/.test(requests[0].cmd),'ZH-01 not the existing link-status path: '+requests[0].cmd);
+    zygiskHeaderRefreshLazy(); zygiskHeaderInit(); await flush();
+    chk(requests.length===1,'ZH-03 navigation during the flight added a request');
+    requests[0].res({errno:0,stdout:CONNECTED}); await flush();
+    chk(states().every(s=>s==='connected'),'ZH-01 header not updated on the shared page: '+states());
+    chk(!/cached/.test(cls()),'ZH-01 a fresh read still drawn as cached');
+    now+=1000; zygiskHeaderRefreshLazy(); zygiskHeaderInit(); await flush();
+    chk(requests.length===1,'ZH-06 re-entry within the TTL made a new request');
+    /* ZH-04: a newer request (a settings change) wins over the late answer of an older one. */
+    now+=200000; const a=zygiskHeaderRefresh(); const b=zygiskHeaderRefresh(); await flush();
+    chk(requests.length===2,'ZH-04 the queued call ran in parallel: '+requests.length);
+    requests[1].res({errno:0,stdout:CONNECTED}); await a; await flush();
+    chk(requests.length===3,'ZH-04 queued refresh did not follow');
+    requests[2].res({errno:0,stdout:REJECTED}); await flush();
+    chk(states().every(s=>s==='rejected'),'ZH-04/FAIL newest evidence not shown or rejected shown as PASS: '+states());
+    chk(Object.keys(store).length===1,'cache not written once per key');
+  } else if(S==='error'){
+    store['asb_zygisk_header']=JSON.stringify({t:now-1000,x:CONNECTED});
+    zygiskHeaderInit();
+    chk(states().every(s=>s==='connected') && /zygisk-header-cached/.test(cls()),'cache paint is not marked cached: '+cls());
+    await flush(); chk(requests.length===1,'ZH-05 no startup read');
+    requests[0].res({errno:1,stdout:''}); await flush();
+    chk(/zygisk-header-cached/.test(cls()),'ZH-05 a failed read turned the cache into a fresh verdict');
+  } else if(S==='none'){
+    zygiskHeaderInit(); await flush(); requests[0].res({errno:0,stdout:''}); await flush();
+    chk(states().every(s=>s==='unknown'),'ZH-02 no evidence became '+states());
+  } else if(S==='hidden'){
+    document.hidden=true; zygiskHeaderInit(); await flush();
+    chk(requests.length===0,'a hidden WebView read in the background');
+  }
+  if(bad) process.exit(1);
+})();
+JS
+  } > "$T/h.js"
+  for s in main error none hidden; do SCEN=$s node "$T/h.js" || fail "scenario $s"; done
+  python3 - "$H" <<'PY' || fail 'ZH-07/08 source audit'
+import re, sys
+s = open(sys.argv[1], encoding='utf-8').read()
+init = s[s.index('function zygiskHeaderInit() {'):s.index('\n}\n', s.index('function zygiskHeaderInit() {'))]
+lazy = s[s.index('function zygiskHeaderRefreshLazy() {'):s.index('\n}\n', s.index('function zygiskHeaderRefreshLazy() {'))]
+assert init.count('zygiskHeaderRefreshLazy();') == 1 and 'setTimeout' not in init and 'setInterval' not in init
+assert lazy.count('zygiskHeaderRefresh();') == 1
+assert s.count('setInterval') == 1, 'new interval timer'
+paint = s[s.index('function zygiskHeaderPaint() {'):s.index('\n}\n', s.index('function zygiskHeaderPaint() {'))]
+assert 'innerHTML' not in paint
+PY
+  echo 'PASS zygisk header startup: one live read after the first paint without visiting the Zygisk page (ZH-01), unknown until it answers (ZH-02), init/navigation/lazy coalesced (ZH-03), newest request wins (ZH-04), a failed read keeps the cache marked (ZH-05), no repeat within the TTL (ZH-06), no timer (ZH-07), text via attributes/textContent (ZH-08)'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

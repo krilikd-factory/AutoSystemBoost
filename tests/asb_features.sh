@@ -3276,9 +3276,20 @@ run() {   # $1 dump file, rest = shell
 [ "$(run "$T/d15k.txt" _sf_mode)" = "5 165" ] || f "1.5K: wrong mode $(run "$T/d15k.txt" _sf_mode)"
 [ "$(run "$T/dfhd.txt" _sf_mode)" = "11 165" ] || f "FHD: the mode would switch the resolution: $(run "$T/dfhd.txt" _sf_mode)"
 : > "$T/svc.log"
-# The force-mode request must precede a potentially slow Settings write on touch.
+# Owner's request 30.11: the order before a18a243d is restored - the Settings peak write first,
+# then the SurfaceFlinger force (only with ltpo_peak_force=1). Whether either order changes the
+# panel's lowest rate is not proven by this host check; it only pins the call order.
 run "$T/d15k.txt" '_sf_force() { echo sf >> "$SVC_LOG"; }; _peak_write() { echo settings >> "$SVC_LOG"; }; PEAK_FORCE=1; MAX=165; HEARTBEAT="$STATE_DIR/hb"; _active' >/dev/null
-printf 'sf\nsettings\n' > "$T/order"; cmp -s "$T/svc.log" "$T/order" || f "touch did not request the maximum first"
+printf 'settings\nsf\n' > "$T/order"; cmp -s "$T/svc.log" "$T/order" || f "touch did not write Settings before the SurfaceFlinger force: $(cat "$T/svc.log")"
+: > "$T/svc.log"
+# LT-02: without peak force no SurfaceFlinger call at all.
+run "$T/d15k.txt" '_sf_force() { echo sf >> "$SVC_LOG"; }; _peak_write() { echo settings >> "$SVC_LOG"; }; PEAK_FORCE=0; MAX=165; HEARTBEAT="$STATE_DIR/hb"; _active' >/dev/null
+printf 'settings\n' > "$T/order"; cmp -s "$T/svc.log" "$T/order" || f "PEAK_FORCE=0 still called SurfaceFlinger: $(cat "$T/svc.log")"
+: > "$T/svc.log"
+# LT-03: a refused Settings write leaves no heartbeat, a refused force returns 0 from _active
+# but keeps its own failure accounting (three refusals still mark it unsupported, below).
+run "$T/d15k.txt" '_sf_force() { echo sf >> "$SVC_LOG"; return 1; }; _peak_write() { echo settings >> "$SVC_LOG"; return 1; }; PEAK_FORCE=1; MAX=165; HEARTBEAT="$STATE_DIR/hb"; rm -f "$HEARTBEAT"; _active; echo "rc=$? hb=$([ -e "$HEARTBEAT" ] && echo yes || echo no)"' > "$T/o.txt"
+grep -qx 'rc=0 hb=no' "$T/o.txt" && printf 'settings\nsf\n' | cmp -s - "$T/svc.log" || f "refusal path: $(cat "$T/o.txt") / $(cat "$T/svc.log")"
 : > "$T/svc.log"
 run "$T/d15k.txt" 'PEAK_FORCE=1; _sf_force; echo "rc=$? on=$SFON"' > "$T/o.txt"
 grep -qx 'rc=0 on=1' "$T/o.txt" || f "force did not report success: $(cat "$T/o.txt")"

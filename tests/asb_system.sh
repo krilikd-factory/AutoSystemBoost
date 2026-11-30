@@ -11446,6 +11446,64 @@ grep -nE '(^|[[:space:]])(mount|umount)[[:space:]]' "$T/h.sh" && fail 'the diagn
 echo 'PASS diag bind namespace: LTPO/MMFEED read the bind from init namespace first (where the owners mount and the services read), this shell as fallback, content compared through it, last bind log lines shown, read-only'
 )
 
+t_bt_codec_boot_launcher_runtime() (
+  # Field 30.11 (OnePlus 15, V66-test30): after a reboot the boot watcher (pid unchanged between
+  # two reports) was "waiting_device" at 09:53, then applied abr@192000 with a matching readback
+  # at 09:58 by itself; the owner's re-apply came at 10:03. The boot path works and is the same
+  # as the manual one; the delay is the uptime cadence while broadcasts are unverified. This pins
+  # the launcher: same config, same arguments, one watcher, stale PIDs and Auto handled.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL bt codec boot launcher: $*" >&2; exit 1; }
+  command -v setsid >/dev/null 2>&1 || command -v nohup >/dev/null 2>&1 || { echo 'SKIP bt codec boot launcher: no setsid/nohup'; exit 0; }
+  T="$(mktemp -d)"; trap 'for p in $(cat "$T"/pids 2>/dev/null); do kill "$p" 2>/dev/null || true; done; rm -rf "$T"' EXIT
+  M="$T/mod"; S="$T/state"; mkdir -p "$M/config" "$M/bin" "$S"
+  : > "$M/bin/asb_btcodec.dex"
+  # The fake runtime records its arguments and stays up like the watcher.
+  printf '#!/bin/sh\necho "$$ $*" >> "%s/args"\necho $$ >> "%s/pids"\ntrap "exit 0" TERM\nsleep 300 & wait\n' "$T" "$T" > "$T/app_process"
+  chmod 755 "$T/app_process"
+  L() { MODDIR="$M" ASB_CONFIG_STATE="$S" ASB_BT_APP_PROCESS="$T/app_process" sh "$ROOT/runtime/asb_bt_codec.sh" "$@"; }
+  pidrec() { cut -d'|' -f1 "$S/bt_ldac.pid"; }
+  printf 'bt_ldac_quality=abr\nbt_ldac_rate=192\n' > "$M/config/governor.conf"
+  # BT-01/02: the boot block and the WebUI call the same script and command; boot's guard
+  # starts it for abr/192 (a value other than auto) after boot_completed + 40 s.
+  boot="$(sed -n '/^case "\$(grep -E .\^\[\[:space:\]\]\*bt_ldac_(quality|rate)=/,/^esac$/p' "$ROOT/service.sh")"
+  printf '%s\n' "$boot" | grep -q 'max|990|660|330|abr|44|48|88|96|192)' && printf '%s\n' "$boot" | grep -q 'asb_bt_codec.sh" apply' \
+    || fail 'boot does not start the helper for abr/192 through the same apply'
+  grep -qF "run('sh ' + MD + '/runtime/asb_bt_codec.sh apply 2>/dev/null')" "$ROOT/webroot/index.html" || fail 'WebUI apply is not the same command'
+  o="$(L apply)"; printf '%s\n' "$o" | grep -qx 'result=started' && printf '%s\n' "$o" | grep -qx 'quality=abr' && printf '%s\n' "$o" | grep -qx 'rate=192' || fail "BT-01 start: $o"
+  sleep 0.3
+  grep -q " /system/bin --nice-name=asb_btcodec asb.BtCodec watch abr $S/bt_ldac.state 192\$" "$T/args" || fail "BT-02 watcher args: $(cat "$T/args")"
+  p1="$(pidrec)"
+  # BT-06: a repeated apply with the same values keeps the one watcher.
+  o="$(L apply)"; printf '%s\n' "$o" | grep -qx 'result=running' || fail "BT-06 repeat: $o"
+  [ "$(wc -l < "$T/args")" = 1 ] && [ "$(pidrec)" = "$p1" ] || fail 'BT-06 a second watcher was started'
+  L status | grep -qx 'watch=1' || fail 'status does not see the watcher'
+  # BT-07: a PID record whose start time no longer matches (PID reuse) is not "running", and the
+  # unrelated process with that PID is never killed.
+  sleep 300 & other=$!; echo "$other" >> "$T/pids"
+  printf '%s|abr|192|1\n' "$other" > "$S/bt_ldac.pid"
+  o="$(L apply)"; printf '%s\n' "$o" | grep -qx 'result=started' || fail "BT-07 stale record taken as running: $o"
+  kill -0 "$other" 2>/dev/null || fail 'BT-07 an unrelated process was killed'
+  # a changed value restarts exactly one watcher with the new arguments
+  printf 'bt_ldac_quality=abr\nbt_ldac_rate=96\n' > "$M/config/governor.conf"
+  o="$(L apply)"; printf '%s\n' "$o" | grep -qx 'result=started' || fail "value change: $o"
+  sleep 0.3; tail -n 1 "$T/args" | grep -q 'watch abr .* 96$' || fail 'value change args'
+  # BT-14: Auto/Auto stops the helper and removes its state; the system default is left.
+  printf 'bt_ldac_quality=auto\nbt_ldac_rate=auto\n' > "$M/config/governor.conf"
+  : > "$S/bt_ldac.state"
+  o="$(L apply)"; printf '%s\n' "$o" | grep -qx 'result=stock' && [ ! -e "$S/bt_ldac.pid" ] && [ ! -e "$S/bt_ldac.state" ] || fail "BT-14 auto: $o"
+  # BT-16: a new watcher starts without the previous state (no inherited "retained").
+  printf 'bt_ldac_quality=abr\nbt_ldac_rate=192\n' > "$M/config/governor.conf"
+  printf 'state=retained\nretained=session\n' > "$S/bt_ldac.state"
+  L apply >/dev/null; [ ! -s "$S/bt_ldac.state" ] || fail 'BT-16 a fresh watcher kept the previous retained state'
+  # WebUI: "waiting_device" names the uptime cadence instead of a flat "no device" while
+  # broadcasts are unverified (the 09:56 report: codec active, helper not yet looked again).
+  grep -qF "bt_l_nodevice_cadence" "$ROOT/webroot/index.html" || fail 'waiting_device wording'
+  for f in "$ROOT"/webroot/i18n/*.json; do grep -q '"bt_l_nodevice_cadence": ".*{t}' "$f" || fail "locale ${f##*/}"; done
+  echo 'PASS bt codec boot launcher: boot and WebUI run the same apply with the same config; abr/192 reaches the watcher as "watch abr <state> 192"; one watcher on repeat; stale PID records restart without killing the unrelated process; Auto stops it; no inherited retained state; waiting_device names the uptime cadence'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
