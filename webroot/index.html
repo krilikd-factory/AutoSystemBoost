@@ -3890,14 +3890,32 @@ html[data-asb-theme="light"] .kernel-card.cat-kernel .kernel-clear:not(:disabled
 #cfgToolsRow   { width: 100%; align-self: stretch; display: flex; gap: 7px; margin: 0 0 6px; align-items: stretch; min-width: 0; }
 /* All profile actions intentionally share one row. Their compact labels stay readable in
  * Russian while releasing a complete row for the footer to align with the other pages. */
-#cfgActionsRow { width: 100%; align-self: stretch; display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.27fr) minmax(0, 1.15fr); gap: 7px; margin: 0 0 10px; align-items: stretch; min-width: 0; }
+/* Owner 30.11 (second pass): the widths follow the labels instead of fixed column shares. Each
+ * button starts from its own content (Configs from its former ~30% share) and the space left
+ * is shared equally, so no button carries a one-sided empty tail and Configs grows a little
+ * where there is room. When the row is short (narrow screen, large font) Configs gives way
+ * first; no button goes below its longest word, so nothing is cut. */
+#cfgActionsRow { width: 100%; align-self: stretch; display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 10px; align-items: stretch; min-width: 0; container-type: inline-size; }
+#cfgActionsRow > #cfgConfigsWrap { flex: 1 1 30%; min-width: min-content; }
+#cfgActionsRow > .cfg-backup.cfg-evolution-btn, #cfgActionsRow > .cfg-backup.cfg-infirmary-btn { flex: 1 1 auto; min-width: min-content; }
+/* A short row - a narrow screen or a large system font, measured in em so both count - lets
+ * the two special buttons start from their longest word instead of their whole label: the
+ * Evolution label takes two lines and the row still fits; only if even that does not fit does
+ * the row wrap, so a button is never pushed out of view or cut. The media query is the same
+ * rule for a WebView without container queries (a narrow screen at the default font). */
+@container (max-width: 23.5em) {
+  #cfgActionsRow > .cfg-backup.cfg-evolution-btn, #cfgActionsRow > .cfg-backup.cfg-infirmary-btn { flex-basis: min-content; }
+}
+@media (max-width: 359.98px) {
+  #cfgActionsRow > .cfg-backup.cfg-evolution-btn, #cfgActionsRow > .cfg-backup.cfg-infirmary-btn { flex-basis: min-content; }
+}
 /* dev18: the Infirmary button is the one special entry in this row, so it reads as one: a
  * green pharmacy cross with its own glow on a lit green glass capsule, a little wider than
  * its neighbours so the name never collapses into an ellipsis. Everything here is static. */
 .inf-stop-a { stop-color: #b6ffcf; }
 .inf-stop-b { stop-color: #16d39b; }
 #cfgActionsRow .cfg-infirmary-btn {
-  position: relative; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding-left: 6px; padding-right: 6px;
   color: #a6ffd6 !important; font-weight: 750; letter-spacing: .15px;
   background: linear-gradient(135deg, rgba(46,214,140,.24) 0%, rgba(0,190,170,.11) 55%, rgba(0,150,210,.09) 100%), rgba(4,14,10,.92) !important;
@@ -3916,7 +3934,7 @@ html[data-asb-theme="light"] .kernel-card.cat-kernel .kernel-clear:not(:disabled
   background: radial-gradient(circle at 50% 45%, rgba(110,255,190,.26), rgba(110,255,190,0) 72%);
 }
 .cfg-inf-emblem svg { width: 17px; height: 17px; display: block; filter: drop-shadow(0 0 3px rgba(70,240,160,.70)) drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
-.cfg-inf-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-inf-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: normal; overflow-wrap: break-word; line-height: 1.12; text-align: left; }
 html[data-asb-theme="light"] .inf-stop-a { stop-color: #33d07f; }
 html[data-asb-theme="light"] .inf-stop-b { stop-color: #08906c; }
 html[data-asb-theme="light"] #cfgActionsRow .cfg-infirmary-btn {
@@ -3942,7 +3960,7 @@ html[data-asb-theme="light"] { --evolution-accent: #1d4fd7; --evolution-glow: rg
   --evolution-base: #f4f7ff; --evolution-emblem: #1d4fd7; }
 #cfgConfigsWrap { position: relative; min-width: 0; display: flex; }
 #cfgConfigsWrap .cfg-configs-btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
-.cfg-configs-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-configs-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: normal; overflow-wrap: break-word; line-height: 1.12; text-align: center; }
 .cfg-configs-caret { flex: 0 0 auto; font-size: 10px; opacity: .7; }
 .cfg-configs-pop { min-width: 190px; }
 /* V66 test31: the menu is moved to <body> (so no card clips it) - it must then sit ABOVE the
@@ -3961,7 +3979,7 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .cfg-lang-pop.cfg-configs-
 .cfg-configs-pop button.reset { color: #ffb4a8; }
 html[data-asb-theme="light"] .cfg-configs-pop button.reset { color: #a3261b; }
 #cfgActionsRow .cfg-backup.cfg-evolution-btn {
-  position: relative; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 6px 6px 6px 6px; white-space: normal; overflow: visible; text-overflow: clip;
   color: var(--evolution-ink) !important; font-weight: 750; letter-spacing: .1px;
   background: linear-gradient(135deg, var(--evolution-tint-strong) 0%, rgba(120,170,230,.10) 60%, rgba(148,163,184,.06) 100%), var(--evolution-base) !important;
@@ -3977,7 +3995,7 @@ html[data-asb-theme="light"] .cfg-configs-pop button.reset { color: #a3261b; }
   background: radial-gradient(circle at 50% 45%, rgba(169,196,255,.26), rgba(169,196,255,0) 72%); }
 .cfg-evo-emblem svg { width: 18px; height: 18px; display: block; filter: drop-shadow(0 0 3px var(--evolution-glow)); }
 /* A long name ("Движок Эволюции") wraps onto two lines instead of being cut off. */
-.cfg-evo-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.12; text-align: left; font-size: 11px; }
+.cfg-evo-label { min-width: 0; white-space: normal; overflow-wrap: break-word; line-height: 1.12; text-align: left; font-size: 11px; }
 html[data-asb-theme="light"] #cfgActionsRow .cfg-evolution-btn {
   background: linear-gradient(135deg, #e3ecff 0%, #eaf3ff 60%, #eef2f7 100%) !important;
   border-color: var(--evolution-rim) !important; box-shadow: inset 0 1px 0 #fff, 0 4px 14px var(--evolution-glow) !important;
@@ -13002,6 +13020,9 @@ function evolutionPagePaint() {
   const main = pr && pr !== '-' ? pr : ((st === 'blocked' || st === 'aa_required' || st === 'owner_conflict' || st === 'capability_pending') ? (g.ctl.start_aa && g.ctl.start_aa.why) || kv.x_reason : kv.x_reason);
   const blockedSt = st === 'blocked' || st === 'capability_pending' || st === 'owner_conflict' || st === 'aa_required';
   evoxNote(hero, evoxReason(main) || (blockedSt ? T('evo_unknown', 'unknown') : T('evox_no_reason', 'no limit reported')));
+  /* A short word on what A/A is, only while A/A is the step (from the same manual status read). */
+  if (st === 'aa_required' || st === 'aa_running')
+    evoxNote(hero, T('evox_aa_hint', 'A/A is a control run with identical settings that checks how precise the measurement is. Wait for it to finish and do not run other tests at the same time. The engine will then offer the next step, A/B/A.'));
   if (st === 'blocked' || st === 'capability_pending' || st === 'owner_conflict')
     evoxNote(hero, T('evox_scope_mem', 'This concerns the memory-bus experiment only. Status, the Capability Passport, history and the export stay readable below.'));
   evoxFold(hero, 'how', T('evox_how_t', 'How it works'), function (b) {
@@ -28041,7 +28062,7 @@ function cfgSyncChrome() {
     /* Back's own show/hide is a style change the island watcher does not see. */
     if (typeof asbHeaderFitSoon === 'function') asbHeaderFitSoon(true);
   }
-  const ar = _el('cfgActionsRow'); if (ar) ar.style.display = _cfgGroup ? 'none' : 'grid';
+  const ar = _el('cfgActionsRow'); if (ar) ar.style.display = _cfgGroup ? 'none' : '';
   if (typeof navSyncSoon === 'function') navSyncSoon();
 }
 

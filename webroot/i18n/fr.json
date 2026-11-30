@@ -4617,6 +4617,7 @@
   "evox_r_field_aa_failed": "l’A/A de terrain a trouvé une différence là où il n’y en a pas",
   "evox_r_exp_dir_unwritable": "le répertoire de l’exécuteur n’a pas pu être écrit",
   "evox_r_packet_unwritable": "le paquet n’a pas pu être écrit",
+  "evox_aa_hint": "A/A est un contrôle avec des réglages identiques qui vérifie la précision de la mesure. Attendez qu’il se termine et ne lancez pas d’autres tests en parallèle. Le moteur proposera ensuite l’étape suivante, A/B/A.",
   "evox_scope_mem": "Cela ne concerne que l’expérience du bus mémoire. L’état, le passeport de capacités, l’historique et l’export restent lisibles ci-dessous.",
   "evox_proposed": "proposé, non lancé",
   "evox_s_aa_running": "A/A terrain en cours",

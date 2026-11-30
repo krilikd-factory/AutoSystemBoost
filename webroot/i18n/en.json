@@ -4510,6 +4510,7 @@
   "evox_r_field_aa_failed": "the field A/A found a difference where there is none",
   "evox_r_exp_dir_unwritable": "the Executor’s directory could not be written",
   "evox_r_packet_unwritable": "the packet could not be written",
+  "evox_aa_hint": "A/A is a control run with identical settings that checks how precise the measurement is. Wait for it to finish and do not run other tests at the same time. The engine will then offer the next step, A/B/A.",
   "evox_scope_mem": "This concerns the memory-bus experiment only. Status, the Capability Passport, history and the export stay readable below.",
   "evox_proposed": "proposed, not running",
   "evox_s_aa_running": "field A/A running",
