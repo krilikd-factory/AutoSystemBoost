@@ -4903,6 +4903,7 @@
   "evox_r_owner_build_invalid": "governor sürüm kimliği geçersiz: tüm kararlar bekletiliyor",
   "evox_r_no_owner_readback_review": "yalnızca yeniden kontrol: sahip geri okuma incelemesi yok",
   "bt_l_nodevice": "Etkin LDAC/LHDC cihazı yok",
+  "bt_l_nodevice_cadence": "yardımcının son kontrolünde {t}; Bluetooth olayları olmadan 5 dk etkin süre içinde yeniden bakar",
   "bt_l_conflict": "ASB dışında değiştirildi",
   "bt_l_conflict_d": "ASB yeniden uygulamayı durdurdu",
   "bt_l_unsupported": "Bu bağlantı desteklemiyor",

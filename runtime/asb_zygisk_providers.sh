@@ -80,9 +80,14 @@ _zp_classify() {  # id name
   esac
 }
 
-_zp_magisk_builtin() {
+# ZYGISK_ENABLED=1 is Magisk's word only on a Magisk (or not yet classified) root stack.
+# YukiZygisk publishes the same variable into the KernelSU-family manager's own process
+# (core.cpp, README "ZYGISK_ENABLED"), and everything the manager's WebUI starts inherits it:
+# on YukiSU that read as a second, Magisk built-in provider and turned one enabled module into
+# multiple_enabled_providers (field 30.11, enabled_count=1). Magisk's own setting still counts.
+_zp_magisk_builtin() {  # root stack
   [ -n "${KSU:-}${APATCH:-}" ] && return 1
-  [ "${ZYGISK_ENABLED:-}" = 1 ] && return 0
+  case "${1:-unknown}" in magisk|unknown) [ "${ZYGISK_ENABLED:-}" = 1 ] && return 0 ;; esac
   command -v magisk >/dev/null 2>&1 || return 1
   magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null | grep -q 'value=1'
 }
@@ -134,7 +139,7 @@ zp_registry() {
     010) ROOT_STACK=apatch; ROOT_EVID=ap_dir ;; 001) ROOT_STACK=magisk; ROOT_EVID=magisk_dir_or_binary ;;
     000) ROOT_STACK=unknown; ROOT_EVID=none ;; *) ROOT_STACK=ambiguous; ROOT_EVID=multiple_root_dirs ;;
   esac
-  _mb=0; _zp_magisk_builtin && _mb=1
+  _mb=0; _zp_magisk_builtin "$ROOT_STACK" && _mb=1
 
   KIND=unknown; FAMILY=unknown; INSTALL=unknown; CONF=none; VER=unknown; EVID=none; INJ=unknown
   DECISION=no_mutation; REASON=''; COEX=none

@@ -4903,6 +4903,7 @@
   "evox_r_owner_build_invalid": "governor 构建标识无效：所有结论暂缓",
   "evox_r_no_owner_readback_review": "仅复查：无所有者回读审核",
   "bt_l_nodevice": "没有活动的 LDAC/LHDC 设备",
+  "bt_l_nodevice_cadence": "助手上次检查于 {t}；没有蓝牙事件时，它会在 5 分钟活跃时间内再次检查",
   "bt_l_conflict": "在 ASB 之外被更改",
   "bt_l_conflict_d": "ASB 已停止重新应用",
   "bt_l_unsupported": "此连接不支持",

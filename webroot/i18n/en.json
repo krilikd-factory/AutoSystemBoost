@@ -4796,6 +4796,7 @@
   "evox_r_owner_build_invalid": "the governor build identity is invalid: every verdict is held",
   "evox_r_no_owner_readback_review": "re-checked only: no owner readback review",
   "bt_l_nodevice": "No active LDAC/LHDC device",
+  "bt_l_nodevice_cadence": "at the helper’s last check {t}; without Bluetooth events it looks again within 5 min of awake time",
   "bt_l_conflict": "Changed outside ASB",
   "bt_l_conflict_d": "ASB stopped re-applying",
   "bt_l_unsupported": "Not supported by this link",
