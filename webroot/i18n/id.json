@@ -4903,6 +4903,7 @@
   "evox_r_owner_build_invalid": "identitas build governor tidak valid: semua putusan ditahan",
   "evox_r_no_owner_readback_review": "hanya diperiksa ulang: tanpa tinjauan baca-balik pemilik",
   "bt_l_nodevice": "Tidak ada perangkat LDAC/LHDC aktif",
+  "bt_l_nodevice_cadence": "pada pemeriksaan terakhir helper {t}; tanpa peristiwa Bluetooth ia memeriksa lagi dalam 5 mnt waktu aktif",
   "bt_l_conflict": "Diubah di luar ASB",
   "bt_l_conflict_d": "ASB berhenti menerapkan ulang",
   "bt_l_unsupported": "Tidak didukung koneksi ini",

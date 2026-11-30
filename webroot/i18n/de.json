@@ -4903,6 +4903,7 @@
   "evox_r_owner_build_invalid": "die Build-Kennung des Governors ist ungültig: jedes Urteil wird zurückgehalten",
   "evox_r_no_owner_readback_review": "nur nachgeprüft: keine Rücklese-Prüfung durch den Eigentümer",
   "bt_l_nodevice": "Kein aktives LDAC/LHDC-Gerät",
+  "bt_l_nodevice_cadence": "bei der letzten Prüfung des Helfers {t}; ohne Bluetooth-Ereignisse prüft er innerhalb von 5 Min. Wachzeit erneut",
   "bt_l_conflict": "Außerhalb von ASB geändert",
   "bt_l_conflict_d": "ASB wendet nicht erneut an",
   "bt_l_unsupported": "Von dieser Verbindung nicht unterstützt",

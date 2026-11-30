@@ -3890,15 +3890,15 @@ html[data-asb-theme="light"] .kernel-card.cat-kernel .kernel-clear:not(:disabled
 #cfgToolsRow   { width: 100%; align-self: stretch; display: flex; gap: 7px; margin: 0 0 6px; align-items: stretch; min-width: 0; }
 /* All profile actions intentionally share one row. Their compact labels stay readable in
  * Russian while releasing a complete row for the footer to align with the other pages. */
-#cfgActionsRow { width: 100%; align-self: stretch; display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.34fr) minmax(0, 1.22fr); gap: 7px; margin: 0 0 10px; align-items: stretch; min-width: 0; }
+#cfgActionsRow { width: 100%; align-self: stretch; display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.27fr) minmax(0, 1.15fr); gap: 7px; margin: 0 0 10px; align-items: stretch; min-width: 0; }
 /* dev18: the Infirmary button is the one special entry in this row, so it reads as one: a
  * green pharmacy cross with its own glow on a lit green glass capsule, a little wider than
  * its neighbours so the name never collapses into an ellipsis. Everything here is static. */
 .inf-stop-a { stop-color: #b6ffcf; }
 .inf-stop-b { stop-color: #16d39b; }
 #cfgActionsRow .cfg-infirmary-btn {
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding-left: 6px; padding-right: 8px;
+  position: relative; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px;
+  padding-left: 6px; padding-right: 6px;
   color: #a6ffd6 !important; font-weight: 750; letter-spacing: .15px;
   background: linear-gradient(135deg, rgba(46,214,140,.24) 0%, rgba(0,190,170,.11) 55%, rgba(0,150,210,.09) 100%), rgba(4,14,10,.92) !important;
   border: 1px solid rgba(96,242,178,.52) !important;
@@ -3961,8 +3961,8 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .cfg-lang-pop.cfg-configs-
 .cfg-configs-pop button.reset { color: #ffb4a8; }
 html[data-asb-theme="light"] .cfg-configs-pop button.reset { color: #a3261b; }
 #cfgActionsRow .cfg-backup.cfg-evolution-btn {
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 6px 7px 6px 6px; white-space: normal; overflow: visible; text-overflow: clip;
+  position: relative; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px;
+  padding: 6px 6px 6px 6px; white-space: normal; overflow: visible; text-overflow: clip;
   color: var(--evolution-ink) !important; font-weight: 750; letter-spacing: .1px;
   background: linear-gradient(135deg, var(--evolution-tint-strong) 0%, rgba(120,170,230,.10) 60%, rgba(148,163,184,.06) 100%), var(--evolution-base) !important;
   border: 1px solid var(--evolution-rim) !important;
@@ -16502,7 +16502,15 @@ function btLiveLine(mo, a) {
     case 'none': return [T('bt_l_none', 'No check result yet'), '', 'muted'];
     case 'no_codec': return [T('bt_l_nocodec', 'No active LDAC/LHDC codec found'), '', 'muted'];
     case 'pending': return [T('bt_l_pending', 'Checking the current connection…'), '', 'wait'];
-    case 'no_device': return [T('bt_l_nodevice', 'No active LDAC/LHDC device'), '', 'muted'];
+    case 'no_device': {
+      /* Field 30.11: after a reboot the helper had not seen the headset at its last check while
+       * the codec was already active; without delivered Bluetooth events it looks again on its
+       * uptime cadence (at most 5 min of awake time) and then applies. Say that, not "no device". */
+      const at = /^\d{9,11}$/.test(mo.m.live_ts || '') ? new Date(parseInt(mo.m.live_ts, 10) * 1000).toLocaleTimeString(ASB_LANG || undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+      const noEvents = mo.m.live_events === 'broadcast_unverified' || mo.m.live_events === 'uptime';
+      return [T('bt_l_nodevice', 'No active LDAC/LHDC device'),
+        noEvents ? T('bt_l_nodevice_cadence', 'at the helper\u2019s last check {t}; without Bluetooth events it looks again within 5 min of awake time').replace('{t}', at) : '', 'muted'];
+    }
   }
   if (mo.m.live_outcome === 'conflict')
     return [T('bt_l_conflict', 'Changed outside ASB'), T('bt_l_conflict_d', 'ASB stopped re-applying'), 'bad'];
@@ -22730,6 +22738,10 @@ function zygiskHeaderInit() {
     btn.appendChild(dot); btn.appendChild(label); host.appendChild(btn);
   });
   if (!zygiskHeaderCacheLoad()) zygiskHeaderPaint();
+  /* One live read per WebUI start, after the first paint: the badge no longer waits for a
+   * visit to the Zygisk or report page. The lazy path is one-shot (TTL, in-flight and queued
+   * guards) and shares zygiskHeaderRefresh's single flight and sequence check; no timer repeats. */
+  zygiskHeaderRefreshLazy();
 }
 function zygiskHeaderPublish(d) {
   if (!d || !d.sections) return;

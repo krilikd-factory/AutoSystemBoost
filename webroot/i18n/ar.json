@@ -4903,6 +4903,7 @@
   "evox_r_owner_build_invalid": "هوية إصدار governor غير صالحة: تُعلَّق كل الأحكام",
   "evox_r_no_owner_readback_review": "مراجعة فقط: لا مراجعة لقراءة المالك",
   "bt_l_nodevice": "لا يوجد جهاز LDAC/LHDC نشط",
+  "bt_l_nodevice_cadence": "عند آخر فحص للمساعد {t}؛ دون أحداث Bluetooth يعيد الفحص خلال 5 دقائق من وقت التشغيل",
   "bt_l_conflict": "تغيّر خارج ASB",
   "bt_l_conflict_d": "توقف ASB عن إعادة التطبيق",
   "bt_l_unsupported": "غير مدعوم في هذا الاتصال",

@@ -11932,6 +11932,8 @@ if ((wordmark.match(/<path /g) || []).length !== 6 || !wordmark.includes('viewBo
 function openZygiskPage() {}
 function zygiskHeaderPaint() {}
 function zygiskHeaderCacheLoad() { return false; }
+/* the startup live read is covered by t_zygisk_header_startup_runtime; this checks the label only */
+function zygiskHeaderRefreshLazy() {}
 function el(tag, cls) {
   const node = { tag, className: cls || '', textContent: '', innerHTML: '', children: [], attrs: {}, firstChild: null,
     setAttribute(k, v) { this.attrs[k] = v; },
@@ -18527,6 +18529,43 @@ const chk=(v,m)=>{if(!v)throw Error(m)};
  console.log('PASS Infinite Log recommendations: bounded cache, fresh reopen and explicit refresh');
 })().catch(e=>{console.error(e);process.exitCode=1});
 JS
+)
+
+t_cfg_actions_row_geometry_runtime() (
+  # Owner 30.11: Evolution Engine and Infirmary a little narrower, their icons at the left edge,
+  # Evolution still left of the Infirmary. A local diff of #cfgActionsRow and the two buttons
+  # only; the shared .cfg-backup rule and the DOM order stay as they were. Measured layout
+  # (Chromium, 320/360/400/800 px, RU/EN, dark/light, solid/glass) is in the build report.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  python3 - "$ROOT/webroot/index.html" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding='utf-8').read()
+def rule(sel):
+    i = s.index(sel + ' {'); return s[i:s.index('}', i)]
+row = rule('#cfgActionsRow')
+cols = [float(x) for x in re.findall(r'minmax\(0, ([0-9.]+)fr\)', row)]
+assert len(cols) == 3, row
+share = [c / sum(cols) for c in cols]
+assert share[1] < 1.34 / 3.48 and share[2] < 1.22 / 3.48, ('UI-01 not narrower', share)
+assert share[1] > share[2] > share[0] * 0.9, ('Evolution keeps the widest share, Infirmary next', share)
+evo = rule('#cfgActionsRow .cfg-backup.cfg-evolution-btn'); inf = rule('#cfgActionsRow .cfg-infirmary-btn')
+for name, r in (('evolution', evo), ('infirmary', inf)):
+    assert 'justify-content: flex-start' in r, (name, 'icon not at the left edge')
+    assert not re.search(r'margin[^;]*-\d', r) and 'position: absolute' not in r, (name, 'negative margin or absolute placement')
+    assert not re.search(r'(^|[;{\s])order\s*:', r), (name, 'visual reorder')
+assert 'white-space: normal' in evo and 'overflow-wrap: anywhere' in rule('.cfg-evo-label'), 'Evolution label may be cut'
+assert 'text-overflow: ellipsis' in rule('.cfg-inf-label')
+# UI-08: the shared button rule is untouched.
+assert '#cfgActionsRow .cfg-backup { min-width: 0; min-height: 40px; padding: 8px 5px; font-size: 11px;' in s
+# UI-05/06: DOM order = visual order, both handlers wired.
+i = s.index('<div id="cfgActionsRow"'); blk = s[i:s.index('<div class="cfg-list"', i)]
+a, b, c = blk.index('id="cfgConfigsBtn"'), blk.index('id="cfgEvolutionBtn"'), blk.index('id="cfgInfirmaryBtn"')
+assert a < b < c, 'DOM order'
+assert 'onclick="cfgOpenEvolution()"' in blk and 'onclick="cfgOpenInfirmary()"' in blk and 'cfgConfigsMenuToggle(event)' in blk
+assert s.count('id="cfgActionsRow"') == 1, 'row rendered once (Settings/MENU only)'
+PY
+  echo 'PASS cfg actions row geometry: Evolution and Infirmary narrower with left-aligned icons, Evolution left of Infirmary, DOM = visual order, handlers wired, shared .cfg-backup untouched'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
