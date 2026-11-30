@@ -6,7 +6,7 @@
 # Evidence, strongest first; nothing here is runtime proof (runtime_state stays
 # not_runtime-discoverable unless a provider documents a read-only interface, none does yet):
 #   exact        module.prop id + name match one provider (reviewed sources below)
-#   family       a shared id (zygisksu: Zygisk Next / NeoZygisk / NyaZygisk; rezygisk:
+#   family       a shared id (zygisksu: Zygisk Next / NeoZygisk / NyaZygisk / KriZygisk; rezygisk:
 #                ReZygisk / BreZygisk) without a name that tells them apart
 #   name_only    a known provider name under another id
 #   path_marker  YukiSU's built-in YukiZygisk files under /data/adb/ksu (no module directory)
@@ -17,6 +17,9 @@
 #   NeoZygisk    JingMatrix/NeoZygisk cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688 (moduleId/moduleName)
 #   NyaZygisk    bily31/NyaZygisk-rootfix 469546ac531bc4c530a2ca21c7e9c7f15ea5d906 (a fork; the
 #                original repository was not found; same id zygisksu, name NyaZygisk)
+#   KriZygisk    krilikd-factory/KriZygisk cd14127ac236b597e05ba71c3d78e8bee406cd41 (ASB's own fork of
+#                NeoZygisk via NyaZygisk; id zygisksu, name KriZygisk; documents a read-only
+#                status interface in its work directory, read by asb_zygisk_info.sh)
 #   OnyxZygisk   OnyxZygisk/OnyxZygisk 88140aae2f948e4804fcb493ca0423dc9ebe0daf (onyxzygisk)
 #   YukiZygisk   Rouyashiki/YukiZygisk 0ba2cce21cef76e3a21a20eb7346f755adbc0e55 (yukizygisk)
 #   YukiSU       Rouyashiki/YukiSU 8beb0f775291f5e7ace966a3f3cc391691577c66 (ksud: lib/yukizygisk,
@@ -54,6 +57,7 @@ _zp_classify() {  # id name
   case "$1" in
     zygisksu)
       case "$2" in
+        krizygisk*) echo 'krizygisk zygisksu exact' ;;
         nyazygisk*) echo 'nyazygisk zygisksu exact' ;;
         neozygisk*) echo 'neozygisk zygisksu exact' ;;
         zygisknext*) echo 'zygisk_next zygisksu exact' ;;
@@ -69,6 +73,7 @@ _zp_classify() {  # id name
     yukizygisk) case "$2" in yukizygisk*) echo 'yukizygisk yukizygisk_standalone exact' ;; *) echo 'yukizygisk yukizygisk_standalone family' ;; esac ;;
     *)
       case "$2" in
+        krizygisk*) echo 'krizygisk zygisksu name_only' ;;
         nyazygisk*) echo 'nyazygisk zygisksu name_only' ;;
         neozygisk*) echo 'neozygisk zygisksu name_only' ;;
         zygisknext*) echo 'zygisk_next zygisksu name_only' ;;
@@ -208,7 +213,7 @@ zp_registry() {
 
 zp_display() {
   case "$1" in
-    nyazygisk) echo NyaZygisk ;; neozygisk) echo NeoZygisk ;; zygisk_next) echo 'Zygisk Next' ;;
+    krizygisk) echo KriZygisk ;; nyazygisk) echo NyaZygisk ;; neozygisk) echo NeoZygisk ;; zygisk_next) echo 'Zygisk Next' ;;
     rezygisk) echo ReZygisk ;; brezygisk) echo BreZygisk ;; onyxzygisk) echo OnyxZygisk ;; yukizygisk) echo YukiZygisk ;;
     magisk_builtin) echo 'Magisk Zygisk' ;; ambiguous) echo ambiguous ;; *) echo unknown ;;
   esac
