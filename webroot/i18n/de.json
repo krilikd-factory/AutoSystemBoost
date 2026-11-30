@@ -4617,6 +4617,7 @@
   "evox_r_field_aa_failed": "das Feld-A/A fand einen Unterschied, wo keiner ist",
   "evox_r_exp_dir_unwritable": "das Verzeichnis des Executors ist nicht beschreibbar",
   "evox_r_packet_unwritable": "das Paket konnte nicht geschrieben werden",
+  "evox_aa_hint": "A/A ist ein Kontrolllauf mit identischen Einstellungen, der prüft, wie genau die Messung ist. Warten Sie, bis er fertig ist, und starten Sie währenddessen keine anderen Tests. Danach bietet die Engine den nächsten Schritt an, A/B/A.",
   "evox_scope_mem": "Das betrifft nur das Speicherbus-Experiment. Status, Fähigkeitspass, Verlauf und Export bleiben unten lesbar.",
   "evox_proposed": "vorgeschlagen, läuft nicht",
   "evox_s_aa_running": "Feld-A/A läuft",

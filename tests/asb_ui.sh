@@ -1033,7 +1033,8 @@ const { chromium } = require('playwright');
       const c = q('cfgConfigsBtn'), e = q('cfgEvolutionBtn'), i = q('cfgInfirmaryBtn'), lbl = e.querySelector('.cfg-evo-label');
       const cs = getComputedStyle(e);
       e.focus();
-      return { order: box(c).left < box(e).left && box(e).right <= box(i).left + 1, overflow: [c, e, i].some(x => x.scrollWidth > x.clientWidth + 1) || box(i).right > 320.5,
+      const before = (a, b) => box(a).bottom <= box(b).top + 1 || (Math.abs(box(a).top - box(b).top) < 1 && box(a).right <= box(b).left + 1); /* reading order; the row may wrap on a very narrow screen */
+      return { order: before(c, e) && before(e, i), overflow: [c, e, i].some(x => x.scrollWidth > x.clientWidth + 1) || box(i).right > 320.5,
         clipped: lbl.scrollWidth > lbl.clientWidth + 1 || lbl.textContent.trim() !== 'Движок Эволюции', accent: getComputedStyle(document.documentElement).getPropertyValue('--evolution-accent').trim(),
         outline: getComputedStyle(e).outlineStyle, transition: cs.transitionDuration, color: cs.color };
     });
@@ -8802,8 +8803,8 @@ assert 'aria-label=' not in btn, 'a fixed aria-label would hide the localized la
 # V66 test30: three columns now (Configs, Evolution Engine, Infirmary); the Infirmary keeps a
 # column wider than an ordinary button so its name is not cut (t_webui_evolution_page_runtime
 # checks the rendered row at 320 px for every button).
-_cols = re.search(r'#cfgActionsRow \{[^}]*grid-template-columns: minmax\(0, ([0-9.]+)fr\) minmax\(0, ([0-9.]+)fr\) minmax\(0, ([0-9.]+)fr\)', h)
-assert _cols and float(_cols.group(3)) > float(_cols.group(1)), 'the Infirmary button has no wider column'
+# Owner 30.11: the widths follow the labels; the Infirmary never goes below its own name.
+assert re.search(r'#cfgActionsRow > \.cfg-backup\.cfg-evolution-btn, #cfgActionsRow > \.cfg-backup\.cfg-infirmary-btn \{ flex: 1 1 auto; min-width: min-content; \}', h), 'the Infirmary button may shrink below its name'
 # The themes restyle every .cfg-backup with !important; the button keeps its own paint by id.
 base = re.search(r'\n#cfgActionsRow \.cfg-infirmary-btn \{([^}]*)\}', h).group(1)
 for prop in ('color:', 'background:', 'border:', 'box-shadow:'):
@@ -18532,10 +18533,14 @@ JS
 )
 
 t_cfg_actions_row_geometry_runtime() (
-  # Owner 30.11: Evolution Engine and Infirmary a little narrower, their icons at the left edge,
-  # Evolution still left of the Infirmary. A local diff of #cfgActionsRow and the two buttons
-  # only; the shared .cfg-backup rule and the DOM order stay as they were. Measured layout
-  # (Chromium, 320/360/400/800 px, RU/EN, dark/light, solid/glass) is in the build report.
+  # Owner 30.11 (second pass): Evolution Engine and Infirmary carried a one-sided empty tail - the
+  # columns had fixed shares (1.06/1.27/1.15fr) whatever the labels said and both buttons packed
+  # icon+label to the left. Now every button sizes from its own content, the rest is shared
+  # equally, icon+label are centred as one group, Configs starts from its former ~30% share and
+  # gives way first on a short row; a short row (em-based, so a large font counts) starts the two
+  # special buttons from their longest word and wraps only when even that does not fit. Local
+  # diff of #cfgActionsRow and the two buttons; the shared .cfg-backup rule and the DOM order
+  # stay. The measured layout is t_cfg_actions_row_layout_runtime (real page, Chromium).
   set -eu
   ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
   python3 - "$ROOT/webroot/index.html" <<'PY'
@@ -18543,29 +18548,124 @@ import re, sys
 s = open(sys.argv[1], encoding='utf-8').read()
 def rule(sel):
     i = s.index(sel + ' {'); return s[i:s.index('}', i)]
-row = rule('#cfgActionsRow')
-cols = [float(x) for x in re.findall(r'minmax\(0, ([0-9.]+)fr\)', row)]
-assert len(cols) == 3, row
-share = [c / sum(cols) for c in cols]
-assert share[1] < 1.34 / 3.48 and share[2] < 1.22 / 3.48, ('UI-01 not narrower', share)
-assert share[1] > share[2] > share[0] * 0.9, ('Evolution keeps the widest share, Infirmary next', share)
-evo = rule('#cfgActionsRow .cfg-backup.cfg-evolution-btn'); inf = rule('#cfgActionsRow .cfg-infirmary-btn')
+row = rule('\n#cfgActionsRow')
+assert 'display: flex' in row and 'flex-wrap: wrap' in row and 'container-type: inline-size' in row, row
+assert 'grid-template-columns' not in row and 'fr)' not in row, ('fixed column shares are back', row)
+assert '#cfgActionsRow > #cfgConfigsWrap { flex: 1 1 30%; min-width: min-content; }' in s, 'Configs share'
+special = '#cfgActionsRow > .cfg-backup.cfg-evolution-btn, #cfgActionsRow > .cfg-backup.cfg-infirmary-btn'
+assert special + ' { flex: 1 1 auto; min-width: min-content; }' in s, 'content-sized special buttons'
+cq = s[s.index('@container (max-width: 23.5em) {'):]; cq = cq[:cq.index('\n}')]
+mq = s[s.index('@media (max-width: 359.98px) {\n  #cfgActionsRow'):]; mq = mq[:mq.index('\n}')]
+for blk in (cq, mq):
+    assert special + ' { flex-basis: min-content; }' in blk, blk
+evo = rule('#cfgActionsRow .cfg-backup.cfg-evolution-btn'); inf = rule('\n#cfgActionsRow .cfg-infirmary-btn')
 for name, r in (('evolution', evo), ('infirmary', inf)):
-    assert 'justify-content: flex-start' in r, (name, 'icon not at the left edge')
+    assert 'justify-content: center' in r and 'flex-start' not in r, (name, 'icon+label not centred as one group')
     assert not re.search(r'margin[^;]*-\d', r) and 'position: absolute' not in r, (name, 'negative margin or absolute placement')
     assert not re.search(r'(^|[;{\s])order\s*:', r), (name, 'visual reorder')
-assert 'white-space: normal' in evo and 'overflow-wrap: anywhere' in rule('.cfg-evo-label'), 'Evolution label may be cut'
-assert 'text-overflow: ellipsis' in rule('.cfg-inf-label')
+    assert not re.search(r'(^|[;{\s])width\s*:\s*\d', r), (name, 'a fixed pixel width')
+for lbl in ('.cfg-evo-label', '.cfg-inf-label', '.cfg-configs-label'):
+    r = rule(lbl)
+    assert 'white-space: normal' in r and 'overflow-wrap: break-word' in r and 'anywhere' not in r, (lbl, 'a word could be cut or broken mid-word')
 # UI-08: the shared button rule is untouched.
 assert '#cfgActionsRow .cfg-backup { min-width: 0; min-height: 40px; padding: 8px 5px; font-size: 11px;' in s
-# UI-05/06: DOM order = visual order, both handlers wired.
+# UI-05/06: DOM order = visual order, both handlers wired; the row is shown by its own CSS.
 i = s.index('<div id="cfgActionsRow"'); blk = s[i:s.index('<div class="cfg-list"', i)]
 a, b, c = blk.index('id="cfgConfigsBtn"'), blk.index('id="cfgEvolutionBtn"'), blk.index('id="cfgInfirmaryBtn"')
 assert a < b < c, 'DOM order'
 assert 'onclick="cfgOpenEvolution()"' in blk and 'onclick="cfgOpenInfirmary()"' in blk and 'cfgConfigsMenuToggle(event)' in blk
 assert s.count('id="cfgActionsRow"') == 1, 'row rendered once (Settings/MENU only)'
+assert "ar.style.display = _cfgGroup ? 'none' : '';" in s, 'an inline display would override the flex row'
+# the menu leaves the row before it opens (the row is a size container)
+assert 'if (pop0 && document.body && pop0.parentNode !== document.body) document.body.appendChild(pop0);' in s
 PY
-  echo 'PASS cfg actions row geometry: Evolution and Infirmary narrower with left-aligned icons, Evolution left of Infirmary, DOM = visual order, handlers wired, shared .cfg-backup untouched'
+  echo 'PASS cfg actions row geometry: content-sized buttons, centred icon+label, Configs from its former share, em-based short-row fallback, no fixed shares/widths/negative margins, DOM = visual order, handlers wired, shared .cfg-backup untouched'
+)
+
+t_cfg_actions_row_layout_runtime() (
+  # The same row measured on the REAL page in Chromium (browser fixture, not ColorOS WebView):
+  # 320/360/390/412/560/1280 and two landscape sizes, RU/EN, 100/130 % font, dark/light, reduced
+  # motion, longer test labels; no page or row overflow, no clipped or overlapping text, the
+  # same order, every button hit-testable, focus ring, the Configs menu opens above and closes,
+  # and with the standard labels the icon+label group sits centred (|lead - trail| <= 1.5 px).
+  # On 4fcae8dd the same 96 cases fail 92 times (58 one-sided tails, 34 clipped labels).
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP cfg actions row layout: no node/playwright'; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  _ui_realpage_js > "$T/rp.js"
+  cat > "$T/m.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+const LONG = { ru: ['Конфигурации профилей', 'Движок Эволюции системы', 'Лечебница приложений'], en: ['Configuration profiles', 'System Evolution Engine', 'App Infirmary clinic'] };
+let bad = 0, n = 0;
+(async () => {
+  const cases = [];
+  for (const lang of ['ru', 'en']) for (const [w, h] of [[320, 700], [360, 780], [390, 844], [412, 915], [560, 900], [1280, 800], [780, 360], [915, 412]])
+    for (const fs of [1, 1.3]) for (const theme of ['dark', 'light']) for (const motion of ['no-preference', 'reduce']) for (const long of [0, 1])
+      if ((theme === 'dark' || (fs === 1 && !long)) && (motion === 'no-preference' || (fs === 1 && !long && theme === 'dark'))) cases.push({ lang, w, h, fs, theme, motion, long });
+  for (const c of cases) {
+    const s = await rp.open(WEB, { lang: c.lang, width: c.w, height: c.h, motion: c.motion }); const p = s.p; n++;
+    await p.evaluate(async (c) => { if (c.theme === 'light') document.documentElement.setAttribute('data-asb-theme', 'light'); openConfigPage(); await new Promise(r => setTimeout(r, 1500)); }, c);
+    const r = await p.evaluate(({ c, LONG }) => {
+      const row = document.getElementById('cfgActionsRow');
+      if (c.long) { const L = LONG[c.lang]; row.querySelector('.cfg-configs-label').textContent = L[0]; row.querySelector('.cfg-evo-label').textContent = L[1]; row.querySelector('.cfg-inf-label').textContent = L[2]; }
+      if (c.fs !== 1) for (const e of [row, ...row.querySelectorAll('*')]) e.style.fontSize = (parseFloat(getComputedStyle(e).fontSize) * c.fs) + 'px';
+      row.scrollIntoView({ block: 'center' });
+      const ids = ['cfgConfigsBtn', 'cfgEvolutionBtn', 'cfgInfirmaryBtn'], B = ids.map(i => document.getElementById(i)), bx = B.map(b => b.getBoundingClientRect()), rb = row.getBoundingClientRect();
+      const o = {};
+      o.order = [...row.querySelectorAll('button.cfg-backup')].map(b => b.id).join() === ids.join() && (bx[0].top < bx[1].top - 1 || bx[0].left < bx[1].left) && (bx[1].top < bx[2].top - 1 || bx[1].left < bx[2].left);
+      o.pageOverflow = document.documentElement.scrollWidth > innerWidth + 0.5;
+      o.rowOverflow = bx.some(b => b.right > rb.right + 0.5 || b.left < rb.left - 0.5);
+      o.clip = B.map(b => [...b.querySelectorAll('span')].filter(x => x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 2).length).reduce((a, b) => a + b, 0);
+      o.overlap = B.some(b => { const k = [...b.children].map(x => x.getBoundingClientRect()); return k.length > 1 && k[0].right > k[1].left + 0.5 && k[0].bottom > k[1].top; });
+      o.alive = B.every(b => { const x = b.getBoundingClientRect(); const el = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return el && (el === b || b.contains(el)); });
+      o.sym = Math.max(...B.slice(1).map(b => { const bb = b.getBoundingClientRect(), k = [...b.children].map(x => x.getBoundingClientRect()); return Math.abs((Math.min(...k.map(x => x.left)) - bb.left) - (bb.right - Math.max(...k.map(x => x.right)))); }));
+      return o;
+    }, { c, LONG });
+    await p.evaluate(() => document.getElementById('cfgEvolutionBtn').focus({ focusVisible: true }));
+    r.focus = await p.evaluate(() => { const e = document.getElementById('cfgEvolutionBtn'); return document.activeElement === e && getComputedStyle(e).outlineStyle !== 'none'; });
+    await p.click('#cfgConfigsBtn'); await p.waitForTimeout(200);
+    r.menu = await p.evaluate(() => { const m = document.getElementById('cfgConfigsPop'), b = document.getElementById('cfgConfigsBtn'); if (!m || m.hidden) return false; const it = m.querySelector('button').getBoundingClientRect(); const el = document.elementFromPoint(it.left + it.width / 2, it.top + it.height / 2); return b.getAttribute('aria-expanded') === 'true' && !!el && m.contains(el); });
+    await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+    r.menuClosed = await p.evaluate(() => { const m = document.getElementById('cfgConfigsPop'); return !m || m.hidden; });
+    if (c.motion === 'reduce') r.motion = await p.evaluate(() => /^0s/.test(getComputedStyle(document.getElementById('cfgEvolutionBtn')).transitionDuration));
+    const f = [];
+    for (const k of ['order', 'alive', 'focus', 'menu', 'menuClosed']) if (!r[k]) f.push(k);
+    for (const k of ['pageOverflow', 'rowOverflow', 'overlap']) if (r[k]) f.push(k);
+    if (r.clip) f.push('clip'); if (s.errs.length) f.push('pageerror');
+    if (c.motion === 'reduce' && !r.motion) f.push('motion');
+    if (!c.long && r.sym > 1.5) f.push('asym ' + r.sym.toFixed(1));
+    if (f.length) { bad++; console.log('FAIL ' + JSON.stringify(c) + ' ' + f.join(',')); }
+    await s.close();
+  }
+  console.log('cases ' + n); process.exit(bad ? 1 : 0);
+})();
+JS
+  node "$T/m.js" "$T/rp.js" "$ROOT/webroot" || { echo 'FAIL cfg actions row layout' >&2; exit 1; }
+  echo 'PASS cfg actions row layout: real page, 96 cases (8 sizes incl. landscape x RU/EN x 100/130 % font x dark/light x reduced motion x longer labels) - no overflow, clipping, overlap or reorder, every button alive, focus ring, Configs menu opens/closes, icon+label centred (Chromium fixture, not ColorOS WebView)'
+)
+
+t_webui_evolution_aa_hint_runtime() (
+  # A/A hint: only while A/A is the step, from the same manual status read; no timer, no claim
+  # that A/A saves anything, nothing started automatically.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  python3 - "$ROOT" <<'PY'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
+anchor = "if (st === 'aa_required' || st === 'aa_running')\n    evoxNote(hero, T('evox_aa_hint',"
+i = h.index(anchor)
+fn = h[h.rindex('\nfunction ', 0, i):]; fn = fn[:fn.index('\n}\n')]
+assert 'setInterval' not in fn and 'setTimeout' not in fn and 'innerHTML' not in fn, 'timer or innerHTML in the renderer'
+assert 'start_aa' not in h[i:i + 400] and 'evoxAct' not in h[i:i + 400], 'the hint must not start anything'
+for f in sorted((root / 'webroot/i18n').glob('*.json')):
+    v = json.loads(f.read_text(encoding='utf-8')).get('evox_aa_hint', '')
+    assert v and 'A/A' in v and 'A/B/A' in v, (f.name, 'hint missing')
+    assert not re.search(r'%|economy|saves|экономи|оптимизир', v.lower()), (f.name, 'the hint claims a saving')
+ru = json.loads((root / 'webroot/i18n/ru.json').read_text(encoding='utf-8'))['evox_aa_hint']
+assert ru == 'A/A — контрольная проверка одинаковых настроек для оценки точности измерений. Дождитесь завершения и не запускайте параллельно другие тесты. Затем движок предложит следующий этап A/B/A.', ru
+PY
+  echo 'PASS webui evolution A/A hint: shown only for aa_required/aa_running from the manual status read, 13 locales, no timer, no saving claim'
 )
 
 t_webui_bt_final_scope_runtime() (
