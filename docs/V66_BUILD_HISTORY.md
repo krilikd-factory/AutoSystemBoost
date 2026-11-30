@@ -5,6 +5,42 @@ Build-by-build notes of the V66 line, newest first. The V65 release summary stay
 [`V65_BUILD_HISTORY.md`](V65_BUILD_HISTORY.md).
 
 
+## V66-test31 (rebuilt) - an event-first codec watcher, playback activation, honest scopes
+
+Input: the owner's V66-test31 reports of 30.11 (KernelSU Next + BreZygisk, LHDC V5 headset): auto
+state `retained/full` at 192 kHz while the player showed no 192 kHz chain; "Maximum" did nothing;
+96 kHz then 192 kHz while music played gave the chain "48 -> Android -> 48 -> 192" and LHDC V5 192.
+
+- **Why Maximum did nothing (from the code):** a new watcher takes the link's current readback as
+  its start; when it already reads the best pair the attempt ends `already_active` without any
+  `setCodecConfigPreference`. The boot watcher's own 48 -> 192 write happened at connection time,
+  before playback. Both differ from the working sequence by a value-changing write while music
+  plays. That this activates the final A2DP stage on every ROM is not proven; the final rate is not
+  readable by ASB.
+- **Activation rearm:** when playback starts on a link that reads the requested 192 kHz (fixed, or
+  Maximum with 192 as its best) but had no value-changing write during playback in this connection,
+  one 96 kHz step and then the requested pair, read back after each, counted in the 6-write budget,
+  once per connection generation (not per track), never without 96 kHz offered, stale on any
+  reconnect. Reported as `result_scope=final_a2dp_unverified`.
+- **Event-first watcher:** Bluetooth broadcasts plus AudioManager device and playback callbacks (the
+  audio service's own binder; broadcasts never arrived in the field), receivers before the initial
+  reconcile, one debounce and the 5/15/45 s follow-ups, one "is it kept" check per write. No 2/5/30
+  minute tick; a fallback of at most 6 checks 5 min apart only while no source can tell a
+  connection; bounded adapter retries. `schedule_mode`, `next_callback_reason`, event counters,
+  `last_eval_trigger`, and a ledger of the last 8 outcomes that survives watcher restarts.
+- **WebUI/asbdiag:** the codec grade is labelled as the Bluetooth codec readback; the final A2DP
+  stage is its own row (not readable, check the player's last arrow); asbdiag adds scope, schedule
+  and events lines.
+- **Root/provider:** the payload directory no longer makes a root YukiSU - its ksud must carry the
+  yukizygisk staging code; KernelSU Next is named only by its own ksud. One enabled provider beside
+  an unproven payload is `single_enabled_with_unproven_builtin_payload` / `coexistence=unproven` /
+  `no_mutation` (asbdiag `ZYGISK_UNPROVEN`, companion PASS shown apart), not `multiple_enabled`.
+- **LTPO diag:** the init-namespace compare is byte for byte (`$(...)` dropped a trailing newline);
+  the section lists live/payload hashes and every mount stacked at the path. The "bound, but
+  differs" cause is not established; nothing about the bind changed.
+- **Tests:** 14 new JVM scenarios (E01-E14) and 3 mutations, `t_zygisk_provider_root_identity_runtime`,
+  `t_webui_bt_final_scope_runtime`, the newline case in `t_diag_bind_namespace_runtime`.
+
 ## V66-test31 - the manager's ZYGISK_ENABLED is not Magisk, a header that reads at start, LTPO order restored
 
 Input: the owner's V66-test30 reports of 30.11 (intake 35cd458c): YukiZygisk-Standalone (m219/m221/m222) and
