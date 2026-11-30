@@ -38,6 +38,11 @@ on:
         required: false
         default: ''
         type: string
+      krizygisk_group:
+        description: 'KriZygisk only: post the release to the Zygisk topic of the group (t.me/AutoSystemBoost/3425) instead of the private chat. Only on the owner''s command.'
+        required: false
+        default: false
+        type: boolean
 
 # Test builds only upload an artifact and never publish a release.
 permissions:
@@ -961,7 +966,7 @@ jobs:
   krizygisk-private:
     if: ${{ inputs.krizygisk_ref != '' }}
     runs-on: ubuntu-latest
-    name: KriZygisk (private delivery)
+    name: KriZygisk (private delivery or Zygisk topic)
     timeout-minutes: 75
     steps:
       - name: Checkout KriZygisk
@@ -1010,6 +1015,7 @@ jobs:
           if-no-files-found: error
 
       - name: Send KriZygisk privately
+        if: ${{ !inputs.krizygisk_group }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_PRIVATE_CHAT: ${{ inputs.telegram_private_chat }}
@@ -1042,3 +1048,69 @@ jobs:
               sys.exit("Telegram returned an unexpected chat type")
           print("Private Telegram delivery confirmed")
           PYKZ
+
+      # Owner's command only (krizygisk_group): a release-style post with the ZIP in the Zygisk
+      # topic of @AutoSystemBoost. The topic is found from message 3425 inside it (a silent reply
+      # that is deleted at once, as for the ASB topics); if that fails nothing is posted. The
+      # caption comes from docs/TELEGRAM_RELEASE.txt in KriZygisk and stays within 1024 characters.
+      - name: Checkout ASB scripts (post helpers)
+        if: ${{ inputs.krizygisk_group }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: asb
+          persist-credentials: false
+
+      - name: Post KriZygisk to the Zygisk topic
+        if: ${{ inputs.krizygisk_group }}
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: '@AutoSystemBoost'
+          TG_ANCHOR: '3425'
+          TG_PIN: ${{ inputs.telegram_pin }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PYKZG'
+          import html, importlib.util, json, os, subprocess, sys
+          spec = importlib.util.spec_from_file_location("post", "asb/.github/scripts/telegram_post.py")
+          post = importlib.util.module_from_spec(spec); spec.loader.exec_module(post)
+          token, chat, anchor = os.environ["TG_TOKEN"], os.environ["TG_CHAT"], os.environ["TG_ANCHOR"]
+          if not token:
+              sys.exit("Missing bot token")
+          topic = post.topic_of(token, chat, anchor)
+          if not topic.isdigit():
+              sys.exit("Zygisk topic not found from message " + anchor + " - nothing posted")
+          e = lambda k: html.escape(os.environ.get(k, ""))
+          title, blocks, footer = post.release_blocks(post.items("kz/docs/TELEGRAM_RELEASE.txt"))
+          if not any(b for _, b in blocks):
+              blocks = [("", ["Новая версия KriZygisk."])]
+          title = (title or "🧬 KriZygisk — новый релиз!").replace("KriZygisk", "KriZygisk " + e("KZ_VERSION"), 1)
+          links = ("\n\n📦 <code>" + e("KZ_COMMIT") + "</code> · SHA-256 <code>" + e("KZ_SHA256")[:16] + "…</code>"
+                   "\n🔗 <a href=\"https://github.com/krilikd-factory/KriZygisk\">GitHub</a> · "
+                   "<a href=\"https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md\">Описание</a> · "
+                   "<a href=\"" + os.environ["RUN_URL"] + "\">Сборка</a>")
+          def render():
+              return post.render_release("", title, blocks, footer, links)
+          cap = render()
+          while post.visible(cap) > post.CAPTION_LIMIT and blocks:
+              longest = max(range(len(blocks)), key=lambda i: len(blocks[i][1]))
+              if len(blocks[longest][1]) <= 1: blocks.pop()
+              else: blocks[longest][1].pop()
+              cap = render()
+          print(cap)
+          r = subprocess.run(["curl", "-sS", "--form-string", "chat_id=" + chat, "--form-string", "message_thread_id=" + topic,
+              "--form-string", "parse_mode=HTML", "--form-string", "caption=" + cap, "-F", "document=@" + os.environ["KZ_ZIP"],
+              "https://api.telegram.org/bot" + token + "/sendDocument"], capture_output=True, text=True)
+          try:
+              resp = json.loads(r.stdout)
+          except ValueError:
+              sys.exit("Telegram returned an unreadable response")
+          res = resp.get("result") or {}
+          if r.returncode or not resp.get("ok"):
+              sys.exit("Telegram post failed: " + str(resp.get("description", "request error")))
+          if str(res.get("message_thread_id", "")) != topic or res.get("chat", {}).get("type") != "supergroup":
+              sys.exit("Telegram placed the post outside the Zygisk topic")
+          print("Posted KriZygisk to the Zygisk topic " + topic)
+          if os.environ.get("TG_PIN", "").lower() in ("1", "true", "yes"):
+              p = post.api(token, "pinChatMessage", {"chat_id": chat, "message_id": str(res.get("message_id", "")), "disable_notification": "false"})
+              print("Pinned" if p.get("ok") else "::warning::could not pin: " + str(p.get("description", ""))[:160])
+          PYKZG
