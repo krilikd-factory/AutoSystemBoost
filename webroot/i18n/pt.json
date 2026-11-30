@@ -4617,6 +4617,7 @@
   "evox_r_field_aa_failed": "o A/A de campo encontrou uma diferença onde não há",
   "evox_r_exp_dir_unwritable": "não foi possível gravar a pasta do executor",
   "evox_r_packet_unwritable": "não foi possível gravar o pacote",
+  "evox_aa_hint": "A/A é um teste de controle com configurações idênticas que verifica a precisão da medição. Aguarde o término e não execute outros testes ao mesmo tempo. Depois, o motor oferecerá a próxima etapa, A/B/A.",
   "evox_scope_mem": "Isso diz respeito só ao experimento do barramento de memória. Estado, passaporte de capacidades, histórico e exportação continuam legíveis abaixo.",
   "evox_proposed": "proposto, não em execução",
   "evox_s_aa_running": "A/A de campo em andamento",

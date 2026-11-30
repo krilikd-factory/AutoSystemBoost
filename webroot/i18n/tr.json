@@ -4617,6 +4617,7 @@
   "evox_r_field_aa_failed": "saha A/A’sı olmayan bir fark buldu",
   "evox_r_exp_dir_unwritable": "yürütücü dizini yazılamadı",
   "evox_r_packet_unwritable": "paket yazılamadı",
+  "evox_aa_hint": "A/A, ölçümün ne kadar hassas olduğunu denetleyen, aynı ayarlarla yapılan bir kontrol çalışmasıdır. Bitmesini bekleyin ve aynı anda başka test çalıştırmayın. Ardından motor bir sonraki adımı, A/B/A'yı önerecek.",
   "evox_scope_mem": "Bu yalnızca bellek veri yolu deneyini ilgilendirir. Durum, yetenek pasaportu, geçmiş ve dışa aktarma aşağıda okunabilir kalır.",
   "evox_proposed": "önerildi, çalışmıyor",
   "evox_s_aa_running": "saha A/A sürüyor",
