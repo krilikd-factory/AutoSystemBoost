@@ -48,8 +48,10 @@ t_zygisk_park_runtime() (
   mkdir -p "$M/lsp/zygisk"; printf 'id=zygisk_lsposed\nname=LSPosed\n' > "$M/lsp/module.prop"; : > "$M/lsp/zygisk/arm64-v8a.so"
   same 'a Zygisk module without a known provider' boot
   : > "$M/lsp/disable"; [ "$(lib boot)" = parked ] || fail 'a disabled Zygisk module counted'; rm -rf "$M/lsp"
-  mkdir -p "$T/adb/ksu/lib/yukizygisk"; same 'YukiSU built-in (no module dir)' boot
+  mkdir -p "$T/adb/ksu/lib/yukizygisk"; printf 'ksud ensure_yukizygisk\n' > "$T/adb/ksud"; same 'YukiSU built-in (no module dir)' boot
   out="$(run status)"; printf '%s\n' "$out" | grep -qx 'provider_kind=yukizygisk' && printf '%s\n' "$out" | grep -qx 'provider_family=yukisu_builtin' || fail "Yuki built-in: $out"
+  # V66 test31: the same payload files without the YukiSU daemon claim no provider and move nothing.
+  rm -f "$T/adb/ksud"; same 'a payload left without the YukiSU daemon' boot
   rm -rf "$T/adb/ksu"
   prov a zygisksu NyaZygisk; prov b zygisksu NeoZygisk; same 'two enabled providers' boot; rm -rf "$M/a" "$M/b"
   if [ "$(id -u)" != 0 ]; then
@@ -103,7 +105,7 @@ t_zygisk_providers_runtime() (
   clean; mkdir -p "$M/o/bin"; : > "$M/o/bin/zygiskd64"; o="$(reg)"
   [ "$(kv "$o" provider_kind)" = unknown ] && [ "$(kv "$o" confidence)" = binary_only ] && [ "$(kv "$o" parking_decision)" = no_mutation ] || fail "binary only: $o"
   # Yuki: built-in (no module dir) vs standalone module.
-  clean; mkdir -p "$T/adb/ksu/lib/yukizygisk"; o="$(reg)"
+  clean; mkdir -p "$T/adb/ksu/lib/yukizygisk"; printf 'ksud ensure_yukizygisk\n' > "$T/adb/ksud"; o="$(reg)"
   [ "$(kv "$o" provider_family)" = yukisu_builtin ] && [ "$(kv "$o" install_state)" = present ] && [ "$(kv "$o" injection_model)" = kernel ] \
     && [ "$(kv "$o" root_stack)" = yukisu_lkm ] && [ "$(kv "$o" parking_decision)" = no_mutation ] || fail "Yuki built-in: $o"
   # YukiSU disables other Zygisk implementations when its own is on: that is not "absent".
@@ -2288,12 +2290,12 @@ t_zygisk_provider_coexistence_runtime() (
   park() { env -u KSU -u APATCH -u ZYGISK_ENABLED PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" ASB_ZP_SEEN="$T/seen" ASB_ZP_REGISTRY="$R" sh "$ROOT/runtime/asb_zygisk_park.sh" "$@"; }
   dev() { DATA="$T/x" MODDIR="$A" PROC="$T/proc" ASB_ZYGISK_MODULES_DIR="$M" ASB_ZYGISK_ADB_DIR="$T/adb" ASB_ZP_REGISTRY="$R" sh -c '
       _emit() { printf "%s|%s=%s\n" "$1" "$2" "$3"; }; _read() { cat "$1" 2>/dev/null; }; . "$1"; _asb_zygisk_provider_info' x "$ROOT/runtime/asb_zygisk_info.sh"; }
-  pass() { mkdir -p "$T/pp/adb"; ln -sfn "$M" "$T/pp/adb/modules"; rm -rf "$T/pp/adb/ksu" "$T/pp/adb/ap"; [ -d "$T/adb/ksu" ] && cp -R "$T/adb/ksu" "$T/pp/adb/ksu"; [ -d "$T/adb/ap" ] && cp -R "$T/adb/ap" "$T/pp/adb/ap"
+  pass() { mkdir -p "$T/pp/adb"; ln -sfn "$M" "$T/pp/adb/modules"; rm -rf "$T/pp/adb/ksu" "$T/pp/adb/ap"; [ -d "$T/adb/ksu" ] && cp -R "$T/adb/ksu" "$T/pp/adb/ksu"; [ -d "$T/adb/ap" ] && cp -R "$T/adb/ap" "$T/pp/adb/ap"; rm -f "$T/pp/adb/ksud"; [ -f "$T/adb/ksud" ] && cp "$T/adb/ksud" "$T/pp/adb/ksud"
     MODDIR="$A" ASB_ZP_REGISTRY="$R" ASB_PP_ADB="$T/pp/adb" ASB_PP_SYS="$T/none" ASB_PP_PROC="$T/none" ASB_PP_DEV="$T/none" ASB_EVO_LAB="$T/none" sh "$ROOT/runtime/asb_passport.sh" show 2>/dev/null; }
   kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
   clean() { find "$M" -mindepth 1 -maxdepth 1 ! -name AutoSystemBoost -exec rm -rf {} +; rm -rf "$T/adb" "$T/seen" "$A/zygisk" "$A/zygisk.off"; mkdir -p "$T/adb" "$A/zygisk"; : > "$A/zygisk/arm64-v8a.so"; echo gen=1 > "$A/zygisk/policy"; }
   prov() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=%s\n' "$2" "$3" "${4:-1.0}" > "$M/$1/module.prop"; }
-  builtin() { mkdir -p "$T/adb/ksu/lib/yukizygisk"; : > "$T/adb/ksu/lib/yukizygisk/libzygisk64.so"; : > "$T/adb/ksu/lib/yukizygisk/libyukizncore64.so"; }
+  builtin() { mkdir -p "$T/adb/ksu/lib/yukizygisk"; : > "$T/adb/ksu/lib/yukizygisk/libzygisk64.so"; : > "$T/adb/ksu/lib/yukizygisk/libyukizncore64.so"; printf 'ksud ensure_yukizygisk\n' > "$T/adb/ksud"; }
   nomount() { mkdir -p "$M/nomount"; printf 'id=nomount\nname=NoMount\nversion=v2.3.1\nversionCode=786\nmetamodule=1\n' > "$M/nomount/module.prop"; }
   snap() { (cd "$A" && find . -print | LC_ALL=C sort; cat "$A"/zygisk*/arm64-v8a.so "$A"/zygisk*/policy 2>/dev/null; cd "$T/adb" && find . -print | LC_ALL=C sort) | sha256sum; }
   nomut() {  # label: registry no_mutation and parking changes nothing, byte for byte
@@ -2332,9 +2334,11 @@ t_zygisk_provider_coexistence_runtime() (
     && [ "$(kv "$q" zygisk_install)" = present ] && [ "$(kv "$q" zygisk_coexistence)" = standalone_with_builtin_payload ] || fail "P-03 Passport: $q"
   # P-04 the same without NoMount: the identical verdict (NoMount is not counted anywhere).
   rm -rf "$M/nomount"; o4="$(reg)"; [ "$o4" = "$o3" ] || fail "P-04 verdict depends on NoMount: $(printf '%s\n%s' "$o3" "$o4" | sort | uniq -u)"
-  # P-05 another family beside the payload: fail-closed.
+  # P-05 another family beside the payload: fail-closed (no_mutation). V66 test31: it is ONE
+  # provider whose coexistence is unproven, not "multiple enabled".
   clean; builtin; prov n zygisksu NyaZygisk; o="$(reg)"
-  [ "$(kv "$o" provider_kind)" = ambiguous ] && [ "$(kv "$o" coexistence_class)" = conflict ] || fail "P-05: $o"; nomut P-05
+  [ "$(kv "$o" provider_kind)" = nyazygisk ] && [ "$(kv "$o" coexistence_class)" = unproven ] && [ "$(kv "$o" install_state)" = present ] \
+    && [ "$(kv "$o" conflict_reason)" = single_enabled_with_unproven_builtin_payload ] || fail "P-05: $o"; nomut P-05
   clean; builtin; prov r rezygisk ReZygisk; nomut P-05-rezygisk
   # P-06 two enabled modules, one of them the exact standalone YukiZygisk.
   target; prov n zygisksu NyaZygisk; o="$(reg)"
@@ -2683,7 +2687,7 @@ for l in glob.glob(os.path.join(root, 'runtime/i18n/action_*.sh')):
 PY
 
   # D-03 provider conflict: two enabled module providers beside the YukiSU payload.
-  mkdir -p "$T/data/ksu/lib/yukizygisk" "$T/data/modules/zygisksu" "$T/data/modules/rezygisk"
+  mkdir -p "$T/data/ksu/lib/yukizygisk" "$T/data/modules/zygisksu" "$T/data/modules/rezygisk"; printf 'ksud ensure_yukizygisk\n' > "$T/data/ksud"
   printf 'id=zygisksu\nname=NeoZygisk\nversion=1\n' > "$T/data/modules/zygisksu/module.prop"
   printf 'id=rezygisk\nname=ReZygisk\nversion=1\n' > "$T/data/modules/rezygisk/module.prop"
   before="$(find "$T/data" -type f -exec sha256sum {} + | sort)"
@@ -2696,7 +2700,7 @@ PY
 
   # D-04 root wording: registry classification and daemon self-identification stay apart.
   r="$(ASB_ZP_MODULES="$T/data/modules" ASB_ZP_ADB="$T/data" MODDIR="$M" sh "$M/runtime/asb_zygisk_providers.sh" show)"
-  printf '%s\n' "$r" | grep -qx 'root_stack=yukisu_lkm' && printf '%s\n' "$r" | grep -qx 'root_stack_evidence=ksu_dir+yukizygisk_payload_path' || fail 'D-04 registry evidence'
+  printf '%s\n' "$r" | grep -qx 'root_stack=yukisu_lkm' && printf '%s\n' "$r" | grep -qx 'root_stack_evidence=ksud_yukizygisk_marker+payload_path' || fail 'D-04 registry evidence'
   awk '/^if \[ "\$_root_mgr" = .ksu. \]; then/,/^fi$/' "$ROOT/tools/asb_device_info.sh" > "$T/rootblk"
   ! grep -qi "yukisu\|10785" "$T/rootblk" || fail 'D-04 daemon variant guessed from a name list or a hardcoded version'
   grep -q 'stack_classification' "$ROOT/tools/asb_device_info.sh" && grep -q 'stack_evidence' "$ROOT/tools/asb_device_info.sh" || fail 'D-04 collector rows'
@@ -2757,15 +2761,16 @@ t_zygisk_provider_manager_env_runtime() (
   want() { for w in $2; do printf '%s\n' "$3" | grep -qx "$w" || fail "$1 missing $w: $(printf '%s' "$3" | grep -v '^provider|' | tr '\n' ' ')"; done; }
   reset() { find "$M" -mindepth 1 -maxdepth 1 ! -name AutoSystemBoost -exec rm -rf {} +; rm -rf "$T/adb"; mkdir -p "$T/adb"; }
   prov() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=1\n' "$2" "$3" > "$M/$1/module.prop"; }
-  payload() { mkdir -p "$T/adb/ksu/lib/yukizygisk"; : > "$T/adb/ksu/lib/yukizygisk/libzygisk64.so"; }
+  payload() { mkdir -p "$T/adb/ksu/lib/yukizygisk"; : > "$T/adb/ksu/lib/yukizygisk/libzygisk64.so"; printf 'ksud ensure_yukizygisk\n' > "$T/adb/ksud"; }
   snap() { (cd "$T" && find . -print | LC_ALL=C sort) | sha256sum; }
   # ZP-02/ZP-03 m219-like: exact standalone YukiZygisk + payload on yukisu_lkm, manager env set.
   reset; payload; prov yukizygisk yukizygisk YukiZygisk; o="$(reg)"
   want ZP-02 'root_stack=yukisu_lkm enabled_providers=1 provider_kind=yukizygisk coexistence_class=standalone_with_builtin_payload conflict_reason=none parking_decision=allow_unpark' "$o"
   ZE= o0="$(ZE=0 reg)"; [ "$(kv "$o0" coexistence_class)" = standalone_with_builtin_payload ] || fail "ZP-02 without the variable: $o0"
-  # ZP-05 m225-like: BreZygisk beside the payload stays a conflict, but for the honest reason.
+  # ZP-05 m225-like: BreZygisk beside the payload is ONE provider whose coexistence is unproven
+  # (V66 test31: no longer "multiple_enabled"); nothing moves.
   reset; payload; prov rezygisk rezygisk BreZygisk; o="$(reg)"
-  want ZP-05 'provider_kind=ambiguous coexistence_class=conflict parking_decision=no_mutation conflict_reason=provider_beside_builtin_payload_unproven enabled_providers=1' "$o"
+  want ZP-05 'provider_kind=brezygisk install_state=present coexistence_class=unproven parking_decision=no_mutation conflict_reason=single_enabled_with_unproven_builtin_payload enabled_providers=1' "$o"
   b="$(snap)"; park boot >/dev/null; park unpark >/dev/null; [ "$(snap)" = "$b" ] || fail 'ZP-05 parking changed files'
   # ZP-01/ZP-12 m213/m228-like: payload only, manager env set -> built-in, not Magisk.
   reset; payload; o="$(reg)"
@@ -2884,6 +2889,74 @@ paint = s[s.index('function zygiskHeaderPaint() {'):s.index('\n}\n', s.index('fu
 assert 'innerHTML' not in paint
 PY
   echo 'PASS zygisk header startup: one live read after the first paint without visiting the Zygisk page (ZH-01), unknown until it answers (ZH-02), init/navigation/lazy coalesced (ZH-03), newest request wins (ZH-04), a failed read keeps the cache marked (ZH-05), no repeat within the TTL (ZH-06), no timer (ZH-07), text via attributes/textContent (ZH-08)'
+)
+
+t_zygisk_provider_root_identity_runtime() (
+  # Field 30.11 (V66-test31, owner: KernelSU Next + BreZygisk): every report read root_stack=yukisu_lkm
+  # (a YukiSU payload directory left in /data/adb/ksu) and install_state=multiple_enabled with
+  # enabled_count=1, provider=conflict - while the companion was healthy (invalid=0, accepted
+  # credentials, policy ACK). Root identity needs the daemon's own word; one provider is one.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk provider root identity: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  M="$T/modules"; A="$M/AutoSystemBoost"; R="$ROOT/runtime/asb_zygisk_providers.sh"
+  mkdir -p "$A/zygisk" "$T/adb"; : > "$A/zygisk/arm64-v8a.so"
+  reg() { env -u KSU -u APATCH ZYGISK_ENABLED=1 PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" sh "$R" show; }
+  park() { env -u KSU -u APATCH ZYGISK_ENABLED=1 PATH="/usr/bin:/bin" MODDIR="$A" ASB_ZP_MODULES="$M" ASB_ZP_ADB="$T/adb" ASB_ZP_SEEN="$T/seen" ASB_ZP_REGISTRY="$R" sh "$ROOT/runtime/asb_zygisk_park.sh" "$@"; }
+  dev() { DATA="$T/x" MODDIR="$A" PROC="$T/proc" ASB_ZYGISK_MODULES_DIR="$M" ASB_ZYGISK_ADB_DIR="$T/adb" ASB_ZP_REGISTRY="$R" sh -c '
+      _emit() { printf "%s|%s=%s\n" "$1" "$2" "$3"; }; _read() { cat "$1" 2>/dev/null; }; . "$1"; _asb_zygisk_provider_info' x "$ROOT/runtime/asb_zygisk_info.sh"; }
+  want() { for w in $2; do printf '%s\n' "$3" | grep -qx "$w" || fail "$1 missing $w: $(printf '%s' "$3" | grep -v '^provider|' | tr '\n' ' ')"; done; }
+  reset() { find "$M" -mindepth 1 -maxdepth 1 ! -name AutoSystemBoost -exec rm -rf {} +; rm -rf "$T/adb" "$T/seen"; mkdir -p "$T/adb/ksu"; }
+  prov() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=1\n' "$2" "$3" > "$M/$1/module.prop"; }
+  payload() { mkdir -p "$T/adb/ksu/lib/yukizygisk"; : > "$T/adb/ksu/lib/yukizygisk/libzygisk64.so"; }
+  ksud() { printf '\177ELF %s\n' "$1" > "$T/adb/ksud"; }
+  snap() { (cd "$T" && find . -print | LC_ALL=C sort; cat "$A"/zygisk*/arm64-v8a.so 2>/dev/null) | sha256sum; }
+  # The field stack: KernelSU Next daemon, BreZygisk, a stale YukiSU payload directory.
+  reset; ksud 'KernelSU Next ksud'; payload; prov bre rezygisk BreZygisk; o="$(reg)"
+  want field 'root_stack=kernelsu_next root_stack_evidence=ksud_names_kernelsu_next+payload_path_without_yukisu_daemon provider_kind=brezygisk install_state=present enabled_providers=1 coexistence_class=unproven conflict_reason=single_enabled_with_unproven_builtin_payload parking_decision=no_mutation builtin_payload_state=present' "$o"
+  b="$(snap)"; park boot >/dev/null; park unpark >/dev/null; [ "$(snap)" = "$b" ] || fail 'field: parking moved files'
+  i="$(dev)"
+  for w in 'zygisk_provider|provider=BreZygisk' 'zygisk_provider|install_state=enabled' 'zygisk_provider|enabled_count=1' \
+      'zygisk_provider|conflict=single_enabled_with_unproven_builtin_payload' 'zygisk_provider|coexistence_class=unproven' 'zygisk_provider|root_stack=kernelsu_next'; do
+    printf '%s\n' "$i" | grep -qxF "$w" || fail "field device page missing $w: $i"
+  done
+  printf '%s\n' "$i" | grep -q 'multiple_enabled\|provider=conflict' && fail "field device page still says multiple/conflict: $i"
+  # Without the stale payload the existing positive gate applies.
+  reset; ksud 'KernelSU Next ksud'; prov bre rezygisk BreZygisk; o="$(reg)"
+  want no-payload 'root_stack=kernelsu_next provider_kind=brezygisk parking_decision=allow_unpark coexistence_class=none' "$o"
+  # A daemon that names nothing stays plain kernelsu; no daemon readable stays kernelsu too.
+  reset; ksud 'ksud 1.0'; payload; o="$(reg)"; want plain-ksu 'root_stack=kernelsu builtin_payload_state=present' "$o"
+  [ "$(printf '%s\n' "$o" | sed -n 's/^provider_family=//p')" != yukisu_builtin ] || fail "payload alone made the built-in provider: $o"
+  reset; payload; o="$(reg)"; want no-daemon 'root_stack=kernelsu root_stack_evidence=ksu_dir+payload_path_without_yukisu_daemon' "$o"
+  # YukiSU proven by its daemon: unchanged verdicts.
+  reset; ksud 'ensure_yukizygisk lib/yukizygisk'; payload; o="$(reg)"
+  want yukisu-builtin 'root_stack=yukisu_lkm root_stack_evidence=ksud_yukizygisk_marker+payload_path provider_family=yukisu_builtin coexistence_class=builtin_only parking_decision=no_mutation' "$o"
+  prov y yukizygisk YukiZygisk; o="$(reg)"
+  want yukisu-standalone 'provider_kind=yukizygisk coexistence_class=standalone_with_builtin_payload parking_decision=allow_unpark' "$o"
+  # True conflicts stay conflicts.
+  reset; ksud 'KernelSU Next ksud'; payload; prov bre rezygisk BreZygisk; prov zn zygisksu 'Zygisk Next'; o="$(reg)"
+  want two 'install_state=ambiguous coexistence_class=conflict conflict_reason=multiple_enabled_providers parking_decision=no_mutation' "$o"
+  i="$(dev)"; printf '%s\n' "$i" | grep -qxF 'zygisk_provider|install_state=multiple_enabled' || fail "two providers not multiple on the device page: $i"
+  reset; ksud 'KernelSU Next ksud'; payload; prov bre rezygisk BreZygisk; mkdir -p "$M/z/bin"; : > "$M/z/bin/zygiskd64"; o="$(reg)"
+  want binonly 'parking_decision=no_mutation' "$o"; [ "$(printf '%s\n' "$o" | sed -n 's/^coexistence_class=//p')" != unproven ] || fail "binary-only beside a provider read as one provider: $o"
+  # asbdiag: one provider with unproven coexistence is UNPROVEN, not a provider-conflict FAIL; a
+  # healthy companion is shown as PASS apart from it. Two providers stay ZYGISK_FAIL.
+  {
+    printf 'P() { printf "%%s\\n" "$*"; }\nNOTE() { printf "%%s\\n" "$*"; }\nZYF=0; ZYF_LIST=""; ZYD=0; ZYU=0\n'
+    printf '_asb_observer_diag="$(cat "$T/rows")"\n'
+    sed -n '/^    _asb_zdiag_field() {/,/^    P "  RAW PRESSURE/p' "$ROOT/tools/asb_diag.sh" | sed '$d'
+    printf 'echo "ZYF=$ZYF ZYU=$ZYU"\n'
+  } > "$T/diag.sh"
+  rows() { printf 'zygisk_observer\t%s\t%s\n' enabled 1 safe_mode off link_state connected events_dropped_invalid 0 policy_generation 7 policy_seen_generation 7 auth_by_credentials 248 > "$T/rows"
+    printf 'zygisk_provider\t%s\t%s\n' "$@" >> "$T/rows"; }
+  rows provider_kind brezygisk install_state enabled coexistence_class unproven conflict single_enabled_with_unproven_builtin_payload
+  o="$(MODDIR="$T/none" T="$T" sh "$T/diag.sh")"
+  printf '%s\n' "$o" | grep -q 'ZYF=0 ZYU=1' && printf '%s\n' "$o" | grep -q 'health     : UNPROVEN' && printf '%s\n' "$o" | grep -q 'companion  : PASS' || fail "diag unproven: $o"
+  rows provider_kind ambiguous install_state multiple_enabled coexistence_class conflict conflict multiple_enabled_providers
+  o="$(MODDIR="$T/none" T="$T" sh "$T/diag.sh")"; printf '%s\n' "$o" | grep -q 'ZYF=1 ZYU=0' && printf '%s\n' "$o" | grep -q 'companion  : PASS' || fail "diag true conflict: $o"
+  grep -q 'ZYGISK_UNPROVEN=' "$ROOT/tools/asb_diag.sh" && cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag totals/identity'
+  echo 'PASS zygisk provider root identity: KernelSU Next + BreZygisk + stale payload = kernelsu_next, ONE provider, coexistence unproven, no_mutation (not yukisu_lkm, not multiple_enabled); YukiSU only with its daemon marker; true conflicts and binary-only stay fail-closed; asbdiag UNPROVEN with companion PASS shown apart'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

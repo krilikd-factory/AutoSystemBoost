@@ -63,7 +63,24 @@ _ns_cat() {
   fi
   cat "$1" 2>/dev/null
 }
-_ns_same() { _ns_cat "$1" | cmp -s - "$2" 2>/dev/null; }
+# Byte for byte, inside init's namespace when it can be entered: the payload path is the same
+# there. (V66 test31: reading through $(...) dropped trailing newlines, so a JSON table without
+# one always read "differs".)
+_ns_enter() { [ -z "${ASB_DIAG_NO_NSENTER:-}" ] && command -v nsenter >/dev/null 2>&1 && nsenter -t 1 -m -- true 2>/dev/null; }
+_ns_same() {
+  if _ns_enter; then nsenter -t 1 -m -- cmp -s "$1" "$2" 2>/dev/null; return $?; fi
+  cmp -s "$1" "$2" 2>/dev/null
+}
+_ns_hash() {
+  if _ns_enter; then nsenter -t 1 -m -- sha256sum "$1" 2>/dev/null | cut -c1-12; return 0; fi
+  sha256sum "$1" 2>/dev/null | cut -c1-12
+}
+# Every entry stacked at a path in init's mountinfo, oldest first: count and sources (field 4 of
+# mountinfo is the source root, after " - " the fs type and device).
+_ns_mounts() {
+  awk -v t="$1" '$5 == t { n++; s = s (s ? "; " : "") $4 " " $(NF-1) } END { printf "%d%s", n, (s ? " (" s ")" : "") }' \
+    "${ASB_DIAG_INIT_MOUNTINFO:-/proc/1/mountinfo}" 2>/dev/null
+}
 _ns_log() {
   grep -s "action=$1 " "${ASB_DIAG_MOUNTS_LOG:-/data/adb/asb/vendor_mounts.log}" | tail -n 3 | while IFS= read -r _nl; do P "    $_nl"; done
 }
@@ -107,7 +124,7 @@ OFF(){ P "  [OFF ] $1"; OFFN=$((OFFN+1)); OFF_LIST="${OFF_LIST:+$OFF_LIST, }$2";
 # best quality). Neither PASS (it is not what was asked) nor FAIL (something was kept): counted
 # apart, appended to the totals line only when present, so older parsers keep "PASS=n FAIL=n".
 DEGN=0; DEG_LIST=""
-ZYF=0; ZYF_LIST=""; ZYD=0
+ZYF=0; ZYF_LIST=""; ZYD=0; ZYU=0
 DEG(){
   P "  [DEGR] $1"
   P "         want: $2   live: $3"
@@ -819,6 +836,11 @@ if [ -f /data/adb/asb/ltpo_bind_manifest.txt ]; then
   NOTE "manifest target: ${_lt_t:-<malformed>}"
   NOTE "mount seen: $(_ns_where "$_lt_t")   runtime: ${_lt_runtime:-none}"
   _ns_log ltpo_bind
+  # V66 test31: what is actually in front of the display service, as facts for the next report:
+  # the hashes of the live file (init namespace, this shell), ASB's payload and the stock file
+  # underneath, and every mount stacked at the path. Nothing is changed here.
+  NOTE "content: live(init)=$(_ns_hash "$_lt_t") live(shell)=$(sha256sum "$_lt_t" 2>/dev/null | cut -c1-12) payload=$(sha256sum "$_lt_p" 2>/dev/null | cut -c1-12)"
+  NOTE "mounts at the target in init namespace: $(_ns_mounts "$_lt_t")"
   if [ -z "$_lt_t" ] || [ -z "$_lt_p" ]; then
     V "LTPO manifest parses (target|payload)" "well-formed" "malformed"
   elif [ ! -f "$_lt_p" ]; then
@@ -2525,7 +2547,7 @@ if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != a
     applied|retained|already_active|reapplied) _btg=full ;; applied_lower|retained_lower) _btg=partial ;;
     not_kept|conflict|refused) _btg=failed ;; '') _btg='' ;; *) _btg=skipped ;; esac
   case "$_btg" in
-    full) V "codec preference read back as the best candidate on every requested axis" full full eq ;;
+    full) V "codec preference read back as the best candidate on every requested axis (nominal Bluetooth codec pair; final A2DP stage separate)" full full eq ;;
     partial) DEG "codec preference held only in part (${_bto}): $_btax" full "partial" bt_codec ;;
     failed) V "codec preference read back as targeted: $_btax" full "$_bto" eq ;;
     *) V "codec preference read back (${_bto:-no attempt yet}, grade ${_btg:-none}: not a verdict)" full "" has ;;
@@ -2534,6 +2556,13 @@ if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != a
   # best candidate, what did not hold, what a fallback left untried. Information, not a verdict.
   _btpb="$(printf '%s\n' "$_bts" | sed -n 's/^live_pair_best=//p' | head -n 1)"
   [ -z "$_btpb" ] || echo "  [INFO] codec pairs (quality@rate): best $_btpb, kept $(printf '%s\n' "$_bts" | sed -n 's/^live_pair_final=//p' | head -n 1), did not hold $(printf '%s\n' "$_bts" | sed -n 's/^live_pairs_failed=//p' | head -n 1), not tried $(printf '%s\n' "$_bts" | sed -n 's/^live_pairs_untested=//p' | head -n 1), fallback $(printf '%s\n' "$_bts" | sed -n 's/^live_fallback_policy=//p' | head -n 1), supported pairs $(printf '%s\n' "$_bts" | sed -n 's/^live_joint_caps=//p' | head -n 1)"
+  # V66 test31: the nominal codec pair, the final A2DP stage and the helper's schedule are three
+  # facts. The final rate a player shows ("48 -> Android -> 48 -> 192") is not readable here.
+  _btk() { printf '%s\n' "$_bts" | sed -n "s/^live_$1=//p" | head -n 1; }
+  if [ -n "$(_btk result_scope)" ]; then
+    echo "  [INFO] codec result scope: $(_btk result_scope); nominal rate $(_btk nominal_codec_rate); final A2DP rate $(_btk final_a2dp_rate) (evidence $(_btk final_a2dp_evidence)); activation during playback $(_btk activated_during_playback); rearm $(_btk rearm_state) x$(_btk rearm_count)"
+    echo "  [INFO] codec helper schedule: $(_btk schedule_mode), next $(_btk next_callback_reason), recurring tick $(_btk recurring_tick_scheduled); events: registration $(_btk event_registration), audio device callback $(_btk audio_device_callback), playback callback $(_btk playback_callback), last $(_btk last_event_action), evaluations by $(_btk last_eval_trigger); fallback $(_btk fallback_count)/6"
+  fi
 fi
 _rs_c="$(cfg audio_resampler)"
 _rs_live="$(gp ro.audio.resampler.psd.stopband)/$(gp ro.audio.resampler.psd.halflength)"
@@ -5240,9 +5269,13 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
          || [ "$(_zd_pfield provider_kind)" = ambiguous ]; then
         ZYF=$((ZYF + 1)); ZYF_LIST="${ZYF_LIST:+$ZYF_LIST, }provider conflict ($(_zd_pfield conflict | tr -cd 'a-z0-9_ '))"
       fi
+      # One provider beside a staged payload whose coexistence is not proven: not a conflict and
+      # not a PASS either - no library is moved (no_mutation); the companion is judged apart.
+      [ "$(_zd_pfield coexistence_class)" = unproven ] && ZYU=$((ZYU + 1))
     fi
     if [ "${ZYF:-0}" -gt 0 ]; then _zd_health="FAIL - $ZYF_LIST"
     elif [ "${ZYD:-0}" -gt 0 ]; then _zd_health='DEGRADED - accepted events with as many refusals'
+    elif [ "${ZYU:-0}" -gt 0 ]; then _zd_health="UNPROVEN - one provider beside a staged payload whose coexistence is not proven ($(_zd_pfield conflict | tr -cd 'a-z0-9_')); libraries not moved"
     else case "$_zd_state" in
       connected|confirmed) _zd_health='PASS - by the evidence below (no improvement percentage is claimed)' ;;
       quiet) _zd_health='PASS (quiet) - confirmed earlier with the current policy; not a current connection' ;;
@@ -5253,6 +5286,13 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
     P "  ASB <-> ZYGISK / INJECTION VERDICT"
     P "     link       : $_zd_verdict"
     P "     health     : $_zd_health"
+    case "$_zd_state:$(_asb_zdiag_field events_dropped_invalid):$(_asb_zdiag_field policy_seen_generation)" in
+      connected:0:*|confirmed:0:*|quiet:0:*)
+        if [ "$(_asb_zdiag_field policy_seen_generation)" = "$(_asb_zdiag_field policy_generation)" ]; then
+          P "     companion  : PASS - accepted senders, no refused frame, policy acknowledged (judged apart from the provider verdict)"
+        else P "     companion  : events accepted; policy acknowledgement pending"; fi ;;
+      *) P "     companion  : see link and refused above" ;;
+    esac
     P "     refused    : invalid=$(_asb_zdiag_field events_dropped_invalid) reasons=$(_asb_zdiag_field invalid_reasons) consistent=$(_asb_zdiag_field invalid_reasons_consistent) auth_by_credentials=$(_asb_zdiag_field auth_by_credentials) auth_by_peercred=$(_asb_zdiag_field auth_by_peercred)"
     P "     provider   : kind=$(_zd_pfield provider_kind) builtin_payload=$(_zd_pfield builtin_payload) coexistence=$(_zd_pfield coexistence_class) root_stack=$(_zd_pfield root_stack)"
     P "     injection  : loaded=$(_asb_zdiag_field loaded_processes) freshness=$(_asb_zdiag_field state_freshness) age_ms=$(_asb_zdiag_field state_age_ms) events=$(_asb_zdiag_field events_total) spawn=$(_asb_zdiag_field spawn_events)"
@@ -5441,6 +5481,7 @@ fi
 P ""
 P "  C. VERDICT"
 [ "${ZYF:-0}" -gt 0 ] && P "     ZYGISK_FAIL=$ZYF - overall health is NOT PASS even when FAIL=0: $ZYF_LIST (Zygisk section above)."
+[ "${ZYU:-0}" -gt 0 ] && P "     ZYGISK_UNPROVEN=$ZYU - one Zygisk provider beside a staged payload whose coexistence is not proven: not a PASS; nothing was moved (Zygisk section above)."
 [ "${ZYD:-0}" -gt 0 ] && P "     ZYGISK_DEGRADED=$ZYD - the companion accepted events but refused at least as many (Zygisk section above)."
 if [ "$FAIL" -eq 0 ] && [ "$HELDN" -gt 0 ]; then
   P "     FAIL=0 · HELD=$HELDN - no install failure, but $HELD_LIST is kept off on purpose by an ASB safety guard (details above); it stays off until the guard's cause is investigated."
@@ -5468,7 +5509,7 @@ P "     11 PASS and 30 PASS with FAIL=0 are both healthy installs. Read FAIL, no
 P ""
 # HELD is appended only when present, so every report without a held guard keeps the line
 # it always had (log intake and older readers parse "PASS=n FAIL=n").
-P "  PASS=$PASS   FAIL=$FAIL   N/A=$NA   OFF=$OFFN   info=$INFO$([ "$HELDN" -gt 0 ] && printf '   HELD=%s' "$HELDN")$([ "$DEGN" -gt 0 ] && printf '   DEGRADED=%s' "$DEGN")$([ "${ZYF:-0}" -gt 0 ] && printf '   ZYGISK_FAIL=%s' "$ZYF")$([ "${ZYD:-0}" -gt 0 ] && printf '   ZYGISK_DEGRADED=%s' "$ZYD")"
+P "  PASS=$PASS   FAIL=$FAIL   N/A=$NA   OFF=$OFFN   info=$INFO$([ "$HELDN" -gt 0 ] && printf '   HELD=%s' "$HELDN")$([ "$DEGN" -gt 0 ] && printf '   DEGRADED=%s' "$DEGN")$([ "${ZYF:-0}" -gt 0 ] && printf '   ZYGISK_FAIL=%s' "$ZYF")$([ "${ZYD:-0}" -gt 0 ] && printf '   ZYGISK_DEGRADED=%s' "$ZYD")$([ "${ZYU:-0}" -gt 0 ] && printf '   ZYGISK_UNPROVEN=%s' "$ZYU")"
 [ "$DEGN" -gt 0 ] && P "  DEGRADED = checks that held only in part (not counted as PASS or FAIL): $DEG_LIST"
 [ "$HELDN" -gt 0 ] && P "  HELD = checks kept off on purpose by an ASB safety guard: $HELD_LIST (excluded from pass_ratio)"
 [ "$OFFN" -gt 0 ] && P "  OFF = checks not run because the setting is off/auto here: $OFF_LIST"

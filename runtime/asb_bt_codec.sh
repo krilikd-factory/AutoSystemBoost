@@ -88,7 +88,7 @@ case "${1:-status}" in
     _wr="$(_rate)"
     if [ "$_w" = auto ] && [ "$_wr" = auto ]; then
       _stop
-      rm -f "$STF" 2>/dev/null
+      rm -f "$STF" "$STF.ledger" 2>/dev/null
       echo "result=stock"
       exit 0
     fi
@@ -121,7 +121,7 @@ case "${1:-status}" in
     ;;
   stop)
     _stop
-    rm -f "$STF" "$OUT" 2>/dev/null
+    rm -f "$STF" "$STF.ledger" "$OUT" 2>/dev/null
     echo "result=stopped"
     ;;
   status)
@@ -137,6 +137,8 @@ case "${1:-status}" in
     if [ -f "$DEX" ]; then echo "helper=1"; else echo "helper=0"; fi
     if _alive; then echo "watch=1"; else echo "watch=0"; fi
     [ -s "$STF" ] && sed 's/^/live_/' "$STF" 2>/dev/null
+    # The last outcomes across watcher restarts (a new choice restarts the watcher), oldest first.
+    [ -s "$STF.ledger" ] && tail -n 8 "$STF.ledger" 2>/dev/null | sed 's/^/ledger_/'
     [ -s "$OUT" ] && tail -n 3 "$OUT" 2>/dev/null | sed 's/^/out_/'
     [ -s "$LOG" ] && tail -n 3 "$LOG" 2>/dev/null | sed 's/^/log_/'
     if [ "${2:-}" = probe ] && _ready >/dev/null 2>&1; then

@@ -81,6 +81,16 @@ public final class BtSim {
         if (action != null && !action.endsWith("CODEC_CONFIG_CHANGED")) f("ctxLost").setBoolean(null, true);
         call("schedule", new Class<?>[] { long.class }, 1200L);
     }
+    static void playback(boolean on) throws Exception { call("playbackChanged", new Class<?>[] { boolean.class }, on); }
+    static void audioDevice(boolean added) throws Exception { call("audioDevices", new Class<?>[] { boolean.class, boolean.class }, added, true); }
+    static void expectQueueEmpty(String name) throws Exception {
+        if (Handler.pending() != 0) { System.out.println("FAIL " + name + ": callbacks still queued: " + Handler.pending()); fails++; }
+        expect(name, "schedule_mode", "event_idle"); expect(name, "next_callback_reason", "none"); expect(name, "recurring_tick_scheduled", "no");
+    }
+    static List<String> ledgerLines() throws Exception {
+        java.nio.file.Path l = java.nio.file.Paths.get(stateFile + ".ledger");
+        return java.nio.file.Files.exists(l) ? java.nio.file.Files.readAllLines(l) : new ArrayList<String>();
+    }
     static Map<String, String> st() throws Exception {
         Map<String, String> m = new LinkedHashMap<>();
         for (String l : java.nio.file.Files.readAllLines(java.nio.file.Paths.get(stateFile))) { int i = l.indexOf('='); if (i > 0) m.put(l.substring(0, i), l.substring(i + 1)); }
@@ -322,6 +332,108 @@ public final class BtSim {
             a.dev = d; a.cur = Cfg.of("LHDC V5", 19, 0x8, 0x8009); run(400000);
             expect(sc, "attempt", "2"); expect(sc, "events", "uptime");
             expect(sc, "retained", "reconnect");   /* proven by a later check of the NEW link, not carried over */
+            break; }
+        /* ---- V66 test31 event-first watcher and activation rearm ---- */
+        case "E01_healthy_idle_queue_empty": {   /* BT-08/09/30: after the write and its one check, nothing is scheduled */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "applied"); expect(sc, "last_eval_trigger", "boot_initial");
+            run(130000); expect(sc, "state", "retained"); expectQueueEmpty(sc);
+            int n = Handler.delays.size(); run(7200000);
+            if (Handler.delays.size() != n) { System.out.println("FAIL " + sc + ": healthy idle scheduled " + (Handler.delays.size() - n) + " callbacks"); fails++; }
+            expectWrites(sc, 1); expect(sc, "result_scope", "nominal_bluetooth_codec_pair"); expect(sc, "final_a2dp_rate", "not_exposed");
+            break; }
+        case "E02_nominal_192_playback_rearm": {   /* BT-31/34/37/40: the link already reads 192 (the "Maximum did nothing" case) */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0); expect(sc, "rearm_state", "not_needed");
+            playback(true); run(6000);
+            expectWrites(sc, 2);
+            if (!a.sent.get(0).startsWith("8009@8 ") || !a.sent.get(1).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": rearm sequence " + a.sent); fails++; }
+            expect(sc, "state", "applied"); expect(sc, "reason", "activated_during_playback"); expect(sc, "rearm_state", "success");
+            expect(sc, "rearm_count", "1"); expect(sc, "r_readback", "192000"); expect(sc, "q_readback", "32777"); expect(sc, "pair_final", "32777@192000");
+            expect(sc, "result_scope", "final_a2dp_unverified"); expect(sc, "activated_during_playback", "1"); expect(sc, "last_eval_trigger", "playback");
+            run(130000); expect(sc, "state", "retained");
+            playback(false); run(2000); playback(true); run(60000); playback(false); playback(true); run(60000);
+            expectWrites(sc, 2);                                              /* no rearm on every track or pause */
+            run(200000); expectQueueEmpty(sc);
+            List<String> l = ledgerLines();
+            if (l.size() < 3 || !l.toString().contains("rearm=intermediate_applied") || !l.toString().contains("rearm=success")) { System.out.println("FAIL " + sc + ": ledger " + l); fails++; }
+            if (l.toString().matches(".*([0-9A-F]{2}:){5}.*")) { System.out.println("FAIL " + sc + ": ledger carries an address"); fails++; }
+            break; }
+        case "E03_max_nominal_best_rearm": {   /* BT-32: Maximum on a link already at its best pair is not a silent no-op */
+            setup(lhdc(0x20, 0x8007, 0x2A, "accept"), "max", "max"); f("events").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0);
+            playback(true); run(6000); expectWrites(sc, 2); expect(sc, "rearm_state", "success"); expect(sc, "pair_final", "32775@192000");
+            break; }
+        case "E04_boot_write_then_playback": {   /* the auto case: 48 -> 192 written before any playback, then music starts */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "applied"); expect(sc, "activated_during_playback", "0"); expectWrites(sc, 1);
+            playback(true); run(6000); expectWrites(sc, 3); expect(sc, "rearm_state", "success"); expect(sc, "activated_during_playback", "1");
+            break; }
+        case "E05_write_during_playback_no_rearm": {   /* the manual 96 -> 192 case: a value-changing write while music plays */
+            setup(lhdc(0x8, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("playbackActive").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "applied"); expect(sc, "activated_during_playback", "1"); expectWrites(sc, 1);
+            playback(false); playback(true); run(6000); expectWrites(sc, 1); expect(sc, "rearm_state", "not_needed");
+            break; }
+        case "E06_no_96_no_rearm": {   /* BT-35: 96 kHz not offered - no blind write */
+            setup(lhdc(0x20, 0x8009, 0x22, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); playback(true); run(6000); expectWrites(sc, 0); expect(sc, "rearm_state", "not_possible_96_not_exposed");
+            expect(sc, "state", "already_active");
+            break; }
+        case "E07_rearm_interrupted": {   /* BT-36: a reconnect while the 96 kHz step is out */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); playback(true); run(1300);                   /* intermediate write out, readback due */
+            expectWrites(sc, 1); BluetoothDevice nd = new BluetoothDevice(); a.dev = nd; a.cur = Cfg.of("LHDC V5", 19, 0x2, 0x8009);
+            event("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED"); run(8000);
+            expect(sc, "attempt", "2"); expect(sc, "r_readback", "192000");
+            if (Integer.parseInt(st().get("stale_readbacks")) < 1) { System.out.println("FAIL " + sc + ": the old rearm readback was not dropped"); fails++; }
+            if (a.sent.size() != 2 || !a.sent.get(1).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": writes after the reconnect " + a.sent); fails++; }
+            break; }
+        case "E08_fallback_bounded_no_device": {   /* BT-01/12/13/14: no device, no event source: 6 checks, then nothing */
+            A2dp x = lhdc(0x2, 0x8009, 0x2A, "accept"); x.dev = null; setup(x, "abr", "192");
+            start(); run(7200000); expect(sc, "state", "waiting_device"); expectWrites(sc, 0);
+            int n = 0; for (long d : Handler.delays) if (d == 300000) n++;
+            if (n != 6) { System.out.println("FAIL " + sc + ": fallback checks " + n + " (want 6)"); fails++; }
+            expect(sc, "fallback", "exhausted"); expect(sc, "schedule_mode", "waiting"); expect(sc, "next_callback_reason", "none");
+            if (Handler.pending() != 0) { System.out.println("FAIL " + sc + ": still polling"); fails++; }
+            break; }
+        case "E09_device_callback_connection": {   /* BT-03: a headset after the watcher, told by the audio device callback */
+            A2dp x = lhdc(0x2, 0x8009, 0x2A, "accept"); BluetoothDevice d = x.dev; x.dev = null; setup(x, "abr", "192"); f("devCb").setBoolean(null, true);
+            start(); run(10000); expect(sc, "state", "waiting_device");
+            if (Handler.pending() != 0) { System.out.println("FAIL " + sc + ": polls for a device despite the callback"); fails++; }
+            a.dev = d; audioDevice(true); run(4000); expect(sc, "state", "applied"); expect(sc, "last_eval_trigger", "a2dp_output_added"); expectWrites(sc, 1);
+            expect(sc, "events_audio_device_count", "1");
+            break; }
+        case "E10_playback_storm": {   /* BT-10/38: a burst of playback changes = one rearm at most */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000);
+            for (int i = 0; i < 51; i++) { playback(i % 2 == 0); run(100); }   /* ends playing */
+            run(60000); expectWrites(sc, 2); expect(sc, "rearm_count", "1");
+            if (Handler.pending() > 2) { System.out.println("FAIL " + sc + ": queued callbacks grow: " + Handler.pending()); fails++; }
+            break; }
+        case "E11_rearm_then_outside_changes": {   /* BT-17/38: the existing conflict rule still ends it */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); playback(true); run(6000); expectWrites(sc, 2);
+            a.cur.rate = 0x2; event("android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"); run(10000); expectWrites(sc, 3);
+            a.cur.rate = 0x2; event("android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"); run(10000);
+            expect(sc, "state", "conflict"); expectWrites(sc, 3); run(7200000); expectWrites(sc, 3);
+            break; }
+        case "E12_rearm_budget": {   /* the rearm never takes the last writes of the budget */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); f("writes").setInt(null, 5); playback(true); run(6000);
+            expectWrites(sc, 0); expect(sc, "rearm_state", "skipped_write_budget");
+            break; }
+        case "E13_rearm_intermediate_refused": {   /* the stack keeps 192 and ignores 96: no loop, no second rearm */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); a.policy = "ignore"; playback(true); run(6000);
+            expectWrites(sc, 1); expect(sc, "rearm_state", "failed:intermediate_not_kept"); expect(sc, "activated_during_playback", "0");
+            playback(false); playback(true); run(60000); expectWrites(sc, 1);
+            break; }
+        case "E14_disconnect_pending_followups": {   /* BT-15/16: a disconnect while follow-ups are due */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); event("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED"); run(3000);
+            a.dev = null; audioDevice(false); run(120000); expect(sc, "state", "waiting_device");
+            if (Handler.pending() != 0) { System.out.println("FAIL " + sc + ": callbacks left after the disconnect"); fails++; }
+            int w = a.writes; run(3600000); expectWrites(sc, w);
             break; }
         case "once_not_kept": {   /* the one-shot path exits with the terminal verdict */
             setup(lhdc(0x8, 0x8009, 0x2A, "ignore"), "990", "keep"); f("stateFile").set(null, null); f("mode").set(null, "apply");

@@ -10894,8 +10894,11 @@ t_bt_ldac_quality_runtime() (
   # V66 test30: the steady cadence is unchanged (30 min only once broadcasts are proven to
   # arrive; otherwise 2 min with a headset, 5 min without, uptime only); a registration that is
   # accepted but never delivers no longer leaves a post-boot connection unchecked for 30 min.
-  grep -qF 'events && eventsSeen ? 1800000 : (activeCodec() != null ? 120000 : 300000)' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'the helper polls too often'
-  grep -qF 'eventsSeen = true; followups = 3;' "$ROOT/src/btcodec/asb/BtCodec.java" && grep -qF 'schedule(1200);' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'a received broadcast does not prove delivery or start the bounded follow-ups'
+  # V66 test31: no recurring tick at all - one check after a write, follow-ups after an event,
+  # a bounded fallback only while no event source can tell a connection.
+  ! grep -qE '1800000|activeCodec\(\) != null \? 120000' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'the helper still has a recurring cadence'
+  grep -qF 'static final int FALLBACK_MAX = 6;' "$ROOT/src/btcodec/asb/BtCodec.java" && grep -qF 'recurring_tick_scheduled=no' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'fallback not bounded'
+  grep -qF 'eventsSeen = true;' "$ROOT/src/btcodec/asb/BtCodec.java" && grep -qF 'if (followUp) followups = 3;' "$ROOT/src/btcodec/asb/BtCodec.java" || fail 'a received broadcast does not prove delivery or start the bounded follow-ups'
   # The real helper in a JVM over android.* stubs: the delays its Handler is given.
   if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
     J="$T/j"; mkdir -p "$J/src/asb"
@@ -10908,16 +10911,18 @@ public final class Cadence {
     static long tick() throws Exception {
         android.os.Handler.delays.clear();
         Method t = BtCodec.class.getDeclaredMethod("tick"); t.setAccessible(true); t.invoke(null);
-        return android.os.Handler.delays.get(android.os.Handler.delays.size() - 1);
+        return android.os.Handler.delays.isEmpty() ? -1 : android.os.Handler.delays.get(android.os.Handler.delays.size() - 1);
     }
     public static void main(String[] a) throws Exception {
         f("handler").set(null, new android.os.Handler(null));
         f("events").setBoolean(null, true);
         StringBuilder o = new StringBuilder();
-        o.append(tick());                                  // registered, nothing received yet, no headset
-        f("eventsSeen").setBoolean(null, true); f("followups").setInt(null, 3);   // what onReceive sets
-        for (int i = 0; i < 4; i++) o.append(' ').append(tick());
-        f("events").setBoolean(null, false); o.append(' ').append(tick());       // no broadcasts at all
+        o.append(tick());                                  // registered, nothing received yet, no headset: bounded fallback
+        f("eventsSeen").setBoolean(null, true); f("followups").setInt(null, 3);   // what an event sets
+        for (int i = 0; i < 3; i++) o.append(' ').append(tick());
+        f("devCb").setBoolean(null, true); o.append(' ').append(tick());          // a device callback tells connections: nothing
+        f("devCb").setBoolean(null, false); f("events").setBoolean(null, false);
+        for (int i = 0; i < 6; i++) o.append(' ').append(tick());                 // no source at all: the rest of the 6, then nothing
         Method lq = BtCodec.class.getDeclaredMethod("lhdcQuality", long.class, long.class); lq.setAccessible(true);
         o.append(" |");
         long[][] c = { {1000, 0x8009}, {1001, 0x8009}, {1002, 0x8009}, {1003, 0x8007}, {1000, 0x18009}, {1000, 0x9}, {1000, 0x800A}, {1000, -1}, {0, 0x8009} };
@@ -10928,7 +10933,7 @@ public final class Cadence {
 X
     if javac --release 8 -nowarn -d "$J/c" $(find "$J/src" -name '*.java') "$ROOT/src/btcodec/asb/BtCodec.java" 2>"$J/err"; then
       got="$(java -cp "$J/c" asb.Cadence 2>/dev/null)"
-      [ "$got" = '300000 5000 15000 45000 1800000 300000 | 8007 8006 8005 8009 18007 ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff' ] || fail "watcher cadence / LHDC mapping: $got"
+      [ "$got" = '300000 5000 15000 45000 -1 300000 300000 300000 300000 300000 -1 | 8007 8006 8005 8009 18007 ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff' ] || fail "watcher cadence / LHDC mapping: $got"
     else
       cat "$J/err" >&2; fail 'BtCodec.java does not compile'
     fi
@@ -10962,11 +10967,17 @@ t_bt_codec_attempts_runtime() (
             F06_second_watcher F06_api_not_exposed F06_refused F06_aac_untouched \
             F17_field_high_to_abr_192 F18_high_already_active F05_foreign_caps F09_event_storm F08_reconnect_scope \
             F19_reject_only_high_192 F20_high_192_accepted_then_reverted F21_three_rates_budget F22_manual_high_192_not_kept \
-            F23_ldac_joint_rejection F24_reconnect_without_broadcasts; do
+            F23_ldac_joint_rejection F24_reconnect_without_broadcasts \
+            E01_healthy_idle_queue_empty E02_nominal_192_playback_rearm E03_max_nominal_best_rearm E04_boot_write_then_playback \
+            E05_write_during_playback_no_rearm E06_no_96_no_rearm E07_rearm_interrupted E08_fallback_bounded_no_device \
+            E09_device_callback_connection E10_playback_storm E11_rearm_then_outside_changes E12_rearm_budget \
+            E13_rearm_intermediate_refused E14_disconnect_pending_followups; do
     out="$(java -cp "$T/c" asb.BtSim "$sc" 2>&1 | grep -v '^Picked up')" || fail "$out"
     [ "$out" = "ok $sc" ] || fail "$out"
   done
   # The scenarios must fail on the defects they guard (mutations of a temporary copy only):
+  # V66 test31: H - a recurring 30-minute tick restored, I - a rearm on every playback start,
+  # J - an unbounded fallback.
   # A - the old removeCallbacksAndMessages(null) that dropped a pending readback,
   # B - a degraded Maximum reported as a full one, C - no bound on writes per profile.
   mkdir -p "$T/m"
@@ -10974,7 +10985,8 @@ t_bt_codec_attempts_runtime() (
   # channel mode, F - the High candidate swapped for the link's current ABR before the first write,
   # G - the stale-readback guard removed.
   for mut in A:F06_late_readback B:F17_field_high_to_abr_192 C:F01_stack_keeps_0x8009 D:F21_three_rates_budget \
-             E:F02_max_48_to_192 F:F19_reject_only_high_192 G:F06_late_readback; do
+             E:F02_max_48_to_192 F:F19_reject_only_high_192 G:F06_late_readback \
+             H:E01_healthy_idle_queue_empty I:E02_nominal_192_playback_rearm J:E08_fallback_bounded_no_device; do
     m="${mut%%:*}"; sc="${mut#*:}"
     cp "$ROOT/src/btcodec/asb/BtCodec.java" "$T/m/BtCodec.java"
     case "$m" in
@@ -10985,6 +10997,9 @@ t_bt_codec_attempts_runtime() (
       E) sed -i 's/rate, bits, ch, cs1, c2, c3, c4);/rate, 4, 1, cs1, c2, c3, c4);/' "$T/m/BtCodec.java" ;;
       F) sed -i 's/        long best = want == Q_MAX ? 1000 : want;/        long best = want == Q_MAX \&\& lhdc ? (cur \& 0xFF) : want == Q_MAX ? 1000 : want;/' "$T/m/BtCodec.java" ;;
       G) sed -i 's/        if (myAttempt != attempt || mySeq != writeSeq) { stale++; return; }/        if (false) { stale++; return; }/' "$T/m/BtCodec.java" ;;
+      H) sed -i 's/        if (next >= 0) { handler.removeCallbacks(TICK); handler.postDelayed(TICK, next); tickPending = true; trigger = why; }/        if (next < 0) next = 1800000; if (next >= 0) { handler.removeCallbacks(TICK); handler.postDelayed(TICK, next); tickPending = true; trigger = why; }/' "$T/m/BtCodec.java" ;;
+      I) sed -i 's/        if (exit || !playbackActive || activatedInPlayback || rearmCount > 0 || p.r != 0x20) return false;/        if (exit || !playbackActive || p.r != 0x20) return false;/' "$T/m/BtCodec.java" ;;
+      J) sed -i 's/        else if (fallbackCount < FALLBACK_MAX \&\& /        else if (true \&\& /' "$T/m/BtCodec.java" ;;
     esac
     ! cmp -s "$T/m/BtCodec.java" "$ROOT/src/btcodec/asb/BtCodec.java" || fail "mutation $m no longer applies"
     rm -rf "$T/mc"; mkdir "$T/mc"
@@ -11001,7 +11016,7 @@ t_bt_codec_attempts_runtime() (
   MODDIR="$T/m" ASB_CONFIG_STATE="$T/s" sh "$sc" status | grep -qx 'want_rate=max' || fail 'max rate is not read'
   grep -q "bt_ldac_(quality|rate)=" "$ROOT/service.sh" && grep -q 'max|990|660|330|abr|44|48|88|96|192' "$ROOT/service.sh" || fail 'boot does not start the helper for Maximum'
   grep -q 'result=busy' "$sc" || fail 'a one-shot apply can still race the watcher'
-  echo 'PASS bt codec attempts: 38 JVM scenarios on the real helper (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
+  echo 'PASS bt codec attempts: 52 JVM scenarios on the real helper (V66 test31: healthy idle schedules nothing, one 96->192 activation rearm per connection when playback starts on a link already at 192 or written before playback, none on a write during playback, none without 96 kHz, interrupted rearm dropped, bounded fallback only without an event source, audio-device callback connection, playback storm, budget, conflict), 10 mutations caught; earlier: (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
 )
 
 t_bt_diag_grade_runtime() (
@@ -11030,7 +11045,7 @@ t_bt_diag_grade_runtime() (
     || fail "field case: $field"
   printf '%s\n' "$field" | grep -q '^V|codec preference' && fail "the field case still gives a PASS/FAIL check: $field"
   full="$(run watch=1 live_outcome=retained live_grade=full live_q_verdict=applied live_r_verdict=applied)"
-  printf '%s\n' "$full" | grep -q '^V|codec preference read back as the best candidate on every requested axis|full|full|eq$' || fail "full case: $full"
+  printf '%s\n' "$full" | grep -q '^V|codec preference read back as the best candidate on every requested axis (nominal Bluetooth codec pair; final A2DP stage separate)|full|full|eq$' || fail "full case: $full"
   old="$(run watch=1 live_outcome=retained_lower)"
   printf '%s\n' "$old" | grep -q '^DEG|' || fail "an older helper without a grade still passes a lower result: $old"
   bad="$(run watch=1 live_outcome=not_kept live_grade=failed)"
@@ -11431,6 +11446,16 @@ rm -f "$T/init.mi"; [ "$(_ns_where "$TG")" = 'init namespace=unreadable  this sh
 printf 'ts=1 action=ltpo_bind result=applied owner=asb\nts=2 action=mmfeed_bind result=applied\nts=3 action=ltpo_range result=skipped\nts=4 action=ltpo_bind result=removed\n' > "$T/vm.log"
 [ "$(_ns_log ltpo_bind | wc -l)" = 2 ] && _ns_log ltpo_bind | grep -q 'result=removed' && ! _ns_log ltpo_bind | grep -q ltpo_range || fail 'log tail'
 [ "$(_ns_log mmfeed_bind)" = '    ts=2 action=mmfeed_bind result=applied' ] || fail 'mmfeed log tail'
+# V66 test31: through a real nsenter path a JSON table WITHOUT a trailing newline that matches
+# byte for byte must read the same (the $(...) read used to add a newline: always "differs").
+mkdir -p "$T/bin"; printf '#!/bin/sh\nshift 4\nexec "$@"\n' > "$T/bin/nsenter"; chmod 755 "$T/bin/nsenter"
+printf '{"hw_enable": true}' > "$TG"; printf '{"hw_enable": true}' > "$PL"
+( unset ASB_DIAG_NO_NSENTER; PATH="$T/bin:$PATH"; _ns_same "$TG" "$PL" ) || fail 'a table without a trailing newline read as differing'
+printf '{"hw_enable": false}' > "$TG"
+( unset ASB_DIAG_NO_NSENTER; PATH="$T/bin:$PATH"; _ns_same "$TG" "$PL" ) && fail 'a differing table read as the same'
+h1="$( unset ASB_DIAG_NO_NSENTER; PATH="$T/bin:$PATH"; _ns_hash "$TG")"; [ "${#h1}" = 12 ] || fail "hash: $h1"
+printf '1 0 259:1 / / rw - ext4 /dev/root rw\n2 1 254:40 /asb/ltpo_patched/x %s ro - f2fs /dev/block/dm-40 rw\n3 2 0:99 /m/x %s ro - overlay overlay rw\n' "$TG" "$TG" > "$T/init.mi"
+case "$(_ns_mounts "$TG")" in 2\ \(*overlay*) : ;; *) fail "mount stack: $(_ns_mounts "$TG")" ;; esac
 # Both sections read through the helpers; neither still asks only this shell's table.
 python3 - "$D" <<'PY' || fail 'sections still read only this shell mount table'
 import sys
