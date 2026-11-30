@@ -4617,6 +4617,7 @@
   "evox_r_field_aa_failed": "el A/A de campo encontró una diferencia donde no la hay",
   "evox_r_exp_dir_unwritable": "no se pudo escribir el directorio del ejecutor",
   "evox_r_packet_unwritable": "no se pudo escribir el paquete",
+  "evox_aa_hint": "A/A es una prueba de control con ajustes idénticos que comprueba la precisión de la medición. Espere a que termine y no ejecute otras pruebas a la vez. Después, el motor ofrecerá el siguiente paso, A/B/A.",
   "evox_scope_mem": "Esto afecta solo al experimento del bus de memoria. El estado, el pasaporte de capacidades, el historial y la exportación siguen disponibles abajo.",
   "evox_proposed": "propuesto, no en marcha",
   "evox_s_aa_running": "A/A de campo en curso",

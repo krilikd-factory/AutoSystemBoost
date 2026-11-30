@@ -4617,6 +4617,7 @@
   "evox_r_field_aa_failed": "A/A lapangan menemukan perbedaan yang sebenarnya tidak ada",
   "evox_r_exp_dir_unwritable": "direktori eksekutor tidak dapat ditulis",
   "evox_r_packet_unwritable": "paket tidak dapat ditulis",
+  "evox_aa_hint": "A/A adalah uji kontrol dengan pengaturan identik untuk memeriksa ketelitian pengukuran. Tunggu sampai selesai dan jangan jalankan uji lain bersamaan. Setelah itu mesin akan menawarkan langkah berikutnya, A/B/A.",
   "evox_scope_mem": "Ini hanya menyangkut eksperimen bus memori. Status, paspor kemampuan, riwayat, dan ekspor tetap dapat dibaca di bawah.",
   "evox_proposed": "diusulkan, tidak berjalan",
   "evox_s_aa_running": "A/A lapangan berjalan",

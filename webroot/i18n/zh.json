@@ -4617,6 +4617,7 @@
   "evox_r_field_aa_failed": "现场 A/A 在本无差异处发现了差异",
   "evox_r_exp_dir_unwritable": "无法写入执行器目录",
   "evox_r_packet_unwritable": "无法写入数据包",
+  "evox_aa_hint": "A/A 是使用相同设置的对照运行，用于检查测量的精度。请等待其完成，期间不要同时运行其他测试。之后引擎会提供下一步：A/B/A。",
   "evox_scope_mem": "这仅涉及内存总线实验。下方的状态、能力护照、历史和导出仍可读取。",
   "evox_proposed": "已提议，未运行",
   "evox_s_aa_running": "现场 A/A 进行中",
