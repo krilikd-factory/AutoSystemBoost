@@ -22147,6 +22147,8 @@ function deviceValueClass(sec, key, value) {
   if (sec === 'kernel_external' && key === 'status' && /conflict|error|unsafe/.test(v)) return ' dev-bad';
   if (sec === 'lsposed_hooks' && key === 'findings') return v === '0' ? ' dev-good' : ' dev-warn';
   if (sec === 'zygisk_provider' && (key === 'provider' && v === 'conflict' || key === 'install_state' && v === 'multiple_enabled')) return ' dev-bad';
+  if (sec === 'zygisk_provider' && key === 'runtime_state') return v === 'running' ? ' dev-good' : (v === 'partial' || v === 'stale_from_previous_boot') ? ' dev-warn' : v === 'not_running' ? ' dev-bad' : '';
+  if (sec === 'zygisk_provider' && key === 'krizygisk_monitor') return v === 'tracing' ? ' dev-good' : ' dev-warn';
   if (sec === 'zygisk_observer' && key === 'ledger_restart_loops' && v !== 'none') return ' dev-warn';
   return '';
 }
@@ -22309,6 +22311,9 @@ function deviceDisplayValue(sec, key, value, d) {
     if (key === 'asb_libraries') return T('dev_zygisk_provider_lib_' + value, deviceFallbackLabel(value));
     if (key === 'provider' && value === 'unknown') return T('dev_zygisk_provider_unknown', deviceFallbackLabel(value));
     if (key === 'provider' && value === 'conflict') return T('dev_zygisk_provider_conflict_value', deviceFallbackLabel(value));
+    // KriZygisk reports its own runtime state (asb_zygisk_info.sh): fixed codes only.
+    if (key === 'runtime_state' && /^(running|partial|not_running|stale_from_previous_boot)$/.test(value))
+      return T('dev_zygisk_provider_rt_' + value, deviceFallbackLabel(value));
   }
   if (sec === 'zygisk_observer') {
     if (key === 'enabled' || key === 'lifecycle_hints' || key === 'launch_hints' || key === 'spawn_ledger' || key === 'auto_mode')
