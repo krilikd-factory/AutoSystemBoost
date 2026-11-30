@@ -50,7 +50,11 @@ MODS="${ASB_ZP_MODULES:-${MODDIR%/*}}"
 ADB="${ASB_ZP_ADB:-/data/adb}"
 ZP_SCHEMA=1
 
-_zpn() { tr 'A-Z' 'a-z' | tr -d ' _\r-' | tr -cd 'a-z0-9.'; }
+# Module names styled with Unicode "Mathematical Sans-Serif Bold" letters (ASB's own card is
+# "-𝗔𝗦𝗕", KriZygisk's is "-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸") read as their plain letters. Byte-sequence substitutions, so
+# no locale or multibyte-aware tool is needed.
+_zp_unbold() { sed -e 's/𝗔/A/g' -e 's/𝗕/B/g' -e 's/𝗖/C/g' -e 's/𝗗/D/g' -e 's/𝗘/E/g' -e 's/𝗙/F/g' -e 's/𝗚/G/g' -e 's/𝗛/H/g' -e 's/𝗜/I/g' -e 's/𝗝/J/g' -e 's/𝗞/K/g' -e 's/𝗟/L/g' -e 's/𝗠/M/g' -e 's/𝗡/N/g' -e 's/𝗢/O/g' -e 's/𝗣/P/g' -e 's/𝗤/Q/g' -e 's/𝗥/R/g' -e 's/𝗦/S/g' -e 's/𝗧/T/g' -e 's/𝗨/U/g' -e 's/𝗩/V/g' -e 's/𝗪/W/g' -e 's/𝗫/X/g' -e 's/𝗬/Y/g' -e 's/𝗭/Z/g' -e 's/𝗮/a/g' -e 's/𝗯/b/g' -e 's/𝗰/c/g' -e 's/𝗱/d/g' -e 's/𝗲/e/g' -e 's/𝗳/f/g' -e 's/𝗴/g/g' -e 's/𝗵/h/g' -e 's/𝗶/i/g' -e 's/𝗷/j/g' -e 's/𝗸/k/g' -e 's/𝗹/l/g' -e 's/𝗺/m/g' -e 's/𝗻/n/g' -e 's/𝗼/o/g' -e 's/𝗽/p/g' -e 's/𝗾/q/g' -e 's/𝗿/r/g' -e 's/𝘀/s/g' -e 's/𝘁/t/g' -e 's/𝘂/u/g' -e 's/𝘃/v/g' -e 's/𝘄/w/g' -e 's/𝘅/x/g' -e 's/𝘆/y/g' -e 's/𝘇/z/g'; }
+_zpn() { _zp_unbold | tr 'A-Z' 'a-z' | tr -d ' _\r-' | tr -cd 'a-z0-9.'; }
 _zpv() { tr -d '\r' | tr -cd 'A-Za-z0-9._+() -' | cut -c1-40; }
 # kind family display, from a normalized id and name; prints nothing for a non-provider
 _zp_classify() {  # id name
