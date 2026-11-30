@@ -32,7 +32,9 @@ _rate() {
   esac
 }
 _ap() {
-  if [ -x /system/bin/app_process64 ]; then echo /system/bin/app_process64
+  # ASB_BT_APP_PROCESS: host fixtures only (a fake runtime); never set on a device.
+  if [ -n "${ASB_BT_APP_PROCESS:-}" ] && [ -x "$ASB_BT_APP_PROCESS" ]; then echo "$ASB_BT_APP_PROCESS"
+  elif [ -x /system/bin/app_process64 ]; then echo /system/bin/app_process64
   elif [ -x /system/bin/app_process ]; then echo /system/bin/app_process
   else echo ""
   fi

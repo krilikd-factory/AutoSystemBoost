@@ -4903,6 +4903,7 @@
   "evox_r_owner_build_invalid": "l’identité de version du governor est invalide : chaque verdict est suspendu",
   "evox_r_no_owner_readback_review": "revérifié seulement : pas de revue de relecture par le propriétaire",
   "bt_l_nodevice": "Aucun appareil LDAC/LHDC actif",
+  "bt_l_nodevice_cadence": "lors de la dernière vérification de l’assistant {t} ; sans événements Bluetooth, il revérifie dans les 5 min d’activité",
   "bt_l_conflict": "Modifié en dehors d’ASB",
   "bt_l_conflict_d": "ASB a cessé de réappliquer",
   "bt_l_unsupported": "Non pris en charge par cette liaison",
