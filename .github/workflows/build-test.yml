@@ -43,6 +43,11 @@ on:
         required: false
         default: false
         type: boolean
+      krizygisk_preview:
+        description: 'KriZygisk only: send the exact Zygisk-topic post (same caption and ZIP) to the private chat for review. Nothing goes to the group.'
+        required: false
+        default: false
+        type: boolean
 
 # Test builds only upload an artifact and never publish a release.
 permissions:
@@ -1015,7 +1020,7 @@ jobs:
           if-no-files-found: error
 
       - name: Send KriZygisk privately
-        if: ${{ !inputs.krizygisk_group }}
+        if: ${{ !inputs.krizygisk_group && !inputs.krizygisk_preview }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_PRIVATE_CHAT: ${{ inputs.telegram_private_chat }}
@@ -1050,23 +1055,29 @@ jobs:
           PYKZ
 
       # Owner's command only (krizygisk_group): a release-style post with the ZIP in the Zygisk
-      # topic of @AutoSystemBoost. The topic is found from message 3425 inside it (a silent reply
-      # that is deleted at once, as for the ASB topics); if that fails nothing is posted. The
-      # caption comes from docs/TELEGRAM_RELEASE.txt in KriZygisk and stays within 1024 characters.
+      # topic of @AutoSystemBoost. The topic id is the TELEGRAM_TOPIC_ZYGISK setting when it holds
+      # a number; otherwise it is found from message 3425 inside the topic (a silent reply that is
+      # deleted at once, as for the ASB topics); if both fail nothing is posted. The caption comes
+      # from docs/TELEGRAM_RELEASE.txt in KriZygisk and stays within 1024 characters.
+      # krizygisk_preview sends that same post to the private chat instead, for review: no topic,
+      # no pin, and the step fails unless Telegram answers with a private chat.
       - name: Checkout ASB scripts (post helpers)
-        if: ${{ inputs.krizygisk_group }}
+        if: ${{ inputs.krizygisk_group || inputs.krizygisk_preview }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: asb
           persist-credentials: false
 
       - name: Post KriZygisk to the Zygisk topic
-        if: ${{ inputs.krizygisk_group }}
+        if: ${{ inputs.krizygisk_group || inputs.krizygisk_preview }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_CHAT: '@AutoSystemBoost'
           TG_ANCHOR: '3425'
+          TG_TOPIC_SET: ${{ secrets.TELEGRAM_TOPIC_ZYGISK || vars.TELEGRAM_TOPIC_ZYGISK }}
           TG_PIN: ${{ inputs.telegram_pin }}
+          TG_PREVIEW: ${{ inputs.krizygisk_preview && !inputs.krizygisk_group }}
+          TG_PRIVATE_CHAT: ${{ inputs.telegram_private_chat }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python3 - <<'PYKZG'
@@ -1076,9 +1087,17 @@ jobs:
           token, chat, anchor = os.environ["TG_TOKEN"], os.environ["TG_CHAT"], os.environ["TG_ANCHOR"]
           if not token:
               sys.exit("Missing bot token")
-          topic = post.topic_of(token, chat, anchor)
-          if not topic.isdigit():
-              sys.exit("Zygisk topic not found from message " + anchor + " - nothing posted")
+          preview = os.environ.get("TG_PREVIEW", "").lower() == "true"
+          if preview:
+              chat, topic = os.environ.get("TG_PRIVATE_CHAT", ""), ""
+              if not chat.isdecimal() or int(chat) <= 0:
+                  sys.exit("Invalid private chat ID - nothing sent")
+          else:
+              topic = os.environ.get("TG_TOPIC_SET", "").strip()
+              if not topic.isdigit():
+                  topic = post.topic_of(token, chat, anchor)
+              if not topic.isdigit():
+                  sys.exit("Zygisk topic not found from message " + anchor + " - nothing posted")
           e = lambda k: html.escape(os.environ.get(k, ""))
           title, blocks, footer = post.release_blocks(post.items("kz/docs/TELEGRAM_RELEASE.txt"))
           if not any(b for _, b in blocks):
@@ -1097,7 +1116,8 @@ jobs:
               else: blocks[longest][1].pop()
               cap = render()
           print(cap)
-          r = subprocess.run(["curl", "-sS", "--form-string", "chat_id=" + chat, "--form-string", "message_thread_id=" + topic,
+          where = ["--form-string", "chat_id=" + chat] + ([] if preview else ["--form-string", "message_thread_id=" + topic])
+          r = subprocess.run(["curl", "-sS"] + where + [
               "--form-string", "parse_mode=HTML", "--form-string", "caption=" + cap, "-F", "document=@" + os.environ["KZ_ZIP"],
               "https://api.telegram.org/bot" + token + "/sendDocument"], capture_output=True, text=True)
           try:
@@ -1107,6 +1127,11 @@ jobs:
           res = resp.get("result") or {}
           if r.returncode or not resp.get("ok"):
               sys.exit("Telegram post failed: " + str(resp.get("description", "request error")))
+          if preview:
+              if res.get("chat", {}).get("type") != "private":
+                  sys.exit("Telegram returned an unexpected chat type for the preview")
+              print("Sent the Zygisk-topic post to the private chat for review")
+              sys.exit(0)
           if str(res.get("message_thread_id", "")) != topic or res.get("chat", {}).get("type") != "supergroup":
               sys.exit("Telegram placed the post outside the Zygisk topic")
           print("Posted KriZygisk to the Zygisk topic " + topic)
