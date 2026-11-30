@@ -134,8 +134,22 @@ zp_registry() {
   _yuki=0; { [ -d "$ADB/ksu/lib/yukizygisk" ] || [ -d "$ADB/ksu/yukizygisk" ]; } && _yuki=1
   _rk=0; _ra=0; _rm=0
   [ -d "$ADB/ksu" ] && _rk=1; [ -d "$ADB/ap" ] && _ra=1; { [ -d "$ADB/magisk" ] || command -v magisk >/dev/null 2>&1; } && _rm=1
+  # V66 test31: the payload directory is not the root's identity. It stays in /data/adb/ksu
+  # after a switch from YukiSU to another KernelSU fork (field 30.11: KernelSU Next + BreZygisk
+  # read yukisu_lkm). YukiSU needs its own daemon's word: its ksud carries the yukizygisk staging
+  # code; KernelSU Next is named only when its ksud names itself. Read-only, first match only.
+  _ksud=''; for _kd in "$ADB/ksud" "$ADB/ksu/bin/ksud"; do [ -f "$_kd" ] && [ -r "$_kd" ] && { _ksud="$_kd"; break; }; done
+  _ky=0; _kn=0
+  if [ -n "$_ksud" ]; then
+    grep -qa -m 1 'yukizygisk' "$_ksud" 2>/dev/null && _ky=1
+    [ "$_ky" = 1 ] || { grep -qai -m 1 'kernelsu[ _-]next' "$_ksud" 2>/dev/null && _kn=1; }
+  fi
   case "$_rk$_ra$_rm" in
-    100) if [ "$_yuki" = 1 ]; then ROOT_STACK=yukisu_lkm; ROOT_EVID=ksu_dir+yukizygisk_payload_path; else ROOT_STACK=kernelsu; ROOT_EVID=ksu_dir; fi ;;
+    100)
+      if [ "$_yuki" = 1 ] && [ "$_ky" = 1 ]; then ROOT_STACK=yukisu_lkm; ROOT_EVID=ksud_yukizygisk_marker+payload_path
+      elif [ "$_kn" = 1 ]; then ROOT_STACK=kernelsu_next; ROOT_EVID=ksud_names_kernelsu_next
+      else ROOT_STACK=kernelsu; ROOT_EVID=ksu_dir; fi
+      [ "$_yuki" = 1 ] && [ "$_ky" = 0 ] && ROOT_EVID="${ROOT_EVID}+payload_path_without_yukisu_daemon" ;;
     010) ROOT_STACK=apatch; ROOT_EVID=ap_dir ;; 001) ROOT_STACK=magisk; ROOT_EVID=magisk_dir_or_binary ;;
     000) ROOT_STACK=unknown; ROOT_EVID=none ;; *) ROOT_STACK=ambiguous; ROOT_EVID=multiple_root_dirs ;;
   esac
@@ -153,8 +167,15 @@ zp_registry() {
     # The standalone YukiZygisk module beside YukiSU's own staged payload: one provider.
     KIND=yukizygisk; FAMILY=yukizygisk_standalone; INSTALL=present; CONF=exact; VER="$_en_ver"; EVID="$_en_ev"
     COEX=standalone_with_builtin_payload; REASON=one_enabled_provider_with_builtin_payload; DECISION=allow_unpark
+  elif [ "$_en" = 1 ] && [ "$_yuki" = 1 ] && [ "$_binonly" = 0 ]; then
+    # ONE identified module provider beside a staged payload whose coexistence is not proven
+    # (another family, or YukiZygisk on a root that is not proven YukiSU). It is one provider,
+    # not "multiple enabled"; nothing is moved until the coexistence is proven.
+    KIND="$_en_kind"; FAMILY="$_en_fam"; INSTALL=present; CONF="$_en_conf"; VER="$_en_ver"; EVID="$_en_ev"
+    [ "$KIND" = ambiguous ] && KIND=unknown
+    REASON=single_enabled_with_unproven_builtin_payload; COEX=unproven
   elif [ "$_en" -ge 1 ] && [ "$_yuki" = 1 ]; then
-    # Another provider (or one not proven to be the standalone YukiZygisk) beside the payload.
+    # A provider plus an unidentified zygiskd beside the payload.
     KIND=ambiguous; FAMILY=unknown; INSTALL=ambiguous; REASON=provider_beside_builtin_payload_unproven; COEX=conflict
   elif [ "$_en" = 1 ]; then
     KIND="$_en_kind"; FAMILY="$_en_fam"; INSTALL=present; CONF="$_en_conf"; VER="$_en_ver"; EVID="$_en_ev"
@@ -163,6 +184,10 @@ zp_registry() {
     if [ "$KIND" = ambiguous ]; then KIND=unknown; REASON="shared_id_${FAMILY}_without_name"; else REASON=one_enabled_provider; fi
     DECISION=allow_unpark
     [ "$_binonly" -gt 0 ] && { DECISION=no_mutation; KIND=ambiguous; INSTALL=ambiguous; REASON=provider_plus_unidentified_zygiskd; }
+  elif [ "$_yuki" = 1 ] && [ "$ROOT_STACK" != yukisu_lkm ]; then
+    # Payload files without the YukiSU daemon (left over after a root switch, or unreadable):
+    # no provider is claimed, nothing moves.
+    REASON=staged_payload_without_yukisu_daemon; COEX=unproven
   elif [ "$_yuki" = 1 ]; then
     KIND=yukizygisk; FAMILY=yukisu_builtin; INSTALL=present; CONF=path_marker; EVID='path:ksu/lib/yukizygisk|ksu/yukizygisk'; INJ=kernel
     REASON=yukisu_builtin_enabled_state_not_readable; COEX=builtin_only
@@ -214,7 +239,7 @@ zp_show() {
   echo "builtin_payload_state=$BUILTIN"
   echo "coexistence_class=$COEX"
   echo "identity_confidence=$CONF"
-  case "$COEX" in conflict) echo "conflict_reason=$REASON" ;; *) [ "$_scan" = complete ] && echo "conflict_reason=none" || echo "conflict_reason=$REASON" ;; esac
+  case "$COEX" in conflict|unproven) echo "conflict_reason=$REASON" ;; *) [ "$_scan" = complete ] && echo "conflict_reason=none" || echo "conflict_reason=$REASON" ;; esac
   echo "zygisk_modules_without_provider=$( [ "$_en" = 0 ] && [ "$_mb" = 0 ] && [ "$_yuki" = 0 ] && echo "$_users" || echo 0)"
   echo "parking_decision=$DECISION"
   echo "parking_reason=$REASON"

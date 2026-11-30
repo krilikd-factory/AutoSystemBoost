@@ -72,6 +72,9 @@ _asb_zygisk_provider_info() {
     *) _zp_state=unknown; _zp_conflict="$(_zr parking_reason)" ;;
   esac
   [ "$_zp_kind" = magisk_builtin ] && _zp_provider='Magisk Zygisk'
+  # One provider beside a staged payload whose coexistence is not proven: named as one provider
+  # with the reason, never as "multiple enabled" (V66 test31).
+  [ "$(_zr coexistence_class)" = unproven ] && _zp_conflict="$(_zr conflict_reason | tr -cd 'a-z_')"
   # No enabled provider: a single installed but inactive one is still named, with its state.
   if [ "${_zp_enabled:-0}" = 0 ] && [ "$_zp_provider" = unknown ]; then
     _zp_one="$(printf '%s\n' "$_zp_out" | awk -F'|' '$1 == "provider" && $4 != "enabled" { n++; k = $2; v = $5; s = $4 } END { if (n == 1) print k "|" v "|" s }')"
