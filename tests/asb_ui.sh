@@ -6366,7 +6366,7 @@ const CFG_ITEMS = [
 EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   for fn in Tcfg Topt cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
-    logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
+    logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
@@ -17934,7 +17934,8 @@ profile=fn('function profileDetailsPaint() {')
 assert "p === 'smart'" in profile and 'profile-details-smart-policy' in profile
 on=fn('function lvOnFigure(profile) {')
 # buildfix43: a mature since-boot figure wins; before that the profile's sample still does.
-assert on.index('lvProfileOnFigure(profile)') < on.index('if (boot && lvBootMature(profile)) {') < on.index('own.at < bootAt') < on.index('return own || boot;')
+# R2 audit: the no-own-figure fallback is gated by the same maturity (webui_rate_evidence_runtime).
+assert on.index('lvProfileOnFigure(profile)') < on.index('if (boot && lvBootMature(profile)) {') < on.index('own.at < bootAt') < on.index('return own || (boot && lvBootMature(profile) ? boot : null);')
 nav=fn('function asbNavAnimMark() {')
 assert 'asb-nav-moving' in nav and 'setTimeout' in nav and 'setInterval' not in nav and 'Worker(' not in nav
 assert "const simpleSlot = key === 'slot';" in h and "fold.open = simpleSlot;" in h
@@ -18944,6 +18945,59 @@ f = s[s.index('function btLiveDetails(body, mo) {'):s.index('\n}\n', s.index('fu
 assert 'innerHTML' not in f and "live_result_scope" in f
 PY
 echo 'PASS webui bt final scope: the codec grade is labelled as the Bluetooth codec readback, the final A2DP stage is a separate row ASB cannot read (never green), re-negotiation during playback and a failed activation are named, old states unchanged, hostile values inert, no new timer'
+)
+
+t_webui_rate_evidence_runtime() (
+# R2 audit (3.5): a battery rate is only a finding when the window holds it. One battery-level
+# step over a few minutes is the gauge's resolution, not drain:
+# - the Monitor/card since-boot figure falls back to the boot meter only once it is mature
+#   (lvBootMature), never to a 3-minute one-step guess with no profile figure to compare;
+# - a profile's meter history needs the same 15 min / two steps before it shows a rate;
+# - the log report paints a screen-on drain red (summary verdict, diagnosis, capture row) only
+#   when the rate one battery step lower would still be red.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL webui rate evidence: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui rate evidence: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const fs = require('fs'), h = fs.readFileSync(process.argv[2], 'utf8');
+function fn(name) { const a = h.indexOf('function ' + name + '('); if (a < 0) throw Error('missing ' + name); return h.slice(a, h.indexOf('\n}', a) + 2); }
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+global._selectedProfile = 'smart';
+global._lvMeter = { p: {}, boot: { on: 180, onX: 100, don: 180 }, bootAt: 0 };
+global.lvBootBasis = () => ({ on: _lvMeter.boot.on, onX: _lvMeter.boot.onX, scope: 'phone', since: 0 });
+global.lvProfileOnFigure = () => null;
+eval(fn('lvBootOnFigure') + fn('lvBootMature') + fn('lvOnFigure') + fn('lvMeterParse'));
+/* 3 minutes, one step: 20 %/h "since this device boot" before the fix. */
+chk(lvOnFigure('smart') === null, 'an immature one-step boot figure is shown: ' + JSON.stringify(lvOnFigure('smart')));
+_lvMeter.boot = { on: 900, onX: 200, don: 900 };
+const m = lvOnFigure('smart');
+chk(m && m.src === 'boot' && m.x === 80, 'a mature boot figure (15 min, two steps) is not shown: ' + JSON.stringify(m));
+chk(lvMeterParse('smart 600 100 0 0 0').p.smart.on === 0, 'ten minutes and one step make a profile history rate');
+chk(lvMeterParse('smart 900 200 0 0 0').p.smart.on === 80, 'fifteen minutes and two steps lost the history rate');
+eval(fn('logReportScreenOnDrainState') + fn('logReportOnDrainProblem'));
+chk(!logReportOnDrainProblem(30, 4, 'screen_on_light'), '4 minutes at 30 %/h (two steps) is red');
+chk(!logReportOnDrainProblem(16, 30, 'screen_on_light'), '30 minutes, 8 steps at 16 %/h: one step lower is 14 %/h, not red');
+chk(logReportOnDrainProblem(24, 60, 'screen_on_light'), 'an hour at 24 %/h is no longer red');
+chk(!logReportOnDrainProblem(24, 60, 'screen_on_heavy'), 'gaming budget ignored');
+chk(!logReportOnDrainProblem(0, 60, 'screen_on_light') && !logReportOnDrainProblem(40, 0, 'screen_on_light'), 'no window, no finding');
+process.exit(bad ? 1 : 0);
+JS
+node "$T/t.js" "$H" || fail 'runtime assertions'
+python3 - "$H" <<'PY' || fail 'every screen-on red claim goes through the evidence rule'
+import sys
+h = open(sys.argv[1], encoding='utf-8').read()
+assert h.count('logReportOnDrainProblem(') >= 4, h.count('logReportOnDrainProblem(')
+row = h[h.index("T('lr_drain_on_capture', 'Screen-on drain · this capture')"):][:400]
+assert 'logReportOnDrainProblem(scr.on_pctph, scr.on_min, analysis.scenario)' in row
+dx = h[h.index("if (scr && (+scr.on_min || 0) >= 20 && (+scr.on_pctph || 0) > 0) {"):][:600]
+assert 'logReportOnDrainProblem(' in dx
+vd = h[h.index("if (screenLed && scr && (+scr.on_min || 0) >= 30"):][:400]
+assert 'logReportOnDrainProblem(' in vd
+PY
+echo 'PASS webui rate evidence: no since-boot rate from one immature step, profile history needs 15 min and two steps, a screen-on drain is red only when one battery step lower is still red (summary, diagnosis, capture row)'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
