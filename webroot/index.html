@@ -10023,7 +10023,9 @@ function lvMeterParse(text) {
     const n = f.slice(1, 6).map(function (x) { return parseInt(x, 10) || 0; });
     const last = f.slice(6, 9).map(function (x) { return parseInt(x, 10) || 0; });
     out.p[f[0]] = {
-      on: (n[0] >= 600 && n[1] > 0) ? Math.round(n[1] * 360 / n[0]) : 0,
+      /* R2 audit: ten minutes and one battery step is 6 %/h +/- 6; the history rate needs the
+       * same 15 min and two steps as the since-boot figure (lvBootMature). */
+      on: (n[0] >= 900 && n[1] >= 200) ? Math.round(n[1] * 360 / n[0]) : 0,
       onMin: Math.round(n[0] / 60),
       off: (n[4] >= 1 && n[2] > 0) ? Math.round(n[3] * 3600 / n[2]) : 0,
       offN: n[4],
@@ -10322,7 +10324,10 @@ function lvOnFigure(profile) {
     const stale = !own || own.src === 'history' || (own.src === 'latest' && own.at > 0 && bootAt > 0 && own.at < bootAt);
     if (stale || (boot.scope === 'profile' && !(own.s > boot.s))) return boot;
   }
-  return own || boot;
+  /* R2 audit: with no figure of its own the card used to fall back to ANY boot figure - three
+   * minutes and one battery step read as 20 %/h "since this device boot". The fallback has to
+   * be as mature as the figure that may replace a stored sample. */
+  return own || (boot && lvBootMature(profile) ? boot : null);
 }
 function lvPrimaryOffFigure(profile) {
   const own = lvProfileNightFigure(profile);
@@ -21209,6 +21214,17 @@ function logReportScreenOnDrainState(value, scenario) {
   const goodThrough = heavy ? 15 : audio ? 10 : 8;
   return v > problemAbove ? 'problem' : v <= goodThrough ? 'good' : 'normal';
 }
+/* R2 audit (3.5): the battery level moves in whole percent, so a short window's rate is mostly
+ * the quantiser (4 minutes and 2 % read 30 %/h). A screen-on drain is a red finding only when
+ * the rate with one battery step less over the same window is still red - the same relative
+ * test the report writer uses to mark a phase rate "~" (asb_log_full_day.sh). */
+function logReportOnDrainProblem(pctph, min, scenario) {
+  const r = +pctph || 0, m = +min || 0;
+  if (!(r > 0) || !(m > 0)) return false;
+  const steps = Math.round(r * m / 60);
+  const floor = Math.max(0, steps - 1) * 60 / m;
+  return logReportScreenOnDrainState(r, scenario) === 'problem' && logReportScreenOnDrainState(floor, scenario) === 'problem';
+}
 function logReportRecorderGap(d) {
   const r = d && d.sections ? d.sections.recorder : null;
   return !!(r && String(r.process_alive) === '1' && (r.state === 'stale' || r.state === 'unknown'));
@@ -21265,7 +21281,8 @@ function logReportAnalyze(d) {
   const screenLed = scenarioFamily === 'screen_on';
   if (screenLed && scr && (+scr.on_min || 0) >= 30 && (+scr.on_pctph || 0) > 0) {
     const v = +scr.on_pctph;
-    verdict('drain', logReportScreenOnDrainState(v, scenario), v.toFixed(1) + perHour,
+    const vst = logReportScreenOnDrainState(v, scenario);
+    verdict('drain', vst === 'problem' && !logReportOnDrainProblem(v, scr.on_min, scenario) ? 'normal' : vst, v.toFixed(1) + perHour,
       'lr_sum_drain_on', { min: logReportDur(scr.on_min) }, 'screen_on_ledger');
     drainDone = true;
   }
@@ -25761,7 +25778,9 @@ function logReportDiagnose(d) {
   if (scr && (+scr.on_min || 0) >= 20 && (+scr.on_pctph || 0) > 0) {
     const r = +scr.on_pctph;
     const gamingMin = (d.phases || []).reduce(function (n, p) { return n + (p.name === 'gaming' ? Math.max(0, +p.min || 0) : 0); }, 0);
-    const st = logReportScreenOnDrainState(r, gamingMin >= 30 ? 'screen_on_heavy' : 'screen_on_light');
+    const dxScen = gamingMin >= 30 ? 'screen_on_heavy' : 'screen_on_light';
+    const st0 = logReportScreenOnDrainState(r, dxScen);
+    const st = st0 === 'problem' && !logReportOnDrainProblem(r, scr.on_min, dxScen) ? 'normal' : st0;
     const wm = heat ? +heat.warm_min || 0 : 0;
     const hz = (d.hzs || []).reduce(function (n, z) { return n + ((+z.mode || 0) >= 120 ? (+z.share || 0) : 0); }, 0);
     const radioOn = s.radio ? +s.radio.on || 0 : 0;
@@ -26600,7 +26619,7 @@ function logReportRender(d) {
     if (scr) {
       if ((+scr.on_min || 0) > 0)
         s.appendChild(logReportRow(T('lr_drain_on_capture', 'Screen-on drain · this capture'), String(scr.on_pctph) + T('lr_per_hour', '%/h') + ' · ' + logReportDur(scr.on_min),
-          logReportScreenOnDrainState(scr.on_pctph, analysis.scenario) === 'problem'));
+          logReportOnDrainProblem(scr.on_pctph, scr.on_min, analysis.scenario)));
       /* fix211: a red figure needs a window that can hold it. One battery-percent step
          over 12 idle minutes reads as 5 %/h - noise, not a finding. Under half an hour
          the row stays neutral.
