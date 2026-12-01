@@ -873,9 +873,7 @@ private:
         int fd = open(ASB_SCREENSHOT_POLICY_ABS, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
         if (fd < 0 && errno == ENOENT) return false;
         if (fd < 0) {
-            const int dir = api_->getModuleDir();
-            if (dir < 0) return false;
-            fd = openat(dir, "zygisk/screenshot.policy", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+            fd = open_in_module_dir("zygisk/screenshot.policy", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
             if (fd < 0) return false;
         }
         if (env_->ExceptionCheck()) { close(fd); return false; }
@@ -911,14 +909,27 @@ private:
             if (fd < 0 && errno == ENOENT) return false;
         }
         if (fd < 0) {
-            const int dir = api_->getModuleDir();
-            if (dir < 0) return false;
-            fd = openat(dir, ASB_ZYGISK_POLICY_REL, O_RDONLY | O_CLOEXEC);
+            fd = open_in_module_dir(ASB_ZYGISK_POLICY_REL, O_RDONLY | O_CLOEXEC);
             if (fd < 0) return false;
         }
         if (load_policy_fd(fd, policy)) return true;
         policy = AsbObserverPolicy();
         return false;
+    }
+
+    /* getModuleDir() gives this module a NEW directory descriptor on every call, and the
+     * module owns it (Zygisk API). It is only needed to open one file relative to it, so it is
+     * closed right there. test32: both callers used to keep it, and on the specialize path
+     * (USAP and app-zygote launches, where the loader runs no descriptor sanitiser) the app
+     * kept two descriptors of /data/adb/modules/AutoSystemBoost for its whole life. */
+    int open_in_module_dir(const char *rel, int flags) {
+        const int dir = api_->getModuleDir();
+        if (dir < 0) return -1;
+        const int fd = openat(dir, rel, flags);
+        const int saved = errno;
+        close(dir);
+        errno = saved;
+        return fd;
     }
 
     void skip() { if (!screenshot_selected_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY); }
