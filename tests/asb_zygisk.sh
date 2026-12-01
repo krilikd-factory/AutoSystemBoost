@@ -496,6 +496,10 @@ static zygisk::internal::module_abi *g_abi = nullptr;
 static bool register_module(zygisk::internal::api_table *, zygisk::internal::module_abi *abi) { g_abi = abi; return true; }
 static int g_opens = 0, g_openats = 0, g_reads = 0, g_parses = 0, g_stats = 0, g_fstatats = 0, g_fstats = 0;
 static std::set<int> g_policy_fds;
+// Directory descriptors handed out by the fake getModuleDir(): like the real loader, a new
+// one per call that the module owns; each must be closed by the module before it returns.
+static std::set<int> g_dir_fds;
+static int g_dir_handed = 0;
 static bool is_abs(const char *p) { return p && g_policy_abs == p; }
 static bool is_rel(const char *p) { return p && g_policy_rel == p; }
 [[maybe_unused]] static int test_open(const char *path, int flags, ...) {
@@ -537,7 +541,7 @@ static ssize_t test_read(int fd, void *buf, size_t cap) {
   if (g_policy_fds.count(fd)) ++g_reads;
   return read(fd, buf, cap);
 }
-[[maybe_unused]] static int test_close(int fd) { g_policy_fds.erase(fd); return close(fd); }
+[[maybe_unused]] static int test_close(int fd) { g_policy_fds.erase(fd); g_dir_fds.erase(fd); return close(fd); }
 static bool test_parse(const char *text, size_t len, AsbObserverPolicy &out) {
   ++g_parses;
   return asb_observer_policy_parse(text, len, out);
@@ -583,7 +587,12 @@ int main(int argc, char **argv) {
   assert(g_moddir >= 0);
   zygisk::internal::api_table table{};
   table.registerModule = register_module;
-  table.getModuleDir = [](void *) { return g_no_moddir ? -1 : g_moddir; };
+  table.getModuleDir = [](void *) {
+    if (g_no_moddir) return -1;
+    const int d = dup(g_moddir);
+    if (d >= 0) { g_dir_fds.insert(d); ++g_dir_handed; }
+    return d;
+  };
   zygisk_module_entry(&table, nullptr);
   assert(g_abi);
   Observer &observer = *static_cast<Observer *>(g_abi->impl);
@@ -619,7 +628,10 @@ int main(int argc, char **argv) {
   assert(!observer.read_policy(p) && !p.valid && !p.active() && p.packages == 0);
   g_no_moddir = false;
   reset_counts();
+  g_dir_handed = 0;
   assert(observer.read_policy(p) && p.generation == 5 && g_opens == 0 && g_openats == 1);
+  // test32: the module-dir descriptor is closed by the time the read returns.
+  assert(g_dir_handed == 1 && g_dir_fds.empty());
   g_fail_open = false;
 
   g_deny_abs = true;
@@ -636,6 +648,8 @@ int main(int argc, char **argv) {
   assert(g_opens == 0 && g_openats == 1 && g_reads == 2 && g_parses == 1 && g_stats == 0 && g_fstatats == 0);
   assert(unlink(g_policy_abs.c_str()) == 0);
   assert(!fallback.read_policy(p) && !p.valid && !p.active() && p.packages == 0);
+  // Also on the failure path (file gone after the directory was handed out).
+  assert(g_dir_fds.empty());
   g_deny_abs = false;
   close(g_moddir);
   return 0;
@@ -644,7 +658,10 @@ CPP
   g++ -std=c++17 -Wall -Wextra -Werror -Werror=narrowing -Wno-unused-parameter -pthread -I"$T/inc" -I"$ROOT/src/zygisk" \
     -DASB_ABI_TAG='"arm64-v8a"' "$T/read.cpp" -o "$T/read" || fail 'policy read fixture build'
   "$T/read" "$T/mod" || fail 'policy read runtime assertions'
-  echo 'PASS observer policy read: one open and one parse per read, no stat/fstat, replacement, removal, malformed and inactive policies, fail-closed errors, EACCES module-dir fallback'
+  # test32: every module-dir descriptor goes through the one helper that closes it.
+  [ "$(grep -c 'api_->getModuleDir()' "$ROOT/src/zygisk/asb_observer.cpp")" = 1 ] || fail 'getModuleDir() called outside open_in_module_dir'
+  grep -q '        close(dir);' "$ROOT/src/zygisk/asb_observer.cpp" || fail 'open_in_module_dir does not close the directory'
+  echo 'PASS observer policy read: one open and one parse per read, no stat/fstat, replacement, removal, malformed and inactive policies, fail-closed errors, EACCES module-dir fallback that closes the directory descriptor it was handed'
 )
 
 t_zygisk_hot_path_runtime() (
