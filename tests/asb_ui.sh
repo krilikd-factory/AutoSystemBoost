@@ -1056,6 +1056,69 @@ fi
 echo "PASS webui evolution page: MENU, one Configs menu over the same three handlers, the atom Evolution Engine button before the Infirmary with its own accent, the page on the shared report primitives with glass/reduced-transparency/no-backdrop/forced-colours fallbacks, no timer, 13 locales; 320 px Chromium layout in both themes with the full Russian label and reduced motion (browser fixture, not ColorOS WebView)"
 )
 
+t_webui_evolution_restore_states_runtime() (
+# V66 test34 field report (OnePlus 15R): the page said "Restoring the champion", stage
+# "Comparison", "Being checked" and "The phone measures in the next screen-off windows" while
+# the Smart lab was off and the owner measured nothing. On the REAL index.html in Chromium:
+# a run is described as measuring only while the owner reports a live window phase; restoring
+# and an unconfirmed restore are never the Comparison stage or "being checked"; a real
+# challenger window still is. Host Chromium, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui evolution restore states: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui evolution restore states: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/evo.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const obs = Math.round(Date.now() / 1000 - 60);
+const base = (state, extra) => ['version=2', 'identity=aaaaaaaaaaaa:111111111111:abcdef0123', 'identity_complete=1', 'trust=trusted', 'journal=ok', 'observed_at=' + obs,
+  'x_version=1', 'x_state=' + state, 'x_champion=0', 'x_gen=491d6bf3af54', 'x_gen_complete=1', 'x_knob=membus_off', 'x_bus_kind=bus_dcvs',
+  'x_aa_state=running', 'x_restore_state=pending', 'x_sel_pairs=0', 'x_sel_mean=NaN',
+  'ctl|start_aa|0|experiment_running', 'ctl|start_aba|0|experiment_running,field_AA_missing', 'ctl|continue_holdout|0|holdout_not_ready', 'ctl|promote|0|holdout_missing',
+  'ctl|rollback|0|no_promotion', 'ctl|canary|0|canary_prerequisites_missing,canary_not_in_this_build', 'ctl|stop|1|-', 'ctl|export|1|-',
+  'debt|field_aa|0|1', 'debt|aa_pairs|0|3', 'debt|aba_pairs|0|3', 'debt|holdout_pairs|0|2', 'debt|restore|0|1', 'debt|night_window_min|0|180'].concat(extra).join('\n');
+/* The field snapshot itself, then the fixed Executor's honest states, then a real challenger window. */
+const CASES = [
+  ['field', base('restoring', ['x_primary_reason=lab_off', 'x_reason=lab_off', 'x_owner=reachable', 'x_owner_phase=-', 'x_owner_window=0', 'x_owner_cap_now=0']), false],
+  ['unconfirmed', base('restore_unconfirmed', ['x_primary_reason=owner_unreachable', 'x_reason=lab_off', 'x_owner=unreachable']), false],
+  ['aa_owner_idle', base('aa_running', ['x_primary_reason=requested', 'x_owner=reachable', 'x_owner_phase=-']), false],
+  ['challenger', base('experiment_B', ['x_primary_reason=requested', 'x_owner=reachable', 'x_owner_phase=B', 'x_owner_window=1']), true]];
+(async () => {
+  for (const lang of ['en', 'ru']) {
+    const s = await rp.open(WEB, { lang, width: 360 }); const p = s.p;
+    for (const [name, out, measuring] of CASES) {
+      await p.evaluate(o => { window.asbRunDetached = () => Promise.resolve({ errno: 0, stdout: o, stderr: '' }); openConfigPage(); }, out);
+      await p.waitForTimeout(150);
+      await p.evaluate(() => cfgOpenEvolution()); await p.waitForTimeout(400);
+      const v = await p.evaluate(() => { const r = _el('evoPageRoot'); const basic = [...r.children].filter(c => !c.classList.contains('evo-more'));
+        return { txt: basic.map(c => c.textContent).join(' | '), stage: !!r.querySelector('.evo-steps'), cur: ((r.querySelector('.evo-steps li[aria-current=step]') || {}).textContent || ''),
+                 stop: !!r.querySelector('[data-act=stop]') }; });
+      const measureTxt = lang === 'ru' ? /измеряет в следующих окнах/ : /measures in the next screen-off windows/;
+      const checkingTxt = lang === 'ru' ? /Идёт проверка/ : /Being checked/;
+      if (measuring) {
+        chk(measureTxt.test(v.txt) && v.stage && v.cur.length > 0, lang + ' ' + name + ': a real challenger window is not shown as measuring: ' + v.txt.slice(0, 300));
+      } else {
+        chk(!measureTxt.test(v.txt), lang + ' ' + name + ': says the phone measures while the owner measures nothing: ' + v.txt.slice(0, 400));
+        chk(!checkingTxt.test(v.txt), lang + ' ' + name + ': says "being checked": ' + v.txt.slice(0, 300));
+        chk(!(v.stage && /Comparison|Сравнение/.test(v.cur)), lang + ' ' + name + ': shows the Comparison stage as current: ' + v.cur);
+      }
+      if (name === 'field') chk((lang === 'ru' ? /Smart-лаборатория выключена|лаборатория выключена/i : /Smart lab is off|lab is off/i).test(v.txt), lang + ' field: lab off not said: ' + v.txt.slice(0, 300));
+      if (name === 'unconfirmed') chk((lang === 'ru' ? /не подтвержд/ : /not confirmed/).test(v.txt) && v.stop, lang + ' unconfirmed restore not said: ' + v.txt.slice(0, 300));
+      await p.evaluate(() => { if (typeof cfgCloseEvolution === 'function') cfgCloseEvolution(); });
+    }
+    await s.close();
+  }
+  console.log(bad ? 'FAILED ' + bad : 'OK'); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('ERR ' + e.stack); process.exit(2); });
+JS
+out="$(cd "$T" && node evo.js "$T/rp.js" "$WEB" 2>&1)" || { printf '%s\n' "$out" | head -20 >&2; fail "page checks failed"; }
+printf '%s\n' "$out" | grep -q '^OK$' || fail "$out"
+echo 'PASS webui evolution restore states: field snapshot (restoring, lab off, idle owner) and an unconfirmed restore never shown as measuring, "being checked" or the Comparison stage; a real challenger window still is (EN/RU, 360 px)'
+)
+
 t_webui_evolution_real_runtime() (
 # V66 test32: the Evolution Engine page on the REAL index.html in Chromium, with the status read
 # (asbRunDetached) held open by the test so every assertion is made BEFORE the answer:
@@ -1097,7 +1160,7 @@ const E0 = sub(sub(sub(sub(sub(BASE, 'x_state=ready_for_manual_aba', 'x_state=ca
   'ctl|start_aa|0|experiment_running', 'ctl|start_aa|0|capability_probe_pending'), 'ctl|start_aba|1|-', 'ctl|start_aba|0|capability_probe_pending,field_AA_missing') + '\nx_primary_reason=capability_probe_pending\nx_reasons=-';
 const E1 = sub(sub(sub(sub(sub(BASE, 'x_state=ready_for_manual_aba', 'x_state=aa_required'), 'x_gen=491d6bf3af54', 'x_gen=5fc4f0f0e8d6'), 'ctl|start_aa|0|experiment_running', 'ctl|start_aa|1|-'),
   'ctl|start_aba|1|-', 'ctl|start_aba|0|field_AA_missing'), 'x_aa_state=passed', 'x_aa_state=') + '\nx_primary_reason=field_aa_required\nx_reasons=field_AA_missing';
-const RUN = sub(sub(sub(BASE, 'x_state=ready_for_manual_aba', 'x_state=experiment_B'), 'ctl|stop|0|no_experiment', 'ctl|stop|1|-'), 'ctl|start_aba|1|-', 'ctl|start_aba|0|experiment_running');
+const RUN = sub(sub(sub(BASE, 'x_state=ready_for_manual_aba', 'x_state=experiment_B'), 'ctl|stop|0|no_experiment', 'ctl|stop|1|-'), 'ctl|start_aba|1|-', 'ctl|start_aba|0|experiment_running') + '\nx_owner_phase=B\nx_owner_window=1';
 const PROMO = sub(sub(sub(BASE, 'ctl|promote|0|holdout_missing', 'ctl|promote|1|-'), 'ctl|start_aba|1|-', 'ctl|start_aba|0|daily_budget'), 'x_state=ready_for_manual_aba', 'x_state=field_validated');
 const ROLLONLY = sub(sub(BASE, 'ctl|start_aba|1|-', 'ctl|start_aba|0|daily_budget'), 'ctl|rollback|0|no_promotion', 'ctl|rollback|1|-') + '\nx_promo_exp=0123456789abcdef';
 const NONE = sub(BASE, 'ctl|start_aba|1|-', 'ctl|start_aba|0|daily_budget');
