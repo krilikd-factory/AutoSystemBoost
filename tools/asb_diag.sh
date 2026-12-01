@@ -2563,6 +2563,12 @@ if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != a
     echo "  [INFO] codec result scope: $(_btk result_scope); nominal rate $(_btk nominal_codec_rate); final A2DP rate $(_btk final_a2dp_rate) (evidence $(_btk final_a2dp_evidence)); activation during playback $(_btk activated_during_playback); rearm $(_btk rearm_state) x$(_btk rearm_count)"
     echo "  [INFO] codec helper schedule: $(_btk schedule_mode), next $(_btk next_callback_reason), recurring tick $(_btk recurring_tick_scheduled); events: registration $(_btk event_registration), audio device callback $(_btk audio_device_callback), playback callback $(_btk playback_callback), last $(_btk last_event_action), evaluations by $(_btk last_eval_trigger); fallback $(_btk fallback_count)/6"
   fi
+  # V66 test32: link guard. A drop of the link that held the top quality turns Maximum adaptive
+  # (LDAC/LHDC ABR) for this watcher; q_encoding=index is a ROM that reports LDAC quality as 0-3.
+  if [ -n "$(_btk link_guard)" ]; then
+    echo "  [INFO] codec link: drops while at the top quality $(_btk link_drops), guard $(_btk link_guard), LDAC quality encoding $(_btk q_encoding)"
+    [ "$(_btk link_guard)" = adaptive ] && echo "  [INFO]   Maximum switched to adaptive quality after a link drop (990 kbps held no margin on this link); a new choice in the WebUI or a reboot tries 990 again"
+  fi
 fi
 _rs_c="$(cfg audio_resampler)"
 _rs_live="$(gp ro.audio.resampler.psd.stopband)/$(gp ro.audio.resampler.psd.halflength)"
