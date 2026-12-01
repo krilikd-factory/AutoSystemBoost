@@ -86,7 +86,7 @@ lk_codec_observe() {  # [now]
     _co_seen="$LK_OUT_DIR/.codec_ledger_seen"
     _co_led="$LK_OUT_DIR/codec_ledger.tsv"
     [ -s "$_co_led" ] || printf '# copied_epoch\tboot\tledger line (u = helper uptime s; sent/read = quality@rate; rearm = forced renegotiation)\n' > "$_co_led" 2>/dev/null
-    [ -f "$_co_seen" ] || : > "$_co_seen"
+    [ -f "$_co_seen" ] || true > "$_co_seen"
     _co_b="$(lks_boot)"
     awk -v e="$_co_now" -v b="$_co_b" 'FILENAME == ARGV[1] { seen[$0] = 1; next } NF && !seen[b "|" $0] { print e "\t" b "\t" $0 }' \
       "$_co_seen" "$_co_st.ledger" >> "$_co_led" 2>/dev/null

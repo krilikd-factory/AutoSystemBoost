@@ -767,6 +767,7 @@ jobs:
             "tools/logkit/asb_log_smart_daily.sh" \
             "tools/logkit/asb_log_smart_gaming.sh" \
             "tools/logkit/asb_log_smart_sleep.sh" \
+            "tools/logkit/asb_log_stack.sh" \
             "runtime/profile_core.sh" \
             "runtime/smart_dynamic_tune.sh" \
             "runtime/asb_tweaks.sh" \
