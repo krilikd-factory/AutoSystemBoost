@@ -82,8 +82,10 @@ _asb_krz_runtime() {
   done
   [ -n "$_kz_zy" ] || _kz_ok=0
   if [ "$_kz_fresh" != current ]; then _kz_rt="$_kz_fresh"
-  elif [ "$_kz_mon" = tracing ] && [ "$_kz_ok" = 1 ]; then _kz_rt=running
-  elif [ "$_kz_mon" = tracing ]; then _kz_rt=partial
+  # "detached": KriZygisk released init after boot on purpose (detach_init_after_boot) and
+  # watches Zygote; the monitor still runs, so it counts as tracing here.
+  elif { [ "$_kz_mon" = tracing ] || [ "$_kz_mon" = detached ]; } && [ "$_kz_ok" = 1 ]; then _kz_rt=running
+  elif [ "$_kz_mon" = tracing ] || [ "$_kz_mon" = detached ]; then _kz_rt=partial
   else _kz_rt=not_running; fi
   _emit zygisk_provider runtime_state "$_kz_rt"
   _emit zygisk_provider active_evidence 'KriZygisk status interface (monitor, zygote, daemon)'
