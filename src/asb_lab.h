@@ -280,6 +280,7 @@ static char  g_lab_pend_pkg[48];
 #define ASB_EVO_OUT_MAX    400
 typedef struct {
     int  active, arm, champ, idx, n, dearer_run, unusable, ab_pending, have_a;
+    int  chal_written;                 /* a challenger value of this run reached the bus */
     char exp[20], plan[ASB_EVO_PLAN_MAX + 1];
     long issued, until;
     asb_lab_last_t last_a;
@@ -289,6 +290,12 @@ static long g_lab_evo_t0 = 0;            /* this governor's first tick: a reques
 static int  g_lab_evo_poke = 0;          /* "asb evo-check": read the request at the next tick */
 static int  g_lab_evo_rp = 0;            /* a release waits for its restore read-back */
 static int  g_lab_evo_rp_chal = 0;       /* the challenger's bus share, which must be gone after it */
+/* V66 test34: whether any challenger value of the released run was ever written. If none was (a
+ * field A/A, whose "challenger" is the champion, or a run released before its first challenger
+ * write), the first write after the release is the read-back: waiting for a value different from
+ * the challenger's never ended for an A/A of the free champion with the lab off, which writes the
+ * free bus (0) on every tick - the field run stayed "rp_pending=1" until the governor restarted. */
+static int  g_lab_evo_rp_written = 0;
 static int  g_lab_evo_lines = 0;
 static char g_lab_evo_rp_exp[20], g_lab_evo_done[20], g_lab_evo_ref[20], g_lab_evo_ref_why[24];
 static long g_lab_off_spell = 0;         /* when this screen-off spell began */
@@ -1082,6 +1089,7 @@ static void asb_lab_evo_release(const asb_lab_in_t *in, const char *why) {
     snprintf(g_lab_evo_done, sizeof(g_lab_evo_done), "%.19s", e->exp);
     snprintf(g_lab_evo_rp_exp, sizeof(g_lab_evo_rp_exp), "%.19s", e->exp);
     g_lab_evo_rp_chal = g_lab_mem_off_arm[e->arm];
+    g_lab_evo_rp_written = e->chal_written;
     g_lab_evo_rp = 1;
     asb_lab_evo_out("rel|%s|%s|%ld\n", e->exp, why, in->wall);
 }
@@ -1243,11 +1251,12 @@ static void asb_lab_evo_after_apply(int pct) {
             int ok = g_mem_cap_now == want && owned > 0 && yielded == 0;
             g_lab_off.evo_ab = ok ? 1 : 2;
             g_lab_evo.ab_pending = 0;
+            g_lab_evo.chal_written = 1;
             asb_lab_evo_out("ab|%s|%d|%d|%d|%d|%d|%s\n", g_lab_evo.exp, g_lab_off.evo_idx, pct, g_mem_cap_now, owned, yielded,
                             ok ? "ok" : "mismatch");
         }
     }
-    if (g_lab_evo_rp && pct != g_lab_evo_rp_chal) {
+    if (g_lab_evo_rp && (pct != g_lab_evo_rp_chal || !g_lab_evo_rp_written)) {
         int ok = g_mem_cap_now == pct && (pct != 0 || owned == 0);
         asb_lab_evo_out("rp|%s|%d|%d|%d|%d|%s\n", g_lab_evo_rp_exp, pct, g_mem_cap_now, owned, yielded, ok ? "ok" : "failed");
         g_lab_evo_rp = 0;

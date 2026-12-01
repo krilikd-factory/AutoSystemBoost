@@ -549,11 +549,38 @@ _sync() {
     # experiment (its own statement), so no challenger of this run is in force. Bus caps it
     # holds now are the lab's own knobs, not this run's.
     _set restore_state proven restore_src owner_state_after_restart
+  elif [ -n "$OWNER" ] && ! _owner_runs "$_e" && ! _chal_applied "$_e"; then
+    # V66 test34 (field: OnePlus 15R, A/A of the free champion, Smart lab switched off): the
+    # owner released the run and no challenger value of it was ever written (an A/A, or a run
+    # released before its first challenger write; the owner's own beg/ab lines say so). There
+    # is nothing to restore - an honest outcome of its own, never a restore proof. Before this,
+    # such a run waited for a read-back that cannot come and stayed "restoring" for good.
+    _set restore_state not_required restore_src no_challenger_applied
+  elif [ -n "$OWNER" ] && ! _owner_runs "$_e" && ! _owner_owes "$_e"; then
+    # A challenger of this run was applied, the owner released it and owes it no read-back
+    # (a restarted owner): its rp line will never come. The owner's own state decides: holding
+    # no cap and no yielded voter, the bus holds nothing of ASB (already free - still not a
+    # proof that the owner restored); anything held is unverified, as after a crash.
+    if [ "$(_ow owned)" = 0 ] && [ "$(_ow cap_now)" = 0 ] && [ "$(_ow yielded)" = 0 ]; then
+      _set restore_state already_free restore_src owner_holds_no_cap
+    else
+      _set restore_state unverified restore_src owner_holds_cap exp_state held last_reason restore_unverified
+      _note verdict "exp=$_e;verdict=restore_unverified;why=owner_holds_cap;advice=reboot" >/dev/null; return 0
+    fi
   else
+    # The owner still runs this request, still owes its read-back, or cannot be read: pending.
     _set exp_state restoring restore_state pending last_reason "${_rel:-$(_get last_reason)}"; return 0
   fi
-  _finish_kind released "${_rel:-requested}"
+  # A stop the owner never answered with a release keeps the reason this side asked for.
+  _finish_kind released "${_rel:-$(_get halt_reason | grep . || echo requested)}"
 }
+
+# The owner's statement about one run: still running it, or still owing its restore read-back.
+_owner_runs() { [ "$(_ow active)" = 1 ] && [ "$(_ow exp)" = "$1" ]; }
+_owner_owes() { [ "$(_ow rp_pending)" = 1 ] && [ "$(_ow done)" = "$1" ]; }
+# A challenger value of this run reached the bus: the owner began a challenger window (beg with
+# phase B/b) or read a challenger write back (ab). An A/A has neither.
+_chal_applied() { grep -Eq "^(ab[|]$1[|]|beg[|]$1[|][0-9]+[|][Bb][|])" "$WIN" 2>/dev/null; }
 
 # A challenger window was opened and never closed (no window line for it after its start).
 _open_challenger() {  # exp
@@ -652,6 +679,9 @@ _display_state() {
   [ "$(_ev trust)" = trusted ] || { echo evaluator_untrusted; return; }
   [ "$(_get restore_state)" = failed ] && { echo restore_failed; return; }
   [ "$(_get restore_state)" = unverified ] && { echo held; return; }
+  # Waiting for a restore the owner cannot confirm (unreachable): said as such, never shown as a
+  # run that measures.
+  [ "$_s" = restoring ] && [ -z "$OWNER" ] && { echo restore_unconfirmed; return; }
   case "$_s" in
     ''|none|blocked|aa_required|aa_failed)
       if _gate start_aa; then [ "$_s" = aa_failed ] && echo aa_failed || echo aa_required
@@ -667,6 +697,7 @@ _reasons() {  # display state
   _pr=''; _rs=''
   case "$1" in
     safe_mode|journal_damaged|evaluator_untrusted|restore_failed|held) _pr="$1" ;;
+    restore_unconfirmed) _pr=owner_unreachable; _rs="$(_get last_reason)"; [ -n "$_rs" ] || _rs=- ;;
     blocked|capability_pending|owner_conflict) _gate start_aa; _pr="${GATE_WHY%%,*}"; _rs="${GATE_WHY#"$_pr"}"; _rs="${_rs#,}"; [ -n "$_pr" ] || _pr=unknown ;;
     aa_required) _pr=field_aa_required; _gate start_aba; _rs="$GATE_WHY" ;;
     aa_failed) _pr=field_aa_failed ;;
@@ -818,7 +849,9 @@ case "${1:-status}" in
     _xlock stop || _busy; _snap_drop
     _action_prelude
     case "$(_get exp_state)" in aa_running|experiment_A|experiment_B|holdout_running|restoring) : ;; *) echo 'result=nothing_running'; exit 0 ;; esac
-    _halt user_stop
+    # Idempotent: a run already released waits for its restore; a second stop asks nothing new
+    # and journals nothing again.
+    [ "$(_get exp_state)" = restoring ] || _halt user_stop
     _e="$(_get exp_id)"
     if _await "^rp|$_e|"; then _sync; _owner; echo "result=$(_get restore_state | sed 's/^proven$/restored/')"
     else echo 'result=restoring'; echo 'reason=owner_restore_pending'; fi ;;
