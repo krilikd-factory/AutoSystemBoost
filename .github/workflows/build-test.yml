@@ -577,7 +577,7 @@ jobs:
           # against; both release and testN packages keep normal diagnosis available.
           # (Not in release_tools.list: they live in tools/logkit/, and the installer's
           # prune is maxdepth 1 - subdirectories are never touched.)
-          for _t in _asb_logkit_common.sh asb_audio_ab.sh asb_fullday_digest.sh asb_log_battery_mixed.sh asb_log_battery_sleep.sh asb_log_bgtrim_snapshot.sh asb_log_full_day.sh asb_log_perf.sh asb_log_smart_daily.sh asb_log_smart_gaming.sh asb_log_smart_sleep.sh; do
+          for _t in _asb_logkit_common.sh asb_audio_ab.sh asb_fullday_digest.sh asb_log_battery_mixed.sh asb_log_battery_sleep.sh asb_log_bgtrim_snapshot.sh asb_log_full_day.sh asb_log_perf.sh asb_log_smart_daily.sh asb_log_smart_gaming.sh asb_log_smart_sleep.sh asb_log_stack.sh; do
             if [ -f "tools/logkit/$_t" ]; then
               mkdir -p "$PKG_TEST/tools/logkit"
               install -m 0755 "tools/logkit/$_t" "$PKG_TEST/tools/logkit/$_t"
