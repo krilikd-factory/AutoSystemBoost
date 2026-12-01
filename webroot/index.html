@@ -27046,7 +27046,12 @@ function logReportRender(d) {
     if (sradio && (+sradio.mib || 0) >= 1)
       s.appendChild(logReportRow(T('lr_sradio', 'Background mobile data (screen off)'),
         String(sradio.mib) + ' MiB', (+sradio.mib || 0) >= 50));
-    if (!d.wl.length && !liveShown && !d.kwk.length && !d.wlt.length && !d.wla.length) {
+    /* V66 test34: the capture sampled the power manager and no holder qualified. Said as what
+       the samples show - never "excellent", never a holder named after the summary sentence. */
+    const wlNone = d.sections.wlivenone || null;
+    if (wlNone && !liveShown && (+wlNone.samples || 0) > 0)
+      s.appendChild(logReportNote(logReportT('lr_wlive_none', 'In {n} screen-off samples no wakelock was held in 10% of them or for 10 minutes at a stretch: no proven holder.', { n: String(+wlNone.samples) })));
+    if (!d.wl.length && !liveShown && !d.kwk.length && !d.wlt.length && !d.wla.length && !wlNone) {
       /* fix207: never print "excellent" under a restless idle - when the awake share is
          high but nothing was recorded, the honest line is that the counters stayed flat,
          not that the night was clean (the owner's MountServiceIdler night, pre-wlive). */

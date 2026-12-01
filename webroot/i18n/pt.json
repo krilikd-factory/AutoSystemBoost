@@ -2806,6 +2806,7 @@
   "lr_unknown_open": "progresso do recorder desconhecido · apenas medições salvas",
   "lr_wake_gap": "Nenhum bloqueio registado apesar de o repouso ter sido agitado - os contadores não se moveram; as medições ao vivo estão no relatório completo.",
   "lr_wake_none": "Sem wakelocks de apps registados - excelente.",
+  "lr_wlive_none": "Em {n} amostras com o ecrã desligado nenhum wakelock foi mantido em 10% delas nem 10 minutos seguidos: nenhum responsável comprovado.",
   "lr_wl_live_note": "↳ {what} - em {pct}% das verificações com a tela desligada",
   "lr_wla_head": "Despertares programados (alarmes):",
   "lr_wlive_fmt": "mantido em {pct}% das medições · no máximo {dur}",

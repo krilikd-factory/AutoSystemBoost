@@ -2700,6 +2700,7 @@
   "lr_unknown_open": "recorder progress unknown · saved measurements only",
   "lr_wake_gap": "No holders were recorded even though idle was restless - the counters stayed flat; see the full report for the live samples.",
   "lr_wake_none": "No app wakelocks recorded - excellent.",
+  "lr_wlive_none": "In {n} screen-off samples no wakelock was held in 10% of them or for 10 minutes at a stretch: no proven holder.",
   "lr_wl_live_note": "↳ {what} - in {pct}% of screen-off checks",
   "lr_wla_head": "Scheduled wakeups (alarms):",
   "lr_wlive_fmt": "held in {pct}% of checks · longest {dur}",
