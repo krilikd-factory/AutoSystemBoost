@@ -13418,8 +13418,16 @@ for name, pal in (('dark', dark), ('light', light)):
 for c in ('audio', 'camera', 'kernel', 'feel', 'zygisk', 'ux'):
     assert '.toast.t-cat-' + c + ' {' in h, ('toast skin missing', c)
 assert "function cfgToastType(key){ return cfgCatClass(key); }" in h, 'toasts no longer follow the navigation category'
+# test32: toast shape after KriZygisk's (pill above the dock, interface font, short lift); the
+# shape block comes after every colour skin and sets no colour, so the tint stays per context.
+i = h.index('Toast shape and motion (test32)')
+assert all(h.index('.toast.t-cat-' + c + ' {') < i for c in cats), 'a colour skin comes after the shape block'
+blk = h[h.index('.toast {', i):h.index('}', h.index('.toast {', i))]
+for want in ('bottom: calc(var(--window-inset-bottom) + 84px)', 'border-radius: 22px', 'font-family: inherit', 'translateY(12px)'):
+    assert want in blk, ('toast shape', want)
+assert not any(k in blk for k in ('background', 'color:', 'border-color', 'box-shadow')), 'the shape block sets a colour'
 P
-echo "PASS webui category palette: nine hub hues at CIEDE2000 >= 15 in dark and light, one pastel pink/lilac (Interface), burgundy Audio, blue Camera, brown Kernel, gold System, toasts follow the category"
+echo "PASS webui category palette: nine hub hues at CIEDE2000 >= 15 in dark and light, one pastel pink/lilac (Interface), burgundy Audio, blue Camera, brown Kernel, gold System, toasts follow the category and keep their tint in the pill shape"
 )
 
 t_webui_monitor_load_pressure_runtime() (
