@@ -8532,6 +8532,7 @@ int main(int argc, char **argv) {
         g_cc -= (long)(mw / 4.0 * 30.0 / 3600.0 * 1000.0 + 0.5);
         if (!strcmp(mode, "adopt") && t == 60) g_lab_evo_poke = 1;
         if (stop_at >= 0 && t == stop_at) unlink(ASB_LAB_EVO_PIN);
+        if (getenv("LAB_OFF_AT") && t >= atol(getenv("LAB_OFF_AT"))) in.enabled = 0;   /* the user turns the Smart lab off */
         asb_lab_tick(&in);
         int pct = in.idle_quiet ? g_lab_mem_off_pct : 0;
         asb_mem_apply(pct, g_wall);
@@ -8570,6 +8571,25 @@ printf '%s\n' "$out" | grep -q 'caps_seen=0 ' && orig || fail "an A/A plan cappe
 # is whatever the owner applies next (here the lab's own resumed trial), read back as written.
 grep -Eq '^rp[|]aa00000000000001[|](-?[0-9]+)[|]\1[|][0-9]+[|]0[|]ok$' "$T/out" || fail "A/A restore proof: $(grep '^rp' "$T/out" || echo none)"
 printf '%s\n' "$out" | grep -q 'caps_lab=0 ' || fail "the lab's own trial capped the bus during an experiment: $out"
+# 1b. Field report (V66-test31, OnePlus 15R): the Smart lab switched off during a field A/A of
+#     the free champion. The owner releases (lab_off) and, with the lab off, writes the free bus
+#     (0) every tick. Nothing of the run was ever written, so that write is the restore read-back;
+#     the owner must not wait for a value different from the "challenger" (= the champion, 0).
+fresh; pin aa0000000000001b run AAAAAA 0 0
+out="$(LAB_OFF_AT=3600 "$T/h" run 4 100)"
+grep -q '^rel|aa0000000000001b|lab_off|' "$T/out" || fail "lab off did not release the A/A: $(cat "$T/out")"
+grep -q '^rp|aa0000000000001b|0|0|0|0|ok$' "$T/out" || fail "lab off left the A/A restore proof pending forever: $(grep '^rp' "$T/out" || echo 'no rp line'); $(printf '%s\n' "$out" | head -n 1)"
+printf '%s\n' "$out" | grep -q '|rp_pending=0|' && printf '%s\n' "$out" | grep -q 'caps_seen=0 ' && orig || fail "owner after lab off: $out"
+# 1c. The lab switched off inside a challenger window of an A/B/A: the free bus differs from the
+#     challenger cap, so the release reads back at once (unchanged behaviour).
+fresh; pin ab0000000000001c run ABABA 1 0
+out="$(LAB_OFF_AT=3000 "$T/h" run 5 90)"
+grep -q '^rel|ab0000000000001c|lab_off|' "$T/out" && grep -q '^rp|ab0000000000001c|0|0|0|0|ok$' "$T/out" && orig || fail "lab off in an A/B/A: $(cat "$T/out")"
+# 1d. Lab off before the first challenger write of an A/B/A: nothing of it was applied either.
+fresh; pin ab0000000000001d run ABABA 1 0
+out="$(LAB_OFF_AT=600 "$T/h" run 3 90)"
+grep -q '^ab|ab0000000000001d|' "$T/out" && fail "a challenger was applied before the lab went off: $(cat "$T/out")"
+grep -q '^rp|ab0000000000001d|0|0|0|0|ok$' "$T/out" || fail "lab off before any challenger write: $(grep '^rp' "$T/out" || echo 'no rp line')"
 # The lab's own trial of this knob is paused for the whole plan: a long A/A plan, the night
 # shorter than the plan - no lab pair, no lab cap.
 fresh; pin aa0000000000000a run AAAAAAAAAAAA 0 0
@@ -8930,7 +8950,7 @@ echo '0|0|0|0|ok' > "$T/rp"; reset_x; idle
 # --- No restore proof at all (the owner gone after a stop): restoring, not success.
 NOW=$((W + 1000000)) x start-aa >/dev/null; touch "$T/owner_down"
 r="$(NOW=$((W + 1000100)) x stop)"; printf '%s\n' "$r" | grep -qx 'result=restoring' || fail "an unproven restore: $r"
-[ "$(kv "$(NOW=$((W + 1000200)) x status)" x_state)" = restoring ] || fail "an unproven restore left restoring"
+out="$(NOW=$((W + 1000200)) x status)"; [ "$(kv "$out" x_state)" = restore_unconfirmed ] && [ "$(kv "$out" x_restore_state)" = pending ] || fail "an unproven restore: $(kv "$out" x_state) $(kv "$out" x_restore_state)"
 rm -f "$T/owner_down"; reset_x; idle
 # --- Interruptions: a reboot (request and owner account gone with tmpfs), a governor restart
 #     (the owner refuses the old request as stale), Safe mode, a damaged journal, a generation change.
@@ -9135,6 +9155,186 @@ rmdir "$T/d/.lock"
 rc=0; MODDIR="$M" ASB_EVO_DIR="$T/d" ASB_EVO_LAB="$T/lab" ASB_EVO_NOW=1795003600 sh "$M/runtime/asb_evolution.sh" record >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] && [ "$(kv "$(x status)" journal)" = ok ] || fail "record after the lock: rc=$rc"
 echo 'PASS evolution review31: E0 unprobed -> E1 bus_dcvs on one build, primary reasons, A/A without a challenger, devpacket lifecycle, tampered copy and busy lock fail closed'
+)
+
+t_evolution_restore_deadlock_runtime() (
+# Field report (OnePlus 15R, Android 17, V66-test31, source c8eb8eb1): the Executor said
+# state=restoring, restore_state=pending, aa_state=running, primary_reason=lab_off for about a
+# day while the owner said active=0|exp=-|owned=0|rp_pending=0 with no writes or restores, and
+# both starts were blocked as experiment_running. The REAL Executor over the harness of
+# t_evolution_executor_runtime: a released run whose restore read-back never comes must end in
+# an honest outcome (never a fake "proven"), an unconfirmed restore must say so, and nothing
+# may stay "running" when the owner runs nothing.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL evolution restore deadlock: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+M="$T/mod"; mkdir -p "$M/runtime" "$M/bin" "$T/dev" "$T/batt" "$T/sys/devices/system/cpu/cpufreq/policy0" "$T/sys/devices/system/cpu/cpufreq/policy6"
+cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
+printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' 0123456789abcdef0123456789abcdef01234567 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/release-manifest.json"
+echo 5000000 > "$T/batt/charge_full"
+echo 0-5 > "$T/sys/devices/system/cpu/cpufreq/policy0/related_cpus"; echo 3500000 > "$T/sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq"
+echo 6-7 > "$T/sys/devices/system/cpu/cpufreq/policy6/related_cpus"; echo 4300000 > "$T/sys/devices/system/cpu/cpufreq/policy6/cpuinfo_max_freq"
+printf '#!/bin/sh\ncase "$1" in ro.build.fingerprint) cat "%s/rom" ;; ro.build.version.sdk) echo 36 ;; ro.build.version.oplusrom) echo V16 ;; ro.board.platform) echo sun ;; esac\n' "$T" > "$M/bin/getprop"
+echo 'OnePlus/A/B:16/x' > "$T/rom"
+echo 'meter|gauge_x100=97|windows=40|confidence=high|basis=gauge_corrected' > "$T/energy"
+lab() {  # champion arm name, yielded voters
+  { printf 'knob|membus_off|testing|%s|-|0|0|0|0|0|0|0|0|0|0|0|0|-|-|-1\n' "$1"
+    printf 'kstat|membus_off|0|0.000000|0.000000|0|0.000000|0.000000|0.000|7\n'
+    printf 'mem|bus_dcvs|voters=3|active=3|doms=2|cap_now=0|writes=0|restores=0|yields=%s|fails=0\n' "${2:-0}"
+    printf 'voter|DDR|gold|free\nvoter|DDR|bwmon|free\n'; [ "${2:-0}" = 0 ] && printf 'voter|LLCC|gold|free\n' || printf 'voter|LLCC|gold|yielded\n'; } > "$T/lab"
+}
+lab 'bus free'
+idle() { echo "evo|active=0|exp=-|idx=0|n=0|phase=-|window=0|arm=0|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=${1:--}" > "$T/owner"; }
+idle
+# The fake owner: evo-status prints its state; evo-check accepts a well-formed request (or
+# refuses with $T/refuse), and answers a removed request with its release and restore proof.
+cat > "$M/bin/asb" <<EOF
+#!/bin/sh
+O="$T/dev/out"; P="$T/dev/pin"
+case "\$1" in
+  evo-status) [ -e "$T/owner_down" ] || cat "$T/owner" ;;
+  evo-check)
+    [ -e "$T/owner_down" ] && exit 0
+    if [ -r "\$P" ]; then
+      e=\$(sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "\$P"); k=\$(sed -n 's/.*kind=\([a-z]*\)|.*/\1/p' "\$P")
+      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
+      if [ -s "$T/refuse" ]; then echo "ref|\$e|\$(cat "$T/refuse")|1" >> "\$O"; exit 0; fi
+      if [ "\$k" = adopt ]; then echo "adopt|\$e|0|1|1" >> "\$O"; exit 0; fi
+      : > "\$O"; echo "acc|\$e|x" >> "\$O"
+      echo "evo|active=1|exp=\$e|idx=0|n=6|phase=A|window=0|arm=1|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=-" > "$T/owner"
+    else
+      e=\$(sed -n 's/.*|exp=\([0-9a-f]*\)|.*/\1/p' "$T/owner")
+      [ -n "\$e" ] && { echo "rel|\$e|pin_removed|1" >> "\$O"; [ -s "$T/rp" ] && echo "rp|\$e|\$(cat "$T/rp")" >> "\$O"; }
+      echo "evo|active=0|exp=-|idx=0|n=0|phase=-|window=0|arm=0|champ=0|off_pct=0|cap_now=0|owned=0|yielded=0|rp_pending=0|t0=1|done=\$e" > "$T/owner"
+    fi ;;
+esac
+EOF
+chmod +x "$M/bin/asb" "$M/bin/getprop"
+echo '0|0|0|0|ok' > "$T/rp"
+# A new scenario starts from no run and no budget used - its history is kept.
+reset_x() { rm -f "$T/d/exp/state" "$T/d/exp/starts"; }
+x() { PATH="$M/bin:$PATH" MODDIR="$M" ASB_EVO_DIR="$T/d" ASB_EVO_LAB="$T/lab" ASB_EVO_SAFE="$T/dev/safe" ASB_EXEC_PIN="$T/dev/pin" \
+  ASB_EXEC_OWNER_OUT="$T/dev/out" ASB_EXEC_BATTERY="$T/batt" ASB_EXEC_WAIT_S=0 ASB_EVO_ENERGY="$T/energy" ASB_PP_DEV="$T/dev" \
+  ASB_PP_SYS="$T/sys" ASB_PP_ADB="$T/adb" ASB_EVO_LAB_AGE=60 ASB_EXEC_SNAP_TTL_MS="${SNAP_TTL:-0}" ASB_EVO_NOW="${NOW:-1795000000}" sh "$M/runtime/asb_evolution_exec.sh" "$@"; }
+kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+ctl() { printf '%s\n' "$1" | awk -F'|' -v a="$2" '$1 == "ctl" && $2 == a { print $3 ":" $4 }'; }
+pinexp() { sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "$T/dev/pin"; }
+# Owner windows: plan, champion cost, challenger cost, start wall, [result of window i:j], [ab]
+W=1795000000
+emit() {  # exp plan costA costB wall0 [release] [rp]
+  e=$1; plan=$2; n=${#plan}; i=0; w0=$5
+  while [ $i -lt $n ]; do
+    c=$(printf '%s' "$plan" | cut -c$((i + 1)))
+    case $c in B|b) m=$4; ab=ok ;; *) m=$3; ab=none ;; esac
+    m=$(awk -v m="$m" -v i=$i 'BEGIN { printf "%.1f", m + (i % 3 - 1) * 0.3 }')
+    [ $ab = ok ] && echo "ab|$e|$i|50|50|3|0|ok" >> "$T/dev/out"
+    echo "win|$e|$i|$c|$([ $ab = ok ] && echo 1 || echo 0)|kept|2400|$m|4000000|3990000|60|60|300|300|301|-1.00|0|$((w0 - 100))|$ab|$((w0 + i * 2500))" >> "$T/dev/out"
+    i=$((i + 1))
+  done
+  echo "done|$e|1" >> "$T/dev/out"; echo "rel|$e|${6:-plan_done}|1" >> "$T/dev/out"; [ "${7:-ok}" = none ] || echo "rp|$e|0|0|0|0|${7:-ok}" >> "$T/dev/out"
+  idle "$e"; rm -f "$T/dev/pin"
+}
+jn() { grep -c "|note:$1|" "$T/d/journal" 2>/dev/null || true; }
+lab_released() {  # exp reason: the owner's account of a release with no restore read-back
+  echo "rel|$1|$2|1" >> "$T/dev/out"; rm -f "$T/dev/pin"
+  echo "evo|active=0|exp=-|idx=0|n=0|phase=-|window=0|arm=0|champ=0|off_pct=0|cap_now=${3:-0}|owned=${4:-0}|yielded=0|rp_pending=${5:-0}|t0=9|done=${6:--}" > "$T/owner"
+}
+# --- D1. The field fixture: a field A/A of the free champion, the Smart lab switched off, the
+#     owner (restarted) holding nothing and owing no read-back.
+NOW=$W x start-aa | grep -qx 'result=accepted' || fail "A/A start"; E1="$(pinexp)"
+echo "beg|$E1|0|A|0|$W|300|60|1" >> "$T/dev/out"; echo "win|$E1|0|A|0|kept|2400|60.0|4000000|3990000|60|60|300|300|301|-1.00|0|$((W - 100))|none|$W" >> "$T/dev/out"
+lab_released "$E1" lab_off
+out="$(NOW=$((W + 86400)) x status)"
+[ "$(kv "$out" x_state)" != restoring ] && [ "$(kv "$out" x_restore_state)" != pending ] \
+  || fail "D1 still restoring a day later with an idle owner: state=$(kv "$out" x_state) restore=$(kv "$out" x_restore_state) aa=$(kv "$out" x_aa_state) start_aa=$(ctl "$out" start_aa)"
+[ "$(kv "$out" x_restore_state)" = not_required ] && [ "$(kv "$out" x_restore_src)" = no_challenger_applied ] || fail "D1 outcome: $(kv "$out" x_restore_state) $(kv "$out" x_restore_src)"
+[ "$(kv "$out" x_aa_state)" = inconclusive ] && [ "$(kv "$out" x_state)" = rolled_back ] || fail "D1 A/A left running: aa=$(kv "$out" x_aa_state) state=$(kv "$out" x_state)"
+case "$(ctl "$out" start_aa)" in 1:-) : ;; *) fail "D1 a finished run still blocks A/A: $(ctl "$out" start_aa)" ;; esac
+case "$(ctl "$out" start_aba)" in 0:*field_AA_missing*) : ;; *) fail "D1 an interrupted A/A opened A/B/A: $(ctl "$out" start_aba)" ;; esac
+case "$(ctl "$out" start_aba)" in *experiment_running*) fail "D1 start_aba still experiment_running" ;; esac
+[ "$(ctl "$out" stop)" = 0:no_experiment ] || fail "D1 stop offered after the end: $(ctl "$out" stop)"
+# Zero counters are not passed stages; no restore receipt was made up.
+printf '%s\n' "$out" | grep -qx 'debt|field_aa|0|1' && printf '%s\n' "$out" | grep -qx 'debt|restore|0|1' || fail "D1 debt: $(printf '%s\n' "$out" | grep '^debt|')"
+grep -q "|note:restore|exp=$E1;" "$T/d/journal" && fail "D1 a restore receipt was written without an owner read-back"
+grep -q "|note:verdict|exp=$E1;kind=aa;verdict=inconclusive;why=lab_off;.*restore=not_required;" "$T/d/journal" || fail "D1 verdict receipt: $(grep "note:verdict|exp=$E1" "$T/d/journal")"
+# The same with the lab summary itself off: blocked by lab_off only, never experiment_running.
+sed -i 's/^knob|membus_off|testing|/knob|membus_off|off|/' "$T/lab"
+out="$(NOW=$((W + 86500)) x status)"; [ "$(kv "$out" x_state)" = rolled_back ] && [ "$(kv "$out" x_primary_reason)" = lab_off ] || fail "D1 lab off afterwards: $(kv "$out" x_state) $(kv "$out" x_primary_reason)"
+case "$(ctl "$out" start_aa)" in 0:*lab_off*) : ;; *) fail "D1 lab off does not block A/A: $(ctl "$out" start_aa)" ;; esac
+case "$(ctl "$out" start_aa)" in *experiment_running*) fail "D1 lab off: experiment_running" ;; esac
+lab 'bus free'; reset_x; idle
+# --- D2. A real restore read-back (the fixed owner): proven from the owner's rp line.
+NOW=$((W + 100000)) x start-aa >/dev/null; E2="$(pinexp)"
+lab_released "$E2" lab_off; echo "rp|$E2|0|0|0|0|ok" >> "$T/dev/out"
+out="$(NOW=$((W + 100100)) x status)"
+[ "$(kv "$out" x_restore_state)" = proven ] && [ "$(kv "$out" x_restore_src)" = owner_readback ] || fail "D2 read-back proof: $(kv "$out" x_restore_state) $(kv "$out" x_restore_src)"
+reset_x; idle
+# --- D3. An A/B/A whose challenger was applied (owner read it back), the lab off, the owner
+#     restarted holding nothing: already free - the bus holds no cap of ASB - but not "proven".
+NOW=$((W + 200000)) x start-aa >/dev/null; emit "$(pinexp)" AAAAAA 60 60 $((W + 200000))
+NOW=$((W + 220000)) x status >/dev/null
+out="$(NOW=$((W + 300000)) x start-aba confirm)"; printf '%s\n' "$out" | grep -qx 'result=accepted' || fail "D3 A/B/A start: $out"; E3="$(pinexp)"
+echo "beg|$E3|1|B|1|$W|300|60|1" >> "$T/dev/out"; echo "ab|$E3|1|50|50|3|0|ok" >> "$T/dev/out"
+echo "win|$E3|1|B|1|kept|2400|55.0|4000000|3990000|60|60|300|300|301|-1.00|0|$((W - 100))|ok|$((W + 2500))" >> "$T/dev/out"
+lab_released "$E3" lab_off
+out="$(NOW=$((W + 300100)) x status)"
+[ "$(kv "$out" x_restore_state)" = already_free ] && [ "$(kv "$out" x_restore_src)" = owner_holds_no_cap ] || fail "D3 outcome: $(kv "$out" x_restore_state) $(kv "$out" x_restore_src)"
+[ "$(kv "$out" x_state)" = rolled_back ] && [ "$(kv "$out" x_sel_state)" = inconclusive ] || fail "D3 state: $(kv "$out" x_state) sel=$(kv "$out" x_sel_state)"
+printf '%s\n' "$out" | grep -qx 'debt|restore|0|1' || fail "D3 already_free counted as a restore proof"
+case "$(ctl "$out" continue_holdout)" in 1:*) fail "D3 holdout opened without a proof" ;; esac
+# --- D4. The same, but the owner still holds a cap after the restart: unverified (held), never free.
+reset_x; NOW=$((W + 400000)) x start-aa >/dev/null; emit "$(pinexp)" AAAAAA 60 60 $((W + 400000)); NOW=$((W + 420000)) x status >/dev/null
+NOW=$((W + 500000)) x start-aba confirm >/dev/null; E4="$(pinexp)"
+echo "beg|$E4|1|B|1|$W|300|60|1" >> "$T/dev/out"; echo "ab|$E4|1|50|50|3|0|ok" >> "$T/dev/out"
+lab_released "$E4" lab_off 50 3
+out="$(NOW=$((W + 500100)) x status)"
+[ "$(kv "$out" x_restore_state)" = unverified ] && [ "$(kv "$out" x_state)" = held ] || fail "D4 a held cap was not unverified: $(kv "$out" x_restore_state) $(kv "$out" x_state)"
+case "$(ctl "$out" start_aa)" in 0:*restore_unverified*) : ;; *) fail "D4 a new run with an unverified restore: $(ctl "$out" start_aa)" ;; esac
+# --- D5. The owner unreachable after the release: restore not confirmed, shown as such; no proof,
+#     no reset, no experiment_running stage text; a later reachable owner settles it.
+reset_x; rm -f "$T/d/exp/windows"; idle; NOW=$((W + 600000)) x start-aa >/dev/null; E5="$(pinexp)"
+lab_released "$E5" lab_off; touch "$T/owner_down"
+out="$(NOW=$((W + 600100)) x status)"
+[ "$(kv "$out" x_state)" = restore_unconfirmed ] && [ "$(kv "$out" x_restore_state)" = pending ] || fail "D5 unreachable owner: $(kv "$out" x_state) $(kv "$out" x_restore_state)"
+[ "$(kv "$out" x_primary_reason)" = owner_unreachable ] || fail "D5 reason: $(kv "$out" x_primary_reason)"
+rm -f "$T/owner_down"; out="$(NOW=$((W + 600200)) x status)"; [ "$(kv "$out" x_restore_state)" = not_required ] || fail "D5 settled: $(kv "$out" x_restore_state)"
+# --- D6. The owner still owes this run its read-back (rp_pending=1, done=this run). An A/A
+#     applied nothing: settled at once as not_required. An A/B/A whose challenger was written
+#     genuinely waits for the read-back (restoring), and the page does not call that measuring.
+reset_x; idle; NOW=$((W + 700000)) x start-aa >/dev/null; E6="$(pinexp)"
+echo "beg|$E6|0|A|0|$W|300|60|1" >> "$T/dev/out"; lab_released "$E6" pin_removed 0 0 1 "$E6"
+out="$(NOW=$((W + 700100)) x status)"; [ "$(kv "$out" x_restore_state)" = not_required ] || fail "D6 A/A with nothing applied: $(kv "$out" x_restore_state)"
+reset_x; NOW=$((W + 710000)) x start-aa >/dev/null; emit "$(pinexp)" AAAAAA 60 60 $((W + 710000)); NOW=$((W + 720000)) x status >/dev/null
+NOW=$((W + 730000)) x start-aba confirm >/dev/null; E6b="$(pinexp)"
+echo "beg|$E6b|1|B|1|$W|300|60|1" >> "$T/dev/out"; echo "ab|$E6b|1|50|50|3|0|ok" >> "$T/dev/out"
+lab_released "$E6b" lab_off 50 3 1 "$E6b"
+out="$(NOW=$((W + 730100)) x status)"
+[ "$(kv "$out" x_state)" = restoring ] && [ "$(kv "$out" x_restore_state)" = pending ] && [ "$(kv "$out" x_owner_phase)" = - ] || fail "D6 owed read-back: $(kv "$out" x_state) $(kv "$out" x_restore_state)"
+echo "rp|$E6b|0|0|0|0|ok" >> "$T/dev/out"; idle "$E6b"
+out="$(NOW=$((W + 730200)) x status)"; [ "$(kv "$out" x_restore_state)" = proven ] || fail "D6 read-back arrived: $(kv "$out" x_restore_state)"
+# --- D7. stop and recover are idempotent: no second stop note, no second verdict, no new run.
+reset_x; idle; NOW=$((W + 800000)) x start-aa >/dev/null; E7="$(pinexp)"; touch "$T/owner_down"
+r1="$(NOW=$((W + 800100)) x stop)"; r2="$(NOW=$((W + 800200)) x stop)"
+[ "$(grep -c "|note:stop|exp=$E7;" "$T/d/journal")" = 1 ] || fail "D7 stop journaled twice: $(grep -c "|note:stop|exp=$E7;" "$T/d/journal")"
+printf '%s\n' "$r2" | grep -qx 'result=restoring' || fail "D7 second stop: $r2"
+rm -f "$T/owner_down"; idle
+n0="$(wc -l < "$T/d/exp/starts")"
+r3="$(NOW=$((W + 800300)) x recover)"; r4="$(NOW=$((W + 800400)) x recover)"
+[ "$r3" = "$r4" ] && [ "$(wc -l < "$T/d/exp/starts")" = "$n0" ] && [ ! -e "$T/dev/pin" ] || fail "D7 recover not idempotent: $r3 / $r4"
+[ "$(grep -c "|note:verdict|exp=$E7;" "$T/d/journal")" = 1 ] || fail "D7 verdict twice"
+# --- D8. Reboot during restoring (tmpfs account gone, request gone): the stored release decides.
+reset_x; idle; NOW=$((W + 900000)) x start-aa >/dev/null; E8="$(pinexp)"
+lab_released "$E8" lab_off 0 0 1 "$E8"; NOW=$((W + 900050)) x status >/dev/null
+rm -f "$T/dev/out" "$T/dev/pin"; idle
+r="$(NOW=$((W + 900100)) x recover)"; [ "$r" = result=rolled_back ] || fail "D8 reboot in restoring: $r"
+# --- D9. A request of another generation is not applied: the guard ends it before any window.
+reset_x; idle; NOW=$((W + 1000000)) x start-aa >/dev/null; [ -e "$T/dev/pin" ] || fail "D9 start"
+echo 'OnePlus/A/B:16/z' > "$T/rom"; out="$(NOW=$((W + 1000100)) x status)"
+[ ! -e "$T/dev/pin" ] || fail "D9 a stale-generation request stayed in place"
+echo 'OnePlus/A/B:16/x' > "$T/rom"
+echo 'PASS evolution restore deadlock: field fixture (lab_off, idle owner) ends not_required, A/A unblocked; owner read-back proven; challenger applied + free owner already_free (not a proof); held cap unverified; unreachable owner restore_unconfirmed; owed read-back waits; stop/recover idempotent; reboot in restoring; stale generation not applied'
 )
 
 t_evolution_atomicity_runtime() (
