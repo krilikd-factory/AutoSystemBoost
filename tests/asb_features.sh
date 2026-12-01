@@ -1394,6 +1394,37 @@ grep -qx 'com.google.android.inputmethod.latin' "$T/st/doze_whitelist_removed" &
 exit "$fail"
 )
 
+t_drain_meter_no_subshell_reads_runtime() (
+# R2 audit (3.3): the meter publishes every 30 s with the screen on, and each publish read 75
+# values through "$(dm_get ...)" - a subshell each (about 147 forks per publish, measured with
+# strace). Values are read with eval into variables now; the table is byte-identical to the
+# subshell version for every profile and field, including unset ones.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+M="$ROOT/runtime/asb_drain_meter.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL drain meter reads: $*" >&2; fail=1; }
+awk '/^dm_table\(\)|^dm_add_on\(\)|^dm_add_off\(\)/ { on = 1 } on && /^}/ { on = 0 } on && /\$\(dm_get/ { bad = 1 } END { exit bad }' "$M" \
+  || f 'dm_table / dm_add_on / dm_add_off still read values through $(dm_get ...) subshells'
+ASB_DM_DIR="$T/asb"; ASB_DM_LIVE="$T/live"; ASB_DM_BL="$T/bl"; ASB_DM_PS="$T/ps"
+export ASB_DM_DIR ASB_DM_LIVE ASB_DM_BL ASB_DM_PS
+. "$M"
+dm_load
+t=1000; pct=80; i=0
+while [ $i -lt 30 ]; do i=$((i + 1)); t=$((t + 30)); [ $i = 12 ] && pct=79; [ $i = 28 ] && pct=78; dm_step "$t" "$pct" 0 1 smart 0; done
+t=$((t + 30)); dm_step "$t" 78 0 0 battery 0; t=$((t + 7200)); dm_step "$t" 77 0 0 battery 0
+dm_set stock night_last 123
+ref() { for _p in $DM_PROFILES; do
+  printf '%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' "$_p" "$(dm_get "$_p" on_s)" "$(dm_get "$_p" on_x)" \
+    "$(dm_get "$_p" off_s)" "$(dm_get "$_p" off_x)" "$(dm_get "$_p" off_n)" "$(dm_get "$_p" off_last)" "$(dm_get "$_p" off_last_s)" \
+    "$(dm_get "$_p" off_last_at)" "$(dm_get "$_p" on_last)" "$(dm_get "$_p" on_last_s)" "$(dm_get "$_p" on_last_at)" \
+    "$(dm_get "$_p" night_last)" "$(dm_get "$_p" night_last_s)" "$(dm_get "$_p" night_last_at)"; done; }
+[ "$(dm_table)" = "$(ref)" ] || f "table differs: $(dm_table | head -2) vs $(ref | head -2)"
+[ "$(dm_get smart on_s)" -gt 0 ] && [ "$(dm_get smart on_x)" = 200 ] || f "screen-on accumulation changed: $(dm_get smart on_s) $(dm_get smart on_x)"
+[ "$fail" = 0 ] || exit 1
+echo 'PASS drain meter reads: no subshell per value in the publish path, table byte-identical to the subshell reads'
+)
+
 t_drain_meter_runtime() (
 # Runtime (fix161, status fix165): one drain measurement for every profile, Stock included,
 # kept per profile. fix165: the OP15 battery status reads "Unknown" in every state, and the
