@@ -2788,7 +2788,20 @@ if [ -n "$_txq_want" ] && [ "$_txq_want" != "stock" ]; then
   # idle reported the modem's untouched 1000 and looked like the tweak had failed.
   # Naming each interface with its own value says plainly which ones took the setting.
   _txq_seen=""; _txq_mob=""; _txq_bad=""
-  case "$_txq_want" in short) _txq_len=256 ;; shorter) _txq_len=128 ;; *) _txq_len="" ;; esac
+  # smart (V66 test31): short only in Smart's game phase, stock otherwise - resolved here the
+  # way asb_net_offload.sh resolves it, so the line says which one is live, not "?".
+  _txq_eff="$_txq_want"; _txq_how=""
+  if [ "$_txq_want" = smart ]; then
+    _txq_ph="$(cat /dev/.asb/net_smart_phase 2>/dev/null)"
+    _txq_pf="$(cat "$MODDIR/current_profile" 2>/dev/null | tr -d ' \t\r\n')"
+    if [ "$_txq_pf" = smart ] && [ "$_txq_ph" = game ] && [ ! -e /dev/.asb/safe_mode ]; then
+      _txq_eff=short
+    else
+      _txq_eff=stock
+    fi
+    _txq_how=" -> $_txq_eff now (profile ${_txq_pf:-?}, phase ${_txq_ph:-none})"
+  fi
+  case "$_txq_eff" in short) _txq_len=256 ;; shorter) _txq_len=128 ;; *) _txq_len="" ;; esac
   for _td in /sys/class/net/*/tx_queue_len; do
     [ -r "$_td" ] || continue
     _tn="$(echo "$_td" | cut -d/ -f5)"
@@ -2801,7 +2814,7 @@ if [ -n "$_txq_want" ] && [ "$_txq_want" != "stock" ]; then
          case "$_tn" in wlan*) [ -n "$_txq_len" ] && [ "$_tv" != "$_txq_len" ] && _txq_bad="$_txq_bad $_tn" ;; esac ;;
     esac
   done
-  NOTE "net_txqueue=$_txq_want (${_txq_len:-?} on Wi-Fi) - live:${_txq_seen:- unreadable}"
+  NOTE "net_txqueue=$_txq_want$_txq_how (${_txq_len:-driver default} on Wi-Fi) - live:${_txq_seen:- unreadable}"
   [ -n "$_txq_mob" ] && NOTE "  mobile links left to the platform:$_txq_mob"
   if [ -n "$_txq_bad" ] && [ "${_prof_switching:-0}" = 1 ]; then
     NOTE "  $_txq_bad not at ${_txq_len} yet - the profile switch in progress re-applies the queue when it finishes"

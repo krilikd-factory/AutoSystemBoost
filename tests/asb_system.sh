@@ -3878,6 +3878,8 @@ grep -q '  resetprop -n audio.safemedia.bypass true >/dev/null 2>&1 || true' "$R
 grep -q 'audio.safemedia.bypass = ${_smb:-<unset>}' "$D" || fail "asbdiag does not show the bypass"
 grep -q '_no_now="$(ls -d /sys/class/net/\*/queues/rx-\* 2>/dev/null | wc -l):$(cat /sys/class/net/wlan\*/tx_queue_len' "$ROOT/service.sh" || fail "a Wi-Fi queue reset by the driver is not noticed"
 grep -q 'the queue did not take (send this diag)' "$D" || fail "asbdiag does not judge the Wi-Fi queue"
+# test31: the signature is stored after the run, or the run's own queue write reads as a change.
+awk '/sh "\$MODDIR\/runtime\/asb_net_offload.sh" >\/dev\/null 2>&1$/{r=1;next} r&&/_no_prev="\$\(ls -d \/sys\/class\/net\/\*\/queues\/rx-\*/{ok=1} /^    done$/{r=0} END{exit !ok}' "$ROOT/service.sh" || fail "the net watcher stores the pre-run signature (re-applies after its own write)"
 grep -q '^CONFIRM_INTERVAL_S=3$' "$ROOT/runtime/asb_wifi_fallback.sh" || fail "no fast confirmation"
 for t in test_net_txqueue_runtime.sh test_wifi_leave_fast_confirm_runtime.sh test_asbdiag_report_host_runtime.sh; do asb_has_test "$t" || fail "$t missing"; done
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"

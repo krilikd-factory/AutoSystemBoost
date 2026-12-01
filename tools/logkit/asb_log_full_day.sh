@@ -2138,7 +2138,14 @@ lk_epoch_identity() {
     for _ei_rel in module.prop runtime/build_manifest.json build_manifest.json release-manifest.json                    bin/asb bin/arm64-v8a/asb service.sh; do
       [ -f "$_ei_mod/$_ei_rel" ] || continue
       printf 'file=%s\n' "$_ei_rel"
-      sha256sum "$_ei_mod/$_ei_rel" 2>/dev/null | awk '{print $1}'
+      # module.prop's description= is the live status line the module rewrites at runtime
+      # (V66 test31: a field capture split into a new epoch on every status change). Only
+      # the lines that name the build count.
+      if [ "$_ei_rel" = module.prop ]; then
+        grep -v '^description=' "$_ei_mod/$_ei_rel" 2>/dev/null | sha256sum 2>/dev/null | awk '{print $1}'
+      else
+        sha256sum "$_ei_mod/$_ei_rel" 2>/dev/null | awk '{print $1}'
+      fi
     done
   } | sha256sum 2>/dev/null | awk '{print $1}'
 }
