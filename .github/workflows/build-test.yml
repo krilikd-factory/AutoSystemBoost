@@ -1111,11 +1111,27 @@ jobs:
               rel = subprocess.run(["curl", "-sS", "--max-time", "20", "-H", "Accept: application/vnd.github+json",
                   "https://api.github.com/repos/krilikd-factory/KriZygisk/releases/tags/" + tag], capture_output=True, text=True)
               try:
-                  url = json.loads(rel.stdout).get("html_url", "")
+                  relj = json.loads(rel.stdout)
               except ValueError:
-                  url = ""
+                  relj = {}
+              url = relj.get("html_url", "") if isinstance(relj, dict) else ""
               if url.startswith(home + "/releases/"):
                   home, home_text = url, "Релиз " + tag + " на GitHub"
+                  # Post the release's own ZIP, so the file and SHA-256 match the release page.
+                  assets = {a.get("name", ""): a.get("browser_download_url", "") for a in relj.get("assets") or []}
+                  zips = [n for n in assets if n.startswith("KriZygisk-v") and n.endswith("-release.zip") and n + ".sha256" in assets]
+                  if len(zips) == 1:
+                      n = zips[0]
+                      d = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "kzrel")
+                      os.makedirs(d, exist_ok=True)
+                      ok = all(subprocess.run(["curl", "-sSfL", "--max-time", "120", "-o", os.path.join(d, f), assets[f]]).returncode == 0
+                               for f in (n, n + ".sha256"))
+                      if ok and subprocess.run(["sha256sum", "-c", n + ".sha256"], cwd=d).returncode == 0:
+                          os.environ["KZ_ZIP"] = os.path.join(d, n)
+                          os.environ["KZ_SHA256"] = subprocess.run(["sha256sum", n], cwd=d, capture_output=True, text=True).stdout.split()[0]
+                          print("Posting the release asset " + n)
+                      else:
+                          print("::warning::release asset not usable; posting the ZIP built here")
           print("Release link: " + home)
           links = ("\n\n📦 <code>" + e("KZ_COMMIT") + "</code> · SHA-256 <code>" + e("KZ_SHA256")[:16] + "…</code>"
                    "\n🔗 <a href=\"" + html.escape(home, quote=True) + "\">" + html.escape(home_text) + "</a> · "
