@@ -5548,7 +5548,14 @@ run stock
 [ "$(cat "$T/net/wlan0/tx_queue_len")" = 1024 ] || fail "stock did not give the queue back: $(cat "$T/net/wlan0/tx_queue_len")"
 grep -qF '"$_tb" link set dev "$1" txqueuelen "$2"' "$SRC" || fail "no iproute2 fallback"
 grep -q '^  for _tb in /system/bin/ip /system/xbin/ip /vendor/bin/ip; do$' "$SRC" || fail "fallback takes ip from PATH"
-echo "PASS net txqueue: Wi-Fi queue set through sysfs whatever ip is on PATH, mobile links untouched, stock restores"
+# test31: asbdiag resolves smart the way the script does (game phase of Smart, not safe mode)
+# and says which length is live, instead of "(? on Wi-Fi)".
+D="$ROOT/tools/asb_diag.sh"
+grep -qF 'if [ "$_txq_pf" = smart ] && [ "$_txq_ph" = game ] && [ ! -e /dev/.asb/safe_mode ]; then' "$D" || fail "asbdiag does not resolve smart"
+grep -qF 'if [ "$_profile" = smart ] && [ "$_phase" = game ] && [ ! -e "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ]; then' "$SRC" || fail "the script's smart rule changed; update asbdiag with it"
+grep -qF '(${_txq_len:-driver default} on Wi-Fi)' "$D" || fail "asbdiag still prints ? for an unset length"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+echo "PASS net txqueue: Wi-Fi queue set through sysfs whatever ip is on PATH, mobile links untouched, stock restores, asbdiag resolves smart"
 )
 
 t_net_verdict_contract() (
@@ -10810,7 +10817,21 @@ for kv in persist.asb.dsp.clarity=6 persist.vendor.asb.dsp.clarity=6 persist.asb
   grep -qx "$kv" "$PROPS" || fail "mirror missing $kv"
 done
 grep -q -- '-USR1' "$ASB_TEST_PKILL" || fail 'tone edit did not wake the attacher'
-echo 'PASS dsp tone filters: float/PCM16 responses, bypass, sample ceiling, runtime mirror and live wake'
+# V66 test31 field fix: the WebUI (no argument), "dsp" and boot ("boot") never run mirror, and
+# clarity/rumble used to be published only there - field diags read both back empty.
+for mode in '' dsp boot; do
+  : > "$PROPS"; : > "$ASB_TEST_PKILL"
+  MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" $mode >/dev/null 2>&1
+  for kv in persist.asb.dsp.clarity=6 persist.vendor.asb.dsp.clarity=6 persist.asb.dsp.rumble_hz=50 persist.vendor.asb.dsp.rumble_hz=50; do
+    grep -qx "$kv" "$PROPS" || fail "mode '${mode:-default}' missing $kv"
+  done
+done
+# Off and out of range publish 0, never a stale value.
+printf 'dsp_loudness=5\ndsp_clarity=off\ndsp_rumble=40\n' > "$T/mod/config/governor.conf"
+printf 'persist.asb.dsp.clarity=6\npersist.asb.dsp.rumble_hz=50\n' > "$PROPS"
+MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" dsp >/dev/null 2>&1
+grep -qx 'persist.asb.dsp.clarity=0' "$PROPS" && grep -qx 'persist.asb.dsp.rumble_hz=0' "$PROPS" || fail 'off/out-of-range tone filters were not reset to 0'
+echo 'PASS dsp tone filters: float/PCM16 responses, bypass, sample ceiling, published in every apply mode, live wake'
 )
 
 t_wakelock_manual_runtime() (
