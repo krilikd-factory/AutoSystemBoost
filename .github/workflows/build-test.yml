@@ -1103,8 +1103,22 @@ jobs:
           if not any(b for _, b in blocks):
               blocks = [("", ["Новая версия KriZygisk."])]
           title = (title or "🧬 KriZygisk — новый релиз!").replace("KriZygisk", "KriZygisk " + e("KZ_VERSION"), 1)
+          # The GitHub release of this version (tag = first word of the version), when it exists;
+          # otherwise the repository page. Public API, no token.
+          home, home_text = "https://github.com/krilikd-factory/KriZygisk", "GitHub"
+          tag = (os.environ.get("KZ_VERSION", "").split() or [""])[0]
+          if tag:
+              rel = subprocess.run(["curl", "-sS", "--max-time", "20", "-H", "Accept: application/vnd.github+json",
+                  "https://api.github.com/repos/krilikd-factory/KriZygisk/releases/tags/" + tag], capture_output=True, text=True)
+              try:
+                  url = json.loads(rel.stdout).get("html_url", "")
+              except ValueError:
+                  url = ""
+              if url.startswith(home + "/releases/"):
+                  home, home_text = url, "Релиз " + tag + " на GitHub"
+          print("Release link: " + home)
           links = ("\n\n📦 <code>" + e("KZ_COMMIT") + "</code> · SHA-256 <code>" + e("KZ_SHA256")[:16] + "…</code>"
-                   "\n🔗 <a href=\"https://github.com/krilikd-factory/KriZygisk\">GitHub</a> · "
+                   "\n🔗 <a href=\"" + html.escape(home, quote=True) + "\">" + html.escape(home_text) + "</a> · "
                    "<a href=\"https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md\">Описание</a> · "
                    "<a href=\"" + os.environ["RUN_URL"] + "\">Сборка</a>")
           def render():
