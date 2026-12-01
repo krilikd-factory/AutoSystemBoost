@@ -1516,6 +1516,29 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
 }
 
 /*
+ * Toast shape and motion (test32), after KriZygisk's: a compact rounded pill in the interface
+ * font that sits just above the navigation dock and fades in with a short lift instead of
+ * springing up from under it. Only shape, type and motion change here: every colour above
+ * (profile, category, warn/bad, reboot actions, Stock restore) and the light / Liquid Glass
+ * rules below keep deciding the tint by context.
+ */
+.toast {
+  bottom: calc(var(--window-inset-bottom) + 84px);
+  transform: translateX(-50%) translateY(12px);
+  padding: 12px 20px;
+  border-radius: 22px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.4;
+  max-width: min(calc(100vw - 32px), 420px);
+  transition: opacity .25s ease, transform .25s ease;
+}
+.toast.show { transform: translateX(-50%) translateY(0); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: opacity .2s linear; } }
+
+/*
  * Content stagger (children fade up on first paint).
  */
 .page:not(.live-page) > * {
