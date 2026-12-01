@@ -12798,11 +12798,11 @@ function cfgConfigsMenuAction(e, kind) {
  * says so, and a disabled one names the Gate's reason. */
 const EVOX_CMD = function (a) { return 'MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_evolution_exec.sh') + ' ' + a; };
 const EVOX_STATES = ['shadow','blocked','held','aa_required','aa_running','aa_failed','ready_for_manual_aba','experiment_A','experiment_B',
-  'restoring','eligible_for_holdout','holdout_running','field_validated','rejected','inconclusive','rolled_back','restore_failed',
+  'restoring','restore_unconfirmed','eligible_for_holdout','holdout_running','field_validated','rejected','inconclusive','rolled_back','restore_failed',
   'owner_conflict','safe_mode','journal_damaged','evaluator_untrusted','capability_pending'];
 const EVOX_STATE_TEXT = {"shadow": "shadow only", "blocked": "memory-bus experiment blocked", "capability_pending": "memory-bus probe not published yet", "held": "held", "aa_required": "field A/A needed first", "aa_running": "field A/A running",
   "aa_failed": "field A/A failed", "ready_for_manual_aba": "ready for a manual A/B/A", "experiment_A": "A/B/A: champion window", "experiment_B": "A/B/A: challenger window",
-  "restoring": "restoring the champion", "eligible_for_holdout": "eligible for a holdout check", "holdout_running": "holdout running",
+  "restoring": "restoring the champion", "restore_unconfirmed": "restore not confirmed", "eligible_for_holdout": "eligible for a holdout check", "holdout_running": "holdout running",
   "field_validated": "validated on this device and generation", "rejected": "rejected", "inconclusive": "inconclusive", "rolled_back": "rolled back",
   "restore_failed": "restore failed", "owner_conflict": "owner conflict", "safe_mode": "Safe mode", "journal_damaged": "journal damaged", "evaluator_untrusted": "evaluator untrusted"};
 const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "journal_damaged": "journal damaged", "evaluator_untrusted": "the evaluator's self-check failed",
@@ -12825,7 +12825,7 @@ const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "j
   "within_noise": "difference within the noise", "cheaper_significant": "cheaper, beyond the noise", "replicated": "the holdout repeated it",
   "no_systematic_difference": "no systematic difference", "interrupted": "interrupted by a restart", "interrupted_by_reboot": "interrupted by a reboot",
   "pin_removed": "request withdrawn", "expired": "the request expired", "requested": "requested", "field_AA_running": "field A/A running",
-  "recorder_overhead_limited": "the recorder's own cost limits the reading", "thermal_critical": "the governor reports a thermal cap", "restore_unverified": "restore not provable: reboot to reset the bus", "crash_in_challenger_window": "the governor stopped inside a challenger window", "journal_unwritable": "the journal could not be written", "owner_not_answered_yet": "the owner has not answered yet", "executor_busy": "another Executor step is running: nothing was changed", "request_unwritable": "the request could not be written", "owner_restore_pending": "the owner is still restoring the champion", "owner_build_unknown": "the governor build is unknown: every verdict is held", "owner_build_invalid": "the governor build identity is invalid: every verdict is held", "no_owner_readback_review": "re-checked only: no owner readback review"};
+  "recorder_overhead_limited": "the recorder's own cost limits the reading", "thermal_critical": "the governor reports a thermal cap", "restore_unverified": "restore not provable: reboot to reset the bus", "no_challenger_applied": "nothing of the run was applied", "owner_holds_no_cap": "the owner holds no cap", "owner_holds_cap": "the owner still holds a bus cap", "crash_in_challenger_window": "the governor stopped inside a challenger window", "journal_unwritable": "the journal could not be written", "owner_not_answered_yet": "the owner has not answered yet", "executor_busy": "another Executor step is running: nothing was changed", "request_unwritable": "the request could not be written", "owner_restore_pending": "the owner is still restoring the champion", "owner_build_unknown": "the governor build is unknown: every verdict is held", "owner_build_invalid": "the governor build identity is invalid: every verdict is held", "no_owner_readback_review": "re-checked only: no owner readback review"};
 const EVOX_ACT = {"start_aa": ["evox_act_aa", "Start field A/A", "start-aa", 0], "start_aba": ["evox_act_aba", "Start manual A/B/A", "start-aba confirm", 1],
   "continue_holdout": ["evox_act_holdout", "Run the holdout", "continue-holdout confirm", 1], "stop": ["evox_act_stop", "Stop and restore the champion", "stop", 0],
   "promote": ["evox_act_promote", "Make it the champion", "promote", 1], "rollback": ["evox_act_rollback", "Roll back the champion", "rollback", 1],
@@ -12940,7 +12940,12 @@ async function evolutionPageExport(kind) {
   if (kind === 'passport') _evoPg.passport = txt; else _evoPg.exportText = txt;
   evolutionPagePaint();
 }
-const EVOX_RUNNING = ['aa_running', 'experiment_A', 'experiment_B', 'restoring', 'holdout_running'];
+const EVOX_RUNNING = ['aa_running', 'experiment_A', 'experiment_B', 'restoring', 'restore_unconfirmed', 'holdout_running'];
+/* V66 test34: "measuring" only while the owner itself reports a window phase of the run. A run
+ * the Executor still lists while the owner shows none (field: the Smart lab off, the owner idle)
+ * is never described as measuring, checking or at a stage. */
+const EVOX_MEASURING = ['aa_running', 'experiment_A', 'experiment_B', 'holdout_running'];
+function evoxMeasuring(kv) { return EVOX_MEASURING.indexOf(kv.x_state) >= 0 && /^[ABab]$/.test(String(kv.x_owner_phase || '')); }
 const EVOX_FORWARD = ['start_aa', 'start_aba', 'continue_holdout', 'promote'];
 /* The one recommended step, taken from the Executor's gate only - never a second gate here.
  * A run in progress offers Stop, not a new start; rollback is never picked by itself. */
@@ -12953,10 +12958,11 @@ function evoxPrimary(g) {
 }
 /* Where the real run stands: 0 measurement check (A/A), 1 comparison (A/B/A), 2 extra check
  * (holdout), 3 your decision. No stage without a run, no percentage, no time estimate. */
-function evoxStage(st) {
+function evoxStage(st, kv) {
+  if (EVOX_MEASURING.indexOf(st) >= 0 && !evoxMeasuring(kv || {})) return null;
   switch (st) {
     case 'aa_running': return [0, 'cur']; case 'aa_failed': return [0, 'fail'];
-    case 'ready_for_manual_aba': return [1, 'next']; case 'experiment_A': case 'experiment_B': case 'restoring': return [1, 'cur'];
+    case 'ready_for_manual_aba': return [1, 'next']; case 'experiment_A': case 'experiment_B': return [1, 'cur'];
     case 'eligible_for_holdout': return [2, 'next']; case 'holdout_running': return [2, 'cur']; case 'field_validated': return [3, 'next'];
   }
   return null;
@@ -12965,7 +12971,7 @@ function evoxResult(kv) {
   const promo = evoxCode(kv.x_promo_exp);
   if (promo && promo !== '-') return ['evox_res_applied', 'Change applied', 'ok'];
   if (kv.x_state === 'field_validated') return ['evox_res_confirmed', 'Result confirmed for this configuration', 'ok'];
-  if (EVOX_RUNNING.indexOf(kv.x_state) >= 0) return ['evox_res_checking', 'Being checked', ''];
+  if (evoxMeasuring(kv)) return ['evox_res_checking', 'Being checked', ''];
   if (evoxNum(kv.x_sel_pairs, 0, 1000) && evoxCode(kv.x_sel_state)) return ['evox_res_prelim', 'A preliminary result exists', ''];
   return ['evox_res_none', 'No proven result yet', ''];
 }
@@ -13058,8 +13064,12 @@ function evolutionPagePaint() {
   let primaryAct = '', stopShown = false;
   if (_evoPg.busy && !reading) evoxNote(nx, T('evox_working', 'Working…'));
   else if (p && p.kind === 'running') {
-    evoxNote(nx, T('evox_run_now', 'A run is in progress: %s.').replace('%s', st ? T('evox_s_' + st, EVOX_STATE_TEXT[st]) : T('evo_unknown', 'unknown')));
-    evoxNote(nx, T('evox_run_wait', 'The phone measures in the next screen-off windows; the page does not need to stay open.'));
+    if (st === 'restoring') evoxNote(nx, T('evox_restore_wait', 'The run has ended. The owner is returning the champion and reading it back; nothing is measured now.'));
+    else if (st === 'restore_unconfirmed') evoxNote(nx, T('evox_restore_unconf', 'The run has ended, but the governor does not answer, so the restore is not confirmed. Do not start a new run; read again later.'), true);
+    else if (evoxMeasuring(kv)) {
+      evoxNote(nx, T('evox_run_now', 'A run is in progress: %s.').replace('%s', st ? T('evox_s_' + st, EVOX_STATE_TEXT[st]) : T('evo_unknown', 'unknown')));
+      evoxNote(nx, T('evox_run_wait', 'The phone measures in the next screen-off windows; the page does not need to stay open.'));
+    } else evoxNote(nx, T('evox_wait_owner', 'A run is recorded, but the owner reports no window in progress: nothing is measured now. Read again; if it stays like this, stop the run.'), true);
     if (g.ctl.stop && g.ctl.stop.on) { const row = evoxEl('div', 'evo-cta'); row.appendChild(evoxActButton('stop', g, fresh, true)); nx.appendChild(row); stopShown = true; }
   } else if (p && p.kind === 'action') {
     primaryAct = p.act;
@@ -13081,7 +13091,7 @@ function evolutionPagePaint() {
     evoxRow(rs, T('evox_t_energy', 'Energy (charge counter)'), pct);
   else if (res[0] === 'evox_res_prelim') evoxNote(rs, T('evox_prelim_note', 'Not proven before the holdout and the restore proof; the preliminary figure is under Evidence.'));
   /* D. The stage of a real run only. */
-  const sg = evoxStage(st);
+  const sg = evoxStage(st, kv);
   if (sg) {
     const ss = evoxSec(root, T('evox_h_stage', 'Stage'));
     const ol = evoxEl('ol', 'evo-steps');

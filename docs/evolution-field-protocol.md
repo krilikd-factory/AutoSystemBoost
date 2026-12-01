@@ -161,3 +161,35 @@ may be reported as a control observation only.
 - Zygisk provider: `sh $M/runtime/asb_zygisk_providers.sh` shows kind, family, install state,
   confidence and the parking decision. Runtime state stays not_runtime-discoverable; other
   providers than the one installed are `not_tested_on_device`.
+
+## 14. Restore outcomes after a release (test34)
+
+Field report (OnePlus 15R, Android 17, V66-test31): a field A/A of the free champion stayed
+`restoring` / `restore_state=pending` / `aa_state=running` for about a day after the Smart lab was
+switched off, while the owner reported `active=0|exp=-|owned=0|rp_pending=0`. Two causes, both
+fixed: the owner waited for a bus write different from the "challenger" (in an A/A, the champion
+itself, 0 %) before reading back, and with the lab off it writes 0 on every tick, so the proof
+never came; after a governor restart the Executor knew no way out of `pending` for a release that
+was not an interruption.
+
+The owner now reads back the first write after a release when no challenger value of the run was
+ever written (an A/A, or a run released before its first challenger write). The Executor ends a
+released run with one of these `x_restore_state` values; older journal entries keep their wording.
+
+| `x_restore_state` | `x_restore_src` | Meaning | Counts as the restore proof |
+|---|---|---|---|
+| `proven` | `owner_readback` | the owner's `rp|…|ok` read-back | yes |
+| `proven` | `owner_state_after_restart` | interrupted by a reboot/restart, the new owner holds no experiment (unchanged) | yes |
+| `not_required` | `no_challenger_applied` | the owner released it and no challenger value of it reached the bus | no |
+| `already_free` | `owner_holds_no_cap` | a challenger was applied, the owner (restarted) owes no read-back and holds no cap or yielded voter | no |
+| `unverified` | `owner_holds_cap` / `crash_in_challenger_window` | the owner still holds a cap, or stopped inside a challenger window: held, reboot advised | no, blocks new runs |
+| `failed` | `owner_readback` | the read-back did not match | no, blocks new runs |
+| `pending` | – | the owner still runs the request, still owes this run its read-back, or cannot be read | – |
+
+`restore_unconfirmed` is the page state of a `pending` restore with an unreachable owner. A run
+is described as measuring only while the owner reports a window phase (`x_owner_phase` A/B/a/b);
+`restoring` and `restore_unconfirmed` are never shown as the comparison stage. `stop` and
+`recover` are idempotent: a second stop journals nothing new, a recover of a finished run changes
+nothing. A finished run (`rolled_back`, `rejected`, …) no longer blocks a start as
+`experiment_running`; the gates (field A/A, generation, holdout, restore proof, Safe mode, canary
+lock) are unchanged.
