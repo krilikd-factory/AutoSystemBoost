@@ -53,11 +53,6 @@ on:
         required: false
         default: false
         type: boolean
-      capture_fixture:
-        description: 'Screenshot capture fixture only: build the test APK from tests/fixtures/screenshot_android and send it to the private chat (skips the ASB build). Never posted to the group.'
-        required: false
-        default: false
-        type: boolean
 
 # Test builds only upload an artifact and never publish a release.
 permissions:
@@ -65,7 +60,7 @@ permissions:
 
 jobs:
   regression:
-    if: ${{ inputs.krizygisk_ref == '' && !inputs.capture_fixture }}
+    if: ${{ inputs.krizygisk_ref == '' }}
     uses: ./.github/workflows/host-regression.yml
 
   build-test:
@@ -1182,78 +1177,3 @@ jobs:
               p = post.api(token, "pinChatMessage", {"chat_id": chat, "message_id": str(res.get("message_id", "")), "disable_notification": "false"})
               print("Pinned" if p.get("ok") else "::warning::could not pin: " + str(p.get("description", ""))[:160])
           PYKZG
-
-  # Screenshot capture fixture (owner request 01.12). Builds the test app in
-  # tests/fixtures/screenshot_android with the SDK tools (no Gradle plugin download) and sends
-  # the debug-signed APK once to the private chat. It is not part of the module and nothing goes
-  # to the group: the step fails unless Telegram answers with a private chat.
-  capture-fixture:
-    if: ${{ inputs.capture_fixture && inputs.krizygisk_ref == '' }}
-    runs-on: ubuntu-latest
-    name: Capture fixture APK (private delivery)
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
-      - name: Build the fixture APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-35" "build-tools;36.0.0" > /dev/null
-          out="$RUNNER_TEMP/fixture"; mkdir -p "$out"
-          bash tests/fixtures/screenshot_android/build_without_gradle.sh "$ANDROID_HOME" 35 36.0.0 "$out"
-          apk="$out/asb-capture-fixture-$(git rev-parse --short=8 HEAD).apk"
-          mv "$out/asb-capture-fixture.apk" "$apk"
-          echo "FX_APK=$apk" >> "$GITHUB_ENV"
-          echo "FX_SHA256=$(sha256sum "$apk" | cut -d' ' -f1)" >> "$GITHUB_ENV"
-          echo "FX_COMMIT=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
-
-      - name: Upload fixture artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: asb-capture-fixture-${{ env.FX_COMMIT }}
-          path: ${{ env.FX_APK }}
-          if-no-files-found: error
-
-      - name: Send the fixture privately
-        env:
-          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_PRIVATE_CHAT: ${{ inputs.telegram_private_chat }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          python3 - <<'PYFX'
-          import html, json, os, subprocess, sys
-          token = os.environ["TG_TOKEN"]
-          chat = os.environ["TG_PRIVATE_CHAT"]
-          if not token or not chat.isdecimal() or int(chat) <= 0:
-              sys.exit("Missing bot token or invalid private chat ID")
-          e = lambda k: html.escape(os.environ.get(k, ""))
-          text = ("🎞 <b>ASB capture fixture</b>\n"
-              "Тестовое приложение для A/B проверки Screenshot fix (Android 15–17)\n\n"
-              "Коммит: <code>" + e("FX_COMMIT") + "</code>\n"
-              "SHA-256: <code>" + e("FX_SHA256") + "</code>\n\n"
-              "⚠️ Только для тестового устройства. Отладочная подпись: перед обновлением удалите прежнюю версию.\n"
-              "Приложение ничего не снимает и не отправляет; номера кадров показывает на экране.\n"
-              "📖 docs/screenshot-fix-test-protocol.md\n"
-              "🔗 <a href=\"" + os.environ["RUN_URL"] + "\">Сборка на GitHub</a>")
-          result = subprocess.run(["curl", "--silent", "--show-error",
-              "--form-string", "chat_id=" + chat, "--form-string", "parse_mode=HTML",
-              "--form-string", "caption=" + text, "-F", "document=@" + os.environ["FX_APK"],
-              "https://api.telegram.org/bot" + token + "/sendDocument"], capture_output=True, text=True)
-          try:
-              response = json.loads(result.stdout)
-          except ValueError:
-              sys.exit("Telegram returned an unreadable response")
-          if result.returncode or not response.get("ok"):
-              sys.exit("Telegram delivery failed: " + str(response.get("description", "request error")))
-          if response.get("result", {}).get("chat", {}).get("type") != "private":
-              sys.exit("Telegram accepted the fixture outside a private chat")
-          print("Capture fixture delivered privately")
-          PYFX
