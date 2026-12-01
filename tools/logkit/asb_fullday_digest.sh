@@ -707,6 +707,10 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
          t { exit }' "$_DIR/_full_day_report.txt" 2>/dev/null
   fi
 fi
+# Bluetooth codec / sample-rate timeline and the KRILIKD + KriZygisk stack (asb_log_stack.sh):
+# rows btcodec and stackx, computed from the capture's own files.
+_lks_here="$(CDPATH= cd -- "$(dirname "$0")" 2>/dev/null && pwd)"
+if [ -r "$_lks_here/asb_log_stack.sh" ]; then ( . "$_lks_here/asb_log_stack.sh" && lks_digest "$_DIR" ); fi
 _lte_snaps="$(for _sf in "$_DIR"/before.txt "$_DIR"/snapshot_*.txt "$_DIR"/reboot_*.txt; do
   [ -s "$_sf" ] || continue
   _se=0; case "$_sf" in */before.txt) _se=0 ;; *) _se="$(basename "$_sf" .txt | tr -dc '0-9')" ;; esac

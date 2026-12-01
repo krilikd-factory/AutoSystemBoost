@@ -13578,6 +13578,85 @@ printf 'Output thread another (DIRECT):\n  Sample rate: 96000 Hz\n  Standby: no\
 echo 'PASS action audio output: one active output only; input and ambiguous routes excluded'
 )
 
+t_forever_log_codec_stack_runtime() (
+# Owner request (V66 test36): the infinite log keeps the Bluetooth codec / sample-rate timeline
+# (the "192 kHz does not always hold" report) and the KRILIKD + KriZygisk stack per boot.
+# The REAL tools/logkit/asb_log_stack.sh is sourced with fake helper state, ledger, /proc,
+# dumpsys and dmesg: a row only on change, the stack's own readout only on a Bluetooth change,
+# ledger lines copied once each with their boot, a reboot and a dead helper visible, the report
+# naming the episode below the link maximum and the rearm outcomes; the stack snapshot taken at
+# start and on a change only.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL forever log codec/stack: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/proc/sys/kernel/random" "$T/proc/4242" "$T/bin" "$T/kzw" "$T/kzd/diag" "$T/kzm"
+echo "aaaaaaaa-1111" > "$T/proc/sys/kernel/random/boot_id"; echo "100.5 50" > "$T/proc/uptime"
+echo "Linux version 6.6.0-KRILIKD (build) #1 SMP" > "$T/proc/version"; echo app_process > "$T/proc/4242/cmdline"
+echo 4242 > "$T/bt.pid"; printf 'bt_ldac_rate=max\n' > "$T/config.prop"
+cat > "$T/bin/dumpsys" <<'SH'
+#!/bin/sh
+echo dumpsys >> "$DS_COUNT"
+echo "  A2dpStateMachine for XX (Active)"
+echo "    mCodecConfig: {codecName:LHDC V5, mCodecType:19, mSampleRate:16(${DS_RATE:-192000}), mBitsPerSample:4(24)}"
+SH
+printf '#!/bin/sh\necho "[1.0] krizygisk: monitor started"\necho "[2.0] unrelated"\n' > "$T/bin/dmesg"
+chmod +x "$T/bin/dumpsys" "$T/bin/dmesg"
+printf 'name=-KriZygisk\nversion=v2.7\nversionCode=456\n' > "$T/kzm/module.prop"
+printf 'monitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$T/kzw/module.prop"
+echo exec_gate > "$T/kzw/monitor_mode"; printf 'enabled=1\n' > "$T/kzw/crash_protection.status"
+st() { printf 'codec=LHDC/19\ncaps_rates_list=192000,96000,48000\nquality=32777\nrate=%s\nplayback_active=%s\noutcome=%s\nrearm_state=%s\nrearm_count=%s\nlast_event_action=%s\n' "$1" "$2" "$3" "$4" "$5" "$6" > "$T/bt.state"; }
+export DS_COUNT="$T/ds.count" PATH="$T/bin:$PATH"
+export ASB_LKS_BT_STATE="$T/bt.state" ASB_LKS_BT_PID="$T/bt.pid" ASB_LKS_KZ_WORK="$T/kzw" ASB_LKS_KZ_DIAG="$T/kzd" \
+  ASB_LKS_KZ_MOD="$T/kzm" ASB_LKS_GATE="$T/gate" ASB_LKS_PROC="$T/proc" ASB_LKS_STACK_MIN_S=0 ASB_LKS_CONFIG="$T/config.prop"
+LK_OUT_DIR="$T/out"
+. "$ROOT/tools/logkit/asb_log_stack.sh"
+rows() { grep -vc '^#' "$T/out/codec_timeline.tsv"; }
+: > "$T/gate"
+LK_AUDIO_ROUTE=bt; st 192000 0 retained not_needed 0 followup
+lk_codec_observe 1000; lk_codec_observe 1030
+[ "$(rows)" = 1 ] || f "an unchanged state wrote $(rows) rows"
+# Playback starts and the stack lands on 96 kHz; the helper's ledger records it.
+st 96000 1 retained pending 0 playback
+printf 'u=6111 t=playback req=abr@max out=retained sent=32777@96000 read=32777@192000 w=2 rearm=pending pb=1\n' > "$T/bt.state.ledger"
+DS_RATE=96000 lk_codec_observe 1060
+[ "$(rows)" = 2 ] || f "the playback change wrote no row"
+tail -n 1 "$T/out/codec_timeline.tsv" | grep -q 'LHDC V5 96000 24' || f "the stack readout is missing: $(tail -n 1 "$T/out/codec_timeline.tsv")"
+st 192000 1 applied success 1 playback
+printf 'u=6111 t=playback req=abr@max out=retained sent=32777@96000 read=32777@192000 w=2 rearm=pending pb=1\nu=6114 t=playback req=abr@max out=applied sent=32777@192000 read=32777@192000 w=3 rearm=success pb=1\n' > "$T/bt.state.ledger"
+lk_codec_observe 1090; lk_codec_observe 1120
+[ "$(grep -vc '^#' "$T/out/codec_ledger.tsv")" = 2 ] || f "ledger lines copied $(grep -vc '^#' "$T/out/codec_ledger.tsv") times, want 2"
+# A reboot: new boot id, the helper's ledger restarts with small uptimes; its pid is now stale.
+echo "bbbbbbbb-2222" > "$T/proc/sys/kernel/random/boot_id"; echo 5 > "$T/bt.pid"
+printf 'u=69 t=a2dp_output_added req=abr@max out=applied sent=32777@192000 read=32777@192000 w=1 rearm=not_needed pb=0\n' > "$T/bt.state.ledger"
+st 192000 0 applied not_needed 0 a2dp_output_added
+lk_codec_observe 2000
+tail -n 1 "$T/out/codec_timeline.tsv" | awk -F'\t' '{ exit !($3 == "bbbbbbbb" && $15 == 0) }' || f "the reboot / dead helper is not in the row: $(tail -n 1 "$T/out/codec_timeline.tsv")"
+grep -q $'\tbbbbbbbb\tu=69 ' "$T/out/codec_ledger.tsv" || f "the new boot's ledger line was not copied"
+rep="$(lk_emit_codec_report)"
+printf '%s\n' "$rep" | grep -q 'below the link maximum: .* at 96000 (link max 192000)' || f "no episode below the link maximum: $rep"
+printf '%s\n' "$rep" | grep -q 'over 2 boot(s)' || f "boots not counted: $rep"
+printf '%s\n' "$rep" | grep -q 'forced renegotiations: success 1, in progress 1' || f "rearm outcomes not counted: $rep"
+# Stack: one snapshot at start, none while nothing changes, one on a change.
+lk_stack_snapshot start; lk_stack_observe; lk_stack_observe
+[ "$(grep -c '^===== STACK' "$T/out/stack_timeline.txt")" = 1 ] || f "an unchanged stack wrote a snapshot"
+grep -q '^krilikd_marker=yes' "$T/out/stack_timeline.txt" && grep -q '^exec_gate_node=present' "$T/out/stack_timeline.txt" \
+  && grep -q '^krizygisk_module=-KriZygisk v2.7 code=456' "$T/out/stack_timeline.txt" && grep -q 'krizygisk: monitor started' "$T/out/stack_timeline.txt" \
+  || f "stack snapshot fields: $(cat "$T/out/stack_timeline.txt")"
+grep -q 'unrelated' "$T/out/stack_timeline.txt" && f "unrelated kernel lines copied"
+printf 'monitor_status=stopped\nzygote_64_status=not_injected\n' > "$T/kzw/module.prop"
+lk_stack_observe
+[ "$(grep -c '^===== STACK change' "$T/out/stack_timeline.txt")" = 1 ] || f "a stack change was not snapshotted"
+srep="$(lk_emit_stack_report)"
+printf '%s\n' "$srep" | grep -q 'with a Zygote not injected: 1' || f "stack report: $srep"
+dg="$(lks_digest "$T/out")"
+printf '%s\n' "$dg" | grep -q $'^btcodec\trows=4\tboots=2\t' || f "digest btcodec row: $dg"
+printf '%s\n' "$dg" | grep -q $'\trearm_ok=1\trearm_wait=1\trearm_fail=0' || f "digest rearm counts: $dg"
+printf '%s\n' "$dg" | grep -q $'^stackx\tsnaps=2\tboots=1\tkrilikd=yes\tgate=2\tmode=exec_gate\tkz=-KriZygisk v2.7 code=456\tnoinj=1' || f "digest stackx row: $dg"
+[ "$fail" = 0 ] || exit 1
+echo 'PASS forever log codec/stack: codec rows only on change with the stack readout on Bluetooth changes, ledger lines once each with their boot, reboot and dead helper visible, report names the 96 kHz episode and rearms; stack snapshot at start and on change only'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
