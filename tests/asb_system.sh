@@ -5874,7 +5874,7 @@ done
 for tool in \
   _asb_logkit_common.sh asb_audio_ab.sh asb_log_battery_mixed.sh \
   asb_log_battery_sleep.sh asb_log_bgtrim_snapshot.sh asb_log_full_day.sh \
-  asb_log_perf.sh asb_log_smart_daily.sh asb_log_smart_gaming.sh asb_log_smart_sleep.sh; do
+  asb_log_perf.sh asb_log_smart_daily.sh asb_log_smart_gaming.sh asb_log_smart_sleep.sh asb_log_stack.sh; do
   need "$REL" "tools/logkit/$tool"
 done
 

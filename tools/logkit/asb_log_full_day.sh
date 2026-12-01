@@ -4,6 +4,8 @@
 set -u
 LK_SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)"
 . "$LK_SCRIPT_DIR/_asb_logkit_common.sh"
+# Codec / sample-rate timeline and the KRILIKD + KriZygisk stack timeline (owner request).
+[ -r "$LK_SCRIPT_DIR/asb_log_stack.sh" ] && . "$LK_SCRIPT_DIR/asb_log_stack.sh"
 
 # Auto-detach so the session capture survives Termux closure / phone sleep.
 if [ -t 0 ]; then
@@ -1795,6 +1797,7 @@ lk_emit_full_day_report() {
       echo "unavailable — Bluetooth lifecycle recorder did not start."
     fi
     echo ""
+    command -v lk_emit_codec_report >/dev/null 2>&1 && { lk_emit_codec_report; lk_emit_stack_report; }
     echo "----- READING THIS -----"
     echo "* Compare pct/h across phases. 'sleep' and 'idle' should be the"
     echo "  lowest; if 'idle' ≈ 'active' something is keeping the SoC busy —"
@@ -2383,6 +2386,7 @@ lk_finalize() {
   lk_wl_release
   lk_bt_reconnect_snapshot "end"
   lk_zygisk_snapshot latest
+  command -v lk_stack_snapshot >/dev/null 2>&1 && { lk_codec_observe "$(date +%s)"; lk_stack_snapshot end; }
   lk_bt_reconnect_stop
   lk_phase_ledger_accumulate
   lk_phase_ledger_flush
@@ -2438,6 +2442,10 @@ lk_netstats_uid_capture "$LK_TAG_START"
 lk_capture_battery_trace_row
 lk_snapshot_audio "$LK_TAG_BEFORE"
 lk_bt_reconnect_snapshot "$LK_TAG_BEFORE"
+if command -v lk_stack_snapshot >/dev/null 2>&1; then
+  if [ "$LK_RESUME" = 1 ]; then lk_stack_snapshot "${ASB_LK_RESUME_KIND:-boot}"; else lk_stack_snapshot start; fi
+  lk_codec_observe "$(date +%s)"
+fi
 lk_detect_phase "$(date +%s)"; _phase="$LK_PHASE_OUT"
 lk_io_scheduler_capture "$(date +%s)" "$_phase" || true
 lk_capture_screenoff_class_row "$_phase"
@@ -2463,6 +2471,8 @@ while : ; do
   [ "$_guard_rc" -eq 0 ] || [ "$_guard_rc" -eq 1 ] || exit 2
   lk_sample_gpu_busy
   lk_sample_audio
+  # Two small file reads each; a row / snapshot only when something changed.
+  command -v lk_codec_observe >/dev/null 2>&1 && { lk_codec_observe "$_now"; lk_stack_observe; }
 
   # detect phase; on change, flush the ledger and re-open
   lk_stage phase_detection

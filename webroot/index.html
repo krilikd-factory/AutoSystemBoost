@@ -27145,6 +27145,42 @@ function logReportRender(d) {
       s.appendChild(logReportNote(T('lr_bt_lost_note', 'A lost link is range, a body or wall in the way, or a busy 2.4 GHz band - nothing ASB does.')));
     body.appendChild(s);
   }
+  /* V66 test36: the codec / sample-rate timeline of the infinite log (asb_log_stack.sh) - the
+     "192 kHz does not always hold" question, across playback starts, route changes and boots. */
+  const btc = d.sections.btcodec || null;
+  if (btc && (+btc.rows || 0) > 0) {
+    const s = logReportSec(T('lr_sec_btcodec', '🎚️ Bluetooth: codec and sample rate')); s.id = 'lgr-btcodec';
+    const mins = function (sec) { return logReportDur(Math.round((+sec || 0) / 60)); };
+    s.appendChild(logReportRow(T('lr_btc_now', 'Codec at the last change'),
+      String(btc.codec || '-') + ' \u00b7 ' + String(btc.rate || '-') + ' Hz' + ((+btc.caps || 0) > 0 ? ' (' + logReportT('lr_btc_max', 'link max {r}', { r: String(btc.caps) }) + ')' : '')));
+    s.appendChild(logReportRow(T('lr_btc_play', 'Playback over Bluetooth'), mins(btc.bt_s)));
+    s.appendChild(logReportRow(T('lr_btc_low', 'Below the link maximum'),
+      logReportT('lr_btc_low_fmt', '{t} in {n} sampled episode(s)', { t: mins(btc.low_s), n: String(+btc.low_eps || 0) }), (+btc.low_s || 0) >= 60));
+    s.appendChild(logReportRow(T('lr_btc_rearm', 'Forced renegotiations'),
+      logReportT('lr_btc_rearm_fmt', '{ok} succeeded \u00b7 {wait} in progress \u00b7 {fail} failed', { ok: String(+btc.rearm_ok || 0), wait: String(+btc.rearm_wait || 0), fail: String(+btc.rearm_fail || 0) }), (+btc.rearm_fail || 0) > 0));
+    if ((+btc.nowatch_s || 0) > 0)
+      s.appendChild(logReportRow(T('lr_btc_nowatch', 'Codec helper not running during playback'), mins(btc.nowatch_s), true));
+    if ((+btc.mism || 0) > 0)
+      s.appendChild(logReportRow(T('lr_btc_mism', 'Stack readout differs from the helper'), String(+btc.mism || 0), true));
+    s.appendChild(logReportRow(T('lr_btc_boots', 'Boots in the capture'), String(+btc.boots || 0)));
+    s.appendChild(logReportNote(T('lr_btc_note', 'A few seconds at 96 kHz when playback starts that a renegotiation corrects is the Bluetooth stack; a lasting drop or a stopped helper is the case to send. Details: codec_timeline.tsv and codec_ledger.tsv in the capture.')));
+    body.appendChild(s);
+  }
+  /* V66 test36: the KRILIKD kernel + KriZygisk stack per boot of the infinite log. */
+  const stx = d.sections.stackx || null;
+  if (stx && (+stx.snaps || 0) > 0) {
+    const s = logReportSec(T('lr_sec_stackx', '🧬 Kernel + KriZygisk')); s.id = 'lgr-stackx';
+    s.appendChild(logReportRow(T('lr_stx_kernel', 'KRILIKD kernel'), stx.krilikd === 'yes' ? T('lr_stx_yes', 'detected') : T('lr_stx_no', 'not detected')));
+    s.appendChild(logReportRow(T('lr_stx_gate', 'Exec gate'), logReportT('lr_stx_gate_fmt', 'present in {g} of {n} snapshots', { g: String(+stx.gate || 0), n: String(+stx.snaps || 0) })));
+    s.appendChild(logReportRow(T('lr_stx_mode', 'Monitor mode'), String(stx.mode || '-')));
+    s.appendChild(logReportRow('KriZygisk', String(stx.kz || '-')));
+    const bad = (+stx.noinj || 0) + (+stx.crash || 0) + (+stx.safe || 0) + (+stx.susp || 0);
+    s.appendChild(logReportRow(T('lr_stx_problems', 'Problems seen'),
+      logReportT('lr_stx_problems_fmt', 'Zygote not injected {a} \u00b7 daemon crashed {b} \u00b7 Safe mode {c} \u00b7 suspended modules {d}', {
+        a: String(+stx.noinj || 0), b: String(+stx.crash || 0), c: String(+stx.safe || 0), d: String(+stx.susp || 0) }), bad > 0));
+    s.appendChild(logReportNote(logReportT('lr_stx_note', '{n} snapshot(s) over {b} boot(s): at the start, at every boot and at every change. Details: stack_timeline.txt in the capture.', { n: String(+stx.snaps || 0), b: String(+stx.boots || 0) })));
+    body.appendChild(s);
+  }
   if (crash || sysui) {
     const s = logReportSec(T('lr_sec_crash', '💥 Errors & crashes')); s.id = 'lgr-crash';
     const cn = crash ? (+crash.count || 0) : 0;
