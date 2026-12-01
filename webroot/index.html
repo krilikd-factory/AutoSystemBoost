@@ -25080,20 +25080,21 @@ function deviceInfoPresentSnapshot() {
  * after success, an empty or partial answer, an error, the bridge timeout or a missing bridge.
  * One user read at a time per page visit; a failed refresh brings the previous snapshot back,
  * marked as not refreshed; leaving the page mid-read restores the snapshot for the next visit. */
-let _deviceBusySeq = 0;
+/* The in-flight read's sequence lives on the function (asbDeviceInfoLoad.busySeq), so the
+ * loader stays self-contained. */
 async function asbDeviceInfoLoad() {
   const background = arguments[0] === true;
   const body = _el('deviceBody'), status = _el('deviceStatus'), btn = _el('devRefresh');
   if (!body || !status || (!background && !_deviceOpen)) return;
-  if (!background && _deviceBusySeq && _deviceBusySeq === _deviceLoadSeq) return;
+  if (!background && asbDeviceInfoLoad.busySeq && asbDeviceInfoLoad.busySeq === _deviceLoadSeq) return;
   /* A background cache fill never supersedes the user's read: it takes no new sequence. */
   const seq = background ? _deviceLoadSeq : ++_deviceLoadSeq;
   const saveBtn = _el('devSave');
   const page = _el('devicePage');
   const meta = _el('deviceMeta');
-  let prev = null;
+  let prev = null, prevShown = false, stale = false;
   if (!background) {
-    _deviceBusySeq = seq;
+    asbDeviceInfoLoad.busySeq = seq;
     const pd = window._asbDeviceInfoData;
     if (pd && pd.count && body.dataset.devShown === '1')
       prev = { data: pd, raw: String(window._asbDeviceInfoRaw || ''), at: parseInt(body.dataset.devAt, 10) || window._asbDeviceInfoAt || Date.now() };
@@ -25111,6 +25112,8 @@ async function asbDeviceInfoLoad() {
       deviceInfoRender(cd);
       body.dataset.devShown = '1';
       body.dataset.devAt = String(cache.t);
+      /* The cached snapshot stays on screen during the read and is what a failure keeps. */
+      prev = { data: cd, raw: String(cache.raw || ''), at: cache.t }; prevShown = true;
       status.textContent = T('dev_cached_status', 'Snapshot from %s · refreshing…').replace('%s', deviceInfoStamp(cache.t));
     } else if (!background) {
       status.textContent = T('dev_loading_status', 'Collecting read-only data…');
@@ -25136,14 +25139,14 @@ async function asbDeviceInfoLoad() {
       }
       return;
     }
-    body.textContent = '';
+    if (!prevShown || (r && r.errno === 0 && d.count)) body.textContent = '';
     if (!r || r.errno !== 0 || !d.count) {
       if (prev) {
-        /* The read failed: the previous snapshot comes back, said to be the old one. */
+        /* The read failed: the previous snapshot comes back (or stays), said to be the old one. */
         window._asbDeviceInfoData = prev.data; window._asbDeviceInfoRaw = prev.raw; window._asbDeviceInfoAt = prev.at;
-        deviceInfoRender(prev.data);
+        if (!prevShown) deviceInfoRender(prev.data);
         body.dataset.devShown = '1'; body.dataset.devAt = String(prev.at);
-        body.classList.add('lv-stale');
+        body.classList.add('lv-stale'); stale = true;
         status.textContent = T('dev_cached_failed', 'Could not refresh · the snapshot from %s is shown').replace('%s', deviceInfoStamp(prev.at));
       } else {
         window._asbDeviceInfoData = null;
@@ -25169,10 +25172,10 @@ async function asbDeviceInfoLoad() {
     if (page && scrollY) page.scrollTop = scrollY;
   } finally {
     if (!background) {
-      if (_deviceBusySeq === seq) _deviceBusySeq = 0;
+      if (asbDeviceInfoLoad.busySeq === seq) asbDeviceInfoLoad.busySeq = 0;
       /* Left mid-read (or superseded): no loading card stays behind; the snapshot it replaced
        * is what the next visit shows. */
-      if (prev && !_deviceBusySeq && (seq !== _deviceLoadSeq || !_deviceOpen) && body.querySelector('.dev-loading')) {
+      if (prev && !asbDeviceInfoLoad.busySeq && (seq !== _deviceLoadSeq || !_deviceOpen) && body.querySelector('.dev-loading')) {
         window._asbDeviceInfoData = prev.data; window._asbDeviceInfoRaw = prev.raw; window._asbDeviceInfoAt = prev.at;
         deviceInfoRender(prev.data);
         body.dataset.devShown = '1'; body.dataset.devAt = String(prev.at);
@@ -25181,7 +25184,8 @@ async function asbDeviceInfoLoad() {
         status.classList.remove('dev-status-busy');
         if (meta) meta.hidden = false;
         if (btn) btn.disabled = false;
-        if (saveBtn) saveBtn.disabled = !window._asbDeviceInfoData;
+        /* A snapshot kept after a failed read is shown, not saved as if it were current. */
+        if (saveBtn) saveBtn.disabled = !window._asbDeviceInfoData || stale;
       }
       asbUiFrame.request(asbFitPages);
     }
