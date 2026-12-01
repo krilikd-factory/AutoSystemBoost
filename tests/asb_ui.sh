@@ -16856,6 +16856,12 @@ run_identity() {
 }
 a="$(run_identity)"; b="$(run_identity)"
 [ "$a" = "$b" ] && [ -n "$a" ] || fail "identity is not stable"
+# test31: the live status line in module.prop is not the build; the version is.
+printf 'version=V66-test1\ndescription=[status changed]\n' > "$T/mod/module.prop"
+[ "$(run_identity)" = "$a" ] || fail "a module.prop status change started a new epoch"
+printf 'version=V66-test2\ndescription=[status changed]\n' > "$T/mod/module.prop"
+[ "$(run_identity)" != "$a" ] || fail "a module.prop version change kept the old identity"
+printf 'version=V66-test1\n' > "$T/mod/module.prop"
 printf 'Linux version test-b\n' > "$T/kernel_version"
 c="$(run_identity)"; [ "$c" != "$a" ] || fail "kernel replacement kept the old identity"
 printf 'binary-b\n' > "$T/mod/bin/asb"

@@ -4218,6 +4218,10 @@ esac
       _no_prev="$_no_now"
       [ -f "$MODDIR/runtime/asb_net_offload.sh" ] && \
         sh "$MODDIR/runtime/asb_net_offload.sh" >/dev/null 2>&1
+      # Keep what the run left, not what it found (V66 test31): the run rewrites the Wi-Fi
+      # queue length itself, so the pre-run value made the next tick see a change and apply
+      # everything again (field logs: wlan2 re-applied with nothing changed).
+      _no_prev="$(ls -d /sys/class/net/*/queues/rx-* 2>/dev/null | wc -l):$(cat /sys/class/net/wlan*/tx_queue_len 2>/dev/null | tr '\n' ,)"
     done
   ) &
   if [ -f "$MODDIR/runtime/asb_doze_apply.sh" ]; then
