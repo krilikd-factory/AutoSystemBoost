@@ -54,6 +54,8 @@ public final class BtSim {
             if ("no_192".equals(policy) && c.rate == 0x20) return;
             /* The best quality is refused only together with 192 kHz; each axis alone is fine. */
             if ("reject_only_high_192".equals(policy) && c.rate == 0x20 && (c.c1 == 0x8007 || c.c1 == 1000)) return;
+            /* ColorOS 17 (field 01.12): takes AOSP 1000-1003, reports the 0-3 index back. */
+            if ("index".equals(policy)) { Cfg n = c.copy(); n.name = cur.name; if (c.c1 >= 1000 && c.c1 <= 1003) n.c1 = c.c1 - 1000; cur = n; return; }
             Cfg n = c.copy(); n.name = cur.name; cur = n;
         }
     }
@@ -434,6 +436,37 @@ public final class BtSim {
             a.dev = null; audioDevice(false); run(120000); expect(sc, "state", "waiting_device");
             if (Handler.pending() != 0) { System.out.println("FAIL " + sc + ": callbacks left after the disconnect"); fails++; }
             int w = a.writes; run(3600000); expectWrites(sc, w);
+            break; }
+        case "G01_ldac_index_encoding": {   /* field 01.12: LDAC reads 3 (= ABR); a 990 write reads back 0 */
+            setup(ldac(0x8, 3, 0xF, "index"), "max", "max"); start(); run(60000);
+            expect(sc, "q_encoding", "index"); expect(sc, "q_candidate", "1000"); expect(sc, "q_readback", "1000");
+            expect(sc, "q_match", "matched"); expect(sc, "state", "applied"); expectWrites(sc, 1);
+            run(130000); expect(sc, "state", "retained"); expectWrites(sc, 1);   /* no rewrite loop: each write restarts the stream */
+            break; }
+        case "G02_max_guard_after_drop": {   /* field 01.12: the link of the device at 990 drops: Maximum goes adaptive */
+            setup(ldac(0x8, 1003, 0xF, "accept"), "max", "max"); f("devCb").setBoolean(null, true); start(); run(4000);
+            expect(sc, "state", "applied"); expect(sc, "q_readback", "1000"); expect(sc, "link_guard", "off"); expectWrites(sc, 1);
+            audioDevice(false); a.cur = Cfg.of("LDAC", 4, 0x8, 1003); audioDevice(true); run(6000);
+            expect(sc, "attempt", "2"); expect(sc, "link_drops", "1"); expect(sc, "link_guard", "adaptive");
+            expect(sc, "q_candidate", "1003"); expect(sc, "q_readback", "1003"); expect(sc, "r_readback", "96000"); expect(sc, "state", "already_active");
+            expectWrites(sc, 1);
+            audioDevice(false); audioDevice(true); run(6000);                 /* stays adaptive, nothing rewritten */
+            expect(sc, "link_guard", "adaptive"); expect(sc, "q_readback", "1003"); expectWrites(sc, 1);
+            break; }
+        case "G03_fixed_990_no_guard": {   /* an explicit 990 is the owner's choice: counted, not overridden */
+            setup(ldac(0x8, 1003, 0xF, "accept"), "990", "keep"); f("devCb").setBoolean(null, true); start(); run(4000);
+            audioDevice(false); a.cur = Cfg.of("LDAC", 4, 0x8, 1003); audioDevice(true); run(6000);
+            expect(sc, "link_drops", "1"); expect(sc, "link_guard", "off"); expect(sc, "q_sent", "1000"); expect(sc, "q_readback", "1000"); expectWrites(sc, 2);
+            break; }
+        case "G04_drop_without_top_no_guard": {   /* the link never held 990: a drop says nothing about it */
+            setup(ldac(0x8, 1003, 0xF, "rate_only"), "max", "max"); f("devCb").setBoolean(null, true); start(); run(60000);
+            audioDevice(false); audioDevice(true); run(60000);
+            expect(sc, "link_drops", "0"); expect(sc, "link_guard", "off"); expect(sc, "q_candidate", "1000");
+            break; }
+        case "G05_device_change_not_a_drop": {   /* another headset becomes active: not a drop of the first */
+            setup(ldac(0x8, 1003, 0xF, "accept"), "max", "max"); f("devCb").setBoolean(null, true); start(); run(4000);
+            a.dev = new BluetoothDevice(); a.cur = Cfg.of("LDAC", 4, 0x8, 1003); audioDevice(false); audioDevice(true); run(6000);
+            expect(sc, "attempt", "2"); expect(sc, "link_drops", "0"); expect(sc, "link_guard", "off"); expect(sc, "q_readback", "1000");
             break; }
         case "once_not_kept": {   /* the one-shot path exits with the terminal verdict */
             setup(lhdc(0x8, 0x8009, 0x2A, "ignore"), "990", "keep"); f("stateFile").set(null, null); f("mode").set(null, "apply");
