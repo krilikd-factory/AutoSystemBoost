@@ -3053,6 +3053,9 @@ t_zygisk_krizygisk_provider_runtime() (
   has partial "$(dev)" 'zygisk_provider|runtime_state=partial'
   printf 'name=KriZygisk\nmonitor_status=stopped\nzygote_64_status=not_injected\ndaemon_64_status=crashed\n' > "$K/module.prop"
   has stopped "$(dev)" 'zygisk_provider|runtime_state=not_running'
+  # Released init after boot on purpose (detach_init_after_boot): still running, never "not running".
+  printf 'name=KriZygisk\nmonitor_status=detached\nmonitor_stop_reason=detached after boot\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
+  i="$(dev)"; has detached "$i" 'zygisk_provider|runtime_state=running'; has detached-mon "$i" 'zygisk_provider|krizygisk_monitor=detached'
   # A status file from the previous boot is not current.
   printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
   touch -d '@1000000000' "$K/module.prop"
