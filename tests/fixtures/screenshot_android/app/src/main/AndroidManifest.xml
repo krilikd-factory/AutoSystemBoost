@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Normal permission: lets the fixture log which frame it showed when a screenshot was taken. -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
     <application android:label="ASB capture fixture" android:allowBackup="false">
         <activity android:name=".PlayerActivity" android:process=":player" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">

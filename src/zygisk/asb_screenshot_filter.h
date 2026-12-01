@@ -9,8 +9,17 @@ constexpr int32_t kSecure = 0x00002000;
 // SurfaceControl flags, distinct from WindowManager.LayoutParams flags.
 constexpr int32_t kSurfaceSecure = 0x00000080;
 constexpr int32_t kSurfaceSkipScreenshot = 0x00000040;
+// PROTECTED_APP (eProtectedByApp). A layer that declares protected content is
+// out of scope: its creation flags are forwarded unchanged, SECURE included.
+constexpr int32_t kSurfaceProtectedApp = 0x00000800;
 inline int32_t surface_filtered(int32_t flags) {
+    if (flags & kSurfaceProtectedApp) return flags;
     return flags & ~(kSurfaceSecure | kSurfaceSkipScreenshot);
+}
+// Transaction.setFlags(flags, mask): only masked capture bits are cleared; the
+// mask and every other bit reach SurfaceFlinger exactly as the caller sent them.
+inline int32_t surface_set_filtered(int32_t flags, int32_t mask) {
+    return flags & ~(mask & (kSurfaceSecure | kSurfaceSkipScreenshot));
 }
 struct WindowFields { int32_t width, height, x, y, type, flags; };
 inline bool supported(int sdk, unsigned pointer_bytes) { return sdk >= 35 && sdk <= 37 && pointer_bytes == 8; }
