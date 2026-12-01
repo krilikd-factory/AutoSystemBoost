@@ -31,6 +31,12 @@ static void hook(JNIEnv *env, const char *name, JNINativeMethod *m, int n) {
   m[1].fnPtr=reinterpret_cast<void *>(&set_surface_flags);
 }
 
+// Each call below models a fresh app process: the once-per-process guard and the live-wrapper
+// markers are reset first. The guard itself is tested at the end.
+static bool install_fresh(JNIEnv *env) {
+  install_result=-1; window_live_without_original=false; surface_live_without_original=false;
+  return asb_screenshot_install(captured_api,env);
+}
 static void put(FixtureParcel &p, int pos, int32_t value) { std::memcpy(p.data.data()+pos,&value,4); }
 static int32_t get(const FixtureParcel &p, int pos) { int32_t x; std::memcpy(&x,p.data.data()+pos,4); return x; }
 static FixtureParcel make_parcel(const char *name, int &flags_at) {
@@ -49,11 +55,11 @@ int main() {
   wrapped_surface_set_flags(&env,nullptr,1,2,0x1c1,0x1c1);
   zygisk::internal::api_table host{}; host.registerModule=register_module; host.hookJniNativeMethods=hook;
   zygisk::internal::entry_impl<FixtureModule>(&host,&env); assert(captured_api);
-  env.sdk=34; assert(!asb_screenshot_install(captured_api,&env) && hook_count==0);
-  env.sdk=36; assert(asb_screenshot_install(captured_api,&env));
+  env.sdk=34; assert(!install_fresh(&env) && hook_count==0);
+  env.sdk=36; assert(install_fresh(&env));
   assert(transaction_count==2 && window_transaction(41) && window_transaction(42) && !window_transaction(43));
   hook_count=0;
-  env.sdk=37; assert(asb_screenshot_install(captured_api,&env) && hook_count==2);
+  env.sdk=37; assert(install_fresh(&env) && hook_count==2);
   assert(transaction_count==4 && window_transaction(41) && window_transaction(42) && window_transaction(43) && window_transaction(44));
   for (int code : {41,42,43,44,43,44}) {
     int offset=0; auto playback=make_parcel("android.view.IWindowSession",offset);
@@ -84,7 +90,7 @@ int main() {
   auto ordinary=make_parcel("android.view.IWindowSession",at);
   put(ordinary,at,0x40000001); env.reads=0;
   adjust_window(&env,&ordinary,42);
-  assert(!env.error && ordinary.pos==7 && get(ordinary,at)==0x40000001 && env.reads==4);
+  assert(!env.error && ordinary.pos==7 && get(ordinary,at)==0x40000001 && env.reads==3); // token length, marker, flags
   auto wrong=make_parcel("android.view.IWindowSessioX",at);
   auto wrong_before=wrong.data;
   adjust_window(&env,&wrong,42); assert(!env.error && wrong.pos==7 && get(wrong,at)==0x40002001);
@@ -107,34 +113,44 @@ int main() {
   env.error=true; adjust_window(&env,&other,42); assert(env.error && other.pos==7);
   // Each hook family remains useful when the other is unavailable on an OEM build.
   env.error=false; env.no_window=true; original_surface_create=nullptr; original_surface_set_flags=nullptr;
-  assert(asb_screenshot_install(captured_api,&env) && original_surface_create && original_surface_set_flags);
+  assert(install_fresh(&env) && original_surface_create && original_surface_set_flags);
   env.no_window=false; no_surface=true; original_surface_create=nullptr; original_surface_set_flags=nullptr;
-  assert(asb_screenshot_install(captured_api,&env) && !original_surface_create && !original_surface_set_flags);
+  assert(install_fresh(&env) && !original_surface_create && !original_surface_set_flags);
   // A registered BinderProxy wrapper keeps its original even when the hook call leaves an
   // exception pending: binder calls still forward and the install is reported, so the
   // module is not unloaded beneath a live wrapper. The exception does not leak onward.
   original_transact=nullptr; pending_after_window_hook=true;
-  assert(asb_screenshot_install(captured_api,&env) && original_transact==original && !env.error);
+  assert(install_fresh(&env) && original_transact==original && !env.error);
   { int off=0; auto p=make_parcel("android.view.IWindowSession",off); const int before=original_calls;
     assert(wrapped_transact(&env,nullptr,42,&p,nullptr,0)==1 && original_calls==before+1); }
   pending_after_window_hook=false;
-  // The rest of the matrix: no original returned, or our own wrapper returned (a provider that
-  // hooked twice), with no surface hook: nothing is installed and nothing is claimed.
-  for (int mode : {1, 2}) {
-    original_transact=nullptr; window_fnptr_mode=mode; no_surface=true;
+  // No original returned and no surface hook: nothing was registered, nothing is claimed,
+  // and the caller may unload the library.
+  { original_transact=nullptr; window_fnptr_mode=1; no_surface=true;
     original_surface_create=nullptr; original_surface_set_flags=nullptr;
-    assert(!asb_screenshot_install(captured_api,&env) && original_transact==nullptr && !env.error);
+    assert(!install_fresh(&env) && original_transact==nullptr && !window_live_without_original && !env.error); }
+  // Our own wrapper handed back: the wrapper IS registered but its original is unknown. It
+  // forwards nothing, and the library must stay mapped (install reports true) - unloading it
+  // would leave ART calling unmapped code on the next binder transaction.
+  { original_transact=nullptr; window_fnptr_mode=2; no_surface=true;
+    original_surface_create=nullptr; original_surface_set_flags=nullptr;
+    assert(install_fresh(&env) && original_transact==nullptr && window_live_without_original && !env.error);
     int off=0; auto p=make_parcel("android.view.IWindowSession",off); const int before=original_calls;
-    assert(wrapped_transact(&env,nullptr,42,&p,nullptr,0)==JNI_FALSE && original_calls==before);
-  }
+    assert(wrapped_transact(&env,nullptr,42,&p,nullptr,0)==JNI_FALSE && original_calls==before); }
   window_fnptr_mode=0;
   // Both hook families unavailable: not installed, no original kept.
   env.no_window=true; no_surface=true; original_transact=nullptr;
   original_surface_create=nullptr; original_surface_set_flags=nullptr;
-  assert(!asb_screenshot_install(captured_api,&env) && !original_transact && !original_surface_create && !original_surface_set_flags && !env.error);
+  assert(!install_fresh(&env) && !original_transact && !original_surface_create && !original_surface_set_flags && !env.error);
   env.no_window=false; no_surface=false;
   // An exception already pending before the install: no hook call at all, the caller's
   // exception is left as it was (not cleared, not added to).
   { const int hooks=hook_count; env.error=true;
-    assert(!asb_screenshot_install(captured_api,&env) && hook_count==hooks && env.error); env.error=false; }
+    assert(!install_fresh(&env) && hook_count==hooks && env.error); env.error=false; }
+  // Once per process: a second install neither re-registers (which would hand back our own
+  // wrapper and lose the real original) nor changes the answer.
+  { original_transact=nullptr; original_surface_create=nullptr; original_surface_set_flags=nullptr;
+    assert(install_fresh(&env)); const int hooks=hook_count;
+    assert(asb_screenshot_install(captured_api,&env) && asb_screenshot_install(captured_api,&env));
+    assert(hook_count==hooks && original_transact==original); }
 }
