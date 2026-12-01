@@ -23,19 +23,13 @@ The audit uses the fixed tags `android-15.0.0_r1`, `android-16.0.0_r1`, and
 
 ## Controlled checks
 
-The optional source-only fixture at `tests/fixtures/screenshot_android` provides a
-normal window, dynamic FLAG_SECURE, ordinary local video, secure SurfaceView at
-creation, and repeated transaction calls where hidden API access is available. It
-also starts the same activity as `package:player`. It has not been built or run here.
-Hidden-API restrictions may reject its reflective SurfaceControl probes; the UI
-reports this as unavailable, never as a passed test. No APK is bundled with ASB.
+There is no bundled test application. A source-only capture fixture existed briefly and was
+removed: the owner's field check (OnePlus, ColorOS, SDK 37) showed ordinary local video
+already captured, and it could not address protected playback. Manual checks, recording
+rules and the current status are in `docs/screenshot-fix-test-protocol.md`.
 
-On a physical Android 15–17 phone: establish negative controls with the fix off;
-select the fixture, force-stop it and cold-start it; exercise each window/layer
-control before and during unprotected local video, including the secondary process;
-then disable the fix, force-stop and retest. Separately check Netflix static UI,
-paused playback, and active playback after a cold start, then repeat after another
-cold start. Record each case only as `saved`, `denied`, `black_video_only`,
-`black_entire_image`, `error`, or `unknown`. Do not attach Netflix frames to reports.
-Neither a saved screenshot nor a black video proves a particular DRM path. No
-physical ColorOS or Netflix result is claimed by these host tests.
+Protected Netflix playback is unsupported: ASB does not change DRM, protected buffers, TEE,
+HDCP or protected composition, and no result for it is claimed. A capture failure of
+Netflix's UI outside the player, if reproduced separately, is an ordinary window-capture
+bug and is treated on its own. Neither a saved screenshot nor a black video proves a
+particular DRM path. No physical ColorOS or Netflix result is claimed by host tests.
