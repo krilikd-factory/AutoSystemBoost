@@ -2806,6 +2806,7 @@
   "lr_unknown_open": "progresso del recorder sconosciuto · solo misure salvate",
   "lr_wake_gap": "Nessun blocco registrato anche se lo standby era irrequieto - i contatori sono rimasti fermi; i rilevamenti live sono nel report completo.",
   "lr_wake_none": "Nessun wakelock delle app registrato: eccellente.",
+  "lr_wlive_none": "In {n} campioni a schermo spento nessun wakelock è stato tenuto nel 10% di essi o per 10 minuti di fila: nessun responsabile dimostrato.",
   "lr_wl_live_note": "↳ {what} - nel {pct}% dei controlli a schermo spento",
   "lr_wla_head": "Risvegli programmati (allarmi):",
   "lr_wlive_fmt": "tenuto nel {pct}% dei rilevamenti · al massimo {dur}",

@@ -6853,6 +6853,12 @@ chk(countClass(reportBody, 'lgr-verdict-unknown') === 5 && allText(reportBody).i
 chk(allText(reportBody).indexOf(I18N.ru.lr_summary_legend) >= 0 && countClass(reportBody, 'report-nav') === 1 && countClass(reportBody, 'lgr-details-anchor') === 1, 'fix255: report legend, working navigation model and technical-evidence anchor render');
 chk(reportBody.children.filter(c => c.children[0] && String(c.className).split(/\s+/).indexOf('report-nav') < 0 && c.children[0].textContent !== I18N.ru.lr_sec_brief && c.children[0].textContent !== I18N.ru.lr_sec_dx)[0].children[0].textContent === I18N.ru.lr_sec_summary, 'smart summary is the first report section after the plain-words brief and the causes');
 chk(countClass(reportBody, 'lgr-action') === 0 && allText(reportBody).indexOf(I18N.ru.lr_no_actions_early) >= 0, 'early DOM has no unsupported action');
+/* V66 test34: the live samples prove no holder - an honest note with the sample count, never
+   "excellent" and never the summary sentence as a holder row. */
+const wlNoneDay = parseLogReport(txt.split('\n').filter(l => !/^(wl|wlive|wlt|wla|kwk)\t/.test(l)).join('\n') + '\nwlivenone\tsamples=120');
+logReportRender(wlNoneDay); const wlNoneText = allText(reportBody);
+chk(wlNoneDay.wlive.length === 0 && wlNoneText.indexOf(I18N.ru.lr_wlive_none.replace('{n}', '120')) >= 0, 'no proven live holder is not said with its sample count: ' + wlNoneText.slice(0, 300));
+chk(wlNoneText.indexOf(I18N.ru.lr_wake_none) < 0 && wlNoneText.indexOf('no partial wakelock') < 0, 'a capture with no proven holder still says "excellent" or names the sentence');
 logReportRender(d);
 const activityText = allText(reportBody);
 chk(activityText.indexOf('com.example.app/.MainActivity → com.example.app/.HeavyActivity') >= 0 && activityText.indexOf(I18N.ru.lr_activity_note) >= 0, 'activity correlation and noncausal warning render');
@@ -7691,6 +7697,48 @@ grep -Fq "tag === 'hist'" "$H" || fail "the parser drops the history rows"
 grep -Fq 'hist\tstarted=' "$ROOT/tools/logkit/asb_fullday_digest.sh" 2>/dev/null || grep -F 'hist\tstarted=%s' "$ROOT/tools/logkit/asb_fullday_digest.sh" >/dev/null || fail "the digest emits no history rows"
 grep -Fq 'report_history.tsv' "$ROOT/tools/logkit/asb_fullday_digest.sh" || fail "the digest keeps no capture history"
 echo "PASS webui log report: digest over a fixture capture (drain..cfg, live holders, per-profile drain, charging, LTPO, AOD, wake causes by occurrence fix210), fresh-capture crash window (fix204), plain-words parser/tips in node (ru+en), 13 locales, menu wiring"
+)
+
+t_fullday_digest_wakelock_sentinel_runtime() (
+# V66 test34 personal report: "What woke the phone" listed "no partial wakelock held in 10% of
+# the samples or for 10 minutes at a stretch: held in 10% of checks, longest 0 min" - the live
+# section's own summary sentence, parsed as a lock (wlive tag=<sentence> pct=10 kind=lock).
+# The REAL digest over four fixtures: the sentence never becomes a row; real holders next to it
+# stay; several holders keep their order; an empty or cut-off section claims nothing.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="${ASB_DIGEST:-$ROOT/tools/logkit/asb_fullday_digest.sh}"
+fail() { echo "FAIL digest wakelock sentinel: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+SENT='  no partial wakelock held in 10% of the samples or for 10 minutes at a stretch'
+cap() {  # name, then the section body lines
+  c="$T/$1"; shift; mkdir -p "$c"
+  { echo '----- LIVE WAKELOCK HOLDERS (power-manager samples, screen off) -----'; for l in "$@"; do printf '%s\n' "$l"; done
+    echo ''; echo 'always-on display: 0 of 10 screen-off samples had the panel lit'; } > "$c/_full_day_report.txt"
+  sh "$D" "$c" 2>/dev/null | grep -E '^wlive(none)?	' || true
+}
+# 1. Only the sentence: no holder row, one wlivenone with the sample count.
+o="$(cap only 'screen-off samples: 120' "$SENT")"
+printf '%s\n' "$o" | grep -q '^wlive	' && fail "the summary sentence became a holder: $o"
+[ "$o" = "$(printf 'wlivenone\tsamples=120')" ] || fail "sentinel only: $o"
+# 2. The sentence and a real holder (a capture of mixed origin): the holder only.
+o="$(cap mixed 'screen-off samples: 90' '  held in  23% of samples, longest hold   11 min  TgWsProxy::ServiceWakeLock  (com.example.proxy)' "$SENT")"
+[ "$o" = "$(printf 'wlive\ttag=TgWsProxy::ServiceWakeLock\tpct=23\tmin=11\tpkg=com.example.proxy\tkind=lock')" ] || fail "sentinel + real lock: $o"
+# 3. Several holders: order, kinds and the three-row bound unchanged.
+o="$(cap many 'screen-off samples: 44' \
+  '  held in  68% of samples, longest hold    0 min  *sync*/com.android.contacts/com.whatsapp  (com.whatsapp)' \
+  '  held in  22% of samples, longest hold    4 min  *job*r/#MediaCountUploadWorker#@androidx.work.systemjobscheduler@com.example.app/x  (com.example.app)' \
+  '  held in  10% of samples, longest hold    2 min  *alarm*/com.example/.Tick  (com.example)' \
+  '  held in   9% of samples, longest hold    1 min  AudioMix  (com.example.music)')"
+[ "$(printf '%s\n' "$o" | grep -c '^wlive	')" = 3 ] && ! printf '%s\n' "$o" | grep -q '^wlivenone' || fail "several holders: $o"
+printf '%s\n' "$o" | head -n 1 | grep -q '^wlive	tag=contacts	pct=68	min=0	pkg=com.whatsapp	kind=sync$' || fail "first holder: $(printf '%s\n' "$o" | head -n 1)"
+printf '%s\n' "$o" | sed -n 2p | grep -q '^wlive	tag=MediaCountUploadWorker	pct=22	min=4	pkg=com.example.app	kind=worker$' || fail "second holder"
+# 4. Empty or cut-off section: nothing at all - no holder, and no "none" without samples.
+o="$(cap empty)"; [ -z "$o" ] || fail "empty section: $o"
+o="$(cap nosamples "$SENT")"; [ -z "$o" ] || fail "a sentence without a sample count claimed: $o"
+o="$(cap zero 'screen-off samples: 0' "$SENT")"; [ -z "$o" ] || fail "zero samples claimed: $o"
+o="$(cap cut 'screen-off samples: 30' '  held in  4')"; [ -z "$o" ] || fail "a cut-off row became a holder: $o"
+echo 'PASS digest wakelock sentinel: the summary sentence is never a holder (wlivenone with its sample count instead), a real holder beside it stays, several holders keep order/kinds/bound, empty or cut-off sections claim nothing'
 )
 
 t_fullday_digest_trace_truth_runtime() (
