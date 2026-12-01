@@ -136,6 +136,10 @@ lk_stack_snapshot() {  # tag
     [ -r "$LKS_KZ_DIAG/diag/boot.state" ] && sed 's/^/boot_guard_state./' "$LKS_KZ_DIAG/diag/boot.state" 2>/dev/null
     echo "dmesg (KriZygisk mirror, last 20):"
     dmesg 2>/dev/null | grep -E 'krizygisk: |krilikd' | tail -n 20 | sed 's/^/  /'
+    # KriZygisk's own log lines (a debug build of KriZygisk logs every stage); bounded read of the
+    # buffer tail, only at snapshot moments (start, boot, change, end), never per poll.
+    echo "logcat (zygisk lines, last 40):"
+    logcat -d -t 4000 2>/dev/null | grep -iE 'zygisk|krilikd' | tail -n 40 | sed 's/^/  /'
     echo ""
   } >> "$_sn_f" 2>/dev/null
   LKS_STACK_SIG="$(lks_stack_sig)"
