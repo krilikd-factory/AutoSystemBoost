@@ -11557,6 +11557,38 @@ done
 echo 'PASS update desc no rewrite: an unchanged description leaves module.prop untouched (both copies); a change is still written'
 )
 
+t_profile_worker_pid_identity_runtime() (
+# R2 audit (3.1): worker.pid was written at spawn and never removed when the worker finished,
+# so a later profile switch sent SIGTERM - as root - to whatever process had been given that
+# PID since. kill_prev_worker now signals the PID only while it is still an apply_profile.sh
+# process, and a finishing worker removes the file when it still names itself.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"
+fail() { echo "FAIL profile worker pid identity: $*" >&2; exit 1; }
+PIDFILE="$T/worker.pid"; WORKER_LOCK="$T/lock"
+eval "$(sed -n '/^profile_worker_unlock() {/,/^}/p; /^kill_prev_worker() {/,/^}/p' "$ROOT/apply_profile.sh")"
+sleep 300 >/dev/null 2>&1 </dev/null & other=$!
+trap 'kill "$other" "${w:-}" 2>/dev/null; rm -rf "$T"; true' EXIT
+echo "$other" > "$PIDFILE"
+kill_prev_worker
+sleep 0.2
+kill -0 "$other" 2>/dev/null || fail 'a reused PID (not a profile worker) was killed'
+[ ! -e "$PIDFILE" ] || fail 'the stale pid file was kept'
+printf 'trap "echo term > %s/term; exit 0" TERM\nn=0; while [ $n -lt 300 ]; do sleep 1; n=$((n + 1)); done\n' "$T" > "$T/apply_profile.sh"
+sh "$T/apply_profile.sh" --worker smart manual 7 >/dev/null 2>&1 </dev/null & w=$!
+sleep 0.2
+echo "$w" > "$PIDFILE"
+kill_prev_worker
+n=0; while [ ! -e "$T/term" ] && [ $n -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+[ -e "$T/term" ] || { kill -9 "$w" 2>/dev/null; fail 'the previous worker was not signalled'; }
+echo "$$" > "$PIDFILE"; mkdir -p "$WORKER_LOCK"; profile_worker_unlock
+[ ! -e "$PIDFILE" ] || fail 'a finishing worker left its pid file'
+echo 999999 > "$PIDFILE"; profile_worker_unlock
+[ -e "$PIDFILE" ] || fail 'a worker removed a newer worker'"'"'s pid file'
+echo 'PASS profile worker pid identity: a reused PID is never signalled, a real previous worker still is, a finished worker clears only its own pid file'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
