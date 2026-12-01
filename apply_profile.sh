@@ -137,12 +137,22 @@ profile_worker_lock() {
 
 profile_worker_unlock() {
   rm -rf "$WORKER_LOCK" 2>/dev/null || true
+  # A finished worker takes its pid file with it (only while the file still names it).
+  [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE" 2>/dev/null
+  return 0
 }
 
 kill_prev_worker() {
   [ -r "$PIDFILE" ] || return 0
   _oldpid="$(cat "$PIDFILE" 2>/dev/null)"
-  [ -n "$_oldpid" ] && kill -0 "$_oldpid" >/dev/null 2>&1 && kill "$_oldpid" >/dev/null 2>&1 || true
+  # R2 audit: the PID may have been given to another process since the worker ended; signal
+  # it only while it is still an apply_profile.sh process (this runs as root).
+  case "$_oldpid" in ''|*[!0-9]*) _oldpid='' ;; esac
+  if [ -n "$_oldpid" ] && kill -0 "$_oldpid" >/dev/null 2>&1; then
+    case "$(tr '\0' ' ' < "/proc/$_oldpid/cmdline" 2>/dev/null)" in
+      *apply_profile.sh*) kill "$_oldpid" >/dev/null 2>&1 || true ;;
+    esac
+  fi
   rm -f "$PIDFILE" >/dev/null 2>&1 || true
 }
 
