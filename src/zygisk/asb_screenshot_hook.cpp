@@ -2,6 +2,7 @@
 #include "asb_screenshot_filter.h"
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 
 namespace {
 using Transact = jboolean (*)(JNIEnv *, jobject, jint, jobject, jobject, jint);
@@ -10,22 +11,55 @@ using SurfaceCreate = jlong (*)(JNIEnv *, jclass, jobject, jstring, jint, jint, 
 using SurfaceSetFlags = void (*)(JNIEnv *, jclass, jlong, jlong, jint, jint);
 SurfaceCreate original_surface_create = nullptr;
 SurfaceSetFlags original_surface_set_flags = nullptr;
+// A wrapper the provider registered without handing back the original (it returned our own
+// pointer): the wrapper is live, so the library must stay mapped even though nothing useful
+// can be forwarded. Counted separately so it is never reported as a working hook.
+bool window_live_without_original = false;
+bool surface_live_without_original = false;
+// asb_screenshot_install runs once per process. A second registration would make the
+// provider hand back our own wrapper as the "original" and lose the real one.
+int install_result = -1;
+
+// Layers created with PROTECTED_APP are left exactly as the app made them; a later
+// Transaction.setFlags on such a layer is forwarded unchanged as well. A released handle
+// that is reused by a new layer only means that layer also keeps stock behaviour.
+constexpr unsigned kProtectedSlots = 32;
+std::mutex protected_lock;
+jlong protected_layers[kProtectedSlots]{};
+unsigned protected_next = 0;
+void remember_protected(jlong layer) {
+    if (!layer) return;
+    std::lock_guard<std::mutex> guard(protected_lock);
+    for (jlong existing : protected_layers) if (existing == layer) return;
+    protected_layers[protected_next] = layer;
+    protected_next = (protected_next + 1) % kProtectedSlots;
+}
+bool is_protected(jlong layer) {
+    if (!layer) return false;
+    std::lock_guard<std::mutex> guard(protected_lock);
+    for (jlong existing : protected_layers) if (existing == layer) return true;
+    return false;
+}
 
 jlong wrapped_surface_create(JNIEnv *env, jclass cls, jobject session, jstring name,
                              jint width, jint height, jint format, jint flags,
                              jlong parent, jobject metadata) {
     if (!original_surface_create) return 0;
-    return original_surface_create(env, cls, session, name, width, height, format,
-                                   asb_screenshot::surface_filtered(flags), parent, metadata);
+    const jlong layer = original_surface_create(env, cls, session, name, width, height, format,
+                                                asb_screenshot::surface_filtered(flags), parent, metadata);
+    if (flags & asb_screenshot::kSurfaceProtectedApp) remember_protected(layer);
+    return layer;
 }
 void wrapped_surface_set_flags(JNIEnv *env, jclass cls, jlong transaction, jlong surface,
                                jint flags, jint mask) {
     if (!original_surface_set_flags) return;
     // Preserve the caller's mask and every unrelated bit; masked capture flags
     // are explicitly cleared instead of being applied to the layer.
+    // The protected-layer table is consulted only when the filter would change something
+    // (setSecure/setSkipScreenshot(true)); setOpaque, show and hide never take the lock.
+    const jint filtered = asb_screenshot::surface_set_filtered(flags, mask);
     original_surface_set_flags(env, cls, transaction, surface,
-                               flags & ~(mask & (asb_screenshot::kSurfaceSecure |
-                                                 asb_screenshot::kSurfaceSkipScreenshot)), mask);
+                               filtered != flags && is_protected(surface) ? flags : filtered, mask);
 }
 jmethodID get_position = nullptr, set_position = nullptr, get_size = nullptr;
 jmethodID read_int = nullptr, write_int = nullptr, read_string = nullptr;
@@ -72,8 +106,10 @@ void adjust_window(JNIEnv *env, jobject parcel, jint code) {
     const jint size = env->CallIntMethod(parcel, get_size);
     if (!clean(env) || size < 0 || size > 1024 * 1024) return;
     jint token_end = -1;
-    const bool identified = interface_at(env, parcel, 4, size, token_end) ||
-                            interface_at(env, parcel, 12, size, token_end);
+    // Android 11+ (all of SDK 35-37) writes strict-mode policy, work-source uid and the
+    // 'SYST' header before the descriptor, so the token starts at 12. Offset 4 is the
+    // work-source uid on these releases; reading it only added a read to every match.
+    const bool identified = interface_at(env, parcel, 12, size, token_end);
     if (identified && token_end <= size - 56) {
         // Android 15–17, 64-bit binder object followed by the typed-object marker.
         env->CallVoidMethod(parcel, set_position, token_end + 28);
@@ -159,7 +195,9 @@ static bool install_window_hook(zygisk::Api *api, JNIEnv *env, jint sdk) {
     // an exception pending. Keep that original (as the surface path does): dropping it left
     // a live wrapper that failed every binder call, and reported "not installed" so the
     // caller could unload the library under it.
-    if (methods[0].fnPtr && methods[0].fnPtr != reinterpret_cast<void *>(&wrapped_transact))
+    if (methods[0].fnPtr == reinterpret_cast<void *>(&wrapped_transact))
+        window_live_without_original = true;
+    else if (methods[0].fnPtr)
         original_transact = reinterpret_cast<Transact>(methods[0].fnPtr);
     clean(env);
     return original_transact != nullptr;
@@ -177,9 +215,14 @@ bool asb_screenshot_install(zygisk::Api *api, JNIEnv *env) {
     env->DeleteLocalRef(build);
     if (!clean(env) || !asb_screenshot::supported(sdk, sizeof(void *))) return false;
 
+    if (install_result >= 0) return install_result != 0;
     const bool window_hooked = install_window_hook(api, env, sdk);
     const bool surface_hooked = install_surface_hooks(api, env);
-    return window_hooked || surface_hooked;
+    // "Installed" tells the caller to keep the library mapped. A wrapper that is live without
+    // its original must keep it mapped too: unloading would leave ART calling unmapped code.
+    install_result = (window_hooked || surface_hooked || window_live_without_original ||
+                      surface_live_without_original) ? 1 : 0;
+    return install_result != 0;
 }
 static bool install_surface_hooks(zygisk::Api *api, JNIEnv *env) {
     // Surface layers may be protected independently of their owning window.
@@ -196,9 +239,13 @@ static bool install_surface_hooks(zygisk::Api *api, JNIEnv *env) {
     const bool surface_clean = clean(env);
     // Some runtimes may hook a subset even when another signature is absent.
     // Never discard a valid original merely because a later lookup failed.
-    if (surface_methods[0].fnPtr && surface_methods[0].fnPtr != reinterpret_cast<void *>(&wrapped_surface_create))
+    if (surface_methods[0].fnPtr == reinterpret_cast<void *>(&wrapped_surface_create))
+        surface_live_without_original = true;
+    else if (surface_methods[0].fnPtr)
         original_surface_create = reinterpret_cast<SurfaceCreate>(surface_methods[0].fnPtr);
-    if (surface_methods[1].fnPtr && surface_methods[1].fnPtr != reinterpret_cast<void *>(&wrapped_surface_set_flags))
+    if (surface_methods[1].fnPtr == reinterpret_cast<void *>(&wrapped_surface_set_flags))
+        surface_live_without_original = true;
+    else if (surface_methods[1].fnPtr)
         original_surface_set_flags = reinterpret_cast<SurfaceSetFlags>(surface_methods[1].fnPtr);
     (void)surface_clean;
     return original_surface_create || original_surface_set_flags;
