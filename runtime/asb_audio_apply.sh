@@ -87,6 +87,16 @@ _asb_dsp_advanced_publish() {
   _asb_dsp_advanced_prop lookahead_ms "$_dv"
   _dv="$(_cfg dsp_dc_protect)"; case "$_dv" in 0|off|false) _dv=0 ;; *) _dv=1 ;; esac
   _asb_dsp_advanced_prop dc_protect "$_dv"
+  # Clarity and the sub-bass filter (V66 test31). They used to be written by the mirror branch
+  # only, and the WebUI (no argument / "dsp") and boot ("boot"/"dsp") never run mirror, so on
+  # most phones both read back empty and the filters stayed off (16 of 19 field diags with
+  # clarity > 0). Published here, in every mode, with the mirror branch's ranges; off = 0.
+  _dv="$(_cfg dsp_clarity)"
+  case "$_dv" in ''|off|*[!0-9]*) _dv=0 ;; esac
+  { [ "$_dv" -ge 0 ] 2>/dev/null && [ "$_dv" -le 8 ] 2>/dev/null; } || _dv=0
+  _asb_dsp_advanced_prop clarity "$_dv"
+  _dv="$(_cfg dsp_rumble)"; case "$_dv" in 35|50|70) ;; *) _dv=0 ;; esac
+  _asb_dsp_advanced_prop rumble_hz "$_dv"
   _eq_route="$(getprop persist.asb.dsp.route 2>/dev/null)"
   case "$_eq_route" in speaker|wired|bt) ;; *) _eq_route=speaker ;; esac
   _b=0
