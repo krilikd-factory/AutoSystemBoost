@@ -2806,6 +2806,7 @@
   "lr_unknown_open": "recorder ilerlemesi bilinmiyor · yalnızca kayıtlı ölçümler",
   "lr_wake_gap": "Bekleme huzursuz olmasına rağmen hiçbir tutucu kaydedilmedi - sayaçlar kıpırdamadı; canlı ölçümler tam raporda.",
   "lr_wake_none": "Uygulama wakelock'u kaydedilmedi - mükemmel.",
+  "lr_wlive_none": "Ekran kapalıyken alınan {n} örnekte hiçbir wakelock örneklerin %10unda veya 10 dakika boyunca tutulmadı: kanıtlanmış bir sorumlu yok.",
   "lr_wl_live_note": "↳ {what} - ekran kapalı kontrollerin %{pct} kadarında",
   "lr_wla_head": "Planlanmış uyandırmalar (alarmlar):",
   "lr_wlive_fmt": "ölçümlerin %{pct} kadarında tuttu · en uzun {dur}",

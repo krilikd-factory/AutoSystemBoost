@@ -2806,6 +2806,7 @@
   "lr_unknown_open": "kemajuan recorder tidak diketahui · hanya pengukuran tersimpan",
   "lr_wake_gap": "Tidak ada penahan terekam meski idle tidak tenang - penghitung tidak bergerak; sampel langsung ada di laporan lengkap.",
   "lr_wake_none": "Tidak ada wakelock aplikasi terekam - luar biasa.",
+  "lr_wlive_none": "Dari {n} sampel saat layar mati, tidak ada wakelock yang ditahan di 10% sampel atau 10 menit berturut-turut: tidak ada penyebab terbukti.",
   "lr_wl_live_note": "↳ {what} - pada {pct}% pemeriksaan saat layar mati",
   "lr_wla_head": "Bangun terjadwal (alarm):",
   "lr_wlive_fmt": "menahan di {pct}% pengukuran · terlama {dur}",

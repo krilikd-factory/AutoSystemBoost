@@ -2806,6 +2806,7 @@
   "lr_unknown_open": "Recorder-Fortschritt unbekannt · nur gespeicherte Messwerte",
   "lr_wake_gap": "Keine Halter aufgezeichnet, obwohl der Leerlauf unruhig war - die Zähler blieben flach; Live-Messungen stehen im vollständigen Bericht.",
   "lr_wake_none": "Keine App-Wakelocks aufgezeichnet - ausgezeichnet.",
+  "lr_wlive_none": "In {n} Messungen bei ausgeschaltetem Bildschirm wurde kein Wakelock in 10 % davon oder 10 Minuten am Stück gehalten: kein nachgewiesener Verursacher.",
   "lr_wl_live_note": "↳ {what} - in {pct}% der Prüfungen bei ausgeschaltetem Bildschirm",
   "lr_wla_head": "Geplante Aufweckungen (Alarme):",
   "lr_wlive_fmt": "hielt in {pct}% der Messungen · längstens {dur}",

@@ -43,6 +43,7 @@
 #   wl       pkg=<package>  sec=<n>            (up to 5 rows, worst first)
 #   wl       none=1                            (nothing recorded)
 #   wlive    tag=<cleaned tag>  pct=<n>  min=<n>  pkg=<package|''>   (up to 3 rows)
+#   wlivenone samples=<n>   (live samples, but no holder qualified: never a lock row)
 #   wlt      tag=<wakelock tag>  n=<count>      (top 5 partial holders by occurrence, n>=3)
 #   wla      tag=<alarm source>  n=<count>      (top 4 alarm/wakeup sources, n>=2)
 #   sradio   mib=<x.x>                          (idle/sleep mobile traffic, screen off)
@@ -788,8 +789,15 @@ fi
 # plainly had holders). The report's LIVE WAKELOCK HOLDERS section samples the power
 # manager directly, so it sees holders regardless. Up to three rows, as listed.
 if [ -f "$_DIR/_full_day_report.txt" ]; then
+  # V66 test34: only the exact holder row is a holder. The section's own summary line, printed
+  # when nothing qualified ("no partial wakelock held in 10% of the samples or for 10 minutes
+  # at a stretch"), also contains "held in" and became a lock named after the sentence (pct=10,
+  # min=0) in a tester's report. It now yields one wlivenone row with the sample count instead.
   awk '/LIVE WAKELOCK HOLDERS/ { t = 1; next }
-       t && /held in/ {
+       t && /^----- / { t = 0 }
+       t && /^screen-off samples: [0-9]+$/ { ns = $3 + 0; next }
+       t && /^[ ]+no partial wakelock held in / { none = 1; next }
+       t && /^[ ]+held in +[0-9]+% of samples, longest hold +[0-9]+ min  / {
          # "  held in  23% of samples, longest hold    9 min  TAG  (pkg)"
          line = $0
          pct = line; sub(/.*held in[ ]*/, "", pct); sub(/%.*/, "", pct)
@@ -829,7 +837,8 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
          }
          next
        }
-       t && NF == 0 { t = 0 }' "$_DIR/_full_day_report.txt" 2>/dev/null
+       t && NF == 0 { t = 0 }
+       END { if (!c && none && ns > 0) printf "wlivenone\tsamples=%d\n", ns }' "$_DIR/_full_day_report.txt" 2>/dev/null
 fi
 
 # ----- wake causes by occurrence (fix210) ---------------------------------------

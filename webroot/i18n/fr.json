@@ -2806,6 +2806,7 @@
   "lr_unknown_open": "progression du recorder inconnue · mesures enregistrées uniquement",
   "lr_wake_gap": "Aucun blocage enregistré alors que la veille était agitée - les compteurs sont restés plats ; les mesures en direct sont dans le rapport complet.",
   "lr_wake_none": "Aucun wakelock d'application enregistré - excellent.",
+  "lr_wlive_none": "Sur {n} relevés écran éteint, aucun wakelock n'a été tenu dans 10 % d'entre eux ni 10 minutes d'affilée : aucun responsable prouvé.",
   "lr_wl_live_note": "↳ {what} - dans {pct}% des relevés écran éteint",
   "lr_wla_head": "Réveils planifiés (alarmes) :",
   "lr_wlive_fmt": "maintenu dans {pct}% des mesures · au plus {dur}",
