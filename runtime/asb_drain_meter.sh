@@ -59,6 +59,12 @@ dm_set() {
   eval "dm_${1}_${2}=\$3"
 }
 
+# dm_rd VAR PROFILE FIELD: the value into VAR without a subshell. The publish path runs every
+# 30 s with the screen on and read 75 values through "$(dm_get ...)", one fork each (R2 audit).
+dm_rd() {
+  eval "$1=\${dm_${2}_${3}:-0}"
+}
+
 dm_night_load() {
   dm_night_x=0; dm_night_s=0; dm_night_at=0
   [ -r "$DM_NIGHT" ] || return 0
@@ -103,11 +109,11 @@ dm_load() {
 
 dm_table() {
   for _dp in $DM_PROFILES; do
-    printf '%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' "$_dp" "$(dm_get "$_dp" on_s)" "$(dm_get "$_dp" on_x)" \
-      "$(dm_get "$_dp" off_s)" "$(dm_get "$_dp" off_x)" "$(dm_get "$_dp" off_n)" \
-      "$(dm_get "$_dp" off_last)" "$(dm_get "$_dp" off_last_s)" "$(dm_get "$_dp" off_last_at)" \
-      "$(dm_get "$_dp" on_last)" "$(dm_get "$_dp" on_last_s)" "$(dm_get "$_dp" on_last_at)" \
-      "$(dm_get "$_dp" night_last)" "$(dm_get "$_dp" night_last_s)" "$(dm_get "$_dp" night_last_at)"
+    _dl="$_dp"
+    for _df in on_s on_x off_s off_x off_n off_last off_last_s off_last_at on_last on_last_s on_last_at night_last night_last_s night_last_at; do
+      dm_rd _dv "$_dp" "$_df"; _dl="$_dl $_dv"
+    done
+    printf '%s\n' "$_dl"
   done
 }
 
@@ -134,8 +140,8 @@ dm_on_finish() {
 dm_add_on() {
   dm_on_s=$(( ${dm_on_s:-0} + $1 )); dm_on_x=$(( ${dm_on_x:-0} + $2 * 100 ))
 
-  _ds=$(( $(dm_get "$dm_prof" on_s) + $1 ))
-  _dx=$(( $(dm_get "$dm_prof" on_x) + $2 * 100 ))
+  dm_rd _ds "$dm_prof" on_s; dm_rd _dx "$dm_prof" on_x
+  _ds=$(( _ds + $1 )); _dx=$(( _dx + $2 * 100 ))
   if [ "$_ds" -gt 14400 ]; then _ds=$((_ds / 2)); _dx=$((_dx / 2)); fi
   dm_set "$dm_prof" on_s "$_ds"; dm_set "$dm_prof" on_x "$_dx"
   dm_dirty=1
@@ -163,9 +169,8 @@ dm_add_off() {
           && mv -f "$DM_NIGHT.tmp" "$DM_NIGHT" 2>/dev/null ;;
     esac
   fi
-  _ds=$(( $(dm_get "$dm_prof" off_s) + $1 ))
-  _dx=$(( $(dm_get "$dm_prof" off_x) + $2 * 100 ))
-  _dn=$(( $(dm_get "$dm_prof" off_n) + 1 ))
+  dm_rd _ds "$dm_prof" off_s; dm_rd _dx "$dm_prof" off_x; dm_rd _dn "$dm_prof" off_n
+  _ds=$(( _ds + $1 )); _dx=$(( _dx + $2 * 100 )); _dn=$(( _dn + 1 ))
   if [ "$_ds" -gt 172800 ]; then
     _ds=$((_ds / 2)); _dx=$((_dx / 2)); _dn=$((_dn / 2)); [ "$_dn" -ge 1 ] || _dn=1
   fi

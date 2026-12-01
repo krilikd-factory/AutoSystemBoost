@@ -146,6 +146,8 @@ asb_update_desc() {
   esac
   case "$_z" in *[/\&\\]*) _z='' ;; esac
   [ -n "$_z" ] && _s="$_s   $_z"
+  # R2 audit: called on every apply pass; an unchanged line leaves module.prop alone.
+  [ "$(grep -m 1 '^description=' "$MODDIR/module.prop" 2>/dev/null)" = "$_s" ] && return 0
   sed "s/^description=.*/$_s/g" "$MODDIR/module.prop" > "$MODDIR/module.prop.tmp" 2>/dev/null || true
   grep -q '^description=' "$MODDIR/module.prop.tmp" 2>/dev/null && cat "$MODDIR/module.prop.tmp" > "$MODDIR/module.prop"
   rm -f "$MODDIR/module.prop.tmp"

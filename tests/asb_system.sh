@@ -11531,6 +11531,32 @@ t_bt_codec_boot_launcher_runtime() (
   echo 'PASS bt codec boot launcher: boot and WebUI run the same apply with the same config; abr/192 reaches the watcher as "watch abr <state> 192"; one watcher on repeat; stale PID records restart without killing the unrelated process; Auto stops it; no inherited retained state; waiting_device names the uptime cadence'
 )
 
+t_update_desc_no_rewrite_runtime() (
+# R2 audit (3.4): a profile switch called asb_update_desc on every pass - five rewrites of
+# module.prop per switch even when the line was already right (and a reader can catch the
+# file half-written). Both copies (profile_core.sh wins when sourced, asb_utils.sh otherwise)
+# now leave the file alone when the description line is unchanged and still write a change.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL update desc no rewrite: $*" >&2; exit 1; }
+for src in runtime/profile_core.sh runtime/asb_utils.sh; do
+  M="$T/mod"; rm -rf "$M"; mkdir -p "$M"
+  { echo 'MODDIR="$1"'; sed -n '/^asb_update_desc() {/,/^}/p' "$ROOT/$src"; echo 'asb_update_desc'; } > "$T/desc.sh"
+  printf 'id=asb\ndescription=[Battery 🔋 active ✅]\nversion=1\n' > "$M/module.prop"
+  printf 'battery\n' > "$M/current_profile"
+  touch -d @1000000000 "$M/module.prop"
+  bash "$T/desc.sh" "$M"; bash "$T/desc.sh" "$M"
+  [ "$(stat -c %Y "$M/module.prop")" = 1000000000 ] || fail "$src rewrote an unchanged module.prop"
+  [ ! -e "$M/module.prop.tmp" ] || fail "$src left a temp file"
+  printf 'smart\n' > "$M/current_profile"
+  bash "$T/desc.sh" "$M"
+  grep -qxF 'description=[Smart Mode 🤖 active ✅]' "$M/module.prop" || fail "$src did not write a change: $(cat "$M/module.prop")"
+  [ "$(sed -n 1p "$M/module.prop")" = id=asb ] && [ "$(sed -n 3p "$M/module.prop")" = version=1 ] || fail "$src touched other lines"
+done
+echo 'PASS update desc no rewrite: an unchanged description leaves module.prop untouched (both copies); a change is still written'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
