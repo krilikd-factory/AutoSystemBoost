@@ -8421,7 +8421,7 @@ const OK2 = ['D\tsystem\tmodel\tCPH2745', 'D\tsystem\tandroid\t17', 'D\tkernel\t
     const look = () => p.evaluate(() => { const b = _el('deviceBody'), st = _el('deviceStatus'), btn = _el('devRefresh');
       const card = b.querySelector('.dev-loading');
       return { loading: !!(card && card.dataset.cosmic === 'device' && card.getAttribute('role') === 'status' && card.getAttribute('aria-busy') === 'true'),
-        visible: !!(card && card.getBoundingClientRect().height > 40), txt: b.textContent, stale: b.classList.contains('lv-stale'),
+        visible: !!(card && card.getBoundingClientRect().height > 40), txt: b.textContent, stale: b.classList.contains('lv-stale'), saveOff: !!(document.getElementById('devSave') || {}).disabled,
         busy: st.classList.contains('dev-status-busy'), status: st.textContent, btnOff: btn.disabled, reads: __reads.length,
         imgs: b.querySelectorAll('img').length, anim: card ? getComputedStyle(card.querySelector('.asb-cosmic-ufo')).animationName : '' }; });
     const answer = async (i, out, errno) => { await p.evaluate(([i, o, e]) => __reads[i]({ errno: e || 0, stdout: o, stderr: '' }), [i, out, errno]); await p.waitForTimeout(120); };
@@ -8442,10 +8442,10 @@ const OK2 = ['D\tsystem\tmodel\tCPH2745', 'D\tsystem\tandroid\t17', 'D\tkernel\t
     /* 3. Slow answer: still loading after a while, nothing invented meanwhile. */
     await p.waitForTimeout(700); v = await look(); chk(v.loading && v.btnOff, tag + 'slow answer: loading vanished before the answer');
     await answer(1, OK2); v = await look();
-    chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.imgs === 0 && !v.busy && !v.btnOff && !v.stale, tag + 'success after a slow read: ' + JSON.stringify(v));
+    chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.imgs === 0 && !v.busy && !v.btnOff && !v.stale && !v.saveOff, tag + 'success after a slow read: ' + JSON.stringify(v));
     /* 4. Error: the card goes, the previous snapshot comes back marked. */
     await tap(); await answer(2, '', 1); v = await look();
-    chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.stale && /Не удалось обновить|Could not refresh/.test(v.status) && !v.btnOff, tag + 'error: ' + JSON.stringify(v));
+    chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.stale && v.saveOff && /Не удалось обновить|Could not refresh/.test(v.status) && !v.btnOff, tag + 'error (old snapshot kept, not savable): ' + JSON.stringify(v));
     /* 5. Empty and partial answers: treated as failures, old data kept and marked. */
     await tap(); await answer(3, 'garbage without tabs\n'); v = await look();
     chk(!v.loading && v.stale && /6\.6\.0-second/.test(v.txt), tag + 'malformed answer: ' + JSON.stringify(v));
@@ -8498,7 +8498,10 @@ assert 'id="devJson"' not in h and 'id="rpJson"' not in h and 'ExportJson' not i
 loader = h[h.index('async function asbDeviceInfoLoad()'):h.index('async function asbLogReportLoad()')]
 assert 'setInterval' not in loader and 'setTimeout' not in loader
 assert 'seq !== _deviceLoadSeq' in loader and 'Nothing was changed' in loader
-assert loader.index('window._asbDeviceInfoData = null') < loader.index('await run(')
+# V66 test34: a refresh keeps the previous snapshot (marked when the read fails), so the data is
+# no longer cleared before the read; Save is disabled for the whole read instead.
+assert loader.index('saveBtn.disabled = true') < loader.index('await run(')
+assert 'window._asbDeviceInfoData = null' in loader and 'lv-stale' in loader
 assert 'window._asbDeviceInfoData = d;' in loader
 save_fn = h[h.index('async function asbSaveTextFile('):h.index('async function asbDeviceInfoLoad()')]
 assert 'runtime/asb_page_export.sh' in save_fn and 'status=saved' in save_fn and '/sdcard/Download/' not in save_fn
