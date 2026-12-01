@@ -2169,61 +2169,6 @@ sh "$F/mutations.sh" "$ROOT"
 echo 'PASS screenshot matrix: flags/mask, AOSP 35/36/37 JNI and transaction tables, parcel hygiene with binder objects, partial registration, unrestricted A/B identical, protected layers untouched'
 )
 
-t_screenshot_ab_matrix_tool() (
-set -eu
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-command -v python3 >/dev/null 2>&1 || { echo 'SKIP screenshot A/B matrix tool: no python3'; return 0; }
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-M="$ROOT/tools/asb_screenshot_matrix.py"
-H='sdk,arm,content,state,capture,outcome,deny_notice,frame_logged,frame_image'
-# Template: every SDK 35/36/37 x content x state x capture cell, three arms each.
-[ "$(python3 -I "$M" --template | tail -n +2 | wc -l)" = 162 ] || { echo 'FAIL template size'; exit 1; }
-python3 -I "$M" --template | grep -q '^37,asb_on,fixture_clock,playing,thumbnail,' || { echo 'FAIL template SDK 37'; exit 1; }
-# Current frame on every arm: passes.
-printf '%s\n' "$H" \
-  '37,stock,fixture_clock,playing,screenshot,saved,no,F1200,F1201' \
-  '37,asb_off,fixture_clock,playing,screenshot,saved,no,F1300,F1300' \
-  '37,asb_on,fixture_clock,playing,screenshot,saved,no,F1400,1402' \
-  '37,stock,fixture_clock,paused,thumbnail,saved,no,F0500,F0500' \
-  '37,asb_on,fixture_clock,paused,thumbnail,saved,no,F0500,F0500' > "$T/ok.csv"
-python3 -I "$M" "$T/ok.csv" > "$T/out" || { cat "$T/out"; echo 'FAIL clean matrix'; exit 1; }
-grep -q 'no regression' "$T/out" && [ "$(grep -c '> saved_current' "$T/out")" = 5 ] || { echo 'FAIL current frames'; exit 1; }
-# Stale thumbnail and a different scene are not saved; a bare saved without frames neither.
-printf '%s\n' "$H" \
-  '37,stock,fixture_clock,paused,thumbnail,saved,no,F0500,F0500' \
-  '37,asb_on,fixture_clock,paused,thumbnail,saved,no,F0500,F0499' \
-  '37,stock,fixture_clock,playing,screenshot,saved,no,F0900,F0901' \
-  '37,asb_on,fixture_clock,playing,screenshot,saved,no,F0900,F0880' \
-  '37,stock,fixture_video,paused,screenshot,saved,no,F0010,F0010' \
-  '37,asb_on,fixture_video,paused,screenshot,saved,no,,' > "$T/stale.csv"
-if python3 -I "$M" "$T/stale.csv" > "$T/out"; then echo 'FAIL stale accepted'; exit 1; fi
-[ "$(grep -c 'REGRESSION' "$T/out")" = 3 ] && [ "$(grep -c '> stale_or_other_scene' "$T/out")" = 3 ] || { cat "$T/out"; echo 'FAIL stale verdicts'; exit 1; }
-# Deny notice only with ASB is a regression even when the image was saved.
-printf '%s\n' "$H" \
-  '36,stock,app_unrestricted,playing,screenshot,saved,no,,' \
-  '36,asb_on,app_unrestricted,playing,screenshot,saved,yes,,' \
-  '37,stock,app_unrestricted,static,screenshot,saved,no,,' \
-  '37,asb_on,app_unrestricted,static,screenshot,saved,no,,' > "$T/deny.csv"
-if python3 -I "$M" "$T/deny.csv" > "$T/out"; then echo 'FAIL deny accepted'; exit 1; fi
-grep -q 'REGRESSION sdk36 app_unrestricted playing screenshot: deny notice only with ASB' "$T/out" || { echo 'FAIL deny'; exit 1; }
-grep -q 'saved_unverified' "$T/out" || { echo 'FAIL unverified'; exit 1; }
-# Protected content: unsupported, never a result for or against the fix.
-printf '%s\n' "$H" \
-  '37,stock,protected,playing,screenshot,black_video_only,no,,' \
-  '37,asb_on,protected,playing,screenshot,saved,no,,' > "$T/prot.csv"
-python3 -I "$M" "$T/prot.csv" > "$T/out" || { echo 'FAIL protected rows changed the exit code'; exit 1; }
-[ "$(grep -c '> unsupported' "$T/out")" = 2 ] && ! grep -q saved_ "$T/out" || { echo 'FAIL protected'; exit 1; }
-# asb_off must equal stock; SDK 37 rows are required; vocabulary is closed.
-printf '%s\n' "$H" '35,stock,fixture_clock,static,screenshot,saved,no,F0,F0' \
-  '35,asb_off,fixture_clock,static,screenshot,denied,yes,,' '35,asb_on,fixture_clock,static,screenshot,saved,no,F0,F0' > "$T/off.csv"
-if python3 -I "$M" "$T/off.csv" > "$T/out"; then echo 'FAIL missing SDK 37 accepted'; exit 1; fi
-grep -q 'asb_off differs from stock' "$T/out" && grep -q 'no SDK 37 rows' "$T/out" || { echo 'FAIL off/sdk37'; exit 1; }
-printf '%s\n' "$H" '37,asb_on,fixture_clock,static,screenshot,ok,no,,' > "$T/bad.csv"
-python3 -I "$M" "$T/bad.csv" > "$T/out" && { echo 'FAIL vocabulary'; exit 1; }
-grep -q "outcome='ok'" "$T/out" || { echo 'FAIL vocabulary message'; exit 1; }
-echo 'PASS screenshot A/B matrix tool: saved needs the logged frame, stale/other scene rejected, deny notice only with ASB is a regression, protected unsupported, SDK 37 required'
-)
-
 t_screenshot_filter_contract() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

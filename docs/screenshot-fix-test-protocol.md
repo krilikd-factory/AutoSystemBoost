@@ -1,13 +1,20 @@
-# Screenshot fix: controlled A/B checks on unprotected content
+# Screenshot fix: scope, status and manual checks
 
-This protocol is a manual test, not evidence that any particular device passed it. Host
-tests (`tests/asb_zygisk.sh screenshot_*`) prove what the hooks do to parcels and JNI
-arguments; they cannot show what a ColorOS screenshot or Recents thumbnail contains.
+Host tests (`tests/asb_zygisk.sh screenshot_*`) prove what the hooks do to parcels and JNI
+arguments. They cannot show what a ColorOS screenshot or Recents thumbnail contains, and
+no physical result is inferred from them.
 
-Scope: ordinary local video without DRM, the ASB capture fixture, and third-party apps
-that do not themselves restrict capture. Widevine/DRM, protected buffers, TEE, HDCP and
-layers created with `PROTECTED_APP` are out of scope and are recorded as `protected`
-(unsupported), never as a result for or against the fix.
+## Status
+
+| Case | Status |
+|---|---|
+| App that sets `FLAG_SECURE`, a `SECURE` or `SKIP_SCREENSHOT` layer, selected in ASB | Supported path: the hooks below clear exactly those bits. |
+| Ordinary unprotected video, app sets no restriction | Nothing to fix: the hooks forward byte-identical parcels and arguments. Owner field check (OnePlus, ColorOS, SDK 37, 01.12.2026): local unprotected video in a test app was captured. No failure was reproduced, so no fix for it is claimed. |
+| Protected playback (Netflix and other Widevine/DRM content) | **Unsupported.** Protected buffers, TEE, HDCP and `PROTECTED_APP` layers are not changed by ASB; the same field check did not give the desired result in Netflix. A test app is not a solution for this case. |
+| App UI outside the video player (e.g. Netflix menus) not captured | Not reproduced separately. If it is, it is an ordinary window-capture bug and is investigated on its own, not mixed with protected playback. |
+
+The WebUI "selection published" indicator shows only that the policy file was written. It
+cannot show whether a process installed any hook; that state stays unknown on the device.
 
 ## What the hooks do (Android 15–17, 64-bit, selected package only)
 
@@ -19,51 +26,18 @@ layers created with `PROTECTED_APP` are out of scope and are recorded as `protec
 | Layer created with `PROTECTED_APP` 0x800 | — | untouched, also later `setFlags` on it | — |
 
 Signatures and transaction tables were checked against `android15-qpr2-release`,
-`android16-qpr2-release` and `android17-release`. Nothing else in ASB touches capture: an
-app that sets none of these flags is forwarded unchanged, so a deny notice or a dark video
-area in such an app is not produced by these hooks and needs a device-side cause first.
+`android16-qpr2-release` and `android17-release`. Safe mode and the global Zygisk disable
+switch keep every hook out (`screenshot_observer_runtime`).
 
-## Fixture
+## Manual check on a device
 
-`tests/fixtures/screenshot_android` (source only, no APK in the module). Build with Gradle
-(`gradle :app:assembleDebug`) or without it (javac + d8 + aapt2 + apksigner, as done for
-SDK 35/36/37). It shows:
+Use an app you own or an app that does not itself restrict capture, and an ordinary local
+video without DRM. For each arm — ASB absent, ASB with the app not selected, ASB with the
+app selected (after an explicit force-stop and cold start) — check the static UI, paused
+and playing video, with a hardware-key screenshot and with the Recents thumbnail.
 
-- a frame clock: an ordinary SurfaceView layer whose frames show their own number (digits
-  and a 16-bit bar code), with play/pause; `static` = never played, `paused`, `playing`;
-- a local video chosen through the system picker, with play/pause;
-- for every screenshot Android reports to the app (`Activity.ScreenCaptureCallback`) the
-  clock frame and video position at that moment, and the frame shown when the app left the
-  foreground — the reference for the Recents thumbnail;
-- restricted controls (`FLAG_SECURE`, secure SurfaceViews, transaction flags, `:player`
-  process) for the fix's original purpose; keep them off for the unrestricted rows.
-
-Nothing is captured, stored or exported by the app; the tester reads the numbers.
-
-## A/B arms (cold start for every arm)
-
-1. `stock`: ASB not installed or its Zygisk part not loaded (provider reports no ASB).
-2. `asb_off`: ASB installed, the fixture/app **not** selected for the Screenshot fix.
-3. `asb_on`: ASB installed, the app selected, policy published; force-stop the app from
-   Android settings, then cold-start it. Also repeat once with Safe mode and once with the
-   global Zygisk disable switch: both must behave like `asb_off`.
-
-For each arm, SDK and content (`fixture_clock`, `fixture_video`, `app_unrestricted`):
-states `static`, `paused`, `playing` × captures `screenshot` (hardware keys) and
-`thumbnail` (Recents card). SDK 37 rows are mandatory. Generate the sheet with
-`python3 tools/asb_screenshot_matrix.py --template > results.csv`, fill it in, then run
-`python3 tools/asb_screenshot_matrix.py results.csv`.
-
-## Recording rules
-
-Outcome: `saved`, `denied`, `black_video_only`, `black_entire_image`, `error`, `unknown`;
-`deny_notice` yes/no; for fixture rows the logged frame and the frame readable in the image.
-
-- `saved` counts as a current capture only when the image shows the logged frame (exact for
-  static/paused, ≤ 2 frames apart while playing). Another frame, another scene, a stale
-  TaskSnapshot or an image without the frame number is `stale_or_other_scene`, not success.
-  A bitmap that merely exists is not a result.
-- Third-party unrestricted apps have no frame clock: their `saved` stays `saved_unverified`.
-- A regression is any cell where `asb_on` is worse than `stock`, or shows a deny notice that
-  `stock` does not; `asb_off` must equal `stock`.
-- No physical ColorOS result may be inferred from host tests or from another device.
+Record only `saved`, `denied`, `black_video_only`, `black_entire_image`, `error` or
+`unknown`, plus whether a "screenshot not allowed" notice appeared. `saved` counts only
+when the image shows the current scene: another frame, another scene, a stale thumbnail or
+a bitmap that merely exists is not a result. A black rectangle alone does not prove DRM.
+Never attach protected frames to diagnostics.
