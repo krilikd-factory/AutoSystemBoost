@@ -8388,6 +8388,93 @@ JS_FIX290
   echo 'PASS webui instant Monitor: complete Smart card plus nine cells, provenance-aware load label, profile/language/TTL bounds, no source counters, existing-shell prime and failure-safe report cache'
 )
 
+t_webui_device_refresh_loader_runtime() (
+# V66 test34: Refresh on the Device diagnostics page shows the shared ASB loading card (the same
+# kind='device' cosmic card as the Zygisk page / first open) for exactly the real read. On the
+# REAL index.html in Chromium with the root bridge held open by the test, every assertion is
+# made while the read is pending and again after it: success, a slow answer, an error, an empty
+# and a partial answer, a double tap, leaving and coming back, no bridge at all. The card
+# appears and then disappears; old data come back marked on a failure; values stay text.
+# Host Chromium, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui device refresh loader: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui device refresh loader: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/dev.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const OK1 = ['D\tsystem\tmodel\tCPH2745', 'D\tsystem\tandroid\t17', 'D\tkernel\trelease\t6.6.0-first', 'D\tbattery\tcapacity\t81'].join('\n');
+const OK2 = ['D\tsystem\tmodel\tCPH2745', 'D\tsystem\tandroid\t17', 'D\tkernel\trelease\t6.6.0-second<img src=x onerror=alert(1)>', 'D\tbattery\tcapacity\t80'].join('\n');
+(async () => {
+  for (const reduced of [false, true]) {
+    const s = await rp.open(WEB, { lang: 'ru', width: 360 }); const p = s.p;
+    if (reduced) await p.emulateMedia({ reducedMotion: 'reduce' });
+    await p.evaluate(() => {
+      window.__reads = []; window.__seq = [];
+      window.run = cmd => { if (!/asb_device_info\.sh/.test(cmd)) return Promise.resolve({ errno: 0, stdout: '', stderr: '' });
+        __seq.push('read'); return new Promise(res => __reads.push(res)); };
+      try { localStorage.removeItem(DEV_CACHE_KEY); } catch (e) {}
+    });
+    const look = () => p.evaluate(() => { const b = _el('deviceBody'), st = _el('deviceStatus'), btn = _el('devRefresh');
+      const card = b.querySelector('.dev-loading');
+      return { loading: !!(card && card.dataset.cosmic === 'device' && card.getAttribute('role') === 'status' && card.getAttribute('aria-busy') === 'true'),
+        visible: !!(card && card.getBoundingClientRect().height > 40), txt: b.textContent, stale: b.classList.contains('lv-stale'),
+        busy: st.classList.contains('dev-status-busy'), status: st.textContent, btnOff: btn.disabled, reads: __reads.length,
+        imgs: b.querySelectorAll('img').length, anim: card ? getComputedStyle(card.querySelector('.asb-cosmic-ufo')).animationName : '' }; });
+    const answer = async (i, out, errno) => { await p.evaluate(([i, o, e]) => __reads[i]({ errno: e || 0, stdout: o, stderr: '' }), [i, out, errno]); await p.waitForTimeout(120); };
+    const tap = async () => { await p.evaluate(() => { const b = _el('devRefresh'); if (!b.disabled) b.click(); }); await p.waitForTimeout(150); };
+    const tag = reduced ? 'reduced-motion ' : '';
+    /* First open: loading, then data. */
+    await p.evaluate(() => openDevicePage()); await p.waitForTimeout(200);
+    let v = await look(); chk(v.loading && v.visible && v.reads === 1, tag + 'first open is not the device loading card: ' + JSON.stringify(v));
+    if (reduced) chk(v.anim === 'none', tag + 'loading animation ignores prefers-reduced-motion: ' + v.anim);
+    await answer(0, OK1); v = await look();
+    chk(!v.loading && /6\.6\.0-first/.test(v.txt) && !v.busy && !v.btnOff, tag + 'first data: ' + JSON.stringify(v));
+    /* 1. Success: the card appears at once and goes after the answer. */
+    await tap(); v = await look();
+    chk(v.loading && v.visible && v.busy && v.btnOff && v.reads === 2 && !/6\.6\.0-first/.test(v.txt), tag + 'refresh does not show the loading card while reading: ' + JSON.stringify(v));
+    /* 2. Double tap while reading: no second read. A direct call does nothing either. */
+    await tap(); await p.evaluate(() => asbDeviceInfoLoad()); await p.waitForTimeout(100);
+    v = await look(); chk(v.reads === 2, tag + 'a second tap started a parallel read: ' + v.reads);
+    /* 3. Slow answer: still loading after a while, nothing invented meanwhile. */
+    await p.waitForTimeout(700); v = await look(); chk(v.loading && v.btnOff, tag + 'slow answer: loading vanished before the answer');
+    await answer(1, OK2); v = await look();
+    chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.imgs === 0 && !v.busy && !v.btnOff && !v.stale, tag + 'success after a slow read: ' + JSON.stringify(v));
+    /* 4. Error: the card goes, the previous snapshot comes back marked. */
+    await tap(); await answer(2, '', 1); v = await look();
+    chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.stale && /Не удалось обновить|Could not refresh/.test(v.status) && !v.btnOff, tag + 'error: ' + JSON.stringify(v));
+    /* 5. Empty and partial answers: treated as failures, old data kept and marked. */
+    await tap(); await answer(3, 'garbage without tabs\n'); v = await look();
+    chk(!v.loading && v.stale && /6\.6\.0-second/.test(v.txt), tag + 'malformed answer: ' + JSON.stringify(v));
+    await tap(); await answer(4, ''); v = await look();
+    chk(!v.loading && v.stale && !v.busy && !v.btnOff, tag + 'empty answer: ' + JSON.stringify(v));
+    /* 6. Leave mid-read, then come back: no loading card left behind, the snapshot is shown, the
+          late answer of the abandoned read does not repaint, Refresh works again. */
+    await tap(); v = await look(); chk(v.loading, tag + 'refresh before leaving');
+    await p.evaluate(() => closeDevicePage()); await p.waitForTimeout(120);
+    await p.evaluate(() => openDevicePage()); await p.waitForTimeout(200);
+    v = await look(); chk(!v.loading && /6\.6\.0-second/.test(v.txt) && !v.btnOff && !v.busy, tag + 'after leaving mid-read: ' + JSON.stringify(v));
+    await answer(5, OK1); v = await look(); chk(!/6\.6\.0-first/.test(v.txt), tag + 'an abandoned read repainted the page');
+    await tap(); v = await look(); chk(v.loading && v.reads === 7, tag + 'refresh after returning: ' + JSON.stringify(v));
+    await answer(6, OK1); v = await look(); chk(!v.loading && /6\.6\.0-first/.test(v.txt), tag + 'refresh after returning did not finish');
+    /* 7. No root bridge at all: the real run() answers errno 1 at once; no endless card. */
+    await p.evaluate(() => { delete window.run; window.run = undefined; }).catch(() => {});
+    await p.evaluate(() => { window.run = cmd => new Promise(ok => ok({ errno: 1, stdout: '', stderr: 'no ksu' })); });
+    await tap(); await p.waitForTimeout(150); v = await look();
+    chk(!v.loading && !v.busy && !v.btnOff && v.stale, tag + 'no bridge: ' + JSON.stringify(v));
+    await s.close();
+  }
+  console.log(bad ? 'FAILED ' + bad : 'OK'); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('ERR ' + e.stack); process.exit(2); });
+JS
+out="$(cd "$T" && node dev.js "$T/rp.js" "$WEB" 2>&1)" || { printf '%s\n' "$out" | head -20 >&2; fail "page checks failed"; }
+printf '%s\n' "$out" | grep -q '^OK$' || fail "$out"
+echo 'PASS webui device refresh loader: the shared device loading card appears at once and goes after success, a slow read, an error, an empty or malformed answer and a missing bridge; one read per visit at a time; old data back and marked on failure; no card left after leaving; reduced motion honoured; values stay text'
+)
+
 t_webui_device_page_runtime() (
 # Runtime (fix230): SoC pills open a fifth page; its TSV renderer is safe and evidence-based.
 set -eu
