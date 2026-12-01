@@ -25075,87 +25075,117 @@ function deviceInfoPresentSnapshot() {
   asbUiFrame.request(asbFitPages);
   return true;
 }
+/* V66 test34: Refresh shows the shared device loading card (kind 'device', the same cosmic
+ * card as the Zygisk page and the first open) for exactly the real read: it goes in finally,
+ * after success, an empty or partial answer, an error, the bridge timeout or a missing bridge.
+ * One user read at a time per page visit; a failed refresh brings the previous snapshot back,
+ * marked as not refreshed; leaving the page mid-read restores the snapshot for the next visit. */
+let _deviceBusySeq = 0;
 async function asbDeviceInfoLoad() {
   const background = arguments[0] === true;
   const body = _el('deviceBody'), status = _el('deviceStatus'), btn = _el('devRefresh');
   if (!body || !status || (!background && !_deviceOpen)) return;
-  const seq = ++_deviceLoadSeq;
+  if (!background && _deviceBusySeq && _deviceBusySeq === _deviceLoadSeq) return;
+  /* A background cache fill never supersedes the user's read: it takes no new sequence. */
+  const seq = background ? _deviceLoadSeq : ++_deviceLoadSeq;
   const saveBtn = _el('devSave');
   const page = _el('devicePage');
   const meta = _el('deviceMeta');
+  let prev = null;
   if (!background) {
+    _deviceBusySeq = seq;
+    const pd = window._asbDeviceInfoData;
+    if (pd && pd.count && body.dataset.devShown === '1')
+      prev = { data: pd, raw: String(window._asbDeviceInfoRaw || ''), at: parseInt(body.dataset.devAt, 10) || window._asbDeviceInfoAt || Date.now() };
     if (meta) meta.hidden = true;
-    window._asbDeviceInfoData = null;
-    window._asbDeviceInfoRaw = '';
     if (saveBtn) saveBtn.disabled = true;
     if (btn) btn.disabled = true;
     status.classList.add('dev-status-busy');
+    body.classList.remove('lv-stale');
   }
-  const cache = background || body.dataset.devShown === '1' ? null : deviceInfoCacheGet();
-  const cd = cache ? parseDeviceInfo(cache.raw) : null;
-  if (!background && cd && cd.count) {
-    deviceInfoRender(cd);
-    body.dataset.devShown = '1';
-    body.dataset.devAt = String(cache.t);
-    status.textContent = T('dev_cached_status', 'Snapshot from %s · refreshing…').replace('%s', deviceInfoStamp(cache.t));
-  } else if (!background && body.dataset.devShown === '1') {
-    status.textContent = T('dev_loading_status', 'Collecting read-only data…');
-  } else if (!background) {
-    status.textContent = T('dev_loading_status', 'Collecting read-only data…');
-    deviceInfoLoading(body);
-  }
-  await asbPaintYield();
-  if ((!background && !_deviceOpen) || seq !== _deviceLoadSeq) return;
-  let r = null;
-  /* fix278: the hook evidence (LSPosed logs, crash records, package and process lists) is
-   * collected on request from its own card. It can take seconds, and ksu.exec holds the
-   * page for the whole command; the rest of the snapshot no longer waits for it. */
-  try { r = await run('ASB_DEVINFO_LSPOSED=0 sh ' + MD + '/tools/asb_device_info.sh 2>/dev/null'); }
-  catch (e) { r = null; }
-  if ((!background && !_deviceOpen) || seq !== _deviceLoadSeq) return;
-  const d = parseDeviceInfo(r ? runText(r) : '');
-  if (background) {
-    /* Cache only: no closed-page loading card, focus change or evidence claim on failure. */
-    if (r && r.errno === 0 && d.count) {
+  const scrollY = page ? page.scrollTop : 0;
+  try {
+    const cache = background || body.dataset.devShown === '1' ? null : deviceInfoCacheGet();
+    const cd = cache ? parseDeviceInfo(cache.raw) : null;
+    if (!background && cd && cd.count) {
+      deviceInfoRender(cd);
+      body.dataset.devShown = '1';
+      body.dataset.devAt = String(cache.t);
+      status.textContent = T('dev_cached_status', 'Snapshot from %s · refreshing…').replace('%s', deviceInfoStamp(cache.t));
+    } else if (!background) {
+      status.textContent = T('dev_loading_status', 'Collecting read-only data…');
+      deviceInfoLoading(body);
+    }
+    await asbPaintYield();
+    if ((!background && !_deviceOpen) || seq !== _deviceLoadSeq) return;
+    let r = null;
+    /* fix278: the hook evidence (LSPosed logs, crash records, package and process lists) is
+     * collected on request from its own card. It can take seconds, and ksu.exec holds the
+     * page for the whole command; the rest of the snapshot no longer waits for it. */
+    try { r = await run('ASB_DEVINFO_LSPOSED=0 sh ' + MD + '/tools/asb_device_info.sh 2>/dev/null'); }
+    catch (e) { r = null; }
+    if ((!background && !_deviceOpen) || seq !== _deviceLoadSeq) return;
+    const d = parseDeviceInfo(r ? runText(r) : '');
+    if (background) {
+      /* Cache only: no closed-page loading card, focus change or evidence claim on failure. */
+      if (r && r.errno === 0 && d.count) {
+        window._asbDeviceInfoData = d;
+        window._asbDeviceInfoRaw = runText(r);
+        window._asbDeviceInfoAt = deviceInfoCacheSet(window._asbDeviceInfoRaw);
+        zygiskHeaderPublish(d);
+      }
+      return;
+    }
+    body.textContent = '';
+    if (!r || r.errno !== 0 || !d.count) {
+      if (prev) {
+        /* The read failed: the previous snapshot comes back, said to be the old one. */
+        window._asbDeviceInfoData = prev.data; window._asbDeviceInfoRaw = prev.raw; window._asbDeviceInfoAt = prev.at;
+        deviceInfoRender(prev.data);
+        body.dataset.devShown = '1'; body.dataset.devAt = String(prev.at);
+        body.classList.add('lv-stale');
+        status.textContent = T('dev_cached_failed', 'Could not refresh · the snapshot from %s is shown').replace('%s', deviceInfoStamp(prev.at));
+      } else {
+        window._asbDeviceInfoData = null;
+        const empty = logReportSec(T('dev_error_title', 'Device data unavailable'));
+        empty.classList.add('lgr-empty');
+        empty.appendChild(logReportNote(T('dev_error_body', 'The read-only collector returned no usable data. Nothing was changed. Tap Refresh to try again.'), true));
+        body.appendChild(empty);
+        body.dataset.devShown = '0';
+        status.textContent = T('dev_error_status', 'Collection failed');
+        zygiskHeaderRefresh();
+      }
+    } else {
       window._asbDeviceInfoData = d;
       window._asbDeviceInfoRaw = runText(r);
       window._asbDeviceInfoAt = deviceInfoCacheSet(window._asbDeviceInfoRaw);
       zygiskHeaderPublish(d);
+      const shown = deviceInfoRender(d);
+      body.dataset.devShown = '1';
+      body.dataset.devAt = String(Date.now());
+      status.textContent = T('dev_facts_status', '%s facts').replace('%s', String(shown));
     }
-    return;
-  }
-  status.classList.remove('dev-status-busy');
-  if (meta) meta.hidden = false;
-  if ((!r || r.errno !== 0 || !d.count) && body.dataset.devShown === '1') {
-    status.textContent = T('dev_cached_failed', 'Could not refresh · the snapshot from %s is shown').replace('%s', deviceInfoStamp(parseInt(body.dataset.devAt, 10) || Date.now()));
-    if (btn) btn.disabled = false;
-    asbUiFrame.request(asbFitPages);
-    return;
-  }
-  const scrollY = page ? page.scrollTop : 0;
-  body.textContent = '';
-  if (!r || r.errno !== 0 || !d.count) {
-    window._asbDeviceInfoData = null;
-    const empty = logReportSec(T('dev_error_title', 'Device data unavailable'));
-    empty.classList.add('lgr-empty');
-    empty.appendChild(logReportNote(T('dev_error_body', 'The read-only collector returned no usable data. Nothing was changed. Tap Refresh to try again.'), true));
-    body.appendChild(empty);
-    status.textContent = T('dev_error_status', 'Collection failed');
-    zygiskHeaderRefresh();
-  } else {
-    window._asbDeviceInfoData = d;
-    window._asbDeviceInfoRaw = runText(r);
-    window._asbDeviceInfoAt = deviceInfoCacheSet(window._asbDeviceInfoRaw);
-    zygiskHeaderPublish(d);
-    const shown = deviceInfoRender(d);
-    body.dataset.devShown = '1';
-    body.dataset.devAt = String(Date.now());
+    prev = null;
     if (page && scrollY) page.scrollTop = scrollY;
-    status.textContent = T('dev_facts_status', '%s facts').replace('%s', String(shown));
+  } finally {
+    if (!background) {
+      if (_deviceBusySeq === seq) _deviceBusySeq = 0;
+      /* Left mid-read (or superseded): no loading card stays behind; the snapshot it replaced
+       * is what the next visit shows. */
+      if (prev && !_deviceBusySeq && (seq !== _deviceLoadSeq || !_deviceOpen) && body.querySelector('.dev-loading')) {
+        window._asbDeviceInfoData = prev.data; window._asbDeviceInfoRaw = prev.raw; window._asbDeviceInfoAt = prev.at;
+        deviceInfoRender(prev.data);
+        body.dataset.devShown = '1'; body.dataset.devAt = String(prev.at);
+      }
+      if (seq === _deviceLoadSeq || !_deviceOpen) {
+        status.classList.remove('dev-status-busy');
+        if (meta) meta.hidden = false;
+        if (btn) btn.disabled = false;
+        if (saveBtn) saveBtn.disabled = !window._asbDeviceInfoData;
+      }
+      asbUiFrame.request(asbFitPages);
+    }
   }
-  if (btn) btn.disabled = false;
-  if (saveBtn) saveBtn.disabled = !window._asbDeviceInfoData;
-  asbUiFrame.request(asbFitPages);
 }
 /* fix290: the last digest is a viewer snapshot, not a new measurement. Paint it at once,
  * let the entrance/loading frame reach the WebView, then refresh in the same on-demand read.
