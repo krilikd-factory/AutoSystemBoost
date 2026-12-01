@@ -91,6 +91,16 @@ public final class BtCodec {
     private static int followups = 0;
     private static java.nio.channels.FileChannel lockChannel;   /* held for the life of a watcher */
     private static final long Q_MAX = 9999;              /* "max": the best quality the codec takes */
+    /* V66 test32 link guard. Field 01.12 (OnePlus Ace 6, ColorOS 17, FiiO EH11, LDAC): Maximum held
+     * LDAC at 990 kbps / 96 kHz and the owner heard heavy distortion and drop-outs; the same link
+     * dropped twice in 90 min even at the stack's own adaptive quality. A fixed top bitrate has no
+     * margin on such a link. Maximum now means the best quality the link KEEPS: when the link of
+     * the device that had the top quality is lost and comes back, the quality for Maximum becomes
+     * adaptive (LDAC ABR / LHDC ABR) for the rest of this watcher (until reboot or a new choice).
+     * The rate stays the highest selectable. A fixed 990 choice is the owner's and is kept. */
+    static final int LINK_GUARD_DROPS = 1;
+    private static boolean linkLost = false, topActive = false, linkGuard = false, ldacIndexEnc = false;
+    private static int linkDrops = 0;
     private static final int R_MAX = 0x40000000;         /* "max": the highest selectable rate */
 
     public static void main(String[] args) {
@@ -181,6 +191,25 @@ public final class BtCodec {
         if (cur < 0 || (cur & 0xFF00L) != LHDC_MAGIC || (cur & 0xFFL) > 9) return -1;
         long idx = ldacWant == 1000 ? 7 : ldacWant == 1001 ? 6 : ldacWant == 1002 ? 5 : ldacWant == 1003 ? 9 : -1;
         return idx < 0 ? -1 : (cur & ~0xFFL) | idx;
+    }
+
+    /* The quality the link reports, in the AOSP LDAC numbering. Field 01.12 (ColorOS 17, LDAC): the
+     * stack reported codecSpecific1=3 for its default adaptive mode, the 0-3 index of 1000-1003.
+     * Compared raw, a written 1000 would never read back as kept and Maximum would rewrite the
+     * codec (each write restarts the A2DP stream: an audible gap) until its budget ran out. 1-3
+     * map to 1001-1003; 0 maps to 1000 only once this link has shown the index form. */
+    static long readQuality(Object cfg) {
+        long v = num(cfg, "getCodecSpecific1");
+        if (!isLdac(cfg)) return v;
+        if (v >= 1 && v <= 3) { ldacIndexEnc = true; return 1000 + v; }
+        if (v == 0 && ldacIndexEnc) return 1000;
+        return v;
+    }
+
+    /* Whether the link reads the top quality of its codec (LDAC 990 / LHDC High). */
+    private static boolean isTop(Object cfg, long q) {
+        if (isLdac(cfg)) return q == 1000;
+        return isLhdc(cfg) && q >= 0 && (q & 0xFF00L) == LHDC_MAGIC && (q & 0xFFL) == 7;
     }
 
     private static String label(Object cfg) {
@@ -350,7 +379,7 @@ public final class BtCodec {
                     @Override public void onReceive(Context c, Intent i) {
                         eventsSeen = true;
                         String a = i == null ? null : i.getAction();
-                        if (CONN_CHANGED.equals(a)) { evConn++; ctxLost = true; event("connection", true, DEBOUNCE_MS); }
+                        if (CONN_CHANGED.equals(a)) { evConn++; ctxLost = true; if (disconnected(i)) linkLost = true; event("connection", true, DEBOUNCE_MS); }
                         else if (ACTIVE_CHANGED.equals(a)) { evActive++; ctxLost = true; event("active_device", true, DEBOUNCE_MS); }
                         else if (ADAPTER_CHANGED.equals(a)) { evAdapter++; ctxLost = true; event("adapter", true, DEBOUNCE_MS); }
                         else { evCodec++; event("codec", true, DEBOUNCE_MS); }
@@ -414,8 +443,18 @@ public final class BtCodec {
         return false;
     }
 
+    /* A2DP CONNECTION_STATE_CHANGED to STATE_DISCONNECTED (0); a ROM without the extra counts as one. */
+    static boolean disconnected(Intent i) {
+        try {
+            Object v = i.getClass().getMethod("getIntExtra", String.class, int.class).invoke(i, "android.bluetooth.profile.extra.STATE", -1);
+            int st = ((Number) v).intValue();
+            return st == 0 || st == -1;
+        } catch (Throwable t) { return true; }
+    }
+
     static void audioDevices(boolean added, boolean a2dpDevice) {
         if (!a2dpDevice) return;
+        if (!added) linkLost = true;
         evDevice++;
         ctxLost = true;
         event(added ? "a2dp_output_added" : "a2dp_output_removed", true, DEBOUNCE_MS);
@@ -600,7 +639,7 @@ public final class BtCodec {
     private static java.util.List<Long> qualityCandidates(boolean ldac, boolean lhdc, long cur) {
         java.util.List<Long> l = new java.util.ArrayList<>();
         if (want == 0) { qPre = "not_requested"; l.add(cur); return l; }
-        long best = want == Q_MAX ? 1000 : want;
+        long best = want == Q_MAX ? (linkGuard ? 1003 : 1000) : want;
         if (ldac) { l.add(best); qPre = ""; }
         else if (lhdc) {
             long lq = lhdcQuality(best, cur);
@@ -630,6 +669,12 @@ public final class BtCodec {
     }
 
     private static void newAttempt(String why, Object dev, Object cfg, long sel, String key) {
+        /* A lost-and-back link of the same device while it had the top quality is a drop. */
+        if (linkLost && topActive && ctxDev != null && dev.equals(ctxDev)) {
+            linkDrops++;
+            if (want == Q_MAX && linkDrops >= LINK_GUARD_DROPS) linkGuard = true;
+        }
+        linkLost = false; topActive = false;
         if (attempt > 0 && terminal == null) prevOutcome = "cancelled:" + why;
         else if (attempt > 0) prevOutcome = terminal;
         attempt++;
@@ -640,7 +685,7 @@ public final class BtCodec {
         awaiting = false; terminal = null; reason = "";
         sentQ = -1; sentR = -1; qVerdict = ""; rVerdict = "";
         final boolean ldac = isLdac(cfg), lhdc = !ldac && isLhdc(cfg);
-        startQ = num(cfg, "getCodecSpecific1"); startR = num(cfg, "getSampleRate");
+        startQ = readQuality(cfg); startR = num(cfg, "getSampleRate");
         readQ = startQ; readR = startR;
         codecLabel = label(cfg);
         caps = sel < 0 ? "unknown" : String.valueOf(sel);
@@ -664,7 +709,7 @@ public final class BtCodec {
         Object cfg = dev == null ? null : codecConfig(dev);
         if (dev == null || cfg == null) {
             if (!ctxLost && terminal == null) prevOutcome = "cancelled:device_lost";
-            ctxLost = true; awaiting = false; noDevice = true; rearmBusy = false;
+            ctxLost = true; awaiting = false; noDevice = true; rearmBusy = false; linkLost = true;
             publish(exit, "waiting_device", "no_active_a2dp_device", 0);
             return;
         }
@@ -678,8 +723,8 @@ public final class BtCodec {
         noDevice = false;
         if (why != null) newAttempt(why, dev, cfg, sel, key);
         if (rearmBusy) return;                                          /* its own readbacks are due */
-        long q = num(cfg, "getCodecSpecific1"), r = num(cfg, "getSampleRate");
-        readQ = q; readR = r;
+        long q = readQuality(cfg), r = num(cfg, "getSampleRate");
+        readQ = q; readR = r; topActive = isTop(cfg, q);
         if (awaiting) {
             if (SystemClock.uptimeMillis() - sentAt < 10000) return;   /* its readback is still due */
             awaiting = false; stale++;
@@ -793,7 +838,7 @@ public final class BtCodec {
         Object after = ctxDev == null ? null : codecConfig(ctxDev);
         /* Gone, or another codec by now: that is a new context, not a verdict on this write. */
         if (after == null || ctxKey == null || !ctxKey.startsWith(num(after, "getCodecType") + "|")) { evaluate(exit); return; }
-        readQ = num(after, "getCodecSpecific1"); readR = num(after, "getSampleRate");
+        readQ = readQuality(after); readR = num(after, "getSampleRate");
         if (readQ == sentQ && readR == sentR) { evaluate(exit); if (!exit) plan(false); return; }
         publish(exit, "pending", "readback_mismatch", -1);
         handler.postDelayed(() -> { if (myAttempt == attempt && !awaiting) { evaluate(exit); if (!exit) plan(false); } }, RETRY_MS);
@@ -844,7 +889,7 @@ public final class BtCodec {
         if (after == null || ctxKey == null || !ctxKey.startsWith(num(after, "getCodecType") + "|")) {
             rearmBusy = false; rearmState = "failed:context_changed"; evaluate(exit); plan(false); return;
         }
-        readQ = num(after, "getCodecSpecific1"); readR = num(after, "getSampleRate");
+        readQ = readQuality(after); readR = num(after, "getSampleRate");
         if (stage == 1) {
             rearmState = readR == inter ? "intermediate_applied" : "failed:intermediate_not_kept";
             if (readQ == p.q && readR == p.r) { rearmBusy = false; evaluate(exit); plan(false); return; }   /* nothing moved */
@@ -993,7 +1038,9 @@ public final class BtCodec {
             + "\nfinal_a2dp_rate=not_exposed\nfinal_a2dp_evidence=not_exposed"
             + "\nsame_value_apply=skipped"
             + "\nactivated_during_playback=" + (activatedInPlayback ? 1 : 0)
-            + "\nrearm_state=" + rearmState + "\nrearm_count=" + rearmCount;
+            + "\nrearm_state=" + rearmState + "\nrearm_count=" + rearmCount
+            + "\nlink_drops=" + linkDrops + "\nlink_guard=" + (linkGuard ? "adaptive" : "off")
+            + "\nq_encoding=" + (ldacIndexEnc ? "index" : "aosp");
     }
 
     /* The last 8 outcomes survive a watcher restart (a new max / 96 / 192 choice restarts it), so a

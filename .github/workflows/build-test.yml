@@ -49,7 +49,7 @@ on:
         default: false
         type: boolean
       krizygisk_debug:
-        description: 'KriZygisk only: send the debug ZIP (full logs, fd-trace) to the private chat instead of the release ZIP. Never posted to the group.'
+        description: 'KriZygisk only: build the debug ZIP (full logs, fd-trace) instead of the release ZIP; with krizygisk_group it goes to the Zygisk topic as a debug post (owner''s command only).'
         required: false
         default: false
         type: boolean
@@ -1009,7 +1009,7 @@ jobs:
         run: |
           set -euo pipefail
           variant=release
-          [ "${{ inputs.krizygisk_debug }}" = true ] && [ "${{ inputs.krizygisk_group }}" != true ] && variant=debug
+          [ "${{ inputs.krizygisk_debug }}" = true ] && variant=debug
           if [ "$variant" = debug ]; then ./gradlew --no-daemon zipDebug; else ./gradlew --no-daemon zipRelease; fi
           echo "KZ_VARIANT=$variant" >> "$GITHUB_ENV"
           cd module/build/outputs/release
@@ -1068,6 +1068,7 @@ jobs:
       # a number; otherwise it is found from message 3425 inside the topic (a silent reply that is
       # deleted at once, as for the ASB topics); if both fail nothing is posted. The caption comes
       # from docs/TELEGRAM_RELEASE.txt in KriZygisk and stays within 1024 characters.
+      # With krizygisk_debug the debug ZIP gets its own short debug post (never the release asset).
       # krizygisk_preview sends that same post to the private chat instead, for review: no topic,
       # no pin, and the step fails unless Telegram answers with a private chat.
       - name: Checkout ASB scripts (post helpers)
@@ -1111,12 +1112,20 @@ jobs:
           title, blocks, footer = post.release_blocks(post.items("kz/docs/TELEGRAM_RELEASE.txt"))
           if not any(b for _, b in blocks):
               blocks = [("", ["Новая версия KriZygisk."])]
+          debug = os.environ.get("KZ_VARIANT", "") == "debug"
+          if debug:
+              # The debug ZIP of the same commit: its own short post, never the release asset.
+              title = "🧬 KriZygisk — debug-сборка"
+              blocks = [("🔎 Для диагностики", [
+                  "Тот же код, что и в обычной сборке этого коммита, плюс подробные логи (logcat, fd-trace)",
+                  "Ставьте её, только когда нужно прислать логи в Bugs; на каждый день — обычная сборка",
+                  "Вечный лог ASB соберёт строки KriZygisk вместе со снимками связки с ядром KRILIKD"])]
           title = (title or "🧬 KriZygisk — новый релиз!").replace("KriZygisk", "KriZygisk " + e("KZ_VERSION"), 1)
           # The GitHub release of this version (tag = first word of the version), when it exists;
           # otherwise the repository page. Public API, no token.
           home, home_text = "https://github.com/krilikd-factory/KriZygisk", "GitHub"
           tag = (os.environ.get("KZ_VERSION", "").split() or [""])[0]
-          if tag:
+          if tag and not debug:
               rel = subprocess.run(["curl", "-sS", "--max-time", "20", "-H", "Accept: application/vnd.github+json",
                   "https://api.github.com/repos/krilikd-factory/KriZygisk/releases/tags/" + tag], capture_output=True, text=True)
               try:
