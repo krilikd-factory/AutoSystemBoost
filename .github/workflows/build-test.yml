@@ -48,6 +48,11 @@ on:
         required: false
         default: false
         type: boolean
+      krizygisk_debug:
+        description: 'KriZygisk only: send the debug ZIP (full logs, fd-trace) to the private chat instead of the release ZIP. Never posted to the group.'
+        required: false
+        default: false
+        type: boolean
 
 # Test builds only upload an artifact and never publish a release.
 permissions:
@@ -1002,10 +1007,13 @@ jobs:
           RUSTUP_TOOLCHAIN: nightly
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon zipRelease
+          variant=release
+          [ "${{ inputs.krizygisk_debug }}" = true ] && [ "${{ inputs.krizygisk_group }}" != true ] && variant=debug
+          if [ "$variant" = debug ]; then ./gradlew --no-daemon zipDebug; else ./gradlew --no-daemon zipRelease; fi
+          echo "KZ_VARIANT=$variant" >> "$GITHUB_ENV"
           cd module/build/outputs/release
-          set -- KriZygisk-v*-release.zip
-          [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected exactly one KriZygisk release ZIP"; exit 1; }
+          set -- KriZygisk-v*-"$variant".zip
+          [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected exactly one KriZygisk $variant ZIP"; exit 1; }
           sha256sum -c "$1.sha256"
           echo "KZ_ZIP=$PWD/$1" >> "$GITHUB_ENV"
           echo "KZ_SHA256=$(sha256sum "$1" | cut -d' ' -f1)" >> "$GITHUB_ENV"
@@ -1015,8 +1023,8 @@ jobs:
       - name: Upload KriZygisk artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: KriZygisk-${{ env.KZ_COMMIT }}-release
-          path: kz/module/build/outputs/release/KriZygisk-v*-release.zip*
+          name: KriZygisk-${{ env.KZ_COMMIT }}-${{ env.KZ_VARIANT }}
+          path: kz/module/build/outputs/release/KriZygisk-v*.zip*
           if-no-files-found: error
 
       - name: Send KriZygisk privately
@@ -1034,7 +1042,7 @@ jobs:
               sys.exit("Missing bot token or invalid private chat ID")
           e = lambda k: html.escape(os.environ.get(k, ""))
           text = ("🧩 <b>KriZygisk " + e("KZ_VERSION") + "</b>\n"
-              "Личная тестовая сборка (release)\n\n"
+              "Личная тестовая сборка (" + e("KZ_VARIANT") + ")\n\n"
               "Коммит: <code>" + e("KZ_COMMIT") + "</code>\n"
               "SHA-256: <code>" + e("KZ_SHA256") + "</code>\n\n"
               "⚠️ Один Zygisk одновременно. Safe resetprop выключен по умолчанию.\n"
