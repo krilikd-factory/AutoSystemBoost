@@ -11,6 +11,7 @@
 #   - its TAIL (the last TAIL bytes, whole lines): the recent lines a report needs.
 # A second cut folds the earlier marker's figures into the new one, so nothing is counted
 # twice and nothing is lost. A log under MAX is not touched; the check is one `wc -c`.
+# During an infinite-log capture the removed lines go to the capture folder instead of away.
 #
 # Sourced by service.sh (the half-hour step of the existing five-minute pass) and by
 # apply_profile.sh (once per profile switch). Run directly: asb_log_cap.sh FILE [MAX HEAD TAIL]
@@ -22,7 +23,16 @@ asb_log_cap() {
   case "$_lc_sz" in ''|*[!0-9]*) return 0 ;; esac
   [ "$_lc_sz" -gt "$_lc_max" ] || return 0
   _lc_now="$(date +%Y-%m-%dT%H:%M:%S 2>/dev/null || echo now)"
-  LC_ALL=C awk -v total="$_lc_sz" -v hb="$_lc_head" -v tb="$_lc_tail" -v now="$_lc_now" '
+  # While an infinite-log capture runs, the removed middle is not dropped: it is appended to
+  # the capture folder (on /data, not RAM) as <log>.cut.log, so the capture keeps every line.
+  _lc_spill=""
+  _lc_lock="${ASB_LOG_CAP_CAPTURE_LOCK:-/data/adb/asb/logkit/full_day_webui.lock}"
+  _lc_pid=""; [ -f "$_lc_lock/pid" ] && _lc_pid="$(tr -dc '0-9' < "$_lc_lock/pid" 2>/dev/null)"
+  if [ -n "$_lc_pid" ] && kill -0 "$_lc_pid" 2>/dev/null; then
+    _lc_out="$(head -n 1 "$_lc_lock/output_dir" 2>/dev/null)"
+    case "$_lc_out" in /*) [ -d "$_lc_out" ] && [ -w "$_lc_out" ] && _lc_spill="$_lc_out/${_lc_f##*/}.cut.log" ;; esac
+  fi
+  LC_ALL=C awk -v total="$_lc_sz" -v hb="$_lc_head" -v tb="$_lc_tail" -v now="$_lc_now" -v spill="$_lc_spill" '
     function marker() {
       printf "[%s] asb_log_cap: removed lines=%d bytes=%d deaths=%d (log kept to its first and last lines)\n", now, nl, nb, nd
       done = 1
@@ -39,6 +49,7 @@ asb_log_cap() {
         next
       }
       nl++; nb += len
+      if (spill != "") print >> spill
       if ($0 ~ /governor: pid [0-9]+ had died/) nd++
     }
     END { if (!done) marker() }' "$_lc_f" > "$_lc_f.cap.$$" 2>/dev/null \

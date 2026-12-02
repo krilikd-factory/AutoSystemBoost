@@ -576,7 +576,8 @@ lk_copy_runtime_artifacts() {
     "$MODDIR/runtime/pstats_performance.json" /data/adb/asb/pstats_performance.json \
     "$MODDIR/runtime/pstats_balanced.json" /data/adb/asb/pstats_balanced.json \
     "$MODDIR/runtime/pstats_battery.json" /data/adb/asb/pstats_battery.json \
-    "/dev/.asb/runtime_apply.log" \
+    "/dev/.asb_profile_state/runtime_apply.log" \
+    "/dev/.asb_profile_state/apply_profile.log" \
     "/dev/.asb/thermal_pl_audit" \
     "/dev/.asb/drift_rate" \
     "/dev/.asb/shell_cpu_caps" \
@@ -848,8 +849,12 @@ lk_emit_cap_source_summary() {
 }
 
 lk_emit_drift_summary() {
-  local _src="$LK_OUT_DIR/runtime_apply.log"
-  [ -f "$_src" ] || return 0
+  # V66 test35: the runtime log lives in /dev/.asb_profile_state (the old /dev/.asb path was
+  # never written, so captures had no drift summary). Lines the tmpfs cap removed during the
+  # capture are in runtime_apply.log.cut.log in this folder: both are counted.
+  local _src="$LK_OUT_DIR/runtime_apply.drift_input"
+  cat "$LK_OUT_DIR/runtime_apply.log.cut.log" "$LK_OUT_DIR/runtime_apply.log" > "$_src" 2>/dev/null
+  [ -s "$_src" ] || { rm -f "$_src"; return 0; }
   {
     echo "# drift_summary v1"
     echo "# events_total=$(grep -c 'cap-drift-up' "$_src" 2>/dev/null || echo 0)"
@@ -862,6 +867,7 @@ lk_emit_drift_summary() {
       | awk -F'T' '{print $2}' | awk -F':' '{print $1":"$2}' \
       | sort | uniq -c | sort -rn | head -10
   } > "$LK_OUT_DIR/drift_summary.txt"
+  rm -f "$_src"
 }
 
 lk_finalize() {
