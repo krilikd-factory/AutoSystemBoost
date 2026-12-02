@@ -11907,6 +11907,135 @@ sleep 600
 SVC
 }
 
+t_live_update_classifier_runtime() (
+# V66 test36 live update, classifier: what an update changes decides how it can take effect.
+# Runtime files only -> live; system/bin/asbdiag alone -> live with the terminal copy reported as
+# stale; boot-stage files -> quick userspace restart; anything mounted (system/, the partition
+# dirs the root manager moved to the module root, deferred_overlay, zygisk) -> reboot. The
+# layout link the manager leaves at system/vendor is not content; a mode change of a mounted
+# file is content; a file that cannot be hashed fails closed (reboot), never "no change".
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'chmod -R u+rwX "$T" 2>/dev/null; rm -rf "$T"' EXIT
+fail() { echo "FAIL live update classifier: $*" >&2; exit 1; }
+U="$ROOT/runtime/asb_update_apply.sh"
+mk() {
+  mkdir -p "$1/system/bin" "$1/vendor/etc/audio" "$1/runtime" "$1/zygisk" "$1/webroot"
+  echo a > "$1/vendor/etc/audio/mixer_paths.xml"; echo diag > "$1/system/bin/asbdiag"
+  echo wrap > "$1/system/bin/asb"; echo pfd > "$1/post-fs-data.sh"; echo svc > "$1/service.sh"
+  echo zy > "$1/zygisk/arm64-v8a.so"; echo ui > "$1/webroot/index.html"; echo CPU=1 > "$1/features.conf"
+  printf 'id=AutoSystemBoost\nversion=V1\nversionCode=1\n' > "$1/module.prop"
+}
+for SH in sh bash mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  rm -rf "$T/old" "$T/new"; mk "$T/old"; mk "$T/new"
+  # The old dir after the root manager's install: vendor/ at the root, system/vendor a link.
+  ln -s ../vendor "$T/old/system/vendor"
+  c() { "$SH" "$U" classify "$T/old" "$T/new" | tr '\n' ' '; }
+  case "$(c)" in "class=live reason=runtime_only detail= cli_stale=0 ") ;; *) fail "$SH identical trees: $(c)" ;; esac
+  echo svc2 > "$T/new/service.sh"; echo ui2 > "$T/new/webroot/index.html"; echo r > "$T/new/runtime/x.sh"
+  case "$(c)" in "class=live reason=runtime_only detail= cli_stale=0 ") ;; *) fail "$SH runtime change: $(c)" ;; esac
+  echo diag2 > "$T/new/system/bin/asbdiag"
+  case "$(c)" in *"class=live "*"cli_stale=1 ") ;; *) fail "$SH asbdiag-only change: $(c)" ;; esac
+  # The new staging dir keeps system/vendor as a real dir (handle_partition runs after customize).
+  mkdir -p "$T/new/system/vendor/etc/audio"; mv "$T/new/vendor/etc/audio/mixer_paths.xml" "$T/new/system/vendor/etc/audio/"; rm -rf "$T/new/vendor"
+  case "$(c)" in *"class=live "*) ;; *) fail "$SH partition layout was read as content: $(c)" ;; esac
+  echo pfd2 > "$T/new/post-fs-data.sh"
+  case "$(c)" in "class=soft reason=boot_stage_changed detail=post-fs-data.sh cli_stale=1 ") ;; *) fail "$SH post-fs-data change: $(c)" ;; esac
+  echo pfd > "$T/new/post-fs-data.sh"; echo CPU=0 > "$T/new/features.conf"
+  case "$(c)" in *"class=soft "*"detail=features.conf "*) ;; *) fail "$SH features.conf change: $(c)" ;; esac
+  echo CPU=1 > "$T/new/features.conf"; echo zy2 > "$T/new/zygisk/arm64-v8a.so"
+  case "$(c)" in *"class=reboot reason=zygisk_or_init_changed detail=zygisk/arm64-v8a.so "*) ;; *) fail "$SH zygisk change: $(c)" ;; esac
+  echo zy > "$T/new/zygisk/arm64-v8a.so"; chmod 600 "$T/new/system/vendor/etc/audio/mixer_paths.xml"
+  case "$(c)" in *"class=reboot reason=overlay_changed detail=system/vendor/etc/audio/mixer_paths.xml "*) ;; *) fail "$SH mode change: $(c)" ;; esac
+  chmod --reference="$T/old/vendor/etc/audio/mixer_paths.xml" "$T/new/system/vendor/etc/audio/mixer_paths.xml"; echo b > "$T/new/system/vendor/etc/audio/mixer_paths.xml"
+  case "$(c)" in *"class=reboot reason=overlay_changed"*) ;; *) fail "$SH content change: $(c)" ;; esac
+  echo a > "$T/new/system/vendor/etc/audio/mixer_paths.xml"; mkdir -p "$T/new/deferred_overlay/x"; echo d > "$T/new/deferred_overlay/x/f"
+  case "$(c)" in *"class=reboot reason=overlay_changed detail=deferred_overlay/x/f "*) ;; *) fail "$SH deferred overlay: $(c)" ;; esac
+  rm -rf "$T/new/deferred_overlay"; echo wrap2 > "$T/new/system/bin/asb"
+  case "$(c)" in *"class=reboot"*) ;; *) fail "$SH system/bin/asb wrapper is mounted, not live: $(c)" ;; esac
+  echo wrap > "$T/new/system/bin/asb"
+  case "$(c)" in *"class=live "*) ;; *) fail "$SH back to live: $(c)" ;; esac
+  if [ "$(id -u)" != 0 ]; then
+    chmod 000 "$T/new/system/vendor/etc/audio/mixer_paths.xml"
+    case "$(c)" in *"class=reboot reason=digest_failed"*) ;; *) fail "$SH unreadable file did not fail closed: $(c)" ;; esac
+    chmod --reference="$T/old/vendor/etc/audio/mixer_paths.xml" "$T/new/system/vendor/etc/audio/mixer_paths.xml"
+  fi
+done
+# Bind payloads: one fingerprint, changes with content, "none" without any.
+S="$T/state"; mkdir -p "$S"
+[ "$(ASB_UPD_STATE_DIR="$S" sh "$U" binds-digest)" = none ] || fail 'binds digest without binds'
+mkdir -p "$S/odm_patched/etc"; echo x > "$S/odm_patched/etc/a.xml"; echo '/odm/etc/a.xml' > "$S/odm_bind_manifest.txt"
+b1="$(ASB_UPD_STATE_DIR="$S" sh "$U" binds-digest)"; b2="$(ASB_UPD_STATE_DIR="$S" sh "$U" binds-digest)"
+[ "$b1" = "$b2" ] && [ "$b1" != none ] || fail "binds digest not stable: $b1 / $b2"
+echo y > "$S/odm_patched/etc/a.xml"
+[ "$(ASB_UPD_STATE_DIR="$S" sh "$U" binds-digest)" != "$b1" ] || fail 'binds digest blind to a payload change'
+echo "PASS live update classifier: runtime-only -> live, asbdiag -> live + stale CLI, boot stage -> quick restart, mounted/zygisk/mode/deferred -> reboot, unreadable -> reboot, binds fingerprinted"
+)
+
+t_live_update_prepare_runtime() (
+# V66 test36 live update, install-time decision ("prepare", called at the end of customize.sh):
+# only a runtime-only update over an enabled previous version on a manager with hot install asks
+# for the live path and leaves the request (old settings, migrated keys) in the new dir. No hot
+# install -> quick restart on KernelSU, reboot elsewhere; boot stage -> quick restart only when
+# the RUNNING version has the hook to stop itself; disabled/removed, changed binds or a missing
+# bind fingerprint -> reboot; a first install is recorded as such.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL live update prepare: $*" >&2; exit 1; }
+U="$ROOT/runtime/asb_update_apply.sh"
+S="$T/state"; mkdir -p "$S"; printf 'boot-1\n' > "$T/boot_id"
+mk() {
+  rm -rf "$1"; mkdir -p "$1/system/bin" "$1/config"; echo pfd > "$1/post-fs-data.sh"; echo diag > "$1/system/bin/asbdiag"
+  printf 'id=AutoSystemBoost\nversion=%s\nversionCode=660\n' "$2" > "$1/module.prop"
+  printf 'BG_TRIM_LEVEL=safe\nanim_speed=4\n' > "$1/config/governor.conf"; printf 'smart\n' > "$1/current_profile"
+}
+prep() { # hot manager binds_before
+  ASB_UPD_STATE_DIR="$S" ASB_UPD_BOOT_ID_FILE="$T/boot_id" ASB_UPD_OLD="$T/old" ASB_UPD_NEW="$T/new" \
+  ASB_UPD_HOT="$1" ASB_UPD_MANAGER="$2" ASB_UPD_BINDS_BEFORE="$3" ASB_UPD_USER_KEYS="BG_TRIM_LEVEL anim_speed" sh "$U" prepare
+}
+st() { sed -n "s/^$1=//p" "$S/update_apply.state" | tail -n 1; }
+mk "$T/old" V66-test35; mk "$T/new" V66-test36
+out="$(prep 1 kernelsu none)"
+printf '%s\n' "$out" | grep -qx 'hot=1' || fail "runtime-only + hot install did not ask for live: $out"
+[ "$(st status)" = live_requested ] && [ "$(st decision)" = live ] && [ "$(st from_version)" = V66-test35 ] && [ "$(st to_version)" = V66-test36 ] \
+  || fail "live state: $(tr '\n' ' ' < "$S/update_apply.state")"
+[ "$(st boot_id)" = boot-1 ] || fail 'boot id not recorded'
+cmp -s "$T/old/config/governor.conf" "$T/new/.asb_update/old_governor.conf" || fail 'old settings not kept for the carry-over'
+[ "$(cat "$T/new/.asb_update/old_current_profile")" = smart ] || fail 'old profile not kept'
+[ "$(tr '\n' ' ' < "$T/new/.asb_update/user_keys")" = 'BG_TRIM_LEVEL anim_speed ' ] || fail 'migrated keys not kept'
+grep -qx 'from_version=V66-test35' "$T/new/.asb_update/request" || fail 'request file'
+cmp -s "$T/old/config/governor.conf" <(printf 'BG_TRIM_LEVEL=safe\nanim_speed=4\n') || fail 'prepare touched the running config'
+printf '%s\n' "$out" | grep -q '^ui=- Update: only scripts' || fail "no installer line: $out"
+# Magisk/APatch: no live path; KernelSU without hot install: quick restart.
+mk "$T/new" V66-test36; out="$(prep 0 magisk none)"
+printf '%s\n' "$out" | grep -qx 'hot=0' && [ "$(st status)" = pending_reboot ] && [ "$(st reason)" = no_hot_install ] || fail "magisk: $out / $(st status)"
+[ ! -e "$T/new/.asb_update" ] || fail 'a request was left without hot install'
+out="$(prep 0 kernelsu none)"; [ "$(st status)" = pending_soft ] && [ "$(st reason)" = no_hot_install ] || fail "kernelsu without hot install: $(st status)"
+# Boot stage changed: quick restart offered only when the running version has the hook.
+echo pfd2 > "$T/new/post-fs-data.sh"; out="$(prep 1 kernelsu none)"
+printf '%s\n' "$out" | grep -qx 'hot=0' && [ "$(st status)" = pending_soft ] && [ "$(st soft_ok)" = 0 ] || fail "boot stage, old without hook: $out"
+printf '%s\n' "$out" | grep -q 'cannot stop itself' || fail "installer did not say why: $out"
+cp "$ROOT/emulated-soft-reboot.sh" "$T/old/"; out="$(prep 1 kernelsu none)"
+[ "$(st soft_ok)" = 1 ] && printf '%s\n' "$out" | grep -q 'quick userspace restart' || fail "boot stage with hook: $out"
+out="$(prep 1 apatch none)"; [ "$(st status)" = pending_reboot ] || fail 'apatch boot-stage change is not a reboot'
+# Mounted file changed -> reboot.
+mk "$T/new" V66-test36; mkdir -p "$T/new/system/vendor/etc"; echo x > "$T/new/system/vendor/etc/a.xml"; out="$(prep 1 kernelsu none)"
+printf '%s\n' "$out" | grep -qx 'hot=0' && [ "$(st reason)" = overlay_changed ] && [ "$(st detail)" = system/vendor/etc/a.xml ] || fail "overlay: $out"
+# Binds changed or unknown -> reboot.
+mk "$T/new" V66-test36; out="$(prep 1 kernelsu 123-4)"; [ "$(st reason)" = bind_payload_changed ] || fail "binds changed: $(st reason)"
+out="$(prep 1 kernelsu '')"; [ "$(st reason)" = bind_check_unavailable ] && printf '%s\n' "$out" | grep -qx 'hot=0' || fail "binds unknown: $(st reason)"
+# Disabled or removed previous version -> regular path (keeps the disable flag).
+touch "$T/old/disable"; out="$(prep 1 kernelsu none)"; [ "$(st reason)" = old_disabled ] && printf '%s\n' "$out" | grep -qx 'hot=0' || fail 'disabled'
+rm -f "$T/old/disable"; touch "$T/old/remove"; out="$(prep 1 kernelsu none)"; [ "$(st reason)" = old_marked_for_removal ] || fail 'remove'
+rm -f "$T/old/remove"
+# First install.
+rm -rf "$T/old"; out="$(prep 1 kernelsu none)"
+printf '%s\n' "$out" | grep -qx 'hot=0' && [ "$(st status)" = first_install ] || fail "first install: $out"
+echo "PASS live update prepare: live only for runtime-only updates over an enabled module with hot install; quick restart / reboot otherwise, with the reason; first install unchanged"
+)
+
 t_lifecycle_stop_start_runtime() (
 # V66 test36: asb_lifecycle.sh stops exactly ASB's service stack - the service.sh shell and its
 # forked loops, a resident watcher, the governor (argv0 bin/asb, no argument) and everything
@@ -11964,6 +12093,166 @@ case "$(sh "$L" count)" in "governor=1 service="[1-9]*) ;; *) fail "after start:
 sh "$L" stop >/dev/null || fail 'second stop'
 [ "$(sh "$L" count)" = 'governor=0 service=0 attach=0 resident=0 child=0' ] || fail 'second stop left processes'
 echo "PASS lifecycle: stops service loops, resident, governor and their children (KILL after TERM), never a namesake, another module dir or a WebUI job; start runs one detached service"
+)
+
+t_live_update_hot_runtime() (
+# V66 test36 live update, the hot path ksud runs after swapping the module dir: the previous
+# stack stops, a setting changed in the old dir during the install is carried over through the
+# config writer (and nothing else in governor.conf changes), the new service starts and the
+# state says live_active only once exactly one governor runs. A new version whose governor never
+# comes up is reported live_failed (reboot), and a stop that cannot finish starts nothing.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"
+trap 'MODDIR="$M" ASB_LC_MODDIR="$M" sh "$M/runtime/asb_lifecycle.sh" stop >/dev/null 2>&1; rm -rf "$T"' EXIT
+fail() { echo "FAIL live update hot: $*" >&2; exit 1; }
+CC=""; for c in ${HOST_CC:-} gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo 'SKIP live update hot: no C compiler'; exit 0; }
+M="$T/modules/AutoSystemBoost"; TRASH="$T/trash"; S="$T/state"
+mkdir -p "$S" "$TRASH"; printf 'boot-1\n' > "$T/boot_id"
+_live_update_fixture "$M" "$ROOT"
+bash "$0" --source live_update_governor_stub > "$T/gov.c"; "$CC" -O0 -o "$M/bin/asb" "$T/gov.c" || fail 'stub governor'
+export ASB_GOV_PIDFILE="$T/governor.pid" ASB_LC_ATTACH="$T/asb_dsp_attach" ASB_UPD_STATE_DIR="$S" \
+       ASB_UPD_TRASH_DIR="$TRASH" ASB_UPD_BOOT_ID_FILE="$T/boot_id" ASB_UPD_STAGED="$T/staged" \
+       ASB_UPD_ARBITER_LOCK="$T/arbiter.lock" ASB_UPD_VERIFY_S=8 ASB_UPD_LATE_VERIFY_S=3
+waitgov() { i=0; while [ ! -s "$ASB_GOV_PIDFILE" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; }
+st() { sed -n "s/^$1=//p" "$S/update_apply.state" | tail -n 1; }
+# 1) The old version runs.
+( cd "$M" && exec sh "$M/service.sh" ) </dev/null >/dev/null 2>&1 &
+waitgov; OLDGOV="$(cat "$ASB_GOV_PIDFILE")"
+# 2) The installer migrated the old config; during the install the user changed BG_TRIM_LEVEL in
+#    the old dir. ksud then moved the old dir to the trash and the new one into place.
+OLD="$TRASH/AutoSystemBoost.1700000000000000000"; mkdir -p "$OLD/config"
+cp "$M/module.prop" "$OLD/module.prop"; cp "$M/config/governor.conf" "$OLD/config/governor.conf"; cp "$M/current_profile" "$OLD/"
+mkdir -p "$M/.asb_update"
+cp "$OLD/config/governor.conf" "$M/.asb_update/old_governor.conf"; cp "$OLD/current_profile" "$M/.asb_update/old_current_profile"
+printf 'BG_TRIM_LEVEL\nanim_speed\n' > "$M/.asb_update/user_keys"
+printf 'ts=100\nfrom_version=V9-test0\nto_version=V9-test1\n' > "$M/.asb_update/request"
+grep -q '^BG_TRIM_LEVEL=' "$OLD/config/governor.conf" || fail 'fixture config has no BG_TRIM_LEVEL'
+_cur="$(sed -n 's/^BG_TRIM_LEVEL=//p' "$OLD/config/governor.conf" | head -n 1)"
+_want=aggressive; [ "$_cur" = aggressive ] && _want=safe
+sed -i "s/^BG_TRIM_LEVEL=.*/BG_TRIM_LEVEL=$_want/" "$OLD/config/governor.conf"
+sed -i 's/^anim_speed=.*//' "$M/config/governor.conf"; printf 'anim_speed=5\n' >> "$M/config/governor.conf"
+cp "$M/config/governor.conf" "$T/new_conf_before"
+printf 'ts=100\nboot_id=boot-1\nfrom_version=V9-test0\nto_version=V9-test1\ndecision=live\nstatus=live_requested\nreason=runtime_only\ncli_stale=1\n' > "$S/update_apply.state"
+mkdir -p "$T/arbiter.lock"
+out="$(sh "$M/runtime/asb_hot_apply.sh")"
+printf '%s\n' "$out" | grep -q 'V9-test1 is active - no reboot needed' || fail "hot output: $out"
+printf '%s\n' "$out" | grep -q 'terminal command asbdiag' || fail "stale CLI not mentioned: $out"
+[ "$(st status)" = live_active ] || fail "state: $(tr '\n' ' ' < "$S/update_apply.state")"
+[ "$(st apply_boot_id)" = boot-1 ] && [ "$(st gov_expected)" = 1 ] || fail 'apply evidence'
+kill -0 "$OLDGOV" 2>/dev/null && fail 'the old governor survived'
+waitgov
+[ "$(cat "$ASB_GOV_PIDFILE")" != "$OLDGOV" ] || fail 'no new governor'
+case "$(ASB_LC_MODDIR="$M" sh "$M/runtime/asb_lifecycle.sh" count)" in "governor=1 "*) ;; *) fail 'not exactly one governor' ;; esac
+[ ! -e "$M/.asb_update" ] || fail 'request left behind'
+[ ! -d "$T/arbiter.lock" ] || fail 'a stale arbiter lock survived the stop'
+# Settings: exactly the key changed during the install moved over; the rest is the installer's.
+grep -qx "BG_TRIM_LEVEL=$_want" "$M/config/governor.conf" || fail 'in-window change not carried'
+grep -qx 'anim_speed=5' "$M/config/governor.conf" || fail 'a migrated value was overwritten'
+diff <(grep -v '^BG_TRIM_LEVEL=' "$T/new_conf_before") <(grep -v '^BG_TRIM_LEVEL=' "$M/config/governor.conf") >/dev/null || fail 'other lines of governor.conf changed'
+[ "$(st carried_keys)" = 1 ] || fail "carried_keys=$(st carried_keys)"
+grep -qx "BG_TRIM_LEVEL=$_want" "$S/governor.conf.snapshot" || fail 'durable snapshot not updated'
+[ "$(cat "$M/current_profile")" = balanced ] || fail 'profile changed without a change in the old dir'
+view="$(sh "$M/runtime/asb_update_apply.sh" status | sed -n 's/^view=//p')"; [ "$view" = live_active ] || fail "view $view"
+sh "$M/runtime/asb_update_apply.sh" status --line | grep -q 'applied live, no restart' || fail 'asbdiag line'
+# 3) No in-window change: governor.conf is left byte-identical.
+cp "$M/config/governor.conf" "$T/conf_now"; mkdir -p "$M/.asb_update"
+cp "$OLD/config/governor.conf" "$M/.asb_update/old_governor.conf"; cp "$OLD/current_profile" "$M/.asb_update/old_current_profile"
+printf 'BG_TRIM_LEVEL\n' > "$M/.asb_update/user_keys"; printf 'ts=200\nfrom_version=V9-test1\nto_version=V9-test1\n' > "$M/.asb_update/request"
+sh "$M/runtime/asb_hot_apply.sh" >/dev/null
+cmp -s "$T/conf_now" "$M/config/governor.conf" || fail 'a live apply without in-window changes rewrote governor.conf'
+[ "$(st status)" = live_active ] || fail "second apply: $(st status)"
+# 4) The new version's governor never starts: live_failed (reboot), checked again later.
+touch "$M/no_governor"; mkdir -p "$M/.asb_update"; printf 'ts=300\nfrom_version=V9-test1\nto_version=V9-test2\n' > "$M/.asb_update/request"
+out="$(ASB_UPD_VERIFY_S=2 sh "$M/runtime/asb_hot_apply.sh")"
+printf '%s\n' "$out" | grep -q 'governor is not up yet' || fail "slow governor output: $out"
+i=0; while [ "$(st status)" = live_applying ] && [ "$i" -lt 80 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(st status)" = live_failed ] && [ "$(st fail_reason)" = governor_not_started ] || fail "no governor: $(st status) $(st fail_reason)"
+sh "$M/runtime/asb_update_apply.sh" status | grep -qx 'view=live_failed' || fail 'failed view'
+case "$(ASB_LC_MODDIR="$M" sh "$M/runtime/asb_lifecycle.sh" count)" in "governor=0 "*) ;; *) fail 'a governor appeared' ;; esac
+# 5) A stop that cannot finish starts nothing and says reboot.
+rm -f "$M/no_governor"; ASB_LC_MODDIR="$M" sh "$M/runtime/asb_lifecycle.sh" stop >/dev/null
+printf '#!/bin/sh\ncase "$1" in stop) echo stop=incomplete; echo left=123:service; exit 1 ;; count) echo governor=0 service=0 ;; start) echo started_pid=1; touch "%s/started" ;; esac\n' "$T" > "$T/lc_stub.sh"
+mkdir -p "$M/.asb_update"; printf 'ts=400\nfrom_version=V9-test2\nto_version=V9-test3\n' > "$M/.asb_update/request"
+out="$(ASB_UPD_LIFECYCLE="$T/lc_stub.sh" sh "$M/runtime/asb_hot_apply.sh")"
+printf '%s\n' "$out" | grep -q 'did not stop completely' || fail "incomplete stop output: $out"
+[ ! -e "$T/started" ] || fail 'a new service was started after an incomplete stop'
+[ "$(st status)" = live_failed ] && [ "$(st fail_reason)" = stop_incomplete ] || fail "incomplete stop state: $(st status)"
+# 6) No request (a manager that ran the script without our installer's decision): nothing happens.
+rm -rf "$M/.asb_update"; out="$(sh "$M/runtime/asb_hot_apply.sh")"
+printf '%s\n' "$out" | grep -q 'no live-update request' || fail "no-request output: $out"
+echo "PASS live update hot: old stack stopped, in-window setting carried (only that key), one new governor, live_active; no governor -> live_failed; incomplete stop -> nothing started"
+)
+
+t_live_update_status_runtime() (
+# V66 test36: "status" folds the state into one view. After a reboot (new boot id) a pending
+# update reads applied_reboot; a quick restart applies a soft one but not a reboot-class one;
+# pending_soft needs the running hook AND ksud's soft-reboot; a live request the manager turned
+# into a regular update reads pending_reboot; live views end with the boot. soft-restart stops
+# the stack and records the restart.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL live update status: $*" >&2; exit 1; }
+M="$T/modules/AutoSystemBoost"; S="$T/state"; mkdir -p "$S"
+_live_update_fixture "$M" "$ROOT"
+printf 'id=AutoSystemBoost\nversion=V9-test2\nversionCode=9\n' > "$M/module.prop"
+printf '#!/bin/sh\n[ "$1 $2" = "soft-reboot --help" ] && exit 0\n[ "$1" = soft-reboot ] && touch "%s/soft_called"\nexit 2\n' "$T" > "$T/ksud"; chmod +x "$T/ksud"
+export ASB_UPD_STATE_DIR="$S" ASB_UPD_BOOT_ID_FILE="$T/boot_id" ASB_UPD_STAGED="$T/staged" ASB_UPD_KSUD="$T/ksud" \
+       ASB_LC_MODDIR="$M" ASB_GOV_PIDFILE="$T/governor.pid" ASB_LC_ATTACH="$T/attach"
+U="$M/runtime/asb_update_apply.sh"
+now="$(date +%s)"
+w() { printf 'ts=%s\nboot_id=boot-1\nfrom_version=V9-test1\nto_version=V9-test2\n%s\n' "${2:-$now}" "$1" > "$S/update_apply.state"; }
+v() { sh "$U" status | sed -n 's/^view=//p'; }
+echo boot-1 > "$T/boot_id"
+[ "$(sh "$U" status)" = 'view=none' ] || fail 'no state'
+w 'decision=live
+status=live_active'; [ "$(v)" = live_active ] || fail "live_active: $(v)"
+echo boot-2 > "$T/boot_id"; [ "$(v)" = none ] || fail 'a live note survived the reboot'
+echo boot-1 > "$T/boot_id"
+w 'decision=soft
+status=pending_soft
+reason=boot_stage_changed
+detail=post-fs-data.sh
+soft_ok=1'; [ "$(v)" = pending_soft ] || fail "pending_soft: $(v)"
+ASB_UPD_KSUD="$T/nope" sh "$U" status | grep -qx 'view=pending_reboot' || fail 'no ksud soft-reboot must read pending_reboot'
+sh "$U" soft-apply | grep -qx 'requested=1' || fail 'soft-apply'
+i=0; while [ ! -e "$T/soft_called" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+[ -e "$T/soft_called" ] || fail 'ksud soft-reboot not called'
+w 'decision=soft
+status=pending_soft
+reason=boot_stage_changed
+soft_ok=0'; sh "$U" status | grep -qx 'reason=running_version_cannot_quick_restart' || fail 'missing hook reason'
+[ "$(v)" = pending_reboot ] || fail "no hook: $(v)"
+sh "$U" soft-apply >/dev/null 2>&1 && fail 'soft-apply ran for a reboot-class update'
+# The quick-restart hook stops the stack and records the restart.
+w 'decision=soft
+status=pending_soft
+reason=boot_stage_changed
+soft_ok=1' $((now - 5))
+sh "$M/emulated-soft-reboot.sh"
+[ -n "$(sed -n 's/^soft_restart_ts=//p' "$S/update_apply.state")" ] || fail 'hook did not record the restart'
+[ "$(v)" = applied_soft ] || fail "applied_soft: $(v)"
+w 'decision=reboot
+status=pending_reboot
+reason=overlay_changed
+detail=system/vendor/etc/a.xml' $((now - 5)); sh "$M/emulated-soft-reboot.sh"
+[ "$(v)" = reboot_still_needed ] || fail "reboot_still_needed: $(v)"
+sh "$U" status --line | grep -q 'full reboot still needed (overlay_changed: system/vendor/etc/a.xml)' || fail "line: $(sh "$U" status --line)"
+echo boot-2 > "$T/boot_id"; [ "$(v)" = applied_reboot ] || fail "applied_reboot: $(v)"
+printf 'id=AutoSystemBoost\nversion=V9-test1\nversionCode=9\n' > "$M/module.prop"; [ "$(v)" = none ] || fail 'applied_reboot with another version installed'
+printf 'id=AutoSystemBoost\nversion=V9-test2\nversionCode=9\n' > "$M/module.prop"; echo boot-1 > "$T/boot_id"
+w 'decision=live
+status=live_requested'; [ "$(v)" = live_applying ] || fail 'fresh live request'
+mkdir -p "$T/staged"; printf 'version=V9-test2\n' > "$T/staged/module.prop"
+sh "$U" status | grep -qx 'reason=manager_fallback' && [ "$(v)" = pending_reboot ] || fail 'manager fallback'
+rm -rf "$T/staged"; w 'decision=live
+status=live_requested' $((now - 600)); sh "$U" status | grep -qx 'reason=hot_script_not_run' || fail 'hot script never ran'
+w 'decision=live
+status=live_failed
+fail_reason=two_governors'; sh "$U" status | grep -qx 'reason=two_governors' && [ "$(v)" = live_failed ] || fail 'failed reason'
+echo "PASS live update status: live notes end with the boot; pending updates read applied after a reboot or quick restart (reboot-class stays pending); quick restart only with hook and ksud; manager fallback detected"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
