@@ -1813,13 +1813,20 @@ lk_emit_jank_why() {
       if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
       if ($19 ~ /^[0-9]+$/) { lv[k SUBSEP $19] += $4; if ($20 ~ /^[0-9]+$/) mz[$19] = $20 }
     }
+    # Like with like (field log 16729). slow UI / slow draw are counted on the late frames, so
+    # they are compared with the late count. The GPU histogram covers EVERY frame with GPU
+    # timing (gpu_frames), so its counts are scaled to the interval'"'"'s frames first: GPU work
+    # over a frame "explains" the late frames only when that share of all frames, applied to
+    # the frames drawn, is at least 40% of the late count. Dividing the all-frame histogram
+    # by the late count printed GPU>=8ms 100% for every app.
+    function gpu_explains(c, k) { return gn[k] > 0 && c * fr[k] * 100 >= jk[k] * gn[k] * 40 }
     function cause(k,   j) {
       j = jk[k]
       if (j < 30) return "few"
-      if (gn[k] > 0 && g16[k] * 100 >= j * 40) return "gpu"
+      if (gpu_explains(g16[k], k)) return "gpu"
       if (ui[k] * 100 >= j * 40) return "ui"
       if (dr[k] * 100 >= j * 40) return "draw"
-      if (gn[k] > 0 && g8[k] * 100 >= j * 40) return "gpu8"
+      if (gpu_explains(g8[k], k)) return "gpu8"
       if (gn[k] == 0) return "unknown"
       return "other"
     }
@@ -1834,20 +1841,20 @@ lk_emit_jank_why() {
       if (n == 0) exit
       for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) if (jk[ord[j]] > jk[ord[i]]) { t = ord[i]; ord[i] = ord[j]; ord[j] = t }
       print "why frames were late (Android'"'"'s own per-frame times; the app with the most janky frames in each interval, and SystemUI):"
-      printf "  %-36s %-11s %7s %7s | of the late: %7s %9s %9s %8s | %7s %9s  %s\n", "app", "ASB state", "frames", "janky", "slow UI", "slow draw", "GPU>=16ms", "GPU>=8ms", "GPU p90", "frame p90", "GPU ceiling"
+      printf "  %-36s %-11s %7s %7s | of the late: %7s %9s | of all frames: %9s %8s | %7s %9s  %s\n", "app", "ASB state", "frames", "janky", "slow UI", "slow draw", "GPU>=16ms", "GPU>=8ms", "GPU p90", "frame p90", "GPU ceiling"
       shown = 0
       for (i = 1; i <= n && shown < 8; i++) {
         k = ord[i]; if (fr[k] < 120) continue
         split(k, z, SUBSEP)
-        printf "  %-36s %-11s %7d %7s | %20s %9s %9s %8s | %7s %9s  %s\n", z[1], z[2], fr[k], share(jk[k], fr[k]), \
-          share(ui[k], jk[k]), share(dr[k], jk[k]), (gn[k] > 0 ? share(g16[k], jk[k]) : "-"), (gn[k] > 0 ? share(g8[k], jk[k]) : "-"), \
+        printf "  %-36s %-11s %7d %7s | %20s %9s | %24s %8s | %7s %9s  %s\n", z[1], z[2], fr[k], share(jk[k], fr[k]), \
+          share(ui[k], jk[k]), share(dr[k], jk[k]), (gn[k] > 0 ? share(g16[k], gn[k]) : "-"), (gn[k] > 0 ? share(g8[k], gn[k]) : "-"), \
           (gw[k] > 0 ? sprintf("%d ms", gp[k] / gw[k] + 0.5) : "-"), (fw[k] > 0 ? sprintf("%d ms", fp[k] / fw[k] + 0.5) : "-"), level(k)
         shown++
         c = cause(k)
-        if (c == "gpu") v = "the GPU work alone took longer than a 60 Hz frame in most of them: the GPU, or its ceiling in this state, is the limit"
+        if (c == "gpu") v = "GPU work over a 60 Hz frame in enough of all its frames to account for at least 40% of the late ones: the GPU, or its ceiling in this state, is the limit"
         else if (c == "ui") v = "its UI thread was slow: CPU work inside the app"
         else if (c == "draw") v = "its RenderThread was slow issuing draw commands: the CPU side of drawing"
-        else if (c == "gpu8") v = "the GPU fits a 60 Hz frame but not a 120 Hz one in most of them"
+        else if (c == "gpu8") v = "the GPU fits a 60 Hz frame but not a 120 Hz one in enough of all its frames to account for at least 40% of the late ones"
         else if (c == "other") v = "neither the GPU nor the UI thread: the app or the compositor paced these frames, which a clock ceiling does not change"
         else if (c == "unknown") v = "Android kept no GPU times for this app"
         else v = ""
@@ -1866,8 +1873,10 @@ lk_emit_jank_why() {
         }
         if (cn >= 2) printf "  %s, GPU work over a 60 Hz frame by ASB state: %s\n", a, cl
       }
-      print "  slow UI / slow draw / GPU>=16ms are shares of the late frames (a frame can be late for more than one reason);"
-      print "  a GPU ceiling that held the frames back shows as GPU>=16ms rising in the state with the lower ceiling."
+      print "  slow UI / slow draw are shares of the late frames (a frame can be late for more than one reason);"
+      print "  GPU>=16ms / GPU>=8ms are shares of all frames with GPU timing - Android'"'"'s GPU histogram covers every"
+      print "  frame, not only the late ones; a GPU ceiling that held the frames back shows as GPU>=16ms rising"
+      print "  in the state with the lower ceiling."
       print ""
     }' "$_jd" 2>/dev/null
 }

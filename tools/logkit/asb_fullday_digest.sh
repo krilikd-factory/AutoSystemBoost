@@ -1280,13 +1280,16 @@ if [ -f "$_RPT" ]; then
         if ($11 ~ /^[0-9]+$/) { fp[k] += $11 * $4; fw[k] += $4 }
         if ($19 ~ /^[0-9]+$/) { lv[k SUBSEP $19] += $4; if ($20 ~ /^[0-9]+$/) mz[$19] = $20 }
       }
+      # Same rule as lk_emit_jank_why: the GPU histogram counts all frames (gn), the
+      # slow-UI/draw counters only the late ones - scale the GPU share to the frames drawn.
+      function gpu_explains(c, k) { return gn[k] > 0 && c * fr[k] * 100 >= jk[k] * gn[k] * 40 }
       function cause(k,   j) {
         j = jk[k]
         if (j < 30) return "few"
-        if (gn[k] > 0 && g16[k] * 100 >= j * 40) return "gpu"
+        if (gpu_explains(g16[k], k)) return "gpu"
         if (ui[k] * 100 >= j * 40) return "ui"
         if (dr[k] * 100 >= j * 40) return "draw"
-        if (gn[k] > 0 && g8[k] * 100 >= j * 40) return "gpu8"
+        if (gpu_explains(g8[k], k)) return "gpu8"
         if (gn[k] == 0) return "unknown"
         return "other"
       }
