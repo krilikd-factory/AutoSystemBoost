@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300" viewBox="0 0 900 300" role="img" aria-label="KRILIKD Kernel passes Zygote to KriZygisk through the exec gate; KriZygisk serves AutoSystemBoost's Zygisk features; AutoSystemBoost steers the kernel's power features">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#04110d"/>
+      <stop offset="1" stop-color="#07161f"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d2a22"/>
+      <stop offset="1" stop-color="#081a15"/>
+    </linearGradient>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#10b981" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      .t { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; fill: #ecfdf5; }
+      .h { font-size: 19px; font-weight: 800; }
+      .s { font-size: 12.5px; fill: #9fd8c2; }
+      .l { font-size: 12px; font-weight: 700; fill: #6ee7b7; letter-spacing: .5px; }
+      .dash { stroke-dasharray: 6 8; animation: run 1.6s linear infinite; }
+      .dash2 { stroke-dasharray: 6 8; animation: run 1.6s linear infinite reverse; }
+      @keyframes run { to { stroke-dashoffset: -28; } }
+      .pulse { animation: pulse 2.4s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+      .p2 { animation-delay: .8s; } .p3 { animation-delay: 1.6s; }
+      @keyframes pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+    </style>
+  </defs>
+  <rect width="900" height="300" rx="22" fill="url(#bg)"/>
+  <rect x="1" y="1" width="898" height="298" rx="21" fill="none" stroke="#10b981" stroke-opacity=".25"/>
+
+  <!-- cards -->
+  <g>
+    <rect x="30" y="58" width="230" height="110" rx="16" fill="url(#card)" stroke="#34d399" stroke-opacity=".45"/>
+    <circle class="pulse" cx="56" cy="86" r="7" fill="#34d399" filter="url(#glow)"/>
+    <text class="t h" x="72" y="93">KRILIKD Kernel</text>
+    <text class="t s" x="50" y="122">GKI · KernelSU-Next · SUSFS</text>
+    <text class="t s" x="50" y="142">BORE + ADIOS · Re-Kernel</text>
+  </g>
+  <g>
+    <rect x="335" y="58" width="230" height="110" rx="16" fill="url(#card)" stroke="#34d399" stroke-opacity=".45"/>
+    <circle class="pulse p2" cx="361" cy="86" r="7" fill="#34d399" filter="url(#glow)"/>
+    <text class="t h" x="377" y="93">KriZygisk</text>
+    <text class="t s" x="355" y="122">Zygisk API v5 + ZN API v4</text>
+    <text class="t s" x="355" y="142">crash + boot-loop guard</text>
+  </g>
+  <g>
+    <rect x="640" y="58" width="230" height="110" rx="16" fill="url(#card)" stroke="#34d399" stroke-opacity=".45"/>
+    <circle class="pulse p3" cx="666" cy="86" r="7" fill="#34d399" filter="url(#glow)"/>
+    <text class="t h" x="682" y="93">AutoSystemBoost</text>
+    <text class="t s" x="660" y="122">Smart mode · native governor</text>
+    <text class="t s" x="660" y="142">DSP · thermal · diagnostics</text>
+  </g>
+
+  <!-- forward arrows -->
+  <path class="dash" d="M262 113 H331" stroke="#34d399" stroke-width="3" fill="none"/>
+  <path d="M325 106 L334 113 L325 120" fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round"/>
+  <text class="t l" x="268" y="104">exec gate</text>
+  <path class="dash" d="M567 113 H636" stroke="#34d399" stroke-width="3" fill="none"/>
+  <path d="M630 106 L639 113 L630 120" fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round"/>
+  <text class="t l" x="574" y="104">Zygisk</text>
+
+  <!-- return loop -->
+  <path class="dash2" d="M755 170 V222 Q755 236 741 236 H159 Q145 236 145 222 V174" stroke="#2dd4bf" stroke-width="2.5" fill="none" stroke-opacity=".85"/>
+  <path d="M138 181 L145 170 L152 181" fill="none" stroke="#2dd4bf" stroke-width="2.5" stroke-linecap="round"/>
+  <rect x="300" y="224" width="300" height="26" rx="13" fill="#07161f" stroke="#2dd4bf" stroke-opacity=".5"/>
+  <text class="t l" x="450" y="242" text-anchor="middle" style="fill:#5eead4">wakeup blocker · Re-Kernel · SDP 900</text>
+
+  <text class="t" x="450" y="36" text-anchor="middle" style="font-size:13px;fill:#6ee7b7;font-weight:700;letter-spacing:3px">ONE SYSTEM · ОДНА СИСТЕМА</text>
+  <text class="t s" x="450" y="282" text-anchor="middle" style="fill:#7fb5a3">each works alone · каждый работает и отдельно</text>
+</svg>
