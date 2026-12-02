@@ -76,4 +76,12 @@ done
 [ "$_n" -gt 0 ] || { echo "could not stage the $_want library"; exit 1; }
 echo "$_want" > /data/adb/asb/dsp_effect_abi_active 2>/dev/null
 echo "staged the $_want effect ($_n lib(s)) - reboot to apply"
+# V66 test35: no 32-bit copy is staged on a phone the installer found without a 32-bit ABI.
+if [ ! -f "$_s32" ] && [ -f "$MODDIR/abi32_not_installed" ]; then
+  if [ -n "$(getprop ro.product.cpu.abilist32 2>/dev/null | tr -d ' ')" ]; then
+    echo "32-bit copy not staged: left out at install (no 32-bit ABI then) - reinstall ASB to add it"
+  else
+    echo "32-bit copy not staged: this phone has no 32-bit ABI"
+  fi
+fi
 exit 0
