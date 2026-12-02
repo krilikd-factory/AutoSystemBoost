@@ -38,6 +38,15 @@ if [ ! -f "$TMPDIR/functions.sh" ]; then
   unzip -qjo "$ZIPFILE" 'functions.sh' '*/functions.sh' -d $TMPDIR >/dev/null 2>&1
 fi
 [ -n "$NVBASE" ] || NVBASE=/data/adb
+
+# Live update (V66 test36). The bind payloads under /data/adb/asb are bound right now; the
+# installer below may regenerate them. Fingerprint them first, so the end of the install can
+# tell whether this update changed anything that only a reboot re-binds.
+unzip -qjo "$ZIPFILE" 'runtime/asb_update_apply.sh' '*/runtime/asb_update_apply.sh' -d $TMPDIR >/dev/null 2>&1
+ASB_UPD_BINDS_BEFORE=""
+[ -f "$TMPDIR/asb_update_apply.sh" ] && \
+  ASB_UPD_BINDS_BEFORE="$(ASB_UPD_MODDIR="$TMPDIR" ASB_UPD_STATE_DIR="$NVBASE/asb" sh "$TMPDIR/asb_update_apply.sh" binds-digest 2>/dev/null)"
+
 . $TMPDIR/functions.sh
 
 # Installer strings, extracted alongside functions.sh.
@@ -127,3 +136,40 @@ asb_fix_layout() {
   [ -n "$INFO" ] && rm -f "$INFO" 2>/dev/null || true
 }
 asb_fix_layout
+
+# Live update (V66 test36): decide how this update takes effect - see
+# runtime/asb_update_apply.sh. Only an update that changes runtime files alone, on a
+# KernelSU-family manager with hot install, over an enabled previous version, asks ksud to
+# apply it now; ksud then runs runtime/asb_hot_apply.sh, which restarts ASB's own service.
+# Everything else keeps the regular path (reboot, or a quick userspace restart where that is
+# enough), and the WebUI and asbdiag say which and why.
+asb_update_prepare() {
+  _aup="$MODPATH/runtime/asb_update_apply.sh"
+  [ -f "$_aup" ] || return 0
+  [ "$BOOTMODE" = true ] || return 0
+  _aup_hot=0
+  if [ "$KSU" = true ] && [ "$APATCH" != true ] && [ "${KSU_HAS_HOT_INSTALL:-}" = true ]; then
+    _aup_hot=1
+  fi
+  _aup_mgr=magisk
+  [ "$KSU" = true ] && _aup_mgr=kernelsu
+  [ "$APATCH" = true ] && _aup_mgr=apatch
+  ASB_UPD_MODDIR="$MODPATH" ASB_UPD_STATE_DIR="$NVBASE/asb" ASB_UPD_OLD="$NVBASE/modules/$MODID" ASB_UPD_NEW="$MODPATH" \
+    ASB_UPD_HOT="$_aup_hot" ASB_UPD_MANAGER="$_aup_mgr" ASB_UPD_BINDS_BEFORE="$ASB_UPD_BINDS_BEFORE" \
+    ASB_UPD_USER_KEYS="${_user_keys:-}" \
+    sh "$_aup" prepare > "$TMPDIR/asb_update.out" 2>/dev/null
+  _aup_req=0
+  while IFS= read -r _aup_l; do
+    case "$_aup_l" in
+      ui=*) ui_print "${_aup_l#ui=}" ;;
+      hot=1) _aup_req=1 ;;
+    esac
+  done < "$TMPDIR/asb_update.out"
+  rm -f "$TMPDIR/asb_update.out" 2>/dev/null
+  if [ "$_aup_req" = 1 ]; then
+    export MODULE_HOT_INSTALL_REQUEST=true
+    export MODULE_HOT_RUN_SCRIPT=runtime/asb_hot_apply.sh
+  fi
+  return 0
+}
+asb_update_prepare
