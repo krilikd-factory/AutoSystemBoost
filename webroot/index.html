@@ -28082,9 +28082,6 @@ function asbStartupWarmCaches() {
      * (the page is not held), and the last verdict is painted at once from this viewer's
      * cache until the fresh one arrives. */
     asbStartupLater(zygiskHeaderRefresh, 150, 0);
-    /* Live update status (V66 test36): one small read; the note stays hidden when there is
-     * nothing to report. */
-    asbStartupLater(asbUpdRefresh, 200, 0);
   };
   const probe = window._asbBootIntroProbe;
   if (probe && typeof probe.then === 'function') probe.then(warm, function () { warm(false); });
@@ -30470,6 +30467,10 @@ setTimeout(asbHomeReveal, 1600);
       }
     } catch (e) {}
     asbHomeReveal();
+    /* Live update status (V66 test36): one small read once the strings are loaded, also on the
+     * first opening after a reboot (the boot intro skips the cache warm-up); the note stays
+     * hidden when there is nothing to report. */
+    try { asbStartupLater(asbUpdRefresh, 400, 0); } catch (e) {}
   }
   I18N_READY.then(boot);
   document.addEventListener('DOMContentLoaded', function () {
