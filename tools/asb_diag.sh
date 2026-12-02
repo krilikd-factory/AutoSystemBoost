@@ -20,6 +20,18 @@
 # /sdcard/ASB/logs/asb_diag_report.txt. WebUI sets ASB_DIAG_NO_SIDE_COPIES=1 because its
 # bounded wrapper already writes the timestamped report; no Download or /sdcard-root copy.
 
+# Live update (V66 test36): /system/bin/asbdiag is the copy mounted at boot. After an update
+# applied without a reboot it would run the previous version's checks against the new module,
+# so it hands over to the module's own copy whenever the two differ. The WebUI always runs the
+# module's copy; the variable stops any second hand-over.
+if [ "${ASB_DIAG_FORWARDED:-0}" != 1 ] && [ "$0" = /system/bin/asbdiag ] \
+   && [ -f /data/adb/modules/AutoSystemBoost/system/bin/asbdiag ] \
+   && ! cmp -s /system/bin/asbdiag /data/adb/modules/AutoSystemBoost/system/bin/asbdiag 2>/dev/null; then
+  ASB_DIAG_FORWARDED=1
+  export ASB_DIAG_FORWARDED
+  exec sh /data/adb/modules/AutoSystemBoost/system/bin/asbdiag "$@"
+fi
+
 # Read settings the way the module does.
 # Without this the report showed "Failure calling service settings" for every value on a
 # device where the module itself was already working through the content provider -
@@ -3637,6 +3649,13 @@ if [ -r "$_install_state" ]; then
   NOTE "last install: config=$(_rget config_mode "$_install_state") source=$(_rget config_source "$_install_state") keys=$(_rget config_keys "$_install_state") module=$(_rget module_version "$_install_state") profiles=$(_rget named_profiles "$_install_state") learning=$(_rget smart_learning "$_install_state") snapshot=$(_rget snapshot_state "$_install_state")"
 else
   NOTE "last install: no migration record (older installation or first boot not completed)"
+fi
+# How the last update took effect (V66 test36, runtime/asb_update_apply.sh): live without a
+# restart, waiting for a quick userspace restart or a reboot, applied by one, or failed - and why.
+if [ -f "$MODDIR/runtime/asb_update_apply.sh" ]; then
+  NOTE "last update: $(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_update_apply.sh" status --line 2>/dev/null | head -n 1)"
+else
+  NOTE "last update: no update-apply helper in this build"
 fi
 
 SEC "5a4. SUSPEND  (is the phone actually sleeping?)"
