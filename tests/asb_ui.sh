@@ -12050,7 +12050,12 @@ printf '%s\n' "$out" | sed -n '/^--- x3/,/^--- detail/p' | grep -x 'com.anthropi
 printf '%s\n' "$out" | sed -n '/^--- x3/,/^--- detail/p' | grep '^com.android.systemui|1110|110|105|0|0|110|5:1090,6:2,20:20|1:1090,2:20$' >/dev/null || f "SystemUI's histograms are not kept: $out"
 why="$(printf '%s\n' "$out" | sed -n '/^--- why/,/^--- end/p')"
 printf '%s\n' "$why" | grep '^why frames were late' >/dev/null || f "no summary: $why"
-printf '%s\n' "$why" | grep -E '^  com.anthropic.claude +LIGHT_IDLE +2000 +48% \| +0% +1% +32% +32% \| +16 ms +34 ms  17 \(160 MHz\)$' >/dev/null || f "summary row: $why"
+# Field log 16729: the GPU columns divided the all-frame GPU histogram by the late frames and
+# printed GPU>=8ms 100% for every app. They are shares of the frames with GPU timing (300 of
+# 1600 here, not 300 of the 950 late ones), under their own "of all frames" label.
+printf '%s\n' "$why" | grep -E '^  com.anthropic.claude +LIGHT_IDLE +2000 +48% \| +0% +1% \| +19% +19% \| +16 ms +34 ms  17 \(160 MHz\)$' >/dev/null || f "summary row: $why"
+printf '%s\n' "$why" | grep -E '^  app .*\| of the late: +slow UI +slow draw \| of all frames: +GPU>=16ms +GPU>=8ms \|' >/dev/null || f "column labels: $why"
+printf '%s\n' "$why" | grep -F 'GPU>=16ms / GPU>=8ms are shares of all frames with GPU timing' >/dev/null || f "legend: $why"
 printf '%s\n' "$why" | grep 'com.anthropic.claude in LIGHT_IDLE: neither the GPU nor the UI thread' >/dev/null || f "pacing verdict: $why"
 printf '%s\n' "$why" | grep 'com.android.systemui in LIGHT_IDLE: its UI thread was slow' >/dev/null || f "SystemUI verdict: $why"
 printf '%s\n' "$out" | grep 'x kept over screen off' >/dev/null && f "the per-package histograms survived a screen-off stretch"
@@ -12065,6 +12070,17 @@ LK_OUT_DIR="$T/old" ASB_LK_CPUFREQ_ROOT="$T/cpufreq" ASB_LK_STATE_FILE="$T/st" s
   : > "$LK_OUT_DIR/jank_trace.tsv"
   for n in 1 2; do ASB_LK_GFXSTATS_DUMP="$1/g$n" lk_capture_jank_row active 1; done' "$C" "$T" 2>/dev/null
 [ -e "$T/old/jank_detail.tsv" ] && f "a capture started by an older recorder grew a detail file"
+# Like with like in cause(): GPU timing for 200 of 1000 frames, 30 of them over 16 ms (15%),
+# 100 late frames. Scaled to the frames drawn that is ~150 GPU-bound frames, enough for the
+# 100 late ones: "gpu" - in the report and in the digest. The old rule compared the raw 30
+# with the late count, missed it, and fell through to gpu8 on the 60 frames over 8 ms.
+mkdir -p "$T/lw"
+printf '# h\n1|MODERATE|com.example.game|1000|100|10|10|0|100|5|20|30|4|18|25|200|60|30|9|500\n' > "$T/lw/jank_detail.tsv"
+lw="$(LK_OUT_DIR="$T/lw" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_why' "$C" 2>&1)"
+printf '%s\n' "$lw" | grep -E '^  com.example.game +MODERATE +1000 +10% \| +10% +10% \| +15% +30% \|' >/dev/null || f "GPU shares of all frames: $lw"
+printf '%s\n' "$lw" | grep -F 'com.example.game in MODERATE: GPU work over a 60 Hz frame in enough of all its frames' >/dev/null || f "GPU cause not scaled to the frames drawn: $lw"
+touch "$T/lw/_full_day_report.txt"
+sh "$DG" "$T/lw" 2>/dev/null | grep -q '^jwhy	pkg=com.example.game	.*cause=gpu$' || f "digest cause: $(sh "$DG" "$T/lw" 2>/dev/null | grep '^jwhy')"
 grep -q '^    lk_emit_jank_why$' "$ROOT/tools/logkit/asb_log_full_day.sh" || f "the final report does not print the breakdown"
 [ "$fail" = 0 ] && echo "PASS logkit jank why: per-interval frame and GPU times of the top janky app and SystemUI, causes in the report and the digest, small per-poll file"
 exit "$fail"
