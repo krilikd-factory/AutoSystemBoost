@@ -9568,7 +9568,7 @@ for key in ASB_SEC_AUDIO ASB_SEC_CAMERA ASB_SEC_PERF ASB_SEC_LOCATION ASB_SEC_WI
   grep -q "$key" "$I" || fail "detailed section lost: $key"
 done
 for token in 'ASB_SEC_ZYGISK' 'zygisk/arm64-v8a.so' 'zygisk/armeabi-v7a.so' \
-             'ASB_L_ZY_BOTH' 'ASB_L_ZY_ARM64' 'ASB_L_ZY_ARM32' 'ASB_L_ZY_NONE' 'ASB_L_ZY_CHECK'; do
+             'ASB_L_ZY_BOTH' 'ASB_L_ZY_ARM64' 'ASB_L_ZY_ARM32' 'ASB_L_ZY_NONE' 'ASB_L_ZY_CHECK' 'ASB_L_ZY_ARM64_NO32'; do
   grep -q "$token" "$I" || fail "Zygisk package state missing: $token"
 done
 grep -q 'runtime activation: check WebUI after reboot' "$I" || fail 'runtime verification is not deferred to WebUI'
@@ -9579,7 +9579,8 @@ root=Path(sys.argv[1]); files=sorted(root.glob('*text.sh'))
 assert len(files)==13, len(files)
 menu=(('AUDIO',1),('BT',2),('CAMERA',3),('CPU',4),('VM',5),('NET',6),('WIFI',7),('GPS',8),
       ('KERNEL',9),('LOG',10),('RADIO_IMS',11),('DISPLAY',12),('FPS',13),('SECURITY',14),('BG_TRIM',15))
-zykeys=('ASB_SEC_ZYGISK','ASB_L_ZY_BOTH','ASB_L_ZY_ARM64','ASB_L_ZY_ARM32','ASB_L_ZY_NONE','ASB_L_ZY_CHECK')
+zykeys=('ASB_SEC_ZYGISK','ASB_L_ZY_BOTH','ASB_L_ZY_ARM64','ASB_L_ZY_ARM32','ASB_L_ZY_NONE','ASB_L_ZY_CHECK',
+        'ASB_L_ZY_ARM64_NO32','ASB_L_ABI32_SKIPPED','ASB_L_ABI32_NONE')
 for p in files:
     s=p.read_text(encoding='utf-8')
     assert len(re.findall(r'^ASB_MENU_[A-Z_]+=',s,re.M))==15, p.name+' menu count'
@@ -9590,7 +9591,7 @@ for p in files:
         m=re.search(r'^'+key+r'="([^"]+)"$',s,re.M)
         assert m and m.group(1).strip(), (p.name,key)
     assert 'ASB_L_BAT_NIGHT=' in s, p.name+' night note'
-print('13 locales: stable menu IDs, detailed sections, six Zygisk summary keys')
+print('13 locales: stable menu IDs, detailed sections, Zygisk summary and 32-bit keys')
 PY
 for f in "$ROOT"/common/*text.sh; do bash -n "$f" || fail "locale syntax: ${f##*/}"; done
 # Execute the real summary against all four actual ABI payload states.
@@ -9601,12 +9602,13 @@ sed -n '/^asb_end_banner() {/,/^}/p' "$I" > "$T/summary.sh"
 . "$T/summary.sh"
 ui_print() { printf '%s\n' "$1"; }
 SEPARATOR='---'; INFO=''; NVBASE="$T"; MODID=AutoSystemBoost; ASB_NOTES=''; ASB_NOTES_N=0
-for state in both arm64 arm32 none; do
+for state in both arm64 arm64no32 arm32 none; do
   MODPATH="$T/$state"; mkdir -p "$MODPATH/zygisk" "$MODPATH/config"
   : > "$MODPATH/config/governor.conf"; printf 'version=V65\n' > "$MODPATH/module.prop"
   case "$state" in
     both) printf x > "$MODPATH/zygisk/arm64-v8a.so"; printf x > "$MODPATH/zygisk/armeabi-v7a.so" ;;
     arm64) printf x > "$MODPATH/zygisk/arm64-v8a.so" ;;
+    arm64no32) printf x > "$MODPATH/zygisk/arm64-v8a.so"; printf 'reason=no_32bit_abi\n' > "$MODPATH/abi32_not_installed" ;;
     arm32) printf x > "$MODPATH/zygisk/armeabi-v7a.so" ;;
   esac
   out="$(asb_end_banner)"
@@ -9615,12 +9617,13 @@ for state in both arm64 arm32 none; do
   case "$state" in
     both) printf '%s\n' "$out" | grep 'arm64 + arm32 libraries staged' >/dev/null || fail "$state: wrong payload" ;;
     arm64) printf '%s\n' "$out" | grep 'arm64 library staged; arm32 not present' >/dev/null || fail "$state: wrong payload" ;;
+    arm64no32) printf '%s\n' "$out" | grep 'arm64 library staged; arm32 not installed: this phone has no 32-bit ABI' >/dev/null || fail "$state: wrong payload" ;;
     arm32) printf '%s\n' "$out" | grep 'arm32 library staged; arm64 not present' >/dev/null || fail "$state: wrong payload" ;;
     none) printf '%s\n' "$out" | grep 'native libraries not present in this package' >/dev/null || fail "$state: false payload success" ;;
   esac
   printf '%s\n' "$out" | grep 'PREPARED COMPONENTS' >/dev/null && fail "$state: rejected list printed"
 done
-echo 'PASS installer presentation fix331: detailed sections kept, no duplicate checklist, four honest Zygisk ABI states and 13 locales'
+echo 'PASS installer presentation fix331: detailed sections kept, no duplicate checklist, five honest Zygisk ABI states (incl. no 32-bit ABI) and 13 locales'
 )
 
 t_logkit_recorder_freshness_runtime() (
@@ -11594,6 +11597,112 @@ echo "$$" > "$PIDFILE"; mkdir -p "$WORKER_LOCK"; profile_worker_unlock
 echo 999999 > "$PIDFILE"; profile_worker_unlock
 [ -e "$PIDFILE" ] || fail 'a worker removed a newer worker'"'"'s pid file'
 echo 'PASS profile worker pid identity: a reused PID is never signalled, a real previous worker still is, a finished worker clears only its own pid file'
+)
+
+t_abi32_not_installed_runtime() (
+# V66 test35: a phone with no 32-bit ABI gets no 32-bit Zygisk/DSP files; everything that
+# reports them says why instead of calling them missing, and nothing tries to use them.
+# Executes the real installer functions, the real ABI switch, the real Zygisk report and the
+# real asbdiag block against a fake getprop.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+I="$ROOT/common/install.sh"
+fail() { echo "FAIL abi32 not installed: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+mkdir -p "$T/bin"
+cat > "$T/bin/getprop" <<'GP'
+#!/bin/sh
+case "$1" in
+  ro.product.cpu.abilist) printf '%s\n' "${FAKE_ABILIST-arm64-v8a}" ;;
+  ro.product.cpu.abilist32) printf '%s\n' "${FAKE_ABILIST32-}" ;;
+  ro.zygote) printf '%s\n' "${FAKE_ZYGOTE-zygote64}" ;;
+  *) echo ;;
+esac
+GP
+chmod 0755 "$T/bin/getprop"
+PATH="$T/bin:$PATH"; export PATH
+ASB_ABI32_KEEP="$T/abi32_keep"; export ASB_ABI32_KEEP
+sed -n '/^asb_abi32_absent() {/,/^}/p; /^asb_prune_abi32() {/,/^}/p; /^asb_install_dsp_lib() {/,/^}/p' "$I" > "$T/fn.sh"
+grep -q '^asb_prune_abi32() {' "$T/fn.sh" && grep -q '^asb_install_dsp_lib() {' "$T/fn.sh" || fail 'installer functions not found'
+grep -q '^	asb_prune_abi32$' "$I" || fail 'the installer never calls the prune'
+ui_print() { printf '%s\n' "$1" >> "$T/ui.log"; }
+asb_pick_dsp_abi() { printf 'aidl_v3'; }
+. "$T/fn.sh"
+stage() {
+  MODPATH="$T/m_$1"; rm -rf "$MODPATH"; mkdir -p "$MODPATH/zygisk" "$MODPATH/bin"
+  printf 'z64' > "$MODPATH/zygisk/arm64-v8a.so"; printf 'z32-library' > "$MODPATH/zygisk/armeabi-v7a.so"
+  for v in v2 v3 legacy; do printf "dsp-$v-64" > "$MODPATH/bin/libasbdsp_$v.so"; printf "dsp-$v-32" > "$MODPATH/bin/libasbdsp_${v}_32.so"; done
+  unset ASB_ABI32_ABSENT
+  asb_install_dsp_lib || fail "$1: DSP library not staged"
+  asb_prune_abi32
+}
+# 1. 64-bit only: the 32-bit files go, the 64-bit ones stay, the marker says why.
+FAKE_ABILIST=arm64-v8a FAKE_ABILIST32= FAKE_ZYGOTE=zygote64; export FAKE_ABILIST FAKE_ABILIST32 FAKE_ZYGOTE
+stage only64
+M="$T/m_only64"
+for f in zygisk/armeabi-v7a.so bin/libasbdsp_v2_32.so bin/libasbdsp_v3_32.so bin/libasbdsp_legacy_32.so system/vendor/lib/soundfx/libasbdsp.so; do
+  [ ! -e "$M/$f" ] || fail "64-bit-only phone kept $f"
+done
+[ ! -d "$M/system/vendor/lib" ] || fail 'an empty /vendor/lib overlay directory was left (one more magic-mount point)'
+for f in zygisk/arm64-v8a.so bin/libasbdsp_v2.so bin/libasbdsp_v3.so bin/libasbdsp_legacy.so; do
+  [ -s "$M/$f" ] || fail "64-bit-only phone lost $f"
+done
+cmp -s "$M/bin/libasbdsp_v3.so" "$M/system/vendor/lib64/soundfx/libasbdsp.so" || fail 'the 64-bit DSP copy was not staged'
+grep -qx 'reason=no_32bit_abi' "$M/abi32_not_installed" || fail 'marker reason missing'
+grep -qx 'files=zygisk/armeabi-v7a.so bin/libasbdsp_legacy_32.so bin/libasbdsp_v2_32.so bin/libasbdsp_v3_32.so' "$M/abi32_not_installed" \
+  || fail "marker file list: $(cat "$M/abi32_not_installed")"
+grep -qx 'bytes=42' "$M/abi32_not_installed" || fail "marker byte count: $(cat "$M/abi32_not_installed")"
+grep -q '32-bit libraries not installed: this phone has no 32-bit ABI' "$T/ui.log" || fail 'installer did not say what it left out'
+# 2-4. Anything that is not a certain "no 32-bit ABI" keeps every file and leaves no marker.
+for case_ in 'armeabi-v7a,armeabi zygote64_32' ' zygote64_32' ' zygote32' 'armeabi-v7a zygote64'; do
+  FAKE_ABILIST32="${case_%% *}"; FAKE_ZYGOTE="${case_#* }"; export FAKE_ABILIST32 FAKE_ZYGOTE
+  printf stale > "$T/stale"; stage keep; M="$T/m_keep"
+  [ -s "$M/zygisk/armeabi-v7a.so" ] && [ -s "$M/bin/libasbdsp_v3_32.so" ] || fail "[$case_] 32-bit files removed"
+  cmp -s "$M/bin/libasbdsp_v3_32.so" "$M/system/vendor/lib/soundfx/libasbdsp.so" || fail "[$case_] 32-bit DSP copy not staged"
+  [ ! -e "$M/abi32_not_installed" ] || fail "[$case_] marker written"
+done
+FAKE_ABILIST= FAKE_ABILIST32= FAKE_ZYGOTE=; export FAKE_ABILIST FAKE_ABILIST32 FAKE_ZYGOTE
+stage silent; [ -s "$T/m_silent/zygisk/armeabi-v7a.so" ] || fail 'a getprop that answers nothing removed the 32-bit files'
+FAKE_ABILIST=arm64-v8a; export FAKE_ABILIST; : > "$ASB_ABI32_KEEP"
+stage kept; [ -s "$T/m_kept/zygisk/armeabi-v7a.so" ] || fail 'abi32_keep did not keep the 32-bit files'
+rm -f "$ASB_ABI32_KEEP"
+# A reinstall on a phone WITH a 32-bit ABI clears an old marker.
+M="$T/m_only64"; FAKE_ABILIST32=armeabi-v7a; export FAKE_ABILIST32; unset ASB_ABI32_ABSENT
+MODPATH="$M" asb_prune_abi32; [ ! -e "$M/abi32_not_installed" ] || fail 'stale marker kept'
+printf 'reason=no_32bit_abi\nfiles=zygisk/armeabi-v7a.so\nbytes=11\n' > "$M/abi32_not_installed"
+# 5. The DSP ABI switch never looks for a 32-bit copy that is not there, and says why.
+mkdir -p "$M/config" "$M/runtime"; : > "$M/config/governor.conf"
+FAKE_ABILIST32=; export FAKE_ABILIST32
+out="$(MODDIR="$M" sh "$ROOT/runtime/asb_dsp_abi_apply.sh" aidl_v2)" || fail "ABI switch failed: $out"
+printf '%s\n' "$out" | grep -q 'staged the aidl_v2 effect (1 lib(s))' || fail "ABI switch: $out"
+printf '%s\n' "$out" | grep -q '32-bit copy not staged: this phone has no 32-bit ABI' || fail "ABI switch did not say why: $out"
+cmp -s "$M/bin/libasbdsp_v2.so" "$M/system/vendor/lib64/soundfx/libasbdsp.so" || fail 'ABI switch did not stage the 64-bit library'
+[ ! -e "$M/system/vendor/lib/soundfx/libasbdsp.so" ] || fail 'ABI switch created a 32-bit copy'
+FAKE_ABILIST32=armeabi-v7a; export FAKE_ABILIST32
+out="$(MODDIR="$M" sh "$ROOT/runtime/asb_dsp_abi_apply.sh" aidl_v3)" || fail "ABI switch failed after a 32-bit ABI appeared: $out"
+printf '%s\n' "$out" | grep -q 'reinstall ASB to add it' || fail "a phone that gained a 32-bit ABI is not told to reinstall: $out"
+[ ! -e "$M/system/vendor/lib/soundfx/libasbdsp.so" ] || fail 'a 32-bit copy appeared from nowhere'
+# 6. The Zygisk report: installed_abis stays honest, the new field explains the absence.
+FAKE_ABILIST32=; export FAKE_ABILIST32
+: > "$T/zout"
+( _read() { [ -r "$1" ] && cat "$1" 2>/dev/null; }; _emit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$T/zout"; }
+  MODDIR="$M"; PROC="$T/proc"; DATA="$T/data"; ASB_ZYGISK_DIR="$T/data/asb/zygisk_observer"; ASB_ZYGISK_RUN_DIR="$T/run"
+  mkdir -p "$PROC" "$ASB_ZYGISK_DIR" "$ASB_ZYGISK_RUN_DIR"
+  . "$ROOT/runtime/asb_zygisk_info.sh"; _asb_zygisk_info ) >/dev/null 2>&1 || true
+grep -Fqx "$(printf 'zygisk_observer\tinstalled_abis\tarm64-v8a')" "$T/zout" || fail "installed_abis: $(grep abis "$T/zout")"
+grep -Fqx "$(printf 'zygisk_observer\tabi32\tnot installed: this phone has no 32-bit ABI')" "$T/zout" || fail "abi32: $(grep abi32 "$T/zout")"
+# 7. asbdiag: a note on a 64-bit-only phone, a FAIL that names the reinstall if a 32-bit ABI appears.
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail 'tools/asb_diag.sh and system/bin/asbdiag differ'
+sed -n '/^# V66 test35: on a phone with no 32-bit ABI/,/^fi$/p' "$D" > "$T/diag.sh"
+[ -s "$T/diag.sh" ] || fail 'asbdiag 32-bit block not found'
+run_diag() ( NOTE() { printf 'NOTE %s\n' "$1"; }; V() { printf 'V %s|%s|%s\n' "$1" "$2" "$3"; }; MODDIR="$M"; . "$T/diag.sh" )
+FAKE_ABILIST32=; export FAKE_ABILIST32
+run_diag | grep -q '^NOTE 32-bit library: not installed - this phone has no 32-bit ABI (zygisk/armeabi-v7a.so; 11 bytes saved)$' || fail "asbdiag note: $(run_diag)"
+FAKE_ABILIST32=armeabi-v7a; export FAKE_ABILIST32
+run_diag | grep -q '^V 32-bit libraries for the 32-bit ABI (armeabi-v7a)|installed|left out at install' || fail "asbdiag gained-ABI verdict: $(run_diag)"
+grep -q 'case "$(_asb_zdiag_field abi32)" in installed|unknown|' "$D" || fail 'asbdiag Zygisk section does not print the 32-bit state'
+echo 'PASS abi32 not installed: 64-bit-only phone gets no 32-bit Zygisk/DSP files (marker with files and bytes), every unclear case keeps them, ABI switch/Zygisk report/asbdiag explain it and a gained 32-bit ABI fails closed with a reinstall hint'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

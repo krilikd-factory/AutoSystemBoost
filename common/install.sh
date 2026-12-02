@@ -224,6 +224,8 @@ asb_end_banner() {
   ui_print "  🧩  ${ASB_SEC_ZYGISK:-ZYGISK OBSERVER}"
   if [ "$_zy64" -eq 1 ] && [ "$_zy32" -eq 1 ]; then
     ui_print "      ✓  ${ASB_L_ZY_BOTH:-arm64 + arm32 libraries staged}"
+  elif [ "$_zy64" -eq 1 ] && [ -f "$MODPATH/abi32_not_installed" ]; then
+    ui_print "      ✓  ${ASB_L_ZY_ARM64_NO32:-arm64 library staged; arm32 not installed: this phone has no 32-bit ABI}"
   elif [ "$_zy64" -eq 1 ]; then
     ui_print "      ✓  ${ASB_L_ZY_ARM64:-arm64 library staged; arm32 not present}"
   elif [ "$_zy32" -eq 1 ]; then
@@ -1600,6 +1602,59 @@ ASB_DSP_TYPE="fe3199be-aed0-413f-87bb-11260eb63cf1"
 # initCheck=-19 on every attempt: NO_INIT, the factory refusing to create the effect, because
 # the AIDL-only library exported no AELI symbol for a factory that wanted one.
 #
+# V66 test35: a phone without a 32-bit ABI cannot load a 32-bit library at all - no 32-bit
+# zygote, no 32-bit audio client. On such a phone (8 Elite class) the 32-bit Zygisk library,
+# the 32-bit DSP builds and their /vendor/lib/soundfx copy were 1.16 MB the module installed
+# and never used. They stay in the zip: an 8 Gen 2 with a 32-bit zygote needs them.
+# Decided once, from the live properties, and only when the answer is certain:
+#  - ro.product.cpu.abilist must answer (getprop working), ro.product.cpu.abilist32 must be
+#    empty, and ro.zygote must not name a 32-bit zygote;
+#  - /data/adb/asb/abi32_keep keeps everything (a way back without a rebuild).
+# Anything unclear keeps the 32-bit files, exactly as before.
+asb_abi32_absent() {
+  case "${ASB_ABI32_ABSENT:-}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  ASB_ABI32_ABSENT=0
+  [ -f "${ASB_ABI32_KEEP:-/data/adb/asb/abi32_keep}" ] && return 1
+  command -v getprop >/dev/null 2>&1 || return 1
+  [ -n "$(getprop ro.product.cpu.abilist 2>/dev/null)" ] || return 1
+  [ -z "$(getprop ro.product.cpu.abilist32 2>/dev/null | tr -d ' ')" ] || return 1
+  case "$(getprop ro.zygote 2>/dev/null)" in *32*) return 1 ;; esac
+  ASB_ABI32_ABSENT=1
+  return 0
+}
+
+# Remove what asb_abi32_absent says this phone cannot load, and say so in a marker that
+# asbdiag, the Zygisk report and the DSP ABI switch read, so a missing 32-bit file reads as
+# "not installed: no 32-bit ABI" and never as a broken install.
+asb_prune_abi32() {
+  rm -f "$MODPATH/abi32_not_installed" 2>/dev/null
+  asb_abi32_absent || return 0
+  _a32_files=""
+  _a32_bytes=0
+  for _a32 in "$MODPATH/zygisk/armeabi-v7a.so" "$MODPATH"/bin/libasbdsp*_32.so \
+              "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so"; do
+    [ -f "$_a32" ] || continue
+    _a32_bytes=$((_a32_bytes + $(wc -c < "$_a32" 2>/dev/null || echo 0)))
+    _a32_files="${_a32_files:+$_a32_files }${_a32#"$MODPATH"/}"
+    rm -f "$_a32" 2>/dev/null
+  done
+  rmdir "$MODPATH/system/vendor/lib/soundfx" "$MODPATH/system/vendor/lib" 2>/dev/null || true
+  {
+    echo "reason=no_32bit_abi"
+    echo "abilist=$(getprop ro.product.cpu.abilist 2>/dev/null)"
+    echo "zygote=$(getprop ro.zygote 2>/dev/null)"
+    echo "files=$_a32_files"
+    echo "bytes=$_a32_bytes"
+  } > "$MODPATH/abi32_not_installed" 2>/dev/null
+  chmod 0644 "$MODPATH/abi32_not_installed" 2>/dev/null
+  [ -n "$_a32_files" ] && ui_print "      + ${ASB_L_ABI32_SKIPPED:-32-bit libraries not installed: this phone has no 32-bit ABI} (-$((_a32_bytes / 1024)) KB)"
+  unset _a32 _a32_files _a32_bytes
+  return 0
+}
+
 # VINTF is the authority: the device manifest declares the effect HAL and its format.
 # dsp_effect_abi=aidl|legacy in governor.conf overrides the probe, so a tester can
 # settle the question on a device without waiting for a new build.
@@ -1764,6 +1819,8 @@ asb_install_dsp_lib() {
   ui_print "      + ASB DSP: ${ASB_DSP_ABI} — ${ASB_I_DSP_ABI:-effect selected for this device}"
 
   [ -n "$_dsp_s64" ] || return 1
+  # No /vendor/lib/soundfx copy on a phone that has no 32-bit process to load it.
+  asb_abi32_absent && _dsp_s32=""
   for _dsp_pair in \
     "$_dsp_s64|$MODPATH/system/vendor/lib64/soundfx|/vendor/lib64/soundfx" \
     "$_dsp_s32|$MODPATH/system/vendor/lib/soundfx|/vendor/lib/soundfx"; do
@@ -1919,6 +1976,7 @@ asb_patch_audio_inplace() {
         _dsp_abis=""
         [ -f "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" ] && _dsp_abis="64-bit"
         [ -f "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" ] && _dsp_abis="${_dsp_abis:+$_dsp_abis + }32-bit"
+        asb_abi32_absent && _dsp_abis="${_dsp_abis:-none} (${ASB_L_ABI32_NONE:-32-bit not installed: this phone has no 32-bit ABI})"
         ui_print "        ${ASB_D_DSP_STAGED:-library staged for}: ${_dsp_abis:-none}"
     else
         ui_print "      + ASB DSP: ${ASB_D_DSP_OFF:-library staged, effect off} (dsp_loudness=off)"
@@ -4743,6 +4801,7 @@ EOF
 	  chmod 0755 "$MODPATH/bin/asb"
 	fi
 
+	asb_prune_abi32
 	asb_prune_module
 	find $MODPATH -empty -type d -delete
 
