@@ -71,6 +71,20 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends "${missing[@]}"
 
+      # The same pinned shfmt the packaging workflows use: t_shell_slim_package_runtime runs
+      # tools/asb_slim_shell.py on every shipped script (V66 test35).
+      - name: Install shfmt (pinned)
+        run: |
+          SHFMT_VERSION=v3.15.0
+          SHFMT_SHA256=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
+          mkdir -p "$RUNNER_TEMP/shfmt"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/shfmt/shfmt" \
+            "https://github.com/mvdan/sh/releases/download/${SHFMT_VERSION}/shfmt_${SHFMT_VERSION}_linux_amd64"
+          echo "${SHFMT_SHA256}  $RUNNER_TEMP/shfmt/shfmt" | sha256sum -c -
+          chmod 0755 "$RUNNER_TEMP/shfmt/shfmt"
+          test "$("$RUNNER_TEMP/shfmt/shfmt" --version)" = "$SHFMT_VERSION"
+          echo "ASB_SHFMT=$RUNNER_TEMP/shfmt/shfmt" >> "$GITHUB_ENV"
+
       - name: Run canonical host regression shard
         shell: bash
         run: |
