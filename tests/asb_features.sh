@@ -13998,6 +13998,12 @@ echo "102.37 50" > "$T/proc/uptime"; echo "46890b46-b6e5" > "$T/proc/sys/kernel/
 lk_codec_observe "$(date +%s)"
 [ "$(grep -v '^#' "$T/out2/codec_ledger.tsv" | cut -f2,3 | cut -d' ' -f1,2 | tr '\t\n' ' ;')" = "46890b46 u=69 t=a2dp_output_added;46890b46 u=72 t=followup;" ] \
   || f "field ledger at capture start: $(cat "$T/out2/codec_ledger.tsv")"
+# A capture resumed from the previous build: its newest .codec_ledger_seen pair is the mark.
+rm -rf "$T/out2"; mkdir -p "$T/out2"
+printf '46890b46|%s\n' "$(sed -n 7p "$T/bt.state.ledger")" > "$T/out2/.codec_ledger_seen"
+lk_codec_observe "$(date +%s)"
+[ "$(grep -vc '^#' "$T/out2/codec_ledger.tsv")" = 1 ] && grep -q $'\t46890b46\tu=72 t=followup' "$T/out2/codec_ledger.tsv" \
+  || f "legacy seen file not used as the mark: $(cat "$T/out2/codec_ledger.tsv")"
 LK_OUT_DIR="$T/out"
 printf '%s\n' "$dg" | grep -q $'^stackx\tsnaps=2\tboots=1\tkrilikd=yes\tgate=2\tmode=exec_gate\tkz=-KriZygisk v2.7 code=456\tnoinj=1' || f "digest stackx row: $dg"
 [ "$fail" = 0 ] || exit 1
