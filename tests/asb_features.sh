@@ -7395,6 +7395,46 @@ need "$GOV" 'expected_samples = dur / (TIMER_DEEP_S'
 echo 'PASS V65 efficiency contract'
 )
 
+t_wakelock_bs_fallback_runtime() (
+# Runtime (field log 16729): without debugfs, wakelock_top came from batterystats with the
+# "(N times)" count dropped - asbdiag printed "0x" on every row - and the rows in dump order.
+# The fallback now writes name|ms|times like the debugfs path, longest hold first, with the
+# multicast total kept apart after the kernel sources and its missing count left empty.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="$ROOT/runtime/asb_wakelock_watch.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL wakelock bs fallback: $*" >&2; fail=1; }
+cat > "$T/bs" <<'B'
+All kernel wake locks:
+  Kernel Wake lock rmnet_ctl: 2m 28s 808ms (311 times) realtime
+  Kernel Wake lock PowerManagerService.WakeLocks: 7m 38s 441ms (1204 times) realtime
+  Kernel Wake lock hbp_ws: 41s 228ms (9 times) realtime
+  Kernel Wake lock 1994000.qcom,qup_uart: 1h 2m 4s 217ms (1 time) realtime
+  Kernel Wake lock PowerManagerService.WakeLocks: 1m 0s 1ms (3 times) realtime
+  Total WiFi Multicast wakelock time: 2h 15m 7s 799ms
+B
+{ sed -n '/^_wl_bs_ms() {/,/^}/p' "$SRC"; sed -n '/^asb_wl_snapshot_bs() {/,/^}/p' "$SRC"; } > "$T/fns.sh"
+grep -q '^asb_wl_snapshot_bs() {' "$T/fns.sh" || f "fallback functions not found"
+( _has() { return 0; }; _wl_bs_dump() { cat "$T/bs"; }; D="$T"; STATE="$T/wakelock_top"
+  . "$T/fns.sh"; asb_wl_snapshot_bs ) || f "fallback returned failure"
+exp='1994000.qcom,qup_uart|3724217|1
+PowerManagerService.WakeLocks|458441|1204
+rmnet_ctl|148808|311
+hbp_ws|41228|9
+WiFi-Multicast|8107799|'
+[ "$(cat "$T/wakelock_top" 2>/dev/null)" = "$exp" ] || f "rows: $(cat "$T/wakelock_top" 2>/dev/null)"
+# asbdiag reads the same file: counts are shown, the empty multicast count is not a "0x".
+D2="$ROOT/tools/asb_diag.sh"
+body="$(sed -n '/^if \[ -s \/data\/adb\/asb\/wakelock_top \]; then/,/^fi/p' "$D2" | sed "s#/data/adb/asb/wakelock_top#$T/wakelock_top#g")"
+out="$(P() { printf '%s\n' "$*"; }; NOTE() { :; }; eval "$body")"
+printf '%s\n' "$out" | grep -qF 'PowerManagerService.WakeLocks  ·  458s  ·  1204x' || f "asbdiag row: $out"
+printf '%s\n' "$out" | grep -F 'WiFi-Multicast' | grep -q '0x' && f "multicast printed with a count: $out"
+printf '%s\n' "$out" | grep -qF 'WiFi-Multicast  ·  8107s' || f "multicast row: $out"
+[ "$fail" = 0 ] && echo "PASS wakelock bs fallback: name|ms|times sorted by held time, counts kept, multicast without a fake 0x"
+exit "$fail"
+)
+
 t_wakelock_fitness_runtime() (
 # Runtime: wakelock_fitness=limit denies WAKE_LOCK to fitness apps seen holding one, and
 # protect gives back exactly the mode each had before. Watch companions are never touched,
