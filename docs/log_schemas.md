@@ -428,6 +428,16 @@ Since dev46 the human `gaming` phase requires both `app_hint >= 4` and `app_hint
 
 `fsm_media_trace.tsv` retains its original 15 pipe-delimited columns and appends column 16, `app_hint_inferred`: 0 is package-table provenance, 1 is GPU/heat inference, and `-` is unavailable. This lets a report reader distinguish the native FSM state from the human phase without reinterpreting old column indexes.
 
+`recorder_overhead.env` (full-day recorder) is the recorder's own cost: `wakelock` (its
+`asb_logkit_<pid>` name), `node` (`ok` when `/sys/power/wake_lock` was writable), `held_cs`
+(BOOTTIME centiseconds the recorder held it), `ticks`, `screen_off_ticks`,
+`screen_off_held_cs` and `deferred` (binder-heavy collector runs - `settings` rows, the
+interim report, the hourly snapshot - skipped or left for the next screen-on tick or phase
+change). A screen-off tick holds the lock only around its sysfs/proc rows; `dumpsys power` is
+read once per tick. `_wakelock_report.txt` and the full-day report print it as a
+"recorder overhead" line, with the kernel's `asb_logkit_*` total where `/sys/class/wakeup` is
+readable; the holder rankings still leave the recorder's own lock out.
+
 `sampled_current_distribution.txt` maps each positive raw `battery_trace.txt` discharge-current sample to a concrete ledger interval, then groups the mapped samples by phase. It reports the number of samples, the mean sampled mA, and the **median sampled mA**. The median is intentionally resistant to brief outliers; neither figure is a physical whole-phase current average because suspend and gaps between recorder wake-ups are under-sampled. Charging/zero/invalid samples are excluded, and `current_now` values at or above 100000 are normalized from µA to mA for this derived report.
 
 `jank_trace.tsv` (fix121) - UI smoothness, one row per interval between two consecutive
