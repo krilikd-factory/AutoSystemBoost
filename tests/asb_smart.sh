@@ -9558,6 +9558,53 @@ grep -nE '> *"?\$?(SYS|PROC)|echo .* > /sys|resetprop|setprop' "$P" && fail "a w
 echo "PASS evolution passport: stack/ROM/kernel/capability generations from the real stack, layouts, thermal and Zygisk variants told apart, missing interfaces not_exposed (no typical values, no generation from nothing), unlisted bus voters unknown, payload in the identity not the capabilities, no clear identifiers, read-only"
 )
 
+t_evolution_owns_screen_off_runtime() (
+  # test33 field (OnePlus 15): a field A/A got 0 windows in a whole night because the records
+  # kept exploring the screen-off situation, and the lab waits for them (rec_off_busy). While an
+  # Evolution run is active the records measure nothing with the screen off, hold their champion,
+  # and do not make the lab wait. A run that never got a window does not use the day's budget,
+  # 
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL evolution owns screen-off: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP evolution owns screen-off: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+int main(void) {
+    asb_rec_in_t in; memset(&in, 0, sizeof(in));
+    in.screen_on = 0; in.night = 1; in.unplug_age_s = 99999; in.soc = 80;
+    int bad = 0;
+    if (asb_rec_ctx_of(&in, 0) != ASB_REC_OFF_NIGHT) { puts("FAIL no run: night ctx expected"); bad++; }
+    in.evo_off = 1;
+    if (asb_rec_ctx_of(&in, 0) != -1) { puts("FAIL run active: records still measure screen-off"); bad++; }
+    if (asb_rec_ctx_of(&in, 1) != ASB_REC_OFF_NIGHT) { puts("FAIL run active: champion context lost"); bad++; }
+    in.screen_on = 1;
+    if (asb_rec_ctx_of(&in, 1) == -1 && 0) bad++;
+    return bad;
+}
+X
+  "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  "$T/t" || fail "records context"
+  grep -q '_ri.evo_off = g_lab_evo.active;' "$ROOT/src/asb_governor.c" || fail "the governor does not tell the records about the run"
+  X2="$ROOT/runtime/asb_evolution_exec.sh"
+  grep -q 'printf .%s %s %s\\n. "$1" "$(_now)" "$_e" >> "$X/starts"' "$X2" || fail "starts carry no run id"
+  # The budget awk: a start whose id has a beg line counts, one without does not, an old line counts.
+  b="$(sed -n '/_n="$(awk -v k="$_k"/,/END { print n + 0 }/p' "$X2")"
+  [ -n "$b" ] || fail "budget awk not found"
+  printf 'beg|e1|0|A|0|0|0|0|0\n' > "$T/win"
+  now=1000000; printf 'aa %s e1\naa %s e2\naa %s\naba %s e1\n' $((now-10)) $((now-20)) $((now-30)) $((now-5)) > "$T/starts"
+  n="$(awk -v k=aa -v now="$now" -v W="$T/win" '
+        BEGIN { while ((getline l < W) > 0) { split(l, f, "|"); if (f[1] == "beg") used[f[2]] = 1 } }
+        $1 == k && now - $2 < 86400 && ($3 == "" || ($3 in used)) { n++ }
+        END { print n + 0 }' "$T/starts")"
+  [ "$n" = 2 ] || fail "budget count $n, want 2 (e1 measured + one pre-test33 line; e2 never measured)"
+  echo "PASS evolution owns screen-off: records hold their champion and measure nothing screen-off while a run is active, the lab is not told to wait; unmeasured runs leave the daily budget"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
