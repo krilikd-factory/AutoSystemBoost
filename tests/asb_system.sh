@@ -11862,6 +11862,110 @@ done
 echo 'PASS ten-minute fold: LSPosed sweep and the bg_trim six-hour pass ride every second five-minute tick (same 10-min cadence, same 6 h wall time, same stop on safe/off); nothing runs with the cards off'
 )
 
+_c_live_update_governor_stub() {
+  cat <<'ASB_C_EOF'
+/* Stands in for the native governor in the live-update tests: argv0 is the module's bin/asb
+ * and there is no argument, exactly like the real daemon; a clean TERM removes the pid file. */
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+static const char *pidfile;
+static void on_term(int s) { (void)s; if (pidfile) unlink(pidfile); _exit(0); }
+int main(void) {
+    pidfile = getenv("ASB_GOV_PIDFILE");
+    signal(SIGTERM, on_term);
+    if (pidfile) { FILE *f = fopen(pidfile, "w"); if (f) { fprintf(f, "%d\n", (int)getpid()); fclose(f); } }
+    for (;;) pause();
+    return 0;
+}
+ASB_C_EOF
+}
+
+# Shared fixture for the live-update tests: a module dir whose service.sh starts the shapes a
+# real stack has (forked loops, a resident watcher, the governor through nice), plus the real
+# runtime helpers under test.
+_live_update_fixture() {
+  _lf_mod="$1"; _lf_root="$2"
+  mkdir -p "$_lf_mod/runtime" "$_lf_mod/bin" "$_lf_mod/config"
+  for _lf_f in runtime/asb_lifecycle.sh runtime/asb_update_apply.sh runtime/asb_hot_apply.sh runtime/asb_config_safe.sh emulated-soft-reboot.sh; do
+    if [ -f "$_lf_root/$_lf_f" ]; then cp "$_lf_root/$_lf_f" "$_lf_mod/$_lf_f"; fi
+  done
+  cp "$_lf_root/config/governor.conf.shipped" "$_lf_mod/config/governor.conf"
+  cp "$_lf_root/config/governor.conf.shipped" "$_lf_mod/config/governor.conf.shipped"
+  printf 'id=AutoSystemBoost\nversion=V9-test1\nversionCode=9\n' > "$_lf_mod/module.prop"
+  printf 'balanced\n' > "$_lf_mod/current_profile"
+  printf 'while :; do sleep 1; done\n' > "$_lf_mod/runtime/asb_net_routes.sh"
+  printf 'while :; do sleep 1; done\n' > "$_lf_mod/runtime/asb_media_apply.sh"
+  cat > "$_lf_mod/service.sh" <<'SVC'
+MODDIR="${0%/*}"
+( while :; do sleep 1; done ) &
+( trap '' TERM; while :; do sleep 1; done ) &
+sh "$MODDIR/runtime/asb_net_routes.sh" watch &
+if [ ! -f "$MODDIR/no_governor" ]; then nice -n 10 "$MODDIR/bin/asb" & fi
+sleep 600
+SVC
+}
+
+t_lifecycle_stop_start_runtime() (
+# V66 test36: asb_lifecycle.sh stops exactly ASB's service stack - the service.sh shell and its
+# forked loops, a resident watcher, the governor (argv0 bin/asb, no argument) and everything
+# they started - and nothing else: a grep naming service.sh, a WebUI job running another
+# runtime script, a service.sh of another module dir and the caller survive. A child that
+# ignores TERM is KILLed; a fresh scan must then be empty; the stale governor pid file goes.
+# start runs service.sh detached with the same command-line shape the manager uses.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"
+PIDS=""
+trap 'kill $PIDS 2>/dev/null; MODDIR="$M" ASB_LC_MODDIR="$M" sh "$M/runtime/asb_lifecycle.sh" stop >/dev/null 2>&1; rm -rf "$T"' EXIT
+fail() { echo "FAIL lifecycle: $*" >&2; exit 1; }
+CC=""; for c in ${HOST_CC:-} gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo 'SKIP lifecycle: no C compiler'; exit 0; }
+M="$T/modules/AutoSystemBoost"; O="$T/other/AutoSystemBoost"
+_live_update_fixture "$M" "$ROOT"
+bash "$0" --source live_update_governor_stub > "$T/gov.c"; "$CC" -O0 -o "$M/bin/asb" "$T/gov.c" || fail 'stub governor'
+export ASB_GOV_PIDFILE="$T/governor.pid" ASB_LC_ATTACH="$T/asb_dsp_attach" ASB_LC_MODDIR="$M"
+L="$M/runtime/asb_lifecycle.sh"
+( cd "$M" && exec sh "$M/service.sh" ) </dev/null >/dev/null 2>&1 &
+mkdir -p "$O"; cp "$M/service.sh" "$O/service.sh"; mkdir -p "$O/runtime" "$O/bin"; touch "$O/no_governor"
+cp "$M/runtime/asb_net_routes.sh" "$O/runtime/"
+( cd "$O" && exec sh "$O/service.sh" ) </dev/null >/dev/null 2>&1 & PIDS="$PIDS $!"
+sh "$M/runtime/asb_media_apply.sh" </dev/null >/dev/null 2>&1 & JOB=$!; PIDS="$PIDS $JOB"
+sh -c "while :; do sleep 1; done # $M/service.sh" & NAMER=$!; PIDS="$PIDS $NAMER"
+i=0; while [ ! -s "$ASB_GOV_PIDFILE" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ -s "$ASB_GOV_PIDFILE" ] || fail 'stub governor did not start'
+GOV="$(cat "$ASB_GOV_PIDFILE")"
+sleep 0.5
+cnt="$(sh "$L" count)"
+case "$cnt" in "governor=1 service="[1-9]*" attach=0 resident=1 child="[1-9]*) ;; *) fail "count before stop: $cnt" ;; esac
+sh "$L" list | awk '{print $1}' | grep -qx "$JOB" && fail 'a WebUI-style job was listed'
+sh "$L" list | awk '{print $1}' | grep -qx "$NAMER" && fail 'a process that merely names service.sh was listed'
+out="$(sh "$L" stop)" || fail "stop failed: $out"
+printf '%s\n' "$out" | grep -qx 'stop=ok' || fail "stop: $out"
+printf '%s\n' "$out" | grep -q 'killed=[1-9]' || fail "the TERM-ignoring loop was not KILLed: $out"
+[ "$(sh "$L" count)" = 'governor=0 service=0 attach=0 resident=0 child=0' ] || fail "left after stop: $(sh "$L" list)"
+kill -0 "$GOV" 2>/dev/null && fail 'governor still alive'
+[ ! -e "$ASB_GOV_PIDFILE" ] || fail 'governor pid file left behind'
+for p in $PIDS; do kill -0 "$p" 2>/dev/null || fail "an unrelated process was stopped: $p"; done
+ASB_LC_MODDIR="$O" sh "$L" count | grep -q 'service=[1-9]' || fail 'the other module dir stack was touched'
+# An idle stop is a no-op; a bad module dir is refused.
+[ "$(sh "$L" stop | head -n 1)" = 'stop=ok' ] || fail 'idle stop'
+ASB_LC_MODDIR=/ sh "$L" stop >/dev/null 2>&1 && fail 'stop accepted a bad module dir'
+# A pid file naming a live non-governor process is removed, never acted on.
+sleep 300 & SLP=$!; PIDS="$PIDS $SLP"; echo "$SLP" > "$ASB_GOV_PIDFILE"
+sh "$L" stop >/dev/null; kill -0 "$SLP" 2>/dev/null || fail 'a reused governor pid was signalled'
+[ ! -e "$ASB_GOV_PIDFILE" ] || fail 'a pid file naming another process was kept'
+# start: service.sh under "sh <path>", detached; the governor comes up once.
+out="$(sh "$L" start)"; printf '%s\n' "$out" | grep -q '^started_pid=[0-9]' || fail "start: $out"
+i=0; while [ ! -s "$ASB_GOV_PIDFILE" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+sleep 0.3
+case "$(sh "$L" count)" in "governor=1 service="[1-9]*) ;; *) fail "after start: $(sh "$L" count)" ;; esac
+sh "$L" stop >/dev/null || fail 'second stop'
+[ "$(sh "$L" count)" = 'governor=0 service=0 attach=0 resident=0 child=0' ] || fail 'second stop left processes'
+echo "PASS lifecycle: stops service loops, resident, governor and their children (KILL after TERM), never a namesake, another module dir or a WebUI job; start runs one detached service"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
