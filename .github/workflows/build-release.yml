@@ -622,7 +622,7 @@ jobs:
           config_sha=$(sha256sum "$PKG_REL/config/governor.conf.shipped" | cut -d' ' -f1)
           jq --arg payload "$content_sha" --arg config "$config_sha" '. + {payload_sha256:$payload, shipped_config_sha256:$config}' "$PKG_REL/release-manifest.json" > "$RUNNER_TEMP/asb-manifest.json"
           cp "$RUNNER_TEMP/asb-manifest.json" "$PKG_REL/release-manifest.json"
-          ( cd "$PKG_REL" && zip -rq "../$ZIP_REL" . -x "*.DS_Store" )
+          ( cd "$PKG_REL" && zip -rq -9 -X "../$ZIP_REL" . -x "*.DS_Store" )
           python3 tools/asb_verify_package.py "$PKG_REL" "$ZIP_REL" "$ASB_COMMIT"
           sha256sum "$ZIP_REL" > "$ZIP_REL.sha256"
           cat "$ZIP_REL.sha256" >> "$GITHUB_STEP_SUMMARY"
