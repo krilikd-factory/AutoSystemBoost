@@ -4159,15 +4159,24 @@ html[data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: r
 html[dir="rtl"] .bfx-bar > i { transform-origin: right center; }
 .bfx-actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .bfx-btn { flex: 1 1 auto; min-height: 40px; padding: 9px 14px; border-radius: 12px; font: 700 13px/1.2 var(--sans); cursor: pointer; }
-.screenshot-fix-card select { width:100%; max-width:100%; margin:7px 0 10px; }
-.screenshot-fix-search { width:100%; box-sizing:border-box; margin:12px 0 0; padding:11px 14px; border:1px solid var(--border, rgba(255,255,255,.13)); border-radius:13px; background:rgba(0,0,0,.12); color:inherit; font:inherit; outline:none; }
+.screenshot-fix-card select { width:100%; max-width:100%; margin:0; min-width:0; }
+.screenshot-fix-picker { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px 44px; gap:6px; margin:10px 0 8px; align-items:stretch; }
+.screenshot-fix-card .screenshot-fix-icon { min-width:44px; width:44px; padding:0; font-size:20px; line-height:1; }
+.screenshot-fix-picker .screenshot-fix-search, .screenshot-fix-picker select { min-height:44px; }
+.screenshot-fix-card .bfx-actions { margin-top:0; }
+.screenshot-fix-status { margin:6px 2px 0; font-size:11px; line-height:1.35; opacity:.72; }
+.screenshot-fix-more { margin-top:8px; }
+.screenshot-fix-more .bfx-desc { margin:6px 0; }
+.screenshot-fix-search { width:100%; min-width:0; box-sizing:border-box; margin:0; padding:9px 12px; border:1px solid var(--border, rgba(255,255,255,.13)); border-radius:13px; background:rgba(0,0,0,.12); color:inherit; font:inherit; outline:none; }
 .screenshot-fix-search:focus { border-color:var(--accent, #00d5a5); }
 .screenshot-fix-selected-title { margin:16px 2px 7px; font-size:12px; font-weight:700; opacity:.75; }
-.screenshot-fix-card .screenshot-fix-selected { gap:6px; }
-.screenshot-fix-row { padding:9px 10px; border:1px solid rgba(128,160,150,.18); border-radius:12px; background:rgba(128,160,150,.06); }
+.screenshot-fix-card .screenshot-fix-selected { gap:5px; margin-top:8px; }
+.screenshot-fix-row { padding:3px 4px 3px 10px; border:1px solid rgba(128,160,150,.18); border-radius:12px; background:rgba(128,160,150,.06); }
 .screenshot-fix-no-matches { margin:0 2px 10px; font-size:12px; opacity:.72; }
-.screenshot-fix-empty { padding:11px 12px; border:1px dashed rgba(128,160,150,.24); border-radius:12px; font-size:12px; opacity:.72; }
-.screenshot-fix-card .wl-manual-row { gap:8px; }
+.screenshot-fix-empty { padding:7px 10px; border:1px dashed rgba(128,160,150,.24); border-radius:12px; font-size:12px; opacity:.72; }
+.screenshot-fix-card .wl-manual-row { gap:0 8px; padding:2px 3px 2px 10px; }
+.screenshot-fix-card .bfx-head { gap:9px; }
+.screenshot-fix-card .bfx-btn { min-height:44px; padding:6px 12px; }
 .screenshot-fix-card .wl-manual-name { min-width:0; overflow-wrap:anywhere; }
 .wl-components-app { margin:8px 0; padding:8px; border:1px solid var(--border); border-radius:14px; }
 .wl-components-app-title { padding:4px 4px 8px; font-weight:700; overflow-wrap:anywhere; color:var(--accent); }
@@ -12498,6 +12507,9 @@ const SCREENSHOT_FIX_SCRIPT = MD + '/runtime/asb_screenshot_policy.sh';
 let _screenshotUser = '', _screenshotBusy = false, _screenshotSeq = 0;
 let _screenshotApps = [], _screenshotSelected = new Set(), _screenshotAppCache = null;
 function cfgRenderScreenshotFixCard(list) {
+  /* V66 test38: half the height. Search, app list, add (+) and refresh share one row (the
+   * buttons keep their full names as label/tooltip), description and notes fold under "Details", and the
+   * publication state is said once under the list and the hook note sits in Details. */
   const card = bfxEl('div', 'cfg-row bfx-card screenshot-fix-card'); card.id = 'screenshotFixCard';
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('camera'); head.appendChild(em);
@@ -12505,21 +12517,28 @@ function cfgRenderScreenshotFixCard(list) {
   titles.appendChild(bfxEl('div', 'bfx-title', T('screenshot_fix_title', 'Screenshot fix')));
   const chip = bfxEl('span', 'bfx-chip is-wait', T('screenshot_fix_checking', 'Checking…')); chip.id = 'screenshotFixChip'; chip.setAttribute('aria-live', 'polite'); titles.appendChild(chip);
   head.appendChild(titles); card.appendChild(head);
-  card.appendChild(bfxEl('div', 'bfx-desc', T('screenshot_fix_desc', 'Experimental: allows screenshots in selected apps on Android 15–17, 64-bit processes. Requires ASB Zygisk and an app restart; protected media may remain unavailable.')));
+  const picker = bfxEl('div', 'screenshot-fix-picker');
   const search = bfxEl('input', 'screenshot-fix-search'); search.type = 'search'; search.id = 'screenshotFixSearch';
   search.placeholder = T('screenshot_fix_search', 'Search apps'); search.setAttribute('aria-label', search.placeholder);
-  search.disabled = true; search.oninput = screenshotFixFilterApps; card.appendChild(search);
+  search.disabled = true; search.oninput = screenshotFixFilterApps; picker.appendChild(search);
   const select = bfxEl('select', 'bfx-btn bfx-secondary'); select.id = 'screenshotFixApps'; select.disabled = true;
-  select.setAttribute('aria-label', T('screenshot_fix_choose', 'Choose an app')); card.appendChild(select);
+  select.setAttribute('aria-label', T('screenshot_fix_choose', 'Choose an app')); picker.appendChild(select);
+  const add = bfxEl('button', 'bfx-btn bfx-primary screenshot-fix-icon', '+'); add.type = 'button'; add.id = 'screenshotFixAdd'; add.disabled = true;
+  add.title = T('screenshot_fix_add', 'Enable for app'); add.setAttribute('aria-label', add.title);
+  add.onclick = function () { screenshotFixChange('add', select.value); }; picker.appendChild(add);
+  const refresh = bfxEl('button', 'bfx-btn bfx-secondary screenshot-fix-icon', '↻'); refresh.type = 'button';
+  refresh.title = T('dev_refresh', 'Refresh'); refresh.setAttribute('aria-label', refresh.title);
+  refresh.onclick = function () { _screenshotAppCache = null; screenshotFixLoad(); }; picker.appendChild(refresh);
+  card.appendChild(picker);
   const noMatches = bfxEl('div', 'screenshot-fix-no-matches', T('screenshot_fix_no_matches', 'No matching apps')); noMatches.id = 'screenshotFixNoMatches'; noMatches.hidden = true; card.appendChild(noMatches);
-  const actions = bfxEl('div', 'bfx-actions');
-  const add = bfxEl('button', 'bfx-btn bfx-primary', T('screenshot_fix_add', 'Enable for app')); add.type = 'button'; add.id = 'screenshotFixAdd'; add.disabled = true;
-  add.onclick = function () { screenshotFixChange('add', select.value); }; actions.appendChild(add);
-  const refresh = bfxEl('button', 'bfx-btn bfx-secondary', T('dev_refresh', 'Refresh')); refresh.type = 'button'; refresh.onclick = function () { _screenshotAppCache = null; screenshotFixLoad(); }; actions.appendChild(refresh);
-  card.appendChild(actions);
-  const selectedTitle = bfxEl('div', 'screenshot-fix-selected-title', T('screenshot_fix_selected', 'Selected apps')); card.appendChild(selectedTitle);
-  const selected = bfxEl('div', 'junk-cats screenshot-fix-selected'); selected.id = 'screenshotFixSelected'; card.appendChild(selected);
-  const note = bfxEl('div', 'bfx-note', T('screenshot_fix_restart', 'Restart the chosen app after enabling or removing the fix. Existing windows can keep their previous state.')); card.appendChild(note);
+  const selected = bfxEl('div', 'junk-cats screenshot-fix-selected'); selected.id = 'screenshotFixSelected'; selected.setAttribute('aria-label', T('screenshot_fix_selected', 'Selected apps')); card.appendChild(selected);
+  const status = bfxEl('div', 'screenshot-fix-status'); status.id = 'screenshotFixStatus'; status.hidden = true; card.appendChild(status);
+  const more = bfxEl('details', 'screenshot-fix-more asb-disclosure');
+  more.appendChild(bfxEl('summary', '', T('kernel_more_show', 'Details')));
+  more.appendChild(bfxEl('div', 'bfx-desc', T('screenshot_fix_desc', 'Experimental: allows screenshots in selected apps on Android 15–17, 64-bit processes. Requires ASB Zygisk and an app restart; protected media may remain unavailable.')));
+  more.appendChild(bfxEl('div', 'bfx-note', T('screenshot_fix_restart', 'Restart the chosen app after enabling or removing the fix. Existing windows can keep their previous state.')));
+  const hook = bfxEl('div', 'bfx-note', T('screenshot_fix_runtime_unknown', 'Hook status is unknown; selection alone does not confirm activation. Force-stop and reopen the app before testing.')); hook.id = 'screenshotFixHook'; more.appendChild(hook);
+  card.appendChild(more);
   list.appendChild(card); cfgAfterEnter(function () { if (_el('screenshotFixCard')) screenshotFixLoad(); });
 }
 async function screenshotFixLoad() {
@@ -12546,11 +12565,14 @@ async function screenshotFixLoad() {
   String(parts[1] || '').split('\n').forEach(function (line) {
     const m = /^entry\|(\d{1,3})\|([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)$/.exec(line.trim()); if (!m) return;
     selectedEntries.push(m); if (m[1] === _screenshotUser) _screenshotSelected.add(m[2]);
-    const row = bfxEl('div', 'wl-manual-row screenshot-fix-row'), text = bfxEl('div', 'wl-manual-name', m[2] + ' · u' + m[1] + ' · ' + policyNote + ' · ' + runtimeNote); row.appendChild(text);
+    const row = bfxEl('div', 'wl-manual-row screenshot-fix-row'), text = bfxEl('div', 'wl-manual-name', m[2] + ' · u' + m[1]); row.appendChild(text);
     const remove = bfxEl('button', 'wl-manual-action is-restore', T('screenshot_fix_remove', 'Remove')); remove.type = 'button';
     remove.onclick = function () { screenshotFixChange('remove', m[2], m[1]); }; row.appendChild(remove); selected.appendChild(row);
   });
   if (!selectedEntries.length) selected.appendChild(bfxEl('div', 'screenshot-fix-empty', T('screenshot_fix_empty', 'No apps selected')));
+  const statusEl = _el('screenshotFixStatus');
+  if (statusEl) { statusEl.textContent = selectedEntries.length ? policyNote : ''; statusEl.hidden = !selectedEntries.length; }
+  const hookEl = _el('screenshotFixHook'); if (hookEl) hookEl.textContent = runtimeNote;
   select.textContent = ''; _screenshotApps = [];
   if (!supported) return;
   await asbPaintYield();
