@@ -2546,6 +2546,22 @@ if [ -n "$_btc" ]; then
       NOTE "a high-bitrate codec: if a dual-connection (multipoint) headset drops while its other device is near, try AAC or a lower quality in the headset's settings" ;;
   esac
 fi
+# V66 test35: the final stage of the 192 kHz question. The codec preference reads back from the
+# Bluetooth stack; what the audio side actually runs is elsewhere: the audio HAL's Bluetooth
+# session (logged by the HAL on stream start, where the ROM logs it) and the audioflinger thread
+# that feeds the Bluetooth output. Read-only; no addresses, no package names.
+if [ -n "$_btc" ]; then
+  _bthal="$( (timeout 5 logcat -d -b main -b system 2>/dev/null || logcat -d -b main -b system 2>/dev/null) \
+    | grep -iE 'BTAudio|BluetoothAudio|a2dp_encoding|A2dpSoftware|bluetooth_audio' \
+    | grep -ioE '(sample_?rate(_?hz)?|sampleRateHz)[:= ]+[0-9]{4,6}' | tail -n 3 | tr '\n' ' ')"
+  NOTE "audio HAL Bluetooth session (last stream starts in logcat): ${_bthal:-not logged by this ROM, or no stream start since the log rotated}"
+  _btaf="$(dumpsys media.audio_flinger 2>/dev/null | awk '
+    /^Output thread / { t = $3; sr = ""; out = "" }
+    /Sample rate: *[0-9]+/ && t != "" { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); sr = v }
+    /Output devices?:/ && t != "" { if ($0 ~ /BLUETOOTH_A2DP|BLUETOOTH_BLE|bt_a2dp/) out = 1 }
+    /Standby:/ && t != "" && out == 1 && sr != "" { print t " " sr " Hz"; t = ""; out = "" }' | head -n 3 | tr '\n' ';')"
+  NOTE "audioflinger thread for the Bluetooth output: ${_btaf:-none reported (offload path, or nothing playing)}"
+fi
 if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != auto ] || [ "$(cfg bt_ldac_rate)" != auto ]; } \
    && [ -n "$(cfg bt_ldac_quality)$(cfg bt_ldac_rate)" ]; then
   P "  LDAC/sample-rate helper (bt_ldac_quality=$(cfg bt_ldac_quality) bt_ldac_rate=$(cfg bt_ldac_rate)):"
