@@ -64,12 +64,13 @@ if V == "card":
 else:
     TILES = [("smart", "Smart mode", "learns your day", "l", 300), ("battery", "Battery &amp; sleep", "Doze, wakelocks, night", "l", 520), ("thermal", "Thermal", "cooler under load", "l", 740),
              ("network", "Network", "TCP &amp; Wi-Fi tuning", "r", 300), ("dsp", "Built-in DSP", "loudness, bass, clarity", "r", 520), ("camera", "Camera", "grade &amp; sharpness", "r", 740)]
-TW, TH, TX = 300 * S, 104 * S, 64 * S
+TW, TH, TX = (300 if V == "card" else 344) * S, 104 * S, 64 * S
 tiles, traces = [], []
 for key, title, sub, side, ty in TILES:
     y = ty * S
     x = TX if side == "l" else W - TX - TW
-    tiles.append(f'<div class="tile" style="left:{f(x)}px;top:{f(y)}px"><div class="ring"><svg viewBox="0 0 48 48">{ICONS[key]}</svg></div>'
+    pos = f"left:{f(TX)}px" if side == "l" else f"right:{f(TX)}px"
+    tiles.append(f'<div class="tile" style="{pos};top:{f(y)}px"><div class="ring"><svg viewBox="0 0 48 48">{ICONS[key]}</svg></div>'
                  f'<div class="tt"><b>{title}</b><span>{sub}</span></div></div>')
     # a trace from the tile's inner edge towards the saucer
     yy = y + TH / 2
@@ -114,7 +115,7 @@ html,body{{margin:0;width:{W}px;height:{H}px;overflow:hidden;background:#010805}
 .hl{{color:transparent;background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,0) 40%);-webkit-background-clip:text;background-clip:text;mix-blend-mode:screen}}
 .ufo{{position:absolute;left:{f(ufo_left)}px;top:{f(ufo_top)}px;width:{f(96*K)}px;height:{f(72*K)}px;overflow:visible;filter:drop-shadow(0 {f(18*S)}px {f(30*S)}px rgba(0,0,0,.55))}}
 .phone{{position:absolute;left:{f(ph_x)}px;top:{f(ph_y)}px;width:{f(ph_w)}px;height:{f(ph_h)}px;filter:brightness(1.18) saturate(1.1) drop-shadow(0 0 {f(18*S)}px rgba(0,240,180,.45))}}
-.tile{{position:absolute;width:{f(TW)}px;height:{f(TH)}px;box-sizing:border-box;padding:0 {f(18*S)}px;display:flex;align-items:center;gap:{f(16*S)}px;border-radius:{f(28*S)}px;
+.tile{{position:absolute;width:max-content;min-width:{f(TW)}px;height:{f(TH)}px;box-sizing:border-box;padding:0 {f(26*S)}px 0 {f(18*S)}px;display:flex;align-items:center;gap:{f(16*S)}px;border-radius:{f(28*S)}px;
   backdrop-filter:blur({f(16*S)}px) saturate(165%) brightness(1.06);background:linear-gradient(180deg,rgba(255,255,255,.15),rgba(255,255,255,.04) 60%,rgba(0,240,180,.06));
   box-shadow:inset 0 {f(2*S)}px 0 rgba(255,255,255,.5),inset 0 0 0 {f(1.5*S)}px rgba(255,255,255,.2),0 {f(18*S)}px {f(44*S)}px rgba(0,0,0,.45),0 0 {f(40*S)}px rgba(0,240,180,.10)}}
 .ring{{flex:none;width:{f(68*S)}px;height:{f(68*S)}px;border-radius:50%;display:grid;place-items:center;color:#65efc9;
