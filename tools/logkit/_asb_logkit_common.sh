@@ -46,6 +46,10 @@ lk_have() { command -v "$1" >/dev/null 2>&1; }
 lk_get_prop() { getprop "$1" 2>/dev/null; }
 
 lk_status_json() {
+  # One governor status per recorder tick (asb_log_full_day.sh fills LK_TICK_STATUS_JSON and
+  # sets LK_TICK_STATUS_OK=1 for the tick): the perf, battery, throttle, charge and ledger rows
+  # each spawned their own `asb status` before.
+  if [ "${LK_TICK_STATUS_OK:-0}" = 1 ]; then printf '%s\n' "${LK_TICK_STATUS_JSON:-}"; return 0; fi
   if [ -x "$MODDIR/bin/asb" ]; then
     "$MODDIR/bin/asb" status 2>/dev/null | head -1
     return 0
@@ -996,7 +1000,13 @@ lk_display_votes() {
 lk_capture_display_trace_row() {
   _dph="$1"
   _dscr=0
-  _dwk="$(dumpsys power 2>/dev/null | grep -m1 -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2)"
+  # The recorder reads `dumpsys power` once per tick (LK_TICK_POWER_OK=1, asb_log_full_day.sh);
+  # this row used to read it a second time a few seconds later.
+  if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
+    _dwk="$(printf '%s\n' "${LK_TICK_WAKEFULNESS:-}" | grep -m1 -oE '^[A-Za-z]+')"
+  else
+    _dwk="$(dumpsys power 2>/dev/null | grep -m1 -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2)"
+  fi
   case "$_dwk" in
     Awake) _dscr=1 ;;
   esac
@@ -2369,6 +2379,40 @@ lk_wh_fmt() { awk -v v="${1:-0}" 'BEGIN { printf "%dm %02ds", int(v / 60000), in
 # Parse the raw batterystats into a ranked offenders report. Pure text parsing,
 # no jq/python dependency. The goal: name the top wakelock holders and alarm
 # sources with numbers, so an ASB prop/standby change can target a real culprit.
+# The recorder's own wakelock (asb_logkit_<pid>) is left out of every ranking above - it is the
+# measurement, not a culprit - but it is not free, and leaving it out silently hid its cost:
+# field log 16729's asbdiag listed asb_logkit_16729 at 3 m 28 s among the top kernel holders
+# while the capture's reports never mentioned it. One line says what it cost: the time the
+# recorder held it (its own accounting, recorder_overhead.env, BOOTTIME) and the ticks, plus
+# the kernel's total for asb_logkit_* sources where /sys/class/wakeup is readable.
+lk_recorder_overhead_line() {
+  _ro_f="$LK_OUT_DIR/recorder_overhead.env"
+  _ro_k="$(awk 'FNR == 1 { d = FILENAME
+        if (sub(/\/name$/, "", d)) nm[d] = $0
+        else if (sub(/\/total_time_ms$/, "", d)) tt[d] = $0 + 0 }
+      END { for (d in nm) if ((d in tt) && nm[d] ~ /^asb_logkit/) { s += tt[d]; n++ }
+            if (n) printf "%d", s }' "${LK_WAKEUP_CLASS:-/sys/class/wakeup}"/wakeup*/name "${LK_WAKEUP_CLASS:-/sys/class/wakeup}"/wakeup*/total_time_ms 2>/dev/null)"
+  if [ ! -s "$_ro_f" ] && [ -z "$_ro_k" ]; then
+    echo "recorder overhead: not measured (no recorder_overhead.env and no readable /sys/class/wakeup)"
+    return 0
+  fi
+  _ro_in="$_ro_f"; [ -s "$_ro_f" ] || _ro_in=/dev/null
+  awk -F= -v k="$_ro_k" '
+    function dur(cs,   s) { s = int(cs / 100); return (s >= 60) ? sprintf("%d min %02d s", s / 60, s % 60) : sprintf("%d.%d s", s, int(cs % 100 / 10)) }
+    { v[$1] = $2 }
+    END {
+      if (v["ticks"] != "" && v["node"] == "absent")
+        printf "recorder overhead: no wakelock taken (/sys/power/wake_lock not writable) over %d ticks\n", v["ticks"] + 0
+      else if (v["ticks"] != "") {
+        printf "recorder overhead: own wakelock %s held %s over %d ticks", (v["wakelock"] != "" ? v["wakelock"] : "asb_logkit"), dur(v["held_cs"] + 0), v["ticks"] + 0
+        printf " (screen off: %d ticks, %s held - only around the sysfs/proc reads; %d binder-heavy collector runs (dumpsys, settings) skipped or left for screen-on / a phase change)", v["screen_off_ticks"] + 0, dur(v["screen_off_held_cs"] + 0), v["deferred"] + 0
+        print ""
+      }
+      if (k != "") printf "recorder overhead: kernel wakeup source asb_logkit_* total %s this boot (/sys/class/wakeup)\n", dur(k / 10)
+      print "  (the recorder'"'"'s own lock is listed here and left out of the holder rankings)"
+    }' "$_ro_in" 2>/dev/null
+}
+
 lk_wakelock_emit_report() {
   _raw="$1"
   [ -r "$_raw" ] || return 0
@@ -2382,6 +2426,7 @@ lk_wakelock_emit_report() {
     echo "Source: lk_dumpsys batterystats (works without kernel debugfs)."
     echo "This names the apps/components that kept the device awake during the"
     echo "capture window, so ASB standby tuning can target a real offender."
+    lk_recorder_overhead_line
     echo ""
 
     # By app, by held time. The tag ranking below counts how often a name appears, and
@@ -2638,7 +2683,13 @@ lk_wakelock_live_row() {
   fi
   # app partial wakelocks currently held (power manager)
   _plock=""
-  if lk_have dumpsys; then
+  if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
+    # This tick's `dumpsys power`, already read by the recorder (one per tick, not three).
+    _plock=$(printf '%s\n' "${LK_TICK_WAKELOCKS:-}" \
+             | grep -iE "PARTIAL_WAKE_LOCK|FULL_WAKE_LOCK" \
+             | grep -iv "$LK_WAKELOCK_NAME" | head -3 \
+             | sed 's/^[[:space:]]*//' | tr '\n' ';')
+  elif lk_have dumpsys; then
     _plock=$(lk_dumpsys power 2>/dev/null | sed -n '/Wake Locks:/,/^$/p' \
              | grep -iE "PARTIAL_WAKE_LOCK|FULL_WAKE_LOCK" \
              | grep -iv "$LK_WAKELOCK_NAME" | head -3 \
@@ -3681,11 +3732,21 @@ lk_asb_feature_row() {
   # separate command ("Permission denied"), and not one data row was ever written -
   # asb_features.txt held only its header, and the ASB COST block, which requires more
   # than one line in that file, never appeared in any report.
+  #
+  # The DSP column costs a `dumpsys media.audio_flinger` when the DSP is on. On a screen-off
+  # tick with nothing playing (LK_TICK_OFF=1, asb_log_full_day.sh) the last reading stands:
+  # nothing can attach or detach an effect then, and the recorder should not pay a binder dump
+  # for it while the phone is trying to sleep.
+  if [ "${LK_TICK_OFF:-0}" = 1 ] && [ "${LK_AUDIO_PLAY:-0}" != 1 ] && [ -n "${LK_DSP_LIVE_LAST:-}" ]; then
+    _fdsp="$LK_DSP_LIVE_LAST"
+  else
+    _fdsp="$(lk_dsp_live_state)"; LK_DSP_LIVE_LAST="$_fdsp"
+  fi
   printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
     "$_fe" "$_fd" \
     "$(_fst camera_hold)" \
     "$(cat /dev/.asb/lpm_mode 2>/dev/null | tr '|' ',')" \
-    "$(lk_dsp_live_state)" \
+    "$_fdsp" \
     "$(getprop persist.asb.dsp.gain_mb 2>/dev/null)" \
     "$_fabi" \
     "$(_fst smart_thermal_veto)" \
