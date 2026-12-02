@@ -357,6 +357,21 @@ _asb_zygisk_info() {
     [ -f "$_zi_zmod/arm64-v8a.so" ] && _zi_abis=arm64-v8a
     if [ -f "$_zi_zmod/armeabi-v7a.so" ]; then _zi_abis="${_zi_abis:+$_zi_abis,}armeabi-v7a"; fi
   fi
+  # V66 test35: the installer leaves the 32-bit library out on a phone with no 32-bit ABI and
+  # leaves a marker saying so. Nothing on such a phone could load it; if the phone reports a
+  # 32-bit ABI after all, the answer is a reinstall, and nothing tries the missing file.
+  _zi_abi32=installed
+  if [ ! -f "$_zi_zmod/armeabi-v7a.so" ]; then
+    if [ -f "$MODDIR/abi32_not_installed" ]; then
+      if [ -n "$(getprop ro.product.cpu.abilist32 2>/dev/null | tr -d ' ')" ]; then
+        _zi_abi32='not installed, but this phone now reports a 32-bit ABI: reinstall ASB'
+      else
+        _zi_abi32='not installed: this phone has no 32-bit ABI'
+      fi
+    else
+      _zi_abi32='not present'
+    fi
+  fi
 
   _emit zygisk_observer enabled "$_zi_enabled"
   _emit zygisk_observer mode observer
@@ -372,6 +387,7 @@ _asb_zygisk_info() {
   _emit zygisk_observer auto_package_basis 'user-installed apps only; top-app start history first, then package name; at most 64; observation only'
   _emit zygisk_observer framework_status 'not runtime-discoverable from process events alone'
   _emit zygisk_observer installed_abis "$_zi_abis"
+  _emit zygisk_observer abi32 "$_zi_abi32"
   _emit zygisk_observer enabled_packages "$_zi_packages"
   printf 'D\tzygisk_observer\tenabled_package_list\t%s\n' "$(printf '%s' "${_zi_package_list:-none}" | tr -cd 'A-Za-z0-9._,')"
   _emit zygisk_observer loaded_processes "$_zi_loaded"

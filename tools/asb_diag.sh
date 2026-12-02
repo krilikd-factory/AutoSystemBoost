@@ -2312,6 +2312,18 @@ if [ "$(gp persist.asb.dsp.enable)" = "1" ]; then
 fi
 _sfx64="$(ls -l /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null | awk '{print $5}')"
 NOTE "installed library: ${_sfx64:-<absent>} bytes 64-bit  ·  ABI $(cat /data/adb/modules/AutoSystemBoost/dsp_abi_installed 2>/dev/null)"
+# V66 test35: on a phone with no 32-bit ABI the installer leaves the 32-bit libraries out
+# (marker abi32_not_installed). Say so, so the missing /vendor/lib copy does not read as a
+# broken install - and if the phone reports a 32-bit ABI after all, nothing loads a 32-bit
+# copy: name the reinstall that adds it.
+if [ -f "$MODDIR/abi32_not_installed" ]; then
+  _a32_now="$(getprop ro.product.cpu.abilist32 2>/dev/null | tr -d ' ')"
+  if [ -n "$_a32_now" ]; then
+    V "32-bit libraries for the 32-bit ABI ($_a32_now)" "installed" "left out at install (no 32-bit ABI then) - reinstall ASB to add them"
+  else
+    NOTE "32-bit library: not installed - this phone has no 32-bit ABI ($(sed -n 's/^files=//p' "$MODDIR/abi32_not_installed" 2>/dev/null | head -n 1); $(sed -n 's/^bytes=//p' "$MODDIR/abi32_not_installed" 2>/dev/null | head -n 1) bytes saved)"
+  fi
+fi
 # Which AIDL build it is (fix142). The fix139 library logs "ASB reconfigure" when the effect
 # follows a new stream format; asked "what should the new library change?", the diag could only
 # answer with the byte size.
@@ -5371,6 +5383,7 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
     P "     overhead   : companion_ipc_cpu_ms=$(_asb_zdiag_field ipc_cpu_ms) ipc_wakeups=$(_asb_zdiag_field ipc_wakeups) observed_app_rss_kb=$(_asb_zdiag_field memory_kb)"
     P "     loops      : screen_off_restart_loops=$(_asb_zdiag_field ledger_restart_loops)"
     P "     staging    : installed_abis=$(_asb_zdiag_field installed_abis) (files alone are not injection evidence)"
+    case "$(_asb_zdiag_field abi32)" in installed|unknown|'') : ;; *) P "     arm32      : $(_asb_zdiag_field abi32)" ;; esac
     if [ -f "$MODDIR/runtime/asb_zygisk_guard.sh" ]; then
       _zg_out="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_guard.sh" status 2>/dev/null)"
       P "     guard      : level=$(printf '%s\n' "$_zg_out" | sed -n 's/^level=//p' | head -1) restricted_now=$(printf '%s\n' "$_zg_out" | grep -c '^active|') unused_apps_restricted=$(printf '%s\n' "$_zg_out" | grep -c '^held|') unused_apps_suggested=$(printf '%s\n' "$_zg_out" | grep -c '^suggest|') history_days10=$(printf '%s\n' "$_zg_out" | sed -n 's/^history_days10=//p' | head -1) screen_off_periods=$(printf '%s\n' "$_zg_out" | grep -c '^night|')"
