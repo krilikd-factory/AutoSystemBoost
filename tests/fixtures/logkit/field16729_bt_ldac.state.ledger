@@ -1,0 +1,8 @@
+u=72 t=followup req=abr@max out=retained sent=32777@192000 read=32777@192000 w=1 rearm=not_needed pb=0
+u=740 t=playback req=abr@max out=retained sent=32777@96000 read=32777@192000 w=2 rearm=pending pb=1
+u=741 t=playback req=abr@max out=retained sent=32777@192000 read=32777@96000 w=3 rearm=intermediate_applied pb=0
+u=743 t=playback req=abr@max out=applied sent=32777@192000 read=32777@192000 w=3 rearm=success pb=0
+u=743 t=playback req=abr@max out=retained sent=32777@192000 read=32777@192000 w=3 rearm=success pb=0
+u=938 t=a2dp_output_removed req=abr@max out=retained sent=32777@192000 read=32777@192000 w=3 rearm=success pb=0
+u=69 t=a2dp_output_added req=abr@max out=applied sent=32777@192000 read=32777@192000 w=1 rearm=not_needed pb=0
+u=72 t=followup req=abr@max out=retained sent=32777@192000 read=32777@192000 w=1 rearm=not_needed pb=0
