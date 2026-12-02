@@ -34,13 +34,22 @@ lks_boot() { _lb="$(cut -c1-8 "$LKS_PROC/sys/kernel/random/boot_id" 2>/dev/null)
 lks_uptime() { _lu="$(cut -d' ' -f1 "$LKS_PROC/uptime" 2>/dev/null)"; printf '%s' "${_lu%%.*}"; }
 lks_tsv() { printf '%s' "$1" | tr '\t\n' '  '; }
 
-# The helper is alive when its pid file names a live process. A pid only means something in the
-# boot that wrote it, but the helper's pid file lives next to its state and is rewritten on
-# every start, so a stale number after a reboot reads as "not running" once the process is gone.
+# The helper is alive when its pid file names a live helper process - the same test as _alive()
+# in runtime/asb_bt_codec.sh. The pid file is "pid|want|rate|born" (born = the process start
+# time from /proc/<pid>/stat), not a bare number: read as one number it never matched, and the
+# field report (log 16729) said "helper NOT running" through 9147 s of playback it was serving.
+# A reused pid is caught by the start time, another process by its command line.
 lks_helper_alive() {
-  _lh="$(cat "$LKS_BT_PID" 2>/dev/null)"
+  _lh=""; _lh_q=""; _lh_r=""; _lh_born=""
+  [ -r "$LKS_BT_PID" ] || { echo 0; return 0; }
+  IFS='|' read -r _lh _lh_q _lh_r _lh_born 2>/dev/null < "$LKS_BT_PID" || [ -n "$_lh" ] || { echo 0; return 0; }
   case "$_lh" in ''|*[!0-9]*) echo 0; return 0 ;; esac
-  [ -r "$LKS_PROC/$_lh/cmdline" ] && echo 1 || echo 0
+  [ -r "$LKS_PROC/$_lh/cmdline" ] || { echo 0; return 0; }
+  if [ -n "$_lh_born" ]; then
+    _lh_st="$(sed 's/^.*) //' "$LKS_PROC/$_lh/stat" 2>/dev/null | awk '{print $20}')"
+    [ "$_lh_st" = "$_lh_born" ] || { echo 0; return 0; }
+  fi
+  if tr '\0' ' ' < "$LKS_PROC/$_lh/cmdline" 2>/dev/null | grep -qE 'asb_btcodec|asb\.BtCodec'; then echo 1; else echo 0; fi
 }
 
 # The stack's own view of the active A2DP codec: "LHDC V5 192000 24". Same reading as asbdiag.
@@ -82,17 +91,116 @@ lk_codec_observe() {  # [now]
       "${_co_want:-?}" "${_co_out:--}" "${_co_rearm:--}" "${_co_rc:--}" "$_co_watch" "${_co_ev:--}" "$(lks_tsv "$_co_stack")" >> "$_co_f" 2>/dev/null
   fi
   # Ledger lines the capture has not copied yet (the helper keeps only its last 8).
-  if [ -r "$_co_st.ledger" ]; then
-    _co_seen="$LK_OUT_DIR/.codec_ledger_seen"
-    _co_led="$LK_OUT_DIR/codec_ledger.tsv"
-    [ -s "$_co_led" ] || printf '# copied_epoch\tboot\tledger line (u = helper uptime s; sent/read = quality@rate; rearm = forced renegotiation)\n' > "$_co_led" 2>/dev/null
-    [ -f "$_co_seen" ] || true > "$_co_seen"
-    _co_b="$(lks_boot)"
-    awk -v e="$_co_now" -v b="$_co_b" 'FILENAME == ARGV[1] { seen[$0] = 1; next } NF && !seen[b "|" $0] { print e "\t" b "\t" $0 }' \
-      "$_co_seen" "$_co_st.ledger" >> "$_co_led" 2>/dev/null
-    { cat "$_co_seen"; sed "s/^/$_co_b|/" "$_co_st.ledger"; } 2>/dev/null | tail -n 64 > "$_co_seen.tmp" && mv -f "$_co_seen.tmp" "$_co_seen"
-  fi
+  if [ -r "$_co_st.ledger" ]; then lks_ledger_copy "$_co_now"; fi
   return 0
+}
+
+# Copy the helper's new ledger lines, each with the boot it was written in.
+#
+# The ledger is persistent (/data/adb/asb) and append-only in a sliding window of 8 lines; u=
+# is SystemClock.uptimeMillis()/1000 of the writer, so within one boot u never decreases and
+# never exceeds /proc/uptime. The old copy keyed "seen" lines by the CURRENT boot, so after a
+# reboot - and at every capture start - the previous boot's lines were copied again as this
+# boot's (field log 16729: u=740..938 lines at uptime 102). Now:
+#  * the last line processed is remembered (.codec_ledger_mark: boot, line); only the lines
+#    after it are new;
+#  * a drop of u starts another boot; only the last such segment can be this boot's, and only
+#    when its newest u is <= this boot's uptime and the file was written since this boot began;
+#  * lines after the mark in the mark's own segment were written by the boot the mark was taken
+#    in (after the last poll, before a reboot) and keep that boot; anything else is not
+#    attributed to any boot and is not copied.
+lks_ledger_copy() {  # now
+  _lc_now="$1"; _lc_l="$LKS_BT_STATE.ledger"
+  _lc_mark="$LK_OUT_DIR/.codec_ledger_mark"
+  _lc_led="$LK_OUT_DIR/codec_ledger.tsv"
+  [ -s "$_lc_led" ] || printf '# copied_epoch\tboot\tledger line (u = helper uptime s, excludes suspend; sent/read = quality@rate; rearm = forced renegotiation)\n' > "$_lc_led" 2>/dev/null
+  _lc_b="$(lks_boot)"; _lc_up="$(lks_uptime)"
+  case "$_lc_up" in ''|*[!0-9]*) _lc_up=0 ;; esac
+  _lc_mb=""; _lc_mt=""
+  if [ -s "$_lc_mark" ]; then
+    _lc_mb="$(sed -n 1p "$_lc_mark" 2>/dev/null)"; _lc_mt="$(sed -n 2p "$_lc_mark" 2>/dev/null)"
+  elif [ -s "$LK_OUT_DIR/.codec_ledger_seen" ]; then
+    # A capture resumed from a build that kept "boot|line" pairs: its newest pair is the mark.
+    _lc_ls="$(tail -n 1 "$LK_OUT_DIR/.codec_ledger_seen" 2>/dev/null)"
+    _lc_mb="${_lc_ls%%|*}"; _lc_mt="${_lc_ls#*|}"
+  fi
+  # Written since this boot began? (toybox stat, else date -r; unknown counts as yes.)
+  _lc_mok=1
+  _lc_mtime="$(stat -c %Y "$_lc_l" 2>/dev/null)"
+  case "$_lc_mtime" in ''|*[!0-9]*) _lc_mtime="$(date -r "$_lc_l" +%s 2>/dev/null)" ;; esac
+  case "$_lc_mtime:$_lc_now" in
+    *[!0-9:]*|:*|*:) : ;;
+    *) [ "$_lc_mtime" -lt $(( _lc_now - _lc_up - 5 )) ] 2>/dev/null && _lc_mok=0 ;;
+  esac
+  awk -v e="$_lc_now" -v cur="$_lc_b" -v up="$_lc_up" -v mb="$_lc_mb" -v mt="$_lc_mt" -v mok="$_lc_mok" -v mark="$_lc_mark.tmp" '
+    NF { n++; L[n] = $0; U[n] = -1
+         if (match($0, /(^| )u=[0-9]+/)) { v = substr($0, RSTART, RLENGTH); sub(/.*u=/, "", v); U[n] = v + 0 } }
+    END {
+      if (n == 0) exit
+      k = 0
+      if (mt != "") for (i = n; i >= 1; i--) if (L[i] == mt) { k = i; break }
+      seg = 1; S[1] = 1
+      for (i = 2; i <= n; i++) { if (U[i] >= 0 && U[i - 1] >= 0 && U[i] < U[i - 1]) seg++; S[i] = seg }
+      curok = (mok == 1 && U[n] >= 0 && U[n] <= up + 0)
+      for (i = k + 1; i <= n; i++) {
+        if (U[i] < 0) continue
+        b = ""
+        if (S[i] == S[n] && curok) b = cur
+        else if (k > 0 && S[i] == S[k] && mb != "") b = mb
+        if (b != "") print e "\t" b "\t" L[i]
+      }
+      print cur > mark; print L[n] > mark
+    }' "$_lc_l" >> "$_lc_led" 2>/dev/null
+  [ -s "$_lc_mark.tmp" ] && mv -f "$_lc_mark.tmp" "$_lc_mark" 2>/dev/null
+  rm -f "$_lc_mark.tmp" "$LK_OUT_DIR/.codec_ledger_seen" 2>/dev/null
+  return 0
+}
+
+# Forced-renegotiation episodes and below-maximum windows from codec_ledger.tsv (field 2 =
+# boot, field 3 = the helper's line), per boot in file order. rearm= is sticky - every later
+# line of a successful episode carries rearm=success too - so lines are not episodes: an
+# episode starts when rearm enters pending/intermediate_applied and ends at the next
+# success (ok) or failed/gave_up/refused (fail); one still open at the end is in progress.
+# A success or failure reached from another state without a pending line in the window counts
+# once; the first line of a boot sets the state without counting (it may be an earlier episode's).
+# Below-maximum windows: read rate under the highest rate the boot's ledger shows, timed by u=
+# (helper uptime: excludes suspend, and the phone is awake while it plays).
+# stdout: "ok wait fail low_eps low_s" then one "ep<TAB>boot<TAB>u0<TAB>u1<TAB>rate<TAB>max" per window.
+lks_ledger_episodes() {  # codec_ledger.tsv
+  awk -F'\t' '
+    function flush(   j, r, p, open, ul, lr) {
+      if (nb == 0) return
+      p = ""; open = 0; mx = 0
+      for (j = 1; j <= nb; j++) { if (RR[j] > mx) mx = RR[j]; if (SR[j] > mx) mx = SR[j] }
+      ul = -1
+      for (j = 1; j <= nb; j++) {
+        r = RST[j]
+        if (r ~ /^(pending|intermediate_applied)/) { if (!open) { open = 1 } }
+        else if (r ~ /^success/) { if (open || (p != "" && p !~ /^success/)) ok++; open = 0 }
+        else if (r ~ /^(failed|gave_up|refused)/) { if (open || (p != "" && p !~ /^(failed|gave_up|refused)/)) fail++; open = 0 }
+        p = r
+        if (RR[j] > 0 && mx > 0 && UU[j] >= 0) {
+          if (RR[j] < mx && ul < 0) { ul = UU[j]; lr = RR[j] }
+          else if (RR[j] >= mx && ul >= 0) { eps++; secs += UU[j] - ul; E[eps] = bt "\t" ul "\t" UU[j] "\t" lr "\t" mx; ul = -1 }
+        }
+      }
+      if (open) wait++
+      nb = 0
+    }
+    /^#/ || NF < 3 { next }
+    $2 != bt { flush(); bt = $2 }
+    {
+      nb++; l = $3
+      RST[nb] = ""; if (match(l, /rearm=[^ ]+/)) RST[nb] = substr(l, RSTART + 6, RLENGTH - 6)
+      UU[nb] = -1; if (match(l, /(^| )u=[0-9]+/)) { v = substr(l, RSTART, RLENGTH); sub(/.*u=/, "", v); UU[nb] = v + 0 }
+      RR[nb] = 0; if (match(l, /read=[^ @]*@[0-9]+/)) { v = substr(l, RSTART, RLENGTH); sub(/.*@/, "", v); RR[nb] = v + 0 }
+      SR[nb] = 0; if (match(l, /sent=[^ @]*@[0-9]+/)) { v = substr(l, RSTART, RLENGTH); sub(/.*@/, "", v); SR[nb] = v + 0 }
+    }
+    END {
+      flush()
+      printf "%d %d %d %d %d\n", ok, wait, fail, eps, secs
+      for (i = 1; i <= eps; i++) print "ep\t" E[i]
+    }' "$1" 2>/dev/null
 }
 
 # Compact stack state: what changes when the kernel / KriZygisk link changes.
@@ -112,7 +220,8 @@ lk_stack_snapshot() {  # tag
   {
     echo "===== STACK $1 $(date '+%F %T') epoch=$(date +%s) boot=$(lks_boot) uptime=$(lks_uptime) ====="
     echo "kernel_release=$(uname -r 2>/dev/null)"
-    echo "kernel_version=$(head -c 300 "$LKS_PROC/version" 2>/dev/null | tr '\n' ' ')"
+    # The whole first line (bounded): a cut at 300 bytes lost the build date (field log 16729).
+    echo "kernel_version=$(head -n 1 "$LKS_PROC/version" 2>/dev/null | head -c 1024 | tr -d '\n')"
     if { uname -r 2>/dev/null; cat "$LKS_PROC/version" 2>/dev/null; } | grep -qi krilikd; then echo "krilikd_marker=yes"; else echo "krilikd_marker=no"; fi
     echo "exec_gate_node=$([ -e "$LKS_GATE" ] && echo present || echo absent)"
     if [ -r "$LKS_KZ_MOD/module.prop" ]; then
@@ -160,7 +269,8 @@ lk_emit_codec_report() {
   if [ ! -s "$_cr_f" ] || [ "$(grep -vc '^#' "$_cr_f" 2>/dev/null)" = 0 ]; then
     echo "no codec rows (the codec helper is off, or nothing was observed)"; echo ""; return 0
   fi
-  awk -F'\t' -v now="$(date +%s)" '
+  _cr_ep=""; [ -s "$_cr_l" ] && _cr_ep="$(lks_ledger_episodes "$_cr_l")"
+  awk -F'\t' -v now="$(date +%s)" -v ep="$(printf '%s\n' "$_cr_ep" | head -n 1)" '
     /^#/ { next }
     { n++; e[n] = $1; iso[n] = $2; boot[n] = $3; route[n] = $5; pb[n] = $6; codec[n] = $7; rate[n] = $9; caps[n] = $10
       watch[n] = $15; stack[n] = $17; boots[$3] = 1 }
@@ -172,21 +282,25 @@ lk_emit_codec_report() {
         if (route[i] ~ /^bt/ && pb[i] == 1) {
           bt += d
           if (caps[i] ~ /^[0-9]+$/ && rate[i] ~ /^[0-9]+$/ && rate[i] + 0 < caps[i] + 0) { low += d; lowep++
-            printf "  below the link maximum: %s for %ds at %s (link max %s) codec %s, helper %s, stack says %s\n", iso[i], d, rate[i], caps[i], codec[i], (watch[i] == 1 ? "running" : "NOT running"), stack[i] }
+            printf "  below the link maximum: %s for %ds (poll-sampled) at %s (link max %s) codec %s, helper %s, stack says %s\n", iso[i], d, rate[i], caps[i], codec[i], (watch[i] == 1 ? "running" : "NOT running"), stack[i] }
           if (watch[i] != 1) nowatch += d
         }
         sr = ""
         if (stack[i] ~ / [0-9]+ / && rate[i] ~ /^[0-9]+$/) { m = split(stack[i], s, " "); for (k = 1; k <= m; k++) if (s[k] ~ /^[0-9][0-9][0-9][0-9]+$/) { sr = s[k]; break }
           if (sr != "" && sr + 0 != rate[i] + 0) mism++ }
       }
-      printf "Bluetooth playback observed: %ds; below the link maximum: %ds in %d sampled episode(s); helper not running during playback: %ds\n", bt, low, lowep + 0, nowatch
+      # The helper ledger times a window to the second (u=); a poll only bounds it by its interval.
+      split(ep, q, " ")
+      if (q[4] + 0 > 0) lows = sprintf("%ds in %d episode(s) (helper ledger)", q[5], q[4])
+      else lows = sprintf("%ds in %d sampled episode(s) (poll granularity)", low, lowep + 0)
+      printf "Bluetooth playback observed: %ds; below the link maximum: %s; helper not running during playback: %ds\n", bt, lows, nowatch
       printf "stack readout disagreeing with the helper: %d row(s)\n", mism + 0
     }' "$_cr_f"
   if [ -s "$_cr_l" ]; then
     _cr_n="$(grep -vc '^#' "$_cr_l")"
-    _cr_r="$(grep -c 'rearm=success' "$_cr_l")"; _cr_p="$(grep -cE 'rearm=(pending|intermediate_applied)' "$_cr_l")"
-    _cr_x="$(grep -cE 'rearm=(failed|gave_up|refused)' "$_cr_l")"
-    echo "helper ledger: $_cr_n line(s); forced renegotiations: success $_cr_r, in progress $_cr_p, failed $_cr_x"
+    set -- $(printf '%s\n' "$_cr_ep" | head -n 1) 0 0 0 0 0
+    echo "helper ledger: $_cr_n line(s); forced renegotiations (episodes, not lines): success $1, in progress $2, failed $3"
+    printf '%s\n' "$_cr_ep" | awk -F'\t' '$1 == "ep" { printf "  below the link maximum (helper ledger): boot %s u=%s..%s, %ds at %s (highest in this boot %s)\n", $2, $3, $4, $4 - $3, $5, $6 }'
     echo "last ledger lines (copied epoch, boot, line):"
     grep -v '^#' "$_cr_l" | tail -n 12 | sed 's/^/  /'
   fi
@@ -219,7 +333,8 @@ lk_emit_stack_report() {
 lks_digest() {  # capture dir
   _dg_d="$1"
   if [ -s "$_dg_d/codec_timeline.tsv" ]; then
-    _dg_r="$( { grep -c 'rearm=success' "$_dg_d/codec_ledger.tsv"; grep -cE 'rearm=(pending|intermediate_applied)' "$_dg_d/codec_ledger.tsv"; grep -cE 'rearm=(failed|gave_up|refused)' "$_dg_d/codec_ledger.tsv"; } 2>/dev/null | tr '\n' ' ')"
+    # Episodes, not lines (rearm= is sticky); below-maximum time from the ledger when it has any.
+    _dg_r="$(lks_ledger_episodes "$_dg_d/codec_ledger.tsv" | head -n 1)"
     awk -F'\t' -v now="$(date +%s)" -v r="$_dg_r" '
       /^#/ { next }
       { n++; e[n] = $1; boot[n] = $3; route[n] = $5; pb[n] = $6; codec[n] = $7; rate[n] = $9; caps[n] = $10; watch[n] = $15; stack[n] = $17; boots[$3] = 1 }
@@ -235,9 +350,10 @@ lks_digest() {  # capture dir
         }
         nb = 0; for (b in boots) nb++
         split(r, rr, " ")
+        src = "poll"; if (rr[4] + 0 > 0) { low = rr[5] + 0; eps = rr[4] + 0; src = "ledger" }
         gsub(/\t/, " ", codec[n])
-        printf "btcodec\trows=%d\tboots=%d\tbt_s=%d\tlow_s=%d\tlow_eps=%d\tnowatch_s=%d\tmism=%d\tcodec=%s\trate=%s\tcaps=%s\trearm_ok=%d\trearm_wait=%d\trearm_fail=%d\n",
-          n, nb, bt, low, eps, nw, mism, codec[n], rate[n], caps[n], rr[1] + 0, rr[2] + 0, rr[3] + 0
+        printf "btcodec\trows=%d\tboots=%d\tbt_s=%d\tlow_s=%d\tlow_eps=%d\tnowatch_s=%d\tmism=%d\tcodec=%s\trate=%s\tcaps=%s\trearm_ok=%d\trearm_wait=%d\trearm_fail=%d\tlow_src=%s\n",
+          n, nb, bt, low, eps, nw, mism, codec[n], rate[n], caps[n], rr[1] + 0, rr[2] + 0, rr[3] + 0, src
       }' "$_dg_d/codec_timeline.tsv" 2>/dev/null
   fi
   if [ -s "$_dg_d/stack_timeline.txt" ]; then

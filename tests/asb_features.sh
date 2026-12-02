@@ -13631,9 +13631,13 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail=0; f() { echo "FAIL forever log codec/stack: $*" >&2; fail=1; }
 mkdir -p "$T/out" "$T/proc/sys/kernel/random" "$T/proc/4242" "$T/bin" "$T/kzw" "$T/kzd/diag" "$T/kzm"
-echo "aaaaaaaa-1111" > "$T/proc/sys/kernel/random/boot_id"; echo "100.5 50" > "$T/proc/uptime"
-echo "Linux version 6.6.0-KRILIKD (build) #1 SMP" > "$T/proc/version"; echo app_process > "$T/proc/4242/cmdline"
-echo 4242 > "$T/bt.pid"; printf 'bt_ldac_rate=max\n' > "$T/config.prop"
+echo "aaaaaaaa-1111" > "$T/proc/sys/kernel/random/boot_id"; echo "7000.5 50" > "$T/proc/uptime"
+# A /proc/version longer than 300 bytes: the whole first line is kept (field log 16729 lost the date).
+printf 'Linux version 6.6.0-KRILIKD (kleaf@build-host) (Android (14043575, +pgo, +bolt, +lto, +mlgo, based on r536225) clang version 19.0.1 (https://android.googlesource.com/toolchain/llvm-project b3a530ec6537146650e42be89f1089e9a3588460), LLD 19.0.1) #1 SMP PREEMPT Thu Mar 05 04:20:00 UTC 2026\nsecond line\n' > "$T/proc/version"
+# The helper as runtime/asb_bt_codec.sh starts it: --nice-name=asb_btcodec, and a pid file of
+# pid|want|rate|born (born = field 22 of /proc/<pid>/stat).
+printf 'asb_btcodec\0' > "$T/proc/4242/cmdline"; echo "4242 (asb_btcodec) S 1 1 0 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5555 0 0" > "$T/proc/4242/stat"
+echo '4242|max|max|5555' > "$T/bt.pid"; printf 'bt_ldac_rate=max\n' > "$T/config.prop"
 cat > "$T/bin/dumpsys" <<'SH'
 #!/bin/sh
 echo dumpsys >> "$DS_COUNT"
@@ -13656,6 +13660,11 @@ rows() { grep -vc '^#' "$T/out/codec_timeline.tsv"; }
 LK_AUDIO_ROUTE=bt; st 192000 0 retained not_needed 0 followup
 lk_codec_observe 1000; lk_codec_observe 1030
 [ "$(rows)" = 1 ] || f "an unchanged state wrote $(rows) rows"
+tail -n 1 "$T/out/codec_timeline.tsv" | awk -F'\t' '{ exit !($15 == 1) }' || f "a running helper with a pid|want|rate|born file read as not running: $(tail -n 1 "$T/out/codec_timeline.tsv")"
+[ "$(lks_helper_alive)" = 1 ] || f "helper alive check"
+echo '4242|max|max|9999' > "$T/bt.pid"; [ "$(lks_helper_alive)" = 0 ] || f "a reused pid (other start time) read as the helper"
+echo '4242|max|max|5555' > "$T/bt.pid"; printf 'sh\0' > "$T/proc/4242/cmdline"; [ "$(lks_helper_alive)" = 0 ] || f "another process read as the helper"
+printf 'asb_btcodec\0' > "$T/proc/4242/cmdline"
 # Playback starts and the stack lands on 96 kHz; the helper's ledger records it.
 st 96000 1 retained pending 0 playback
 printf 'u=6111 t=playback req=abr@max out=retained sent=32777@96000 read=32777@192000 w=2 rearm=pending pb=1\n' > "$T/bt.state.ledger"
@@ -13663,20 +13672,34 @@ DS_RATE=96000 lk_codec_observe 1060
 [ "$(rows)" = 2 ] || f "the playback change wrote no row"
 tail -n 1 "$T/out/codec_timeline.tsv" | grep -q 'LHDC V5 96000 24' || f "the stack readout is missing: $(tail -n 1 "$T/out/codec_timeline.tsv")"
 st 192000 1 applied success 1 playback
-printf 'u=6111 t=playback req=abr@max out=retained sent=32777@96000 read=32777@192000 w=2 rearm=pending pb=1\nu=6114 t=playback req=abr@max out=applied sent=32777@192000 read=32777@192000 w=3 rearm=success pb=1\n' > "$T/bt.state.ledger"
+L1='u=6111 t=playback req=abr@max out=retained sent=32777@96000 read=32777@192000 w=2 rearm=pending pb=1'
+L2='u=6113 t=playback req=abr@max out=retained sent=32777@192000 read=32777@96000 w=3 rearm=intermediate_applied pb=1'
+L3='u=6114 t=playback req=abr@max out=applied sent=32777@192000 read=32777@192000 w=3 rearm=success pb=1'
+L4='u=6118 t=playback req=abr@max out=retained sent=32777@192000 read=32777@192000 w=3 rearm=success pb=1'
+printf '%s\n' "$L1" "$L2" "$L3" > "$T/bt.state.ledger"
 lk_codec_observe 1090; lk_codec_observe 1120
-[ "$(grep -vc '^#' "$T/out/codec_ledger.tsv")" = 2 ] || f "ledger lines copied $(grep -vc '^#' "$T/out/codec_ledger.tsv") times, want 2"
-# A reboot: new boot id, the helper's ledger restarts with small uptimes; its pid is now stale.
-echo "bbbbbbbb-2222" > "$T/proc/sys/kernel/random/boot_id"; echo 5 > "$T/bt.pid"
-printf 'u=69 t=a2dp_output_added req=abr@max out=applied sent=32777@192000 read=32777@192000 w=1 rearm=not_needed pb=0\n' > "$T/bt.state.ledger"
+[ "$(grep -vc '^#' "$T/out/codec_ledger.tsv")" = 3 ] || f "ledger lines copied $(grep -vc '^#' "$T/out/codec_ledger.tsv") times, want 3"
+# The previous boot writes one more (sticky success) line after the last poll, then a reboot: new
+# boot id, uptime restarts, the helper's persistent ledger keeps the old lines and appends a
+# u=69 line of the new boot; its pid is now stale.
+printf '%s\n' "$L1" "$L2" "$L3" "$L4" > "$T/bt.state.ledger"
+echo "bbbbbbbb-2222" > "$T/proc/sys/kernel/random/boot_id"; echo "120.0 5" > "$T/proc/uptime"; echo '5|max|max|1' > "$T/bt.pid"
+printf '%s\n' "$L1" "$L2" "$L3" "$L4" 'u=69 t=a2dp_output_added req=abr@max out=applied sent=32777@192000 read=32777@192000 w=1 rearm=not_needed pb=0' > "$T/bt.state.ledger"
 st 192000 0 applied not_needed 0 a2dp_output_added
-lk_codec_observe 2000
+lk_codec_observe 2000; lk_codec_observe 2030
 tail -n 1 "$T/out/codec_timeline.tsv" | awk -F'\t' '{ exit !($3 == "bbbbbbbb" && $15 == 0) }' || f "the reboot / dead helper is not in the row: $(tail -n 1 "$T/out/codec_timeline.tsv")"
 grep -q $'\tbbbbbbbb\tu=69 ' "$T/out/codec_ledger.tsv" || f "the new boot's ledger line was not copied"
+grep -q $'\taaaaaaaa\tu=6118 ' "$T/out/codec_ledger.tsv" || f "the line the old boot wrote after the last poll is not kept with its boot"
+grep -qE $'\tbbbbbbbb\tu=6[0-9]{3} ' "$T/out/codec_ledger.tsv" && f "an earlier boot's line was attributed to the new boot: $(cat "$T/out/codec_ledger.tsv")"
+[ "$(grep -vc '^#' "$T/out/codec_ledger.tsv")" = 5 ] || f "ledger lines after the reboot: $(cat "$T/out/codec_ledger.tsv")"
 rep="$(lk_emit_codec_report)"
 printf '%s\n' "$rep" | grep -q 'below the link maximum: .* at 96000 (link max 192000)' || f "no episode below the link maximum: $rep"
 printf '%s\n' "$rep" | grep -q 'over 2 boot(s)' || f "boots not counted: $rep"
-printf '%s\n' "$rep" | grep -q 'forced renegotiations: success 1, in progress 1' || f "rearm outcomes not counted: $rep"
+# One pending -> success episode; the sticky rearm=success on L3 and L4 is not two more.
+printf '%s\n' "$rep" | grep -q 'forced renegotiations (episodes, not lines): success 1, in progress 0, failed 0' || f "rearm episodes not counted: $rep"
+# The window below the maximum timed by the ledger (u=6113..6114), not by the 30 s poll.
+printf '%s\n' "$rep" | grep -q 'below the link maximum (helper ledger): boot aaaaaaaa u=6113..6114, 1s at 96000' || f "ledger-timed window: $rep"
+printf '%s\n' "$rep" | grep -q 'below the link maximum: 1s in 1 episode(s) (helper ledger)' || f "headline does not use the ledger timing: $rep"
 # Stack: one snapshot at start, none while nothing changes, one on a change.
 lk_stack_snapshot start; lk_stack_observe; lk_stack_observe
 [ "$(grep -c '^===== STACK' "$T/out/stack_timeline.txt")" = 1 ] || f "an unchanged stack wrote a snapshot"
@@ -13691,10 +13714,25 @@ srep="$(lk_emit_stack_report)"
 printf '%s\n' "$srep" | grep -q 'with a Zygote not injected: 1' || f "stack report: $srep"
 dg="$(lks_digest "$T/out")"
 printf '%s\n' "$dg" | grep -q $'^btcodec\trows=4\tboots=2\t' || f "digest btcodec row: $dg"
-printf '%s\n' "$dg" | grep -q $'\trearm_ok=1\trearm_wait=1\trearm_fail=0' || f "digest rearm counts: $dg"
+printf '%s\n' "$dg" | grep -q $'\tlow_s=1\tlow_eps=1\t' || f "digest below-maximum time from the ledger: $dg"
+printf '%s\n' "$dg" | grep -q $'\trearm_ok=1\trearm_wait=0\trearm_fail=0\tlow_src=ledger' || f "digest rearm episodes: $dg"
+grep -q '^kernel_version=.*UTC 2026$' "$T/out/stack_timeline.txt" || f "kernel_version cut short: $(grep '^kernel_version=' "$T/out/stack_timeline.txt")"
+grep -q 'second line' "$T/out/stack_timeline.txt" && f "kernel_version took more than the first line"
+# A capture that starts with only an earlier boot's lines in the ledger copies none of them:
+# u above this boot's uptime, or a file not written since this boot began.
+mkdir -p "$T/out2"; LK_OUT_DIR="$T/out2"
+printf '%s\n' "$L1" "$L2" "$L3" "$L4" > "$T/bt.state.ledger"
+lk_codec_observe 2100
+[ "$(grep -vc '^#' "$T/out2/codec_ledger.tsv")" = 0 ] || f "a fresh capture copied an earlier boot's lines: $(cat "$T/out2/codec_ledger.tsv")"
+echo "9000.0 5" > "$T/proc/uptime"; printf '%s\n' 'u=69 t=a2dp_output_added req=abr@max out=applied sent=32777@192000 read=32777@192000 w=1 rearm=not_needed pb=0' > "$T/bt.state.ledger"
+touch -d @1000 "$T/bt.state.ledger" 2>/dev/null || touch -t 197001010016 "$T/bt.state.ledger"
+rm -rf "$T/out2"; mkdir -p "$T/out2"
+lk_codec_observe "$(date +%s)"
+[ "$(grep -vc '^#' "$T/out2/codec_ledger.tsv")" = 0 ] || f "a ledger last written before this boot was copied as this boot's: $(cat "$T/out2/codec_ledger.tsv")"
+LK_OUT_DIR="$T/out"
 printf '%s\n' "$dg" | grep -q $'^stackx\tsnaps=2\tboots=1\tkrilikd=yes\tgate=2\tmode=exec_gate\tkz=-KriZygisk v2.7 code=456\tnoinj=1' || f "digest stackx row: $dg"
 [ "$fail" = 0 ] || exit 1
-echo 'PASS forever log codec/stack: codec rows only on change with the stack readout on Bluetooth changes, ledger lines once each with their boot, reboot and dead helper visible, report names the 96 kHz episode and rearms; stack snapshot at start and on change only'
+echo 'PASS forever log codec/stack: codec rows only on change with the stack readout on Bluetooth changes, helper liveness from its pid|want|rate|born file, ledger lines once each with the boot that wrote them (none of an earlier boot as this one), reboot and dead helper visible, report names the 96 kHz episode, rearm episodes (not sticky lines) and the ledger-timed window; whole kernel version line; stack snapshot at start and on change only'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
