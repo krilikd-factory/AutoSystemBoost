@@ -924,16 +924,52 @@ asb_wl_relax() {
 #
 # It also carries something wakeup_sources does not: WiFi Multicast, which on the capture
 # that prompted this was the single largest holder at 11 minutes out of 60.
+#
+# Same row shape as the debugfs path: name|ms|times. The sed this replaces kept the human
+# duration ("7m 38s 441ms") and dropped "(N times)", so every row read "0x" in asbdiag, and
+# the rows came in dump order rather than by how long each source was held.
+_wl_bs_ms() {
+  awk '
+    function ms(s,   n, i, t, v) {
+      n = split(s, t, " "); v = 0
+      for (i = 1; i <= n; i++) {
+        if (t[i] ~ /^[0-9]+ms$/) v += t[i] + 0
+        else if (t[i] ~ /^[0-9]+s$/) v += (t[i] + 0) * 1000
+        else if (t[i] ~ /^[0-9]+m$/) v += (t[i] + 0) * 60000
+        else if (t[i] ~ /^[0-9]+h$/) v += (t[i] + 0) * 3600000
+        else if (t[i] ~ /^[0-9]+d$/) v += (t[i] + 0) * 86400000
+        else break
+      }
+      return v
+    }
+    /Kernel Wake lock / {
+      l = $0; sub(/.*Kernel Wake lock /, "", l)
+      p = index(l, ": "); if (p < 2) next
+      name = substr(l, 1, p - 1); rest = substr(l, p + 2)
+      if (name in seen) next
+      seen[name] = 1
+      c = 0
+      if (match(rest, /\([0-9]+ times?\)/)) c = substr(rest, RSTART + 1, RLENGTH - 1) + 0
+      t = rest; sub(/[ ]*\(.*$/, "", t); sub(/[ ]*realtime.*$/, "", t)
+      printf "%s|%.0f|%d\n", name, ms(t), c
+      next
+    }
+    /Total WiFi Multicast wakelock time: / {
+      if (mc++) next
+      t = $0; sub(/.*Total WiFi Multicast wakelock time: /, "", t)
+      # No "(N times)" on this line: the count is left empty rather than printed as 0.
+      printf "WiFi-Multicast|%.0f|\n", ms(t)
+    }'
+}
 asb_wl_snapshot_bs() {
   _has dumpsys || return 1
   mkdir -p "$D" 2>/dev/null
-  _wl_bs_dump \
-    | sed -n 's/.*Kernel Wake lock \([^:]*\): \([0-9hms ]*\).*/\1|\2/p' \
-    | head -12 > "$STATE" 2>/dev/null
-  # Multicast is reported on its own line and is worth naming separately.
-  _wl_bs_dump \
-    | sed -n 's/.*Total WiFi Multicast wakelock time: \(.*\)/WiFi-Multicast|\1|0/p' \
-    | head -1 >> "$STATE" 2>/dev/null
+  _wl_bs_dump | _wl_bs_ms > "$STATE.bs" 2>/dev/null
+  # Kernel sources by held time, longest first; multicast is its own problem and stays
+  # named separately after them, as before.
+  grep -v '^WiFi-Multicast|' "$STATE.bs" 2>/dev/null | sort -t'|' -k2,2 -rn | head -12 > "$STATE" 2>/dev/null
+  grep '^WiFi-Multicast|' "$STATE.bs" 2>/dev/null | head -1 >> "$STATE" 2>/dev/null
+  rm -f "$STATE.bs" 2>/dev/null
   [ -s "$STATE" ]
 }
 

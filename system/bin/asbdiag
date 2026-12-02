@@ -3823,9 +3823,11 @@ if [ -s /data/adb/asb/wakelock_top ]; then
     # debugfs path writes plain microseconds. $(( )) on the first form aborts the whole
     # shell, which is why the report stopped dead at this section and nothing after it was
     # produced. One unparsed field silently truncated the entire diagnostic.
+    # No count (Wi-Fi multicast has none in batterystats): no "0x" that reads as never taken.
+    _wcs="  ·  ${_wc}x"; [ -n "${_wc:-}" ] || _wcs=""
     case "${_wa:-}" in
-      ''|*[!0-9]*) P "    $_wn  ·  ${_wa:-?}  ·  ${_wc:-0}x" ;;
-      *)           P "    $_wn  ·  $(( _wa / 1000 ))s  ·  ${_wc:-0}x" ;;
+      ''|*[!0-9]*) P "    $_wn  ·  ${_wa:-?}$_wcs" ;;
+      *)           P "    $_wn  ·  $(( _wa / 1000 ))s$_wcs" ;;
     esac
   done < /data/adb/asb/wakelock_top
   NOTE "kernel sources (qup_uart, alarmtimer, wlan) are the hardware asking, not an app"
