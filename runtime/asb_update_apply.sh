@@ -121,6 +121,15 @@ _upd_list() {
       else
         "$_ul_hash" "$@" 2>/dev/null | awk '{ p = $2; sub(/^\*/, "", p); print "H", p, $1 }'
       fi
+      # XML content without whitespace-only lines (test39): the installer patches copies of
+      # the mounted, already-patched XMLs, and an older patcher left one empty line per
+      # install. Those lines change nothing for the parser; they made every update of the
+      # same build read as "mounted files changed - reboot".
+      for _ul_f in "$@"; do
+        case "$_ul_f" in
+          *.xml) [ -r "$_ul_f" ] && echo "H $_ul_f x$(grep -v '^[[:space:]]*$' "$_ul_f" 2>/dev/null | cksum | awk '{ print $1 "-" $2 }')" ;;
+        esac
+      done
       stat -c 'M %n %a' "$@" 2>/dev/null
       ls -Zd "$@" 2>/dev/null | awk 'NF >= 2 { print "Z", $NF, $1 }'
     fi

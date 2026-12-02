@@ -153,6 +153,7 @@ ASB_L_FIX_SYSSYS="removed a stray system/system overlay path from an earlier bui
 # Installer lines that used to be English literals in install.sh
 ASB_I_OEM_KEPT="remembered your OEM toggles as they are now"
 ASB_I_PROFILE_KEPT="kept your power profile"
+ASB_I_CFG_RECOVERED="settings were at the defaults - restored your saved choices"
 ASB_I_PACK_CERT="device pack certified for this build"
 ASB_I_DSP_ABI="effect selected for this device"
 ASB_I_DSP_ATTACH="attacher staged (creates the effect on the global mix)"

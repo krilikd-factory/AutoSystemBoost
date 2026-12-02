@@ -4999,5 +4999,9 @@
   "upd_why_other": "bir sonraki yeniden başlatmayı bekliyor ({r})",
   "upd_toast_soft": "Hızlı yeniden başlatma istendi",
   "upd_toast_soft_fail": "Hızlı yeniden başlatma kullanılamıyor - telefonu yeniden başlatın",
-  "upd_close": "Kapat"
+  "upd_close": "Kapat",
+  "cfg_restore_title": "Ayarlarımı geri yükle",
+  "cfg_restore_copy": "Son güncelleme veya sıfırlamadan önce kaydedilen kategori ayarlarını geri getirir.",
+  "cfg_restore_done": "Ayarlar geri yüklendi: %s",
+  "cfg_restore_none": "Geri yüklenecek kayıtlı ayar yok"
 }

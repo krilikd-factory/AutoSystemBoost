@@ -4999,5 +4999,9 @@
   "upd_why_other": "elle attend le prochain redémarrage ({r})",
   "upd_toast_soft": "Redémarrage rapide demandé",
   "upd_toast_soft_fail": "Redémarrage rapide indisponible : redémarrez le téléphone",
-  "upd_close": "Fermer"
+  "upd_close": "Fermer",
+  "cfg_restore_title": "Restaurer mes réglages",
+  "cfg_restore_copy": "Rétablit les réglages des catégories enregistrés avant la dernière mise à jour ou réinitialisation.",
+  "cfg_restore_done": "Réglages restaurés : %s",
+  "cfg_restore_none": "Aucun réglage enregistré à restaurer"
 }

@@ -166,6 +166,7 @@ jobs:
             runtime/asb_lifecycle.sh \
             runtime/asb_update_apply.sh \
             runtime/asb_hot_apply.sh \
+            runtime/asb_config_guard.sh \
             emulated-soft-reboot.sh \
             tools/asb_schema_sync.sh \
             config/key_ownership.tsv \
@@ -769,6 +770,7 @@ jobs:
             "runtime/asb_lifecycle.sh" \
             "runtime/asb_update_apply.sh" \
             "runtime/asb_hot_apply.sh" \
+            "runtime/asb_config_guard.sh" \
             "emulated-soft-reboot.sh" \
             "runtime/asb_device_pack_manifest.sh" \
             "runtime/asb_device_tier.sh" \

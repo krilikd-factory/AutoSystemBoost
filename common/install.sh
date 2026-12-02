@@ -235,18 +235,9 @@ asb_end_banner() {
   fi
   ui_print "      ↳  ${ASB_L_ZY_CHECK:-runtime activation: check WebUI after reboot}"
   unset _zy64 _zy32
-  # Clear the screen before the summary.
-  #
-  # The installer view does not scroll back on most managers, so whatever sits at the
-  # bottom when it finishes is what the user reads. Sixty blank lines push the detail off a
-  # phone-height window and leave only the summary - device, warnings, reboot hint - and the
-  # logo on screen, above the manager's own closing lines. The warnings that would scroll
-  # away with the detail are repeated in the summary, so nothing worth reading is lost.
-  _i=0
-  while [ "$_i" -lt 60 ]; do
-    echo " "
-    _i=$((_i + 1))
-  done
+  # No screen-clearing block of blank lines before the summary any more (test39): managers
+  # save the install output as a log, and sixty empty lines in the middle of it read as a
+  # fault. The summary below repeats what matters, so it stands on its own at the bottom.
 
   if [ -n "$INFO" ] && [ -f "$INFO" ] && [ ! -s "$INFO" ]; then
     rm -f "$INFO" 2>/dev/null || true
@@ -1856,9 +1847,12 @@ asb_register_dsp_effect() {
     _clean_ae="${1}.asbclean"
     awk '
       {
-        gsub(/<library[^>]*name="asbdsp"[^>]*\/>/, "")
-        gsub(/<effect[^>]*name="asb_loudness"[^>]*\/>/, "")
-        gsub(/<apply[^>]*effect="asb_loudness"[^>]*\/>/, "")
+        n = gsub(/<library[^>]*name="asbdsp"[^>]*\/>/, "")
+        n += gsub(/<effect[^>]*name="asb_loudness"[^>]*\/>/, "")
+        n += gsub(/<apply[^>]*effect="asb_loudness"[^>]*\/>/, "")
+        # The registration sits on a line of its own: drop the empty line it leaves, or
+        # every reinstall over the mounted copy adds one (test39).
+        if (n > 0 && $0 ~ /^[ \t]*$/) next
         print
       }
     ' "$1" > "$_clean_ae" 2>/dev/null || { rm -f "$_clean_ae" 2>/dev/null; }
@@ -3131,6 +3125,25 @@ asb_preserve_user_config() {
 
   ASB_CONFIG_MIGRATION_MODE=preserved
   if [ "$_src" = "$_snap_src" ]; then ASB_CONFIG_MIGRATION_SOURCE=snapshot; else ASB_CONFIG_MIGRATION_SOURCE=module; fi
+
+  # Config guard (V66 test39): keep a copy of what is being migrated, and do not cement a
+  # reset. A field update found the live config back at the shipped defaults while the
+  # durable snapshot still held 70 of the user's choices; migrating from the live config
+  # made the loss permanent. When the module config is (almost) all defaults and the
+  # snapshot is not - and the user did not reset on purpose - migrate from the snapshot.
+  _guard="$MODPATH/runtime/asb_config_guard.sh"
+  if [ -f "$_guard" ] && [ "$ASB_CONFIG_MIGRATION_SOURCE" = module ]; then
+    _g_from="$(sed -n 's/^version=//p' "$NVBASE/modules/$MODID/module.prop" 2>/dev/null | head -n 1)"
+    ASB_GUARD_MODDIR="$MODPATH" ASB_GUARD_STATE_DIR=/data/adb/asb ASB_GUARD_CONF="$_old_conf" \
+      sh "$_guard" backup "before-${_g_from:-update}" "$_old_conf" >/dev/null 2>&1
+    _g_pick="$(ASB_GUARD_MODDIR="$MODPATH" ASB_GUARD_STATE_DIR=/data/adb/asb \
+      sh "$_guard" pick "$_old_conf" "$_snap_conf" 2>/dev/null)"
+    if [ "$_g_pick" = "$_snap_conf" ] && [ -f "$_snap_src" ]; then
+      _src="$_snap_src"
+      ASB_CONFIG_MIGRATION_SOURCE=snapshot_recovered
+      ui_print "      + ${ASB_I_CFG_RECOVERED:-settings were at the defaults - restored your saved choices}"
+    fi
+  fi
 
   # Upgrade: carry the power profile across.
   #

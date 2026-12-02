@@ -4999,5 +4999,9 @@
   "upd_why_other": "è in attesa del prossimo riavvio ({r})",
   "upd_toast_soft": "Riavvio rapido richiesto",
   "upd_toast_soft_fail": "Riavvio rapido non disponibile: riavvia il telefono",
-  "upd_close": "Chiudi"
+  "upd_close": "Chiudi",
+  "cfg_restore_title": "Ripristina le mie impostazioni",
+  "cfg_restore_copy": "Riporta le impostazioni delle categorie salvate prima dell'ultimo aggiornamento o ripristino.",
+  "cfg_restore_done": "Impostazioni ripristinate: %s",
+  "cfg_restore_none": "Nessuna impostazione salvata da ripristinare"
 }

@@ -147,6 +147,7 @@ ASB_L_CAM_LIVE_DIRTY2="instalasi ini melewati warna kamera; setelah mulai ulang 
 ASB_L_FIX_SYSSYS="jalur system/system yang keliru dari versi sebelumnya dihapus"
 ASB_I_OEM_KEPT="sakelar OEM saat ini disimpan"
 ASB_I_PROFILE_KEPT="profil daya dipertahankan"
+ASB_I_CFG_RECOVERED="pengaturan kembali ke bawaan - pilihan tersimpan Anda dipulihkan"
 ASB_I_PACK_CERT="paket perangkat tersertifikasi untuk firmware ini"
 ASB_I_DSP_ABI="efek dipilih untuk perangkat ini"
 ASB_I_DSP_ATTACH="attacher siap (membuat efek di mix global)"

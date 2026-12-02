@@ -4999,5 +4999,9 @@
   "upd_why_other": "menunggu reboot berikutnya ({r})",
   "upd_toast_soft": "Mulai ulang cepat diminta",
   "upd_toast_soft_fail": "Mulai ulang cepat tidak tersedia - reboot ponsel",
-  "upd_close": "Tutup"
+  "upd_close": "Tutup",
+  "cfg_restore_title": "Pulihkan pengaturan saya",
+  "cfg_restore_copy": "Mengembalikan pengaturan kategori yang disimpan sebelum pembaruan atau reset terakhir.",
+  "cfg_restore_done": "Pengaturan dipulihkan: %s",
+  "cfg_restore_none": "Tidak ada pengaturan tersimpan untuk dipulihkan"
 }
