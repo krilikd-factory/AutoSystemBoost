@@ -12323,6 +12323,33 @@ node "$T/u.js" || fail 'model assertions'
 echo "PASS live update webui: every view has title/body/action from the real model, reasons and versions filled, hostile values inert, 13 locales with matching placeholders"
 )
 
+t_live_update_contracts() (
+# V66 test36 contracts around the live update: customize.sh asks ksud for a hot install only on
+# the helper's hot=1 and names an existing run script; the quick-restart hook calls the helper;
+# asbdiag (both copies identical) hands a stale mounted copy over and prints the update line;
+# the new scripts parse under bash and mksh; the Telegram post has its test36 header.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL live update contracts: $*" >&2; exit 1; }
+C="$ROOT/customize.sh"
+[ "$(grep -c 'MODULE_HOT_INSTALL_REQUEST' "$C")" = 1 ] || fail 'customize.sh requests hot install in more than one place'
+grep -A3 'if \[ "\$_aup_req" = 1 \]; then' "$C" | grep -q 'export MODULE_HOT_INSTALL_REQUEST=true' || fail 'hot install not gated on the helper'
+grep -q 'export MODULE_HOT_RUN_SCRIPT=runtime/asb_hot_apply.sh' "$C" || fail 'run script'
+[ -f "$ROOT/runtime/asb_hot_apply.sh" ] || fail 'run script missing'
+grep -q 'KSU_HAS_HOT_INSTALL:-}" = true' "$C" && grep -q '"\$APATCH" != true' "$C" || fail 'hot capability gate'
+grep -q 'binds-digest' "$C" || fail 'binds fingerprint before the install'
+grep -q 'asb_update_apply.sh" soft-restart' "$ROOT/emulated-soft-reboot.sh" || fail 'quick restart hook'
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+grep -q 'exec sh /data/adb/modules/AutoSystemBoost/system/bin/asbdiag "\$@"' "$ROOT/system/bin/asbdiag" || fail 'asbdiag hand-over'
+grep -q 'NOTE "last update: ' "$ROOT/system/bin/asbdiag" || fail 'asbdiag update line'
+for f in runtime/asb_lifecycle.sh runtime/asb_update_apply.sh runtime/asb_hot_apply.sh emulated-soft-reboot.sh customize.sh; do
+  bash -n "$ROOT/$f" || fail "bash -n $f"
+  if command -v mksh >/dev/null 2>&1; then mksh -n "$ROOT/$f" || fail "mksh -n $f"; fi
+done
+head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V66-test36' || fail 'Telegram post header'
+echo "PASS live update contracts: hot install only on hot=1 with an existing run script, quick-restart hook, asbdiag hand-over and update line, parse checks, post header"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
