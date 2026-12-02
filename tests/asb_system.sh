@@ -2461,7 +2461,8 @@ for k in $keys; do
   grep -q "\"$k\"" "$ROOT/src/asb_config.h" "$ROOT/src/asb_governor.c" || f "$k is reload-applied but the governor never parses it"
 done
 grep -q "shQuote('sustained_temp_user_override') + ' ' + shQuote('1')" "$H" || f "slider move does not publish the override flag"
-grep -q 'off) asb_bg_bucket_restore >/dev/null 2>&1; break ;;' "$ROOT/service.sh" || f "six-hour bucket loop ignores BG_TRIM_LEVEL=off"
+# V66 test35: the six-hour pass rides the five-minute pass; "off" hands the buckets back and stops it.
+grep -q 'off) asb_bg_bucket_restore >/dev/null 2>&1; rm -f "$ASB_BG_PERIODIC"; return 0 ;;' "$ROOT/service.sh" || f "six-hour bucket pass ignores BG_TRIM_LEVEL=off"
 [ "$fail" = 0 ] && echo "PASS webui apply truth"
 exit "$fail"
 
