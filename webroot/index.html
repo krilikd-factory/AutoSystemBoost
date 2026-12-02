@@ -4073,6 +4073,14 @@ html[data-asb-theme="light"] .evo-pg-btn { background: var(--evolution-tint); }
 html[data-asb-theme="light"] .evo-pg-btn.primary { background: var(--evolution-tint-strong); }
 html[data-asb-theme="light"] .evo-pg-btn:not(:disabled):hover, html[data-asb-theme="light"] .evo-pg-btn:not(:disabled):active { background: var(--evolution-tint-strong); }
 html[data-asb-theme="light"] .evo-pg-btn.stop { color: #8a1c12; background: #fff0ee; }
+.evo-busy { display: grid; gap: 8px; margin: 2px 0 4px; }
+.evo-busy-t { font-size: 14px; line-height: 1.45; color: var(--text, #e8f3ef); }
+.evo-busy-bar { position: relative; height: 4px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--evolution-accent) 18%, transparent); }
+.evo-busy-bar > span { position: absolute; inset: 0 auto 0 0; width: 36%; border-radius: inherit; background: var(--evolution-accent); animation: evo-busy 1.4s ease-in-out infinite; }
+@keyframes evo-busy { 0% { transform: translateX(-100%); } 100% { transform: translateX(280%); } }
+@media (prefers-reduced-motion: reduce) { .evo-busy-bar > span { animation: none; width: 100%; opacity: .55; } }
+@media (forced-colors: active) { .evo-busy-bar > span { background: Highlight; } }
+html[data-asb-theme="light"] .evo-busy-t { color: #1b2a26; }
 html[data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: rgba(138,75,0,.55); }
 
 /* dev18: Infirmary page - the hero line and the Battery Fix stepper card. */
@@ -12827,14 +12835,14 @@ const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "j
   "user_stop": "stopped by you", "plan_done": "all windows measured", "early_dearer": "clearly dearer: stopped early", "dearer": "dearer", "dearer_significant": "dearer, beyond the noise",
   "within_noise": "difference within the noise", "cheaper_significant": "cheaper, beyond the noise", "replicated": "the holdout repeated it",
   "no_systematic_difference": "no systematic difference", "interrupted": "interrupted by a restart", "interrupted_by_reboot": "interrupted by a reboot",
-  "pin_removed": "request withdrawn", "expired": "the request expired", "requested": "requested", "field_AA_running": "field A/A running",
+  "pin_removed": "request withdrawn", "expired": "the request expired", "requested": "started by you", "field_AA_running": "field A/A running",
   "recorder_overhead_limited": "the recorder's own cost limits the reading", "thermal_critical": "the governor reports a thermal cap", "restore_unverified": "restore not provable: reboot to reset the bus", "no_challenger_applied": "nothing of the run was applied", "owner_holds_no_cap": "the owner holds no cap", "owner_holds_cap": "the owner still holds a bus cap", "crash_in_challenger_window": "the governor stopped inside a challenger window", "journal_unwritable": "the journal could not be written", "owner_not_answered_yet": "the owner has not answered yet", "executor_busy": "another Executor step is running: nothing was changed", "request_unwritable": "the request could not be written", "owner_restore_pending": "the owner is still restoring the champion", "owner_build_unknown": "the governor build is unknown: every verdict is held", "owner_build_invalid": "the governor build identity is invalid: every verdict is held", "no_owner_readback_review": "re-checked only: no owner readback review"};
 const EVOX_ACT = {"start_aa": ["evox_act_aa", "Start field A/A", "start-aa", 0], "start_aba": ["evox_act_aba", "Start manual A/B/A", "start-aba confirm", 1],
   "continue_holdout": ["evox_act_holdout", "Run the holdout", "continue-holdout confirm", 1], "stop": ["evox_act_stop", "Stop and restore the champion", "stop", 0],
   "promote": ["evox_act_promote", "Make it the champion", "promote", 1], "rollback": ["evox_act_rollback", "Roll back the champion", "rollback", 1],
   "canary": ["evox_act_canary", "Canary (stage 5)", "canary-optin", 0]};
 const EVOX_ARMS = ['bus free', 'bus 50%', 'bus lowest'];
-let _evoPg = { seq: 0, data: null, err: '', busy: '', armed: '', armedAt: 0, msg: '', exportText: '', passport: '', entry: 0, readEntry: -1, at: 0, open: {} };
+let _evoPg = { seq: 0, data: null, err: '', busy: '', armed: '', armedAt: 0, msg: '', exportText: '', passport: '', entry: 0, readEntry: -1, at: 0, open: {}, after: null };
 function evoxNum(v, lo, hi) {
   if (!/^-?\d+(\.\d+)?$/.test(String(v))) return null;
   const n = parseFloat(v);
@@ -12906,6 +12914,10 @@ async function evolutionPageLoad() {
   _evoPg.busy = '';
   /* A failed read keeps the last good one on screen, marked as previous - it is never wiped. */
   const g = r && r.errno === 0 ? evoxParse(r.stdout) : null;
+  /* The answer of the last action stood in for the state only until this read: from here the
+   * page shows what the Executor says (fix: Stop answered "restored" while the page still
+   * showed the run as in progress, with a dead Stop button, until the read came back). */
+  _evoPg.after = null;
   if (g && g.ok) { _evoPg.data = g; _evoPg.err = ''; _evoPg.at = Date.now(); }
   else _evoPg.err = r && /timeout/.test(String(r.stderr || '')) ? 'timeout' : 'unreadable';
   evolutionPagePaint();
@@ -12930,6 +12942,7 @@ async function evolutionPageAct(action) {
   const res = r ? (/^result=([a-z_]+)$/m.exec(r.stdout || '') || [])[1] : '';
   const why = r ? (/^reason=([A-Za-z0-9_,]+)$/m.exec(r.stdout || '') || [])[1] : '';
   _evoPg.msg = res ? T('evox_res_' + res, res.replace(/_/g, ' ')) + (why ? ' · ' + evoxReason(why) : '') : T('evox_res_error', 'the action did not answer');
+  _evoPg.after = { act: action, res: res || '' };
   _evoPg.busy = '';
   await evolutionPageLoad();
 }
@@ -13005,6 +13018,19 @@ function evoxFold(sec, key, title, build) {
   sec.appendChild(d);
   return d;
 }
+/* What a running action waits for, and a CSS-only progress bar: the page keeps no timer. */
+const EVOX_BUSY = { stop: ['evox_busy_stop', 'Stopping: the Smart lab returns the champion and reads it back. This usually takes up to 15 s.'],
+  start_aa: ['evox_busy_start', 'Starting: waiting for the Smart lab to accept the run. This usually takes up to 15 s.'],
+  start_aba: ['evox_busy_start', 'Starting: waiting for the Smart lab to accept the run. This usually takes up to 15 s.'],
+  continue_holdout: ['evox_busy_start', 'Starting: waiting for the Smart lab to accept the run. This usually takes up to 15 s.'] };
+function evoxBusy(sec, text) {
+  const w = evoxEl('div', 'evo-busy'); w.setAttribute('role', 'status'); w.setAttribute('aria-live', 'polite');
+  w.appendChild(evoxEl('div', 'evo-busy-t', text));
+  const bar = evoxEl('div', 'evo-busy-bar'); bar.setAttribute('aria-hidden', 'true'); bar.appendChild(evoxEl('span', '')); w.appendChild(bar);
+  sec.appendChild(w);
+}
+/* After Stop answered, until the fresh read lands: the run is described as stopped, not running. */
+const EVOX_STOPPED = ['restored', 'released', 'restoring', 'nothing_running'];
 function evolutionPagePaint() {
   const root = _el('evoPageRoot'); if (!root) return;
   root.textContent = '';
@@ -13045,6 +13071,16 @@ function evolutionPagePaint() {
   root.setAttribute('aria-busy', reading ? 'true' : 'false');
   root.appendChild(meta);
   const st = EVOX_STATES.indexOf(kv.x_state) >= 0 ? kv.x_state : '';
+  const af = reading && _evoPg.after;
+  if (af && af.act === 'stop' && EVOX_STOPPED.indexOf(af.res) >= 0) {
+    /* Stop has answered: no stale "running", no stage, no second Stop while the read is on its way. */
+    const h2 = evoxSec(root, T('evox_h_now', 'What is happening'), 'evo-hero');
+    h2.appendChild(evoxEl('div', 'evo-state', T('evox_after_stop', 'The run is stopped')));
+    if (_evoPg.msg) evoxNote(h2, _evoPg.msg);
+    const n2 = evoxSec(root, T('evox_h_next', 'Next safe step'));
+    evoxBusy(n2, T('evox_after_read', 'Reading the new state. Nothing is being changed.'));
+    return;
+  }
   /* A. What is happening. */
   const hero = evoxSec(root, T('evox_h_now', 'What is happening'), 'evo-hero');
   hero.appendChild(evoxEl('div', 'evo-state', st ? T('evox_s_' + st, EVOX_STATE_TEXT[st]) : T('evo_unknown', 'unknown')));
@@ -13065,8 +13101,14 @@ function evolutionPagePaint() {
   const nx = evoxSec(root, T('evox_h_next', 'Next safe step'));
   const p = evoxPrimary(g);
   let primaryAct = '', stopShown = false;
-  if (_evoPg.busy && !reading) evoxNote(nx, T('evox_working', 'Working…'));
-  else if (p && p.kind === 'running') {
+  if (_evoPg.busy && !reading) {
+    const bz = EVOX_BUSY[_evoPg.busy];
+    evoxBusy(nx, bz ? T(bz[0], bz[1]) : T('evox_working', 'Working…'));
+  } else if (af) {
+    /* Another action has answered: its result, then the read; its buttons wait for the read. */
+    if (_evoPg.msg) evoxNote(nx, _evoPg.msg);
+    evoxBusy(nx, T('evox_after_read', 'Reading the new state. Nothing is being changed.'));
+  } else if (p && p.kind === 'running') {
     if (st === 'restoring') evoxNote(nx, T('evox_restore_wait', 'The run has ended. The owner is returning the champion and reading it back; nothing is measured now.'));
     else if (st === 'restore_unconfirmed') evoxNote(nx, T('evox_restore_unconf', 'The run has ended, but the governor does not answer, so the restore is not confirmed. Do not start a new run; read again later.'), true);
     else if (evoxMeasuring(kv)) {
@@ -13084,7 +13126,7 @@ function evolutionPagePaint() {
     if (why) evoxNote(nx, evoxReason(why));
   }
   if (!fresh && !reading) evoxNote(nx, T('evox_stale_acts', 'Actions wait for a fresh read.'), true);
-  if (_evoPg.msg) evoxNote(nx, _evoPg.msg);
+  if (_evoPg.msg && !af) evoxNote(nx, _evoPg.msg);
   /* C. Result - a number only once the evidence allows it. */
   const rs = evoxSec(root, T('evox_h_result', 'Result'));
   const res = evoxResult(kv);
@@ -13094,7 +13136,7 @@ function evolutionPagePaint() {
     evoxRow(rs, T('evox_t_energy', 'Energy (charge counter)'), pct);
   else if (res[0] === 'evox_res_prelim') evoxNote(rs, T('evox_prelim_note', 'Not proven before the holdout and the restore proof; the preliminary figure is under Evidence.'));
   /* D. The stage of a real run only. */
-  const sg = evoxStage(st, kv);
+  const sg = af ? null : evoxStage(st, kv);
   if (sg) {
     const ss = evoxSec(root, T('evox_h_stage', 'Stage'));
     const ol = evoxEl('ol', 'evo-steps');
