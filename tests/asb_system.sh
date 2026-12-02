@@ -11767,6 +11767,21 @@ sed -n '/_wd_last="$_ho_now"/,/^    fi$/p' "$ROOT/service.sh" | grep -q 'asb_log
 sed -n '/_wd_last="$_ho_now"/,/^    fi$/p' "$ROOT/service.sh" | grep -q 'asb_log_cap /dev/.asb_profile_state/apply_profile.log' || fail 'the half-hour step does not cap apply_profile.log'
 grep -q 'asb_log_cap "$LOGFILE"' "$ROOT/apply_profile.sh" || fail 'apply_profile.sh does not cap its log'
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+# While an infinite-log capture runs (live recorder pid in the lock dir), the removed middle goes
+# to the capture folder: head + cut + tail is the whole original log, nothing lost.
+mkdir -p "$T/lock" "$T/cap"; echo "$$" > "$T/lock/pid"; echo "$T/cap" > "$T/lock/output_dir"
+: > "$L"; fill 3300 5; cp "$L" "$T/orig"
+ASB_LOG_CAP_CAPTURE_LOCK="$T/lock" sh -c '. "$1"; asb_log_cap "$2"' _ "$C" "$L"
+[ "$(wc -c < "$L")" -le 262144 ] || fail 'the log was not capped during a capture'
+[ -s "$T/cap/runtime_apply.log.cut.log" ] || fail 'no cut file in the capture folder'
+grep -v 'asb_log_cap: removed' "$L" > "$T/kept"
+[ "$(cat "$T/kept" "$T/cap/runtime_apply.log.cut.log" | sort | cksum)" = "$(sort "$T/orig" | cksum)" ] || fail 'lines were lost during a capture'
+echo 99999999 > "$T/lock/pid"; : > "$L"; fill 3300 5; rm -f "$T/cap/runtime_apply.log.cut.log"
+ASB_LOG_CAP_CAPTURE_LOCK="$T/lock" sh -c '. "$1"; asb_log_cap "$2"' _ "$C" "$L"
+[ ! -e "$T/cap/runtime_apply.log.cut.log" ] || fail 'a dead recorder pid still received the cut lines'
+grep -q 'cp "/dev/.asb_profile_state/$_rl" "$LK_OUT_DIR/$_rl"' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail 'the infinite log does not bundle the runtime logs'
+grep -q 'runtime_apply.log.cut.log' "$ROOT/tools/logkit/_asb_logkit_common.sh" || fail 'the drift summary ignores the cut lines'
+echo 'PASS tmpfs log cap: during an infinite-log capture the removed lines go to the capture folder (head + cut + tail = the whole log); the infinite log bundles runtime_apply/apply_profile and its drift summary'
 echo 'PASS tmpfs log cap: past 256 KB head (boot lines) and tail kept, one marker carries removed lines/bytes/deaths, asbdiag death total unchanged across two cuts, small logs untouched, wired into the half-hour pass and apply_profile'
 )
 
