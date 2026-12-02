@@ -4214,6 +4214,10 @@ lk_bt_lifecycle_kind() {
     # connect_generic rows in two seconds, and the report counted a "generic" storm.
     *": 	at "*|*":	at "*|*" 	at "*|*getConnectionState*|*getProfileConnectionState*|*"isConnected("*|*fetchConnectionStatus*) return 0 ;;
     *reconnect*|*Reconnect*|*RECONNECT*) printf '%s' 'reconnect_literal' ;;
+    # V66 test34: the Bluetooth audio HAL session (AIDL session / provider logs) names the codec
+    # configuration it actually starts the A2DP stream with - the "final A2DP" rate the codec
+    # helper cannot read (final_a2dp_rate=not_exposed). Only a line with a sample rate counts.
+    *BTAudioSession*[Ss]ample[Rr]ate*|*BTAudioProvider*[Ss]ample[Rr]ate*|*BluetoothAudioHal*[Ss]ample[Rr]ate*|*BTAudioSession*sample_rate*|*BTAudioProvider*sample_rate*) printf '%s' 'a2dp_session_config' ;;
     # The link itself (fix178). A headset that drops and comes back shows up as A2DP connects
     # only - a CPH2769 capture with a multipoint headset had 8 A2DP connects and 0 disconnects,
     # because a lost link goes CONNECTED -> DISCONNECTED (2->0) in one step and the state
@@ -4240,6 +4244,13 @@ lk_bt_lifecycle_source() {
     *aclStateChangeCallback*isconnected*|*BluetoothRemoteDevices:*ACL*isconnected*)
       _bt_rs="$(printf '%s\n' "$1" | sed -nE 's/.*[Rr]eason[:=] *(0x[0-9a-fA-F]+|[0-9]+).*/\1/p' | head -1)"
       printf 'ACL reason=%s' "${_bt_rs:-?}"; return 0 ;;
+  esac
+  case "$1" in
+    *BTAudioSession*|*BTAudioProvider*|*BluetoothAudioHal*)
+      # Only the numbers: sample rate and bits, never the device.
+      _bt_hr="$(printf '%s\n' "$1" | sed -nE 's/.*[Ss]ample[_]?[Rr]ate(Hz)?[:= ]+([0-9]+).*/\2/p' | head -1)"
+      _bt_hb="$(printf '%s\n' "$1" | sed -nE 's/.*[Bb]its[_]?[Pp]er[_]?[Ss]ample[:= ]+([0-9]+).*/\1/p' | head -1)"
+      printf 'HAL rate=%s bits=%s' "${_bt_hr:-?}" "${_bt_hb:-?}"; return 0 ;;
   esac
   case "$1" in
     *A2dpStateMachine*) printf '%s' 'A2DP' ; return 0 ;;
@@ -4328,7 +4339,9 @@ lk_bt_reconnect_start() {
       -s BluetoothManagerService:V AdapterService:V A2dpService:V HeadsetService:V \
          GattService:V BluetoothA2dp:V BluetoothHeadset:V bt_stack:V bt_btif:V \
          bt_btm:V bt_av:V Avrcp:V BluetoothRemoteDevices:V A2dpStateMachine:V \
-         HeadsetStateMachine:V BluetoothAdapterService:V *:S 2>/dev/null | while IFS= read -r _bt_line; do
+         HeadsetStateMachine:V BluetoothAdapterService:V \
+         BTAudioSessionAidl:V BTAudioSessionCtrlAidl:V BTAudioProviderSessionAidl:V BTAudioProviderAidl:V BluetoothAudioHal:V \
+         *:S 2>/dev/null | while IFS= read -r _bt_line; do
            lk_bt_lifecycle_record "$_bt_line"; _bt_rc=$?
            [ "$_bt_rc" = 2 ] && break
          done
