@@ -4473,6 +4473,7 @@
   "log_menu_diag_sub": "Instantané des réglages et de ce qui est actif · environ une minute",
   "log_menu_log_sub": "Enregistre batterie, chauffe et fluidité jusqu’à l’arrêt",
   "log_menu_log_sub_on": "Enregistrement en cours · deux appuis pour arrêter",
+  "log_menu_log_id": "ID %s",
   "log_menu_log_sub_stop": "Le rapport est en cours d’écriture",
   "log_menu_report_sub": "Lire ici un journal infini enregistré",
   "log_menu_send_sub": "Regroupe asbdiag et le journal infini, ouvre Telegram",

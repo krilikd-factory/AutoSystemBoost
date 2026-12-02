@@ -4366,6 +4366,7 @@
   "log_menu_diag_sub": "Settings snapshot · about a minute",
   "log_menu_log_sub": "Battery, heat and smoothness",
   "log_menu_log_sub_on": "Recording now · two taps stop it",
+  "log_menu_log_id": "ID %s",
   "log_menu_log_sub_stop": "The report is being written",
   "log_menu_report_sub": "View the saved log",
   "log_menu_send_sub": "Pack logs and open Telegram",

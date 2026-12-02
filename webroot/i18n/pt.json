@@ -4473,6 +4473,7 @@
   "log_menu_diag_sub": "Retrato das definições e do que está ativo · cerca de um minuto",
   "log_menu_log_sub": "Regista bateria, calor e fluidez até o parar",
   "log_menu_log_sub_on": "A gravar · dois toques para parar",
+  "log_menu_log_id": "ID %s",
   "log_menu_log_sub_stop": "O relatório está a ser escrito",
   "log_menu_report_sub": "Ler aqui um log infinito guardado",
   "log_menu_send_sub": "Junta o asbdiag e o log infinito, abre o Telegram",
