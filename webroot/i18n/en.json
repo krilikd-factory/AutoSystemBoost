@@ -4892,5 +4892,9 @@
   "upd_why_other": "it is staged for the next reboot ({r})",
   "upd_toast_soft": "Quick restart requested",
   "upd_toast_soft_fail": "Quick restart is not available - reboot instead",
-  "upd_close": "Close"
+  "upd_close": "Close",
+  "cfg_restore_title": "Restore my settings",
+  "cfg_restore_copy": "Brings back the category settings saved before the last update or reset.",
+  "cfg_restore_done": "Settings restored: %s",
+  "cfg_restore_none": "No saved settings to restore"
 }
