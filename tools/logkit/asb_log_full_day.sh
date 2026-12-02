@@ -264,6 +264,9 @@ lk_detect_phase() {
   if [ "$_scr" = "Asleep" ] || [ "$_scr" = "Dozing" ]; then
     [ "$LK_SCREEN_OFF_SINCE" = "0" ] && LK_SCREEN_OFF_SINCE="$_now"
   else
+    # The last moment the screen was seen on: a screen-off reading older than this belongs
+    # to an earlier stretch (lk_capture_screenoff_class_row).
+    LK_SCREEN_LAST_ON_TS="$_now"
     if [ "$LK_LAST_SCREEN" = "Asleep" ] || [ "$LK_LAST_SCREEN" = "Dozing" ]; then
       LK_WOKE_AT="$_now"            # just woke
     fi
@@ -855,16 +858,38 @@ EOF
 # The runtime classifier already produces one read-only state record while the screen is off.
 # Reuse it during the user-requested full-day capture; do not wake or probe another subsystem.
 lk_screenoff_class_trace_header() {
-  printf '# epoch|phase|class|awake_pct|window_min|bat_mA|reason\n' > "$LK_OUT_DIR/screenoff_class_trace.tsv"
+  printf '# epoch|phase|class|awake_pct|window_min|bat_mA|reason|class_ts\n' > "$LK_OUT_DIR/screenoff_class_trace.tsv"
 }
 
+# One row per classifier OBSERVATION, not per recorder tick. The classifier
+# (runtime/asb_screenoff_class.sh) writes once an hour of screen-off, stamped ts=; the row
+# was re-copied on every tick, so one hourly reading became 5-10 rows, and after a wake the
+# previous stretch's reading was copied into the next stretch until the classifier ran again
+# (field log 16729: "12|38" rows from 02:23 still copied at 04:46 and 06:27). A row is now
+# written when ts= changes and lies inside the current screen-off stretch - after the last tick
+# that saw the screen on (or the capture start) and not in the future. class_ts is appended so
+# column indexes 1-7 keep their meaning.
+LK_SC_LAST_TS=""
+LK_SCREEN_LAST_ON_TS=0
 lk_capture_screenoff_class_row() {
   _sc_phase="${1:-}"
   # Only true screen-off phase labels may consume the classifier's state. The file remains
   # deliberately persistent after waking, so reading it for active/post_wake would be stale.
   case "$_sc_phase" in sleep|idle|gap|audio_bt|audio_spk|audio_wired|audio) : ;; *) return 0 ;; esac
-  _sc_file=/dev/.asb/screenoff_class
+  _sc_file="${ASB_LK_SCREENOFF_CLASS:-/dev/.asb/screenoff_class}"
   [ -r "$_sc_file" ] || return 0
+  _sc_ts="$(sed -n 's/^ts=//p' "$_sc_file" 2>/dev/null | head -n 1 | tr -dc '0-9')"
+  [ -n "$_sc_ts" ] || return 0
+  if [ -z "${LK_SC_LAST_TS:-}" ]; then
+    # A restarted recorder (same boot) must not copy the reading it already has.
+    LK_SC_LAST_TS="$(awk -F'|' '!/^#/ && NF >= 8 { t = $8 } END { print t }' "$LK_OUT_DIR/screenoff_class_trace.tsv" 2>/dev/null | tr -dc '0-9')"
+    [ -n "$LK_SC_LAST_TS" ] || LK_SC_LAST_TS=0
+  fi
+  [ "$_sc_ts" = "$LK_SC_LAST_TS" ] && return 0
+  _sc_now="$(date +%s)"
+  _sc_lo="${LK_SCREEN_LAST_ON_TS:-0}"
+  [ "${_sc_lo:-0}" -gt 0 ] 2>/dev/null || _sc_lo="${LK_START_EPOCH:-0}"
+  [ "$_sc_ts" -gt "${_sc_lo:-0}" ] 2>/dev/null && [ "$_sc_ts" -le "$_sc_now" ] 2>/dev/null || return 0
   _sc_values="$(awk -F= '
     /^class=/{c=$2}
     /^awake_pct=/{a=$2}
@@ -875,8 +900,9 @@ lk_capture_screenoff_class_row() {
   [ -n "$_sc_values" ] || return 0
   _sc_bma="$(tail -n 1 "$LK_OUT_DIR/battery_trace.txt" 2>/dev/null | cut -d'|' -f7)"
   case "$_sc_bma" in ''|*[!0-9-]*) _sc_bma='' ;; esac
-  # Header order is epoch, phase, class, awake, window, battery current, reason.
-  printf '%s|%s|%s|%s|%s\n' "$(date +%s)" "$_sc_phase" "$_sc_values" "$_sc_bma" "$_sc_reason" >> "$LK_OUT_DIR/screenoff_class_trace.tsv"
+  # Header order is epoch, phase, class, awake, window, battery current, reason, class_ts.
+  printf '%s|%s|%s|%s|%s|%s\n' "$_sc_now" "$_sc_phase" "$_sc_values" "$_sc_bma" "$_sc_reason" "$_sc_ts" >> "$LK_OUT_DIR/screenoff_class_trace.tsv"
+  LK_SC_LAST_TS="$_sc_ts"
 }
 
 lk_emit_screenoff_class_summary() {
@@ -888,14 +914,17 @@ lk_emit_screenoff_class_summary() {
     NR==1 {next}
     NF<7 {next}
     {
-      now=$1+0; c=$3; aw=$4; ma=$6; reason=$7
+      # The classifier'"'"'s own time when the row carries it (class_ts), else the copy time.
+      now=($8 ~ /^[0-9]+$/)?$8+0:$1+0; c=$3; aw=$4; win=$5; ma=$6; reason=$7
       if(c=="") next
       n[c]++
       if(aw ~ /^[0-9]+$/){aws[c]+=aw; awn[c]++}
-      # Assign only a short, same-class interval. Gaps/transitions stay unassigned rather than
-      # pretending to know their source; this is observed coverage, not causal energy split.
-      if(last[c]>0 && now>=last[c] && now-last[c]<=180) cov[c]+=now-last[c]
-      last[c]=now; why[c]=reason
+      # Assign only the interval between two observations of the same class in the same
+      # screen-off stretch (its measured window still growing), at most two hours - the
+      # classifier observes once an hour. Gaps, wakes and transitions stay unassigned rather
+      # than pretending to know their source; this is observed coverage, not a causal split.
+      if(pc==c && pt>0 && now>pt && now-pt<=7200 && win ~ /^[0-9]+$/ && pw ~ /^[0-9]+$/ && win+0>pw+0) cov[c]+=now-pt
+      pc=c; pt=now; pw=win; why[c]=reason
       if(ma ~ /^[0-9]+$/ && ma>0){mas[c]+=ma; man[c]++}
     }
     END{
@@ -906,7 +935,8 @@ lk_emit_screenoff_class_summary() {
       }
     }
   ' "$_sc_trace" | sort
-  echo "Coverage counts adjacent samples of the same observed class (intervals <=180s)."
+  echo "One sample per classifier observation (about hourly while the screen is off), not per recorder tick."
+  echo "Coverage counts the time between two observations of the same class in one screen-off stretch (<=2 h)."
   echo "avg_mA is sampled discharge current only; it is not a percentage or causal energy allocation."
   echo "Use quiet as a valid night reference; media/network/noisy identify context to investigate."
   echo ""
@@ -1355,7 +1385,8 @@ lk_emit_phase_summary() {
     echo "        clock, gpu%=avg GPU busy, throttle=ticks the prime was capped."
     echo "        awake%=awake share = CLOCK_MONOTONIC delta / boottime delta"
     echo "        (Android uptimeMillis/elapsedRealtime); excludes suspend."
-    echo "        On sleep/idle blocks target <5%, >15% = something holds the CPU."
+    echo "        On sleep/idle blocks target <5%, >15% = something holds the CPU (the same bar as"
+    echo "        the screen-off classifier's 'noisy' class and asbdiag's suspend verdict)."
     echo "        night(longest)=longest screen-off night on battery >=3h: idle and sleep phases"
     echo "        back to back, so a phase change or a glance too short to become a phase does not"
     echo "        split it - the pure overnight rate; compare IT (not the mixed idle row) against"
