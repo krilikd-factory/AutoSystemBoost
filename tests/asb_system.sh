@@ -12352,7 +12352,7 @@ for f in runtime/asb_lifecycle.sh runtime/asb_update_apply.sh runtime/asb_hot_ap
   bash -n "$ROOT/$f" || fail "bash -n $f"
   if command -v mksh >/dev/null 2>&1; then mksh -n "$ROOT/$f" || fail "mksh -n $f"; fi
 done
-head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V66-test36' || fail 'Telegram post header'
+head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V66-test[0-9]' || fail 'Telegram post header'; grep -q '^Обновление без перезагрузки' "$ROOT/docs/TELEGRAM_POST.txt" || fail 'Telegram post lacks the live-update line'
 echo "PASS live update contracts: hot install only on hot=1 with an existing run script, quick-restart hook, asbdiag hand-over and update line, parse checks, post header"
 )
 
