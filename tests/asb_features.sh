@@ -6876,6 +6876,132 @@ grep -q 'settings_enable_monitor_phantom_procs' "$T/set" && f "stock left a key 
 exit "$fail"
 )
 
+t_logkit_recorder_overhead_runtime() (
+# Runtime (field log 16729): the recorder held its own wakelock (asb_logkit_<pid>) through
+# every stage of every tick, dumpsys dumps included, screen off or not - asbdiag listed it among
+# the top kernel holders of the night - and every report filtered it out without a word.
+# The REAL tick loop of asb_log_full_day.sh runs here for four ticks with its collectors faked:
+#  * a screen-off tick holds the lock only around the sysfs/proc rows; dumpsys-type collectors
+#    run without it; the OEM `settings` row, the report and the hourly snapshot wait;
+#  * the tick where the screen comes on takes the lock again and runs what waited;
+#  * the lock's held time and the ticks land in recorder_overhead.env, and the reports print a
+#    "recorder overhead" line;
+#  * one `dumpsys power` per tick serves phase detection, the display row and the live
+#    wakelock row; the DSP column does not dump AudioFlinger on a quiet screen-off tick.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"; FD="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL logkit recorder overhead: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/bin" "$T/wk/wakeup0" "$T/wk/wakeup1"
+awk '/^[a-z_][a-z0-9_]*\(\) *\{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$FD" > "$T/fns.sh"
+sed -n '/^while : ; do$/,/^done$/p' "$FD" | sed '1s/.*/for _lk_tick in 1 2 3 4; do/' > "$T/loop.sh"
+grep -q 'lk_tick_power_read' "$T/loop.sh" || f "tick loop not found"
+cat > "$T/stubs.sh" <<'EOS'
+up() { awk -v d="$1" '{ printf "%.2f 0\n", $1 + d }' "$T/uptime" > "$T/u2" && mv "$T/u2" "$T/uptime"; }
+lg() { echo "$_lk_tick $1 wl=$LK_HAVE_WAKELOCK" >> "$T/calls"; }
+for _s in lk_stage lk_sample_gpu_busy lk_codec_observe lk_stack_observe lk_phase_ledger_accumulate lk_phase_ledger_flush \
+          lk_wakelock_kernel_snapshot lk_snapshot_audio lk_bt_reconnect_snapshot lk_phase_ledger_open lk_io_scheduler_capture \
+          lk_capture_jank_row lk_smart_feedback_observe lk_capture_screenoff_class_row lk_capture_fsm_media_trace_row \
+          lk_sysui_watch_row lk_throttle_row lk_config_watch_row lk_charge_trace_row lk_asb_feature_row lk_charge_idle_observe \
+          lk_wifi_leave_collect lk_phase_ledger_live lk_zygisk_snapshot lk_emit_phase_summary lk_snapshot_state \
+          lk_netstats_uid_capture lk_snapshot_kernel lk_snapshot_network lk_verify_caps lk_wakelock_batterystats_reset; do
+  eval "$_s() { :; }"
+done
+lk_epoch_runtime_guard() { return 1; }
+lk_status_json() { echo '{}'; }
+lk_poll_for_phase() { echo 0; }
+lk_capture_perf_trace_row() { lg perf_row; }
+lk_capture_battery_trace_row() { lg battery_row; up 0.5; }
+lk_tick_power_read() { lg dumpsys_power; up 2; LK_TICK_POWER_OK=1; }
+lk_sample_audio() { lg dumpsys_audio; up 2; }
+lk_capture_display_trace_row() { lg display_row; }
+lk_wakelock_live_row() { lg wake_live_row; }
+lk_oem_toggle_row() { lg settings_oem; up 1; }
+lk_emit_full_day_report() { lg report; }
+lk_wakelock_batterystats_dump() { lg batterystats; }
+lk_detect_phase() {   # screen state per tick from the scenario
+  LK_LAST_SCREEN="$(sed -n "${_lk_tick}p" "$T/screens")"
+  case "$LK_LAST_SCREEN" in Awake) LK_PHASE_OUT=active ;; *) LK_PHASE_OUT=idle ;; esac
+}
+EOS
+printf 'Awake\nAsleep\nAsleep\nAwake\n' > "$T/screens"
+echo "1000.00 0" > "$T/uptime"; : > "$T/wl"; : > "$T/wul"; : > "$T/calls"
+LK_OUT_DIR="$T/out" T="$T" ASB_LK_UPTIME_FILE="$T/uptime" ASB_LK_WAKE_LOCK="$T/wl" ASB_LK_WAKE_UNLOCK="$T/wul" \
+  sh -c '
+  . "$T/fns.sh"; . "$T/stubs.sh"
+  LK_WAKELOCK_NAME=asb_logkit_123; LK_HAVE_WAKELOCK=0; LK_WAKE_LOCK_NODE="$ASB_LK_WAKE_LOCK"; LK_WAKE_UNLOCK_NODE="$ASB_LK_WAKE_UNLOCK"
+  LK_WL_T0=""; LK_WL_HELD_CS=0; LK_WL_OFF_HELD_CS=0; LK_WL_TICKS=0; LK_WL_OFF_TICKS=0; LK_WL_DEFERRED=0
+  LK_START_EPOCH=$(date +%s); LK_MAX_SEC=0; LK_TICK_COUNT=0; LK_LAST_SCREEN=unknown
+  LK_WAKE_SNAP_S=99999; LK_REPORT_S=0; LK_SNAPSHOT_S=0; _phase=active
+  _last_wakesnap=$(date +%s); _last_report=0; _last_snapshot=0
+  . "$T/loop.sh"' > "$T/run.out" 2>&1 || f "the loop failed: $(cat "$T/run.out")"
+calls="$(cat "$T/calls")"
+# Tick 3 is the screen-off tick (the screen was off at tick 2 and stays off).
+printf '%s\n' "$calls" | grep -qx '3 battery_row wl=1' && printf '%s\n' "$calls" | grep -qx '3 perf_row wl=1' || f "screen-off rows not under the lock: $calls"
+for c in dumpsys_power dumpsys_audio wake_live_row display_row; do
+  printf '%s\n' "$calls" | grep -qx "3 $c wl=0" || f "$c on the screen-off tick ran under the lock: $calls"
+done
+printf '%s\n' "$calls" | grep -q '^3 settings_oem' && f "the OEM settings row ran with the screen off: $calls"
+printf '%s\n' "$calls" | grep -qE '^3 (report|batterystats)' && f "the report or the hourly snapshot ran on the screen-off tick: $calls"
+# Tick 4: the screen came on - the lock is back and what waited runs.
+for c in settings_oem report batterystats wake_live_row; do
+  printf '%s\n' "$calls" | grep -qx "4 $c wl=1" || f "$c after the screen came on: $calls"
+done
+# Ticks 1/2 started with the screen on: everything under the lock, as before.
+printf '%s\n' "$calls" | grep -qx '1 dumpsys_power wl=1' || f "screen-on tick changed: $calls"
+[ "$(printf '%s\n' "$calls" | grep -c ' dumpsys_power ')" = 4 ] || f "dumpsys power is not read once per tick: $calls"
+env="$(cat "$T/out/recorder_overhead.env" 2>/dev/null)"
+# Ticks 3 and 4 both start with the screen off (it came on during tick 4): 2 x 0.5 s of rows.
+printf '%s\n' "$env" | grep -qx 'ticks=4' && printf '%s\n' "$env" | grep -qx 'screen_off_ticks=2' || f "tick counts: $env"
+printf '%s\n' "$env" | grep -qx 'screen_off_held_cs=100' || f "screen-off hold should be the 0.5 s of rows only: $env"
+printf '%s\n' "$env" | grep -qx 'deferred=3' || f "deferred count (settings, report, snapshot): $env"
+held="$(sed -n 's/^held_cs=//p' "$T/out/recorder_overhead.env")"
+[ "${held:-0}" -gt 100 ] 2>/dev/null || f "screen-on hold not counted: $env"
+[ "$(grep -c asb_logkit_123 "$T/wl")" -ge 1 ] && [ "$(grep -c asb_logkit_123 "$T/wul")" -ge 1 ] || f "lock nodes not written"
+# The reports say what it cost, kernel total included where /sys/class/wakeup is readable.
+echo asb_logkit_123 > "$T/wk/wakeup0/name"; echo 208920 > "$T/wk/wakeup0/total_time_ms"
+echo PowerManagerService.WakeLocks > "$T/wk/wakeup1/name"; echo 458441 > "$T/wk/wakeup1/total_time_ms"
+line="$(LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T/wk" sh -c '. "$0" >/dev/null 2>&1; lk_recorder_overhead_line' "$C")"
+printf '%s\n' "$line" | grep -q '^recorder overhead: own wakelock asb_logkit_123 held .* over 4 ticks (screen off: 2 ticks, 1.0 s held' || f "overhead line: $line"
+printf '%s\n' "$line" | grep -q '^recorder overhead: kernel wakeup source asb_logkit_\* total 3 min 28 s' || f "kernel total: $line"
+printf 'Wake lock 1000 *alarm*: 5m 1ms (3 times) realtime\n' > "$T/raw"
+LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T/wk" sh -c '. "$0" >/dev/null 2>&1; LK_WAKELOCK_NAME=asb_logkit_123; lk_wakelock_emit_report "$1"' "$C" "$T/raw" >/dev/null 2>&1
+grep -q '^recorder overhead: own wakelock asb_logkit_123' "$T/out/_wakelock_report.txt" 2>/dev/null || f "_wakelock_report.txt has no overhead line"
+grep -q '^    lk_recorder_overhead_line$' "$FD" || f "the full-day report has no overhead line"
+# One dumpsys power per tick, shared; no AudioFlinger dump for the DSP column on a quiet screen-off tick.
+cat > "$T/bin/dumpsys" <<'S'
+#!/bin/sh
+echo "$1" >> "$DS_LOG"
+case "$1" in
+  power) printf '  mWakefulness=Asleep\nWake Locks: size=1\n  PARTIAL_WAKE_LOCK  '"'"'AudioMix'"'"' ACQ=-1s (uid=1041 ws=WorkSource{10658})\n\n' ;;
+  media.audio_flinger) echo 'ASB Loudness' ;;
+esac
+S
+printf '#!/bin/sh\necho 1\n' > "$T/bin/getprop"
+chmod +x "$T/bin/dumpsys" "$T/bin/getprop"
+: > "$T/ds"
+out="$(PATH="$T/bin:$PATH" DS_LOG="$T/ds" LK_OUT_DIR="$T/out" sh -c '
+  . "$0" >/dev/null 2>&1; . "$1"
+  LK_WAKELOCK_NAME=asb_logkit_123; LK_SCREEN_OFF_SINCE=0; LK_LAST_SCREEN=Awake; LK_SCREENOFF_LONGEST_S=0
+  LK_AUDIO_PLAY=0; LK_WOKE_AT=0; LK_GPU_NOW=0; LK_IN_GAMING=0
+  lk_power_state() { echo battery; }
+  lk_tick_power_read
+  lk_detect_phase 1000; echo "phase=$LK_PHASE_OUT"
+  lk_capture_display_trace_row idle
+  lk_wakelock_live_row
+  LK_TICK_OFF=1; LK_DSP_LIVE_LAST=1; lk_asb_feature_row
+  LK_TICK_OFF=0; lk_asb_feature_row
+' "$C" "$T/fns.sh" 2>&1)"
+printf '%s\n' "$out" | grep -q '^phase=gap$' || f "phase from the shared read: $out"
+[ "$(grep -c '^power$' "$T/ds")" = 1 ] || f "dumpsys power read $(grep -c '^power$' "$T/ds") times for one tick"
+tail -n 1 "$T/out/display_trace.txt" | cut -d'|' -f10 | grep -qx Asleep || f "display row wakefulness: $(tail -n 1 "$T/out/display_trace.txt")"
+grep -q 'AudioMix' "$T/out/wake_live.txt" || f "live wakelock row lost the shared Wake Locks section: $(cat "$T/out/wake_live.txt")"
+[ "$(grep -c '^media.audio_flinger$' "$T/ds")" = 1 ] || f "AudioFlinger dumps for two feature rows (want 1, the screen-on one): $(cat "$T/ds")"
+[ "$fail" = 0 ] && echo "PASS logkit recorder overhead: screen-off ticks hold the lock only for the sysfs rows, binder-heavy work waits for screen-on, one dumpsys power per tick, overhead counted and reported"
+exit "$fail"
+)
+
 t_phase_drain_counter_runtime() (
 # Runtime (field log 16729): the phase mA column averaged current_now samples that exist only
 # while the recorder is awake - a night at 0.75 %/h read 261 mA. The ledger now carries the

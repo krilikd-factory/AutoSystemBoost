@@ -99,13 +99,72 @@ LK_WAKE_SNAP_S=900
 
 LK_WAKELOCK_NAME="asb_logkit_$$"
 LK_HAVE_WAKELOCK=0
+LK_WAKE_LOCK_NODE="${ASB_LK_WAKE_LOCK:-/sys/power/wake_lock}"
+LK_WAKE_UNLOCK_NODE="${ASB_LK_WAKE_UNLOCK:-/sys/power/wake_unlock}"
+# Own accounting of the recorder's wakelock (field log 16729: asb_logkit_16729 was among the
+# top kernel holders in asbdiag, and no capture report said so). BOOTTIME centiseconds from
+# /proc/uptime, summed per acquire/release; screen-off ticks separately. Kept in
+# recorder_overhead.env so a restart or a reboot inside the capture continues the totals.
+LK_WL_T0=""; LK_WL_HELD_CS=0; LK_WL_OFF_HELD_CS=0; LK_WL_TICKS=0; LK_WL_OFF_TICKS=0; LK_WL_DEFERRED=0
+LK_TICK_OFF=0
+lk_wl_now_cs() {
+  _wn=""; read -r _wn _wr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  case "$_wn" in *.*) _wf="${_wn#*.}0"; _wf="${_wf%"${_wf#??}"}"; _wn="${_wn%%.*}" ;; *) _wf=00 ;; esac
+  case "$_wn$_wf" in ''|*[!0-9]*) echo 0; return 0 ;; esac
+  echo $(( _wn * 100 + ${_wf#0} ))
+}
+lk_recorder_overhead_load() {
+  _rol="$LK_OUT_DIR/recorder_overhead.env"
+  [ -s "$_rol" ] || return 0
+  _rov() { _v="$(sed -n "s/^$1=//p" "$_rol" 2>/dev/null | head -n 1)"; case "$_v" in ''|*[!0-9]*) echo 0 ;; *) echo "$_v" ;; esac; }
+  LK_WL_HELD_CS="$(_rov held_cs)"; LK_WL_OFF_HELD_CS="$(_rov screen_off_held_cs)"
+  LK_WL_TICKS="$(_rov ticks)"; LK_WL_OFF_TICKS="$(_rov screen_off_ticks)"; LK_WL_DEFERRED="$(_rov deferred)"
+}
+lk_recorder_overhead_save() {
+  [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
+  _ros="$LK_OUT_DIR/recorder_overhead.env"
+  _ros_node=absent; [ -w "$LK_WAKE_LOCK_NODE" ] && _ros_node=ok
+  printf '%s\n' "wakelock=$LK_WAKELOCK_NAME" "node=$_ros_node" "held_cs=$LK_WL_HELD_CS" "ticks=$LK_WL_TICKS" \
+    "screen_off_ticks=$LK_WL_OFF_TICKS" "screen_off_held_cs=$LK_WL_OFF_HELD_CS" "deferred=$LK_WL_DEFERRED" \
+    > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
+}
 lk_wl_acquire() {
-  [ -w /sys/power/wake_lock ] || return 0
-  echo "$LK_WAKELOCK_NAME" > /sys/power/wake_lock 2>/dev/null && LK_HAVE_WAKELOCK=1
+  [ -w "$LK_WAKE_LOCK_NODE" ] || return 0
+  [ "$LK_HAVE_WAKELOCK" = "1" ] && return 0
+  if echo "$LK_WAKELOCK_NAME" > "$LK_WAKE_LOCK_NODE" 2>/dev/null; then
+    LK_HAVE_WAKELOCK=1; LK_WL_T0="$(lk_wl_now_cs)"
+  fi
 }
 lk_wl_release() {
   [ "$LK_HAVE_WAKELOCK" = "1" ] || return 0
-  echo "$LK_WAKELOCK_NAME" > /sys/power/wake_unlock 2>/dev/null && LK_HAVE_WAKELOCK=0
+  _wlt="$(lk_wl_now_cs)"
+  if [ -n "$LK_WL_T0" ] && [ "$_wlt" -ge "$LK_WL_T0" ] 2>/dev/null; then
+    LK_WL_HELD_CS=$(( LK_WL_HELD_CS + _wlt - LK_WL_T0 ))
+    [ "${LK_TICK_OFF:-0}" = 1 ] && LK_WL_OFF_HELD_CS=$(( LK_WL_OFF_HELD_CS + _wlt - LK_WL_T0 ))
+  fi
+  LK_WL_T0=""
+  lk_recorder_overhead_save
+  echo "$LK_WAKELOCK_NAME" > "$LK_WAKE_UNLOCK_NODE" 2>/dev/null && LK_HAVE_WAKELOCK=0
+}
+
+# One `dumpsys power` per tick. Phase detection, the display row and the live wakelock row each
+# ran their own a few seconds apart - three binder dumps of system_server per tick, screen off
+# included. Read once here, used by all three through LK_TICK_POWER_OK=1, cleared at the end
+# of the tick so nothing outside the loop reads a stale copy.
+LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""
+lk_tick_power_read() {
+  LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""
+  _tpd="$(lk_dumpsys power 2>/dev/null)" || :
+  [ -n "$_tpd" ] || return 0
+  LK_TICK_WAKEFULNESS="$(printf '%s\n' "$_tpd" | grep -m1 'mWakefulness=' | sed 's/.*mWakefulness=//;s/ .*//')"
+  LK_TICK_WAKELOCKS="$(printf '%s\n' "$_tpd" | sed -n '/Wake Locks:/,/^$/p')"
+  _tpd=""
+  LK_TICK_POWER_OK=1
+}
+# Per-tick caches end with the tick.
+lk_tick_end() {
+  LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""
+  LK_TICK_STATUS_OK=0; LK_TICK_STATUS_JSON=""
 }
 
 # ── phase detection ────────────────────────────────────────────────────────
@@ -218,8 +277,12 @@ lk_detect_phase() {
   _now="$1"
   # charging?
   _cs=$(cat /sys/class/power_supply/battery/status 2>/dev/null)
-  # screen state via power manager (cheap, no toybox dep beyond grep/sed)
-  _scr=$(lk_dumpsys power 2>/dev/null | grep -m1 'mWakefulness=' | sed 's/.*mWakefulness=//;s/ .*//')
+  # screen state via power manager - this tick's shared read when the loop made one
+  if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
+    _scr="${LK_TICK_WAKEFULNESS:-}"
+  else
+    _scr=$(lk_dumpsys power 2>/dev/null | grep -m1 'mWakefulness=' | sed 's/.*mWakefulness=//;s/ .*//')
+  fi
   [ -z "$_scr" ] && _scr="$LK_LAST_SCREEN"
   # Record the first seconds after the screen comes on, at tick resolution.
   #
@@ -1843,6 +1906,7 @@ lk_emit_full_day_report() {
     lk_emit_cap_ownership_verdict
     echo ""
     echo "----- WAKE SOURCES (who kept the device awake) -----"
+    lk_recorder_overhead_line
     if [ -s "$LK_OUT_DIR/_wakelock_report.txt" ]; then
       echo "Android batterystats attribution (works without debugfs):"
       echo "see _wakelock_report.txt for the ranked offenders. Top of it:"
@@ -2352,8 +2416,10 @@ lk_epoch_runtime_guard() {
   lk_phase_ledger_flush
   lk_smart_feedback_clear
   lk_epoch_close_report
-  lk_epoch_archive identity_change || return 2
+  # Released (and its totals saved) before the archive: the old epoch's recorder_overhead.env
+  # moves with its report, and nothing from the old counters is written into the new root.
   lk_wl_release
+  lk_epoch_archive identity_change || return 2
   lk_bt_reconnect_stop
   ASB_LK_RESUME_DIR="$LK_OUT_DIR"
   ASB_LK_EPOCH_ROTATED=1
@@ -2463,6 +2529,7 @@ lk_epoch_prepare_resume
 lk_init
 lk_epoch_begin
 lk_stage init
+lk_recorder_overhead_load
 LK_SF_CAPTURE="${LK_START_EPOCH}_$$"
 renice -n 10 -p $$ >/dev/null 2>&1 || true
 # Publish after lk_init created the per-capture directory. If the user later deletes this
@@ -2590,11 +2657,30 @@ while : ; do
   [ "$LK_MAX_SEC" -gt 0 ] && [ "$_elapsed" -ge "$LK_MAX_SEC" ] && break
 
   lk_stage sampling
+  # A screen-off tick (the screen was off at the last tick) holds the recorder's wakelock only
+  # around the cheap sysfs/proc reads below, and leaves the binder-heavy collectors - dumpsys
+  # dumps, `settings` - to run without it or to wait for the screen to come on / the next
+  # phase change. Field log 16729: the recorder held asb_logkit_<pid> through every stage of
+  # every tick, dumpsys included, and it was among the top kernel holders of the night.
+  LK_TICK_OFF=0
+  case "${LK_LAST_SCREEN:-}" in Asleep|Dozing) LK_TICK_OFF=1 ;; esac
+  LK_WL_TICKS=$((LK_WL_TICKS + 1)); [ "$LK_TICK_OFF" = 1 ] && LK_WL_OFF_TICKS=$((LK_WL_OFF_TICKS + 1))
+  _rows_done=0; _phase_changed=0
   lk_wl_acquire
   lk_epoch_runtime_guard
   _guard_rc=$?
   [ "$_guard_rc" -eq 0 ] || [ "$_guard_rc" -eq 1 ] || exit 2
+  LK_TICK_STATUS_OK=0; LK_TICK_STATUS_JSON="$(lk_status_json 2>/dev/null)"; LK_TICK_STATUS_OK=1
   lk_sample_gpu_busy
+  if [ "$LK_TICK_OFF" = 1 ]; then
+    # Screen off: the sysfs/proc rows now, under the lock; then let the phone sleep.
+    lk_stage power_traces
+    lk_capture_perf_trace_row
+    lk_capture_battery_trace_row
+    _rows_done=1
+    lk_wl_release
+  fi
+  lk_tick_power_read
   lk_sample_audio
   # Two small file reads each; a row / snapshot only when something changed.
   command -v lk_codec_observe >/dev/null 2>&1 && { lk_codec_observe "$_now"; lk_stack_observe; }
@@ -2602,7 +2688,14 @@ while : ; do
   # detect phase; on change, flush the ledger and re-open
   lk_stage phase_detection
   lk_detect_phase "$_now"; _new_phase="$LK_PHASE_OUT"
+  if [ "$LK_TICK_OFF" = 1 ]; then
+    case "${LK_LAST_SCREEN:-}" in
+      Asleep|Dozing) : ;;
+      *) LK_TICK_OFF=0; lk_wl_acquire ;;   # the screen came on: the rest is a screen-on tick
+    esac
+  fi
   if [ "$_new_phase" != "$_phase" ]; then
+    _phase_changed=1
     lk_stage phase_transition
     lk_phase_ledger_accumulate
     lk_phase_ledger_flush
@@ -2642,8 +2735,10 @@ while : ; do
   # per-poll capture. Dumpsys calls replace this group stage with their own service name.
   lk_stage power_traces
   lk_io_scheduler_capture "$_now" "$_phase" || true
-  lk_capture_perf_trace_row
-  lk_capture_battery_trace_row
+  if [ "$_rows_done" != 1 ]; then
+    lk_capture_perf_trace_row
+    lk_capture_battery_trace_row
+  fi
   lk_stage display_jank
   lk_capture_display_trace_row "$_phase"
   # After the display row: it has just read the wakefulness this needs (fix121).
@@ -2653,7 +2748,8 @@ while : ; do
   lk_capture_screenoff_class_row "$_phase"
   lk_capture_fsm_media_trace_row "$_phase"
   lk_wakelock_live_row
-  lk_oem_toggle_row
+  # Five `settings get` calls for switches only a hand on the screen can change: screen-on only.
+  if [ "$LK_TICK_OFF" = 1 ]; then LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1)); else lk_oem_toggle_row; fi
   lk_sysui_watch_row
   lk_throttle_row "$_phase"
   # What the user changed, what the charger is doing, and which ASB features are
@@ -2676,8 +2772,17 @@ while : ; do
     _last_wakesnap=$_now
   fi
 
+  # The report and the hourly snapshot (batterystats, netstats, audio and Bluetooth dumps)
+  # wait while the screen stays off: they run at the first screen-on tick or phase change
+  # after they fall due. A folder can only be collected with the screen on, and that tick
+  # brings the report up to date; finalize writes it regardless.
+  _heavy_ok=1
+  [ "$LK_TICK_OFF" = 1 ] && [ "$_phase_changed" != 1 ] && _heavy_ok=0
   # every 15 min: keep the report current for a folder collected at any moment
-  if [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ]; then
+  if [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_heavy_ok" = 0 ]; then
+    [ "${LK_REPORT_WAITING:-0}" = 1 ] || { LK_REPORT_WAITING=1; LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1)); }
+  elif [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ]; then
+    LK_REPORT_WAITING=0
     lk_stage report
     lk_zygisk_snapshot latest
     lk_emit_phase_summary 2>/dev/null || true
@@ -2685,7 +2790,10 @@ while : ; do
     _last_report=$_now
   fi
   # hourly: full state snapshot + interim reports
-  if [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ]; then
+  if [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ] && [ "$_heavy_ok" = 0 ]; then
+    [ "${LK_SNAPSHOT_WAITING:-0}" = 1 ] || { LK_SNAPSHOT_WAITING=1; LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1)); }
+  elif [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ]; then
+    LK_SNAPSHOT_WAITING=0
     lk_stage hourly_snapshot
     lk_snapshot_state "snapshot_${_now}"
     # Refresh the per-UID counters every hour, not only at the very end.
@@ -2711,6 +2819,8 @@ while : ; do
   fi
 
   lk_wl_release
+  lk_tick_end
+  lk_recorder_overhead_save
   lk_stage sleep
   sleep "$LK_POLL_S" &
   LK_SLEEP_PID=$!
