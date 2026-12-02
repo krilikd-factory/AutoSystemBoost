@@ -448,6 +448,14 @@ public final class BtSim {
             expectWrites(sc, 2); expect(sc, "r_readback", "192000"); expect(sc, "rearm_state", "success");
             if (!a.sent.get(1).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": not restored " + a.sent); fails++; }
             break; }
+        case "E20_final_rate_from_audio_device": {   /* test38: the audio side's A2DP device rate, as a player sees it */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); expect(sc, "final_a2dp_rate", "not_exposed"); expect(sc, "final_a2dp_match", "unknown");
+            f("audioMgr").set(null, new FakeAm(48000)); playback(true); run(10000);
+            expect(sc, "final_a2dp_rate", "48000"); expect(sc, "final_a2dp_evidence", "audio_device_rates:48000"); expect(sc, "final_a2dp_match", "0");
+            f("audioMgr").set(null, new FakeAm(48000, 96000, 192000)); playback(false); run(1000);
+            expect(sc, "final_a2dp_rate", "192000"); expect(sc, "final_a2dp_match", "1");
+            break; }
         case "E15_playback_stop_published": {   /* field log 16729: playback_active stayed 1 after the music stopped */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
             start(); run(4000); playback(true); run(10000); expect(sc, "playback_active", "1");
@@ -535,4 +543,8 @@ public final class BtSim {
         if (fails == 0) System.out.println("ok " + sc);
         System.exit(fails == 0 ? 0 : 1);
     }
+
+    public static class FakeDev { final int[] r; FakeDev(int[] r) { this.r = r; } public int getType() { return 8; } public int[] getSampleRates() { return r; } }
+    public static class FakeSpk { public int getType() { return 2; } public int[] getSampleRates() { return new int[] { 48000 }; } }
+    public static class FakeAm { final Object[] d; FakeAm(int... r) { d = new Object[] { new FakeSpk(), new FakeDev(r) }; } public Object[] getDevices(int flags) { return d; } }
 }
