@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-label="Dima Krylov - founder of KRILIKD Factory: AutoSystemBoost, KriZygisk, KRILIKD Kernel">
+  <defs>
+    <radialGradient id="bg" cx="78%" cy="45%" r="75%">
+      <stop offset="0" stop-color="#0b3a2c"/>
+      <stop offset=".45" stop-color="#061a14"/>
+      <stop offset="1" stop-color="#020807"/>
+    </radialGradient>
+    <linearGradient id="name" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ecfdf5"/>
+      <stop offset=".55" stop-color="#6ee7b7"/>
+      <stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#0ea5e9" stop-opacity=".25"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M36 0H0V36" fill="none" stroke="#10b981" stroke-opacity=".07"/>
+    </pattern>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="typeclip"><rect x="70" y="300" width="0" height="40">
+      <animate attributeName="width" values="0;640;640;0;0" keyTimes="0;.3;.8;.95;1" dur="12s" repeatCount="indefinite"/>
+    </rect></clipPath>
+    <style>
+      .f { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      .m { font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace; }
+      .spin { transform-origin: 900px 205px; animation: spin 26s linear infinite; }
+      .spinr { transform-origin: 900px 205px; animation: spin 40s linear infinite reverse; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .float { animation: float 6s ease-in-out infinite; }
+      @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+      .blink { animation: blink 1s step-end infinite; }
+      @keyframes blink { 50% { opacity: 0; } }
+      .l1 { animation: cyc 12s infinite; } .l2 { animation: cyc 12s infinite 4s; opacity: 0; } .l3 { animation: cyc 12s infinite 8s; opacity: 0; }
+      @keyframes cyc { 0% { opacity: 0; } 3% { opacity: 1; } 30% { opacity: 1; } 33% { opacity: 0; } 100% { opacity: 0; } }
+      .fade { animation: fade 1.2s ease-out both; }
+      .fade2 { animation: fade 1.2s ease-out .25s both; }
+      .fade3 { animation: fade 1.2s ease-out .5s both; }
+      @keyframes fade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    </style>
+  </defs>
+
+  <rect width="1200" height="420" rx="26" fill="url(#bg)"/>
+  <rect width="1200" height="420" rx="26" fill="url(#grid)"/>
+  <rect x="1" y="1" width="1198" height="418" rx="25" fill="none" stroke="#34d399" stroke-opacity=".22"/>
+
+  <!-- orbit system -->
+  <g class="spinr">
+    <circle cx="900" cy="205" r="165" fill="none" stroke="url(#ring)" stroke-width="1.5" stroke-dasharray="4 10"/>
+    <circle cx="1065" cy="205" r="6" fill="#2dd4bf" filter="url(#glow)"/>
+  </g>
+  <g class="spin">
+    <circle cx="900" cy="205" r="122" fill="none" stroke="#34d399" stroke-opacity=".35" stroke-width="1.5"/>
+    <circle cx="900" cy="83" r="7" fill="#34d399" filter="url(#glow)"/>
+    <circle cx="1006" cy="266" r="5" fill="#a7f3d0" filter="url(#glow)"/>
+    <circle cx="794" cy="266" r="4" fill="#5eead4" filter="url(#glow)"/>
+  </g>
+  <g class="float">
+    <circle cx="900" cy="205" r="84" fill="#04140f" stroke="#34d399" stroke-width="2.5" filter="url(#glow)"/>
+    <circle cx="900" cy="205" r="70" fill="none" stroke="#10b981" stroke-opacity=".5" stroke-dasharray="2 6"/>
+    <text class="f" x="900" y="226" text-anchor="middle" font-size="60" font-weight="900" fill="url(#name)" letter-spacing="2">KF</text>
+  </g>
+  <g class="f" font-size="13" font-weight="700" fill="#9fe7c9" letter-spacing="1.5">
+    <text x="900" y="398" text-anchor="middle">ASB · KRIZYGISK · KERNEL</text>
+  </g>
+
+  <!-- text block -->
+  <g class="fade">
+    <text class="m" x="70" y="92" font-size="16" fill="#34d399" letter-spacing="2">~/krilikd $ whoami</text>
+  </g>
+  <g class="fade2">
+    <text class="f" x="66" y="168" font-size="68" font-weight="900" fill="url(#name)" letter-spacing="-1">Dima Krylov</text>
+  </g>
+  <g class="fade3">
+    <text class="f" x="70" y="212" font-size="22" fill="#c9f2e2">Political strategist · IT specialist</text>
+    <text class="f" x="70" y="246" font-size="18" fill="#7fb5a3">Founder of <tspan fill="#6ee7b7" font-weight="800">KRILIKD Factory</tspan> — root tools for OnePlus</text>
+  </g>
+
+  <!-- cycling terminal line -->
+  <g class="m" font-size="18">
+    <text x="70" y="326" fill="#34d399">❯</text>
+    <g clip-path="url(#typeclip)">
+      <text class="l1" x="94" y="326" fill="#ecfdf5">AutoSystemBoost — a phone that learns your day</text>
+      <text class="l2" x="94" y="326" fill="#ecfdf5">KriZygisk — Zygisk for every root manager</text>
+      <text class="l3" x="94" y="326" fill="#ecfdf5">KRILIKD Kernel — GKI, KernelSU-Next, SUSFS</text>
+    </g>
+    <rect class="blink" x="70" y="342" width="12" height="3" fill="#34d399"/>
+  </g>
+</svg>
