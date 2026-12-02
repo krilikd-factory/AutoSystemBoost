@@ -11769,6 +11769,83 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag cop
 echo 'PASS tmpfs log cap: past 256 KB head (boot lines) and tail kept, one marker carries removed lines/bytes/deaths, asbdiag death total unchanged across two cuts, small logs untouched, wired into the half-hour pass and apply_profile'
 )
 
+t_ten_minute_fold_runtime() (
+# V66 test35: the LSPosed modules-log sweep and the aggressive background-trim six-hour pass
+# lost their own loops (each a shell plus a sleep for the whole uptime) and ride the existing
+# five-minute pass every second tick. Executes the real block of that pass and the real
+# bg_trim functions over simulated ticks: same ten-minute cadence, same six hours of wall time,
+# same stop conditions, and nothing at all when the cards are off.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+S="$ROOT/service.sh"
+fail() { echo "FAIL ten-minute fold: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+# No loop of their own any more.
+! grep -q 'sleep 600$' "$S" || fail 'a sleep-600 loop is back'
+grep -c 'asb_lsposed.sh" sweep' "$S" | grep -qx 1 || fail 'the sweep is started from more than one place'
+! sed -n '/^asb_bg_trim_periodic() {/,/^}/p' "$S" | grep -q 'while' || fail 'asb_bg_trim_periodic still loops'
+# The ten-minute block of the five-minute pass, exactly as shipped.
+sed -n '/^    _p10=\$(( \${_p10:-0} + 1 ))$/,/^    \[ \$(( _ho_now - _wd_last )) -ge 1800 \]/p' "$S" | sed '$d' > "$T/p10.sh"
+[ "$(wc -l < "$T/p10.sh")" -gt 10 ] || fail 'ten-minute block not found'
+[ "$(grep -n '^    _p10=' "$S" | head -1 | cut -d: -f1)" -lt "$(grep -n '_wd_last="\$_ho_now"' "$S" | head -1 | cut -d: -f1)" ] \
+  || fail 'the ten-minute block runs only on the half-hour step'
+sed -n '/^ASB_BG_PERIODIC=/p; /^asb_bg_trim_periodic() {/,/^}/p; /^asb_bg_trim_periodic_tick() {/,/^}/p' "$S" > "$T/bg.sh"
+grep -q '^asb_bg_trim_periodic_tick() {' "$T/bg.sh" || fail 'bg_trim tick not found'
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/lspd"
+printf '#!/bin/sh\necho "sweep $*" >> "%s/calls"\n' "$T" > "$T/mod/runtime/asb_lsposed.sh"
+{
+  echo "MODDIR='$T/mod'; ASB_LSPD_DIR='$T/lspd'; ASB_BG_PERIODIC='$T/bgp'; C='$T/calls'"
+  echo 'sleep() { :; }'
+  echo 'asb_bg_trim_apply_buckets() { echo apply >> "$C"; }'
+  echo 'asb_bg_trim_screen_off() { [ "${SCREEN_OFF:-0}" = 1 ]; }'
+  echo 'asb_bg_trim_reclaim_once() { echo reclaim >> "$C"; }'
+  echo 'asb_bg_bucket_restore() { echo restore >> "$C"; }'
+  echo ". '$T/bg.sh'"
+  echo "tick() { _ho_now=\"\$1\"; . '$T/p10.sh'; echo \"tick \$1\" >> \"\$C\"; }"
+  echo 'ticks() { t=$1; while [ "$t" -le "$2" ]; do tick "$t"; t=$((t + 300)); done; }'
+} > "$T/run.sh"
+for SH in bash sh; do
+  # LSPosed: keep -> nothing; off -> a sweep on every second tick; no LSPosed -> nothing.
+  : > "$T/calls"; printf 'lsposed_verbose=keep\nBG_TRIM_LEVEL=safe\n' > "$T/mod/config/governor.conf"
+  $SH -c ". '$T/run.sh'; ticks 1000 2500"
+  ! grep -q '^sweep' "$T/calls" || fail "$SH: keep swept"
+  : > "$T/calls"; printf 'lsposed_verbose=off\nBG_TRIM_LEVEL=safe\n' > "$T/mod/config/governor.conf"
+  $SH -c ". '$T/run.sh'; ticks 1000 2500"
+  [ "$(tr '\n' ' ' < "$T/calls")" = 'tick 1000 sweep sweep tick 1300 tick 1600 sweep sweep tick 1900 tick 2200 sweep sweep tick 2500 ' ] \
+    || fail "$SH: sweep cadence: $(tr '\n' ' ' < "$T/calls")"
+  rmdir "$T/lspd"; : > "$T/calls"
+  $SH -c ". '$T/run.sh'; ticks 1000 2500"
+  ! grep -q '^sweep' "$T/calls" || fail "$SH: swept without LSPosed"
+  mkdir -p "$T/lspd"
+  # bg_trim aggressive: armed at boot, first pass after six hours of WALL time, then every six.
+  : > "$T/calls"; rm -f "$T/bgp"; printf 'lsposed_verbose=keep\nBG_TRIM_LEVEL=aggressive\n' > "$T/mod/config/governor.conf"
+  $SH -c ". '$T/run.sh'; date() { echo 100000; }; asb_bg_trim_periodic; unset -f date; ticks 100300 144000"
+  [ "$(grep -c '^apply$' "$T/calls")" = 2 ] || fail "$SH: six-hour passes in 44000 s: $(grep -c '^apply$' "$T/calls")"
+  first="$(awk '/^apply$/ { print t; exit } /^tick/ { t = $2 }' "$T/calls")"
+  [ "$first" -ge 121300 ] && [ "$first" -le 121900 ] || fail "$SH: first pass after tick $first, want six hours after 100000 within ten minutes"
+  ! grep -q '^reclaim$' "$T/calls" || fail "$SH: reclaimed with the screen on"
+  : > "$T/calls"; echo 100000 > "$T/bgp"
+  $SH -c ". '$T/run.sh'; SCREEN_OFF=1; ticks 121600 121900"
+  grep -q '^reclaim$' "$T/calls" || fail "$SH: no screen-off reclaim on the six-hour pass"
+  # Switched to safe: the pass stops for good, the boot-time buckets stand.
+  : > "$T/calls"; echo 100000 > "$T/bgp"; printf 'BG_TRIM_LEVEL=safe\n' > "$T/mod/config/governor.conf"
+  $SH -c ". '$T/run.sh'; ticks 121600 121900; ticks 200000 200300"
+  if grep -q '^apply$\|^restore$' "$T/calls" || [ -e "$T/bgp" ]; then fail "$SH: safe did not stop the pass: $(tr '\n' ' ' < "$T/calls")"; fi
+  # Switched off: buckets handed back once, then nothing.
+  : > "$T/calls"; echo 100000 > "$T/bgp"; printf 'BG_TRIM_LEVEL=off\n' > "$T/mod/config/governor.conf"
+  $SH -c ". '$T/run.sh'; ticks 121600 121900; ticks 200000 200300"
+  [ "$(grep -c '^restore$' "$T/calls")" = 1 ] && ! grep -q '^apply$' "$T/calls" && [ ! -e "$T/bgp" ] \
+    || fail "$SH: off: $(tr '\n' ' ' < "$T/calls")"
+  # Never armed (not aggressive at boot): nothing runs and the config is not even read.
+  : > "$T/calls"; rm -f "$T/bgp"; printf 'lsposed_verbose=keep\nBG_TRIM_LEVEL=aggressive\n' > "$T/mod/config/governor.conf"
+  rmdir "$T/lspd"
+  $SH -c ". '$T/run.sh'; grep() { echo grep >> \"\$C\"; }; ticks 121600 122200; ticks 500000 500300"
+  ! grep -q '^grep$\|^apply$\|^restore$\|^sweep' "$T/calls" || fail "$SH: an idle pass read the config or ran: $(tr '\n' ' ' < "$T/calls")"
+  mkdir -p "$T/lspd"
+done
+echo 'PASS ten-minute fold: LSPosed sweep and the bg_trim six-hour pass ride every second five-minute tick (same 10-min cadence, same 6 h wall time, same stop on safe/off); nothing runs with the cards off'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
