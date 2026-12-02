@@ -4536,6 +4536,7 @@ html[data-asb-theme="light"] .cfg-profile-folder { color:var(--text) !important;
 .cfg-reset-choice .cfg-reset-choice-title { display:block; font-size:13px; font-weight:800; }
 .cfg-reset-choice .cfg-reset-choice-copy { display:block; margin-top:4px; color:rgba(231,234,238,.57); font-size:11px; line-height:1.35; }
 .cfg-reset-choice.smart { border-color:rgba(251,191,36,.30); }
+.cfg-reset-choice.restore { border-color:rgba(52,211,153,.32); }
 .cfg-reset-choice.armed { color:#201300; border-color:rgba(255,190,54,.88); background:linear-gradient(135deg,#ffd166,#f6a623); }
 .cfg-reset-choice.armed .cfg-reset-choice-copy { color:rgba(32,19,0,.72); }
 
@@ -8002,6 +8003,10 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu { background: #f
     <button class="cfg-reset-choice smart" id="cfgResetSmartBtn" type="button" onclick="cfgResetDialogRun('smart')">
       <span class="cfg-reset-choice-title" data-i18n="cfg_reset_smart_title">Reset Smart learning</span>
       <span class="cfg-reset-choice-copy" data-i18n="cfg_reset_smart_copy">Keeps your category settings and clears only Smart’s learned behaviour.</span>
+    </button>
+    <button class="cfg-reset-choice restore" id="cfgRestoreBtn" type="button" onclick="cfgResetDialogRun('restore')">
+      <span class="cfg-reset-choice-title" data-i18n="cfg_restore_title">Restore my settings</span>
+      <span class="cfg-reset-choice-copy" id="cfgRestoreCopy" data-i18n="cfg_restore_copy">Brings back the category settings saved before the last update or reset.</span>
     </button>
   </div>
 </div>
@@ -18664,7 +18669,7 @@ function cfgResetDialogClose() {
   clearTimeout(_cfgReset.timer); _cfgReset.armed = ''; modal.hidden = true; modal.setAttribute('aria-hidden', 'true');
 }
 function cfgResetDialogPaint() {
-  [['settings','cfgResetAllBtn','cfg_reset_all_title','Reset all category settings'], ['smart','cfgResetSmartBtn','cfg_reset_smart_title','Reset Smart learning']].forEach(function(x) {
+  [['settings','cfgResetAllBtn','cfg_reset_all_title','Reset all category settings'], ['smart','cfgResetSmartBtn','cfg_reset_smart_title','Reset Smart learning'], ['restore','cfgRestoreBtn','cfg_restore_title','Restore my settings']].forEach(function(x) {
     const b = _el(x[1]); if (!b) return;
     const armed = _cfgReset.armed === x[0]; b.classList.toggle('armed', armed);
     const title = b.querySelector('.cfg-reset-choice-title');
@@ -18691,13 +18696,30 @@ async function cfgResetSettings() {
   const snapshot = '/data/adb/asb/governor.conf.snapshot';
   const r = await run('sh ' + shQuote(writer) + ' import ' + shQuote(shipped) + ' ' + shQuote(snapshot) + ' ' + cfgProfileArgs());
   if (!r || r.errno !== 0) { toast(cfgResultText(r) || T('cfg_reset_all_fail', 'Could not reset category settings'), 'bad'); return false; }
+  /* A deliberate reset: the config guard must never undo it at the next boot. */
+  try { await run('sh ' + shQuote(MD + '/runtime/asb_config_guard.sh') + ' mark-reset'); } catch (e) {}
   await cfgLoad(true); cfgRender();
   toast(T('cfg_reset_all_done', 'Category settings reset to ASB defaults'), 'good'); return true;
+}
+/* Config guard (test39): the newest pre-update backup or the durable snapshot, through the
+ * same validated writer. The guard restores a reset nobody asked for at boot by itself; this
+ * is the explicit way back, for example after a deliberate reset. */
+async function cfgRestoreSettings() {
+  try {
+    const r = await run('sh ' + shQuote(MD + '/runtime/asb_config_guard.sh') + ' restore');
+    const out = (r && r.stdout) || '';
+    const m = /restored=(\d+)/.exec(out);
+    if (!r || r.errno !== 0 || !m || m[1] === '0') {
+      toast(T('cfg_restore_none', 'No saved settings to restore'), 'bad'); return false;
+    }
+    await cfgLoad(true); cfgRender();
+    toast(T('cfg_restore_done', 'Settings restored: %s').replace('%s', m[1]), 'good'); return true;
+  } catch (e) { toast(T('cfg_restore_none', 'No saved settings to restore'), 'bad'); return false; }
 }
 async function cfgResetDialogRun(kind) {
   if (_cfgReset.armed !== kind) { cfgResetDialogArm(kind); return; }
   clearTimeout(_cfgReset.timer); _cfgReset.armed = ''; cfgResetDialogPaint();
-  const ok = kind === 'settings' ? await cfgResetSettings() : await cfgSmartReset();
+  const ok = kind === 'settings' ? await cfgResetSettings() : kind === 'restore' ? await cfgRestoreSettings() : await cfgSmartReset();
   if (ok) cfgResetDialogClose();
 }
 

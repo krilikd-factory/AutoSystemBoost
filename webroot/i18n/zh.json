@@ -4999,5 +4999,9 @@
   "upd_why_other": "等待下次重启（{r}）",
   "upd_toast_soft": "已请求快速重启",
   "upd_toast_soft_fail": "快速重启不可用 - 请重启手机",
-  "upd_close": "关闭"
+  "upd_close": "关闭",
+  "cfg_restore_title": "恢复我的设置",
+  "cfg_restore_copy": "恢复上次更新或重置前保存的分类设置。",
+  "cfg_restore_done": "已恢复设置：%s",
+  "cfg_restore_none": "没有可恢复的已保存设置"
 }

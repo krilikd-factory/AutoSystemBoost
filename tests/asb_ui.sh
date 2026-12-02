@@ -11936,7 +11936,7 @@ for k in ("['conf', 'cat ' + CFG_FILE]", "['ledger', CFG_LEDGER_CMD]", "['trials
           "['mmfeed', mmfeedStatusCmd()]", "['pkg', packageTweakStatusCmd()]", "['devclass',"):
     assert k in parts, 'Settings batch lost ' + k
 assert 'const CFG_FRESH_MS = 30000;' in h and 'function cfgLoad(force) {' in h
-assert h.count('await cfgLoad(true); cfgRender();') == 2, 'reset/import must force a fresh read'
+assert h.count('await cfgLoad(true); cfgRender();') == 3, 'reset/import/restore must force a fresh read'
 poll = body('async function pollLive(visible, prefetch) {')
 assert poll.count('runBatch(') == 1, 'Monitor poll is not one batch'
 for old in ("await run('cat /dev/.asb/learner_state.json", "await run('/data/adb/modules/AutoSystemBoost/bin/asb status", "await run('cat /dev/.asb/recovery.json"):

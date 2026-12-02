@@ -4999,5 +4999,9 @@
   "upd_why_other": "es ist für den nächsten Neustart vorgemerkt ({r})",
   "upd_toast_soft": "Schneller Neustart angefordert",
   "upd_toast_soft_fail": "Schneller Neustart nicht verfügbar - bitte neu starten",
-  "upd_close": "Schließen"
+  "upd_close": "Schließen",
+  "cfg_restore_title": "Meine Einstellungen wiederherstellen",
+  "cfg_restore_copy": "Holt die vor dem letzten Update oder Zurücksetzen gespeicherten Kategorie-Einstellungen zurück.",
+  "cfg_restore_done": "Einstellungen wiederhergestellt: %s",
+  "cfg_restore_none": "Keine gespeicherten Einstellungen vorhanden"
 }

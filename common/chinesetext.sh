@@ -143,6 +143,7 @@ ASB_L_CAM_LIVE_DIRTY2="本次安装跳过相机色彩；重启后只需再安装
 ASB_L_FIX_SYSSYS="已删除旧版本遗留的错误 system/system 路径"
 ASB_I_OEM_KEPT="已记录当前的 OEM 开关"
 ASB_I_PROFILE_KEPT="已保留电源配置"
+ASB_I_CFG_RECOVERED="设置已变回默认 - 已恢复您保存的选择"
 ASB_I_PACK_CERT="设备包已通过此固件认证"
 ASB_I_DSP_ABI="已为此设备选择效果"
 ASB_I_DSP_ATTACH="attacher 已就绪（在全局混音上创建效果）"
