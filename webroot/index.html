@@ -1802,6 +1802,26 @@ body.config-active #livePage.open {
      chip belonging to the last row rather than to the card. */
   gap: 10px;
 }
+/* Live update status (V66 test36): one line under the header after an ASB update - active
+   without a reboot, waiting for a quick restart or a reboot, or failed. Painted only from
+   asb_update_apply.sh status; hidden when there is nothing to say. */
+.upd-note { width: 100%; margin: 10px 0 14px; padding: 10px 12px; border-radius: 14px;
+  display: flex; gap: 10px; align-items: flex-start; box-sizing: border-box;
+  background: rgba(127,127,127,0.08); border: 1px solid rgba(127,127,127,0.18);
+  border-left: 3px solid var(--accent); color: var(--text); }
+.upd-note[hidden] { display: none; }
+.upd-note.warn { border-left-color: #f0a020; }
+.upd-note.bad { border-left-color: #ff5a5a; }
+.upd-note-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; line-height: 1.35; }
+.upd-note-title { font-weight: 700; font-size: 13px; }
+.upd-note-body { color: var(--text-secondary, var(--text)); overflow-wrap: anywhere; }
+.upd-note-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.upd-note-btn { border: 0; border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 12px; font-weight: 700;
+  background: var(--accent); color: #031512; cursor: pointer; white-space: nowrap; }
+.upd-note-btn[hidden] { display: none; }
+.upd-note-btn.armed { background: #f0a020; }
+.upd-note-x { border: 0; background: transparent; color: var(--text-secondary, var(--text)); font-size: 18px; line-height: 1;
+  padding: 2px 4px; cursor: pointer; }
 .smart-banner-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -7259,6 +7279,18 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu { background: #f
         </svg>
         <span data-i18n="nav_config">Config</span>
       </button>
+    </div>
+  </div>
+
+  <!-- Live update status (V66 test36), see asbUpdRefresh. -->
+  <div class="upd-note" id="updNote" hidden role="status" aria-live="polite">
+    <div class="upd-note-text">
+      <span class="upd-note-title" id="updNoteTitle"></span>
+      <span class="upd-note-body" id="updNoteBody"></span>
+    </div>
+    <div class="upd-note-actions">
+      <button class="upd-note-x" id="updNoteClose" type="button" onclick="asbUpdDismiss()" aria-label="Close">&times;</button>
+      <button class="upd-note-btn" id="updNoteBtn" type="button" hidden onclick="asbUpdAction()"></button>
     </div>
   </div>
 
@@ -18278,6 +18310,136 @@ async function cfgReboot() {
  * userspace restart, or asks init to restart the Zygote only after the helper verified that
  * the runtime service is live. Full reboot remains the required path for overlay/kernel work.
  */
+/* Live update status (V66 test36).
+ *
+ * runtime/asb_update_apply.sh decides at install time how an update takes effect: live (only
+ * runtime files changed and the root manager can hot-install - ASB restarts its own service),
+ * a quick userspace restart (boot-stage files changed), or a reboot (mounted system/vendor
+ * files, Zygisk, binds, or a manager without live install). Its "status" folds that and what
+ * happened since into one view; this paints the view as one note under the header. Every value
+ * from the shell goes through textContent; the only actions are the existing reboot command and
+ * the helper's own soft-apply, each behind a second tap. */
+const ASB_UPDATE_APPLY = MD + '/runtime/asb_update_apply.sh';
+let _asbUpdModel = null, _asbUpdArmed = 0, _asbUpdPoll = 0;
+function asbUpdParse(text) {
+  const kv = {};
+  String(text || '').split('\n').forEach(function (l) {
+    const i = l.indexOf('=');
+    if (i <= 0) return;
+    const k = l.slice(0, i).trim();
+    if (/^[a-z_]+$/.test(k) && !(k in kv)) kv[k] = l.slice(i + 1).trim();
+  });
+  return kv;
+}
+function asbUpdFill(s, map) {
+  return String(s).replace(/\{([a-z]+)\}/g, function (m, k) { return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : m; });
+}
+function asbUpdWhy(kv) {
+  const d = String(kv.detail || '').split(',').filter(Boolean).slice(0, 2).join(', ') || '-';
+  const map = { d: d, r: String(kv.reason || '-') };
+  switch (kv.reason) {
+    case 'overlay_changed': return asbUpdFill(T('upd_why_overlay', 'it changes files mounted into system/vendor ({d})'), map);
+    case 'zygisk_or_init_changed': return asbUpdFill(T('upd_why_init', 'it changes Zygisk or init files loaded only at boot ({d})'), map);
+    case 'bind_payload_changed': return T('upd_why_binds', 'it changes vendor files ASB binds at boot');
+    case 'boot_stage_changed': return asbUpdFill(T('upd_why_boot', 'it changes boot-stage files ({d})'), map);
+    case 'no_hot_install': return T('upd_why_no_hot', 'this root manager cannot apply a module live');
+    case 'old_disabled': return T('upd_why_disabled', 'ASB is disabled; the update applies with the next reboot');
+    case 'running_version_cannot_quick_restart': return asbUpdFill(T('upd_why_no_quick', 'it changes boot-stage files ({d}) and the running version cannot stop itself for a quick restart'), map);
+    case 'manager_fallback': case 'hot_script_not_run': return T('upd_why_fallback', 'the root manager staged it for the next reboot instead of applying it live');
+    default: return asbUpdFill(T('upd_why_other', 'it is staged for the next reboot ({r})'), map);
+  }
+}
+/* {tone, title, body, action} for a status view, or null when there is nothing to show. */
+function asbUpdModel(kv) {
+  if (!kv || !kv.view || kv.view === 'none') return null;
+  const v = String(kv.to_version || '').replace(/[^A-Za-z0-9._+-]/g, '').slice(0, 40) || '?';
+  const f = function (key, en) { return asbUpdFill(T(key, en), { v: v }); };
+  const why = asbUpdWhy(kv);
+  switch (kv.view) {
+    case 'live_active': {
+      let body = T('upd_body_active', 'Applied without a reboot: ASB restarted its own service, your settings are kept.');
+      if (kv.cli_stale === '1') body += ' ' + T('upd_note_cli', 'The terminal command asbdiag stays at the previous version until the next restart; asbdiag in the WebUI is current.');
+      return { tone: 'ok', title: f('upd_title_active', 'Update {v} is active'), body: body, action: null };
+    }
+    case 'live_applying':
+      return { tone: 'ok', title: f('upd_title_applying', 'Applying update {v}'), body: T('upd_body_applying', 'ASB is restarting its service with the new version; this takes a few seconds.'), action: null };
+    case 'live_failed':
+      return { tone: 'bad', title: f('upd_title_failed', 'Update {v}: reboot to finish'),
+        body: asbUpdFill(T('upd_body_failed', 'The files are installed, but ASB could not restart cleanly ({r}). A reboot finishes the update.'), { r: String(kv.reason || '-') }), action: 'reboot' };
+    case 'pending_soft':
+      return { tone: 'warn', title: f('upd_title_soft', 'Update {v} is ready'),
+        body: asbUpdFill(T('upd_body_soft', 'A quick userspace restart applies it (about 20 s, no full reboot). Reason: {why}.'), { why: why }), action: 'soft' };
+    case 'pending_reboot':
+      return { tone: 'warn', title: f('upd_title_reboot', 'Update {v}: reboot needed'),
+        body: asbUpdFill(T('upd_body_reboot', 'A reboot applies it. Reason: {why}.'), { why: why }), action: 'reboot' };
+    case 'reboot_still_needed':
+      return { tone: 'warn', title: f('upd_title_still', 'Update {v}: full reboot still needed'),
+        body: asbUpdFill(T('upd_body_still', 'The quick restart moved it in, but a full reboot is still needed: {why}.'), { why: why }), action: 'reboot' };
+    case 'applied_soft':
+      return { tone: 'ok', title: f('upd_title_applied', 'Update {v} applied'), body: T('upd_body_applied_soft', 'Applied by the quick userspace restart.'), action: null };
+    case 'applied_reboot':
+      return { tone: 'ok', title: f('upd_title_applied', 'Update {v} applied'), body: T('upd_body_applied_reboot', 'Applied with the reboot.'), action: null };
+    default: return null;
+  }
+}
+function asbUpdKey(kv) { return String(kv.ts || '') + ':' + String(kv.view || ''); }
+function asbUpdPaint(kv) {
+  const box = _el('updNote');
+  if (!box) return;
+  const m = asbUpdModel(kv);
+  let dismissed = '';
+  try { dismissed = localStorage.getItem('asb_upd_dismissed') || ''; } catch (e) {}
+  _asbUpdModel = m ? Object.assign({ key: asbUpdKey(kv) }, m) : null;
+  if (!m || dismissed === asbUpdKey(kv)) { box.hidden = true; return; }
+  box.classList.toggle('warn', m.tone === 'warn');
+  box.classList.toggle('bad', m.tone === 'bad');
+  _el('updNoteTitle').textContent = m.title;
+  _el('updNoteBody').textContent = m.body;
+  const btn = _el('updNoteBtn');
+  _asbUpdArmed = 0;
+  btn.classList.remove('armed');
+  btn.hidden = !m.action;
+  btn.textContent = m.action === 'soft' ? T('upd_btn_soft', 'Apply') : T('upd_btn_reboot', 'Reboot');
+  const close = _el('updNoteClose');
+  if (close) close.setAttribute('aria-label', T('upd_close', 'Close'));
+  box.hidden = false;
+}
+async function asbUpdRefresh() {
+  let r = null;
+  try { r = await run('sh ' + shQuote(ASB_UPDATE_APPLY) + ' status 2>/dev/null'); } catch (e) { r = null; }
+  if (!r || r.errno) return;
+  const kv = asbUpdParse(r.stdout);
+  asbUpdPaint(kv);
+  /* While the new service starts, look again a few times; never longer than two minutes. */
+  if (kv.view === 'live_applying' && _asbUpdPoll < 40) { _asbUpdPoll++; setTimeout(asbUpdRefresh, 3000); }
+}
+function asbUpdDismiss() {
+  if (_asbUpdModel) { try { localStorage.setItem('asb_upd_dismissed', _asbUpdModel.key); } catch (e) {} }
+  const box = _el('updNote');
+  if (box) box.hidden = true;
+}
+async function asbUpdAction() {
+  const m = _asbUpdModel, btn = _el('updNoteBtn');
+  if (!m || !m.action || !btn) return;
+  const now = Date.now();
+  if (!_asbUpdArmed || now - _asbUpdArmed > 4000) {
+    _asbUpdArmed = now;
+    btn.classList.add('armed');
+    btn.textContent = T('cfg_reset_confirm', 'Tap again to confirm');
+    return;
+  }
+  _asbUpdArmed = 0;
+  btn.classList.remove('armed');
+  if (m.action === 'soft') {
+    let r = null;
+    try { r = await run('sh ' + shQuote(ASB_UPDATE_APPLY) + ' soft-apply 2>/dev/null'); } catch (e) { r = null; }
+    if (r && /requested=1/.test(r.stdout || '')) toast(T('upd_toast_soft', 'Quick restart requested'), 'perf');
+    else { toast(T('upd_toast_soft_fail', 'Quick restart is not available - reboot instead'), 'warn'); asbUpdRefresh(); }
+    return;
+  }
+  toast(T('t_rebooting', 'Rebooting\u2026'), 'perf');
+  await run('svc power reboot 2>/dev/null || reboot');
+}
 let _cfgSoftArmed = 0;
 const ASB_QUICK_RESTART = MD + '/runtime/asb_quick_restart.sh';
 const ASB_LANG_NAMES = { en:'English', ru:'Русский', uk:'Українська', de:'Deutsch',
@@ -27920,6 +28082,9 @@ function asbStartupWarmCaches() {
      * (the page is not held), and the last verdict is painted at once from this viewer's
      * cache until the fresh one arrives. */
     asbStartupLater(zygiskHeaderRefresh, 150, 0);
+    /* Live update status (V66 test36): one small read; the note stays hidden when there is
+     * nothing to report. */
+    asbStartupLater(asbUpdRefresh, 200, 0);
   };
   const probe = window._asbBootIntroProbe;
   if (probe && typeof probe.then === 'function') probe.then(warm, function () { warm(false); });
