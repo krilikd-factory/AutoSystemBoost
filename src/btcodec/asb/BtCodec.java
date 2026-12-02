@@ -647,7 +647,7 @@ public final class BtCodec {
      * (48 kHz with three offered rates) before the attempt began; MAX_WRITES alone bounds the
      * work, and the profiles a fallback never reached are reported as untested. */
     private static final int MAX_WRITES = 6;
-    private static final long READBACK_MS = 1500, RETRY_MS = 3000;
+    private static final long READBACK_MS = 1500, RETRY_MS = 3000, REARM_DWELL_MS = 4000;
 
     static final class Profile { final long q; final long r; Profile(long q, long r) { this.q = q; this.r = r; } }
 
@@ -969,7 +969,25 @@ public final class BtCodec {
         if (stage == 1) {
             rearmState = readR == inter ? "intermediate_applied" : "failed:intermediate_not_kept";
             if (readQ == p.q && readR == p.r) { rearmBusy = false; evaluate(exit); plan(false); return; }   /* nothing moved */
-            if (writes < MAX_WRITES) { sendRearm(exit, ctxDev, after, p, inter, 2); return; }
+            if (writes < MAX_WRITES) {
+                /* V66 test35: dwell at the intermediate rate before restoring it. Field 02.12
+                 * (test34): 96 kHz held ~1.5 s, then 192 kHz was written; the stack read 192 yet the
+                 * player's chain did not. The manual 96 -> 192 that worked on 30.11 had seconds
+                 * between the steps: give the platform time to re-open the A2DP output at 96 kHz,
+                 * so the second change is a real change for it, not one merged with the first. */
+                final String stage1 = rearmState;
+                rearmState = "intermediate_dwell";
+                republish();
+                final Object cfgNow = after;
+                handler.postDelayed(() -> {
+                    if (myAttempt != attempt || mySeq != writeSeq || !rearmBusy) { stale++; return; }
+                    /* the requested pair is restored even if the music stopped meanwhile: the link
+                     * must never be left at the intermediate rate */
+                    rearmState = stage1;
+                    sendRearm(exit, ctxDev, cfgNow, p, inter, 2);
+                }, REARM_DWELL_MS);
+                return;
+            }
             rearmBusy = false; evaluate(exit); plan(false); return;
         }
         rearmBusy = false;

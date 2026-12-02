@@ -348,7 +348,7 @@ public final class BtSim {
         case "E02_nominal_192_playback_rearm": {   /* BT-31/34/37/40: the link already reads 192 (the "Maximum did nothing" case) */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
             start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0); expect(sc, "rearm_state", "not_needed");
-            playback(true); run(6000);
+            playback(true); run(10000);
             expectWrites(sc, 2);
             if (!a.sent.get(0).startsWith("8009@8 ") || !a.sent.get(1).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": rearm sequence " + a.sent); fails++; }
             expect(sc, "state", "applied"); expect(sc, "reason", "activated_during_playback"); expect(sc, "rearm_state", "success");
@@ -365,21 +365,21 @@ public final class BtSim {
         case "E03_max_nominal_best_rearm": {   /* BT-32: Maximum on a link already at its best pair is not a silent no-op */
             setup(lhdc(0x20, 0x8007, 0x2A, "accept"), "max", "max"); f("events").setBoolean(null, true);
             start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0);
-            playback(true); run(6000); expectWrites(sc, 2); expect(sc, "rearm_state", "success"); expect(sc, "pair_final", "32775@192000");
+            playback(true); run(10000); expectWrites(sc, 2); expect(sc, "rearm_state", "success"); expect(sc, "pair_final", "32775@192000");
             break; }
         case "E04_boot_write_then_playback": {   /* the auto case: 48 -> 192 written before any playback, then music starts */
             setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
             start(); run(4000); expect(sc, "state", "applied"); expect(sc, "activated_during_playback", "0"); expectWrites(sc, 1);
-            playback(true); run(6000); expectWrites(sc, 3); expect(sc, "rearm_state", "success"); expect(sc, "activated_during_playback", "1");
+            playback(true); run(10000); expectWrites(sc, 3); expect(sc, "rearm_state", "success"); expect(sc, "activated_during_playback", "1");
             break; }
         case "E05_write_during_playback_no_rearm": {   /* the manual 96 -> 192 case: a value-changing write while music plays */
             setup(lhdc(0x8, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("playbackActive").setBoolean(null, true);
             start(); run(4000); expect(sc, "state", "applied"); expect(sc, "activated_during_playback", "1"); expectWrites(sc, 1);
-            playback(false); playback(true); run(6000); expectWrites(sc, 1); expect(sc, "rearm_state", "not_needed");
+            playback(false); playback(true); run(10000); expectWrites(sc, 1); expect(sc, "rearm_state", "not_needed");
             break; }
         case "E06_no_96_no_rearm": {   /* BT-35: 96 kHz not offered - no blind write */
             setup(lhdc(0x20, 0x8009, 0x22, "accept"), "abr", "192"); f("events").setBoolean(null, true);
-            start(); run(4000); playback(true); run(6000); expectWrites(sc, 0); expect(sc, "rearm_state", "not_possible_96_not_exposed");
+            start(); run(4000); playback(true); run(10000); expectWrites(sc, 0); expect(sc, "rearm_state", "not_possible_96_not_exposed");
             expect(sc, "state", "already_active");
             break; }
         case "E07_rearm_interrupted": {   /* BT-36: a reconnect while the 96 kHz step is out */
@@ -415,13 +415,13 @@ public final class BtSim {
             break; }
         case "E16_rearm_again_after_call": {   /* field 02.12: 192 activated at the first track, lost after a headset call */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
-            start(); run(4000); playback(true); run(6000); expectWrites(sc, 2); expect(sc, "rearm_state", "success"); expect(sc, "rearm_cause", "first_playback");
+            start(); run(4000); playback(true); run(10000); expectWrites(sc, 2); expect(sc, "rearm_state", "success"); expect(sc, "rearm_cause", "first_playback");
             playback(false); run(2000);
-            mode(2); playback(true); run(6000); expectWrites(sc, 2);          /* the call's own audio: nothing written */
+            mode(2); playback(true); run(10000); expectWrites(sc, 2);          /* the call's own audio: nothing written */
             playback(false); mode(0); run(2000);
             expect(sc, "calls_ended", "1"); expect(sc, "rearm_allowed", "2"); expect(sc, "activated_during_playback", "0");
             expectWrites(sc, 2);                                              /* the call's end writes nothing by itself */
-            playback(true); run(6000); expectWrites(sc, 4);
+            playback(true); run(10000); expectWrites(sc, 4);
             if (!a.sent.get(2).startsWith("8009@8 ") || !a.sent.get(3).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": second rearm " + a.sent); fails++; }
             expect(sc, "rearm_count", "2"); expect(sc, "rearm_state", "success"); expect(sc, "rearm_cause", "after_call"); expect(sc, "r_readback", "192000");
             playback(false); playback(true); run(60000); expectWrites(sc, 4);  /* still not on every track */
@@ -429,8 +429,8 @@ public final class BtSim {
             break; }
         case "E17_calls_bounded_by_budget": {   /* many calls: the write budget and REARM_MAX bound the rearms */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
-            start(); run(4000); playback(true); run(6000); expectWrites(sc, 2);
-            for (int i = 0; i < 6; i++) { playback(false); mode(2); mode(0); run(2000); playback(true); run(6000); }
+            start(); run(4000); playback(true); run(10000); expectWrites(sc, 2);
+            for (int i = 0; i < 6; i++) { playback(false); mode(2); mode(0); run(2000); playback(true); run(10000); }
             if (a.writes > 6) { System.out.println("FAIL " + sc + ": writes " + a.writes + " beyond the budget"); fails++; }
             if (Integer.parseInt(st().get("rearm_count")) > 3) { System.out.println("FAIL " + sc + ": rearms " + st().get("rearm_count")); fails++; }
             expect(sc, "calls_ended", "6");
@@ -438,11 +438,19 @@ public final class BtSim {
         case "E18_call_before_any_activation": {   /* a call on a link that was never activated changes nothing */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
             start(); run(4000); mode(2); mode(0); run(2000); expectWrites(sc, 0); expect(sc, "rearm_allowed", "1");
-            playback(true); run(6000); expectWrites(sc, 2); expect(sc, "rearm_count", "1"); expect(sc, "rearm_cause", "first_playback");
+            playback(true); run(10000); expectWrites(sc, 2); expect(sc, "rearm_count", "1"); expect(sc, "rearm_cause", "first_playback");
+            break; }
+        case "E19_rearm_dwells_at_96": {   /* test35: 96 kHz is held for seconds before 192 is restored, even if music stops */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); playback(true); run(4000);
+            expectWrites(sc, 1); expect(sc, "rearm_state", "intermediate_dwell");      /* still at 96 after ~2.5 s */
+            playback(false); run(6000);
+            expectWrites(sc, 2); expect(sc, "r_readback", "192000"); expect(sc, "rearm_state", "success");
+            if (!a.sent.get(1).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": not restored " + a.sent); fails++; }
             break; }
         case "E15_playback_stop_published": {   /* field log 16729: playback_active stayed 1 after the music stopped */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
-            start(); run(4000); playback(true); run(6000); expect(sc, "playback_active", "1");
+            start(); run(4000); playback(true); run(10000); expect(sc, "playback_active", "1");
             run(600000); int w = a.writes, l = ledgerLines().size(), q = Handler.pending();
             playback(false); expect(sc, "playback_active", "0");             /* published at once, nothing evaluated */
             if (Handler.pending() != q) { System.out.println("FAIL " + sc + ": a stop scheduled work: " + Handler.pending() + " (was " + q + ")"); fails++; }
@@ -451,19 +459,19 @@ public final class BtSim {
             break; }
         case "E11_rearm_then_outside_changes": {   /* BT-17/38: the existing conflict rule still ends it */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
-            start(); run(4000); playback(true); run(6000); expectWrites(sc, 2);
+            start(); run(4000); playback(true); run(10000); expectWrites(sc, 2);
             a.cur.rate = 0x2; event("android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"); run(10000); expectWrites(sc, 3);
             a.cur.rate = 0x2; event("android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"); run(10000);
             expect(sc, "state", "conflict"); expectWrites(sc, 3); run(7200000); expectWrites(sc, 3);
             break; }
         case "E12_rearm_budget": {   /* the rearm never takes the last writes of the budget */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
-            start(); run(4000); f("writes").setInt(null, 5); playback(true); run(6000);
+            start(); run(4000); f("writes").setInt(null, 5); playback(true); run(10000);
             expectWrites(sc, 0); expect(sc, "rearm_state", "skipped_write_budget");
             break; }
         case "E13_rearm_intermediate_refused": {   /* the stack keeps 192 and ignores 96: no loop, no second rearm */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
-            start(); run(4000); a.policy = "ignore"; playback(true); run(6000);
+            start(); run(4000); a.policy = "ignore"; playback(true); run(10000);
             expectWrites(sc, 1); expect(sc, "rearm_state", "failed:intermediate_not_kept"); expect(sc, "activated_during_playback", "0");
             playback(false); playback(true); run(60000); expectWrites(sc, 1);
             break; }
