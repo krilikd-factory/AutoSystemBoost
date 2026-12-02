@@ -1891,6 +1891,7 @@
   "dev_zygisk_observer_hints_unavailable": "Policy hints: governor недоступний",
   "dev_zygisk_observer_hints_vetoed": "Відхилено policy hints",
   "dev_zygisk_observer_installed_abis": "Встановлені ABI observer",
+  "dev_zygisk_observer_abi32": "32-бітна бібліотека observer",
   "dev_zygisk_observer_ipc_basis": "Значення IPC-метрики",
   "dev_zygisk_observer_ipc_cpu_ms": "CPU обробки companion",
   "dev_zygisk_observer_ipc_wakeups": "IPC wakeups",

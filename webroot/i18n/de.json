@@ -1891,6 +1891,7 @@
   "dev_zygisk_observer_hints_unavailable": "Policy-Hints: Governor nicht erreichbar",
   "dev_zygisk_observer_hints_vetoed": "Abgelehnte Policy-Hints",
   "dev_zygisk_observer_installed_abis": "Installierte Observer-ABIs",
+  "dev_zygisk_observer_abi32": "32-Bit-Observer-Bibliothek",
   "dev_zygisk_observer_ipc_basis": "Bedeutung der IPC-Metrik",
   "dev_zygisk_observer_ipc_cpu_ms": "CPU der Companion-Verarbeitung",
   "dev_zygisk_observer_ipc_wakeups": "IPC wakeups",

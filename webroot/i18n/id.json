@@ -1891,6 +1891,7 @@
   "dev_zygisk_observer_hints_unavailable": "Policy hint: governor tidak tersedia",
   "dev_zygisk_observer_hints_vetoed": "Policy hint ditolak",
   "dev_zygisk_observer_installed_abis": "ABI observer yang terpasang",
+  "dev_zygisk_observer_abi32": "Pustaka observer 32-bit",
   "dev_zygisk_observer_ipc_basis": "Arti metrik IPC",
   "dev_zygisk_observer_ipc_cpu_ms": "CPU pemrosesan companion",
   "dev_zygisk_observer_ipc_wakeups": "IPC wakeups",
