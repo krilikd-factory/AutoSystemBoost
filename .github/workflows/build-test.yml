@@ -990,7 +990,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Toolchains (JDK 21, SDK 37, NDK 27.2, CMake 4.1.2, Rust nightly, cargo-ndk)
+      # The daemon is C since KriZygisk size stage 2: no Rust toolchain. Node runs esbuild for the
+      # release WebUI minification (without it the WebUI ships ~14 KB larger).
+      - name: Toolchains (JDK 21, SDK 37, NDK 27.2, CMake 4.1.2, Node)
         shell: bash
         run: |
           set -euo pipefail
@@ -998,14 +1000,11 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" "cmake;4.1.2" > /dev/null
-          rustup toolchain install nightly --profile minimal -c rust-src -t aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
-          cargo install cargo-ndk --locked
+          command -v node >/dev/null && node --version || echo "::warning::no Node on the runner: the KriZygisk WebUI falls back to the larger line squeeze"
 
       - name: Build KriZygisk release
         shell: bash
         working-directory: kz
-        env:
-          RUSTUP_TOOLCHAIN: nightly
         run: |
           set -euo pipefail
           variant=release
