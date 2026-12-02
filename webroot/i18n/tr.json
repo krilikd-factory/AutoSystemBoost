@@ -4473,6 +4473,7 @@
   "log_menu_diag_sub": "Ayarların ve etkin olanların anlık görüntüsü · yaklaşık bir dakika",
   "log_menu_log_sub": "Siz durdurana kadar pil, ısı ve akıcılığı kaydeder",
   "log_menu_log_sub_on": "Kayıt sürüyor · durdurmak için iki kez dokunun",
+  "log_menu_log_id": "ID %s",
   "log_menu_log_sub_stop": "Rapor yazılıyor",
   "log_menu_report_sub": "Kayıtlı sonsuz günlüğü burada okuyun",
   "log_menu_send_sub": "asbdiag ve sonsuz günlüğü paketler, Telegram’ı açar",

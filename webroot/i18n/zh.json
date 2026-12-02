@@ -4473,6 +4473,7 @@
   "log_menu_diag_sub": "设置与实际生效状态快照 · 约一分钟",
   "log_menu_log_sub": "记录电池、发热与流畅度，直到你停止",
   "log_menu_log_sub_on": "正在记录 · 点两次停止",
+  "log_menu_log_id": "编号 %s",
   "log_menu_log_sub_stop": "正在写入报告",
   "log_menu_report_sub": "在此查看已保存的无限日志",
   "log_menu_send_sub": "打包 asbdiag 与无限日志，打开 Telegram",

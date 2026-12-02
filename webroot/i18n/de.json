@@ -4473,6 +4473,7 @@
   "log_menu_diag_sub": "Momentaufnahme der Einstellungen und was aktiv ist · etwa eine Minute",
   "log_menu_log_sub": "Zeichnet Akku, Wärme und Flüssigkeit auf, bis du stoppst",
   "log_menu_log_sub_on": "Läuft gerade · zweimal tippen zum Stoppen",
+  "log_menu_log_id": "ID %s",
   "log_menu_log_sub_stop": "Der Bericht wird geschrieben",
   "log_menu_report_sub": "Ein gespeichertes Endlos-Log hier lesen",
   "log_menu_send_sub": "Packt asbdiag und das Endlos-Log, öffnet Telegram",
