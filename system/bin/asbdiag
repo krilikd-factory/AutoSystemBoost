@@ -1872,6 +1872,21 @@ esac
 _a2dp_req="$(cfg bt_a2dp_offload)"
 _a2dp_set="$(settings get global bluetooth_a2dp_offload_enabled 2>/dev/null)"
 NOTE "bt_a2dp_offload: requested=${_a2dp_req:-auto}  ·  setting=${_a2dp_set:-<unavailable>}  ·  platform_disabled=$(gp persist.bluetooth.a2dp_offload.disabled)  ·  vendor_disabled=$(gp persist.vendor.bluetooth.a2dp_offload.disabled)"
+# test33 field (OnePlus Ace 6, FiiO EH11, LDAC): forced offload + absolute volume off + LDAC Maximum,
+# with com.android.bluetooth aborting in the Bluetooth audio HAL (StartSession DEAD_OBJECT), and
+# "with ASB off everything is fine". Name the forced Bluetooth settings together so they can be
+# switched back one by one; ASB cannot repair the HAL, only stop forcing what it may trip over.
+_bt_hal_crash="$(ls -t /data/tombstones/tombstone_* 2>/dev/null | head -n 10 | while read -r _t; do grep -l 'BluetoothAudioHal' "$_t" 2>/dev/null; done | head -n 1)"
+_bt_forced=""
+[ "${_a2dp_req:-auto}" = on ] && _bt_forced="$_bt_forced bt_a2dp_offload=on"
+[ "$(cfg bt_absvol_mode)" = disabled ] && _bt_forced="$_bt_forced bt_absvol_mode=disabled"
+case "$(cfg bt_ldac_quality)" in max|990) _bt_forced="$_bt_forced bt_ldac_quality=$(cfg bt_ldac_quality)" ;; esac
+case "$(cfg media_loudness)" in ''|stock) : ;; *) _bt_forced="$_bt_forced media_loudness=$(cfg media_loudness)" ;; esac
+if [ -n "$_bt_hal_crash" ] && [ -n "$_bt_forced" ]; then
+  P "  [WARN] Bluetooth audio HAL aborted (tombstone) while ASB forces:${_bt_forced} - for drops or distortion, return them to auto/stock one at a time, offload first"
+elif [ "${_a2dp_req:-auto}" = on ] && [ "$(cfg bt_absvol_mode)" = disabled ]; then
+  NOTE "Bluetooth: offload forced on and absolute volume off together - if a headset distorts at high volume, absolute volume back to stock is the first thing to try"
+fi
 
 SEC "0e. UCLAMP TIERS  (what the scheduler is allowed to ask for, per tier)"
 # Read the tiers, not the lease.
