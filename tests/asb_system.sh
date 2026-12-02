@@ -2793,7 +2793,7 @@ fi
 # that finds nothing exits 1 - which killed the whole contract in CI while passing
 # locally, because the local tree happened to match. A check that aborts the suite on
 # a miss is worse than no check: it hides every test after it.
-_pl_line="$(grep -n '"\$LK_CUR_PHASE" "\$LK_PH_START"' \
+_pl_line="$(grep -n '"\$_pl_name" "\$LK_PH_START"' \
             "$ROOT/tools/logkit/asb_log_full_day.sh" 2>/dev/null | head -1 | cut -d: -f1 || true)"
 case "$_pl_line" in ''|*[!0-9]*) _pl_line="" ;; esac
 if [ -n "$_pl_line" ] && [ -f "$ROOT/docs/log_schemas.md" ]; then
