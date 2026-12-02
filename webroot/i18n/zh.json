@@ -2553,6 +2553,7 @@
   "lr_jwhy_c_unknown": "Android 没有记录该应用的 GPU 耗时。",
   "lr_jwhy_cap": "（上限 {mhz} MHz）",
   "lr_jwhy_fmt": "{frames} 帧中 {pct} 延迟 · 其中：GPU 超过 60 Hz 一帧 {g16} · UI 线程慢 {ui} · 绘制慢 {draw}",
+  "lr_jwhy_fmt2": "{frames} 帧中有 {pct} 延迟 · 其中：UI 线程慢 {ui} · 绘制慢 {draw} · 在全部帧的 {g16} 中 GPU 超过一个 60 Hz 帧",
   "lr_jwhy_head": "帧为何延迟（Android 自身的逐帧耗时；每个区间取延迟帧最多的应用）：",
   "lr_jwhy_states": "{app}：按 ASB 状态的 GPU 工作超过 60 Hz 一帧 - {list}",
   "lr_kind_fact": "事实",

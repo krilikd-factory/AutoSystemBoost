@@ -2553,6 +2553,7 @@
   "lr_jwhy_c_unknown": "Android bu uygulama için GPU süresi kaydetmedi.",
   "lr_jwhy_cap": " (tavan {mhz} MHz)",
   "lr_jwhy_fmt": "{frames} karenin {pct} kadarı geç · bunların: GPU 60 Hz karesinden uzun {g16} · yavaş UI iş parçacığı {ui} · yavaş çizim {draw}",
+  "lr_jwhy_fmt2": "{frames} karenin {pct} kadarı gecikmeli · bunların: yavaş UI iş parçacığı {ui} · yavaş çizim {draw} · tüm karelerin {g16} kadarında GPU 60 Hz kareyi aştı",
   "lr_jwhy_head": "Kareler neden geç kaldı (Android'in kare başına kendi ölçümleri; her aralıkta en çok geç kare veren uygulama):",
   "lr_jwhy_states": "{app}: ASB durumuna göre 60 Hz karesinden uzun GPU işi - {list}",
   "lr_kind_fact": "Olgu",

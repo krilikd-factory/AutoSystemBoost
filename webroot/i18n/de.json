@@ -2553,6 +2553,7 @@
   "lr_jwhy_c_unknown": "Android hat für diese App keine GPU-Zeiten erfasst.",
   "lr_jwhy_cap": " (Obergrenze {mhz} MHz)",
   "lr_jwhy_fmt": "{pct} von {frames} Frames zu spät · davon: GPU länger als ein 60-Hz-Frame {g16} · langsamer UI-Thread {ui} · langsames Zeichnen {draw}",
+  "lr_jwhy_fmt2": "{pct} von {frames} Frames verspätet · davon: langsamer UI-Thread {ui} · langsames Zeichnen {draw} · GPU über einem 60-Hz-Frame bei {g16} aller Frames",
   "lr_jwhy_head": "Warum Frames zu spät kamen (Androids eigene Zeiten pro Frame; je Intervall die App mit den meisten verspäteten Frames):",
   "lr_jwhy_states": "{app}: GPU-Arbeit länger als ein 60-Hz-Frame nach ASB-Zustand - {list}",
   "lr_kind_fact": "Fakt",
