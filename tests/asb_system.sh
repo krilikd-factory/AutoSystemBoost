@@ -12266,7 +12266,13 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 H="$ROOT/webroot/index.html"
 fail() { echo "FAIL live update webui: $*" >&2; exit 1; }
 grep -qF "const ASB_UPDATE_APPLY = MD + '/runtime/asb_update_apply.sh';" "$H" || fail 'helper path'
-grep -qF 'asbStartupLater(asbUpdRefresh, 200, 0);' "$H" || fail 'startup read'
+python3 - "$H" <<'PY' || fail 'startup read: once, from the localized boot, after the strings'
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+boot = s[s.index('function boot() {', s.index('// ── localized boot:')):s.index('I18N_READY.then(boot);')]
+assert s.count('asbStartupLater(asbUpdRefresh') == 1 and 'asbStartupLater(asbUpdRefresh, 400, 0);' in boot
+assert boot.index('applyStaticI18n();') < boot.index('asbUpdRefresh')
+PY
 for id in updNote updNoteTitle updNoteBody updNoteBtn updNoteClose; do grep -q "id=\"$id\"" "$H" || fail "markup $id"; done
 grep -qF "' soft-apply 2>/dev/null'" "$H" || fail 'soft apply goes through the helper'
 sed -n '/^function asbUpdPaint(/,/^}/p' "$H" | grep -q innerHTML && fail 'innerHTML in the painter'
