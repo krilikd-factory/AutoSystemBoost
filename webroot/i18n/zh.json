@@ -1891,6 +1891,7 @@
   "dev_zygisk_observer_hints_unavailable": "policy hint：governor 不可用",
   "dev_zygisk_observer_hints_vetoed": "已拒绝的 policy hint",
   "dev_zygisk_observer_installed_abis": "已安装的观察器 ABI",
+  "dev_zygisk_observer_abi32": "32 位观察器库",
   "dev_zygisk_observer_ipc_basis": "IPC 指标含义",
   "dev_zygisk_observer_ipc_cpu_ms": "companion 处理 CPU",
   "dev_zygisk_observer_ipc_wakeups": "IPC wakeups",

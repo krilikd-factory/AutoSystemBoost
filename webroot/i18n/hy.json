@@ -1891,6 +1891,7 @@
   "dev_zygisk_observer_hints_unavailable": "Policy hint-եր. governor-ը անհասանելի է",
   "dev_zygisk_observer_hints_vetoed": "Մերժված policy hint-եր",
   "dev_zygisk_observer_installed_abis": "Դիտորդի տեղադրված ABI-ներ",
+  "dev_zygisk_observer_abi32": "Դիտորդի 32-բիթ գրադարան",
   "dev_zygisk_observer_ipc_basis": "IPC չափանիշի իմաստը",
   "dev_zygisk_observer_ipc_cpu_ms": "Companion-ի մշակման CPU",
   "dev_zygisk_observer_ipc_wakeups": "IPC wakeups",
