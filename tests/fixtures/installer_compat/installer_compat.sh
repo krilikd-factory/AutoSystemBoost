@@ -46,7 +46,11 @@ chmod 755 "$W/stub"/*
 
 STAGE="$W/stage"; mkdir -p "$STAGE"
 ( cd "$ROOT" && cp -R module.prop customize.sh common service.sh post-fs-data.sh uninstall.sh action.sh \
-    apply_profile.sh system webroot "$STAGE/" ) || { echo "FAIL stage copy"; exit 1; }
+    apply_profile.sh system webroot emulated-soft-reboot.sh "$STAGE/" ) || { echo "FAIL stage copy"; exit 1; }
+# V66 test36: the live-update helpers customize.sh calls at the start and the end of the install.
+mkdir -p "$STAGE/runtime" && for _rt in asb_update_apply.sh asb_hot_apply.sh asb_lifecycle.sh; do
+  cp "$ROOT/runtime/$_rt" "$STAGE/runtime/" || { echo "FAIL stage copy $_rt"; exit 1; }
+done
 [ -d "$ROOT/tools" ] && mkdir -p "$STAGE/tools" && cp "$ROOT/tools/asb_diag.sh" "$STAGE/tools/" 2>/dev/null
 # The real common/install.sh writes device state under /data/adb/asb; the fixture records
 # that the template reached it and can request an abort at that point.
@@ -126,7 +130,7 @@ install_module() {
     mktouch "$NVBASE/modules/$MODID/update"
     cp -af "$MODPATH/module.prop" "$NVBASE/modules/$MODID/module.prop"
     rm -f "$MODPATH/.ksu_hot_install"
-    [ "${MODULE_HOT_INSTALL_REQUEST:-}" = true ] && echo hot > "$MODPATH/.ksu_hot_install"
+    [ "${MODULE_HOT_INSTALL_REQUEST:-}" = true ] && echo "${MODULE_HOT_RUN_SCRIPT:-}" > "$MODPATH/.ksu_hot_install"
   fi
   rm -rf "$MODPATH/system/placeholder" "$MODPATH/customize.sh" "$MODPATH/README.md"
   cd /; rm -rf "$TMPDIR"
@@ -288,6 +292,44 @@ done
 [ -d "$(mp I04)/webroot/i18n" ] && [ "$(ls "$(mp I04)/webroot/i18n" | wc -l)" -gt 0 ] && ok "webroot/i18n present after install" || bad "webroot i18n" "missing"
 grep -q '^#!/system/bin/sh' "$(mp I04)/service.sh" && grep -q '^MODPATH=\$MODDIR' "$(mp I04)/service.sh" && ok "service.sh gets the template header with MODPATH=\$MODDIR" || bad "service.sh header" "$(head -3 "$(mp I04)/service.sh")"
 
+# ---------------------------------------------------------------- live update (V66 test36)
+# HOT: the same build over itself after a reboot (modules_update moved into modules, as ksud
+# does at boot): runtime files only -> the installer hands ksud the hot-install request with the
+# run script, the request and the state land in the sandbox's /data/adb.
+run_case HOT kagami "$W/asb.zip" $YUKI
+_hc="$W/case-HOT/data/adb"
+rm -rf "$_hc/modules/AutoSystemBoost"; mv "$_hc/modules_update/AutoSystemBoost" "$_hc/modules/AutoSystemBoost"
+_hot_rerun() {
+  ( cd "$W/case-HOT" && env -i PATH="$W/stub:/usr/bin:/bin" HOME="$W/case-HOT" ASB_T_CALLS="$W/case-HOT/calls" ASB_T_HOSTROOT="$W/case-HOT/host" \
+      ASH_STANDALONE=1 OUTFD=1 ZIPFILE="$W/asb.zip" "$@" $SH "$W/case-HOT/wrapper.sh" > "$W/case-HOT/out" 2>"$W/case-HOT/err"; echo $? > "$W/case-HOT/rc" )
+}
+_hot_rerun $YUKI
+_hs() { sed -n "s/^$1=//p" "$_hc/asb/update_apply.state" 2>/dev/null | tail -n 1; }
+if [ "$(rc HOT)" = 0 ] && [ "$(cat "$(mp HOT)/.ksu_hot_install" 2>/dev/null)" = runtime/asb_hot_apply.sh ] \
+   && [ -f "$(mp HOT)/.asb_update/request" ] && [ -f "$(mp HOT)/runtime/asb_hot_apply.sh" ] && [ "$(_hs status)" = live_requested ] \
+   && out_has HOT "it applies live, no reboot"; then
+  ok "live update: runtime-only update over an enabled ASB asks ksud for a hot install (run script runtime/asb_hot_apply.sh)"
+else
+  bad "live update hot" "rc=$(rc HOT) marker=$(cat "$(mp HOT)/.ksu_hot_install" 2>/dev/null) status=$(_hs status) $(tail -3 "$W/case-HOT/out" | tr '\n' ' ')"
+fi
+# A boot-stage file differs in the running copy -> regular update, no request.
+echo '# older boot stage' >> "$_hc/modules/AutoSystemBoost/post-fs-data.sh"
+_hot_rerun $YUKI
+[ "$(rc HOT)" = 0 ] && [ ! -s "$(mp HOT)/.ksu_hot_install" ] && [ ! -e "$(mp HOT)/.asb_update" ] && [ "$(_hs status)" = pending_soft ] && [ "$(_hs reason)" = boot_stage_changed ] \
+  && ok "live update: boot-stage change -> regular update (quick restart), no hot request" || bad "live update soft" "marker=$(cat "$(mp HOT)/.ksu_hot_install" 2>/dev/null) status=$(_hs status)"
+# Disabled running copy -> regular update keeps it disabled.
+cp "$(mp HOT)/post-fs-data.sh" "$_hc/modules/AutoSystemBoost/post-fs-data.sh"; touch "$_hc/modules/AutoSystemBoost/disable"
+_hot_rerun $YUKI
+[ ! -s "$(mp HOT)/.ksu_hot_install" ] && [ "$(_hs reason)" = old_disabled ] && ok "live update: disabled ASB -> no hot request" || bad "live update disabled" "status=$(_hs status) reason=$(_hs reason)"
+rm -f "$_hc/modules/AutoSystemBoost/disable"
+# A manager without hot install (no KSU_HAS_HOT_INSTALL), and APatch: never a request.
+sed -i 's/^export KSU_HAS_HOT_INSTALL=true$/export KSU_HAS_HOT_INSTALL=false/' "$W/model_installer.sh"
+_hot_rerun $YUKI
+[ ! -s "$(mp HOT)/.ksu_hot_install" ] && [ "$(_hs reason)" = no_hot_install ] && ok "live update: manager without hot install -> regular update" || bad "live update no hot" "reason=$(_hs reason)"
+sed -i 's/^export KSU_HAS_HOT_INSTALL=false$/export KSU_HAS_HOT_INSTALL=true/' "$W/model_installer.sh"
+_hot_rerun APATCH=true
+[ ! -s "$(mp HOT)/.ksu_hot_install" ] && [ "$(_hs manager)" = apatch ] && [ "$(_hs status)" = pending_reboot ] && ok "live update: APatch -> reboot, no request" || bad "live update apatch" "manager=$(_hs manager) status=$(_hs status)"
+
 # optional: the real YukiSU installer.sh (native Kagami path)
 if [ -n "${ASB_YUKISU_INSTALLER:-}" ] && [ -f "$ASB_YUKISU_INSTALLER" ]; then
   run_case REAL real-kagami "$W/asb.zip" $YUKI
@@ -299,7 +341,14 @@ fi
 # ---------------------------------------------------------------- static contract
 S="$ROOT/common/functions.sh"
 grep -Eq 'module-compat (set|reset)|\.module_compat\.json' "$S" "$ROOT/customize.sh" "$ROOT/common/install.sh" && bad "static" "installer touches module-compat" || ok "static: installer never sets/resets YukiSU module-compat"
-grep -Eq 'MODULE_HOT_INSTALL_REQUEST=' "$S" "$ROOT/customize.sh" "$ROOT/common/install.sh" && bad "static" "hot install requested" || ok "static: no MODULE_HOT_INSTALL_REQUEST"
+# V66 test36: hot install is requested in exactly one place, gated on the live-update helper.
+if grep -Eq 'MODULE_HOT_INSTALL_REQUEST=' "$S" "$ROOT/common/install.sh" \
+   || [ "$(grep -c 'MODULE_HOT_INSTALL_REQUEST=' "$ROOT/customize.sh")" != 1 ] \
+   || ! grep -B2 'export MODULE_HOT_INSTALL_REQUEST=true' "$ROOT/customize.sh" | grep -q '_aup_req" = 1'; then
+  bad "static" "hot install requested outside the live-update decision"
+else
+  ok "static: MODULE_HOT_INSTALL_REQUEST only from the live-update decision"
+fi
 grep -Eq '(KSU_VER_CODE|KSU_VER|KSU_KERNEL_VER_CODE)=[0-9"]' "$S" "$ROOT/customize.sh" && bad "static" "version spoof" || ok "static: no KSU version assignment"
 grep -q '^\$KSU && { \[ \$KSU_VER_CODE -lt 11184 \]' "$S" && bad "static" "unguarded numeric compare back" || ok "static: no unvalidated KSU_VER_CODE compare"
 grep -Eq 'kasumi|kagami|nomount|YukiZygisk|builtin_mount|module_mode\.json' "$ROOT/customize.sh" && bad "static" "customize touches mount owner state" || ok "static: customize.sh does not touch Kasumi/Kagami/NoMount state"
