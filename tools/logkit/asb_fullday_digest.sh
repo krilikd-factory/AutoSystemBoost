@@ -446,7 +446,10 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
       }
       drop += d; sec += dur
       window_drop += d; window_sec += dur
-      if (($13 + 0) > 0) { ma += $13 * dur; maw += dur }
+      # Phase drain (column 17: charge counter first) when the ledger has it; column 13, the
+      # mean of awake-only current samples, only for a ledger written before it existed.
+      dm = (NF >= 18) ? $17 + 0 : $13 + 0
+      if (dm > 0) { ma += dm * dur; maw += dur }
       previous_end = $5
     }
     END {
@@ -485,7 +488,8 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
       cdrop += ($4 - $5); cd = $3 - cs
       if (dur > 0) {
         caw += $12 * dur; cawt += dur
-        if (($13 + 0) > 0) { cma += $13 * dur; cmaw += dur }
+        dm = (NF >= 18) ? $17 + 0 : $13 + 0
+        if (dm > 0) { cma += dm * dur; cmaw += dur }
       }
       cr += $14 + $15
       if (($6 + 0) > cct) cct = $6 + 0

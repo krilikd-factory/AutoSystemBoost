@@ -6876,6 +6876,69 @@ grep -q 'settings_enable_monitor_phantom_procs' "$T/set" && f "stock left a key 
 exit "$fail"
 )
 
+t_phase_drain_counter_runtime() (
+# Runtime (field log 16729): the phase mA column averaged current_now samples that exist only
+# while the recorder is awake - a night at 0.75 %/h read 261 mA. The ledger now carries the
+# phase's drain from the charge counter over BOOTTIME (µAh or mAh, told by magnitude, checked
+# against the level), else SOC x capacity, else the sampled mean; the summary and the night
+# row read it, and the sampled mean stays in column 13 as context.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/tools/logkit/_asb_logkit_common.sh"; FD="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL phase drain counter: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/bat" "$T/bin"
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/dumpsys"; chmod +x "$T/bin/dumpsys"
+awk '/^[a-z_][a-z0-9_]*\(\) *\{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$FD" > "$T/fns.sh"
+out="$(PATH="$T/bin:$PATH" LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T/none" sh -c '
+  . "$0" >/dev/null 2>&1
+  T="$1"; . "$T/fns.sh"
+  LK_BAT_DIR="$T/bat"; LK_WAKELOCK_NAME=asb_logkit_1; LK_MAX_SEC=0
+  lk_uptime_s() { cat "$T/up"; }
+  lk_mono_s() { cat "$T/mono"; }
+  lk_phase_rmnet_bytes() { echo "0 0"; }
+  lk_activity_component() { :; }
+  b() { echo "$1" > "$T/bat/capacity"; echo "$2" > "$T/bat/charge_counter"; echo "$3" > "$T/bat/charge_full"; }
+  ph() { echo "$2" > "$T/up"; echo "$2" > "$T/mono"; lk_phase_ledger_open "$1"; }
+  cl() { echo "$1" > "$T/up"; echo "$2" > "$T/mono"; LK_PH_MASUM=$3; LK_PH_MACNT=1; LK_PH_MASEEN=1; lk_phase_ledger_flush; }
+  lk_fresh() { :; }
+  printf "# ledger\n" > "$LK_OUT_DIR/phase_ledger.tsv"
+  # 1. uAh counter: 108 mAh over 9 h of BOOTTIME (mostly suspended) = 12 mA, not the sampled 261.
+  b 82 4078000 5000000; ph sleep 1000
+  b 80 3970000 5000000; cl 33400 2700 261
+  # 2. mAh counter on another gauge: 45 mAh over an hour.
+  b 80 3600 4500; ph idle 33400
+  b 79 3555 4500; cl 37000 36000 150
+  # 3. A counter that disagrees with the level by 70 points is not used: SOC x capacity.
+  b 80 500000 5000000; ph idle 37000
+  b 78 490000 5000000; cl 44200 37500 150
+  # 4. No counter and no level step: the sampled mean, marked as such.
+  rm -f "$T/bat/charge_counter"; b 78 "" 5000000; rm -f "$T/bat/charge_counter"; ph active 44200
+  cl 44800 44800 300
+  # 5. The counter rose (a charger inside the phase): no discharge figure.
+  b 78 3900000 5000000; ph idle 44800
+  b 79 3950000 5000000; cl 48400 45000 90
+  grep -v "^#" "$LK_OUT_DIR/phase_ledger.tsv" | cut -f1,13,17,18
+  echo "--- summary"
+  # The rows carry wall time; give them the spans the fake BOOTTIME had.
+  awk -F"\t" -v OFS="\t" "BEGIN { split(\"1000 33400 33400 37000 37000 44200 44200 44800 44800 48400\", t, \" \") }
+    /^#/ { print; next } { n++; \$2 = t[2 * n - 1]; \$3 = t[2 * n]; print }" "$LK_OUT_DIR/phase_ledger.tsv" > "$T/l" && mv "$T/l" "$LK_OUT_DIR/phase_ledger.tsv"
+  LK_CUR_PHASE=""
+  lk_emit_phase_summary
+  cat "$LK_OUT_DIR/phase_summary.txt"
+' "$C" "$T" 2>&1)"
+led="$(printf '%s\n' "$out" | sed '/^--- summary/,$d')"
+exp="$(printf 'sleep\t261\t12\tcc\nidle\t150\t45\tcc\nidle\t150\t50\tsoc\nactive\t300\t300\tsampled\nidle\t90\t0\tchg')"
+[ "$led" = "$exp" ] || f "ledger columns 13/17/18: $led"
+sum="$(printf '%s\n' "$out" | sed -n '/^--- summary/,$p')"
+printf '%s\n' "$sum" | grep -E '^sleep +540\.0 +2 +0\.22~? +12 ' >/dev/null || f "summary mA is not the counter drain: $sum"
+printf '%s\n' "$sum" | grep -E '^night\(longest\) +720\.0 +4 +0\.33 +21 ' >/dev/null || f "night row mA: $sum"
+printf '%s\n' "$sum" | grep -F 'mA source by phase time: charge counter 600 min, battery % x capacity 120 min, sampled current_now 10 min' >/dev/null || f "source line: $sum"
+printf '%s\n' "$sum" | grep -F 'charge counter over the phase' >/dev/null || f "legend: $sum"
+[ "$fail" = 0 ] && echo "PASS phase drain counter: charge counter (uAh and mAh) over BOOTTIME first, SOC x capacity, then sampled current, charging marked; summary and night row read it"
+exit "$fail"
+)
+
 t_phase_wakeholders_runtime() (
 # Runtime (fix143): phase_wakeholders.txt names what held each screen-off phase awake INSIDE
 # that phase, not batterystats' running totals.

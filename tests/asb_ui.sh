@@ -16651,16 +16651,22 @@ need "$LOGKIT" '===== CURRENT / SOC CONSISTENCY (MEASUREMENT QUALITY) ====='
 need "$LOGKIT" 'A CHECK result is a measurement-consistency warning, not causal energy attribution.'
 sed -n '/^lk_emit_current_soc_consistency() {/,/^}/p' "$LOGKIT" > "$TMP/current_soc_summary.sh"
 [ -s "$TMP/current_soc_summary.sh" ] || { echo 'FAIL logkit capture-quality: cannot extract current/SOC helper' >&2; exit 1; }
+# Field log 16729: a night at 0.75 %/h read 261 sampled mA and the check called it CHECK high.
+# The counter drain (column 17, source cc) is compared; sampled current only for a phase awake
+# >= 90 % of its time; a mostly-suspended phase without a counter is not compared at all.
 cat > "$TMP/phase_ledger.tsv" <<'EOF_LEDGER'
-# phase	start	end	start_pct	end_pct	maxCpuT	maxSurfT	maxP6	gpuAvg	throttle	wakePeak	awakePct	avgMA	rmnetRxBytes	rmnetTxBytes
-sleep	0	3600	90	88	40	35	1000000	0	0	0	2	100	0	0
+# phase	start	end	start_pct	end_pct	maxCpuT	maxSurfT	maxP6	gpuAvg	throttle	wakePeak	awakePct	avgMA	rmnetRxBytes	rmnetTxBytes	cooldown	drainMA	drainSrc
+sleep	0	3600	90	88	40	35	1000000	0	0	0	2	261	0	0	0	100	cc
 idle	3600	7200	88	86	42	36	1000000	0	0	0	5	400	0	0
+active	7200	10800	86	84	42	36	1000000	0	0	0	100	400	0	0
+charging_idle	10800	14400	84	82	30	30	1000000	0	0	0	3	0	0	0	0	100	soc
 EOF_LEDGER
 LK_OUT_DIR="$TMP" LK_BATTERY_CAPACITY_MAH=5000
 . "$TMP/current_soc_summary.sh"
 _consistency="$(lk_emit_current_soc_consistency)"
-printf '%s\n' "$_consistency" | grep -E '^sleep[[:space:]]+60\.0[[:space:]]+2\.00[[:space:]]+2\.00[[:space:]]+0\.0%[[:space:]]+aligned$' >/dev/null || { echo 'FAIL logkit capture-quality: aligned current/SOC verdict' >&2; exit 1; }
-printf '%s\n' "$_consistency" | grep -E '^idle[[:space:]]+60\.0[[:space:]]+2\.00[[:space:]]+8\.00[[:space:]]+75\.0%[[:space:]]+CHECK high \(>30%\)$' >/dev/null || { echo 'FAIL logkit capture-quality: current/SOC check verdict' >&2; exit 1; }
+printf '%s\n' "$_consistency" | grep -E '^sleep[[:space:]]+60\.0[[:space:]]+2\.00[[:space:]]+2\.00[[:space:]]+0\.0%[[:space:]]+counter[[:space:]]+aligned$' >/dev/null || { echo "FAIL logkit capture-quality: counter drain not compared, or sampled used for a sleeping phase: $_consistency" >&2; exit 1; }
+printf '%s\n' "$_consistency" | grep -E '^active[[:space:]]+60\.0[[:space:]]+2\.00[[:space:]]+8\.00[[:space:]]+75\.0%[[:space:]]+sampled[[:space:]]+CHECK high \(>30%\)$' >/dev/null || { echo "FAIL logkit capture-quality: current/SOC check verdict: $_consistency" >&2; exit 1; }
+printf '%s\n' "$_consistency" | grep -E '^(idle|charging_idle)[[:space:]]' >/dev/null && { echo "FAIL logkit capture-quality: a low-awake sampled or a %-derived phase was compared: $_consistency" >&2; exit 1; }
 printf '%s\n' "$_consistency" | grep -F 'not causal energy attribution' >/dev/null || { echo 'FAIL logkit capture-quality: current/SOC causal disclaimer missing' >&2; exit 1; }
 printf '%s\n' "$_consistency" | grep "governor's gauge check" >/dev/null && { echo 'FAIL logkit capture-quality: gauge line without a governor state' >&2; exit 1; }
 # fix179: the governor's own gauge factor is named (a CPH2747 read x0.35 over 61 windows).
