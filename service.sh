@@ -2263,31 +2263,41 @@ apply_bg_trim_runtime() {
 }
 
 # The six-hour pass, shared by both aggressive variants.
+# V66 test35: no loop of its own any more. It kept a shell and a sleep alive for the whole
+# uptime; the five-minute pass below now checks every ten minutes of awake time (every
+# second pass) - the same cadence - while /dev/.asb/bg_trim_periodic exists. The file holds
+# the wall time of the last pass, so the six hours are still WALL time, and it is removed
+# exactly where the loop used to stop, so nothing runs once trimming is no longer aggressive.
+ASB_BG_PERIODIC="${ASB_BG_PERIODIC:-/dev/.asb/bg_trim_periodic}"
 asb_bg_trim_periodic() {
   ( sleep 30; asb_bg_trim_screen_off && asb_bg_trim_reclaim_once ) >/dev/null 2>&1 &
-  (
-    # Six hours of WALL time: sleep counts only awake time, so a plain "sleep 21600" on a
-    # phone that sleeps well spanned days. Checked every 10 min of awake time.
-    _bgp_last="$(date +%s 2>/dev/null || echo 0)"
-    while : ; do
-      sleep 600
-      _bgp_now="$(date +%s 2>/dev/null || echo 0)"
-      [ $(( _bgp_now - _bgp_last )) -ge 21600 ] 2>/dev/null || continue
-      _bgp_last="$_bgp_now"
-      # Re-read the level: this loop was started at boot and kept forcing buckets every
-      # six hours after the user switched trimming off in the WebUI.
-      case "$(grep -E '^[[:space:]]*BG_TRIM_LEVEL=' "$MODDIR/config/governor.conf" 2>/dev/null \
-              | head -1 | sed 's/.*=//' | tr -d ' \r')" in
-        off) asb_bg_bucket_restore >/dev/null 2>&1; break ;;
-        aggressive) : ;;
-        *) break ;;   # back to safe: the boot-time buckets stand, the periodic part stops
-      esac
-      asb_bg_trim_apply_buckets >/dev/null 2>&1
-      if asb_bg_trim_screen_off; then
-        asb_bg_trim_reclaim_once >/dev/null 2>&1
-      fi
-    done
-  ) >/dev/null 2>&1 &
+  mkdir -p "${ASB_BG_PERIODIC%/*}" 2>/dev/null
+  date +%s > "$ASB_BG_PERIODIC" 2>/dev/null || echo 0 > "$ASB_BG_PERIODIC" 2>/dev/null
+}
+
+# One ten-minute check of the six-hour pass; $1 is the wall clock the caller already read.
+asb_bg_trim_periodic_tick() {
+  [ -f "$ASB_BG_PERIODIC" ] || return 0
+  _bgp_last=0
+  read -r _bgp_last < "$ASB_BG_PERIODIC" 2>/dev/null
+  case "$_bgp_last" in ''|*[!0-9]*) _bgp_last=0 ;; esac
+  # Six hours of WALL time: sleep counts only awake time, so a plain "sleep 21600" on a
+  # phone that sleeps well spanned days.
+  [ $(( $1 - _bgp_last )) -ge 21600 ] 2>/dev/null || return 0
+  echo "$1" > "$ASB_BG_PERIODIC" 2>/dev/null
+  # Re-read the level: the pass was started at boot and kept forcing buckets every six
+  # hours after the user switched trimming off in the WebUI.
+  case "$(grep -E '^[[:space:]]*BG_TRIM_LEVEL=' "$MODDIR/config/governor.conf" 2>/dev/null \
+          | head -1 | sed 's/.*=//' | tr -d ' \r')" in
+    off) asb_bg_bucket_restore >/dev/null 2>&1; rm -f "$ASB_BG_PERIODIC"; return 0 ;;
+    aggressive) : ;;
+    *) rm -f "$ASB_BG_PERIODIC"; return 0 ;;   # back to safe: the boot-time buckets stand, the periodic part stops
+  esac
+  asb_bg_trim_apply_buckets >/dev/null 2>&1
+  if asb_bg_trim_screen_off; then
+    asb_bg_trim_reclaim_once >/dev/null 2>&1
+  fi
+  return 0
 }
 
 # BG_TRIM contains package-manager, app-standby, cgroup lookup and vendor-service work.
@@ -3921,6 +3931,30 @@ asb_gov_liveness() {
       ASB_DEBUG_SUPPORT_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_debug_support.sh" full-day-revive >/dev/null 2>&1
     fi
     _ho_now="$(date +%s 2>/dev/null || echo 0)"
+    # Ten-minute work: every second pass, i.e. every ten minutes of awake time - the cadence
+    # of the two loops that used to keep a shell and a sleep alive for this (V66 test35).
+    _p10=$(( ${_p10:-0} + 1 ))
+    if [ "$_p10" -ge 2 ]; then
+      _p10=0
+      # LSPosed modules-log sweep (fix197). The verbose setting is written once and persists
+      # in LSPosed itself; the modules log - what the LSPosed modules write - has no switch,
+      # so while the card says off this empties it every ten minutes (an OP15 grew 20 MB an
+      # hour). The setting itself is never written here: the sweep command only empties logs,
+      # and only while the card says off - "keep" leaves LSPosed completely alone. The config
+      # is re-read each time, so toggling the card needs no reboot to start or stop it;
+      # without LSPosed this is one directory test.
+      if [ -d "${ASB_LSPD_DIR:-/data/adb/lspd}" ] && [ -f "$MODDIR/runtime/asb_lsposed.sh" ]; then
+        case "$(grep -E '^[[:space:]]*lsposed_verbose=' "$MODDIR/config/governor.conf" 2>/dev/null \
+                | tail -1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \r')" in
+          off) sh "$MODDIR/runtime/asb_lsposed.sh" sweep >/dev/null 2>&1 ;;
+        esac
+      fi
+      # The aggressive background-trim six-hour pass, only while BG_TRIM_LEVEL was aggressive
+      # at boot and has not been switched away since (asb_bg_trim_periodic).
+      if [ -f "${ASB_BG_PERIODIC:-/dev/.asb/bg_trim_periodic}" ] && command -v asb_bg_trim_periodic_tick >/dev/null 2>&1; then
+        asb_bg_trim_periodic_tick "$_ho_now"
+      fi
+    fi
     [ $(( _ho_now - _wd_last )) -ge 1800 ] 2>/dev/null || continue
     _wd_last="$_ho_now"
     # RAM-backed logs: one size check each per half hour, a cut only past 256 KB.
@@ -4241,24 +4275,8 @@ esac
   [ -f "$MODDIR/runtime/asb_log_apply.sh" ] && \
     sh "$MODDIR/runtime/asb_log_apply.sh" >/dev/null 2>&1
 
-  # LSPosed modules-log sweep (fix197). The verbose setting is written once and persists in
-  # LSPosed itself; the modules log - what the LSPosed modules write - has no switch, so
-  # while the card says off this loop empties it every ten minutes (an OP15 grew 20 MB an
-  # hour). The setting itself is never written here: the sweep command only empties logs,
-  # and only while the card says off - "keep" leaves LSPosed completely alone. The loop
-  # re-reads the config each pass, so toggling the card needs no reboot to start or stop it.
-  if [ -f "$MODDIR/runtime/asb_lsposed.sh" ]; then
-    (
-      while true; do
-        sleep 600
-        [ -d /data/adb/lspd ] || continue
-        case "$(grep -E '^[[:space:]]*lsposed_verbose=' "$MODDIR/config/governor.conf" 2>/dev/null \
-                | tail -1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \r')" in
-          off) sh "$MODDIR/runtime/asb_lsposed.sh" sweep >/dev/null 2>&1 ;;
-        esac
-      done
-    ) &
-  fi
+  # LSPosed modules-log sweep (fix197): every ten minutes on the five-minute pass above
+  # (V66 test35 - it was a loop of its own that lived for the whole uptime).
 
   if [ -f "$MODDIR/runtime/asb_net_apply.sh" ]; then
     _asb_net_any=0
