@@ -12356,6 +12356,101 @@ head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V66-test[0-9]' || fail 'Tele
 echo "PASS live update contracts: hot install only on hot=1 with an existing run script, quick-restart hook, asbdiag hand-over and update line, parse checks, post header"
 )
 
+t_config_guard_runtime() (
+# V66 test39: a field update left governor.conf at the shipped defaults (72 choices -> 0)
+# while the durable snapshot still held them, and the next update cemented the loss. Executes
+# the real guard under sh and bash: a near-default config next to a snapshot with the user's
+# choices is restored through the config writer at boot; a WebUI "reset all" is never undone;
+# the installer picks the snapshot over a near-default module config; backups keep 5.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+G="$ROOT/runtime/asb_config_guard.sh"
+fail() { echo "FAIL config guard: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+for SH in sh bash; do
+  rm -rf "$T/m" "$T/s"; mkdir -p "$T/m/config" "$T/m/runtime" "$T/s"
+  cp "$ROOT/config/governor.conf.shipped" "$T/m/config/governor.conf.shipped"
+  cp "$ROOT/config/governor.conf.shipped" "$T/m/config/governor.conf"
+  cp "$ROOT/runtime/asb_config_safe.sh" "$G" "$T/m/runtime/"
+  sed -e 's/^audio_profile=.*/audio_profile=hifi/' -e 's/^BG_TRIM_LEVEL=.*/BG_TRIM_LEVEL=aggressive/' \
+      -e 's/^CAMERA_LEVEL=.*/CAMERA_LEVEL=10/' -e 's/^net_congestion=.*/net_congestion=bbr3/' \
+      -e 's/^doze_level=.*/doze_level=aggressive/' -e 's/^gms_trim=.*/gms_trim=strict/' \
+      "$T/m/config/governor.conf.shipped" > "$T/s/governor.conf.snapshot"
+  E() { ASB_GUARD_MODDIR="$T/m" ASB_GUARD_STATE_DIR="$T/s" "$SH" "$T/m/runtime/asb_config_guard.sh" "$@"; }
+  [ "$(E status | sed -n 's/^snapshot_changed=//p')" = 6 ] || fail "$SH: snapshot count $(E status)"
+  # The installer: a near-default module config loses to the snapshot; a real one wins.
+  [ "$(E pick "$T/m/config/governor.conf" "$T/s/governor.conf.snapshot")" = "$T/s/governor.conf.snapshot" ] || fail "$SH: pick did not take the snapshot"
+  # Boot: restored through the writer, then a second check changes nothing.
+  E check | grep -q '^restored=6 ' || fail "$SH: check did not restore"
+  grep -q '^audio_profile=hifi$' "$T/m/config/governor.conf" && grep -q '^gms_trim=strict$' "$T/m/config/governor.conf" || fail "$SH: values not restored"
+  grep -q '^key=config_guard_restore$' "$T/s/config_last_txn" || fail "$SH: restore did not go through the config writer"
+  E check | grep -q '^check=ok changed=6$' || fail "$SH: second check not idempotent"
+  [ "$(E pick "$T/m/config/governor.conf" "$T/s/governor.conf.snapshot")" = "$T/m/config/governor.conf" ] || fail "$SH: pick replaced a real module config"
+  # Zygisk auto-config does not hide a reset.
+  cp "$T/m/config/governor.conf.shipped" "$T/m/config/governor.conf"
+  sed -i 's/^zygisk_enabled=.*/zygisk_enabled=1/' "$T/m/config/governor.conf"
+  E check | grep -q '^restored=6 ' || fail "$SH: zygisk_enabled hid the reset"
+  # Backups: a pre-update copy, defaults are not worth a slot, five kept.
+  E backup before-V66-test38 "$T/m/config/governor.conf" | grep -q '^backup=.*changed=6$' || fail "$SH: backup"
+  E backup x "$T/m/config/governor.conf.shipped" | grep -q '^backup=skipped_defaults$' || fail "$SH: defaults backed up"
+  for i in 1 2 3 4 5 6; do E backup "n$i" "$T/m/config/governor.conf" >/dev/null; sleep 0; done
+  [ "$(ls "$T/s/config_backups" | wc -l | tr -d ' ')" -le 5 ] || fail "$SH: more than 5 backups kept"
+  # A deliberate WebUI reset: the snapshot is rewritten to defaults by the import, and the
+  # marker keeps any older backup from undoing it.
+  sleep 1
+  E mark-reset >/dev/null
+  cp "$T/m/config/governor.conf.shipped" "$T/m/config/governor.conf"
+  cp "$T/m/config/governor.conf.shipped" "$T/s/governor.conf.snapshot"; touch -d '2 seconds ago' "$T/s/governor.conf.snapshot"
+  E check | grep -q '^check=ok changed=0$' || fail "$SH: a deliberate reset was undone"
+  [ "$(E pick "$T/m/config/governor.conf" "$T/s/governor.conf.snapshot")" = "$T/m/config/governor.conf" ] || fail "$SH: pick undid a deliberate reset"
+  # The explicit WebUI restore still brings them back.
+  E restore | grep -q '^restored=6 ' || fail "$SH: explicit restore"
+  [ ! -e "$T/s/config_reset_by_user" ] || fail "$SH: restore left the reset marker"
+done
+grep -q 'asb_config_guard.sh" check' "$ROOT/service.sh" || fail 'service.sh does not run the boot check'
+grep -q 'sh "\$_guard" pick "\$_old_conf" "\$_snap_conf"' "$ROOT/common/install.sh" || fail 'installer does not ask the guard for the source'
+grep -q 'sh "\$_guard" backup' "$ROOT/common/install.sh" || fail 'installer does not back up the config'
+grep -q "asb_config_guard.sh') + ' mark-reset'" "$ROOT/webroot/index.html" || fail 'WebUI reset does not mark itself'
+grep -q 'id="cfgRestoreBtn"' "$ROOT/webroot/index.html" || fail 'WebUI restore option'
+for l in "$ROOT"/webroot/i18n/*.json; do grep -q '"cfg_restore_title"' "$l" || fail "locale $(basename "$l")"; done
+for l in "$ROOT"/common/*text.sh; do grep -q '^ASB_I_CFG_RECOVERED=' "$l" || fail "installer locale $(basename "$l")"; done
+grep -q 'NOTE "config guard: ' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag line'
+! grep -q 'while \[ "\$_i" -lt 60 \]' "$ROOT/common/install.sh" || fail 'installer still prints 60 blank lines'
+echo "PASS config guard: a near-default config is restored from the snapshot at boot and at install, Zygisk auto-config does not hide it, a WebUI reset is never undone, explicit restore, 5 backups, asbdiag/WebUI/locales wired"
+)
+
+t_dsp_registration_idempotent() (
+# V66 test39: the installer registers the DSP effect into copies of the mounted, already
+# patched effects XMLs. The cleanup left the emptied lines behind, so every reinstall grew each
+# audio_effects*.xml by two lines and every update - even of the same build - was classified
+# "mounted files changed - reboot". Registering three times must give the same file, and the
+# update digest ignores whitespace-only lines in XMLs.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL dsp registration idempotent: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+mkdir -p "$T/m/system/vendor/lib64/soundfx"; : > "$T/m/system/vendor/lib64/soundfx/libasbdsp.so"
+printf '<audio_effects_conf>\n    <libraries>\n        <library name="bundle" path="libbundlewrapper.so"/>\n    </libraries>\n    <effects>\n        <effect name="bassboost" library="bundle" uuid="x"/>\n    </effects>\n</audio_effects_conf>\n' > "$T/a.xml"
+sed -n '/^asb_register_dsp_effect() {/,/^}/p' "$ROOT/common/install.sh" > "$T/f.sh"
+for SH in sh bash; do
+  cp "$T/a.xml" "$T/b.xml"
+  "$SH" -c 'sedi() { sed -i "$@"; }; MODPATH="$1"; ASB_DSP_UUID=u; ASB_DSP_TYPE=t; . "$2"
+    asb_register_dsp_effect "$3"; cp "$3" "$3.1"; asb_register_dsp_effect "$3"; asb_register_dsp_effect "$3"' _ "$T/m" "$T/f.sh" "$T/b.xml"
+  cmp -s "$T/b.xml.1" "$T/b.xml" || fail "$SH: the XML changed on reinstall: $(diff "$T/b.xml.1" "$T/b.xml" | head -5)"
+  [ "$(grep -c 'name="asbdsp"' "$T/b.xml")" = 1 ] && [ "$(grep -c 'name="asb_loudness"' "$T/b.xml")" = 1 ] || fail "$SH: registration count"
+done
+mkdir -p "$T/o/system/vendor/etc" "$T/n/system/vendor/etc"
+cp "$T/b.xml" "$T/n/system/vendor/etc/audio_effects.xml"
+awk '{ print } /<libraries>/ { print "        " }' "$T/b.xml" > "$T/o/system/vendor/etc/audio_effects.xml"
+for d in o n; do printf 'id=AutoSystemBoost\nversion=x\n' > "$T/$d/module.prop"; done
+out="$(ASB_UPD_STATE_DIR="$T/s" sh "$ROOT/runtime/asb_update_apply.sh" classify "$T/o" "$T/n")"
+printf '%s\n' "$out" | grep -q '^class=live$' || fail "blank lines in an XML still force a reboot: $out"
+sed -i 's/uuid="x"/uuid="y"/' "$T/n/system/vendor/etc/audio_effects.xml"
+out="$(ASB_UPD_STATE_DIR="$T/s" sh "$ROOT/runtime/asb_update_apply.sh" classify "$T/o" "$T/n")"
+printf '%s\n' "$out" | grep -q '^reason=overlay_changed$' || fail "a real XML change is not seen: $out"
+echo "PASS dsp registration idempotent: three registrations give one file under sh and bash; whitespace-only XML lines do not force a reboot, a real change still does"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

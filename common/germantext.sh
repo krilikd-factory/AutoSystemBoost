@@ -147,6 +147,7 @@ ASB_L_CAM_LIVE_DIRTY2="diese Installation lässt die Kamerafarbe aus; nach dem N
 ASB_L_FIX_SYSSYS="fehlerhaften Pfad system/system aus einem früheren Build entfernt"
 ASB_I_OEM_KEPT="aktuelle OEM-Schalter gespeichert"
 ASB_I_PROFILE_KEPT="Energieprofil beibehalten"
+ASB_I_CFG_RECOVERED="Einstellungen standen auf Standard - gespeicherte Auswahl wiederhergestellt"
 ASB_I_PACK_CERT="Gerätepaket für diese Firmware zertifiziert"
 ASB_I_DSP_ABI="Effekt für dieses Gerät gewählt"
 ASB_I_DSP_ATTACH="Attacher bereit (erzeugt den Effekt auf dem globalen Mix)"

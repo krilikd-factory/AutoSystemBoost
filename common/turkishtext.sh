@@ -147,6 +147,7 @@ ASB_L_CAM_LIVE_DIRTY2="bu kurulum kamera rengini atlar; yeniden başlattıktan s
 ASB_L_FIX_SYSSYS="önceki sürümden kalan hatalı system/system yolu kaldırıldı"
 ASB_I_OEM_KEPT="mevcut OEM anahtarları kaydedildi"
 ASB_I_PROFILE_KEPT="güç profili korundu"
+ASB_I_CFG_RECOVERED="ayarlar varsayılana dönmüştü - kayıtlı seçimleriniz geri yüklendi"
 ASB_I_PACK_CERT="cihaz paketi bu yazılım için onaylandı"
 ASB_I_DSP_ABI="bu cihaz için efekt seçildi"
 ASB_I_DSP_ATTACH="attacher hazır (efekti genel mikste oluşturur)"

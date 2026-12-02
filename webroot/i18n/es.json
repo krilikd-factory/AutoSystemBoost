@@ -4999,5 +4999,9 @@
   "upd_why_other": "queda pendiente para el próximo reinicio ({r})",
   "upd_toast_soft": "Reinicio rápido solicitado",
   "upd_toast_soft_fail": "El reinicio rápido no está disponible: reinicia el teléfono",
-  "upd_close": "Cerrar"
+  "upd_close": "Cerrar",
+  "cfg_restore_title": "Restaurar mis ajustes",
+  "cfg_restore_copy": "Recupera los ajustes de categorías guardados antes de la última actualización o restablecimiento.",
+  "cfg_restore_done": "Ajustes restaurados: %s",
+  "cfg_restore_none": "No hay ajustes guardados para restaurar"
 }

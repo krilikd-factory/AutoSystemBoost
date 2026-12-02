@@ -147,6 +147,7 @@ ASB_L_CAM_LIVE_DIRTY2="esta instalação ignora a cor da câmera; após reinicia
 ASB_L_FIX_SYSSYS="removido um caminho incorreto system/system de uma versão anterior"
 ASB_I_OEM_KEPT="interruptores OEM atuais salvos"
 ASB_I_PROFILE_KEPT="perfil de energia mantido"
+ASB_I_CFG_RECOVERED="configurações voltaram ao padrão - suas escolhas salvas foram restauradas"
 ASB_I_PACK_CERT="pacote do aparelho certificado para este firmware"
 ASB_I_DSP_ABI="efeito escolhido para este aparelho"
 ASB_I_DSP_ATTACH="attacher pronto (cria o efeito na mixagem global)"

@@ -424,6 +424,16 @@ asb_migrate_governor_conf() {
 }
 asb_migrate_governor_conf
 
+# Config guard (V66 test39): a governor.conf back at the shipped defaults while the durable
+# snapshot or the last pre-update backup still holds the user's choices is a reset nobody
+# asked for - restore it before the governor reads it. A WebUI "reset all" marks itself and
+# is never undone. See runtime/asb_config_guard.sh.
+if [ -f "$MODDIR/runtime/asb_config_guard.sh" ]; then
+  _cg_out="$(ASB_GUARD_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_config_guard.sh" check 2>/dev/null)"
+  case "$_cg_out" in restored=*) asb_log "config_guard: $_cg_out" ;; esac
+  unset _cg_out
+fi
+
 # Refresh device facts at boot (read-only; rewrites /data/adb/asb/device_caps.env so it tracks
 # kernel/topology changes between installs).
 (

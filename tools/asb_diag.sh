@@ -3654,6 +3654,15 @@ if [ -r "$_install_state" ]; then
 else
   NOTE "last install: no migration record (older installation or first boot not completed)"
 fi
+# Config guard (V66 test39): how far the live settings are from the defaults, what the
+# snapshot and the newest pre-update backup hold, and the last automatic restore.
+if [ -f "$MODDIR/runtime/asb_config_guard.sh" ]; then
+  _cg="$(ASB_GUARD_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_config_guard.sh" status 2>/dev/null)"
+  _cg_l="$(printf '%s\n' "$_cg" | sed -n 's/^last_action=//p')"
+  NOTE "config guard: changed=$(printf '%s\n' "$_cg" | sed -n 's/^current_changed=//p') snapshot=$(printf '%s\n' "$_cg" | sed -n 's/^snapshot_changed=//p') backup=$(printf '%s\n' "$_cg" | sed -n 's/^backup_changed=//p') backups=$(printf '%s\n' "$_cg" | sed -n 's/^backups=//p') last=${_cg_l:-none}$( [ -n "$_cg_l" ] && printf ' count=%s why=%s' "$(printf '%s\n' "$_cg" | sed -n 's/^last_count=//p')" "$(printf '%s\n' "$_cg" | sed -n 's/^last_why=//p')")"
+  case "$_cg_l" in restored) P "  [WARN] settings had dropped to the defaults - the config guard restored $(printf '%s\n' "$_cg" | sed -n 's/^last_count=//p') of them at boot" ;; esac
+  unset _cg _cg_l
+fi
 # How the last update took effect (V66 test36, runtime/asb_update_apply.sh): live without a
 # restart, waiting for a quick userspace restart or a reboot, applied by one, or failed - and why.
 if [ -f "$MODDIR/runtime/asb_update_apply.sh" ]; then
