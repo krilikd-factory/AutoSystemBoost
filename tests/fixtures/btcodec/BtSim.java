@@ -84,6 +84,7 @@ public final class BtSim {
         call("schedule", new Class<?>[] { long.class }, 1200L);
     }
     static void playback(boolean on) throws Exception { call("playbackChanged", new Class<?>[] { boolean.class }, on); }
+    static void mode(int m) throws Exception { call("modeChanged", new Class<?>[] { int.class }, m); }
     static void audioDevice(boolean added) throws Exception { call("audioDevices", new Class<?>[] { boolean.class, boolean.class }, added, true); }
     static void expectQueueEmpty(String name) throws Exception {
         if (Handler.pending() != 0) { System.out.println("FAIL " + name + ": callbacks still queued: " + Handler.pending()); fails++; }
@@ -411,6 +412,33 @@ public final class BtSim {
             for (int i = 0; i < 51; i++) { playback(i % 2 == 0); run(100); }   /* ends playing */
             run(60000); expectWrites(sc, 2); expect(sc, "rearm_count", "1");
             if (Handler.pending() > 2) { System.out.println("FAIL " + sc + ": queued callbacks grow: " + Handler.pending()); fails++; }
+            break; }
+        case "E16_rearm_again_after_call": {   /* field 02.12: 192 activated at the first track, lost after a headset call */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); run(4000); playback(true); run(6000); expectWrites(sc, 2); expect(sc, "rearm_state", "success"); expect(sc, "rearm_cause", "first_playback");
+            playback(false); run(2000);
+            mode(2); playback(true); run(6000); expectWrites(sc, 2);          /* the call's own audio: nothing written */
+            playback(false); mode(0); run(2000);
+            expect(sc, "calls_ended", "1"); expect(sc, "rearm_allowed", "2"); expect(sc, "activated_during_playback", "0");
+            expectWrites(sc, 2);                                              /* the call's end writes nothing by itself */
+            playback(true); run(6000); expectWrites(sc, 4);
+            if (!a.sent.get(2).startsWith("8009@8 ") || !a.sent.get(3).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": second rearm " + a.sent); fails++; }
+            expect(sc, "rearm_count", "2"); expect(sc, "rearm_state", "success"); expect(sc, "rearm_cause", "after_call"); expect(sc, "r_readback", "192000");
+            playback(false); playback(true); run(60000); expectWrites(sc, 4);  /* still not on every track */
+            run(200000); expectQueueEmpty(sc);
+            break; }
+        case "E17_calls_bounded_by_budget": {   /* many calls: the write budget and REARM_MAX bound the rearms */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); playback(true); run(6000); expectWrites(sc, 2);
+            for (int i = 0; i < 6; i++) { playback(false); mode(2); mode(0); run(2000); playback(true); run(6000); }
+            if (a.writes > 6) { System.out.println("FAIL " + sc + ": writes " + a.writes + " beyond the budget"); fails++; }
+            if (Integer.parseInt(st().get("rearm_count")) > 3) { System.out.println("FAIL " + sc + ": rearms " + st().get("rearm_count")); fails++; }
+            expect(sc, "calls_ended", "6");
+            break; }
+        case "E18_call_before_any_activation": {   /* a call on a link that was never activated changes nothing */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); mode(2); mode(0); run(2000); expectWrites(sc, 0); expect(sc, "rearm_allowed", "1");
+            playback(true); run(6000); expectWrites(sc, 2); expect(sc, "rearm_count", "1"); expect(sc, "rearm_cause", "first_playback");
             break; }
         case "E15_playback_stop_published": {   /* field log 16729: playback_active stayed 1 after the music stopped */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
