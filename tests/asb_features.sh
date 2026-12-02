@@ -13990,6 +13990,14 @@ touch -d @1000 "$T/bt.state.ledger" 2>/dev/null || touch -t 197001010016 "$T/bt.
 rm -rf "$T/out2"; mkdir -p "$T/out2"
 lk_codec_observe "$(date +%s)"
 [ "$(grep -vc '^#' "$T/out2/codec_ledger.tsv")" = 0 ] || f "a ledger last written before this boot was copied as this boot's: $(cat "$T/out2/codec_ledger.tsv")"
+# The field ledger at the start of capture 16729 (uptime 102 s): six lines of an earlier boot
+# (u=72..938) before this boot's u=69 and u=72. Only the last two are this boot's.
+rm -rf "$T/out2"; mkdir -p "$T/out2"
+cp "$ROOT/tests/fixtures/logkit/field16729_bt_ldac.state.ledger" "$T/bt.state.ledger"
+echo "102.37 50" > "$T/proc/uptime"; echo "46890b46-b6e5" > "$T/proc/sys/kernel/random/boot_id"
+lk_codec_observe "$(date +%s)"
+[ "$(grep -v '^#' "$T/out2/codec_ledger.tsv" | cut -f2,3 | cut -d' ' -f1,2 | tr '\t\n' ' ;')" = "46890b46 u=69 t=a2dp_output_added;46890b46 u=72 t=followup;" ] \
+  || f "field ledger at capture start: $(cat "$T/out2/codec_ledger.tsv")"
 LK_OUT_DIR="$T/out"
 printf '%s\n' "$dg" | grep -q $'^stackx\tsnaps=2\tboots=1\tkrilikd=yes\tgate=2\tmode=exec_gate\tkz=-KriZygisk v2.7 code=456\tnoinj=1' || f "digest stackx row: $dg"
 [ "$fail" = 0 ] || exit 1
