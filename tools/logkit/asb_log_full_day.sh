@@ -104,7 +104,7 @@ LK_WAKE_UNLOCK_NODE="${ASB_LK_WAKE_UNLOCK:-/sys/power/wake_unlock}"
 # Own accounting of the recorder's wakelock (field log 16729: asb_logkit_16729 was among the
 # top kernel holders in asbdiag, and no capture report said so). BOOTTIME centiseconds from
 # /proc/uptime, summed per acquire/release; screen-off ticks separately. Kept in
-# recorder_overhead.env so a restart or a reboot inside the capture continues the totals.
+# recorder_overhead.env so restarts and reboots inside the capture continue the totals.
 LK_WL_T0=""; LK_WL_HELD_CS=0; LK_WL_OFF_HELD_CS=0; LK_WL_TICKS=0; LK_WL_OFF_TICKS=0; LK_WL_DEFERRED=0
 LK_TICK_OFF=0
 lk_wl_now_cs() {
