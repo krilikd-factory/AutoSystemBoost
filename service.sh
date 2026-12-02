@@ -96,6 +96,9 @@ ASB_DEFER_GOVERNOR_START=1
 [ -r "$MODDIR/runtime/asb_device_tier.sh" ] && . "$MODDIR/runtime/asb_device_tier.sh"
 ASB_STATE_LOG="/dev/.asb_profile_state/runtime_apply.log"
 asb_log(){ echo "[$(date +%Y-%m-%dT%H:%M:%S 2>/dev/null || echo now)] $*" >> "$ASB_STATE_LOG" 2>/dev/null || true; }
+# The two tmpfs logs are capped within a boot (head and tail kept, see asb_log_cap.sh); the
+# check rides the half-hour step of the five-minute pass below.
+[ -r "$MODDIR/runtime/asb_log_cap.sh" ] && . "$MODDIR/runtime/asb_log_cap.sh"
 
 # Keep an append-only log from growing for the life of the install.
 # The governor's own persist log already rotates in C; the shell-side ones never did, and
@@ -3920,6 +3923,11 @@ asb_gov_liveness() {
     _ho_now="$(date +%s 2>/dev/null || echo 0)"
     [ $(( _ho_now - _wd_last )) -ge 1800 ] 2>/dev/null || continue
     _wd_last="$_ho_now"
+    # RAM-backed logs: one size check each per half hour, a cut only past 256 KB.
+    if command -v asb_log_cap >/dev/null 2>&1; then
+      asb_log_cap "$ASB_STATE_LOG"
+      asb_log_cap /dev/.asb_profile_state/apply_profile.log
+    fi
     if [ -s /data/adb/asb/notif_fix ] && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_notif_fix.sh" reapply >/dev/null 2>&1
     fi
