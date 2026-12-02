@@ -12990,6 +12990,35 @@ cmp -s "$T/r_src" "$T/r_pkg" || fail "asbdiag reads the settings differently fro
 grep -q 'ASB_UI_BUILD=light-surface-contract-1' "$T/pkg/webroot/index.html" || fail "the build marker was stripped"
 grep -Fq '#zygiskPage .lgr-note.dev-evidence.zy-clamp { padding-inline-start: 12px; }' "$T/pkg/webroot/index.html" || fail "the note gutter rule was lost"
 [ "$(wc -c < "$T/pkg/webroot/index.html")" -lt "$(wc -c < "$T/src/webroot/index.html")" ] || fail "the page did not shrink"
+# V66 test35: leading blanks go from every script/style line, but no line is joined, the three
+# registry blocks asbdiag reads line by line are byte-identical, and the anchors stay put.
+python3 - "$ROOT/tools" "$T/src/webroot/index.html" "$T/pkg/webroot/index.html" <<'PY' || fail "script/style indentation"
+import re, sys
+sys.path.insert(0, sys.argv[1])
+import asb_slim_package as m
+src = open(sys.argv[2], encoding='utf-8').read(); pkg = open(sys.argv[3], encoding='utf-8').read()
+def blocks(h): return re.findall(r'<(script|style)[^>]*>([\s\S]*?)</(?:script|style)>', h)
+starts = ('const CFG_ITEMS = [', 'const CFG_GROUP_OF = {', 'const APPLY_MODE = {')
+def zone(lines, start):
+    i = lines.index(start); j = i
+    while not (lines[j].startswith('];') or lines[j].startswith('};')): j += 1
+    return lines[i:j + 1]
+zl = 0
+for (kind, a), (_, b) in zip(blocks(src), blocks(pkg)):
+    only_comments = m.strip_comment_lines(a, kind == 'script').split('\n')
+    out = b.split('\n')
+    assert len(out) == len(only_comments), 'a line was joined or dropped in a %s block' % kind
+    for x, y in zip(only_comments, out):
+        assert y == x or y == x.lstrip(' \t'), 'a line changed beyond its indentation: %r' % y[:80]
+    for st in starts:
+        if st in only_comments:
+            assert zone(only_comments, st) == zone(out, st), st + ' block changed'
+            zl += len(zone(out, st))
+ind = [l for _, b in blocks(pkg) for l in b.split('\n') if l[:1] in (' ', '\t')]
+rest = [l for l in ind if not re.match(r'^\s+([\]}];|const (CFG_ITEMS|CFG_GROUP_OF|APPLY_MODE) = )', l)]
+assert len(rest) <= zl, 'indented lines left outside the registry blocks: %d' % (len(rest) - zl)
+pass
+PY
 if command -v node >/dev/null 2>&1; then
   python3 - "$T/pkg/webroot/index.html" "$T" <<'PY' || fail "a slim script block does not compile"
 import re, subprocess, sys
@@ -13008,7 +13037,7 @@ grep -q 'python3 tools/asb_slim_package.py "$PKG_REL"' "$ROOT/.github/workflows/
 grep -q 'python3 tools/asb_slim_package.py "$PKG_TEST"' "$ROOT/.github/workflows/build-test.yml" || fail "the test package is not slimmed"
 grep -q -- '-ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--exclude-libs,ALL' "$ROOT/src/build_ndk_release.sh" || fail "the Zygisk libraries keep the whole static C++ runtime"
 grep -q "llvm-nm\" -D --defined-only \"\$_zout/\$_zabi.so\" | grep -q ' zygisk_module_entry\$'" "$ROOT/src/build_ndk_release.sh" || fail "the Zygisk entry export check is gone"
-echo "PASS slim package: translations re-serialised to the same objects, comment lines out of the page, scripts compile, asbdiag reads the same settings, template literals left alone"
+echo "PASS slim package: translations re-serialised to the same objects, comment lines and script/style indentation out of the page (registry blocks byte-identical, no line joined), scripts compile, asbdiag reads the same settings, template literals left alone"
 )
 
 t_webui_i18n_untranslated_prose() (

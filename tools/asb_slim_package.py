@@ -14,6 +14,12 @@ Run by both packaging workflows on the staged package directory (never on the so
     block carrying a build marker (ASB_UI_BUILD) is kept. Every script block must still
     compile with `node --check` when node is there, and asbdiag's reading of the settings
     registry (CFG_ITEMS, CFG_GROUP_OF, APPLY_MODE lines) must come out the same.
+    Since V66 test35 the leading blanks of every remaining line in those blocks go too. Lines
+    are never joined, so automatic semicolon insertion sees the same line breaks. The three
+    registry blocks asbdiag reads line by line are left exactly as they are (its reader
+    matches " name:'" with the blank in front), and a line elsewhere that would start or end
+    such a block once it began at column 0 (`const CFG_ITEMS = [`, `];`, `};` ...) keeps its
+    indentation, so nothing can open or close a block for that reader.
 
 Shell scripts are deliberately left alone: a comment line inside a here-document or a
 multi-line quoted string is data there, and a boot script is the last place for a guess.
@@ -77,6 +83,27 @@ def strip_comment_lines(code, allow_line_comments):
     return "\n".join(out)
 
 
+# A line that asbdiag's _ux_web_rows (and registry_rows below) would read as the start or the
+# end of a registry block once it starts at column 0.
+ANCHORED = re.compile(r"^(const (CFG_ITEMS|CFG_GROUP_OF|APPLY_MODE) = |[\]}];)")
+
+
+def strip_indent(code):
+    out = []
+    zone = False
+    for ln in code.split("\n"):
+        if re.match(r"const (CFG_ITEMS|CFG_GROUP_OF|APPLY_MODE) = ", ln):
+            zone = True
+        if zone:
+            out.append(ln)
+            if ln.startswith("];") or ln.startswith("};"):
+                zone = False
+            continue
+        body = ln.lstrip(" \t")
+        out.append(ln if ANCHORED.match(body) and body != ln else body)
+    return "\n".join(out)
+
+
 def slim_html(path):
     html = open(path, encoding="utf-8").read()
     scripts = re.findall(r"<script[^>]*>([\s\S]*?)</script>", html)
@@ -88,10 +115,10 @@ def slim_html(path):
         return 0, "skipped: template literal or continued string"
 
     def fix_script(m):
-        return m.group(1) + strip_comment_lines(m.group(2), True) + m.group(3)
+        return m.group(1) + strip_indent(strip_comment_lines(m.group(2), True)) + m.group(3)
 
     def fix_style(m):
-        return m.group(1) + strip_comment_lines(m.group(2), False) + m.group(3)
+        return m.group(1) + strip_indent(strip_comment_lines(m.group(2), False)) + m.group(3)
 
     out = re.sub(r"(<script[^>]*>)([\s\S]*?)(</script>)", fix_script, html)
     out = re.sub(r"(<style[^>]*>)([\s\S]*?)(</style>)", fix_style, out)
