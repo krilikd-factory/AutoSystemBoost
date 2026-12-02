@@ -122,7 +122,7 @@ lks_ledger_copy() {  # now
   elif [ -s "$LK_OUT_DIR/.codec_ledger_seen" ]; then
     # A capture resumed from a build that kept "boot|line" pairs: its newest pair is the mark.
     _lc_ls="$(tail -n 1 "$LK_OUT_DIR/.codec_ledger_seen" 2>/dev/null)"
-    _lc_mb="${_lc_ls%%|*}"; _lc_mt="${_lc_ls#*|}"
+    _lc_mb="${_lc_ls%%\|*}"; _lc_mt="${_lc_ls#*\|}"
   fi
   # Written since this boot began? (toybox stat, else date -r; unknown counts as yes.)
   _lc_mok=1
