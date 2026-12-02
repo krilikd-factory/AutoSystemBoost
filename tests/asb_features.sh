@@ -4800,6 +4800,22 @@ st | tr ' ' '\n' | grep '^absent=batterystats-checkin.bin,batterystats-daily.xml
 grep -q "grep -q '^done_at=\$' /data/adb/asb/battery_fix.last" "$ROOT/service.sh" && grep -q 'asb_battery_fix.sh" settle' "$ROOT/service.sh" || f "service.sh never settles the reset time"
 ! grep -q '^[[:space:]]*#' <(tail -n +2 "$A") || f "comment lines in module shell code"
 
+# V66 test36: field 02.12 (two OnePlus phones) - every compile call came back "Failed transaction"
+# from a WebUI-started worker. The worker leaves the root manager's app cgroup before the loop
+# (the cached-app freezer stops that group at 100 % on the charger) and every package-service
+# call gets stdin /dev/null and a file for its answer instead of inherited pipes.
+CGF="$T/cg"; printf '0::/uid_10123/pid_4242\n' > "$CGF"; : > "$T/roots"
+cgout="$(ASB_CG_FILE="$CGF" ASB_CG_ROOTS="$T/roots" sh -c '. "$1"; asb_cgroup_detach 4242' _ "$ROOT/runtime/asb_cgroup.sh")"
+[ -n "$cgout" ] || f "asb_cgroup_detach printed nothing"
+sed -n '/^_bf_worker() {/,/^}/p' "$A" | grep -q 'asb_cgroup_detach \$\$' || f "the worker does not leave the app cgroup"
+sed -n '/^_bf_worker() {/,/^}/p' "$A" | grep -n 'asb_cgroup_detach' | head -1 | grep -q . && \
+  [ "$(sed -n '/^_bf_worker() {/,/^}/p' "$A" | grep -n 'asb_cgroup_detach' | head -1 | cut -d: -f1)" -lt "$(sed -n '/^_bf_worker() {/,/^}/p' "$A" | grep -n '_bf_compile_one' | head -1 | cut -d: -f1)" ] || f "the cgroup is left after the compile loop starts"
+grep -q '"\$@" </dev/null >"\$_bs_f" 2>&1' "$A" || f "package-service calls still inherit the caller's stdio"
+! grep -E '\$\((cmd|pm) (package )?(compile|bg-dexopt-job)' "$A" | grep -q . || f "a compile call bypasses _bf_svc"
+grep -q "printf 'cgroup=%s" "$A" || f "the progress file does not record the cgroup result"
+mkdir -p "$T/svc"; out="$(ASB_BFIX_TMP="$T/svc" sh -c 'STATE_DIR="$2"; eval "$(sed -n "/^_bf_svc() {/,/^}/p" "$1")"; _bf_svc sh -c "[ -t 0 ] && echo tty; read x && echo got:\$x || echo stdin-null; echo err >&2"' _ "$A" "$T/d")"
+[ "$out" = "$(printf 'stdin-null\nerr')" ] || f "_bf_svc answer: $out"
+[ -z "$(ls -A "$T/svc")" ] || f "_bf_svc left its answer file behind"
 [ "$fail" = 0 ] && echo "PASS battery fix runtime"
 exit "$fail"
 )
