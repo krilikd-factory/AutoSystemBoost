@@ -2553,6 +2553,7 @@
   "lr_jwhy_c_unknown": "Android tidak mencatat waktu GPU untuk aplikasi ini.",
   "lr_jwhy_cap": " (plafon {mhz} MHz)",
   "lr_jwhy_fmt": "{pct} dari {frames} frame terlambat · di antaranya: GPU lebih lama dari satu frame 60 Hz {g16} · thread UI lambat {ui} · penggambaran lambat {draw}",
+  "lr_jwhy_fmt2": "{pct} dari {frames} frame terlambat · di antaranya: thread UI lambat {ui} · gambar lambat {draw} · GPU melebihi satu frame 60 Hz pada {g16} dari semua frame",
   "lr_jwhy_head": "Mengapa frame terlambat (waktu per frame milik Android sendiri; di tiap interval, aplikasi dengan frame terlambat terbanyak):",
   "lr_jwhy_states": "{app}: kerja GPU lebih lama dari frame 60 Hz menurut status ASB - {list}",
   "lr_kind_fact": "Fakta",

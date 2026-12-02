@@ -26513,7 +26513,7 @@ function logReportRender(d) {
     status.textContent = T('lr_done', 'capture finished');
   }
   /* The capture's number, as in its folder and archive name (asb_log_full_day_<n>). */
-  const capId = asbLogIdOf(String((d.sections.capture || {}).dir || '').replace(/^.*\/asb_log_full_day_/, ''));
+  const capId = (/\/asb_log_full_day_([0-9]{1,10})$/.exec(String((d.sections.capture || {}).dir || '')) || [])[1] || '';
   if (capId) status.textContent += ' · ' + T('log_menu_log_id', 'ID %s').replace('%s', capId);
   if (logReportRecorderGap(d)) {
     const stale = rec.state === 'stale';
@@ -26983,9 +26983,11 @@ function logReportRender(d) {
       s.appendChild(logReportNote(T('lr_jwhy_head', "Why frames were late (Android's own per-frame times, the app with the most late frames in each interval):")));
       d.jwhys.slice(0, 4).forEach(function (w) {
         s.appendChild(logReportRow(w.pkg + ' · ' + w.state,
-          logReportT('lr_jwhy_fmt', '{pct} of {frames} frames late · of them: GPU over a 60 Hz frame {g16} · slow UI thread {ui} · slow drawing {draw}', {
+          /* test33: the GPU histogram counts all frames, so its share is of all GPU-timed frames,
+             never of the late ones (it read 100 % in every field row). */
+          logReportT('lr_jwhy_fmt2', '{pct} of {frames} frames late · of them: slow UI thread {ui} · slow drawing {draw} · GPU over a 60 Hz frame in {g16} of all frames', {
             pct: logReportJwhyShare(w.janky, w.frames), frames: String(w.frames),
-            g16: w.gn > 0 ? logReportJwhyShare(w.g16, w.janky) : '-', ui: logReportJwhyShare(w.ui, w.janky),
+            g16: w.gn > 0 ? logReportJwhyShare(w.g16, w.gn) : '-', ui: logReportJwhyShare(w.ui, w.janky),
             draw: logReportJwhyShare(w.draw, w.janky) }), w.cause === 'gpu'));
         s.appendChild(logReportNote(logReportJwhyCause(w)));
       });

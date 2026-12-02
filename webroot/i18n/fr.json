@@ -2553,6 +2553,7 @@
   "lr_jwhy_c_unknown": "Android n'a enregistré aucun temps GPU pour cette app.",
   "lr_jwhy_cap": " (plafond {mhz} MHz)",
   "lr_jwhy_fmt": "{pct} de {frames} images en retard · parmi elles : GPU plus long qu'une image à 60 Hz {g16} · thread UI lent {ui} · dessin lent {draw}",
+  "lr_jwhy_fmt2": "{pct} de {frames} images en retard · dont : thread UI lent {ui} · dessin lent {draw} · GPU au-delà d’une image à 60 Hz pour {g16} de toutes les images",
   "lr_jwhy_head": "Pourquoi des images étaient en retard (mesures d'Android pour chaque image ; dans chaque intervalle, l'app avec le plus d'images en retard) :",
   "lr_jwhy_states": "{app} : travail GPU plus long qu'une image à 60 Hz selon l'état ASB - {list}",
   "lr_kind_fact": "Fait",

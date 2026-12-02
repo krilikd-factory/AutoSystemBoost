@@ -2447,6 +2447,7 @@
   "lr_jwhy_c_unknown": "Android kept no GPU times for this app.",
   "lr_jwhy_cap": " (ceiling {mhz} MHz)",
   "lr_jwhy_fmt": "{pct} of {frames} frames late · of them: GPU over a 60 Hz frame {g16} · slow UI thread {ui} · slow drawing {draw}",
+  "lr_jwhy_fmt2": "{pct} of {frames} frames late · of them: slow UI thread {ui} · slow drawing {draw} · GPU over a 60 Hz frame in {g16} of all frames",
   "lr_jwhy_head": "Why frames were late (Android's own per-frame times, the app with the most late frames in each interval):",
   "lr_jwhy_states": "{app}: GPU work over a 60 Hz frame by ASB state - {list}",
   "lr_kind_fact": "Fact",
