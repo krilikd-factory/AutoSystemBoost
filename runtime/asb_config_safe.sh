@@ -444,6 +444,14 @@ _apply_pairs_locked() {
 
   chmod 0644 "$_tmp" 2>/dev/null || true
   mv -f "$_tmp" "$CONF" || _die "atomic config replace failed"
+  # The DSP route watcher trusts /dev/.asb/dsp_enable only while it is newer than this file
+  # (asb_dsp_thermal.sh). Writing the config does not move the DSP property - only the audio
+  # apply that the WebUI runs afterwards for audio keys does, and it rewrites the file again -
+  # so the property's read-back is left here and the watcher keeps starting no process (V66 test35).
+  _dem="${ASB_DSP_ENABLE_FILE:-/dev/.asb/dsp_enable}"
+  if [ -f "$_dem" ]; then
+    { getprop persist.asb.dsp.enable > "$_dem.tmp.$$" && mv -f "$_dem.tmp.$$" "$_dem"; } 2>/dev/null || rm -f "$_dem.tmp.$$" 2>/dev/null
+  fi
   # Publish recovery provenance only after the active config was atomically replaced.
   # A later validation failure must not claim a repair that never reached $CONF.
   [ -n "${_STAGED_TXN_RECOVERY:-}" ] && ASB_TXN_RECOVERY="$_STAGED_TXN_RECOVERY"

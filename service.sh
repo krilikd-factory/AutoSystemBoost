@@ -3609,6 +3609,43 @@ fi
   # boosted until the watcher caught up. Headphones taken off are what usually stops the
   # music, so one dump a minute later sees the speaker and the effect is let go; still on
   # Bluetooth, it stays attached and the next track resumes boosted at once.
+  # V66 test35: idle minutes start no process. dsp_outputs was read from governor.conf (grep,
+  # head, sed, tr) and persist.asb.dsp.enable with getprop every minute, DSP on or off, although
+  # neither changes unless a setting does. Now:
+  #  - dsp_outputs is re-read only when governor.conf changed since the last read: replaced
+  #    (the atomic writers rename a new file in - another inode than the one held open on fd 8),
+  #    or written in place (mtime past the stamp taken before the read, or moved either way off
+  #    the mtime recorded then - a backdated "cp -p" restore). Builtin tests only; anything
+  #    that cannot be checked (no /proc/self/fd, no stamp, no touch -r) reads it every time,
+  #    exactly as before.
+  #  - whether the DSP is on comes from /dev/.asb/dsp_enable, which asb_audio_apply.sh writes
+  #    from the property every time it sets it (the only runtime writer); without that file,
+  #    getprop as before.
+  # With the DSP on, every check below runs as it did, at the same times.
+  _cf="$MODDIR/config/governor.conf"
+  _cf_seen="${ASB_DSP_ROUTE_SEEN:-/dev/.asb/dsp_route_conf}"
+  _cf_open=""; _f=""
+  _conf_fresh() {
+    [ -n "$_cf_open" ] && [ "$_cf" -ef /proc/self/fd/8 ] && [ "$_cf_seen" -nt "$_cf" ] \
+      && ! [ "$_cf" -nt "$_cf_seen.m" ] && ! [ "$_cf" -ot "$_cf_seen.m" ]
+  }
+  _conf_read() {
+    _cf_open=""
+    # `command exec`, braces and `true >`: a failed redirection on a special builtin would end
+    # this whole loop in a POSIX shell.
+    { command exec 8< "$_cf"; } 2>/dev/null && _cf_open=1
+    if [ -n "$_cf_open" ]; then
+      touch -r "$_cf" "$_cf_seen.m" 2>/dev/null || rm -f "$_cf_seen.m" 2>/dev/null
+      true > "$_cf_seen" 2>/dev/null || rm -f "$_cf_seen" 2>/dev/null
+      _f="$(grep -E '^[[:space:]]*dsp_outputs=' <&8 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
+    else
+      _f="$(grep -E '^[[:space:]]*dsp_outputs=' "$_cf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
+    fi
+  }
+  _dsp_on() {
+    if command -v asb_dsp_enabled >/dev/null 2>&1; then asb_dsp_enabled; return; fi
+    [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ]
+  }
   _idle_at=""; _idle_looked=""; _force=""
   _idle_track() {   # $1 = the PCM signature just read
     if [ -n "$1" ]; then _idle_at=""; _idle_looked=""; return 0; fi
@@ -3638,17 +3675,17 @@ fi
     # service twice per pass, once for the route and once for the playback state.
     #
     # Now the config file and the DSP property are read first, and when either says there
-    # is nothing to route the loop sleeps a minute without touching the framework. The
+    # is nothing to route the loop sleeps a minute without touching the framework (and,
+    # since V66 test35, without starting a process unless a setting changed - see above). The
     # screen is asked once per pass and one audio dump feeds both checks. With a filter
     # set and DSP on, behaviour is unchanged: 5 s with the screen on, 60 s with it off.
     #
     # Screen off still skips the pass: the route only matters while audio reaches a user,
     # and a change made with the screen off is picked up on the first pass after it comes
     # back. This decides which output the effect follows, never whether sound plays.
-    _f="$(grep -E '^[[:space:]]*dsp_outputs=' "$MODDIR/config/governor.conf" 2>/dev/null \
-          | head -1 | sed 's/.*=//' | tr -d ' \r')"
+    _conf_fresh || _conf_read
     case "$_f" in ''|all) sleep 60; continue ;; esac
-    [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ] || { sleep 60; continue; }
+    _dsp_on || { sleep 60; continue; }
     case "$(asb_screen_state)" in
       false|Asleep)
         # Screen off: no timed dumps, but a playback stream that opened, closed or moved
