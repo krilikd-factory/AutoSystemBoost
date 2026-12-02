@@ -2553,6 +2553,7 @@
   "lr_jwhy_c_unknown": "Android no registró tiempos de GPU para esta app.",
   "lr_jwhy_cap": " (techo {mhz} MHz)",
   "lr_jwhy_fmt": "{pct} de {frames} fotogramas tarde · de ellos: GPU más larga que un fotograma de 60 Hz {g16} · hilo de UI lento {ui} · dibujo lento {draw}",
+  "lr_jwhy_fmt2": "{pct} de {frames} fotogramas tarde · de ellos: hilo de UI lento {ui} · dibujo lento {draw} · GPU por encima de un fotograma de 60 Hz en {g16} de todos",
   "lr_jwhy_head": "Por qué llegaron tarde los fotogramas (tiempos propios de Android por fotograma; en cada intervalo, la app con más fotogramas tardíos):",
   "lr_jwhy_states": "{app}: trabajo de GPU más largo que un fotograma de 60 Hz por estado de ASB - {list}",
   "lr_kind_fact": "Hecho",
