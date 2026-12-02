@@ -10839,7 +10839,7 @@ assert 'id="asbBootIntroCount"' not in mark
 for forbidden in ('>LIVE<','>CONFIG<','>DEVICE<','>LOG<','asb-boot-stages','0 / 5','1 / 5','1/5'):
     assert forbidden not in mark, forbidden
 assert re.search(r'\.asb-boot-progress \{[^}]*height:11px;',s)
-assert '<text id="asbUfoInitials" x="48" y="40"' in s and 'font-size="13"' in s and 'fill="url(#asbUfoEngraving)"' in s and '>ASB</text>' in s
+assert '<text id="asbUfoInitials" x="48" y="40.4"' in s and 'font-size="12.4"' in s and 'fill="url(#asbUfoEngraving)"' in s and '>ASB</text>' in s
 assert '<button' not in mark
 for token in ('@keyframes asbBootSpin','@keyframes asbBootPulse','@keyframes asbBootScan',
               '@keyframes asbBootArrive','@keyframes asbBootHalo',
@@ -17771,17 +17771,18 @@ from pathlib import Path
 import re,struct,sys
 r=Path(sys.argv[1]);h=(r/'webroot/index.html').read_text(encoding='utf-8')
 hull=re.search(r'<linearGradient id="asbUfoHull"[^>]*>(.*?)</linearGradient>',h,re.S)
-assert hull and hull.group(1).count('<stop ')==3
-assert 'x1="48" y1="29" x2="48" y2="52"' in hull.group(0)
-for tone in ('#E3E9F1','#BECAD8','#91A3B8'):
+# 2026-12: the owner's banner saucer - silver hull (four stops), engraving in ASB's emerald.
+assert hull and hull.group(1).count('<stop ')==4
+assert 'x1="48" y1="30" x2="48" y2="50"' in hull.group(0)
+for tone in ('#FFFFFF','#E4ECE9','#A9B8B3','#5D6E69'):
     assert tone in hull.group(0),tone
-for tone in ('#173B32','#3F6B5A','#12342C'):
+for tone in ('#12B88E','#008C69','#005C46'):
     assert tone in h,tone
 for band in ('#9498BC','#E4E3F2','#8C91B0','#555D83'):
     assert band not in hull.group(0),band
-assert '<path d="M15 36.8C30 30.6 64.8 29.8 81 36.4" fill="none" stroke="white" stroke-opacity=".48" stroke-width="1.1" stroke-linecap="round"/>' in h
+assert '<path d="M14.6 36.2C28.6 31.2 67.4 31 81.4 36" fill="none" stroke="white" stroke-opacity=".7" stroke-width="1.1" stroke-linecap="round"/>' in h
 assert 'M12.2 38.2C24.6 30.9 63.5 28.6 81.7 37.1' not in h
-assert '<text id="asbUfoInitials" x="48" y="40" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" letter-spacing=".12">ASB</text>' in h
+assert '<text id="asbUfoInitials" x="48" y="40.4" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="12.4" font-weight="900" letter-spacing=".5">ASB</text>' in h
 assert h.count('href="#asbUfoArt"')==8 and "use.setAttribute('href', '#asbUfoArt')" in h
 symbol=h[h.index('<symbol id="asbUfoArt"'):];symbol=symbol[:symbol.index('</symbol>')]
 assert symbol.count('href="#asbUfoInitials"')==3 and 'fill="url(#asbUfoEngraving)"' in symbol
@@ -17843,8 +17844,8 @@ warm=body('function asbStartupWarmCaches() {')
 assert "if (typeof cfgPrimeHub === 'function') cfgPrimeHub();" in warm
 assert warm.index('cfgPrimeHub();') < warm.index('asbStartupLater(function () { return cfgLoad(); }, 0, 0);')
 # The shared artwork and regenerated bitmap carry the darker, larger engraving.
-assert 'font-size="13" font-weight="800" letter-spacing=".12">ASB</text>' in h
-for tone in ('#173B32','#3F6B5A','#12342C'): assert tone in h,tone
+assert 'font-size="12.4" font-weight="900" letter-spacing=".5">ASB</text>' in h
+for tone in ('#12B88E','#008C69','#005C46'): assert tone in h,tone
 assert h.count('href="#asbUfoArt"')==8 and h.count('href="#asbUfoInitials"')==3
 png=(r/'webroot/icon.png').read_bytes();assert png[:8]==b'\x89PNG\r\n\x1a\n'
 assert struct.unpack('>IIBB',png[16:26])==(512,512,8,2)
