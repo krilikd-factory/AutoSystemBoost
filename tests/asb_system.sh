@@ -12255,6 +12255,74 @@ fail_reason=two_governors'; sh "$U" status | grep -qx 'reason=two_governors' && 
 echo "PASS live update status: live notes end with the boot; pending updates read applied after a reboot or quick restart (reboot-class stays pending); quick restart only with hook and ksud; manager fallback detected"
 )
 
+t_live_update_webui_runtime() (
+# V66 test36: the WebUI note. The REAL model functions run in node: every view gets a title,
+# a body with the version and the reason, and only pending/failed views get an action (soft
+# for a quick restart, reboot otherwise); hostile values never reach markup; "none" shows
+# nothing. Every key exists in all 13 locales with the same placeholders; the note is painted
+# only through textContent; the helper path and the startup read are wired.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL live update webui: $*" >&2; exit 1; }
+grep -qF "const ASB_UPDATE_APPLY = MD + '/runtime/asb_update_apply.sh';" "$H" || fail 'helper path'
+grep -qF 'asbStartupLater(asbUpdRefresh, 200, 0);' "$H" || fail 'startup read'
+for id in updNote updNoteTitle updNoteBody updNoteBtn updNoteClose; do grep -q "id=\"$id\"" "$H" || fail "markup $id"; done
+grep -qF "' soft-apply 2>/dev/null'" "$H" || fail 'soft apply goes through the helper'
+sed -n '/^function asbUpdPaint(/,/^}/p' "$H" | grep -q innerHTML && fail 'innerHTML in the painter'
+python3 - "$ROOT" <<'PY' || fail 'locale keys'
+import json, os, re, sys
+root = sys.argv[1]; h = open(os.path.join(root, 'webroot/index.html'), encoding='utf-8').read()
+seg = h[h.index('const ASB_UPDATE_APPLY'):h.index('let _cfgSoftArmed = 0;')]
+keys = sorted(set(re.findall(r"\b[Tf]\('(upd_[a-z_]+)'", seg)))
+assert len(keys) >= 28, keys
+d = os.path.join(root, 'webroot/i18n'); en = json.load(open(os.path.join(d, 'en.json'), encoding='utf-8'))
+for k in keys:
+    m = re.search(r"\b[Tf]\('%s', '((?:[^'\\]|\\.)*)'\)" % k, seg)
+    assert m and m.group(1) == en.get(k), ('fallback differs from en.json', k)
+n = 0
+for f in sorted(os.listdir(d)):
+    if not f.endswith('.json'): continue
+    n += 1
+    loc = json.load(open(os.path.join(d, f), encoding='utf-8'))
+    for k in keys:
+        v = loc.get(k)
+        assert isinstance(v, str) and v, (f, k)
+        assert sorted(re.findall(r'\{[a-z]+\}', v)) == sorted(re.findall(r'\{[a-z]+\}', en[k])), (f, k, v)
+        if f != 'en.json' and len(en[k]) > 8: assert v != en[k], (f, k)
+assert n == 13, n
+PY
+command -v node >/dev/null 2>&1 || { echo 'PASS live update webui (locales; model skipped: no node)'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{
+  echo 'const T = (k, d) => d;'
+  for fn in asbUpdParse asbUpdFill asbUpdWhy asbUpdModel; do sed -n "/^function $fn(/,/^}/p" "$H"; done
+  cat <<'JS'
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const kv = (s) => asbUpdParse(s);
+chk(asbUpdModel(kv('view=none')) === null && asbUpdModel(kv('')) === null && asbUpdModel(kv('view=bogus')) === null, 'none shows nothing');
+let m = asbUpdModel(kv('view=live_active\nto_version=V66-test36\ncli_stale=1'));
+chk(m.title === 'Update V66-test36 is active' && m.action === null && /restarted its own service/.test(m.body) && /terminal command asbdiag/.test(m.body), 'live_active ' + JSON.stringify(m));
+m = asbUpdModel(kv('view=live_active\nto_version=V66-test36\ncli_stale=0')); chk(!/asbdiag/.test(m.body), 'stale CLI note without cli_stale');
+m = asbUpdModel(kv('view=live_failed\nto_version=V1\nreason=two_governors')); chk(m.action === 'reboot' && m.tone === 'bad' && /two_governors/.test(m.body), 'failed');
+m = asbUpdModel(kv('view=pending_soft\nto_version=V1\nreason=boot_stage_changed\ndetail=post-fs-data.sh,features.conf,system.prop'));
+chk(m.action === 'soft' && m.body.indexOf('boot-stage files (post-fs-data.sh, features.conf)') > 0 && m.body.indexOf('system.prop') < 0, 'soft ' + m.body);
+m = asbUpdModel(kv('view=pending_reboot\nto_version=V1\nreason=overlay_changed\ndetail=system/vendor/lib64/soundfx/libasbdsp.so'));
+chk(m.action === 'reboot' && /mounted into system\/vendor \(system\/vendor\/lib64\/soundfx\/libasbdsp\.so\)/.test(m.body), 'reboot ' + m.body);
+for (const r of ['no_hot_install', 'old_disabled', 'bind_payload_changed', 'zygisk_or_init_changed', 'running_version_cannot_quick_restart', 'manager_fallback', 'hot_script_not_run', 'odd'])
+  chk(asbUpdModel(kv('view=pending_reboot\nto_version=V1\nreason=' + r)).body.indexOf('{') < 0, 'placeholder left for ' + r);
+m = asbUpdModel(kv('view=reboot_still_needed\nto_version=V1\nreason=overlay_changed\ndetail=a')); chk(m.action === 'reboot', 'still needed');
+m = asbUpdModel(kv('view=applied_reboot\nto_version=V1')); chk(m.action === null && /reboot/.test(m.body), 'applied reboot');
+m = asbUpdModel(kv('view=applied_soft\nto_version=V1')); chk(m.action === null, 'applied soft');
+m = asbUpdModel(kv('view=live_active\nto_version=<img src=x onerror=1>')); chk(m.title.indexOf('<') < 0 && m.title.indexOf(' ') > 0, 'hostile version ' + m.title);
+chk(asbUpdParse('view=a\nview=b\nBAD KEY=1\n=x').view === 'a' && !('BAD KEY' in asbUpdParse('BAD KEY=1')), 'parser');
+process.exit(bad ? 1 : 0);
+JS
+} > "$T/u.js"
+node "$T/u.js" || fail 'model assertions'
+echo "PASS live update webui: every view has title/body/action from the real model, reasons and versions filled, hostile values inert, 13 locales with matching placeholders"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
