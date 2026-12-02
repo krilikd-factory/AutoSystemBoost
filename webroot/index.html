@@ -26512,6 +26512,9 @@ function logReportRender(d) {
   } else {
     status.textContent = T('lr_done', 'capture finished');
   }
+  /* The capture's number, as in its folder and archive name (asb_log_full_day_<n>). */
+  const capId = asbLogIdOf(String((d.sections.capture || {}).dir || '').replace(/^.*\/asb_log_full_day_/, ''));
+  if (capId) status.textContent += ' · ' + T('log_menu_log_id', 'ID %s').replace('%s', capId);
   if (logReportRecorderGap(d)) {
     const stale = rec.state === 'stale';
     body.appendChild(logReportNote(stale
@@ -27399,6 +27402,10 @@ let _asbLogStopArmed = 0;
  * second stop cut the report short. The helper now answers "stopping" for that interval and a
  * repeated stop sends nothing; the menu says so and needs no second tap. */
 let _asbLogStopping = false, _asbLogStopWatch = false;
+/* The running capture's number (its folder asb_log_full_day_<n>), so a log on screen, in Files and in a
+ * chat can be told apart. Digits only; empty when the helper does not name one. */
+let _asbLogId = '';
+function asbLogIdOf(v) { const m = /^[0-9]{1,10}$/.exec(String(v || '')); return m ? m[0] : ''; }
 function asbLogMenuPaint() {
   const item = document.getElementById('logMenuSession');
   const label = document.getElementById('logMenuSessionLabel');
@@ -27411,8 +27418,9 @@ function asbLogMenuPaint() {
   const sub = document.getElementById('logMenuSessionSub');
   if (sub) {
     sub.removeAttribute('data-i18n');
-    sub.textContent = _asbLogStopping ? T('log_menu_log_sub_stop', 'The report is being written') :
-      _asbLogRunning ? T('log_menu_log_sub_on', 'Recording now · two taps stop it') :
+    const idTxt = (_asbLogRunning || _asbLogStopping) && _asbLogId ? T('log_menu_log_id', 'ID %s').replace('%s', _asbLogId) + ' · ' : '';
+    sub.textContent = _asbLogStopping ? idTxt + T('log_menu_log_sub_stop', 'The report is being written') :
+      _asbLogRunning ? idTxt + T('log_menu_log_sub_on', 'Recording now · two taps stop it') :
       T('log_menu_log_sub', 'Battery, heat and smoothness');
   }
   label.removeAttribute('data-i18n');
@@ -27447,6 +27455,7 @@ async function asbLogMenuSync() {
     _asbLogStopping = !!(r && r.errno === 0 && info.status === 'stopping');
     _asbLogRunning = !!(r && r.errno === 0 && (info.status === 'running' || info.status === 'starting' || info.status === 'resuming' || info.status === 'stopping'));
     _asbLogCaptureState = info.capture_state || (_asbLogRunning ? 'unknown' : 'stopped');
+    _asbLogId = _asbLogRunning ? asbLogIdOf(info.capture_id) : '';
     if (_asbLogStopping) asbLogStopWatch('');
     /* fix279: a recorder lost in the same boot (the Android framework restarted under it) is
        continued on its own folder at once instead of waiting for the next service tick. */

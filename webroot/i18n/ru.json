@@ -4474,6 +4474,7 @@
   "log_menu_diag_sub": "Снимок настроек · около минуты",
   "log_menu_log_sub": "Батарея, нагрев и плавность",
   "log_menu_log_sub_on": "Идёт запись · два нажатия — остановить",
+  "log_menu_log_id": "ID %s",
   "log_menu_log_sub_stop": "Пишется отчёт",
   "log_menu_report_sub": "Просмотреть сохранённый лог",
   "log_menu_send_sub": "Упаковать логи и открыть Telegram",

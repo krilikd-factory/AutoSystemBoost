@@ -400,6 +400,16 @@ stopping_since() {
   printf '%s' "${_sst:-0}"
 }
 
+# The capture's own number: the suffix of its folder (asb_log_full_day_<n>), the same name its
+# archive and report carry. A resumed capture keeps the number of the folder it continues.
+full_day_capture_id() {
+  _cid="$(cat "$OUTPUTFILE" 2>/dev/null | head -n 1 | tr -d '\r')"
+  [ -n "$_cid" ] || _cid="$(resume_dir 2>/dev/null || true)"
+  _cid="${_cid##*/asb_log_full_day_}"
+  case "$_cid" in ''|*[!0-9]*) return 1 ;; esac
+  echo "capture_id=$_cid"
+}
+
 full_day_status() {
   _pid="$(lock_live_pid 2>/dev/null || true)"
   if [ -n "$_pid" ]; then
@@ -408,11 +418,13 @@ full_day_status() {
       echo "pid=$_pid"
       echo "since=$_since"
       echo "log=$RUNLOG"
+      full_day_capture_id || true
       return 0
     fi
     echo "status=running"
     echo "pid=$_pid"
     echo "log=$RUNLOG"
+    full_day_capture_id || true
     full_day_progress_fields "$_pid"
     return 0
   fi
@@ -422,6 +434,7 @@ full_day_status() {
     echo "status=running"
     echo "pid=$_pid"
     echo "log=$RUNLOG"
+    full_day_capture_id || true
     full_day_progress_fields "$_pid"
     return 0
   fi

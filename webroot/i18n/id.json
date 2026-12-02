@@ -4473,6 +4473,7 @@
   "log_menu_diag_sub": "Cuplikan pengaturan dan yang aktif · sekitar satu menit",
   "log_menu_log_sub": "Merekam baterai, panas, dan kelancaran sampai dihentikan",
   "log_menu_log_sub_on": "Sedang merekam · dua ketukan untuk berhenti",
+  "log_menu_log_id": "ID %s",
   "log_menu_log_sub_stop": "Laporan sedang ditulis",
   "log_menu_report_sub": "Baca log tanpa batas yang tersimpan di sini",
   "log_menu_send_sub": "Mengemas asbdiag dan log tanpa batas, membuka Telegram",
