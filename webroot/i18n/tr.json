@@ -1891,6 +1891,7 @@
   "dev_zygisk_observer_hints_unavailable": "Policy hint’ler: governor erişilemez",
   "dev_zygisk_observer_hints_vetoed": "Reddedilen policy hint’ler",
   "dev_zygisk_observer_installed_abis": "Kurulu observer ABI’leri",
+  "dev_zygisk_observer_abi32": "32 bit observer kitaplığı",
   "dev_zygisk_observer_ipc_basis": "IPC metriğinin anlamı",
   "dev_zygisk_observer_ipc_cpu_ms": "Companion işleme CPU’su",
   "dev_zygisk_observer_ipc_wakeups": "IPC wakeups",

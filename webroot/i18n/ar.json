@@ -1891,6 +1891,7 @@
   "dev_zygisk_observer_hints_unavailable": "policy hints: المتحكم غير متاح",
   "dev_zygisk_observer_hints_vetoed": "policy hints المرفوضة",
   "dev_zygisk_observer_installed_abis": "واجهات ABI المثبّتة للمراقب",
+  "dev_zygisk_observer_abi32": "مكتبة المراقب بدقة 32 بت",
   "dev_zygisk_observer_ipc_basis": "معنى مقياس IPC",
   "dev_zygisk_observer_ipc_cpu_ms": "معالج companion المستخدم للمعالجة",
   "dev_zygisk_observer_ipc_wakeups": "IPC wakeups",
