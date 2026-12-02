@@ -65,18 +65,25 @@ _bf_packages() {
   fi
   printf '%s\n' "$_bf_list" | sed -n 's/^package://p' | tr -d '\r' | sort -u
 }
+_bf_svc() {
+  _bs_f="${ASB_BFIX_TMP:-/data/local/tmp}/asb_bfix.$$.out"
+  [ -d "${_bs_f%/*}" ] && [ -w "${_bs_f%/*}" ] || _bs_f="$STATE_DIR/battery_fix.out.$$"
+  "$@" </dev/null >"$_bs_f" 2>&1; _bs_rc=$?
+  cat "$_bs_f" 2>/dev/null; rm -f "$_bs_f" 2>/dev/null
+  return "$_bs_rc"
+}
 _bf_compile_one() {
   _bf_binder=0
   if [ -n "${ASB_BFIX_COMPILE_CMD:-}" ]; then
     _o="$($ASB_BFIX_COMPILE_CMD "$1" 2>&1)"
   else
-    _o="$(cmd package compile -m speed-profile -f "$1" 2>&1)"
+    _o="$(_bf_svc cmd package compile -m speed-profile -f "$1")"
     _all="$_o"
     case "$_o" in
       *Success*) ;;
       *)
         if command -v pm >/dev/null 2>&1; then
-          _po="$(pm compile -m speed-profile -f "$1" 2>&1)"
+          _po="$(_bf_svc pm compile -m speed-profile -f "$1")"
           _all="$(printf '%s\n%s\n' "$_all" "$_po")"
           case "$_po" in *Success*) _o="$_po" ;; esac
         fi ;;
@@ -84,11 +91,11 @@ _bf_compile_one() {
     case "$_o" in
       *Success*) ;;
       *)
-        _co="$(cmd package compile -m speed-profile "$1" 2>&1)"
+        _co="$(_bf_svc cmd package compile -m speed-profile "$1")"
         _all="$(printf '%s\n%s\n' "$_all" "$_co")"
         case "$_co" in *Success*) _o="$_co" ;; *)
           if command -v pm >/dev/null 2>&1; then
-            _po="$(pm compile -m speed-profile "$1" 2>&1)"
+            _po="$(_bf_svc pm compile -m speed-profile "$1")"
             _all="$(printf '%s\n%s\n' "$_all" "$_po")"
             case "$_po" in *Success*) _o="$_po" ;; esac
           fi ;;
@@ -106,13 +113,13 @@ _bf_compile_one() {
 _bf_schedule_bgjob() {
   [ "${ASB_BFIX_NO_BGJOB:-0}" != 1 ] || return 1
   if command -v cmd >/dev/null 2>&1; then
-    _bgo="$(cmd package bg-dexopt-job 2>&1)"; _bgrc=$?
+    _bgo="$(_bf_svc cmd package bg-dexopt-job)"; _bgrc=$?
     if [ "$_bgrc" -eq 0 ]; then
       case "$_bgo" in *[Ff]ail*|*[Ee]rror*|*Exception*|*'not found'*) ;; *) return 0 ;; esac
     fi
   fi
   if command -v pm >/dev/null 2>&1; then
-    _bgo="$(pm bg-dexopt-job 2>&1)"; _bgrc=$?
+    _bgo="$(_bf_svc pm bg-dexopt-job)"; _bgrc=$?
     if [ "$_bgrc" -eq 0 ]; then
       case "$_bgo" in *[Ff]ail*|*[Ee]rror*|*Exception*|*'not found'*) ;; *) return 0 ;; esac
     fi
@@ -134,6 +141,7 @@ _prog_write() {
     printf 'pid=%s\n' "$$"
     printf 'boot=%s\n' "$(_bootid)"
     printf 'err=%s\n' "${_bf_err:--}"
+    printf 'cgroup=%s\n' "${_bf_cg:--}"
   } > "$_t" 2>/dev/null && mv -f "$_t" "$PROG" 2>/dev/null
 }
 _bf_worker_cleanup() {
@@ -144,6 +152,10 @@ _bf_worker_cleanup() {
 _bf_worker() {
   mkdir -p "$STATE_DIR" 2>/dev/null
   mkdir "$LOCK" 2>/dev/null || exit 0
+  _bf_cg=not_run
+  if [ "${ASB_BFIX_NO_CGROUP_DETACH:-0}" != 1 ] && [ -f "$MODDIR/runtime/asb_cgroup.sh" ]; then
+    . "$MODDIR/runtime/asb_cgroup.sh" && _bf_cg="$(asb_cgroup_detach $$ 2>/dev/null)"
+  fi
   _pk=""; _t=""
   trap '_bf_worker_cleanup' EXIT
   trap 'exit 129' HUP
@@ -187,7 +199,7 @@ _bf_worker() {
   if [ "$_state" = done ] || [ "$_state" = partial ]; then
     _prog_write running finishing "$_total" "$_d" "$_ok" "$_f" - "$_st" -
     if [ "${ASB_BFIX_NO_BGJOB:-0}" != 1 ] && command -v cmd >/dev/null 2>&1; then
-      cmd package bg-dexopt-job >/dev/null 2>&1
+      _bf_svc cmd package bg-dexopt-job >/dev/null 2>&1
     fi
   fi
   _prog_write "$_state" "$_state" "$_total" "$_d" "$_ok" "$_f" - "$_st" "$(_now)"
