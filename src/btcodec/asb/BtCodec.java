@@ -1110,6 +1110,35 @@ public final class BtCodec {
         ledger(st);
     }
 
+    /* V66 test38: the audio framework's own view of the Bluetooth output (field 02.12: the stack
+     * read LHDC V5 192 kHz while the A2DP output thread and the player's "audio device" were at
+     * 48 kHz). AudioManager.getDevices(OUTPUTS): the A2DP device's sample rates are what the
+     * audio side opens its output with, i.e. what a player such as Poweramp shows. Reflection, so
+     * the host stubs need nothing; an empty list means "any" in the API. No name, no address. */
+    static String finalA2dp() {
+        String rates = "not_exposed";
+        long max = -1;
+        try {
+            if (audioMgr != null) {
+                Object[] devs = (Object[]) audioMgr.getClass().getMethod("getDevices", int.class).invoke(audioMgr, 2);
+                for (Object d : devs) {
+                    if (((Number) d.getClass().getMethod("getType").invoke(d)).intValue() != 8) continue;
+                    int[] sr = (int[]) d.getClass().getMethod("getSampleRates").invoke(d);
+                    StringBuilder b = new StringBuilder();
+                    for (int r : sr) { if (b.length() > 0) b.append(','); b.append(r); if (r > max) max = r; }
+                    rates = sr.length == 0 ? "any" : b.toString();
+                    break;
+                }
+            }
+        } catch (Throwable ignored) { }
+        long nominal = -1;
+        try { nominal = Long.parseLong(rateText(readR)); } catch (NumberFormatException ignored) { }
+        String match = max < 0 || nominal < 0 ? "unknown" : (max >= nominal ? "1" : "0");
+        return "\nfinal_a2dp_rate=" + (max > 0 ? Long.toString(max) : rates)
+            + "\nfinal_a2dp_evidence=" + ("not_exposed".equals(rates) ? "not_exposed" : "audio_device_rates:" + rates)
+            + "\nfinal_a2dp_match=" + match;
+    }
+
     /* Additive, sanitized: counters, enums and monotonic seconds only - no device name or address,
      * no package, no track. Uptime values are seconds (as uptime_s). */
     private static String diagFields() {
@@ -1129,7 +1158,7 @@ public final class BtCodec {
             + "\nrecurring_tick_scheduled=no"
             + "\nresult_scope=" + (terminal != null && kept(terminal) ? scope : "none")
             + "\nnominal_codec_rate=" + rateText(readR)
-            + "\nfinal_a2dp_rate=not_exposed\nfinal_a2dp_evidence=not_exposed"
+            + finalA2dp()
             + "\nsame_value_apply=skipped"
             + "\nactivated_during_playback=" + (activatedInPlayback ? 1 : 0)
             + "\nrearm_state=" + rearmState + "\nrearm_count=" + rearmCount
