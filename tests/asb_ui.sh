@@ -18854,11 +18854,12 @@ vm.createContext(ctx);vm.runInContext("const SCREENSHOT_FIX_SCRIPT=MD+'/runtime/
 (async()=>{let list=el('div');ctx.cfgRenderScreenshotFixCard(list);await ctx.screenshotFixLoad();
   if(!nodes.screenshotFixCard || nodes.screenshotFixApps.options.length!==1 || nodes.screenshotFixAdd.disabled)throw Error('supported app picker');
   if(nodes.screenshotFixSelected.children.length!==1)throw Error('selected entry missing');
-  let info=nodes.screenshotFixSelected.children[0].children[0].textContent;
-  if(!info.includes('Selection published') || !info.includes('Hook status is unknown'))throw Error('selection was confused with runtime activation');
+  let info=nodes.screenshotFixStatus.textContent;
+  if(nodes.screenshotFixStatus.hidden || !info.includes('Selection published') || !nodes.screenshotFixHook.textContent.includes('Hook status is unknown'))throw Error('selection was confused with runtime activation');
+  if(nodes.screenshotFixSelected.children[0].children[0].textContent!=='org.example.one · u0')throw Error('compact row should carry only the app and user');
   published='0'; await ctx.screenshotFixLoad();
-  info=nodes.screenshotFixSelected.children[0].children[0].textContent;
-  if(!info.includes('Selection is not confirmed as published') || !info.includes('Hook status is unknown'))throw Error('unpublished selection was reported active');
+  info=nodes.screenshotFixStatus.textContent;
+  if(!info.includes('Selection is not confirmed as published') || !nodes.screenshotFixHook.textContent.includes('Hook status is unknown'))throw Error('unpublished selection was reported active');
   published='1';
   nodes.screenshotFixSearch.value='missing';ctx.screenshotFixFilterApps();
   if(nodes.screenshotFixApps.options.length || !nodes.screenshotFixAdd.disabled)throw Error('search should filter and disable');
