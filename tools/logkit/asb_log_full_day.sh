@@ -556,9 +556,79 @@ lk_activity_component() {
     }'
 }
 
+# ── phase drain from the fuel gauge's charge counter ──────────────────────────
+#
+# The phase mA column was the mean of current_now samples, and those exist only while the
+# recorder is awake: a night at 0.75 %/h (field log 16729) read 261 mA - the cost of the
+# moments the phone was up, not of the night - and the gauge's own scale (x0.38 on that
+# phone) was ignored on top. The charge counter integrates in the gauge, through suspend, so
+# its change over the phase's BOOTTIME span is the phase's average drain. Order of sources:
+# charge_counter (cc) > battery % x capacity (soc) > sampled current_now (sampled), each
+# recorded as such; the sampled mean stays in column 13 as context only.
+LK_BAT_DIR="${ASB_LK_BATTERY_DIR:-/sys/class/power_supply/battery}"
+# Usable capacity in mAh: charge_full, else charge_full_design (uAh above 100000). Nothing when
+# neither is in a plausible range for a phone battery.
+lk_battery_full_mah() {
+  for _bfn in charge_full charge_full_design; do
+    _bfv="$(cat "$LK_BAT_DIR/$_bfn" 2>/dev/null | tr -dc '0-9')"
+    [ -n "$_bfv" ] || continue
+    [ "$_bfv" -ge 100000 ] 2>/dev/null && _bfv=$(( _bfv / 1000 ))
+    [ "$_bfv" -ge 800 ] 2>/dev/null && [ "$_bfv" -le 15000 ] 2>/dev/null && { echo "$_bfv"; return 0; }
+  done
+  return 1
+}
+# charge_counter in uAh, or nothing when absent or not sane. Most gauges report uAh, some mAh:
+# the unit is told by magnitude against the capacity (a uAh counter above 2% of charge is many
+# times the capacity in mAh), and the result must fit the battery (<= 130% of capacity) and,
+# where the level is readable, sit within 25 points of it - a counter that disagrees with the
+# gauge's own percentage by more is not a counter to measure with.
+lk_battery_cc_uah() {
+  _ccr="$(cat "$LK_BAT_DIR/charge_counter" 2>/dev/null)"
+  case "$_ccr" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$_ccr" -gt 0 ] 2>/dev/null || return 1
+  _ccf="$(lk_battery_full_mah)"
+  if [ -n "$_ccf" ]; then
+    if [ "$_ccr" -gt $(( _ccf * 2 )) ] 2>/dev/null; then _ccu="$_ccr"; else _ccu=$(( _ccr * 1000 )); fi
+    [ "$_ccu" -le $(( _ccf * 1300 )) ] 2>/dev/null || return 1
+    _ccp="$(cat "$LK_BAT_DIR/capacity" 2>/dev/null)"
+    case "$_ccp" in ''|*[!0-9]*) : ;; *)
+      _ccd=$(( _ccu / (_ccf * 10) - _ccp )); [ "$_ccd" -lt 0 ] && _ccd=$(( -_ccd ))
+      [ "$_ccd" -le 25 ] || return 1 ;;
+    esac
+  else
+    if [ "$_ccr" -ge 100000 ] 2>/dev/null; then _ccu="$_ccr"
+    elif [ "$_ccr" -le 15000 ] 2>/dev/null; then _ccu=$(( _ccr * 1000 ))
+    else return 1; fi
+  fi
+  echo "$_ccu"
+}
+# stdout "drain_ma src" for the open phase: src cc | soc | sampled | chg (the counter rose -
+# charge inside the phase, no discharge figure) | - (none). $1 end_pct, $2 BOOTTIME seconds,
+# $3 sampled mean (column 13).
+lk_phase_drain_ma() {
+  _pd_end="$1"; _pd_s="$2"; _pd_samp="${3:-0}"
+  _pd_cc="$(lk_battery_cc_uah)"
+  if [ -n "${LK_PH_START_CC:-}" ] && [ -n "$_pd_cc" ] && [ "$_pd_s" -ge 60 ] 2>/dev/null; then
+    _pd_d=$(( LK_PH_START_CC - _pd_cc ))
+    if [ "$_pd_d" -gt 0 ]; then
+      awk -v d="$_pd_d" -v s="$_pd_s" 'BEGIN { printf "%d cc\n", d * 3.6 / s + 0.5 }'; return 0
+    elif [ "$_pd_d" -lt 0 ]; then
+      echo "0 chg"; return 0
+    fi
+  fi
+  _pd_cap="$(lk_battery_full_mah)"
+  case "${LK_PH_START_PCT:-}:$_pd_end:$_pd_cap" in *[!0-9:]*|:*|*::*|*:) : ;; *)
+    if [ "$(( LK_PH_START_PCT - _pd_end ))" -gt 0 ] && [ "$_pd_s" -gt 0 ] 2>/dev/null; then
+      awk -v p="$(( LK_PH_START_PCT - _pd_end ))" -v c="$_pd_cap" -v s="$_pd_s" 'BEGIN { printf "%d soc\n", p * c * 36 / s + 0.5 }'; return 0
+    fi ;;
+  esac
+  if [ "$_pd_samp" -gt 0 ] 2>/dev/null; then echo "$_pd_samp sampled"; return 0; fi
+  echo "0 -"
+}
+
 lk_phase_ledger_row() {
   [ -z "$LK_CUR_PHASE" ] && return 1
-  _endpct=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)
+  _endpct=$(cat "$LK_BAT_DIR/capacity" 2>/dev/null)
   _end=$(date +%s)
   _upend=$(lk_uptime_s)
   _monoend=$(lk_mono_s)
@@ -705,11 +775,15 @@ EOF
   # Relabel on close, by the duration the phase actually had, using the same thresholds
   # the live classifier uses.
   # (_pl_name: relabelled above, before the holders.)
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+  # Columns 17/18: the phase's drain and where it came from (see lk_phase_drain_ma).
+  read -r _drain_ma _drain_src <<EOF_LKPD
+$(lk_phase_drain_ma "$_endpct" "$_elapsed" "$_maavg")
+EOF_LKPD
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$_pl_name" "$LK_PH_START" "$_end" "$LK_PH_START_PCT" "$_endpct" \
     "$_cavg" "$_savg" "$_p6avg" "$_gavg" \
     "$LK_PH_THROTTLE" "$LK_PH_WAKEPEAK" "$_awake" "$_maavg" "$_drx" "$_dtx" \
-    "${LK_PH_COOLDOWN:-0}"
+    "${LK_PH_COOLDOWN:-0}" "${_drain_ma:-0}" "${_drain_src:--}"
   if [ "${LK_PH_SNAPSHOT:-0}" != 1 ]; then
     case "$_pl_name" in active|post_wake)
       case "$LK_PH_START_PCT:$_endpct" in *[!0-9:]*) ;; *)
@@ -763,7 +837,8 @@ lk_phase_ledger_open() {
   LK_PH_START=$(date +%s)
   LK_PH_START_UP=$(lk_uptime_s)
   LK_PH_START_MONO=$(lk_mono_s)
-  LK_PH_START_PCT=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)
+  LK_PH_START_PCT=$(cat "$LK_BAT_DIR/capacity" 2>/dev/null)
+  LK_PH_START_CC="$(lk_battery_cc_uah)"
   LK_PH_ACTIVITY_START=""
   case "$1" in active|post_wake) LK_PH_ACTIVITY_START="$(lk_activity_component)" ;; esac
   LK_PH_MAXCPU=0; LK_PH_MAXSURF=0; LK_PH_MAXP6=0; LK_PH_SUMP6=0; LK_PH_CNTP6=0; LK_PH_SUMCPU=0; LK_PH_CNTCPU=0; LK_PH_SUMSURF=0; LK_PH_CNTSURF=0
@@ -950,19 +1025,14 @@ lk_emit_current_soc_consistency() {
   echo "===== CURRENT / SOC CONSISTENCY (MEASUREMENT QUALITY) ====="
   [ -r "$_cc_led" ] || { echo "unavailable — phase ledger is absent."; echo ""; return 0; }
   _cc_cap="${LK_BATTERY_CAPACITY_MAH:-}"
-  if [ -z "$_cc_cap" ]; then
-    _cc_raw="$(cat /sys/class/power_supply/battery/charge_full 2>/dev/null)"
-    [ -z "$_cc_raw" ] && _cc_raw="$(cat /sys/class/power_supply/battery/charge_full_design 2>/dev/null)"
-    case "$_cc_raw" in ''|*[!0-9]*) _cc_raw='' ;; esac
-    [ -n "$_cc_raw" ] && [ "$_cc_raw" -gt 100000 ] 2>/dev/null && _cc_cap=$(( _cc_raw / 1000 ))
-  fi
+  [ -n "$_cc_cap" ] || _cc_cap="$(lk_battery_full_mah 2>/dev/null)"
   case "$_cc_cap" in ''|*[!0-9]*) _cc_cap=0 ;; esac
   if [ "$_cc_cap" -lt 800 ] 2>/dev/null || [ "$_cc_cap" -gt 15000 ] 2>/dev/null; then
     echo "unavailable — usable battery charge_full capacity was not exposed."
     echo ""
     return 0
   fi
-  echo "phase             dur_min  pct/h  current_pct/h  difference  verdict"
+  echo "phase             dur_min  pct/h  current_pct/h  difference  source   verdict"
   # Per phase TYPE, summed over every discharging row of that type.
   #
   # One row per contiguous phase demanded 30 unbroken minutes, and real use alternates
@@ -970,11 +1040,22 @@ lk_emit_current_soc_consistency() {
   # audio_spk_scr in 1-5 minute pieces printed "no comparable discharge phase" and the
   # section said nothing. Summing the pieces is the same arithmetic the per-phase table
   # uses for pct/h, so both figures stay on one basis. Charging pieces are left out.
+  #
+  # The current side is the gauge's charge counter over the phase (column 17 with source cc)
+  # wherever it exists. Sampled current_now (column 13) is used only for a phase awake for
+  # >= 90 % of its time: elsewhere the samples exist only for the moments the recorder was up,
+  # and comparing that with the SOC rate raised CHECK high on every quiet night (field log
+  # 16729: night 0.75 %/h against 261 sampled mA). A drain derived from % x capacity is the SOC
+  # rate itself and is never compared with it.
   awk -F'\t' -v cap="$_cc_cap" '
     !/^#/ {
-      ph=$1; dur=$3-$2; dp=$4-$5; ma=$13
-      if(dur<=0 || dp<0 || ma<=0) next
+      ph=$1; dur=$3-$2; dp=$4-$5
+      if(dur<=0 || dp<0) next
+      if (NF>=18 && $18=="cc" && $17+0>0) { ma=$17+0; s="counter" }
+      else if ($13+0>0 && $12 ~ /^[0-9]+$/ && $12+0>=90) { ma=$13+0; s="sampled" }
+      else next
       D[ph]+=dur; DP[ph]+=dp; MA[ph]+=ma*dur
+      if (!(ph in SRC)) SRC[ph]=s; else if (SRC[ph]!=s) SRC[ph]="mixed"
     }
     END {
       for (ph in D) {
@@ -984,11 +1065,11 @@ lk_emit_current_soc_consistency() {
         hi=(soc>cur)?soc:cur; diff=(hi>0)?(100.0*((soc>cur)?soc-cur:cur-soc)/hi):0
         # Report the direction of disagreement without attributing a cause.
         verdict=(diff>30)?((cur<soc)?"CHECK low (>30%)":"CHECK high (>30%)"):"aligned"
-        printf "%-17s %7.1f %6.2f %13.2f %9.1f%%  %s\n", ph,D[ph]/60.0,soc,cur,diff,verdict
+        printf "%-17s %7.1f %6.2f %13.2f %9.1f%%  %-8s %s\n", ph,D[ph]/60.0,soc,cur,diff,SRC[ph],verdict
         n++
         r=(soc>0)?cur/soc:0; R+=r; if(n==1||r<RL)RL=r; if(n==1||r>RH)RH=r
       }
-      if(n==0) print "no phase type with >=30 min of discharge and >=2 SOC steps in this capture."
+      if(n==0) print "no phase type with >=30 min of discharge and >=2 SOC steps and a counter (or >=90% awake) current in this capture."
       # A similar ratio across phases is an observation, not a calibrated correction.
       if (n>=2 && RL>0 && (RH-RL)/RL<=0.35 && (R/n<0.77 || R/n>1.3))
         printf "~scale: current_now reads x%.2f of the SOC-derived drain in every phase type (%.2f-%.2f) - inverse ratio %.1f; correlation alone does not establish a correction factor.\n", R/n, RL, RH, n/R
@@ -1006,7 +1087,9 @@ lk_emit_current_soc_consistency() {
          echo "governor's gauge check: on screen-on windows current_now integrates to x$(( _cc_cs / 100 )).$(printf '%02d' $(( _cc_cs % 100 ))) of the SOC-derived drain ($_cc_cn windows) - inverse ratio $(( _cc_f / 10 )).$(( _cc_f % 10 )); this is not a calibrated current correction"
        fi ;;
   esac
-  echo "current_pct/h uses the reported charge_full capacity and sampled discharge current."
+  echo "current_pct/h = source counter: the gauge's charge counter over the phase; source sampled: the mean of"
+  echo "current_now samples, only for phases awake >=90% of the time; both over the reported charge_full capacity."
+  echo "Phases without a counter that slept most of the time are not compared: their samples miss the suspend."
   echo "A CHECK result is a measurement-consistency warning, not causal energy attribution."
   echo "CHECK low/high compares sampled current and SOC-derived rates; it does not identify the cause."
   echo "Current sampling, gauge scale, capacity and quantized SOC can all affect the comparison."
@@ -1239,7 +1322,10 @@ lk_night_chain() {
         if ($7 + 0 > csf) csf = $7 + 0
         if ($8 + 0 > cp6) cp6 = $8 + 0
         if ($12 ~ /^[0-9.]+$/) { caw += ($12 + 0) * d; cawd += d }
-        if ($13 + 0 > 0) { cma += ($13 + 0) * d; cmad += d }
+        # Phase drain (column 17, charge counter first) on rows that carry it; column 13 -
+        # the sampled current - only on a ledger written before it existed.
+        dm = (NF >= 18) ? $17 + 0 : $13 + 0
+        if (dm > 0) { cma += dm * d; cmad += d }
         le = $3
       } else { fin(); le = 0 }
     }
@@ -1318,7 +1404,10 @@ lk_emit_phase_summary() {
         # Current, averaged on the same duration basis. The print line for this column was
         # added without its accumulator, so MA[] stayed empty and every phase reported 0 mA
         # even though the ledger held real values - 681 in the very first row.
-        if($13>0){ MA[ph]+=$13*dur; MAD[ph]+=dur }
+        # The phase drain (column 17: charge counter, else % x capacity, else sampled), not
+        # the mean of awake-only current_now samples; an older ledger has only column 13.
+        dm=(NF>=18)?$17+0:$13+0; src=(NF>=18)?$18:"sampled"
+        if(dm>0){ MA[ph]+=dm*dur; MAD[ph]+=dur; SRCD[src]+=dur }
         RX[ph]+=$14; TX[ph]+=$15
       }
       END{
@@ -1363,8 +1452,10 @@ lk_emit_phase_summary() {
         }
         for (ph in CHG) if (CHG[ph] > 0)
           printf "  ^ %s: %d of %d samples gained charge (%.0f min) - a charger was connected inside the phase; its pct/h is not a discharge rate\n", ph, CHG[ph], N[ph], CHGD[ph]/60;
+        t=SRCD["cc"]+SRCD["soc"]+SRCD["sampled"]
+        if (t>0) printf "  ~mA source by phase time: charge counter %.0f min, battery %% x capacity %.0f min, sampled current_now %.0f min\n", SRCD["cc"]/60, SRCD["soc"]/60, SRCD["sampled"]/60;
       }
-    ' "$_all" | sort -k4 -rn
+    ' "$_all" | sort -k4 -rn | awk '/^  ~mA source/ { m = substr($0, 4); next } { print } END { if (m != "") print "  " m }'
     lk_night_chain "$_all" | awk '
       # Carry current too, and print as many fields as the rows above.
       # When mA was added this line stayed at ten fields while the header went to eleven,
@@ -1380,7 +1471,10 @@ lk_emit_phase_summary() {
   echo "        the battery level moved too few whole steps for the rate to mean anything."
   echo "        Compare only unmarked rows."
   echo "Legend: d_pct=battery % consumed (negative=gained while charging),"
-    echo "        pct/h=drain rate (from %), mA=average discharge current, rmnetMiB=mobile RX+TX"
+    echo "        pct/h=drain rate (from %), mA=average discharge current over the phase: the"
+    echo "        battery's charge counter over the phase's time where the gauge exposes it, else"
+    echo "        battery % x capacity, else sampled current_now (awake moments only - biased high;"
+    echo "        see SAMPLED CURRENT DISTRIBUTION), rmnetMiB=mobile RX+TX"
     echo "        traffic in the phase, cpuT/surfT=average temps (°C), p6MHz=peak prime"
     echo "        clock, gpu%=avg GPU busy, throttle=ticks the prime was capped."
     echo "        awake%=awake share = CLOCK_MONOTONIC delta / boottime delta"
@@ -2391,7 +2485,7 @@ lk_config_watch_init
 lk_fresh screenoff_class_trace.tsv && lk_screenoff_class_trace_header
 lk_fresh phase_timeline.txt && { echo "# phase timeline — epoch | iso | phase | trigger"; } > "$LK_OUT_DIR/phase_timeline.txt"
 lk_fresh throttle_trace.txt && { echo "# throttle trace — epoch | phase | p0 | p6 | temps | cap_owner"; } > "$LK_OUT_DIR/throttle_trace.txt"
-lk_fresh phase_ledger.tsv && printf '# phase\tstart\tend\tstart_pct\tend_pct\tmaxCpuT\tmaxSurfT\tmaxP6\tgpuAvg\tthrottle\twakePeak\tawakePct\tavgMA\trmnetRxBytes\trmnetTxBytes\n' > "$LK_OUT_DIR/phase_ledger.tsv"
+lk_fresh phase_ledger.tsv && printf '# phase\tstart\tend\tstart_pct\tend_pct\tmaxCpuT\tmaxSurfT\tmaxP6\tgpuAvg\tthrottle\twakePeak\tawakePct\tavgMA\trmnetRxBytes\trmnetTxBytes\tcooldown\tdrainMA\tdrainSrc\n' > "$LK_OUT_DIR/phase_ledger.tsv"
 [ "$LK_RESUME" = 1 ] && lk_resume_merge
 LK_TAG_BEFORE=before; LK_TAG_START=start
 [ "$LK_RESUME" = 1 ] && { LK_TAG_BEFORE=resume; LK_TAG_START=resume; }
