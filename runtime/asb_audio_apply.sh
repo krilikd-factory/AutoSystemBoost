@@ -72,7 +72,25 @@ _persist_ctx() {
 # The effect runs inside the vendor HAL process, and persist.asb.* lands in the default_prop
 # SELinux context which a vendor domain generally cannot read - the vendor namespace is the one
 # vendor code is meant to read.
-_dspp() { _persist "persist.asb.dsp.$1" "$2"; _persist_ctx "persist.vendor.asb.dsp.$1" "$2"; }
+_dspp() {
+  _persist "persist.asb.dsp.$1" "$2"; _persist_ctx "persist.vendor.asb.dsp.$1" "$2"; _dspp_rc=$?
+  [ "$1" = enable ] && _dsp_enable_mirror
+  return "$_dspp_rc"
+}
+
+# The DSP route watcher in service.sh and its heat check ask every minute whether the DSP is
+# on. This is the only runtime writer of persist.asb.dsp.enable, so it leaves what the property
+# now holds (read back, not what was asked) in a tmpfs file the watcher reads with a shell
+# builtin. If the file cannot be written it is removed, and the watcher asks getprop (V66 test35).
+_dsp_enable_mirror() {
+  _dem="${ASB_DSP_ENABLE_FILE:-/dev/.asb/dsp_enable}"
+  mkdir -p "${_dem%/*}" 2>/dev/null
+  if getprop persist.asb.dsp.enable > "$_dem.tmp.$$" 2>/dev/null && mv -f "$_dem.tmp.$$" "$_dem" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$_dem.tmp.$$" "$_dem" 2>/dev/null
+  return 0
+}
 
 # Advanced-v1 requests are derived in every mode, including boot/mirror. Otherwise a
 # restored config would keep stale properties until the user opened the audio editor.
@@ -132,6 +150,9 @@ esac
 # "mirror" republishes whatever the DSP properties currently hold under the vendor namespace
 # and does nothing else.
 if [ "$_mode" = "mirror" ]; then
+  # Mirror never sets `enable`, but it runs at every boot where the DSP was on before: leave
+  # the route watcher what the property holds.
+  _dsp_enable_mirror
   # Reconcile the VALUE properties against the config before republishing.
   #
   # Mirror deliberately does not touch `enable` - see above.
