@@ -158,8 +158,25 @@ asb_dsp_thermal_publish() {
 # Once a minute from the route watcher. Cool now and cool at the last check costs one sysfs
 # read and one file read - no process, no binder call. The first check after boot always
 # looks at the published gain, so a value held down by an older build is released.
+# Whether the DSP is on, without a process when asb_audio_apply.sh has mirrored the property
+# into /dev/.asb/dsp_enable (it rewrites that file from the property every time it sets it;
+# nothing else sets the property at runtime). The file counts only while it is newer than
+# governor.conf: every settings change writes the config first and then runs the apply that
+# rewrites the file, so a file that could not be rewritten never outvotes the property.
+# No file, or an older one - getprop, as before (V66 test35).
+ASB_DSP_ENABLE_FILE="${ASB_DSP_ENABLE_FILE:-/dev/.asb/dsp_enable}"
+asb_dsp_enabled() {
+  if [ -f "$ASB_DSP_ENABLE_FILE" ] && [ "$ASB_DSP_ENABLE_FILE" -nt "${MODDIR:-/data/adb/modules/AutoSystemBoost}/config/governor.conf" ]; then
+    _den=""
+    read -r _den < "$ASB_DSP_ENABLE_FILE" 2>/dev/null
+    [ "$_den" = 1 ]
+    return
+  fi
+  [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ]
+}
+
 asb_dsp_thermal_tick() {
-  [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ] || return 0
+  asb_dsp_enabled || return 0
   _tt_prev="$(asb_dsp_th_prev_step)"
   _tt_step="$(asb_dsp_th_step "$(asb_dsp_th_bat_dc)" "$_tt_prev")"
   [ "$_tt_step" = 0 ] && [ "$_tt_prev" = 0 ] && return 0

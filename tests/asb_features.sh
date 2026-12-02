@@ -2548,6 +2548,168 @@ t="$(first_bt desync 1000)"
 exit "$fail"
 )
 
+t_dsp_route_idle_cost_runtime() (
+# V66 test35: the DSP route watcher's idle minute starts no process. It read dsp_outputs from
+# governor.conf (grep|head|sed|tr) and persist.asb.dsp.enable (getprop) every minute, DSP on or
+# off. The REAL watcher loop is cut out of service.sh and run in virtual time with counting
+# wrappers around every command it could start:
+#  - DSP off (and the default dsp_outputs=all): one config read at start, then nothing but the
+#    minute sleep, for half an hour;
+#  - no enable file (asb_audio_apply.sh never ran): getprop every minute, as before;
+#  - governor.conf changed in place, replaced by a rename with an OLDER mtime, or restored in
+#    place with a backdated mtime (cp -p): each is picked up on the next pass;
+#  - DSP on with a filter: the published routes and the audio dumps are the same, at the same
+#    virtual seconds, as with the change detection unavailable (the old every-minute read).
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+SVC="$ROOT/service.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp route idle cost: $*" >&2; fail=1; }
+body="$T/watch.sh"
+awk '/^  _prev_route=""$/ { on = 1 } on && /^\) >\/dev\/null 2>&1 &$/ { exit } on { print }' "$SVC" > "$body"
+grep -q 'dsp route changed' "$body" && grep -q '_conf_fresh || _conf_read' "$body" || { echo "FAIL dsp route idle cost: watcher block not found" >&2; exit 1; }
+grep -q 'getprop persist.asb.dsp.enable' "$body" && ! grep -q '_dsp_on() {' "$body" && f 'the watcher still asks getprop directly'
+grep -q '^asb_dsp_enabled() {' "$ROOT/runtime/asb_dsp_thermal.sh" || f 'the heat check has no file-backed enable test'
+sed -n '/^asb_dsp_thermal_tick() {/,/^}/p' "$ROOT/runtime/asb_dsp_thermal.sh" | grep -q 'asb_dsp_enabled || return 0' || f 'the heat check still asks getprop first'
+grep -q '\[ "$1" = enable \] && _dsp_enable_mirror' "$ROOT/runtime/asb_audio_apply.sh" || f 'asb_audio_apply.sh does not mirror the enable property'
+# $1 scenario, $2 cache (on|off)
+run() {
+  S="$T/run_$1_$2"; rm -rf "$S"; mkdir -p "$S/mod/config" "$S/mod/runtime" "$S/props" "$S/asb"
+  cp "$ROOT/runtime/asb_dsp_thermal.sh" "$S/mod/runtime/"
+  case "$1" in
+    off|nofile) printf 'dsp_outputs=all\ndsp_loudness=off\n' > "$S/mod/config/governor.conf"; echo 0 > "$S/props/persist.asb.dsp.enable" ;;
+    *) printf 'dsp_outputs=bt\ndsp_loudness=25\n' > "$S/mod/config/governor.conf"; echo 1 > "$S/props/persist.asb.dsp.enable" ;;
+  esac
+  if [ "$1" = stale ]; then echo 0 > "$S/asb/dsp_enable"; touch -d '2020-01-01 00:00:00' "$S/asb/dsp_enable"; fi
+  [ "$1" = changes ] && printf 'dsp_outputs=all\ndsp_loudness=off\n' > "$S/mod/config/governor.conf"
+  [ "$1" = nofile ] || [ "$1" = stale ] || { cp "$S/props/persist.asb.dsp.enable" "$S/asb/dsp_enable"; touch -d "@$(( $(date +%s) + 2 ))" "$S/asb/dsp_enable"; }
+  echo speaker > "$S/props/persist.asb.dsp.route"
+  seen="$S/asb/dsp_route_conf"; [ "$2" = off ] && seen="$S/no_such_dir/x"
+  {
+    echo "S='$S'; MODDIR=\"\$S/mod\"; SC='$1'; ASB_DSP_ROUTE_SEEN='$seen'; ASB_DSP_ENABLE_FILE=\"\$S/asb/dsp_enable\""
+    echo "ASB_DSP_TH_STATE=\"\$S/asb/dsp_thermal\"; ASB_DSP_TH_BAT=\"\$S/no_battery\""
+    echo "ASB_AUDIO_PROC=\"\$S/proc\"; ASB_AUDIO_ASOUND=\"\$S/no_asound\"; export ASB_AUDIO_PROC ASB_AUDIO_ASOUND"
+    cat <<'EOF'
+unset SECONDS; SECONDS=0; C="$S/calls"
+_log() { echo "$SECONDS $1" >> "$C"; }
+grep() { case "$*" in *dsp_outputs=*) _log grepcfg ;; *) _log grep ;; esac; command grep "$@"; }
+head() { _log head; command head "$@"; }
+sed() { _log sed; command sed "$@"; }
+tr() { _log tr; command tr "$@"; }
+touch() { _log touch; command touch "$@"; }
+cat() { _log cat; command cat "$@"; }
+date() { _log date; command date "$@"; }
+getprop() { _log getprop; command cat "$S/props/$1" 2>/dev/null; }
+resetprop() { [ "$1" = -n ] && shift; printf '%s' "$2" > "$S/props/$1"; [ "$1" = persist.asb.dsp.route ] && echo "$SECONDS $2" >> "$S/routes"; return 0; }
+setprop() { resetprop -n "$@"; }
+pkill() { return 0; }
+killall() { return 0; }
+asb_log() { :; }
+asb_screen_state() { echo true; }
+dumpsys() {
+  echo "$SECONDS" >> "$S/dumps"
+  [ "$1" = audio ] || return 0
+  if [ "$SECONDS" -ge 600 ]; then
+    printf '%s\n' '- STREAM_MUSIC:' '   Devices: bt_a2dp(80)' '- STREAM_ALARM:' '   Devices: speaker(2)'
+    printf '%s\n' '  AudioPlaybackConfiguration piid:1 type:android.media.AudioTrack state:started'
+  else
+    printf '%s\n' '- STREAM_MUSIC:' '   Devices: speaker(2)'
+  fi
+}
+_cfg_set() { command printf '%s\n' "$1" > "$S/cfg.tmp"; }
+_world() {
+  case "$SC:$SECONDS" in
+    # in place, at virtual 600 s
+    changes:600) command printf 'dsp_outputs=bt\ndsp_loudness=25\n' > "$MODDIR/config/governor.conf"; echo 1 > "$S/props/persist.asb.dsp.enable"; echo 1 > "$S/asb/dsp_enable"; command touch -d "@$(( $(command date +%s) + 4 ))" "$S/asb/dsp_enable" ;;
+    # renamed in, with a modification time a day older than the stamp
+    changes:900) command printf 'dsp_outputs=all\ndsp_loudness=25\n' > "$S/cfg.tmp"; command touch -d '2020-01-01 00:00:00' "$S/cfg.tmp"; mv -f "$S/cfg.tmp" "$MODDIR/config/governor.conf" ;;
+    # restored in place with its old modification time (cp -p)
+    changes:1200) command printf 'dsp_outputs=bt\ndsp_loudness=25\n' > "$MODDIR/config/governor.conf"; command touch -d '2019-01-01 00:00:00' "$MODDIR/config/governor.conf" ;;
+  esac
+  return 0
+}
+sleep() { _s=$1; while [ "$_s" -gt 0 ]; do SECONDS=$((SECONDS + 1)); _s=$((_s - 1)); _world; done; [ "$SECONDS" -gt 1800 ] && exit 0; return 0; }
+EOF
+    command cat "$body"
+  } > "$S/run.sh"
+  : > "$S/calls"; : > "$S/routes"; : > "$S/dumps"
+  sh "$S/run.sh" >/dev/null 2>&1
+}
+procs() { awk -v a="$3" -v b="$4" -v w="$5" '$1 >= a && $1 < b && $2 ~ ("^(" w ")$") { n++ } END { print n + 0 }' "$T/run_$1_$2/calls"; }
+reads_at() { awk '$2 == "grepcfg" { print $1 }' "$T/run_$1_$2/calls" | tr '\n' ' '; }
+ALL='grep|grepcfg|head|sed|tr|getprop|touch|cat|date'
+
+# DSP off, default outputs: one read at the start, then nothing for half an hour.
+run off on
+[ "$(procs off on 0 1 "$ALL")" -ge 1 ] || f "no initial config read"
+n="$(procs off on 1 1800 "$ALL")"; [ "$n" = 0 ] || f "DSP off: $n processes in 30 idle minutes (want 0): $(awk '$1 >= 1' "$T/run_off_on/calls" | head -5 | tr '\n' ';')"
+run off off
+n="$(procs off off 1 1800 'grepcfg|head|sed|tr')"; [ "$n" -ge 100 ] || f "the fallback (no stamp) no longer re-reads every minute: $n"
+# No enable file: getprop every minute, as before - and the config still read once.
+run nofile on
+n="$(procs nofile on 1 1800 getprop)"; [ "$n" -ge 29 ] || f "no enable file: getprop $n times in 30 minutes, want one a minute"
+n="$(procs nofile on 1 1800 'grepcfg|head|sed|tr')"; [ "$n" = 0 ] || f "no enable file: config re-read $n times with nothing changed"
+# Changes: in place (600), renamed with an older mtime (900), restored backdated (1200).
+run changes on
+r="$(reads_at changes on)"
+for want in 600 900 1200; do
+  awk -v w="$want" 'BEGIN { ok = 0 } { for (i = 1; i <= NF; i++) if ($i >= w && $i <= w + 60) ok = 1 } END { exit !ok }' <<EOF2 || f "change at $want s not read within a minute (reads at: $r)"
+$r
+EOF2
+done
+[ "$(echo $r | wc -w)" -le 8 ] || f "too many config reads around three changes: $r"
+first_bt="$(awk '$2 == "bt" { print $1; exit }' "$T/run_changes_on/routes")"
+[ -n "$first_bt" ] && [ "$first_bt" -le 660 ] || f "DSP switched on with dsp_outputs=bt at 600 s: route published at ${first_bt:-never}"
+# A stale enable file (older than governor.conf: the apply after a settings change could not
+# rewrite it) does not outvote the property: getprop decides, and the DSP turned on is routed.
+run stale on
+first_bt="$(awk '$2 == "bt" { print $1; exit }' "$T/run_stale_on/routes")"
+[ -n "$first_bt" ] && [ "$first_bt" -le 660 ] || f "a stale enable file kept the watcher off (route at ${first_bt:-never})"
+# DSP on with a filter: same routes and dumps, at the same seconds, as the old every-minute read.
+run bt on; run bt off
+cmp -s "$T/run_bt_on/routes" "$T/run_bt_off/routes" || f "published routes differ from the old behaviour: $(diff "$T/run_bt_on/routes" "$T/run_bt_off/routes" | head -4 | tr '\n' ';')"
+cmp -s "$T/run_bt_on/dumps" "$T/run_bt_off/dumps" || f "audio dumps differ from the old behaviour"
+[ -s "$T/run_bt_on/routes" ] || f "no route published with the DSP on"
+# The writer side: every enable write leaves the property's read-back in the file; a file that
+# cannot be written is removed (so the watcher falls back to getprop), never left stale.
+A="$ROOT/runtime/asb_audio_apply.sh"
+{ sed -n '/^_has() /p; /^_persist() {/,/^}/p; /^_persist_ctx() {/,/^}/p; /^_dspp() {/,/^}/p; /^_dsp_enable_mirror() {/,/^}/p' "$A"; } > "$T/w.sh"
+grep -q '^_dsp_enable_mirror() {' "$T/w.sh" || f 'enable mirror writer not found'
+mkdir -p "$T/wp"
+out="$(sh -c '
+  P="$1"; . "$2"
+  getprop() { cat "$P/$1" 2>/dev/null; }
+  resetprop() { [ "$1" = -n ] && shift; printf "%s" "$2" > "$P/$1"; }
+  setprop() { resetprop -n "$@"; }
+  _has() { return 0; }
+  ASB_DSP_ENABLE_FILE="$P/asb/dsp_enable"
+  _dspp enable 1; printf "a=%s " "$(cat "$ASB_DSP_ENABLE_FILE")"
+  _dspp gain_mb 900; printf "b=%s " "$(cat "$ASB_DSP_ENABLE_FILE")"
+  _dspp enable 0; printf "c=%s " "$(cat "$ASB_DSP_ENABLE_FILE")"
+  resetprop() { return 1; }; setprop() { return 1; }
+  _dspp enable 1; printf "d=%s " "$(cat "$ASB_DSP_ENABLE_FILE")"
+  : > "$P/plainfile"; ASB_DSP_ENABLE_FILE="$P/plainfile/dsp_enable"
+  _dspp enable 1; { [ -e "$ASB_DSP_ENABLE_FILE" ] && printf "e=stale" || printf "e=none"; }' _ "$T/wp" "$T/w.sh" 2>/dev/null)"
+[ "$out" = 'a=1 b=1 c=0 d=0 e=none' ] || f "enable mirror: $out (want the read-back value, never what was only asked)"
+# The config writer: a settings change leaves the enable file newer than governor.conf (with the
+# property's read-back), so a non-audio change does not push the watcher back to getprop.
+mkdir -p "$T/cs/mod/config" "$T/cs/state" "$T/cs/bin" "$T/cs/asb"
+cp "$ROOT/config/governor.conf" "$T/cs/mod/config/governor.conf"
+printf '#!/bin/sh\n[ "$1" = persist.asb.dsp.enable ] && echo 1\n' > "$T/cs/bin/getprop"; chmod 0755 "$T/cs/bin/getprop"
+echo 1 > "$T/cs/asb/dsp_enable"; touch -d '2020-01-01 00:00:00' "$T/cs/asb/dsp_enable"
+PATH="$T/cs/bin:$PATH" MODDIR="$T/cs/mod" ASB_CONFIG_STATE="$T/cs/state" ASB_DSP_ENABLE_FILE="$T/cs/asb/dsp_enable" \
+  sh "$ROOT/runtime/asb_config_safe.sh" set gnss_trim 1 >/dev/null 2>&1 || f 'config writer failed'
+grep -q '^gnss_trim=1' "$T/cs/mod/config/governor.conf" || f 'config writer did not write'
+[ "$(cat "$T/cs/asb/dsp_enable")" = 1 ] && [ "$T/cs/asb/dsp_enable" -nt "$T/cs/mod/config/governor.conf" ] \
+  || f 'a settings change left the enable file older than the config'
+rm -f "$T/cs/asb/dsp_enable"
+PATH="$T/cs/bin:$PATH" MODDIR="$T/cs/mod" ASB_CONFIG_STATE="$T/cs/state" ASB_DSP_ENABLE_FILE="$T/cs/asb/dsp_enable" \
+  sh "$ROOT/runtime/asb_config_safe.sh" set gnss_trim 0 >/dev/null 2>&1 || f 'config writer failed (no enable file)'
+[ ! -e "$T/cs/asb/dsp_enable" ] || f 'the config writer created an enable file the audio apply never wrote'
+[ "$fail" = 0 ] && echo "PASS dsp route idle cost: DSP off/default outputs start no process per idle minute, getprop fallback kept without the enable file, in-place/renamed/backdated config changes read within a minute, DSP-on routing identical to before, enable file only ever the property read-back (stale one never trusted)"
+exit "$fail"
+)
+
 t_dsp_stereo_width_runtime() (
 # Runtime (fix160): DSP stereo width ("Sound Space", dsp_width 0..10).
 #
