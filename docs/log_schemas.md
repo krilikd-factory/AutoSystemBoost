@@ -404,9 +404,21 @@ Most columns are reads of /dev/.asb/state with explicit type. `bat_temp_10x` is 
 14 rmnet_rx     mobile bytes received during the phase
 15 rmnet_tx     mobile bytes sent
 16 cooldown     ticks the screen-off cooldown clamp was engaged
+17 drain_ma     the phase's average drain in mA (0 = none: charging, or no source)
+18 drain_src    where 17 came from: cc | soc | sampled | chg | -
 ```
 
-Column 16 is appended rather than inserted for a reason: readers index this file
+Columns 17-18 (field log 16729): column 13 averages `current_now` samples, which exist only
+while the recorder is awake, so a night at 0.75 %/h read 261 mA. `drain_ma` is the change of
+the battery's `charge_counter` over the phase's BOOTTIME span (`cc`) when the gauge exposes a
+sane counter - µAh on most devices, mAh on some, told apart by magnitude against
+`charge_full`/`charge_full_design` and checked against the battery level - else the SOC drop x
+capacity (`soc`), else the sampled mean (`sampled`). A counter that rose inside the phase is
+`chg` with 0. The phase summary, the night chain, the digest and the CURRENT / SOC CONSISTENCY
+check read column 17 (a ledger without it falls back to column 13); the consistency check
+compares only counter drains, and sampled current only for phases awake >= 90 % of the time.
+
+Columns 16-18 are appended rather than inserted for a reason: readers index this file
 positionally, so a new field in the middle shifts every column after it and the shift is
 silent - the file still parses, the numbers just mean something else.
 
