@@ -10839,7 +10839,7 @@ assert 'id="asbBootIntroCount"' not in mark
 for forbidden in ('>LIVE<','>CONFIG<','>DEVICE<','>LOG<','asb-boot-stages','0 / 5','1 / 5','1/5'):
     assert forbidden not in mark, forbidden
 assert re.search(r'\.asb-boot-progress \{[^}]*height:11px;',s)
-assert '<text id="asbUfoInitials" x="48" y="40.4"' in s and 'font-size="12.4"' in s and 'fill="url(#asbUfoEngraving)"' in s and '>ASB</text>' in s
+assert '<text id="asbUfoInitials" x="48" y="42"' in s and 'font-size="14"' in s and 'fill="url(#asbUfoEngraving)"' in s and '>ASB</text>' in s
 assert '<button' not in mark
 for token in ('@keyframes asbBootSpin','@keyframes asbBootPulse','@keyframes asbBootScan',
               '@keyframes asbBootArrive','@keyframes asbBootHalo',
@@ -17782,7 +17782,7 @@ for band in ('#9498BC','#E4E3F2','#8C91B0','#555D83'):
     assert band not in hull.group(0),band
 assert '<path d="M14.6 36.2C28.6 31.2 67.4 31 81.4 36" fill="none" stroke="white" stroke-opacity=".7" stroke-width="1.1" stroke-linecap="round"/>' in h
 assert 'M12.2 38.2C24.6 30.9 63.5 28.6 81.7 37.1' not in h
-assert '<text id="asbUfoInitials" x="48" y="40.4" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="12.4" font-weight="900" letter-spacing=".5">ASB</text>' in h
+assert '<text id="asbUfoInitials" x="48" y="42" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing=".5">ASB</text>' in h
 assert h.count('href="#asbUfoArt"')==8 and "use.setAttribute('href', '#asbUfoArt')" in h
 symbol=h[h.index('<symbol id="asbUfoArt"'):];symbol=symbol[:symbol.index('</symbol>')]
 assert symbol.count('href="#asbUfoInitials"')==3 and 'fill="url(#asbUfoEngraving)"' in symbol
@@ -17844,7 +17844,7 @@ warm=body('function asbStartupWarmCaches() {')
 assert "if (typeof cfgPrimeHub === 'function') cfgPrimeHub();" in warm
 assert warm.index('cfgPrimeHub();') < warm.index('asbStartupLater(function () { return cfgLoad(); }, 0, 0);')
 # The shared artwork and regenerated bitmap carry the darker, larger engraving.
-assert 'font-size="12.4" font-weight="900" letter-spacing=".5">ASB</text>' in h
+assert 'font-size="14" font-weight="900" letter-spacing=".5">ASB</text>' in h
 for tone in ('#12B88E','#008C69','#005C46'): assert tone in h,tone
 assert h.count('href="#asbUfoArt"')==8 and h.count('href="#asbUfoInitials"')==3
 png=(r/'webroot/icon.png').read_bytes();assert png[:8]==b'\x89PNG\r\n\x1a\n'
