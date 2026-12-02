@@ -464,6 +464,9 @@ public final class BtCodec {
         boolean was = playbackActive;
         playbackActive = now;
         if (now && !was) { evPlayback++; event("playback", false, DEBOUNCE_MS); }   /* a start, not every track or pause */
+        /* A stop changes nothing to evaluate, but the published state must say so: only a start
+         * was written, so playback_active stayed 1 after the music stopped (field log 16729). */
+        else if (!now && was) republish();
     }
 
     /* One relevant framework event: count it, then one coalesced evaluation after a short debounce

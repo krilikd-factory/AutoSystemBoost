@@ -412,6 +412,15 @@ public final class BtSim {
             run(60000); expectWrites(sc, 2); expect(sc, "rearm_count", "1");
             if (Handler.pending() > 2) { System.out.println("FAIL " + sc + ": queued callbacks grow: " + Handler.pending()); fails++; }
             break; }
+        case "E15_playback_stop_published": {   /* field log 16729: playback_active stayed 1 after the music stopped */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            start(); run(4000); playback(true); run(6000); expect(sc, "playback_active", "1");
+            run(600000); int w = a.writes, l = ledgerLines().size(), q = Handler.pending();
+            playback(false); expect(sc, "playback_active", "0");             /* published at once, nothing evaluated */
+            if (Handler.pending() != q) { System.out.println("FAIL " + sc + ": a stop scheduled work: " + Handler.pending() + " (was " + q + ")"); fails++; }
+            run(60000); expectWrites(sc, w); expect(sc, "playback_active", "0");
+            if (ledgerLines().size() != l) { System.out.println("FAIL " + sc + ": a stop wrote a ledger line"); fails++; }
+            break; }
         case "E11_rearm_then_outside_changes": {   /* BT-17/38: the existing conflict rule still ends it */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
             start(); run(4000); playback(true); run(6000); expectWrites(sc, 2);
