@@ -199,6 +199,10 @@ jobs:
             runtime/asb_wakeup_blocker.sh \
             runtime/asb_stock_policy.sh \
             runtime/asb_overlay_guard.sh \
+            runtime/asb_lifecycle.sh \
+            runtime/asb_update_apply.sh \
+            runtime/asb_hot_apply.sh \
+            emulated-soft-reboot.sh \
             tools/asb_schema_sync.sh \
             config/key_ownership.tsv \
             tools/asb_intent.sh \
@@ -809,6 +813,10 @@ jobs:
             "runtime/asb_wakeup_blocker.sh" \
             "runtime/asb_stock_policy.sh" \
             "runtime/asb_overlay_guard.sh" \
+            "runtime/asb_lifecycle.sh" \
+            "runtime/asb_update_apply.sh" \
+            "runtime/asb_hot_apply.sh" \
+            "emulated-soft-reboot.sh" \
             "runtime/asb_device_pack_manifest.sh" \
             "runtime/asb_device_tier.sh" \
             "runtime/asb_device_bounds.sh" \

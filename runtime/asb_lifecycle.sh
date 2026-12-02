@@ -46,7 +46,7 @@ RESIDENTS="asb_drain_meter.sh:run asb_net_routes.sh:watch asb_ltpo_video.sh:watc
 
 _lc_sane_moddir() {
   case "$MODDIR" in
-    /*/AutoSystemBoost) return 0 ;;
+    "/"*"/AutoSystemBoost") return 0 ;;
   esac
   echo "error=bad_moddir"
   return 1
@@ -109,11 +109,23 @@ _lc_role() {
   return 0
 }
 
-# Pids whose argument list contains the module dir or the attacher path. One grep over every
-# cmdline file when this grep reads NUL-separated data (toybox, busybox and GNU all do);
-# otherwise one read per process, slower but never blind - an empty candidate list would let
-# a new service start next to the old one.
+# Pids whose argument list contains the module dir or the attacher path. Never blind: an empty
+# candidate list would let a new service start next to the old one.
+#   1. One `head` over every cmdline file: it prints a "==> file <==" header before each, so
+#      three processes read them all whatever their number; NULs become spaces after the read.
+#   2. grep -l over the files, when this grep reads past a NUL (GNU and toybox do; busybox may
+#      not, which the probe shows).
+#   3. One read per process - slower, always right.
 _lc_candidates() {
+  _cd_out="$(head -c 8192 "$PROC"/[0-9]*/cmdline 2>/dev/null | tr '\0' ' ' | awk -v a="$MODDIR/" -v b="$ATTACH" '
+    /^==> .*cmdline <==$/ { n = split($2, x, "/"); pid = x[n - 1]; hdr++; next }
+    pid != "" && (index($0, a) || index($0, b)) { print pid }
+    END { print "#hdr=" (hdr + 0) }')"
+  _cd_hdr="$(printf '%s\n' "$_cd_out" | sed -n 's/^#hdr=//p')"
+  if [ "${_cd_hdr:-0}" -ge 2 ] 2>/dev/null; then
+    printf '%s\n' "$_cd_out" | grep -v '^#hdr=' | sort -u
+    return 0
+  fi
   if [ "$(printf 'sh\000/x/AutoSystemBoost/service.sh\000' | grep -lF -e '/x/AutoSystemBoost/' 2>/dev/null)" ]; then
     grep -lF -e "$MODDIR/" -e "$ATTACH" "$PROC"/[0-9]*/cmdline 2>/dev/null \
       | sed -n 's|^.*/\([0-9][0-9]*\)/cmdline$|\1|p'
