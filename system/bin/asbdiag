@@ -2568,6 +2568,9 @@ if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != a
   if [ -n "$(_btk link_guard)" ]; then
     echo "  [INFO] codec link: drops while at the top quality $(_btk link_drops), guard $(_btk link_guard), LDAC quality encoding $(_btk q_encoding)"
     [ "$(_btk link_guard)" = adaptive ] && echo "  [INFO]   Maximum switched to adaptive quality after a link drop (990 kbps held no margin on this link); a new choice in the WebUI or a reboot tries 990 again"
+    # test33: the Bluetooth process itself restarted under the helper (field: EH11 at 990 kbps).
+    case "$(_btk stack_restarts)" in ''|0) : ;; *)
+      echo "  [WARN] codec link: the Bluetooth stack restarted $(_btk stack_restarts)x while the helper ran - a stack/HAL fault of this ROM; ASB cannot repair it, only avoid 990 kbps after it (Maximum goes adaptive)" ;; esac
   fi
 fi
 _rs_c="$(cfg audio_resampler)"

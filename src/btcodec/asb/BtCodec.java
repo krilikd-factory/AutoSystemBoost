@@ -284,9 +284,8 @@ public final class BtCodec {
                 new Class<?>[] { BluetoothProfile.ServiceListener.class }, (p, m, a) -> {
                     if ("onServiceConnected".equals(m.getName())) { a2dp = a[1]; connected(ctx); }
                     else if ("onServiceDisconnected".equals(m.getName())) {
-                        a2dp = null;
-                        if (!"watch".equals(mode)) finish("result=unavailable\nreason=profile_lost", 3);
-                        else { ctxLost = true; event("profile_lost", true, DEBOUNCE_MS); }
+                        if (!"watch".equals(mode)) { a2dp = null; finish("result=unavailable\nreason=profile_lost", 3); }
+                        else profileLost();
                     }
                     return null;
                 });
@@ -671,6 +670,18 @@ public final class BtCodec {
         return l;
     }
 
+    /* test33 field (OnePlus Ace 6, FiiO EH11, LDAC): the Bluetooth process restarted about a minute
+     * after playback started at 990 kbps (A2DP service PID changed, "Enter Disconnected: -2"), and
+     * at boot its audio HAL had aborted before. A stack that dies while the top quality is active is
+     * treated like a dropped link: Maximum goes adaptive for this device, so the helper does not
+     * put 990 back on a stack that just fell over with it. Counted for asbdiag. */
+    static int stackRestarts = 0;
+    static void profileLost() {
+        a2dp = null; ctxLost = true; stackRestarts++;
+        if (topActive) linkLost = true;
+        event("profile_lost", true, DEBOUNCE_MS);
+    }
+
     private static void newAttempt(String why, Object dev, Object cfg, long sel, String key) {
         /* A lost-and-back link of the same device while it had the top quality is a drop. */
         if (linkLost && topActive && ctxDev != null && dev.equals(ctxDev)) {
@@ -1042,7 +1053,7 @@ public final class BtCodec {
             + "\nsame_value_apply=skipped"
             + "\nactivated_during_playback=" + (activatedInPlayback ? 1 : 0)
             + "\nrearm_state=" + rearmState + "\nrearm_count=" + rearmCount
-            + "\nlink_drops=" + linkDrops + "\nlink_guard=" + (linkGuard ? "adaptive" : "off")
+            + "\nlink_drops=" + linkDrops + "\nlink_guard=" + (linkGuard ? "adaptive" : "off") + "\nstack_restarts=" + stackRestarts
             + "\nq_encoding=" + (ldacIndexEnc ? "index" : "aosp");
     }
 

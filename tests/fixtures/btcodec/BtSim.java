@@ -477,6 +477,18 @@ public final class BtSim {
             a.dev = new BluetoothDevice(); a.cur = Cfg.of("LDAC", 4, 0x8, 1003); audioDevice(false); audioDevice(true); run(6000);
             expect(sc, "attempt", "2"); expect(sc, "link_drops", "0"); expect(sc, "link_guard", "off"); expect(sc, "q_readback", "1000");
             break; }
+        case "G06_stack_restart_at_990": {   /* field 02.12: the Bluetooth process restarted while 990 played */
+            setup(ldac(0x8, 1003, 0xF, "accept"), "max", "max"); f("devCb").setBoolean(null, true); start(); run(4000);
+            expect(sc, "q_readback", "1000"); expect(sc, "link_guard", "off");
+            call("profileLost", new Class<?>[0]); f("a2dp").set(null, a); a.cur = Cfg.of("LDAC", 4, 0x8, 1003); audioDevice(true); run(6000);
+            expect(sc, "stack_restarts", "1"); expect(sc, "link_drops", "1"); expect(sc, "link_guard", "adaptive");
+            expect(sc, "q_readback", "1003"); expectWrites(sc, 1);
+            break; }
+        case "G07_stack_restart_without_top": {   /* a restart while 990 was not active says nothing about 990 */
+            setup(ldac(0x8, 1003, 0xF, "rate_only"), "max", "max"); f("devCb").setBoolean(null, true); start(); run(60000);
+            call("profileLost", new Class<?>[0]); f("a2dp").set(null, a); audioDevice(true); run(60000);
+            expect(sc, "stack_restarts", "1"); expect(sc, "link_drops", "0"); expect(sc, "link_guard", "off");
+            break; }
         case "once_not_kept": {   /* the one-shot path exits with the terminal verdict */
             setup(lhdc(0x8, 0x8009, 0x2A, "ignore"), "990", "keep"); f("stateFile").set(null, null); f("mode").set(null, "apply");
             call("evaluate", new Class<?>[] { boolean.class }, true); run(60000);
