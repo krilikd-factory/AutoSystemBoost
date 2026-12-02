@@ -7395,6 +7395,78 @@ need "$GOV" 'expected_samples = dur / (TIMER_DEEP_S'
 echo 'PASS V65 efficiency contract'
 )
 
+t_screenoff_class_stretch_runtime() (
+# Runtime (field log 16729), the screen-off classifier and the capture's copy of it:
+#  * the rx baseline belongs to the current screen-off stretch - one left from before it (the
+#    previous run, an hour earlier, screen-on traffic in between) is replaced, not compared;
+#  * "noisy" uses the same awake bar as asbdiag and the phase table legend (> 15 %);
+#  * the full-day recorder writes a class row once per classifier observation (ts= changes),
+#    only when that observation lies inside the current screen-off stretch.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SC="$ROOT/runtime/asb_screenoff_class.sh"; FD="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL screen-off class stretch: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/net/rmnet_data0/statistics" "$T/ps/battery"
+printf '#!/bin/sh\ncase "$1" in deviceidle) echo false ;; esac\nexit 0\n' > "$T/bin/dumpsys"; chmod +x "$T/bin/dumpsys"
+echo 0 > "$T/ps/battery/online"
+rx() { echo "$1" > "$T/net/rmnet_data0/statistics/rx_bytes"; }
+cls() {   # awake window_min
+  printf 'awake_pct_screenoff=%s\nawake_window_min=%s\n' "$1" "$2" > "$T/state"
+  PATH="$T/bin:$PATH" ASB_SCREENOFF_OUT="$T/class" ASB_SCREENOFF_HIST="$T/hist" ASB_SCREENOFF_STATE="$T/state" \
+    ASB_SCREENOFF_SUPPLY="$T/ps" ASB_SCREENOFF_NET="$T/net" ASB_SCREENOFF_RX="$T/rx" MODDIR="$T" sh "$SC" >/dev/null 2>&1
+  sed -n 's/^class=//p' "$T/class"
+}
+now="$(date +%s)"
+# A baseline from before this 30-minute stretch (an old one-number file, then one 2 h old):
+# 600 MiB received meanwhile is not screen-off transfer.
+rx 1000; echo 1000 > "$T/rx"
+rx 629146600; [ "$(cls 3 30)" = quiet ] || f "an old-format baseline counted: $(cat "$T/class")"
+echo "1000 $((now - 7200))" > "$T/rx"
+[ "$(cls 3 30)" = quiet ] || f "a baseline older than the stretch counted: $(cat "$T/class")"
+read -r b bt < "$T/rx"; [ "$b" = 629146600 ] && [ "$bt" -ge "$now" ] 2>/dev/null || f "baseline not reset to this run: $(cat "$T/rx")"
+# Inside the stretch, a megabyte or more is transfer.
+rx 640000000; [ "$(cls 3 31)" = network ] || f "transfer inside the stretch missed: $(cat "$T/class")"
+# Without the governor's window only a baseline within one classifier cadence is used.
+echo "1000 $((now - 7200))" > "$T/rx"; rx 700000000
+[ "$(cls 3 0)" != network ] || f "an unplaced baseline counted without a window"
+# One awake bar: 15 % is still quiet, 16 % is noisy (the legend says > 15 %).
+rx 700000000; echo "700000000 $now" > "$T/rx"
+[ "$(cls 15 40)" = quiet ] || f "15 % awake is noisy: $(cat "$T/class")"
+[ "$(cls 17 40)" = noisy ] || f "17 % awake is quiet (field log: 'valid night reference' at 17 %): $(cat "$T/class")"
+grep -q '^ASB_SCREENOFF_NOISY_AWAKE_PCT=15$' "$SC" || f "classifier bar is not the shared 15"
+grep -q '>15% = something holds the CPU' "$FD" || f "phase legend bar changed without the classifier"
+
+# The recorder's copy: functions as the full-day recorder defines them.
+awk '/^[a-z_][a-z0-9_]*\(\) *\{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$FD" > "$T/fns.sh"
+mkdir -p "$T/out"
+out="$(LK_OUT_DIR="$T/out" ASB_LK_SCREENOFF_CLASS="$T/c" sh -c '
+  set -u
+  . "$0"; T="$1"; LK_START_EPOCH=100
+  w() { printf "class=%s\nreason=r\nawake_pct=3\nwindow_min=%s\nts=%s\n" "$1" "$2" "$3" > "$T/c"; }
+  lk_screenoff_class_trace_header
+  n=$(date +%s)
+  w quiet 50 $((n - 100))
+  LK_SCREEN_LAST_ON_TS=$((n - 50))       # the screen was on after that reading: an earlier stretch
+  lk_capture_screenoff_class_row sleep
+  w quiet 50 $((n - 10))
+  lk_capture_screenoff_class_row sleep; lk_capture_screenoff_class_row sleep; lk_capture_screenoff_class_row idle
+  lk_capture_screenoff_class_row active  # never for a screen-on phase
+  w network 60 $((n + 600))              # not in the future either
+  lk_capture_screenoff_class_row sleep
+  w network 61 $((n - 5))
+  lk_capture_screenoff_class_row sleep
+  LK_SC_LAST_TS=""                        # a restarted recorder reads its last reading back
+  lk_capture_screenoff_class_row sleep
+  grep -v "^#" "$LK_OUT_DIR/screenoff_class_trace.tsv"
+' "$T/fns.sh" "$T" 2>&1)"
+[ "$(printf '%s\n' "$out" | grep -c '|')" = 2 ] || f "rows (want one per observation inside the stretch): $out"
+printf '%s\n' "$out" | head -1 | grep -qE '^[0-9]+\|sleep\|quiet\|3\|50\|\|r\|[0-9]+$' || f "row layout: $out"
+printf '%s\n' "$out" | sed -n 2p | grep -q '|network|3|61|' || f "the next observation: $out"
+[ "$fail" = 0 ] && echo "PASS screen-off class stretch: baseline per stretch, one 15 % awake bar, one capture row per classifier observation inside the stretch"
+exit "$fail"
+)
+
 t_wakelock_bs_fallback_runtime() (
 # Runtime (field log 16729): without debugfs, wakelock_top came from batterystats with the
 # "(N times)" count dropped - asbdiag printed "0x" on every row - and the rows in dump order.
