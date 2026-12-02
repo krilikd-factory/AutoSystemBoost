@@ -3,13 +3,12 @@
   <a href="README.ru.md"><img src="https://img.shields.io/badge/🇷🇺%20Русский-16a34a?style=flat-square" alt="Русский"></a>
 </p>
 
-<h1 align="center">AutoSystemBoost</h1>
+<h3 align="center">⚡ Быстро — когда нужно. Спокойно и экономно — всё остальное время.</h3>
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/banner.png" alt="AutoSystemBoost" width="82%">
 </p>
 
-<p align="center"><strong>Быстро — когда нужно. Спокойно и экономно — всё остальное время.</strong></p>
 <p align="center">Адаптивная производительность, контроль нагрева, инструменты автономности, собственный DSP, настройка камеры и честная диагностика для OnePlus с root.</p>
 
 <p align="center">
@@ -30,7 +29,8 @@
   <a href="https://github.com/krilikd-factory/AutoSystemBoost/releases/latest"><img src="https://img.shields.io/badge/⬇️_Скачать-16a34a?style=for-the-badge&logo=github&logoColor=white" alt="Скачать"></a>
   <a href="README.advanced.ru.md"><img src="https://img.shields.io/badge/🧠_Подробное_руководство-0f766e?style=for-the-badge&logo=github&logoColor=white" alt="Подробное руководство"></a>
   <a href="../CHANGELOG.md"><img src="https://img.shields.io/badge/📝_Изменения-334155?style=for-the-badge&logo=github&logoColor=white" alt="Список изменений"></a>
-  <a href="https://t.me/DKomsomol"><img src="https://img.shields.io/badge/Telegram-229ED9?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram"></a>
+  <a href="https://t.me/AutoSystemBoost"><img src="https://img.shields.io/badge/Telegram-229ED9?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram"></a>
+  <a href="https://github.com/krilikd-factory/KriZygisk"><img src="https://img.shields.io/badge/KriZygisk-0b3b30?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMDBGMEI0Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDA3QzYzIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTYiIGZpbGw9IiMwMDAiLz48cmVjdCB4PSI0IiB5PSI0IiB3aWR0aD0iNTYiIGhlaWdodD0iNTYiIHJ4PSIxMyIgZmlsbD0idXJsKCNnKSIvPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSI1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0yMSAxMGMwIDE0IDIyIDExIDIyIDIycy0yMiA4LTIyIDIyIi8+PHBhdGggZD0iTTQzIDEwYzAgMTQtMjIgMTEtMjIgMjJzMjIgOCAyMiAyMiIvPjxwYXRoIGQ9Ik0yNiAxOS41aDEyIi8+PHBhdGggZD0iTTI2IDQ0LjVoMTIiLz48L2c+PC9zdmc+Cg==" alt="KriZygisk — Zygisk для ASB"></a>
 </p>
 
 ## ⚡ Что такое ASB
@@ -304,7 +304,7 @@ ASB не объявляет приложение виновником по од�
 | Канал | Версия | Где |
 |:---|:---|:---|
 | ✅ **Стабильный** | V65 | [Releases](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest) и обновление через менеджер root |
-| 🧪 **Тестовый** | V66 | Тестовые сборки в [Telegram](https://t.me/DKomsomol) |
+| 🧪 **Тестовый** | V66 | Тестовые сборки в [Telegram](https://t.me/AutoSystemBoost) |
 
 ## 📦 Установка и начало работы
 
@@ -352,7 +352,7 @@ bash tools/asb_source_regression.sh
 
 ## ⭐ Поддержка проекта
 
-- 💬 [Telegram](https://t.me/DKomsomol)
+- 💬 [Telegram](https://t.me/AutoSystemBoost)
 - 🐛 [Сообщить о проблеме на GitHub](https://github.com/krilikd-factory/AutoSystemBoost/issues)
 - ⭐ Поставить звезду репозиторию
 
