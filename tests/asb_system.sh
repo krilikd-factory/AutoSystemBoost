@@ -10978,7 +10978,7 @@ t_bt_codec_attempts_runtime() (
             E05_write_during_playback_no_rearm E06_no_96_no_rearm E07_rearm_interrupted E08_fallback_bounded_no_device \
             E09_device_callback_connection E10_playback_storm E11_rearm_then_outside_changes E12_rearm_budget \
             E13_rearm_intermediate_refused E14_disconnect_pending_followups E15_playback_stop_published \
-            E16_rearm_again_after_call E17_calls_bounded_by_budget E18_call_before_any_activation E19_rearm_dwells_at_96 \
+            E16_rearm_again_after_call E17_calls_bounded_by_budget E18_call_before_any_activation E19_rearm_dwells_at_96 E20_final_rate_from_audio_device \
             G01_ldac_index_encoding G02_max_guard_after_drop G03_fixed_990_no_guard G04_drop_without_top_no_guard \
             G05_device_change_not_a_drop G06_stack_restart_at_990 G07_stack_restart_without_top; do
     out="$(java -cp "$T/c" asb.BtSim "$sc" 2>&1 | grep -v '^Picked up')" || fail "$out"
