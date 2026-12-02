@@ -15,11 +15,12 @@
 # on it, so the next decision has something honest to stand on.
 
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
-OUT=/dev/.asb/screenoff_class
-STATE=/data/adb/asb/screenoff_history
+# ASB_SCREENOFF_*: host fixtures only; never set on a device.
+OUT="${ASB_SCREENOFF_OUT:-/dev/.asb/screenoff_class}"
+STATE="${ASB_SCREENOFF_HIST:-/data/adb/asb/screenoff_history}"
 _has() { command -v "$1" >/dev/null 2>&1; }
 
-_st() { grep -m1 "^$1=" /dev/.asb/state 2>/dev/null | cut -d= -f2 | tr -d '"'; }
+_st() { grep -m1 "^$1=" "${ASB_SCREENOFF_STATE:-/dev/.asb/state}" 2>/dev/null | cut -d= -f2 | tr -d '"'; }
 
 # --- inputs ----------------------------------------------------------------------------
 _screen="$(dumpsys deviceidle get screen 2>/dev/null)"
@@ -34,7 +35,7 @@ case "$_bconf" in ''|*[!0-9]*) _bconf=0 ;; esac
 
 # Charging first: it invalidates drain reasoning entirely, so nothing else matters.
 _charging=0
-for _p in /sys/class/power_supply/*/online; do
+for _p in ${ASB_SCREENOFF_SUPPLY:-/sys/class/power_supply}/*/online; do
   [ -r "$_p" ] || continue
   case "$(cat "$_p" 2>/dev/null)" in 1) _charging=1; break ;; esac
 done
@@ -53,24 +54,43 @@ fi
 # volume needs two samples and this runs once.
 _net=0
 for _i in tun0 ppp0 ipsec0; do
-  [ -d "/sys/class/net/$_i" ] && _net=1
+  [ -d "${ASB_SCREENOFF_NET:-/sys/class/net}/$_i" ] && _net=1
 done
+# The baseline is this screen-off stretch's own (field log 16729). It used to be whatever the
+# previous run left - an hour earlier, often in the previous stretch - so everything received
+# while the screen was on in between counted as screen-off transfer and the stretch read
+# "network". The baseline is stored with its time ("bytes epoch"); one taken before this
+# stretch began (now - awake_window_min, the governor's measured screen-off window) is
+# replaced, and this run only sets it. Without the governor's window, a baseline older than one
+# classifier cadence (65 min) cannot be placed in the stretch and is replaced the same way.
+_rxf="${ASB_SCREENOFF_RX:-/dev/.asb/screenoff_rx}"
 if [ "$_net" = "0" ]; then
   # Byte counters in awk, not $(( )): Android's sh (mksh) does 32-bit arithmetic, so past
   # 2 GiB received since boot the sum went negative, the saved value then failed the digit
   # check, and "network" was never detected again until a reboot.
   # ccmni*: MediaTek's mobile data links (fix122).
-  _rx1="$(cat /sys/class/net/rmnet_data*/statistics/rx_bytes /sys/class/net/ccmni*/statistics/rx_bytes 2>/dev/null | awk '{ s += $1 } END { printf "%.0f", s + 0 }')"
-  _prev="$(cat /dev/.asb/screenoff_rx 2>/dev/null || echo 0)"
+  _rx1="$(cat ${ASB_SCREENOFF_NET:-/sys/class/net}/rmnet_data*/statistics/rx_bytes ${ASB_SCREENOFF_NET:-/sys/class/net}/ccmni*/statistics/rx_bytes 2>/dev/null | awk '{ s += $1 } END { printf "%.0f", s + 0 }')"
+  _now_rx="$(date +%s 2>/dev/null || echo 0)"
+  _prev=0; _prev_ts=0
+  read -r _prev _prev_ts _rest 2>/dev/null < "$_rxf" || :
   case "$_prev" in ''|*[!0-9]*) _prev=0 ;; esac
-  echo "$_rx1" > /dev/.asb/screenoff_rx 2>/dev/null
+  case "$_prev_ts" in ''|*[!0-9]*) _prev_ts=0 ;; esac
+  if [ "$_win" -gt 0 ] 2>/dev/null; then _stretch=$(( _now_rx - _win * 60 - 60 )); else _stretch=$(( _now_rx - 3900 )); fi
+  [ "$_prev_ts" -gt 0 ] 2>/dev/null && [ "$_prev_ts" -ge "$_stretch" ] 2>/dev/null || _prev=0
+  echo "$_rx1 $_now_rx" > "$_rxf" 2>/dev/null
   # A megabyte between samples is transfer, not keepalive chatter.
   awk -v a="$_rx1" -v b="$_prev" 'BEGIN { exit !(b > 0 && a - b > 1048576) }' && _net=1
 fi
 
 # Noisy: something is holding the CPU awake and it is not one of the above.
+#
+# The same bar as every other screen-off awake verdict in ASB: asbdiag's "NOT suspending
+# properly" (> 15), the capture's phase holders (> 15) and the phase table legend ("> 15% =
+# something holds the CPU"). This said >= 25 on its own, so a stretch at 17-24% awake was a
+# "quiet ... valid night reference" here while the report beside it called it held awake.
+ASB_SCREENOFF_NOISY_AWAKE_PCT=15
 _noisy=0
-[ "$_awake" -ge 25 ] 2>/dev/null && _noisy=1
+[ "$_awake" -gt "$ASB_SCREENOFF_NOISY_AWAKE_PCT" ] 2>/dev/null && _noisy=1
 
 # --- classify --------------------------------------------------------------------------
 #
@@ -87,7 +107,7 @@ elif [ "$_noisy" = "1" ];    then _class=noisy;    _why="awake ${_awake}% with n
 else                              _class=quiet;    _why="low awake, no media or network - valid night reference"
 fi
 
-mkdir -p /dev/.asb /data/adb/asb 2>/dev/null
+mkdir -p "$(dirname "$OUT")" "$(dirname "$STATE")" 2>/dev/null
 {
   echo "class=$_class"
   echo "reason=$_why"

@@ -16620,22 +16620,29 @@ need "$LOGKIT" 'lk_charge_idle_observe "$_phase"'
 need "$LOGKIT" '===== SCREEN-OFF CLASS OBSERVATIONS ====='
 need "$LOGKIT" 'screenoff_class_trace.tsv'
 need "$LOGKIT" 'lk_capture_screenoff_class_row "$_phase"'
-need "$LOGKIT" 'intervals <=180s'
+need "$LOGKIT" 'One sample per classifier observation'
 need "$LOGKIT" 'not a percentage or causal energy allocation'
 sed -n '/^lk_emit_screenoff_class_summary() {/,/^}/p' "$LOGKIT" > "$TMP/screenoff_summary.sh"
 [ -s "$TMP/screenoff_summary.sh" ] || { echo 'FAIL logkit capture-quality: cannot extract screen-off summary' >&2; exit 1; }
+# One row per classifier observation (field log 16729): coverage runs between two observations
+# of the same class while the stretch's measured window keeps growing; a new stretch (window
+# back to 3 min) or another class in between is not covered. class_ts (column 8) wins over the
+# copy time; an older 7-column row still counts by its copy time.
 cat > "$TMP/screenoff_class_trace.tsv" <<'EOF_CLASS'
-# epoch|phase|class|awake_pct|window_min|bat_mA|reason
+# epoch|phase|class|awake_pct|window_min|bat_mA|reason|class_ts
 100|sleep|quiet|2|55|80|low awake / no media or network
-160|sleep|quiet|4|56|100|low awake / no media or network
-230|idle|network|28|58|240|active mobile transfer
-700|idle|network|31|60|280|active mobile transfer
+170|sleep|quiet|4|56|100|low awake / no media or network|160
+230|idle|network|28|58|240|active mobile transfer|230
+700|idle|network|31|60|280|active mobile transfer|700
+4000|sleep|quiet|3|5|50|low awake / no media or network|4000
+5000|sleep|quiet|3|10|50|low awake / no media or network|5000
+9000|sleep|quiet|2|3|40|low awake / no media or network|9000
 EOF_CLASS
 LK_OUT_DIR="$TMP"
 . "$TMP/screenoff_summary.sh"
 _class_summary="$(lk_emit_screenoff_class_summary)"
-printf '%s\n' "$_class_summary" | grep -E '^quiet[[:space:]]+2[[:space:]]+1\.0' >/dev/null || { echo 'FAIL logkit capture-quality: quiet observed coverage' >&2; exit 1; }
-printf '%s\n' "$_class_summary" | grep -E '^network[[:space:]]+2[[:space:]]+0\.0' >/dev/null || { echo 'FAIL logkit capture-quality: gap must not be attributed to network class' >&2; exit 1; }
+printf '%s\n' "$_class_summary" | grep -E '^quiet[[:space:]]+5[[:space:]]+17\.7' >/dev/null || { echo "FAIL logkit capture-quality: quiet observed coverage: $_class_summary" >&2; exit 1; }
+printf '%s\n' "$_class_summary" | grep -E '^network[[:space:]]+2[[:space:]]+7\.8' >/dev/null || { echo "FAIL logkit capture-quality: network coverage inside one stretch: $_class_summary" >&2; exit 1; }
 printf '%s\n' "$_class_summary" | grep -F 'not a percentage or causal energy allocation' >/dev/null || { echo 'FAIL logkit capture-quality: causal allocation disclaimer missing' >&2; exit 1; }
 
 # Current and capacity-percent rates are complementary measurements, not source attribution.
