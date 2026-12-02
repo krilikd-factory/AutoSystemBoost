@@ -12081,6 +12081,11 @@ printf '%s\n' "$lw" | grep -E '^  com.example.game +MODERATE +1000 +10% \| +10% 
 printf '%s\n' "$lw" | grep -F 'com.example.game in MODERATE: GPU work over a 60 Hz frame in enough of all its frames' >/dev/null || f "GPU cause not scaled to the frames drawn: $lw"
 touch "$T/lw/_full_day_report.txt"
 sh "$DG" "$T/lw" 2>/dev/null | grep -q '^jwhy	pkg=com.example.game	.*cause=gpu$' || f "digest cause: $(sh "$DG" "$T/lw" 2>/dev/null | grep '^jwhy')"
+# Field log 16729's own rows (tests/fixtures/logkit): 1244 of 31646 GPU-timed frames over 8 ms
+# against 1006 late ones - the report printed GPU>=8ms 100%; it is 4% of all frames.
+mkdir -p "$T/fld"; cp "$ROOT/tests/fixtures/logkit/field16729_jank_detail.tsv" "$T/fld/jank_detail.tsv"
+fw="$(LK_OUT_DIR="$T/fld" sh -c '. "$0" >/dev/null 2>&1; lk_emit_jank_why' "$C" 2>&1)"
+printf '%s\n' "$fw" | grep -E '^  com.anthropic.claude +MODERATE +37423 +3% \| +38% +69% \| +1% +4% \|' >/dev/null || f "field rows: $fw"
 grep -q '^    lk_emit_jank_why$' "$ROOT/tools/logkit/asb_log_full_day.sh" || f "the final report does not print the breakdown"
 [ "$fail" = 0 ] && echo "PASS logkit jank why: per-interval frame and GPU times of the top janky app and SystemUI, causes in the report and the digest, small per-poll file"
 exit "$fail"
