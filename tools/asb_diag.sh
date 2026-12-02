@@ -3191,7 +3191,7 @@ if [ -r "$_srf" ]; then
       *)         _sts="$_st" ;;
     esac
     _vss=""
-    case "$_gain" in ''|0|0.0|-0.0) : ;; *) _vss=" · ${_gain} % below the original setting, measured side by side" ;; esac
+    case "$_gain" in ''|0|0.0|-0.0) : ;; *) _vss=" · ${_gain} % below the original setting (point estimate from side-by-side blocks; the range check below says whether it is proven)" ;; esac
     P "    $_c: $_sts$_vss · trials $_tr, won $_w"
   done < "$_srf"
   _mwl="$(grep -m1 '^microwake|' "$_srf")"
@@ -3601,6 +3601,17 @@ SEC "5a4. SUSPEND  (is the phone actually sleeping?)"
 # could say so.
 _awk_pct="$(grep -m1 '^awake_pct_screenoff=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
 _awk_win="$(grep -m1 '^awake_window_min=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+# test33: asbdiag runs with the screen on, when the live figure has just been reset; the last
+# finished stretch (10+ min) stands in for it, with its length and end time.
+_awl_pct="$(grep -m1 '^awake_last_pct=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+case "${_awk_pct:--1}/${_awl_pct:--1}" in
+  -1/[0-9]*|/[0-9]*)
+    _awk_pct="$_awl_pct"
+    _awk_win="$(grep -m1 '^awake_last_min=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+    _awl_end="$(grep -m1 '^awake_last_end=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+    _awl_when="$(date -d "@${_awl_end:-0}" '+%H:%M' 2>/dev/null || toybox date -d "@${_awl_end:-0}" '+%H:%M' 2>/dev/null)"
+    NOTE "last finished screen-off stretch${_awl_when:+ (ended $_awl_when)}: the screen is on now" ;;
+esac
 case "${_awk_pct:--1}" in
   -1|'') NOTE "not measured yet - needs 10 minutes of continuous screen-off" ;;
   *)

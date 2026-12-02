@@ -226,6 +226,7 @@ typedef struct {
     long      wall;        /* time(NULL) */
     int       replay;      /* V66: Balanced - the learned screen-off setting only, nothing measured or tried */
     int       lab_owned;   /* V66 dev8: the app in front has its own lean in the Smart lab */
+    int       evo_off;     /* test33: an Evolution run owns the screen-off windows (records hold their champion) */
 } asb_rec_in_t;
 
 /* Smart V7 (V66): how sure each situation's result is. Kept beside the records file, not in
@@ -532,6 +533,11 @@ static int asb_rec_ctx_of(const asb_rec_in_t *in, int ignore_conditions) {
     if (!ignore_conditions && (in->charging || in->thermal_cap)) return -1;
     if (!ignore_conditions && (in->unplug_age_s < ASB_REC_SETTLE_S || in->soc < ASB_REC_SOC_MIN)) return -1;
     if (!in->screen_on) {
+        /* test33: while an Evolution Engine run is active the screen-off time is its own: the
+         * records measure nothing there and hold their champion (the knob context below still
+         * resolves, so the champion applies), and the lab is not told to wait for them. Field
+         * capture: an A/A got 0 windows in a whole night because the records kept exploring. */
+        if (!ignore_conditions && in->evo_off) return -1;
         /* Busy stretches (music, a sync) stay inside the block - both settings see them - and
          * are counted; a block that was mostly busy is set aside at the end. */
         if (!ignore_conditions && in->cooldown) return -1;

@@ -229,6 +229,11 @@ static long   g_awake_win_boot_ms = 0;   /* boottime ms over the same window */
 static long   g_awake_last_mono_ms = 0;
 static long   g_awake_last_boot_ms = 0;
 static int    g_awake_pct = -1;          /* -1 = not measured yet */
+/* test33: the last finished screen-off stretch (asbdiag runs with the screen on, when the live
+ * figure has just been reset): awake %, minutes, wall end. -1 = none yet this boot. */
+static int    g_awake_last_pct = -1;
+static long   g_awake_last_min = 0;
+static long   g_awake_last_end = 0;
 
 static long asb_clock_ms(clockid_t which) {
     struct timespec ts;
@@ -478,6 +483,11 @@ static void asb_awake_track(int screen_on) {
     long mono = asb_clock_ms(CLOCK_MONOTONIC);
     long boot = asb_clock_ms(CLOCK_BOOTTIME);
     if (screen_on) {
+        if (g_awake_pct >= 0 && g_awake_win_boot_ms >= 10L * 60L * 1000L) {
+            g_awake_last_pct = g_awake_pct;
+            g_awake_last_min = g_awake_win_boot_ms / 60000L;
+            g_awake_last_end = (long)time(NULL);
+        }
         g_awake_win_mono_ms = 0;
         g_awake_win_boot_ms = 0;
         g_awake_last_mono_ms = mono;
@@ -4610,6 +4620,8 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
      * showing a drain figure and leaving the user to guess why. */
     fprintf(f, "awake_pct_screenoff=%d\nawake_window_min=%ld\n",
             g_awake_pct, g_awake_win_boot_ms / 60000L);
+    fprintf(f, "awake_last_pct=%d\nawake_last_min=%ld\nawake_last_end=%ld\n",
+            g_awake_last_pct, g_awake_last_min, g_awake_last_end);
     fprintf(f, "offdrain_pctph_x100=%d\noffdrain_windows=%d\noffdrain_media_skipped=%d\n",
             g_offdrain_x100, g_offdrain_n, g_offdrain_media_skipped);
     /* fix189: the same measurement per profile, "name:rate:windows" (rate -1 = none yet). */
@@ -11158,6 +11170,7 @@ int main(int argc, char **argv) {
                  * records' situations, and the lab waits while the records still try a setting
                  * for the situation the phone is in. */
                 int _lab_on_busy = 0, _lab_off_busy = 0, _lab_app_base = 0, _lab_front = 0;
+                _ri.evo_off = g_lab_evo.active;
                 {
                     asb_rec_in_t _rq = _ri;
                     _rq.lab_owned = 0;

@@ -362,7 +362,13 @@ _gate() {  # action: start_aa | start_aba | continue_holdout | promote | rollbac
       [ "$(_get restore_state)" = failed ] && _deny restore_failed
       [ "$(_get restore_state)" = unverified ] && _deny restore_unverified
       _k=aa; [ "$1" = start_aba ] && _k=aba; [ "$1" = continue_holdout ] && _k=holdout
-      _n="$(awk -v k="$_k" -v now="$(_now)" '$1 == k && now - $2 < 86400' "$X/starts" 2>/dev/null | wc -l | tr -d ' ')"
+      # test33: a run that never got a window (no beg line of its own) does not use the day's
+      # budget - field: an A/A starved all night by the records, stopped in the morning, then
+      # refused "daily_budget" for 24 h. Starts written before test33 carry no id and count.
+      _n="$(awk -v k="$_k" -v now="$(_now)" -v W="$WIN" '
+        BEGIN { while ((getline l < W) > 0) { split(l, f, "|"); if (f[1] == "beg") used[f[2]] = 1 } }
+        $1 == k && now - $2 < 86400 && ($3 == "" || ($3 in used)) { n++ }
+        END { print n + 0 }' "$X/starts" 2>/dev/null)"
       [ "${_n:-0}" -lt "${XP_daily_budget:-1}" ] || _deny daily_budget ;;
   esac
   case "$1" in
@@ -454,7 +460,7 @@ _start() {  # kind(aa|aba|holdout) plan arm champ
   _txn "$_e" "$1" pin; _crash pin
   # Windows of earlier runs stay (each line names its run); bounded.
   [ -s "$WIN" ] && tail -n 500 "$WIN" > "$WIN.t" 2>/dev/null && mv -f "$WIN.t" "$WIN"
-  printf '%s %s\n' "$1" "$(_now)" >> "$X/starts"
+  printf '%s %s %s\n' "$1" "$(_now)" "$_e" >> "$X/starts"
   _set exp_id "$_e" exp_kind "$1" exp_plan "$2" exp_arm "$3" exp_champ "$4" exp_gen "$GEN" exp_started "$(_now)" \
        exp_state "$( [ "$1" = aa ] && echo aa_running || ([ "$1" = holdout ] && echo holdout_running || echo experiment_A))" \
        restore_state none last_reason requested halt_reason ""
