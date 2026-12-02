@@ -74,6 +74,13 @@ public final class BtCodec {
     private static boolean registered = false, devCb = false, pbCb = false, playbackActive = false, noDevice = true;
     private static boolean tickPending = false, verifyArmed = false, lastWriteInPlayback = false, activatedInPlayback = false, rearmBusy = false;
     private static int evConn = 0, evActive = 0, evCodec = 0, evAdapter = 0, evDevice = 0, evPlayback = 0, fallbackCount = 0, rearmCount = 0;
+    /* V66 test34: a call on the headset restarts the A2DP session; the next music start may rearm
+     * once more (rearmAllowed), bounded by REARM_MAX and the write budget. */
+    private static int rearmAllowed = 1, callsEnded = 0;
+    private static boolean callActive = false;
+    private static String rearmCause = "none", modeSource = "none";
+    private static Object audioMgr = null;
+    static final int REARM_MAX = 3;
     private static String lastEventAction = "none", trigger = "boot_initial", lastEvalTrigger = "none", nextReason = "none";
     private static String rearmState = "not_needed", lastSt = "watch", lastWhy = "", ledgerKey = "";
     private static long lastEventUptime = -1, lastEvalUptime = -1;
@@ -419,6 +426,57 @@ public final class BtCodec {
             pbCb = true;
             try { playbackActive = playing(m.getActivePlaybackConfigurations()); } catch (Throwable ignored) { }
         } catch (Throwable ignored) { pbCb = false; }
+        audioMgr = m;
+        modeListener(m);
+    }
+
+    /* AudioManager mode (API 31 listener, by reflection so older ROMs and the host stubs do not need
+     * it). Where the listener is missing, the mode is read at each playback change instead. */
+    private static void modeListener(Object m) {
+        try {
+            final Class<?> l = Class.forName("android.media.AudioManager$OnModeChangedListener");
+            Object proxy = java.lang.reflect.Proxy.newProxyInstance(l.getClassLoader(), new Class<?>[] { l }, (pr, md, args) -> {
+                if (md.getDeclaringClass() == Object.class) {
+                    if ("equals".equals(md.getName())) return pr == args[0];
+                    if ("hashCode".equals(md.getName())) return System.identityHashCode(pr);
+                    return "asb-mode-listener";
+                }
+                if ("onModeChanged".equals(md.getName()) && args != null && args.length == 1 && args[0] instanceof Integer) {
+                    final int mode = (Integer) args[0];
+                    handler.postDelayed(() -> modeChanged(mode), 0);
+                }
+                return null;
+            });
+            java.util.concurrent.Executor ex = r -> handler.postDelayed(r, 0);
+            m.getClass().getMethod("addOnModeChangedListener", java.util.concurrent.Executor.class, l).invoke(m, ex, proxy);
+            modeSource = "listener";
+        } catch (Throwable t) {
+            modeSource = "playback_poll";
+        }
+    }
+
+    static int modeNow() {
+        if (audioMgr == null) return -1;
+        try { return ((Number) audioMgr.getClass().getMethod("getMode").invoke(audioMgr)).intValue(); } catch (Throwable t) { return -1; }
+    }
+
+    /* MODE_IN_CALL (2), MODE_IN_COMMUNICATION (3), MODE_CALL_SCREENING (4) and the redirect modes. */
+    static boolean callMode(int mode) { return mode >= 2 && mode <= 6; }
+
+    /* A call ended (mode back to NORMAL): if the requested 192 kHz pair was activated during
+     * playback before the call, the next music start may rearm once more. Never during the call,
+     * never by itself - only the next playback start evaluates. */
+    static void modeChanged(int mode) {
+        if (callMode(mode)) { callActive = true; return; }
+        if (mode != 0 || !callActive) return;
+        callActive = false;
+        callsEnded++;
+        if (activatedInPlayback && rearmCount < REARM_MAX && rearmAllowed <= rearmCount) {
+            rearmAllowed = rearmCount + 1;
+            activatedInPlayback = false;
+            rearmCause = "after_call";
+        }
+        republish();
     }
 
     static boolean hasA2dp(android.media.AudioDeviceInfo[] d) {
@@ -460,6 +518,7 @@ public final class BtCodec {
     }
 
     static void playbackChanged(boolean now) {
+        if (!"listener".equals(modeSource)) { int md = modeNow(); if (md >= 0) modeChanged(md); }
         boolean was = playbackActive;
         playbackActive = now;
         if (now && !was) { evPlayback++; event("playback", false, DEBOUNCE_MS); }   /* a start, not every track or pause */
@@ -694,6 +753,7 @@ public final class BtCodec {
         attempt++;
         ctxDev = dev; ctxKey = key; ctxLost = false; ctxWhy = why;
         rearmBusy = false; rearmCount = 0; rearmState = "not_needed"; activatedInPlayback = false; lastWriteInPlayback = false;
+        rearmAllowed = 1; rearmCause = "none";
         verifyArmed = false; fallbackCount = 0;
         prof = 0; profWrites = 0; writes = 0; drifts = 0; checks = 0; tried = new java.util.BitSet();
         awaiting = false; terminal = null; reason = "";
@@ -869,12 +929,14 @@ public final class BtCodec {
      * connection generation, never on every track. The final A2DP rate is not readable here
      * (final_a2dp_rate=not_exposed); a rearm is reported as final_a2dp_unverified. */
     static boolean maybeRearm(boolean exit, Object dev, Object cfg, Profile p, long sel) {
-        if (exit || !playbackActive || activatedInPlayback || rearmCount > 0 || p.r != 0x20) return false;
+        if (exit || !playbackActive || activatedInPlayback || rearmCount >= rearmAllowed || p.r != 0x20) return false;
+        if (callActive) return false;                                   /* the call's own audio, not music */
         if (!(wantRate == 0x20 || (wantRate == R_MAX && prof == 0))) return false;
         if ("conflict".equals(terminal)) return false;
         if (writes + 2 > MAX_WRITES) { rearmState = "skipped_write_budget"; return false; }
         if (sel < 0 || (sel & 0x8) == 0) { rearmState = "not_possible_96_not_exposed"; return false; }
         final long inter = 0x8;                                         /* 96 kHz, the field's working step */
+        if (rearmCount == 0 && "none".equals(rearmCause)) rearmCause = "first_playback";
         rearmCount++; rearmState = "pending"; rearmBusy = true;
         sendRearm(exit, dev, cfg, p, inter, 1);
         return true;
@@ -1053,6 +1115,7 @@ public final class BtCodec {
             + "\nsame_value_apply=skipped"
             + "\nactivated_during_playback=" + (activatedInPlayback ? 1 : 0)
             + "\nrearm_state=" + rearmState + "\nrearm_count=" + rearmCount
+            + "\nrearm_allowed=" + rearmAllowed + "\nrearm_cause=" + rearmCause + "\ncalls_ended=" + callsEnded + "\nmode_source=" + modeSource
             + "\nlink_drops=" + linkDrops + "\nlink_guard=" + (linkGuard ? "adaptive" : "off") + "\nstack_restarts=" + stackRestarts
             + "\nq_encoding=" + (ldacIndexEnc ? "index" : "aosp");
     }

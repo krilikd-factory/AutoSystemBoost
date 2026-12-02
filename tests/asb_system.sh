@@ -10974,6 +10974,7 @@ t_bt_codec_attempts_runtime() (
             E05_write_during_playback_no_rearm E06_no_96_no_rearm E07_rearm_interrupted E08_fallback_bounded_no_device \
             E09_device_callback_connection E10_playback_storm E11_rearm_then_outside_changes E12_rearm_budget \
             E13_rearm_intermediate_refused E14_disconnect_pending_followups E15_playback_stop_published \
+            E16_rearm_again_after_call E17_calls_bounded_by_budget E18_call_before_any_activation \
             G01_ldac_index_encoding G02_max_guard_after_drop G03_fixed_990_no_guard G04_drop_without_top_no_guard \
             G05_device_change_not_a_drop G06_stack_restart_at_990 G07_stack_restart_without_top; do
     out="$(java -cp "$T/c" asb.BtSim "$sc" 2>&1 | grep -v '^Picked up')" || fail "$out"
@@ -10991,7 +10992,7 @@ t_bt_codec_attempts_runtime() (
   for mut in A:F06_late_readback B:F17_field_high_to_abr_192 C:F01_stack_keeps_0x8009 D:F21_three_rates_budget \
              E:F02_max_48_to_192 F:F19_reject_only_high_192 G:F06_late_readback \
              H:E01_healthy_idle_queue_empty I:E02_nominal_192_playback_rearm J:E08_fallback_bounded_no_device \
-             K:G01_ldac_index_encoding L:G02_max_guard_after_drop; do
+             K:G01_ldac_index_encoding L:G02_max_guard_after_drop M:E16_rearm_again_after_call; do
     m="${mut%%:*}"; sc="${mut#*:}"
     cp "$ROOT/src/btcodec/asb/BtCodec.java" "$T/m/BtCodec.java"
     case "$m" in
@@ -11003,7 +11004,8 @@ t_bt_codec_attempts_runtime() (
       F) sed -i 's/        long best = want == Q_MAX ? (linkGuard ? 1003 : 1000) : want;/        long best = want == Q_MAX \&\& lhdc ? (cur \& 0xFF) : want == Q_MAX ? (linkGuard ? 1003 : 1000) : want;/' "$T/m/BtCodec.java" ;;
       G) sed -i 's/        if (myAttempt != attempt || mySeq != writeSeq) { stale++; return; }/        if (false) { stale++; return; }/' "$T/m/BtCodec.java" ;;
       H) sed -i 's/        if (next >= 0) { handler.removeCallbacks(TICK); handler.postDelayed(TICK, next); tickPending = true; trigger = why; }/        if (next < 0) next = 1800000; if (next >= 0) { handler.removeCallbacks(TICK); handler.postDelayed(TICK, next); tickPending = true; trigger = why; }/' "$T/m/BtCodec.java" ;;
-      I) sed -i 's/        if (exit || !playbackActive || activatedInPlayback || rearmCount > 0 || p.r != 0x20) return false;/        if (exit || !playbackActive || p.r != 0x20) return false;/' "$T/m/BtCodec.java" ;;
+      I) sed -i 's/        if (exit || !playbackActive || activatedInPlayback || rearmCount >= rearmAllowed || p.r != 0x20) return false;/        if (exit || !playbackActive || p.r != 0x20) return false;/' "$T/m/BtCodec.java" ;;
+      M) sed -i 's/            rearmAllowed = rearmCount + 1;/            /' "$T/m/BtCodec.java" ;;
       J) sed -i 's/        else if (fallbackCount < FALLBACK_MAX \&\& /        else if (true \&\& /' "$T/m/BtCodec.java" ;;
       K) sed -i 's/        if (v >= 1 \&\& v <= 3) { ldacIndexEnc = true; return 1000 + v; }//' "$T/m/BtCodec.java" ;;
       L) sed -i 's/(linkGuard ? 1003 : 1000)/1000/' "$T/m/BtCodec.java" ;;
