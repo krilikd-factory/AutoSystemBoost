@@ -5206,6 +5206,9 @@ if [ -n "$_gst" ]; then
   [ "$4" -gt 0 ] 2>/dev/null && NOTE "  a crash: the process died with no clean stop and the housekeeping check restarted it - the tombstones list above may name it"
 fi
 _gdr="$(grep -c 'governor: pid [0-9]* had died' /dev/.asb_profile_state/runtime_apply.log 2>/dev/null)"
+# A log capped within the boot (asb_log_cap.sh) names the deaths in its removed middle.
+_gdr_cut="$(sed -n 's/.*asb_log_cap: removed lines=[0-9]* bytes=[0-9]* deaths=\([0-9]*\).*/\1/p' /dev/.asb_profile_state/runtime_apply.log 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')"
+_gdr=$(( ${_gdr:-0} + ${_gdr_cut:-0} ))
 [ "${_gdr:-0}" -gt 0 ] 2>/dev/null && NOTE "governor found dead and restarted by the housekeeping check since boot: $_gdr time(s)"
 # Pull the most recent screen_aware_caps decision (what the shell INTENDED to
 # write) so it can be compared against the live %-of-hw readout above. A

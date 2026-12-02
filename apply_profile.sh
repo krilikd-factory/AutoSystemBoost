@@ -32,6 +32,8 @@ mkdir -p /data/adb/asb 2>/dev/null
 PROFILE_CORE=""
 [ -r "$MODDIR/runtime/asb_baseline.sh" ] && . "$MODDIR/runtime/asb_baseline.sh"
 [ -r "$MODDIR/runtime/asb_stock_policy.sh" ] && . "$MODDIR/runtime/asb_stock_policy.sh"
+# apply_profile.log is on tmpfs: keep it bounded within a boot (head and tail kept).
+[ -r "$MODDIR/runtime/asb_log_cap.sh" ] && . "$MODDIR/runtime/asb_log_cap.sh" && asb_log_cap "$LOGFILE"
 for _pc in "$MODDIR/runtime/profile_core.sh" "$MODDIR/common/profile_core.sh"; do
   [ -r "$_pc" ] && { PROFILE_CORE="$_pc"; break; }
 done

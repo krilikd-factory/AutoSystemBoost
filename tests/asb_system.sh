@@ -11705,6 +11705,70 @@ grep -q 'case "$(_asb_zdiag_field abi32)" in installed|unknown|' "$D" || fail 'a
 echo 'PASS abi32 not installed: 64-bit-only phone gets no 32-bit Zygisk/DSP files (marker with files and bytes), every unclear case keeps them, ABI switch/Zygisk report/asbdiag explain it and a gained 32-bit ABI fails closed with a reinstall hint'
 )
 
+t_tmpfs_log_cap_runtime() (
+# V66 test35 (stage 0 of the lightening plan): runtime_apply.log and apply_profile.log live on
+# tmpfs (RAM) and grew for the whole uptime. Executes the real cap under the host shell and
+# under sh: past 256 KB the log keeps its head (asbdiag's boot lines) and its tail, one marker
+# carries the removed counts, and asbdiag's governor-death total stays the same.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+C="$ROOT/runtime/asb_log_cap.sh"
+fail() { echo "FAIL tmpfs log cap: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+L="$T/runtime_apply.log"
+fill() {
+  awk -v n="$1" -v d="$2" 'BEGIN {
+    for (i = 1; i <= n; i++) {
+      if (i % (int(n / (d + 1)) + 1) == 0 && d-- > 0) printf "[2026-12-02T10:%02d:00] governor: pid %d had died without a clean stop - restarted (1 in 30 min)\n", i % 60, 1000 + i
+      else printf "[2026-12-02T10:%02d:00] pass %06d: wakeup blocker apply auto - nothing changed on this tick, a filler line\n", i % 60, i
+    }
+  }' >> "$L"
+}
+diag_deaths() {
+  sed -n "/^_gdr=\"\$(grep -c 'governor: pid/,/^_gdr=\$((/p" "$ROOT/tools/asb_diag.sh" \
+    | sed "s#/dev/.asb_profile_state/runtime_apply.log#$L#g" > "$T/gdr.sh"
+  [ "$(wc -l < "$T/gdr.sh")" -eq 4 ] || fail "asbdiag death count block not found: $(cat "$T/gdr.sh")"
+  sh -c '. "$1"; echo "$_gdr"' _ "$T/gdr.sh"
+}
+for SH in sh bash; do
+  : > "$L"
+  printf '[2026-12-02T10:00:00] boot: post-boot policy took 4321 ms\n[2026-12-02T10:00:01] soter_fix: result=ok\n' >> "$L"
+  fill 3300 7
+  LC_ALL=C awk '{ p += length($0) + 1; if (p > 65536) exit; print }' "$L" > "$T/head.want"
+  hw="$(wc -c < "$T/head.want")"
+  printf '[2026-12-02T11:00:00] governor: pid 77 had died without a clean stop - restarted (1 in 30 min)\n[2026-12-02T11:00:01] the very last line\n' >> "$L"
+  before_deaths="$(diag_deaths)"; [ "$before_deaths" = 8 ] || fail "$SH: fixture has $before_deaths deaths"
+  tail -n 5 "$L" > "$T/tail.want"
+  sz0="$(wc -c < "$L")"; [ "$sz0" -gt 262144 ] || fail "fixture too small: $sz0"
+  $SH -c '. "$1"; asb_log_cap "$2"' _ "$C" "$L"
+  sz1="$(wc -c < "$L")"
+  [ "$sz1" -le 200704 ] && [ "$sz1" -ge 190000 ] || fail "$SH: capped size $sz1"
+  head -c "$hw" "$L" | cmp -s - "$T/head.want" || fail "$SH: the head of the log changed"
+  grep -q 'post-boot policy took 4321 ms' "$L" && grep -q 'soter_fix: result=ok' "$L" || fail "$SH: boot lines asbdiag reads were cut"
+  tail -n 5 "$L" | cmp -s - "$T/tail.want" || fail "$SH: the tail changed"
+  [ "$(grep -c 'asb_log_cap: removed lines=' "$L")" = 1 ] || fail "$SH: marker count"
+  [ "$(diag_deaths)" = 8 ] || fail "$SH: asbdiag death total after the cut: $(diag_deaths)"
+  # A second cut folds the first marker in: still one marker, nothing counted twice.
+  fill 3000 3
+  $SH -c '. "$1"; asb_log_cap "$2"' _ "$C" "$L"
+  [ "$(grep -c 'asb_log_cap: removed lines=' "$L")" = 1 ] || fail "$SH: second cut left $(grep -c 'asb_log_cap: removed' "$L") markers"
+  [ "$(diag_deaths)" = 11 ] || fail "$SH: death total after two cuts: $(diag_deaths)"
+  head -c "$hw" "$L" | cmp -s - "$T/head.want" || fail "$SH: the head changed on the second cut"
+  removed="$(sed -n 's/.*removed lines=\([0-9]*\).*/\1/p' "$L")"
+  [ "$(( removed + $(wc -l < "$L") - 1 ))" -eq 6304 ] || fail "$SH: removed+kept lines do not add up: $removed + $(wc -l < "$L")"
+  # Under the limit: untouched, byte for byte.
+  : > "$T/small"; fill_small() { i=0; while [ $i -lt 50 ]; do echo "line $i" >> "$T/small"; i=$((i+1)); done; }; fill_small
+  cp "$T/small" "$T/small.want"; $SH "$C" "$T/small"; cmp -s "$T/small" "$T/small.want" || fail "$SH: a small log was changed"
+  $SH "$C" "$T/missing" || fail "$SH: a missing log is an error"
+done
+grep -q '^\[ -r "$MODDIR/runtime/asb_log_cap.sh" \] && \. "$MODDIR/runtime/asb_log_cap.sh"$' "$ROOT/service.sh" || fail 'service.sh does not load the cap'
+sed -n '/_wd_last="$_ho_now"/,/^    fi$/p' "$ROOT/service.sh" | grep -q 'asb_log_cap "$ASB_STATE_LOG"' || fail 'the half-hour step does not cap runtime_apply.log'
+sed -n '/_wd_last="$_ho_now"/,/^    fi$/p' "$ROOT/service.sh" | grep -q 'asb_log_cap /dev/.asb_profile_state/apply_profile.log' || fail 'the half-hour step does not cap apply_profile.log'
+grep -q 'asb_log_cap "$LOGFILE"' "$ROOT/apply_profile.sh" || fail 'apply_profile.sh does not cap its log'
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+echo 'PASS tmpfs log cap: past 256 KB head (boot lines) and tail kept, one marker carries removed lines/bytes/deaths, asbdiag death total unchanged across two cuts, small logs untouched, wired into the half-hour pass and apply_profile'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
