@@ -2594,6 +2594,12 @@ lk_finalize() {
   # The qdisc failure log carries the tc error text (err=). Without it in the bundle a
   # report can only say "tc refused" - the one line that names the cause stayed on the phone.
   cp /data/adb/asb/qdisc_failures.log "$LK_OUT_DIR/qdisc_failures.log" 2>/dev/null || true
+  # V66 test35: ASB's own runtime logs (tmpfs). Lines the in-RAM size cap removed while this
+  # capture ran were already appended here as *.cut.log, so the bundle keeps every line.
+  for _rl in runtime_apply.log apply_profile.log; do
+    cp "/dev/.asb_profile_state/$_rl" "$LK_OUT_DIR/$_rl" 2>/dev/null || true
+  done
+  command -v lk_emit_drift_summary >/dev/null 2>&1 && lk_emit_drift_summary
 }
 lk_on_signal() {
   [ -n "${LK_SLEEP_PID:-}" ] && kill "$LK_SLEEP_PID" 2>/dev/null
