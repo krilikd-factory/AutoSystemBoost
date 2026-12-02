@@ -13040,6 +13040,100 @@ grep -q "llvm-nm\" -D --defined-only \"\$_zout/\$_zabi.so\" | grep -q ' zygisk_m
 echo "PASS slim package: translations re-serialised to the same objects, comment lines and script/style indentation out of the page (registry blocks byte-identical, no line joined), scripts compile, asbdiag reads the same settings, template literals left alone"
 )
 
+t_shell_slim_package_runtime() (
+# Runtime (V66 test35): tools/asb_slim_shell.py takes comments and indentation out of the
+# packaged shell scripts - the repository keeps them. Executed here on a fixture that holds
+# every case a regex would get wrong, on a broken transform (the build must fail and restore),
+# and on the real shipped scripts:
+#  - only what shfmt calls a comment goes ("a # b", '#', $#, ${#x}, \#* in a case pattern and
+#    here-documents stay), multi-line strings, here-documents (<<- too) and backslash
+#    continuations are byte-identical, the shebang, the installer's ASB:<CAT>:BEGIN/END block
+#    markers and the indentation of MODPATH= lines (the template's install_script) stay;
+#  - the slimmed fixture prints exactly what the original prints, under bash and mksh;
+#  - a script that reads itself, profiles/ and config/ (read line by line by other scripts),
+#    and a file shfmt cannot parse are left as shipped;
+#  - every shipped script passes the tool's own check (identical syntax tree, bash and mksh,
+#    before and after the installer's comment strip) and still passes sh -n;
+#  - both workflows pin shfmt by version and SHA-256 and run the step before the payload hash.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL shell slim: $*" >&2; exit 1; }
+SHFMT="${ASB_SHFMT:-$(command -v shfmt 2>/dev/null || true)}"
+for WF in "$ROOT/.github/workflows/build-test.yml" "$ROOT/.github/workflows/build-release.yml"; do
+  grep -q 'SHFMT_VERSION=v3.15.0$' "$WF" || fail "${WF##*/}: shfmt version not pinned"
+  grep -q 'SHFMT_SHA256=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41$' "$WF" || fail "${WF##*/}: shfmt checksum not pinned"
+  grep -q 'sha256sum -c -$' "$WF" || fail "${WF##*/}: the shfmt download is not verified"
+  grep -q 'python3 tools/asb_slim_shell.py "$PKG_[A-Z]*" --shfmt "$ASB_SHFMT" || { echo "::error::shell slimming check failed"; exit 1; }' "$WF" \
+    || fail "${WF##*/}: the package's shell scripts are not slimmed and checked"
+  _s="$(grep -n 'tools/asb_slim_shell.py' "$WF" | head -1 | cut -d: -f1)"; _h="$(grep -n 'content_sha=' "$WF" | head -1 | cut -d: -f1)"
+  [ "$_s" -lt "$_h" ] || fail "${WF##*/}: shell slimming runs after the payload hash"
+  grep -q 'zip -rq -9 -X "\.\./\$ZIP_' "$WF" || fail "${WF##*/}: not zip -9 -X"
+done
+grep -q "^SHFMT_VERSION = \"v3.15.0\"$" "$ROOT/tools/asb_slim_shell.py" || fail 'tool and workflows pin different shfmt versions'
+grep -q 'SHFMT_VERSION=v3.15.0$' "$ROOT/.github/workflows/host-regression.yml" || fail 'the host regression does not install the pinned shfmt'
+if [ -z "$SHFMT" ] || [ ! -x "$SHFMT" ]; then
+  [ "${GITHUB_ACTIONS:-}" = true ] && fail 'shfmt missing on CI (host-regression.yml installs it)'
+  echo "SKIP shell slim runtime: shfmt not installed (static workflow pins checked)"; exit 0
+fi
+[ "$("$SHFMT" --version)" = v3.15.0 ] || fail "shfmt $("$SHFMT" --version) is not the pinned v3.15.0"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+printf '%s\n' '#!/system/bin/sh' '# header comment' '# ASB:CPU:BEGIN' 'foo() {' '    # indented comment' \
+  '    echo "a # not a comment" '"'"'# nor this'"'"' $# ${#x} # trailing comment' '    case "$1" in' \
+  '      \#*) echo hash ;;   # trailing on case' '      *) : ;;' '    esac' '    cat <<EOF' '  # inside heredoc stays' \
+  '    indented heredoc line' 'EOF' "    cat <<-'TAB'" '	  # tab heredoc stays' '	TAB' '    x="multi   ' \
+  '      line string # not comment' '   "' "    printf '%s\n' a \\" '      b' '    y=a\' '    # comment after a continuation' \
+  '    echo "$y"' '    MODPATH="/x"' '    echo "$x" "$MODPATH"' '}' '# ASB:CPU:END' '' 'bar() { echo bar; }   ' 'foo "#z"; bar' > "$T/fixture.sh"
+printf '%s\n' '#!/system/bin/sh' '# ASB:CPU:BEGIN' 'foo() {' 'echo "a # not a comment" '"'"'# nor this'"'"' $# ${#x}' 'case "$1" in' \
+  '\#*) echo hash ;;' '*) : ;;' 'esac' 'cat <<EOF' '  # inside heredoc stays' '    indented heredoc line' 'EOF' "cat <<-'TAB'" \
+  '	  # tab heredoc stays' '	TAB' 'x="multi   ' '      line string # not comment' '   "' "printf '%s\n' a \\" '      b' 'y=a\' \
+  '    # comment after a continuation' 'echo "$y"' '    MODPATH="/x"' 'echo "$x" "$MODPATH"' '}' '# ASB:CPU:END' 'bar() { echo bar; }' 'foo "#z"; bar' > "$T/want.sh"
+mkdir -p "$T/pkg/runtime" "$T/pkg/profiles" "$T/pkg/config" "$T/pkg/system/bin"
+cp "$T/fixture.sh" "$T/pkg/runtime/fx.sh"; cp "$T/fixture.sh" "$T/pkg/system/bin/fxtool"
+cp "$T/fixture.sh" "$T/pkg/profiles/battery.sh"; cp "$T/fixture.sh" "$T/pkg/config/bounds.sh"
+printf '#!/system/bin/sh\n# reads its own second line\nsed -n 2p "$0"\n' > "$T/pkg/runtime/self.sh"
+printf '#!/system/bin/sh\n# not shell enough\nif then fi (\n' > "$T/pkg/runtime/bad.sh"
+printf 'plain text\n  # not a script\n' > "$T/pkg/system/bin/notes"
+cp -a "$T/pkg" "$T/orig"
+out="$(python3 "$ROOT/tools/asb_slim_shell.py" "$T/pkg" --shfmt "$SHFMT")" || fail "the tool failed: $out"
+printf '%s\n' "$out" | grep -q '^asb_slim_shell: 4 shell files, 2 slimmed, ' || fail "summary: $out"
+printf '%s\n' "$out" | grep -q 'skip: reads its own text: runtime/self.sh' || fail "self-reader not reported: $out"
+cmp -s "$T/pkg/runtime/fx.sh" "$T/want.sh" || fail "slimmed fixture differs: $(diff "$T/want.sh" "$T/pkg/runtime/fx.sh" | head -6)"
+cmp -s "$T/pkg/system/bin/fxtool" "$T/want.sh" || fail 'a shell script without .sh (found by its shebang) was not slimmed'
+for f in profiles/battery.sh config/bounds.sh runtime/self.sh runtime/bad.sh system/bin/notes; do
+  cmp -s "$T/pkg/$f" "$T/orig/$f" || fail "$f was changed"
+done
+for SH in bash mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  a="$("$SH" "$T/fixture.sh" 2>&1)"; b="$("$SH" "$T/pkg/runtime/fx.sh" 2>&1)"
+  [ "$a" = "$b" ] || fail "$SH: the slimmed fixture prints something else"
+done
+# A transform that breaks a here-document must fail the build and restore every file.
+cp -a "$T/orig" "$T/broken"
+python3 - "$ROOT/tools" "$T/broken" "$SHFMT" 2>/dev/null <<'PY' && fail 'a changed syntax tree did not fail the tool'
+import sys
+sys.path.insert(0, sys.argv[1])
+import asb_slim_shell as m
+real = m.slim
+m.slim = lambda data, c, p, o: real(data, c, set(), o).replace(b"\n  # inside heredoc stays", b"\n# inside heredoc stays")
+sys.exit(m.main(["x", sys.argv[2], "--shfmt", sys.argv[3]]))
+PY
+diff -r "$T/orig" "$T/broken" >/dev/null || fail 'a failed check left modified files behind'
+# The real shipped scripts: the same check CI runs on the package.
+mkdir -p "$T/ship/tools"
+cp "$ROOT"/*.sh "$T/ship/"; cp -r "$ROOT/runtime" "$ROOT/common" "$ROOT/system" "$ROOT/profiles" "$ROOT/config" "$T/ship/"
+mkdir -p "$T/ship/tools/logkit"; cp "$ROOT"/tools/logkit/*.sh "$T/ship/tools/logkit/"
+for _n in $(sed 's/#.*//; s/[ \t\r]//g; /^$/d' "$ROOT/tools/release_tools.list"); do [ -f "$ROOT/tools/$_n" ] && cp "$ROOT/tools/$_n" "$T/ship/tools/"; done
+rm -f "$T/ship/tools/asb_diag.sh"   # the package carries it once, as system/bin/asbdiag
+out="$(python3 "$ROOT/tools/asb_slim_shell.py" "$T/ship" --shfmt "$SHFMT")" || fail "a shipped script failed the check: $out"
+printf '%s\n' "$out" | grep -q 'slimmed, -[1-9][0-9]* bytes' || fail "nothing slimmed: $out"
+grep -q '^# ASB:CPU:BEGIN$' "$T/ship/service.sh" && grep -q '^# ASB:BG_TRIM:END$' "$T/ship/service.sh" || fail 'installer block markers lost in service.sh'
+for f in "$T"/ship/*.sh "$T"/ship/runtime/*.sh "$T"/ship/tools/logkit/*.sh "$T/ship/system/bin/asbdiag"; do
+  sh -n "$f" 2>/dev/null || fail "sh -n rejects the slimmed ${f#"$T"/ship/}"
+done
+cmp -s "$T/ship/profiles/battery.sh" "$ROOT/profiles/battery.sh" || fail 'profiles were slimmed'
+echo "PASS shell slim: parser-decided comment/indent removal (quotes, \$#, case patterns, here-docs, continuations, markers, MODPATH kept), same output under bash and mksh, self-readers/profiles/config/unparseable left alone, a broken tree fails and restores, every shipped script passes"
+)
+
 t_webui_i18n_untranslated_prose() (
 # dev27: 186 strings (Infinite Log digest, device page, wakelock freezer, system load, Zygisk
 # observer) were English sentences copied verbatim into eleven locales, plus short labels

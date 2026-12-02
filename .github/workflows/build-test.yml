@@ -434,6 +434,23 @@ jobs:
             fi
           done
 
+      # V66 test35: shfmt (mvdan/sh) is the parser behind tools/asb_slim_shell.py, which takes the
+      # comments and indentation out of the packaged shell scripts and proves, file by file, that
+      # the syntax tree did not change (bash and mksh dialects). The official release binary,
+      # pinned by version and SHA-256 (cross-checked against a `go install` build of the same tag:
+      # identical --to-json output on the shipped scripts).
+      - name: Install shfmt (pinned)
+        run: |
+          SHFMT_VERSION=v3.15.0
+          SHFMT_SHA256=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
+          mkdir -p "$RUNNER_TEMP/shfmt"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/shfmt/shfmt" \
+            "https://github.com/mvdan/sh/releases/download/${SHFMT_VERSION}/shfmt_${SHFMT_VERSION}_linux_amd64"
+          echo "${SHFMT_SHA256}  $RUNNER_TEMP/shfmt/shfmt" | sha256sum -c -
+          chmod 0755 "$RUNNER_TEMP/shfmt/shfmt"
+          test "$("$RUNNER_TEMP/shfmt/shfmt" --version)" = "$SHFMT_VERSION"
+          echo "ASB_SHFMT=$RUNNER_TEMP/shfmt/shfmt" >> "$GITHUB_ENV"
+
       - name: Package TEST zip
         env:
           TEST_SEQ_INPUT: ${{ inputs.test_sequence }}
@@ -654,6 +671,10 @@ jobs:
           # the same objects, rules and code (tools/asb_slim_package.py checks it and restores the
           # originals on any difference).
           python3 tools/asb_slim_package.py "$PKG_TEST" || { echo "::error::package slimming check failed"; exit 1; }
+          # V66 test35: shell scripts without comments and indentation - only where shfmt proves the
+          # syntax tree is unchanged in both the bash and the mksh dialect, before and after the
+          # installer's own comment strip; any difference fails the build (tools/asb_slim_shell.py).
+          python3 tools/asb_slim_shell.py "$PKG_TEST" --shfmt "$ASB_SHFMT" || { echo "::error::shell slimming check failed"; exit 1; }
           # Record hashes for every staged native payload, including Zygisk libraries.
           for _native_dir in bin zygisk; do
             [ -d "$PKG_TEST/$_native_dir" ] || continue
@@ -707,6 +728,7 @@ jobs:
             "runtime/asb_utils.sh" \
             "runtime/asb_audio_apply.sh" \
             "runtime/asb_dsp_thermal.sh" \
+            "runtime/asb_log_cap.sh" \
             "runtime/asb_audio_activity.sh" \
             "runtime/asb_drain_meter.sh" \
             "runtime/asb_gfx_probe.sh" \
