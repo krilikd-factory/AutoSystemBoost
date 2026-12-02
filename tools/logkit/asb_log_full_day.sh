@@ -1154,7 +1154,7 @@ lk_emit_current_soc_consistency() {
   echo "current_now samples, only for phases awake >=90% of the time; both over the reported charge_full capacity."
   echo "Phases without a counter that slept most of the time are not compared: their samples miss the suspend."
   echo "A CHECK result is a measurement-consistency warning, not causal energy attribution."
-  echo "CHECK low/high compares sampled current and SOC-derived rates; it does not identify the cause."
+  echo "CHECK low/high compares the counter (or sampled) current and SOC-derived rates; it does not identify the cause."
   echo "Current sampling, gauge scale, capacity and quantized SOC can all affect the comparison."
   echo "pct/h is derived from SOC change and time; short intervals can have substantial quantization error."
   echo ""
