@@ -110,7 +110,34 @@ public final class BtCodec {
     private static int linkDrops = 0;
     private static final int R_MAX = 0x40000000;         /* "max": the highest selectable rate */
 
+    /* Not a codec mode. "as-shell <command...>" runs one command as the shell uid (2000) and
+     * passes its output and exit code through. The log sender needs it: Android refuses to
+     * issue a Uri permission grant on behalf of root, so a share sheet started as root hands
+     * the archive's URI to the chosen app without the right to read it. Only this thread
+     * changes its uid (bionic's setuid is per thread); the child is forked from it. */
+    static int asShell(String[] args) {
+        try {
+            Class<?> os = Class.forName("android.system.Os");
+            os.getMethod("setgid", int.class).invoke(null, 2000);
+            os.getMethod("setuid", int.class).invoke(null, 2000);
+            if (((Number) os.getMethod("getuid").invoke(null)).intValue() != 2000) { System.out.println("as_shell=failed"); return 70; }
+            System.out.println("as_shell=2000");
+            System.out.flush();
+            Process p = new ProcessBuilder(java.util.Arrays.copyOfRange(args, 1, args.length)).redirectErrorStream(true).start();
+            p.getOutputStream().close();
+            java.io.InputStream in = p.getInputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) > 0; ) System.out.write(buf, 0, n);
+            System.out.flush();
+            return p.waitFor();
+        } catch (Throwable t) {
+            System.out.println("as_shell=failed\nreason=" + reason(t));
+            return 71;
+        }
+    }
+
     public static void main(String[] args) {
+        if (args.length > 1 && "as-shell".equals(args[0])) { System.exit(asShell(args)); return; }
         try {
             mode = args.length > 0 ? args[0] : "status";
             want = args.length > 1 ? quality(args[1]) : -1;

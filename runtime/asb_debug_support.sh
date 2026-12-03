@@ -1099,6 +1099,33 @@ bundle_archive_valid() {
   esac
 }
 
+# Android never issues a Uri permission grant on behalf of root ("the system cannot issue a
+# Uri permission grant"): a share sheet started by the root shell opens, but the app the user
+# picks gets the archive's URI without the right to read it, and only a client that already
+# has its own storage access can attach it - "works for me, not for everyone". The shell uid
+# (the identity adb uses) can grant. The codec helper's dex carries an as-shell mode that
+# drops to that uid and runs one command; without it the root start is kept as before.
+# Bounded: a runtime that does not come up must not leave the WebUI waiting on the send.
+bundle_am_shell() {
+  _bs_dex="$MODDIR/bin/asb_btcodec.dex"
+  [ -s "$_bs_dex" ] || return 1
+  if [ -n "${ASB_DEBUG_SUPPORT_APP_PROCESS:-}" ] && [ -x "$ASB_DEBUG_SUPPORT_APP_PROCESS" ]; then _bs_ap="$ASB_DEBUG_SUPPORT_APP_PROCESS"
+  elif [ -x /system/bin/app_process64 ]; then _bs_ap=/system/bin/app_process64
+  elif [ -x /system/bin/app_process ]; then _bs_ap=/system/bin/app_process
+  else return 1; fi
+  _bs_to=""; command -v timeout >/dev/null 2>&1 && _bs_to="timeout 20"
+  _bs_o="$(CLASSPATH="$_bs_dex" $_bs_to "$_bs_ap" /system/bin asb.BtCodec as-shell am start "$@" 2>&1)" || return 1
+  case "$_bs_o" in *as_shell=2000*) ;; *) return 1 ;; esac
+  case "$_bs_o" in *Error*|*error:*|*'unable to resolve'*|*'does not exist'*|*Security*|*denied*|*as_shell=failed*) return 1 ;; esac
+  return 0
+}
+
+bundle_send_as() {
+  if [ "$1" = shell ]; then _bf=bundle_am_shell; else _bf=bundle_am; fi
+  "$_bf" -a android.intent.action.SEND -d "$2" -t application/octet-stream \
+    --eu android.intent.extra.STREAM "$2" --grant-read-uri-permission -f 0x10000001
+}
+
 bundle_share() {
   _bp="$1"
   [ -n "$_bp" ] && [ -s "$_bp" ] || { echo 'error=no_archive'; return 3; }
@@ -1118,31 +1145,31 @@ bundle_share() {
     sleep 1
   done
   [ -n "$_bid" ] && echo "media_id=$_bid"
-  # MediaStore can grant the receiving app a content URI on Android builds
-  # whose DocumentsProvider rejects direct document URIs.
-  if [ -n "$_bid" ]; then
-    _buri="content://media/external/file/$_bid"
-    if bundle_uri_readable "$_buri" "$_bp" &&
-       bundle_am -a android.intent.action.SEND -d "$_buri" -t application/octet-stream \
-         --eu android.intent.extra.STREAM "$_buri" --grant-read-uri-permission -f 0x10000001; then
-      echo 'share_uri=media'
-      echo 'opened=share'
-      return 0
-    fi
-  fi
+  # The same file under its two providers: MediaStore, then the documents provider for
+  # Android builds whose MediaStore refuses the grant. Each is read back before it is offered.
+  _bmu=""; _bdu=""
+  [ -n "$_bid" ] && _bmu="content://media/external/file/$_bid"
+  _bpre="${ASB_MEDIA_PREFIX:-/storage/emulated/0}"
   case "$_bp" in
-    /storage/emulated/0/*)
-      _bdoc="$(printf '%s' "primary:${_bp#/storage/emulated/0/}" | sed 's/%/%25/g; s/:/%3A/g; s#/#%2F#g; s/ /%20/g')"
-      _buri="content://com.android.externalstorage.documents/document/$_bdoc"
-      if bundle_uri_readable "$_buri" "$_bp" &&
-         bundle_am -a android.intent.action.SEND -d "$_buri" -t application/octet-stream \
-           --eu android.intent.extra.STREAM "$_buri" --grant-read-uri-permission -f 0x10000001; then
-        echo 'share_uri=document'
+    "$_bpre"/*)
+      _bdoc="$(printf '%s' "primary:${_bp#"$_bpre"/}" | sed 's/%/%25/g; s/:/%3A/g; s#/#%2F#g; s/ /%20/g')"
+      _bdu="content://com.android.externalstorage.documents/document/$_bdoc" ;;
+  esac
+  [ -n "$_bmu" ] && { bundle_uri_readable "$_bmu" "$_bp" || _bmu=""; }
+  [ -n "$_bdu" ] && { bundle_uri_readable "$_bdu" "$_bp" || _bdu=""; }
+  # A real grant first, under either provider; the root start (no grant) only after both.
+  for _bw in shell root; do
+    for _bk in media document; do
+      if [ "$_bk" = media ]; then _bu="$_bmu"; else _bu="$_bdu"; fi
+      [ -n "$_bu" ] || continue
+      if bundle_send_as "$_bw" "$_bu"; then
+        echo "share_as=$_bw"
+        echo "share_uri=$_bk"
         echo 'opened=share'
         return 0
       fi
-      ;;
-  esac
+    done
+  done
   if bundle_am -a android.intent.action.VIEW -d 'tg://resolve?domain=AutoSystemBoost&post=3&thread=3'; then
     echo 'opened=telegram'
     return 0
@@ -1153,26 +1180,6 @@ bundle_share() {
   fi
   echo 'opened=none'
   return 0
-}
-
-# A root-side provider read does not prove that a third-party app received a
-# usable URI grant. Open the topic and let its document picker open the saved
-# archive in the receiving app's own identity, including Telegram forks.
-bundle_open() {
-  _bp="$1"
-  [ -n "$_bp" ] && [ -s "$_bp" ] || { echo 'error=no_archive'; return 3; }
-  _bc="$(readlink -f "$_bp" 2>/dev/null)"; [ -n "$_bc" ] || _bc="$_bp"
-  case "$_bc" in /sdcard/*) _bc="/storage/emulated/0/${_bc#/sdcard/}" ;; /storage/self/primary/*) _bc="/storage/emulated/0/${_bc#/storage/self/primary/}" ;; /data/media/0/*) _bc="/storage/emulated/0/${_bc#/data/media/0/}" ;; esac
-  bundle_media_own "$_bc"
-  content call --uri content://media/external/file --method scan_file --arg "$_bc" >/dev/null 2>&1 || true
-  if bundle_am -a android.intent.action.VIEW -d 'tg://resolve?domain=AutoSystemBoost&post=3&thread=3'; then
-    echo 'opened=telegram'
-  elif bundle_am -a android.intent.action.VIEW -d 'https://t.me/AutoSystemBoost/3'; then
-    echo 'opened=browser'
-  else
-    echo 'opened=none'
-  fi
-  echo 'attachment=manual'
 }
 
 bundle_id_new() {
@@ -1302,6 +1309,5 @@ case "${1:-status}" in
   bundle-check) bundle_check ;;
   bundle) bundle_logs ;;
   bundle-share) bundle_share "${2:-}" ;;
-  bundle-open) bundle_open "${2:-}" ;;
   *) echo 'error=bad_action'; exit 64 ;;
 esac

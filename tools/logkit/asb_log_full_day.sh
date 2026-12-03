@@ -1803,7 +1803,7 @@ lk_emit_wifi_leave_summary() {
 lk_zygisk_snapshot() {
   _zs_tag="$1"
   _zs_out="$LK_OUT_DIR/zygisk_observer_${_zs_tag}.tsv"
-  _zs_tmp="$_zs_out.tmp.$$"
+  _zs_tmp="$_zs_out.tmp.$$${LK_SUBTAG:-}"
   {
     printf '# ASB read-only Zygisk snapshot; D rows share the device-info schema\n'
     printf 'M\tcaptured_epoch=%s\tcapture_start=%s\tpoint=%s\n' "$(date +%s)" "$LK_START_EPOCH" "$_zs_tag"
@@ -2570,27 +2570,57 @@ lk_wakelock_batterystats_reset
 lk_oem_ram_expand_probe "$LK_TAG_START"
 lk_oem_toggle_row
 
+# Field 03.12: stopping the infinite log showed "finishing the report" for a long time. Every
+# end capture ran one after another: the Bluetooth, Zygisk and stack snapshots, batterystats,
+# the "after" state snapshot, netstats and the RAM-expansion probe are binder dumps of several
+# seconds each (file times of an hourly snapshot on the phone: about 6 s for the state snapshot
+# alone). The report does not read the last three, and the first three are independent of the
+# ledger and wakelock work the report waits for. They now run beside it; everything is still
+# collected before the recorder releases its lock, and nothing is dropped.
+# Background groups do not write the heartbeat (its temp file is named by the recorder's pid).
+lk_finalize_mark() {
+  [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
+  _lfm_up=0
+  read -r _lfm_up _lfm_rest 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+  printf '%s\t%s\n' "$1" "${_lfm_up:-0}" >> "$LK_OUT_DIR/finalize_trace.tsv" 2>/dev/null || true
+}
 lk_finalize() {
   [ "${LK_FINALIZED:-0}" = "1" ] && return 0
   LK_FINALIZED=1
   lk_stage finalize
+  lk_finalize_mark begin
   lk_smart_feedback_clear
   lk_wl_release
-  lk_bt_reconnect_snapshot "end"
-  lk_zygisk_snapshot latest
-  command -v lk_stack_snapshot >/dev/null 2>&1 && { lk_codec_observe "$(date +%s)"; lk_stack_snapshot end; }
-  lk_bt_reconnect_stop
+  (
+    lk_stage() { :; }
+    LK_SUBTAG=.a
+    lk_snapshot_state "after"
+    lk_netstats_uid_capture "end"
+    lk_oem_ram_expand_probe "end"
+    lk_finalize_mark state_done
+  ) &
+  _lf_state=$!
+  (
+    lk_stage() { :; }
+    LK_SUBTAG=.b
+    lk_bt_reconnect_snapshot "end"
+    lk_zygisk_snapshot latest
+    command -v lk_stack_snapshot >/dev/null 2>&1 && { lk_codec_observe "$(date +%s)"; lk_stack_snapshot end; }
+    lk_finalize_mark stack_done
+  ) &
+  _lf_stack=$!
   lk_phase_ledger_accumulate
   lk_phase_ledger_flush
   lk_wakelock_kernel_snapshot "end"
   lk_wakelock_kernel_delta
   lk_wakelock_batterystats_dump
-  lk_oem_ram_expand_probe "end"
   lk_wifi_leave_collect
+  lk_finalize_mark wakelocks_done
+  wait "$_lf_stack" 2>/dev/null
+  lk_bt_reconnect_stop
   lk_emit_phase_summary
   lk_emit_full_day_report
-  lk_snapshot_state "after"
-  lk_netstats_uid_capture "end"
+  lk_finalize_mark report_done
   # The qdisc failure log carries the tc error text (err=). Without it in the bundle a
   # report can only say "tc refused" - the one line that names the cause stayed on the phone.
   cp /data/adb/asb/qdisc_failures.log "$LK_OUT_DIR/qdisc_failures.log" 2>/dev/null || true
@@ -2600,6 +2630,8 @@ lk_finalize() {
     cp "/dev/.asb_profile_state/$_rl" "$LK_OUT_DIR/$_rl" 2>/dev/null || true
   done
   command -v lk_emit_drift_summary >/dev/null 2>&1 && lk_emit_drift_summary
+  wait "$_lf_state" 2>/dev/null
+  lk_finalize_mark end
 }
 lk_on_signal() {
   [ -n "${LK_SLEEP_PID:-}" ] && kill "$LK_SLEEP_PID" 2>/dev/null

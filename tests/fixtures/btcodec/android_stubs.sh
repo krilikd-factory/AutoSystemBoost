@@ -34,6 +34,9 @@ public class Handler {
 X
 printf 'package android.os; public final class Looper { public static void prepareMainLooper() {} public static Looper getMainLooper() { return null; } public static void loop() {} }\n' > "$J/android/os/Looper.java"
 printf 'package android.os; public final class SystemClock { public static long now = 0; public static long uptimeMillis() { return now; } }\n' > "$J/android/os/SystemClock.java"
+# The as-shell mode (log sender): the uid calls, recorded; "refuse" models a setuid that did not take.
+mkdir -p "$J/android/system"
+printf 'package android.system; public final class Os { public static int uid = 0, gid = 0; public static boolean refuse = false; public static String order = ""; public static void setgid(int g) { order += "g"; if (!refuse) gid = g; } public static void setuid(int u) { order += "u"; if (!refuse) uid = u; } public static int getuid() { return uid; } }\n' > "$J/android/system/Os.java"
 mkdir -p "$J/android/media"
 # V66 test31: the AudioManager callbacks the watcher registers (public API signatures). The sim
 # drives them through BtCodec.audioDevices / playbackChanged, as the framework would.

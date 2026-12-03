@@ -14251,6 +14251,71 @@ printf '%s\n' "$dg" | grep -q $'^stackx\tsnaps=2\tboots=1\tkrilikd=yes\tgate=2\t
 echo 'PASS forever log codec/stack: codec rows only on change with the stack readout on Bluetooth changes, helper liveness from its pid|want|rate|born file, ledger lines once each with the boot that wrote them (none of an earlier boot as this one), reboot and dead helper visible, report names the 96 kHz episode, rearm episodes (not sticky lines) and the ledger-timed window; whole kernel version line; stack snapshot at start and on change only'
 )
 
+t_forever_log_finalize_parallel_runtime() (
+# Field 03.12: stopping the infinite log took long because every end capture ran in sequence.
+# The state/netstats/RAM probe group and the Bluetooth/Zygisk/stack group now run beside the
+# ledger and wakelock work; the report still waits for what it reads, and lk_finalize returns
+# only when every capture is written. Proven by handshakes, not by timing.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL forever log finalize: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+F="$ROOT/tools/logkit/asb_log_full_day.sh"
+{ sed -n '/^lk_finalize_mark() {/,/^}/p' "$F"; sed -n '/^lk_finalize() {/,/^}/p' "$F"; } > "$T/fin.sh"
+grep -q '^lk_finalize() {' "$T/fin.sh" && grep -q '^lk_finalize_mark() {' "$T/fin.sh" || fail 'lk_finalize not found'
+cat > "$T/stubs.sh" <<'SH'
+ev() { echo "$1" >> "$LK_OUT_DIR/events"; }
+await() { _n=0; while [ ! -e "$LK_OUT_DIR/$1" ] && [ "$_n" -lt 25 ]; do sleep 0.1; _n=$((_n + 1)); done; [ -e "$LK_OUT_DIR/$1" ] || ev "TIMEOUT $1"; }
+lk_stage() { echo "$1" >> "$LK_OUT_DIR/stages"; }
+lk_smart_feedback_clear() { ev clear; }
+lk_wl_release() { ev wl_release; }
+lk_snapshot_state() { : > "$LK_OUT_DIR/state.started"; lk_stage must_not_be_written; await report.done; : > "$LK_OUT_DIR/$1.txt"; ev state; }
+lk_netstats_uid_capture() { : > "$LK_OUT_DIR/netstats_uid_$1.txt"; ev netstats; }
+lk_oem_ram_expand_probe() { : > "$LK_OUT_DIR/oem.txt"; ev oem; }
+lk_bt_reconnect_snapshot() { : > "$LK_OUT_DIR/bt.started"; await bstats.started; ev bt_snapshot; }
+lk_zygisk_snapshot() { ev zygisk; }
+lk_codec_observe() { ev codec; }
+lk_stack_snapshot() { ev stack; : > "$LK_OUT_DIR/stack.done"; }
+lk_bt_reconnect_stop() { [ -e "$LK_OUT_DIR/stack.done" ] || ev 'ORDER bt_stop_before_snapshot'; ev bt_stop; }
+lk_phase_ledger_accumulate() { ev ledger; }
+lk_phase_ledger_flush() { ev flush; }
+lk_wakelock_kernel_snapshot() { ev wl_kernel; }
+lk_wakelock_kernel_delta() { ev wl_delta; }
+lk_wakelock_batterystats_dump() { : > "$LK_OUT_DIR/bstats.started"; await bt.started; ev bstats; }
+lk_wifi_leave_collect() { ev wifi; }
+lk_emit_phase_summary() { ev summary; }
+lk_emit_full_day_report() {
+  [ -e "$LK_OUT_DIR/stack.done" ] || ev 'ORDER report_before_stack'
+  grep -qx bstats "$LK_OUT_DIR/events" || ev 'ORDER report_before_bstats'
+  [ -e "$LK_OUT_DIR/state.started" ] || ev 'ORDER state_not_started'
+  ev report; : > "$LK_OUT_DIR/report.done"
+}
+lk_emit_drift_summary() { ev drift; }
+SH
+run() {
+  rm -rf "$T/out"; mkdir -p "$T/out"
+  LK_OUT_DIR="$T/out" sh -c '. "$1"; . "$2"; lk_finalize; echo returned >> "$LK_OUT_DIR/events"; lk_finalize; echo second >> "$LK_OUT_DIR/events"' _ "$T/stubs.sh" "$1"
+}
+run "$T/fin.sh"
+E="$T/out/events"
+grep -q '^TIMEOUT\|^ORDER' "$E" && fail "$(grep '^TIMEOUT\|^ORDER' "$E" | tr '\n' ' ')"
+for s in clear wl_release state netstats oem bt_snapshot zygisk codec stack bt_stop ledger flush wl_kernel wl_delta bstats wifi summary report drift; do
+  [ "$(grep -cx "$s" "$E")" = 1 ] || fail "step $s ran $(grep -cx "$s" "$E") times: $(tr '\n' ' ' < "$E")"
+done
+awk '$0 == "oem" { o = NR } $0 == "returned" { r = NR } END { exit !(o && r && o < r) }' "$E" || fail 'lk_finalize returned before the state group was written'
+[ -e "$T/out/after.txt" ] && [ -e "$T/out/netstats_uid_end.txt" ] || fail 'end captures missing'
+[ "$(tr '\n' ' ' < "$T/out/stages")" = 'finalize ' ] || fail "a background group wrote the heartbeat: $(tr '\n' ' ' < "$T/out/stages")"
+for m in begin state_done stack_done wakelocks_done report_done end; do
+  [ "$(grep -c "^$m	[0-9]" "$T/out/finalize_trace.tsv")" = 1 ] || fail "finalize trace lacks $m: $(tr '\n' ' ' < "$T/out/finalize_trace.tsv")"
+done
+[ "$(tail -n 1 "$T/out/finalize_trace.tsv" | cut -f1)" = end ] || fail 'the trace does not end with end'
+sed 's/^  ) &$/  )/' "$T/fin.sh" > "$T/seq.sh"
+cmp -s "$T/fin.sh" "$T/seq.sh" && fail 'mutation did not change the function'
+run "$T/seq.sh"
+grep -q '^TIMEOUT' "$T/out/events" || fail 'a sequential finalize passes the handshakes: the test proves nothing'
+echo 'PASS forever log finalize: the state/netstats/RAM group and the Bluetooth/Zygisk/stack group run beside the ledger and wakelock work, the report waits for the stack group and batterystats but not for the state snapshot, every capture is written before lk_finalize returns, one run only, no heartbeat from the background groups, stage trace written; a sequential finalize is caught'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
