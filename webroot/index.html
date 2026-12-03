@@ -1190,10 +1190,23 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
 .debug-action-wait[hidden] { display:none !important; }
 /* Diagnostic capture is an ASB operation sheet, not a translucent system dialog. Keep both
    the scrim and the dialog surface truly black so gray OEM modal styling cannot leak through. */
-.debug-action-wait-sheet { width:min(310px,100%); padding:22px 20px 20px; border:1px solid rgba(91,230,255,.58); border-radius:20px; background:#000; box-shadow:0 0 0 1px rgba(44,214,173,.16), 0 18px 48px rgba(0,0,0,.82), 0 0 30px rgba(44,214,173,.14); text-align:center; }
-.debug-action-wait-spinner { width:34px; height:34px; margin:0 auto 13px; border:3px solid rgba(178,246,255,.20); border-top-color:#78efff; border-right-color:#2cd6ad; border-radius:50%; animation:spin .66s linear infinite; }
+.debug-action-wait-sheet { width:min(310px,100%); padding:20px 20px 18px; border:1px solid rgba(0,240,180,.42); border-radius:20px; background:#000; box-shadow:0 0 0 1px rgba(44,214,173,.16), 0 18px 48px rgba(0,0,0,.82), 0 0 34px rgba(0,240,180,.12); text-align:center; }
+.daw-kicker { display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:14px; color:var(--accent); font:600 10px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:2.2px; text-transform:uppercase; }
+.daw-kicker::before, .daw-kicker::after { content:""; height:1px; width:24px; background:linear-gradient(90deg,transparent,rgba(0,240,180,.5)); }
+.daw-kicker::after { background:linear-gradient(90deg,rgba(0,240,180,.5),transparent); }
+.daw-core { position:relative; width:68px; height:68px; margin:2px auto 14px; }
+.daw-core::before { content:""; position:absolute; inset:15px; border-radius:50%; background:radial-gradient(circle,rgba(0,240,180,.26),transparent 70%); animation:asbBootPulse 2.2s ease-in-out infinite; }
+.daw-ring { position:absolute; inset:0; border-radius:50%; }
+.daw-ring.a { border:1.5px solid rgba(0,240,180,.20); border-top-color:var(--accent); box-shadow:0 0 18px rgba(0,240,180,.16); animation:asbBootSpin 2.4s linear infinite; }
+.daw-ring.b { inset:9px; border:1px dashed rgba(0,212,255,.32); animation:asbBootSpin 6s linear infinite reverse; }
+.daw-pip { position:absolute; inset:0; margin:auto; width:12px; height:12px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent-glow), 0 0 0 4px rgba(0,240,180,.14); animation:asbBootPulse 2.2s ease-in-out infinite; }
 .debug-action-wait-title { color:#d9fbff; font-size:15px; font-weight:800; letter-spacing:.1px; }
 .debug-action-wait-copy { margin-top:8px; color:rgba(225,241,244,.72); font-size:12px; line-height:1.45; }
+.daw-track { position:relative; height:4px; margin:16px 4px 0; overflow:hidden; border-radius:99px; background:rgba(8,34,29,.6); box-shadow:inset 0 1px 2px rgba(0,0,0,.4); }
+.daw-track::after { content:""; position:absolute; top:0; bottom:0; left:0; width:38%; border-radius:inherit; background:linear-gradient(90deg,transparent,var(--accent),transparent); box-shadow:0 0 12px var(--accent-glow); animation:dawTrack 1.25s ease-in-out infinite; }
+@keyframes dawTrack { 0% { transform:translateX(-120%); } 100% { transform:translateX(320%); } }
+html[data-asb-effects="reduced"] .daw-ring, html[data-asb-effects="reduced"] .daw-core::before, html[data-asb-effects="reduced"] .daw-pip, html[data-asb-effects="reduced"] .daw-track::after { animation:none !important; }
+@media (prefers-reduced-motion:reduce) { .daw-ring, .daw-core::before, .daw-pip, .daw-track::after { animation:none !important; } }
 .tg-link {
   display: inline-flex;
   align-items: center;
@@ -5021,6 +5034,8 @@ html[data-asb-theme="light"] .cfg-pending { color:#765000; background:#fff5d6; b
 html[data-asb-theme="light"] .cfg-profile-title,
 html[data-asb-theme="light"] .cfg-reset-title,
 html[data-asb-theme="light"] .debug-action-wait-title { color:var(--text) !important; }
+html[data-asb-theme="light"] .debug-action-wait-copy { color:var(--text-secondary); }
+html[data-asb-theme="light"] .daw-track { background:rgba(11,56,47,.12); }
 html[data-asb-theme="light"] .cfg-profile-close,
 html[data-asb-theme="light"] .cfg-reset-close { color:var(--text-secondary) !important; background:#fff !important; border-color:var(--border) !important; }
 /* Light theme harmony pass (fix159).
@@ -7274,9 +7289,14 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
      It is hidden for normal navigation and contains no destructive control. -->
 <div class="debug-action-wait" id="debugActionWait" hidden role="status" aria-live="assertive" aria-modal="true">
   <div class="debug-action-wait-sheet">
-    <div class="debug-action-wait-spinner" aria-hidden="true"></div>
+    <div class="daw-kicker" id="debugActionWaitKicker">ASB // DIAGNOSTICS</div>
+    <div class="daw-core" aria-hidden="true">
+      <span class="daw-ring a"></span><span class="daw-ring b"></span>
+      <span class="daw-pip"></span>
+    </div>
     <div class="debug-action-wait-title" id="debugActionWaitTitle">asbdiag</div>
     <div class="debug-action-wait-copy" id="debugActionWaitCopy">Please wait</div>
+    <div class="daw-track" aria-hidden="true"></div>
   </div>
 </div>
 <div class="page">
@@ -9140,6 +9160,8 @@ function debugActionWaitOpen(action) {
   const copy = document.getElementById('debugActionWaitCopy');
   if (!modal || !title || !copy) return;
   const isDiag = action === 'diag';
+  const kicker = document.getElementById('debugActionWaitKicker');
+  if (kicker) kicker.textContent = isDiag ? 'ASB // DIAGNOSTICS' : 'ASB // LOG CAPTURE';
   title.textContent = isDiag ? 'asbdiag' : T('dbg_log_btn', 'Infinite log');
   copy.textContent = T(isDiag ? 'dbg_diag_wait' : 'dbg_log_wait',
                        isDiag ? 'asbdiag started · please wait' : 'Infinite log is starting · please wait');
