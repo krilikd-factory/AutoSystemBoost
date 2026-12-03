@@ -1,5 +1,9 @@
 set +x
 set +v
+# Install timing (V66): the uptime when the installer starts. common/install.sh turns it into
+# the total shown in the summary and the section times in install_details.log.
+ASB_INSTALL_T0_RAW=""
+read -r ASB_INSTALL_T0_RAW _ < /proc/uptime 2>/dev/null || ASB_INSTALL_T0_RAW=""
 PARTOVER=true
 
 REPLACE="

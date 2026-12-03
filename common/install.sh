@@ -56,9 +56,51 @@ rm -f /data/adb/asb/lte_screenoff.unsupported 2>/dev/null || true
 # plain echo there, so redefining it keeps the output identical.
 ASB_NOTES=""; ASB_NOTES_N=0
 _asb_note_open=0
+# Install details (V66): technical lines that matter to a log reader but not on the phone's
+# screen go to this file instead (asb_detail), with the time each section started; the end of
+# the install keeps it as /data/adb/asb/install_details.log, which asbdiag prints.
+ASB_INSTALL_DETAILS="${TMPDIR:-/dev/tmp}/asb_install_details.log"
+# An uptime string ("1234.56") as hundredths of a second, into _asb_cs; no subshell.
+asb_cs_of() {
+  local _u="$1"
+  _asb_cs=""
+  [ -n "$_u" ] || return 1
+  case "$_u" in
+    *.??)  _u="${_u%.*}${_u#*.}" ;;
+    *.?)   _u="${_u%.*}${_u#*.}0" ;;
+    *.*)   return 1 ;;
+    *)     _u="${_u}00" ;;
+  esac
+  case "$_u" in ''|*[!0-9]*) return 1 ;; esac
+  _u="${_u#"${_u%%[!0]*}"}"
+  _asb_cs="${_u:-0}"
+}
+asb_uptime_cs() {
+  local _u _x
+  _asb_up_cs=""
+  read -r _u _x < /proc/uptime 2>/dev/null || return 1
+  asb_cs_of "$_u" || return 1
+  _asb_up_cs="$_asb_cs"
+}
+# Start of the install: customize.sh records the raw uptime before anything else runs.
+ASB_INSTALL_T0=""
+asb_cs_of "${ASB_INSTALL_T0_RAW:-}" && ASB_INSTALL_T0="$_asb_cs"
+asb_detail() {
+  echo "$*" >> "$ASB_INSTALL_DETAILS" 2>/dev/null || true
+}
+rm -f "$ASB_INSTALL_DETAILS" 2>/dev/null
 ui_print() {
   echo "$1"
   _asb_ut="${1#"${1%%[! ]*}"}"
+  # A section heading ("  🎵  AUDIO") stamps the details log with the time since the start.
+  case "$1" in
+    *█*|*═*) ;;
+    '  '[!' ']*'  '*)
+      if [ -n "${ASB_INSTALL_T0:-}" ] && asb_uptime_cs; then
+        _asb_el=$((_asb_up_cs - ASB_INSTALL_T0))
+        asb_detail "[+$((_asb_el / 100)).$((_asb_el / 10 % 10))s] $_asb_ut"
+      fi ;;
+  esac
   case "$_asb_ut" in
     '! '*)
       ASB_NOTES_N=$((ASB_NOTES_N + 1))
@@ -252,6 +294,18 @@ asb_end_banner() {
   _asb_sp="$(cat "$MODPATH/current_profile" 2>/dev/null)"
   case "$_asb_sp" in none|'') _asb_sp="" ;; esac
   ui_print "      ${ASB_DEVICE_NAME:-OnePlus}${_asb_sv:+  ·  ${_asb_sv}}${_asb_sp:+  ·  ${ASB_SUM_PROFILE:-profile}: ${_asb_sp}}"
+  # Install time, measured from the first line of customize.sh (whole seconds, rounded).
+  if [ -n "${ASB_INSTALL_T0:-}" ] && asb_uptime_cs; then
+    _asb_el=$(((_asb_up_cs - ASB_INSTALL_T0 + 50) / 100))
+    [ "$_asb_el" -ge 0 ] 2>/dev/null && {
+      ui_print "      ${ASB_SUM_TIME:-installed in} ${_asb_el} ${ASB_SUM_SEC:-s}"
+      asb_detail "total: ${_asb_el}s"
+    }
+  fi
+  if [ -s "$ASB_INSTALL_DETAILS" ]; then
+    mkdir -p /data/adb/asb 2>/dev/null
+    cp -f "$ASB_INSTALL_DETAILS" /data/adb/asb/install_details.log 2>/dev/null || true
+  fi
   if [ "${ASB_NOTES_N:-0}" -gt 0 ] 2>/dev/null; then
     ui_print " "
     ui_print "  ⚠️  ${ASB_SUM_NOTES:-Worth reading} (${ASB_NOTES_N}):"
@@ -263,6 +317,7 @@ asb_end_banner() {
   ui_print " "
   ui_print "  🔄  ${ASB_DONE_MSG:-Reboot to activate.}"
   ui_print "  🌐  ${ASB_SUM_WEBUI:-Settings: open the module WebUI after reboot}"
+  ui_print "      ${ASB_INSTALL_WEBUI_HINT:-After reboot, open WebUI and enable only the options you want.}"
   ui_print "${SEPARATOR}"
   # The brand mark closes the install, under the summary - the same logo the template draws
   # at the top, so the last thing on screen is the module's own signature.
@@ -300,6 +355,41 @@ sedi() {
     cat "$tmp" > "$f" 2>/dev/null || true
     rm -f "$tmp"
   done
+}
+# sedi_multi FILE EXPR... - the same edits as "sedi EXPR FILE" once per EXPR, in one pass.
+#
+# Long runs of sedi on one file (about a hundred per mixer_paths*.xml) each started sed, cat
+# and rm and rewrote the whole file. A run of line-local commands - s/A/B/ or s/A/B/g, and
+# /A/d, with no backslash, newline or ';' in them - gives byte-identical output whether the
+# commands run one pass each or all in one pass: none of them can join, split, add or look
+# past a line, and none relies on the previous regex. Anything else in the run, or a sed that
+# fails on the merged script, falls back to one sedi per expression - the old behaviour,
+# including the old handling of an expression sed rejects.
+sedi_multi() {
+  local f="$1" e r a ok=1 sc tmp
+  shift
+  [ -f "$f" ] || return 0
+  for e in "$@"; do
+    case "$e" in *\\*|*';'*|*"
+"*) ok=0; break ;; esac
+    case "$e" in
+      s/*) r="${e#s/}"; a="${r%%/*}"; r="${r#*/}"; r="${r#*/}"
+           { [ -n "$a" ] && { [ "$r" = g ] || [ -z "$r" ]; }; } || { ok=0; break; } ;;
+      /*)  r="${e#/}"; a="${r%%/*}"; r="${r#*/}"
+           { [ -n "$a" ] && [ "$r" = d ]; } || { ok=0; break; } ;;
+      *)   ok=0; break ;;
+    esac
+  done
+  if [ "$ok" = 1 ] && [ $# -gt 0 ]; then
+    sc="${f}.asbsed.$$"; tmp="${f}.asbtmp.$$"
+    if printf '%s\n' "$@" > "$sc" 2>/dev/null && sed -f "$sc" "$f" > "$tmp" 2>/dev/null; then
+      cat "$tmp" > "$f" 2>/dev/null || true
+      rm -f "$tmp" "$sc"
+      return 0
+    fi
+    rm -f "$tmp" "$sc"
+  fi
+  for e in "$@"; do sedi "$e" "$f"; done
 }
 set +x
 set +v
@@ -705,7 +795,7 @@ ASB_VENDOR_OVERLAY="$(_asb_feat_from_zip VENDOR_OVERLAY true)"
   fi
 
   if [ "$ASB_IS_OP15" != "true" ]; then
-    ui_print "[*] Detect debug: manufacturer=$ASB_MANUFACTURER_RAW | model=$ASB_MODEL_RAW | device=$ASB_DEVICE_RAW | prj=$ASB_PRJ_RAW"
+    asb_detail "detect: manufacturer=$ASB_MANUFACTURER_RAW | model=$ASB_MODEL_RAW | device=$ASB_DEVICE_RAW | prj=$ASB_PRJ_RAW"
   fi
   [ "$ASB_IS_OP15" = "true" ] && ASB_IS_OP13=false && ASB_IS_OP12=false
   [ "$ASB_IS_OP13" = "true" ] && ASB_IS_OP12=false
@@ -748,8 +838,8 @@ asb_identify_device() {
   fi
   [ -z "$ASB_DEVICE_NAME" ] && [ -n "$ASB_MODEL_RAW" ] && ASB_DEVICE_NAME="$ASB_MANUFACTURER_RAW $ASB_MODEL_RAW"
   [ -z "$ASB_DEVICE_NAME" ] && ASB_DEVICE_NAME="OnePlus device"
-  ui_print "[*] Device: ${ASB_DEVICE_NAME}${ASB_MODEL_RAW:+ (${ASB_MODEL_RAW})}${ASB_DEVICE_CODENAME:+, codename ${ASB_DEVICE_CODENAME}}${ASB_DEVICE_FORM:+, ${ASB_DEVICE_FORM}}"
-  [ -n "$ASB_SOC_NAME" ] && ui_print "[*] Chip: ${ASB_SOC_NAME}, class ${ASB_SOC_CLASS:-unknown}"
+  asb_detail "device: ${ASB_DEVICE_NAME}${ASB_MODEL_RAW:+ (${ASB_MODEL_RAW})}${ASB_DEVICE_CODENAME:+, codename ${ASB_DEVICE_CODENAME}}${ASB_DEVICE_FORM:+, ${ASB_DEVICE_FORM}}"
+  [ -n "$ASB_SOC_NAME" ] && asb_detail "chip: ${ASB_SOC_NAME}, class ${ASB_SOC_CLASS:-unknown}"
   true
 }
 
@@ -2085,7 +2175,14 @@ asb_write_device_pack_manifest() {
   } > "$_dpm_tmp" 2>/dev/null && mv -f "$_dpm_tmp" /data/adb/asb/device_pack_verified 2>/dev/null
 
   if [ -r /data/adb/asb/device_pack_verified ]; then
-    ui_print "      + ${ASB_I_PACK_CERT:-device pack certified for this build} ($_dpm_pack)"
+    # The pack is named after its reference model ("OnePlus12"). On a platform sibling (Ace 5
+    # on the OnePlus 12 pack) that name alone read as a wrong device, so say what it is.
+    _dpm_label="$(printf '%s' "$_dpm_pack" | sed 's/\([A-Za-z]\)\([0-9]\)/\1 \2/')"
+    if [ "$(printf '%s' "$ASB_DEVICE_NAME" | tr -d ' ' | tr 'A-Z' 'a-z')" = "$(printf '%s' "$_dpm_pack" | tr -d ' ' | tr 'A-Z' 'a-z')" ]; then
+      ui_print "      + ${ASB_I_PACK_CERT:-device pack certified for this build} (${_dpm_label})"
+    else
+      ui_print "      + ${ASB_I_PACK_CERT:-device pack certified for this build} (${_dpm_label} — ${ASB_I_PACK_SIBLING:-same-platform pack})"
+    fi
   fi
 }
 
@@ -2300,7 +2397,7 @@ asb_prune_non_op15_vendor_overlays() {
     done
     mkdir -p /data/adb/asb 2>/dev/null
     date +%s > /data/adb/asb/nonref_defaults_applied 2>/dev/null
-    ui_print "[*] Conservative defaults applied for this model - enable extras in the WebUI"
+    ui_print "      + ${ASB_I_CONSERVATIVE:-conservative defaults for this model - turn on extras in the WebUI}"
   fi
   ui_print "${SEPARATOR}"
 
@@ -2828,8 +2925,8 @@ asb_register_dsp_all_configs() {
   # The effects crash fuse tripped on this phone: audioserver kept dying with the effect
   # registered. Stay off until the user removes the flag (asbdiag says how).
   if [ -f /data/adb/asb/dsp_effects_blocked ]; then
-    ui_print "    ! ASB DSP: disabled by safety guard after repeated audio service restarts"
-    ui_print "      Audio remains on the device effects; send asbdiag and installation log for analysis."
+    ui_print "    ! ${ASB_I_DSP_GUARD:-ASB DSP: turned off by the safety guard after repeated audio service restarts}"
+    ui_print "        ${ASB_I_DSP_GUARD_HINT:-sound stays on the device's own effects; send asbdiag and the install log for analysis}"
     return 0
   fi
 
@@ -3448,8 +3545,7 @@ done
 # a user's current governor.conf is the upgrade source of truth.
 asb_prepare_webui_first_install() {
   rm -f /data/adb/asb/user_config /data/adb/asb_user_config 2>/dev/null || true
-  ui_print "  ${ASB_INSTALL_WEBUI_FIRST:-Full component set prepared; optional tweaks remain at stock.}"
-  ui_print "  ${ASB_INSTALL_WEBUI_HINT:-After reboot, open WebUI and enable only the options you want.}"
+  # What used to be printed here, before the first section, is said once in the summary.
 }
 asb_prepare_webui_first_install
 
@@ -3555,8 +3651,8 @@ else
       ui_print "[*] Non-reference OnePlus: retrying the device overlay once with the odm-safe generator"
     fi
     if [ -f /data/adb/asb/vendor_overlay_blocked ]; then
-      ui_print "[*] Non-reference OnePlus: a previous device overlay failed to boot here — staying governor-only"
-      ui_print "    (delete /data/adb/asb/vendor_overlay_blocked to let the next install try again)"
+      ui_print "      • ${ASB_I_OVERLAY_FUSED:-a previous device overlay did not boot on this phone - staying with the governor only}"
+      ui_print "        ${ASB_I_OVERLAY_FUSED_HINT:-delete /data/adb/asb/vendor_overlay_blocked to let the next install try again}"
       rm -rf "$MODPATH/system/vendor" "$MODPATH/system/odm" 2>/dev/null || true
       for _gen_stale in \
           "$NVBASE/modules/$MODID/system/vendor" \
@@ -3571,7 +3667,7 @@ else
       asb_reset_odm_binds
       asb_apply_device_native_tuning "$ASB_DEVICE_NAME" "OnePlus"
       rm -rf "$MODPATH/system/odm" "$MODPATH/system/my_product" 2>/dev/null || true
-      ui_print "[*] preparing odm runtime binds"
+      asb_detail "preparing odm runtime binds"
       asb_generate_odm_binds
       ui_print "[*] Non-reference OnePlus: device-native patched overlay, guarded by a 1-strike boot fuse"
     fi
@@ -3681,7 +3777,7 @@ if [ -f "$_gc" ]; then
         # SM8650 1+3+2+1 (Ace5 / OP12 family): the global OP15-shaped rails pin the main
         # interactive cluster low in battery/smart mode (~52%), which reads as UI lag.
         sed -i 's/^device_bounds_override=.*/device_bounds_override=1/' "$_gc" 2>/dev/null || true
-        ui_print "[*] Device-adaptive bounds: ON (SM8650 — interactive-cluster caps leaned up to remove battery-mode lag)" ;;
+        asb_detail "device-adaptive bounds: ON (SM8650 — interactive-cluster caps leaned up to remove battery-mode lag)" ;;
       *)
         # On by default everywhere else too.
         #
@@ -3698,7 +3794,7 @@ if [ -f "$_gc" ]; then
         #
         # Off remains reachable through the WebUI for anyone who wants the reference rails.
         sed -i 's/^device_bounds_override=.*/device_bounds_override=1/' "$_gc" 2>/dev/null || true
-        ui_print "[*] Device-adaptive bounds: ON (caps scaled to this device's own frequency table)" ;;
+        asb_detail "device-adaptive bounds: ON (caps scaled to this device's own frequency table)" ;;
     esac
   fi
 fi
@@ -4010,22 +4106,79 @@ ASB_xml() {
 }
 
 
-MPATHS="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "*mixer_path*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-APINF="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_platform_info*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-ACONFS="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_configs*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-AEFFECT="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_effects*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-ACCXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_cloud_control*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-APCXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_policy_configuration*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-A2DPXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "a2dp*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-VEHXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "vehicle*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-VIRTXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "virtual*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-USBXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "usb*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-BTQTIXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "bluetooth*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-APIOCXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_output_policy.conf" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*" -o -iname "audio_io_policy.conf" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-BTCONF="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "bt_configstore*.conf" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-BTCONF2="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "bt_stack*.conf" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-MEDCA="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "media_codecs*audio.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
-SNDTRPL="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "sound_trigger_platform_info*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*" -o -iname "resourcemanager*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+# Audio/BT config discovery.
+#
+# These sixteen lists used to come from sixteen separate find runs, each one walking the whole
+# of /system, /vendor, /system_ext and /product - the slowest part of the audio stage. The
+# scan below walks them once and keeps only *.xml/*.conf entries; each list is then the same
+# match against that one listing, in the same order. asb_audio_scan_legacy is the original
+# code, unchanged, and it runs whenever the single scan cannot be trusted (find failed).
+asb_audio_scan_legacy() {
+  MPATHS="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "*mixer_path*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  APINF="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_platform_info*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  ACONFS="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_configs*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  AEFFECT="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_effects*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  ACCXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_cloud_control*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  APCXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_policy_configuration*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  A2DPXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "a2dp*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  VEHXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "vehicle*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  VIRTXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "virtual*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  USBXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "usb*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  BTQTIXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "bluetooth*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  APIOCXML="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "audio_output_policy.conf" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*" -o -iname "audio_io_policy.conf" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  BTCONF="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "bt_configstore*.conf" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  BTCONF2="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "bt_stack*.conf" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  MEDCA="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "media_codecs*audio.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+  SNDTRPL="$(find /system /vendor /system_ext /product -depth -type f ! -path "/system/odm/*" ! -path "/system/my_product/*" -iname "sound_trigger_platform_info*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*" -o -iname "resourcemanager*.xml" ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*")"
+}
+# $1 = file-name pattern as a regex (the old -iname glob), for regular files outside
+# /system/odm and /system/my_product; $2 (optional) = the pattern of the old "-o -iname"
+# branch, which had neither of those conditions. Case-insensitive, like -iname; the lines
+# come out in scan order, which is the order the old find printed them in.
+asb_audio_list() {
+  if [ -n "$2" ]; then
+    grep -iE "^(F /.*/($1|$2)|O /.*/($2))\$" "$_asb_scan_tagged" 2>/dev/null
+  else
+    grep -iE "^F /.*/($1)\$" "$_asb_scan_tagged" 2>/dev/null
+  fi | sed 's/^[FO] //'
+}
+asb_audio_scan() {
+  local _r="" _d _p _scan_dir="${TMPDIR:-/dev/tmp}"
+  for _d in /system /vendor /system_ext /product; do [ -e "$_d" ] && _r="$_r $_d"; done
+  [ -n "$_r" ] || return 1
+  _asb_scan_all="$_scan_dir/asb_scan_all.$$"
+  _asb_scan_tagged="$_scan_dir/asb_scan_tagged.$$"
+  # The exclusions common to every old find are applied here. -type f and the odm/my_product
+  # exclusion are decided per entry below (F = would pass them, O = would not), because the
+  # "-o" branches did not have them.
+  find $_r -depth ! -path "*/vintf/*" ! -path "*/selinux/*" ! -path "*/lib*/*" ! -path "*/media*/*" \
+    \( -iname "*.xml" -o -iname "*.conf" \) > "$_asb_scan_all" 2>/dev/null || { rm -f "$_asb_scan_all"; return 1; }
+  while IFS= read -r _p; do
+    case "$_p" in
+      /system/odm/*|/system/my_product/*) printf 'O %s\n' "$_p" ;;
+      *) if [ -f "$_p" ] && [ ! -L "$_p" ]; then printf 'F %s\n' "$_p"; else printf 'O %s\n' "$_p"; fi ;;
+    esac
+  done < "$_asb_scan_all" > "$_asb_scan_tagged"
+  MPATHS="$(asb_audio_list '[^/]*mixer_path[^/]*\.xml')"
+  APINF="$(asb_audio_list 'audio_platform_info[^/]*\.xml')"
+  ACONFS="$(asb_audio_list 'audio_configs[^/]*\.xml')"
+  AEFFECT="$(asb_audio_list 'audio_effects[^/]*\.xml')"
+  ACCXML="$(asb_audio_list 'audio_cloud_control[^/]*\.xml')"
+  APCXML="$(asb_audio_list 'audio_policy_configuration[^/]*\.xml')"
+  A2DPXML="$(asb_audio_list 'a2dp[^/]*\.xml')"
+  VEHXML="$(asb_audio_list 'vehicle[^/]*\.xml')"
+  VIRTXML="$(asb_audio_list 'virtual[^/]*\.xml')"
+  USBXML="$(asb_audio_list 'usb[^/]*\.xml')"
+  BTQTIXML="$(asb_audio_list 'bluetooth[^/]*\.xml')"
+  APIOCXML="$(asb_audio_list 'audio_output_policy\.conf' 'audio_io_policy\.conf')"
+  BTCONF="$(asb_audio_list 'bt_configstore[^/]*\.conf')"
+  BTCONF2="$(asb_audio_list 'bt_stack[^/]*\.conf')"
+  MEDCA="$(asb_audio_list 'media_codecs[^/]*audio\.xml')"
+  SNDTRPL="$(asb_audio_list 'sound_trigger_platform_info[^/]*\.xml' 'resourcemanager[^/]*\.xml')"
+  rm -f "$_asb_scan_all" "$_asb_scan_tagged" 2>/dev/null
+  return 0
+}
+asb_audio_scan || asb_audio_scan_legacy
 if [ -f /data/adb/asb/vendor_overlay_blocked ]; then
   A2DPXML=""; ACCXML=""; ACONFS=""; AEFFECT=""; APCXML=""; APINF=""; APIOCXML=""; BTCONF=""; BTCONF2=""; BTQTIXML=""; MEDCA=""; MPATHS=""; SNDTRPL=""; USBXML=""; VEHXML=""; VIRTXML=""
 fi
@@ -4165,13 +4318,14 @@ fi
   	EFFECT=$MODPATH${OAEFFECT}
 	sedi '/"audiosphere"/d' $EFFECT
 	if [ -n "$_v4a_lib" ]; then
-	  sedi '/effect name="volume"/d' $EFFECT
-	  sedi '/"dvl"/d' $EFFECT
-	  sedi '/"agc"/d' $EFFECT
-	  sedi '/"volume_listener"/d' $EFFECT
-	  sedi '/"audio_pre_processing"/d' $EFFECT
-	  sedi '/v4a_standard_re/d' $EFFECT
-	  sedi '/v4a_re/d' $EFFECT
+	  sedi_multi "$EFFECT" \
+	    '/effect name="volume"/d' \
+	    '/"dvl"/d' \
+	    '/"agc"/d' \
+	    '/"volume_listener"/d' \
+	    '/"audio_pre_processing"/d' \
+	    '/v4a_standard_re/d' \
+	    '/v4a_re/d'
 	  sedi '/<libraries>/ a\\        <library name=\\"v4a_re\\" path=\\"libv4a_re.so\\"\\/>' $EFFECT
 	  sedi '/<effects>/ a\\        <effect name=\\"v4a_standard_re\\" library=\\"v4a_re\\" uuid=\\"90380da3-8536-4744-a6a3-5731970e640f\\"\\/>' $EFFECT
 	fi
@@ -4220,116 +4374,121 @@ fi
 
   for OBTCONF2 in ${BTCONF2}; do
   	BTCON2=$MODPATH${OBTCONF2}
-	sedi 's/TraceConf=true/TraceConf=false/g' $BTCON2
-	sedi 's/TRC_BTM=2/TRC_BTM=0/g' $BTCON2
-	sedi 's/TRC_HCI=2/TRC_HCI=0/g' $BTCON2
-	sedi 's/TRC_L2CAP=2/TRC_L2CAP=0/g' $BTCON2
-	sedi 's/TRC_RFCOMM=2/TRC_RFCOMM=0/g' $BTCON2
-	sedi 's/TRC_OBEX=2/TRC_OBEX=0/g' $BTCON2
-	sedi 's/TRC_AVCT=2/TRC_AVCT=0/g' $BTCON2
-	sedi 's/TRC_AVDT=2/TRC_AVDT=0/g' $BTCON2
-	sedi 's/TRC_AVRC=2/TRC_AVRC=0/g' $BTCON2
-	sedi 's/TRC_AVDT_SCB=2/TRC_AVDT_SCB=0/g' $BTCON2
-	sedi 's/TRC_AVDT_CCB=2/TRC_AVDT_CCB=0/g' $BTCON2
-	sedi 's/TRC_A2D=2/TRC_A2D=0/g' $BTCON2
-	sedi 's/TRC_SDP=2/TRC_SDP=0/g' $BTCON2
-	sedi 's/TRC_SMP=2/TRC_SMP=0/g' $BTCON2
-	sedi 's/TRC_BTAPP=2/TRC_BTAPP=0/g' $BTCON2
-	sedi 's/TRC_BTIF=2/TRC_BTIF=0/g' $BTCON2
-	sedi 's/TRC_BNEP=2/TRC_BNEP=0/g' $BTCON2
-	sedi 's/TRC_PAN=2/TRC_PAN=0/g' $BTCON2
-	sedi 's/TRC_HID_HOST=2/TRC_HID_HOST=0/g' $BTCON2
-	sedi 's/TRC_HID_DEV=2/TRC_HID_DEV=0/g' $BTCON2
-	sedi 's/TRC_GATT=2/TRC_GATT=0/g' $BTCON2
+	sedi_multi "$BTCON2" \
+	  's/TraceConf=true/TraceConf=false/g' \
+	  's/TRC_BTM=2/TRC_BTM=0/g' \
+	  's/TRC_HCI=2/TRC_HCI=0/g' \
+	  's/TRC_L2CAP=2/TRC_L2CAP=0/g' \
+	  's/TRC_RFCOMM=2/TRC_RFCOMM=0/g' \
+	  's/TRC_OBEX=2/TRC_OBEX=0/g' \
+	  's/TRC_AVCT=2/TRC_AVCT=0/g' \
+	  's/TRC_AVDT=2/TRC_AVDT=0/g' \
+	  's/TRC_AVRC=2/TRC_AVRC=0/g' \
+	  's/TRC_AVDT_SCB=2/TRC_AVDT_SCB=0/g' \
+	  's/TRC_AVDT_CCB=2/TRC_AVDT_CCB=0/g' \
+	  's/TRC_A2D=2/TRC_A2D=0/g' \
+	  's/TRC_SDP=2/TRC_SDP=0/g' \
+	  's/TRC_SMP=2/TRC_SMP=0/g' \
+	  's/TRC_BTAPP=2/TRC_BTAPP=0/g' \
+	  's/TRC_BTIF=2/TRC_BTIF=0/g' \
+	  's/TRC_BNEP=2/TRC_BNEP=0/g' \
+	  's/TRC_PAN=2/TRC_PAN=0/g' \
+	  's/TRC_HID_HOST=2/TRC_HID_HOST=0/g' \
+	  's/TRC_HID_DEV=2/TRC_HID_DEV=0/g' \
+	  's/TRC_GATT=2/TRC_GATT=0/g'
 	done
 
   fi
 
   for ODAXXML in ${DAXXML}; do
   	DAXXM=$MODPATH${ODAXXML}
-	sedi 's/mi-dv-leveler-steering-enable value="true"/mi-dv-leveler-steering-enable value="false"/g' $DAXXM
-	sedi 's/mi-surround-compressor-steering-enable value="true"/mi-surround-compressor-steering-enable value="false"/g' $DAXXM
-	sedi 's/mi-dialog-enhancer-steering-enable value="false"/mi-dialog-enhancer-steering-enable value="true"/g' $DAXXM
-	sedi 's/mi-ieq-steering-enable value="false"/mi-ieq-steering-enable value="true"/g' $DAXXM
-	sedi 's/mi-adaptive-virtualizer-steering-enable value="false"/mi-adaptive-virtualizer-steering-enable value="true"/g' $DAXXM
-	sedi 's/low-filter-mode value="1"/low-filter-mode value="0"/g' $DAXXM
-	sedi 's/band-filter-mode value="1"/band-filter-mode value="0"/g' $DAXXM
-	sedi 's/middle-filter-mode value="1"/middle-filter-mode value="0"/g' $DAXXM
-	sedi 's/height-filter-mode value="1"/height-filter-mode value="0"/g' $DAXXM
-	sedi 's/volume-leveler-compressor-enable value="true"/volume-leveler-compressor-enable value="false"/g' $DAXXM
-	sedi 's/hearing-protection-enable value="true"/hearing-protection-enable value="false"/g' $DAXXM
-	sedi 's/regulator-speaker-dist-enable value="true"/regulator-speaker-dist-enable value="false"/g' $DAXXM
-	sedi 's/bass-mbdrc-enable value="true"/bass-mbdrc-enable value="false"/g' $DAXXM
-	sedi 's/bass-extraction-enable value="true"/bass-extraction-enable value="false"/g' $DAXXM
-	sedi 's/reverb-suppression-enable value="true"/reverb-suppression-enable value="false"/g' $DAXXM
-	sedi 's/audio-optimizer-enable value="true"/audio-optimizer-enable value="false"/g' $DAXXM
-	sedi 's/regulator-sibilance-suppress-enable value="true"/regulator-sibilance-suppress-enable value="false"/g' $DAXXM
-	sedi 's/ieq-enable value="true"/ieq-enable value="false"/g' $DAXXM
-	sedi 's/complex-equalizer-enable value="true"/complex-equalizer-enable value="false"/g' $DAXXM
-	sedi 's/virtual-bass-process-enable value="true"/virtual-bass-process-enable value="false"/g' $DAXXM
-	sedi 's/virtualizer-enable value="true"/virtualizer-enable value="false"/g' $DAXXM
-	sedi 's/bass-enhancer-enable value="false"/bass-enhancer-enable value="true"/g' $DAXXM
-	sedi 's/dialog-enhancer-enable value="true"/dialog-enhancer-enable value="false"/g' $DAXXM
-	sedi 's/graphic-equalizer-enable value="false"/graphic-equalizer-enable value="true"/g' $DAXXM
-	sedi 's/surround-decoder-enable value="false"/surround-decoder-enable value="true"/g' $DAXXM
-	sedi 's/volume-leveler-enable value="false"/volume-leveler-enable value="true"/g' $DAXXM
-	sedi 's/volume-modeler-enable value="true"/volume-modeler-enable value="false"/g' $DAXXM
-	sedi 's/tuned_rate="48000"/tuned_rate="96000"/g' $DAXXM
+	sedi_multi "$DAXXM" \
+	  's/mi-dv-leveler-steering-enable value="true"/mi-dv-leveler-steering-enable value="false"/g' \
+	  's/mi-surround-compressor-steering-enable value="true"/mi-surround-compressor-steering-enable value="false"/g' \
+	  's/mi-dialog-enhancer-steering-enable value="false"/mi-dialog-enhancer-steering-enable value="true"/g' \
+	  's/mi-ieq-steering-enable value="false"/mi-ieq-steering-enable value="true"/g' \
+	  's/mi-adaptive-virtualizer-steering-enable value="false"/mi-adaptive-virtualizer-steering-enable value="true"/g' \
+	  's/low-filter-mode value="1"/low-filter-mode value="0"/g' \
+	  's/band-filter-mode value="1"/band-filter-mode value="0"/g' \
+	  's/middle-filter-mode value="1"/middle-filter-mode value="0"/g' \
+	  's/height-filter-mode value="1"/height-filter-mode value="0"/g' \
+	  's/volume-leveler-compressor-enable value="true"/volume-leveler-compressor-enable value="false"/g' \
+	  's/hearing-protection-enable value="true"/hearing-protection-enable value="false"/g' \
+	  's/regulator-speaker-dist-enable value="true"/regulator-speaker-dist-enable value="false"/g' \
+	  's/bass-mbdrc-enable value="true"/bass-mbdrc-enable value="false"/g' \
+	  's/bass-extraction-enable value="true"/bass-extraction-enable value="false"/g' \
+	  's/reverb-suppression-enable value="true"/reverb-suppression-enable value="false"/g' \
+	  's/audio-optimizer-enable value="true"/audio-optimizer-enable value="false"/g' \
+	  's/regulator-sibilance-suppress-enable value="true"/regulator-sibilance-suppress-enable value="false"/g' \
+	  's/ieq-enable value="true"/ieq-enable value="false"/g' \
+	  's/complex-equalizer-enable value="true"/complex-equalizer-enable value="false"/g' \
+	  's/virtual-bass-process-enable value="true"/virtual-bass-process-enable value="false"/g' \
+	  's/virtualizer-enable value="true"/virtualizer-enable value="false"/g' \
+	  's/bass-enhancer-enable value="false"/bass-enhancer-enable value="true"/g' \
+	  's/dialog-enhancer-enable value="true"/dialog-enhancer-enable value="false"/g' \
+	  's/graphic-equalizer-enable value="false"/graphic-equalizer-enable value="true"/g' \
+	  's/surround-decoder-enable value="false"/surround-decoder-enable value="true"/g' \
+	  's/volume-leveler-enable value="false"/volume-leveler-enable value="true"/g' \
+	  's/volume-modeler-enable value="true"/volume-modeler-enable value="false"/g' \
+	  's/tuned_rate="48000"/tuned_rate="96000"/g'
 	done
 
   for OSNDTRPL in ${SNDTRPL}; do
   	SNDTRP=$MODPATH${OSNDTRPL}
-	sedi 's/"hifi_filter" value="false"/"hifi_filter" value="true"/g' $SNDTRP
-	sedi 's/ec_ref="true"/ec_ref="false"/g' $SNDTRP
-	sedi 's/support_nlpi_switch="false"/support_nlpi_switch="true"/g' $SNDTRP
-	sedi 's/transit_to_non_lpi_on_charging="false"/transit_to_non_lpi_on_charging="true"/g' $SNDTRP
-	sedi 's/support_non_lpi_without_ec="true"/support_non_lpi_without_ec="false"/g' $SNDTRP
-	sedi 's/low_latency_bargein_enable="false"/low_latency_bargein_enable="true"/g' $SNDTRP
-	sedi 's/enable_debug_dumps="true"/enable_debug_dumps="false"/g' $SNDTRP
-	sedi 's/acd_enable="false"/acd_enable="true"/g' $SNDTRP
-	sedi '/logging_level/d' $SNDTRP
-	sedi 's/mmap_enable="false"/mmap_enable="true"/g' $SNDTRP
-	sedi 's/"enc"/"enc|dec"/g' $SNDTRP
-	sedi 's/"dec"/"enc|dec"/g' $SNDTRP
-	sedi 's/sidetone_mode>HW/sidetone_mode>OFF/g' $SNDTRP
-	sedi 's/sidetone_mode>SW/sidetone_mode>OFF/g' $SNDTRP
+	sedi_multi "$SNDTRP" \
+	  's/"hifi_filter" value="false"/"hifi_filter" value="true"/g' \
+	  's/ec_ref="true"/ec_ref="false"/g' \
+	  's/support_nlpi_switch="false"/support_nlpi_switch="true"/g' \
+	  's/transit_to_non_lpi_on_charging="false"/transit_to_non_lpi_on_charging="true"/g' \
+	  's/support_non_lpi_without_ec="true"/support_non_lpi_without_ec="false"/g' \
+	  's/low_latency_bargein_enable="false"/low_latency_bargein_enable="true"/g' \
+	  's/enable_debug_dumps="true"/enable_debug_dumps="false"/g' \
+	  's/acd_enable="false"/acd_enable="true"/g' \
+	  '/logging_level/d' \
+	  's/mmap_enable="false"/mmap_enable="true"/g' \
+	  's/"enc"/"enc|dec"/g' \
+	  's/"dec"/"enc|dec"/g' \
+	  's/sidetone_mode>HW/sidetone_mode>OFF/g' \
+	  's/sidetone_mode>SW/sidetone_mode>OFF/g'
 	done
 
   for OMEDCX in ${MEDCA}; do
   	MEDCX=$MODPATH${OMEDCX}
-	sedi 's/name="sample-rate" ranges="8000,11025,12000,16000,22050,24000,32000,44100,48000"/name="sample-rate" ranges="1-192000"/g' $MEDCX
-	sedi 's/name="sample-rate" ranges="32000,44100,48000"/name="sample-rate" ranges="1-192000"/g' $MEDCX
-	sedi 's/name="sample-rate" ranges="48000"/name="sample-rate" ranges="1-192000"/g' $MEDCX
-	sedi 's/name="sample-rate" ranges="7350,8000,11025,12000,16000,22050,24000,32000,44100,48000"/name="sample-rate" ranges="1-192000"/g' $MEDCX
-	sedi 's/name="sample-rate" ranges="8000-48000"/name="sample-rate" ranges="1-192000"/g' $MEDCX
-	sedi 's/name="sample-rate" ranges="8000-96000"/name="sample-rate" ranges="1-192000"/g' $MEDCX
-	sedi 's/name="sample-rate" ranges="8000-192000"/name="sample-rate" ranges="1-192000"/g' $MEDCX
-	sedi 's/name="bitrate-modes" value="CBR"/name="bitrate-modes" value="CQ"/g' $MEDCX
-	sedi 's/name="complexity" range="0-10"  default="9"/name="complexity" range="0-10"  default="10"/g' $MEDCX
-	sedi 's/name="complexity" range="0-10"  default="8"/name="complexity" range="0-10"  default="10"/g' $MEDCX
-	sedi 's/name="complexity" range="0-10"  default="7"/name="complexity" range="0-10"  default="10"/g' $MEDCX
-	sedi 's/name="complexity" range="0-10"  default="6"/name="complexity" range="0-10"  default="10"/g' $MEDCX
-	sedi 's/name="complexity" range="0-8"  default="7"/name="complexity" range="0-8"  default="8"/g' $MEDCX
-	sedi 's/name="complexity" range="0-8"  default="6"/name="complexity" range="0-8"  default="8"/g' $MEDCX
-	sedi 's/name="complexity" range="0-8"  default="5"/name="complexity" range="0-8"  default="8"/g' $MEDCX
-	sedi 's/name="complexity" range="0-8"  default="4"/name="complexity" range="0-8"  default="8"/g' $MEDCX
-	sedi 's/name="quality" range="0-80"  default="100"/name="quality" range="0-100"  default="100"/g' $MEDCX
-	sedi 's/name="bitrate" range="8000-320000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="8000-960000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="32000-500000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="6000-510000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="1-10000000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="500-512000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="32000-640000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="32000-6144000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="16000-2688000"/name="bitrate" range="1-18000000"/g' $MEDCX
-	sedi 's/name="bitrate" range="64000"/name="bitrate" range="1-18000000"/g' $MEDCX
+	sedi_multi "$MEDCX" \
+	  's/name="sample-rate" ranges="8000,11025,12000,16000,22050,24000,32000,44100,48000"/name="sample-rate" ranges="1-192000"/g' \
+	  's/name="sample-rate" ranges="32000,44100,48000"/name="sample-rate" ranges="1-192000"/g' \
+	  's/name="sample-rate" ranges="48000"/name="sample-rate" ranges="1-192000"/g' \
+	  's/name="sample-rate" ranges="7350,8000,11025,12000,16000,22050,24000,32000,44100,48000"/name="sample-rate" ranges="1-192000"/g' \
+	  's/name="sample-rate" ranges="8000-48000"/name="sample-rate" ranges="1-192000"/g' \
+	  's/name="sample-rate" ranges="8000-96000"/name="sample-rate" ranges="1-192000"/g' \
+	  's/name="sample-rate" ranges="8000-192000"/name="sample-rate" ranges="1-192000"/g' \
+	  's/name="bitrate-modes" value="CBR"/name="bitrate-modes" value="CQ"/g' \
+	  's/name="complexity" range="0-10"  default="9"/name="complexity" range="0-10"  default="10"/g' \
+	  's/name="complexity" range="0-10"  default="8"/name="complexity" range="0-10"  default="10"/g' \
+	  's/name="complexity" range="0-10"  default="7"/name="complexity" range="0-10"  default="10"/g' \
+	  's/name="complexity" range="0-10"  default="6"/name="complexity" range="0-10"  default="10"/g' \
+	  's/name="complexity" range="0-8"  default="7"/name="complexity" range="0-8"  default="8"/g' \
+	  's/name="complexity" range="0-8"  default="6"/name="complexity" range="0-8"  default="8"/g' \
+	  's/name="complexity" range="0-8"  default="5"/name="complexity" range="0-8"  default="8"/g' \
+	  's/name="complexity" range="0-8"  default="4"/name="complexity" range="0-8"  default="8"/g' \
+	  's/name="quality" range="0-80"  default="100"/name="quality" range="0-100"  default="100"/g' \
+	  's/name="bitrate" range="8000-320000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="8000-960000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="32000-500000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="6000-510000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="1-10000000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="500-512000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="32000-640000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="32000-6144000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="16000-2688000"/name="bitrate" range="1-18000000"/g' \
+	  's/name="bitrate" range="64000"/name="bitrate" range="1-18000000"/g'
 	done
 
   for OAPLI in ${APINF}; do
   	APLI=$MODPATH${OAPLI}
-	sedi 's/bit_width="16"/bit_width="32"/g' $APLI
-	sedi 's/bit_width="24"/bit_width="32"/g' $APLI
+	sedi_multi "$APLI" \
+	  's/bit_width="16"/bit_width="32"/g' \
+	  's/bit_width="24"/bit_width="32"/g'
 	sedi '/<bit_width_configs/a\
     <device name="SND_DEVICE_OUT_SPEAKER" bit_width="32"/>\
     <device name="SND_DEVICE_OUT_HEADPHONES" bit_width="32"/>\
@@ -4343,38 +4502,40 @@ fi
 
   for OA2DPXML in ${A2DPXML}; do
   	A2DPXM=$MODPATH${OA2DPXML}
-	sedi 's/samplingRates="44100,48000,88200,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' $A2DPXM
-	sedi 's/samplingRates="44100 48000 88200 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' $A2DPXM
-	sedi 's/samplingRates="44100,48000,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' $A2DPXM
-	sedi 's/samplingRates="44100 48000 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' $A2DPXM
-	sedi 's/samplingRates="44100"/samplingRates="96000"/g' $A2DPXM
-	sedi 's/ AUDIO_FORMAT_FORCE_AOSP_LL//g' $A2DPXM
-	sedi 's/AUDIO_FORMAT_FORCE_AOSP_LL//g' $A2DPXM
-	sedi 's/AUDIO_FORMAT_FORCE_AOSP/AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL/g' $A2DPXM
-	sedi 's/ AUDIO_FORMAT_LHDC_LL//g' $A2DPXM
-	sedi 's/AUDIO_FORMAT_LHDC_LL//g' $A2DPXM
-	sedi 's/AUDIO_FORMAT_LHDC/AUDIO_FORMAT_LHDC AUDIO_FORMAT_LHDC_LL/g' $A2DPXM
-	sedi 's/"AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink">/"AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' $A2DPXM
-	sedi 's/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink">/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' $A2DPXM
-	sedi 's/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink">/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' $A2DPXM
+	sedi_multi "$A2DPXM" \
+	  's/samplingRates="44100,48000,88200,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' \
+	  's/samplingRates="44100 48000 88200 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' \
+	  's/samplingRates="44100,48000,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' \
+	  's/samplingRates="44100 48000 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' \
+	  's/samplingRates="44100"/samplingRates="96000"/g' \
+	  's/ AUDIO_FORMAT_FORCE_AOSP_LL//g' \
+	  's/AUDIO_FORMAT_FORCE_AOSP_LL//g' \
+	  's/AUDIO_FORMAT_FORCE_AOSP/AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL/g' \
+	  's/ AUDIO_FORMAT_LHDC_LL//g' \
+	  's/AUDIO_FORMAT_LHDC_LL//g' \
+	  's/AUDIO_FORMAT_LHDC/AUDIO_FORMAT_LHDC AUDIO_FORMAT_LHDC_LL/g' \
+	  's/"AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink">/"AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' \
+	  's/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink">/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' \
+	  's/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink">/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g'
 	done
 
   for OBTQTIXML in ${BTQTIXML}; do
   	BTQTIXM=$MODPATH${OBTQTIXML}
-	sedi 's/samplingRates="44100,48000,88200,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' $BTQTIXM
-	sedi 's/samplingRates="44100 48000 88200 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' $BTQTIXM
-	sedi 's/samplingRates="44100,48000,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' $BTQTIXM
-	sedi 's/samplingRates="44100 48000 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' $BTQTIXM
-	sedi 's/samplingRates="44100"/samplingRates="96000"/g' $BTQTIXM
-	sedi 's/ AUDIO_FORMAT_FORCE_AOSP_LL//g' $BTQTIXM
-	sedi 's/AUDIO_FORMAT_FORCE_AOSP_LL//g' $BTQTIXM
-	sedi 's/AUDIO_FORMAT_FORCE_AOSP/AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL/g' $BTQTIXM
-	sedi 's/ AUDIO_FORMAT_LHDC_LL//g' $BTQTIXM
-	sedi 's/AUDIO_FORMAT_LHDC_LL//g' $BTQTIXM
-	sedi 's/AUDIO_FORMAT_LHDC/AUDIO_FORMAT_LHDC AUDIO_FORMAT_LHDC_LL/g' $BTQTIXM
-	sedi 's/"AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink">/"AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' $BTQTIXM
-	sedi 's/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink">/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' $BTQTIXM
-	sedi 's/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink">/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' $BTQTIXM
+	sedi_multi "$BTQTIXM" \
+	  's/samplingRates="44100,48000,88200,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' \
+	  's/samplingRates="44100 48000 88200 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' \
+	  's/samplingRates="44100,48000,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' \
+	  's/samplingRates="44100 48000 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' \
+	  's/samplingRates="44100"/samplingRates="96000"/g' \
+	  's/ AUDIO_FORMAT_FORCE_AOSP_LL//g' \
+	  's/AUDIO_FORMAT_FORCE_AOSP_LL//g' \
+	  's/AUDIO_FORMAT_FORCE_AOSP/AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL/g' \
+	  's/ AUDIO_FORMAT_LHDC_LL//g' \
+	  's/AUDIO_FORMAT_LHDC_LL//g' \
+	  's/AUDIO_FORMAT_LHDC/AUDIO_FORMAT_LHDC AUDIO_FORMAT_LHDC_LL/g' \
+	  's/"AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink">/"AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' \
+	  's/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink">/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g' \
+	  's/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink">/AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink" encodedFormats="AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL">/g'
 	done
 
   for OUSBXML in ${USBXML}; do
@@ -4384,51 +4545,53 @@ fi
 
   for OAPCXM in ${APCXML}; do
   	APCXM=$MODPATH${OAPCXM}
-	sedi 's/AUDIO_FORMAT_PCM_32_BIT/AUDIO_FORMAT_PCM_FLOAT/g' $APCXM
-	sedi 's/samplingRates="44100"/samplingRates="48000"/g' $APCXM
-	sedi 's/samplingRates="44100,48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/samplingRates="44100,48000,96000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/g' $APCXM
-	sedi 's/samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/samplingRates="44100 48000 96000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/g' $APCXM
-	sedi 's/flags="AUDIO_OUTPUT_FLAG_FAST|AUDIO_OUTPUT_FLAG_RAW/flags="AUDIO_OUTPUT_FLAG_NONE/g' $APCXM
-	sedi 's/flags="AUDIO_OUTPUT_FLAG_RAW|AUDIO_OUTPUT_FLAG_FAST/flags="AUDIO_OUTPUT_FLAG_NONE/g' $APCXM
-	sedi 's/flags="AUDIO_OUTPUT_FLAG_FAST AUDIO_OUTPUT_FLAG_RAW/flags="AUDIO_OUTPUT_FLAG_NONE/g' $APCXM
-	sedi 's/flags="AUDIO_OUTPUT_FLAG_RAW AUDIO_OUTPUT_FLAG_FAST/flags="AUDIO_OUTPUT_FLAG_NONE/g' $APCXM
-	sedi 's/flags="AUDIO_OUTPUT_FLAG_RAW/flags="AUDIO_OUTPUT_FLAG_NONE/g' $APCXM
-	sedi 's/name="raw"/name="none"/g' $APCXM
-	sedi 's/,raw//g' $APCXM
-	sedi 's/raw,//g' $APCXM
-	sedi 's/ AUDIO_FORMAT_FORCE_AOSP_LL//g' $APCXM
-	sedi 's/AUDIO_FORMAT_FORCE_AOSP_LL//g' $APCXM
-	sedi 's/AUDIO_FORMAT_FORCE_AOSP/AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL/g' $APCXM
-	sedi 's/ AUDIO_FORMAT_LHDC_LL//g' $APCXM
-	sedi 's/AUDIO_FORMAT_LHDC_LL//g' $APCXM
-	sedi 's/AUDIO_FORMAT_LHDC/AUDIO_FORMAT_LHDC AUDIO_FORMAT_LHDC_LL/g' $APCXM
-	sedi 's/speaker_drc_enabled="true"/speaker_drc_enabled="false"/g' $APCXM
-	sedi 's/samplingRates="32000,44100,48000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,352800,384000"/g' $APCXM
-	sedi 's/samplingRates="32000,44100,48000,64000,88200,96000,128000,176400,192000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,352800,384000"/g' $APCXM
-	sedi 's/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,352800,384000"/g' $APCXM
-	sedi 's/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,352800,384000"/g' $APCXM
-	sedi 's/samplingRates="44100,48000,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' $APCXM
-	sedi 's/samplingRates="44100,48000,88200,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' $APCXM
-	sedi 's/samplingRates="32000 44100 48000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000 352800 384000"/g' $APCXM
-	sedi 's/samplingRates="32000 44100 48000 64000 88200 96000 128000 176400 192000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000 352800 384000"/g' $APCXM
-	sedi 's/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000 352800 384000"/g' $APCXM
-	sedi 's/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000 352800 384000"/g' $APCXM
-	sedi 's/samplingRates="44100 48000 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' $APCXM
-	sedi 's/samplingRates="44100 48000 88200 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' $APCXM
-	sedi 's/channelMasks="AUDIO_CHANNEL_OUT_5POINT1,AUDIO_CHANNEL_OUT_6POINT1,AUDIO_CHANNEL_OUT_7POINT1"/channelMasks="AUDIO_CHANNEL_OUT_MONO,AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_2POINT1,AUDIO_CHANNEL_OUT_QUAD,AUDIO_CHANNEL_OUT_PENTA,AUDIO_CHANNEL_OUT_5POINT1,AUDIO_CHANNEL_OUT_6POINT1,AUDIO_CHANNEL_OUT_7POINT1"/g' $APCXM
-	sedi 's/channelMasks="AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/g' $APCXM
-	sedi 's/channelMasks="AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_MONO"/channelMasks="AUDIO_CHANNEL_OUT_MONO,AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_2POINT1,AUDIO_CHANNEL_OUT_QUAD,AUDIO_CHANNEL_OUT_PENTA,AUDIO_CHANNEL_OUT_5POINT1,AUDIO_CHANNEL_OUT_6POINT1,AUDIO_CHANNEL_OUT_7POINT1"/g' $APCXM
-	sedi 's/channelMasks="AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_MONO"/channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/g' $APCXM
-	sedi 's/channelMasks="AUDIO_CHANNEL_OUT_MONO,AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_2POINT1,AUDIO_CHANNEL_OUT_QUAD,AUDIO_CHANNEL_OUT_PENTA,AUDIO_CHANNEL_OUT_5POINT1"/channelMasks="AUDIO_CHANNEL_OUT_MONO,AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_2POINT1,AUDIO_CHANNEL_OUT_QUAD,AUDIO_CHANNEL_OUT_PENTA,AUDIO_CHANNEL_OUT_5POINT1,AUDIO_CHANNEL_OUT_6POINT1,AUDIO_CHANNEL_OUT_7POINT1"/g' $APCXM
-	sedi 's/channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1"/channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/g' $APCXM
+	sedi_multi "$APCXM" \
+	  's/AUDIO_FORMAT_PCM_32_BIT/AUDIO_FORMAT_PCM_FLOAT/g' \
+	  's/samplingRates="44100"/samplingRates="48000"/g' \
+	  's/samplingRates="44100,48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/samplingRates="44100,48000,96000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/g' \
+	  's/samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/samplingRates="44100 48000 96000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/g' \
+	  's/flags="AUDIO_OUTPUT_FLAG_FAST|AUDIO_OUTPUT_FLAG_RAW/flags="AUDIO_OUTPUT_FLAG_NONE/g' \
+	  's/flags="AUDIO_OUTPUT_FLAG_RAW|AUDIO_OUTPUT_FLAG_FAST/flags="AUDIO_OUTPUT_FLAG_NONE/g' \
+	  's/flags="AUDIO_OUTPUT_FLAG_FAST AUDIO_OUTPUT_FLAG_RAW/flags="AUDIO_OUTPUT_FLAG_NONE/g' \
+	  's/flags="AUDIO_OUTPUT_FLAG_RAW AUDIO_OUTPUT_FLAG_FAST/flags="AUDIO_OUTPUT_FLAG_NONE/g' \
+	  's/flags="AUDIO_OUTPUT_FLAG_RAW/flags="AUDIO_OUTPUT_FLAG_NONE/g' \
+	  's/name="raw"/name="none"/g' \
+	  's/,raw//g' \
+	  's/raw,//g' \
+	  's/ AUDIO_FORMAT_FORCE_AOSP_LL//g' \
+	  's/AUDIO_FORMAT_FORCE_AOSP_LL//g' \
+	  's/AUDIO_FORMAT_FORCE_AOSP/AUDIO_FORMAT_FORCE_AOSP AUDIO_FORMAT_FORCE_AOSP_LL/g' \
+	  's/ AUDIO_FORMAT_LHDC_LL//g' \
+	  's/AUDIO_FORMAT_LHDC_LL//g' \
+	  's/AUDIO_FORMAT_LHDC/AUDIO_FORMAT_LHDC AUDIO_FORMAT_LHDC_LL/g' \
+	  's/speaker_drc_enabled="true"/speaker_drc_enabled="false"/g' \
+	  's/samplingRates="32000,44100,48000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,352800,384000"/g' \
+	  's/samplingRates="32000,44100,48000,64000,88200,96000,128000,176400,192000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,352800,384000"/g' \
+	  's/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,352800,384000"/g' \
+	  's/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,352800,384000"/g' \
+	  's/samplingRates="44100,48000,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' \
+	  's/samplingRates="44100,48000,88200,96000"/samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000"/g' \
+	  's/samplingRates="32000 44100 48000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000 352800 384000"/g' \
+	  's/samplingRates="32000 44100 48000 64000 88200 96000 128000 176400 192000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000 352800 384000"/g' \
+	  's/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000 352800 384000"/g' \
+	  's/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000 352800 384000"/g' \
+	  's/samplingRates="44100 48000 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' \
+	  's/samplingRates="44100 48000 88200 96000"/samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"/g' \
+	  's/channelMasks="AUDIO_CHANNEL_OUT_5POINT1,AUDIO_CHANNEL_OUT_6POINT1,AUDIO_CHANNEL_OUT_7POINT1"/channelMasks="AUDIO_CHANNEL_OUT_MONO,AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_2POINT1,AUDIO_CHANNEL_OUT_QUAD,AUDIO_CHANNEL_OUT_PENTA,AUDIO_CHANNEL_OUT_5POINT1,AUDIO_CHANNEL_OUT_6POINT1,AUDIO_CHANNEL_OUT_7POINT1"/g' \
+	  's/channelMasks="AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/g' \
+	  's/channelMasks="AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_MONO"/channelMasks="AUDIO_CHANNEL_OUT_MONO,AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_2POINT1,AUDIO_CHANNEL_OUT_QUAD,AUDIO_CHANNEL_OUT_PENTA,AUDIO_CHANNEL_OUT_5POINT1,AUDIO_CHANNEL_OUT_6POINT1,AUDIO_CHANNEL_OUT_7POINT1"/g' \
+	  's/channelMasks="AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_MONO"/channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/g' \
+	  's/channelMasks="AUDIO_CHANNEL_OUT_MONO,AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_2POINT1,AUDIO_CHANNEL_OUT_QUAD,AUDIO_CHANNEL_OUT_PENTA,AUDIO_CHANNEL_OUT_5POINT1"/channelMasks="AUDIO_CHANNEL_OUT_MONO,AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_2POINT1,AUDIO_CHANNEL_OUT_QUAD,AUDIO_CHANNEL_OUT_PENTA,AUDIO_CHANNEL_OUT_5POINT1,AUDIO_CHANNEL_OUT_6POINT1,AUDIO_CHANNEL_OUT_7POINT1"/g' \
+	  's/channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1"/channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/g'
 	sedi '/^ *#/d; /^ *$/d' $APCXM
 	done
 
   for OAPIOCXM in ${APIOCXML}; do
   	APIOCXM=$MODPATH${OAPIOCXM}
-	sedi 's/sampling_rates 44100|48000|88200|96000|176400|192000|352800|384000/sampling_rates 8000|11025|12000|16000|22050|24000|32000|44100|48000|88200|96000|176400|192000|352800|384000/g' $APIOCXM
-	sedi 's/sampling_rates 32000|44100|48000|88200|96000|176400|192000|352800/sampling_rates 8000|11025|12000|16000|22050|24000|32000|44100|48000|88200|96000|176400|192000|352800|384000/g' $APIOCXM
-	sedi 's/AUDIO_FORMAT_PCM_32_BIT/AUDIO_FORMAT_PCM_FLOAT/g' $APIOCXM
+	sedi_multi "$APIOCXM" \
+	  's/sampling_rates 44100|48000|88200|96000|176400|192000|352800|384000/sampling_rates 8000|11025|12000|16000|22050|24000|32000|44100|48000|88200|96000|176400|192000|352800|384000/g' \
+	  's/sampling_rates 32000|44100|48000|88200|96000|176400|192000|352800/sampling_rates 8000|11025|12000|16000|22050|24000|32000|44100|48000|88200|96000|176400|192000|352800|384000/g' \
+	  's/AUDIO_FORMAT_PCM_32_BIT/AUDIO_FORMAT_PCM_FLOAT/g'
 	sedi '/AUDIO_FORMAT_MP3/a\
 AutoSystemBoost' $APIOCXM
 	sedi '/AutoSystemBoost/,+1d' $APIOCXM
@@ -4439,55 +4602,56 @@ AutoSystemBoost' $APIOCXM
 
   for OMIX in ${MPATHS}; do
   	MIX=$MODPATH${OMIX}
-	sedi 's/IIR0 Enable Band1" value="1"/IIR0 Enable Band1" value="0"/g' $MIX
-	sedi 's/IIR0 Enable Band2" value="1"/IIR0 Enable Band2" value="0"/g' $MIX
-	sedi 's/IIR0 Enable Band3" value="1"/IIR0 Enable Band3" value="0"/g' $MIX
-	sedi 's/IIR0 Enable Band4" value="1"/IIR0 Enable Band4" value="0"/g' $MIX
-	sedi 's/IIR0 Enable Band5" value="1"/IIR0 Enable Band5" value="0"/g' $MIX
-	sedi 's/IIR1 Enable Band1" value="1"/IIR1 Enable Band1" value="0"/g' $MIX
-	sedi 's/IIR1 Enable Band2" value="1"/IIR1 Enable Band2" value="0"/g' $MIX
-	sedi 's/IIR1 Enable Band3" value="1"/IIR1 Enable Band3" value="0"/g' $MIX
-	sedi 's/IIR1 Enable Band4" value="1"/IIR1 Enable Band4" value="0"/g' $MIX
-	sedi 's/IIR1 Enable Band5" value="1"/IIR1 Enable Band5" value="0"/g' $MIX
-	sedi 's/"Voice Sidetone Enable" value="1"/"Voice Sidetone Enable" value="0"/g' $MIX
-	sedi 's/COMP Switch" value="1"/COMP Switch" value="0"/g' $MIX
-	sedi 's/COMP0 Switch" value="1"/COMP0 Switch" value="0"/g' $MIX
-	sedi 's/COMP1 Switch" value="1"/COMP1 Switch" value="0"/g' $MIX
-	sedi 's/COMP2 Switch" value="1"/COMP2 Switch" value="0"/g' $MIX
-	sedi 's/COMP3 Switch" value="1"/COMP3 Switch" value="0"/g' $MIX
-	sedi 's/COMP4 Switch" value="1"/COMP4 Switch" value="0"/g' $MIX
-	sedi 's/COMP5 Switch" value="1"/COMP5 Switch" value="0"/g' $MIX
-	sedi 's/COMP6 Switch" value="1"/COMP6 Switch" value="0"/g' $MIX
-	sedi 's/COMP7 Switch" value="1"/COMP7 Switch" value="0"/g' $MIX
-	sedi 's/COMP8 Switch" value="1"/COMP8 Switch" value="0"/g' $MIX
-	sedi 's/Softclip0 Enable" value="1"/Softclip0 Enable" value="0"/g' $MIX
-	sedi 's/Softclip1 Enable" value="1"/Softclip1 Enable" value="0"/g' $MIX
-	sedi 's/Softclip2 Enable" value="1"/Softclip2 Enable" value="0"/g' $MIX
-	sedi 's/Softclip3 Enable" value="1"/Softclip3 Enable" value="0"/g' $MIX
-	sedi 's/Softclip4 Enable" value="1"/Softclip4 Enable" value="0"/g' $MIX
-	sedi 's/Softclip5 Enable" value="1"/Softclip5 Enable" value="0"/g' $MIX
-	sedi 's/Softclip6 Enable" value="1"/Softclip6 Enable" value="0"/g' $MIX
-	sedi 's/Softclip7 Enable" value="1"/Softclip7 Enable" value="0"/g' $MIX
-	sedi 's/Softclip8 Enable" value="1"/Softclip8 Enable" value="0"/g' $MIX
-	sedi 's/HPHL_RDAC Switch" value="0"/HPHL_RDAC Switch" value="1"/g' $MIX
-	sedi 's/HPHR_RDAC Switch" value="0"/HPHR_RDAC Switch" value="1"/g' $MIX
-	sedi 's/"RX INT0 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT0 DEM MUX" value="CLSH_DSM_OUT"/g' $MIX
-	sedi 's/"RX INT1 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT1 DEM MUX" value="CLSH_DSM_OUT"/g' $MIX
-	sedi 's/"RX INT2 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT2 DEM MUX" value="CLSH_DSM_OUT"/g' $MIX
-	sedi 's/"RX INT3 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT3 DEM MUX" value="CLSH_DSM_OUT"/g' $MIX
-	sedi 's/"RX INT4 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT4 DEM MUX" value="CLSH_DSM_OUT"/g' $MIX
-	sedi '/EC Reference SampleRate/d' $MIX
-	sedi '/EC Reference Bit Format/d' $MIX
-	sedi 's/Digital Volume" value="87"/Digital Volume" value="88"/g' $MIX
-	sedi 's/Digital Volume" value="86"/Digital Volume" value="88"/g' $MIX
-	sedi 's/Digital Volume" value="85"/Digital Volume" value="88"/g' $MIX
-	sedi 's/Digital Volume" value="84"/Digital Volume" value="88"/g' $MIX
-	sedi 's/Digital Volume" value="83"/Digital Volume" value="88"/g' $MIX
-	sedi 's/Digital Volume" value="82"/Digital Volume" value="88"/g' $MIX
-	sedi 's/Digital Volume" value="81"/Digital Volume" value="88"/g' $MIX
-	sedi 's/Digital Volume" value="80"/Digital Volume" value="88"/g' $MIX
-	sedi '/HPHL Volume/d' $MIX
-	sedi '/HPHR Volume/d' $MIX
+	sedi_multi "$MIX" \
+	  's/IIR0 Enable Band1" value="1"/IIR0 Enable Band1" value="0"/g' \
+	  's/IIR0 Enable Band2" value="1"/IIR0 Enable Band2" value="0"/g' \
+	  's/IIR0 Enable Band3" value="1"/IIR0 Enable Band3" value="0"/g' \
+	  's/IIR0 Enable Band4" value="1"/IIR0 Enable Band4" value="0"/g' \
+	  's/IIR0 Enable Band5" value="1"/IIR0 Enable Band5" value="0"/g' \
+	  's/IIR1 Enable Band1" value="1"/IIR1 Enable Band1" value="0"/g' \
+	  's/IIR1 Enable Band2" value="1"/IIR1 Enable Band2" value="0"/g' \
+	  's/IIR1 Enable Band3" value="1"/IIR1 Enable Band3" value="0"/g' \
+	  's/IIR1 Enable Band4" value="1"/IIR1 Enable Band4" value="0"/g' \
+	  's/IIR1 Enable Band5" value="1"/IIR1 Enable Band5" value="0"/g' \
+	  's/"Voice Sidetone Enable" value="1"/"Voice Sidetone Enable" value="0"/g' \
+	  's/COMP Switch" value="1"/COMP Switch" value="0"/g' \
+	  's/COMP0 Switch" value="1"/COMP0 Switch" value="0"/g' \
+	  's/COMP1 Switch" value="1"/COMP1 Switch" value="0"/g' \
+	  's/COMP2 Switch" value="1"/COMP2 Switch" value="0"/g' \
+	  's/COMP3 Switch" value="1"/COMP3 Switch" value="0"/g' \
+	  's/COMP4 Switch" value="1"/COMP4 Switch" value="0"/g' \
+	  's/COMP5 Switch" value="1"/COMP5 Switch" value="0"/g' \
+	  's/COMP6 Switch" value="1"/COMP6 Switch" value="0"/g' \
+	  's/COMP7 Switch" value="1"/COMP7 Switch" value="0"/g' \
+	  's/COMP8 Switch" value="1"/COMP8 Switch" value="0"/g' \
+	  's/Softclip0 Enable" value="1"/Softclip0 Enable" value="0"/g' \
+	  's/Softclip1 Enable" value="1"/Softclip1 Enable" value="0"/g' \
+	  's/Softclip2 Enable" value="1"/Softclip2 Enable" value="0"/g' \
+	  's/Softclip3 Enable" value="1"/Softclip3 Enable" value="0"/g' \
+	  's/Softclip4 Enable" value="1"/Softclip4 Enable" value="0"/g' \
+	  's/Softclip5 Enable" value="1"/Softclip5 Enable" value="0"/g' \
+	  's/Softclip6 Enable" value="1"/Softclip6 Enable" value="0"/g' \
+	  's/Softclip7 Enable" value="1"/Softclip7 Enable" value="0"/g' \
+	  's/Softclip8 Enable" value="1"/Softclip8 Enable" value="0"/g' \
+	  's/HPHL_RDAC Switch" value="0"/HPHL_RDAC Switch" value="1"/g' \
+	  's/HPHR_RDAC Switch" value="0"/HPHR_RDAC Switch" value="1"/g' \
+	  's/"RX INT0 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT0 DEM MUX" value="CLSH_DSM_OUT"/g' \
+	  's/"RX INT1 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT1 DEM MUX" value="CLSH_DSM_OUT"/g' \
+	  's/"RX INT2 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT2 DEM MUX" value="CLSH_DSM_OUT"/g' \
+	  's/"RX INT3 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT3 DEM MUX" value="CLSH_DSM_OUT"/g' \
+	  's/"RX INT4 DEM MUX" value="NORMAL_DSM_OUT"/"RX INT4 DEM MUX" value="CLSH_DSM_OUT"/g' \
+	  '/EC Reference SampleRate/d' \
+	  '/EC Reference Bit Format/d' \
+	  's/Digital Volume" value="87"/Digital Volume" value="88"/g' \
+	  's/Digital Volume" value="86"/Digital Volume" value="88"/g' \
+	  's/Digital Volume" value="85"/Digital Volume" value="88"/g' \
+	  's/Digital Volume" value="84"/Digital Volume" value="88"/g' \
+	  's/Digital Volume" value="83"/Digital Volume" value="88"/g' \
+	  's/Digital Volume" value="82"/Digital Volume" value="88"/g' \
+	  's/Digital Volume" value="81"/Digital Volume" value="88"/g' \
+	  's/Digital Volume" value="80"/Digital Volume" value="88"/g' \
+	  '/HPHL Volume/d' \
+	  '/HPHR Volume/d'
 	ASB_xml -s $MIX '/mixer/ctl[@name="HPHL Volume"]' "20"
 	ASB_xml -s $MIX '/mixer/ctl[@name="HPHR Volume"]' "20"
 	ASB_xml -u $MIX '/mixer/ctl[@name="HPHL"]' "Switch"
@@ -4552,8 +4716,9 @@ AutoSystemBoost' $APIOCXM
 	ASB_xml -s $MIX '/mixer/ctl[@name="BDE Enable"]' "0"
 	ASB_xml -u $MIX '/mixer/ctl[@name="Amp DSP Enable"]' "1"
 	ASB_xml -s $MIX '/mixer/ctl[@name="Amp DSP Enable"]' "1"
-	sedi 's/RX_FIR Filter" value="ON"/RX_FIR Filter" value="OFF"/g' $MIX
-	sedi 's/VBAT Enable" value="1"/VBAT Enable" value="0"/g' $MIX
+	sedi_multi "$MIX" \
+	  's/RX_FIR Filter" value="ON"/RX_FIR Filter" value="OFF"/g' \
+	  's/VBAT Enable" value="1"/VBAT Enable" value="0"/g'
 	done
 
   for OACONF in ${ACONFS}; do
@@ -4859,7 +5024,7 @@ if [ "$_asb_audio_ref" != "1" ] || [ "${_asb_sibling:-0}" = "1" ]; then
          "$MODPATH/system/my_product" "$MODPATH/deferred_overlay" 2>/dev/null || true
   echo 0 > /data/adb/asb/vendor_boot_counter 2>/dev/null || true
   rm -f /data/adb/asb/vendor_overlay_blocked 2>/dev/null || true
-  ui_print "[*] /vendor overlay active after ONE reboot (OP15-style); /odm audio via fuse-guarded runtime binds"
+  ui_print "      + ${ASB_I_OVERLAY_ONE_REBOOT:-the /vendor overlay takes effect after one reboot; /odm audio goes through guarded runtime binds}"
 fi
 
 
