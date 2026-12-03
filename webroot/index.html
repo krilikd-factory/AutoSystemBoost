@@ -16720,16 +16720,15 @@ function btLiveAxis(m, a) {
   return { now: now, cand: cand && cand !== now ? cand : '', vd: vd, verdict: m['live_' + a + '_verdict'] || '', match: m['live_' + a + '_candidate_match'] || '' };
 }
 /* The card's own line: [headline, detail, tone]. */
-/* test41 field (03.12): the codec read 192 kHz while Android's A2DP output (what players show) was at
- * 48 kHz. With the Bluetooth hardware codec (offload) on, audio policy keeps the output at the DSP's
- * rate and the DSP raises it; only CPU encoding reopens the output at the codec rate. The helper
- * reads that output rate (final_a2dp_rate); it is shown here instead of "cannot read". */
+/* The helper reads the rate of Android's A2DP output (final_a2dp_rate). Field 03.12 (OnePlus 15,
+ * LHDC V5): that output stays at 48 kHz with the Bluetooth hardware codec on and off while the
+ * link carries 192 kHz ("48 -> Android -> 48 -> 192" in the player). A lower output rate is
+ * therefore a fact for the details, never a warning and never advice about the hardware codec. */
 function btFinalRate(m) {
   const out = /^\d{4,6}$/.test(String(m.live_final_a2dp_rate || '')) ? parseInt(m.live_final_a2dp_rate, 10) : 0;
   const nom = /^\d{4,6}$/.test(String(m.live_nominal_codec_rate || m.live_rate || '')) ? parseInt(m.live_nominal_codec_rate || m.live_rate, 10) : 0;
   if (!out || !nom) return null;
-  return { out: btRateName(String(out)), codec: btRateName(String(nom)), low: out < nom,
-    offloadOff: /^(off|0|false)$/.test(String((typeof _cfgVals === 'object' && _cfgVals && _cfgVals.bt_a2dp_offload) || '')) };
+  return { out: btRateName(String(out)), codec: btRateName(String(nom)), low: out < nom };
 }
 function btLiveLine(mo, a) {
   const unk = T('bt_vd_unknown', 'unknown');
@@ -16762,8 +16761,6 @@ function btLiveLine(mo, a) {
     return [T('bt_g_partial', 'Partly applied'), nowTxt + (x.cand ? ' · ' + T('bt_l_instead', 'instead of %s').replace('%s', x.cand) : ''), 'warn'];
   if (mo.grade === 'failed' && x.vd[2] === 'bad')
     return [T('bt_g_failed', 'Not kept'), nowTxt + (x.cand ? ' · ' + T('bt_l_asked', 'asked %s').replace('%s', x.cand) : ''), 'bad'];
-  const fr = a === 'r' && (x.verdict === 'applied' || x.verdict === 'already_active') ? btFinalRate(mo.m) : null;
-  if (fr && fr.low) return [T('bt_l_codec_only', '%s in the Bluetooth codec').replace('%s', now), T('bt_l_android_out', 'Android outputs %s').replace('%s', fr.out), 'warn'];
   if (x.verdict === 'applied') return [T('bt_l_applied', '%s applied').replace('%s', now), '', 'ok'];
   if (x.verdict === 'already_active') return [T('bt_l_active', '%s already active').replace('%s', now), '', 'ok'];
   if (x.verdict === 'not_requested') return [T('bt_l_system', 'Chosen by the system'), nowTxt, 'muted'];
@@ -16797,13 +16794,12 @@ function btLiveDetails(body, mo) {
     const rs = String(m.live_rearm_state || '');
     const fr = btFinalRate(m);
     let ftxt = fr && !fr.low ? T('bt_d_final_ok', 'Android outputs {out}, as the codec does').replace('{out}', fr.out)
-      : fr && fr.offloadOff ? T('bt_d_final_low', 'Android outputs {out} while the codec runs {codec}: the ROM\u2019s audio system did not open its output at {codec}').replace('{out}', fr.out).split('{codec}').join(fr.codec)
-      : fr ? T('bt_d_final_offload', 'Android outputs {out} while the codec runs {codec}: with the Bluetooth hardware codec on, the phone\u2019s DSP raises the rate. For {codec} in players: Bluetooth hardware codec \u2192 Off, then reboot').replace('{out}', fr.out).split('{codec}').join(fr.codec)
+      : fr ? T('bt_d_final_low', 'Android outputs {out}; the codec carries {codec} to the headset (the last arrow in the player)').replace('{out}', fr.out).replace('{codec}', fr.codec)
       : m.live_result_scope === 'final_a2dp_unverified'
       ? T('bt_d_final_act', 're-negotiated while music played; ASB cannot read the final stage - check the last arrow in the player')
       : T('bt_d_final_ne', 'not readable by ASB - check the last arrow in the player');
     if (/^failed/.test(rs) || rs === 'not_possible_96_not_exposed') ftxt += ' \u00b7 ' + T('bt_d_rearm_fail', 'activation during playback not done: %s').replace('%s', rs.replace(/[^a-z0-9_:]/g, '').replace(/_/g, ' '));
-    rows.push([T('bt_d_final', 'Final A2DP stage'), ftxt, /^failed/.test(rs) || !!(fr && fr.low)]);
+    rows.push([T('bt_d_final', 'Final A2DP stage'), ftxt, /^failed/.test(rs)]);
   }
   /* The pairs (quality + rate go to the stack as one config): what was asked, the best candidate,
    * what did not hold, what a fallback left untried. Machine values become names here. */
