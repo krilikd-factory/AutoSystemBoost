@@ -561,6 +561,25 @@ const { chromium } = require('playwright');
         return { hidden: pop.hidden, top: !!(top && (top === it || it.contains(top))), bg: cs.backgroundColor, img: cs.backgroundImage, z: cs.zIndex, op: cs.opacity };
       }, kind);
       if (r.hidden || !r.top) { console.log('FAIL ' + tag + ' ' + kind + ': the menu item is not the topmost element (z=' + r.z + ')'); bad++; }
+      if (kind === 'save') {
+        // 03.12 (owner): a sheet over the category cards - the actions row's column and width,
+        // just under the row, with a scrim over the cards that closes it on a tap.
+        const g = await p.evaluate(() => {
+          const pop = document.getElementById('cfgConfigsPop').getBoundingClientRect(), row = document.getElementById('cfgActionsRow').getBoundingClientRect();
+          const sc = document.getElementById('cfgConfigsScrim'), sr = sc.getBoundingClientRect();
+          const under = document.elementFromPoint(row.left + 6, Math.min(window.innerHeight - 4, pop.bottom + 30));
+          const vw = document.documentElement.clientWidth, want = Math.min(row.width, vw - 16, 560), wl = Math.min(Math.max(8, row.left), vw - want - 8);
+          return { dl: Math.abs(pop.left - wl), dw: Math.abs(pop.width - want), gap: pop.top - row.bottom, scrim: !sc.hidden && sr.top >= row.bottom - 1 && sr.bottom >= window.innerHeight - 1, under: under === sc,
+                   btnOpen: document.getElementById('cfgConfigsBtn').getAttribute('aria-expanded') === 'true', caret: getComputedStyle(document.querySelector('.cfg-configs-caret')).transform };
+        });
+        if (g.dl > 1 || g.dw > 1 || g.gap < 0 || g.gap > 12 || !g.scrim || !g.under || !g.btnOpen || g.caret === 'none') { console.log('FAIL ' + tag + ': not a sheet over the cards: ' + JSON.stringify(g)); bad++; }
+        await p.mouse.click(30, 740); await p.waitForTimeout(120);
+        const closed = await p.evaluate(() => document.getElementById('cfgConfigsPop').hidden && document.getElementById('cfgConfigsScrim').hidden && document.getElementById('cfgConfigsBtn').getAttribute('aria-expanded') === 'false');
+        if (!closed) { console.log('FAIL ' + tag + ': a tap on the scrim did not close the menu'); bad++; }
+        const did0 = await p.evaluate(() => did.length);
+        if (did0) { console.log('FAIL ' + tag + ': the scrim tap ran an action'); bad++; }
+        await p.click('#cfgConfigsBtn'); await p.waitForTimeout(350);
+      }
       const m = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(r.bg);
       const opaqueBase = (m && (m[4] === undefined || parseFloat(m[4]) >= 0.99)) || /#0b0e12|#fafcfb|rgb\(11, 14, 18\)|rgb\(250, 252, 251\)/.test(r.img);
       if (!opaqueBase || parseFloat(r.op) < 1) { console.log('FAIL ' + tag + ' ' + kind + ': the menu is see-through: opacity ' + r.op + ' ' + r.bg + ' | ' + r.img.slice(0, 120)); bad++; }
@@ -575,7 +594,7 @@ const { chromium } = require('playwright');
 })();
 JS
 node "$T/m.js" "$T/m.html" "${ASB_UI_SHOTS:-}" || fail 'menu layer, opacity or clicks'
-echo 'PASS webui configs menu: above the Settings page, opaque in solid/glass dark/light, real clicks on Save/Open/Reset reach their handlers (browser fixture, not ColorOS WebView)'
+echo 'PASS webui configs menu: a sheet in the actions row column over the cards with a closing scrim, above the Settings page, opaque in solid/glass dark/light, real clicks on Save/Open/Reset reach their handlers (browser fixture, not ColorOS WebView)'
 )
 
 # V66 test32: the REAL index.html in Chromium, served over HTTP so i18n/*.json load, with the
