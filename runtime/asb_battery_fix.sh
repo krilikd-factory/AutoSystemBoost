@@ -8,6 +8,7 @@ LASTLOG="$STATE_DIR/battery_fix.last"
 PROG="$STATE_DIR/battery_fix.compile"
 LOCK="$STATE_DIR/battery_fix.lock"
 STOPF="$STATE_DIR/battery_fix.stop"
+DONEF="$STATE_DIR/battery_fix.done"
 SYSDIR="${ASB_BFIX_SYSDIR:-/data/system}"
 BSTATS="batterystats.bin batterystats-checkin.bin batterystats-daily.xml"
 SELF="${ASB_BFIX_SELF:-$0}"
@@ -138,7 +139,8 @@ _prog_write() {
     printf 'cur=%s\n' "$7"
     printf 'started=%s\n' "$8"
     printf 'finished=%s\n' "$9"
-    printf 'pid=%s\n' "$$"
+    printf 'pid=%s\n' "${_bf_pid:-$$}"
+    printf 'base=%s\n' "${_bf_base:-0}"
     printf 'boot=%s\n' "$(_bootid)"
     printf 'err=%s\n' "${_bf_err:--}"
     printf 'cgroup=%s\n' "${_bf_cg:--}"
@@ -151,7 +153,7 @@ _bf_worker_cleanup() {
 }
 _bf_worker() {
   mkdir -p "$STATE_DIR" 2>/dev/null
-  mkdir "$LOCK" 2>/dev/null || exit 0
+  if [ "${ASB_BFIX_LOCK_HELD:-0}" = 1 ] && [ -d "$LOCK" ]; then :; else mkdir "$LOCK" 2>/dev/null || exit 0; fi
   _bf_cg=not_run
   if [ "${ASB_BFIX_NO_CGROUP_DETACH:-0}" != 1 ] && [ -f "$MODDIR/runtime/asb_cgroup.sh" ]; then
     . "$MODDIR/runtime/asb_cgroup.sh" && _bf_cg="$(asb_cgroup_detach $$ 2>/dev/null)"
@@ -161,19 +163,28 @@ _bf_worker() {
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  rm -f "$STOPF" 2>/dev/null
   _pk="$STATE_DIR/battery_fix.pkgs.$$"
-  _bf_packages > "$_pk" 2>/dev/null
-  _total="$(grep -c . "$_pk" 2>/dev/null)"
-  case "$_total" in ''|*[!0-9]*) _total=0 ;; esac
+  _d=0; _ok=0; _f=0; _bf_base=0
+  if [ "${ASB_BFIX_RESUME:-0}" = 1 ] && [ -f "$DONEF" ]; then
+    _d="${ASB_BFIX_PREV_DONE:-0}"; _ok="${ASB_BFIX_PREV_OK:-0}"; _f="${ASB_BFIX_PREV_FAIL:-0}"
+    case "$_d$_ok$_f" in *[!0-9]*) _d=0; _ok=0; _f=0 ;; esac
+    _bf_base="$_d"
+    _bf_packages | grep -vxFf "$DONEF" > "$_pk" 2>/dev/null
+  else
+    rm -f "$DONEF" 2>/dev/null
+    _bf_packages > "$_pk" 2>/dev/null
+  fi
+  _left="$(grep -c . "$_pk" 2>/dev/null)"
+  case "$_left" in ''|*[!0-9]*) _left=0 ;; esac
+  _total=$((_d + _left))
   _st="$(_now)"
   if [ "$_total" -eq 0 ]; then
-    rm -f "$_pk" 2>/dev/null
+    rm -f "$_pk" "$DONEF" 2>/dev/null
     _prog_write failed no_packages 0 0 0 0 - "$_st" "$(_now)"
     exit 0
   fi
-  _d=0; _ok=0; _f=0; _binder_streak=0; _state=done
-  _prog_write running compile "$_total" 0 0 0 - "$_st" -
+  _binder_streak=0; _state=done
+  _prog_write running compile "$_total" "$_d" "$_ok" "$_f" - "$_st" -
   while IFS= read -r _p; do
     [ -n "$_p" ] || continue
     if [ -f "$STOPF" ]; then _state=stopped; break; fi
@@ -184,6 +195,7 @@ _bf_worker() {
       _f=$((_f + 1)); _d=$((_d + 1))
       if [ "${_bf_binder:-0}" = 1 ]; then _binder_streak=$((_binder_streak + 1)); else _binder_streak=0; fi
     fi
+    printf '%s\n' "$_p" >> "$DONEF" 2>/dev/null
     if [ "${_bf_binder:-0}" = 1 ] && [ "$_binder_streak" -ge "${ASB_BFIX_BINDER_REFUSE_AFTER:-3}" ]; then
       if [ "$_ok" -eq 0 ]; then
         if _bf_schedule_bgjob; then _state=scheduled; else _state=refused; fi
@@ -195,6 +207,7 @@ _bf_worker() {
     if [ "$_ok" -eq 0 ] && [ "$_f" -ge "${ASB_BFIX_REFUSE_AFTER:-12}" ]; then _state=refused; break; fi
   done < "$_pk"
   rm -f "$_pk" "$STOPF" 2>/dev/null
+  [ "$_state" = stopped ] || rm -f "$DONEF" 2>/dev/null
   [ "$_state" = done ] && [ "$_ok" -eq 0 ] && [ "$_f" -gt 0 ] && _state=refused
   if [ "$_state" = done ] || [ "$_state" = partial ]; then
     _prog_write running finishing "$_total" "$_d" "$_ok" "$_f" - "$_st" -
@@ -210,6 +223,7 @@ _bf_compile_state() {
   if [ "$_s" = running ]; then
     _b="$(_kv boot "$PROG")"
     _pid="$(_kv pid "$PROG")"
+    [ "$_pid" = - ] && _pid=""
     if [ -n "$_b" ] && [ "$_b" != "$(_bootid)" ]; then echo interrupted; return; fi
     [ -d "$LOCK" ] || { echo interrupted; return; }
     if [ -n "$_pid" ] && ! kill -0 "$_pid" 2>/dev/null; then echo interrupted; return; fi
@@ -255,15 +269,39 @@ case "${1:-status}" in
     fi
     if [ "${ASB_BFIX_NO_DEXOPT:-0}" = 1 ]; then
       _c=skipped
-    elif [ "$(_bf_compile_state)" = running ]; then
-      _c=busy
     else
-      rm -f "$PROG" 2>/dev/null
-      _c=started
-      if [ "${ASB_BFIX_SYNC:-0}" = 1 ]; then
-        ( _bf_worker )
+      _cs="$(_bf_compile_state)"
+      if [ "$_cs" = running ]; then
+        _c=busy
       else
-        MODDIR="$MODDIR" sh "$SELF" worker </dev/null >/dev/null 2>&1 &
+        _c=started
+        export ASB_BFIX_RESUME=0 ASB_BFIX_PREV_DONE=0 ASB_BFIX_PREV_OK=0 ASB_BFIX_PREV_FAIL=0
+        _pt=0
+        if [ "${2:-}" = resume ] && [ -s "$DONEF" ] && { [ "$_cs" = interrupted ] || [ "$_cs" = stopped ]; }; then
+          ASB_BFIX_RESUME=1; _c=resumed
+          ASB_BFIX_PREV_DONE="$(_kv done "$PROG")"; ASB_BFIX_PREV_OK="$(_kv ok "$PROG")"; ASB_BFIX_PREV_FAIL="$(_kv fail "$PROG")"
+          _pt="$(_kv total "$PROG")"
+          case "$ASB_BFIX_PREV_DONE$ASB_BFIX_PREV_OK$ASB_BFIX_PREV_FAIL$_pt" in *[!0-9]*|'') ASB_BFIX_RESUME=0; _c=started ;; esac
+        fi
+        if [ "$ASB_BFIX_RESUME" != 1 ]; then
+          ASB_BFIX_PREV_DONE=0; ASB_BFIX_PREV_OK=0; ASB_BFIX_PREV_FAIL=0; _pt=0
+          rm -f "$DONEF" 2>/dev/null
+        fi
+        rmdir "$LOCK" 2>/dev/null
+        rm -f "$STOPF" 2>/dev/null
+        if mkdir "$LOCK" 2>/dev/null; then
+          _bf_pid=-; _bf_base="$ASB_BFIX_PREV_DONE"
+          _prog_write running listing "$_pt" "$ASB_BFIX_PREV_DONE" "$ASB_BFIX_PREV_OK" "$ASB_BFIX_PREV_FAIL" - "$(_now)" -
+          _bf_pid=""
+          export ASB_BFIX_LOCK_HELD=1
+          if [ "${ASB_BFIX_SYNC:-0}" = 1 ]; then
+            ( _bf_worker )
+          else
+            MODDIR="$MODDIR" sh "$SELF" worker </dev/null >/dev/null 2>&1 &
+          fi
+        else
+          _c=busy
+        fi
       fi
     fi
     echo "result=armed reset_on=reboot compile=$_c"
@@ -281,6 +319,13 @@ case "${1:-status}" in
     ;;
   boot)
     [ -f "$PENDING" ] || exit 0
+    _bps="$(_kv state "$PROG")"
+    if [ "$_bps" = interrupted ] || { [ "$_bps" = running ] && [ "$(_kv boot "$PROG")" != "$(_bootid)" ]; }; then
+      _t="$PROG.tmp.$$"
+      sed 's/^state=running$/state=interrupted/' "$PROG" > "$_t" 2>/dev/null && mv -f "$_t" "$PROG" 2>/dev/null
+      rm -f "$_t" 2>/dev/null
+      exit 0
+    fi
     _removed=""; _missing=""; _absent=""
     for _b in $BSTATS; do
       if [ ! -e "$SYSDIR/$_b" ]; then
@@ -318,15 +363,17 @@ case "${1:-status}" in
       _mt="$(_bf_mtime "$SYSDIR/batterystats.bin")"
       case "$_mt" in ''|*[!0-9]*) : ;; *) [ "$_mt" -ge "$_la" ] && _fresh=1 ;; esac
     fi
+    _res=0
+    case "$_cs" in interrupted|stopped) [ -s "$DONEF" ] && _res=1 ;; esac
     _ce="$(_kv err "$PROG" || true)"
     _ce="$(printf '%s' "${_ce:--}" | tr -cd 'A-Za-z0-9 _.:,()/\047-' | cut -c1-120)"
-    printf '%s charging=%s reset=%s compile=%s phase=%s total=%s done=%s ok=%s fail=%s cur=%s started=%s finished=%s now=%s last_reset=%s removed=%s missing=%s fresh=%s absent=%s\n' \
+    printf '%s charging=%s reset=%s compile=%s phase=%s total=%s done=%s ok=%s fail=%s cur=%s started=%s finished=%s now=%s last_reset=%s removed=%s missing=%s fresh=%s absent=%s resumable=%s base=%s\n' \
       "$_e" "$_plug" "$_p" "$_cs" \
       "$(_kv phase "$PROG" || true)" "$(_kv total "$PROG" || true)" "$(_kv done "$PROG" || true)" \
       "$(_kv ok "$PROG" || true)" "$(_kv fail "$PROG" || true)" "$(_kv cur "$PROG" || true)" \
       "$(_kv started "$PROG" || true)" "$(_kv finished "$PROG" || true)" "$(_now)" \
       "${_la:--}" "$(_kv removed "$LASTLOG" || true)" "$(_kv missing "$LASTLOG" || true)" "$_fresh" \
-      "$(_kv absent "$LASTLOG" || true)"
+      "$(_kv absent "$LASTLOG" || true)" "$_res" "$(_kv base "$PROG" || true)"
     case "$_ce" in ''|-) ;; *) printf 'err_text=%s\n' "$_ce" ;; esac
     ;;
   *)

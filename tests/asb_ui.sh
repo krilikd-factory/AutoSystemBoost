@@ -9040,7 +9040,9 @@ keys = {
  'inf_advice_finished':('{applied}','{failed}','{skipped}'),
  'inf_advice_result_applied':(), 'inf_advice_result_failed':(),
  'inf_advice_result_changed':(), 'inf_advice_result_pending':(),
- 'bfx_art_partial':('{ok}','{fail}','{left}'), 'bfx_art_binder':('{err}',)
+ 'bfx_art_partial':('{ok}','{fail}','{left}'), 'bfx_art_binder':('{err}',),
+ 'bfx_art_listing':(), 'bfx_reset_held':(), 'bfx_reset_after':(), 'bfx_chip_held':(), 'bfx_resume':(),
+ 'bfx_resume_confirm':(), 'bfx_resumed':(), 'bfx_reboot_busy':('{done}','{total}')
 }
 for p in sorted((Path(sys.argv[1]).parent/'i18n').glob('*.json')):
  d=json.loads(p.read_text(encoding='utf-8'))
@@ -9293,6 +9295,39 @@ async function paint(st) { scripted.status = st; await batteryFixPaint(); }
   adviceReset([recNight, recDoze], null); adviceFinalErrno = 1;
   await infAdviceApply(); await infAdviceApply();
   chk(!adviceWrites.length && _infAdviceResults.every(function (r) { return r.state === 'failed'; }), 'an unreadable pre-write config did not fail closed');
+
+  // test40 field report: a reboot during the recompile (120 of 975) reset the statistics. Right
+  // after the tap the card shows the run (listing), never a reboot button; a run cut short is
+  // continued, and the reset waits for it.
+  run = async function (cmd) {
+    cmds.push(cmd);
+    for (const k of ['status', 'run', 'cancel', 'stop']) if (new RegExp(' ' + k + '$').test(cmd)) return { errno: 0, stdout: scripted[k] };
+    return { errno: 0, stdout: '' };
+  };
+  await paint(B + 'reset=pending compile=running phase=listing total=0 done=0 ok=0 fail=0 cur=- started=1000 finished=-' + tail);
+  chk(reg.bfxRun.dataset.mode === 'stop' && step('bfxStepArt').text === 'Reading the list of apps…', 'the listing phase offered no stop or no progress: ' + step('bfxStepArt').text);
+  chk(step('bfxStepReset').text === 'Scheduled — reboot after the recompile has finished', 'the reset invited a reboot during the recompile: ' + step('bfxStepReset').text);
+  await paint('eligible=0 reason=not_charging level=100 charging=0 reset=pending compile=interrupted phase=compile total=975 done=120 ok=118 fail=2 cur=x started=1000 finished=-' + tail + ' resumable=1 base=0');
+  chk(reg.bfxChip.textContent === 'Recompile not finished' && /^Waits for the recompile/.test(step('bfxStepReset').text), 'a held reset is not explained: ' + step('bfxStepReset').text);
+  chk(step('bfxStepArt').text === 'Interrupted at 120 of 975', 'interrupted progress wrong: ' + step('bfxStepArt').text);
+  chk(reg.bfxRun.dataset.mode === 'resume' && reg.bfxRun.disabled && reg.bfxNote.textContent !== '', 'an interrupted run is not offered to continue on charge');
+  await paint(B + 'reset=pending compile=interrupted phase=compile total=975 done=120 ok=118 fail=2 cur=x started=1000 finished=-' + tail + ' resumable=1 base=0');
+  chk(reg.bfxRun.dataset.mode === 'resume' && !reg.bfxRun.disabled, 'continue not enabled at 100% on charge');
+  const rr = cmds.length;
+  await batteryFixRun(); await batteryFixRun();
+  chk(cmds.slice(rr).some(function (c) { return / run resume$/.test(c); }), 'continue did not ask the script to resume');
+  await paint(B + 'reset=pending compile=running phase=compile total=975 done=130 ok=128 fail=2 cur=y started=1000 finished=-' + ' now=1100 last_reset=- removed= missing= fresh=- resumable=0 base=120');
+  chk(/about 141 min left/.test(step('bfxStepArt').text), 'the time estimate counted apps from before the resume: ' + step('bfxStepArt').text);
+  await paint(B + 'reset=pending compile=stopped phase=stopped total=975 done=200 ok=198 fail=2 cur=- started=1000 finished=1500' + tail + ' resumable=1 base=0');
+  chk(reg.bfxRun.dataset.mode === 'reboot', 'an explicit stop with a scheduled reset lost its reboot button');
+  await paint(B + 'reset=none compile=stopped phase=stopped total=975 done=200 ok=198 fail=2 cur=- started=1000 finished=1500' + tail + ' resumable=1 base=0');
+  chk(reg.bfxRun.dataset.mode === 'resume', 'a stopped run is not offered to continue');
+  // The general reboot warns once while the recompile runs; a second tap within 6 s reboots.
+  scripted.status = B + 'reset=pending compile=running phase=compile total=975 done=300 ok=300 fail=0 cur=z started=1000 finished=-' + tail;
+  chk(await bfxRebootHold() === true && toasts[toasts.length - 1].t === 'warn' && /300 of 975/.test(toasts[toasts.length - 1].m), 'a reboot during the recompile was not warned about');
+  chk(await bfxRebootHold() === false, 'the second reboot tap was blocked');
+  scripted.status = B + idle + tail;
+  chk(await bfxRebootHold() === false, 'a reboot was held without a running recompile');
 
   onScreen = false;
   timers.forEach(function (t) { t.live = false; });
@@ -11688,6 +11723,7 @@ global.window={innerWidth:360,innerHeight:800,_asbUiScale:.8,addEventListener:()
 global._el=id=>els[id]||null; global.T=(k,d)=>d; global.uiSound=()=>{}; global.toast=()=>{};
 global.shQuote=s=>"'"+s+"'"; global.ASB_QUICK_RESTART='/mod/runtime/asb_quick_restart.sh';
 const commands=[]; global.run=async c=>{commands.push(c);return{errno:0,stdout:'',stderr:''}};
+let holds=0; global.bfxRebootHold=async()=>{holds++;return false};
 const source=[
  'var _cfgRebootMenuDismissArmed=false; let _cfgRebootArmed=0; let _cfgSoftArmed=0;',
  ...['cfgReboot','cfgSoftReboot','cfgRestartSysUI','cfgRebootMenuItems','cfgRebootMenuPaint','cfgRebootMenuClose','cfgRebootMenuInit','cfgToggleRebootMenu','cfgRebootMenuKey','cfgRebootMenuAction'].map(grab)
@@ -11701,6 +11737,7 @@ eval(source+`\n(async()=>{
  if(commands.some(c=>c.includes('svc power reboot'))||pop.hidden||!pop.children[0].classList.contains('armed'))throw Error('full reboot first tap was not armed');
  await cfgRebootMenuAction(ev(),'hard');
  if(!commands.some(c=>c.includes('svc power reboot'))||!pop.hidden)throw Error('confirmed full reboot failed');
+ if(holds!==1)throw Error('the confirmed full reboot did not ask Battery Fix first: '+holds);
  cfgToggleRebootMenu(ev()); await cfgRebootMenuAction(ev(),'soft');
  if(commands.filter(c=>c.includes('asb_quick_restart.sh')).length!==1||pop.hidden||!pop.children[1].classList.contains('armed'))throw Error('quick restart first tap was not armed');
  await cfgRebootMenuAction(ev(),'soft');
