@@ -8,7 +8,6 @@
 <p align="center">
   <img src="docs/assets/readme-banner.svg" alt="AutoSystemBoost — one system with KRILIKD Kernel and KriZygisk" width="100%" align="top"><br><a href="https://github.com/krilikd-factory/KRILIKD-kernel"><img src="docs/assets/readme-link-1.svg" alt="KRILIKD Kernel" width="33.33%" align="top"></a><a href="https://github.com/krilikd-factory/KriZygisk"><img src="docs/assets/readme-link-2.svg" alt="KriZygisk" width="33.33%" align="top"></a><a href="https://github.com/krilikd-factory/AutoSystemBoost"><img src="docs/assets/readme-link-3.svg" alt="AutoSystemBoost" width="33.33%" align="top"></a>
 </p>
-<p align="center"><sub>▲ Tap a card to open that project</sub></p>
 
 <p align="center">Adaptive performance, thermal awareness, battery tools, a built-in DSP, camera tuning and honest diagnostics for rooted OnePlus devices.</p>
 
