@@ -5003,5 +5003,13 @@
   "cfg_restore_title": "Ayarlarımı geri yükle",
   "cfg_restore_copy": "Son güncelleme veya sıfırlamadan önce kaydedilen kategori ayarlarını geri getirir.",
   "cfg_restore_done": "Ayarlar geri yüklendi: %s",
-  "cfg_restore_none": "Geri yüklenecek kayıtlı ayar yok"
+  "cfg_restore_none": "Geri yüklenecek kayıtlı ayar yok",
+  "bfx_art_listing": "Uygulama listesi okunuyor…",
+  "bfx_reset_held": "Yeniden derlemeyi bekliyor: bittikten sonraki ilk yeniden başlatmada uygulanır",
+  "bfx_reset_after": "Planlandı — yeniden derleme bittikten sonra yeniden başlatın",
+  "bfx_chip_held": "Yeniden derleme bitmedi",
+  "bfx_resume": "Yeniden derlemeye devam et",
+  "bfx_resume_confirm": "Yeniden derlemeye devam etmek için tekrar dokunun",
+  "bfx_resumed": "Bitmiş uygulamalardan sonra devam ediliyor; istatistik sıfırlama sonu bekliyor",
+  "bfx_reboot_busy": "Battery Fix uygulamaları yeniden derliyor ({done} / {total}). Şimdi yeniden başlatmak bunu keser; daha sonra devam edilebilir. Yine de yeniden başlatmak için tekrar dokunun."
 }

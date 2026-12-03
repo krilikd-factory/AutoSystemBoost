@@ -12656,15 +12656,23 @@ function bfxPaintFrom(f) {
   const total = bfxNum(f.total), done = bfxNum(f.done), ok = bfxNum(f.ok), fail = bfxNum(f.fail);
   const started = bfxNum(f.started), finished = bfxNum(f.finished), tnow = bfxNum(f.now);
   const running = cs === 'running';
+  /* test40: a reboot cut the recompile short and the reset ran anyway. A reset now waits for
+   * the recompile (held), and a run cut short continues after the apps it already did. */
+  const resumable = f.resumable === '1' && (cs === 'interrupted' || cs === 'stopped');
+  const held = f.reset === 'pending' && cs === 'interrupted';
   let artText = T('bfx_art_idle', 'Not run yet'), artState = 'off', ratio = -1, nowText = '';
-  if (running && f.phase === 'finishing') {
+  if (running && f.phase === 'listing') {
+    artState = 'run'; ratio = total ? done / total : 0;
+    artText = T('bfx_art_listing', 'Reading the list of apps…');
+  } else if (running && f.phase === 'finishing') {
     artState = 'run'; ratio = 1;
     artText = T('bfx_art_finishing', 'Final background optimisation…');
   } else if (running) {
     artState = 'run'; ratio = total ? done / total : 0;
     artText = bfxT('bfx_art_run', '{done} of {total} · failed: {fail}', { done: done, total: total, fail: fail });
-    if (done >= 3 && tnow > started) {
-      const left = Math.max(1, Math.ceil(((tnow - started) / done) * (total - done) / 60));
+    const sinceStart = done - Math.min(done, bfxNum(f.base));
+    if (sinceStart >= 3 && tnow > started) {
+      const left = Math.max(1, Math.ceil(((tnow - started) / sinceStart) * (total - done) / 60));
       artText += ' · ' + bfxT('bfx_art_eta', 'about {min} min left', { min: left });
     }
     if (f.cur && f.cur !== '-') nowText = bfxT('bfx_art_now', 'Now: {pkg}', { pkg: f.cur });
@@ -12700,7 +12708,9 @@ function bfxPaintFrom(f) {
   const pending = f.reset === 'pending';
   const lastReset = f.last_reset && f.last_reset !== '-' ? f.last_reset : '';
   const removed = bfxList(f.removed), absent = bfxList(f.absent), missing = bfxList(f.missing);
-  if (pending) bfxSetStep('bfxStepReset', 'wait', T('bfx_reset_pending', 'Scheduled — applied at the next reboot'));
+  if (held) bfxSetStep('bfxStepReset', 'wait', T('bfx_reset_held', 'Waits for the recompile: applied at the first reboot after it has finished'));
+  else if (pending && running) bfxSetStep('bfxStepReset', 'wait', T('bfx_reset_after', 'Scheduled — reboot after the recompile has finished'));
+  else if (pending) bfxSetStep('bfxStepReset', 'wait', T('bfx_reset_pending', 'Scheduled — applied at the next reboot'));
   else if (lastReset) {
     const fresh = f.fresh === '1' ? T('bfx_reset_fresh', 'Android has started a new record') : T('bfx_reset_wait', 'Android will write the new record by itself shortly');
     const when = /^[0-9]+$/.test(lastReset) ? bfxWhen(lastReset) : T('bfx_reset_when_boot', 'at the last reboot');
@@ -12711,19 +12721,25 @@ function bfxPaintFrom(f) {
   } else bfxSetStep('bfxStepReset', 'off', T('bfx_reset_none', 'Not scheduled'));
   let chipState = 'off', chipText = T('bfx_chip_off', 'Unavailable');
   if (running) { chipState = 'run'; chipText = T('bfx_chip_run', 'Running'); }
+  else if (held) { chipState = 'wait'; chipText = T('bfx_chip_held', 'Recompile not finished'); }
   else if (pending) { chipState = 'wait'; chipText = T('bfx_chip_reboot', 'Reboot needed'); }
   else if (lastReset && cs === 'done') { chipState = 'ok'; chipText = T('bfx_chip_done', 'Done'); }
   else if (eligible) { chipState = 'ready'; chipText = T('bfx_chip_ready', 'Ready'); }
   if (chip) { chip.className = 'bfx-chip is-' + chipState; chip.textContent = chipText; }
   if (cancelBtn) cancelBtn.hidden = !pending;
+  let needCharge = false;
   if (running) {
     runBtn.textContent = T('bfx_stop', 'Stop recompiling'); runBtn.dataset.mode = 'stop'; runBtn.disabled = false;
+  } else if (resumable && (held || !pending)) {
+    runBtn.textContent = T('bfx_resume', 'Continue recompiling'); runBtn.dataset.mode = 'resume'; runBtn.disabled = !eligible;
+    needCharge = !eligible;
   } else if (pending) {
     runBtn.textContent = T('bfx_reboot_finish', 'Reboot to finish'); runBtn.dataset.mode = 'reboot'; runBtn.disabled = false;
   } else {
     runBtn.textContent = T('bfx_run', 'Run Battery Fix'); runBtn.dataset.mode = 'run'; runBtn.disabled = !eligible;
+    needCharge = !eligible;
   }
-  if (note) note.textContent = (!running && !pending && !eligible) ? T('bfx_need', 'Available only at 100% on charge') : '';
+  if (note) note.textContent = needCharge ? T('bfx_need', 'Available only at 100% on charge') : '';
   return running ? 'running' : (pending ? 'pending' : 'idle');
 }
 async function batteryFixPaint() {
@@ -12753,17 +12769,30 @@ async function batteryFixRun() {
   const t = Date.now();
   if (t - _bfxArmed > 4000) {
     _bfxArmed = t; uiSound('capture');
-    toast(T('bfx_confirm', 'Tap again to run Battery Fix'), 'perf');
+    toast(mode === 'resume' ? T('bfx_resume_confirm', 'Tap again to continue recompiling') : T('bfx_confirm', 'Tap again to run Battery Fix'), 'perf');
     return;
   }
   _bfxArmed = 0;
   uiSound('success');
   let out = '';
-  try { const r = await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' run'); out = String((r && (r.stdout != null ? r.stdout : r)) || ''); } catch (e) {}
+  try { const r = await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + (mode === 'resume' ? ' run resume' : ' run')); out = String((r && (r.stdout != null ? r.stdout : r)) || ''); } catch (e) {}
   if (/compile=busy/.test(out)) toast(T('bfx_busy', 'Recompiling is already running'), 'perf');
+  else if (/compile=resumed/.test(out)) toast(T('bfx_resumed', 'Continuing after the apps already done; the statistics reset waits for the end'), 'ok');
   else if (/result=armed/.test(out)) toast(T('bfx_started', 'Started: apps are being recompiled; the statistics reset follows the reboot'), 'ok');
   else toast(T('bfx_refused', 'Not available right now — needs 100% on charge'), 'error');
   batteryFixPaint();
+}
+/* A reboot while Battery Fix recompiles cuts it short. The first reboot tap in that state
+ * only warns (with the progress); a tap within 6 s after the warning reboots. */
+let _bfxRebootWarned = 0;
+async function bfxRebootHold() {
+  if (Date.now() - _bfxRebootWarned < 6000) { _bfxRebootWarned = 0; return false; }
+  let f = {};
+  try { const r = await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' status'); f = bfxParse(String((r && r.stdout) || '')); } catch (e) { return false; }
+  if (f.compile !== 'running') return false;
+  _bfxRebootWarned = Date.now(); uiSound('capture');
+  toast(bfxT('bfx_reboot_busy', 'Battery Fix is recompiling apps ({done} of {total}). A reboot now interrupts it; it can be continued later. Tap again to reboot anyway.', { done: bfxNum(f.done), total: bfxNum(f.total) }), 'warn');
+  return true;
 }
 async function batteryFixCancel() {
   try { await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' cancel'); } catch (e) {}
@@ -18327,6 +18356,7 @@ async function cfgReboot() {
     return;
   }
   _cfgRebootArmed = 0;
+  if (await bfxRebootHold()) return;
   uiSound('success');
   toast(T('t_rebooting', 'Rebooting\u2026'), 'perf');
   await run('svc power reboot 2>/dev/null || reboot');
@@ -18464,6 +18494,7 @@ async function asbUpdAction() {
     else { toast(T('upd_toast_soft_fail', 'Quick restart is not available - reboot instead'), 'warn'); asbUpdRefresh(); }
     return;
   }
+  if (await bfxRebootHold()) return;
   toast(T('t_rebooting', 'Rebooting\u2026'), 'perf');
   await run('svc power reboot 2>/dev/null || reboot');
 }
