@@ -651,6 +651,96 @@ exports.brokenWords = function (el) {
 JS
 }
 
+t_webui_logs_sheet_runtime() (
+# 03.12 (owner: "make the Logs dropdown like the Configs window"). The REAL page in Chromium:
+# the Logs menu opened from the header pill of the Profiles, Monitor and Settings pages is a
+# sheet in the pill's own column just under it (also under the body zoom of a narrow screen),
+# with a scrim from the pill down that closes it on a tap and runs nothing; it is the topmost
+# element at every item, opaque in solid and glass, dark and light; a real click reaches the
+# item's handler (Send arms, the menu stays). No manual-attach item. Host Chromium, not ColorOS
+# WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui logs sheet: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui logs sheet: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/ls.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3], SHOTS = process.argv[4] || '';
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const PAGES = { home: ['.page:not(.live-page) #logsBtn', null], live: ['#livePage .island-btn[aria-haspopup="menu"]', 'openLivePage'], config: ['#configPage .island-btn[aria-haspopup="menu"]', 'openConfigPage'] };
+async function geo(p, sel) {
+  return p.evaluate(s => {
+    const btn = document.querySelector(s), row = btn.closest('.status-row').getBoundingClientRect();
+    const m = document.getElementById('logMenu'), pop = m.getBoundingClientRect(), sc = document.getElementById('logMenuScrim'), sr = sc.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth, want = Math.min(Math.max(row.width, 240), vw - 16, 560), wl = Math.min(Math.max(8, row.left), vw - want - 8);
+    const cs = getComputedStyle(m), items = [...m.querySelectorAll('.log-menu-item')];
+    const tops = items.map(it => { const b = it.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!(t && (t === it || it.contains(t))); });
+    const under = document.elementFromPoint(Math.min(vw - 4, row.left + 6), Math.min(window.innerHeight - 4, pop.bottom + 24));
+    const ico = m.querySelector('.log-menu-ico').getBoundingClientRect(), zoom = parseFloat(getComputedStyle(document.body).zoom) || 1;
+    return { hidden: m.hidden, dl: Math.abs(pop.left - wl), dw: Math.abs(pop.width - want), gap: pop.top - row.bottom, inside: pop.left >= 0 && pop.right <= vw + 0.5 && pop.bottom <= window.innerHeight + 0.5,
+             scrim: !sc.hidden && sr.top >= row.bottom - 1.5 && sr.bottom >= window.innerHeight - 1 && sr.left <= 0.5 && sr.right >= vw - 0.5, under: under === sc,
+             tops, n: items.length, bg: cs.backgroundColor, img: cs.backgroundImage, op: cs.opacity, z: cs.zIndex, zc: getComputedStyle(sc).zIndex, radius: parseFloat(cs.borderTopLeftRadius),
+             ico: Math.round(ico.width / zoom), exp: btn.getAttribute('aria-expanded'), zoom, sw: m.scrollWidth - m.clientWidth,
+             manual: !!document.getElementById('logMenuSendManual') };
+  }, sel);
+}
+(async () => {
+  for (const [theme, glass, width, page] of [['dark', 0, 360, 'home'], ['light', 0, 360, 'home'], ['dark', 1, 360, 'home'], ['light', 1, 360, 'home'],
+                                             ['dark', 0, 412, 'live'], ['dark', 1, 412, 'config'], ['light', 0, 320, 'config'], ['dark', 0, 480, 'home']]) {
+    const s = await rp.open(WEB, { lang: 'en', width, height: 800 }); const p = s.p;
+    const tag = page + ' ' + width + ' ' + theme + '/' + (glass ? 'glass' : 'solid');
+    await p.evaluate(([t, g]) => { const d = document.documentElement; if (t === 'light') d.setAttribute('data-asb-theme', 'light'); else d.removeAttribute('data-asb-theme');
+      if (g) d.setAttribute('data-asb-glass', '1'); else d.removeAttribute('data-asb-glass'); }, [theme, glass]);
+    const [sel, opener] = PAGES[page];
+    if (opener) { await p.evaluate(fn => window[fn](), opener); await p.waitForTimeout(700); }
+    await p.click(sel); await p.waitForTimeout(380);
+    const g = await geo(p, sel);
+    chk(!g.hidden && g.exp === 'true', tag + ': the menu did not open');
+    chk(g.dl <= 1.5 && g.dw <= 1.5 && g.gap >= 0 && g.gap <= 12 && g.inside, tag + ': not a sheet in the pill column: ' + JSON.stringify({ dl: g.dl, dw: g.dw, gap: g.gap, inside: g.inside, zoom: g.zoom }));
+    chk(g.scrim && g.under && +g.z > +g.zc && +g.zc > 1000, tag + ': no scrim over the page under the sheet: ' + JSON.stringify({ scrim: g.scrim, under: g.under, z: g.z, zc: g.zc }));
+    chk(g.n === 4 && g.tops.every(Boolean) && !g.manual, tag + ': items ' + g.n + ' topmost ' + JSON.stringify(g.tops) + ' manual ' + g.manual);
+    chk(g.radius === 18 && g.ico === 38 && g.sw <= 0, tag + ': not the Configs sheet metrics: radius ' + g.radius + ' icon ' + g.ico + ' overflow ' + g.sw);
+    const m = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(g.bg);
+    const opaque = (m && (m[4] === undefined || parseFloat(m[4]) >= 0.99)) || /rgb\(11, 14, 18\)|rgb\(250, 252, 251\)|#0b0e12|#fafcfb/.test(g.img);
+    chk(opaque && parseFloat(g.op) >= 1, tag + ': the sheet is see-through: ' + g.op + ' ' + g.bg + ' | ' + g.img.slice(0, 120));
+    if (SHOTS) await p.screenshot({ path: SHOTS + '/logs_' + tag.replace(/[ /]/g, '_') + '.png' });
+    // A real click on Send arms it (two taps), the sheet stays open and nothing is run yet.
+    try { await p.click('#logMenuSend', { timeout: 2000 }); } catch (e) { chk(false, tag + ': a real click cannot reach Send: ' + String(e.message).split('\n')[0]); }
+    await p.waitForTimeout(80);
+    const armed = await p.evaluate(() => ({ open: !document.getElementById('logMenu').hidden, label: document.getElementById('logMenuSendLabel').textContent, bundle: __cmds.filter(c => /asb_debug_support\.sh bundle/.test(c)).length }));
+    chk(armed.open && /again/i.test(armed.label) && armed.bundle === 0, tag + ': the first tap on Send: ' + JSON.stringify(armed));
+    // A tap on the scrim closes the sheet and runs no action.
+    const cmds0 = await p.evaluate(() => __cmds.length);
+    await p.mouse.click(30, 770); await p.waitForTimeout(140);
+    const closed = await p.evaluate(sl => ({ menu: document.getElementById('logMenu').hidden, scrim: document.getElementById('logMenuScrim').hidden, exp: document.querySelector(sl).getAttribute('aria-expanded'),
+      ran: __cmds.filter(c => /asb_debug_support\.sh (bundle|diag|full-day)/.test(c)).length }), sel);
+    chk(closed.menu && closed.scrim && closed.exp === 'false' && closed.ran === 0 && (await p.evaluate(() => __cmds.length)) === cmds0, tag + ': the scrim tap: ' + JSON.stringify(closed));
+    // Open again: the button toggles it; Escape closes it.
+    await p.click(sel); await p.waitForTimeout(260); await p.click(sel, { force: true }); await p.waitForTimeout(80);
+    chk(await p.evaluate(() => document.getElementById('logMenu').hidden && document.getElementById('logMenuScrim').hidden), tag + ': the button did not toggle the sheet shut');
+    await p.click(sel); await p.waitForTimeout(260); await p.keyboard.press('Escape'); await p.waitForTimeout(60);
+    chk(await p.evaluate(() => document.getElementById('logMenu').hidden && document.getElementById('logMenuScrim').hidden), tag + ': Escape did not close the sheet');
+    // Recording and stopping mark the icon with a corner badge: every icon stays in one column.
+    await p.click(sel); await p.waitForTimeout(300);
+    for (const st of ['rec', 'stop']) {
+      const col = await p.evaluate(k => { _asbLogRunning = true; _asbLogStopping = k === 'stop'; asbLogMenuPaint();
+        const it = document.getElementById('logMenuSession'), xs = [...document.querySelectorAll('#logMenu .log-menu-ico')].map(e => Math.round(e.getBoundingClientRect().left * 2) / 2);
+        return { cls: it.className, xs, badge: getComputedStyle(it.querySelector('.log-menu-ico'), '::after').content, lead: getComputedStyle(it, '::before').content }; }, st);
+      chk(new RegExp(st === 'rec' ? 'is-recording' : 'is-stopping').test(col.cls) && new Set(col.xs).size === 1 && col.badge !== 'none' && col.lead === 'none', tag + ' ' + st + ': the state mark moved the icon out of its column: ' + JSON.stringify(col));
+    }
+    await p.evaluate(() => { _asbLogRunning = false; _asbLogStopping = false; asbLogMenuPaint(); asbCloseLogMenu(); });
+    chk(s.errs.length === 0, tag + ': page errors: ' + s.errs.join(' | ').slice(0, 300));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})();
+JS
+node "$T/ls.js" "$T/rp.js" "$WEB" "${ASB_UI_SHOTS:-}" || fail 'sheet geometry, scrim, opacity or clicks'
+echo 'PASS webui logs sheet: the Logs menu is a sheet in the header pill column on Profiles/Monitor/Settings (under body zoom too) with a closing scrim, topmost and opaque in solid/glass dark/light, Send arms on a real click, the recording/stopping badge keeps the icon column, no manual-attach item (host Chromium, not ColorOS WebView)'
+)
+
 t_webui_bt_live_panel_runtime() (
 # V66 test32 (owner screenshot: the LDAC/LHDC status of both cards squeezed into three ~32 px
 # tiles next to the select, words torn apart, "?" and two identical heavy panels). The REAL
@@ -18692,18 +18782,21 @@ const fs = require('fs'), source = fs.readFileSync(process.argv[2], 'utf8');
 const start = source.indexOf('function asbLogMenuPick(action) {');
 const end = source.indexOf('/* Any tap outside closes it', start);
 if (start < 0 || end < 0) throw Error('menu function missing');
-let _asbLogStopping = false, _asbLogRunning = false, _asbSendArmed = 0, _asbSendMode = '';
+let _asbLogStopping = false, _asbLogRunning = false, _asbSendArmed = 0;
 const sent = [];
 const document = {getElementById: () => ({removeAttribute() {}, textContent:''})};
 const T = (key, fallback) => fallback, uiSound = () => {}, setTimeout = () => {};
-const asbCloseLogMenu = () => {}, asbSendLogs = manual => sent.push(manual);
+const asbCloseLogMenu = () => {}, asbSendLogs = (...a) => sent.push(a.length);
 eval(source.slice(start, end));
-asbLogMenuPick('send'); asbLogMenuPick('send');
+asbLogMenuPick('send');
+if (sent.length !== 0) throw Error('one tap sent the logs');
+asbLogMenuPick('send');
+if (String(sent) !== '0') throw Error('the second tap did not send: ' + sent);
 asbLogMenuPick('send-manual'); asbLogMenuPick('send-manual');
-if (String(sent) !== 'false,true') throw Error('wrong share mode: ' + sent);
-asbLogMenuPick('send'); asbLogMenuPick('send-manual');
-if (sent.length !== 2) throw Error('changing modes bypassed confirmation');
-console.log('PASS direct and manual log sharing choices');
+if (sent.length !== 1) throw Error('the removed manual mode still sends');
+if (/send-manual|logMenuSendManual|bundle-open/.test(source)) throw Error('manual attach left in the page');
+if (!/sh\.opened === 'share'\) toast\(T\('dbg_send_shared'/.test(source)) throw Error('the toast does not follow the share result');
+console.log('PASS log sharing: two taps, no manual mode, the toast follows the share result');
 JS
 )
 
