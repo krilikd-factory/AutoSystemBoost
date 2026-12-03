@@ -931,7 +931,11 @@ public final class BtCodec {
     static boolean maybeRearm(boolean exit, Object dev, Object cfg, Profile p, long sel) {
         if (exit || !playbackActive || activatedInPlayback || rearmCount >= rearmAllowed || p.r != 0x20) return false;
         if (callActive) return false;                                   /* the call's own audio, not music */
-        if (!(wantRate == 0x20 || (wantRate == R_MAX && prof == 0))) return false;
+        /* test40 field: Maximum where the headset keeps ABR, not High 900, at 192 kHz (profile 2/6,
+         * applied_lower). The rate is the requested 192 kHz all the same, and the player's chain
+         * stayed at 48 kHz because this rearm was kept for the top pair only. Any kept pair at
+         * 192 kHz under "192" or "max" rearms; p.r == 0x20 is checked above. */
+        if (!(wantRate == 0x20 || wantRate == R_MAX)) return false;
         if ("conflict".equals(terminal)) return false;
         if (writes + 2 > MAX_WRITES) { rearmState = "skipped_write_budget"; return false; }
         if (sel < 0 || (sel & 0x8) == 0) { rearmState = "not_possible_96_not_exposed"; return false; }
