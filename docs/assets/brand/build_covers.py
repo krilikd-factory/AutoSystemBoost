@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Animated README covers for the three KRILIKD Factory projects.
+
+usage: python3 build_covers.py ASB_ROOT KRIZYGISK_ROOT KERNEL_ROOT   (run from this directory)
+
+Each cover is the project's own banner (docs/assets/banner.png; KriZygisk: docs/assets/banner-github.png,
+the centred GitHub layout, not the module card cover banner.png) with
+light that moves over it, and under it one shared strip, "one system": KRILIKD Kernel ->
+(exec gate) -> KriZygisk -> (Zygisk) -> AutoSystemBoost -> (wakeup blocker, Re-Kernel, SDP 900)
+-> back to the kernel, with signals running along the links and the project of that README lit.
+Writes docs/assets/cover.svg in each repository.
+
+GitHub shows README SVGs through <img>: no scripts and no other files, so the banner and the
+icons are embedded as data URIs; motion is CSS keyframes and SMIL, both of which work there.
+The light follows the banner's own bright pixels (a luminance mask of the picture), so it runs
+along the letters, the DNA, the circuit traces and the beam without hand-drawn shapes.
+"""
+import base64
+import io
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+W, H_BANNER, H = 1672, 941, 1225
+FONT = "'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+HERE = Path(__file__).resolve().parent
+
+
+def jpeg_uri(path, size, quality=80, bg=(4, 20, 15)):
+    im = Image.open(path).convert("RGBA").resize(size, Image.LANCZOS)
+    flat = Image.new("RGB", im.size, bg)
+    flat.paste(im, mask=im.split()[3])
+    buf = io.BytesIO()
+    flat.save(buf, "JPEG", quality=quality, optimize=True, progressive=True, subsampling=0)
+    return f"data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode()}"
+
+
+ICONS = {k: jpeg_uri(HERE / f"icon_{k}.png", (160, 160), 86) for k in ("kernel", "krizygisk", "asb")}
+
+NODES = (  # key, centre x, name, line under the name
+    ("kernel", 286, "KRILIKD Kernel", "GKI · KernelSU-Next · SUSFS"),
+    ("krizygisk", 836, "KriZygisk", "Zygisk API v5 + ZN API v4"),
+    ("asb", 1386, "AutoSystemBoost", "Smart mode · DSP · thermal"),
+)
+CARD_W, CARD_H, CARD_Y = 440, 124, 996
+LINK_Y = CARD_Y + CARD_H / 2
+RET_Y = 1180
+
+
+def defs(banner_uri):
+    return f"""
+  <defs>
+    <clipPath id="frame"><rect width="{W}" height="{H}" rx="28"/></clipPath>
+    <image id="art" href="{banner_uri}" width="{W}" height="{H_BANNER}" preserveAspectRatio="xMidYMid slice"/>
+    <!-- bright parts of the banner (letters, strands, traces, glass) become the mask for the light -->
+    <filter id="bright" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values=".75 1.5 .25 0 -.62  .75 1.5 .25 0 -.62  .75 1.5 .25 0 -.62  0 0 0 1 0"/>
+    </filter>
+    <mask id="hi" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H_BANNER}">
+      <use href="#art" filter="url(#bright)"/>
+    </mask>
+    <linearGradient id="band" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#f0fff9" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bandv" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a7f3d0" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#d1fae5" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#a7f3d0" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="dot"><stop offset="0" stop-color="#f0fff9"/><stop offset=".35" stop-color="#6ee7b7"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#03120d"/><stop offset="1" stop-color="#020a08"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e2f26"/><stop offset="1" stop-color="#071a15"/>
+    </linearGradient>
+    <linearGradient id="seam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#34d399" stop-opacity="0"/><stop offset=".5" stop-color="#34d399" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="blur"><feGaussianBlur stdDeviation="14"/></filter>
+    <clipPath id="icon"><rect width="92" height="92" rx="22"/></clipPath>
+  </defs>"""
+
+
+STYLE = f"""
+  <style>
+    .t {{ font-family: {FONT}; fill: #ecfdf5; }}
+    .name {{ font-size: 30px; font-weight: 800; }}
+    .sub {{ font-size: 19px; fill: #9fd8c2; }}
+    .lbl {{ font-size: 19px; font-weight: 700; fill: #6ee7b7; letter-spacing: .3px; }}
+    .cap {{ font-size: 16px; font-weight: 700; fill: #6ee7b7; letter-spacing: 3px; }}
+    .flow {{ stroke-dasharray: 8 10; animation: flow 1.4s linear infinite; }}
+    @keyframes flow {{ to {{ stroke-dashoffset: -36; }} }}
+    .sweep {{ animation: sweep 6s cubic-bezier(.45,0,.25,1) infinite; }}
+    @keyframes sweep {{ 0% {{ transform: translateX(-900px); }} 55%, 100% {{ transform: translateX(1900px); }} }}
+    .stream {{ animation: stream 5s linear infinite; }}
+    @keyframes stream {{ from {{ transform: translateX(-500px); }} to {{ transform: translateX(2100px); }} }}
+    .pulse {{ animation: pulse 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }}
+    @keyframes pulse {{ 0%, 100% {{ opacity: .25; transform: scale(1); }} 50% {{ opacity: .9; transform: scale(1.04); }} }}
+    .blink {{ animation: blink 2.5s ease-in-out infinite; }}
+    @keyframes blink {{ 0%, 100% {{ opacity: 0; }} 40% {{ opacity: .85; }} 70% {{ opacity: .1; }} }}
+    .rise {{ animation: rise 7s linear infinite; }}
+    @keyframes rise {{ from {{ transform: translateY(0); opacity: 0; }} 15% {{ opacity: .9; }} to {{ transform: translateY(-420px); opacity: 0; }} }}
+    .ring {{ animation: ring 3.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }}
+    @keyframes ring {{ from {{ transform: scale(.55); opacity: .9; }} to {{ transform: scale(1.35); opacity: 0; }} }}
+    .halo {{ animation: halo 2.4s ease-in-out infinite; }}
+    @keyframes halo {{ 0%, 100% {{ opacity: .35; }} 50% {{ opacity: 1; }} }}
+    @media (prefers-reduced-motion: reduce) {{ * {{ animation: none !important; }} }}
+  </style>"""
+
+
+def title_sweep(x, y, w, h, delay=0):
+    """A band of light that crosses the title from left to right (only its bright letters)."""
+    return (f'<g mask="url(#hi)"><g clip-path="url(#clipT{x})"><rect class="sweep" style="animation-delay:{delay}s" '
+            f'x="{x}" y="{y - 40}" width="260" height="{h + 80}" fill="url(#band)" transform="skewX(-18)"/></g></g>'
+            f'<clipPath id="clipT{x}"><rect x="{x}" y="{y}" width="{w}" height="{h}"/></clipPath>')
+
+
+def motion_dot(path, dur, begin=0, r=9):
+    return (f'<circle r="{r}" fill="url(#dot)" filter="url(#glow)" opacity="0">'
+            f'<animateMotion dur="{dur}s" begin="{begin}s" repeatCount="indefinite" path="{path}"/>'
+            f'<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.85;1" dur="{dur}s" begin="{begin}s" '
+            f'repeatCount="indefinite"/></circle>')
+
+
+def krizygisk_fx():
+    out = [title_sweep(380, 100, 920, 280), title_sweep(500, 300, 680, 70, 1.2)]
+    # signal travelling along the double helix (lights the strands and the rungs it passes)
+    out.append('<g mask="url(#hi)"><rect class="stream" x="0" y="570" width="340" height="240" fill="url(#band)"/>'
+               '<rect class="stream" style="animation-delay:-2.5s" x="0" y="570" width="340" height="240" fill="url(#band)" opacity=".7"/></g>')
+    # the icon breathes
+    out.append('<rect class="halo" x="710" y="560" width="260" height="260" rx="62" fill="none" stroke="#5eead4" '
+               'stroke-width="5" filter="url(#glow)"/>')
+    out.append('<rect class="ring" x="722" y="572" width="236" height="236" rx="54" fill="none" stroke="#34d399" stroke-width="3"/>')
+    out.append('<circle class="ring" style="animation-delay:-1.8s" cx="840" cy="690" r="190" fill="none" stroke="#34d399" stroke-width="2"/>')
+    out += particles(((180, 560), (420, 880), (640, 520), (1010, 880), (1180, 600), (1560, 860)))
+    return "\n".join(out)
+
+
+def kernel_fx():
+    out = [title_sweep(520, 55, 640, 190)]
+    # a pulse leaves the chip and runs out along the circuit traces
+    out.append('<g mask="url(#hi)"><circle cx="836" cy="565" r="150" fill="none" stroke="#d1fae5" stroke-width="46" '
+               'filter="url(#blur)"><animate attributeName="r" values="150;760" dur="3.2s" repeatCount="indefinite"/>'
+               '<animate attributeName="stroke-opacity" values="1;0" dur="3.2s" repeatCount="indefinite"/></circle></g>')
+    # the chip glows
+    out.append('<rect class="halo" x="684" y="412" width="306" height="306" rx="44" fill="none" stroke="#6ee7b7" '
+               'stroke-width="5" filter="url(#glow)"/>')
+    # signals on the top and bottom pins, into the chip
+    for i, x in enumerate((768, 802, 836, 870, 904)):
+        out.append(motion_dot(f"M{x} 300 L{x} 404", 1.8, i * .35, 7))
+        out.append(motion_dot(f"M{x} 830 L{x} 722", 1.8, .9 + i * .35, 7))
+    out += particles(((120, 880), (560, 860), (1130, 880), (1500, 880), (260, 560), (1420, 570)))
+    return "\n".join(out)
+
+
+def asb_fx():
+    out = [title_sweep(300, 60, 1080, 175)]
+    # running lights on the saucer
+    for i, (x, y, c) in enumerate(((618, 547, "#fb7185"), (726, 570, "#fcd34d"), (835, 576, "#5eead4"),
+                                   (944, 570, "#7dd3fc"), (1052, 547, "#c4b5fd"))):
+        out.append(f'<circle class="blink" style="animation-delay:{i * .5}s;mix-blend-mode:screen" cx="{x}" cy="{y}" '
+                   f'r="24" fill="{c}" filter="url(#glow)"/>')
+    # the beam scans down to the phone, rings spread on the pad
+    out.append('<clipPath id="beam"><path d="M756 640 L916 640 L986 850 L686 850 Z"/></clipPath>'
+               '<g clip-path="url(#beam)"><rect x="680" y="560" width="320" height="90" fill="url(#bandv)" opacity=".55">'
+               '<animate attributeName="y" values="560;850" dur="2.4s" repeatCount="indefinite"/></rect></g>')
+    for i in range(3):
+        out.append(f'<ellipse class="ring" style="animation-delay:{i * 1.2}s" cx="836" cy="850" rx="300" ry="46" '
+                   'fill="none" stroke="#5eead4" stroke-width="3"/>')
+    out.append('<g mask="url(#hi)"><rect x="540" y="280" width="600" height="420" fill="#d1fae5">'
+               '<animate attributeName="opacity" values="0;.22;0" dur="4s" repeatCount="indefinite"/></rect></g>')
+    out += particles(((240, 470), (470, 900), (1210, 900), (1450, 470), (700, 280), (980, 280)))
+    return "\n".join(out)
+
+
+def particles(points):
+    return [f'<circle class="rise" style="animation-delay:{-i * 1.1:.1f}s" cx="{x}" cy="{y}" r="3.2" fill="#6ee7b7" '
+            'filter="url(#glow)"/>' for i, (x, y) in enumerate(points)]
+
+
+def rail(current):
+    out = [f'<rect y="{H_BANNER}" width="{W}" height="{H - H_BANNER}" fill="url(#rail)"/>',
+           f'<rect y="{H_BANNER}" width="{W}" height="2" fill="url(#seam)"/>',
+           motion_dot(f"M0 {H_BANNER + 1} L{W} {H_BANNER + 1}", 4.5, 0, 8),
+           f'<text class="t cap" x="{W / 2}" y="{H_BANNER + 34}" text-anchor="middle">ONE SYSTEM · ОДНА СИСТЕМА</text>']
+    xs = {k: x for k, x, *_ in NODES}
+    # links: kernel -> KriZygisk -> ASB, and ASB -> kernel under the cards
+    a, b, c = xs["kernel"] + CARD_W / 2, xs["krizygisk"] - CARD_W / 2, xs["krizygisk"] + CARD_W / 2
+    d = xs["asb"] - CARD_W / 2
+    links = [(f"M{a + 6} {LINK_Y} L{b - 8} {LINK_Y}", "exec gate", (a + b) / 2),
+             (f"M{c + 6} {LINK_Y} L{d - 8} {LINK_Y}", "Zygisk", (c + d) / 2)]
+    for path, label, mid in links:
+        out.append(f'<path d="{path}" stroke="#34d399" stroke-width="3" fill="none" class="flow"/>')
+        out.append(f'<path d="M{path.split("L")[1].split()[0]} {LINK_Y - 7} l10 7 l-10 7" stroke="#34d399" stroke-width="3" '
+                   'fill="none" stroke-linecap="round" stroke-linejoin="round"/>')
+        out.append(f'<text class="t lbl" x="{mid}" y="{LINK_Y - 14}" text-anchor="middle">{label}</text>')
+        out.append(motion_dot(path, 1.6))
+    back = (f"M{xs['asb']} {CARD_Y + CARD_H + 4} L{xs['asb']} {RET_Y} L{xs['kernel']} {RET_Y} "
+            f"L{xs['kernel']} {CARD_Y + CARD_H + 10}")
+    out.append(f'<path d="{back}" stroke="#34d399" stroke-opacity=".8" stroke-width="3" fill="none" class="flow"/>')
+    out.append(f'<path d="M{xs["kernel"] - 7} {CARD_Y + CARD_H + 16} l7 -10 l7 10" stroke="#34d399" stroke-width="3" '
+               'fill="none" stroke-linecap="round" stroke-linejoin="round"/>')
+    out.append(motion_dot(back, 3.2, .4))
+    pill = "wakeup blocker · Re-Kernel · SDP 900 mA"
+    out.append(f'<rect x="{W / 2 - 250}" y="{RET_Y - 21}" width="500" height="42" rx="21" fill="#071a15" stroke="#34d399" '
+               'stroke-opacity=".7" stroke-width="2"/>')
+    out.append(f'<text class="t lbl" x="{W / 2}" y="{RET_Y + 7}" text-anchor="middle">{pill}</text>')
+    for key, x, name, sub in NODES:
+        on = key == current
+        x0 = x - CARD_W / 2
+        if on:
+            out.append(f'<rect class="halo" x="{x0 - 6}" y="{CARD_Y - 6}" width="{CARD_W + 12}" height="{CARD_H + 12}" '
+                       'rx="26" fill="none" stroke="#5eead4" stroke-width="4" filter="url(#glow)"/>')
+        out.append(f'<rect x="{x0}" y="{CARD_Y}" width="{CARD_W}" height="{CARD_H}" rx="22" fill="url(#card)" '
+                   f'stroke="{"#6ee7b7" if on else "#1f5a48"}" stroke-width="{3 if on else 2}"/>')
+        out.append(f'<g transform="translate({x0 + 16} {CARD_Y + 16})"><g clip-path="url(#icon)">'
+                   f'<image href="{ICONS[key]}" x="-12" y="-12" width="116" height="116"/></g></g>')
+        out.append(f'<text class="t name" x="{x0 + 124}" y="{CARD_Y + 56}"{" fill=\"#a7f3d0\"" if on else ""}>{name}</text>')
+        out.append(f'<text class="t sub" x="{x0 + 124}" y="{CARD_Y + 90}">{sub}</text>')
+        if on:
+            out.append(f'<circle cx="{x0 + CARD_W - 26}" cy="{CARD_Y + 26}" r="7" fill="#34d399" filter="url(#glow)">'
+                       '<animate attributeName="opacity" values="1;.25;1" dur="1.6s" repeatCount="indefinite"/></circle>')
+    return "\n".join(out)
+
+
+def cover(banner, current, fx, label):
+    uri = jpeg_uri(banner, (W, H_BANNER), 82)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="{label}">
+  <!-- generated by AutoSystemBoost docs/assets/brand/build_covers.py; edit the script, not this file -->{defs(uri)}{STYLE}
+  <g clip-path="url(#frame)">
+    <use href="#art"/>
+    {fx}
+    {rail(current)}
+  </g>
+  <rect x="1" y="1" width="{W - 2}" height="{H - 2}" rx="27" fill="none" stroke="#34d399" stroke-opacity=".28" stroke-width="2"/>
+</svg>
+"""
+
+
+SYSTEM = ("one system with KRILIKD Kernel (exec gate), KriZygisk (Zygisk) and AutoSystemBoost "
+          "(wakeup blocker, Re-Kernel, SDP 900 mA)")
+
+
+def main():
+    if len(sys.argv) != 4:
+        raise SystemExit(__doc__)
+    asb, kz, kernel = (Path(p).resolve() for p in sys.argv[1:])
+    jobs = ((asb / "docs/assets/banner.png", asb / "docs/assets/cover.svg", "asb", asb_fx(),
+             "AutoSystemBoost for OnePlus: " + SYSTEM),
+            (kz / "docs/assets/banner-github.png", kz / "docs/assets/cover.svg", "krizygisk", krizygisk_fx(),
+             "KriZygisk: " + SYSTEM),
+            (kernel / "docs/assets/banner.png", kernel / "docs/assets/cover.svg", "kernel", kernel_fx(),
+             "KRILIKD Kernel for OnePlus: " + SYSTEM))
+    for banner, out, key, fx, label in jobs:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(cover(banner, key, fx, label))
+        print(f"{out}: {out.stat().st_size // 1024} KB")
+
+
+if __name__ == "__main__":
+    main()
