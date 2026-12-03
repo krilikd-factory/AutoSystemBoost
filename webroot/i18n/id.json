@@ -5015,9 +5015,6 @@
   "bfx_resume_confirm": "Ketuk lagi untuk melanjutkan kompilasi ulang",
   "bfx_resumed": "Melanjutkan setelah aplikasi yang sudah selesai; reset statistik menunggu akhir",
   "bfx_reboot_busy": "Battery Fix sedang mengompilasi ulang aplikasi ({done} dari {total}). Reboot sekarang akan memutusnya; bisa dilanjutkan nanti. Ketuk lagi untuk tetap reboot.",
-  "bt_l_codec_only": "%s di codec Bluetooth",
-  "bt_l_android_out": "Android mengeluarkan %s",
   "bt_d_final_ok": "Android mengeluarkan {out}, sama dengan codec",
-  "bt_d_final_low": "Android mengeluarkan {out} sementara codec berjalan di {codec}: sistem audio ROM tidak membuka outputnya di {codec}",
-  "bt_d_final_offload": "Android mengeluarkan {out} sementara codec berjalan di {codec}: dengan codec hardware Bluetooth aktif, DSP ponsel menaikkan rate. Untuk {codec} di pemutar: codec hardware Bluetooth → Off, lalu reboot"
+  "bt_d_final_low": "Android mengeluarkan {out}; codec mengirim {codec} ke headset (panah terakhir di pemutar)"
 }

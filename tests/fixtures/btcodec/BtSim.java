@@ -86,6 +86,12 @@ public final class BtSim {
     static void playback(boolean on) throws Exception { call("playbackChanged", new Class<?>[] { boolean.class }, on); }
     static void mode(int m) throws Exception { call("modeChanged", new Class<?>[] { int.class }, m); }
     static void audioDevice(boolean added) throws Exception { call("audioDevices", new Class<?>[] { boolean.class, boolean.class }, added, true); }
+    /* A link drop as the platform shows it: while the headset is gone there is no active A2DP device
+     * (the output re-opening after ASB's own codec write keeps it - E22). */
+    static void linkDrop(Cfg back) throws Exception {
+        BluetoothDevice same = a.dev; a.dev = null; audioDevice(false);
+        a.dev = same; if (back != null) a.cur = back; audioDevice(true);
+    }
     static void expectQueueEmpty(String name) throws Exception {
         if (Handler.pending() != 0) { System.out.println("FAIL " + name + ": callbacks still queued: " + Handler.pending()); fails++; }
         expect(name, "schedule_mode", "event_idle"); expect(name, "next_callback_reason", "none"); expect(name, "recurring_tick_scheduled", "no");
@@ -459,6 +465,28 @@ public final class BtSim {
             expect(sc, "r_readback", "192000");
             playback(false); playback(true); run(60000); expectWrites(sc, 5);      /* once per connection, not per track */
             break; }
+        case "E22_own_reopen_is_not_a_connection": {   /* field 03.12 (test42): each codec write re-opens the A2DP output */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0);
+            playback(true); run(1300); expectWrites(sc, 1);                  /* the 96 kHz step is out */
+            audioDevice(false); playback(false); audioDevice(true);          /* Android re-opens the output, the player pauses */
+            run(3000); playback(true); run(6000);                            /* dwell over, 192 kHz restored */
+            audioDevice(false); playback(false); audioDevice(true); run(2000); playback(true); run(60000);
+            expect(sc, "attempt", "1"); expectWrites(sc, 2);
+            if (a.sent.size() != 2 || !a.sent.get(0).startsWith("8009@8 ") || !a.sent.get(1).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": writes " + a.sent); fails++; }
+            expect(sc, "rearm_count", "1"); expect(sc, "rearm_state", "success"); expect(sc, "activated_during_playback", "1");
+            expect(sc, "r_readback", "192000"); expect(sc, "events_own_reopen_count", "4");
+            playback(false); playback(true); run(60000); playback(false); playback(true); run(60000);
+            expectWrites(sc, 2); expect(sc, "attempt", "1");                 /* no loop: one rearm for this connection */
+            break; }
+        case "E23_real_disconnect_in_the_echo_window": {   /* the headset really goes away right after a write: a new connection */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); run(4000); playback(true); run(1300); expectWrites(sc, 1);
+            BluetoothDevice same = a.dev; a.dev = null;
+            audioDevice(false); playback(false); run(3000);
+            a.dev = same; audioDevice(true); run(20000);
+            expect(sc, "attempt", "2"); expect(sc, "r_readback", "192000"); expect(sc, "events_own_reopen_count", "0");
+            break; }
         case "E20_final_rate_from_audio_device": {   /* test38: the audio side's A2DP device rate, as a player sees it */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
             start(); run(4000); expect(sc, "final_a2dp_rate", "not_exposed"); expect(sc, "final_a2dp_match", "unknown");
@@ -510,16 +538,16 @@ public final class BtSim {
         case "G02_max_guard_after_drop": {   /* field 01.12: the link of the device at 990 drops: Maximum goes adaptive */
             setup(ldac(0x8, 1003, 0xF, "accept"), "max", "max"); f("devCb").setBoolean(null, true); start(); run(4000);
             expect(sc, "state", "applied"); expect(sc, "q_readback", "1000"); expect(sc, "link_guard", "off"); expectWrites(sc, 1);
-            audioDevice(false); a.cur = Cfg.of("LDAC", 4, 0x8, 1003); audioDevice(true); run(6000);
+            linkDrop(Cfg.of("LDAC", 4, 0x8, 1003)); run(6000);
             expect(sc, "attempt", "2"); expect(sc, "link_drops", "1"); expect(sc, "link_guard", "adaptive");
             expect(sc, "q_candidate", "1003"); expect(sc, "q_readback", "1003"); expect(sc, "r_readback", "96000"); expect(sc, "state", "already_active");
             expectWrites(sc, 1);
-            audioDevice(false); audioDevice(true); run(6000);                 /* stays adaptive, nothing rewritten */
+            linkDrop(null); run(6000);                                        /* stays adaptive, nothing rewritten */
             expect(sc, "link_guard", "adaptive"); expect(sc, "q_readback", "1003"); expectWrites(sc, 1);
             break; }
         case "G03_fixed_990_no_guard": {   /* an explicit 990 is the owner's choice: counted, not overridden */
             setup(ldac(0x8, 1003, 0xF, "accept"), "990", "keep"); f("devCb").setBoolean(null, true); start(); run(4000);
-            audioDevice(false); a.cur = Cfg.of("LDAC", 4, 0x8, 1003); audioDevice(true); run(6000);
+            linkDrop(Cfg.of("LDAC", 4, 0x8, 1003)); run(6000);
             expect(sc, "link_drops", "1"); expect(sc, "link_guard", "off"); expect(sc, "q_sent", "1000"); expect(sc, "q_readback", "1000"); expectWrites(sc, 2);
             break; }
         case "G04_drop_without_top_no_guard": {   /* the link never held 990: a drop says nothing about it */

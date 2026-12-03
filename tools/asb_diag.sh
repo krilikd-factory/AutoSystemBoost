@@ -2616,9 +2616,10 @@ if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != a
   _btk() { printf '%s\n' "$_bts" | sed -n "s/^live_$1=//p" | head -n 1; }
   if [ -n "$(_btk result_scope)" ]; then
     echo "  [INFO] codec result scope: $(_btk result_scope); nominal rate $(_btk nominal_codec_rate); final A2DP rate $(_btk final_a2dp_rate) (evidence $(_btk final_a2dp_evidence)); activation during playback $(_btk activated_during_playback); rearm $(_btk rearm_state) x$(_btk rearm_count)"
-    # V66 test38: the audio side's own A2DP device rate (what a player shows as the audio device).
+    # Field 03.12 (OnePlus 15, LHDC V5): Android's A2DP output stays at 48 kHz with A2DP offload on
+    # and off while the link carries 192 kHz. A lower output rate is a fact, not a fault.
     if [ "$(_btk final_a2dp_match)" = 0 ]; then
-      echo "  [WARN] codec: Bluetooth runs $(_btk nominal_codec_rate) Hz but Android's audio output to the headset is $(_btk final_a2dp_rate) Hz - players see $(_btk final_a2dp_rate). With A2DP offload on (forced, or the ROM's own default under auto) the phone's DSP takes this rate and upsamples it; for the full rate in apps set 'Bluetooth Audio Offload' to off and reboot (costs some battery; ASB's DSP effect then sees the Bluetooth stream)"
+      echo "  [INFO] codec: Android's audio output to the headset is $(_btk final_a2dp_rate) Hz, the Bluetooth codec carries $(_btk nominal_codec_rate) Hz (a player shows both, the codec rate last)"
     fi
     echo "  [INFO] codec helper schedule: $(_btk schedule_mode), next $(_btk next_callback_reason), recurring tick $(_btk recurring_tick_scheduled); events: registration $(_btk event_registration), audio device callback $(_btk audio_device_callback), playback callback $(_btk playback_callback), last $(_btk last_event_action), evaluations by $(_btk last_eval_trigger); fallback $(_btk fallback_count)/6"
   fi

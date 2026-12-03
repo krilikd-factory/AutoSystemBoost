@@ -509,10 +509,30 @@ public final class BtCodec {
         } catch (Throwable t) { return true; }
     }
 
+    /* Field 03.12 (test42, OnePlus 15, LHDC V5): every codec write of ASB's own makes Android close
+     * and re-open the A2DP output, and that removed/added pair was read as a new connection. The
+     * attempt started over in the middle of the rearm (its 192 kHz step dropped as stale, the rearm
+     * count and "activated during playback" reset), a plain 192 kHz write followed while the player
+     * was paused by the re-open, and the next playback start rearmed again: 96 -> 192 -> 96 -> ...
+     * for as long as music played (attempt 6 in 289 s, 11 device events, no Bluetooth broadcast),
+     * heard as stuttering. 192 kHz reached the player only when a write happened to land during
+     * playback. The output re-opening shortly after ASB's own write, with the same headset still
+     * the active A2DP device, is the echo of that write - not a connection. A real disconnect has
+     * no active device (or another one) and is still a new connection. */
+    private static final long ECHO_MS = 8000;
+    private static int evEcho = 0;
+    private static boolean ownEcho() {
+        if (ctxLost || ctxDev == null) return false;
+        if (!(rearmBusy || awaiting || (sentAt > 0 && SystemClock.uptimeMillis() - sentAt < ECHO_MS))) return false;
+        Object d = activeDevice();
+        return d != null && d.equals(ctxDev);
+    }
+
     static void audioDevices(boolean added, boolean a2dpDevice) {
         if (!a2dpDevice) return;
-        if (!added) linkLost = true;
         evDevice++;
+        if (ownEcho()) { evEcho++; event(added ? "a2dp_output_reopened" : "a2dp_output_reopening", false, DEBOUNCE_MS); return; }
+        if (!added) linkLost = true;
         ctxLost = true;
         event(added ? "a2dp_output_added" : "a2dp_output_removed", true, DEBOUNCE_MS);
     }
@@ -1153,7 +1173,7 @@ public final class BtCodec {
             + "\nplayback_active=" + (playbackActive ? 1 : 0)
             + "\nevents_connection_count=" + evConn + "\nevents_active_device_count=" + evActive
             + "\nevents_codec_count=" + evCodec + "\nevents_adapter_count=" + evAdapter
-            + "\nevents_audio_device_count=" + evDevice + "\nevents_playback_count=" + evPlayback
+            + "\nevents_audio_device_count=" + evDevice + "\nevents_own_reopen_count=" + evEcho + "\nevents_playback_count=" + evPlayback
             + "\nlast_event_action=" + lastEventAction + "\nlast_event_uptime=" + lastEventUptime
             + "\nlast_eval_trigger=" + lastEvalTrigger + "\nlast_eval_uptime=" + lastEvalUptime
             + "\nfallback_count=" + fallbackCount + "\nfallback=" + (fallbackCount >= FALLBACK_MAX ? "exhausted" : "available")
