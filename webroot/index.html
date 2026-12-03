@@ -4004,23 +4004,54 @@ html[data-asb-theme="light"] { --evolution-accent: #1d4fd7; --evolution-glow: rg
 #cfgConfigsWrap { position: relative; min-width: 0; display: flex; }
 #cfgConfigsWrap .cfg-configs-btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .cfg-configs-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: normal; overflow-wrap: break-word; line-height: 1.12; text-align: center; }
-.cfg-configs-caret { flex: 0 0 auto; font-size: 10px; opacity: .7; }
-.cfg-configs-pop { min-width: 190px; }
-/* V66 test31: the menu is moved to <body> (so no card clips it) - it must then sit ABOVE the
- * Settings page (#configPage, z-index 120): at the shared .cfg-lang-pop z-index 40 it was drawn
- * under that page, seen through its glass as a faint ghost, and every tap on Save / Open /
- * Reset landed on the page instead and only closed the menu. Opaque, like the other menus. */
-.cfg-lang-pop.cfg-configs-pop { z-index: 1200; opacity: 1; background: #0b0e12; }
-html[data-asb-theme="light"] .cfg-lang-pop.cfg-configs-pop { background: #ffffff; }
+.cfg-configs-caret { flex: 0 0 auto; font-size: 10px; opacity: .7; transition: transform .2s ease; }
+#cfgConfigsBtn[aria-expanded="true"] .cfg-configs-caret { transform: rotate(180deg); }
+/* 03.12 (owner): the Configs menu is a sheet over the tweak category cards, not a small popover
+ * hanging off the button. cfgConfigsMenuToggle() gives it the actions row's left edge and width
+ * and places it just under the row, so it lies over the cards in their own column and radius;
+ * the scrim under it dims the cards (one tap on it closes the menu). It is moved to <body>, so
+ * no card clips it, and must sit ABOVE the Settings page (#configPage, z-index 120): at the
+ * shared .cfg-lang-pop z-index 40 it was drawn under that page and every tap went to the page.
+ * Opaque, like the other menus. */
+.cfg-lang-pop.cfg-configs-pop { z-index: 1200; opacity: 1; background: #0b0e12; min-width: 0; max-width: none !important; padding: 6px; box-sizing: border-box;
+  border-radius: 18px; border-color: rgba(255,255,255,.13);
+  box-shadow: 0 22px 54px rgba(0,0,0,.62), 0 2px 0 rgba(255,255,255,.04) inset;
+  transform-origin: top center; animation: cfgSheetIn .2s cubic-bezier(.2,.9,.25,1.12) both; }
+@keyframes cfgSheetIn { from { opacity: 0; transform: translateY(-8px) scale(.975); } to { opacity: 1; transform: none; } }
+html[data-asb-theme="light"] .cfg-lang-pop.cfg-configs-pop { background: #ffffff; border-color: rgba(10,30,20,.12); box-shadow: 0 20px 48px rgba(16,32,24,.22); }
 html:root[data-asb-glass="1"] .cfg-lang-pop.cfg-configs-pop {
   background: var(--glass-wash), linear-gradient(var(--glass-surface-strong), var(--glass-surface-strong)), #0b0e12 !important;
 }
 html:root[data-asb-glass="1"][data-asb-theme="light"] .cfg-lang-pop.cfg-configs-pop {
   background: var(--glass-wash), linear-gradient(var(--glass-surface-strong), var(--glass-surface-strong)), #fafcfb !important;
 }
-.cfg-configs-pop button { display: block; width: 100%; text-align: left; }
+.cfg-lang-pop.cfg-configs-pop button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%;
+  text-align: start; padding: 10px 10px; border-radius: 13px; color: #e7eaee; transition: background-color .14s; }
+.cfg-configs-pop button:hover, .cfg-configs-pop button:focus-visible { background: rgba(255,255,255,.06); outline: none; }
+.cfg-configs-pop button:focus-visible { box-shadow: 0 0 0 2px var(--accent, #22d3ee) inset; }
+.cfg-configs-pop button:active { background: rgba(255,255,255,.1); }
+.cfg-configs-pop .cm-ico { flex: 0 0 38px; height: 38px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--accent, #22d3ee); background: rgba(34,211,238,.13); box-shadow: inset 0 0 0 1px rgba(34,211,238,.24);
+  background: color-mix(in srgb, var(--accent, #22d3ee) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #22d3ee) 26%, transparent); }
+.cfg-configs-pop .cm-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cfg-configs-pop .cm-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cfg-configs-pop .cm-t { font-size: 14px; font-weight: 650; line-height: 1.2; }
+.cfg-configs-pop .cm-h { font-size: 11.5px; line-height: 1.3; opacity: .62; white-space: normal; overflow-wrap: anywhere; }
+.cfg-configs-pop .cm-sep { height: 1px; margin: 5px 10px; background: rgba(255,255,255,.08); }
 .cfg-configs-pop button.reset { color: #ffb4a8; }
-html[data-asb-theme="light"] .cfg-configs-pop button.reset { color: #a3261b; }
+.cfg-configs-pop button.reset .cm-ico { color: #ff8a78; background: rgba(255,110,90,.12); box-shadow: inset 0 0 0 1px rgba(255,110,90,.26); }
+html[data-asb-theme="light"] .cfg-lang-pop.cfg-configs-pop button { color: #13201a; }
+html[data-asb-theme="light"] .cfg-configs-pop button:hover, html[data-asb-theme="light"] .cfg-configs-pop button:focus-visible { background: rgba(10,40,25,.05); }
+html[data-asb-theme="light"] .cfg-configs-pop .cm-sep { background: rgba(10,40,25,.1); }
+html[data-asb-theme="light"] .cfg-lang-pop.cfg-configs-pop button.reset { color: #a3261b; }
+html[data-asb-theme="light"] .cfg-configs-pop button.reset .cm-ico { color: #b4271a; background: #fdecea; box-shadow: inset 0 0 0 1px rgba(180,39,26,.2); }
+.cfg-configs-scrim { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 1190;
+  background: rgba(0,0,0,.46); animation: cfgScrimIn .2s ease both; }
+html[data-asb-theme="light"] .cfg-configs-scrim { background: rgba(12,24,18,.22); }
+@keyframes cfgScrimIn { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cfg-lang-pop.cfg-configs-pop, .cfg-configs-scrim { animation: none; } .cfg-configs-caret { transition: none; } }
+@media (forced-colors: active) { .cfg-configs-pop .cm-ico { box-shadow: none; border: 1px solid ButtonText; } .cfg-configs-scrim { background: transparent; } }
 #cfgActionsRow .cfg-backup.cfg-evolution-btn {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 6px 6px 6px 6px; white-space: normal; overflow: visible; text-overflow: clip;
@@ -7704,11 +7735,13 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu { background: #f
         <button class="cfg-backup cfg-configs-btn" id="cfgConfigsBtn" type="button"
                 onclick="cfgConfigsMenuToggle(event)" onkeydown="cfgConfigsMenuKey(event)"
                 aria-haspopup="menu" aria-expanded="false" aria-controls="cfgConfigsPop"><span class="cfg-configs-label" data-i18n="cfg_configs">Configs</span><span class="cfg-configs-caret" aria-hidden="true">▾</span></button>
-        <div class="cfg-lang-pop cfg-configs-pop" id="cfgConfigsPop" role="menu" aria-label="Configs" hidden>
-          <button class="save" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'save')"><span data-i18n="cfg_profile_save_short">↑ Save</span></button>
-          <button class="open" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'open')"><span data-i18n="cfg_profile_load_short">↓ Open</span></button>
-          <button class="reset" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'reset')"><span data-i18n="cfg_smart_reset">↺ Reset</span></button>
+        <div class="cfg-lang-pop cfg-configs-pop" id="cfgConfigsPop" role="menu" aria-labelledby="cfgConfigsBtn" hidden>
+          <button class="save" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'save')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v10m0 0l-4-4m4 4l4-4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_profile_save_short">Save</span><span class="cm-h" data-i18n="cfg_cm_save_h">Save the current settings to a file</span></span></button>
+          <button class="open" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'open')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_profile_load_short">Open</span><span class="cm-h" data-i18n="cfg_cm_open_h">Load settings from a saved file</span></span></button>
+          <div class="cm-sep" role="separator"></div>
+          <button class="reset" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'reset')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.2h3.2"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_smart_reset">Reset</span><span class="cm-h" data-i18n="cfg_cm_reset_h">Return all tweaks to defaults · asks first</span></span></button>
         </div>
+        <div class="cfg-configs-scrim" id="cfgConfigsScrim" aria-hidden="true" hidden></div>
       </div>
       <button class="cfg-backup cfg-evolution-btn" id="cfgEvolutionBtn" type="button" onclick="cfgOpenEvolution()">
         <span class="cfg-evo-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.55"><ellipse cx="12" cy="12" rx="9.6" ry="3.7"/><ellipse cx="12" cy="12" rx="9.6" ry="3.7" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.6" ry="3.7" transform="rotate(120 12 12)"/></g><circle cx="12" cy="12" r="2.1" fill="currentColor"/></svg></span>
@@ -12827,7 +12860,9 @@ function cfgConfigsMenuItems() {
 }
 function cfgConfigsMenuClose(restoreFocus) {
   const pop = _el('cfgConfigsPop'), btn = _el('cfgConfigsBtn');
+  const scrim = _el('cfgConfigsScrim');
   if (pop) pop.hidden = true;
+  if (scrim) scrim.hidden = true;
   if (btn) btn.setAttribute('aria-expanded', 'false');
   if (restoreFocus && btn && btn.focus) btn.focus();
 }
@@ -12836,6 +12871,8 @@ function cfgConfigsMenuInit() {
   _cfgConfigsMenuArmed = true;
   const pop0 = _el('cfgConfigsPop');
   if (pop0 && document.body && pop0.parentNode !== document.body) document.body.appendChild(pop0);
+  const scrim0 = _el('cfgConfigsScrim');
+  if (scrim0 && document.body && scrim0.parentNode !== document.body) document.body.insertBefore(scrim0, pop0 || null);
   document.addEventListener('click', function (ev) {
     const pop = _el('cfgConfigsPop'), wrap = _el('cfgConfigsWrap');
     if (!pop || pop.hidden || (wrap && wrap.contains(ev.target)) || pop.contains(ev.target)) return;
@@ -12867,13 +12904,18 @@ function cfgConfigsMenuToggle(e) {
   cfgConfigsMenuInit();
   pop.hidden = false;
   btn.setAttribute('aria-expanded', 'true');
-  const z = window._asbUiScale || 1;
-  const r = btn.getBoundingClientRect();
-  pop.style.position = 'fixed'; pop.style.right = 'auto';
-  pop.style.left = (Math.max(8, r.left) / z) + 'px';
-  pop.style.bottom = 'auto';
-  pop.style.top = ((r.bottom + 8) / z) + 'px';
-  pop.style.maxHeight = (Math.max(152, (window.innerHeight || 640) - r.bottom - 24) / z) + 'px';
+  /* A sheet over the category cards: the actions row's left edge and width (the cards' own
+   * column), just under the row; the scrim from the row down dims the cards it covers. */
+  const z = window._asbUiScale || 1, vw = document.documentElement.clientWidth || window.innerWidth || 360, vh = window.innerHeight || 640;
+  const row = _el('cfgActionsRow'), rr = (row && row.getBoundingClientRect().width) ? row.getBoundingClientRect() : btn.getBoundingClientRect();
+  const w = Math.min(Math.max(rr.width, 240), vw - 16, 560), left = Math.min(Math.max(8, rr.left), vw - w - 8);
+  const top = rr.bottom + 6;
+  pop.style.position = 'fixed'; pop.style.right = 'auto'; pop.style.bottom = 'auto';
+  pop.style.left = (left / z) + 'px'; pop.style.width = (w / z) + 'px';
+  pop.style.top = (top / z) + 'px';
+  pop.style.maxHeight = (Math.max(160, vh - top - 16) / z) + 'px';
+  const scrim = _el('cfgConfigsScrim');
+  if (scrim) { scrim.style.top = (Math.max(0, rr.bottom) / z) + 'px'; scrim.hidden = false; }
   const items = cfgConfigsMenuItems();
   if (items[0] && items[0].focus) items[0].focus();
 }
@@ -16355,7 +16397,7 @@ const APPLY_MODE = {
   kernel_hrtimer_migration: APPLY_LIVE, kernel_lpm_prediction: APPLY_LIVE, kernel_usb_autosuspend: APPLY_LIVE, kernel_rt_boost: APPLY_LIVE, kernel_bore: APPLY_LIVE,
   // Live: these have a runtime script that runs on save and is verified afterwards.
   audio_profile:APPLY_LIVE, dsp_loudness:APPLY_LIVE, dsp_bass:APPLY_LIVE, dsp_voice:APPLY_LIVE, dsp_width:APPLY_LIVE, dsp_clarity:APPLY_LIVE, dsp_rumble:APPLY_LIVE,
-  dsp_compressor:APPLY_LIVE, dsp_headroom:APPLY_LIVE, dsp_true_peak:APPLY_LIVE, dsp_lookahead:APPLY_LIVE, dsp_dc_protect:APPLY_LIVE, dsp_eq_target:APPLY_LIVE, bt_absvol_mode:APPLY_LIVE, bt_link_stability:APPLY_LIVE, bt_ldac_quality:APPLY_LIVE, bt_ldac_rate:APPLY_LIVE, bt_a2dp_offload:APPLY_LIVE,
+  dsp_compressor:APPLY_LIVE, dsp_headroom:APPLY_LIVE, dsp_true_peak:APPLY_LIVE, dsp_lookahead:APPLY_LIVE, dsp_dc_protect:APPLY_LIVE, dsp_eq_target:APPLY_LIVE, bt_absvol_mode:APPLY_LIVE, bt_link_stability:APPLY_LIVE, bt_ldac_quality:APPLY_LIVE, bt_ldac_rate:APPLY_LIVE, bt_a2dp_offload:APPLY_REBOOT,
   haptic_strength:APPLY_LIVE, haptic_touch_strength:APPLY_LIVE,
   net_congestion:APPLY_LIVE, net_congestion_wifi:APPLY_LIVE, net_congestion_mobile:APPLY_LIVE,
   net_qdisc:APPLY_LIVE, net_qdisc_wifi:APPLY_LIVE, net_qdisc_mobile:APPLY_LIVE,
@@ -16678,6 +16720,17 @@ function btLiveAxis(m, a) {
   return { now: now, cand: cand && cand !== now ? cand : '', vd: vd, verdict: m['live_' + a + '_verdict'] || '', match: m['live_' + a + '_candidate_match'] || '' };
 }
 /* The card's own line: [headline, detail, tone]. */
+/* test41 field (03.12): the codec read 192 kHz while Android's A2DP output (what players show) was at
+ * 48 kHz. With the Bluetooth hardware codec (offload) on, audio policy keeps the output at the DSP's
+ * rate and the DSP raises it; only CPU encoding reopens the output at the codec rate. The helper
+ * reads that output rate (final_a2dp_rate); it is shown here instead of "cannot read". */
+function btFinalRate(m) {
+  const out = /^\d{4,6}$/.test(String(m.live_final_a2dp_rate || '')) ? parseInt(m.live_final_a2dp_rate, 10) : 0;
+  const nom = /^\d{4,6}$/.test(String(m.live_nominal_codec_rate || m.live_rate || '')) ? parseInt(m.live_nominal_codec_rate || m.live_rate, 10) : 0;
+  if (!out || !nom) return null;
+  return { out: btRateName(String(out)), codec: btRateName(String(nom)), low: out < nom,
+    offloadOff: /^(off|0|false)$/.test(String((typeof _cfgVals === 'object' && _cfgVals && _cfgVals.bt_a2dp_offload) || '')) };
+}
 function btLiveLine(mo, a) {
   const unk = T('bt_vd_unknown', 'unknown');
   switch (mo.kind) {
@@ -16709,6 +16762,8 @@ function btLiveLine(mo, a) {
     return [T('bt_g_partial', 'Partly applied'), nowTxt + (x.cand ? ' · ' + T('bt_l_instead', 'instead of %s').replace('%s', x.cand) : ''), 'warn'];
   if (mo.grade === 'failed' && x.vd[2] === 'bad')
     return [T('bt_g_failed', 'Not kept'), nowTxt + (x.cand ? ' · ' + T('bt_l_asked', 'asked %s').replace('%s', x.cand) : ''), 'bad'];
+  const fr = a === 'r' && (x.verdict === 'applied' || x.verdict === 'already_active') ? btFinalRate(mo.m) : null;
+  if (fr && fr.low) return [T('bt_l_codec_only', '%s in the Bluetooth codec').replace('%s', now), T('bt_l_android_out', 'Android outputs %s').replace('%s', fr.out), 'warn'];
   if (x.verdict === 'applied') return [T('bt_l_applied', '%s applied').replace('%s', now), '', 'ok'];
   if (x.verdict === 'already_active') return [T('bt_l_active', '%s already active').replace('%s', now), '', 'ok'];
   if (x.verdict === 'not_requested') return [T('bt_l_system', 'Chosen by the system'), nowTxt, 'muted'];
@@ -16740,11 +16795,15 @@ function btLiveDetails(body, mo) {
   rows.push([T('bt_d_overall', 'Overall result'), gtxt, gr[2] === 'bad']);
   if (m.live_result_scope) {
     const rs = String(m.live_rearm_state || '');
-    let ftxt = m.live_result_scope === 'final_a2dp_unverified'
+    const fr = btFinalRate(m);
+    let ftxt = fr && !fr.low ? T('bt_d_final_ok', 'Android outputs {out}, as the codec does').replace('{out}', fr.out)
+      : fr && fr.offloadOff ? T('bt_d_final_low', 'Android outputs {out} while the codec runs {codec}: the ROM\u2019s audio system did not open its output at {codec}').replace('{out}', fr.out).split('{codec}').join(fr.codec)
+      : fr ? T('bt_d_final_offload', 'Android outputs {out} while the codec runs {codec}: with the Bluetooth hardware codec on, the phone\u2019s DSP raises the rate. For {codec} in players: Bluetooth hardware codec \u2192 Off, then reboot').replace('{out}', fr.out).split('{codec}').join(fr.codec)
+      : m.live_result_scope === 'final_a2dp_unverified'
       ? T('bt_d_final_act', 're-negotiated while music played; ASB cannot read the final stage - check the last arrow in the player')
       : T('bt_d_final_ne', 'not readable by ASB - check the last arrow in the player');
     if (/^failed/.test(rs) || rs === 'not_possible_96_not_exposed') ftxt += ' \u00b7 ' + T('bt_d_rearm_fail', 'activation during playback not done: %s').replace('%s', rs.replace(/[^a-z0-9_:]/g, '').replace(/_/g, ' '));
-    rows.push([T('bt_d_final', 'Final A2DP stage'), ftxt, /^failed/.test(rs)]);
+    rows.push([T('bt_d_final', 'Final A2DP stage'), ftxt, /^failed/.test(rs) || !!(fr && fr.low)]);
   }
   /* The pairs (quality + rate go to the stack as one config): what was asked, the best candidate,
    * what did not hold, what a fallback left untried. Machine values become names here. */
@@ -18150,8 +18209,10 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       if (key === 'bt_a2dp_offload') {
+        /* Audio policy and the Bluetooth stack choose offload or CPU encoding once, when they start:
+         * the script records the choice, the next boot applies it (post-fs-data, before both start). */
         try { await run('sh ' + MD + '/runtime/asb_audio_apply.sh >/dev/null 2>&1'); } catch (e) {}
-        toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
+        toast(cfgToastText(key, val) + T('t_cfg_audio_reboot', ' \u00b7 reboot to apply'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
         return;
@@ -18413,11 +18474,9 @@ function asbUpdModel(kv) {
   const f = function (key, en) { return asbUpdFill(T(key, en), { v: v }); };
   const why = asbUpdWhy(kv);
   switch (kv.view) {
-    case 'live_active': {
-      let body = T('upd_body_active', 'Applied without a reboot: ASB restarted its own service, your settings are kept.');
-      if (kv.cli_stale === '1') body += ' ' + T('upd_note_cli', 'The terminal command asbdiag stays at the previous version until the next restart; asbdiag in the WebUI is current.');
-      return { tone: 'ok', title: f('upd_title_active', 'Update {v} is active'), body: body, action: null };
-    }
+    /* Owner, 03.12 (test41): a finished update shows nothing on the main page. Only states that
+     * need a tap (reboot, quick restart) or report a failure keep the card. */
+    case 'live_active': case 'applied_soft': case 'applied_reboot': return null;
     case 'live_applying':
       return { tone: 'ok', title: f('upd_title_applying', 'Applying update {v}'), body: T('upd_body_applying', 'ASB is restarting its service with the new version; this takes a few seconds.'), action: null };
     case 'live_failed':
@@ -18432,10 +18491,6 @@ function asbUpdModel(kv) {
     case 'reboot_still_needed':
       return { tone: 'warn', title: f('upd_title_still', 'Update {v}: full reboot still needed'),
         body: asbUpdFill(T('upd_body_still', 'The quick restart moved it in, but a full reboot is still needed: {why}.'), { why: why }), action: 'reboot' };
-    case 'applied_soft':
-      return { tone: 'ok', title: f('upd_title_applied', 'Update {v} applied'), body: T('upd_body_applied_soft', 'Applied by the quick userspace restart.'), action: null };
-    case 'applied_reboot':
-      return { tone: 'ok', title: f('upd_title_applied', 'Update {v} applied'), body: T('upd_body_applied_reboot', 'Applied with the reboot.'), action: null };
     default: return null;
   }
 }

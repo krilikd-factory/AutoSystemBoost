@@ -154,6 +154,17 @@ if command -v resetprop >/dev/null 2>&1; then
   resetprop --delete persist.bluetooth.a2dp_offload.disabled >/dev/null 2>&1 || true
   fi
   # ASB:BT:END
+# bt_a2dp_offload=off has to be in place before the Bluetooth stack and audioserver start: audio
+# policy picks the offload or the software A2DP configuration once, at its start. Set later (the
+# post-boot restore), Off never took effect, and Android's A2DP output stayed at the DSP's 48 kHz.
+if asb_feature_enabled AUDIO && [ -f /data/adb/asb/audio_user_policy_enabled ]; then
+  case "$(grep -E '^[[:space:]]*bt_a2dp_offload=' "$MODDIR/config/governor.conf" 2>/dev/null \
+          | head -1 | sed 's/.*=//' | tr -d ' \r' | tr '[:upper:]' '[:lower:]')" in
+    off|0|false)
+      resetprop -n persist.bluetooth.a2dp_offload.disabled true >/dev/null 2>&1 || true
+      resetprop -n persist.vendor.bluetooth.a2dp_offload.disabled true >/dev/null 2>&1 || true ;;
+  esac
+fi
   # ASB:NET:BEGIN
   if asb_feature_enabled NET && command -v asb_device_pack_allows >/dev/null 2>&1 && asb_device_pack_allows network; then
   resetprop --delete ro.ril.gprs.mtu >/dev/null 2>&1 || true

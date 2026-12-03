@@ -5992,7 +5992,8 @@ need "$UI" 'grid-template-columns: repeat(3, minmax(0, 1fr))'
 need "$UI" '#cfgActionsRow .cfg-backup { min-width: 0; min-height: 40px; padding: 8px 5px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }'
 # V66 test30: Reset moved into the one Configs menu (the owner's request); the menu item keeps its
 # label and calls the same confirmation dialog.
-need "$UI" 'onclick="cfgConfigsMenuAction(event,'"'"'reset'"'"')"><span data-i18n="cfg_smart_reset">'
+need "$UI" 'onclick="cfgConfigsMenuAction(event,'"'"'reset'"'"')"><span class="cm-ico" aria-hidden="true">'
+need "$UI" '<span class="cm-t" data-i18n="cfg_smart_reset">Reset</span><span class="cm-h" data-i18n="cfg_cm_reset_h">'
 need "$UI" "else if (kind === 'reset') cfgResetDialogOpen();"
 absent "$UI" 'id="cfgResetRow"'
 need "$UI" 'id="cfgResetModal"'
@@ -12288,7 +12289,7 @@ import json, os, re, sys
 root = sys.argv[1]; h = open(os.path.join(root, 'webroot/index.html'), encoding='utf-8').read()
 seg = h[h.index('const ASB_UPDATE_APPLY'):h.index('let _cfgSoftArmed = 0;')]
 keys = sorted(set(re.findall(r"\b[Tf]\('(upd_[a-z_]+)'", seg)))
-assert len(keys) >= 28, keys
+assert len(keys) >= 24, keys
 d = os.path.join(root, 'webroot/i18n'); en = json.load(open(os.path.join(d, 'en.json'), encoding='utf-8'))
 for k in keys:
     m = re.search(r"\b[Tf]\('%s', '((?:[^'\\]|\\.)*)'\)" % k, seg)
@@ -12314,9 +12315,9 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
 const kv = (s) => asbUpdParse(s);
 chk(asbUpdModel(kv('view=none')) === null && asbUpdModel(kv('')) === null && asbUpdModel(kv('view=bogus')) === null, 'none shows nothing');
-let m = asbUpdModel(kv('view=live_active\nto_version=V66-test36\ncli_stale=1'));
-chk(m.title === 'Update V66-test36 is active' && m.action === null && /restarted its own service/.test(m.body) && /terminal command asbdiag/.test(m.body), 'live_active ' + JSON.stringify(m));
-m = asbUpdModel(kv('view=live_active\nto_version=V66-test36\ncli_stale=0')); chk(!/asbdiag/.test(m.body), 'stale CLI note without cli_stale');
+for (const done of ['live_active', 'applied_soft', 'applied_reboot'])
+  chk(asbUpdModel(kv('view=' + done + '\nto_version=V66-test41\ncli_stale=1')) === null, 'a finished update still shows a card: ' + done);
+let m;
 m = asbUpdModel(kv('view=live_failed\nto_version=V1\nreason=two_governors')); chk(m.action === 'reboot' && m.tone === 'bad' && /two_governors/.test(m.body), 'failed');
 m = asbUpdModel(kv('view=pending_soft\nto_version=V1\nreason=boot_stage_changed\ndetail=post-fs-data.sh,features.conf,system.prop'));
 chk(m.action === 'soft' && m.body.indexOf('boot-stage files (post-fs-data.sh, features.conf)') > 0 && m.body.indexOf('system.prop') < 0, 'soft ' + m.body);
@@ -12325,15 +12326,13 @@ chk(m.action === 'reboot' && /mounted into system\/vendor \(system\/vendor\/lib6
 for (const r of ['no_hot_install', 'old_disabled', 'bind_payload_changed', 'zygisk_or_init_changed', 'running_version_cannot_quick_restart', 'manager_fallback', 'hot_script_not_run', 'odd'])
   chk(asbUpdModel(kv('view=pending_reboot\nto_version=V1\nreason=' + r)).body.indexOf('{') < 0, 'placeholder left for ' + r);
 m = asbUpdModel(kv('view=reboot_still_needed\nto_version=V1\nreason=overlay_changed\ndetail=a')); chk(m.action === 'reboot', 'still needed');
-m = asbUpdModel(kv('view=applied_reboot\nto_version=V1')); chk(m.action === null && /reboot/.test(m.body), 'applied reboot');
-m = asbUpdModel(kv('view=applied_soft\nto_version=V1')); chk(m.action === null, 'applied soft');
-m = asbUpdModel(kv('view=live_active\nto_version=<img src=x onerror=1>')); chk(m.title.indexOf('<') < 0 && m.title.indexOf(' ') > 0, 'hostile version ' + m.title);
+m = asbUpdModel(kv('view=pending_reboot\nto_version=<img src=x onerror=1>')); chk(m.title.indexOf('<') < 0 && m.title.indexOf(' ') > 0, 'hostile version ' + m.title);
 chk(asbUpdParse('view=a\nview=b\nBAD KEY=1\n=x').view === 'a' && !('BAD KEY' in asbUpdParse('BAD KEY=1')), 'parser');
 process.exit(bad ? 1 : 0);
 JS
 } > "$T/u.js"
 node "$T/u.js" || fail 'model assertions'
-echo "PASS live update webui: every view has title/body/action from the real model, reasons and versions filled, hostile values inert, 13 locales with matching placeholders"
+echo "PASS live update webui: a finished update shows no card; every other view has title/body/action from the real model, reasons and versions filled, hostile values inert, 13 locales with matching placeholders"
 )
 
 t_live_update_contracts() (
@@ -12693,6 +12692,74 @@ sh "$T/run_en.sh" | grep -q 'held by the boot guard' || fail "blocked overlay no
 rm -f "$S/apply_ledger" "$S/managed_props.state"
 sh "$T/run_en.sh" | grep -q 'no read-back record yet' || fail "missing ledger not reported"
 echo "PASS action parameters: features, latest-result knob counts, properties and live overlay files render (en, ru)"
+)
+
+t_bt_offload_off_boot_runtime() (
+# test41 field (03.12): the codec read LHDC 192 kHz, Android's A2DP output stayed at 48 kHz. With
+# offload on, audio policy reconfigures the DSP and keeps its mixer at 48 kHz; only CPU encoding
+# reopens the output at the codec rate. bt_a2dp_offload=off was written live (too late: policy and
+# the Bluetooth stack choose at their start) and service.sh then forced offload back on every boot.
+# Now post-fs-data sets Off before both start and the service stage leaves it; auto/on unchanged.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL bt offload off at boot: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/m/config" "$T/bin"
+cat > "$T/bin/resetprop" <<'SH'
+#!/bin/sh
+echo "resetprop $*" >> "$ASB_T_LOG"
+SH
+chmod +x "$T/bin/resetprop"
+awk '/^# bt_a2dp_offload=off has to be in place/{f=1} f{print} f&&/^fi$/{exit}' "$ROOT/post-fs-data.sh" > "$T/pfd.sh"
+grep -q 'audio_user_policy_enabled' "$T/pfd.sh" || fail 'post-fs-data block not found'
+sed -n '/^apply_bt_runtime() {/,/^}/p' "$ROOT/service.sh" > "$T/svc.sh"
+[ -s "$T/svc.sh" ] || fail 'apply_bt_runtime not found'
+run_case() {
+  printf 'bt_a2dp_offload=%s\n' "$1" > "$T/m/config/governor.conf"
+  : > "$T/log"
+  ASB_T_LOG="$T/log" PATH="$T/bin:$PATH" sh -c '
+    MODDIR="$1"; asb_feature_enabled() { [ "$1" = AUDIO ]; }
+    asb_persist_safe() { echo "setprop $1 $2" >> "$ASB_T_LOG"; }
+    sed "s#/data/adb/asb/audio_user_policy_enabled#$2#" "$3" > "$3.x"; . "$3.x"
+    . "$4"; apply_bt_runtime' _ "$T/m" "$T/flag" "$T/pfd.sh" "$T/svc.sh"
+}
+: > "$T/flag"
+run_case off
+grep -qx 'resetprop -n persist.bluetooth.a2dp_offload.disabled true' "$T/log" || fail "off: platform prop not set early: $(cat "$T/log")"
+grep -qx 'resetprop -n persist.vendor.bluetooth.a2dp_offload.disabled true' "$T/log" || fail 'off: vendor prop not set early'
+grep -q 'a2dp_offload.disabled false' "$T/log" && fail "off: the service stage re-enabled offload: $(cat "$T/log")"
+for v in auto on; do
+  run_case "$v"
+  grep -q 'disabled true' "$T/log" && fail "$v: offload disabled"
+  grep -qx 'setprop persist.bluetooth.a2dp_offload.disabled false' "$T/log" || fail "$v: service stage changed"
+done
+rm -f "$T/flag"; run_case off
+grep -q 'disabled true' "$T/log" && fail 'off applied without an explicit audio policy'
+H="$ROOT/webroot/index.html"
+grep -q "bt_a2dp_offload:APPLY_REBOOT," "$H" || fail 'the card still promises a live apply'
+sed -n "/if (key === 'bt_a2dp_offload') {/,/return;/p" "$H" | grep -q "t_cfg_audio_reboot" || fail 'toast does not ask for a reboot'
+if command -v node >/dev/null 2>&1; then
+  { echo 'const T = (k, d) => d; let _cfgVals = {};'
+    for fn in btRateName btFinalRate; do sed -n "/^function $fn(/,/^}/p" "$H"; done
+    cat <<'JS'
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+let f = btFinalRate({ live_final_a2dp_rate: '48000', live_nominal_codec_rate: '192000' });
+chk(f && f.low && f.out === '48\u00a0kHz' && f.codec === '192\u00a0kHz' && !f.offloadOff, 'test41 field case ' + JSON.stringify(f));
+_cfgVals = { bt_a2dp_offload: 'off' };
+chk(btFinalRate({ live_final_a2dp_rate: '48000', live_nominal_codec_rate: '192000' }).offloadOff, 'offload off not seen');
+f = btFinalRate({ live_final_a2dp_rate: '192000', live_nominal_codec_rate: '192000' }); chk(f && !f.low, 'match shown as low');
+chk(btFinalRate({ live_final_a2dp_rate: 'not_exposed', live_nominal_codec_rate: '192000' }) === null, 'not_exposed read as a rate');
+chk(btFinalRate({ live_final_a2dp_rate: '<b>1</b>', live_rate: '96000' }) === null, 'hostile value accepted');
+process.exit(bad ? 1 : 0);
+JS
+  } > "$T/f.js"
+  node "$T/f.js" || fail 'final rate model'
+fi
+grep -q "T('bt_d_final_offload'" "$H" && grep -q "'bt_l_android_out'" "$H" || fail 'the card does not show the Android output rate'
+for k in bt_l_codec_only bt_l_android_out bt_d_final_ok bt_d_final_low bt_d_final_offload; do
+  [ "$(grep -l "\"$k\"" "$ROOT"/webroot/i18n/*.json | wc -l)" -eq 13 ] || fail "locale key $k"
+done
+echo "PASS bt offload off at boot: Off set in post-fs-data before audio policy and Bluetooth start, the service stage no longer re-enables it, auto/on unchanged, nothing without an explicit audio policy; the card asks for a reboot and names the Android output rate and its cause (13 locales)"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
