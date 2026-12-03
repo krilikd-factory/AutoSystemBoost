@@ -9564,10 +9564,16 @@ bash -n "$I" || fail "installer syntax"
 # The rejected duplicate category checklist is gone; the detailed topic sections remain.
 grep -q 'ASB_SEC_CATEGORIES\|ASB_CAT_' "$I" && fail 'rejected category checklist remains'
 grep -q 'for _c in CPU VM KERNEL DISPLAY FPS AUDIO MEDIA CAMERA' "$I" && fail 'category loop remains'
-for key in ASB_SEC_AUDIO ASB_SEC_CAMERA ASB_SEC_PERF ASB_SEC_LOCATION ASB_SEC_WIFI ASB_SEC_SYSTEM \
-           ASB_SEC_BATTERY ASB_SEC_MEMORY ASB_L_BAT_NIGHT; do
+# V66: one-line sections were folded into their neighbours (Bluetooth and media under audio,
+# location and Wi-Fi under performance, config and governor under device, display, vibration,
+# battery and memory under system). The headings that remain, and every detail line, stay.
+for key in ASB_SEC_AUDIO ASB_SEC_MEDIA ASB_SEC_CAMERA ASB_SEC_PERF ASB_SEC_DEVICE ASB_SEC_SYSTEM \
+           ASB_SEC_MEMORY ASB_SEC_HAPTICS ASB_L_BAT_AUTO ASB_L_BAT_CHARGE ASB_L_BAT_COOL ASB_L_BAT_NIGHT \
+           asb_patch_location_inplace asb_patch_wifi_inplace asb_apply_bt_absvol ASB_D_GOV ASB_D_BLUR; do
   grep -q "$key" "$I" || fail "detailed section lost: $key"
 done
+_heads="$(grep -cE '^[[:space:]]*ui_print "  [^ a-zA-Z$+(.*!•✓↳─-][^ ]*  \$\{ASB_SEC_' "$I")"
+[ "$_heads" -le 7 ] || fail "installer has $_heads emoji section headings again (merged to 7 or fewer)"
 for token in 'ASB_SEC_ZYGISK' 'zygisk/arm64-v8a.so' 'zygisk/armeabi-v7a.so' \
              'ASB_L_ZY_BOTH' 'ASB_L_ZY_ARM64' 'ASB_L_ZY_ARM32' 'ASB_L_ZY_NONE' 'ASB_L_ZY_CHECK' 'ASB_L_ZY_ARM64_NO32'; do
   grep -q "$token" "$I" || fail "Zygisk package state missing: $token"
@@ -12627,6 +12633,61 @@ SH
 chmod +x "$T/bb/find"
 PATH="$T/bb:$PATH" TMPDIR="$T" sh -c '. "$1"; asb_audio_scan' _ "$T/f.sh" && fail "a failing find was accepted"
 echo "PASS audio scan: one walk gives the same 16 lists, in order, as the 16 old finds ($checked shell/tool combinations; failing find falls back)"
+)
+
+t_action_parameters_block() (
+# Action window, PARAMETERS block: counts come from the module's own records. Feature groups
+# from features.conf; settings/kernel knobs from each key's LATEST ledger result (a refusal
+# later corrected counts as working; retired keys and reconcile/trial rows do not count);
+# system properties from the applier's state; overlay files compared with what is served at
+# the real path. Rendered in English and Russian with stand-in paths.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL action parameters: $*" >&2; exit 1; }
+M="$T/mod"; S="$T/state"; R="$T/root"
+mkdir -p "$M/system/vendor/etc/audio" "$S" "$R/system/vendor/etc/audio"
+printf '# c\nAUDIO=1\nBT=1  # x\nCAMERA=0\nLOG=1\n' > "$M/features.conf"
+{
+  echo '1|settings|a|1|0|0|not_writable|'
+  echo '2|settings|a|1|0|1|applied|'
+  echo '3|sysfs|/sys/x|1|0|1|already_set|'
+  echo '4|sysfs|/sys/y|1||unsupported|unsupported|'
+  echo '5|settings|b|1|0|0|readback_mismatch|'
+  echo '6|settings|c|1|0|0|safety_veto|'
+  echo '7|settings|assisted_gps_enabled|1|0|0|not_writable|'
+  echo '8|reconcile|drift|1|0|0|not_writable|'
+}> "$S/apply_ledger"
+printf 'status=applied\nreason=ok\napplied=120\nskipped=30\n' > "$S/managed_props.state"
+echo one > "$M/system/vendor/etc/mixer_paths.xml"; echo one > "$R/system/vendor/etc/mixer_paths.xml"
+echo two > "$M/system/vendor/etc/audio/x.xml";     echo old > "$R/system/vendor/etc/audio/x.xml"
+awk '/^# PARAMETERS \(V66\)/,/^unset _pf_on/' "$ROOT/action.sh" \
+  | sed "s|/data/adb/asb/|$S/|g; s|_po_root=/proc/1/root|_po_root=$R|; s|\[ -r /proc/1/root/system \]|true|" > "$T/block.sh"
+grep -q 'T_P_FILES' "$T/block.sh" || fail "block not found"
+for lang in en ru; do
+  {
+    awk '/^_s\(\) \{/{print} /^_f\(\) \{/{print} /^_join\(\) \{/,/^}/' "$ROOT/action.sh"
+    sed -n '/^T_PARAMS_HEAD=/,/^T_P_FILES_REST=/p' "$ROOT/action.sh"
+    [ "$lang" = ru ] && sed -n '/^T_PARAMS_HEAD=/,/^T_P_FILES_REST=/p' "$ROOT/runtime/i18n/action_ru.sh"
+    echo "MODDIR='$M'"
+    cat "$T/block.sh"
+  } > "$T/run_$lang.sh"
+  sh "$T/run_$lang.sh" > "$T/out_$lang" 2>"$T/err_$lang" || fail "$lang: exit $? $(cat "$T/err_$lang")"
+  [ -s "$T/err_$lang" ] && fail "$lang stderr: $(cat "$T/err_$lang")"
+done
+o="$T/out_en"
+grep -q 'Feature groups on: 3 of 4' "$o" || fail "features: $(cat "$o")"
+grep -q 'Settings and kernel knobs: 5 checked, 2 working' "$o" || fail "knobs: $(cat "$o")"
+grep -q '1 not on this device  ·  1 refused by the system  ·  1 held back' "$o" || fail "knob split: $(cat "$o")"
+grep -q 'System properties: 120 set, 30 left' "$o" || fail "props: $(cat "$o")"
+grep -q 'Config files in the overlay: 2, live on the system: 1' "$o" || fail "files: $(cat "$o")"
+grep -q '1 of them not live right now' "$o" || fail "files rest: $(cat "$o")"
+grep -q 'ПАРАМЕТРЫ' "$T/out_ru" && grep -q 'проверено 5, работают 2' "$T/out_ru" || fail "ru: $(cat "$T/out_ru")"
+touch "$S/vendor_overlay_blocked"
+sh "$T/run_en.sh" | grep -q 'held by the boot guard' || fail "blocked overlay not reported"
+rm -f "$S/apply_ledger" "$S/managed_props.state"
+sh "$T/run_en.sh" | grep -q 'no read-back record yet' || fail "missing ledger not reported"
+echo "PASS action parameters: features, latest-result knob counts, properties and live overlay files render (en, ru)"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
