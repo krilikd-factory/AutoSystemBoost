@@ -12451,6 +12451,182 @@ printf '%s\n' "$out" | grep -q '^reason=overlay_changed$' || fail "a real XML ch
 echo "PASS dsp registration idempotent: three registrations give one file under sh and bash; whitespace-only XML lines do not force a reboot, a real change still does"
 )
 
+t_installer_sedi_multi_equivalence() (
+# Installer speed: the long runs of "sedi EXPR $FILE" (one sed+cat+rm and a full rewrite per
+# expression, about a hundred per mixer_paths*.xml) became one sedi_multi pass per run. Every
+# run in common/install.sh is replayed both ways - one sedi per expression, and the run as
+# sedi_multi - on input built from its own patterns and replacements, under every shell and
+# with GNU and busybox sed; the files must be byte-identical. A run holding an expression sed
+# rejects must still match the old per-expression result (fallback).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL sedi_multi: $*" >&2; exit 1; }
+awk '/^sedi\(\) \{/,/^}/' "$ROOT/common/install.sh" > "$T/f.sh"
+awk '/^sedi_multi\(\) \{/,/^}/' "$ROOT/common/install.sh" >> "$T/f.sh"
+grep -q '^sedi_multi() {' "$T/f.sh" || fail "sedi_multi not found in install.sh"
+python3 - "$ROOT/common/install.sh" "$T" <<'PY'
+import re, sys, random, pathlib
+src = pathlib.Path(sys.argv[1]).read_text().split('\n')
+out = pathlib.Path(sys.argv[2])
+runs = []
+i = 0
+while i < len(src):
+    if re.match(r'^\s*sedi_multi "\$\w+" \\$', src[i]):
+        exprs = []
+        i += 1
+        while True:
+            m = re.match(r"^\s*'([^']*)'( \\)?$", src[i])
+            if not m: raise SystemExit('FAIL sedi_multi: unparsable run line: ' + src[i])
+            exprs.append(m.group(1)); i += 1
+            if not m.group(2): break
+        runs.append(exprs)
+    else:
+        i += 1
+if len(runs) < 10: raise SystemExit('FAIL sedi_multi: only %d runs found' % len(runs))
+rnd = random.Random(7)
+def lit(t): return t.replace('\\', '')
+for n, ex in enumerate(runs):
+    pieces = []
+    for e in ex:
+        if e.startswith('s/'):
+            a, b, _ = e[2:].split('/')
+            pieces += [lit(a), lit(b)]
+        else:
+            pieces.append(lit(e[1:].split('/')[0]))
+    lines = ['<?xml version="1.0"?>', '<mixer>']
+    for _ in range(400):
+        k = rnd.choice([1, 1, 2, 3])
+        lines.append('    <ctl ' + ' '.join(rnd.choice(pieces) for _ in range(k)) + ' />')
+    lines += ['</mixer>', '<ctl ' + pieces[0] + ' />']
+    (out / ('run%d.in' % n)).write_text('\n'.join(lines))  # last line without a newline
+    (out / ('run%d.ex' % n)).write_text('\n'.join(ex) + '\n')
+    (out / ('run%d.bad' % n)).write_text('\n'.join(ex[:1] + ['s/[unclosed/x/g'] + ex[1:]) + '\n')
+(out / 'runs').write_text(str(len(runs)))
+PY
+N="$(cat "$T/runs")"
+mkdir -p "$T/bb"; for a in sed cat rm; do ln -sf "$(command -v busybox)" "$T/bb/$a"; done
+checked=0
+for SH in sh bash mksh "busybox sh"; do
+  for TOOLS in gnu busybox; do
+    P="$PATH"; [ "$TOOLS" = busybox ] && P="$T/bb:$PATH"
+    n=0
+    while [ "$n" -lt "$N" ]; do
+      for kind in ex bad; do
+        cp "$T/run$n.in" "$T/old"; cp "$T/run$n.in" "$T/new"
+        PATH="$P" $SH -c '. "$1"; while IFS= read -r e; do sedi "$e" "$2"; done < "$3"' _ "$T/f.sh" "$T/old" "$T/run$n.$kind"
+        # every expression is its own argument, as in install.sh
+        PATH="$P" $SH -c '. "$1"; f="$2"; x="$3"; set --; while IFS= read -r e; do set -- "$@" "$e"; done < "$x"; sedi_multi "$f" "$@"' _ "$T/f.sh" "$T/new" "$T/run$n.$kind"
+        cmp -s "$T/old" "$T/new" || fail "$SH/$TOOLS run $n ($kind): $(diff "$T/old" "$T/new" | head -4)"
+        [ "$kind" = ex ] && { cmp -s "$T/old" "$T/run$n.in" && fail "run $n changed nothing - the input does not exercise it"; }
+        ls "$T"/*.asbsed.* "$T"/*.asbtmp.* >/dev/null 2>&1 && fail "$SH/$TOOLS run $n left temp files"
+        checked=$((checked + 1))
+      done
+      n=$((n + 1))
+    done
+  done
+done
+echo "PASS sedi_multi: all $N installer runs byte-identical to one sedi per expression ($checked comparisons: sh, bash, mksh, busybox sh x GNU/busybox sed, valid and fallback)"
+)
+
+t_installer_audio_scan_equivalence() (
+# Installer speed: the sixteen audio/BT config lists came from sixteen find runs over /system,
+# /vendor, /system_ext and /product; asb_audio_scan walks them once. On a generated tree with
+# every edge the old expressions had - case, symlinks, directories with a matching name,
+# /system/odm and /system/my_product (excluded only in the main branch), lib*/media*/vintf/
+# selinux, the two "-o -iname" branches - plus random entries, every list must equal the old
+# code's list, line for line and in order, under each shell with GNU and busybox find/grep/sed.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL audio scan: $*" >&2; exit 1; }
+R="$T/r"
+for fn in asb_audio_scan_legacy asb_audio_list asb_audio_scan; do
+  awk "/^$fn\\(\\) \\{/,/^}/" "$ROOT/common/install.sh"
+done > "$T/raw.sh"
+[ "$(grep -c '() {$' "$T/raw.sh")" = 3 ] || fail "functions not found"
+python3 - "$T/raw.sh" "$R" > "$T/f.sh" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+print(re.sub(r'(?<=[\s"(|])/(system_ext|system|vendor|product)\b', sys.argv[2] + r'/\1', s))
+PY
+grep -q "$R/system/odm/\*|$R/system/my_product/\*)" "$T/f.sh" || fail "root rewrite missed the case pattern"
+python3 - "$R" <<'PY'
+import os, random, sys
+R = sys.argv[1]
+def mk(path, kind='f'):
+    p = R + path
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    if kind == 'f': open(p, 'w').write('x')
+    elif kind == 'd': os.makedirs(p, exist_ok=True)
+    elif kind == 'l': os.symlink(R + '/vendor/etc/target.txt', p)
+    elif kind == 'dl': os.symlink(R + '/nowhere', p)
+mk('/vendor/etc/target.txt')
+fixed = [
+ ('/vendor/etc/mixer_paths.xml','f'), ('/vendor/etc/audio/sku_pineapple/mixer_paths_qrd.xml','f'),
+ ('/vendor/etc/MIXER_PATHS_UP.XML','f'), ('/vendor/etc/mixer_paths_link.xml','l'),
+ ('/vendor/etc/mixer_paths_dir.xml','d'), ('/system/odm/etc/mixer_paths.xml','f'),
+ ('/system/my_product/etc/resourcemanager_x.xml','f'), ('/system/odm/etc/audio_io_policy.conf','f'),
+ ('/vendor/etc/audio_io_policy.conf','l'), ('/vendor/etc/Audio_IO_Policy.conf','f'),
+ ('/vendor/etc/resourcemanager_dir.xml','d'), ('/vendor/etc/resourcemanager_dangling.xml','dl'),
+ ('/system/odm/etc/resourcemanager_mixer_paths.xml','f'), ('/vendor/etc/resourcemanager_mixer_paths.xml','l'),
+ ('/vendor/lib64/mixer_paths.xml','f'), ('/vendor/libfoo/x/usb_audio.xml','f'), ('/vendor/etc/vintf/usb.xml','f'),
+ ('/product/media/x/a2dp_audio.xml','f'), ('/product/Media/a2dp_audio.xml','f'), ('/system/etc/selinux/bt_stack.conf','f'),
+ ('/system_ext/etc/audio_output_policy.conf','f'), ('/system/etc/media_codecs_google_audio.xml','f'),
+ ('/system/etc/sound_trigger_platform_info.xml','f'), ('/vendor/etc/bt_configstore.conf','f'),
+ ('/vendor/etc/bluetooth_qti_audio_policy_configuration.xml','f'), ('/vendor/etc/audio_policy_configuration.xml','f'),
+ ('/vendor/etc/audio_effects.xml','f'), ('/vendor/etc/audio_effects.conf','f'), ('/vendor/etc/audio_configs_stock.xml','f'),
+ ('/vendor/etc/audio_platform_info_intcodec.xml','f'), ('/vendor/etc/audio_cloud_control.xml','f'),
+ ('/vendor/etc/vehicle_x.xml','f'), ('/vendor/etc/virtual_x.xml','f'), ('/system/my_product/etc/usb_x.xml','f'),
+ ('/vendor/etc/mixer_paths', 'f'), ('/vendor/etc/mixer_paths.xml.bak','f'), ('/vendor/etc/.mixer_paths_hidden.xml','f'),
+ ('/system/odmx/mixer_paths.xml','f'), ('/system/my_product_x/resourcemanager_y.xml','f'),
+]
+for p, k in fixed: mk(p, k)
+seen = set(p for p, _ in fixed)
+rnd = random.Random(11)
+dirs = ['/system/etc','/vendor/etc','/vendor/etc/audio','/system_ext/etc','/product/etc','/system/odm/etc',
+        '/system/my_product/etc','/vendor/lib','/vendor/etc/vintf','/product/media','/vendor/etc/selinux',
+        '/vendor/Etc','/system/etc/libs','/vendor/mediax/etc','/system/x/odm']
+names = ['mixer_paths','Mixer_Path','audio_platform_info','audio_configs','audio_effects','audio_cloud_control',
+         'audio_policy_configuration','a2dp','vehicle','virtual','usb','bluetooth','audio_output_policy',
+         'audio_io_policy','bt_configstore','bt_stack','media_codecs_x_audio','sound_trigger_platform_info',
+         'resourcemanager','other','A2DP','USB']
+for _ in range(1500):
+    d = rnd.choice(dirs); n = rnd.choice(names) + rnd.choice(['','_a','_b2','-x']) + rnd.choice(['.xml','.XML','.conf','.Conf','.txt',''])
+    p = d + '/' + n
+    if p in seen: continue
+    seen.add(p)
+    mk(p, rnd.choice(['f','f','f','f','l','d','dl']))
+PY
+mkdir -p "$T/bb"; for a in find grep sed; do ln -sf "$(command -v busybox)" "$T/bb/$a"; done
+VARS="MPATHS APINF ACONFS AEFFECT ACCXML APCXML A2DPXML VEHXML VIRTXML USBXML BTQTIXML APIOCXML BTCONF BTCONF2 MEDCA SNDTRPL"
+dump='for v in '"$VARS"'; do eval "printf \"%s=[%s]\n\" \$v \"\$$v\""; done'
+checked=0
+for SH in sh bash mksh "busybox sh"; do
+  for TOOLS in gnu busybox; do
+    P="$PATH"; [ "$TOOLS" = busybox ] && P="$T/bb:$PATH"
+    PATH="$P" TMPDIR="$T" $SH -c '. "$1"; asb_audio_scan_legacy 2>/dev/null; '"$dump" _ "$T/f.sh" > "$T/old"
+    PATH="$P" TMPDIR="$T" $SH -c '. "$1"; asb_audio_scan || exit 9; '"$dump" _ "$T/f.sh" > "$T/new" \
+      || fail "$SH/$TOOLS: the single scan failed and would have fallen back"
+    cmp -s "$T/old" "$T/new" || fail "$SH/$TOOLS: $(diff "$T/old" "$T/new" | head -6)"
+    ls "$T"/asb_scan_* >/dev/null 2>&1 && fail "$SH/$TOOLS left scan files"
+    checked=$((checked + 1))
+  done
+done
+for v in MPATHS SNDTRPL APIOCXML USBXML; do
+  grep -q "^$v=\[\]$" "$T/old" && fail "fixture gives an empty $v - it does not exercise the list"
+done
+grep -q 'resourcemanager_dir.xml' "$T/old" || fail "fixture misses the -o branch directory case"
+# A find that fails must take the old path.
+cat > "$T/bb/find" <<'SH'
+#!/bin/sh
+exit 1
+SH
+chmod +x "$T/bb/find"
+PATH="$T/bb:$PATH" TMPDIR="$T" sh -c '. "$1"; asb_audio_scan' _ "$T/f.sh" && fail "a failing find was accepted"
+echo "PASS audio scan: one walk gives the same 16 lists, in order, as the 16 old finds ($checked shell/tool combinations; failing find falls back)"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
