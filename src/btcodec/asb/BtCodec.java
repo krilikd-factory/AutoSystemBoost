@@ -76,7 +76,13 @@ public final class BtCodec {
     private static int evConn = 0, evActive = 0, evCodec = 0, evAdapter = 0, evDevice = 0, evPlayback = 0, fallbackCount = 0, rearmCount = 0;
     /* V66 test34: a call on the headset restarts the A2DP session; the next music start may rearm
      * once more (rearmAllowed), bounded by REARM_MAX and the write budget. */
-    private static int rearmAllowed = 1, callsEnded = 0;
+    private static int rearmAllowed = 0, callsEnded = 0;
+    /* Field 03.12 (test46 fade log): the first music start on a link that already reads 192 kHz
+     * found the DSP's A2DP session at 192 kHz already (PAL MFC 192000 before any write); the
+     * first-playback rearm took it to 96 and back, two stream restarts = two audible fades. The
+     * players are told the codec by the announce now, so the rearm is not made on a plain first
+     * start: only where nothing else reached the player (announce refused) or after a call. */
+    static boolean rearmOnStart = false;
     private static boolean callActive = false;
     private static String rearmCause = "none", modeSource = "none";
     private static Object audioMgr = null;
@@ -938,7 +944,7 @@ public final class BtCodec {
         attempt++;
         ctxDev = dev; ctxKey = key; ctxLost = false; ctxWhy = why;
         rearmBusy = false; rearmCount = 0; rearmState = "not_needed"; activatedInPlayback = false; lastWriteInPlayback = false;
-        rearmAllowed = 1; rearmCause = "none";
+        rearmAllowed = rearmOnStart ? 1 : 0; rearmCause = "none";
         /* A new link: the stack announces its codec itself, and the players are new to it again. */
         heardPlayers.clear(); announceCount = 0; announceAt = -1;
         if (!announceOff) announceState = "none";
@@ -1115,7 +1121,8 @@ public final class BtCodec {
      * write during playback in this connection, one bounded rearm - 96 kHz (only when the headset
      * offers it), then the requested pair - counted in the write budget, once per
      * connection generation, never on every track. The final A2DP rate is not readable here
-     * (final_a2dp_rate=not_exposed); a rearm is reported as final_a2dp_unverified. */
+     * (final_a2dp_rate=not_exposed); a rearm is reported as final_a2dp_unverified.
+     * Since test47 (field 03.12 fade log) not on a plain first start: see rearmOnStart. */
     static boolean maybeRearm(boolean exit, Object dev, Object cfg, Profile p, long sel) {
         if (exit || !playbackActive || activatedInPlayback || rearmCount >= rearmAllowed || p.r != 0x20) return false;
         if (callActive) return false;                                   /* the call's own audio, not music */
