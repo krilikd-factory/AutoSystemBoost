@@ -10988,6 +10988,9 @@ t_bt_codec_attempts_runtime() (
             E16_rearm_again_after_call E17_calls_bounded_by_budget E18_call_before_any_activation E19_rearm_dwells_at_96 E20_final_rate_from_audio_device E21_lower_quality_192_rearm \
             E22_own_reopen_is_not_a_connection E23_real_disconnect_in_the_echo_window \
             S01_as_shell_drops_to_2000 S02_as_shell_refused_runs_nothing \
+            A01_later_player_is_told_the_codec A02_announce_waits_for_the_helpers_own_writes \
+            A03_announce_is_rate_limited_and_not_for_an_unkept_pair A04_announce_refused_rearms_for_the_new_player \
+            A05_announce_answered_by_a_reopen_turns_itself_off \
             G01_ldac_index_encoding G02_max_guard_after_drop G03_fixed_990_no_guard G04_drop_without_top_no_guard \
             G05_device_change_not_a_drop G06_stack_restart_at_990 G07_stack_restart_without_top; do
     out="$(java -cp "$T/c" asb.BtSim "$sc" 2>&1 | grep -v '^Picked up')" || fail "$out"
@@ -11003,11 +11006,15 @@ t_bt_codec_attempts_runtime() (
   # channel mode, F - the High candidate swapped for the link's current ABR before the first write,
   # G - the stale-readback guard removed.
   # Field 03.12 (test42): O - the output re-opening after ASB's own write read as a new connection.
+  # Field 03.12 (test43): P - a player that joins later is not told the codec, Q - the announce
+  # does not wait for the helper's own rearm (the intermediate rate goes out), R - no rate limit,
+  # S - an output re-open in answer to the announce read as a new connection.
   for mut in A:F06_late_readback B:F17_field_high_to_abr_192 C:F01_stack_keeps_0x8009 D:F21_three_rates_budget \
              E:F02_max_48_to_192 F:F19_reject_only_high_192 G:F06_late_readback \
              H:E01_healthy_idle_queue_empty I:E02_nominal_192_playback_rearm J:E08_fallback_bounded_no_device \
              K:G01_ldac_index_encoding L:G02_max_guard_after_drop M:E16_rearm_again_after_call N:E21_lower_quality_192_rearm \
-             O:E22_own_reopen_is_not_a_connection; do
+             O:E22_own_reopen_is_not_a_connection P:A01_later_player_is_told_the_codec Q:A02_announce_waits_for_the_helpers_own_writes \
+             R:A03_announce_is_rate_limited_and_not_for_an_unkept_pair S:A05_announce_answered_by_a_reopen_turns_itself_off; do
     m="${mut%%:*}"; sc="${mut#*:}"
     cp "$ROOT/src/btcodec/asb/BtCodec.java" "$T/m/BtCodec.java"
     case "$m" in
@@ -11026,6 +11033,10 @@ t_bt_codec_attempts_runtime() (
       L) sed -i 's/(linkGuard ? 1003 : 1000)/1000/' "$T/m/BtCodec.java" ;;
       N) sed -i 's/        if (!(wantRate == 0x20 || wantRate == R_MAX)) return false;/        if (!(wantRate == 0x20 || (wantRate == R_MAX \&\& prof == 0))) return false;/' "$T/m/BtCodec.java" ;;
       O) sed -i 's/        if (ownEcho()) { evEcho++;/        if (false) { evEcho++;/' "$T/m/BtCodec.java" ;;
+      P) sed -i 's/        if (fresh) announceSoon(ANNOUNCE_DELAY_MS);/        if (false) announceSoon(ANNOUNCE_DELAY_MS);/; s/event("playback", false, DEBOUNCE_MS); announceSoon(ANNOUNCE_DELAY_MS); }/event("playback", false, DEBOUNCE_MS); }/' "$T/m/BtCodec.java" ;;
+      Q) sed -i 's/        boolean settled = !awaiting \&\& !rearmBusy \&\& !ctxLost \&\& ctxDev != null \&\& terminal != null \&\& kept(terminal);/        boolean settled = ctxDev != null;/' "$T/m/BtCodec.java" ;;
+      S) sed -i 's/        if (announceEcho(added)) { evEcho++; republish(); return; }//' "$T/m/BtCodec.java" ;;
+      R) sed -i 's/announceAt >= 0 \&\& now - announceAt < ANNOUNCE_GAP_MS ? ANNOUNCE_GAP_MS - (now - announceAt) : 0;/0;/' "$T/m/BtCodec.java" ;;
     esac
     ! cmp -s "$T/m/BtCodec.java" "$ROOT/src/btcodec/asb/BtCodec.java" || fail "mutation $m no longer applies"
     rm -rf "$T/mc"; mkdir "$T/mc"
@@ -11042,7 +11053,7 @@ t_bt_codec_attempts_runtime() (
   MODDIR="$T/m" ASB_CONFIG_STATE="$T/s" sh "$sc" status | grep -qx 'want_rate=max' || fail 'max rate is not read'
   grep -q "bt_ldac_(quality|rate)=" "$ROOT/service.sh" && grep -q 'max|990|660|330|abr|44|48|88|96|192' "$ROOT/service.sh" || fail 'boot does not start the helper for Maximum'
   grep -q 'result=busy' "$sc" || fail 'a one-shot apply can still race the watcher'
-  echo 'PASS bt codec attempts: 63 JVM scenarios on the real helper (as-shell for the log sender: one command as uid 2000 with its output and exit code, nothing run when the uid does not change; field 03.12: the A2DP output re-opening after its own codec write is not a new connection - one rearm, no 96/192 loop; a real disconnect in that window still is; mutation O caught; test40: a kept lower-quality pair at 192 kHz rearms once per connection, mutation N caught; a playback stop is published at once without a write, ledger line or callback; V66 test32: LDAC quality read in the 0-3 index form matched without a rewrite loop, Maximum goes adaptive after a drop of the link that held 990, a fixed 990 is kept, no guard without the top quality or on a device change; 2 more mutations caught; V66 test31: healthy idle schedules nothing, one 96->192 activation rearm per connection when playback starts on a link already at 192 or written before playback, none on a write during playback, none without 96 kHz, interrupted rearm dropped, bounded fallback only without an event source, audio-device callback connection, playback storm, budget, conflict), 10 mutations caught; earlier: (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
+  echo 'PASS bt codec attempts: 68 JVM scenarios on the real helper (field 03.12 test43: a player that starts or joins after the codec write is told the stack'"'"'s current status with the stack'"'"'s own broadcast - no codec write, after the helper'"'"'s own rearm, rate limited, nothing for an unkept pair or during a call, a refused send falls back to the bounded rearm, an output re-open in answer to it is not a connection and the second one turns the announce off; mutations P Q R S caught; as-shell for the log sender: one command as uid 2000 with its output and exit code, nothing run when the uid does not change; field 03.12: the A2DP output re-opening after its own codec write is not a new connection - one rearm, no 96/192 loop; a real disconnect in that window still is; mutation O caught; test40: a kept lower-quality pair at 192 kHz rearms once per connection, mutation N caught; a playback stop is published at once without a write, ledger line or callback; V66 test32: LDAC quality read in the 0-3 index form matched without a rewrite loop, Maximum goes adaptive after a drop of the link that held 990, a fixed 990 is kept, no guard without the top quality or on a device change; 2 more mutations caught; V66 test31: healthy idle schedules nothing, one 96->192 activation rearm per connection when playback starts on a link already at 192 or written before playback, none on a write during playback, none without 96 kHz, interrupted rearm dropped, bounded fallback only without an event source, audio-device callback connection, playback storm, budget, conflict), 10 mutations caught; earlier: (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
 )
 
 t_bt_diag_grade_runtime() (
