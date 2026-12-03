@@ -5015,9 +5015,6 @@
   "bfx_resume_confirm": "Yeniden derlemeye devam etmek için tekrar dokunun",
   "bfx_resumed": "Bitmiş uygulamalardan sonra devam ediliyor; istatistik sıfırlama sonu bekliyor",
   "bfx_reboot_busy": "Battery Fix uygulamaları yeniden derliyor ({done} / {total}). Şimdi yeniden başlatmak bunu keser; daha sonra devam edilebilir. Yine de yeniden başlatmak için tekrar dokunun.",
-  "bt_l_codec_only": "Bluetooth kodeğinde %s",
-  "bt_l_android_out": "Android %s veriyor",
   "bt_d_final_ok": "Android kodekle aynı şekilde {out} veriyor",
-  "bt_d_final_low": "Kodek {codec} çalışırken Android {out} veriyor: ROM’un ses sistemi çıkışını {codec} ile açmadı",
-  "bt_d_final_offload": "Kodek {codec} çalışırken Android {out} veriyor: Bluetooth donanım kodeği açıkken hızı telefonun DSP’si yükseltir. Oynatıcılarda {codec} için: Bluetooth donanım kodeği → Kapalı, sonra yeniden başlat"
+  "bt_d_final_low": "Android {out} veriyor; kodek kulaklığa {codec} iletiyor (oynatıcıdaki son ok)"
 }
