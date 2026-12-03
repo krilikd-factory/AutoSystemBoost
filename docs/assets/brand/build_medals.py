@@ -6,11 +6,11 @@ usage: python3 build_medals.py            (run from this directory) -> medals.sv
 
 One SVG, shown on GitHub through <img>: no scripts, no external files or fonts. The motion is
 SMIL inside the SVG (a gold shine sweeping each disc, slowly turning rays, the eye's pulse),
-staggered so the four medals never flash at once. Each medal names a real project.
+staggered so the medals never flash at once. Each medal names a real project.
 """
 import math
 
-W, H = 1280, 420
+W, H = 1400, 420
 SERIF = "'Cinzel', 'Trajan Pro', 'Times New Roman', Georgia, serif"
 R = 88           # disc radius
 CY = 196         # disc centre
@@ -21,7 +21,9 @@ MEDALS = [
     ("eye", "eye", "LUX E TENEBRIS", "ALL-SEEING KERNEL", "KRILIKD Kernel · OnePlus 15"),
     ("pill", "pillars", "AUDI · VIDE · TACE", "KEEPER OF THE PILLARS", "KriZygisk · every root manager"),
     ("star", "star", "FIAT LUX", "MASTER OF LIGHT", "AutoSystemBoost · Smart"),
+    ("lodge", "lodge", "SAPIENTIA · VIS · DECOR", "ONEPLUS LODGE", "OnePlus 15 · reference device"),
 ]
+N = len(MEDALS)
 
 
 def f(x):
@@ -100,6 +102,23 @@ def emblem(kind, cx, cy, i):
             + pillar(cx - 30, "J") + pillar(cx + 30, "B")
             + f'<path d="M{f(cx)} {f(cy - 30)}L{f(cx - 7)} {f(cy - 12)}L{f(cx + 7)} {f(cy - 12)}Z" fill="url(#gold)"/>'
         )
+    if kind == "lodge":
+        # the lodge: a temple front (pediment, four columns, three steps) with a radiant 15
+        top, base = cy - 44, cy + 30
+        cols = "".join(
+            f'<rect x="{f(cx - 37 + k * 22)}" y="{f(cy - 12)}" width="8" height="{f(base - cy + 12)}" fill="url(#goldv)"/>'
+            for k in range(4))
+        steps = "".join(
+            f'<rect x="{f(cx - 46 - k * 5)}" y="{f(base + k * 6)}" width="{f(92 + k * 10)}" height="6" rx="1" '
+            f'fill="url(#gold)" opacity="{1 - k * .15:.2f}"/>' for k in range(3))
+        return (
+            f'<path d="{rays(cx, top + 22, 14, 22, 34, 0.07)}" fill="url(#gold)" opacity=".6">'
+            f'<animate attributeName="opacity" values=".35;.8;.35" dur="4s" begin="{i * .9}s" repeatCount="indefinite"/></path>'
+            f'<path d="M{f(cx)} {f(top)}L{f(cx - 50)} {f(cy - 16)}H{f(cx + 50)}Z" fill="#06211a" {gs} stroke-width="4"/>'
+            f'<text x="{f(cx)}" y="{f(cy - 21)}" text-anchor="middle" class="s" font-size="15" font-weight="700" fill="url(#gold)">15</text>'
+            f'<rect x="{f(cx - 48)}" y="{f(cy - 16)}" width="96" height="5" fill="url(#gold)"/>'
+            + cols + steps
+        )
     # blazing star: a five-pointed star in a crown of rays, the light turning slowly
     pts = []
     for k in range(10):
@@ -119,7 +138,7 @@ def emblem(kind, cx, cy, i):
 
 def medal(i, m):
     key, kind, motto, title, sub = m
-    cx = W / 8 + i * W / 4
+    cx = W / (2 * N) + i * W / N
     ring = R - 16
     shine_begin = f"{i * 1.25}s"
     ribbon_top, ribbon_bot = 10, CY - R + 14
@@ -155,13 +174,13 @@ def medal(i, m):
         <animate attributeName="opacity" values="0;.9;.9;0" keyTimes="0;.15;.8;1" dur="1.6s" begin="{shine_begin};shine{i}.end+5s"/>
       </rect>
     </g>
-    <text x="{f(cx)}" y="{CY + R + 52}" text-anchor="middle" class="s" font-size="19" font-weight="700" letter-spacing="2" fill="url(#goldt)">{title}</text>
-    <text x="{f(cx)}" y="{CY + R + 76}" text-anchor="middle" class="u" font-size="13" fill="#6ee7b7">{sub}</text>
+    <text x="{f(cx)}" y="{CY + R + 52}" text-anchor="middle" class="s" font-size="16" font-weight="700" letter-spacing="1.2" fill="url(#goldt)">{title}</text>
+    <text x="{f(cx)}" y="{CY + R + 74}" text-anchor="middle" class="u" font-size="12.5" fill="#6ee7b7">{sub}</text>
   </g>"""
 
 
 def build():
-    clips = "".join(f'<clipPath id="disc{i}"><circle cx="{f(W / 8 + i * W / 4)}" cy="{CY}" r="{R}"/></clipPath>'
+    clips = "".join(f'<clipPath id="disc{i}"><circle cx="{f(W / (2 * N) + i * W / N)}" cy="{CY}" r="{R}"/></clipPath>'
                     for i in range(len(MEDALS)))
     body = "".join(medal(i, m) for i, m in enumerate(MEDALS))
     label = "; ".join(f"{m[3].title()}: {m[4]}" for m in MEDALS)
