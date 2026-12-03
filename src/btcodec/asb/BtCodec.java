@@ -81,6 +81,25 @@ public final class BtCodec {
     private static String rearmCause = "none", modeSource = "none";
     private static Object audioMgr = null;
     static final int REARM_MAX = 3;
+    /* Field 03.12 (test43, OnePlus 15, LHDC V5): the link read 192 kHz, the value-changing write
+     * landed while one player was playing, and a player started later still did not show 192 kHz.
+     * An application without Bluetooth privileges cannot ask the stack for the codec; it learns it
+     * from the stack's CODEC_CONFIG_CHANGED broadcast, and only while its process is alive. A
+     * player started after the last codec change therefore never hears of it (the manual
+     * "Adaptive -> Maximum" worked because it was done while that player was playing). So the
+     * CURRENT status of the stack - what getCodecStatus returns now, nothing made up - is sent
+     * again as that broadcast when playback starts and when a new player joins: no codec write,
+     * no audio re-open, on an event, rate limited. Inference from the field, not a documented
+     * contract of any player: the result is published as announce_* and, where the broadcast
+     * cannot be sent, the next playback start may rearm once more instead (bounded as before). */
+    private static Context appCtx = null;
+    private static boolean announceDue = false;
+    private static int announceCount = 0, announceTries = 0, evOwnAnnounce = 0;
+    private static long announceAt = -1;
+    private static String announceState = "none";
+    private static final java.util.HashSet<Integer> heardPlayers = new java.util.HashSet<Integer>();
+    static final long ANNOUNCE_DELAY_MS = 1500, ANNOUNCE_GAP_MS = 2500, ANNOUNCE_ECHO_MS = 1500, ANNOUNCE_REOPEN_MS = 6000;
+    static final int ANNOUNCE_RETRY_MAX = 6;
     private static String lastEventAction = "none", trigger = "boot_initial", lastEvalTrigger = "none", nextReason = "none";
     private static String rearmState = "not_needed", lastSt = "watch", lastWhy = "", ledgerKey = "";
     private static long lastEventUptime = -1, lastEvalUptime = -1;
@@ -399,6 +418,7 @@ public final class BtCodec {
     }
 
     private static void connected(Context ctx) {
+        appCtx = ctx;
         if ("status".equals(mode)) { finish(describe(), 0); return; }
         if ("apply".equals(mode)) { evaluate(true); return; }
         /* Registered once per process: the profile proxy reconnects after Bluetooth off/on and
@@ -415,6 +435,7 @@ public final class BtCodec {
                         if (CONN_CHANGED.equals(a)) { evConn++; ctxLost = true; if (disconnected(i)) linkLost = true; event("connection", true, DEBOUNCE_MS); }
                         else if (ACTIVE_CHANGED.equals(a)) { evActive++; ctxLost = true; event("active_device", true, DEBOUNCE_MS); }
                         else if (ADAPTER_CHANGED.equals(a)) { evAdapter++; ctxLost = true; event("adapter", true, DEBOUNCE_MS); }
+                        else if (announceAt >= 0 && SystemClock.uptimeMillis() - announceAt < ANNOUNCE_ECHO_MS) evOwnAnnounce++;
                         else { evCodec++; event("codec", true, DEBOUNCE_MS); }
                     }
                 }, f, null, handler);
@@ -448,7 +469,7 @@ public final class BtCodec {
         } catch (Throwable ignored) { devCb = false; }
         try {
             m.registerAudioPlaybackCallback(new android.media.AudioManager.AudioPlaybackCallback() {
-                @Override public void onPlaybackConfigChanged(List<android.media.AudioPlaybackConfiguration> c) { playbackChanged(playing(c)); }
+                @Override public void onPlaybackConfigChanged(List<android.media.AudioPlaybackConfiguration> c) { playersChanged(startedPlayers(c)); playbackChanged(playing(c)); }
             }, handler);
             pbCb = true;
             try { playbackActive = playing(m.getActivePlaybackConfigurations()); } catch (Throwable ignored) { }
@@ -555,20 +576,137 @@ public final class BtCodec {
         return d != null && d.equals(ctxDev);
     }
 
+    /* The announce must never become a cause itself. If the platform answers it by re-opening the
+     * A2DP output (same headset still active), that is not a connection - and a second time it
+     * is the announce's doing: no more announces from this helper process. */
+    private static int announceReopens = 0;
+    private static boolean announceOff = false;
+    private static boolean announceEcho(boolean added) {
+        if (announceAt < 0 || SystemClock.uptimeMillis() - announceAt >= ANNOUNCE_REOPEN_MS || ctxLost || ctxDev == null) return false;
+        Object d = activeDevice();
+        if (d == null || !d.equals(ctxDev)) return false;
+        if (!added && ++announceReopens >= 2) { announceOff = true; announceDue = false; announceState = "disabled:output_reopened"; handler.removeCallbacks(ANNOUNCE); }
+        return true;
+    }
+
     static void audioDevices(boolean added, boolean a2dpDevice) {
         if (!a2dpDevice) return;
         evDevice++;
+        if (announceEcho(added)) { evEcho++; republish(); return; }
         if (ownEcho()) { evEcho++; event(added ? "a2dp_output_reopened" : "a2dp_output_reopening", false, DEBOUNCE_MS); return; }
         if (!added) linkLost = true;
         ctxLost = true;
         event(added ? "a2dp_output_added" : "a2dp_output_removed", true, DEBOUNCE_MS);
     }
 
+    /* The started players, as numbers only (the client uid, or the player id where the uid is not
+     * readable): kept in memory to tell a new player from one already told, never published. */
+    static int[] startedPlayers(List<?> c) {
+        if (c == null) return new int[0];
+        int[] out = new int[c.size()]; int n = 0;
+        for (Object x : c) {
+            try {
+                if (((Number) x.getClass().getMethod("getPlayerState").invoke(x)).intValue() != 2) continue;
+            } catch (Throwable ignored) { }
+            int id;
+            try { id = ((Number) x.getClass().getMethod("getClientUid").invoke(x)).intValue(); }
+            catch (Throwable t) {
+                try { id = -2 - ((Number) x.getClass().getMethod("getPlayerInterfaceId").invoke(x)).intValue(); } catch (Throwable t2) { continue; }
+            }
+            out[n++] = id;
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    static void playersChanged(int[] started) {
+        boolean fresh = false;
+        for (int id : started) if (heardPlayers.add(id)) fresh = true;
+        if (fresh) announceSoon(ANNOUNCE_DELAY_MS);
+    }
+
+    private static final Runnable ANNOUNCE = BtCodec::announce;
+    private static void announceSoon(long ms) {
+        if (announceOff) return;
+        announceDue = true; announceTries = 0;
+        handler.removeCallbacks(ANNOUNCE);
+        handler.postDelayed(ANNOUNCE, ms);
+    }
+
+    /* Sends the stack's current codec status as its own broadcast. Waits (bounded) while a write or
+     * a rearm of this helper is still being read back: the stack announces those itself. */
+    private static void announce() {
+        if (!announceDue) return;
+        if (!playbackActive || callActive) { announceDue = false; return; }      /* the next start asks again */
+        long now = SystemClock.uptimeMillis();
+        boolean settled = !awaiting && !rearmBusy && !ctxLost && ctxDev != null && terminal != null && kept(terminal);
+        long wait = !settled ? 2000 : announceAt >= 0 && now - announceAt < ANNOUNCE_GAP_MS ? ANNOUNCE_GAP_MS - (now - announceAt) : 0;
+        if (wait > 0) {
+            if (++announceTries > ANNOUNCE_RETRY_MAX) { announceDue = false; announceState = "skipped:not_settled"; republish(); return; }
+            handler.removeCallbacks(ANNOUNCE);
+            handler.postDelayed(ANNOUNCE, wait);
+            return;
+        }
+        announceDue = false;
+        Object st = null;
+        try { st = a2dp.getClass().getMethod("getCodecStatus", BluetoothDevice.class).invoke(a2dp, ctxDev); } catch (Throwable ignored) { }
+        if (!(st instanceof android.os.Parcelable) || !(ctxDev instanceof android.os.Parcelable)) announceState = "failed:status_unreadable";
+        else {
+            Intent i = new Intent(CODEC_CHANGED);
+            i.putExtra("android.bluetooth.extra.CODEC_STATUS", (android.os.Parcelable) st);
+            i.putExtra("android.bluetooth.device.extra.DEVICE", (android.os.Parcelable) ctxDev);
+            i.addFlags(0x04000000 | 0x01000000);       /* REGISTERED_ONLY_BEFORE_BOOT | INCLUDE_BACKGROUND, as the stack sends it */
+            announceAt = now;
+            announceState = announceSend(i);
+        }
+        if (announceState.startsWith("sent")) announceCount++;
+        else if (activatedInPlayback && rearmCount < REARM_MAX) {
+            /* It cannot be told to the player: the rearm is the only thing left that reached one. */
+            rearmAllowed = Math.max(rearmAllowed, rearmCount + 1); activatedInPlayback = false; rearmCause = "announce_failed";
+            event("playback", false, DEBOUNCE_MS);
+        }
+        republish();
+    }
+
+    private static final String CONNECT_PERM = "android.permission.BLUETOOTH_CONNECT";
+    private static String announceSend(Intent i) {
+        Throwable first;
+        try {
+            if (appCtx == null) throw new IllegalStateException("no_context");
+            appCtx.sendBroadcast(i, CONNECT_PERM);
+            return "sent";
+        } catch (Throwable t) { first = t; }
+        /* A process the activity manager does not know as an application: the same call the shell's
+         * "am broadcast" makes, with no caller. The parameter list differs between Android
+         * versions, so it is filled by type: the intent, the first String[] as the receiver
+         * permission, RESULT_OK, no app-op, user 0. */
+        try {
+            Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+            for (Method m : am.getClass().getMethods()) {
+                if (!"broadcastIntentWithFeature".equals(m.getName())) continue;
+                Class<?>[] pt = m.getParameterTypes();
+                Object[] a = new Object[pt.length];
+                int nInt = 0, ints = 0, arrs = 0;
+                for (Class<?> c : pt) if (c == int.class) nInt++;
+                for (int k = 0; k < pt.length; k++) {
+                    Class<?> c = pt[k];
+                    if (c == Intent.class) a[k] = i;
+                    else if (c == int.class) { ints++; a[k] = ints == nInt ? 0 : -1; }
+                    else if (c == boolean.class) a[k] = Boolean.FALSE;
+                    else if (c == String[].class) a[k] = arrs++ == 0 ? new String[] { CONNECT_PERM } : null;
+                    else a[k] = null;
+                }
+                m.invoke(am, a);
+                return "sent_direct";
+            }
+        } catch (Throwable ignored) { }
+        return "failed:" + reason(first);
+    }
+
     static void playbackChanged(boolean now) {
         if (!"listener".equals(modeSource)) { int md = modeNow(); if (md >= 0) modeChanged(md); }
         boolean was = playbackActive;
         playbackActive = now;
-        if (now && !was) { evPlayback++; event("playback", false, DEBOUNCE_MS); }   /* a start, not every track or pause */
+        if (now && !was) { evPlayback++; event("playback", false, DEBOUNCE_MS); announceSoon(ANNOUNCE_DELAY_MS); }   /* a start, not every track or pause */
         /* A stop changes nothing to evaluate, but the published state must say so: only a start
          * was written, so playback_active stayed 1 after the music stopped (field log 16729). */
         else if (!now && was) republish();
@@ -801,6 +939,9 @@ public final class BtCodec {
         ctxDev = dev; ctxKey = key; ctxLost = false; ctxWhy = why;
         rearmBusy = false; rearmCount = 0; rearmState = "not_needed"; activatedInPlayback = false; lastWriteInPlayback = false;
         rearmAllowed = 1; rearmCause = "none";
+        /* A new link: the stack announces its codec itself, and the players are new to it again. */
+        heardPlayers.clear(); announceCount = 0; announceAt = -1;
+        if (!announceOff) announceState = "none";
         verifyArmed = false; fallbackCount = 0;
         prof = 0; profWrites = 0; writes = 0; drifts = 0; checks = 0; tried = new java.util.BitSet();
         awaiting = false; terminal = null; reason = "";
@@ -1214,6 +1355,9 @@ public final class BtCodec {
             + "\nactivated_during_playback=" + (activatedInPlayback ? 1 : 0)
             + "\nrearm_state=" + rearmState + "\nrearm_count=" + rearmCount
             + "\nrearm_allowed=" + rearmAllowed + "\nrearm_cause=" + rearmCause + "\ncalls_ended=" + callsEnded + "\nmode_source=" + modeSource
+            + "\nannounce_state=" + announceState + "\nannounce_count=" + announceCount
+            + "\nannounce_uptime=" + (announceAt < 0 ? -1 : announceAt / 1000) + "\nannounce_own_echo_count=" + evOwnAnnounce
+            + "\nannounce_output_reopens=" + announceReopens
             + "\nlink_drops=" + linkDrops + "\nlink_guard=" + (linkGuard ? "adaptive" : "off") + "\nstack_restarts=" + stackRestarts
             + "\nq_encoding=" + (ldacIndexEnc ? "index" : "aosp");
     }
