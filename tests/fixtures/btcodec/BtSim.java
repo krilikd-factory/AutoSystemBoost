@@ -25,7 +25,7 @@ public final class BtSim {
         public long getCodecSpecific3() { return c3; }
         public long getCodecSpecific4() { return c4; }
     }
-    public static final class Status {
+    public static final class Status implements android.os.Parcelable {
         Cfg cfg; List<Cfg> caps;
         public Cfg getCodecConfig() { return cfg; }
         public List<Cfg> getCodecsSelectableCapabilities() { return caps; }
@@ -64,12 +64,23 @@ public final class BtSim {
     static Object call(String n, Class<?>[] t, Object... a) throws Exception { Method m = BtCodec.class.getDeclaredMethod(n, t); m.setAccessible(true); return m.invoke(null, a); }
     static String stateFile;
     static A2dp a;
+    /* The context the helper announces through: every broadcast recorded; "refuse" models a ROM
+     * that does not let this process send it. */
+    public static final class Ctx extends android.content.Context {
+        public final List<android.content.Intent> sent = new ArrayList<>(); public final List<String> perms = new ArrayList<>(); public boolean refuse = false;
+        public android.content.Intent registerReceiver(android.content.BroadcastReceiver r, android.content.IntentFilter f, String p, Handler h) { return null; }
+        @Override public void sendBroadcast(android.content.Intent i, String perm) { if (refuse) throw new SecurityException("not_allowed_to_send"); sent.add(i); perms.add(perm); }
+    }
+    static Ctx ctx;
+    static void players(int... ids) throws Exception { call("playersChanged", new Class<?>[] { int[].class }, (Object) ids); }
+    static void expectAnnounced(String name, int n) { if (ctx.sent.size() != n) { System.out.println("FAIL " + name + ": broadcasts=" + ctx.sent.size() + " (want " + n + ")"); fails++; } }
 
     static void setup(A2dp x, String q, String r) throws Exception {
         a = x;
         f("handler").set(null, new Handler(null));
         f("a2dp").set(null, a);
         f("mode").set(null, "watch");
+        ctx = new Ctx(); f("appCtx").set(null, ctx);
         f("want").setLong(null, (Long) call("quality", new Class<?>[] { String.class }, q));
         f("wantRate").setInt(null, (Integer) call("rate", new Class<?>[] { String.class }, r));
         stateFile = java.nio.file.Files.createTempFile("bt", ".state").toString();
@@ -478,6 +489,94 @@ public final class BtSim {
             expect(sc, "r_readback", "192000"); expect(sc, "events_own_reopen_count", "4");
             playback(false); playback(true); run(60000); playback(false); playback(true); run(60000);
             expectWrites(sc, 2); expect(sc, "attempt", "1");                 /* no loop: one rearm for this connection */
+            break; }
+        case "A01_later_player_is_told_the_codec": {   /* field 03.12 (test43): the write landed during one player, the next player saw no 192 kHz */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            playback(true); players(10100); start(); run(30000);                 /* the first player is playing while the helper writes 192 kHz */
+            expect(sc, "r_readback", "192000"); expect(sc, "activated_during_playback", "1"); expect(sc, "rearm_count", "0");
+            int w = a.writes; expectAnnounced(sc, 1); expect(sc, "announce_count", "1"); expect(sc, "announce_state", "sent");
+            android.content.Intent i0 = ctx.sent.get(0);
+            Object st0 = i0.extras.get("android.bluetooth.extra.CODEC_STATUS");
+            if (!"android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED".equals(i0.getAction()) || !(st0 instanceof Status) || ((Status) st0).getCodecConfig().getSampleRate() != 0x20
+                || i0.extras.get("android.bluetooth.device.extra.DEVICE") != a.dev || !"android.permission.BLUETOOTH_CONNECT".equals(ctx.perms.get(0)) || i0.flags != (0x04000000 | 0x01000000)) {
+                System.out.println("FAIL " + sc + ": not the stack's own status broadcast: " + i0.getAction() + " " + i0.extras + " " + ctx.perms + " " + Integer.toHexString(i0.flags)); fails++; }
+            playback(false); run(600000);                                         /* the first player stops; minutes pass */
+            expectAnnounced(sc, 1);
+            playback(true); players(10200); run(30000);                           /* a player that was not running during the write */
+            expectAnnounced(sc, 2); expect(sc, "announce_count", "2");
+            if (a.writes != w) { System.out.println("FAIL " + sc + ": telling a player wrote the codec: " + a.sent); fails++; }
+            expect(sc, "rearm_count", "0"); expect(sc, "attempt", "1"); expect(sc, "r_readback", "192000");
+            players(10200, 10300); run(30000); expectAnnounced(sc, 3);            /* another player joins while the music plays */
+            players(10200, 10300); players(10300); run(30000); expectAnnounced(sc, 3);   /* the same players again: nothing */
+            playback(false); playback(true); run(30000); expectAnnounced(sc, 4);  /* a pause and a new start: the player may be a new process */
+            expectQueueEmpty(sc);
+            break; }
+        case "A02_announce_waits_for_the_helpers_own_writes": {   /* a start on a link still being written: one broadcast, after the verdict, the real status */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "already_active"); expectAnnounced(sc, 0);       /* nothing plays: nobody to tell */
+            playback(true); players(10100); run(1600); expectAnnounced(sc, 0);                       /* the 96 kHz step of the rearm is out */
+            run(30000);
+            expect(sc, "rearm_state", "success"); expectWrites(sc, 2); expectAnnounced(sc, 1);
+            if (((Status) ctx.sent.get(0).extras.get("android.bluetooth.extra.CODEC_STATUS")).getCodecConfig().getSampleRate() != 0x20) { System.out.println("FAIL " + sc + ": the intermediate rate was announced"); fails++; }
+            run(300000); expectAnnounced(sc, 1); expectQueueEmpty(sc);          /* the one "is it kept" check, then nothing scheduled */
+            break; }
+        case "A03_announce_is_rate_limited_and_not_for_an_unkept_pair": {
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            f("activatedInPlayback").setBoolean(null, true);
+            start(); run(4000);
+            playback(true); for (int k = 0; k < 20; k++) { players(10100 + k); run(100); }           /* a burst of players in two seconds */
+            run(30000); expectAnnounced(sc, 1);
+            for (int k = 0; k < 5; k++) { playback(false); playback(true); run(300); }
+            run(30000); expectAnnounced(sc, 2);
+            for (int k = 0; k < 10; k++) { players(20100 + k); run(1600); }                           /* one new player every 1.6 s: not one broadcast each */
+            run(30000);
+            if (ctx.sent.size() < 3 || ctx.sent.size() > 9) { System.out.println("FAIL " + sc + ": broadcasts closer than the gap: " + ctx.sent.size()); fails++; }
+            playback(false); run(1000);
+            /* a pair the link does not hold: there is nothing true to announce as "applied" */
+            setup(lhdc(0x8, 0x8009, 0x2A, "ignore"), "990", "96"); f("events").setBoolean(null, true);
+            playback(true); players(10100); start(); run(120000);
+            expect(sc, "state", "not_kept"); expectAnnounced(sc, 0); expect(sc, "announce_state", "skipped:not_settled");
+            if (Handler.pending() != 0) { System.out.println("FAIL " + sc + ": the announce keeps retrying: " + Handler.pending()); fails++; }
+            /* during a call the players are not told (the call's own audio) */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("activatedInPlayback").setBoolean(null, true);
+            start(); run(4000); mode(2); playback(true); players(10100); run(30000); expectAnnounced(sc, 0);
+            break; }
+        case "A04_announce_refused_rearms_for_the_new_player": {   /* a ROM that does not let the helper send it: the bounded rearm instead */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            ctx.refuse = true;
+            playback(true); players(10100); start(); run(40000);
+            expect(sc, "r_readback", "192000"); expectAnnounced(sc, 0);
+            if (!st().get("announce_state").startsWith("failed:")) { System.out.println("FAIL " + sc + ": announce_state=" + st().get("announce_state")); fails++; }
+            expect(sc, "rearm_cause", "announce_failed"); expect(sc, "rearm_state", "success"); expect(sc, "activated_during_playback", "1");
+            int w1 = a.writes;
+            for (int k = 0; k < 8; k++) { playback(false); run(5000); playback(true); players(10200 + k); run(40000); }
+            int rc = Integer.parseInt(st().get("rearm_count"));                    /* REARM_MAX and the write budget both bound it */
+            if (rc < 2 || rc > 3) { System.out.println("FAIL " + sc + ": rearm_count=" + rc); fails++; }
+            expect(sc, "r_readback", "192000");
+            if (a.writes > w1 + 4) { System.out.println("FAIL " + sc + ": unbounded rearms: " + a.writes + " writes after " + w1); fails++; }
+            run(300000); expectQueueEmpty(sc);
+            break; }
+        case "A05_announce_answered_by_a_reopen_turns_itself_off": {   /* a ROM that re-opens the A2DP output on that broadcast: no loop */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            playback(true); players(10100); start(); run(30000);
+            expectAnnounced(sc, 1);
+            int w = a.writes, seen = 0;                                            /* this ROM answers every such broadcast within a second */
+            ctx.sent.clear(); playback(false); playback(true);
+            for (int k = 0; k < 600; k++) {                                       /* five minutes of music */
+                run(500);
+                if (ctx.sent.size() > seen) { seen = ctx.sent.size(); run(400); audioDevice(false); playback(false); audioDevice(true); run(300); playback(true); }
+            }
+            expect(sc, "attempt", "1"); expect(sc, "announce_state", "disabled:output_reopened"); expect(sc, "announce_output_reopens", "2");
+            if (ctx.sent.size() != 2 || a.writes != w) { System.out.println("FAIL " + sc + ": broadcasts=" + ctx.sent.size() + " writes " + w + "->" + a.writes); fails++; }
+            expect(sc, "r_readback", "192000");
+            run(300000); expectQueueEmpty(sc);
+            /* one unrelated re-open near an announce does not turn it off */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            f("announceReopens").setInt(null, 0); f("announceOff").setBoolean(null, false);
+            playback(true); players(10100); start(); run(30000); expectAnnounced(sc, 1);
+            playback(false); playback(true); run(1700); audioDevice(false); audioDevice(true); run(30000);
+            playback(false); playback(true); run(30000);
+            if (ctx.sent.size() < 3) { System.out.println("FAIL " + sc + ": one re-open turned the announce off: " + ctx.sent.size()); fails++; }
             break; }
         case "S01_as_shell_drops_to_2000": {   /* the log sender: one command as the shell uid, output and exit code passed through */
             java.io.PrintStream real = System.out; java.io.ByteArrayOutputStream cap = new java.io.ByteArrayOutputStream();

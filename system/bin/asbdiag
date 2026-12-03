@@ -2621,6 +2621,11 @@ if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != a
     if [ "$(_btk final_a2dp_match)" = 0 ]; then
       echo "  [INFO] codec: Android's audio output to the headset is $(_btk final_a2dp_rate) Hz, the Bluetooth codec carries $(_btk nominal_codec_rate) Hz (a player shows both, the codec rate last)"
     fi
+    # Field 03.12 (test43): a player learns the codec from the stack's broadcast while it runs; one
+    # started after the last codec change is told the current status again (no codec write).
+    if [ -n "$(_btk announce_state)" ]; then
+      echo "  [INFO] codec told to players: $(_btk announce_count) time(s) in this connection, last $(_btk announce_state) (at playback start and for a new player; no codec write; output re-opens after it $(_btk announce_output_reopens))"
+    fi
     echo "  [INFO] codec helper schedule: $(_btk schedule_mode), next $(_btk next_callback_reason), recurring tick $(_btk recurring_tick_scheduled); events: registration $(_btk event_registration), audio device callback $(_btk audio_device_callback), playback callback $(_btk playback_callback), last $(_btk last_event_action), evaluations by $(_btk last_eval_trigger); fallback $(_btk fallback_count)/6"
   fi
   # V66 test32: link guard. A drop of the link that held the top quality turns Maximum adaptive
