@@ -8,10 +8,14 @@ the centred GitHub layout, not the module card cover banner.png) with
 light that moves over it, and under it one shared strip, "one system": KRILIKD Kernel ->
 (exec gate) -> KriZygisk -> (Zygisk) -> AutoSystemBoost -> (wakeup blocker, Re-Kernel, SDP 900)
 -> back to the kernel, with signals running along the links and the project of that README lit.
-Writes docs/assets/cover.svg (the banner) and docs/assets/cover-rail-1..3.svg (the strip, cut into
-three equal tiles: kernel, KriZygisk, ASB) in each repository. Links inside an SVG shown through
-<img> do nothing on GitHub and image maps are stripped, so the README puts the three tiles side by
-side, each wrapped in a link to its project: a tap on a project card opens that repository.
+Writes docs/assets/readme-banner.svg (the banner) and docs/assets/readme-link-1..3.svg (the strip,
+cut into three equal tiles: kernel, KriZygisk, ASB) in each repository. Links inside an SVG shown
+through <img> do nothing on GitHub and image maps are stripped, so the README puts the three tiles
+side by side, each wrapped in a link to its project: a tap on a project card opens that repository.
+The README gives every piece align="top" (vertical-align: top): without it each image line keeps
+room for text descenders and a gap opens between the banner and the strip. The banner has only its
+top corners rounded and the strip only its bottom ones, so the four images read as one cover.
+Rename the files when the design changes: GitHub's image proxy may keep serving an old file.
 
 GitHub shows README SVGs through <img>: no scripts and no other files, so the banner and the
 icons are embedded as data URIs; motion is CSS keyframes and SMIL, both of which work there.
@@ -56,8 +60,8 @@ RET_Y = 1180
 def defs(banner_uri):
     return f"""
   <defs>
-    <clipPath id="frame"><rect width="{W}" height="{H_BANNER}" rx="28"/></clipPath>
-    <clipPath id="railframe"><rect y="{H_BANNER}" width="{W}" height="{H_RAIL}" rx="28"/></clipPath>
+    <clipPath id="frame"><rect width="{W}" height="{H_BANNER + 80}" rx="28"/></clipPath>
+    <clipPath id="railframe"><rect y="{H_BANNER - 80}" width="{W}" height="{H_RAIL + 80}" rx="28"/></clipPath>
     {banner_uri and f'<image id="art" href="{banner_uri}" width="{W}" height="{H_BANNER}" preserveAspectRatio="xMidYMid slice"/>' or ''}
     <!-- bright parts of the banner (letters, strands, traces, glass) become the mask for the light -->
     <filter id="bright" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
@@ -250,7 +254,7 @@ def cover(banner, current, fx, label):
     <use href="#art"/>
     {fx}
   </g>
-  <rect x="1" y="1" width="{W - 2}" height="{H_BANNER - 2}" rx="27" fill="none" stroke="#34d399" stroke-opacity=".28" stroke-width="2"/>
+  <rect x="1" y="1" width="{W - 2}" height="{H_BANNER + 80}" rx="27" fill="none" stroke="#34d399" stroke-opacity=".28" stroke-width="2"/>
 </svg>
 """
 
@@ -263,7 +267,7 @@ def rail_tile(current, i):
   <g clip-path="url(#railframe)">
     {rail(current)}
   </g>
-  <rect x="1" y="{H_BANNER + 1}" width="{W - 2}" height="{H_RAIL - 2}" rx="27" fill="none" stroke="#34d399" stroke-opacity=".28" stroke-width="2"/>
+  <rect x="1" y="{H_BANNER - 80}" width="{W - 2}" height="{H_RAIL + 79}" rx="27" fill="none" stroke="#34d399" stroke-opacity=".28" stroke-width="2"/>
 </svg>
 """
 
@@ -276,18 +280,18 @@ def main():
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
     asb, kz, kernel = (Path(p).resolve() for p in sys.argv[1:])
-    jobs = ((asb / "docs/assets/banner.png", asb / "docs/assets/cover.svg", "asb", asb_fx(),
+    jobs = ((asb / "docs/assets/banner.png", asb / "docs/assets/readme-banner.svg", "asb", asb_fx(),
              "AutoSystemBoost for OnePlus: " + SYSTEM),
-            (kz / "docs/assets/banner-github.png", kz / "docs/assets/cover.svg", "krizygisk", krizygisk_fx(),
+            (kz / "docs/assets/banner-github.png", kz / "docs/assets/readme-banner.svg", "krizygisk", krizygisk_fx(),
              "KriZygisk: " + SYSTEM),
-            (kernel / "docs/assets/banner.png", kernel / "docs/assets/cover.svg", "kernel", kernel_fx(),
+            (kernel / "docs/assets/banner.png", kernel / "docs/assets/readme-banner.svg", "kernel", kernel_fx(),
              "KRILIKD Kernel for OnePlus: " + SYSTEM))
     for banner, out, key, fx, label in jobs:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(cover(banner, key, fx, label))
         print(f"{out}: {out.stat().st_size // 1024} KB")
         for i in range(3):
-            tile = out.with_name(f"cover-rail-{i + 1}.svg")
+            tile = out.with_name(f"readme-link-{i + 1}.svg")
             tile.write_text(rail_tile(key, i))
             print(f"{tile}: {tile.stat().st_size // 1024} KB")
 
