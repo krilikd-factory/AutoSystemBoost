@@ -5003,5 +5003,13 @@
   "cfg_restore_title": "恢复我的设置",
   "cfg_restore_copy": "恢复上次更新或重置前保存的分类设置。",
   "cfg_restore_done": "已恢复设置：%s",
-  "cfg_restore_none": "没有可恢复的已保存设置"
+  "cfg_restore_none": "没有可恢复的已保存设置",
+  "bfx_art_listing": "正在读取应用列表…",
+  "bfx_reset_held": "等待重新编译：完成后的第一次重启时执行",
+  "bfx_reset_after": "已计划 — 重新编译完成后再重启",
+  "bfx_chip_held": "重新编译未完成",
+  "bfx_resume": "继续重新编译",
+  "bfx_resume_confirm": "再次点按以继续重新编译",
+  "bfx_resumed": "从已完成的应用之后继续；统计重置等待结束",
+  "bfx_reboot_busy": "电池修复正在重新编译应用（{done}/{total}）。现在重启会中断它，之后可以继续。再次点按仍要重启。"
 }

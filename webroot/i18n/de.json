@@ -5003,5 +5003,13 @@
   "cfg_restore_title": "Meine Einstellungen wiederherstellen",
   "cfg_restore_copy": "Holt die vor dem letzten Update oder Zurücksetzen gespeicherten Kategorie-Einstellungen zurück.",
   "cfg_restore_done": "Einstellungen wiederhergestellt: %s",
-  "cfg_restore_none": "Keine gespeicherten Einstellungen vorhanden"
+  "cfg_restore_none": "Keine gespeicherten Einstellungen vorhanden",
+  "bfx_art_listing": "Liste der Apps wird gelesen…",
+  "bfx_reset_held": "Wartet auf die Neukompilierung: wird beim ersten Neustart nach deren Ende angewendet",
+  "bfx_reset_after": "Geplant — nach Ende der Neukompilierung neu starten",
+  "bfx_chip_held": "Neukompilierung nicht beendet",
+  "bfx_resume": "Neukompilierung fortsetzen",
+  "bfx_resume_confirm": "Erneut tippen, um die Neukompilierung fortzusetzen",
+  "bfx_resumed": "Wird nach den bereits erledigten Apps fortgesetzt; das Zurücksetzen der Statistik wartet auf das Ende",
+  "bfx_reboot_busy": "Battery Fix kompiliert Apps neu ({done} von {total}). Ein Neustart unterbricht das jetzt; es kann später fortgesetzt werden. Erneut tippen, um trotzdem neu zu starten."
 }

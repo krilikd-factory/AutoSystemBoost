@@ -4648,8 +4648,23 @@ dead="$(sh -c 'echo $$')"
 printf 'state=running\nphase=compile\ntotal=9\ndone=4\nok=4\nfail=0\ncur=x\nstarted=1\nfinished=-\npid=%s\nboot=same\n' "$dead" > "$T/d/battery_fix.compile"
 [ "$(ASB_BFIX_BOOT_ID=same sh "$A" status | tr ' ' '\n' | sed -n 's/^compile=//p')" = interrupted ] || f "a dead worker still shows as running"
 
+# test40 field report: a reboot in the middle of the recompile (120 of 975) reset the
+# statistics anyway. The reset now waits for the recompile: a run cut short by a reboot keeps
+# the reset scheduled (state persisted as interrupted), and it applies at the first boot after
+# the recompile has ended.
+echo keep > "$T/sys/batterystats.bin"
+printf 'armed_at=1\nlevel=100\n' > "$T/d/battery_fix.pending"
+ASB_BFIX_BOOT_ID=boot-after sh "$A" boot
+[ -f "$T/d/battery_fix.pending" ] || f "a reboot mid-recompile applied the reset"
+[ -e "$T/sys/batterystats.bin" ] || f "a reboot mid-recompile deleted the statistics"
+grep -qx 'state=interrupted' "$T/d/battery_fix.compile" || f "the cut-short recompile was not kept as interrupted: $(cat "$T/d/battery_fix.compile")"
+ASB_BFIX_BOOT_ID=boot-later sh "$A" boot
+[ -f "$T/d/battery_fix.pending" ] && [ -e "$T/sys/batterystats.bin" ] || f "a second reboot before the recompile ended applied the reset"
+sed -i 's/^state=interrupted$/state=done/' "$T/d/battery_fix.compile"
+
 # The reset's outcome is read back: fresh=1 only once Android has written a new record.
 sh "$A" boot
+[ -e "$T/sys/batterystats.bin" ] && f "the reset did not apply once the recompile had ended"
 echo old > "$T/sys/batterystats.bin"; touch -d '@1000' "$T/sys/batterystats.bin"
 [ "$(kv fresh)" = 0 ] || f "an old record was reported as a fresh one: $(st)"
 touch "$T/sys/batterystats.bin"
@@ -4798,6 +4813,54 @@ v2="$(sed -n 's/^done_at=//p' "$T/d/battery_fix.last")"
 case "$v2" in ''|*[!0-9]*) f "rebuilt RTC timestamp is invalid: $v2" ;; *) d=$((v2-v)); [ "$d" -ge -2 ] && [ "$d" -le 2 ] || f "a wrong RTC reset timestamp was not rebuilt from uptime: before=$v after=$v2" ;; esac
 st | tr ' ' '\n' | grep '^absent=batterystats-checkin.bin,batterystats-daily.xml$' >/dev/null || f "status lacks absent files"
 grep -q "grep -q '^done_at=\$' /data/adb/asb/battery_fix.last" "$ROOT/service.sh" && grep -q 'asb_battery_fix.sh" settle' "$ROOT/service.sh" || f "service.sh never settles the reset time"
+# The card shows the run from the tap on: `run` writes running/listing (lock held, no pid yet)
+# before the worker reads the list of apps, so no "Reboot to finish" window opens.
+rm -f "$T/d/battery_fix.compile" "$T/d/battery_fix.done" "$T/d/battery_fix.pending"
+export ASB_BFIX_COMPILE_CMD="sh $T/fc.sh"
+ASB_BFIX_FAKE_PKGS='l.one l.two' FC_SLEEP=1 sh "$A" run >/dev/null
+[ "$(kv compile)" = running ] || f "right after run the recompile is not shown as running: $(st)"
+[ "$(kv reset)" = pending ] || f "run did not schedule the reset"
+i=0; while [ "$i" -lt 60 ] && [ "$(kv compile)" = running ]; do sleep 0.2; i=$((i + 1)); done
+[ "$(kv compile)" = done ] || f "the listing run never finished: $(st)"
+[ -f "$T/d/battery_fix.done" ] && f "a finished run left its list of attempted apps"
+
+# Resume: a run cut short continues after the apps it already attempted, with the counts kept.
+cat > "$T/fcl.sh" <<'FCL'
+echo "$1" >> "$FC_LOG"
+[ -n "${FC_SLEEP:-}" ] && sleep "$FC_SLEEP"
+case "$1" in *bad*) echo 'Failure: compile error' ;; *) echo 'Success' ;; esac
+FCL
+printf '' > "$T/fc.log"
+export FC_LOG="$T/fc.log" ASB_BFIX_COMPILE_CMD="sh $T/fcl.sh"
+FC_SLEEP=1 ASB_BFIX_FAKE_PKGS='r.a r.bad r.c r.d r.e' sh "$A" run >/dev/null
+i=0; while [ "$i" -lt 60 ] && [ "$(kv done)" != 2 ]; do sleep 0.1; i=$((i + 1)); done
+_rp="$(sed -n 's/^pid=//p' "$T/d/battery_fix.compile" | head -1)"
+case "$_rp" in ''|*[!0-9]*) f "resume fixture has no worker pid" ;; *) kill -TERM "$_rp" 2>/dev/null ;; esac
+i=0; while [ "$i" -lt 50 ] && [ "$(kv compile)" = running ]; do sleep 0.2; i=$((i + 1)); done
+[ "$(kv compile)" = interrupted ] || f "resume fixture: worker not interrupted: $(st)"
+[ "$(kv resumable)" = 1 ] || f "an interrupted run is not offered to continue: $(st)"
+_rd="$(kv done)"
+ASB_BFIX_BOOT_ID=boot-r sh "$A" boot
+[ -f "$T/d/battery_fix.pending" ] || f "resume fixture: the reset applied mid-recompile"
+printf '' > "$T/fc.log"
+out="$(ASB_BFIX_SYNC=1 ASB_BFIX_FAKE_PKGS='r.a r.bad r.c r.d r.e' sh "$A" run resume)"
+printf '%s\n' "$out" | grep -q 'compile=resumed' || f "run resume did not resume: $out"
+[ "$(kv compile)" = done ] || f "the resumed run did not finish: $(st)"
+[ "$(kv total)" = 5 ] && [ "$(kv done)" = 5 ] && [ "$(kv ok)" = 4 ] && [ "$(kv fail)" = 1 ] || f "resumed counts are wrong: $(st)"
+[ "$(kv base)" = "$_rd" ] || f "the resumed run lost its starting point for the time estimate: $(st)"
+[ "$(grep -c . "$T/fc.log")" = $((5 - _rd)) ] || f "the resumed run compiled already attempted apps again: $(cat "$T/fc.log")"
+grep -qx 'r.a' "$T/fc.log" && f "resume compiled the first app again"
+[ -f "$T/d/battery_fix.done" ] && f "the resumed run left its list of attempted apps"
+[ "$(kv resumable)" = 0 ] || f "a finished run is still offered to continue"
+echo keep > "$T/sys/batterystats.bin"
+ASB_BFIX_BOOT_ID=boot-r2 sh "$A" boot
+[ -e "$T/sys/batterystats.bin" ] && f "the reset did not apply after the resumed recompile ended"
+printf '' > "$T/fc.log"
+out="$(ASB_BFIX_SYNC=1 ASB_BFIX_FAKE_PKGS='r.a r.c' sh "$A" run resume)"
+printf '%s\n' "$out" | grep -q 'compile=started' || f "resume without an unfinished run did not start over: $out"
+[ "$(grep -c . "$T/fc.log")" = 2 ] || f "a fresh run skipped apps"
+unset ASB_BFIX_COMPILE_CMD FC_LOG
+
 ! grep -q '^[[:space:]]*#' <(tail -n +2 "$A") || f "comment lines in module shell code"
 
 # V66 test36: field 02.12 (two OnePlus phones) - every compile call came back "Failed transaction"
