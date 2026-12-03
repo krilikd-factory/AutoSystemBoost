@@ -2917,7 +2917,7 @@ asb_register_dsp_all_configs() {
   # The effects crash fuse tripped on this phone: audioserver kept dying with the effect
   # registered. Stay off until the user removes the flag (asbdiag says how).
   if [ -f /data/adb/asb/dsp_effects_blocked ]; then
-    ui_print "    ! ${ASB_I_DSP_GUARD:-ASB DSP: turned off by the safety guard after repeated audio service restarts}"
+    ui_print "    ! ${ASB_I_DSP_GUARD:-ASB DSP: disabled by safety guard after repeated audio service restarts}"
     ui_print "        ${ASB_I_DSP_GUARD_HINT:-sound stays on the device's own effects; send asbdiag and the install log for analysis}"
     return 0
   fi

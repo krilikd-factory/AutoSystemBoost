@@ -1147,6 +1147,11 @@ esac
 # printf with a translated format. _s returns the text (for _join), _f prints a line.
 _s() { _sfmt="$1"; shift; printf "$_sfmt" "$@"; }
 _f() { _sfmt="$1"; shift; printf "$_sfmt\n" "$@"; }
+# Append "$2" to the accumulator "$1", inserting the separator only between real items.
+_join() {
+  [ -n "$2" ] || { printf '%s' "$1"; return; }
+  if [ -n "$1" ]; then printf '%s  ·  %s' "$1" "$2"; else printf '%s' "$2"; fi
+}
 
 PROFILE="$(cat "$MODDIR/current_profile" 2>/dev/null || echo balanced)"
 
@@ -1655,12 +1660,6 @@ _asb_effect_files() {
 }
 
 _st() { grep -m1 "^$1=" /dev/.asb/state 2>/dev/null | cut -d= -f2; }
-
-# Append "$2" to the accumulator "$1", inserting the separator only between real items.
-_join() {
-  [ -n "$2" ] || { printf '%s' "$1"; return; }
-  if [ -n "$1" ]; then printf '%s  ·  %s' "$1" "$2"; else printf '%s' "$2"; fi
-}
 
 _g_state="$(_st state)"
 _g_owner="$(_st cap_owner)"

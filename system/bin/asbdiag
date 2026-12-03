@@ -3654,6 +3654,12 @@ if [ -r "$_install_state" ]; then
 else
   NOTE "last install: no migration record (older installation or first boot not completed)"
 fi
+# Installer details (V66): the technical lines the installer keeps off the phone's screen and
+# the time each install section started (common/install.sh asb_detail).
+if [ -s /data/adb/asb/install_details.log ]; then
+  NOTE "install details (last install):"
+  head -n 60 /data/adb/asb/install_details.log 2>/dev/null | while IFS= read -r _idl; do P "    $_idl"; done
+fi
 # Config guard (V66 test39): how far the live settings are from the defaults, what the
 # snapshot and the newest pre-update backup hold, and the last automatic restore.
 if [ -f "$MODDIR/runtime/asb_config_guard.sh" ]; then
