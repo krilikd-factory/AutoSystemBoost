@@ -12617,7 +12617,9 @@ for v in MPATHS SNDTRPL APIOCXML USBXML; do
   grep -q "^$v=\[\]$" "$T/old" && fail "fixture gives an empty $v - it does not exercise the list"
 done
 grep -q 'resourcemanager_dir.xml' "$T/old" || fail "fixture misses the -o branch directory case"
-# A find that fails must take the old path.
+# A find that fails must take the old path. The symlink goes first: writing through it would
+# overwrite the real busybox.
+rm -f "$T/bb/find"
 cat > "$T/bb/find" <<'SH'
 #!/bin/sh
 exit 1
