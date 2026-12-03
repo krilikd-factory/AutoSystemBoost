@@ -3538,6 +3538,7 @@ done
 asb_prepare_webui_first_install() {
   rm -f /data/adb/asb/user_config /data/adb/asb_user_config 2>/dev/null || true
   # What used to be printed here, before the first section, is said once in the summary.
+  asb_detail "${ASB_INSTALL_WEBUI_FIRST:-Full component set prepared; optional tweaks remain at stock.}"
 }
 asb_prepare_webui_first_install
 
