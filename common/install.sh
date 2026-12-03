@@ -209,16 +209,17 @@ asb_end_banner() {
   case "$_hap_l" in
     ''|-1|auto|stock) : ;;
     *)
-      ui_print " "
-      ui_print "  📳  ${ASB_SEC_HAPTICS:-VIBRATION}"
+      # Vibration, battery and memory lines sit under SYSTEM (V66): a heading each made the
+      # install log a column of one-line sections. Lines that would not say what they are
+      # about on their own carry the old heading as a label.
       if [ "$_hap_l" = "0" ]; then
         ui_print "      + ${ASB_L_TW_VIB_OFF:-Vibration: off}"
       else
-        ui_print "      + $(printf "${ASB_L_VIB_SET:-strength %s/10 on the OEM scale, applied immediately}" "$_hap_l")"
+        ui_print "      + ${ASB_SEC_HAPTICS:-VIBRATION}: $(printf "${ASB_L_VIB_SET:-strength %s/10 on the OEM scale, applied immediately}" "$_hap_l")"
       fi
       case "$(_sg haptic_touch_strength)" in
         ''|-1|auto) : ;;
-        *) ui_print "      + $(printf "${ASB_L_VIB_TOUCH:-touch feedback %s/10, set separately}" "$(_sg haptic_touch_strength)")" ;;
+        *) ui_print "      + ${ASB_SEC_HAPTICS:-VIBRATION}: $(printf "${ASB_L_VIB_TOUCH:-touch feedback %s/10, set separately}" "$(_sg haptic_touch_strength)")" ;;
       esac ;;
   esac
 
@@ -228,8 +229,6 @@ asb_end_banner() {
   case "$(_sg night_charge_enable)" in 1) _bat_any=1 ;; esac
   case "$(_sg cool_gaming)" in 1) _bat_any=1 ;; esac
   if [ "$_bat_any" = "1" ]; then
-    ui_print " "
-    ui_print "  🔋  ${ASB_SEC_BATTERY:-BATTERY}"
     case "$(_sg auto_battery_enable)" in
       1) ui_print "      + ${ASB_L_BAT_AUTO:-switches to Battery when low, and back when charged}" ;;
     esac
@@ -250,9 +249,7 @@ asb_end_banner() {
   case "$(_sg BG_TRIM_LEVEL)" in
     ''|off) : ;;
     *)
-      ui_print " "
-      ui_print "  🧠  ${ASB_SEC_MEMORY:-MEMORY}"
-      ui_print "      + $(printf "${ASB_L_MEM_TRIM:-background trimming: %s}" "$(_sg BG_TRIM_LEVEL)")" ;;
+      ui_print "      + ${ASB_SEC_MEMORY:-MEMORY}: $(printf "${ASB_L_MEM_TRIM:-background trimming: %s}" "$(_sg BG_TRIM_LEVEL)")" ;;
   esac
 
 
@@ -302,7 +299,7 @@ asb_end_banner() {
       asb_detail "total: ${_asb_el}s"
     }
   fi
-  if [ -s "$ASB_INSTALL_DETAILS" ]; then
+  if [ -n "${ASB_INSTALL_DETAILS:-}" ] && [ -s "$ASB_INSTALL_DETAILS" ]; then
     mkdir -p /data/adb/asb 2>/dev/null
     cp -f "$ASB_INSTALL_DETAILS" /data/adb/asb/install_details.log 2>/dev/null || true
   fi
@@ -2199,7 +2196,9 @@ asb_apply_device_native_tuning() {
   ui_print " "
 
   asb_strip_shipped_static_vendor
-  ui_print "  🎵  ${ASB_SEC_AUDIO:-AUDIO}"
+  # Audio, Bluetooth and media are one section (V66): Bluetooth is an output route and the
+  # media line is about recorded video audio/bitrate; separate headings each held one line.
+  ui_print "  🎵  ${ASB_SEC_AUDIO:-AUDIO} · ${ASB_SEC_MEDIA:-MEDIA}"
   asb_clone_device_audio_wifi   "$_label"
   asb_patch_audio_inplace       "$_label"
   # DSP belongs to Audio in both the WebUI and the installer report. Register it here,
@@ -2266,26 +2265,19 @@ asb_apply_bt_absvol() {
 # BT=0 shipped for a long time, so the line was rarely reached and the misplacement went
 # unnoticed until the feature flags started working.
 if [ "$ASB_BT" = "true" ]; then
-  ui_print " "
-  ui_print "  🎧  ${ASB_SEC_BT:-BLUETOOTH}"
   asb_apply_bt_absvol
 fi
   # One blank line before every heading, MEDIA included - it had none and sat directly
   # under the Bluetooth note.
-  ui_print " "
-  ui_print "  🎬  ${ASB_SEC_MEDIA:-MEDIA}"
   asb_patch_media_profiles_inplace
 
   ui_print " "
   ui_print "  ⚡  ${ASB_SEC_PERF:-PERFORMANCE}"
   asb_patch_perf_inplace        "$_label"
 
-  ui_print " "
-  ui_print "  🛰  ${ASB_SEC_LOCATION:-LOCATION}"
+  # Location and Wi-Fi lines name themselves (GPS/A-GPS, WCNSS Wi-Fi), so they stay under
+  # PERFORMANCE instead of two more one-line headings (V66).
   asb_patch_location_inplace    "$2"
-
-  ui_print " "
-  ui_print "  📶  ${ASB_SEC_WIFI:-WI-FI}"
   asb_patch_wifi_inplace        "$_label"
   ui_print " "
   # Camera belongs with the other tweak categories, after Wi-Fi.
@@ -3552,7 +3544,9 @@ asb_prepare_webui_first_install
 # MUST come before any stage that reads governor.conf (audio: DSP registration and
 # volume curves; camera: level). See asb_preserve_user_config for why.
 ui_print " "
-ui_print "  💾  ${ASB_SEC_CONFIG:-CONFIG}"
+# One DEVICE section (V66) holds what used to be CONFIG, GOVERNOR and DEVICE: kept settings,
+# the governor binary and the detected phone are all "what this install starts from".
+ui_print "  🔍  ${ASB_SEC_DEVICE:-DEVICE}"
 asb_reset_learning_on_upgrade_to_v56
 asb_capture_oem_toggles
 asb_preserve_user_config
@@ -3578,15 +3572,11 @@ asb_preserve_wakeup_rules() {
 asb_preserve_wakeup_rules || abort 'Cannot preserve wakeup rules; installation stopped.'
 
 if [ -n "${ASB_GOV_ABI:-}" ]; then
-  ui_print " "
-  ui_print "  🧠  ${ASB_SEC_GOVERNOR:-GOVERNOR}"
   ui_print "      + ${ASB_D_GOV:-native C governor daemon} (${ASB_GOV_ABI})"
 fi
 
 asb_detect_compat
 asb_detect_manager
-ui_print " "
-ui_print "  🔍  ${ASB_SEC_DEVICE:-DEVICE}"
 ui_print "      + ${ASB_D_IDENTIFIED:-identified}: ${ASB_DEVICE_NAME:-unknown}"
 _soc="$(asb_prop_first ro.soc.model ro.board.platform 2>/dev/null)"
 [ -n "$_soc" ] && ui_print "      + ${ASB_D_SOC:-SoC}: ${_soc}"
@@ -3956,8 +3946,6 @@ asb_apply_blur_prop() {
     # WindowManager watches this global live. It is a global switch too, so light must
     # NOT set it: that is the one that takes the backdrop out from behind notifications.
     _asb_install_setting_put global disable_window_blurs 1 || true
-    ui_print " "
-    ui_print "  🖥  ${ASB_SEC_DISPLAY:-DISPLAY}"
     ui_print "      + ${ASB_D_BLUR:-blur disabled via system.prop (applies after reboot)}"
     ASB_BLUR_APPLIED="disabled"
   else

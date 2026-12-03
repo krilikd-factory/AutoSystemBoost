@@ -1093,6 +1093,19 @@ T_Y_LTPO="LTPO: ASB has priority"
 T_AB="switched here automatically · returns to %s when charged"
 T_BAD_HEAD="NOT APPLIED"
 T_ALL_OK="All configured tweaks verified applied"
+T_PARAMS_HEAD="PARAMETERS"
+T_P_FEATURES="Feature groups on: %s of %s"
+T_P_KNOBS="Settings and kernel knobs: %s checked, %s working"
+T_P_KNOBS_ABSENT="%s not on this device"
+T_P_KNOBS_REFUSED="%s refused by the system"
+T_P_KNOBS_HELD="%s held back by a guard or waiting"
+T_P_KNOBS_NONE="Settings and kernel knobs: no read-back record yet (written at the first apply after boot)"
+T_P_PROPS="System properties: %s set, %s left as they are"
+T_P_PROPS_NOPACK="System properties: not changed - this firmware has no certified device pack (safe default)"
+T_P_PROPS_OFF="System properties: not applied (%s)"
+T_P_FILES="Config files in the overlay: %s, live on the system: %s"
+T_P_FILES_BLOCKED="Config files in the overlay: %s, held by the boot guard"
+T_P_FILES_REST="%s of them not live right now"
 T_ALL_REFUSED="Applied except %s Android setting(s): %s - not in effect; this is not an install failure (details: asbdiag)"
 T_B_GOV="governor is not running"
 T_B_UHQA="hi-fi profile — persist.audio.uhqa is not 1 (restart audioserver?)"
@@ -1428,6 +1441,92 @@ elif [ "$_rec_count" -gt 0 ] 2>/dev/null; then
 fi
 _cfgrc="$(grep -m1 '^cfg_load_rc=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
 case "$_cfgrc" in ''|0) : ;; *) _f "  ⚠️  $T_CFG_REFUSED" "$_cfgrc" ;; esac
+
+# PARAMETERS (V66): how much ASB set on this phone and how much of it actually holds, from the
+# module's own records - nothing here is estimated.
+#  - feature groups: features.conf, the switches every runtime writer is gated on;
+#  - settings and kernel knobs: the apply ledger (runtime/asb_apply_ledger.sh), each key's
+#    LATEST read-back result, with the same retired-key exclusions as the verdict at the end;
+#  - system properties: the managed-property applier's own state file;
+#  - overlay files: each config file in the module compared with what init's mount namespace
+#    (/proc/1/root) serves at that path - equal content means the patched copy is live.
+echo ""
+echo "  📊  ${T_PARAMS_HEAD}"
+_pf_on=0; _pf_all=0
+while IFS= read -r _pf_l; do
+  case "$_pf_l" in [A-Z]*=*) ;; *) continue ;; esac
+  _pf_k="${_pf_l%%=*}"
+  case "$_pf_k" in *[!A-Z0-9_]*) continue ;; esac
+  _pf_v="${_pf_l#*=}"; _pf_v="${_pf_v%%#*}"; _pf_v="$(printf '%s' "$_pf_v" | tr -d ' \t\r')"
+  _pf_all=$((_pf_all + 1))
+  [ "$_pf_v" = 1 ] && _pf_on=$((_pf_on + 1))
+done < "$MODDIR/features.conf" 2>/dev/null
+[ "$_pf_all" -gt 0 ] && _f "       $T_P_FEATURES" "$_pf_on" "$_pf_all"
+
+_pk="$(awk -F'|' '$2 != "reconcile" && $2 != "trial" && NF >= 7 {
+    if ($2 == "settings" && ($3 == "network_recommendations_enabled" ||
+        $3 == "cloud_dns_happy_eyeballs_priority_enabled" ||
+        $3 == "assisted_gps_enabled" || $3 ~ /^gps_xtra_server(_[12])?$/ ||
+        $3 ~ /^ntp_server(_[234])?$/)) next
+    last[$2 "/" $3] = $7
+  }
+  END {
+    for (k in last) {
+      n++; r = last[k]
+      if (r == "applied" || r == "already_set") ok++
+      else if (r == "unsupported") ab++
+      else if (r == "not_writable" || r == "readback_mismatch") rf++
+      else hd++
+    }
+    printf "%d %d %d %d %d\n", n, ok, ab, rf, hd
+  }' /data/adb/asb/apply_ledger 2>/dev/null)"
+read -r _pk_n _pk_ok _pk_ab _pk_rf _pk_hd <<EOF_PK
+${_pk:-0 0 0 0 0}
+EOF_PK
+if [ "${_pk_n:-0}" -gt 0 ] 2>/dev/null; then
+  _f "       $T_P_KNOBS" "$_pk_n" "$_pk_ok"
+  _pk_rest=""
+  [ "${_pk_ab:-0}" -gt 0 ] && _pk_rest="$(_join "$_pk_rest" "$(_s "$T_P_KNOBS_ABSENT" "$_pk_ab")")"
+  [ "${_pk_rf:-0}" -gt 0 ] && _pk_rest="$(_join "$_pk_rest" "$(_s "$T_P_KNOBS_REFUSED" "$_pk_rf")")"
+  [ "${_pk_hd:-0}" -gt 0 ] && _pk_rest="$(_join "$_pk_rest" "$(_s "$T_P_KNOBS_HELD" "$_pk_hd")")"
+  [ -n "$_pk_rest" ] && echo "         ${_pk_rest}"
+else
+  echo "       ${T_P_KNOBS_NONE}"
+fi
+
+_pp=/data/adb/asb/managed_props.state
+if [ -r "$_pp" ]; then
+  _pp_st="$(sed -n 's/^status=//p' "$_pp" | head -1)"
+  _pp_rs="$(sed -n 's/^reason=//p' "$_pp" | head -1)"
+  if [ "$_pp_st" = applied ]; then
+    _f "       $T_P_PROPS" "$(sed -n 's/^applied=//p' "$_pp" | head -1)" "$(sed -n 's/^skipped=//p' "$_pp" | head -1)"
+  else
+    case "$_pp_rs" in
+      unvalidated_fingerprint_or_properties_domain) echo "       ${T_P_PROPS_NOPACK}" ;;
+      *) _f "       $T_P_PROPS_OFF" "${_pp_rs:-${_pp_st:-unknown}}" ;;
+    esac
+  fi
+fi
+
+_po_root=""
+[ -r /proc/1/root/system ] && _po_root=/proc/1/root
+_po_n=0; _po_live=0
+for _po_d in "$MODDIR/system/vendor" "$MODDIR/system/product" "$MODDIR/system/system_ext" "$MODDIR/system/etc"; do
+  [ -d "$_po_d" ] || continue
+  for _po_f in $(find "$_po_d" -type f 2>/dev/null | head -400); do
+    _po_n=$((_po_n + 1))
+    cmp -s "$_po_f" "${_po_root}/system${_po_f#"$MODDIR/system"}" 2>/dev/null && _po_live=$((_po_live + 1))
+  done
+done
+if [ "$_po_n" -gt 0 ]; then
+  if [ -f /data/adb/asb/vendor_overlay_blocked ]; then
+    _f "       $T_P_FILES_BLOCKED" "$_po_n"
+  else
+    _f "       $T_P_FILES" "$_po_n" "$_po_live"
+    [ "$_po_live" -lt "$_po_n" ] && _f "         $T_P_FILES_REST" "$((_po_n - _po_live))"
+  fi
+fi
+unset _pf_on _pf_all _pf_l _pf_k _pf_v _pk _pk_n _pk_ok _pk_ab _pk_rf _pk_hd _pk_rest _pp _pp_st _pp_rs _po_root _po_n _po_live _po_d _po_f
 echo ""
 _cpu_note=""
 [ "${_cputemp:-0}" -ge 80 ] 2>/dev/null && _cpu_note="  $T_HOT"
