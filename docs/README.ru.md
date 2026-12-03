@@ -6,7 +6,7 @@
 <h3 align="center">⚡ Быстро — когда нужно. Спокойно и экономно — всё остальное время.</h3>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/banner.png" alt="AutoSystemBoost" width="82%">
+  <img src="https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/cover.svg" alt="AutoSystemBoost — одна система с ядром KRILIKD и KriZygisk" width="100%">
 </p>
 
 <p align="center">Адаптивная производительность, контроль нагрева, инструменты автономности, собственный DSP, настройка камеры и честная диагностика для OnePlus с root.</p>
