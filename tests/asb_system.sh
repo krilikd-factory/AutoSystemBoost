@@ -12511,10 +12511,12 @@ for n, ex in enumerate(runs):
 (out / 'runs').write_text(str(len(runs)))
 PY
 N="$(cat "$T/runs")"
-mkdir -p "$T/bb"; for a in sed cat rm; do ln -sf "$(command -v busybox)" "$T/bb/$a"; done
+mkdir -p "$T/bb"; command -v busybox >/dev/null 2>&1 && for a in sed cat rm; do ln -sf "$(command -v busybox)" "$T/bb/$a"; done
 checked=0
 for SH in sh bash mksh "busybox sh"; do
+  command -v "${SH%% *}" >/dev/null 2>&1 || { echo "SKIP $SH: not installed"; continue; }
   for TOOLS in gnu busybox; do
+    [ "$TOOLS" = busybox ] && ! command -v busybox >/dev/null 2>&1 && continue
     P="$PATH"; [ "$TOOLS" = busybox ] && P="$T/bb:$PATH"
     n=0
     while [ "$n" -lt "$N" ]; do
@@ -12532,7 +12534,7 @@ for SH in sh bash mksh "busybox sh"; do
     done
   done
 done
-echo "PASS sedi_multi: all $N installer runs byte-identical to one sedi per expression ($checked comparisons: sh, bash, mksh, busybox sh x GNU/busybox sed, valid and fallback)"
+echo "PASS sedi_multi: all $N installer runs byte-identical to one sedi per expression ($checked comparisons: installed shells of sh, bash, mksh, busybox sh x GNU/busybox sed, valid and fallback)"
 )
 
 t_installer_audio_scan_equivalence() (
@@ -12604,12 +12606,14 @@ for _ in range(1500):
     seen.add(p)
     mk(p, rnd.choice(['f','f','f','f','l','d','dl']))
 PY
-mkdir -p "$T/bb"; for a in find grep sed; do ln -sf "$(command -v busybox)" "$T/bb/$a"; done
+mkdir -p "$T/bb"; command -v busybox >/dev/null 2>&1 && for a in find grep sed; do ln -sf "$(command -v busybox)" "$T/bb/$a"; done
 VARS="MPATHS APINF ACONFS AEFFECT ACCXML APCXML A2DPXML VEHXML VIRTXML USBXML BTQTIXML APIOCXML BTCONF BTCONF2 MEDCA SNDTRPL"
 dump='for v in '"$VARS"'; do eval "printf \"%s=[%s]\n\" \$v \"\$$v\""; done'
 checked=0
 for SH in sh bash mksh "busybox sh"; do
+  command -v "${SH%% *}" >/dev/null 2>&1 || { echo "SKIP $SH: not installed"; continue; }
   for TOOLS in gnu busybox; do
+    [ "$TOOLS" = busybox ] && ! command -v busybox >/dev/null 2>&1 && continue
     P="$PATH"; [ "$TOOLS" = busybox ] && P="$T/bb:$PATH"
     PATH="$P" TMPDIR="$T" $SH -c '. "$1"; asb_audio_scan_legacy 2>/dev/null; '"$dump" _ "$T/f.sh" > "$T/old"
     PATH="$P" TMPDIR="$T" $SH -c '. "$1"; asb_audio_scan || exit 9; '"$dump" _ "$T/f.sh" > "$T/new" \
