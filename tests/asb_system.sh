@@ -10984,7 +10984,7 @@ t_bt_codec_attempts_runtime() (
             E05_write_during_playback_no_rearm E06_no_96_no_rearm E07_rearm_interrupted E08_fallback_bounded_no_device \
             E09_device_callback_connection E10_playback_storm E11_rearm_then_outside_changes E12_rearm_budget \
             E13_rearm_intermediate_refused E14_disconnect_pending_followups E15_playback_stop_published \
-            E16_rearm_again_after_call E17_calls_bounded_by_budget E18_call_before_any_activation E19_rearm_dwells_at_96 E20_final_rate_from_audio_device \
+            E16_rearm_again_after_call E17_calls_bounded_by_budget E18_call_before_any_activation E19_rearm_dwells_at_96 E20_final_rate_from_audio_device E21_lower_quality_192_rearm \
             G01_ldac_index_encoding G02_max_guard_after_drop G03_fixed_990_no_guard G04_drop_without_top_no_guard \
             G05_device_change_not_a_drop G06_stack_restart_at_990 G07_stack_restart_without_top; do
     out="$(java -cp "$T/c" asb.BtSim "$sc" 2>&1 | grep -v '^Picked up')" || fail "$out"
@@ -11002,7 +11002,7 @@ t_bt_codec_attempts_runtime() (
   for mut in A:F06_late_readback B:F17_field_high_to_abr_192 C:F01_stack_keeps_0x8009 D:F21_three_rates_budget \
              E:F02_max_48_to_192 F:F19_reject_only_high_192 G:F06_late_readback \
              H:E01_healthy_idle_queue_empty I:E02_nominal_192_playback_rearm J:E08_fallback_bounded_no_device \
-             K:G01_ldac_index_encoding L:G02_max_guard_after_drop M:E16_rearm_again_after_call; do
+             K:G01_ldac_index_encoding L:G02_max_guard_after_drop M:E16_rearm_again_after_call N:E21_lower_quality_192_rearm; do
     m="${mut%%:*}"; sc="${mut#*:}"
     cp "$ROOT/src/btcodec/asb/BtCodec.java" "$T/m/BtCodec.java"
     case "$m" in
@@ -11019,6 +11019,7 @@ t_bt_codec_attempts_runtime() (
       J) sed -i 's/        else if (fallbackCount < FALLBACK_MAX \&\& /        else if (true \&\& /' "$T/m/BtCodec.java" ;;
       K) sed -i 's/        if (v >= 1 \&\& v <= 3) { ldacIndexEnc = true; return 1000 + v; }//' "$T/m/BtCodec.java" ;;
       L) sed -i 's/(linkGuard ? 1003 : 1000)/1000/' "$T/m/BtCodec.java" ;;
+      N) sed -i 's/        if (!(wantRate == 0x20 || wantRate == R_MAX)) return false;/        if (!(wantRate == 0x20 || (wantRate == R_MAX \&\& prof == 0))) return false;/' "$T/m/BtCodec.java" ;;
     esac
     ! cmp -s "$T/m/BtCodec.java" "$ROOT/src/btcodec/asb/BtCodec.java" || fail "mutation $m no longer applies"
     rm -rf "$T/mc"; mkdir "$T/mc"
@@ -11035,7 +11036,7 @@ t_bt_codec_attempts_runtime() (
   MODDIR="$T/m" ASB_CONFIG_STATE="$T/s" sh "$sc" status | grep -qx 'want_rate=max' || fail 'max rate is not read'
   grep -q "bt_ldac_(quality|rate)=" "$ROOT/service.sh" && grep -q 'max|990|660|330|abr|44|48|88|96|192' "$ROOT/service.sh" || fail 'boot does not start the helper for Maximum'
   grep -q 'result=busy' "$sc" || fail 'a one-shot apply can still race the watcher'
-  echo 'PASS bt codec attempts: 58 JVM scenarios on the real helper (a playback stop is published at once without a write, ledger line or callback; V66 test32: LDAC quality read in the 0-3 index form matched without a rewrite loop, Maximum goes adaptive after a drop of the link that held 990, a fixed 990 is kept, no guard without the top quality or on a device change; 2 more mutations caught; V66 test31: healthy idle schedules nothing, one 96->192 activation rearm per connection when playback starts on a link already at 192 or written before playback, none on a write during playback, none without 96 kHz, interrupted rearm dropped, bounded fallback only without an event source, audio-device callback connection, playback storm, budget, conflict), 10 mutations caught; earlier: (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
+  echo 'PASS bt codec attempts: 59 JVM scenarios on the real helper (test40: a kept lower-quality pair at 192 kHz rearms once per connection, mutation N caught; a playback stop is published at once without a write, ledger line or callback; V66 test32: LDAC quality read in the 0-3 index form matched without a rewrite loop, Maximum goes adaptive after a drop of the link that held 990, a fixed 990 is kept, no guard without the top quality or on a device change; 2 more mutations caught; V66 test31: healthy idle schedules nothing, one 96->192 activation rearm per connection when playback starts on a link already at 192 or written before playback, none on a write during playback, none without 96 kHz, interrupted rearm dropped, bounded fallback only without an event source, audio-device callback connection, playback storm, budget, conflict), 10 mutations caught; earlier: (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
 )
 
 t_bt_diag_grade_runtime() (
