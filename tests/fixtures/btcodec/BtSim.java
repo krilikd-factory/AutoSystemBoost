@@ -88,6 +88,8 @@ public final class BtSim {
         SystemClock.now = 1000;
     }
     static void start() throws Exception { call("tick", new Class<?>[0]); }
+    /* The first-start rearm is off by default since the field 03.12 fade log; these scenarios test its mechanics. */
+    static void rearmOn() throws Exception { f("rearmOnStart").setBoolean(null, true); }
     static void run(long ms) { Handler.runUntil(SystemClock.now + ms); }
     static void event(String action) throws Exception {
         f("eventsSeen").setBoolean(null, true); f("followups").setInt(null, 3);
@@ -364,6 +366,7 @@ public final class BtSim {
             break; }
         case "E02_nominal_192_playback_rearm": {   /* BT-31/34/37/40: the link already reads 192 (the "Maximum did nothing" case) */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0); expect(sc, "rearm_state", "not_needed");
             playback(true); run(10000);
             expectWrites(sc, 2);
@@ -381,11 +384,13 @@ public final class BtSim {
             break; }
         case "E03_max_nominal_best_rearm": {   /* BT-32: Maximum on a link already at its best pair is not a silent no-op */
             setup(lhdc(0x20, 0x8007, 0x2A, "accept"), "max", "max"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0);
             playback(true); run(10000); expectWrites(sc, 2); expect(sc, "rearm_state", "success"); expect(sc, "pair_final", "32775@192000");
             break; }
         case "E04_boot_write_then_playback": {   /* the auto case: 48 -> 192 written before any playback, then music starts */
             setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); expect(sc, "state", "applied"); expect(sc, "activated_during_playback", "0"); expectWrites(sc, 1);
             playback(true); run(10000); expectWrites(sc, 3); expect(sc, "rearm_state", "success"); expect(sc, "activated_during_playback", "1");
             break; }
@@ -396,11 +401,13 @@ public final class BtSim {
             break; }
         case "E06_no_96_no_rearm": {   /* BT-35: 96 kHz not offered - no blind write */
             setup(lhdc(0x20, 0x8009, 0x22, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); playback(true); run(10000); expectWrites(sc, 0); expect(sc, "rearm_state", "not_possible_96_not_exposed");
             expect(sc, "state", "already_active");
             break; }
         case "E07_rearm_interrupted": {   /* BT-36: a reconnect while the 96 kHz step is out */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); playback(true); run(1300);                   /* intermediate write out, readback due */
             expectWrites(sc, 1); BluetoothDevice nd = new BluetoothDevice(); a.dev = nd; a.cur = Cfg.of("LHDC V5", 19, 0x2, 0x8009);
             event("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED"); run(8000);
@@ -425,6 +432,7 @@ public final class BtSim {
             break; }
         case "E10_playback_storm": {   /* BT-10/38: a burst of playback changes = one rearm at most */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000);
             for (int i = 0; i < 51; i++) { playback(i % 2 == 0); run(100); }   /* ends playing */
             run(60000); expectWrites(sc, 2); expect(sc, "rearm_count", "1");
@@ -432,6 +440,7 @@ public final class BtSim {
             break; }
         case "E16_rearm_again_after_call": {   /* field 02.12: 192 activated at the first track, lost after a headset call */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); playback(true); run(10000); expectWrites(sc, 2); expect(sc, "rearm_state", "success"); expect(sc, "rearm_cause", "first_playback");
             playback(false); run(2000);
             mode(2); playback(true); run(10000); expectWrites(sc, 2);          /* the call's own audio: nothing written */
@@ -446,6 +455,7 @@ public final class BtSim {
             break; }
         case "E17_calls_bounded_by_budget": {   /* many calls: the write budget and REARM_MAX bound the rearms */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); playback(true); run(10000); expectWrites(sc, 2);
             for (int i = 0; i < 6; i++) { playback(false); mode(2); mode(0); run(2000); playback(true); run(10000); }
             if (a.writes > 6) { System.out.println("FAIL " + sc + ": writes " + a.writes + " beyond the budget"); fails++; }
@@ -454,11 +464,13 @@ public final class BtSim {
             break; }
         case "E18_call_before_any_activation": {   /* a call on a link that was never activated changes nothing */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); mode(2); mode(0); run(2000); expectWrites(sc, 0); expect(sc, "rearm_allowed", "1");
             playback(true); run(10000); expectWrites(sc, 2); expect(sc, "rearm_count", "1"); expect(sc, "rearm_cause", "first_playback");
             break; }
         case "E19_rearm_dwells_at_96": {   /* test35: 96 kHz is held for seconds before 192 is restored, even if music stops */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); playback(true); run(4000);
             expectWrites(sc, 1); expect(sc, "rearm_state", "intermediate_dwell");      /* still at 96 after ~2.5 s */
             playback(false); run(6000);
@@ -467,6 +479,7 @@ public final class BtSim {
             break; }
         case "E21_lower_quality_192_rearm": {   /* test40 field: max@max, High 900 at 192 refused, ABR at 192 kept before any playback */
             setup(lhdc(0x2, 0x8009, 0x2A, "reject_only_high_192"), "max", "max"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(20000);
             expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/6"); expectWrites(sc, 3); expect(sc, "activated_during_playback", "0");
             playback(true); run(10000);
@@ -478,6 +491,7 @@ public final class BtSim {
             break; }
         case "E22_own_reopen_is_not_a_connection": {   /* field 03.12 (test42): each codec write re-opens the A2DP output */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0);
             playback(true); run(1300); expectWrites(sc, 1);                  /* the 96 kHz step is out */
             audioDevice(false); playback(false); audioDevice(true);          /* Android re-opens the output, the player pauses */
@@ -513,6 +527,7 @@ public final class BtSim {
             break; }
         case "A02_announce_waits_for_the_helpers_own_writes": {   /* a start on a link still being written: one broadcast, after the verdict, the real status */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); expect(sc, "state", "already_active"); expectAnnounced(sc, 0);       /* nothing plays: nobody to tell */
             playback(true); players(10100); run(1600); expectAnnounced(sc, 0);                       /* the 96 kHz step of the rearm is out */
             run(30000);
@@ -600,6 +615,7 @@ public final class BtSim {
             break; }
         case "E23_real_disconnect_in_the_echo_window": {   /* the headset really goes away right after a write: a new connection */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); playback(true); run(1300); expectWrites(sc, 1);
             BluetoothDevice same = a.dev; a.dev = null;
             audioDevice(false); playback(false); run(3000);
@@ -625,6 +641,7 @@ public final class BtSim {
             break; }
         case "E11_rearm_then_outside_changes": {   /* BT-17/38: the existing conflict rule still ends it */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); playback(true); run(10000); expectWrites(sc, 2);
             a.cur.rate = 0x2; event("android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"); run(10000); expectWrites(sc, 3);
             a.cur.rate = 0x2; event("android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"); run(10000);
@@ -632,11 +649,13 @@ public final class BtSim {
             break; }
         case "E12_rearm_budget": {   /* the rearm never takes the last writes of the budget */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); f("writes").setInt(null, 5); playback(true); run(10000);
             expectWrites(sc, 0); expect(sc, "rearm_state", "skipped_write_budget");
             break; }
         case "E13_rearm_intermediate_refused": {   /* the stack keeps 192 and ignores 96: no loop, no second rearm */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
+            rearmOn();                                                        /* the first-start rearm, opted in */
             start(); run(4000); a.policy = "ignore"; playback(true); run(10000);
             expectWrites(sc, 1); expect(sc, "rearm_state", "failed:intermediate_not_kept"); expect(sc, "activated_during_playback", "0");
             playback(false); playback(true); run(60000); expectWrites(sc, 1);
@@ -647,6 +666,27 @@ public final class BtSim {
             a.dev = null; audioDevice(false); run(120000); expect(sc, "state", "waiting_device");
             if (Handler.pending() != 0) { System.out.println("FAIL " + sc + ": callbacks left after the disconnect"); fails++; }
             int w = a.writes; run(3600000); expectWrites(sc, w);
+            break; }
+        case "N01_first_start_on_192_link_writes_nothing": {   /* field 03.12 fade log: the DSP was at 192 kHz already, 96 -> 192 = two fades */
+            setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "already_active"); expectWrites(sc, 0);
+            playback(true); players(10100); run(30000);
+            expectWrites(sc, 0); expect(sc, "rearm_state", "not_needed"); expect(sc, "rearm_count", "0"); expect(sc, "rearm_allowed", "0");
+            expectAnnounced(sc, 1);                                               /* the player is told the codec instead */
+            if (((Status) ctx.sent.get(0).extras.get("android.bluetooth.extra.CODEC_STATUS")).getCodecConfig().getSampleRate() != 0x20) { System.out.println("FAIL " + sc + ": not 192 kHz announced"); fails++; }
+            playback(false); run(2000); playback(true); players(10200); run(30000); expectWrites(sc, 0);
+            playback(false); mode(2); playback(true); run(5000); playback(false); mode(0); run(2000);   /* a call on the headset */
+            playback(true); run(30000); expectWrites(sc, 0); expect(sc, "rearm_count", "0");
+            expect(sc, "r_readback", "192000"); expect(sc, "attempt", "1");
+            run(300000); expectQueueEmpty(sc);
+            break; }
+        case "N02_boot_write_then_first_start_no_second_write": {   /* 48 -> 192 written before the music: the start writes nothing more */
+            setup(lhdc(0x2, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
+            start(); run(4000); expect(sc, "state", "applied"); expectWrites(sc, 1);
+            playback(true); players(10100); run(30000);
+            expectWrites(sc, 1); expect(sc, "rearm_state", "not_needed"); expectAnnounced(sc, 1); expect(sc, "r_readback", "192000");
+            for (int k = 0; k < 5; k++) { playback(false); run(3000); playback(true); players(10200 + k); run(20000); }
+            expectWrites(sc, 1); expect(sc, "rearm_count", "0");
             break; }
         case "G01_ldac_index_encoding": {   /* field 01.12: LDAC reads 3 (= ABR); a 990 write reads back 0 */
             setup(ldac(0x8, 3, 0xF, "index"), "max", "max"); start(); run(60000);
