@@ -2320,8 +2320,14 @@ asb_timeline_mark service_bgtrim_deferred
 
 # ASB:BG_TRIM:END
 apply_bt_runtime() {
-  asb_persist_safe persist.bluetooth.a2dp_offload.disabled false
-  asb_persist_safe persist.vendor.bluetooth.a2dp_offload.disabled false
+  # The user's Off (CPU encoding) is set in post-fs-data; re-enabling offload here undid it.
+  case "$(grep -E '^[[:space:]]*bt_a2dp_offload=' "$MODDIR/config/governor.conf" 2>/dev/null \
+          | head -1 | sed 's/.*=//' | tr -d ' \r' | tr '[:upper:]' '[:lower:]')" in
+    off|0|false) : ;;
+    *)
+      asb_persist_safe persist.bluetooth.a2dp_offload.disabled false
+      asb_persist_safe persist.vendor.bluetooth.a2dp_offload.disabled false ;;
+  esac
   asb_persist_safe persist.bluetooth.a2dp.optional_codecs_enabled 1
   asb_persist_safe persist.vendor.bt.enable.swb true
   asb_persist_safe persist.vendor.qcom.bluetooth.aac_vbr_ctl.enabled true
