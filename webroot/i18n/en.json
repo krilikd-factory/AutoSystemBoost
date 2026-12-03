@@ -4896,5 +4896,13 @@
   "cfg_restore_title": "Restore my settings",
   "cfg_restore_copy": "Brings back the category settings saved before the last update or reset.",
   "cfg_restore_done": "Settings restored: %s",
-  "cfg_restore_none": "No saved settings to restore"
+  "cfg_restore_none": "No saved settings to restore",
+  "bfx_art_listing": "Reading the list of apps…",
+  "bfx_reset_held": "Waits for the recompile: applied at the first reboot after it has finished",
+  "bfx_reset_after": "Scheduled — reboot after the recompile has finished",
+  "bfx_chip_held": "Recompile not finished",
+  "bfx_resume": "Continue recompiling",
+  "bfx_resume_confirm": "Tap again to continue recompiling",
+  "bfx_resumed": "Continuing after the apps already done; the statistics reset waits for the end",
+  "bfx_reboot_busy": "Battery Fix is recompiling apps ({done} of {total}). A reboot now interrupts it; it can be continued later. Tap again to reboot anyway."
 }

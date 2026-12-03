@@ -5003,5 +5003,13 @@
   "cfg_restore_title": "Restaurer mes réglages",
   "cfg_restore_copy": "Rétablit les réglages des catégories enregistrés avant la dernière mise à jour ou réinitialisation.",
   "cfg_restore_done": "Réglages restaurés : %s",
-  "cfg_restore_none": "Aucun réglage enregistré à restaurer"
+  "cfg_restore_none": "Aucun réglage enregistré à restaurer",
+  "bfx_art_listing": "Lecture de la liste des apps…",
+  "bfx_reset_held": "Attend la recompilation : appliquée au premier redémarrage après sa fin",
+  "bfx_reset_after": "Planifiée — redémarrez une fois la recompilation terminée",
+  "bfx_chip_held": "Recompilation non terminée",
+  "bfx_resume": "Reprendre la recompilation",
+  "bfx_resume_confirm": "Touchez à nouveau pour reprendre la recompilation",
+  "bfx_resumed": "Reprise après les apps déjà traitées ; la réinitialisation des statistiques attend la fin",
+  "bfx_reboot_busy": "Battery Fix recompile les apps ({done} sur {total}). Un redémarrage maintenant l’interrompt ; elle pourra être reprise. Touchez à nouveau pour redémarrer quand même."
 }

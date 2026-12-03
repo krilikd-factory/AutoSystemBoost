@@ -5003,5 +5003,13 @@
   "cfg_restore_title": "Pulihkan pengaturan saya",
   "cfg_restore_copy": "Mengembalikan pengaturan kategori yang disimpan sebelum pembaruan atau reset terakhir.",
   "cfg_restore_done": "Pengaturan dipulihkan: %s",
-  "cfg_restore_none": "Tidak ada pengaturan tersimpan untuk dipulihkan"
+  "cfg_restore_none": "Tidak ada pengaturan tersimpan untuk dipulihkan",
+  "bfx_art_listing": "Membaca daftar aplikasi…",
+  "bfx_reset_held": "Menunggu kompilasi ulang: diterapkan saat reboot pertama setelah selesai",
+  "bfx_reset_after": "Dijadwalkan — reboot setelah kompilasi ulang selesai",
+  "bfx_chip_held": "Kompilasi ulang belum selesai",
+  "bfx_resume": "Lanjutkan kompilasi ulang",
+  "bfx_resume_confirm": "Ketuk lagi untuk melanjutkan kompilasi ulang",
+  "bfx_resumed": "Melanjutkan setelah aplikasi yang sudah selesai; reset statistik menunggu akhir",
+  "bfx_reboot_busy": "Battery Fix sedang mengompilasi ulang aplikasi ({done} dari {total}). Reboot sekarang akan memutusnya; bisa dilanjutkan nanti. Ketuk lagi untuk tetap reboot."
 }
