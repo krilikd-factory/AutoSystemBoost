@@ -479,6 +479,26 @@ public final class BtSim {
             playback(false); playback(true); run(60000); playback(false); playback(true); run(60000);
             expectWrites(sc, 2); expect(sc, "attempt", "1");                 /* no loop: one rearm for this connection */
             break; }
+        case "S01_as_shell_drops_to_2000": {   /* the log sender: one command as the shell uid, output and exit code passed through */
+            java.io.PrintStream real = System.out; java.io.ByteArrayOutputStream cap = new java.io.ByteArrayOutputStream();
+            System.setOut(new java.io.PrintStream(cap, true));
+            int rc = BtCodec.asShell(new String[] { "as-shell", "sh", "-c", "echo started; echo problem >&2; exit 3" });
+            System.setOut(real);
+            String o = cap.toString();
+            if (rc != 3) { System.out.println("FAIL " + sc + ": rc=" + rc); fails++; }
+            if (!o.startsWith("as_shell=2000\n") || !o.contains("started\n") || !o.contains("problem\n")) { System.out.println("FAIL " + sc + ": output=" + o); fails++; }
+            if (!"gu".equals(android.system.Os.order) || android.system.Os.uid != 2000 || android.system.Os.gid != 2000) { System.out.println("FAIL " + sc + ": ids " + android.system.Os.order + " " + android.system.Os.uid + ":" + android.system.Os.gid); fails++; }
+            break; }
+        case "S02_as_shell_refused_runs_nothing": {   /* the uid did not change: the command must not run as root */
+            android.system.Os.refuse = true;
+            java.io.File mark = java.io.File.createTempFile("asb_as_shell", ".ran"); mark.delete();
+            java.io.PrintStream real = System.out; java.io.ByteArrayOutputStream cap = new java.io.ByteArrayOutputStream();
+            System.setOut(new java.io.PrintStream(cap, true));
+            int rc = BtCodec.asShell(new String[] { "as-shell", "sh", "-c", ": > '" + mark.getPath() + "'" });
+            System.setOut(real);
+            if (rc != 70 || !cap.toString().contains("as_shell=failed") || cap.toString().contains("as_shell=2000")) { System.out.println("FAIL " + sc + ": rc=" + rc + " output=" + cap); fails++; }
+            if (mark.exists()) { mark.delete(); System.out.println("FAIL " + sc + ": the command ran although the uid did not change"); fails++; }
+            break; }
         case "E23_real_disconnect_in_the_echo_window": {   /* the headset really goes away right after a write: a new connection */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true); f("devCb").setBoolean(null, true);
             start(); run(4000); playback(true); run(1300); expectWrites(sc, 1);

@@ -5379,73 +5379,91 @@ body { padding-bottom: calc(var(--tabbar-space, 82px) + env(safe-area-inset-bott
 html[dir="rtl"] .status-row #cfgBackChip { padding: 0 8px 0 12px; }
 html[dir="rtl"] .status-row #cfgBackChip .live-chip-ico { transform: scaleX(-1); }
 
-/* Anchored under the island rather than inside it: the island clips, and a menu that is
-   half-visible is worse than no menu. */
+/* 03.12 (owner): the Logs menu is a sheet like the Configs one, not a small popover hanging off
+ * its button. asbToggleLogMenu() gives it the header pill's left edge and width and places it
+ * just under the pill, so it lies over the page's cards in their own column; the scrim under it
+ * dims the page from the pill down (one tap on it closes the menu). Both are at body level, as
+ * the island clips and the menu must work above every page. Opaque: it has to obscure the live
+ * metrics under it, in glass mode too. Same surface, radius, shadow, pop-in and item metrics as
+ * .cfg-configs-pop. */
 .log-menu {
-  position: fixed; z-index: 500;
-  min-width: 200px;
+  position: fixed; z-index: 1200;
+  box-sizing: border-box; min-width: 0; max-width: none;
+  max-height: 70vh; overflow-y: auto; overscroll-behavior: contain;
   padding: 6px;
-  border-radius: 14px;
-  /* Opaque and clearly bordered.
-   *
-   * The first version leaned on var(--surface) and a soft shadow, and on screen the two
-   * items were barely legible against the profile card behind them. A dropdown that has to
-   * be squinted at is worse than no dropdown, so this one is solid, outlined in the accent,
-   * and lifted well clear of everything underneath. */
-  border: 1px solid var(--accent);
-  background: #0b0f14;
-  box-shadow: 0 18px 44px rgba(0,0,0,.72);
+  border-radius: 18px;
+  border: 1px solid rgba(255,255,255,.13);
+  background: #0b0e12;
+  box-shadow: 0 22px 54px rgba(0,0,0,.62), 0 2px 0 rgba(255,255,255,.04) inset;
+  transform-origin: top center; animation: cfgSheetIn .2s cubic-bezier(.2,.9,.25,1.12) both;
 }
 html[data-asb-theme="light"] .log-menu {
-  background: #ffffff;
-  box-shadow: 0 18px 44px rgba(11,56,47,.24);
+  background: #ffffff; border-color: rgba(10,30,20,.12);
+  box-shadow: 0 20px 48px rgba(16,32,24,.22);
 }
 .log-menu[hidden] { display: none; }
-.log-menu { min-width: 0; width: min(310px, calc(100vw - 24px)); max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; padding: 6px; border-radius: 16px; }
-.log-menu-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 5px 8px 4px; }
+.log-menu-scrim { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 1190;
+  background: rgba(0,0,0,.46); animation: cfgScrimIn .2s ease both; }
+html[data-asb-theme="light"] .log-menu-scrim { background: rgba(12,24,18,.22); }
+.log-menu-scrim[hidden] { display: none; }
+.log-menu-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 10px 5px; }
 .log-menu-head-t { font: 700 11px/1.2 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
 .log-menu-head-s { font: 500 11px/1.2 var(--sans); color: var(--text-tertiary); }
-.log-menu-ico { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin-right: 9px;
-  border-radius: 11px; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }
+.log-menu-ico { flex: 0 0 38px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px;
+  border-radius: 12px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent); }
+.log-menu-ico svg { width: 20px; height: 20px; stroke-width: 1.8; }
 .log-menu-txt { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
-.log-menu-title { font-size: 14.5px; font-weight: 600; line-height: 1.25; }
-.log-menu-sub { font-size: 11.5px; font-weight: 400; line-height: 1.3; color: var(--text-tertiary); white-space: normal; }
-.log-menu-sep { height: 1px; margin: 4px 8px; background: var(--border); }
+.log-menu-title { font-size: 14px; font-weight: 650; line-height: 1.2; }
+.log-menu-sub { font-size: 11.5px; font-weight: 400; line-height: 1.3; color: var(--text-tertiary); white-space: normal; overflow-wrap: anywhere; }
+.log-menu-sep { height: 1px; margin: 5px 10px; background: rgba(255,255,255,.08); }
+html[data-asb-theme="light"] .log-menu-sep { background: rgba(10,40,25,.1); }
 .log-menu-item.log-menu-send { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .log-menu-item.log-menu-send .log-menu-ico { color: #0b0f14; background: var(--accent); border-color: var(--accent); }
 .log-menu-item.is-recording .log-menu-ico { color: #ef4444; background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); }
 .log-menu-item.is-armed .log-menu-ico { color: #f59e0b; background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.35); }
-html[dir="rtl"] .log-menu-ico { margin-right: 0; margin-left: 9px; }
 .log-menu-item {
-  display: flex; align-items: center;
+  display: flex; align-items: center; gap: 12px;
   width: 100%;
-  min-height: 46px;
-  padding: 5px 8px;
-  border: 0; border-radius: 10px;
+  padding: 10px;
+  border: 0; border-radius: 13px;
   background: transparent;
   color: var(--text);
-  font: inherit; font-size: 14.5px; font-weight: 500;
-  text-align: left;
+  font: inherit; font-size: 14px; font-weight: 500;
+  text-align: start;
   cursor: pointer;
+  transition: background-color .14s;
 }
 .log-menu-item + .log-menu-item { margin-top: 2px; }
-.log-menu-item:hover  { background: var(--surface-hover); }
-.log-menu-item:active { transform: scale(0.98); }
+.log-menu-item:hover, .log-menu-item:focus-visible { background: rgba(255,255,255,.06); outline: none; }
+.log-menu-item:focus-visible { box-shadow: 0 0 0 2px var(--accent, #22d3ee) inset; }
+.log-menu-item:active { background: rgba(255,255,255,.1); }
+html[data-asb-theme="light"] .log-menu-item:hover, html[data-asb-theme="light"] .log-menu-item:focus-visible { background: rgba(10,40,25,.05); }
+html[data-asb-theme="light"] .log-menu-item:active { background: rgba(10,40,25,.09); }
 /* fix242: a running session log turns its menu item into Stop - a red recording dot, and an
- * amber second-tap confirmation so a stray tap cannot end a long capture. */
-.log-menu-item.is-recording::before {
-  content: ''; flex: 0 0 auto; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%;
-  background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.18);
+ * amber second-tap confirmation so a stray tap cannot end a long capture. The dot and the
+ * stopping spinner are badges on the icon's corner: as a box before the icon they pushed this
+ * one icon out of the column the other three stand in. */
+.log-menu-ico { position: relative; }
+.log-menu-item.is-recording .log-menu-ico::after {
+  content: ''; position: absolute; top: -3px; inset-inline-end: -3px; width: 9px; height: 9px; border-radius: 50%;
+  background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.22);
   animation: logRecPulse 1.6s ease-in-out infinite;
 }
 .log-menu-item.is-recording { color: #ef4444; font-weight: 600; }
 .log-menu-item.is-stopping { color: var(--bal); font-weight: 600; }
-.log-menu-item.is-stopping::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border: 2px solid var(--border); border-top-color: var(--bal); border-radius: 50%; animation: devEvidenceSpin 1s linear infinite; }
-.log-menu-item.is-armed { background: rgba(245,158,11,.14); color: #f59e0b; }
-.log-menu-item.is-armed::before { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.2); }
+.log-menu-item.is-stopping .log-menu-ico { color: var(--bal); background: color-mix(in srgb, var(--bal) 12%, transparent); border-color: color-mix(in srgb, var(--bal) 34%, transparent); }
+.log-menu-item.is-stopping .log-menu-ico::after {
+  content: ''; position: absolute; top: -5px; inset-inline-end: -5px; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%;
+  background: #0b0e12; border: 2px solid color-mix(in srgb, var(--bal) 30%, transparent); border-top-color: var(--bal);
+  animation: devEvidenceSpin 1s linear infinite;
+}
+html[data-asb-theme="light"] .log-menu-item.is-stopping .log-menu-ico::after { background: #ffffff; }
+.log-menu-item.is-armed, .log-menu-item.is-armed:hover, .log-menu-item.is-armed:focus-visible { background: rgba(245,158,11,.14); color: #f59e0b; }
+.log-menu-item.is-armed .log-menu-ico::after { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.22); }
 @keyframes logRecPulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .log-menu-item.is-recording::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .log-menu-item.is-recording .log-menu-ico::after { animation: none; } .log-menu, .log-menu-scrim { animation: none; } .log-menu-item { transition: none; } }
+@media (forced-colors: active) { .log-menu-ico { border-color: ButtonText; } .log-menu-scrim { background: transparent; } }
 
 /* The three footer copies of these buttons are replaced by the island pair. Hidden, not
    deleted: asbDebugAction and its status wiring still address them by attribute. */
@@ -7166,8 +7184,13 @@ html:root[data-asb-glass="1"] .dsp-eq-console .dsp-eq-editor .cfg-row.cfg-row + 
 @media (max-width:360px) { .dsp-eq-console { padding:13px !important; } .dsp-eq-console .dsp-eq-editor { padding:2px 10px; } .dsp-eq-console .dsp-eq-editor .cfg-row-top { grid-template-columns:80px minmax(0,1fr); gap:7px; } }
 
 /* The log menu must obscure live metrics even when glass mode is enabled. */
-html:root[data-asb-glass="1"] .log-menu { background: #101a19 !important; }
-html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu { background: #f5faf8 !important; }
+html:root[data-asb-glass="1"] .log-menu {
+  background: var(--glass-wash), linear-gradient(var(--glass-surface-strong), var(--glass-surface-strong)), #0b0e12 !important;
+}
+html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu {
+  background: var(--glass-wash), linear-gradient(var(--glass-surface-strong), var(--glass-surface-strong)), #fafcfb !important;
+}
+html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
 </style>
 </head>
 <body>
@@ -9182,8 +9205,10 @@ async function debugFullDayPoll() {
  * sends the recorder the signal it already handles (finalise the report, release the lock);
  * the helper returns at once and the end is confirmed by polling, like a start. */
 async function debugFullDayStopPoll() {
-  for (let attempt = 0; attempt < 140; attempt++) {
-    await debugDelay(2000);
+  /* The end is noticed within a second while the report is being written (it used to be seen up
+     to two seconds late), then every two seconds for a recorder that takes longer: 280 s in all. */
+  for (let attempt = 0; attempt < 170; attempt++) {
+    await debugDelay(attempt < 60 ? 1000 : 2000);
     const r = await run('sh ' + MD + '/runtime/asb_debug_support.sh status 2>/dev/null');
     const info = debugActionText(r);
     if (r && r.errno === 0 && (info.status === 'idle' || info.status === 'resuming')) return true;
@@ -9232,8 +9257,8 @@ async function asbDebugStopFullDay() {
  * infinite-log folder and report into Download, then opens the group's Bugs topic, where the
  * user attaches the archive. A bot collects archives from Bugs and General for analysis. */
 const ASB_BUGS_URL = 'https://t.me/AutoSystemBoost/3';
-let _asbSendArmed = 0, _asbSendMode = '';
-async function asbSendLogs(manual) {
+let _asbSendArmed = 0;
+async function asbSendLogs() {
   if (_asbDebugActionBusy) return;
   _asbDebugActionBusy = true;
   let waitOpen = false;
@@ -9257,10 +9282,13 @@ async function asbSendLogs(manual) {
       return;
     }
     uiSound('success');
-    /* Offer the normal attachment path and a manual picker for clients that cannot read its URI. */
+    /* The share sheet carries the archive with a read grant (started as the shell uid: Android
+       issues no grant on behalf of root). Where no sheet opened, the Bugs topic is opened and
+       the toast names the saved file to attach there. */
     const shortPath = b.path.replace(/^\/(sdcard|storage\/emulated\/0)\//, '');
-    await run('sh ' + MD + '/runtime/asb_debug_support.sh ' + (manual ? 'bundle-open ' : 'bundle-share ') + JSON.stringify(b.path) + ' 2>/dev/null');
-    if (b.reused === '1') toast(T('dbg_send_reused', 'No new logs since %s - attach it if it was not sent yet').replace('%s', shortPath), 'warn');
+    const sh = debugActionText(await run('sh ' + MD + '/runtime/asb_debug_support.sh bundle-share ' + JSON.stringify(b.path) + ' 2>/dev/null'));
+    if (sh.opened === 'share') toast(T('dbg_send_shared', 'Archive attached: pick Telegram, then AutoSystemBoost and the Bugs topic'), 'asb');
+    else if (b.reused === '1') toast(T('dbg_send_reused', 'No new logs since %s - attach it if it was not sent yet').replace('%s', shortPath), 'warn');
     else toast(T('dbg_send_saved', 'Saved %s - attach it in the Bugs topic').replace('%s', shortPath), 'asb');
   } catch (e) {
     toast(T('dbg_send_failed', 'Could not pack the logs'), 'bad');
@@ -20933,7 +20961,9 @@ async function cfgRestartSysUI() {
 function asbCloseLogMenu() {
   const m = document.getElementById('logMenu');
   if (m) m.hidden = true;
-  document.querySelectorAll('[aria-haspopup="menu"]').forEach(function (b) {
+  const s = document.getElementById('logMenuScrim');
+  if (s) s.hidden = true;
+  document.querySelectorAll('.island-btn[aria-haspopup="menu"]').forEach(function (b) {
     b.setAttribute('aria-expanded', 'false');
   });
 }
@@ -20942,42 +20972,40 @@ function asbToggleLogMenu(ev) {
   if (ev) ev.stopPropagation();
   const m = document.getElementById('logMenu');
   /* Anchor to the button that was actually pressed, not to the one on the main page.
-     Three headers carry this pair now, and getElementById would have pinned the menu to
-     the off-screen copy - it would open somewhere above the viewport. */
+     Several headers carry this button, and getElementById would have pinned the menu to
+     an off-screen copy - it would open somewhere above the viewport. */
   const b = (ev && ev.currentTarget) || document.getElementById('logsBtn');
   if (!m || !b) return;
   if (!m.hidden) { asbCloseLogMenu(); return; }
+  if (typeof cfgConfigsMenuClose === 'function') cfgConfigsMenuClose(false);
+  if (typeof cfgRebootMenuClose === 'function') cfgRebootMenuClose(false);
 
-  const r = b.getBoundingClientRect();
   m.hidden = false;
-  /* Measure after unhiding, then keep the menu inside the viewport: right-anchored when
-     the button sits in the right half, which is where it is on every layout so far. */
   asbLogMenuSync();
-  const w = m.offsetWidth || 168;
-  /* Undo the body zoom before positioning.
+  /* A sheet over the page, like the Configs one: the header pill's left edge and width (the
+   * cards' own column), just under the pill; the scrim from the pill down dims what it covers.
    *
-   * getBoundingClientRect returns real viewport pixels, but the menu is a child of the
-   * zoomed body, so the left/top it is given are multiplied by that zoom on the way to the
-   * screen. At 0.85 an anchor measured at 300 lands at 255 - the menu drifts left of its
-   * button, further the wider the screen. Dividing here cancels it exactly.
-   *
-   * getBoundingClientRect is already viewport-relative and the menu is position:fixed, so
-   * scroll offsets must NOT be added - that would double-count on a scrolled page. */
-  const z = parseFloat(getComputedStyle(document.documentElement)
+   * getBoundingClientRect returns real viewport pixels, but the menu is a child of the zoomed
+   * body, so the left/top/width it is given are multiplied by that zoom on the way to the
+   * screen: divide by it. The rect is already viewport-relative and the menu is
+   * position:fixed, so scroll offsets must NOT be added. */
+  const z = window._asbUiScale || parseFloat(getComputedStyle(document.documentElement)
               .getPropertyValue('--asb-ui-scale')) || 1;
-  let left = r.left / z;
-  const vw = window.innerWidth / z;
-  if (left + w > vw - 8) left = vw - w - 8;
-  if (left < 8) left = 8;
-  m.style.left = left + 'px';
-  const vh = window.innerHeight / z;
-  const h = m.offsetHeight;
-  const below = r.bottom / z + 6;
-  const above = r.top / z - h - 6;
-  m.style.top = Math.max(8, Math.min(below + h <= vh - 8 ? below : above >= 8 ? above : vh - h - 8, vh - h - 8)) + 'px';
+  const vw = document.documentElement.clientWidth || window.innerWidth || 360, vh = window.innerHeight || 640;
+  const row = b.closest ? b.closest('.status-row') : null;
+  const rr = (row && row.getBoundingClientRect().width) ? row.getBoundingClientRect() : b.getBoundingClientRect();
+  const w = Math.min(Math.max(rr.width, 240), vw - 16, 560), left = Math.min(Math.max(8, rr.left), vw - w - 8);
+  const top = rr.bottom + 6;
+  m.style.right = 'auto'; m.style.bottom = 'auto';
+  m.style.left = (left / z) + 'px'; m.style.width = (w / z) + 'px';
+  m.style.top = (top / z) + 'px';
+  m.style.maxHeight = (Math.max(160, vh - top - 16) / z) + 'px';
+  const scrim = document.getElementById('logMenuScrim');
+  if (scrim) { scrim.style.top = (Math.max(0, rr.bottom) / z) + 'px'; scrim.hidden = false; }
   b.setAttribute('aria-expanded', 'true');
   if (typeof uiSound === 'function') uiSound('option');
 }
+window.addEventListener('resize', function () { asbCloseLogMenu(); });
 
 /* ----- Session log report (fix194) ------------------------------------------------
  * The full-day capture writes a long plain-text report aimed at a developer. This sheet
@@ -27774,13 +27802,11 @@ function asbLogMenuPick(action) {
     asbDebugStopFullDay();
     return;
   }
-  if (action === 'send' || action === 'send-manual') {
-    const manual = action === 'send-manual';
-    const label = document.getElementById(manual ? 'logMenuSendManualLabel' : 'logMenuSendLabel');
-    const labelKey = manual ? 'dbg_send_manual' : 'dbg_send_btn';
-    const labelDefault = manual ? 'Attach logs manually' : 'Send logs to Bugs';
-    if (!_asbSendArmed || _asbSendMode !== action || Date.now() - _asbSendArmed >= 4000) {
-      _asbSendArmed = Date.now(); _asbSendMode = action;
+  if (action === 'send') {
+    const label = document.getElementById('logMenuSendLabel');
+    const labelKey = 'dbg_send_btn', labelDefault = 'Send logs to Bugs';
+    if (!_asbSendArmed || Date.now() - _asbSendArmed >= 4000) {
+      _asbSendArmed = Date.now();
       if (label) { label.removeAttribute('data-i18n'); label.textContent = T('dbg_send_confirm', 'Tap again: pack asbdiag and the infinite log, then open Bugs'); }
       if (typeof uiSound === 'function') uiSound('option');
       setTimeout(function () {
@@ -27788,10 +27814,10 @@ function asbLogMenuPick(action) {
       }, 4100);
       return;
     }
-    _asbSendArmed = 0; _asbSendMode = '';
+    _asbSendArmed = 0;
     if (label) label.textContent = T(labelKey, labelDefault);
     asbCloseLogMenu();
-    asbSendLogs(manual);
+    asbSendLogs();
     return;
   }
   asbCloseLogMenu();
@@ -27807,7 +27833,7 @@ document.addEventListener('click', function (e) {
   const m = document.getElementById('logMenu');
   if (!m || m.hidden) return;
   if (m.contains(e.target)) return;
-  if (e.target.closest && e.target.closest('[aria-haspopup="menu"]')) return;
+  if (e.target.closest && e.target.closest('.island-btn[aria-haspopup="menu"]')) return;
   asbCloseLogMenu();
 });
 document.addEventListener('keydown', function (e) {
@@ -30957,6 +30983,7 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
      Config is mounted, so unhiding a child of it changed nothing - the menu simply never
      appeared on those two pages, and the button looked broken. Same reasoning as the tab
      bar: an overlay that must work above every page cannot be parented to one of them. -->
+<div class="log-menu-scrim" id="logMenuScrim" aria-hidden="true" hidden></div>
 <div class="log-menu" id="logMenu" role="menu" hidden>
   <div class="log-menu-head" aria-hidden="true">
     <span class="log-menu-head-t" data-i18n="log_menu_head">Logs</span>
@@ -30982,11 +31009,6 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
     <span class="log-menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg></span>
     <span class="log-menu-txt"><span class="log-menu-title" id="logMenuSendLabel" data-i18n="dbg_send_btn">Send logs to Bugs</span>
     <span class="log-menu-sub" data-i18n="log_menu_send_sub">Pack logs and open Telegram</span></span>
-  </button>
-  <button class="log-menu-item" id="logMenuSendManual" role="menuitem" type="button" onclick="asbLogMenuPick('send-manual')">
-    <span class="log-menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.2-8.2a3.5 3.5 0 0 1 5 5l-8.2 8.2a2 2 0 0 1-2.8-2.8l7.5-7.5"/></svg></span>
-    <span class="log-menu-txt"><span class="log-menu-title" id="logMenuSendManualLabel" data-i18n="dbg_send_manual">Attach logs manually</span>
-    <span class="log-menu-sub" data-i18n="dbg_send_manual_sub">If automatic attachment did not open</span></span>
   </button>
 </div>
 <nav class="asb-tabbar" id="asbTabbar" role="tablist" aria-label="Sections">
