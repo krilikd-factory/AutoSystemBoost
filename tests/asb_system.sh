@@ -10987,6 +10987,7 @@ t_bt_codec_attempts_runtime() (
             E13_rearm_intermediate_refused E14_disconnect_pending_followups E15_playback_stop_published \
             E16_rearm_again_after_call E17_calls_bounded_by_budget E18_call_before_any_activation E19_rearm_dwells_at_96 E20_final_rate_from_audio_device E21_lower_quality_192_rearm \
             E22_own_reopen_is_not_a_connection E23_real_disconnect_in_the_echo_window \
+            S01_as_shell_drops_to_2000 S02_as_shell_refused_runs_nothing \
             G01_ldac_index_encoding G02_max_guard_after_drop G03_fixed_990_no_guard G04_drop_without_top_no_guard \
             G05_device_change_not_a_drop G06_stack_restart_at_990 G07_stack_restart_without_top; do
     out="$(java -cp "$T/c" asb.BtSim "$sc" 2>&1 | grep -v '^Picked up')" || fail "$out"
@@ -11041,7 +11042,7 @@ t_bt_codec_attempts_runtime() (
   MODDIR="$T/m" ASB_CONFIG_STATE="$T/s" sh "$sc" status | grep -qx 'want_rate=max' || fail 'max rate is not read'
   grep -q "bt_ldac_(quality|rate)=" "$ROOT/service.sh" && grep -q 'max|990|660|330|abr|44|48|88|96|192' "$ROOT/service.sh" || fail 'boot does not start the helper for Maximum'
   grep -q 'result=busy' "$sc" || fail 'a one-shot apply can still race the watcher'
-  echo 'PASS bt codec attempts: 61 JVM scenarios on the real helper (field 03.12: the A2DP output re-opening after its own codec write is not a new connection - one rearm, no 96/192 loop; a real disconnect in that window still is; mutation O caught; test40: a kept lower-quality pair at 192 kHz rearms once per connection, mutation N caught; a playback stop is published at once without a write, ledger line or callback; V66 test32: LDAC quality read in the 0-3 index form matched without a rewrite loop, Maximum goes adaptive after a drop of the link that held 990, a fixed 990 is kept, no guard without the top quality or on a device change; 2 more mutations caught; V66 test31: healthy idle schedules nothing, one 96->192 activation rearm per connection when playback starts on a link already at 192 or written before playback, none on a write during playback, none without 96 kHz, interrupted rearm dropped, bounded fallback only without an event source, audio-device callback connection, playback storm, budget, conflict), 10 mutations caught; earlier: (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
+  echo 'PASS bt codec attempts: 63 JVM scenarios on the real helper (as-shell for the log sender: one command as uid 2000 with its output and exit code, nothing run when the uid does not change; field 03.12: the A2DP output re-opening after its own codec write is not a new connection - one rearm, no 96/192 loop; a real disconnect in that window still is; mutation O caught; test40: a kept lower-quality pair at 192 kHz rearms once per connection, mutation N caught; a playback stop is published at once without a write, ledger line or callback; V66 test32: LDAC quality read in the 0-3 index form matched without a rewrite loop, Maximum goes adaptive after a drop of the link that held 990, a fixed 990 is kept, no guard without the top quality or on a device change; 2 more mutations caught; V66 test31: healthy idle schedules nothing, one 96->192 activation rearm per connection when playback starts on a link already at 192 or written before playback, none on a write during playback, none without 96 kHz, interrupted rearm dropped, bounded fallback only without an event source, audio-device callback connection, playback storm, budget, conflict), 10 mutations caught; earlier: (field High->ABR at 192 kHz = partial; High+192 refused alone -> ABR+192 reported as a fallback with High+96 untested; 48 kHz kept in the model; fixed High+192 never falls back; LDAC matrix), 7 mutations caught, one-shot verdict, Maximum wiring'
 )
 
 t_bt_diag_grade_runtime() (
@@ -11269,8 +11270,9 @@ exit 0
 STUB
   cat > "$T/bin/am" <<'STUB'
 #!/bin/sh
-echo "am $*" >> "$STUB_LOG"
+echo "am${STUB_AS:+@$STUB_AS} $*" >> "$STUB_LOG"
 case "$*" in *SEND*) [ -f "$STUB_DIR/no_share" ] && { echo 'Error: Activity not started, unable to resolve Intent'; exit 0; } ;; esac
+case "${STUB_AS:-root}:$*" in shell:*SEND*content://media/*) [ -f "$STUB_DIR/media_grant_refused" ] && { echo 'Error: Activity not started, unknown error code -96'; exit 0; } ;; esac
 echo 'Starting: Intent'
 exit 0
 STUB
@@ -11278,13 +11280,44 @@ STUB
 #!/bin/sh
 exit 0
 STUB
-  chmod 755 "$T/bin/content" "$T/bin/am" "$T/bin/sleep"
-  share() { STUB_LOG="$T/stub.log" STUB_DIR="$T" STUB_SOURCE="$p" PATH="$T/bin:$PATH" run bundle-share "$@"; }
-  # The normal UI opens Bugs and leaves attachment to the receiving app's picker.
-  STUB_LOG="$T/stub.log" STUB_DIR="$T" STUB_SOURCE="$p" PATH="$T/bin:$PATH" run bundle-open "$p" > "$T/manual.out"
-  grep -qx 'opened=telegram' "$T/manual.out" && grep -qx 'attachment=manual' "$T/manual.out" || fail 'manual handoff did not open Bugs'
-  ! grep -q 'SEND' "$T/stub.log" || fail 'manual handoff attempted an unverified URI grant'
+  cat > "$T/bin/app_process" <<'STUB'
+#!/bin/sh
+echo "app_process $CLASSPATH $*" >> "$STUB_LOG"
+[ -f "$STUB_DIR/uid_stays_root" ] && { echo as_shell=failed; exit 70; }
+shift 3
+echo as_shell=2000
+STUB_AS=shell exec "$@"
+STUB
+  chmod 755 "$T/bin/content" "$T/bin/am" "$T/bin/sleep" "$T/bin/app_process"
+  share() { STUB_LOG="$T/stub.log" STUB_DIR="$T" STUB_SOURCE="$p" PATH="$T/bin:$PATH" ASB_DEBUG_SUPPORT_APP_PROCESS="$T/bin/app_process" run bundle-share "$@"; }
+  out="$(STUB_LOG="$T/stub.log" STUB_DIR="$T" STUB_SOURCE="$p" PATH="$T/bin:$PATH" run bundle-open "$p" 2>&1 || true)"
+  printf '%s\n' "$out" | grep -q 'attachment=manual\|opened=' && fail 'the manual attach command is still there'
+  grep -q 'bundle_open\|bundle-open' "$ROOT/runtime/asb_debug_support.sh" "$ROOT/webroot/index.html" && fail 'manual attach code left behind'
   rm -f "$T/stub.log"
+  # Without the helper dex the share sheet is started by root, as before (no Uri grant from Android).
+  out="$(share "$p")"
+  printf '%s\n' "$out" | grep -qx 'opened=share' && printf '%s\n' "$out" | grep -qx 'share_as=root' || fail "no root share without the helper: $out"
+  grep -q '^app_process' "$T/stub.log" && fail 'app_process started without the helper dex'
+  # With it the share sheet is started as the shell uid: Android issues the read grant only then.
+  mkdir -p "$T/mod/bin"; echo dex > "$T/mod/bin/asb_btcodec.dex"; rm -f "$T/stub.log"
+  out="$(share "$p")"
+  printf '%s\n' "$out" | grep -qx 'share_as=shell' && printf '%s\n' "$out" | grep -qx 'share_uri=media' || fail "the share sheet was not started as the shell uid: $out"
+  grep -q "^app_process $T/mod/bin/asb_btcodec.dex /system/bin asb.BtCodec as-shell am start -a android.intent.action.SEND" "$T/stub.log" || fail "as-shell not invoked: $(cat "$T/stub.log")"
+  grep -q '^am@shell start -a android.intent.action.SEND -d content://media/external/file/4242 ' "$T/stub.log" || fail 'the share intent did not run under the shell uid'
+  grep -q '^am start -a android.intent.action.SEND' "$T/stub.log" && fail 'root started a second share sheet'
+  # MediaStore refuses the grant to the shell uid: the documents provider is tried as the shell uid before any root start.
+  touch "$T/media_grant_refused"; rm -f "$T/stub.log"
+  out="$(ASB_MEDIA_PREFIX="$T" share "$p")"
+  printf '%s\n' "$out" | grep -qx 'share_as=shell' && printf '%s\n' "$out" | grep -qx 'share_uri=document' || fail "refused media grant did not move to the documents provider: $out"
+  grep -q '^am@shell start -a android.intent.action.SEND -d content://com.android.externalstorage.documents/document/primary%3Aout%2FASB_logs_' "$T/stub.log" || fail "documents URI not offered as the shell uid: $(cat "$T/stub.log")"
+  grep -q '^am start -a android.intent.action.SEND' "$T/stub.log" && fail 'root share tried before the documents provider'
+  rm -f "$T/media_grant_refused"
+  # The uid did not change: nothing runs through the helper, root starts the sheet.
+  touch "$T/uid_stays_root"; rm -f "$T/stub.log"
+  out="$(share "$p")"
+  printf '%s\n' "$out" | grep -qx 'share_as=root' && printf '%s\n' "$out" | grep -qx 'opened=share' || fail "failed uid drop did not fall back to root: $out"
+  grep -q '^am@shell' "$T/stub.log" && fail 'a command ran as shell although the uid drop failed'
+  rm -f "$T/uid_stays_root" "$T/stub.log"
   out="$(share "$p")"
   printf '%s\n' "$out" | grep -qx 'opened=share' || fail "the share sheet was not opened: $out"
   grep -q 'method scan_file' "$T/stub.log" || fail 'the archive was not indexed for the file picker'

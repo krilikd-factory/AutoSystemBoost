@@ -322,7 +322,7 @@ lk_run_bounded() {
 lk_collector_event() {
   [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
   _lce_file="$LK_OUT_DIR/collector_events.tsv"
-  _lce_tmp="$_lce_file.tmp.$$"
+  _lce_tmp="$_lce_file.tmp.$$${LK_SUBTAG:-}"
   _lce_collector="$(printf '%s' "${1:-unknown}" | tr -d '|\r\n' | cut -c1-80)"
   _lce_rc="$(printf '%s' "${2:-unknown}" | tr -dc '0-9')"
   _lce_mono="$(awk '{printf "%d", $1}' "${ASB_LK_UPTIME_FILE:-/proc/uptime}" 2>/dev/null || echo 0)"
