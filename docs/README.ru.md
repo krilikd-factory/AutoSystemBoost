@@ -3,11 +3,11 @@
   <a href="README.ru.md"><img src="https://img.shields.io/badge/🇷🇺%20Русский-16a34a?style=flat-square" alt="Русский"></a>
 </p>
 
-<h3 align="center">⚡ Быстро — когда нужно. Спокойно и экономно — всё остальное время.</h3>
-
 <p align="center">
   <img src="assets/readme-banner.svg" alt="AutoSystemBoost — одна система с ядром KRILIKD и KriZygisk" width="100%" align="top"><br><a href="https://github.com/krilikd-factory/KRILIKD-kernel/blob/main/docs/README.ru.md"><img src="assets/readme-link-1.svg" alt="KRILIKD Kernel" width="33.33%" align="top"></a><a href="https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md"><img src="assets/readme-link-2.svg" alt="KriZygisk" width="33.33%" align="top"></a><a href="https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.ru.md"><img src="assets/readme-link-3.svg" alt="AutoSystemBoost" width="33.33%" align="top"></a>
 </p>
+
+<h3 align="center">🧠 Адаптивный мозг вашего OnePlus: он изучает, как вы пользуетесь телефоном, и настраивает всю систему под каждый момент.</h3>
 
 <p align="center">Адаптивная производительность, контроль нагрева, инструменты автономности, собственный DSP, настройка камеры и честная диагностика для OnePlus с root.</p>
 
