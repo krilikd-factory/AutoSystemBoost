@@ -5015,9 +5015,6 @@
   "bfx_resume_confirm": "再次点按以继续重新编译",
   "bfx_resumed": "从已完成的应用之后继续；统计重置等待结束",
   "bfx_reboot_busy": "电池修复正在重新编译应用（{done}/{total}）。现在重启会中断它，之后可以继续。再次点按仍要重启。",
-  "bt_l_codec_only": "蓝牙编解码器中为 %s",
-  "bt_l_android_out": "Android 输出 %s",
   "bt_d_final_ok": "Android 输出 {out}，与编解码器一致",
-  "bt_d_final_low": "Android 输出 {out}，而编解码器运行在 {codec}：ROM 的音频系统没有以 {codec} 打开输出",
-  "bt_d_final_offload": "Android 输出 {out}，而编解码器运行在 {codec}：开启蓝牙硬件编解码时，由手机 DSP 提升采样率。要让播放器显示 {codec}：蓝牙硬件编解码 → 关，然后重启"
+  "bt_d_final_low": "Android 输出 {out}；编解码器向耳机传输 {codec}（播放器中的最后一个箭头）"
 }

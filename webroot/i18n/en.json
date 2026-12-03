@@ -4908,9 +4908,6 @@
   "bfx_resume_confirm": "Tap again to continue recompiling",
   "bfx_resumed": "Continuing after the apps already done; the statistics reset waits for the end",
   "bfx_reboot_busy": "Battery Fix is recompiling apps ({done} of {total}). A reboot now interrupts it; it can be continued later. Tap again to reboot anyway.",
-  "bt_l_codec_only": "%s in the Bluetooth codec",
-  "bt_l_android_out": "Android outputs %s",
   "bt_d_final_ok": "Android outputs {out}, as the codec does",
-  "bt_d_final_low": "Android outputs {out} while the codec runs {codec}: the ROM’s audio system did not open its output at {codec}",
-  "bt_d_final_offload": "Android outputs {out} while the codec runs {codec}: with the Bluetooth hardware codec on, the phone’s DSP raises the rate. For {codec} in players: Bluetooth hardware codec → Off, then reboot"
+  "bt_d_final_low": "Android outputs {out}; the codec carries {codec} to the headset (the last arrow in the player)"
 }
