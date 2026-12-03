@@ -448,6 +448,17 @@ public final class BtSim {
             expectWrites(sc, 2); expect(sc, "r_readback", "192000"); expect(sc, "rearm_state", "success");
             if (!a.sent.get(1).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": not restored " + a.sent); fails++; }
             break; }
+        case "E21_lower_quality_192_rearm": {   /* test40 field: max@max, High 900 at 192 refused, ABR at 192 kept before any playback */
+            setup(lhdc(0x2, 0x8009, 0x2A, "reject_only_high_192"), "max", "max"); f("events").setBoolean(null, true);
+            start(); run(20000);
+            expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/6"); expectWrites(sc, 3); expect(sc, "activated_during_playback", "0");
+            playback(true); run(10000);
+            expectWrites(sc, 5);
+            if (!a.sent.get(3).startsWith("8009@8 ") || !a.sent.get(4).startsWith("8009@32 ")) { System.out.println("FAIL " + sc + ": rearm sequence " + a.sent); fails++; }
+            expect(sc, "rearm_state", "success"); expect(sc, "activated_during_playback", "1"); expect(sc, "pair_final", "32777@192000");
+            expect(sc, "r_readback", "192000");
+            playback(false); playback(true); run(60000); expectWrites(sc, 5);      /* once per connection, not per track */
+            break; }
         case "E20_final_rate_from_audio_device": {   /* test38: the audio side's A2DP device rate, as a player sees it */
             setup(lhdc(0x20, 0x8009, 0x2A, "accept"), "abr", "192"); f("events").setBoolean(null, true);
             start(); run(4000); expect(sc, "final_a2dp_rate", "not_exposed"); expect(sc, "final_a2dp_match", "unknown");
