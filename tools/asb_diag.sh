@@ -3764,23 +3764,34 @@ SEC "5a4. SUSPEND  (is the phone actually sleeping?)"
 # could say so.
 _awk_pct="$(grep -m1 '^awake_pct_screenoff=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
 _awk_win="$(grep -m1 '^awake_window_min=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
-# test33: asbdiag runs with the screen on, when the live figure has just been reset; the last
-# finished stretch (10+ min) stands in for it, with its length and end time.
+# test33: asbdiag runs with the screen on, when the live figure has just been reset; the kept
+# stretch stands in for it, with its length and end time. The governor keeps the longest
+# stretch of the night (stack plan F1), so it also wins over a live one shorter than an hour.
 _awl_pct="$(grep -m1 '^awake_last_pct=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
-case "${_awk_pct:--1}/${_awl_pct:--1}" in
-  -1/[0-9]*|/[0-9]*)
+_awl_min="$(grep -m1 '^awake_last_min=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+_awk_live=1
+[ "${_awk_pct:--1}" != "-1" ] && [ -n "$_awk_pct" ] && [ "${_awk_win:-0}" -lt 60 ] 2>/dev/null \
+  && [ "${_awl_min:-0}" -gt "${_awk_win:-0}" ] 2>/dev/null && _awk_live=0
+case "${_awk_pct:--1}/${_awl_pct:--1}/$_awk_live" in
+  -1/[0-9]*|/[0-9]*|*/[0-9]*/0)
     _awk_pct="$_awl_pct"
-    _awk_win="$(grep -m1 '^awake_last_min=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+    _awk_win="$_awl_min"
     _awl_end="$(grep -m1 '^awake_last_end=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
     # Kept across restarts (test51), so it can be from an earlier day: the date goes with it.
     _awl_when="$(date -d "@${_awl_end:-0}" '+%d.%m %H:%M' 2>/dev/null || toybox date -d "@${_awl_end:-0}" '+%d.%m %H:%M' 2>/dev/null)"
-    NOTE "last finished screen-off stretch${_awl_when:+ (ended $_awl_when)}: the screen is on now" ;;
+    _aw_end="${_awl_end:-0}"
+    NOTE "longest screen-off stretch of the last night${_awl_when:+ (ended $_awl_when)}" ;;
 esac
+[ -n "${_aw_end:-}" ] || _aw_end="$(date +%s)"
 case "${_awk_pct:--1}" in
   -1|'') NOTE "not measured yet - needs 10 minutes of continuous screen-off" ;;
   *)
-    NOTE "awake ${_awk_pct}% of the last ${_awk_win:-0} min of screen-off  (target: under 5%)"
-    if [ "${_awk_pct:-0}" -gt 15 ] 2>/dev/null; then
+    NOTE "awake ${_awk_pct}% of ${_awk_win:-0} min of screen-off  (target: under 5%)"
+    # An hour before a verdict: the first minutes after the lock are awake on every phone
+    # (sync, Doze not yet entered), and 10 minutes of them read as a phone that cannot sleep.
+    if ! [ "${_awk_win:-0}" -ge 60 ] 2>/dev/null; then
+      NOTE "-> too short for a verdict (needs 60 min of screen-off)."
+    elif [ "${_awk_pct:-0}" -gt 15 ] 2>/dev/null; then
       NOTE "-> the phone is NOT suspending properly. This costs more than any tuning here can save."
       NOTE "   Something holds a wakelock: check 'dumpsys batterystats' for the holder,"
       NOTE "   or run tools/logkit/asb_log_full_day.sh for an attributed report."
@@ -3789,7 +3800,20 @@ case "${_awk_pct:--1}" in
       NOTE "-> higher than ideal but not alarming; one chatty app can account for this."
     else
       NOTE "-> suspending normally."
-    fi ;;
+    fi
+    # Stack plan F3: which Doze level this stretch ran on. A night on extreme is only
+    # comparable with a night on stock when each held one level from start to end.
+    _dzs_lvl=""; _dzs_ts=""
+    read -r _dzs_lvl _dzs_ts 2>/dev/null < /data/adb/asb/doze_level_since
+    case "${_dzs_ts:-}" in ''|*[!0-9]*) ;; *)
+      _aw_start=$(( ${_aw_end:-0} - ${_awk_win:-0} * 60 ))
+      _dzs_when="$(date -d "@$_dzs_ts" '+%d.%m %H:%M' 2>/dev/null || toybox date -d "@$_dzs_ts" '+%d.%m %H:%M' 2>/dev/null)"
+      if [ "$_dzs_ts" -le "$_aw_start" ] 2>/dev/null; then
+        NOTE "   Doze during this stretch: ${_dzs_lvl} throughout (set ${_dzs_when}) - compare with nights on another level"
+      else
+        NOTE "   Doze changed to ${_dzs_lvl} at ${_dzs_when}, inside or after this stretch - not a clean night for comparing Doze levels"
+      fi ;;
+    esac ;;
 esac
 # A second, independent source (stack plan 0.3): the kernel's own suspend counters and the gap
 # between the two clocks since boot. It covers the whole uptime, screen-on time included, so it
@@ -3818,6 +3842,77 @@ if [ -r "$_ss/success" ]; then
 else
   NOTE "kernel suspend counters: not exposed (/sys/power/suspend_stats)"
 fi
+# Stack plan F2: is sleep failing, at which step, and who is likely behind it. 15R: Android's
+# SuspendControl.FailedSuspendDelay held 2518 s over 4620 attempts while qup_uart (994x) and
+# hal_bluetooth_lock (1013x) fired as often - a connected Bluetooth device keeping the UART up.
+# The counters were in the report, the conclusion was not. Read once, here; nothing polls.
+_ssd="${_ss:-/sys/power/suspend_stats}"; _swk=/sys/class/wakeup; _swt=/data/adb/asb/wakelock_top
+_sf_fail="$(cat "$_ssd/fail" 2>/dev/null)"; _sf_ok="$(cat "$_ssd/success" 2>/dev/null)"
+case "$_sf_fail" in ''|*[!0-9]*) _sf_fail=0 ;; esac
+case "$_sf_ok" in ''|*[!0-9]*) _sf_ok=0 ;; esac
+_sf_step=""; _sf_stepn=0
+for _sfs in freeze prepare suspend suspend_late suspend_noirq resume_noirq resume_early resume; do
+  _sfv="$(cat "$_ssd/failed_$_sfs" 2>/dev/null)"
+  case "$_sfv" in ''|*[!0-9]*) continue ;; esac
+  [ "$_sfv" -gt "$_sf_stepn" ] && { _sf_stepn="$_sfv"; _sf_step="$_sfs"; }
+done
+[ -n "$_sf_step" ] || { _sf_step="$(cat "$_ssd/last_failed_step" 2>/dev/null | head -1)"; _sf_stepn=0; }
+_sf_fsd="$(grep -m1 '^SuspendControl.FailedSuspendDelay|' "$_swt" 2>/dev/null)"
+_sf_fsd_s=0; _sf_fsd_n=0
+if [ -n "$_sf_fsd" ]; then
+  _sf_a="$(echo "$_sf_fsd" | cut -d'|' -f2)"; _sf_fsd_n="$(echo "$_sf_fsd" | cut -d'|' -f3)"
+  case "$_sf_a" in ''|*[!0-9]*) _sf_a=0 ;; esac
+  case "$_sf_fsd_n" in ''|*[!0-9]*) _sf_fsd_n=0 ;; esac
+  _sf_fsd_s=$(( _sf_a / 1000 ))
+fi
+# Culprits: wakeup_count is the kernel's own "aborted a suspend" counter per source. Without
+# /sys/class/wakeup, sources whose activations track the failed-suspend count stand in.
+_sf_who=""
+if [ -d "$_swk" ]; then
+  _sf_who="$(for _d in "$_swk"/*; do
+      [ -r "$_d/wakeup_count" ] || continue
+      _n="$(cat "$_d/name" 2>/dev/null)"; _c="$(cat "$_d/wakeup_count" 2>/dev/null)"
+      case "$_c" in ''|0|*[!0-9]*) continue ;; esac
+      case "$_n" in ''|SuspendControl.*|PowerManagerService.*) continue ;; esac
+      printf '%s %s\n' "$_c" "$_n"
+    done | sort -rn | head -3 | awk '{ printf "%s%s (%sx)", (n++ ? ", " : ""), $2, $1 }')"
+  [ -n "$_sf_who" ] && _sf_how="aborted suspends per source"
+fi
+if [ -z "$_sf_who" ] && [ "$_sf_fsd_n" -gt 0 ]; then
+  _sf_who="$(awk -F'|' -v n="$_sf_fsd_n" '
+      $1 ~ /^(SuspendControl|PowerManagerService)\./ || $1 ~ /^[a-z][a-z0-9_]*\.[a-z0-9_.]+$/ || $3 !~ /^[0-9]+$/ { next }
+      $3 >= n * 0.2 && $3 <= n * 4 { printf "%s%s (%sx)", (k++ ? ", " : ""), $1, $3; if (k == 3) exit }' "$_swt" 2>/dev/null)"
+  [ -n "$_sf_who" ] && _sf_how="sources taken about as often as the failed suspends"
+fi
+_sf_bad=0
+[ "$_sf_fail" -ge 50 ] && [ $(( _sf_fail * 10 )) -ge $(( _sf_ok + _sf_fail )) ] && _sf_bad=1
+[ "$_sf_fsd_s" -ge 900 ] && _sf_bad=1
+if [ "$_sf_bad" = 1 ]; then
+  _sf_l="SLEEP IS FAILING:"
+  [ "$_sf_fail" -gt 0 ] && _sf_l="$_sf_l $_sf_fail of $(( _sf_ok + _sf_fail )) suspend attempts failed"
+  [ "$_sf_fsd_s" -gt 0 ] && _sf_l="$_sf_l; Android waited ${_sf_fsd_s} s after ${_sf_fsd_n} failed attempts (FailedSuspendDelay)"
+  P "  [WARN] $_sf_l"
+  _sf_sn=""; [ "$_sf_stepn" -gt 0 ] && _sf_sn=" ($_sf_stepn of the failures)"
+  [ -n "$_sf_step" ] && NOTE "  failing step: $_sf_step$_sf_sn"
+  if [ -n "$_sf_who" ]; then
+    NOTE "  likely culprit ($_sf_how): $_sf_who"
+    case "$_sf_who" in
+      *bluetooth*|*qup_uart*|*hci*|*btpower*)
+        NOTE "  -> Bluetooth: a connected device (watch, band, earbuds) keeps the BT link and its UART busy; check it with that device disconnected for a night" ;;
+      *rmnet*|*ipa*|*IPA_*|*qmi*)
+        NOTE "  -> mobile data: the modem keeps delivering packets; a VPN or a chatty app over mobile data is the usual cause" ;;
+      *wlan*|*cnss*|*wifi*|*WiFi*)
+        NOTE "  -> Wi-Fi: the radio wakes for traffic; a VPN keep-alive or multicast on the network is the usual cause" ;;
+      *alarm*)
+        NOTE "  -> alarms: something schedules frequent wake-up alarms; the apps list below names who" ;;
+    esac
+  else
+    NOTE "  likely culprit: not named - no per-source abort counters on this kernel"
+  fi
+elif [ "$_sf_fail" -gt 0 ] || [ "$_sf_fsd_n" -gt 0 ]; then
+  NOTE "sleep attempts: mostly succeed (${_sf_fail} failed of $(( _sf_ok + _sf_fail ))${_sf_fsd_n:+, FailedSuspendDelay ${_sf_fsd_s} s / ${_sf_fsd_n}x})"
+fi
+# end F2
 # The measured screen-off drain the governor learns (windows of 60+ min on battery). This
 # is what action and the WebUI now use for the idle forecast instead of a fixed guess.
 _odx="$(grep -m1 '^offdrain_pctph_x100=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
