@@ -106,6 +106,7 @@ ASB_D_LOUD_NOTE="միայն երաժշտական կորեր. զարթուցիչ�
 ASB_D_MIXER="միքսեր"
 ASB_D_MIXER_TAIL="ֆայլ կարգավորված է — թվային ձայն 84->88"
 ASB_D_MIXER_AGGR="Class-H DAC, HPH HIFI ռեժիմ, կոմպանդերն անջատված (ագրեսիվ)"
+ASB_D_MIXER_AB="Class-AB Hi-Fi ուժեղացուցիչ, կոմպանդերն անջատված"
 ASB_D_MIXER_STD="հարթ EQ, Class-H DAC"
 ASB_D_OVERLAY="overlay-ը տեղում ձևափոխված է (EQ / ձայն / hi-res / կոդեկներ)"
 ASB_D_CAM_TONE="տեսախցիկի երանգ՝ device-stock-ը պատճենված է"

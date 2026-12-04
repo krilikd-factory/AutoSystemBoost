@@ -127,10 +127,24 @@ asb_tw_feature_on() {
   [ "$_ftv" = "1" ]
 }
 
+# audio_dac_hifi: 0 off, 1 Hi-Fi class H, 2 Hi-Fi class AB.
+asb_tw_dac_mode() {
+  _dm="$(grep -E '^[[:space:]]*audio_dac_hifi=' "$1" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d '[:space:]\r')"
+  case "$_dm" in 1|on|aggressive) echo 1; return 0 ;; 2) echo 2; return 0 ;; esac
+  [ "$(asb_tw_flag AUDIO_AGGRESSIVE "$1")" = "1" ] && { echo 1; return 0; }
+  echo 0
+}
+
 asb_tw_aggr_audio() {
   _f="$1"; [ -f "$_f" ] || return 0
   # Headphone companders OFF: cleaner, more dynamic HPHL/HPHR signal.
   asb_tw_sedi 's/\(name="HPH[LR] Compander" value="\)1"/\10"/g' "$_f"
+  if [ "${2:-1}" = "2" ]; then
+    # Class AB Hi-Fi: a fixed supply rail for the headphone stage, no rail steps; more power
+    # and heat than class H. Every headphone path of the file gets it.
+    asb_tw_sedi 's/\(name="RX HPH Mode" value="\)CLS_[A-Z_]*"/\1CLS_AB_HIFI"/g' "$_f"
+    return 0
+  fi
   # Headphone DAC class CLS_H_ULP/LOHIFI -> CLS_H_HIFI (higher fidelity, small power).
   asb_tw_sedi 's/\(name="RX HPH Mode" value="\)CLS_H_ULP"/\1CLS_H_HIFI"/g' "$_f"
   asb_tw_sedi 's/\(name="RX HPH Mode" value="\)CLS_H_LOHIFI"/\1CLS_H_HIFI"/g' "$_f"
@@ -349,8 +363,7 @@ asb_apply_dynamic_tweaks() {
 
   # Mixer/DAC half: its own axis now (audio_dac_hifi), separate from audio_profile.
   # Legacy AUDIO_AGGRESSIVE is honoured so an un-migrated config keeps working.
-  _audio_aggr="$(asb_tw_flag audio_dac_hifi "$_conf")"
-  [ "$_audio_aggr" = "1" ] || _audio_aggr="$(asb_tw_flag AUDIO_AGGRESSIVE "$_conf")"
+  _audio_aggr="$(asb_tw_dac_mode "$_conf")"
   # Camera settings come from the user's config. During an install $_md is the staging
   # dir whose governor.conf is still the shipped one (the user's answers are carried over
   # much later), so grading from it would write a STOCK table over the copy the installer
@@ -376,8 +389,8 @@ asb_apply_dynamic_tweaks() {
     # Capture a baseline of the current (pre-aggressive) file if we have none
     asb_tw_save_base "$_mx"          # no-op if a baseline already exists
     asb_tw_restore_base "$_mx"       # revert to clean base before re-applying
-    if [ "$_audio_aggr" = "1" ]; then
-      asb_tw_aggr_audio "$_mx"
+    if [ "$_audio_aggr" != "0" ]; then
+      asb_tw_aggr_audio "$_mx" "$_audio_aggr"
     fi
   done
   fi

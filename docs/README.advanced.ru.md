@@ -558,7 +558,7 @@ Budget не заменяет vendor thermal engine. Если платформа 
 | Ключ | Название в WebUI | По умолчанию | Поведение / фокус тестирования |
 |:---|:---|:---:|:---|
 | `audio_profile` | Audio Profile | `stock` | Stock/base, `eq_compat` для внешнего обработчика или Hi-Fi. `eq_compat` намеренно отключает ASB DSP на общем потоке. |
-| `audio_dac_hifi` | Hi-Fi DAC (mixer) | `0` | Codec mixer configuration там, где открыта; требует reboot и не доказывает конкретное слышимое улучшение. |
+| `audio_dac_hifi` | Hi-Fi DAC (mixer) | `0` | `0` выкл, `1` усилитель класса H (`CLS_H_HIFI`), `2` усилитель класса AB (`CLS_AB_HIFI`: постоянное питание, больше расход и нагрев); компандеры наушников выкл в обоих. Codec mixer configuration там, где открыта; требует reboot и не доказывает конкретное слышимое улучшение. |
 | `media_loudness` | Media Loudness | `stock` | Системные media-volume curves, отдельно от DSP sample processing; требует reboot. |
 | `media_vol_steps` | Media Volume Steps | `stock` | Число media-volume steps; проверять live Android value после применения. |
 | `audio_resampler` | Resampler Quality | `stock` | Stock/high/max conversion filters; имеет значение только при реальном sample-rate conversion. |

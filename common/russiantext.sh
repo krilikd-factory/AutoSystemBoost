@@ -103,6 +103,7 @@ ASB_D_LOUD_NOTE="только музыкальные кривые; будиль�
 ASB_D_MIXER="микшер"
 ASB_D_MIXER_TAIL="файл(ов) настроено — цифр. громкость 84->88"
 ASB_D_MIXER_AGGR="Class-H ЦАП, режим HPH HIFI, компандер выкл (агрессивный)"
+ASB_D_MIXER_AB="Усилитель Class-AB Hi-Fi, компандер выкл"
 ASB_D_MIXER_STD="плоский EQ, Class-H ЦАП"
 ASB_D_OVERLAY="оверлей пропатчен на месте (EQ / громкость / hi-res / кодеки)"
 ASB_D_CAM_TONE="тон камеры: клонирован device-stock"

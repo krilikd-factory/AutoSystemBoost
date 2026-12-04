@@ -2236,7 +2236,10 @@ asb_patch_audio_inplace() {
     asb_apply_dynamic_tweaks "$MODPATH"
   fi
   asb_patch_audio_inplace_aggr_flag
-  if [ "$_ASB_AUDIO_AGGR" = "1" ]; then
+  if [ "$_ASB_AUDIO_AGGR" = "2" ]; then
+    ui_print "      + ${ASB_D_MIXER:-mixer}: $_n ${ASB_D_MIXER_TAIL:-file(s) tuned — digital vol 84->88}, flat EQ"
+    ui_print "        ${ASB_D_MIXER_AB:-Class-AB Hi-Fi amplifier, compander off}"
+  elif [ "$_ASB_AUDIO_AGGR" = "1" ]; then
     ui_print "      + ${ASB_D_MIXER:-mixer}: $_n ${ASB_D_MIXER_TAIL:-file(s) tuned — digital vol 84->88}, flat EQ"
     ui_print "        ${ASB_D_MIXER_AGGR:-Class-H DAC, HPH HIFI mode, compander off (aggressive)}"
   else
