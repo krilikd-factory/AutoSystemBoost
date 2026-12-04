@@ -11,6 +11,7 @@ the KRILIKD cover), ../krilikd-factory.png (the KF emblem).
 """
 import base64
 import io
+import os
 
 from PIL import Image
 
@@ -228,7 +229,7 @@ def profile_hero():
         row_svg.append(f'<g class="fade d{3 + i}"><text class="m" x="66" y="{y}" font-size="16.5" xml:space="preserve">'
                        f'<tspan fill="#34d399">{k:<7}</tspan><tspan fill="#5f9a86">: </tspan><tspan fill="#d1fae5">{v}</tspan></text></g>')
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Dima Krylov - political strategist and IT specialist, founder of KRILIKD Factory: AutoSystemBoost, KriZygisk and KRILIKD Kernel for OnePlus">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Dima Krylov - founder of KRILIKD Factory: AutoSystemBoost, KriZygisk and KRILIKD Kernel for OnePlus">
   <defs>
     <radialGradient id="bg" cx="76%" cy="52%" r="80%">
       <stop offset="0" stop-color="#0b3a2c"/>
@@ -289,8 +290,7 @@ def profile_hero():
   <g class="fade"><text class="m" x="66" y="104" font-size="16" fill="#34d399" letter-spacing="1.5">~/krilikd $ whoami</text></g>
   <g class="fade d1"><text class="f" x="62" y="182" font-size="78" font-weight="900" fill="url(#name)" letter-spacing="-1.5">Dima Krylov</text></g>
   <g class="fade d2">
-    <text class="f" x="66" y="226" font-size="24" fill="#d1fae5">Political strategist · IT specialist</text>
-    <text class="f" x="66" y="262" font-size="19" fill="#7fb5a3">Founder of <tspan fill="#6ee7b7" font-weight="800">KRILIKD Factory</tspan> — root tools for OnePlus</text>
+    <text class="f" x="66" y="234" font-size="22" fill="#7fb5a3">Founder of <tspan fill="#6ee7b7" font-weight="800">KRILIKD Factory</tspan> — root tools for OnePlus</text>
   </g>
   <g class="fade d3"><text class="m" x="66" y="326" font-size="15" fill="#34d399" letter-spacing="1">~/krilikd $ cat focus.yml</text></g>
   {''.join(row_svg)}
@@ -309,8 +309,30 @@ def profile_hero():
 """
 
 
+ORG = "https://github.com/krilikd-factory"
+REPO = {"asb": ORG + "/AutoSystemBoost", "kz": ORG + "/KriZygisk", "kernel": ORG + "/KRILIKD-kernel"}
+RAW = "https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand/links"
+
+
+def hero_links(svg):
+    """profile_hero.svg cut so each project icon in the orbit opens its repository."""
+    import slicer
+    return slicer.write(svg, [
+        (0, 300, [(0, 832, "a1", ORG, "Dima Krylov, founder of KRILIKD Factory"),
+                  (832, 1120, "a2", REPO["asb"], "AutoSystemBoost"),
+                  (1120, 1280, "a3", ORG, "KRILIKD Factory")]),
+        (300, 640, [(0, 704, "b1", ORG, "KRILIKD Factory"),
+                    (704, 896, "b2", REPO["kernel"], "KRILIKD Kernel"),
+                    (896, 1056, "b3", ORG, "KRILIKD Factory"),
+                    (1056, 1280, "b4", REPO["kz"], "KriZygisk")]),
+    ], os.path.join(os.path.dirname(os.path.abspath(__file__)), "links"), "hero", RAW)
+
+
 if __name__ == "__main__":
     for name, fn in (("factory_banner.svg", factory_banner), ("profile_hero.svg", profile_hero)):
+        svg = fn()
         with open(name, "w", encoding="utf-8") as fh:
-            fh.write(fn())
+            fh.write(svg)
         print(name)
+        if name == "profile_hero.svg":
+            print(hero_links(svg))

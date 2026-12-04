@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="300" viewBox="1120 0 160 300" preserveAspectRatio="none" role="img" aria-label="Dima Krylov - founder of KRILIKD Factory: AutoSystemBoost, KriZygisk and KRILIKD Kernel for OnePlus">
+  <defs>
+    <radialGradient id="bg" cx="76%" cy="52%" r="80%">
+      <stop offset="0" stop-color="#0b3a2c"/>
+      <stop offset=".45" stop-color="#061a14"/>
+      <stop offset="1" stop-color="#020807"/>
+    </radialGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="16"/></filter>
+    <linearGradient id="name" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ecfdf5"/>
+      <stop offset=".55" stop-color="#6ee7b7"/>
+      <stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#0ea5e9" stop-opacity=".2"/>
+    </linearGradient>
+    <linearGradient id="pill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e2f26"/>
+      <stop offset="1" stop-color="#071a15"/>
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#34d399" fill-opacity=".13"/>
+    </pattern>
+
+    <clipPath id="frame"><rect width="1280" height="640" rx="26"/></clipPath>
+    <clipPath id="typeclip"><rect x="90" y="520" width="0" height="34">
+      <animate attributeName="width" values="0;600;600;0;0" keyTimes="0;.28;.8;.94;1" dur="4s" repeatCount="indefinite"/>
+    </rect></clipPath>
+    <style>
+      .f { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      .m { font-family: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace; }
+      .dash { stroke-dasharray: 5 9; animation: run 1.4s linear infinite; }
+      .pulse { stroke-dasharray: 18 220; animation: pulse 3.2s linear infinite; }
+      @keyframes run { to { stroke-dashoffset: -28; } }
+      @keyframes pulse { from { stroke-dashoffset: 238; } to { stroke-dashoffset: 0; } }
+      .blink { animation: blink 1s step-end infinite; }
+      @keyframes blink { 50% { opacity: 0; } }
+      .breathe { animation: breathe 3.6s ease-in-out infinite; }
+      @keyframes breathe { 0%,100% { opacity: .35; } 50% { opacity: .9; } }
+      .fade { animation: fade 1.1s ease-out both; }
+      .d1 { animation-delay: .2s; } .d2 { animation-delay: .4s; } .d3 { animation-delay: .6s; }
+      .d4 { animation-delay: .8s; } .d5 { animation-delay: 1s; } .d6 { animation-delay: 1.2s; }
+      @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+      .spin { transform-origin: 975px 330px; animation: spin 34s linear infinite; }
+      .spinr { transform-origin: 975px 330px; animation: spin 52s linear infinite reverse; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .bob { animation: bob 5.5s ease-in-out infinite; }
+      @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+      .l1 { animation: cyc 12s infinite; } .l2 { animation: cyc 12s infinite 4s; opacity: 0; } .l3 { animation: cyc 12s infinite 8s; opacity: 0; }
+      @keyframes cyc { 0% { opacity: 0; } 2% { opacity: 1; } 31% { opacity: 1; } 33% { opacity: 0; } 100% { opacity: 0; } }
+    </style>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="640" fill="url(#bg)"/>
+    <rect width="1280" height="640" fill="url(#dots)"/>
+    <!-- window bar -->
+    <rect width="1280" height="46" fill="#03100c" fill-opacity=".85"/>
+    <path d="M0 46 H1280" stroke="#34d399" stroke-opacity=".2"/>
+    <circle cx="30" cy="23" r="6.5" fill="#f87171" fill-opacity=".85"/>
+    <circle cx="52" cy="23" r="6.5" fill="#fbbf24" fill-opacity=".85"/>
+    <circle cx="74" cy="23" r="6.5" fill="#34d399" fill-opacity=".9"/>
+    <text class="m" x="640.0" y="28" text-anchor="middle" font-size="13.5" fill="#6b9f8d">krilikd@factory: ~/profile</text>
+    <!-- status bar -->
+    <rect y="600" width="1280" height="40" fill="#03100c" fill-opacity=".85"/>
+    <path d="M0 600 H1280" stroke="#34d399" stroke-opacity=".2"/>
+    <circle cx="30" cy="620" r="4.5" fill="#34d399" class="breathe"/>
+    <text class="m" x="44" y="625" font-size="13" fill="#7fb5a3">github.com/krilikd-factory   ·   t.me/AutoSystemBoost   ·   3 projects, one system</text>
+    <text class="m" x="1254" y="625" text-anchor="end" font-size="13" fill="#4f8a76">UTF-8 · main</text>
+  </g>
+  <rect x="1" y="1" width="1278" height="638" rx="25" fill="none" stroke="#34d399" stroke-opacity=".25"/>
+
+  <!-- orbit system -->
+  <circle cx="975" cy="330" r="150" fill="#10b981" opacity=".16" filter="url(#soft)"/>
+  <g class="spinr">
+    <circle cx="975" cy="330" r="246" fill="none" stroke="url(#ring)" stroke-width="1.3" stroke-dasharray="3 12"/>
+    <circle cx="1221" cy="330" r="4.5" fill="#2dd4bf" filter="url(#glow)"/>
+    <circle cx="801" cy="156" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
+  </g>
+  <g class="spin">
+    <circle cx="975" cy="330" r="200" fill="none" stroke="#34d399" stroke-opacity=".26" stroke-width="1.3"/>
+    <circle cx="1175" cy="330" r="4" fill="#5eead4" filter="url(#glow)"/>
+    <circle cx="775" cy="330" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
+  </g>
+  <path d="M975 330 L975 130" stroke="#10b981" stroke-opacity=".25" stroke-width="1.6" fill="none"/><path class="pulse" style="animation-delay:0.00s" d="M975 330 L975 130" stroke="#6ee7b7" stroke-width="2.6" stroke-linecap="round" fill="none"/><path d="M975 330 L1148 430" stroke="#10b981" stroke-opacity=".25" stroke-width="1.6" fill="none"/><path class="pulse" style="animation-delay:1.05s" d="M975 330 L1148 430" stroke="#6ee7b7" stroke-width="2.6" stroke-linecap="round" fill="none"/><path d="M975 330 L802 430" stroke="#10b981" stroke-opacity=".25" stroke-width="1.6" fill="none"/><path class="pulse" style="animation-delay:2.10s" d="M975 330 L802 430" stroke="#6ee7b7" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+  
+  
+    <g class="bob" style="animation-delay:0.0s">
+      <rect x="919.0" y="74.0" width="112" height="112" rx="30" fill="#34d399" opacity=".45" filter="url(#soft)" class="breathe" style="animation-delay:0.0s"/>
+      <clipPath id="ic0"><rect x="923.0" y="78.0" width="104" height="104" rx="24"/></clipPath>
+      
+      <rect x="923.0" y="78.0" width="104" height="104" rx="24" fill="none" stroke="#6ee7b7" stroke-opacity=".55" stroke-width="1.5"/>
+      <text class="f" x="975" y="206.0" text-anchor="middle" font-size="16" font-weight="800" fill="#ecfdf5">AutoSystemBoost</text>
+      <text class="f" x="975" y="225.0" text-anchor="middle" font-size="12" fill="#8fcab4">Smart mode · DSP · thermal</text>
+    </g>
+    <g class="bob" style="animation-delay:1.3s">
+      <rect x="1092.0" y="374.0" width="112" height="112" rx="30" fill="#34d399" opacity=".45" filter="url(#soft)" class="breathe" style="animation-delay:1.2s"/>
+      <clipPath id="ic1"><rect x="1096.0" y="378.0" width="104" height="104" rx="24"/></clipPath>
+      
+      <rect x="1096.0" y="378.0" width="104" height="104" rx="24" fill="none" stroke="#6ee7b7" stroke-opacity=".55" stroke-width="1.5"/>
+      <text class="f" x="1148" y="506.0" text-anchor="middle" font-size="16" font-weight="800" fill="#ecfdf5">KriZygisk</text>
+      <text class="f" x="1148" y="525.0" text-anchor="middle" font-size="12" fill="#8fcab4">Zygisk API v5 + ZN v4</text>
+    </g>
+    <g class="bob" style="animation-delay:2.6s">
+      <rect x="746.0" y="374.0" width="112" height="112" rx="30" fill="#34d399" opacity=".45" filter="url(#soft)" class="breathe" style="animation-delay:2.4s"/>
+      <clipPath id="ic2"><rect x="750.0" y="378.0" width="104" height="104" rx="24"/></clipPath>
+      
+      <rect x="750.0" y="378.0" width="104" height="104" rx="24" fill="none" stroke="#6ee7b7" stroke-opacity=".55" stroke-width="1.5"/>
+      <text class="f" x="802" y="506.0" text-anchor="middle" font-size="16" font-weight="800" fill="#ecfdf5">KRILIKD Kernel</text>
+      <text class="f" x="802" y="525.0" text-anchor="middle" font-size="12" fill="#8fcab4">GKI · KernelSU-Next · SUSFS</text>
+    </g>
+
+  <!-- left column -->
+  <g class="fade"><text class="m" x="66" y="104" font-size="16" fill="#34d399" letter-spacing="1.5">~/krilikd $ whoami</text></g>
+  <g class="fade d1"><text class="f" x="62" y="182" font-size="78" font-weight="900" fill="url(#name)" letter-spacing="-1.5">Dima Krylov</text></g>
+  <g class="fade d2">
+    <text class="f" x="66" y="234" font-size="22" fill="#7fb5a3">Founder of <tspan fill="#6ee7b7" font-weight="800">KRILIKD Factory</tspan> — root tools for OnePlus</text>
+  </g>
+  <g class="fade d3"><text class="m" x="66" y="326" font-size="15" fill="#34d399" letter-spacing="1">~/krilikd $ cat focus.yml</text></g>
+  <g class="fade d3"><text class="m" x="66" y="372" font-size="16.5" xml:space="preserve"><tspan fill="#34d399">builds </tspan><tspan fill="#5f9a86">: </tspan><tspan fill="#d1fae5">a module · a Zygisk · a kernel — one system</tspan></text></g><g class="fade d4"><text class="m" x="66" y="403" font-size="16.5" xml:space="preserve"><tspan fill="#34d399">device </tspan><tspan fill="#5f9a86">: </tspan><tspan fill="#d1fae5">OnePlus · Android root · GKI kernels</tspan></text></g><g class="fade d5"><text class="m" x="66" y="434" font-size="16.5" xml:space="preserve"><tspan fill="#34d399">rule   </tspan><tspan fill="#5f9a86">: </tspan><tspan fill="#d1fae5">measured on real phones, no made-up numbers</tspan></text></g><g class="fade d6"><text class="m" x="66" y="465" font-size="16.5" xml:space="preserve"><tspan fill="#34d399">based  </tspan><tspan fill="#5f9a86">: </tspan><tspan fill="#d1fae5">Tunisia · Italy</tspan></text></g>
+
+  <!-- cycling project line -->
+  <g class="m" font-size="18">
+    <text x="66" y="543" fill="#34d399">❯</text>
+    <g clip-path="url(#typeclip)">
+      <text class="l1" x="90" y="543" fill="#ecfdf5">AutoSystemBoost — a phone that learns your day</text>
+      <text class="l2" x="90" y="543" fill="#ecfdf5">KriZygisk — one Zygisk for every root manager</text>
+      <text class="l3" x="90" y="543" fill="#ecfdf5">KRILIKD Kernel — GKI + KernelSU-Next + SUSFS</text>
+    </g>
+    <rect class="blink" x="66" y="556" width="12" height="3" fill="#34d399"/>
+  </g>
+</svg>
