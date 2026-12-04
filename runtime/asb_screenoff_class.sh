@@ -49,37 +49,48 @@ if _has dumpsys; then
   dumpsys audio 2>/dev/null | grep -qE 'AudioPlaybackConfiguration .*state:started' && _media=1
 fi
 
-# Network: a tunnel or an active mobile route means current tells you about the radio,
-# not about CPU policy. Checked by interface presence rather than by traffic volume -
-# volume needs two samples and this runs once.
-_net=0
-for _i in tun0 ppp0 ipsec0; do
-  [ -d "${ASB_SCREENOFF_NET:-/sys/class/net}/$_i" ] && _net=1
+# Network: data moving over the mobile link or through a VPN tunnel means current tells you
+# about the radio, not about CPU policy. A tunnel that is merely up is not that: proxy and
+# DNS-filter apps keep tun0 up all day, and counting its presence labelled every night of
+# such a phone "network" (18 of 24 classified field logs), so its stretches never served as
+# a night reference and a quiet or a noisy night looked the same. The tunnel's own bytes
+# decide now; an idle tunnel is still named in the reason.
+_netd="${ASB_SCREENOFF_NET:-/sys/class/net}"
+_tun=0
+for _i in "$_netd"/tun* "$_netd"/ppp* "$_netd"/ipsec*; do
+  [ -d "$_i" ] && _tun=1
 done
 # The baseline is this screen-off stretch's own (field log 16729). It used to be whatever the
 # previous run left - an hour earlier, often in the previous stretch - so everything received
 # while the screen was on in between counted as screen-off transfer and the stretch read
-# "network". The baseline is stored with its time ("bytes epoch"); one taken before this
-# stretch began (now - awake_window_min, the governor's measured screen-off window) is
-# replaced, and this run only sets it. Without the governor's window, a baseline older than one
-# classifier cadence (65 min) cannot be placed in the stretch and is replaced the same way.
+# "network". The baseline is stored with its time ("bytes epoch tunnel_bytes"); one taken
+# before this stretch began (now - awake_window_min, the governor's measured screen-off window)
+# is replaced, and this run only sets it. Without the governor's window, a baseline older than
+# one classifier cadence (65 min) cannot be placed in the stretch and is replaced the same way.
 _rxf="${ASB_SCREENOFF_RX:-/dev/.asb/screenoff_rx}"
-if [ "$_net" = "0" ]; then
-  # Byte counters in awk, not $(( )): Android's sh (mksh) does 32-bit arithmetic, so past
-  # 2 GiB received since boot the sum went negative, the saved value then failed the digit
-  # check, and "network" was never detected again until a reboot.
-  # ccmni*: MediaTek's mobile data links (fix122).
-  _rx1="$(cat ${ASB_SCREENOFF_NET:-/sys/class/net}/rmnet_data*/statistics/rx_bytes ${ASB_SCREENOFF_NET:-/sys/class/net}/ccmni*/statistics/rx_bytes 2>/dev/null | awk '{ s += $1 } END { printf "%.0f", s + 0 }')"
-  _now_rx="$(date +%s 2>/dev/null || echo 0)"
-  _prev=0; _prev_ts=0
-  read -r _prev _prev_ts _rest 2>/dev/null < "$_rxf" || :
-  case "$_prev" in ''|*[!0-9]*) _prev=0 ;; esac
-  case "$_prev_ts" in ''|*[!0-9]*) _prev_ts=0 ;; esac
-  if [ "$_win" -gt 0 ] 2>/dev/null; then _stretch=$(( _now_rx - _win * 60 - 60 )); else _stretch=$(( _now_rx - 3900 )); fi
-  [ "$_prev_ts" -gt 0 ] 2>/dev/null && [ "$_prev_ts" -ge "$_stretch" ] 2>/dev/null || _prev=0
-  echo "$_rx1 $_now_rx" > "$_rxf" 2>/dev/null
-  # A megabyte between samples is transfer, not keepalive chatter.
-  awk -v a="$_rx1" -v b="$_prev" 'BEGIN { exit !(b > 0 && a - b > 1048576) }' && _net=1
+# Byte counters in awk, not $(( )): Android's sh (mksh) does 32-bit arithmetic, so past
+# 2 GiB received since boot the sum went negative, the saved value then failed the digit
+# check, and "network" was never detected again until a reboot.
+# ccmni*: MediaTek's mobile data links (fix122).
+_rx1="$(cat "$_netd"/rmnet_data*/statistics/rx_bytes "$_netd"/ccmni*/statistics/rx_bytes 2>/dev/null | awk '{ s += $1 } END { printf "%.0f", s + 0 }')"
+_trx1="$(cat "$_netd"/tun*/statistics/rx_bytes "$_netd"/ppp*/statistics/rx_bytes "$_netd"/ipsec*/statistics/rx_bytes 2>/dev/null | awk '{ s += $1 } END { printf "%.0f", s + 0 }')"
+_now_rx="$(date +%s 2>/dev/null || echo 0)"
+_prev=0; _prev_ts=0; _tprev=0
+read -r _prev _prev_ts _tprev _rest 2>/dev/null < "$_rxf" || :
+case "$_prev" in ''|*[!0-9]*) _prev=0 ;; esac
+case "$_prev_ts" in ''|*[!0-9]*) _prev_ts=0 ;; esac
+case "$_tprev" in ''|*[!0-9]*) _tprev=0 ;; esac
+if [ "$_win" -gt 0 ] 2>/dev/null; then _stretch=$(( _now_rx - _win * 60 - 60 )); else _stretch=$(( _now_rx - 3900 )); fi
+[ "$_prev_ts" -gt 0 ] 2>/dev/null && [ "$_prev_ts" -ge "$_stretch" ] 2>/dev/null || { _prev=0; _tprev=0; }
+echo "$_rx1 $_now_rx $_trx1" > "$_rxf" 2>/dev/null
+# A megabyte between samples is transfer, not keepalive chatter. Tunnelled data crosses the
+# mobile link too, so a tunnel that moved data names the stretch even when both counters grew.
+_mob=0; _tunx=0
+awk -v a="$_rx1" -v b="$_prev" 'BEGIN { exit !(b > 0 && a - b > 1048576) }' && _mob=1
+awk -v a="$_trx1" -v b="$_tprev" 'BEGIN { exit !(b > 0 && a - b > 1048576) }' && _tunx=1
+_net=0; _netkind=none
+if [ "$_tunx" = "1" ]; then _net=1; _netkind=tunnel
+elif [ "$_mob" = "1" ]; then _net=1; _netkind=mobile
 fi
 
 # Noisy: something is holding the CPU awake and it is not one of the above.
@@ -100,12 +111,16 @@ _noisy=0
 # genuinely unexplained - which is the one case worth investigating.
 if   [ "$_charging" = "1" ]; then _class=charging; _why="on charger - excluded from drain adaptation"
 elif [ "$_media" = "1" ];    then _class=media;    _why="audio session active - not idle, not a night reference"
-elif [ "$_net" = "1" ];      then _class=network;  _why="tunnel or active mobile transfer - current reflects the radio"
+elif [ "$_netkind" = "tunnel" ]; then _class=network; _why="VPN tunnel moved data - current reflects the radio"
+elif [ "$_net" = "1" ];      then _class=network;  _why="active mobile transfer - current reflects the radio"
 elif [ "$_awake" -lt 0 ] 2>/dev/null || [ "$_win" -lt 10 ] 2>/dev/null; then
   _class=unknown; _why="no measured screen-off window yet"
 elif [ "$_noisy" = "1" ];    then _class=noisy;    _why="awake ${_awake}% with nothing explaining it"
 else                              _class=quiet;    _why="low awake, no media or network - valid night reference"
 fi
+# An idle tunnel does not name the stretch, but its keepalives are the first suspect when it
+# reads noisy, so the reason says it is there.
+[ "$_tun" = "1" ] && [ "$_class" != "network" ] && _why="$_why; VPN tunnel up, idle"
 
 mkdir -p "$(dirname "$OUT")" "$(dirname "$STATE")" 2>/dev/null
 {
@@ -117,6 +132,8 @@ mkdir -p "$(dirname "$OUT")" "$(dirname "$STATE")" 2>/dev/null
   echo "charging=$_charging"
   echo "media=$_media"
   echo "network=$_net"
+  echo "network_kind=$_netkind"
+  echo "tunnel=$_tun"
   echo "ts=$(date +%s 2>/dev/null || echo 0)"
 } > "$OUT.tmp" 2>/dev/null && mv -f "$OUT.tmp" "$OUT" 2>/dev/null
 

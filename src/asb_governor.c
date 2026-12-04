@@ -479,14 +479,43 @@ static void asb_curscale_track(int screen_on, int pct, int charging, int current
 /* Called once per tick. screen_on resets the window: the figure is only meaningful
  * across a continuous screen-off stretch, and mixing screen-on time into it would
  * dilute exactly the problem it exists to expose. */
+/* The last finished stretch is kept on disk ("pct minutes end_epoch").
+ *
+ * It lived only in the governor's memory, and the governor starts again with every boot and
+ * every module update: of the asbdiag reports sent since the stretch fallback (test33), the
+ * ones taken the evening a new build went in all read "not measured yet" although the phone
+ * had slept the night before. Written once per finished stretch, read once at start. */
+#define ASB_AWAKE_LAST_FILE "/data/adb/asb/awake_last"
+static int g_awake_last_loaded = 0;
+static void asb_awake_last_load(void) {
+    g_awake_last_loaded = 1;
+    FILE *f = fopen(ASB_AWAKE_LAST_FILE, "re");
+    if (!f) return;
+    int pct = -1; long min = 0, end = 0;
+    if (fscanf(f, "%d %ld %ld", &pct, &min, &end) == 3 &&
+        pct >= 0 && pct <= 100 && min >= 10 && end > 0 && end <= (long)time(NULL) + 60) {
+        g_awake_last_pct = pct; g_awake_last_min = min; g_awake_last_end = end;
+    }
+    fclose(f);
+}
+static void asb_awake_last_save(void) {
+    FILE *f = fopen(ASB_AWAKE_LAST_FILE ".tmp", "w");
+    if (!f) return;
+    fprintf(f, "%d %ld %ld\n", g_awake_last_pct, g_awake_last_min, g_awake_last_end);
+    fclose(f);
+    rename(ASB_AWAKE_LAST_FILE ".tmp", ASB_AWAKE_LAST_FILE);
+}
+
 static void asb_awake_track(int screen_on) {
     long mono = asb_clock_ms(CLOCK_MONOTONIC);
     long boot = asb_clock_ms(CLOCK_BOOTTIME);
+    if (!g_awake_last_loaded) asb_awake_last_load();
     if (screen_on) {
         if (g_awake_pct >= 0 && g_awake_win_boot_ms >= 10L * 60L * 1000L) {
             g_awake_last_pct = g_awake_pct;
             g_awake_last_min = g_awake_win_boot_ms / 60000L;
             g_awake_last_end = (long)time(NULL);
+            asb_awake_last_save();
         }
         g_awake_win_mono_ms = 0;
         g_awake_win_boot_ms = 0;

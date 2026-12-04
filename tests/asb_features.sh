@@ -7854,7 +7854,7 @@ rx 1000; echo 1000 > "$T/rx"
 rx 629146600; [ "$(cls 3 30)" = quiet ] || f "an old-format baseline counted: $(cat "$T/class")"
 echo "1000 $((now - 7200))" > "$T/rx"
 [ "$(cls 3 30)" = quiet ] || f "a baseline older than the stretch counted: $(cat "$T/class")"
-read -r b bt < "$T/rx"; [ "$b" = 629146600 ] && [ "$bt" -ge "$now" ] 2>/dev/null || f "baseline not reset to this run: $(cat "$T/rx")"
+read -r b bt _bt < "$T/rx"; [ "$b" = 629146600 ] && [ "$bt" -ge "$now" ] 2>/dev/null || f "baseline not reset to this run: $(cat "$T/rx")"
 # Inside the stretch, a megabyte or more is transfer.
 rx 640000000; [ "$(cls 3 31)" = network ] || f "transfer inside the stretch missed: $(cat "$T/class")"
 # Without the governor's window only a baseline within one classifier cadence is used.
@@ -7865,6 +7865,18 @@ rx 700000000; echo "700000000 $now" > "$T/rx"
 [ "$(cls 15 40)" = quiet ] || f "15 % awake is noisy: $(cat "$T/class")"
 [ "$(cls 17 40)" = noisy ] || f "17 % awake is quiet (field log: 'valid night reference' at 17 %): $(cat "$T/class")"
 grep -q '^ASB_SCREENOFF_NOISY_AWAKE_PCT=15$' "$SC" || f "classifier bar is not the shared 15"
+# A VPN tunnel that is only up does not make the stretch "network" (proxy apps keep tun0 up all
+# day); its own bytes do, and the reason still names an idle tunnel. Mobile-only data is "mobile".
+mkdir -p "$T/net/tun0/statistics"; echo 5000 > "$T/net/tun0/statistics/rx_bytes"
+rx 700000000; echo "700000000 $now 5000" > "$T/rx"
+[ "$(cls 3 45)" = quiet ] || f "an idle tunnel labelled the stretch: $(cat "$T/class")"
+grep -q '^reason=.*VPN tunnel up, idle$' "$T/class" && grep -q '^tunnel=1$' "$T/class" && grep -q '^network_kind=none$' "$T/class" || f "idle tunnel not named: $(cat "$T/class")"
+[ "$(cls 20 46)" = noisy ] && grep -q 'VPN tunnel up, idle' "$T/class" || f "noisy with an idle tunnel: $(cat "$T/class")"
+echo 9000000 > "$T/net/tun0/statistics/rx_bytes"; rx 712000000
+[ "$(cls 3 47)" = network ] && grep -q '^network_kind=tunnel$' "$T/class" && grep -q '^reason=VPN tunnel moved data' "$T/class" || f "tunnel transfer: $(cat "$T/class")"
+rx 730000000
+[ "$(cls 3 48)" = network ] && grep -q '^network_kind=mobile$' "$T/class" && grep -q '^reason=active mobile transfer' "$T/class" || f "mobile transfer beside an idle tunnel: $(cat "$T/class")"
+rm -rf "$T/net/tun0"
 grep -q '>15% = something holds the CPU' "$FD" || f "phase legend bar changed without the classifier"
 
 # The recorder's copy: functions as the full-day recorder defines them.
@@ -7893,7 +7905,7 @@ out="$(LK_OUT_DIR="$T/out" ASB_LK_SCREENOFF_CLASS="$T/c" sh -c '
 [ "$(printf '%s\n' "$out" | grep -c '|')" = 2 ] || f "rows (want one per observation inside the stretch): $out"
 printf '%s\n' "$out" | head -1 | grep -qE '^[0-9]+\|sleep\|quiet\|3\|50\|\|r\|[0-9]+$' || f "row layout: $out"
 printf '%s\n' "$out" | sed -n 2p | grep -q '|network|3|61|' || f "the next observation: $out"
-[ "$fail" = 0 ] && echo "PASS screen-off class stretch: baseline per stretch, one 15 % awake bar, one capture row per classifier observation inside the stretch"
+[ "$fail" = 0 ] && echo "PASS screen-off class stretch: baseline per stretch, one 15 % awake bar, a tunnel counts by its bytes not its presence (tunnel/mobile kind), one capture row per classifier observation inside the stretch"
 exit "$fail"
 )
 
