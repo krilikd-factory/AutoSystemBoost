@@ -932,6 +932,8 @@ T_A_ON_NOT="works on: %s · now playing on %s → not processed (by your choice)
 T_A_ON_ROUTE="works on: %s · current route %s"
 T_A_HEAT="gain lowered for heat: battery %s °C, speaker · full again below 40 °C"
 T_A_SUSP="paused by Android: an app has its own sound effect on this output"
+T_A_ON_STRAND="works on: %s · now playing on %s → NOT processed: the effect stayed on another output (%s) while the music plays on %s at %s Hz; ASB re-attaches it a few seconds after playback starts"
+T_A_ON_DIRECT="works on: %s · now playing on %s → NOT processed: the music goes to a direct %s Hz output (%s), and Android lets no effect into it; turn off the player's Hi-Res / direct output for the DSP to work"
 T_C_LEVEL="processing level %s"
 T_C_APPS="%s retouch apps"
 T_C_CFG="retouch config: %s"
@@ -2209,7 +2211,21 @@ if [ "$_a_dsp" != "off" ]; then
   fi
   if [ -n "$_dsp_rt" ]; then
     case "$_dsp_ra" in
-      1) _f "       $T_A_ON_PROC" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" ;;
+      1)
+        # V66 test35: "processed" only where the effect really sits on the output the music
+        # plays on - Bluetooth at 192 kHz can open its own output and leave it on a silent mixer.
+        _dsp_wh=""
+        if [ "${_dsp_on:-0}" = "1" ] && [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
+          . "$MODDIR/runtime/asb_dsp_live.sh"
+          _dsp_wh="$(asb_dsp_live_where "" "$_dsp_rt")"
+        fi
+        _dsp_whv() { printf '%s\n' "$_dsp_wh" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1; }
+        case "$_dsp_wh" in
+          where=stranded*) _f "       $T_A_ON_STRAND" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" "$(_dsp_whv eff)" "$(_dsp_whv play)" "$(_dsp_whv play_rate)" ;;
+          where=direct*) _f "       $T_A_ON_DIRECT" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" "$(_dsp_whv play_rate)" "$(_dsp_whv play_type)" ;;
+          *) _f "       $T_A_ON_PROC" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" ;;
+        esac
+        ;;
       0) _f "       $T_A_ON_NOT" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" ;;
       *) _f "       $T_A_ON_ROUTE" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" ;;
     esac
