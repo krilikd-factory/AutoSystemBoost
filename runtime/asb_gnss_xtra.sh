@@ -1,0 +1,197 @@
+#!/system/bin/sh
+# Slow GPS fix: the XTRA certificate path experiment (plan 4 L3, Infirmary, off until started).
+#
+#   asb_gnss_xtra.sh status    what gps.conf says, whether the fix is offered, A/B numbers
+#   asb_gnss_xtra.sh apply     start: record "before" TTFF, take effect from the next boot
+#   asb_gnss_xtra.sh undo      stop: the stock file again from the next boot
+#   asb_gnss_xtra.sh boot      post-fs-data: bind the patched copy (only while started)
+#   asb_gnss_xtra.sh booted    service.sh after boot_completed: clear the boot fuse
+#   asb_gnss_xtra.sh fixfile F installer: bring a copied gps.conf in line with the state
+#
+# A tester found that the gps.conf of a OnePlus 15 (ColorOS 17) points XTRA_CA_PATH at a
+# directory that does not exist, so the GNSS stack may not verify the XTRA/PSDS download and
+# every first fix starts cold. The same key holds /system/etc/security/cacerts on Pixel builds.
+# That this is the cause is not proven, so this is an A/B experiment: it is offered only when
+# the configured directory is missing on a ColorOS/OxygenOS build, records the platform's own
+# time-to-first-fix numbers of the boot it was started in, and shows them next to the numbers
+# of the boots that follow.
+#
+# How it changes the file: post-fs-data runs before the GNSS HAL starts. There a copy of the
+# live gps.conf, with only the XTRA_CA_PATH value replaced, is bind-mounted over that file,
+# with the file's own SELinux label, and read back. The copy is rebuilt from the live file on
+# every boot, so a system update cannot be overwritten by an old copy; if the live file no
+# longer holds the recorded value the bind is skipped ("stale"). A boot that starts with the
+# bind and does not reach boot_completed trips a fuse: the next boot skips it ("fused").
+# The module's own gps.conf copies (location tuning) get the same one-line change, so the
+# layer that wins carries it either way. Undo and uninstall give back the recorded value.
+# Only gps.conf paths and TTFF statistics are read; never a position.
+MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
+D="${ASB_GX_DIR:-/data/adb/asb/gnss_xtra}"
+STATE="$D/state"
+PAY="$D/gps.conf"
+PEND="$D/pending"
+BLOCKF="${ASB_GX_BLOCK:-/data/adb/asb/vendor_overlay_blocked}"
+LOGF="$D/log"
+CONFS="${ASB_GPS_CONFS:-/odm/etc/gps.conf /vendor/etc/gps.conf /vendor/odm/etc/gps.conf /system/etc/gps.conf}"
+R="${ASB_GNSS_ROOT:-}"
+CA_NEW_LIST="${ASB_GX_CA_LIST:-/system/etc/security/cacerts /apex/com.android.conscrypt/cacerts}"
+
+_log() {
+  mkdir -p "$D" 2>/dev/null
+  printf '%s %s\n' "$(date '+%m-%d %H:%M:%S' 2>/dev/null)" "$1" >> "$LOGF" 2>/dev/null
+  [ "$(wc -l < "$LOGF" 2>/dev/null)" -gt 120 ] 2>/dev/null && { tail -n 60 "$LOGF" > "$LOGF.t" && mv -f "$LOGF.t" "$LOGF"; }
+}
+_sv() { sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -n 1; }
+_clean() { tr -d '\r ' | tr -cd 'A-Za-z0-9/._-' | cut -c1-120; }
+_xval() { sed -n 's/^[[:space:]]*XTRA_CA_PATH[[:space:]]*=[[:space:]]*//p' "$1" 2>/dev/null | head -n 1 | _clean; }
+_oplus() { [ -n "$(getprop ro.build.version.oplusrom 2>/dev/null)$(getprop ro.build.version.oplusrom.display 2>/dev/null)" ]; }
+_certs() { ls "$R$1" 2>/dev/null | grep -c .; }
+
+# The first gps.conf that sets XTRA_CA_PATH: "file value".
+_source() {
+  for _f in $CONFS; do
+    [ -f "$_f" ] || continue
+    _v="$(_xval "$_f")"
+    [ -n "$_v" ] && { echo "$_f $_v"; return 0; }
+  done
+  return 1
+}
+_ca_new() {
+  for _c in $CA_NEW_LIST; do
+    [ "$(_certs "$_c")" -gt 0 ] 2>/dev/null && { echo "$_c"; return 0; }
+  done
+  return 1
+}
+
+# TTFF statistics of this boot from the location service: "mean samples fail_pct".
+_ttff() {
+  _l="$(dumpsys location 2>/dev/null | tr -d '\r' | grep -iE 'ttff|location failure' | head -n 12)"
+  _m="$(printf '%s\n' "$_l" | grep -i ttff | grep -i mean | grep -oE '[0-9]+(\.[0-9]+)?' | head -n 1)"
+  _n="$(printf '%s\n' "$_l" | grep -i ttff | grep -iE 'number|count|reports|samples' | grep -oE '[0-9]+' | tail -n 1)"
+  _p="$(printf '%s\n' "$_l" | grep -i 'location failure' | grep -oE '[0-9]+(\.[0-9]+)?' | head -n 1)"
+  echo "${_m:-unknown} ${_n:-unknown} ${_p:-unknown}"
+}
+
+# Replace the XTRA_CA_PATH value $2 by $3 in file $1 (only that line, only that value).
+_swap() {
+  [ -f "$1" ] || return 0
+  [ "$(_xval "$1")" = "$2" ] || return 0
+  _sw="$1.gx.$$"
+  awk -v o="$2" -v n="$3" '
+    !done && /^[[:space:]]*XTRA_CA_PATH[[:space:]]*=/ {
+      v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); sub(/[[:space:]\r]*$/, "", v)
+      if (v == o) { p = $0; sub(/=.*/, "", p); print p "=" n; done = 1; next }
+    }
+    { print }' "$1" > "$_sw" 2>/dev/null && [ -s "$_sw" ] && cat "$_sw" > "$1"
+  rm -f "$_sw"
+}
+_module_copies() {
+  for _m in "$MODDIR/system/vendor/etc/gps.conf" "$MODDIR/system/odm/etc/gps.conf" "$MODDIR/system/vendor/odm/etc/gps.conf"; do
+    [ -f "$_m" ] && echo "$_m"
+  done
+}
+
+_status() {
+  _oplus && echo "rom=oplus" || echo "rom=other"
+  _s="$(_source)"
+  if [ -n "$_s" ]; then
+    _f="${_s%% *}"; _v="${_s#* }"
+    echo "source=$_f"; echo "ca_path=$_v"
+    [ -d "$R$_v" ] && echo "ca_exists=yes certs=$(_certs "$_v")" || echo "ca_exists=no"
+  else
+    echo "ca_path=unset"
+  fi
+  _n="$(_ca_new)"; echo "ca_new=${_n:-none}"
+  _on="$(_sv on)"
+  if [ "$_on" = 1 ]; then
+    if [ -f "$D/fused" ]; then echo "state=fused"
+    elif [ -f "$D/stale" ]; then echo "state=stale"
+    elif [ -n "$_s" ] && [ "${_s#* }" = "$(_sv new)" ]; then echo "state=active"
+    elif [ -f "$BLOCKF" ]; then echo "state=fused"
+    else echo "state=after_reboot"; fi
+  else
+    echo "state=off"
+  fi
+  # Offered: an Oppo-family ROM, the configured directory missing, a replacement present.
+  if [ "$_on" != 1 ] && _oplus && [ -n "$_s" ] && [ ! -d "$R${_s#* }" ] && [ -n "$_n" ]; then echo "offer=yes"; else echo "offer=no"; fi
+  if [ -n "$(_sv a_at)" ]; then
+    echo "a_mean=$(_sv a_mean) a_samples=$(_sv a_samples) a_fail=$(_sv a_fail)"
+    set -- $(_ttff)
+    echo "now_mean=$1 now_samples=$2 now_fail=$3"
+  fi
+}
+
+_apply() {
+  [ "$(_sv on)" = 1 ] && { echo "result=already"; return 0; }
+  _oplus || { echo "result=not_oplus"; return 0; }
+  _s="$(_source)" || { echo "result=no_conf"; return 0; }
+  _f="${_s%% *}"; _v="${_s#* }"
+  [ -d "$R$_v" ] && { echo "result=not_needed"; return 0; }
+  _n="$(_ca_new)" || { echo "result=no_certs"; return 0; }
+  mkdir -p "$D" 2>/dev/null || { echo "result=write_failed"; return 1; }
+  set -- $(_ttff)
+  rm -f "$D/fused" "$D/stale" "$PEND" 2>/dev/null
+  { echo "on=1"; echo "target=$_f"; echo "orig=$_v"; echo "new=$_n"
+    echo "a_mean=$1"; echo "a_samples=$2"; echo "a_fail=$3"; echo "a_at=$(date +%s)"; } > "$STATE.t" \
+    && mv -f "$STATE.t" "$STATE" || { echo "result=write_failed"; return 1; }
+  for _m in $(_module_copies); do _swap "$_m" "$_v" "$_n"; done
+  _log "apply: $_f XTRA_CA_PATH $_v -> $_n from next boot; before: mean $1 s over $2 fixes, failure $3 %"
+  [ "$(_sv on)" = 1 ] && [ "$(_sv new)" = "$_n" ] || { echo "result=readback_failed"; return 1; }
+  echo "result=ok reboot=1"
+}
+
+_undo() {
+  [ -f "$STATE" ] || { echo "result=ok"; return 0; }
+  _o="$(_sv orig)"; _n="$(_sv new)"
+  if [ -n "$_o" ] && [ -n "$_n" ]; then
+    for _m in $(_module_copies); do _swap "$_m" "$_n" "$_o"; done
+  fi
+  # The recorded value stays (on=0) so an installer run in this boot, which copies the still
+  # bound file, can give it back; uninstall removes the directory.
+  sed -i 's/^on=.*/on=0/' "$STATE" 2>/dev/null
+  rm -f "$PAY" "$PEND" "$D/fused" "$D/stale" 2>/dev/null
+  _log "undo: stock XTRA_CA_PATH from next boot"
+  [ "$(_sv on)" = 0 ] || { echo "result=readback_failed"; return 1; }
+  echo "result=ok reboot=1"
+}
+
+_boot() {
+  [ "$(_sv on)" = 1 ] || return 0
+  _t="$(_sv target)"; _o="$(_sv orig)"; _n="$(_sv new)"
+  [ -f "$BLOCKF" ] && { _log "boot: vendor overlays blocked by boot protection; skipped"; return 0; }
+  if [ -f "$PEND" ]; then
+    true > "$D/fused"; rm -f "$PEND"
+    _log "boot: the last boot with the bind did not complete; skipped (fused)"
+    return 0
+  fi
+  [ -f "$_t" ] || { true > "$D/stale"; _log "boot: $_t missing; skipped"; return 0; }
+  _cur="$(_xval "$_t")"
+  [ "$_cur" = "$_n" ] && { _log "boot: $_t already says $_n"; return 0; }
+  [ "$_cur" = "$_o" ] || { true > "$D/stale"; _log "boot: $_t now says ${_cur:-nothing}, not $_o; skipped (stale)"; return 0; }
+  [ "$(_certs "$_n")" -gt 0 ] 2>/dev/null || { true > "$D/stale"; _log "boot: $_n empty; skipped"; return 0; }
+  rm -f "$D/stale"
+  cat "$_t" > "$PAY.t" 2>/dev/null && _swap "$PAY.t" "$_o" "$_n" && mv -f "$PAY.t" "$PAY" || { rm -f "$PAY.t"; _log "boot: copy failed"; return 0; }
+  [ "$(_xval "$PAY")" = "$_n" ] || { _log "boot: copy check failed"; return 0; }
+  chmod 0644 "$PAY" 2>/dev/null
+  _ctx="$(ls -Z "$_t" 2>/dev/null | awk '{print $1}')"
+  case "$_ctx" in u:object_r:*) chcon "$_ctx" "$PAY" 2>/dev/null ;; esac
+  true > "$PEND"
+  if ${ASB_GX_MOUNT:-mount} --bind "$PAY" "$_t" 2>/dev/null && [ "$(_xval "$_t")" = "$_n" ]; then
+    _log "boot: $_t bound (XTRA_CA_PATH=$_n)"
+  else
+    rm -f "$PEND"; _log "boot: bind over $_t did not show"
+  fi
+}
+
+case "${1:-status}" in
+  status) _status ;;
+  apply) _apply ;;
+  undo) _undo ;;
+  boot) _boot ;;
+  booted) rm -f "$PEND" 2>/dev/null ;;
+  fixfile)
+    [ -n "${2:-}" ] && [ -f "$STATE" ] || exit 0
+    if [ "$(_sv on)" = 1 ]; then _swap "$2" "$(_sv orig)" "$(_sv new)"; else _swap "$2" "$(_sv new)" "$(_sv orig)"; fi ;;
+  *) echo "result=bad_request"; exit 2 ;;
+esac
+exit 0

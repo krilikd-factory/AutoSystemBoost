@@ -3090,6 +3090,16 @@ grep -q ',com.google.android.gms,' "$T/wl" || f "stock left GMS outside the exem
 # Old install: no marker, GMS missing at stock -> put back.
 : > "$T/wl"; rm -f "$T/mark"; run stock
 grep -q ',com.google.android.gms,' "$T/wl" || f "pre-marker install not healed at stock"
+# Plan 4: with the Infirmary push fix on, strict leaves GMS exempt and unrestricted.
+printf 'com.google.android.gms|1\n' > "$T/push"; rm -f "$T/mark"; : > "$T/ops"
+echo "gms_trim=strict" > "$T/mod/config/governor.conf"
+o="$(WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" ASB_NF_PUSHF="$T/push" \
+  sh "$ROOT/runtime/asb_gms_trim.sh" 2>/dev/null)"
+grep -q ',com.google.android.gms,' "$T/wl" || f "strict removed GMS despite the push fix"
+[ -f "$T/mark" ] && f "strict marked a removal it did not make"
+grep -q 'com.google.android.gms RUN_ANY_IN_BACKGROUND ignore' "$T/ops" && f "strict restricted GMS despite the push fix"
+grep -q 'PSEUDO_LOCATION_REPORTING ignore' "$T/ops" || f "lite savings dropped under the push fix"
+case "$o" in *"push fix on"*) : ;; *) f "strict did not say why GMS stays exempt: $o" ;; esac
 [ "$fail" = 0 ] && echo "PASS gms trim levels"
 exit "$fail"
 )
@@ -12138,7 +12148,7 @@ out="$(run apps)"
 printf '%s\n' "$out" | grep -x 'A org.telegram.messenger' >/dev/null && printf '%s\n' "$out" | grep -x 'A com.whatsapp' >/dev/null || fail "apps: $out"
 out="$(run set org.telegram.messenger com.whatsapp 'bad;pkg' com.not.installed)"
 printf '%s\n' "$out" | grep -x 'result=ok' >/dev/null && printf '%s\n' "$out" | grep -x 'selected=2' >/dev/null || fail "set: $out"
-printf '%s\n' "$out" | grep -x 'row|org.telegram.messenger|0|user|allow|default|allow|ignore|20|ok|-' >/dev/null || fail "telegram not fixed (rare bucket must be lifted): $out"
+printf '%s\n' "$out" | grep -x 'row|org.telegram.messenger|0|user|allow|default|allow|ignore|20|ok|-|na' >/dev/null || fail "telegram not fixed (rare bucket must be lifted): $out"
 echo 45 > "$T/st/bucket.com.whatsapp.probe"
 printf '%s\n' "$out" | grep '^row|com.whatsapp|1|user|' >/dev/null || fail "whatsapp: $out"
 grep -qx 'user,org.telegram.messenger,10234' "$T/st/wl" || fail "no Doze exemption"
@@ -12152,8 +12162,8 @@ grep -qx 'manual-set org.telegram.messenger restore' "$T/st/wlcalls" || fail "AS
 grep -q 'bad;pkg\|com.not.installed' "$T/d/notif_fix" && fail "invalid package recorded"
 mkdir -p "$T/zrun"; printf 'L\torg.telegram.messenger\t7\t2\t1\t3\n' > "$T/zrun/state.arm64-v8a.tsv"; printf 'L\torg.telegram.messenger\t2\t0\t0\t1\n' > "$T/zrun/state.armeabi-v7a.tsv"
 out="$(ASB_ZYGISK_RUN_DIR="$T/zrun" run status)"
-printf '%s\n' "$out" | grep '^row|org.telegram.messenger|0|.*|9$' >/dev/null || fail "Zygisk screen-off starts not joined: $(printf '%s\n' "$out" | grep telegram)"
-printf '%s\n' "$out" | grep -q '^row|com.whatsapp|.*|-$' || fail "an app without ledger rows must read '-'"
+printf '%s\n' "$out" | grep '^row|org.telegram.messenger|0|.*|9|na$' >/dev/null || fail "Zygisk screen-off starts not joined: $(printf '%s\n' "$out" | grep telegram)"
+printf '%s\n' "$out" | grep -q '^row|com.whatsapp|.*|-|na$' || fail "an app without ledger rows must read '-'"
 printf '%s\n' "$out" | grep -qx 'findings=gms_strict doze_aggressive athena_on data_saver' || fail "findings: $(printf '%s\n' "$out" | grep findings)"
 printf '%s\n' "$out" | grep -x 'selected=2' >/dev/null || fail "status count: $out"
 printf 'org.telegram.messenger|RUN_ANY_IN_BACKGROUND|ignore|default\n' >> "$T/st/ops.x"
@@ -14958,6 +14968,230 @@ for k in ('con_grp_calls', 't_cfg_c2g_partial', 'inf_calls_title', 'inf_calls_hi
 P
 done
 echo 'PASS calls without 3G (plan 4 L2): 2G allowed only where blocked, original saved once, readback, refused write reported, exact restore, off/no SIM/no helper, no identifiers, boot/uninstall/diag/WebUI + 13 locales'
+)
+
+t_gnss_xtra_plan4() (
+# Plan 4 L3 (owner 04.12): the XTRA certificate path experiment. Offered only on an Oppo-family
+# ROM whose gps.conf names a missing directory; start records the boot's TTFF numbers; from the
+# next boot post-fs-data binds a copy with only that value replaced (fuse, stale and readback
+# checks); undo and the installer give the recorded value back.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_gnss_xtra.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL gnss xtra: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/odm" "$T/root/system/etc/security/cacerts" "$T/mod/system/odm/etc" "$T/d"
+: > "$T/root/system/etc/security/cacerts/a.0"; : > "$T/root/system/etc/security/cacerts/b.0"
+printf 'DEBUG_LEVEL = 0\nXTRA_CA_PATH=/usr/lib/ssl/certs\nXTRA_SERVER_1=https://x.invalid/a\n' > "$T/odm/gps.conf"
+cp "$T/odm/gps.conf" "$T/mod/system/odm/etc/gps.conf"
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+[ "$1" = ro.build.version.oplusrom ] && [ -e "$GX_ST/oplus" ] && echo V17.0.1
+exit 0
+X
+cat > "$T/bin/dumpsys" <<'X'
+#!/bin/sh
+[ "$1" = location ] || exit 0
+cat "$GX_ST/loc" 2>/dev/null
+X
+cat > "$T/bin/fakemount" <<'X'
+#!/bin/sh
+[ "$1" = --bind ] || exit 1
+[ -e "$GX_ST/mountfail" ] && exit 1
+cat "$2" > "$3"
+X
+chmod +x "$T/bin/"*
+: > "$T/oplus"
+printf '  Number of TTFF reports: 12\n  TTFF mean (sec): 53.6\n  Percentage location failure: 25.0\n' > "$T/loc"
+run() { GX_ST="$T" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GX_DIR="$T/d" ASB_GPS_CONFS="$T/odm/gps.conf" \
+  ASB_GNSS_ROOT="$T/root" ASB_GX_CA_LIST="/system/etc/security/cacerts" ASB_GX_MOUNT="$T/bin/fakemount" sh "$S" "$@"; }
+
+o="$(run status)"
+for w in rom=oplus ca_path=/usr/lib/ssl/certs ca_exists=no ca_new=/system/etc/security/cacerts state=off offer=yes; do
+  printf '%s\n' "$o" | grep -qx "$w" || fail "status lacks $w: $o"
+done
+# Not offered: another ROM, or the directory exists.
+rm -f "$T/oplus"; run status | grep -qx 'offer=no' || fail 'offered on another ROM'
+[ "$(run apply)" = result=not_oplus ] || fail 'applied on another ROM'; : > "$T/oplus"
+mkdir -p "$T/root/usr/lib/ssl/certs"; run status | grep -qx 'offer=no' || fail 'offered with the directory present'
+[ "$(run apply)" = result=not_needed ] || fail 'applied with the directory present'; rm -rf "$T/root/usr"
+
+[ "$(run apply)" = 'result=ok reboot=1' ] || fail 'apply'
+grep -qx 'a_mean=53.6' "$T/d/state" && grep -qx 'a_samples=12' "$T/d/state" && grep -qx 'a_fail=25.0' "$T/d/state" || fail "before numbers: $(cat "$T/d/state")"
+grep -qx 'XTRA_CA_PATH=/system/etc/security/cacerts' "$T/mod/system/odm/etc/gps.conf" || fail 'module copy not changed'
+grep -qx 'XTRA_SERVER_1=https://x.invalid/a' "$T/mod/system/odm/etc/gps.conf" || fail 'module copy lost a line'
+grep -qx 'XTRA_CA_PATH=/usr/lib/ssl/certs' "$T/odm/gps.conf" || fail 'live file written by apply'
+run status | grep -qx 'state=after_reboot' || fail 'state after apply'
+[ "$(run apply)" = result=already ] || fail 'second apply'
+
+# Boot: bind a fresh copy, only the one value differs; pending fuse set until booted.
+run boot
+grep -qx 'XTRA_CA_PATH=/system/etc/security/cacerts' "$T/odm/gps.conf" || fail 'boot bind'
+[ "$(grep -vc XTRA_CA_PATH "$T/odm/gps.conf")" = 2 ] || fail 'other lines changed'
+[ -f "$T/d/pending" ] || fail 'fuse not armed'
+run status | grep -qx 'state=active' || fail 'state active'
+printf '  Number of TTFF reports: 4\n  TTFF mean (sec): 7.5\n' > "$T/loc"
+run status | grep -qx 'now_mean=7.5 now_samples=4 now_fail=unknown' || fail 'after numbers'
+run booted; [ ! -f "$T/d/pending" ] || fail 'fuse not cleared'
+
+# Fuse: a boot with the bind that never completed skips the next one.
+printf 'DEBUG_LEVEL = 0\nXTRA_CA_PATH=/usr/lib/ssl/certs\nXTRA_SERVER_1=https://x.invalid/a\n' > "$T/odm/gps.conf"
+: > "$T/d/pending"; run boot
+grep -qx 'XTRA_CA_PATH=/usr/lib/ssl/certs' "$T/odm/gps.conf" || fail 'bound despite the fuse'
+run status | grep -qx 'state=fused' || fail 'state fused'
+# Boot protection blocked vendor overlays: no bind, reported as skipped.
+rm -f "$T/d/fused"; : > "$T/blocked"
+ASB_GX_BLOCK="$T/blocked" run boot
+grep -qx 'XTRA_CA_PATH=/usr/lib/ssl/certs' "$T/odm/gps.conf" || fail 'bound while overlays are blocked'
+[ -f "$T/d/pending" ] && fail 'fuse set while overlays are blocked'
+ASB_GX_BLOCK="$T/blocked" run status | grep -qx 'state=fused' || fail 'blocked overlays not reported'
+rm -f "$T/blocked"
+# Stale: the live file no longer holds the recorded value (system update).
+sed -i 's#^XTRA_CA_PATH=.*#XTRA_CA_PATH=/vendor/etc/certs#' "$T/odm/gps.conf"
+run boot; grep -qx 'XTRA_CA_PATH=/vendor/etc/certs' "$T/odm/gps.conf" || fail 'bound over a changed file'
+run status | grep -qx 'state=stale' || fail 'state stale'
+# A bind that does not show is not claimed and leaves no fuse.
+rm -f "$T/d/stale"; sed -i 's#^XTRA_CA_PATH=.*#XTRA_CA_PATH=/usr/lib/ssl/certs#' "$T/odm/gps.conf"; : > "$T/mountfail"
+run boot; [ ! -f "$T/d/pending" ] || fail 'fuse left after a failed bind'
+grep -q 'did not show' "$T/d/log" || fail 'failed bind not logged'; rm -f "$T/mountfail"
+
+# Installer: a copy taken from the bound file is given back after undo, and kept while on.
+printf 'XTRA_CA_PATH=/usr/lib/ssl/certs\n' > "$T/copy"; run fixfile "$T/copy"
+grep -qx 'XTRA_CA_PATH=/system/etc/security/cacerts' "$T/copy" || fail 'installer copy while on'
+[ "$(run undo)" = 'result=ok reboot=1' ] || fail 'undo'
+grep -qx 'XTRA_CA_PATH=/usr/lib/ssl/certs' "$T/mod/system/odm/etc/gps.conf" || fail 'module copy not given back'
+run fixfile "$T/copy"; grep -qx 'XTRA_CA_PATH=/usr/lib/ssl/certs' "$T/copy" || fail 'installer copy after undo'
+run status | grep -qx 'state=off' || fail 'state after undo'
+run boot; grep -qx 'XTRA_CA_PATH=/usr/lib/ssl/certs' "$T/odm/gps.conf" || fail 'bound after undo'
+run bogus >/dev/null && fail 'bad request'
+
+# No positions: the script never asks the location dump for anything but the TTFF lines.
+grep -Eq 'getLastLocation|Location\[|lat(itude)?=' "$S" && fail 'reads a position'
+# Wiring.
+grep -q 'asb_gnss_xtra.sh" boot' "$ROOT/post-fs-data.sh" || fail 'post-fs-data hook'
+grep -q 'asb_gnss_xtra.sh" booted' "$ROOT/service.sh" || fail 'service hook'
+grep -q 'asb_gnss_xtra.sh" fixfile' "$ROOT/common/install.sh" || fail 'installer hook'
+grep -q 'gnss_xtra' "$ROOT/uninstall.sh" || fail 'uninstall'
+for w in build-test build-release; do
+  [ "$(grep -c '"runtime/asb_gnss_xtra.sh"' "$ROOT/.github/workflows/$w.yml")" = 2 ] || fail "$w lists"
+done
+grep -q 'asb_gnss_xtra.sh" status' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag line'
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copy'
+grep -q 'function cfgRenderGnssXtraCard' "$ROOT/webroot/index.html" || fail 'Infirmary card'
+for l in "$ROOT"/webroot/i18n/*.json; do
+  python3 - "$l" <<'P' || fail "locale ${l##*/}"
+import json, sys
+d = json.load(open(sys.argv[1], encoding='utf-8'))
+for k in ('inf_gnss_title', 'inf_gnss_offer', 'inf_gnss_after', 'inf_gnss_active', 'inf_gnss_stale', 'inf_gnss_fused',
+          'inf_gnss_before', 'inf_gnss_now', 'inf_gnss_start', 'inf_gnss_undo', 'inf_gnss_started', 'inf_gnss_undone'):
+    assert d.get(k), k
+for k in ('inf_gnss_offer',): assert '%1' in d[k] and '%2' in d[k], k
+for k in ('inf_gnss_before', 'inf_gnss_now'): assert '%1' in d[k] and '%2' in d[k] and '%3' in d[k], k
+P
+done
+echo 'PASS GPS XTRA experiment (plan 4 L3): offered only on Oppo ROMs with a missing CA dir, before numbers recorded, one-line copy bound at post-fs-data, fuse/stale/failed bind, undo + installer give the value back, WebUI + 13 locales'
+)
+
+t_athena_nofrozen_plan4() (
+# Plan 4 L5 (owner 04.12): a chosen app goes on Athena's no-freeze list (secure no_frozen) next
+# to its Doze exemption, only where Athena is installed; restore takes out only what ASB added;
+# Athena dropping an entry shows as "needs attention" and the boot reapply puts it back.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_notif_fix.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL athena no_frozen: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/st" "$T/d" "$T/mod/config" "$T/mod/runtime"
+cp "$ROOT/runtime/asb_appops.sh" "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
+printf 'athena_service=stock\n' > "$T/mod/config/governor.conf"
+printf 'org.telegram.messenger 10234\ncom.whatsapp 10300\n' > "$T/st/pkgs"
+: > "$T/st/ops"; printf 'system,com.google.android.gms,10120\n' > "$T/st/wl"; : > "$T/st/athena"
+printf 'com.whatsapp,com.oplus.ota' > "$T/st/nfz"
+cat > "$T/bin/pm" <<'X'
+#!/bin/sh
+case "$*" in
+  "list packages -3 -U") sed 's/^\([^ ]*\) \(.*\)$/package:\1 uid:\2/' "$NF_ST/pkgs" ;;
+  "path com.oplus.athena") [ -e "$NF_ST/athena" ] && echo package:/system_ext/priv-app/Athena/Athena.apk ;;
+esac
+exit 0
+X
+cat > "$T/bin/appops" <<'X'
+#!/bin/sh
+exit 0
+X
+cat > "$T/bin/dumpsys" <<'X'
+#!/bin/sh
+[ "$1 $2" = "deviceidle whitelist" ] || exit 0
+case "${3:-}" in
+  '') cat "$NF_ST/wl" ;;
+  +*) echo "user,${3#+},1" >> "$NF_ST/wl" ;;
+  -*) grep -v "^user,${3#-}," "$NF_ST/wl" > "$NF_ST/wl.t"; mv "$NF_ST/wl.t" "$NF_ST/wl" ;;
+esac
+X
+cat > "$T/bin/cmd" <<'X'
+#!/bin/sh
+case "$2 $3" in "get restrict-background") echo "Restrict background status: disabled" ;; esac
+exit 0
+X
+cat > "$T/bin/am" <<'X'
+#!/bin/sh
+[ "$1" = get-standby-bucket ] && echo 10
+exit 0
+X
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+[ "${1:-}" = --user ] && shift 2
+case "$1 $2 $3" in
+  "get secure no_frozen") if [ -e "$NF_ST/nfz" ]; then cat "$NF_ST/nfz"; echo; else echo null; fi ;;
+  "put secure no_frozen") [ -e "$NF_ST/refuse" ] || printf '%s' "$4" > "$NF_ST/nfz" ;;
+  "delete secure no_frozen") rm -f "$NF_ST/nfz" ;;
+  "get global low_power") echo 0 ;;
+  "get system screen_off_timeout") echo 30000 ;;
+  *) echo null ;;
+esac
+X
+cat > "$T/bin/content" <<'X'
+#!/bin/sh
+exit 1
+X
+chmod +x "$T/bin/"*
+run() { PATH="$T/bin:$PATH" NF_ST="$T/st" MODDIR="$T/mod" ASB_NF_DIR="$T/d" sh "$S" "$@"; }
+out="$(run set org.telegram.messenger com.whatsapp)"
+printf '%s\n' "$out" | grep -qx 'result=ok' || fail "set: $out"
+[ "$(cat "$T/st/nfz")" = 'com.whatsapp,com.oplus.ota,org.telegram.messenger' ] || fail "list after set: $(cat "$T/st/nfz")"
+printf '%s\n' "$out" | grep -q '^row|org.telegram.messenger|1|.*|yes$' || fail "row: $out"
+[ "$(awk -F'|' '$1 == "org.telegram.messenger" { print $14 }' "$T/d/notif_fix")" = 1 ] || fail 'ASB-added flag'
+[ "$(awk -F'|' '$1 == "com.whatsapp" { print $14 }' "$T/d/notif_fix")" = 0 ] || fail 'owner entry flagged as ASB'
+grep -q '^user,org.telegram.messenger,' "$T/st/wl" || fail 'Doze exemption missing'
+out="$(run status)"
+printf '%s\n' "$out" | grep -q 'findings=.*athena_nofrozen' || fail "finding: $out"
+# Athena drops the entry: status says so, the boot reapply puts it back.
+printf 'com.whatsapp,com.oplus.ota' > "$T/st/nfz"
+run status | grep -q '^row|org.telegram.messenger|0|.*|no$' || fail 'dropped entry not reported'
+run reapply
+tr ',' '\n' < "$T/st/nfz" | grep -qx org.telegram.messenger || fail 'reapply did not put it back'
+# Untick: only what ASB added goes; the owner's own entries stay.
+run set >/dev/null
+[ "$(cat "$T/st/nfz")" = 'com.whatsapp,com.oplus.ota' ] || fail "restore: $(cat "$T/st/nfz")"
+# A list that held only ASB's entry is deleted, not left as an empty string.
+rm -f "$T/st/nfz"; run set org.telegram.messenger >/dev/null
+[ "$(cat "$T/st/nfz")" = org.telegram.messenger ] || fail 'add to an absent list'
+run restore-all; [ ! -e "$T/st/nfz" ] || fail "empty list left: '$(cat "$T/st/nfz")'"
+# No Athena: nothing is written, the column reads na, the old finding stays.
+rm -f "$T/st/athena"; printf 'x' > "$T/st/nfz"
+out="$(run set org.telegram.messenger)"
+[ "$(cat "$T/st/nfz")" = x ] || fail 'written without Athena'
+printf '%s\n' "$out" | grep -q '^row|org.telegram.messenger|1|.*|na$' || fail "na row: $out"
+run status | grep -q 'findings=.*athena_on' || fail 'athena_on finding without Athena'
+# A record from before L5 (13 fields) restores without touching the list.
+run restore-all; : > "$T/st/athena"; printf 'org.telegram.messenger' > "$T/st/nfz"
+printf 'org.telegram.messenger|10234|0|default|default|default|default|default|default|0|0|0|1\n' > "$T/d/notif_fix"
+run restore-all; [ "$(cat "$T/st/nfz")" = org.telegram.messenger ] || fail 'old record removed an entry it never added'
+grep -q "nfz: f\[11\]" "$ROOT/webroot/index.html" && grep -q "athena_nofrozen: T('nf_f_athena_nofrozen'" "$ROOT/webroot/index.html" || fail 'WebUI'
+for l in "$ROOT"/webroot/i18n/*.json; do
+  grep -q '"nf_part_frozen"' "$l" && grep -q '"nf_f_athena_nofrozen"' "$l" || fail "locale ${l##*/}"
+done
+echo 'PASS Athena no_frozen (plan 4 L5): chosen apps added only with Athena installed, owner entries untouched, dropped entry reported and re-added at boot, empty list deleted, old records safe, WebUI + 13 locales'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
