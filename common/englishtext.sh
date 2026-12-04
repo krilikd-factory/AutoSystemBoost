@@ -46,6 +46,12 @@ ASB_SEC_PERF="PERFORMANCE"
 ASB_SEC_LOCATION="LOCATION"
 ASB_SEC_WIFI="WI-FI"
 ASB_SEC_SYSTEM="SYSTEM"
+# Install log sections in WebUI category order (test53).
+ASB_SEC_IFACE="INTERFACE"
+ASB_SEC_FEEL="DISPLAY & HAPTICS"
+ASB_SEC_NET="NETWORK"
+ASB_SEC_BATTERY="BATTERY"
+ASB_SEC_KERNEL="KERNEL"
 # Zygisk package summary: staged payload, never a runtime-success claim.
 ASB_SEC_ZYGISK="ZYGISK OBSERVER"
 ASB_L_ZY_BOTH="arm64 + arm32 libraries staged"
