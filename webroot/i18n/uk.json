@@ -5134,5 +5134,11 @@
   "lvh_long_drain": "Середня витрата %1 %/год",
   "lvh_long_scr": "екран увімк %1 · вимк %2 %/год",
   "lvh_long_jank": "Пізніх кадрів %1% з %2",
-  "lvh_long_t": "Для порівняння — вічний лог"
+  "lvh_long_t": "Для порівняння — вічний лог",
+  "dev_zygisk_metric_policy_ok": "застосовано",
+  "dev_zygisk_metric_policy_wait": "ще не застосовано",
+  "dev_zygisk_fresh_current": "події свіжі",
+  "dev_zygisk_fresh_stale_over_5_minutes": "події старші за 5 хв",
+  "dev_zygisk_fresh_no_event_state": "подій ще немає",
+  "dev_zygisk_value_none": "немає"
 }

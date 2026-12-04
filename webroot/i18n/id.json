@@ -5134,5 +5134,11 @@
   "lvh_long_drain": "Konsumsi rata-rata %1 %/jam",
   "lvh_long_scr": "layar nyala %1 · mati %2 %/jam",
   "lvh_long_jank": "Frame terlambat %1% dari %2",
-  "lvh_long_t": "Sebagai pembanding – log permanen"
+  "lvh_long_t": "Sebagai pembanding – log permanen",
+  "dev_zygisk_metric_policy_ok": "diterapkan",
+  "dev_zygisk_metric_policy_wait": "belum diterapkan",
+  "dev_zygisk_fresh_current": "peristiwa terbaru",
+  "dev_zygisk_fresh_stale_over_5_minutes": "peristiwa lebih dari 5 menit",
+  "dev_zygisk_fresh_no_event_state": "belum ada peristiwa",
+  "dev_zygisk_value_none": "tidak ada"
 }
