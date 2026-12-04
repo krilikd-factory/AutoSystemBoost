@@ -80,6 +80,25 @@
 #endif
 #define ASB_LAB_MAGIC       0x4153424cu
 #define ASB_LAB_VERSION     2
+/* The lab's second store (Evolution plan, stages 1-4): what the new rules need beside the knob
+ * record - each trial's pair differences, the champion-against-itself pairs, the stage of a
+ * trial, the screen-off background model. A file of its own, so the first store's layout and
+ * everything it learned stay as they are; lost or from another ROM/kernel, it starts empty. */
+#ifndef ASB_LAB_X_FILE
+#define ASB_LAB_X_FILE      "/data/adb/asb/smart_lab_x.bin"
+#endif
+#ifndef ASB_LAB_GATE_FILE
+#define ASB_LAB_GATE_FILE   "/dev/.asb/evo_gate"
+#endif
+#ifndef ASB_LAB_EVO_AUTO
+#define ASB_LAB_EVO_AUTO    "/data/adb/asb/evolution/auto"
+#endif
+#ifndef ASB_LAB_EVO_CONFIRM
+#define ASB_LAB_EVO_CONFIRM "/data/adb/asb/evolution/confirm_each"
+#endif
+#define ASB_LABX_MAGIC      0x3158424cu
+#define ASB_LABX_VERSION    1
+#define ASB_LABX_D          160
 
 enum { LAB_RADIO = 0, LAB_LIFT, LAB_MEM_ON, LAB_MEM_OFF, LAB_APP0, LAB_APP1, LAB_APP2, LAB_N };
 static const char *const g_lab_names[LAB_N] = {
@@ -114,8 +133,39 @@ static const char *const g_lab_names[LAB_N] = {
 #define ASB_LAB_PAIR_SOC        25
 #define ASB_LAB_CLIMATE_DC      30
 #define ASB_LAB_RECHECK_S       (21L * 24 * 3600)
-#define ASB_LAB_DRIFT           0.15f
-#define ASB_LAB_DRIFT_N         4
+/* Evolution plan E9: the champion's reference cost is a running median that moves both ways (a
+ * step toward each block's side), and a re-test starts on the accumulated excess over a slack,
+ * not on four dear blocks in a row against a reference that only ever fell. Simulated on the
+ * old rule a quiet knob was re-tested within 60 blocks in 18/60/87 % of runs at 10/20/35 % block
+ * noise; on this one in 0/1/9 %, and a cost that doubles is still caught in 6-8 blocks. */
+#define ASB_LAB_DRIFT           0.20f
+#define ASB_LAB_REF_STEP        0.03f
+#define ASB_LAB_DRIFT_SUM       2.0f
+/* Evolution plan, stage 3. A pair further than this from its champion block counts as this (a
+ * rule declared before any result: one -42 % pair moved a mean by several points). The win
+ * threshold grows with the number of looks (a mixture sequential bound, never under t 2.5), a
+ * first win is repeated on fresh pairs (holdout), harm and the guards need t 2.0 / 2.5 of their
+ * own, and a new champion is kept side by side with the old one for 12 pairs or 7 days. */
+#define ASB_LAB_WINSOR          0.5
+#define ASB_LAB_SEQ_TAU         10.0
+#define ASB_LAB_SEQ_A           5.991465     /* 2 ln(1/0.05) */
+#define ASB_LAB_HARM_T2         4.0
+#define ASB_LAB_AA_MIN          6u
+#define ASB_LAB_AA_KEEP         60u
+#define ASB_LAB_NEED_MAX        150u
+#define ASB_LAB_CANARY_PAIRS    12u
+#define ASB_LAB_CANARY_S        (7L * 24 * 3600)
+#define ASB_LAB_QUICK_PAIRS     3u
+#define ASB_LAB_AWAIT_ASK_S     (6L * 3600)
+#define ASB_LAB_AWAIT_ENGINE_S  (72L * 3600)
+#define ASB_LAB_AWAIT_USER_S    (14L * 24 * 3600)
+/* Evolution plan E1: a screen-off block is no longer thrown away for being awake a quarter of
+ * its time or moving data. Once 12 champion blocks taught what a block of that kind costs, a
+ * block up to these limits is kept and its cost is corrected to the usual background. */
+#define ASB_LAB_BG_MIN          12.0
+#define ASB_LAB_BG_KEEP         80.0
+#define ASB_LAB_BG_BUSY_MAX     0.60
+#define ASB_LAB_BG_KIBPS_MAX    60
 #define ASB_LAB_SAVE_EVERY_S    900
 #define ASB_LAB_APP_STALE_S     (14L * 24 * 3600)
 #define ASB_LAB_JANK_WAIT_S     120
@@ -231,15 +281,23 @@ static unsigned long g_lab_early_stops = 0;
  * byte of the knob record, so the layout and the version do not change) and printed in the
  * summary; and the build the verdicts were made on. */
 enum { LAB_V_NONE = 0, LAB_V_WON, LAB_V_DEARER, LAB_V_JANK, LAB_V_CEILING, LAB_V_HEAT, LAB_V_NO_GAIN,
-       LAB_V_RETEST_COST, LAB_V_RETEST_AGE, LAB_V_RETEST_BUILD, LAB_V_EVO_ADOPTED, LAB_V_N };
+       LAB_V_RETEST_COST, LAB_V_RETEST_AGE, LAB_V_RETEST_BUILD, LAB_V_EVO_ADOPTED,
+       LAB_V_HOLDOUT, LAB_V_HOLDOUT_FAIL, LAB_V_CANARY_OK, LAB_V_CANARY_BACK, LAB_V_QUICK, LAB_V_QUICK_OK,
+       LAB_V_QUICK_BACK, LAB_V_AWAIT, LAB_V_UNCONFIRMED, LAB_V_DENIED, LAB_V_SAFE, LAB_V_N };
 static const char *const g_lab_verdict_names[LAB_V_N] = {
     "-", "won_energy", "lost_dearer", "lost_jank", "lost_ceiling", "lost_heat", "no_clear_saving",
-    "retest_cost", "retest_age", "retest_build", "evolution_adopted"
+    "retest_cost", "retest_age", "retest_build", "evolution_adopted",
+    "holdout_running", "holdout_failed", "canary_passed", "canary_rolled_back", "recheck_build", "recheck_ok",
+    "recheck_rolled_back", "awaiting_confirmation", "unconfirmed", "engine_denied", "safe_mode_default"
 };
 static const char *const g_lab_verdict_text[LAB_V_N] = {
     "-", "cheaper", "dearer", "more janky frames", "cores at their ceiling more often", "warms faster",
     "no clear saving", "costs more than when it won", "three weeks since the verdict", "another ROM or kernel",
-    "adopted after an Evolution holdout"
+    "adopted after an Evolution holdout",
+    "being checked a second time", "not repeated in the second check", "held up beside the old setting",
+    "the old setting was cheaper after all", "checked again on the new ROM or kernel", "still the best on the new ROM or kernel",
+    "the step back is cheaper on the new ROM or kernel", "waiting for a confirmation", "not confirmed in time",
+    "refused by the Evolution check", "Safe mode: back to the default"
 };
 static uint32_t g_lab_build_id = 0;      /* set by the governor before asb_lab_load; 0 = unknown */
 static uint32_t g_lab_build_prev = 0;    /* the older full-release hash: a store written with it is migrated, not retested */
@@ -301,6 +359,108 @@ static char g_lab_evo_rp_exp[20], g_lab_evo_done[20], g_lab_evo_ref[20], g_lab_e
 static long g_lab_off_spell = 0;         /* when this screen-off spell began */
 static void asb_lab_evo_out(const char *fmt, ...);
 static void asb_lab_evo_end(asb_lab_blk_t *b, const asb_lab_in_t *in, long dur, int stopped);
+
+/* ---- the second store (see ASB_LAB_X_FILE) ------------------------------------------------ */
+typedef struct {
+    uint32_t aa_n, watch_ts, await_ts, ask_ts;
+    double   aa_mean, aa_m2, sq_press, sq_jank, sq_heat;
+    asb_lab_last_t aa_last;         /* a champion block waiting for the next one */
+    uint16_t nd, s1_n;              /* pair differences kept; the first stage's pair count */
+    uint8_t  stage, watch, await, pad;   /* stage: 1 holdout; watch: 1 canary, 2 re-check; await: 1 engine, 2 user */
+    float    s1_mean;
+    float    d[ASB_LABX_D];
+} asb_labx_knob_t;
+typedef struct { double n, sx, sz, sy, sxx, szz, sxz, sxy, szy; } asb_labx_bg_t;
+typedef struct {
+    uint32_t magic, version, size, build;
+    asb_labx_knob_t k[LAB_N];
+    asb_labx_bg_t bg;               /* screen-off block cost against awake share (x) and KiB/s (z) */
+} asb_labx_t;
+static asb_labx_t g_labx;
+static int  g_labx_dirty = 0;
+static int  g_lab_gate_ask = 0, g_lab_record_ask = 0, g_lab_safe_seen = 0;   /* the governor runs the Evolution check once for each */
+static unsigned long g_lab_holdouts = 0, g_lab_canary_back = 0, g_lab_quick_back = 0, g_lab_bg_adjusted = 0;
+/* F3: what became of each screen-off block this run, and what kept one from starting. */
+enum { OFFW_BEGUN = 0, OFFW_KEPT, OFFW_SHORT, OFFW_CLIMATE, OFFW_CC, OFFW_BUSY, OFFW_TRAFFIC, OFFW_RANGE, OFFW_N };
+static unsigned long g_lab_off_why[OFFW_N];
+enum { OFFG_TICKS = 0, OFFG_OK, OFFG_CHARGING, OFFG_MEM, OFFG_RECORDS, OFFG_THERMAL, OFFG_SOC, OFFG_SETTLE, OFFG_VOTER, OFFG_N };
+static unsigned long g_lab_off_gate[OFFG_N];
+
+static void asb_labx_init(uint32_t build) {
+    memset(&g_labx, 0, sizeof(g_labx));
+    g_labx.magic = ASB_LABX_MAGIC; g_labx.version = ASB_LABX_VERSION; g_labx.size = (uint32_t)sizeof(g_labx);
+    g_labx.build = build;
+}
+static void asb_labx_trial_reset(int k) {
+    asb_labx_knob_t *x = &g_labx.k[k];
+    x->nd = 0; x->sq_press = x->sq_jank = x->sq_heat = 0.0;
+    g_labx_dirty = 1;
+}
+static int asb_labx_save(void) {
+    char tmpn[256];
+    snprintf(tmpn, sizeof(tmpn), "%s.tmp", ASB_LAB_X_FILE);
+    FILE *f = fopen(tmpn, "wb");
+    if (!f) return -1;
+    size_t n = fwrite(&g_labx, 1, sizeof(g_labx), f);
+    if (fclose(f) != 0 || n != sizeof(g_labx)) { unlink(tmpn); return -1; }
+    if (rename(tmpn, ASB_LAB_X_FILE) != 0) { unlink(tmpn); return -1; }
+    return 0;
+}
+/* ln for x >= 1 without libm (the governor and the host fixtures link none for this). */
+static double asb_lab_ln(double x) {
+    int k = 0;
+    if (x <= 1.0) return 0.0;
+    while (x > 2.0) { x *= 0.5; k++; }
+    double y = (x - 1.0) / (x + 1.0), y2 = y * y;
+    return (double)k * 0.6931471805599453 + 2.0 * y * (1.0 + y2 * (1.0 / 3.0 + y2 * (1.0 / 5.0 + y2 * (1.0 / 7.0 + y2 / 9.0))));
+}
+/* The square of the t a win needs after n pairs. The verdict is looked at after every pair, and
+ * a fixed 2.5 looked at 150 times is passed by chance far more often than once in forty; this
+ * bound (a normal mixture sequential test, two-sided 5 %) stays honest however often it is
+ * looked at: 4.1 at 6 pairs, 3.4 at 16, 3.1 from 50 on - never under the old 2.5. */
+static double asb_lab_tcrit2(unsigned n) {
+    if (n < 2) return 1e9;
+    double r = ((double)n + ASB_LAB_SEQ_TAU) / (double)n;
+    double v = r * (ASB_LAB_SEQ_A + asb_lab_ln(((double)n + ASB_LAB_SEQ_TAU) / ASB_LAB_SEQ_TAU));
+    return v < ASB_LAB_T2 ? ASB_LAB_T2 : v;
+}
+static double asb_lab_t2(double mean, double sq_or_m2, unsigned n, int is_m2, double sum) {
+    /* t squared of a mean against zero; is_m2: sq_or_m2 is the centred sum, else the raw sum of squares */
+    if (n < 2) return 0.0;
+    double m2 = is_m2 ? sq_or_m2 : sq_or_m2 - sum * sum / (double)n;
+    double var = m2 > 0.0 ? m2 / (double)(n - 1) : 0.0;
+    return var > 0.0 ? mean * mean * (double)n / var : (mean != 0.0 ? 1e9 : 0.0);
+}
+static double asb_labx_median(const asb_labx_knob_t *x, double *share) {
+    float t[ASB_LABX_D];
+    int n = x->nd < ASB_LABX_D ? x->nd : ASB_LABX_D, fav = 0;
+    if (share) *share = 0.0;
+    if (n <= 0) return 0.0;
+    for (int i = 0; i < n; i++) {
+        float v = x->d[i];
+        int j = i;
+        if (v < 0.0f) fav++;
+        while (j > 0 && t[j - 1] > v) { t[j] = t[j - 1]; j--; }
+        t[j] = v;
+    }
+    if (share) *share = (double)fav / (double)n;
+    return (n & 1) ? (double)t[n / 2] : ((double)t[n / 2 - 1] + (double)t[n / 2]) / 2.0;
+}
+/* E2: pairs to see the 3 % on this phone, from the champion measured against itself; 0 = not
+ * known yet. The same sum the shadow advisor uses: (t 2.5 x spread / 3 %) squared. */
+static unsigned asb_labx_need(int k) {
+    const asb_labx_knob_t *x = &g_labx.k[k];
+    if (x->aa_n < ASB_LAB_AA_MIN) return 0;
+    double var = x->aa_m2 / (double)(x->aa_n - 1);
+    /* t 2.5 plus 0.84 for an 80 % chance to see a real 3 % (the plan's (2.5 sd / 3 %)^2 gives a
+     * coin toss at exactly 3 %). */
+    double need = (2.5 + 0.84) * (2.5 + 0.84) * var / (ASB_LAB_GAIN_MIN * ASB_LAB_GAIN_MIN);
+    if (need < 1.0) return 1;
+    return need > 100000.0 ? 100000u : (unsigned)(need + 0.999);
+}
+static int asb_labx_unmeasurable(int k) { return asb_labx_need(k) > ASB_LAB_NEED_MAX; }
+static void asb_labx_aa(int k, const asb_lab_last_t *s);
+static int asb_lab_pairable(int k, const asb_lab_last_t *a, const asb_lab_last_t *b);
 
 static const int g_lab_mem_on_arm[3]  = { 0, 75, 55 };
 static const int g_lab_mem_off_arm[3] = { 0, 50, -1 };
@@ -380,6 +540,7 @@ static void asb_lab_trial_reset(asb_lab_knob_t *kn) {
     kn->alt = 1;
     kn->champ_sum = 0.0f; kn->champ_n = 0;
     kn->chal_sum = 0.0f; kn->chal_n = 0;
+    if (kn >= g_lab.k && kn < g_lab.k + LAB_N) asb_labx_trial_reset((int)(kn - g_lab.k));
 }
 
 static void asb_lab_converge(asb_lab_knob_t *kn, long wall) {
@@ -402,8 +563,20 @@ static void asb_lab_reopen(asb_lab_knob_t *kn) {
 }
 
 /* At the start of every block: begin a trial if there is something left to try. */
+static void asb_lab_lose(int k, int code, long wall);
+static void asb_lab_watch_end(int k, long wall);
 static void asb_lab_setup(int k, int explore, long wall) {
     asb_lab_knob_t *kn = &g_lab.k[k];
+    asb_labx_knob_t *x = &g_labx.k[k];
+    /* A canary that could not make its pairs in a week is over: the new champion stays. A
+     * confirmation nobody gave is not a win: the trial ends, the champion stays. */
+    if (x->watch == 1 && kn->challenger != kn->champion && (wall - (long)x->watch_ts >= ASB_LAB_CANARY_S || wall < (long)x->watch_ts))
+        asb_lab_watch_end(k, wall);
+    if (x->await && kn->challenger != kn->champion) {
+        long age = wall - (long)x->await_ts;
+        if (age >= (x->await == 1 ? ASB_LAB_AWAIT_ENGINE_S : ASB_LAB_AWAIT_USER_S) || age < 0) asb_lab_lose(k, LAB_V_UNCONFIRMED, wall);
+        else if (wall - (long)x->ask_ts >= ASB_LAB_AWAIT_ASK_S) { x->ask_ts = (uint32_t)wall; g_lab_gate_ask = 1; }
+    }
     if (kn->converged) {
         if (wall - (long)kn->conv_ts < ASB_LAB_RECHECK_S) return;
         asb_lab_reopen(kn);
@@ -411,6 +584,11 @@ static void asb_lab_setup(int k, int explore, long wall) {
     }
     if (!explore) { kn->challenger = kn->champion; return; }
     if (kn->challenger != kn->champion) return;
+    x->stage = 0; x->watch = 0; x->await = 0;
+    /* E3: a knob whose own noise would take more than ASB_LAB_NEED_MAX pairs to show 3 % is not
+     * tried - until now it ran 12-16 pairs, lost as "no clear saving" and came back for more.
+     * The champion keeps being measured against itself, so the number can still come down. */
+    if (asb_labx_unmeasurable(k)) return;
     int nx = asb_lab_next(kn, k);
     if (nx < 0) { asb_lab_converge(kn, wall); return; }
     kn->challenger = (uint8_t)nx;
@@ -438,10 +616,12 @@ static void asb_lab_lose(int k, int code, long wall) {
     kn->tried = (uint8_t)(kn->tried | (1u << kn->challenger));
     kn->fails++;
     kn->challenger = kn->champion;
+    g_labx.k[k].stage = 0; g_labx.k[k].watch = 0; g_labx.k[k].await = 0; g_labx_dirty = 1;
     if (asb_lab_next(kn, k) < 0) asb_lab_converge(kn, wall);
     asb_lab_drop_blocks(k);
     g_lab_dirty = 1;
     g_lab_saved_ts = 0;
+    g_lab_record_ask = 1;
 }
 
 static void asb_lab_win(int k, long wall) {
@@ -459,45 +639,156 @@ static void asb_lab_win(int k, long wall) {
     kn->champion = kn->challenger;
     kn->tried = (uint8_t)(kn->tried | (1u << kn->champion));
     kn->ewma_mw = kn->chal_n ? kn->chal_sum / (float)kn->chal_n : 0.0f;
-    kn->champ_sum = kn->chal_sum; kn->champ_n = kn->chal_n;
-    kn->chal_sum = 0.0f; kn->chal_n = 0;
-    if (asb_lab_next(kn, k) < 0) asb_lab_converge(kn, wall);
+    /* E12, the canary: the new champion is not left alone yet. The setting it replaced stays
+     * its neighbour for ASB_LAB_CANARY_PAIRS pairs or a week, and comes back by itself if those
+     * pairs say it was cheaper, less janky, cooler or easier on the cores after all. */
+    kn->challenger = (uint8_t)old;
+    asb_lab_trial_reset(kn);
+    asb_labx_knob_t *x = &g_labx.k[k];
+    x->stage = 0; x->await = 0; x->watch = 1; x->watch_ts = (uint32_t)wall; x->aa_last.ts = 0;
+    g_labx_dirty = 1;
     asb_lab_drop_blocks(k);
     g_lab_dirty = 1;
     g_lab_saved_ts = 0;
+    g_lab_record_ask = 1;
 }
 
+/* A canary or a re-check ends with the champion kept. */
+static void asb_lab_watch_end(int k, long wall) {
+    asb_lab_knob_t *kn = &g_lab.k[k];
+    asb_labx_knob_t *x = &g_labx.k[k];
+    kn->last_verdict = (uint8_t)(x->watch == 2 ? LAB_V_QUICK_OK : LAB_V_CANARY_OK);
+    snprintf(g_lab_event_msg, sizeof(g_lab_event_msg), "lab: %s - %s %s after %u pair(s) beside the other setting",
+             g_lab_names[k], asb_lab_arm_name(k, kn->champion), g_lab_verdict_text[kn->last_verdict], kn->pairs);
+    g_lab_event = 1;
+    kn->tried = (uint8_t)(kn->tried | (1u << kn->challenger));
+    kn->challenger = kn->champion;
+    x->watch = 0; g_labx_dirty = 1;
+    if (asb_lab_next(kn, k) < 0) asb_lab_converge(kn, wall);
+    asb_lab_drop_blocks(k);
+    g_lab_dirty = 1; g_lab_saved_ts = 0; g_lab_record_ask = 1;
+}
+/* ... or with the setting it replaced back in force. */
+static void asb_lab_watch_back(int k, long wall) {
+    asb_lab_knob_t *kn = &g_lab.k[k];
+    asb_labx_knob_t *x = &g_labx.k[k];
+    int bad = kn->champion, quick = (x->watch == 2);
+    char a[24];
+    snprintf(a, sizeof(a), "%s", asb_lab_arm_name(k, bad));
+    kn->champion = kn->challenger;
+    kn->last_verdict = (uint8_t)(quick ? LAB_V_QUICK_BACK : LAB_V_CANARY_BACK);
+    snprintf(g_lab_event_msg, sizeof(g_lab_event_msg), "lab: %s - %s taken back, %s (%.1f %% over %u pair(s)); %s is in force again",
+             g_lab_names[k], a, g_lab_verdict_text[kn->last_verdict], -kn->pr_mean * 100.0, kn->pairs,
+             asb_lab_arm_name(k, kn->champion));
+    g_lab_event = 1;
+    if (quick) g_lab_quick_back++; else g_lab_canary_back++;
+    kn->challenger = kn->champion;
+    x->watch = 0; x->aa_last.ts = 0; g_labx_dirty = 1;
+    kn->ewma_mw = kn->chal_n ? kn->chal_sum / (float)kn->chal_n : 0.0f;
+    if (quick) { asb_lab_reopen(kn); kn->reopen++; g_lab.reopen_total++; }
+    else {
+        kn->tried = (uint8_t)(kn->tried | (1u << bad) | (1u << kn->champion));
+        if (asb_lab_next(kn, k) < 0) asb_lab_converge(kn, wall);
+    }
+    asb_lab_drop_blocks(k);
+    g_lab_dirty = 1; g_lab_saved_ts = 0; g_lab_record_ask = 1;
+}
+
+static unsigned asb_lab_nmax(int k) {
+    unsigned nmax = (k == LAB_MEM_OFF) ? 12u : (k == LAB_LIFT ? 14u : 16u);
+    unsigned need = asb_labx_need(k);
+    /* E3: a trial runs as long as this phone's own noise says a 3 % saving takes to show, up to
+     * ASB_LAB_NEED_MAX pairs - it used to stop at 12-16 whatever the noise, so on a noisy phone
+     * every trial ended "no clear saving". */
+    if (need > nmax) nmax = need > ASB_LAB_NEED_MAX ? ASB_LAB_NEED_MAX : need;
+    return nmax;
+}
 static void asb_lab_verdict(int k, long wall) {
     asb_lab_knob_t *kn = &g_lab.k[k];
-    unsigned n = kn->pairs;
+    asb_labx_knob_t *x = &g_labx.k[k];
+    unsigned n = kn->pairs, jn = kn->jank_pairs;
     double mean = kn->pr_mean;
     int off = (k == LAB_MEM_OFF);
-    unsigned nmin = off ? 5u : 6u, nmax = off ? 12u : 16u;
-    if (k == LAB_LIFT) { nmin = 5u; nmax = 14u; }
-    if (n >= 3 && mean >= ASB_LAB_DEARER) { asb_lab_lose(k, LAB_V_DEARER, wall); return; }
+    unsigned nmin = (off || k == LAB_LIFT) ? 5u : 6u, nmax = asb_lab_nmax(k);
+    double t2 = asb_lab_t2(mean, kn->pr_m2, n, 1, 0.0);
+    double pm = n ? kn->pr_press / (double)n : 0.0, hm = n ? kn->pr_heat / (double)n : 0.0;
+    double jm = jn ? kn->pr_jank / (double)jn : 0.0;
+    double pt2 = asb_lab_t2(pm, x->sq_press, n, 0, kn->pr_press), ht2 = asb_lab_t2(hm, x->sq_heat, n, 0, kn->pr_heat);
+    double jt2 = asb_lab_t2(jm, x->sq_jank, jn, 0, kn->pr_jank);
+    int heat_counts = !off && k != LAB_LIFT;
+    if (x->watch) {
+        /* The canary and the re-check after a ROM/kernel change: here the "challenger" is the
+         * setting the champion replaced. It comes back when it is cheaper by the same test a win
+         * takes (3 %, t 2.5), or better on a guard beyond the noise. */
+        unsigned lim = x->watch == 2 ? ASB_LAB_QUICK_PAIRS : ASB_LAB_CANARY_PAIRS;
+        if (n >= 3 && ((mean <= -ASB_LAB_GAIN_MIN && t2 >= ASB_LAB_T2) ||
+                       (pm <= -ASB_LAB_PRESS_SLACK && pt2 >= ASB_LAB_T2) ||
+                       (jn >= 2 && jm <= -ASB_LAB_JANK_SLACK && jt2 >= ASB_LAB_T2) ||
+                       (heat_counts && hm <= -ASB_LAB_HEAT_SLACK && ht2 >= ASB_LAB_T2))) { asb_lab_watch_back(k, wall); return; }
+        if (n >= lim) asb_lab_watch_end(k, wall);
+        return;
+    }
+    /* E8: harm stops a trial only when it is beyond the noise (t 2.0). On the mean alone a
+     * challenger that was no worse was dropped as "plainly dearer" in 13 % of trials at 20 %
+     * pair noise and 35 % at 35 % (simulated on the old rule). */
+    double h2 = asb_lab_tcrit2(n);
+    if (h2 < ASB_LAB_HARM_T2) h2 = ASB_LAB_HARM_T2;
+    if (n >= 3 && mean >= ASB_LAB_DEARER && t2 >= h2) { asb_lab_lose(k, LAB_V_DEARER, wall); return; }
     /* A challenger that is plainly worse to use is not run to the full count: these stops
      * cost at most two or three blocks of it, the guards below would cost up to nmax. */
-    if (kn->jank_pairs >= 2 && kn->pr_jank / (double)kn->jank_pairs >= ASB_LAB_JANK_STOP) {
+    if (jn >= 2 && jm >= ASB_LAB_JANK_STOP && jt2 >= h2) {
         g_lab_early_stops++; asb_lab_lose(k, LAB_V_JANK, wall); return;
     }
-    if (n >= 3 && kn->pr_press / (double)n >= ASB_LAB_PRESS_STOP) {
+    if (n >= 3 && pm >= ASB_LAB_PRESS_STOP && pt2 >= h2) {
         g_lab_early_stops++; asb_lab_lose(k, LAB_V_CEILING, wall); return;
     }
-    if (n >= 3 && !off && k != LAB_LIFT && kn->pr_heat / (double)n >= ASB_LAB_HEAT_STOP) {
+    if (n >= 3 && heat_counts && hm >= ASB_LAB_HEAT_STOP && ht2 >= h2) {
         g_lab_early_stops++; asb_lab_lose(k, LAB_V_HEAT, wall); return;
     }
     if (n < nmin) return;
-    double var = (n > 1) ? kn->pr_m2 / (double)(n - 1) : 0.0;
-    double t2 = (var > 0.0) ? mean * mean * (double)n / var : (mean != 0.0 ? 1e9 : 0.0);
-    int press_ok = (kn->pr_press / (double)n) <= ASB_LAB_PRESS_SLACK;
-    int jank_ok  = kn->jank_pairs == 0 || (kn->pr_jank / (double)kn->jank_pairs) <= ASB_LAB_JANK_SLACK;
-    int heat_ok  = off || k == LAB_LIFT || (kn->pr_heat / (double)n) <= ASB_LAB_HEAT_SLACK;
-    if (mean <= -ASB_LAB_GAIN_MIN && t2 >= ASB_LAB_T2) {
-        if (press_ok && jank_ok && heat_ok) asb_lab_win(k, wall);
-        else asb_lab_lose(k, !press_ok ? LAB_V_CEILING : (!jank_ok ? LAB_V_JANK : LAB_V_HEAT), wall);
+    /* The guards refuse a win when the challenger is worse than the slack allows and that is
+     * more than noise; a noisy reading of warming or jank no longer turns a saving down. */
+    int press_bad = pm > ASB_LAB_PRESS_SLACK && pt2 >= ASB_LAB_T2;
+    int jank_bad  = jn > 0 && jm > ASB_LAB_JANK_SLACK && (jn < 2 || jt2 >= ASB_LAB_T2);
+    int heat_bad  = heat_counts && hm > ASB_LAB_HEAT_SLACK && ht2 >= ASB_LAB_T2;
+    if (mean <= -ASB_LAB_GAIN_MIN && t2 >= asb_lab_tcrit2(n) &&
+        x->nd == n && asb_labx_median(x, NULL) <= -ASB_LAB_GAIN_MIN) {
+        if (press_bad || jank_bad || heat_bad) {
+            asb_lab_lose(k, press_bad ? LAB_V_CEILING : (jank_bad ? LAB_V_JANK : LAB_V_HEAT), wall);
+            return;
+        }
+        if (!x->stage) {
+            /* E10: a first win is a candidate. The same challenger is measured again on fresh
+             * pairs by the same rule; only a win that repeats changes the setting. */
+            x->stage = 1; x->s1_n = (uint16_t)(n > 65535u ? 65535u : n); x->s1_mean = (float)mean;
+            kn->last_verdict = LAB_V_HOLDOUT;
+            g_lab_holdouts++;
+            snprintf(g_lab_event_msg, sizeof(g_lab_event_msg), "lab: %s - %s %.1f %% cheaper over %u pair(s), checking it a second time on fresh pairs",
+                     g_lab_names[k], asb_lab_arm_name(k, kn->challenger), -mean * 100.0, n);
+            g_lab_event = 1;
+            asb_lab_trial_reset(kn);
+            g_lab_dirty = 1; g_lab_saved_ts = 0; g_lab_record_ask = 1;
+            return;
+        }
+        /* The repeat held. With "confirm every change" the user says yes on the Evolution page;
+         * with the autopilot the Evolution check answers; otherwise the lab applies it itself,
+         * as it always did - under the canary. */
+        int mode = access(ASB_LAB_EVO_CONFIRM, F_OK) == 0 ? 2 : (access(ASB_LAB_EVO_AUTO, F_OK) == 0 ? 1 : 0);
+        if (!mode) { asb_lab_win(k, wall); return; }
+        if (!x->await) {
+            x->await = (uint8_t)mode; x->await_ts = x->ask_ts = (uint32_t)wall;
+            kn->last_verdict = LAB_V_AWAIT;
+            snprintf(g_lab_event_msg, sizeof(g_lab_event_msg), "lab: %s - %s held in the second check (%.1f %% over %u pair(s)), waiting for %s",
+                     g_lab_names[k], asb_lab_arm_name(k, kn->challenger), -mean * 100.0, n,
+                     mode == 2 ? "your confirmation" : "the Evolution check");
+            g_lab_event = 1;
+            g_lab_gate_ask = 1;
+            asb_lab_drop_blocks(k);
+            g_labx_dirty = 1; g_lab_dirty = 1; g_lab_saved_ts = 0;
+        }
         return;
     }
-    if (n >= nmax) asb_lab_lose(k, LAB_V_NO_GAIN, wall);
+    if (n >= nmax) asb_lab_lose(k, x->stage ? LAB_V_HOLDOUT_FAIL : LAB_V_NO_GAIN, wall);
 }
 
 /* The champion keeps being measured after a verdict: a cost that climbs away from it tests
@@ -507,23 +798,53 @@ static void asb_lab_dynamics(int k, float mw) {
     if (mw <= 0.0f) return;
     kn->ewma_mw = (kn->ewma_mw > 0.0f) ? 0.7f * kn->ewma_mw + 0.3f * mw : mw;
     if (!kn->converged) { kn->champ_sum += mw; kn->champ_n++; return; }
-    if (kn->ref_mw <= 0.0f) { kn->ref_mw = kn->ewma_mw; return; }
-    if (mw > kn->ref_mw * (1.0f + ASB_LAB_DRIFT)) {
-        if (++kn->drift_n >= ASB_LAB_DRIFT_N) {
-            snprintf(g_lab_event_msg, sizeof(g_lab_event_msg),
-                     "lab: %s - the best setting costs %.0f %% more than when it won, testing again",
-                     g_lab_names[k], (double)((kn->ewma_mw / kn->ref_mw - 1.0f) * 100.0f));
-            g_lab_event = 1;
-            kn->reopen++;
-            g_lab.reopen_total++;
-            asb_lab_reopen(kn);
-            kn->last_verdict = LAB_V_RETEST_COST;
-            g_lab_saved_ts = 0;
-        }
+    if (kn->ref_mw <= 0.0f) { kn->ref_mw = kn->ewma_mw; kn->drift_n = 0; return; }
+    float dev = mw / kn->ref_mw - 1.0f;
+    if (dev > 0.5f) dev = 0.5f;
+    if (dev < -0.5f) dev = -0.5f;
+    /* The reference is a running median: one step toward this block's side, up or down. */
+    kn->ref_mw *= (mw > kn->ref_mw) ? (1.0f + ASB_LAB_REF_STEP) : (1.0f - ASB_LAB_REF_STEP);
+    /* The excess over the slack, accumulated (kept in hundredths in drift_n). */
+    float cus = (float)kn->drift_n / 100.0f + dev - ASB_LAB_DRIFT;
+    if (cus < 0.0f) cus = 0.0f;
+    if (cus >= ASB_LAB_DRIFT_SUM) {
+        snprintf(g_lab_event_msg, sizeof(g_lab_event_msg),
+                 "lab: %s - the best setting costs %.0f %% more than usual for it, testing again",
+                 g_lab_names[k], (double)((kn->ewma_mw / kn->ref_mw - 1.0f) * 100.0f));
+        g_lab_event = 1;
+        kn->reopen++;
+        g_lab.reopen_total++;
+        asb_lab_reopen(kn);
+        kn->last_verdict = LAB_V_RETEST_COST;
+        g_lab_saved_ts = 0;
+        g_lab_record_ask = 1;
     } else {
-        kn->drift_n = 0;
-        if (kn->ewma_mw < kn->ref_mw * 0.85f) kn->ref_mw = kn->ewma_mw;
+        kn->drift_n = (uint16_t)(cus * 100.0f);
     }
+    g_lab_dirty = 1;
+}
+
+/* E2, the permanent A/A: every two champion blocks next to each other are a pair of the
+ * champion against itself - the method's own noise on this phone, for free and all the time.
+ * Each block is in one pair only. Old pairs fade (the sums are halved past ASB_LAB_AA_KEEP), so
+ * the number follows the phone. */
+static void asb_labx_aa(int k, const asb_lab_last_t *s) {
+    asb_labx_knob_t *x = &g_labx.k[k];
+    if (s->mw <= 0.0f) return;
+    if (x->aa_last.ts && x->aa_last.mw > 0.0f && asb_lab_pairable(k, s, &x->aa_last)) {
+        double d = ((double)s->mw - (double)x->aa_last.mw) / (double)x->aa_last.mw;
+        if (d > ASB_LAB_WINSOR) d = ASB_LAB_WINSOR;
+        if (d < -ASB_LAB_WINSOR) d = -ASB_LAB_WINSOR;
+        x->aa_n++;
+        double delta = d - x->aa_mean;
+        x->aa_mean += delta / (double)x->aa_n;
+        x->aa_m2 += delta * (d - x->aa_mean);
+        if (x->aa_n > ASB_LAB_AA_KEEP) { x->aa_m2 *= (double)(x->aa_n / 2 - 1) / (double)(x->aa_n - 1); x->aa_n /= 2; }
+        x->aa_last.ts = 0;
+    } else {
+        x->aa_last = *s;
+    }
+    g_labx_dirty = 1;
 }
 
 static int asb_lab_pairable(int k, const asb_lab_last_t *a, const asb_lab_last_t *b) {
@@ -557,9 +878,10 @@ static void asb_lab_sample(int k, int slot, int arm, const asb_lab_last_t *s, lo
     kn->last_ts = (uint32_t)wall;
     g_lab_blocks_kept++;
     g_lab_dirty = 1;
-    if (slot == 0) asb_lab_dynamics(k, s->mw);
+    if (slot == 0) { asb_lab_dynamics(k, s->mw); asb_labx_aa(k, s); }
     else if (s->mw > 0.0f) { kn->chal_sum += s->mw; kn->chal_n++; }
     if (kn->challenger == kn->champion) return;
+    if (g_labx.k[k].await) return;      /* waiting for a confirmation: the champion is measured, no pair is made */
     kn->last[slot] = *s;
     kn->alt = (uint8_t)(1 - slot);
     asb_lab_last_t *o = &kn->last[1 - slot];
@@ -572,13 +894,23 @@ static void asb_lab_sample(int k, int slot, int arm, const asb_lab_last_t *s, lo
     const asb_lab_last_t *b = slot ? s : o;
     if (a->mw <= 0.0f) return;
     double d = ((double)b->mw - (double)a->mw) / (double)a->mw;
+    if (d > ASB_LAB_WINSOR) d = ASB_LAB_WINSOR;
+    if (d < -ASB_LAB_WINSOR) d = -ASB_LAB_WINSOR;
+    asb_labx_knob_t *x = &g_labx.k[k];
+    if (x->nd != kn->pairs) x->nd = ASB_LABX_D + 1;      /* this trial began before the second store: no median for it */
+    else if (x->nd < ASB_LABX_D) x->d[x->nd++] = (float)d;
     kn->pairs++;
     double delta = d - kn->pr_mean;
     kn->pr_mean += delta / (double)kn->pairs;
     kn->pr_m2 += delta * (d - kn->pr_mean);
-    kn->pr_press += (double)(b->press - a->press);
-    kn->pr_heat += (double)(b->heat - a->heat);
-    if (a->jank >= 0.0f && b->jank >= 0.0f) { kn->pr_jank += (double)(b->jank - a->jank); kn->jank_pairs++; }
+    double dp = (double)(b->press - a->press), dh = (double)(b->heat - a->heat);
+    kn->pr_press += dp; x->sq_press += dp * dp;
+    kn->pr_heat += dh; x->sq_heat += dh * dh;
+    if (a->jank >= 0.0f && b->jank >= 0.0f) {
+        double dj = (double)(b->jank - a->jank);
+        kn->pr_jank += dj; x->sq_jank += dj * dj; kn->jank_pairs++;
+    }
+    g_labx_dirty = 1;
     kn->last[0].ts = kn->last[1].ts = 0;
     asb_lab_verdict(k, wall);
 }
@@ -617,6 +949,10 @@ static void asb_lab_frames_poll(long wall) {
     }
 }
 
+/* ASB_MEASURE_BEGIN - how a block is measured. Evolution plan E13: a change between this mark and
+ * ASB_MEASURE_END (or in asb_energy.h) is a new version of the measurement: raise measure_gen in
+ * runtime/asb_measure.gen (tests/asb_smart.sh checks the hash), and pairs from before it are not
+ * compared with pairs after it. Any other change to the module keeps the pairs. */
 /* ---- blocks ---------------------------------------------------------------------------- */
 static void asb_lab_blk_begin(asb_lab_blk_t *b, int k, const asb_lab_in_t *in, const char *pkg) {
     asb_lab_setup(k, in->explore, in->wall);
@@ -672,19 +1008,79 @@ static void asb_lab_blk_track(asb_lab_blk_t *b, const asb_lab_in_t *in) {
 /* A screen-off bus block's cost from the charge counter, or why it cannot be used. One rule for
  * the lab's own blocks and for an Evolution window. */
 enum { OFFM_OK = 0, OFFM_CC, OFFM_BUSY, OFFM_TRAFFIC };
+static double g_lab_off_bf = 0.0, g_lab_off_kib = 0.0, g_lab_off_raw = 0.0;
+static int asb_labx_bg_ready(void) { return g_labx.bg.n >= ASB_LAB_BG_MIN; }
+/* The background model's slopes (mW per awake share, mW per KiB/s), never negative, and the
+ * champion blocks' usual awake share and traffic. */
+static void asb_labx_bg_coef(double *b1, double *b2, double *mx, double *mz) {
+    const asb_labx_bg_t *g = &g_labx.bg;
+    double n = g->n;
+    *b1 = *b2 = 0.0; *mx = *mz = 0.0;
+    if (n < 2.0) return;
+    *mx = g->sx / n; *mz = g->sz / n;
+    double sxx = g->sxx - g->sx * g->sx / n, szz = g->szz - g->sz * g->sz / n, sxz = g->sxz - g->sx * g->sz / n;
+    double sxy = g->sxy - g->sx * g->sy / n, szy = g->szy - g->sz * g->sy / n;
+    double det = sxx * szz - sxz * sxz;
+    if (sxx > 1e-9 && szz > 1e-9 && det > 1e-12 * sxx * szz) {
+        *b1 = (szz * sxy - sxz * szy) / det;
+        *b2 = (sxx * szy - sxz * sxy) / det;
+    }
+    if (*b1 < 0.0 || *b2 < 0.0 || det <= 1e-12 * sxx * szz) {
+        *b1 = sxx > 1e-9 ? sxy / sxx : 0.0;
+        *b2 = szz > 1e-9 ? szy / szz : 0.0;
+        if (*b1 < 0.0) *b1 = 0.0;
+        if (*b2 < 0.0) *b2 = 0.0;
+        if (*b1 > 0.0 && *b2 > 0.0) {
+            /* both alone: keep the one that explains more */
+            if (sxy * sxy / sxx >= szy * szy / szz) *b2 = 0.0; else *b1 = 0.0;
+        }
+    }
+}
+static void asb_labx_bg_learn(double x, double z, double y) {
+    asb_labx_bg_t *g = &g_labx.bg;
+    if (y <= 1.0 || x < 0.0 || z < 0.0) return;
+    if (g->n >= ASB_LAB_BG_KEEP) {
+        g->n *= 0.5; g->sx *= 0.5; g->sz *= 0.5; g->sy *= 0.5; g->sxx *= 0.5; g->szz *= 0.5;
+        g->sxz *= 0.5; g->sxy *= 0.5; g->szy *= 0.5;
+    }
+    g->n += 1.0; g->sx += x; g->sz += z; g->sy += y; g->sxx += x * x; g->szz += z * z;
+    g->sxz += x * z; g->sxy += x * y; g->szy += z * y;
+    g_labx_dirty = 1;
+}
 static int asb_lab_off_measure(const asb_lab_blk_t *b, long dur, asb_lab_last_t *s, long *cc1_out) {
     long cc1 = g_lab_read_cc ? g_lab_read_cc() : -1;
     if (cc1_out) *cc1_out = cc1;
     if (b->cc0 <= 0 || cc1 <= 0 || cc1 >= b->cc0 || b->v_n == 0) return OFFM_CC;
-    if (b->ticks >= 4 && b->ticks_busy * 4 > b->ticks) return OFFM_BUSY;
+    double bf = b->ticks > 0 ? (double)b->ticks_busy / (double)b->ticks : 0.0, kib = -1.0;
     if (b->net0 >= 0 && g_lab_read_net) {
         long long n1 = g_lab_read_net();
-        if (n1 >= b->net0 && (n1 - b->net0) / 1024 / dur >= ASB_LAB_NET_KIBPS_MAX) return OFFM_TRAFFIC;
-        if (n1 >= b->net0) s->traffic = (float)((double)(n1 - b->net0) / 1024.0 / (double)dur);
+        if (n1 >= b->net0 && dur > 0) kib = (double)(n1 - b->net0) / 1024.0 / (double)dur;
     }
+    int ready = asb_labx_bg_ready(), over = 0;
+    if (b->ticks >= 4 && b->ticks_busy * 4 > b->ticks) {
+        if (!ready || bf > ASB_LAB_BG_BUSY_MAX) return OFFM_BUSY;
+        over = 1;
+    }
+    if (kib >= (double)ASB_LAB_NET_KIBPS_MAX) {
+        if (!ready || kib >= (double)ASB_LAB_BG_KIBPS_MAX) return OFFM_TRAFFIC;
+        over = 1;
+    }
+    if (kib >= 0.0) s->traffic = (float)kib;
     double ma = ((double)(b->cc0 - cc1) / 1000.0) / ((double)dur / 3600.0);
     double v = ((double)b->v_sum / (double)b->v_n) / 1e6;
-    s->mw = (float)(ma * v);
+    double mw = ma * v;
+    g_lab_off_bf = bf; g_lab_off_kib = kib < 0.0 ? 0.0 : kib; g_lab_off_raw = mw;
+    if (ready) {
+        /* E1: the block's cost as if its background had been the usual one - what the phone
+         * did on its own is taken out, what the setting did stays. */
+        double b1, b2, mx, mz;
+        asb_labx_bg_coef(&b1, &b2, &mx, &mz);
+        double adj = mw - b1 * (bf - mx) - b2 * (g_lab_off_kib - mz);
+        if (adj > 1.0 && adj > 0.3 * mw) mw = adj;
+        else if (over) return bf > ASB_LAB_BG_BUSY_MAX * 0.5 ? OFFM_BUSY : OFFM_TRAFFIC;
+        if (over) g_lab_bg_adjusted++;
+    }
+    s->mw = (float)mw;
     return OFFM_OK;
 }
 
@@ -696,7 +1092,8 @@ static void asb_lab_blk_end(asb_lab_blk_t *b, const asb_lab_in_t *in) {
     if (b->evo) { asb_lab_evo_end(b, in, dur, 0); return; }
     long min_s = (k == LAB_MEM_OFF) ? ASB_LAB_OFF_MIN_S :
                  (asb_lab_is_app(k) ? ASB_LAB_APP_MIN_S : (k == LAB_RADIO ? ASB_LAB_RADIO_MIN_S : ASB_LAB_ON_MIN_S));
-    if (dur < min_s) { asb_lab_short(k); return; }
+    if (k == LAB_MEM_OFF) g_lab_off_why[OFFW_BEGUN]++;
+    if (dur < min_s) { asb_lab_short(k); if (k == LAB_MEM_OFF) g_lab_off_why[OFFW_SHORT]++; return; }
     asb_lab_last_t s;
     memset(&s, 0, sizeof(s));
     s.ts = (uint32_t)in->wall;
@@ -705,10 +1102,22 @@ static void asb_lab_blk_end(asb_lab_blk_t *b, const asb_lab_in_t *in) {
     s.band = (int8_t)b->band;
     s.jank = -1.0f;
     s.traffic = -1.0f;
-    if (b->tmax_dc - b->tmin_dc > ASB_LAB_CLIMATE_DC) { g_lab_blocks_rejected++; return; }
+    if (b->tmax_dc - b->tmin_dc > ASB_LAB_CLIMATE_DC) {
+        g_lab_blocks_rejected++;
+        if (k == LAB_MEM_OFF) g_lab_off_why[OFFW_CLIMATE]++;
+        return;
+    }
     if (k == LAB_MEM_OFF) {
         int r = asb_lab_off_measure(b, dur, &s, NULL);
-        if (r != OFFM_OK) { g_lab_blocks_rejected++; if (r == OFFM_TRAFFIC) g_lab_blocks_radio++; return; }
+        if (r != OFFM_OK) {
+            g_lab_blocks_rejected++;
+            if (r == OFFM_TRAFFIC) g_lab_blocks_radio++;
+            g_lab_off_why[r == OFFM_CC ? OFFW_CC : (r == OFFM_BUSY ? OFFW_BUSY : OFFW_TRAFFIC)]++;
+            return;
+        }
+        if (s.mw <= 1.0f || s.mw > 30000.0f) { g_lab_blocks_rejected++; g_lab_off_why[OFFW_RANGE]++; return; }
+        g_lab_off_why[OFFW_KEPT]++;
+        if (b->slot == 0 && b->arm == g_lab.k[k].champion) asb_labx_bg_learn(g_lab_off_bf, g_lab_off_kib, g_lab_off_raw);
     } else {
         if (b->s < 0.7 * (double)dur || b->s <= 0.0) { g_lab_blocks_rejected++; return; }
         s.mw = (float)(b->j / b->s * 1000.0);
@@ -782,6 +1191,8 @@ static void asb_lab_lift_close(const asb_lab_in_t *in) {
     }
     asb_lab_sample(LAB_LIFT, b->slot, b->arm, &s, in->wall);
 }
+
+/* ASB_MEASURE_END */
 
 /* ---- the three apps --------------------------------------------------------------------- */
 typedef struct { uint64_t hash; const char *pkg; float j; } asb_lab_app_cand_t;
@@ -1168,6 +1579,9 @@ static void asb_lab_evo_check(const asb_lab_in_t *in) {
     long issued = 0, until = 0;
     int got = sscanf(line, "evo1|exp=%19[0-9a-f]|knob=%15[a-z_]|kind=%7[a-z]|plan=%25[ABab-]|arm=%d|champ=%d|issued=%ld|until=%ld%n",
                      exp, knob, kind, plan, &arm, &champ, &issued, &until, &used);
+    /* Evolution plan E14: a run the Executor resumes after a reboot names its next window. */
+    int idx0 = 0, used2 = 0;
+    if (got == 8 && line[used] == '|' && sscanf(line + used, "|idx0=%d%n", &idx0, &used2) == 1 && used2 > 0) used += used2;
     if (got != 8 || line[used] != 0 || strlen(exp) < 8) {
         if (g_lab_evo.active) asb_lab_evo_release(in, "malformed_pin");
         asb_lab_evo_refuse(exp[0] ? exp : "-", "malformed_pin", in->wall);
@@ -1233,6 +1647,7 @@ static void asb_lab_evo_check(const asb_lab_in_t *in) {
     snprintf(g_lab_evo.plan, sizeof(g_lab_evo.plan), "%.24s", plan);
     g_lab_evo.arm = arm; g_lab_evo.champ = champ; g_lab_evo.n = (int)pl;
     g_lab_evo.issued = issued; g_lab_evo.until = until;
+    if (idx0 > 0 && idx0 < (int)pl) g_lab_evo.idx = idx0;
     g_lab_evo.active = 1;
     /* A lab block of this knob under way was set up for the lab's own trial: it ends. */
     if (g_lab_off.active && !g_lab_off.evo) { g_lab_off.active = 0; asb_lab_short(LAB_MEM_OFF); }
@@ -1302,20 +1717,37 @@ static void asb_lab_build_check(void) {
     if (!g_lab.build) { g_lab.build = g_lab_build_id; g_lab_dirty = 1; return; }
     if (g_lab.build == g_lab_build_id) return;
     if (g_lab_build_prev && g_lab.build == g_lab_build_prev) { g_lab.build = g_lab_build_id; g_lab_dirty = 1; return; }
+    /* E16: a decided knob is no longer tested from scratch. One whose best is the default stays
+     * decided (there is nothing older to go back to); one whose best is another setting gets
+     * ASB_LAB_QUICK_PAIRS pairs against the default and goes back to it only when those pairs
+     * say plainly that the default is now cheaper. The noise it was measured against belongs to
+     * the old build too, so the champion-against-itself pairs start again. */
     for (int k = 0; k < LAB_N; k++) {
         asb_lab_knob_t *kn = &g_lab.k[k];
+        asb_labx_knob_t *x = &g_labx.k[k];
+        x->aa_n = 0; x->aa_mean = x->aa_m2 = 0.0; x->aa_last.ts = 0;
         if (asb_lab_is_app(k) && !kn->key) continue;
-        if (kn->converged) { asb_lab_reopen(kn); kn->reopen++; g_lab.reopen_total++; g_lab_build_retests++; }
-        else if (kn->challenger != kn->champion) asb_lab_trial_reset(kn);
-        else continue;
-        kn->last_verdict = LAB_V_RETEST_BUILD;
+        if (kn->converged && kn->champion == 0) { kn->ref_mw = 0.0f; kn->drift_n = 0; continue; }
+        if (kn->converged || x->watch) {
+            kn->converged = 0; kn->challenger = 0; kn->fails = 0;
+            asb_lab_trial_reset(kn);
+            x->stage = 0; x->await = 0; x->watch = 2; x->watch_ts = 0;
+            kn->last_verdict = LAB_V_QUICK; g_lab_build_retests++;
+        } else if (kn->challenger != kn->champion) {
+            asb_lab_trial_reset(kn);
+            x->stage = 0; x->await = 0;
+            kn->last_verdict = LAB_V_RETEST_BUILD;
+        } else continue;
         kn->ref_mw = 0.0f; kn->ewma_mw = 0.0f; kn->drift_n = 0;
     }
+    memset(&g_labx.bg, 0, sizeof(g_labx.bg));
+    g_labx.build = g_lab_build_id; g_labx_dirty = 1;
     g_lab.build = g_lab_build_id;
     g_lab_dirty = 1;
 }
 static int asb_lab_load(void) {
     asb_lab_init();
+    asb_labx_init(0);
     g_lab_loaded = 1;
     FILE *f = fopen(ASB_LAB_FILE, "rb");
     if (!f) return 1;
@@ -1340,6 +1772,25 @@ static int asb_lab_load(void) {
         g_lab_dirty = 1;
     }
     g_lab = tmp;
+    /* The second store: kept only when it is the same layout and the same build as the first;
+     * a trial that ran on without it (the pair count differs) keeps no median, its pairs stand. */
+    asb_labx_init(g_lab.build);
+    FILE *xf = fopen(ASB_LAB_X_FILE, "rb");
+    if (xf) {
+        static asb_labx_t xt;
+        size_t xn = fread(&xt, 1, sizeof(xt), xf);
+        fclose(xf);
+        if (xn == sizeof(xt) && xt.magic == ASB_LABX_MAGIC && xt.version == ASB_LABX_VERSION &&
+            xt.size == sizeof(xt) && xt.build == g_lab.build) {
+            for (int k = 0; k < LAB_N; k++) {
+                asb_labx_knob_t *x = &xt.k[k];
+                const asb_lab_knob_t *kn = &g_lab.k[k];
+                if (x->nd != kn->pairs) x->nd = ASB_LABX_D + 1;
+                if (kn->challenger == kn->champion) { x->stage = 0; x->await = 0; x->watch = 0; }
+            }
+            g_labx = xt;
+        }
+    }
     asb_lab_build_check();
     return migrated ? 3 : 0;
 }
@@ -1351,7 +1802,48 @@ static int asb_lab_save(void) {
     size_t n = fwrite(&g_lab, 1, sizeof(g_lab), f);
     if (fclose(f) != 0 || n != sizeof(g_lab)) { unlink(tmpn); return -1; }
     if (rename(tmpn, ASB_LAB_FILE) != 0) { unlink(tmpn); return -1; }
+    g_labx.build = g_lab.build;
+    if (asb_labx_save() == 0) g_labx_dirty = 0;
     return 0;
+}
+
+/* E15: the answer to a trial waiting for a confirmation, from the Evolution check (autopilot)
+ * or the user (confirm every change). Read when the governor is poked ("asb evo-check"). One
+ * line per knob: gate1|knob=<name>|c=<setting>|decision=allow|deny|pending|why=<code>. An answer
+ * for another setting than the one waiting is not this trial's. */
+static void asb_lab_gate_read(long wall) {
+    FILE *f = fopen(ASB_LAB_GATE_FILE, "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        char kname[32], arm[24], dec[16];
+        if (sscanf(line, "gate1|knob=%31[^|]|c=%23[^|]|decision=%15[^|\n]", kname, arm, dec) != 3) continue;
+        for (int k = 0; k < LAB_N; k++) {
+            asb_lab_knob_t *kn = &g_lab.k[k];
+            asb_labx_knob_t *x = &g_labx.k[k];
+            if (strcmp(kname, g_lab_names[k]) || !x->await || kn->challenger == kn->champion) continue;
+            if (strcmp(arm, asb_lab_arm_name(k, kn->challenger))) continue;
+            if (!strcmp(dec, "allow")) asb_lab_win(k, wall);
+            else if (!strcmp(dec, "deny")) asb_lab_lose(k, LAB_V_DENIED, wall);
+        }
+    }
+    fclose(f);
+}
+/* Safe mode: every setting the engine chose goes back to the default and stays decided there
+ * until the next re-check; nothing is tested while it is on. */
+static void asb_lab_safe_default(long wall) {
+    for (int k = 0; k < LAB_N; k++) {
+        asb_lab_knob_t *kn = &g_lab.k[k];
+        asb_labx_knob_t *x = &g_labx.k[k];
+        if (kn->champion == 0 && kn->challenger == 0) continue;
+        if (asb_lab_is_app(k) && !kn->key) continue;
+        kn->champion = 0;
+        asb_lab_trial_reset(kn);
+        x->stage = 0; x->await = 0; x->watch = 0;
+        asb_lab_converge(kn, wall);
+        kn->last_verdict = LAB_V_SAFE;
+        g_lab_dirty = 1; g_lab_saved_ts = 0;
+    }
 }
 
 static const char *asb_lab_state_name(int k, const asb_lab_in_t *in) {
@@ -1361,6 +1853,7 @@ static const char *asb_lab_state_name(int k, const asb_lab_in_t *in) {
     if ((k == LAB_MEM_ON || k == LAB_MEM_OFF) && (g_mem_probe == -1 || (in && !in->mem_ok))) return "off";
     if (kn->converged) return "best";
     if (kn->challenger != kn->champion) return "testing";
+    if (asb_labx_unmeasurable(k)) return "unmeasurable";
     return "watching";
 }
 
@@ -1426,6 +1919,38 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
         asb_lab_evo_status(eb, sizeof(eb));
         fprintf(f, "%s\n", eb);
     }
+    /* The Evolution plan's numbers per knob (a line of its own: knob/kstat stay as they are).
+     * stage: trial (first run), holdout (the repeat), canary (beside the old setting), recheck
+     * (after a ROM/kernel change), await_engine / await_user, idle. need: pairs this phone's own
+     * noise needs to show 3 %, from aa_n champion-against-itself pairs (0 = not known yet). */
+    fprintf(f, "# kx|name|stage|need|aa_n|aa_sd_x1000|median_x1000|favour_pct|nmax|tcrit_x100|unmeasurable|wait_s\n");
+    for (int k = 0; k < LAB_N; k++) {
+        const asb_lab_knob_t *kn = &g_lab.k[k];
+        const asb_labx_knob_t *x = &g_labx.k[k];
+        double fav = 0.0, med = (x->nd == kn->pairs && kn->pairs) ? asb_labx_median(x, &fav) : 0.0;
+        double sd2 = x->aa_n > 1 ? x->aa_m2 / (double)(x->aa_n - 1) : 0.0, sd = 0.0;
+        if (sd2 > 0.0) { sd = sd2; for (int i = 0; i < 40; i++) sd = 0.5 * (sd + sd2 / sd); }
+        double tc = 0.0, tc2 = asb_lab_tcrit2(kn->pairs > 1 ? kn->pairs : 2);
+        if (tc2 > 0.0) { tc = tc2; for (int i = 0; i < 40; i++) tc = 0.5 * (tc + tc2 / tc); }
+        const char *st = kn->challenger == kn->champion ? "idle" :
+                         x->await == 1 ? "await_engine" : x->await == 2 ? "await_user" :
+                         x->watch == 1 ? "canary" : x->watch == 2 ? "recheck" : x->stage ? "holdout" : "trial";
+        long wait = (x->await && in) ? in->wall - (long)x->await_ts : -1;
+        fprintf(f, "kx|%s|%s|%u|%u|%d|%d|%d|%u|%d|%d|%ld\n", g_lab_names[k], st, asb_labx_need(k), x->aa_n,
+                (int)(sd * 1000.0), (int)(med * 1000.0), kn->pairs && x->nd == kn->pairs ? (int)(fav * 100.0) : -1,
+                asb_lab_nmax(k), (int)(tc * 100.0), asb_labx_unmeasurable(k), wait);
+    }
+    fprintf(f, "offw|begun=%lu|kept=%lu|short=%lu|climate=%lu|no_charge_counter=%lu|busy=%lu|traffic=%lu|out_of_range=%lu|bg_n=%.0f|bg_adjusted=%lu\n",
+            g_lab_off_why[OFFW_BEGUN], g_lab_off_why[OFFW_KEPT], g_lab_off_why[OFFW_SHORT], g_lab_off_why[OFFW_CLIMATE],
+            g_lab_off_why[OFFW_CC], g_lab_off_why[OFFW_BUSY], g_lab_off_why[OFFW_TRAFFIC], g_lab_off_why[OFFW_RANGE],
+            g_labx.bg.n, g_lab_bg_adjusted);
+    fprintf(f, "offg|ticks=%lu|ok=%lu|charging=%lu|bus_off=%lu|records_busy=%lu|thermal=%lu|low_battery=%lu|settling=%lu|no_voter=%lu\n",
+            g_lab_off_gate[OFFG_TICKS], g_lab_off_gate[OFFG_OK], g_lab_off_gate[OFFG_CHARGING], g_lab_off_gate[OFFG_MEM],
+            g_lab_off_gate[OFFG_RECORDS], g_lab_off_gate[OFFG_THERMAL], g_lab_off_gate[OFFG_SOC], g_lab_off_gate[OFFG_SETTLE],
+            g_lab_off_gate[OFFG_VOTER]);
+    fprintf(f, "kmode|holdouts=%lu|canary_back=%lu|recheck_back=%lu|autopilot=%d|confirm_each=%d\n",
+            g_lab_holdouts, g_lab_canary_back, g_lab_quick_back, access(ASB_LAB_EVO_AUTO, F_OK) == 0,
+            access(ASB_LAB_EVO_CONFIRM, F_OK) == 0);
     fprintf(f, "now|radio_arm=%d|lift_pct=%d|mem_on=%d|mem_off=%d|app_front=%d|on_block=%s|off_block=%s|glances=%d|kept=%lu|short=%lu|rejected=%lu|wins=%u|reopened=%u|radio_set_aside=%lu|early_stops=%lu|short_on=%lu|short_app=%lu|short_off=%lu|short_lift=%lu|pauses=%lu|resumes=%lu|followups=%lu\n",
             g_lab_radio_arm, g_lab_lift_pct, g_lab_mem_on_pct, g_lab_mem_off_pct, g_lab_app_front,
             g_lab_on.active ? g_lab_names[g_lab_on.knob] : "-", g_lab_off.active ? g_lab_names[g_lab_off.knob] : "-",
@@ -1519,7 +2044,8 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     if (!g_lab_loaded) return;
     if (!g_lab_evo_t0) g_lab_evo_t0 = in->wall > 0 ? in->wall : 1;
     if (!in->screen_on && g_lab_prev_on != 0) g_lab_off_spell = in->wall;
-    if (g_lab_evo_poke) { g_lab_evo_poke = 0; asb_lab_evo_check(in); }
+    if (g_lab_evo_poke) { g_lab_evo_poke = 0; asb_lab_evo_check(in); asb_lab_gate_read(in->wall); }
+    if (!g_lab_safe_seen && access(ASB_LAB_EVO_SAFE, F_OK) == 0) { g_lab_safe_seen = 1; asb_lab_safe_default(in->wall); }
     if (!in->enabled) {
         asb_lab_evo_release(in, "lab_off");
         g_lab_on.active = g_lab_off.active = g_lab_lift.active = 0;
@@ -1609,6 +2135,14 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         asb_lab_evo_check(in);
         asb_lab_blk_begin(&g_lab_off, LAB_MEM_OFF, in, NULL);
     }
+    if (!in->screen_on) {
+        /* F3: the screen-off ticks, and the first reason no screen-off block could run in them. */
+        g_lab_off_gate[OFFG_TICKS]++;
+        int why = off_ok || g_lab_off.active ? OFFG_OK : in->charging ? OFFG_CHARGING : !in->mem_ok ? OFFG_MEM :
+                  in->rec_off_busy ? OFFG_RECORDS : (in->cooldown || in->thermal_cap) ? OFFG_THERMAL :
+                  in->soc < 10 ? OFFG_SOC : in->unplug_age_s < ASB_LAB_SETTLE_S ? OFFG_SETTLE : OFFG_VOTER;
+        g_lab_off_gate[why]++;
+    }
 
     if (g_lab_prev_on == 1 && !in->screen_on) asb_lab_lift_close(in);
     if (!g_lab_lift.active && !in->screen_on && !in->charging)
@@ -1624,6 +2158,7 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         in->app_base_x1000 + asb_lab_value(LAB_APP0 + app_slot, asb_lab_arm_in_force(LAB_APP0 + app_slot), in) : 0;
     asb_lab_radio_publish();
 
+    if (g_labx_dirty && !g_lab_dirty) g_lab_dirty = 1;
     if (g_lab_dirty && (g_lab_saved_ts == 0 || in->wall - g_lab_saved_ts >= ASB_LAB_SAVE_EVERY_S || in->wall < g_lab_saved_ts)) {
         if (asb_lab_save() == 0) { g_lab_dirty = 0; g_lab_saved_ts = in->wall; }
         asb_lab_summary_write(in);
