@@ -1029,6 +1029,18 @@ if [ -r "$_pack_state" ]; then
 else
   P "  device-pack state     : unavailable"
 fi
+# Which domains the installer granted. Camera runtime settings (preview TNR, Hasselblad/
+# Explorer, SAT fallback) run only with domain=camera; until V66-test47 the manifest was
+# written before the camera overlay existed and never held it, which this line makes visible.
+if [ -r /data/adb/asb/device_pack_verified ]; then
+  P "  device-pack domains   : $(sed -n 's/^domain=//p' /data/adb/asb/device_pack_verified 2>/dev/null | tr '\n' ' ')"
+  if [ -d /data/adb/modules/AutoSystemBoost/odm/etc/camera ]; then
+    _dpc=missing; grep -qx 'domain=camera' /data/adb/asb/device_pack_verified 2>/dev/null && _dpc=granted
+    V "  camera domain granted (camera overlay installed; missing = reinstall the module)" granted "$_dpc" eq
+  fi
+else
+  P "  device-pack domains   : none (no device_pack_verified)"
+fi
 if [ -r "$_props_state" ]; then
   P "  managed properties    : status=$(_rget status "$_props_state") reason=$(_rget reason "$_props_state") applied=$(_rget applied "$_props_state") skipped=$(_rget skipped "$_props_state")"
 else
