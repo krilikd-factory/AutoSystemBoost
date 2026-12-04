@@ -7,7 +7,19 @@ set -u
 # defined: the call failed with "_cfg: not found", the mode read as empty, and
 # wifi_powersave=screen_off/always never took effect - found by running the tuner under a
 # built mksh with the module present.
+# Evolution plan E5: a night experiment's setting (runtime/asb_evolution_night.sh) stands in for
+# the configured one while the screen is off - only for the keys a night knob owns, only inside
+# the night_arm's window, never in Safe mode. EVN_CFG holds it; the screen coming on removes it
+# before anything below reads a key, so every restore runs on the user's own setting.
+EVN_CFG="${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}"
+EVN_ARM="${ASB_EVN_ARM:-/data/adb/asb/evolution/night_arm}"
+EVN_ON="${ASB_EVN_ON:-/data/adb/asb/evolution/night_on}"
+EVN_APP="${ASB_EVN_APPLIED:-/dev/.asb/evo_night_applied}"
 _cfg() {
+  if [ -s "$EVN_CFG" ]; then
+    _ov="$(grep -m1 "^$1=" "$EVN_CFG" 2>/dev/null | sed 's/.*=//' | tr -d ' \r')"
+    [ -n "$_ov" ] && { printf '%s\n' "$_ov"; return 0; }
+  fi
   grep -E "^[[:space:]]*$1=" "${ASB_CONF:-/data/adb/modules/AutoSystemBoost/config/governor.conf}" 2>/dev/null \
     | head -1 | sed 's/.*=//' | tr -d ' \r'
 }
@@ -16,6 +28,28 @@ HINT="${1:-2}"
 THERM="${2:-0}"
 SCREEN="${3:-1}"
 MODE="${4:-smart}"
+
+_evn_field() { printf '%s\n' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -n 1; }
+_evn_set() {
+  rm -f "$EVN_CFG" "$EVN_APP" 2>/dev/null
+  [ "$SCREEN" = "0" ] || return 0
+  [ -f "$EVN_ON" ] && [ ! -f /dev/.asb/safe_mode ] || return 0
+  _el="$(head -n 1 "$EVN_ARM" 2>/dev/null)"
+  case "$_el" in night1\|*) : ;; *) return 0 ;; esac
+  _ek="$(_evn_field "$_el" key)"; _ev="$(_evn_field "$_el" value)"
+  _ef="$(_evn_field "$_el" from)"; _eu="$(_evn_field "$_el" until)"
+  case "$_ek=$_ev" in
+    net_screen_off_lte=0|net_screen_off_lte=1|wifi_powersave=off|wifi_powersave=screen_off) : ;;
+    *) return 0 ;;
+  esac
+  _en="$(date +%s 2>/dev/null)"
+  case "$_ef$_eu$_en" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$_en" -ge "$_ef" ] && [ "$_en" -lt "$_eu" ] || return 0
+  mkdir -p "${EVN_CFG%/*}" 2>/dev/null
+  printf '%s=%s\n' "$_ek" "$_ev" > "$EVN_CFG" 2>/dev/null || return 0
+  printf 'exp=%s|arm=%s|ts=%s\n' "$(_evn_field "$_el" exp)" "$(_evn_field "$_el" arm)" "$_en" > "$EVN_APP" 2>/dev/null
+}
+_evn_set
 
 writef() {
   [ "$MODE" = manual ] && return 0

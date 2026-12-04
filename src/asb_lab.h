@@ -96,13 +96,20 @@
 #ifndef ASB_LAB_EVO_CONFIRM
 #define ASB_LAB_EVO_CONFIRM "/data/adb/asb/evolution/confirm_each"
 #endif
+/* E18: what the engine aims at - one word, battery (the default), balance or performance. */
+#ifndef ASB_LAB_EVO_GOAL
+#define ASB_LAB_EVO_GOAL    "/data/adb/asb/evolution/goal"
+#endif
 #define ASB_LABX_MAGIC      0x3158424cu
 #define ASB_LABX_VERSION    1
 #define ASB_LABX_D          160
 
-enum { LAB_RADIO = 0, LAB_LIFT, LAB_MEM_ON, LAB_MEM_OFF, LAB_APP0, LAB_APP1, LAB_APP2, LAB_N };
+enum { LAB_RADIO = 0, LAB_LIFT, LAB_MEM_ON, LAB_MEM_OFF, LAB_APP0, LAB_APP1, LAB_APP2, LAB_MEM_MUS, LAB_N };
+/* Evolution plan E19: LAB_MEM_MUS, the bus cap while music plays with the screen off, came after
+ * the app slots so a store of the seven older knobs is the same bytes up to it (see the load). */
+#define LAB_N_OLD 7
 static const char *const g_lab_names[LAB_N] = {
-    "radio", "wake_lift", "membus_on", "membus_off", "app1", "app2", "app3"
+    "radio", "wake_lift", "membus_on", "membus_off", "app1", "app2", "app3", "membus_music"
 };
 #define LAB_APPS 3
 
@@ -113,6 +120,8 @@ static const char *const g_lab_names[LAB_N] = {
 #define ASB_LAB_APP_MIN_S       120
 #define ASB_LAB_OFF_BLOCK_S     2400
 #define ASB_LAB_OFF_MIN_S       1200
+#define ASB_LAB_MUS_BLOCK_S     1200
+#define ASB_LAB_MUS_MIN_S       600
 #define ASB_LAB_GLANCE_S        90
 #define ASB_LAB_LIFT_GLANCES    6
 #define ASB_LAB_LIFT_MIN_GL     3
@@ -235,6 +244,7 @@ typedef struct {
     int       calm;             /* screen on and nothing asks for the bus (see the knob) */
     int       idle_quiet;       /* screen off: quiet deep idle */
     int       idle_busy;        /* screen off: this tick was not quiet */
+    int       music;            /* screen off: a playback stream runs (E19) */
     int       on_mobile;        /* mobile data is the route */
     long long mobile_bytes;     /* cumulative mobile rx+tx, -1 unknown */
     int       radio_ok;         /* the light-traffic watcher is on and can act */
@@ -258,6 +268,7 @@ static int   g_lab_radio_arm    = 0;   /* 1 = 5G allowed (the light watcher keep
 static int   g_lab_lift_pct     = 0;   /* 0 = the configured share */
 static int   g_lab_mem_on_pct   = 0;   /* 0 none, else % of the bus maximum */
 static int   g_lab_mem_off_pct  = 0;   /* 0 none, -1 the lowest step, else % */
+static int   g_lab_mem_mus_pct  = 0;   /* E19: music with the screen off - 0 none, else % */
 static int   g_lab_app_offset   = 0;   /* x1000, the lean of the lab app in front */
 static int   g_lab_app_front    = 0;   /* 1 = a lab app is in front: the records step aside */
 static int   g_lab_event        = 0;
@@ -283,12 +294,12 @@ static unsigned long g_lab_early_stops = 0;
 enum { LAB_V_NONE = 0, LAB_V_WON, LAB_V_DEARER, LAB_V_JANK, LAB_V_CEILING, LAB_V_HEAT, LAB_V_NO_GAIN,
        LAB_V_RETEST_COST, LAB_V_RETEST_AGE, LAB_V_RETEST_BUILD, LAB_V_EVO_ADOPTED,
        LAB_V_HOLDOUT, LAB_V_HOLDOUT_FAIL, LAB_V_CANARY_OK, LAB_V_CANARY_BACK, LAB_V_QUICK, LAB_V_QUICK_OK,
-       LAB_V_QUICK_BACK, LAB_V_AWAIT, LAB_V_UNCONFIRMED, LAB_V_DENIED, LAB_V_SAFE, LAB_V_N };
+       LAB_V_QUICK_BACK, LAB_V_AWAIT, LAB_V_UNCONFIRMED, LAB_V_DENIED, LAB_V_SAFE, LAB_V_LAUNCH, LAB_V_N };
 static const char *const g_lab_verdict_names[LAB_V_N] = {
     "-", "won_energy", "lost_dearer", "lost_jank", "lost_ceiling", "lost_heat", "no_clear_saving",
     "retest_cost", "retest_age", "retest_build", "evolution_adopted",
     "holdout_running", "holdout_failed", "canary_passed", "canary_rolled_back", "recheck_build", "recheck_ok",
-    "recheck_rolled_back", "awaiting_confirmation", "unconfirmed", "engine_denied", "safe_mode_default"
+    "recheck_rolled_back", "awaiting_confirmation", "unconfirmed", "engine_denied", "safe_mode_default", "lost_launch"
 };
 static const char *const g_lab_verdict_text[LAB_V_N] = {
     "-", "cheaper", "dearer", "more janky frames", "cores at their ceiling more often", "warms faster",
@@ -297,7 +308,7 @@ static const char *const g_lab_verdict_text[LAB_V_N] = {
     "being checked a second time", "not repeated in the second check", "held up beside the old setting",
     "the old setting was cheaper after all", "checked again on the new ROM or kernel", "still the best on the new ROM or kernel",
     "the step back is cheaper on the new ROM or kernel", "waiting for a confirmation", "not confirmed in time",
-    "refused by the Evolution check", "Safe mode: back to the default"
+    "refused by the Evolution check", "Safe mode: back to the default", "the app opens its screens slower"
 };
 static uint32_t g_lab_build_id = 0;      /* set by the governor before asb_lab_load; 0 = unknown */
 static uint32_t g_lab_build_prev = 0;    /* the older full-release hash: a store written with it is migrated, not retested */
@@ -378,6 +389,7 @@ typedef struct {
 } asb_labx_t;
 static asb_labx_t g_labx;
 static int  g_labx_dirty = 0;
+static int  g_lab_goal = 0;               /* E18: 0 battery, 1 balance, 2 performance */
 static int  g_lab_gate_ask = 0, g_lab_record_ask = 0, g_lab_safe_seen = 0;   /* the governor runs the Evolution check once for each */
 static unsigned long g_lab_holdouts = 0, g_lab_canary_back = 0, g_lab_quick_back = 0, g_lab_bg_adjusted = 0;
 /* F3: what became of each screen-off block this run, and what kept one from starting. */
@@ -464,13 +476,17 @@ static int asb_lab_pairable(int k, const asb_lab_last_t *a, const asb_lab_last_t
 
 static const int g_lab_mem_on_arm[3]  = { 0, 75, 55 };
 static const int g_lab_mem_off_arm[3] = { 0, 50, -1 };
+/* E19: never the lowest step under music - a starved bus can be heard, and no frame counter
+ * would catch it. */
+static const int g_lab_mem_mus_arm[3] = { 0, 75, 50 };
 static const int g_lab_app_arm[3]     = { 0, 100, -100 };
 
 static int asb_lab_narms(int k) { return (k == LAB_RADIO || k == LAB_LIFT) ? 2 : 3; }
 static int asb_lab_is_app(int k) { return k >= LAB_APP0 && k < LAB_APP0 + LAB_APPS; }
+static int asb_lab_is_off(int k) { return k == LAB_MEM_OFF || k == LAB_MEM_MUS; }
 static void asb_lab_short(int k) {
     g_lab_blocks_short++;
-    g_lab_short_kind[k == LAB_MEM_OFF ? 2 : (k == LAB_LIFT ? 3 : (asb_lab_is_app(k) ? 1 : 0))]++;
+    g_lab_short_kind[asb_lab_is_off(k) ? 2 : (k == LAB_LIFT ? 3 : (asb_lab_is_app(k) ? 1 : 0))]++;
 }
 /* Seconds a block has run, without the time it spent paused. */
 static long asb_lab_blk_active_s(const asb_lab_blk_t *b, long long now_ms) {
@@ -501,6 +517,10 @@ static const char *asb_lab_arm_name(int k, int arm) {
         if (g_lab_mem_off_arm[arm] < 0) return "bus lowest";
         snprintf(buf, sizeof(buf), "bus %d%%", g_lab_mem_off_arm[arm]);
         return buf;
+    case LAB_MEM_MUS:
+        if (!arm) return "bus free";
+        snprintf(buf, sizeof(buf), "bus %d%%", g_lab_mem_mus_arm[arm]);
+        return buf;
     default:
         return arm == 1 ? "lean +0.1" : (arm == 2 ? "lean -0.1" : "lean as situation");
     }
@@ -518,7 +538,7 @@ static const char *asb_lab_arm_name(int k, int arm) {
  * always been tried by then. */
 static int asb_lab_next(const asb_lab_knob_t *kn, int k) {
     int c = kn->champion, t = kn->tried;
-    if (k == LAB_MEM_ON || k == LAB_MEM_OFF) {
+    if (k == LAB_MEM_ON || asb_lab_is_off(k)) {
         if (c < 2 && !(t & (1 << (c + 1)))) return c + 1;
         if (c > 0 && !(t & (1 << (c - 1)))) return c - 1;
         return -1;
@@ -533,6 +553,8 @@ static int asb_lab_next(const asb_lab_knob_t *kn, int k) {
     return (t & (1 << o)) ? -1 : o;
 }
 
+static void asb_lab_launch_clear(int k);
+static int asb_lab_launch_bad(int k);
 static void asb_lab_trial_reset(asb_lab_knob_t *kn) {
     kn->pairs = 0; kn->jank_pairs = 0;
     kn->pr_mean = kn->pr_m2 = kn->pr_press = kn->pr_jank = kn->pr_heat = 0.0;
@@ -540,7 +562,7 @@ static void asb_lab_trial_reset(asb_lab_knob_t *kn) {
     kn->alt = 1;
     kn->champ_sum = 0.0f; kn->champ_n = 0;
     kn->chal_sum = 0.0f; kn->chal_n = 0;
-    if (kn >= g_lab.k && kn < g_lab.k + LAB_N) asb_labx_trial_reset((int)(kn - g_lab.k));
+    if (kn >= g_lab.k && kn < g_lab.k + LAB_N) { asb_labx_trial_reset((int)(kn - g_lab.k)); asb_lab_launch_clear((int)(kn - g_lab.k)); }
 }
 
 static void asb_lab_converge(asb_lab_knob_t *kn, long wall) {
@@ -560,6 +582,24 @@ static void asb_lab_reopen(asb_lab_knob_t *kn) {
     kn->fails = 0;
     kn->drift_n = 0;
     g_lab_dirty = 1;
+}
+
+/* E18: the goal. Battery keeps the guards' slack as it was; balance halves it; performance
+ * allows no measurable loss on any guard and does not try a setting that gives up speed (the
+ * lower wake lift, a bus cap with the screen on, an app's economy lean). Read at load and at
+ * every "asb evo-check"; a missing or unknown file is battery. */
+static void asb_lab_goal_read(void) {
+    char w[24] = "";
+    FILE *f = fopen(ASB_LAB_EVO_GOAL, "re");
+    if (f) { if (!fgets(w, sizeof(w), f)) w[0] = 0; fclose(f); }
+    g_lab_goal = !strncmp(w, "performance", 11) ? 2 : (!strncmp(w, "balance", 7) ? 1 : 0);
+}
+static double asb_lab_slack(double v) { return g_lab_goal == 2 ? 0.0 : (g_lab_goal == 1 ? v * 0.5 : v); }
+static int asb_lab_costs_speed(int k, int arm) {
+    if (k == LAB_LIFT) return arm == 1;
+    if (k == LAB_MEM_ON) return arm > 0;
+    if (asb_lab_is_app(k)) return arm == 2;
+    return 0;
 }
 
 /* At the start of every block: begin a trial if there is something left to try. */
@@ -590,6 +630,7 @@ static void asb_lab_setup(int k, int explore, long wall) {
      * The champion keeps being measured against itself, so the number can still come down. */
     if (asb_labx_unmeasurable(k)) return;
     int nx = asb_lab_next(kn, k);
+    if (nx >= 0 && g_lab_goal == 2 && asb_lab_costs_speed(k, nx)) nx = -1;
     if (nx < 0) { asb_lab_converge(kn, wall); return; }
     kn->challenger = (uint8_t)nx;
     kn->trials++;
@@ -695,7 +736,7 @@ static void asb_lab_watch_back(int k, long wall) {
 }
 
 static unsigned asb_lab_nmax(int k) {
-    unsigned nmax = (k == LAB_MEM_OFF) ? 12u : (k == LAB_LIFT ? 14u : 16u);
+    unsigned nmax = asb_lab_is_off(k) ? 12u : (k == LAB_LIFT ? 14u : 16u);
     unsigned need = asb_labx_need(k);
     /* E3: a trial runs as long as this phone's own noise says a 3 % saving takes to show, up to
      * ASB_LAB_NEED_MAX pairs - it used to stop at 12-16 whatever the noise, so on a noisy phone
@@ -708,7 +749,7 @@ static void asb_lab_verdict(int k, long wall) {
     asb_labx_knob_t *x = &g_labx.k[k];
     unsigned n = kn->pairs, jn = kn->jank_pairs;
     double mean = kn->pr_mean;
-    int off = (k == LAB_MEM_OFF);
+    int off = asb_lab_is_off(k);
     unsigned nmin = (off || k == LAB_LIFT) ? 5u : 6u, nmax = asb_lab_nmax(k);
     double t2 = asb_lab_t2(mean, kn->pr_m2, n, 1, 0.0);
     double pm = n ? kn->pr_press / (double)n : 0.0, hm = n ? kn->pr_heat / (double)n : 0.0;
@@ -748,13 +789,14 @@ static void asb_lab_verdict(int k, long wall) {
     if (n < nmin) return;
     /* The guards refuse a win when the challenger is worse than the slack allows and that is
      * more than noise; a noisy reading of warming or jank no longer turns a saving down. */
-    int press_bad = pm > ASB_LAB_PRESS_SLACK && pt2 >= ASB_LAB_T2;
-    int jank_bad  = jn > 0 && jm > ASB_LAB_JANK_SLACK && (jn < 2 || jt2 >= ASB_LAB_T2);
-    int heat_bad  = heat_counts && hm > ASB_LAB_HEAT_SLACK && ht2 >= ASB_LAB_T2;
+    int press_bad = pm > asb_lab_slack(ASB_LAB_PRESS_SLACK) && pt2 >= ASB_LAB_T2;
+    int jank_bad  = jn > 0 && jm > asb_lab_slack(ASB_LAB_JANK_SLACK) && (jn < 2 || jt2 >= ASB_LAB_T2);
+    int heat_bad  = heat_counts && hm > asb_lab_slack(ASB_LAB_HEAT_SLACK) && ht2 >= ASB_LAB_T2;
+    int launch_bad = asb_lab_is_app(k) && asb_lab_launch_bad(k);
     if (mean <= -ASB_LAB_GAIN_MIN && t2 >= asb_lab_tcrit2(n) &&
         x->nd == n && asb_labx_median(x, NULL) <= -ASB_LAB_GAIN_MIN) {
-        if (press_bad || jank_bad || heat_bad) {
-            asb_lab_lose(k, press_bad ? LAB_V_CEILING : (jank_bad ? LAB_V_JANK : LAB_V_HEAT), wall);
+        if (press_bad || jank_bad || heat_bad || launch_bad) {
+            asb_lab_lose(k, press_bad ? LAB_V_CEILING : (jank_bad ? LAB_V_JANK : (heat_bad ? LAB_V_HEAT : LAB_V_LAUNCH)), wall);
             return;
         }
         if (!x->stage) {
@@ -865,7 +907,7 @@ static int asb_lab_pairable(int k, const asb_lab_last_t *a, const asb_lab_last_t
     if (a->traffic >= 0.0f && b->traffic >= 0.0f) {
         float lo = a->traffic < b->traffic ? a->traffic : b->traffic;
         float hi = a->traffic < b->traffic ? b->traffic : a->traffic;
-        float floor_kibps = (k == LAB_MEM_OFF) ? 1.0f : 2.0f;
+        float floor_kibps = asb_lab_is_off(k) ? 1.0f : 2.0f;
         if (hi > floor_kibps && hi > lo * 2.0f) return 0;
     }
     return 1;
@@ -913,6 +955,83 @@ static void asb_lab_sample(int k, int slot, int arm, const asb_lab_last_t *s, lo
     g_labx_dirty = 1;
     kn->last[0].ts = kn->last[1].ts = 0;
     asb_lab_verdict(k, wall);
+}
+
+/* ---- E20: how fast an app opens its screens, as a guard for the app knobs -----------------
+ * After an app block the governor asks runtime/asb_launch_probe.sh for the launch times Android
+ * logged for that app since the block began (the system's own "Displayed" / launch-time events:
+ * the time from the start of an activity to its first frame). The probe answers in
+ * ASB_LAB_LAUNCH_FILE: "launch1 <pkg> <since> <n> <ms>...". The times are kept per app slot and
+ * setting while a trial runs (in memory only: a governor restart starts them again). A saving is
+ * refused when the challenger's median launch is slower than the champion's by more than the
+ * goal's slack - 15 % on battery, half that on balance, none on performance - plus 30 ms, with at
+ * least ASB_LAB_LAUNCH_MIN launches on each side. No launches logged, no guard: nothing is guessed. */
+#ifndef ASB_LAB_LAUNCH_FILE
+#define ASB_LAB_LAUNCH_FILE  "/dev/.asb/launch.txt"
+#endif
+#define ASB_LAB_LAUNCH_KEEP  24
+#define ASB_LAB_LAUNCH_MIN   5
+#define ASB_LAB_LAUNCH_SLACK 0.15
+#define ASB_LAB_LAUNCH_FLOOR 30.0
+static void (*g_lab_launch_ask)(const char *pkg, long since) = NULL;
+static uint16_t g_lab_launch_ms[LAB_APPS][3][ASB_LAB_LAUNCH_KEEP];
+static uint8_t  g_lab_launch_n[LAB_APPS][3], g_lab_launch_w[LAB_APPS][3];
+static int  g_lab_launch_pk = -1, g_lab_launch_parm = 0;
+static long g_lab_launch_psince = 0, g_lab_launch_pts = 0;
+static char g_lab_launch_ppkg[48];
+static unsigned long g_lab_launch_seen = 0, g_lab_launch_answers = 0;
+static void asb_lab_launch_clear(int k) {
+    if (!asb_lab_is_app(k)) return;
+    memset(g_lab_launch_n[k - LAB_APP0], 0, sizeof(g_lab_launch_n[0]));
+    memset(g_lab_launch_w[k - LAB_APP0], 0, sizeof(g_lab_launch_w[0]));
+}
+static void asb_lab_launch_req(int k, int arm, const char *pkg, long since, long wall) {
+    if (!g_lab_launch_ask || !asb_lab_is_app(k) || !pkg || !*pkg || arm < 0 || arm > 2) return;
+    g_lab_launch_pk = k; g_lab_launch_parm = arm; g_lab_launch_psince = since; g_lab_launch_pts = wall;
+    snprintf(g_lab_launch_ppkg, sizeof(g_lab_launch_ppkg), "%s", pkg);
+    g_lab_launch_ask(pkg, since);
+}
+static void asb_lab_launch_poll(long wall) {
+    if (g_lab_launch_pk < 0) return;
+    if (wall - g_lab_launch_pts > 180 || wall < g_lab_launch_pts) { g_lab_launch_pk = -1; return; }
+    struct stat st;
+    if (stat(ASB_LAB_LAUNCH_FILE, &st) != 0 || (long)st.st_mtime < g_lab_launch_pts) return;
+    FILE *f = fopen(ASB_LAB_LAUNCH_FILE, "re");
+    if (!f) return;
+    char pkg[64];
+    long since = 0;
+    int n = 0;
+    if (fscanf(f, "launch1 %63s %ld %d", pkg, &since, &n) == 3 && since == g_lab_launch_psince &&
+        !strcmp(pkg, g_lab_launch_ppkg)) {
+        int slot = g_lab_launch_pk - LAB_APP0, arm = g_lab_launch_parm;
+        for (int i = 0; i < n && i < 64; i++) {
+            long ms = 0;
+            if (fscanf(f, "%ld", &ms) != 1) break;
+            if (ms <= 0 || ms > 20000) continue;
+            g_lab_launch_ms[slot][arm][g_lab_launch_w[slot][arm]] = (uint16_t)ms;
+            g_lab_launch_w[slot][arm] = (uint8_t)((g_lab_launch_w[slot][arm] + 1) % ASB_LAB_LAUNCH_KEEP);
+            if (g_lab_launch_n[slot][arm] < ASB_LAB_LAUNCH_KEEP) g_lab_launch_n[slot][arm]++;
+            g_lab_launch_seen++;
+        }
+        g_lab_launch_answers++;
+        g_lab_launch_pk = -1;
+    }
+    fclose(f);
+}
+static double asb_lab_launch_med(int k, int arm) {
+    if (!asb_lab_is_app(k) || arm < 0 || arm > 2) return -1.0;
+    int slot = k - LAB_APP0, n = g_lab_launch_n[slot][arm];
+    if (n < ASB_LAB_LAUNCH_MIN) return -1.0;
+    uint16_t v[ASB_LAB_LAUNCH_KEEP];
+    memcpy(v, g_lab_launch_ms[slot][arm], sizeof(v));
+    for (int i = 1; i < n; i++) { uint16_t t = v[i]; int j = i - 1; while (j >= 0 && v[j] > t) { v[j + 1] = v[j]; j--; } v[j + 1] = t; }
+    return (n & 1) ? (double)v[n / 2] : ((double)v[n / 2 - 1] + (double)v[n / 2]) / 2.0;
+}
+static int asb_lab_launch_bad(int k) {
+    const asb_lab_knob_t *kn = &g_lab.k[k];
+    double a = asb_lab_launch_med(k, kn->champion), b = asb_lab_launch_med(k, kn->challenger);
+    if (a <= 0.0 || b <= 0.0) return 0;
+    return b > a * (1.0 + asb_lab_slack(ASB_LAB_LAUNCH_SLACK)) + ASB_LAB_LAUNCH_FLOOR;
 }
 
 /* ---- frames: one reading at the start of a block, one at its end ----------------------- */
@@ -976,8 +1095,8 @@ static void asb_lab_blk_begin(asb_lab_blk_t *b, int k, const asb_lab_in_t *in, c
     b->t0_dc = b->tlast_dc = b->tmin_dc = b->tmax_dc = in->bat_temp_dc;
     b->soc0 = in->soc;
     b->band = (k == LAB_RADIO || k == LAB_MEM_ON || asb_lab_is_app(k)) ? in->bright_band : -1;
-    b->net0 = (k == LAB_RADIO) ? in->mobile_bytes : ((k == LAB_MEM_OFF && g_lab_read_net) ? g_lab_read_net() : -1);
-    b->cc0 = (k == LAB_MEM_OFF && g_lab_read_cc) ? g_lab_read_cc() : -1;
+    b->net0 = (k == LAB_RADIO) ? in->mobile_bytes : ((asb_lab_is_off(k) && g_lab_read_net) ? g_lab_read_net() : -1);
+    b->cc0 = (asb_lab_is_off(k) && g_lab_read_cc) ? g_lab_read_cc() : -1;
     b->fr0 = b->jk0 = -1;
     if (pkg && *pkg) {
         snprintf(b->pkg, sizeof(b->pkg), "%s", pkg);
@@ -996,6 +1115,7 @@ static void asb_lab_blk_track(asb_lab_blk_t *b, const asb_lab_in_t *in) {
     b->tlast_dc = in->bat_temp_dc;
     if (in->voltage_uv > 3000000 && in->voltage_uv < 4800000) { b->v_sum += in->voltage_uv; b->v_n++; }
     if (b->knob == LAB_MEM_OFF) { if (in->idle_busy) b->ticks_busy++; return; }
+    if (b->knob == LAB_MEM_MUS) return;      /* music keeps the CPU awake: busy is the context, not noise */
     if (in->at_ceiling) b->ticks_press++;
     if (dt > 0 && dt <= ASB_LAB_TICK_MAX_MS && in->ma > 0 && in->ma < 8000 &&
         in->voltage_uv > 3000000 && in->voltage_uv < 4800000) {
@@ -1061,7 +1181,12 @@ static int asb_lab_off_measure(const asb_lab_blk_t *b, long dur, asb_lab_last_t 
         if (!ready || bf > ASB_LAB_BG_BUSY_MAX) return OFFM_BUSY;
         over = 1;
     }
-    if (kib >= (double)ASB_LAB_NET_KIBPS_MAX) {
+    if (b->knob == LAB_MEM_MUS) {
+        /* E19: music streams, so its traffic may be twice the idle rule; the background model
+         * was learnt on idle blocks and is not applied (pairs still need alike traffic). */
+        if (kib >= 2.0 * (double)ASB_LAB_NET_KIBPS_MAX) return OFFM_TRAFFIC;
+        ready = 0; over = 0;
+    } else if (kib >= (double)ASB_LAB_NET_KIBPS_MAX) {
         if (!ready || kib >= (double)ASB_LAB_BG_KIBPS_MAX) return OFFM_TRAFFIC;
         over = 1;
     }
@@ -1090,7 +1215,7 @@ static void asb_lab_blk_end(asb_lab_blk_t *b, const asb_lab_in_t *in) {
     int k = b->knob;
     long dur = asb_lab_blk_active_s(b, in->now_ms);
     if (b->evo) { asb_lab_evo_end(b, in, dur, 0); return; }
-    long min_s = (k == LAB_MEM_OFF) ? ASB_LAB_OFF_MIN_S :
+    long min_s = (k == LAB_MEM_OFF) ? ASB_LAB_OFF_MIN_S : (k == LAB_MEM_MUS) ? ASB_LAB_MUS_MIN_S :
                  (asb_lab_is_app(k) ? ASB_LAB_APP_MIN_S : (k == LAB_RADIO ? ASB_LAB_RADIO_MIN_S : ASB_LAB_ON_MIN_S));
     if (k == LAB_MEM_OFF) g_lab_off_why[OFFW_BEGUN]++;
     if (dur < min_s) { asb_lab_short(k); if (k == LAB_MEM_OFF) g_lab_off_why[OFFW_SHORT]++; return; }
@@ -1107,7 +1232,9 @@ static void asb_lab_blk_end(asb_lab_blk_t *b, const asb_lab_in_t *in) {
         if (k == LAB_MEM_OFF) g_lab_off_why[OFFW_CLIMATE]++;
         return;
     }
-    if (k == LAB_MEM_OFF) {
+    if (k == LAB_MEM_MUS) {
+        if (asb_lab_off_measure(b, dur, &s, NULL) != OFFM_OK || s.mw <= 1.0f || s.mw > 30000.0f) { g_lab_blocks_rejected++; return; }
+    } else if (k == LAB_MEM_OFF) {
         int r = asb_lab_off_measure(b, dur, &s, NULL);
         if (r != OFFM_OK) {
             g_lab_blocks_rejected++;
@@ -1127,6 +1254,7 @@ static void asb_lab_blk_end(asb_lab_blk_t *b, const asb_lab_in_t *in) {
             s.traffic = (float)((double)(in->mobile_bytes - b->net0) / 1024.0 / (double)dur);
     }
     if (s.mw <= 1.0f || s.mw > 30000.0f) { g_lab_blocks_rejected++; return; }
+    if (asb_lab_is_app(k)) asb_lab_launch_req(k, b->arm, b->pkg, b->wall0, in->wall);
     if (b->need_jank && b->fr0 >= 0) {
         asb_lab_pend_flush(-1.0f);
         g_lab_pend = s;
@@ -1752,8 +1880,23 @@ static int asb_lab_load(void) {
     FILE *f = fopen(ASB_LAB_FILE, "rb");
     if (!f) return 1;
     asb_lab_store_t tmp;
+    memset(&tmp, 0, sizeof(tmp));
     size_t n = fread(&tmp, 1, sizeof(tmp), f);
     fclose(f);
+    /* E19: a store from before the music knob holds LAB_N_OLD knobs and then the two totals; the
+     * knobs are kept, the totals move after the new knob, and the new knob starts fresh. */
+    int grew = 0;
+    const size_t old_sz = sizeof(tmp) - (size_t)(LAB_N - LAB_N_OLD) * sizeof(asb_lab_knob_t);
+    if (n == old_sz && tmp.magic == ASB_LAB_MAGIC && tmp.size == old_sz) {
+        uint32_t tail[2];
+        memcpy(tail, (const char *)tmp.k + LAB_N_OLD * sizeof(asb_lab_knob_t), sizeof(tail));
+        for (int k = LAB_N_OLD; k < LAB_N; k++) { memset(&tmp.k[k], 0, sizeof(tmp.k[k])); tmp.k[k].tried = 1; }
+        tmp.wins_total = tail[0]; tmp.reopen_total = tail[1];
+        tmp.size = (uint32_t)sizeof(tmp);
+        n = sizeof(tmp);
+        grew = 1;
+        g_lab_dirty = 1;
+    }
     if (n != sizeof(tmp) || tmp.magic != ASB_LAB_MAGIC || tmp.size != sizeof(tmp) ||
         (tmp.version != ASB_LAB_VERSION && tmp.version != 1))
         return 2;
@@ -1778,8 +1921,19 @@ static int asb_lab_load(void) {
     FILE *xf = fopen(ASB_LAB_X_FILE, "rb");
     if (xf) {
         static asb_labx_t xt;
+        memset(&xt, 0, sizeof(xt));
         size_t xn = fread(&xt, 1, sizeof(xt), xf);
         fclose(xf);
+        const size_t xold = sizeof(xt) - (size_t)(LAB_N - LAB_N_OLD) * sizeof(asb_labx_knob_t);
+        if (grew && xn == xold && xt.magic == ASB_LABX_MAGIC && xt.size == xold) {
+            asb_labx_bg_t bg;
+            memcpy(&bg, (const char *)xt.k + LAB_N_OLD * sizeof(asb_labx_knob_t), sizeof(bg));
+            for (int k = LAB_N_OLD; k < LAB_N; k++) memset(&xt.k[k], 0, sizeof(xt.k[k]));
+            xt.bg = bg;
+            xt.size = (uint32_t)sizeof(xt);
+            xn = sizeof(xt);
+            g_labx_dirty = 1;
+        }
         if (xn == sizeof(xt) && xt.magic == ASB_LABX_MAGIC && xt.version == ASB_LABX_VERSION &&
             xt.size == sizeof(xt) && xt.build == g_lab.build) {
             for (int k = 0; k < LAB_N; k++) {
@@ -1792,7 +1946,8 @@ static int asb_lab_load(void) {
         }
     }
     asb_lab_build_check();
-    return migrated ? 3 : 0;
+    asb_lab_goal_read();
+    return (migrated || grew) ? 3 : 0;
 }
 static int asb_lab_save(void) {
     char tmpn[256];
@@ -1850,7 +2005,7 @@ static const char *asb_lab_state_name(int k, const asb_lab_in_t *in) {
     const asb_lab_knob_t *kn = &g_lab.k[k];
     if (asb_lab_is_app(k) && !kn->key) return "free";
     if (k == LAB_RADIO && in && !in->radio_ok && !in->radio_watch) return "off";
-    if ((k == LAB_MEM_ON || k == LAB_MEM_OFF) && (g_mem_probe == -1 || (in && !in->mem_ok))) return "off";
+    if ((k == LAB_MEM_ON || asb_lab_is_off(k)) && (g_mem_probe == -1 || (in && !in->mem_ok))) return "off";
     if (kn->converged) return "best";
     if (kn->challenger != kn->champion) return "testing";
     if (asb_labx_unmeasurable(k)) return "unmeasurable";
@@ -1940,6 +2095,13 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
                 (int)(sd * 1000.0), (int)(med * 1000.0), kn->pairs && x->nd == kn->pairs ? (int)(fav * 100.0) : -1,
                 asb_lab_nmax(k), (int)(tc * 100.0), asb_labx_unmeasurable(k), wait);
     }
+    /* E20: launch times per app slot and setting (medians in ms, -1 = fewer than the minimum). */
+    for (int k = LAB_APP0; k < LAB_APP0 + LAB_APPS; k++) {
+        int sl = k - LAB_APP0;
+        fprintf(f, "klaunch|%s|%.0f|%u|%.0f|%u|%.0f|%u|seen=%lu|answers=%lu\n", g_lab_names[k],
+                asb_lab_launch_med(k, 0), g_lab_launch_n[sl][0], asb_lab_launch_med(k, 1), g_lab_launch_n[sl][1],
+                asb_lab_launch_med(k, 2), g_lab_launch_n[sl][2], g_lab_launch_seen, g_lab_launch_answers);
+    }
     fprintf(f, "offw|begun=%lu|kept=%lu|short=%lu|climate=%lu|no_charge_counter=%lu|busy=%lu|traffic=%lu|out_of_range=%lu|bg_n=%.0f|bg_adjusted=%lu\n",
             g_lab_off_why[OFFW_BEGUN], g_lab_off_why[OFFW_KEPT], g_lab_off_why[OFFW_SHORT], g_lab_off_why[OFFW_CLIMATE],
             g_lab_off_why[OFFW_CC], g_lab_off_why[OFFW_BUSY], g_lab_off_why[OFFW_TRAFFIC], g_lab_off_why[OFFW_RANGE],
@@ -1948,11 +2110,11 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
             g_lab_off_gate[OFFG_TICKS], g_lab_off_gate[OFFG_OK], g_lab_off_gate[OFFG_CHARGING], g_lab_off_gate[OFFG_MEM],
             g_lab_off_gate[OFFG_RECORDS], g_lab_off_gate[OFFG_THERMAL], g_lab_off_gate[OFFG_SOC], g_lab_off_gate[OFFG_SETTLE],
             g_lab_off_gate[OFFG_VOTER]);
-    fprintf(f, "kmode|holdouts=%lu|canary_back=%lu|recheck_back=%lu|autopilot=%d|confirm_each=%d\n",
+    fprintf(f, "kmode|holdouts=%lu|canary_back=%lu|recheck_back=%lu|autopilot=%d|confirm_each=%d|goal=%s\n",
             g_lab_holdouts, g_lab_canary_back, g_lab_quick_back, access(ASB_LAB_EVO_AUTO, F_OK) == 0,
-            access(ASB_LAB_EVO_CONFIRM, F_OK) == 0);
-    fprintf(f, "now|radio_arm=%d|lift_pct=%d|mem_on=%d|mem_off=%d|app_front=%d|on_block=%s|off_block=%s|glances=%d|kept=%lu|short=%lu|rejected=%lu|wins=%u|reopened=%u|radio_set_aside=%lu|early_stops=%lu|short_on=%lu|short_app=%lu|short_off=%lu|short_lift=%lu|pauses=%lu|resumes=%lu|followups=%lu\n",
-            g_lab_radio_arm, g_lab_lift_pct, g_lab_mem_on_pct, g_lab_mem_off_pct, g_lab_app_front,
+            access(ASB_LAB_EVO_CONFIRM, F_OK) == 0, g_lab_goal == 2 ? "performance" : (g_lab_goal == 1 ? "balance" : "battery"));
+    fprintf(f, "now|radio_arm=%d|lift_pct=%d|mem_on=%d|mem_off=%d|mem_music=%d|app_front=%d|on_block=%s|off_block=%s|glances=%d|kept=%lu|short=%lu|rejected=%lu|wins=%u|reopened=%u|radio_set_aside=%lu|early_stops=%lu|short_on=%lu|short_app=%lu|short_off=%lu|short_lift=%lu|pauses=%lu|resumes=%lu|followups=%lu\n",
+            g_lab_radio_arm, g_lab_lift_pct, g_lab_mem_on_pct, g_lab_mem_off_pct, g_lab_mem_mus_pct, g_lab_app_front,
             g_lab_on.active ? g_lab_names[g_lab_on.knob] : "-", g_lab_off.active ? g_lab_names[g_lab_off.knob] : "-",
             g_lab_lift.active ? g_lab_lift.glances : 0, g_lab_blocks_kept, g_lab_blocks_short,
             g_lab_blocks_rejected, g_lab.wins_total, g_lab.reopen_total, g_lab_blocks_radio, g_lab_early_stops,
@@ -1980,6 +2142,7 @@ static int asb_lab_value(int k, int arm, const asb_lab_in_t *in) {
     case LAB_LIFT:    return asb_lab_lift_value(arm, in->lift_cfg_pct);
     case LAB_MEM_ON:  return g_lab_mem_on_arm[arm];
     case LAB_MEM_OFF: return g_lab_mem_off_arm[arm];
+    case LAB_MEM_MUS: return g_lab_mem_mus_arm[arm];
     default:          return g_lab_app_arm[arm];
     }
 }
@@ -2035,7 +2198,7 @@ static int asb_lab_pick_on(const int *c, int n, long wall) {
 }
 
 static void asb_lab_reset_outputs(void) {
-    g_lab_radio_arm = 0; g_lab_lift_pct = 0; g_lab_mem_on_pct = 0; g_lab_mem_off_pct = 0;
+    g_lab_radio_arm = 0; g_lab_lift_pct = 0; g_lab_mem_on_pct = 0; g_lab_mem_off_pct = 0; g_lab_mem_mus_pct = 0;
     g_lab_app_offset = 0; g_lab_app_front = 0;
 }
 
@@ -2044,7 +2207,7 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     if (!g_lab_loaded) return;
     if (!g_lab_evo_t0) g_lab_evo_t0 = in->wall > 0 ? in->wall : 1;
     if (!in->screen_on && g_lab_prev_on != 0) g_lab_off_spell = in->wall;
-    if (g_lab_evo_poke) { g_lab_evo_poke = 0; asb_lab_evo_check(in); asb_lab_gate_read(in->wall); }
+    if (g_lab_evo_poke) { g_lab_evo_poke = 0; asb_lab_evo_check(in); asb_lab_gate_read(in->wall); asb_lab_goal_read(); }
     if (!g_lab_safe_seen && access(ASB_LAB_EVO_SAFE, F_OK) == 0) { g_lab_safe_seen = 1; asb_lab_safe_default(in->wall); }
     if (!in->enabled) {
         asb_lab_evo_release(in, "lab_off");
@@ -2055,6 +2218,7 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         return;
     }
     asb_lab_frames_poll(in->wall);
+    asb_lab_launch_poll(in->wall);
     /* V66 dev14: no screen-on block starts in the first ASB_LAB_GLANCE_S of a screen-on spell.
      * Those seconds may be a glance, and glances are what the wake-lift trial measures: a bus
      * cap or an app lean in force then would be counted as the lift's. A block started there
@@ -2126,14 +2290,22 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         g_lab_off.evo_chk_ms = in->now_ms;
         asb_lab_evo_check(in);
     }
+    /* E19: with music playing the screen-off block is the music knob's; a block of the other
+     * context ends when the music starts or stops (it is cut short, not counted). An Evolution
+     * window stays a window of the idle knob. */
+    int off_k = (in->music && !(g_lab_off.active && g_lab_off.evo)) ? LAB_MEM_MUS : LAB_MEM_OFF;
+    if (g_lab_off.active && g_lab_off.knob != off_k) {
+        g_lab_off.active = 0; asb_lab_short(g_lab_off.knob);
+    }
     if (g_lab_off.active) {
         long dur = (long)((in->now_ms - g_lab_off.t0_ms) / 1000);
-        if (!off_ok || dur >= ASB_LAB_OFF_BLOCK_S) asb_lab_blk_end(&g_lab_off, in);
+        long max_s = g_lab_off.knob == LAB_MEM_MUS ? ASB_LAB_MUS_BLOCK_S : ASB_LAB_OFF_BLOCK_S;
+        if (!off_ok || dur >= max_s) asb_lab_blk_end(&g_lab_off, in);
         else asb_lab_blk_track(&g_lab_off, in);
     }
     if (!g_lab_off.active && off_ok) {
-        asb_lab_evo_check(in);
-        asb_lab_blk_begin(&g_lab_off, LAB_MEM_OFF, in, NULL);
+        if (off_k == LAB_MEM_OFF) asb_lab_evo_check(in);
+        if (off_k == LAB_MEM_OFF || !g_lab_evo.active) asb_lab_blk_begin(&g_lab_off, off_k, in, NULL);
     }
     if (!in->screen_on) {
         /* F3: the screen-off ticks, and the first reason no screen-off block could run in them. */
@@ -2153,6 +2325,7 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     g_lab_lift_pct = asb_lab_value(LAB_LIFT, asb_lab_arm_in_force(LAB_LIFT), in);
     g_lab_mem_on_pct = in->mem_ok ? asb_lab_value(LAB_MEM_ON, asb_lab_arm_in_force(LAB_MEM_ON), in) : 0;
     g_lab_mem_off_pct = in->mem_ok ? asb_lab_value(LAB_MEM_OFF, asb_lab_arm_in_force(LAB_MEM_OFF), in) : 0;
+    g_lab_mem_mus_pct = in->mem_ok ? asb_lab_value(LAB_MEM_MUS, asb_lab_arm_in_force(LAB_MEM_MUS), in) : 0;
     g_lab_app_front = (app_slot >= 0);
     g_lab_app_offset = g_lab_app_front ?
         in->app_base_x1000 + asb_lab_value(LAB_APP0 + app_slot, asb_lab_arm_in_force(LAB_APP0 + app_slot), in) : 0;

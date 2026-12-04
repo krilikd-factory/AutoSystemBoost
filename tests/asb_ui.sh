@@ -468,7 +468,7 @@ keys |= {'evo_r_meter_limited', 'evo_r_meter_unknown', 'evo_r_insufficient_jank_
 keys |= {'evo_v_' + v for v in re.findall(r'verdict = "([a-z_]+)"', sh)}
 keys |= {'evo_rec_' + v for v in re.findall(r'REC=([a-z_]+)', sh) if v not in ('none', 'not_requested')}
 keys |= {'evo_q_limited', 'evo_q_unknown', 'evo_meter_limited', 'evo_meter_unknown'}
-keys |= {'evo_k_' + k for k in ('radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3')}
+keys |= {'evo_k_' + k for k in ('radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3', 'membus_music')}
 assert 'evo_v_eligible_for_holdout' in keys and 'evo_rec_busy' in keys, sorted(keys)[:8]
 for f in sorted((root / 'webroot/i18n').glob('*.json')):
     d = json.loads(f.read_text(encoding='utf-8')); miss = sorted(k for k in keys if k not in d)

@@ -8256,7 +8256,9 @@ lab() {  # knob state best try n mean var jank_pairs press jank heat lastverdict
   printf 'knob|%s|%s|%s|%s|%s|0|0|0|0|0|0|0|0|0|0|0|com.secret.app|%s|-1\nkstat|%s|%s|%s|%s|%s|%s|%s|%s|7\n' \
     "$1" "$2" "$3" "$4" "$5" "${12}" "$1" "$5" "$6" "$7" "$8" "$9" "${10}" "${11}"
 }
-run() { PATH="$T/bin:$PATH" ASB_EVO_DIR="$T/d" MODDIR="$T/mod" ASB_EVO_LAB="${LABF:-$T/lab}" ASB_EVO_ENERGY="$T/energy" \
+# The measurement version is pinned here (2): the cases below step it to 3 and back.
+printf 'measure_gen=2\n' > "$T/measure.gen"
+run() { ASB_EVO_MEASURE="$T/measure.gen" PATH="$T/bin:$PATH" ASB_EVO_DIR="$T/d" MODDIR="$T/mod" ASB_EVO_LAB="${LABF:-$T/lab}" ASB_EVO_ENERGY="$T/energy" \
   ASB_EVO_SAFE="$T/safe" ASB_EVO_NOW="${NOW:-1800000000}" sh "${ENG:-$S}" "$@"; }
 ev() { printf '%s\n' "$1" | awk -F'|' -v k="$2" '$1 == "ev" && $2 == k { print $14 ":" $15 }'; }
 evf() { printf '%s\n' "$1" | awk -F'|' -v k="$2" -v f="$3" '$1 == "ev" && $2 == k { print $f }'; }
@@ -10038,7 +10040,7 @@ grep -q '^kx|membus_on|idle|[0-9]*|20|[0-9]*|0|-1|150|[0-9]*|1|-1$' "$T/lab.txt"
 grep -q '^knob|membus_on|unmeasurable|' "$T/lab.txt" || fail "the knob is not shown as unmeasurable"
 grep -q '^offw|begun=[0-9]*|kept=[0-9]*|short=[0-9]*|climate=[0-9]*|no_charge_counter=[0-9]*|busy=[0-9]*|traffic=[0-9]*|out_of_range=[0-9]*|bg_n=[0-9]*|bg_adjusted=[0-9]*$' "$T/lab.txt" || fail "offw line missing"
 grep -q '^offg|ticks=[0-9]*|ok=' "$T/lab.txt" || fail "offg line missing"
-grep -q '^kmode|holdouts=[0-9]*|canary_back=[0-9]*|recheck_back=[0-9]*|autopilot=0|confirm_each=0$' "$T/lab.txt" || fail "kmode line missing"
+grep -q '^kmode|holdouts=[0-9]*|canary_back=[0-9]*|recheck_back=[0-9]*|autopilot=0|confirm_each=0|goal=battery$' "$T/lab.txt" || fail "kmode line missing"
 tail -n 1 "$T/lab.txt" | grep -q '^now|.*|followups=[0-9]*$' || fail "the summary no longer ends with now|"
 [ "$(grep -c '^knob|' "$T/lab.txt")" = "$(grep -c '^kx|' "$T/lab.txt")" ] || fail "one kx line per knob"
 out="$("$T/st" reload)"
@@ -10046,6 +10048,440 @@ echo "$out" | grep -q '^reload aa_n=20 ' || fail "the second store did not survi
 printf 'junk' > "$T/labx.bin"; out="$("$T/st" reload)"
 echo "$out" | grep -q '^reload aa_n=0 need=0$' || fail "a damaged second store was not dropped: $out"
 echo "PASS lab evolution stages: holdout, wait for the check, allow/deny, canary rollback and pass, quick ROM/kernel re-check, Safe mode default, own-noise pairs needed and unmeasurable, second store, summary lines"
+)
+
+t_evolution_night_runtime() (
+# Evolution plan E5/E21 on the REAL planner (runtime/asb_evolution_night.sh) and the REAL head of
+# the screen-off tuner (smart_dynamic_tune.sh, up to its night override): made-up nights in the
+# sampler's n1| format, a stand-in for the one config writer, a fleet hint file.
+#  - the fleet's hint only orders the knobs; the night's arm follows ABBA and the tuner applies
+#    it only with the screen off, inside the window, for the two night keys;
+#  - a clean 10 % saving wins after 4 pairs: applied with the autopilot, then 4 canary nights;
+#    without it the win waits for "confirm allow";
+#  - a dearer setting ends after 3 pairs and nothing is written; dirty nights never count;
+#  - nights too uneven to show 3 % make the knob "unmeasurable" before anything is tried;
+#  - Safe mode refuses a start; stop removes the night's setting; start resumes a stopped run.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL evolution night: $*" >&2; exit 1; }
+N="$ROOT/runtime/asb_evolution_night.sh"
+cat > "$T/cfgw.sh" <<'X'
+[ "$1" = set ] || exit 2
+grep -v "^$2=" "$ASB_CONF" > "$ASB_CONF.t"; echo "$2=$3" >> "$ASB_CONF.t"; mv "$ASB_CONF.t" "$ASB_CONF"
+X
+printf 'hint|*/*/*/*|night_wifi_ps|screen_off|reports=5|wins=3|losses=0|median_gain_x1000=40|rank=1\nhint|*/*/*/*|night_lte|lte|reports=5|wins=0|losses=2|median_gain_x1000=0|rank=2\n' > "$T/fleet"
+BASE=1798761600   # 2027-01-01 00:00 UTC
+fresh() { rm -rf "$T/d" "$T/safe"; mkdir -p "$T/d"; printf 'net_screen_off_lte=0\nwifi_powersave=off\n' > "$T/conf"; DAY=0; }
+run() { TZ=UTC ASB_EVO_DIR="$T/d" ASB_CONF="$T/conf" ASB_EVO_CFGW="$T/cfgw.sh" ASB_EVO_FLEET="$T/fleet" ASB_EVO_SAFE="$T/safe" \
+  MODDIR="$T/mod" ASB_EVO_NOW="${NOW:-$((BASE + DAY * 86400 + 79200))}" sh "$N" "$@"; }
+pf() { sed -n "s/.*|$1=\([^|]*\).*/\1/p" "$T/d/${2:-night_plan}" 2>/dev/null | head -n 1; }
+cf() { sed -n "s/^$1=//p" "$T/conf"; }
+# One night as the sampler writes it, on the arm the planner armed; then the morning close.
+night() { # night <mw for A> <mw for B> [segs applied h_x100 music_s]
+  a="$(pf arm night_arm)"; e="$(pf exp night_arm)"; k="$(pf knob night_arm)"
+  [ -n "$a" ] || fail "no night armed on day $DAY"
+  if [ "$a" = B ]; then mw="$2"; else mw="$1"; fi
+  DAY=$((DAY + 1))
+  printf 'n1|date=%s|exp=%s|knob=%s|arm=%s|h_x100=%s|mw=%s|pph_x100=0|awake_x1000=40|kibps_x10=5|suspends=12|temp_dc=300|soc0=80|soc1=75|segs=%s|applied=%s|music_s=%s|ksrc=none|ksleep_ms=0|kawake_ms=0|ksleep_uah=0|kawake_uah=0|ksleep_vms=0|kawake_vms=0\n' \
+    "$((20270100 + DAY))" "$e" "$k" "$a" "${5:-550}" "$mw" "${3:-2}" "${4:-2}" "${6:-0}" >> "$T/d/nights.tsv"
+  NOW=$((BASE + DAY * 86400 + 25200)) run close >/dev/null
+}
+verd() { tail -n 1 "$T/d/night_verdicts.tsv" 2>/dev/null | sed -n 's/.*|verdict=\([a-z_]*\)|.*/\1/p'; }
+
+# 1. Autopilot: the fleet puts Wi-Fi power save first; ABBA; a 10 % saving wins after 4 pairs.
+fresh; true > "$T/d/auto"
+out="$(run start)"; echo "$out" | grep -q '^result=started$' && echo "$out" | grep -q '^knob=night_wifi_ps$' || fail "start: $out"
+[ "$(pf key night_arm)|$(pf value night_arm)|$(pf arm night_arm)" = 'wifi_powersave|off|A' ] || fail "first night: $(cat "$T/d/night_arm")"
+[ "$(pf until night_arm)" = $((BASE + 86400 + 21600)) ] || fail "the window does not end at the next 06:00: $(cat "$T/d/night_arm")"
+arms=''; i=0
+while [ "$(pf state)" = running ] && [ $i -lt 14 ]; do arms="$arms$(pf arm night_arm)"; night $((1000 + i % 3 * 10)) $((900 + i % 2 * 10)); i=$((i + 1)); done
+[ "$arms" = ABBAABBA ] || fail "nights did not alternate ABBA: $arms; $(cat "$T/d/night_plan"); $(tail -n 3 "$T/d/night_results.tsv" 2>&1); $(cat "$T/d/night_verdicts.tsv" 2>&1)"
+[ "$(verd)" = won ] && [ "$(pf state)" = canary ] && [ "$(cf wifi_powersave)" = screen_off ] || fail "a clean 10 % win was not applied: $(verd) $(pf state) $(cf wifi_powersave)"
+[ "$(pf value night_arm)" = screen_off ] || fail "the canary night does not run the new value"
+for i in 1 2 3 4; do night 905 905; done
+[ "$(grep -c '|verdict=canary_passed|' "$T/d/night_verdicts.tsv")" = 1 ] || fail "the canary did not pass: $(cat "$T/d/night_verdicts.tsv")"
+[ "$(pf knob)" = night_lte ] && [ "$(pf state)" = running ] || fail "the next knob did not start: $(cat "$T/d/night_plan")"
+# 2. Dirty nights do not count: a stretch without the arm, a short night, music, a mixed night.
+idx="$(pf idx)"
+night 1000 1100 2 1; night 1000 1100 2 2 200; night 1000 1100 2 2 550 7200
+[ "$(pf idx)" = "$idx" ] || fail "a dirty night counted: idx $idx -> $(pf idx)"
+# 3. A dearer setting: ends after 3 pairs, nothing written.
+i=0; while [ "$(pf state)" = running ] && [ $i -lt 14 ]; do night $((1000 + i % 3 * 10)) $((1100 + i % 2 * 10)); i=$((i + 1)); done
+[ "$(verd)" = lost_dearer ] && [ "$i" = 6 ] && [ "$(cf net_screen_off_lte)" = 0 ] || fail "dearer: $(verd) after $i nights, lte=$(cf net_screen_off_lte)"
+[ ! -s "$T/d/night_plan" ] && [ ! -f "$T/d/night_arm" ] || fail "with every knob decided, a night is still armed"
+st="$(run status)"
+echo "$st" | grep -q '^nknob|night_wifi_ps|idle|screen_off|off|nights=[0-9]*|pairs=0|median_x1000=0|verdict=canary_passed$' || fail "status wifi: $st"
+echo "$st" | grep -q '^nknob|night_lte|idle|0|1|nights=[0-9]*|pairs=3|median_x1000=[0-9]*|verdict=lost_dearer$' || fail "status lte: $st"
+echo "$st" | grep -q '^nnight|' || fail "status shows no nights: $st"
+# 4. Without the autopilot the win waits; "confirm allow" applies it under the canary.
+fresh; run start night_wifi_ps >/dev/null
+i=0; while [ "$(pf state)" = running ] && [ $i -lt 14 ]; do night $((1000 + i % 3 * 10)) $((880 + i % 2 * 10)); i=$((i + 1)); done
+[ "$(verd)" = awaiting_confirmation ] && [ "$(cf wifi_powersave)" = off ] && [ ! -f "$T/d/night_arm" ] || fail "a win without the autopilot: $(verd) $(cf wifi_powersave)"
+run status | grep -q '^nplan|knob=night_wifi_ps|.*|state=await|' || fail "status does not show the wait"
+out="$(run confirm allow)"; [ "$out" = result=applied ] && [ "$(cf wifi_powersave)" = screen_off ] && [ "$(pf state)" = canary ] || fail "confirm allow: $out"
+[ "$(run confirm allow)" = result=nothing_waiting ] || fail "a second answer was taken"
+# 5. Stop takes the night back; start resumes the same run; Safe mode refuses.
+fresh; run start night_lte >/dev/null; night 1000 900; exp="$(pf exp)"
+[ "$(run stop)" = result=stopped ] && [ ! -f "$T/d/night_arm" ] && [ "$(pf state)" = stopped ] || fail "stop"
+run start >/dev/null; [ "$(pf exp)" = "$exp" ] && [ "$(pf state)" = running ] && [ "$(pf idx)" = 1 ] && [ "$(pf arm night_arm)" = B ] || fail "start did not resume: $(cat "$T/d/night_plan")"
+true > "$T/safe"; out="$(run start || true)"; [ "$out" = result=refused_safe_mode ] || fail "Safe mode: $out"
+run close >/dev/null; [ ! -f "$T/d/night_arm" ] || fail "Safe mode left a night armed"
+# 6. Nights too uneven to show 3 % in 7 pairs: unmeasurable, nothing tried.
+fresh
+i=0; for mw in 1000 1300 800 1250 700 1100 900 1350; do i=$((i + 1)); printf 'n1|date=%s|exp=-|knob=-|arm=-|h_x100=550|mw=%s|segs=1|applied=0|music_s=0\n' "$((20261200 + i))" "$mw" >> "$T/d/nights.tsv"; done
+out="$(run start)"; [ "$(echo "$out" | head -n 1)" = result=nothing_to_try ] || fail "noisy nights: $out"
+[ "$(grep -c '|verdict=unmeasurable|' "$T/d/night_verdicts.tsv")" = 2 ] && [ ! -f "$T/d/night_arm" ] || fail "unmeasurable not recorded for both knobs"
+run status | grep -q '^need_pairs=[0-9]*$' || fail "status lacks need_pairs"
+# 7. The tuner's head: the override with the screen off inside the window, never otherwise.
+sed -n '1,/^_evn_set$/p' "$ROOT/runtime/smart_dynamic_tune.sh" > "$T/tune.sh"
+echo 'echo "lte=$(_cfg net_screen_off_lte) wifi=$(_cfg wifi_powersave)"' >> "$T/tune.sh"
+grep -q '^_evn_set$' "$T/tune.sh" || fail "the tuner's override call moved"
+printf 'net_screen_off_lte=0\nwifi_powersave=off\n' > "$T/conf"; mkdir -p "$T/d"; true > "$T/d/night_on"
+tn() { ASB_CONF="$T/conf" ASB_EVN_CFG="$T/run/cfg" ASB_EVN_ARM="$T/d/night_arm" ASB_EVN_ON="$T/d/night_on" ASB_EVN_APPLIED="$T/run/applied" sh "$T/tune.sh" 2 0 "$1" smart; }
+now="$(date +%s)"
+printf 'night1|exp=n1|knob=night_wifi_ps|arm=B|key=wifi_powersave|value=screen_off|from=%s|until=%s\n' $((now - 60)) $((now + 3600)) > "$T/d/night_arm"
+[ "$(tn 0)" = 'lte=0 wifi=screen_off' ] && grep -q '^exp=n1|arm=B|ts=[0-9]*$' "$T/run/applied" || fail "the night's value was not applied with the screen off"
+[ "$(tn 1)" = 'lte=0 wifi=off' ] && [ ! -e "$T/run/cfg" ] && [ ! -e "$T/run/applied" ] || fail "the screen coming on did not take the night's value back"
+printf 'night1|exp=n1|knob=night_wifi_ps|arm=B|key=wifi_powersave|value=screen_off|from=%s|until=%s\n' $((now + 600)) $((now + 3600)) > "$T/d/night_arm"
+[ "$(tn 0)" = 'lte=0 wifi=off' ] || fail "applied before the window"
+printf 'night1|exp=n1|knob=x|arm=B|key=cpu_max_freq|value=1|from=%s|until=%s\n' $((now - 60)) $((now + 3600)) > "$T/d/night_arm"
+tn 0 >/dev/null; [ ! -e "$T/run/cfg" ] || fail "a key outside the night knobs was applied"
+grep -q 'ASB_EVN_CFG:-/dev/.asb/evo_night_cfg' "$ROOT/runtime/asb_lte_screenoff.sh" || fail "the LTE script does not read the night's value"
+echo "PASS evolution night: fleet order, ABBA, clean win applied + canary, confirm path, dirty nights ignored, dearer stops at 3 pairs, unmeasurable, Safe mode, stop/resume, tuner override only screen-off in the window"
+)
+
+t_lab_evolution_e17_e20_runtime() (
+# Evolution plan E18-E20 and the store's growth, on the Smart lab's REAL code (src/asb_lab.h):
+#  - E18 goal: battery keeps the guards' slack, balance halves it, performance allows none and
+#    marks the settings that give up speed (wake lift -15, a bus cap with the screen on, an app
+#    leaning lower) as not to be tried;
+#  - E20 launch times: the probe's answer is taken only for the asked app and block, a slower
+#    challenger (by the goal's slack + 30 ms, 5 launches a side) is refused, too few launches
+#    never decide;
+#  - E19 music: with the screen off and music playing the bus blocks are the music knob's own,
+#    the quiet-idle knob gets none, and the summary carries both;
+#  - a store written before the music knob (7 knobs) loads with every knob and both totals kept.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL lab E17-E20: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo "SKIP lab E17-E20: no C compiler"; exit 0; }
+mkdir -p "$T/bus/DDR/soc:qcom,memlat:ddr:gold" "$T/bus/DDR/soc:qcom,gpubw" "$T/devfreq"
+printf '4224000\n' > "$T/bus/DDR/soc:qcom,gpubw/max_freq"; printf '4224000\n' > "$T/bus/DDR/hw_max_freq"; printf '547000\n' > "$T/bus/DDR/hw_min_freq"
+printf '547000 1555000 2092000 3196000 4224000\n' > "$T/bus/DDR/available_frequencies"; printf '4224000\n' > "$T/bus/DDR/soc:qcom,memlat:ddr:gold/max_freq"
+cat > "$T/e.c" <<X
+#define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/evo_gate"
+#define ASB_LAB_EVO_AUTO "$T/evo_auto"
+#define ASB_LAB_EVO_CONFIRM "$T/evo_confirm"
+#define ASB_LAB_EVO_GOAL "$T/goal"
+#define ASB_LAB_LAUNCH_FILE "$T/launch.txt"
+#define ASB_LAB_SUMMARY "$T/lab.txt"
+#define ASB_LAB_RADIO_FILE "$T/lab_radio"
+#define ASB_MEM_ROOT "$T/bus"
+#define ASB_MEM_DEVFREQ "$T/devfreq"
+#define ASB_MEM_FIXTURE_ROUND 1555000
+#define GOAL_F "$T/goal"
+#define LAUNCH_F "$T/launch.txt"
+#include "$ROOT/src/asb_lab.h"
+X
+cat >> "$T/e.c" <<'X'
+static void goal(const char *w) { FILE *f = fopen(GOAL_F, "w"); if (w) fputs(w, f); fclose(f); if (!w) remove(GOAL_F); asb_lab_goal_read(); }
+static int g_asked = 0; static char g_ask_pkg[64]; static long g_ask_since;
+static void ask(const char *p, long s) { g_asked++; snprintf(g_ask_pkg, sizeof(g_ask_pkg), "%s", p); g_ask_since = s; }
+static void answer(const char *line) { FILE *f = fopen(LAUNCH_F, "w"); fputs(line, f); fclose(f); }
+static long long g_ms = 0; static long g_wall = 1792368000L; static long g_cc = 4000000; static long long g_net = 0;
+static long rcc(void) { return g_cc; }
+static long long rnet(void) { return g_net; }
+int main(int argc, char **argv) {
+    (void)argc;
+    if (!strcmp(argv[1], "goal")) {
+        goal(NULL); printf("none %.3f\n", asb_lab_slack(0.15));
+        goal("balance\n"); printf("balance %.3f\n", asb_lab_slack(0.15));
+        goal("performance\n"); printf("performance %.3f speed lift1=%d lift0=%d memon2=%d memoff2=%d app2=%d app1=%d radio1=%d\n", asb_lab_slack(0.15),
+            asb_lab_costs_speed(LAB_LIFT, 1), asb_lab_costs_speed(LAB_LIFT, 0), asb_lab_costs_speed(LAB_MEM_ON, 2), asb_lab_costs_speed(LAB_MEM_OFF, 2),
+            asb_lab_costs_speed(LAB_APP0, 2), asb_lab_costs_speed(LAB_APP0, 1), asb_lab_costs_speed(LAB_RADIO, 1));
+        goal("junk\n"); printf("junk %.3f\n", asb_lab_slack(0.15));
+        return 0;
+    }
+    if (!strcmp(argv[1], "launch")) {
+        asb_lab_init(); asb_labx_init(1); goal(NULL);
+        g_lab_launch_ask = ask;
+        asb_lab_knob_t *kn = &g_lab.k[LAB_APP0]; kn->champion = 0; kn->challenger = 1;
+        long now = (long)time(NULL);
+        asb_lab_launch_req(LAB_APP0, 0, "com.foo", now - 900, now);
+        answer("launch1 com.other 0 3 1 2 3\n"); asb_lab_launch_poll(now + 5);
+        int other = g_lab_launch_n[0][0];
+        answer("launch1 com.foo 1 3 1 2 3\n"); asb_lab_launch_poll(now + 6);
+        int since = g_lab_launch_n[0][0];
+        char b[160]; snprintf(b, sizeof(b), "launch1 com.foo %ld 5 500 510 520 530 540\n", now - 900); answer(b); asb_lab_launch_poll(now + 7);
+        printf("asked=%d pkg=%s other=%d since=%d champ_n=%d med=%.0f\n", g_asked, g_ask_pkg, other, since, g_lab_launch_n[0][0], asb_lab_launch_med(LAB_APP0, 0));
+        asb_lab_launch_req(LAB_APP0, 1, "com.foo", now - 300, now);
+        snprintf(b, sizeof(b), "launch1 com.foo %ld 4 600 610 620 630\n", now - 300); answer(b); asb_lab_launch_poll(now + 7);
+        printf("four bad=%d\n", asb_lab_launch_bad(LAB_APP0));
+        asb_lab_launch_req(LAB_APP0, 1, "com.foo", now - 200, now);
+        snprintf(b, sizeof(b), "launch1 com.foo %ld 1 610\n", now - 200); answer(b); asb_lab_launch_poll(now + 7);
+        printf("battery med=%.0f bad=%d\n", asb_lab_launch_med(LAB_APP0, 1), asb_lab_launch_bad(LAB_APP0));
+        goal("performance\n"); printf("performance bad=%d\n", asb_lab_launch_bad(LAB_APP0));
+        goal(NULL);
+        asb_lab_launch_req(LAB_APP0, 1, "com.foo", now - 100, now);
+        snprintf(b, sizeof(b), "launch1 com.foo %ld 5 900 900 900 900 900\n", now - 100); answer(b); asb_lab_launch_poll(now + 7);
+        printf("slow bad=%d\n", asb_lab_launch_bad(LAB_APP0));
+        asb_lab_launch_req(LAB_APP0, 1, "com.foo", now - 50, now - 400);
+        snprintf(b, sizeof(b), "launch1 com.foo %ld 5 1 1 1 1 1\n", now - 50); answer(b); asb_lab_launch_poll(now);
+        printf("stale n=%d\n", g_lab_launch_n[0][1]);
+        return 0;
+    }
+    if (!strcmp(argv[1], "music")) {
+        asb_lab_load(); goal(NULL);
+        g_lab_read_cc = rcc; g_lab_read_net = rnet;
+        asb_lab_in_t in; memset(&in, 0, sizeof(in));
+        in.enabled = 1; in.explore = 1; in.soc = 60; in.bat_temp_dc = 300; in.voltage_uv = 4000000; in.unplug_age_s = 100000; in.lift_cfg_pct = 80;
+        in.mem_ok = 1; in.screen_on = 0; in.music = 1; in.idle_busy = 1;
+        asb_mem_probe_run();
+        for (int t = 0; t < 4 * 3600; t += 30) { g_ms += 30000; g_wall += 30; in.now_ms = g_ms; in.wall = g_wall; g_cc -= 30; g_net += 1024; asb_lab_tick(&in); }
+        printf("music mus_blocks=%u off_blocks=%u pct=%d\n", g_lab.k[LAB_MEM_MUS].blocks, g_lab.k[LAB_MEM_OFF].blocks, g_lab_mem_mus_pct);
+        asb_lab_summary_write(&in);
+        return 0;
+    }
+    if (!strcmp(argv[1], "store")) {
+        asb_lab_init(); asb_labx_init(0);
+        g_lab.k[LAB_RADIO].wins = 5; g_lab.k[LAB_RADIO].pairs = 11; g_lab.k[LAB_APP2].pairs = 9;
+        g_lab.wins_total = 42; g_lab.reopen_total = 7; g_labx.bg.n = 9.0; g_labx.k[LAB_APP2].nd = 9;
+        g_lab_dirty = 1; g_labx_dirty = 1;
+        asb_lab_save(); asb_labx_save();
+        printf("saved\n"); return 0;
+    }
+    if (!strcmp(argv[1], "reload")) {
+        int r = asb_lab_load();
+        printf("load=%d radio_wins=%u radio_pairs=%u app2_pairs=%u wins_total=%u reopen_total=%u mus_tried=%u mus_champ=%u bg_n=%.0f app2_nd=%u\n", r,
+            g_lab.k[LAB_RADIO].wins, g_lab.k[LAB_RADIO].pairs, g_lab.k[LAB_APP2].pairs, g_lab.wins_total, g_lab.reopen_total,
+            g_lab.k[LAB_MEM_MUS].tried, g_lab.k[LAB_MEM_MUS].champion, g_labx.bg.n, g_labx.k[LAB_APP2].nd);
+        if (g_lab_dirty) asb_lab_save();   /* as the governor does on its next save (it saves the second store too) */
+        return 0;
+    }
+    if (!strcmp(argv[1], "sizes")) { printf("%zu %zu %zu %zu\n", sizeof(asb_lab_store_t), sizeof(asb_lab_knob_t), sizeof(asb_labx_t), sizeof(asb_labx_knob_t)); return 0; }
+    return 2;
+}
+X
+"$CC" -O1 -Wall -Wextra -Werror -Wno-unused-function -o "$T/e" "$T/e.c" -lm || fail "did not compile"
+out="$("$T/e" goal)"
+echo "$out" | grep -q '^none 0.150$' && echo "$out" | grep -q '^balance 0.075$' && echo "$out" | grep -q '^junk 0.150$' || fail "goal slack: $out"
+echo "$out" | grep -q '^performance 0.000 speed lift1=1 lift0=0 memon2=1 memoff2=0 app2=1 app1=0 radio1=0$' || fail "performance: $out"
+grep -q 'g_lab_goal == 2 && asb_lab_costs_speed' "$ROOT/src/asb_lab.h" || fail "the setup does not skip what gives up speed under performance"
+out="$("$T/e" launch)"
+echo "$out" | grep -q '^asked=1 pkg=com.foo other=0 since=0 champ_n=5 med=520$' || fail "launch answers: $out"
+echo "$out" | grep -q '^four bad=0$' || fail "four launches decided: $out"
+echo "$out" | grep -q '^battery med=610 bad=0$' && echo "$out" | grep -q '^performance bad=1$' && echo "$out" | grep -q '^slow bad=1$' || fail "launch guard: $out"
+echo "$out" | grep -q '^stale n=10$' || fail "a stale answer was taken: $out"
+out="$("$T/e" music)"
+echo "$out" | grep -q '^music mus_blocks=[1-9][0-9]* off_blocks=0 ' || fail "music: $out"
+grep -q '^knob|membus_music|' "$T/lab.txt" && grep -q '^kx|membus_music|' "$T/lab.txt" && grep -q '^now|.*mem_music=' "$T/lab.txt" || fail "summary lacks the music knob: $(cat "$T/lab.txt")"
+"$T/e" store >/dev/null
+set -- $("$T/e" sizes); st="$1"; kn="$2"; xt="$3"; xk="$4"
+# The old layout: the same header and 7 knobs, then the totals (the 8th knob cut out), size patched.
+python3 - "$T/lab.bin" "$st" "$kn" 16 <<'PY' || fail "could not cut the store"
+import struct, sys
+p, st, kn, hd = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+b = open(p, 'rb').read(); assert len(b) == st, (len(b), st)
+o = b[:hd + 7 * kn] + b[hd + 8 * kn:]
+o = o[:8] + struct.pack('<I', len(o)) + o[12:]
+open(p, 'wb').write(o)
+PY
+python3 - "$T/labx.bin" "$xt" "$xk" 16 <<'PY' || fail "could not cut the second store"
+import struct, sys
+p, st, kn, hd = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+b = open(p, 'rb').read(); assert len(b) == st, (len(b), st)
+o = b[:hd + 7 * kn] + b[hd + 8 * kn:]
+o = o[:8] + struct.pack('<I', len(o)) + o[12:]
+open(p, 'wb').write(o)
+PY
+out="$("$T/e" reload)"
+echo "$out" | grep -q '^load=3 radio_wins=5 radio_pairs=11 app2_pairs=9 wins_total=42 reopen_total=7 mus_tried=1 mus_champ=0 bg_n=9 app2_nd=9$' || fail "an old store lost data: $out"
+out="$("$T/e" reload)"; echo "$out" | grep -q '^load=0 radio_wins=5 .* bg_n=9 app2_nd=9$' || fail "the grown store was not saved in the new layout: $out"
+echo "PASS lab E17-E20: goal slack and speed rule, launch guard (asked app and block only, 5 a side, goal slack + 30 ms, stale answers dropped), music bus blocks apart from quiet idle, old 7-knob store migrates"
+)
+
+t_evolution_night_sampler_runtime() (
+# Evolution plan E4/E5 on the REAL night sampler (src/asb_evonight.h) and the REAL lab header:
+# a simulated night, 00:00-06:00 UTC, two screen-off stretches with a screen-on glance between,
+# the charge counter falling, a KRILIKD energy file (contract 1) and suspend_stats counting.
+#  - one n1| line on the morning, for the window's date, with both stretches, the arm applied in
+#    each (the tuner's file seen a minute in), the cost in mW and the kernel's sleep/awake split;
+#  - the planner is asked to close only with night experiments on;
+#  - a stretch without the tuner's file counts as not applied; an arm changed mid-night is
+#    "mixed"; a night under 3 h is not written; a restart keeps the night but not the stretch;
+#  - without the KRILIKD file (or a contract other than 1) the line says ksrc=none.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL night sampler: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo "SKIP night sampler: no C compiler"; exit 0; }
+cat > "$T/n.c" <<X
+#define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/evo_gate"
+#define ASB_LAB_EVO_AUTO "$T/evo_auto"
+#define ASB_LAB_EVO_CONFIRM "$T/evo_confirm"
+#define ASB_LAB_EVO_GOAL "$T/goal"
+#define ASB_LAB_SUMMARY "$T/lab.txt"
+#define ASB_LAB_RADIO_FILE "$T/lab_radio"
+#define ASB_EVN_DIR "$T/evo"
+#define ASB_EVN_RUN "$T/run"
+#define ASB_KENERGY_PATH "$T/kenergy"
+#define ASB_SUSPENDS_PATH "$T/susp"
+#define TDIR "$T"
+#include "$ROOT/src/asb_lab.h"
+#include "$ROOT/src/asb_evonight.h"
+X
+cat >> "$T/n.c" <<'X'
+static long g_cc = 4000000; static long long g_net = 0, g_susp = 100, g_ks = 0, g_ka = 0, g_kus = 0, g_kua = 0;
+static long rcc(void) { return g_cc; }
+static long long rnet(void) { return g_net; }
+static int g_kmode = 1;
+static void put(const char *name, const char *txt) { char p[512]; snprintf(p, sizeof(p), "%s/%s", TDIR, name); FILE *f = fopen(p, "w"); fputs(txt, f); fclose(f); }
+static void kfiles(void) {
+    char b[512];
+    snprintf(b, sizeof(b), "%lld\n", g_susp); put("susp", b);
+    if (!g_kmode) { remove(ASB_KENERGY_PATH); return; }
+    snprintf(b, sizeof(b), "contract=%d\nsource=battery\nsuspends=%lld\nsleep_ms=%lld\nawake_ms=%lld\nsleep_uah=%lld\nawake_uah=%lld\nnow_uah=1\nboot_ms=1\nsleep_valid_ms=%lld\nawake_valid_ms=%lld\n",
+             g_kmode == 2 ? 2 : 1, g_susp, g_ks, g_ka, g_kus, g_kua, g_ks, g_ka);
+    put("kenergy", b);
+}
+static void arm(const char *a) { char b[256]; snprintf(b, sizeof(b), "night1|exp=n7|knob=night_lte|arm=%s|key=net_screen_off_lte|value=1|from=0|until=9999999999\n", a); put("evo/night_arm", b); }
+static void applied(const char *a, long ts) { char b[128]; if (!a) { remove(ASB_EVN_APPLIED); return; } snprintf(b, sizeof(b), "exp=n7|arm=%s|ts=%ld\n", a, ts); put("run/evo_night_applied", b); }
+/* run from..to (UTC seconds of the day, from 2027-01-02 00:00) with the screen as given */
+static asb_lab_in_t g_in;
+static void run(long day0, long from, long to, int screen, int music) {
+    for (long t = from; t < to; t += 30) {
+        g_in.wall = day0 + t; g_in.screen_on = screen; g_in.music = music; g_in.idle_busy = (t / 30) % 10 == 0;
+        if (!screen) { g_cc -= 25; g_net += 2048; g_ks += 27000; g_ka += 3000; g_kus += 15; g_kua += 10; if ((t / 30) % 20 == 0) g_susp++; }
+        else { g_cc -= 200; g_ka += 30000; g_kua += 200; }
+        kfiles();
+        asb_evn_tick(&g_in);
+    }
+}
+static int restart_mid = 0;
+int main(int argc, char **argv) {
+    const char *mode = argc > 1 ? argv[1] : "full";
+    g_lab_read_cc = rcc; g_lab_read_net = rnet;
+    memset(&g_in, 0, sizeof(g_in)); g_in.soc = 80; g_in.bat_temp_dc = 290; g_in.voltage_uv = 3900000;
+    long day0 = 1798848000L;    /* 2027-01-02 00:00 UTC */
+    if (!strcmp(mode, "nok")) g_kmode = 0;
+    if (!strcmp(mode, "k2")) g_kmode = 2;
+    if (!strcmp(mode, "restart")) restart_mid = 1;
+    arm("B");
+    run(day0, -3600, 600, 1, 0);                       /* 23:00-00:10 screen on */
+    applied("B", day0 + 600);
+    run(day0, 600, 2 * 3600, 0, 0);                      /* 00:10-02:00 off */
+    applied(NULL, 0);
+    run(day0, 2 * 3600, 2 * 3600 + 300, 1, 0);           /* a glance */
+    if (!strcmp(mode, "unapplied")) applied(NULL, 0); else applied("B", day0 + 2 * 3600 + 300);
+    if (!strcmp(mode, "mixed")) arm("A");
+    if (restart_mid) {
+        run(day0, 2 * 3600 + 300, 3 * 3600, 0, 0);
+        memset(&g_evn, 0, sizeof(g_evn)); g_evn_loaded = 0;   /* the governor restarts */
+        run(day0, 3 * 3600, 5 * 3600 + 3000, 0, 0);
+    } else if (!strcmp(mode, "short")) {
+        run(day0, 2 * 3600 + 300, 3 * 3600, 0, 0);
+        run(day0, 3 * 3600, 5 * 3600 + 3000, 1, 0);
+    } else {
+        run(day0, 2 * 3600 + 300, 5 * 3600 + 3000, 0, !strcmp(mode, "music"));   /* 02:05-05:50 off */
+    }
+    applied(NULL, 0);
+    run(day0, 5 * 3600 + 3000, 6 * 3600 + 120, 1, 0);   /* the morning */
+    printf("ask=%d written=%ld\n", g_evn_close_ask, g_evn_written);
+    return 0;
+}
+X
+"$CC" -O1 -Wall -Wextra -Werror -Wno-unused-function -o "$T/n" "$T/n.c" -lm || fail "did not compile"
+one() { rm -rf "$T/evo" "$T/run"; mkdir -p "$T/evo" "$T/run"; [ "${2:-}" = on ] && true > "$T/evo/night_on"; TZ=UTC "$T/n" "$1" > "$T/out"; cat "$T/evo/nights.tsv" 2>/dev/null || true; }
+f() { printf '%s\n' "$1" | tr '|' '\n' | sed -n "s/^$2=//p"; }
+l="$(one full on)"
+[ "$(cat "$T/out")" = 'ask=1 written=1' ] || fail "full night: $(cat "$T/out")"
+[ "$(f "$l" date)|$(f "$l" exp)|$(f "$l" knob)|$(f "$l" arm)|$(f "$l" segs)|$(f "$l" applied)|$(f "$l" ksrc)" = '20270102|n7|night_lte|B|2|2|krilikd' ] || fail "full night line: $l"
+h="$(f "$l" h_x100)"; [ "$h" -ge 550 ] && [ "$h" -le 565 ] || fail "screen-off hours $h: $l"
+mw="$(f "$l" mw)"; [ "$mw" -gt 0 ] || fail "no cost: $l"
+aw="$(f "$l" awake_x1000)"; [ "$aw" -ge 95 ] && [ "$aw" -le 110 ] || fail "the kernel's awake share is not used ($aw): $l"
+[ "$(f "$l" ksleep_ms)" -gt 0 ] && [ "$(f "$l" ksleep_uah)" -gt 0 ] && [ "$(f "$l" suspends)" -gt 0 ] && [ "$(f "$l" music_s)" = 0 ] || fail "counters: $l"
+l="$(one full)"; [ "$(cat "$T/out")" = 'ask=0 written=1' ] || fail "the planner was asked with night experiments off"
+l="$(one unapplied on)"; [ "$(f "$l" applied)" = 1 ] || fail "a stretch without the tuner's file counted as applied: $l"
+l="$(one mixed on)"; [ "$(f "$l" arm)" = mixed ] || fail "an arm changed mid-night: $l"
+l="$(one short on)"; [ -z "$l" ] && [ "$(cat "$T/out")" = 'ask=0 written=0' ] || fail "a short night was written: $l"
+l="$(one restart on)"; s="$(f "$l" segs)"; [ "$s" = 2 ] && [ "$(f "$l" h_x100)" -lt "$h" ] || fail "restart: $l"
+l="$(one music on)"; [ "$(f "$l" music_s)" -ge 13000 ] || fail "music time: $l"
+l="$(one nok on)"; [ "$(f "$l" ksrc)" = none ] && [ "$(f "$l" ksleep_ms)" = -1 ] && [ "$(f "$l" awake_x1000)" -ge 0 ] || fail "without the kernel file: $l"
+l="$(one k2 on)"; [ "$(f "$l" ksrc)" = none ] || fail "an unknown contract was read: $l"
+echo "PASS night sampler: one line per night with stretches, arm applied, cost, kernel split; planner asked only when on; unapplied, mixed, short, restart, music, no kernel file, unknown contract"
+)
+
+t_evolution_goal_registry_probe_runtime() (
+# Evolution plan E17 (registry), E18 (goal) and E20 (launch probe), the REAL scripts:
+#  - goal: battery by default; balance/performance written, the lab asked to re-check, the choice
+#    journaled as a consent; anything else refused;
+#  - registry: every setting once, ten fields, what the phone lacks marked have=0, protected
+#    settings never "active", the night knobs and the music bus in it;
+#  - the launch probe: the events buffer when it has the app, the main buffer's "Displayed" line
+#    otherwise (+489ms and +1s23ms), only after the block began, only the asked app, numbers only.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_evolution.sh"
+fail() { echo "FAIL evolution goal/registry/probe: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/mod/runtime" "$T/d" "$T/bin" "$T/dev"
+cp "$ROOT/runtime/asb_evolution.policy" "$T/mod/runtime/"
+printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s",\n  "measure_gen": 2\n}\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  1111111111111111111111111111111111111111111111111111111111111111 > "$T/mod/release-manifest.json"
+printf '#!/bin/sh\necho rom-A\n' > "$T/bin/getprop"; printf '#!/bin/sh\necho "$*" >> "%s/asb.calls"\n' "$T" > "$T/bin/asb"; chmod +x "$T/bin/getprop" "$T/bin/asb"
+printf 'mem|bus_dcvs|voters=2|active=1|cap_now=0|yields=0|x=0|y=0|z=0\n' > "$T/lab"
+run() { PATH="$T/bin:$PATH" ASB_EVO_DIR="$T/d" MODDIR="$T/mod" ASB_EVO_LAB="$T/lab" ASB_EVO_ENERGY="$T/energy" ASB_EVO_SAFE="$T/safe" \
+  ASB_EVO_GATE="$T/dev/evo_gate" ASB_EVO_BIN="$T/bin/asb" ASB_EVO_REGISTRY="$ROOT/runtime/asb_evolution_registry.tsv" ASB_EVO_NOW=1800000000 sh "$S" "$@"; }
+run selftest >/dev/null
+[ "$(run goal)" = goal=battery ] || fail "the default goal is not battery"
+[ "$(run goal performance)" = result=performance ] && [ "$(cat "$T/d/goal")" = performance ] && [ "$(run goal)" = goal=performance ] || fail "goal performance"
+sleep 1; grep -q 'evo-check' "$T/asb.calls" || fail "the lab was not asked to re-check the goal"
+grep -q '|note:consent|what=goal;state=performance;' "$T/d/journal" || fail "the goal is not journaled"
+[ "$(run goal turbo || true)" = result=invalid_goal ] && [ "$(cat "$T/d/goal")" = performance ] || fail "an unknown goal was taken"
+run status | grep -q '^goal=performance$' || fail "status lacks the goal"
+reg="$(run registry)"
+n="$(printf '%s\n' "$reg" | grep -c '^reg|')"
+[ "$n" = "$(grep -vc '^#' "$ROOT/runtime/asb_evolution_registry.tsv" | tr -d ' ')" ] || [ "$n" = "$(grep -v '^#' "$ROOT/runtime/asb_evolution_registry.tsv" | grep -c .)" ] || fail "registry lines: $n"
+printf '%s\n' "$reg" | awk -F'|' '$1 == "reg" && (NF != 12 || $12 !~ /^have=[01]$/) { bad = 1 } END { exit bad }' || fail "a registry line is not 10 fields + have"
+[ "$(printf '%s\n' "$reg" | cut -d'|' -f2 | sort | uniq -d)" = '' ] || fail "a setting is listed twice"
+for k in radio wake_lift membus_on membus_off membus_music app1 app2 app3 night_lte night_wifi_ps; do
+  printf '%s\n' "$reg" | grep -q "^reg|$k|[a-z]*|[a-z]*|[a-z_,]*|[^|]*|[a-z_]*|[^|]*|[^|]*|[^|]*|active|have=[01]$" || fail "$k not active in the registry"
+done
+printf '%s\n' "$reg" | grep -q '^reg|membus_music|.*|bus_dcvs_voters|active|have=1$' || fail "the bus need was not seen: $reg"
+printf '%s\n' "$reg" | grep -q '^reg|night_vm_writeback|.*|krilikd_energy|planned|have=0$' || fail "a missing KRILIKD file not marked"
+printf '%s\n' "$reg" | grep -E '^reg\|(gaming|navigation)\|' | grep -qv '|protected|' && fail "a protected setting is not protected"
+grep -q 'membus_music' "$ROOT/runtime/asb_evolution.policy" || fail "the policy does not allow the music bus"
+# The launch probe.
+P="$ROOT/runtime/asb_launch_probe.sh"
+cat > "$T/bin/lc" <<'X'
+#!/bin/sh
+case "$*" in
+*events*) [ -n "${NOEV:-}" ] && exit 0
+  echo "--------- beginning of events"
+  echo "  1800000100.123  1234  1300 I wm_activity_launch_time: [0,224466,com.foo.bar/.Main,532]"
+  echo "  1799999000.000  1 1 I wm_activity_launch_time: [0,1,com.foo.bar/.Main,999]"
+  echo " 1800000200.5 1 1 I wm_activity_launch_time: [0,2,com.other/.X,100]" ;;
+*) echo " 1800000300.1 1 1 I ActivityTaskManager: Displayed com.foo.bar/.Main for user 0: +489ms"
+   echo " 1800000301.1 1 1 I ActivityTaskManager: Displayed com.foo.bar/.B: +1s23ms"
+   echo " 1799000301.1 1 1 I ActivityTaskManager: Displayed com.foo.bar/.B: +2s0ms" ;;
+esac
+X
+chmod +x "$T/bin/lc"
+pr() { ASB_LOGCAT="$T/bin/lc" ASB_LAUNCH_OUT="$T/l.txt" ASB_LAUNCH_LOCK="$T/l.lock" sh "$P" "$@"; cat "$T/l.txt" 2>/dev/null; rm -f "$T/l.txt"; }
+[ "$(pr com.foo.bar 1800000000)" = 'launch1 com.foo.bar 1800000000 1 532' ] || fail "events buffer: $(pr com.foo.bar 1800000000)"
+[ "$(NOEV=1 pr com.foo.bar 1800000000)" = 'launch1 com.foo.bar 1800000000 2 489 1023' ] || fail "main buffer: $(NOEV=1 pr com.foo.bar 1800000000)"
+[ "$(pr com.none 1800000000)" = 'launch1 com.none 1800000000 0' ] || fail "an app with no launches"
+[ -z "$(pr 'com.foo;rm' 1800000000)" ] && [ -z "$(pr com.foo.bar abc)" ] || fail "a bad argument was used"
+mkdir "$T/l.lock"; [ -z "$(pr com.foo.bar 1800000000)" ] || fail "a probe ran beside another"
+echo "PASS evolution goal/registry/probe: goal default/write/journal/refuse, registry complete and needs checked, launch probe both buffers with ms and s+ms, window, app, lock"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
