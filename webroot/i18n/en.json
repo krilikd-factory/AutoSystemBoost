@@ -5011,5 +5011,21 @@
   "lr_kd_rej": "Not counted",
   "lr_kd_last": "Last window",
   "lr_kd_nights": "Nights",
-  "hdr_vitals_aria": "CPU %1 - open Monitor"
+  "hdr_vitals_aria": "CPU %1 - open Monitor",
+  "lvh_cov": "Measured %1 of the last %2: history builds up while Monitor is open and is kept for a day.",
+  "lvh_min": "Min",
+  "lvh_avg": "Average",
+  "lvh_max": "Max",
+  "lvh_delta": "Change",
+  "lvh_delta_sub": "over %1",
+  "lvh_zones": "Time in each zone",
+  "lvh_over": "Above about %1, where the system holds performance back: %2 in this period.",
+  "lvh_room": "At the peak there were %1 left before the limit (about %2).",
+  "lvh_drain": "On average about %1 %/h: at this load the remaining %2% lasts about %3.",
+  "lvh_long_heat": "CPU peak %1 °C · above 45 °C for %2",
+  "lvh_long_skin": "Shell above 40 °C for %1",
+  "lvh_long_drain": "Average drain %1 %/h",
+  "lvh_long_scr": "screen on %1 · off %2 %/h",
+  "lvh_long_jank": "Late frames %1% of %2",
+  "lvh_long_t": "For comparison - the forever log"
 }

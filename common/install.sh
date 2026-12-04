@@ -195,6 +195,83 @@ asb_normalize_module_layout() {
 
 }
 
+# The category map: every WebUI category, with how many settings it holds and how many of
+# them this install carries away from the defaults.
+#
+# The sections above show what the installer itself built (overlays, the native governor, the
+# Zygisk payload), and that is only part of ASB: network, kernel, interface and most battery
+# work are applied by the runtime after reboot and never printed a line here. A log of six
+# headings read as a smaller module than the nine-category WebUI it installs (owner, test50).
+#
+# Not a checklist of things "done": counts come from the installed config. The category of a
+# key is the WebUI's own CFG_GROUP_OF table, read from the shipped index.html, so the two can
+# never disagree; the owner class (internal keys have no card) is config/key_ownership.tsv;
+# "not default" compares with config/governor.conf.shipped. Two awk passes, no loop over keys
+# in shell - a few milliseconds on a phone. Any missing input skips the block silently.
+asb_category_map() {
+  _cm_html="$MODPATH/webroot/index.html"
+  _cm_conf="$MODPATH/config/governor.conf"
+  _cm_ship="$MODPATH/config/governor.conf.shipped"
+  _cm_own="$MODPATH/config/key_ownership.tsv"
+  [ -f "$_cm_html" ] && [ -s "$_cm_conf" ] && [ -s "$_cm_own" ] || return 0
+  [ -s "$_cm_ship" ] || _cm_ship="$_cm_conf"
+  _cm_map="$(awk '/^const CFG_GROUP_OF = \{/ { b = 1 } b { print } b && /^\};/ { exit }' "$_cm_html" 2>/dev/null)"
+  [ -n "$_cm_map" ] || return 0
+  _cm_rows="$(printf '%s\n' "$_cm_map" | awk '
+    FNR == 1 { f++ }
+    f == 1 {
+      s = $0; gsub(/\/\*[^*]*\*\//, "", s)
+      while (match(s, /[A-Za-z0-9_]+:\047[a-z]+\047/)) {
+        kv = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+        p = index(kv, ":"); v = substr(kv, p + 2); sub(/\047$/, "", v)
+        grp[substr(kv, 1, p - 1)] = v
+      }
+      next
+    }
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    f == 2 { split($0, o, "|"); own[o[1]] = o[2]; next }
+    {
+      p = index($0, "="); if (p < 2) next
+      k = substr($0, 1, p - 1); v = substr($0, p + 1)
+      gsub(/[[:space:]]/, "", k); gsub(/[ \t\r]/, "", v)
+    }
+    f == 3 { ship[k] = v; next }
+    f == 4 {
+      if (!(k in own) || own[k] == "internal") next
+      g = (k ~ /^dsp_eq_/) ? "audio" : ((k in grp) ? grp[k] : "ui")
+      n[g]++; if ((k in ship) && ship[k] != v) m[g]++
+    }
+    END {
+      split("iface feel net camera audio battery kernel zygisk ui", ord, " ")
+      for (i = 1; i <= 9; i++) printf "%s %d %d\n", ord[i], n[ord[i]], m[ord[i]]
+    }' - "$_cm_own" "$_cm_ship" "$_cm_conf" 2>/dev/null)"
+  [ -n "$_cm_rows" ] || return 0
+  _cm_tot=0
+  for _cm_n in $(printf '%s\n' "$_cm_rows" | awk '{ print $2 }'); do _cm_tot=$((_cm_tot + _cm_n)); done
+  [ "$_cm_tot" -gt 0 ] || return 0
+  ui_print " "
+  ui_print "  🗂  $(printf "${ASB_SEC_WEBUI_MAP:-WEBUI · %s settings in 9 categories}" "$_cm_tot")"
+  printf '%s\n' "$_cm_rows" | while read -r _cm_g _cm_n _cm_m; do
+    case "$_cm_g" in
+      iface)   _cm_l="${ASB_GRP_IFACE:-Interface}" ;;
+      feel)    _cm_l="${ASB_GRP_FEEL:-Display & Haptics}" ;;
+      net)     _cm_l="${ASB_GRP_NET:-Network}" ;;
+      camera)  _cm_l="${ASB_GRP_CAMERA:-Camera}" ;;
+      audio)   _cm_l="${ASB_GRP_AUDIO:-Audio}" ;;
+      battery) _cm_l="${ASB_GRP_BATTERY:-Battery}" ;;
+      kernel)  _cm_l="${ASB_GRP_KERNEL:-Kernel}" ;;
+      zygisk)  _cm_l="${ASB_GRP_ZYGISK:-Zygisk}" ;;
+      *)       _cm_l="${ASB_GRP_SYSTEM:-System}" ;;
+    esac
+    _cm_s="$(printf "${ASB_L_GRP_N:-%s · %s settings}" "$_cm_l" "$_cm_n")"
+    [ "$_cm_m" -gt 0 ] 2>/dev/null && _cm_s="${_cm_s}$(printf "${ASB_L_GRP_MINE:- · %s not default}" "$_cm_m")"
+    ui_print "      •  ${_cm_s}"
+  done
+  ui_print "      +  ${ASB_L_GRP_MORE:-also: Infirmary · Evolution Engine · Infinite log · asbdiag}"
+  ui_print "      ↳  ${ASB_L_GRP_AFTER:-network, kernel, interface and battery settings apply after reboot}"
+  unset _cm_html _cm_conf _cm_ship _cm_own _cm_map _cm_rows _cm_tot _cm_n _cm_m _cm_g _cm_l _cm_s
+}
+
 asb_end_banner() {
   # A one-glance summary of what ended up enabled - the sections above show the work, this
   # shows the final category picture so the install closes like the action screen.
@@ -274,6 +351,7 @@ asb_end_banner() {
   fi
   ui_print "      ↳  ${ASB_L_ZY_CHECK:-runtime activation: check WebUI after reboot}"
   unset _zy64 _zy32
+  asb_category_map
   # No screen-clearing block of blank lines before the summary any more (test39): managers
   # save the install output as a log, and sixty empty lines in the middle of it read as a
   # fault. The summary below repeats what matters, so it stands on its own at the bottom.
