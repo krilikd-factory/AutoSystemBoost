@@ -9420,6 +9420,161 @@ done
 echo 'PASS action refused summary: latest per-key ledger state, recovery, localized refusal and no false all-OK'
 )
 
+t_action_device_check_runtime() (
+# Runtime: Action's "CHECKED ON THE DEVICE" matrix runs the REAL block (from the tally to the
+# verdict) against a fixture device: per-category counts, wait vs bad for boot-only properties,
+# not-supported names, ledger refusals that no longer hide behind other NOT APPLIED lines, the
+# kernel verify rows, Russian strings, and the 12 locales.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+A="$ROOT/action.sh"
+fail() { echo "FAIL action device check: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/asb"
+build() {   # $1 = output script, $2 = optional locale file
+  {
+    printf 'MODDIR=%s\nPROFILE=balanced\n' "$T/mod"
+    sed -n '/^_s() {/p; /^_f() {/p; /^_join() {/,/^}/p; /^_cfg() {/,/^}/p; /^_feat() {/,/^}/p' "$A"
+    sed -n '/^T_BAD_HEAD=/p; /^T_ALL_OK=/p; /^T_ALL_REFUSED=/p; /^T_B_[A-Z_]*=/p; /^T_LC_[A-Z_]*=/p' "$A"
+    [ -z "${2:-}" ] || cat "$2"
+    cat <<'STUB'
+getprop() { sed -n "s/^$1=//p" "$FIX/props" | head -1; }
+pgrep() { grep -qE -- "$2" "$FIX/procs"; }
+_asb_effect_files() { :; }
+_a_prof=hifi; _a_loud=stock; _a_dsp=off; _blur=0; _c_lvl=0
+_a_safe_state=SAFE_MEDIA_VOLUME_ACTIVE; _a_safe_prop=""
+_a_rs=max; _a_rs_sb=179; _a_vs=stock; _zy_state=rejected
+STUB
+    sed -n '/^_bad=""$/,/^# The link, not the launch\./p' "$A"
+  } | sed -e "s#/data/adb/asb/#$T/asb/#g" -e "s#/proc/sys/net/core/rps_sock_flow_entries#$T/rps#g" > "$1"
+  grep -q '_lc_rows=' "$1" || fail 'matrix block not extracted'
+}
+build "$T/run.sh"
+export FIX="$T"
+cat > "$T/mod/config/governor.conf" <<'C'
+ltpo_force=1
+ltpo_video=1
+net_rps=all
+net_lte_light=1
+CAMERA_PREVIEW_TNR=on
+audio_remove_volume_limit=1
+audio_resampler=max
+bt_a2dp_offload=off
+night_charge_enable=1
+gms_freeze=safe
+log_level=0
+zygisk_enabled=1
+C
+: > "$T/mod/features.conf"
+printf 'persist.audio.uhqa=1\npersist.camera.tnr.preview=1\npersist.bluetooth.a2dp_offload.disabled=true\npersist.log.tag=S\nro.audio.resampler.psd.stopband=140\n' > "$T/props"
+printf 'asb_governor\nasb_ltpo_touch.sh\n' > "$T/procs"
+echo 4096 > "$T/rps"
+touch "$T/asb/lte_screenoff.unsupported"
+printf 'state=not_exposed\n' > "$T/asb/night_charge.status"
+printf 'com.google.x|1\n' > "$T/asb/gms_components_frozen"
+printf 'net_congestion=ok\nnet_qdisc=failed\nnet_handover_active=1\nnet_qdisc=ok\nwifi_country=unavailable\nnet_mtu_probing=pending\n' > "$T/asb/net_apply_result"
+cat > "$T/asb/apply_ledger" <<'L'
+1|settings|window_animation_scale|0.5|1|x|applied
+2|settings|pointer_speed|3|0|x|not_writable
+3|settings|ntp_server|x|y|x|not_writable
+4|reconcile|pointer_speed|3|0|x|applied
+L
+cat > "$T/mod/runtime/asb_kernel_controls.sh" <<'K'
+[ "$1" = verify ] || exit 9
+printf 'mglru_mode|holds|on|7|7\nkernel_bore|not_exposed|on|unknown|none\nkernel_sched_stats|drift|off|1|0\nkernel_rt_boost|stock|stock|unknown|none\n'
+K
+touch -d '2001-01-01' "$T/mod/config/governor.conf"
+out="$(sh "$T/run.sh")"
+want() { printf '%s\n' "$out" | grep -F -- "$1" >/dev/null || fail "missing [$1] in: $out"; }
+want 'CHECKED ON THE DEVICE · 11 of 18 working'
+want '⚠️  Display & Haptics  1/3'
+want '⚠️  Network  2/3  ·  1 after reboot  ·  2 not supported'
+want '✅  Camera  1/1'
+want '⚠️  Audio  2/4'
+want '✅  Battery  2/2  ·  1 not supported'
+want '⚠️  Kernel  1/2  ·  1 not supported'
+want '⚠️  Zygisk  0/1'
+want '✅  Interface  1/1'
+want 'Not supported on this device: wifi_country, net_lte_light, night_charge, kernel_bore'
+want '✅  System  1/1'
+printf '%s\n' "$out" | grep -q 'Nothing enabled to check' && fail "idle line with every category in use: $out"
+printf '%s\n' "$out" | grep -q 'governor is not running' && fail "running governor reported: $out"
+want 'ltpo_video: enabled in WebUI, not active on the device'
+want 'net_rps: enabled in WebUI, not active on the device'
+want 'ro.audio.resampler.psd.stopband: should be 179, device has 140'
+want 'kernel_sched_stats: should be 0, device has 1'
+want 'pointer_speed: refused by the system (not_writable)'
+want 'zygisk: refused by the system (rejected)'
+want 'NOT APPLIED'
+printf '%s\n' "$out" | grep -q 'ntp_server' && fail "retired ledger key counted: $out"
+printf '%s\n' "$out" | grep -q 'net_handover_active' && fail "handover state counted as a setting: $out"
+printf '%s\n' "$out" | grep -q 'All configured tweaks verified applied' && fail "all-OK printed next to failures: $out"
+# A WebUI change after this boot: the read-only property waits for the reboot, it is not a failure.
+touch "$T/mod/config/governor.conf"
+out="$(sh "$T/run.sh")"
+want '⚠️  Audio  2/3  ·  1 after reboot'
+printf '%s\n' "$out" | grep -q 'psd.stopband: should be' && fail "boot-only property reported as failed before a reboot: $out"
+# Nothing enabled: no matrix, the clean verdict stays.
+: > "$T/mod/config/governor.conf"; : > "$T/asb/apply_ledger"; rm -f "$T/asb/net_apply_result"
+sed -i -e 's/^_a_prof=hifi/_a_prof=stock/' -e 's/^_a_rs=max/_a_rs=stock/' "$T/run.sh"
+printf 'asb_governor\n' > "$T/procs"
+printf 'mglru_mode|stock|stock|unknown|none\n' > "$T/k"; printf '#!/bin/sh\ncat %s\n' "$T/k" > "$T/mod/runtime/asb_kernel_controls.sh"
+out="$(sh "$T/run.sh")"
+want 'CHECKED ON THE DEVICE · 1 of 1 working'
+want '✅  Battery  1/1'
+want 'Nothing enabled to check: Interface, Display & Haptics, Network, Camera, Audio, Kernel, Zygisk, System'
+want 'All configured tweaks verified applied'
+# Russian strings, from the real locale file.
+touch -d '2001-01-01' "$T/mod/config/governor.conf"; printf 'log_level=0\n' > "$T/mod/config/governor.conf"
+build "$T/run-ru.sh" "$ROOT/runtime/i18n/action_ru.sh"
+sed -i -e 's/^_a_prof=hifi/_a_prof=stock/' -e 's/^_a_rs=max/_a_rs=stock/' "$T/run-ru.sh"
+out="$(sh "$T/run-ru.sh")"
+want 'ПРОВЕРЕНО НА УСТРОЙСТВЕ · работает 2 из 2'
+want '✅  Система  1/1'
+for f in "$ROOT"/runtime/i18n/action_*.sh; do
+  for k in HEAD:2 WAIT_N:1 NOSUP_N:1 NOSUP:1 IDLE:1 OFF:1 DRIFT:3 REFUSED:2 G_IFACE:0 G_FEEL:0 G_NET:0 G_CAMERA:0 G_AUDIO:0 G_BATTERY:0 G_KERNEL:0 G_ZYGISK:0 G_UI:0; do
+    [ "$(grep -c "^T_LC_${k%:*}=" "$f")" = 1 ] || fail "T_LC_${k%:*} missing/duplicated in ${f##*/}"
+    [ "$(sed -n "s/^T_LC_${k%:*}=//p" "$f" | grep -o '%s' | wc -l)" -eq "${k#*:}" ] || fail "T_LC_${k%:*} placeholders in ${f##*/}"
+  done
+done
+echo 'PASS action device check: per-category enabled-vs-working matrix, after-reboot vs failed, not-supported names, ledger refusals listed beside other failures, kernel verify rows, retired keys skipped, Russian and 12 locales'
+)
+
+t_kernel_controls_verify_readonly_runtime() (
+# Runtime: asb_kernel_controls.sh verify compares each control with the value apply would write
+# and never writes a node, a baseline or a debugfs mount - under bash, busybox sh and mksh.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL kernel verify: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/n" "$T/m" "$T/st"
+echo 7 > "$T/n/mglru"; echo 1 > "$T/n/tm"; echo 0 > "$T/n/ss"; echo 0 > "$T/n/pred"; echo 2 > "$T/n/usb"; echo 1000 > "$T/n/ttl"
+printf 'mglru_mode=on\nkernel_timer_migration=off\nkernel_sched_stats=off\nkernel_sched_autogroup=stock\nkernel_lpm_prediction=on\nkernel_usb_autosuspend=on\nkernel_mglru_min_ttl=1000\nkernel_sched_nr_migrate=4\n' > "$T/m/governor.conf"
+echo balanced > "$T/m/current_profile"
+ran=0
+for sh in bash "busybox sh" mksh; do
+  command -v "${sh%% *}" >/dev/null 2>&1 || continue
+  [ "$sh" != "busybox sh" ] || busybox sh -c : 2>/dev/null || continue
+  out="$(MODDIR="$T/m" ASB_CONF="$T/m/governor.conf" ASB_KERNEL_STATE_DIR="$T/st" \
+    ASB_MGLRU_ENABLED_NODE="$T/n/mglru" ASB_TIMER_MIGRATION_NODE="$T/n/tm" ASB_SCHED_STATS_NODE="$T/n/ss" \
+    ASB_SCHED_AUTOGROUP_NODE="$T/n/x" ASB_LPM_PREDICTION_NODE="$T/n/pred" ASB_USB_AUTOSUSPEND_NODE="$T/n/usb" \
+    ASB_MGLRU_MIN_TTL_NODE="$T/n/ttl" ASB_SCHED_NR_MIGRATE_NODE="$T/n/none" ASB_SCHED_CHILD_RUNS_FIRST_NODE="$T/n/x" \
+    ASB_RT_BOOST_NODE="$T/n/x" ASB_HRTIMER_MIGRATION_NODE="$T/n/x" ASB_KC_FILESYSTEMS=/dev/null \
+    $sh "$ROOT/runtime/asb_kernel_controls.sh" verify 2>&1)" || fail "$sh: verify exited non-zero: $out"
+  for row in 'mglru_mode|holds|on|7|7' 'kernel_mglru_min_ttl|holds|1000|1000|1000' 'kernel_timer_migration|drift|off|1|0' \
+             'kernel_sched_nr_migrate|unverified|4|' 'kernel_sched_stats|holds|off|0|0' 'kernel_sched_autogroup|stock|stock|' \
+             'kernel_lpm_prediction|drift|on|0|1' 'kernel_usb_autosuspend|holds|on|2|2' 'kernel_bore|stock|stock|'; do
+    printf '%s\n' "$out" | grep -F -- "$row" >/dev/null || fail "$sh: missing $row in: $out"
+  done
+  ran=$((ran + 1))
+done
+[ "$ran" -ge 1 ] || fail 'no shell ran'
+[ -z "$(ls -A "$T/st")" ] || fail "verify wrote state: $(ls -A "$T/st")"
+[ "$(cat "$T/n/tm")" = 1 ] && [ "$(cat "$T/n/pred")" = 0 ] || fail 'verify changed a node'
+grep -q 'apply|restore|status|verify' "$ROOT/runtime/asb_kernel_controls.sh" || fail 'usage does not list verify'
+echo "PASS kernel verify: read-only holds/drift/stock/unverified rows in $ran shell(s), nothing written"
+)
+
 t_action_stock_header_runtime() (
 # Runtime (fix169): on Stock the action screen does not report governor settings as in force.
 #
