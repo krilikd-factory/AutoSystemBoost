@@ -181,6 +181,7 @@ jobs:
             runtime/asb_smart7.sh \
             runtime/asb_evolution.sh \
             runtime/asb_evolution.policy \
+            runtime/asb_measure.gen \
             runtime/asb_evolution_exec.sh \
             runtime/asb_evolution_exec.policy \
             runtime/asb_passport.sh \
@@ -651,6 +652,8 @@ jobs:
           grep -qx "version=${ASB_VER}" "$PKG_TEST/module.prop"
           grep -qx "versionCode=${BASE_CODE}" "$PKG_TEST/module.prop"
           ASB_COMMIT=$(git rev-parse HEAD)
+          ASB_MEASURE_GEN=$(sed -n 's/^measure_gen=\([0-9]\{1,6\}\)$/\1/p' runtime/asb_measure.gen)
+          [ -n "$ASB_MEASURE_GEN" ] || { echo "::error::runtime/asb_measure.gen has no measure_gen"; exit 1; }
           ASB_BIN_SHA=$(sha256sum "$PKG_TEST/bin/asb" | awk '{print $1}')
           cat > "$PKG_TEST/release-manifest.json" <<EOF
           {
@@ -662,6 +665,7 @@ jobs:
             "version": "${ASB_VER}",
             "versionCode": ${ASB_CODE},
             "source_commit": "${ASB_COMMIT}",
+            "measure_gen": ${ASB_MEASURE_GEN},
             "dsp_reference_present": ${DSP_REFERENCE_PRESENT},
             "dsp_aidl_built": ${DSP_AIDL_BUILT},
             "dsp_runtime_verified": ${DSP_RUNTIME_VERIFIED},
@@ -810,6 +814,7 @@ jobs:
             "runtime/asb_smart7.sh" \
             "runtime/asb_evolution.sh" \
             "runtime/asb_evolution.policy" \
+            "runtime/asb_measure.gen" \
             "runtime/asb_evolution_exec.sh" \
             "runtime/asb_evolution_exec.policy" \
             "runtime/asb_passport.sh" \

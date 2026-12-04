@@ -7565,8 +7565,9 @@ t_smart_lab_native_runtime() (
 #  - radio: 5G allowed costs 14 % less here -> it wins, the radio file says nr, the knob converges;
 #  - membus_on: the 75 % cap is 10 % cheaper but keeps the cores at their ceiling 20 points
 #    more often -> it loses on the guard, the bus is never left capped;
-#  - dynamics: after its verdict the best radio setting costs 25 % more four blocks running ->
-#    the knob is tested again at once;
+#  - dynamics: after its verdict (a repeat on fresh pairs, then a canary beside LTE) the best
+#    radio setting costs twice as much -> the accumulated excess re-opens the knob within a few
+#    blocks (Evolution plan E9: a 25 % rise is the running median's to follow, not a re-test);
 #  - wake lift: 15 points less is cheaper over glances with SystemUI's frames no jankier -> 65 %;
 #    with its frames 3 points jankier the same saving loses;
 #  - apps: the three dearest apps get slots, a lab app in front takes the lean (situation + arm)
@@ -7589,6 +7590,10 @@ printf '4224000\n' > "$T/bus/DDR/soc:qcom,memlat:ddr:gold/max_freq"
 printf '4224000\n' > "$T/bus/DDR/19091000.qcom,bwmon-ddr/max_freq"
 cat > "$T/lab.c" <<X
 #define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/evo_gate"
+#define ASB_LAB_EVO_AUTO "$T/evo_auto"
+#define ASB_LAB_EVO_CONFIRM "$T/evo_confirm"
 #define ASB_LAB_SUMMARY "$T/lab.txt"
 #define ASB_LAB_RADIO_FILE "$T/lab_radio"
 #define ASB_MEM_ROOT "$T/bus"
@@ -7672,7 +7677,7 @@ int main(int argc, char **argv) {
             step(&in, 10);
             int five = g_lab_radio_arm;
             double ma = (five ? 602.0 : 700.0) * (1.0 + 0.02 * noise());
-            if (g_lab.k[LAB_RADIO].converged && g_lab.k[LAB_RADIO].champion == 1) ma = 760.0 * (1.0 + 0.01 * noise());
+            if (g_lab.k[LAB_RADIO].converged && g_lab.k[LAB_RADIO].champion == 1) ma = 1250.0 * (1.0 + 0.01 * noise());
             in.ma = (int)ma;
             bytes += 200 * 1024; in.mobile_bytes = bytes;
             asb_lab_tick(&in);
@@ -7915,7 +7920,7 @@ echo "$out" | grep 'glance at_start=1 in_glance=0 after=1' >/dev/null || fail "a
 # again, the drift reference is dropped. A store from before dev14 adopts the build silently.
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 out="$("$T/lab" build)" || fail "build run failed: $out"
-echo "$out" | grep 'build same_ok=1 won_line=1 other_rc=0 radio_conv=0 radio_best=1 radio_last=retest_build reopen=1 ref=0 mem_pairs=0 mem_best=0 mem_last=retest_build retests=1 stored=222' >/dev/null || fail "build binding wrong: $out"
+echo "$out" | grep 'build same_ok=1 won_line=1 other_rc=0 radio_conv=0 radio_best=1 radio_last=recheck_build reopen=0 ref=0 mem_pairs=0 mem_best=0 mem_last=retest_build retests=1 stored=222' >/dev/null || fail "build binding wrong: $out"
 echo "$out" | grep 'legacy adopted=333 retests=0 conv=0' >/dev/null || fail "a store without a build was not adopted quietly: $out"
 grep -q '^# knob|.*|pkg|last|recheck_days$' "$T/lab.txt" || fail "summary header lacks the new fields"
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
@@ -8141,6 +8146,92 @@ ${CC:-cc} -O1 -Wall -Wno-unused-function -I"$T" -o "$T/t" "$T/t.c"
 echo 'PASS uclamp live precheck and exact readback'
 )
 
+t_evolution_consent_runtime() (
+# Runtime (Evolution plan F1, F2, E11, E15): the journal lock is taken over from a dead holder
+# and never from a live one; a trimmed journal keeps a checkpoint the next read starts from; one
+# consent (autopilot) and "confirm each change" are files the lab reads, journaled when turned
+# on or off; the Evolution check answers a trial the lab holds for confirmation by the rules of
+# a verdict, and the user answers it in "confirm each" mode. The REAL script over fake inputs.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_evolution.sh"
+fail() { echo "FAIL evolution consent: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/mod/runtime" "$T/d" "$T/bin" "$T/dev"
+sed 's/^journal_max=.*/journal_max=6/' "$ROOT/runtime/asb_evolution.policy" > "$T/mod/runtime/asb_evolution.policy"
+printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s",\n  "measure_gen": 2\n}\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  1111111111111111111111111111111111111111111111111111111111111111 > "$T/mod/release-manifest.json"
+printf '#!/bin/sh\necho rom-A\n' > "$T/bin/getprop"; printf '#!/bin/sh\necho "$*" >> "%s/asb.calls"\n' "$T" > "$T/bin/asb"; chmod +x "$T/bin/getprop" "$T/bin/asb"
+printf 'meter|gauge_x100=97|windows=40|confidence=high|basis=gauge_corrected\n' > "$T/energy"
+run() { PATH="$T/bin:$PATH" ASB_EVO_DIR="$T/d" MODDIR="$T/mod" ASB_EVO_LAB="$T/lab" ASB_EVO_ENERGY="$T/energy" ASB_EVO_SAFE="$T/safe" \
+  ASB_EVO_GATE="$T/dev/evo_gate" ASB_EVO_BIN="$T/bin/asb" ASB_EVO_NOW="${NOW:-1800000000}" sh "$S" "$@"; }
+kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+# knob state best try n mean var jank_pairs press jank heat | kx stage
+lab() {
+  printf 'knob|%s|%s|%s|%s|%s|0|0|0|0|0|0|0|0|0|0|0|-|-|-1\nkstat|%s|%s|%s|%s|%s|%s|%s|%s|7\nkx|%s|%s|0|0|0|0|-1|12|625|0|0\n' \
+    "$1" "$2" "$3" "$4" "$5" "$1" "$5" "$6" "$7" "$8" "$9" "${10}" "${11}" "$1" "${12}"
+}
+run selftest >/dev/null
+# --- E11: consent files and their journal lines.
+[ "$(run autopilot)" = autopilot=0 ] && [ "$(run confirm-each)" = confirm_each=0 ] || fail "consent is on by default"
+[ "$(run autopilot on)" = result=on ] && [ -e "$T/d/auto" ] || fail "autopilot on"
+[ "$(run confirm-each on)" = result=on ] && [ -e "$T/d/confirm_each" ] || fail "confirm-each on"
+out="$(run status)"; [ "$(kv "$out" autopilot)" = 1 ] && [ "$(kv "$out" confirm_each)" = 1 ] || fail "status does not show consent: $out"
+[ "$(run confirm-each off)" = result=off ] && [ ! -e "$T/d/confirm_each" ] || fail "confirm-each off"
+[ "$(grep -c '|note:consent|what=autopilot;state=on;id=m2:' "$T/d/journal")" = 1 ] && grep -q '|note:consent|what=confirm-each;state=off;' "$T/d/journal" \
+  || fail "consent changes are not journaled: $(cat "$T/d/journal")"
+[ "$(run verify)" = journal=ok ] || fail "journal after consent"
+# --- F2: the journal keeps journal_max entries; the trim leaves a checkpoint of the kept tail.
+i=0; while [ "$i" -lt 8 ]; do NOW=$((1800000000 + i)) run note proposal "n=$i" >/dev/null; i=$((i + 1)); done
+[ "$(wc -l < "$T/d/journal" | tr -d ' ')" = 6 ] && [ -s "$T/d/anchor" ] || fail "the journal was not trimmed"
+read -r vn vs vh vd < "$T/d/verified"
+[ "$vn" = 6 ] && [ "$vs $vh" = "$(tail -n 1 "$T/d/journal" | awk -F'|' '{ print $1 " " $NF }')" ] && [ "$vd" = "$(sha256sum < "$T/d/journal" | cut -c1-64)" ] \
+  || fail "no checkpoint of the trimmed tail: $(cat "$T/d/verified")"
+[ "$(run verify)" = journal=ok ] && [ "$(kv "$(run status)" journal)" = ok ] || fail "the trimmed journal does not verify"
+# A checkpoint that no longer matches is ignored, not trusted: an edited kept entry is damage.
+sed -i '2s/n=/m=/' "$T/d/journal"; r="$(run status)"; [ "$(kv "$r" journal)" = damaged ] || fail "an edit behind the checkpoint passed: $r"
+rm -rf "$T/d"; mkdir -p "$T/d"; run selftest >/dev/null
+# --- F1: a lock whose holder is gone is taken over; one held by a live process is not.
+mkdir "$T/d/.lock"; echo "999999 12345" > "$T/d/.lock/owner"
+[ "$(run note proposal dead=1)" = result=recorded ] && [ ! -d "$T/d/.lock" ] || fail "a dead holder kept the lock"
+sleep 30 & SP=$!
+mkdir "$T/d/.lock"; echo "$SP $(sed 's/^.*) //' "/proc/$SP/stat" | awk '{ print $20 }')" > "$T/d/.lock/owner"
+r="$(run note proposal live=1)" || true; [ "$r" = result=busy ] || fail "a live holder lost the lock: $r"
+# The same pid with another start time is a new process that reused the number: not the holder.
+echo "$SP 1" > "$T/d/.lock/owner"
+[ "$(run note proposal reused=1)" = result=recorded ] || fail "a reused pid kept the lock"
+kill "$SP" 2>/dev/null || true; wait "$SP" 2>/dev/null || true
+# --- E15: the Evolution check answers a trial waiting for it.
+r="$(run confirm)" || true; [ "$r" = result=no_lab ] || fail "confirm without a lab file: $r"
+{ lab radio testing 'LTE on light traffic' '5G allowed' 8 -0.06 0.0004 0 0.01 0 0 await_engine
+  lab membus_on testing 'bus free' 'bus 75%' 8 0.01 0.0004 0 0.01 0 0 await_engine
+  lab app1 testing 'lean as situation' 'lean +0.1' 8 -0.06 0.0004 4 0.01 0.05 0 await_engine
+  lab app2 testing 'lean as situation' 'lean +0.1' 8 -0.06 0.0004 0 0.01 0 0 trial; } > "$T/lab"
+out="$(run confirm)"
+[ "$(kv "$out" result)" = answered ] || fail "confirm: $out"
+printf '%s\n' "$out" | grep -qx 'gate1|knob=radio|c=5G allowed|decision=allow|why=cheaper_significant' || fail "a clean repeat was not allowed: $out"
+printf '%s\n' "$out" | grep -qx 'gate1|knob=membus_on|c=bus 75%|decision=deny|why=not_significant' || fail "a repeat without a saving was allowed: $out"
+printf '%s\n' "$out" | grep -qx 'gate1|knob=app1|c=lean +0.1|decision=deny|why=gate_jank' || fail "a janky repeat was allowed: $out"
+printf '%s\n' "$out" | grep -q 'knob=app2' && fail "a knob not waiting was answered: $out"
+[ "$(grep -c '^gate1|' "$T/dev/evo_gate")" = 3 ] && grep -qx 'evo-check' "$T/asb.calls" || fail "the answer did not reach the lab"
+grep -q '|note:gate|radio;challenger=5G_allowed;decision=allow;why=cheaper_significant;by=engine;id=m2:' "$T/d/journal" || fail "the answer is not journaled: $(grep note:gate "$T/d/journal")"
+# Safe mode and a limited meter deny.
+touch "$T/safe"; out="$(run confirm)"; printf '%s\n' "$out" | grep -q 'knob=radio|.*decision=deny|why=safe_mode' || fail "Safe mode allowed: $out"; rm -f "$T/safe"
+printf 'meter|gauge_x100=97|windows=4|confidence=low|basis=gauge\n' > "$T/energy"
+out="$(run confirm)"; printf '%s\n' "$out" | grep -q 'knob=radio|.*decision=deny|why=meter_' || fail "a limited meter allowed: $out"
+# --- The user's answer; a later answer replaces the earlier one for that knob only.
+sed -i 's/|await_engine|/|await_user|/' "$T/lab"
+out="$(run confirm radio deny)"; printf '%s\n' "$out" | grep -qx 'gate1|knob=radio|c=5G allowed|decision=deny|why=user_deny' || fail "user deny: $out"
+[ "$(grep -c 'knob=radio|' "$T/dev/evo_gate")" = 1 ] && grep -q 'knob=radio|.*why=user_deny' "$T/dev/evo_gate" && grep -q 'knob=membus_on|' "$T/dev/evo_gate" \
+  || fail "the gate file did not merge answers: $(cat "$T/dev/evo_gate")"
+grep -q '|note:gate|radio;.*why=user_deny;by=user;' "$T/d/journal" || fail "the user's answer is not journaled"
+[ "$(run confirm app2 allow)" = result=nothing_waiting ] || fail "an answer to a knob not waiting was taken"
+r="$(run confirm wifi allow)" || true; [ "$r" = result=invalid_knob ] || fail "invalid knob: $r"
+r="$(run confirm radio maybe)" || true; [ "$r" = result=invalid_answer ] || fail "invalid answer: $r"
+[ "$(run verify)" = journal=ok ] || fail "journal after answers"
+echo "PASS evolution consent: a dead or reused-pid lock holder is replaced and a live one is not, the trim leaves a checkpoint of the kept tail and an edit behind it is damage, consent files journaled, the Evolution check answers waiting trials by the verdict's rules (Safe mode, meter, gates, significance), the user's answer replaces only its knob, invalid input refused"
+)
+
 t_evolution_engine_runtime() (
 # Runtime (V66 test30, Evolution stages 0-3.5): constitution, complete build identity, a
 # hash-chained bounded journal verified whole on every read, a self-check keyed to the engine's
@@ -8155,7 +8246,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/mod/runtime" "$T/d" "$T/bin"; cp "$ROOT/runtime/asb_evolution.policy" "$T/mod/runtime/"
 A=1111111111111111111111111111111111111111111111111111111111111111
 B=2222222222222222222222222222222222222222222222222222222222222222
-man() { printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' "$1" "$2" > "$T/mod/release-manifest.json"; }
+man() { { printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"' "$1" "$2"; [ -n "${3:-}" ] && printf ',\n  "measure_gen": %s' "$3"; printf '\n}\n'; } > "$T/mod/release-manifest.json"; }
 man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$A"
 # The ROM/kernel part of the identity comes from getprop; a fake one makes a ROM change testable.
 printf '#!/bin/sh\ncat "%s/rom" 2>/dev/null\n' "$T" > "$T/bin/getprop"; chmod +x "$T/bin/getprop"; echo rom-A > "$T/rom"
@@ -8263,17 +8354,23 @@ agg() { printf '%s\n' 0.10 0.12 0.08 -0.05 -0.06 -0.07 -0.055 -0.065 -0.06 | hea
   awk '{ n++; d = $1 - m; m += d / n; m2 += d * ($1 - m) } END { printf "%d %.6f %.6f", n, m, (n > 1 ? m2 / (n - 1) : 0) }'; }
 gl() { set -- $(agg "$1"); lab membus_on testing 'bus free' 'bus 75%' "$1" "$2" "$3" "$1" 0.01 0.002 2 - > "$T/lab"; }
 rm -rf "$T/d"; gl 0; run record >/dev/null; gl 3; run record >/dev/null
+# Evolution plan E13: a new payload that measures the same way keeps its pairs...
 man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B"
-out="$(run status)"; [ "$(ev "$out" membus_on)" = inconclusive:unproven_pair_identity ] || fail "a new payload inherited pairs: $out"
+out="$(run status)"; [ "$(ev "$out" membus_on)" = inconclusive:too_few_pairs ] && [ "$(evf "$out" membus_on 7)" = 3 ] || fail "a new payload with the same measurement lost its pairs: $out"
+has "$out" 'generation=m2:[0-9a-f]*' || fail "status names no measurement generation: $out"
+# ...a new version of the measurement starts a generation (here from the manifest).
+man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" 3
+out="$(run status)"; [ "$(ev "$out" membus_on)" = inconclusive:unproven_pair_identity ] || fail "a new measurement version inherited pairs: $out"
+has "$out" 'generation=m3:[0-9a-f]*' || fail "the manifest's measure_gen was not used: $out"
 has "$out" 'advice|membus_on|new_generation|bus free|bus 75%|6|0' || fail "no new-generation advice: $out"
 gl 9; out="$(run status)"
 [ "$(ev "$out" membus_on)" = eligible_for_holdout:cheaper_significant ] && [ "$(evf "$out" membus_on 7)" = 6 ] && \
   [ "$(evf "$out" membus_on 8)" = -0.0600 ] && awk -v sd="$(evf "$out" membus_on 9)" 'BEGIN { exit !(sd >= 0.0069 && sd <= 0.0073) }' || fail "build B's own pairs not recovered (exact SD 0.00707, kstat rounds to 6 places): $out"
-# Rollback to A: neither B's pairs nor A's earlier run come back.
-man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$A"
+# Back to the older measurement: neither the new one's pairs nor the old run come back.
+man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$A" 2
 [ "$(ev "$(run status)" membus_on)" = inconclusive:unproven_pair_identity ] || fail "a rollback mixed generations"
 # A ROM/kernel change starts a generation too.
-man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B"; gl 9; run status >/dev/null; echo rom-B > "$T/rom"
+man aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$B" 3; gl 9; run status >/dev/null; echo rom-B > "$T/rom"
 [ "$(ev "$(run status)" membus_on)" = inconclusive:unproven_pair_identity ] || fail "a ROM change kept the old generation"
 echo rom-A > "$T/rom"
 # A run start written by the previous engine (no sv=2, no jank pairs) never counts: a valid,
@@ -8365,6 +8462,10 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/mod/runtime" "$T/d" "$T/bus" "$T/devfreq"; cp "$ROOT/runtime/asb_evolution.policy" "$T/mod/runtime/"
 cat > "$T/v.c" <<X
 #define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/evo_gate"
+#define ASB_LAB_EVO_AUTO "$T/evo_auto"
+#define ASB_LAB_EVO_CONFIRM "$T/evo_confirm"
 #define ASB_LAB_SUMMARY "$T/lab.txt"
 #define ASB_LAB_RADIO_FILE "$T/lab_radio"
 #define ASB_MEM_ROOT "$T/bus"
@@ -8505,7 +8606,7 @@ mkbus() {
   printf '1066000\n' > "$T/bus/LLCC/soc:qcom,memlat:llcc:gold/max_freq"
 }
 mk() {  # name [extra define]
-  { printf '#define ASB_LAB_FILE "%s/lab.bin"\n#define ASB_LAB_SUMMARY "%s/lab.txt"\n#define ASB_LAB_RADIO_FILE "%s/lab_radio"\n' "$T" "$T" "$T"
+  { printf '#define ASB_LAB_FILE "%s/lab.bin"\n#define ASB_LAB_SUMMARY "%s/lab.txt"\n#define ASB_LAB_RADIO_FILE "%s/lab_radio"\n#define ASB_LAB_X_FILE "%s/labx.bin"\n#define ASB_LAB_GATE_FILE "%s/evo_gate"\n#define ASB_LAB_EVO_AUTO "%s/evo_auto"\n#define ASB_LAB_EVO_CONFIRM "%s/evo_confirm"\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T"
     printf '#define ASB_MEM_ROOT "%s/bus"\n#define ASB_MEM_DEVFREQ "%s/devfreq"\n' "$T" "$T"
     printf '#define ASB_LAB_EVO_PIN "%s/pin"\n#define ASB_LAB_EVO_OUT "%s/out"\n#define ASB_LAB_EVO_SAFE "%s/safe"\n%s\n' "$T" "$T" "$T" "${2:-}"
     printf '#include "%s"\n' "$L"; cat "$T/main.c"; } > "$T/$1.c"
@@ -8699,7 +8800,7 @@ int main(int argc, char **argv) {
 }
 X
 for v in dcvs none; do
-  { printf '#define ASB_LAB_FILE "%s/lab.bin"\n#define ASB_LAB_SUMMARY "%s/lab.txt"\n#define ASB_LAB_RADIO_FILE "%s/lab_radio"\n' "$T" "$T" "$T"
+  { printf '#define ASB_LAB_FILE "%s/lab.bin"\n#define ASB_LAB_SUMMARY "%s/lab.txt"\n#define ASB_LAB_RADIO_FILE "%s/lab_radio"\n#define ASB_LAB_X_FILE "%s/labx.bin"\n#define ASB_LAB_GATE_FILE "%s/evo_gate"\n#define ASB_LAB_EVO_AUTO "%s/evo_auto"\n#define ASB_LAB_EVO_CONFIRM "%s/evo_confirm"\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T"
     if [ $v = dcvs ]; then printf '#define ASB_MEM_ROOT "%s/bus"\n' "$T"; else printf '#define ASB_MEM_ROOT "%s/nobus"\n' "$T"; fi
     printf '#define ASB_MEM_DEVFREQ "%s/devfreq"\n#define ASB_LAB_EVO_PIN "%s/pin"\n#define ASB_LAB_EVO_OUT "%s/out"\n#define ASB_LAB_EVO_SAFE "%s/safe"\n' "$T" "$T" "$T" "$T"
     printf '#include "%s"\n' "$ROOT/src/asb_lab.h"; cat "$T/main.c"; } > "$T/$v.c"
@@ -8746,7 +8847,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 X
-{ printf '#define ASB_LAB_FILE "%s/lab.bin"\n#define ASB_LAB_SUMMARY "%s/lab.txt"\n#define ASB_LAB_RADIO_FILE "%s/lab_radio"\n' "$T" "$T" "$T"
+{ printf '#define ASB_LAB_FILE "%s/lab.bin"\n#define ASB_LAB_SUMMARY "%s/lab.txt"\n#define ASB_LAB_RADIO_FILE "%s/lab_radio"\n#define ASB_LAB_X_FILE "%s/labx.bin"\n#define ASB_LAB_GATE_FILE "%s/evo_gate"\n#define ASB_LAB_EVO_AUTO "%s/evo_auto"\n#define ASB_LAB_EVO_CONFIRM "%s/evo_confirm"\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T"
   printf '#define ASB_MEM_ROOT "%s/nobus"\n#define ASB_MEM_DEVFREQ "%s/devfreq"\n#define ASB_LAB_EVO_PIN "%s/pin"\n#define ASB_LAB_EVO_OUT "%s/out"\n#define ASB_LAB_EVO_SAFE "%s/safe"\n' "$T" "$T" "$T" "$T" "$T"
   printf '#include "%s"\n' "$ROOT/src/asb_lab.h"; cat "$T/main.c"; } > "$T/h.c"
 "$CC" -std=gnu11 -O1 -w -o "$T/h" "$T/h.c" -lm 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail 'harness does not build'; }
@@ -8777,7 +8878,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL evolution executor: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 M="$T/mod"; mkdir -p "$M/runtime" "$M/bin" "$T/dev" "$T/batt" "$T/sys/devices/system/cpu/cpufreq/policy0" "$T/sys/devices/system/cpu/cpufreq/policy6"
-cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
+cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_measure.gen "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
 printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' 0123456789abcdef0123456789abcdef01234567 \
   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/release-manifest.json"
 echo 5000000 > "$T/batt/charge_full"
@@ -8806,7 +8907,7 @@ case "\$1" in
     [ -e "$T/owner_down" ] && exit 0
     if [ -r "\$P" ]; then
       e=\$(sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "\$P"); k=\$(sed -n 's/.*kind=\([a-z]*\)|.*/\1/p' "\$P")
-      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
+      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\(|idx0=[0-9]*\)\{0,1\}\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
       if [ -s "$T/refuse" ]; then echo "ref|\$e|\$(cat "$T/refuse")|1" >> "\$O"; exit 0; fi
       if [ "\$k" = adopt ]; then echo "adopt|\$e|0|1|1" >> "\$O"; exit 0; fi
       : > "\$O"; echo "acc|\$e|x" >> "\$O"
@@ -8969,7 +9070,17 @@ out="$(NOW=$((W + 1000200)) x status)"; [ "$(kv "$out" x_state)" = restore_uncon
 rm -f "$T/owner_down"; reset_x; idle
 # --- Interruptions: a reboot (request and owner account gone with tmpfs), a governor restart
 #     (the owner refuses the old request as stale), Safe mode, a damaged journal, a generation change.
-NOW=$((W + 1100000)) x start-aa >/dev/null; echo "beg|$(pinexp)|0|A|0|1|300|60|1" >> "$T/dev/out"
+# Evolution plan E14: an A/A a reboot cut short goes on from its next window (same run, same
+# deadline), journaled; the old governor's account of it is kept but no longer read as its end.
+NOW=$((W + 1100000)) x start-aa >/dev/null; E9="$(pinexp)"; echo "beg|$E9|0|A|0|1|300|60|1" >> "$T/dev/out"
+echo "win|$E9|0|A|0|kept|2400|60.0|4000000|3990000|60|60|300|300|301|-1.00|0|1|none|$((W + 1102500))" >> "$T/dev/out"
+NOW=$((W + 1102600)) x status >/dev/null
+rm -f "$T/dev/pin" "$T/dev/out"; idle
+r="$(NOW=$((W + 1103000)) x recover)"
+[ "$r" = result=aa_running ] && [ "$(pinexp)" = "$E9" ] && grep -q "|until=$((W + 1100000 + 36 * 3600))|idx0=1\$" "$T/dev/pin" || fail "a rebooted A/A was not resumed from its next window: $r $(cat "$T/dev/pin" 2>/dev/null)"
+grep -q "|note:recover|exp=$E9;why=reboot;resumed=1;idx0=1" "$T/d/journal" || fail "the resume is not journaled"
+# At most three resumes; then a reboot ends the run as before.
+sed -i 's/^exp_resumes=.*/exp_resumes=3/' "$T/d/exp/state"
 rm -f "$T/dev/pin" "$T/dev/out"; idle
 r="$(NOW=$((W + 1100100)) x recover)"; [ "$r" = result=rolled_back ] || fail "reboot recovery: $r"
 out="$(NOW=$((W + 1100200)) x status)"; [ "$(kv "$out" x_restore_src)" = owner_state_after_restart ] || fail "reboot restore proof: $(kv "$out" x_restore_src)"
@@ -9028,7 +9139,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL evolution review31: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 M="$T/mod"; mkdir -p "$M/runtime" "$M/bin" "$T/dev" "$T/batt" "$T/sys/devices/system/cpu/cpufreq/policy0" "$T/sys/devices/system/cpu/cpufreq/policy6"
-cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
+cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_measure.gen "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
 printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' 0123456789abcdef0123456789abcdef01234567 \
   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/release-manifest.json"
 echo 5000000 > "$T/batt/charge_full"
@@ -9057,7 +9168,7 @@ case "\$1" in
     [ -e "$T/owner_down" ] && exit 0
     if [ -r "\$P" ]; then
       e=\$(sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "\$P"); k=\$(sed -n 's/.*kind=\([a-z]*\)|.*/\1/p' "\$P")
-      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
+      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\(|idx0=[0-9]*\)\{0,1\}\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
       if [ -s "$T/refuse" ]; then echo "ref|\$e|\$(cat "$T/refuse")|1" >> "\$O"; exit 0; fi
       if [ "\$k" = adopt ]; then echo "adopt|\$e|0|1|1" >> "\$O"; exit 0; fi
       : > "\$O"; echo "acc|\$e|x" >> "\$O"
@@ -9185,7 +9296,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL evolution restore deadlock: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 M="$T/mod"; mkdir -p "$M/runtime" "$M/bin" "$T/dev" "$T/batt" "$T/sys/devices/system/cpu/cpufreq/policy0" "$T/sys/devices/system/cpu/cpufreq/policy6"
-cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
+cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_measure.gen "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
 printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' 0123456789abcdef0123456789abcdef01234567 \
   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/release-manifest.json"
 echo 5000000 > "$T/batt/charge_full"
@@ -9214,7 +9325,7 @@ case "\$1" in
     [ -e "$T/owner_down" ] && exit 0
     if [ -r "\$P" ]; then
       e=\$(sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "\$P"); k=\$(sed -n 's/.*kind=\([a-z]*\)|.*/\1/p' "\$P")
-      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
+      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\(|idx0=[0-9]*\)\{0,1\}\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
       if [ -s "$T/refuse" ]; then echo "ref|\$e|\$(cat "$T/refuse")|1" >> "\$O"; exit 0; fi
       if [ "\$k" = adopt ]; then echo "adopt|\$e|0|1|1" >> "\$O"; exit 0; fi
       : > "\$O"; echo "acc|\$e|x" >> "\$O"
@@ -9364,7 +9475,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL evolution atomicity: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 M="$T/mod"; mkdir -p "$M/runtime" "$M/bin" "$T/dev" "$T/batt" "$T/sys/devices/system/cpu/cpufreq/policy0" "$T/sys/devices/system/cpu/cpufreq/policy6"
-cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
+cp "$ROOT"/runtime/asb_evolution.sh "$ROOT"/runtime/asb_evolution.policy "$ROOT"/runtime/asb_measure.gen "$ROOT"/runtime/asb_evolution_exec.sh "$ROOT"/runtime/asb_evolution_exec.policy "$ROOT"/runtime/asb_passport.sh "$M/runtime/"
 printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' 0123456789abcdef0123456789abcdef01234567 \
   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/release-manifest.json"
 echo 5000000 > "$T/batt/charge_full"
@@ -9393,7 +9504,7 @@ case "\$1" in
     [ -e "$T/owner_down" ] && exit 0
     if [ -r "\$P" ]; then
       e=\$(sed -n 's/.*exp=\([0-9a-f]*\)|.*/\1/p' "\$P"); k=\$(sed -n 's/.*kind=\([a-z]*\)|.*/\1/p' "\$P")
-      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
+      grep -q "^evo1|exp=[0-9a-f]\{16\}|knob=membus_off|kind=\(run\|adopt\)|plan=[ABab-]*|arm=[0-2]|champ=[0-2]|issued=[0-9]*|until=[0-9]*\(|idx0=[0-9]*\)\{0,1\}\$" "\$P" || { echo "ref|\$e|malformed_pin|1" >> "\$O"; exit 0; }
       if [ -s "$T/refuse" ]; then echo "ref|\$e|\$(cat "$T/refuse")|1" >> "\$O"; exit 0; fi
       if [ "\$k" = adopt ]; then echo "adopt|\$e|0|1|1" >> "\$O"; exit 0; fi
       : > "\$O"; echo "acc|\$e|x" >> "\$O"
@@ -9607,17 +9718,337 @@ X
   grep -q '_ri.evo_off = g_lab_evo.active;' "$ROOT/src/asb_governor.c" || fail "the governor does not tell the records about the run"
   X2="$ROOT/runtime/asb_evolution_exec.sh"
   grep -q 'printf .%s %s %s\\n. "$1" "$(_now)" "$_e" >> "$X/starts"' "$X2" || fail "starts carry no run id"
-  # The budget awk: a start whose id has a beg line counts, one without does not, an old line counts.
-  b="$(sed -n '/_n="$(awk -v k="$_k"/,/END { print n + 0 }/p' "$X2")"
-  [ -n "$b" ] || fail "budget awk not found"
+  # Evolution plan E14: the day's budget counts FINISHED runs (plan done, or stopped for harm)
+  # from the history; starts with a window of their own have a hard cap of their own.
+  grep -q '($3 in st) && now - st\[$3\] < 86400 && ($9 == "plan_done" || $5 == "rejected")' "$X2" || fail "the budget does not count finished runs by their start"
+  b="$(sed -n '/_ns="$(awk -v now=/,/END { print n + 0 }/p' "$X2")"
+  [ -n "$b" ] || fail "start cap awk not found"
+  now=1000000
+  printf 'hist|%s|e1|aa|inconclusive|user_stop|1|0|user_stop|not_required\nhist|%s|e2|aa|passed|-|6|0|plan_done|not_required\nhist|%s|e3|aa|rejected|early|3|0|early_dearer|proven\nhist|%s|e4|aa|passed|-|6|0|plan_done|proven\nhist|%s|e5|aba|passed|-|6|0|plan_done|proven\n' \
+    $((now-10)) $((now-20)) $((now-30)) $((now-90000)) $((now-5)) > "$T/hist"
+  printf 'aa %s e1\naa %s e2\naa %s e3\naa %s e4\naba %s e5\n' $((now-10)) $((now-20)) $((now-30)) $((now-90000)) $((now-5)) > "$T/st"
+  n="$(awk -F'|' -v k=aa -v now="$now" -v S="$T/st" '
+        BEGIN { while ((getline l < S) > 0) { split(l, f, " "); if (f[3] != "") st[f[3]] = f[2] } }
+        $1 == "hist" && $4 == k && ($3 in st) && now - st[$3] < 86400 && ($9 == "plan_done" || $5 == "rejected") { n++ }
+        END { print n + 0 }' "$T/hist")"
+  [ "$n" = 2 ] || fail "budget count $n, want 2 (e2 done + e3 harm; e1 cut short, e4 started a day ago, e5 another kind)"
   printf 'beg|e1|0|A|0|0|0|0|0\n' > "$T/win"
-  now=1000000; printf 'aa %s e1\naa %s e2\naa %s\naba %s e1\n' $((now-10)) $((now-20)) $((now-30)) $((now-5)) > "$T/starts"
-  n="$(awk -v k=aa -v now="$now" -v W="$T/win" '
+  printf 'aa %s e1\naa %s e2\naa %s\naba %s e1\n' $((now-10)) $((now-20)) $((now-30)) $((now-5)) > "$T/starts"
+  n="$(awk -v now="$now" -v W="$T/win" '
         BEGIN { while ((getline l < W) > 0) { split(l, f, "|"); if (f[1] == "beg") used[f[2]] = 1 } }
-        $1 == k && now - $2 < 86400 && ($3 == "" || ($3 in used)) { n++ }
+        now - $2 < 86400 && ($3 == "" || ($3 in used)) { n++ }
         END { print n + 0 }' "$T/starts")"
-  [ "$n" = 2 ] || fail "budget count $n, want 2 (e1 measured + one pre-test33 line; e2 never measured)"
-  echo "PASS evolution owns screen-off: records hold their champion and measure nothing screen-off while a run is active, the lab is not told to wait; unmeasured runs leave the daily budget"
+  [ "$n" = 3 ] || fail "start cap count $n, want 3 (e1 twice with a window + one pre-test33 line; e2 never measured)"
+  echo "PASS evolution owns screen-off: records hold their champion and measure nothing screen-off while a run is active, the lab is not told to wait; only finished runs spend the daily budget, measured starts have a cap"
+)
+
+t_lab_evolution_sim_runtime() (
+# Evolution plan, stage 3 (E6 sequential threshold, E7 winsorized pairs + median, E8 harm and
+# guards beyond the noise, E10 holdout, E3 pairs from this phone's own noise): the Smart lab's
+# REAL verdict code (src/asb_lab.h) fed synthetic pairs, a few thousand trials with a fixed seed.
+# Host numbers of a model, not of a phone: they prove the rules, not a saving.
+#  - no difference: a win must stay at or under 5 % (the old rule found 5-6 % false wins);
+#  - a 10 % saving at 10 % / 20 % pair noise is found (>= 95 % / >= 90 %);
+#  - a challenger that is no worse is stopped as "dearer" at most 5 % (20 % noise) / 8 % (35 %).
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL lab evolution sim: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo "SKIP lab evolution sim: no C compiler"; exit 0; }
+cat > "$T/sim.c" <<X
+#define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/evo_gate"
+#define ASB_LAB_EVO_AUTO "$T/evo_auto"
+#define ASB_LAB_EVO_CONFIRM "$T/evo_confirm"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_SUMMARY "$T/lab.txt"
+#define ASB_LAB_RADIO_FILE "$T/lab_radio"
+#define ASB_LAB_EVO_AUTO "$T/auto"
+#define ASB_LAB_EVO_CONFIRM "$T/confirm"
+#include "$ROOT/src/asb_lab.h"
+X
+cat >> "$T/sim.c" <<'X'
+#include <math.h>
+static unsigned long long g_s = 88172645463325252ULL;
+static double u01(void) { g_s ^= g_s << 13; g_s ^= g_s >> 7; g_s ^= g_s << 17; return (double)(g_s >> 11) / 9007199254740992.0; }
+static double gauss(void) { double a = u01(), b = u01(); if (a < 1e-12) a = 1e-12; return sqrt(-2.0 * log(a)) * cos(6.283185307179586 * b); }
+static int trial(double pair_sd, double effect, int *why) {
+    asb_lab_init(); asb_labx_init(1);
+    int k = LAB_RADIO; asb_lab_knob_t *kn = &g_lab.k[k];
+    kn->champion = 0; kn->challenger = 1; kn->tried = 1; kn->trials = 1;
+    double bsd = pair_sd / sqrt(2.0);
+    long wall = 1800000000L;
+    for (int n = 0; n < 2000; n++) {
+        int slot = kn->alt, arm = slot ? kn->challenger : kn->champion;
+        double mw = 1000.0 * (1.0 + bsd * gauss()) * (arm == 1 ? 1.0 + effect : 1.0);
+        asb_lab_last_t s; memset(&s, 0, sizeof(s));
+        wall += 600; s.ts = (uint32_t)wall; s.temp_dc = 300; s.soc = 60; s.band = 0;
+        s.mw = (float)(mw < 50.0 ? 50.0 : mw); s.jank = -1.0f; s.traffic = -1.0f;
+        asb_lab_sample(k, slot, arm, &s, wall);
+        if (kn->champion == 1) { *why = kn->last_verdict; return 1; }
+        if (kn->challenger == kn->champion) { *why = kn->last_verdict; return 0; }
+    }
+    *why = -1; return 0;
+}
+int main(void) {
+    const double sds[3] = { 0.10, 0.20, 0.35 }, effs[3] = { 0.0, -0.10, 0.10 };
+    for (int e = 0; e < 3; e++) for (int i = 0; i < 3; i++) {
+        int wins = 0, dearer = 0, open = 0, reps = 400;
+        for (int r = 0; r < reps; r++) { int w; wins += trial(sds[i], effs[e], &w); if (w == LAB_V_DEARER) dearer++; if (w < 0) open++; }
+        printf("sim effect=%+.2f sd=%.2f wins_pm=%d dearer_pm=%d open=%d\n", effs[e], sds[i], wins * 1000 / reps, dearer * 1000 / reps, open);
+    }
+    return 0;
+}
+X
+"$CC" -O2 -Wall -Wextra -Werror -Wno-unused-function -o "$T/sim" "$T/sim.c" -lm || fail "sim did not compile"
+out="$("$T/sim")" || fail "sim run failed"
+v() { echo "$out" | awk -v e="$1" -v d="$2" -v f="$3" '$2 == "effect=" e && $3 == "sd=" d { split($0, a, f "="); split(a[2], b, " "); print b[1] + 0 }'; }
+for sd in 0.10 0.20 0.35; do
+  [ "$(v +0.00 $sd wins_pm)" -le 50 ] || fail "false wins at noise $sd: $(v +0.00 $sd wins_pm) per mille: $out"
+  [ "$(v +0.00 $sd open)" = 0 ] || fail "a trial never ended at noise $sd: $out"
+done
+[ "$(v -0.10 0.10 wins_pm)" -ge 950 ] || fail "10 % at 10 % noise found too rarely: $out"
+[ "$(v -0.10 0.20 wins_pm)" -ge 900 ] || fail "10 % at 20 % noise found too rarely: $out"
+[ "$(v +0.00 0.20 dearer_pm)" -le 50 ] || fail "no-worse stopped as dearer too often at 20 % noise: $out"
+[ "$(v +0.00 0.35 dearer_pm)" -le 80 ] || fail "no-worse stopped as dearer too often at 35 % noise: $out"
+[ "$(v +0.10 0.20 wins_pm)" = 0 ] || fail "a dearer setting won: $out"
+echo "PASS lab evolution sim: $(echo "$out" | awk '{ printf "%s/%s w%s d%s; ", substr($2, 8), substr($3, 4), substr($4, 9), substr($5, 11) }')"
+)
+
+t_lab_measure_gen_contract() (
+# Evolution plan E13: pairs are compared within one version of the MEASUREMENT. Its hash
+# (tools/asb_measure_sha.sh: the lab's measuring code between its marks + the energy scale) is
+# carried with the version in runtime/asb_measure.gen. A change to that code without a new
+# version would compare pairs measured two ways; a new version without a code change would
+# throw evidence away for nothing.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL measure generation: $*" >&2; exit 1; }
+G="$ROOT/runtime/asb_measure.gen"
+gen="$(sed -n 's/^measure_gen=\([0-9]\{1,6\}\)$/\1/p' "$G")"; sha="$(sed -n 's/^measure_sha=\([0-9a-f]\{64\}\)$/\1/p' "$G")"
+[ -n "$gen" ] && [ -n "$sha" ] || fail "runtime/asb_measure.gen is not measure_gen=N + measure_sha=<64 hex>"
+now="$(sh "$ROOT/tools/asb_measure_sha.sh")"
+[ "$now" = "$sha" ] || fail "the measuring code changed (sha $now): raise measure_gen and write the new measure_sha"
+grep -q 'ASB_MEASURE_BEGIN' "$ROOT/src/asb_lab.h" && grep -q 'ASB_MEASURE_END' "$ROOT/src/asb_lab.h" || fail "the marks around the measuring code are gone"
+if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --verify -q HEAD~1 >/dev/null 2>&1; then
+  pg="$(git -C "$ROOT" show HEAD~1:runtime/asb_measure.gen 2>/dev/null | sed -n 's/^measure_gen=\([0-9]\{1,6\}\)$/\1/p')"
+  ps="$(git -C "$ROOT" show HEAD~1:runtime/asb_measure.gen 2>/dev/null | sed -n 's/^measure_sha=\([0-9a-f]\{64\}\)$/\1/p')"
+  if [ -n "$pg" ] && [ -n "$ps" ]; then
+    if [ "$ps" != "$sha" ] && [ "$gen" -le "$pg" ]; then fail "measure_sha changed since the last commit but measure_gen did not go up ($pg -> $gen)"; fi
+    if [ "$ps" = "$sha" ] && [ "$gen" != "$pg" ]; then fail "measure_gen changed ($pg -> $gen) without a change to the measuring code"; fi
+  fi
+fi
+for w in build-test build-release; do
+  grep -q '"measure_gen": ${ASB_MEASURE_GEN},' "$ROOT/.github/workflows/$w.yml" || fail "$w manifest lacks measure_gen"
+  [ "$(grep -c 'runtime/asb_measure.gen' "$ROOT/.github/workflows/$w.yml")" -ge 3 ] || fail "$w does not ship runtime/asb_measure.gen"
+done
+grep -q 'GEN="m${_mg:-unknown}:${_env:-unknown}"' "$ROOT/runtime/asb_evolution.sh" || fail "the Evaluator does not key pairs by the measurement generation"
+grep -q '_id="$(_ev generation)"' "$ROOT/runtime/asb_evolution_exec.sh" || fail "the Executor does not key runs by the measurement generation"
+echo "PASS measure generation: m$gen, hash matches the measuring code, shipped and in the manifest, Evaluator and Executor key by it"
+)
+
+t_lab_evolution_stages_runtime() (
+# Evolution plan, stages 2-4 on the Smart lab's REAL code (src/asb_lab.h):
+#  - E10: a first win is only a candidate - the same challenger runs again on fresh pairs;
+#  - E15/E11: with the autopilot on, the repeat's win waits for the Evolution check (no pairs
+#    are made meanwhile); "allow" in the gate file applies it, "deny" ends the trial;
+#  - E12: the new champion is kept beside the old one; when the old one turns out cheaper it
+#    comes back by itself (canary_rolled_back);
+#  - E16: after a ROM/kernel change a decided non-default setting gets a 3-pair check against
+#    the default instead of a full re-test; a decided default stays decided;
+#  - Safe mode puts every engine choice back to the default;
+#  - E2/E3: champion-against-itself pairs give the noise and the pairs needed; too noisy is
+#    "unmeasurable" and no trial starts;
+#  - the second store survives a restart; the summary carries kx/offw/offg/kmode and still ends
+#    with the now| line.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL lab evolution stages: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo "SKIP lab evolution stages: no C compiler"; exit 0; }
+cat > "$T/st.c" <<X
+#define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_SUMMARY "$T/lab.txt"
+#define ASB_LAB_RADIO_FILE "$T/lab_radio"
+#define ASB_LAB_GATE_FILE "$T/evo_gate"
+#define ASB_LAB_EVO_AUTO "$T/evo_auto"
+#define ASB_LAB_EVO_CONFIRM "$T/evo_confirm"
+#define ASB_LAB_EVO_SAFE "$T/safe_mode"
+#define ASB_LAB_EVO_PIN "$T/evo_pin"
+#define ASB_LAB_EVO_OUT "$T/evo_out"
+#define ASB_MEM_ROOT "$T/nobus"
+#define ASB_MEM_DEVFREQ "$T/nodevfreq"
+#include "$ROOT/src/asb_lab.h"
+static const char *g_t = "$T";
+X
+cat >> "$T/st.c" <<'X'
+static long g_wall = 1800000000L;
+static unsigned g_seed = 777;
+static double noise(void) { g_seed = g_seed * 1103515245u + 12345u; return ((double)((g_seed >> 16) % 2001) / 1000.0) - 1.0; }
+static void feed(int k, double cost0, double cost1, double cost2, int blocks) {
+    asb_lab_knob_t *kn = &g_lab.k[k];
+    for (int i = 0; i < blocks; i++) {
+        int slot = (kn->challenger != kn->champion) ? kn->alt : 0;
+        int arm = slot ? kn->challenger : kn->champion;
+        double c = arm == 0 ? cost0 : (arm == 1 ? cost1 : cost2);
+        asb_lab_last_t s; memset(&s, 0, sizeof(s));
+        g_wall += 600; s.ts = (uint32_t)g_wall; s.temp_dc = 300; s.soc = 60; s.band = 0; s.jank = -1.0f; s.traffic = -1.0f;
+        s.mw = (float)(c * (1.0 + 0.02 * noise()));
+        asb_lab_sample(k, slot, arm, &s, g_wall);
+    }
+}
+static void touch(const char *n) { char p[512]; snprintf(p, sizeof(p), "%s/%s", g_t, n); FILE *f = fopen(p, "w"); if (f) fclose(f); }
+static void gate(const char *knob, const char *arm, const char *dec) {
+    char p[512]; snprintf(p, sizeof(p), "%s/evo_gate", g_t);
+    FILE *f = fopen(p, "w"); fprintf(f, "gate1|knob=%s|c=%s|decision=%s|why=test\n", knob, arm, dec); fclose(f);
+    asb_lab_gate_read(g_wall);
+}
+int main(int argc, char **argv) {
+    const char *mode = argc > 1 ? argv[1] : "";
+    g_lab_build_id = 500; asb_lab_load();
+    asb_lab_knob_t *r = &g_lab.k[LAB_RADIO];
+    asb_labx_knob_t *x = &g_labx.k[LAB_RADIO];
+    if (!strcmp(mode, "flow")) {
+        touch("evo_auto");
+        r->champion = 0; r->challenger = 1; r->tried = 1; r->trials = 1;
+        int first = -1, held = -1;
+        for (int i = 0; i < 400 && !x->await; i++) {
+            feed(LAB_RADIO, 1000, 850, 0, 1);
+            if (first < 0 && x->stage == 1) { first = (int)g_lab_holdouts; held = r->champion; }
+        }
+        unsigned pairs_at_wait = r->pairs;
+        feed(LAB_RADIO, 1000, 850, 0, 20);
+        printf("holdout first=%d champ_during=%d await=%d stage=%d pairs_frozen=%d last=%s\n", first, held, x->await, x->stage,
+               r->pairs == pairs_at_wait, g_lab_verdict_names[r->last_verdict]);
+        gate("radio", "lte_only", "allow");
+        int wrong_arm_ignored = (r->champion == 0 && x->await == 1);
+        gate("radio", asb_lab_arm_name(LAB_RADIO, 1), "allow");
+        printf("allow wrong_arm_ignored=%d champion=%d watch=%d challenger=%d\n", wrong_arm_ignored, r->champion, x->watch, r->challenger);
+        feed(LAB_RADIO, 800, 1000, 0, 40);
+        printf("canary champion=%d watch=%d last=%s back=%lu converged=%d\n", r->champion, x->watch,
+               g_lab_verdict_names[r->last_verdict], g_lab_canary_back, r->converged);
+        return 0;
+    }
+    if (!strcmp(mode, "deny")) {
+        touch("evo_auto");
+        r->champion = 0; r->challenger = 1; r->tried = 1; r->trials = 1;
+        for (int i = 0; i < 400 && !x->await; i++) feed(LAB_RADIO, 1000, 850, 0, 1);
+        gate("radio", asb_lab_arm_name(LAB_RADIO, 1), "deny");
+        printf("deny champion=%d await=%d last=%s\n", r->champion, x->await, g_lab_verdict_names[r->last_verdict]);
+        return 0;
+    }
+    if (!strcmp(mode, "canary_ok")) {
+        r->champion = 0; r->challenger = 1; r->tried = 1; r->trials = 1;
+        for (int i = 0; i < 400 && r->champion == 0; i++) feed(LAB_RADIO, 1000, 850, 0, 1);
+        int watch = x->watch;
+        feed(LAB_RADIO, 1000, 850, 0, 40);
+        printf("canary_ok watch_after_win=%d champion=%d watch=%d last=%s converged=%d\n", watch, r->champion, x->watch,
+               g_lab_verdict_names[r->last_verdict], r->converged);
+        asb_lab_save();
+        return 0;
+    }
+    if (!strcmp(mode, "rebuild")) {
+        /* the store from canary_ok, on another ROM/kernel */
+        printf("rebuild champion=%d converged=%d watch=%d challenger=%d last=%s retests=%d\n", r->champion, r->converged, x->watch,
+               r->challenger, g_lab_verdict_names[r->last_verdict], g_lab_build_retests);
+        feed(LAB_RADIO, 800, 1000, 0, 12);
+        printf("quick champion=%d watch=%d last=%s back=%lu\n", r->champion, x->watch, g_lab_verdict_names[r->last_verdict], g_lab_quick_back);
+        asb_lab_knob_t *m = &g_lab.k[LAB_MEM_ON];
+        printf("default_stays converged=%d last=%s\n", m->converged, g_lab_verdict_names[m->last_verdict]);
+        return 0;
+    }
+    if (!strcmp(mode, "mkdefault")) {
+        asb_lab_knob_t *m = &g_lab.k[LAB_MEM_ON];
+        m->champion = m->challenger = 0; m->converged = 1; m->conv_ts = (uint32_t)g_wall; m->last_verdict = LAB_V_NO_GAIN;
+        asb_lab_save();
+        return 0;
+    }
+    if (!strcmp(mode, "safe")) {
+        r->champion = r->challenger = 1; r->converged = 1;
+        asb_lab_knob_t *m = &g_lab.k[LAB_MEM_ON]; m->champion = 0; m->challenger = 2;
+        touch("safe_mode");
+        asb_lab_in_t in; memset(&in, 0, sizeof(in)); in.wall = g_wall; in.now_ms = 1000; in.screen_on = 1; in.enabled = 0;
+        asb_lab_tick(&in);
+        printf("safe radio=%d/%d mem=%d/%d last=%s\n", r->champion, r->converged, m->champion, m->challenger, g_lab_verdict_names[r->last_verdict]);
+        return 0;
+    }
+    if (!strcmp(mode, "noise")) {
+        /* the champion alone: quiet, then very noisy */
+        asb_lab_knob_t *m = &g_lab.k[LAB_MEM_ON]; m->champion = m->challenger = 0; m->converged = 0; m->tried = 1;
+        for (int i = 0; i < 40; i++) {
+            asb_lab_last_t s; memset(&s, 0, sizeof(s));
+            g_wall += 600; s.ts = (uint32_t)g_wall; s.temp_dc = 300; s.soc = 60; s.band = 0; s.jank = -1.0f; s.traffic = -1.0f;
+            s.mw = (float)(1000.0 * (1.0 + 0.02 * noise()));
+            asb_lab_sample(LAB_MEM_ON, 0, 0, &s, g_wall);
+        }
+        unsigned quiet = asb_labx_need(LAB_MEM_ON);
+        asb_labx_knob_t *xm = &g_labx.k[LAB_MEM_ON];
+        xm->aa_n = 0; xm->aa_mean = xm->aa_m2 = 0.0; xm->aa_last.ts = 0;
+        for (int i = 0; i < 40; i++) {
+            asb_lab_last_t s; memset(&s, 0, sizeof(s));
+            g_wall += 600; s.ts = (uint32_t)g_wall; s.temp_dc = 300; s.soc = 60; s.band = 0; s.jank = -1.0f; s.traffic = -1.0f;
+            s.mw = (float)(1000.0 * (1.0 + 0.30 * noise()));
+            asb_lab_sample(LAB_MEM_ON, 0, 0, &s, g_wall);
+        }
+        unsigned loud = asb_labx_need(LAB_MEM_ON);
+        asb_lab_setup(LAB_MEM_ON, 1, g_wall);
+        printf("noise quiet_need=%u loud_need=%u unmeasurable=%d trial_started=%d aa_n=%u\n", quiet, loud, asb_labx_unmeasurable(LAB_MEM_ON),
+               m->challenger != m->champion, xm->aa_n);
+        asb_lab_save();
+        asb_lab_in_t in; memset(&in, 0, sizeof(in)); in.wall = g_wall; in.mem_ok = 1;
+        asb_lab_summary_write(&in);
+        return 0;
+    }
+    if (!strcmp(mode, "reload")) {
+        printf("reload aa_n=%u need=%u\n", g_labx.k[LAB_MEM_ON].aa_n, asb_labx_need(LAB_MEM_ON));
+        return 0;
+    }
+    return 2;
+}
+X
+"$CC" -O2 -Wall -Wextra -Werror -Wno-unused-function -o "$T/st" "$T/st.c" || fail "fixture did not compile"
+out="$("$T/st" flow)"
+echo "$out" | grep -q '^holdout first=1 champ_during=0 await=1 stage=1 pairs_frozen=1 last=awaiting_confirmation$' || fail "first win was not a holdout, or the repeat did not wait: $out"
+echo "$out" | grep -q '^allow wrong_arm_ignored=1 champion=1 watch=1 challenger=0$' || fail "the gate answer was not applied as a canary: $out"
+echo "$out" | grep -q '^canary champion=0 watch=0 last=canary_rolled_back back=1 converged=1$' || fail "the canary did not roll back to the cheaper old setting: $out"
+rm -f "$T/evo_auto" "$T/lab.bin" "$T/labx.bin"
+out="$("$T/st" deny)"
+echo "$out" | grep -q '^deny champion=0 await=0 last=engine_denied$' || fail "deny did not end the trial: $out"
+rm -f "$T/evo_auto" "$T/lab.bin" "$T/labx.bin"
+out="$("$T/st" canary_ok)"
+echo "$out" | grep -q '^canary_ok watch_after_win=1 champion=1 watch=0 last=canary_passed converged=1$' || fail "a canary that held did not keep the new setting: $out"
+"$T/st" mkdefault
+sed 's/g_lab_build_id = 500/g_lab_build_id = 600/' "$T/st.c" > "$T/st2.c"
+"$CC" -O2 -Wall -Wextra -Werror -Wno-unused-function -o "$T/st2" "$T/st2.c" || fail "fixture 2 did not compile"
+out="$("$T/st2" rebuild)"
+echo "$out" | grep -q '^rebuild champion=1 converged=0 watch=2 challenger=0 last=recheck_build retests=1$' || fail "a ROM/kernel change did not start the quick check: $out"
+echo "$out" | grep -q '^quick champion=0 watch=0 last=recheck_rolled_back back=1$' || fail "the quick check did not go back to the cheaper default: $out"
+echo "$out" | grep -q '^default_stays converged=1 last=no_clear_saving$' || fail "a decided default was re-tested after the build change: $out"
+rm -f "$T/lab.bin" "$T/labx.bin"
+out="$("$T/st" safe)"
+echo "$out" | grep -q '^safe radio=0/1 mem=0/0 last=safe_mode_default$' || fail "Safe mode did not put the engine's choices back to the default: $out"
+rm -f "$T/safe_mode" "$T/lab.bin" "$T/labx.bin"
+out="$("$T/st" noise)"
+q="$(echo "$out" | sed -n 's/.*quiet_need=\([0-9]*\).*/\1/p')"; l="$(echo "$out" | sed -n 's/.*loud_need=\([0-9]*\).*/\1/p')"
+[ "${q:-0}" -ge 1 ] && [ "$q" -le 30 ] || fail "2 % block noise should need a handful of pairs: $out"
+[ "${l:-0}" -gt 150 ] || fail "30 % block noise should need more than 150 pairs: $out"
+echo "$out" | grep -q 'unmeasurable=1 trial_started=0' || fail "a trial started on a knob too noisy to measure: $out"
+grep -q '^kx|membus_on|idle|[0-9]*|20|[0-9]*|0|-1|150|[0-9]*|1|-1$' "$T/lab.txt" || fail "kx line wrong: $(grep '^kx|membus_on' "$T/lab.txt")"
+grep -q '^knob|membus_on|unmeasurable|' "$T/lab.txt" || fail "the knob is not shown as unmeasurable"
+grep -q '^offw|begun=[0-9]*|kept=[0-9]*|short=[0-9]*|climate=[0-9]*|no_charge_counter=[0-9]*|busy=[0-9]*|traffic=[0-9]*|out_of_range=[0-9]*|bg_n=[0-9]*|bg_adjusted=[0-9]*$' "$T/lab.txt" || fail "offw line missing"
+grep -q '^offg|ticks=[0-9]*|ok=' "$T/lab.txt" || fail "offg line missing"
+grep -q '^kmode|holdouts=[0-9]*|canary_back=[0-9]*|recheck_back=[0-9]*|autopilot=0|confirm_each=0$' "$T/lab.txt" || fail "kmode line missing"
+tail -n 1 "$T/lab.txt" | grep -q '^now|.*|followups=[0-9]*$' || fail "the summary no longer ends with now|"
+[ "$(grep -c '^knob|' "$T/lab.txt")" = "$(grep -c '^kx|' "$T/lab.txt")" ] || fail "one kx line per knob"
+out="$("$T/st" reload)"
+echo "$out" | grep -q '^reload aa_n=20 ' || fail "the second store did not survive a restart: $out"
+printf 'junk' > "$T/labx.bin"; out="$("$T/st" reload)"
+echo "$out" | grep -q '^reload aa_n=0 need=0$' || fail "a damaged second store was not dropped: $out"
+echo "PASS lab evolution stages: holdout, wait for the check, allow/deny, canary rollback and pass, quick ROM/kernel re-check, Safe mode default, own-noise pairs needed and unmeasurable, second store, summary lines"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

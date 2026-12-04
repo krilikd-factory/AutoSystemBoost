@@ -2159,6 +2159,18 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     }
     asb_lab_tick(&li);
     if (g_lab_event) { asb_log("%s", g_lab_event_msg); g_lab_event = 0; }
+    /* Evolution plan E11/E15: with the autopilot on (and "confirm each" off) the lab's own events
+     * run the Evolution check once each - a trial waiting for its answer ("confirm"), or a verdict
+     * to journal ("record"). One fork per event within the fork budget, no timer; without the
+     * autopilot the events are dropped (the WebUI and the boot waiter record as before). */
+    if (g_lab_gate_ask || g_lab_record_ask) {
+        int auto_on = access(ASB_LAB_EVO_AUTO, F_OK) == 0 && access(ASB_LAB_EVO_CONFIRM, F_OK) != 0;
+        if (!auto_on) { g_lab_gate_ask = 0; g_lab_record_ask = 0; }
+        else if (asb_fork_budget_take(now)) {
+            asb_run_modscript("runtime/asb_evolution.sh", g_lab_gate_ask ? "confirm" : "record");
+            if (g_lab_gate_ask) g_lab_gate_ask = 0; else g_lab_record_ask = 0;
+        }
+    }
     int pct = 0;
     if (li.mem_ok) {
         if (m->misc.screen_on) pct = g_lab_calm ? g_lab_mem_on_pct : 0;
