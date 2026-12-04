@@ -635,6 +635,14 @@
       },
       "name": "5G seulement si besoin"
     },
+    "net_calls_2g": {
+      "desc": "Là où la 3G est coupée, un appel que la VoLTE ne peut pas porter bascule en 2G. Certaines versions de ColorOS gardent la 2G bloquée, et cet appel n’aboutit pas. Environ 40 s après le démarrage, cette option autorise la 2G pour les appels sur chaque SIM ; Désactivé rétablit le réglage enregistré. Ton choix LTE/5G ne change pas.\n\n🔋 Autonomie : Désactivé\n📞 Appels sans VoLTE : Activé\n✋ Pas sûr : Désactivé",
+      "descOpt": {
+        "0": "Android décide si la 2G est autorisée.",
+        "1": "La 2G est autorisée sur chaque SIM : un appel peut y basculer quand la VoLTE est indisponible."
+      },
+      "name": "Appels sans 3G"
+    },
     "net_mtu_probing": {
       "desc": "Pour les routes mobiles ou VPN où la découverte de MTU bloquée fige les connexions. Activé déclenche la sonde du noyau uniquement en cas de suspicion de trou noir ; les routes saines conservent leur MSS normal. Ce n’est pas une accélération générale. Origine et la désinstallation restaurent exactement l’ancienne valeur 0, 1 ou 2.",
       "name": "Récupération MTU TCP"
@@ -3836,6 +3844,10 @@
   "t_cfg_err": "✗ Impossible d’écrire le réglage",
   "t_cfg_idle": "ⓘ « {key} » n’a plus d’effet sans « {other} »",
   "t_cfg_live": " · appliqué",
+  "t_cfg_c2g_partial": " · toutes les SIM ne l’ont pas pris, voir asbdiag",
+  "inf_calls_title": "Appels sans 3G",
+  "inf_calls_hint": "Une SIM a la 2G bloquée. Là où la 3G est coupée, un appel que la VoLTE ne peut pas porter n’aboutit pas. La correction : Réseau → Réseau mobile → Appels sans 3G.",
+  "inf_calls_still": "Appels sans 3G est activé, mais une SIM a toujours la 2G bloquée : le téléphone n’a pas gardé le changement. Envoie asbdiag pour vérifier.",
   "t_cfg_needs": "ⓘ « {key} » ne fonctionne qu’avec « {other} »",
   "t_cfg_needs_ltpo": " · agit une fois Forcer LTPO activé",
   "t_cfg_next": " · redémarrez l’application",
@@ -4481,6 +4493,7 @@
   "con_grp_google": "Services Google",
   "con_grp_radio": "Radio mobile",
   "con_grp_lte_5g": "LTE et 5G",
+  "con_grp_calls": "Appels",
   "con_grp_wifi_power": "Recherche et énergie",
   "con_grp_wifi_link": "Connexion",
   "con_grp_net_cpu": "Processeur et files",

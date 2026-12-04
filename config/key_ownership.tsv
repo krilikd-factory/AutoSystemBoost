@@ -142,6 +142,7 @@ net_wifi_leave_dbm|internal|engine_or_derived|shell
 wifi_powersave|advanced|webui_sensitive|shell
 net_screen_off_lte|advanced|webui_sensitive|shell
 net_lte_light|advanced|webui_sensitive|shell
+net_calls_2g|advanced|webui_sensitive|shell
 wifi_country|advanced|webui_sensitive|shell
 net_route_tune|advanced|webui_sensitive|shell
 net_mtu_probing|advanced|webui_sensitive|shell

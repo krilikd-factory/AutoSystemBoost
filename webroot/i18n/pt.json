@@ -635,6 +635,14 @@
       },
       "name": "5G só quando preciso"
     },
+    "net_calls_2g": {
+      "desc": "Onde o 3G foi desligado, uma chamada que o VoLTE não consegue levar passa para o 2G. Algumas versões do ColorOS mantêm o 2G bloqueado e essa chamada não se completa. Cerca de 40 s após o arranque esta opção permite 2G para chamadas em cada SIM; Desligado devolve a configuração guardada. A sua escolha de LTE/5G não muda.\n\n🔋 Autonomia: Desligado\n📞 Chamadas sem VoLTE: Ligado\n✋ Não tem certeza: Desligado",
+      "descOpt": {
+        "0": "O Android decide se o 2G é permitido.",
+        "1": "O 2G é permitido em cada SIM, assim uma chamada pode passar para ele quando o VoLTE falha."
+      },
+      "name": "Chamadas sem 3G"
+    },
     "net_mtu_probing": {
       "desc": "Para rotas móveis ou VPN em que a descoberta de MTU bloqueada faz as ligações parar. Ativado usa a sonda do kernel apenas após suspeita de um buraco negro; rotas saudáveis mantêm o MSS normal. Não é um aumento geral de velocidade. Original e a desinstalação restauram exatamente o valor anterior 0, 1 ou 2.",
       "name": "Recuperação de MTU TCP"
@@ -3836,6 +3844,10 @@
   "t_cfg_err": "✗ Falha ao gravar",
   "t_cfg_idle": "ⓘ «{key}» agora não tem efeito sem «{other}»",
   "t_cfg_live": " · aplicado",
+  "t_cfg_c2g_partial": " · nem todos os SIM aceitaram, ver asbdiag",
+  "inf_calls_title": "Chamadas sem 3G",
+  "inf_calls_hint": "Um SIM tem o 2G bloqueado. Onde o 3G foi desligado, uma chamada que o VoLTE não consegue levar não se completa. A correção: Rede → Rede móvel → Chamadas sem 3G.",
+  "inf_calls_still": "Chamadas sem 3G está ligado, mas um SIM ainda tem o 2G bloqueado: o telefone não manteve a alteração. Envie o asbdiag para análise.",
   "t_cfg_needs": "ⓘ «{key}» só funciona junto com «{other}»",
   "t_cfg_needs_ltpo": " · funciona quando Forçar LTPO estiver ligado",
   "t_cfg_next": " · reinicie o app",
@@ -4481,6 +4493,7 @@
   "con_grp_google": "Serviços Google",
   "con_grp_radio": "Rádio móvel",
   "con_grp_lte_5g": "LTE e 5G",
+  "con_grp_calls": "Chamadas",
   "con_grp_wifi_power": "Busca e energia",
   "con_grp_wifi_link": "Conexão",
   "con_grp_net_cpu": "CPU e filas",

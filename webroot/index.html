@@ -8496,6 +8496,7 @@ const TECH_ICON_PATHS = {
   lte_screenoff: '<path d="M3.5 19v-3M7 19v-6M10.5 19v-9"/><rect x="14" y="5" width="7" height="14" rx="1.6"/><path d="M15.6 7.6h3.8v7.6h-3.8z" fill="currentColor" stroke="none" opacity=".35"/>',
   /* lte_light: the same signal bars beside a speed gauge with its needle low - LTE while
      the traffic is light, 5G back when the needle swings up. */
+  call_fallback: '<path d="M21 16.4v2.7a1.8 1.8 0 0 1-2 1.8 17.8 17.8 0 0 1-7.7-2.7 17.5 17.5 0 0 1-5.4-5.4A17.8 17.8 0 0 1 3.2 5 1.8 1.8 0 0 1 5 3h2.7a1.8 1.8 0 0 1 1.8 1.5c.1.9.3 1.7.6 2.5a1.8 1.8 0 0 1-.4 1.9L8.6 10a14.4 14.4 0 0 0 5.4 5.4l1.1-1.1a1.8 1.8 0 0 1 1.9-.4c.8.3 1.6.5 2.5.6a1.8 1.8 0 0 1 1.5 1.9z"/><path d="M15 3.5h3.5l-3.5 4h3.5M21.5 5.5h2"/>',
   lte_light: '<path d="M3.5 19v-3M7 19v-6M10.5 19v-9"/><path d="M13.5 17a4.5 4.5 0 0 1 9 0"/><path d="M18 17l-2.6-2.2"/><circle cx="18" cy="17" r=".9" fill="currentColor" stroke="none"/>',
   cellular_controls: '<rect x="6.5" y="3" width="11" height="18" rx="2.4"/><path d="M6.5 8.5 11.5 3.5"/><path d="M9.7 16.8v-2.4M12 16.8v-4M14.3 16.8v-5.6"/>',
   theme_moon: '<path d="M20 13.6A8.2 8.2 0 1 1 10.4 4a6.7 6.7 0 0 0 9.6 9.6z"/>',
@@ -12389,7 +12390,7 @@ const SNAP_KEYS = [
   'athena_service',
   'net_rps',
   'net_txqueue',
-  'night_modem_idle', 'net_screen_off_lte', 'net_lte_light'];
+  'night_modem_idle', 'net_screen_off_lte', 'net_lte_light', 'net_calls_2g'];
 const CFG_ITEMS = [
   { key:'audio_profile', type:'seg', def:'stock', opts:['eq_compat','stock','hifi'], name:'Audio Profile',
     desc:'Who processes the sound. EQ-friendly hands the signal to an external EQ/ViPER untouched. Hi-Fi turns UHQA on for when you run no EQ. Stock keeps just the base tweaks. Applies without a reboot.' },
@@ -12489,6 +12490,8 @@ const CFG_ITEMS = [
     desc:'90 seconds after the screen goes off the phone prefers LTE instead of keeping 5G active; 5G returns when the screen turns on. Calls and heavy transfers keep 5G.\n\n🔋 Battery life: On\n📶 Fastest mobile data: Off\n✋ Not sure: Off' },
   { key:'net_lte_light', type:'bool', def:'0', name:'5G Only When Needed',
     desc:'With the screen on, switches from 5G to LTE after three minutes of light traffic below 2 Mbit/s and back to 5G for heavy traffic. Not during calls, tethering, games or Wi-Fi.\n\n🔋 Battery life: On\n📶 Fastest mobile data: Off\n✋ Not sure: Off' },
+  { key:'net_calls_2g', type:'bool', def:'0', name:'Calls Without 3G',
+    desc:'Where 3G is switched off, a call that VoLTE cannot carry falls back to 2G. Some ColorOS builds keep 2G blocked, so such a call does not go through. About 40 s after boot this allows 2G for calls on each SIM; Off gives the saved setting back. Your LTE/5G choice stays as it is.\n\n🔋 Battery life: Off\n📞 Calls without VoLTE: On\n✋ Not sure: Off' },
   { key:'net_congestion', type:'seg', def:'auto', opts:['auto','bbr','cubic'], name:'Download Ramp \u00b7 other links',
     desc:'How downloads ramp up on links the Wi-Fi and mobile cards do not cover: USB and Bluetooth tethering, VPN, Ethernet.\n\n🔋 Autonomy: no universal winner\n⚡ Performance: depends on RTT, loss, buffers and qdisc\n✋ Not sure: Stock' },
   { key:'net_congestion_wifi', type:'seg', def:'auto', opts:['auto','bbr','cubic'], name:'Download Ramp \u00b7 WiFi',
@@ -12767,7 +12770,7 @@ const CFG_CAT = {
   kernel_timer_migration:'system', kernel_sched_nr_migrate:'system',
   kernel_hrtimer_migration:'system', kernel_lpm_prediction:'system', kernel_usb_autosuspend:'system', kernel_rt_boost:'system', kernel_bore:'system',
   perf_ceiling_pct:'battery', cpu_vendor_unlock:'battery', wakelock_action:'battery', gnss_trim:'battery',
-  night_modem_idle:'net', net_screen_off_lte:'net', net_lte_light:'net', smart_media_guard:'battery',
+  night_modem_idle:'net', net_screen_off_lte:'net', net_lte_light:'net', net_calls_2g:'net', smart_media_guard:'battery',
   smart_lab:'battery', smart_lab_mem:'battery', profile_class_auto:'battery', smart_records_balanced:'battery', ltpo_peak_force:'system',
   net_rps:'net', net_txqueue:'net',
   athena_service:'system', heytap_mcs:'system', documentsui_fix:'system', ltpo_force:'system', ltpo_idle_speed:'system', ltpo_video:'system', mmfeed_off:'system',
@@ -12852,7 +12855,7 @@ const CFG_GROUP_OF = {
   /* Each advanced owner has one hub destination; diagnostics remains a separate read-only page. */
   io_scheduler:'kernel', mglru_mode:'kernel', kernel_mglru_min_ttl:'kernel', kernel_timer_migration:'kernel', kernel_hrtimer_migration:'kernel', kernel_lpm_prediction:'kernel',
   kernel_sched_nr_migrate:'kernel', kernel_sched_stats:'kernel', kernel_sched_autogroup:'kernel', kernel_sched_child_runs_first:'kernel', kernel_usb_autosuspend:'kernel', kernel_rt_boost:'kernel', kernel_bore:'kernel',
-  night_modem_idle:'net', net_screen_off_lte:'net', net_lte_light:'net', smart_media_guard:'battery',
+  night_modem_idle:'net', net_screen_off_lte:'net', net_lte_light:'net', net_calls_2g:'net', smart_media_guard:'battery',
   smart_lab:'battery', smart_lab_mem:'battery', profile_class_auto:'battery', smart_records_balanced:'battery', ltpo_peak_force:'feel',
   net_rps:'net', net_txqueue:'net',
   athena_service:'ui', zygisk_enabled:'zygisk', zygisk_hints:'zygisk', zygisk_launch:'zygisk', zygisk_ledger:'zygisk',
@@ -12917,7 +12920,7 @@ const CFG_GROUP_SECTIONS = {
   net: [
     { id:'cellular', icon:'cellular_controls', titleKey:'cfg_net_section_cellular',
       title:'Mobile Network',
-      keys:['radio_policy_enable','night_modem_idle','net_screen_off_lte','net_lte_light'] },
+      keys:['radio_policy_enable','night_modem_idle','net_screen_off_lte','net_lte_light','net_calls_2g'] },
     { id:'wifi', icon:'radar', titleKey:'cfg_net_section_wifi',
       title:'Wi-Fi',
       keys:['wifi_scan_throttle','wifi_powersave','net_wifi_leave','wifi_country'] },
@@ -13187,6 +13190,31 @@ function cfgRenderComponentManagerCard(list) {
 const SCREENSHOT_FIX_SCRIPT = MD + '/runtime/asb_screenshot_policy.sh';
 let _screenshotUser = '', _screenshotBusy = false, _screenshotSeq = 0;
 let _screenshotApps = [], _screenshotSelected = new Set(), _screenshotAppCache = null;
+/* Plan 4 L2: the Infirmary only hints at calls without 3G; the fix itself is the option
+ * Network → Mobile network → Calls Without 3G. The hint stays hidden unless a SIM has 2G
+ * blocked; the status read starts app_process, so it waits for the lazy Infirmary queue. */
+function cfgRenderCallsHint(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card calls-hint-card'); card.id = 'callsHintCard'; card.hidden = true;
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('call_fallback'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('inf_calls_title', 'Calls without 3G')));
+  head.appendChild(titles); card.appendChild(head);
+  const txt = bfxEl('div', 'bfx-desc'); txt.id = 'callsHintText'; card.appendChild(txt);
+  list.appendChild(card);
+  cfgInfLater('calls', async function () {
+    let o = '';
+    try { o = ((await run('sh ' + MD + '/runtime/asb_calls_2g.sh status')) || {}).stdout || ''; } catch (e) { return; }
+    const blocked = (o.match(/^slot-?\d+=blocked/mg) || []).length;
+    const on = /^enabled=1$/m.test(o);
+    const c = _el('callsHintCard'), t = _el('callsHintText');
+    if (!c || !t || !blocked) return;
+    t.textContent = on
+      ? T('inf_calls_still', 'Calls Without 3G is on, but a SIM still has 2G blocked: the phone did not keep the change. Send asbdiag so it can be looked at.')
+      : T('inf_calls_hint', 'A SIM has 2G blocked. Where 3G is switched off, a call that VoLTE cannot carry does not go through. The fix is in Network → Mobile Network → Calls Without 3G.');
+    c.hidden = false;
+  });
+}
 function cfgRenderScreenshotFixCard(list) {
   /* V66 test38: half the height. Search, app list, add (+) and refresh share one row (the
    * buttons keep their full names as label/tooltip), description and notes fold under "Details", and the
@@ -14969,7 +14997,8 @@ const CFG_SECTION_CONSOLES = {
   ],
   'net/cellular': [
     ['con_grp_radio', 'Radio', ['radio_policy_enable', 'night_modem_idle']],
-    ['con_grp_lte_5g', 'LTE and 5G', ['net_screen_off_lte', 'net_lte_light']]
+    ['con_grp_lte_5g', 'LTE and 5G', ['net_screen_off_lte', 'net_lte_light']],
+    ['con_grp_calls', 'Calls', ['net_calls_2g']]
   ],
   'net/wifi': [
     ['con_grp_wifi_power', 'Scanning & power', ['wifi_scan_throttle', 'wifi_powersave']],
@@ -15238,6 +15267,7 @@ function cfgRenderGroup(list, groupId) {
       cfgRenderComponentManagerCard(list);
       cfgRenderScreenshotFixCard(list);
       cfgRenderSoterFixCard(list);
+      cfgRenderCallsHint(list);
       cfgRenderPackageFixCards(list, sectionItems);
     }
     else if (section.card === 'junkcleanup') cfgRenderJunkCleanupCard(list);
@@ -16492,7 +16522,7 @@ const CFG_ICONS = {
   net_congestion:'congestion', net_congestion_wifi:'wifi_congestion', net_congestion_mobile:'mobile_congestion', net_qdisc:'qdisc', net_qdisc_wifi:'wifi_queue', net_qdisc_mobile:'mobile_queue',
   net_rps:'rps', net_txqueue:'txqueue', net_route_tune:'route', net_mtu_probing:'mtu_probe', wifi_country:'globe_pin', wifi_scan_throttle:'radar', radio_policy_enable:'cellular_controls',
   auto_battery_enable:'battery_auto', smart_battery_bias:'battery_bias', smart_media_guard:'media_guard', smart_lab:'smart', smart_lab_mem:'membus_cap', profile_class_auto:'kind_profile', smart_records_balanced:'balance_spark', ltpo_peak_force:'refresh_peak', charge_aware_enable:'charge_aware', night_charge_enable:'night_charge', night_charge_start:'night_charge_start', night_charge_end:'night_charge_end', doze_level:'doze', doze_trim_whitelist:'whitelist',
-  wakelock_action:'wakelock', gnss_trim:'satellite', night_modem_idle:'radio_moon', net_screen_off_lte:'lte_screenoff', net_lte_light:'lte_light', night_quiet_enable:'quiet_moon', sustained_temp_mode:'thermal_mode', sustained_temp_enter:'thermal_point',
+  wakelock_action:'wakelock', gnss_trim:'satellite', night_modem_idle:'radio_moon', net_screen_off_lte:'lte_screenoff', net_lte_light:'lte_light', net_calls_2g:'call_fallback', night_quiet_enable:'quiet_moon', sustained_temp_mode:'thermal_mode', sustained_temp_enter:'thermal_point',
   perf_ceiling_pct:'perf_cap', cpu_vendor_unlock:'cpu_unlock', cool_gaming:'cool_game', bat_suppress_gaming:'game_battery', BG_TRIM_LEVEL:'cleaner', gms_trim:'service_trim', gms_freeze:'service_freeze',
   UX_MANAGE_OEM_TOGGLES:'oem_switches', athena_service:'athena', phantom_procs:'phantom', app_freezer:'app_freeze', haptic_strength:'haptic_power', haptic_touch_strength:'haptic_touch', log_level:'log_detail', lsposed_verbose:'log_hook', ltpo_force:'ltpo', ltpo_idle_speed:'ltpo_idle_speed', ltpo_video:'ltpo_video', mmfeed_off:'mmfeed',
   heytap_mcs:'push_off', documentsui_fix:'documents_picker', zygisk_enabled:'zygisk_master', zygisk_hints:'zygisk_refresh', zygisk_launch:'zygisk_launch', zygisk_ledger:'zygisk_ledger',
@@ -17320,7 +17350,7 @@ const APPLY_MODE = {
   wakelock_fitness:APPLY_LIVE, ltpo_video:APPLY_LIVE, ltpo_peak_force:APPLY_LIVE, ltpo_idle_speed:APPLY_LIVE,
   smart_lab:APPLY_LIVE, smart_lab_mem:APPLY_LIVE, profile_class_auto:APPLY_LIVE, smart_records_balanced:APPLY_LIVE,
   charge_aware_enable:APPLY_LIVE, night_charge_enable:APPLY_LIVE, night_charge_start:APPLY_LIVE, night_charge_end:APPLY_LIVE, cool_gaming:APPLY_LIVE, bat_suppress_gaming:APPLY_LIVE,
-  night_quiet_enable:APPLY_LIVE, night_modem_idle:APPLY_LIVE, net_screen_off_lte:APPLY_LIVE, net_lte_light:APPLY_LIVE, sustained_temp_mode:APPLY_LIVE,
+  night_quiet_enable:APPLY_LIVE, night_modem_idle:APPLY_LIVE, net_screen_off_lte:APPLY_LIVE, net_lte_light:APPLY_LIVE, net_calls_2g:APPLY_LIVE, sustained_temp_mode:APPLY_LIVE,
   sustained_temp_enter:APPLY_LIVE, BG_TRIM_LEVEL:APPLY_LIVE, doze_level:APPLY_LIVE,
   UX_MANAGE_OEM_TOGGLES:APPLY_LIVE, UX_MANAGE_TIMEOUTS:APPLY_LIVE,
 
@@ -19060,6 +19090,17 @@ async function cfgSet(key, val, ctl) {
          * this is on, and gives 5G back at once when it is turned off (fix114). */
         try { await run('sh ' + MD + '/runtime/asb_lte_screenoff.sh screen_on >/dev/null 2>&1'); } catch (e) {}
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
+        cfgRender();
+        if (ctl) ctl.classList.remove('busy');
+        return;
+      }
+      if (key === 'net_calls_2g') {
+        /* Plan 4 L2: on allows 2G on each SIM now (the boot pass repeats it); off gives the
+         * saved masks back. The script reads each write back; partial is said, not hidden. */
+        let o = '';
+        try { o = ((await run('sh ' + MD + '/runtime/asb_calls_2g.sh ' + (val === '1' ? 'apply' : 'restore'))) || {}).stdout || ''; } catch (e) {}
+        const ok = /^result=(ok|off)$/m.test(o);
+        toast(cfgToastText(key, val) + (ok ? T('t_cfg_live', ' \u00b7 applied') : T('t_cfg_c2g_partial', ' \u00b7 not every SIM took it - see asbdiag')), ok ? cfgToastType(key) : 'warn');
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
         return;
