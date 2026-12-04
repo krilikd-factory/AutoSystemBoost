@@ -89,8 +89,66 @@ asb_detail() {
   echo "$*" >> "$ASB_INSTALL_DETAILS" 2>/dev/null || true
 }
 rm -f "$ASB_INSTALL_DETAILS" 2>/dev/null
+# test53 (owner): the install log follows the WebUI category order. The work itself runs in
+# the order its dependencies need (audio first, camera after the clone, system last), so the
+# detail lines are collected per category while it runs and printed in WebUI order at the
+# end. Only indented detail lines are held back: anything at the margin (an abort, a
+# separator, a manager message) still prints the moment it happens.
+ASB_SEC_BUF="${TMPDIR:-/dev/tmp}/asb_secbuf"
+ASB_SEC_ROUTE=""
+ASB_SEC_ORDER="iface feel net camera audio battery kernel zygisk system"
+rm -f "$ASB_SEC_BUF".* 2>/dev/null
+asb_sec_title() {
+  case "$1" in
+    iface)   printf '%s' "🎨  ${ASB_SEC_IFACE:-INTERFACE}" ;;
+    feel)    printf '%s' "📱  ${ASB_SEC_FEEL:-DISPLAY & HAPTICS}" ;;
+    net)     printf '%s' "🌐  ${ASB_SEC_NET:-NETWORK}" ;;
+    camera)  printf '%s' "📷  ${ASB_SEC_CAMERA:-CAMERA}" ;;
+    audio)   printf '%s' "🎵  ${ASB_SEC_AUDIO:-AUDIO}" ;;
+    battery) printf '%s' "🔋  ${ASB_SEC_BATTERY:-BATTERY}" ;;
+    kernel)  printf '%s' "⚡  ${ASB_SEC_KERNEL:-KERNEL} · ${ASB_SEC_PERF:-PERFORMANCE}" ;;
+    zygisk)  printf '%s' "🧩  ${ASB_SEC_ZYGISK:-ZYGISK OBSERVER}" ;;
+    *)       printf '%s' "⚙️  ${ASB_SEC_SYSTEM:-SYSTEM}" ;;
+  esac
+}
+# Returns 0 when the line was taken into the current category (or is a spacer the category
+# headings replace), 1 when it has to be printed now.
+asb_sec_capture() {
+  [ -n "${ASB_SEC_ROUTE:-}" ] || return 1
+  case "$1" in
+    '      '*) printf '%s\n' "$1" >> "$ASB_SEC_BUF.$ASB_SEC_ROUTE" 2>/dev/null || return 1 ;;
+    ''|' ') return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# Lines that follow go to this category; the details log keeps when each one started.
+asb_sec_route() {
+  ASB_SEC_ROUTE="$1"
+  [ -n "$1" ] || return 0
+  if [ -n "${ASB_INSTALL_T0:-}" ] && asb_uptime_cs; then
+    _asb_el=$((_asb_up_cs - ASB_INSTALL_T0))
+    asb_detail "[+$((_asb_el / 100)).$((_asb_el / 10 % 10))s] $(asb_sec_title "$1")"
+  fi
+}
+# One line for another category, without moving the current one.
+asb_sec_line() {
+  _asb_sr="$ASB_SEC_ROUTE"; ASB_SEC_ROUTE="$1"
+  ui_print "$2"
+  ASB_SEC_ROUTE="$_asb_sr"
+}
+# Every category that has something to say, in WebUI order, each under one heading.
+asb_sec_flush() {
+  ASB_SEC_ROUTE=""
+  for _asb_sk in $ASB_SEC_ORDER; do
+    [ -s "$ASB_SEC_BUF.$_asb_sk" ] || continue
+    echo " "
+    echo "  $(asb_sec_title "$_asb_sk")"
+    cat "$ASB_SEC_BUF.$_asb_sk"
+    rm -f "$ASB_SEC_BUF.$_asb_sk" 2>/dev/null
+  done
+}
 ui_print() {
-  echo "$1"
+  asb_sec_capture "$1" || echo "$1"
   _asb_ut="${1#"${1%%[! ]*}"}"
   # A section heading ("  🎵  AUDIO") stamps the details log with the time since the start.
   case "$1" in
@@ -290,13 +348,13 @@ asb_end_banner() {
       # install log a column of one-line sections. Lines that would not say what they are
       # about on their own carry the old heading as a label.
       if [ "$_hap_l" = "0" ]; then
-        ui_print "      + ${ASB_L_TW_VIB_OFF:-Vibration: off}"
+        asb_sec_line feel "      + ${ASB_L_TW_VIB_OFF:-Vibration: off}"
       else
-        ui_print "      + ${ASB_SEC_HAPTICS:-VIBRATION}: $(printf "${ASB_L_VIB_SET:-strength %s/10 on the OEM scale, applied immediately}" "$_hap_l")"
+        asb_sec_line feel "      + ${ASB_SEC_HAPTICS:-VIBRATION}: $(printf "${ASB_L_VIB_SET:-strength %s/10 on the OEM scale, applied immediately}" "$_hap_l")"
       fi
       case "$(_sg haptic_touch_strength)" in
         ''|-1|auto) : ;;
-        *) ui_print "      + ${ASB_SEC_HAPTICS:-VIBRATION}: $(printf "${ASB_L_VIB_TOUCH:-touch feedback %s/10, set separately}" "$(_sg haptic_touch_strength)")" ;;
+        *) asb_sec_line feel "      + ${ASB_SEC_HAPTICS:-VIBRATION}: $(printf "${ASB_L_VIB_TOUCH:-touch feedback %s/10, set separately}" "$(_sg haptic_touch_strength)")" ;;
       esac ;;
   esac
 
@@ -307,26 +365,26 @@ asb_end_banner() {
   case "$(_sg cool_gaming)" in 1) _bat_any=1 ;; esac
   if [ "$_bat_any" = "1" ]; then
     case "$(_sg auto_battery_enable)" in
-      1) ui_print "      + ${ASB_L_BAT_AUTO:-switches to Battery when low, and back when charged}" ;;
+      1) asb_sec_line battery "      + ${ASB_L_BAT_AUTO:-switches to Battery when low, and back when charged}" ;;
     esac
     case "$(_sg charge_aware_enable)" in
-      1) ui_print "      + ${ASB_L_BAT_CHARGE:-more headroom while charging and cool, less as it warms}" ;;
+      1) asb_sec_line battery "      + ${ASB_L_BAT_CHARGE:-more headroom while charging and cool, less as it warms}" ;;
     esac
     case "$(_sg night_charge_enable)" in
       1)
         _nc_s="$(_sg night_charge_start)"; _nc_e="$(_sg night_charge_end)"
         [ -n "$_nc_s" ] || _nc_s=22:00; [ -n "$_nc_e" ] || _nc_e=06:00
-        ui_print "      + $(printf "${ASB_L_BAT_NIGHT:-charge ceiling: around 80%%, %s-%s (only with a supported kernel control)}" "$_nc_s" "$_nc_e")" ;;
+        asb_sec_line battery "      + $(printf "${ASB_L_BAT_NIGHT:-charge ceiling: around 80%%, %s-%s (only with a supported kernel control)}" "$_nc_s" "$_nc_e")" ;;
     esac
     case "$(_sg cool_gaming)" in
-      1) ui_print "      + ${ASB_L_BAT_COOL:-games lean thermal earlier, for a cooler phone}" ;;
+      1) asb_sec_line battery "      + ${ASB_L_BAT_COOL:-games lean thermal earlier, for a cooler phone}" ;;
     esac
   fi
 
   case "$(_sg BG_TRIM_LEVEL)" in
     ''|off) : ;;
     *)
-      ui_print "      + ${ASB_SEC_MEMORY:-MEMORY}: $(printf "${ASB_L_MEM_TRIM:-background trimming: %s}" "$(_sg BG_TRIM_LEVEL)")" ;;
+      asb_sec_line system "      + ${ASB_SEC_MEMORY:-MEMORY}: $(printf "${ASB_L_MEM_TRIM:-background trimming: %s}" "$(_sg BG_TRIM_LEVEL)")" ;;
   esac
 
 
@@ -336,8 +394,7 @@ asb_end_banner() {
   _zy32=0
   [ -s "$MODPATH/zygisk/arm64-v8a.so" ] && _zy64=1
   [ -s "$MODPATH/zygisk/armeabi-v7a.so" ] && _zy32=1
-  ui_print " "
-  ui_print "  🧩  ${ASB_SEC_ZYGISK:-ZYGISK OBSERVER}"
+  ASB_SEC_ROUTE=zygisk
   if [ "$_zy64" -eq 1 ] && [ "$_zy32" -eq 1 ]; then
     ui_print "      ✓  ${ASB_L_ZY_BOTH:-arm64 + arm32 libraries staged}"
   elif [ "$_zy64" -eq 1 ] && [ -f "$MODPATH/abi32_not_installed" ]; then
@@ -351,6 +408,7 @@ asb_end_banner() {
   fi
   ui_print "      ↳  ${ASB_L_ZY_CHECK:-runtime activation: check WebUI after reboot}"
   unset _zy64 _zy32
+  asb_sec_flush
   asb_category_map
   # No screen-clearing block of blank lines before the summary any more (test39): managers
   # save the install output as a log, and sixty empty lines in the middle of it read as a
@@ -2291,9 +2349,9 @@ asb_apply_device_native_tuning() {
   ui_print " "
 
   asb_strip_shipped_static_vendor
-  # Audio, Bluetooth and media are one section (V66): Bluetooth is an output route and the
-  # media line is about recorded video audio/bitrate; separate headings each held one line.
-  ui_print "  🎵  ${ASB_SEC_AUDIO:-AUDIO} · ${ASB_SEC_MEDIA:-MEDIA}"
+  # Audio and Bluetooth (an output route) share the AUDIO category; the recorded-video
+  # bitrate line goes to CAMERA. Headings are printed by asb_sec_flush in WebUI order.
+  asb_sec_route audio
   asb_clone_device_audio_wifi   "$_label"
   asb_patch_audio_inplace       "$_label"
   # DSP belongs to Audio in both the WebUI and the installer report. Register it here,
@@ -2362,26 +2420,24 @@ asb_apply_bt_absvol() {
 if [ "$ASB_BT" = "true" ]; then
   asb_apply_bt_absvol
 fi
-  # One blank line before every heading, MEDIA included - it had none and sat directly
-  # under the Bluetooth note.
+  # media_profiles raises the recorded-video bitrate: a camera result.
+  asb_sec_route camera
   asb_patch_media_profiles_inplace
 
-  ui_print " "
-  ui_print "  ⚡  ${ASB_SEC_PERF:-PERFORMANCE}"
+  asb_sec_route kernel
   asb_patch_perf_inplace        "$_label"
 
-  # Location and Wi-Fi lines name themselves (GPS/A-GPS, WCNSS Wi-Fi), so they stay under
-  # PERFORMANCE instead of two more one-line headings (V66).
+  # GPS/A-GPS and WCNSS Wi-Fi are NETWORK in the WebUI.
+  asb_sec_route net
   asb_patch_location_inplace    "$2"
   asb_patch_wifi_inplace        "$_label"
-  ui_print " "
   # Camera belongs with the other tweak categories, after Wi-Fi.
   #
   # It briefly sat near the end of the installer, printed after CONFIG and outside the
   # category group - a side effect of moving the block to reach a flag that was itself
   # defined too late. With the flags resolved up front there is no reason for it to be
   # anywhere but here.
-  ui_print "  📷  ${ASB_SEC_CAMERA:-CAMERA}"
+  asb_sec_route camera
   asb_clone_device_camera_tone
   # Grade the tone tables here, after asb_clone_device_camera_tone has run.
   #
@@ -2447,6 +2503,8 @@ fi
   cp -f "$_man" /data/adb/asb/generated_overlay_manifest.txt 2>/dev/null || true
   echo 0 > /data/adb/asb/vendor_boot_counter 2>/dev/null || true
   asb_write_device_pack_manifest "$_asb_dpm_pack_name" write
+  # Lines between here and the next category (the non-reference overlay note) print at once.
+  asb_sec_route ""
     # The SYSTEM header is not printed here.
     #
     # It sat at the end of the manifest builder and nothing was ever printed under it, so
@@ -3692,12 +3750,23 @@ if [ -f "$MODPATH/tools/asb_install_probe.sh" ]; then
   sh "$MODPATH/tools/asb_install_probe.sh" "$MODPATH/install_probe.txt" >/dev/null 2>&1 || true
   cp -f "$MODPATH/install_probe.txt" /data/adb/asb/install_probe.txt 2>/dev/null || true
   if [ -f "$MODPATH/install_probe.txt" ]; then
-    ui_print "      + ${ASB_D_STOCK_ANALYSIS:-stock-file analysis:}"
     # The probe's header reads "SUMMARY (what ASB will actually tune ...)". This matched
     # "can tune", found nothing, and printed the heading with an empty list under it.
-    sed -n '/----- SUMMARY/,/Inventory only/p' "$MODPATH/install_probe.txt" 2>/dev/null \
-      | grep -E '^[[:space:]]+(audio|wifi|perf|gps|camera|cpu)[[:space:]]+:' \
-      | while IFS= read -r _line; do ui_print "        $_line"; done
+    # test53: one line ("audio ✓ · wifi ✓ · … · cpu ×2"); the raw rows, with their key
+    # lists, are kept in the details log that asbdiag prints.
+    _asb_sa_rows="$(sed -n '/----- SUMMARY/,/Inventory only/p' "$MODPATH/install_probe.txt" 2>/dev/null \
+      | grep -E '^[[:space:]]+(audio|wifi|perf|gps|camera|cpu)[[:space:]]+:')"
+    if [ -n "$_asb_sa_rows" ]; then
+      printf '%s\n' "$_asb_sa_rows" | while IFS= read -r _line; do asb_detail "probe: ${_line#"${_line%%[! ]*}"}"; done
+      _asb_sa="$(printf '%s\n' "$_asb_sa_rows" | awk -F: '{
+        k = $1; gsub(/[[:space:]]/, "", k); v = $0; sub(/^[^:]*:[[:space:]]*/, "", v)
+        if (k == "cpu") { n = v; sub(/[^0-9].*/, "", n); t = (n != "") ? "cpu ×" n : "" }
+        else t = k " " ((v ~ /^YES/) ? "✓" : "—")
+        if (t != "") o = o (o == "" ? "" : " · ") t
+      } END { print o }')"
+      ui_print "      + ${ASB_D_STOCK_ANALYSIS:-stock-file analysis:} ${_asb_sa}"
+    fi
+    unset _asb_sa _asb_sa_rows
   fi
 fi
 
@@ -3766,6 +3835,7 @@ asb_register_dsp_all_configs
 # the idempotent retouch injector here, immediately before the /odm bind payload is materialised:
 # this makes the file copied into /data/adb/asb/odm_patched the same file that carries the full
 # app list, rather than a later stock clone with only Discord/Teams/WeChat/WhatsApp.
+asb_sec_route camera
 if [ "$ASB_CAMERA" = "true" ] && [ -r "$MODPATH/runtime/asb_tweaks.sh" ]; then
   command -v asb_tw_vb_add_apps >/dev/null 2>&1 || . "$MODPATH/runtime/asb_tweaks.sh"
   _asb_vb_final_n=0
@@ -3799,8 +3869,7 @@ asb_prepare_ltpo_patch
 # so on a device whose feedback list already ships closed (nothing to patch, no line) the
 # heading vanished and the system lines after it - device-adaptive bounds, the headphone
 # limiter warning - were printed under CAMERA.
-ui_print " "
-ui_print "  ⚙️  ${ASB_SEC_SYSTEM:-SYSTEM}"
+asb_sec_route system
 
 # Multimedia feedback telemetry staging: same device-local pattern as LTPO - clone the
 # stock list, close the collector, bind only while the WebUI toggle says so.
@@ -3857,7 +3926,7 @@ if [ -f "$_gc" ]; then
   _asb_plat="$(asb_norm_l "$(asb_prop_first ro.board.platform ro.soc.model)")"
   if [ "$ASB_IS_OP15" = "true" ]; then
     sed -i 's/^device_bounds_override=.*/device_bounds_override=1/' "$_gc" 2>/dev/null || true
-    ui_print "      + ${ASB_D_BOUNDS:-device-adaptive bounds: ON (OP15 — matches shipped tuning)}"
+    asb_sec_line kernel "      + ${ASB_D_BOUNDS:-device-adaptive bounds: ON (OP15 — matches shipped tuning)}"
   else
     case "$_asb_plat" in
       *"sm8650"*|*"pineapple"*)
@@ -4043,7 +4112,7 @@ asb_apply_blur_prop() {
     # WindowManager watches this global live. It is a global switch too, so light must
     # NOT set it: that is the one that takes the backdrop out from behind notifications.
     _asb_install_setting_put global disable_window_blurs 1 || true
-    ui_print "      + ${ASB_D_BLUR:-blur disabled via system.prop (applies after reboot)}"
+    asb_sec_line iface "      + ${ASB_D_BLUR:-blur disabled via system.prop (applies after reboot)}"
     ASB_BLUR_APPLIED="disabled"
   else
     # Fresh/default stock must be a true no-touch path. A prior explicit ASB blur change is
@@ -4293,14 +4362,14 @@ else
       ls -d "$_ad/$_sk"* >/dev/null 2>&1 && { _asb_audio_ref=1; _asb_sibling=1; _asb_sib_fam="$_sk"; }
     done
   done
-  [ "$_asb_sibling" = "1" ] && ui_print "[*] Known reference audio stock on sibling device (family: ${_asb_sib_fam#sku_}) - full structural tuning enabled, deferred-activation safety stays on"
+  [ "$_asb_sibling" = "1" ] && asb_sec_line audio "      • Known reference audio stock on sibling device (family: ${_asb_sib_fam#sku_}) - full structural tuning enabled, deferred-activation safety stays on"
 fi
 if [ "$_asb_audio_ref" != "1" ]; then
   A2DPXML=""; ACONFS=""; AEFFECT=""; APCXML=""; APINF=""; APIOCXML=""; BTCONF=""; BTCONF2=""; BTQTIXML=""; DAXXML=""; SNDTRPL=""; USBXML=""; VEHXML=""; VIRTXML=""
   if [ -n "$_asb_ref_skus" ]; then
-    ui_print "[*] Reference match without native audio stock (platform sibling) - structural audio/BT XML patches skipped; mixer/codec/GPS/Wi-Fi tuning stays on"
+    asb_sec_line audio "      • Reference match without native audio stock (platform sibling) - structural audio/BT XML patches skipped; mixer/codec/GPS/Wi-Fi tuning stays on"
   else
-    ui_print "[*] Non-reference OnePlus: structural audio/BT XML patches skipped; mixer/codec/GPS/Wi-Fi tuning stays on"
+    asb_sec_line audio "      • Non-reference OnePlus: structural audio/BT XML patches skipped; mixer/codec/GPS/Wi-Fi tuning stays on"
   fi
 fi
 
@@ -4872,7 +4941,7 @@ AutoSystemBoost' $APIOCXM
 	  if [ "$(grep -E '^[[:space:]]*audio_remove_volume_limit=' "$MODPATH/config/governor.conf" 2>/dev/null \
 	          | head -1 | sed 's/.*=//' | tr -d ' \r')" = "1" ]; then
 	    settings put global audio_safe_volume_state 0
-	    ui_print "      + ${ASB_SEC_AUDIO:-AUDIO}: ${ASB_I_HP_LIMIT:-headphone volume limiter removed, as you chose}"
+	    asb_sec_line audio "      + ${ASB_I_HP_LIMIT:-headphone volume limiter removed, as you chose}"
 	  fi
 	fi
 	

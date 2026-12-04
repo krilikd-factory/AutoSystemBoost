@@ -42,6 +42,12 @@ ASB_SEC_PERF="الأداء"
 ASB_SEC_LOCATION="الموقع"
 ASB_SEC_WIFI="واي فاي"
 ASB_SEC_SYSTEM="النظام"
+# Install log sections in WebUI category order (test53).
+ASB_SEC_IFACE="الواجهة"
+ASB_SEC_FEEL="الشاشة والاستجابة"
+ASB_SEC_NET="الشبكة"
+ASB_SEC_BATTERY="البطارية"
+ASB_SEC_KERNEL="النواة"
 ASB_L_MIRROR_AUDIO_TOTAL="تم نسخ %s ملف إعداد صوت من %s مجلد device-native — ASB يعدّل النسخ، لا النظام"
 # Zygisk package summary: staged payload, never a runtime-success claim.
 ASB_SEC_ZYGISK="ZYGISK OBSERVER"

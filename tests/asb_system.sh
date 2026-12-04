@@ -4044,7 +4044,7 @@ grep -q 'runtime/asb_drain_meter.sh" run' "$ROOT/service.sh" || fail "the meter 
 grep -q 'data-i18n="lv_slot_heat"' "$H" || fail "the usual-peak tile is still a bare temperature"
 grep -q 'class="cfg-lang-pop cfg-reboot-pop"' "$H" || fail "compact restart menu is missing"
 grep -q 'id="cfgRebootWrap"' "$H" && fail "the old separate restart row is back"
-grep -q '^	    ui_print "      + ${ASB_SEC_AUDIO:-AUDIO}: ${ASB_I_HP_LIMIT' "$ROOT/common/install.sh" || fail "the headphone limiter is still a warning"
+grep -q '^	    asb_sec_line audio "      + ${ASB_I_HP_LIMIT' "$ROOT/common/install.sh" || fail "the headphone limiter is still a warning"
 grep -q 'берегите слух' "$ROOT/common/russiantext.sh" && fail "the hearing warning text is still there"
 for t in test_drain_meter_runtime.sh test_tree_check_runtime.sh test_webui_monitor_compact_runtime.sh; do asb_has_test "$t" || fail "$t missing"; done
 echo "PASS: fix161 contract"
@@ -9568,7 +9568,7 @@ grep -q 'for _c in CPU VM KERNEL DISPLAY FPS AUDIO MEDIA CAMERA' "$I" && fail 'c
 # V66: one-line sections were folded into their neighbours (Bluetooth and media under audio,
 # location and Wi-Fi under performance, config and governor under device, display, vibration,
 # battery and memory under system). The headings that remain, and every detail line, stay.
-for key in ASB_SEC_AUDIO ASB_SEC_MEDIA ASB_SEC_CAMERA ASB_SEC_PERF ASB_SEC_DEVICE ASB_SEC_SYSTEM \
+for key in ASB_SEC_AUDIO asb_sec_flush ASB_SEC_CAMERA ASB_SEC_PERF ASB_SEC_DEVICE ASB_SEC_SYSTEM \
            ASB_SEC_MEMORY ASB_SEC_HAPTICS ASB_L_BAT_AUTO ASB_L_BAT_CHARGE ASB_L_BAT_COOL ASB_L_BAT_NIGHT \
            asb_patch_location_inplace asb_patch_wifi_inplace asb_apply_bt_absvol ASB_D_GOV ASB_D_BLUR; do
   grep -q "$key" "$I" || fail "detailed section lost: $key"
@@ -9604,11 +9604,12 @@ PY
 for f in "$ROOT"/common/*text.sh; do bash -n "$f" || fail "locale syntax: ${f##*/}"; done
 # Execute the real summary against all four actual ABI payload states.
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
-sed -n '/^asb_category_map() {/,/^}/p;/^asb_end_banner() {/,/^}/p' "$I" > "$T/summary.sh"
+sed -n '/^asb_sec_title() {/,/^}/p;/^asb_sec_capture() {/,/^}/p;/^asb_sec_line() {/,/^}/p;/^asb_sec_flush() {/,/^}/p;/^asb_category_map() {/,/^}/p;/^asb_end_banner() {/,/^}/p' "$I" > "$T/summary.sh"
 [ -s "$T/summary.sh" ] || fail 'summary extraction'
 . "$ROOT/common/englishtext.sh"
 . "$T/summary.sh"
-ui_print() { printf '%s\n' "$1"; }
+ui_print() { asb_sec_capture "$1" || printf '%s\n' "$1"; }
+ASB_SEC_BUF="$T/secbuf"; ASB_SEC_ROUTE=""; ASB_SEC_ORDER="iface feel net camera audio battery kernel zygisk system"
 SEPARATOR='---'; INFO=''; NVBASE="$T"; MODID=AutoSystemBoost; ASB_NOTES=''; ASB_NOTES_N=0
 for state in both arm64 arm64no32 arm32 none; do
   MODPATH="$T/$state"; mkdir -p "$MODPATH/zygisk" "$MODPATH/config"
@@ -9632,6 +9633,240 @@ for state in both arm64 arm64no32 arm32 none; do
   printf '%s\n' "$out" | grep 'PREPARED COMPONENTS' >/dev/null && fail "$state: rejected list printed"
 done
 echo 'PASS installer presentation fix331: detailed sections kept, no duplicate checklist, five honest Zygisk ABI states (incl. no 32-bit ABI) and 13 locales'
+)
+
+t_installer_section_order_runtime() (
+# test53 (owner): "АУДИО · МЕДИА, then PERFORMANCE, then CAMERA, then SYSTEM - all mixed up".
+# The install log now prints its detail lines under the WebUI categories, in WebUI order,
+# whatever order the work ran in. Runs the real helpers and ui_print from common/install.sh.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+I="$ROOT/common/install.sh"
+fail() { echo "FAIL installer section order: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+# The WebUI order is the one the category map at the end of the install already uses.
+_map="$(sed -n 's/^[[:space:]]*split("\([a-z ]*\)", ord, " ")$/\1/p' "$I" | sed 's/ ui$/ system/')"
+_ord="$(sed -n 's/^ASB_SEC_ORDER="\([a-z ]*\)"$/\1/p' "$I")"
+[ -n "$_ord" ] && [ "$_ord" = "$_map" ] || fail "section order '$_ord' differs from the WebUI map '$_map'"
+{
+  sed -n '/^asb_cs_of() {/,/^}/p;/^asb_uptime_cs() {/,/^}/p;/^asb_detail() {/,/^}/p' "$I"
+  # Whole functions: ui_print has a line that starts with "}" inside a quoted string.
+  awk '/^(asb_sec_title|asb_sec_capture|asb_sec_route|asb_sec_line|asb_sec_flush|ui_print)\(\) \{/ { f = 1 } f { print } f && /^}$/ { f = 0 }' "$I"
+} > "$T/h.sh"
+for sh in bash dash busybox; do
+  command -v "$sh" >/dev/null 2>&1 || continue
+  case "$sh" in busybox) run="busybox sh" ;; *) run="$sh" ;; esac
+  out="$($run -c '
+    . "$1/common/russiantext.sh"
+    ASB_INSTALL_DETAILS="$2/details.log"; ASB_INSTALL_T0=""; ASB_NOTES=""; ASB_NOTES_N=0
+    ASB_SEC_BUF="$2/buf"; ASB_SEC_ROUTE=""; ASB_SEC_ORDER="iface feel net camera audio battery kernel zygisk system"
+    . "$2/h.sh"
+    ui_print "  🔍  DEVICE-HEAD"
+    ui_print "      + device line"
+    asb_sec_route audio;  ui_print " "; ui_print "      + audio one"; ui_print "        audio sub"
+    asb_sec_route camera; ui_print "      + bitrate"
+    asb_sec_route kernel; ui_print "      + perf"
+    asb_sec_route net;    ui_print "      + gps"
+    asb_sec_route "";     ui_print "[*] margin note"
+    asb_sec_route system; ui_print "      + telemetry"
+    asb_sec_line kernel "      + bounds"
+    asb_sec_line iface  "      + blur"
+    asb_sec_line audio  "      ! limiter warning"
+    ui_print "ABORT-LIKE"
+    asb_sec_line feel "      + vibration"
+    asb_sec_line battery "      + charge"
+    ASB_SEC_ROUTE=zygisk; ui_print "      ✓  zygisk"
+    asb_sec_flush
+    ui_print "      + after flush"
+    printf "NOTES=%s\n" "$ASB_NOTES_N"
+  ' x "$ROOT" "$T")"
+  printf '%s\n' "$out" > "$T/out.$sh"
+  # margin lines print at once, in place; details wait for their category
+  exp="  🔍  DEVICE-HEAD
+      + device line
+[*] margin note
+ABORT-LIKE
+ 
+  🎨  ИНТЕРФЕЙС
+      + blur
+ 
+  📱  ЭКРАН И ОТКЛИК
+      + vibration
+ 
+  🌐  СЕТЬ
+      + gps
+ 
+  📷  КАМЕРА
+      + bitrate
+ 
+  🎵  АУДИО
+      + audio one
+        audio sub
+      ! limiter warning
+ 
+  🔋  БАТАРЕЯ
+      + charge
+ 
+  ⚡  ЯДРО · ПРОИЗВОДИТЕЛЬНОСТЬ
+      + perf
+      + bounds
+ 
+  🧩  ZYGISK OBSERVER
+      ✓  zygisk
+ 
+  ⚙️  СИСТЕМА
+      + telemetry
+      + after flush
+NOTES=1"
+  [ "$out" = "$exp" ] || { diff <(printf '%s\n' "$exp") "$T/out.$sh" >&2 || true; fail "$sh: wrong layout"; }
+  ls "$T"/buf.* >/dev/null 2>&1 && fail "$sh: buffers left behind"
+  rm -f "$T/details.log"
+done
+# An empty category prints no heading at all.
+printf '%s\n' "$out" | grep -c '^  [^ ][^ ]*  ' | grep -qx 10 || fail 'heading count'
+# Static: every former fixed heading in the tuning path is a category route now, and the
+# categories the WebUI shows are the only ones.
+grep -q 'ui_print "  🎵  ${ASB_SEC_AUDIO' "$I" && fail 'fixed AUDIO heading is back'
+grep -q 'ui_print "  ⚡  ${ASB_SEC_PERF' "$I" && fail 'fixed PERFORMANCE heading is back'
+grep -q 'ui_print "  📷  ${ASB_SEC_CAMERA' "$I" && fail 'fixed CAMERA heading is back'
+grep -q 'ui_print "  ⚙️  ${ASB_SEC_SYSTEM' "$I" && fail 'fixed SYSTEM heading is back'
+awk '/asb_sec_route camera/ && !m { c = NR } /asb_patch_media_profiles_inplace$/ && c && !m { m = NR } END { exit !(m && c < m) }' "$I" || fail 'media_profiles is not under CAMERA'
+awk '/asb_sec_route net/ { n = NR } /asb_patch_location_inplace +"\$2"/ && n { ok = 1 } END { exit !ok }' "$I" || fail 'GPS is not under NETWORK'
+grep -q 'asb_sec_line iface "      + ${ASB_D_BLUR' "$I" || fail 'blur is not under INTERFACE'
+grep -q 'asb_sec_line kernel "      + ${ASB_D_BOUNDS' "$I" || fail 'bounds are not under KERNEL'
+grep -q 'asb_sec_line battery "      + ${ASB_L_BAT_CHARGE' "$I" || fail 'battery lines are not under BATTERY'
+awk '/^asb_end_banner[(][)]/ { b = 1 } b && /^  asb_sec_flush$/ && !f { f = NR } b && /^  asb_category_map$/ && !m { m = NR } END { exit !(f && m && f < m) }' "$I" || fail 'flush must come before the WebUI map'
+# The stock-file analysis is one line; its raw rows go to the details log.
+grep -q 'asb_detail "probe: ' "$I" || fail 'probe rows not kept in the details log'
+grep -q 'ui_print "        $_line"' "$I" && fail 'raw probe rows are printed again'
+python3 - "$ROOT/common" <<'PY'
+import pathlib, re, sys
+for p in sorted(pathlib.Path(sys.argv[1]).glob('*text.sh')):
+    s = p.read_text(encoding='utf-8')
+    for k in ('IFACE', 'FEEL', 'NET', 'BATTERY', 'KERNEL', 'CAMERA', 'AUDIO', 'SYSTEM', 'PERF', 'ZYGISK'):
+        m = re.search(r'^ASB_SEC_' + k + r'="([^"]+)"$', s, re.M)
+        assert m and m.group(1).strip(), (p.name, k)
+PY
+echo 'PASS installer section order: detail lines grouped under the WebUI categories in WebUI order (bash/dash/busybox), margin lines immediate, empty categories silent, probe on one line, 13 locales'
+)
+
+t_action_section_order_runtime() (
+# test53 (owner): the Action report printed AUDIO, CAMERA, MEMORY, NETWORK, Wi-Fi, GPS,
+# INTERFACE, SLEEP, Zygisk, SYSTEM - not the order of the WebUI. The sections still run in
+# the order their data needs; each writes into its own buffer and the buffers are printed in
+# WebUI order. Without a writable temp directory they print at once, in run order.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+A="$ROOT/action.sh"
+fail() { echo "FAIL action section order: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+# Every section heading sits in exactly the buffer named for it.
+awk '
+  /^\{$/ { if (open) bad = bad " nested@" NR; open = NR; n = 0; delete h; next }
+  /^\} >>"\$\(_ao_to [a-z]+\)"$/ {
+    name = $0; sub(/^\} >>"\$\(_ao_to /, "", name); sub(/\)"$/, "", name)
+    for (k in h) if (h[k] != name) bad = bad " " k "->" name "(want " h[k] ")"
+    seen[name]++; open = 0; next
+  }
+  open && /^ *echo "  🎵  \$\{H_AUDIO\}"/   { h["audio"] = "audio" }
+  open && /^ *echo "  📷  \$\{H_CAMERA\}"/  { h["camera"] = "camera" }
+  open && /^ *echo "  💾  \$\{H_MEMORY\}"/  { h["memory"] = "memory" }
+  open && /^ *echo "  🌐  \$\{H_NETWORK\}"/ { h["net"] = "net" }
+  open && /echo "  📶  \$\{H_WIFI\}"/       { h["wifi"] = "net" }
+  open && /echo "  🛰  \$\{H_GPS\}"/        { h["gps"] = "net" }
+  open && /^echo "  🖥  \$\{H_IFACE\}"/     { h["iface"] = "iface" }
+  open && /^echo "  🌙  \$\{H_SLEEP\}"/     { h["sleep"] = "sleep" }
+  open && /T_ZY_HEAD.*_zy_label/            { h["zygisk"] = "zygisk" }
+  open && /^echo "  ⚙️  \$\{H_SYSTEM\}"/    { h["system"] = "system" }
+  open && /echo "  🔋  \$\{H_BATT\}"/       { h["batt"] = "batt" }
+  END {
+    split("audio camera memory net iface sleep zygisk system batt", want, " ")
+    for (i = 1; i <= 9; i++) if (seen[want[i]] != 1) bad = bad " buffer:" want[i] "=" seen[want[i]] + 0
+    if (open) bad = bad " unclosed@" open
+    if (bad != "") { print bad; exit 1 }
+  }' "$A" > "$T/awk.out" || fail "headings/buffers: $(cat "$T/awk.out")"
+_order="$(sed -n 's/^  for _aos in \([a-z ]*\); do$/\1/p' "$A")"
+[ "$_order" = "iface net camera audio sleep batt memory zygisk system" ] || fail "print order: $_order"
+# The headline order follows the WebUI categories the matrix at the end of the report uses.
+grep -q '^for _lcc in iface feel net camera audio battery kernel zygisk ui; do' "$A" || fail 'matrix order changed; recheck the section order against it'
+# Mechanics, with the real setup and print lines and stand-in sections, in the target shells.
+{
+  grep -E '^_ao="\$\(mktemp -d |^_ao_to\(\) \{|^\[ -z "\$_ao" \] \|\| trap ' "$A"
+  for sec in audio camera memory net iface sleep zygisk system batt; do
+    printf '{\nX=%s; echo "== %s"\n} >>"$(_ao_to %s)"\n' "$sec" "$sec" "$sec"
+  done
+  sed -n '/^if \[ -n "\$_ao" \]; then$/,/^fi$/p' "$A"
+  echo 'echo "last=$X"'
+} > "$T/m.sh"
+for sh in bash dash "busybox sh"; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  mkdir -p "$T/tmp"
+  out="$(TMPDIR="$T/tmp" $sh "$T/m.sh")"
+  exp="== iface
+== net
+== camera
+== audio
+== sleep
+== batt
+== memory
+== zygisk
+== system
+last=batt"
+  [ "$out" = "$exp" ] || fail "$sh buffered: $(printf '%s' "$out" | tr '\n' ' ')"
+  [ -z "$(ls -A "$T/tmp")" ] || fail "$sh: temp buffers left behind"
+  out="$(TMPDIR="$T/none/missing" $sh "$T/m.sh")"
+  exp="== audio
+== camera
+== memory
+== net
+== iface
+== sleep
+== zygisk
+== system
+== batt
+last=batt"
+  [ "$out" = "$exp" ] || fail "$sh fallback: $(printf '%s' "$out" | tr '\n' ' ')"
+done
+# The Zygisk block uses the same indent as every other section.
+grep -q '^_f "     \$T_ZY_' "$A" && fail 'Zygisk lines are indented differently from the other sections'
+grep -q '^T_ZY_POLICY="Policy' "$ROOT/runtime/i18n/action_ru.sh" && fail 'Russian Zygisk policy line is still English'
+echo 'PASS action section order: sections buffered and printed in WebUI order (bash/dash/busybox), run-order fallback without a temp dir, no buffers left, Zygisk indent matches'
+)
+
+t_net_congctl_digits_runtime() (
+# test52 asbdiag: "rmnet_data2: congctl=bbr" while the kernel ran bbr3. Every place that
+# strips or reads the per-route algorithm matched [a-z_] only, so "congctl bbr3" lost " bbr"
+# and kept a stray "3": the next "ip route change" got an extra argument and failed quietly,
+# and the route identity/fingerprint no longer matched the saved route.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL congctl digits: $*" >&2; exit 1; }
+if grep -n 'congctl \[a-z_\]' "$ROOT"/runtime/*.sh "$ROOT/tools/asb_diag.sh" "$ROOT/action.sh" "$ROOT/service.sh"; then
+  fail 'a congctl pattern still stops at the first digit'
+fi
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag is not a byte copy of tools/asb_diag.sh'
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+awk '/^_route_identity\(\) \{/ { f = 1 } f { print } f && /^}$/ { exit }' "$ROOT/runtime/asb_net_routes.sh" > "$T/id.sh"
+[ -s "$T/id.sh" ] || fail '_route_identity not found'
+r='default via 10.0.0.1 dev rmnet_data2 proto static initcwnd 16 initrwnd 64 congctl bbr3'
+for sh in bash dash "busybox sh"; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  got="$($sh -c '. "$1"; _route_identity "$2"' x "$T/id.sh" "$r")"
+  [ "$got" = 'default via 10.0.0.1 dev rmnet_data2 proto static' ] || fail "$sh identity: '$got'"
+done
+for f in "$ROOT/runtime/asb_net_apply.sh" "$ROOT/runtime/asb_net_routes.sh"; do
+  grep -q "s/ congctl \[a-z0-9_\]\*//" "$f" || fail "${f##*/}: no digit-aware congctl cleanup"
+done
+got="$(printf '%s' "$r" | sed -e 's/ congctl [a-z0-9_]*//')"
+case "$got" in *' 3'|*'bbr'*) fail "route change cleanup: '$got'" ;; esac
+got="$(printf '%s' "$r" | grep -oE "$(sed -n "s/.*grep -oE '\(congctl \[a-z0-9_\]+\)'.*/\1/p" "$ROOT/tools/asb_diag.sh" | head -1)" | cut -d' ' -f2)"
+[ "$got" = bbr3 ] || fail "asbdiag reads '$got'"
+# The freezer count probes the layouts Android uses and says when none is there.
+D="$ROOT/tools/asb_diag.sh"
+grep -q 'for _fz_root in /sys/fs/cgroup /sys/fs/cgroup/apps; do' "$D" || fail 'freezer probe misses a cgroup v2 layout'
+grep -q '/dev/freezer/frozen/cgroup.procs' "$D" || fail 'freezer probe misses the v1 freezer'
+grep -q 'frozen now: not exposed' "$D" || fail 'a missing freezer still reads as 0 of 0'
+echo 'PASS congctl digits: bbr3 kept whole in route identity, route change cleanup and asbdiag (bash/dash/busybox); freezer count probes v2 root, v2 apps/ and v1, not exposed otherwise'
 )
 
 t_installer_category_map_runtime() (

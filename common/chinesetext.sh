@@ -38,6 +38,12 @@ ASB_SEC_PERF="性能"
 ASB_SEC_LOCATION="定位"
 ASB_SEC_WIFI="WI-FI"
 ASB_SEC_SYSTEM="系统"
+# Install log sections in WebUI category order (test53).
+ASB_SEC_IFACE="界面"
+ASB_SEC_FEEL="显示与触感"
+ASB_SEC_NET="网络"
+ASB_SEC_BATTERY="电池"
+ASB_SEC_KERNEL="内核"
 ASB_L_MIRROR_AUDIO_TOTAL="已复制 %s 个音频配置文件，来自 %s 个 device-native 目录 —— ASB 只修改副本，从不改动系统"
 # Zygisk package summary: staged payload, never a runtime-success claim.
 ASB_SEC_ZYGISK="ZYGISK OBSERVER"

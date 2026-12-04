@@ -132,7 +132,7 @@ _probe_congctl() {
   [ -n "$_pcands" ] || { _congctl_ok=unknown; return 0; }
   while IFS= read -r _pr; do
     [ -n "$_pr" ] || continue
-    _pclean="$(printf '%s' "$_pr" | sed -e 's/ congctl [a-z_]*//')"
+    _pclean="$(printf '%s' "$_pr" | sed -e 's/ congctl [a-z0-9_]*//')"
     if "$ASB_IP" route change $_pclean congctl "$_pc" >/dev/null 2>&1; then
       _congctl_ok=1
       break
@@ -185,7 +185,7 @@ if [ "$_congctl_ok" = "1" ]; then
       *) _out="$_out cc[$_kind]=$_want-unavailable"; continue ;;
     esac
     _defaults | grep -E " dev $_cif( |\$)" | while IFS= read -r _crt; do
-      _cclean="$(printf '%s' "$_crt" | sed -e 's/ congctl [a-z_]*//')"
+      _cclean="$(printf '%s' "$_crt" | sed -e 's/ congctl [a-z0-9_]*//')"
       "$ASB_IP" route change $_cclean congctl "$_want" >/dev/null 2>&1
     done
     _out="$_out cc[$_kind:$_cif]=$_want"
