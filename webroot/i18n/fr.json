@@ -213,7 +213,8 @@
         "aggressive": "Entrée idle après environ deux minutes et fenêtres sensing/location raccourcies. Le travail d’arrière-plan peut être différé.",
         "moderate": "Entrée idle environ cinq minutes après extinction de l’écran.",
         "night": "Doze plus précoce seulement dans la fenêtre de sommeil apprise.",
-        "stock": "Conserver le timing Doze de la ROM et supprimer la surcharge ASB."
+        "stock": "Conserver le timing Doze de la ROM et supprimer la surcharge ASB.",
+        "extreme": "Expérimental. Veille profonde environ une minute après l'extinction de l'écran si le téléphone est immobile, et un nouvel essai 30 secondes après un mouvement (aggressive attend 2 minutes). Les fenêtres de maintenance restent celles d'Android ; les messages en arrière-plan peuvent arriver plus tard qu'avec aggressive."
       },
       "name": "Sommeil profond"
     },
@@ -956,6 +957,15 @@
     "cpu_vendor_unlock": {
       "name": "Plafond CPU du fabricant",
       "desc": "Les ROM OnePlus/OPPO gardent leur propre second plafond CPU, plus bas – sur certains téléphones les cœurs les plus rapides sont tenus vers 60 % de leur maximum – plus un autre pendant un jeu. ASB relève les deux au maximum matériel de chaque cœur, ce qui aide surtout les pics monocœur : lancement d’apps, chargement de pages, compilation. Profil Performance ne les relève que tant que Performance est choisi ; Toujours dans tous les profils sauf Stock ; Désactivé jamais. Les limites thermiques d’ASB et la protection thermique du noyau restent actives, et les valeurs du fabricant sont rendues inchangées à la fin. Qualcomm uniquement. Ne le combinez pas avec un autre module qui relève le même plafond : ASB se met alors en retrait.\n\n🔋 Autonomie : Désactivé\n⚡ Performance : Profil Performance\n✋ Pas sûr : Profil Performance"
+    },
+    "app_freezer": {
+      "desc": "Expérimental. Le gel intégré d'Android suspend les applis qui restent dans le cache en arrière-plan : elles n'utilisent ni CPU ni réveils jusqu'à ce que vous les rouvriez. Sur la plupart des téléphones Android 12+, il est déjà actif ; cette carte compte là où la ROM le désactive. Prend effet après un redémarrage.\n\n🔋 Autonomie : Activé\n🔔 Travail en arrière-plan des applis fermées : Ne pas toucher\n✋ Pas sûr : Ne pas toucher",
+      "descOpt": {
+        "off": "Ne jamais geler. Les applis en cache continuent de tourner et consomment la batterie.",
+        "on": "Geler les applis en cache. Une appli fermée ne reprend qu'à l'ouverture.",
+        "stock": "Garder le réglage de la ROM ; si ASB l'a changé avant, remettre l'ancienne valeur."
+      },
+      "name": "Gel des applis en cache"
     }
   },
   "cfg_after_reboot": "s’applique après redémarrage",
@@ -3321,7 +3331,8 @@
       "aggressive": "agressif",
       "moderate": "modéré",
       "night": "la nuit",
-      "stock": "stock"
+      "stock": "stock",
+      "extreme": "extrême · expérimental"
     },
     "doze_trim_whitelist": {
       "0": "ne pas toucher",
@@ -3572,6 +3583,11 @@
       "off": "Désactivé",
       "perf": "Profil Performance",
       "always": "Toujours"
+    },
+    "app_freezer": {
+      "off": "désactivé",
+      "on": "activé",
+      "stock": "ne pas toucher"
     }
   },
   "page_save": "Enregistrer",
@@ -5140,5 +5156,6 @@
   "dev_zygisk_fresh_current": "événements récents",
   "dev_zygisk_fresh_stale_over_5_minutes": "événements de plus de 5 min",
   "dev_zygisk_fresh_no_event_state": "aucun événement pour l’instant",
-  "dev_zygisk_value_none": "aucun"
+  "dev_zygisk_value_none": "aucun",
+  "wb_freezer": "Expérimental, après redémarrage : les applis gelées ne reprennent qu'à l'ouverture ; sans gel, les applis en cache consomment toujours la batterie"
 }

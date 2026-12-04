@@ -337,6 +337,7 @@ T_Y_IO_ADIOS="ADIOS: vom Kernel bereitgestellt; Smart/Auto kann es wählen (kein
 T_Y_IO_NOADIOS="ADIOS: von diesem Kernel nicht bereitgestellt; bisherige Scheduler-Richtlinie unverändert"
 T_LC_HEAD="AUF DEM GERÄT GEPRÜFT · %s von %s aktiv"
 T_LC_WAIT_N="%s nach Neustart"
+T_LC_LINK_N="%s warten auf Verbindung"
 T_LC_NOSUP_N="%s nicht unterstützt"
 T_LC_NOSUP="Von diesem Gerät nicht unterstützt: %s"
 T_LC_IDLE="Nichts aktiviert zum Prüfen: %s"

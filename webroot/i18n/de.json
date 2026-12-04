@@ -213,7 +213,8 @@
         "aggressive": "Idle-Eintritt etwa nach zwei Minuten und kürzere Sensing-/Location-Fenster. Hintergrundarbeit kann verschoben werden.",
         "moderate": "Idle-Eintritt etwa fünf Minuten nach Display-aus.",
         "night": "Früheres Doze nur im erlernten Schlaffenster.",
-        "stock": "ROM-Doze-Timing behalten und ASB-Übersteuerung entfernen."
+        "stock": "ROM-Doze-Timing behalten und ASB-Übersteuerung entfernen.",
+        "extreme": "Experimentell. Tiefschlaf etwa eine Minute nach dem Ausschalten des Bildschirms, sobald das Telefon still liegt, und ein neuer Versuch 30 Sekunden nach einer Bewegung (aggressive wartet 2 Minuten). Wartungsfenster bleiben die von Android; Hintergrundnachrichten können später ankommen als bei aggressive."
       },
       "name": "Tiefschlaf"
     },
@@ -956,6 +957,15 @@
     "cpu_vendor_unlock": {
       "name": "Hersteller-CPU-Obergrenze",
       "desc": "OnePlus/OPPO-ROMs halten eine eigene, zweite, niedrigere CPU-Obergrenze – auf manchen Telefonen werden die schnellsten Kerne bei etwa 60 % ihres Maximums gehalten – und eine weitere, solange ein Spiel läuft. ASB hebt beide auf das Hardware-Maximum jedes Kerns an; das hilft vor allem kurzen Einkern-Lasten: App-Starts, Seitenaufbau, Kompilieren. Profil Leistung hebt sie nur, solange Leistung gewählt ist; Immer in jedem Profil außer Stock; Aus nie. ASBs eigene Wärmegrenzen und der thermische Schutz des Kernels bleiben aktiv, und die Herstellerwerte werden unverändert zurückgegeben, wenn die Anhebung endet. Nur Qualcomm. Nicht mit einem anderen Modul kombinieren, das dieselbe Grenze anhebt: ASB hält sich dann heraus.\n\n🔋 Akkulaufzeit: Aus\n⚡ Leistung: Profil Leistung\n✋ Unsicher: Profil Leistung"
+    },
+    "app_freezer": {
+      "desc": "Experimentell. Androids eigener Freezer hält Apps im Hintergrund-Cache an: Sie verbrauchen keine CPU und wecken das Telefon nicht, bis du sie wieder öffnest. Auf den meisten Telefonen mit Android 12+ ist er schon an; die Karte zählt dort, wo das ROM ihn ausschaltet. Wirkt nach einem Neustart.\n\n🔋 Akkulaufzeit: An\n🔔 Hintergrundarbeit geschlossener Apps: Nicht ändern\n✋ Unsicher: Nicht ändern",
+      "descOpt": {
+        "off": "Nie einfrieren. Apps im Cache laufen weiter und verbrauchen Akku.",
+        "on": "Zwischengespeicherte Apps einfrieren. Eine geschlossene App läuft erst beim Öffnen weiter.",
+        "stock": "Die Einstellung des ROMs lassen; hat ASB sie früher geändert, den alten Wert zurückschreiben."
+      },
+      "name": "Zwischengespeicherte Apps einfrieren"
     }
   },
   "cfg_after_reboot": "gilt nach Neustart",
@@ -3321,7 +3331,8 @@
       "aggressive": "aggressiv",
       "moderate": "moderat",
       "night": "nachts",
-      "stock": "Stock"
+      "stock": "Stock",
+      "extreme": "extrem · experimentell"
     },
     "doze_trim_whitelist": {
       "0": "unverändert",
@@ -3572,6 +3583,11 @@
       "off": "Aus",
       "perf": "Profil Leistung",
       "always": "Immer"
+    },
+    "app_freezer": {
+      "off": "aus",
+      "on": "an",
+      "stock": "nicht ändern"
     }
   },
   "page_save": "Speichern",
@@ -5140,5 +5156,6 @@
   "dev_zygisk_fresh_current": "Ereignisse aktuell",
   "dev_zygisk_fresh_stale_over_5_minutes": "Ereignisse älter als 5 min",
   "dev_zygisk_fresh_no_event_state": "noch keine Ereignisse",
-  "dev_zygisk_value_none": "keine"
+  "dev_zygisk_value_none": "keine",
+  "wb_freezer": "Experimentell, nach Neustart: eingefrorene Apps laufen erst beim Öffnen weiter; ohne Freezer verbrauchen Apps im Cache weiter Akku"
 }

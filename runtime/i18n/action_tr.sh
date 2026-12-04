@@ -337,6 +337,7 @@ T_Y_IO_ADIOS="ADIOS: kernel tarafından sunuluyor; Smart/Auto seçebilir (pil/h�
 T_Y_IO_NOADIOS="ADIOS: bu kernel tarafından sunulmuyor; keşfedilen zamanlayıcı politikası değişmedi"
 T_LC_HEAD="CİHAZDA KONTROL EDİLDİ · %s / %s çalışıyor"
 T_LC_WAIT_N="yeniden başlatmadan sonra %s"
+T_LC_LINK_N="%s bağlantı bekliyor"
 T_LC_NOSUP_N="%s desteklenmiyor"
 T_LC_NOSUP="Bu cihaz desteklemiyor: %s"
 T_LC_IDLE="Kontrol edilecek etkin ayar yok: %s"

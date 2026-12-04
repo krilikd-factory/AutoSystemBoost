@@ -213,7 +213,8 @@
         "aggressive": "Masuk idle setelah sekitar dua menit dan pendekkan jendela sensing/location tertentu. Pekerjaan latar belakang dapat ditunda.",
         "moderate": "Masuk idle sekitar lima menit setelah layar mati.",
         "night": "Doze lebih awal hanya dalam jendela tidur yang dipelajari.",
-        "stock": "Pertahankan waktu Doze ROM dan hapus override ASB."
+        "stock": "Pertahankan waktu Doze ROM dan hapus override ASB.",
+        "extreme": "Eksperimental. Tidur dalam sekitar satu menit setelah layar mati jika ponsel diam, dan percobaan baru 30 detik setelah digerakkan (aggressive menunggu 2 menit). Jendela pemeliharaan tetap milik Android; pesan latar belakang bisa datang lebih lambat dibanding aggressive."
       },
       "name": "Tidur dalam"
     },
@@ -956,6 +957,15 @@
     "cpu_vendor_unlock": {
       "name": "Batas CPU pabrikan",
       "desc": "ROM OnePlus/OPPO menyimpan batas CPU kedua miliknya yang lebih rendah – di beberapa ponsel inti tercepat ditahan sekitar 60 % dari maksimumnya – ditambah satu lagi saat game berjalan. ASB menaikkan keduanya ke maksimum perangkat keras tiap inti, yang terutama membantu lonjakan satu inti: membuka aplikasi, memuat halaman, kompilasi. Profil Performa hanya menaikkannya selama Performa dipilih; Selalu di semua profil kecuali Stock; Mati tidak pernah. Batas panas ASB sendiri dan perlindungan termal kernel tetap berlaku, dan nilai pabrikan dikembalikan tanpa perubahan saat selesai. Hanya Qualcomm. Jangan gabungkan dengan modul lain yang menaikkan batas yang sama: ASB lalu menyingkir.\n\n🔋 Daya tahan baterai: Mati\n⚡ Performa: Profil Performa\n✋ Tidak yakin: Profil Performa"
+    },
+    "app_freezer": {
+      "desc": "Eksperimental. Pembeku bawaan Android menangguhkan aplikasi yang ada di cache latar belakang: tidak memakai CPU dan tidak membangunkan ponsel sampai Anda membukanya lagi. Di sebagian besar ponsel Android 12+ ini sudah aktif; kartu ini penting di ROM yang mematikannya. Berlaku setelah mulai ulang.\n\n🔋 Daya tahan baterai: Aktif\n🔔 Kerja latar aplikasi tertutup: Biarkan\n✋ Tidak yakin: Biarkan",
+      "descOpt": {
+        "off": "Jangan pernah membekukan. Aplikasi dalam cache tetap berjalan dan memakai baterai.",
+        "on": "Bekukan aplikasi dalam cache. Aplikasi tertutup baru lanjut saat dibuka.",
+        "stock": "Biarkan pengaturan ROM; jika ASB mengubahnya sebelumnya, kembalikan nilai lama."
+      },
+      "name": "Bekukan aplikasi dalam cache"
     }
   },
   "cfg_after_reboot": "berlaku setelah mulai ulang",
@@ -3321,7 +3331,8 @@
       "aggressive": "agresif",
       "moderate": "sedang",
       "night": "malam",
-      "stock": "stok"
+      "stock": "stok",
+      "extreme": "ekstrem · eksperimental"
     },
     "doze_trim_whitelist": {
       "0": "jangan sentuh",
@@ -3572,6 +3583,11 @@
       "off": "Mati",
       "perf": "Profil Performa",
       "always": "Selalu"
+    },
+    "app_freezer": {
+      "off": "mati",
+      "on": "aktif",
+      "stock": "biarkan"
     }
   },
   "page_save": "Simpan",
@@ -5140,5 +5156,6 @@
   "dev_zygisk_fresh_current": "peristiwa terbaru",
   "dev_zygisk_fresh_stale_over_5_minutes": "peristiwa lebih dari 5 menit",
   "dev_zygisk_fresh_no_event_state": "belum ada peristiwa",
-  "dev_zygisk_value_none": "tidak ada"
+  "dev_zygisk_value_none": "tidak ada",
+  "wb_freezer": "Eksperimental, setelah mulai ulang: aplikasi beku baru lanjut saat dibuka; tanpa pembeku, aplikasi dalam cache tetap memakai baterai"
 }

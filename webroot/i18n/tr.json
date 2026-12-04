@@ -213,7 +213,8 @@
         "aggressive": "Yaklaşık iki dakika sonra idle'a gir ve seçili sensing/location pencerelerini kısalt. Arka plan işi ertelenebilir.",
         "moderate": "Ekran kapandıktan yaklaşık beş dakika sonra idle'a gir.",
         "night": "Daha erken Doze yalnızca öğrenilen uyku aralığında.",
-        "stock": "ROM Doze zamanlamasını koru ve ASB geçersiz kılmasını kaldır."
+        "stock": "ROM Doze zamanlamasını koru ve ASB geçersiz kılmasını kaldır.",
+        "extreme": "Deneysel. Telefon hareketsizse ekran kapandıktan yaklaşık bir dakika sonra derin uyku, hareketten 30 saniye sonra yeni deneme (aggressive 2 dakika bekler). Bakım pencereleri Android'in kendisine aittir; arka plan mesajları aggressive'e göre daha geç gelebilir."
       },
       "name": "Derin uyku"
     },
@@ -956,6 +957,15 @@
     "cpu_vendor_unlock": {
       "name": "Üretici CPU tavanı",
       "desc": "OnePlus/OPPO ROM'ları kendi ikinci, daha düşük CPU tavanını tutar – bazı telefonlarda en hızlı çekirdekler maksimumlarının %60 civarında tutulur – ve oyun sırasında bir tane daha. ASB ikisini de her çekirdeğin kendi donanım maksimumuna çıkarır; bu en çok tek çekirdekli ani yüklerde işe yarar: uygulama açılışı, sayfa yükleme, derleme. Performans profili yalnızca Performans seçiliyken kaldırır; Her zaman Stok dışındaki tüm profillerde; Kapalı hiçbir zaman. ASB'nin kendi ısı sınırları ve çekirdeğin termal koruması geçerli kalır, üretici değerleri sonunda değişmeden geri verilir. Yalnızca Qualcomm. Aynı tavanı kaldıran başka bir modülle birlikte kullanmayın: ASB o zaman karışmaz.\n\n🔋 Pil ömrü: Kapalı\n⚡ Performans: Performans profili\n✋ Emin değilseniz: Performans profili"
+    },
+    "app_freezer": {
+      "desc": "Deneysel. Android'in kendi dondurucusu arka plan önbelleğindeki uygulamaları askıya alır: siz yeniden açana kadar işlemci kullanmaz ve telefonu uyandırmazlar. Android 12+ telefonların çoğunda zaten açıktır; bu kart ROM'un kapattığı yerlerde önemlidir. Yeniden başlatmadan sonra etkili olur.\n\n🔋 Pil ömrü: Açık\n🔔 Kapalı uygulamaların arka plan işi: Dokunma\n✋ Emin değilim: Dokunma",
+      "descOpt": {
+        "off": "Asla dondurma. Önbellekteki uygulamalar çalışmaya ve pil harcamaya devam eder.",
+        "on": "Önbellekteki uygulamaları dondur. Kapalı uygulama yalnızca açıldığında devam eder.",
+        "stock": "ROM ayarını koru; ASB daha önce değiştirdiyse eski değeri geri yükle."
+      },
+      "name": "Önbellekteki uygulamaları dondur"
     }
   },
   "cfg_after_reboot": "yeniden başlatmadan sonra uygulanır",
@@ -3321,7 +3331,8 @@
       "aggressive": "agresif",
       "moderate": "ılımlı",
       "night": "geceleri",
-      "stock": "stok"
+      "stock": "stok",
+      "extreme": "aşırı · deneysel"
     },
     "doze_trim_whitelist": {
       "0": "dokunma",
@@ -3572,6 +3583,11 @@
       "off": "Kapalı",
       "perf": "Performans profili",
       "always": "Her zaman"
+    },
+    "app_freezer": {
+      "off": "kapalı",
+      "on": "açık",
+      "stock": "dokunma"
     }
   },
   "page_save": "Kaydet",
@@ -5140,5 +5156,6 @@
   "dev_zygisk_fresh_current": "olaylar güncel",
   "dev_zygisk_fresh_stale_over_5_minutes": "olaylar 5 dakikadan eski",
   "dev_zygisk_fresh_no_event_state": "henüz olay yok",
-  "dev_zygisk_value_none": "yok"
+  "dev_zygisk_value_none": "yok",
+  "wb_freezer": "Deneysel, yeniden başlatmadan sonra: dondurulan uygulamalar yalnızca açılınca devam eder; dondurucu kapalıyken önbellek pil harcamaya devam eder"
 }
