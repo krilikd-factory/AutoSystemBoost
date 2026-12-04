@@ -213,7 +213,8 @@
         "aggressive": "Entrar em idle após cerca de dois minutos e encurtar certas janelas de sensing/location. O trabalho em segundo plano pode ser adiado.",
         "moderate": "Entrar em idle cerca de cinco minutos após desligar o ecrã.",
         "night": "Doze mais cedo apenas na janela de sono aprendida.",
-        "stock": "Manter o tempo Doze da ROM e remover a sobreposição ASB."
+        "stock": "Manter o tempo Doze da ROM e remover a sobreposição ASB.",
+        "extreme": "Experimental. Repouso profundo cerca de um minuto após desligar a tela se o telefone estiver parado, e nova tentativa 30 segundos após um movimento (aggressive espera 2 minutos). As janelas de manutenção continuam sendo as do Android; mensagens em segundo plano podem chegar mais tarde do que com aggressive."
       },
       "name": "Sono profundo"
     },
@@ -956,6 +957,15 @@
     "cpu_vendor_unlock": {
       "name": "Teto de CPU do fabricante",
       "desc": "As ROMs OnePlus/OPPO mantêm um segundo teto de CPU próprio, mais baixo – em alguns telefones os núcleos mais rápidos ficam perto de 60 % do máximo – e outro durante jogos. O ASB eleva os dois ao máximo de hardware de cada núcleo, o que ajuda sobretudo picos de um núcleo: abrir apps, carregar páginas, compilar. Perfil Desempenho eleva-os só enquanto Desempenho está escolhido; Sempre em todos os perfis exceto Stock; Desligado nunca. Os limites térmicos do ASB e a proteção térmica do kernel continuam ativos, e os valores do fabricante são devolvidos sem alteração no fim. Só Qualcomm. Não combine com outro módulo que eleve o mesmo teto: o ASB então fica de fora.\n\n🔋 Bateria: Desligado\n⚡ Desempenho: Perfil Desempenho\n✋ Na dúvida: Perfil Desempenho"
+    },
+    "app_freezer": {
+      "desc": "Experimental. O congelador do próprio Android suspende os apps que ficam no cache em segundo plano: eles não usam CPU nem despertam o telefone até você abri-los de novo. Na maioria dos telefones com Android 12+ ele já está ligado; este cartão importa onde a ROM o desliga. Vale após reiniciar.\n\n🔋 Bateria: Ligado\n🔔 Trabalho em segundo plano de apps fechados: Não mexer\n✋ Não tenho certeza: Não mexer",
+      "descOpt": {
+        "off": "Nunca congelar. Apps em cache continuam rodando e gastam bateria.",
+        "on": "Congelar apps em cache. Um app fechado só continua ao ser aberto.",
+        "stock": "Manter a configuração da ROM; se o ASB a mudou antes, restaurar o valor anterior."
+      },
+      "name": "Congelar apps em cache"
     }
   },
   "cfg_after_reboot": "aplica-se após reiniciar",
@@ -3321,7 +3331,8 @@
       "aggressive": "agressivo",
       "moderate": "moderado",
       "night": "à noite",
-      "stock": "stock"
+      "stock": "stock",
+      "extreme": "extremo · experimental"
     },
     "doze_trim_whitelist": {
       "0": "não tocar",
@@ -3572,6 +3583,11 @@
       "off": "Desligado",
       "perf": "Perfil Desempenho",
       "always": "Sempre"
+    },
+    "app_freezer": {
+      "off": "desligado",
+      "on": "ligado",
+      "stock": "não mexer"
     }
   },
   "page_save": "Salvar",
@@ -5140,5 +5156,6 @@
   "dev_zygisk_fresh_current": "eventos recentes",
   "dev_zygisk_fresh_stale_over_5_minutes": "eventos com mais de 5 min",
   "dev_zygisk_fresh_no_event_state": "ainda sem eventos",
-  "dev_zygisk_value_none": "nenhum"
+  "dev_zygisk_value_none": "nenhum",
+  "wb_freezer": "Experimental, após reiniciar: apps congelados só continuam ao abrir; sem congelador, apps em cache continuam gastando bateria"
 }

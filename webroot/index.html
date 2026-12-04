@@ -8474,6 +8474,7 @@ const TECH_ICON_PATHS = {
   cleaner: '<rect x="4" y="4" width="11" height="4.2" rx="1.6"/><rect x="4" y="10" width="11" height="4.2" rx="1.6"/><rect x="4" y="16" width="11" height="4.2" rx="1.6"/><path d="M17.8 14v6M17.8 20l-2-2M17.8 20l2-2"/>',
   service_trim: '<rect x="5" y="4.5" width="14" height="15" rx="2.4"/><path d="M8.5 8.8h7M8.5 12h5"/><path d="M15.5 15.8 20 20.3M20 15.8l-4.5 4.5"/>',
   service_freeze: '<rect x="5" y="4.5" width="14" height="15" rx="2.4"/><path d="M12 8v8M8.5 10l7 4M15.5 10l-7 4"/>',
+  app_freeze: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><path d="M16.75 13v8M13.25 15l7 4M20.25 15l-7 4"/>',
   oem_switches: '<rect x="3" y="5.5" width="9" height="5.4" rx="2.7"/><circle cx="8.8" cy="8.2" r="1.5" fill="currentColor" stroke="none"/><rect x="12" y="13.1" width="9" height="5.4" rx="2.7"/><circle cx="15.2" cy="15.8" r="1.5"/>',
   athena: '<path d="M12 3 20 6.2v5c0 4.8-3.4 8.2-8 9.8-4.6-1.6-8-5-8-9.8v-5z"/><path d="M12 8v8M8.8 10.4l6.4 3.2M15.2 10.4l-6.4 3.2"/>',
   phantom: '<path d="M6 20v-8a6 6 0 0 1 12 0v8l-2-1.4-2 1.4-2-1.4-2 1.4z"/><circle cx="10" cy="12.5" r="1" fill="currentColor" stroke="none"/><circle cx="14" cy="12.5" r="1" fill="currentColor" stroke="none"/>',
@@ -12236,6 +12237,7 @@ const SNAP_KEYS = [
   'zygisk_ledger',
   'doze_level',
   'phantom_procs',
+  'app_freezer',
   'anim_speed',
   'dsp_outputs',
   'gms_trim',
@@ -12410,7 +12412,7 @@ const CFG_ITEMS = [
     desc:'Local time at which the optional 80% charging window begins. Any HH:MM value is accepted; changing it reapplies the ownership-aware helper immediately.' },
   { key:'night_charge_end', type:'time', def:'06:00', stock:'06:00', name:'Charge Limit End',
     desc:'Local time at which ASB restores the exact previous kernel value. Any HH:MM value is accepted, but it must differ from the start. An end earlier than the start makes the window cross midnight.' },
-  { key:'doze_level', type:'seg', def:'stock', stock:'stock', opts:['stock','night','moderate','aggressive'], name:'Deep Sleep',
+  { key:'doze_level', type:'seg', def:'stock', stock:'stock', opts:['stock','night','moderate','aggressive','extreme'], name:'Deep Sleep',
     desc:'How soon Android enters deep sleep (Doze) after the screen turns off. In Doze, background network, jobs and alarms wait for short maintenance windows; high-priority push still gets through.\n\n🔋 Battery life: Moderate or Aggressive\n🔔 Notifications on time: Stock\n✋ Not sure: Night only' },
   { key:'doze_trim_whitelist', type:'seg', def:'0', stock:'0', opts:['0','1'], name:'Trim Doze Exemptions',
     desc:'Some installed apps are allowed to ignore deep sleep. Trimming takes user-installed apps off that list; the dialer, SMS, clock, root manager and the apps you keep in the list below stay exempt.\n\n🔋 Battery life: Trim\n🔔 Notifications on time: Leave alone\n✋ Not sure: Leave alone' },
@@ -12505,6 +12507,8 @@ const CFG_ITEMS = [
     desc:'During video playback without touch, lowers the panel to the lowest mode that fits 30 or 60 fps content, such as 60 Hz. Touch, the end of playback or screen-off restores the previous rate.\n\n🔋 Battery life: On\n⚡ Smoothness: no effect on the video itself\n✋ Not sure: On' },
   { key:'phantom_procs', type:'seg', def:'relaxed', stock:'stock', opts:['stock','relaxed','strict'], name:'Background Process Limit',
     desc:'Android\'s limit on extra child processes that apps start outside their normal lifecycle: terminals, emulators, build tools. Restart the affected app after a change.\n\n🔋 Battery life: Limit 32\n⚡ Long background jobs: No limit\n✋ Not sure: No limit' },
+  { key:'app_freezer', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off'], name:'Cached Apps Freezer',
+    desc:'Experimental. Android\'s own freezer suspends apps that sit in the background cache, so they use no CPU and no wakeups until you open them again. Most Android 12+ phones already have it on; this card matters where the ROM ships it off. Takes effect after a reboot.\n\n🔋 Battery life: On\n🔔 Background work in closed apps: Leave alone\n✋ Not sure: Leave alone' },
   { key:'haptic_strength', type:'range', def:'-1', min:-1, max:10, step:1, name:'Vibration',
     desc:'Ten steps on the OEM\u2019s own finer scale - Android\u2019s 0-3 setting was already at maximum here, so raising it changed nothing. auto leaves whatever the device had, which is not the same as any number: it is a decision not to have an opinion. Drag it and the phone buzzes at the level you land on. 10 is the top of the OEM range; past it the vibration service rejects the value outright and the phone goes silent rather than buzzing harder.' },
   { key:'haptic_touch_strength', type:'range', def:'-1', min:-1, max:10, step:1, name:'Touch Feedback',
@@ -12642,7 +12646,7 @@ const CFG_CAT = {
   BG_TRIM_LEVEL:'battery', gms_trim:'battery', gms_freeze:'battery',
   UX_MANAGE_OEM_TOGGLES:'system', UX_MANAGE_TIMEOUTS:'iface', anim_speed:'iface', UX_ANIM_FORCE_RESTART:'iface',
   camera_hold_enable:'camera',
-  night_quiet_enable:'battery', log_level:'system', lsposed_verbose:'system', phantom_procs:'system',
+  night_quiet_enable:'battery', log_level:'system', lsposed_verbose:'system', phantom_procs:'system', app_freezer:'system',
   sustained_temp_mode:'battery', doze_level:'battery', doze_trim_whitelist:'battery',
   net_congestion:'net', net_qdisc:'net', net_route_tune:'net', net_mtu_probing:'net',
   net_congestion_wifi:'net', net_congestion_mobile:'net', net_qdisc_wifi:'net', net_qdisc_mobile:'net', wifi_country:'net', wifi_scan_throttle:'net', radio_policy_enable:'net',
@@ -12723,7 +12727,7 @@ const CFG_GROUP_OF = {
   heavy_prime_escape:'battery', prime_escape_burst_s:'battery', prime_escape_rest_s:'battery', wakelock_fitness:'battery',
   sustained_temp_mode:'battery', doze_level:'battery', doze_trim_whitelist:'battery', wakelock_action:'battery', gnss_trim:'battery',
   camera_hold_enable:'camera', CAMERA_PREVIEW_TNR:'camera', bt_a2dp_offload:'audio',
-  night_quiet_enable:'battery', bat_suppress_gaming:'battery', log_level:'ui', lsposed_verbose:'ui', phantom_procs:'ui',
+  night_quiet_enable:'battery', bat_suppress_gaming:'battery', log_level:'ui', lsposed_verbose:'ui', phantom_procs:'ui', app_freezer:'ui',
   audio_profile:'audio', audio_dac_hifi:'audio', media_loudness:'audio',
   dsp_loudness:'audio', dsp_bass:'audio', dsp_voice:'audio', dsp_width:'audio', dsp_clarity:'audio', dsp_rumble:'audio', dsp_compressor:'audio', dsp_headroom:'audio', dsp_outputs:'audio', dsp_true_peak:'audio', dsp_lookahead:'audio', dsp_dc_protect:'audio', audio_remove_volume_limit:'audio', audio_resampler:'audio', media_vol_steps:'audio',
   bt_absvol_mode:'audio', bt_link_stability:'audio', bt_ldac_quality:'audio', bt_ldac_rate:'audio',
@@ -12808,7 +12812,7 @@ const CFG_GROUP_SECTIONS = {
   ui: [
     { id:'services', icon:'oem_switches', titleKey:'cfg_ui_section_services',
       title:'System Services',
-      keys:['UX_MANAGE_OEM_TOGGLES','athena_service','phantom_procs','mmfeed_off'] },
+      keys:['UX_MANAGE_OEM_TOGGLES','athena_service','phantom_procs','app_freezer','mmfeed_off'] },
     { id:'diag', icon:'log_detail', titleKey:'cfg_ui_section_diag',
       title:'Diagnostics',
       keys:['log_level','lsposed_verbose'] }
@@ -14632,7 +14636,7 @@ const CFG_SECTION_CONSOLES = {
   ],
   'ui/services': [
     ['con_grp_oem', 'OEM switches', ['UX_MANAGE_OEM_TOGGLES', 'mmfeed_off']],
-    ['con_grp_processes', 'Processes', ['athena_service', 'phantom_procs']]
+    ['con_grp_processes', 'Processes', ['athena_service', 'phantom_procs', 'app_freezer']]
   ],
   'ui/diag': [
     ['con_grp_logs', 'Logs', ['log_level', 'lsposed_verbose']]
@@ -16134,7 +16138,7 @@ const CFG_ICONS = {
   auto_battery_enable:'battery_auto', smart_battery_bias:'battery_bias', smart_media_guard:'media_guard', smart_lab:'smart', smart_lab_mem:'membus_cap', profile_class_auto:'kind_profile', smart_records_balanced:'balance_spark', ltpo_peak_force:'refresh_peak', charge_aware_enable:'charge_aware', night_charge_enable:'night_charge', night_charge_start:'night_charge_start', night_charge_end:'night_charge_end', doze_level:'doze', doze_trim_whitelist:'whitelist',
   wakelock_action:'wakelock', gnss_trim:'satellite', night_modem_idle:'radio_moon', net_screen_off_lte:'lte_screenoff', net_lte_light:'lte_light', night_quiet_enable:'quiet_moon', sustained_temp_mode:'thermal_mode', sustained_temp_enter:'thermal_point',
   perf_ceiling_pct:'perf_cap', cpu_vendor_unlock:'cpu_unlock', cool_gaming:'cool_game', bat_suppress_gaming:'game_battery', BG_TRIM_LEVEL:'cleaner', gms_trim:'service_trim', gms_freeze:'service_freeze',
-  UX_MANAGE_OEM_TOGGLES:'oem_switches', athena_service:'athena', phantom_procs:'phantom', haptic_strength:'haptic_power', haptic_touch_strength:'haptic_touch', log_level:'log_detail', lsposed_verbose:'log_hook', ltpo_force:'ltpo', ltpo_idle_speed:'ltpo_idle_speed', ltpo_video:'ltpo_video', mmfeed_off:'mmfeed',
+  UX_MANAGE_OEM_TOGGLES:'oem_switches', athena_service:'athena', phantom_procs:'phantom', app_freezer:'app_freeze', haptic_strength:'haptic_power', haptic_touch_strength:'haptic_touch', log_level:'log_detail', lsposed_verbose:'log_hook', ltpo_force:'ltpo', ltpo_idle_speed:'ltpo_idle_speed', ltpo_video:'ltpo_video', mmfeed_off:'mmfeed',
   heytap_mcs:'push_off', documentsui_fix:'documents_picker', zygisk_enabled:'zygisk_master', zygisk_hints:'zygisk_refresh', zygisk_launch:'zygisk_launch', zygisk_ledger:'zygisk_ledger',
   heavy_prime_escape:'prime_lift', prime_escape_burst_s:'prime_burst', prime_escape_rest_s:'prime_rest', wakelock_fitness:'fitness_pulse',
   /* Same family as net_handover_*: the same journey off a dead Wi-Fi, made by the
@@ -16925,7 +16929,8 @@ const WILL_BREAK = {
   gnss_trim:          'wb_gnss',
   perf_ceiling_pct:   'wb_ceiling',
   audio_remove_volume_limit: 'wb_vol',
-  doze_trim_whitelist: 'wb_dozewl'
+  doze_trim_whitelist: 'wb_dozewl',
+  app_freezer:        'wb_freezer'
 };
 
 function willBreakOf(it, cur) {
@@ -17002,6 +17007,7 @@ const APPLY_MODE = {
   audio_remove_volume_limit:APPLY_REBOOT,
   audio_resampler:APPLY_REBOOT,
   media_vol_steps:APPLY_REBOOT,
+  app_freezer:APPLY_REBOOT,
   doze_trim_whitelist:APPLY_LIVE,
   dsp_outputs:APPLY_LIVE,
   phantom_procs:APPLY_NEXT
@@ -18260,9 +18266,9 @@ const CFG_REQUIRES = [
   /* asb_lpm.sh: exits unless radio_policy_enable=1. */
   { key:'night_modem_idle', on:function(v){ return String(v) === '1'; },
     needs:'radio_policy_enable', ok:function(v){ return String(v) === '1'; } },
-  /* asb_doze_apply.sh: trims the whitelist only for aggressive|night. */
+  /* asb_doze_apply.sh: trims the whitelist only for aggressive|night|extreme. */
   { key:'doze_trim_whitelist', on:function(v){ return String(v) === '1'; },
-    needs:'doze_level', ok:function(v){ return v === 'aggressive' || v === 'night'; } },
+    needs:'doze_level', ok:function(v){ return v === 'aggressive' || v === 'night' || v === 'extreme'; } },
   /* libasbdsp: the bass shelf and compressor sit inside the gain stage. */
   { key:'dsp_bass', on:function(v){ return Number(v) > 0; },
     needs:'dsp_loudness', ok:function(v){ return Number(v) > 0; } },
@@ -21851,7 +21857,7 @@ function logReportTips(d, all) {
      exemption list; trimming it is the remaining lever. Needs a real screen-off stretch and a
      named user app (alarm source or holder). The cost - later messages from that app - is in
      the text, and the switch restores the list on Off. */
-  const _dozeOn = cfg.doze_level === 'aggressive' || cfg.doze_level === 'night';
+  const _dozeOn = cfg.doze_level === 'aggressive' || cfg.doze_level === 'night' || cfg.doze_level === 'extreme';
   const _offMin = +((s.scr || {}).off_min || (s.cover || {}).off_min || 0);
   if (_dozeOn && (cfg.doze_trim_whitelist || '0') !== '1' && _offMin >= 120) {
     let _dz = null;

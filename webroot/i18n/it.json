@@ -213,7 +213,8 @@
         "aggressive": "Ingresso idle dopo circa due minuti e finestre sensing/location più brevi. Il lavoro in background può essere differito.",
         "moderate": "Ingresso idle circa cinque minuti dopo lo spegnimento dello schermo.",
         "night": "Doze anticipato solo nella finestra di sonno appresa.",
-        "stock": "Conserva i tempi Doze della ROM e rimuove l’override ASB."
+        "stock": "Conserva i tempi Doze della ROM e rimuove l’override ASB.",
+        "extreme": "Sperimentale. Sospensione profonda circa un minuto dopo lo spegnimento dello schermo se il telefono è fermo, e un nuovo tentativo 30 secondi dopo un movimento (aggressive attende 2 minuti). Le finestre di manutenzione restano quelle di Android; i messaggi in background possono arrivare più tardi che con aggressive."
       },
       "name": "Sonno profondo"
     },
@@ -956,6 +957,15 @@
     "cpu_vendor_unlock": {
       "name": "Tetto CPU del produttore",
       "desc": "Le ROM OnePlus/OPPO mantengono un proprio secondo tetto CPU, più basso – su alcuni telefoni i core più veloci restano intorno al 60 % del massimo – più un altro durante il gioco. ASB li alza entrambi al massimo hardware di ogni core, cosa che aiuta soprattutto i picchi su un core: avvio delle app, caricamento delle pagine, compilazione. Profilo Prestazioni li alza solo mentre è scelto Prestazioni; Sempre in ogni profilo tranne Stock; Disattivato mai. I limiti termici di ASB e la protezione termica del kernel restano attivi, e i valori del produttore vengono restituiti invariati alla fine. Solo Qualcomm. Non combinarlo con un altro modulo che alza lo stesso tetto: ASB allora si fa da parte.\n\n🔋 Autonomia: Disattivato\n⚡ Prestazioni: Profilo Prestazioni\n✋ Non sei sicuro: Profilo Prestazioni"
+    },
+    "app_freezer": {
+      "desc": "Sperimentale. Il congelatore di Android sospende le app che restano nella cache in background: non usano CPU né risvegli finché non le riapri. Sulla maggior parte dei telefoni Android 12+ è già attivo; questa scheda conta dove la ROM lo disattiva. Ha effetto dopo un riavvio.\n\n🔋 Autonomia: Attivo\n🔔 Lavoro in background delle app chiuse: Non toccare\n✋ Non sicuro: Non toccare",
+      "descOpt": {
+        "off": "Non congelare mai. Le app in cache continuano a girare e consumano batteria.",
+        "on": "Congelare le app in cache. Un'app chiusa riprende solo quando la apri.",
+        "stock": "Lasciare l'impostazione della ROM; se ASB l'ha cambiata prima, ripristinare il valore precedente."
+      },
+      "name": "Congela app in cache"
     }
   },
   "cfg_after_reboot": "si applica dopo il riavvio",
@@ -3321,7 +3331,8 @@
       "aggressive": "aggressivo",
       "moderate": "moderato",
       "night": "di notte",
-      "stock": "stock"
+      "stock": "stock",
+      "extreme": "estremo · sperimentale"
     },
     "doze_trim_whitelist": {
       "0": "non toccare",
@@ -3572,6 +3583,11 @@
       "off": "Disattivato",
       "perf": "Profilo Prestazioni",
       "always": "Sempre"
+    },
+    "app_freezer": {
+      "off": "disattivo",
+      "on": "attivo",
+      "stock": "non toccare"
     }
   },
   "page_save": "Salva",
@@ -5140,5 +5156,6 @@
   "dev_zygisk_fresh_current": "eventi recenti",
   "dev_zygisk_fresh_stale_over_5_minutes": "eventi più vecchi di 5 min",
   "dev_zygisk_fresh_no_event_state": "ancora nessun evento",
-  "dev_zygisk_value_none": "nessuno"
+  "dev_zygisk_value_none": "nessuno",
+  "wb_freezer": "Sperimentale, dopo il riavvio: le app congelate riprendono solo all'apertura; senza congelatore le app in cache continuano a consumare batteria"
 }

@@ -64,6 +64,7 @@ lsposed_verbose|advanced|webui_sensitive|shell
 heytap_mcs|advanced|webui_sensitive|shell
 documentsui_fix|advanced|webui_sensitive|shell
 phantom_procs|advanced|webui_sensitive|shell
+app_freezer|advanced|webui_sensitive|shell
 athena_service|advanced|webui_sensitive|shell
 log_verbosity|internal|engine_or_derived|both
 bat_heavy_load_enter|internal|engine_or_derived|native

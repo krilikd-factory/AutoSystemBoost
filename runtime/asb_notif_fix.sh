@@ -161,7 +161,7 @@ _findings() {
      && pm list packages com.google.android.gms 2>/dev/null | grep -qx 'package:com.google.android.gms'; then
     _fs="$_fs gms_not_exempt"
   fi
-  case "$(_cfg doze_level)" in aggressive) _fs="$_fs doze_aggressive" ;; night) _fs="$_fs doze_night" ;; esac
+  case "$(_cfg doze_level)" in aggressive|extreme) _fs="$_fs doze_aggressive" ;; night) _fs="$_fs doze_night" ;; esac
   [ "$(_cfg doze_trim_whitelist)" = 1 ] && _fs="$_fs doze_trim"
   [ "$(_cfg wakelock_action)" = 1 ] && _fs="$_fs wakelock_action"
   [ "$(_cfg heytap_mcs)" = off ] && _fs="$_fs heytap_off"

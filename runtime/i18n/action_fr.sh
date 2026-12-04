@@ -337,6 +337,7 @@ T_Y_IO_ADIOS="ADIOS : exposé par le noyau ; Smart/Auto peut le choisir (sans ga
 T_Y_IO_NOADIOS="ADIOS : non exposé par ce noyau ; politique des ordonnanceurs détectés inchangée"
 T_LC_HEAD="VÉRIFIÉ SUR L'APPAREIL · %s sur %s actifs"
 T_LC_WAIT_N="%s après redémarrage"
+T_LC_LINK_N="%s en attente de connexion"
 T_LC_NOSUP_N="%s non pris en charge"
 T_LC_NOSUP="Non pris en charge par cet appareil : %s"
 T_LC_IDLE="Rien d'activé à vérifier : %s"
