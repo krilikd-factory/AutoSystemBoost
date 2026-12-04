@@ -9609,7 +9609,7 @@ sed -n '/^asb_sec_title() {/,/^}/p;/^asb_sec_capture() {/,/^}/p;/^asb_sec_line()
 . "$ROOT/common/englishtext.sh"
 . "$T/summary.sh"
 ui_print() { asb_sec_capture "$1" || printf '%s\n' "$1"; }
-ASB_SEC_BUF="$T/secbuf"; ASB_SEC_ROUTE=""; ASB_SEC_ORDER="iface feel net camera audio battery kernel zygisk system"
+ASB_SEC_BUF="$T/secbuf"; ASB_SEC_ROUTE=""; ASB_SEC_ORDER="system kernel zygisk battery net audio camera feel iface"
 SEPARATOR='---'; INFO=''; NVBASE="$T"; MODID=AutoSystemBoost; ASB_NOTES=''; ASB_NOTES_N=0
 for state in both arm64 arm64no32 arm32 none; do
   MODPATH="$T/$state"; mkdir -p "$MODPATH/zygisk" "$MODPATH/config"
@@ -9637,17 +9637,18 @@ echo 'PASS installer presentation fix331: detailed sections kept, no duplicate c
 
 t_installer_section_order_runtime() (
 # test53 (owner): "АУДИО · МЕДИА, then PERFORMANCE, then CAMERA, then SYSTEM - all mixed up".
-# The install log now prints its detail lines under the WebUI categories, in WebUI order,
+# The install log prints its detail lines under the WebUI categories, from system down to
+# interface (test54),
 # whatever order the work ran in. Runs the real helpers and ui_print from common/install.sh.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 I="$ROOT/common/install.sh"
 fail() { echo "FAIL installer section order: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
-# The WebUI order is the one the category map at the end of the install already uses.
-_map="$(sed -n 's/^[[:space:]]*split("\([a-z ]*\)", ord, " ")$/\1/p' "$I" | sed 's/ ui$/ system/')"
+# test54 (owner): from the foundation up, not the WebUI order.
+_want="system kernel zygisk battery net audio camera feel iface"
 _ord="$(sed -n 's/^ASB_SEC_ORDER="\([a-z ]*\)"$/\1/p' "$I")"
-[ -n "$_ord" ] && [ "$_ord" = "$_map" ] || fail "section order '$_ord' differs from the WebUI map '$_map'"
+[ "$_ord" = "$_want" ] || fail "section order '$_ord', want '$_want'"
 {
   sed -n '/^asb_cs_of() {/,/^}/p;/^asb_uptime_cs() {/,/^}/p;/^asb_detail() {/,/^}/p' "$I"
   # Whole functions: ui_print has a line that starts with "}" inside a quoted string.
@@ -9659,7 +9660,7 @@ for sh in bash dash busybox; do
   out="$($run -c '
     . "$1/common/russiantext.sh"
     ASB_INSTALL_DETAILS="$2/details.log"; ASB_INSTALL_T0=""; ASB_NOTES=""; ASB_NOTES_N=0
-    ASB_SEC_BUF="$2/buf"; ASB_SEC_ROUTE=""; ASB_SEC_ORDER="iface feel net camera audio battery kernel zygisk system"
+    ASB_SEC_BUF="$2/buf"; ASB_SEC_ROUTE=""; ASB_SEC_ORDER="$3"
     . "$2/h.sh"
     ui_print "  🔍  DEVICE-HEAD"
     ui_print "      + device line"
@@ -9679,7 +9680,7 @@ for sh in bash dash busybox; do
     asb_sec_flush
     ui_print "      + after flush"
     printf "NOTES=%s\n" "$ASB_NOTES_N"
-  ' x "$ROOT" "$T")"
+  ' x "$ROOT" "$T" "$_ord")"
   printf '%s\n' "$out" > "$T/out.$sh"
   # margin lines print at once, in place; details wait for their category
   exp="  🔍  DEVICE-HEAD
@@ -9687,25 +9688,8 @@ for sh in bash dash busybox; do
 [*] margin note
 ABORT-LIKE
  
-  🎨  ИНТЕРФЕЙС
-      + blur
- 
-  📱  ЭКРАН И ОТКЛИК
-      + vibration
- 
-  🌐  СЕТЬ
-      + gps
- 
-  📷  КАМЕРА
-      + bitrate
- 
-  🎵  АУДИО
-      + audio one
-        audio sub
-      ! limiter warning
- 
-  🔋  БАТАРЕЯ
-      + charge
+  ⚙️  СИСТЕМА
+      + telemetry
  
   ⚡  ЯДРО · ПРОИЗВОДИТЕЛЬНОСТЬ
       + perf
@@ -9714,8 +9698,25 @@ ABORT-LIKE
   🧩  ZYGISK OBSERVER
       ✓  zygisk
  
-  ⚙️  СИСТЕМА
-      + telemetry
+  🔋  БАТАРЕЯ
+      + charge
+ 
+  🌐  СЕТЬ
+      + gps
+ 
+  🎵  АУДИО
+      + audio one
+        audio sub
+      ! limiter warning
+ 
+  📷  КАМЕРА
+      + bitrate
+ 
+  📱  ЭКРАН И ОТКЛИК
+      + vibration
+ 
+  🎨  ИНТЕРФЕЙС
+      + blur
       + after flush
 NOTES=1"
   [ "$out" = "$exp" ] || { diff <(printf '%s\n' "$exp") "$T/out.$sh" >&2 || true; fail "$sh: wrong layout"; }
@@ -9747,7 +9748,7 @@ for p in sorted(pathlib.Path(sys.argv[1]).glob('*text.sh')):
         m = re.search(r'^ASB_SEC_' + k + r'="([^"]+)"$', s, re.M)
         assert m and m.group(1).strip(), (p.name, k)
 PY
-echo 'PASS installer section order: detail lines grouped under the WebUI categories in WebUI order (bash/dash/busybox), margin lines immediate, empty categories silent, probe on one line, 13 locales'
+echo 'PASS installer section order: detail lines grouped under the WebUI categories, system first down to interface (bash/dash/busybox), margin lines immediate, empty categories silent, probe on one line, 13 locales'
 )
 
 t_action_section_order_runtime() (
