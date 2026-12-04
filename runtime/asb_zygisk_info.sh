@@ -104,6 +104,35 @@ _asb_krz_runtime() {
   else _emit zygisk_provider krizygisk_safe_resetprop 'not run'; fi
 }
 
+# KriZygisk's boot guard and installer, read-only, whatever the registry concluded (with another
+# Zygisk enabled the registry says "multiple", and that is exactly when this matters):
+#   boot_guard.status state=armed|safe|rival (rival: KriZygisk sat this boot out because another
+#   Zygisk implementation or Magisk's own Zygisk is enabled; rival= names them),
+#   /data/adb/krizygisk/leftovers: files a removed implementation left, as its installer listed
+#   them and the user kept them. Only names that still exist are counted; paths stay out.
+_asb_krz_guard() {
+  _kg_dir="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}"
+  sed -n 's/^name=//p' "$_kg_dir/module.prop" 2>/dev/null | head -n 1 | grep -q '^KriZygisk' || return 0
+  _kg_f="$_kg_dir/boot_guard.status"
+  if [ -r "$_kg_f" ]; then
+    _kg_s="$(_krz_val "$_kg_f" state)"
+    case "$_kg_s" in armed|safe|rival) ;; *) _kg_s=unknown ;; esac
+    _emit zygisk_provider krizygisk_guard "$_kg_s"
+    [ "$_kg_s" = rival ] && _emit zygisk_provider krizygisk_rival \
+      "$(sed -n 's/^rival=//p' "$_kg_f" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9._ -' | cut -c1-80)"
+  fi
+  _kg_l="${ASB_KRZ_DIAG:-$DATA/krizygisk}/leftovers"
+  if [ -r "$_kg_l" ]; then
+    _kg_n=0; _kg_names=''
+    while IFS= read -r _kg_p; do
+      [ -n "$_kg_p" ] && [ -e "$_kg_p" ] || continue
+      _kg_n=$((_kg_n + 1)); _kg_names="${_kg_names:+$_kg_names, }$(printf '%s' "${_kg_p##*/}" | tr -cd 'A-Za-z0-9._-' | cut -c1-32)"
+    done < "$_kg_l"
+    if [ "$_kg_n" -gt 0 ]; then _emit zygisk_provider krizygisk_leftovers "$_kg_n ($(printf '%s' "$_kg_names" | cut -c1-120))"
+    else _emit zygisk_provider krizygisk_leftovers 0; fi
+  fi
+}
+
 _asb_zygisk_provider_info() {
   _zp_out="$(ASB_ZP_MODULES="${ASB_ZYGISK_MODULES_DIR:-$DATA/modules}" ASB_ZP_ADB="${ASB_ZYGISK_ADB_DIR:-$DATA}" MODDIR="$MODDIR" \
     sh "${ASB_ZP_REGISTRY:-$MODDIR/runtime/asb_zygisk_providers.sh}" show 2>/dev/null || true)"
@@ -151,6 +180,7 @@ _asb_zygisk_provider_info() {
     _emit zygisk_provider runtime_state 'not runtime-discoverable from module metadata alone'
     _emit zygisk_provider active_evidence 'not exposed by this read-only collector'
   fi
+  _asb_krz_guard
   _emit zygisk_provider conflict "$_zp_conflict"
   _emit zygisk_provider evidence "$(_zr evidence) ($(_zr confidence))"
   _emit zygisk_provider provider_kind "${_zp_kind:-unknown}"
