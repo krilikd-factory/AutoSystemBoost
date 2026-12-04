@@ -1093,6 +1093,24 @@ T_Y_LTPO="LTPO: ASB has priority"
 T_AB="switched here automatically · returns to %s when charged"
 T_BAD_HEAD="NOT APPLIED"
 T_ALL_OK="All configured tweaks verified applied"
+# CHECKED ON THE DEVICE: per WebUI category, enabled vs actually working
+T_LC_HEAD="CHECKED ON THE DEVICE · %s of %s working"
+T_LC_WAIT_N="%s after reboot"
+T_LC_NOSUP_N="%s not supported"
+T_LC_NOSUP="Not supported on this device: %s"
+T_LC_IDLE="Nothing enabled to check: %s"
+T_LC_OFF="%s: enabled in WebUI, not active on the device"
+T_LC_DRIFT="%s: should be %s, device has %s"
+T_LC_REFUSED="%s: refused by the system (%s)"
+T_LC_G_IFACE="Interface"
+T_LC_G_FEEL="Display & Haptics"
+T_LC_G_NET="Network"
+T_LC_G_CAMERA="Camera"
+T_LC_G_AUDIO="Audio"
+T_LC_G_BATTERY="Battery"
+T_LC_G_KERNEL="Kernel"
+T_LC_G_ZYGISK="Zygisk"
+T_LC_G_UI="System"
 T_PARAMS_HEAD="PARAMETERS"
 T_P_FEATURES="Feature groups on: %s of %s"
 T_P_KNOBS="Settings and kernel knobs: %s checked, %s working"
@@ -2928,22 +2946,59 @@ _bad=""
 _add_bad() { _bad="${_bad}${_bad:+
 }       $1"; }
 
+# Per-category tally for "CHECKED ON THE DEVICE" (the WebUI's nine categories).
+# _lc CAT ok|bad|nosup|wait [text]: bad also lands in NOT APPLIED with its text; nosup
+# collects the name; wait = set in WebUI after this boot, takes effect after a reboot.
+for _lcc in iface feel net camera audio battery kernel zygisk ui; do
+  eval "_lc_n_$_lcc=0 _lc_ok_$_lcc=0 _lc_ns_$_lcc=0 _lc_w_$_lcc=0"
+done
+_lc_nosup=""
+_lc() {
+  eval "_lc_n_$1=\$((_lc_n_$1 + 1))"
+  case "$2" in
+    ok)    eval "_lc_ok_$1=\$((_lc_ok_$1 + 1))" ;;
+    nosup) eval "_lc_ns_$1=\$((_lc_ns_$1 + 1))"
+           [ -z "$3" ] || _lc_nosup="${_lc_nosup}${_lc_nosup:+, }$3" ;;
+    wait)  eval "_lc_w_$1=\$((_lc_w_$1 + 1))" ;;
+    *)     [ -z "$3" ] || _add_bad "$3" ;;
+  esac
+}
+# An existing check counts as one item whatever number of lines it adds to NOT APPLIED.
+_lc_begin() { _lc_cat="$1"; _lc_mark="$_bad"; }
+_lc_end() { if [ "$_bad" = "$_lc_mark" ]; then _lc "$_lc_cat" ok; else _lc "$_lc_cat" bad; fi; }
+# Read-only properties only change at boot: a WebUI change made after this boot is "after
+# reboot", not a failure.
+_lc_boot="$(( $(date +%s) - $(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0) ))"
+_lc_cfgt="$(stat -c %Y "$MODDIR/config/governor.conf" 2>/dev/null || echo 0)"
+_lc_boot_chk() {   # CAT CONDITION-RESULT(0/1) TEXT
+  if [ "$2" = 0 ]; then _lc "$1" ok
+  elif [ "${_lc_cfgt:-0}" -gt "${_lc_boot:-0}" ] 2>/dev/null; then _lc "$1" wait
+  else _lc "$1" bad "$3"; fi
+}
+
 # governor process
+[ "$PROFILE" = "stock" ] || _lc_begin battery
 [ "$PROFILE" = "stock" ] || pgrep -f 'asb_governor|/asb$' >/dev/null 2>&1 || _add_bad "$T_B_GOV"
+[ "$PROFILE" = "stock" ] || _lc_end
 
 # audio profile -> UHQA property
-if [ "$_a_prof" = "hifi" ] && [ "$(getprop persist.audio.uhqa 2>/dev/null)" != "1" ]; then
-  _add_bad "$T_B_UHQA"
+if [ "$_a_prof" = "hifi" ]; then
+  _lc_begin audio
+  [ "$(getprop persist.audio.uhqa 2>/dev/null)" = "1" ] || _add_bad "$T_B_UHQA"
+  _lc_end
 fi
 
 # media loudness -> the reshape leaves a marker in the table it rewrote
 if [ "$_a_loud" != "stock" ]; then
+  _lc_begin audio
   grep -q 'ASB:VOLCURVE' /vendor/etc/default_volume_tables.xml 2>/dev/null \
     || _add_bad "$(_s "$T_B_LOUD" "$_a_loud")"
+  _lc_end
 fi
 
 # DSP -> library staged AND registered; either half missing means silence
 if [ "$_a_dsp" != "off" ]; then
+  _lc_begin audio
   [ "$_dsp_so" = "1" ] || _add_bad "$(_s "$T_B_DSP_LIB" "$_a_dsp")"
   # Two different failures hide behind "not registered", and they need different fixes: the
   # staged copy under /data/adb/asb/odm_patched is what install.sh patches, and a bind mount is
@@ -2975,7 +3030,7 @@ if [ "$_a_dsp" != "off" ]; then
   fi
   [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ] \
     || _add_bad "$(_s "$T_B_DSP_EN" "$_a_dsp")"
-
+  _lc_end
 fi
 
 # blur -> report WHICH properties took, not just that something did not.
@@ -2983,6 +3038,7 @@ fi
 # read-only properties on this setup - which is a completely different problem from "the tweak
 # did not run".
 if [ "$_blur" = "1" ]; then
+  _lc_begin iface
   # The real switch first. If persist.sys.sf.disable_blurs is 1, SurfaceFlinger has blur
   # off regardless of the capability/oplus keys, so that alone means applied.
   _b_sf="$(getprop persist.sys.sf.disable_blurs 2>/dev/null)"
@@ -3017,21 +3073,211 @@ if [ "$_blur" = "1" ]; then
       _add_bad "$(_s "$T_B_BLUR_UNSET" "$_b_ro_bad" "$_b_ro_n")"
     fi
   fi
+  _lc_end
 fi
 
 # wi-fi -> driver domain.
 # The check below used to assert a hardcoded "CR", so on every device that has ever had a SIM
 # in it this line was guaranteed to fire - a permanent false alarm sitting in NOT APPLIED next
 # to two real findings.
-if [ "$(_feat WIFI)" = "1" ] && [ -n "$_cc_drv" ] && [ -n "$_cc_want" ] \
-   && [ "$_cc_drv" != "$_cc_want" ]; then
-  _add_bad "$(_s "$T_B_WIFI" "$_cc_want" "$_cc_drv")"
+if [ "$(_feat WIFI)" = "1" ] && [ -n "$_cc_drv" ] && [ -n "$_cc_want" ]; then
+  if [ "$_cc_drv" = "$_cc_want" ]; then _lc net ok
+  else _lc net bad "$(_s "$T_B_WIFI" "$_cc_want" "$_cc_drv")"; fi
 fi
 
 # camera -> the retouch list is the visible half of the camera patch
 if [ "$(_feat CAMERA)" = "1" ] && [ "${_c_lvl:-0}" -gt 0 ] 2>/dev/null; then
+  _lc_begin camera
   [ "${_vb_n:-0}" -ge 7 ] 2>/dev/null \
     || _add_bad "$(_s "$T_B_CAM" "${_vb_n:-0}" "${_vb_live:-$T_B_NOCFG}")"
+  _lc_end
+fi
+# ── Probes for settings that have no line above (fix: Action = enabled vs working) ──────────
+# Every probe is read-only and reads only what the setting's own writer leaves behind.
+
+# feel: LTPO bind / touch watcher / peak force / video watcher
+if [ "$(_cfg ltpo_force)" = 1 ]; then
+  if [ -f /data/adb/asb/ltpo_bind.active ] || pgrep -f asb_ltpo_touch.sh >/dev/null 2>&1; then _lc feel ok
+  else _lc feel bad "$(_s "$T_LC_OFF" ltpo_force)"; fi
+  if [ "$(_cfg ltpo_peak_force)" = 1 ]; then
+    if [ -f /data/adb/asb/ltpo_peak_force.unsupported ]; then _lc feel nosup ltpo_peak_force
+    elif grep -qE '^state=(forced|idle)' /data/adb/asb/ltpo_peak_force.state 2>/dev/null; then _lc feel ok
+    else _lc feel wait; fi
+  fi
+fi
+if [ "$(_cfg ltpo_video)" = 1 ]; then
+  if pgrep -f 'asb_ltpo_video.sh watch' >/dev/null 2>&1; then _lc feel ok
+  else _lc feel bad "$(_s "$T_LC_OFF" ltpo_video)"; fi
+fi
+
+# net: what asb_net_apply recorded per request (last row per key wins)
+_lc_nv=/data/adb/asb/net_apply_result
+if [ -f "$_lc_nv" ]; then
+  while IFS='=' read -r _lck _lcv; do
+    case "$_lck" in ''|net_handover_active) continue ;; esac
+    case "$_lcv" in
+      ok) _lc net ok ;;
+      failed) _lc net bad "$(_s "$T_LC_OFF" "$_lck")" ;;
+      unsupported|unavailable) _lc net nosup "$_lck" ;;
+      pending) _lc net wait ;;
+    esac
+  done <<LCNET
+$(awk -F'=' 'NF >= 2 && $1 ~ /^[a-z_]+$/ { v[$1] = $2; if (!($1 in o)) { o[$1] = ++n; k[n] = $1 } } END { for (i = 1; i <= n; i++) print k[i] "=" v[k[i]] }' "$_lc_nv" 2>/dev/null)
+LCNET
+fi
+case "$(_cfg net_rps)" in
+  little|all)
+    if [ ! -e /proc/sys/net/core/rps_sock_flow_entries ]; then _lc net nosup net_rps
+    elif [ "$(cat /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null)" -ge 32768 ] 2>/dev/null; then _lc net ok
+    else _lc net bad "$(_s "$T_LC_OFF" net_rps)"; fi ;;
+esac
+for _lck in net_lte_light net_screen_off_lte; do
+  [ "$(_cfg "$_lck")" = 1 ] || continue
+  if [ -f /data/adb/asb/lte_screenoff.unsupported ]; then _lc net nosup "$_lck"
+  elif [ "$_lck" = net_screen_off_lte ]; then _lc net ok
+  elif [ -f /data/adb/asb/lte_light.pid ] && kill -0 "$(cat /data/adb/asb/lte_light.pid 2>/dev/null)" 2>/dev/null; then _lc net ok
+  else _lc net bad "$(_s "$T_LC_OFF" "$_lck")"; fi
+done
+
+# camera: preview noise reduction property
+case "$(_cfg CAMERA_PREVIEW_TNR)" in
+  on|off)
+    _lcw=0; [ "$(_cfg CAMERA_PREVIEW_TNR)" = on ] && _lcw=1
+    if [ "$(getprop persist.camera.tnr.preview 2>/dev/null)" = "$_lcw" ] \
+       || [ "$(getprop persist.vendor.camera.tnr.preview 2>/dev/null)" = "$_lcw" ]; then _lc camera ok
+    else _lc camera bad "$(_s "$T_LC_DRIFT" persist.camera.tnr.preview "$_lcw" "$(getprop persist.camera.tnr.preview 2>/dev/null)")"; fi ;;
+esac
+
+# audio: the lines in the AUDIO section already measured these; count them here
+if [ "$(_cfg audio_remove_volume_limit)" = 1 ]; then
+  case "$_a_safe_state" in
+    SAFE_MEDIA_VOLUME_ACTIVE) _lc audio bad "$(_s "$T_LC_OFF" audio_remove_volume_limit)" ;;
+    SAFE_MEDIA_VOLUME_DISABLED|SAFE_MEDIA_VOLUME_INACTIVE) _lc audio ok ;;
+    *) if [ "$_a_safe_prop" = true ]; then _lc audio ok; else _lc audio wait; fi ;;
+  esac
+fi
+case "$_a_rs" in
+  high|max)
+    _lcv="$(getprop ro.audio.resampler.psd.stopband 2>/dev/null)"; _lcw=1
+    [ "$_lcv" = "$_a_rs_sb" ] && _lcw=0
+    _lc_boot_chk audio "$_lcw" "$(_s "$T_LC_DRIFT" ro.audio.resampler.psd.stopband "$_a_rs_sb" "${_lcv:-?}")" ;;
+esac
+case "$_a_vs" in
+  stock) : ;;
+  *) if [ "$_a_vs_live" = "$_a_vs" ]; then _lc audio ok
+     elif [ -n "$_a_vs_live" ] && [ "$(getprop ro.config.media_vol_steps 2>/dev/null)" = "$_a_vs" ]; then _lc audio nosup media_vol_steps
+     else _lc_boot_chk audio 1 "$(_s "$T_LC_DRIFT" media_vol_steps "$_a_vs" "${_a_vs_live:-?}")"; fi ;;
+esac
+case "$(_cfg bt_absvol_mode)" in
+  on|disabled)
+    if [ "$(getprop persist.bluetooth.disableabsvol 2>/dev/null)" = true ]; then _lc audio ok
+    else _lc audio bad "$(_s "$T_LC_DRIFT" persist.bluetooth.disableabsvol true "$(getprop persist.bluetooth.disableabsvol 2>/dev/null)")"; fi ;;
+esac
+case "$(_cfg bt_a2dp_offload)" in
+  on|off)
+    _lcw=true; [ "$(_cfg bt_a2dp_offload)" = on ] && _lcw=false
+    if [ "$(getprop persist.bluetooth.a2dp_offload.disabled 2>/dev/null)" = "$_lcw" ]; then _lc audio ok
+    else _lc audio bad "$(_s "$T_LC_DRIFT" persist.bluetooth.a2dp_offload.disabled "$_lcw" "$(getprop persist.bluetooth.a2dp_offload.disabled 2>/dev/null)")"; fi ;;
+esac
+
+# battery: night charge hold and the GMS component freeze
+if [ "$(_cfg night_charge_enable)" = 1 ]; then
+  case "$(sed -n 's/^state=//p' /data/adb/asb/night_charge.status 2>/dev/null | head -1)" in
+    write_failed|restore_failed) _lc battery bad "$(_s "$T_LC_REFUSED" night_charge "$(sed -n 's/^state=//p' /data/adb/asb/night_charge.status 2>/dev/null | head -1)")" ;;
+    not_exposed) _lc battery nosup night_charge ;;
+    '') _lc battery wait ;;
+    *) _lc battery ok ;;
+  esac
+fi
+case "$(_cfg gms_freeze)" in
+  safe|more|max)
+    if [ -s /data/adb/asb/gms_components_frozen ]; then _lc battery ok
+    else _lc battery bad "$(_s "$T_LC_OFF" gms_freeze)"; fi ;;
+esac
+
+# ui: log silence, MM feed bind, Athena
+if [ "$(_cfg log_level)" = 0 ]; then
+  if [ "$(getprop persist.log.tag 2>/dev/null)" = S ]; then _lc ui ok
+  else _lc ui bad "$(_s "$T_LC_DRIFT" persist.log.tag S "$(getprop persist.log.tag 2>/dev/null)")"; fi
+fi
+if [ "$(_cfg mmfeed_off)" = 1 ]; then
+  if [ -f /data/adb/asb/mmfeed_bind.active ]; then _lc ui ok; else _lc ui bad "$(_s "$T_LC_OFF" mmfeed_off)"; fi
+fi
+if [ "$(_cfg athena_service)" = off ]; then
+  if [ -f /data/adb/asb/athena_prev ]; then _lc ui ok; else _lc ui bad "$(_s "$T_LC_OFF" athena_service)"; fi
+fi
+
+# zygisk: the shared link verdict
+if [ "$(_cfg zygisk_enabled)" = 1 ]; then
+  case "$_zy_state" in
+    connected|confirmed|quiet) _lc zygisk ok ;;
+    rejected|degraded|stale|safe) _lc zygisk bad "$(_s "$T_LC_REFUSED" zygisk "$_zy_state")" ;;
+    *) _lc zygisk wait ;;
+  esac
+fi
+
+# settings / sysfs writes: the latest ledger result per key (as asbdiag's REFUSED verdict)
+while IFS='|' read -r _lcc _lck _lcv; do
+  case "$_lcv" in
+    applied|already_set) _lc "$_lcc" ok ;;
+    not_writable|readback_mismatch) _lc "$_lcc" bad "$(_s "$T_LC_REFUSED" "$_lck" "$_lcv")" ;;
+    unsupported) _lc "$_lcc" nosup "$_lck" ;;
+  esac
+done <<LCLED
+$(awk -F'|' '
+  $2 == "reconcile" || $2 == "trial" { next }
+  $2 == "settings" && ($3 == "network_recommendations_enabled" ||
+      $3 == "cloud_dns_happy_eyeballs_priority_enabled" || $3 == "assisted_gps_enabled" ||
+      $3 ~ /^gps_xtra_server(_[12])?$/ || $3 ~ /^ntp_server(_[234])?$/) { next }
+  $2 != "settings" && $2 != "sysfs" { next }
+  { k = $2 "/" $3; if (!(k in o)) { o[k] = ++n; ks[n] = k }; last[k] = $7 }
+  END {
+    split("window_animation_scale transition_animation_scale animator_duration_scale long_press_timeout display_memory_information_recent_task oost_recent_task_radius_dp smooth_corner_enabled oost_navigation_handle_auto_hide", a, " "); for (i in a) cat[a[i]] = "iface"
+    split("notification_stepless_vibration_intensity touch_stepless_vibration_intensity haptic_feedback_intensity pointer_speed gesture_mistouch_prevention_enable display_memc_game_enable display_dc_settings_switch", a, " "); for (i in a) cat[a[i]] = "feel"
+    split("wifi_scan_interval_ms network_avoid_bad_wifi", a, " "); for (i in a) cat[a[i]] = "net"
+    cat["wifi_scan_throttle_enabled"] = "audio"
+    for (i = 1; i <= n; i++) {
+      k = ks[i]; split(k, p, "/")
+      c = (p[1] == "sysfs") ? "kernel" : ((p[2] in cat) ? cat[p[2]] : "ui")
+      print c "|" p[2] "|" last[k]
+    }
+  }' /data/adb/asb/apply_ledger 2>/dev/null)
+LCLED
+
+# kernel: compare each enabled control with what apply would write (read-only verify mode)
+if [ "$PROFILE" != stock ] && [ -f "$MODDIR/runtime/asb_kernel_controls.sh" ]; then
+  while IFS='|' read -r _lck _lcs _lcm _lcl _lcb; do
+    [ -n "$_lck" ] && [ "$_lcm" != stock ] || continue
+    case "$_lcs" in
+      holds|covered_by_timer_migration) _lc kernel ok ;;
+      drift) _lc kernel bad "$(_s "$T_LC_DRIFT" "$_lck" "$_lcb" "$_lcl")" ;;
+      not_exposed) _lc kernel nosup "$_lck" ;;
+      not_readable|not_writable) _lc kernel bad "$(_s "$T_LC_REFUSED" "$_lck" "$_lcs")" ;;
+    esac
+  done <<LCKER
+$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_kernel_controls.sh" verify 2>/dev/null)
+LCKER
+fi
+
+# ── The matrix ─────────────────────────────────────────────────────────────────────
+_lc_tok=0; _lc_tchk=0; _lc_rows=""; _lc_idle=""
+for _lcc in iface feel net camera audio battery kernel zygisk ui; do
+  eval "_lcn=\$_lc_n_$_lcc _lco=\$_lc_ok_$_lcc _lcs=\$_lc_ns_$_lcc _lcw=\$_lc_w_$_lcc _lcg=\$T_LC_G_$(printf '%s' "$_lcc" | tr 'a-z' 'A-Z')"
+  if [ "$_lcn" -eq 0 ]; then _lc_idle="${_lc_idle}${_lc_idle:+, }$_lcg"; continue; fi
+  _lcx=$((_lcn - _lcs - _lcw)); _lc_tok=$((_lc_tok + _lco)); _lc_tchk=$((_lc_tchk + _lcx))
+  if [ "$_lco" -lt "$_lcx" ]; then _lci="⚠️"; elif [ "$_lcw" -gt 0 ]; then _lci="⏳"; elif [ "$_lcx" -gt 0 ]; then _lci="✅"; else _lci="⚪"; fi
+  _lcl="$_lcg  $_lco/$_lcx"
+  [ "$_lcw" -gt 0 ] && _lcl="$(_join "$_lcl" "$(_s "$T_LC_WAIT_N" "$_lcw")")"
+  [ "$_lcs" -gt 0 ] && _lcl="$(_join "$_lcl" "$(_s "$T_LC_NOSUP_N" "$_lcs")")"
+  _lc_rows="${_lc_rows}       $_lci  $_lcl
+"
+done
+if [ -n "$_lc_rows" ]; then
+  echo ""
+  _f "  🔎  $T_LC_HEAD" "$_lc_tok" "$_lc_tchk"
+  printf '%s' "$_lc_rows"
+  [ -z "$_lc_nosup" ] || _f "       ⚪  $T_LC_NOSUP" "$_lc_nosup"
+  [ -z "$_lc_idle" ] || _f "       ·  $T_LC_IDLE" "$_lc_idle"
 fi
 
 echo ""

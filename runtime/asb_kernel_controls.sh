@@ -59,7 +59,7 @@ asb_kc_dbg_down() {
 
 asb_kc_run() {
   _akrn_a="$1"; shift
-  asb_kc_dbg_up "$1"
+  [ "$_akrn_a" = verify ] || asb_kc_dbg_up "$1"
   "asb_kc_$_akrn_a" "$@"
   _akrn_rc=$?
   asb_kc_dbg_down
@@ -210,6 +210,8 @@ asb_kc_emit() {
   printf '%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$_akp_l" "$_akp_b"
 }
 
+asb_kc_verify_emit() { asb_kc_emit "$@"; }
+
 asb_kc_rt_ready() {
   if [ -n "${ASB_KC_RT_READY:-}" ]; then
     [ "$ASB_KC_RT_READY" = 1 ]
@@ -262,6 +264,10 @@ asb_kc_capture() {
 }
 
 asb_kc_restore() {
+  if [ -n "${ASB_KC_VERIFY:-}" ]; then
+    asb_kc_verify_emit "$1" stock "$(asb_kc_mode "$1" 2>/dev/null)" "" none
+    return 0
+  fi
   _akr_key="$1" _akr_mode="${2:-stock}"
   _akr_node="$(asb_kc_node "$_akr_key")" || return 1
   if [ "$_akr_key" = kernel_hrtimer_migration ] && [ ! -e "$_akr_node" ]; then
@@ -430,6 +436,10 @@ asb_kc_apply() {
         _aka_dynamic="$(asb_kc_smart_value "$_aka_key" "$_aka_scenario" 2>/dev/null)" ;;
     esac
   fi
+  if [ -n "${ASB_KC_VERIFY:-}" ] && { [ -n "$_aka_dynamic" ] || [ "$_aka_key:$_aka_mode:$_aka_profile" = kernel_bore:auto:performance ]; }; then
+    asb_kc_verify_emit "$_aka_key" dynamic "$_aka_mode" "" none
+    return 0
+  fi
   if [ -n "$_aka_dynamic" ]; then
     :
   else
@@ -449,6 +459,10 @@ asb_kc_apply() {
   _aka_prev="$(asb_kc_prev "$_aka_key")"
   _aka_saved=none
   [ -f "$_aka_prev" ] && asb_kc_kid_ok "$_aka_prev" && _aka_saved="$(asb_kc_clean "$(head -n 1 "$_aka_prev" 2>/dev/null)")"
+  if [ -n "${ASB_KC_VERIFY:-}" ] && [ "$_aka_key" = kernel_sched_nr_migrate ] && [ ! -e "$_aka_node" ]; then
+    asb_kc_verify_emit "$_aka_key" unverified "$_aka_mode" "" none
+    return 0
+  fi
   [ -e "$_aka_node" ] || { asb_kc_emit "$_aka_key" not_exposed "$_aka_mode" "" "$_aka_saved"; return 1; }
   [ -r "$_aka_node" ] || { asb_kc_emit "$_aka_key" not_readable "$_aka_mode" "" "$_aka_saved"; return 1; }
   [ -w "$_aka_node" ] || { asb_kc_emit "$_aka_key" not_writable "$_aka_mode" "" "$_aka_saved"; return 1; }
@@ -485,6 +499,15 @@ asb_kc_apply() {
   fi
   if [ "$_aka_key" = kernel_lpm_prediction ] && asb_kc_lpm_inverted; then
     _aka_want="$(asb_kc_flip "$_aka_want")"
+  fi
+  if [ -n "${ASB_KC_VERIFY:-}" ]; then
+    _aka_live="$(asb_kc_clean "$(cat "$_aka_node" 2>/dev/null)")"
+    if asb_kc_accepts "$_aka_key" "$_aka_want" "$_aka_live"; then
+      asb_kc_verify_emit "$_aka_key" holds "$_aka_mode" "$_aka_live" "$_aka_want"
+    else
+      asb_kc_verify_emit "$_aka_key" drift "$_aka_mode" "$_aka_live" "$_aka_want"
+    fi
+    return 0
   fi
   if [ "$_aka_key" = kernel_rt_boost ] && [ "$_aka_saved" = none ] && ! asb_kc_rt_ready; then
     asb_kc_emit "$_aka_key" deferred "$_aka_mode" "$(asb_kc_clean "$(cat "$_aka_node" 2>/dev/null)")" none
@@ -544,6 +567,14 @@ asb_kc_each() {
   return "$_ake_rc"
 }
 
+asb_kc_verify() {
+  ASB_KC_VERIFY=1
+  asb_kc_apply "$@"
+  _akv_rc=$?
+  ASB_KC_VERIFY=""
+  return "$_akv_rc"
+}
+
 asb_kc_follow() {
   _akf_profile="$1" _akf_rc=0
   case "$_akf_profile" in ''|stock) return 0 ;; esac
@@ -586,6 +617,9 @@ case "${0##*/}" in
           asb_kc_each status
           [ ! -f "$_akc_io" ] || MODDIR="$ASB_KC_MODDIR" ASB_CONF="$ASB_KC_CONF" sh "$_akc_io" status
         else asb_kc_run status "$_akc_one"; fi ;;
+      verify)
+        if [ -z "$_akc_one" ]; then asb_kc_each verify
+        else asb_kc_run verify "$_akc_one"; fi ;;
       smart)
         [ "$#" -eq 4 ] || { printf 'usage: asb_kernel_controls.sh smart HINT THERM SCREEN\n' >&2; exit 2; }
         asb_kc_smart "$2" "$3" "$4" ;;
@@ -594,7 +628,7 @@ case "${0##*/}" in
         if [ -f "$_akc_io" ]; then
           MODDIR="$ASB_KC_MODDIR" ASB_CONF="$ASB_KC_CONF" ASB_PROFILE="$_akc_one" sh "$_akc_io" apply
         fi ;;
-      *) printf 'usage: asb_kernel_controls.sh apply|restore|status [registered_key] | follow <profile> | smart HINT THERM SCREEN\n' >&2; exit 2 ;;
+      *) printf 'usage: asb_kernel_controls.sh apply|restore|status|verify [registered_key] | follow <profile> | smart HINT THERM SCREEN\n' >&2; exit 2 ;;
     esac
     ;;
 esac
