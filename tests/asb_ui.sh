@@ -486,7 +486,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 D="$ROOT/tools/asb_diag.sh"
 fail() { echo "FAIL asbdiag evolution: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/mod/runtime" "$T/d"; cp "$ROOT/runtime/asb_evolution.sh" "$ROOT/runtime/asb_evolution.policy" "$T/mod/runtime/"
+mkdir -p "$T/mod/runtime" "$T/d"; cp "$ROOT/runtime/asb_evolution.sh" "$ROOT/runtime/asb_evolution.policy" "$ROOT/runtime/asb_measure.gen" "$T/mod/runtime/"
 printf '{\n  "source_commit": "%s",\n  "payload_sha256": "%s"\n}\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   1111111111111111111111111111111111111111111111111111111111111111 > "$T/mod/release-manifest.json"
 echo 'meter|gauge_x100=97|windows=40|confidence=high|basis=gauge_corrected' > "$T/energy"
@@ -506,7 +506,7 @@ printf '%s\n' "$out" | grep -E '^    membus_on +held +incomplete_identity' >/dev
 rm -f "$T/mod/runtime/asb_evolution.sh"; [ -z "$(run)" ] || fail "a missing engine printed a section"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
 # The Executor's section: information only, from its own export, no verdict of its own.
-cp "$ROOT/runtime/asb_evolution.sh" "$ROOT/runtime/asb_evolution_exec.sh" "$ROOT/runtime/asb_evolution_exec.policy" "$ROOT/runtime/asb_passport.sh" "$T/mod/runtime/"
+cp "$ROOT/runtime/asb_evolution.sh" "$ROOT/runtime/asb_measure.gen" "$ROOT/runtime/asb_evolution_exec.sh" "$ROOT/runtime/asb_evolution_exec.policy" "$ROOT/runtime/asb_passport.sh" "$T/mod/runtime/"
 awk '/^# Evolution Executor \(V66 test30/ { f = 1 } f { print } f && /^fi$/ { exit }' "$D" > "$T/bx.sh"
 grep -q 'asb_evolution_exec.sh" export' "$T/bx.sh" || fail "executor block not found"
 grep -E '^[[:space:]]*V ' "$T/bx.sh" && fail "the executor block adds a verdict to the report"
@@ -19893,6 +19893,60 @@ for p in sorted((r/'webroot/i18n').glob('*.json')):
     assert '%1' in d['inf_fix_profile'], (p.name, 'inf_fix_profile')
 PY2
 echo 'PASS webui infirmary fix registry: every by-hand tip has a fix, messengers/system apps never restricted, validated package names, two-tap + read-back + Undo, compact rows open on tap, 13 locales'
+)
+
+t_webui_audio_dac_class_runtime() (
+# Group suggestion (04.12): "Hi-Fi DAC (mixer)" was one switch; the user asked for two
+# variants, the class H amplifier and the class AB amplifier. The REAL page: Settings -> Audio
+# renders the card as one segmented choice off / amp H / amp AB (no switch), the chosen
+# variant is marked, a tap writes audio_dac_hifi=0|1|2, the option table names both classes,
+# and the row fits 320 px in RU and EN.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui audio dac class: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui audio dac class: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/dac.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  for (const [lang, labels] of [['ru', ['выкл', 'усилитель H', 'усилитель AB']], ['en', ['off', 'amp H', 'amp AB']]]) {
+    const s = await rp.open(WEB, { lang, width: 320 }); const p = s.p;
+    await p.evaluate(async () => { openConfigPage(); await new Promise(r => setTimeout(r, 400)); cfgShowGroup('audio'); await new Promise(r => setTimeout(r, 300)); });
+    await p.evaluate(() => { _cfgVals.audio_dac_hifi = '2'; cfgRender(); });
+    await p.waitForFunction(() => { const b = document.querySelectorAll('.cfg-row[data-key=audio_dac_hifi] .cfg-seg button'); return b.length === 3 && b[2].classList.contains('on'); }, null, { timeout: 4000 }).catch(() => {});
+    const r = await p.evaluate(() => {
+      const row = document.querySelector('.cfg-row[data-key=audio_dac_hifi]'); if (!row) return null;
+      const seg = row.querySelector('.cfg-seg');
+      return { seg: !!seg, sw: !!row.querySelector('input[type=checkbox], .switch, .cfg-switch, .tgl'),
+        btn: seg ? [...seg.querySelectorAll('button')].map(b => b.textContent) : [], on: seg ? [...seg.querySelectorAll('button')].findIndex(b => b.classList.contains('on')) : -1,
+        over: row.scrollWidth - row.clientWidth, segOver: seg ? seg.scrollWidth - seg.clientWidth : 0 };
+    });
+    chk(r, lang + ': no audio_dac_hifi row');
+    if (r) {
+      chk(r.seg && !r.sw, lang + ': the card is not one segmented choice: ' + JSON.stringify(r));
+      chk(JSON.stringify(r.btn) === JSON.stringify(labels), lang + ': options ' + JSON.stringify(r.btn));
+      chk(r.on === 2, lang + ': audio_dac_hifi=2 does not mark amp AB: ' + r.on);
+      chk(r.over <= 1 && r.segOver <= 1, lang + ': the row overflows at 320 px: ' + r.over + '/' + r.segOver);
+    }
+    const tbl = await p.evaluate(() => { const row = document.querySelector('.cfg-row[data-key=audio_dac_hifi]'); row.classList.add('desc-open'); return row.textContent; });
+    chk(/CLS_H_HIFI/.test(tbl) && /CLS_AB_HIFI/.test(tbl), lang + ': the option table does not name both classes');
+    for (const [i, v] of [[1, '1'], [0, '0']]) {
+      const n0 = await p.evaluate(() => __cmds.length);
+      await p.evaluate(i => document.querySelectorAll('.cfg-row[data-key=audio_dac_hifi] .cfg-seg button')[i].click(), i); await p.waitForTimeout(150);
+      const c = await p.evaluate(n => __cmds.slice(n).join('\n'), n0);
+      chk(c.indexOf("asb_config_safe.sh' set 'audio_dac_hifi' '" + v + "'") >= 0, lang + ': option ' + i + ' did not write audio_dac_hifi=' + v + ': ' + c.slice(0, 300));
+    }
+    chk(s.errs.length === 0, lang + ': page errors ' + s.errs.join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/dac.js" "$T/rp.js" "$WEB" || fail "see above"
+echo "PASS webui audio dac class: Hi-Fi DAC is one choice off / amp H / amp AB in RU and EN, the chosen variant is marked, taps write audio_dac_hifi=1 and 0, the option table names CLS_H_HIFI and CLS_AB_HIFI, no overflow at 320 px"
 )
 
 t_webui_hidden_attribute_contract() (

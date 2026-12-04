@@ -123,8 +123,13 @@
       "name": "Athena arka plan öldürücüsü"
     },
     "audio_dac_hifi": {
-      "desc": "Yazılım değil, codec yapılandırması: kulaklık kompanderleri kapalı, HPH Mode → CLS_H_HIFI. Harici EQ ile çakışmaz, ona daha temiz bir DAC verir. Yeniden başlatma gerekir.",
-      "name": "Hi-Fi DAC (mikser)"
+      "desc": "Yazılım değil, codec yapılandırması: kulaklık kompanderleri kapalı ve kulaklık amfisi için Hi-Fi modu. Harici EQ ile çakışmaz, ona daha temiz bir DAC verir. Yeniden başlatma gerekir.",
+      "name": "Hi-Fi DAC (mikser)",
+      "descOpt": {
+        "0": "Mikser dosyalarına dokunulmaz.",
+        "1": "Sınıf H (CLS_H_HIFI): çıkış katının beslemesi sinyali izler — daha az ısı ve pil.",
+        "2": "Sınıf AB (CLS_AB_HIFI): çıkış katı için sabit besleme, seviye geçişi yok — daha fazla pil ve ısı. Codec bu modu bilmiyorsa sürücü kendi modunu korur; asbdiag yazılanı gösterir."
+      }
     },
     "audio_profile": {
       "desc": "Sesi kimin işlediği. «EQ dostu» sinyali harici bir EQ/ViPER'a dokunmadan verir. «Hi-Fi» hiç EQ kullanmadığınızda UHQA'yı açar. «Varsayılan» yalnızca temel ayarları bırakır. Yeniden başlatmadan uygulanır.",
@@ -3609,6 +3614,11 @@
       "off": "kapalı",
       "on": "açık",
       "stock": "dokunma"
+    },
+    "audio_dac_hifi": {
+      "0": "kapalı",
+      "1": "amfi H",
+      "2": "amfi AB"
     }
   },
   "page_save": "Kaydet",
@@ -5347,5 +5357,7 @@
   "evox_h_tech": "Kanıtlar, geçmiş ve diğer işlemler",
   "evo_r_not_significant": "gürültünün ötesinde değil",
   "evo_r_user_allow": "sizin tarafınızdan onaylandı",
-  "evo_r_user_deny": "sizin tarafınızdan reddedildi"
+  "evo_r_user_deny": "sizin tarafınızdan reddedildi",
+  "dev_zygisk_observer_policy_loaded_generation": "İlke nesli (companion'ın yüklediği)",
+  "dev_zygisk_observer_policy_written_after_report": "İlke, companion raporundan sonra yeniden yazıldı"
 }

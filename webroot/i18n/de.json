@@ -123,8 +123,13 @@
       "name": "Athena-Hintergrund-Killer"
     },
     "audio_dac_hifi": {
-      "desc": "Codec-Konfiguration, keine Software: Kopfhörer-Kompander aus, HPH Mode → CLS_H_HIFI. Steht einem externen EQ nicht im Weg, sondern gibt ihm einen saubereren DAC. Neustart nötig.",
-      "name": "Hi-Fi-DAC (Mixer)"
+      "desc": "Codec-Konfiguration, keine Software: Kopfhörer-Kompander aus und ein Hi-Fi-Modus für den Kopfhörerverstärker. Steht einem externen EQ nicht im Weg, sondern gibt ihm einen saubereren DAC. Neustart nötig.",
+      "name": "Hi-Fi-DAC (Mixer)",
+      "descOpt": {
+        "0": "Die Mixer-Dateien bleiben unverändert.",
+        "1": "Klasse H (CLS_H_HIFI): Die Versorgung der Endstufe folgt dem Signal — weniger Wärme und Akkuverbrauch.",
+        "2": "Klasse AB (CLS_AB_HIFI): konstante Versorgung der Endstufe ohne Umschalten — mehr Akkuverbrauch und Wärme. Kennt der Codec den Modus nicht, behält der Treiber seinen eigenen; asbdiag zeigt, was geschrieben wurde."
+      }
     },
     "audio_profile": {
       "desc": "Wer den Klang verarbeitet. «EQ-freundlich» reicht das Signal unangetastet an einen externen EQ/ViPER weiter. «Hi-Fi» schaltet UHQA ein, wenn kein EQ läuft. «Standard» behält nur die Basisanpassungen. Wirkt ohne Neustart.",
@@ -3609,6 +3614,11 @@
       "off": "aus",
       "on": "an",
       "stock": "nicht ändern"
+    },
+    "audio_dac_hifi": {
+      "0": "aus",
+      "1": "Verstärker H",
+      "2": "Verstärker AB"
     }
   },
   "page_save": "Speichern",
@@ -5347,5 +5357,7 @@
   "evox_h_tech": "Belege, Verlauf und weitere Aktionen",
   "evo_r_not_significant": "nicht über dem Rauschen",
   "evo_r_user_allow": "von Ihnen erlaubt",
-  "evo_r_user_deny": "von Ihnen abgelehnt"
+  "evo_r_user_deny": "von Ihnen abgelehnt",
+  "dev_zygisk_observer_policy_loaded_generation": "Richtliniengeneration (vom Companion geladen)",
+  "dev_zygisk_observer_policy_written_after_report": "Richtlinie nach dem Companion-Bericht neu geschrieben"
 }

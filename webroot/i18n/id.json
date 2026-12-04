@@ -123,8 +123,13 @@
       "name": "Pembunuh latar Athena"
     },
     "audio_dac_hifi": {
-      "desc": "Konfigurasi codec, bukan perangkat lunak: compander headphone mati, HPH Mode → CLS_H_HIFI. Tidak berbenturan dengan EQ eksternal — justru memberinya DAC yang lebih bersih. Perlu mulai ulang.",
-      "name": "DAC Hi-Fi (mixer)"
+      "desc": "Konfigurasi codec, bukan perangkat lunak: compander headphone mati dan mode Hi-Fi untuk penguat headphone. Tidak berbenturan dengan EQ eksternal — justru memberinya DAC yang lebih bersih. Perlu reboot.",
+      "name": "DAC Hi-Fi (mixer)",
+      "descOpt": {
+        "0": "File mixer tidak diubah.",
+        "1": "Kelas H (CLS_H_HIFI): catu daya tahap keluaran mengikuti sinyal — lebih sedikit panas dan baterai.",
+        "2": "Kelas AB (CLS_AB_HIFI): catu daya tetap untuk tahap keluaran, tanpa perpindahan level — lebih boros baterai dan lebih panas. Jika codec tidak mengenal mode ini, driver memakai miliknya; asbdiag menunjukkan apa yang ditulis."
+      }
     },
     "audio_profile": {
       "desc": "Siapa yang memproses suara. «Ramah EQ» meneruskan sinyal utuh ke EQ/ViPER eksternal. «Hi-Fi» menyalakan UHQA untuk saat Anda tidak memakai EQ. «Bawaan» hanya menyisakan penyetelan dasar. Berlaku tanpa mulai ulang.",
@@ -3609,6 +3614,11 @@
       "off": "mati",
       "on": "aktif",
       "stock": "biarkan"
+    },
+    "audio_dac_hifi": {
+      "0": "mati",
+      "1": "penguat H",
+      "2": "penguat AB"
     }
   },
   "page_save": "Simpan",
@@ -5347,5 +5357,7 @@
   "evox_h_tech": "Bukti, riwayat, dan tindakan lain",
   "evo_r_not_significant": "tidak melampaui derau",
   "evo_r_user_allow": "diizinkan oleh Anda",
-  "evo_r_user_deny": "ditolak oleh Anda"
+  "evo_r_user_deny": "ditolak oleh Anda",
+  "dev_zygisk_observer_policy_loaded_generation": "Generasi kebijakan (dimuat companion)",
+  "dev_zygisk_observer_policy_written_after_report": "Kebijakan ditulis ulang setelah laporan companion"
 }
