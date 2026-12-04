@@ -12953,6 +12953,53 @@ asb_write_device_pack_manifest OnePlus12 write
 echo "PASS: device pack manifest after overlays"
 )
 
+t_awake_last_persist_runtime() (
+# Runtime (test51): the last finished screen-off stretch survives a governor restart.
+# It lived in memory only, so every report taken the evening a new build went in read
+# "not measured yet" after a night of sleep. The real load/save/track code runs on the host
+# with mock clocks: a 20-minute stretch at 25 % awake is written once at screen-on, a fresh
+# process reads it back, and a damaged or future file is ignored.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+command -v cc >/dev/null 2>&1 || { echo "SKIP awake last persist: no cc"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL awake last persist: $*" >&2; exit 1; }
+awk '/^#define ASB_AWAKE_LAST_FILE/ { f = 1 } f { print } f && /^}/ && last ~ /g_awake_pct > 100/ { exit } { last = last2; last2 = $0 }' \
+  "$ROOT/src/asb_governor.c" | sed "s#\"/data/adb/asb/awake_last\"#\"$T/awake_last\"#" > "$T/body.c"
+grep -q 'static void asb_awake_track' "$T/body.c" && grep -q 'asb_awake_last_save();' "$T/body.c" || fail "extraction"
+cat > "$T/t.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+static long g_mono, g_boot;
+static long asb_clock_ms(clockid_t c) { return c == CLOCK_MONOTONIC ? g_mono : g_boot; }
+static long   g_awake_win_mono_ms = 0, g_awake_win_boot_ms = 0, g_awake_last_mono_ms = 0, g_awake_last_boot_ms = 0;
+static int    g_awake_pct = -1, g_awake_last_pct = -1;
+static long   g_awake_last_min = 0, g_awake_last_end = 0;
+#include "body.c"
+int main(int argc, char **argv) {
+    if (argv[1][0] == 'w') {             /* one process: screen off 20 min at 25 % awake, then on */
+        g_mono = 1000; g_boot = 1000; asb_awake_track(1);
+        for (int i = 1; i <= 20; i++) { g_boot += 60000; g_mono += 15000; asb_awake_track(0); }
+        asb_awake_track(1);
+    } else {                             /* a fresh process: the first tick loads the file */
+        g_mono = 5; g_boot = 5; asb_awake_track(1);
+    }
+    printf("%d %ld %d\n", g_awake_last_pct, g_awake_last_min, g_awake_last_end > 0);
+    return 0;
+}
+C
+cc -std=gnu11 -w -o "$T/t" "$T/t.c" -I"$T" || fail "compile"
+[ "$("$T/t" r)" = "-1 0 0" ] || fail "no file should read as not measured: $("$T/t" r)"
+[ "$("$T/t" w)" = "25 20 1" ] || fail "stretch not recorded: $("$T/t" w)"
+read -r p m e < "$T/awake_last" && [ "$p $m" = "25 20" ] || fail "file: $(cat "$T/awake_last")"
+[ "$("$T/t" r)" = "25 20 1" ] || fail "restart lost the stretch: $("$T/t" r)"
+echo "garbage" > "$T/awake_last"; [ "$("$T/t" r)" = "-1 0 0" ] || fail "a damaged file was used"
+echo "30 40 $(( $(date +%s) + 86400 ))" > "$T/awake_last"; [ "$("$T/t" r)" = "-1 0 0" ] || fail "a future stretch was used"
+echo "30 5 100" > "$T/awake_last"; [ "$("$T/t" r)" = "-1 0 0" ] || fail "a stretch under 10 min was used"
+echo "PASS awake last persist: the last screen-off stretch is written once at screen-on and read back by a restarted governor; damaged, future or short records are ignored"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

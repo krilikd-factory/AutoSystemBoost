@@ -1743,6 +1743,26 @@ if [ "$(cat "$MODDIR/current_profile" 2>/dev/null)" = "stock" ]; then
 else
   V "ASB governor process alive" "running" "$([ -n "$_gov_pid" ] && echo running || echo stopped)" eq
 fi
+# What ASB itself costs in memory (stack plan 4.1): every resident ASB process and its PSS,
+# read once from smaps_rollup here; nothing samples it in the background. asbdiag and the
+# helpers it starts are not counted.
+_asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" 'NR > 1 && $1 != me && $2 != me && $3 !~ /(^|\/)(awk|ps)$/ &&
+    /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh/ && !/asb_diag|asbdiag/ {
+  n = "";
+  for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/) { n = $i; break }
+  if (n == "") n = ($3 ~ /\/asb$/) ? "governor" : $3;
+  sub(/.*\//, "", n); print $1, n }')"
+if [ -n "$_asb_mem" ]; then
+  _asb_mem="$(printf '%s\n' "$_asb_mem" | while read -r _mp _mn; do
+    _mk="$(awk '/^Pss:/ { print $2; exit }' "/proc/$_mp/smaps_rollup" 2>/dev/null)"
+    printf '%s %s\n' "$_mn" "${_mk:-0}"
+  done | awk '{ k[$1] += $2; c[$1]++; t += $2; n++ }
+    END { printf "%d processes, PSS %.1f MB:", n, t / 1024
+          for (x in k) printf " %s %.1f MB%s;", x, k[x] / 1024, (c[x] > 1 ? " (" c[x] ")" : "") }')"
+  NOTE "ASB resident memory: ${_asb_mem%;}"
+else
+  NOTE "ASB resident memory: no resident ASB process found"
+fi
 P "  current profile : $(cat "$MODDIR/current_profile" 2>/dev/null || gp persist.asb.profile)"
 _prof_switching=0
 pgrep -f 'apply_profile.sh --worker' >/dev/null 2>&1 && _prof_switching=1
@@ -3718,7 +3738,8 @@ case "${_awk_pct:--1}/${_awl_pct:--1}" in
     _awk_pct="$_awl_pct"
     _awk_win="$(grep -m1 '^awake_last_min=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
     _awl_end="$(grep -m1 '^awake_last_end=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
-    _awl_when="$(date -d "@${_awl_end:-0}" '+%H:%M' 2>/dev/null || toybox date -d "@${_awl_end:-0}" '+%H:%M' 2>/dev/null)"
+    # Kept across restarts (test51), so it can be from an earlier day: the date goes with it.
+    _awl_when="$(date -d "@${_awl_end:-0}" '+%d.%m %H:%M' 2>/dev/null || toybox date -d "@${_awl_end:-0}" '+%d.%m %H:%M' 2>/dev/null)"
     NOTE "last finished screen-off stretch${_awl_when:+ (ended $_awl_when)}: the screen is on now" ;;
 esac
 case "${_awk_pct:--1}" in
