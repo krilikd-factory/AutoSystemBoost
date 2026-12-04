@@ -109,7 +109,7 @@ _asb_krz_runtime() {
 #   boot_guard.status state=armed|safe|rival (rival: KriZygisk sat this boot out because another
 #   Zygisk implementation or Magisk's own Zygisk is enabled; rival= names them),
 #   /data/adb/krizygisk/leftovers: files a removed implementation left, as its installer listed
-#   them and the user kept them. Only names that still exist are counted; paths stay out.
+#   them and the user kept them. Only names that still exist are counted, with their folder name.
 _asb_krz_guard() {
   _kg_dir="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}"
   sed -n 's/^name=//p' "$_kg_dir/module.prop" 2>/dev/null | head -n 1 | grep -q '^KriZygisk' || return 0
@@ -126,7 +126,10 @@ _asb_krz_guard() {
     _kg_n=0; _kg_names=''
     while IFS= read -r _kg_p; do
       [ -n "$_kg_p" ] && [ -e "$_kg_p" ] || continue
-      _kg_n=$((_kg_n + 1)); _kg_names="${_kg_names:+$_kg_names, }$(printf '%s' "${_kg_p##*/}" | tr -cd 'A-Za-z0-9._-' | cut -c1-32)"
+      # The folder it sits in tells two leftovers of one name apart (ksu/yukizygisk and
+      # lib/yukizygisk); /data/adb itself is the usual place and is left out.
+      _kg_b="${_kg_p%/*}"; _kg_b="${_kg_b##*/}"; [ "$_kg_b" = adb ] && _kg_b='' || _kg_b="$(printf '%s' "$_kg_b" | tr -cd 'A-Za-z0-9._-' | cut -c1-24)/"
+      _kg_n=$((_kg_n + 1)); _kg_names="${_kg_names:+$_kg_names, }$_kg_b$(printf '%s' "${_kg_p##*/}" | tr -cd 'A-Za-z0-9._-' | cut -c1-32)"
     done < "$_kg_l"
     if [ "$_kg_n" -gt 0 ]; then _emit zygisk_provider krizygisk_leftovers "$_kg_n ($(printf '%s' "$_kg_names" | cut -c1-120))"
     else _emit zygisk_provider krizygisk_leftovers 0; fi

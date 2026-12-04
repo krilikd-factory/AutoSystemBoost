@@ -5259,5 +5259,6 @@
   "zy_hero_apps": "apps choisies",
   "zy_hero_feats": "fonctions actives",
   "zy_controls_title": "Interrupteurs",
-  "zy_controls_on": "%1 sur %2 actifs"
+  "zy_controls_on": "%1 sur %2 actifs",
+  "lsp_c_back": "%a est revenu après la modification #%j : remis par le module ou par vous, ASB ne le retire donc plus automatiquement"
 }

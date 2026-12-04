@@ -13347,7 +13347,14 @@ rm -rf "$T/wk" "$T/ss"/failed_*; echo 900 > "$T/ss/success"; echo 12 > "$T/ss/fa
 printf '%s\n' 'SuspendControl.FailedSuspendDelay|176000|284' > "$T/wlt"
 o="$(run)"
 printf '%s\n' "$o" | grep -q 'SLEEP IS FAILING' && fail "a healthy night was called failing: $o"
-printf '%s\n' "$o" | grep -q 'sleep attempts: mostly succeed (12 failed of 912, FailedSuspendDelay 176 s / 284x)' || fail "healthy line: $o"
+printf '%s\n' "$o" | grep -q 'sleep attempts: mostly succeed (12 failed of 912 since boot; FailedSuspendDelay 176 s / 284x since the last unplug)' || fail "healthy line: $o"
+# 3b. Fresh boot (OP15 04.12): the kernel has tried nothing yet while Android's counter spans
+# the time since the unplug. Not "0 failed of 0" as a verdict.
+echo 0 > "$T/ss/success"; echo 0 > "$T/ss/fail"
+printf '%s\n' 'SuspendControl.FailedSuspendDelay|352000|537' > "$T/wlt"
+o="$(run)"
+printf '%s\n' "$o" | grep -q 'mostly succeed\|0 failed of 0\|SLEEP IS FAILING' && fail "fresh boot read as a verdict: $o"
+printf '%s\n' "$o" | grep -q "sleep attempts: none yet since this boot; Android's FailedSuspendDelay 352 s / 537x covers the time since the last unplug" || fail "fresh boot line: $o"
 # 4. Nothing failing and no back-off: silent.
 echo 0 > "$T/ss/fail"; : > "$T/wlt"
 [ -z "$(run)" ] || fail "spoke with nothing to say: $(run)"

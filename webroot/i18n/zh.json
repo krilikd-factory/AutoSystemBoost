@@ -5259,5 +5259,6 @@
   "zy_hero_apps": "已选应用",
   "zy_hero_feats": "已开启功能",
   "zy_controls_title": "开关",
-  "zy_controls_on": "已开启 %1/%2"
+  "zy_controls_on": "已开启 %1/%2",
+  "lsp_c_back": "%a 在更改 #%j 移除后又回来了：由模块或你恢复，因此 ASB 不再自动移除它"
 }

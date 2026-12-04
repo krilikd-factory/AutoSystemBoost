@@ -3078,7 +3078,7 @@ t_zygisk_krizygisk_provider_runtime() (
   printf 'watcher_mode=inotify<b>\nlast_result=$(reboot)\n' > "$K/watcher.status"
   i="$(dev)"; printf '%s\n' "$i" | grep 'krizygisk_' | grep -q '[<>$;`]' && fail "hostile value passed through: $i"
   has hostile "$i" 'zygisk_provider|krizygisk_monitor=imgsrcxonerror1id'
-  # KriZygisk's boot guard and installer leftovers (read-only; counted, paths stay out).
+  # KriZygisk's boot guard and installer leftovers (read-only; counted with their folder name).
   printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
   printf 'watcher_mode=inotify\nlast_result=applied\nlast_error=none\n' > "$K/watcher.status"
   printf 'schema=1\nstate=armed\nfailed_boots=0\nlimit=2\nrival=\n' > "$K/boot_guard.status"
@@ -3090,7 +3090,11 @@ t_zygisk_krizygisk_provider_runtime() (
   i="$(ASB_KRZ_DIAG="$KD" dev)"
   has guard-rival "$i" 'zygisk_provider|krizygisk_guard=rival'
   has guard-rival-names "$i" 'zygisk_provider|krizygisk_rival=rezygisk magiskb'
-  has guard-leftovers "$i" 'zygisk_provider|krizygisk_leftovers=1 (rezygisk)'
+  has guard-leftovers "$i" 'zygisk_provider|krizygisk_leftovers=1 (kzdiag/rezygisk)'
+  # Two leftovers of one name (OP15 04.12: "yukizygisk, yukizygisk") are told apart by folder.
+  mkdir -p "$KD/ksu/lib/yukizygisk" "$KD/ksu/yukizygisk"
+  printf '%s\n%s\n' "$KD/ksu/lib/yukizygisk" "$KD/ksu/yukizygisk" > "$KD/leftovers"
+  has guard-leftovers-folder "$(ASB_KRZ_DIAG="$KD" dev)" 'zygisk_provider|krizygisk_leftovers=2 (lib/yukizygisk, ksu/yukizygisk)'
   printf 'schema=1\nstate=$(id)\n' > "$K/boot_guard.status"
   has guard-hostile "$(dev)" 'zygisk_provider|krizygisk_guard=unknown'
   grep -q 'KriZygisk did not start this boot: another Zygisk is enabled' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag rival warning'
