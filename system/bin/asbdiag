@@ -3436,6 +3436,13 @@ if [ -r "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
       $1 == "debt" { printf "    evidence debt %s: %s of %s\n", $2, $3, $4 }
       $1 == "hist" { n++; last = sprintf("    last run: %s %s (%s, %s pair(s), restore %s)", $4, $5, $6, $7, $10) } END { if (n) print last }' \
       | while IFS= read -r _evl; do P "$_evl"; done
+    # Live progress of the running experiment (windows the Smart lab measured so far), so a night
+    # that measured windows but finished no run still shows what was counted and why not.
+    printf '%s\n' "$_evx" | awk -F= '$1 ~ /^x_prog_/ { v[substr($1, 8)] = $2 }
+      END { if (v["n"] == "") exit
+        printf "    progress: %s window(s) measured, %s kept, %s short, %s not counted%s, %s pair(s)\n", v["n"], v["kept"], v["short"], v["rejected"], (v["reasons"] != "" ? " (" v["reasons"] ")" : ""), v["pairs"]
+        if (v["last"] != "") printf "    last window: %s\n", v["last"] }' \
+      | while IFS= read -r _evl; do P "$_evl"; done
     NOTE "evolution executor: experiments run only after an explicit user action, one knob (screen-off memory bus) through its owner; field A/A, holdout and restore proof come from the phone, not from this report"
   else
     P "  Evolution executor   : unavailable"

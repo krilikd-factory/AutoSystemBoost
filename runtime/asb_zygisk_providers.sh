@@ -176,6 +176,14 @@ zp_registry() {
     # The standalone YukiZygisk module beside YukiSU's own staged payload: one provider.
     KIND=yukizygisk; FAMILY=yukizygisk_standalone; INSTALL=present; CONF=exact; VER="$_en_ver"; EVID="$_en_ev"
     COEX=standalone_with_builtin_payload; REASON=one_enabled_provider_with_builtin_payload; DECISION=allow_unpark
+  elif [ "$_en" = 1 ] && [ "$_yuki" = 1 ] && [ "$_binonly" = 0 ] && [ "$ROOT_STACK" = kernelsu_next ] \
+       && [ "$_en_kind" != ambiguous ]; then
+    # test49 (experimental): the root's own daemon names itself KernelSU Next and carries no
+    # YukiZygisk staging code, so nothing loads the payload left in ksu/lib after a switch from
+    # YukiSU (owner 04.12: KRILIKD + KernelSU Next + KriZygisk). The files are inert: one provider,
+    # parking allowed. A plain "kernelsu" read (daemon unreadable or unnamed) stays unproven.
+    KIND="$_en_kind"; FAMILY="$_en_fam"; INSTALL=present; CONF="$_en_conf"; VER="$_en_ver"; EVID="$_en_ev"
+    REASON=one_enabled_provider_stale_payload_inert; COEX=stale_payload_inert; DECISION=allow_unpark
   elif [ "$_en" = 1 ] && [ "$_yuki" = 1 ] && [ "$_binonly" = 0 ]; then
     # ONE identified module provider beside a staged payload whose coexistence is not proven
     # (another family, or YukiZygisk on a root that is not proven YukiSU). It is one provider,

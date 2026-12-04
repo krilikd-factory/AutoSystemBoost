@@ -2418,6 +2418,36 @@ html[data-asb-theme="light"] .lgr-chip { background: #f7f9fa; }
 :is(#devicePage, #reportPage, #zygiskPage) .lgr-sec { content-visibility: auto; contain-intrinsic-height: auto 320px; }
 .lgr-sec-t { font-size: 12px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;
   color: var(--accent); margin-bottom: 9px; }
+/* test49: the report's first screen - the day at a glance (tiles with a verdict colour), where
+ * the battery went, the panel's refresh mix and what to change. Built from the same digest. */
+.lgr-dash { display:grid; gap:10px; margin-bottom:10px; }
+.lgr-kpis { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.lgr-kpi { position:relative; overflow:hidden; border-radius:16px; padding:11px 12px 10px; border:1px solid var(--border);
+  background:linear-gradient(155deg, rgba(255,255,255,0.055), rgba(255,255,255,0.015)); min-width:0; }
+.lgr-kpi::before { content:''; position:absolute; inset-block:10px; inset-inline-start:0; width:3px; border-radius:0 3px 3px 0; background:var(--kpi,var(--text-tertiary)); }
+.lgr-kpi.is-good { --kpi:#3ddc97; } .lgr-kpi.is-mid { --kpi:#f5b45e; } .lgr-kpi.is-bad { --kpi:#ff6b6b; }
+.lgr-kpi-l { font-size:10px; font-weight:700; letter-spacing:.5px; text-transform:uppercase; color:var(--text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lgr-kpi-v { font:800 22px/1.15 var(--sans); color:var(--text); font-variant-numeric:tabular-nums; margin-top:3px; }
+.lgr-kpi-v small { font-size:12px; font-weight:700; color:var(--text-secondary); margin-inline-start:2px; }
+.lgr-kpi-s { font-size:11px; color:var(--text-secondary); margin-top:2px; line-height:1.35; }
+.lgr-kpi-meter { height:4px; border-radius:3px; background:rgba(255,255,255,0.07); margin-top:7px; overflow:hidden; }
+.lgr-kpi-meter i { display:block; height:100%; border-radius:3px; background:var(--kpi,var(--accent)); }
+.lgr-bar-h { display:flex; justify-content:space-between; gap:8px; font-size:11px; font-weight:700; letter-spacing:.4px; text-transform:uppercase; color:var(--text-tertiary); margin:2px 0 6px; }
+.lgr-bar { display:flex; height:12px; border-radius:7px; overflow:hidden; background:rgba(255,255,255,0.06); gap:2px; }
+.lgr-bar i { display:block; height:100%; min-width:3px; }
+.lgr-legend { display:grid; gap:4px; margin-top:8px; }
+.lgr-legend div { display:grid; grid-template-columns:10px minmax(0,1fr) auto; align-items:center; gap:8px; font-size:12px; color:var(--text-secondary); }
+.lgr-legend b { font-weight:700; color:var(--text); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.lgr-legend span:first-child { width:10px; height:10px; border-radius:3px; }
+.lgr-todo { display:grid; gap:6px; }
+.lgr-todo-i { display:grid; grid-template-columns:22px minmax(0,1fr); gap:8px; align-items:start; font-size:12.5px; line-height:1.45; color:var(--text-secondary); }
+.lgr-todo-i > span:first-child { width:22px; height:22px; border-radius:8px; display:grid; place-items:center; font:800 11px/1 var(--sans); color:#06140f; background:var(--accent); }
+.lgr-todo-i.is-hand > span:first-child { background:rgba(255,255,255,0.12); color:var(--text); }
+.lgr-todo-i b { color:var(--text); }
+.inf-advice-sub { font-size:11px; font-weight:700; letter-spacing:.4px; text-transform:uppercase; color:var(--text-tertiary); margin-top:4px; }
+.inf-advice-tip { display:grid; grid-template-columns:18px minmax(0,1fr); gap:8px; align-items:start; font-size:12.5px; line-height:1.45; color:var(--text-secondary); }
+.inf-advice-dot { width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font:800 10px/1 var(--sans); background:rgba(255,255,255,0.1); color:var(--text); }
+.inf-advice-tip.is-warn .inf-advice-dot { background:rgba(245,180,94,0.22); color:#f5b45e; }
 .lgr-heros { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .lgr-heros.single { grid-template-columns: 1fr; }
 .lgr-hero { display: flex; flex-direction: column; gap: 3px; border-radius: 14px; padding: 10px 12px;
@@ -4109,6 +4139,13 @@ html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
 .evo-pg .lgr-k, .evo-pg .lgr-v { overflow-wrap: break-word; }
 .evo-cta { display: flex; margin: 6px 0 8px; }
 .evo-cta .evo-pg-btn { flex: 1 1 auto; }
+.evo-prog { margin: 6px 0 4px; }
+.evo-prog-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 700; color: var(--text); margin-bottom: 5px; }
+.evo-prog-top b { color: var(--evolution-ink); font-variant-numeric: tabular-nums; }
+.evo-prog-bar { display: flex; gap: 3px; height: 8px; }
+.evo-prog-bar i { flex: 1 1 0; border-radius: 4px; background: var(--border); }
+.evo-prog-bar i.on { background: var(--evolution-accent); box-shadow: 0 0 6px var(--evolution-rim); }
+.evo-prog-bar i.cur { background: linear-gradient(90deg, var(--evolution-accent), var(--border)); }
 .evo-steps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; counter-reset: evo-step; }
 .evo-steps li { position: relative; padding-inline-start: 26px; font-size: 12.5px; line-height: 1.35; color: var(--text-tertiary); counter-increment: evo-step; }
 .evo-steps li::before { content: counter(evo-step); position: absolute; inset-inline-start: 0; top: 0; width: 18px; height: 18px; border-radius: 50%;
@@ -5393,6 +5430,21 @@ body { padding-bottom: calc(var(--tabbar-space, 82px) + env(safe-area-inset-bott
 .status-row:is(.has-back,.is-tight) .island-btn { padding: 0 8px; }
 html[dir="rtl"] .status-row #cfgBackChip { padding: 0 8px 0 12px; }
 html[dir="rtl"] .status-row #cfgBackChip .live-chip-ico { transform: scaleX(-1); }
+/* test49: the header in the cards' geometry. The capsules were full pills of their own widths
+ * (about 300 and 330 px) over full-width cards with 20 px corners, so the head read as a separate
+ * piece. Both rows now span the card column, corners step down from the cards (20) to the
+ * capsules (16/12) and the pills inside them (10), and the profile value uses the cards' own
+ * typeface. Heights are unchanged (30 px meta row, 40 px island): the Settings hub is sized to
+ * one screen. */
+.header .badges { width: calc(100% + 40px); flex-wrap: nowrap; margin-bottom: 10px; }
+.header .hdr-cap { flex: 1 1 auto; min-width: 0; justify-content: center; border-radius: 12px; }
+.header .theme-toggle { flex: 0 0 auto; border-radius: 12px; }
+.header .theme-toggle::before, .header .theme-choice { border-radius: 9px; }
+.header .status-row { display: flex; width: calc(100% + 40px); max-width: none; box-sizing: border-box; border-radius: 16px; justify-content: flex-start; }
+.header .status-row .island-actions { margin-inline-start: auto; }
+.header .status-val { border-radius: 10px; font-family: var(--sans); font-weight: 800; letter-spacing: .5px; }
+.header .island-btn, .header .status-row #cfgBackChip { border-radius: 10px; }
+.header .device-line { letter-spacing: .3px; opacity: .9; }
 
 /* 03.12 (owner): the Logs menu is a sheet like the Configs one, not a small popover hanging off
  * its button. asbToggleLogMenu() gives it the header pill's left edge and width and places it
@@ -13066,6 +13118,40 @@ function evoxEl(tag, cls, text) { const e = document.createElement(tag); if (cls
  * Eternal Log; cobalt stays an accent only. */
 function evoxRow(sec, k, v, warn) { const r = logReportRow(k, v, warn); sec.appendChild(r); return r; }
 function evoxSec(root, title, cls) { const s = logReportSec(title); if (cls) s.className += ' ' + cls; root.appendChild(s); return s; }
+/* V66 test49: a running experiment's progress, from the Executor's own count of the owner's
+ * window lines (x_prog_*). A night-long A/A measured 3 of 6 windows while the page showed only
+ * "being checked" - the progress was there, the page did not say it. Counts only, no verdict. */
+const EVOX_WIN_WHY = { busy: 'the phone was not asleep', climate: 'the battery temperature moved too much',
+  traffic: 'mobile data was flowing', no_charge_counter: 'no charge-counter reading', out_of_range: 'an implausible reading',
+  not_applied: 'the setting was not applied', readback_mismatch: 'the setting read back differently' };
+function evoxProgress(sec, kv) {
+  const n = evoxNum(kv.x_prog_n, 1, 64), kept = evoxNum(kv.x_prog_kept, 0, 64);
+  if (n === null || kept === null) return;
+  const box = evoxEl('div', 'evo-prog');
+  const top = evoxEl('div', 'evo-prog-top');
+  top.appendChild(evoxEl('span', '', T('evox_prog_windows', 'Measured windows')));
+  top.appendChild(evoxEl('b', '', Math.min(kept, n) + ' / ' + n));
+  box.appendChild(top);
+  const bar = evoxEl('div', 'evo-prog-bar');
+  for (let i = 0; i < n; i++) bar.appendChild(evoxEl('i', i < kept ? 'on' : (i === kept && evoxMeasuring(kv) ? 'cur' : '')));
+  box.appendChild(bar);
+  sec.appendChild(box);
+  const pairs = evoxNum(kv.x_prog_pairs, 0, 64), need = kv.x_exp_kind === 'aa' ? 3 : kv.x_exp_kind === 'holdout' ? 2 : 3;
+  if (pairs !== null) evoxRow(sec, T('evox_prog_pairs', 'Pairs measured'), pairs + ' / ' + need);
+  const rej = evoxNum(kv.x_prog_rejected, 0, 1000);
+  if (rej) {
+    const why = String(kv.x_prog_reasons || '').split(',').map(function (x) {
+      const p = x.split(':'), c = evoxCode(p[0]), k = evoxNum(p[1], 0, 1000);
+      return c ? T('evox_win_' + c, EVOX_WIN_WHY[c] || c.replace(/_/g, ' ')) + (k ? ' ×' + k : '') : '';
+    }).filter(Boolean).join(' · ');
+    evoxRow(sec, T('evox_prog_rejected', 'Windows not counted'), String(rej) + (why ? ' · ' + why : ''));
+  }
+  const lts = evoxNum(kv.x_prog_last_ts, 1e9), sts = evoxNum(kv.x_prog_started, 1e9);
+  if (sts) evoxRow(sec, T('evox_prog_started', 'Running since'), new Date(sts * 1000).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+  if (lts) evoxRow(sec, T('evox_prog_last', 'Last window'), new Date(lts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  if (kept < n && evoxMeasuring(kv))
+    evoxNote(sec, T('evox_prog_hint', 'Each window is 20-40 minutes with the screen off, the phone asleep and off the charger. A night usually gives several.'));
+}
 function evoxNote(sec, txt, warn) { const n = logReportNote(txt, warn); sec.appendChild(n); return n; }
 function evoxArm(v) { const n = evoxNum(v, 0, 2); return n === null ? T('evo_unknown', 'unknown') : T('evox_arm_' + n, EVOX_ARMS[n]); }
 function evoxPct(v) { const n = evoxNum(v, -1, 10); return n === null ? null : (n > 0 ? '+' : '') + (n * 100).toFixed(1) + ' %'; }
@@ -13311,6 +13397,7 @@ function evolutionPagePaint() {
   const rs = evoxSec(root, T('evox_h_result', 'Result'));
   const res = evoxResult(kv);
   rs.appendChild(evoxEl('div', 'evo-state small', T(res[0], res[1])));
+  evoxProgress(rs, kv);
   const pairs = evoxNum(kv.x_sel_pairs, 0, 1000), pct = evoxPct(kv.x_sel_mean);
   if (res[0] === 'evox_res_confirmed' && kv.x_holdout_state === 'passed' && kv.x_restore_state === 'proven' && pairs && pct)
     evoxRow(rs, T('evox_t_energy', 'Energy (charge counter)'), pct);
@@ -13495,6 +13582,19 @@ function infAdvicePaint() {
       host.appendChild(row);
     });
     if (chip) { chip.className = 'bfx-chip is-ready'; chip.textContent = bfxT('inf_advice_count', '{n} change(s)', { n: recs.length }); }
+  }
+  /* test49: what the capture says to do by hand - the card used to say "no change" over a night
+   * full of findings because only switches were listed. */
+  const manual = !_infAdviceLoading && _infAdviceData ? logReportManualTips(_infAdviceData).slice(0, 5) : [];
+  if (manual.length) {
+    host.appendChild(bfxEl('div', 'inf-advice-sub', T('inf_advice_manual', 'Worth doing by hand')));
+    manual.forEach(function (tip) {
+      const row = bfxEl('div', 'inf-advice-tip' + (tip.ic === 'warn' ? ' is-warn' : ''));
+      row.appendChild(bfxEl('span', 'inf-advice-dot', tip.ic === 'warn' ? '!' : 'i'));
+      row.appendChild(bfxEl('span', 'inf-advice-txt', logReportTipText(tip)));
+      host.appendChild(row);
+    });
+    if (!recs.length && chip) { chip.className = 'bfx-chip is-ready'; chip.textContent = bfxT('inf_advice_tips', '{n} tip(s)', { n: manual.length }); }
   }
   _infAdviceResults.forEach(function (res) {
     const text = Tcfg(res.key, 'name', res.key) + ' · ' + T('inf_advice_result_' + res.state, res.state);
@@ -21273,20 +21373,50 @@ function logReportTips(d, all) {
      cuts a sync (that can lose data) and leaves an app's own scheduled work alone. */
   /* fix285: a holder caught in most screen-off checks of a phone that slept well held it only
      in the moments the phone was awake anyway - no action to rank. */
+  /* test49: a sync seen in fewer checks is still the advice when the same app held the phone for
+     a quarter of an hour or more (the owner's night: WhatsApp contacts sync in 10 % of checks,
+     21 min held) - softer wording, no claim that the sync never ends. */
+  const _wlSec = function (pkg) { let n = 0; d.wl.forEach(function (x) { if (x.pkg === pkg) n += +x.sec || 0; }); return n; };
   d.wlive.forEach(function (w) {
-    if (!w.pkg || _holderTipped[w.pkg] || _sleptWell) return;
-    if (w.kind === 'sync' && w.pct >= 30) {
+    if (!w.pkg || _holderTipped[w.pkg]) return;
+    if (w.kind === 'sync' && w.pct >= 30 && !_sleptWell) {
       tips.push({ ic: 'info', key: 'lr_tip_sync_loop', vars: { app: w.pkg, what: logReportAuthority(w.tag), pct: String(w.pct) } });
       _holderTipped[w.pkg] = 1;
+    } else if (w.kind === 'sync' && w.pct >= 5 && _wlSec(w.pkg) >= 900) {
+      tips.push({ ic: 'info', key: 'lr_tip_sync_long', vars: { app: w.pkg, what: logReportAuthority(w.tag), pct: String(w.pct), min: String(Math.round(_wlSec(w.pkg) / 60)) } });
+      _holderTipped[w.pkg] = 1;
+    } else if (_sleptWell) {
+      return;
     } else if (w.kind === 'worker' && w.pct >= 15) {
       tips.push({ ic: 'info', key: 'lr_tip_worker', vars: { app: w.pkg, name: w.tag, pct: String(w.pct) } });
       _holderTipped[w.pkg] = 1;
     }
   });
-  if (d.wl.length && d.wl[0].sec >= 3600 && !_holderTipped[d.wl[0].pkg]) {
-    const v = { app: d.wl[0].pkg, min: String(Math.round(d.wl[0].sec / 60)) };
+  /* test49: 20 minutes of a user app holding the phone is already worth a word (the bar was an
+     hour, so a night with WhatsApp holding 21 min produced nothing); system holders are not
+     something the user or ASB should restrict. */
+  const _wlUser = d.wl.filter(function (x) { return x.pkg && !logReportSystemPkg(x.pkg); })[0];
+  if (_wlUser && _wlUser.sec >= 1200 && !_holderTipped[_wlUser.pkg]) {
+    const v = { app: _wlUser.pkg, min: String(Math.round(_wlUser.sec / 60)) };
     if (cfg.wakelock_action === '1') tips.push({ ic: 'info', key: 'lr_tip_app', vars: v });
-    else { v.set = Tcfg('wakelock_action', 'name', 'Act on Wakelocks'); tips.push({ ic: 'info', key: 'lr_tip_wl_enable', vars: v }); }
+    else { v.set = Tcfg('wakelock_action', 'name', 'Act on Wakelocks'); tips.push({ ic: 'info', key: 'lr_tip_wl_enable', vars: v, op: { key: 'wakelock_action', value: '1' } }); }
+  }
+  /* test49: apps that keep waking a phone already in aggressive Doze are usually on the Doze
+     exemption list; trimming it is the remaining lever. Needs a real screen-off stretch and a
+     named user app (alarm source or holder). The cost - later messages from that app - is in
+     the text, and the switch restores the list on Off. */
+  const _dozeOn = cfg.doze_level === 'aggressive' || cfg.doze_level === 'night';
+  const _offMin = +((s.scr || {}).off_min || (s.cover || {}).off_min || 0);
+  if (_dozeOn && (cfg.doze_trim_whitelist || '0') !== '1' && _offMin >= 120) {
+    let _dz = null;
+    d.wla.forEach(function (a) {
+      const pkg = String(a.tag || '').split('/')[0];
+      if (!_dz && /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/i.test(pkg) && !logReportSystemPkg(pkg) && (+a.n || 0) >= 8) _dz = { app: pkg, n: String(a.n) };
+    });
+    if (!_dz && _wlUser && _wlUser.sec >= 900) _dz = { app: _wlUser.pkg, n: '' };
+    if (_dz) tips.push({ ic: 'info', key: _dz.n ? 'lr_tip_doze_trim' : 'lr_tip_doze_trim_hold',
+      vars: { app: _dz.app, n: _dz.n, min: _wlUser ? String(Math.round(_wlUser.sec / 60)) : '0', set: Tcfg('doze_trim_whitelist', 'name', 'Trim Doze Exemptions') },
+      op: { key: 'doze_trim_whitelist', value: '1' } });
   }
   if (jank && (+jank.frames || 0) > 20000) {
     /* fix244: the advice names the profile the capture ran on - a Battery day was told what
@@ -21340,6 +21470,16 @@ function logReportTips(d, all) {
       (+jwake.pct || 0) >= (+jwake.ord || 0) + 0.8) {
     const jwv = { pct: String(jwake.pct), ord: String(jwake.ord), who: String(jwake.top || '') };
     tips.push({ ic: 'info', key: jwv.who ? 'lr_tip_jank_wake' : 'lr_tip_jank_wake_wh', vars: jwv });
+  }
+  /* test49: the always-on display lit through most of a long screen-off stretch is a cost the
+     idle verdict above never names when the phone still slept well (the owner's night: lit in
+     57 of 79 checks, the AOD clock alarm 23 times). ASB never turns AOD off by itself. */
+  const _aod = s.aod || null;
+  if (_aod && (+_aod.of || 0) >= 40 && (+_aod.lit || 0) * 2 >= (+_aod.of || 0) && _offMin >= 180 &&
+      !tips.some(function (t) { return t.key === 'lr_tip_awake_aod'; })) {
+    const _aodAl = d.wla.filter(function (a) { return /systemui\.aod/i.test(String(a.tag || '')); })[0];
+    tips.push({ ic: 'info', key: _aodAl ? 'lr_tip_aod_lit' : 'lr_tip_aod_lit_na', vars: { lit: String(_aod.lit), of: String(_aod.of),
+      pct: String(Math.round(100 * (+_aod.lit) / (+_aod.of))), n: _aodAl ? String(_aodAl.n) : '' } });
   }
   /* fix242: SystemUI missing frames in nearly every screen-on interval, whatever app is in
      front, is a status bar that never stops redrawing (the owner's Battery day: 81 of 81
@@ -21462,8 +21602,35 @@ function logReportTips(d, all) {
     tips.push({ ic: 'info', key: 'lr_tip_net_heavy',
       vars: { mib: logReportMiB(radioT.mib), app: d.rapps[0].pkg, amib: logReportMiB(d.rapps[0].mib) } });
   }
-  if (cfg.ltpo_video === '0')
-    tips.push({ ic: 'info', key: 'lr_tip_ltpo', vars: { set: Tcfg('ltpo_video', 'name', 'Lowest Refresh for Video') } });
+  /* test49: video phases make the video switch a concrete action, not a generic tip. */
+  const _vidMin = (d.phases || []).reduce(function (n, p) { return n + (/^audio_(bt|spk|wired)_scr$/.test(p.name) ? Math.max(0, +p.min || 0) : 0); }, 0);
+  if (cfg.ltpo_video === '0') {
+    const lt = { ic: 'info', key: 'lr_tip_ltpo', vars: { set: Tcfg('ltpo_video', 'name', 'Lowest Refresh for Video') } };
+    if (_vidMin >= 30) { lt.key = 'lr_tip_ltpo_video'; lt.vars.min = logReportDur(_vidMin); lt.op = { key: 'ltpo_video', value: '1' }; }
+    tips.push(lt);
+  }
+  /* test49: most screen-on time above 60 Hz, at a visibly higher average current than the 60 Hz
+     stretches. The current includes what was on screen, so the text claims no saving; the
+     action is the panel's own idle drop (Force LTPO, then the faster drop speed). */
+  const hzRows = d.hzs || [];
+  if (hzRows.length >= 2 && (+((s.cover || {}).on_min) || 0) >= 60) {
+    let hiShare = 0, hiMa = 0, loMa = 0;
+    hzRows.forEach(function (h) {
+      const m = +h.mode || 0, sh = +h.share || 0, ma = +h.ma || 0;
+      if (m > 60) { hiShare += sh; hiMa += sh * ma; } else if (m === 60 && ma > 0) loMa = ma;
+    });
+    hiMa = hiShare > 0 ? hiMa / hiShare : 0;
+    if (hiShare >= 40 && loMa > 0 && hiMa >= loMa * 1.3) {
+      const hv = { share: String(Math.round(hiShare)), ma: String(Math.round(hiMa)), lo: String(Math.round(loMa)) };
+      if ((cfg.ltpo_force || '0') !== '1') {
+        hv.set = Tcfg('ltpo_force', 'name', 'Force LTPO Refresh');
+        tips.push({ ic: 'info', key: 'lr_tip_hz_force', vars: hv, op: { key: 'ltpo_force', value: '1' } });
+      } else if ((cfg.ltpo_idle_speed || 'balanced') !== 'fast') {
+        hv.set = Tcfg('ltpo_idle_speed', 'name', 'LTPO Idle Drop Speed');
+        tips.push({ ic: 'info', key: 'lr_tip_hz_fast', vars: hv, op: { key: 'ltpo_idle_speed', value: 'fast' } });
+      } else tips.push({ ic: 'info', key: 'lr_tip_hz_high', vars: hv });
+    }
+  }
   if (crash && (+crash.count || 0) > 2 && !((+crash.asb || 0) > 0)) tips.push({ ic: 'info', key: 'lr_tip_crashes', vars: { n: String(crash.count) } });
   if (!tips.length) {
     const hasEvidence = !!(s.drain && (+s.drain.hours || 0) >= 1 && (+s.drain.total_drop || 0) >= 3);
@@ -21478,8 +21645,20 @@ function logReportTips(d, all) {
  * are committed through cfgSet(), never through sed/echo. */
 const LOG_REPORT_APPLY_WHITELIST = {
   night_modem_idle: ['1'], net_screen_off_lte: ['0', '1'], doze_level: ['night'],
-  sustained_temp_mode: ['smart'], sustained_temp_enter: ['65'], perf_ceiling_pct: ['100']
+  sustained_temp_mode: ['smart'], sustained_temp_enter: ['65'], perf_ceiling_pct: ['100'],
+  doze_trim_whitelist: ['1'], wakelock_action: ['1'], ltpo_video: ['1'], ltpo_force: ['1'], ltpo_idle_speed: ['fast']
 };
+/* test49: findings the user acts on by hand (an app's own setting, AOD, a sync) - shown in the
+ * Infirmary card under the setting changes, so a capture with no applicable switch still says
+ * what to do. Reassurance and "keep recording" lines are not advice. */
+function logReportManualTips(d) {
+  const quiet = { lr_tip_ok: 1, lr_tip_wait: 1, lr_tip_cost_ok: 1, lr_tip_heat_scattered: 1, lr_tip_jank_ok: 1, lr_tip_heat_calm: 1, lr_tip_smart_help: 1, lr_tip_smart_help_manual: 1, lr_tip_prof_save: 1 };
+  if (!d || !d.ok) return [];
+  return logReportTips(d, true).filter(function (t) { return t && !t.op && !quiet[t.key] && (t.ic === 'warn' || t.ic === 'info'); });
+}
+function logReportSystemPkg(pkg) {
+  return /^(android|system|com\.android\.|com\.google\.android\.(gms|gsf)|com\.oplus\.|com\.coloros\.|com\.heytap\.|com\.oneplus\.|com\.qualcomm\.|com\.qti\.|vendor\.|org\.codeaurora\.)/.test(String(pkg || ''));
+}
 function logReportRecommendations(d) {
   const out = [], seen = {};
   if (!d || !d.ok) return out;
@@ -25803,6 +25982,15 @@ function logReportTipText(tip) {
     lr_tip_awake_sync: 'With the screen off the phone stayed awake {awake}% of the time: {app} kept its {what} sync running in {pct}% of the checks - a sync that never finishes. Open Settings → Users & accounts → {app} and turn off {what} sync, or remove the account and add it again. ASB never stops a sync by itself - that could lose data.',
     lr_tip_awake_worker: 'With the screen off the phone stayed awake {awake}% of the time: {app} ran its background task {name} in {pct}% of the checks. If you do not need the app working in the background, turn it off: Settings → Apps → {app} → Battery usage → background activity.',
     lr_tip_sync_loop: '{app} kept its {what} sync running in {pct}% of the screen-off checks - a sync that never finishes. Turn off {what} sync for that account in Settings → Users & accounts, or remove the account and add it again.',
+    lr_tip_sync_long: '{app} held the phone awake for {min} min with the screen off, mostly for its {what} sync (seen in {pct}% of the checks). If it does not need to sync, turn off {what} sync for that account in Settings → Users & accounts.',
+    lr_tip_doze_trim: '{app} woke the phone {n} times with the screen off although Doze is already aggressive - it is most likely on the Doze exemption list. "{set}" takes user apps off that list, so they wait for Doze\'s maintenance windows; their messages may arrive a few minutes later. Off puts the list back.',
+    lr_tip_doze_trim_hold: '{app} held the phone awake for {min} min with the screen off although Doze is already aggressive - it is most likely on the Doze exemption list. "{set}" takes user apps off that list, so they wait for Doze\'s maintenance windows; their messages may arrive a few minutes later. Off puts the list back.',
+    lr_tip_aod_lit: 'The always-on display was lit in {lit} of {of} screen-off checks ({pct}%), and its clock alarm woke the phone {n} times. If you do not look at it at night, give AOD a schedule or "tap to show" in the display settings. ASB never turns AOD off by itself.',
+    lr_tip_aod_lit_na: 'The always-on display was lit in {lit} of {of} screen-off checks ({pct}%). If you do not look at it at night, give AOD a schedule or "tap to show" in the display settings. ASB never turns AOD off by itself.',
+    lr_tip_ltpo_video: 'Video played with the screen on for {min}. "{set}" lowers the panel to 60 Hz during playback without touch; any touch brings the rate back.',
+    lr_tip_hz_force: 'The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz (the difference also includes what was on screen, so it is not a measured saving). "{set}" lets the panel drop its rate when nothing moves; it needs a reboot.',
+    lr_tip_hz_fast: 'The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz (the difference also includes what was on screen, so it is not a measured saving). "{set}" = Fast steps the rate down sooner after the last touch.',
+    lr_tip_hz_high: 'The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz. The idle drop is already at its fastest; the rest is what the apps ask for.',
     lr_tip_worker: '{app} ran its background task {name} in {pct}% of the screen-off checks. If you do not need it working in the background, turn it off: Settings → Apps → {app} → Battery usage → background activity.',
     lr_tip_sradio: 'Background mobile data used {mib} MiB with the screen off - try "{set}" in Settings: the modem idles lower while the screen is off.',
     lr_tip_crash: 'There are crashes involving ASB code - please send an asbdiag log to the developer.',
@@ -26820,6 +27008,128 @@ function logReportTweakEvidence(d) {
     'Observed evidence only, not causal gains. To compare, change one toggle in similar captures. No row means no evidence in this capture, not zero effect.')));
   return sec;
 }
+/* test49: the day at a glance. Every number is a digest value already shown further down; the
+ * colours are the same coarse bands the verdicts use, not a new score. */
+function logReportKpi(grid, label, val, unit, sub, state, meter) {
+  const k = document.createElement('div'); k.className = 'lgr-kpi' + (state ? ' is-' + state : '');
+  const l = document.createElement('div'); l.className = 'lgr-kpi-l'; l.textContent = label; k.appendChild(l);
+  const v = document.createElement('div'); v.className = 'lgr-kpi-v'; v.textContent = val;
+  if (unit) { const u = document.createElement('small'); u.textContent = unit; v.appendChild(u); }
+  k.appendChild(v);
+  if (sub) { const sb = document.createElement('div'); sb.className = 'lgr-kpi-s'; sb.textContent = sub; k.appendChild(sb); }
+  if (meter !== undefined && meter !== null) {
+    const m = document.createElement('div'); m.className = 'lgr-kpi-meter'; const i = document.createElement('i');
+    i.style.width = Math.max(3, Math.min(100, Math.round(meter))) + '%'; m.appendChild(i); k.appendChild(m);
+  }
+  grid.appendChild(k);
+}
+function logReportBarBlock(title, right, parts) {
+  const w = document.createElement('div');
+  const h = document.createElement('div'); h.className = 'lgr-bar-h';
+  const a = document.createElement('span'); a.textContent = title; h.appendChild(a);
+  const b = document.createElement('span'); b.textContent = right || ''; h.appendChild(b); w.appendChild(h);
+  const bar = document.createElement('div'); bar.className = 'lgr-bar';
+  const tot = parts.reduce(function (n, p) { return n + Math.max(0, p.v); }, 0) || 1;
+  const leg = document.createElement('div'); leg.className = 'lgr-legend';
+  const colors = ['#3ddc97', '#5aa9ff', '#f5b45e', '#c58bff', '#ff7b9c', '#7fe0e0', '#b8c06a', '#9aa4b5'];
+  parts.forEach(function (p, i) {
+    const c = colors[i % colors.length];
+    const seg = document.createElement('i'); seg.style.flex = String(Math.max(0, p.v) / tot); seg.style.background = c; bar.appendChild(seg);
+    const row = document.createElement('div');
+    const sw = document.createElement('span'); sw.style.background = c; row.appendChild(sw);
+    const nm = document.createElement('span'); nm.textContent = p.name; row.appendChild(nm);
+    const val = document.createElement('b'); val.textContent = p.label; row.appendChild(val);
+    leg.appendChild(row);
+  });
+  w.appendChild(bar); w.appendChild(leg);
+  return w;
+}
+function logReportDashboard(d) {
+  const S = d.sections || {};
+  const drain = S.drain || null, scr = S.scr || null, night = S.night || null, jank = S.jank || null,
+    heat = S.heat || null, radio = S.radio || null, sradio = S.sradio || null, cost = S.asbcost || null, cover = S.cover || null, evo = S.evo || null;
+  if (!drain && !scr && !night) return null;
+  const sec = logReportSec(T('lr_sec_dash', '📊 The day at a glance')); sec.id = 'lgr-dash';
+  const wrap = document.createElement('div'); wrap.className = 'lgr-dash';
+  const g = document.createElement('div'); g.className = 'lgr-kpis';
+  const band = function (v, a, b) { return v <= a ? 'good' : v <= b ? 'mid' : 'bad'; };
+  if (drain && (+drain.pctph || 0) > 0) {
+    const sub = (+drain.hours || 0) >= 1 && (+drain.total_drop || 0) >= 3 ? logReportT('lr_drain_est', '≈{h} from 100%', { h: logReportFullCharge(drain.pctph) }) : '';
+    logReportKpi(g, T('lr_kpi_drain', 'Average drain'), String(drain.pctph), T('lr_per_hour', '%/h'),
+      sub + (sub ? ' · ' : '') + '−' + String(drain.total_drop || 0) + '% · ' + logReportDur(Math.round((+drain.hours || 0) * 60)), band(+drain.pctph, 2.5, 5), Math.min(100, (+drain.pctph) * 10));
+  }
+  if (scr && (+scr.on_min || 0) > 0) logReportKpi(g, T('lr_kpi_on', 'Screen on'), String(scr.on_pctph), T('lr_per_hour', '%/h'),
+    logReportDur(+scr.on_min || 0), band(+scr.on_pctph || 0, 8, 13), Math.min(100, (+scr.on_pctph || 0) * 5));
+  if (scr && (+scr.off_min || 0) > 0) {
+    const deep = night && night.awake !== undefined ? Math.max(0, 100 - (+night.awake || 0)) : null;
+    logReportKpi(g, T('lr_kpi_off', 'Screen off'), String(scr.off_pctph), T('lr_per_hour', '%/h'),
+      logReportDur(+scr.off_min || 0) + (deep !== null ? ' · ' + logReportT('lr_kpi_deep', 'deep sleep {n}%', { n: String(deep) }) : ''),
+      band(+scr.off_pctph || 0, 1, 2), deep);
+  }
+  if (jank && (+jank.frames || 0) > 0) logReportKpi(g, T('lr_kpi_jank', 'Late frames'), String(jank.pct), '%',
+    logReportT('lr_kpi_frames', '{n} frames', { n: String(Math.round((+jank.frames || 0) / 1000)) + 'k' }), band(+jank.pct || 0, 2, 6), Math.min(100, (+jank.pct || 0) * 10));
+  const he = heat ? logReportHeatEvidence(S) : null;
+  const cpuPeak = he && he.peak > 0 ? he.peak : (heat ? +heat.peak_c || 0 : 0);
+  if (cpuPeak > 0) logReportKpi(g, T('lr_kpi_heat', 'CPU peak'), String(cpuPeak), '°C',
+    logReportT('lr_kpi_warm', '{min} above 45 °C', { min: logReportDur(he ? he.wm : 0) }), band(he ? he.wm : 0, 15, 45), Math.min(100, cpuPeak));
+  if (radio && (+radio.mib || 0) > 0) logReportKpi(g, T('lr_kpi_data', 'Mobile data'), logReportMiB(radio.mib).replace(/ .*/, ''), logReportMiB(radio.mib).replace(/^[^ ]* /, ' '),
+    sradio ? logReportT('lr_kpi_data_off', '{mib} with the screen off', { mib: logReportMiB(sradio.mib) }) : '', (+(sradio || {}).mib || 0) >= 100 ? 'mid' : 'good', null);
+  if (cost && (+cost.cpu_msh || 0) > 0) {
+    const pw = (+cost.wakes_h || 0) > 0 ? (+cost.cpu_msh) / (+cost.wakes_h) : 99;
+    logReportKpi(g, T('lr_kpi_asb', 'ASB itself'), String(cost.cpu_msh), ' ms/h',
+      logReportT('lr_kpi_asb_s', '{pct}% of one core', { pct: ((+cost.cpu_msh) / 36000).toFixed(2) }), ((+cost.cpu_msh) <= 2500 || pw <= 8) ? 'good' : 'mid', null);
+  }
+  if (evo && (+evo.n || 0) > 0) logReportKpi(g, T('lr_kpi_evo', 'Evolution'), String(evo.kept || 0) + ' / ' + String(evo.n), '',
+    logReportT('lr_kpi_evo_s', 'windows kept · {r} not counted', { r: String(+evo.rej || 0) }), (+evo.kept || 0) > 0 ? 'good' : 'mid', (+evo.n || 0) > 0 ? 100 * (+evo.kept || 0) / (+evo.n) : null);
+  if (g.children.length) wrap.appendChild(g);
+  /* Where the percent went: each phase's own drop, largest first; the rest merged. */
+  const ph = (d.phases || []).filter(function (p) { return (+p.drop || 0) > 0; }).sort(function (a, b) { return (+b.drop) - (+a.drop); });
+  if (ph.length >= 2) {
+    const top = ph.slice(0, 5), rest = ph.slice(5).reduce(function (n, p) { return n + (+p.drop || 0); }, 0);
+    const parts = top.map(function (p) { return { v: +p.drop, name: T('lr_ph_' + p.name, String(p.name).replace(/_/g, ' ')),
+      label: '−' + p.drop + '% · ' + logReportDur(+p.min || 0) + ' · ' + p.pctph + T('lr_per_hour', '%/h') }; });
+    if (rest > 0) parts.push({ v: rest, name: T('lr_dash_other', 'Other'), label: '−' + rest + '%' });
+    wrap.appendChild(logReportBarBlock(T('lr_dash_where', 'Where the battery went'), '−' + ph.reduce(function (n, p) { return n + (+p.drop || 0); }, 0) + '%', parts));
+  }
+  /* The same screen-on/off split as the drain rows (scr), the coverage count only without it. */
+  const tsrc = scr && (+scr.on_min || 0) + (+scr.off_min || 0) > 0 ? scr : cover;
+  if (tsrc && (+tsrc.on_min || 0) + (+tsrc.off_min || 0) > 0) {
+    wrap.appendChild(logReportBarBlock(T('lr_dash_time', 'Screen time'), logReportDur((+tsrc.on_min || 0) + (+tsrc.off_min || 0)), [
+      { v: +tsrc.on_min || 0, name: T('lr_kpi_on', 'Screen on'), label: logReportDur(+tsrc.on_min || 0) + (scr ? ' · ' + scr.on_pctph + T('lr_per_hour', '%/h') : '') },
+      { v: +tsrc.off_min || 0, name: T('lr_kpi_off', 'Screen off'), label: logReportDur(+tsrc.off_min || 0) + (scr ? ' · ' + scr.off_pctph + T('lr_per_hour', '%/h') : '') }]));
+  }
+  const hz = (d.hzs || []).filter(function (z) { return (+z.share || 0) > 0; }).sort(function (a, b) { return (+b.mode) - (+a.mode); });
+  if (hz.length >= 2) wrap.appendChild(logReportBarBlock(T('lr_dash_hz', 'Panel refresh rate'), T('lr_dash_hz_r', 'share · average current'),
+    hz.map(function (z) { return { v: +z.share, name: z.mode + ' Hz', label: z.share + '%' + ((+z.ma || 0) > 0 ? ' · ' + z.ma + ' mA' : '') }; })));
+  /* What to change: the switches the evidence supports, then what to do by hand. */
+  const recs = logReportRecommendations(d), hand = logReportManualTips(d).slice(0, 4);
+  if (recs.length || hand.length) {
+    const h = document.createElement('div'); h.className = 'lgr-bar-h';
+    const ht = document.createElement('span'); ht.textContent = T('lr_dash_todo', 'What to change'); h.appendChild(ht);
+    wrap.appendChild(h);
+    const list = document.createElement('div'); list.className = 'lgr-todo';
+    let n = 0;
+    recs.forEach(function (r) {
+      const it = document.createElement('div'); it.className = 'lgr-todo-i';
+      const num = document.createElement('span'); num.textContent = String(++n); it.appendChild(num);
+      const tx = document.createElement('div');
+      const b = document.createElement('b'); b.textContent = Tcfg(r.key, 'name', r.key) + ': ' + Topt(r.from, r.key) + ' → ' + Topt(r.value, r.key); tx.appendChild(b);
+      tx.appendChild(document.createElement('br'));
+      tx.appendChild(document.createTextNode(logReportTipText(r.tip)));
+      it.appendChild(tx); list.appendChild(it);
+    });
+    hand.forEach(function (tip) {
+      const it = document.createElement('div'); it.className = 'lgr-todo-i is-hand';
+      const num = document.createElement('span'); num.textContent = String(++n); it.appendChild(num);
+      const tx = document.createElement('div'); tx.textContent = logReportTipText(tip); it.appendChild(tx);
+      list.appendChild(it);
+    });
+    wrap.appendChild(list);
+    if (recs.length) wrap.appendChild(logReportNote(T('lr_dash_todo_note', 'Numbered switches can be applied in Infirmary → Infinite Log recommendations; nothing changes from this page.')));
+  }
+  sec.appendChild(wrap);
+  return sec;
+}
 function logReportRender(d) {
   asbPageJumpClear(_el('reportPage'));
   const body = _el('reportBody');
@@ -26892,6 +27202,8 @@ function logReportRender(d) {
       'The recording stopped {n} time(s) without a reboot (Android framework restart: {f}) and continued in the same folder; about {m} min are missing and count in no phase.',
       { n: String(+rs.n), f: String(+rs.framework || 0), m: String(+rs.gap_min || 0) })));
   }
+  const dash = logReportDashboard(d);
+  if (dash) body.appendChild(dash);
   logReportAppendAnalysis(body, d, analysis);
   const details = document.createElement('div'); details.className = 'lgr-details-anchor'; details.id = 'lgr-details';
   const detailsTitle = document.createElement('div'); detailsTitle.className = 'lgr-details-title';
@@ -27730,7 +28042,8 @@ function logReportFinalizeLayout(body) {
   sections.forEach(function (sec) {
     const spec = labels[sec.id]; if (spec) items.push([sec.id, T(spec[0], spec[1])]);
   });
-  const summary = _el('lgr-summary');
+  if (_el('lgr-dash')) items.unshift(['lgr-dash', T('lr_nav_dash', 'Overview')]);
+  const summary = _el('lgr-dash') || _el('lgr-summary');
   body.insertBefore(asbPageJump(items, T('dev_nav_title', 'Jump to'), 'report-nav'), summary || body.firstChild);
 }
 

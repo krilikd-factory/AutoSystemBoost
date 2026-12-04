@@ -12843,7 +12843,13 @@ MODPATH="$TMP/mod"
 asb_write_device_pack_manifest OnePlus12 write
 grep -qx 'domain=properties' "$TMP/asb/device_pack_verified" || fail "properties domain missing"
 grep -qx 'domain=camera' "$TMP/asb/device_pack_verified" || fail "camera domain not granted with overlay present"
-! grep -q '^domain=audio' "$TMP/asb/device_pack_verified" || fail "audio domain claimed without review"
+! grep -q '^domain=audio' "$TMP/asb/device_pack_verified" || fail "audio domain claimed without an audio overlay"
+# test49: with an audio overlay the audio domain is granted too.
+mkdir -p "$TMP/mod/odm/etc/audio"
+asb_write_device_pack_manifest OnePlus12 write
+grep -qx 'domain=audio' "$TMP/asb/device_pack_verified" || fail "audio domain not granted with an audio overlay present"
+# ...and its boot consumer no longer deletes the A2DP offload switch the offload policy owns.
+awk '/asb_device_pack_allows audio; then/,/^  fi/' "$ROOT/post-fs-data.sh" | grep -v '^ *#' | grep -q 'a2dp_offload' && fail "audio domain consumer still touches the A2DP offload property"
 # announce writes nothing.
 rm -rf "$TMP/asb"
 asb_write_device_pack_manifest OnePlus12 announce 2>/dev/null || true
