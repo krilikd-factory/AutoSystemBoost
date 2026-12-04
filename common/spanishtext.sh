@@ -110,6 +110,7 @@ ASB_D_LOUD_NOTE="solo curvas de música; alarmas y tonos intactos; el 100% nunca
 ASB_D_MIXER="mezclador"
 ASB_D_MIXER_TAIL="archivo(s) ajustados — volumen digital 84->88"
 ASB_D_MIXER_AGGR="DAC Class-H, modo HPH HIFI, compander apagado (agresivo)"
+ASB_D_MIXER_AB="Amplificador Class-AB Hi-Fi, compander apagado"
 ASB_D_MIXER_STD="EQ plano, DAC Class-H"
 ASB_D_OVERLAY="overlay parcheado in situ (EQ / volumen / hi-res / códecs)"
 ASB_D_CAM_TONE="tono de cámara: clonado device-stock"

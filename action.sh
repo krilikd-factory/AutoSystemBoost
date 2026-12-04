@@ -2022,7 +2022,7 @@ _ao_to() { if [ -n "$_ao" ]; then printf '%s/%s' "$_ao" "$1"; else printf '%s' /
 echo ""
 echo "  🎵  ${H_AUDIO}"
 _audio_l="$(_s "$T_A_PROFILE" "$_a_prof")"
-[ "$_a_dac" = "1" ] && _audio_l="$(_join "$_audio_l" "$T_A_DAC")"
+case "$_a_dac" in 1|on|aggressive) _audio_l="$(_join "$_audio_l" "$T_A_DAC (H)")" ;; 2) _audio_l="$(_join "$_audio_l" "$T_A_DAC (AB)")" ;; esac
 printf '       %s\n' "$_audio_l"
 # This is the negotiated Bluetooth transport, not the source file's codec or bit rate.
 # A2DP state-machine dumps differ across Android versions; absent fields remain unknown.
