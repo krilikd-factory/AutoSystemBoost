@@ -4954,5 +4954,6 @@
   "lr_tip_ltpo_video": "Video played with the screen on for {min}. \"{set}\" lowers the panel to 60 Hz during playback without touch; any touch brings the rate back.",
   "lr_tip_hz_force": "The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz (the difference also includes what was on screen, so it is not a measured saving). \"{set}\" lets the panel drop its rate when nothing moves; it needs a reboot.",
   "lr_tip_hz_fast": "The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz (the difference also includes what was on screen, so it is not a measured saving). \"{set}\" = Fast steps the rate down sooner after the last touch.",
-  "lr_tip_hz_high": "The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz. The idle drop is already at its fastest; the rest is what the apps ask for."
+  "lr_tip_hz_high": "The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz. The idle drop is already at its fastest; the rest is what the apps ask for.",
+  "lr_open_setting": "Open the setting"
 }
