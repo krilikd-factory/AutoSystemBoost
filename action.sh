@@ -2012,6 +2012,13 @@ if [ -n "${_l_sess}${_l_pkg}" ]; then
   fi
 fi
 
+# test53 (owner): the sections below run in the order their data needs (audio first,
+# system last) and are printed in the WebUI category order. Each one writes into its own
+# buffer; without a writable temp directory they print straight away, in run order.
+_ao="$(mktemp -d "${TMPDIR:-/data/local/tmp}/asb_action.XXXXXX" 2>/dev/null)" && [ -d "$_ao" ] || _ao=""
+_ao_to() { if [ -n "$_ao" ]; then printf '%s/%s' "$_ao" "$1"; else printf '%s' /proc/self/fd/1; fi; }
+[ -z "$_ao" ] || trap 'rm -rf "$_ao"' EXIT
+{
 echo ""
 echo "  🎵  ${H_AUDIO}"
 _audio_l="$(_s "$T_A_PROFILE" "$_a_prof")"
@@ -2221,6 +2228,8 @@ if [ "$_a_dsp" != "off" ]; then
   fi
 fi
 
+} >>"$(_ao_to audio)"
+{
 echo ""
 echo "  📷  ${H_CAMERA}"
 # Self-heal before reporting: if a camera bind from the manifest is not what init's namespace
@@ -2306,6 +2315,8 @@ if [ "${_c_lvl:-0}" -gt 0 ] 2>/dev/null && [ -r "$_c_live" ]; then
 fi
 
 
+} >>"$(_ao_to camera)"
+{
 echo ""
 echo "  💾  ${H_MEMORY}"
 _bgl="$(_cfg BG_TRIM_LEVEL)"
@@ -2329,6 +2340,8 @@ case "$(_cfg mglru_hold)" in
   aggressive) _f "       $T_M_MGLRU_AGGR" ;;
 esac
 
+} >>"$(_ao_to memory)"
+{
 if [ "$(_feat NET)" = "1" ]; then
   echo ""
   echo "  🌐  ${H_NETWORK}"
@@ -2625,6 +2638,8 @@ if [ "$(_feat GPS)" = "1" ]; then
   [ -n "$_gl" ] && { echo ""; echo "  🛰  ${H_GPS}"; echo "       ${_gl}"; }
 fi
 
+} >>"$(_ao_to net)"
+{
 echo ""
 # If the fail-safe fired, say so first - a user whose blur setting silently stopped
 # working deserves to know the module turned it off rather than that it broke.
@@ -2675,6 +2690,8 @@ if [ "$(_cfg ltpo_video)" = 1 ] && [ -s /data/adb/asb/ltpo_video.stats ]; then
   esac
 fi
 
+} >>"$(_ao_to iface)"
+{
 # Sleep. Nothing reported this at all, which is a gap on the one subsystem whose whole
 # purpose is what happens while nobody is looking - and the night window is learned, so
 # the user cannot know it without being told.
@@ -2779,6 +2796,8 @@ esac
 [ "$(_cfg night_modem_idle)" = 1 ] && _sx="$(_join "$_sx" "$T_S_NIGHT_MODEM")"
 [ -n "$_sx" ] && _f "       $T_ALSO" "$_sx"
 
+} >>"$(_ao_to sleep)"
+{
 echo ""
 # Compact, current Zygisk evidence. fix284: this belongs with Sleep/System integration,
 # not between the profile header and thermal/battery readings. link-status is read-only: it neither
@@ -2798,18 +2817,20 @@ case "$_zy_state" in
 esac
 _zy_onoff() { [ "$1" = 1 ] && printf '%s' "$T_ZY_ON" || printf '%s' "$T_ZY_OFF"; }
 _f "  🧩  $T_ZY_HEAD" "$_zy_label"
-_f "     $T_ZY_EVIDENCE" "$(_zygisk_field state_freshness)" "$(_zygisk_field loaded_processes)" "$(_zygisk_field events_total)" "$(_zygisk_field spawn_events)"
-_f "     $T_ZY_FEATURES" "$(_zy_onoff "$(_zygisk_field enabled)")" "$(_zy_onoff "$(_zygisk_field lifecycle_hints)")" "$(_zy_onoff "$(_zygisk_field launch_hints)")" "$(_zy_onoff "$(_zygisk_field spawn_ledger)")" "$(_zygisk_field enabled_packages)"
-_f "     $T_ZY_POLICY" "$(_zygisk_field policy_generation)" "$(_zygisk_field policy_seen_generation)" "$(_zygisk_field installed_abis)"
-_f "     $T_ZY_COST" "$(_zygisk_field ipc_cpu_ms)" "$(_zygisk_field ipc_wakeups)" "$(_zygisk_field memory_kb)"
+_f "       $T_ZY_EVIDENCE" "$(_zygisk_field state_freshness)" "$(_zygisk_field loaded_processes)" "$(_zygisk_field events_total)" "$(_zygisk_field spawn_events)"
+_f "       $T_ZY_FEATURES" "$(_zy_onoff "$(_zygisk_field enabled)")" "$(_zy_onoff "$(_zygisk_field lifecycle_hints)")" "$(_zy_onoff "$(_zygisk_field launch_hints)")" "$(_zy_onoff "$(_zygisk_field spawn_ledger)")" "$(_zygisk_field enabled_packages)"
+_f "       $T_ZY_POLICY" "$(_zygisk_field policy_generation)" "$(_zygisk_field policy_seen_generation)" "$(_zygisk_field installed_abis)"
+_f "       $T_ZY_COST" "$(_zygisk_field ipc_cpu_ms)" "$(_zygisk_field ipc_wakeups)" "$(_zygisk_field memory_kb)"
 _zy_inv="$(_zygisk_field events_dropped_invalid)"
 case "$_zy_inv" in ''|*[!0-9]*|0) : ;; *)
-  _f "     $T_ZY_REFUSED" "$_zy_inv" "$(_zygisk_field invalid_reasons | tr -cd 'a-z0-9_=,')" "$(_zygisk_field auth_by_credentials)" "$(_zygisk_field auth_by_peercred)" ;;
+  _f "       $T_ZY_REFUSED" "$_zy_inv" "$(_zygisk_field invalid_reasons | tr -cd 'a-z0-9_=,')" "$(_zygisk_field auth_by_credentials)" "$(_zygisk_field auth_by_peercred)" ;;
 esac
 if [ "$(_zygisk_field auto_mode)" = 1 ]; then
-  _f "     $T_ZY_AUTO"
+  _f "       $T_ZY_AUTO"
 fi
 
+} >>"$(_ao_to zygisk)"
+{
 echo ""
 echo "  ⚙️  ${H_SYSTEM}"
 case "$(_cfg phantom_procs)" in
@@ -2931,11 +2952,20 @@ fi
 printf '%s\n' "$_sysl"
 
 
+} >>"$(_ao_to system)"
+{
 _abo="$(cat /data/adb/asb/auto_battery_origin 2>/dev/null)"
 if [ -n "$_abo" ]; then
   echo ""
   echo "  🔋  ${H_BATT}"
   _f "       $T_AB" "$_abo"
+fi
+} >>"$(_ao_to batt)"
+if [ -n "$_ao" ]; then
+  for _aos in iface net camera audio sleep batt memory zygisk system; do
+    [ -s "$_ao/$_aos" ] && cat "$_ao/$_aos"
+  done
+  rm -rf "$_ao"; trap - EXIT
 fi
 
 

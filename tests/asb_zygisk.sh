@@ -1401,7 +1401,9 @@ EOF
   {
     sed -n '/^T_ZY_HEAD=/,/^T_ZY_UNKNOWN=/p' "$ROOT/action.sh"
     printf '_f() { _sfmt="$1"; shift; printf "$_sfmt\\n" "$@"; }\n'
-    sed -n '/# Compact, current Zygisk evidence/,/^echo "  ⚙️  \${H_SYSTEM}"$/p' "$ROOT/action.sh" | sed '$d'
+    # test53: the sections are wrapped in "{ … } >>buffer" groups; the block alone runs bare.
+    sed -n '/# Compact, current Zygisk evidence/,/^echo "  ⚙️  \${H_SYSTEM}"$/p' "$ROOT/action.sh" | sed '$d' \
+      | grep -vE '^\{$|^\} >>"\$\(_ao_to [a-z]+\)"$'
   } > "$T/action.zy.sh"
   MODDIR="$T/mod" ASB_ZYGISK_MODDIR="$T/mod" ASB_ZYGISK_DIR="$T/data/asb/zygisk_observer" \
     ASB_ZYGISK_RUN_DIR="$T/run" ASB_ZYGISK_PROC="$T/proc" ASB_ZYGISK_DATA="$T/data" \
@@ -2593,7 +2595,9 @@ t_zygisk_unified_verdict_runtime() (
   {
     sed -n '/^T_ZY_HEAD=/,/^T_ZY_UNKNOWN=/p' "$ROOT/action.sh"
     printf '_f() { _sfmt="$1"; shift; printf "$_sfmt\\n" "$@"; }\n'
-    sed -n '/# Compact, current Zygisk evidence/,/^echo "  ⚙️  \${H_SYSTEM}"$/p' "$ROOT/action.sh" | sed '$d'
+    # test53: the sections are wrapped in "{ … } >>buffer" groups; the block alone runs bare.
+    sed -n '/# Compact, current Zygisk evidence/,/^echo "  ⚙️  \${H_SYSTEM}"$/p' "$ROOT/action.sh" | sed '$d' \
+      | grep -vE '^\{$|^\} >>"\$\(_ao_to [a-z]+\)"$'
   } > "$T/action.zy.sh"
   actions() { MODDIR="$M" sh "$T/action.zy.sh"; }
   # asbdiag Zygisk block and C. VERDICT, exactly as shipped; ZYF/ZYD are printed afterwards.

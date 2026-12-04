@@ -188,7 +188,7 @@ _route_key() {
 # Windows and per-route congestion are mutable tuning attributes, not route identity.
 _route_identity() {
   printf '%s' "$1" | sed -e 's/ initcwnd [0-9]*//' -e 's/ initrwnd [0-9]*//' \
-    -e 's/ congctl [a-z_]*//'
+    -e 's/ congctl [a-z0-9_]*//'
 }
 _find_saved_route() {
   _fs_file="$1"; _fs_key="$2"
@@ -384,7 +384,7 @@ _apply() {
 # Default routes with the tokens ASB itself writes removed, as one checksum.
 _route_fp() {
   { _defaults 4; _defaults 6; } \
-    | sed -e 's/ initcwnd [0-9]*//' -e 's/ initrwnd [0-9]*//' -e 's/ congctl [a-z_]*//' \
+    | sed -e 's/ initcwnd [0-9]*//' -e 's/ initrwnd [0-9]*//' -e 's/ congctl [a-z0-9_]*//' \
     | cksum 2>/dev/null
 }
 # Windows, then the per-route congestion algorithm: a re-created route has lost both.

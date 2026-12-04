@@ -42,6 +42,12 @@ ASB_SEC_PERF="PERFORMA"
 ASB_SEC_LOCATION="LOKASI"
 ASB_SEC_WIFI="WI-FI"
 ASB_SEC_SYSTEM="SISTEM"
+# Install log sections in WebUI category order (test53).
+ASB_SEC_IFACE="ANTARMUKA"
+ASB_SEC_FEEL="LAYAR & RESPONS"
+ASB_SEC_NET="JARINGAN"
+ASB_SEC_BATTERY="BATERAI"
+ASB_SEC_KERNEL="KERNEL"
 ASB_L_MIRROR_AUDIO_TOTAL="%s file konfigurasi audio disalin dari %s folder device-native — ASB mengedit salinannya, bukan sistem"
 # Zygisk package summary: staged payload, never a runtime-success claim.
 ASB_SEC_ZYGISK="ZYGISK OBSERVER"

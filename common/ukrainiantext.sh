@@ -42,6 +42,12 @@ ASB_SEC_PERF="ПРОДУКТИВНІСТЬ"
 ASB_SEC_LOCATION="ГЕОЛОКАЦІЯ"
 ASB_SEC_WIFI="WI-FI"
 ASB_SEC_SYSTEM="СИСТЕМА"
+# Install log sections in WebUI category order (test53).
+ASB_SEC_IFACE="ІНТЕРФЕЙС"
+ASB_SEC_FEEL="ЕКРАН І ВІДГУК"
+ASB_SEC_NET="МЕРЕЖА"
+ASB_SEC_BATTERY="БАТАРЕЯ"
+ASB_SEC_KERNEL="ЯДРО"
 ASB_L_MIRROR_AUDIO_TOTAL="скопійовано файлів аудіо-налаштувань: %s з %s device-native тек — ASB редагує копії, а не систему"
 # Zygisk package summary: staged payload, never a runtime-success claim.
 ASB_SEC_ZYGISK="ZYGISK OBSERVER"

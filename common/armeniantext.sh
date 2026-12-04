@@ -38,6 +38,12 @@ ASB_SEC_PERF="ԱՐՏԱԴՐՈՂԱԿԱՆՈՒԹՅՈՒՆ"
 ASB_SEC_LOCATION="ԴԻՐՔ"
 ASB_SEC_WIFI="WI-FI"
 ASB_SEC_SYSTEM="ՀԱՄԱԿԱՐԳ"
+# Install log sections in WebUI category order (test53).
+ASB_SEC_IFACE="ԻՆՏԵՐՖԵՅՍ"
+ASB_SEC_FEEL="ԷԿՐԱՆ ԵՒ ԱՐՁԱԳԱՆՔ"
+ASB_SEC_NET="ԿԱՊ"
+ASB_SEC_BATTERY="ՄԱՐՏԿՈՑ"
+ASB_SEC_KERNEL="ՄԻՋՈՒԿ"
 ASB_L_MIRROR_AUDIO_TOTAL="պատճենված է ձայնի կարգավորման %s ֆայլ %s device-native թղթապանակից — ASB-ն խմբագրում է պատճենները, ոչ թե համակարգը"
 # Zygisk package summary: staged payload, never a runtime-success claim.
 ASB_SEC_ZYGISK="ZYGISK OBSERVER"
