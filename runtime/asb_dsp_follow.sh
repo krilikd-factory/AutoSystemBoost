@@ -1,0 +1,86 @@
+#!/system/bin/sh
+# asb_dsp_follow.sh [route] - one look, after playback started or moved, at whether the DSP
+# effect sits on the output the music plays on (V66 test35).
+#
+# The attacher creates the effect on the global mix (session 0) and Android puts it on the
+# output that plays music at that moment. When the music later moves to an output of its own -
+# Bluetooth at 192 kHz opens a separate thread - the effect can stay on the old mixer, which
+# is now silent: registered, enabled, not suspended, and nothing is processed. Reported from the
+# field: +30 dB on LHDC 192 kHz, no difference with the DSP on or off.
+#
+# Where that happens (asb_dsp_live_where says "stranded"), a new attach fixes it: the attacher
+# is restarted and Android places the new instance on the output that plays now. Bounded: one
+# look per playback start or route change (the route watcher asks), at most 4 restarts an hour.
+# A direct, bit-perfect or MMAP output takes no effect at all (an Android rule); that is
+# recorded, nothing is restarted.
+#
+# Writes /dev/.asb/dsp_follow (where=, eff=, play=, play_type=, play_rate=, restarts=, at=,
+# result=) for the action screen and asbdiag, and one line per restart to the module's
+# vendor_mounts.log.
+MODDIR="${MODDIR:-${0%/runtime/*}}"
+ST="${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}"
+LOCK="$ST.lock"
+ATT="${ASB_DSP_ATTACH_BIN:-/data/adb/asb/asb_dsp_attach}"
+EVLOG="${ASB_DSP_FOLLOW_LOG:-/data/adb/asb/vendor_mounts.log}"
+WAIT="${ASB_DSP_FOLLOW_WAIT:-6}"
+MAXN="${ASB_DSP_FOLLOW_MAX:-4}"
+
+[ -r "$MODDIR/runtime/asb_dsp_live.sh" ] || exit 0
+. "$MODDIR/runtime/asb_dsp_live.sh"
+mkdir -p "${ST%/*}" 2>/dev/null
+if ! mkdir "$LOCK" 2>/dev/null; then
+  _now="$(date +%s 2>/dev/null)"; _lt="$(stat -c %Y "$LOCK" 2>/dev/null)"
+  case "$_now$_lt" in ''|*[!0-9]*) exit 0 ;; esac
+  [ $((_now - _lt)) -ge 120 ] || exit 0
+  rmdir "$LOCK" 2>/dev/null; mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
+route="${1:-}"
+[ -n "$route" ] || route="$(getprop persist.asb.dsp.route 2>/dev/null)"
+_kv() { printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1; }
+_rd() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | head -n 1; }
+_save() {
+  {
+    echo "where=$(_kv where "$1")"; echo "eff=$(_kv eff "$1")"; echo "play=$(_kv play "$1")"
+    echo "play_type=$(_kv play_type "$1")"; echo "play_rate=$(_kv play_rate "$1")"
+    echo "route=$route"; echo "restarts=$n"; echo "win=$win"; echo "at=$(date +%s 2>/dev/null)"
+    echo "result=$2"
+  } > "$ST.tmp" 2>/dev/null && mv -f "$ST.tmp" "$ST" 2>/dev/null
+}
+
+sleep "$WAIT"
+n="$(_rd restarts)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
+win="$(_rd win)"; case "$win" in ''|*[!0-9]*) win=0 ;; esac
+now="$(date +%s 2>/dev/null)"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
+[ $((now - win)) -ge 3600 ] && { win="$now"; n=0; }
+
+w="$(asb_dsp_live_where "" "$route")"
+case "$w" in
+  where=stranded*)
+    sleep 4
+    w="$(asb_dsp_live_where "" "$route")"
+    case "$w" in where=stranded*) ;; *) _save "$w" "moved_by_android"; exit 0 ;; esac
+    if [ "$n" -ge "$MAXN" ]; then _save "$w" "limit"; exit 0; fi
+    [ -f "$ATT" ] || { _save "$w" "no_attacher"; exit 0; }
+    _log=/dev/null
+    { [ -f /data/adb/asb/debug ] || [ "$(getprop persist.asb.debug 2>/dev/null)" = 1 ]; } && _log=/data/adb/asb/dsp_attach.log
+    pkill -f asb_dsp_attach 2>/dev/null || killall asb_dsp_attach 2>/dev/null
+    sleep 1
+    if [ -x "$ATT" ]; then
+      nohup "$ATT" >> "$_log" 2>&1 </dev/null &
+    else
+      nohup /system/bin/linker64 "$ATT" >> "$_log" 2>&1 </dev/null &
+    fi
+    n=$((n + 1))
+    _was="$w"
+    sleep 6
+    w="$(asb_dsp_live_where "" "$route")"
+    _r="reattached"; case "$w" in where=on_music*) _r="reattached_on_music" ;; where=stranded*) _r="reattached_still_stranded" ;; esac
+    echo "ts=$now action=dsp_follow from=$(_kv eff "$_was") play=$(_kv play "$_was")/$(_kv play_type "$_was")/$(_kv play_rate "$_was") result=$_r restarts=$n" >> "$EVLOG" 2>/dev/null
+    _save "$w" "$_r"
+    ;;
+  where=direct*) _save "$w" "direct_output" ;;
+  *) _save "$w" "ok" ;;
+esac
+exit 0
