@@ -4933,6 +4933,27 @@ html[data-asb-glass="1"] .live-cell-label,
 html[data-asb-glass="1"] .device-line,
 html[data-asb-glass="1"] .tg-link-sub { color:var(--text-secondary) !important; }
 html[data-asb-glass="1"] .smart-banner-value { color:var(--text); }
+/* Monitor surfaces (owner 04.12): the Smart banner and the nine readings share one surface per
+   theme. The banner keeps its emerald identity as a glow from one corner of that surface rather
+   than a full tint (AMOLED) or nothing at all (Glass), the readings carry a faint echo of it, and
+   the small Glass tiles get a lighter rim and shadow than the large panels, so nine of them in a
+   grid do not stack into dark halos. Light is left as it is. */
+html:not([data-asb-theme="light"]):not([data-asb-glass="1"]) .live-page .smart-banner {
+  background:radial-gradient(140% 120% at 0% 0%,rgba(0,225,200,.11),transparent 62%),linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,.02));
+  border-color:rgba(0,225,200,.18); box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 1px 4px rgba(0,0,0,.22);
+}
+html:not([data-asb-theme="light"]):not([data-asb-glass="1"]) .live-page .live-cell {
+  background:radial-gradient(130% 110% at 0% 0%,rgba(0,225,200,.045),transparent 60%),linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,.02));
+  border-color:rgba(160,255,230,.075);
+}
+html:root[data-asb-glass="1"] .live-page .smart-banner {
+  background:radial-gradient(140% 120% at 0% 0%,rgba(0,240,180,.10),transparent 62%),linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018)),rgba(8,13,10,.90) !important;
+  border-color:rgba(0,240,180,.30) !important; box-shadow:0 8px 22px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.12);
+}
+html:root[data-asb-glass="1"] .live-page .live-cell {
+  background:radial-gradient(130% 110% at 0% 0%,rgba(0,240,180,.035),transparent 60%),linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015)),rgba(8,13,10,.90) !important;
+  border-color:rgba(108,151,133,.30) !important; box-shadow:0 4px 12px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.07);
+}
 html[data-asb-glass="1"] .cfg-search::placeholder { color:var(--text-tertiary); opacity:1; }
 @media (prefers-reduced-motion:reduce) {
   html[data-asb-glass="1"] .theme-toggle::before { transition:none; }
@@ -6907,6 +6928,24 @@ html.asb-fit-c2 .cfg-tile-ico .tech-icon { width:22px; height:22px; }
 html.asb-fit-c2 .cfg-tile-name { font-size:13px; }
 html.asb-fit-c2 .cfg-tile-desc { min-height:2.5em; margin-top:4px; font-size:9.5px; line-height:1.25; }
 html.asb-fit-c2 .cfg-tile-foot { gap:5px; padding-top:6px; }
+/* Settings in AMOLED and Liquid Glass, side by side (owner 04.12). AMOLED tiles were washed in
+   their hue from corner to corner (olive, maroon, amber slabs) while Glass keeps the hue near
+   the top and lets the body go dark: AMOLED now does the same on black. The "N / M" meters
+   were white in one theme and fully coloured in the other: both now read white with a hint of
+   the category. The Evolution and Infirmary halos spread under the row at different strengths
+   next to a Configs button with none: both are now the same short glow. A tool button's icon
+   takes its button's colour, and the sound button is teal while sounds are on (pink only when
+   they are off), instead of a pink frame around a teal speaker. Light is left as it is. */
+html:not([data-asb-theme="light"]):not([data-asb-glass="1"]) .cfg-tile {
+  background:linear-gradient(160deg,color-mix(in srgb,var(--cat,var(--accent)) 13%,transparent),color-mix(in srgb,var(--cat,var(--accent)) 4%,transparent) 52%,transparent 82%),rgba(255,255,255,.02);
+  border-color:color-mix(in srgb,var(--cat,var(--accent)) 26%,var(--border));
+}
+html:not([data-asb-theme="light"]) .cfg-tile[class*="cat-"] .cfg-tile-count,
+html:not([data-asb-theme="light"]) .cfg-tile[class*="cat-"] .cfg-tile-count.has-on { color:color-mix(in srgb,var(--cat-ink,var(--cat)) 28%,var(--text)) !important; }
+html:not([data-asb-theme="light"]) #cfgActionsRow .cfg-backup.cfg-evolution-btn { box-shadow:inset 0 1px 0 rgba(225,235,255,.18),0 6px 16px -10px var(--evolution-accent) !important; }
+html:not([data-asb-theme="light"]) #cfgActionsRow .cfg-backup.cfg-infirmary-btn { box-shadow:inset 0 1px 0 rgba(210,255,235,.20),0 6px 16px -10px #2ed68c !important; }
+.cfg-lang-btn { --tech-icon:var(--tool); }
+#cfgSoundBtn[aria-pressed="true"] { --tool:#00e1c8; }
 
 /* WebViews without backdrop filtering, and users asking for reduced transparency,
  * receive the same hierarchy with opaque paints. No text is left over an unpredictable
