@@ -2138,15 +2138,21 @@ asb_strip_shipped_static_vendor() {
 #
 # An unrecognised device gets no manifest at all and stays generic, which is the whole
 # point of the tier system.
+# $2: "announce" prints the install-report line only (at the top of the device section),
+# "write" writes the manifest only. It is written last, once the overlays exist: written
+# first (as until V66-test47), the camera and audio overlays it checks for were not built yet,
+# so domain=camera and domain=audio were never granted and every camera runtime setting
+# (preview noise reduction, Hasselblad/Explorer flags, SAT fallback) stayed unset (04.12 logs).
 asb_write_device_pack_manifest() {
   _dpm_pack="${1:-}"
   [ -n "$_dpm_pack" ] || return 0
 
   _dpm_fp="$(getprop ro.build.fingerprint 2>/dev/null)"
   [ -n "$_dpm_fp" ] || {
-    ui_print "      + device pack: no build fingerprint - staying generic"
+    [ "${2:-}" = write ] || ui_print "      + device pack: no build fingerprint - staying generic"
     return 0
   }
+  [ "${2:-}" = announce ] && { asb_device_pack_announce; return 0; }
 
   mkdir -p /data/adb/asb 2>/dev/null || return 0
   _dpm_tmp="/data/adb/asb/device_pack_verified.tmp.$$"
@@ -2166,12 +2172,15 @@ asb_write_device_pack_manifest() {
        || [ -d "$MODPATH/system/vendor/odm/etc/camera" ]; then
       printf 'domain=camera\n'
     fi
-    if [ -d "$MODPATH/system/vendor/etc/audio" ] || [ -d "$MODPATH/system/odm/etc/audio" ]; then
-      printf 'domain=audio\n'
-    fi
+    # domain=audio stays unclaimed. Written first, the manifest never had it, so its consumers
+    # (post-fs-data deletes persist.bluetooth.a2dp_offload.disabled and media.resolution.limit.*)
+    # have never run on a device; granting it with this fix would change the A2DP offload and
+    # 192 kHz path the owner has verified. It needs its own review before it is claimed.
   } > "$_dpm_tmp" 2>/dev/null && mv -f "$_dpm_tmp" /data/adb/asb/device_pack_verified 2>/dev/null
+}
 
-  if [ -r /data/adb/asb/device_pack_verified ]; then
+asb_device_pack_announce() {
+  if [ -n "$_dpm_pack" ]; then
     # The pack is named after its reference model ("OnePlus12"). On a platform sibling (Ace 5
     # on the OnePlus 12 pack) that name alone read as a wrong device, so say what it is.
     _dpm_label="$(printf '%s' "$_dpm_pack" | sed 's/\([A-Za-z]\)\([0-9]\)/\1 \2/')"
@@ -2188,8 +2197,10 @@ asb_apply_device_native_tuning() {
   # Certify the pack for THIS build, where the evidence exists: the model was matched,
   # the stock files were read, and an overlay was produced from them. Nothing else in the
   # module knows that much, which is why the manifest was never written and 823 managed
-  # properties stayed blocked on every device.
-  asb_write_device_pack_manifest "${2:-}"
+  # properties stayed blocked on every device. Announced here, written at the end of this
+  # function, after the camera and audio overlays it checks for exist.
+  _asb_dpm_pack_name="${2:-}"
+  asb_write_device_pack_manifest "$_asb_dpm_pack_name" announce
   ui_print " "
   ui_print "  🚀  AutoSystemBoost — ${ASB_SEC_INSTALLING:-installing for} ${_label}"
   ui_print "      ${ASB_SEC_BUILDING:-building a device-native overlay from this phone stock files}"
@@ -2351,6 +2362,7 @@ fi
   } > "$_man" 2>/dev/null
   cp -f "$_man" /data/adb/asb/generated_overlay_manifest.txt 2>/dev/null || true
   echo 0 > /data/adb/asb/vendor_boot_counter 2>/dev/null || true
+  asb_write_device_pack_manifest "$_asb_dpm_pack_name" write
     # The SYSTEM header is not printed here.
     #
     # It sat at the end of the manifest builder and nothing was ever printed under it, so

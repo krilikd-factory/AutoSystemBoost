@@ -12818,6 +12818,43 @@ done
 echo "PASS bt offload off at boot: Off set in post-fs-data before audio policy and Bluetooth start, the service stage no longer re-enables it, auto/on unchanged, nothing without an explicit audio policy; the card asks for a reboot; the Android output rate is a neutral detail, no warning and no hardware codec advice (13 locales)"
 )
 
+t_device_pack_manifest_after_overlays() (
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL device pack manifest order: $*" >&2; exit 1; }
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+# The manifest is written at the end of the device section, after the overlays exist.
+# Written first (until V66-test47) it never saw odm/etc/camera, so domain=camera was
+# never granted and every camera runtime setting stayed unset.
+_a="$(grep -n 'asb_write_device_pack_manifest "$_asb_dpm_pack_name" announce' "$ROOT/common/install.sh" | cut -d: -f1)"
+_o="$(grep -n 'cp -f "$_man" /data/adb/asb/generated_overlay_manifest.txt' "$ROOT/common/install.sh" | head -1 | cut -d: -f1)"
+_w="$(grep -n 'asb_write_device_pack_manifest "$_asb_dpm_pack_name" write' "$ROOT/common/install.sh" | cut -d: -f1)"
+[ -n "$_a" ] && [ -n "$_o" ] && [ -n "$_w" ] || fail "announce/write calls missing"
+[ "$_a" -lt "$_o" ] && [ "$_o" -lt "$_w" ] || fail "manifest written before the overlay ($_a $_o $_w)"
+# Run the producer itself with a camera overlay present.
+awk '/^asb_write_device_pack_manifest\(\) \{/,/^}/' "$ROOT/common/install.sh" > "$TMP/f.sh"
+sed -i "s|/data/adb/asb|$TMP/asb|g" "$TMP/f.sh"
+mkdir -p "$TMP/mod/odm/etc/camera"
+getprop() { printf '%s\n' 'test/vendor/device:16/TEST/1:user/release-keys'; }
+ui_print() { :; }
+MODPATH="$TMP/mod"
+. "$TMP/f.sh"
+asb_write_device_pack_manifest OnePlus12 write
+grep -qx 'domain=properties' "$TMP/asb/device_pack_verified" || fail "properties domain missing"
+grep -qx 'domain=camera' "$TMP/asb/device_pack_verified" || fail "camera domain not granted with overlay present"
+! grep -q '^domain=audio' "$TMP/asb/device_pack_verified" || fail "audio domain claimed without review"
+# announce writes nothing.
+rm -rf "$TMP/asb"
+asb_write_device_pack_manifest OnePlus12 announce 2>/dev/null || true
+test ! -e "$TMP/asb/device_pack_verified" || fail "announce wrote the manifest"
+# No overlay, no camera domain.
+rm -rf "$TMP/mod/odm"
+asb_write_device_pack_manifest OnePlus12 write
+! grep -q '^domain=camera' "$TMP/asb/device_pack_verified" || fail "camera domain without overlay"
+echo "PASS: device pack manifest after overlays"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
