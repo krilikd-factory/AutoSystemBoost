@@ -2722,6 +2722,41 @@ done
 [ "$_gfound" = 0 ] && { NA=$((NA+1)); P "  [N/A ] no gps.conf found in live system"; }
 
 # =====================================================================
+# Plan 4 stage 1 (owner 04.12): the symptoms behind three candidate Infirmary fixes, read-only,
+# so field logs show who has which before anything is changed. No identifiers: Doze classes,
+# 2G allowance per inserted slot, IMS yes/no, XTRA CA path and the TTFF numbers only.
+SEC "3a. ONEPLUS SYMPTOMS  (push delivery, calls without 3G, GPS fix - diagnosis only)"
+_ip="$(sh "$MODDIR/runtime/asb_infirmary_probe.sh" show 2>/dev/null)"
+_iv() { printf '%s\n' "$_ip" | sed -n "s/^$1=//p" | head -n 1; }
+if [ -z "$_ip" ]; then
+  NA=$((NA+1)); P "  [N/A ] probe did not run"
+else
+  NOTE "ROM: $(_iv rom_version) | region $(_iv rom_region)"
+  P "  push (FCM): GMS Doze $(_iv push_gms_idle) | GSF $(_iv push_gsf_idle) | Play Store $(_iv push_vending_idle) | GMS bucket $(_iv push_gms_bucket) | FCMFix $(_iv push_fcmfix)"
+  case "$(_iv push_symptom)" in
+    yes) NOTE "  push symptom: Google Play services are not fully Doze-exempt - pushes can arrive late while the screen is off" ;;
+    no) P "  push symptom: none (GMS is Doze-exempt)" ;;
+    *) P "  push symptom: unknown (Doze allowlist not readable)" ;;
+  esac
+  _slots="$(printf '%s\n' "$_ip" | sed -n 's/^calls_slot\([0-9]*\)_2g=/slot \1: /p' | tr '\n' ' ')"
+  P "  calls: 2G ${_slots:-$(_iv calls_2g)}| IMS $(_iv calls_ims)"
+  case "$(_iv calls_symptom)" in
+    yes) NOTE "  calls symptom: 2G blocked and IMS (VoLTE) not registered - on a network without 3G a call cannot fall back" ;;
+    watch) P "  calls symptom: 2G blocked, IMS registered now - fine while VoLTE holds" ;;
+    no) P "  calls symptom: none" ;;
+    *) P "  calls symptom: unknown" ;;
+  esac
+  _ca="$(_iv gnss_xtra_ca_path)"
+  P "  GPS: XTRA CA $_ca$( [ "$_ca" != unset ] && printf ' (exists %s%s)' "$(_iv gnss_xtra_ca_exists)" "$( [ "$(_iv gnss_xtra_ca_exists)" = yes ] && printf ', %s certs' "$(_iv gnss_xtra_ca_certs)")") | PSDS/XTRA servers $(_iv gnss_psds_servers) | TTFF mean $(_iv gnss_ttff_mean_s) s over $(_iv gnss_ttff_samples) fixes"
+  case "$(_iv gnss_symptom)" in
+    yes) NOTE "  GPS symptom: XTRA_CA_PATH points to a missing directory - assistance data may not download (slow first fix)" ;;
+    slow) NOTE "  GPS symptom: mean time to first fix over 30 s" ;;
+    no) P "  GPS symptom: none" ;;
+    *) P "  GPS symptom: unknown (no TTFF statistics yet)" ;;
+  esac
+fi
+
+# =====================================================================
 SEC "4. WI-FI"
 _wfound=0
 for WF in /vendor/etc/wifi/*/WCNSS_qcom_cfg.ini /vendor/etc/wifi/WCNSS_qcom_cfg.ini /odm/etc/wifi/*/WCNSS_qcom_cfg.ini; do
