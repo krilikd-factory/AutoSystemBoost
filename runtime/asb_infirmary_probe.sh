@@ -50,7 +50,11 @@ _push() {
   fi
   _b="$(_run am get-standby-bucket com.google.android.gms | tr -cd '0-9' | cut -c1-3)"
   echo "push_gms_bucket=${_b:-unknown}"
-  if _run pm path com.kooritea.fcmfix | grep -q '^package:'; then echo "push_fcmfix=installed"; else echo "push_fcmfix=absent"; fi
+  _fcm=absent
+  for _fp in io.github.artifical0.fcmfix.coloros com.kooritea.fcmfix com.fcmfix.coloros com.kooritea.fcmfix.op15; do
+    _run pm path "$_fp" | grep -q '^package:' && { _fcm=installed; break; }
+  done
+  echo "push_fcmfix=$_fcm"
 }
 
 # GSM | GPRS | EDGE in TelephonyManager's network type bitmask (bits 15, 0 and 1).

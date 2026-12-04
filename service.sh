@@ -744,6 +744,13 @@ if [ -f /data/adb/asb/gnss_xtra/pending ] && [ -f "$MODDIR/runtime/asb_gnss_xtra
     [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_gnss_xtra.sh" booted
   ) &
 fi
+if [ -f /data/adb/asb/cn_gms/pending ] && [ -f "$MODDIR/runtime/asb_cn_gms.sh" ]; then
+  ( exec </dev/null >/dev/null 2>&1
+    _cg_i=0
+    while [ "$(getprop sys.boot_completed 2>/dev/null)" != 1 ] && [ "$_cg_i" -lt 120 ]; do sleep 5; _cg_i=$((_cg_i + 1)); done
+    [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_cn_gms.sh" booted
+  ) &
+fi
 if grep -qE '^[[:space:]]*net_calls_2g=1' "$MODDIR/config/governor.conf" 2>/dev/null && [ -f "$MODDIR/runtime/asb_calls_2g.sh" ]; then
   ( exec </dev/null >/dev/null 2>&1
     _c2_i=0
@@ -1644,7 +1651,9 @@ asb_timeline_mark service_network_complete
 apply_wifi_settings() {
   has settings || return 0
   asb_settings_put global nearby_scanning_enabled 0
-  asb_settings_put global wifi_scan_throttle_enabled 1
+  # Plan 4 L4: Android Auto holds throttling off - hand it the value instead.
+  if [ -f /data/adb/asb/aa_wifi/active ]; then echo 1 > /data/adb/asb/aa_wifi/active 2>/dev/null
+  else asb_settings_put global wifi_scan_throttle_enabled 1; fi
   asb_settings_put global wifi_suspend_optimizations_enabled 1
   asb_settings_put global wifi_verbose_logging_enabled 0
 }
@@ -4033,6 +4042,10 @@ asb_gov_liveness() {
     if [ -s /data/adb/asb/notif_fix ] && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_notif_fix.sh" reapply >/dev/null 2>&1
     fi
+    # Plan 4 L4: a missed route event cannot leave scan throttling off past this pass.
+    if [ -d /data/adb/asb/aa_wifi ] && [ -f "$MODDIR/runtime/asb_aa_wifi.sh" ]; then
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_aa_wifi.sh" check >/dev/null 2>&1
+    fi
     # Newly installed/removed user apps join/leave an opted-in automatic observation list on
     # the existing hourly pass. No package is selected for restriction by this refresh.
     if [ -f /data/adb/asb/zygisk_observer/auto ]; then
@@ -4057,6 +4070,8 @@ case "$(grep -E '^[[:space:]]*net_congestion_(wifi|mobile)=' "$MODDIR/config/gov
         | sed 's/.*=//' | tr -d ' \r' | grep -v '^auto$' | head -1)" in
   ?*) case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac ;;
 esac
+# Plan 4 L4 listens to the same route events.
+[ -f /data/adb/asb/aa_wifi/on ] && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
 case "$_rw_mode" in
   auto|conservative|aggressive|cc_only)
     if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1 \
@@ -4379,6 +4394,7 @@ esac
             | sed 's/.*=//' | tr -d ' \r' | grep -v '^auto$' | head -1)" in
       ?*) case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac ;;
     esac
+    [ -f /data/adb/asb/aa_wifi/on ] && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
     case "$_asb_rt" in
       auto|conservative|aggressive|cc_only)
         if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1; then

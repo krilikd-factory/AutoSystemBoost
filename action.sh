@@ -3186,6 +3186,19 @@ if [ "$(_cfg net_calls_2g)" = 1 ]; then
     *=allowed*) _lc net ok ;;
   esac
 fi
+if [ -f /data/adb/asb/aa_wifi/on ]; then
+  case "$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_aa_wifi.sh" status 2>/dev/null)" in
+    *watch=no*) _lc net bad "$(_s "$T_LC_OFF" aa_wifi)" ;;
+    *) _lc net ok ;;
+  esac
+fi
+if grep -qx 'on=1' /data/adb/asb/cn_gms/state 2>/dev/null; then
+  case "$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_cn_gms.sh" status 2>/dev/null | sed -n 's/^state=//p')" in
+    active) _lc net ok ;;
+    after_reboot) _lc net wait ;;
+    *) _lc net bad "$(_s "$T_LC_OFF" cn_gms)" ;;
+  esac
+fi
 
 # camera: preview noise reduction property
 case "$(_cfg CAMERA_PREVIEW_TNR)" in

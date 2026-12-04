@@ -566,10 +566,17 @@ fi
 #
 # Forced on top of whatever wifi_scan_throttle says, because both want the same thing here
 # and the stability request is the more specific one.
+# Plan 4 L4: while Android Auto holds scan throttling off, ASB's own writers hand their value
+# to it (given back when car mode ends) instead of switching throttling on under the car.
+_aa_hold() {
+  _aaf="${ASB_AA_DIR:-/data/adb/asb/aa_wifi}/active"
+  [ -f "$_aaf" ] || return 1
+  echo "$1" > "$_aaf" 2>/dev/null
+}
 _btls="$(_cfg bt_link_stability)"
 case "$_btls" in
   stable)
-    _asb_setting_put global wifi_scan_throttle_enabled 1 || true
+    _aa_hold 1 || _asb_setting_put global wifi_scan_throttle_enabled 1 || true
     _out="$_out bt_link=stable"
     ;;
   *) : ;;
@@ -600,6 +607,11 @@ _wt="$(_cfg wifi_scan_throttle)"
 # Both keys are now written together per rung, and verified by read-back: `settings put`
 # returns 0 on some ROMs even when the value does not stick.
 _wt_write() {
+  if _aa_hold "$1"; then
+    _asb_setting_put global wifi_scan_interval_ms "$2" || true
+    _out="$_out scan_throttle=$_wt"
+    return 0
+  fi
   _asb_setting_put global wifi_scan_throttle_enabled "$1" || true
   _asb_setting_put global wifi_scan_interval_ms "$2" || true
   if [ "$(settings get global wifi_scan_throttle_enabled 2>/dev/null)" = "$1" ] \
