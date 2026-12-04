@@ -5259,5 +5259,6 @@
   "zy_hero_apps": "seçili uygulama",
   "zy_hero_feats": "açık özellik",
   "zy_controls_title": "Anahtarlar",
-  "zy_controls_on": "%2 içinden %1 açık"
+  "zy_controls_on": "%2 içinden %1 açık",
+  "lsp_c_back": "%a, #%j değişikliğinden sonra geri geldi: modül ya da sen geri ekledin, bu yüzden ASB onu yeniden otomatik kaldırmıyor"
 }
