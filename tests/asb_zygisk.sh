@@ -2962,17 +2962,22 @@ t_zygisk_provider_root_identity_runtime() (
   snap() { (cd "$T" && find . -print | LC_ALL=C sort; cat "$A"/zygisk*/arm64-v8a.so 2>/dev/null) | sha256sum; }
   # The field stack: KernelSU Next daemon, BreZygisk, a stale YukiSU payload directory.
   reset; ksud 'KernelSU Next ksud'; payload; prov bre rezygisk BreZygisk; o="$(reg)"
-  want field 'root_stack=kernelsu_next root_stack_evidence=ksud_names_kernelsu_next+payload_path_without_yukisu_daemon provider_kind=brezygisk install_state=present enabled_providers=1 coexistence_class=unproven conflict_reason=single_enabled_with_unproven_builtin_payload parking_decision=no_mutation builtin_payload_state=present' "$o"
-  b="$(snap)"; park boot >/dev/null; park unpark >/dev/null; [ "$(snap)" = "$b" ] || fail 'field: parking moved files'
+  # test49: KernelSU Next's own daemon carries no YukiZygisk staging code, so nothing loads the
+  # payload: it is inert, one provider, parking allowed (it was "unproven" until test48).
+  want field 'root_stack=kernelsu_next root_stack_evidence=ksud_names_kernelsu_next+payload_path_without_yukisu_daemon provider_kind=brezygisk install_state=present enabled_providers=1 coexistence_class=stale_payload_inert conflict_reason=none parking_decision=allow_unpark parking_reason=one_enabled_provider_stale_payload_inert builtin_payload_state=present' "$o"
   i="$(dev)"
   for w in 'zygisk_provider|provider=BreZygisk' 'zygisk_provider|install_state=enabled' 'zygisk_provider|enabled_count=1' \
-      'zygisk_provider|conflict=single_enabled_with_unproven_builtin_payload' 'zygisk_provider|coexistence_class=unproven' 'zygisk_provider|root_stack=kernelsu_next'; do
+      'zygisk_provider|conflict=none' 'zygisk_provider|coexistence_class=stale_payload_inert' 'zygisk_provider|root_stack=kernelsu_next'; do
     printf '%s\n' "$i" | grep -qxF "$w" || fail "field device page missing $w: $i"
   done
   printf '%s\n' "$i" | grep -q 'multiple_enabled\|provider=conflict' && fail "field device page still says multiple/conflict: $i"
   # Without the stale payload the existing positive gate applies.
   reset; ksud 'KernelSU Next ksud'; prov bre rezygisk BreZygisk; o="$(reg)"
   want no-payload 'root_stack=kernelsu_next provider_kind=brezygisk parking_decision=allow_unpark coexistence_class=none' "$o"
+  # ...but a daemon that names nothing keeps the old fail-closed verdict with a provider beside it.
+  reset; ksud 'ksud 1.0'; payload; prov bre rezygisk BreZygisk; o="$(reg)"
+  want plain-ksu-provider 'root_stack=kernelsu coexistence_class=unproven parking_decision=no_mutation conflict_reason=single_enabled_with_unproven_builtin_payload' "$o"
+  b="$(snap)"; park boot >/dev/null; park unpark >/dev/null; [ "$(snap)" = "$b" ] || fail 'plain kernelsu: parking moved files'
   # A daemon that names nothing stays plain kernelsu; no daemon readable stays kernelsu too.
   reset; ksud 'ksud 1.0'; payload; o="$(reg)"; want plain-ksu 'root_stack=kernelsu builtin_payload_state=present' "$o"
   [ "$(printf '%s\n' "$o" | sed -n 's/^provider_family=//p')" != yukisu_builtin ] || fail "payload alone made the built-in provider: $o"
@@ -3004,7 +3009,7 @@ t_zygisk_provider_root_identity_runtime() (
   rows provider_kind ambiguous install_state multiple_enabled coexistence_class conflict conflict multiple_enabled_providers
   o="$(MODDIR="$T/none" T="$T" sh "$T/diag.sh")"; printf '%s\n' "$o" | grep -q 'ZYF=1 ZYU=0' && printf '%s\n' "$o" | grep -q 'companion  : PASS' || fail "diag true conflict: $o"
   grep -q 'ZYGISK_UNPROVEN=' "$ROOT/tools/asb_diag.sh" && cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag totals/identity'
-  echo 'PASS zygisk provider root identity: KernelSU Next + BreZygisk + stale payload = kernelsu_next, ONE provider, coexistence unproven, no_mutation (not yukisu_lkm, not multiple_enabled); YukiSU only with its daemon marker; true conflicts and binary-only stay fail-closed; asbdiag UNPROVEN with companion PASS shown apart'
+  echo 'PASS zygisk provider root identity: KernelSU Next + BreZygisk + stale payload = kernelsu_next, ONE provider, stale payload inert, parking allowed (not yukisu_lkm, not multiple_enabled); an unnamed ksud stays unproven/no_mutation; YukiSU only with its daemon marker; true conflicts and binary-only stay fail-closed; asbdiag UNPROVEN with companion PASS shown apart'
 )
 
 t_zygisk_krizygisk_provider_runtime() (

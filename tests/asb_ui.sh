@@ -6470,13 +6470,15 @@ function wlServiceOpen(pkg) { _reportOpenedPackages.push(pkg); }
 const CFG_ITEMS = [
   { key:'night_modem_idle', def:'0' }, { key:'net_screen_off_lte', def:'0' },
   { key:'doze_level', def:'stock' }, { key:'sustained_temp_mode', def:'stock' },
-  { key:'sustained_temp_enter', def:'65' }, { key:'perf_ceiling_pct', def:'100' }
+  { key:'sustained_temp_enter', def:'65' }, { key:'perf_ceiling_pct', def:'100' },
+  { key:'doze_trim_whitelist', def:'0' }, { key:'wakelock_action', def:'0' }, { key:'ltpo_video', def:'0' },
+  { key:'ltpo_force', def:'0' }, { key:'ltpo_idle_speed', def:'balanced' }
 ];
 EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   for fn in Tcfg Topt cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
-    logReportTipText logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
+    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportBarBlock logReportDashboard logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
     asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp; do
@@ -6916,7 +6918,7 @@ chk(!logReportHistoryComparable(histBase, histBaseA, Object.assign({}, sameHisto
 /* Real DOM-building functions over a small DOM stub: summary precedes details, five
    verdicts are visible, incompatible history never prints a numeric improvement. */
 ASB_LANG = 'ru';
-function domEl(tag) { const e = { tag:tag, children:[], _text:'', className:'', disabled:false, attrs:{},
+function domEl(tag) { const e = { tag:tag, children:[], _text:'', className:'', disabled:false, attrs:{}, style:{},
   get textContent() { return this._text; }, set textContent(v) { this._text = String(v); this.children = []; },
   setAttribute(k,v) { this.attrs[k]=String(v); }, removeAttribute(k) { delete this.attrs[k]; },
   appendChild(c) { const old=this.children.indexOf(c); if(old>=0)this.children.splice(old,1); this.children.push(c); return c; },
@@ -6926,7 +6928,7 @@ function domEl(tag) { const e = { tag:tag, children:[], _text:'', className:'', 
 const reportBody = domEl('div'), reportStatus = domEl('div'), jsonButton = domEl('button');
 function findReportId(e, id) { if (e.id === id) return e; for (const c of e.children) { const hit = findReportId(c, id); if (hit) return hit; } return null; }
 function _el(id) { return id === 'reportBody' ? reportBody : id === 'reportStatus' ? reportStatus : id === 'rpSave' ? jsonButton : findReportId(reportBody, id); }
-const document = { createElement:domEl };
+const document = { createElement:domEl, createTextNode:function (t) { const n = domEl('#text'); n.textContent = t; return n; } };
 function techIcon() { return ''; }
 function asbPageJumpIcon() { return 'panel'; }
 function asbPageJumpIndicator() {}
@@ -7488,6 +7490,35 @@ const trafficOnly = parseLogReport('meta\telapsed_min=200\nsradio\tmib=800\ncfg\
 chk(!logReportRecommendations(trafficOnly).some(r => r.key === 'net_screen_off_lte'), 'traffic volume alone became an apply-worthy energy verdict');
 const manualHeat = parseLogReport('meta\telapsed_min=200\nheat\tpeak_phase=active\tpeak_c=50\twarm_min=40\tskin_min=0\twarm_episodes=1\twarm_run_min=40\nthermal\tcpu=50\tsurf=35\ncfg\tkey=sustained_temp_mode\tvalue=manual\ncfg\tkey=sustained_temp_enter\tvalue=70\n');
 chk(logReportRecommendations(manualHeat).some(r => r.key === 'sustained_temp_enter' && r.value === '65'), 'sustained manual heat did not recommend the bounded 65 °C value');
+// test49: the owner's 04.12 night - every whitelisted switch already on, a good night, and yet
+// real findings: WhatsApp contacts sync held 21 min, Telegram alarms in aggressive Doze, AOD lit
+// in 57 of 79 checks, 58 % of the screen time above 60 Hz at twice the 60 Hz current.
+const ownerNight = parseLogReport([
+  'meta\telapsed_min=559\ttarget_h=0\trunning=0\tstarted=2026-12-03 23:23\tprofile=smart',
+  'cover\ton_min=187\toff_min=381\ton_pct=32', 'drain\tpctph=3.4\ttotal_drop=32\thours=9.5\tma=208',
+  'night\tdur_min=386\tdrop=4\tpctph=0.6\tawake=10', 'idlemax\tawake=72\tphase=idle\tdur_min=15',
+  'scr\ton_pctph=9.2\toff_pctph=0.6\ton_min=175\toff_min=391\tidle_pctph=0.6\tidle_min=391\tmusic_min=0',
+  'wl\tpkg=com.whatsapp\tsec=1244', 'wl\tpkg=com.android.systemui\tsec=110',
+  'wlive\ttag=contacts\tpct=10\tmin=0\tpkg=com.whatsapp\tkind=sync',
+  'wla\ttag=com.android.systemui.aod.HIDE_TIME\tn=23', 'wla\ttag=org.telegram.messenger/.NotificationsService\tn=11',
+  'phase\tname=sleep\tmin=362\tdrop=4\tpctph=0.7', 'phase\tname=audio_bt_scr\tmin=47\tdrop=10\tpctph=12.6',
+  'hz\tmode=90\tshare=45\tma=354', 'hz\tmode=60\tshare=42\tma=162', 'hz\tmode=120\tshare=13\tma=316',
+  'aod\tlit=57\tof=79',
+  'cfg\tkey=wakelock_action\tvalue=1', 'cfg\tkey=ltpo_video\tvalue=1', 'cfg\tkey=night_modem_idle\tvalue=1',
+  'cfg\tkey=net_screen_off_lte\tvalue=1', 'cfg\tkey=doze_level\tvalue=aggressive', 'cfg\tkey=doze_trim_whitelist\tvalue=0',
+  'cfg\tkey=ltpo_force\tvalue=1', 'cfg\tkey=ltpo_idle_speed\tvalue=balanced',
+  'cfg\tkey=sustained_temp_mode\tvalue=smart', 'cfg\tkey=perf_ceiling_pct\tvalue=100'].join('\n'));
+const ownRecs = logReportRecommendations(ownerNight).map(r => r.key + '=' + r.value).sort().join(',');
+chk(ownRecs === 'doze_trim_whitelist=1,ltpo_idle_speed=fast', 'the owner night offers the two remaining switches: ' + ownRecs);
+const ownTip = logReportTips(ownerNight, true).find(t => t.key === 'lr_tip_doze_trim');
+chk(ownTip && ownTip.vars.app === 'org.telegram.messenger' && ownTip.vars.n === '11', 'Doze trim names the app that kept waking the phone: ' + JSON.stringify(ownTip && ownTip.vars));
+const ownManual = logReportManualTips(ownerNight).map(t => t.key);
+chk(ownManual.indexOf('lr_tip_sync_long') >= 0 && ownManual.indexOf('lr_tip_aod_lit') >= 0, 'the card also lists what to do by hand: ' + ownManual.join(','));
+chk(logReportManualTips(ownerNight).every(t => !/\{[a-z]+\}/.test(logReportTipText(t))), 'a manual tip left a placeholder unfilled');
+ownerNight.sections.cover.on_min = '40';
+chk(!logReportRecommendations(ownerNight).some(r => r.key === 'ltpo_idle_speed'), 'under an hour of screen time the refresh advice stays quiet');
+const sysOnly = parseLogReport('meta\telapsed_min=500\nscr\toff_min=300\ton_min=60\nwl\tpkg=com.google.android.gms\tsec=4000\ncfg\tkey=doze_level\tvalue=aggressive\ncfg\tkey=wakelock_action\tvalue=0\n');
+chk(!logReportRecommendations(sysOnly).length, 'a system holder must not become an app restriction or a Doze-list trim: ' + JSON.stringify(logReportRecommendations(sysOnly)));
 const alreadySet = parseLogReport('meta\telapsed_min=200\nnight\tdur_min=240\tdrop=4\tpctph=1.0\tawake=8\ncfg\tkey=night_modem_idle\tvalue=1\ncfg\tkey=doze_level\tvalue=night\n');
 chk(!logReportRecommendations(alreadySet).length, 'already matching values were offered as changes');
 let exportCommands = [], exportErrno = 0; const exportToasts = [];
@@ -9221,6 +9252,7 @@ let adviceTips = [];
 function logReportRecommendations() { return adviceRecs; }
 function logReportTips() { return adviceTips; }
 function logReportTipText(tip) { return tip && tip.key || ''; }
+function logReportManualTips() { return []; }
 let staleAdviceRefreshes = 0;
 async function infAdviceLoad() { staleAdviceRefreshes++; }
 async function cfgLoad() { adviceCfgLoads++; return false; }

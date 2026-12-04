@@ -1610,6 +1610,15 @@ lk_emit_smart_records() {
     sed -n 's/^mem|/lab bus: /p; s/^now|/lab now: /p' "$_slf" | tr '|' ' '
     awk -F'|' '$1 == "voter" && NF == 4 { s = s (s ? ", " : "") $2 ":" $3 " (" $4 ")" } END { if (s != "") print "lab voters: " s }' "$_slf"
   fi
+  # Evolution windows the lab measured for an explicit experiment (evo_pin): copied so a night that
+  # counted no pair still shows each window's result (kept, busy, climate, traffic, ...).
+  _elf="${ASB_LK_EVO_LAB_FILE:-/dev/.asb/evo_lab.txt}"
+  if [ -r "$_elf" ]; then
+    cp "$_elf" "$LK_OUT_DIR/evo_lab.txt" 2>/dev/null
+    awk -F'|' '$1 == "win" && NF >= 20 { n++; r[$6]++; last = sprintf("#%s %s %s %d min%s", $3, $4, $6, $7 / 60, ($8 + 0 > 0 ? sprintf(", %d mW", $8) : "")) }
+      END { if (!n) exit; s = ""; for (q in r) s = s (s ? ", " : "") q " " r[q]
+        printf "evolution windows: %d measured (%s); last %s\n", n, s, last }' "$_elf"
+  fi
   echo "infinite-log Smart feedback: status=$(lk_state_kv smooth_log_status); accepted=$(lk_state_kv smooth_log_accepted); suppressed=$(lk_state_kv smooth_log_suppressed); rejected=$(lk_state_kv smooth_log_rejected)"
   echo "The log sends only sustained-jank probe hints. The native governor re-reads frames once, owns every A/B window and keeps plateau/recheck decisions."
   [ -r "$LK_SF_FILE" ] && cp "$LK_SF_FILE" "$LK_OUT_DIR/smart_log_feedback.env" 2>/dev/null || true

@@ -670,12 +670,41 @@ _controls() {
 }
 _debt() {
   echo "debt|field_aa|$( [ "$(_get aa_state)" = passed ] && [ "$(_get aa_gen)" = "$GEN" ] && echo 1 || echo 0)|1"
-  echo "debt|aa_pairs|$(_get aa_pairs | grep -E '^[0-9]+$' || echo 0)|${XP_aa_min_pairs:-3}"
+  _lp="$(_live_pairs aa)"
+  echo "debt|aa_pairs|${_lp:-$(_get aa_pairs | grep -E '^[0-9]+$' || echo 0)}|${XP_aa_min_pairs:-3}"
   echo "debt|aba_pairs|$(_get sel_pairs | grep -E '^[0-9]+$' || echo 0)|${XP_aba_min_pairs:-3}"
   echo "debt|holdout_pairs|$(_get holdout_pairs | grep -E '^[0-9]+$' || echo 0)|${XP_holdout_min_pairs:-2}"
   echo "debt|restore|$( [ "$(_get restore_state)" = proven ] && echo 1 || echo 0)|1"
   _ns="$(_judge aa "$(_get aa_exp)" | cut -d'|' -f14)"
   echo "debt|night_window_min|$(( ${_ns:-0} / 60 ))|${XP_night_min:-180}"
+}
+# V66 test49: a running experiment's own progress, from the owner's window lines. A field A/A
+# ran all night (04.12, OnePlus 15) with 3 of 6 windows measured, and the page said "0 of 3
+# pairs": the pair count is written only when a run ends. Counting what is in WIN changes no
+# verdict - the judge still decides at the end.
+_progress() {
+  _pe="$(_get exp_id)"
+  [ -n "$_pe" ] || return 0
+  case "$(_get exp_state)" in aa_running|experiment_A|experiment_B|holdout_running|restoring) : ;; *) return 0 ;; esac
+  _pp_plan="$(_get exp_plan)"
+  awk -F'|' -v x="$_pe" -v n="${#_pp_plan}" '
+    $1 == "acc" && $2 == x { st = $8 }
+    $1 == "win" && $2 == x {
+      w++; last = $6; lts = $20
+      if ($6 == "kept") { k++; if ($4 == "A" || $4 == "a") ka++; else kb++ }
+      else if ($6 == "short") sh++
+      else { rj++; r[$6]++ }
+    }
+    END {
+      rs = ""; for (q in r) rs = rs (rs == "" ? "" : ",") q ":" r[q]
+      pr = (ka < kb ? ka : kb); if (kb == 0) pr = int(ka / 2)
+      printf "x_prog_n=%d\nx_prog_kept=%d\nx_prog_short=%d\nx_prog_rejected=%d\nx_prog_reasons=%s\nx_prog_pairs=%d\nx_prog_last=%s\nx_prog_last_ts=%s\nx_prog_started=%s\n",
+        n, k, sh, rj, (rs == "" ? "-" : rs), pr, (last == "" ? "-" : last), (lts == "" ? "-" : lts), (st == "" ? "-" : st)
+    }' "$WIN" 2>/dev/null
+}
+_live_pairs() {  # kind: live pairs of the running experiment of this kind, else nothing
+  [ "$(_get exp_kind)" = "$1" ] || return 0
+  _progress | sed -n 's/^x_prog_pairs=//p'
 }
 _display_state() {
   # The state the page shows: a hold or block outranks the stored workflow state.
@@ -745,6 +774,7 @@ _status() {
   echo "x_lab_age_s=$( [ -n "$_lm" ] && echo $(( $(_now) - _lm )) || echo unknown)"
   for k in exp_id exp_kind exp_plan exp_arm exp_champ aa_state aa_reason aa_pairs aa_mean aa_t aa_quality sel_state sel_reason sel_pairs sel_mean sel_t sel_quality sel_arm holdout_state holdout_reason holdout_pairs holdout_mean holdout_exp restore_state restore_src promo_state promo_arm promo_exp last_release; do
     echo "x_$k=$(_get "$k")"; done
+  _progress
   echo "x_knob=$KNOB"
   echo "x_context=$CTX"
   echo "x_champion=$(_lab_champ)"
