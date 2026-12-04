@@ -413,6 +413,12 @@ if asb_feature_enabled AUDIO \
   esac
 fi
 
+# Plan 4 L3: the GPS XTRA certificate experiment binds its one-line gps.conf copy here, before
+# the GNSS HAL starts (only while started from the Infirmary; boot fuse and stale check inside).
+if [ -f /data/adb/asb/gnss_xtra/state ] && [ -f "$MODDIR/runtime/asb_gnss_xtra.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_gnss_xtra.sh" boot >/dev/null 2>&1
+fi
+
 if [ -f /data/adb/asb/camera_tools/webcam ] && [ -f "$MODDIR/runtime/asb_camera_tools.sh" ]; then
   sh "$MODDIR/runtime/asb_camera_tools.sh" webcam prop >/dev/null 2>&1
 fi

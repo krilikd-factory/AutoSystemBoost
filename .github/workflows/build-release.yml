@@ -187,6 +187,7 @@ jobs:
             "runtime/asb_zygisk_info.sh" \
             "runtime/asb_infirmary_probe.sh" \
             "runtime/asb_calls_2g.sh" \
+            "runtime/asb_gnss_xtra.sh" \
             "runtime/asb_lsposed_info.sh" \
             "runtime/asb_pressure.sh" \
             "runtime/asb_pressure_snapshot.sh" \
@@ -721,6 +722,7 @@ jobs:
             "runtime/asb_gnss_trim.sh" \
             "runtime/asb_infirmary_probe.sh" \
             "runtime/asb_calls_2g.sh" \
+            "runtime/asb_gnss_xtra.sh" \
             "runtime/asb_procstate.sh" \
             "runtime/asb_bg_buckets.sh" \
             "runtime/asb_net_apply.sh" \

@@ -737,6 +737,13 @@ case "$(grep -E '^[[:space:]]*bt_ldac_(quality|rate)=' "$MODDIR/config/governor.
     ) &
     ;;
 esac
+if [ -f /data/adb/asb/gnss_xtra/pending ] && [ -f "$MODDIR/runtime/asb_gnss_xtra.sh" ]; then
+  ( exec </dev/null >/dev/null 2>&1
+    _gx_i=0
+    while [ "$(getprop sys.boot_completed 2>/dev/null)" != 1 ] && [ "$_gx_i" -lt 120 ]; do sleep 5; _gx_i=$((_gx_i + 1)); done
+    [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_gnss_xtra.sh" booted
+  ) &
+fi
 if grep -qE '^[[:space:]]*net_calls_2g=1' "$MODDIR/config/governor.conf" 2>/dev/null && [ -f "$MODDIR/runtime/asb_calls_2g.sh" ]; then
   ( exec </dev/null >/dev/null 2>&1
     _c2_i=0

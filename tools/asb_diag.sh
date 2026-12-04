@@ -2759,6 +2759,12 @@ else
     no) P "  GPS symptom: none" ;;
     *) P "  GPS symptom: unknown (no TTFF statistics yet)" ;;
   esac
+  if [ -f "$MODDIR/runtime/asb_gnss_xtra.sh" ]; then
+    _gx="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_gnss_xtra.sh" status 2>/dev/null | grep -E '^(state|offer|ca_new|a_mean|now_mean)=' | tr '
+' ' ')"
+    P "  GPS XTRA experiment: ${_gx:-no answer}"
+    [ -s /data/adb/asb/gnss_xtra/log ] && P "  GPS XTRA last: $(tail -n 1 /data/adb/asb/gnss_xtra/log 2>/dev/null)"
+  fi
 fi
 
 # =====================================================================
