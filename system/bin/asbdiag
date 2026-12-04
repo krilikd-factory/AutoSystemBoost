@@ -2746,6 +2746,11 @@ else
     no) P "  calls symptom: none" ;;
     *) P "  calls symptom: unknown" ;;
   esac
+  if [ -f "$MODDIR/runtime/asb_calls_2g.sh" ]; then
+    _c2="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_calls_2g.sh" status 2>/dev/null | tr '\n' ' ')"
+    P "  calls fix (net_calls_2g=$(cfg net_calls_2g)): ${_c2:-no answer}"
+    [ -s /data/adb/asb/calls_2g.log ] && P "  calls fix last: $(tail -n 1 /data/adb/asb/calls_2g.log 2>/dev/null)"
+  fi
   _ca="$(_iv gnss_xtra_ca_path)"
   P "  GPS: XTRA CA $_ca$( [ "$_ca" != unset ] && printf ' (exists %s%s)' "$(_iv gnss_xtra_ca_exists)" "$( [ "$(_iv gnss_xtra_ca_exists)" = yes ] && printf ', %s certs' "$(_iv gnss_xtra_ca_certs)")") | PSDS/XTRA servers $(_iv gnss_psds_servers) | TTFF mean $(_iv gnss_ttff_mean_s) s over $(_iv gnss_ttff_samples) fixes"
   case "$(_iv gnss_symptom)" in

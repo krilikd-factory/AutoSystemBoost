@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds bin/asb_btcodec.dex from src/btcodec/asb/*.java.
+# Builds bin/asb_btcodec.dex from src/btcodec/asb/*.java (the BT codec helper and Net2g, the
+# calls-without-3G helper of runtime/asb_calls_2g.sh).
 # Uses the Android SDK that GitHub's Ubuntu runners ship (ANDROID_HOME / ANDROID_SDK_ROOT):
 # the newest platforms/android-*/android.jar and build-tools/*/d8. Only public classes are
 # referenced at compile time; every hidden or system API is reached through reflection, so any
