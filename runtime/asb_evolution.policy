@@ -9,7 +9,7 @@
 # The allowlist names only the existing Smart lab knobs. Each already has one owner (the
 # governor), read-back and restore; the evaluator adds no writer of its own.
 schema=2
-allow=radio,wake_lift,membus_on,membus_off,app1,app2,app3
+allow=radio,wake_lift,membus_on,membus_off,app1,app2,app3,membus_music
 # A verdict needs this many side-by-side pairs measured on the current build generation.
 min_pairs=6
 # Benefit: at least this much cheaper (fraction of the champion's cost) with t at least t_min.

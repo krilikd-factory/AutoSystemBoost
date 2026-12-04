@@ -4302,6 +4302,7 @@ html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
 .evo-pg-btn:not(:disabled):active { transform: scale(.97); background: var(--evolution-tint-strong); box-shadow: inset 0 0 0 1px var(--evolution-accent); }
 .evo-pg-btn:focus-visible { outline: 2px solid var(--evolution-accent); outline-offset: 2px; }
 .evo-pg-btn.armed { border-color: #ffcf8a; color: #ffe2b5; }
+.evo-pg-btn[aria-pressed="true"] { border-color: var(--evolution-accent); background: var(--evolution-tint-strong); box-shadow: inset 0 0 0 1px var(--evolution-accent); }
 .evo-pg-btn.stop { border-color: rgba(255,156,143,.6); background: rgba(255,120,100,.12); color: #ffd3cc; }
 .evo-pg-btn:disabled { opacity: .62; border-style: dashed; }
 .evo-pg-btn small { display: block; font-weight: 500; font-size: 11px; opacity: .85; }
@@ -14077,6 +14078,7 @@ function evolutionPageRender(list) {
 }
 async function evolutionPageLoad() {
   const seq = ++_evoPg.seq;
+  _evon.tried = false;
   _evoPg.busy = 'read'; evolutionPagePaint();
   /* The loading card reaches the screen before the root bridge is touched (fix287). */
   await asbPaintYield();
@@ -14431,6 +14433,160 @@ function evokKnobRows(b, g) {
     T('evok_recheck_back', 'returned after a firmware or kernel change: %s').replace('%s', km.recheck_back === null || km.recheck_back === undefined ? '?' : String(km.recheck_back))].join(' · '));
   evoxNote(b, T('evok_k_note', 'These are the lab\'s own measured numbers for this phone. A median is not a promised saving.'));
 }
+/* Evolution plan E5/E17/E18/E21: the goal, the night experiments, the registry and the fleet's
+ * hints. Read apart from the Executor's status, and only when one of their folds opens. */
+const EVON_CMD = function (a) { return 'MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_evolution_night.sh') + ' ' + a; };
+const EVON_GOALS = ['battery', 'balance', 'performance'];
+const EVON_STATES = ['running', 'canary', 'await', 'done', 'stopped'];
+const EVON_VERDICTS = ['won', 'lost_dearer', 'no_clear_saving', 'unmeasurable', 'awaiting_confirmation', 'await_write_failed',
+  'canary_passed', 'canary_rolled_back', 'too_few_nights', 'stopped', 'denied'];
+const EVON_KNOBS = ['night_lte', 'night_wifi_ps'];
+let _evon = { data: null, busy: '', msg: '', seq: 0, tried: false };
+function evonKv(parts) {
+  const o = {};
+  parts.forEach(function (x) { const p = x.indexOf('='); if (p > 0 && /^[a-z_0-9]{1,24}$/.test(x.slice(0, p))) o[x.slice(0, p)] = x.slice(p + 1).slice(0, 48); });
+  return o;
+}
+function evonParse(txt) {
+  const d = { ok: false, kv: {}, plan: null, knobs: [], nights: [], reg: [], hints: [], goal: 'battery' };
+  String(txt || '').split('\n').forEach(function (ln) {
+    ln = ln.trim(); if (!ln) return;
+    const m = /^([a-z_]+)=([A-Za-z0-9_.+\/*?-]{0,64})$/.exec(ln);
+    if (m) { d.kv[m[1]] = m[2]; if (m[1] === 'night_on') d.ok = true; if (m[1] === 'goal' && EVON_GOALS.indexOf(m[2]) >= 0) d.goal = m[2]; return; }
+    const f = ln.split('|');
+    if (f[0] === 'nplan' && f.length === 13) d.plan = evonKv(f.slice(1));
+    else if (f[0] === 'nknob' && f.length === 9 && EVON_KNOBS.indexOf(f[1]) >= 0)
+      d.knobs.push({ knob: f[1], state: evoxCode(f[2]), champ: f[3].slice(0, 16), chal: f[4].slice(0, 16), o: evonKv(f.slice(5)) });
+    else if (f[0] === 'nnight' && f.length >= 3 && f.length <= 16) d.nights.push(evonKv(f.slice(1)));
+    else if (f[0] === 'reg' && f.length === 12) d.reg.push({ name: evoxCode(f[1]), unit: evoxCode(f[2]), context: evoxCode(f[4]), values: f[5].slice(0, 64),
+      metric: evoxCode(f[6]), status: evoxCode(f[10]), have: f[11] === 'have=1' });
+    else if (f[0] === 'hint' && f.length === 9 && /^[A-Za-z0-9_.+?*-]+(\/[A-Za-z0-9_.+?*-]+){3}$/.test(f[1]))
+      d.hints.push({ stack: f[1], knob: evoxCode(f[2]), arm: f[3].replace(/[^A-Za-z0-9 %+.-]/g, '').slice(0, 24), o: evonKv(f.slice(4)) });
+  });
+  return d;
+}
+/* A fleet hint belongs to this phone when each part of its stack is this phone's or '*'. */
+function evonHintsHere(d) {
+  const me = String(d.kv.stack || '').split('/');
+  return d.hints.filter(function (h) {
+    const p = h.stack.split('/');
+    return p.length === 4 && me.length === 4 && p.every(function (x, i) { return x === '*' || x === me[i]; });
+  }).map(function (h) { h.spec = h.stack.split('/').filter(function (x) { return x !== '*'; }).length; return h; })
+    .sort(function (a, b) { return b.spec - a.spec || (parseInt(a.o.rank, 10) || 99) - (parseInt(b.o.rank, 10) || 99); });
+}
+async function evonLoad() {
+  const seq = ++_evon.seq;
+  _evon.tried = true; _evon.busy = 'read'; evolutionPagePaint();
+  await asbPaintYield();
+  if (seq !== _evon.seq) return;
+  let r = null;
+  const cmd = EVON_CMD('status') + '; ' + EVO_CMD('goal') + '; ' + EVO_CMD('registry') + '; cat ' + shQuote(MD + '/runtime/asb_evolution_fleet.tsv') + ' 2>/dev/null';
+  try { r = await asbRunDetached('evon', cmd, 30000); } catch (e) { r = null; }
+  if (seq !== _evon.seq) return;
+  _evon.busy = '';
+  const d = r ? evonParse(r.stdout) : null;
+  if (d && d.ok) { _evon.data = d; if (_evon.msg === T('evon_err', 'The night experiments could not be read. Nothing was changed.')) _evon.msg = ''; } else _evon.msg = T('evon_err', 'The night experiments could not be read. Nothing was changed.');
+  evolutionPagePaint();
+}
+async function evonAct(kind, arg) {
+  if (_evon.busy) return;
+  _evon.busy = kind; _evon.msg = ''; evolutionPagePaint();
+  let r = null;
+  const cmd = kind === 'goal' ? EVO_CMD('goal ' + arg) : EVON_CMD(arg);
+  try { r = await asbRunDetached('evona', cmd, 30000); } catch (e) { r = null; }
+  _evon.busy = '';
+  const res = r ? (/^result=([a-z_]+)$/m.exec(r.stdout || '') || [])[1] : '';
+  _evon.msg = res ? T('evon_res_' + res, res.replace(/_/g, ' ')) : T('evox_res_error', 'the action did not answer');
+  evonLoad();
+}
+function evonBtn(label, kind, arg, pressed) {
+  const b = evoxEl('button', 'evo-pg-btn', label); b.type = 'button'; b.setAttribute('data-evon', kind + ':' + arg);
+  if (pressed !== undefined) b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+  b.disabled = !!_evon.busy || !_evon.data;
+  b.onclick = function () { evonAct(kind, arg); };
+  return b;
+}
+function evonPct(x1000) { const v = parseInt(x1000, 10); return isFinite(v) ? (v > 0 ? '+' : '') + (v / 10).toFixed(1) + ' %' : '?'; }
+function evonKnobName(k) {
+  return k === 'night_lte' ? T('evon_k_lte', 'LTE only, screen off at night') : k === 'night_wifi_ps' ? T('evon_k_wifi', 'Wi-Fi power save at night')
+    : EVO_KNOBS.indexOf(k) >= 0 ? evolutionKnobName(k) : T('evon_reg_' + k, k.replace(/_/g, ' '));
+}
+function evonStatus(b) {
+  if (!_evon.data) {
+    if (_evon.busy === 'read') evoxNote(b, T('evon_loading', 'Reading the night experiments…'));
+    else if (!_evon.tried && !_evon.busy) { _evon.tried = true; evoxNote(b, T('evon_loading', 'Reading the night experiments…')); Promise.resolve().then(evonLoad); }
+    else if (!_evon.busy) {
+      evoxNote(b, _evon.msg || T('evon_err', 'The night experiments could not be read. Nothing was changed.'), true);
+      const r = evoxEl('button', 'evo-pg-btn', T('evox_refresh', 'Read again')); r.type = 'button'; r.setAttribute('data-evon', 'refresh');
+      r.onclick = function () { _evon.msg = ''; evonLoad(); }; b.appendChild(r);
+    }
+    return null;
+  }
+  if (!_evon.tried && !_evon.busy) { _evon.tried = true; Promise.resolve().then(evonLoad); }
+  if (_evon.busy) evoxNote(b, T('evon_busy', 'Working… the page updates when the phone answers.'));
+  else if (_evon.msg) evoxNote(b, _evon.msg);
+  return _evon.data;
+}
+function evonGoalPaint(b) {
+  const d = evonStatus(b); if (!d) return;
+  const acts = evoxEl('div', 'evo-pg-acts');
+  [['battery', T('evon_g_battery', 'Battery')], ['balance', T('evon_g_balance', 'Balance')], ['performance', T('evon_g_performance', 'Performance')]].forEach(function (x) {
+    acts.appendChild(evonBtn(x[1], 'goal', x[0], d.goal === x[0]));
+  });
+  b.appendChild(acts);
+  evoxNote(b, T('evon_g_' + d.goal + '_sub', ({ battery: 'Battery: a new value may cost a little smoothness or heat within the guards\' usual margin.',
+    balance: 'Balance: half that margin.', performance: 'Performance: no measurable loss of speed is allowed, and values that give up speed are not tried.' })[d.goal]));
+}
+function evonNightPaint(b) {
+  const d = evonStatus(b); if (!d) return;
+  const kv = d.kv, on = kv.night_on === '1';
+  evoxRow(b, T('evon_on', 'Night experiments'), on ? T('evon_on_yes', 'on: one setting is compared between nights, 00:00-06:00') : T('evon_on_no', 'off'));
+  evoxRow(b, T('evon_kenergy', 'Kernel energy counter'), kv.kernel_energy === '1' ? T('evon_ke_yes', 'KRILIKD: sleep and awake energy are counted apart')
+    : T('evon_ke_no', 'not available: the battery charge counter is used'));
+  const nn = parseInt(kv.nights, 10) || 0, need = parseInt(kv.need_pairs, 10) || 0;
+  evoxRow(b, T('evon_nights', 'Nights recorded'), String(nn) + (need ? ' · ' + T('evon_need', 'about %s pairs needed').replace('%s', String(need)) : ' · ' + T('evon_need_unknown', 'pairs needed: known after 6 nights')));
+  const p = d.plan;
+  if (p && EVON_STATES.indexOf(p.state) >= 0) {
+    evoxRow(b, evonKnobName(p.knob), [T('evon_st_' + p.state, p.state), String(p.champ) + ' → ' + String(p.chal),
+      T('evon_night_of', 'night %1 of %2').replace('%1', String(p.night)).replace('%2', String(p.of)),
+      T('evok_k_have', '%s pair(s) measured').replace('%s', String(p.pairs))].concat(parseInt(p.pairs, 10) > 0 ? [T('evok_k_med', 'median of pairs %s %').replace('%s', evonPct(p.median_x1000).replace(' %', ''))] : []).join(' · '));
+  }
+  d.knobs.forEach(function (k) {
+    if (k.state === 'not_applicable') { evoxRow(b, evonKnobName(k.knob), T('evon_na', 'not available on this phone')); return; }
+    const v = EVON_VERDICTS.indexOf(k.o.verdict) >= 0 ? T('evon_v_' + k.o.verdict, k.o.verdict.replace(/_/g, ' ')) : T('evon_v_none', 'no verdict yet');
+    evoxRow(b, evonKnobName(k.knob), v + (parseInt(k.o.pairs, 10) > 0 ? ' · ' + T('evok_k_have', '%s pair(s) measured').replace('%s', k.o.pairs) : ''), k.o.verdict === 'lost_dearer' || k.o.verdict === 'canary_rolled_back');
+  });
+  d.nights.slice(-5).reverse().forEach(function (n) {
+    const h = (parseInt(n.h_x100, 10) || 0) / 100;
+    evoxRow(b, T('evon_night', 'Night') + ' · ' + (n.arm === 'A' || n.arm === 'B' ? n.arm : '—'),
+      [h.toFixed(1) + ' ' + T('evon_h', 'h'), (parseInt(n.mw, 10) || 0) + ' mW', T('evon_awake', 'awake %s %').replace('%s', ((parseInt(n.awake_x1000, 10) || 0) / 10).toFixed(1)),
+        T('evon_wakes', '%s sleeps').replace('%s', String(parseInt(n.suspends, 10) || 0))].concat(n.ksrc === 'battery' ? [T('evon_ksrc', 'kernel counter')] : []).join(' · '), n.applied === '0');
+  });
+  const acts = evoxEl('div', 'evo-pg-acts');
+  if (p && p.state === 'await') { acts.appendChild(evonBtn(T('evon_allow', 'Apply the winner'), 'night', 'confirm allow')); acts.appendChild(evonBtn(T('evon_deny', 'Keep the old value'), 'night', 'confirm deny')); }
+  acts.appendChild(on ? evonBtn(T('evon_stop', 'Stop night experiments'), 'night', 'stop') : evonBtn(T('evon_start', 'Start night experiments'), 'night', 'start'));
+  b.appendChild(acts);
+  evoxNote(b, T('evon_note', 'A setting is tried only at night with the screen off and comes back when the screen turns on. A winner is applied only after enough pairs of nights, with the autopilot or your confirmation, and a canary takes it back if the next nights get dearer.'));
+  const hs = evonHintsHere(d).slice(0, 5);
+  if (hs.length) {
+    evoxRow(b, T('evon_fleet', 'Other phones (fleet hints)'), '');
+    hs.forEach(function (h) {
+      evoxRow(b, evonKnobName(h.knob) + ' · ' + h.arm, T('evon_fleet_row', '%1 report(s): %2 win(s), %3 loss(es)').replace('%1', h.o.reports || '0').replace('%2', h.o.wins || '0').replace('%3', h.o.losses || '0')
+        + (h.spec ? ' · ' + T('evon_fleet_same', 'phones like this one') : ' · ' + T('evon_fleet_all', 'all phones')));
+    });
+    evoxNote(b, T('evon_fleet_note', 'Hints only change which night setting is tried first; nothing is applied without this phone\'s own measurement.'));
+  }
+}
+function evonRegPaint(b) {
+  const d = evonStatus(b); if (!d) return;
+  if (!d.reg.length) { evoxNote(b, T('evon_reg_none', 'The registry could not be read.'), true); return; }
+  d.reg.forEach(function (r) {
+    const st = T('evon_rs_' + r.status, r.status);
+    evoxRow(b, evonKnobName(r.name), [st, r.unit === 'night' ? T('evon_unit_night', 'at night') : r.unit === 'block' ? T('evon_unit_block', 'in lab blocks') : '',
+      r.have ? '' : T('evon_reg_missing', 'this phone lacks what it needs')].filter(Boolean).join(' · '), !r.have && r.status === 'active');
+  });
+  evoxNote(b, T('evon_reg_note', 'Every setting the engine may try, with its rules. Protected ones (games, navigation) are never experimented on.'));
+}
 function evolutionPagePaint() {
   const root = _el('evoPageRoot'); if (!root) return;
   root.textContent = '';
@@ -14581,6 +14737,8 @@ function evolutionPagePaint() {
     evoxRow(b, T('evox_t_heat', 'Heat'), T('evox_t_heat_sub', 'not judged for the screen-off bus (the lab exempts it); the owner stops on climate changes'));
     evoxRow(b, T('evox_t_press', 'Cores at their ceiling'), T('evox_t_na_off', 'not measured: the screen is off in this context'));
   });
+  evoxFold(adv, 'goal', T('evon_f_goal', 'Goal'), evonGoalPaint);
+  evoxFold(adv, 'night', T('evon_f_night', 'Night experiments'), evonNightPaint);
   evoxFold(adv, 'knobs', T('evok_f_knobs', 'Each setting: the lab\'s own numbers'), function (b) { evokKnobRows(b, g); });
   evoxFold(adv, 'gates', T('evox_f_gates', 'Why actions are unavailable'), function (b) {
     let any = false;
@@ -14629,6 +14787,7 @@ function evolutionPagePaint() {
     });
     g.ev.forEach(function (x) { evoxRow(b, T('evox_h_shadow', 'Shadow: the lab\'s own trials') + ' · ' + evolutionKnobName(x.knob), T('evo_v_' + x.verdict, EVO_VERDICT_TEXT[x.verdict] || x.verdict) + ' · ' + T('evo_r_' + x.why, EVO_REASON_TEXT[x.why] || x.why.replace(/_/g, ' '))); });
   });
+  evoxFold(adv, 'reg', T('evon_f_reg', 'Settings the engine may try'), evonRegPaint);
   evoxFold(adv, 'rep', T('evox_f_rep', 'Reports and technical data'), function (b) {
     const acts = evoxEl('div', 'evo-pg-acts');
     [['export', T('evox_export', 'Sanitized report')], ['passport', T('evox_passport', 'Capability passport')]].forEach(function (x) {
@@ -26311,7 +26470,7 @@ function smart7LearnParse(txt) {
     const f = ln.split('|');
     const gm = f[0] === 'meter' && f.length >= 2 ? /^gauge_x100=(-?\d+)$/.exec(f[1]) : null;
     if (gm) { g.gauge = parseInt(gm[1], 10); return; }
-    if (f[0] === 'knob' && (f.length === 18 || f.length === 20) && /^(radio|wake_lift|membus_on|membus_off|app[123])$/.test(f[1]) &&
+    if (f[0] === 'knob' && (f.length === 18 || f.length === 20) && /^(radio|wake_lift|membus_on|membus_off|membus_music|app[123])$/.test(f[1]) &&
         /^(off|free|best|testing|watching)$/.test(f[2])) {
       g.lab.push({ name: f[1], state: f[2], best: f[3], trying: f[4], pairs: num(f[5]), diff: num(f[6]) / 10,
         gain: num(f[10]) / 10, wins: num(f[11]), reopen: num(f[13]), blocks: num(f[14]),
@@ -26434,6 +26593,7 @@ function smart7LabRows(g, nm) {
     if (k.name === 'wake_lift') return T('s7l_lab_lift', 'Wake lift');
     if (k.name === 'membus_on') return T('s7l_lab_mem_on', 'Memory bus, screen on');
     if (k.name === 'membus_off') return T('s7l_lab_mem_off', 'Memory bus, screen off');
+    if (k.name === 'membus_music') return T('s7l_lab_mem_mus', 'Memory bus, music with the screen off');
     return T('s7l_lab_app', 'App: %s').replace('%s', k.pkg ? nm(k.pkg) : k.name);
   };
   out.push(logReportRow(T('s7l_lab', 'Smart lab: settings tried side by side'), '', false));
@@ -26640,7 +26800,7 @@ function zygiskLinkCard() {
  * saving. It has no button: nothing here applies a setting. Every value is parsed strictly
  * (a malformed number is unknown, never 0) and inserted as text. */
 let _zyEvo = null;
-const EVO_KNOBS = ['radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3'];
+const EVO_KNOBS = ['radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3', 'membus_music'];
 const EVO_VERDICTS = ['eligible_for_holdout', 'rejected', 'inconclusive', 'held', 'blocked'];
 /* English fallbacks, so a missing locale file never shows a bare code. */
 const EVO_VERDICT_TEXT = {"eligible_for_holdout": "eligible for a holdout check", "rejected": "rejected", "inconclusive": "undecided", "held": "held", "blocked": "cannot judge"};
@@ -26672,7 +26832,7 @@ function evolutionParse(out) {
 }
 function evolutionKnobName(k) {
   return T('evo_k_' + k, ({ radio: '5G only when needed', wake_lift: 'Wake lift', membus_on: 'Memory bus, screen on',
-    membus_off: 'Memory bus, screen off', app1: 'App 1', app2: 'App 2', app3: 'App 3' })[k] || k);
+    membus_off: 'Memory bus, screen off', app1: 'App 1', app2: 'App 2', app3: 'App 3', membus_music: 'Memory bus, music with the screen off' })[k] || k);
 }
 function evoFix(v, mul, dig, sign) {
   if (v === null || v === undefined) return T('evo_unknown', 'unknown');

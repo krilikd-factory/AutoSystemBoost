@@ -33,13 +33,15 @@ MEASURE="${ASB_EVO_MEASURE:-$(dirname "$ENGINE")/asb_measure.gen}"
 GATE="${ASB_EVO_GATE:-/dev/.asb/evo_gate}"
 ASB_BIN="${ASB_EVO_BIN:-asb}"
 J="$D/journal"
-KNOBS='radio wake_lift membus_on membus_off app1 app2 app3'
+KNOBS='radio wake_lift membus_on membus_off app1 app2 app3 membus_music'
 SCHEMA=4          # journal/kstat/fixture contract; part of the trust key (4: executor notes, range checks)
 EXEC_STATE="${ASB_EVO_EXEC_STATE:-$D/exp/state}"
 
 _now() { case "${ASB_EVO_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_EVO_NOW" ;; esac; }
 _sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -c1-64; else cksum | tr -c '0-9\n' ' ' | awk '{ printf "ck%s\n", $1 }'; fi; }
 _clean() { tr ' ' '_' | tr -cd 'A-Za-z0-9_.:=,;+%/-'; }
+# Evolution plan E18: the goal the lab works to (src/asb_lab.h reads the same file).
+_goal() { _g="$(head -n 1 "$D/goal" 2>/dev/null | tr -cd 'a-z')"; case "$_g" in balance|performance) echo "$_g" ;; *) echo battery ;; esac; }
 
 # ---- constitution ---------------------------------------------------------------------------
 P_OK=0; P_HASH=none
@@ -285,7 +287,7 @@ END {
       sd = (vb > 0) ? sqrt(vb) : 0
       t = (sd > 0 && nb > 0) ? -mb / (sd / sqrt(nb)) : 0
       # Scale quality: the meter, and for a screen-on knob frames counted in its pairs.
-      screen_on = (k != "membus_off")
+      screen_on = (k != "membus_off" && k != "membus_music")
       if (meter == "high") quality = "valid"; else if (meter == "medium" || meter == "low") quality = "limited"; else quality = "unknown"
       qwhy = (meter == "high") ? "" : (meter == "unknown" ? "meter_unknown" : "meter_limited")
       if (quality == "valid" && screen_on && jpb == 0) { quality = "limited"; qwhy = "insufficient_jank_coverage" }
@@ -293,7 +295,7 @@ END {
       if (quality == "valid" && lab_age > 86400) { quality = "limited"; qwhy = "stale_evidence" }
     }
     # The lab exempts the screen-off bus and the wake lift from the warming gate; so does this.
-    heatgate = (k != "membus_off" && k != "wake_lift")
+    heatgate = (k != "membus_off" && k != "membus_music" && k != "wake_lift")
     if (!policy_ok) { verdict = "blocked"; why = "policy_invalid" }
     else if (st[k] == "off" || st[k] == "free") { verdict = "blocked"; why = (st[k] == "free" ? "no_app_assigned" : "lab_off") }
     else if (k in bad) { verdict = "blocked"; why = "malformed_statistics" }
@@ -536,6 +538,7 @@ _status() {
   echo "journal_entries=$( [ -s "$J" ] && wc -l < "$J" | tr -d ' ' || echo 0)"
   echo "autopilot=$( [ -e "$D/auto" ] && echo 1 || echo 0)"
   echo "confirm_each=$( [ -e "$D/confirm_each" ] && echo 1 || echo 0)"
+  echo "goal=$(_goal)"
   # The lab's own numbers for the plan's page: noise, pairs needed, stage, why blocks were lost.
   grep -E '^(kx|offw|offg|kmode)[|]' "$LAB" 2>/dev/null
   [ -n "$EV" ] && printf '%s\n' "$EV"
@@ -567,6 +570,34 @@ case "${1:-status}" in
     _verify inc
     if [ "$J_STATE" = damaged ]; then _unlock; echo 'result=journal_damaged'; exit 7; fi
     if _append "note:$2" "${3:-}"; then _trim; _unlock; echo 'result=recorded'; else _unlock; echo 'result=error'; exit 6; fi ;;
+  goal)
+    # E18: battery (the default) keeps the guards' slack, balance halves it, performance allows
+    # no measurable loss and tries nothing that gives up speed. Journaled like a consent.
+    case "${2:-}" in
+      battery|balance|performance) mkdir -p "$D" 2>/dev/null
+        printf '%s\n' "$2" > "$D/goal.t" 2>/dev/null && mv -f "$D/goal.t" "$D/goal" 2>/dev/null || { echo 'result=error'; exit 6; } ;;
+      '') echo "goal=$(_goal)"; exit 0 ;;
+      *) echo 'result=invalid_goal'; exit 2 ;;
+    esac
+    "$ASB_BIN" evo-check >/dev/null 2>&1 &
+    _policy; _identity
+    if _lock; then _verify inc; [ "$J_STATE" = damaged ] || { _append note:consent "what=goal;state=$2;id=$GEN"; _trim; }; _unlock; fi
+    echo "result=$2" ;;
+  registry)
+    # E17: the settings the engine may try, with whether this phone has what each one needs.
+    _reg="${ASB_EVO_REGISTRY:-$(dirname "$ENGINE")/asb_evolution_registry.tsv}"
+    _caps="$(sed -n 's/^tokens=//p' /sys/kernel/krilikd/caps 2>/dev/null)"
+    _bus=0; grep -q '^mem|' "$LAB" 2>/dev/null && ! grep -q '^mem|none|' "$LAB" 2>/dev/null && _bus=1
+    awk -F'|' -v caps=" $_caps " -v bus="$_bus" -v iw="$(command -v iw >/dev/null 2>&1 && echo 1 || echo 0)" \
+        -v ke="$( [ -r /sys/kernel/krilikd/energy ] && echo 1 || echo 0)" '
+      /^#/ || NF != 10 { next }
+      { need = $9; have = 1
+        if (need ~ /^krilikd_caps_/) { t = substr(need, 14); have = index(caps, " " t " ") > 0 }
+        else if (need == "krilikd_energy") have = ke
+        else if (need == "bus_dcvs_voters") have = bus
+        else if (need == "iw") have = iw
+        printf "reg|%s|have=%d\n", $0, have }' "$_reg" 2>/dev/null
+    exit 0 ;;
   autopilot|confirm-each)
     # Evolution plan E11: one consent. With the autopilot on, a change the lab found twice (a
     # first run and its repeat) is applied once the Evolution check agrees, under the canary
@@ -605,7 +636,7 @@ case "${1:-status}" in
           } else {
             if (st[k] != "await_engine") continue
             t = (v[k] > 0 && n[k] > 0) ? -m[k] / sqrt(v[k] / n[k]) : 0
-            heatgate = (k != "membus_off" && k != "wake_lift")
+            heatgate = (k != "membus_off" && k != "membus_music" && k != "wake_lift")
             d = "deny"
             if (!policy_ok) why = "policy_invalid"
             else if (safe) why = "safe_mode"
@@ -622,7 +653,7 @@ case "${1:-status}" in
           }
           printf "gate1|knob=%s|c=%s|decision=%s|why=%s\n", k, tr[k], d, why
         } }' "$LAB")"
-    case "${2:-}" in ''|radio|wake_lift|membus_on|membus_off|app1|app2|app3) : ;; *) echo 'result=invalid_knob'; exit 2 ;; esac
+    case "${2:-}" in ''|radio|wake_lift|membus_on|membus_off|app1|app2|app3|membus_music) : ;; *) echo 'result=invalid_knob'; exit 2 ;; esac
     [ -z "${2:-}" ] || case "${3:-}" in allow|deny) : ;; *) echo 'result=invalid_answer'; exit 2 ;; esac
     _g="$(printf '%s\n' "$_lines" | grep '^gate1|')"
     if [ -z "$_g" ]; then echo 'result=nothing_waiting'; exit 0; fi

@@ -193,3 +193,60 @@ is described as measuring only while the owner reports a window phase (`x_owner_
 nothing. A finished run (`rolled_back`, `rejected`, …) no longer blocks a start as
 `experiment_running`; the gates (field A/A, generation, holdout, restore proof, Safe mode, canary
 lock) are unchanged.
+
+## 15. Nights, goal, registry, launch times, music, fleet (test35)
+
+Evolution plan E4, E5 and E17-E21. Everything below is off or neutral until the owner turns it
+on, and none of it has been measured on a phone yet: these are rules, not savings.
+
+**E5 — a night as the unit.** The governor's night sampler (`src/asb_evonight.h`) writes one line
+to `/data/adb/asb/evolution/nights.tsv` per night: the unplugged screen-off time between 00:00
+and 06:00 local time (3 h or more, stretches of 60 s or more), the charge spent, the share awake,
+the mobile traffic, the suspends, whether the night's setting was applied in every stretch and
+how long music played. `runtime/asb_evolution_night.sh start` turns night experiments on (Evolution
+page → Night experiments). Two knobs: `night_lte` (`net_screen_off_lte` 0/1) and `night_wifi_ps`
+(`wifi_powersave` off/screen_off; skipped with `always`). Nights alternate ABBA; a night counts
+only when clean (applied in every stretch, ≥ 3 h, music under 10 %, the same arm all night). The
+cost is corrected for traffic with a slope learnt on champion nights; the awake share is shown,
+never subtracted. A decision needs 4-7 pairs: a win is a median and mean 3 % or more cheaper with
+t beyond the 97.5 % point; plainly dearer (5 %) stops after 3 pairs; where the phone's own
+night-to-night noise (median absolute deviation of consecutive champion nights of one run) would
+need more than 7 pairs, the knob is `unmeasurable`. A win is written by `asb_config_safe.sh` only
+with the autopilot; otherwise it waits for "Apply the winner". Four canary nights follow; 3 %
+dearer than the old setting rolls it back. The tuner applies the night's value only with the
+screen off, inside the armed window, never in Safe mode, and drops it when the screen comes on.
+
+**E4 — KRILIKD energy.** With a KRILIKD kernel that has `/sys/kernel/krilikd/energy` (contract 1,
+source battery), the night line also carries the kernel's split into sleep and awake time and
+charge (`ksrc=krilikd`); otherwise `ksrc=none`. The ASB side reads only `contract=1`.
+
+**E17 — registry.** `runtime/asb_evolution_registry.tsv`: every setting the engine may try, with
+unit, owner, context, values, metric, guards, rollback, needs and status. `asb_evolution.sh
+registry` adds `have=0/1` for what this phone has. Games and navigation are `protected`.
+
+**E18 — goal.** `asb_evolution.sh goal battery|balance|performance` (Evolution page → Goal).
+Battery keeps the guards' usual slack, balance halves it, performance allows no measurable loss
+and does not try the settings that give up speed (wake lift −15, a bus cap with the screen on, an
+app leaning lower). The choice is journaled as a consent.
+
+**E19 — music with the screen off.** A separate lab knob `membus_music` (bus free / 75 % / 50 %)
+runs its own blocks while music plays with the screen off; the quiet-idle knob no longer gets
+those blocks. Traffic is weighted ×2 in its guard. Nothing detects an audible dropout: only the
+two steps are tried, and the champion comes back at the end of every block.
+
+**E20 — launch times.** After an app block the governor runs `runtime/asb_launch_probe.sh` once,
+within its fork budget: it reads Android's own launch-time logs for that one app since the block
+began (`wm_activity_launch_time`, or the "Displayed" line) and writes only numbers to
+`/dev/.asb/launch.txt`. A challenger whose median launch is slower than the champion's by more
+than the goal's slack (15 % on battery) + 30 ms, with 5 launches a side, loses. No logged
+launches, no guard. Log formats differ between Android versions; not yet checked on a phone.
+
+**E21 — fleet hints.** `runtime/asb_evolution_fleet.tsv` comes from the ASB-logs intake
+(`scripts/fleet_hints.py`), counted by reports, not devices. A hint only changes which night knob
+is tried first; nothing is applied because another phone won with it. Lab hints are only shown.
+
+**measure_gen 3.** The night sampler is measuring code: pairs of test34 and earlier are not
+compared with pairs of test35.
+
+What to send after a week: `asbdiag` (sections "Night experiments", "kenergy", "klaunch", "reg",
+"Fleet hints") and the Evolution page's Night experiments fold.
