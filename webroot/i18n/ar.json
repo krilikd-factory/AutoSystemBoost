@@ -4511,7 +4511,7 @@
   "console_grp_stock": "افتراضي",
   "console_sum_changed": "معدّل · %n",
   "console_sum_stock": "افتراضي · %n",
-  "dbg_send_btn": "إرسال السجلات إلى Bugs",
+  "dbg_send_btn": "إرسال السجلات",
   "dbg_send_confirm": "انقر مرة أخرى: أحزم asbdiag والسجل اللانهائي ثم أفتح Bugs",
   "dbg_send_diag_first": "أنشئ asbdiag جديدًا أولًا · انتظر",
   "dbg_send_none": "لا يوجد asbdiag ولا سجل لانهائي",
@@ -5254,5 +5254,10 @@
   "inf_fix_state_data": "تم حظر بيانات الخلفية لهذا التطبيق.",
   "inf_fix_bg_note": "يمنع Android التطبيق من العمل في الخلفية حتى تتراجع؛ قد تتأخر إشعاراته.",
   "inf_fix_data_note": "في الخلفية لا يحصل التطبيق على بيانات عبر شبكة الجوال؛ لا يتأثر Wi-Fi والتطبيق المفتوح.",
-  "inf_fix_sysui_note": "يغيّر إعدادًا في شريط الحالة؛ التراجع يعيده."
+  "inf_fix_sysui_note": "يغيّر إعدادًا في شريط الحالة؛ التراجع يعيده.",
+  "zy_hero_procs": "عمليات حية",
+  "zy_hero_apps": "تطبيقات مختارة",
+  "zy_hero_feats": "ميزات مفعّلة",
+  "zy_controls_title": "المفاتيح",
+  "zy_controls_on": "%1 من %2 مفعّلة"
 }

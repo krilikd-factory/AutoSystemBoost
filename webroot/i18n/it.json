@@ -4511,7 +4511,7 @@
   "console_grp_stock": "di serie",
   "console_sum_changed": "modificato · %n",
   "console_sum_stock": "di serie · %n",
-  "dbg_send_btn": "Invia i log a Bugs",
+  "dbg_send_btn": "Invia i log",
   "dbg_send_confirm": "Tocca di nuovo: impacchetto asbdiag e il log infinito e apro Bugs",
   "dbg_send_diag_first": "Prima creo un asbdiag aggiornato · attendi",
   "dbg_send_none": "Nessun asbdiag né log infinito da inviare",
@@ -5254,5 +5254,10 @@
   "inf_fix_state_data": "Dati in background bloccati per questa app.",
   "inf_fix_bg_note": "Android impedisce all’app di funzionare in background finché non annulli; le sue notifiche possono arrivare in ritardo.",
   "inf_fix_data_note": "In background l’app non riceve dati sulla rete mobile; il Wi-Fi e l’app in primo piano non sono toccati.",
-  "inf_fix_sysui_note": "Cambia un’impostazione della barra di stato; Annulla la ripristina."
+  "inf_fix_sysui_note": "Cambia un’impostazione della barra di stato; Annulla la ripristina.",
+  "zy_hero_procs": "processi attivi",
+  "zy_hero_apps": "app scelte",
+  "zy_hero_feats": "funzioni attive",
+  "zy_controls_title": "Interruttori",
+  "zy_controls_on": "%1 su %2 attivi"
 }
