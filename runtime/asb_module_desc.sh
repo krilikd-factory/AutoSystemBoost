@@ -41,8 +41,8 @@ asb_md_zygisk() {
     not_installed) printf '[Zygisk 🧩 not installed ⛔]' ;;
     safe) printf '[Zygisk 🧩 safe mode 🛟]' ;;
     connected) printf '[Zygisk 🧩 connected ✅]' ;;
-    confirmed) printf '[Zygisk 🧩 channel confirmed ✅]' ;;
-    quiet) printf '[Zygisk 🧩 confirmed · quiet 💤]' ;;
+    confirmed) printf '[Zygisk 🧩 connected ✅]' ;;
+    quiet) printf '[Zygisk 🧩 connected · quiet 💤]' ;;
     idle) printf '[Zygisk 🧩 idle 💤]' ;;
     waiting) printf '[Zygisk 🧩 waiting ⏳]' ;;
     rejected) printf '[Zygisk 🧩 companion rejected events ⚠️]' ;;

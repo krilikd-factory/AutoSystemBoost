@@ -5441,7 +5441,25 @@ html[dir="rtl"] .status-row #cfgBackChip .live-chip-ico { transform: scaleX(-1);
 .header .theme-toggle { flex: 0 0 auto; border-radius: 12px; }
 .header .theme-toggle::before, .header .theme-choice { border-radius: 9px; }
 .header .status-row { display: flex; width: calc(100% + 40px); max-width: none; box-sizing: border-box; border-radius: 16px; justify-content: flex-start; }
-.header .status-row .island-actions { margin-inline-start: auto; }
+/* test50 (owner, 04.12): spanning the column left the centred content floating in empty pill
+ * (a blank left half in the meta capsule, a gap between the profile value and Logs). The
+ * content now fills the capsules as segments, like the theme switch beside it: chip, version
+ * and Zygisk are equal cells split by the same hairlines, and Logs/Channel share all the room
+ * after the profile value. */
+.header .hdr-cap { padding: 0 4px; }
+.header .hdr-cap > .badge, .header .hdr-cap > .zygisk-header-link {
+  flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center;
+  align-self: stretch; margin-inline-start: 0; padding: 0 6px; text-align: center;
+}
+.header .hdr-cap > .badge + .badge, .header .hdr-cap > .zygisk-header-link {
+  margin-inline-start: 0; padding-inline-start: 6px; border-inline-start: 0;
+  background: linear-gradient(var(--cap-edge), var(--cap-edge)) left center / 1px 14px no-repeat;
+}
+html[data-asb-theme="light"] .header .hdr-cap > .badge + .badge { background: linear-gradient(var(--cap-edge), var(--cap-edge)) left center / 1px 14px no-repeat !important; }
+html[dir="rtl"] .header .hdr-cap > .badge + .badge, html[dir="rtl"] .header .hdr-cap > .zygisk-header-link { background-position: right center !important; }
+.header .hdr-cap > .zygisk-header-link { min-height: 0; }
+.header .status-row .island-actions { flex: 1 1 auto; justify-content: space-evenly; margin-inline-start: 10px; padding-inline-start: 4px; }
+.header .status-row .island-btn { flex: 1 1 0; justify-content: center; }
 .header .status-val { border-radius: 10px; font-family: var(--sans); font-weight: 800; letter-spacing: .5px; }
 .header .island-btn, .header .status-row #cfgBackChip { border-radius: 10px; }
 .header .device-line { letter-spacing: .3px; opacity: .9; }
