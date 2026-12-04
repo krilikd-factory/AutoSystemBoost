@@ -9762,11 +9762,8 @@ cat > "$T/sim.c" <<X
 #define ASB_LAB_GATE_FILE "$T/evo_gate"
 #define ASB_LAB_EVO_AUTO "$T/evo_auto"
 #define ASB_LAB_EVO_CONFIRM "$T/evo_confirm"
-#define ASB_LAB_X_FILE "$T/labx.bin"
 #define ASB_LAB_SUMMARY "$T/lab.txt"
 #define ASB_LAB_RADIO_FILE "$T/lab_radio"
-#define ASB_LAB_EVO_AUTO "$T/auto"
-#define ASB_LAB_EVO_CONFIRM "$T/confirm"
 #include "$ROOT/src/asb_lab.h"
 X
 cat >> "$T/sim.c" <<'X'
