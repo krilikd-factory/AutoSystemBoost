@@ -5061,5 +5061,6 @@
   "lr_tip_ltpo_video": "De la vidéo a été lue écran allumé pendant {min}. « {set} » abaisse le panneau à 60 Hz pendant la lecture sans toucher ; tout contact rétablit la fréquence.",
   "lr_tip_hz_force": "Le panneau a tourné au-dessus de 60 Hz {share}% du temps d'écran, à {ma} mA en moyenne contre {lo} mA à 60 Hz (l'écart inclut aussi le contenu affiché, ce n'est donc pas une économie mesurée). « {set} » laisse le panneau baisser sa fréquence quand rien ne bouge ; un redémarrage est nécessaire.",
   "lr_tip_hz_fast": "Le panneau a tourné au-dessus de 60 Hz {share}% du temps d'écran, à {ma} mA en moyenne contre {lo} mA à 60 Hz (l'écart inclut aussi le contenu affiché, ce n'est donc pas une économie mesurée). « {set} » = Rapide baisse la fréquence plus tôt après le dernier contact.",
-  "lr_tip_hz_high": "Le panneau a tourné au-dessus de 60 Hz {share}% du temps d'écran, à {ma} mA en moyenne contre {lo} mA à 60 Hz. La baisse au repos est déjà la plus rapide ; le reste est ce que demandent les apps."
+  "lr_tip_hz_high": "Le panneau a tourné au-dessus de 60 Hz {share}% du temps d'écran, à {ma} mA en moyenne contre {lo} mA à 60 Hz. La baisse au repos est déjà la plus rapide ; le reste est ce que demandent les apps.",
+  "lr_open_setting": "Ouvrir le réglage"
 }
