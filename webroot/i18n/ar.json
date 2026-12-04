@@ -5134,5 +5134,11 @@
   "lvh_long_drain": "متوسط الاستهلاك %1 %/س",
   "lvh_long_scr": "الشاشة تعمل %1 · مطفأة %2 %/س",
   "lvh_long_jank": "إطارات متأخرة %1% من %2",
-  "lvh_long_t": "للمقارنة - السجل الدائم"
+  "lvh_long_t": "للمقارنة - السجل الدائم",
+  "dev_zygisk_metric_policy_ok": "مطبّقة",
+  "dev_zygisk_metric_policy_wait": "لم تُطبَّق بعد",
+  "dev_zygisk_fresh_current": "الأحداث حديثة",
+  "dev_zygisk_fresh_stale_over_5_minutes": "الأحداث أقدم من 5 دقائق",
+  "dev_zygisk_fresh_no_event_state": "لا أحداث بعد",
+  "dev_zygisk_value_none": "لا شيء"
 }

@@ -5134,5 +5134,11 @@
   "lvh_long_drain": "Mittlerer Verbrauch %1 %/h",
   "lvh_long_scr": "Bildschirm an %1 · aus %2 %/h",
   "lvh_long_jank": "Späte Frames %1% von %2",
-  "lvh_long_t": "Zum Vergleich – das Dauerprotokoll"
+  "lvh_long_t": "Zum Vergleich – das Dauerprotokoll",
+  "dev_zygisk_metric_policy_ok": "angewendet",
+  "dev_zygisk_metric_policy_wait": "noch nicht angewendet",
+  "dev_zygisk_fresh_current": "Ereignisse aktuell",
+  "dev_zygisk_fresh_stale_over_5_minutes": "Ereignisse älter als 5 min",
+  "dev_zygisk_fresh_no_event_state": "noch keine Ereignisse",
+  "dev_zygisk_value_none": "keine"
 }
