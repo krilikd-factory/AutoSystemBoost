@@ -418,6 +418,9 @@ fi
 if [ -f /data/adb/asb/gnss_xtra/state ] && [ -f "$MODDIR/runtime/asb_gnss_xtra.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_gnss_xtra.sh" boot >/dev/null 2>&1
 fi
+if [ -f /data/adb/asb/cn_gms/state ] && [ -f "$MODDIR/runtime/asb_cn_gms.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_cn_gms.sh" boot >/dev/null 2>&1
+fi
 
 if [ -f /data/adb/asb/camera_tools/webcam ] && [ -f "$MODDIR/runtime/asb_camera_tools.sh" ]; then
   sh "$MODDIR/runtime/asb_camera_tools.sh" webcam prop >/dev/null 2>&1

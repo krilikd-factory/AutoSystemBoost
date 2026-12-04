@@ -2765,6 +2765,26 @@ else
     P "  GPS XTRA experiment: ${_gx:-no answer}"
     [ -s /data/adb/asb/gnss_xtra/log ] && P "  GPS XTRA last: $(tail -n 1 /data/adb/asb/gnss_xtra/log 2>/dev/null)"
   fi
+  if [ -f "$MODDIR/runtime/asb_aa_wifi.sh" ]; then
+    _aa="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_aa_wifi.sh" status 2>/dev/null | grep -E '^(installed|on|car|active|throttle|watch)=' | tr '\n' ' ')"
+    P "  Android Auto Wi-Fi (L4): ${_aa:-no answer}"
+    [ -s /data/adb/asb/aa_wifi/log ] && P "  Android Auto Wi-Fi last: $(tail -n 1 /data/adb/asb/aa_wifi/log 2>/dev/null)"
+  fi
+  if [ -f "$MODDIR/runtime/asb_cn_gms.sh" ]; then
+    _cg="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_cn_gms.sh" status 2>/dev/null | grep -E '^(rom_cn|feature|state|offer)=' | tr '\n' ' ')"
+    P "  Google features on CN ROM (L6): ${_cg:-no answer}"
+    [ -s /data/adb/asb/cn_gms/log ] && P "  Google features last: $(tail -n 1 /data/adb/asb/cn_gms/log 2>/dev/null)"
+  fi
+  if [ -f "$MODDIR/runtime/asb_lsp_catalog.sh" ]; then
+    _lc="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lsp_catalog.sh" status 2>/dev/null | grep -E '^(major|lsposed|db|mod_[a-z]+|miss_[a-z]+)=' | tr '\n' ' ')"
+    P "  LSPosed fixes for ColorOS (L7): ${_lc:-no answer}"
+  fi
+  # L8: Wi-Fi 7 MLO. Only the shell command names and the mode word - never a network name or address.
+  _mlo="$(cmd wifi help 2>/dev/null | grep -oiE '^[[:space:]]*[a-z][a-z0-9-]*mlo[a-z0-9-]*' | tr -d ' \t' | sort -u | tr '\n' ' ')"
+  P "  Wi-Fi 7 MLO (L8): shell commands: ${_mlo:-none}"
+  case " $_mlo " in *" get-mlo-mode "*)
+    P "  Wi-Fi 7 MLO mode: $(cmd wifi get-mlo-mode 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9_ =:-' | cut -c1-60)" ;;
+  esac
 fi
 
 # =====================================================================

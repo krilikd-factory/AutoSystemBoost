@@ -14852,6 +14852,9 @@ printf 'gms_trim=strict\n' > "$T/mod/config/governor.conf"; r push-fix | grep -q
 printf 'gms_trim=lite\n' > "$T/mod/config/governor.conf"
 # Chinese ColorOS without FCMFix: named; with FCMFix: not.
 echo CN > "$T/st/region"; case " $(f) " in *" fcmfix_cn "*) : ;; *) fail "no FCMFix hint on CN: $(f)" ;; esac
+# The ColorOS fork has its own package (io.github.artifical0.fcmfix.coloros).
+echo io.github.artifical0.fcmfix.coloros >> "$T/st/inst"; case " $(f) " in *fcmfix_cn*) fail "FCMFix hint with the ColorOS FCMFix installed" ;; esac
+sed -i '/fcmfix/d' "$T/st/inst"
 echo com.kooritea.fcmfix >> "$T/st/inst"; case " $(f) " in *fcmfix_cn*) fail "FCMFix hint with FCMFix installed" ;; esac
 H="$ROOT/webroot/index.html"
 grep -q "gms_not_exempt: \['@push-fix'" "$H" && grep -q "push_fix_on: \['@push-undo'" "$H" && grep -q "fcmfix_cn: T('nf_f_fcmfix_cn'" "$H" || fail "WebUI wiring"
@@ -15090,6 +15093,299 @@ for k in ('inf_gnss_before', 'inf_gnss_now'): assert '%1' in d[k] and '%2' in d[
 P
 done
 echo 'PASS GPS XTRA experiment (plan 4 L3): offered only on Oppo ROMs with a missing CA dir, before numbers recorded, one-line copy bound at post-fs-data, fuse/stale/failed bind, undo + installer give the value back, WebUI + 13 locales'
+)
+
+t_aa_wifi_plan4() (
+# Plan 4 L4 (owner 04.12): wireless Android Auto. While car mode is on, Wi-Fi scan throttling
+# is off; the value from before comes back when it ends, unless something else changed it.
+# Runs on route events and the half-hour pass only; ASB's own scan-throttle writers keep off
+# while it holds and hand their value to it instead.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_aa_wifi.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL aa wifi: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/d"
+cat > "$T/bin/pm" <<'X'
+#!/bin/sh
+[ "$1" = path ] && [ -e "$AA_ST/aa" ] && echo "package:/data/app/x/base.apk"
+exit 0
+X
+cat > "$T/bin/dumpsys" <<'X'
+#!/bin/sh
+[ "$1" = uimode ] || exit 0
+n=$(( $(cat "$AA_ST/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$AA_ST/n"
+c=false; [ -e "$AA_ST/car" ] && c=true
+[ -e "$AA_ST/car_at" ] && [ "$n" -ge "$(cat "$AA_ST/car_at")" ] && c=true
+[ -e "$AA_ST/off_at" ] && [ "$n" -ge "$(cat "$AA_ST/off_at")" ] && c=false
+echo "  mCarModeEnabled=$c mCarModeEnableFlags=0"
+X
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+f="$AA_ST/settings"; touch "$f"
+case "$1" in
+  get) v="$(sed -n "s/^$3=//p" "$f")"; echo "${v:-null}" ;;
+  put) grep -v "^$3=" "$f" > "$f.t"; echo "$3=$4" >> "$f.t"; mv "$f.t" "$f" ;;
+  delete) grep -v "^$3=" "$f" > "$f.t"; mv "$f.t" "$f" ;;
+esac
+X
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/pgrep"
+chmod +x "$T/bin/"*
+run() { AA_ST="$T" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_AA_DIR="$T/d" ASB_AA_STEP=0 sh "$S" "$@"; }
+thr() { sed -n 's/^wifi_scan_throttle_enabled=//p' "$T/settings"; }
+
+echo 'wifi_scan_throttle_enabled=1' > "$T/settings"
+o="$(run status)"; for w in installed=no on=0 car=no active=no throttle=1 watch=no; do
+  printf '%s\n' "$o" | grep -qx "$w" || fail "status lacks $w: $o"; done
+[ "$(run enable)" = result=not_installed ] || fail 'enabled without Android Auto'
+: > "$T/aa"
+[ "$(run enable)" = result=ok ] || fail enable
+[ -f "$T/d/on" ] || fail 'on not recorded'
+[ "$(thr)" = 1 ] || fail 'changed without car mode'
+# Car mode on: throttling off, the old value kept; off again: it comes back.
+: > "$T/car"; run check
+[ "$(thr)" = 0 ] || fail 'not off in the car'
+[ "$(cat "$T/d/active")" = 1 ] || fail 'old value not kept'
+run status | grep -qx 'active=yes' || fail 'status active'
+run check; [ "$(cat "$T/d/active")" = 1 ] || fail 'second pass overwrote the kept value'
+rm -f "$T/car"; run check
+[ "$(thr)" = 1 ] || fail 'not given back'
+[ -f "$T/d/active" ] && fail 'active left'
+# Someone else changed it while in the car: left as it is.
+: > "$T/car"; run check; echo 'wifi_scan_throttle_enabled=1' > "$T/settings"
+rm -f "$T/car"; run check
+[ "$(thr)" = 1 ] || fail 'foreign value overwritten'
+grep -q 'not ours' "$T/d/log" || fail 'foreign value not logged'
+# No value before (key unset): deleted again afterwards.
+: > "$T/settings"; : > "$T/car"; run check; [ "$(thr)" = 0 ] || fail 'unset: not off'
+rm -f "$T/car"; run check; grep -q '^wifi_scan_throttle_enabled=' "$T/settings" && fail 'unset value not deleted'
+# Route event: projection starts a few looks later - caught within the bounded wait.
+echo 'wifi_scan_throttle_enabled=1' > "$T/settings"; echo 0 > "$T/n"; echo 3 > "$T/car_at"
+ASB_AA_TRIES=5 run route; [ "$(thr)" = 0 ] || fail 'route: start not caught'
+[ "$(cat "$T/n")" = 3 ] || fail "route: kept looking after the start ($(cat "$T/n"))"
+# ... and ends a few looks after the car's Wi-Fi left.
+echo 0 > "$T/n"; rm -f "$T/car_at"; : > "$T/car"; echo 2 > "$T/off_at"
+ASB_AA_TRIES=5 run route; [ "$(thr)" = 1 ] || fail 'route: end not caught'
+rm -f "$T/car" "$T/off_at"
+# Bounded: no car mode at all ends after the tries.
+echo 0 > "$T/n"; ASB_AA_TRIES=4 run route; [ "$(cat "$T/n")" = 5 ] || fail "route: not bounded ($(cat "$T/n"))"
+[ -d "$T/d/busy" ] && fail 'busy left'
+# A second route event while one waits does nothing.
+mkdir "$T/d/busy"; echo 0 > "$T/n"; run route; [ "$(cat "$T/n")" = 0 ] || fail 'parallel route pass'
+rmdir "$T/d/busy"
+# Disable while in the car gives the value back; uninstall too.
+: > "$T/car"; run check; [ "$(thr)" = 0 ] || fail 'pre-disable'
+[ "$(run disable)" = result=ok ] || fail disable
+[ "$(thr)" = 1 ] || fail 'disable did not give back'; [ -f "$T/d/on" ] && fail 'on left'
+run check; [ "$(thr)" = 1 ] || fail 'acted while off'
+run enable >/dev/null; [ "$(thr)" = 0 ] || fail 'enable in the car'
+run uninstall; [ "$(thr)" = 1 ] || fail 'uninstall did not give back'; [ -d "$T/d" ] && fail 'state left'
+rm -f "$T/car"
+
+# ASB's own writers hand their value over while it holds.
+grep -q 'aa_wifi}/active' "$ROOT/runtime/asb_net_apply.sh" || fail 'net apply does not defer'
+grep -q 'aa_wifi}/active' "$ROOT/runtime/asb_bt_link_watch.sh" || fail 'bt link watch does not defer'
+grep -q 'asb_aa_wifi.sh" route' "$ROOT/runtime/asb_net_routes.sh" || fail 'route hook'
+grep -q 'asb_aa_wifi.sh" check' "$ROOT/service.sh" || fail 'service hook'
+grep -q 'aa_wifi/on' "$ROOT/service.sh" || fail 'watcher not started for it'
+grep -q 'asb_aa_wifi.sh" uninstall' "$ROOT/uninstall.sh" || fail 'uninstall hook'
+for wf in build-test.yml build-release.yml; do
+  [ "$(grep -c '"runtime/asb_aa_wifi.sh"' "$ROOT/.github/workflows/$wf")" -ge 2 ] || fail "workflow $wf"
+done
+grep -q 'cfgRenderAaWifiCard(list)' "$ROOT/webroot/index.html" || fail 'card not rendered'
+python3 - "$ROOT" <<'PY' || fail 'locales'
+import json, sys, os
+d = os.path.join(sys.argv[1], 'webroot', 'i18n')
+for loc in 'en ru uk de es fr it pt tr id hy ar zh'.split():
+    j = json.load(open(os.path.join(d, loc + '.json'), encoding='utf-8'))
+    for k in ('inf_aa_title', 'inf_aa_hint', 'inf_aa_active', 'inf_aa_nowatch', 'inf_aa_wait', 'inf_aa_chip_car',
+              'inf_aa_on', 'inf_aa_off', 'inf_aa_done_on', 'inf_aa_done_off'):
+        assert j.get(k), (loc, k)
+PY
+echo 'PASS Android Auto Wi-Fi (plan 4 L4): scan throttling off only while car mode is on, old value back after (unless changed), route events with a bounded wait, no parallel pass, disable/uninstall give back, ASB writers defer, WebUI + 13 locales'
+)
+
+t_cn_gms_plan4() (
+# Plan 4 L6 (owner 04.12): Google features on a Chinese ColorOS build. Offered only on a CN
+# region build whose permissions XML declares the China-mode feature as plain self-closing
+# lines; from the next boot post-fs-data binds a copy without exactly those lines (fuse,
+# stale, overlay-block and readback checks); undo binds nothing again.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_cn_gms.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL cn gms: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/p" "$T/d"
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+[ "$1" = ro.vendor.oplus.regionmark ] && cat "$CG_ST/region" 2>/dev/null
+exit 0
+X
+cat > "$T/bin/pm" <<'X'
+#!/bin/sh
+[ "$1 $2" = "has-feature cn.google.services" ] || exit 0
+grep -q 'cn.google.services' "$CG_ST/p/f.xml" && echo true || echo false
+X
+cat > "$T/bin/fakemount" <<'X'
+#!/bin/sh
+[ "$1" = --bind ] || exit 1
+[ -e "$CG_ST/mountfail" ] && exit 1
+cat "$2" > "$3"
+X
+chmod +x "$T/bin/"*
+stock() {
+  printf '<?xml version="1.0" encoding="utf-8"?>\n<permissions>\n    <feature name="cn.google.services" />\n    <feature name="com.google.android.feature.services_updater"/>\n    <feature name="com.google.android.feature.GOOGLE_BUILD" />\n</permissions>\n' > "$T/p/f.xml"
+}
+stock; cp "$T/p/f.xml" "$T/stock.xml"
+echo CN > "$T/region"
+run() { CG_ST="$T" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_CG_DIR="$T/d" ASB_CG_FILES="$T/p/none.xml $T/p/f.xml" \
+  ASB_CG_BLOCK="$T/blocked" ASB_CG_MOUNT="$T/bin/fakemount" sh "$S" "$@"; }
+
+o="$(run status)"
+for w in rom_cn=yes feature=yes "target=$T/p/f.xml" state=off offer=yes; do
+  printf '%s\n' "$o" | grep -qx "$w" || fail "status lacks $w: $o"
+done
+# Not offered: a global build; a file that names the feature in another form.
+echo EUEX > "$T/region"; run status | grep -qx offer=no || fail 'offered on a global build'
+[ "$(run apply)" = result=not_cn ] || fail 'applied on a global build'
+echo CN > "$T/region"
+printf '<permissions>\n  <feature name="cn.google.services"\n     />\n</permissions>\n' > "$T/p/f.xml"
+run status | grep -qx offer=no || fail 'offered for a multi-line element'
+[ "$(run apply)" = result=unsupported ] || fail 'applied to a multi-line element'
+[ -f "$T/d/state" ] && fail 'state written for an unsupported file'
+stock
+
+# Start, then boot: only the two feature lines go, everything else byte for byte.
+[ "$(run apply)" = 'result=ok reboot=1' ] || fail apply
+run status | grep -qx state=after_reboot || fail 'state after apply'
+[ "$(run apply)" = result=already ] || fail 'second apply'
+run boot
+grep -Eq 'cn\.google\.services|services_updater' "$T/p/f.xml" && fail 'lines not removed'
+grep -q 'GOOGLE_BUILD' "$T/p/f.xml" || fail 'other feature removed'
+[ "$(grep -Ev 'cn\.google\.services|services_updater' "$T/stock.xml" | cksum)" = "$(cksum < "$T/p/f.xml")" ] || fail 'other lines changed'
+[ -f "$T/d/pending" ] || fail 'fuse not set'
+run status | grep -qx state=active || fail 'state active'
+run booted; [ -f "$T/d/pending" ] && fail 'fuse not cleared'
+# Fuse: a boot with the bind that did not complete skips the next one.
+stock; : > "$T/d/pending"; run boot
+grep -q 'cn.google.services' "$T/p/f.xml" || fail 'bound despite the fuse'
+run status | grep -qx state=fused || fail 'state fused'
+rm -f "$T/d/fused"
+# Overlays blocked by boot protection: skipped, reported.
+: > "$T/blocked"; run boot
+grep -q 'cn.google.services' "$T/p/f.xml" || fail 'bound while overlays are blocked'
+run status | grep -qx state=fused || fail 'blocked overlays not reported'
+rm -f "$T/blocked"
+# Stale: the system file changed form (update).
+printf '<permissions>\n  <feature name="cn.google.services"\n     />\n</permissions>\n' > "$T/p/f.xml"
+run boot; grep -q '<feature name="cn.google.services"$' "$T/p/f.xml" || fail 'bound over a changed file'
+run status | grep -qx state=stale || fail 'state stale'
+# A refused bind leaves no fuse behind.
+stock; rm -f "$T/d/stale"; : > "$T/mountfail"; run boot
+[ -f "$T/d/pending" ] && fail 'fuse left after a failed bind'
+rm -f "$T/mountfail"
+# Undo: nothing bound from the next boot.
+[ "$(run undo)" = 'result=ok reboot=1' ] || fail undo
+run status | grep -qx state=off || fail 'state after undo'
+run boot; grep -q 'cn.google.services' "$T/p/f.xml" || fail 'bound after undo'
+
+grep -q 'asb_cn_gms.sh" boot' "$ROOT/post-fs-data.sh" || fail 'post-fs-data hook'
+grep -q 'asb_cn_gms.sh" booted' "$ROOT/service.sh" || fail 'service hook'
+grep -q 'data/adb/asb/cn_gms' "$ROOT/uninstall.sh" || fail 'uninstall cleanup'
+for wf in build-test.yml build-release.yml; do
+  [ "$(grep -c '"runtime/asb_cn_gms.sh"' "$ROOT/.github/workflows/$wf")" -ge 2 ] || fail "workflow $wf"
+done
+grep -q 'cfgRenderCnGmsCard(list)' "$ROOT/webroot/index.html" || fail 'card not rendered'
+python3 - "$ROOT" <<'PY' || fail 'locales'
+import json, sys, os
+d = os.path.join(sys.argv[1], 'webroot', 'i18n')
+for loc in 'en ru uk de es fr it pt tr id hy ar zh'.split():
+    j = json.load(open(os.path.join(d, loc + '.json'), encoding='utf-8'))
+    for k in ('inf_cng_title', 'inf_cng_offer', 'inf_cng_after', 'inf_cng_active', 'inf_cng_stale', 'inf_cng_started', 'inf_cng_undone'):
+        assert j.get(k), (loc, k)
+PY
+echo 'PASS Google features on CN ColorOS (plan 4 L6): offered only on CN builds with plain feature lines, copy without exactly those lines bound at post-fs-data, fuse/overlay block/stale/failed bind, undo, WebUI + 13 locales'
+)
+
+t_lsp_catalog_plan4() (
+# Plan 4 L7 (owner 04.12): the Infirmary's catalogue of checked LSPosed fixes for ColorOS.
+# Read-only: installed / enabled / scoped as the author says, from Package Manager and the
+# same LSPosed inventory asbdiag reads. ASB ships and installs none of them.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_lsp_catalog.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL lsp catalog: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/lspd/config"
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+case "$1" in
+  ro.build.version.oplusrom) cat "$LC_ST/rom" 2>/dev/null ;;
+  ro.vendor.oplus.regionmark) echo CN ;;
+esac
+exit 0
+X
+cat > "$T/bin/pm" <<'X'
+#!/bin/sh
+case "$1" in
+  path) grep -qx "$2" "$LC_ST/pkgs" && echo "package:/data/app/$2/base.apk" ;;
+  list) [ "$2" = packages ] && grep -i "$3" "$LC_ST/pkgs" | sed 's/^/package:/' ;;
+esac
+exit 0
+X
+cat > "$T/bin/gov" <<'X'
+#!/bin/sh
+[ "$1 $2" = "--lspd modules" ] || exit 1
+cat "$LC_ST/inv"
+X
+chmod +x "$T/bin/"*
+run() { LC_ST="$T" PATH="$T/bin:$PATH" ASB_LSPD_DIR="$T/lspd" ASB_GOV_BIN="$T/bin/gov" sh "$S" status; }
+echo V17.0.1 > "$T/rom"
+printf 'io.github.artifical0.fcmfix.coloros\nio.github.makish003.aodnotify\ncom.example.FKColorOS\n' > "$T/pkgs"
+cat > "$T/inv" <<'X'
+format=v1
+module|io.github.artifical0.fcmfix.coloros|1|2
+scope|io.github.artifical0.fcmfix.coloros|system|0
+scope|io.github.artifical0.fcmfix.coloros|com.oplus.battery|0
+module|io.github.makish003.aodnotify|1|1
+scope|io.github.makish003.aodnotify|com.android.systemui|0
+module|com.example.FKColorOS|0|1
+X
+o="$(run)"
+for w in rom=oplus major=17 cn=yes lsposed=yes db=ok mod_fcmfix=enabled mod_aodnotify=scope miss_aodnotify=com.oplus.aod mod_fkcoloros=disabled; do
+  printf '%s\n' "$o" | grep -qx "$w" || fail "lacks $w: $o"
+done
+# The old upstream package counts too; an app LSPosed does not list is "installed".
+printf 'com.kooritea.fcmfix\n' > "$T/pkgs"; printf 'format=v1\n' > "$T/inv"
+o="$(run)"
+printf '%s\n' "$o" | grep -qx mod_fcmfix=installed || fail "upstream package: $o"
+printf '%s\n' "$o" | grep -qx mod_aodnotify=missing || fail "missing: $o"
+printf '%s\n' "$o" | grep -qx mod_fkcoloros=missing || fail "missing pattern: $o"
+# "android" stands for the framework on older LSPosed.
+printf 'com.kooritea.fcmfix\n' > "$T/pkgs"
+printf 'format=v1\nmodule|com.kooritea.fcmfix|1|2\nscope|com.kooritea.fcmfix|android|0\nscope|com.kooritea.fcmfix|com.oplus.battery|0\n' > "$T/inv"
+run | grep -qx mod_fcmfix=enabled || fail 'android scope not taken for system'
+# No LSPosed, another ROM.
+rm -rf "$T/lspd"; : > "$T/rom"
+o="$(run)"
+for w in rom=other lsposed=no db=none; do printf '%s\n' "$o" | grep -qx "$w" || fail "lacks $w: $o"; done
+# Read-only: nothing but the inventory read and package queries.
+grep -Eq 'scope-add|scope-del|module-set|settings put|pm (install|enable|disable)' "$S" && fail 'writes something'
+for wf in build-test.yml build-release.yml; do
+  [ "$(grep -c '"runtime/asb_lsp_catalog.sh"' "$ROOT/.github/workflows/$wf")" -ge 2 ] || fail "workflow $wf"
+done
+grep -q 'cfgRenderLspCatalogCard(list)' "$ROOT/webroot/index.html" || fail 'card not rendered'
+python3 - "$ROOT" <<'PY' || fail 'locales'
+import json, sys, os
+d = os.path.join(sys.argv[1], 'webroot', 'i18n')
+for loc in 'en ru uk de es fr it pt tr id hy ar zh'.split():
+    j = json.load(open(os.path.join(d, loc + '.json'), encoding='utf-8'))
+    for k in ('inf_lsp_title', 'inf_lsp_hint', 'inf_lsp_nolsp', 'inf_lsp_st_on', 'inf_lsp_st_scope', 'inf_lsp_st_off',
+              'inf_lsp_st_none', 'inf_lsp_open', 'inf_lsp_fcm', 'inf_lsp_aod', 'inf_lsp_fk'):
+        assert j.get(k), (loc, k)
+    assert '%1' in j['inf_lsp_st_scope'], loc
+PY
+echo 'PASS LSPosed catalogue (plan 4 L7): installed / enabled / scope per module from PM + the LSPosed inventory, upstream and ColorOS FCMFix packages, read-only, WebUI + 13 locales'
 )
 
 t_athena_nofrozen_plan4() (

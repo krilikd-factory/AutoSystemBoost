@@ -233,7 +233,9 @@ _findings() {
     _fs="$_fs gms_not_exempt"
   fi
   [ -s "$PUSHF" ] && _fs="$_fs push_fix_on"
-  _region_cn && _installed com.google.android.gms && ! _installed com.kooritea.fcmfix && _fs="$_fs fcmfix_cn"
+  # FCMFix: upstream and the ColorOS 16/17 fork (renamed packages included).
+  _fcm=0; for _fp in io.github.artifical0.fcmfix.coloros com.kooritea.fcmfix com.fcmfix.coloros com.kooritea.fcmfix.op15; do _installed "$_fp" && _fcm=1; done
+  _region_cn && _installed com.google.android.gms && [ "$_fcm" = 0 ] && _fs="$_fs fcmfix_cn"
   case "$(_cfg doze_level)" in aggressive|extreme) _fs="$_fs doze_aggressive" ;; night) _fs="$_fs doze_night" ;; esac
   [ "$(_cfg doze_trim_whitelist)" = 1 ] && _fs="$_fs doze_trim"
   [ "$(_cfg wakelock_action)" = 1 ] && _fs="$_fs wakelock_action"
