@@ -4511,7 +4511,7 @@
   "console_grp_stock": "原厂",
   "console_sum_changed": "已修改 · %n",
   "console_sum_stock": "原厂 · %n",
-  "dbg_send_btn": "发送日志到 Bugs",
+  "dbg_send_btn": "发送日志",
   "dbg_send_confirm": "再点一次：打包 asbdiag 和无限日志并打开 Bugs",
   "dbg_send_diag_first": "先生成新的 asbdiag · 请稍候",
   "dbg_send_none": "没有可发送的 asbdiag 或无限日志",
@@ -5254,5 +5254,10 @@
   "inf_fix_state_data": "已禁止此应用的后台数据。",
   "inf_fix_bg_note": "在你撤销之前，Android 不允许该应用在后台运行；它的通知可能会延迟。",
   "inf_fix_data_note": "在后台，该应用无法通过移动网络获取数据；Wi-Fi 和前台应用不受影响。",
-  "inf_fix_sysui_note": "更改状态栏设置；撤销可恢复原样。"
+  "inf_fix_sysui_note": "更改状态栏设置；撤销可恢复原样。",
+  "zy_hero_procs": "存活进程",
+  "zy_hero_apps": "已选应用",
+  "zy_hero_feats": "已开启功能",
+  "zy_controls_title": "开关",
+  "zy_controls_on": "已开启 %1/%2"
 }

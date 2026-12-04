@@ -4511,7 +4511,7 @@
   "console_grp_stock": "d’origine",
   "console_sum_changed": "modifié · %n",
   "console_sum_stock": "d’origine · %n",
-  "dbg_send_btn": "Envoyer les journaux à Bugs",
+  "dbg_send_btn": "Envoyer les journaux",
   "dbg_send_confirm": "Touchez encore : asbdiag et le journal infini sont emballés, puis Bugs s’ouvre",
   "dbg_send_diag_first": "Création d’un asbdiag récent · patientez",
   "dbg_send_none": "Aucun asbdiag ni journal infini à envoyer",
@@ -5254,5 +5254,10 @@
   "inf_fix_state_data": "Données en arrière-plan bloquées pour cette app.",
   "inf_fix_bg_note": "Android empêche l’app de tourner en arrière-plan jusqu’à l’annulation ; ses notifications peuvent arriver en retard.",
   "inf_fix_data_note": "En arrière-plan l’app ne reçoit pas de données mobiles ; le Wi-Fi et l’app au premier plan ne sont pas concernés.",
-  "inf_fix_sysui_note": "Modifie un réglage de la barre d’état ; Annuler le rétablit."
+  "inf_fix_sysui_note": "Modifie un réglage de la barre d’état ; Annuler le rétablit.",
+  "zy_hero_procs": "processus actifs",
+  "zy_hero_apps": "apps choisies",
+  "zy_hero_feats": "fonctions actives",
+  "zy_controls_title": "Interrupteurs",
+  "zy_controls_on": "%1 sur %2 actifs"
 }
