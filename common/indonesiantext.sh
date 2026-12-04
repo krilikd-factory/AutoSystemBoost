@@ -110,6 +110,7 @@ ASB_D_LOUD_NOTE="hanya kurva musik; alarm dan nada dering tidak diubah; 100% tid
 ASB_D_MIXER="mixer"
 ASB_D_MIXER_TAIL="file disetel — volume digital 84->88"
 ASB_D_MIXER_AGGR="DAC Class-H, mode HPH HIFI, kompander mati (agresif)"
+ASB_D_MIXER_AB="Penguat Class-AB Hi-Fi, kompander mati"
 ASB_D_MIXER_STD="EQ datar, DAC Class-H"
 ASB_D_OVERLAY="overlay ditambal di tempat (EQ / volume / hi-res / codec)"
 ASB_D_CAM_TONE="nada kamera: device-stock disalin"

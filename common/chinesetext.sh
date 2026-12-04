@@ -106,6 +106,7 @@ ASB_D_LOUD_NOTE="仅修改音乐曲线；闹钟和铃声不变；100% 从不提�
 ASB_D_MIXER="混音器"
 ASB_D_MIXER_TAIL="个文件已调整 —— 数字音量 84->88"
 ASB_D_MIXER_AGGR="Class-H DAC，HPH HIFI 模式，压扩器关闭（激进）"
+ASB_D_MIXER_AB="Class-AB Hi-Fi 放大器，压扩器关闭"
 ASB_D_MIXER_STD="平直 EQ，Class-H DAC"
 ASB_D_OVERLAY="overlay 已就地修补（EQ / 音量 / hi-res / 编解码器）"
 ASB_D_CAM_TONE="相机色调：已克隆 device-stock"

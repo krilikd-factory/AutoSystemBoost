@@ -558,7 +558,7 @@ A valid network test identifies the exact route and interface. Wi-Fi results mus
 | Key | WebUI name | Default | Advanced behaviour / test focus |
 |:---|:---|:---:|:---|
 | `audio_profile` | Audio Profile | `stock` | Stock/base, `eq_compat` for an external processor, or Hi-Fi. `eq_compat` intentionally disables ASB DSP on the shared stream. |
-| `audio_dac_hifi` | Hi-Fi DAC (mixer) | `0` | Codec mixer configuration where exposed; reboot-dependent and not proof of a particular audible improvement. |
+| `audio_dac_hifi` | Hi-Fi DAC (mixer) | `0` | `0` off, `1` class H amplifier (`CLS_H_HIFI`), `2` class AB amplifier (`CLS_AB_HIFI`: fixed rail, more power and heat); headphone companders off in both. Codec mixer configuration where exposed; reboot-dependent and not proof of a particular audible improvement. |
 | `media_loudness` | Media Loudness | `stock` | System media-volume curves, separate from DSP sample processing; reboot-dependent. |
 | `media_vol_steps` | Media Volume Steps | `stock` | Number of media-volume steps; verify the live Android value after apply. |
 | `audio_resampler` | Resampler Quality | `stock` | Stock/high/max conversion filters; relevant only when sample-rate conversion actually occurs. |

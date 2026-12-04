@@ -110,6 +110,7 @@ ASB_D_LOUD_NOTE="منحنيات الموسيقى فقط؛ المنبهات وا�
 ASB_D_MIXER="المازج"
 ASB_D_MIXER_TAIL="ملف مضبوط — الصوت الرقمي 84->88"
 ASB_D_MIXER_AGGR="DAC من الفئة Class-H، وضع HPH HIFI، الضاغط الموسّع متوقف (قوي)"
+ASB_D_MIXER_AB="مضخم Class-AB Hi-Fi، الضاغط الموسّع متوقف"
 ASB_D_MIXER_STD="EQ مسطّح، DAC من الفئة Class-H"
 ASB_D_OVERLAY="تم تعديل الـ overlay في مكانه (EQ / الصوت / hi-res / الترميزات)"
 ASB_D_CAM_TONE="لون الكاميرا: نسخة من device-stock"

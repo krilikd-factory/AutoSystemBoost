@@ -110,6 +110,7 @@ ASB_D_LOUD_NOTE="лише музичні криві; будильники й р�
 ASB_D_MIXER="мікшер"
 ASB_D_MIXER_TAIL="файл(ів) налаштовано — цифр. гучність 84->88"
 ASB_D_MIXER_AGGR="Class-H ЦАП, режим HPH HIFI, компандер вимк. (агресивний)"
+ASB_D_MIXER_AB="Підсилювач Class-AB Hi-Fi, компандер вимк."
 ASB_D_MIXER_STD="рівний EQ, Class-H ЦАП"
 ASB_D_OVERLAY="оверлей пропатчено на місці (EQ / гучність / hi-res / кодеки)"
 ASB_D_CAM_TONE="тон камери: клоновано device-stock"
