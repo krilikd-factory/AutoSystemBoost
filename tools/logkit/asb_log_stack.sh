@@ -23,6 +23,7 @@ LKS_KZ_WORK="${ASB_LKS_KZ_WORK:-/data/system_de/nyazygisk}"
 LKS_KZ_DIAG="${ASB_LKS_KZ_DIAG:-/data/adb/krizygisk}"
 LKS_KZ_MOD="${ASB_LKS_KZ_MOD:-/data/adb/modules/zygisksu}"
 LKS_GATE="${ASB_LKS_GATE:-/dev/krilikd_exec_gate}"
+LKS_CAPS="${ASB_LKS_CAPS:-/sys/kernel/krilikd/caps}"
 LKS_PROC="${ASB_LKS_PROC:-/proc}"
 LKS_STACK_MIN_S="${ASB_LKS_STACK_MIN_S:-20}"
 LKS_CODEC_SIG=""
@@ -224,6 +225,13 @@ lk_stack_snapshot() {  # tag
     echo "kernel_version=$(head -n 1 "$LKS_PROC/version" 2>/dev/null | head -c 1024 | tr -d '\n')"
     if { uname -r 2>/dev/null; cat "$LKS_PROC/version" 2>/dev/null; } | grep -qi krilikd; then echo "krilikd_marker=yes"; else echo "krilikd_marker=no"; fi
     echo "exec_gate_node=$([ -e "$LKS_GATE" ] && echo present || echo absent)"
+    if [ -r "$LKS_CAPS" ]; then
+      echo "krilikd_caps_contract=$(sed -n 's/^contract=//p' "$LKS_CAPS" | head -n 1 | tr -cd '0-9' | cut -c1-4)"
+      echo "krilikd_tokens=$(sed -n 's/^tokens=//p' "$LKS_CAPS" | head -n 1 | tr -cd 'A-Z0-9_ ' | cut -c1-120 | sed 's/^ *//; s/ *$//')"
+      echo "krilikd_stack_id=$(sed -n 's/^stack_id=//p' "$LKS_CAPS" | head -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
+    else
+      echo "krilikd_caps=absent"
+    fi
     if [ -r "$LKS_KZ_MOD/module.prop" ]; then
       echo "krizygisk_module=$(lks_kv "$LKS_KZ_MOD/module.prop" name | tr -d '\n') $(lks_kv "$LKS_KZ_MOD/module.prop" version) code=$(lks_kv "$LKS_KZ_MOD/module.prop" versionCode)"
       echo "krizygisk_disabled=$([ -e "$LKS_KZ_MOD/disable" ] && echo yes || echo no)"
@@ -326,6 +334,7 @@ lk_emit_stack_report() {
   if [ ! -s "$_sr_f" ]; then echo "no stack snapshot"; echo ""; return 0; fi
   awk '/^===== STACK / { n++; tag = $3; boot = ""; for (i = 1; i <= NF; i++) if ($i ~ /^boot=/) boot = substr($i, 6); t[tag]++; b[boot] = 1; next }
     /^krilikd_marker=/ { km = substr($0, 16) } /^exec_gate_node=/ { g[substr($0, 16)]++ } /^monitor_mode=/ { m[substr($0, 14)]++ }
+    /^krilikd_tokens=/ { kt = substr($0, 16) } /^krilikd_stack_id=/ { ks = substr($0, 18) }
     /^krizygisk_module=/ { kz = substr($0, 18) } /^safe_mode=on/ { safe++ }
     /^(zygote_64_status|zygote_32_status)=not_injected/ { noinj++ } /^daemon_(64|32)_status=crashed/ { crash++ }
     /^crash_protection\.suspended=/ { susp++ }
@@ -333,6 +342,7 @@ lk_emit_stack_report() {
       nb = 0; for (x in b) nb++
       printf "snapshots: %d over %d boot(s):", n, nb; for (x in t) printf " %s=%d", x, t[x]; print ""
       printf "KRILIKD marker: %s; exec gate node:", km; for (x in g) printf " %s=%d", x, g[x]; printf "; monitor mode:"; for (x in m) printf " %s=%d", (x == "" ? "unknown" : x), m[x]; print ""
+      if (ks != "") printf "KRILIKD caps: %s; stack %s\n", (kt == "" ? "no components" : kt), ks
       printf "KriZygisk: %s\n", kz
       printf "snapshots with Safe mode: %d, with a Zygote not injected: %d, with a crashed daemon: %d, with suspended modules: %d\n", safe + 0, noinj + 0, crash + 0, susp + 0
     }' "$_sr_f"
