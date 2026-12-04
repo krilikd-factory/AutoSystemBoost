@@ -5061,5 +5061,6 @@
   "lr_tip_ltpo_video": "È stato riprodotto video a schermo acceso per {min}. «{set}» porta il pannello a 60 Hz durante la riproduzione senza tocchi; qualsiasi tocco ripristina la frequenza.",
   "lr_tip_hz_force": "Il pannello è andato oltre 60 Hz per il {share}% del tempo schermo, con {ma} mA in media contro {lo} mA a 60 Hz (la differenza include anche ciò che era sullo schermo, quindi non è un risparmio misurato). «{set}» lascia che il pannello abbassi la frequenza quando nulla si muove; serve un riavvio.",
   "lr_tip_hz_fast": "Il pannello è andato oltre 60 Hz per il {share}% del tempo schermo, con {ma} mA in media contro {lo} mA a 60 Hz (la differenza include anche ciò che era sullo schermo, quindi non è un risparmio misurato). «{set}» = Veloce abbassa la frequenza prima dopo l’ultimo tocco.",
-  "lr_tip_hz_high": "Il pannello è andato oltre 60 Hz per il {share}% del tempo schermo, con {ma} mA in media contro {lo} mA a 60 Hz. L’abbassamento a riposo è già il più rapido; il resto è ciò che chiedono le app."
+  "lr_tip_hz_high": "Il pannello è andato oltre 60 Hz per il {share}% del tempo schermo, con {ma} mA in media contro {lo} mA a 60 Hz. L’abbassamento a riposo è già il più rapido; il resto è ciò che chiedono le app.",
+  "lr_open_setting": "Apri l'impostazione"
 }

@@ -5061,5 +5061,6 @@
   "lr_tip_ltpo_video": "Houve vídeo com a tela ligada por {min}. \"{set}\" baixa o painel para 60 Hz durante a reprodução sem toque; qualquer toque devolve a taxa.",
   "lr_tip_hz_force": "O painel ficou acima de 60 Hz em {share}% do tempo de tela, com {ma} mA em média contra {lo} mA a 60 Hz (a diferença inclui também o que estava na tela, então não é uma economia medida). \"{set}\" deixa o painel baixar a taxa quando nada se move; precisa reiniciar.",
   "lr_tip_hz_fast": "O painel ficou acima de 60 Hz em {share}% do tempo de tela, com {ma} mA em média contra {lo} mA a 60 Hz (a diferença inclui também o que estava na tela, então não é uma economia medida). \"{set}\" = Rápido baixa a taxa mais cedo após o último toque.",
-  "lr_tip_hz_high": "O painel ficou acima de 60 Hz em {share}% do tempo de tela, com {ma} mA em média contra {lo} mA a 60 Hz. A queda em repouso já é a mais rápida; o resto é o que os apps pedem."
+  "lr_tip_hz_high": "O painel ficou acima de 60 Hz em {share}% do tempo de tela, com {ma} mA em média contra {lo} mA a 60 Hz. A queda em repouso já é a mais rápida; o resto é o que os apps pedem.",
+  "lr_open_setting": "Abrir a configuração"
 }

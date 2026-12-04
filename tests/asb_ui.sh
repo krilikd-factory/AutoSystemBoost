@@ -6472,13 +6472,13 @@ const CFG_ITEMS = [
   { key:'doze_level', def:'stock' }, { key:'sustained_temp_mode', def:'stock' },
   { key:'sustained_temp_enter', def:'65' }, { key:'perf_ceiling_pct', def:'100' },
   { key:'doze_trim_whitelist', def:'0' }, { key:'wakelock_action', def:'0' }, { key:'ltpo_video', def:'0' },
-  { key:'ltpo_force', def:'0' }, { key:'ltpo_idle_speed', def:'balanced' }
+  { key:'ltpo_force', type:'bool', def:'0' }, { key:'ltpo_idle_speed', def:'balanced' }
 ];
 EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
-  for fn in Tcfg Topt cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
+  for fn in Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
-    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportBarBlock logReportDashboard logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
+    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
     asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp; do
@@ -7493,7 +7493,7 @@ chk(logReportRecommendations(manualHeat).some(r => r.key === 'sustained_temp_ent
 // test49: the owner's 04.12 night - every whitelisted switch already on, a good night, and yet
 // real findings: WhatsApp contacts sync held 21 min, Telegram alarms in aggressive Doze, AOD lit
 // in 57 of 79 checks, 58 % of the screen time above 60 Hz at twice the 60 Hz current.
-const ownerNight = parseLogReport([
+const ownerNightTxt = [
   'meta\telapsed_min=559\ttarget_h=0\trunning=0\tstarted=2026-12-03 23:23\tprofile=smart',
   'cover\ton_min=187\toff_min=381\ton_pct=32', 'drain\tpctph=3.4\ttotal_drop=32\thours=9.5\tma=208',
   'night\tdur_min=386\tdrop=4\tpctph=0.6\tawake=10', 'idlemax\tawake=72\tphase=idle\tdur_min=15',
@@ -7507,7 +7507,8 @@ const ownerNight = parseLogReport([
   'cfg\tkey=wakelock_action\tvalue=1', 'cfg\tkey=ltpo_video\tvalue=1', 'cfg\tkey=night_modem_idle\tvalue=1',
   'cfg\tkey=net_screen_off_lte\tvalue=1', 'cfg\tkey=doze_level\tvalue=aggressive', 'cfg\tkey=doze_trim_whitelist\tvalue=0',
   'cfg\tkey=ltpo_force\tvalue=1', 'cfg\tkey=ltpo_idle_speed\tvalue=balanced',
-  'cfg\tkey=sustained_temp_mode\tvalue=smart', 'cfg\tkey=perf_ceiling_pct\tvalue=100'].join('\n'));
+  'cfg\tkey=sustained_temp_mode\tvalue=smart', 'cfg\tkey=perf_ceiling_pct\tvalue=100'].join('\n');
+const ownerNight = parseLogReport(ownerNightTxt);
 const ownRecs = logReportRecommendations(ownerNight).map(r => r.key + '=' + r.value).sort().join(',');
 chk(ownRecs === 'doze_trim_whitelist=1,ltpo_idle_speed=fast', 'the owner night offers the two remaining switches: ' + ownRecs);
 const ownTip = logReportTips(ownerNight, true).find(t => t.key === 'lr_tip_doze_trim');
@@ -7521,6 +7522,32 @@ const sysOnly = parseLogReport('meta\telapsed_min=500\nscr\toff_min=300\ton_min=
 chk(!logReportRecommendations(sysOnly).length, 'a system holder must not become an app restriction or a Doze-list trim: ' + JSON.stringify(logReportRecommendations(sysOnly)));
 const alreadySet = parseLogReport('meta\telapsed_min=200\nnight\tdur_min=240\tdrop=4\tpctph=1.0\tawake=8\ncfg\tkey=night_modem_idle\tvalue=1\ncfg\tkey=doze_level\tvalue=night\n');
 chk(!logReportRecommendations(alreadySet).length, 'already matching values were offered as changes');
+/* Owner, 04.12: "Setting: from → to" lines in the report are links into that setting. Every
+   recommendation line rendered on the page is a cfg-key-link carrying its key, and a tap asks
+   cfgOpenKey for exactly that key (navigation only - nothing is applied from the report). */
+ownerNight.sections.cover.on_min = '200';
+const linkOpened = [];
+cfgOpenKey = function (k) { linkOpened.push(k); return true; };
+globalThis.uiSound = function () {};
+logReportRender(ownerNight);
+const keyLinks = [];
+(function walk(e) { if (String(e.className).split(/\s+/).indexOf('cfg-key-link') >= 0) keyLinks.push(e); e.children.forEach(walk); })(reportBody);
+const linkKeys = keyLinks.map(e => e.attrs['data-key']);
+chk(linkKeys.indexOf('doze_trim_whitelist') >= 0 && linkKeys.indexOf('ltpo_idle_speed') >= 0, 'report setting lines link to their tweaks: ' + linkKeys.join(','));
+chk(keyLinks.every(e => e.tag === 'button' && e.type === 'button' && /→/.test(e.textContent)), 'each link is a real button showing the from → to line');
+keyLinks.forEach(function (e) { e.onclick({ stopPropagation() {} }); });
+chk(linkOpened.join(',') === linkKeys.join(','), 'a tap opens exactly the linked setting: ' + linkOpened.join(','));
+/* Owner, 04.12: switches turned on after the splash snapshot must not be advised again -
+   the live values the WebUI holds replace the digest's copy before the advice is computed. */
+const liveNight = parseLogReport(ownerNightTxt);
+globalThis._cfgVals = { doze_trim_whitelist:'1', ltpo_idle_speed:'fast', ltpo_force:'1' };
+logReportLiveCfg(liveNight);
+chk(!logReportRecommendations(liveNight).length, 'settings already on in the live config are not advised from an older snapshot: ' + JSON.stringify(logReportRecommendations(liveNight)));
+globalThis._cfgVals = {};
+chk(logReportRecommendations(logReportLiveCfg(parseLogReport(ownerNightTxt))).length === 2, 'without live values the digest copy still drives the advice');
+delete globalThis._cfgVals;
+const forceLine = logReportRecommendationLine({ op:{ key:'ltpo_force', value:'1' } }, { cfg:{ ltpo_force:'0' } });
+chk(forceLine.indexOf('0') < 0 && forceLine.indexOf('1') < 0 && /→/.test(forceLine), 'a switch reads On/Off in the report, never the stored 0/1: ' + forceLine);
 let exportCommands = [], exportErrno = 0; const exportToasts = [];
 function toast(msg, kind) { exportToasts.push({msg:msg, kind:kind}); }
 globalThis.MD = '/md';
@@ -9232,7 +9259,7 @@ async function run(cmd) {
 }
 EOF
   sed -n '/^const BATTERY_FIX_SCRIPT = MD/,/^function cfgOpenInfirmary() {/p' "$H" | sed '/^function cfgOpenInfirmary() {/d'
-  for fn in infAdviceValue infAdviceRecommendations infAdviceReadConfig infAdvicePaint infAdviceApply; do
+  for fn in cfgValLabel infAdviceValue infAdviceRecommendations infAdviceReadConfig infAdvicePaint infAdviceApply; do
     sed -n "/^async function $fn(/,/^}/p; /^function $fn(/,/^}/p" "$H"
   done
   cat <<'EOF'
