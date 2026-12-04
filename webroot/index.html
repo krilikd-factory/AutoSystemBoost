@@ -2440,6 +2440,38 @@ html[data-asb-theme="light"] .lgr-chip { background: #f7f9fa; }
 .lgr-legend b { font-weight:700; color:var(--text); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .lgr-legend span:first-child { width:10px; height:10px; border-radius:3px; }
 .lgr-todo { display:grid; gap:6px; }
+/* Owner, 04.12: tiles are buttons that open a full-width detail panel under their row, and the
+ * to-do list sits apart from the figures above it. */
+button.lgr-kpi { appearance:none; -webkit-appearance:none; display:block; width:100%; font:inherit; color:inherit; text-align:start; cursor:pointer;
+  -webkit-tap-highlight-color:transparent; transition:transform .12s ease, border-color .15s ease, background .15s ease; }
+button.lgr-kpi:active { transform:scale(.97); }
+button.lgr-kpi:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+button.lgr-kpi::after { content:''; position:absolute; top:12px; inset-inline-end:11px; width:6px; height:6px; border:solid var(--text-tertiary);
+  border-width:0 1.6px 1.6px 0; transform:rotate(45deg); transition:transform .2s ease, border-color .2s ease; opacity:.8; }
+button.lgr-kpi.is-open { border-color:color-mix(in srgb, var(--kpi, var(--accent)) 55%, transparent); background:color-mix(in srgb, var(--kpi, var(--accent)) 8%, transparent); }
+button.lgr-kpi.is-open::after { transform:translateY(3px) rotate(-135deg); border-color:var(--kpi, var(--accent)); }
+.lgr-kpi-more { grid-column:1 / -1; position:relative; border-radius:16px; padding:12px 14px 11px; border:1px solid color-mix(in srgb, var(--kpi, var(--accent)) 40%, transparent);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--kpi, var(--accent)) 10%, transparent), transparent 70%), var(--surface-1, rgba(255,255,255,0.02));
+  animation:lgrKdIn .22s ease-out 1; }
+.lgr-kpi-more.is-good { --kpi:#3ddc97; } .lgr-kpi-more.is-mid { --kpi:#f5b45e; } .lgr-kpi-more.is-bad { --kpi:#ff6b6b; }
+@keyframes lgrKdIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+html[data-asb-effects="reduced"] .lgr-kpi-more { animation:none; }
+.lgr-kd-h { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:8px; }
+.lgr-kd-h span { font-size:10.5px; font-weight:800; letter-spacing:.6px; text-transform:uppercase; color:var(--kpi, var(--accent)); }
+.lgr-kd-h b { font:800 17px/1 var(--sans); color:var(--text); font-variant-numeric:tabular-nums; }
+.lgr-kd-rows { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; }
+.lgr-kd-row { border-radius:11px; padding:7px 9px; background:rgba(255,255,255,0.035); border:1px solid var(--border); min-width:0; }
+.lgr-kd-row span { display:block; font-size:10px; color:var(--text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lgr-kd-row b { display:block; font:700 13px/1.3 var(--sans); color:var(--text); font-variant-numeric:tabular-nums; margin-top:2px; }
+.lgr-kd-lt { font-size:10px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; color:var(--text-tertiary); margin:11px 0 5px; }
+.lgr-kd-item { display:grid; grid-template-columns:minmax(0, 7.5em) minmax(0,1fr) auto; gap:9px; align-items:center; font-size:12px; color:var(--text-secondary); padding:3px 0; }
+.lgr-kd-item span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lgr-kd-item b { color:var(--text); font-weight:700; font-variant-numeric:tabular-nums; }
+.lgr-kd-bar { height:6px; border-radius:4px; background:rgba(255,255,255,0.07); overflow:hidden; }
+.lgr-kd-bar i { display:block; height:100%; border-radius:4px; background:linear-gradient(90deg, color-mix(in srgb, var(--kpi, var(--accent)) 60%, transparent), var(--kpi, var(--accent))); }
+.lgr-kd-note { margin-top:10px; padding-top:8px; border-top:1px dashed var(--border); font-size:11.5px; line-height:1.45; color:var(--text-secondary); }
+html[data-asb-theme="light"] .lgr-kd-row, html[data-asb-theme="light"] .lgr-kd-bar, html[data-asb-theme="light"] .lgr-kpi-meter { background:rgba(0,0,0,0.045); }
+.lgr-dash .lgr-todo-h { margin-top:14px; padding-top:14px; border-top:1px solid var(--border); }
 .lgr-todo-i { display:grid; grid-template-columns:22px minmax(0,1fr); gap:8px; align-items:start; font-size:12.5px; line-height:1.45; color:var(--text-secondary); }
 .lgr-todo-i > span:first-child { width:22px; height:22px; border-radius:8px; display:grid; place-items:center; font:800 11px/1 var(--sans); color:#06140f; background:var(--accent); }
 .lgr-todo-i.is-hand > span:first-child { background:rgba(255,255,255,0.12); color:var(--text); }
@@ -27092,8 +27124,12 @@ function logReportTweakEvidence(d) {
 }
 /* test49: the day at a glance. Every number is a digest value already shown further down; the
  * colours are the same coarse bands the verdicts use, not a new score. */
-function logReportKpi(grid, label, val, unit, sub, state, meter) {
-  const k = document.createElement('div'); k.className = 'lgr-kpi' + (state ? ' is-' + state : '');
+function logReportKpi(grid, label, val, unit, sub, state, meter, id) {
+  grid._kpiTiles = grid._kpiTiles || [];
+  if (grid._kpiTiles.length >= 8) return null;
+  const k = document.createElement('button'); k.type = 'button'; k.className = 'lgr-kpi' + (state ? ' is-' + state : '');
+  k.setAttribute('aria-expanded', 'false');
+  k._kpiId = id || ''; k._kpiLabel = label; k._kpiValue = String(val) + (unit || ''); k._kpiState = state || '';
   const l = document.createElement('div'); l.className = 'lgr-kpi-l'; l.textContent = label; k.appendChild(l);
   const v = document.createElement('div'); v.className = 'lgr-kpi-v'; v.textContent = val;
   if (unit) { const u = document.createElement('small'); u.textContent = unit; v.appendChild(u); }
@@ -27103,7 +27139,165 @@ function logReportKpi(grid, label, val, unit, sub, state, meter) {
     const m = document.createElement('div'); m.className = 'lgr-kpi-meter'; const i = document.createElement('i');
     i.style.width = Math.max(3, Math.min(100, Math.round(meter))) + '%'; m.appendChild(i); k.appendChild(m);
   }
+  grid._kpiTiles.push(k);
   grid.appendChild(k);
+  return k;
+}
+/* Owner, 04.12: every tile opens a detail panel under its own row - the numbers behind the
+ * figure, a short ranked list where the capture has one, and one line on how to read it. */
+function logReportPkgShort(pkg) {
+  const parts = String(pkg || '').split('.').filter(Boolean);
+  const generic = /^(com|org|net|io|android|app|apps|messenger|mobile|client|lite|main)$/;
+  let pick = '';
+  for (let i = parts.length - 1; i >= 0; i--) { if (!generic.test(parts[i])) { pick = parts[i]; break; } }
+  pick = pick || parts[parts.length - 1] || String(pkg || '');
+  return pick.charAt(0).toUpperCase() + pick.slice(1);
+}
+function logReportKpiDetail(id, d) {
+  const S = d.sections || {}, out = { rows: [], list: [], listTitle: '', note: '' };
+  const perH = T('lr_per_hour', '%/h');
+  const row = function (k, fb, v) { if (v !== '' && v !== null && v !== undefined && !/undefined|NaN/.test(String(v))) out.rows.push([T(k, fb), String(v)]); };
+  const ph = function (n) { return T('lr_ph_' + n, String(n).replace(/_/g, ' ')); };
+  const night = S.night || null, mw = S.mwake || null, scr = S.scr || null;
+  if (id === 'drain') {
+    const x = S.drain || {};
+    row('lr_kd_total', 'Total drop', '−' + (+x.total_drop || 0) + '% · ' + logReportDur(Math.round((+x.hours || 0) * 60)));
+    if (+x.ma > 0) row('lr_kd_ma', 'Average current', x.ma + ' mA');
+    if (+x.pctph > 0) row('lr_kd_full', '100% would last', logReportFullCharge(x.pctph));
+    if (scr) row('lr_kd_onoff', 'Screen on / off', scr.on_pctph + ' / ' + scr.off_pctph + ' ' + perH);
+    out.listTitle = T('lr_kd_fastest', 'Fastest phases');
+    out.list = (d.phases || []).filter(function (p) { return p.min >= 10 && p.pctph > 0; }).sort(function (a, b) { return b.pctph - a.pctph; })
+      .slice(0, 4).map(function (p) { return [ph(p.name), p.pctph + ' ' + perH, p.pctph]; });
+    out.note = T('lr_kd_drain_n', 'The average of the whole capture. Each phase is its own drop over its own time.');
+  } else if (id === 'on') {
+    row('lr_kd_time', 'Time', logReportDur(+scr.on_min || 0));
+    row('lr_kd_rate', 'Drain', scr.on_pctph + ' ' + perH);
+    if (S.cover && +S.cover.on_pct > 0) row('lr_kd_share', 'Share of the capture', S.cover.on_pct + '%');
+    const hz = (d.hzs || []).slice().sort(function (a, b) { return b.share - a.share; })[0];
+    if (hz && hz.share > 0) row('lr_kd_hz', 'Most used refresh rate', hz.mode + ' Hz · ' + hz.share + '%');
+    out.listTitle = T('lr_kd_apps_frames', 'Busiest apps (frames drawn)');
+    out.list = (d.japps || []).slice().sort(function (a, b) { return b.frames - a.frames; }).slice(0, 4)
+      .map(function (a) { return [logReportPkgShort(a.pkg), Math.round(a.frames / 1000) + 'k', a.frames]; });
+    out.note = T('lr_kd_on_n', 'Frames drawn are the closest measure of on-screen time per app this capture has.');
+  } else if (id === 'off') {
+    row('lr_kd_time', 'Time', logReportDur(+scr.off_min || 0));
+    row('lr_kd_rate', 'Drain', scr.off_pctph + ' ' + perH);
+    if (+scr.idle_min > 0) row('lr_kd_idle', 'Idle (no music)', scr.idle_pctph + ' ' + perH + ' · ' + logReportDur(+scr.idle_min));
+    if (night && night.awake !== undefined) row('lr_kd_deep', 'Deep sleep', Math.max(0, 100 - (+night.awake || 0)) + '%');
+    if (mw && +mw.per_night > 0) row('lr_kd_wakes', 'Wake-ups per night', mw.per_night);
+    out.listTitle = T('lr_kd_holders', 'Kept it awake');
+    out.list = (d.wl || []).slice().sort(function (a, b) { return b.sec - a.sec; }).slice(0, 4)
+      .map(function (w) { return [logReportPkgShort(w.pkg), logReportDurSec(w.sec), w.sec]; });
+    out.note = T('lr_kd_off_n', 'Holders keep the phone awake with the screen off: the shorter this list, the deeper the sleep.');
+  } else if (id === 'night') {
+    row('lr_kd_time', 'Time', logReportDur(+night.dur_min || 0));
+    row('lr_kd_total', 'Total drop', '−' + (+night.drop || 0) + '%');
+    row('lr_kd_rate', 'Drain', night.pctph + ' ' + perH);
+    if (night.awake !== undefined) row('lr_kd_awake', 'Awake', (+night.awake || 0) + '%');
+    if (mw && +mw.per_night > 0) row('lr_kd_wakes', 'Wake-ups per night', mw.per_night);
+    if (mw && +mw.typical_s > 0) row('lr_kd_wake_len', 'Typical wake-up', logReportDurSec(mw.typical_s));
+    out.note = T('lr_kd_night_n', 'Under 1 %/h with little time awake is a good night; most of the loss then comes from the radio.');
+  } else if (id === 'jank') {
+    const j = S.jank || {};
+    row('lr_kd_frames', 'Frames', Math.round((+j.frames || 0) / 1000) + 'k');
+    row('lr_kd_late', 'Late', j.pct + '%');
+    if (+j.jps > 0) row('lr_kd_jps', 'Late frames per second', j.jps);
+    const wp = (d.jphases || []).filter(function (p) { return p.frames >= 5000; }).sort(function (a, b) { return b.pct - a.pct; })[0];
+    if (wp) row('lr_kd_worst_phase', 'Roughest phase', ph(wp.phase) + ' · ' + wp.pct + '%');
+    out.listTitle = T('lr_kd_apps_late', 'Late frames by app');
+    out.list = (d.japps || []).filter(function (a) { return a.frames >= 5000; }).sort(function (a, b) { return b.pct - a.pct; }).slice(0, 4)
+      .map(function (a) { return [logReportPkgShort(a.pkg), a.pct + '%', a.pct]; });
+    out.note = T('lr_kd_jank_n', 'Under 2% is smooth to the eye; spikes in one app point at that app, not at the phone.');
+  } else if (id === 'heat') {
+    const he = logReportHeatEvidence(S), h = S.heat || {}, th = S.thermal || {};
+    row('lr_kd_cpu_peak', 'CPU peak', (he.peak > 0 ? he.peak : +h.peak_c || 0) + ' °C');
+    if (+th.surf > 0) row('lr_kd_surface', 'Surface peak', th.surf + ' °C');
+    row('lr_kd_warm', 'Above 45 °C', logReportDur(he.wm || 0));
+    if (+h.warm_episodes > 0) row('lr_kd_episodes', 'Warm episodes', h.warm_episodes);
+    if (h.peak_phase) row('lr_kd_peak_phase', 'Hottest phase', ph(h.peak_phase));
+    out.note = T('lr_kd_heat_n', 'Short peaks under load are normal; long warm runs cost battery and speed.');
+  } else if (id === 'data') {
+    const r = S.radio || {};
+    row('lr_kd_total_data', 'Total', logReportMiB(r.mib));
+    if (+r.on > 0) row('lr_kd_data_on', 'Screen on', logReportMiB(r.on));
+    if (S.sradio) row('lr_kd_data_off', 'Screen off', logReportMiB(S.sradio.mib));
+    out.listTitle = T('lr_kd_apps_data', 'Top apps');
+    out.list = (d.rapps || []).slice().sort(function (a, b) { return b.mib - a.mib; }).slice(0, 4)
+      .map(function (a) { return [logReportPkgShort(a.pkg), logReportMiB(a.mib), a.mib]; });
+    out.note = T('lr_kd_data_n', 'Mobile data only; traffic with the screen off is what drains the battery quietly.');
+  } else if (id === 'asb') {
+    const c = S.asbcost || {};
+    row('lr_kd_cpu', 'CPU time', c.cpu_msh + ' ms/h');
+    row('lr_kd_core', 'Share of one core', ((+c.cpu_msh || 0) / 36000).toFixed(2) + '%');
+    if (+c.wakes_h > 0) row('lr_kd_asb_wakes', 'Wake-ups per hour', c.wakes_h + (c.wakes_off !== undefined ? ' · ' + T('lr_kd_off_short', 'screen off') + ' ' + c.wakes_off : ''));
+    if (+c.writes_h > 0) row('lr_kd_writes', 'Writes per hour', c.writes_h);
+    out.note = T('lr_kd_asb_n', 'What ASB itself spends while it works, measured in the same capture.');
+  } else if (id === 'evo') {
+    const e = S.evo || {};
+    row('lr_kd_windows', 'Windows measured', e.n);
+    row('lr_kd_kept', 'Kept', e.kept || 0);
+    if (+e.short > 0) row('lr_kd_short', 'Too short', e.short);
+    if (+e.rej > 0) row('lr_kd_rej', 'Not counted', e.rej + (e.reasons ? ' · ' + String(e.reasons).split(',').map(function (q) {
+      const m = q.split(':'); return T('evox_win_' + m[0], m[0].replace(/_/g, ' ')) + (m[1] ? ' ×' + m[1] : ''); }).join(', ') : ''));
+    if (e.last) row('lr_kd_last', 'Last window', e.last === 'kept' ? T('lr_kd_kept', 'Kept') : T('evox_win_' + e.last, String(e.last).replace(/_/g, ' ')));
+    out.note = T('lr_kd_evo_n', 'A window that use, heat or traffic disturbed is not counted, so the comparison stays fair.');
+  } else if (id === 'wake') {
+    row('lr_kd_wakes', 'Wake-ups per night', mw.per_night);
+    if (+mw.nights > 0) row('lr_kd_nights', 'Nights', mw.nights);
+    if (+mw.typical_s > 0) row('lr_kd_wake_len', 'Typical wake-up', logReportDurSec(mw.typical_s));
+    out.listTitle = T('lr_kd_holders', 'Kept it awake');
+    out.list = (d.wl || []).slice().sort(function (a, b) { return b.sec - a.sec; }).slice(0, 4)
+      .map(function (w) { return [logReportPkgShort(w.pkg), logReportDurSec(w.sec), w.sec]; });
+    out.note = T('lr_kd_off_n', 'Holders keep the phone awake with the screen off: the shorter this list, the deeper the sleep.');
+  }
+  return out;
+}
+function logReportKpiPanel(el, det) {
+  const p = document.createElement('div');
+  p.className = 'lgr-kpi-more' + (el._kpiState ? ' is-' + el._kpiState : '');
+  const h = document.createElement('div'); h.className = 'lgr-kd-h';
+  const ht = document.createElement('span'); ht.textContent = el._kpiLabel; h.appendChild(ht);
+  const hv = document.createElement('b'); hv.textContent = el._kpiValue; h.appendChild(hv);
+  p.appendChild(h);
+  if (det.rows.length) {
+    const rs = document.createElement('div'); rs.className = 'lgr-kd-rows';
+    det.rows.forEach(function (r) {
+      const it = document.createElement('div'); it.className = 'lgr-kd-row';
+      const a = document.createElement('span'); a.textContent = r[0]; it.appendChild(a);
+      const b = document.createElement('b'); b.textContent = r[1]; it.appendChild(b);
+      rs.appendChild(it);
+    });
+    p.appendChild(rs);
+  }
+  if (det.list.length) {
+    const lt = document.createElement('div'); lt.className = 'lgr-kd-lt'; lt.textContent = det.listTitle; p.appendChild(lt);
+    const max = det.list.reduce(function (m, x) { return Math.max(m, +x[2] || 0); }, 0) || 1;
+    det.list.forEach(function (x) {
+      const it = document.createElement('div'); it.className = 'lgr-kd-item';
+      const a = document.createElement('span'); a.textContent = x[0]; it.appendChild(a);
+      const bar = document.createElement('div'); bar.className = 'lgr-kd-bar';
+      const i = document.createElement('i'); i.style.width = Math.max(4, Math.round(100 * (+x[2] || 0) / max)) + '%'; bar.appendChild(i);
+      it.appendChild(bar);
+      const b = document.createElement('b'); b.textContent = x[1]; it.appendChild(b);
+      p.appendChild(it);
+    });
+  }
+  if (det.note) { const n = document.createElement('div'); n.className = 'lgr-kd-note'; n.textContent = det.note; p.appendChild(n); }
+  return p;
+}
+function logReportKpiToggle(grid, el, d) {
+  const was = grid._kpiOpen || null;
+  if (grid._kpiPanel && grid._kpiPanel.parentNode) grid._kpiPanel.parentNode.removeChild(grid._kpiPanel);
+  grid._kpiPanel = null; grid._kpiOpen = null;
+  (grid._kpiTiles || []).forEach(function (t) { t.classList.remove('is-open'); t.setAttribute('aria-expanded', 'false'); });
+  if (was === el) return null;
+  const panel = logReportKpiPanel(el, logReportKpiDetail(el._kpiId, d));
+  const tiles = grid._kpiTiles || [], idx = tiles.indexOf(el);
+  const ref = tiles[(idx | 1) + 1] || null;
+  if (ref) grid.insertBefore(panel, ref); else grid.appendChild(panel);
+  el.classList.add('is-open'); el.setAttribute('aria-expanded', 'true');
+  grid._kpiPanel = panel; grid._kpiOpen = el;
+  return panel;
 }
 function logReportBarBlock(title, right, parts) {
   const w = document.createElement('div');
@@ -27138,31 +27332,38 @@ function logReportDashboard(d) {
   if (drain && (+drain.pctph || 0) > 0) {
     const sub = (+drain.hours || 0) >= 1 && (+drain.total_drop || 0) >= 3 ? logReportT('lr_drain_est', '≈{h} from 100%', { h: logReportFullCharge(drain.pctph) }) : '';
     logReportKpi(g, T('lr_kpi_drain', 'Average drain'), String(drain.pctph), T('lr_per_hour', '%/h'),
-      sub + (sub ? ' · ' : '') + '−' + String(drain.total_drop || 0) + '% · ' + logReportDur(Math.round((+drain.hours || 0) * 60)), band(+drain.pctph, 2.5, 5), Math.min(100, (+drain.pctph) * 10));
+      sub + (sub ? ' · ' : '') + '−' + String(drain.total_drop || 0) + '% · ' + logReportDur(Math.round((+drain.hours || 0) * 60)), band(+drain.pctph, 2.5, 5), Math.min(100, (+drain.pctph) * 10), 'drain');
   }
   if (scr && (+scr.on_min || 0) > 0) logReportKpi(g, T('lr_kpi_on', 'Screen on'), String(scr.on_pctph), T('lr_per_hour', '%/h'),
-    logReportDur(+scr.on_min || 0), band(+scr.on_pctph || 0, 8, 13), Math.min(100, (+scr.on_pctph || 0) * 5));
+    logReportDur(+scr.on_min || 0), band(+scr.on_pctph || 0, 8, 13), Math.min(100, (+scr.on_pctph || 0) * 5), 'on');
   if (scr && (+scr.off_min || 0) > 0) {
     const deep = night && night.awake !== undefined ? Math.max(0, 100 - (+night.awake || 0)) : null;
     logReportKpi(g, T('lr_kpi_off', 'Screen off'), String(scr.off_pctph), T('lr_per_hour', '%/h'),
       logReportDur(+scr.off_min || 0) + (deep !== null ? ' · ' + logReportT('lr_kpi_deep', 'deep sleep {n}%', { n: String(deep) }) : ''),
-      band(+scr.off_pctph || 0, 1, 2), deep);
+      band(+scr.off_pctph || 0, 1, 2), deep, 'off');
   }
+  if (night && (+night.dur_min || 0) >= 60 && (+night.pctph || 0) > 0) logReportKpi(g, T('lr_kpi_night', 'Night'), String(night.pctph), T('lr_per_hour', '%/h'),
+    logReportT('lr_kpi_night_s', '{dur} · −{drop}% · awake {n}%', { dur: logReportDur(+night.dur_min || 0), drop: String(+night.drop || 0), n: String(+night.awake || 0) }),
+    band(+night.pctph || 0, 1, 2), Math.max(0, 100 - (+night.awake || 0)), 'night');
   if (jank && (+jank.frames || 0) > 0) logReportKpi(g, T('lr_kpi_jank', 'Late frames'), String(jank.pct), '%',
-    logReportT('lr_kpi_frames', '{n} frames', { n: String(Math.round((+jank.frames || 0) / 1000)) + 'k' }), band(+jank.pct || 0, 2, 6), Math.min(100, (+jank.pct || 0) * 10));
+    logReportT('lr_kpi_frames', '{n} frames', { n: String(Math.round((+jank.frames || 0) / 1000)) + 'k' }), band(+jank.pct || 0, 2, 6), Math.min(100, (+jank.pct || 0) * 10), 'jank');
   const he = heat ? logReportHeatEvidence(S) : null;
   const cpuPeak = he && he.peak > 0 ? he.peak : (heat ? +heat.peak_c || 0 : 0);
   if (cpuPeak > 0) logReportKpi(g, T('lr_kpi_heat', 'CPU peak'), String(cpuPeak), '°C',
-    logReportT('lr_kpi_warm', '{min} above 45 °C', { min: logReportDur(he ? he.wm : 0) }), band(he ? he.wm : 0, 15, 45), Math.min(100, cpuPeak));
+    logReportT('lr_kpi_warm', '{min} above 45 °C', { min: logReportDur(he ? he.wm : 0) }), band(he ? he.wm : 0, 15, 45), Math.min(100, cpuPeak), 'heat');
+  if (evo && (+evo.n || 0) > 0) logReportKpi(g, T('lr_kpi_evo', 'Evolution'), String(evo.kept || 0) + ' / ' + String(evo.n), '',
+    logReportT('lr_kpi_evo_s', 'windows kept · {r} not counted', { r: String(+evo.rej || 0) }), (+evo.kept || 0) > 0 ? 'good' : 'mid', (+evo.n || 0) > 0 ? 100 * (+evo.kept || 0) / (+evo.n) : null, 'evo');
   if (radio && (+radio.mib || 0) > 0) logReportKpi(g, T('lr_kpi_data', 'Mobile data'), logReportMiB(radio.mib).replace(/ .*/, ''), logReportMiB(radio.mib).replace(/^[^ ]* /, ' '),
-    sradio ? logReportT('lr_kpi_data_off', '{mib} with the screen off', { mib: logReportMiB(sradio.mib) }) : '', (+(sradio || {}).mib || 0) >= 100 ? 'mid' : 'good', null);
+    sradio ? logReportT('lr_kpi_data_off', '{mib} with the screen off', { mib: logReportMiB(sradio.mib) }) : '', (+(sradio || {}).mib || 0) >= 100 ? 'mid' : 'good', null, 'data');
   if (cost && (+cost.cpu_msh || 0) > 0) {
     const pw = (+cost.wakes_h || 0) > 0 ? (+cost.cpu_msh) / (+cost.wakes_h) : 99;
     logReportKpi(g, T('lr_kpi_asb', 'ASB itself'), String(cost.cpu_msh), ' ms/h',
-      logReportT('lr_kpi_asb_s', '{pct}% of one core', { pct: ((+cost.cpu_msh) / 36000).toFixed(2) }), ((+cost.cpu_msh) <= 2500 || pw <= 8) ? 'good' : 'mid', null);
+      logReportT('lr_kpi_asb_s', '{pct}% of one core', { pct: ((+cost.cpu_msh) / 36000).toFixed(2) }), ((+cost.cpu_msh) <= 2500 || pw <= 8) ? 'good' : 'mid', null, 'asb');
   }
-  if (evo && (+evo.n || 0) > 0) logReportKpi(g, T('lr_kpi_evo', 'Evolution'), String(evo.kept || 0) + ' / ' + String(evo.n), '',
-    logReportT('lr_kpi_evo_s', 'windows kept · {r} not counted', { r: String(+evo.rej || 0) }), (+evo.kept || 0) > 0 ? 'good' : 'mid', (+evo.n || 0) > 0 ? 100 * (+evo.kept || 0) / (+evo.n) : null);
+  const mw = S.mwake || null;
+  if (mw && (+mw.per_night || 0) > 0) logReportKpi(g, T('lr_kpi_wake', 'Night wake-ups'), String(mw.per_night), T('lr_kpi_wake_u', ' /night'),
+    (+mw.typical_s || 0) > 0 ? logReportT('lr_kpi_wake_s', 'typically {len}', { len: logReportDurSec(mw.typical_s) }) : '', (+mw.per_night) <= 2 ? 'good' : 'mid', null, 'wake');
+  (g._kpiTiles || []).forEach(function (t) { t.onclick = function () { if (typeof uiSound === 'function') uiSound('nav'); logReportKpiToggle(g, t, d); }; });
   if (g.children.length) wrap.appendChild(g);
   /* Where the percent went: each phase's own drop, largest first; the rest merged. */
   const ph = (d.phases || []).filter(function (p) { return (+p.drop || 0) > 0; }).sort(function (a, b) { return (+b.drop) - (+a.drop); });
@@ -27186,7 +27387,7 @@ function logReportDashboard(d) {
   /* What to change: the switches the evidence supports, then what to do by hand. */
   const recs = logReportRecommendations(d), hand = logReportManualTips(d).slice(0, 4);
   if (recs.length || hand.length) {
-    const h = document.createElement('div'); h.className = 'lgr-bar-h';
+    const h = document.createElement('div'); h.className = 'lgr-bar-h lgr-todo-h';
     const ht = document.createElement('span'); ht.textContent = T('lr_dash_todo', 'What to change'); h.appendChild(ht);
     wrap.appendChild(h);
     const list = document.createElement('div'); list.className = 'lgr-todo';

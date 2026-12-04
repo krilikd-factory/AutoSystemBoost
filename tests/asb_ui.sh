@@ -6478,7 +6478,7 @@ EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   for fn in Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
-    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
+    logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
     asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp; do
@@ -6921,8 +6921,9 @@ ASB_LANG = 'ru';
 function domEl(tag) { const e = { tag:tag, children:[], _text:'', className:'', disabled:false, attrs:{}, style:{},
   get textContent() { return this._text; }, set textContent(v) { this._text = String(v); this.children = []; },
   setAttribute(k,v) { this.attrs[k]=String(v); }, removeAttribute(k) { delete this.attrs[k]; },
-  appendChild(c) { const old=this.children.indexOf(c); if(old>=0)this.children.splice(old,1); this.children.push(c); return c; },
-  insertBefore(c, ref) { const old=this.children.indexOf(c); if(old>=0)this.children.splice(old,1); const i=this.children.indexOf(ref); if(i<0)this.children.push(c);else this.children.splice(i,0,c); return c; },
+  appendChild(c) { const old=this.children.indexOf(c); if(old>=0)this.children.splice(old,1); this.children.push(c); c.parentNode=this; return c; },
+  insertBefore(c, ref) { const old=this.children.indexOf(c); if(old>=0)this.children.splice(old,1); const i=this.children.indexOf(ref); if(i<0)this.children.push(c);else this.children.splice(i,0,c); c.parentNode=this; return c; },
+  removeChild(c) { const i=this.children.indexOf(c); if(i>=0)this.children.splice(i,1); c.parentNode=null; return c; },
   classList:{ add() {}, remove() {} } };
   e.classList.contains = function(name) { return String(e.className).split(/\s+/).indexOf(name) >= 0; }; return e; }
 const reportBody = domEl('div'), reportStatus = domEl('div'), jsonButton = domEl('button');
@@ -7548,6 +7549,28 @@ chk(logReportRecommendations(logReportLiveCfg(parseLogReport(ownerNightTxt))).le
 delete globalThis._cfgVals;
 const forceLine = logReportRecommendationLine({ op:{ key:'ltpo_force', value:'1' } }, { cfg:{ ltpo_force:'0' } });
 chk(forceLine.indexOf('0') < 0 && forceLine.indexOf('1') < 0 && /→/.test(forceLine), 'a switch reads On/Off in the report, never the stored 0/1: ' + forceLine);
+/* Owner, 04.12: eight overview tiles, each a button that opens a detail panel under its row;
+   a second tap closes it, another tile moves it. Every panel carries rows and no placeholder. */
+logReportRender(parseLogReport(ownerNightTxt + '\n' + ['jank\tpct=1.4\tjps=0.2\tframes=266000', 'heat\tpeak_phase=game\tpeak_c=60\twarm_min=12\tskin_min=3\twarm_episodes=2\twarm_run_min=6',
+  'evo\tn=3\tkept=2\tshort=0\trej=1\treasons=evox_win_short:1\tlast=kept', 'radio\tmib=1001\ton=889', 'sradio\tmib=112',
+  'asbcost\tcpu_msh=1851\twrites_h=176\twakes_h=491', 'mwake\tn=4\tnights=1\tper_night=4\ttypical_s=40'].join('\n')));
+const kpiGrid = (function find(e) { if (e._kpiTiles) return e; for (const c of e.children) { const h = find(c); if (h) return h; } return null; })(reportBody);
+chk(kpiGrid && kpiGrid._kpiTiles.length === 8, 'the overview shows eight tiles: ' + (kpiGrid && kpiGrid._kpiTiles.map(t => t._kpiId).join(',')));
+chk(kpiGrid._kpiTiles.every(t => t.tag === 'button' && typeof t.onclick === 'function' && t.attrs['aria-expanded'] === 'false'), 'every tile is a tappable button');
+const kpiIds = kpiGrid._kpiTiles.map(t => t._kpiId);
+chk(kpiIds.indexOf('night') >= 0, 'the owner night gets its own tile: ' + kpiIds.join(','));
+const kpiCount = () => kpiGrid.children.filter(c => /lgr-kpi-more/.test(c.className)).length;
+const kpiText = e => (e._text || '') + ' ' + e.children.map(kpiText).join(' ');
+kpiGrid._kpiTiles.forEach(function (t, i) {
+  t.onclick();
+  const p = kpiGrid._kpiPanel;
+  chk(p && kpiCount() === 1 && t.attrs['aria-expanded'] === 'true', 'tile ' + t._kpiId + ' opens exactly one panel');
+  chk(kpiGrid.children.indexOf(p) === Math.min(kpiGrid.children.length - 1, (i | 1) + 1), 'tile ' + t._kpiId + ' panel sits right under its row');
+  const txt = kpiText(p);
+  chk(/lgr-kd-row/.test(JSON.stringify(p, (k, v) => k === 'parentNode' ? undefined : v)) && !/\{[a-z_]+\}|undefined|NaN/.test(txt), 'tile ' + t._kpiId + ' panel has rows and no placeholder: ' + txt.replace(/\s+/g, ' ').slice(0, 200));
+});
+const lastKpi = kpiGrid._kpiTiles[7]; lastKpi.onclick();
+chk(kpiCount() === 0 && !kpiGrid._kpiPanel && lastKpi.attrs['aria-expanded'] === 'false', 'a second tap on the same tile closes its panel');
 let exportCommands = [], exportErrno = 0; const exportToasts = [];
 function toast(msg, kind) { exportToasts.push({msg:msg, kind:kind}); }
 globalThis.MD = '/md';
