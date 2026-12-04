@@ -139,6 +139,10 @@ html[data-asb-theme="light"],html[data-asb-theme="light"] body{background:#f2f4f
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
+/* The hidden attribute always hides. A class that sets display (.bfx-card is display:block)
+   outranks the browser's own [hidden] rule, so Infirmary cards that were hidden on purpose
+   ("Calls without 3G", "Google features on the Chinese ROM") showed as empty frames. */
+[hidden] { display: none !important; }
 
 html, body {
   /* min-height, not height: body stays exactly one viewport tall. All pages are
@@ -4316,6 +4320,36 @@ html[data-asb-theme="light"] .evo-pg-btn.stop { color: #8a1c12; background: #fff
 @media (forced-colors: active) { .evo-busy-bar > span { background: Highlight; } }
 html[data-asb-theme="light"] .evo-busy-t { color: #1b2a26; }
 html[data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: rgba(138,75,0,.55); }
+/* Evolution plan E22/E23 (test58): the four-line card on top, its two switches (the shared
+ * .cfg-switch track with the cobalt accent when on), the Apply / Decline box for a knob waiting
+ * for the user, and the Details block that holds the earlier page. */
+.evo-sum .lgr-row[data-evok] .lgr-v { font-weight: 650; }
+.evo-mode { display: grid; gap: 10px; margin: 10px 0 2px; padding-top: 10px; border-top: 1px solid var(--border); }
+.evo-sw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.evo-sw-t { flex: 1 1 auto; min-width: 0; }
+.evo-sw-t b { display: block; font-size: 13.5px; font-weight: 750; color: var(--evolution-ink); line-height: 1.3; overflow-wrap: break-word; }
+.evo-sw-t small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); overflow-wrap: break-word; }
+button.cfg-switch.evo-sw { padding: 0; margin: 0; font: inherit; -webkit-appearance: none; appearance: none; }
+.evo-pg .cfg-switch.evo-sw.on { background: linear-gradient(135deg, var(--evolution-tint-strong), var(--evolution-accent)), var(--evolution-base);
+  border-color: var(--evolution-accent); box-shadow: 0 0 12px var(--evolution-glow), inset 0 1px 0 rgba(225,235,255,.22); }
+html[data-asb-theme="light"] .evo-pg .cfg-switch.evo-sw.on { background: var(--evolution-accent); border-color: var(--evolution-accent); box-shadow: 0 2px 9px var(--evolution-glow); }
+.evo-pg .cfg-switch.evo-sw:focus-visible { outline: 2px solid var(--evolution-accent); outline-offset: 2px; }
+.evo-pg .cfg-switch.evo-sw:disabled { opacity: .45; cursor: default; }
+.evo-ask { margin: 10px 0 2px; padding: 10px; border-radius: 12px; border: 1px solid var(--evolution-accent); background: var(--evolution-tint); }
+.evo-ask-t { font-size: 14px; font-weight: 750; line-height: 1.35; color: var(--evolution-ink); overflow-wrap: break-word; }
+.evo-ask-v { margin-top: 3px; font-size: 12px; color: var(--text-secondary); overflow-wrap: break-word; }
+.evo-ask-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 8px; }
+.evo-ask-acts .evo-pg-btn { text-align: center; }
+.evo-pg-btn.evo-ask-yes { font-size: 13.5px; border-color: var(--evolution-accent); background: var(--evolution-tint-strong); }
+.evo-sum .evo-cta { margin-top: 8px; }
+.evo-details { margin-top: 10px; }
+.evo-details > summary { font-weight: 750; }
+.evo-details-body { padding-top: 4px; }
+html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evolution-tint-strong); }
+@media (forced-colors: active) {
+  .evo-ask { background: Canvas !important; border-color: ButtonBorder !important; }
+  .evo-pg .cfg-switch.evo-sw.on { background: Highlight !important; border-color: Highlight !important; }
+}
 
 /* dev18: Infirmary page - the hero line and the Battery Fix stepper card. */
 .inf-hero {
@@ -7062,6 +7096,9 @@ html:root[data-asb-glass="1"] .evo-pg-btn:not(:disabled):active {
   background: linear-gradient(135deg, var(--evolution-tint-strong), rgba(255,255,255,.03)), var(--glass-control) !important;
 }
 html:root[data-asb-glass="1"] .evo-pg-btn.primary { border-color: var(--evolution-accent) !important; }
+html:root[data-asb-glass="1"] .evo-pg-btn.evo-ask-yes {
+  background: linear-gradient(135deg, var(--evolution-tint-strong), rgba(255,255,255,.03)), var(--glass-control) !important; border-color: var(--evolution-accent) !important;
+}
 html:root[data-asb-glass="1"] .evo-pg-btn.stop { background: linear-gradient(135deg, rgba(255,120,100,.14), rgba(255,255,255,.02)), var(--glass-control) !important; border-color: rgba(255,156,143,.6) !important; }
 html:root[data-asb-glass="1"] .evo-pg-btn.armed { border-color: #ffcf8a !important; }
 html:root[data-asb-glass="1"] #cfgActionsRow .cfg-backup.cfg-evolution-btn {
@@ -13916,7 +13953,28 @@ const EVOX_ACT = {"start_aa": ["evox_act_aa", "Start field A/A", "start-aa", 0],
   "promote": ["evox_act_promote", "Make it the champion", "promote", 1], "rollback": ["evox_act_rollback", "Roll back the champion", "rollback", 1],
   "canary": ["evox_act_canary", "Canary (stage 5)", "canary-optin", 0]};
 const EVOX_ARMS = ['bus free', 'bus 50%', 'bus lowest'];
-let _evoPg = { seq: 0, data: null, err: '', busy: '', armed: '', armedAt: 0, msg: '', exportText: '', passport: '', entry: 0, readEntry: -1, at: 0, open: {}, after: null };
+/* Evolution plan E22/E23 (test58): the lab's own per-knob line (kx|), why sleep blocks were lost
+ * (offw|) or never began (offg|) and the autopilot counters (kmode|), passed through by the
+ * Executor's status from asb_evolution.sh status. The autopilot, "confirm each" and the answer
+ * to a knob waiting for the user are asb_evolution.sh's own commands. EVOK_STAGES is in the
+ * order the top card picks the knob it talks about. */
+const EVO_CMD = function (a) { return 'MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_evolution.sh') + ' ' + a; };
+const EVOK_STAGES = ['await_user', 'await_engine', 'canary', 'holdout', 'recheck', 'trial', 'idle'];
+const EVOK_NOW_TEXT = {"await_user": "%s: waiting for your confirmation", "await_engine": "%s: waiting for the Evolution check's answer",
+  "canary": "%s: the new value is in force; the old one is still measured beside it and comes back by itself if the new one proves worse",
+  "holdout": "%s: repeat check on new pairs", "recheck": "%s: quick re-check after a firmware or kernel change",
+  "trial": "%s: experiment running, the new value in turns with the current one", "idle": "Nothing is being tested now: every setting is decided"};
+const EVOK_STAGE_TEXT = {"await_user": "waiting for you", "await_engine": "waiting for the check", "canary": "canary", "holdout": "repeat check",
+  "recheck": "quick re-check", "trial": "experiment", "idle": "decided"};
+const EVOK_OFFW = ['busy', 'short', 'climate', 'traffic', 'no_charge_counter', 'out_of_range'];
+const EVOK_GATE_TEXT = {"charging": "on the charger", "bus_off": "memory bus not confirmed", "records_busy": "the recorder was busy", "thermal": "too warm",
+  "low_battery": "battery low", "settling": "settling after the screen went off", "no_voter": "no memory-bus voter"};
+function evokInt(v, lo, hi) {
+  if (!/^-?\d{1,13}$/.test(String(v))) return null;
+  const n = parseInt(v, 10);
+  return n < lo || n > hi ? null : n;
+}
+let _evoPg = { seq: 0, data: null, err: '', busy: '', armed: '', armedAt: 0, msg: '', kmsg: '', exportText: '', passport: '', entry: 0, readEntry: -1, at: 0, open: {}, after: null };
 function evoxNum(v, lo, hi) {
   if (!/^-?\d+(\.\d+)?$/.test(String(v))) return null;
   const n = parseFloat(v);
@@ -13929,7 +13987,7 @@ function evoxReason(code) {
     .map(function (c) { return T('evox_r_' + c, EVOX_REASON_TEXT[c] || c.replace(/_/g, ' ')); }).join(' · ');
 }
 function evoxParse(out) {
-  const g = { ok: false, kv: {}, ctl: {}, debt: [], hist: [], strat: [], cand: null, shadow: [], ev: [], win: [] };
+  const g = { ok: false, kv: {}, ctl: {}, debt: [], hist: [], strat: [], cand: null, shadow: [], ev: [], win: [], kx: [], offw: null, offg: null, kmode: null };
   String(out || '').split('\n').forEach(function (ln) {
     ln = ln.trim();
     const m = /^([a-z_]+)=([A-Za-z0-9_.:,%+-]{0,120})$/.exec(ln);
@@ -13947,7 +14005,15 @@ function evoxParse(out) {
     } else if (f[0] === 'cand' && f.length >= 3) {
       g.cand = { knob: evoxCode(f[1]) }; f.slice(2).forEach(function (x) { const p = x.indexOf('='); if (p > 0) g.cand[x.slice(0, p)] = evoxCode(x.slice(p + 1)); });
     } else if (f[0] === 'ev' && f.length === 18 && EVO_KNOBS.indexOf(f[1]) >= 0 && EVO_VERDICTS.indexOf(f[13]) >= 0) {
-      g.ev.push({ knob: f[1], verdict: f[13], why: evoxCode(f[14]) });
+      const arm = function (v) { return v === '-' ? '' : String(v || '').replace(/[^A-Za-z0-9 %+.-]/g, '').slice(0, 32); };
+      g.ev.push({ knob: f[1], verdict: f[13], why: evoxCode(f[14]), best: arm(f[3]), trying: arm(f[4]), n: evokInt(f[5], 0, 1e6), nb: evokInt(f[6], 0, 1e6) });
+    } else if (f[0] === 'kx' && f.length === 12 && EVO_KNOBS.indexOf(f[1]) >= 0 && EVOK_STAGES.indexOf(f[2]) >= 0) {
+      if (g.kx.some(function (x) { return x.knob === f[1]; })) return;
+      g.kx.push({ knob: f[1], stage: f[2], need: evokInt(f[3], 0, 1e6), aaN: evokInt(f[4], 0, 1e9), sd: evokInt(f[5], 0, 1e7), med: evokInt(f[6], -1e7, 1e7),
+        fav: evokInt(f[7], 0, 100), nmax: evokInt(f[8], 0, 1e6), tcrit: evokInt(f[9], 0, 1e6), unm: f[10] === '1', wait: evokInt(f[11], 0, 1e10) });
+    } else if ((f[0] === 'offw' || f[0] === 'offg' || f[0] === 'kmode') && f.length >= 2 && f.length <= 16) {
+      const o = {}; f.slice(1).forEach(function (x) { const p = x.indexOf('='); if (p > 0 && /^[a-z_]{1,24}$/.test(x.slice(0, p))) o[x.slice(0, p)] = evokInt(x.slice(p + 1), 0, 1e12); });
+      g[f[0]] = o;
     } else if (f[0] === 'xwin' && f.length === 20) {
       g.win.push({ idx: evoxNum(f[2], 0, 64), ph: /^[ABab]$/.test(f[3]) ? f[3] : '?', res: evoxCode(f[5]), mw: evoxNum(f[7], 0, 30000) });
     }
@@ -13963,7 +14029,7 @@ function evoxSec(root, title, cls) { const s = logReportSec(title); if (cls) s.c
 /* V66 test49: a running experiment's progress, from the Executor's own count of the owner's
  * window lines (x_prog_*). A night-long A/A measured 3 of 6 windows while the page showed only
  * "being checked" - the progress was there, the page did not say it. Counts only, no verdict. */
-const EVOX_WIN_WHY = { busy: 'the phone was not asleep', climate: 'the battery temperature moved too much',
+const EVOX_WIN_WHY = { busy: 'the phone was not asleep', short: 'the block was too short', climate: 'the battery temperature moved too much',
   traffic: 'mobile data was flowing', no_charge_counter: 'no charge-counter reading', out_of_range: 'an implausible reading',
   not_applied: 'the setting was not applied', readback_mismatch: 'the setting read back differently' };
 function evoxProgress(sec, kv) {
@@ -14139,6 +14205,232 @@ function evoxBusy(sec, text) {
 }
 /* After Stop answered, until the fresh read lands: the run is described as stopped, not running. */
 const EVOX_STOPPED = ['restored', 'released', 'restoring', 'nothing_running'];
+/* E22/E23: the four lines. Each one is built only from what the status lines say; no saving is
+ * computed here and a missing line reads as unknown, never as zero. */
+function evokMode(g) {
+  const km = g.kmode || {};
+  const b = function (v, alt) { return v === '1' ? true : v === '0' ? false : alt === 1 ? true : alt === 0 ? false : null; };
+  return { auto: b(g.kv.autopilot, km.autopilot), each: b(g.kv.confirm_each, km.confirm_each) };
+}
+/* The knob the card talks about: the one nearest to needing someone (EVOK_STAGES order). */
+function evokFocus(g) {
+  let f = null, busy = 0;
+  g.kx.forEach(function (x) {
+    if (x.stage === 'idle') return;
+    busy++;
+    if (!f || EVOK_STAGES.indexOf(x.stage) < EVOK_STAGES.indexOf(f.stage)) f = x;
+  });
+  return { k: f, more: busy > 1 ? busy - 1 : 0 };
+}
+function evokPairs(g, knob) {
+  const e = g.ev.filter(function (x) { return x.knob === knob; })[0];
+  return e ? (e.nb !== null ? e.nb : e.n) : null;
+}
+function evokDur(s) {
+  if (s < 3600) return T('evok_dur_min', '%s min').replace('%s', String(Math.max(1, Math.round(s / 60))));
+  if (s < 172800) return T('evok_dur_h', '%s h').replace('%s', String(Math.round(s / 3600)));
+  return T('evok_dur_d', '%s d').replace('%s', String(Math.round(s / 86400)));
+}
+function evokTop(o, keys, label) {
+  return keys.map(function (k) { return [k, o[k]]; }).filter(function (x) { return x[1] !== null && x[1] !== undefined && x[1] > 0; })
+    .sort(function (a, b) { return b[1] - a[1]; }).slice(0, 3).map(function (x) { return label(x[0]) + ' ×' + x[1]; });
+}
+/* E23: why there are no pairs, in words - blocks begun and lost (offw), or never begun (offg). */
+function evokSleep(g) {
+  const w = g.offw, gt = g.offg;
+  if (w && w.begun !== null && w.begun > 0) {
+    const lost = evokTop(w, EVOK_OFFW, function (c) { return T('evox_win_' + c, EVOX_WIN_WHY[c]); });
+    if (!lost.length) return null;
+    const top = EVOK_OFFW.reduce(function (a, c) { return (w[c] || 0) > (w[a] || 0) ? c : a; }, 'busy');
+    return { text: T('evok_sleep_lost', 'sleep blocks: %1 begun, %2 counted; lost: %3').replace('%1', String(w.begun))
+      .replace('%2', w.kept === null || w.kept === undefined ? '?' : String(w.kept)).replace('%3', lost.join(' · ')), busy: top === 'busy' && (w.busy || 0) > 0 };
+  }
+  if (gt && gt.ticks !== null && gt.ticks > 0) {
+    const why = evokTop(gt, Object.keys(EVOK_GATE_TEXT), function (c) { return T('evok_g_' + c, EVOK_GATE_TEXT[c]); });
+    return why.length ? { text: T('evok_sleep_gate', 'no sleep block began: %s').replace('%s', why.join(' · ')), busy: false } : null;
+  }
+  if (gt && gt.ticks === 0) return { text: T('evok_sleep_none', 'the screen has not been off for long since the start: no sleep blocks yet'), busy: false };
+  return null;
+}
+function evokNeed(x, have) {
+  if (x.unm) return T('evok_miss_unm', 'this phone\'s noise is too large to see 3 % (more than 150 pairs would be needed): %s is not tested').replace('%s', evolutionKnobName(x.knob));
+  if (x.need !== null && x.need > 0) return have !== null
+    ? T('evok_miss_need', 'about %1 pairs needed on this phone, %2 measured').replace('%1', String(x.need)).replace('%2', String(have))
+    : T('evok_miss_need_only', 'about %s pairs needed on this phone').replace('%s', String(x.need));
+  if (x.need === 0) return T('evok_miss_aa', 'the pairs needed are not known yet: %s champion-against-itself pair(s) so far').replace('%s', x.aaN === null ? '?' : String(x.aaN));
+  return '';
+}
+function evokLast(g) {
+  const out = [];
+  const dec = g.ev.filter(function (e) { return e.verdict === 'eligible_for_holdout' || e.verdict === 'rejected'; })[0];
+  const h = g.hist.filter(function (x) { return x.kind && x.v; }).slice(-1)[0];
+  if (dec) out.push(evolutionKnobName(dec.knob) + ': ' + T('evo_v_' + dec.verdict, EVO_VERDICT_TEXT[dec.verdict]) + (dec.why ? ' · ' + T('evo_r_' + dec.why, EVO_REASON_TEXT[dec.why] || dec.why.replace(/_/g, ' ')) : ''));
+  else if (h) out.push(T('evox_k_' + h.kind, h.kind) + ': ' + T('evox_v_' + h.v, h.v.replace(/_/g, ' ')) + (h.why ? ' · ' + evoxReason(h.why) : '')
+    + (h.ts && h.ts > 1e9 && h.ts < 1e10 ? ' · ' + new Date(h.ts * 1000).toLocaleDateString([], { day: '2-digit', month: '2-digit' }) : ''));
+  const km = g.kmode || {};
+  if (km.canary_back) out.push(T('evok_canary_back', 'the canary returned the old value %s time(s)').replace('%s', String(km.canary_back)));
+  if (km.recheck_back) out.push(T('evok_recheck_back', 'returned after a firmware or kernel change: %s').replace('%s', String(km.recheck_back)));
+  if (km.holdouts) out.push(T('evok_holdouts', 'repeat checks: %s').replace('%s', String(km.holdouts)));
+  return out.length ? out.join(' · ') : T('evok_last_none', 'no decision yet');
+}
+function evokSwitch(box, which, on, label, sub, enabled) {
+  const row = evoxEl('div', 'evo-sw-row');
+  const t = evoxEl('div', 'evo-sw-t'); t.appendChild(evoxEl('b', '', label)); t.appendChild(evoxEl('small', '', sub)); row.appendChild(t);
+  const sw = evoxEl('button', 'cfg-switch evo-sw' + (on ? ' on' : '') + (_evoPg.busy === 'mode:' + which ? ' busy' : ''));
+  sw.type = 'button'; sw.setAttribute('role', 'switch'); sw.setAttribute('data-evo-sw', which);
+  sw.setAttribute('aria-checked', on === null ? 'mixed' : on ? 'true' : 'false'); sw.setAttribute('aria-label', label);
+  sw.disabled = !enabled || on === null;
+  sw.onclick = function () { evolutionPageMode(which); };
+  row.appendChild(sw); box.appendChild(row);
+}
+function evokSummary(root, g, fresh) {
+  const sec = evoxSec(root, T('evok_h', 'Evolution at a glance'), 'evo-hero evo-sum');
+  const row = function (k, label, v, warn) { const r = evoxRow(sec, label, v, warn); r.setAttribute('data-evok', k); };
+  const fx = evokFocus(g), x = fx.k, mode = evokMode(g);
+  /* 1. What is happening. */
+  let now;
+  if (!g.kx.length) now = T('evok_now_nolab', 'The Smart lab publishes no progress yet (it runs on the Smart profile)');
+  else if (!x) now = T('evok_now_idle', EVOK_NOW_TEXT.idle);
+  else {
+    now = T('evok_now_' + x.stage, EVOK_NOW_TEXT[x.stage]).replace('%s', evolutionKnobName(x.knob));
+    if (x.wait !== null && (x.stage === 'await_user' || x.stage === 'await_engine')) now += ' · ' + T('evok_waiting', 'waiting %s').replace('%s', evokDur(x.wait));
+    if (fx.more) now += ' · ' + T('evok_now_more', '+%s more in progress').replace('%s', String(fx.more));
+  }
+  row('now', T('evok_r_now', 'Now'), now);
+  /* 2. What is missing: the pairs this phone needs, its noise, or why no pairs come in. */
+  const have = x ? evokPairs(g, x.knob) : null;
+  const sleep = evokSleep(g);
+  const miss = [];
+  if (x && x.stage === 'await_user') miss.push(T('evok_miss_user', 'your answer: Apply or Decline below'));
+  else if (x) {
+    const n = evokNeed(x, have); if (n) miss.push(n);
+    if ((have === null || have === 0) && sleep) miss.push(sleep.text);
+  } else {
+    const unm = g.kx.filter(function (k) { return k.unm; })[0];
+    if (unm) miss.push(evokNeed(unm, null));
+    else if (!g.kx.length && sleep) miss.push(sleep.text);
+  }
+  const short = !!(x && (x.unm || (have === 0 && sleep)));
+  row('miss', T('evok_r_miss', 'Missing'), miss.length ? miss.join(' · ') : (g.kx.length ? T('evok_miss_none', 'nothing: no experiment is waiting for data') : T('evo_unknown', 'unknown')), short);
+  /* 3. The last decision. 4. The mode. */
+  row('last', T('evok_r_last', 'Last decision'), evokLast(g));
+  const onoff = function (v) { return v === null ? T('evo_unknown', 'unknown') : v ? T('evok_on', 'on') : T('evok_off', 'off'); };
+  row('mode', T('evok_r_mode', 'Mode'), T('evok_mode_auto', 'Autopilot: %s').replace('%s', onoff(mode.auto)) + ' · ' + T('evok_mode_each', 'Confirm each change: %s').replace('%s', onoff(mode.each)));
+  /* E23: a phone that never falls asleep is named, with the page that can tell why. */
+  if (sleep && sleep.busy && miss.indexOf(sleep.text) >= 0) {
+    evoxNote(sec, T('evok_busy_hint', 'The phone does not fall asleep, so experiments in sleep cannot run. Open the Infirmary to see what keeps it awake.'), true);
+    const cta = evoxEl('div', 'evo-cta');
+    const b = evoxEl('button', 'evo-pg-btn', T('evok_open_inf', 'Open the Infirmary')); b.type = 'button'; b.setAttribute('data-evok', 'infirmary');
+    b.onclick = function () { cfgOpenInfirmary(); };
+    cta.appendChild(b); sec.appendChild(cta);
+  }
+  /* A knob waiting for the user: Apply (a second tap within 4 s, like every promotion) / Decline. */
+  const can = fresh && !_evoPg.busy;
+  g.kx.filter(function (k) { return k.stage === 'await_user'; }).forEach(function (k) {
+    const ask = evoxEl('div', 'evo-ask'); ask.setAttribute('data-evo-ask', k.knob);
+    ask.appendChild(evoxEl('div', 'evo-ask-t', T('evok_ask', '%s: apply the new value?').replace('%s', evolutionKnobName(k.knob))));
+    const e = g.ev.filter(function (v) { return v.knob === k.knob; })[0];
+    if (e && e.trying && e.best) ask.appendChild(evoxEl('div', 'evo-ask-v', T('evok_ask_val', 'new: %1 · now: %2').replace('%1', e.trying).replace('%2', e.best)));
+    const acts = evoxEl('div', 'evo-ask-acts');
+    [['allow', 'evo-ask-yes', T('evok_apply', 'Apply')], ['deny', 'evo-ask-no', T('evok_decline', 'Decline')]].forEach(function (a) {
+      const armed = a[0] === 'allow' && _evoPg.armed === 'confirm:' + k.knob;
+      const b = evoxEl('button', 'evo-pg-btn ' + a[1] + (armed ? ' armed' : ''), armed ? T('evox_confirm', 'Tap again to confirm') : a[2]);
+      b.type = 'button'; b.setAttribute('data-evo-confirm', k.knob + ':' + a[0]); b.disabled = !can;
+      b.onclick = function () { evolutionPageConfirm(k.knob, a[0]); };
+      acts.appendChild(b);
+    });
+    ask.appendChild(acts); sec.appendChild(ask);
+  });
+  /* The two switches: one consent for the autopilot, and "confirm each change". */
+  const box = evoxEl('div', 'evo-mode');
+  evokSwitch(box, 'autopilot', mode.auto, T('evok_sw_auto', 'Autopilot'),
+    T('evok_sw_auto_sub', 'Applies a change found twice by itself, under a canary with automatic rollback. One consent; you can turn it off at any time.'), can);
+  evokSwitch(box, 'confirm-each', mode.each, T('evok_sw_each', 'Confirm each change'),
+    T('evok_sw_each_sub', 'Before each change is applied, the engine waits for your Apply or Decline here.'), can);
+  sec.appendChild(box);
+  if (_evoPg.kmsg) evoxNote(sec, _evoPg.kmsg);
+}
+async function evolutionPageMode(which) {
+  if (which !== 'autopilot' && which !== 'confirm-each') return;
+  if (_evoPg.busy || _evoPg.err || !_evoPg.data) return;
+  const cur = evokMode(_evoPg.data)[which === 'autopilot' ? 'auto' : 'each'];
+  if (cur === null) return;
+  const want = cur ? 'off' : 'on';
+  _evoPg.busy = 'mode:' + which; _evoPg.kmsg = ''; _evoPg.armed = ''; evolutionPagePaint();
+  let r = null;
+  try { r = await asbRunDetached('evok', EVO_CMD(which + ' ' + want), 30000); } catch (e) { r = null; }
+  const res = r ? (/^result=([a-z_]+)$/m.exec(r.stdout || '') || [])[1] : '';
+  const k = (which === 'autopilot' ? 'evok_res_auto_' : 'evok_res_each_') + want;
+  const txt = { evok_res_auto_on: 'Autopilot is on', evok_res_auto_off: 'Autopilot is off',
+    evok_res_each_on: 'Each change will ask you first', evok_res_each_off: 'Changes are no longer confirmed one by one' };
+  _evoPg.kmsg = res === want ? T(k, txt[k]) : T('evok_res_fail', 'The mode could not be changed. Nothing else was changed.');
+  if (res === want) uiSound(want === 'on' ? 'toggle_on' : 'toggle_off');
+  _evoPg.busy = '';
+  await evolutionPageLoad();
+}
+async function evolutionPageConfirm(knob, ans) {
+  if (EVO_KNOBS.indexOf(knob) < 0 || (ans !== 'allow' && ans !== 'deny')) return;
+  if (_evoPg.busy || _evoPg.err || !_evoPg.data) return;
+  if (!_evoPg.data.kx.some(function (x) { return x.knob === knob && x.stage === 'await_user'; })) return;
+  const key = 'confirm:' + knob;
+  if (ans === 'allow' && !(_evoPg.armed === key && Date.now() - _evoPg.armedAt <= 4000)) {
+    _evoPg.armed = key; _evoPg.armedAt = Date.now(); evolutionPagePaint(); return;
+  }
+  _evoPg.armed = ''; _evoPg.busy = 'confirm'; _evoPg.kmsg = ''; evolutionPagePaint();
+  let r = null;
+  try { r = await asbRunDetached('evokc', EVO_CMD('confirm ' + shQuote(knob) + ' ' + ans), 45000); } catch (e) { r = null; }
+  const out = r ? String(r.stdout || '') : '';
+  const res = (/^result=([a-z_]+)$/m.exec(out) || [])[1] || '';
+  const gate = /^gate1\|knob=([a-z0-9_]+)\|c=[^|\n]*\|decision=(allow|deny)\|why=[a-z_]+$/m.exec(out);
+  const name = evolutionKnobName(knob);
+  if (res === 'answered' && gate && gate[1] === knob) _evoPg.kmsg = gate[2] === 'allow'
+    ? T('evok_res_allow', 'Answer sent: %s will be applied under the canary.').replace('%s', name)
+    : T('evok_res_deny', 'Answer sent: %s stays as it is.').replace('%s', name);
+  else if (res === 'nothing_waiting') _evoPg.kmsg = T('evok_res_nothing', 'Nothing was waiting for an answer any more.');
+  else _evoPg.kmsg = T('evox_res_error', 'the action did not answer');
+  _evoPg.busy = '';
+  await evolutionPageLoad();
+}
+/* The earlier page, whole, under one closed Details block; its open state survives repaints. */
+function evokDetails(root) {
+  const d = evoxEl('details', 'asb-disclosure evo-details'); d.setAttribute('data-fold', 'details');
+  d.appendChild(evoxEl('summary', '', T('evox_h_more', 'Details')));
+  const body = evoxEl('div', 'evo-details-body'); d.appendChild(body);
+  d.open = !!_evoPg.open.details;
+  d.addEventListener('toggle', function () { _evoPg.open.details = d.open; });
+  root.appendChild(d);
+  return body;
+}
+/* Every knob's own numbers, as the lab printed them (x1000 and x100 scaled back, nothing else). */
+function evokKnobRows(b, g) {
+  if (!g.kx.length) { evoxNote(b, T('evok_now_nolab', 'The Smart lab publishes no progress yet (it runs on the Smart profile)')); return; }
+  const pct = function (v) { return (v > 0 ? '+' : '') + (v / 10).toFixed(1); };
+  g.kx.forEach(function (x) {
+    const p = [T('evok_st_' + x.stage, EVOK_STAGE_TEXT[x.stage])];
+    if (x.unm) p.push(T('evok_k_unm', 'too noisy to measure 3 %'));
+    else if (x.need) p.push(T('evok_k_need', 'needs about %s pairs').replace('%s', String(x.need)));
+    else p.push(T('evok_k_need_unknown', 'pairs needed not known yet'));
+    const have = evokPairs(g, x.knob);
+    if (have !== null) p.push(T('evok_k_have', '%s pair(s) measured').replace('%s', String(have)));
+    if (x.aaN !== null) p.push(T('evok_k_aa', 'champion-against-itself pairs: %s').replace('%s', String(x.aaN)));
+    if (x.aaN && x.sd !== null && x.sd > 0) p.push(T('evok_k_sd', 'pair spread %s %').replace('%s', (x.sd / 10).toFixed(1)));
+    if (x.fav !== null) {
+      if (x.med !== null) p.push(T('evok_k_med', 'median of pairs %s %').replace('%s', pct(x.med)));
+      p.push(T('evok_k_fav', '%s % of pairs favour the new value').replace('%s', String(x.fav)));
+    }
+    if (x.nmax) p.push(T('evok_k_nmax', 'limit %s pairs').replace('%s', String(x.nmax)));
+    if (x.tcrit) p.push(T('evok_k_t', 't needed now %s').replace('%s', (x.tcrit / 100).toFixed(2)));
+    if (x.wait !== null) p.push(T('evok_waiting', 'waiting %s').replace('%s', evokDur(x.wait)));
+    evoxRow(b, evolutionKnobName(x.knob), p.join(' · '), x.unm);
+  });
+  const s = evokSleep(g);
+  if (s) evoxRow(b, T('evok_r_sleep', 'Sleep blocks'), s.text, s.busy);
+  const km = g.kmode;
+  if (km) evoxRow(b, T('evok_r_kmode', 'Autopilot record'), [T('evok_holdouts', 'repeat checks: %s').replace('%s', km.holdouts === null || km.holdouts === undefined ? '?' : String(km.holdouts)),
+    T('evok_canary_back', 'the canary returned the old value %s time(s)').replace('%s', km.canary_back === null || km.canary_back === undefined ? '?' : String(km.canary_back)),
+    T('evok_recheck_back', 'returned after a firmware or kernel change: %s').replace('%s', km.recheck_back === null || km.recheck_back === undefined ? '?' : String(km.recheck_back))].join(' · '));
+  evoxNote(b, T('evok_k_note', 'These are the lab\'s own measured numbers for this phone. A median is not a promised saving.'));
+}
 function evolutionPagePaint() {
   const root = _el('evoPageRoot'); if (!root) return;
   root.textContent = '';
@@ -14157,7 +14449,7 @@ function evolutionPagePaint() {
     evoxNote(es, _evoPg.err === 'timeout' ? T('evox_err_timeout', 'The status did not answer in time.') : T('evox_err_unreadable', 'The status could not be read.'));
     const acts = evoxEl('div', 'rpt-actions evo-retry');
     const b = evoxEl('button', 'live-chip rpt-refresh', T('evox_refresh', 'Read again')); b.type = 'button'; b.setAttribute('data-evox', 'refresh');
-    b.onclick = function () { _evoPg.msg = ''; evolutionPageLoad(); };
+    b.onclick = function () { _evoPg.msg = ''; _evoPg.kmsg = ''; evolutionPageLoad(); };
     acts.appendChild(b); es.appendChild(acts);
     return;
   }
@@ -14173,24 +14465,27 @@ function evolutionPagePaint() {
     const acts = evoxEl('div', 'rpt-actions');
     const b = evoxEl('button', 'live-chip rpt-refresh', T('evox_refresh', 'Read again')); b.type = 'button'; b.setAttribute('data-evox', 'refresh');
     b.disabled = !!_evoPg.busy;
-    b.onclick = function () { _evoPg.msg = ''; evolutionPageLoad(); };
+    b.onclick = function () { _evoPg.msg = ''; _evoPg.kmsg = ''; evolutionPageLoad(); };
     acts.appendChild(b); meta.appendChild(acts);
   }
   root.setAttribute('aria-busy', reading ? 'true' : 'false');
   root.appendChild(meta);
+  /* E22: the four-line card first; the whole earlier page below it, closed under Details. */
+  evokSummary(root, g, fresh);
+  const box = evokDetails(root);
   const st = EVOX_STATES.indexOf(kv.x_state) >= 0 ? kv.x_state : '';
   const af = reading && _evoPg.after;
   if (af && af.act === 'stop' && EVOX_STOPPED.indexOf(af.res) >= 0) {
     /* Stop has answered: no stale "running", no stage, no second Stop while the read is on its way. */
-    const h2 = evoxSec(root, T('evox_h_now', 'What is happening'), 'evo-hero');
+    const h2 = evoxSec(box, T('evox_h_now', 'What is happening'), 'evo-hero');
     h2.appendChild(evoxEl('div', 'evo-state', T('evox_after_stop', 'The run is stopped')));
     if (_evoPg.msg) evoxNote(h2, _evoPg.msg);
-    const n2 = evoxSec(root, T('evox_h_next', 'Next safe step'));
+    const n2 = evoxSec(box, T('evox_h_next', 'Next safe step'));
     evoxBusy(n2, T('evox_after_read', 'Reading the new state. Nothing is being changed.'));
     return;
   }
   /* A. What is happening. */
-  const hero = evoxSec(root, T('evox_h_now', 'What is happening'), 'evo-hero');
+  const hero = evoxSec(box, T('evox_h_now', 'What is happening'), 'evo-hero');
   hero.appendChild(evoxEl('div', 'evo-state', st ? T('evox_s_' + st, EVOX_STATE_TEXT[st]) : T('evo_unknown', 'unknown')));
   const pr = evoxCode(kv.x_primary_reason);
   const main = pr && pr !== '-' ? pr : ((st === 'blocked' || st === 'aa_required' || st === 'owner_conflict' || st === 'capability_pending') ? (g.ctl.start_aa && g.ctl.start_aa.why) || kv.x_reason : kv.x_reason);
@@ -14206,7 +14501,7 @@ function evolutionPagePaint() {
     evoxNote(b, T('evox_how_scope', 'In this build the experiment is the memory bus with the screen off. The other lab settings are only re-checked in the shadow; no saving is promised.'));
   });
   /* B. The next safe step: one action from the gate, or why there is none. */
-  const nx = evoxSec(root, T('evox_h_next', 'Next safe step'));
+  const nx = evoxSec(box, T('evox_h_next', 'Next safe step'));
   const p = evoxPrimary(g);
   let primaryAct = '', stopShown = false;
   if (_evoPg.busy && !reading) {
@@ -14236,7 +14531,7 @@ function evolutionPagePaint() {
   if (!fresh && !reading) evoxNote(nx, T('evox_stale_acts', 'Actions wait for a fresh read.'), true);
   if (_evoPg.msg && !af) evoxNote(nx, _evoPg.msg);
   /* C. Result - a number only once the evidence allows it. */
-  const rs = evoxSec(root, T('evox_h_result', 'Result'));
+  const rs = evoxSec(box, T('evox_h_result', 'Result'));
   const res = evoxResult(kv);
   rs.appendChild(evoxEl('div', 'evo-state small', T(res[0], res[1])));
   evoxProgress(rs, kv);
@@ -14247,7 +14542,7 @@ function evolutionPagePaint() {
   /* D. The stage of a real run only. */
   const sg = af ? null : evoxStage(st, kv);
   if (sg) {
-    const ss = evoxSec(root, T('evox_h_stage', 'Stage'));
+    const ss = evoxSec(box, T('evox_h_stage', 'Stage'));
     const ol = evoxEl('ol', 'evo-steps');
     [['evox_st_aa', 'Measurement check'], ['evox_st_aba', 'Comparison'], ['evox_st_hold', 'Extra check'], ['evox_st_dec', 'Your decision']].forEach(function (x, i) {
       const li = evoxEl('li', i < sg[0] ? 'done' : i === sg[0] ? sg[1] : '', T(x[0], x[1]));
@@ -14257,7 +14552,7 @@ function evolutionPagePaint() {
     ss.appendChild(ol);
   }
   /* Advanced: everything the page had, closed by default. */
-  const adv = evoxSec(root, T('evox_h_more', 'Details'), 'evo-more');
+  const adv = evoxSec(box, T('evox_h_tech', 'Evidence, history and other actions'), 'evo-more');
   evoxFold(adv, 'exp', T('evox_f_exp', 'Current experiment'), function (b) {
     evoxRow(b, T('evox_mode', 'Active mode'), T('evox_mode_manual', 'Manual A/B/A - nothing runs without your tap'));
     evoxRow(b, T('evox_knob', 'Setting'), T('evo_k_membus_off', 'Memory bus, screen off'));
@@ -14286,6 +14581,7 @@ function evolutionPagePaint() {
     evoxRow(b, T('evox_t_heat', 'Heat'), T('evox_t_heat_sub', 'not judged for the screen-off bus (the lab exempts it); the owner stops on climate changes'));
     evoxRow(b, T('evox_t_press', 'Cores at their ceiling'), T('evox_t_na_off', 'not measured: the screen is off in this context'));
   });
+  evoxFold(adv, 'knobs', T('evok_f_knobs', 'Each setting: the lab\'s own numbers'), function (b) { evokKnobRows(b, g); });
   evoxFold(adv, 'gates', T('evox_f_gates', 'Why actions are unavailable'), function (b) {
     let any = false;
     ['start_aa', 'start_aba', 'continue_holdout', 'stop', 'promote', 'rollback', 'canary'].forEach(function (k) {
@@ -14309,6 +14605,8 @@ function evolutionPagePaint() {
     evoxRow(b, T('evo_row_build', 'Build'), kv.identity_complete === '1' ? T('evo_build_val', 'source %1 · payload %2').replace('%1', idp[0] || '?').replace('%2', idp[1] || '?')
       : T('evo_build_bad', 'identity incomplete: every verdict is held'), kv.identity_complete !== '1');
     evoxRow(b, T('evox_gen', 'Generation'), (kv.x_gen_complete === '1' ? '' : T('evo_unknown', 'unknown') + ' · ') + (evoxCode(kv.x_gen) || '?'), kv.x_gen_complete !== '1');
+    /* E13: the measurement version; pairs are compared only inside one. */
+    if (/^m\d{1,6}:[A-Za-z0-9_.-]{1,64}$/.test(kv.generation || '')) evoxRow(b, T('evok_gen', 'Measurement version'), kv.generation);
     const obs = evoxNum(kv.observed_at, 1);
     const age = obs ? Math.round(Date.now() / 1000 - obs) : null;
     evoxRow(b, T('evo_row_fresh', 'Reading'), (age === null || age < 0 ? T('evo_fresh_unknown', 'time of the last reading unknown')
@@ -26346,7 +26644,7 @@ const EVO_KNOBS = ['radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app
 const EVO_VERDICTS = ['eligible_for_holdout', 'rejected', 'inconclusive', 'held', 'blocked'];
 /* English fallbacks, so a missing locale file never shows a bare code. */
 const EVO_VERDICT_TEXT = {"eligible_for_holdout": "eligible for a holdout check", "rejected": "rejected", "inconclusive": "undecided", "held": "held", "blocked": "cannot judge"};
-const EVO_REASON_TEXT = {"cheaper_significant": "cheaper, beyond the noise", "dearer": "clearly dearer", "dearer_significant": "dearer, beyond the noise", "early_jank": "clearly more janky frames", "early_ceiling": "cores clearly more often at their ceiling", "early_heat": "clearly warms faster", "gate_ceiling": "cores at their ceiling more often", "gate_jank": "more janky frames", "gate_heat": "warms faster", "too_few_pairs": "too few pairs on this build", "within_noise": "difference within the noise", "no_spread": "the pairs show no spread to judge by", "unproven_pair_identity": "no pairs proven to be from this build yet", "incomplete_identity": "build identity incomplete", "no_challenger": "no challenger running", "no_pairs_yet": "no pairs measured yet", "no_pair_statistics": "this build publishes no pair statistics", "malformed_statistics": "pair statistics unreadable", "meter_limited": "energy scale of limited confidence", "meter_unknown": "energy scale confidence unknown", "insufficient_jank_coverage": "frames not counted in these pairs", "lab_off": "lab setting is off", "no_app_assigned": "no app assigned", "safe_mode": "Safe mode", "evaluator_untrusted": "self-check failed", "policy_invalid": "rules failed their check", "journal_damaged": "journal damaged"};
+const EVO_REASON_TEXT = {"cheaper_significant": "cheaper, beyond the noise", "dearer": "clearly dearer", "dearer_significant": "dearer, beyond the noise", "early_jank": "clearly more janky frames", "early_ceiling": "cores clearly more often at their ceiling", "early_heat": "clearly warms faster", "gate_ceiling": "cores at their ceiling more often", "gate_jank": "more janky frames", "gate_heat": "warms faster", "too_few_pairs": "too few pairs on this build", "within_noise": "difference within the noise", "no_spread": "the pairs show no spread to judge by", "unproven_pair_identity": "no pairs proven to be from this build yet", "incomplete_identity": "build identity incomplete", "no_challenger": "no challenger running", "no_pairs_yet": "no pairs measured yet", "no_pair_statistics": "this build publishes no pair statistics", "malformed_statistics": "pair statistics unreadable", "meter_limited": "energy scale of limited confidence", "meter_unknown": "energy scale confidence unknown", "insufficient_jank_coverage": "frames not counted in these pairs", "lab_off": "lab setting is off", "no_app_assigned": "no app assigned", "safe_mode": "Safe mode", "evaluator_untrusted": "self-check failed", "policy_invalid": "rules failed their check", "journal_damaged": "journal damaged", "not_significant": "not beyond the noise", "user_allow": "allowed by you", "user_deny": "declined by you"};
 const EVO_RECORD_TEXT = {"recorded": "recorded", "unchanged": "nothing new to record", "busy": "journal busy: this reading was not recorded", "no_lab": "no lab summary: nothing recorded", "invalid_lab": "lab summary unreadable: nothing recorded", "error": "recording failed", "journal_damaged": "journal damaged: nothing recorded"};
 function evoNum(v) { return /^-?\d+(\.\d+)?$/.test(String(v)) ? parseFloat(v) : null; }
 function evoInt(v) { return /^\d+$/.test(String(v)) ? parseInt(v, 10) : null; }
