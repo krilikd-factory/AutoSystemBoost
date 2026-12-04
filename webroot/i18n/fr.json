@@ -123,8 +123,13 @@
       "name": "Tueur d’arrière-plan Athena"
     },
     "audio_dac_hifi": {
-      "desc": "Configuration du codec, pas du logiciel : compandeurs du casque désactivés, HPH Mode → CLS_H_HIFI. N’entre pas en conflit avec un EQ externe : il lui offre un DAC plus propre. Redémarrage requis.",
-      "name": "DAC Hi-Fi (mixeur)"
+      "desc": "Configuration du codec, pas du logiciel : compandeurs du casque désactivés et un mode Hi-Fi pour l’amplificateur casque. N’entre pas en conflit avec un EQ externe : il lui offre un DAC plus propre. Redémarrage requis.",
+      "name": "DAC Hi-Fi (mixeur)",
+      "descOpt": {
+        "0": "Les fichiers du mixeur ne sont pas modifiés.",
+        "1": "Classe H (CLS_H_HIFI) : l’alimentation de l’étage de sortie suit le signal — moins de chaleur et de batterie.",
+        "2": "Classe AB (CLS_AB_HIFI) : alimentation constante de l’étage de sortie, sans changement de niveau — plus de batterie et de chaleur. Si le codec ne connaît pas ce mode, le pilote garde le sien ; asbdiag montre ce qui a été écrit."
+      }
     },
     "audio_profile": {
       "desc": "Qui traite le son. «Compatible EQ» transmet le signal intact à un EQ/ViPER externe. «Hi-Fi» active UHQA quand aucun EQ n’est utilisé. «D’origine» ne garde que les réglages de base. S’applique sans redémarrage.",
@@ -3609,6 +3614,11 @@
       "off": "désactivé",
       "on": "activé",
       "stock": "ne pas toucher"
+    },
+    "audio_dac_hifi": {
+      "0": "désactivé",
+      "1": "ampli H",
+      "2": "ampli AB"
     }
   },
   "page_save": "Enregistrer",
@@ -5347,5 +5357,7 @@
   "evox_h_tech": "Preuves, historique et autres actions",
   "evo_r_not_significant": "ne dépasse pas le bruit",
   "evo_r_user_allow": "autorisé par vous",
-  "evo_r_user_deny": "refusé par vous"
+  "evo_r_user_deny": "refusé par vous",
+  "dev_zygisk_observer_policy_loaded_generation": "Génération de la politique (chargée par le companion)",
+  "dev_zygisk_observer_policy_written_after_report": "Politique réécrite après le rapport du companion"
 }
