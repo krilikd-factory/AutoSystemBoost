@@ -5117,5 +5117,6 @@
   "lr_kd_short": "Çok kısa",
   "lr_kd_rej": "Sayılmadı",
   "lr_kd_last": "Son pencere",
-  "lr_kd_nights": "Gece sayısı"
+  "lr_kd_nights": "Gece sayısı",
+  "hdr_vitals_aria": "CPU %1 – Monitörü aç"
 }

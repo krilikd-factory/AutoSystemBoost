@@ -5492,19 +5492,33 @@ html[dir="rtl"] .status-row #cfgBackChip .live-chip-ico { transform: scaleX(-1);
  * and Zygisk are equal cells split by the same hairlines, and Logs/Channel share all the room
  * after the profile value. */
 .header .hdr-cap { padding: 0 4px; }
-.header .hdr-cap > .badge, .header .hdr-cap > .zygisk-header-link {
-  flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center;
+.header .hdr-cap > .badge, .header .hdr-cap > .zygisk-header-link, .header .hdr-cap > .hdr-vitals {
+  flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center;
   align-self: stretch; margin-inline-start: 0; padding: 0 6px; text-align: center;
 }
-.header .hdr-cap > .badge + .badge, .header .hdr-cap > .zygisk-header-link {
+.header .hdr-cap > .badge + .badge, .header .hdr-cap > .zygisk-header-link, .header .hdr-cap > .hdr-vitals {
   margin-inline-start: 0; padding-inline-start: 6px; border-inline-start: 0;
   background: linear-gradient(var(--cap-edge), var(--cap-edge)) left center / 1px 14px no-repeat;
 }
 html[data-asb-theme="light"] .header .hdr-cap > .badge + .badge { background: linear-gradient(var(--cap-edge), var(--cap-edge)) left center / 1px 14px no-repeat !important; }
-html[dir="rtl"] .header .hdr-cap > .badge + .badge, html[dir="rtl"] .header .hdr-cap > .zygisk-header-link { background-position: right center !important; }
+html[dir="rtl"] .header .hdr-cap > .badge + .badge, html[dir="rtl"] .header .hdr-cap > .zygisk-header-link, html[dir="rtl"] .header .hdr-cap > .hdr-vitals { background-position: right center !important; }
 .header .hdr-cap > .zygisk-header-link { min-height: 0; }
-.header .status-row .island-actions { flex: 1 1 auto; justify-content: space-evenly; margin-inline-start: 10px; padding-inline-start: 4px; }
-.header .status-row .island-btn { flex: 1 1 0; justify-content: center; }
+.header .status-row .island-actions { flex: 1 1 auto; justify-content: stretch; gap: 6px; margin-inline-start: 8px; padding-inline-start: 8px; }
+/* test50 (owner, 04.12): Logs and Channel are filled chips that share the room after the
+ * profile, not bare labels floating in it - the same height and radius as the profile value. */
+.header .status-row .island-btn { flex: 1 1 0; min-width: 0; justify-content: center; height: 28px; padding: 0 8px;
+  background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.header .status-row .island-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-asb-theme="light"] .header .status-row .island-btn { background: rgba(0,60,50,.05); box-shadow: inset 0 0 0 1px rgba(0,60,50,.10); color: var(--text); }
+.hdr-vitals { appearance: none; -webkit-appearance: none; border: 0; border-radius: 0; background: transparent; cursor: pointer;
+  gap: 3px; color: var(--text-secondary); font: 700 10.5px/1 var(--mono); letter-spacing: .02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hdr-vitals[hidden] { display: none !important; }
+.hdr-vitals:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.hdr-vitals:active { color: var(--accent); }
+.hdr-vt-ico { width: 13px; height: 13px; flex: 0 0 auto; opacity: .9; }
+.hdr-vitals.is-mid { color: var(--bal); }
+.hdr-vitals.is-bad { color: var(--perf); }
+.header .hdr-vitals.is-mid .hdr-vt-ico, .header .hdr-vitals.is-bad .hdr-vt-ico { color: inherit !important; filter: none; }
 .header .status-val { border-radius: 10px; font-family: var(--sans); font-weight: 800; letter-spacing: .5px; }
 .header .island-btn, .header .status-row #cfgBackChip { border-radius: 10px; }
 .header .device-line { letter-spacing: .3px; opacity: .9; }
@@ -23501,6 +23515,38 @@ function zygiskHeaderInit() {
    * guards) and shares zygiskHeaderRefresh's single flight and sequence check; no timer repeats. */
   zygiskHeaderRefreshLazy();
 }
+/* test50 (owner, 04.12): the meta capsule's fourth segment - the CPU temperature at a glance
+ * (the charge is already in the status bar, so it stays out). It reads nothing itself: the home
+ * pass and Monitor (pollLive) and the Stock ROM snapshot hand over what they already read.
+ * Hidden until a reading exists and once it is older than five minutes; a tap opens Monitor.
+ * The glyph is thermal_point's bulb drawn like every techIcon: outline, round caps, 1.95. */
+const _hdrVitals = { t: 0, at: 0 };
+const HDR_TEMP_SVG = '<svg class="hdr-vt-ico tech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a4.2 4.2 0 1 1-4 0z"></path><path d="M12 10.5v6"></path></svg>';
+function hdrVitalsSet(tempC) {
+  tempC = Math.round(+tempC || 0);
+  if (!(tempC > 0 && tempC < 120)) return;
+  _hdrVitals.t = tempC; _hdrVitals.at = Date.now();
+  hdrVitalsPaint();
+}
+function hdrVitalsPaint() {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  const v = _hdrVitals, fresh = v.at > 0 && Date.now() - v.at < 300000;
+  const tone = v.t >= 55 ? ' is-bad' : v.t >= 45 ? ' is-mid' : '';
+  const label = T('hdr_vitals_aria', 'CPU %1 - open Monitor').replace('%1', v.t ? v.t + ' °C' : '—');
+  document.querySelectorAll('.hdr-info').forEach(function (host) {
+    let b = host.querySelector('.hdr-vitals');
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button'; b.className = 'hdr-vitals';
+      b.onclick = function () { if (typeof _liveOpen === 'undefined' || !_liveOpen) openLivePage(); };
+      b.innerHTML = HDR_TEMP_SVG + '<span class="hdr-vt-t"></span>';
+    }
+    if (host.lastElementChild !== b) host.appendChild(b);
+    b.hidden = !fresh;
+    b.className = 'hdr-vitals' + tone;
+    b.setAttribute('aria-label', label); b.title = label;
+    b.querySelector('.hdr-vt-t').textContent = v.t ? v.t + '°C' : '';
+  });
+}
 function zygiskHeaderPublish(d) {
   if (!d || !d.sections) return;
   window._asbZygiskLinkData = d;
@@ -29813,6 +29859,7 @@ function paintStockLive(stockKv = null) {
   const chargeFullMah = chargeFullRaw > 10000 ? chargeFullRaw / 1000 : chargeFullRaw;
   const batteryStatus = String(kv['battery.status'] || '').toLowerCase();
   const isCharging = batteryStatus !== 'discharging' && (batteryStatus === 'charging' || batteryStatus === 'full' || ma < 0);
+  hdrVitalsSet(cpuT);
   const pctph = (!isCharging && chargeFullMah > 0 && Math.abs(ma) > 0)
     ? (Math.abs(ma) * 100 / chargeFullMah) : 0;
   const sampleTs = n(kv.ts) * 1000;
@@ -30319,6 +30366,7 @@ async function pollLive(visible, prefetch) {
     } catch(e) {}
 
     _lvLast.st = st || {}; _lvLast.kv = kv;
+    hdrVitalsSet(+fmtTempC((st && st.temp) || parseInt(kv.thermal || '0', 10)) || 0);
     /* The governor's screen-off measurement, phone-wide and per profile (fix189) - read on
      * every poll, whichever page is open. */
     {

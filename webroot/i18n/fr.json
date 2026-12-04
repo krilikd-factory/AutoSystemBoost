@@ -5117,5 +5117,6 @@
   "lr_kd_short": "Trop courtes",
   "lr_kd_rej": "Non comptées",
   "lr_kd_last": "Dernière fenêtre",
-  "lr_kd_nights": "Nuits"
+  "lr_kd_nights": "Nuits",
+  "hdr_vitals_aria": "CPU %1 – ouvrir le Moniteur"
 }

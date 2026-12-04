@@ -5117,5 +5117,6 @@
   "lr_kd_short": "Zu kurz",
   "lr_kd_rej": "Nicht gezählt",
   "lr_kd_last": "Letztes Fenster",
-  "lr_kd_nights": "Nächte"
+  "lr_kd_nights": "Nächte",
+  "hdr_vitals_aria": "CPU %1 – Monitor öffnen"
 }
