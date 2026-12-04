@@ -1507,6 +1507,16 @@ if [ "$#" -gt 0 ]; then
     }' "$@" 2>/dev/null
 fi
 
+# ----- Evolution windows (test49) -------------------------------------------------
+# The windows the Smart lab measured for an explicit experiment: from the capture's copy, else
+# the live file. Counts and reasons only; the report shows how far the experiment got.
+_evf="$_DIR/evo_lab.txt"; [ -r "$_evf" ] || _evf="${ASB_EVO_LAB_FILE:-/dev/.asb/evo_lab.txt}"
+if [ -r "$_evf" ]; then
+  awk -F'|' '$1 == "win" && NF >= 20 { n++; if ($6 == "kept") k++; else if ($6 == "short") sh++; else { rj++; r[$6]++ }; last = $6 }
+    END { if (!n) exit; rs = ""; for (q in r) rs = rs (rs == "" ? "" : ",") q ":" r[q]
+      printf "evo\tn=%d\tkept=%d\tshort=%d\trej=%d\treasons=%s\tlast=%s\n", n, k, sh, rj, rs, last }' "$_evf" 2>/dev/null
+fi
+
 # ----- the settings the advice can point at (fix200) -----------------------------
 # Read from the CURRENT config, not the capture: a saved week's-old log should still give
 # advice that matches the settings as they are now. The list is fixed; values are
@@ -1514,7 +1524,7 @@ fi
 _MD="$(CDPATH= cd -- "$(dirname "$0")/../.." 2>/dev/null && pwd)"
 _CFG="${ASB_CFG_FILE:-$_MD/config/governor.conf}"
 if [ -f "$_CFG" ]; then
-  for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level sustained_temp_mode sustained_temp_enter perf_ceiling_pct; do
+  for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct; do
     _v="$(grep -E "^[[:space:]]*$_k=" "$_CFG" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
     [ -n "$_v" ] && printf 'cfg\tkey=%s\tvalue=%s\n' "$_k" "$_v"
   done

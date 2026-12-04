@@ -8877,6 +8877,18 @@ for f in kind=aa schema=1 xpolicy= xengine= gen= id=0123456789ab:aaaaaaaaaaaa: s
 # --- A/A running: no second experiment, the budget is one a day.
 out="$(x status)"; [ "$(kv "$out" x_state)" = aa_running ] && [ "$(kv "$out" field_aa)" = running ] && [ "$(ctl "$out" stop)" = 1:- ] || fail "A/A running: $(kv "$out" x_state)"
 case "$(ctl "$out" start_aa)" in 0:*experiment_running*) : ;; *) fail "a second experiment was allowed" ;; esac
+# V66 test49: a running A/A shows its own progress (field 04.12: 3 of 6 windows measured overnight
+# while the page said "0 of 3 pairs"). Two kept windows and one the owner could not use.
+echo "acc|$E1|AAAAAA|0|0|1|2|$W|7" >> "$T/dev/out"
+echo "win|$E1|0|A|0|kept|2400|60.0|4000000|3990000|60|60|300|300|301|-1.00|0|1|none|$((W + 2500))" >> "$T/dev/out"
+echo "win|$E1|1|A|0|busy|2400|0.0|4000000|3990000|60|60|300|300|301|-1.00|40|1|none|$((W + 5000))" >> "$T/dev/out"
+echo "win|$E1|1|A|0|kept|2400|60.3|4000000|3990000|60|60|300|300|301|-1.00|0|1|none|$((W + 7500))" >> "$T/dev/out"
+out="$(x status)"
+[ "$(kv "$out" x_prog_n)" = 6 ] && [ "$(kv "$out" x_prog_kept)" = 2 ] && [ "$(kv "$out" x_prog_rejected)" = 1 ] && [ "$(kv "$out" x_prog_reasons)" = busy:1 ] && \
+  [ "$(kv "$out" x_prog_pairs)" = 1 ] && [ "$(kv "$out" x_prog_last_ts)" = $((W + 7500)) ] && [ "$(kv "$out" x_prog_started)" = "$W" ] || \
+  fail "running A/A progress: $(printf '%s\n' "$out" | grep '^x_prog_' | tr '\n' ' ')"
+printf '%s\n' "$out" | grep -qx 'debt|aa_pairs|1|3' || fail "live A/A pairs not in the evidence debt: $(printf '%s\n' "$out" | grep '^debt|aa_pairs')"
+sed -i "/^acc|$E1|AAAAAA|/d;/^win|$E1|[01]|A|0|\(kept\|busy\)|2400|\(60.0\|0.0\|60.3\)|.*|1|none|/d" "$T/dev/out" "$T/d/exp/windows"
 # --- A no-op bias: the champion measured against itself comes out 10 % different -> A/A failed,
 #     and every A/B/A path stays blocked.
 emit "$E1" AAAAAA 60 60 $W
