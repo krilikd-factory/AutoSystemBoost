@@ -23690,6 +23690,9 @@ function deviceDisplayValue(sec, key, value, d) {
     // KriZygisk reports its own runtime state (asb_zygisk_info.sh): fixed codes only.
     if (key === 'runtime_state' && /^(running|partial|not_running|stale_from_previous_boot)$/.test(value))
       return T('dev_zygisk_provider_rt_' + value, deviceFallbackLabel(value));
+    // KriZygisk's boot guard: armed, safe mode, or sat out next to another Zygisk (rival).
+    if (key === 'krizygisk_guard' && /^(armed|safe|rival)$/.test(value))
+      return T('dev_zygisk_provider_kzg_' + value, deviceFallbackLabel(value));
   }
   if (sec === 'zygisk_observer') {
     if (key === 'enabled' || key === 'lifecycle_hints' || key === 'launch_hints' || key === 'spawn_ledger' || key === 'auto_mode')
