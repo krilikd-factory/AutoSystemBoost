@@ -14703,6 +14703,76 @@ rm -f "$T/caps"
 echo 'PASS asbdiag C1 caps: header line from /sys/kernel/krilikd/caps, sanitized, silent without the file, asbdiag byte copy'
 )
 
+t_infirmary_probe_plan4() (
+# Plan 4 stage 1 (owner 04.12): runtime/asb_infirmary_probe.sh reads the symptoms behind the
+# push, calls-without-3G and slow-GPS candidates, read-only and without identifiers, and asbdiag
+# renders them in section 3a.
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL infirmary probe: $*"; exit 1; }
+mkdir -p "$T/bin" "$T/gnss/etc/certs"
+cat > "$T/bin/getprop" <<'S'
+#!/bin/sh
+case "$1" in ro.build.version.oplusrom.display) echo 'V17.0.1;rm' ;; ro.vendor.oplus.regionmark) echo CN ;; esac
+S
+cat > "$T/bin/dumpsys" <<'S'
+#!/bin/sh
+case "$1" in
+  deviceidle) cat "$FX/idle" 2>/dev/null ;;
+  phone) cat "$FX/phone" 2>/dev/null ;;
+  location) cat "$FX/location" 2>/dev/null ;;
+esac
+S
+cat > "$T/bin/am" <<'S'
+#!/bin/sh
+echo 40
+S
+cat > "$T/bin/pm" <<'S'
+#!/bin/sh
+[ -e "$FX/fcmfix" ] && echo 'package:/data/app/x/base.apk'
+exit 0
+S
+cat > "$T/bin/content" <<'S'
+#!/bin/sh
+cat "$FX/siminfo" 2>/dev/null
+S
+chmod +x "$T/bin/"*
+export FX="$T" PATH="$T/bin:$PATH" ASB_GNSS_ROOT="$T/gnss"
+printf 'XTRA_CA_PATH=/usr/lib/ssl/certs\nXTRA_SERVER_1=https://example.invalid/xtra3.bin\n' > "$T/gps.conf"
+export ASB_GPS_CONFS="$T/gps.conf" ASB_GPS_DEBUG_CONFS="$T/none"
+printf 'system-excidle,com.google.android.gms,10123\nsystem,com.google.android.gsf,10124\nuser,com.example.chat,10300\n' > "$T/idle"
+printf 'Row: 0 sim_id=0, allowed_network_types_for_reasons=user=1048575,enable_2g=1015804\nRow: 1 sim_id=-1, allowed_network_types_for_reasons=enable_2g=0\nRow: 2 sim_id=1, allowed_network_types_for_reasons=user=1048575\n' > "$T/siminfo"
+printf 'ImsPhone: mImsRegistered = false iccid=8901000000000000001\n' > "$T/phone"
+printf 'GNSS Metrics\n  Mean TTFF(s): 53.6 at lat 55.75 lon 37.61\n  Number of TTFF samples: 12\n' > "$T/location"
+out="$(sh "$ROOT/runtime/asb_infirmary_probe.sh" show)"
+v() { printf '%s\n' "$out" | sed -n "s/^$1=//p"; }
+[ "$(v rom_version)" = 'V17.0.1rm' ] && [ "$(v rom_region)" = CN ] || fail "rom: $out"
+[ "$(v push_gms_idle)" = excidle_only ] && [ "$(v push_gsf_idle)" = system ] && [ "$(v push_vending_idle)" = absent ] \
+  && [ "$(v push_symptom)" = yes ] && [ "$(v push_gms_bucket)" = 40 ] && [ "$(v push_fcmfix)" = absent ] || fail "push: $out"
+[ "$(v calls_slot0_2g)" = blocked ] && [ "$(v calls_slot1_2g)" = default_allowed ] && ! printf '%s\n' "$out" | grep -q 'slot-1' \
+  && [ "$(v calls_ims)" = not_registered ] && [ "$(v calls_symptom)" = yes ] || fail "calls: $out"
+[ "$(v gnss_xtra_ca_path)" = /usr/lib/ssl/certs ] && [ "$(v gnss_xtra_ca_exists)" = no ] && [ "$(v gnss_psds_servers)" = 1 ] \
+  && [ "$(v gnss_ttff_mean_s)" = 53.6 ] && [ "$(v gnss_ttff_samples)" = 12 ] && [ "$(v gnss_symptom)" = yes ] || fail "gnss: $out"
+printf '%s\n' "$out" | grep -qE '10123|8901|55\.75|37\.61|com\.example|example\.invalid' && fail "an identifier or position leaked: $out"
+# Healthy phone: GMS exempt, 2G allowed, IMS up, CA path present, fast fixes.
+printf 'system,com.google.android.gms,10123\n' > "$T/idle"; : > "$T/fcmfix"
+printf 'Row: 0 sim_id=0, allowed_network_types_for_reasons=enable_2g=1048575\n' > "$T/siminfo"
+printf 'mImsRegistered=true\n' > "$T/phone"
+printf 'XTRA_CA_PATH=/etc/certs\n' > "$T/gps.conf"; mkdir -p "$T/gnss/etc/certs"; : > "$T/gnss/etc/certs/a.0"; : > "$T/gnss/etc/certs/b.0"
+printf '  Mean TTFF(s): 4.2\n  Number of TTFF samples: 3\n' > "$T/location"
+out="$(sh "$ROOT/runtime/asb_infirmary_probe.sh" show)"
+[ "$(v push_symptom)" = no ] && [ "$(v push_fcmfix)" = installed ] && [ "$(v calls_slot0_2g)" = allowed ] && [ "$(v calls_symptom)" = no ] \
+  && [ "$(v gnss_xtra_ca_exists)" = yes ] && [ "$(v gnss_xtra_ca_certs)" = 2 ] && [ "$(v gnss_symptom)" = no ] || fail "healthy: $out"
+# Nothing readable: unknown, never a guess.
+rm -f "$T/idle" "$T/siminfo" "$T/phone" "$T/location" "$T/gps.conf"
+out="$(sh "$ROOT/runtime/asb_infirmary_probe.sh" show)"
+[ "$(v push_symptom)" = unknown ] && [ "$(v calls_symptom)" = unknown ] && [ "$(v gnss_symptom)" = unknown ] && [ "$(v gnss_xtra_ca_path)" = unset ] || fail "unreadable: $out"
+grep -qE '(^|[^_])(settings put|cmd phone set|deviceidle (whitelist|sys-whitelist) \+|setprop|resetprop)' "$ROOT/runtime/asb_infirmary_probe.sh" && fail 'the probe writes'
+grep -q 'SEC "3a. ONEPLUS SYMPTOMS' "$ROOT/tools/asb_diag.sh" && grep -q 'runtime/asb_infirmary_probe.sh" show' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag section 3a missing'
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copy differs'
+echo 'PASS infirmary probe (plan 4 stage 1): push Doze class + bucket + FCMFix, 2G per inserted slot + IMS, XTRA CA path + PSDS + TTFF; unknown when unreadable; no identifiers or positions; read-only; asbdiag section 3a'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
