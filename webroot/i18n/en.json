@@ -867,6 +867,13 @@
         "on": "Freeze cached apps. A closed app resumes only when opened.",
         "stock": "Leave the ROM's setting; if ASB changed it earlier, put back what was there."
       }
+    },
+    "audio_dac_hifi": {
+      "descOpt": {
+        "0": "Mixer files are left as they are.",
+        "1": "Class H (CLS_H_HIFI): the output stage supply follows the signal — less heat and battery.",
+        "2": "Class AB (CLS_AB_HIFI): a constant supply for the output stage, no rail switching — more battery and heat. If the codec does not know this mode, the driver keeps its own; asbdiag shows what was written."
+      }
     }
   },
   "cfg_after_reboot": "applies after reboot",
@@ -3501,6 +3508,11 @@
       "off": "off",
       "on": "on",
       "stock": "leave alone"
+    },
+    "audio_dac_hifi": {
+      "0": "off",
+      "1": "amp H",
+      "2": "amp AB"
     }
   },
   "page_save": "Save",
@@ -5239,5 +5251,7 @@
   "evox_h_tech": "Evidence, history and other actions",
   "evo_r_not_significant": "not beyond the noise",
   "evo_r_user_allow": "allowed by you",
-  "evo_r_user_deny": "declined by you"
+  "evo_r_user_deny": "declined by you",
+  "dev_zygisk_observer_policy_loaded_generation": "Policy generation (loaded by the companion)",
+  "dev_zygisk_observer_policy_written_after_report": "Policy rewritten after the companion's report"
 }
