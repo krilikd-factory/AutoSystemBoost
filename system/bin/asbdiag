@@ -1864,7 +1864,8 @@ if [ -n "$MIX" ]; then
   fi
   if [ "${_aud_aggr:-0}" != "0" ] && [ "${_vov:-0}" = "1" ]; then
     _comp=$(grep -c 'HPH[LR] Compander" value="1"' "$MIX" 2>/dev/null)
-    _hifi=$(grep -c "RX HPH Mode\" value=\"$_aud_cls\"" "$MIX" 2>/dev/null)
+    _hpat="RX HPH Mode\" value=\"$_aud_cls\""
+    _hifi=$(grep -c "$_hpat" "$MIX" 2>/dev/null)
     V "Aggressive: HPH companders OFF (engaged=0)" "0" "$_comp" eq
     V "Aggressive: RX HPH Mode = $_aud_cls" "1" "$_hifi" ge
   fi
