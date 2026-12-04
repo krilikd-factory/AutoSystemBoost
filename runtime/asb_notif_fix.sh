@@ -5,6 +5,8 @@ D="${ASB_NF_DIR:-/data/adb/asb}"
 LED="$D/notif_fix"
 KEEP="${ASB_DOZE_KEEP:-$D/doze_whitelist_keep}"
 WLMAN="$D/wakelock_manual"
+PUSHF="$D/notif_push_fix"
+PUSH_PKGS="com.google.android.gms com.google.android.gsf com.android.vending"
 [ -f "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
 
 _has() { command -v "$1" >/dev/null 2>&1; }
@@ -154,6 +156,49 @@ _restore() {
   fi
   _drop "$_rp"
 }
+_installed() { pm list packages "$1" 2>/dev/null | grep -qx "package:$1"; }
+_region_cn() {
+  for _rg in ro.vendor.oplus.regionmark ro.oplus.regionmark persist.sys.oplus.region; do
+    _rv="$(getprop "$_rg" 2>/dev/null | tr -d ' \r')"
+    [ -n "$_rv" ] && { [ "$_rv" = CN ]; return; }
+  done
+  return 1
+}
+_push_fix() {
+  _has dumpsys && _has pm || { echo 'result=unavailable'; return 1; }
+  [ "$(_cfg gms_trim)" = strict ] && { echo 'result=gms_strict'; return 1; }
+  mkdir -p "$D" 2>/dev/null
+  _pw="$(_wlist)"
+  for _pp in $PUSH_PKGS; do
+    _installed "$_pp" || continue
+    [ "$(_wl_kind "$_pw" "$_pp")" = none ] || continue
+    grep -q "^$_pp|" "$PUSHF" 2>/dev/null && continue
+    dumpsys deviceidle whitelist "+$_pp" >/dev/null 2>&1
+    _pk=0; _keep_add "$_pp" && _pk=1
+    printf '%s|%s\n' "$_pp" "$_pk" >> "$PUSHF"
+  done
+  _pw="$(_wlist)"; _pbad=0
+  for _pp in $PUSH_PKGS; do
+    _installed "$_pp" || continue
+    _pc="$(_wl_kind "$_pw" "$_pp")"
+    echo "push|$_pp|$_pc"
+    [ "$_pc" = none ] && _pbad=1
+  done
+  if [ "$_pbad" = 0 ]; then echo 'result=ok'; else echo 'result=readback_failed'; fi
+}
+_push_undo() {
+  if [ -s "$PUSHF" ]; then
+    _pw="$(_wlist)"
+    while IFS='|' read -r _pp _pk; do
+      _pkgok "$_pp" || continue
+      grep -q "^$_pp|" "$LED" 2>/dev/null && continue
+      [ "$(_wl_kind "$_pw" "$_pp")" = user ] && dumpsys deviceidle whitelist "-$_pp" >/dev/null 2>&1
+      [ "$_pk" = 1 ] && [ "${ASB_NF_UNINSTALL:-0}" != 1 ] && _keep_del "$_pp"
+    done < "$PUSHF"
+  fi
+  rm -f "$PUSHF" 2>/dev/null
+  echo 'result=ok'
+}
 _findings() {
   _fs=""
   [ "$(_cfg gms_trim)" = strict ] && _fs="$_fs gms_strict"
@@ -161,6 +206,8 @@ _findings() {
      && pm list packages com.google.android.gms 2>/dev/null | grep -qx 'package:com.google.android.gms'; then
     _fs="$_fs gms_not_exempt"
   fi
+  [ -s "$PUSHF" ] && _fs="$_fs push_fix_on"
+  _region_cn && _installed com.google.android.gms && ! _installed com.kooritea.fcmfix && _fs="$_fs fcmfix_cn"
   case "$(_cfg doze_level)" in aggressive|extreme) _fs="$_fs doze_aggressive" ;; night) _fs="$_fs doze_night" ;; esac
   [ "$(_cfg doze_trim_whitelist)" = 1 ] && _fs="$_fs doze_trim"
   [ "$(_cfg wakelock_action)" = 1 ] && _fs="$_fs wakelock_action"
@@ -229,6 +276,7 @@ _reapply() {
   done
 }
 _restore_all() {
+  [ -f "$PUSHF" ] && _push_undo >/dev/null
   [ -s "$LED" ] || { rm -f "$LED" 2>/dev/null; return 0; }
   for _op in $(cut -d'|' -f1 "$LED"); do
     _pkgok "$_op" && _restore "$_op"
@@ -245,6 +293,8 @@ case "${1:-status}" in
   set) shift; _set "$@" ;;
   reapply) _reapply ;;
   restore-all) _restore_all ;;
+  push-fix) _push_fix ;;
+  push-undo) _push_undo ;;
   *) echo 'result=bad_request'; exit 2 ;;
 esac
 exit 0

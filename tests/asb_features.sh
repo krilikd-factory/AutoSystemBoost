@@ -14773,6 +14773,86 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag cop
 echo 'PASS infirmary probe (plan 4 stage 1): push Doze class + bucket + FCMFix, 2G per inserted slot + IMS, XTRA CA path + PSDS + TTFF; unknown when unreadable; no identifiers or positions; read-only; asbdiag section 3a'
 )
 
+t_notif_push_fix_plan4() (
+# Plan 4 L1 (owner 04.12): one tap exempts Google Play services, GSF and Play Store from Doze
+# where they have no exemption, reads it back, keeps them on ASB's own keep list, and Undo /
+# uninstall gives back exactly what ASB added. On Chinese ColorOS without FCMFix the card names it.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_notif_fix.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL push fix: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/st" "$T/d" "$T/mod/config" "$T/mod/runtime"
+cp "$ROOT/runtime/asb_appops.sh" "$T/mod/runtime/"
+printf 'gms_trim=lite\n' > "$T/mod/config/governor.conf"
+printf 'com.google.android.gms\ncom.google.android.gsf\ncom.android.vending\n' > "$T/st/inst"
+printf 'system,com.google.android.gsf,10121\nuser,com.whatsapp,10300\n' > "$T/st/wl"
+printf 'com.google.android.gms\n' > "$T/d/doze_whitelist_keep"
+cat > "$T/bin/pm" <<'X'
+#!/bin/sh
+case "$*" in
+  "list packages -3 -U") : ;;
+  "list packages "*) grep -qx "$3" "$NF_ST/inst" && echo "package:$3" ;;
+esac
+exit 0
+X
+cat > "$T/bin/dumpsys" <<'X'
+#!/bin/sh
+[ "$1 $2" = "deviceidle whitelist" ] || exit 0
+case "${3:-}" in
+  '') cat "$NF_ST/wl" ;;
+  +*) [ -e "$NF_ST/refuse" ] || echo "user,${3#+},10000" >> "$NF_ST/wl" ;;
+  -*) grep -v "^user,${3#-}," "$NF_ST/wl" > "$NF_ST/wl.t"; mv "$NF_ST/wl.t" "$NF_ST/wl" ;;
+esac
+X
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+[ "$1" = ro.vendor.oplus.regionmark ] && cat "$NF_ST/region" 2>/dev/null
+exit 0
+X
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/appops"; cp "$T/bin/appops" "$T/bin/cmd"; cp "$T/bin/appops" "$T/bin/am"; cp "$T/bin/appops" "$T/bin/settings"
+chmod +x "$T/bin/"*
+r() { PATH="$T/bin:$PATH" NF_ST="$T/st" MODDIR="$T/mod" ASB_NF_DIR="$T/d" sh "$S" "$@"; }
+f() { r status | sed -n 's/^findings=//p'; }
+case " $(f) " in *" gms_not_exempt "*) : ;; *) fail "GMS without exemption is not a finding: $(f)" ;; esac
+case " $(f) " in *fcmfix_cn*|*push_fix_on*) fail "unexpected finding: $(f)" ;; esac
+o="$(r push-fix)"
+printf '%s\n' "$o" | grep -qx 'result=ok' || fail "push-fix: $o"
+printf '%s\n' "$o" | grep -qx 'push|com.google.android.gms|user' && printf '%s\n' "$o" | grep -qx 'push|com.google.android.gsf|system' \
+  && printf '%s\n' "$o" | grep -qx 'push|com.android.vending|user' || fail "readback rows: $o"
+grep -c '^user,com.google.android.gms,' "$T/st/wl" | grep -qx 1 || fail "GMS not added once"
+grep -q 'com.google.android.gsf' "$T/d/notif_push_fix" && fail "a system-exempt package was recorded as ASB's"
+grep -qx 'com.android.vending' "$T/d/doze_whitelist_keep" || fail "Play Store not kept off the Doze trim"
+r push-fix >/dev/null; [ "$(grep -c . "$T/d/notif_push_fix")" = 2 ] || fail "a second tap recorded twice"
+case " $(f) " in *" push_fix_on "*) : ;; *) fail "applied fix not shown: $(f)" ;; esac
+case " $(f) " in *gms_not_exempt*) fail "GMS still reported without exemption" ;; esac
+r push-undo | grep -qx 'result=ok' || fail "undo"
+grep -q '^user,com.google.android.gms,\|^user,com.android.vending,' "$T/st/wl" && fail "undo left an exemption"
+grep -q '^system,com.google.android.gsf,' "$T/st/wl" && grep -q '^user,com.whatsapp,' "$T/st/wl" || fail "undo touched what ASB did not add"
+grep -qx 'com.google.android.gms' "$T/d/doze_whitelist_keep" || fail "undo removed a keep entry ASB did not add"
+grep -qx 'com.android.vending' "$T/d/doze_whitelist_keep" && fail "undo left ASB's keep entry"
+[ -e "$T/d/notif_push_fix" ] && fail "undo left its record"
+# The ROM refuses the write: reported, never claimed as done.
+: > "$T/st/refuse"; r push-fix | grep -qx 'result=readback_failed' || fail "a refused write was reported ok"; rm -f "$T/st/refuse"
+r push-undo >/dev/null
+# Uninstall gives it back too; strict GMS trim is refused (it owns the GMS exemption).
+r push-fix >/dev/null; ASB_NF_UNINSTALL=1 r restore-all; grep -q '^user,com.google.android.gms,' "$T/st/wl" && fail "uninstall left the exemption"
+grep -q 'notif_push_fix' "$ROOT/uninstall.sh" || fail "uninstall does not look for the push fix"
+printf 'gms_trim=strict\n' > "$T/mod/config/governor.conf"; r push-fix | grep -qx 'result=gms_strict' || fail "strict trim not refused"
+printf 'gms_trim=lite\n' > "$T/mod/config/governor.conf"
+# Chinese ColorOS without FCMFix: named; with FCMFix: not.
+echo CN > "$T/st/region"; case " $(f) " in *" fcmfix_cn "*) : ;; *) fail "no FCMFix hint on CN: $(f)" ;; esac
+echo com.kooritea.fcmfix >> "$T/st/inst"; case " $(f) " in *fcmfix_cn*) fail "FCMFix hint with FCMFix installed" ;; esac
+H="$ROOT/webroot/index.html"
+grep -q "gms_not_exempt: \['@push-fix'" "$H" && grep -q "push_fix_on: \['@push-undo'" "$H" && grep -q "fcmfix_cn: T('nf_f_fcmfix_cn'" "$H" || fail "WebUI wiring"
+for l in "$ROOT"/webroot/i18n/*.json; do
+  for k in nf_f_push_fix nf_f_push_undo nf_f_push_on nf_f_fcmfix_cn nf_f_push_done nf_f_push_undone; do
+    grep -q "\"$k\"" "$l" || fail "$k missing in ${l##*/}"
+  done
+done
+echo 'PASS push fix (plan 4 L1): GMS/GSF/Play Store exempted only where absent, readback, keep list, Undo and uninstall give back exactly what ASB added, refused write reported, strict trim refused, FCMFix hint on CN ColorOS, WebUI + 13 locales'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
