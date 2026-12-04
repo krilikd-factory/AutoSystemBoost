@@ -232,6 +232,11 @@ fi
 P " android : $(gp ro.build.version.release)  | build $(gp ro.build.id)"
 P " platform: $(gp ro.board.platform)  | soc $(gp ro.soc.model)$(gp ro.hardware.chipname)"
 P " kernel  : $(uname -r 2>/dev/null)"
+# KRILIKD capability file (contract C1): read-only, fixed tokens only; absent on other kernels.
+_kcaps="${ASB_KRILIKD_CAPS:-/sys/kernel/krilikd/caps}"
+if [ -r "$_kcaps" ]; then
+  P " KRILIKD : contract $(sed -n 's/^contract=//p' "$_kcaps" | head -n 1 | tr -cd '0-9' | cut -c1-4) | $(sed -n 's/^tokens=//p' "$_kcaps" | head -n 1 | tr -cd 'A-Z0-9_ ' | cut -c1-120 | sed 's/^ *//; s/ *$//; s/^$/no components/') | stack $(sed -n 's/^stack_id=//p' "$_kcaps" | head -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
+fi
 if [ -r "$MODDIR/runtime/asb_io_scheduler.sh" ]; then
   _dio="$(MODDIR="$MODDIR" ASB_CONF="$MODDIR/config/governor.conf" sh "$MODDIR/runtime/asb_io_scheduler.sh" status 2>/dev/null)"
   printf '%s

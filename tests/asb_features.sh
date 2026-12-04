@@ -14514,7 +14514,10 @@ echo exec_gate > "$T/kzw/monitor_mode"; printf 'enabled=1\n' > "$T/kzw/crash_pro
 st() { printf 'codec=LHDC/19\ncaps_rates_list=192000,96000,48000\nquality=32777\nrate=%s\nplayback_active=%s\noutcome=%s\nrearm_state=%s\nrearm_count=%s\nlast_event_action=%s\n' "$1" "$2" "$3" "$4" "$5" "$6" > "$T/bt.state"; }
 export DS_COUNT="$T/ds.count" PATH="$T/bin:$PATH"
 export ASB_LKS_BT_STATE="$T/bt.state" ASB_LKS_BT_PID="$T/bt.pid" ASB_LKS_KZ_WORK="$T/kzw" ASB_LKS_KZ_DIAG="$T/kzd" \
-  ASB_LKS_KZ_MOD="$T/kzm" ASB_LKS_GATE="$T/gate" ASB_LKS_PROC="$T/proc" ASB_LKS_STACK_MIN_S=0 ASB_LKS_CONFIG="$T/config.prop"
+  ASB_LKS_KZ_MOD="$T/kzm" ASB_LKS_GATE="$T/gate" ASB_LKS_PROC="$T/proc" ASB_LKS_STACK_MIN_S=0 ASB_LKS_CONFIG="$T/config.prop" \
+  ASB_LKS_CAPS="$T/caps"
+# KRILIKD caps (contract C1) with hostile bytes: only digits, A-Z tokens and the id survive.
+printf 'contract=1x\ntokens=BORE SUSFS $(id);\nstack_id=k-0123456789ab/..\nfuture=ignored\n' > "$T/caps"
 LK_OUT_DIR="$T/out"
 . "$ROOT/tools/logkit/asb_log_stack.sh"
 rows() { grep -vc '^#' "$T/out/codec_timeline.tsv"; }
@@ -14569,11 +14572,15 @@ grep -q '^krilikd_marker=yes' "$T/out/stack_timeline.txt" && grep -q '^exec_gate
   && grep -q '^krizygisk_module=-KriZygisk v2.7 code=456' "$T/out/stack_timeline.txt" && grep -q 'krizygisk: monitor started' "$T/out/stack_timeline.txt" \
   || f "stack snapshot fields: $(cat "$T/out/stack_timeline.txt")"
 grep -q 'unrelated' "$T/out/stack_timeline.txt" && f "unrelated kernel lines copied"
+grep -qx 'krilikd_caps_contract=1' "$T/out/stack_timeline.txt" && grep -qx 'krilikd_tokens=BORE SUSFS' "$T/out/stack_timeline.txt" \
+  && grep -qx 'krilikd_stack_id=k-0123456789ab' "$T/out/stack_timeline.txt" && ! grep -q 'future\|(id)' "$T/out/stack_timeline.txt" \
+  || f "C1 caps fields: $(grep '^krilikd_' "$T/out/stack_timeline.txt")"
 printf 'monitor_status=stopped\nzygote_64_status=not_injected\n' > "$T/kzw/module.prop"
 lk_stack_observe
 [ "$(grep -c '^===== STACK change' "$T/out/stack_timeline.txt")" = 1 ] || f "a stack change was not snapshotted"
 srep="$(lk_emit_stack_report)"
 printf '%s\n' "$srep" | grep -q 'with a Zygote not injected: 1' || f "stack report: $srep"
+printf '%s\n' "$srep" | grep -q '^KRILIKD caps: BORE SUSFS; stack k-0123456789ab$' || f "stack report caps line: $srep"
 dg="$(lks_digest "$T/out")"
 printf '%s\n' "$dg" | grep -q $'^btcodec\trows=4\tboots=2\t' || f "digest btcodec row: $dg"
 printf '%s\n' "$dg" | grep -q $'\tlow_s=1\tlow_eps=1\t' || f "digest below-maximum time from the ledger: $dg"
@@ -14674,6 +14681,26 @@ cmp -s "$T/fin.sh" "$T/seq.sh" && fail 'mutation did not change the function'
 run "$T/seq.sh"
 grep -q '^TIMEOUT' "$T/out/events" || fail 'a sequential finalize passes the handshakes: the test proves nothing'
 echo 'PASS forever log finalize: the state/netstats/RAM group and the Bluetooth/Zygisk/stack group run beside the ledger and wakelock work, the report waits for the stack group and batterystats but not for the state snapshot, every capture is written before lk_finalize returns, one run only, no heartbeat from the background groups, stage trace written; a sequential finalize is caught'
+)
+
+t_asbdiag_krilikd_caps() (
+# Plan 3 contract C1: asbdiag prints the KRILIKD capability file in its header, read-only and
+# sanitized (digits, A-Z tokens, the id), and prints nothing at all when the file is absent
+# (another kernel or an older KRILIKD build is not an error).
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL asbdiag C1 caps: $*"; exit 1; }
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'system/bin/asbdiag is not a byte copy of tools/asb_diag.sh'
+awk '/^_kcaps=/ { on = 1 } on { print } on && /^fi$/ { exit }' "$ROOT/tools/asb_diag.sh" > "$T/block.sh"
+grep -q 'KRILIKD :' "$T/block.sh" || fail 'caps block not found in tools/asb_diag.sh'
+run() { ASB_KRILIKD_CAPS="$T/caps" sh -c 'P() { printf "%s\n" "$*"; }; . "$1"' sh "$T/block.sh"; }
+printf 'contract=1\ntokens=BORE ADIOS AWL SUSFS\nstack_id=k-0123456789ab\n' > "$T/caps"
+[ "$(run)" = ' KRILIKD : contract 1 | BORE ADIOS AWL SUSFS | stack k-0123456789ab' ] || fail "plain: $(run)"
+printf 'contract=2;reboot\ntokens= $(id) `x`\nstack_id=k-ab;rm\nnew_key=1\n' > "$T/caps"
+[ "$(run)" = ' KRILIKD : contract 2 | no components | stack k-abrm' ] || fail "hostile: $(run)"
+rm -f "$T/caps"
+[ -z "$(run)" ] || fail "absent file printed: $(run)"
+echo 'PASS asbdiag C1 caps: header line from /sys/kernel/krilikd/caps, sanitized, silent without the file, asbdiag byte copy'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
