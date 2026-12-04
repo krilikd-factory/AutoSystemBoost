@@ -80,6 +80,15 @@ if [ "$_lvl" = "lite" ]; then
 fi
 
 # --- strict -------------------------------------------------------------------------
+# The Infirmary's push fix (plan 4 L1) is an explicit owner choice to keep Google push
+# exempt; strict then keeps lite's savings and leaves GMS's Doze exemption, background
+# mode and bucket alone, the way Doze trimming honors the keep list.
+PUSHF="${ASB_NF_PUSHF:-/data/adb/asb/notif_push_fix}"
+if grep -q "^$GMS|" "$PUSHF" 2>/dev/null; then
+  _gms_undo_strict
+  echo "gms trim: strict - push fix on: GMS stays Doze-exempt, lite restrictions only"
+  exit 0
+fi
 # Additionally drops GMS out of the Doze whitelist. This is the line that actually saves
 # battery on a GMS-heavy device, and also the line that can delay a notification by
 # minutes while the phone is asleep - which is why it is not in lite and why the WebUI

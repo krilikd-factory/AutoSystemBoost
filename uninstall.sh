@@ -343,6 +343,7 @@ rm -f /data/adb/asb/notif_fix /data/adb/asb/notif_fix.tmp 2>/dev/null
 if [ -s /data/adb/asb/calls_2g.save ] && [ -f "$MODDIR/runtime/asb_calls_2g.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_calls_2g.sh" restore >/dev/null 2>&1
 fi
+rm -rf /data/adb/asb/gnss_xtra 2>/dev/null
 rm -f /data/adb/asb/calls_2g.save /data/adb/asb/calls_2g.log /data/adb/asb/calls_2g.log.t 2>/dev/null
 if [ -f /data/adb/asb/wakelock_manual ] && command -v appops >/dev/null 2>&1; then
   while IFS='|' read -r _mp _mo _mu; do
