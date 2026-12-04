@@ -198,7 +198,7 @@ _pp() { printf '%s\n' "$PP" | sed -n "s/^$1=//p" | head -n 1; }
 # context. Opaque; a change in any part is a different key.
 GEN=''
 _gen() {
-  _id="$(_ev identity)"; _sg="$(_pp stack_gen)"; _rg="$(_pp rom_gen)"; _kg="$(_pp kernel_gen)"; _cg="$(_pp cap_gen)"
+  _id="$(_ev generation)"; _sg="$(_pp stack_gen)"; _rg="$(_pp rom_gen)"; _kg="$(_pp kernel_gen)"; _cg="$(_pp cap_gen)"
   GEN_OK=1; GEN_WHY=''
   case "$_id:$_sg:$_rg:$_kg:$_cg" in *unknown*|*::*|:*|*:) GEN_OK=0 ;; esac
   [ "$(_ev identity_complete)" = 1 ] || GEN_OK=0
@@ -365,11 +365,20 @@ _gate() {  # action: start_aa | start_aba | continue_holdout | promote | rollbac
       # test33: a run that never got a window (no beg line of its own) does not use the day's
       # budget - field: an A/A starved all night by the records, stopped in the morning, then
       # refused "daily_budget" for 24 h. Starts written before test33 carry no id and count.
-      _n="$(awk -v k="$_k" -v now="$(_now)" -v W="$WIN" '
+      # Evolution plan E14: the day's budget is spent by a run that FINISHED (its plan done, or
+      # stopped for harm), not by one a reboot or the user cut short - the owner's last A/A was
+      # stopped after one pair and the next one was refused for a day. Starts that got a window
+      # still have a hard cap of their own (daily_starts, 6 unless the policy says otherwise).
+      _n="$(awk -F'|' -v k="$_k" -v now="$(_now)" -v S="$X/starts" '
+        BEGIN { while ((getline l < S) > 0) { split(l, f, " "); if (f[3] != "") st[f[3]] = f[2] } }
+        $1 == "hist" && $4 == k && ($3 in st) && now - st[$3] < 86400 && ($9 == "plan_done" || $5 == "rejected") { n++ }
+        END { print n + 0 }' "$X/history" 2>/dev/null)"
+      [ "${_n:-0}" -lt "${XP_daily_budget:-1}" ] || _deny daily_budget
+      _ns="$(awk -v now="$(_now)" -v W="$WIN" '
         BEGIN { while ((getline l < W) > 0) { split(l, f, "|"); if (f[1] == "beg") used[f[2]] = 1 } }
-        $1 == k && now - $2 < 86400 && ($3 == "" || ($3 in used)) { n++ }
+        now - $2 < 86400 && ($3 == "" || ($3 in used)) { n++ }
         END { print n + 0 }' "$X/starts" 2>/dev/null)"
-      [ "${_n:-0}" -lt "${XP_daily_budget:-1}" ] || _deny daily_budget ;;
+      [ "${_ns:-0}" -lt "${XP_daily_starts:-6}" ] || _deny daily_start_cap ;;
   esac
   case "$1" in
     # V66 test31: a reason that only compares against an earlier result (its generation, age,
@@ -425,10 +434,10 @@ _exp_id() {
   [ "${#_r}" -ge 16 ] || _r="$(printf '%s%s' "$(_now)" "$$" | _sha | cut -c1-16)"
   printf '%s' "$_r" | cut -c1-16
 }
-_write_pin() {  # exp kind plan arm champ
-  _iss="$(_now)"; _unt=$(( _iss + ${XP_ttl_h:-36} * 3600 ))
+_write_pin() {  # exp kind plan arm champ [until idx0]
+  _iss="$(_now)"; _unt="${6:-$(( _iss + ${XP_ttl_h:-36} * 3600 ))}"
   mkdir -p "$(dirname "$PIN")" 2>/dev/null
-  printf 'evo1|exp=%s|knob=%s|kind=%s|plan=%s|arm=%s|champ=%s|issued=%s|until=%s\n' "$1" "$KNOB" "$2" "$3" "$4" "$5" "$_iss" "$_unt" 2>/dev/null > "$PIN.t" \
+  printf 'evo1|exp=%s|knob=%s|kind=%s|plan=%s|arm=%s|champ=%s|issued=%s|until=%s%s\n' "$1" "$KNOB" "$2" "$3" "$4" "$5" "$_iss" "$_unt" "${7:+|idx0=$7}" 2>/dev/null > "$PIN.t" \
     && chmod 600 "$PIN.t" 2>/dev/null && mv -f "$PIN.t" "$PIN"
 }
 _pull_pin() { [ -e "$PIN" ] && mv -f "$PIN" "$PIN.stopped" 2>/dev/null; rm -f "$PIN.stopped" 2>/dev/null; _poke; }
@@ -461,7 +470,7 @@ _start() {  # kind(aa|aba|holdout) plan arm champ
   # Windows of earlier runs stay (each line names its run); bounded.
   [ -s "$WIN" ] && tail -n 500 "$WIN" > "$WIN.t" 2>/dev/null && mv -f "$WIN.t" "$WIN"
   printf '%s %s %s\n' "$1" "$(_now)" "$_e" >> "$X/starts"
-  _set exp_id "$_e" exp_kind "$1" exp_plan "$2" exp_arm "$3" exp_champ "$4" exp_gen "$GEN" exp_started "$(_now)" \
+  _set exp_id "$_e" exp_kind "$1" exp_plan "$2" exp_arm "$3" exp_champ "$4" exp_gen "$GEN" exp_started "$(_now)" exp_resumes 0 \
        exp_state "$( [ "$1" = aa ] && echo aa_running || ([ "$1" = holdout ] && echo holdout_running || echo experiment_A))" \
        restore_state none last_reason requested halt_reason ""
   case "$1" in aa) _set aa_state running aa_exp "$_e" ;; holdout) _set holdout_state running holdout_exp "$_e" ;; aba) _set sel_state running sel_exp "$_e" sel_arm "$3" sel_champ "$4" sel_gen "$GEN" holdout_state missing ;; esac
@@ -633,6 +642,40 @@ _finish_kind() {  # how why
   _note verdict "exp=$_e;kind=$_k;verdict=$_v;why=$_w;pairs=$_n;mean=$_m;t=$_t;quality=$_q;soc=$_soc;night_s=$_night;release=$2;restore=$(_get restore_state);xpolicy=$XP_HASH;xengine=$XENGINE;gen=$(_get exp_gen)" >/dev/null
   printf 'hist|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$(_now)" "$_e" "$_k" "$_v" "$_w" "$_n" "$_m" "$2" "$(_get restore_state)" >> "$X/history"
   tail -n 60 "$X/history" > "$X/history.t" 2>/dev/null && mv -f "$X/history.t" "$X/history"
+}
+
+# Evolution plan E14: an A/A a reboot cut short goes on where it stopped instead of being judged
+# "inconclusive" on the windows it had - it changes nothing (the champion against itself), so
+# continuing it is safe. The same run (same id, same deadline), from its next window, at most
+# three times, only when the governor answers, is idle and is on the run's own generation. A
+# run with a challenger is never resumed: its restore proof comes first.
+_resumable() {
+  [ "$(_get exp_kind)" = aa ] && [ "$(_get exp_state)" = aa_running ] || return 1
+  [ ! -e "$SAFE" ] && [ "$GEN_OK" = 1 ] && [ "$(_get exp_gen)" = "$GEN" ] || return 1
+  [ "${XP_OK:-0}" = 1 ] || return 1
+  [ "$(_get exp_resumes | tr -cd '0-9')" -ge 3 ] 2>/dev/null && return 1
+  _st="$(_get exp_started | tr -cd '0-9')"; [ -n "$_st" ] || return 1
+  [ $(( _st + ${XP_ttl_h:-36} * 3600 - $(_now) )) -gt 2400 ] || return 1
+  [ -n "$OWNER" ] && [ "$(_ow active)" = 0 ] && [ "$(_ow exp)" = - ] || return 1
+  [ "$(sed -n 's/^thermal=//p' "$GSTATE" 2>/dev/null | head -n 1)" = 1 ] && return 1
+  return 0
+}
+_resume() {
+  _e="$(_get exp_id)"; _r=$(( $(_get exp_resumes | tr -cd '0-9' | grep . || echo 0) + 1 ))
+  _st="$(_get exp_started | tr -cd '0-9')"
+  _i0="$(awk -F'|' -v x="$_e" '$1 == "win" && $2 == x && $6 == "kept" && $3 + 1 > m { m = $3 + 1 } END { print m + 0 }' "$WIN" 2>/dev/null)"
+  # The old governor's account of its release is history now: kept, renamed, never read as
+  # this run's end.
+  if [ -s "$WIN" ]; then
+    awk -F'|' -v x="$_e" 'BEGIN { OFS = "|" } $2 == x && ($1 == "rel" || $1 == "ref" || $1 == "rp" || $1 == "done") { $1 = "was_" $1 } { print }' "$WIN" > "$WIN.t" 2>/dev/null \
+      && mv -f "$WIN.t" "$WIN"
+  fi
+  if ! _write_pin "$_e" run "$(_get exp_plan)" "$(_get exp_arm)" "$(_get exp_champ)" $(( _st + ${XP_ttl_h:-36} * 3600 )) "$_i0"; then
+    _note recover "exp=$_e;why=reboot" >/dev/null; _sync; return 0
+  fi
+  _set exp_resumes "$_r" last_reason resumed_after_reboot
+  _note recover "exp=$_e;why=reboot;resumed=$_r;idx0=$_i0" >/dev/null
+  _poke
 }
 
 # The candidate contract, declarative: what is changed, by whom, how it is read back, restored and
@@ -926,7 +969,8 @@ case "${1:-status}" in
     _xpolicy; _evaluator; _owner; _passport; _gen
     rm -f "$PIN" "$PIN.t" 2>/dev/null
     case "$(_get exp_state)" in aa_running|experiment_A|experiment_B|holdout_running|restoring)
-      _note recover "exp=$(_get exp_id);why=reboot" >/dev/null; _sync ;; esac
+      if _resumable; then _resume
+      else _note recover "exp=$(_get exp_id);why=reboot" >/dev/null; _sync; fi ;; esac
     echo "result=$(_get exp_state)" ;;
   export)
     # Sanitized: states, reasons, receipts, debt, generations and history - no package names,

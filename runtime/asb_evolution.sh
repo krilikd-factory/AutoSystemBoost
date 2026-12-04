@@ -29,6 +29,9 @@ POLICY="${ASB_EVO_POLICY:-$MODDIR/runtime/asb_evolution.policy}"
 SAFE="${ASB_EVO_SAFE:-/dev/.asb/safe_mode}"
 MANIFEST="${ASB_EVO_MANIFEST:-$MODDIR/release-manifest.json}"
 ENGINE="${ASB_EVO_ENGINE:-$0}"
+MEASURE="${ASB_EVO_MEASURE:-$(dirname "$ENGINE")/asb_measure.gen}"
+GATE="${ASB_EVO_GATE:-/dev/.asb/evo_gate}"
+ASB_BIN="${ASB_EVO_BIN:-asb}"
 J="$D/journal"
 KNOBS='radio wake_lift membus_on membus_off app1 app2 app3'
 SCHEMA=4          # journal/kstat/fixture contract; part of the trust key (4: executor notes, range checks)
@@ -79,7 +82,16 @@ _identity() {
   _envraw="$( { getprop ro.build.fingerprint 2>/dev/null; uname -r 2>/dev/null; } | tr -d '\r')"
   if [ -n "$(printf '%s' "$_envraw" | tr -d '[:space:]')" ]; then _env="$(printf '%s\n' "$_envraw" | _sha | cut -c1-10)"; else _env=unknown; fi
   ID="$(printf '%s' "${_src:-unknown}" | cut -c1-12):$(printf '%s' "${_pay:-unknown}" | cut -c1-12):${_env:-unknown}"
+  # Evolution plan E13: pairs are compared within a generation of the MEASUREMENT, not of the
+  # whole module - 45 % of the verdicts on the owner's phone were "no pairs on this build" only
+  # because an unrelated fix shipped. The measurement version (runtime/asb_measure.gen, also in
+  # the release manifest) goes up only when the lab's measuring code changes; ROM and kernel
+  # still start a new generation. identity= stays as it was, for the record.
+  _mg="$(sed -n 's/.*"measure_gen"[[:space:]]*:[[:space:]]*"\{0,1\}\([0-9]\{1,6\}\).*/\1/p' "$MANIFEST" 2>/dev/null | head -n 1)"
+  [ -n "$_mg" ] || _mg="$(sed -n 's/^measure_gen=\([0-9]\{1,6\}\)$/\1/p' "$MEASURE" 2>/dev/null | head -n 1)"
+  GEN="m${_mg:-unknown}:${_env:-unknown}"
   case "$ID" in unknown:*|*:unknown:*|*:unknown) ID_OK=0 ;; *) ID_OK=1 ;; esac
+  case "$GEN" in munknown:*|*:unknown) ID_OK=0 ;; esac
 }
 
 # ---- evidence quality -----------------------------------------------------------------------
@@ -93,16 +105,33 @@ _meter() {
 
 # ---- journal --------------------------------------------------------------------------------
 # One writer at a time, without waiting: a page or a report that finds the journal busy skips
-# its recording (the outcome says so). A lock older than a minute belongs to a run that was
-# killed and is cleared, so an interruption cannot stop recording for good.
+# its recording (the outcome says so). The lock names its holder by pid and that process's start
+# time (the Executor's rule, asb_evolution_exec.sh): a holder that is gone is taken over at once,
+# a live one keeps the lock however long it takes - a process ColorOS froze for more than a
+# minute used to lose it by age, and the second writer chained onto the same tail (plan C9).
+# A lock without an owner line is a holder between its mkdir and its write; left like that for
+# over a minute, it died in between.
+_starttime() { sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{ print $20 }'; }
 _lock() {
   mkdir -p "$D" 2>/dev/null || return 1
-  mkdir "$D/.lock" 2>/dev/null && return 0
-  [ -n "$(find "$D/.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1
-  rmdir "$D/.lock" 2>/dev/null
-  mkdir "$D/.lock" 2>/dev/null
+  _li=0
+  while [ "$_li" -lt 2 ]; do
+    if mkdir "$D/.lock" 2>/dev/null; then
+      printf '%s %s\n' "$$" "$(_starttime $$)" > "$D/.lock/owner.t" 2>/dev/null && mv -f "$D/.lock/owner.t" "$D/.lock/owner" 2>/dev/null
+      return 0
+    fi
+    _lp=''; _ls=''
+    [ -r "$D/.lock/owner" ] && read -r _lp _ls < "$D/.lock/owner" 2>/dev/null
+    case "$_lp" in
+      ''|*[!0-9]*) [ -n "$(find "$D/.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1 ;;
+      *) if [ -d "/proc/$_lp" ] && [ "$(_starttime "$_lp")" = "$_ls" ]; then return 1; fi ;;
+    esac
+    mv "$D/.lock" "$D/.lock.dead.$$" 2>/dev/null && rm -rf "$D/.lock.dead.$$" 2>/dev/null
+    _li=$((_li + 1))
+  done
+  return 1
 }
-_unlock() { rmdir "$D/.lock" 2>/dev/null; }
+_unlock() { rm -f "$D/.lock/owner" "$D/.lock/owner.t" 2>/dev/null; rmdir "$D/.lock" 2>/dev/null; }
 _tail_ref() {  # prints "seq hash" of the newest entry, the anchor, or "0 genesis"
   if [ -s "$J" ]; then tail -n 1 "$J" | awk -F'|' 'NF >= 6 { print $1, $NF; ok = 1 } END { if (!ok) print "0 genesis" }'
   elif [ -s "$D/anchor" ]; then head -n 1 "$D/anchor"
@@ -133,7 +162,16 @@ _trim() {
   # The last dropped entry becomes the anchor: the kept tail stays verifiable from it.
   sed -n "${_drop}p" "$J" | awk -F'|' '{ print $1, $NF }' > "$D/anchor.tmp" && mv -f "$D/anchor.tmp" "$D/anchor"
   sed "1,${_drop}d" "$J" > "$J.tmp" && mv -f "$J.tmp" "$J"
-  rm -f "$D/verified" 2>/dev/null
+  # The checkpoint follows the cut at once (plan C10). Every caller holds the lock, verified the
+  # journal before it appended, and appended only through _append, so the kept tail is the
+  # verified one: its digest is taken here instead of being dropped. A full journal loses one
+  # entry per append; without this every read after it re-chained all of it, one sha256 per
+  # entry, on each opening of the page.
+  if [ -s "$J" ]; then
+    _tn="$(wc -l < "$J" | tr -d ' ')"
+    printf '%s %s %s\n' "$_tn" "$(tail -n 1 "$J" | awk -F'|' '{ print $1 " " $NF }')" "$(_sha < "$J")" > "$D/verified.t" 2>/dev/null \
+      && mv -f "$D/verified.t" "$D/verified" 2>/dev/null || rm -f "$D/verified" "$D/verified.t" 2>/dev/null
+  else rm -f "$D/verified" 2>/dev/null; fi
 }
 # Integrity of the whole journal on every read. A checkpoint keeps the digest of the verified
 # prefix: one hash of those lines proves none of them changed, so only newer entries are
@@ -378,7 +416,7 @@ _record() {
   _wrote=0; _fail=0
   _changed="$(printf '%s\n' "$_snap" | while read -r _k _p; do
     [ -n "$_k" ] || continue
-    _p="$(printf '%s' "$_p" | _clean);id=$ID"
+    _p="$(printf '%s' "$_p" | _clean);id=$GEN"
     if [ "$(awk -v k="obs:$_k" '$1 == k { print $2 }' "$_last")" != "$_p" ]; then
       if _append obs "$_p"; then
         awk -v k="obs:$_k" '$1 != k' "$_last" > "$_last.t"; printf 'obs:%s %s\n' "$_k" "$_p" >> "$_last.t"; mv -f "$_last.t" "$_last"; echo w
@@ -389,10 +427,10 @@ _record() {
   case "$_changed" in *w*) _wrote=1 ;; esac
   _trust; _sm=0; [ -e "$SAFE" ] && _sm=1
   _verify inc
-  _evaluate "$LAB" "$J" "$TRUST" "$_sm" "$J_STATE" "$ID_OK" "$ID" "$METER" "$(_lab_age)" | \
+  _evaluate "$LAB" "$J" "$TRUST" "$_sm" "$J_STATE" "$ID_OK" "$GEN" "$METER" "$(_lab_age)" | \
   while IFS='|' read -r _e _k _st _be _tr _n _nb _m _sd _t _pr _jk _ht _v _w _lv _q _jpb; do
     _seg="$(printf '%s' "$_be/$_tr" | _clean)"
-    _p="knob=$_k;verdict=$_v;why=$_w;n=$_n;nb=$_nb;t=$_t;quality=$_q;seg=$_seg;lab=$_st;labv=$_lv;policy=$P_HASH;trust=$TRUST;id=$ID"
+    _p="knob=$_k;verdict=$_v;why=$_w;n=$_n;nb=$_nb;t=$_t;quality=$_q;seg=$_seg;lab=$_st;labv=$_lv;policy=$P_HASH;trust=$TRUST;id=$GEN"
     _key="$(printf '%s' "$_k;$_v;$_w;$_nb;$_seg" | _clean)"
     if [ "$(awk -v k="ev:$_k" '$1 == k { print $2 }' "$_last")" != "$_key" ]; then
       _append ev "$_p" && { awk -v k="ev:$_k" '$1 != k' "$_last" > "$_last.t"; printf 'ev:%s %s\n' "$_k" "$_key" >> "$_last.t"; mv -f "$_last.t" "$_last"; }
@@ -459,7 +497,7 @@ _guarded() {  # record_first(0|1)
   _policy; _identity; _meter; _trust; _sm=0; [ -e "$SAFE" ] && _sm=1
   if [ "$1" = 1 ]; then _record; else REC=not_requested; fi
   _verify inc
-  EV="$(_evaluate "$LAB" "$J" "$TRUST" "$_sm" "$J_STATE" "$ID_OK" "$ID" "$METER" "$(_lab_age)")"
+  EV="$(_evaluate "$LAB" "$J" "$TRUST" "$_sm" "$J_STATE" "$ID_OK" "$GEN" "$METER" "$(_lab_age)")"
 }
 _lab_age() {  # seconds since the lab summary was written; 0 when it cannot be told
   # File time and wall clock on the same clock (the real one), whatever the journal clock is.
@@ -479,6 +517,7 @@ _status() {
   echo "min_pairs=${P_min_pairs:-6}"
   echo "engine_hash=$ENGINE_HASH"
   echo "identity=$ID"
+  echo "generation=$GEN"
   echo "identity_complete=$ID_OK"
   echo "trust=$TRUST"
   echo "trust_reason=$TRUST_WHY"
@@ -495,6 +534,10 @@ _status() {
   echo "journal=$J_STATE"
   [ "$J_STATE" = damaged ] && echo "journal_bad=$J_BAD"
   echo "journal_entries=$( [ -s "$J" ] && wc -l < "$J" | tr -d ' ' || echo 0)"
+  echo "autopilot=$( [ -e "$D/auto" ] && echo 1 || echo 0)"
+  echo "confirm_each=$( [ -e "$D/confirm_each" ] && echo 1 || echo 0)"
+  # The lab's own numbers for the plan's page: noise, pairs needed, stage, why blocks were lost.
+  grep -E '^(kx|offw|offg|kmode)[|]' "$LAB" 2>/dev/null
   [ -n "$EV" ] && printf '%s\n' "$EV"
   printf '%s\n' "$EV" | _advise
   _audit
@@ -514,20 +557,91 @@ case "${1:-status}" in
   export)
     # Sanitized report: verdicts, reasons, identity hashes and the journal's shape. App slots
     # are named app1..app3 only; the lab's package names stay on the phone.
-    _status | grep -E '^(version|stage|stage_next|policy|policy_hash|min_pairs|engine_hash|identity|identity_complete|trust|trust_reason|safe_mode|lab|meter|field_aa|holdout|record|observed_at|journal|journal_bad|journal_entries)=|^(ev|advice|audit)[|]' ;;
+    _status | grep -E '^(version|stage|stage_next|policy|policy_hash|min_pairs|engine_hash|identity|generation|identity_complete|trust|trust_reason|safe_mode|lab|meter|field_aa|holdout|record|observed_at|journal|journal_bad|journal_entries|autopilot|confirm_each)=|^(ev|advice|audit|kx|offw|offg|kmode)[|]' ;;
   note)
     # The executor's entries (asb_evolution_exec.sh): a fixed set of kinds, sanitized payload,
     # chained like every other entry. Never onto a damaged journal.
-    case "${2:-}" in proposal|gate|apply|readback|window|restore|rollback|verdict|promote|stop|recover|canary|aa|abort|adopt) : ;;
+    case "${2:-}" in proposal|gate|apply|readback|window|restore|rollback|verdict|promote|stop|recover|canary|aa|abort|adopt|consent) : ;;
       *) echo 'result=invalid_kind'; exit 2 ;; esac
     _policy; _lock || { echo 'result=busy'; exit 3; }
     _verify inc
     if [ "$J_STATE" = damaged ]; then _unlock; echo 'result=journal_damaged'; exit 7; fi
     if _append "note:$2" "${3:-}"; then _trim; _unlock; echo 'result=recorded'; else _unlock; echo 'result=error'; exit 6; fi ;;
+  autopilot|confirm-each)
+    # Evolution plan E11: one consent. With the autopilot on, a change the lab found twice (a
+    # first run and its repeat) is applied once the Evolution check agrees, under the canary
+    # and its automatic rollback; "confirm each" asks the user instead. Both are files the lab
+    # reads; turning one on or off is journaled.
+    _f="$D/auto"; [ "$1" = confirm-each ] && _f="$D/confirm_each"
+    case "${2:-}" in
+      on) mkdir -p "$D" 2>/dev/null; true > "$_f" 2>/dev/null || { echo 'result=error'; exit 6; } ;;
+      off) rm -f "$_f" 2>/dev/null ;;
+      *) echo "$(printf '%s' "$1" | tr - _)=$( [ -e "$_f" ] && echo 1 || echo 0)"; exit 0 ;;
+    esac
+    _policy; _identity
+    if _lock; then _verify inc; [ "$J_STATE" = damaged ] || { _append note:consent "what=$1;state=$2;id=$GEN"; _trim; }; _unlock; fi
+    echo "result=$2" ;;
+  confirm)
+    # Evolution plan E15: the answer to a trial the lab holds for a confirmation.
+    #   confirm                    the Evolution check answers every knob waiting for the engine
+    #   confirm <knob> allow|deny  the user's answer (confirm every change)
+    # The check decides on the repeat's own pairs (the lab's kstat; a repeat starts at zero
+    # pairs, so they are all of this stage and this build) by the same rules as a verdict.
+    _policy; _identity; _meter; _trust; _sm=0; [ -e "$SAFE" ] && _sm=1
+    [ -r "$LAB" ] || { echo 'result=no_lab'; exit 4; }
+    _verify inc
+    _lines="$(awk -F'|' -v want="${2:-}" -v ans="${3:-}" -v trust="$TRUST" -v safe="$_sm" -v journal="$J_STATE" -v id_ok="$ID_OK" \
+      -v policy_ok="$P_OK" -v meter="$METER" -v min_pairs="${P_min_pairs:-6}" -v min_gain="${P_min_gain:-0.03}" -v t_min="${P_t_min:-2.5}" \
+      -v max_press="${P_max_press:-0.08}" -v max_jank="${P_max_jank:-0.01}" -v max_heat="${P_max_heat:-5}" '
+      $1 == "knob" && (NF == 18 || NF == 20) { tr[$2] = $5 }
+      $1 == "kstat" && NF == 10 { n[$2] = $3 + 0; m[$2] = $4 + 0; v[$2] = $5 + 0; jp[$2] = $6 + 0; pr[$2] = $7 + 0; jk[$2] = $8 + 0; ht[$2] = $9 + 0 }
+      $1 == "kx" && NF == 12 { st[$2] = $3; o[++c] = $2 }
+      END {
+        for (i = 1; i <= c; i++) { k = o[i]
+          if (want != "") {
+            if (k != want) continue
+            if (st[k] != "await_user" && st[k] != "await_engine") { print "skip|" k "|not_waiting"; continue }
+            d = (ans == "allow") ? "allow" : "deny"; why = "user_" d
+          } else {
+            if (st[k] != "await_engine") continue
+            t = (v[k] > 0 && n[k] > 0) ? -m[k] / sqrt(v[k] / n[k]) : 0
+            heatgate = (k != "membus_off" && k != "wake_lift")
+            d = "deny"
+            if (!policy_ok) why = "policy_invalid"
+            else if (safe) why = "safe_mode"
+            else if (trust != "trusted") why = "evaluator_untrusted"
+            else if (journal != "ok" && journal != "empty") why = "journal_damaged"
+            else if (!id_ok) why = "incomplete_identity"
+            else if (n[k] < min_pairs) why = "too_few_pairs"
+            else if (pr[k] > max_press) why = "gate_ceiling"
+            else if (jp[k] > 0 && jk[k] > max_jank) why = "gate_jank"
+            else if (heatgate && ht[k] > max_heat) why = "gate_heat"
+            else if (!(m[k] <= -min_gain && t >= t_min)) why = "not_significant"
+            else if (meter != "high") why = (meter == "unknown" ? "meter_unknown" : "meter_limited")
+            else { d = "allow"; why = "cheaper_significant" }
+          }
+          printf "gate1|knob=%s|c=%s|decision=%s|why=%s\n", k, tr[k], d, why
+        } }' "$LAB")"
+    case "${2:-}" in ''|radio|wake_lift|membus_on|membus_off|app1|app2|app3) : ;; *) echo 'result=invalid_knob'; exit 2 ;; esac
+    [ -z "${2:-}" ] || case "${3:-}" in allow|deny) : ;; *) echo 'result=invalid_answer'; exit 2 ;; esac
+    _g="$(printf '%s\n' "$_lines" | grep '^gate1|')"
+    if [ -z "$_g" ]; then echo 'result=nothing_waiting'; exit 0; fi
+    mkdir -p "$(dirname "$GATE")" 2>/dev/null
+    { [ -r "$GATE" ] && printf '%s\n' "$_g" | awk -F'|' 'NR == FNR { seen[$2] = 1; next } !($2 in seen)' - "$GATE"
+      printf '%s\n' "$_g"; } > "$GATE.t" 2>/dev/null && mv -f "$GATE.t" "$GATE" 2>/dev/null
+    if _lock; then
+      _verify inc
+      [ "$J_STATE" = damaged ] || printf '%s\n' "$_g" | while IFS='|' read -r _x _k _c _d _w; do
+        _append note:gate "$(printf '%s' "${_k#knob=};challenger=${_c#c=};decision=${_d#decision=};why=${_w#why=};by=$( [ -n "${2:-}" ] && echo user || echo engine);id=$GEN" | _clean)"
+      done
+      _trim; _unlock
+    fi
+    "$ASB_BIN" evo-check >/dev/null 2>&1
+    printf '%s\n' "$_g"; echo 'result=answered' ;;
   clear)
     _lock || { echo 'result=busy'; exit 3; }
     rm -f "$J" "$J.tmp" "$D/anchor" "$D/verified" "$D/head" "$D/last" "$D/last.t" "$D/trust" "$D/observed" 2>/dev/null
-    _unlock; _policy; _identity; _lock && { _append cleared "by=user;id=$ID"; _unlock; }
+    _unlock; _policy; _identity; _lock && { _append cleared "by=user;id=$GEN"; _unlock; }
     echo 'result=cleared' ;;
-  *) echo 'usage: asb_evolution.sh status|record|evaluate|selftest|advise|verify|export|note|clear' >&2; exit 2 ;;
+  *) echo 'usage: asb_evolution.sh status|record|evaluate|selftest|advise|verify|export|note|confirm|autopilot|confirm-each|clear' >&2; exit 2 ;;
 esac
