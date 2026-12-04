@@ -21086,7 +21086,10 @@ function nfRow(a) {
 function nfFindingRow(id) {
   const fixes = { gms_strict: ['gms_trim', 'lite', T('nf_f_gms_strict_fix', 'Switch to lite')],
     heytap_off: ['heytap_mcs', 'stock', T('nf_f_heytap_fix', 'Turn back on')],
-    athena_on: ['athena_service', 'off', T('nf_f_athena_fix', 'Switch Athena off')] };
+    athena_on: ['athena_service', 'off', T('nf_f_athena_fix', 'Switch Athena off')],
+    /* Plan 4 L1: '@' runs a command of the notification fix script instead of a setting. */
+    gms_not_exempt: ['@push-fix', '', T('nf_f_push_fix', 'Exempt Google push')],
+    push_fix_on: ['@push-undo', '', T('nf_f_push_undo', 'Undo')] };
   const texts = {
     gms_strict: T('nf_f_gms_strict', 'Google services trim is strict: Google Play services lost their Doze exemption, so push for every app waits for a maintenance window while the phone sleeps.'),
     gms_not_exempt: T('nf_f_gms_not_exempt', 'Google Play services have no Doze exemption on this phone (not set by ASB): push for every app can wait until the phone wakes.'),
@@ -21097,7 +21100,9 @@ function nfFindingRow(id) {
     heytap_off: T('nf_f_heytap', 'HeyTap/OPPO push is off: apps that deliver through it get no push at all.'),
     athena_on: T('nf_f_athena', 'The ROM’s own background killer (Athena) is active: it can close messengers in the background and no exemption above stops it. Switching it off keeps apps alive at a cost of RAM and some battery.'),
     battery_saver: T('nf_f_saver', 'Battery Saver is on: Android holds background work and push until it is off.'),
-    data_saver: T('nf_f_datasaver', 'Data Saver is on: the chosen apps get an exception; other apps have no background mobile data.')
+    data_saver: T('nf_f_datasaver', 'Data Saver is on: the chosen apps get an exception; other apps have no background mobile data.'),
+    push_fix_on: T('nf_f_push_on', 'ASB exempts Google Play services, Google Services Framework and Play Store from Doze, so push reaches every app while the phone sleeps. Undo gives the previous state back.'),
+    fcmfix_cn: T('nf_f_fcmfix_cn', 'Chinese ColorOS can hold Google push after Play services received it. The LSPosed module FCMFix (scope: System Framework and com.oplus.battery) fixes that; ASB does not install it.')
   };
   if (!texts[id]) return null;
   const r = document.createElement('div');
@@ -21117,8 +21122,14 @@ function nfFindingRow(id) {
       if (_nf.busy) return;
       _nf.busy = true; btn.disabled = true;
       try {
-        if (!_cfgVals || !Object.keys(_cfgVals).length) await cfgLoad(true);
-        await cfgSet(f[0], f[1], null);
+        if (f[0].charAt(0) === '@') {
+          const o = ((await run('sh ' + shQuote(NF_SCRIPT) + ' ' + f[0].slice(1))) || {}).stdout || '';
+          if (!/^result=ok$/m.test(o)) throw new Error('fix');
+          toast(id === 'push_fix_on' ? T('nf_f_push_undone', 'Google push: previous state restored') : T('nf_f_push_done', 'Google push exempted from Doze'), 'ok');
+        } else {
+          if (!_cfgVals || !Object.keys(_cfgVals).length) await cfgLoad(true);
+          await cfgSet(f[0], f[1], null);
+        }
         _nf.findings = _nf.findings.filter(function (x) { return x !== id; });
         r.remove();
       } catch (er) { toast(T('nf_failed', 'Could not apply the fix'), 'bad'); btn.disabled = false; }
