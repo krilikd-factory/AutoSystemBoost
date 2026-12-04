@@ -2826,6 +2826,40 @@ P "    available_congestion = $(cat /proc/sys/net/ipv4/tcp_available_congestion_
 P "    tcp_fastopen = $(cat /proc/sys/net/ipv4/tcp_fastopen 2>/dev/null)"
 P "    tcp_mtu_probing = $(cat /proc/sys/net/ipv4/tcp_mtu_probing 2>/dev/null)"
 P "    default_qdisc = $(cat /proc/sys/net/core/default_qdisc 2>/dev/null)"
+# Link quality right now (stack plan 3.1): the kernel's own per-connection round-trip time and
+# retransmissions for every established TCP connection, grouped by the interface that owns the
+# local address. One read at report time, no sampling; no address or app is printed.
+if command -v ss >/dev/null 2>&1; then
+  _tq="$( { ip -o addr show 2>/dev/null | awk '{ a = $4; sub(/\/.*/, "", a); print "A", a, $2 }'
+            ss -tin state established 2>/dev/null; } | awk '
+    $1 == "A" && NF == 3 { ifc[$2] = $3; next }
+    /^Recv-Q|^State/ { next }
+    /^[0-9]+[ \t]/ || /^ESTAB/ {
+      l = ($1 ~ /^[0-9]+$/) ? $3 : $4; sub(/:[0-9*]+$/, "", l); gsub(/[\[\]]/, "", l); sub(/^::ffff:/, "", l); sub(/%.*/, "", l)
+      cur = (l in ifc) ? ifc[l] : ""; if (l ~ /^127\.|^::1$/) cur = ""; next }
+    cur != "" && /rtt:/ {
+      r = ""; so = 0; rt = 0
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^rtt:/) { r = substr($i, 5); sub(/\/.*/, "", r) }
+        else if ($i ~ /^segs_out:/) so = substr($i, 10) + 0
+        else if ($i ~ /^retrans:/) { t = substr($i, 9); sub(/.*\//, "", t); rt = t + 0 }
+      }
+      if (r != "") { n[cur]++; rtt[cur, n[cur]] = r + 0; seg[cur] += so; re[cur] += rt }
+      cur = "" }
+    END {
+      for (k in n) {
+        m = n[k]
+        for (i = 2; i <= m; i++) { v = rtt[k, i]; j = i - 1; while (j >= 1 && rtt[k, j] > v) { rtt[k, j + 1] = rtt[k, j]; j-- } rtt[k, j + 1] = v }
+        med = rtt[k, int((m + 1) / 2)]; p90 = rtt[k, int(m * 0.9 + 0.999)]; if (p90 == "") p90 = rtt[k, m]
+        printf "%s: %d connection(s), RTT median %.0f ms, p90 %.0f ms, retransmitted %.1f%% of %d segment(s) sent\n", k, m, med, p90, (seg[k] > 0 ? re[k] * 100 / seg[k] : 0), seg[k]
+      } }')"
+  if [ -n "$_tq" ]; then
+    P "  link quality now (established TCP, kernel figures):"
+    printf '%s\n' "$_tq" | while IFS= read -r _tql; do P "    $_tql"; done
+  else
+    NOTE "link quality now: no established TCP connection to measure"
+  fi
+fi
 # DNS / connectivity props ASB may touch
 P "  connectivity props:"
 for _p in net.dns1 net.dns2 persist.sys.use_dingtalk_dns ro.ril.disable.power.collapse; do
@@ -3757,6 +3791,33 @@ case "${_awk_pct:--1}" in
       NOTE "-> suspending normally."
     fi ;;
 esac
+# A second, independent source (stack plan 0.3): the kernel's own suspend counters and the gap
+# between the two clocks since boot. It covers the whole uptime, screen-on time included, so it
+# is lower than the screen-off share above by nature; what it adds is that it needs no governor
+# and survives nothing being measured yet, and failed suspends name the driver that refused.
+_ss=/sys/power/suspend_stats
+if [ -r "$_ss/success" ]; then
+  _ss_ok="$(cat "$_ss/success" 2>/dev/null)"; _ss_fail="$(cat "$_ss/fail" 2>/dev/null)"
+  _ss_boot="$(awk '{ printf "%d", $1 }' /proc/uptime 2>/dev/null)"
+  _ss_mono="$(head -c 600 /proc/timer_list 2>/dev/null | awk '/^now at/ { printf "%d", $3 / 1000000000; exit }')"
+  _ss_line="kernel counters (second source): ${_ss_ok:-?} suspend(s), ${_ss_fail:-?} failed since boot"
+  case "$_ss_boot/$_ss_mono" in
+    *[!0-9/]*|/*|*/) ;;
+    *) [ "$_ss_boot" -gt 600 ] 2>/dev/null && [ "$_ss_mono" -le "$_ss_boot" ] 2>/dev/null &&
+         _ss_line="$_ss_line; suspended $(( (_ss_boot - _ss_mono) * 100 / _ss_boot ))% of $(( _ss_boot / 3600 )) h uptime (screen-on time included)" ;;
+  esac
+  NOTE "$_ss_line"
+  _ss_hw="$(cat "$_ss/total_hw_sleep" 2>/dev/null)"
+  case "$_ss_hw" in ''|0|*[!0-9]*) ;; *) NOTE "hardware deep sleep reported by the platform: $(( _ss_hw / 60000000 )) min since boot" ;; esac
+  if [ "${_ss_fail:-0}" -gt 0 ] 2>/dev/null; then
+    _ss_dev="$(cat "$_ss/last_failed_dev" 2>/dev/null | head -1)"
+    _ss_step="$(cat "$_ss/last_failed_step" 2>/dev/null | head -1)"
+    _ss_err="$(cat "$_ss/last_failed_errno" 2>/dev/null | head -1)"
+    NOTE "last failed suspend: ${_ss_dev:-no device named}${_ss_step:+ at $_ss_step}${_ss_err:+ ($_ss_err)}"
+  fi
+else
+  NOTE "kernel suspend counters: not exposed (/sys/power/suspend_stats)"
+fi
 # The measured screen-off drain the governor learns (windows of 60+ min on battery). This
 # is what action and the WebUI now use for the idle forecast instead of a fixed guess.
 _odx="$(grep -m1 '^offdrain_pctph_x100=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
@@ -4812,6 +4873,10 @@ else
   NOTE "display/ui diagnostics: helper not exposed"
 fi
 NOTE "phantom_procs = $(cfg phantom_procs)  ·  live: $(settings get global settings_enable_monitor_phantom_procs 2>/dev/null)"
+_fz_live="$(settings get global cached_apps_freezer 2>/dev/null)"
+_fz_n="$(cat /sys/fs/cgroup/uid_*/pid_*/cgroup.freeze 2>/dev/null | grep -c '^1$')"
+_fz_all="$(ls -d /sys/fs/cgroup/uid_*/pid_* 2>/dev/null | wc -l | tr -d ' ')"
+NOTE "app_freezer = $(cfg app_freezer)  ·  live: ${_fz_live:-null} (null = ROM default)  ·  frozen now: ${_fz_n:-0} of ${_fz_all:-0} app processes"
 if [ -r /proc/sys/kernel/sched_schedstats ]; then
   NOTE "kernel_sched_stats = $(cfg kernel_sched_stats)  ·  live: $(cat /proc/sys/kernel/sched_schedstats 2>/dev/null)  ·  saved baseline: $(head -n 1 /data/adb/asb/kernel_sched_stats.prev 2>/dev/null || echo none)"
 else

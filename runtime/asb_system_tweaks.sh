@@ -98,6 +98,32 @@ case "$(_cfg phantom_procs)" in
     ;;
 esac
 
+# --- cached apps freezer (experimental, opt-in) ---------------------------------------
+# Android's own freezer (CachedAppOptimizer) suspends an app with the cgroup freezer once it
+# drops into the cached state, so a cached app burns no CPU and takes no wakeups until it is
+# opened again. Settings.Global cached_apps_freezer = enabled | disabled | device_default;
+# Android reads it at boot, so a change needs a reboot. Most Android 12+ ROMs already enable
+# it by default and "on" changes nothing there; it matters on builds that ship it off.
+# Experimental: an app that does real work while cached (rare, but exists) only resumes
+# when opened, and on ROMs with their own freezer the two can overlap.
+case "$(_cfg app_freezer)" in
+  on)
+    _put global cached_apps_freezer enabled
+    _changed="${_changed}freezer=on "
+    ;;
+  off)
+    _put global cached_apps_freezer disabled
+    _changed="${_changed}freezer=off "
+    ;;
+  *)
+    # stock = put back what was there before ASB's first write; no record = never touched.
+    if command -v asb_baseline_restore_setting >/dev/null 2>&1 \
+       && asb_baseline_restore_setting global cached_apps_freezer; then
+      _changed="${_changed}freezer=stock(restored) "
+    fi
+    ;;
+esac
+
 # Lock screen shortcuts were here and are gone: the keys they wrote
 # (lockscreen_left_button_enabled / _right_button_enabled) are AOSP/Pixel settings that
 # OxygenOS does not read. Verified by screenshot - the tweak was on and both shortcuts

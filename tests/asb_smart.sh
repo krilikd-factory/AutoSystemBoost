@@ -4432,6 +4432,9 @@ int main(void) {
     chk(asb_trend_body_cool(1, 44, 47) == 0, "a warm body keeps the trend trim");
     chk(asb_trend_body_cool(0, 28, 47) == 0, "no valid reading keeps the old trend-only behaviour");
     chk(asb_trend_body_cool(1, 0, 47) == 0, "no skin sensor keeps the old behaviour");
+    chk(asb_trend_body_cool(1, 20, 47) == 1, "a 20 C winter body is cool (test51: 34% trim at CPU 33 C)");
+    chk(asb_trend_body_cool(1, 12, 47) == 1, "a cold 12 C body is cool");
+    chk(asb_trend_body_cool(1, 3, 47) == 0, "a reading under 5 C is not taken as a body");
     chk(asb_trend_body_cool(1, 85, 47) == 0, "an implausible skin reading is not taken as cool");
     chk(asb_trend_body_cool(1, 28, 0) == 0, "no limit configured keeps the old behaviour");
     chk(asb_ceiling_over_kind(3648000, 1862400, 3648000) == ASB_CEIL_OVER_OWN, "unlock-lift rail ASB wrote is its own (18:45:27)");

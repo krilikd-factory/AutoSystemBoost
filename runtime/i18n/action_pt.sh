@@ -337,6 +337,7 @@ T_Y_IO_ADIOS="ADIOS: exposto pelo kernel; Smart/Auto pode selecioná-lo (sem ass
 T_Y_IO_NOADIOS="ADIOS: não exposto neste kernel; política habitual de schedulers detetados inalterada"
 T_LC_HEAD="VERIFICADO NO DISPOSITIVO · %s de %s funcionando"
 T_LC_WAIT_N="%s após reiniciar"
+T_LC_LINK_N="%s aguardando conexão"
 T_LC_NOSUP_N="%s não suportado"
 T_LC_NOSUP="Não suportado por este dispositivo: %s"
 T_LC_IDLE="Nada ativado para verificar: %s"

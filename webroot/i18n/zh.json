@@ -213,7 +213,8 @@
         "aggressive": "约两分钟后进入 idle，并缩短选定的 sensing/location 窗口。后台工作可能推迟。",
         "moderate": "熄屏约五分钟后进入 idle。",
         "night": "仅在学习到的睡眠窗口内提前进入 Doze。",
-        "stock": "保留 ROM 的 Doze 时序并移除 ASB 覆盖。"
+        "stock": "保留 ROM 的 Doze 时序并移除 ASB 覆盖。",
+        "extreme": "实验性。手机静止时，息屏约一分钟后进入深度休眠；被移动后 30 秒再次尝试（aggressive 需等 2 分钟）。维护窗口仍由 Android 决定；后台消息可能比 aggressive 更晚到达。"
       },
       "name": "深度休眠"
     },
@@ -956,6 +957,15 @@
     "cpu_vendor_unlock": {
       "name": "厂商 CPU 频率上限",
       "desc": "OnePlus/OPPO 系统自带第二道更低的 CPU 频率上限（部分机型最快的核心被压在最高频率的约 60%），游戏时还有另一道。ASB 将两者都放开到每个核心自身的硬件最高频率，主要提升单核突发负载：应用启动、网页加载、编译。「性能配置」仅在选择性能配置时放开；「始终」在除原厂外的所有配置中放开；「关闭」从不放开。ASB 自身的温控限制和内核热保护仍然有效，结束时厂商原值原样交还。仅限高通。请勿与放开同一上限的其他模块同时使用：此时 ASB 不会介入。\n\n🔋 续航：关闭\n⚡ 性能：性能配置\n✋ 不确定：性能配置"
+    },
+    "app_freezer": {
+      "desc": "实验性。Android 自带的冻结器会暂停后台缓存中的应用：在你再次打开之前，它们不占用 CPU，也不唤醒手机。大多数 Android 12+ 手机已默认开启；此卡片用于系统将其关闭的 ROM。重启后生效。\n\n🔋 续航：开启\n🔔 已关闭应用的后台工作：不改动\n✋ 不确定：不改动",
+      "descOpt": {
+        "off": "从不冻结。缓存中的应用继续运行并耗电。",
+        "on": "冻结缓存中的应用。已关闭的应用仅在打开时继续运行。",
+        "stock": "保留 ROM 的设置；若 ASB 之前改过，则恢复原值。"
+      },
+      "name": "冻结缓存应用"
     }
   },
   "cfg_after_reboot": "重启后生效",
@@ -3321,7 +3331,8 @@
       "aggressive": "激进",
       "moderate": "适中",
       "night": "仅夜间",
-      "stock": "原生"
+      "stock": "原生",
+      "extreme": "极限 · 实验"
     },
     "doze_trim_whitelist": {
       "0": "不动",
@@ -3572,6 +3583,11 @@
       "off": "关闭",
       "perf": "性能配置",
       "always": "始终"
+    },
+    "app_freezer": {
+      "off": "关闭",
+      "on": "开启",
+      "stock": "不改动"
     }
   },
   "page_save": "保存",
@@ -5140,5 +5156,6 @@
   "dev_zygisk_fresh_current": "事件为最新",
   "dev_zygisk_fresh_stale_over_5_minutes": "事件已超过 5 分钟",
   "dev_zygisk_fresh_no_event_state": "尚无事件",
-  "dev_zygisk_value_none": "无"
+  "dev_zygisk_value_none": "无",
+  "wb_freezer": "实验性，重启后生效：被冻结的应用仅在打开时继续；关闭冻结器后缓存应用会持续耗电"
 }

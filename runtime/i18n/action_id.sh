@@ -376,6 +376,7 @@ T_Y_IO_ADIOS="ADIOS: tersedia di kernel; Smart/Auto dapat memilihnya (tanpa asum
 T_Y_IO_NOADIOS="ADIOS: tidak tersedia di kernel ini; kebijakan scheduler yang terdeteksi tidak berubah"
 T_LC_HEAD="DIPERIKSA DI PERANGKAT · %s dari %s berfungsi"
 T_LC_WAIT_N="%s setelah mulai ulang"
+T_LC_LINK_N="%s menunggu koneksi"
 T_LC_NOSUP_N="%s tidak didukung"
 T_LC_NOSUP="Tidak didukung perangkat ini: %s"
 T_LC_IDLE="Tidak ada yang aktif untuk diperiksa: %s"

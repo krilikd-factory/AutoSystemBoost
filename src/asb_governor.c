@@ -2919,10 +2919,15 @@ static int asb_ma_real(int raw_ma) {
  * later. The trend exists to get ahead of heat the user will feel, so it now also needs the
  * skin in the same pre-lean band the light headroom stage uses: within 8 C of thermal_skin_c.
  * A die that really runs away is still caught by SUSTAINED, the hot guard, the junction guard
- * and the headroom stages, none of which read this. No usable skin keeps the old behaviour. */
+ * and the headroom stages, none of which read this. No usable skin keeps the old behaviour.
+ *
+ * A winter phone is a usable skin too (test51 diag, 04.12): battery 20.7 C, the board at about
+ * 21 C, CPU 33 C - and a stage-3 thermal_trend_fast trim of 34% with "held on a cool body: 0",
+ * because readings of 20 C and below were treated as no sensor. 0 is what an unread zone
+ * gives; anything from 5 C up is a real, cold body. */
 static unsigned long g_trend_held_cool = 0;
 static int asb_trend_body_cool(int temp_valid, int skin_c, int skin_limit_c) {
-    if (!temp_valid || skin_c <= 20 || skin_c >= 70 || skin_limit_c <= 0) return 0;
+    if (!temp_valid || skin_c < 5 || skin_c >= 70 || skin_limit_c <= 0) return 0;
     return skin_c < skin_limit_c - 8;
 }
 

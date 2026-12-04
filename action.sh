@@ -1096,6 +1096,7 @@ T_ALL_OK="All configured tweaks verified applied"
 # CHECKED ON THE DEVICE: per WebUI category, enabled vs actually working
 T_LC_HEAD="CHECKED ON THE DEVICE · %s of %s working"
 T_LC_WAIT_N="%s after reboot"
+T_LC_LINK_N="%s waiting for a connection"
 T_LC_NOSUP_N="%s not supported"
 T_LC_NOSUP="Not supported on this device: %s"
 T_LC_IDLE="Nothing enabled to check: %s"
@@ -2948,9 +2949,10 @@ _add_bad() { _bad="${_bad}${_bad:+
 
 # Per-category tally for "CHECKED ON THE DEVICE" (the WebUI's nine categories).
 # _lc CAT ok|bad|nosup|wait [text]: bad also lands in NOT APPLIED with its text; nosup
-# collects the name; wait = set in WebUI after this boot, takes effect after a reboot.
+# collects the name; wait = set in WebUI after this boot, takes effect after a reboot;
+# link = stored and applied the moment its link (Wi-Fi or mobile) comes up - not a reboot.
 for _lcc in iface feel net camera audio battery kernel zygisk ui; do
-  eval "_lc_n_$_lcc=0 _lc_ok_$_lcc=0 _lc_ns_$_lcc=0 _lc_w_$_lcc=0"
+  eval "_lc_n_$_lcc=0 _lc_ok_$_lcc=0 _lc_ns_$_lcc=0 _lc_w_$_lcc=0 _lc_l_$_lcc=0"
 done
 _lc_nosup=""
 _lc() {
@@ -2960,6 +2962,7 @@ _lc() {
     nosup) eval "_lc_ns_$1=\$((_lc_ns_$1 + 1))"
            [ -z "$3" ] || _lc_nosup="${_lc_nosup}${_lc_nosup:+, }$3" ;;
     wait)  eval "_lc_w_$1=\$((_lc_w_$1 + 1))" ;;
+    link)  eval "_lc_l_$1=\$((_lc_l_$1 + 1))" ;;
     *)     [ -z "$3" ] || _add_bad "$3" ;;
   esac
 }
@@ -3119,7 +3122,7 @@ if [ -f "$_lc_nv" ]; then
       ok) _lc net ok ;;
       failed) _lc net bad "$(_s "$T_LC_OFF" "$_lck")" ;;
       unsupported|unavailable) _lc net nosup "$_lck" ;;
-      pending) _lc net wait ;;
+      pending) _lc net link ;;
     esac
   done <<LCNET
 $(awk -F'=' 'NF >= 2 && $1 ~ /^[a-z_]+$/ { v[$1] = $2; if (!($1 in o)) { o[$1] = ++n; k[n] = $1 } } END { for (i = 1; i <= n; i++) print k[i] "=" v[k[i]] }' "$_lc_nv" 2>/dev/null)
@@ -3201,7 +3204,15 @@ if [ "$(_cfg log_level)" = 0 ]; then
   else _lc ui bad "$(_s "$T_LC_DRIFT" persist.log.tag S "$(getprop persist.log.tag 2>/dev/null)")"; fi
 fi
 if [ "$(_cfg mmfeed_off)" = 1 ]; then
-  if [ -f /data/adb/asb/mmfeed_bind.active ]; then _lc ui ok; else _lc ui bad "$(_s "$T_LC_OFF" mmfeed_off)"; fi
+  if [ -f /data/adb/asb/mmfeed_bind.active ]; then _lc ui ok
+  else
+    case "$(cat /data/adb/asb/mmfeed_state 2>/dev/null | tr -d ' \r\n')" in
+      already)     _lc ui ok ;;
+      unsupported) _lc ui nosup mmfeed_off ;;
+      ready)       _lc ui wait ;;
+      *)           _lc ui bad "$(_s "$T_LC_OFF" mmfeed_off)" ;;
+    esac
+  fi
 fi
 if [ "$(_cfg athena_service)" = off ]; then
   if [ -f /data/adb/asb/athena_prev ]; then _lc ui ok; else _lc ui bad "$(_s "$T_LC_OFF" athena_service)"; fi
@@ -3262,12 +3273,13 @@ fi
 # ── The matrix ─────────────────────────────────────────────────────────────────────
 _lc_tok=0; _lc_tchk=0; _lc_rows=""; _lc_idle=""
 for _lcc in iface feel net camera audio battery kernel zygisk ui; do
-  eval "_lcn=\$_lc_n_$_lcc _lco=\$_lc_ok_$_lcc _lcs=\$_lc_ns_$_lcc _lcw=\$_lc_w_$_lcc _lcg=\$T_LC_G_$(printf '%s' "$_lcc" | tr 'a-z' 'A-Z')"
+  eval "_lcn=\$_lc_n_$_lcc _lco=\$_lc_ok_$_lcc _lcs=\$_lc_ns_$_lcc _lcw=\$_lc_w_$_lcc _lcl_n=\$_lc_l_$_lcc _lcg=\$T_LC_G_$(printf '%s' "$_lcc" | tr 'a-z' 'A-Z')"
   if [ "$_lcn" -eq 0 ]; then _lc_idle="${_lc_idle}${_lc_idle:+, }$_lcg"; continue; fi
-  _lcx=$((_lcn - _lcs - _lcw)); _lc_tok=$((_lc_tok + _lco)); _lc_tchk=$((_lc_tchk + _lcx))
-  if [ "$_lco" -lt "$_lcx" ]; then _lci="⚠️"; elif [ "$_lcw" -gt 0 ]; then _lci="⏳"; elif [ "$_lcx" -gt 0 ]; then _lci="✅"; else _lci="⚪"; fi
+  _lcx=$((_lcn - _lcs - _lcw - _lcl_n)); _lc_tok=$((_lc_tok + _lco)); _lc_tchk=$((_lc_tchk + _lcx))
+  if [ "$_lco" -lt "$_lcx" ]; then _lci="⚠️"; elif [ "$_lcw" -gt 0 ] || [ "$_lcl_n" -gt 0 ]; then _lci="⏳"; elif [ "$_lcx" -gt 0 ]; then _lci="✅"; else _lci="⚪"; fi
   _lcl="$_lcg  $_lco/$_lcx"
   [ "$_lcw" -gt 0 ] && _lcl="$(_join "$_lcl" "$(_s "$T_LC_WAIT_N" "$_lcw")")"
+  [ "$_lcl_n" -gt 0 ] && _lcl="$(_join "$_lcl" "$(_s "$T_LC_LINK_N" "$_lcl_n")")"
   [ "$_lcs" -gt 0 ] && _lcl="$(_join "$_lcl" "$(_s "$T_LC_NOSUP_N" "$_lcs")")"
   _lc_rows="${_lc_rows}       $_lci  $_lcl
 "
