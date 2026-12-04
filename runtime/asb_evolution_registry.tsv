@@ -1,0 +1,34 @@
+# asb-evolution-registry 1
+# Evolution plan E17: every setting the engine may try, in one place. The engine reads it for
+# its order and its rules; the WebUI and asbdiag show it. One line per setting:
+#   name|unit|owner|context|values|metric|guards|rollback|needs|status
+# unit:    block (the lab's 10-40 min side-by-side blocks) or night (00:00-06:00, E5)
+# owner:   who writes the setting and takes it back (the governor's lab, the screen-off tuner,
+#          the Smart records)
+# values:  champion first is the shipped default; the rest are what may be tried
+# metric:  what decides (energy by the charge counter or the gauge, launch time, frames)
+# guards:  what may not get worse (protected), with the goal's slack (battery x1, balance x0.5,
+#          performance x0)
+# rollback: how the old setting comes back (canary, Safe mode, the screen coming on)
+# needs:   what the phone must have; a setting whose need is missing is never tried
+# status:  active (tried now), protected (no experiments, by rule), observed (measured only),
+#          planned (not yet)
+radio|block|lab|screen_on,mobile_data|lte_light,5g_allowed|energy_gauge|ceiling,jank|block_end,canary,safe_mode|net_lte_light|active
+wake_lift|block|lab|unlock_glances|as_set,minus15|energy_gauge|jank|block_end,canary,safe_mode|-|active
+membus_on|block|lab|screen_on_calm|free,75,55|energy_gauge|ceiling,jank,heat|block_end,canary,safe_mode|bus_dcvs_voters|active
+membus_off|block|lab|screen_off_idle|free,50,lowest|energy_charge_counter|bg_model|block_end,canary,safe_mode|bus_dcvs_voters|active
+membus_music|block|lab|screen_off_music|free,75,50|energy_charge_counter|traffic_x2|block_end,canary,safe_mode|bus_dcvs_voters|active
+app1|block|lab|app_in_front|as_situation,plus0.1,minus0.1|energy_gauge|jank,ceiling,heat,launch_time|block_end,canary,safe_mode|-|active
+app2|block|lab|app_in_front|as_situation,plus0.1,minus0.1|energy_gauge|jank,ceiling,heat,launch_time|block_end,canary,safe_mode|-|active
+app3|block|lab|app_in_front|as_situation,plus0.1,minus0.1|energy_gauge|jank,ceiling,heat,launch_time|block_end,canary,safe_mode|-|active
+sleep_ceilings|block|records|screen_off_deep_idle|x1,x0.75,x0.875,x1.25,x1.5|energy_charge_counter|wake_latency|records_check,safe_mode|-|active
+night_lte|night|tuner|night_screen_off|0,1|night_energy|traffic_corrected,awake_reported|screen_on,canary,safe_mode,stop|telephony_mask|active
+night_wifi_ps|night|tuner|night_screen_off|off,screen_off|night_energy|traffic_corrected,awake_reported|screen_on,canary,safe_mode,stop|iw|active
+night_vm_writeback|night|tuner|night_screen_off|profile,1500|night_energy|traffic_corrected|screen_on,canary,safe_mode,stop|krilikd_energy|planned
+background_cleanup|night|tuner|night_screen_off|stock,restricted|night_energy|wake_latency|screen_on,safe_mode|app_freezer|planned
+krilikd_sched|block|lab|screen_on_calm|stock,bore_tuned|energy_gauge|jank,ceiling|block_end,canary,safe_mode|krilikd_caps_BORE|planned
+krilikd_io|block|lab|screen_on|stock,adios_tuned|energy_gauge|jank,launch_time|block_end,canary,safe_mode|krilikd_caps_ADIOS|planned
+krilikd_mem|block|lab|screen_on|stock,awl_tuned|energy_gauge|jank,launch_time|block_end,canary,safe_mode|krilikd_caps_AWL|planned
+gaming|-|records|game_in_front|-|frames|jank,heat|-|-|protected
+navigation|-|records|navigation_screen_on|-|energy_gauge|location,jank|-|-|protected
+feed|block|lab|app_in_front|see_app1_app3|energy_gauge|jank,launch_time|block_end,canary,safe_mode|-|observed
