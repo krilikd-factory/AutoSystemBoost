@@ -461,7 +461,9 @@ root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(en
 sh = (root / 'runtime/asb_evolution.sh').read_text()
 a = h.index('/* V66 test30: the Evolution Engine card'); b = h.index('async function zygiskPageLoad(user) {')
 keys = {k for k in re.findall(r"T\('((?:evo|zy_nav)_[a-z0-9_]+)'", h[a:b]) if not k.endswith('_')}
-keys |= {'evo_r_' + r for r in re.findall(r'why = "([a-z_]+)"', sh)}
+# test58: a reason built from a prefix (the confirm answer's why = "user_" d) is the two words it can make.
+keys |= {'evo_r_' + r for r in re.findall(r'why = "([a-z_]+)"', sh) if not r.endswith('_')}
+if 'why = "user_" d' in sh: keys |= {'evo_r_user_allow', 'evo_r_user_deny'}
 keys |= {'evo_r_meter_limited', 'evo_r_meter_unknown', 'evo_r_insufficient_jank_coverage'}
 keys |= {'evo_v_' + v for v in re.findall(r'verdict = "([a-z_]+)"', sh)}
 keys |= {'evo_rec_' + v for v in re.findall(r'REC=([a-z_]+)', sh) if v not in ('none', 'not_requested')}
@@ -1392,8 +1394,9 @@ const PRELIM = sub(sub(sub(sub(BASE, 'x_sel_pairs=0', 'x_sel_pairs=3'), 'x_sel_m
   /* Shared geometry equals a report section. */
   const geo = await p.evaluate(() => {
     const ref = logReportSec('Reference'); ref.appendChild(logReportRow('k', 'v')); document.getElementById('evoPageRoot').appendChild(ref);
-    const a = getComputedStyle(document.querySelector('#evoPageRoot > .lgr-sec:not(.evo-hero)')), b = getComputedStyle(ref);
-    const at = getComputedStyle(document.querySelector('#evoPageRoot > .lgr-sec:not(.evo-hero) .lgr-sec-t')), bt = getComputedStyle(ref.querySelector('.lgr-sec-t'));
+    /* test58: the earlier sections now sit under the Details block (E22); they are compared there. */
+    const a = getComputedStyle(document.querySelector('#evoPageRoot .evo-details .lgr-sec:not(.evo-hero)')), b = getComputedStyle(ref);
+    const at = getComputedStyle(document.querySelector('#evoPageRoot .evo-details .lgr-sec:not(.evo-hero) .lgr-sec-t')), bt = getComputedStyle(ref.querySelector('.lgr-sec-t'));
     const out = ['borderTopLeftRadius', 'paddingTop', 'paddingLeft', 'backgroundImage'].every(k => a[k] === b[k]) && ['fontSize', 'fontWeight', 'textTransform'].every(k => at[k] === bt[k]);
     ref.remove(); return out;
   });
@@ -1430,6 +1433,238 @@ const PRELIM = sub(sub(sub(sub(BASE, 'x_sel_pairs=0', 'x_sel_pairs=3'), 'x_sel_m
 JS
 node "$T/evo.js" "$T/rp.js" "$WEB" "${ASB_EVO_SHOTS:-}" || fail 'see above'
 echo 'PASS webui evolution real page: loading card alone with asbPaintYield before one read, error -> one Read again, previous data kept and marked with actions blocked, one read per entry and none per repaint, late answers dropped, <=4 basic blocks with one gate-chosen step (Stop while running, rollback never picked), commands/confirmations unchanged, everything else in folds, hostile text inert, shared section geometry, 320-400 px x RU/EN/AR x dark/light x solid/glass (host Chromium, not ColorOS WebView)'
+)
+
+t_webui_evolution_autopilot_runtime() (
+# Evolution plan E22/E23 (test58): the one screen on the REAL index.html in Chromium.
+#  - on top, one card of exactly four rows (now / missing / last decision / mode) built from the
+#    lab's kx|, offw|, offg|, kmode| lines and autopilot= / confirm_each= that asb_evolution.sh
+#    status passes through the Executor's status: the knob nearest to needing someone is named,
+#    "about N pairs needed, M measured", the noise that a phone cannot beat (unmeasurable), and
+#    why no pairs come in (sleep blocks lost: the phone did not sleep -> the Infirmary; or never
+#    begun: on the charger); no number is made up and no saving is shown on that card;
+#  - the Autopilot and "Confirm each change" switches run asb_evolution.sh autopilot|confirm-each
+#    on|off and repaint from a fresh read; disabled while the mode is unknown or the data previous;
+#  - Apply / Decline appear only for a knob in await_user: Apply takes a second tap, Decline one;
+#    they run asb_evolution.sh confirm <knob> allow|deny and report the answer;
+#  - the whole earlier page sits under one Details block, closed by default, kept open across
+#    a repaint once opened; hostile kx lines are dropped;
+#  - every new key in all 13 locales, translated, with its placeholders.
+# Host Chromium, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui evolution autopilot: $*" >&2; exit 1; }
+python3 - "$ROOT" <<'PY' || fail 'locale keys'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
+reg = h[h.index('const EVO_CMD = '):h.index('const _cfgInfQueue')]
+lit = dict(re.findall(r"T\('((?:evok_|evox_h_tech|evox_win_short)[a-z0-9_]*)', '((?:[^'\\]|\\.)*)'\)", reg))
+def lst(name):
+    a = reg.index('const %s = [' % name); return re.findall(r"'([a-z_]+)'", reg[a:reg.index('];', a)])
+def obj(name):
+    a = reg.index('const %s = {' % name); return re.findall(r'"([a-z_]+)":', reg[a:reg.index('};', a)])
+keys = set(lit) | {'evok_now_' + s for s in lst('EVOK_STAGES')} | {'evok_st_' + s for s in lst('EVOK_STAGES')}
+keys |= {'evok_g_' + g for g in obj('EVOK_GATE_TEXT')} | {'evox_win_' + w for w in lst('EVOK_OFFW')}
+keys |= {'evok_res_%s_%s' % (a, b) for a in ('auto', 'each') for b in ('on', 'off')}
+assert set(obj('EVOK_NOW_TEXT')) == set(lst('EVOK_STAGES')) == set(obj('EVOK_STAGE_TEXT')), 'stage catalogues differ'
+assert len(keys) >= 80, len(keys)
+L = {f.stem: json.loads(f.read_text(encoding='utf-8')) for f in (root / 'webroot/i18n').glob('*.json')}
+assert len(L) == 13, sorted(L)
+for lang, d in L.items():
+    miss = sorted(k for k in keys if not d.get(k)); assert not miss, (lang, miss[:6])
+    for k in keys:
+        en = L['en'][k]
+        for ph in ('%s', '%1', '%2', '%3'):
+            assert (ph in en) <= (ph in d[k]), (lang, k, ph)
+    if lang != 'en':
+        same = [k for k in keys if d[k] == L['en'][k] and len(L['en'][k]) > 16]   # short loanwords (Autopilot: %s) may stay
+        assert not same, (lang, 'English left in place', same[:6])
+assert L['ru']['evox_h_more'] == 'Подробности' and L['ru']['evok_sw_auto'] == 'Автопилот', 'ru names'
+print('locale keys ok: %d' % len(keys))
+PY
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui evolution autopilot (page part): no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/evo.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const obs = Math.round(Date.now() / 1000 - 60);
+const BASE = ['version=2', 'identity=aaaaaaaaaaaa:111111111111:abcdef0123', 'identity_complete=1', 'trust=trusted', 'journal=ok', 'record=recorded', 'observed_at=' + obs,
+  'x_version=1', 'x_state=ready_for_manual_aba', 'x_reason=no_systematic_difference', 'x_champion=0', 'x_gen=491d6bf3af54', 'x_gen_complete=1', 'x_owner=reachable',
+  'x_aa_state=passed', 'x_sel_state=', 'x_sel_mean=NaN', 'x_sel_pairs=0', 'x_restore_state=proven', 'x_snapshot=fresh', 'x_snapshot_age_ms=0',
+  'ctl|start_aa|0|experiment_running', 'ctl|start_aba|1|-', 'ctl|continue_holdout|0|holdout_not_ready', 'ctl|promote|0|holdout_missing', 'ctl|rollback|0|no_promotion',
+  'ctl|canary|0|canary_prerequisites_missing,canary_not_in_this_build', 'ctl|stop|0|no_experiment', 'ctl|export|1|-',
+  'hist|1795016000|37bc8a06f6d78dc1|aa|passed|no_systematic_difference|3|0.0117|plan_done|proven'];
+const KN = ['radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3'];
+const kxs = o => KN.map(k => o[k] || 'kx|' + k + '|idle|0|0|0|0|-1|0|0|0|-1');
+const mode = (a, e) => ['kmode|holdouts=1|canary_back=2|recheck_back=0|autopilot=' + a + '|confirm_each=' + e, 'autopilot=' + a, 'confirm_each=' + e];
+/* A: one trial, pairs needed known, none measured; sleep blocks lost because the phone stayed awake. */
+const A = BASE.concat(kxs({ membus_off: 'kx|membus_off|trial|24|12|31|0|-1|40|250|0|-1' }), [
+  'ev|membus_off|testing|bus free|bus 50%|0|0|0.0000|0.0000|0.00|0.0000|0.0000|0.0|inconclusive|unproven_pair_identity|-|unknown|0',
+  'offw|begun=9|kept=0|short=1|climate=0|no_charge_counter=0|busy=8|traffic=0|out_of_range=0|bg_n=0|bg_adjusted=0',
+  'offg|ticks=500|ok=20|charging=100|bus_off=0|records_busy=0|thermal=0|low_battery=0|settling=380|no_voter=0', 'generation=m3:4e05b9c4e238'], mode(0, 1)).join('\n');
+/* B: App 1 waits for the user; the memory bus is under the canary. */
+const B = BASE.concat(kxs({ app1: 'kx|app1|await_user|20|15|25|-35|80|40|250|0|7200', membus_off: 'kx|membus_off|canary|24|12|31|-20|70|40|250|0|-1' }), [
+  'ev|app1|testing|lean as situation|lean +0.1|10|10|-0.0400|0.0200|6.3|0.0100|0.0000|0.0|eligible_for_holdout|cheaper_significant|-|valid|4',
+  'offw|begun=30|kept=26|short=2|climate=1|no_charge_counter=0|busy=1|traffic=0|out_of_range=0|bg_n=4|bg_adjusted=3',
+  'offg|ticks=900|ok=400|charging=100|bus_off=0|records_busy=0|thermal=0|low_battery=0|settling=380|no_voter=0'], mode(1, 1)).join('\n');
+/* C: App 2 waits for the Evolution check only. */
+const C = BASE.concat(kxs({ app2: 'kx|app2|await_engine|20|15|25|-35|80|40|250|0|60' }), mode(1, 0)).join('\n');
+/* D: everything decided; the radio is beyond this phone's noise. */
+const D = BASE.concat(kxs({ radio: 'kx|radio|idle|0|20|300|0|-1|150|250|1|-1' }), mode(0, 0)).join('\n');
+/* F: a trial whose need is not known; no sleep block ever began, mostly on the charger. */
+const F = BASE.concat(kxs({ wake_lift: 'kx|wake_lift|trial|0|2|0|0|-1|40|250|0|-1' }), [
+  'offw|begun=0|kept=0|short=0|climate=0|no_charge_counter=0|busy=0|traffic=0|out_of_range=0|bg_n=0|bg_adjusted=0',
+  'offg|ticks=300|ok=0|charging=250|bus_off=0|records_busy=0|thermal=10|low_battery=0|settling=0|no_voter=0'], mode(0, 0)).join('\n');
+const E = BASE.join('\n');   /* an older lab: none of the new lines */
+const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio|$(id)|1|1|1|1|1|1|1|0|-1', 'kx|app3|trial|NaN|x|1|1|1|1|1|0|-1',
+  'kx|app2|trial|1|1|1|1|1|1|1|0', 'offw|begun=<b>|kept=1e9'].join('\n');
+(async () => {
+  for (const lang of ['en', 'ru']) {
+    const s = await rp.open(WEB, { lang, width: 360 }); const p = s.p;
+    await p.evaluate(fx => {
+      window.__fx = fx; window.__ev = []; window.__confirmAns = '';
+      window.asbRunDetached = (tag, cmd) => {
+        if (/asb_evolution_exec\.sh' status$/.test(cmd)) return Promise.resolve({ errno: 0, stdout: __fx, stderr: '' });
+        __ev.push(cmd);
+        let m = /asb_evolution\.sh' (autopilot|confirm-each) (on|off)$/.exec(cmd);
+        if (m) { const k = m[1] === 'autopilot' ? 'autopilot' : 'confirm_each', v = m[2] === 'on' ? '1' : '0';
+          __fx = __fx.replace(new RegExp('^' + k + '=[01]$', 'm'), k + '=' + v).replace(new RegExp('\\|' + k + '=[01]'), '|' + k + '=' + v);
+          return Promise.resolve({ errno: 0, stdout: 'result=' + m[2], stderr: '' }); }
+        m = /asb_evolution\.sh' confirm '([a-z0-9_]+)' (allow|deny)$/.exec(cmd);
+        if (m) return Promise.resolve({ errno: 0, stdout: 'gate1|knob=' + m[1] + '|c=1|decision=' + m[2] + '|why=user_' + m[2] + '\nresult=answered', stderr: '' });
+        return Promise.resolve({ errno: 0, stdout: '', stderr: '' });
+      };
+      openConfigPage();
+    }, A);
+    await p.waitForTimeout(300);
+    await p.evaluate(() => cfgOpenEvolution()); await p.waitForTimeout(400);
+    const show = async fx => { await p.evaluate(f => { window.__fx = f; _evoPg.busy = ''; _evoPg.armed = ''; _evoPg.kmsg = ''; evolutionPageLoad(); }, fx); await p.waitForTimeout(250); return look(); };
+    const look = () => p.evaluate(() => {
+      const r = _el('evoPageRoot'), sum = r.querySelector('.evo-sum'), det = r.querySelector(':scope > details.evo-details');
+      const row = k => { const e = sum && sum.querySelector('[data-evok=' + k + ']'); return e ? e.textContent : null; };
+      const sw = w => { const e = r.querySelector('[data-evo-sw=' + w + ']'); return e ? (e.disabled ? 'off:' : 'on:') + e.getAttribute('aria-checked') : null; };
+      return { first: [...r.children].find(c => c.classList.contains('lgr-sec')) === sum, rows: sum ? sum.querySelectorAll('.lgr-row').length : 0,
+        keys: sum ? [...sum.querySelectorAll('.lgr-row')].map(e => e.getAttribute('data-evok')).join() : '', now: row('now'), miss: row('miss'), last: row('last'), mode: row('mode'),
+        sumTxt: sum ? sum.textContent : '', asks: [...r.querySelectorAll('[data-evo-ask]')].map(e => e.getAttribute('data-evo-ask')).join(),
+        confirm: [...r.querySelectorAll('[data-evo-confirm]')].map(e => e.getAttribute('data-evo-confirm') + (e.disabled ? ':off' : ':on')).join(),
+        auto: sw('autopilot'), each: sw('confirm-each'), inf: !!r.querySelector('[data-evok=infirmary]'),
+        det: !!det, detOpen: det ? det.open : null, detSummary: det ? det.querySelector('summary').textContent : '',
+        oldInDet: !!(det && det.querySelector('.lgr-sec.evo-hero') && det.querySelector('.evo-more') && det.querySelector('.evo-pg-btn.primary')),
+        oldOutside: [...r.children].some(c => c.classList.contains('evo-more') || (c.classList.contains('evo-hero') && !c.classList.contains('evo-sum'))),
+        oldHidden: det ? !det.querySelector('.lgr-sec.evo-hero').checkVisibility() : null };
+    });
+    const en = lang === 'en';
+    let v = await look();
+    /* A: the four lines, E23's reason, the Details block. */
+    chk(v.first && v.rows === 4 && v.keys === 'now,miss,last,mode', lang + ' A: not one card of four rows on top: ' + JSON.stringify([v.first, v.rows, v.keys]));
+    chk(en ? /Memory bus, screen off: experiment running/.test(v.now) : /Шина памяти.*идёт опыт/.test(v.now), lang + ' A now: ' + v.now);
+    chk(en ? /about 24 pairs needed on this phone, 0 measured/.test(v.miss) && /sleep blocks: 9 begun, 0 counted; lost: the phone was not asleep ×8 · the block was too short ×1/.test(v.miss)
+           : /нужно около 24 пар, есть 0/.test(v.miss) && /блоков сна начато 9, засчитано 0; потеряны: телефон не спал ×8/.test(v.miss), lang + ' A missing: ' + v.miss);
+    chk(v.inf && (en ? /does not fall asleep/ : /не засыпает/).test(v.sumTxt), lang + ' A: the awake phone and the Infirmary are not named');
+    chk(en ? /field A\/A: passed/.test(v.last) && /the canary returned the old value 2 time\(s\)/.test(v.last) && /repeat checks: 1/.test(v.last)
+           : /канарейка возвращала прежнее значение: 2/.test(v.last), lang + ' A last: ' + v.last);
+    chk(en ? /Autopilot: off · Confirm each change: on/.test(v.mode) : /Автопилот: выкл · Подтверждать каждое изменение: вкл/.test(v.mode), lang + ' A mode: ' + v.mode);
+    chk(v.auto === 'on:false' && v.each === 'on:true', lang + ' A switches: ' + v.auto + ' ' + v.each);
+    chk(v.asks === '' && v.confirm === '', lang + ' A: Apply/Decline without await_user: ' + v.confirm);
+    chk(!/\d\s?%/.test(v.sumTxt), lang + ' A: a percentage on the card: ' + v.sumTxt);
+    chk(v.det && v.detOpen === false && v.oldInDet && !v.oldOutside && v.oldHidden, lang + ' A: earlier page not under a closed Details block: ' + JSON.stringify([v.det, v.detOpen, v.oldInDet, v.oldOutside, v.oldHidden]));
+    chk(v.detSummary === (en ? 'Details' : 'Подробности'), lang + ' Details title: ' + v.detSummary);
+    if (en) {
+      /* Details opens, stays open across a repaint; the lab's numbers per knob are there. */
+      await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details.evo-details'); d.open = true; }); await p.waitForTimeout(60);
+      await p.evaluate(() => cfgRender()); await p.waitForTimeout(80);
+      chk(await p.evaluate(() => document.querySelector('#evoPageRoot details.evo-details').open && document.querySelector('#evoPageRoot details.evo-details .lgr-sec.evo-hero').checkVisibility()), 'Details did not stay open across a repaint');
+      await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=knobs]'); d.open = true; }); await p.waitForTimeout(60);
+      const kt = await p.evaluate(() => document.querySelector('#evoPageRoot details[data-fold=knobs]').textContent);
+      chk(/Memory bus, screen off/.test(kt) && /needs about 24 pairs/.test(kt) && /pair spread 3\.1 %/.test(kt) && /t needed now 2\.50/.test(kt) && /limit 40 pairs/.test(kt), 'per-knob numbers: ' + kt.slice(0, 400));
+      await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=build]'); d.open = true; }); await p.waitForTimeout(60);
+      chk(/Measurement version/.test(await p.evaluate(() => document.querySelector('#evoPageRoot details[data-fold=build]').textContent)), 'no measurement version under Build');
+      const hp = await p.evaluate(fx => { const g = evoxParse(fx); const a = g.kx.find(x => x.knob === 'app3'); return { n: g.kx.length, knobs: g.kx.map(x => x.knob).join(), app3: a.stage, offw: g.offw.begun, kept: g.offw.kept }; }, HOSTILE);
+      chk(hp.n === 7 && hp.app3 === 'idle' && hp.offw === null && hp.kept === null, 'hostile kx/offw lines kept: ' + JSON.stringify(hp));
+      v = await show(HOSTILE);
+      chk(!/<img|\$\(id\)|NaN|1e9/.test(await p.evaluate(() => _el('evoPageRoot').textContent)), 'hostile text rendered');
+      await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details.evo-details'); d.open = false; }); await p.waitForTimeout(60);
+    }
+    /* The switches run the engine's own commands and repaint from a fresh read. */
+    await show(A);
+    await p.evaluate(() => { __ev.length = 0; document.querySelector('#evoPageRoot [data-evo-sw=autopilot]').click(); }); await p.waitForTimeout(300);
+    let cmds = await p.evaluate(() => __ev.slice());
+    chk(cmds.length === 1 && /^MODDIR='[^']+' sh '[^']+\/runtime\/asb_evolution\.sh' autopilot on$/.test(cmds[0]), lang + ' autopilot command: ' + cmds.join(' | '));
+    v = await look();
+    chk(v.auto === 'on:true' && (en ? /Autopilot: on/ : /Автопилот: вкл/).test(v.mode) && (en ? /Autopilot is on/ : /Автопилот включён/).test(v.sumTxt), lang + ' autopilot not repainted on: ' + v.auto + ' ' + v.mode);
+    await p.evaluate(() => { __ev.length = 0; document.querySelector('#evoPageRoot [data-evo-sw=confirm-each]').click(); }); await p.waitForTimeout(300);
+    cmds = await p.evaluate(() => __ev.slice());
+    chk(cmds.length === 1 && /asb_evolution\.sh' confirm-each off$/.test(cmds[0]), lang + ' confirm-each command: ' + cmds.join(' | '));
+    v = await look();
+    chk(v.each === 'on:false', lang + ' confirm-each not repainted off: ' + v.each);
+    /* B: Apply / Decline only for the knob that waits for the user. */
+    v = await show(B);
+    chk(v.asks === 'app1' && v.confirm === 'app1:allow:on,app1:deny:on', lang + ' B confirm buttons: ' + v.asks + ' ' + v.confirm);
+    chk(en ? /App 1: waiting for your confirmation · waiting 2 h/.test(v.now) && /\+1 more in progress/.test(v.now) : /ждёт вашего подтверждения · ждёт 2 ч/.test(v.now), lang + ' B now: ' + v.now);
+    chk(en ? /your answer: Apply or Decline below/.test(v.miss) : /«Применить» или «Отклонить»/.test(v.miss), lang + ' B missing: ' + v.miss);
+    chk(en ? /new: lean \+0\.1 · now: lean as situation/.test(v.sumTxt) && /App 1: eligible for a holdout check/.test(v.last) : true, lang + ' B values/last: ' + v.last);
+    await p.evaluate(() => { __ev.length = 0; document.querySelector('#evoPageRoot [data-evo-confirm="app1:allow"]').click(); }); await p.waitForTimeout(120);
+    chk((await p.evaluate(() => __ev.length)) === 0 && (en ? /Tap again to confirm/ : /Нажмите ещё раз/).test((await look()).sumTxt), lang + ' the first Apply tap ran the command');
+    await p.evaluate(() => { window.__fx = window.__fx.replace('kx|app1|await_user|20|15|25|-35|80|40|250|0|7200', 'kx|app1|canary|20|15|25|-35|80|40|250|0|-1');
+      document.querySelector('#evoPageRoot [data-evo-confirm="app1:allow"]').click(); }); await p.waitForTimeout(300);
+    cmds = await p.evaluate(() => __ev.slice());
+    chk(cmds.length === 1 && /^MODDIR='[^']+' sh '[^']+\/runtime\/asb_evolution\.sh' confirm 'app1' allow$/.test(cmds[0]), lang + ' Apply command: ' + cmds.join(' | '));
+    v = await look();
+    chk(v.asks === '' && (en ? /Answer sent: App 1 will be applied under the canary/ : /Ответ отправлен/).test(v.sumTxt), lang + ' after Apply: ' + v.asks + ' ' + v.sumTxt.slice(-160));
+    await show(B);
+    await p.evaluate(() => { __ev.length = 0; document.querySelector('#evoPageRoot [data-evo-confirm="app1:deny"]').click(); }); await p.waitForTimeout(300);
+    cmds = await p.evaluate(() => __ev.slice());
+    chk(cmds.length === 1 && /asb_evolution\.sh' confirm 'app1' deny$/.test(cmds[0]), lang + ' Decline command: ' + cmds.join(' | '));
+    chk((en ? /Answer sent: App 1 stays as it is/ : /остаётся как есть/).test((await look()).sumTxt), lang + ' Decline answer not shown');
+    /* C: waiting for the engine is not a question to the user. */
+    v = await show(C);
+    chk(v.asks === '' && v.confirm === '' && (en ? /App 2: waiting for the Evolution check's answer · waiting 1 min/ : /ждёт ответа Проверяющего/).test(v.now), lang + ' C: ' + v.now + ' ' + v.confirm);
+    /* D: all decided, one knob beyond the phone's noise. */
+    v = await show(D);
+    chk((en ? /Nothing is being tested now/ : /Сейчас ничего не проверяется/).test(v.now) && (en ? /too large to see 3 %.*5G only when needed is not tested/ : /слишком велик, чтобы увидеть 3 %/).test(v.miss), lang + ' D: ' + v.now + ' / ' + v.miss);
+    /* F: need unknown, no block ever began: the charger is named. */
+    v = await show(F);
+    chk(en ? /not known yet: 2 champion-against-itself pair\(s\)/.test(v.miss) && /no sleep block began: on the charger ×250 · too warm ×10/.test(v.miss)
+           : /блоки сна не начинались: на зарядке ×250/.test(v.miss), lang + ' F missing: ' + v.miss);
+    chk(!v.inf, lang + ' F: the Infirmary offered for a charger reason');
+    /* E: an older lab - said so; the mode is unknown and nothing can be switched. */
+    v = await show(E);
+    chk(v.rows === 4 && (en ? /publishes no progress yet/ : /пока не публикует/).test(v.now) && v.auto === 'off:mixed' && v.each === 'off:mixed', lang + ' E: ' + v.now + ' ' + v.auto);
+    await p.evaluate(() => { __ev.length = 0; evolutionPageMode('autopilot'); document.querySelector('#evoPageRoot [data-evo-sw=autopilot]').click(); }); await p.waitForTimeout(150);
+    chk((await p.evaluate(() => __ev.length)) === 0, lang + ' E: a switch ran with the mode unknown');
+    /* Previous data after a failed refresh: switches and answers wait for a fresh read. */
+    await show(B);
+    await p.evaluate(() => { window.__fxSave = window.__fx; window.asbRunDetachedSave = window.asbRunDetached;
+      window.asbRunDetached = (t, c) => /status$/.test(c) ? Promise.resolve({ errno: 1, stdout: '', stderr: '' }) : asbRunDetachedSave(t, c); evolutionPageLoad(); });
+    await p.waitForTimeout(250);
+    v = await look();
+    chk(v.auto === 'off:true' && v.confirm === 'app1:allow:off,app1:deny:off', lang + ' previous data: controls not blocked: ' + v.auto + ' ' + v.confirm);
+    await p.evaluate(() => { __ev.length = 0; evolutionPageMode('autopilot'); evolutionPageConfirm('app1', 'deny'); }); await p.waitForTimeout(150);
+    chk((await p.evaluate(() => __ev.length)) === 0, lang + ' an action ran on previous data');
+    await p.evaluate(() => { window.asbRunDetached = window.asbRunDetachedSave; });
+    /* No overflow at 320 px with the question box, both themes. */
+    await show(B);
+    await p.setViewportSize({ width: 320, height: 900 });
+    for (const theme of ['dark', 'light']) {
+      const r = await p.evaluate(t => {
+        const de = document.documentElement; if (t === 'light') de.setAttribute('data-asb-theme', 'light'); else de.removeAttribute('data-asb-theme');
+        const root = _el('evoPageRoot'), sum = root.querySelector('.evo-sum'), R = e => e.getBoundingClientRect(), rr = R(root);
+        return { out: [...sum.querySelectorAll('*')].filter(e => { const b = R(e); return b.width > 0 && (b.right > rr.right + 1.5 || b.left < rr.left - 1.5); }).map(e => e.className || e.tagName).slice(0, 4),
+          doc: de.scrollWidth > de.clientWidth + 1, sw: [...sum.querySelectorAll('.evo-sw')].every(e => R(e).width >= 34 && R(e).right <= rr.right + 1) };   /* 46 px under the narrow-screen body zoom */
+      }, theme);
+      chk(!r.out.length && !r.doc && r.sw, lang + ' 320/' + theme + ': overflow ' + r.out.join(',') + ' doc=' + r.doc + ' sw=' + r.sw);
+    }
+    chk(s.errs.length === 0, lang + ' page errors: ' + s.errs.join(' | '));
+    await s.close();
+  }
+  console.log(bad ? 'FAILED ' + bad : 'OK'); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('ERR ' + (e && e.stack || e)); process.exit(2); });
+JS
+out="$(cd "$T" && node evo.js "$T/rp.js" "$WEB" 2>&1)" || { printf '%s\n' "$out" | head -30 >&2; fail 'page checks failed'; }
+printf '%s\n' "$out" | grep -q '^OK$' || fail "$out"
+echo 'PASS webui evolution autopilot: one card of four rows on top from kx/offw/offg/kmode (knob nearest to needing someone, pairs needed vs measured, unmeasurable noise, sleep blocks lost to an awake phone -> Infirmary or never begun on the charger, last decision, mode), no percentage on it; Autopilot / Confirm each change run asb_evolution.sh autopilot|confirm-each on|off and repaint, blocked while unknown or previous; Apply (two taps) / Decline only for await_user -> confirm <knob> allow|deny; the earlier page whole under a closed Details block; hostile lines dropped; 320 px both themes; EN/RU; every new key in 13 locales (host Chromium, not ColorOS WebView)'
 )
 
 t_webui_bt_evo_locale_parity() (
@@ -19658,6 +19893,32 @@ for p in sorted((r/'webroot/i18n').glob('*.json')):
     assert '%1' in d['inf_fix_profile'], (p.name, 'inf_fix_profile')
 PY2
 echo 'PASS webui infirmary fix registry: every by-hand tip has a fix, messengers/system apps never restricted, validated package names, two-tap + read-back + Undo, compact rows open on tap, 13 locales'
+)
+
+t_webui_hidden_attribute_contract() (
+# test57 screenshot (owner, 04.12): the Infirmary showed "Calls without 3G" as an empty frame
+# and "Google features on the Chinese ROM" with an empty chip and an empty button. Both cards
+# are created hidden and shown only when their status read offers them, but .bfx-card sets
+# display:block, which outranks the browser's own [hidden] rule. One global rule makes the
+# attribute hide whatever class the element has; every card the Infirmary creates hidden is
+# checked to really be one that a class would otherwise show.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL webui hidden attribute: $*" >&2; exit 1; }
+python3 - "$H" <<'HID' || fail "contract"
+import re, sys
+s = open(sys.argv[1], encoding='utf-8').read()
+css = s[:s.rindex('</style>')]
+assert re.search(r'(?m)^\[hidden\] \{ display: none !important; \}$', css), 'no global [hidden] rule'
+assert '.bfx-card { display: block;' in css, 'the card rule this test is about is gone'
+for fn, cid in (('cfgRenderCallsHint', 'callsHintCard'), ('cfgRenderGnssXtraCard', 'gnssXtraCard'), ('cfgRenderAaWifiCard', 'aaWifiCard'),
+                ('cfgRenderCnGmsCard', 'cnGmsCard'), ('cfgRenderLspCatalogCard', 'lspCatCard')):
+    b = s[s.index('function %s(list) {' % fn):]; b = b[:b.index('\n}\n')]
+    assert "card.id = '%s'; card.hidden = true;" % cid in b, fn + ' is not created hidden'
+    assert "bfxEl('div', 'cfg-row bfx-card " in b, fn + ' lost the card class this test is about'
+HID
+echo "PASS webui hidden attribute: [hidden] hides whatever class sets display; the five Infirmary cards that wait for their status stay out of sight until it offers them"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
