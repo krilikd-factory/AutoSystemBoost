@@ -2687,10 +2687,45 @@ html:root[data-asb-glass="1"] .dock-scrim {
 #reportPage .lgr-table td { padding-block: 7px; line-height: 1.4; }
 #reportPage .lgr-table td.lgr-td-num { font-family: var(--mono); font-size: 11.5px; }
 #zygiskPage .zy-status-card .dev-zygisk-link { margin-bottom: 0; }
+/* Hero: status LED, the verdict, and three figures from the same snapshot. */
+#zygiskPage .zy-hero { --link-color: var(--text-tertiary); margin: 2px 0 0; padding: 14px 14px 12px;
+  border: 1px solid color-mix(in srgb,var(--link-color) 26%,var(--border)); border-radius: 18px;
+  background: radial-gradient(120% 90% at 0% 0%,color-mix(in srgb,var(--link-color) 13%,transparent),transparent 62%),rgba(255,255,255,.022); }
+#zygiskPage .zy-hero-connected, #zygiskPage .zy-hero-confirmed, #zygiskPage .zy-hero-quiet { --link-color: var(--bat); }
+#zygiskPage .zy-hero-waiting, #zygiskPage .zy-hero-stale, #zygiskPage .zy-hero-safe { --link-color: var(--bal); }
+#zygiskPage .zy-hero-rejected, #zygiskPage .zy-hero-degraded { --link-color: var(--perf); }
+#zygiskPage .zy-hero .dev-zygisk-link { display: grid; grid-template-columns: 12px minmax(0,1fr); gap: 11px; align-items: start; margin: 0; padding: 0; border: 0; background: none; }
+#zygiskPage .zy-hero .dev-zygisk-link-dot { width: 11px; height: 11px; margin-top: 7px; }
+#zygiskPage .zy-hero .dev-zygisk-link-head { align-items: center; gap: 5px 8px; }
+#zygiskPage .zy-hero .dev-zygisk-link-title { font-size: 15px; font-weight: 800; letter-spacing: .1px; }
+#zygiskPage .zy-hero .dev-zygisk-link-state { padding: 2px 9px; border-radius: 999px; font-size: 11px; line-height: 1.45;
+  background: color-mix(in srgb,var(--link-color) 14%,transparent); border: 1px solid color-mix(in srgb,var(--link-color) 34%,transparent); }
+#zygiskPage .zy-hero .dev-zygisk-link-detail { margin-top: 5px; font-size: 12px; line-height: 1.45; }
+#zygiskPage .zy-hero-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-top: 13px; }
+#zygiskPage .zy-hero-stat { min-width: 0; padding: 9px 8px 8px; border-radius: 12px; text-align: center;
+  border: 1px solid var(--border); background: rgba(255,255,255,.025); }
+#zygiskPage .zy-hero-stat-v { display: block; color: var(--text); font: 800 18px/1.15 var(--mono); font-variant-numeric: tabular-nums; }
+#zygiskPage .zy-hero-stat-k { display: block; margin-top: 3px; color: var(--text-tertiary); font-size: 10.5px; line-height: 1.25; overflow-wrap: anywhere; }
+html[data-asb-theme="light"] #zygiskPage .zy-hero, html[data-asb-theme="light"] #zygiskPage .zy-hero-stat { background-color: rgba(0,0,0,.025); }
+/* Switches: one compact row - title, how many are on, chevron - instead of a wide empty button. */
+#zygiskPage .zy-controls-reveal.zy-icon-btn { display: flex; align-items: center; justify-content: flex-start; gap: 9px; padding: 0 14px; border-radius: 14px; }
+#zygiskPage .zy-controls-reveal-label { flex: 1 1 auto; min-width: 0; text-align: start; font-weight: 700; }
+#zygiskPage .zy-controls-count { flex: 0 0 auto; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--accent);
+  background: color-mix(in srgb,var(--accent) 12%,transparent); border: 1px solid color-mix(in srgb,var(--accent) 30%,transparent); }
+#zygiskPage .zy-controls-chev { flex: 0 0 auto; width: 8px; height: 8px; margin-inline-start: 2px; border-right: 2px solid var(--text-secondary); border-bottom: 2px solid var(--text-secondary);
+  transform: translateY(-2px) rotate(45deg); transition: transform .2s ease; }
+#zygiskPage .zy-controls-reveal.is-open .zy-controls-chev { transform: translateY(2px) rotate(-135deg); }
+@media (prefers-reduced-motion: reduce) { #zygiskPage .zy-controls-chev { transition: none; } }
+/* Mode: three equal columns, icon over label, so no label is squeezed. */
+/* Width follows the label (Performance is the long one in most languages); words never break mid-word. */
+#zygiskPage .zy-unified-modes { display: flex; gap: 4px; }
+#zygiskPage .zy-unified-modes button { flex: 1 1 auto; flex-direction: column; gap: 5px; min-height: 60px; padding: 8px 6px; font-size: 12px; text-align: center;
+  overflow-wrap: normal; word-break: normal; hyphens: auto; }
+#zygiskPage .zy-unified-modes .zy-btn-icon .tech-icon { width: 18px; height: 18px; }
 /* dev47: Connection and controls are one card. The embedded block has no frame of its own;
  * a hairline separates "what the link is doing" from "what you can switch". */
 #zygiskPage .zy-status-card > .zy-controls-embedded {
-  margin: 12px 0 0; padding: 12px 0 0;
+  margin: 10px 0 0; padding: 0;
   scroll-margin-top: calc(var(--status-scrim-top) + 20px);
 }
 #zygiskPage .zy-status-card > .zy-controls-embedded .zy-controls-reveal { margin-top: 0; }
@@ -24734,16 +24769,25 @@ function zygiskControlsCard(d, embedded) {
   reveal.type = 'button'; reveal.className = 'dev-zygisk-btn zy-controls-reveal';
   reveal.id = 'zyControlsReveal';
   reveal.setAttribute('aria-controls', 'zyControlsPanel');
-  const revealLabel = document.createElement('span'); reveal.appendChild(revealLabel);
+  const revealLabel = document.createElement('span'); revealLabel.className = 'zy-controls-reveal-label';
+  revealLabel.textContent = T('zy_controls_title', 'Switches');
+  reveal.appendChild(revealLabel);
   zygiskButtonIcon(reveal, 'switches');
+  const revealCount = document.createElement('span'); revealCount.className = 'zy-controls-count';
+  const onN = ['enabled', 'lifecycle_hints', 'launch_hints', 'spawn_ledger'].filter(function (k) { return deviceVal(d, 'zygisk_observer', k) === '1'; }).length;
+  revealCount.textContent = T('zy_controls_on', '%1 of %2 on').replace('%1', String(onN)).replace('%2', '4');
+  reveal.appendChild(revealCount);
+  const revealChev = document.createElement('span'); revealChev.className = 'zy-controls-chev';
+  if (revealChev.setAttribute) revealChev.setAttribute('aria-hidden', 'true');
+  reveal.appendChild(revealChev);
   const panel = document.createElement('div');
   panel.className = 'zy-controls-panel'; panel.id = 'zyControlsPanel';
   const paintReveal = function () {
     panel.hidden = !_zygiskControlsExpanded;
     reveal.setAttribute('aria-expanded', _zygiskControlsExpanded ? 'true' : 'false');
-    revealLabel.textContent = _zygiskControlsExpanded
-      ? T('zy_controls_hide', 'Hide switches')
-      : T('zy_controls_reveal', 'Show 4 switches');
+    if (_zygiskControlsExpanded) reveal.classList.add('is-open'); else reveal.classList.remove('is-open');
+    const say = _zygiskControlsExpanded ? T('zy_controls_hide', 'Hide switches') : T('zy_controls_reveal', 'Show 4 switches');
+    reveal.setAttribute('aria-label', say); reveal.title = say;
   };
   reveal.onclick = function () { _zygiskControlsExpanded = !_zygiskControlsExpanded; paintReveal(); };
   card.appendChild(reveal);
@@ -24917,6 +24961,27 @@ function zygiskEvidenceCard(d) {
   det.addEventListener('toggle', function () { if (det.open) det._asbBuild(); });
   return det;
 }
+/* Top of the Zygisk page: the link verdict with its status LED (the section title already carries
+ * the Zygisk emblem, so the hero does not repeat it), then
+ * three figures read from the same snapshot (live processes, selected apps, features on). */
+const ZYGISK_EVIDENCE_FLAGS = ['enabled', 'lifecycle_hints', 'launch_hints', 'spawn_ledger'];
+function zygiskHero(d) {
+  const hero = document.createElement('div');
+  hero.className = 'zy-hero zy-hero-' + deviceZygiskLinkState(d);
+  hero.appendChild(deviceZygiskLink(d));
+  const stats = document.createElement('div'); stats.className = 'zy-hero-stats';
+  const num = function (key) { const v = deviceVal(d, 'zygisk_observer', key); return /^\d{1,9}$/.test(v) ? v : '—'; };
+  [[num('loaded_processes'), 'zy_hero_procs', 'live processes'],
+   [num('enabled_packages'), 'zy_hero_apps', 'selected apps'],
+   [ZYGISK_EVIDENCE_FLAGS.filter(function (k) { return deviceVal(d, 'zygisk_observer', k) === '1'; }).length + '/4', 'zy_hero_feats', 'features on']].forEach(function (s) {
+    const tile = document.createElement('div'); tile.className = 'zy-hero-stat';
+    const v = document.createElement('b'); v.className = 'zy-hero-stat-v'; v.textContent = s[0];
+    const l = document.createElement('span'); l.className = 'zy-hero-stat-k'; l.textContent = T(s[1], s[2]);
+    tile.appendChild(v); tile.appendChild(l); stats.appendChild(tile);
+  });
+  hero.appendChild(stats);
+  return hero;
+}
 function zygiskPageRender(d, state) {
   const page = _el('zygiskPage'); asbPageJumpClear(page);
   const body = _el('zygiskBody');
@@ -24938,7 +25003,7 @@ function zygiskPageRender(d, state) {
   const zyOn = deviceVal(d, 'zygisk_observer', 'enabled') !== '0';
   const st = logReportSec(zyOn ? T('zy_sec_link_controls', 'Connection and controls') : T('zy_sec_status', 'Connection'), 'zygisk_observer');
   st.id = 'zy-status'; st.classList.add('zy-status-card');
-  st.appendChild(deviceZygiskLink(d));
+  st.appendChild(zygiskHero(d));
   if (zyOn) {
     const controls = zygiskControlsCard(d, true); controls.id = 'zy-controls';
     st.classList.add('zy-status-merged'); st.appendChild(controls);
@@ -29486,7 +29551,7 @@ function asbLogMenuPick(action) {
   }
   if (action === 'send') {
     const label = document.getElementById('logMenuSendLabel');
-    const labelKey = 'dbg_send_btn', labelDefault = 'Send logs to Bugs';
+    const labelKey = 'dbg_send_btn', labelDefault = 'Send logs';
     if (!_asbSendArmed || Date.now() - _asbSendArmed >= 4000) {
       _asbSendArmed = Date.now();
       if (label) { label.removeAttribute('data-i18n'); label.textContent = T('dbg_send_confirm', 'Tap again: pack asbdiag and the infinite log, then open Bugs'); }
@@ -32691,7 +32756,7 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
   <div class="log-menu-sep" aria-hidden="true"></div>
   <button class="log-menu-item log-menu-send" id="logMenuSend" role="menuitem" type="button" onclick="asbLogMenuPick('send')">
     <span class="log-menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg></span>
-    <span class="log-menu-txt"><span class="log-menu-title" id="logMenuSendLabel" data-i18n="dbg_send_btn">Send logs to Bugs</span>
+    <span class="log-menu-txt"><span class="log-menu-title" id="logMenuSendLabel" data-i18n="dbg_send_btn">Send logs</span>
     <span class="log-menu-sub" data-i18n="log_menu_send_sub">Pack logs and open Telegram</span></span>
   </button>
 </div>

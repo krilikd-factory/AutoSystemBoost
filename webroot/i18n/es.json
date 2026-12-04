@@ -4511,7 +4511,7 @@
   "console_grp_stock": "de fábrica",
   "console_sum_changed": "cambiado · %n",
   "console_sum_stock": "de fábrica · %n",
-  "dbg_send_btn": "Enviar registros a Bugs",
+  "dbg_send_btn": "Enviar registros",
   "dbg_send_confirm": "Toca de nuevo: empaqueto asbdiag y el registro infinito y abro Bugs",
   "dbg_send_diag_first": "Primero creo un asbdiag nuevo · espera",
   "dbg_send_none": "No hay asbdiag ni registro infinito",
@@ -5254,5 +5254,10 @@
   "inf_fix_state_data": "Datos en segundo plano bloqueados para esta app.",
   "inf_fix_bg_note": "Android impide que la app funcione en segundo plano hasta que lo deshagas; sus notificaciones pueden llegar tarde.",
   "inf_fix_data_note": "En segundo plano la app no recibe datos por redes móviles; el Wi-Fi y la app en primer plano no se ven afectados.",
-  "inf_fix_sysui_note": "Cambia un ajuste de la barra de estado; Deshacer lo restaura."
+  "inf_fix_sysui_note": "Cambia un ajuste de la barra de estado; Deshacer lo restaura.",
+  "zy_hero_procs": "procesos activos",
+  "zy_hero_apps": "apps elegidas",
+  "zy_hero_feats": "funciones activas",
+  "zy_controls_title": "Interruptores",
+  "zy_controls_on": "%1 de %2 activos"
 }

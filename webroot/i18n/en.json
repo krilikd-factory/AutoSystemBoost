@@ -4403,7 +4403,7 @@
   "console_grp_stock": "stock",
   "console_sum_changed": "changed · %n",
   "console_sum_stock": "stock · %n",
-  "dbg_send_btn": "Send logs to Bugs",
+  "dbg_send_btn": "Send logs",
   "dbg_send_confirm": "Tap again: pack asbdiag and the infinite log, then open Bugs",
   "dbg_send_diag_first": "Making a fresh asbdiag first · please wait",
   "dbg_send_none": "No asbdiag or infinite log to send",
@@ -5146,5 +5146,10 @@
   "inf_fix_state_data": "Background data blocked for this app.",
   "inf_fix_bg_note": "Android keeps the app from running in the background until you undo it; its notifications can arrive late.",
   "inf_fix_data_note": "In the background the app gets no data over mobile networks; Wi-Fi and the app in front are not affected.",
-  "inf_fix_sysui_note": "Changes a status-bar setting; Undo puts it back."
+  "inf_fix_sysui_note": "Changes a status-bar setting; Undo puts it back.",
+  "zy_hero_procs": "live processes",
+  "zy_hero_apps": "selected apps",
+  "zy_hero_feats": "features on",
+  "zy_controls_title": "Switches",
+  "zy_controls_on": "%1 of %2 on"
 }

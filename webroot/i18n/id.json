@@ -4511,7 +4511,7 @@
   "console_grp_stock": "bawaan",
   "console_sum_changed": "diubah · %n",
   "console_sum_stock": "bawaan · %n",
-  "dbg_send_btn": "Kirim log ke Bugs",
+  "dbg_send_btn": "Kirim log",
   "dbg_send_confirm": "Ketuk lagi: kemas asbdiag dan log tanpa batas, lalu buka Bugs",
   "dbg_send_diag_first": "Membuat asbdiag baru dulu · tunggu",
   "dbg_send_none": "Tidak ada asbdiag atau log tanpa batas",
@@ -5254,5 +5254,10 @@
   "inf_fix_state_data": "Data latar belakang diblokir untuk aplikasi ini.",
   "inf_fix_bg_note": "Android mencegah aplikasi berjalan di latar belakang sampai Anda mengurungkannya; notifikasinya bisa terlambat.",
   "inf_fix_data_note": "Di latar belakang aplikasi tidak mendapat data lewat jaringan seluler; Wi-Fi dan aplikasi di depan tidak terpengaruh.",
-  "inf_fix_sysui_note": "Mengubah setelan bilah status; Urungkan mengembalikannya."
+  "inf_fix_sysui_note": "Mengubah setelan bilah status; Urungkan mengembalikannya.",
+  "zy_hero_procs": "proses aktif",
+  "zy_hero_apps": "aplikasi dipilih",
+  "zy_hero_feats": "fitur aktif",
+  "zy_controls_title": "Sakelar",
+  "zy_controls_on": "%1 dari %2 aktif"
 }

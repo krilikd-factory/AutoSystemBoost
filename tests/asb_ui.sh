@@ -12583,6 +12583,7 @@ function deviceVal(d,s,k) { return String((((d||{}).sections||{})[s]||{})[k] || 
 function logReportSec(title) { const c=el('div','lgr-sec'); c.appendChild(el('div','lgr-sec-t')); c.children[0].textContent=title; return c; }
 function logReportNote(t) { const n=el('div','lgr-note'); n.textContent=t; return n; }
 function deviceZygiskLink() { return el('div','dev-zygisk-link'); }
+function zygiskHero(d) { const h=el('div','zy-hero'); h.appendChild(deviceZygiskLink(d)); return h; }
 function zygiskOffCard() { return el('div','zy-off'); }
 function techIcon() { return ''; }
 for (const name of ['zygiskModeCard','zygiskAutoCard','zygiskControlsCard','zygiskLinkCard','zygiskGuardCard','zygiskAotCard','lspLiteCard','smart7Card','evolutionCard'])
