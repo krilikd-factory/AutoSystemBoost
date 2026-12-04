@@ -635,6 +635,14 @@
       },
       "name": "5G hanya saat perlu"
     },
+    "net_calls_2g": {
+      "desc": "Di tempat 3G dimatikan, panggilan yang tidak bisa dibawa VoLTE beralih ke 2G. Beberapa build ColorOS tetap memblokir 2G sehingga panggilan itu tidak tersambung. Sekitar 40 dtk setelah boot opsi ini mengizinkan 2G untuk panggilan di setiap SIM; Mati mengembalikan pengaturan yang disimpan. Pilihan LTE/5G Anda tetap.\n\n🔋 Daya tahan baterai: Mati\n📞 Panggilan tanpa VoLTE: Hidup\n✋ Tidak yakin: Mati",
+      "descOpt": {
+        "0": "Android yang menentukan apakah 2G diizinkan.",
+        "1": "2G diizinkan di setiap SIM, sehingga panggilan bisa beralih ke sana saat VoLTE mati."
+      },
+      "name": "Panggilan tanpa 3G"
+    },
     "net_mtu_probing": {
       "desc": "Untuk rute seluler atau VPN saat path MTU discovery yang diblokir membuat koneksi macet. Aktif menjalankan pemeriksaan kernel hanya setelah dugaan black hole; rute sehat mempertahankan MSS normal. Ini bukan peningkatan kecepatan umum. Bawaan dan penghapusan memulihkan nilai 0, 1, atau 2 sebelumnya dengan tepat.",
       "name": "Pemulihan MTU TCP"
@@ -3836,6 +3844,10 @@
   "t_cfg_err": "✗ Gagal menulis",
   "t_cfg_idle": "ⓘ «{key}» kini tidak berpengaruh tanpa «{other}»",
   "t_cfg_live": " · diterapkan",
+  "t_cfg_c2g_partial": " · tidak semua SIM menerimanya, lihat asbdiag",
+  "inf_calls_title": "Panggilan tanpa 3G",
+  "inf_calls_hint": "Sebuah SIM memblokir 2G. Di tempat 3G dimatikan, panggilan yang tidak bisa dibawa VoLTE tidak tersambung. Perbaikannya: Jaringan → Jaringan seluler → Panggilan tanpa 3G.",
+  "inf_calls_still": "Panggilan tanpa 3G aktif, tetapi sebuah SIM masih memblokir 2G: ponsel tidak mempertahankan perubahan. Kirim asbdiag untuk diperiksa.",
   "t_cfg_needs": "ⓘ «{key}» hanya bekerja bersama «{other}»",
   "t_cfg_needs_ltpo": " · berlaku setelah Paksa LTPO aktif",
   "t_cfg_next": " · mulai ulang aplikasi",
@@ -4481,6 +4493,7 @@
   "con_grp_google": "Layanan Google",
   "con_grp_radio": "Radio seluler",
   "con_grp_lte_5g": "LTE dan 5G",
+  "con_grp_calls": "Panggilan",
   "con_grp_wifi_power": "Pemindaian & daya",
   "con_grp_wifi_link": "Koneksi jaringan",
   "con_grp_net_cpu": "CPU & antrean",

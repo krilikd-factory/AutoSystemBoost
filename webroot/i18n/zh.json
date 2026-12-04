@@ -635,6 +635,14 @@
       },
       "name": "仅在需要时使用 5G"
     },
+    "net_calls_2g": {
+      "desc": "在 3G 已关闭的地区，VoLTE 无法承载的通话会回落到 2G。部分 ColorOS 版本一直禁用 2G，导致这类通话无法接通。开机约 40 秒后，此选项为每张 SIM 卡允许通话使用 2G；关闭则恢复保存的设置。你的 LTE/5G 选择保持不变。\n\n🔋 续航：关\n📞 无 VoLTE 通话：开\n✋ 不确定：关",
+      "descOpt": {
+        "0": "是否允许 2G 由 Android 决定。",
+        "1": "每张 SIM 卡都允许 2G，VoLTE 不可用时通话可回落到 2G。"
+      },
+      "name": "无 3G 时的通话"
+    },
     "net_mtu_probing": {
       "desc": "用于路径 MTU 发现被阻断而导致连接停滞的移动或 VPN 路由。开启后，内核只在怀疑出现黑洞时进行探测，正常路由保持原有 MSS，并非通用提速。选择原厂或卸载模块都会精确恢复此前的 0、1 或 2。",
       "name": "TCP MTU 恢复"
@@ -3836,6 +3844,10 @@
   "t_cfg_err": "✗ 写入失败",
   "t_cfg_idle": "ⓘ 没有「{other}」，「{key}」现在不起作用",
   "t_cfg_live": " · 已应用",
+  "t_cfg_c2g_partial": " · 并非每张 SIM 卡都已生效，请查看 asbdiag",
+  "inf_calls_title": "无 3G 时的通话",
+  "inf_calls_hint": "有 SIM 卡禁用了 2G。在 3G 已关闭的地区，VoLTE 无法承载的通话无法接通。解决方法：网络 → 移动网络 → 无 3G 时的通话。",
+  "inf_calls_still": "“无 3G 时的通话”已开启，但仍有 SIM 卡禁用 2G：手机没有保留该更改。请发送 asbdiag 以便排查。",
   "t_cfg_needs": "ⓘ 「{key}」仅在开启「{other}」时生效",
   "t_cfg_needs_ltpo": " · 开启强制 LTPO 后生效",
   "t_cfg_next": " · 请重启应用",
@@ -4481,6 +4493,7 @@
   "con_grp_google": "Google 服务",
   "con_grp_radio": "射频",
   "con_grp_lte_5g": "LTE 与 5G",
+  "con_grp_calls": "通话",
   "con_grp_wifi_power": "扫描与功耗",
   "con_grp_wifi_link": "连接",
   "con_grp_net_cpu": "CPU 与队列",

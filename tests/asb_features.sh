@@ -14853,6 +14853,113 @@ done
 echo 'PASS push fix (plan 4 L1): GMS/GSF/Play Store exempted only where absent, readback, keep list, Undo and uninstall give back exactly what ASB added, refused write reported, strict trim refused, FCMFix hint on CN ColorOS, WebUI + 13 locales'
 )
 
+t_calls_2g_plan4() (
+# Plan 4 L2 (owner 04.12): with net_calls_2g on, 2G is allowed for the enable-2G reason on each
+# active SIM whose mask lacks it; the original mask is saved once, the write is read back, and
+# restore (option off, uninstall) writes exactly the saved mask. No phone identifiers are read.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_calls_2g.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL calls 2g: $*" >&2; exit 1; }
+mkdir -p "$T/st" "$T/d" "$T/mod/config" "$T/mod/bin"
+: > "$T/mod/bin/asb_btcodec.dex"
+printf 'net_calls_2g=1\n' > "$T/mod/config/governor.conf"
+printf '1 0\n2 1\n' > "$T/st/subs"
+printf '0\n' > "$T/st/m1"; printf '32771\n' > "$T/st/m2"
+cat > "$T/ap" <<'X'
+#!/bin/sh
+[ "$1 $2" = "/system/bin asb.Net2g" ] || { echo "result=bad_request"; exit 2; }
+[ "${CLASSPATH:-}" != "" ] || exit 9
+echo "$3 ${4:-} ${5:-}" >> "$C2_ST/calls"
+case "$3" in
+  subs) while read -r s l; do echo "sub=$s slot=$l"; done < "$C2_ST/subs" ;;
+  get) [ -f "$C2_ST/m$4" ] || { echo "result=error reason=X"; exit 1; }; echo "mask=$(cat "$C2_ST/m$4")" ;;
+  set) [ -e "$C2_ST/refuse" ] || echo "$5" > "$C2_ST/m$4"
+       now="$(cat "$C2_ST/m$4")"
+       if [ "$now" = "$5" ]; then echo "result=ok mask=$now"; else echo "result=readback mask=$now"; exit 3; fi ;;
+esac
+X
+chmod +x "$T/ap"
+run() { C2_ST="$T/st" MODDIR="$T/mod" ASB_C2G_DIR="$T/d" ASB_C2G_APP_PROCESS="$T/ap" sh "$S" "$@"; }
+
+o="$(run status)"
+printf '%s\n' "$o" | grep -qx 'enabled=1' || fail "status enabled: $o"
+printf '%s\n' "$o" | grep -qx 'helper=ok' || fail "status helper: $o"
+printf '%s\n' "$o" | grep -qx 'slot0=blocked asb=no' || fail "slot0 blocked: $o"
+printf '%s\n' "$o" | grep -qx 'slot1=allowed asb=no' || fail "slot1 allowed: $o"
+
+[ "$(run apply)" = "result=ok" ] || fail 'apply result'
+[ "$(cat "$T/st/m1")" = 32843 ] || fail "sub 1 mask after apply: $(cat "$T/st/m1")"
+[ "$(cat "$T/st/m2")" = 32771 ] || fail 'sub 2 already allowed was written'
+[ "$(cat "$T/d/calls_2g.save")" = '1|0' ] || fail "save file: $(cat "$T/d/calls_2g.save")"
+grep -q '^set 2 ' "$T/st/calls" && fail 'set issued for a SIM that already allows 2G'
+run status | grep -qx 'slot0=allowed asb=yes' || fail 'status after apply'
+
+# A second apply after the ROM put the block back saves nothing new: the original stays.
+printf '0\n' > "$T/st/m1"; run apply >/dev/null
+[ "$(cat "$T/d/calls_2g.save")" = '1|0' ] || fail 'original saved twice'
+printf '8\n' > "$T/st/m1"; run apply >/dev/null
+[ "$(cat "$T/d/calls_2g.save")" = '1|0' ] || fail 'later mask replaced the saved original'
+[ "$(cat "$T/st/m1")" = 32843 ] || fail "8|2G mask: $(cat "$T/st/m1")"
+
+# A write the phone does not keep is reported, not claimed.
+printf '0\n' > "$T/st/m1"; : > "$T/st/refuse"
+[ "$(run apply)" = "result=partial" ] || fail 'refused write not partial'
+grep -q 'write not kept' "$T/d/calls_2g.log" || fail 'refused write not logged'
+
+# Restore keeps a line it could not write, then gives back exactly the saved mask.
+printf '32843\n' > "$T/st/m1"
+[ "$(run restore)" = "result=partial" ] || fail 'refused restore not partial'
+[ -s "$T/d/calls_2g.save" ] || fail 'save dropped after a failed restore'
+rm -f "$T/st/refuse"; printf '32843\n' > "$T/st/m1"
+[ "$(run restore)" = "result=ok" ] || fail 'restore result'
+[ "$(cat "$T/st/m1")" = 0 ] || fail "restored mask: $(cat "$T/st/m1")"
+[ ! -e "$T/d/calls_2g.save" ] || fail 'save left after restore'
+[ "$(run restore)" = "result=ok" ] || fail 'restore without save'
+
+# Off: apply does nothing; no SIM; helper missing.
+printf 'net_calls_2g=0\n' > "$T/mod/config/governor.conf"
+: > "$T/st/calls"
+[ "$(run apply)" = "result=off" ] || fail 'apply while off'
+[ ! -s "$T/st/calls" ] || fail 'helper started while off'
+printf 'net_calls_2g=1\n' > "$T/mod/config/governor.conf"
+: > "$T/st/subs"
+[ "$(run apply)" = "result=no_sim" ] || fail 'no SIM'
+run status | grep -qx 'sims=none' || fail 'status without SIM'
+rm -f "$T/mod/bin/asb_btcodec.dex"
+[ "$(run apply)" = "result=unavailable" ] || fail 'missing dex'
+run status | grep -qx 'helper=missing' || fail 'status helper missing'
+run bogus >/dev/null && fail 'bad request exit status'
+
+# No identifiers: neither the script nor the helper asks for numbers, ICCID, IMSI or IMEI.
+grep -Eq 'getLine1Number|getSubscriberId|getIccId|getImei|getDeviceId' "$ROOT/src/btcodec/asb/Net2g.java" && fail 'identifier API in helper'
+
+# Wiring: boot pass, uninstall restore, config, workflows, diag copy, WebUI, locales.
+grep -q 'net_calls_2g=1' "$ROOT/service.sh" && grep -q 'asb_calls_2g.sh" apply' "$ROOT/service.sh" || fail 'boot pass'
+grep -q 'asb_calls_2g.sh" restore' "$ROOT/uninstall.sh" || fail 'uninstall restore'
+grep -qx 'net_calls_2g=0' "$ROOT/config/governor.conf" || fail 'default off'
+grep -qx 'net_calls_2g=0' "$ROOT/config/governor.conf.shipped" || fail 'shipped default'
+for w in build-test build-release; do
+  [ "$(grep -c '"runtime/asb_calls_2g.sh"' "$ROOT/.github/workflows/$w.yml")" = 2 ] || fail "$w lists"
+done
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copy'
+grep -q 'asb_calls_2g.sh" status' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag line'
+grep -q "key:'net_calls_2g', type:'bool', def:'0'" "$ROOT/webroot/index.html" || fail 'WebUI item'
+grep -q 'function cfgRenderCallsHint' "$ROOT/webroot/index.html" || fail 'Infirmary hint'
+for l in "$ROOT"/webroot/i18n/*.json; do
+  python3 - "$l" <<'P' || fail "locale ${l##*/}"
+import json, sys
+d = json.load(open(sys.argv[1], encoding='utf-8'))
+c = d['cfg']['net_calls_2g']
+assert c['name'] and c['desc'] and c['descOpt']['0'] and c['descOpt']['1']
+for k in ('con_grp_calls', 't_cfg_c2g_partial', 'inf_calls_title', 'inf_calls_hint', 'inf_calls_still'):
+    assert d.get(k), k
+P
+done
+echo 'PASS calls without 3G (plan 4 L2): 2G allowed only where blocked, original saved once, readback, refused write reported, exact restore, off/no SIM/no helper, no identifiers, boot/uninstall/diag/WebUI + 13 locales'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
