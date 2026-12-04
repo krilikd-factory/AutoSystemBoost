@@ -5117,5 +5117,6 @@
   "lr_kd_short": "قصيرة جدًا",
   "lr_kd_rej": "غير محتسبة",
   "lr_kd_last": "آخر نافذة",
-  "lr_kd_nights": "الليالي"
+  "lr_kd_nights": "الليالي",
+  "hdr_vitals_aria": "المعالج %1 - افتح المراقبة"
 }
