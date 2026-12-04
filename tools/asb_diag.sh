@@ -1294,7 +1294,32 @@ if [ -r "$_state" ]; then
       if [ -n "$_sp_top" ]; then
         _cpes="$(_snapf "${_cpe:-0}")"
         if [ -n "$_rqx" ] && [ "$_rqx" -gt "${_cpes:-0}" ] 2>/dev/null && [ "${_cpes:-0}" -gt 0 ] 2>/dev/null; then
-          NOTE "prime ceiling: $_rqx kHz written - ${_cpr} asked ${_cpes}, lifted to the race-to-idle floor (40% of hardware max); profile $(_snapf "${_cpb:-0}")"
+          # OP15 test58: 3648000 of a 4608000 prime is the unlock lift's 80 %, yet the line
+          # always named the 40 % floor. Name the stage the written value matches: the floor
+          # (at or under 40 % of the hardware maximum), a lift or escape in force now, or the
+          # unlock-lift level the writer lowers again within ~10 s of the lift's end.
+          _cphw="$(cat "/sys/devices/system/cpu/cpufreq/policy${_sp_top}/cpuinfo_max_freq" 2>/dev/null)"
+          _cplp="$(cfg unlock_lift_pct 2>/dev/null)"
+          case "$_cplp" in ''|*[!0-9]*) _cplp=80 ;; esac
+          # The Smart lab's wake-lift test can run the lift lower than the setting (lift_pct).
+          _cplb="$(sed -n 's/^now|.*|lift_pct=\([0-9][0-9]*\)|.*/\1/p' /dev/.asb/smart_lab.txt 2>/dev/null | head -n 1)"
+          case "$_cplb" in ''|*[!0-9]*) ;; *) [ "$_cplb" -gt 0 ] && [ "$_cplb" -lt "$_cplp" ] && _cplp="$_cplb" ;; esac
+          _cpwhy=""
+          if [ "${_cphw:-0}" -gt 0 ] 2>/dev/null; then
+            _cpfl="$(_snapf $(( _cphw * 40 / 100 )))"
+            if [ "$_rqx" -le "$_cpfl" ] 2>/dev/null; then
+              _cpwhy="lifted to the race-to-idle floor (40% of hardware max)"
+            elif [ "$(_rget unlock_lift /dev/.asb/state 2>/dev/null)" = 1 ]; then
+              _cpwhy="lifted by the unlock lift in force now ($(( _rqx * 100 / _cphw ))% of hardware max)"
+            elif [ "$(_rget prime_escape /dev/.asb/state 2>/dev/null)" = 1 ]; then
+              _cpwhy="lifted by the HEAVY prime escape burst in force now ($(( _rqx * 100 / _cphw ))% of hardware max)"
+            elif [ "$_rqx" -ge "$(_snapf $(( _cphw * (_cplp - 5) / 100 )))" ] 2>/dev/null; then
+              _cpwhy="at the unlock-lift level ($(( _rqx * 100 / _cphw ))% of hardware max; lift level ${_cplp}%) - a wake, touch or app open lifted it seconds ago, and the writer lowers it within ~10 s of the lift's end"
+            else
+              _cpwhy="lifted above the request by another stage ($(( _rqx * 100 / _cphw ))% of hardware max) - not the race-to-idle floor"
+            fi
+          fi
+          NOTE "prime ceiling: $_rqx kHz written - ${_cpr} asked ${_cpes}, ${_cpwhy:-lifted above the request (race-to-idle floor, unlock lift or prime escape; hardware maximum not readable)}; profile $(_snapf "${_cpb:-0}")"
         else
           NOTE "prime ceiling: ${_cpes} kHz (profile $(_snapf "${_cpb:-0}")) - set by ${_cpr}"
         fi
@@ -1819,7 +1844,13 @@ if [ -n "$MIX" ]; then
   # aggressive (toggle)
   _aud_aggr="$(cfg audio_dac_hifi)"
   [ -n "$_aud_aggr" ] || _aud_aggr="$(cfg AUDIO_AGGRESSIVE)"
-  NOTE "audio_dac_hifi toggle = ${_aud_aggr:-0}"
+  case "${_aud_aggr:-0}" in 1|on|aggressive) _aud_aggr=1; _aud_cls=CLS_H_HIFI ;; 2) _aud_cls=CLS_AB_HIFI ;; *) _aud_aggr=0; _aud_cls='' ;; esac
+  NOTE "audio_dac_hifi = ${_aud_aggr} ($( case "$_aud_aggr" in 1) echo 'class H amplifier' ;; 2) echo 'class AB amplifier' ;; *) echo off ;; esac))"
+  # What the effective mixer file asks the codec for, whichever the setting: one value per
+  # distinct RX HPH Mode with its count. A class the codec does not know stays in the file but
+  # is not taken by the driver; the live value is then the driver's own.
+  _hphm_all="$(grep -o 'RX HPH Mode" value="[A-Z_]*"' "$MIX" 2>/dev/null | sed 's/.*value="//; s/"$//' | sort | uniq -c | awk '{ printf "%s%s x%s", (n++ ? ", " : ""), $2, $1 }')"
+  NOTE "RX HPH Mode in the mixer file: ${_hphm_all:-none}"
   # These land through the /vendor overlay, so without it there is nothing to check.
   #
   # The tweak being on does not mean the writes happened: mixer_paths and the media
@@ -1828,14 +1859,14 @@ if [ -n "$MIX" ]; then
   # a broken module rather than a disabled feature.
   _vov="$(grep -E '^[[:space:]]*VENDOR_OVERLAY=' "$MODDIR/features.conf" 2>/dev/null \
           | head -1 | sed 's/.*=//' | tr -d ' \r' | cut -d'#' -f1)"
-  if [ "${_aud_aggr:-0}" = "1" ] && [ "${_vov:-0}" != "1" ]; then
+  if [ "${_aud_aggr:-0}" != "0" ] && [ "${_vov:-0}" != "1" ]; then
     NOTE "mixer/profile tweaks need the /vendor overlay (VENDOR_OVERLAY=0) - not checked"
   fi
-  if [ "${_aud_aggr:-0}" = "1" ] && [ "${_vov:-0}" = "1" ]; then
+  if [ "${_aud_aggr:-0}" != "0" ] && [ "${_vov:-0}" = "1" ]; then
     _comp=$(grep -c 'HPH[LR] Compander" value="1"' "$MIX" 2>/dev/null)
-    _hifi=$(grep -c 'RX HPH Mode" value="CLS_H_HIFI"' "$MIX" 2>/dev/null)
+    _hifi=$(grep -c "RX HPH Mode\" value=\"$_aud_cls\"" "$MIX" 2>/dev/null)
     V "Aggressive: HPH companders OFF (engaged=0)" "0" "$_comp" eq
-    V "Aggressive: RX HPH Mode = CLS_H_HIFI" "1" "$_hifi" ge
+    V "Aggressive: RX HPH Mode = $_aud_cls" "1" "$_hifi" ge
   fi
 else
   NA=$((NA+1)); P "  [N/A ] no mixer_paths*.xml found on /vendor or /odm"
@@ -3316,8 +3347,23 @@ _sb_d="$(grep -m1 '^smart_bucket_drain_x10=' /dev/.asb/state 2>/dev/null | cut -
   _sup="$(grep -m1 '^governor_uptime_s=' /dev/.asb/state 2>/dev/null | tr -dc '0-9')"
   case "$_sup" in ''|*[!0-9]*) _sup="" ;; esac
   if [ "$_sl" = "0" ] || [ -z "$_sl" ]; then
+    # OP15 test58: "expected one by now" 30 min after a reboot with the screen on nearly all
+    # the time. The governor banks a session only with 10+ s of HEAVY, a sustained entry or
+    # 60+ s of deep idle (session_history_append_ex); light screen-on use meets none of them,
+    # so nothing is banked and nothing is wrong. Only a session that met the gate and still
+    # banked nothing after ~25 min is worth a look.
+    _sbh="$(grep -m1 '^ses_t_heavy=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+    _sbs="$(grep -m1 '^ses_sustained=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+    _sbd="$(grep -m1 '^bat_deep_idle=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+    _sbgate=unknown
+    case "$_sbh:$_sbs:$_sbd" in
+      *[!0-9:]*|:*|*::*|*:) ;;
+      *) if [ "$_sbh" -ge 10 ] || [ "$_sbs" -gt 0 ] || [ "$_sbd" -ge 60 ]; then _sbgate=met; else _sbgate=not_met; fi ;;
+    esac
     if [ -n "$_sup" ] && [ "$_sup" -lt 1500 ] 2>/dev/null; then
       NOTE "last banked session: none yet (governor up ${_sup}s; first bank needs ~20 min)"
+    elif [ "$_sbgate" = not_met ]; then
+      NOTE "last banked session: none yet (governor up ${_sup:-?}s; this session has ${_sbh} s HEAVY, ${_sbs} sustained entries, ${_sbd} s deep idle - a session is banked only with 10+ s HEAVY, a sustained entry or 60+ s deep idle, so light screen-on use banks nothing; not a fault)"
     else
       NOTE "last banked session: none (governor up ${_sup:-?}s - expected one by now)"
     fi
@@ -3573,6 +3619,74 @@ if [ -r "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
     P "  Evolution executor   : unavailable"
   fi
 fi
+# Evolution plan numbers (E2/E11/E15): what each knob needs on this phone, where the screen-off
+# blocks went and why they did not begin, the autopilot and the measurement generation. Read
+# from the Evolution check's export (it retells the lab's kx/offw/offg/kmode lines), else from
+# the lab summary itself. Information only; an older lab without these lines says so once.
+_evp_src="${_evo:-}"
+printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]' \
+  || _evp_src="$(printf '%s\n' "$_evp_src" | grep -E '^(generation|autopilot|confirm_each)='; grep -E '^(kx|offw|offg|kmode)[|]' "${_slf:-/dev/.asb/smart_lab.txt}" 2>/dev/null)"
+if printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]'; then
+  printf '%s\n' "$_evp_src" | awk -F'|' '
+    function n(x) { return x ~ /^-?[0-9]+$/ }
+    function pct(x) { return sprintf("%.1f", x / 10) }
+    $1 ~ /^generation=/ { g = substr($0, 12) }
+    $1 ~ /^autopilot=/ { ap = substr($0, 11) }
+    $1 ~ /^confirm_each=/ { ce = substr($0, 14) }
+    $1 == "kx" && NF == 12 && $2 ~ /^[a-z0-9_]+$/ {
+      st = $3; nk++
+      l = sprintf("    %-11s %-12s", $2, st)
+      if ($11 == 1) l = l sprintf(" not measurable on this phone (noise ±%s %% from %d self-pair(s); 3 %% would take more than 150 pairs)", pct($6), $5)
+      else if (n($4) && $4 > 0) l = l sprintf(" needs ~%d pair(s) for 3 %% (noise ±%s %% from %d self-pair(s))", $4, pct($6), $5)
+      else l = l sprintf(" pairs needed: not known yet (%d champion-vs-itself pair(s) so far)", n($5) ? $5 : 0)
+      if (st ~ /^(trial|holdout|canary|recheck)$/ && n($8) && $8 >= 0) l = l sprintf(" · median %+.1f %%, %d %% of pairs in favour", $7 / 10, $8)
+      if (n($9) && $9 > 0) l = l sprintf(" · stops at %d pairs", $9)
+      if (st == "await_engine" && n($12) && $12 >= 0) l = l sprintf(" · waiting for the Evolution check %d s", $12)
+      if (st == "await_user" && n($12) && $12 >= 0) l = l sprintf(" · waiting for your confirmation %d s", $12)
+      K[nk] = l; next }
+    $1 == "offw" || $1 == "offg" || $1 == "kmode" { for (i = 2; i <= NF; i++) { split($i, kv, "="); if (kv[2] ~ /^-?[0-9]+$/) V[$1, kv[1]] = kv[2] + 0; S[$1] = 1 } }
+    END {
+      gm = g; ge = ""; if (index(g, ":")) { gm = substr(g, 1, index(g, ":") - 1); ge = substr(g, index(g, ":") + 1) }
+      print "  Evolution plan       : " (g != "" ? "measurement version " gm (ge != "" ? " (environment " ge ")" : "") : "measurement version not reported") " · autopilot " ((("kmode", "autopilot") in V ? V["kmode", "autopilot"] : ap) == 1 ? "on" : "off") ", confirm each " ((("kmode", "confirm_each") in V ? V["kmode", "confirm_each"] : ce) == 1 ? "on" : "off")
+      for (i = 1; i <= nk; i++) print K[i]
+      if (S["offw"]) {
+        b = V["offw", "begun"]; k = V["offw", "kept"]
+        split("short climate no_charge_counter busy traffic out_of_range", W, " "); los = ""
+        for (i = 1; i <= 6; i++) if (V["offw", W[i]] > 0) los = los (los ? ", " : "") W[i] " " V["offw", W[i]]
+        printf "    screen-off blocks: %d begun, %d kept%s", b, k, (los != "" ? "; lost: " los : "")
+        if (V["offw", "bg_n"] > 0 || V["offw", "bg_adjusted"] > 0) printf " · background drift from %d window(s), %d block(s) adjusted", V["offw", "bg_n"], V["offw", "bg_adjusted"]
+        printf "\n"
+      }
+      if (S["offg"]) {
+        t = V["offg", "ticks"]
+        split("charging bus_off records_busy thermal low_battery settling no_voter", G, " "); why = ""
+        for (i = 1; i <= 7; i++) if (V["offg", G[i]] > 0) why = why (why ? ", " : "") G[i] " " (t > 0 ? sprintf("%d %%", V["offg", G[i]] * 100 / t) : V["offg", G[i]] "x")
+        if (t > 0) printf "    screen-off ticks a block could start on: %d %% of %d%s\n", V["offg", "ok"] * 100 / t, t, (why != "" ? " · not started because: " why : "")
+        else printf "    screen-off ticks a block could start on: none counted yet\n"
+      }
+      if (S["offw"] && V["offw", "kept"] == 0) {
+        if (V["offw", "begun"] == 0) r = (why != "" ? "no screen-off block began (" why ")" : "no screen-off block began yet")
+        else r = (los != "" ? "every block that began was lost (" los ")" : "no block was kept yet")
+        print "    why 0 pairs off screen: " r
+      }
+      if (S["kmode"]) printf "    holdouts %d, canary rolled back %d, recheck rolled back %d\n", V["kmode", "holdouts"], V["kmode", "canary_back"], V["kmode", "recheck_back"]
+    }' | while IFS= read -r _evl; do P "$_evl"; done
+else
+  P "  Evolution plan       : no data (this lab build writes no kx/offw/offg/kmode lines)"
+fi
+# Power Stats HAL (energy counter groundwork, read only): declared in a VINTF manifest, and
+# on-device power monitor rails (iio energy_value). Nothing is enabled or read beyond presence.
+_psr="${ASB_DIAG_PSROOT:-}"
+_psm="$(grep -l -s 'android.hardware.power.stats' "$_psr"/vendor/etc/vintf/manifest.xml "$_psr"/vendor/etc/vintf/manifest/*.xml \
+  "$_psr"/odm/etc/vintf/manifest.xml "$_psr"/odm/etc/vintf/manifest/*.xml "$_psr"/system/etc/vintf/manifest.xml "$_psr"/system/etc/vintf/manifest/*.xml 2>/dev/null | head -n 1)"
+_psi=0
+for _psf in "$_psr"/sys/bus/iio/devices/*/energy_value; do [ -r "$_psf" ] && _psi=$((_psi + 1)); done
+if [ -n "$_psm" ] || [ "$_psi" -gt 0 ]; then
+  P "  Power Stats HAL      : present ($([ -n "$_psm" ] && echo "declared in ${_psm#"$_psr"}" || echo 'not declared in a VINTF manifest')$([ "$_psi" -gt 0 ] && echo ", ${_psi} iio energy rail device(s)")) - not used by ASB yet (read-only check)"
+else
+  P "  Power Stats HAL      : not found (no VINTF declaration, no iio energy rails) - read-only check"
+fi
+# end evolution plan
 P "  optional forks       : $(_rget fork_budget_hour /dev/.asb/state 2>/dev/null) this hour (budget 240), $(_rget fork_budget_skips /dev/.asb/state 2>/dev/null) skipped (budget or camera), $(_rget fork_budget_total /dev/.asb/state 2>/dev/null) since start · top-app answers with only a keyboard: $(_rget probe_topapp_keyboard_only /dev/.asb/state 2>/dev/null)"
 _scg="$(_rget smart_cold_guard /dev/.asb/state 2>/dev/null)"
 [ "$_scg" = 1 ] && NOTE "cold battery under 40 %: Smart holds the CPU peaks down until it warms up or charges (smart_cold_guard=$(cfg smart_cold_guard))"
@@ -3899,7 +4013,8 @@ if [ -r "$_ss/success" ]; then
   case "$_ss_boot/$_ss_mono" in
     *[!0-9/]*|/*|*/) ;;
     *) [ "$_ss_boot" -gt 600 ] 2>/dev/null && [ "$_ss_mono" -le "$_ss_boot" ] 2>/dev/null &&
-         _ss_line="$_ss_line; suspended $(( (_ss_boot - _ss_mono) * 100 / _ss_boot ))% of $(( _ss_boot / 3600 )) h uptime (screen-on time included)" ;;
+         { if [ "$_ss_boot" -lt 7200 ]; then _ss_up="$(( _ss_boot / 60 )) min"; else _ss_up="$(( _ss_boot / 3600 )) h"; fi
+           _ss_line="$_ss_line; suspended $(( (_ss_boot - _ss_mono) * 100 / _ss_boot ))% of ${_ss_up} uptime (screen-on time included)"; } ;;
   esac
   NOTE "$_ss_line"
   _ss_hw="$(cat "$_ss/total_hw_sleep" 2>/dev/null)"
@@ -3985,7 +4100,19 @@ elif [ $(( _sf_ok + _sf_fail )) -eq 0 ] && [ "$_sf_fsd_n" -gt 0 ]; then
   # since the last unplug and may include an earlier boot. "0 failed of 0" read as a verdict.
   NOTE "sleep attempts: none yet since this boot; Android's FailedSuspendDelay ${_sf_fsd_s} s / ${_sf_fsd_n}x covers the time since the last unplug (may include an earlier boot)"
 elif [ "$_sf_fail" -gt 0 ] || [ "$_sf_fsd_n" -gt 0 ]; then
-  NOTE "sleep attempts: mostly succeed (${_sf_fail} failed of $(( _sf_ok + _sf_fail )) since boot${_sf_fsd_n:+; FailedSuspendDelay ${_sf_fsd_s} s / ${_sf_fsd_n}x since the last unplug})"
+  # OP15 test58 (04.12): "mostly succeed (6 failed of 8)" 30 min after a reboot with the screen
+  # on - the words contradicted the numbers. "Mostly succeed" only when fewer than 1 in 10
+  # failed; a handful of attempts is too few for any verdict; otherwise the share is said as is.
+  _sf_tot=$(( _sf_ok + _sf_fail ))
+  _sf_fsdt="${_sf_fsd_n:+; FailedSuspendDelay ${_sf_fsd_s} s / ${_sf_fsd_n}x since the last unplug}"
+  [ "$_sf_fsd_n" -gt 0 ] || _sf_fsdt=""
+  if [ "$_sf_tot" -lt 20 ]; then
+    NOTE "sleep attempts: ${_sf_fail} failed of ${_sf_tot} since boot - too few attempts for a verdict yet (the phone has mostly been awake)${_sf_fsdt}"
+  elif [ $(( _sf_fail * 10 )) -lt "$_sf_tot" ]; then
+    NOTE "sleep attempts: mostly succeed (${_sf_fail} failed of ${_sf_tot} since boot${_sf_fsdt})"
+  else
+    NOTE "sleep attempts: often fail (${_sf_fail} failed of ${_sf_tot} since boot, $(( _sf_fail * 100 / _sf_tot ))%${_sf_fsdt}) - below the 50-failure bar for SLEEP IS FAILING; recheck after a night"
+  fi
 fi
 # end F2
 # The measured screen-off drain the governor learns (windows of 60+ min on battery). This
@@ -4425,8 +4552,16 @@ for _cbf in /data/adb/modules/AutoSystemBoost/odm/etc/camera/config/video_beauty
     *) NOTE "module copy: conf_tuning BlendWeight=$(grep -m1 -o '"BlendWeight"[^]]*]' "$_cbf" 2>/dev/null | sed 's/.*\[//;s/\]//')" ;;
   esac
 done
-_cbmm="$(ls /data/adb/metamodule/module.prop 2>/dev/null && grep -m1 '^id=' /data/adb/metamodule/module.prop 2>/dev/null)"
-NOTE "metamodule: ${_cbmm:-none}"
+# OP15 test58: "ls && grep" gave two lines, the path in the note and "id=nomount" bare under
+# it. One line: the metamodule's id (and version when its module.prop has one).
+_cbmp="${ASB_DIAG_METAMODULE:-/data/adb/metamodule}/module.prop"
+if [ -f "$_cbmp" ]; then
+  _cbmi="$(grep -m1 '^id=' "$_cbmp" 2>/dev/null | cut -d= -f2- | tr -cd 'A-Za-z0-9._-')"
+  _cbmv="$(grep -m1 '^version=' "$_cbmp" 2>/dev/null | cut -d= -f2- | tr -cd 'A-Za-z0-9._ ()-' | cut -c1-40)"
+  NOTE "metamodule: ${_cbmi:-id not set}${_cbmv:+ $_cbmv} ($_cbmp)"
+else
+  NOTE "metamodule: none"
+fi
 
 # --- 6a. Multicamera HAL props (the crash is in ChiMcxRoiTranslator) ---
 P "  multicamera / HAL props:"
@@ -5017,10 +5152,32 @@ NOTE "doze_trim_whitelist = $(cfg doze_trim_whitelist) · trimmed by ASB: $(_dzn
 [ -s /data/adb/asb/doze_whitelist_added ] && NOTE "  made exempt by ASB: $(grep . /data/adb/asb/doze_whitelist_added | tr '\n' ' ')"
 
 # =====================================================================
-if [ -s /data/adb/asb/notif_fix ] && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
-  NOTE "Notification fix readback: row|package|ok|doze|run_any_bg|run_bg|wake_lock|post_notification|standby|data|screen_off_starts"
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_notif_fix.sh" status
+# Notification fix readback. OP15 test58: the helper's raw lines (version=, findings=,
+# selected=, row|...) went out unindented under an 11-name header for 12-field rows (the last
+# column, athena_nofrozen, had no name). Same data, one indented line per app.
+_nfx_ledger="${ASB_DIAG_NOTIF_LEDGER:-/data/adb/asb/notif_fix}"
+if [ -s "$_nfx_ledger" ] && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
+  _nfx_out="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_notif_fix.sh" status 2>/dev/null | awk -F'|' '
+    BEGIN { n = split("package|ok|doze|run_any_bg|run_bg|wake_lock|post_notification|standby|data|screen_off_starts|athena_nofrozen", H, "|") }
+    /^version=/ { v = substr($0, 9); next }
+    /^findings=/ { f = substr($0, 10); next }
+    /^selected=/ { s = substr($0, 10); next }
+    /^tools=missing$/ { t = 1; next }
+    /^row\|/ { r = "    "; for (i = 1; i <= n; i++) { x = (i + 1 <= NF && $(i + 1) != "") ? $(i + 1) : "-"; r = r (i > 1 ? " | " : "") x }; rows[++k] = r; next }
+    NF { other[++m] = "    " $0 }
+    END {
+      print "Notification fix readback (format " (v != "" ? v : "?") "):"
+      if (t) print "  the readback tools (appops/cmd, dumpsys, pm) are missing - nothing was read"
+      if (f != "") print "  findings: " f
+      if (s != "") print "  apps selected: " s
+      if (k) { h = "    "; for (i = 1; i <= n; i++) h = h (i > 1 ? " | " : "") H[i]; print "  per app (ok=1: every check passed; - = not read):"; print h; for (i = 1; i <= k; i++) print rows[i] }
+      for (i = 1; i <= m; i++) print other[i]
+    }')"
+  while IFS= read -r _nfx_l; do [ -n "$_nfx_l" ] && NOTE "$_nfx_l"; done <<_NFX_EOF
+$_nfx_out
+_NFX_EOF
 fi
+# end notif readback
 
 SEC "8b. INTERFACE / SYSTEM TWEAKS"
 if [ "$(cfg disable_blur)" = "1" ]; then
@@ -5710,9 +5867,17 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
     P "     health     : $_zd_health"
     case "$_zd_state:$(_asb_zdiag_field events_dropped_invalid):$(_asb_zdiag_field policy_seen_generation)" in
       connected:0:*|confirmed:0:*|quiet:0:*)
+        # OP15 test58: "acknowledged" is the generation of the last app start the companion let
+        # in. A policy written after the companion's last report (or loaded, with no start
+        # since) is not a fault; only a companion that reported after the write and still holds
+        # an older policy keeps "pending".
         if [ "$(_asb_zdiag_field policy_seen_generation)" = "$(_asb_zdiag_field policy_generation)" ]; then
           P "     companion  : PASS - accepted senders, no refused frame, policy acknowledged (judged apart from the provider verdict)"
-        else P "     companion  : events accepted; policy acknowledgement pending"; fi ;;
+        elif [ "$(_asb_zdiag_field policy_loaded_generation)" = "$(_asb_zdiag_field policy_generation)" ]; then
+          P "     companion  : PASS - accepted senders, no refused frame, current policy loaded; no app started under it yet (judged apart from the provider verdict)"
+        elif [ "$(_asb_zdiag_field policy_written_after_report)" = 1 ]; then
+          P "     companion  : events accepted; the policy was rewritten after the companion's last report - it is read at the next app start (not a fault)"
+        else P "     companion  : events accepted; policy acknowledgement pending (the companion reported after the policy was written and still holds an older one)"; fi ;;
       *) P "     companion  : see link and refused above" ;;
     esac
     P "     refused    : invalid=$(_asb_zdiag_field events_dropped_invalid) reasons=$(_asb_zdiag_field invalid_reasons) consistent=$(_asb_zdiag_field invalid_reasons_consistent) auth_by_credentials=$(_asb_zdiag_field auth_by_credentials) auth_by_peercred=$(_asb_zdiag_field auth_by_peercred)"
@@ -5727,7 +5892,7 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
     fi
     P "     injection  : loaded=$(_asb_zdiag_field loaded_processes) freshness=$(_asb_zdiag_field state_freshness) age_ms=$(_asb_zdiag_field state_age_ms) events=$(_asb_zdiag_field events_total) spawn=$(_asb_zdiag_field spawn_events)"
     P "     tracking   : allowlisted_starts=$(_asb_zdiag_field observe_requested) legacy_socket_kept=$(_asb_zdiag_field observe_retained) process_fd=$(_asb_zdiag_field observe_pidfd) untracked=$(_asb_zdiag_field observe_untracked) watching_now=$(_asb_zdiag_field observe_watching) exits_by_fd=$(_asb_zdiag_field exits_pidfd) exits_by_socket=$(_asb_zdiag_field exits_peer) excluded=$(_asb_zdiag_field excluded_spawns)"
-    P "     policy     : written_gen=$(_asb_zdiag_field policy_generation) acknowledged_gen=$(_asb_zdiag_field policy_seen_generation) allowlisted_apps=$(_asb_zdiag_field enabled_packages)"
+    P "     policy     : written_gen=$(_asb_zdiag_field policy_generation) acknowledged_gen=$(_asb_zdiag_field policy_seen_generation) loaded_gen=$(_asb_zdiag_field policy_loaded_generation) allowlisted_apps=$(_asb_zdiag_field enabled_packages)"
     P "     features   : observer=$(_asb_zdiag_field enabled) lifecycle_hints=$(_asb_zdiag_field lifecycle_hints) cold_start=$(_asb_zdiag_field launch_hints) ledger=$(_asb_zdiag_field spawn_ledger) safe_mode=$(_asb_zdiag_field safe_mode)"
     P "     activity   : hints=$(_asb_zdiag_field policy_hints)/accepted=$(_asb_zdiag_field hints_accepted)/vetoed=$(_asb_zdiag_field hints_vetoed)/not_sent_screen_off=$(_asb_zdiag_field hints_screen_off) launches=$(_asb_zdiag_field launch_events)/accepted=$(_asb_zdiag_field launch_accepted) ledger=$(_asb_zdiag_field ledger_events)"
     P "     overhead   : companion_ipc_cpu_ms=$(_asb_zdiag_field ipc_cpu_ms) ipc_wakeups=$(_asb_zdiag_field ipc_wakeups) observed_app_rss_kb=$(_asb_zdiag_field memory_kb)"
@@ -5820,14 +5985,34 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
       if [ -f "$MODDIR/runtime/asb_lsposed_lite.sh" ]; then
         _ll_out="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lsposed_lite.sh" status 2>/dev/null)"
         _ll_kv() { printf '%s\n' "$_ll_out" | sed -n "s/^$1=//p" | head -1; }
-        P "     lighter    : auto=$(_ll_kv auto) pending_reboot=$(_ll_kv pending_reboot) evidence_age_s=$(_ll_kv evidence_age) usage=$(_ll_kv usage) ledger=$(_ll_kv ledger) changes_active=$(printf '%s\n' "$_ll_out" | awk -F'|' '$1 == "j" && $10 == "active"' | wc -l | tr -d ' ')"
+        # OP15 test58: changes #1, #2 and #5 read "(active)" right under "came back" for the
+        # same scopes - the journal entry stays active (undo still knows it), but the removal
+        # is no longer in effect. A returned scope is said as such and not counted as active.
+        _ll_cnt="$(printf '%s\n' "$_ll_out" | awk -F'|' '
+            $1 == "jback" && $2 ~ /^[0-9]+$/ { b[$2] = 1; next }
+            $1 == "back" && $4 ~ /^[0-9]+$/ { b[$4] = 1; next }
+            $1 == "j" && $10 == "active" { a[$2] = 1 }
+            END { n = 0; r = 0; for (i in a) { if (i in b) r++; else n++ } printf "%d %d", n, r }')"
+        P "     lighter    : auto=$(_ll_kv auto) pending_reboot=$(_ll_kv pending_reboot) evidence_age_s=$(_ll_kv evidence_age) usage=$(_ll_kv usage) ledger=$(_ll_kv ledger) changes_active=${_ll_cnt% *} changes_came_back=${_ll_cnt#* }"
         printf '%s\n' "$_ll_out" | awk -F'|' '
-            $1 == "mod" { printf "       module %s: %s, %s scope(s), reach %s, verdict %s (%s), background starts/day %s, unused scopes %s, hook crashes %s\n", $2, ($3 == 1 ? "on" : "off"), $4, $5, $6, $7, ($8 < 0 ? "unknown" : $8), $9, $10 }
-            $1 == "cand" { printf "       lighten %s in %s: %s (background starts/day %s, days unused %s, crashes %s, automatic %s)\n", $2, $3, $5, ($6 < 0 ? "unknown" : $6), ($7 == 9999 ? "never" : $7), $8, ($9 == 1 ? "yes" : "no") }
-            $1 == "back" { printf "       came back: %s in %s after change #%s removed it - not removed automatically again\n", $2, $3, $4 }
-            $1 == "j" { printf "       change #%s %s by %s: %s %s %s (%s)\n", $2, $3, $4, $5, $6, $7, $10 }
-            $1 == "ab" && $2 ~ /^(module|phase|result|a_off|b_off|a_on|b_on|a_cpu|b_cpu|reason|profile_changed)$/ { ab = ab (ab ? " " : "") $2 "=" $3 }
-            END { if (ab) printf "       A/B: %s\n", ab }' | head -n 40 | while IFS= read -r _ll_l; do P "$_ll_l"; done
+            $1 == "jback" && $2 ~ /^[0-9]+$/ { b[$2] = 1 }
+            $1 == "back" && $4 ~ /^[0-9]+$/ { b[$4] = 1 }
+            { L[++nl] = $0 }
+            END {
+              for (k = 1; k <= nl; k++) {
+                split(L[k], f, "|")
+                if (f[1] == "mod") printf "       module %s: %s, %s scope(s), reach %s, verdict %s (%s), background starts/day %s, unused scopes %s, hook crashes %s\n", f[2], (f[3] == 1 ? "on" : "off"), f[4], f[5], f[6], f[7], (f[8] < 0 ? "unknown" : f[8]), f[9], f[10]
+                else if (f[1] == "cand") printf "       lighten %s in %s: %s (background starts/day %s, days unused %s, crashes %s, automatic %s)\n", f[2], f[3], f[5], (f[6] < 0 ? "unknown" : f[6]), (f[7] == 9999 ? "never" : f[7]), f[8], (f[9] == 1 ? "yes" : "no")
+                else if (f[1] == "back") printf "       came back: %s in %s after change #%s removed it - not removed automatically again\n", f[2], f[3], f[4]
+                else if (f[1] == "j") {
+                  st = f[10]
+                  if (st == "active" && (f[2] in b)) st = "scope came back - not in effect now; the journal keeps it for undo"
+                  printf "       change #%s %s by %s: %s %s %s (%s)\n", f[2], f[3], f[4], f[5], f[6], f[7], st
+                }
+                else if (f[1] == "ab" && f[2] ~ /^(module|phase|result|a_off|b_off|a_on|b_on|a_cpu|b_cpu|reason|profile_changed)$/) ab = ab (ab ? " " : "") f[2] "=" f[3]
+              }
+              if (ab) printf "       A/B: %s\n", ab
+            }' | head -n 40 | while IFS= read -r _ll_l; do P "$_ll_l"; done
       fi
     else
       P "  LSPOSED HOOKS: not installed"
