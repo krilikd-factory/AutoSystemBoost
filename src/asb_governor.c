@@ -234,6 +234,7 @@ static int    g_awake_pct = -1;          /* -1 = not measured yet */
 static int    g_awake_last_pct = -1;
 static long   g_awake_last_min = 0;
 static long   g_awake_last_end = 0;
+static int    g_awake_last_screen_off = 0;   /* the previous tick had the screen off */
 
 static long asb_clock_ms(clockid_t which) {
     struct timespec ts;
@@ -506,17 +507,51 @@ static void asb_awake_last_save(void) {
     rename(ASB_AWAKE_LAST_FILE ".tmp", ASB_AWAKE_LAST_FILE);
 }
 
+/* A stretch replaces the kept one when it is longer, or when the kept one ended more than
+ * ASB_AWAKE_KEEP_S ago and belongs to an earlier night. The last stretch of 10+ min used to win:
+ * a 10-minute dark spell after the morning glance overwrote the seven-hour night, and one
+ * night read "awake 86 % of 10 min" against a drain of 0.00 %/h over 180 min (15R, test33). */
+#define ASB_AWAKE_KEEP_S (16L * 3600L)
+static void asb_awake_stretch_end(long now_wall) {
+    if (g_awake_win_boot_ms < 10L * 60L * 1000L) return;
+    int pct = (int)((g_awake_win_mono_ms * 100L) / g_awake_win_boot_ms);
+    if (pct > 100) pct = 100;
+    long min = g_awake_win_boot_ms / 60000L;
+    if (g_awake_last_pct >= 0 && min < g_awake_last_min &&
+        now_wall - g_awake_last_end < ASB_AWAKE_KEEP_S) return;
+    g_awake_last_pct = pct;
+    g_awake_last_min = min;
+    g_awake_last_end = now_wall;
+    asb_awake_last_save();
+}
+
+static void asb_awake_add(long mono, long boot) {
+    if (g_awake_last_boot_ms <= 0) return;
+    long d_mono = mono - g_awake_last_mono_ms;
+    long d_boot = boot - g_awake_last_boot_ms;
+    /* A clock that went backwards, monotonic ahead of boottime, or a gap past a day: the
+     * sample is not comparable. A suspended night can be one tick-free gap of many hours -
+     * the governor's timer does not run in suspend - so the bound is a day, not six hours. */
+    if (d_mono >= 0 && d_boot > 0 && d_mono <= d_boot + 1000L && d_boot < 24L * 3600L * 1000L) {
+        g_awake_win_mono_ms += d_mono;
+        g_awake_win_boot_ms += d_boot;
+    }
+}
+
 static void asb_awake_track(int screen_on) {
     long mono = asb_clock_ms(CLOCK_MONOTONIC);
     long boot = asb_clock_ms(CLOCK_BOOTTIME);
     if (!g_awake_last_loaded) asb_awake_last_load();
     if (screen_on) {
-        if (g_awake_pct >= 0 && g_awake_win_boot_ms >= 10L * 60L * 1000L) {
-            g_awake_last_pct = g_awake_pct;
-            g_awake_last_min = g_awake_win_boot_ms / 60000L;
-            g_awake_last_end = (long)time(NULL);
-            asb_awake_last_save();
+        /* The stretch runs up to now, not to the last screen-off tick. The governor does not
+         * tick while the phone is suspended, so the gap from the last tick to the screen-on
+         * is usually the deepest sleep of the night - leaving it out kept only the awake
+         * minutes and turned a sleeping phone into a mostly awake one. */
+        if (g_awake_last_screen_off) {
+            asb_awake_add(mono, boot);
+            asb_awake_stretch_end((long)time(NULL));
         }
+        g_awake_last_screen_off = 0;
         g_awake_win_mono_ms = 0;
         g_awake_win_boot_ms = 0;
         g_awake_last_mono_ms = mono;
@@ -524,20 +559,12 @@ static void asb_awake_track(int screen_on) {
         g_awake_pct = -1;
         return;
     }
-    if (g_awake_last_boot_ms > 0) {
-        long d_mono = mono - g_awake_last_mono_ms;
-        long d_boot = boot - g_awake_last_boot_ms;
-        /* Guard against a clock that went backwards or a wildly long gap - both mean
-         * the sample is not comparable, not that the phone was busy. */
-        if (d_mono >= 0 && d_boot > 0 && d_boot < 6L * 3600L * 1000L) {
-            g_awake_win_mono_ms += d_mono;
-            g_awake_win_boot_ms += d_boot;
-        }
-    }
+    g_awake_last_screen_off = 1;
+    asb_awake_add(mono, boot);
     g_awake_last_mono_ms = mono;
     g_awake_last_boot_ms = boot;
-    /* Ten minutes before the first verdict: a phone that just locked has not had the
-     * chance to suspend yet, and calling that "awake" would cry wolf every evening. */
+    /* Ten minutes before the figure is published: a phone that just locked has not had the
+     * chance to suspend yet. asbdiag gives a verdict only from 60 minutes. */
     if (g_awake_win_boot_ms >= 600000L) {
         g_awake_pct = (int)((g_awake_win_mono_ms * 100L) / g_awake_win_boot_ms);
         if (g_awake_pct > 100) g_awake_pct = 100;

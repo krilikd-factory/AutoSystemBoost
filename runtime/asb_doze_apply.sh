@@ -127,6 +127,16 @@ if [ "${1:-}" = list ]; then
   exit 0
 fi
 
+# Stack plan F3: the level and when it took effect ("level epoch"), written only when it
+# changes. asbdiag sets it against the night's screen-off stretch, so a night on extreme is
+# compared with a night on stock only when each ran on one level from start to end.
+_dz_since="$_DZ_DIR/doze_level_since"
+_dz_prev=""; read -r _dz_prev _dz_ts 2>/dev/null < "$_dz_since"
+if [ "${_dz_prev:-}" != "$_lvl" ]; then
+  mkdir -p "$_DZ_DIR" 2>/dev/null
+  echo "$_lvl $(date +%s)" > "$_dz_since" 2>/dev/null
+fi
+
 # Only the timings that decide WHEN idle starts. Deliberately not touching the maintenance
 # window lengths or the quota constants: those govern how much work gets done once idle,
 # and shrinking them is how you turn "battery saving" into "my alarms stopped firing".

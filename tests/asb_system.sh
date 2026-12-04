@@ -13212,6 +13212,7 @@ static long asb_clock_ms(clockid_t c) { return c == CLOCK_MONOTONIC ? g_mono : g
 static long   g_awake_win_mono_ms = 0, g_awake_win_boot_ms = 0, g_awake_last_mono_ms = 0, g_awake_last_boot_ms = 0;
 static int    g_awake_pct = -1, g_awake_last_pct = -1;
 static long   g_awake_last_min = 0, g_awake_last_end = 0;
+static int    g_awake_last_screen_off = 0;
 #include "body.c"
 int main(int argc, char **argv) {
     if (argv[1][0] == 'w') {             /* one process: screen off 20 min at 25 % awake, then on */
@@ -13234,6 +13235,169 @@ echo "garbage" > "$T/awake_last"; [ "$("$T/t" r)" = "-1 0 0" ] || fail "a damage
 echo "30 40 $(( $(date +%s) + 86400 ))" > "$T/awake_last"; [ "$("$T/t" r)" = "-1 0 0" ] || fail "a future stretch was used"
 echo "30 5 100" > "$T/awake_last"; [ "$("$T/t" r)" = "-1 0 0" ] || fail "a stretch under 10 min was used"
 echo "PASS awake last persist: the last screen-off stretch is written once at screen-on and read back by a restarted governor; damaged, future or short records are ignored"
+)
+
+t_awake_night_stretch_runtime() (
+# Runtime (stack plan F1): one night gives one number, and it agrees with the drain.
+# 15R test33 read "awake 86 % of 10 min" for a night whose drain was 0.00 %/h over 180 min:
+# the governor does not tick in suspend, so the gap from the last screen-off tick to the
+# screen-on - the deep sleep itself - was never added, and the last 10+ min stretch overwrote
+# the night. The real track code runs on the host with mock clocks.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+command -v cc >/dev/null 2>&1 || { echo "SKIP awake night stretch: no cc"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL awake night stretch: $*" >&2; exit 1; }
+awk '/^#define ASB_AWAKE_LAST_FILE/ { f = 1 } f { print } f && /^}/ && last ~ /g_awake_pct > 100/ { exit } { last = last2; last2 = $0 }' \
+  "$ROOT/src/asb_governor.c" | sed "s#\"/data/adb/asb/awake_last\"#\"$T/awake_last\"#" > "$T/body.c"
+grep -q 'static void asb_awake_stretch_end' "$T/body.c" || fail "extraction"
+cat > "$T/t.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+static long g_mono = 1000, g_boot = 1000;
+static long asb_clock_ms(clockid_t c) { return c == CLOCK_MONOTONIC ? g_mono : g_boot; }
+static long   g_awake_win_mono_ms = 0, g_awake_win_boot_ms = 0, g_awake_last_mono_ms = 0, g_awake_last_boot_ms = 0;
+static int    g_awake_pct = -1, g_awake_last_pct = -1;
+static long   g_awake_last_min = 0, g_awake_last_end = 0;
+static int    g_awake_last_screen_off = 0;
+#include "body.c"
+#define MIN 60000L
+static void off_awake(int m) { for (int i = 0; i < m; i++) { g_mono += MIN; g_boot += MIN; asb_awake_track(0); } }
+static void on(void) { asb_awake_track(1); }
+int main(int argc, char **argv) {
+    on();
+    switch (argv[1][0]) {
+    case 'n':   /* 10 min awake after the lock, then 3 h of suspend with one minute of alarms */
+        off_awake(10); g_mono += MIN; g_boot += 180 * MIN; on(); break;
+    case 'k':   /* that night, then a 15-minute spell at 50 % after the morning glance */
+        off_awake(10); g_mono += MIN; g_boot += 180 * MIN; on();
+        g_mono += MIN; g_boot += MIN; on();
+        for (int i = 0; i < 15; i++) { g_mono += MIN / 2; g_boot += MIN; asb_awake_track(0); }
+        on(); break;
+    case 'l':   /* nine hours without a single tick: longer than the old six-hour bound */
+        off_awake(1); g_mono += 2 * MIN; g_boot += 540 * MIN; on(); break;
+    case 's':   /* a 15-minute spell at 50 %, nothing else */
+        off_awake(1); for (int i = 0; i < 14; i++) { g_mono += MIN / 2; g_boot += MIN; asb_awake_track(0); }
+        on(); break;
+    case 'w':   /* screen on throughout: nothing is a stretch */
+        for (int i = 0; i < 30; i++) { g_mono += MIN; g_boot += MIN; on(); } break;
+    }
+    printf("%d %ld\n", g_awake_last_pct, g_awake_last_min);
+    return 0;
+}
+C
+cc -std=gnu11 -w -o "$T/t" "$T/t.c" -I"$T" || fail "compile"
+rm -f "$T/awake_last"; r="$("$T/t" n)"; [ "$r" = "5 190" ] || fail "the suspended tail was not counted: $r (want 5 190)"
+rm -f "$T/awake_last"; r="$("$T/t" k)"; [ "$r" = "5 190" ] || fail "a short later stretch replaced the night: $r"
+rm -f "$T/awake_last"; r="$("$T/t" l)"; [ "$r" = "0 541" ] || fail "a nine-hour suspended gap was dropped: $r"
+rm -f "$T/awake_last"; r="$("$T/t" w)"; [ "$r" = "-1 0" ] || fail "screen-on time became a stretch: $r"
+# Kept night from an earlier day (ended 17 h ago): a new, shorter stretch takes its place.
+echo "3 420 $(( $(date +%s) - 17 * 3600 ))" > "$T/awake_last"
+r="$("$T/t" s)"; [ "$r" = "53 15" ] || fail "a night from an earlier day was kept: $r"
+# Kept night from today (ended 2 h ago): the shorter stretch does not replace it.
+echo "3 420 $(( $(date +%s) - 2 * 3600 ))" > "$T/awake_last"
+r="$("$T/t" s)"; [ "$r" = "3 420" ] || fail "today's night was replaced by a shorter stretch: $r"
+# asbdiag: the verdict needs an hour; a shorter stretch shows its number without one.
+D="$ROOT/tools/asb_diag.sh"
+grep -q 'too short for a verdict' "$D" || fail "asbdiag gives a verdict on any length"
+grep -q '_awk_win:-0}" -ge 60' "$D" || fail "asbdiag has no 60-minute gate"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+echo "PASS awake night stretch: the suspended tail up to the screen-on is counted, the longest stretch of a night is kept over a later short one, a nine-hour tick-free gap counts, a night from an earlier day is replaced, the verdict waits for 60 min"
+)
+
+t_sleep_failing_verdict_runtime() (
+# Runtime (stack plan F2): asbdiag says sleep is failing, at which step, and who is likely
+# behind it. 15R: FailedSuspendDelay 2518 s over 4620 attempts, qup_uart 994x and
+# hal_bluetooth_lock 1013x - all in the report, no conclusion. The real block runs on mock
+# sysfs in bash, dash and busybox sh.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL sleep failing verdict: $*" >&2; exit 1; }
+awk '/^# Stack plan F2:/ { f = 1 } f { print } /^# end F2$/ { exit }' "$ROOT/tools/asb_diag.sh" \
+  | sed -e "s#_swk=/sys/class/wakeup#_swk=\$T/wk#" -e "s#_swt=/data/adb/asb/wakelock_top#_swt=\$T/wlt#" > "$T/f2.sh"
+grep -q '^# end F2$' "$T/f2.sh" || fail "extraction"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+mkdir -p "$T/ss"
+run() { _o=""; for sh in bash dash "busybox sh"; do
+    command -v ${sh%% *} >/dev/null 2>&1 || continue
+    _r="$(T="$T" _ss="$T/ss" $sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; . "$T/f2.sh"' 2>&1)"
+    [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
+wk() { mkdir -p "$T/wk/w$1"; echo "$2" > "$T/wk/w$1/name"; echo "$3" > "$T/wk/w$1/wakeup_count"; }
+# 1. The 15R night: Android backs off after failed suspends, no per-source abort counters.
+echo 3100 > "$T/ss/success"; echo 0 > "$T/ss/fail"
+printf '%s\n' 'PowerManagerService.WakeLocks|1715000|381' 'SuspendControl.FailedSuspendDelay|2518000|4620' \
+  'rmnet_ctl|178000|90' '1994000.qcom,qup_uart|132000|994' 'hal_bluetooth_lock|120000|1013' 'com.whatsapp|60000|4000' > "$T/wlt"
+o="$(run)"
+printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING:.*2518 s after 4620 failed attempts' || fail "15R night not called failing: $o"
+printf '%s\n' "$o" | grep -q 'likely culprit (sources taken about as often as the failed suspends): 1994000.qcom,qup_uart (994x), hal_bluetooth_lock (1013x)$' || fail "culprit: $o"
+printf '%s\n' "$o" | grep -q -- '-> Bluetooth: a connected device' || fail "Bluetooth hint: $o"
+printf '%s\n' "$o" | grep -q 'whatsapp\|rmnet_ctl\|PowerManagerService' && fail "an app or a system aggregate was named: $o"
+# 2. Kernel counters: the failing step and the sources that aborted suspends.
+echo 200 > "$T/ss/success"; echo 120 > "$T/ss/fail"; echo 7 > "$T/ss/failed_freeze"; echo 110 > "$T/ss/failed_suspend"
+wk 1 wlan_rx_wake 40; wk 2 alarmtimer 3; wk 3 ipa_ws 90; wk 4 SuspendControl.X 999; wk 5 idle 0
+o="$(run)"
+printf '%s\n' "$o" | grep -q 'SLEEP IS FAILING: 120 of 320 suspend attempts failed' || fail "counter verdict: $o"
+printf '%s\n' "$o" | grep -q 'failing step: suspend (110 of the failures)$' || fail "step: $o"
+printf '%s\n' "$o" | grep -q 'likely culprit (aborted suspends per source): ipa_ws (90x), wlan_rx_wake (40x), alarmtimer (3x)$' || fail "abort counters: $o"
+printf '%s\n' "$o" | grep -q -- '-> mobile data' || fail "mobile data hint: $o"
+# 3. A healthy night: a few failures, short back-off - no alarm.
+rm -rf "$T/wk" "$T/ss"/failed_*; echo 900 > "$T/ss/success"; echo 12 > "$T/ss/fail"
+printf '%s\n' 'SuspendControl.FailedSuspendDelay|176000|284' > "$T/wlt"
+o="$(run)"
+printf '%s\n' "$o" | grep -q 'SLEEP IS FAILING' && fail "a healthy night was called failing: $o"
+printf '%s\n' "$o" | grep -q 'sleep attempts: mostly succeed (12 failed of 912, FailedSuspendDelay 176 s / 284x)' || fail "healthy line: $o"
+# 4. Nothing failing and no back-off: silent.
+echo 0 > "$T/ss/fail"; : > "$T/wlt"
+[ -z "$(run)" ] || fail "spoke with nothing to say: $(run)"
+echo "PASS sleep failing verdict: failed suspends or a long FailedSuspendDelay give one verdict with the failing step and the likely culprit (kernel abort counters, else sources that track the failures; apps and aggregates never named), a hint per culprit class, and silence on a healthy night"
+)
+
+t_doze_night_compare_runtime() (
+# Runtime (stack plan F3): extreme Doze becomes a default only after a night on it measures no
+# more awake than a night on stock. asbdiag names the level a stretch ran on, and whether the
+# level changed inside it; asb_doze_apply.sh records the level with the time it took effect.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL doze night compare: $*" >&2; exit 1; }
+D="$ROOT/runtime/asb_doze_apply.sh"
+awk '/^# Stack plan F3: the level and when/ { f = 1 } f && /^# Only the timings that decide WHEN/ { exit } f { print }' "$D" > "$T/rec.sh"
+grep -q 'doze_level_since' "$T/rec.sh" || fail "doze_apply does not record the level"
+awk 'NR == FNR && /^# Stack plan F3: the level/ { print FNR; exit }' "$D" > "$T/n1"
+awk '/^if \[ "\$\{1:-\}" = list \]; then/ { print NR; exit }' "$D" > "$T/n2"
+[ "$(cat "$T/n2")" -lt "$(cat "$T/n1")" ] || fail "the record is written before the read-only list mode exits"
+for sh in bash dash "busybox sh"; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  rm -f "$T/doze_level_since"
+  _DZ_DIR="$T" _lvl=extreme $sh "$T/rec.sh" || fail "$sh: record"
+  read -r l t1 < "$T/doze_level_since"; [ "$l" = extreme ] || fail "$sh: level $l"
+  echo "extreme 100" > "$T/doze_level_since"
+  _DZ_DIR="$T" _lvl=extreme $sh "$T/rec.sh"
+  [ "$(cat "$T/doze_level_since")" = "extreme 100" ] || fail "$sh: an unchanged level moved its time"
+  _DZ_DIR="$T" _lvl=stock $sh "$T/rec.sh"
+  read -r l t2 < "$T/doze_level_since"; [ "$l" = stock ] && [ "$t2" -gt 100 ] || fail "$sh: a change was not recorded"
+done
+# asbdiag: the night verdict block, run on a mock state with the level set before / inside it.
+awk '/^_awk_pct="\$\(grep -m1/ { f = 1 } f { print } /^# A second, independent source/ { exit }' "$ROOT/tools/asb_diag.sh" \
+  | sed -e "s#/dev/.asb/state#$T/state#g" -e "s#/data/adb/asb/doze_level_since#$T/doze_level_since#g" > "$T/aw.sh"
+now="$(date +%s)"
+printf 'awake_pct_screenoff=-1\nawake_last_pct=3\nawake_last_min=420\nawake_last_end=%s\n' "$((now - 3600))" > "$T/state"
+for sh in bash dash "busybox sh"; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  echo "extreme $((now - 3600 - 430 * 60))" > "$T/doze_level_since"
+  o="$($sh -c 'NOTE() { printf "  (i) %s\n" "$1"; }; . "$1"' x "$T/aw.sh" 2>&1)"
+  printf '%s\n' "$o" | grep -q 'Doze during this stretch: extreme throughout' || fail "$sh: level held: $o"
+  echo "extreme $((now - 3600 - 100 * 60))" > "$T/doze_level_since"
+  o="$($sh -c 'NOTE() { printf "  (i) %s\n" "$1"; }; . "$1"' x "$T/aw.sh" 2>&1)"
+  printf '%s\n' "$o" | grep -q 'Doze changed to extreme at .* not a clean night' || fail "$sh: level changed inside: $o"
+  rm -f "$T/doze_level_since"
+  o="$($sh -c 'NOTE() { printf "  (i) %s\n" "$1"; }; . "$1"' x "$T/aw.sh" 2>&1)"
+  printf '%s\n' "$o" | grep -q 'Doze' && fail "$sh: spoke of Doze without a record: $o"
+done
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+echo "PASS doze night compare: the Doze level is recorded with the time it took effect (only on a change, never by the list mode), and asbdiag says whether the night stretch ran on one level throughout or the level changed inside it"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
