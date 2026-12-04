@@ -5061,5 +5061,6 @@
   "lr_tip_ltpo_video": "Video diputar dengan layar menyala selama {min}. \"{set}\" menurunkan panel ke 60 Hz saat pemutaran tanpa sentuhan; sentuhan apa pun mengembalikan refresh rate.",
   "lr_tip_hz_force": "Panel berjalan di atas 60 Hz selama {share}% waktu layar, rata-rata {ma} mA dibanding {lo} mA pada 60 Hz (selisihnya juga mencakup isi layar, jadi bukan penghematan terukur). \"{set}\" membiarkan panel menurunkan refresh rate saat tidak ada yang bergerak; perlu mulai ulang.",
   "lr_tip_hz_fast": "Panel berjalan di atas 60 Hz selama {share}% waktu layar, rata-rata {ma} mA dibanding {lo} mA pada 60 Hz (selisihnya juga mencakup isi layar, jadi bukan penghematan terukur). \"{set}\" = Cepat menurunkan refresh rate lebih awal setelah sentuhan terakhir.",
-  "lr_tip_hz_high": "Panel berjalan di atas 60 Hz selama {share}% waktu layar, rata-rata {ma} mA dibanding {lo} mA pada 60 Hz. Penurunan saat diam sudah paling cepat; sisanya permintaan aplikasi."
+  "lr_tip_hz_high": "Panel berjalan di atas 60 Hz selama {share}% waktu layar, rata-rata {ma} mA dibanding {lo} mA pada 60 Hz. Penurunan saat diam sudah paling cepat; sisanya permintaan aplikasi.",
+  "lr_open_setting": "Buka pengaturan"
 }

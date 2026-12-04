@@ -5061,5 +5061,6 @@
   "lr_tip_ltpo_video": "Video lief {min} bei eingeschaltetem Bildschirm. „{set}“ senkt das Panel während der Wiedergabe ohne Berührung auf 60 Hz; jede Berührung stellt die Rate wieder her.",
   "lr_tip_hz_force": "Das Panel lief {share}% der Bildschirmzeit über 60 Hz, im Mittel bei {ma} mA gegenüber {lo} mA bei 60 Hz (der Unterschied enthält auch den Bildschirminhalt, ist also keine gemessene Ersparnis). „{set}“ lässt das Panel die Rate senken, wenn sich nichts bewegt; ein Neustart ist nötig.",
   "lr_tip_hz_fast": "Das Panel lief {share}% der Bildschirmzeit über 60 Hz, im Mittel bei {ma} mA gegenüber {lo} mA bei 60 Hz (der Unterschied enthält auch den Bildschirminhalt, ist also keine gemessene Ersparnis). „{set}“ = Schnell senkt die Rate früher nach der letzten Berührung.",
-  "lr_tip_hz_high": "Das Panel lief {share}% der Bildschirmzeit über 60 Hz, im Mittel bei {ma} mA gegenüber {lo} mA bei 60 Hz. Die Leerlaufabsenkung ist schon am schnellsten; der Rest ist, was die Apps verlangen."
+  "lr_tip_hz_high": "Das Panel lief {share}% der Bildschirmzeit über 60 Hz, im Mittel bei {ma} mA gegenüber {lo} mA bei 60 Hz. Die Leerlaufabsenkung ist schon am schnellsten; der Rest ist, was die Apps verlangen.",
+  "lr_open_setting": "Einstellung öffnen"
 }

@@ -5061,5 +5061,6 @@
   "lr_tip_ltpo_video": "Se reprodujo vídeo con la pantalla encendida durante {min}. «{set}» baja el panel a 60 Hz durante la reproducción sin tocar; cualquier toque devuelve la frecuencia.",
   "lr_tip_hz_force": "El panel funcionó por encima de 60 Hz el {share}% del tiempo de pantalla, con {ma} mA de media frente a {lo} mA a 60 Hz (la diferencia incluye también lo que había en pantalla, así que no es un ahorro medido). «{set}» deja que el panel baje la frecuencia cuando nada se mueve; requiere reiniciar.",
   "lr_tip_hz_fast": "El panel funcionó por encima de 60 Hz el {share}% del tiempo de pantalla, con {ma} mA de media frente a {lo} mA a 60 Hz (la diferencia incluye también lo que había en pantalla, así que no es un ahorro medido). «{set}» = Rápido baja la frecuencia antes tras el último toque.",
-  "lr_tip_hz_high": "El panel funcionó por encima de 60 Hz el {share}% del tiempo de pantalla, con {ma} mA de media frente a {lo} mA a 60 Hz. La bajada en reposo ya es la más rápida; el resto es lo que piden las apps."
+  "lr_tip_hz_high": "El panel funcionó por encima de 60 Hz el {share}% del tiempo de pantalla, con {ma} mA de media frente a {lo} mA a 60 Hz. La bajada en reposo ya es la más rápida; el resto es lo que piden las apps.",
+  "lr_open_setting": "Abrir el ajuste"
 }

@@ -5061,5 +5061,6 @@
   "lr_tip_ltpo_video": "Ekran açıkken {min} video oynatıldı. \"{set}\" dokunmadan oynatma sırasında paneli 60 Hz’e indirir; her dokunuş hızı geri getirir.",
   "lr_tip_hz_force": "Panel ekran süresinin %{share}’inde 60 Hz’in üstündeydi; ortalama {ma} mA, 60 Hz’de ise {lo} mA (fark ekrandaki içeriği de kapsar, yani ölçülmüş bir tasarruf değildir). \"{set}\" hiçbir şey hareket etmediğinde panelin hızı düşürmesini sağlar; yeniden başlatma gerekir.",
   "lr_tip_hz_fast": "Panel ekran süresinin %{share}’inde 60 Hz’in üstündeydi; ortalama {ma} mA, 60 Hz’de ise {lo} mA (fark ekrandaki içeriği de kapsar, yani ölçülmüş bir tasarruf değildir). \"{set}\" = Hızlı, son dokunuştan sonra hızı daha erken düşürür.",
-  "lr_tip_hz_high": "Panel ekran süresinin %{share}’inde 60 Hz’in üstündeydi; ortalama {ma} mA, 60 Hz’de ise {lo} mA. Boşta düşüş zaten en hızlısında; geri kalanı uygulamaların istediği."
+  "lr_tip_hz_high": "Panel ekran süresinin %{share}’inde 60 Hz’in üstündeydi; ortalama {ma} mA, 60 Hz’de ise {lo} mA. Boşta düşüş zaten en hızlısında; geri kalanı uygulamaların istediği.",
+  "lr_open_setting": "Ayarı aç"
 }

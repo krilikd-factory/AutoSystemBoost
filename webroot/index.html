@@ -2516,6 +2516,19 @@ html[data-asb-theme="light"] .lgr-chip { background: #f7f9fa; }
 .lgr-tip > span:nth-child(2) { flex: 1 1 0; min-width: 0; }
 .lgr-recommend-value { flex: 1 0 100%; padding-inline-start: 22px; color: var(--accent); font-size: 12px; font-weight: 700; }
 .lgr-action .lgr-recommend-value { grid-column: 2; padding-inline-start: 0; }
+/* Owner, 04.12: the setting line is a link into that setting (cfgOpenKey). It keeps the accent
+ * text it had and gains a chevron and a pressed wash; a short glow marks the row it lands on. */
+button.cfg-key-link { appearance: none; -webkit-appearance: none; border: 0; background: transparent; font: inherit; cursor: pointer;
+  text-align: start; -webkit-tap-highlight-color: transparent; border-radius: 8px; transition: background .15s ease; }
+button.cfg-key-link::after { content: ' \203A'; font-weight: 800; opacity: .75; }
+html[dir="rtl"] button.cfg-key-link::after { content: ' \2039'; }
+button.cfg-key-link:active { background: rgba(0,240,180,0.10); }
+button.cfg-key-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.lgr-recommend-value { color: var(--accent); font-size: 12px; font-weight: 700; }
+button.lgr-todo-link { padding: 0; color: var(--accent); font-weight: 800; font-size: inherit; }
+.cfg-row.cfg-row-found { animation: cfgRowFound 1.8s ease-out 1; }
+@keyframes cfgRowFound { 0%, 35% { box-shadow: 0 0 0 2px var(--accent), 0 0 18px rgba(0,240,180,.35); } 100% { box-shadow: 0 0 0 0 transparent; } }
+html[data-asb-effects="reduced"] .cfg-row.cfg-row-found { animation: none; box-shadow: 0 0 0 2px var(--accent); }
 /* Priority actions and wake holders as framed panels, like the Zygisk item panels: a numbered
  * badge, the advice, the recommended value and the reference link inside one frame. */
 #reportPage .lgr-action-card { margin:10px 0 0; padding:12px 12px 10px; border:1px solid var(--border); border-radius:16px;
@@ -8821,6 +8834,13 @@ function Tcfg(cfgKey, field, fallback) {
     return I18N.en.cfg[cfgKey][field];
   return fallback;
 }
+/* A value as the reader sees it on the card: a switch reads On/Off, not the stored 0/1
+ * (owner, 04.12: "Force LTPO Refresh: 0 → 1" in the report's to-do list). */
+function cfgValLabel(v, key) {
+  const it = (typeof CFG_ITEMS !== 'undefined' ? CFG_ITEMS : []).filter(function (x) { return x.key === key; })[0];
+  if (it && it.type === 'bool') return String(v) === '1' ? T('cfg_sw_on', 'On') : T('cfg_sw_off', 'Off');
+  return Topt(String(v), key);
+}
 function Topt(o, key) {
   var L = I18N[ASB_LANG];
   // A card can override a shared label. "stock" reads fine on an audio profile and badly
@@ -13595,7 +13615,7 @@ function infAdvicePaint() {
     recs.forEach(function (rec) {
       const row = bfxEl('div', 'junk-cat inf-advice-row');
       row.appendChild(bfxEl('div', 'junk-cat-name', Tcfg(rec.key, 'name', rec.key)));
-      row.appendChild(bfxEl('div', 'junk-cat-meta', Topt(rec.from, rec.key) + ' → ' + Topt(rec.value, rec.key)));
+      row.appendChild(bfxEl('div', 'junk-cat-meta', cfgValLabel(rec.from, rec.key) + ' → ' + cfgValLabel(rec.value, rec.key)));
       row.appendChild(bfxEl('div', 'bfx-note', logReportTipText(rec.tip)));
       host.appendChild(row);
     });
@@ -17643,6 +17663,50 @@ function cfgOpenCardFromSearch(c) {
     if (el && el.scrollIntoView) { el.scrollIntoView({ block:'center', behavior:'smooth' }); return; }
     if (++tries < 30) setTimeout(seek, 100);
   })();
+}
+/* Owner, 04.12: a report line naming a setting ("Trim Doze exemptions: don't touch → trim")
+ * is a way into that setting - leave the report, open its category, centre the row and mark it
+ * briefly. Navigation only: nothing is changed from here. */
+function cfgOpenKey(key) {
+  key = String(key || '');
+  if (!/^[a-z0-9_]+$/.test(key)) return false;
+  if (typeof _rpOpen !== 'undefined' && _rpOpen && typeof closeReportPage === 'function') closeReportPage();
+  if (typeof asbNavGo === 'function') asbNavGo('config'); else if (!_cfgOpen) openConfigPage();
+  _cfgSearch = '';
+  const inp = document.querySelector('.cfg-search'); if (inp) inp.value = '';
+  cfgShowGroup(cfgGroupOf(key));
+  if (typeof asbUiFrame !== 'undefined') asbUiFrame.request(asbFitPages);
+  /* The category's entrance resets the page to the top and the capability read repaints it,
+   * so the row is centred once the entrance is over and again after a late repaint; the
+   * mark goes on whichever row element is current. */
+  const centre = function () {
+    const page = _el('configPage');
+    const el = document.querySelector('#configPage .cfg-row[data-key="' + key + '"]');
+    if (!page || !el) return null;
+    const r = el.getBoundingClientRect();
+    page.scrollTop += Math.round(r.top - (window.innerHeight - Math.min(r.height, window.innerHeight)) / 2);
+    el.classList.add('cfg-row-found');
+    setTimeout(function () { el.classList.remove('cfg-row-found'); }, 1800);
+    return el;
+  };
+  let tries = 0;
+  const seek = function () {
+    if (_cfgGroup !== cfgGroupOf(key)) return;
+    const el = centre();
+    if (el) { setTimeout(function () { if (_cfgGroup === cfgGroupOf(key) && !el.isConnected) centre(); }, 450); return; }
+    if (++tries < 30) setTimeout(seek, 100);
+  };
+  if (typeof cfgAfterEnter === 'function') cfgAfterEnter(seek); else setTimeout(seek, 0);
+  return true;
+}
+function cfgKeyLink(key, text, cls) {
+  const b = document.createElement('button'); b.type = 'button';
+  b.className = (cls ? cls + ' ' : '') + 'cfg-key-link';
+  b.textContent = text;
+  b.setAttribute('data-key', key);
+  b.setAttribute('aria-label', text + ' · ' + T('lr_open_setting', 'Open the setting'));
+  b.onclick = function (e) { if (e) e.stopPropagation(); if (typeof uiSound === 'function') uiSound('nav'); cfgOpenKey(key); };
+  return b;
 }
 function cfgRenderMatches(list) {
   const hits = cfgSearchMatches();
@@ -21699,7 +21763,7 @@ function logReportRecommendationLine(tip, d) {
       LOG_REPORT_APPLY_WHITELIST[op.key].indexOf(String(op.value)) < 0) return '';
   const current = d && d.cfg && d.cfg[op.key] !== undefined ? String(d.cfg[op.key]) : String(cfgDefOf(op.key));
   return logReportT('lr_recommend_value', '{set}: {from} → {to}', {
-    set: Tcfg(op.key, 'name', op.key), from: Topt(current, op.key), to: Topt(String(op.value), op.key) });
+    set: Tcfg(op.key, 'name', op.key), from: cfgValLabel(current, op.key), to: cfgValLabel(op.value, op.key) });
 }
 /* fix248: data volumes the way people read them, and the setting that tames each kind of
  * app that moved the most mobile data - an app store updating apps, a messenger
@@ -26746,7 +26810,7 @@ function logReportAppendAnalysis(body, d, analysis) {
       const tx = document.createElement('span'); tx.textContent = logReportTipText(tip);
       row.appendChild(n); row.appendChild(tx);
       const recommendation = logReportRecommendationLine(tip, d);
-      if (recommendation) { const rv = document.createElement('span'); rv.className = 'lgr-recommend-value'; rv.textContent = recommendation; row.appendChild(rv); }
+      if (recommendation) row.appendChild(cfgKeyLink(tip.op.key, recommendation, 'lgr-recommend-value'));
       const ref = logReportTipRef(tip); if (ref) row.appendChild(ref);
       sec.appendChild(row);
     });
@@ -27131,7 +27195,7 @@ function logReportDashboard(d) {
       const it = document.createElement('div'); it.className = 'lgr-todo-i';
       const num = document.createElement('span'); num.textContent = String(++n); it.appendChild(num);
       const tx = document.createElement('div');
-      const b = document.createElement('b'); b.textContent = Tcfg(r.key, 'name', r.key) + ': ' + Topt(r.from, r.key) + ' → ' + Topt(r.value, r.key); tx.appendChild(b);
+      tx.appendChild(cfgKeyLink(r.key, Tcfg(r.key, 'name', r.key) + ': ' + cfgValLabel(r.from, r.key) + ' → ' + cfgValLabel(r.value, r.key), 'lgr-todo-link'));
       tx.appendChild(document.createElement('br'));
       tx.appendChild(document.createTextNode(logReportTipText(r.tip)));
       it.appendChild(tx); list.appendChild(it);
@@ -27148,7 +27212,21 @@ function logReportDashboard(d) {
   sec.appendChild(wrap);
   return sec;
 }
+/* Owner, 04.12: the report often paints from the snapshot the splash collected, so a switch
+ * turned on after it still read "0" and was advised again. The values the advice compares
+ * against are the live ones whenever the WebUI has them (cfgLoad at start, cfgSet on every
+ * change); the digest's copy only fills keys the WebUI has not read. */
+function logReportLiveCfg(d) {
+  if (!d || typeof _cfgVals === 'undefined' || !_cfgVals) return d;
+  d.cfg = d.cfg || {};
+  Object.keys(LOG_REPORT_APPLY_WHITELIST).concat(['wifi_powersave', 'gms_freeze']).forEach(function (k) {
+    const v = _cfgVals[k];
+    if (v !== undefined && v !== null && String(v) !== '') d.cfg[k] = String(v);
+  });
+  return d;
+}
 function logReportRender(d) {
+  logReportLiveCfg(d);
   asbPageJumpClear(_el('reportPage'));
   const body = _el('reportBody');
   const status = _el('reportStatus');
@@ -28027,7 +28105,7 @@ function logReportRender(d) {
       row.appendChild(ic);
       row.appendChild(tx);
       const recommendation = logReportRecommendationLine(tip, d);
-      if (recommendation) { const rv = document.createElement('span'); rv.className = 'lgr-recommend-value'; rv.textContent = recommendation; row.appendChild(rv); }
+      if (recommendation) row.appendChild(cfgKeyLink(tip.op.key, recommendation, 'lgr-recommend-value'));
       s.appendChild(row);
     });
     body.appendChild(s);
