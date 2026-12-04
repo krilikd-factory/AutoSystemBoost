@@ -635,6 +635,14 @@
       },
       "name": "Yalnızca gerektiğinde 5G"
     },
+    "net_calls_2g": {
+      "desc": "3G’nin kapatıldığı yerlerde VoLTE’nin taşıyamadığı bir arama 2G’ye düşer. Bazı ColorOS sürümleri 2G’yi kapalı tutar ve bu arama gerçekleşmez. Açılıştan yaklaşık 40 sn sonra bu seçenek her SIM’de aramalar için 2G’ye izin verir; Kapalı kaydedilen ayarı geri getirir. LTE/5G seçimin değişmez.\n\n🔋 Pil ömrü: Kapalı\n📞 VoLTE olmadan aramalar: Açık\n✋ Emin değilseniz: Kapalı",
+      "descOpt": {
+        "0": "2G’ye izin verilip verilmeyeceğine Android karar verir.",
+        "1": "Her SIM’de 2G’ye izin verilir; VoLTE çalışmadığında arama 2G’ye düşebilir."
+      },
+      "name": "3G olmadan aramalar"
+    },
     "net_mtu_probing": {
       "desc": "Engellenen yol MTU keşfinin bağlantıları durdurduğu mobil veya VPN rotaları için. Açık, çekirdek yoklamasını yalnızca kara delik şüphesinde etkinleştirir; sağlıklı rotalar normal MSS değerini korur. Genel bir hız artışı değildir. Stok ve kaldırma, önceki 0, 1 veya 2 değerini aynen geri yükler.",
       "name": "TCP MTU kurtarma"
@@ -3836,6 +3844,10 @@
   "t_cfg_err": "✗ Yazılamadı",
   "t_cfg_idle": "ⓘ «{key}», «{other}» olmadan artık etkisiz",
   "t_cfg_live": " · uygulandı",
+  "t_cfg_c2g_partial": " · her SIM almadı, asbdiag’a bakın",
+  "inf_calls_title": "3G olmadan aramalar",
+  "inf_calls_hint": "Bir SIM’de 2G kapalı. 3G’nin kapatıldığı yerlerde VoLTE’nin taşıyamadığı bir arama gerçekleşmez. Çözüm: Ağ → Mobil ağ → 3G olmadan aramalar.",
+  "inf_calls_still": "3G olmadan aramalar açık, ancak bir SIM’de 2G hâlâ kapalı: telefon değişikliği korumadı. İncelemek için asbdiag gönder.",
   "t_cfg_needs": "ⓘ «{key}» yalnızca «{other}» ile çalışır",
   "t_cfg_needs_ltpo": " · LTPO Zorla açılınca çalışır",
   "t_cfg_next": " · uygulamayı yeniden başlatın",
@@ -4481,6 +4493,7 @@
   "con_grp_google": "Google hizmetleri",
   "con_grp_radio": "Radyo",
   "con_grp_lte_5g": "LTE ve 5G",
+  "con_grp_calls": "Aramalar",
   "con_grp_wifi_power": "Tarama ve güç",
   "con_grp_wifi_link": "Bağlantı",
   "con_grp_net_cpu": "CPU ve kuyruklar",

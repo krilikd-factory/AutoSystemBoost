@@ -546,6 +546,14 @@
       },
       "name": "5G Only When Needed"
     },
+    "net_calls_2g": {
+      "desc": "Where 3G is switched off, a call that VoLTE cannot carry falls back to 2G. Some ColorOS builds keep 2G blocked, so such a call does not go through. About 40 s after boot this allows 2G for calls on each SIM; Off gives the saved setting back. Your LTE/5G choice stays as it is.\n\n🔋 Battery life: Off\n📞 Calls without VoLTE: On\n✋ Not sure: Off",
+      "descOpt": {
+        "0": "Android decides whether 2G is allowed.",
+        "1": "2G is allowed on each SIM, so a call can fall back to it when VoLTE is down."
+      },
+      "name": "Calls Without 3G"
+    },
     "net_mtu_probing": {
       "desc": "For mobile or VPN routes where blocked path MTU discovery makes connections stall. On enables the kernel probe only after a suspected black hole; healthy routes keep their normal MSS. This is not a general speed boost. Stock and uninstall restore the exact previous 0, 1 or 2 value.",
       "name": "TCP MTU Recovery"
@@ -3728,6 +3736,10 @@
   "t_cfg_err": "✗ Failed to write config",
   "t_cfg_idle": "ⓘ {key} now has no effect without {other}",
   "t_cfg_live": " · applied",
+  "t_cfg_c2g_partial": " · not every SIM took it - see asbdiag",
+  "inf_calls_title": "Calls without 3G",
+  "inf_calls_hint": "A SIM has 2G blocked. Where 3G is switched off, a call that VoLTE cannot carry does not go through. The fix is in Network → Mobile Network → Calls Without 3G.",
+  "inf_calls_still": "Calls Without 3G is on, but a SIM still has 2G blocked: the phone did not keep the change. Send asbdiag so it can be looked at.",
   "t_cfg_needs": "ⓘ {key} works only with {other}",
   "t_cfg_needs_ltpo": " · works once Force LTPO Refresh is on",
   "t_cfg_next": " · restart the app",
@@ -4373,6 +4385,7 @@
   "con_grp_google": "Google services",
   "con_grp_radio": "Radio",
   "con_grp_lte_5g": "LTE and 5G",
+  "con_grp_calls": "Calls",
   "con_grp_wifi_power": "Scanning & power",
   "con_grp_wifi_link": "Connection",
   "con_grp_net_cpu": "CPU & queues",

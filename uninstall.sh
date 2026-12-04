@@ -340,6 +340,10 @@ if { [ -f /data/adb/asb/notif_fix ] || [ -f /data/adb/asb/notif_push_fix ]; } &&
   MODDIR="$MODDIR" ASB_NF_UNINSTALL=1 sh "$MODDIR/runtime/asb_notif_fix.sh" restore-all >/dev/null 2>&1
 fi
 rm -f /data/adb/asb/notif_fix /data/adb/asb/notif_fix.tmp 2>/dev/null
+if [ -s /data/adb/asb/calls_2g.save ] && [ -f "$MODDIR/runtime/asb_calls_2g.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_calls_2g.sh" restore >/dev/null 2>&1
+fi
+rm -f /data/adb/asb/calls_2g.save /data/adb/asb/calls_2g.log /data/adb/asb/calls_2g.log.t 2>/dev/null
 if [ -f /data/adb/asb/wakelock_manual ] && command -v appops >/dev/null 2>&1; then
   while IFS='|' read -r _mp _mo _mu; do
     case "$_mp" in ''|*[!A-Za-z0-9_.]*) continue ;; esac

@@ -3171,6 +3171,14 @@ for _lck in net_lte_light net_screen_off_lte; do
   elif [ -f /data/adb/asb/lte_light.pid ] && kill -0 "$(cat /data/adb/asb/lte_light.pid 2>/dev/null)" 2>/dev/null; then _lc net ok
   else _lc net bad "$(_s "$T_LC_OFF" "$_lck")"; fi
 done
+if [ "$(_cfg net_calls_2g)" = 1 ]; then
+  _c2st="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_calls_2g.sh" status 2>/dev/null)"
+  case "$_c2st" in
+    *helper=missing*) _lc net nosup net_calls_2g ;;
+    *=blocked*) _lc net bad "$(_s "$T_LC_OFF" net_calls_2g)" ;;
+    *=allowed*) _lc net ok ;;
+  esac
+fi
 
 # camera: preview noise reduction property
 case "$(_cfg CAMERA_PREVIEW_TNR)" in

@@ -635,6 +635,14 @@
       },
       "name": "5G nur bei Bedarf"
     },
+    "net_calls_2g": {
+      "desc": "Wo 3G abgeschaltet ist, fällt ein Anruf, den VoLTE nicht tragen kann, auf 2G zurück. Manche ColorOS-Builds halten 2G gesperrt, sodass solch ein Anruf nicht durchkommt. Etwa 40 s nach dem Start erlaubt diese Option 2G für Anrufe auf jeder SIM; Aus stellt die gespeicherte Einstellung wieder her. Deine LTE/5G-Wahl bleibt unverändert.\n\n🔋 Akkulaufzeit: Aus\n📞 Anrufe ohne VoLTE: An\n✋ Unsicher: Aus",
+      "descOpt": {
+        "0": "Android entscheidet, ob 2G erlaubt ist.",
+        "1": "2G ist auf jeder SIM erlaubt, sodass ein Anruf darauf zurückfallen kann, wenn VoLTE ausfällt."
+      },
+      "name": "Anrufe ohne 3G"
+    },
     "net_mtu_probing": {
       "desc": "Für Mobilfunk- oder VPN-Routen, bei denen eine blockierte Path-MTU-Discovery Verbindungen zum Stillstand bringt. Ein aktiviert die Kernel-Prüfung nur bei Verdacht auf ein Blackhole; gesunde Routen behalten ihre normale MSS. Das ist keine allgemeine Beschleunigung. Standard und Deinstallation stellen den vorherigen Wert 0, 1 oder 2 exakt wieder her.",
       "name": "TCP-MTU-Wiederherstellung"
@@ -3836,6 +3844,10 @@
   "t_cfg_err": "✗ Schreiben fehlgeschlagen",
   "t_cfg_idle": "ⓘ „{key}“ wirkt ohne „{other}“ jetzt nicht mehr",
   "t_cfg_live": " · angewendet",
+  "t_cfg_c2g_partial": " · nicht jede SIM hat es übernommen, siehe asbdiag",
+  "inf_calls_title": "Anrufe ohne 3G",
+  "inf_calls_hint": "Auf einer SIM ist 2G gesperrt. Wo 3G abgeschaltet ist, kommt ein Anruf, den VoLTE nicht tragen kann, nicht durch. Die Lösung: Netzwerk → Mobilfunk → Anrufe ohne 3G.",
+  "inf_calls_still": "Anrufe ohne 3G ist an, aber auf einer SIM ist 2G noch gesperrt: Das Telefon hat die Änderung nicht behalten. Sende asbdiag zur Prüfung.",
   "t_cfg_needs": "ⓘ „{key}“ wirkt nur zusammen mit „{other}“",
   "t_cfg_needs_ltpo": " · wirkt, sobald LTPO erzwingen an ist",
   "t_cfg_next": " · App neu starten",
@@ -4481,6 +4493,7 @@
   "con_grp_google": "Google-Dienste",
   "con_grp_radio": "Funk",
   "con_grp_lte_5g": "LTE und 5G",
+  "con_grp_calls": "Anrufe",
   "con_grp_wifi_power": "Suche & Energie",
   "con_grp_wifi_link": "Verbindung",
   "con_grp_net_cpu": "CPU & Warteschlangen",
