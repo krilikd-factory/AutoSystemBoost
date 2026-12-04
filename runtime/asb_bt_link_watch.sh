@@ -98,6 +98,8 @@ fi
 case "$(_cfg wifi_scan_throttle)" in
   4) exit 0 ;;
 esac
+# Plan 4 L4: Android Auto holds throttling off right now; the drop count is re-read next pass.
+[ -f "${ASB_AA_DIR:-/data/adb/asb/aa_wifi}/active" ] && exit 0
 
 if _has settings; then
   # Route through the baseline helper when it is there: the plain `settings put` was a

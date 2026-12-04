@@ -4373,6 +4373,9 @@ html.asb-rest :not(.asb-cosmic-loading):not(.asb-cosmic-loading *)::after { anim
 .cmp-actions .bfx-btn { flex: 1 1 0; min-width: 0; }
 .cmp-rows { margin: 2px 0 8px; }
 .bfx-note { margin-top: 8px; font-size: 11.5px; color: var(--text-tertiary); }
+.lsp-cat-row { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.lsp-cat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); }
+.lsp-cat-row .bfx-btn { align-self: flex-start; }
 .bfx-note:empty { display: none; }
 html[data-asb-theme="light"] .bfx-emblem { color: #08906c; }
 html[data-asb-theme="light"] .bfx-chip.is-ready, html[data-asb-theme="light"] .bfx-chip.is-ok { color: #06704f; }
@@ -13290,6 +13293,166 @@ async function gnssXtraToggle() {
   else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
   await gnssXtraLoad();
 }
+/* Plan 4 L4: wireless Android Auto (runtime/asb_aa_wifi.sh). Shown only where Android Auto is
+ * installed. On: Wi-Fi scan throttling is off while car mode is on and comes back after. The
+ * status read waits for the lazy Infirmary queue. */
+function cfgRenderAaWifiCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card aa-wifi-card'); card.id = 'aaWifiCard'; card.hidden = true;
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('radar'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('inf_aa_title', 'Wireless Android Auto')));
+  const chip = bfxEl('span', 'bfx-chip is-off'); chip.id = 'aaWifiChip'; titles.appendChild(chip);
+  head.appendChild(titles); card.appendChild(head);
+  const txt = bfxEl('div', 'bfx-desc'); txt.id = 'aaWifiText'; card.appendChild(txt);
+  const actions = bfxEl('div', 'bfx-actions');
+  const btn = bfxEl('button', 'bfx-btn bfx-primary'); btn.type = 'button'; btn.id = 'aaWifiBtn';
+  btn.onclick = function (e) { e.stopPropagation(); aaWifiToggle(); };
+  actions.appendChild(btn); card.appendChild(actions);
+  list.appendChild(card);
+  cfgInfLater('aa', aaWifiLoad);
+}
+let _aaWifi = { st: {}, busy: false };
+async function aaWifiLoad() {
+  let o = '';
+  try { o = ((await run('sh ' + MD + '/runtime/asb_aa_wifi.sh status')) || {}).stdout || ''; } catch (e) { return; }
+  _aaWifi.st = gnssXtraParse(o);
+  aaWifiPaint();
+}
+function aaWifiPaint() {
+  const s = _aaWifi.st, c = _el('aaWifiCard');
+  if (!c) return;
+  const on = s.on === '1';
+  if (s.installed !== 'yes' && !on) { c.hidden = true; return; }
+  const chip = _el('aaWifiChip'), t = _el('aaWifiText'), b = _el('aaWifiBtn');
+  if (!on) t.textContent = T('inf_aa_hint', 'If wireless Android Auto drops in the car: Wi-Fi scan throttling stays off while Android Auto runs and comes back after. Slightly higher drain in the car only.');
+  else if (s.active === 'yes') t.textContent = T('inf_aa_active', 'Android Auto is running: scan throttling is off until it ends.');
+  else if (s.watch !== 'yes') t.textContent = T('inf_aa_nowatch', 'On, but the network event watcher is not running: it starts again within half an hour.');
+  else t.textContent = T('inf_aa_wait', 'On: waits for Android Auto, nothing changes until then.');
+  const cls = !on ? 'is-off' : s.active === 'yes' ? 'is-ok' : s.watch !== 'yes' ? 'is-wait' : 'is-ok';
+  chip.className = 'bfx-chip ' + cls;
+  chip.textContent = !on ? T('inf_gnss_chip_off', 'Off') : s.active === 'yes' ? T('inf_aa_chip_car', 'In the car') : T('inf_gnss_chip_on', 'Active');
+  b.textContent = on ? T('inf_aa_off', 'Turn off') : T('inf_aa_on', 'Turn on');
+  b.className = 'bfx-btn ' + (on ? 'bfx-secondary' : 'bfx-primary');
+  b.disabled = _aaWifi.busy;
+  c.hidden = false;
+}
+async function aaWifiToggle() {
+  if (_aaWifi.busy) return;
+  const on = _aaWifi.st.on === '1';
+  _aaWifi.busy = true; aaWifiPaint();
+  let o = '';
+  try { o = ((await run('sh ' + MD + '/runtime/asb_aa_wifi.sh ' + (on ? 'disable' : 'enable'))) || {}).stdout || ''; } catch (e) {}
+  _aaWifi.busy = false;
+  if (/^result=ok/m.test(o)) toast(on ? T('inf_aa_done_off', 'Android Auto fix off') : T('inf_aa_done_on', 'Android Auto fix on'), 'ok');
+  else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
+  await aaWifiLoad();
+}
+/* Plan 4 L6: Google features on a Chinese ColorOS build (runtime/asb_cn_gms.sh). Hidden unless
+ * the script offers it (CN build, China-mode feature lines in plain form) or it was started. */
+function cfgRenderCnGmsCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card cn-gms-card'); card.id = 'cnGmsCard'; card.hidden = true;
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('globe_pin'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('inf_cng_title', 'Google features on the Chinese ROM')));
+  const chip = bfxEl('span', 'bfx-chip is-off'); chip.id = 'cnGmsChip'; titles.appendChild(chip);
+  head.appendChild(titles); card.appendChild(head);
+  const txt = bfxEl('div', 'bfx-desc'); txt.id = 'cnGmsText'; card.appendChild(txt);
+  const actions = bfxEl('div', 'bfx-actions');
+  const btn = bfxEl('button', 'bfx-btn bfx-primary'); btn.type = 'button'; btn.id = 'cnGmsBtn';
+  btn.onclick = function (e) { e.stopPropagation(); cnGmsToggle(); };
+  actions.appendChild(btn); card.appendChild(actions);
+  list.appendChild(card);
+  cfgInfLater('cngms', cnGmsLoad);
+}
+let _cnGms = { st: {}, busy: false };
+async function cnGmsLoad() {
+  let o = '';
+  try { o = ((await run('sh ' + MD + '/runtime/asb_cn_gms.sh status')) || {}).stdout || ''; } catch (e) { return; }
+  _cnGms.st = gnssXtraParse(o);
+  cnGmsPaint();
+}
+function cnGmsPaint() {
+  const s = _cnGms.st, c = _el('cnGmsCard');
+  if (!c) return;
+  const state = s.state || 'off';
+  if (state === 'off' && s.offer !== 'yes') { c.hidden = true; return; }
+  const chip = _el('cnGmsChip'), t = _el('cnGmsText'), b = _el('cnGmsBtn');
+  const on = state !== 'off';
+  if (state === 'off') t.textContent = T('inf_cng_offer', 'This Chinese build tells Google Play services to run in China mode, so Location History / Timeline and Nearby / Quick Share stay off. From the next boot ASB hides exactly those feature lines; Undo brings them back. Experimental.');
+  else if (state === 'active') t.textContent = T('inf_cng_active', 'Active: Google Play services no longer sees China mode. If a feature still does not appear, restart Google Play services or the phone once more.');
+  else if (state === 'stale') t.textContent = T('inf_cng_stale', 'Skipped this boot: the system file changed (an update?). Undo, then start again.');
+  else if (state === 'fused') t.textContent = T('inf_gnss_fused', 'Skipped: a boot with it did not finish. Undo it.');
+  else t.textContent = T('inf_cng_after', 'Started. Takes effect after a reboot.');
+  chip.className = 'bfx-chip ' + (state === 'active' ? 'is-ok' : on ? 'is-wait' : 'is-off');
+  chip.textContent = state === 'active' ? T('inf_gnss_chip_on', 'Active') : on ? T('inf_gnss_chip_wait', 'Check') : T('inf_gnss_chip_off', 'Off');
+  b.textContent = on ? T('inf_gnss_undo', 'Undo') : T('inf_gnss_start', 'Start');
+  b.className = 'bfx-btn ' + (on ? 'bfx-secondary' : 'bfx-primary');
+  b.disabled = _cnGms.busy;
+  c.hidden = false;
+}
+async function cnGmsToggle() {
+  if (_cnGms.busy) return;
+  const on = (_cnGms.st.state || 'off') !== 'off';
+  _cnGms.busy = true; cnGmsPaint();
+  let o = '';
+  try { o = ((await run('sh ' + MD + '/runtime/asb_cn_gms.sh ' + (on ? 'undo' : 'apply'))) || {}).stdout || ''; } catch (e) {}
+  _cnGms.busy = false;
+  if (/^result=ok/m.test(o)) toast(on ? T('inf_cng_undone', 'China mode back · after a reboot') : T('inf_cng_started', 'Google features from the next boot'), 'ok');
+  else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
+  await cnGmsLoad();
+}
+/* Plan 4 L7: checked LSPosed fixes for ColorOS (runtime/asb_lsp_catalog.sh, read-only). ASB ships
+ * and installs none of them; each row says what it fixes, where it applies and whether it is
+ * installed, enabled and scoped as its author says. Shown on Oppo-family ROMs only. */
+const LSP_CATALOG = [
+  { id: 'fcmfix', name: 'FCMFix ColorOS', key: 'inf_lsp_fcm', def: 'Push notifications (FCM) on Chinese ColorOS 16/17. Scope: System Framework and Battery (com.oplus.battery). MIT.', url: 'https://github.com/ByteJuno/fcmfix-coloros' },
+  { id: 'aodnotify', name: 'AOD Notify', key: 'inf_lsp_aod', def: 'Notification banners and cards on the ColorOS 17 Always-On Display. Scope: System UI and Always-On Display (com.oplus.aod). GPL-3.0.', url: 'https://github.com/Makish003/AodNotify' },
+  { id: 'fkcoloros', name: 'FKColorOS', key: 'inf_lsp_fk', def: 'Makes ColorOS 17 behaviours configurable: ads in Weather and Theme Store, launcher, hidden apps, auto-brightness. Tested on a OnePlus 15. No open-source licence.', url: 'https://github.com/Mubai-meng/FKColorOS' }
+];
+function cfgRenderLspCatalogCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card lsp-cat-card'); card.id = 'lspCatCard'; card.hidden = true;
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('zygisk_hooks'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('inf_lsp_title', 'LSPosed fixes for ColorOS')));
+  head.appendChild(titles); card.appendChild(head);
+  const txt = bfxEl('div', 'bfx-desc'); txt.id = 'lspCatText'; card.appendChild(txt);
+  const rows = bfxEl('div', 'lsp-cat-rows'); rows.id = 'lspCatRows'; card.appendChild(rows);
+  list.appendChild(card);
+  cfgInfLater('lspcat', lspCatLoad);
+}
+async function lspCatLoad() {
+  let o = '';
+  try { o = ((await run('sh ' + MD + '/runtime/asb_lsp_catalog.sh status')) || {}).stdout || ''; } catch (e) { return; }
+  lspCatPaint(gnssXtraParse(o));
+}
+function lspCatPaint(s) {
+  const c = _el('lspCatCard'), rows = _el('lspCatRows');
+  if (!c || !rows) return;
+  if (s.rom !== 'oplus') { c.hidden = true; return; }
+  _el('lspCatText').textContent = T('inf_lsp_hint', 'Checked LSPosed modules that fix ColorOS problems. ASB does not ship or install them: the button opens the author\'s page.') +
+    (s.lsposed === 'yes' ? '' : '\n' + T('inf_lsp_nolsp', 'LSPosed is not installed: these modules need it.'));
+  _el('lspCatText').style.whiteSpace = 'pre-line';
+  rows.textContent = '';
+  LSP_CATALOG.forEach(function (m) {
+    const st = s['mod_' + m.id] || 'missing';
+    const row = bfxEl('div', 'bfx-note lsp-cat-row');
+    const top = bfxEl('div', 'lsp-cat-top');
+    top.appendChild(bfxEl('b', '', m.name));
+    const chip = bfxEl('span', 'bfx-chip ' + (st === 'enabled' ? 'is-ok' : st === 'missing' ? 'is-off' : 'is-wait'));
+    chip.textContent = st === 'enabled' ? T('inf_lsp_st_on', 'Enabled') : st === 'scope' ? T('inf_lsp_st_scope', 'Scope missing: %1').replace('%1', s['miss_' + m.id] || '?')
+      : st === 'disabled' || st === 'installed' ? T('inf_lsp_st_off', 'Installed, not enabled') : T('inf_lsp_st_none', 'Not installed');
+    top.appendChild(chip); row.appendChild(top);
+    row.appendChild(bfxEl('div', '', T(m.key, m.def)));
+    const b = bfxEl('button', 'bfx-btn bfx-secondary'); b.type = 'button'; b.textContent = T('inf_lsp_open', 'Author\'s page');
+    b.onclick = function (e) { e.stopPropagation(); run("am start -a android.intent.action.VIEW -d '" + m.url + "' >/dev/null 2>&1"); };
+    row.appendChild(b);
+    rows.appendChild(row);
+  });
+  c.hidden = false;
+}
 function cfgRenderScreenshotFixCard(list) {
   /* V66 test38: half the height. Search, app list, add (+) and refresh share one row (the
    * buttons keep their full names as label/tooltip), description and notes fold under "Details", and the
@@ -15344,6 +15507,9 @@ function cfgRenderGroup(list, groupId) {
       cfgRenderSoterFixCard(list);
       cfgRenderCallsHint(list);
       cfgRenderGnssXtraCard(list);
+      cfgRenderAaWifiCard(list);
+      cfgRenderCnGmsCard(list);
+      cfgRenderLspCatalogCard(list);
       cfgRenderPackageFixCards(list, sectionItems);
     }
     else if (section.card === 'junkcleanup') cfgRenderJunkCleanupCard(list);
