@@ -110,6 +110,7 @@ ASB_D_LOUD_NOTE="yalnızca müzik eğrileri; alarm ve zil sesleri dokunulmadı; 
 ASB_D_MIXER="mikser"
 ASB_D_MIXER_TAIL="dosya ayarlandı — dijital ses 84->88"
 ASB_D_MIXER_AGGR="Class-H DAC, HPH HIFI modu, kompander kapalı (agresif)"
+ASB_D_MIXER_AB="Class-AB Hi-Fi amplifikatör, kompander kapalı"
 ASB_D_MIXER_STD="düz EQ, Class-H DAC"
 ASB_D_OVERLAY="overlay yerinde yamalandı (EQ / ses / hi-res / kodekler)"
 ASB_D_CAM_TONE="kamera tonu: device-stock kopyalandı"

@@ -110,6 +110,7 @@ ASB_D_LOUD_NOTE="nur Musikkurven; Wecker und Klingeltöne unverändert; 100% wir
 ASB_D_MIXER="Mixer"
 ASB_D_MIXER_TAIL="Datei(en) angepasst — digitale Lautstärke 84->88"
 ASB_D_MIXER_AGGR="Class-H-DAC, HPH-HIFI-Modus, Kompander aus (aggressiv)"
+ASB_D_MIXER_AB="Class-AB-Hi-Fi-Verstärker, Kompander aus"
 ASB_D_MIXER_STD="flacher EQ, Class-H-DAC"
 ASB_D_OVERLAY="Overlay direkt gepatcht (EQ / Lautstärke / Hi-Res / Codecs)"
 ASB_D_CAM_TONE="Kameraton: device-stock geklont"
