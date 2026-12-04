@@ -8702,6 +8702,9 @@ segment = h[h.index('function parseDeviceInfo('):h.index('function openDevicePag
 # Decorative section/action icons may come only from the fixed inline-SVG registry. Every
 # device-controlled value in this segment still has to use textContent, never markup.
 trusted_icons = segment.replace('glyph.innerHTML = techIcon(icon);', '').replace('glyph.innerHTML = techIcon(kind);', '').replace('label.innerHTML = zygiskHeaderWordmark();', '')
+# The header CPU chip's constant thermometer glyph; its number is set with textContent.
+trusted_icons = trusted_icons.replace('b.innerHTML = HDR_TEMP_SVG + \'<span class="hdr-vt-t"></span>\';', '')
+assert "querySelector('.hdr-vt-t').textContent = v.t" in segment
 assert '.innerHTML' not in trusted_icons and 'textContent' in segment
 assert "['kernel_features', 'dev_sec_kernel_features'" in h
 assert "['metamodule', 'dev_sec_metamodule'" in h
@@ -19406,7 +19409,7 @@ const blk = h.slice(h.indexOf('const _hdrVitals = '), h.indexOf('function zygisk
 chk(!/\brun\(|runBatch|ksu\.exec|setTimeout|setInterval/.test(blk), 'the header segment reads or schedules on its own');
 chk(!/capacity|charg/i.test(blk), 'the header repeats the charge the status bar already shows');
 chk(/stroke-width="1\.95" stroke-linecap="round"/.test(blk), 'the glyph is not drawn like the other ASB icons');
-chk(/_lvLast\.st = st \|\| \{\}; _lvLast\.kv = kv;\n    hdrVitalsSet\(/.test(h), 'the 30 s home pass does not hand its reading to the header');
+chk(/_lvLast\.st = st \|\| \{\}; _lvLast\.kv = kv;\n    if \(typeof hdrVitalsSet === .function.\) hdrVitalsSet\(/.test(h), 'the 30 s home pass does not hand its reading to the header');
 chk(/hdrVitalsSet\(cpuT\);/.test(h), 'the Stock ROM snapshot does not hand its reading to the header');
 function mk(tag) { const e = { tag, children: [], className: '', attrs: {}, hidden: false, textContent: '', _html: '',
   setAttribute(k, v) { this.attrs[k] = String(v); }, appendChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); this.children.push(c); return c; },
@@ -19441,6 +19444,73 @@ process.exit(bad ? 1 : 0);
 JS
 node "$T/t.js" "$H" || { echo "FAIL webui header vitals" >&2; exit 1; }
 echo 'PASS webui header vitals: CPU temperature after Zygisk in every header from readings already taken, ASB glyph, coloured, hidden when stale, opens Monitor; no charge; Logs/Channel filled chips'
+)
+
+t_webui_monitor_history_runtime() (
+# test50 (owner, 04.12): "last 1 min" told nothing. The Monitor sheet keeps a day of readings
+# across visits (thinned, saved, no sampler of its own) and reads them as a period switch,
+# extremes with clock time, change, time per colour zone, a gap-aware chart, the limit insight.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+command -v node >/dev/null 2>&1 || { echo "SKIP webui monitor history: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const h = require('fs').readFileSync(process.argv[2], 'utf8');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const cut = (a, b) => { const i = h.indexOf(a), j = h.indexOf(b, i); if (i < 0 || j < 0) throw new Error('missing ' + a); return h.slice(i, j); };
+const store = {}; global.localStorage = { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = String(v); } };
+const samp = cut('function lviSample() {', 'function lviStepName(');
+chk(!/setInterval|setTimeout|run\(|runBatch/.test(cut('const LVI_HIST_STORE', 'function lviStepName(')), 'the history keeps a timer or reads on its own');
+chk(/lviHistLoad\(\);/.test(samp) && /lviHistSave\(now\)/.test(samp), 'sampling does not load and save the day');
+eval(('var LVI_HIST_MS = 24 * 3600 * 1000, LVI_HIST_FINE_MS = 15 * 60 * 1000, _lviHist = {};\n' + cut('const LVI_HIST_STORE', 'function lviSample() {')).replace(/^const |^let /gm, 'var '));
+const now = Date.now(), pts = [];
+for (let t = now - 3 * 3600e3; t < now - 3 * 3600e3 + 20 * 60e3; t += 2000) pts.push({ t, n: 40 + (t / 1000 % 7), s: '' });
+for (let t = now - 10 * 60e3; t <= now; t += 2000) pts.push({ t, n: 50, s: '50°C' });
+pts.unshift({ t: now - 25 * 3600e3, n: 99, s: '' });
+const comp = lviHistCompact(pts, now);
+chk(comp.every(x => now - x.t <= LVI_HIST_MS), 'a reading older than a day was kept');
+const old = comp.filter(x => now - x.t > LVI_HIST_FINE_MS);
+chk(old.length > 30 && old.every((x, i) => !i || x.t - old[i - 1].t >= 30000), 'older readings are not thinned to one per 30 s: ' + old.length);
+chk(comp.filter(x => now - x.t <= LVI_HIST_FINE_MS).length === 301, 'the last fifteen minutes lost resolution');
+_lviHist['smart:cpu'] = pts.slice(1); lviHistSave(now);
+const saved = JSON.parse(store.asb_lvi_hist);
+chk(saved.v === 1 && saved.h['smart:cpu'].length <= 1200 && saved.h['smart:cpu'].slice(-1)[0][2] === '50°C', 'the saved day lost its unit or grew unbounded');
+_lviHist = {}; _lviHistLoaded = false; lviHistLoad();
+chk(_lviHist['smart:cpu'] && _lviHist['smart:cpu'].length === saved.h['smart:cpu'].length, 'the day did not come back after Monitor was reopened');
+store.asb_lvi_hist = '{"v":1,"h":{"x;rm":[[1,2]],"smart:gpu":"bad"}}'; _lviHist = {}; _lviHistLoaded = false; lviHistLoad();
+chk(!Object.keys(_lviHist).length, 'a malformed store was loaded');
+/* The sheet. */
+function mk(tag) { const e = { tag, children: [], className: '', attrs: {}, style: {}, _t: '', hidden: false,
+  get childNodes() { return this.children; }, get textContent() { return this._t + this.children.map(c => c.textContent).join(' '); }, set textContent(v) { this._t = String(v); this.children = []; },
+  setAttribute(k, v) { this.attrs[k] = String(v); }, appendChild(c) { this.children.push(c); return c; } }; return e; }
+global.document = { createElement: mk, createElementNS: (ns, t) => mk(t) };
+global.T = (k, d) => d; global.logReportDur = m => m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min';
+global._selectedProfile = 'smart';
+eval((cut('const LVI_SCALES = ', 'const LVS_FB') + cut('const LVS_FB', 'function lviKeyOf(') + cut('function lviStepName(', 'function lviScaleRender(') + cut('function lviFmt(n) {', '/* The Trend sheet') + cut('function lviHistRender(box, key, color, extra) {', '/* Raw facts behind a tile')).replace(/^const |^let /gm, 'var '));
+_lviHist = { 'smart:cpu': [] };
+let k = 0;
+for (let t = now - 5 * 3600e3; t < now - 5 * 3600e3 + 30 * 60e3; t += 3000) _lviHist['smart:cpu'].push({ t, n: 38 + (k++ % 5), s: '' });
+for (let t = now - 20 * 60e3; t <= now; t += 3000) _lviHist['smart:cpu'].push({ t, n: t > now - 8 * 60e3 && t < now - 4 * 60e3 ? 63 : 44, s: '44°C' });
+const find = (e, c, out = []) => { if ((String(e.className) + ' ' + (e.attrs.class || '')).split(' ').includes(c)) out.push(e); e.children.forEach(x => find(x, c, out)); return out; };
+let box = mk('div'); lviHistRender(box, 'cpu', 'green', []);
+const wins = find(box, 'lvh-win');
+chk(wins.map(w => w.textContent).join(',') === '15 min,1 h,6 h' && wins[2].attrs['aria-pressed'] === 'true', 'period switch: ' + wins.map(w => w.textContent + ':' + w.attrs['aria-pressed']).join(','));
+const stats = find(box, 'lvh-stat');
+chk(stats.length === 4 && /38°C/.test(stats[0].textContent) && /63°C/.test(stats[2].textContent) && /\d\d:\d\d/.test(stats[2].textContent), 'extremes with their clock time: ' + stats.map(s => s.textContent).join(' | '));
+chk(find(box, 'lvh-cat-seg').length >= 2 && /норм|normal/.test(find(box, 'lvh-cat-legend')[0].textContent), 'time per colour zone is missing');
+chk(/Above about 60 °C/.test(find(box, 'lvh-insight')[0].textContent) && /4 min/.test(find(box, 'lvh-insight')[0].textContent), 'the limit insight: ' + (find(box, 'lvh-insight')[0] || {}).textContent);
+chk(find(box, 'lvh-spark')[0].children.filter(c => c.tag === 'polyline').length === 2, 'the chart joined two visits across the closed gap');
+chk(/Measured/.test(find(box, 'lvh-cov')[0].textContent), 'the sheet does not say how much was measured');
+wins[0].onclick();
+chk(find(box, 'lvh-win')[0].attrs['aria-pressed'] === 'true' && find(box, 'lvh-spark')[0].children.filter(c => c.tag === 'polyline').length === 1, 'the 15-minute period did not narrow the sheet');
+_lviHist = { 'smart:cpu': _lviHist['smart:cpu'].map(x => Object.assign({}, x, { n: 41 })) }; _lviHistWin = 0;
+box = mk('div'); lviHistRender(box, 'cpu', 'green', []);
+chk(/19° left before the limit/.test(find(box, 'lvh-insight')[0].textContent), 'the headroom insight: ' + (find(box, 'lvh-insight')[0] || {}).textContent);
+process.exit(bad ? 1 : 0);
+JS
+node "$T/t.js" "$H" || { echo "FAIL webui monitor history" >&2; exit 1; }
+echo 'PASS webui monitor history: a day kept across visits (thinned, bounded, validated), period switch, extremes with time, change, time per zone, gap-aware chart, limit insight'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
