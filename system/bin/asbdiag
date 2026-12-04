@@ -5644,6 +5644,12 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
     P "     provider   : kind=$(_zd_pfield provider_kind) builtin_payload=$(_zd_pfield builtin_payload) coexistence=$(_zd_pfield coexistence_class) root_stack=$(_zd_pfield root_stack)"
     # KriZygisk reports its own runtime through a documented status interface (read-only).
     [ "$(_zd_pfield provider_kind)" = krizygisk ] && P "     krizygisk  : runtime=$(_zd_pfield runtime_state) monitor=$(_zd_pfield krizygisk_monitor) zygote=[$(_zd_pfield krizygisk_zygote)] daemon=[$(_zd_pfield krizygisk_daemon)] watcher=[$(_zd_pfield krizygisk_config_watcher)] safe_resetprop=$(_zd_pfield krizygisk_safe_resetprop)"
+    # KriZygisk's own guard (any registry verdict): rival = it sat this boot out next to another Zygisk.
+    _zd_kg="$(_zd_pfield krizygisk_guard)"; _zd_kl="$(_zd_pfield krizygisk_leftovers)"
+    if [ "$_zd_kg" != unknown ] || [ "$_zd_kl" != unknown ]; then
+      P "     kz guard   : state=$_zd_kg leftovers=$(printf '%s' "$_zd_kl" | sed 's/^unknown$/none listed/')"
+      [ "$_zd_kg" = rival ] && P "  [WARN] KriZygisk did not start this boot: another Zygisk is enabled ($(_zd_pfield krizygisk_rival)). Keep one and reboot; nothing was disabled."
+    fi
     P "     injection  : loaded=$(_asb_zdiag_field loaded_processes) freshness=$(_asb_zdiag_field state_freshness) age_ms=$(_asb_zdiag_field state_age_ms) events=$(_asb_zdiag_field events_total) spawn=$(_asb_zdiag_field spawn_events)"
     P "     tracking   : allowlisted_starts=$(_asb_zdiag_field observe_requested) legacy_socket_kept=$(_asb_zdiag_field observe_retained) process_fd=$(_asb_zdiag_field observe_pidfd) untracked=$(_asb_zdiag_field observe_untracked) watching_now=$(_asb_zdiag_field observe_watching) exits_by_fd=$(_asb_zdiag_field exits_pidfd) exits_by_socket=$(_asb_zdiag_field exits_peer) excluded=$(_asb_zdiag_field excluded_spawns)"
     P "     policy     : written_gen=$(_asb_zdiag_field policy_generation) acknowledged_gen=$(_asb_zdiag_field policy_seen_generation) allowlisted_apps=$(_asb_zdiag_field enabled_packages)"
