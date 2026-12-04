@@ -137,7 +137,8 @@ else
     fi
     if grep -q 'RX HPH Mode"' "$_m" 2>/dev/null; then
       HPHMODE_FILES=$((HPHMODE_FILES+1))
-      _hi=$(grep -c "RX HPH Mode\" value=\"${DAC_CLS:-CLS_H_HIFI}\"" "$_m" 2>/dev/null)
+      _hpat="RX HPH Mode\" value=\"${DAC_CLS:-CLS_H_HIFI}\""
+      _hi=$(grep -c "$_hpat" "$_m" 2>/dev/null)
       _ul=$(grep -c 'RX HPH Mode" value="CLS_H_ULP"' "$_m" 2>/dev/null)
       HIFI=$((HIFI+_hi)); ULP_LEFT=$((ULP_LEFT+_ul))
     fi
