@@ -25675,7 +25675,7 @@ async function zygiskAotPackage(action, pkg) {
 let _zyLsp = null, _lspArm = '', _lspArmAt = 0, _lspRefreshAsked = false;
 function lspLiteParse(out) {
   const g = { ok: false, lspd: false, db: 'unknown', auto: false, pending: false, age: -1, refreshing: false, unusedDays: 21,
-    usage: 'unknown', ledger: false, mods: [], cands: [], journal: [], ab: {}, events: [] };
+    usage: 'unknown', ledger: false, mods: [], cands: [], journal: [], ab: {}, back: {}, events: [] };
   const num = function (v) { const n = parseInt(v, 10); return isFinite(n) ? n : 0; };
   const pk = function (v) { return /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(v || ''); };
   String(out || '').split('\n').forEach(function (ln) {
@@ -25705,9 +25705,12 @@ function lspLiteParse(out) {
       g.cands.push({ mod: f[1], app: f[2], why: f[4], bg: num(f[5]), idle: num(f[6]), crash: num(f[7]), auto: f[8] === '1' });
     else if (f[0] === 'j' && f.length === 10 && /^\d+$/.test(f[1]) && /^(user|auto|ab)$/.test(f[3]) && /^(scope_del|module_off|module_on)$/.test(f[4]) && pk(f[5]))
       g.journal.push({ id: f[1], at: num(f[2]), kind: f[3], action: f[4], mod: f[5], app: pk(f[6]) ? f[6] : '', active: f[9] === 'active' });
+    else if (f[0] === 'back' && f.length === 4 && pk(f[1]) && pk(f[2]) && /^\d+$/.test(f[3]))
+      g.back[f[1] + '|' + f[2]] = f[3];
     else if (f[0] === 'ab' && f.length === 3 && /^[a-z_0-9]+$/.test(f[1]))
       g.ab[f[1]] = f[2];
   });
+  g.cands.forEach(function (c) { if (g.back[c.mod + '|' + c.app]) c.back = g.back[c.mod + '|' + c.app]; });
   const rank = { heavy: 0, watch: 1, light: 2, off: 3 };
   g.mods.sort(function (a, b) { return rank[a.verdict] - rank[b.verdict] || b.apps - a.apps || (a.pkg < b.pkg ? -1 : 1); });
   return g;
@@ -25865,6 +25868,7 @@ function lspLiteCard() {
         : c.idle >= 9999 ? T('lsp_c_never', '%a: not opened, %b background starts/day').replace('%b', c.bg >= 0 ? String(c.bg) : '?')
         : T('lsp_c_unused', '%a: not opened for %d days, %b background starts/day').replace('%d', String(c.idle)).replace('%b', c.bg >= 0 ? String(c.bg) : '?');
       why.appendChild(logReportNote(txt.replace('%a', nm(c.app))));
+      if (c.back) why.appendChild(logReportNote(T('lsp_c_back', '%a came back after change #%j removed it: put back by the module or by you, so ASB does not remove it automatically again').replace('%a', nm(c.app)).replace('%j', c.back)));
     });
     if (m.reasons.length + mc.length) w.appendChild(why);
     const n = mc.length;

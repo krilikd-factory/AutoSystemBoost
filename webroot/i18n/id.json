@@ -5259,5 +5259,6 @@
   "zy_hero_apps": "aplikasi dipilih",
   "zy_hero_feats": "fitur aktif",
   "zy_controls_title": "Sakelar",
-  "zy_controls_on": "%1 dari %2 aktif"
+  "zy_controls_on": "%1 dari %2 aktif",
+  "lsp_c_back": "%a kembali setelah perubahan #%j: dikembalikan oleh modul atau oleh Anda, jadi ASB tidak menghapusnya otomatis lagi"
 }

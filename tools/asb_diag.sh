@@ -3980,8 +3980,12 @@ if [ "$_sf_bad" = 1 ]; then
   else
     NOTE "  likely culprit: not named - no per-source abort counters on this kernel"
   fi
+elif [ $(( _sf_ok + _sf_fail )) -eq 0 ] && [ "$_sf_fsd_n" -gt 0 ]; then
+  # Fresh boot: the kernel has made no attempt yet, while Android's counter covers the time
+  # since the last unplug and may include an earlier boot. "0 failed of 0" read as a verdict.
+  NOTE "sleep attempts: none yet since this boot; Android's FailedSuspendDelay ${_sf_fsd_s} s / ${_sf_fsd_n}x covers the time since the last unplug (may include an earlier boot)"
 elif [ "$_sf_fail" -gt 0 ] || [ "$_sf_fsd_n" -gt 0 ]; then
-  NOTE "sleep attempts: mostly succeed (${_sf_fail} failed of $(( _sf_ok + _sf_fail ))${_sf_fsd_n:+, FailedSuspendDelay ${_sf_fsd_s} s / ${_sf_fsd_n}x})"
+  NOTE "sleep attempts: mostly succeed (${_sf_fail} failed of $(( _sf_ok + _sf_fail )) since boot${_sf_fsd_n:+; FailedSuspendDelay ${_sf_fsd_s} s / ${_sf_fsd_n}x since the last unplug})"
 fi
 # end F2
 # The measured screen-off drain the governor learns (windows of 60+ min on battery). This
@@ -5736,7 +5740,7 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
       printf '%s\n' "$_zg_out" | awk -F'|' '$1 == "active" { printf "       restricted now: %s (%s, restricted after %s starts, %s starts since%s)\n", $2, $5, $4, ($6 == "" ? "?" : $6), ($5 == "loop_on" ? ", held until epoch " $7 : "") }
           $1 == "held" { printf "       unused app restricted by the owner: %s (background starts/day x10 before %s, after %s)\n", $2, $4, ($5 < 0 ? "counting" : $5) }
           $1 == "suggest" { printf "       unused app suggested: %s (%s background starts in %.1f days, never opened)\n", $2, $3, $4 / 10 }
-          $1 == "bg" { printf "       background starts since enabled: %s %s (screen off %s, screen on %s, opened %s)\n", $2, $3, $4, $5, $6 }
+          $1 == "bg" { printf "       background starts since enabled: %s %s (of all starts: screen off %s, screen on %s, minus %s opened by you)\n", $2, $3, $4, $5, $6 }
           $1 == "night" { printf "       screen-off period of %d min: %s process starts, %s app(s) restricted, most: %s\n", int(($3 - $2) / 60), $4, $5, $6 }' \
         | head -n 24 | while IFS= read -r _zg_l; do P "$_zg_l"; done
     fi
@@ -5756,7 +5760,9 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
           printf "\n"
         }
         $1 == "exclude" { printf "       excluded by the owner: %s (never compiled by ASB)\n", $2 }
-        $1 == "event" && ($4 == "reset" || $4 == "reset_failed") { printf "       compile state reset for %s: %s%s\n", $3, $5, ($4 == "reset_failed" ? " (Android refused the reset)" : "") }' | while IFS= read -r _za_l; do P "$_za_l"; done
+        $1 == "event" && ($4 == "reset" || $4 == "reset_failed") { split($5, rs, ">")
+          if ($4 == "reset" && rs[1] == rs[2] && rs[1] != "unknown") printf "       compile state reset for %s: was already %s, nothing to undo\n", $3, rs[1]
+          else printf "       compile state reset for %s: %s%s\n", $3, $5, ($4 == "reset_failed" ? " (Android refused the reset)" : "") }' | while IFS= read -r _za_l; do P "$_za_l"; done
     fi
     if [ -f "$MODDIR/runtime/asb_zygisk_park.sh" ]; then
       _zk_out="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_park.sh" status 2>/dev/null)"
@@ -5818,6 +5824,7 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
         printf '%s\n' "$_ll_out" | awk -F'|' '
             $1 == "mod" { printf "       module %s: %s, %s scope(s), reach %s, verdict %s (%s), background starts/day %s, unused scopes %s, hook crashes %s\n", $2, ($3 == 1 ? "on" : "off"), $4, $5, $6, $7, ($8 < 0 ? "unknown" : $8), $9, $10 }
             $1 == "cand" { printf "       lighten %s in %s: %s (background starts/day %s, days unused %s, crashes %s, automatic %s)\n", $2, $3, $5, ($6 < 0 ? "unknown" : $6), ($7 == 9999 ? "never" : $7), $8, ($9 == 1 ? "yes" : "no") }
+            $1 == "back" { printf "       came back: %s in %s after change #%s removed it - not removed automatically again\n", $2, $3, $4 }
             $1 == "j" { printf "       change #%s %s by %s: %s %s %s (%s)\n", $2, $3, $4, $5, $6, $7, $10 }
             $1 == "ab" && $2 ~ /^(module|phase|result|a_off|b_off|a_on|b_on|a_cpu|b_cpu|reason|profile_changed)$/ { ab = ab (ab ? " " : "") $2 "=" $3 }
             END { if (ab) printf "       A/B: %s\n", ab }' | head -n 40 | while IFS= read -r _ll_l; do P "$_ll_l"; done

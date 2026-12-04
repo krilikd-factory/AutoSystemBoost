@@ -147,6 +147,7 @@ _assess() {
     [ -s "$KEEP" ] && sed 's/^/K|/' "$KEEP"
     [ -s "$NFL" ] && cut -d'|' -f1 "$NFL" | sed 's/^/K|/'
     [ -s "$AB" ] && sed 's/^/A|/' "$AB"
+    [ -s "$JOUR" ] && awk -F'|' 'NF == 9 && $4 == "scope_del" && $9 == "active" { print "J|" $5 "|" $6 "|" $1 }' "$JOUR"
   } | awk -v now="$(_now)" -v up="${_aup:-0}" -v ud="$UNUSED_D" -v bgmin="$BG_MIN" -v cmin="$CRASH_MIN" -v wide="$WIDE" -v bgh="$BG_HEAVY" '
     function prot(p) {
       if (p in K) return 1
@@ -168,6 +169,7 @@ _assess() {
     t == "L|" { n = split(r, f, " "); if (n == 4) { b = f[2] + f[3] - f[4]; if (b < f[2]) b = f[2]; bg[f[1]] = b; led = 1 } next }
     t == "K|" { K[r] = 1; next }
     t == "A|" { if (r ~ /^module=/) abm = substr(r, 8); else if (r ~ /^result=/) abr = substr(r, 8); next }
+    t == "J|" { n = split(r, f, "|"); if (n == 3) gone[f[1] "|" f[2]] = f[3]; next }
     END {
       upd = up / 86400; if (upd < 0.25) upd = 0.25
       for (i = 1; i <= ns; i++) {
@@ -190,6 +192,7 @@ _assess() {
         if (why == "") continue
         au = (why == "crash" && c >= cmin) || (why == "unused" && rate >= bgmin && !prot(a))
         if (why == "unused") uc[m]++
+        if ((m "|" a) in gone) { au = 0; printf "back|%s|%s|%s\n", m, a, gone[m "|" a] }
         printf "cand|%s|%s|%s|%s|%d|%d|%d|%d\n", m, a, u, why, rate, idle, c, au ? 1 : 0
       }
       for (i = 1; i <= nm; i++) {

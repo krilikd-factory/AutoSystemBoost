@@ -5259,5 +5259,6 @@
   "zy_hero_apps": "gewählte Apps",
   "zy_hero_feats": "Funktionen an",
   "zy_controls_title": "Schalter",
-  "zy_controls_on": "%1 von %2 an"
+  "zy_controls_on": "%1 von %2 an",
+  "lsp_c_back": "%a ist nach Änderung #%j zurück: vom Modul oder von dir wieder eingetragen, daher entfernt ASB es nicht erneut automatisch"
 }
