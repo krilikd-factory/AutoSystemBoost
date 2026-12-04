@@ -416,6 +416,9 @@ _status() {
   if [ -f "$HEAVY" ]; then echo "heavy_apps=$(grep -c . "$HEAVY" 2>/dev/null)"; else echo 'heavy_apps=-1'; fi
   _assess "$_si"
   [ -s "$JOUR" ] && tail -n 30 "$JOUR" | awk -F'|' 'NF == 9 { print "j|" $0 }'
+  [ -s "$JOUR" ] && { printf '%s\n' "$_si" | awk -F'|' 'NF == 4 && $1 == "scope" { print "S|" $2 "|" $3 }'
+    awk -F'|' 'NF == 9 && $4 == "scope_del" && $9 == "active" { print "J|" $5 "|" $6 "|" $1 }' "$JOUR"; } \
+    | awk -F'|' '$1 == "S" { s[$2 "|" $3] = 1; next } $1 == "J" && (($2 "|" $3) in s) { print "jback|" $4 }'
   [ -s "$AB" ] && awk -F= 'NF == 2 && $1 ~ /^[a-z_0-9]+$/ && $2 ~ /^[A-Za-z0-9_.:,-]*$/ { print "ab|" $1 "|" $2 }' "$AB"
   [ -s "$EV" ] && tail -n 12 "$EV" | awk -F'|' 'NF == 5 { print "ev|" $0 }'
   return 0
