@@ -19390,6 +19390,59 @@ PY
 echo 'PASS webui rate evidence: no since-boot rate from one immature step, profile history needs 15 min and two steps, a screen-on drain is red only when one battery step lower is still red (summary, diagnosis, capture row)'
 )
 
+t_webui_header_vitals_runtime() (
+# test50 (owner, 04.12): the meta capsule's fourth segment shows the CPU temperature from readings
+# the home pass already took - no read of its own, no timer, no charge (the status bar has it) -
+# hides when stale, sits after Zygisk in every header and opens Monitor. Logs/Channel are chips.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+command -v node >/dev/null 2>&1 || { echo "SKIP webui header vitals: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const h = require('fs').readFileSync(process.argv[2], 'utf8');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const blk = h.slice(h.indexOf('const _hdrVitals = '), h.indexOf('function zygiskHeaderPublish(d) {'));
+chk(!/\brun\(|runBatch|ksu\.exec|setTimeout|setInterval/.test(blk), 'the header segment reads or schedules on its own');
+chk(!/capacity|charg/i.test(blk), 'the header repeats the charge the status bar already shows');
+chk(/stroke-width="1\.95" stroke-linecap="round"/.test(blk), 'the glyph is not drawn like the other ASB icons');
+chk(/_lvLast\.st = st \|\| \{\}; _lvLast\.kv = kv;\n    hdrVitalsSet\(/.test(h), 'the 30 s home pass does not hand its reading to the header');
+chk(/hdrVitalsSet\(cpuT\);/.test(h), 'the Stock ROM snapshot does not hand its reading to the header');
+function mk(tag) { const e = { tag, children: [], className: '', attrs: {}, hidden: false, textContent: '', _html: '',
+  setAttribute(k, v) { this.attrs[k] = String(v); }, appendChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); this.children.push(c); return c; },
+  get lastElementChild() { return this.children[this.children.length - 1] || null; },
+  set innerHTML(v) { this._html = v; const t = mk('span'); t.className = 'hdr-vt-t'; this.children = [mk('svg'), t]; },
+  get innerHTML() { return this._html; },
+  querySelector(sel) { const c = sel.slice(1); const walk = n => { for (const x of n.children) { if (String(x.className).split(' ').includes(c)) return x; const r = walk(x); if (r) return r; } return null; }; return walk(this); } };
+  return e; }
+const hosts = [mk('div'), mk('div'), mk('div')];
+hosts.forEach(x => { const z = mk('button'); z.className = 'zygisk-header-link'; x.appendChild(z); });
+global.document = { createElement: mk, querySelectorAll: s => s === '.hdr-info' ? hosts : [] };
+global.T = (k, d) => d; let opened = 0; global.openLivePage = () => { opened++; }; global._liveOpen = false;
+eval(blk.replace(/^const /gm, 'var '));
+hdrVitalsSet(0);
+chk(!hosts[0].querySelector('.hdr-vitals'), 'an empty reading painted a segment');
+hdrVitalsSet(38); hdrVitalsSet(39.4);
+hosts.forEach(x => {
+  const v = x.querySelector('.hdr-vitals');
+  chk(v && x.lastElementChild === v && x.children.length === 2, 'one segment after Zygisk in each header');
+  chk(!v.hidden && v.querySelector('.hdr-vt-t').textContent === '39°C', 'segment shows the temperature');
+  chk(/39 °C/.test(v.attrs['aria-label']), 'segment has an accessible name');
+});
+const v0 = hosts[0].querySelector('.hdr-vitals');
+hdrVitalsSet(47); chk(/is-mid/.test(v0.className), 'a warm CPU is not coloured');
+hdrVitalsSet(58); chk(/is-bad/.test(v0.className), 'a hot CPU is not coloured');
+v0.onclick(); _liveOpen = true; v0.onclick();
+chk(opened === 1, 'a tap opens Monitor once and does nothing on Monitor itself');
+_hdrVitals.at = Date.now() - 301000; hdrVitalsPaint();
+chk(v0.hidden, 'a reading older than five minutes stays on screen');
+chk(/\.header \.status-row \.island-btn \{ flex: 1 1 0;[^}]*background:/.test(h), 'Logs/Channel are not filled chips');
+process.exit(bad ? 1 : 0);
+JS
+node "$T/t.js" "$H" || { echo "FAIL webui header vitals" >&2; exit 1; }
+echo 'PASS webui header vitals: CPU temperature after Zygisk in every header from readings already taken, ASB glyph, coloured, hidden when stale, opens Monitor; no charge; Logs/Channel filled chips'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
