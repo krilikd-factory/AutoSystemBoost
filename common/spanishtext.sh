@@ -42,6 +42,12 @@ ASB_SEC_PERF="RENDIMIENTO"
 ASB_SEC_LOCATION="UBICACIÓN"
 ASB_SEC_WIFI="WIFI"
 ASB_SEC_SYSTEM="SISTEMA"
+# Install log sections in WebUI category order (test53).
+ASB_SEC_IFACE="INTERFAZ"
+ASB_SEC_FEEL="PANTALLA Y RESPUESTA"
+ASB_SEC_NET="RED"
+ASB_SEC_BATTERY="BATERÍA"
+ASB_SEC_KERNEL="KERNEL"
 ASB_L_MIRROR_AUDIO_TOTAL="copiados %s archivo(s) de configuración de audio de %s carpeta(s) device-native — ASB edita las copias, nunca el sistema"
 # Zygisk package summary: staged payload, never a runtime-success claim.
 ASB_SEC_ZYGISK="ZYGISK OBSERVER"

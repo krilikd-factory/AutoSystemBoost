@@ -42,6 +42,12 @@ ASB_SEC_PERF="PERFORMANS"
 ASB_SEC_LOCATION="KONUM"
 ASB_SEC_WIFI="WI-FI"
 ASB_SEC_SYSTEM="SİSTEM"
+# Install log sections in WebUI category order (test53).
+ASB_SEC_IFACE="ARAYÜZ"
+ASB_SEC_FEEL="EKRAN VE DOKUNUŞ"
+ASB_SEC_NET="AĞ"
+ASB_SEC_BATTERY="PİL"
+ASB_SEC_KERNEL="ÇEKİRDEK"
 ASB_L_MIRROR_AUDIO_TOTAL="%s ses yapılandırma dosyası %s device-native klasörden kopyalandı — ASB kopyaları düzenler, sistemi asla"
 # Zygisk package summary: staged payload, never a runtime-success claim.
 ASB_SEC_ZYGISK="ZYGISK OBSERVER"

@@ -3172,7 +3172,7 @@ if command -v ip >/dev/null 2>&1 || [ -x "$_dip" ]; then
     _di="$(printf '%s' "$_dr" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
     [ -n "$_di" ] || continue
     case "$_di" in lo|dummy*|ifb*|vgate*|sit*|ip6tnl*) continue ;; esac
-    _dcc="$(printf '%s' "$_dr" | grep -oE 'congctl [a-z_]+' | cut -d' ' -f2)"
+    _dcc="$(printf '%s' "$_dr" | grep -oE 'congctl [a-z0-9_]+' | cut -d' ' -f2)"
     _dw="$(printf '%s' "$_dr" | grep -oE 'initcwnd [0-9]+ initrwnd [0-9]+')"
     _dq="$(tc qdisc show dev "$_di" 2>/dev/null | head -1 | awk '{print $2}')"
     NOTE "link $_di: qdisc=${_dq:-?} congctl=${_dcc:-<global>} ${_dw:-no-window-tuning}"
@@ -4874,9 +4874,31 @@ else
 fi
 NOTE "phantom_procs = $(cfg phantom_procs)  ·  live: $(settings get global settings_enable_monitor_phantom_procs 2>/dev/null)"
 _fz_live="$(settings get global cached_apps_freezer 2>/dev/null)"
-_fz_n="$(cat /sys/fs/cgroup/uid_*/pid_*/cgroup.freeze 2>/dev/null | grep -c '^1$')"
-_fz_all="$(ls -d /sys/fs/cgroup/uid_*/pid_* 2>/dev/null | wc -l | tr -d ' ')"
-NOTE "app_freezer = $(cfg app_freezer)  ·  live: ${_fz_live:-null} (null = ROM default)  ·  frozen now: ${_fz_n:-0} of ${_fz_all:-0} app processes"
+# test52 printed "frozen now: 0 of 0": the per-app cgroups are not always at the cgroup v2
+# root. Try the layouts Android uses (v2 root, v2 under apps/, the v1 freezer) and say which
+# one answered; with none of them there is no count to give, which is not the same as 0.
+_fz_n=""; _fz_all=""; _fz_src=""
+for _fz_root in /sys/fs/cgroup /sys/fs/cgroup/apps; do
+  ls -d "$_fz_root"/uid_*/pid_* >/dev/null 2>&1 || continue
+  _fz_all="$(ls -d "$_fz_root"/uid_*/pid_* 2>/dev/null | wc -l | tr -d ' ')"
+  _fz_n="$(cat "$_fz_root"/uid_*/pid_*/cgroup.freeze 2>/dev/null | grep -c '^1$')"
+  _fz_src="${_fz_root#/sys/fs/cgroup}"; _fz_src="cgroup v2${_fz_src:+ $_fz_src}"
+  break
+done
+if [ -z "$_fz_src" ] && [ -r /dev/freezer/frozen/cgroup.procs ]; then
+  _fz_n="$(grep -c . /dev/freezer/frozen/cgroup.procs 2>/dev/null)"
+  _fz_un="$(grep -c . /dev/freezer/unfrozen/cgroup.procs 2>/dev/null)"
+  _fz_all="$(( ${_fz_n:-0} + ${_fz_un:-0} ))"
+  _fz_src="cgroup v1 freezer"
+fi
+_fz_dc="$(device_config get activity_manager_native_boot use_freezer 2>/dev/null)"
+case "$_fz_dc" in true|false) : ;; *) _fz_dc="unset" ;; esac
+if [ -n "$_fz_src" ]; then
+  _fz_now="frozen now: ${_fz_n:-0} of ${_fz_all:-0} app processes ($_fz_src)"
+else
+  _fz_now="frozen now: not exposed (no per-app freezer cgroup found)"
+fi
+NOTE "app_freezer = $(cfg app_freezer)  ·  live: ${_fz_live:-null} (null = ROM default)  ·  use_freezer: $_fz_dc  ·  $_fz_now"
 if [ -r /proc/sys/kernel/sched_schedstats ]; then
   NOTE "kernel_sched_stats = $(cfg kernel_sched_stats)  ·  live: $(cat /proc/sys/kernel/sched_schedstats 2>/dev/null)  ·  saved baseline: $(head -n 1 /data/adb/asb/kernel_sched_stats.prev 2>/dev/null || echo none)"
 else
