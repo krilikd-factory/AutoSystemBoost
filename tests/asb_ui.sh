@@ -9285,7 +9285,8 @@ async function run(cmd) {
 }
 EOF
   sed -n '/^const BATTERY_FIX_SCRIPT = MD/,/^function cfgOpenInfirmary() {/p' "$H" | sed '/^function cfgOpenInfirmary() {/d'
-  for fn in cfgValLabel infAdviceValue infAdviceRecommendations infAdviceReadConfig infAdvicePaint infAdviceApply; do
+  sed -n '/^const INF_PKG_RE = /,/^let _infAdviceOpen = /p' "$H"
+  for fn in cfgValLabel infAdviceValue infAdviceCurrent infAdviceRecommendations infAdviceReadConfig infAdvicePaint infAdviceApply infFixPkg infFixId infFixFor infFixLabel infFixNeedsConfirm infFixSh infFixOpenCmd infFixCmd infFixParse infFixProbe infFixRun infAdviceRowEl; do
     sed -n "/^async function $fn(/,/^}/p; /^function $fn(/,/^}/p" "$H"
   done
   cat <<'EOF'
@@ -15727,15 +15728,16 @@ const find=(e,cls)=>e.className===cls?e:(e.children||[]).map(c=>find(c,cls)).fin
 /* Real trend renderer: measured polyline plus whole-window regression, no fake one-point chart. */
 {
  const document={createElement:mk,createElementNS:(ns,tag)=>mk(tag)};
- const T=(k,f)=>f,logReportDur=n=>n+' min';
- const _lviHist={'smart:cpu':[{t:1000,n:30},{t:31000,n:31},{t:61000,n:32}]};
+ const T=(k,f)=>f,logReportDur=n=>(n>=60?(n/60)+' h':n+' min');
+ let _lviHist={'smart:cpu':[{t:1000,n:30},{t:31000,n:31},{t:61000,n:32}]};
  const _stockTrendSamples=[{t:1000,c:40},{t:31000,c:42},{t:61000,c:41}];
- const _selectedProfile='smart';
- eval(slice('function lviFmt(n) {','function lviHistRender('));
+ let _selectedProfile='smart';
+ eval(slice('function lviFmt(n) {','/* Raw facts behind a tile'));
  let b=mk('div');lviTrendRender(b,'trend','green');
  chk(find(b,'lvt-line').attrs.points.split(' ').length===3,'Smart did not chart CPU history');
  chk(find(b,'lvt-overall').attrs.x2==='296.0','overall regression line missing');
  chk(b.textContent.includes('30 °C → 32 °C')&&b.textContent.includes('+2.0'),'Smart summary: '+b.textContent);
+ chk(find(b,'lvh-stats')&&b.textContent.includes('Rate now'),'trend sheet has no min/max/change/rate grid');
  /* V66-test22: the chart, its dashed line and the rate describe one measured window; the
   * governor signal (the heading) is printed apart, with a note when the two disagree. SVG Y
   * grows downwards: a cooling chart has y2 > y1 whatever the governor says. */
@@ -15743,15 +15745,33 @@ const find=(e,cls)=>e.className===cls?e:(e.children||[]).map(c=>find(c,cls)).fin
  _smartTrendSlopePerMin=2.5;b=mk('div');lviTrendRender(b,'trend','green');
  let overall=find(b,'lvt-overall').attrs;
  chk(Number(overall.y2)>Number(overall.y1)&&b.textContent.includes('−4.0')&&b.textContent.includes('+2.5')&&find(b,'lvh-line lvt-note'),'a cooling chart must keep its own falling line and explain the warming governor signal: '+b.textContent);
- _smartTrendSlopePerMin=-2.5;b=mk('div');lviTrendRender(b,'trend','green');
- chk(!find(b,'lvh-line lvt-note'),'agreeing signals still got a note');
+ chk(find(b,'lvh-line lvt-gov')&&b.textContent.includes('hottest core'),'governor signal is not labelled as what it is');
+ _smartTrendSlopePerMin=-3.5;b=mk('div');lviTrendRender(b,'trend','green');
+ chk(!find(b,'lvh-line lvt-note')&&find(b,'lvh-line lvt-gov'),'agreeing signals still got a note, or the signal line vanished');
  _smartTrendSlopePerMin=null;
- b=mk('div');lviTrendRender(b,'strend','amber');
+ /* test52: a day of history gets the period switch with 12 h, gaps break the line, and the
+  * rate/dashed line stay on the current stretch. */
+ const H=3600000,day=[];
+ for(let i=0;i<40;i++)day.push({t:1000+i*30000,n:35+i*0.05});
+ for(let i=0;i<40;i++)day.push({t:13*H+i*30000,n:38});
+ for(let i=0;i<20;i++)day.push({t:20*H+i*30000,n:40+i*0.5});
+ _lviHist['smart:cpu']=day;_lviTrendWin=0;b=mk('div');lviTrendRender(b,'trend','green');
+ const wins=find(b,'lvh-wins');
+ chk(wins&&wins.children.map(x=>x.textContent).join(',')==='15 min,1 h,6 h,12 h,24 h','period switch: '+(wins?wins.children.map(x=>x.textContent):'none'));
+ chk(wins.children[0].className.includes('on'),'trend must open on the current 15 minutes');
+ chk(b.textContent.includes('+30.0')===false&&b.textContent.includes('+1.0'),'current-stretch rate wrong: '+b.textContent);
+ chk(b.textContent.includes('reaches about 60 °C'),'no time-to-limit meaning: '+b.textContent);
+ wins.children[4].onclick();
+ chk(b.children.filter(x=>x.tag==='svg').length===1&&find(b,'lvt-chart').children.filter(x=>x.className==='lvt-line').length===3,'closed Monitor time drawn as a line');
+ chk(find(b,'lvh-wins').children[4].className.includes('on')&&b.textContent.includes('35 °C → 49.5 °C'),'24 h window: '+b.textContent);
+ _selectedProfile='stock';_lviHist={};b=mk('div');lviTrendRender(b,'strend','amber');
  chk(b.textContent.includes('40 °C → 41 °C'),'Stock samples not used: '+b.textContent);
  chk(find(b,'lvt-chart').attrs.role==='img','chart has no accessible name');
- const empty=mk('div');lviTrendData=()=>[{t:1000,n:35}];lviTrendRender(empty,'trend','green');
+ chk(!find(b,'lvh-line lvt-gov'),'Stock got a governor line');
+ _selectedProfile='smart';
+ const empty=mk('div');lviTrendSeries=()=>[{t:1000,n:35}];lviTrendRender(empty,'trend','green');
  chk(!find(empty,'lvt-chart')&&empty.textContent.includes('after 30 s of measurements'),'one point drew a chart');
- const short=mk('div');lviTrendData=()=>[{t:1000,n:57},{t:4000,n:55},{t:7000,n:54}];lviTrendRender(short,'trend','green');
+ const short=mk('div');lviTrendSeries=()=>[{t:1000,n:57},{t:4000,n:55},{t:7000,n:54}];lviTrendRender(short,'trend','green');
  chk(!find(short,'lvt-chart'),'six seconds of readings were stretched over a chart');
 }
 /* Real categorical history: a lightweight proportional colour strip and complete legend. */
@@ -15760,7 +15780,7 @@ const find=(e,cls)=>e.className===cls?e:(e.children||[]).map(c=>find(c,cls)).fin
  const T=(k,f)=>f,logReportDur=n=>n+' min';
  const _selectedProfile='smart';
  const _lviHist={'smart:fsm':[{t:1000,n:null,s:'HEAVY'},{t:31000,n:null,s:'SUSTAINED'},{t:61000,n:null,s:'HEAVY'}]};
- eval(slice('function lviHistRender(box, key, color, extra) {','/* Raw facts behind a tile'));
+ const LVI_HIST_WINS=[15,60,360,720,1440];eval(slice('function lviHistRender(box, key, color, extra) {','/* Raw facts behind a tile'));
  const b=mk('div');lviHistRender(b,'fsm','white',[]);
  const bar=find(b,'lvh-cat-bar'),legend=find(b,'lvh-cat-legend');
  chk(bar&&legend,'categorical colour history is missing');
@@ -19487,7 +19507,7 @@ function mk(tag) { const e = { tag, children: [], className: '', attrs: {}, styl
 global.document = { createElement: mk, createElementNS: (ns, t) => mk(t) };
 global.T = (k, d) => d; global.logReportDur = m => m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min';
 global._selectedProfile = 'smart';
-eval((cut('const LVI_SCALES = ', 'const LVS_FB') + cut('const LVS_FB', 'function lviKeyOf(') + cut('function lviStepName(', 'function lviScaleRender(') + cut('function lviFmt(n) {', '/* The Trend sheet') + cut('function lviHistRender(box, key, color, extra) {', '/* Raw facts behind a tile')).replace(/^const |^let /gm, 'var '));
+eval((cut('const LVI_SCALES = ', 'const LVS_FB') + cut('const LVS_FB', 'function lviKeyOf(') + cut('function lviStepName(', 'function lviScaleRender(') + cut('function lviFmt(n) {', '/* test52 (owner): the Trend sheet') + cut('const LVI_HIST_WINS', 'let _lviTrendWin') + cut('function lviHistRender(box, key, color, extra) {', '/* Raw facts behind a tile')).replace(/^const |^let /gm, 'var '));
 _lviHist = { 'smart:cpu': [] };
 let k = 0;
 for (let t = now - 5 * 3600e3; t < now - 5 * 3600e3 + 30 * 60e3; t += 3000) _lviHist['smart:cpu'].push({ t, n: 38 + (k++ % 5), s: '' });
@@ -19507,10 +19527,131 @@ chk(find(box, 'lvh-win')[0].attrs['aria-pressed'] === 'true' && find(box, 'lvh-s
 _lviHist = { 'smart:cpu': _lviHist['smart:cpu'].map(x => Object.assign({}, x, { n: 41 })) }; _lviHistWin = 0;
 box = mk('div'); lviHistRender(box, 'cpu', 'green', []);
 chk(/19° left before the limit/.test(find(box, 'lvh-insight')[0].textContent), 'the headroom insight: ' + (find(box, 'lvh-insight')[0] || {}).textContent);
+/* test52 (owner): a 12-hour period between 6 h and 24 h once the history is longer than 6 h. */
+_lviHist['smart:cpu'].unshift({ t: now - 7 * 3600e3, n: 40, s: '40°C' }); _lviHistWin = 0;
+box = mk('div'); lviHistRender(box, 'cpu', 'green', []);
+chk(find(box, 'lvh-win').map(w => w.textContent).join(',') === '15 min,1 h,6 h,12 h', '12 h period: ' + find(box, 'lvh-win').map(w => w.textContent).join(','));
 process.exit(bad ? 1 : 0);
 JS
 node "$T/t.js" "$H" || { echo "FAIL webui monitor history" >&2; exit 1; }
 echo 'PASS webui monitor history: a day kept across visits (thinned, bounded, validated), period switch, extremes with time, change, time per zone, gap-aware chart, limit insight'
+)
+
+t_webui_infirmary_fix_registry_runtime() (
+# test52 (owner): "every recommendation in the section must be applicable, not just
+# informative" - each manual tip key has a bounded fix; rows are compact and open on tap.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+command -v node >/dev/null 2>&1 || { echo "SKIP webui infirmary fix registry: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const fs = require('fs'), h = fs.readFileSync(process.argv[2], 'utf8');
+const cut = (a, b) => { const i = h.indexOf(a), j = h.indexOf(b, i); if (i < 0 || j < 0) throw Error('marker ' + a); return h.slice(i, j); };
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+function mk(tag) { const e = { tag, children: [], className: '', _t: '', hidden: false, disabled: false, attrs: {},
+  get textContent() { return this._t + this.children.map(c => c.textContent).join(' '); }, set textContent(v) { this._t = String(v); this.children = []; },
+  setAttribute(k, v) { this.attrs[k] = String(v); }, appendChild(c) { this.children.push(c); return c; } }; return e; }
+const document = { createElement: mk };
+const T = (k, f) => f, MD = '/m';
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\\''") + "'"; }
+const cmds = []; let answer = '';
+async function run(c) { cmds.push(c); return { errno: 0, stdout: answer }; }
+function runText(r) { return r && r.stdout || ''; }
+const toasts = []; function toast(m, t) { toasts.push(t + ':' + m); }
+let _selectedProfile = 'battery', _cfgVals = {}, _infAdviceBusy = false, _infAdviceResults = [];
+let host = mk('div'); let paints = 0;
+function infAdvicePaint() { paints++; }
+function uiSound() {}
+let opened = [], reported = 0, sent = 0, went = [];
+function cfgOpenKey(k) { opened.push(k); } function openReportPage() { reported++; } function asbSendLogs() { sent++; }
+async function go(p) { went.push(p); _selectedProfile = p; }
+const saved = { net_screen_off_lte: '0' };
+async function infAdviceReadConfig() { return Object.assign({}, saved); }
+function infAdviceValue(v, k) { return v[k] !== undefined ? String(v[k]) : ''; }
+async function cfgSet(k, v) { saved[k] = v; }
+eval(cut('function bfxEl(tag, cls, text) {', 'function bfxStep('));
+eval(cut('function logReportSystemPkg(pkg) {', 'function logReportRecommendations(d) {'));
+eval(cut('const LOG_REPORT_APPLY_WHITELIST = {', '/* test49: findings the user acts on by hand').replace(/^const /m, 'var '));
+eval(cut('const INF_PKG_RE = ', "/* A writer's optimistic in-memory update").replace(/^const |^let /gm, 'var '));
+/* Every tip key the report can show as "by hand" has a fix of a known kind. */
+const tipsSrc = cut('function logReportTips(d, all) {', 'const LOG_REPORT_APPLY_WHITELIST');
+const keys = Array.from(new Set((tipsSrc.match(/'lr_tip_[a-z_]+'/g) || []).map(x => x.slice(1, -1))));
+const quietSrc = cut('function logReportManualTips(d) {', 'function logReportSystemPkg(');
+const quiet = (quietSrc.match(/lr_tip_[a-z_]+/g) || []);
+const kinds = ['cfg', 'open', 'screen', 'app', 'bg', 'data', 'sysui', 'lsposed', 'profile', 'report', 'send'];
+const reportOnly = ['lr_tip_crashes', 'lr_tip_jank_bad', 'lr_tip_jank_bad_evidence', 'lr_tip_jank_wake', 'lr_tip_jank_wake_wh', 'lr_tip_smart_nohelp'];
+chk(keys.length >= 40, 'tip keys not found: ' + keys.length);
+keys.filter(k => quiet.indexOf(k) < 0).forEach(function (k) {
+  const a = infFixFor({ key: k, vars: { app: 'com.example.notes', pkg: 'com.example.notes' } });
+  chk(a.length && a.every(x => kinds.indexOf(x.kind) >= 0), k + ' has no fix: ' + JSON.stringify(a));
+  if (a.length === 1 && a[0].kind === 'report') chk(reportOnly.indexOf(k) >= 0, k + ' only links the report - give it a real fix');
+});
+/* Messengers and system packages are never restricted; a malformed package never reaches a shell. */
+['org.telegram.messenger', 'com.whatsapp', 'com.google.android.gms', 'com.android.vending'].forEach(function (p) {
+  ['lr_tip_worker', 'lr_tip_app', 'lr_tip_net_heavy'].forEach(function (k) {
+    const a = infFixFor({ key: k, vars: { app: p } });
+    chk(!a.some(x => x.kind === 'bg' || x.kind === 'data') && a.some(x => x.kind === 'app'), k + ' restricts ' + p);
+  });
+});
+const evil = infFixFor({ key: 'lr_tip_worker', vars: { app: 'com.x;reboot' } });
+chk(!evil.some(x => x.pkg), 'a malformed package became an action: ' + JSON.stringify(evil));
+chk(infFixCmd({ kind: 'bg', pkg: 'com.example.notes' }, false).indexOf("'com.example.notes' RUN_ANY_IN_BACKGROUND ignore") > 0, 'background restriction command');
+chk(infFixCmd({ kind: 'data', pkg: 'com.example.notes' }, true).indexOf('remove restrict-background-blacklist') > 0, 'data undo command');
+(async function () {
+  /* Restrict: two taps, read back, then Undo with two taps. */
+  const id = 'lr_tip_worker:com.example.notes', a = { kind: 'bg', pkg: 'com.example.notes' };
+  await infFixRun(id, a, false);
+  chk(!cmds.length && _infFixArm.id === id + '|bg', 'the first tap changed something');
+  answer = 'state=on'; await infFixRun(id, a, false);
+  chk(cmds.length === 1 && /appops set 'com\.example\.notes' RUN_ANY_IN_BACKGROUND ignore/.test(cmds[0]) && _infFixState[id].state === 'on', 'restriction not applied and read back');
+  answer = 'state=off'; await infFixRun(id, a, true); await infFixRun(id, a, true);
+  chk(/RUN_ANY_IN_BACKGROUND allow/.test(cmds[cmds.length - 1]) && _infFixState[id].state === 'undone', 'undo did not put it back');
+  answer = 'state=ignore-me'; await infFixRun(id, a, false); await infFixRun(id, a, false);
+  chk(_infFixState[id].state === 'fail' && /^err:/.test(toasts[toasts.length - 1]), 'an unconfirmed read-back was called done');
+  /* Screens open on one tap; an unknown screen name runs nothing. */
+  const n = cmds.length; answer = 'state=ok';
+  await infFixRun('x', { kind: 'screen', screen: 'sync' }, false);
+  chk(cmds.length === n + 1 && /am start -a android\.settings\.SYNC_SETTINGS/.test(cmds[n]), 'sync screen did not open on one tap');
+  chk(infFixCmd({ kind: 'screen', screen: 'x; reboot' }) === '', 'an unknown screen produced a command');
+  /* Config fixes go through the whitelist and are read back. */
+  await infFixRun('r', { kind: 'cfg', key: 'net_screen_off_lte', value: '1' }, false);
+  await infFixRun('r', { kind: 'cfg', key: 'net_screen_off_lte', value: '1' }, false);
+  chk(saved.net_screen_off_lte === '1' && _infFixState.r.state === 'on', 'whitelisted config fix not applied');
+  await infFixRun('r2', { kind: 'cfg', key: 'zram_size', value: '99' }, false);
+  await infFixRun('r2', { kind: 'cfg', key: 'zram_size', value: '99' }, false);
+  chk(saved.zram_size === undefined && _infFixState.r2.state === 'fail', 'a non-whitelisted value was written');
+  await infFixRun('p', { kind: 'profile', p: 'smart' }, false); await infFixRun('p', { kind: 'profile', p: 'smart' }, false);
+  chk(went.join() === 'smart' && _infFixState.p.state === 'on', 'profile fix');
+  await infFixRun('o', { kind: 'open', key: 'dsp_outputs' }, false); await infFixRun('s', { kind: 'send' }, false);
+  chk(opened.join() === 'dsp_outputs' && sent === 1, 'open/send fixes');
+  /* Rows: collapsed to the finding, a tap opens the text and its buttons. */
+  let row = infAdviceRowEl('k', 'warn', 'Long finding text', [{ kind: 'bg', pkg: 'com.example.notes' }, { kind: 'app', pkg: 'com.example.notes' }]);
+  const head = row.children[0];
+  chk(row.children.length === 1 && head.tag === 'button' && head.attrs['aria-expanded'] === 'false', 'a row is not compact when closed');
+  head.onclick({ stopPropagation() {} });
+  row = infAdviceRowEl('k', 'warn', 'Long finding text', [{ kind: 'bg', pkg: 'com.example.notes' }, { kind: 'app', pkg: 'com.example.notes' }]);
+  const body = row.children[1];
+  chk(row.className.includes('is-open') && body && body.className === 'inf-advice-body', 'tap did not open the row');
+  const btns = body.children.filter(x => x.className === 'inf-advice-acts')[0].children;
+  chk(btns.length === 2 && btns[0].className.includes('bfx-primary') && btns[0].textContent === 'Restrict background' && btns[1].textContent === 'App settings', 'fix buttons: ' + btns.map(b => b.textContent));
+  chk(/notifications can arrive late/.test(body.textContent), 'the cost of the fix is not said');
+  process.exit(bad ? 1 : 0);
+})();
+JS
+node "$T/t.js" "$H" || { echo "FAIL webui infirmary fix registry" >&2; exit 1; }
+grep -qF "apply.hidden = !_infAdviceBusy && !recs.length;" "$H" || { echo "FAIL webui infirmary: apply button shown with nothing to apply" >&2; exit 1; }
+python3 - "$ROOT" <<'PY2'
+import json, sys, pathlib
+r = pathlib.Path(sys.argv[1])
+keys = ['inf_fix_apply','inf_fix_setting','inf_fix_screen','inf_fix_app','inf_fix_bg','inf_fix_data','inf_fix_off','inf_fix_lsposed','inf_fix_profile','inf_fix_send','inf_fix_report','inf_fix_undo','inf_fix_confirm','inf_fix_done','inf_fix_undone','inf_fix_fail','inf_fix_none','inf_fix_na','inf_fix_state_bg','inf_fix_state_data','inf_fix_bg_note','inf_fix_data_note','inf_fix_sysui_note']
+for p in sorted((r/'webroot/i18n').glob('*.json')):
+    d = json.loads(p.read_text(encoding='utf-8'))
+    for k in keys:
+        assert isinstance(d.get(k), str) and d[k], (p.name, k)
+    assert '%1' in d['inf_fix_profile'], (p.name, 'inf_fix_profile')
+PY2
+echo 'PASS webui infirmary fix registry: every by-hand tip has a fix, messengers/system apps never restricted, validated package names, two-tap + read-back + Undo, compact rows open on tap, 13 locales'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
