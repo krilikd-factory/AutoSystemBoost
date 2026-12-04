@@ -13215,6 +13215,81 @@ function cfgRenderCallsHint(list) {
     c.hidden = false;
   });
 }
+/* Plan 4 L3: the XTRA certificate path experiment (runtime/asb_gnss_xtra.sh). Hidden unless the
+ * script offers it (Oppo-family ROM, gps.conf names a missing directory) or it has been started;
+ * the numbers are the platform's own TTFF statistics, before (the boot it was started in) and
+ * now (this boot). The status read waits for the lazy Infirmary queue. */
+function cfgRenderGnssXtraCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card gnss-xtra-card'); card.id = 'gnssXtraCard'; card.hidden = true;
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('satellite'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('inf_gnss_title', 'GPS: assistance certificates (experiment)')));
+  const chip = bfxEl('span', 'bfx-chip is-off'); chip.id = 'gnssXtraChip'; titles.appendChild(chip);
+  head.appendChild(titles); card.appendChild(head);
+  const txt = bfxEl('div', 'bfx-desc'); txt.id = 'gnssXtraText'; card.appendChild(txt);
+  const nums = bfxEl('div', 'bfx-note'); nums.id = 'gnssXtraNums'; card.appendChild(nums);
+  const actions = bfxEl('div', 'bfx-actions');
+  const btn = bfxEl('button', 'bfx-btn bfx-primary'); btn.type = 'button'; btn.id = 'gnssXtraBtn';
+  btn.onclick = function (e) { e.stopPropagation(); gnssXtraToggle(); };
+  actions.appendChild(btn); card.appendChild(actions);
+  list.appendChild(card);
+  cfgInfLater('gnss', gnssXtraLoad);
+}
+let _gnssXtra = { st: {}, busy: false };
+function gnssXtraParse(out) {
+  const st = {};
+  String(out || '').split('\n').forEach(function (ln) {
+    ln.trim().split(/\s+/).forEach(function (kv) {
+      const i = kv.indexOf('=');
+      if (i > 0) st[kv.slice(0, i)] = kv.slice(i + 1);
+    });
+  });
+  return st;
+}
+async function gnssXtraLoad() {
+  let o = '';
+  try { o = ((await run('sh ' + MD + '/runtime/asb_gnss_xtra.sh status')) || {}).stdout || ''; } catch (e) { return; }
+  _gnssXtra.st = gnssXtraParse(o);
+  gnssXtraPaint();
+}
+function gnssXtraNum(v) { return /^\d+(\.\d+)?$/.test(String(v || '')) ? String(v) : '—'; }
+function gnssXtraPaint() {
+  const s = _gnssXtra.st, c = _el('gnssXtraCard');
+  if (!c) return;
+  const state = s.state || 'off';
+  if (state === 'off' && s.offer !== 'yes') { c.hidden = true; return; }
+  const chip = _el('gnssXtraChip'), t = _el('gnssXtraText'), n = _el('gnssXtraNums'), b = _el('gnssXtraBtn');
+  const on = state !== 'off';
+  if (state === 'off') t.textContent = T('inf_gnss_offer', 'gps.conf points the GPS assistance certificates to %1, which does not exist, so the first fix may start cold. The experiment points it to %2 from the next boot and shows time to first fix before and after. Unproven: keep it only if the numbers get better.').replace('%1', s.ca_path || '?').replace('%2', s.ca_new || '?');
+  else if (state === 'active') t.textContent = T('inf_gnss_active', 'Active: gps.conf now points to the system certificates.');
+  else if (state === 'stale') t.textContent = T('inf_gnss_stale', 'Skipped this boot: the system gps.conf changed (an update?). Undo, then start again.');
+  else if (state === 'fused') t.textContent = T('inf_gnss_fused', 'Skipped: a boot with it did not finish. Undo it.');
+  else t.textContent = T('inf_gnss_after', 'Started. Takes effect after a reboot.');
+  chip.className = 'bfx-chip ' + (state === 'active' ? 'is-ok' : on ? 'is-wait' : 'is-off');
+  chip.textContent = state === 'active' ? T('inf_gnss_chip_on', 'Active') : on ? T('inf_gnss_chip_wait', 'Check') : T('inf_gnss_chip_off', 'Off');
+  const lines = [];
+  if (s.a_mean !== undefined) {
+    lines.push(T('inf_gnss_before', 'Before: %1 s on average over %2 fixes, %3 % failed').replace('%1', gnssXtraNum(s.a_mean)).replace('%2', gnssXtraNum(s.a_samples)).replace('%3', gnssXtraNum(s.a_fail)));
+    if (state === 'active') lines.push(T('inf_gnss_now', 'This boot: %1 s on average over %2 fixes, %3 % failed').replace('%1', gnssXtraNum(s.now_mean)).replace('%2', gnssXtraNum(s.now_samples)).replace('%3', gnssXtraNum(s.now_fail)));
+  }
+  n.textContent = lines.join('\n'); n.hidden = !lines.length; n.style.whiteSpace = 'pre-line';
+  b.textContent = on ? T('inf_gnss_undo', 'Undo') : T('inf_gnss_start', 'Start');
+  b.className = 'bfx-btn ' + (on ? 'bfx-secondary' : 'bfx-primary');
+  b.disabled = _gnssXtra.busy;
+  c.hidden = false;
+}
+async function gnssXtraToggle() {
+  if (_gnssXtra.busy) return;
+  const on = (_gnssXtra.st.state || 'off') !== 'off';
+  _gnssXtra.busy = true; gnssXtraPaint();
+  let o = '';
+  try { o = ((await run('sh ' + MD + '/runtime/asb_gnss_xtra.sh ' + (on ? 'undo' : 'apply'))) || {}).stdout || ''; } catch (e) {}
+  _gnssXtra.busy = false;
+  if (/^result=ok/m.test(o)) toast(on ? T('inf_gnss_undone', 'GPS experiment undone · after a reboot') : T('inf_gnss_started', 'GPS experiment starts after a reboot'), 'ok');
+  else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
+  await gnssXtraLoad();
+}
 function cfgRenderScreenshotFixCard(list) {
   /* V66 test38: half the height. Search, app list, add (+) and refresh share one row (the
    * buttons keep their full names as label/tooltip), description and notes fold under "Details", and the
@@ -15268,6 +15343,7 @@ function cfgRenderGroup(list, groupId) {
       cfgRenderScreenshotFixCard(list);
       cfgRenderSoterFixCard(list);
       cfgRenderCallsHint(list);
+      cfgRenderGnssXtraCard(list);
       cfgRenderPackageFixCards(list, sectionItems);
     }
     else if (section.card === 'junkcleanup') cfgRenderJunkCleanupCard(list);
@@ -20885,7 +20961,7 @@ function nfParse(out) {
     const f = ln.split('|');
     if (f[0] === 'row' && f.length >= 10 && dozePkgOk(f[1]))
       d.rows[f[1]] = { ok: f[2] === '1', doze: f[3], ra: f[4], rb: f[5], wk: f[6], post: f[7], bucket: f[8], bg: f[9],
-        zoff: /^\d+$/.test(f[10] || '') ? parseInt(f[10], 10) : -1 };
+        zoff: /^\d+$/.test(f[10] || '') ? parseInt(f[10], 10) : -1, nfz: f[11] || 'na' };
   });
   return d;
 }
@@ -20902,6 +20978,8 @@ function nfRowProblems(r) {
    * there while the card said "fixed"; the fix now lifts the app and the row says so if
    * Android put it back. */
   if (/^(40|45|rare|restricted)$/.test(String(r.bucket || ''))) out.push(T('nf_part_bucket', 'Android keeps it in a rare-use standby bucket'));
+  /* Plan 4 L5: Athena present and the app not on its no_frozen list (Athena can drop entries). */
+  if (r.nfz === 'no') out.push(T('nf_part_frozen', 'not on Athena’s no-freeze list'));
   return out;
 }
 function nfLedgerLoad(r) {
@@ -21139,6 +21217,7 @@ function nfFindingRow(id) {
     doze_trim: T('nf_f_doze_trim', 'ASB trims the Doze exemption list: the chosen apps are kept off that list automatically.'),
     wakelock_action: T('nf_f_wakelock', 'ASB restricts apps that hold the phone awake at night: the chosen apps are excluded automatically.'),
     heytap_off: T('nf_f_heytap', 'HeyTap/OPPO push is off: apps that deliver through it get no push at all.'),
+    athena_nofrozen: T('nf_f_athena_nofrozen', 'The ROM’s background manager (Athena) is active. The chosen apps are on its no-freeze list (no_frozen), so it does not freeze them; other apps it can still close.'),
     athena_on: T('nf_f_athena', 'The ROM’s own background killer (Athena) is active: it can close messengers in the background and no exemption above stops it. Switching it off keeps apps alive at a cost of RAM and some battery.'),
     battery_saver: T('nf_f_saver', 'Battery Saver is on: Android holds background work and push until it is off.'),
     data_saver: T('nf_f_datasaver', 'Data Saver is on: the chosen apps get an exception; other apps have no background mobile data.'),

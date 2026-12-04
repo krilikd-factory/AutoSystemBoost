@@ -1571,6 +1571,9 @@ asb_patch_location_inplace() {
       cp -f "$_src" "$MODPATH/$_rel" 2>/dev/null && {
         chmod 0644 "$MODPATH/$_rel" 2>/dev/null
         asb_loc_patch_gps "$MODPATH/$_rel"
+        # Plan 4 L3: the copy came from the live file, which the GPS experiment may have bound.
+        [ -f /data/adb/asb/gnss_xtra/state ] && [ -f "$MODPATH/runtime/asb_gnss_xtra.sh" ] \
+          && MODDIR="$MODPATH" sh "$MODPATH/runtime/asb_gnss_xtra.sh" fixfile "$MODPATH/$_rel" >/dev/null 2>&1
       }
     fi
   done

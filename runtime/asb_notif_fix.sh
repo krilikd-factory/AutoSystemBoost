@@ -58,6 +58,25 @@ _bucket() {
   esac
 }
 _line() { awk -F'|' -v p="$1" '$1 == p { print; exit }' "$LED" 2>/dev/null; }
+# Plan 4 L5: Athena (ColorOS/OxygenOS background manager) skips packages listed in the secure
+# setting no_frozen, a comma-separated list. A chosen app is added there next to its Doze
+# exemption; the record keeps whether ASB added it, so restore takes out only that entry.
+# Athena may drop entries; the boot reapply and a tap on the card put them back (no watcher).
+_athena() { pm path com.oplus.athena 2>/dev/null | grep -q '^package:'; }
+_nfz_get() { asb_set_get secure no_frozen 2>/dev/null | tr -d ' \r'; }
+_nfz_has() { _nfz_get | tr ',' '\n' | grep -qxF "$1"; }
+_nfz_add() {
+  _nfz_has "$1" && return 0
+  _nz="$(_nfz_get)"
+  asb_set_put secure no_frozen "${_nz:+$_nz,}$1" >/dev/null 2>&1
+  _nfz_has "$1"
+}
+_nfz_del() {
+  _nfz_has "$1" || return 0
+  _nz="$(_nfz_get | tr ',' '\n' | grep -vxF "$1" | awk 'NF { printf "%s%s", (n++ ? "," : ""), $0 }')"
+  if [ -n "$_nz" ]; then asb_set_put secure no_frozen "$_nz" >/dev/null 2>&1
+  else asb_set_del secure no_frozen >/dev/null 2>&1; fi
+}
 _drop() {
   [ -s "$LED" ] || return 0
   awk -F'|' -v p="$1" '$1 != p' "$LED" > "$LED.tmp" 2>/dev/null || return 1
@@ -84,12 +103,13 @@ _record() {
   _rdn=0; _np_list deny | grep -qx "$2" && _rdn=1
   _raw=0; grep -q "^$1|" "$WLMAN" 2>/dev/null && _raw=1
   _rk=0; grep -qxF "$1" "$KEEP" 2>/dev/null || _rk=1
+  _rnf=0; _athena && ! _nfz_has "$1" && _rnf=1
   mkdir -p "$D" 2>/dev/null
-  printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|0|%s|%s\n' "$1" "$2" "$_rd" \
+  printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|0|%s|%s|%s\n' "$1" "$2" "$_rd" \
     "$(_pmode "$_ro" RUN_ANY_IN_BACKGROUND | sed 's/^$/default/')" "$(_umode "$_ro" RUN_ANY_IN_BACKGROUND | sed 's/^$/default/')" \
     "$(_pmode "$_ro" RUN_IN_BACKGROUND | sed 's/^$/default/')" "$(_umode "$_ro" RUN_IN_BACKGROUND | sed 's/^$/default/')" \
     "$(_pmode "$_ro" WAKE_LOCK | sed 's/^$/default/')" "$(_umode "$_ro" WAKE_LOCK | sed 's/^$/default/')" \
-    "$_rdn" "$_raw" "$_rk" >> "$LED"
+    "$_rdn" "$_raw" "$_rk" "$_rnf" >> "$LED"
 }
 _apply() {
   _ap="$1"; _au="$2"
@@ -106,11 +126,13 @@ _apply() {
   fi
   case "$(_bucket "$_ap")" in 40|45|rare|restricted) am set-standby-bucket "$_ap" working_set >/dev/null 2>&1 ;; esac
   am set-inactive "$_ap" false >/dev/null 2>&1
+  _athena && _nfz_add "$_ap"
   _keep_add "$_ap" >/dev/null 2>&1
   if grep -q "^$_ap|" "$WLMAN" 2>/dev/null && [ -f "$MODDIR/runtime/asb_wakelock_watch.sh" ]; then
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wakelock_watch.sh" manual-set "$_ap" restore >/dev/null 2>&1
   fi
 }
+_nfz_ctx() { _CATH=0; _CNFZ=""; _athena && { _CATH=1; _CNFZ="$(_nfz_get | tr ',' '\n')"; }; }
 _check() {
   _co="$(_ops "$1")" || _co=unavailable
   _cd="$(_wl_kind "$(_wlist)" "$1")"
@@ -127,8 +149,11 @@ _check() {
   [ "$_cbg" = ok ] || _cok=0
   _cbk="$(_bucket "$1")"
   case "$_cbk" in 40|45|rare|restricted) _cok=0 ;; esac
+  _cnf=na
+  if [ "$_CATH" = 1 ]; then _cnf=no; printf '%s\n' "$_CNFZ" | grep -qxF "$1" && _cnf=yes; fi
+  [ "$_cnf" = no ] && _cok=0
   _czo="$(cat "${ASB_ZYGISK_RUN_DIR:-/dev/.asb/zygisk}"/state.*.tsv 2>/dev/null | awk -F'\t' -v p="$1" '$1 == "L" && $2 == p { s += $3; f = 1 } END { print (f ? s : "-") }')"
-  printf 'row|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$1" "$_cok" "$_cd" "$_cra" "$_crb" "$_cwk" "$_cpn" "$_cbk" "$_cbg" "${_czo:--}"
+  printf 'row|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$1" "$_cok" "$_cd" "$_cra" "$_crb" "$_cwk" "$_cpn" "$_cbk" "$_cbg" "${_czo:--}" "$_cnf"
 }
 _rop() {
   [ "$(_pmode "$_ro" "$1" | sed 's/^$/default/')" = "$2" ] || asb_appops set "$_rp" "$1" "$2" >/dev/null 2>&1
@@ -138,7 +163,7 @@ _restore() {
   _l="$(_line "$1")"
   [ -n "$_l" ] || return 0
   _oifs="$IFS"; IFS='|'; set -- $_l; IFS="$_oifs"
-  _rp="$1"; _ru="$2"; _rdz="$3"; _rdn="${10}"; _ral="${11}"; _raw="${12}"; _rk="${13}"
+  _rp="$1"; _ru="$2"; _rdz="$3"; _rdn="${10}"; _ral="${11}"; _raw="${12}"; _rk="${13}"; _rnf="${14:-0}"
   _ro="$(_ops "$_rp")"
   _rop RUN_ANY_IN_BACKGROUND "${4:-default}" "${5:-default}"
   _rop RUN_IN_BACKGROUND "${6:-default}" "${7:-default}"
@@ -146,6 +171,7 @@ _restore() {
   if [ "$_rdz" = 0 ] && [ "$_rk" = 1 ]; then
     [ "$(_wl_kind "$(_wlist)" "$_rp")" = user ] && dumpsys deviceidle whitelist "-$_rp" >/dev/null 2>&1
   fi
+  [ "$_rnf" = 1 ] && _nfz_del "$_rp"
   [ "$_rdn" = 1 ] && _np_cmd add deny "$_ru" >/dev/null 2>&1
   [ "$_ral" = 1 ] && _np_cmd remove allow "$_ru" >/dev/null 2>&1
   if [ "${ASB_NF_UNINSTALL:-0}" != 1 ]; then
@@ -201,7 +227,7 @@ _push_undo() {
 }
 _findings() {
   _fs=""
-  [ "$(_cfg gms_trim)" = strict ] && _fs="$_fs gms_strict"
+  [ "$(_cfg gms_trim)" = strict ] && ! grep -q '^com.google.android.gms|' "$PUSHF" 2>/dev/null && _fs="$_fs gms_strict"
   if [ "$(_cfg gms_trim)" != strict ] && [ "$(_wl_kind "$(_wlist)" com.google.android.gms)" = none ] \
      && pm list packages com.google.android.gms 2>/dev/null | grep -qx 'package:com.google.android.gms'; then
     _fs="$_fs gms_not_exempt"
@@ -212,7 +238,9 @@ _findings() {
   [ "$(_cfg doze_trim_whitelist)" = 1 ] && _fs="$_fs doze_trim"
   [ "$(_cfg wakelock_action)" = 1 ] && _fs="$_fs wakelock_action"
   [ "$(_cfg heytap_mcs)" = off ] && _fs="$_fs heytap_off"
-  [ "$(_cfg athena_service)" = off ] || _fs="$_fs athena_on"
+  if [ "$(_cfg athena_service)" != off ]; then
+    if [ -s "$LED" ] && _athena; then _fs="$_fs athena_nofrozen"; else _fs="$_fs athena_on"; fi
+  fi
   [ "$(settings get global low_power 2>/dev/null | tr -d ' \r')" = 1 ] && _fs="$_fs battery_saver"
   [ "$(_np_saver)" = on ] && _fs="$_fs data_saver"
   printf 'findings=%s\n' "${_fs# }"
@@ -221,6 +249,7 @@ _status() {
   echo 'version=1'
   { _has appops || _has cmd; } && _has dumpsys && _has pm || { echo 'tools=missing'; return 0; }
   _findings
+  _nfz_ctx
   _sn=0; [ -s "$LED" ] && _sn="$(grep -c '|' "$LED" 2>/dev/null)"
   echo "selected=${_sn:-0}"
   [ -s "$LED" ] || return 0
@@ -255,6 +284,7 @@ _set() {
   done
   echo "result=ok"
   echo "selected=$_n"
+  _nfz_ctx
   for _wp in $_want; do
     _check "$_wp" "$(printf '%s\n' "$_su" | awk -v p="$_wp" '$1 == p { print $2; exit }')"
   done

@@ -3171,6 +3171,13 @@ for _lck in net_lte_light net_screen_off_lte; do
   elif [ -f /data/adb/asb/lte_light.pid ] && kill -0 "$(cat /data/adb/asb/lte_light.pid 2>/dev/null)" 2>/dev/null; then _lc net ok
   else _lc net bad "$(_s "$T_LC_OFF" "$_lck")"; fi
 done
+if grep -qx 'on=1' /data/adb/asb/gnss_xtra/state 2>/dev/null; then
+  case "$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_gnss_xtra.sh" status 2>/dev/null | sed -n 's/^state=//p')" in
+    active) _lc net ok ;;
+    after_reboot) _lc net wait ;;
+    *) _lc net bad "$(_s "$T_LC_OFF" gnss_xtra)" ;;
+  esac
+fi
 if [ "$(_cfg net_calls_2g)" = 1 ]; then
   _c2st="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_calls_2g.sh" status 2>/dev/null)"
   case "$_c2st" in
