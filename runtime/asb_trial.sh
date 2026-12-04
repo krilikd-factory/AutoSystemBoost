@@ -43,7 +43,7 @@ _valid_key() {
 _valid_value() {
   _vv_k="$1" _vv_v="$2"
   case "$_vv_k" in
-    doze_level) case "$_vv_v" in stock|moderate|aggressive|night) return 0 ;; esac ;;
+    doze_level) case "$_vv_v" in stock|moderate|aggressive|night|extreme) return 0 ;; esac ;;
     gms_trim) case "$_vv_v" in stock|lite|strict) return 0 ;; esac ;;
     gms_freeze) case "$_vv_v" in off|safe|more) return 0 ;; esac ;;
     wifi_country) case "$_vv_v" in auto|CR|US|DE|JP) return 0 ;; esac ;;

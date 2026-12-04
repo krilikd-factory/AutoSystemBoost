@@ -4322,7 +4322,7 @@ esac
   if [ -f "$MODDIR/runtime/asb_doze_apply.sh" ]; then
     case "$(grep -E '^[[:space:]]*doze_level=' "$MODDIR/config/governor.conf" 2>/dev/null \
             | head -1 | sed 's/.*=//' | tr -d ' \r')" in
-      moderate|aggressive|night) sh "$MODDIR/runtime/asb_doze_apply.sh" >/dev/null 2>&1 ;;
+      moderate|aggressive|night|extreme) sh "$MODDIR/runtime/asb_doze_apply.sh" >/dev/null 2>&1 ;;
     esac
   fi
   [ -f "$MODDIR/runtime/asb_log_apply.sh" ] && \

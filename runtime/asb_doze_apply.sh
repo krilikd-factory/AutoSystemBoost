@@ -12,11 +12,13 @@
 # long before using it. Stock waits 30 minutes of screen-off before even entering INACTIVE,
 # which on a phone picked up every few minutes is 30 minutes that never elapse.
 #
-#   doze_level = stock | moderate | aggressive
+#   doze_level = stock | moderate | aggressive | extreme (experimental)
 #
 #   stock       the key is deleted and Android's own timings apply. Nothing is changed.
 #   moderate    idle begins after 5 minutes instead of 30. The change most people want.
 #   aggressive  2 minutes, and the sensing and locating windows are shortened too.
+#   extreme     experimental: deep idle about a minute after the screen goes off once the
+#               phone lies still, and a retry 30 s after it was moved; light idle at 5 s.
 #
 # THE COST, PLAINLY
 #
@@ -39,7 +41,7 @@ _cfg() {
 }
 
 _lvl="$(_cfg doze_level)"
-case "$_lvl" in stock|moderate|aggressive|night) : ;; *) _lvl=stock ;; esac
+case "$_lvl" in stock|moderate|aggressive|night|extreme) : ;; *) _lvl=stock ;; esac
 
 _doze_rule_protected() {
   case "$1" in
@@ -102,7 +104,7 @@ _doze_night_window() {
 if [ "${1:-}" = list ]; then
   _tr=0
   case "$(_cfg doze_trim_whitelist)" in
-    1|on|true) case "$_lvl" in aggressive|night) _tr=1 ;; esac ;;
+    1|on|true) case "$_lvl" in aggressive|night|extreme) _tr=1 ;; esac ;;
   esac
   echo "trim=$_tr"
   echo "level=$_lvl"
@@ -165,6 +167,20 @@ case "$_lvl" in
     _c="${_c},light_after_inactive_to=10000,light_idle_to=30000,light_idle_factor=4.0"
     _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000"
     _c="${_c},light_pre_idle_to=2000"
+    ;;
+  extreme)
+    # Experimental, opt-in (owner 04.12: extreme ideas as selectable tweaks). Every wait before
+    # deep idle is cut to the bone: 30 s to INACTIVE, 10 s more to SENSING, 20 s for the
+    # motion check and 10 s for the location step. Android still needs the phone to lie still
+    # for deep idle - a phone moving in a pocket or a car stays in light idle, as on every
+    # level - but after it is moved the next try comes after 30 s instead of aggressive's two
+    # minutes. The rule above still holds: the deep maintenance windows, idle_to and every
+    # quota are Android's own; only the waits shrink. Light idle starts at 5 s with longer
+    # windows. High-priority FCM and setAlarmClock() are exempt by design, as for every level;
+    # other messages can arrive later than on aggressive.
+    _c="inactive_to=30000,idle_after_inactive_to=10000,motion_inactive_to=30000,sensing_to=20000,locating_to=10000"
+    _c="${_c},light_after_inactive_to=5000,light_pre_idle_to=2000,light_idle_to=60000,light_idle_factor=4.0"
+    _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000"
     ;;
   night)
     # Prefer the LEARNED window over the fixed one.
@@ -427,7 +443,7 @@ fi
 case "$(_cfg doze_trim_whitelist)" in
   1|on|true)
     case "$_lvl" in
-      aggressive|night) asb_doze_trim_whitelist ;;
+      aggressive|night|extreme) asb_doze_trim_whitelist ;;
       *)                asb_doze_restore_whitelist ;;
     esac ;;
   *) asb_doze_restore_whitelist ;;
@@ -438,6 +454,7 @@ if asb_set_put global device_idle_constants "$_c"; then
     moderate)   echo "doze: moderate - idle begins after 5 minutes of screen-off instead of 30" ;;
     aggressive) echo "doze: aggressive - idle after 2 minutes; background messages may arrive late" ;;
     night)      echo "doze: night - aggressive idle inside the sleep window only, stock during the day" ;;
+    extreme)    echo "doze: extreme (experimental) - deep idle about a minute after screen-off once the phone lies still; messages may arrive late" ;;
   esac
 else
   # Some ROMs guard this key. Say so rather than leaving the card looking applied - the

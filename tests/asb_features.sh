@@ -1269,6 +1269,139 @@ grep -q 'dumpsys deviceidle whitelist "-$_p"' "$U" || f "uninstall grant removal
 exit "$fail"
 )
 
+t_doze_extreme_runtime() (
+# Runtime (owner 04.12, experimental tweaks): Deep Sleep = extreme. The REAL applier runs on a
+# fake `settings` store:
+#   - extreme writes its own constants: 30 s to inactive, a 30 s retry after motion, and a
+#     motion check and location step that are short but NOT zero (zero would make the claim
+#     "idle while moving" - Android still needs a still phone, so the timings stay honest);
+#   - Android's maintenance windows and idle_to are left alone, as on every level;
+#   - the whitelist trim runs on extreme as on aggressive; the output line says experimental;
+#   - going back to stock deletes the key.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL doze extreme: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/st" "$T/mod/config" "$T/mod/runtime" "$T/set"
+cp "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
+cat > "$T/bin/settings" <<'S'
+#!/bin/sh
+k="$SET/$2.$3"
+case "$1" in
+  get) [ -f "$k" ] && cat "$k" || echo null ;;
+  put) printf '%s' "$4" > "$k" ;;
+  delete) rm -f "$k" ;;
+esac
+exit 0
+S
+cat > "$T/bin/pm" <<'S'
+#!/bin/sh
+printf 'package:%s\n' com.example.chat
+S
+cat > "$T/bin/dumpsys" <<'S'
+#!/bin/sh
+[ "$1" = deviceidle ] || exit 0
+case "${3:-}" in +*|-*) echo "$3" >> "$WL_LOG"; exit 0 ;; esac
+echo 'user,com.example.chat,10001'
+S
+chmod +x "$T/bin/"*
+apply() {
+  printf 'doze_level=%s\ndoze_trim_whitelist=1\n' "$1" > "$T/mod/config/governor.conf"
+  : > "$T/wl.log"
+  PATH="$T/bin:$PATH" SET="$T/set" WL_LOG="$T/wl.log" MODDIR="$T/mod" ASB_DOZE_STATE_DIR="$T/st" \
+    sh "$ROOT/runtime/asb_doze_apply.sh" </dev/null 2>/dev/null
+}
+apply extreme > "$T/out"
+C="$(cat "$T/set/global.device_idle_constants" 2>/dev/null)"
+[ -n "$C" ] || f "extreme wrote no constants"
+for kv in inactive_to=30000 motion_inactive_to=30000 light_after_inactive_to=5000; do
+  case ",$C," in *",$kv,"*) : ;; *) f "missing $kv in $C" ;; esac
+done
+for k in sensing_to locating_to idle_after_inactive_to; do
+  v="$(printf '%s' ",$C," | sed -n "s/.*,$k=\([0-9]*\),.*/\1/p")"
+  [ -n "$v" ] && [ "$v" -gt 0 ] || f "$k is zero or missing - Android would loop or the claim would be false: $C"
+done
+case ",$C," in *',idle_to='*|*',max_idle_to='*|*',idle_pending_to='*|*',min_time_to_alarm='*) f "extreme touches Android's own windows: $C" ;; esac
+grep -q 'extreme (experimental)' "$T/out" || f "the output does not say experimental: $(cat "$T/out")"
+grep -q 'even while moving' "$T/out" && f "the output still claims idle while moving"
+grep -qx -- '-com.example.chat' "$T/wl.log" || f "the whitelist trim did not run on extreme"
+apply aggressive >/dev/null
+A="$(cat "$T/set/global.device_idle_constants" 2>/dev/null)"
+[ "$A" != "$C" ] || f "extreme is the same as aggressive"
+apply stock >/dev/null
+[ -e "$T/set/global.device_idle_constants" ] && f "stock left the constants behind"
+H="$ROOT/webroot/index.html"
+grep -q "opts:\['stock','night','moderate','aggressive','extreme'\], name:'Deep Sleep'" "$H" || f "the Deep Sleep card has no extreme"
+for l in "$ROOT"/webroot/i18n/*.json; do
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["cfg"]["doze_level"]["descOpt"]["extreme"]' "$l" 2>/dev/null || f "$(basename "$l") has no extreme description"
+done
+grep -q 'stock|moderate|aggressive|night|extreme' "$ROOT/runtime/asb_trial.sh" || f "a trial cannot carry extreme"
+[ "$fail" = 0 ] && echo "PASS doze extreme: own honest constants, Android's windows untouched, trim runs, stock deletes, card and 13 locales"
+exit "$fail"
+)
+
+t_app_freezer_runtime() (
+# Runtime (owner 04.12, experimental tweaks): Cached Apps Freezer. The REAL system-tweaks
+# script runs on a fake `settings` store and a scratch baseline:
+#   - on / off write Android's own key (enabled / disabled) and record the original first;
+#   - stock puts back what was there before ASB (deletes the key when it was unset);
+#   - stock with no record leaves a user's own value alone;
+#   - the card, its reboot mode, carry-over on update, ownership and 13 locales exist.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL app freezer: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/set" "$T/asb"
+cp "$ROOT/runtime/asb_system_tweaks.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_baseline.sh" "$T/mod/runtime/"
+cat > "$T/bin/settings" <<'S'
+#!/bin/sh
+k="$SET/$2.$3"
+case "$1" in
+  get) [ -f "$k" ] && cat "$k" || echo null ;;
+  put) printf '%s' "$4" > "$k" ;;
+  delete) rm -f "$k" ;;
+esac
+exit 0
+S
+chmod +x "$T/bin/settings"
+K="$T/set/global.cached_apps_freezer"
+run() {
+  printf 'app_freezer=%s\nphantom_procs=stock\n' "$1" > "$T/mod/config/governor.conf"
+  PATH="$T/bin:$PATH" SET="$T/set" MODDIR="$T/mod" ASB_BASELINE="$T/asb/baseline.txt" \
+    ASB_PROFILE_BASELINE="$T/asb/none" ASB_DATA_DIR="$T/asb" \
+    sh "$T/mod/runtime/asb_system_tweaks.sh" </dev/null 2>/dev/null
+}
+run on > "$T/out"
+[ "$(cat "$K" 2>/dev/null)" = enabled ] || f "on did not write enabled: $(cat "$K" 2>/dev/null)"
+grep -q '^settings|global|cached_apps_freezer|$' "$T/asb/baseline.txt" 2>/dev/null || f "the unset original was not recorded: $(cat "$T/asb/baseline.txt" 2>/dev/null)"
+grep -q 'freezer=on' "$T/out" || f "no report line for on"
+run off >/dev/null
+[ "$(cat "$K" 2>/dev/null)" = disabled ] || f "off did not write disabled"
+[ "$(grep -c 'cached_apps_freezer' "$T/asb/baseline.txt")" = 1 ] || f "the original was recorded twice"
+run stock > "$T/out"
+[ -e "$K" ] && f "stock did not remove a key that was unset before ASB"
+grep -q 'freezer=stock(restored)' "$T/out" || f "stock did not report the restore"
+rm -rf "$T/asb"; mkdir -p "$T/asb"; printf 'device_default' > "$K"
+run on >/dev/null; run stock >/dev/null
+[ "$(cat "$K" 2>/dev/null)" = device_default ] || f "stock did not put back the user's earlier value: $(cat "$K" 2>/dev/null)"
+rm -rf "$T/asb"; mkdir -p "$T/asb"; printf 'disabled' > "$K"
+run stock >/dev/null
+[ "$(cat "$K" 2>/dev/null)" = disabled ] || f "stock with no record touched a value ASB never wrote"
+H="$ROOT/webroot/index.html"
+grep -q "{ key:'app_freezer', type:'seg', def:'stock', stock:'stock', opts:\['stock','on','off'\]" "$H" || f "no card"
+grep -q '^  app_freezer:APPLY_REBOOT,$' "$H" || f "the card does not ask for a reboot"
+grep -q '^app_freezer=stock$' "$ROOT/config/governor.conf" || f "not shipped as stock"
+grep -q '^app_freezer|advanced|webui_sensitive|shell$' "$ROOT/config/key_ownership.tsv" || f "no owner"
+[ "$(grep -c ' app_freezer ' "$ROOT/common/install.sh")" -ge 2 ] || f "not carried over on update"
+for l in "$ROOT"/webroot/i18n/*.json; do
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["cfg"]["app_freezer"]["descOpt"]["on"]; d["optFor"]["app_freezer"]["off"]; d["wb_freezer"]' "$l" 2>/dev/null || f "$(basename "$l") lacks the freezer strings"
+done
+grep -q 'app_freezer = $(cfg app_freezer)' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show the freezer"
+grep -q "app_freezer:'app_freeze'" "$H" && grep -q "^  app_freeze: '<rect" "$H" || f "the card has no glyph of its own"
+[ "$fail" = 0 ] && echo "PASS app freezer: on/off write Android's key with the original recorded, stock restores or deletes, a value ASB never wrote is left alone; card, reboot, carry-over, owner, 13 locales, asbdiag"
+exit "$fail"
+)
+
 t_doze_night_keep_runtime() (
 # Runtime (fix158): Deep Sleep on night - what Trimmed and the ticked apps do by day.
 #
@@ -9500,7 +9633,7 @@ out="$(sh "$T/run.sh")"
 want() { printf '%s\n' "$out" | grep -F -- "$1" >/dev/null || fail "missing [$1] in: $out"; }
 want 'CHECKED ON THE DEVICE · 11 of 18 working'
 want '⚠️  Display & Haptics  1/3'
-want '⚠️  Network  2/3  ·  1 after reboot  ·  2 not supported'
+want '⚠️  Network  2/3  ·  1 waiting for a connection  ·  2 not supported'
 want '✅  Camera  1/1'
 want '⚠️  Audio  2/4'
 want '✅  Battery  2/2  ·  1 not supported'
@@ -9536,6 +9669,20 @@ want 'CHECKED ON THE DEVICE · 1 of 1 working'
 want '✅  Battery  1/1'
 want 'Nothing enabled to check: Interface, Display & Haptics, Network, Camera, Audio, Kernel, Zygisk, System'
 want 'All configured tweaks verified applied'
+# mmfeed_off on a ROM that already ships the feedback collector closed (test51, OP15): ASB has
+# nothing to bind, the tweak is in effect - not "enabled in WebUI, not active".
+printf 'mmfeed_off=1\n' > "$T/mod/config/governor.conf"; touch -d '2001-01-01' "$T/mod/config/governor.conf"
+echo already > "$T/asb/mmfeed_state"
+out="$(sh "$T/run.sh")"
+want '✅  System  1/1'
+printf '%s\n' "$out" | grep -q 'mmfeed_off: enabled in WebUI' && fail "an OEM-closed collector reported as not active: $out"
+echo unsupported > "$T/asb/mmfeed_state"
+out="$(sh "$T/run.sh")"
+want 'Not supported on this device: mmfeed_off'
+echo invalid > "$T/asb/mmfeed_state"
+out="$(sh "$T/run.sh")"
+want 'mmfeed_off: enabled in WebUI, not active on the device'
+rm -f "$T/asb/mmfeed_state"
 # Russian strings, from the real locale file.
 touch -d '2001-01-01' "$T/mod/config/governor.conf"; printf 'log_level=0\n' > "$T/mod/config/governor.conf"
 build "$T/run-ru.sh" "$ROOT/runtime/i18n/action_ru.sh"

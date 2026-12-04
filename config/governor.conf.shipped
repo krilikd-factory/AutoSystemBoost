@@ -1,4 +1,4 @@
-# CONFIG_SHAPE=7062f95a8147
+# CONFIG_SHAPE=f83abcb1c3ec
 # Fingerprint of every option list and slider range in the WebUI. asb_lint.sh compares
 # against it: if the shape moves and this does not, a stored value may now mean something
 # different from what the user chose, and the schema number in install.sh needs bumping
@@ -121,10 +121,11 @@ moderate_load_enter=14.0
 #   2      detailed - learner updates and screen transitions
 #   3      verbose
 # Resolved by the shell into log_verbosity below, which is what the governor reads.
-# Deep sleep (Doze) entry timing: stock|moderate|aggressive
+# Deep sleep (Doze) entry timing: stock|moderate|aggressive|night|extreme
 #   stock       delete the key, Android's own 30-minute wait applies
 #   moderate    idle after 5 minutes of screen-off
 #   aggressive  idle after 2 minutes, shorter sensing and locating windows
+#   extreme     experimental: idle ~1 min after screen-off once still; retry 30 s after motion
 # Only touches when idle STARTS, never the maintenance windows or quotas - shrinking those
 # is how battery saving turns into alarms that stop firing.
 doze_level=stock
@@ -198,6 +199,12 @@ documentsui_fix=0
 #   strict restores Android's own behaviour. stock leaves whatever is already set.
 #   No reboot; takes effect for newly spawned processes.
 phantom_procs=relaxed
+
+# Cached apps freezer (experimental): stock|on|off
+#   Android's own freezer suspends apps in the cached state, so they take no CPU and no
+#   wakeups until opened. Most Android 12+ ROMs already enable it; on those "on" changes
+#   nothing. stock puts back what was there before ASB wrote it. Needs a reboot.
+app_freezer=stock
 
 # OxygenOS's own background app killer: stock|off
 #   AthenaService is the component in com.oplus.athena that decides which background apps

@@ -175,7 +175,8 @@
         "aggressive": "Target idle entry after two minutes and shorten selected sensing/location windows. Background work may be deferred.",
         "moderate": "Target idle entry after five minutes with the screen off.",
         "night": "Apply earlier Doze only during the learned sleep window.",
-        "stock": "Keep the ROM's Doze timing; remove the ASB override."
+        "stock": "Keep the ROM's Doze timing; remove the ASB override.",
+        "extreme": "Experimental. Deep idle about a minute after the screen turns off once the phone lies still, and a new try 30 seconds after it was moved (aggressive waits 2 minutes). Maintenance windows stay Android's own; background messages can arrive later than with aggressive."
       }
     },
     "doze_trim_whitelist": {
@@ -850,6 +851,14 @@
     "cpu_vendor_unlock": {
       "name": "Vendor CPU Ceiling",
       "desc": "OnePlus/OPPO ROMs keep a second, lower CPU ceiling of their own - on some phones the fastest cores are held near 60 % of their maximum - plus another one while a game runs. ASB lifts both to each core's own hardware maximum, which mostly helps single-core bursts: app starts, page loads, compiling. Performance profile lifts them only while Performance is selected; Always in every profile except Stock; Off never. ASB's own heat limits and the kernel's thermal protection stay in force, and the vendor values are handed back unchanged when the lift ends. Qualcomm only. Do not combine it with another module that lifts the same ceiling: ASB then stays out of the way.\n\n🔋 Battery life: Off\n⚡ Performance: Performance profile\n✋ Not sure: Performance profile"
+    },
+    "app_freezer": {
+      "desc": "Experimental. Android's own freezer suspends apps that sit in the background cache, so they use no CPU and no wakeups until you open them again. Most Android 12+ phones already have it on; this card matters where the ROM ships it off. Takes effect after a reboot.\n\n🔋 Battery life: On\n🔔 Background work in closed apps: Leave alone\n✋ Not sure: Leave alone",
+      "descOpt": {
+        "off": "Never freeze cached apps. They keep running in the cache and use battery.",
+        "on": "Freeze cached apps. A closed app resumes only when opened.",
+        "stock": "Leave the ROM's setting; if ASB changed it earlier, put back what was there."
+      }
     }
   },
   "cfg_after_reboot": "applies after reboot",
@@ -3215,7 +3224,8 @@
       "aggressive": "aggressive",
       "moderate": "moderate",
       "night": "night only",
-      "stock": "stock"
+      "stock": "stock",
+      "extreme": "extreme · experimental"
     },
     "doze_trim_whitelist": {
       "0": "leave alone",
@@ -3465,6 +3475,11 @@
       "off": "Off",
       "perf": "Performance profile",
       "always": "Always"
+    },
+    "app_freezer": {
+      "off": "off",
+      "on": "on",
+      "stock": "leave alone"
     }
   },
   "page_save": "Save",
@@ -5033,5 +5048,6 @@
   "dev_zygisk_fresh_current": "events current",
   "dev_zygisk_fresh_stale_over_5_minutes": "events older than 5 min",
   "dev_zygisk_fresh_no_event_state": "no event state yet",
-  "dev_zygisk_value_none": "none"
+  "dev_zygisk_value_none": "none",
+  "wb_freezer": "Experimental, after a reboot: frozen apps resume only when opened; with the freezer off, cached apps keep using battery"
 }

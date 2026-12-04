@@ -337,6 +337,7 @@ T_Y_IO_ADIOS="ADIOS：内核已提供；Smart/Auto 可选择它（不假定电�
 T_Y_IO_NOADIOS="ADIOS：此内核未提供；现有已发现调度策略不变"
 T_LC_HEAD="设备实测 · %s / %s 项生效"
 T_LC_WAIT_N="%s 项需重启"
+T_LC_LINK_N="%s 项等待连接"
 T_LC_NOSUP_N="%s 项不支持"
 T_LC_NOSUP="此设备不支持：%s"
 T_LC_IDLE="没有可检查的已启用项：%s"
