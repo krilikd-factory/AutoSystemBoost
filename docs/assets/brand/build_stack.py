@@ -183,6 +183,18 @@ def build():
         f.write(svg)
     print('stack.svg', len(svg), 'bytes', f'{W}x{H}')
 
+    # Linked pieces for the profile README: each layer card opens its repository.
+    import slicer
+    org = 'https://github.com/krilikd-factory'
+    raw = 'https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand/links'
+    cut0, cut1, cut2 = ay - 8, ay + ah + 1, zy + zh + 1
+    print(slicer.write(svg, [
+        (0, cut0, [(0, W, 'top', org, 'One system: the full stack')]),
+        (cut0, cut1, [(0, W, 'asb', org + '/AutoSystemBoost', 'AutoSystemBoost')]),
+        (cut1, cut2, [(0, W, 'kz', org + '/KriZygisk', 'KriZygisk')]),
+        (cut2, H, [(0, W, 'kernel', org + '/KRILIKD-kernel', 'KRILIKD Kernel')]),
+    ], os.path.join(HERE, 'links'), 'stack', raw))
+
 
 if __name__ == '__main__':
     build()

@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="124" viewBox="0 0 960 124" preserveAspectRatio="none" role="img" aria-label="One system, the full stack: KRILIKD Kernel in kernel space hands Zygote to KriZygisk through the exec gate; KriZygisk serves AutoSystemBoost's Zygisk features; AutoSystemBoost, the system service under your apps, steers the kernel's power features. Each works alone.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#03100c"/><stop offset=".55" stop-color="#07131a"/><stop offset="1" stop-color="#0d0a0a"/>
+    </linearGradient>
+    <linearGradient id="card_asb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e2c24"/><stop offset="1" stop-color="#071712"/></linearGradient>
+<linearGradient id="card_kz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2110"/><stop offset="1" stop-color="#120d06"/></linearGradient>
+<linearGradient id="card_kernel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2e1413"/><stop offset="1" stop-color="#130808"/></linearGradient>
+    <linearGradient id="loop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#f2706a"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0H0V24" fill="none" stroke="#34d399" stroke-opacity=".04"/>
+    </pattern>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="ic"><rect width="68" height="68" rx="17"/></clipPath>
+    <style>
+      .t { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; fill: #ecfdf5; }
+      .m { font-family: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace; }
+      .h { font-size: 22px; font-weight: 800; }
+      .r { font-size: 10.5px; font-weight: 700; letter-spacing: 1.8px; }
+      .c { font-size: 12.5px; }
+      .s { font-size: 13px; fill: #9fc9bb; }
+      .l { font-size: 12px; font-weight: 700; }
+      .dash { stroke-dasharray: 5 7; animation: run 1.4s linear infinite; }
+      @keyframes run { to { stroke-dashoffset: -24; } }
+      .lit { animation: lit 3.6s ease-in-out infinite; }
+      @keyframes lit { 0%, 100% { stroke-opacity: .35; } 18% { stroke-opacity: .95; } 40% { stroke-opacity: .35; } }
+      .dot { animation: dot 3.6s ease-in-out infinite; }
+      @keyframes dot { 0%, 100% { opacity: .45; } 18% { opacity: 1; } 40% { opacity: .45; } }
+    </style>
+  </defs>
+  <rect width="960" height="678" rx="22" fill="url(#bg)"/>
+  <rect width="960" height="678" rx="22" fill="url(#grid)"/>
+  <rect x="1" y="1" width="958" height="676" rx="21" fill="none" stroke="#10b981" stroke-opacity=".28"/>
+
+  <text class="t" x="480.0" y="40" text-anchor="middle" style="font-size:15px;fill:#6ee7b7;font-weight:800;letter-spacing:4px">ONE SYSTEM <tspan style="fill:#f5b544">·</tspan> ОДНА СИСТЕМА</text>
+  <text class="t s" x="480.0" y="63" text-anchor="middle">the full stack, from the kernel to your apps · полный стек — от ядра до приложений</text>
+
+  <rect x="44" y="84" width="854" height="32" rx="12" fill="none" stroke="#5eead4" stroke-opacity=".35" stroke-dasharray="4 5"/>
+  <text class="t s" x="471.0" y="105" text-anchor="middle">your apps · games · music · camera  —  ваши приложения работают поверх всего стека</text>
+  <rect x="44" y="602" width="854" height="30" rx="12" fill="#0e1416" stroke="#94a3b8" stroke-opacity=".25"/>
+  <text class="t s" x="471.0" y="622" text-anchor="middle" style="fill:#aab6c3">OnePlus · Snapdragon · Android GKI — measured on real phones, no made-up numbers</text>
+
+  <g>
+    <rect class="lit" x="44" y="132" width="854" height="130" rx="18" fill="url(#card_asb)" stroke="#34d399" stroke-width="1.3" style="animation-delay:1.6s"/>
+    
+    <circle class="dot" cx="154" cy="162" r="5" fill="#34d399" filter="url(#glow)" style="animation-delay:1.6s"/>
+    <text class="t h" x="168" y="170">AutoSystemBoost</text>
+    <text class="t m r" x="374.1" y="169" style="fill:#34d399">SYSTEM SERVICE</text>
+    <rect x="148.0" y="186" width="180.6" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="238.3" y="202.5" text-anchor="middle" style="fill:#d1fae5">Smart mode by time of day</text>
+    <rect x="338.6" y="186" width="119.4" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="398.3" y="202.5" text-anchor="middle" style="fill:#d1fae5">native governor</text>
+    <rect x="468.0" y="186" width="108.0" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="522.0" y="202.5" text-anchor="middle" style="fill:#d1fae5">thermal guard</text>
+    <rect x="586.0" y="186" width="211.5" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="691.8" y="202.5" text-anchor="middle" style="fill:#d1fae5">Hi-Res DSP · 192 kHz Bluetooth</text>
+    <rect x="148.0" y="218" width="156.9" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="226.4" y="234.5" text-anchor="middle" style="fill:#d1fae5">LTPO refresh control</text>
+    <rect x="314.9" y="218" width="164.1" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="396.9" y="234.5" text-anchor="middle" style="fill:#d1fae5">Doze · wakelock control</text>
+    <rect x="489.0" y="218" width="167.6" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="572.8" y="234.5" text-anchor="middle" style="fill:#d1fae5">TCP · qdisc per network</text>
+    <rect x="666.6" y="218" width="184.2" height="24" rx="12" fill="#34d399" fill-opacity=".10" stroke="#34d399" stroke-opacity=".40"/>
+    <text class="t c" x="758.8" y="234.5" text-anchor="middle" style="fill:#d1fae5">Evolution: measured tuning</text>
+  </g>
+
+  <g>
+    <rect class="lit" x="44" y="302" width="854" height="130" rx="18" fill="url(#card_kz)" stroke="#f5b544" stroke-width="1.3" style="animation-delay:.8s"/>
+    
+    <circle class="dot" cx="154" cy="332" r="5" fill="#f5b544" filter="url(#glow)" style="animation-delay:.8s"/>
+    <text class="t h" x="168" y="340">KriZygisk</text>
+    <text class="t m r" x="287.4" y="339" style="fill:#f5b544">ZYGOTE RUNTIME</text>
+    <rect x="148.0" y="356" width="180.0" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="238.0" y="372.5" text-anchor="middle" style="fill:#fdeccb">Zygisk API v5 + ZN API v4</text>
+    <rect x="338.0" y="356" width="281.4" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="478.7" y="372.5" text-anchor="middle" style="fill:#fdeccb">3 PLT engines: YukiPLT · LSPlt · ByteHook</text>
+    <rect x="629.4" y="356" width="168.0" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="713.4" y="372.5" text-anchor="middle" style="fill:#fdeccb">crash + boot-loop guard</text>
+    <rect x="148.0" y="388" width="147.6" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="221.8" y="404.5" text-anchor="middle" style="fill:#fdeccb">SUSFS-aware hiding</text>
+    <rect x="305.6" y="388" width="185.5" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="398.4" y="404.5" text-anchor="middle" style="fill:#fdeccb">KernelSU · APatch · Magisk</text>
+    <rect x="501.1" y="388" width="77.6" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="539.9" y="404.5" text-anchor="middle" style="fill:#fdeccb">&lt; 600 KB</text>
+  </g>
+
+  <g>
+    <rect class="lit" x="44" y="472" width="854" height="112" rx="18" fill="url(#card_kernel)" stroke="#f2706a" stroke-width="1.3" style="animation-delay:0s"/>
+    
+    <circle class="dot" cx="154" cy="502" r="5" fill="#f2706a" filter="url(#glow)" style="animation-delay:0s"/>
+    <text class="t h" x="168" y="510">KRILIKD Kernel</text>
+    <text class="t m r" x="348.4" y="509" style="fill:#f2706a">KERNEL SPACE</text>
+    <rect x="148.0" y="526" width="174.7" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="235.4" y="542.5" text-anchor="middle" style="fill:#fde1de">KernelSU-Next + SUSFS</text>
+    <rect x="332.8" y="526" width="120.3" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="392.9" y="542.5" text-anchor="middle" style="fill:#fde1de">BORE scheduler</text>
+    <rect x="463.0" y="526" width="86.1" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="506.1" y="542.5" text-anchor="middle" style="fill:#fde1de">ADIOS I/O</text>
+    <rect x="559.1" y="526" width="86.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="602.4" y="542.5" text-anchor="middle" style="fill:#fde1de">Re-Kernel</text>
+    <rect x="655.6" y="526" width="82.5" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="696.9" y="542.5" text-anchor="middle" style="fill:#fde1de">exec gate</text>
+    <rect x="748.1" y="526" width="114.6" height="24" rx="12" fill="#f2706a" fill-opacity=".10" stroke="#f2706a" stroke-opacity=".40"/>
+    <text class="t c" x="805.4" y="542.5" text-anchor="middle" style="fill:#fde1de">wakeup blocker</text>
+  </g>
+
+  <path class="dash" d="M98 469 V437" stroke="#f2706a" stroke-width="2.4" fill="none"/>
+  <path d="M92 443 L98 435 L104 443" fill="none" stroke="#f2706a" stroke-width="2.4" stroke-linecap="round"/>
+  <text class="t l" x="116" y="456.0" style="fill:#fca29c">exec gate hands Zygote to KriZygisk</text>
+
+  <path class="dash" d="M98 299 V267" stroke="#f5b544" stroke-width="2.4" fill="none"/>
+  <path d="M92 273 L98 265 L104 273" fill="none" stroke="#f5b544" stroke-width="2.4" stroke-linecap="round"/>
+  <text class="t l" x="116" y="286.0" style="fill:#fcd27b">Zygisk API carries ASB's in-app features</text>
+
+  <path class="dash" d="M898 197.0 H910 Q916 197.0 916 203.0 V522.0 Q916 528.0 910 528.0 H900" stroke="url(#loop)" stroke-width="2" fill="none" stroke-opacity=".9"/>
+  <path d="M907 522.0 L899 528.0 L907 534.0" fill="none" stroke="#f2706a" stroke-width="2" stroke-linecap="round"/>
+  <rect x="546" y="440.0" width="340" height="24" rx="12" fill="#0b1210" stroke="#34d399" stroke-opacity=".55"/>
+  <text class="t l" x="716" y="456.0" text-anchor="middle" style="fill:#6ee7b7">ASB steers the kernel: wakeup blocker · Re-Kernel</text>
+
+  <text class="t s" x="480.0" y="660" text-anchor="middle" style="fill:#8fb3a8">each works alone · together they cover the whole stack — каждый работает и отдельно · вместе — весь стек</text>
+</svg>
