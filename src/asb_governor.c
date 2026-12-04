@@ -40,6 +40,7 @@ static int g_unlock_lift_now;
 #include "asb_smart.h"
 #include "asb_record.h"
 #include "asb_lab.h"
+#include "asb_evonight.h"
 #include "asb_log_feedback.h"
 #include "asb_lspd.h"   /* fix187 */
 
@@ -2066,6 +2067,21 @@ static void asb_lab_gfx_ask_impl(const char *pkg) {
     g_lab_gfx_asks++;
     asb_run_modscript("runtime/asb_gfx_probe.sh", pkg);
 }
+/* E20: launch times of one app since a block began - one probe per app block, within the fork
+ * budget (a skipped probe only means no launch figures for that block). */
+static unsigned long g_lab_launch_asks = 0;
+static void asb_lab_launch_ask_impl(const char *pkg, long since) {
+    long now = (long)time(NULL);
+    if (!pkg || !*pkg || since <= 0) return;
+    for (const char *c = pkg; *c; c++)
+        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_'))
+            return;
+    if (!asb_fork_budget_take(now)) return;
+    char args[96];
+    snprintf(args, sizeof(args), "%s %ld", pkg, since);
+    g_lab_launch_asks++;
+    asb_run_modscript("runtime/asb_launch_probe.sh", args);
+}
 static int asb_lab_gfx_read_impl(const char *pkg, long since, long *fr, long *jk) {
     struct stat st;
     if (stat(ASB_GFX_FILE, &st) != 0 || (long)st.st_mtime < since) return -1;
@@ -2118,6 +2134,7 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     li.at_ceiling = ri->at_ceiling;
     li.idle_quiet = !m->misc.screen_on && ri->idle_state;
     li.idle_busy = !m->misc.screen_on && !ri->idle_state;
+    li.music = !m->misc.screen_on && !m->bat.charging && metrics_pcm_playing() == 1;
     long mob = m->misc.rmnet_rx_bps + m->misc.rmnet_tx_bps;
     long wif = m->misc.wlan_rx_bps + m->misc.wlan_tx_bps;
     if (mob > 1024 && mob > wif * 4) g_lab_mobile_ts = now;
@@ -2158,7 +2175,13 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
         if (li.enabled) asb_lab_glance((int)g_en_ses_last_dur, g_en_ses_last_j, g_en_ses_last_s, &li);
     }
     asb_lab_tick(&li);
+    asb_evn_tick(&li);
     if (g_lab_event) { asb_log("%s", g_lab_event_msg); g_lab_event = 0; }
+    /* E5: a night was written while night experiments are on - the planner decides the next one. */
+    if (g_evn_close_ask && asb_fork_budget_take(now)) {
+        g_evn_close_ask = 0;
+        asb_run_modscript("runtime/asb_evolution_night.sh", "close");
+    }
     /* Evolution plan E11/E15: with the autopilot on (and "confirm each" off) the lab's own events
      * run the Evolution check once each - a trial waiting for its answer ("confirm"), or a verdict
      * to journal ("record"). One fork per event within the fork budget, no timer; without the
@@ -2174,7 +2197,7 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     int pct = 0;
     if (li.mem_ok) {
         if (m->misc.screen_on) pct = g_lab_calm ? g_lab_mem_on_pct : 0;
-        else pct = li.idle_quiet ? g_lab_mem_off_pct : 0;
+        else pct = li.music ? g_lab_mem_mus_pct : (li.idle_quiet ? g_lab_mem_off_pct : 0);
     }
     asb_mem_apply(pct, now);
     asb_lab_evo_after_apply(pct);
@@ -8656,6 +8679,7 @@ static int asb_smart_init(void) {
     g_lab_read_net = asb_rec_net_bytes;
     g_lab_gfx_ask = asb_lab_gfx_ask_impl;
     g_lab_gfx_read = asb_lab_gfx_read_impl;
+    g_lab_launch_ask = asb_lab_launch_ask_impl;
     g_rec_read_net = asb_rec_net_bytes;
     g_rec_read_bright_pct = asb_rec_bright_pct;
     {

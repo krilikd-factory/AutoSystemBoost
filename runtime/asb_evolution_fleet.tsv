@@ -1,0 +1,41 @@
+# asb-fleet-hints 1
+# generated=2026-12-04T22:16:12Z reports=43 skipped=24 stacks=7 unit=reports
+# Fleet rule: a hint only changes the order of the phone's own experiments; it is never applied without the check on the phone itself.
+# Count is by reports, not by devices (счёт по отчётам, а не по устройствам): the newest report per stack and day is kept.
+# gain: x1000 of the energy saved against the setting it replaced, > 0 = cheaper; 0 = no measured win. rank: within the stack, wins - losses first, then the larger median gain.
+# skipped: older_same_stack_day=24; sdk from the Android release: 43; losses whose setting is not known: 0
+hint|*/*/*/*|wake_lift|lift -15|reports=43|wins=4|losses=2|median_gain_x1000=201|rank=1
+hint|*/*/*/*|radio|5G allowed|reports=11|wins=0|losses=3|median_gain_x1000=0|rank=2
+hint|*/*/*/*|membus_off|bus 50%|reports=28|wins=0|losses=12|median_gain_x1000=0|rank=3
+hint|*/*/*/*|membus_on|bus 75%|reports=43|wins=0|losses=14|median_gain_x1000=0|rank=4
+hint|CPH2691/*/*/*|membus_on|bus 75%|reports=8|wins=0|losses=0|median_gain_x1000=0|rank=1
+hint|CPH2691/*/*/*|wake_lift|lift -15|reports=8|wins=0|losses=0|median_gain_x1000=0|rank=2
+hint|CPH2691/37/6.1/s|membus_on|bus 75%|reports=8|wins=0|losses=0|median_gain_x1000=0|rank=1
+hint|CPH2691/37/6.1/s|wake_lift|lift -15|reports=8|wins=0|losses=0|median_gain_x1000=0|rank=2
+hint|CPH2745/*/*/*|membus_off|bus 50%|reports=6|wins=0|losses=0|median_gain_x1000=0|rank=1
+hint|CPH2745/*/*/*|wake_lift|lift -15|reports=13|wins=0|losses=0|median_gain_x1000=0|rank=2
+hint|CPH2745/*/*/*|radio|5G allowed|reports=5|wins=0|losses=3|median_gain_x1000=0|rank=3
+hint|CPH2745/*/*/*|membus_on|bus 75%|reports=13|wins=0|losses=5|median_gain_x1000=0|rank=4
+hint|CPH2745/37/6.12/k|wake_lift|lift -15|reports=3|wins=0|losses=0|median_gain_x1000=0|rank=1
+hint|CPH2745/37/6.12/k|membus_on|bus 75%|reports=3|wins=0|losses=1|median_gain_x1000=0|rank=2
+hint|CPH2745/37/6.12/s|membus_off|bus 50%|reports=5|wins=0|losses=0|median_gain_x1000=0|rank=1
+hint|CPH2745/37/6.12/s|wake_lift|lift -15|reports=10|wins=0|losses=0|median_gain_x1000=0|rank=2
+hint|CPH2745/37/6.12/s|radio|5G allowed|reports=5|wins=0|losses=3|median_gain_x1000=0|rank=3
+hint|CPH2745/37/6.12/s|membus_on|bus 75%|reports=10|wins=0|losses=4|median_gain_x1000=0|rank=4
+hint|CPH2769/*/*/*|wake_lift|lift -15|reports=10|wins=4|losses=1|median_gain_x1000=201|rank=1
+hint|CPH2769/*/*/*|radio|5G allowed|reports=6|wins=0|losses=0|median_gain_x1000=0|rank=2
+hint|CPH2769/*/*/*|membus_off|bus 50%|reports=10|wins=0|losses=4|median_gain_x1000=0|rank=3
+hint|CPH2769/*/*/*|membus_on|bus 75%|reports=10|wins=0|losses=4|median_gain_x1000=0|rank=4
+hint|CPH2769/37/6.12/s|wake_lift|lift -15|reports=10|wins=4|losses=1|median_gain_x1000=201|rank=1
+hint|CPH2769/37/6.12/s|radio|5G allowed|reports=6|wins=0|losses=0|median_gain_x1000=0|rank=2
+hint|CPH2769/37/6.12/s|membus_off|bus 50%|reports=10|wins=0|losses=4|median_gain_x1000=0|rank=3
+hint|CPH2769/37/6.12/s|membus_on|bus 75%|reports=10|wins=0|losses=4|median_gain_x1000=0|rank=4
+hint|PLQ110/*/*/*|wake_lift|lift -15|reports=11|wins=0|losses=1|median_gain_x1000=0|rank=1
+hint|PLQ110/*/*/*|membus_on|bus 75%|reports=11|wins=0|losses=4|median_gain_x1000=0|rank=2
+hint|PLQ110/*/*/*|membus_off|bus 50%|reports=11|wins=0|losses=8|median_gain_x1000=0|rank=3
+hint|PLQ110/37/6.6/k|membus_on|bus 75%|reports=8|wins=0|losses=1|median_gain_x1000=0|rank=1
+hint|PLQ110/37/6.6/k|wake_lift|lift -15|reports=8|wins=0|losses=1|median_gain_x1000=0|rank=2
+hint|PLQ110/37/6.6/k|membus_off|bus 50%|reports=8|wins=0|losses=7|median_gain_x1000=0|rank=3
+hint|PLQ110/37/6.6/s|wake_lift|lift -15|reports=3|wins=0|losses=0|median_gain_x1000=0|rank=1
+hint|PLQ110/37/6.6/s|membus_off|bus 50%|reports=3|wins=0|losses=1|median_gain_x1000=0|rank=2
+hint|PLQ110/37/6.6/s|membus_on|bus 75%|reports=3|wins=0|losses=3|median_gain_x1000=0|rank=3

@@ -116,6 +116,7 @@ jobs:
             src/asb_record.h \
             src/asb_energy.h \
             src/asb_lab.h \
+            src/asb_evonight.h \
             src/asb_log_feedback.h \
             src/asb_lspd.h \
             src/build_ndk_release.sh \
@@ -148,6 +149,10 @@ jobs:
             runtime/asb_measure.gen \
             runtime/asb_evolution_exec.sh \
             runtime/asb_evolution_exec.policy \
+            runtime/asb_evolution_night.sh \
+            runtime/asb_evolution_registry.tsv \
+            runtime/asb_evolution_fleet.tsv \
+            runtime/asb_launch_probe.sh \
             runtime/asb_passport.sh \
             runtime/asb_zygisk_link.sh \
             runtime/asb_zygisk_park.sh \
@@ -770,6 +775,10 @@ jobs:
             "runtime/asb_measure.gen" \
             "runtime/asb_evolution_exec.sh" \
             "runtime/asb_evolution_exec.policy" \
+            "runtime/asb_evolution_night.sh" \
+            "runtime/asb_evolution_registry.tsv" \
+            "runtime/asb_evolution_fleet.tsv" \
+            "runtime/asb_launch_probe.sh" \
             "runtime/asb_passport.sh" \
             "runtime/asb_zygisk_link.sh" \
             "runtime/asb_zygisk_park.sh" \

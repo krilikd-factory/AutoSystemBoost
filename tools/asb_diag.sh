@@ -229,7 +229,7 @@ if [ -r "$MODDIR/runtime/asb_device_db.sh" ]; then
   P " model db: $(printf '%s\n' "$_db_out" | sed -n 's/^name=//p') $(printf '%s\n' "$_db_out" | sed -n 's/^codename=//p') $(printf '%s\n' "$_db_out" | sed -n 's/^form=//p')"
   P " chip    : $(printf '%s\n' "$_db_out" | sed -n 's/^soc_name=//p') ($(printf '%s\n' "$_db_out" | sed -n 's/^soc_model=//p'), $(printf '%s\n' "$_db_out" | sed -n 's/^soc_class=//p'))"
 fi
-P " android : $(gp ro.build.version.release)  | build $(gp ro.build.id)"
+P " android : $(gp ro.build.version.release) (sdk $(gp ro.build.version.sdk))  | build $(gp ro.build.id)"
 P " platform: $(gp ro.board.platform)  | soc $(gp ro.soc.model)$(gp ro.hardware.chipname)"
 P " kernel  : $(uname -r 2>/dev/null)"
 # KRILIKD capability file (contract C1): read-only, fixed tokens only; absent on other kernels.
@@ -3674,6 +3674,27 @@ if printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]'; then
     }' | while IFS= read -r _evl; do P "$_evl"; done
 else
   P "  Evolution plan       : no data (this lab build writes no kx/offw/offg/kmode lines)"
+fi
+# Evolution plan E5/E4/E17/E18/E20/E21: the night experiments, the kernel's sleep/awake split,
+# the registry, the goal, launch times and the fleet's hints. Numbers and setting names only: a
+# night carries no date here, launch lines no package, and nknob| lines are what the fleet reads.
+if [ -r "$MODDIR/runtime/asb_evolution_night.sh" ]; then
+  _evn="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_evolution_night.sh" status 2>/dev/null)"
+  _evg="$(head -n 1 /data/adb/asb/evolution/goal 2>/dev/null | tr -cd 'a-z')"
+  case "$_evg" in balance|performance) : ;; *) _evg=battery ;; esac
+  P "  Evolution goal       : ${_evg:-battery}"
+  P "  Night experiments    : $(printf '%s\n' "$_evn" | awk -F= '$1 ~ /^(night_on|kernel_energy|nights|need_pairs|stack)$/ { printf "%s=%s ", $1, $2 }')"
+  printf '%s\n' "$_evn" | grep -E '^(nplan|nknob|nnight)[|]' | while IFS= read -r _evl; do P "    $_evl"; done
+  _kel="$(grep '^kenergy|' /dev/.asb/evo_night.txt 2>/dev/null | head -n 1)"
+  [ -n "$_kel" ] && P "    $_kel"
+fi
+grep '^klaunch|' "${_slf:-/dev/.asb/smart_lab.txt}" 2>/dev/null | while IFS= read -r _evl; do P "    $_evl"; done
+if [ -r "$MODDIR/runtime/asb_evolution.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_evolution.sh" registry 2>/dev/null | awk -F'|' '$1 == "reg" { printf "    reg %-18s %-6s %-9s have=%s\n", $2, $3, $11, substr($12, 6) }' | while IFS= read -r _evl; do P "$_evl"; done
+fi
+_flt="$MODDIR/runtime/asb_evolution_fleet.tsv"
+if [ -r "$_flt" ]; then
+  P "  Fleet hints          : $(sed -n 's/^# generated=\([^ ]*\) reports=\([0-9]*\).*/built \1 from \2 report(s)/p' "$_flt" | head -n 1) · $(grep -c '^hint|' "$_flt") hint(s); they only order this phone's own experiments"
 fi
 # Power Stats HAL (energy counter groundwork, read only): declared in a VINTF manifest, and
 # on-device power monitor rails (iio energy_value). Nothing is enabled or read beyond presence.

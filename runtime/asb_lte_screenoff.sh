@@ -120,7 +120,13 @@ _log() {
     tail -n 300 "$LOGF" > "$LOGF.tmp" 2>/dev/null && mv -f "$LOGF.tmp" "$LOGF" 2>/dev/null
   fi
 }
-_cfg() { grep -m1 "^$1=" "$MODDIR/config/governor.conf" 2>/dev/null | cut -d= -f2 | tr -d '\r '; }
+# Evolution plan E5: the night experiment's value while the screen is off (smart_dynamic_tune.sh
+# writes it at screen-off inside the night's window and removes it at screen-on).
+_cfg() {
+  _ov="$(grep -m1 "^$1=" "${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}" 2>/dev/null | cut -d= -f2 | tr -d '\r ')"
+  [ -n "$_ov" ] && { printf '%s\n' "$_ov"; return 0; }
+  grep -m1 "^$1=" "$MODDIR/config/governor.conf" 2>/dev/null | cut -d= -f2 | tr -d '\r '
+}
 
 _cmd_phone() {
   if command -v cmd >/dev/null 2>&1; then cmd phone "$@"
