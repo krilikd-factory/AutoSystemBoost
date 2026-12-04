@@ -15539,6 +15539,113 @@ for f in "$ROOT"/common/*text.sh; do grep -q '^ASB_D_MIXER_AB=' "$f" || fail "in
 echo "PASS audio dac class: 0 leaves the mixer alone, 1/on/legacy = class H Hi-Fi, 2 = class AB Hi-Fi in every headphone path, companders off in both, asbdiag checks the chosen class, Action and installer name it"
 )
 
+t_dsp_follow_runtime() (
+# V66 test35: +30 dB on LHDC 192 kHz made no difference, DSP on or off. The global effect sat on
+# the 48 kHz mixer (state STARTING, "registered, enabled, not suspended") while Bluetooth played
+# on an output of its own, and the action screen still said "processed". Checked here:
+#  - asb_dsp_live_where tells on_music / stranded / direct / idle / none from a real-format dump,
+#    by the route's device (a notification on the speaker is not the music on Bluetooth), with a
+#    numeric thread type too, and input threads ignored;
+#  - asb_dsp_follow.sh restarts the attacher only when stranded (twice, 4 s apart), records the
+#    result, keeps to its hourly limit, and never restarts for a direct output, a playing effect
+#    or nothing playing;
+#  - the route watcher asks for one look on playback start or a route change (filtered) and on
+#    a new stream (outputs=all), and the action screen and asbdiag stop calling a stranded or
+#    direct effect "processed", in 13 languages.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp follow: $*" >&2; fail=1; }
+TB="$(printf '\t')"
+mk() { # $1 file $2 effect thread type $3 bt thread type $4 bt standby $5 speaker standby
+  {
+    printf '%s\n' "Output thread 0xa, name AudioOut_25, tid 1, type 0 (MIXER):" "  Standby: $5" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)"
+    [ "$2" = spk ] && printf '%s\n' "${TB}Effect ID 7:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       2     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350"
+    printf '%s\n' "Output thread 0xb, name AudioOut_9D, tid 2, type $3:" "  Standby: $4" "  Sample rate: 192000 Hz" "  Output devices: 0x80 (AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)"
+    [ "$2" = bt ] && printf '%s\n' "${TB}Effect ID 9:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       3     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350"
+    printf '%s\n' "Input thread 0xc, name AudioIn_3, tid 3, type 3 (RECORD):" "  Standby: no"
+  } > "$1"
+}
+mk "$T/stranded" spk '0 (MIXER)' no yes
+mk "$T/direct" spk '1 (DIRECT)' no yes
+mk "$T/bitp" spk '8' no yes
+mk "$T/onmusic" bt '0 (MIXER)' no yes
+mk "$T/idle" spk '0 (MIXER)' yes yes
+mk "$T/notif" spk '0 (MIXER)' yes no
+mk "$T/none" x '0 (MIXER)' no yes
+. "$ROOT/runtime/asb_dsp_live.sh"
+w() { asb_dsp_live_where "$T/$1" "$2"; }
+case "$(w stranded bt)" in "where=stranded eff=AudioOut_25 eff_type=MIXER play=AudioOut_9D play_type=MIXER play_rate=192000") ;; *) f "stranded: $(w stranded bt)" ;; esac
+case "$(w direct bt)" in where=direct*play_type=DIRECT*) ;; *) f "direct: $(w direct bt)" ;; esac
+case "$(w bitp bt)" in where=direct*play_type=BIT_PERFECT*) ;; *) f "numeric bit-perfect type: $(w bitp bt)" ;; esac
+case "$(w onmusic bt)" in where=on_music*) ;; *) f "on music: $(w onmusic bt)" ;; esac
+case "$(w idle bt)" in where=idle*) ;; *) f "idle: $(w idle bt)" ;; esac
+case "$(w notif bt)" in where=idle*) ;; *) f "a speaker sound counted as the Bluetooth music: $(w notif bt)" ;; esac
+case "$(w notif speaker)" in where=on_music*) ;; *) f "speaker route: $(w notif speaker)" ;; esac
+case "$(w none bt)" in where=none) ;; *) f "no effect: $(w none bt)" ;; esac
+
+# The follow look, with the framework stubbed.
+run() { # $1 phase before the restart, $2 phase the new attacher leaves, $3 restarts already this hour
+  S="$T/run_$1_$2_$3"; mkdir -p "$S/bin" "$S/mod/runtime" "$S/dev"
+  cp "$ROOT/runtime/asb_dsp_live.sh" "$ROOT/runtime/asb_dsp_follow.sh" "$S/mod/runtime/"
+  echo "$1" > "$S/phase"
+  printf '#!/bin/sh\ncat "%s/$(cat %s/phase)"\n' "$T" "$S" > "$S/bin/dumpsys"
+  printf '#!/bin/sh\necho "$*" >> %s/pkill\n' "$S" > "$S/bin/pkill"
+  printf '#!/bin/sh\nexec %s 0.2\n' "$(command -v sleep)" > "$S/bin/sleep"
+  printf '#!/bin/sh\nexit 0\n' > "$S/bin/killall"
+  printf '#!/bin/sh\necho bt\n' > "$S/bin/getprop"
+  printf '#!/bin/sh\necho launched >> %s/launch\necho %s > %s/phase\n' "$S" "$2" "$S" > "$S/att"
+  chmod +x "$S/bin/"* "$S/att"
+  if [ "$3" -gt 0 ]; then printf 'restarts=%s\nwin=%s\n' "$3" "$(date +%s)" > "$S/dev/follow"; fi
+  PATH="$S/bin:$PATH" MODDIR="$S/mod" ASB_DSP_FOLLOW_STATE="$S/dev/follow" ASB_DSP_ATTACH_BIN="$S/att" \
+    ASB_DSP_FOLLOW_LOG="$S/events" sh "$S/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
+  wait
+}
+st() { sed -n "s/^$2=//p" "$T/run_$1/dev/follow" 2>/dev/null; }
+run stranded onmusic 0
+[ -s "$T/run_stranded_onmusic_0/launch" ] || f "stranded: the attacher was not restarted"
+grep -q asb_dsp_attach "$T/run_stranded_onmusic_0/pkill" 2>/dev/null || f "stranded: the old attacher was not stopped"
+[ "$(st stranded_onmusic_0 result)" = reattached_on_music ] || f "stranded: result $(st stranded_onmusic_0 result)"
+[ "$(st stranded_onmusic_0 restarts)" = 1 ] || f "stranded: restarts $(st stranded_onmusic_0 restarts)"
+grep -q 'action=dsp_follow from=AudioOut_25 play=AudioOut_9D/MIXER/192000 result=reattached_on_music' "$T/run_stranded_onmusic_0/events" 2>/dev/null || f "stranded: no event line"
+[ -d "$T/run_stranded_onmusic_0/dev/follow.lock" ] && f "the lock was left behind"
+run stranded stranded 4
+[ -s "$T/run_stranded_stranded_4/launch" ] && f "restarted past the hourly limit"
+[ "$(st stranded_stranded_4 result)" = limit ] || f "limit: result $(st stranded_stranded_4 result)"
+run stranded stranded 1
+[ "$(st stranded_stranded_1 result)" = reattached_still_stranded ] || f "still stranded: result $(st stranded_stranded_1 result)"
+for ph in direct onmusic idle none; do
+  run "$ph" onmusic 0
+  [ -s "$T/run_${ph}_onmusic_0/launch" ] && f "$ph: the attacher was restarted"
+done
+[ "$(st direct_onmusic_0 result)" = direct_output ] || f "direct: result $(st direct_onmusic_0 result)"
+[ "$(st direct_onmusic_0 play_rate)" = 192000 ] || f "direct: rate not recorded"
+[ "$(st onmusic_onmusic_0 result)" = ok ] || f "on music: result $(st onmusic_onmusic_0 result)"
+
+# Wiring.
+SVC="$ROOT/service.sh"
+grep -q '_dsp_follow_ask() {' "$SVC" || f "service.sh has no follow ask"
+grep -q 'case "+$_f+" in \*"+$_now+"\*) _dsp_follow_ask "$_now" ;; esac' "$SVC" || f "the filtered watcher does not ask on playback start / route change"
+grep -q '\[ "$_aa_sig" != "$_all_sig" \] && _dsp_follow_ask ""' "$SVC" || f "outputs=all never asks"
+grep -q 'where=stranded\*) _f "       $T_A_ON_STRAND"' "$ROOT/action.sh" || f "action.sh still says processed for a stranded effect"
+grep -q 'where=direct\*) _f "       $T_A_ON_DIRECT"' "$ROOT/action.sh" || f "action.sh still says processed for a direct output"
+grep -q 'effect vs music output: $_dsp_wh' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show where the effect is"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
+for k in T_A_ON_STRAND T_A_ON_DIRECT; do
+  want=5; [ "$k" = T_A_ON_DIRECT ] && want=4
+  for fl in "$ROOT/action.sh" "$ROOT"/runtime/i18n/action_*.sh; do
+    line="$(grep -m1 "^$k=" "$fl")"
+    [ -n "$line" ] || { f "$k missing in ${fl##*/}"; continue; }
+    n="$(printf '%s' "$line" | grep -o '%s' | wc -l)"; [ "$n" = "$want" ] || f "$k in ${fl##*/}: $n placeholders, want $want"
+  done
+done
+for wf in build-test build-release; do
+  [ "$(grep -c 'runtime/asb_dsp_follow.sh' "$ROOT/.github/workflows/$wf.yml")" -ge 2 ] || f "$wf.yml does not ship asb_dsp_follow.sh"
+done
+[ "$fail" = 0 ] && echo "PASS dsp follow: a stranded effect (music on Bluetooth 192 kHz, effect on the silent 48 kHz mixer) is found and re-attached within the hourly limit, a direct output is reported and left alone, and the action screen and asbdiag stop calling either processed (13 languages)"
+exit "$fail"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

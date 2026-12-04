@@ -3686,6 +3686,15 @@ fi
     if command -v asb_dsp_enabled >/dev/null 2>&1; then asb_dsp_enabled; return; fi
     [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ]
   }
+  # V66 test35: one look, a few seconds after playback starts or moves, at whether the effect
+  # is on the output the music plays on (asb_dsp_follow.sh restarts the attacher when the music
+  # moved to an output of its own and left the effect on a silent mixer). Backgrounded, once
+  # per event, never on a timer.
+  _dsp_follow_ask() {
+    [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] || return 0
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" "${1:-}" </dev/null >/dev/null 2>&1 &
+  }
+  _all_sig=""
   _idle_at=""; _idle_looked=""; _force=""
   _idle_track() {   # $1 = the PCM signature just read
     if [ -n "$1" ]; then _idle_at=""; _idle_looked=""; return 0; fi
@@ -3724,7 +3733,17 @@ fi
     # and a change made with the screen off is picked up on the first pass after it comes
     # back. This decides which output the effect follows, never whether sound plays.
     _conf_fresh || _conf_read
-    case "$_f" in ''|all) sleep 60; continue ;; esac
+    case "$_f" in
+      ''|all)
+        # Every output is selected: nothing to route, but a stream that opened or moved still
+        # gets the follow look above (a file read a minute; a process only on a change).
+        if _dsp_on && command -v asb_audio_sig >/dev/null 2>&1; then
+          _aa_sig=""; asb_audio_sig
+          [ -n "$_aa_sig" ] && [ "$_aa_sig" != "$_all_sig" ] && _dsp_follow_ask ""
+          _all_sig="$_aa_sig"
+        fi
+        sleep 60; continue ;;
+    esac
     _dsp_on || { sleep 60; continue; }
     case "$(asb_screen_state)" in
       false|Asleep)
@@ -3817,6 +3836,9 @@ fi
     _play_now=0
     printf '%s\n' "$_adump" | grep -qE "AudioPlaybackConfiguration .*state:started" && _play_now=1
     _adump=""
+    if [ "$_play_now" = "1" ] && { [ "${_prev_play:-0}" = "0" ] || [ "$_now" != "$_prev_route" ]; }; then
+      case "+$_f+" in *"+$_now+"*) _dsp_follow_ask "$_now" ;; esac
+    fi
     if [ "$_play_now" = "1" ] && [ "${_prev_play:-0}" = "0" ]; then
       pkill -USR1 -f asb_dsp_attach 2>/dev/null \
         || killall -USR1 asb_dsp_attach 2>/dev/null || true

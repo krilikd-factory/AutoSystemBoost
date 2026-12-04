@@ -2480,6 +2480,19 @@ elif [ "$_dsp_on" = "1" ]; then
             NOTE "    -> this output is not 48 kHz and the AIDL library predates fix139: if the effect moved here from another output, bass and voice run tuned for the old rate until the library is rebuilt"
           fi ;;
       esac
+      # V66 test35: on the output the music plays on? A global effect stays on the thread it
+      # was created on; Bluetooth at 192 kHz opening an output of its own left it on a silent
+      # mixer ("+30 dB, no difference on or off"). asb_dsp_follow.sh re-attaches it.
+      _dsp_wh="$(asb_dsp_live_where "" "$(getprop persist.asb.dsp.route 2>/dev/null)")"
+      NOTE "  effect vs music output: $_dsp_wh"
+      case "$_dsp_wh" in
+        where=on_music*) NOTE "    -> the effect sits on the output the music plays on" ;;
+        where=stranded*) P "  [WARN] DSP not on the music output: the effect stayed on another output while the music plays elsewhere - nothing is processed; ASB re-attaches it a few seconds after playback starts (last look below)" ;;
+        where=direct*) P "  [WARN] music plays on a direct / bit-perfect output: Android lets no effect into it, so the DSP cannot process this stream (the player's Hi-Res / direct output)" ;;
+        where=idle*) NOTE "    -> nothing plays on this route now - start music and run asbdiag again to check" ;;
+      esac
+      [ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
+      _ns_log dsp_follow
     fi
   elif [ -n "$_dsp_held" ]; then
     HELD "  effect registered with audioflinger" "$_dsp_held" "DSP effect"

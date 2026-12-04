@@ -153,6 +153,7 @@ jobs:
             runtime/asb_evolution_registry.tsv \
             runtime/asb_evolution_fleet.tsv \
             runtime/asb_launch_probe.sh \
+            runtime/asb_dsp_follow.sh \
             runtime/asb_passport.sh \
             runtime/asb_zygisk_link.sh \
             runtime/asb_zygisk_park.sh \
@@ -779,6 +780,7 @@ jobs:
             "runtime/asb_evolution_registry.tsv" \
             "runtime/asb_evolution_fleet.tsv" \
             "runtime/asb_launch_probe.sh" \
+            "runtime/asb_dsp_follow.sh" \
             "runtime/asb_passport.sh" \
             "runtime/asb_zygisk_link.sh" \
             "runtime/asb_zygisk_park.sh" \
