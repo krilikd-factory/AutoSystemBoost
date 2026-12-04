@@ -5118,5 +5118,21 @@
   "lr_kd_rej": "Sayılmadı",
   "lr_kd_last": "Son pencere",
   "lr_kd_nights": "Gece sayısı",
-  "hdr_vitals_aria": "CPU %1 – Monitörü aç"
+  "hdr_vitals_aria": "CPU %1 – Monitörü aç",
+  "lvh_cov": "Son %2 içinde %1 ölçüldü: geçmiş Monitör açıkken birikir ve bir gün saklanır.",
+  "lvh_min": "Min",
+  "lvh_avg": "Ortalama",
+  "lvh_max": "Maks",
+  "lvh_delta": "Değişim",
+  "lvh_delta_sub": "%1 içinde",
+  "lvh_zones": "Her bölgede geçen süre",
+  "lvh_over": "Sistemin performansı kıstığı yaklaşık %1 üstünde: bu dönemde %2.",
+  "lvh_room": "Zirvede sınıra (yaklaşık %2) %1 kalmıştı.",
+  "lvh_drain": "Ortalama yaklaşık %1 %/sa: bu yükte kalan %%2 yaklaşık %3 yeter.",
+  "lvh_long_heat": "CPU zirvesi %1 °C · 45 °C üstü: %2",
+  "lvh_long_skin": "Kasa 40 °C üstü: %1",
+  "lvh_long_drain": "Ortalama tüketim %1 %/sa",
+  "lvh_long_scr": "ekran açık %1 · kapalı %2 %/sa",
+  "lvh_long_jank": "Geç kareler: %2 karenin %%1’i",
+  "lvh_long_t": "Karşılaştırma için – kalıcı günlük"
 }

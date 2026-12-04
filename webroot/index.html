@@ -1941,6 +1941,23 @@ html[data-asb-theme="light"] .live-info-src { background: #fbfcfc; }
 .lvt-chart .lvt-end { stroke: var(--bg); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .lvt-axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; color: var(--text-tertiary); font: 600 10px/1.3 var(--mono); }
 .lvt-note { margin-top: 10px; color: var(--text-secondary); }
+.lvh-wins { display: flex; gap: 4px; margin: 0 0 10px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.04); }
+.lvh-win { flex: 1 1 0; height: 26px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary);
+  font: 600 11px/1 var(--sans); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.lvh-win.on { background: var(--pill-wash); box-shadow: var(--pill-edge); color: var(--accent); }
+.lvh-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 0 12px; }
+.lvh-stat { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 8px; border-radius: 9px;
+  background: rgba(255,255,255,.035); border: 1px solid var(--border); }
+.lvh-stat-k { font: 600 9.5px/1.2 var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lvh-stat-v { font: 700 14px/1.15 var(--mono); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lvh-stat-s { font: 500 10px/1.25 var(--mono); color: var(--text-tertiary); overflow-wrap: anywhere; }
+.live-info-hist .lvh-cat-legend + .lvh-spark { margin-top: 14px; }
+.lvh-insight { margin-top: 10px; color: var(--text); }
+.lvh-cov { margin-top: 10px; font-size: 11px; line-height: 1.4; color: var(--text-tertiary); }
+.lvh-long { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.lvh-long-t { font: 600 10px/1.3 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 4px; }
+.lvh-long-l { font-size: 12px; line-height: 1.45; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+html[data-asb-theme="light"] .lvh-stat, html[data-asb-theme="light"] .lvh-wins { background: rgba(0,60,50,.04); }
 .lvh-extra { margin-top: 6px; font-size: 12px; line-height: 1.45; color: var(--text); white-space: pre-line; }
 html[data-asb-theme="light"] .live-info-hist { background: #fbfcfc; }
 html[data-asb-theme="light"] .lvs-seg.on { box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 0 8px currentColor; }
@@ -11291,7 +11308,8 @@ function liveInfoSource(key, cell) {
 /* fix248: what the sheet adds to every tile - where the reading sits on its colour scale,
  * how it moved while Monitor was open, and the raw facts behind it where the phone exposes
  * them. History is kept per profile and tile, in memory only, for fifteen minutes. */
-const LVI_HIST_MS = 15 * 60 * 1000;
+const LVI_HIST_MS = 24 * 3600 * 1000;
+const LVI_HIST_FINE_MS = 15 * 60 * 1000;
 const _lviHist = {};
 const LVI_SCALES = {
   cpu: { cuts: [40, 45, 52, 60, 68, 75], unit: '°', kind: 't', steps: ['metric-good', 'metric-fair', 'metric-mild', 'metric-warm', 'metric-hot', 'metric-severe', 'metric-bad'] },
@@ -11363,8 +11381,55 @@ function lviScaleValue(key, text) {
   }
   return lviNum(text);
 }
+/* test50: a day of readings survives closing Monitor - full resolution for the last fifteen
+ * minutes, one point per 30 s before that, saved at most every 30 s while Monitor samples. */
+const LVI_HIST_STORE = 'asb_lvi_hist';
+let _lviHistLoaded = false, _lviHistSavedAt = 0;
+function lviHistCompact(h, now) {
+  const out = []; let kept = -1e15;
+  for (let i = 0; i < h.length; i++) {
+    const x = h[i];
+    if (now - x.t > LVI_HIST_MS) continue;
+    if (now - x.t <= LVI_HIST_FINE_MS || x.t - kept >= 30000) { out.push(x); kept = x.t; }
+  }
+  return out;
+}
+function lviHistSave(now) {
+  _lviHistSavedAt = now;
+  try {
+    const o = {};
+    Object.keys(_lviHist).forEach(function (k) {
+      const h = lviHistCompact(_lviHist[k], now).slice(-1200);
+      if (!h.length) return;
+      o[k] = h.map(function (x, i) {
+        const r = [Math.floor(x.t / 1000), x.n];
+        if (x.n === null || i === h.length - 1) r.push(String(x.s || '').slice(0, 40));
+        return r;
+      });
+    });
+    localStorage.setItem(LVI_HIST_STORE, JSON.stringify({ v: 1, h: o }));
+  } catch (e) {}
+}
+function lviHistLoad() {
+  if (_lviHistLoaded) return;
+  _lviHistLoaded = true;
+  try {
+    const d = JSON.parse(localStorage.getItem(LVI_HIST_STORE) || 'null');
+    if (!d || d.v !== 1 || !d.h || typeof d.h !== 'object') return;
+    const now = Date.now();
+    Object.keys(d.h).forEach(function (k) {
+      if (!/^[a-z]+:[a-z]+$/.test(k) || !Array.isArray(d.h[k])) return;
+      const pts = d.h[k].filter(function (r) { return Array.isArray(r) && r[0] > 0; }).map(function (r) {
+        return { t: r[0] * 1000, n: typeof r[1] === 'number' && Number.isFinite(r[1]) ? r[1] : null, s: r.length > 2 ? String(r[2]) : '' };
+      }).filter(function (x) { return x.t <= now && now - x.t <= LVI_HIST_MS && (x.n !== null || x.s); });
+      const cur = _lviHist[k] || [], first = cur.length ? cur[0].t : Infinity;
+      _lviHist[k] = pts.filter(function (x) { return x.t < first; }).concat(cur);
+    });
+  } catch (e) {}
+}
 function lviSample() {
   if (typeof document === 'undefined' || document.hidden || !document.querySelectorAll) return;
+  lviHistLoad();
   const now = Date.now();
   document.querySelectorAll('.live-cell[data-lvi], .smart-banner-item[data-lvi]').forEach(function (c) {
     if (c.offsetParent === null) return;
@@ -11379,7 +11444,9 @@ function lviSample() {
     if (last && now - last.t < 1500) return;
     h.push({ t: now, n: lviNum(txt), s: txt });
     while (h.length && now - h[0].t > LVI_HIST_MS) h.shift();
+    if (h.length > 120 && h.length % 40 === 0) _lviHist[hk] = lviHistCompact(h, now);
   });
+  if (now - _lviHistSavedAt > 30000) lviHistSave(now);
 }
 function lviStepName(kind, step) {
   return T('lvs_' + kind + '_' + step.replace('metric-', ''), (LVS_FB[kind] || {})[step] || step);
@@ -11416,9 +11483,14 @@ function lviFmt(n) {
  * line is the measured series; the dashed line is its least-squares overall direction. */
 function lviTrendData(key) {
   const src = key === 'strend' ? (_stockTrendSamples || []) : ((_lviHist[_selectedProfile + ':cpu'] || []));
-  return src.map(function (x) {
+  const arr = src.map(function (x) {
     return { t: Number(x.t), n: Number(key === 'strend' ? x.c : x.n) };
-  }).filter(function (x) { return x.t > 0 && Number.isFinite(x.n); }).sort(function (a, b) { return a.t - b.t; });
+  }).filter(function (x) { return x.t > 0 && Number.isFinite(x.n); }).sort(function (a, b) { return a.t - b.t; })
+    .filter(function (x, i, a) { return a[a.length - 1].t - x.t <= 900000; });
+  /* The day-long history keeps earlier visits; the trend is the current stretch only. */
+  let cut = 0;
+  for (let j = arr.length - 1; j > 0; j--) if (arr[j].t - arr[j - 1].t > 120000) { cut = j; break; }
+  return cut ? arr.slice(cut) : arr;
 }
 /* One direction calculation for the Stock badge and chart. Smart is different by design:
  * its badge is the governor's own control signal, not a second estimate made by the page.
@@ -11518,99 +11590,274 @@ function lviTrendRender(box, key, color) {
   }
   box.hidden = false;
 }
+/* test50 (owner, 04.12): "Last 1 min: min · avg · max" said nothing - the history began when
+ * Monitor opened. It is now kept for a day across visits (lviHistSave/Load; still sampled only
+ * while Monitor is open - no timer of its own) and the sheet reads it as: a period switch, the
+ * extremes with their clock time, the change over the period, the time spent in each colour
+ * zone of the tile's own scale, a chart that breaks where Monitor was closed, what the reading
+ * means against the limit that matters for it, and the last forever-log report beside it. */
 function lviHistRender(box, key, color, extra) {
   box.textContent = '';
-  const h = (_lviHist[_selectedProfile + ':' + key] || []).slice();
-  const lines = [];
-  const span = h.length ? Math.max(1, Math.round((Date.now() - h[0].t) / 60000)) : 0;
+  const all = (_lviHist[_selectedProfile + ':' + key] || []).slice();
+  const tEnd = all.length ? all[all.length - 1].t : 0;
+  const span = all.length ? tEnd - all[0].t : 0;
+  const wins = [15, 60, 360, 1440].filter(function (w, i, a) { return i === 0 || span > a[i - 1] * 60000; });
+  const win = _lviHistWin && wins.indexOf(_lviHistWin) >= 0 ? _lviHistWin : wins[wins.length - 1];
+  const h = all.filter(function (x) { return tEnd - x.t <= win * 60000; });
+  if (wins.length > 1 && all.length >= 3) {
+    const row = document.createElement('div'); row.className = 'lvh-wins'; row.setAttribute('role', 'group');
+    wins.forEach(function (w) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'lvh-win' + (w === win ? ' on' : '');
+      b.setAttribute('aria-pressed', w === win ? 'true' : 'false');
+      b.textContent = logReportDur(w);
+      b.onclick = function () { _lviHistWin = w; if (typeof uiSound === 'function') uiSound('option'); lviHistRender(box, key, color, extra); };
+      row.appendChild(b);
+    });
+    box.appendChild(row);
+  }
   const nums = h.filter(function (x) { return x.n !== null && Number.isFinite(x.n); });
-  if (nums.length >= 3 && nums.length * 2 >= h.length) {
-    const vs = nums.map(function (x) { return x.n; });
-    const mn = Math.min.apply(null, vs), mx = Math.max.apply(null, vs);
-    const avg = vs.reduce(function (a, b) { return a + b; }, 0) / vs.length;
-    const sfx = String(h[h.length - 1].s || '').replace(/^[\s\S]*?[-−]?\d+(?:[.,]\d+)?/, '').trim();
-    const u = /^[^\d]{0,6}$/.test(sfx) ? (/^[%°]/.test(sfx) ? sfx : (sfx ? ' ' + sfx : '')) : '';
-    const ln = document.createElement('div'); ln.className = 'lvh-line';
-    ln.textContent = T('lvi_hist_num', 'Last %1: min %2 · avg %3 · max %4')
-      .replace('%1', logReportDur(span)).replace('%2', lviFmt(mn) + u)
-      .replace('%3', (vs.every(Number.isInteger) ? String(Math.round(avg)) : lviFmt(avg)) + u).replace('%4', lviFmt(mx) + u);
-    box.appendChild(ln);
-    const t0 = nums[0].t, t1 = nums[nums.length - 1].t, rng = (mx - mn) || 1;
-    const pts = nums.map(function (x) {
-      const px = t1 > t0 ? (x.t - t0) * 100 / (t1 - t0) : 0;
-      const py = 30 - (x.n - mn) * 28 / rng - 1;
-      return px.toFixed(1) + ',' + py.toFixed(1);
-    });
-    const NS = 'http://www.w3.org/2000/svg';
-    if (document.createElementNS) {
-      const svg = document.createElementNS(NS, 'svg');
-      svg.setAttribute('class', 'lvh-spark'); svg.setAttribute('viewBox', '0 0 100 30'); svg.setAttribute('preserveAspectRatio', 'none');
-      const fill = document.createElementNS(NS, 'polygon');
-      fill.setAttribute('class', 'lvh-fill'); fill.setAttribute('points', '0,30 ' + pts.join(' ') + ' 100,30');
-      fill.setAttribute('fill', color || 'currentColor');
-      const pl = document.createElementNS(NS, 'polyline');
-      pl.setAttribute('points', pts.join(' ')); pl.setAttribute('stroke', color || 'currentColor');
-      svg.appendChild(fill); svg.appendChild(pl); box.appendChild(svg);
-    }
-  } else if (h.length >= 3) {
-    const share = {};
-    for (let i = 0; i < h.length; i++) {
-      const dt = i + 1 < h.length ? Math.min(h[i + 1].t - h[i].t, 30000) : 3000;
-      share[h[i].s] = (share[h[i].s] || 0) + dt;
-    }
-    const tot = Object.keys(share).reduce(function (a, k) { return a + share[k]; }, 0) || 1;
-    const ordered = Object.keys(share).sort(function (a, b) { return share[b] - share[a]; });
-    const shown = ordered.slice(0, 6);
-    if (ordered.length > shown.length) {
-      const rest = ordered.slice(shown.length);
-      share['…'] = rest.reduce(function (a, k) { return a + share[k]; }, 0);
-      shown.push('…');
-    }
-    const tone = function (label, idx) {
-      const s = String(label || '').toLowerCase();
-      if (/deep_idle|сон/.test(s)) return 'var(--fsm-deep)';
-      if (/light_idle/.test(s)) return 'var(--fsm-light)';
-      if (/moderate/.test(s)) return 'var(--fsm-moderate)';
-      if (/heavy/.test(s)) return 'var(--fsm-heavy)';
-      if (/sustained/.test(s)) return 'var(--fsm-sustained)';
-      if (/gaming|игра/.test(s)) return 'var(--fsm-gaming)';
-      if (key === 'capsrc') {
-        if (/asb/.test(s)) return 'var(--accent)';
-        if (/raised|↑/.test(s)) return 'var(--bal)';
-        if (/vendor|thermal|clamp/.test(s)) return 'var(--perf)';
-        if (/shell/.test(s)) return 'var(--owner-shell)';
-      }
-      return ['var(--accent)', 'var(--bal)', 'var(--bat)', 'var(--perf)', 'var(--fsm-light)', 'var(--fsm-moderate)', 'var(--text-tertiary)'][idx % 7];
-    };
-    const parts = shown.map(function (k) { return k + ' ' + Math.round(share[k] * 100 / tot) + '%'; });
-    const caption = document.createElement('div'); caption.className = 'lvh-cat-caption';
-    caption.textContent = T('lvi_hist_cat', 'Last %1: %2').replace('%1', logReportDur(span)).replace('%2', '').trim();
-    box.appendChild(caption);
-    const bar = document.createElement('div'); bar.className = 'lvh-cat-bar';
-    bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', parts.join(' · '));
-    const legend = document.createElement('div'); legend.className = 'lvh-cat-legend';
-    shown.forEach(function (k, idx) {
-      const pct = Math.round(share[k] * 100 / tot), color = tone(k, idx);
-      const seg = document.createElement('span'); seg.className = 'lvh-cat-seg';
-      seg.style.width = (share[k] * 100 / tot).toFixed(2) + '%'; seg.style.background = color;
-      seg.title = k + ' ' + pct + '%'; bar.appendChild(seg);
-      const item = document.createElement('span'); item.className = 'lvh-cat-item';
-      const dot = document.createElement('span'); dot.className = 'lvh-cat-dot'; dot.style.background = color;
-      const name = document.createElement('span'); name.textContent = k;
-      const value = document.createElement('span'); value.className = 'lvh-cat-pct'; value.textContent = pct + '%';
-      item.appendChild(dot); item.appendChild(name); item.appendChild(value); legend.appendChild(item);
-    });
-    box.appendChild(bar); box.appendChild(legend);
-  } else if (key !== 'suptime' && key !== 'basis') {
+  if (nums.length >= 3 && nums.length * 2 >= h.length) lviHistNumeric(box, key, color, nums);
+  else if (h.length >= 3) lviHistCategories(box, key, h);
+  else if (key !== 'suptime' && key !== 'basis') {
     const ln = document.createElement('div'); ln.className = 'lvh-line';
     ln.textContent = T('lvi_hist_wait', 'The history of this reading builds up while Monitor stays open.');
     box.appendChild(ln);
+  }
+  if (h.length >= 3) {
+    let measured = 0;
+    for (let i = 0; i < h.length; i++) measured += lviHistDt(h, i);
+    const cov = document.createElement('div'); cov.className = 'lvh-cov';
+    cov.textContent = T('lvh_cov', 'Measured %1 of the last %2: history builds up while Monitor is open and is kept for a day.')
+      .replace('%1', logReportDur(Math.max(1, Math.round(measured / 60000))))
+      .replace('%2', logReportDur(Math.min(win, Math.max(1, Math.round((tEnd - h[0].t) / 60000)))));
+    box.appendChild(cov);
+  }
+  const long = typeof lviLongContext === 'function' ? lviLongContext(key) : null;
+  if (long && long.lines.length) {
+    const lc = document.createElement('div'); lc.className = 'lvh-long';
+    const lt = document.createElement('div'); lt.className = 'lvh-long-t'; lt.textContent = long.title; lc.appendChild(lt);
+    long.lines.forEach(function (l) { const d = document.createElement('div'); d.className = 'lvh-long-l'; d.textContent = l; lc.appendChild(d); });
+    box.appendChild(lc);
   }
   if (extra && extra.length) {
     const ex = document.createElement('div'); ex.className = 'lvh-extra'; ex.textContent = extra.join('\n');
     box.appendChild(ex);
   }
   box.hidden = !box.childNodes.length;
+}
+let _lviHistWin = 0;
+function lviClock(t) {
+  const d = new Date(t);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+/* Time each sample stands for: up to the next sample, never across a gap (Monitor closed). */
+function lviHistDt(h, i) { return i + 1 < h.length ? Math.min(h[i + 1].t - h[i].t, 30000) : 3000; }
+const LVI_LIMIT = { cpu: 60, skin: 45, board: 50, battemp: 45 };
+function lviHistNumeric(box, key, color, nums) {
+  const vs = nums.map(function (x) { return x.n; });
+  let iMin = 0, iMax = 0;
+  vs.forEach(function (v, i) { if (v < vs[iMin]) iMin = i; if (v > vs[iMax]) iMax = i; });
+  const mn = vs[iMin], mx = vs[iMax];
+  let wsum = 0, wtot = 0;
+  for (let i = 0; i < nums.length; i++) { const dt = lviHistDt(nums, i); wsum += nums[i].n * dt; wtot += dt; }
+  const avg = wtot > 0 ? wsum / wtot : vs.reduce(function (a, b) { return a + b; }, 0) / vs.length;
+  let sfx = '';
+  for (let i = nums.length - 1; i >= 0 && !sfx; i--) sfx = String(nums[i].s || '').replace(/^[\s\S]*?[-−]?\d+(?:[.,]\d+)?/, '').trim();
+  const u = /^[^\d]{0,6}$/.test(sfx) ? (/^[%°]/.test(sfx) ? sfx : (sfx ? ' ' + sfx : '')) : '';
+  const fmtAvg = vs.every(Number.isInteger) ? String(Math.round(avg)) : lviFmt(avg);
+  const t0 = nums[0].t, t1 = nums[nums.length - 1].t;
+  const delta = vs[vs.length - 1] - vs[0];
+  const dTxt = (delta > 0 ? '+' : delta < 0 ? '−' : '±') + lviFmt(Math.abs(delta)) + u;
+  const grid = document.createElement('div'); grid.className = 'lvh-stats';
+  [[T('lvh_min', 'Min'), lviFmt(mn) + u, lviClock(nums[iMin].t)],
+   [T('lvh_avg', 'Average'), fmtAvg + u, ''],
+   [T('lvh_max', 'Max'), lviFmt(mx) + u, lviClock(nums[iMax].t)],
+   [T('lvh_delta', 'Change'), dTxt, T('lvh_delta_sub', 'over %1').replace('%1', logReportDur(Math.max(1, Math.round((t1 - t0) / 60000))))]
+  ].forEach(function (c) {
+    const cell = document.createElement('div'); cell.className = 'lvh-stat';
+    const k = document.createElement('span'); k.className = 'lvh-stat-k'; k.textContent = c[0];
+    const v = document.createElement('span'); v.className = 'lvh-stat-v'; v.textContent = c[1];
+    cell.appendChild(k); cell.appendChild(v);
+    if (c[2]) { const s = document.createElement('span'); s.className = 'lvh-stat-s'; s.textContent = c[2]; cell.appendChild(s); }
+    grid.appendChild(cell);
+  });
+  box.appendChild(grid);
+  /* Time spent in each colour zone of the tile's own scale - the same thresholds the tile uses. */
+  const sc = typeof LVI_SCALES === 'object' ? LVI_SCALES[key] : null;
+  if (sc && typeof lviScaleValue !== 'function') { /* scale needs no normalisation here */ }
+  if (sc && sc.unit !== '%/h' && key !== 'sclock' && key !== 'gpuclk') {
+    const share = {};
+    let tot = 0;
+    for (let i = 0; i < nums.length; i++) {
+      let idx = sc.cuts.length;
+      for (let k = 0; k < sc.cuts.length; k++) if (nums[i].n < sc.cuts[k]) { idx = k; break; }
+      const st = sc.steps[idx], dt = lviHistDt(nums, i);
+      share[st] = (share[st] || 0) + dt; tot += dt;
+    }
+    const steps = sc.steps.filter(function (st) { return share[st] > 0; });
+    if (tot > 0 && steps.length) {
+      const cap = document.createElement('div'); cap.className = 'lvh-cat-caption'; cap.textContent = T('lvh_zones', 'Time in each zone');
+      const bar = document.createElement('div'); bar.className = 'lvh-cat-bar';
+      const legend = document.createElement('div'); legend.className = 'lvh-cat-legend';
+      const parts = [];
+      steps.forEach(function (st) {
+        const pct = Math.round(share[st] * 100 / tot), name = lviStepName(sc.kind, st);
+        const col = 'var(--m-' + st.replace('metric-', '') + ')';
+        const seg = document.createElement('span'); seg.className = 'lvh-cat-seg';
+        seg.style.width = (share[st] * 100 / tot).toFixed(2) + '%'; seg.style.background = col; seg.title = name + ' ' + pct + '%';
+        bar.appendChild(seg);
+        const item = document.createElement('span'); item.className = 'lvh-cat-item';
+        const dot = document.createElement('span'); dot.className = 'lvh-cat-dot'; dot.style.background = col;
+        const nm = document.createElement('span'); nm.textContent = name;
+        const val = document.createElement('span'); val.className = 'lvh-cat-pct'; val.textContent = pct + '%';
+        item.appendChild(dot); item.appendChild(nm); item.appendChild(val); legend.appendChild(item);
+        parts.push(name + ' ' + pct + '%');
+      });
+      bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', parts.join(' · '));
+      box.appendChild(cap); box.appendChild(bar); box.appendChild(legend);
+    }
+  }
+  if (document.createElementNS) {
+    const NS = 'http://www.w3.org/2000/svg', rng = (mx - mn) || 1;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'lvh-spark'); svg.setAttribute('viewBox', '0 0 100 30'); svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', T('lvi_hist_num', 'Last %1: min %2 · avg %3 · max %4')
+      .replace('%1', logReportDur(Math.max(1, Math.round((t1 - t0) / 60000)))).replace('%2', lviFmt(mn) + u).replace('%3', fmtAvg + u).replace('%4', lviFmt(mx) + u));
+    /* One run per stretch Monitor was open: a gap of over three minutes is not drawn as a line. */
+    let run = [];
+    const flush = function () {
+      if (!run.length) return;
+      if (run.length === 1) run.push([Math.min(100, run[0][0] + 0.6), run[0][1]]);
+      const pts = run.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); });
+      const fill = document.createElementNS(NS, 'polygon'); fill.setAttribute('class', 'lvh-fill');
+      fill.setAttribute('points', run[0][0].toFixed(1) + ',30 ' + pts.join(' ') + ' ' + run[run.length - 1][0].toFixed(1) + ',30');
+      fill.setAttribute('fill', color || 'currentColor'); svg.appendChild(fill);
+      const pl = document.createElementNS(NS, 'polyline'); pl.setAttribute('points', pts.join(' ')); pl.setAttribute('stroke', color || 'currentColor');
+      svg.appendChild(pl); run = [];
+    };
+    /* Time Monitor was closed is not drawn to scale: each such gap takes a fixed sliver, so a
+     * day with three short visits is three readable stretches, not three specks. */
+    const GAP = 180000;
+    let gaps = 0, open = 0;
+    for (let i = 1; i < nums.length; i++) { const d = nums[i].t - nums[i - 1].t; if (d > GAP) gaps++; else open += d; }
+    const gapW = gaps ? Math.min(4, 12 / gaps) : 0, scale = open > 0 ? (100 - gaps * gapW) / open : 0;
+    let x = 0;
+    nums.forEach(function (p, i) {
+      if (i) { const d = p.t - nums[i - 1].t; if (d > GAP) { flush(); x += gapW; } else x += d * scale; }
+      run.push([Math.min(100, x), 30 - (p.n - mn) * 28 / rng - 1]);
+    });
+    flush();
+    box.appendChild(svg);
+    const axis = document.createElement('div'); axis.className = 'lvt-axis';
+    [lviClock(t0), lviFmt(mn) + u + ' – ' + lviFmt(mx) + u, T('lvi_trend_axis_now', 'now')].forEach(function (text) {
+      const sp = document.createElement('span'); sp.textContent = text; axis.appendChild(sp);
+    });
+    box.appendChild(axis);
+  }
+  const insight = lviHistInsight(key, nums, avg);
+  if (insight) { const ln = document.createElement('div'); ln.className = 'lvh-line lvh-insight'; ln.textContent = insight; box.appendChild(ln); }
+}
+/* What the period means against the one limit that matters for this reading. */
+function lviHistInsight(key, nums, avg) {
+  const lim = LVI_LIMIT[key];
+  if (lim) {
+    let over = 0, peak = -1e9;
+    for (let i = 0; i < nums.length; i++) { if (nums[i].n >= lim) over += lviHistDt(nums, i); if (nums[i].n > peak) peak = nums[i].n; }
+    if (over >= 60000) return T('lvh_over', 'Above about %1, where the system holds performance back: %2 in this period.')
+      .replace('%1', lim + ' °C').replace('%2', logReportDur(Math.round(over / 60000)));
+    if (peak < lim) return T('lvh_room', 'At the peak there were %1 left before the limit (about %2).')
+      .replace('%1', lviFmt(lim - peak) + '°').replace('%2', lim + ' °C');
+    return '';
+  }
+  if (key === 'sdrain' && typeof _stockTelemetryKv === 'object' && _stockTelemetryKv) {
+    const n = function (v) { const m = /-?\d+/.exec(String(v === undefined || v === null ? '' : v)); return m ? parseInt(m[0], 10) : 0; };
+    let cap = n(_stockTelemetryKv['battery.charge_full']); if (cap > 100000) cap = Math.round(cap / 1000);
+    const lvl = n(_stockTelemetryKv['battery.capacity']);
+    const ma = Math.abs(avg);
+    if (cap > 500 && ma > 0) {
+      const pctph = ma * 100 / cap;
+      if (lvl > 0 && pctph > 0.05) return T('lvh_drain', 'On average about %1 %/h: at this load the remaining %2% lasts about %3.')
+        .replace('%1', pctph.toFixed(1)).replace('%2', String(lvl)).replace('%3', logReportDur(Math.round(lvl / pctph * 60)));
+    }
+  }
+  return '';
+}
+function lviHistCategories(box, key, h) {
+  const share = {};
+  for (let i = 0; i < h.length; i++) share[h[i].s] = (share[h[i].s] || 0) + lviHistDt(h, i);
+  const tot = Object.keys(share).reduce(function (a, k) { return a + share[k]; }, 0) || 1;
+  const ordered = Object.keys(share).sort(function (a, b) { return share[b] - share[a]; });
+  const shown = ordered.slice(0, 6);
+  if (ordered.length > shown.length) {
+    const rest = ordered.slice(shown.length);
+    share['…'] = rest.reduce(function (a, k) { return a + share[k]; }, 0);
+    shown.push('…');
+  }
+  const tone = function (label, idx) {
+    const s = String(label || '').toLowerCase();
+    if (/deep_idle|сон/.test(s)) return 'var(--fsm-deep)';
+    if (/light_idle/.test(s)) return 'var(--fsm-light)';
+    if (/moderate/.test(s)) return 'var(--fsm-moderate)';
+    if (/heavy/.test(s)) return 'var(--fsm-heavy)';
+    if (/sustained/.test(s)) return 'var(--fsm-sustained)';
+    if (/gaming|игра/.test(s)) return 'var(--fsm-gaming)';
+    if (key === 'capsrc') {
+      if (/asb/.test(s)) return 'var(--accent)';
+      if (/raised|↑/.test(s)) return 'var(--bal)';
+      if (/vendor|thermal|clamp/.test(s)) return 'var(--perf)';
+      if (/shell/.test(s)) return 'var(--owner-shell)';
+    }
+    return ['var(--accent)', 'var(--bal)', 'var(--bat)', 'var(--perf)', 'var(--fsm-light)', 'var(--fsm-moderate)', 'var(--text-tertiary)'][idx % 7];
+  };
+  const parts = shown.map(function (k) { return k + ' ' + Math.round(share[k] * 100 / tot) + '%'; });
+  const caption = document.createElement('div'); caption.className = 'lvh-cat-caption';
+  caption.textContent = T('lvh_zones', 'Time in each zone');
+  box.appendChild(caption);
+  const bar = document.createElement('div'); bar.className = 'lvh-cat-bar';
+  bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', parts.join(' · '));
+  const legend = document.createElement('div'); legend.className = 'lvh-cat-legend';
+  shown.forEach(function (k, idx) {
+    const pct = Math.round(share[k] * 100 / tot), color = tone(k, idx);
+    const seg = document.createElement('span'); seg.className = 'lvh-cat-seg';
+    seg.style.width = (share[k] * 100 / tot).toFixed(2) + '%'; seg.style.background = color;
+    seg.title = k + ' ' + pct + '%'; bar.appendChild(seg);
+    const item = document.createElement('span'); item.className = 'lvh-cat-item';
+    const dot = document.createElement('span'); dot.className = 'lvh-cat-dot'; dot.style.background = color;
+    const name = document.createElement('span'); name.textContent = k;
+    const value = document.createElement('span'); value.className = 'lvh-cat-pct'; value.textContent = pct + '%';
+    item.appendChild(dot); item.appendChild(name); item.appendChild(value); legend.appendChild(item);
+  });
+  box.appendChild(bar); box.appendChild(legend);
+}
+/* The last forever-log report beside the live reading: a whole day (or night) of the same
+ * figure, already on the phone in the report cache - nothing is read for it. */
+let _lviLongCache = null;
+function lviLongContext(key) {
+  if (typeof logReportCacheGet !== 'function' || typeof parseLogReport !== 'function') return null;
+  const c = logReportCacheGet();
+  if (!c || !c.raw) return null;
+  let d = null;
+  if (_lviLongCache && _lviLongCache.t === c.t) d = _lviLongCache.d;
+  else {
+    try { d = window._asbLogReportData && window._asbLogReportRaw === c.raw ? window._asbLogReportData : parseLogReport(c.raw); } catch (e) { return null; }
+    _lviLongCache = { t: c.t, d: d };
+  }
+  const S = (d && d.sections) || {}, meta = S.meta || {}, heat = S.heat || null, drain = S.drain || null, scr = S.scr || null, jank = S.jank || null;
+  const lines = [];
+  if ((key === 'cpu' || key === 'board') && heat && (+heat.peak_c || 0) > 0)
+    lines.push(T('lvh_long_heat', 'CPU peak %1 °C · above 45 °C for %2').replace('%1', String(+heat.peak_c)).replace('%2', logReportDur(+heat.warm_min || 0)));
+  if (key === 'skin' && heat && heat.skin_min !== undefined)
+    lines.push(T('lvh_long_skin', 'Shell above 40 °C for %1').replace('%1', logReportDur(+heat.skin_min || 0)));
+  if ((key === 'sdrain' || key === 'sbattery') && drain && (+drain.pctph || 0) > 0)
+    lines.push(T('lvh_long_drain', 'Average drain %1 %/h').replace('%1', String(drain.pctph))
+      + (scr && (+scr.on_min || 0) > 0 ? ' · ' + T('lvh_long_scr', 'screen on %1 · off %2 %/h').replace('%1', String(scr.on_pctph || 0)).replace('%2', String(scr.off_pctph || 0)) : ''));
+  if ((key === 'gpu' || key === 'gpuclk') && jank && (+jank.frames || 0) > 0)
+    lines.push(T('lvh_long_jank', 'Late frames %1% of %2').replace('%1', String(jank.pct)).replace('%2', String(Math.round((+jank.frames || 0) / 1000)) + 'k'));
+  if (!lines.length) return null;
+  const mins = +meta.elapsed_min || 0;
+  const title = T('lvh_long_t', 'For comparison - the forever log') + (mins > 0 ? ' · ' + logReportDur(mins) : '') + ' · ' + lviClock(c.t);
+  return { title: title, lines: lines };
 }
 /* Raw facts behind a tile from the ROM snapshot and the governor's state, where they exist. */
 function lviExtra(key) {
@@ -11695,6 +11942,7 @@ function liveInfoOpen(cell) {
   _el('liveInfoNowLbl').textContent = key === 'slotheat' ? T('lvi_usual', 'Usually in this slot')
     : key === 'apphint' ? T('lvi_app_class_now', 'Foreground app class · now') : T('lvi_now', 'Now');
   lviSample();
+  _lviHistWin = 0;
   const iv = _el('liveInfoVal');
   iv.textContent = liveInfoValText(val);
   iv.className = 'live-info-val' + (val ? ' ' + val.className.replace('live-cell-value', '').replace('smart-banner-value', '').trim() : '');
@@ -29859,7 +30107,7 @@ function paintStockLive(stockKv = null) {
   const chargeFullMah = chargeFullRaw > 10000 ? chargeFullRaw / 1000 : chargeFullRaw;
   const batteryStatus = String(kv['battery.status'] || '').toLowerCase();
   const isCharging = batteryStatus !== 'discharging' && (batteryStatus === 'charging' || batteryStatus === 'full' || ma < 0);
-  hdrVitalsSet(cpuT);
+  if (typeof hdrVitalsSet === 'function') hdrVitalsSet(cpuT);
   const pctph = (!isCharging && chargeFullMah > 0 && Math.abs(ma) > 0)
     ? (Math.abs(ma) * 100 / chargeFullMah) : 0;
   const sampleTs = n(kv.ts) * 1000;
@@ -30366,7 +30614,7 @@ async function pollLive(visible, prefetch) {
     } catch(e) {}
 
     _lvLast.st = st || {}; _lvLast.kv = kv;
-    hdrVitalsSet(+fmtTempC((st && st.temp) || parseInt(kv.thermal || '0', 10)) || 0);
+    if (typeof hdrVitalsSet === 'function') hdrVitalsSet(+fmtTempC((st && st.temp) || parseInt(kv.thermal || '0', 10)) || 0);
     /* The governor's screen-off measurement, phone-wide and per profile (fix189) - read on
      * every poll, whichever page is open. */
     {

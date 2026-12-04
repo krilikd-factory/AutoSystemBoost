@@ -9604,7 +9604,7 @@ PY
 for f in "$ROOT"/common/*text.sh; do bash -n "$f" || fail "locale syntax: ${f##*/}"; done
 # Execute the real summary against all four actual ABI payload states.
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
-sed -n '/^asb_end_banner() {/,/^}/p' "$I" > "$T/summary.sh"
+sed -n '/^asb_category_map() {/,/^}/p;/^asb_end_banner() {/,/^}/p' "$I" > "$T/summary.sh"
 [ -s "$T/summary.sh" ] || fail 'summary extraction'
 . "$ROOT/common/englishtext.sh"
 . "$T/summary.sh"
@@ -9632,6 +9632,98 @@ for state in both arm64 arm64no32 arm32 none; do
   printf '%s\n' "$out" | grep 'PREPARED COMPONENTS' >/dev/null && fail "$state: rejected list printed"
 done
 echo 'PASS installer presentation fix331: detailed sections kept, no duplicate checklist, five honest Zygisk ABI states (incl. no 32-bit ABI) and 13 locales'
+)
+
+t_installer_category_map_runtime() (
+# test50: the install closes with every WebUI category and its real setting count. Runs the
+# real asb_category_map in the target shells against the shipped config, index.html and
+# ownership registry, and checks the counts against an independent parse of CFG_GROUP_OF.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+I="$ROOT/common/install.sh"
+fail() { echo "FAIL installer category map: $*" >&2; exit 1; }
+sed -n '/^asb_end_banner() {/,/^}/p' "$I" | grep -q '^  asb_category_map$' || fail 'summary does not print the map'
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+M="$T/m"; mkdir -p "$M/config" "$M/webroot"
+cp "$ROOT/config/governor.conf.shipped" "$ROOT/config/key_ownership.tsv" "$M/config/"
+cp "$ROOT/config/governor.conf" "$M/config/governor.conf"
+cp "$ROOT/webroot/index.html" "$M/webroot/"
+sed -n '/^asb_category_map() {/,/^}/p' "$I" > "$T/fn.sh"
+[ -s "$T/fn.sh" ] || fail 'function extraction'
+cat > "$T/run.sh" <<EOF
+ui_print() { printf '%s\n' "\$1"; }
+MODPATH="\$1"
+. "\$2"
+. "$T/fn.sh"
+asb_category_map
+EOF
+expect="$(python3 - "$ROOT" <<'PY2'
+import re, sys
+from pathlib import Path
+r = Path(sys.argv[1])
+h = (r/'webroot/index.html').read_text(encoding='utf-8')
+b = re.sub(r'/\*.*?\*/', '', re.search(r'^const CFG_GROUP_OF = \{(.*?)^\};', h, re.S | re.M).group(1), flags=re.S)
+g = dict(re.findall(r"(\w+):'(\w+)'", b))
+own = {}
+for l in (r/'config/key_ownership.tsv').read_text().splitlines():
+    if l and not l.startswith('#'):
+        p = l.split('|'); own[p[0]] = p[1]
+n = {}
+for l in (r/'config/governor.conf').read_text().splitlines():
+    l = l.strip()
+    if not l or l.startswith('#') or '=' not in l: continue
+    k = l.split('=', 1)[0].strip()
+    if own.get(k, 'internal') == 'internal': continue
+    gg = 'audio' if k.startswith('dsp_eq_') else g.get(k, 'ui')
+    n[gg] = n.get(gg, 0) + 1
+o = 'iface feel net camera audio battery kernel zygisk ui'.split()
+print(' '.join(str(n.get(x, 0)) for x in o), sum(n.get(x, 0) for x in o))
+PY2
+)"
+set -- $expect
+shells="bash"; command -v busybox >/dev/null 2>&1 && shells="$shells busybox"; command -v mksh >/dev/null 2>&1 && shells="$shells mksh"
+for sh in $shells; do
+  case "$sh" in busybox) run="busybox ash" ;; *) run="$sh" ;; esac
+  out="$($run "$T/run.sh" "$M" "$ROOT/common/englishtext.sh")"
+  printf '%s\n' "$out" | grep -qx "  🗂  WEBUI · ${10} settings in 9 categories" || fail "$sh: heading/total (want ${10}): $out"
+  [ "$(printf '%s\n' "$out" | grep -c '^      •  ')" -eq 9 ] || fail "$sh: not nine category rows"
+  i=1
+  for name in 'Interface' 'Display & Haptics' 'Network' 'Camera' 'Audio' 'Battery' 'Kernel' 'Zygisk' 'System'; do
+    eval "want=\${$i}"
+    printf '%s\n' "$out" | grep -qxF "      •  $name · $want settings" || fail "$sh: $name count (want $want)"
+    i=$((i + 1))
+  done
+  printf '%s\n' "$out" | grep -q 'not default' && fail "$sh: shipped config reported as changed"
+  printf '%s\n' "$out" | grep -q 'Infirmary · Evolution Engine' || fail "$sh: extras line"
+done
+# Values away from the shipped defaults are counted in their own category only.
+sed -i -e 's/^anim_speed=.*/anim_speed=0.5/' -e 's/^dsp_bass=.*/dsp_bass=4/' -e 's/^dsp_eq_target=.*/dsp_eq_target=headphones/' "$M/config/governor.conf"
+out="$(bash "$T/run.sh" "$M" "$ROOT/common/englishtext.sh")"
+printf '%s\n' "$out" | grep -qx "      •  Interface · $1 settings · 1 not default" || fail "interface change not counted: $out"
+printf '%s\n' "$out" | grep -qx "      •  Audio · $5 settings · 2 not default" || fail "audio changes not counted: $out"
+[ "$(printf '%s\n' "$out" | grep -c 'not default')" -eq 2 ] || fail 'change counted outside its category'
+# Russian: no number-agreement trap, label first.
+out="$(bash "$T/run.sh" "$M" "$ROOT/common/russiantext.sh")"
+printf '%s\n' "$out" | grep -qx "      •  Аудио · настроек: $5 · не по умолчанию: 2" || fail "ru row: $out"
+# Any missing input: no block at all, never a half map.
+rm "$M/webroot/index.html"
+[ -z "$(bash "$T/run.sh" "$M" "$ROOT/common/englishtext.sh")" ] || fail 'map printed without index.html'
+python3 - "$ROOT/common" <<'PY2'
+import re, sys
+from pathlib import Path
+keys = ['ASB_SEC_WEBUI_MAP'] + ['ASB_GRP_' + k for k in 'IFACE FEEL NET CAMERA AUDIO BATTERY KERNEL ZYGISK SYSTEM'.split()] \
+     + ['ASB_L_GRP_N', 'ASB_L_GRP_MINE', 'ASB_L_GRP_MORE', 'ASB_L_GRP_AFTER']
+files = sorted(Path(sys.argv[1]).glob('*text.sh')); assert len(files) == 13
+for p in files:
+    s = p.read_text(encoding='utf-8')
+    for k in keys:
+        m = re.search(r'^' + k + r'="([^"]+)"$', s, re.M)
+        assert m and m.group(1).strip(), (p.name, k)
+    assert re.search(r'^ASB_SEC_WEBUI_MAP="[^"]*%s[^"]*"$', s, re.M).group(0).count('%') == 1, p.name
+    assert re.search(r'^ASB_L_GRP_N="[^"]*"$', s, re.M).group(0).count('%s') == 2, p.name
+    assert re.search(r'^ASB_L_GRP_MINE="[^"]*"$', s, re.M).group(0).count('%s') == 1, p.name
+PY2
+echo 'PASS installer category map: nine WebUI categories with counts from CFG_GROUP_OF + ownership (bash/busybox/mksh), not-default per category, ru wording, silent without inputs, 13 locales'
 )
 
 t_logkit_recorder_freshness_runtime() (
