@@ -13407,6 +13407,291 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/
 echo "PASS doze night compare: the Doze level is recorded with the time it took effect (only on a change, never by the list mode), and asbdiag says whether the night stretch ran on one level throughout or the level changed inside it"
 )
 
+t_asbdiag_sleep_attempts_honest_runtime() (
+# Runtime (OP15 test58, 04.12): 30 min after a reboot asbdiag said "sleep attempts: mostly
+# succeed (6 failed of 8)" and "suspended 0% of 0 h uptime". The words now follow the numbers:
+# a handful of attempts gets no verdict, "mostly succeed" needs fewer than 1 in 10 failed, a
+# higher share is said as it is, and an uptime under two hours is given in minutes. The real
+# blocks run on mock sysfs in bash, dash and busybox sh.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL asbdiag sleep attempts honest: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+awk '/^# Stack plan F2:/ { f = 1 } f { print } /^# end F2$/ { exit }' "$D" \
+  | sed -e "s#_swk=/sys/class/wakeup#_swk=\$T/wk#" -e "s#_swt=/data/adb/asb/wakelock_top#_swt=\$T/wlt#" > "$T/f2.sh"
+awk '/^# A second, independent source/ { f = 1 } /^# Stack plan F2:/ { exit } f { print }' "$D" \
+  | sed -e 's#^_ss=/sys/power/suspend_stats#_ss="$T/ss"#' -e "s#/proc/uptime#\$T/uptime#" -e "s#/proc/timer_list#\$T/timer_list#" > "$T/ss.sh"
+grep -q '^# end F2$' "$T/f2.sh" && grep -q 'second source' "$T/ss.sh" || fail "extraction"
+mkdir -p "$T/ss"
+run() { _o=""; for sh in bash dash "busybox sh"; do
+    command -v ${sh%% *} >/dev/null 2>&1 || continue
+    _r="$(T="$T" _ss="$T/ss" $sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; . "$T/$1"' x "$1" 2>&1)"
+    [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
+# 1. The test58 report: 2 suspends, 6 failed, Android's back-off since the unplug.
+echo 2 > "$T/ss/success"; echo 6 > "$T/ss/fail"
+printf '%s\n' 'SuspendControl.FailedSuspendDelay|352000|537' > "$T/wlt"
+o="$(run f2.sh)"
+printf '%s\n' "$o" | grep -q 'mostly succeed\|SLEEP IS FAILING' && fail "6 of 8 failed read as a verdict: $o"
+printf '%s\n' "$o" | grep -q 'sleep attempts: 6 failed of 8 since boot - too few attempts for a verdict yet (the phone has mostly been awake); FailedSuspendDelay 352 s / 537x since the last unplug$' || fail "few attempts line: $o"
+# 2. Enough attempts, one in five failed, under the 50-failure bar: said as it is.
+echo 160 > "$T/ss/success"; echo 40 > "$T/ss/fail"; : > "$T/wlt"
+o="$(run f2.sh)"
+printf '%s\n' "$o" | grep -q 'mostly succeed' && fail "20 % failed called mostly succeeding: $o"
+printf '%s\n' "$o" | grep -q 'sleep attempts: often fail (40 failed of 200 since boot, 20%) - below the 50-failure bar for SLEEP IS FAILING; recheck after a night$' || fail "often-fail line: $o"
+printf '%s\n' "$o" | grep -q 'FailedSuspendDelay 0 s' && fail "an empty back-off counter was printed: $o"
+# 3. Fewer than 1 in 10 failed: mostly succeed, as before.
+echo 900 > "$T/ss/success"; echo 12 > "$T/ss/fail"
+printf '%s\n' "$(run f2.sh)" | grep -q 'sleep attempts: mostly succeed (12 failed of 912 since boot)$' || fail "healthy line: $(run f2.sh)"
+# 4. Kernel counters: 30 min of uptime read "0 h"; under two hours it is minutes.
+echo 2 > "$T/ss/success"; echo 6 > "$T/ss/fail"
+echo '1792.40 5000.00' > "$T/uptime"; printf 'Timer List Version: v0.9\nnow at 1790000000000 nsecs\n' > "$T/timer_list"
+o="$(run ss.sh)"
+printf '%s\n' "$o" | grep -q 'kernel counters (second source): 2 suspend(s), 6 failed since boot; suspended 0% of 29 min uptime (screen-on time included)$' || fail "minutes uptime: $o"
+printf '%s\n' "$o" | grep -q ' 0 h uptime' && fail "0 h uptime printed: $o"
+echo '36000.00 1.00' > "$T/uptime"; printf 'now at 18000000000000 nsecs\n' > "$T/timer_list"
+printf '%s\n' "$(run ss.sh)" | grep -q 'suspended 50% of 10 h uptime' || fail "hours uptime: $(run ss.sh)"
+echo "PASS asbdiag sleep attempts honest: few attempts get no verdict, 'mostly succeed' only under 1 in 10 failed, a higher share is said as it is, an empty back-off counter is not printed, and a short uptime is given in minutes"
+)
+
+t_asbdiag_zygisk_ack_lsposed_honest_runtime() (
+# Runtime (OP15 test58): (1) "companion: events accepted; policy acknowledgement pending" with
+# written_gen equal to the report's own time - the policy had been rewritten after the
+# companion's last report, and acknowledgement comes only with the next app start. The REAL
+# asb_zygisk_info.sh now says what the companion had loaded and whether the policy is newer
+# than its report; asbdiag keeps "pending" only for a companion that reported after the write
+# and still holds an older policy. (2) The automatic allowlist arrives ranked by use, and a
+# mere reorder no longer rewrites the policy. (3) LSPosed lighter changes whose scope came
+# back are no longer called "(active)".
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL asbdiag zygisk ack / lsposed honest: $*" >&2; exit 1; }
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+# --- (1a) the collector: loaded generation and policy-after-report, read only.
+mkdir -p "$T/mod/zygisk" "$T/mod/config" "$T/run" "$T/data/asb/zygisk_observer" "$T/proc"
+printf 'zygisk_enabled=1\nzygisk_mode=observer\nzygisk_launch=1\n' > "$T/mod/config/governor.conf"
+printf 'v=2\ngen=1796415572\nobserver=1\nhints=0\nlaunch=1\nledger=0\npkg=com.example.app\n' > "$T/mod/zygisk/policy"
+printf 'Z\tpolicy_generation\t804435\nZ\tpolicy_generation_seen\t804435\nZ\tevents_total\t5\n' > "$T/run/state.arm64-v8a.tsv"
+echo '1800.00 0.00' > "$T/proc/uptime"
+touch -d '2026-12-04 20:17:00' "$T/run/state.arm64-v8a.tsv"; touch -d '2026-12-04 20:19:32' "$T/mod/zygisk/policy"
+info() { ( MODDIR="$T/mod"; PROC="$T/proc"; DATA="$T/data"; ASB_ZYGISK_DIR="$T/data/asb/zygisk_observer"; ASB_ZYGISK_RUN_DIR="$T/run"
+  _emit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }; _read() { cat "$1" 2>/dev/null; }
+  . "$ROOT/runtime/asb_zygisk_info.sh"; _asb_zygisk_info ) 2>/dev/null; }
+before="$(sha256sum "$T/mod/zygisk/policy" "$T/run/state.arm64-v8a.tsv")"
+info > "$T/rows"
+[ "$before" = "$(sha256sum "$T/mod/zygisk/policy" "$T/run/state.arm64-v8a.tsv")" ] || fail "the collector changed the policy or the companion state"
+grep -Fqx "$(printf 'zygisk_observer\tpolicy_loaded_generation\t804435')" "$T/rows" || fail "loaded generation: $(grep policy_ "$T/rows")"
+grep -Fqx "$(printf 'zygisk_observer\tpolicy_written_after_report\t1')" "$T/rows" || fail "policy after report: $(grep policy_ "$T/rows")"
+touch -d '2026-12-04 20:25:00' "$T/run/state.arm64-v8a.tsv"
+info | grep -Fqx "$(printf 'zygisk_observer\tpolicy_written_after_report\t0')" || fail "a report newer than the policy read as older"
+# --- (1b) asbdiag's companion line on rows like the report's.
+{ printf 'P() { printf "%%s\\n" "$*"; }\nNOTE() { printf "%%s\\n" "$*"; }\n'
+  printf '_asb_observer_diag="$(cat "$T/diag.rows")"\n'
+  sed -n '/^    _asb_zdiag_field() {/,/^    P "  RAW PRESSURE/p' "$ROOT/tools/asb_diag.sh" | sed '$d'
+} > "$T/zy.sh"
+rows() { { printf 'zygisk_observer\tlink_state\tconnected\nzygisk_observer\tenabled\t1\nzygisk_observer\tsafe_mode\toff\n'
+  printf 'zygisk_observer\tevents_dropped_invalid\t0\nzygisk_observer\tpolicy_generation\t1796415572\n'
+  printf 'zygisk_observer\tpolicy_seen_generation\t%s\nzygisk_observer\tpolicy_loaded_generation\t%s\n' "$1" "$2"
+  [ -z "$3" ] || printf 'zygisk_observer\tpolicy_written_after_report\t%s\n' "$3"
+  cat "$T/ll.rows" 2>/dev/null || true; } > "$T/diag.rows"; }
+zy() { for sh in bash dash "busybox sh"; do command -v ${sh%% *} >/dev/null 2>&1 || continue
+  T="$T" MODDIR="$T/mod" $sh "$T/zy.sh" > "$T/zy.$sh.out" 2>&1 || fail "$sh: asbdiag block failed: $(cat "$T/zy.$sh.out")"; done; cat "$T/zy.bash.out"; }
+rows 804435 804435 1; o="$(zy)"
+printf '%s\n' "$o" | grep -q "companion  : events accepted; the policy was rewritten after the companion's last report - it is read at the next app start (not a fault)$" || fail "rewrite after the report: $o"
+printf '%s\n' "$o" | grep -q 'written_gen=1796415572 acknowledged_gen=804435 loaded_gen=804435 ' || fail "policy evidence: $o"
+rows 804435 1796415572 0; o="$(zy)"
+printf '%s\n' "$o" | grep -q 'companion  : PASS - accepted senders, no refused frame, current policy loaded; no app started under it yet' || fail "loaded, no start yet: $o"
+rows 1796415572 1796415572 0
+zy | grep -q 'companion  : PASS - accepted senders, no refused frame, policy acknowledged' || fail "acknowledged: $(zy)"
+rows 804435 804435 0; o="$(zy)"
+printf '%s\n' "$o" | grep -q 'companion  : events accepted; policy acknowledgement pending (the companion reported after the policy was written and still holds an older one)' || fail "a real stale policy was excused: $o"
+rows 804435 0 ""
+zy | grep -q 'policy acknowledgement pending' || fail "an older collector without the new fields was excused: $(zy)"
+# --- (3) LSPosed lighter: a returned scope's change is not "(active)".
+mkdir -p "$T/mod/runtime"
+cat > "$T/mod/runtime/asb_lsposed_lite.sh" <<'LL'
+printf '%s\n' version=1 auto=1 pending_reboot=0 evidence_age=10 usage=ok ledger=1 \
+  'back|com.mod.a|com.app.one|1' \
+  'j|1|100|user|scope_del|com.mod.a|com.app.one|0|1|active' \
+  'j|2|100|user|scope_del|com.mod.a|com.app.two|0|1|active' \
+  'j|3|100|user|scope_del|com.mod.a|com.app.six|0|1|active' \
+  'j|4|100|user|scope_del|com.mod.a|com.app.ten|0|1|undone' 'jback|1' 'jback|3'
+LL
+printf 'lsposed_hooks\tpresent\t1\nlsposed_hooks\tfindings\t0\n' > "$T/ll.rows"
+rows 1796415572 1796415572 0; o="$(zy)"
+printf '%s\n' "$o" | grep -q 'lighter    : .* changes_active=1 changes_came_back=2$' || fail "active count: $(printf '%s\n' "$o" | grep lighter)"
+printf '%s\n' "$o" | grep -q 'change #1 100 by user: scope_del com.mod.a com.app.one (scope came back - not in effect now; the journal keeps it for undo)$' || fail "#1: $o"
+printf '%s\n' "$o" | grep -q 'change #3 .*(scope came back - not in effect now' || fail "#3 (jback without a candidate row): $o"
+printf '%s\n' "$o" | grep -q 'change #2 100 by user: scope_del com.mod.a com.app.two (active)$' || fail "#2 still in effect: $o"
+printf '%s\n' "$o" | grep -q 'change #4 .*(undone)$' || fail "#4 undone: $o"
+printf '%s\n' "$o" | grep -q 'came back: com.mod.a in com.app.one after change #1 removed it' || fail "came back line: $o"
+# --- (2) a reorder of the automatic allowlist keeps the policy and its generation.
+Z="$T/z"; mkdir -p "$Z/mod/config" "$Z/mod/zygisk" "$Z/state/zygisk_observer" "$Z/bin" "$Z/run"
+printf 'zygisk_enabled=1\nzygisk_mode=observer\nzygisk_hints=0\nzygisk_launch=0\nzygisk_ledger=1\n' > "$Z/mod/config/governor.conf"
+printf '#!/bin/sh\nprintf "package:com.app.alpha\\npackage:com.app.beta\\n"\n' > "$Z/bin/pm"; chmod +x "$Z/bin/pm"
+printf 'version=2\nmode=observe\nupdated=5\n' > "$Z/state/zygisk_observer/auto"
+printf 'com.app.alpha\ncom.app.beta\n' > "$Z/state/zygisk_observer/packages.list"
+zr() { PATH="$Z/bin:$PATH" ASB_ZYGISK_MODDIR="$Z/mod" ASB_ZYGISK_DIR="$Z/state/zygisk_observer" ASB_ZYGISK_RUN_DIR="$Z/run" \
+  ASB_ZYGISK_AOT_COUNT="$Z/state/count" ASB_ZYGISK_AOT_EXCLUDE="$Z/state/excl" sh "$ROOT/runtime/asb_zygisk.sh" "$@"; }
+zr sync | grep -q '^policy=written ' || fail "setup: first policy"
+g1="$(sed -n 's/^gen=//p' "$Z/mod/zygisk/policy")"; p1="$(stat -c '%i:%Y:%s' "$Z/mod/zygisk/policy")"
+printf 'com.app.beta 9 1\ncom.app.alpha 1 1\n' > "$Z/state/count"; sleep 1
+zr auto-refresh | grep -qx 'result=refreshed' || fail "auto-refresh"
+[ "$(sed -n 's/^gen=//p' "$Z/mod/zygisk/policy")" = "$g1" ] && [ "$(stat -c '%i:%Y:%s' "$Z/mod/zygisk/policy")" = "$p1" ] \
+  || fail "a reorder by use rewrote the policy: $(cat "$Z/mod/zygisk/policy")"
+[ "$(cat "$Z/state/zygisk_observer/packages.list")" = "$(printf 'com.app.alpha\ncom.app.beta')" ] || fail "a reorder rewrote the list"
+printf '#!/bin/sh\nprintf "package:com.app.alpha\\npackage:com.app.beta\\npackage:com.app.gamma\\n"\n' > "$Z/bin/pm"; sleep 1
+zr auto-refresh >/dev/null
+grep -qx 'pkg=com.app.gamma' "$Z/mod/zygisk/policy" && [ "$(sed -n 's/^gen=//p' "$Z/mod/zygisk/policy")" != "$g1" ] \
+  || fail "a new app did not reach the policy with a new generation: $(cat "$Z/mod/zygisk/policy")"
+echo "PASS asbdiag zygisk ack / lsposed honest: a policy rewritten after the companion's last report, or loaded with no start since, is not 'pending'; a companion that reported later and kept an old policy still is; a reorder of the automatic allowlist keeps the policy and its generation while a new app still reaches it; LSPosed changes whose scope came back are not called active"
+)
+
+t_asbdiag_layout_and_reasons_runtime() (
+# Runtime (OP15 test58): section 8a printed the notification-fix helper raw (version=,
+# findings=, selected=, row|...) under an 11-name header for 12-field rows; section 6 printed
+# "id=nomount" bare under the metamodule note; section 0b named the 40 % race-to-idle floor for
+# a prime written at the unlock lift's 80 %; section 5a2 said "expected one by now" for a
+# session that had nothing the governor banks. The REAL blocks run on fixtures.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL asbdiag layout and reasons: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+each() { _o=""; for sh in bash dash "busybox sh"; do command -v ${sh%% *} >/dev/null 2>&1 || continue
+    _r="$(T="$T" MODDIR="$T/mod" ASB_DIAG_NOTIF_LEDGER="$T/notif_fix" ASB_DIAG_METAMODULE="$T/meta" $sh -c '
+      P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }
+      _rget() { grep -E "^$1=" "$2" 2>/dev/null | tail -1 | sed "s/^[^=]*=//"; }
+      cfg() { sed -n "s/^$1=//p" "$T/conf" 2>/dev/null | tail -1; }
+      . "$T/$1"' x "$1" 2>&1)"
+    [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
+# --- 8a: notification fix readback.
+awk '/^# Notification fix readback\./ { f = 1 } f { print } /^# end notif readback$/ { exit }' "$D" > "$T/nf.sh"
+grep -q 'end notif readback' "$T/nf.sh" || fail "extraction (8a)"
+mkdir -p "$T/mod/runtime"; echo 'org.example.chat|10100|1' > "$T/notif_fix"
+cat > "$T/mod/runtime/asb_notif_fix.sh" <<'NF'
+printf '%s\n' version=1 'findings=gms_strict doze_trim' selected=2 'row|org.example.chat|1|user|default|default|allow|default|10|ok|0|yes' 'row|org.example.gone|0|gone|-|-|-|-|-|-|-'
+NF
+o="$(each nf.sh)"
+printf '%s\n' "$o" | grep -v '^  (i) ' | grep . && fail "8a: a line without the note indent: $o"
+printf '%s\n' "$o" | grep -E '^  \(i\) (version=|findings=|selected=|row\|)' && fail "8a: raw helper lines: $o"
+h="$(printf '%s\n' "$o" | grep '^  (i)     package | ok |')"
+[ "$(printf '%s\n' "$h" | awk -F' [|] ' '{ print NF }')" = 11 ] || fail "8a: header columns: $h"
+printf '%s\n' "$h" | grep -q '| screen_off_starts | athena_nofrozen$' || fail "8a: last column unnamed: $h"
+r="$(printf '%s\n' "$o" | grep '^  (i)     org.example.chat |')"
+[ "$(printf '%s\n' "$r" | awk -F' [|] ' '{ print NF }')" = 11 ] && printf '%s\n' "$r" | grep -q '| 0 | yes$' || fail "8a: row: $r"
+printf '%s\n' "$o" | grep -q '^  (i)     org.example.gone | 0 | gone | - | - | - | - | - | - | - | -$' || fail "8a: a short row is not padded: $o"
+printf '%s\n' "$o" | grep -q '^  (i)   findings: gms_strict doze_trim$' && printf '%s\n' "$o" | grep -q '^  (i)   apps selected: 2$' \
+  && printf '%s\n' "$o" | grep -q '^  (i) Notification fix readback (format 1):$' || fail "8a: summary lines: $o"
+rm -f "$T/notif_fix"; [ -z "$(each nf.sh)" ] || fail "8a: spoke without a ledger"
+# --- 6: metamodule on one line.
+awk '/^# OP15 test58: "ls && grep"/ { f = 1 } f { print } f && /^  NOTE "metamodule: none"$/ { g = 1; next } g && /^fi$/ { exit }' "$D" > "$T/mm.sh"
+grep -q 'metamodule: none' "$T/mm.sh" && tail -1 "$T/mm.sh" | grep -qx fi || fail "extraction (6)"
+mkdir -p "$T/meta"; printf 'id=nomount\nname=NoMount\nversion=v1.2\n' > "$T/meta/module.prop"
+o="$(each mm.sh)"
+[ "$o" = "  (i) metamodule: nomount v1.2 ($T/meta/module.prop)" ] || fail "6: one line: $o"
+rm -rf "$T/meta"; [ "$(each mm.sh)" = "  (i) metamodule: none" ] || fail "6: none: $(each mm.sh)"
+# --- 0b: the reason the prime ceiling was lifted.
+awk '/^  # Which stage set the prime ceiling\./ { f = 1 } f { print } f && /set by \$\{_cpr\}"$/ { n++ } n == 2 && /^  fi$/ { exit }' "$D" \
+  | sed -e "s#/dev/.asb/state#\$T/state#g" -e "s#/sys/devices/system/cpu/cpufreq#\$T/cpufreq#g" > "$T/pc.sh"
+tail -1 "$T/pc.sh" | grep -qx '  fi' || fail "extraction (0b)"
+mkdir -p "$T/cpufreq/policy7"; echo 4608000 > "$T/cpufreq/policy7/cpuinfo_max_freq"
+echo '1036800 1497600 1843200 2342400 3014400 3648000 4608000' > "$T/cpufreq/policy7/scaling_available_frequencies"
+echo unlock_lift_pct=80 > "$T/conf"
+st() { printf 'cap_prime_reason=profile\ncap_prime_base_khz=1497600\ncap_prime_eff_khz=1497600\nslot_policy_ids=0,2,5,7\nrequested_cpu_max_prime=%s\nunlock_lift=%s\nprime_escape=%s\n' "$1" "$2" "$3" > "$T/state"; }
+st 3648000 0 0; o="$(each pc.sh)"
+printf '%s\n' "$o" | grep -q 'race-to-idle' && fail "0b: 80 % called the race-to-idle floor: $o"
+printf '%s\n' "$o" | grep -q 'prime ceiling: 3648000 kHz written - profile asked 1497600, at the unlock-lift level (79% of hardware max; lift level 80%) - a wake, touch or app open lifted it seconds ago' || fail "0b: lift level: $o"
+st 3648000 1 0; each pc.sh | grep -q 'lifted by the unlock lift in force now (79% of hardware max)' || fail "0b: lift now: $(each pc.sh)"
+st 4608000 0 1; each pc.sh | grep -q 'lifted by the HEAVY prime escape burst in force now (100% of hardware max)' || fail "0b: escape: $(each pc.sh)"
+st 1843200 0 0; each pc.sh | grep -q 'prime ceiling: 1843200 kHz written - profile asked 1497600, lifted to the race-to-idle floor (40% of hardware max); profile 1497600$' || fail "0b: floor: $(each pc.sh)"
+st 1497600 0 0; each pc.sh | grep -q 'prime ceiling: 1497600 kHz (profile 1497600) - set by profile$' || fail "0b: unlifted: $(each pc.sh)"
+# --- 5a2: a session with nothing the governor banks is not "expected by now".
+awk '/^  # The last banked session beside the bucket average\./ { f = 1 } f { print } f && /NOTE "last banked session: max/ { g = 1; next } g && /^  fi$/ { exit }' "$D" \
+  | sed -e "s#/dev/.asb/state#\$T/state#g" > "$T/bk.sh"
+tail -1 "$T/bk.sh" | grep -qx '  fi' || fail "extraction (5a2)"
+printf 'ses_last_temp=0\ngovernor_uptime_s=1792\nses_t_heavy=4\nses_sustained=0\nbat_deep_idle=0\n' > "$T/state"; o="$(each bk.sh)"
+printf '%s\n' "$o" | grep -q 'expected one by now' && fail "5a2: light screen-on use read as missing banks: $o"
+printf '%s\n' "$o" | grep -q 'last banked session: none yet (governor up 1792s; this session has 4 s HEAVY, 0 sustained entries, 0 s deep idle - .*not a fault)$' || fail "5a2: gate line: $o"
+printf 'ses_last_temp=0\ngovernor_uptime_s=1792\nses_t_heavy=120\nses_sustained=0\nbat_deep_idle=0\n' > "$T/state"
+each bk.sh | grep -q 'last banked session: none (governor up 1792s - expected one by now)$' || fail "5a2: a session that met the gate was excused: $(each bk.sh)"
+printf 'ses_last_temp=0\ngovernor_uptime_s=1792\n' > "$T/state"
+each bk.sh | grep -q 'expected one by now' || fail "5a2: an older governor without the counters was excused: $(each bk.sh)"
+printf 'ses_last_temp=0\ngovernor_uptime_s=600\nses_t_heavy=0\nses_sustained=0\nbat_deep_idle=0\n' > "$T/state"
+each bk.sh | grep -q 'none yet (governor up 600s; first bank needs ~20 min)$' || fail "5a2: early: $(each bk.sh)"
+echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank"
+)
+
+t_asbdiag_evolution_plan_runtime() (
+# Runtime (Evolution plan E2/E11/E15): the Evolution section gains, after its existing lines,
+# what each knob needs on this phone (pairs for 3 %, noise, or not measurable), the median and
+# share in favour while a test runs, where the screen-off blocks went (offw) and why they did
+# not begin (offg, shares of ticks), the autopilot and the measurement version; an older lab
+# without those lines gives one "no data" line. Plus a read-only Power Stats HAL presence line.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL asbdiag evolution plan: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+awk '/^# Evolution plan numbers/ { f = 1 } f { print } /^# end evolution plan$/ { exit }' "$D" > "$T/ep.sh"
+grep -q '^# end evolution plan$' "$T/ep.sh" || fail "extraction"
+# The block comes after the existing Evolution check and executor lines, which stay as they were.
+awk '/Evolution executor   : unavailable/ { e = NR } /^# Evolution plan numbers/ { p = NR } END { exit !(e && p > e) }' "$D" || fail "not after the existing Evolution lines"
+grep -q 'P "  Evolution check      : \$(printf' "$D" && grep -q 'NOTE "evolution executor: experiments run only after an explicit user action' "$D" || fail "existing Evolution lines changed"
+each() { _o=""; for sh in bash dash "busybox sh"; do command -v ${sh%% *} >/dev/null 2>&1 || continue
+    _r="$(T="$T" ASB_DIAG_PSROOT="$T/root" $sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; _evo="$(cat "$T/evo" 2>/dev/null)"; _slf="$T/lab"; . "$T/ep.sh"' 2>&1)"
+    [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
+cat > "$T/evo" <<'E'
+policy=ok
+generation=m3:9f8e7d
+autopilot=1
+confirm_each=0
+kx|radio|trial|42|12|61|-8|60|150|250|0|-1
+kx|wake_lift|idle|0|2|0|0|-1|150|0|0|-1
+kx|membus_off|await_user|0|20|300|0|-1|150|0|1|120
+offw|begun=0|kept=0|short=0|climate=0|no_charge_counter=0|busy=0|traffic=0|out_of_range=0|bg_n=0|bg_adjusted=0
+offg|ticks=200|ok=0|charging=150|bus_off=0|records_busy=10|thermal=0|low_battery=0|settling=40|no_voter=0
+kmode|holdouts=1|canary_back=0|recheck_back=2|autopilot=1|confirm_each=0
+E
+o="$(each)"
+printf '%s\n' "$o" | grep -q '^  Evolution plan       : measurement version m3 (environment 9f8e7d) · autopilot on, confirm each off$' || fail "header: $o"
+printf '%s\n' "$o" | grep -q '^    radio       trial        needs ~42 pair(s) for 3 % (noise ±6.1 % from 12 self-pair(s)) · median -0.8 %, 60 % of pairs in favour · stops at 150 pairs$' || fail "radio: $o"
+printf '%s\n' "$o" | grep -q '^    wake_lift   idle         pairs needed: not known yet (2 champion-vs-itself pair(s) so far)' || fail "wake_lift: $o"
+printf '%s\n' "$o" | grep -q 'wake_lift.*median' && fail "a median was shown for an idle knob: $o"
+printf '%s\n' "$o" | grep -q '^    membus_off  await_user   not measurable on this phone (noise ±30.0 % .*more than 150 pairs).* · waiting for your confirmation 120 s$' || fail "membus_off: $o"
+printf '%s\n' "$o" | grep -q '^    screen-off blocks: 0 begun, 0 kept$' || fail "offw: $o"
+printf '%s\n' "$o" | grep -q '^    screen-off ticks a block could start on: 0 % of 200 · not started because: charging 75 %, records_busy 5 %, settling 20 %$' || fail "offg: $o"
+printf '%s\n' "$o" | grep -q '^    why 0 pairs off screen: no screen-off block began (charging 75 %, records_busy 5 %, settling 20 %)$' || fail "why 0 pairs: $o"
+printf '%s\n' "$o" | grep -q '^    holdouts 1, canary rolled back 0, recheck rolled back 2$' || fail "kmode: $o"
+printf '%s\n' "$o" | grep -q '^  Power Stats HAL      : not found (no VINTF declaration, no iio energy rails) - read-only check$' || fail "no HAL: $o"
+# Blocks that began and were all lost name the losses.
+sed -i 's/^offw|.*/offw|begun=9|kept=0|short=6|climate=1|no_charge_counter=0|busy=2|traffic=0|out_of_range=0|bg_n=3|bg_adjusted=1/' "$T/evo"
+each | grep -q '^    why 0 pairs off screen: every block that began was lost (short 6, climate 1, busy 2)$' || fail "losses: $(each)"
+# An older Evolution check: the lab summary itself is read.
+grep -E '^(kx|offw|offg|kmode)[|]' "$T/evo" > "$T/lab"; printf 'policy=ok\n' > "$T/evo"
+o="$(each)"
+printf '%s\n' "$o" | grep -q 'measurement version not reported · autopilot on' && printf '%s\n' "$o" | grep -q '^    radio       trial' || fail "lab fallback: $o"
+# An older lab: one line, no error.
+: > "$T/lab"
+o="$(each)"
+[ "$(printf '%s\n' "$o" | grep -c 'Evolution plan')" = 1 ] && printf '%s\n' "$o" | grep -q '^  Evolution plan       : no data' || fail "no data: $o"
+printf '%s\n' "$o" | grep -qi 'error\|not found:\|syntax' && fail "an older lab printed an error: $o"
+# Power Stats HAL: a VINTF declaration and iio rails are seen; nothing is written.
+mkdir -p "$T/root/vendor/etc/vintf/manifest" "$T/root/sys/bus/iio/devices/iio:device0" "$T/root/sys/bus/iio/devices/iio:device1"
+printf '<manifest><hal format="aidl"><name>android.hardware.power.stats</name></hal></manifest>\n' > "$T/root/vendor/etc/vintf/manifest/power.stats.xml"
+echo 't=1 CH0(T=1)[S2M_VDD_CPUCL2], 1000' > "$T/root/sys/bus/iio/devices/iio:device0/energy_value"
+echo 't=1 CH0(T=1)[S3M_VDD], 10' > "$T/root/sys/bus/iio/devices/iio:device1/energy_value"
+chmod -R a-w "$T/root"
+each | grep -q '^  Power Stats HAL      : present (declared in /vendor/etc/vintf/manifest/power.stats.xml, 2 iio energy rail device(s)) - not used by ASB yet (read-only check)$' || fail "HAL present: $(each)"
+chmod -R u+w "$T/root"
+sed -n '/^# Power Stats HAL/,/^# end evolution plan$/p' "$T/ep.sh" | grep -E '>[^&]|tee |service |lshal|dumpsys|setprop|echo .*> ' | grep -v '2>/dev/null' && fail "the HAL check writes or runs a long command"
+echo "PASS asbdiag evolution plan: per knob stage, pairs needed with noise or 'not measurable', median and share in favour during a test, screen-off block losses and why blocks did not begin (shares of ticks), why 0 pairs, autopilot and measurement version, lab fallback, one 'no data' line for an older lab; Power Stats HAL presence read only"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

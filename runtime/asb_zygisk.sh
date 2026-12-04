@@ -252,6 +252,13 @@ _zygisk_auto_apply_list() {
   if cmp -s "$_an" "$LIST" 2>/dev/null; then
     rm -f "$_an"; echo 'packages=unchanged'; return 0
   fi
+  # OP15 test58: the candidates come ranked by use, so the same apps changed places after every
+  # few starts and each reorder rewrote the policy with a new generation - the companion's
+  # acknowledgement then always trailed it. The allowlist is a set; only a change of members
+  # is an update.
+  if [ -s "$LIST" ] && [ "$(sort "$_an" 2>/dev/null)" = "$(sed 's/[[:space:]]//g' "$LIST" 2>/dev/null | sed '/^$/d' | sort)" ]; then
+    rm -f "$_an"; echo 'packages=unchanged'; return 0
+  fi
   chmod 600 "$_an" 2>/dev/null || true
   mv -f "$_an" "$LIST" || { rm -f "$_an"; return 1; }
   echo 'packages=updated'
