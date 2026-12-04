@@ -12738,7 +12738,9 @@ for f in runtime/asb_lifecycle.sh runtime/asb_update_apply.sh runtime/asb_hot_ap
   bash -n "$ROOT/$f" || fail "bash -n $f"
   if command -v mksh >/dev/null 2>&1; then mksh -n "$ROOT/$f" || fail "mksh -n $f"; fi
 done
-head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V66-test[0-9]' || fail 'Telegram post header'; grep -q '^Обновление без перезагрузки' "$ROOT/docs/TELEGRAM_POST.txt" || fail 'Telegram post lacks the live-update line'
+# The post's items change with every group build (test33 announced the live update, test34 does
+# not); only its header is a contract.
+head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V66-test[0-9]' || fail 'Telegram post header'
 echo "PASS live update contracts: hot install only on hot=1 with an existing run script, quick-restart hook, asbdiag hand-over and update line, parse checks, post header"
 )
 

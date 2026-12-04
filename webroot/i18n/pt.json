@@ -123,8 +123,13 @@
       "name": "Assassino de fundo Athena"
     },
     "audio_dac_hifi": {
-      "desc": "Configuração do codec, não do software: compansores dos fones desligados, HPH Mode → CLS_H_HIFI. Não atrapalha um EQ externo: entrega a ele um DAC mais limpo. Requer reinício.",
-      "name": "DAC Hi-Fi (mixer)"
+      "desc": "Configuração do codec, não do software: compansores dos fones desligados e um modo Hi-Fi para o amplificador dos fones. Não atrapalha um EQ externo: entrega a ele um DAC mais limpo. Requer reiniciar.",
+      "name": "DAC Hi-Fi (mixer)",
+      "descOpt": {
+        "0": "Os arquivos do mixer não são alterados.",
+        "1": "Classe H (CLS_H_HIFI): a alimentação do estágio de saída acompanha o sinal — menos calor e bateria.",
+        "2": "Classe AB (CLS_AB_HIFI): alimentação constante do estágio de saída, sem trocas de nível — mais bateria e calor. Se o codec não conhecer este modo, o driver mantém o seu; o asbdiag mostra o que foi escrito."
+      }
     },
     "audio_profile": {
       "desc": "Quem processa o som. «Compatível com EQ» entrega o sinal intacto a um EQ/ViPER externo. «Hi-Fi» liga o UHQA para quando não usa nenhum EQ. «Padrão» mantém apenas os ajustes básicos. Aplica-se sem reiniciar.",
@@ -3609,6 +3614,11 @@
       "off": "desligado",
       "on": "ligado",
       "stock": "não mexer"
+    },
+    "audio_dac_hifi": {
+      "0": "desligado",
+      "1": "amplif. H",
+      "2": "amplif. AB"
     }
   },
   "page_save": "Salvar",
@@ -5347,5 +5357,7 @@
   "evox_h_tech": "Evidências, histórico e outras ações",
   "evo_r_not_significant": "não ultrapassa o ruído",
   "evo_r_user_allow": "permitido por você",
-  "evo_r_user_deny": "recusado por você"
+  "evo_r_user_deny": "recusado por você",
+  "dev_zygisk_observer_policy_loaded_generation": "Geração da política (carregada pelo companion)",
+  "dev_zygisk_observer_policy_written_after_report": "Política reescrita após o relatório do companion"
 }

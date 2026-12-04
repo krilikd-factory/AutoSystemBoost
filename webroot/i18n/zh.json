@@ -123,8 +123,13 @@
       "name": "Athena 后台杀手"
     },
     "audio_dac_hifi": {
-      "desc": "为有线耳机启用解码器中的 Class-H 通路。\n\n这是芯片内的一段电路，会随信号调整自身电压，让安静段落的底噪更低。对外放和蓝牙没有影响 — 那是完全不同的通路。",
-      "name": "Hi-Fi 解码器（混音器）"
+      "desc": "编解码器配置，而非软件：关闭耳机压扩器，并为耳机功放设置 Hi-Fi 模式。不会干扰外部 EQ，反而给它更干净的 DAC。需要重启。",
+      "name": "Hi-Fi 解码器（混音器）",
+      "descOpt": {
+        "0": "不修改混音器文件。",
+        "1": "H 类（CLS_H_HIFI）：输出级供电跟随信号——发热和耗电更少。",
+        "2": "AB 类（CLS_AB_HIFI）：输出级恒定供电，无电平切换——耗电和发热更多。若编解码器不认识此模式，驱动会保留自己的设置；asbdiag 会显示写入的值。"
+      }
     },
     "audio_profile": {
       "desc": "决定声音在到达扬声器或耳朵之前如何处理。\n\n「原始」保持出厂的处理链。「Hi-Fi」关闭厂商压缩并把均衡器拉平：听感更接近录音本身，也略微安静一些，因为压缩原本会抬高轻柔的部分。\n\n只用外放听的话差别很小 — 这项设置的价值要配好耳机才体现得出来。",
@@ -3609,6 +3614,11 @@
       "off": "关闭",
       "on": "开启",
       "stock": "不改动"
+    },
+    "audio_dac_hifi": {
+      "0": "关",
+      "1": "H 类功放",
+      "2": "AB 类功放"
     }
   },
   "page_save": "保存",
@@ -5347,5 +5357,7 @@
   "evox_h_tech": "证据、历史与其他操作",
   "evo_r_not_significant": "未超出噪声范围",
   "evo_r_user_allow": "已由您允许",
-  "evo_r_user_deny": "已由您拒绝"
+  "evo_r_user_deny": "已由您拒绝",
+  "dev_zygisk_observer_policy_loaded_generation": "策略代数（companion 已加载）",
+  "dev_zygisk_observer_policy_written_after_report": "companion 报告后策略被重写"
 }
