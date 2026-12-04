@@ -93,6 +93,8 @@ ACTIVE_SKU="$(getprop ro.vendor.audio.sku 2>/dev/null)"
 emit "  (active audio SKU per props: ${ACTIVE_SKU:-<unknown — scanning all>})"
 
 # collect every mounted mixer_paths*.xml under the live audio dirs
+DAC_CLS=CLS_H_HIFI
+[ "$(grep -E '^[[:space:]]*audio_dac_hifi=' $ASB_MODDIR/config/governor.conf 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')" = 2 ] && DAC_CLS=CLS_AB_HIFI
 MIXLIST=""
 for _d in /vendor/etc/audio /odm/etc/audio /system/vendor/etc/audio; do
   [ -d "$_d" ] || continue
@@ -135,7 +137,7 @@ else
     fi
     if grep -q 'RX HPH Mode"' "$_m" 2>/dev/null; then
       HPHMODE_FILES=$((HPHMODE_FILES+1))
-      _hi=$(grep -c 'RX HPH Mode" value="CLS_H_HIFI"' "$_m" 2>/dev/null)
+      _hi=$(grep -c "RX HPH Mode\" value=\"${DAC_CLS:-CLS_H_HIFI}\"" "$_m" 2>/dev/null)
       _ul=$(grep -c 'RX HPH Mode" value="CLS_H_ULP"' "$_m" 2>/dev/null)
       HIFI=$((HIFI+_hi)); ULP_LEFT=$((ULP_LEFT+_ul))
     fi
@@ -161,8 +163,9 @@ else
   # aggressive (only meaningful if toggle ON)
   AGGR=$(grep -E '^[[:space:]]*audio_dac_hifi=' $ASB_MODDIR/config/governor.conf 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')
   [ -n "$AGGR" ] || AGGR=$(grep -E '^[[:space:]]*AUDIO_AGGRESSIVE=' $ASB_MODDIR/config/governor.conf 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')
-  emit "  (audio_dac_hifi toggle = ${AGGR:-0})"
-  if [ "${AGGR:-0}" = "1" ]; then
+  case "${AGGR:-0}" in 1|on|aggressive) AGGR=1 ;; 2) : ;; *) AGGR=0 ;; esac
+  emit "  (audio_dac_hifi = ${AGGR:-0}: 0 off, 1 class H, 2 class AB)"
+  if [ "${AGGR:-0}" != "0" ]; then
     if [ "$COMP_FILES" -gt 0 ]; then
       check "Aggressive: HPH companders OFF (engaged count, expect 0)" "0" "$COMP_ON" eq
     else
@@ -170,7 +173,7 @@ else
     fi
     if [ "$HPHMODE_FILES" -gt 0 ]; then
       # PASS if at least one mixer now reports HIFI; note any ULP left behind
-      check "Aggressive: RX HPH Mode = CLS_H_HIFI (count >=1)" "1" "$HIFI" ge
+      check "Aggressive: RX HPH Mode = ${DAC_CLS:-CLS_H_HIFI} (count >=1)" "1" "$HIFI" ge
       [ "$ULP_LEFT" -gt 0 ] && emit "  (info) $ULP_LEFT RX HPH Mode entr(y/ies) still CLS_H_ULP (paths the firmware left non-ULP are skipped by design)"
     else
       emit "  [N/A ] no RX HPH Mode control on this codec"; NA=$((NA+1))

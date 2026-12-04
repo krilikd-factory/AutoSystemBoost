@@ -10655,6 +10655,10 @@ python3 -c "import sqlite3; db=sqlite3.connect('$D'); db.execute(\"INSERT INTO s
 jb="$(awk -F'|' '$4 == "scope_del" && $6 == "com.app.idle" && $9 == "active" { print $1 }' "$T/ll/journal" | tail -1)"
 st="$(run status)"
 printf '%s\n' "$st" | grep -x "back|com.mod.alpha|com.app.idle|$jb" >/dev/null || fail "a returned scope is not named: $(printf '%s\n' "$st" | grep '^back\|^cand')"
+# OP15 test58: the journal entry of a returned scope stays active (undo knows it), so status
+# also says which active removals are no longer in effect - asbdiag stops calling them active.
+printf '%s\n' "$st" | grep -x "jback|$jb" >/dev/null || fail "an active removal whose scope came back is not marked: $(printf '%s\n' "$st" | grep '^jback\|^j|')"
+[ "$(printf '%s\n' "$st" | grep -c '^jback|')" = 1 ] || fail "a removal still in effect was marked as returned: $(printf '%s\n' "$st" | grep '^jback')"
 printf '%s\n' "$st" | grep '^cand|com.mod.alpha|com.app.idle|0|unused|40|40|0|0$' >/dev/null || fail "a returned scope stays automatic: $(printf '%s\n' "$st" | grep '^cand')"
 rm -f "$T/ll/auto_at"; run tick
 rows | sed -n 1p | grep 'com.mod.alpha:com.app.idle' >/dev/null || fail "the automatic pass removed a returned scope again: $(rows)"
@@ -15504,6 +15508,35 @@ for l in "$ROOT"/webroot/i18n/*.json; do
   grep -q '"nf_part_frozen"' "$l" && grep -q '"nf_f_athena_nofrozen"' "$l" || fail "locale ${l##*/}"
 done
 echo 'PASS Athena no_frozen (plan 4 L5): chosen apps added only with Athena installed, owner entries untouched, dropped entry reported and re-added at boot, empty list deleted, old records safe, WebUI + 13 locales'
+)
+
+t_audio_dac_class_runtime() (
+# Group suggestion (04.12): the Hi-Fi DAC switch becomes a choice of the headphone amplifier
+# class. audio_dac_hifi=1 keeps the class H Hi-Fi mode, 2 sets class AB Hi-Fi in every headphone
+# path; both turn the headphone companders off, 0 leaves the mixer file alone. The legacy
+# spellings still mean class H, and asbdiag checks the class that was chosen.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL audio dac class: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+printf '<ctl name="RX HPH Mode" value="CLS_H_ULP" />\n<ctl name="RX HPH Mode" value="CLS_H_LOHIFI" />\n<ctl name="HPHL Compander" value="1" />\n<ctl name="HPHR Compander" value="1" />\n' > "$T/m.xml"
+for c in "0 0 CLS_H_ULP,CLS_H_LOHIFI 1" "1 1 CLS_H_HIFI,CLS_H_HIFI 0" "on 1 CLS_H_HIFI,CLS_H_HIFI 0" "2 2 CLS_AB_HIFI,CLS_AB_HIFI 0" "junk 0 CLS_H_ULP,CLS_H_LOHIFI 1"; do
+  set -- $c
+  printf 'audio_dac_hifi=%s\n' "$1" > "$T/c.conf"; cp "$T/m.xml" "$T/t.xml"
+  r="$(sh -c '. "$1/runtime/asb_tweaks.sh" >/dev/null 2>&1; m="$(asb_tw_dac_mode "$2")"; [ "$m" = 0 ] || asb_tw_aggr_audio "$3" "$m"; echo "$m"' _ "$ROOT" "$T/c.conf" "$T/t.xml")"
+  [ "$r" = "$2" ] || fail "audio_dac_hifi=$1 read as $r"
+  got="$(sed -n 's/.*RX HPH Mode" value="\([A-Z_]*\)".*/\1/p' "$T/t.xml" | paste -sd, -)"
+  [ "$got" = "$3" ] || fail "audio_dac_hifi=$1 wrote $got"
+  [ "$(grep -c 'Compander" value="1"' "$T/t.xml")" = "$(( $4 * 2 ))" ] || fail "audio_dac_hifi=$1 companders"
+done
+printf 'AUDIO_AGGRESSIVE=1\n' > "$T/c.conf"
+[ "$(sh -c '. "$1/runtime/asb_tweaks.sh" >/dev/null 2>&1; asb_tw_dac_mode "$2"' _ "$ROOT" "$T/c.conf")" = 1 ] || fail "legacy AUDIO_AGGRESSIVE no longer means class H"
+grep -q 'case "${_aud_aggr:-0}" in 1|on|aggressive) _aud_aggr=1; _aud_cls=CLS_H_HIFI ;; 2) _aud_cls=CLS_AB_HIFI ;;' "$ROOT/tools/asb_diag.sh" \
+  && grep -q 'V "Aggressive: RX HPH Mode = $_aud_cls"' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not check the chosen class"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+grep -q '2) _audio_l="$(_join "$_audio_l" "$T_A_DAC (AB)")"' "$ROOT/action.sh" || fail "Action does not name class AB"
+for f in "$ROOT"/common/*text.sh; do grep -q '^ASB_D_MIXER_AB=' "$f" || fail "installer line missing in ${f##*/}"; done
+echo "PASS audio dac class: 0 leaves the mixer alone, 1/on/legacy = class H Hi-Fi, 2 = class AB Hi-Fi in every headphone path, companders off in both, asbdiag checks the chosen class, Action and installer name it"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

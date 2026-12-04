@@ -241,7 +241,7 @@ _asb_zygisk_info() {
   _zi_cpu=0; _zi_wake=0; _zi_loaded=0; _zi_memory=0; _zi_seen_pids=' '; _zi_state=0; _zi_updated=0; _zi_boot_upd=0; _zi_mtime=0
   _zi_hints=0; _zi_accepted=0; _zi_vetoed=0; _zi_unavailable=0; _zi_throttled=0
   _zi_spawn=0; _zi_l_events=0; _zi_l_ok=0; _zi_l_veto=0; _zi_l_none=0; _zi_l_thr=0; _zi_l_off=0
-  _zi_ledger_n=0; _zi_absent=0; _zi_seen_gen=0; _zi_ledger_rows=''
+  _zi_ledger_n=0; _zi_absent=0; _zi_seen_gen=0; _zi_loaded_gen=0; _zi_ledger_rows=''
   _zi_l_long=0; _zi_l_short=0; _zi_l_fb=0; _zi_cls_on=0; _zi_cls_slow=0; _zi_cls_fast=0; _zi_deny=0; _zi_excluded=0; _zi_h_off=0
   _zi_o_req=0; _zi_o_ret=0; _zi_o_fd=0; _zi_o_none=0; _zi_o_watch=0; _zi_x_fd=0; _zi_x_peer=0; _zi_o_seen=0
   for _zi_file in "$_zi_run/state.arm64-v8a.tsv" "$_zi_run/state.armeabi-v7a.tsv"; do
@@ -253,7 +253,7 @@ _asb_zygisk_info() {
       case "$_zi_type" in
         Z)
           case "$_zi_a" in
-            events_total|events_dropped_total|events_dropped_rate_limit|events_dropped_duplicate|events_dropped_invalid|events_dropped_capacity|ipc_cpu_ms|ipc_wakeups|policy_hints|hints_accepted|hints_vetoed|hints_unavailable|hints_throttled|updated_monotonic_ms|updated_boottime_ms|spawn_events|launch_events|launch_accepted|launch_vetoed|launch_unavailable|launch_throttled|launch_screen_off|ledger_events|events_policy_absent|policy_generation_seen|launch_long|launch_short|launch_class_fallback|classes_loaded|classes_slow|classes_fast|denylist_spawns|excluded_spawns|hints_screen_off|observe_requested|observe_retained|observe_pidfd|observe_untracked|observe_watching|exits_pidfd|exits_peer)
+            events_total|events_dropped_total|events_dropped_rate_limit|events_dropped_duplicate|events_dropped_invalid|events_dropped_capacity|ipc_cpu_ms|ipc_wakeups|policy_hints|hints_accepted|hints_vetoed|hints_unavailable|hints_throttled|updated_monotonic_ms|updated_boottime_ms|spawn_events|launch_events|launch_accepted|launch_vetoed|launch_unavailable|launch_throttled|launch_screen_off|ledger_events|events_policy_absent|policy_generation_seen|policy_generation|launch_long|launch_short|launch_class_fallback|classes_loaded|classes_slow|classes_fast|denylist_spawns|excluded_spawns|hints_screen_off|observe_requested|observe_retained|observe_pidfd|observe_untracked|observe_watching|exits_pidfd|exits_peer)
               case "$_zi_b" in ''|*[!0-9]*) continue ;; esac
               [ "${#_zi_b}" -le 18 ] || continue
               case "$_zi_a" in
@@ -282,6 +282,7 @@ _asb_zygisk_info() {
                 ledger_events) _zi_ledger_n=$((_zi_ledger_n + _zi_b)) ;;
                 events_policy_absent) _zi_absent=$((_zi_absent + _zi_b)) ;;
                 policy_generation_seen) [ "$_zi_b" -gt "$_zi_seen_gen" ] && _zi_seen_gen="$_zi_b" ;;
+                policy_generation) [ "$_zi_b" -gt "$_zi_loaded_gen" ] && _zi_loaded_gen="$_zi_b" ;;
                 launch_long) _zi_l_long=$((_zi_l_long + _zi_b)) ;;
                 launch_short) _zi_l_short=$((_zi_l_short + _zi_b)) ;;
                 launch_class_fallback) _zi_l_fb=$((_zi_l_fb + _zi_b)) ;;
@@ -413,6 +414,19 @@ _asb_zygisk_info() {
   _emit zygisk_observer spawn_ledger "$_zi_ledger_on"
   _emit zygisk_observer policy_generation "$_zi_policy_gen"
   _emit zygisk_observer policy_seen_generation "$_zi_seen_gen"
+  # OP15 test58: "acknowledged" is the generation of the last app start the companion let in, so
+  # a policy written after its last report reads as pending until the next start. What the
+  # companion had loaded at that report, and whether the policy is newer than the report, let
+  # asbdiag tell that wait from a companion that kept an old policy. Read-only (stat).
+  _emit zygisk_observer policy_loaded_generation "$_zi_loaded_gen"
+  _zi_pafter=unknown
+  _zi_pmt="$(stat -c %Y "$_zi_policy" 2>/dev/null)"
+  case "$_zi_pmt" in ''|*[!0-9]*) : ;; *)
+    if [ "$_zi_mtime" -gt 0 ]; then
+      if [ "$_zi_pmt" -ge "$_zi_mtime" ]; then _zi_pafter=1; else _zi_pafter=0; fi
+    fi ;;
+  esac
+  _emit zygisk_observer policy_written_after_report "$_zi_pafter"
   _emit zygisk_observer safe_mode "$_zi_safe"
   _emit zygisk_observer auto_mode "$_zi_auto"
   _emit zygisk_observer auto_profile "$_zi_auto_profile"
