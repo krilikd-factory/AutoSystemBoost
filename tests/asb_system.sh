@@ -9805,7 +9805,7 @@ cfg 1 0; printf 'com.example.app\n' > "$Z/packages.list"; chk waiting '[Zygisk �
 : > "$R/state.arm64-v8a.tsv"; chk waiting '[Zygisk 🧩 waiting ⏳]'
 # A non-empty state file is not a connection (field V66-test30: card "connected", page "waiting").
 printf 'Z\tevents_total\t3\n' > "$R/state.arm64-v8a.tsv"; chk waiting '[Zygisk 🧩 waiting ⏳]'
-fresh; chk confirmed '[Zygisk 🧩 channel confirmed ✅]'
+fresh; chk confirmed '[Zygisk 🧩 connected ✅]'
 printf 'Z\tupdated_boottime_ms\t999000\nZ\tevents_dropped_invalid\t277\nZ\tinvalid_peer_pid_mismatch\t277\n' > "$R/state.arm64-v8a.tsv"
 chk rejected '[Zygisk 🧩 companion rejected events ⚠️]'
 fresh live; chk connected '[Zygisk 🧩 connected ✅]'
