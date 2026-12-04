@@ -151,7 +151,7 @@ if command -v resetprop >/dev/null 2>&1; then
   resetprop --delete media.resolution.limit.24bit >/dev/null 2>&1 || true
   resetprop --delete media.resolution.limit.32bit >/dev/null 2>&1 || true
   resetprop --delete media.resolution.limit.64bit >/dev/null 2>&1 || true
-  resetprop --delete persist.bluetooth.a2dp_offload.disabled >/dev/null 2>&1 || true
+  # persist.bluetooth.a2dp_offload.disabled is the bt_a2dp_offload policy's alone (test49).
   fi
   # ASB:BT:END
 # bt_a2dp_offload=off has to be in place before the Bluetooth stack and audioserver start: audio

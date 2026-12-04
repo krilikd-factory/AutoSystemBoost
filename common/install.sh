@@ -2172,10 +2172,16 @@ asb_write_device_pack_manifest() {
        || [ -d "$MODPATH/system/vendor/odm/etc/camera" ]; then
       printf 'domain=camera\n'
     fi
-    # domain=audio stays unclaimed. Written first, the manifest never had it, so its consumers
-    # (post-fs-data deletes persist.bluetooth.a2dp_offload.disabled and media.resolution.limit.*)
-    # have never run on a device; granting it with this fix would change the A2DP offload and
-    # 192 kHz path the owner has verified. It needs its own review before it is claimed.
+    # test49 (experimental, owner-approved for testing): audio is claimed like camera, when an
+    # audio overlay exists. Its consumers are the post-fs-data media.resolution.limit.* cleanup
+    # (service.sh already deletes the persistent copies on every boot) and btsnoop logging off.
+    # The A2DP offload property is NOT one of them any more: the bt_a2dp_offload policy owns it,
+    # and an unconditional delete would undo a Developer-options choice on every boot.
+    if [ -d "$MODPATH/vendor/etc/audio" ] || [ -d "$MODPATH/odm/etc/audio" ] \
+       || [ -d "$MODPATH/system/vendor/etc/audio" ] || [ -d "$MODPATH/system/odm/etc/audio" ] \
+       || [ -d "$MODPATH/system/vendor/odm/etc/audio" ]; then
+      printf 'domain=audio\n'
+    fi
   } > "$_dpm_tmp" 2>/dev/null && mv -f "$_dpm_tmp" /data/adb/asb/device_pack_verified 2>/dev/null
 }
 

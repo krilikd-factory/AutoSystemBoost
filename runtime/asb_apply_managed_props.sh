@@ -65,6 +65,14 @@ if [ "$_bt_policy_state" = "disabled_default" ] && command -v getprop >/dev/null
   _bt_snapshot="$(getprop 2>/dev/null)" || _bt_snapshot=''
   case "$_bt_snapshot" in *']: ['* ) ;; *) _bt_snapshot='' ;; esac
 fi
+# test49 (experimental): the DC-backlight properties and CABL both regulate the backlight at
+# low brightness. They follow the DC Dimming card (feel_dc_dimming) instead of being forced on
+# every validated build: on = the DC-backlight properties, CABL left to the ROM; stock/off = CABL
+# as before, the DC-backlight properties not forced, and the persistent "true" an older ASB build
+# left behind removed (the ROM's own build.prop default returns on the next boot).
+_dc_mode="$(grep -E '^[[:space:]]*feel_dc_dimming=' "$MODDIR/config/governor.conf" 2>/dev/null | tail -1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
+case "$_dc_mode" in on|off|stock) : ;; *) _dc_mode=stock ;; esac
+_dc_dropped=0
 while IFS= read -r _line || [ -n "$_line" ]; do
   case "$_line" in
     '# ASB:'*:BEGIN)
@@ -114,6 +122,17 @@ while IFS= read -r _line || [ -n "$_line" ]; do
     _skipped=$((_skipped + 1))
     continue
   fi
+  if [ "$_apply" = "1" ] && [ "$_block" = "DISPLAY" ]; then
+    case "$_key" in
+      persist.displayfeature.dc_backlight.enable|persist.vendor.dc_backlight.enable)
+        if [ "$_dc_mode" != on ]; then
+          [ "$(getprop "$_key" 2>/dev/null)" = true ] && resetprop --delete "$_key" >/dev/null 2>&1 && _dc_dropped=$((_dc_dropped + 1))
+          _skipped=$((_skipped + 1)); continue
+        fi ;;
+      ro.qualcomm.cabl|vendor.display.enable_cabl)
+        [ "$_dc_mode" = on ] && { _skipped=$((_skipped + 1)); continue; } ;;
+    esac
+  fi
   if [ "$_apply" = "1" ]; then
     if resetprop -n "$_key" "$_val" >/dev/null 2>&1; then
       _applied=$((_applied + 1))
@@ -124,5 +143,5 @@ while IFS= read -r _line || [ -n "$_line" ]; do
     _skipped=$((_skipped + 1))
   fi
 done < "$PROPS"
-_write_state applied "validated_properties_domain;bt_policy=$_bt_policy_state" "$_applied" "$_skipped"
+_write_state applied "validated_properties_domain;bt_policy=$_bt_policy_state;dc=$_dc_mode;dc_dropped=$_dc_dropped" "$_applied" "$_skipped"
 exit 0

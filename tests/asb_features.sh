@@ -13971,6 +13971,52 @@ grep -Fx -- '--delete persist.bt.absent' "$CALLS" >/dev/null
 printf 'PASS managed properties: absent Bluetooth deletes skipped, empty values and failed snapshot handled safely\n'
 )
 
+t_managed_props_dc_gate() (
+# test49: the DC-backlight properties and CABL follow the DC Dimming card instead of being
+# forced together on every validated build.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/mod/runtime" "$T/mod/config" "$T/bin" "$T/state"
+: > "$T/mod/module.prop"
+printf 'DISPLAY=1\n' > "$T/mod/features.conf"
+printf 'asb_device_pack_allows() { return 0; }\n' > "$T/mod/runtime/asb_device_tier.sh"
+cat > "$T/mod/runtime/asb_managed.props" <<'EOF'
+# ASB:DISPLAY:BEGIN
+ro.qualcomm.cabl=1
+vendor.display.enable_cabl=1
+persist.displayfeature.dc_backlight.enable=true
+persist.vendor.dc_backlight.enable=true
+vendor.display.enable_spr=1
+# ASB:DISPLAY:END
+EOF
+cat > "$T/bin/getprop" <<'EOF'
+#!/bin/sh
+case "${1:-}" in persist.displayfeature.dc_backlight.enable) echo true ;; persist.vendor.dc_backlight.enable) echo '' ;; esac
+EOF
+cat > "$T/bin/resetprop" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$CALLS"
+EOF
+chmod +x "$T/bin/getprop" "$T/bin/resetprop"
+export PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_CONFIG_STATE="$T/state" CALLS="$T/calls"
+for mode in stock off; do
+  : > "$CALLS"; printf 'feel_dc_dimming=%s\n' "$mode" > "$T/mod/config/governor.conf"
+  sh "$ROOT/runtime/asb_apply_managed_props.sh"
+  grep -Fx -- '-n ro.qualcomm.cabl 1' "$CALLS" >/dev/null || { echo "FAIL dc gate: CABL not applied on $mode" >&2; exit 1; }
+  grep -Fx -- '-n vendor.display.enable_spr 1' "$CALLS" >/dev/null || { echo "FAIL dc gate: unrelated display key lost" >&2; exit 1; }
+  ! grep -Fq -- '-n persist.displayfeature.dc_backlight.enable' "$CALLS" || { echo "FAIL dc gate: DC forced on $mode" >&2; exit 1; }
+  grep -Fx -- '--delete persist.displayfeature.dc_backlight.enable' "$CALLS" >/dev/null || { echo "FAIL dc gate: stale DC true kept on $mode" >&2; exit 1; }
+  ! grep -Fq 'persist.vendor.dc_backlight.enable' "$CALLS" || { echo "FAIL dc gate: absent DC key touched" >&2; exit 1; }
+  grep -q 'dc=' "$T/state/managed_props.state"
+done
+: > "$CALLS"; printf 'feel_dc_dimming=on\n' > "$T/mod/config/governor.conf"
+sh "$ROOT/runtime/asb_apply_managed_props.sh"
+grep -Fx -- '-n persist.vendor.dc_backlight.enable true' "$CALLS" >/dev/null || { echo "FAIL dc gate: DC not applied when on" >&2; exit 1; }
+! grep -Fq 'cabl' "$CALLS" || { echo "FAIL dc gate: CABL forced beside DC dimming" >&2; exit 1; }
+printf 'PASS managed properties: DC backlight and CABL follow the DC Dimming card, stale DC true removed\n'
+)
+
 t_smart_network_queue() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
