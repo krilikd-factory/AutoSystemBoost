@@ -83,3 +83,67 @@ asb_dsp_live_explain() {
     *) echo "attached, idle (nothing playing through this output)" ;;
   esac
 }
+
+# asb_dsp_live_where [dump file] [route] - is the effect on the output the music plays on?
+# (V66 test35)
+#
+# A global effect (session 0) sits on ONE output thread. When the music moves to another
+# output - Bluetooth at 192 kHz opens its own thread - the effect can stay behind on the old,
+# now silent mixer: state=STARTING there, "registered, enabled, not suspended", and nothing
+# is processed. Reported from the field at +30 dB on LHDC 192 kHz: no difference on or off.
+#   where=on_music  the effect is on a playing output of this route
+#   where=stranded  music plays on a mixer/offload output the effect is not on - a new
+#                   attach places it there (Android puts a new global effect on the output
+#                   that plays music)
+#   where=direct    music plays on a direct, bit-perfect or MMAP output: Android lets no
+#                   effect into those, whatever ASB does
+#   where=idle      nothing plays on this route
+#   where=none      the effect is not in the dump
+# Then eff=<thread> eff_type=<type> play=<thread> play_type=<type> play_rate=<Hz>.
+asb_dsp_live_where() {
+  if [ -n "${1:-}" ]; then
+    cat "$1" 2>/dev/null
+  else
+    dumpsys media.audio_flinger 2>/dev/null
+  fi | awk -v route="${2:-}" '
+    function tyname(s,   n) {
+      if (s ~ /^[A-Z_]+$/) return s
+      n = s + 0
+      return (n == 0) ? "MIXER" : (n == 1) ? "DIRECT" : (n == 2) ? "DUPLICATING" : (n == 4) ? "OFFLOAD" : \
+             (n == 5) ? "MMAP_PLAYBACK" : (n == 7) ? "SPATIALIZER" : (n == 8) ? "BIT_PERFECT" : "?"
+    }
+    /^[ \t]*Output thread / {
+      t = $0; nm = t; sub(/.*name /, "", nm); sub(/,.*/, "", nm)
+      ty = "?"
+      if (t ~ /\(/) { ty = t; sub(/.*\(/, "", ty); sub(/\).*/, "", ty) }
+      else if (t ~ /type [0-9]+/) { ty = t; sub(/.*type /, "", ty); sub(/[^0-9].*/, "", ty) }
+      cur = nm; n++; ord[n] = nm; typ[nm] = tyname(ty); next
+    }
+    /^[ \t]*(Input|Record|Mmap capture) thread / { cur = ""; next }
+    cur == "" { next }
+    /^[ \t]*Standby: / { v = $0; sub(/.*Standby: */, "", v); sub(/[^a-z].*/, "", v); sb[cur] = v; next }
+    /^[ \t]*Sample rate: [0-9]+/ { if (!(cur in rt)) { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); rt[cur] = v }; next }
+    /Output devices?:/ { dev[cur] = dev[cur] " " $0; next }
+    /- UUID: a5b10001-7e55-4c60-9f21-/ { eff = cur; next }
+    END {
+      re = ""
+      if (route == "bt") re = "BLUETOOTH_A2DP|BLUETOOTH_BLE|BLE_HEADSET|BLE_SPEAKER|BLE_BROADCAST|bt_a2dp|ble_"
+      else if (route == "speaker") re = "SPEAKER"
+      else if (route == "wired") re = "WIRED|USB|HEADSET|HEADPHONE|LINE"
+      if (eff == "") { print "where=none"; exit }
+      play = ""
+      for (i = 1; i <= n; i++) {
+        x = ord[i]
+        if (sb[x] != "no") continue
+        if (re != "" && dev[x] != "" && dev[x] !~ re) continue
+        if (x == eff) { play = x; break }
+        if (play == "") play = x
+      }
+      if (play == "") w = "idle"
+      else if (play == eff) w = "on_music"
+      else if (typ[play] ~ /^(DIRECT|BIT_PERFECT|MMAP_PLAYBACK)$/) w = "direct"
+      else w = "stranded"
+      printf "where=%s eff=%s eff_type=%s play=%s play_type=%s play_rate=%s\n", w, eff, typ[eff], \
+             (play == "" ? "-" : play), (play == "" ? "-" : typ[play]), ((play in rt) ? rt[play] : "?")
+    }'
+}
