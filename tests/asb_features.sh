@@ -10647,6 +10647,19 @@ n1="$(grep -c 'active$' "$T/ll/journal")"
 run tick; [ "$(grep -c 'active$' "$T/ll/journal")" = "$n1" ] || fail "a second automatic pass ran within a day"
 run status | grep '^j|[0-9]*|[0-9]*|auto|scope_del|com.mod.alpha|com.app.idle|0|1|active$' >/dev/null || fail "automatic change not journaled: $(cat "$T/ll/journal")"
 run undo-all >/dev/null; [ "$(rows)" = "$orig" ] || fail "automatic changes not undone: $(rows)"
+# A removed scope that comes back (the module or the user put it back; OP15 04.12) is named
+# and never removed automatically again, so ASB and the module do not take turns.
+rm -f "$T/ll/auto_at"; run tick
+rows | sed -n 1p | grep 'com.mod.alpha:com.app.idle' >/dev/null && fail "setup: the automatic pass kept the idle scope"
+python3 -c "import sqlite3; db=sqlite3.connect('$D'); db.execute(\"INSERT INTO scope VALUES (2, 'com.app.idle', 0)\"); db.commit()"
+jb="$(awk -F'|' '$4 == "scope_del" && $6 == "com.app.idle" && $9 == "active" { print $1 }' "$T/ll/journal" | tail -1)"
+st="$(run status)"
+printf '%s\n' "$st" | grep -x "back|com.mod.alpha|com.app.idle|$jb" >/dev/null || fail "a returned scope is not named: $(printf '%s\n' "$st" | grep '^back\|^cand')"
+printf '%s\n' "$st" | grep '^cand|com.mod.alpha|com.app.idle|0|unused|40|40|0|0$' >/dev/null || fail "a returned scope stays automatic: $(printf '%s\n' "$st" | grep '^cand')"
+rm -f "$T/ll/auto_at"; run tick
+rows | sed -n 1p | grep 'com.mod.alpha:com.app.idle' >/dev/null || fail "the automatic pass removed a returned scope again: $(rows)"
+python3 -c "import sqlite3; db=sqlite3.connect('$D'); db.execute(\"DELETE FROM scope WHERE mid = 2 AND app_pkg_name = 'com.app.idle'\"); db.commit()"
+run undo-all >/dev/null; [ "$(rows)" = "$orig" ] || fail "returned-scope case not undone: $(rows)"
 run auto off >/dev/null
 out="$(run ab-start com.mod.off)"; [ "$out" = result=not_enabled ] || fail "A/B on a disabled module: $out"
 out="$(run ab-start com.mod.alpha)"; [ "$out" = result=started ] || fail "ab-start: $out"
@@ -10677,6 +10690,8 @@ chk(g.cands.some(c => c.mod === 'com.mod.alpha' && c.app === 'com.app.idle' && c
 chk(g.ab.phase === 'done' && g.ab.result === 'worse' && g.ab.a_off === '240', 'ab: ' + JSON.stringify(g.ab));
 chk(g.journal.length > 0 && g.journal.every(j => j.kind !== 'root'), 'journal: ' + JSON.stringify(g.journal));
 chk(!g.mods.some(m => m.pkg === 'bad;mod') && !g.cands.some(c => c.app === 'x y'), 'unsafe rows were taken');
+const gb = lspLiteParse('cand|com.m.a|com.app.x|0|unused|5|40|0|0\nback|com.m.a|com.app.x|7\nback|com.m.a|x;y|8\n');
+chk(gb.cands[0].back === '7' && Object.keys(gb.back).length === 1, 'returned scope: ' + JSON.stringify(gb));
 process.exit(bad ? 1 : 0);
 JS
   } > "$T/p.js"
@@ -10693,6 +10708,7 @@ run restore-all; [ -d "$T/ll" ] && fail "uninstall left state"
 grep -q 'asb_lsposed_lite.sh" restore-all' "$ROOT/uninstall.sh" || fail "uninstall does not restore"
 grep -q 'asb_lsposed_lite.sh" tick' "$ROOT/service.sh" || fail "no service tick"
 grep -q 'runtime/asb_lsposed_lite.sh' "$ROOT/.github/workflows/build-test.yml" && grep -q 'runtime/asb_lsposed_lite.sh' "$ROOT/.github/workflows/build-release.yml" || fail "not in the workflow file lists"
+grep -q 'came back: %s in %s after change' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not name a returned scope"
 grep -q 'asb_lsposed_lite.sh" status' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show it"
 echo "PASS lsposed lite: per-module reach and cost from usage history, start ledger and hook crash stacks; unused or crashing scopes lightened by tap and by the opted-in daily pass (never framework, SystemUI, self, used or protected apps, never a whole module); journal, undo and uninstall restore LSPosed exactly; two-phase A/B over a reboot measures and gives the module back"
 )

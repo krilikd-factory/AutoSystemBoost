@@ -5151,5 +5151,6 @@
   "zy_hero_apps": "selected apps",
   "zy_hero_feats": "features on",
   "zy_controls_title": "Switches",
-  "zy_controls_on": "%1 of %2 on"
+  "zy_controls_on": "%1 of %2 on",
+  "lsp_c_back": "%a came back after change #%j removed it: put back by the module or by you, so ASB does not remove it automatically again"
 }

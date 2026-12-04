@@ -17641,6 +17641,10 @@ printf '%s\n' "$out" | grep '^status-bar settings read on this phone at the star
 printf '%s\n' "$out" | grep -x '  system: show_network_speed=1' >/dev/null || f "network speed not listed: $out"
 printf '%s\n' "$out" | grep -x '  secure: clock_seconds=1' >/dev/null || f "clock seconds not listed: $out"
 printf '%s\n' "$out" | grep '^  wallpaper: ComponentInfo{com.example.live' >/dev/null || f "wallpaper not listed: $out"
+# OP15 04.12: the advice names the LSPosed modules loaded into SystemUI (the capture had them,
+# the eight-line settings cut dropped them).
+printf '%s\n' "$out" | grep -x 'LSPosed modules loaded into SystemUI on this phone: com.mod.alpha - turn one off in LSPosed (or take' >/dev/null || f "SystemUI modules not named: $out"
+printf '%s\n' "$out" | grep '^  sysui_hook' >/dev/null && f "a module line was listed as a status-bar setting: $out"
 cp "$J" "$T/b/jank_trace.tsv"
 out2="$(sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_jank_summary' "$C" "$T/b" 2>&1)"
 printf '%s\n' "$out2" | grep 'missed deadlines in 10 of 10' >/dev/null || f "steady redraw line missing without a config file"
@@ -17669,6 +17673,7 @@ sed 's/com.twitter.android:60:4000/com.android.systemui:48:200,com.twitter.andro
 out4="$(sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_jank_summary' "$C" "$T/c" 2>&1)"
 printf '%s\n' "$out4" | grep '^The usual per-second sources are already off on this phone' >/dev/null || f "all-off case not recognised: $out4"
 printf '%s\n' "$out4" | grep '^Turn off one thing at a time that it updates every second' >/dev/null && f "advised switching off what is already off: $out4"
+printf '%s\n' "$out4" | grep 'LSPosed modules loaded into SystemUI' >/dev/null && f "SystemUI modules named with none recorded: $out4"
 printf '%s\n' "$out" | grep '^Turn off one thing at a time that it updates every second' >/dev/null || f "the advice is gone where it applies: $out"
 [ "$fail" = 0 ] && echo "PASS sysui redraw: the status-bar settings that redraw every second are recorded and named under a steady SystemUI redraw"
 exit "$fail"

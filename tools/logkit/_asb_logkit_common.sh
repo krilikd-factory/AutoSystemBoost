@@ -1601,8 +1601,9 @@ lk_emit_jank_summary() {
   _jkt="$(sed -n 's/^little=//p' "$_jkl" 2>/dev/null | head -1)"
   _jka="$(sed -n 's/^policies=//p' "$_jkl" 2>/dev/null | head -1)"
   _jkr="$(sed -n '/^## status bar redraw settings$/,/^## dumpsys/p' "$LK_OUT_DIR/display_config.txt" 2>/dev/null \
-          | grep -v '^## ' | tr -d '|' | head -8 | tr '\n' '|')"
-  awk -F'|' -v LM="$_jkm" -v LP="$_jkp" -v LT="$_jkt" -v LA="$_jka" -v RD="$_jkr" '
+          | grep -v '^## \|^sysui_hook: ' | tr -d '|' | head -8 | tr '\n' '|')"
+  _jkh="$(sed -n 's/^sysui_hook: \([A-Za-z0-9_.]*\)$/\1/p' "$LK_OUT_DIR/display_config.txt" 2>/dev/null | head -8 | tr '\n' ' ')"
+  awk -F'|' -v LM="$_jkm" -v LP="$_jkp" -v LT="$_jkt" -v LA="$_jka" -v RD="$_jkr" -v SH="$_jkh" '
     /^#/ { next }
     NF < 13 { next }
     # fix150: a row across a screen-off stretch is the wake itself - kept apart, its seconds
@@ -1763,6 +1764,14 @@ lk_emit_jank_summary() {
           } else {
             print "Turn off one thing at a time that it updates every second (in SystemUI: a network-speed meter or"
             print "seconds on the status-bar clock; a live wallpaper) and compare janky/s in the next capture."
+          }
+          # OP15 04.12: the capture named the LSPosed modules scoped to SystemUI, but the advice
+          # above stayed generic. Name them: they are the first thing to switch off one by one.
+          if (top1 == "com.android.systemui" && SH ~ /[A-Za-z]/) {
+            nsh = split(SH, shv, " "); shl = ""
+            for (i = 1; i <= nsh; i++) if (shv[i] != "") shl = shl (shl == "" ? "" : ", ") shv[i]
+            printf "LSPosed modules loaded into SystemUI on this phone: %s - turn one off in LSPosed (or take\n", shl
+            print "SystemUI out of its scope), reboot, and compare janky/s in the next capture; then the next one."
           }
           if (top1 == "com.android.systemui" && RD != "") {
             nrd = split(RD, rdv, "|")
