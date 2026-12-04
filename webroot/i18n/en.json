@@ -5027,5 +5027,11 @@
   "lvh_long_drain": "Average drain %1 %/h",
   "lvh_long_scr": "screen on %1 · off %2 %/h",
   "lvh_long_jank": "Late frames %1% of %2",
-  "lvh_long_t": "For comparison - the forever log"
+  "lvh_long_t": "For comparison - the forever log",
+  "dev_zygisk_metric_policy_ok": "applied",
+  "dev_zygisk_metric_policy_wait": "not applied yet",
+  "dev_zygisk_fresh_current": "events current",
+  "dev_zygisk_fresh_stale_over_5_minutes": "events older than 5 min",
+  "dev_zygisk_fresh_no_event_state": "no event state yet",
+  "dev_zygisk_value_none": "none"
 }
