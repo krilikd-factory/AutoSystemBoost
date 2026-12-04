@@ -5118,5 +5118,21 @@
   "lr_kd_rej": "未计入",
   "lr_kd_last": "最近窗口",
   "lr_kd_nights": "夜数",
-  "hdr_vitals_aria": "CPU %1 - 打开监控"
+  "hdr_vitals_aria": "CPU %1 - 打开监控",
+  "lvh_cov": "最近 %2 内已测量 %1：监控打开时累积历史，保存一天。",
+  "lvh_min": "最低",
+  "lvh_avg": "平均",
+  "lvh_max": "最高",
+  "lvh_delta": "变化",
+  "lvh_delta_sub": "%1 内",
+  "lvh_zones": "各区间时长",
+  "lvh_over": "高于约 %1（系统会限制性能）：本时段 %2。",
+  "lvh_room": "峰值时距离上限（约 %2）还有 %1。",
+  "lvh_drain": "平均约 %1 %/小时：按此负载，剩余 %2% 约可用 %3。",
+  "lvh_long_heat": "CPU 峰值 %1 °C · 高于 45 °C：%2",
+  "lvh_long_skin": "机身高于 40 °C：%1",
+  "lvh_long_drain": "平均耗电 %1 %/小时",
+  "lvh_long_scr": "亮屏 %1 · 息屏 %2 %/小时",
+  "lvh_long_jank": "迟到帧 %1%，共 %2",
+  "lvh_long_t": "对比参考 - 持续日志"
 }

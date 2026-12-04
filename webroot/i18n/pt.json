@@ -5118,5 +5118,21 @@
   "lr_kd_rej": "Não contadas",
   "lr_kd_last": "Última janela",
   "lr_kd_nights": "Noites",
-  "hdr_vitals_aria": "CPU %1 – abrir Monitor"
+  "hdr_vitals_aria": "CPU %1 – abrir Monitor",
+  "lvh_cov": "Medido %1 das últimas %2: o histórico cresce enquanto o Monitor está aberto e fica guardado um dia.",
+  "lvh_min": "Mín",
+  "lvh_avg": "Média",
+  "lvh_max": "Máx",
+  "lvh_delta": "Variação",
+  "lvh_delta_sub": "em %1",
+  "lvh_zones": "Tempo em cada zona",
+  "lvh_over": "Acima de ~%1, onde o sistema segura o desempenho: %2 neste período.",
+  "lvh_room": "No pico faltavam %1 para o limite (~%2).",
+  "lvh_drain": "Em média ~%1 %/h: com esta carga os %2% restantes duram cerca de %3.",
+  "lvh_long_heat": "Pico da CPU %1 °C · acima de 45 °C: %2",
+  "lvh_long_skin": "Carcaça acima de 40 °C: %1",
+  "lvh_long_drain": "Consumo médio %1 %/h",
+  "lvh_long_scr": "tela ligada %1 · desligada %2 %/h",
+  "lvh_long_jank": "Quadros atrasados %1% de %2",
+  "lvh_long_t": "Para comparar – o registro contínuo"
 }
