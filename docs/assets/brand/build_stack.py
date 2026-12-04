@@ -15,9 +15,9 @@ import os
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-W, H = 900, 614
-X0, X1 = 124, 872          # layer column
-RAIL = 98                  # x of the vertical stack rail
+W, H = 960, 614
+X0, X1 = 106, 854          # layer column, centred on the canvas (W / 2)
+RAIL = 80                  # x of the vertical stack rail
 
 
 def icon(name, px=96):
@@ -123,7 +123,6 @@ def build():
       .l {{ font-size: 11.5px; font-weight: 700; }}
       .rl {{ font-size: 10px; font-weight: 700; letter-spacing: 1.4px; }}
       .dash {{ stroke-dasharray: 5 7; animation: run 1.4s linear infinite; }}
-      .dashr {{ stroke-dasharray: 5 7; animation: run 1.4s linear infinite reverse; }}
       @keyframes run {{ to {{ stroke-dashoffset: -24; }} }}
       .lit {{ animation: lit 3.6s ease-in-out infinite; }}
       @keyframes lit {{ 0%, 100% {{ stroke-opacity: .35; }} 18% {{ stroke-opacity: .95; }} 40% {{ stroke-opacity: .35; }} }}
@@ -181,7 +180,7 @@ def build():
   <path class="dash" d="M{X0 + 48} 294 V266" stroke="{K["tone"]}" stroke-width="2.4" fill="none"/>
   <path d="M{X0 + 42} 272 L{X0 + 48} 264 L{X0 + 54} 272" fill="none" stroke="{K["tone"]}" stroke-width="2.4" stroke-linecap="round"/>
   <text class="t l" x="{X0 + 64}" y="284" style="fill:{K["label"]}">Zygisk API carries ASB's in-app features</text>
-  <path class="dashr" d="M{X1} 195 H{X1 + 12} Q{X1 + 18} 195 {X1 + 18} 201 V478 Q{X1 + 18} 484 {X1 + 12} 484 H{X1 + 2}" stroke="url(#loop)" stroke-width="2" fill="none" stroke-opacity=".9"/>
+  <path class="dash" d="M{X1} 195 H{X1 + 12} Q{X1 + 18} 195 {X1 + 18} 201 V478 Q{X1 + 18} 484 {X1 + 12} 484 H{X1 + 2}" stroke="url(#loop)" stroke-width="2" fill="none" stroke-opacity=".9"/>
   <path d="M{X1 + 9} 478 L{X1 + 1} 484 L{X1 + 9} 490" fill="none" stroke="{R["tone"]}" stroke-width="2" stroke-linecap="round"/>
   <rect x="{X1 - 330}" y="406" width="318" height="22" rx="11" fill="#0b1210" stroke="{A["tone"]}" stroke-opacity=".55"/>
   <text class="t l" x="{X1 - 171}" y="421" text-anchor="middle" style="fill:{A["label"]}">ASB steers the kernel: wakeup blocker · Re-Kernel</text>''')
