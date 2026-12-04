@@ -89,14 +89,15 @@ asb_detail() {
   echo "$*" >> "$ASB_INSTALL_DETAILS" 2>/dev/null || true
 }
 rm -f "$ASB_INSTALL_DETAILS" 2>/dev/null
-# test53 (owner): the install log follows the WebUI category order. The work itself runs in
-# the order its dependencies need (audio first, camera after the clone, system last), so the
-# detail lines are collected per category while it runs and printed in WebUI order at the
-# end. Only indented detail lines are held back: anything at the margin (an abort, a
+# test54 (owner): the install log reads from the foundation up - system, kernel and
+# performance, Zygisk, battery, network, audio, camera, display and haptics, interface. The
+# work itself runs in the order its dependencies need (audio first, camera after the clone,
+# system last), so the detail lines are collected per category while it runs and printed in
+# that order at the end. Only indented detail lines are held back: anything at the margin (an abort, a
 # separator, a manager message) still prints the moment it happens.
 ASB_SEC_BUF="${TMPDIR:-/dev/tmp}/asb_secbuf"
 ASB_SEC_ROUTE=""
-ASB_SEC_ORDER="iface feel net camera audio battery kernel zygisk system"
+ASB_SEC_ORDER="system kernel zygisk battery net audio camera feel iface"
 rm -f "$ASB_SEC_BUF".* 2>/dev/null
 asb_sec_title() {
   case "$1" in
@@ -136,7 +137,7 @@ asb_sec_line() {
   ui_print "$2"
   ASB_SEC_ROUTE="$_asb_sr"
 }
-# Every category that has something to say, in WebUI order, each under one heading.
+# Every category that has something to say, in ASB_SEC_ORDER, each under one heading.
 asb_sec_flush() {
   ASB_SEC_ROUTE=""
   for _asb_sk in $ASB_SEC_ORDER; do
