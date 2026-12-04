@@ -5134,5 +5134,11 @@
   "lvh_long_drain": "平均耗电 %1 %/小时",
   "lvh_long_scr": "亮屏 %1 · 息屏 %2 %/小时",
   "lvh_long_jank": "迟到帧 %1%，共 %2",
-  "lvh_long_t": "对比参考 - 持续日志"
+  "lvh_long_t": "对比参考 - 持续日志",
+  "dev_zygisk_metric_policy_ok": "已生效",
+  "dev_zygisk_metric_policy_wait": "尚未生效",
+  "dev_zygisk_fresh_current": "事件为最新",
+  "dev_zygisk_fresh_stale_over_5_minutes": "事件已超过 5 分钟",
+  "dev_zygisk_fresh_no_event_state": "尚无事件",
+  "dev_zygisk_value_none": "无"
 }

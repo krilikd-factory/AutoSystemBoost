@@ -5134,5 +5134,11 @@
   "lvh_long_drain": "Consumo medio %1 %/h",
   "lvh_long_scr": "pantalla encendida %1 · apagada %2 %/h",
   "lvh_long_jank": "Fotogramas tardíos %1% de %2",
-  "lvh_long_t": "Para comparar: el registro continuo"
+  "lvh_long_t": "Para comparar: el registro continuo",
+  "dev_zygisk_metric_policy_ok": "aplicada",
+  "dev_zygisk_metric_policy_wait": "aún no aplicada",
+  "dev_zygisk_fresh_current": "eventos recientes",
+  "dev_zygisk_fresh_stale_over_5_minutes": "eventos de hace más de 5 min",
+  "dev_zygisk_fresh_no_event_state": "aún sin eventos",
+  "dev_zygisk_value_none": "ninguno"
 }

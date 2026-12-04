@@ -5134,5 +5134,11 @@
   "lvh_long_drain": "Միջին ծախս %1 %/ժ",
   "lvh_long_scr": "էկրանը միացված %1 · անջատված %2 %/ժ",
   "lvh_long_jank": "Ուշացած կադրեր %1% %2-ից",
-  "lvh_long_t": "Համեմատության համար՝ մշտական լոգը"
+  "lvh_long_t": "Համեմատության համար՝ մշտական լոգը",
+  "dev_zygisk_metric_policy_ok": "կիրառված է",
+  "dev_zygisk_metric_policy_wait": "դեռ կիրառված չէ",
+  "dev_zygisk_fresh_current": "իրադարձությունները թարմ են",
+  "dev_zygisk_fresh_stale_over_5_minutes": "իրադարձությունները 5 րոպեից հին են",
+  "dev_zygisk_fresh_no_event_state": "իրադարձություններ դեռ չկան",
+  "dev_zygisk_value_none": "չկա"
 }
