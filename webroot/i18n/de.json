@@ -4511,7 +4511,7 @@
   "console_grp_stock": "Standard",
   "console_sum_changed": "geändert · %n",
   "console_sum_stock": "Standard · %n",
-  "dbg_send_btn": "Logs an Bugs senden",
+  "dbg_send_btn": "Logs senden",
   "dbg_send_confirm": "Nochmals tippen: asbdiag und Endlos-Log packen, dann Bugs öffnen",
   "dbg_send_diag_first": "Erstelle zuerst ein frisches asbdiag · bitte warten",
   "dbg_send_none": "Kein asbdiag und kein Endlos-Log vorhanden",
@@ -5254,5 +5254,10 @@
   "inf_fix_state_data": "Hintergrunddaten für diese App gesperrt.",
   "inf_fix_bg_note": "Android lässt die App nicht im Hintergrund laufen, bis du es rückgängig machst; ihre Benachrichtigungen können später kommen.",
   "inf_fix_data_note": "Im Hintergrund bekommt die App keine Daten über Mobilfunk; WLAN und die App im Vordergrund sind nicht betroffen.",
-  "inf_fix_sysui_note": "Ändert eine Statusleisten-Einstellung; Rückgängig stellt sie wieder her."
+  "inf_fix_sysui_note": "Ändert eine Statusleisten-Einstellung; Rückgängig stellt sie wieder her.",
+  "zy_hero_procs": "aktive Prozesse",
+  "zy_hero_apps": "gewählte Apps",
+  "zy_hero_feats": "Funktionen an",
+  "zy_controls_title": "Schalter",
+  "zy_controls_on": "%1 von %2 an"
 }

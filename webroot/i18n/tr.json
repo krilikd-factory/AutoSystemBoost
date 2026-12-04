@@ -4511,7 +4511,7 @@
   "console_grp_stock": "varsayılan",
   "console_sum_changed": "değişti · %n",
   "console_sum_stock": "varsayılan · %n",
-  "dbg_send_btn": "Logları Bugs’a gönder",
+  "dbg_send_btn": "Logları gönder",
   "dbg_send_confirm": "Tekrar dokunun: asbdiag ve sonsuz log paketlenir, Bugs açılır",
   "dbg_send_diag_first": "Önce yeni bir asbdiag hazırlanıyor · bekleyin",
   "dbg_send_none": "Gönderilecek asbdiag veya sonsuz log yok",
@@ -5254,5 +5254,10 @@
   "inf_fix_state_data": "Bu uygulama için arka plan verisi engellendi.",
   "inf_fix_bg_note": "Siz geri alana kadar Android uygulamanın arka planda çalışmasına izin vermez; bildirimleri gecikebilir.",
   "inf_fix_data_note": "Arka planda uygulama mobil ağdan veri alamaz; Wi-Fi ve öndeki uygulama etkilenmez.",
-  "inf_fix_sysui_note": "Bir durum çubuğu ayarını değiştirir; Geri al eski haline getirir."
+  "inf_fix_sysui_note": "Bir durum çubuğu ayarını değiştirir; Geri al eski haline getirir.",
+  "zy_hero_procs": "canlı süreç",
+  "zy_hero_apps": "seçili uygulama",
+  "zy_hero_feats": "açık özellik",
+  "zy_controls_title": "Anahtarlar",
+  "zy_controls_on": "%2 içinden %1 açık"
 }
