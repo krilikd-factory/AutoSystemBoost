@@ -16,8 +16,8 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 900, 614
-X0, X1 = 150, 872          # layer column
-RAIL = 120                 # x of the vertical stack rail
+X0, X1 = 124, 872          # layer column
+RAIL = 98                  # x of the vertical stack rail
 
 
 def icon(name, px=96):
