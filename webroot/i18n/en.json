@@ -5010,5 +5010,6 @@
   "lr_kd_short": "Too short",
   "lr_kd_rej": "Not counted",
   "lr_kd_last": "Last window",
-  "lr_kd_nights": "Nights"
+  "lr_kd_nights": "Nights",
+  "hdr_vitals_aria": "CPU %1 - open Monitor"
 }

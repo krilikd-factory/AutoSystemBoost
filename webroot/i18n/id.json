@@ -5117,5 +5117,6 @@
   "lr_kd_short": "Terlalu pendek",
   "lr_kd_rej": "Tidak dihitung",
   "lr_kd_last": "Jendela terakhir",
-  "lr_kd_nights": "Malam"
+  "lr_kd_nights": "Malam",
+  "hdr_vitals_aria": "CPU %1 – buka Monitor"
 }
