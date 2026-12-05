@@ -81,6 +81,18 @@ jobs:
     # with an ASB_RUNNER_LABEL repo/org variable if your org uses a different label.
     runs-on: ${{ vars.ASB_RUNNER_LABEL || 'ubuntu-22.04-8core' }}
     timeout-minutes: 180
+    env:
+      # push and pull_request events carry NO workflow_dispatch inputs, so
+      # github.event.inputs.aosp_tag was empty on every automatic run and `repo init -b ""`
+      # fell through to the manifest's HEAD. On 2026-11-24 Google pointed HEAD
+      # (android-latest-release) at android17-qpr2-release, and every push run since then
+      # built against an Android 17 tree: trunk_staging without effectCommonFile (11-27),
+      # "Release config ap2a is disallowed" (12-05), and finally asb_dsp_attach reaching
+      # android.media.audio.common.types V5 and V6 at once (12-05). That tree also freezes
+      # the effect HAL at V4, which the OnePlus 15 (vendor effect V3) cannot load. Every
+      # green run of this workflow was a dispatch with android16-release, so automatic runs
+      # use exactly that branch too.
+      ASB_AOSP_TAG: ${{ github.event.inputs.aosp_tag || 'android16-release' }}
 
     steps:
       - name: Runner check (cores / RAM / label)
@@ -172,8 +184,12 @@ jobs:
           # exclude the big unrelated subtrees at the source. Keep kernel (for
           # kernel-config-soong-rules) and device (cuttlefish product). If a later "missing
           # dependency" still names a subtree, add -<group> here or rm -rf it in prune.
+          # Never let an empty branch reach repo init: it silently means "manifest HEAD",
+          # which is whatever Android release Google promoted last.
+          [ -n "$ASB_AOSP_TAG" ] || { echo "::error::no AOSP branch to sync"; exit 1; }
+          echo "AOSP branch: $ASB_AOSP_TAG"
           repo init -u https://android.googlesource.com/platform/manifest \
-                    -b "${{ github.event.inputs.aosp_tag }}" \
+                    -b "$ASB_AOSP_TAG" \
                     --depth=1 \
                     --groups=default,kernel,device,-cts,-vts,-vts10,-darwin,-apps,-trusty
           echo "=== manifest ready ==="
@@ -206,6 +222,7 @@ jobs:
           df -h /
           test -f build/make/envsetup.sh \
             || { echo "::error::build/make missing after sync"; exit 1; }
+          echo "manifest ($ASB_AOSP_TAG): $(git -C .repo/manifests log -1 --format='%h %cs %s' 2>/dev/null || echo '?')"
           # Immutable pre-mutation reference for the audit artifact. Hash every build file
           # that auto-heal may neutralize plus the AOSP effect sources patched for V2.
           find . -path './out' -prune -o -type f \
@@ -485,6 +502,14 @@ jobs:
             hardware/interfaces/audio/aidl 2>/dev/null | sort -u | tr '\n' ' '; echo
           echo "ASB_EFFECT_V=$V" >> "$GITHUB_ENV"
           echo "android.hardware.audio.effect frozen version on this tree: $V"
+          # The default branch is the OnePlus 15 build: its vendor declares effect V3, and
+          # the module ships libasbdsp_v3.so. A default run that froze anything else synced
+          # the wrong tree (an Android 17 one freezes V4) - stop before an hour of building
+          # a library the device cannot load. A dispatch with another branch is deliberate.
+          if [ "$ASB_AOSP_TAG" = "android16-release" ] && [ "$V" != "3" ]; then
+            echo "::error::android16-release should freeze effect V3, this tree froze V$V - wrong tree"
+            exit 1
+          fi
 
       - name: Build libasbdsp_aidl (arm64 + arm)
         working-directory: aosp
@@ -535,6 +560,9 @@ jobs:
           # TARGET_RELEASE unset. So each candidate is tried in turn and only counts when
           # lunch exports it back (get_build_var printed nothing on the 2026-12-05 run even
           # after a good bp4a lunch, so the exported variable is read first). bp4a is the Android 16 line the OP15 runs.
+          # That refusal came from the Android 17 tree an empty branch input synced (see
+          # ASB_AOSP_TAG at the top of the job); on android16-release ap2a lunches as before,
+          # and the probe loop stays as protection for a deliberately dispatched branch.
           RELS="ap2a bp4a aosp_current trunk_staging trunk_stable $(echo "$RELEASES" | tr '\n' ' ')"
           echo "release candidates: $RELS"
           _lunched=0
