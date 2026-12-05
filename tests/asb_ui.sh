@@ -20084,6 +20084,7 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
     chk(r.d.ok && r.saved.length > 5000, n + ' renders and saves');
     chk(!r.d._watch.length, n + ': the watchdog found ' + JSON.stringify(r.d._watch));
     chk(/\nrwatch\tschema=1\trules=5\tviolations=0\n/.test(r.saved), n + ': the watchdog line is appended to the raw data');
+    chk(/\nrfired\treport_schema=1\tverdicts=([a-z_]+:[a-z]+,?)+\tactions=[a-z0-9_,]*\n/.test(r.saved), n + ': the fired verdicts and actions are appended (I13)');
     if (MODE === 'update') fs.writeFileSync(ref, r.saved);
     else if (!fs.existsSync(ref)) chk(false, 'no reference file for ' + n);
     else {
