@@ -100,12 +100,29 @@ asb_dsp_live_explain() {
 #   where=idle      nothing plays on this route
 #   where=none      the effect is not in the dump
 # Then eff=<thread> eff_type=<type> play=<thread> play_type=<type> play_rate=<Hz>.
+#
+# V66 test36: with the ringtone option on, the attacher holds a second instance on the primary
+# output (/dev/.asb/dsp_ring: state=on io=<handle>; AudioFlinger names that thread AudioOut_<hex
+# handle>). That instance is not the music's: it is left out of eff=, and the line ends with
+#   ring=ok      one ASB instance on the primary output, as intended
+#   ring=moved   none there: the policy carried it to the music output along with the music
+#                instance (moveEffects), so the music gets both gains and ringtones get none
+#   ring=shared  two on the primary output: the music moved there and brought its instance
+# asb_dsp_follow.sh restarts the attacher for moved and shared. Without the option the line is
+# unchanged.
+asb_dsp_live_ring_thread() {
+  _rs="${ASB_DSP_RING_STATE:-/dev/.asb/dsp_ring}"
+  case "$(sed -n 's/^state=\([a-z_]*\).*/\1/p' "$_rs" 2>/dev/null)" in on) ;; *) return 0 ;; esac
+  _ri="$(sed -n 's/.* io=\([0-9][0-9]*\).*/\1/p' "$_rs" 2>/dev/null)"
+  [ -n "$_ri" ] && printf 'AudioOut_%X' "$_ri"
+}
 asb_dsp_live_where() {
+  _ring_th="$(asb_dsp_live_ring_thread)"
   if [ -n "${1:-}" ]; then
     cat "$1" 2>/dev/null
   else
     dumpsys media.audio_flinger 2>/dev/null
-  fi | awk -v route="${2:-}" '
+  fi | awk -v route="${2:-}" -v ringth="$_ring_th" '
     function tyname(s,   n) {
       if (s ~ /^[A-Z_]+$/) return s
       n = s + 0
@@ -124,13 +141,21 @@ asb_dsp_live_where() {
     /^[ \t]*Standby: / { v = $0; sub(/.*Standby: */, "", v); sub(/[^a-z].*/, "", v); sb[cur] = v; next }
     /^[ \t]*Sample rate: [0-9]+/ { if (!(cur in rt)) { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); rt[cur] = v }; next }
     /Output devices?:/ { dev[cur] = dev[cur] " " $0; next }
-    /- UUID: a5b10001-7e55-4c60-9f21-/ { eff = cur; next }
+    /- UUID: a5b10001-7e55-4c60-9f21-/ { effc[cur]++; next }
     END {
+      eff = ""
+      for (i = 1; i <= n; i++) {
+        x = ord[i]; m = effc[x] + 0
+        if (ringth != "" && x == ringth) m--
+        if (m > 0 && eff == "") eff = x
+      }
+      rs = ""
+      if (ringth != "") rs = (effc[ringth] + 0 == 0) ? "moved" : (effc[ringth] + 0 >= 2) ? "shared" : "ok"
       re = ""
       if (route == "bt") re = "BLUETOOTH_A2DP|BLUETOOTH_BLE|BLE_HEADSET|BLE_SPEAKER|BLE_BROADCAST|bt_a2dp|ble_"
       else if (route == "speaker") re = "SPEAKER"
       else if (route == "wired") re = "WIRED|USB|HEADSET|HEADPHONE|LINE"
-      if (eff == "") { print "where=none"; exit }
+      if (eff == "") { print "where=none" (rs == "" ? "" : " ring=" rs " ring_th=" ringth); exit }
       play = ""
       for (i = 1; i <= n; i++) {
         x = ord[i]
@@ -143,7 +168,8 @@ asb_dsp_live_where() {
       else if (play == eff) w = "on_music"
       else if (typ[play] ~ /^(DIRECT|BIT_PERFECT|MMAP_PLAYBACK)$/) w = "direct"
       else w = "stranded"
-      printf "where=%s eff=%s eff_type=%s play=%s play_type=%s play_rate=%s\n", w, eff, typ[eff], \
-             (play == "" ? "-" : play), (play == "" ? "-" : typ[play]), ((play in rt) ? rt[play] : "?")
+      printf "where=%s eff=%s eff_type=%s play=%s play_type=%s play_rate=%s%s\n", w, eff, typ[eff], \
+             (play == "" ? "-" : play), (play == "" ? "-" : typ[play]), ((play in rt) ? rt[play] : "?"), \
+             (rs == "" ? "" : " ring=" rs " ring_th=" ringth)
     }'
 }

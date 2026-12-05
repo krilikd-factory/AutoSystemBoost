@@ -979,6 +979,10 @@
         "stock": "ROM ayarını koru; ASB daha önce değiştirdiyse eski değeri geri yükle."
       },
       "name": "Önbellekteki uygulamaları dondur"
+    },
+    "dsp_ring": {
+      "desc": "Yukarıdaki DSP Ses yüksekliği gerekir. Zil sesini yükseltir: +3 veya +6 dB. Bildirimler ve sistem sesleri aynı çıkıştan çalar, bu yüzden onlar da yükselir; müzik ve aramalar değişmez. DSP ton ayarlarını ve yukarıda seçilen çıkışları kullanır; sınırlayıcı bozulmayı önler.",
+      "name": "DSP Zil sesi ve bildirimler"
     }
   },
   "cfg_after_reboot": "yeniden başlatmadan sonra uygulanır",

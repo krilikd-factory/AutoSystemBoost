@@ -979,6 +979,10 @@
         "stock": "Manter a configuração da ROM; se o ASB a mudou antes, restaurar o valor anterior."
       },
       "name": "Congelar apps em cache"
+    },
+    "dsp_ring": {
+      "desc": "Requer DSP Volume acima. Deixa o toque mais alto: +3 ou +6 dB. Notificações e sons do sistema usam a mesma saída, então também ficam mais altos; música e chamadas não mudam. Usa os ajustes de tom do DSP e as saídas escolhidas acima; o limitador evita distorção.",
+      "name": "DSP Toque e notificações"
     }
   },
   "cfg_after_reboot": "aplica-se após reiniciar",
