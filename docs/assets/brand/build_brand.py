@@ -334,7 +334,7 @@ def profile_hero():
     <rect y="{H - 40}" width="{W}" height="40" fill="#03100c" fill-opacity=".85"/>
     <path d="M0 {H - 40} H{W}" stroke="#34d399" stroke-opacity=".2"/>
     <circle cx="30" cy="{H - 20}" r="4.5" fill="#34d399" class="breathe"/>
-    <text class="m" x="44" y="{H - 15}" font-size="13" fill="#7fb5a3">github.com/krilikd-factory   ·   t.me/AutoSystemBoost   ·   3 projects, one system</text>
+    <text class="m" x="44" y="{H - 15}" font-size="13" fill="#7fb5a3">github.com/krilikd-factory   ·   t.me/KRILIKD   ·   3 projects, one system</text>
     <text class="m" x="{W - 26}" y="{H - 15}" text-anchor="end" font-size="13" fill="#4f8a76">UTF-8 · main</text>
   </g>
   <rect x="1" y="1" width="{W - 2}" height="{H - 2}" rx="25" fill="none" stroke="#34d399" stroke-opacity=".25"/>

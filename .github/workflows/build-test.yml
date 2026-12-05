@@ -39,7 +39,7 @@ on:
         default: ''
         type: string
       krizygisk_group:
-        description: 'KriZygisk only: post the release to the Zygisk topic of the group (t.me/AutoSystemBoost/3425) instead of the private chat. Only on the owner''s command.'
+        description: 'KriZygisk only: post the release to the Zygisk topic of the group (t.me/KRILIKD/3425) instead of the private chat. Only on the owner''s command.'
         required: false
         default: false
         type: boolean
@@ -958,7 +958,7 @@ jobs:
         if: ${{ inputs.telegram }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT: '@AutoSystemBoost'
+          TG_CHAT: '@KRILIKD'
           TG_TOPIC: ${{ secrets.TELEGRAM_TOPIC_TEST || '4' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TG_PIN: ${{ inputs.telegram_pin }}
@@ -1005,7 +1005,7 @@ jobs:
         if: ${{ inputs.tg_probe_release }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT: '@AutoSystemBoost'
+          TG_CHAT: '@KRILIKD'
         run: python3 .github/scripts/telegram_post.py probe 2472
 
       - name: Build summary
@@ -1161,7 +1161,7 @@ jobs:
           PYBTI
 
       # Owner's command only (krizygisk_group): a release-style post with the ZIP in the Zygisk
-      # topic of @AutoSystemBoost. The topic id is the TELEGRAM_TOPIC_ZYGISK setting when it holds
+      # topic of @KRILIKD. The topic id is the TELEGRAM_TOPIC_ZYGISK setting when it holds
       # a number; otherwise it is found from message 3425 inside the topic (a silent reply that is
       # deleted at once, as for the ASB topics); if both fail nothing is posted. The caption comes
       # from docs/TELEGRAM_RELEASE.txt in KriZygisk and stays within 1024 characters.
@@ -1179,7 +1179,7 @@ jobs:
         if: ${{ inputs.krizygisk_group || inputs.krizygisk_preview }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT: '@AutoSystemBoost'
+          TG_CHAT: '@KRILIKD'
           TG_ANCHOR: '3425'
           TG_TOPIC_SET: ${{ secrets.TELEGRAM_TOPIC_ZYGISK || vars.TELEGRAM_TOPIC_ZYGISK }}
           TG_PIN: ${{ inputs.telegram_pin }}
