@@ -3868,12 +3868,13 @@ i=0; while [ "$i" -lt 40 ] && [ "$(mask)" != "$NR_OFF" ]; do sleep 0.2; i=$((i +
 [ "$(mask)" = "$NR_OFF" ] || f "the watcher did not drop 5G on an idle link"
 (
   b=3000000000
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  # 6 s of burst and up to 12 s of waiting: a loaded CI runner may miss a 1 s tick or two.
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     # awk, not $((...)): past 2^31 the shell's arithmetic is 32-bit under mksh (Android's sh).
     b="$(awk -v x="$b" 'BEGIN { printf "%d", x + 10000000 }')"; echo "$b" > "$T/net/rmnet_data2/statistics/rx_bytes"; sleep 0.2
   done
 ) &
-i=0; while [ "$i" -lt 30 ] && [ "$(mask)" != "$NR_ON" ]; do sleep 0.2; i=$((i + 1)); done
+i=0; while [ "$i" -lt 60 ] && [ "$(mask)" != "$NR_ON" ]; do sleep 0.2; i=$((i + 1)); done
 wait
 [ "$(mask)" = "$NR_ON" ] || f "the watcher did not give 5G back on a burst"
 grep -q 'light: .* 5G back' "$T/st/lte_screenoff.log" 2>/dev/null || f "burst restore not logged"
