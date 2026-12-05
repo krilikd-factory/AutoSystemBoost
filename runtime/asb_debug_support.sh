@@ -79,6 +79,15 @@ DIAG_BOOTIDFILE="$DIAG_LOCKDIR/boot_id"
 DIAG_PIDFILE="$DIAG_LOCKDIR/pid"
 DIAG_TOKENFILE="$DIAG_LOCKDIR/token"
 DIAG_STATUSFILE="$STATE_DIR/asbdiag_webui.status"
+# asbsplash1: the WebUI counts down to the end of an asbdiag run from this phone's own past
+# runs. Each finished run leaves one line "seconds sections" here, newest last, at most five.
+DIAG_HISTFILE="$STATE_DIR/asbdiag_webui.durations"
+DIAG_STARTEDFILE="$DIAG_LOCKDIR/started"
+DIAG_REPORTTMPFILE="$DIAG_LOCKDIR/report_tmp"
+# Before the first run on a phone. The owner's OnePlus 15 report took 39 s.
+DIAG_EST_DEFAULT=40
+# asbdiag's SEC() prints this rule above and below every section title.
+DIAG_SEC_RULE='================================================================'
 
 pid_from_file() {
   _pf="${1:-}"
@@ -507,17 +516,66 @@ diag_status_write() {
   printf '%s\n' "$@" > "$_ds_tmp" 2>/dev/null && mv -f "$_ds_tmp" "$DIAG_STATUSFILE" 2>/dev/null || rm -f "$_ds_tmp" 2>/dev/null || true
 }
 
+# Median of the recorded run lengths, how many runs it rests on, and the section count of the
+# newest full report (the static count of asbdiag's sections before any run is recorded).
+diag_estimate() {
+  _de_n=0; _de_s=''; _de_sec=''
+  if [ -r "$DIAG_HISTFILE" ]; then
+    _de_v="$(awk '$1 ~ /^[0-9]+$/ && $1 > 0 && $1 < 3600 { print $1 }' "$DIAG_HISTFILE" 2>/dev/null | sort -n)"
+    _de_n="$(printf '%s\n' "$_de_v" | grep -c '^[0-9]' 2>/dev/null)"
+    _de_s="$(printf '%s\n' "$_de_v" | awk 'NF { v[++n] = $1 } END { if (n) print (n % 2) ? v[(n + 1) / 2] : int((v[n / 2] + v[n / 2 + 1] + 1) / 2) }')"
+    _de_sec="$(awk '$1 ~ /^[0-9]+$/ && $1 > 0 && $2 ~ /^[0-9]+$/ && $2 > 0 { s = $2 } END { if (s) print s }' "$DIAG_HISTFILE" 2>/dev/null)"
+  fi
+  case "$_de_n" in ''|*[!0-9]*) _de_n=0 ;; esac
+  [ "$_de_n" -gt 0 ] && [ -n "$_de_s" ] || { _de_s="$DIAG_EST_DEFAULT"; _de_n=0; }
+  [ -n "$_de_sec" ] || _de_sec="$(grep -c '^[[:space:]]*SEC "' "$MODDIR/system/bin/asbdiag" 2>/dev/null)"
+  echo "est=$_de_s"
+  echo "est_runs=$_de_n"
+  case "$_de_sec" in ''|0|*[!0-9]*) ;; *) echo "est_sections=$_de_sec" ;; esac
+}
+
+# Keep the newest five run lengths. Written through a temporary file and renamed, so a reader
+# never sees half a list.
+diag_history_add() {
+  case "${1:-}" in ''|0|*[!0-9]*) return 0 ;; esac
+  _dh_tmp="${DIAG_HISTFILE}.tmp.$$"
+  if { { tail -n 4 "$DIAG_HISTFILE" 2>/dev/null; printf '%s %s\n' "$1" "${2:-0}"; } > "$_dh_tmp"; } 2>/dev/null; then
+    mv -f "$_dh_tmp" "$DIAG_HISTFILE" 2>/dev/null || rm -f "$_dh_tmp" 2>/dev/null || true
+  else
+    rm -f "$_dh_tmp" 2>/dev/null || true
+  fi
+  return 0
+}
+
+# Seconds since this run started and the sections its report already holds. One date, one
+# cat and one grep over the growing report: cheap enough for every status read.
+diag_progress() {
+  _dp_t0="$(cat "$DIAG_STARTEDFILE" 2>/dev/null | tr -dc '0-9')"
+  _dp_now="$(date +%s 2>/dev/null | tr -dc '0-9')"
+  if [ -n "$_dp_t0" ] && [ -n "$_dp_now" ] && [ "$_dp_now" -ge "$_dp_t0" ]; then
+    echo "elapsed=$(( _dp_now - _dp_t0 ))"
+  fi
+  _dp_tmp="$(cat "$DIAG_REPORTTMPFILE" 2>/dev/null)"
+  if [ -n "$_dp_tmp" ] && [ -r "$_dp_tmp" ]; then
+    _dp_rules="$(grep -cxF "$DIAG_SEC_RULE" "$_dp_tmp" 2>/dev/null)"
+    case "$_dp_rules" in ''|*[!0-9]*) ;; *) echo "sections=$(( _dp_rules / 2 ))" ;; esac
+  fi
+  return 0
+}
+
 diag_status() {
   _dspid="$(diag_lock_live_pid 2>/dev/null || true)"
   if [ -n "$_dspid" ]; then
     echo 'status=running'
     echo "pid=$_dspid"
+    diag_progress
     return 0
   fi
   if [ -d "$DIAG_LOCKDIR" ]; then
     # A child owns the token but has not published a PID yet. It is intentionally
     # fail-closed: no second export may start while this small handoff exists.
     echo 'status=starting'
+    diag_progress
     return 0
   fi
   [ -r "$DIAG_STATUSFILE" ] && { cat "$DIAG_STATUSFILE"; return 0; }
@@ -540,6 +598,8 @@ write_diag() {
   _stamp="$(date '+%Y%m%d_%H%M%S' 2>/dev/null || echo now)"
   _out="$_outdir/asbdiag_${_stamp}.txt"
   _tmp="${_out}.tmp.$$"
+  # The WebUI worker names a file here so a status read can count the sections written so far.
+  if [ -n "${1:-}" ]; then { printf '%s\n' "$_tmp" > "$1"; } 2>/dev/null || true; fi
   if [ ! -x "$MODDIR/system/bin/asbdiag" ]; then
     echo 'error=asbdiag_missing'
     return 4
@@ -566,7 +626,7 @@ diag_start() {
   mkdir -p "$STATE_DIR" 2>/dev/null || { echo 'error=state_dir_failed'; return 7; }
   _pid="$(diag_lock_live_pid 2>/dev/null || true)"
   if [ -n "$_pid" ]; then
-    echo 'status=already_running'; echo "pid=$_pid"; return 0
+    echo 'status=already_running'; echo "pid=$_pid"; diag_estimate; diag_progress; return 0
   fi
   if [ -d "$DIAG_LOCKDIR" ]; then
     # A recorded dead worker cannot become live again. Reclaim exactly that stale lock;
@@ -606,6 +666,7 @@ diag_start() {
     rmdir "$DIAG_LOCKDIR" 2>/dev/null || true
     echo 'error=diag_guard_failed'; return 8
   fi
+  { date +%s > "$DIAG_STARTEDFILE"; } 2>/dev/null || true
   diag_status_write 'status=starting'
   # stdout/stderr/stdin are detached BEFORE backgrounding. KSU can therefore return to
   # WebView immediately; the caller gets a real PID and paints its modal on the next frame.
@@ -623,8 +684,15 @@ diag_start() {
       _ready=$(( _ready + 1 ))
     done
     diag_status_write 'status=running' "pid=${_self:-starting}"
-    _result="$(write_diag)"; _rc=$?
+    _t0="$(date +%s 2>/dev/null | tr -dc '0-9')"
+    _result="$(write_diag "$DIAG_REPORTTMPFILE")"; _rc=$?
     if [ "$_rc" -eq 0 ]; then
+      # A finished run teaches the next countdown how long this phone takes.
+      _t1="$(date +%s 2>/dev/null | tr -dc '0-9')"
+      _rpath="$(printf '%s\n' "$_result" | sed -n 's/^path=//p' | head -n 1)"
+      _rsec="$(grep -cxF "$DIAG_SEC_RULE" "$_rpath" 2>/dev/null)"
+      case "$_rsec" in ''|*[!0-9]*) _rsec=0 ;; esac
+      [ -n "$_t0" ] && [ -n "$_t1" ] && [ "$_t1" -ge "$_t0" ] && diag_history_add "$(( _t1 - _t0 ))" "$(( _rsec / 2 ))"
       diag_status_write "$_result"
     else
       diag_status_write "$_result" 'status=failed'
@@ -647,6 +715,8 @@ diag_start() {
     fi
   echo 'status=started'
   echo "pid=$_pid"
+  echo 'elapsed=0'
+  diag_estimate
 }
 
 start_full_day() {
