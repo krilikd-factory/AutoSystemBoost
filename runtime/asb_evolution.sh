@@ -42,6 +42,16 @@ _sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -c1-64; e
 _clean() { tr ' ' '_' | tr -cd 'A-Za-z0-9_.:=,;+%/-'; }
 # Evolution plan E18: the goal the lab works to (src/asb_lab.h reads the same file).
 _goal() { _g="$(head -n 1 "$D/goal" 2>/dev/null | tr -cd 'a-z')"; case "$_g" in balance|performance) echo "$_g" ;; *) echo battery ;; esac; }
+# One mode for what happens to a change found twice: report (shown, never applied), ask (waits for
+# the user's Apply) or auto (applied under the canary). $D/mode is the choice; the two files the
+# lab and the governor read follow it (auto: "auto"; ask and report: "confirm_each", so the lab
+# holds the change). Without a mode file the old files decide as the engine always read them:
+# "confirm each" wins, then the autopilot, and with neither the lab applies a change itself.
+_mode() {
+  _md="$(head -n 1 "$D/mode" 2>/dev/null | tr -cd 'a-z')"
+  case "$_md" in report|ask|auto) echo "$_md"; return ;; esac
+  if [ -e "$D/confirm_each" ]; then echo ask; else echo auto; fi
+}
 
 # ---- constitution ---------------------------------------------------------------------------
 P_OK=0; P_HASH=none
@@ -536,6 +546,7 @@ _status() {
   echo "journal=$J_STATE"
   [ "$J_STATE" = damaged ] && echo "journal_bad=$J_BAD"
   echo "journal_entries=$( [ -s "$J" ] && wc -l < "$J" | tr -d ' ' || echo 0)"
+  echo "mode=$(_mode)"
   echo "autopilot=$( [ -e "$D/auto" ] && echo 1 || echo 0)"
   echo "confirm_each=$( [ -e "$D/confirm_each" ] && echo 1 || echo 0)"
   echo "goal=$(_goal)"
@@ -560,7 +571,7 @@ case "${1:-status}" in
   export)
     # Sanitized report: verdicts, reasons, identity hashes and the journal's shape. App slots
     # are named app1..app3 only; the lab's package names stay on the phone.
-    _status | grep -E '^(version|stage|stage_next|policy|policy_hash|min_pairs|engine_hash|identity|generation|identity_complete|trust|trust_reason|safe_mode|lab|meter|field_aa|holdout|record|observed_at|journal|journal_bad|journal_entries|autopilot|confirm_each)=|^(ev|advice|audit|kx|offw|offg|kmode)[|]' ;;
+    _status | grep -E '^(version|stage|stage_next|policy|policy_hash|min_pairs|engine_hash|identity|generation|identity_complete|trust|trust_reason|safe_mode|lab|meter|field_aa|holdout|record|observed_at|journal|journal_bad|journal_entries|mode|autopilot|confirm_each)=|^(ev|advice|audit|kx|offw|offg|kmode)[|]' ;;
   note)
     # The executor's entries (asb_evolution_exec.sh): a fixed set of kinds, sanitized payload,
     # chained like every other entry. Never onto a damaged journal.
@@ -598,15 +609,31 @@ case "${1:-status}" in
         else if (need == "iw") have = iw
         printf "reg|%s|have=%d\n", $0, have }' "$_reg" 2>/dev/null
     exit 0 ;;
+  mode)
+    # The one mode (see _mode). Writes the choice and the two files the lab and the governor
+    # read, so they can never say two things at once; the change is journaled.
+    case "${2:-}" in
+      report|ask|auto) : ;;
+      '') echo "mode=$(_mode)"; exit 0 ;;
+      *) echo 'result=invalid_mode'; exit 2 ;;
+    esac
+    mkdir -p "$D" 2>/dev/null
+    if [ "$2" = auto ]; then
+      true > "$D/auto" 2>/dev/null && rm -f "$D/confirm_each" 2>/dev/null || { echo 'result=error'; exit 6; }
+    else
+      true > "$D/confirm_each" 2>/dev/null && rm -f "$D/auto" 2>/dev/null || { echo 'result=error'; exit 6; }
+    fi
+    printf '%s\n' "$2" > "$D/mode.t" 2>/dev/null && mv -f "$D/mode.t" "$D/mode" 2>/dev/null || { echo 'result=error'; exit 6; }
+    _policy; _identity
+    if _lock; then _verify inc; [ "$J_STATE" = damaged ] || { _append note:consent "what=mode;state=$2;id=$GEN"; _trim; }; _unlock; fi
+    echo "result=$2" ;;
   autopilot|confirm-each)
-    # Evolution plan E11: one consent. With the autopilot on, a change the lab found twice (a
-    # first run and its repeat) is applied once the Evolution check agrees, under the canary
-    # and its automatic rollback; "confirm each" asks the user instead. Both are files the lab
-    # reads; turning one on or off is journaled.
+    # Evolution plan E11, the two older switches, kept for scripts: each sets its own file and
+    # drops the mode file, so the mode is read from the two files again (see _mode).
     _f="$D/auto"; [ "$1" = confirm-each ] && _f="$D/confirm_each"
     case "${2:-}" in
-      on) mkdir -p "$D" 2>/dev/null; true > "$_f" 2>/dev/null || { echo 'result=error'; exit 6; } ;;
-      off) rm -f "$_f" 2>/dev/null ;;
+      on) mkdir -p "$D" 2>/dev/null; true > "$_f" 2>/dev/null || { echo 'result=error'; exit 6; }; rm -f "$D/mode" 2>/dev/null ;;
+      off) rm -f "$_f" "$D/mode" 2>/dev/null ;;
       *) echo "$(printf '%s' "$1" | tr - _)=$( [ -e "$_f" ] && echo 1 || echo 0)"; exit 0 ;;
     esac
     _policy; _identity
@@ -655,6 +682,8 @@ case "${1:-status}" in
         } }' "$LAB")"
     case "${2:-}" in ''|radio|wake_lift|membus_on|membus_off|app1|app2|app3|membus_music) : ;; *) echo 'result=invalid_knob'; exit 2 ;; esac
     [ -z "${2:-}" ] || case "${3:-}" in allow|deny) : ;; *) echo 'result=invalid_answer'; exit 2 ;; esac
+    # Reports only: a change is shown, never applied - not even by an Apply sent to the engine.
+    [ "${3:-}" = allow ] && [ "$(_mode)" = report ] && { echo 'result=report_only'; exit 5; }
     _g="$(printf '%s\n' "$_lines" | grep '^gate1|')"
     if [ -z "$_g" ]; then echo 'result=nothing_waiting'; exit 0; fi
     mkdir -p "$(dirname "$GATE")" 2>/dev/null
@@ -674,5 +703,5 @@ case "${1:-status}" in
     rm -f "$J" "$J.tmp" "$D/anchor" "$D/verified" "$D/head" "$D/last" "$D/last.t" "$D/trust" "$D/observed" 2>/dev/null
     _unlock; _policy; _identity; _lock && { _append cleared "by=user;id=$GEN"; _unlock; }
     echo 'result=cleared' ;;
-  *) echo 'usage: asb_evolution.sh status|record|evaluate|selftest|advise|verify|export|note|confirm|autopilot|confirm-each|clear' >&2; exit 2 ;;
+  *) echo 'usage: asb_evolution.sh status|record|evaluate|selftest|advise|verify|export|note|confirm|mode|autopilot|confirm-each|clear' >&2; exit 2 ;;
 esac

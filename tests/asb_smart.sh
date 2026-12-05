@@ -8181,6 +8181,21 @@ out="$(run status)"; [ "$(kv "$out" autopilot)" = 1 ] && [ "$(kv "$out" confirm_
 [ "$(grep -c '|note:consent|what=autopilot;state=on;id=m2:' "$T/d/journal")" = 1 ] && grep -q '|note:consent|what=confirm-each;state=off;' "$T/d/journal" \
   || fail "consent changes are not journaled: $(cat "$T/d/journal")"
 [ "$(run verify)" = journal=ok ] || fail "journal after consent"
+# --- One mode (report / ask / auto) instead of two switches; the lab's two files follow it, and
+# without a mode file the two files decide as the engine always read them.
+rm -f "$T/d/auto" "$T/d/confirm_each" "$T/d/mode"
+[ "$(run mode)" = mode=auto ] || fail "no switch: the lab applies a change itself, so the mode is auto"
+true > "$T/d/auto"; true > "$T/d/confirm_each"
+[ "$(run mode)" = mode=ask ] && [ "$(kv "$(run status)" mode)" = ask ] || fail "both old switches on: confirm each must win"
+rm -f "$T/d/confirm_each"; [ "$(run mode)" = mode=auto ] || fail "the autopilot alone"
+[ "$(run mode report)" = result=report ] && [ -e "$T/d/confirm_each" ] && [ ! -e "$T/d/auto" ] && [ "$(kv "$(run status)" mode)" = report ] || fail "mode report"
+[ "$(run mode ask)" = result=ask ] && [ -e "$T/d/confirm_each" ] && [ ! -e "$T/d/auto" ] || fail "mode ask"
+[ "$(run mode auto)" = result=auto ] && [ -e "$T/d/auto" ] && [ ! -e "$T/d/confirm_each" ] || fail "mode auto"
+r="$(run mode both)" || true; [ "$r" = result=invalid_mode ] && [ "$(run mode)" = mode=auto ] || fail "a bad mode: $r"
+grep -q '|note:consent|what=mode;state=report;' "$T/d/journal" || fail "a mode change is not journaled"
+[ "$(run confirm-each on)" = result=on ] && [ ! -e "$T/d/mode" ] && [ "$(run mode)" = mode=ask ] || fail "an old switch does not hand the mode back to the files"
+run export | grep -qx 'mode=ask' || fail "export lacks the mode"
+[ "$(run verify)" = journal=ok ] || fail "journal after mode changes"
 # --- F2: the journal keeps journal_max entries; the trim leaves a checkpoint of the kept tail.
 i=0; while [ "$i" -lt 8 ]; do NOW=$((1800000000 + i)) run note proposal "n=$i" >/dev/null; i=$((i + 1)); done
 [ "$(wc -l < "$T/d/journal" | tr -d ' ')" = 6 ] && [ -s "$T/d/anchor" ] || fail "the journal was not trimmed"
@@ -8225,11 +8240,16 @@ out="$(run confirm radio deny)"; printf '%s\n' "$out" | grep -qx 'gate1|knob=rad
 [ "$(grep -c 'knob=radio|' "$T/dev/evo_gate")" = 1 ] && grep -q 'knob=radio|.*why=user_deny' "$T/dev/evo_gate" && grep -q 'knob=membus_on|' "$T/dev/evo_gate" \
   || fail "the gate file did not merge answers: $(cat "$T/dev/evo_gate")"
 grep -q '|note:gate|radio;.*why=user_deny;by=user;' "$T/d/journal" || fail "the user's answer is not journaled"
+# Reports only: an Apply is refused and nothing reaches the lab; a Decline is still taken.
+run mode report >/dev/null
+r="$(run confirm radio allow)" || true; [ "$r" = result=report_only ] && grep -q 'knob=radio|.*why=user_deny' "$T/dev/evo_gate" || fail "reports only applied: $r"
+run confirm membus_on deny | grep -q '^result=answered$' || fail "reports only refused a Decline"
+run mode ask >/dev/null
 [ "$(run confirm app2 allow)" = result=nothing_waiting ] || fail "an answer to a knob not waiting was taken"
 r="$(run confirm wifi allow)" || true; [ "$r" = result=invalid_knob ] || fail "invalid knob: $r"
 r="$(run confirm radio maybe)" || true; [ "$r" = result=invalid_answer ] || fail "invalid answer: $r"
 [ "$(run verify)" = journal=ok ] || fail "journal after answers"
-echo "PASS evolution consent: a dead or reused-pid lock holder is replaced and a live one is not, the trim leaves a checkpoint of the kept tail and an edit behind it is damage, consent files journaled, the Evolution check answers waiting trials by the verdict's rules (Safe mode, meter, gates, significance), the user's answer replaces only its knob, invalid input refused"
+echo "PASS evolution consent: a dead or reused-pid lock holder is replaced and a live one is not, the trim leaves a checkpoint of the kept tail and an edit behind it is damage, consent files journaled, one mode report/ask/auto (the two files follow it; without it confirm-each wins, then autopilot, neither = auto; reports only refuses Apply), the Evolution check answers waiting trials by the verdict's rules (Safe mode, meter, gates, significance), the user's answer replaces only its knob, invalid input refused"
 )
 
 t_evolution_engine_runtime() (
@@ -10065,8 +10085,8 @@ t_evolution_night_runtime() (
 # sampler's n1| format, a stand-in for the one config writer, a fleet hint file.
 #  - the fleet's hint only orders the knobs; the night's arm follows ABBA and the tuner applies
 #    it only with the screen off, inside the window, for the two night keys;
-#  - a clean 10 % saving wins after 4 pairs: applied with the autopilot, then 4 canary nights;
-#    without it the win waits for "confirm allow";
+#  - a clean 10 % saving wins after 4 pairs: applied in the autopilot mode, then 4 canary nights;
+#    in "ask" the win waits for "confirm allow", in "reports only" an allow is refused;
 #  - a dearer setting ends after 3 pairs and nothing is written; dirty nights never count;
 #  - nights too uneven to show 3 % make the knob "unmeasurable" before anything is tried;
 #  - Safe mode refuses a start; stop removes the night's setting; start resumes a stopped run.
@@ -10123,13 +10143,24 @@ st="$(run status)"
 echo "$st" | grep -q '^nknob|night_wifi_ps|idle|screen_off|off|nights=[0-9]*|pairs=0|median_x1000=0|verdict=canary_passed$' || fail "status wifi: $st"
 echo "$st" | grep -q '^nknob|night_lte|idle|0|1|nights=[0-9]*|pairs=3|median_x1000=[0-9]*|verdict=lost_dearer$' || fail "status lte: $st"
 echo "$st" | grep -q '^nnight|' || fail "status shows no nights: $st"
-# 4. Without the autopilot the win waits; "confirm allow" applies it under the canary.
-fresh; run start night_wifi_ps >/dev/null
+# 4. "Ask" (here the old "confirm each" file) makes the win wait; "confirm allow" applies it under the canary.
+fresh; true > "$T/d/confirm_each"; run status | grep -qx 'mode=ask' || fail "night status lacks the mode"
+run start night_wifi_ps >/dev/null
 i=0; while [ "$(pf state)" = running ] && [ $i -lt 14 ]; do night $((1000 + i % 3 * 10)) $((880 + i % 2 * 10)); i=$((i + 1)); done
 [ "$(verd)" = awaiting_confirmation ] && [ "$(cf wifi_powersave)" = off ] && [ ! -f "$T/d/night_arm" ] || fail "a win without the autopilot: $(verd) $(cf wifi_powersave)"
 run status | grep -q '^nplan|knob=night_wifi_ps|.*|state=await|' || fail "status does not show the wait"
 out="$(run confirm allow)"; [ "$out" = result=applied ] && [ "$(cf wifi_powersave)" = screen_off ] && [ "$(pf state)" = canary ] || fail "confirm allow: $out"
 [ "$(run confirm allow)" = result=nothing_waiting ] || fail "a second answer was taken"
+# 4b. "Reports only": the win waits as well, and an Apply is refused.
+fresh; printf 'report\n' > "$T/d/mode"; true > "$T/d/confirm_each"; run start night_wifi_ps >/dev/null
+i=0; while [ "$(pf state)" = running ] && [ $i -lt 14 ]; do night $((1000 + i % 3 * 10)) $((880 + i % 2 * 10)); i=$((i + 1)); done
+[ "$(verd)" = awaiting_confirmation ] && [ "$(cf wifi_powersave)" = off ] || fail "reports only applied a win: $(verd) $(cf wifi_powersave)"
+out="$(run confirm allow)" || true; [ "$out" = result=report_only ] && [ "$(cf wifi_powersave)" = off ] && [ "$(pf state)" = await ] || fail "reports only took an Apply: $out"
+[ "$(run confirm deny)" = result=denied ] || fail "reports only refused Keep"
+# 4c. No mode and no switch: the mode is auto, as the lab reads it, and the win is applied.
+fresh; run start night_wifi_ps >/dev/null
+i=0; while [ "$(pf state)" = running ] && [ $i -lt 14 ]; do night $((1000 + i % 3 * 10)) $((880 + i % 2 * 10)); i=$((i + 1)); done
+[ "$(verd)" = won ] && [ "$(cf wifi_powersave)" = screen_off ] || fail "no switch: the win was not applied: $(verd) $(cf wifi_powersave)"
 # 5. Stop takes the night back; start resumes the same run; Safe mode refuses.
 fresh; run start night_lte >/dev/null; night 1000 900; exp="$(pf exp)"
 [ "$(run stop)" = result=stopped ] && [ ! -f "$T/d/night_arm" ] && [ "$(pf state)" = stopped ] || fail "stop"

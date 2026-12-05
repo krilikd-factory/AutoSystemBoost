@@ -11,7 +11,7 @@
 #   start [knob]  begin night experiments (night_on); without a knob the next one by the order
 #   stop          end them: nothing is applied from the next screen-off on
 #   close         the governor ran it after writing a night: count it, decide, arm the next one
-#   confirm allow|deny   answer a win waiting for "confirm every change"
+#   confirm allow|deny   answer a win waiting for the user ("ask"; "report" takes no allow)
 #   status        key=value and nplan|/nknob|/nnight| lines for the WebUI and asbdiag
 #
 # The rules, the same as the lab's in spirit:
@@ -26,8 +26,8 @@
 #   differences 3 % or more cheaper and the t statistic beyond the 97.5 % point. Plainly dearer
 #   (5 %, same t) ends it at once. Where the phone's own night-to-night noise would need more
 #   than 7 pairs to show 3 %, the setting is "unmeasurable" here and not tried.
-# - a win changes governor.conf only with the autopilot on (asb_config_safe.sh, the one writer),
-#   otherwise it waits for a confirmation; then 4 canary nights, rolled back if the night costs
+# - a win changes governor.conf only in the autopilot mode (asb_config_safe.sh, the one writer),
+#   otherwise it waits (asb_evolution.sh's one mode); then 4 canary nights, rolled back if the night costs
 #   3 % more than the old setting did. Safe mode or "stop" removes the night's setting at once.
 # - the fleet's hints (asb_evolution_fleet.tsv) only change the order of the knobs. Nothing is
 #   applied because another phone won with it.
@@ -40,7 +40,7 @@ VERD="$D/night_verdicts.tsv"
 ARM="$D/night_arm"
 ON="$D/night_on"
 SAFE="${ASB_EVO_SAFE:-/dev/.asb/safe_mode}"
-AUTO="$D/auto"
+MODE="$D/mode"
 CONFIRM="$D/confirm_each"
 FLEET="${ASB_EVO_FLEET:-$MODDIR/runtime/asb_evolution_fleet.tsv}"
 CONF="${ASB_CONF:-$MODDIR/config/governor.conf}"
@@ -56,6 +56,12 @@ RECHECK_DAYS=60
 _now() { case "${ASB_EVO_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_EVO_NOW" ;; esac; }
 _cfg() { grep -m1 "^[[:space:]]*$1=" "$CONF" 2>/dev/null | sed 's/.*=//' | tr -d ' \r'; }
 _f() { printf '%s\n' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -n 1; }
+# asb_evolution.sh's one mode, read the same way: report, ask or auto.
+_mode() {
+  _md="$(head -n 1 "$MODE" 2>/dev/null | tr -cd 'a-z')"
+  case "$_md" in report|ask|auto) echo "$_md"; return ;; esac
+  if [ -e "$CONFIRM" ]; then echo ask; else echo auto; fi
+}
 
 # The knobs: config key, the two settings and which of them the user has.
 _knob() {
@@ -270,7 +276,7 @@ _decide() {
     _plan_set state done; _verdict lost_dearer "$_mx" "$_np"; return 0; }
   [ "$_np" -ge "$MIN_PAIRS" ] || return 1
   if awk -v m="$_mean" -v d="$_med" -v t="$_t" -v c="$(_tcrit "$_np")" 'BEGIN { exit !(m <= -0.03 && d <= -0.03 && -t >= c) }'; then
-    if [ -f "$AUTO" ] && [ ! -f "$CONFIRM" ]; then
+    if [ "$(_mode)" = auto ]; then
       _old="$(_plan_get champ)"; _new="$(_plan_get chal)"
       if _apply "$(_plan_get key)" "$_new"; then
         _plan_set state canary champ "$_new" chal "$_old" cidx 0 won_mx "$_mx" won_np "$_np"
@@ -370,6 +376,7 @@ cmd_confirm() {
   [ "$(_plan_get state)" = await ] || { echo "result=nothing_waiting"; return 1; }
   case "${1:-}" in
     allow)
+      [ "$(_mode)" = report ] && { echo "result=report_only"; return 1; }
       _old="$(_plan_get champ)"; _new="$(_plan_get chal)"
       _apply "$(_plan_get key)" "$_new" || { echo "result=write_failed"; return 1; }
       _plan_set state canary champ "$_new" chal "$_old" cidx 0
@@ -383,6 +390,7 @@ cmd_confirm() {
 
 cmd_status() {
   if [ -f "$ON" ]; then echo "night_on=1"; else echo "night_on=0"; fi
+  echo "mode=$(_mode)"
   if [ -r /sys/kernel/krilikd/energy ]; then echo "kernel_energy=1"; else echo "kernel_energy=0"; fi
   echo "nights=$(grep -c '^n1|' "$NIGHTS" 2>/dev/null || echo 0)"
   echo "need_pairs=$(_need)"
