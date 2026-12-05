@@ -15687,7 +15687,8 @@ run() { # $1 phase before the restart, $2 phase the new attacher leaves, $3 rest
   printf '#!/bin/sh\necho "$*" >> %s/pkill\n' "$S" > "$S/bin/pkill"
   printf '#!/bin/sh\nexec %s 0.2\n' "$(command -v sleep)" > "$S/bin/sleep"
   printf '#!/bin/sh\nexit 0\n' > "$S/bin/killall"
-  printf '#!/bin/sh\ncase "$1" in audio.offload.disable) cat %s/offprop 2>/dev/null ;; *) echo bt ;; esac\n' "$S" > "$S/bin/getprop"
+  printf '#!/bin/sh\ncase "$1" in audio.offload.disable) cat %s/offprop 2>/dev/null ;; persist.asb.dsp.enable) echo "%s" ;; persist.asb.dsp.gain_mb) echo 3000 ;; persist.asb.dsp.route_allowed) echo 1 ;; *) echo bt ;; esac\n' "$S" "${DSPON:-bt}" > "$S/bin/getprop"
+  printf '#!/bin/sh\n[ -n "%s" ]\n' "${ATTRUN:-}" > "$S/bin/pgrep"
   printf '#!/bin/sh\n[ "$1" = -n ] && shift\necho "$1=$2" >> %s/props\n[ "$1" = audio.offload.disable ] && echo "$2" > %s/offprop\nexit 0\n' "$S" "$S" > "$S/bin/resetprop"
   echo "${OFFPROP:-}" > "$S/offprop"
   printf '#!/bin/sh\necho launched >> %s/launch\necho %s > %s/phase\n' "$S" "$2" "$S" > "$S/att"
@@ -15719,6 +15720,31 @@ for ph in direct onmusic idle none; do
   run "$ph" onmusic 0
   [ -s "$T/run_${ph}_onmusic_0/launch" ] && f "$ph: the attacher was restarted"
 done
+[ "$(st none_onmusic_0 result)" = none_not_wanted ] || f "none, DSP off: result $(st none_onmusic_0 result)"
+# V66 test40 (05.12 field log): DSP on, route selected, no ASB instance anywhere. A missing
+# attacher is started without a kill; a running one that holds nothing is restarted; the
+# hourly budget holds; the DSP off or the route not selected leaves it alone.
+S0="$T/none_runs"; mkdir -p "$S0"
+for case_ in "missing::none_started_on_music" "running:1:none_restarted_on_music"; do
+  k="${case_%%:*}"; rest="${case_#*:}"; ar="${rest%%:*}"; want="${rest#*:}"
+  DSPON=1 ATTRUN="$ar" run none onmusic 0
+  R="$T/run_none_onmusic_0"
+  [ -s "$R/launch" ] || f "none/$k: the attacher was not started"
+  [ "$(st none_onmusic_0 result)" = "$want" ] || f "none/$k: result $(st none_onmusic_0 result), want $want"
+  if [ -n "$ar" ]; then
+    grep -q asb_dsp_attach "$R/pkill" 2>/dev/null || f "none/running: the old attacher was not stopped"
+  else
+    [ -s "$R/pkill" ] && f "none/missing: killed although nothing ran"
+  fi
+  grep -q "action=dsp_follow from=none attacher_was_running=${ar:-0} result=$want restarts=1" "$R/events" 2>/dev/null || f "none/$k: no event line"
+  mv "$R" "$S0/$k"
+done
+DSPON=1 run none none 0
+[ "$(st none_none_0 result)" = none_started_still_none ] || f "none still: result $(st none_none_0 result)"
+DSPON=1 run none onmusic 4
+[ -s "$T/run_none_onmusic_4/launch" ] && f "none: restarted past the hourly limit"
+[ "$(st none_onmusic_4 result)" = none_limit ] || f "none limit: result $(st none_onmusic_4 result)"
+grep -q 'attach daemon: NOT running' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not say whether the attach daemon runs"
 [ "$(st direct_onmusic_0 result)" = direct_output ] || f "direct: result $(st direct_onmusic_0 result)"
 [ "$(st direct_onmusic_0 play_rate)" = 192000 ] || f "direct: rate not recorded"
 [ "$(st onmusic_onmusic_0 result)" = ok ] || f "on music: result $(st onmusic_onmusic_0 result)"
@@ -16040,6 +16066,10 @@ grep -q 'persist.asb.dsp.ring_gain_mb' "$SRC" || f "attacher does not read ring_
 grep -q 'AUDIO_SESSION_OUTPUT_MIX, prim);' "$SRC" || f "attacher does not place the instance on the primary output"
 grep -q 'getOutputForEffect(&d) == prim' "$SRC" || f "attacher does not refuse the music's own output"
 grep -q 'if (gain > 600) gain = 600;' "$SRC" || f "attacher does not cap the gain at +6 dB"
+# V66 test40: the music instance is created before the ringtone instance is looked at.
+awk '/g_wake = 0;/ { getline; if ($0 ~ /ring_tick/) bad = 1 } END { exit bad }' "$SRC" || f "attacher looks at the ringtone instance before the music one"
+grep -B1 'sleep(fx == nullptr ? 2 : 30);' "$SRC" | grep -q 'ring_tick(attributionSource, woke);' || f "attacher skips the ringtone look after the music attach"
+[ "$(grep -c 'ring_tick(attributionSource, woke);' "$SRC")" = 4 ] || f "attacher does not look at the ringtone in every branch"
 [ "$fail" = 0 ] && echo "PASS dsp ring: the ringtone instance on the primary output is told apart from the music's (ok/moved/shared), a moved or doubled one is placed again by the follow look, off/3/6 publish 0/300/600 in every apply mode, and the option is registered everywhere (13 languages)"
 exit "$fail"
 )
