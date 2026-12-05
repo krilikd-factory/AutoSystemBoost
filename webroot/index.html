@@ -24636,7 +24636,7 @@ function asbPageJumpIcon(id) {
     'lgr-lead': 'panel', 'lgr-dash': 'balance_spark', 'lgr-diagnosis': 'pharmacy', 'lgr-dev': 'kernel',
     'lgr-advice': 'switches', 'lgr-empty': 'whitelist', 'lgr-zygisk-sum': 'zygisk_guard',
     'lgr-drain-dev': 'battery_auto', 'lgr-wake-dev': 'doze', 'lgr-smooth-dev': 'refresh_peak',
-    'lgr-stackx': 'hardware', 'lgr-watch': 'headroom',
+    'lgr-stackx': 'hardware', 'lgr-watch': 'headroom', 'lgr-ksleep': 'theme_moon',
     'zy-mode': 'zygisk_mode', 'zy-auto': 'zygisk_auto', 'zy-controls': 'switches',
     'zy-activity': 'zygisk_activity', 'zy-guard': 'zygisk_guard', 'zy-aot': 'zygisk_art',
     'zy-apps': 'zygisk_apps', 'zy-lsp': 'zygisk_hooks', 'zy-s7': 'smart', 'zy-engine': 'zygisk_engine', 'zy-evo': 'balance_spark'
@@ -30330,11 +30330,17 @@ function logReportRender(d) {
     s.appendChild(logReportRow(T('lr_stx_problems', 'Problems seen'),
       logReportT('lr_stx_problems_fmt', 'Zygote not injected {a} \u00b7 daemon crashed {b} \u00b7 Safe mode {c} \u00b7 suspended modules {d}', {
         a: String(+stx.noinj || 0), b: String(+stx.crash || 0), c: String(+stx.safe || 0), d: String(+stx.susp || 0) }), bad > 0));
+    logReportStackRows(stx).forEach(function (r) { s.appendChild(r); });
     s.appendChild(logReportNote(logReportT('lr_stx_note', '{n} snapshot(s) over {b} boot(s): at the start, at every boot and at every change. Details: stack_timeline.txt in the capture.', { n: String(+stx.snaps || 0), b: String(+stx.boots || 0) })));
     body.appendChild(s);
   }
-  if (crash || sysui) {
+  const ksl = logReportKernelSleep(d);
+  if (ksl) body.appendChild(ksl);
+  const ktomb = d.sections.ktomb || null;
+  if (crash || sysui || ktomb) {
     const s = logReportSec(T('lr_sec_crash', '💥 Errors & crashes')); s.id = 'lgr-crash';
+    if (ktomb && (+ktomb.n || 0) > 0) s.appendChild(logReportRow(logReportT('lr_ktomb_n', 'New tombstones during the recording: {n}', { n: String(+ktomb.n || 0) }),
+      logReportTombText(ktomb), true));
     const cn = crash ? (+crash.count || 0) : 0;
     const ca = crash ? (+crash.asb || 0) : 0;
     if (cn === 0) {
@@ -30453,6 +30459,68 @@ function logReportRender(d) {
   logReportFinalizeLayout(body, d);
 }
 
+/* Owner's Termux checks: the stack state the recorder now snapshots (caps tokens, KriZygisk's
+ * own diagnostics, kernel-module load errors at start and stop, schedulers). */
+function logReportStackRows(stx) {
+  const out = [], has = function (v) { return v !== undefined && v !== null && v !== '' && v !== '-'; };
+  if (has(stx.tokens)) out.push(logReportRow(T('lr_stx_tokens', 'Kernel features (caps)'),
+    stx.tokens === 'absent' ? T('lr_stx_caps_absent', 'no caps file') : String(stx.tokens).split(',').join(' ')));
+  const ok = +stx.kzok || 0, bad = +stx.kzbad || 0;
+  if (has(stx.kzres) || ok + bad > 0) out.push(logReportRow(T('lr_stx_kzdiag', 'KriZygisk self-check'),
+    logReportT('lr_stx_kzdiag_fmt', '{res} · passed {ok} · failed {bad}', { res: has(stx.kzres) ? String(stx.kzres) : '-', ok: String(ok), bad: String(bad) }), bad > 0));
+  if (/^\d+$/.test(String(stx.modfail0 || '')) || /^\d+$/.test(String(stx.modfail1 || '')))
+    out.push(logReportRow(T('lr_stx_modfail', 'Module load errors in the kernel log (start → stop)'),
+      String(has(stx.modfail0) ? stx.modfail0 : '-') + ' → ' + String(has(stx.modfail1) ? stx.modfail1 : '-'), (+stx.modfail1 || 0) > (+stx.modfail0 || 0)));
+  const sch = [];
+  if (has(stx.bore)) sch.push('BORE ' + (String(stx.bore) === '0' ? T('lr_stx_off', 'off') : T('lr_stx_on', 'on')));
+  if (has(stx.io)) sch.push('I/O ' + String(stx.io).split(',').join('/'));
+  if (has(stx.zram)) sch.push('zram ' + String(stx.zram));
+  if (has(stx.tcp)) sch.push('TCP ' + String(stx.tcp));
+  if (sch.length) out.push(logReportRow(T('lr_stx_sched', 'Schedulers'), sch.join(' · ')));
+  return out;
+}
+/* The latest new tombstone: process, signal and time. */
+function logReportTombText(kt) {
+  const sig = String(kt.sig || ''), tm = String(kt.ltime || ''), extra = [];
+  if (sig && sig !== '-') extra.push(sig);
+  if (tm && tm !== '-') extra.push(tm);
+  return String(kt.last || '-') + (extra.length ? ' (' + extra.join(', ') + ')' : '');
+}
+/* Kernel sleep from the recorder's tick: the KRILIKD energy counter next to suspend_stats, so a
+ * phone that did not suspend for a long screen-off stretch is visible. */
+function logReportKernelSleep(d) {
+  const ks = (d.sections || {}).ksusp || null;
+  if (!ks || (+ks.rows || 0) < 2) return null;
+  const dur = function (sec) { return logReportDur(Math.round((+sec || 0) / 60)); };
+  const s = logReportSec(T('lr_sec_ksleep', '😴 Kernel sleep')); s.id = 'lgr-ksleep';
+  const kd = ks.src === 'krilikd';
+  if (kd) {
+    const sl = +ks.sleep_s || 0, aw = +ks.awake_s || 0, tot = sl + aw;
+    s.appendChild(logReportRow(T('lr_ks_susp', 'Suspends (KRILIKD counter)'), String(+ks.susp || 0), (+ks.susp || 0) === 0));
+    if (tot > 0) s.appendChild(logReportRow(T('lr_ks_sleep', 'Kernel asleep / awake'),
+      logReportT('lr_ks_sleep_fmt', '{sleep} / {awake} ({pct}% asleep)', { sleep: dur(sl), awake: dur(aw), pct: String(Math.round(sl * 100 / tot)) })));
+    const sv = +ks.svalid_s || 0, av = +ks.avalid_s || 0;
+    if (sv >= 600 && av >= 600) s.appendChild(logReportRow(T('lr_ks_ma', 'Average current asleep / awake'),
+      logReportT('lr_ks_ma_fmt', '{sleep} mA / {awake} mA', { sleep: ((+ks.sleep_mah || 0) * 3600 / sv).toFixed(1), awake: String(Math.round((+ks.awake_mah || 0) * 3600 / av)) })));
+  }
+  const sf = +ks.ss_fail || 0;
+  s.appendChild(logReportRow(T('lr_ks_stats', 'suspend_stats: successful / failed'), String(+ks.ss_ok || 0) + ' / ' + String(sf), sf > 0));
+  if (sf > 0 && ks.last_dev && ks.last_dev !== '-')
+    s.appendChild(logReportNote(logReportT('lr_ks_lastdev', 'Last device that blocked a suspend: {dev}', { dev: String(ks.last_dev) }), true));
+  const off = +ks.off_s || 0, ns = +ks.nosusp_s || 0;
+  if (off >= 600) s.appendChild(logReportRow(T('lr_ks_off', 'Screen off: suspends'),
+    logReportT('lr_ks_off_fmt', '{n} in {dur}', { n: String(+ks.off_susp || 0), dur: dur(off) }), (+ks.off_susp || 0) === 0 && off >= 1800));
+  if (ns >= 300) s.appendChild(logReportRow(T('lr_ks_nosusp', 'Longest screen-off stretch without a suspend'),
+    logReportT('lr_ks_nosusp_fmt', '{dur} from {at}', { dur: dur(ns), at: String(ks.nosusp_at || '-') }), ns >= 1800));
+  const psi = function (v) { return /^\d+(\.\d+)?$/.test(String(v || '')) ? String(v) : '-'; };
+  if ([ks.psi_cpu, ks.psi_mem, ks.psi_io].some(function (v) { return psi(v) !== '-'; }))
+    s.appendChild(logReportRow(T('lr_ks_psi', 'Pressure peak (PSI avg10)'),
+      logReportT('lr_ks_psi_fmt', 'CPU {cpu}% · memory {mem}% · I/O {io}%', { cpu: psi(ks.psi_cpu), mem: psi(ks.psi_mem), io: psi(ks.psi_io) })));
+  s.appendChild(logReportNote(kd
+    ? T('lr_ks_note', 'Counted inside each boot from the KRILIKD energy counter and /sys/power/suspend_stats at every recorder tick. Details: kstate_trace.tsv in the capture.')
+    : T('lr_ks_note_stats', 'The KRILIKD energy counter was not available: suspends come from /sys/power/suspend_stats. Details: kstate_trace.tsv in the capture.')));
+  return s;
+}
 /* Report plan stage 2 (V2): three lines of Main points out of the brief - the drain, the idle
  * verdict, and the first warning (else the smoothness line). Every one of them is said again
  * with its numbers further down, so nothing is lost with the rest of the brief. */
@@ -30496,13 +30564,25 @@ function logReportLights(d, analysis) {
 function logReportLead(d, analysis) {
   const picked = logReportBrief(d, analysis, true) || [];
   const lights = logReportLights(d, analysis);
-  if (!picked.length && !lights) return null;
+  const kt = ((d && d.sections) || {}).ktomb || null, ktn = kt ? (+kt.n || 0) : 0;
+  if (!picked.length && !lights && !ktn) return null;
   const w = document.createElement('div'); w.className = 'lgr-lead'; w.id = 'lgr-lead';
   const h = document.createElement('div'); h.className = 'lgr-lead-h'; h.textContent = T('lr_lead_title', 'Main points'); w.appendChild(h);
   picked.forEach(function (l) {
     const p = document.createElement('div'); p.className = 'lgr-brief' + (l.warn ? ' lgr-brief-warn' : '');
     p.textContent = l.text; w.appendChild(p);
   });
+  if (ktn) {
+    const p = document.createElement('div'); p.className = 'lgr-brief lgr-brief-warn lgr-tomb-alert';
+    p.setAttribute('role', 'button'); p.tabIndex = 0;
+    p.textContent = logReportT('lr_lead_tomb', 'New tombstones during the recording: {n} - latest {what}', { n: String(ktn), what: logReportTombText(kt) });
+    p.onclick = function () {
+      const t = _el('lgr-crash'); if (!t) return;
+      if (t.classList) t.classList.add('lgr-open');
+      if (t.scrollIntoView) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    };
+    w.appendChild(p);
+  }
   /* The old priority-actions card said when there was nothing to do yet; Main points keeps it. */
   if (!(analysis.actions || []).length) {
     const p = document.createElement('div'); p.className = 'lgr-brief';
@@ -30624,7 +30704,7 @@ function logReportShortNames() {
     'lgr-phases':['lr_nav_phases','Phases'], 'lgr-drain-dev':['lr_nav_windows','Windows'],
     'lgr-wake-dev':['lr_nav_tags','Tags and alarms'], 'lgr-smooth-dev':['lr_nav_jank_tables','Frame tables'],
     'lgr-display':['lr_nav_display','Display'], 'lgr-impact':['lr_nav_impact','Evidence'],
-    'lgr-smart':['lr_nav_smart','Learning'], 'lgr-stackx':['lr_nav_stack','Stack'],
+    'lgr-smart':['lr_nav_smart','Learning'], 'lgr-stackx':['lr_nav_stack','Stack'], 'lgr-ksleep':['lr_nav_ksleep','Kernel sleep'],
     'lgr-zygisk':['lr_nav_zygisk_full','Zygisk counters'], 'lgr-asb':['lr_nav_asb','ASB cost'],
     'lgr-watch':['lr_nav_watch','Watchdog']
   };
@@ -30658,7 +30738,7 @@ function logReportLevelBar(body) {
 function logReportLayers() {
   return {
   main: ['lgr-lead', 'lgr-dash', 'lgr-diagnosis'],
-  details: ['lgr-drain', 'lgr-night', 'lgr-wake', 'lgr-profiles', 'lgr-thermal', 'lgr-smooth',
+  details: ['lgr-drain', 'lgr-night', 'lgr-ksleep', 'lgr-wake', 'lgr-profiles', 'lgr-thermal', 'lgr-smooth',
     'lgr-bt', 'lgr-zygisk-sum', 'lgr-crash', 'lgr-trend', 'lgr-advice', 'lgr-observations', 'lgr-empty'],
   dev: ['lgr-drain-dev', 'lgr-phases', 'lgr-wake-dev', 'lgr-smooth-dev', 'lgr-display', 'lgr-impact', 'lgr-smart', 'lgr-stackx',
     'lgr-zygisk', 'lgr-asb', 'lgr-watch']
