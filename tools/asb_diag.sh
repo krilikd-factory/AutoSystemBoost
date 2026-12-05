@@ -2689,10 +2689,18 @@ elif [ "$_dsp_on" = "1" ]; then
       case "$_dsp_wh" in
         where=on_music*) NOTE "    -> the effect sits on the output the music plays on" ;;
         where=stranded*) P "  [WARN] DSP not on the music output: the effect stayed on another output while the music plays elsewhere - nothing is processed; ASB re-attaches it a few seconds after playback starts (last look below)" ;;
+        where=offload*) P "  [WARN] music plays on a compress-offload output (decoded in the audio DSP): Android admits no effect there, so nothing is processed; ASB turns offload off for music while the DSP is on - the next track, or pause/play, goes through the DSP (audio.offload.disable=$(getprop audio.offload.disable 2>/dev/null))" ;;
         where=direct*) P "  [WARN] music plays on a direct / bit-perfect output: Android lets no effect into it, so the DSP cannot process this stream (the player's Hi-Res / direct output)" ;;
         where=idle*) NOTE "    -> nothing plays on this route now - start music and run asbdiag again to check" ;;
       esac
       [ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
+      NOTE "  output threads (name, type, rate, standby, devices, ASB instances):"
+      asb_dsp_live_threads | while IFS= read -r _dl; do NOTE "    $_dl"; done
+      # What the effect itself reports from inside the audio HAL: the device it was told it
+      # drives, whether the output filter lets it process, and input vs output peak.
+      logcat -d -t 6000 2>/dev/null | grep -E 'ASB (process|device|configure|reconfigure):' | tail -n 4 \
+        | while IFS= read -r _dl; do NOTE "    effect: $(printf '%s' "$_dl" | sed 's/.*\(ASB [a-z]*:\)/\1/' | cut -c1-330)"; done
+      [ -r "${ASB_DSP_OFFLOAD_STATE:-/dev/.asb/dsp_offload}" ] && NOTE "  offload off for the DSP: audio.offload.disable=$(getprop audio.offload.disable 2>/dev/null) (before ASB: $(sed -n 's/^prev=//p' "${ASB_DSP_OFFLOAD_STATE:-/dev/.asb/dsp_offload}" 2>/dev/null | head -n 1))"
       _ns_log dsp_follow
     fi
   elif [ -n "$_dsp_held" ]; then
