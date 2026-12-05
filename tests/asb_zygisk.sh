@@ -1672,7 +1672,7 @@ source = (pathlib.Path(sys.argv[1]).parent / 'index.html').read_text(encoding='u
 page = source.split('function zygiskPageRender(d, state) {', 1)[1].split('/* fix280:', 1)[0]
 assert page.index("const zyOn = deviceVal(d, 'zygisk_observer', 'enabled') !== '0';") < page.index('const modeCard = zygiskModeCard(d);') < page.index('if (!zyOn) {')
 assert page.index('const modeCard = zygiskModeCard(d);') < page.index('body.appendChild(zygiskOffCard());')
-assert page.index('const controls = zygiskControlsCard(d, true);') < page.index('const modeCard = zygiskModeCard(d);') < page.index('st.appendChild(mode);') < page.index('const automatic = zygiskAutoCard(d);')
+assert page.index('const controls = zygiskControlsCard(d, true);') < page.index('const modeCard = zygiskModeCard(d);') < page.index('st.appendChild(mode);') < page.index('const automatic = zygiskAutoCard(d, true);')
 assert "mode.className = 'zy-merged-subsection'" in page and 'body.appendChild(mode);' not in page
 assert "lsp.id = 'zy-lsp'" in page and 'engine.appendChild(lsp); body.appendChild(engine);' in page
 assert "['zy-lsp', T('zy_nav_lsp'" not in page

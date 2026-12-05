@@ -1341,7 +1341,22 @@ const PRELIM = sub(sub(sub(sub(BASE, 'x_sel_pairs=0', 'x_sel_pairs=3'), 'x_sel_m
   await answer(2, E0); await answer(1, E1);
   v = await look();
   chk(/memory-bus probe not published yet/.test(v.txt) && !/an accuracy check is needed first/.test(v.txt), 'an older answer painted over a newer one: ' + v.basicTxt.slice(0, 160));
-  chk(/memory-bus experiment only/.test(v.txt) && !/no limit reported/.test(v.txt), 'E0 scope/reason: ' + v.basicTxt.slice(0, 200));
+  chk(/Only the memory-bus experiment waits/.test(v.txt) && !/no limit reported/.test(v.txt), 'E0 scope/reason: ' + v.basicTxt.slice(0, 200));
+  /* test40: Details are two cards (experiments / actions), folds carry a short count, the hero's
+   * reason is not repeated under the next step, and the cards keep a gap between them. */
+  const dt = await p.evaluate(() => {
+    const r = _el('evoPageRoot'), more = [...r.querySelectorAll('.evo-more')];
+    const body = r.querySelector('.evo-details-body'), cs = body ? getComputedStyle(body) : null;
+    const hero = r.querySelector('.evo-details-body .evo-hero'), nx = hero && hero.nextElementSibling;
+    const heroNotes = hero ? [...hero.querySelectorAll(':scope > .lgr-note')].map(n => n.textContent) : [];
+    const nxNotes = nx ? [...nx.querySelectorAll('.lgr-note')].map(n => n.textContent) : [];
+    return { more: more.length, first: more[0] ? [...more[0].querySelectorAll('details[data-fold]')].map(d => d.getAttribute('data-fold')).join() : '',
+      second: more[1] ? [...more[1].querySelectorAll('details[data-fold]')].map(d => d.getAttribute('data-fold')).join() : '',
+      gap: cs ? parseFloat(cs.rowGap) : 0, dup: nxNotes.filter(t => heroNotes.indexOf(t) >= 0), hints: r.querySelectorAll('.evo-fold-hint').length,
+      knobsT: (r.querySelector('details[data-fold=knobs] .evo-fold-t') || {}).textContent || '' };
+  });
+  chk(dt.more === 2 && dt.first === 'exp,evid,goal,night,knobs,reg' && dt.second === 'gates,acts,build,hist,rep', 'Details cards: ' + JSON.stringify(dt));
+  chk(dt.gap >= 10 && !dt.dup.length && dt.hints >= 1 && dt.knobsT === 'Lab settings: measurements', 'Details gap/duplicate/hints: ' + JSON.stringify(dt));
   await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=build]'); d.open = true; }); await p.waitForTimeout(40);
   v = await look();
   chk(/4e05b9c4e238/.test(v.txt) && !/5fc4f0f0e8d6/.test(v.txt), 'E0/E1 generations mixed');
@@ -1476,7 +1491,7 @@ python3 - "$ROOT" <<'PY' || fail 'locale keys'
 import json, pathlib, re, sys
 root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
 reg = h[h.index('const EVO_CMD = '):h.index('const _cfgInfQueue')]
-lit = dict(re.findall(r"T\('((?:evok_|evox_h_tech|evox_win_short)[a-z0-9_]*)', '((?:[^'\\]|\\.)*)'\)", reg))
+lit = dict(re.findall(r"T\('((?:evok_|evox_h_lab|evox_h_ops|evox_win_short)[a-z0-9_]*)', '((?:[^'\\]|\\.)*)'\)", reg))
 def lst(name):
     a = reg.index('const %s = [' % name); return re.findall(r"'([a-z_]+)'", reg[a:reg.index('];', a)])
 def obj(name):
@@ -18736,10 +18751,10 @@ assert "shown.id !== 'auto'" in mode and 'zy_mode_auto_desc' not in mode
 assert 'zy_mode_note' not in mode and 'if (desc.textContent) card.appendChild(desc);' in mode
 render_start=h.index('function zygiskPageRender(d, state) {')
 render=h[render_start:h.index('\nfunction ',render_start+1)]
-assert render.index('st.appendChild(controls);') < render.index("mode.id = 'zy-mode'") < render.index('st.appendChild(mode);') < render.index('const automatic = zygiskAutoCard(d);')
+assert render.index('st.appendChild(controls);') < render.index("mode.id = 'zy-mode'") < render.index('st.appendChild(mode);') < render.index('const automatic = zygiskAutoCard(d, true);')
 assert "mode.className = 'zy-merged-subsection'" in render
 assert 'body.appendChild(mode);' not in render
-nav=render[render.index('body.appendChild(asbPageJump(['):render.index('const automatic = zygiskAutoCard(d);')]
+nav=render[render.index('body.appendChild(asbPageJump(['):render.index('const automatic = zygiskAutoCard(d, true);')]
 assert "['zy-status', T('zy_nav_controls', 'Controls')]" in nav
 for target in ("['zy-controls'","['zy-mode'","['zy-auto'","['zy-activity'"): assert target not in nav,target
 for token in ('#reportPage .lgr-row + .lgr-row, #zygiskPage .lgr-row + .lgr-row',
@@ -18945,7 +18960,7 @@ global.T=(k,d)=>ru[k]||d;global._zyGuard={enabled:true,level:'wakers'};global._z
 global._zygiskAutoBusy='';global._zygiskModeBusy=false;global.zygiskButtonIcon=()=>{};global.logReportNote=t=>document.createElement('div');
 global.deviceVal=(d,g,k)=>({auto_mode:'1',auto_profile:'battery',enabled_packages:'7'})[k]||'';
 global.document={createElement:()=>({children:[],className:'',textContent:'',classList:{add(){}},setAttribute(){},appendChild(x){this.children.push(x);return x;}})};
-eval(grab('function zygiskAutoCard(d)'));
+eval(grab('function zygiskAutoCard(d, compact)'));
 const card=zygiskAutoCard({});
 const text=[];(function walk(n){if(n.textContent)text.push(n.textContent);for(const c of n.children||[])walk(c);})(card);
 const all=text.join('\n');
