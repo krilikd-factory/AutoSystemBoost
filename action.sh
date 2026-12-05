@@ -3406,7 +3406,7 @@ fi
 # address is printed instead, and the WebUI already has a button for those who want it.
 echo ""
 echo "  ─────────────────────────────"
-echo "  💬  t.me/AutoSystemBoost"
+echo "  💬  t.me/KRILIKD"
 echo ""
 
 exit 0

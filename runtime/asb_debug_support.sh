@@ -1240,11 +1240,11 @@ bundle_share() {
       fi
     done
   done
-  if bundle_am -a android.intent.action.VIEW -d 'tg://resolve?domain=AutoSystemBoost&post=3&thread=3'; then
+  if bundle_am -a android.intent.action.VIEW -d 'tg://resolve?domain=KRILIKD&post=3&thread=3'; then
     echo 'opened=telegram'
     return 0
   fi
-  if bundle_am -a android.intent.action.VIEW -d 'https://t.me/AutoSystemBoost/3'; then
+  if bundle_am -a android.intent.action.VIEW -d 'https://t.me/KRILIKD/3'; then
     echo 'opened=browser'
     return 0
   fi

@@ -1485,7 +1485,7 @@ Screen-off Bluetooth battery test нужно сравнивать с тем же
 
 ## 🤝 20. Поддержка и ответственное сообщение
 
-- 💬 [Telegram](https://t.me/AutoSystemBoost)
+- 💬 [Telegram](https://t.me/KRILIKD)
 - 🐛 [GitHub issues](https://github.com/krilikd-factory/AutoSystemBoost/issues)
 - ⭐ [Репозиторий проекта](https://github.com/krilikd-factory/AutoSystemBoost)
 
