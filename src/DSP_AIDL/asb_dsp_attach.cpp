@@ -19,6 +19,7 @@
 // It re-checks periodically: audioserver restarts (and our own asb_audio_apply.sh triggers
 // one on slider changes) drop all effects, so the daemon re-attaches instead of dying.
 
+#include <dlfcn.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/system_properties.h>
@@ -176,7 +177,7 @@ static void asb_tunables_sig(char *out, size_t n) {
 // this daemon, bounded like any other follow restart.
 //
 // The state goes to /dev/.asb/dsp_ring for asbdiag, the action screen and the follow look:
-//   state=<off|on|music_on_primary|no_primary|create_failed> io=<handle> gain_mb=<n>
+//   state=<off|on|music_on_primary|no_primary|no_port_list|create_failed> io=<handle> gain_mb=<n>
 static sp<android::AudioEffect> g_ring;
 static int g_ring_pushed = -1;
 static char g_ring_sig[224] = "";
@@ -197,23 +198,77 @@ static void ring_publish(const char* state, int io, int gain_mb) {
     logline("ringtone: %s io=%d gain_mb=%d", state, io, gain_mb);
 }
 
+// Policy calls the ringtone instance needs, looked up when they are first used instead of
+// linked by name (V66 test37).
+//
+// Android 17 changed AudioSystem::listAudioPorts from (..., unsigned* num, audio_port_v7*
+// ports, unsigned* gen) to (..., std::vector<audio_port_v7>& ports, unsigned* gen). A daemon
+// built on the Android 16 tree and linked to the old name does not start at all on an Android 17
+// phone: the dynamic linker stops it before main() with "cannot locate symbol", nothing creates
+// the music effect, and +30 dB plays as stock audio. That is the 05.12 field log on test35 and
+// test36 (OnePlus 15, Android 17): attacher not running, no ringtone state, no tombstone.
+//
+// Both forms are looked up in libaudioclient at run time, so the daemon links on either
+// release, and a phone that has neither only loses the ringtone instance
+// (state=no_port_list), never the music one. getOutputForEffect has the same name on both
+// releases, and is looked up the same way so the music effect never depends on it either.
+// std::vector is the platform's libc++ one (std::__1), the daemon is built against it.
+typedef status_t (*ports_ptr_fn)(audio_port_role_t, audio_port_type_t, unsigned int*,
+                                 struct audio_port_v7*, unsigned int*);
+typedef status_t (*ports_vec_fn)(audio_port_role_t, audio_port_type_t,
+                                 std::vector<audio_port_v7>&, unsigned int*);
+typedef audio_io_handle_t (*out_for_fx_fn)(const effect_descriptor_t*);
+static ports_ptr_fn g_ports_ptr = nullptr;
+static ports_vec_fn g_ports_vec = nullptr;
+static out_for_fx_fn g_out_for_fx = nullptr;
+static int g_policy_syms = 0;   // 0 not looked up yet, 1 looked up
+
+static void policy_syms(void) {
+    if (g_policy_syms) return;
+    g_policy_syms = 1;
+    void* h = dlopen("libaudioclient.so", RTLD_NOW | RTLD_NOLOAD);
+    if (h == nullptr) h = dlopen("libaudioclient.so", RTLD_NOW);
+    if (h == nullptr) { logline("ringtone: libaudioclient not found: %s", dlerror()); return; }
+    g_ports_vec = reinterpret_cast<ports_vec_fn>(dlsym(h,
+        "_ZN7android11AudioSystem14listAudioPortsE17audio_port_role_t17audio_port_type_t"
+        "RNSt3__16vectorI13audio_port_v7NS3_9allocatorIS5_EEEEPj"));
+    g_ports_ptr = reinterpret_cast<ports_ptr_fn>(dlsym(h,
+        "_ZN7android11AudioSystem14listAudioPortsE17audio_port_role_t17audio_port_type_t"
+        "PjP13audio_port_v7S3_"));
+    g_out_for_fx = reinterpret_cast<out_for_fx_fn>(dlsym(h,
+        "_ZN7android11AudioSystem18getOutputForEffectEPK19effect_descriptor_s"));
+    logline("ringtone: port list %s, output-for-effect %s",
+            g_ports_vec ? "vector (Android 17+)" : (g_ports_ptr ? "pointer (Android 16)" : "missing"),
+            g_out_for_fx ? "found" : "missing");
+}
+
+// The open mix outputs, from whichever listAudioPorts form this release has.
+static bool mix_ports(std::vector<audio_port_v7>& ports) {
+    unsigned int gen = 0;
+    ports.clear();
+    if (g_ports_vec != nullptr)
+        return g_ports_vec(AUDIO_PORT_ROLE_SOURCE, AUDIO_PORT_TYPE_MIX, ports, &gen) == OK;
+    if (g_ports_ptr == nullptr) return false;
+    unsigned int num = 0;
+    if (g_ports_ptr(AUDIO_PORT_ROLE_SOURCE, AUDIO_PORT_TYPE_MIX, &num, nullptr, &gen) != OK ||
+        num == 0)
+        return false;
+    ports.resize(num);
+    if (g_ports_ptr(AUDIO_PORT_ROLE_SOURCE, AUDIO_PORT_TYPE_MIX, &num, ports.data(), &gen) != OK)
+        return false;
+    if (num < ports.size()) ports.resize(num);
+    return true;
+}
+
 // The primary output's I/O handle from the policy's list of open outputs: the flag first, the
 // mix port name ("primary output" in every audio_policy_configuration.xml seen) second.
 static audio_io_handle_t primary_output(void) {
-    unsigned int num = 0, gen = 0;
-    if (android::AudioSystem::listAudioPorts(AUDIO_PORT_ROLE_SOURCE, AUDIO_PORT_TYPE_MIX, &num,
-                                              nullptr, &gen) != OK || num == 0)
-        return AUDIO_IO_HANDLE_NONE;
-    std::vector<audio_port_v7> ports(num);
-    if (android::AudioSystem::listAudioPorts(AUDIO_PORT_ROLE_SOURCE, AUDIO_PORT_TYPE_MIX, &num,
-                                              ports.data(), &gen) != OK)
-        return AUDIO_IO_HANDLE_NONE;
-    if (num > ports.size()) num = ports.size();
-    for (unsigned int i = 0; i < num; i++)
-        if (ports[i].active_config.flags.output & AUDIO_OUTPUT_FLAG_PRIMARY)
-            return ports[i].ext.mix.handle;
-    for (unsigned int i = 0; i < num; i++)
-        if (strstr(ports[i].name, "primary") != nullptr) return ports[i].ext.mix.handle;
+    std::vector<audio_port_v7> ports;
+    if (!mix_ports(ports) || ports.empty()) return AUDIO_IO_HANDLE_NONE;
+    for (const audio_port_v7& p : ports)
+        if (p.active_config.flags.output & AUDIO_OUTPUT_FLAG_PRIMARY) return p.ext.mix.handle;
+    for (const audio_port_v7& p : ports)
+        if (strstr(p.name, "primary") != nullptr) return p.ext.mix.handle;
     return AUDIO_IO_HANDLE_NONE;
 }
 
@@ -242,12 +297,17 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
         time_t now = time(nullptr);
         if (!woke && now < g_ring_retry) return;
         g_ring_retry = now + 300;
+        policy_syms();
+        if ((g_ports_vec == nullptr && g_ports_ptr == nullptr) || g_out_for_fx == nullptr) {
+            ring_publish("no_port_list", 0, gain);
+            return;
+        }
         audio_io_handle_t prim = primary_output();
         if (prim == AUDIO_IO_HANDLE_NONE) { ring_publish("no_primary", 0, gain); return; }
         effect_descriptor_t d = {};
         d.type = kAsbTypeUuid;
         d.uuid = kAsbImplUuid;
-        if (android::AudioSystem::getOutputForEffect(&d) == prim) {
+        if (g_out_for_fx(&d) == prim) {
             ring_publish("music_on_primary", (int)prim, gain);
             return;
         }

@@ -16064,7 +16064,23 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "system/bin/asb
 SRC="$ROOT/src/DSP_AIDL/asb_dsp_attach.cpp"
 grep -q 'persist.asb.dsp.ring_gain_mb' "$SRC" || f "attacher does not read ring_gain_mb"
 grep -q 'AUDIO_SESSION_OUTPUT_MIX, prim);' "$SRC" || f "attacher does not place the instance on the primary output"
-grep -q 'getOutputForEffect(&d) == prim' "$SRC" || f "attacher does not refuse the music's own output"
+grep -q 'g_out_for_fx(&d) == prim' "$SRC" || f "attacher does not refuse the music's own output"
+# V66 test37: Android 17 changed AudioSystem::listAudioPorts; a daemon linked to the Android 16
+# name does not start at all there (no music effect, +30 dB plays as stock). The ringtone's policy
+# calls are looked up at run time, both forms, and never linked by name.
+grep -q 'android::AudioSystem::listAudioPorts\|android::AudioSystem::getOutputForEffect' "$SRC" && f "attacher links listAudioPorts/getOutputForEffect by name (does not start on Android 17)"
+grep -q 'RNSt3__16vectorI13audio_port_v7NS3_9allocatorIS5_EEEEPj' "$SRC" || f "attacher does not look up the Android 17 listAudioPorts"
+grep -q 'PjP13audio_port_v7S3_' "$SRC" || f "attacher does not look up the Android 16 listAudioPorts"
+grep -q 'ring_publish("no_port_list", 0, gain);' "$SRC" || f "attacher has no fallback when neither listAudioPorts exists"
+grep -q 'state=no_port_list' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not explain no_port_list"
+grep -q 'linker64 --list /data/adb/asb/asb_dsp_attach' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not say why the attacher cannot start"
+# The shipped binary itself: no Android-16-only or Android-17-only policy symbol among the ones
+# the dynamic linker must resolve before main().
+ATTB="$ROOT/src/DSP_AIDL/prebuilt/arm64-v8a/asb_dsp_attach"
+if command -v readelf >/dev/null 2>&1 && [ -f "$ATTB" ]; then
+  readelf -W --dyn-syms "$ATTB" 2>/dev/null | awk '$7 == "UND" { print $8 }' | grep -qE 'AudioSystem14listAudioPorts|AudioSystem18getOutputForEffect' \
+    && f "prebuilt asb_dsp_attach still links listAudioPorts/getOutputForEffect by name - rebuild it (Build DSP AIDL)"
+fi
 grep -q 'if (gain > 600) gain = 600;' "$SRC" || f "attacher does not cap the gain at +6 dB"
 # V66 test40: the music instance is created before the ringtone instance is looked at.
 awk '/g_wake = 0;/ { getline; if ($0 ~ /ring_tick/) bad = 1 } END { exit bad }' "$SRC" || f "attacher looks at the ringtone instance before the music one"
