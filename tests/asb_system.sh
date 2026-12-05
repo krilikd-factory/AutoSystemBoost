@@ -13631,7 +13631,7 @@ t_asbdiag_evolution_plan_runtime() (
 # Runtime (Evolution plan E2/E11/E15): the Evolution section gains, after its existing lines,
 # what each knob needs on this phone (pairs for 3 %, noise, or not measurable), the median and
 # share in favour while a test runs, where the screen-off blocks went (offw) and why they did
-# not begin (offg, shares of ticks), the autopilot and the measurement version; an older lab
+# not begin (offg, shares of ticks), the one Evolution mode and the measurement version; an older lab
 # without those lines gives one "no data" line. Plus a read-only Power Stats HAL presence line.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13650,8 +13650,9 @@ each() { _o=""; for sh in bash dash "busybox sh"; do command -v ${sh%% *} >/dev/
 cat > "$T/evo" <<'E'
 policy=ok
 generation=m3:9f8e7d
-autopilot=1
-confirm_each=0
+mode=report
+autopilot=0
+confirm_each=1
 kx|radio|trial|42|12|61|-8|60|150|250|0|-1
 kx|wake_lift|idle|0|2|0|0|-1|150|0|0|-1
 kx|membus_off|await_user|0|20|300|0|-1|150|0|1|120
@@ -13660,7 +13661,7 @@ offg|ticks=200|ok=0|charging=150|bus_off=0|records_busy=10|thermal=0|low_battery
 kmode|holdouts=1|canary_back=0|recheck_back=2|autopilot=1|confirm_each=0
 E
 o="$(each)"
-printf '%s\n' "$o" | grep -q '^  Evolution plan       : measurement version m3 (environment 9f8e7d) · autopilot on, confirm each off$' || fail "header: $o"
+printf '%s\n' "$o" | grep -q '^  Evolution plan       : measurement version m3 (environment 9f8e7d) · mode report$' || fail "header: $o"
 printf '%s\n' "$o" | grep -q '^    radio       trial        needs ~42 pair(s) for 3 % (noise ±6.1 % from 12 self-pair(s)) · median -0.8 %, 60 % of pairs in favour · stops at 150 pairs$' || fail "radio: $o"
 printf '%s\n' "$o" | grep -q '^    wake_lift   idle         pairs needed: not known yet (2 champion-vs-itself pair(s) so far)' || fail "wake_lift: $o"
 printf '%s\n' "$o" | grep -q 'wake_lift.*median' && fail "a median was shown for an idle knob: $o"
@@ -13676,7 +13677,10 @@ each | grep -q '^    why 0 pairs off screen: every block that began was lost (sh
 # An older Evolution check: the lab summary itself is read.
 grep -E '^(kx|offw|offg|kmode)[|]' "$T/evo" > "$T/lab"; printf 'policy=ok\n' > "$T/evo"
 o="$(each)"
-printf '%s\n' "$o" | grep -q 'measurement version not reported · autopilot on' && printf '%s\n' "$o" | grep -q '^    radio       trial' || fail "lab fallback: $o"
+printf '%s\n' "$o" | grep -q 'measurement version not reported · mode auto$' && printf '%s\n' "$o" | grep -q '^    radio       trial' || fail "lab fallback: $o"
+# Without a mode line the lab's own flags decide: "confirm each" is ask, otherwise auto.
+sed -i 's/confirm_each=0/confirm_each=1/' "$T/lab"
+each | grep -q 'measurement version not reported · mode ask$' || fail "lab fallback ask: $(each)"
 # An older lab: one line, no error.
 : > "$T/lab"
 o="$(each)"
@@ -13691,7 +13695,7 @@ chmod -R a-w "$T/root"
 each | grep -q '^  Power Stats HAL      : present (declared in /vendor/etc/vintf/manifest/power.stats.xml, 2 iio energy rail device(s)) - not used by ASB yet (read-only check)$' || fail "HAL present: $(each)"
 chmod -R u+w "$T/root"
 sed -n '/^# Power Stats HAL/,/^# end evolution plan$/p' "$T/ep.sh" | grep -E '>[^&]|tee |service |lshal|dumpsys|setprop|echo .*> ' | grep -v '2>/dev/null' && fail "the HAL check writes or runs a long command"
-echo "PASS asbdiag evolution plan: per knob stage, pairs needed with noise or 'not measurable', median and share in favour during a test, screen-off block losses and why blocks did not begin (shares of ticks), why 0 pairs, autopilot and measurement version, lab fallback, one 'no data' line for an older lab; Power Stats HAL presence read only"
+echo "PASS asbdiag evolution plan: per knob stage, pairs needed with noise or 'not measurable', median and share in favour during a test, screen-off block losses and why blocks did not begin (shares of ticks), why 0 pairs, the one mode (report/ask/auto, from the lab's flags when the line is missing) and measurement version, lab fallback, one 'no data' line for an older lab; Power Stats HAL presence read only"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

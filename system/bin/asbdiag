@@ -3850,7 +3850,7 @@ fi
 # the lab summary itself. Information only; an older lab without these lines says so once.
 _evp_src="${_evo:-}"
 printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]' \
-  || _evp_src="$(printf '%s\n' "$_evp_src" | grep -E '^(generation|autopilot|confirm_each)='; grep -E '^(kx|offw|offg|kmode)[|]' "${_slf:-/dev/.asb/smart_lab.txt}" 2>/dev/null)"
+  || _evp_src="$(printf '%s\n' "$_evp_src" | grep -E '^(generation|mode|autopilot|confirm_each)='; grep -E '^(kx|offw|offg|kmode)[|]' "${_slf:-/dev/.asb/smart_lab.txt}" 2>/dev/null)"
 if printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]'; then
   printf '%s\n' "$_evp_src" | awk -F'|' '
     function n(x) { return x ~ /^-?[0-9]+$/ }
@@ -3858,6 +3858,7 @@ if printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]'; then
     $1 ~ /^generation=/ { g = substr($0, 12) }
     $1 ~ /^autopilot=/ { ap = substr($0, 11) }
     $1 ~ /^confirm_each=/ { ce = substr($0, 14) }
+    $1 ~ /^mode=/ { md = substr($0, 6) }
     $1 == "kx" && NF == 12 && $2 ~ /^[a-z0-9_]+$/ {
       st = $3; nk++
       l = sprintf("    %-11s %-12s", $2, st)
@@ -3872,7 +3873,7 @@ if printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]'; then
     $1 == "offw" || $1 == "offg" || $1 == "kmode" { for (i = 2; i <= NF; i++) { split($i, kv, "="); if (kv[2] ~ /^-?[0-9]+$/) V[$1, kv[1]] = kv[2] + 0; S[$1] = 1 } }
     END {
       gm = g; ge = ""; if (index(g, ":")) { gm = substr(g, 1, index(g, ":") - 1); ge = substr(g, index(g, ":") + 1) }
-      print "  Evolution plan       : " (g != "" ? "measurement version " gm (ge != "" ? " (environment " ge ")" : "") : "measurement version not reported") " · autopilot " ((("kmode", "autopilot") in V ? V["kmode", "autopilot"] : ap) == 1 ? "on" : "off") ", confirm each " ((("kmode", "confirm_each") in V ? V["kmode", "confirm_each"] : ce) == 1 ? "on" : "off")
+      print "  Evolution plan       : " (g != "" ? "measurement version " gm (ge != "" ? " (environment " ge ")" : "") : "measurement version not reported") " · mode " (md ~ /^(report|ask|auto)$/ ? md : (((("kmode", "confirm_each") in V ? V["kmode", "confirm_each"] : ce) == 1) ? "ask" : "auto"))
       for (i = 1; i <= nk; i++) print K[i]
       if (S["offw"]) {
         b = V["offw", "begun"]; k = V["offw", "kept"]

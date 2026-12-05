@@ -4358,21 +4358,20 @@ html[data-asb-theme="light"] .evo-pg-btn.stop { color: #8a1c12; background: #fff
 @media (forced-colors: active) { .evo-busy-bar > span { background: Highlight; } }
 html[data-asb-theme="light"] .evo-busy-t { color: #1b2a26; }
 html[data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: rgba(138,75,0,.55); }
-/* Evolution plan E22/E23 (test58): the four-line card on top, its two switches (the shared
- * .cfg-switch track with the cobalt accent when on), the Apply / Decline box for a knob waiting
- * for the user, and the Details block that holds the earlier page. */
+/* Evolution plan E22/E23 (test58): the four-line card on top, its one mode as three radio
+ * buttons in the page's own button style (cobalt accent on the chosen one), the Apply / Decline
+ * box for a knob waiting for the user, and the Details block that holds the earlier page. */
 .evo-sum .lgr-row[data-evok] .lgr-v { font-weight: 650; }
-.evo-mode { display: grid; gap: 10px; margin: 10px 0 2px; padding-top: 10px; border-top: 1px solid var(--border); }
-.evo-sw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.evo-sw-t { flex: 1 1 auto; min-width: 0; }
-.evo-sw-t b { display: block; font-size: 13.5px; font-weight: 750; color: var(--evolution-ink); line-height: 1.3; overflow-wrap: break-word; }
-.evo-sw-t small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); overflow-wrap: break-word; }
-button.cfg-switch.evo-sw { padding: 0; margin: 0; font: inherit; -webkit-appearance: none; appearance: none; }
-.evo-pg .cfg-switch.evo-sw.on { background: linear-gradient(135deg, var(--evolution-tint-strong), var(--evolution-accent)), var(--evolution-base);
-  border-color: var(--evolution-accent); box-shadow: 0 0 12px var(--evolution-glow), inset 0 1px 0 rgba(225,235,255,.22); }
-html[data-asb-theme="light"] .evo-pg .cfg-switch.evo-sw.on { background: var(--evolution-accent); border-color: var(--evolution-accent); box-shadow: 0 2px 9px var(--evolution-glow); }
-.evo-pg .cfg-switch.evo-sw:focus-visible { outline: 2px solid var(--evolution-accent); outline-offset: 2px; }
-.evo-pg .cfg-switch.evo-sw:disabled { opacity: .45; cursor: default; }
+.evo-mode { display: grid; gap: 8px; margin: 10px 0 2px; padding-top: 10px; border-top: 1px solid var(--border); }
+.evo-pg-btn.evo-mode-opt { position: relative; padding: 9px 12px; padding-inline-start: 36px; text-align: start; }
+.evo-mode-opt b { display: block; font-size: 13.5px; font-weight: 750; line-height: 1.3; overflow-wrap: break-word; }
+.evo-pg-btn.evo-mode-opt small { margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); opacity: 1; }
+.evo-mode-opt::before { content: ''; position: absolute; inset-inline-start: 12px; top: 11px; width: 16px; height: 16px; box-sizing: border-box;
+  border-radius: 50%; border: 1.5px solid var(--evolution-rim); }
+.evo-mode-opt[aria-checked="true"] { border-color: var(--evolution-accent); background: var(--evolution-tint-strong);
+  box-shadow: inset 0 0 0 1px var(--evolution-accent), 0 0 12px var(--evolution-glow); }
+.evo-mode-opt[aria-checked="true"]::before { border: 5px solid var(--evolution-accent); background: var(--evolution-base); }
+html[data-asb-theme="light"] .evo-mode-opt[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--evolution-accent), 0 2px 9px var(--evolution-glow); }
 .evo-ask { margin: 10px 0 2px; padding: 10px; border-radius: 12px; border: 1px solid var(--evolution-accent); background: var(--evolution-tint); }
 .evo-ask-t { font-size: 14px; font-weight: 750; line-height: 1.35; color: var(--evolution-ink); overflow-wrap: break-word; }
 .evo-ask-v { margin-top: 3px; font-size: 12px; color: var(--text-secondary); overflow-wrap: break-word; }
@@ -4386,7 +4385,7 @@ html[data-asb-theme="light"] .evo-pg .cfg-switch.evo-sw.on { background: var(--e
 html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evolution-tint-strong); }
 @media (forced-colors: active) {
   .evo-ask { background: Canvas !important; border-color: ButtonBorder !important; }
-  .evo-pg .cfg-switch.evo-sw.on { background: Highlight !important; border-color: Highlight !important; }
+  .evo-mode-opt[aria-checked="true"]::before { border-color: Highlight !important; }
 }
 
 /* dev18: Infirmary page - the hero line and the Battery Fix stepper card. */
@@ -14052,8 +14051,8 @@ const EVOX_ACT = {"start_aa": ["evox_act_aa", "Start the accuracy check", "start
 const EVOX_ARMS = ['bus free', 'bus 50%', 'bus lowest'];
 /* Evolution plan E22/E23 (test58): the lab's own per-knob line (kx|), why sleep blocks were lost
  * (offw|) or never began (offg|) and the autopilot counters (kmode|), passed through by the
- * Executor's status from asb_evolution.sh status. The autopilot, "confirm each" and the answer
- * to a knob waiting for the user are asb_evolution.sh's own commands. EVOK_STAGES is in the
+ * Executor's status from asb_evolution.sh status. The mode and the answer to a knob waiting
+ * for the user are asb_evolution.sh's own commands. EVOK_STAGES is in the
  * order the top card picks the knob it talks about. */
 const EVO_CMD = function (a) { return 'MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_evolution.sh') + ' ' + a; };
 const EVOK_STAGES = ['await_user', 'await_engine', 'canary', 'holdout', 'recheck', 'trial', 'idle'];
@@ -14315,10 +14314,19 @@ function evoxBusy(sec, text) {
 const EVOX_STOPPED = ['restored', 'released', 'restoring', 'nothing_running'];
 /* E22/E23: the four lines. Each one is built only from what the status lines say; no saving is
  * computed here and a missing line reads as unknown, never as zero. */
+/* One mode for what happens to a change found twice (asb_evolution.sh mode): reports only, ask
+ * before each change, or the autopilot. An older engine without mode= is read the way the lab
+ * reads its two files: "confirm each" means ask, otherwise the lab applies a change itself. */
+const EVOK_MODES = ['report', 'ask', 'auto'];
+const EVOK_MODE_TEXT = {"report": "Reports only", "ask": "Ask before each change", "auto": "Autopilot"};
+const EVOK_MODE_SUB = {"report": "Experiments run and what they find is shown here. Nothing is applied.",
+  "ask": "A change found twice waits here for your Apply or Decline.",
+  "auto": "Applies a change found twice by itself, under a canary with automatic rollback. You can switch it off at any time."};
 function evokMode(g) {
+  if (EVOK_MODES.indexOf(g.kv.mode) >= 0) return g.kv.mode;
   const km = g.kmode || {};
-  const b = function (v, alt) { return v === '1' ? true : v === '0' ? false : alt === 1 ? true : alt === 0 ? false : null; };
-  return { auto: b(g.kv.autopilot, km.autopilot), each: b(g.kv.confirm_each, km.confirm_each) };
+  const each = g.kv.confirm_each !== undefined ? g.kv.confirm_each : km.confirm_each === undefined ? null : String(km.confirm_each);
+  return each === '1' ? 'ask' : each === '0' ? 'auto' : null;
 }
 /* The knob the card talks about: the one nearest to needing someone (EVOK_STAGES order). */
 function evokFocus(g) {
@@ -14381,15 +14389,21 @@ function evokLast(g) {
   if (km.holdouts) out.push(T('evok_holdouts', 'repeat checks: %s').replace('%s', String(km.holdouts)));
   return out.length ? out.join(' · ') : T('evok_last_none', 'no decision yet');
 }
-function evokSwitch(box, which, on, label, sub, enabled) {
-  const row = evoxEl('div', 'evo-sw-row');
-  const t = evoxEl('div', 'evo-sw-t'); t.appendChild(evoxEl('b', '', label)); t.appendChild(evoxEl('small', '', sub)); row.appendChild(t);
-  const sw = evoxEl('button', 'cfg-switch evo-sw' + (on ? ' on' : '') + (_evoPg.busy === 'mode:' + which ? ' busy' : ''));
-  sw.type = 'button'; sw.setAttribute('role', 'switch'); sw.setAttribute('data-evo-sw', which);
-  sw.setAttribute('aria-checked', on === null ? 'mixed' : on ? 'true' : 'false'); sw.setAttribute('aria-label', label);
-  sw.disabled = !enabled || on === null;
-  sw.onclick = function () { evolutionPageMode(which); };
-  row.appendChild(sw); box.appendChild(row);
+function evokModeName(m) { return m ? T('evok_m_' + m, EVOK_MODE_TEXT[m]) : T('evo_unknown', 'unknown'); }
+/* The mode as one choice of three (radio buttons in the page's own button style). */
+function evokModePick(sec, mode, enabled) {
+  const box = evoxEl('div', 'evo-mode'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', T('evok_r_mode', 'Mode'));
+  EVOK_MODES.forEach(function (m) {
+    const b = evoxEl('button', 'evo-pg-btn evo-mode-opt' + (_evoPg.busy === 'mode:' + m ? ' busy' : ''));
+    b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('data-evo-mode', m);
+    b.setAttribute('aria-checked', mode === m ? 'true' : 'false');
+    b.appendChild(evoxEl('b', '', evokModeName(m)));
+    b.appendChild(evoxEl('small', '', T('evok_m_' + m + '_sub', EVOK_MODE_SUB[m])));
+    b.disabled = !enabled || mode === null;
+    b.onclick = function () { evolutionPageMode(m); };
+    box.appendChild(b);
+  });
+  sec.appendChild(box);
 }
 function evokSummary(root, g, fresh) {
   const sec = evoxSec(root, T('evok_h', 'Evolution at a glance'), 'evo-hero evo-sum');
@@ -14400,7 +14414,8 @@ function evokSummary(root, g, fresh) {
   if (!g.kx.length) now = T('evok_now_nolab', 'The Smart lab publishes no progress yet (it runs on the Smart profile)');
   else if (!x) now = T('evok_now_idle', EVOK_NOW_TEXT.idle);
   else {
-    now = T('evok_now_' + x.stage, EVOK_NOW_TEXT[x.stage]).replace('%s', evolutionKnobName(x.knob));
+    now = (x.stage === 'await_user' && mode === 'report' ? T('evok_now_found', '%s: a better value was found, not applied (reports only)')
+      : T('evok_now_' + x.stage, EVOK_NOW_TEXT[x.stage])).replace('%s', evolutionKnobName(x.knob));
     if (x.wait !== null && (x.stage === 'await_user' || x.stage === 'await_engine')) now += ' · ' + T('evok_waiting', 'waiting %s').replace('%s', evokDur(x.wait));
     if (fx.more) now += ' · ' + T('evok_now_more', '+%s more in progress').replace('%s', String(fx.more));
   }
@@ -14409,7 +14424,8 @@ function evokSummary(root, g, fresh) {
   const have = x ? evokPairs(g, x.knob) : null;
   const sleep = evokSleep(g);
   const miss = [];
-  if (x && x.stage === 'await_user') miss.push(T('evok_miss_user', 'your answer: Apply or Decline below'));
+  if (x && x.stage === 'await_user') miss.push(mode === 'report' ? T('evok_miss_report', 'nothing: in reports only a finding is not applied')
+    : T('evok_miss_user', 'your answer: Apply or Decline below'));
   else if (x) {
     const n = evokNeed(x, have); if (n) miss.push(n);
     if ((have === null || have === 0) && sleep) miss.push(sleep.text);
@@ -14422,8 +14438,7 @@ function evokSummary(root, g, fresh) {
   row('miss', T('evok_r_miss', 'Missing'), miss.length ? miss.join(' · ') : (g.kx.length ? T('evok_miss_none', 'nothing: no experiment is waiting for data') : T('evo_unknown', 'unknown')), short);
   /* 3. The last decision. 4. The mode. */
   row('last', T('evok_r_last', 'Last decision'), evokLast(g));
-  const onoff = function (v) { return v === null ? T('evo_unknown', 'unknown') : v ? T('evok_on', 'on') : T('evok_off', 'off'); };
-  row('mode', T('evok_r_mode', 'Mode'), T('evok_mode_auto', 'Autopilot: %s').replace('%s', onoff(mode.auto)) + ' · ' + T('evok_mode_each', 'Confirm each change: %s').replace('%s', onoff(mode.each)));
+  row('mode', T('evok_r_mode', 'Mode'), evokModeName(mode));
   /* E23: a phone that never falls asleep is named, with the page that can tell why. */
   if (sleep && sleep.busy && miss.indexOf(sleep.text) >= 0) {
     evoxNote(sec, T('evok_busy_hint', 'The phone does not fall asleep, so experiments in sleep cannot run. Open the Infirmary to see what keeps it awake.'), true);
@@ -14432,13 +14447,19 @@ function evokSummary(root, g, fresh) {
     b.onclick = function () { cfgOpenInfirmary(); };
     cta.appendChild(b); sec.appendChild(cta);
   }
-  /* A knob waiting for the user: Apply (a second tap within 4 s, like every promotion) / Decline. */
+  /* A knob waiting for the user: Apply (a second tap within 4 s, like every promotion) / Decline.
+   * In "reports only" the same knob is a finding: shown with its values, no buttons. */
   const can = fresh && !_evoPg.busy;
   g.kx.filter(function (k) { return k.stage === 'await_user'; }).forEach(function (k) {
-    const ask = evoxEl('div', 'evo-ask'); ask.setAttribute('data-evo-ask', k.knob);
-    ask.appendChild(evoxEl('div', 'evo-ask-t', T('evok_ask', '%s: apply the new value?').replace('%s', evolutionKnobName(k.knob))));
+    const ask = evoxEl('div', 'evo-ask'); ask.setAttribute(mode === 'report' ? 'data-evo-found' : 'data-evo-ask', k.knob);
+    ask.appendChild(evoxEl('div', 'evo-ask-t', (mode === 'report' ? T('evok_found', '%s: a better value was found') : T('evok_ask', '%s: apply the new value?'))
+      .replace('%s', evolutionKnobName(k.knob))));
     const e = g.ev.filter(function (v) { return v.knob === k.knob; })[0];
     if (e && e.trying && e.best) ask.appendChild(evoxEl('div', 'evo-ask-v', T('evok_ask_val', 'new: %1 · now: %2').replace('%1', e.trying).replace('%2', e.best)));
+    if (mode === 'report') {
+      ask.appendChild(evoxEl('div', 'evo-ask-v', T('evok_found_hint', 'Not applied. To apply it, choose "Ask before each change".')));
+      sec.appendChild(ask); return;
+    }
     const acts = evoxEl('div', 'evo-ask-acts');
     [['allow', 'evo-ask-yes', T('evok_apply', 'Apply')], ['deny', 'evo-ask-no', T('evok_decline', 'Decline')]].forEach(function (a) {
       const armed = a[0] === 'allow' && _evoPg.armed === 'confirm:' + k.knob;
@@ -14449,30 +14470,21 @@ function evokSummary(root, g, fresh) {
     });
     ask.appendChild(acts); sec.appendChild(ask);
   });
-  /* The two switches: one consent for the autopilot, and "confirm each change". */
-  const box = evoxEl('div', 'evo-mode');
-  evokSwitch(box, 'autopilot', mode.auto, T('evok_sw_auto', 'Autopilot'),
-    T('evok_sw_auto_sub', 'Applies a change found twice by itself, under a canary with automatic rollback. One consent; you can turn it off at any time.'), can);
-  evokSwitch(box, 'confirm-each', mode.each, T('evok_sw_each', 'Confirm each change'),
-    T('evok_sw_each_sub', 'Before each change is applied, the engine waits for your Apply or Decline here.'), can);
-  sec.appendChild(box);
+  evokModePick(sec, mode, can);
   if (_evoPg.kmsg) evoxNote(sec, _evoPg.kmsg);
 }
-async function evolutionPageMode(which) {
-  if (which !== 'autopilot' && which !== 'confirm-each') return;
+async function evolutionPageMode(want) {
+  if (EVOK_MODES.indexOf(want) < 0) return;
   if (_evoPg.busy || _evoPg.err || !_evoPg.data) return;
-  const cur = evokMode(_evoPg.data)[which === 'autopilot' ? 'auto' : 'each'];
-  if (cur === null) return;
-  const want = cur ? 'off' : 'on';
-  _evoPg.busy = 'mode:' + which; _evoPg.kmsg = ''; _evoPg.armed = ''; evolutionPagePaint();
+  const cur = evokMode(_evoPg.data);
+  if (cur === null || cur === want) return;
+  _evoPg.busy = 'mode:' + want; _evoPg.kmsg = ''; _evoPg.armed = ''; evolutionPagePaint();
   let r = null;
-  try { r = await asbRunDetached('evok', EVO_CMD(which + ' ' + want), 30000); } catch (e) { r = null; }
+  try { r = await asbRunDetached('evok', EVO_CMD('mode ' + want), 30000); } catch (e) { r = null; }
   const res = r ? (/^result=([a-z_]+)$/m.exec(r.stdout || '') || [])[1] : '';
-  const k = (which === 'autopilot' ? 'evok_res_auto_' : 'evok_res_each_') + want;
-  const txt = { evok_res_auto_on: 'Autopilot is on', evok_res_auto_off: 'Autopilot is off',
-    evok_res_each_on: 'Each change will ask you first', evok_res_each_off: 'Changes are no longer confirmed one by one' };
-  _evoPg.kmsg = res === want ? T(k, txt[k]) : T('evok_res_fail', 'The mode could not be changed. Nothing else was changed.');
-  if (res === want) uiSound(want === 'on' ? 'toggle_on' : 'toggle_off');
+  const txt = { report: 'Reports only: nothing will be applied', ask: 'Each change will ask you first', auto: 'Autopilot: a change found twice is applied under the canary' };
+  _evoPg.kmsg = res === want ? T('evok_res_mode_' + want, txt[want]) : T('evok_res_fail', 'The mode could not be changed. Nothing else was changed.');
+  if (res === want) uiSound(want === 'auto' ? 'toggle_on' : 'toggle_off');
   _evoPg.busy = '';
   await evolutionPageLoad();
 }
@@ -14669,7 +14681,11 @@ function evonNightPaint(b) {
         T('evon_wakes', '%s sleeps').replace('%s', String(parseInt(n.suspends, 10) || 0))].concat(n.ksrc === 'battery' ? [T('evon_ksrc', 'kernel counter')] : []).join(' · '), n.applied === '0');
   });
   const acts = evoxEl('div', 'evo-pg-acts');
-  if (p && p.state === 'await') { acts.appendChild(evonBtn(T('evon_allow', 'Apply the winner'), 'night', 'confirm allow')); acts.appendChild(evonBtn(T('evon_deny', 'Keep the old value'), 'night', 'confirm deny')); }
+  if (p && p.state === 'await') {
+    if (kv.mode === 'report') evoxNote(b, T('evok_found_hint', 'Not applied. To apply it, choose "Ask before each change".'));
+    else acts.appendChild(evonBtn(T('evon_allow', 'Apply the winner'), 'night', 'confirm allow'));
+    acts.appendChild(evonBtn(T('evon_deny', 'Keep the old value'), 'night', 'confirm deny'));
+  }
   acts.appendChild(on ? evonBtn(T('evon_stop', 'Stop night experiments'), 'night', 'stop') : evonBtn(T('evon_start', 'Start night experiments'), 'night', 'start'));
   b.appendChild(acts);
   evoxNote(b, T('evon_note', 'A setting is tried only at night with the screen off and comes back when the screen turns on. A winner is applied only after enough pairs of nights, with the autopilot or your confirmation, and a canary takes it back if the next nights get dearer.'));
