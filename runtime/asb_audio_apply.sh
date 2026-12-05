@@ -74,7 +74,7 @@ _persist_ctx() {
 # vendor code is meant to read.
 _dspp() {
   _persist "persist.asb.dsp.$1" "$2"; _persist_ctx "persist.vendor.asb.dsp.$1" "$2"; _dspp_rc=$?
-  [ "$1" = enable ] && _dsp_enable_mirror
+  [ "$1" = enable ] && { _dsp_enable_mirror; _dsp_offload_back; }
   return "$_dspp_rc"
 }
 
@@ -89,6 +89,14 @@ _dsp_enable_mirror() {
     return 0
   fi
   rm -f "$_dem.tmp.$$" "$_dem" 2>/dev/null
+  return 0
+}
+# V66 test36: the DSP turned off - offload back to what it was before asb_dsp_follow.sh took
+# it away for the music (only when it did).
+_dsp_offload_back() {
+  [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = 1 ] && return 0
+  [ -f "${ASB_DSP_OFFLOAD_STATE:-/dev/.asb/dsp_offload}" ] || return 0
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" --release </dev/null >/dev/null 2>&1
   return 0
 }
 

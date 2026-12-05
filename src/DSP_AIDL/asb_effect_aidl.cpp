@@ -260,7 +260,9 @@ class AsbLoudnessContext final : public EffectContext {
                          << " tp=" << mCore.tp_on << " la_frames=" << mCore.la_frames
                          << " la_fallback=" << mCore.la_fallback << " eq_mask=" << mCore.eq_mask
                          << " dc=" << mCore.dc_on << " limited_frames=" << mCore.limited_frames
-                         << " max_detected_peak=" << mCore.max_detected_peak;
+                         << " max_detected_peak=" << mCore.max_detected_peak
+                         << " allowed=" << mDeviceAllowed << " dev_known=" << mDeviceKnown
+                         << " bt=" << mIsBluetooth << " filter=" << (mOutFilter[0] ? mOutFilter : "all");
         }
         s.status = STATUS_OK;
         s.fmqConsumed = samples;
@@ -288,6 +290,13 @@ class AsbLoudnessContext final : public EffectContext {
             if (c == "bt-a2dp" || c == "bt-le" || c == "bt-sco") { mIsBluetooth = true; break; }
         }
         evaluateDevice();
+        // 05.12 report: +30 dB applied, effect ACTIVE on the music's mixer, nothing audible
+        // with outputs=bt. Which device the framework names here decides the output filter,
+        // and nothing showed it.
+        LOG(WARNING) << "ASB device: count=" << devs.size() << " type=" << static_cast<int>(mDeviceType)
+                     << " connection=" << (devs.empty() ? std::string("-") : devs.front().connection)
+                     << " bt=" << mIsBluetooth << " allowed=" << mDeviceAllowed
+                     << " filter=" << (mOutFilter[0] ? mOutFilter : "all");
     }
 
 

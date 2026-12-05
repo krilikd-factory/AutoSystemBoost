@@ -102,6 +102,7 @@ T_A_HEAT="gain réduit à cause de la chaleur : batterie %s °C, haut-parleur ·
 T_A_SUSP="mis en pause par Android : une app a son propre effet sonore sur cette sortie"
 T_A_ON_STRAND="agit sur : %s · lecture en cours sur %s → NON traité : l'effet est resté sur une autre sortie (%s), la musique passe par %s à %s Hz ; ASB le rattache quelques secondes après le début de la lecture"
 T_A_ON_DIRECT="agit sur : %s · lecture en cours sur %s → NON traité : la musique va vers une sortie directe à %s Hz (%s), où Android n'accepte aucun effet ; désactivez la sortie Hi-Res / directe du lecteur pour que le DSP agisse"
+T_A_ON_OFFLOAD="agit sur : %s · lecture en cours sur %s → pas encore traité : le lecteur envoie la musique sur le chemin offload matériel (%s Hz), qui n'accepte aucun effet ; ASB coupe l'offload pour la musique tant que le DSP est actif, la piste suivante (ou après pause/lecture) passe par le DSP"
 T_C_LEVEL="niveau de traitement %s"
 T_C_APPS="%s applis de retouche"
 T_C_CFG="config. de retouche : %s"

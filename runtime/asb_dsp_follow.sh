@@ -14,6 +14,16 @@
 # A direct, bit-perfect or MMAP output takes no effect at all (an Android rule); that is
 # recorded, nothing is restarted.
 #
+# Music on a compress-offload output (V66 test36, 05.12 log: Bluetooth on AudioOut_9D type 4,
+# the effect on the 48 kHz mixer, no difference on or off) is decoded in the audio DSP, where
+# Android admits no effect without offload support. There ASB sets audio.offload.disable=true,
+# which the audio policy reads for every new track, and restarts the attacher: enabling a
+# global effect without offload support makes AudioFlinger invalidate the offloaded music
+# tracks, so the player reopens them on a mixer, where the effect follows the music. The value
+# found before is kept in /dev/.asb/dsp_offload and put back by "--release" (service.sh and
+# asb_audio_apply.sh call it when the DSP turns off or its output is not selected), so offload
+# stays off only while the DSP has music to process.
+#
 # Writes /dev/.asb/dsp_follow (where=, eff=, play=, play_type=, play_rate=, restarts=, at=,
 # result=) for the action screen and asbdiag, and one line per restart to the module's
 # vendor_mounts.log.
@@ -24,6 +34,17 @@ ATT="${ASB_DSP_ATTACH_BIN:-/data/adb/asb/asb_dsp_attach}"
 EVLOG="${ASB_DSP_FOLLOW_LOG:-/data/adb/asb/vendor_mounts.log}"
 WAIT="${ASB_DSP_FOLLOW_WAIT:-6}"
 MAXN="${ASB_DSP_FOLLOW_MAX:-4}"
+OFF="${ASB_DSP_OFFLOAD_STATE:-/dev/.asb/dsp_offload}"
+_rp() { resetprop -n "$1" "$2" >/dev/null 2>&1 || setprop "$1" "$2" >/dev/null 2>&1; }
+
+if [ "${1:-}" = "--release" ]; then
+  [ -f "$OFF" ] || exit 0
+  _prev="$(sed -n 's/^prev=//p' "$OFF" 2>/dev/null | head -n 1)"
+  _rp audio.offload.disable "${_prev:-false}"
+  rm -f "$OFF" 2>/dev/null
+  echo "ts=$(date +%s 2>/dev/null) action=dsp_offload_restored value=${_prev:-false}" >> "$EVLOG" 2>/dev/null
+  exit 0
+fi
 
 [ -r "$MODDIR/runtime/asb_dsp_live.sh" ] || exit 0
 . "$MODDIR/runtime/asb_dsp_live.sh"
@@ -59,10 +80,19 @@ now="$(date +%s 2>/dev/null)"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
 # the policy carried it off the primary output (moved) or the music moved onto it (shared).
 w="$(asb_dsp_live_where "" "$route")"
 case "$w" in
-  where=stranded*|*" ring=moved"*|*" ring=shared"*)
+  where=stranded*|where=offload*|*" ring=moved"*|*" ring=shared"*)
     sleep 4
     w="$(asb_dsp_live_where "" "$route")"
-    case "$w" in where=stranded*|*" ring=moved"*|*" ring=shared"*) ;; *) _save "$w" "moved_by_android"; exit 0 ;; esac
+    case "$w" in where=stranded*|where=offload*|*" ring=moved"*|*" ring=shared"*) ;; *) _save "$w" "moved_by_android"; exit 0 ;; esac
+    _off=""
+    case "$w" in
+      where=offload*)
+        _off=1
+        if [ ! -f "$OFF" ]; then
+          echo "prev=$(getprop audio.offload.disable 2>/dev/null)" > "$OFF.tmp" 2>/dev/null && mv -f "$OFF.tmp" "$OFF" 2>/dev/null
+        fi
+        _rp audio.offload.disable true ;;
+    esac
     if [ "$n" -ge "$MAXN" ]; then _save "$w" "limit"; exit 0; fi
     [ -f "$ATT" ] || { _save "$w" "no_attacher"; exit 0; }
     _log=/dev/null
@@ -78,7 +108,8 @@ case "$w" in
     _was="$w"
     sleep 6
     w="$(asb_dsp_live_where "" "$route")"
-    _r="reattached"; case "$w" in where=on_music*) _r="reattached_on_music" ;; where=stranded*) _r="reattached_still_stranded" ;; esac
+    _r="reattached"; case "$w" in where=on_music*) _r="reattached_on_music" ;; where=stranded*) _r="reattached_still_stranded" ;; where=offload*) _r="reattached_still_offload" ;; esac
+    [ -n "$_off" ] && _r="offload_off_${_r#reattached_}"
     case "$_was" in
       *" ring=moved"*|*" ring=shared"*)
         case "$w" in *" ring=ok"*) _r="${_r}_ring_ok" ;; *" ring="*) _r="${_r}_ring_$(_kv ring "$w")" ;; esac ;;

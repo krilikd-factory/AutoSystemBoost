@@ -102,6 +102,7 @@ T_A_HEAT="因发热降低增益：电池 %s °C，扬声器 · 低于 40 °C 恢
 T_A_SUSP="被 Android 暂停：某个应用在此输出上启用了自己的音效"
 T_A_ON_STRAND="作用于：%s · 当前在 %s 播放 → 未处理：效果留在另一个输出 (%s)，音乐经 %s 以 %s Hz 播放；ASB 会在播放开始几秒后重新挂载"
 T_A_ON_DIRECT="作用于：%s · 当前在 %s 播放 → 未处理：音乐走 %s Hz 直通输出 (%s)，Android 不允许任何效果进入；关闭播放器的 Hi-Res / 直通输出，DSP 才能生效"
+T_A_ON_OFFLOAD="作用于：%s · 当前在 %s 播放 → 尚未处理：播放器把音乐送入硬件 offload 通路 (%s Hz)，该通路不接受任何效果；DSP 开启期间 ASB 会为音乐关闭 offload，下一首（或暂停/播放后）即经过 DSP"
 T_C_LEVEL="处理等级 %s"
 T_C_APPS="%s 个美颜应用"
 T_C_CFG="美颜配置：%s"

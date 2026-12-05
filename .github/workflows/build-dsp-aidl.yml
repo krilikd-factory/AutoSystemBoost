@@ -533,7 +533,8 @@ jobs:
           # 2026-12-05: the tree still ships build/release/aconfig/ap2a, but release_config.mk
           # now refuses it ("disallowed for build") and lunch returns 0 anyway, leaving
           # TARGET_RELEASE unset. So each candidate is tried in turn and only counts when
-          # get_build_var reports it back. bp4a is the Android 16 line the OP15 runs.
+          # lunch exports it back (get_build_var printed nothing on the 2026-12-05 run even
+          # after a good bp4a lunch, so the exported variable is read first). bp4a is the Android 16 line the OP15 runs.
           RELS="ap2a bp4a aosp_current trunk_staging trunk_stable $(echo "$RELEASES" | tr '\n' ' ')"
           echo "release candidates: $RELS"
           _lunched=0
@@ -547,8 +548,13 @@ jobs:
           for prod in aosp_arm64 aosp_cf_arm64_only_phone aosp_cf_arm64_phone; do
             combo="${prod}-${REL}-userdebug"
             echo "--- trying lunch $combo ---"
-            if lunch "$combo" && [ "$(get_build_var TARGET_RELEASE 2>/dev/null)" = "$REL" ]; then
-              _lunched=1; echo "lunch OK: $combo"; break
+            unset TARGET_RELEASE
+            if lunch "$combo"; then
+              _tr="${TARGET_RELEASE:-$(get_build_var TARGET_RELEASE 2>/dev/null)}"
+              echo "lunch $combo: TARGET_RELEASE=${_tr:-<unset>}"
+              if [ "$_tr" = "$REL" ]; then
+                _lunched=1; echo "lunch OK: $combo"; break
+              fi
             fi
             echo "lunch $combo did not set TARGET_RELEASE=$REL"
           done
