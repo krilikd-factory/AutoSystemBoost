@@ -1309,7 +1309,7 @@ const PRELIM = sub(sub(sub(sub(BASE, 'x_sel_pairs=0', 'x_sel_pairs=3'), 'x_sel_m
   chk(!v.loading && v.cls.body && v.cls.sec && v.cls.note, 'loaded page not on the shared primitives / loading still shown');
   chk(v.secs <= 4, 'more than four basic blocks: ' + v.secs);
   chk(v.primary === 'start_aa' && v.basicActs.join() === 'start_aa:on' && v.basicDisabled === 0, 'E1 primary/basic actions: ' + v.primary + ' ' + v.basicActs);
-  chk(/field A\/A needed first/.test(v.txt) && /memory bus found: a field A\/A is needed first/.test(v.txt) && !/no limit reported/.test(v.txt), 'E1 hero: ' + v.basicTxt.slice(0, 200));
+  chk(/an accuracy check is needed first/.test(v.txt) && /memory bus found: an accuracy check is needed first/.test(v.txt) && !/no limit reported/.test(v.txt), 'E1 hero: ' + v.basicTxt.slice(0, 200));
   chk(!/x_|ctl\||32775|aa_required|field_aa_required|5fc4f0f0e8d6/.test(v.basicTxt), 'raw codes on the basic screen: ' + v.basicTxt);
   chk(/No proven result yet/.test(v.basicTxt) && !/%/.test(v.basicTxt), 'no evidence -> no proven result, no percentage');
   /* 3. Repaints / theme / folds: no new read. Entry: exactly one. */
@@ -1325,7 +1325,7 @@ const PRELIM = sub(sub(sub(sub(BASE, 'x_sel_pairs=0', 'x_sel_pairs=3'), 'x_sel_m
   await p.evaluate(() => cfgOpenEvolution()); await p.waitForTimeout(150);
   await answer(2, E0); await answer(1, E1);
   v = await look();
-  chk(/memory-bus probe not published yet/.test(v.txt) && !/field A\/A needed first/.test(v.txt), 'an older answer painted over a newer one: ' + v.basicTxt.slice(0, 160));
+  chk(/memory-bus probe not published yet/.test(v.txt) && !/an accuracy check is needed first/.test(v.txt), 'an older answer painted over a newer one: ' + v.basicTxt.slice(0, 160));
   chk(/memory-bus experiment only/.test(v.txt) && !/no limit reported/.test(v.txt), 'E0 scope/reason: ' + v.basicTxt.slice(0, 200));
   await p.evaluate(() => { const d = document.querySelector('#evoPageRoot details[data-fold=build]'); d.open = true; }); await p.waitForTimeout(40);
   v = await look();
@@ -1563,7 +1563,7 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     chk(en ? /about 24 pairs needed on this phone, 0 measured/.test(v.miss) && /sleep blocks: 9 begun, 0 counted; lost: the phone was not asleep ×8 · the block was too short ×1/.test(v.miss)
            : /нужно около 24 пар, есть 0/.test(v.miss) && /блоков сна начато 9, засчитано 0; потеряны: телефон не спал ×8/.test(v.miss), lang + ' A missing: ' + v.miss);
     chk(v.inf && (en ? /does not fall asleep/ : /не засыпает/).test(v.sumTxt), lang + ' A: the awake phone and the Infirmary are not named');
-    chk(en ? /field A\/A: passed/.test(v.last) && /the canary returned the old value 2 time\(s\)/.test(v.last) && /repeat checks: 1/.test(v.last)
+    chk(en ? /accuracy check: passed/.test(v.last) && /the canary returned the old value 2 time\(s\)/.test(v.last) && /repeat checks: 1/.test(v.last)
            : /канарейка возвращала прежнее значение: 2/.test(v.last), lang + ' A last: ' + v.last);
     chk(en ? /Autopilot: off · Confirm each change: on/.test(v.mode) : /Автопилот: выкл · Подтверждать каждое изменение: вкл/.test(v.mode), lang + ' A mode: ' + v.mode);
     chk(v.auto === 'on:false' && v.each === 'on:true', lang + ' A switches: ' + v.auto + ' ' + v.each);
@@ -1626,7 +1626,7 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     chk((en ? /Nothing is being tested now/ : /Сейчас ничего не проверяется/).test(v.now) && (en ? /too large to see 3 %.*5G only when needed is not tested/ : /слишком велик, чтобы увидеть 3 %/).test(v.miss), lang + ' D: ' + v.now + ' / ' + v.miss);
     /* F: need unknown, no block ever began: the charger is named. */
     v = await show(F);
-    chk(en ? /not known yet: 2 champion-against-itself pair\(s\)/.test(v.miss) && /no sleep block began: on the charger ×250 · too warm ×10/.test(v.miss)
+    chk(en ? /not known yet: 2 same-setting pair\(s\)/.test(v.miss) && /no sleep block began: on the charger ×250 · too warm ×10/.test(v.miss)
            : /блоки сна не начинались: на зарядке ×250/.test(v.miss), lang + ' F missing: ' + v.miss);
     chk(!v.inf, lang + ' F: the Infirmary offered for a charger reason');
     /* E: an older lab - said so; the mode is unknown and nothing can be switched. */
