@@ -192,7 +192,7 @@ _lab_champ() {
 _lab_state() { awk -F'|' '$1 == "knob" && $2 == "membus_off" { print $3; exit }' "$LAB" 2>/dev/null; }
 _lab_build() { awk -F'|' '$1 == "kstat" && $2 == "membus_off" { print $10; exit }' "$LAB" 2>/dev/null; }
 PP=''
-_passport() { PP="$(MODDIR="$MODDIR" ASB_EVO_LAB="$LAB" sh "$PASSPORT" show 2>/dev/null)"; }
+_passport() { PP="$(MODDIR="$MODDIR" ASB_EVO_LAB="$LAB" ASB_PP_LIVE=0 sh "$PASSPORT" show 2>/dev/null)"; }
 _pp() { printf '%s\n' "$PP" | sed -n "s/^$1=//p" | head -n 1; }
 # The Champion key: device stack + ASB payload + ROM/kernel + capability generation + knob +
 # context. Opaque; a change in any part is a different key.
@@ -226,7 +226,7 @@ _battery_full() {  # uAh, or nothing
 
 # ---- evaluation of owner windows --------------------------------------------------------------
 # Owner window line: win|exp|idx|phase|arm|res|dur|mw|cc0|cc1|soc0|soc1|t0|tmin|tmax|traffic|busy|spell|ab|wall
-# mode aa: pairs (0,1), (2,3)... of kept champion windows.  mode sel: B windows of the
+# mode aa: every odd kept champion window against its kept neighbours, as mode sel reads a B.  mode sel: B windows of the
 # uppercase plan against their kept A neighbours.  mode hold: the same, lowercase only (the
 # holdout never takes part in selection, and selection never sees it).
 EVAL_X='
@@ -252,10 +252,19 @@ END {
   n = 0; s = 0; mixed = 0; worst = -9
   for (i = 0; i <= maxi; i++) if (have[i]) { cc += ccd[i]; sd_ += socd[i]; kept++ }
   if (mode == "aa") {
-    for (i = 0; i <= maxi; i += 2) {
-      if (!have[i] || !have[i + 1]) continue
-      if (!pairable(i, i + 1)) { mixed++; continue }
-      d = (mw[i + 1] - mw[i]) / mw[i]; n++; dd[n] = d; s += d
+    # V66 test36: an A/A is read with the A/B/A estimator, every odd window as a B against the
+    # mean of its two neighbours. Each pair used to be "the later window against the earlier
+    # one", so the drift of a night read as a difference between two identical arms: one owner
+    # night went 50, 63, 63, 69, 70 mW window by window, +25 % and +10 % on the first two pairs.
+    # A steady drift cancels here, as it does in the A/B/A this A/A vouches for, and a bias tied
+    # to the window position (what would bias a B) still shows.
+    for (i = 1; i <= maxi; i += 2) {
+      if (!have[i]) continue
+      r = 0; c = 0
+      if (have[i - 1]) { if (pairable(i, i - 1)) { r += mw[i - 1]; c++ } else mixed++ }
+      if (have[i + 1]) { if (pairable(i, i + 1)) { r += mw[i + 1]; c++ } else mixed++ }
+      if (!c) continue
+      r /= c; d = (mw[i] - r) / r; n++; dd[n] = d; s += d
     }
   } else {
     A = (mode == "sel") ? "A" : "a"; B = (mode == "sel") ? "B" : "b"
@@ -883,7 +892,11 @@ _status_shared() {
   if _snap_valid; then tail -n +2 "$SNAP"; echo 'x_snapshot=cached'; echo "x_snapshot_id=$SNAP_ID"; echo "x_snapshot_age_ms=$SNAP_AGE"; return 0; fi
   if ! mkdir "$RL" 2>/dev/null; then
     _rp=''; [ -r "$RL/owner" ] && read -r _rp _rs < "$RL/owner" 2>/dev/null
-    if [ -n "$_rp" ] && [ -d "/proc/$_rp" ] && [ "$(_starttime "$_rp")" = "$_rs" ]; then
+    # A lock with no owner line yet is a reader between its mkdir and that line, not a dead one:
+    # removed, it let two readers both build the snapshot. It is dead only once it is 10 s old.
+    _rm="$(stat -c %Y "$RL" 2>/dev/null)"
+    if { [ -n "$_rp" ] && [ -d "/proc/$_rp" ] && [ "$(_starttime "$_rp")" = "$_rs" ]; } ||
+       { [ -z "$_rp" ] && [ -n "$_rm" ] && [ $(( $(date +%s) - _rm )) -lt 10 ]; }; then
       _w=0; while [ -d "$RL" ] && [ "$_w" -lt "${ASB_EXEC_SNAP_WAIT:-40}" ]; do sleep 0.25; _w=$((_w + 1)); done
       if _snap_valid; then tail -n +2 "$SNAP"; echo 'x_snapshot=shared'; echo "x_snapshot_id=$SNAP_ID"; echo "x_snapshot_age_ms=$SNAP_AGE"; return 0; fi
     else rm -rf "$RL" 2>/dev/null; fi
@@ -911,7 +924,7 @@ case "${1:-status}" in
     _xlock start_aa || _busy; _snap_drop
     _action_prelude
     _gate start_aa || { _note gate "decision=deny;action=start_aa;why=$GATE_WHY" >/dev/null; echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
-    _c="$(_lab_champ)"; _start aa "${XP_aa_plan:-AAAAAA}" "$_c" "$_c" ;;
+    _c="$(_lab_champ)"; _start aa "${XP_aa_plan:-AAAAAAAA}" "$_c" "$_c" ;;
   start-aba)
     [ "${2:-}" = confirm ] || { echo 'result=blocked'; echo 'reason=confirmation_required'; exit 1; }
     _xlock start_aba || _busy; _snap_drop

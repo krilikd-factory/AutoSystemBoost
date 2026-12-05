@@ -97,9 +97,11 @@ _collect() {
   _kv zygisk_builtin_payload "$(_zrv builtin_payload_state)"
   # V66 test32: the live link verdict from the same read-only collector as the WebUI, Actions and
   # asbdiag. It is a state of this moment, so cap_gen below leaves it out.
-  _zl="$( [ -f "$MODDIR/runtime/asb_zygisk.sh" ] && ASB_ZYGISK_MODDIR="$MODDIR" ASB_ZYGISK_DATA="$ADB" ASB_ZYGISK_PROC="$PROC" \
+  # V66 test36: the Executor reads the passport for its generation only, which leaves this line
+  # out; the full diagnostics collector behind it was most of a 14.8 s Evolution page read.
+  [ "${ASB_PP_LIVE:-1}" = 0 ] || _zl="$( [ -f "$MODDIR/runtime/asb_zygisk.sh" ] && ASB_ZYGISK_MODDIR="$MODDIR" ASB_ZYGISK_DATA="$ADB" ASB_ZYGISK_PROC="$PROC" \
     sh "$MODDIR/runtime/asb_zygisk.sh" link-status 2>/dev/null | awk -F '\t' '$1 == "D" && $2 == "zygisk_observer" && $3 == "link_state" { v = $4 } END { if (v ~ /^[a-z]+$/) print v }')"
-  _kv zygisk_link "$_zl"
+  if [ "${ASB_PP_LIVE:-1}" = 0 ]; then _kv zygisk_link not_read; else _kv zygisk_link "$_zl"; fi
   _kv safe_mode "$([ -e "$DEVA/safe_mode" ] && echo 1 || echo 0)"
   # The memory bus the Smart lab owns (its own summary): kind, voters, any yielded to another
   # writer - a yielded voter is an owner conflict for an experiment.
