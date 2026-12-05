@@ -7,12 +7,17 @@ Writes factory_banner.svg (organization page) and profile_hero.svg (personal pag
 The project icons are embedded as data URIs, because GitHub shows these SVGs through
 <img>, where an SVG may not load other files. Icons: icon_asb.png (the module icon),
 icon_krizygisk.png (rendered from icon_krizygisk.svg), icon_kernel.png (the K chip of
-the KRILIKD cover), ../krilikd-factory.png (the KF emblem).
+the KRILIKD cover) and seal.svg (the KRILIKD FACTORY seal, the same drawing as the avatar).
+The seal and the headline use Inter Display and JetBrains Mono, embedded as small WOFF2
+subsets, so the text looks the same on every device. Needs Pillow and fontTools (+ brotli).
 """
 import base64
 import io
 import os
+import re
 
+from fontTools import subset
+from fontTools.ttLib import TTFont
 from PIL import Image
 
 FONT = "'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
@@ -38,7 +43,58 @@ ICONS = {
     "kz": data_uri("icon_krizygisk.png", 192),
     "kernel": data_uri("icon_kernel.png", 192),
 }
-KF = data_uri("../krilikd-factory.png", 240, "PNG")
+
+INTER = "/usr/share/fonts/opentype/inter/"
+JBM = "/usr/share/fonts/truetype/jetbrains-mono/"
+DISPLAY = "KFD, 'Inter Display', " + FONT
+MONO_K = "KFM, " + MONO
+RING = "KERNEL ✶ ZYGISK ✶ ASB ✶ " * 5
+
+
+def font_face(path, family, weight, text):
+    """A WOFF2 subset of one font holding only the glyphs of text, as an @font-face rule."""
+    opts = subset.Options()
+    opts.flavor, opts.layout_features, opts.name_IDs = "woff2", ["kern", "liga"], []
+    opts.hinting, opts.desubroutinize, opts.notdef_outline = False, True, True
+    font = TTFont(path)
+    sub = subset.Subsetter(opts)
+    sub.populate(text="".join(sorted(set(text + " "))))
+    sub.subset(font)
+    buf = io.BytesIO()
+    font.flavor = "woff2"
+    font.save(buf)
+    b64 = base64.b64encode(buf.getvalue()).decode()
+    return f"@font-face{{font-family:'{family}';font-weight:{weight};src:url(data:font/woff2;base64,{b64}) format('woff2');}}"
+
+
+def text_width(path, text, size, spacing=0.0):
+    font = TTFont(path)
+    cmap, hmtx = font.getBestCmap(), font["hmtx"]
+    return sum(hmtx[cmap[ord(c)]][0] for c in text) * size / font["head"].unitsPerEm + spacing * len(text)
+
+
+def seal(cx, cy, r):
+    """seal.svg drawn as a circle of radius r at (cx, cy): ids prefixed, the square backdrop
+    cut to a disc, its fonts mapped to the embedded subsets, ✦ (missing in JetBrains Mono) as ✶."""
+    with open("seal.svg", encoding="utf-8") as fh:
+        src = fh.read()
+    body = src[src.index("<defs>"):src.rindex("</svg>")]
+    body = re.sub(r'id="([^"]+)"', r'id="av-\1"', body)
+    body = re.sub(r"url\(#([^)]+)\)", r"url(#av-\1)", body)
+    body = re.sub(r'href="#([^"]+)"', r'href="#av-\1"', body).replace("xlink:href", "href")
+    body = body.replace('<rect width="1024" height="1024" fill="url(#av-bg)"/>',
+                        '<circle cx="512" cy="512" r="508" fill="url(#av-bg)"/>')
+    body = body.replace('font-family="Inter Display"', f'font-family="{DISPLAY}"')
+    body = body.replace('font-family="JetBrains Mono"', f'font-family="{MONO_K}"').replace("✦", "✶")
+    assert 'r="508" fill="url(#av-bg)"' in body
+    s = r / 508
+    box = f"{cx - r:g} {cy - r:g} {cx + r:g} {cy + r:g}"  # lets slicer.py drop it from cells it misses
+    return f'<!--seal {box}--><g transform="translate({cx - 512 * s:.2f} {cy - 512 * s:.2f}) scale({s:.4f})">{body}</g><!--/seal-->'
+
+
+SEAL_FACES = "/*seal*/" + (font_face(INTER + "InterDisplay-Black.otf", "KFD", 900, "KRILIKD")
+              + font_face(INTER + "InterDisplay-ExtraBold.otf", "KFD", 800, "FACTORY")
+              + font_face(JBM + "JetBrainsMono-Bold.ttf", "KFM", 700, RING + "KF")) + "/*/seal*/"
 
 COMMON_DEFS = """
     <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
@@ -101,13 +157,24 @@ def traces(w, h, seed_y, side):
 # --------------------------------------------------------------------------- organization
 def factory_banner():
     W, H = 1280, 460
-    ecx, ecy = 250, 228
+    ecx, ecy = 250, 230
     pills = [
         ("kernel", "KRILIKD Kernel", "GKI · KernelSU-Next"),
         ("kz", "KriZygisk", "Zygisk for every root"),
         ("asb", "AutoSystemBoost", "learns how you use it"),
     ]
     px0, pw, gap, py = 470, 236, 34, 292
+    eyebrow = "KERNEL ✶ ZYGISK ✶ ASB"
+    tag_en = "Root tools for OnePlus that work as one system"
+    tag_ru = "Инструменты для root на OnePlus, которые работают как одна система"
+    foot = "❯ open source · CI-built · tested on real devices ▍"
+    faces = (font_face(INTER + "InterDisplay-Black.otf", "KFD", 900, "KRILIKD")
+             + font_face(INTER + "InterDisplay-ExtraBold.otf", "KFD", 800, "FACTORY" + "".join(p[1] for p in pills))
+             + font_face(INTER + "InterDisplay-Medium.otf", "KFD", 500, tag_en + tag_ru + "".join(p[2] for p in pills))
+             + font_face(JBM + "JetBrainsMono-Bold.ttf", "KFM", 700, RING + eyebrow + "KF" + foot))
+    hx = 488
+    pill_x = hx + text_width(INTER + "InterDisplay-Black.otf", "KRILIKD", 94, 3) + 40
+    pill_w = text_width(INTER + "InterDisplay-ExtraBold.otf", "FACTORY", 30, 11) + 34
     pill_svg = []
     for i, (key, name, sub) in enumerate(pills):
         x = px0 + i * (pw + gap)
@@ -117,8 +184,8 @@ def factory_banner():
       <rect x="{x + 11}" y="{py + 11}" width="56" height="56" rx="14" fill="#34d399" opacity=".5" filter="url(#soft)" class="breathe" style="animation-delay:{i * 1.2:.1f}s"/>
       <clipPath id="pc{i}"><rect x="{x + 11}" y="{py + 11}" width="56" height="56" rx="13"/></clipPath>
       <image href="{ICONS[key]}" x="{x + 11}" y="{py + 11}" width="56" height="56" clip-path="url(#pc{i})"/>
-      <text class="f" x="{x + 80}" y="{py + 35}" font-size="16" font-weight="800" fill="#ecfdf5">{name}</text>
-      <text class="f" x="{x + 80}" y="{py + 57}" font-size="12.5" fill="#9fd8c2">{sub}</text>
+      <text class="f" x="{x + 80}" y="{py + 35}" font-size="16" font-weight="800" fill="#ecfdf5" letter-spacing=".2">{name}</text>
+      <text class="f" x="{x + 80}" y="{py + 57}" font-size="12.5" font-weight="500" fill="#9fd8c2">{sub}</text>
     </g>""")
         if i < 2:
             ax = x + pw + 3
@@ -128,15 +195,18 @@ def factory_banner():
     left = traces(W, H, [(70, 40, 24), (392, 30, -26), (420, 90, -18)], "l")
     right = traces(W, H, [(48, 60, 22), (110, 20, 30), (430, 50, -24)], "r")
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="KRILIKD Factory - root tools for OnePlus that work as one system: KRILIKD Kernel, KriZygisk and AutoSystemBoost">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="KRILIKD FACTORY: root tools for OnePlus that work as one system: KRILIKD Kernel, KriZygisk and AutoSystemBoost">
   <defs>
-    <radialGradient id="bg" cx="20%" cy="48%" r="85%">
-      <stop offset="0" stop-color="#0c3d2e"/>
+    <radialGradient id="bg" cx="19%" cy="50%" r="80%">
+      <stop offset="0" stop-color="#0e2c23"/>
       <stop offset=".4" stop-color="#061b15"/>
-      <stop offset="1" stop-color="#020907"/>
+      <stop offset="1" stop-color="#010302"/>
     </radialGradient>{COMMON_DEFS}
+    <filter id="glow3" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     <clipPath id="frame"><rect width="{W}" height="{H}" rx="26"/></clipPath>
-    <style>{COMMON_CSS}
+    <style>{faces}{COMMON_CSS}
+      .f {{ font-family: {DISPLAY}; }}
+      .m {{ font-family: {MONO_K}; }}
       .spin {{ transform-origin: {ecx}px {ecy}px; animation: spin 30s linear infinite; }}
       .spinr {{ transform-origin: {ecx}px {ecy}px; animation: spin 46s linear infinite reverse; }}
       @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
@@ -161,33 +231,32 @@ def factory_banner():
   </g>
   <rect x="1" y="1" width="{W - 2}" height="{H - 2}" rx="25" fill="none" stroke="#34d399" stroke-opacity=".25"/>
 
-  <!-- emblem -->
-  <circle cx="{ecx}" cy="{ecy}" r="120" fill="#10b981" opacity=".22" filter="url(#soft)" class="breathe"/>
+  <!-- emblem: the seal of the avatar -->
+  <circle cx="{ecx}" cy="{ecy}" r="190" fill="#3ee6b0" opacity=".16" filter="url(#soft)" class="breathe"/>
   <g class="spinr">
-    <circle cx="{ecx}" cy="{ecy}" r="178" fill="none" stroke="url(#ring)" stroke-width="1.4" stroke-dasharray="3 11"/>
-    <circle cx="{ecx + 178}" cy="{ecy}" r="5" fill="#2dd4bf" filter="url(#glow)"/>
-    <circle cx="{ecx - 126}" cy="{ecy - 126}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
+    <circle cx="{ecx}" cy="{ecy}" r="222" fill="none" stroke="url(#ring)" stroke-width="1.4" stroke-dasharray="3 11"/>
+    <circle cx="{ecx + 222}" cy="{ecy}" r="4.5" fill="#5ff0c2" filter="url(#glow)"/>
+    <circle cx="{ecx - 157}" cy="{ecy - 157}" r="3.2" fill="#c9fff0" filter="url(#glow)"/>
   </g>
-  <g class="spin">
-    <circle cx="{ecx}" cy="{ecy}" r="142" fill="none" stroke="#34d399" stroke-opacity=".32" stroke-width="1.4"/>
-    <circle cx="{ecx}" cy="{ecy - 142}" r="6" fill="#34d399" filter="url(#glow)"/>
-    <circle cx="{ecx + 123}" cy="{ecy + 71}" r="4.5" fill="#5eead4" filter="url(#glow)"/>
-    <circle cx="{ecx - 123}" cy="{ecy + 71}" r="4" fill="#a7f3d0" filter="url(#glow)"/>
-  </g>
-  <g class="float">
-    <image href="{KF}" x="{ecx - 112}" y="{ecy - 112}" width="224" height="224"/>
-  </g>
+  <g class="fade">{seal(ecx, ecy, 205)}</g>
 
-  <!-- text -->
-  <g class="fade"><text class="m" x="472" y="96" font-size="15" fill="#34d399" letter-spacing="2">~/krilikd-factory $ ls</text></g>
-  <g class="fade d1"><text class="f" x="466" y="172" font-size="76" font-weight="900" fill="url(#name)" letter-spacing="-1">KRILIKD Factory</text></g>
+  <!-- text: KRILIKD and the FACTORY pill, as on the seal -->
+  <g class="fade"><text class="m" x="{hx + 6}" y="92" font-size="15" font-weight="700" fill="#7ff6d2" fill-opacity=".85" letter-spacing="5">{eyebrow}</text></g>
+  <g class="fade d1">
+    <text class="f" x="{hx}" y="178" font-size="94" font-weight="900" fill="url(#av-txt)" letter-spacing="3" filter="url(#glow3)">KRILIKD</text>
+    <g transform="translate({pill_x:.1f} 145)">
+      <path d="M-22 0h14" stroke="#5ff0c2" stroke-width="2.4" stroke-linecap="round"/><path d="M-30 0l6-6 6 6-6 6Z" fill="#5ff0c2"/>
+      <rect x="0" y="-24" width="{pill_w:.1f}" height="48" rx="24" fill="#03100c" stroke="#5ff0c2" stroke-width="2.4" filter="url(#glow3)"/>
+      <text class="f" x="{pill_w / 2 + 5.5:.1f}" y="11" text-anchor="middle" font-size="30" font-weight="800" letter-spacing="11" fill="#e6fff8">FACTORY</text>
+    </g>
+  </g>
   <g class="fade d2">
-    <text class="f" x="470" y="216" font-size="23" fill="#d1fae5">Root tools for OnePlus that work as one system</text>
-    <text class="f" x="470" y="248" font-size="16.5" fill="#7fb5a3">Инструменты для root на OnePlus, которые работают как одна система</text>
+    <text class="f" x="{hx + 4}" y="222" font-size="22" font-weight="500" fill="#d1fae5">{tag_en}</text>
+    <text class="f" x="{hx + 4}" y="252" font-size="16" font-weight="500" fill="#7fb5a3">{tag_ru}</text>
   </g>
   {''.join(pill_svg)}
   <g class="fade d6">
-    <text class="m" x="472" y="414" font-size="13" fill="#5f9a86" letter-spacing="1">❯ open source · CI-built · tested on real devices<tspan class="blink" fill="#34d399"> ▍</tspan></text>
+    <text class="m" x="{hx + 6}" y="414" font-size="13" font-weight="700" fill="#5f9a86" letter-spacing="1">{foot[:-2]}<tspan class="blink" fill="#34d399"> ▍</tspan></text>
   </g>
 </svg>
 """
@@ -240,7 +309,7 @@ def profile_hero():
     <clipPath id="typeclip"><rect x="90" y="520" width="0" height="34">
       <animate attributeName="width" values="0;600;600;0;0" keyTimes="0;.28;.8;.94;1" dur="4s" repeatCount="indefinite"/>
     </rect></clipPath>
-    <style>{COMMON_CSS}
+    <style>{SEAL_FACES}{COMMON_CSS}
       .spin {{ transform-origin: {cx}px {cy}px; animation: spin 34s linear infinite; }}
       .spinr {{ transform-origin: {cx}px {cy}px; animation: spin 52s linear infinite reverse; }}
       @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
@@ -283,7 +352,7 @@ def profile_hero():
     <circle cx="{cx - R}" cy="{cy}" r="3.5" fill="#a7f3d0" filter="url(#glow)"/>
   </g>
   {''.join(links)}
-  <image href="{KF}" x="{cx - 82}" y="{cy - 82}" width="164" height="164"/>
+  {seal(cx, cy, 84)}
   {''.join(node_svg)}
 
   <!-- left column -->
