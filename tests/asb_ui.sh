@@ -6645,13 +6645,13 @@ ra="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$HST
 printf '%s\n' "$ra" | grep '^hist	'  >/dev/null && fail "the first finished capture must not invent a trend"
 [ -s "$HST/report_history.tsv" ] || fail "a finished capture left no history line"
 rb="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$HST" sh "$D" "$CB")"
-printf '%s\n' "$rb" | grep -E '^hist	started=[0-9-]+ [0-9:]+	night=1.0	drain=2.0	jank=5.1	cpu=41	clamps=2	device=OP611FL1	rom=CPH2745_16.0.10.601\(EX01\)	mod=V65-test	elapsed=720	on_pct=0	off_min=1036	dm=3$' >/dev/null || fail "the second capture must name the first with comparison context: $(printf '%s\n' "$rb" | grep '^hist')"
+printf '%s\n' "$rb" | grep -E '^hist	started=[0-9-]+ [0-9:]+	night=1.0	drain=2.0	jank=5.1	cpu=41	clamps=2	device=OP611FL1	rom=CPH2745_16.0.10.601\(EX01\)	mod=V65-test	elapsed=720	on_pct=0	off_min=1036	dm=3	cfg=[^	]*	stack=-	evo=0	gap=[0-9]+$' >/dev/null || fail "the second capture must name the first with comparison context: $(printf '%s\n' "$rb" | grep '^hist')"
 ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$HST" sh "$D" "$CAP" >/dev/null
 [ "$(wc -l < "$HST/report_history.tsv")" -eq 2 ] || fail "re-opening the same capture must rewrite its line, not duplicate it"
 rc="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$HST" sh "$D" "$CAP")"
 # capture B has no report and no throttle trace: its trend line carries dashes, and a
 # dash must not break the row or count as a number.
-printf '%s\n' "$rc" | grep -Eq '^hist	started=[0-9-]+ [0-9:]+	night=1.0	drain=2.0	jank=-	cpu=41	clamps=-	device=-	rom=-	mod=-	elapsed=286[67]	on_pct=-	off_min=-	dm=3$' || fail "a capture without jank data still trends, with dashes and explicit unknown context: $(printf '%s\n' "$rc" | grep '^hist')"
+printf '%s\n' "$rc" | grep -Eq '^hist	started=[0-9-]+ [0-9:]+	night=1.0	drain=2.0	jank=-	cpu=41	clamps=-	device=-	rom=-	mod=-	elapsed=286[67]	on_pct=-	off_min=-	dm=3	cfg=[^	]*	stack=-	evo=0	gap=[0-9]+$' || fail "a capture without jank data still trends, with dashes and explicit unknown context: $(printf '%s\n' "$rc" | grep '^hist')"
 
 # Existing observer snapshots expose more independent evidence without adding a device read.
 ZC="$T/zygisk-counters"; mkdir -p "$ZC"
@@ -6716,7 +6716,7 @@ EOF
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -9068,7 +9068,7 @@ EOF
   sed -n '/^const DEVICE_SECTION_GUIDES = {/,/^};/p' "$H"
   sed -n '/^const DEVICE_KERNEL_FEATURE_ORDER = \[/,/^\];/p' "$H"
   for fn in parseDeviceInfo deviceVal deviceFallbackLabel deviceLabel deviceHero deviceIsLimitedValue deviceValueClass deviceNum deviceKv deviceFreqKhz deviceFreqHz deviceSizeKb deviceDuration deviceCpuCount deviceCpuList deviceYesNo deviceFill deviceBatteryMa deviceBatteryMah deviceBatteryWear deviceBatteryWearMirrored deviceRootManagerDisplay deviceDisplayValue deviceInfoEvidence deviceSnapshotCard deviceInfoSnapshot deviceInfoNav deviceInfoOverview deviceInfoInsights devicePressureScale deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink deviceZygiskEditor deviceInfoRender asbPageJumpIsDock asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -9949,7 +9949,7 @@ let _zygiskAutoBusy = '', _zygiskModeBusy = false;
 EOF
   sed -n '/^const ZYGISK_MODES = \[/,/^\];/p' "$H"
   for fn in deviceVal zygiskModeOf zygiskButtonIcon zygiskModeCard zygiskEvidenceCard zygiskRawDigest shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const _zyFoldOpen = new Set();/p;/^const ZY_NOTE_CLAMP = /p' "$H"
@@ -20134,6 +20134,27 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
       .concat(lang === 'ru' || lang === 'uk' ? [/захват|говернор|губернатор/i] : []).filter(re => re.test(v));
     chk(!bad.length, lang + ': ' + k + ' uses a word the report dictionary replaced: ' + bad.join());
   }
+  /* Stage 3 acceptance (I6, I7, M13, M27): two recordings in a row with one changed setting -
+     the report names the setting and says whether the difference is beyond the margin. Records
+     written before stage 3 (the fixtures' own hist lines) show no advice part. */
+  chk(np.indexOf('== ' + R.lr_sec_trend + ' ==') > 0 && np.indexOf('== ' + R.lr_sec_advice + ' ==') < 0, 'old history: What changed without the advice part');
+  const nd = night.d, m2 = nd.sections.meta2, cur = nd.cfg, ck = Object.keys(cur);
+  const was = Object.assign({}, cur, { doze_level: cur.doze_level === 'moderate' ? 'aggressive' : 'moderate' });
+  const histRow = (o) => 'hist\tstarted=2026-12-03 23:00\tnight=' + (o.night || (+nd.sections.night.pctph + 0.6).toFixed(1)) + '\tdrain=-\tjank=-\tcpu=-\tclamps=-\tdevice=' + m2.device +
+    '\trom=' + m2.rom + '\tmod=x\telapsed=' + nd.sections.meta.elapsed_min + '\ton_pct=' + nd.sections.cover.on_pct + '\toff_min=500\tdm=3\tcfg=' +
+    ck.map(k => k + ':' + was[k]).join(',') + '\tstack=' + (o.stack || '-') + '\tevo=' + (o.evo || '0') + '\tgap=0\n';
+  const base = fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8').split('\n').filter(l => !/^hist\t/.test(l)).join('\n') + '\n';
+  const two = pagePart((await render('ru', base + histRow({}))).saved, 'ru'), setName = R.cfg.doze_level.name;
+  const advAt = two.indexOf('== ' + R.lr_sec_advice + ' =='), adv = two.slice(advAt, two.indexOf('\n== ', advAt + 5));
+  chk(advAt > 0 && adv.indexOf(setName) > 0 && adv.indexOf(vm.runInContext("logReportT('lr_adv_beyond', '', { v: I18N.ru.lr_chg_better })", ctx)) > 0,
+    'the advice check names the changed setting and the margin verdict: ' + adv);
+  const same = pagePart((await render('ru', base + histRow({ night: String(nd.sections.night.pctph) }))).saved, 'ru');
+  chk(same.indexOf(setName) > 0 && same.indexOf(R.lr_adv_within) > 0, 'an equal night is within the margin');
+  const evo = pagePart((await render('ru', base + histRow({ evo: '1' }))).saved, 'ru');
+  const evoTr = evo.slice(evo.indexOf('== ' + R.lr_sec_trend + ' =='), evo.indexOf('== ' + R.lr_sec_advice + ' =='));
+  chk(evoTr.indexOf(R.lr_chg_why_evo) > 0 && evoTr.indexOf(R.lr_chg_better) < 0 && evoTr.indexOf(R.lr_trend_unmatched) < 0, 'M13: an Evolution night is not compared: ' + evoTr);
+  const stk = pagePart((await render('ru', base.replace(/^(stackx\t[^\n]*)$/m, '$1\tsid=k-aaaa') + histRow({ stack: 'k-bbbb' }))).saved, 'ru');
+  chk(stk.indexOf(R.lr_chg_why_stack) > 0 && stk.indexOf('k-aaaa') > 0, 'M27: another kernel stack is not compared; the passport names the stack');
   /* The watchdog catches a broken digest and a contradiction. */
   const broken = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8').replace('phase\tname=sleep\tmin=422\tdrop=8', 'phase\tname=sleep\tmin=422\tdrop=18'));
   chk(broken.d._watch.some(w => w.rule === 'phase_sum'), 'a phase table that does not add up is caught: ' + JSON.stringify(broken.d._watch));
