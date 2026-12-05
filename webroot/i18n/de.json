@@ -5465,5 +5465,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "GiB",
   "lr_unit_mib": "MiB",
-  "lr_nd_playback": "Tonwiedergabe"
+  "lr_nd_playback": "Tonwiedergabe",
+  "lr_win_title": "Jede Rate in diesem Bericht gehört zu einem dieser Zeitfenster:",
+  "lr_win_h": "Fenster",
+  "lr_win_time": "Dauer",
+  "lr_win_drop": "Verbrauch",
+  "lr_win_rate": "Rate",
+  "lr_win_awake": "Wach",
+  "lr_win_all": "Ganze Aufzeichnung (ohne Laden)",
+  "lr_win_on": "Bildschirm an",
+  "lr_win_off": "Bildschirm aus, gesamt",
+  "lr_win_sleep": "davon: Schlafphase",
+  "lr_win_night": "davon: längster ruhiger Abschnitt",
+  "lr_win_idle": "davon: Leerlauf ohne Musik",
+  "lr_win_worst": "davon: schlechtester Leerlauf-Abschnitt",
+  "lr_sec_watch": "🛡 Konsistenzprüfung (für den Entwickler)",
+  "lr_watch_note": "Der Bericht hat die unten genannten eigenen Konsistenzregeln verletzt. Die Werte stehen wie gemessen; die Regelnamen sind für den Entwickler und werden mit den Rohdaten gespeichert."
 }

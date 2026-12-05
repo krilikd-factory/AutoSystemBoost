@@ -5465,5 +5465,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "GiB",
   "lr_unit_mib": "MiB",
-  "lr_nd_playback": "reproducción de sonido"
+  "lr_nd_playback": "reproducción de sonido",
+  "lr_win_title": "Cada ritmo de este informe pertenece a una de estas ventanas:",
+  "lr_win_h": "Ventana",
+  "lr_win_time": "Tiempo",
+  "lr_win_drop": "Caída",
+  "lr_win_rate": "Ritmo",
+  "lr_win_awake": "Despierto",
+  "lr_win_all": "Toda la grabación (sin cargar)",
+  "lr_win_on": "Pantalla encendida",
+  "lr_win_off": "Pantalla apagada, todo",
+  "lr_win_sleep": "de ello: fase de sueño",
+  "lr_win_night": "de ello: tramo tranquilo más largo",
+  "lr_win_idle": "de ello: reposo sin música",
+  "lr_win_worst": "de ello: peor tramo de reposo",
+  "lr_sec_watch": "🛡 Comprobación de coherencia (para el desarrollador)",
+  "lr_watch_note": "El informe incumplió las reglas de coherencia de abajo. Las cifras se muestran tal como se midieron; los nombres de las reglas son para el desarrollador y se guardan con los datos brutos."
 }

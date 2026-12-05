@@ -5465,5 +5465,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "GiB",
   "lr_unit_mib": "MiB",
-  "lr_nd_playback": "riproduzione audio"
+  "lr_nd_playback": "riproduzione audio",
+  "lr_win_title": "Ogni ritmo di questo rapporto appartiene a una di queste finestre:",
+  "lr_win_h": "Finestra",
+  "lr_win_time": "Durata",
+  "lr_win_drop": "Calo",
+  "lr_win_rate": "Ritmo",
+  "lr_win_awake": "Sveglio",
+  "lr_win_all": "Tutta la registrazione (senza ricarica)",
+  "lr_win_on": "Schermo acceso",
+  "lr_win_off": "Schermo spento, tutto",
+  "lr_win_sleep": "di cui: fase di sonno",
+  "lr_win_night": "di cui: tratto tranquillo più lungo",
+  "lr_win_idle": "di cui: riposo senza musica",
+  "lr_win_worst": "di cui: peggior tratto di riposo",
+  "lr_sec_watch": "🛡 Controllo di coerenza (per lo sviluppatore)",
+  "lr_watch_note": "Il rapporto ha violato le proprie regole di coerenza qui sotto. I valori sono mostrati come misurati; i nomi delle regole sono per lo sviluppatore e vengono salvati con i dati grezzi."
 }

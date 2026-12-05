@@ -5465,5 +5465,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "GiB",
   "lr_unit_mib": "MiB",
-  "lr_nd_playback": "pemutaran suara"
+  "lr_nd_playback": "pemutaran suara",
+  "lr_win_title": "Setiap laju di laporan ini termasuk salah satu jendela berikut:",
+  "lr_win_h": "Jendela",
+  "lr_win_time": "Waktu",
+  "lr_win_drop": "Turun",
+  "lr_win_rate": "Laju",
+  "lr_win_awake": "Terjaga",
+  "lr_win_all": "Seluruh perekaman (tanpa mengisi daya)",
+  "lr_win_on": "Layar menyala",
+  "lr_win_off": "Layar mati, semuanya",
+  "lr_win_sleep": "darinya: fase tidur",
+  "lr_win_night": "darinya: rentang tenang terpanjang",
+  "lr_win_idle": "darinya: idle tanpa musik",
+  "lr_win_worst": "darinya: rentang idle terburuk",
+  "lr_sec_watch": "🛡 Pemeriksaan konsistensi (untuk pengembang)",
+  "lr_watch_note": "Laporan melanggar aturan konsistensinya sendiri di bawah. Angka ditampilkan sesuai pengukuran; nama aturan untuk pengembang dan disimpan bersama data mentah."
 }
