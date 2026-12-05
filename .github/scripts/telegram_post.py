@@ -26,8 +26,8 @@ RELEASES = 'https://github.com/krilikd-factory/%s/releases'
 
 # Post buttons (Bot API: InlineKeyboardButton.style - success = green, primary = blue,
 # danger = red). Links live in buttons under the file instead of the caption, like the
-# Wild Kernels cards: one wide green row for the main link, smaller rows below.
-def button(text, url, style=''):
+# Wild Kernels cards. All green: the KRILIKD FACTORY colour (owner, 05.12.2026).
+def button(text, url, style='success'):
     b = {'text': text, 'url': url}
     if style:
         b['style'] = style
