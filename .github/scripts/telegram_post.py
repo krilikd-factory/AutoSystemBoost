@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 
-BUGS_URL = 'https://t.me/AutoSystemBoost/3'
+BUGS_URL = 'https://t.me/KRILIKD/3'
 CAPTION_LIMIT = 1024   # Telegram counts the visible text of a document caption, tags excluded
 
 
