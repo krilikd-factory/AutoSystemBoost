@@ -102,6 +102,7 @@ T_A_HEAT="Verstärkung wegen Wärme gesenkt: Akku %s °C, Lautsprecher · wieder
 T_A_SUSP="von Android pausiert: eine App nutzt auf diesem Ausgang einen eigenen Soundeffekt"
 T_A_ON_STRAND="wirkt auf: %s · spielt gerade auf %s → NICHT verarbeitet: der Effekt blieb auf einem anderen Ausgang (%s), die Musik läuft über %s mit %s Hz; ASB hängt ihn wenige Sekunden nach Wiedergabestart neu an"
 T_A_ON_DIRECT="wirkt auf: %s · spielt gerade auf %s → NICHT verarbeitet: die Musik geht auf einen direkten %s-Hz-Ausgang (%s), in den Android keinen Effekt lässt; Hi-Res- / Direktausgabe im Player ausschalten, damit der DSP wirkt"
+T_A_ON_OFFLOAD="wirkt auf: %s · spielt gerade auf %s → noch NICHT verarbeitet: der Player schickt die Musik über den Hardware-Offload-Pfad (%s Hz), der keinen Effekt annimmt; ASB schaltet Offload für Musik ab, solange der DSP an ist, der nächste Titel (oder nach Pause/Play) läuft durch den DSP"
 T_C_LEVEL="Bearbeitungsstufe %s"
 T_C_APPS="%s Retusche-Apps"
 T_C_CFG="Retusche-Konfig: %s"

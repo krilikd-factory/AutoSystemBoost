@@ -102,6 +102,7 @@ T_A_HEAT="ısı nedeniyle kazanç düşürüldü: pil %s °C, hoparlör · 40 °
 T_A_SUSP="Android tarafından duraklatıldı: bir uygulama bu çıkışta kendi ses efektini kullanıyor"
 T_A_ON_STRAND="şurada çalışır: %s · şu an %s üzerinde çalıyor → İŞLENMİYOR: efekt başka bir çıkışta kaldı (%s), müzik %s üzerinden %s Hz ile gidiyor; ASB çalma başladıktan birkaç saniye sonra onu yeniden bağlar"
 T_A_ON_DIRECT="şurada çalışır: %s · şu an %s üzerinde çalıyor → İŞLENMİYOR: müzik doğrudan %s Hz çıkışa gidiyor (%s) ve Android buna hiçbir efekt sokmuyor; DSP'nin çalışması için oynatıcıda Hi-Res / doğrudan çıkışı kapatın"
+T_A_ON_OFFLOAD="şurada çalışır: %s · şu an %s üzerinde çalıyor → henüz İŞLENMİYOR: oynatıcı müziği donanım offload yoluna (%s Hz) gönderiyor ve oraya efekt girmiyor; DSP açıkken ASB müzik için offload'u kapatır, sonraki parça (ya da duraklat/oynat sonrası) DSP'den geçer"
 T_C_LEVEL="işleme düzeyi %s"
 T_C_APPS="%s rötuş uygulaması"
 T_C_CFG="rötuş yapılandırması: %s"

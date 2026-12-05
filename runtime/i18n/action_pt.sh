@@ -102,6 +102,7 @@ T_A_HEAT="ganho reduzido pelo calor: bateria %s °C, alto-falante · completo de
 T_A_SUSP="pausado pelo Android: um app tem o próprio efeito de som nesta saída"
 T_A_ON_STRAND="atua em: %s · tocando agora em %s → NÃO processado: o efeito ficou em outra saída (%s) e a música sai por %s a %s Hz; o ASB o reconecta alguns segundos após o início da reprodução"
 T_A_ON_DIRECT="atua em: %s · tocando agora em %s → NÃO processado: a música vai para uma saída direta de %s Hz (%s), onde o Android não aceita efeitos; desligue a saída Hi-Res / direta do player para o DSP funcionar"
+T_A_ON_OFFLOAD="atua em: %s · tocando agora em %s → ainda NÃO processado: o player envia a música pelo caminho de offload por hardware (%s Hz), que não aceita efeitos; o ASB desliga o offload para música enquanto o DSP estiver ligado, e a próxima faixa (ou após pausar/tocar) passa pelo DSP"
 T_C_LEVEL="nível de processamento %s"
 T_C_APPS="%s apps de retoque"
 T_C_CFG="config. de retoque: %s"

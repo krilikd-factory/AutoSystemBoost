@@ -3710,6 +3710,13 @@ fi
     [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] || return 0
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" "${1:-}" </dev/null >/dev/null 2>&1 &
   }
+  # V66 test36: offload back to what it was once the DSP has no music to process (it is off,
+  # or the music left the selected outputs). A file test while nothing was changed.
+  _dsp_offload_release() {
+    [ -f /dev/.asb/dsp_offload ] && [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] && \
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" --release </dev/null >/dev/null 2>&1
+    return 0
+  }
   # Where MUSIC is going right now ($1 = a dump of the audio service) -> $_now.
   #
   # The "Devices:" line inside the STREAM_MUSIC block. This used to take the first "Devices:"
@@ -3755,6 +3762,7 @@ fi
       || setprop persist.asb.dsp.route_allowed "$_ra" >/dev/null 2>&1
     resetprop -n persist.asb.dsp.inactive_reason "$_ir" >/dev/null 2>&1 \
       || setprop persist.asb.dsp.inactive_reason "$_ir" >/dev/null 2>&1
+    [ "$_ra" = 0 ] && _dsp_offload_release
     # The EQ bands of the output the music moved to (V66 test36). They were published only by
     # a settings apply, so speaker -> USB DAC -> Bluetooth kept whichever output's EQ was
     # current when the WebUI last saved. The call link keeps the bands it had.
@@ -3831,10 +3839,12 @@ fi
           if [ -n "$_eqd" ] && command -v asb_audio_screen >/dev/null 2>&1; then
             asb_audio_screen; [ "${_aa_s:-}" = 1 ] && _all_iv=10
           fi
+        else
+          _dsp_offload_release
         fi
         sleep "$_all_iv"; continue ;;
     esac
-    _dsp_on || { sleep 60; continue; }
+    _dsp_on || { _dsp_offload_release; sleep 60; continue; }
     case "$(asb_screen_state)" in
       false|Asleep)
         # Screen off: no timed dumps, but a playback stream that opened, closed or moved
