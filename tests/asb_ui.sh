@@ -6716,7 +6716,7 @@ EOF
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -7196,7 +7196,7 @@ chk(impactText.indexOf('1851') >= 0, 'ASB cost renders');
 chk(impactText.indexOf('79 ') < 0 && impactText.indexOf('LTPO') < 0, 'a lifetime LTPO counter is kept out of the capture table: ' + impactText);
 const ltCapText = asbPageText(logReportTweakEvidence(parseLogReport(txt.replace('ltpo\tn=79\tmin=11\tbasis=lifetime', 'ltpo\tn=4\tmin=2\tbasis=capture'))));
 chk(/LTPO/.test(ltCapText) && ltCapText.indexOf('4') >= 0, 'a capture LTPO delta renders: ' + ltCapText);
-chk(impactText.indexOf('A/B') >= 0 && impactText.indexOf('не причинный') >= 0 && impactText.indexOf('нет evidence') >= 0, 'A/B and not-exposed caveats render');
+chk(impactText.indexOf('A/B') >= 0 && impactText.indexOf('не причинный') >= 0 && impactText.indexOf('нет данных') >= 0, 'A/B and not-exposed caveats render');
 chk(logReportTweakEvidence(parseLogReport('meta\telapsed_min=10\n')) === null, 'no empty evidence card');
 global.window = {};
 function allText(e) { return (e.textContent || '') + e.children.map(allText).join('|'); }
@@ -7208,11 +7208,11 @@ chk(singleBriefText.indexOf('Без зарядки') >= 0 && singleBriefText.ind
   'a legacy/single-window digest keeps the concise one-window wording: ' + singleBriefText);
 function countClass(e, name) { return (String(e.className).split(/\s+/).indexOf(name) >= 0 ? 1 : 0) + e.children.reduce((n,c) => n + countClass(c,name), 0); }
 logReportRender(early);
-chk(countClass(reportBody, 'lgr-verdict') === 5, 'summary renders all five verdict rows');
-chk(countClass(reportBody, 'lgr-quality') === 1 && countClass(reportBody, 'lgr-quality-seg') === 5, 'fix255: evidence panel has five domain segments, not an invented score');
-chk(countClass(reportBody, 'lgr-verdict-unknown') === 5 && allText(reportBody).indexOf('0 из 5') >= 0, 'fix255: an early capture explicitly has no supported verdicts');
-chk(allText(reportBody).indexOf(I18N.ru.lr_summary_legend) >= 0 && countClass(reportBody, 'report-nav') === 1 && countClass(reportBody, 'lgr-details-anchor') === 1, 'fix255: report legend, working navigation model and technical-evidence anchor render');
-chk(reportBody.children.filter(c => c.children[0] && String(c.className).split(/\s+/).indexOf('report-nav') < 0 && c.children[0].textContent !== I18N.ru.lr_sec_brief && c.children[0].textContent !== I18N.ru.lr_sec_dx)[0].children[0].textContent === I18N.ru.lr_sec_summary, 'smart summary is the first report section after the plain-words brief and the causes');
+chk(countClass(reportBody, 'lgr-light') === 5, 'the ratings line (M1) shows all five areas');
+chk(countClass(reportBody, 'lgr-lead-data') === 1 && allText(reportBody).indexOf('0 из 5') >= 0, 'fix255: the data line counts the areas with a verdict, not an invented score');
+chk(countClass(reportBody, 'lgr-state-unknown') === 5, 'fix255: an early capture explicitly has no supported verdicts');
+chk(countClass(reportBody, 'report-nav') === 1 && countClass(reportBody, 'lgr-details-anchor') >= 1 && countClass(reportBody, 'lgr-level') === 1, 'fix255: working navigation model, the details anchor and the detail switch render');
+chk(reportBody.children.map(c => c.id).filter(Boolean)[0] === 'lgr-lead', 'Main points open the report: ' + reportBody.children.map(c => c.id).filter(Boolean).join());
 chk(countClass(reportBody, 'lgr-action') === 0 && allText(reportBody).indexOf(I18N.ru.lr_no_actions_early) >= 0, 'early DOM has no unsupported action');
 /* V66 test34: the live samples prove no holder - an honest note with the sample count, never
    "excellent" and never the summary sentence as a holder row. */
@@ -7225,7 +7225,7 @@ const activityText = allText(reportBody);
 chk(activityText.indexOf('com.example.app/.MainActivity → com.example.app/.HeavyActivity') >= 0 && activityText.indexOf(I18N.ru.lr_activity_note) >= 0, 'activity correlation and noncausal warning render');
 chk(activityText.indexOf('<img src=x>') < 0 && activityText.indexOf('com.excluded/.Short') < 0, 'activity renderer keeps malformed and short samples out');
 const reportOrder = reportBody.children.map(c => c.id).filter(Boolean);
-chk(reportOrder.indexOf('lgr-drain') < reportOrder.indexOf('lgr-night') && reportOrder.indexOf('lgr-night') < reportOrder.indexOf('lgr-wake') && reportOrder.indexOf('lgr-wake') < reportOrder.indexOf('lgr-profiles') && reportOrder.indexOf('lgr-profiles') < reportOrder.indexOf('lgr-phases') && reportOrder.indexOf('lgr-phases') < reportOrder.indexOf('lgr-thermal') && reportOrder.indexOf('lgr-thermal') < reportOrder.indexOf('lgr-smooth'), 'report sections follow the semantic evidence order: '+reportOrder.join(','));
+chk(reportOrder.indexOf('lgr-drain') < reportOrder.indexOf('lgr-night') && reportOrder.indexOf('lgr-night') < reportOrder.indexOf('lgr-wake') && reportOrder.indexOf('lgr-wake') < reportOrder.indexOf('lgr-profiles') && reportOrder.indexOf('lgr-profiles') < reportOrder.indexOf('lgr-thermal') && reportOrder.indexOf('lgr-dev') < reportOrder.indexOf('lgr-phases') && reportOrder.indexOf('lgr-thermal') < reportOrder.indexOf('lgr-smooth'), 'report sections follow the semantic evidence order: '+reportOrder.join(','));
 const zyDay = parseLogReport('meta\telapsed_min=120\tprofile=smart\nzygisk\tstate=confirmed\tstart_state=waiting\tcoverage=start_latest\tenabled=1\tsafe_mode=off\tfreshness=current\tloaded=0\tpolicy_generation=42\tpolicy_seen_generation=42\tpackages=2\tabis=arm64-v8a\tlifecycle_hints=1\tlaunch_hints=1\tspawn_ledger=0\tevents_total_start=10\tevents_total_latest=15\tevents_total_delta=5\tlaunch_events_delta=2\tlaunch_accepted_delta=1\tlaunch_screen_off_delta=1\tpolicy_hints_delta=3\thints_accepted_delta=2\thints_vetoed_delta=1\tipc_cpu_ms_delta=4\tipc_wakeups_delta=7\tdeltas=available\nzygov\tcoverage=start_latest\tzygisk_launch_accepted_delta=1\tzygisk_launch_vetoed_delta=0\tzygisk_refresh_accepted_delta=2\tzygisk_refresh_vetoed_delta=1\tunlock_cold_lifts_delta=1\tunlock_cold_extends_delta=0\tunlock_cold_long_delta=1\tunlock_cold_trims_delta=0\tdeltas=available\n');
 const zyImpact = asbPageText(logReportTweakEvidence(zyDay));
 chk(zyImpact.indexOf('1') >= 0 && zyImpact.indexOf('A/B') >= 0, 'Zygisk evidence shows actions without claiming a benefit');
@@ -7353,7 +7353,7 @@ chk(mixText.indexOf('\u22121%|') >= 0 && mixText.indexOf('11.0') < 0, 'a one-ste
 chk(mixText.indexOf(I18N.ru.lr_sysui_draw) >= 0 && mixText.indexOf(I18N.ru.lr_clamp_brief_note) >= 0, 'redraw row and the calm clamp note render');
 logReportRender(injDay);
 const injText = allText(reportBody);
-chk(injText.indexOf(I18N.ru.lr_sysui_inj_note.split('{m}').join('1').split('{pkg}').join('com.example.hooker')) >= 0, 'the crash section names the injecting app');
+chk(injText.indexOf(I18N.ru.lr_sysui_inj_note.split('{m}').join('1').split('{pkg}').join(dozeKeepLabels(['com.example.hooker'])['com.example.hooker'] || 'com.example.hooker')) >= 0, 'the crash section names the injecting app');
 chk(injText.indexOf(I18N.ru.lr_sysui_hooks_note.split('{hooks}').join('HookOne, Hook Two')) >= 0, 'the crash section lists the code loaded into SystemUI');
 /* fix244: a capture that resumed after reboots says so, and names the build after the last one
    when it is not the build the capture started with. */
@@ -7479,8 +7479,8 @@ chk(syncA.actions[0].key === 'lr_tip_awake_sync', 'the sync loop is the first pr
 chk(syncA.chains.some(c => c.key === 'lr_chain_sync' && c.kind === 'fact'), 'the sync loop is a stated fact in the causes');
 logReportRender(syncDay);
 const syncText = allText(reportBody);
-const briefSec = reportBody.children.find(e => e.children[0] && e.children[0].textContent === I18N.ru.lr_sec_brief);
-chk(!!briefSec && reportBody.children.indexOf(briefSec) < reportBody.children.findIndex(e => e.children[0] && e.children[0].textContent === I18N.ru.lr_sec_summary), 'the plain-words brief comes before the summary');
+const briefSec = logReportBrief(syncDay, logReportAnalyze(syncDay));
+chk(countClass(reportBody, 'lgr-lead') === 1 && reportBody.children.every(e => !e.children[0] || e.children[0].textContent !== I18N.ru.lr_sec_brief), 'the brief is three lines of Main points, not a section of its own');
 const briefText = briefSec ? allText(briefSec) : '';
 chk(briefText.indexOf('14%') >= 0 && briefText.indexOf('3.3') >= 0, 'brief: drop and pace');
 chk(briefText.indexOf('9.1') >= 0 && briefText.indexOf('2.2') >= 0, 'brief: screen on/off split');
@@ -7504,7 +7504,7 @@ chk(allText(reportBody).includes(I18N.ru.lr_actions_verify), 'next-capture one-c
 const pageTxt = asbPageText(reportBody);
 chk(!pageTxt.includes(I18N.ru.dev_nav_title) && !pageTxt.includes('↳ ' + I18N.ru.lr_sec_drain) &&
   !pageTxt.includes('↳ ' + I18N.ru.lr_sec_smooth) && !pageTxt.includes('↳ ' + I18N.ru.lr_sec_thermal), 'navigation labels do not pollute the exported report');
-chk(pageTxt.indexOf('== ' + I18N.ru.lr_sec_brief + ' ==') >= 0 && /\n  • .*com\.whatsapp/.test(pageTxt) && pageTxt.indexOf('(!)') > 0, 'the saved text keeps the brief bullets and warnings');
+chk(('\n' + pageTxt).indexOf('\n' + I18N.ru.lr_lead_title.toUpperCase() + '\n') >= 0 && /\n  • /.test(pageTxt) && pageTxt.indexOf('(!)') > 0, 'the saved text keeps the Main points bullets and warnings');
 chk(/\n  whatsapp 37/.test(pageTxt) && !/\n  Application:/.test(pageTxt) && !/\n  : whatsapp/.test(pageTxt), 'the saved text drops the repeated generic label but keeps the package action: '+pageTxt.split('\n').filter(x=>x.includes('whatsapp')||x.includes('Application')).join('|'));
 /* fix247: the causes, area by area, with whose side each one is on and when the developer
    needs the log. The owner's morning: an app (the sync loop), a phone setting (the
@@ -7525,7 +7525,7 @@ chk(dxArea('bgheat').length === 1 && dxArea('asb')[0].state === 'good', 'backgro
 chk(!dx.some(x => x.send), 'nothing in this capture asks for the log');
 logReportRender(syncDay);
 const dxSec = reportBody.children.find(e => e.children[0] && e.children[0].textContent === I18N.ru.lr_sec_dx);
-chk(!!dxSec && reportBody.children.indexOf(dxSec) === reportBody.children.findIndex(e => e.children[0] && e.children[0].textContent === I18N.ru.lr_sec_brief) + 1, 'the causes follow the brief');
+chk(!!dxSec && ['lgr-dash', 'lgr-lead'].indexOf(reportBody.children[reportBody.children.indexOf(dxSec) - 1].id) >= 0, 'the causes follow the dashboard');
 const dxText = dxSec ? allText(dxSec) : '';
 chk(dxText.indexOf(I18N.ru.lr_dx_fix_netspeed) >= 0 && dxText.indexOf(I18N.ru.lr_dx_owner_user) >= 0 && dxText.indexOf(I18N.ru.lr_dx_owner_app) >= 0, 'the causes render remedies and sources');
 chk(reportBody.children.every(e => !(e.children[0] && e.children[0].textContent === I18N.ru.lr_sec_causes)), 'the terse evidence chains are no longer a separate section');
@@ -7694,7 +7694,7 @@ chk(dacts[0] === 'lr_tip_lte_idle' && dacts.indexOf('lr_tip_net_heavy') < 0 &&
 const lteTip = logReportTipText(logReportTips(dataDay, true).find(t => t.key === 'lr_tip_lte_idle'));
 chk(lteTip.indexOf(I18N.ru.cfg.net_lte_light.name) >= 0 && lteTip.indexOf('{') < 0, 'the action names the switch: ' + lteTip);
 logReportRender(dataDay);
-const dBrief = allText(reportBody.children.find(e => e.children[0] && e.children[0].textContent === I18N.ru.lr_sec_brief));
+const dBrief = allText(logReportBrief(dataDay, logReportAnalyze(dataDay)));
 chk(dBrief.indexOf(logReportT('lr_brief_split_short', '', { on: logReportDur(339), onr: '9.5', off: logReportDur(21) }).replace(/%\//g, '%/⁠')) >= 0, 'the brief does not quote a rate over 21 minutes off');
 chk(!/[ :]0(\.0)?%\//.test(dBrief) && dBrief.indexOf('com.moonshot.kimichat (653') >= 0, 'no "0 %/h" noise; the data line names the app: ' + dBrief);
 const dAll = allText(reportBody);
@@ -7703,14 +7703,14 @@ chk(dAll.indexOf(logReportT('lr_rat_nsa', '', { n: '7', of: '8' })) >= 0 && dAll
 chk(dAll.indexOf(I18N.ru.lr_drain_idle + '|—') >= 0, 'the screen-off row shows no rate over 21 minutes');
 chk(dAll.indexOf(logReportT('lr_trend_vs', '', { when: '2026-10-27 21:00' })) >= 0 && dAll.indexOf('2026-10-28 19:51') < 0, 'the trend compares with the latest comparable capture, not the 32 % evening');
 chk(dAll.indexOf(I18N.ru.lr_cost_core) >= 0, 'the cost section shows the share of a core');
-chk(dAll.indexOf(I18N.ru.lr_quality_title) >= 0 && dAll.indexOf(I18N.ru.lr_quality_high) < 0 &&
+chk(dAll.indexOf(I18N.ru.lr_lead_data + ': ') >= 0 && dAll.indexOf(I18N.ru.lr_quality_high) < 0 &&
     dAll.indexOf(I18N.ru.lr_quality_medium) < 0, 'coverage replaces the misleading global confidence headline');
 const btDay = parseLogReport(['meta\telapsed_min=373\tprofile=battery', 'bt\tacl=5\tlost=3\tby_dev=1\tby_phone=1\tmedia=1\twhole=1\tstreams=43',
   'btdrop\tat=10-29 19:29\twho=stack\twhole=1\tback=0'].join('\n'));
 chk(btDay.btdrops.length === 1 && btDay.btdrops[0].whole && !btDay.btdrops[0].back, 'media drops parsed');
 logReportRender(btDay);
 const btText = allText(reportBody);
-chk(btText.indexOf(I18N.ru.lr_sec_bt) >= 0 && btText.indexOf(logReportT('lr_bt_streams', '', { n: '43' })) >= 0 &&
+chk(btText.indexOf(I18N.ru.lr_sec_sound) >= 0 && btText.indexOf(logReportT('lr_bt_streams', '', { n: '43' })) >= 0 &&
     btText.indexOf(I18N.ru.lr_bt_who_stack) >= 0 && btText.indexOf(I18N.ru.lr_bt_lost_note) >= 0, 'the Bluetooth section tells drops from stream pauses');
 dataDay.sections.lte = { en: '1', light: '1', applies: '6', lte_min: '41', watch: '3', snaps: '8', unsup: '0', quiet: '4' };
 const ranDx = logReportDiagnose(dataDay);
@@ -7847,7 +7847,7 @@ async function verifyJsonExport() {
   const b64 = writes.map(c => c.match(/ append 'report' '\d{8}_\d{6}' '([^']*)'/)[1]).join('');
   const saved = Buffer.from(b64, 'base64').toString('utf8');
   chk(saved.indexOf('AutoSystemBoost - ') === 0, 'the file starts with the page title');
-  chk(saved.indexOf('== ' + I18N.ru.lr_sec_summary + ' ==') >= 0, 'section titles are kept');
+  chk(saved.indexOf('\n======== ') >= 0 && saved.indexOf('== ' + I18N.ru.lr_sec_trend + ' ==') >= 0, 'section titles are kept');
   chk(saved.indexOf('== ' + I18N.ru.lr_sec_trend + ' ==') >= 0 && saved.indexOf('3.0') >= 0, 'the trend section and its numbers are kept');
   chk(saved.indexOf('RAWMARK\tx=1') >= 0 && saved.indexOf('== ' + I18N.ru.page_save_raw + ' ==') >= 0, 'the raw digest is appended under its heading');
   /* Report plan stage 0: a passport instead of the browser's Date string, and no line of the
@@ -8081,7 +8081,7 @@ for p in files:
         assert d['lr_per_hour'] == '%/h' and d['lr_refresh'] == 'Refresh'
         assert d['lr_secs'] == '{n} sec'
         assert d['lr_sec_smooth'] == '\U0001f4f1 Smoothness'
-        assert d['lr_saved'] == 'saved capture \u00b7 {when} \u00b7 {profile}'
+        assert d['lr_saved'] == 'saved recording \u00b7 {when} \u00b7 {profile}'
         assert d['lr_jank_all'] == 'of {frames} frames' and d['lr_ms_h'] == '{n} ms/h'
         assert d['lr_tip_jank_ok'] == 'Smoothness is good: only {pct}% of frames were late.'
         assert 'proved' not in d['lr_tip_smart_help'].lower()
@@ -9068,7 +9068,7 @@ EOF
   sed -n '/^const DEVICE_SECTION_GUIDES = {/,/^};/p' "$H"
   sed -n '/^const DEVICE_KERNEL_FEATURE_ORDER = \[/,/^\];/p' "$H"
   for fn in parseDeviceInfo deviceVal deviceFallbackLabel deviceLabel deviceHero deviceIsLimitedValue deviceValueClass deviceNum deviceKv deviceFreqKhz deviceFreqHz deviceSizeKb deviceDuration deviceCpuCount deviceCpuList deviceYesNo deviceFill deviceBatteryMa deviceBatteryMah deviceBatteryWear deviceBatteryWearMirrored deviceRootManagerDisplay deviceDisplayValue deviceInfoEvidence deviceSnapshotCard deviceInfoSnapshot deviceInfoNav deviceInfoOverview deviceInfoInsights devicePressureScale deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink deviceZygiskEditor deviceInfoRender asbPageJumpIsDock asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -9949,7 +9949,7 @@ let _zygiskAutoBusy = '', _zygiskModeBusy = false;
 EOF
   sed -n '/^const ZYGISK_MODES = \[/,/^\];/p' "$H"
   for fn in deviceVal zygiskModeOf zygiskButtonIcon zygiskModeCard zygiskEvidenceCard zygiskRawDigest shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const _zyFoldOpen = new Set();/p;/^const ZY_NOTE_CLAMP = /p' "$H"
@@ -12789,9 +12789,9 @@ for token in ('#reportPage .logo-c', '#zygiskPage .logo-c', 'zoom: calc(1 / var(
     assert token not in h, 'drill-in header has independent scaling: ' + token
 report=body('function logReportAppendAnalysis(body, d, analysis) {')
 assert 'body.appendChild(asbPageJump(' not in report
-final=body('function logReportFinalizeLayout(body) {')
+final=body('function logReportFinalizeLayout(body, data) {')
 assert "body.insertBefore(asbPageJump(items" in final
-for token in ("['lgr-summary'", "['lgr-actions'", "['lgr-details'", "'lgr-drain'", "'lgr-observations'"):
+for token in ("['lgr-dash'", "['lgr-diagnosis'", "'lgr-details'", "'lgr-drain'", "'lgr-observations'", "['lgr-dev'"):
     assert token in final, token
 link=body('function zygiskLinkCard() {')
 assert "document.createElement('details')" in link and 'box.open' not in link
@@ -18595,10 +18595,10 @@ assert "kernelRefreshButton('kernelWakeupRefresh')" not in h
 assert "T('system_fix_reversible', 'REVERSIBLE SYSTEM FIX')" not in fn('function cfgRenderPackageFixCards(list, sectionItems) {')
 for token in ('id="devLogsBtn"','id="devTgBtn"','id="devBackChip"','class="status-row has-back"'): assert token in h,token
 report=fn('function logReportAppendAnalysis(body, d, analysis) {')
-for target in ('lgr-summary','lgr-actions'): assert target in report,target
+for target in ('logReportLead','logReportDiagSection'): assert target in report,target
 assert 'asbPageJump(' not in report
-final=fn('function logReportFinalizeLayout(body) {')
-for target in ('lgr-drain','lgr-smooth','lgr-thermal','lgr-zygisk','lgr-observations'): assert target in final,target
+final=fn('function logReportFinalizeLayout(body, data) {')
+for target in ('lgr-drain','lgr-smooth','lgr-thermal','lgr-observations','lgr-dev'): assert target in final,target
 profile=fn('function profileDetailsPaint() {')
 assert "p === 'smart'" in profile and 'profile-details-smart-policy' in profile
 on=fn('function lvOnFigure(profile) {')
@@ -20110,7 +20110,30 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
   chk(offRates.length >= 2 && offRates.every(v => v === '1.4'), 'one screen-off rate: ' + offRates.join(','));
   const todo = np.slice(np.indexOf(R.lr_dash_todo), np.indexOf('== ', np.indexOf(R.lr_dash_todo)));
   chk(todo.indexOf('youtube') < 0 && todo.indexOf('YouTube') < 0, 'YouTube is not named in what to change: ' + todo);
-  chk(!/youtube[^\n]*\(!\)/.test(np.split('\n').filter(l => l.indexOf(R.lr_nd_holder) >= 0).join('\n')), 'the night holder that played music carries no warning');
+  chk(!/youtube[^\n]*\(!\)/i.test(np.split('\n').filter(l => l.indexOf(R.lr_nd_holder) >= 0).join('\n')), 'the night holder that played music carries no warning');
+  /* Stage 2 acceptance (report plan V1-V4, V8, V9, M1, M9): three layers; above the developer layer
+     under 220 lines, no package names; the merged sections gone; every priority action in What to change. */
+  const nl = np.split('\n'), devAt = nl.indexOf('======== ' + R.lr_layer_dev.toUpperCase() + ' ========');
+  chk(devAt > 0 && devAt < 220, 'the user part has ' + devAt + ' lines (under 220 wanted)');
+  const user = nl.slice(0, devAt).join('\n'), pk = /\b(?:com|org|net|ru|tv|io|me|de|app)\.[a-z0-9_]+(?:\.[a-zA-Z0-9_]+)+/.exec(user);
+  chk(!pk, 'a package name above the developer layer: ' + (pk && pk[0]));
+  chk(user.indexOf('\n' + R.lr_lead_title.toUpperCase() + '\n') > 0 && user.indexOf('  ' + R.lr_lights + ': ') > 0 &&
+    user.indexOf('\n' + R.lr_toc.toUpperCase() + '\n') > 0, 'main points, ratings and contents open the file');
+  ['lr_sec_brief', 'lr_sec_summary', 'lr_sec_actions', 'lr_sec_observations'].forEach(k => chk(np.indexOf('== ' + R[k] + ' ==') < 0, 'the merged section ' + k + ' is gone'));
+  chk(nl.slice(devAt).join('\n').indexOf('== ' + R.lr_sec_zygisk + ' ==') > 0 && user.indexOf('== ' + R.lr_sec_zygisk_sum + ' ==') > 0,
+    'Zygisk: three lines for the user, the counters for the developer');
+  const todoN = (todo.match(/\n  \d+\. /g) || []).length;
+  chk(night.d.analysis.actions.length > 0 && todoN >= night.d.analysis.actions.length, 'every priority action is in What to change');
+  const rb = ctx.document.getElementById('reportBody');
+  chk(/(^| )lgr-lvl-short( |$)/.test(rb.className), 'the report opens short on screen: ' + rb.className);
+  /* V8: one word per notion in every locale. French keeps its own word "capture". */
+  for (const lang of Object.keys(I18N)) for (const k of Object.keys(I18N[lang])) {
+    const v = I18N[lang][k];
+    if (!/^lr_/.test(k) || typeof v !== 'string') continue;
+    const bad = [/\breadback\b/i, /\bevidence\b/i, /\bgovernor/i, /policy hints/i].concat(lang === 'fr' ? [] : [/\bcaptur(?:e|es|ed)\b/i])
+      .concat(lang === 'ru' || lang === 'uk' ? [/захват|говернор|губернатор/i] : []).filter(re => re.test(v));
+    chk(!bad.length, lang + ': ' + k + ' uses a word the report dictionary replaced: ' + bad.join());
+  }
   /* The watchdog catches a broken digest and a contradiction. */
   const broken = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8').replace('phase\tname=sleep\tmin=422\tdrop=8', 'phase\tname=sleep\tmin=422\tdrop=18'));
   chk(broken.d._watch.some(w => w.rule === 'phase_sum'), 'a phase table that does not add up is caught: ' + JSON.stringify(broken.d._watch));

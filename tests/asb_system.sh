@@ -4936,7 +4936,7 @@ grep -qF "const shortNight = (+night.dur_min || 0) < 120;" "$H" || fail "the sho
 grep -qF "T('lr_sec_nightd_short', '🌙 Longest idle stretch in detail')" "$H" || fail "the short stretch is still titled a night"
 grep -qF "T('lr_nd_spent_short', 'Spent over the stretch')" "$H" || fail "the spent row still says overnight on a short stretch"
 grep -qF 'pctph > 0.8 && !shortNight' "$H" || fail "a short stretch still paints the spent row red"
-grep -qF 'awake > 15 && !shortNight' "$H" || fail "a short stretch still paints the awake row red"
+grep -qF '(deep < 70 || awake > 15) && !shortNight' "$H" || fail "a short stretch still paints the awake row red"
 grep -qF 'if (holder && !shortNight)' "$H" || fail "a capture-wide holder is still named the night's holder on a short stretch"
 grep -qF "(+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20" "$H" || fail "the awake verdict lost its duration floor"
 grep -qF "key: 'lr_tip_awake_aod'" "$H" || fail "the AOD awake tip is gone"
