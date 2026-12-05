@@ -2632,7 +2632,7 @@
   "lr_nd_spike_none": "Keine sensorbedingten Zurückhaltungen in diesem Snapshot",
   "lr_nd_temp": "Temperaturspitzen",
   "lr_nd_temp_fmt": "CPU {cpu}° · Gehäuse {skin}°",
-  "lr_nd_verdict_bad": "Eine teure Nacht: {pct}%/h - vergleiche die gemessenen Halter mit den vorrangigen Schritten.",
+  "lr_nd_verdict_bad": "Eine teure Nacht: {pct}%/h - vergleiche die gemessenen Halter mit „Was zu ändern ist“.",
   "lr_nd_verdict_mid": "Eine ordentliche Nacht, aber {awake}% Wachzeit haben einen Teil des Gewinns aufgezehrt.",
   "lr_nd_verdict_ok": "Eine ausgezeichnete Nacht: {pct}%/h bei {deep}% Tiefschlaf.",
   "lr_nd_verdict_short": "Eine kurze Strecke: ein Akku-Prozentschritt über {min} liest sich bereits als {pct}%/h - die Rate ebnet sich über eine volle Nacht ein.",
@@ -5525,5 +5525,7 @@
   "lr_wake_off_none": "Bei ausgeschaltetem Bildschirm wurde kein Halter erfasst.",
   "lr_wake_intended": "Absichtlich abgespielter Ton, keine Störung: {apps}.",
   "lr_wake_total_head": "Hielten die CPU über die Aufzeichnung am längsten, Arbeit bei eingeschaltetem Bildschirm inbegriffen:",
-  "lr_actions_verify_short": "Nächste Aufzeichnung: jeweils eine Einstellung ändern, bei ähnlichem Szenario."
+  "lr_actions_verify_short": "Nächste Aufzeichnung: jeweils eine Einstellung ändern, bei ähnlichem Szenario.",
+  "lr_nav_empty": "Fehlende Daten",
+  "zy_nav_evo": "Evolution"
 }

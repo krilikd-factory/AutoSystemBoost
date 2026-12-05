@@ -2632,7 +2632,7 @@
   "lr_nd_spike_none": "Bu anlık görüntüde sensör sıçraması nedeniyle tutma yok",
   "lr_nd_temp": "En yüksek sıcaklıklar",
   "lr_nd_temp_fmt": "CPU {cpu}° · kasa {skin}°",
-  "lr_nd_verdict_bad": "Pahalı bir gece: %{pct}/sa - ölçülen tutucuları Öncelikli adımlarla karşılaştırın.",
+  "lr_nd_verdict_bad": "Pahalı bir gece: %{pct}/sa - ölçülen tutucuları «Neyi değiştirmeli» listesiyle karşılaştırın.",
   "lr_nd_verdict_mid": "Fena olmayan bir gece, ancak %{awake} uyanıklık kazancın bir kısmını yedi.",
   "lr_nd_verdict_ok": "Mükemmel bir gece: %{deep} derin uykuyla %{pct}/sa.",
   "lr_nd_verdict_short": "Kısa bir aralık: {min} içindeki tek pil yüzdesi adımı zaten {pct}%/sa olarak okunur - oran tam bir gecede oturur.",
@@ -5525,5 +5525,7 @@
   "lr_wake_off_none": "Ekran kapalıyken tutucu yakalanmadı.",
   "lr_wake_intended": "Bilerek çalınan ses, engel değil: {apps}.",
   "lr_wake_total_head": "Kayıt boyunca CPU'yu en uzun tutanlar, ekran açıkken yapılan iş dahil:",
-  "lr_actions_verify_short": "Sonraki kayıt: benzer senaryoda her seferinde tek ayar değiştirin."
+  "lr_actions_verify_short": "Sonraki kayıt: benzer senaryoda her seferinde tek ayar değiştirin.",
+  "lr_nav_empty": "Eksik veri",
+  "zy_nav_evo": "Evrim"
 }
