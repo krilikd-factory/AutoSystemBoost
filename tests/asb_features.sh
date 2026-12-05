@@ -16057,7 +16057,9 @@ awk '/^krk_ko_versions\(\) \{/ { on = 1 } on { print } /^krk_vendor_symbols\(\) 
 grep -q '^krk_vendor_symbols() {' "$T/fn.sh" || { echo "FAIL asbdiag N7 vendor symbols: functions not found"; exit 1; }
 awk '/^_kvs_fw=/ { on = 1 } on { print } on && /^esac$/ { exit }' "$D" > "$T/block.sh"
 grep -q '10c. VENDOR MODULE SYMBOLS' "$T/block.sh" || f 'no vendor symbols section'
-R="$T/r"; mkdir -p "$R/vendor_dlkm/lib/modules" "$R/vendor/lib/modules" "$T/bin"
+R="$T/r"; mkdir -p "$R/vendor_dlkm/lib/modules" "$R/vendor/lib/modules" "$R/proc/sys/kernel" "$T/bin"
+# busybox ash runs its own uname applet before a stub on PATH, so the header reads osrelease.
+echo 6.12.69-android16-5-gabc-4k > "$R/proc/sys/kernel/osrelease"
 python3 - "$R" <<'PY'
 import struct, sys
 def ko(path, syms, decoy=True, versions=True):
