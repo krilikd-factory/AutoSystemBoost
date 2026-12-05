@@ -979,6 +979,10 @@
         "stock": "Die Einstellung des ROMs lassen; hat ASB sie früher geändert, den alten Wert zurückschreiben."
       },
       "name": "Zwischengespeicherte Apps einfrieren"
+    },
+    "dsp_ring": {
+      "desc": "Benötigt DSP-Lautheit oben. Macht Klingeltöne lauter: +3 oder +6 dB. Benachrichtigungen und Systemtöne laufen über denselben Ausgang und werden ebenfalls lauter; Musik und Anrufe bleiben unverändert. Nutzt die DSP-Klangeinstellungen und die oben gewählten Ausgänge; der Limiter verhindert Übersteuern.",
+      "name": "DSP Klingelton & Benachrichtigungen"
     }
   },
   "cfg_after_reboot": "gilt nach Neustart",

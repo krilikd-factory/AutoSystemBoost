@@ -526,7 +526,11 @@ jobs:
           fi
           echo "release configs found: ${RELEASES:-<none>}"
           REL=""
-          for cand in trunk_staging trunk_stable next; do
+          # ap2a first: the last green build (2026-11-20) lunched aosp_arm64-ap2a; on 2026-11-27
+          # trunk_staging appeared in the tree, was picked, and soong then had no
+          # effectCommonFile for libasbdsp_aidl ("missing dependencies"). The trunk configs
+          # stay as the fallback for branches without ap2a.
+          for cand in ap2a trunk_staging trunk_stable next; do
             echo "$RELEASES" | grep -qx "$cand" && { REL="$cand"; break; }
           done
           [ -n "$REL" ] || REL="$(echo "$RELEASES" | grep -E '^(trunk|ap|next)' | head -1)"

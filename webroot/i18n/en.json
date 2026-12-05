@@ -874,6 +874,10 @@
         "1": "Class H (CLS_H_HIFI): the output stage supply follows the signal — less heat and battery.",
         "2": "Class AB (CLS_AB_HIFI): a constant supply for the output stage, no rail switching — more battery and heat. If the codec does not know this mode, the driver keeps its own; asbdiag shows what was written."
       }
+    },
+    "dsp_ring": {
+      "desc": "Needs DSP Loudness above. Makes ringtones louder: +3 or +6 dB. Notifications and system sounds play through the same output, so they get louder too; music and calls do not change. Uses the DSP tone settings and the outputs chosen above; the limiter keeps it from clipping.",
+      "name": "DSP Ringtone & Notifications"
     }
   },
   "cfg_after_reboot": "applies after reboot",

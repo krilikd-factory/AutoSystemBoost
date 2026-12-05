@@ -115,6 +115,10 @@ _asb_dsp_advanced_publish() {
   _asb_dsp_advanced_prop clarity "$_dv"
   _dv="$(_cfg dsp_rumble)"; case "$_dv" in 35|50|70) ;; *) _dv=0 ;; esac
   _asb_dsp_advanced_prop rumble_hz "$_dv"
+  # Ringtone (V66 test36): the attacher's second instance on the primary output, which carries
+  # ringtones, notifications and system sounds. 3 or 6 dB, off = 0; never more than +6 dB.
+  _dv="$(_cfg dsp_ring)"; case "$_dv" in 3) _dv=300 ;; 6) _dv=600 ;; *) _dv=0 ;; esac
+  _asb_dsp_advanced_prop ring_gain_mb "$_dv"
   _asb_publish_route_eq "$(getprop persist.asb.dsp.route 2>/dev/null)"
 }
 # The three EQ bands of one output (speaker, wired or bt) from governor.conf. Shared by every

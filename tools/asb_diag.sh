@@ -117,6 +117,24 @@ V() {
 "
 }
 NOTE(){ P "  (i) $1"; INFO=$((INFO+1)); }
+# KriZygisk K4: did KriZygisk find this build's Zygote native methods? hook.cpp logs, from
+# zygote, "no matching signature for <method>" when none of a method's known variants is
+# registered (a new Android changed the JNI signature): Zygisk modules then never load in that
+# process class. Only logcat carries it, so the answer is trusted only while the log still
+# reaches back to zygote's start. $1 = logcat text, $2 = oldest log epoch, $3 = zygote start epoch.
+kz_jni_verdict() {
+  _kj_miss="$(sed -n 's/.*zygisk-core[0-9]*.*no matching signature for \([A-Za-z]*\);.*/\1/p' "$1" 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//')"
+  _kj_vm="$(grep -c 'zygisk-core[0-9]*.*JNI_GetCreatedJavaVMs not found' "$1" 2>/dev/null)"
+  if [ -n "$_kj_miss" ]; then
+    echo "mismatch|$_kj_miss"
+  elif [ "${_kj_vm:-0}" -gt 0 ] 2>/dev/null; then
+    echo "no_vm|JNI_GetCreatedJavaVMs"
+  elif [ -n "$2" ] && [ -n "$3" ] && [ "$2" -gt 0 ] 2>/dev/null && [ "$3" -gt 0 ] 2>/dev/null && [ "$2" -le "$3" ]; then
+    echo "matched|nativeForkAndSpecialize nativeSpecializeAppProcess nativeForkSystemServer"
+  else
+    echo "unknown|"
+  fi
+}
 # A check that was not run because the user's setting turns the feature off (or leaves it
 # on "auto", i.e. the system default). Counted apart from N/A and listed in the summary.
 #
@@ -2300,6 +2318,19 @@ case "$(cfg dsp_width)" in
 esac
 NOTE "dsp_clarity = $(cfg dsp_clarity)  ·  live: $(gp persist.asb.dsp.clarity)"
 NOTE "dsp_rumble = $(cfg dsp_rumble)  ·  live cutoff Hz: $(gp persist.asb.dsp.rumble_hz)"
+# Ringtone instance (V66 test36): the attacher's second effect on the primary output.
+_dsp_ring_st="$(cat "${ASB_DSP_RING_STATE:-/dev/.asb/dsp_ring}" 2>/dev/null | head -n 1)"
+NOTE "dsp_ring = $(cfg dsp_ring)  ·  live gain mB: $(gp persist.asb.dsp.ring_gain_mb)  ·  attacher: ${_dsp_ring_st:-no state (attacher predates the option or has not run)}"
+case "$_dsp_ring_st" in
+  state=music_on_primary*) NOTE "  ringtone: music plays on the primary output, so the music effect already covers ringtones there; a second instance would add its gain to the music" ;;
+  state=no_primary*) NOTE "  ringtone: the audio policy lists no primary output - nothing to attach the ringtone instance to" ;;
+  state=create_failed*) NOTE "  ringtone: AudioFlinger refused the instance on the primary output (see the attacher log with debug on)" ;;
+esac
+if [ "$(cfg dsp_ring)" = 3 ] || [ "$(cfg dsp_ring)" = 6 ]; then
+  if [ -f /data/adb/asb/asb_dsp_attach ] && ! grep -aq 'persist.asb.dsp.ring_gain_mb' /data/adb/asb/asb_dsp_attach 2>/dev/null; then
+    NOTE "  ringtone: the attach daemon predates the option - it needs the rebuilt attacher"
+  fi
+fi
 # Binary markers are read-only evidence. Absence of a marker is not proof that a device
 # lacks DSP support: it only means this shipped binary was not runtime-discoverable as current.
 _tf_lib=""
@@ -5924,6 +5955,25 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
     if [ "$_zd_kg" != unknown ] || [ "$_zd_kl" != unknown ]; then
       P "     kz guard   : state=$_zd_kg leftovers=$(printf '%s' "$_zd_kl" | sed 's/^unknown$/none listed/')"
       [ "$_zd_kg" = rival ] && P "  [WARN] KriZygisk did not start this boot: another Zygisk is enabled ($(_zd_pfield krizygisk_rival)). Keep one and reboot; nothing was disabled."
+    fi
+    if [ "$(_zd_pfield provider_kind)" = krizygisk ]; then
+      _kj_log="${TMPDIR:-/data/local/tmp}/asbdiag_kzjni.$$"
+      logcat -d -b main -v epoch -s zygisk-core64 zygisk-core32 > "$_kj_log" 2>/dev/null
+      _kj_old="$(logcat -d -b main -v epoch 2>/dev/null | awk '$1 ~ /^[0-9]+\.[0-9]+$/ { sub(/\..*/, "", $1); print $1; exit }')"
+      _kj_pid="$(pidof zygote64 2>/dev/null | awk '{print $1}')"; [ -n "$_kj_pid" ] || _kj_pid="$(pidof zygote 2>/dev/null | awk '{print $1}')"
+      _kj_zs=""
+      if [ -n "$_kj_pid" ] && [ -r "/proc/$_kj_pid/stat" ]; then
+        _kj_zs="$(awk -v now="$(date +%s)" -v up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" '{ sub(/^.*\) /, ""); printf "%d", now - (up - $20 / 100) }' "/proc/$_kj_pid/stat" 2>/dev/null)"
+      fi
+      _kj_v="$(kz_jni_verdict "$_kj_log" "$_kj_old" "$_kj_zs")"; rm -f "$_kj_log"
+      _kj_ui="aosp"; [ -n "$(getprop ro.build.version.oneui 2>/dev/null)" ] && _kj_ui="oneui"
+      _kj_b="Android SDK $(getprop ro.build.version.sdk 2>/dev/null), $_kj_ui variants"
+      case "${_kj_v%%\|*}" in
+        matched) P "     zygote jni : matched - all three Zygote entry points have a known signature ($_kj_b; the log covers zygote's start)" ;;
+        mismatch) P "  [WARN] KriZygisk found no known JNI signature for ${_kj_v#*\|} on this build ($_kj_b): Zygisk modules do not load in those processes. Send this report so the signature can be added." ;;
+        no_vm) P "  [WARN] KriZygisk could not reach the Zygote VM (JNI_GetCreatedJavaVMs not found): no Zygote method was hooked this boot ($_kj_b)." ;;
+        *) P "     zygote jni : not known - the log no longer reaches back to zygote's start; a mismatch shows here in a report taken soon after a reboot ($_kj_b)" ;;
+      esac
     fi
     P "     injection  : loaded=$(_asb_zdiag_field loaded_processes) freshness=$(_asb_zdiag_field state_freshness) age_ms=$(_asb_zdiag_field state_age_ms) events=$(_asb_zdiag_field events_total) spawn=$(_asb_zdiag_field spawn_events)"
     P "     tracking   : allowlisted_starts=$(_asb_zdiag_field observe_requested) legacy_socket_kept=$(_asb_zdiag_field observe_retained) process_fd=$(_asb_zdiag_field observe_pidfd) untracked=$(_asb_zdiag_field observe_untracked) watching_now=$(_asb_zdiag_field observe_watching) exits_by_fd=$(_asb_zdiag_field exits_pidfd) exits_by_socket=$(_asb_zdiag_field exits_peer) excluded=$(_asb_zdiag_field excluded_spawns)"

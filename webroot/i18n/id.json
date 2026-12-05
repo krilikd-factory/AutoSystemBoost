@@ -979,6 +979,10 @@
         "stock": "Biarkan pengaturan ROM; jika ASB mengubahnya sebelumnya, kembalikan nilai lama."
       },
       "name": "Bekukan aplikasi dalam cache"
+    },
+    "dsp_ring": {
+      "desc": "Perlu DSP Kenyaringan di atas. Membuat nada dering lebih keras: +3 atau +6 dB. Notifikasi dan suara sistem diputar lewat output yang sama, jadi ikut lebih keras; musik dan panggilan tidak berubah. Memakai pengaturan nada DSP dan output yang dipilih di atas; limiter mencegah suara pecah.",
+      "name": "DSP Nada dering & notifikasi"
     }
   },
   "cfg_after_reboot": "berlaku setelah mulai ulang",
