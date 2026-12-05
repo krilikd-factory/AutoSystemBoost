@@ -2712,7 +2712,7 @@
   "lr_sec_thermal": "🌡️ Temperaturas e throttling",
   "lr_sec_tips": "💡 O que significa",
   "lr_sec_trend": "📈 O que mudou",
-  "lr_sec_wake": "⏰ O que manteve o telemóvel acordado",
+  "lr_sec_wake": "⏰ O que o manteve acordado com a tela desligada",
   "lr_sec_zygisk": "🧩 Zygisk · injeção ASB",
   "lr_secs": "{n} s",
   "lr_sm_capture": "Adaptação em tempo real",
@@ -5548,5 +5548,9 @@
   "lr_empty_trend": "O que mudou: ainda não há uma gravação anterior concluída para comparar.",
   "lr_lead_gap": "não gravado {dur}",
   "lr_lead_reboots": "reinícios: {n}",
-  "lr_nav_advice": "Verificação dos conselhos"
+  "lr_nav_advice": "Verificação dos conselhos",
+  "lr_wake_off_none": "Com a tela desligada nenhum retentor foi detectado.",
+  "lr_wake_intended": "Som tocado de propósito, não é um incômodo: {apps}.",
+  "lr_wake_total_head": "Seguraram a CPU por mais tempo na gravação, incluindo o uso com a tela ligada:",
+  "lr_actions_verify_short": "Próxima gravação: mude uma configuração por vez, com um cenário parecido."
 }

@@ -2712,7 +2712,7 @@
   "lr_sec_thermal": "🌡️ Sıcaklıklar ve kısma",
   "lr_sec_tips": "💡 Bunun anlamı",
   "lr_sec_trend": "📈 Ne değişti",
-  "lr_sec_wake": "⏰ Telefonu ne uyanık tuttu",
+  "lr_sec_wake": "⏰ Ekran kapalıyken onu ne uyanık tuttu",
   "lr_sec_zygisk": "🧩 Zygisk · ASB enjeksiyonu",
   "lr_secs": "{n} sn",
   "lr_sm_capture": "Gerçek zamanlı uyarlama",
@@ -5548,5 +5548,9 @@
   "lr_empty_trend": "Ne değişti: karşılaştırılacak önceki tamamlanmış kayıt henüz yok.",
   "lr_lead_gap": "kaydedilmeyen {dur}",
   "lr_lead_reboots": "yeniden başlatma: {n}",
-  "lr_nav_advice": "Öneri kontrolü"
+  "lr_nav_advice": "Öneri kontrolü",
+  "lr_wake_off_none": "Ekran kapalıyken tutucu yakalanmadı.",
+  "lr_wake_intended": "Bilerek çalınan ses, engel değil: {apps}.",
+  "lr_wake_total_head": "Kayıt boyunca CPU'yu en uzun tutanlar, ekran açıkken yapılan iş dahil:",
+  "lr_actions_verify_short": "Sonraki kayıt: benzer senaryoda her seferinde tek ayar değiştirin."
 }

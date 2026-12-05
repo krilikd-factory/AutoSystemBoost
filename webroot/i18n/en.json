@@ -2607,7 +2607,7 @@
   "lr_sec_thermal": "🌡️ Thermals & throttling",
   "lr_sec_tips": "💡 What it means",
   "lr_sec_trend": "📈 What changed",
-  "lr_sec_wake": "⏰ What kept the phone awake",
+  "lr_sec_wake": "⏰ What kept it awake with the screen off",
   "lr_sec_zygisk": "🧩 Zygisk · ASB injection",
   "lr_secs": "{n} sec",
   "lr_sm_capture": "Real-time adaptation",
@@ -5442,5 +5442,9 @@
   "lr_empty_trend": "What changed: no earlier finished recording to compare with yet.",
   "lr_lead_gap": "not recorded {dur}",
   "lr_lead_reboots": "reboots: {n}",
-  "lr_nav_advice": "Advice check"
+  "lr_nav_advice": "Advice check",
+  "lr_wake_off_none": "No holder caught with the screen off.",
+  "lr_wake_intended": "Sound played on purpose, not a hindrance: {apps}.",
+  "lr_wake_total_head": "Held the CPU longest over the recording, screen-on work included:",
+  "lr_actions_verify_short": "Next recording: change one setting at a time and keep the scenario similar."
 }
