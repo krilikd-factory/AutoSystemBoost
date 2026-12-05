@@ -298,7 +298,7 @@ krk_vendor_symbols() {
   _kvs_n="$(ls "$_kvs_r"/vendor_dlkm/lib/modules/*.ko "$_kvs_r"/vendor/lib/modules/*.ko 2>/dev/null | grep -c '\.ko$')"
   {
     echo "# KRILIKD vendor symbols (plan N7), written by ASB asbdiag"
-    echo "# kernel=$(uname -r 2>/dev/null | tr -cd 'A-Za-z0-9._+-')"
+    echo "# kernel=$({ cat "$_kvs_r/proc/sys/kernel/osrelease" || uname -r; } 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9._+-')"
     echo "# firmware=$(getprop ro.build.display.id 2>/dev/null | tr -cd 'A-Za-z0-9._()-' | cut -c1-80)"
     echo "# modules=$_kvs_n symbols=$(grep -c . "$_kvs_t")"
     cat "$_kvs_t"
