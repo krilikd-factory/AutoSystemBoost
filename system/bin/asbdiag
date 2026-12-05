@@ -2690,7 +2690,7 @@ elif [ "$_dsp_on" = "1" ]; then
         where=on_music*) NOTE "    -> the effect sits on the output the music plays on" ;;
         where=stranded*) P "  [WARN] DSP not on the music output: the effect stayed on another output while the music plays elsewhere - nothing is processed; ASB re-attaches it a few seconds after playback starts (last look below)" ;;
         where=offload*) P "  [WARN] music plays on a compress-offload output (decoded in the audio DSP): Android admits no effect there, so nothing is processed; ASB turns offload off for music while the DSP is on - the next track, or pause/play, goes through the DSP (audio.offload.disable=$(getprop audio.offload.disable 2>/dev/null))" ;;
-        where=direct*) P "  [WARN] music plays on a direct / bit-perfect output: Android lets no effect into it, so the DSP cannot process this stream (the player's Hi-Res / direct output)" ;;
+        where=direct*) P "  [WARN] music plays on a direct / bit-perfect / MMAP output: Android lets no effect into it, so the DSP cannot process this stream (a player's Hi-Res at 192 kHz or AAudio); a player rate of Auto / 48 kHz goes through the mixer and the DSP, the Bluetooth codec still carries 192 kHz" ;;
         where=idle*) NOTE "    -> nothing plays on this route now - start music and run asbdiag again to check" ;;
       esac
       [ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
