@@ -2614,7 +2614,7 @@ lk_finalize() {
     LK_SUBTAG=.b
     lk_bt_reconnect_snapshot "end"
     lk_zygisk_snapshot latest
-    command -v lk_stack_snapshot >/dev/null 2>&1 && { lk_codec_observe "$(date +%s)"; lk_stack_snapshot end; }
+    command -v lk_stack_snapshot >/dev/null 2>&1 && { lk_codec_observe "$(date +%s)"; lk_kstate_tick "$(date +%s)"; lk_stack_snapshot end; }
     lk_finalize_mark stack_done
   ) &
   _lf_stack=$!
@@ -2684,6 +2684,7 @@ lk_bt_reconnect_snapshot "$LK_TAG_BEFORE"
 if command -v lk_stack_snapshot >/dev/null 2>&1; then
   if [ "$LK_RESUME" = 1 ]; then lk_stack_snapshot "${ASB_LK_RESUME_KIND:-boot}"; else lk_stack_snapshot start; fi
   lk_codec_observe "$(date +%s)"
+  lk_kstate_tick "$(date +%s)"
 fi
 lk_detect_phase "$(date +%s)"; _phase="$LK_PHASE_OUT"
 lk_io_scheduler_capture "$(date +%s)" "$_phase" || true
@@ -2730,7 +2731,7 @@ while : ; do
   lk_tick_power_read
   lk_sample_audio
   # Two small file reads each; a row / snapshot only when something changed.
-  command -v lk_codec_observe >/dev/null 2>&1 && { lk_codec_observe "$_now"; lk_stack_observe; }
+  command -v lk_codec_observe >/dev/null 2>&1 && { lk_codec_observe "$_now"; lk_stack_observe; lk_kstate_tick "$_now" "${LK_LAST_SCREEN:-}"; }
 
   # detect phase; on change, flush the ledger and re-open
   lk_stage phase_detection

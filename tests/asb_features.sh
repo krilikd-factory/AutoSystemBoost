@@ -14649,6 +14649,104 @@ printf '%s\n' "$dg" | grep -q $'^stackx\tsnaps=2\tboots=1\tkrilikd=yes\tgate=2\t
 echo 'PASS forever log codec/stack: codec rows only on change with the stack readout on Bluetooth changes, helper liveness from its pid|want|rate|born file, ledger lines once each with the boot that wrote them (none of an earlier boot as this one), reboot and dead helper visible, report names the 96 kHz episode, rearm episodes (not sticky lines) and the ledger-timed window; whole kernel version line; stack snapshot at start and on change only'
 )
 
+t_forever_log_kernel_state_runtime() (
+# Owner's Termux checks (05.12) moved into the eternal log. The REAL asb_log_stack.sh with fake
+# sysfs/proc/tombstone trees: every tick one row of the KRILIKD energy counter, suspend_stats and
+# PSI, read with shell built-ins only (it runs with an empty PATH); the stack snapshot carries
+# BORE, the disks' I/O schedulers, zram, TCP congestion control, KriZygisk's own diagnostics
+# (+/- lines and Result only) and the kernel-module load errors at start and stop; a change of
+# the TCP algorithm is a change; only tombstones written after the start are listed, with the
+# process name and the signal line and nothing else; the digest rows ksusp / ktomb and the
+# appended stackx fields follow.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL forever log kernel state: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/proc/sys/kernel/random" "$T/ss" "$T/psi" "$T/sys/kernel" "$T/sys/net/ipv4" "$T/blk/sda/queue" "$T/blk/sdb/queue" \
+  "$T/blk/zram0" "$T/tomb" "$T/kzm" "$T/kzw" "$T/kzd" "$T/bin"
+echo "aaaaaaaa-1111" > "$T/proc/sys/kernel/random/boot_id"; echo "7000.5 50" > "$T/proc/uptime"; echo "Linux version 6.6.0-KRILIKD" > "$T/proc/version"
+cp "$ROOT/tests/fixtures/krilikd/energy/current.txt" "$T/energy"
+ss() { echo "$1" > "$T/ss/success"; echo "$2" > "$T/ss/fail"; echo "$3" > "$T/ss/failed_suspend"; echo 0 > "$T/ss/failed_freeze"; echo "$4" > "$T/ss/last_failed_dev"; }
+ss 10 0 0 ""
+for r in cpu memory io; do printf 'some avg10=2.50 avg60=0.80 avg300=0.20 total=123\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' > "$T/psi/$r"; done
+echo 1 > "$T/sys/kernel/sched_bore"; echo 24 > "$T/sys/kernel/sched_burst_penalty_offset"
+echo bbr > "$T/sys/net/ipv4/tcp_congestion_control"
+echo 'mq-deadline [adios] none' > "$T/blk/sda/queue/scheduler"; echo '[adios] none' > "$T/blk/sdb/queue/scheduler"
+echo 'lzo [lz4] zstd' > "$T/blk/zram0/comp_algorithm"; echo '  4096000  1024000  1200000 0 1300000 0 0 0 0' > "$T/blk/zram0/mm_stat"
+printf 'contract=1\ntokens=BORE ADIOS EXECGATE ENERGY\nstack_id=k-0123456789ab\n' > "$T/caps"
+printf 'name=-KriZygisk\nversion=v3.1\nversionCode=560\n' > "$T/kzm/module.prop"
+cat > "$T/kzm/diagnostics.sh" <<'SH'
+echo "KriZygisk diagnostics"
+echo "serial: R5XXXXXXXX"
+echo "  + exec gate reachable"
+echo "  + zygote injected"
+echo "  - susfs mount hidden"
+echo "packages: com.example.one com.example.two"
+echo "Result: 2/3 checks passed"
+SH
+printf '#!/bin/sh\necho "[1.0] foo: Unknown symbol bar (err -2)"\necho "[2.0] baz: disagrees about version of symbol qux"\necho "[3.0] fine"\n' > "$T/bin/dmesg"
+chmod +x "$T/bin/dmesg"
+export PATH="$T/bin:$PATH" ASB_LKS_ENERGY="$T/energy" ASB_LKS_SUSP="$T/ss" ASB_LKS_PSI="$T/psi" ASB_LKS_PROC="$T/proc" ASB_LKS_SYSCTL="$T/sys" \
+  ASB_LKS_BLOCK="$T/blk" ASB_LKS_TOMB="$T/tomb" ASB_LKS_CAPS="$T/caps" ASB_LKS_GATE="$T/gate" ASB_LKS_KZ_MOD="$T/kzm" ASB_LKS_KZ_WORK="$T/kzw" \
+  ASB_LKS_KZ_DIAG="$T/kzd" ASB_LKS_STACK_MIN_S=0 ASB_LKS_BT_STATE="$T/none" ASB_LKS_BT_PID="$T/none"
+LK_OUT_DIR="$T/out"; LK_START_EPOCH=1800000000
+. "$ROOT/tools/logkit/asb_log_stack.sh"
+true > "$T/gate"
+# A tombstone from before the start is not this capture's.
+printf 'Cmdline: old_proc --flag\nsignal 6 (SIGABRT)\n' > "$T/tomb/tombstone_00"; touch -d @1700000000 "$T/tomb/tombstone_00"
+lk_stack_snapshot start
+ST="$T/out/stack_timeline.txt"
+for want in 'sched_bore=1' 'sched_burst_penalty_offset=24' 'io_scheduler.sda=adios' 'io_scheduler.sdb=adios' 'zram.zram0=algo=lz4 mm_stat=4096000 1024000 1200000' \
+  'tcp_congestion=bbr' '  + exec gate reachable' '  - susfs mount hidden' '  Result: 2/3 checks passed' 'module_load_errors=2' 'exec_gate_node=present' 'krilikd_tokens=BORE ADIOS EXECGATE ENERGY'; do
+  grep -qxF "$want" "$ST" || f "snapshot lacks '$want': $(cat "$ST")"
+done
+grep -q 'R5X\|com\.example\|KriZygisk diagnostics' "$ST" && f "the diagnostics copied more than +/- lines and Result: $(grep 'R5X\|com\.example' "$ST")"
+# Ticks: built-ins only (an empty PATH still writes the row), one row per tick.
+( PATH=""; lk_kstate_tick 1800000060 Asleep; lk_kstate_tick 1800000120 Asleep ) 2>"$T/err"
+[ ! -s "$T/err" ] || f "the tick needed a command: $(cat "$T/err")"
+[ "$(grep -vc '^#' "$T/out/kstate_trace.tsv")" = 2 ] || f "rows after two ticks: $(cat "$T/out/kstate_trace.tsv")"
+[ "$(sed -n 2p "$T/out/kstate_trace.tsv")" = "$(printf '1800000060\taaaaaaaa\toff\t412\t20154321\t3021456\t301200\t812400\t10\t0\t0\t0\t-\t2.50\t2.50\t2.50\t19950000\t2900000')" ] \
+  || f "tick row: $(sed -n 2p "$T/out/kstate_trace.tsv")"
+[ ! -e "$T/out/tombstones_new.tsv" ] || f "an old tombstone started the list"
+# 40 minutes with the screen off and no suspend, then suspends; a failed suspend names its device.
+e=1800000120; for i in $(seq 1 40); do e=$((e + 60)); lk_kstate_tick "$e" Dozing; done
+sed -i 's/^suspends=412/suspends=430/; s/^sleep_ms=20154321/sleep_ms=21954321/' "$T/energy"; ss 28 1 1 alarmtimer
+lk_kstate_tick $((e + 60)) Asleep; lk_kstate_tick $((e + 120)) Awake
+# A new tombstone: listed by the next tick, with the process name and signal line only.
+printf 'Build fingerprint: x\nCmdline: sample_proc --serial R5XXXXXXXX\npid: 1, tid: 2\nsignal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0\nbacktrace:\n  #00 pc 0 /system/lib64/libc.so\n' > "$T/tomb/tombstone_01"
+touch -d @1800003000 "$T/tomb/tombstone_01"
+lk_kstate_tick $((e + 180)) Awake
+TB="$T/out/tombstones_new.tsv"
+[ "$(grep -vc '^#' "$TB" 2>/dev/null)" = 1 ] && grep -qxF "$(printf 'tombstone_01\t1800003000\tsample_proc\tsignal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0')" "$TB" \
+  || f "tombstone list: $(cat "$TB" 2>/dev/null)"
+grep -q 'R5X\|libc\|old_proc' "$TB" && f "the tombstone list copied more than the name, process and signal"
+# A changed TCP algorithm is a stack change; the end snapshot counts module errors again.
+lk_stack_observe; [ "$(grep -c '^===== STACK change' "$ST")" = 0 ] || f "an unchanged stack wrote a change snapshot"
+echo cubic > "$T/sys/net/ipv4/tcp_congestion_control"; lk_stack_observe
+[ "$(grep -c '^===== STACK change' "$ST")" = 1 ] || f "a TCP change was not snapshotted"
+printf '#!/bin/sh\necho "[1.0] foo: Unknown symbol bar"\necho "[2.0] a: disagrees about version of symbol b"\necho "[3.0] c: module verification failed: signature"\n' > "$T/bin/dmesg"
+lk_stack_snapshot end
+[ "$(grep -c '^module_load_errors=' "$ST")" = 2 ] && [ "$(grep '^module_load_errors=' "$ST" | tail -n 1)" = 'module_load_errors=3' ] \
+  || f "module load errors at start and end: $(grep '^module_load_errors=' "$ST")"
+dg="$(lks_digest "$T/out")"
+k="$(printf '%s\n' "$dg" | grep '^ksusp')"
+for want in 'src=krilikd' 'susp=18' 'sleep_s=1800' 'ss_ok=18' 'ss_fail=1' 'ss_fsusp=1' 'last_dev=alarmtimer' 'off_susp=18' 'nosusp_s=2460' 'psi_cpu=2.50'; do
+  printf '%s\n' "$k" | tr '\t' '\n' | grep -qx "$want" || f "ksusp lacks $want: $k"
+done
+printf '%s\n' "$k" | grep -qE $'\tnosusp_at=[0-9]{2}:[0-9]{2}\t' || f "ksusp start time: $k"
+printf '%s\n' "$dg" | grep -qE $'^ktomb\tn=1\tprocs=1\tlast=sample_proc\tlepoch=1800003000\tsig=SIGSEGV\tltime=[0-9]{2}:[0-9]{2}$' || f "ktomb row: $(printf '%s\n' "$dg" | grep '^ktomb')"
+x="$(printf '%s\n' "$dg" | grep '^stackx')"
+printf '%s\n' "$x" | grep -q $'^stackx\tsnaps=3\tboots=1\tkrilikd=yes\tgate=3\t' || f "stackx keeps its fields first: $x"
+printf '%s\n' "$x" | grep -q $'\ttokens=BORE,ADIOS,EXECGATE,ENERGY\tbore=1\tio=adios\tzram=lz4\ttcp=cubic\tkzres=2/3 checks passed\tkzok=2\tkzbad=1\tmodfail0=2\tmodfail1=3$' \
+  || f "stackx appended fields: $x"
+# Without the KRILIKD counter suspend_stats stands in.
+mkdir -p "$T/out3"; LK_OUT_DIR="$T/out3"; ASB_LKS_ENERGY="$T/none"; LKS_ENERGY="$T/none"
+ss 5 0 0 ""; lk_kstate_tick 1800000000 Asleep; ss 9 0 0 ""; lk_kstate_tick 1800000600 Asleep
+printf '%s\n' "$(lks_digest "$T/out3")" | grep -q $'^ksusp\trows=2\tboots=1\tsrc=stats\tsusp=-\t.*\tss_ok=4\t.*\toff_susp=4\t' || f "suspend_stats fallback: $(lks_digest "$T/out3")"
+[ "$fail" = 0 ] || exit 1
+echo 'PASS forever log kernel state: per-tick KRILIKD energy, suspend_stats and PSI with built-ins only; BORE, I/O schedulers, zram, TCP, KriZygisk +/-/Result and module load errors at start and stop in the stack snapshot; a TCP change snapshotted; only new tombstones listed (name, process, signal); ksusp, ktomb and the appended stackx fields'
+)
+
 t_forever_log_finalize_parallel_runtime() (
 # Field 03.12: stopping the infinite log took long because every end capture ran in sequence.
 # The state/netstats/RAM probe group and the Bluetooth/Zygisk/stack group now run beside the
@@ -14673,6 +14771,7 @@ lk_oem_ram_expand_probe() { : > "$LK_OUT_DIR/oem.txt"; ev oem; }
 lk_bt_reconnect_snapshot() { : > "$LK_OUT_DIR/bt.started"; await bstats.started; ev bt_snapshot; }
 lk_zygisk_snapshot() { ev zygisk; }
 lk_codec_observe() { ev codec; }
+lk_kstate_tick() { ev kstate; }
 lk_stack_snapshot() { ev stack; : > "$LK_OUT_DIR/stack.done"; }
 lk_bt_reconnect_stop() { [ -e "$LK_OUT_DIR/stack.done" ] || ev 'ORDER bt_stop_before_snapshot'; ev bt_stop; }
 lk_phase_ledger_accumulate() { ev ledger; }
@@ -16191,7 +16290,29 @@ for e in idx["caps"]:
         print("  caps", e["file"], "a broken file reads as valid:", out); bad = 1
 sys.exit(bad)
 PY
-[ "$fail" = 0 ] && echo "PASS krilikd samples: the native energy reader and the asbdiag caps header reach the kernel's expected result on all $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["caps"]) + len(d["energy"]))' "$FX/index.json") samples (current, older, empty, unknown keys, broken)"
+python3 - "$FX" "$ROOT/tools/logkit/asb_log_stack.sh" "$T" <<'PY' || f 'the recorder tick disagrees with the kernel energy samples'
+import json, os, subprocess, sys
+fx, lib, tmp = sys.argv[1], sys.argv[2], sys.argv[3]
+idx = json.load(open(fx + "/index.json"))
+bad = 0
+cols = ["suspends", "sleep_ms", "awake_ms", "sleep_uah", "awake_uah"]
+for e in idx["energy"]:
+    out = os.path.join(tmp, "kt_" + os.path.basename(e["file"]))
+    os.makedirs(out, exist_ok=True)
+    env = dict(os.environ, ASB_LKS_ENERGY=fx + "/" + e["file"], ASB_LKS_SUSP=tmp + "/none", ASB_LKS_PSI=tmp + "/none",
+               ASB_LKS_PROC=tmp + "/none", ASB_LKS_TOMB=tmp + "/none", LK_OUT_DIR=out)
+    subprocess.run(["sh", "-c", '. "$1"; lk_kstate_tick 1000 Asleep', "sh", lib], env=env, check=False)
+    rows = [l.split("\t") for l in open(out + "/kstate_trace.tsv").read().splitlines() if not l.startswith("#")]
+    r = rows[-1]
+    got = dict(zip(cols, r[3:8])); got["sleep_valid_ms"], got["awake_valid_ms"] = r[16], r[17]
+    if e["ok"]:
+        want = {k: str(e[k]) for k in cols + ["sleep_valid_ms", "awake_valid_ms"]}
+        if got != want: print("  tick", e["file"], "want", want, "got", got); bad = 1
+    elif set(got.values()) != {"-"}:
+        print("  tick", e["file"], "an untrusted file gave numbers:", got); bad = 1
+sys.exit(bad)
+PY
+[ "$fail" = 0 ] && echo "PASS krilikd samples: the native energy reader, the recorder's per-tick reader and the asbdiag caps header reach the kernel's expected result on all $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["caps"]) + len(d["energy"]))' "$FX/index.json") samples (current, older, empty, unknown keys, broken)"
 exit "$fail"
 )
 
