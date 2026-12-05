@@ -2712,7 +2712,7 @@
   "lr_sec_thermal": "🌡️ Températures et throttling",
   "lr_sec_tips": "💡 Ce que cela signifie",
   "lr_sec_trend": "📈 Ce qui a changé",
-  "lr_sec_wake": "⏰ Ce qui a gardé le téléphone éveillé",
+  "lr_sec_wake": "⏰ Ce qui l'a tenu éveillé écran éteint",
   "lr_sec_zygisk": "🧩 Zygisk · injection ASB",
   "lr_secs": "{n} s",
   "lr_sm_capture": "Adaptation en temps réel",
@@ -5548,5 +5548,9 @@
   "lr_empty_trend": "Ce qui a changé : pas encore d'enregistrement précédent terminé à comparer.",
   "lr_lead_gap": "non enregistré {dur}",
   "lr_lead_reboots": "redémarrages : {n}",
-  "lr_nav_advice": "Bilan des conseils"
+  "lr_nav_advice": "Bilan des conseils",
+  "lr_wake_off_none": "Aucun verrou relevé écran éteint.",
+  "lr_wake_intended": "Son joué volontairement, pas une gêne : {apps}.",
+  "lr_wake_total_head": "Ont tenu le CPU le plus longtemps sur l'enregistrement, travail écran allumé compris :",
+  "lr_actions_verify_short": "Prochain enregistrement : changez un réglage à la fois, avec un scénario semblable."
 }

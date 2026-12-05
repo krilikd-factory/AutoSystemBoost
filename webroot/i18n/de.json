@@ -2712,7 +2712,7 @@
   "lr_sec_thermal": "🌡️ Temperaturen & Throttling",
   "lr_sec_tips": "💡 Was das bedeutet",
   "lr_sec_trend": "📈 Was sich geändert hat",
-  "lr_sec_wake": "⏰ Was das Telefon wach hielt",
+  "lr_sec_wake": "⏰ Was ihn bei ausgeschaltetem Bildschirm wach hielt",
   "lr_sec_zygisk": "🧩 Zygisk · ASB-Injektion",
   "lr_secs": "{n} Sek.",
   "lr_sm_capture": "Echtzeit-Anpassung",
@@ -5548,5 +5548,9 @@
   "lr_empty_trend": "Was sich geändert hat: noch keine frühere abgeschlossene Aufzeichnung zum Vergleich.",
   "lr_lead_gap": "nicht aufgezeichnet {dur}",
   "lr_lead_reboots": "Neustarts: {n}",
-  "lr_nav_advice": "Rat geprüft"
+  "lr_nav_advice": "Rat geprüft",
+  "lr_wake_off_none": "Bei ausgeschaltetem Bildschirm wurde kein Halter erfasst.",
+  "lr_wake_intended": "Absichtlich abgespielter Ton, keine Störung: {apps}.",
+  "lr_wake_total_head": "Hielten die CPU über die Aufzeichnung am längsten, Arbeit bei eingeschaltetem Bildschirm inbegriffen:",
+  "lr_actions_verify_short": "Nächste Aufzeichnung: jeweils eine Einstellung ändern, bei ähnlichem Szenario."
 }

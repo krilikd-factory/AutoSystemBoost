@@ -23898,6 +23898,7 @@ function logReportWhatChanged(d, analysis) {
   });
   if (!rows) return null;
   s.appendChild(logReportNote(logReportAnalysisT('lr_trend_matched')));
+  d._trendMatched = true;
   return s;
 }
 function logReportCfgName(k) {
@@ -29835,7 +29836,7 @@ function logReportRender(d) {
           mwNoNights ? '{n} checks · no completed nights for an average yet · ~{sec} s each' : '{n} checks · {per} a night · ~{sec} s each', {
             n: String(mwake.n), per: String(mwake.per_night), sec: String(mwake.typical_s) })));
     }
-    if (aod && (+aod.lit || 0) > 0)
+    if (aod && (+aod.lit || 0) > 0 && (+aod.lit || 0) * 100 < 5 * (+aod.of || 0))
       s.appendChild(logReportRow(T('lr_aod', 'Always-on display'),
         logReportT('lr_aod_fmt', 'panel lit in {lit} of {of} screen-off checks', { lit: String(aod.lit), of: String(aod.of) })));
     /* fix220: a stretch under two hours gets no verdict at all - one battery-percent step
@@ -30113,7 +30114,26 @@ function logReportRender(d) {
   {
     const s = logReportSec(T('lr_sec_wake', '⏰ What kept the phone awake')); s.id = 'lgr-wake';
     const wDev = logReportSec(T('lr_sec_wake_dev', '⏰ Wakeups: tags and alarms')); wDev.id = 'lgr-wake-dev';
+    /* Report plan I4: two questions. Who kept the phone awake with the screen off comes only
+       from the live holders the recorder samples at screen-off checks (fix206); sound the user
+       played on purpose is no hindrance and is named apart. Who held the CPU longest is the
+       recording's total (batterystats), screen-on work included, and is labelled so. */
+    const liveOff = d.wlive.filter(function (w) { return !logReportIsAudioTag(w.tag); }).slice(0, 3);
+    const intended = d.wlive.filter(function (w) { return logReportIsAudioTag(w.tag); })
+      .map(function (w) { return w.pkg || w.tag; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    liveOff.forEach(function (w) {
+      const what = logReportHolderWhat(w);
+      const liveValue = logReportT('lr_wlive_fmt', 'held in {pct}% of checks · longest {dur}', {
+        pct: String(w.pct), dur: logReportDur(w.min) });
+      s.appendChild(w.pkg ? logReportPackageRow(w.pkg, w.pkg, what + ' · ' + liveValue, w.pct >= 30 && (+w.min || 0) >= 1, undefined, logReportWorkerCtx(w))
+        : logReportRow(what, liveValue, w.pct >= 30 && (+w.min || 0) >= 1));
+    });
+    const liveShown = liveOff.length;
+    if (intended.length) s.appendChild(logReportNote((liveOff.length ? '' : T('lr_wake_off_none', 'No holder caught with the screen off.') + ' ') +
+      logReportT('lr_wake_intended', 'Sound played on purpose, not a hindrance: {apps}.', { apps: intended.join(', ') })));
+    else if (!liveOff.length && d.wl.length) s.appendChild(logReportNote(T('lr_wake_off_none', 'No holder caught with the screen off.')));
     if (d.wl.length) {
+      s.appendChild(logReportNote(T('lr_wake_total_head', 'Held the CPU longest over the recording, screen-on work included:')));
       d.wl.forEach(function (w) {
         /* fix246: the same app caught by the power-manager samples says WHAT it held. */
         const lv = d.wlive.filter(function (x) { return x.pkg === w.pkg && x.kind && x.kind !== 'lock'; })[0];
@@ -30123,26 +30143,6 @@ function logReportRender(d) {
             what: logReportHolderWhat(lv), pct: String(lv.pct) }), lv.pct >= 30));
       });
     }
-    /* fix206: live holders sampled from the power manager. They show up even where
-       batterystats counted nothing (all charging time, flat per-uid deltas) - the case
-       that used to print "no wakelocks, excellent" over a phone that plainly had
-       holders. Rows duplicating a package already in the top table are skipped; a
-       holder whose tag equals its package (sync adapters) prints once. */
-    const seen = {};
-    d.wl.forEach(function (w) { seen[w.pkg] = 1; });
-    let liveShown = 0;
-    d.wlive.forEach(function (w) {
-      if (liveShown >= 3) return;
-      if (w.pkg && seen[w.pkg]) return;
-      if (w.pkg) seen[w.pkg] = 1;
-      const what = logReportHolderWhat(w);
-      const label = w.pkg ? (w.pkg + ' · ' + what) : what;
-      const liveValue = logReportT('lr_wlive_fmt', 'held in {pct}% of checks · longest {dur}', {
-        pct: String(w.pct), dur: logReportDur(w.min) });
-      s.appendChild(w.pkg ? logReportPackageRow(w.pkg, w.pkg, what + ' · ' + liveValue, w.pct >= 30 && (+w.min || 0) >= 1, undefined, logReportWorkerCtx(w))
-        : logReportRow(label, liveValue, w.pct >= 30 && (+w.min || 0) >= 1));
-      liveShown++;
-    });
     /* fix210: the causes by occurrence. Held-time counters stay flat while charging and
        on some ROM builds never move at all - "holders not recorded" then sat next to a
        restless idle while the capture's own wakelock report had the names, counted by
@@ -30626,7 +30626,8 @@ function logReportFinalizeLayout(body, data) {
   const details = byId('lgr-details');
   if (d._verify) {
     const tr = byId('lgr-trend');
-    if (tr) tr.appendChild(logReportNote(d._verify));
+    /* The trend already says "an observation, not an A/B test": the advice keeps only its first half there. */
+    if (tr) tr.appendChild(logReportNote(d._trendMatched ? T('lr_actions_verify_short', 'Next recording: change one setting at a time and keep the scenario similar.') : d._verify));
     else if (details) details.appendChild(logReportNote(d._verify));
   }
   const layerOf = {};

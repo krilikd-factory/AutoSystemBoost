@@ -2712,7 +2712,7 @@
   "lr_sec_thermal": "🌡️ Temperature e throttling",
   "lr_sec_tips": "💡 Cosa significa",
   "lr_sec_trend": "📈 Cosa è cambiato",
-  "lr_sec_wake": "⏰ Cosa ha tenuto sveglio il telefono",
+  "lr_sec_wake": "⏰ Cosa lo ha tenuto sveglio a schermo spento",
   "lr_sec_zygisk": "🧩 Zygisk · iniezione ASB",
   "lr_secs": "{n} s",
   "lr_sm_capture": "Adattamento in tempo reale",
@@ -5548,5 +5548,9 @@
   "lr_empty_trend": "Cosa è cambiato: non c'è ancora una registrazione precedente conclusa da confrontare.",
   "lr_lead_gap": "non registrato {dur}",
   "lr_lead_reboots": "riavvii: {n}",
-  "lr_nav_advice": "Verifica consigli"
+  "lr_nav_advice": "Verifica consigli",
+  "lr_wake_off_none": "A schermo spento non è stato rilevato alcun blocco.",
+  "lr_wake_intended": "Audio riprodotto di proposito, non è un disturbo: {apps}.",
+  "lr_wake_total_head": "Hanno tenuto la CPU più a lungo nella registrazione, incluso il lavoro a schermo acceso:",
+  "lr_actions_verify_short": "Prossima registrazione: cambiate un'impostazione alla volta, con uno scenario simile."
 }

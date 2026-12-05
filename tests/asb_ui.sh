@@ -20155,6 +20155,12 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
   chk(evoTr.indexOf(R.lr_chg_why_evo) > 0 && evoTr.indexOf(R.lr_chg_better) < 0 && evoTr.indexOf(R.lr_trend_unmatched) < 0, 'M13: an Evolution night is not compared: ' + evoTr);
   const stk = pagePart((await render('ru', base.replace(/^(stackx\t[^\n]*)$/m, '$1\tsid=k-aaaa') + histRow({ stack: 'k-bbbb' }))).saved, 'ru');
   chk(stk.indexOf(R.lr_chg_why_stack) > 0 && stk.indexOf('k-aaaa') > 0, 'M27: another kernel stack is not compared; the passport names the stack');
+  /* Stage 4 acceptance (I4): who disturbed sleep comes from the screen-off checks only; Instagram,
+     which held the CPU with the screen on, is listed with the recording's totals, labelled so. */
+  const wkAt = np.indexOf('== ' + R.lr_sec_wake + ' =='), totAt = np.indexOf(R.lr_wake_total_head, wkAt);
+  chk(wkAt > 0 && totAt > wkAt && !/instagram/i.test(np.slice(wkAt, totAt)) && /instagram/i.test(np.slice(totAt, np.indexOf('\n== ', totAt))),
+    'Instagram is not among the screen-off holders, only in the totals: ' + np.slice(wkAt, totAt));
+  chk(np.slice(wkAt, totAt).indexOf('YouTube') > 0 && np.slice(wkAt, totAt).indexOf('(!)') < 0, 'the music played on purpose is named apart, not as a hindrance');
   /* The watchdog catches a broken digest and a contradiction. */
   const broken = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8').replace('phase\tname=sleep\tmin=422\tdrop=8', 'phase\tname=sleep\tmin=422\tdrop=18'));
   chk(broken.d._watch.some(w => w.rule === 'phase_sum'), 'a phase table that does not add up is caught: ' + JSON.stringify(broken.d._watch));
