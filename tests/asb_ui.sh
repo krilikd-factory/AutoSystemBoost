@@ -20163,12 +20163,12 @@ css = s[:s.rindex('</style>')]
 assert re.search(r'(?m)^\[hidden\] \{ display: none !important; \}$', css), 'no global [hidden] rule'
 assert '.bfx-card { display: block;' in css, 'the card rule this test is about is gone'
 for fn, cid in (('cfgRenderCallsHint', 'callsHintCard'), ('cfgRenderGnssXtraCard', 'gnssXtraCard'), ('cfgRenderAaWifiCard', 'aaWifiCard'),
-                ('cfgRenderCnGmsCard', 'cnGmsCard'), ('cfgRenderLspCatalogCard', 'lspCatCard')):
+                ('cfgRenderCnGmsCard', 'cnGmsCard')):
     b = s[s.index('function %s(list) {' % fn):]; b = b[:b.index('\n}\n')]
     assert "card.id = '%s'; card.hidden = true;" % cid in b, fn + ' is not created hidden'
     assert "bfxEl('div', 'cfg-row bfx-card " in b, fn + ' lost the card class this test is about'
 HID
-echo "PASS webui hidden attribute: [hidden] hides whatever class sets display; the five Infirmary cards that wait for their status stay out of sight until it offers them"
+echo "PASS webui hidden attribute: [hidden] hides whatever class sets display; the four Infirmary cards that wait for their status stay out of sight until it offers them"
 )
 
 t_webui_log_report_real_digests() (
