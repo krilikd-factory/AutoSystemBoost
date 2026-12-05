@@ -13646,7 +13646,7 @@ awk '/Evolution executor   : unavailable/ { e = NR } /^# Evolution plan numbers/
 grep -q 'P "  Evolution check      : \$(printf' "$D" && grep -q 'NOTE "evolution executor: experiments run only after an explicit user action' "$D" || fail "existing Evolution lines changed"
 each() { _o=""; for sh in bash dash "busybox sh"; do command -v ${sh%% *} >/dev/null 2>&1 || continue
     _r="$(T="$T" ASB_DIAG_PSROOT="$T/root" $sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; _evo="$(cat "$T/evo" 2>/dev/null)"; _slf="$T/lab"; . "$T/ep.sh"' 2>&1)"
-    [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
+    [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs from $_p: $(printf '%s\n' "$_o" > "$T/d1"; printf '%s\n' "$_r" > "$T/d2"; diff "$T/d1" "$T/d2")"; _o="$_r"; _p="$sh"; done; printf '%s\n' "$_o"; }
 cat > "$T/evo" <<'E'
 policy=ok
 generation=m3:9f8e7d
