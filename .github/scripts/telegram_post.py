@@ -26,8 +26,9 @@ RELEASES = 'https://github.com/krilikd-factory/%s/releases'
 
 # Post buttons (Bot API: InlineKeyboardButton.style - success = green, primary = blue,
 # danger = red). Links live in buttons under the file instead of the caption, like the
-# Wild Kernels cards. All green: the KRILIKD FACTORY colour (owner, 05.12.2026).
-def button(text, url, style='success'):
+# Wild Kernels cards. No colour: Telegram's fixed green/blue/red clash with the KRILIKD tones
+# (owner, 05.12.2026); the plain buttons follow the chat's dark theme.
+def button(text, url, style=''):
     b = {'text': text, 'url': url}
     if style:
         b['style'] = style
@@ -57,10 +58,10 @@ def buttons(kind, run_url='', token='', release_url=''):
         if not release_url and '/releases/' in (run_url or ''):
             release_url = run_url
         run = run_url if '/actions/runs/' in (run_url or '') else ''
-        rows = [[button('🚀 Релиз на GitHub', release_url or RELEASES % 'AutoSystemBoost', 'success')],
+        rows = [[button('🚀 Релиз на GitHub', release_url or RELEASES % 'AutoSystemBoost', '')],
                 [button('🔗 Сборка', run), button('📖 Описание', 'https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.ru.md')]]
     else:
-        rows = [[button('🔗 Сборка на GitHub', run_url, 'success')]]
+        rows = [[button('🔗 Сборка на GitHub', run_url, '')]]
     if kind != 'private':
         rows.append(help_row(token))
     return keyboard(rows)
