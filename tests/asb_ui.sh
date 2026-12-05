@@ -801,14 +801,25 @@ async function load(p, o, drop) { await p.evaluate(v => { window.__bt = v; retur
   chk(await p.evaluate(() => { if (typeof btLiveApply !== 'function') return false; const before = _btLive.snap; const ok = btLiveApply(_btLive.applied - 1, true, 'version=2\npolicy=manual\nhelper=1'); return !ok && _btLive.snap === before; }), 'an older answer overwrote the newer snapshot');
   st = await state(p);
   const q = st.find(x => x.axis === 'quality') || Object.assign({}, st[0], { axis: 'card 1' }), r = st.find(x => x.axis === 'rate') || Object.assign({}, st[1], { axis: 'card 2' });
-  chk(/^Применено частично/.test(q.txt) && /сейчас ABR/.test(q.txt) && /вместо High 900/.test(q.txt), 'quality line: ' + q.txt);
-  chk(/^192 кГц применено/.test(r.txt), 'rate line: ' + r.txt);
+  chk(/^ABR вместо High 900$/.test(q.txt), 'quality line: ' + q.txt);
+  chk(/^192 кГц применено$/.test(r.txt), 'rate line: ' + r.txt);
+  /* The status is the pill every tweak card uses: .cfg-status with its tone, no dangling dot. */
+  const pills = await p.evaluate(() => [...document.querySelectorAll('.cfg-bt-live')].map(e => { const b = e.querySelector('.cfg-status.bt-live-pill'); return b ? e.getAttribute('data-axis') + ':' + b.className.replace(/.*bt-live-pill\s*/, '') : e.getAttribute('data-axis') + ':none'; }).join());
+  chk(pills === 'quality:warn,rate:good', 'status pills: ' + pills);
+  for (const x of st) chk(x.txt.indexOf('\u00b7') < 0, x.axis + ' line has a dangling dot: ' + x.txt);
   chk(!/частично/.test(r.txt) && !/Применено полностью/.test(q.txt + r.txt), 'the rate card claims the whole request or the quality card a full success');
   for (const x of st) chk(!/32775|32777|retained_lower|kept_current|LHDC_V5|\/19|\?/.test(x.txt), x.axis + ' line shows machine codes: ' + x.txt);
   // The shared snapshot, on demand.
-  const det = await p.evaluate(() => { const d = document.querySelector('.cfg-bt-live[data-axis=quality] details'); if (!d) return 'no details'; d.open = true; return new Promise(r => setTimeout(() => r(d.querySelector('.bt-live-rows').textContent), 30)); });
-  chk(/LHDC V5/.test(det) && /192 кГц — применено/.test(det) && /ABR — оставлено как было/.test(det) && /из-за качества/.test(det) && /в этом подключении/.test(det), 'details: ' + det);
+  const rowsOf = ax => p.evaluate(a => { const d = document.querySelector('.cfg-bt-live[data-axis=' + a + '] details'); if (!d) return 'no details'; d.open = true;
+    return new Promise(r => setTimeout(() => { const t = [...d.querySelectorAll('.bt-live-rows .lgr-row')].map(e => e.textContent).join(' | '); d.open = false; r(t); }, 30)); }, ax);
+  /* Quality: codec, what is active now, whether it held - nothing of the rate axis. */
+  const det = await rowsOf('quality');
+  chk(/^Кодек\s*LHDC V5 \| Сейчас активно\s*ABR \| Удержалось\s*нет: High 900 не удержалось$/.test(det), 'quality details: ' + det);
+  chk(!/кГц|Режим|Общий результат|Лучший кандидат|Не проверено|Порядок|Совместимые|Сохранение|Прочитано/.test(det), 'quality details carry other rows: ' + det);
   chk(!/32775|32777|retained_lower|kept_current|LHDC_V5/.test(det), 'details show machine codes: ' + det);
+  /* Rate: codec and the rate - nothing of the quality axis. */
+  const rdet = await rowsOf('rate');
+  chk(/^Кодек\s*LHDC V5 \| Частота\s*192 кГц$/.test(rdet) && !/ABR|High 900/.test(rdet), 'rate details: ' + rdet);
   // Layout matrix: width x theme x material x zoom (the page stays loaded).
   const geo = [];
   for (const w of [320, 360, 384, 400]) for (const theme of ['dark', 'light']) for (const glass of [0, 1]) for (const z of [1, 1.15, 1.3]) {
@@ -897,19 +908,20 @@ async function load(p, o, drop) { await p.evaluate(v => { window.__bt = v; retur
   x = await load(p, Object.assign({}, F, { live_grade: 'full', live_q_verdict: 'applied', live_q_readback: '32775', live_q_candidate_match: '1' }));
   chk(/High 900 применено/.test(line(x, 'quality')) && /192 кГц применено/.test(line(x, 'rate')), 'full: ' + x.map(y => y.txt).join(' | '));
   x = await load(p, Object.assign({}, F, { live_grade: 'failed', live_outcome: 'not_kept', live_r_verdict: 'not_kept', live_r_readback: '48000', live_r_candidate_match: '0' }));
-  chk(/^Не удержано/.test(line(x, 'rate')) && /сейчас 48 кГц/.test(line(x, 'rate')) && /запрошено 192 кГц/.test(line(x, 'rate')), 'failed: ' + line(x, 'rate'));
+  chk(/^не удержано, сейчас 48 кГц/.test(line(x, 'rate')), 'failed: ' + line(x, 'rate'));
   x = await load(p, Object.assign({}, F, { live_grade: 'full', live_outcome: 'already_active', live_r_verdict: 'already_active', live_q_verdict: 'already_active', live_q_readback: '32775', live_q_candidate_match: '1' }));
   chk(/уже активно/.test(line(x, 'rate')) && !/применено/.test(line(x, 'rate')), 'already active: ' + line(x, 'rate'));
-  for (const [ret, re] of [['reconnect', /после переподключения/], ['unchecked', /после переподключения ещё не проверено/]]) {
-    await load(p, Object.assign({}, F, { live_retained: ret }));
-    const d = await p.evaluate(() => { const d = document.querySelector('.cfg-bt-live[data-axis=rate] details'); d.open = true; return new Promise(r => setTimeout(() => r(d.textContent), 20)); });
+  /* Whether it held: the quality card says it, with how long it held. */
+  for (const [ret, re] of [['session', /Удержалось\s*держится в этом подключении/], ['reconnect', /Удержалось\s*держится после переподключения/], ['unchecked', /Удержалось\s*после переподключения ещё не проверено/], ['no', /Удержалось\s*изменено вне ASB/]]) {
+    await load(p, Object.assign({}, F, { live_grade: 'full', live_q_verdict: 'applied', live_q_readback: '32775', live_q_candidate_match: '1', live_retained: ret }));
+    const d = await p.evaluate(() => { const d = document.querySelector('.cfg-bt-live[data-axis=quality] details'); d.open = true; return new Promise(r => setTimeout(() => r(d.textContent), 20)); });
     chk(re.test(d), ret + ': ' + d);
   }
   x = await load(p, Object.assign({}, F, { live_grade: 'pending', live_state: 'pending', live_q_verdict: 'pending', live_r_verdict: 'pending' }));
   chk(x.every(y => /Проверяем текущее подключение/.test(y.txt)), 'explicit pending: ' + x.map(y => y.txt).join(' | '));
   x = await load(p, F);
   x = await load(p, 'ERR');
-  chk(x.every(y => /предыдущие данные/.test(y.txt)) && /^Применено частично/.test(line(x, 'quality')), 'error with previous data: ' + x.map(y => y.txt).join(' | '));
+  chk(x.every(y => /предыдущие данные/.test(y.txt)) && /^ABR вместо High 900/.test(line(x, 'quality')), 'error with previous data: ' + x.map(y => y.txt).join(' | '));
   const dd = await p.evaluate(() => { const d = document.querySelector('.cfg-bt-live[data-axis=quality] details'); d.open = true; return new Promise(r => setTimeout(() => r(d.textContent), 20)); });
   chk(/предыдущие данные · обновить не удалось/.test(dd), 'previous data not marked in details: ' + dd);
   x = await p.evaluate(async () => { if (typeof _btLive === 'undefined') return ['no state model']; _btLive.snap = null; _btLive.failed = false; window.__bt = 'ERR'; await btCodecLiveLoad(0); return [...document.querySelectorAll('.cfg-bt-live')].map(e => e.textContent); });
@@ -926,8 +938,8 @@ async function load(p, o, drop) { await p.evaluate(v => { window.__bt = v; retur
   for (const lang of ['en', 'ar']) {
     const t = await rp.open(WEB, { lang, width: 320 }); await t.p.evaluate(f => { window.__bt = f; }, kv(F)); await enter(t.p); await t.p.waitForTimeout(100);
     const y = await state(t.p);
-    if (lang === 'en') chk(/^Partly applied/.test(line(y, 'quality')) && /now ABR/.test(line(y, 'quality')) && /instead of High 900/.test(line(y, 'quality')) && /^192 kHz applied/.test(line(y, 'rate')), 'EN: ' + y.map(z => z.txt).join(' | '));
-    else chk(/طُبِّق جزئيًا/.test(line(y, 'quality')) && /ABR/.test(line(y, 'quality')) && await t.p.evaluate(() => document.documentElement.getAttribute('dir')) === 'rtl', 'AR: ' + y.map(z => z.txt).join(' | '));
+    if (lang === 'en') chk(/^ABR instead of High 900$/.test(line(y, 'quality')) && /^192 kHz applied$/.test(line(y, 'rate')), 'EN: ' + y.map(z => z.txt).join(' | '));
+    else chk(/ABR بدلًا من High 900/.test(line(y, 'quality')) && await t.p.evaluate(() => document.documentElement.getAttribute('dir')) === 'rtl', 'AR: ' + y.map(z => z.txt).join(' | '));
     const o = await t.p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     chk(!o, lang + ' 320 px horizontal overflow');
     await t.close();
@@ -936,7 +948,7 @@ async function load(p, o, drop) { await p.evaluate(v => { window.__bt = v; retur
 })().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
 JS
 node "$T/bt.js" "$T/rp.js" "$WEB" "${ASB_UI_SHOTS:-}" || fail 'see above'
-echo 'PASS webui bt live panel: real page, one shared frozen snapshot from one read (+1 trailing, older answers dropped), full-width status under the real select (no columns in .cfg-main) at 320-400 px x RU/EN/AR x dark/light x solid/glass x 100-130 % without overflow, clipping or mid-word breaks; partial High 900 -> ABR vs 192 kHz applied, and every other state from real fields; hostile values inert (host Chromium, not ColorOS WebView)'
+echo 'PASS webui bt live panel: real page, one shared frozen snapshot from one read (+1 trailing, older answers dropped), the status as the tweak-card pill (.cfg-status tone, short words, no dangling dot) in a full-width block under the real select (no columns in .cfg-main) at 320-400 px x RU/EN/AR x dark/light x solid/glass x 100-130 % without overflow, clipping or mid-word breaks; "ABR instead of High 900" vs "192 kHz applied"; details per axis only (quality: codec, active now, held; rate: codec, rate); every other state from real fields; hostile values inert (host Chromium, not ColorOS WebView)'
 )
 
 t_webui_bt_follow_runtime() (
@@ -946,13 +958,17 @@ t_webui_bt_follow_runtime() (
 # reads are one-shot at 6 s, then every 4 s only while the helper is still in flight, stopping at
 # the first terminal state or 26 s; a second change replaces the chain (no parallel chains, no
 # setInterval). Plus the states the card must name: no device, changed outside ASB, not supported,
-# not exposed, and the tried/untried pairs in human words (High 900 · 96 kHz not tried).
+# not exposed; the tried/untried pairs are asbdiag's, not the card's.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
 fail() { echo "FAIL webui bt follow: $*" >&2; exit 1; }
 command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui bt follow: no node/playwright'; exit 0; }
 grep -q 'setInterval' <(sed -n '/^const BT_FOLLOW_FIRST_MS/,/^const BT_Q_LDAC/p' "$WEB/index.html") && fail 'setInterval in the follow-up chain'
+# The pairs left the card for asbdiag: best, kept, did not hold, not tried, fallback, supported pairs.
+for w in 'best $_btpb' 'did not hold $(' 'not tried $(' 'fallback $(' 'supported pairs $('; do
+  grep -F 'codec pairs (quality@rate)' "$ROOT/tools/asb_diag.sh" | grep -qF "$w" || fail "asbdiag does not print the pairs ($w)"
+done
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 _ui_realpage_js > "$T/rp.js"
 cat > "$T/f.js" <<'JS'
@@ -981,7 +997,7 @@ const FINAL = base + 'live_state=applied_lower\nlive_outcome=applied_lower\nlive
   await p.evaluate(() => { window.__bt = __seq[2]; });
   await p.clock.runFor(4000); chk(await reads() === r0 + 3, 'no read after the second pending');
   const q = await p.evaluate(() => document.querySelector('.cfg-bt-live[data-axis=quality]').textContent);
-  chk(/^Применено частично/.test(q) && /сейчас ABR/.test(q) && /вместо High 900/.test(q), 'terminal partial not shown: ' + q);
+  chk(/^ABR вместо High 900$/.test(q), 'terminal partial not shown: ' + q);
   await p.clock.runFor(30000); chk(await reads() === r0 + 3, 'reads continued after the terminal state');
   // Deadline: an endless pending stops at 26 s.
   const r1 = await reads();
@@ -995,21 +1011,20 @@ const FINAL = base + 'live_state=applied_lower\nlive_outcome=applied_lower\nlive
   // The pairs in words.
   await p.evaluate(() => { document.querySelector('.cfg-bt-live[data-axis=quality] details').open = true; }); await p.clock.runFor(100);
   const d = await p.evaluate(() => document.querySelector('.cfg-bt-live[data-axis=quality] details').textContent);
-  chk(/Лучший кандидат\s*High 900 · 192 кГц/.test(d) && /Не удержалось\s*High 900 · 192 кГц/.test(d) && /Не проверено\s*High 900 · 96 кГц; ABR · 96 кГц; High 900 · 48 кГц; ABR · 48 кГц/.test(d)
-    && /сохраняется максимальная частота, сначала снижается качество/.test(d) && /система не сообщает/.test(d), 'pair rows: ' + d);
+  chk(/Удержалось\s*нет: High 900 не удержалось/.test(d) && !/Лучший кандидат|Не проверено|Порядок отступления|Совместимые пары|96\s?кГц|48\s?кГц/.test(d), 'pair rows are still on the card: ' + d);
   chk(!/32775|32777|@/.test(d), 'machine pair values in the details: ' + d);
   // Named states.
   const line = async (out) => { await p.evaluate(v => { window.__bt = v; return btCodecLiveLoad(0); }, out); await p.clock.runFor(100); return p.evaluate(() => document.querySelector('.cfg-bt-live[data-axis=rate]').textContent); };
   chk(/Нет активного LDAC\/LHDC-устройства/.test(await line(base + 'live_state=waiting_device\nlive_grade=pending\nlive_outcome=none')), 'no device');
-  chk(/^Конфликт с внешним изменением/.test(await line(FINAL.replace('live_outcome=applied_lower', 'live_outcome=conflict').replace('live_grade=partial', 'live_grade=failed').replace('live_state=applied_lower', 'live_state=conflict'))), 'conflict');
-  chk(/Не поддерживается этим подключением/.test(await line(base + 'live_state=unsupported\nlive_outcome=unsupported\nlive_grade=skipped\nlive_codec=LHDC_V5/19\nlive_r_verdict=unsupported')), 'unsupported');
+  chk(/^изменено вне ASB$/.test(await line(FINAL.replace('live_outcome=applied_lower', 'live_outcome=conflict').replace('live_grade=partial', 'live_grade=failed').replace('live_state=applied_lower', 'live_state=conflict'))), 'conflict');
+  chk(/^не поддерживается$/.test(await line(base + 'live_state=unsupported\nlive_outcome=unsupported\nlive_grade=skipped\nlive_codec=LHDC_V5/19\nlive_r_verdict=unsupported')), 'unsupported');
   chk(/Система не сообщает возможности/.test(await line(base + 'live_state=not_exposed\nlive_outcome=not_exposed\nlive_grade=skipped\nlive_codec=LHDC_V5/19\nlive_r_verdict=caps_unknown')), 'not exposed');
   chk(s.errs.length === 0, 'page errors: ' + s.errs.join(' | '));
   await s.close(); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
 JS
 node "$T/f.js" "$T/rp.js" "$WEB" || fail 'see above'
-echo 'PASS webui bt follow: one-shot reads at 6 s then every 4 s only while in flight, stop at the terminal partial or 26 s, one chain per change, no setInterval; no device / changed outside ASB / not supported / not exposed named; pairs in words (High 900 · 96 kHz not tried) (host Chromium, virtual clock)'
+echo 'PASS webui bt follow: one-shot reads at 6 s then every 4 s only while in flight, stop at the terminal partial or 26 s, one chain per change, no setInterval; no device / changed outside ASB / not supported / not exposed named; the pairs tried and untried stay off the card (asbdiag prints them) (host Chromium, virtual clock)'
 )
 
 t_webui_evolution_page_runtime() (
@@ -19758,8 +19773,8 @@ PY
 
 t_webui_bt_final_scope_runtime() (
 # V66 test31 (owner 30.11): a green "fully applied" was read as "the real 192 kHz", while the player
-# chain is the proof ("48 -> Android -> 48 -> 192", LHDC V5 192). The card now says the grade is the
-# Bluetooth codec readback and shows the final A2DP stage as a separate row ASB cannot read, plus
+# chain is the proof ("48 -> Android -> 48 -> 192", LHDC V5 192). The rate card shows the final A2DP
+# stage as its own short row (Android's output against the codec, or that ASB cannot read it), and
 # whether the link was re-negotiated while music played. UI-BT-01..08 on the REAL page.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -19786,18 +19801,18 @@ async function details(p, o) {
   await p.evaluate(async () => { openConfigPage(); await new Promise(r => setTimeout(r, 400)); cfgShowGroup('audio'); await new Promise(r => setTimeout(r, 300)); });
   /* UI-BT-04: a state from the test31 helper without the new fields - unchanged, no final row. */
   let d = await details(p, base);
-  chk(typeof d === 'object' && /Применено полностью/.test(d.txt) && !/Финальный этап A2DP/.test(d.txt), 'old state: ' + JSON.stringify(d).slice(0, 300));
+  chk(typeof d === 'object' && /^192 кГц применено/.test(d.line) && /Частота\s*192 кГц/.test(d.txt) && !/Финальный этап A2DP/.test(d.txt), 'old state: ' + JSON.stringify(d).slice(0, 300));
   /* UI-BT-01: nominal pair full, final not exposed: the grade is scoped, the final row is not green. */
   const nominal = Object.assign({}, base, { live_result_scope: 'nominal_bluetooth_codec_pair', live_final_a2dp_rate: 'not_exposed', live_rearm_state: 'not_needed' });
   d = await details(p, nominal);
-  chk(/Применено полностью · по readback Bluetooth-кодека/.test(d.txt), 'grade not scoped: ' + d.txt);
-  chk(/Финальный этап A2DP/.test(d.txt) && /ASB его не читает — проверьте последнюю стрелку в плеере/.test(d.txt), 'final row: ' + d.txt);
+  chk(/Финальный этап A2DP\s*ASB не читает, см\. плеер/.test(d.txt), 'final row: ' + d.txt);
+  chk(!/Общий результат|по readback/.test(d.txt), 'the overall grade row is back: ' + d.txt);
   chk(!/192 кГц по-настоящему|финальные 192 подтверждены/i.test(d.txt), 'claims the real final 192');
   /* UI-BT-03/08: re-negotiated while playing; rearm history is not hidden by the last green state. */
   d = await details(p, Object.assign({}, nominal, { live_result_scope: 'final_a2dp_unverified', live_rearm_state: 'success', live_activated_during_playback: '1' }));
-  chk(/переключён во время воспроизведения/.test(d.txt) && /последнюю стрелку/.test(d.txt), 'activation row: ' + d.txt);
+  chk(/Финальный этап A2DP\s*переключён во время воспроизведения, см\. плеер/.test(d.txt), 'activation row: ' + d.txt);
   d = await details(p, Object.assign({}, nominal, { live_rearm_state: 'failed:intermediate_not_kept' }));
-  chk(/активация во время воспроизведения не выполнена: failed:intermediate not kept/.test(d.txt), 'failed rearm not shown: ' + d.txt);
+  chk(/ASB не читает, см\. плеер; активация во время воспроизведения не выполнена/.test(d.txt) && !/failed:|intermediate/.test(d.txt), 'failed rearm not shown: ' + d.txt);
   /* UI-BT-05/06: hostile values stay text. */
   d = await details(p, Object.assign({}, nominal, { live_rearm_state: 'failed:<img src=x onerror=alert(1)>' }));
   chk(!/<img/i.test(d.html) && !/onerror=/.test(d.html), 'hostile rearm state reached the markup');
@@ -19813,10 +19828,10 @@ python3 - "$ROOT/webroot/index.html" <<'PY' || fail 'source audit'
 import sys
 s = open(sys.argv[1], encoding='utf-8').read()
 assert s.count('setInterval') == 1
-f = s[s.index('function btLiveDetails(body, mo) {'):s.index('\n}\n', s.index('function btLiveDetails(body, mo) {'))]
+f = s[s.index('function btLiveDetails(body, mo, a) {'):s.index('\n}\n', s.index('function btLiveDetails(body, mo, a) {'))]
 assert 'innerHTML' not in f and "live_result_scope" in f
 PY
-echo 'PASS webui bt final scope: the codec grade is labelled as the Bluetooth codec readback, the final A2DP stage is a separate row ASB cannot read (never green), re-negotiation during playback and a failed activation are named, old states unchanged, hostile values inert, no new timer'
+echo 'PASS webui bt final scope: the rate card shows the final A2DP stage as one short row (not readable by ASB, never green), re-negotiation during playback and a failed activation are named without machine codes, no overall-grade row, old states unchanged, hostile values inert, no new timer'
 )
 
 t_webui_rate_evidence_runtime() (
