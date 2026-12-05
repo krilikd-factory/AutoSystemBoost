@@ -2696,6 +2696,12 @@ elif [ "$_dsp_on" = "1" ]; then
       [ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
       NOTE "  output threads (name, type, rate, standby, devices, ASB instances):"
       asb_dsp_live_threads | while IFS= read -r _dl; do NOTE "    $_dl"; done
+      # V66 test37: which ports audio policy may route to Bluetooth A2DP (a mixer the DSP can
+      # sit on, a DIRECT port a player's Hi-Res mode takes) and the rates each allows - the
+      # facts a 192 kHz mixer for DSP + hi-res needs.
+      NOTE "  A2DP output ports in audio policy (module, port, flags, formats, rates):"
+      asb_dsp_live_a2dp_ports | while IFS= read -r _dl; do NOTE "    $_dl"; done
+      asb_dsp_live_a2dp_xml | while IFS= read -r _dl; do NOTE "    xml $_dl"; done
       # What the effect itself reports from inside the audio HAL: the device it was told it
       # drives, whether the output filter lets it process, and input vs output peak.
       logcat -d -t 6000 2>/dev/null | grep -E 'ASB (process|device|configure|reconfigure):' | tail -n 4 \
