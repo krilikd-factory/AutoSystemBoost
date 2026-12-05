@@ -24633,9 +24633,13 @@ function asbPageJumpIcon(id) {
     'lgr-smooth': 'anim_speed', 'lgr-display': 'ltpo', 'lgr-bt': 'bluetooth_offload',
     'lgr-impact': 'radar', 'lgr-smart': 'smart', 'lgr-zygisk': 'zygisk_observer',
     'lgr-asb': 'wrench', 'lgr-crash': 'error', 'lgr-trend': 'range', 'lgr-observations': 'capture',
+    'lgr-lead': 'panel', 'lgr-dash': 'balance_spark', 'lgr-diagnosis': 'pharmacy', 'lgr-dev': 'kernel',
+    'lgr-advice': 'switches', 'lgr-empty': 'whitelist', 'lgr-zygisk-sum': 'zygisk_guard',
+    'lgr-drain-dev': 'battery_auto', 'lgr-wake-dev': 'doze', 'lgr-smooth-dev': 'refresh_peak',
+    'lgr-stackx': 'hardware', 'lgr-watch': 'headroom',
     'zy-mode': 'zygisk_mode', 'zy-auto': 'zygisk_auto', 'zy-controls': 'switches',
     'zy-activity': 'zygisk_activity', 'zy-guard': 'zygisk_guard', 'zy-aot': 'zygisk_art',
-    'zy-apps': 'zygisk_apps', 'zy-lsp': 'zygisk_hooks', 'zy-s7': 'smart', 'zy-engine': 'zygisk_engine'
+    'zy-apps': 'zygisk_apps', 'zy-lsp': 'zygisk_hooks', 'zy-s7': 'smart', 'zy-engine': 'zygisk_engine', 'zy-evo': 'balance_spark'
   };
   return icons[id] || 'panel';
 }
@@ -25266,7 +25270,7 @@ function deviceInfoNav(d) {
   const seen = {}, items = [];
   DEVICE_SECTION_ORDER.forEach(function (spec) {
     const group = spec[3];
-    if (!seen[group] && d.sections[spec[0]] && DEVICE_GROUPS[group]) {
+    if (!seen[group] && d.sections[spec[0]] && Object.keys(d.sections[spec[0]]).length && DEVICE_GROUPS[group]) {
       seen[group] = true;
       const icons = { hw:'hardware', sw:'panel', kernel:'kernel', root:'zygisk_guard', asb:'switches' };
       items.push(['dev-group-' + group, T(DEVICE_GROUPS[group][0], DEVICE_GROUPS[group][1]), icons[group] || 'panel']);
@@ -26075,7 +26079,8 @@ function zygiskPageRender(d, state) {
   }
   body.appendChild(asbPageJump([
     ['zy-status', T('zy_nav_controls', 'Controls')],
-    ['zy-guard', T('zy_nav_guard', 'Guard')], ['zy-engine', T('zy_link_nav', 'Unified engine')], ['zy-s7', T('zy_nav_s7', 'Budgets')], ['zy-aot', T('zy_nav_art', 'ART')],
+    ['zy-guard', T('zy_nav_guard', 'Guard')], ['zy-engine', T('zy_link_nav', 'Unified engine')], ['zy-s7', T('zy_nav_s7', 'Budgets')],
+    ['zy-evo', T('zy_nav_evo', 'Evolution')], ['zy-aot', T('zy_nav_art', 'ART')],
     ['zy-apps', T('zy_nav_apps', 'Apps')]
   ], T('dev_nav_title', 'Jump to'), 'zy-page-nav'));
   const automatic = zygiskAutoCard(d);
@@ -29929,7 +29934,7 @@ function logReportRender(d) {
     else
       s.appendChild(logReportNote(logReportT('lr_nd_verdict_bad', 'An expensive night: {pct}%/h - compare the sampled holders with the Priority actions.', { pct: String(night.pctph) }), true));
       s.appendChild(asbPageJump([['lgr-wake', T('lr_sec_wake', '⏰ What kept the phone awake')],
-        ['lgr-actions', T('lr_sec_actions', '🎯 Priority actions')]], T('dev_nav_title', 'Jump to'), 'lgr-night-links'));
+        ['lgr-dash', T('lr_dash_todo', 'What to change')]], T('dev_nav_title', 'Jump to'), 'lgr-night-links'));
     body.appendChild(s);
   }
   /* fix206: per-profile comparison - the answer to "how does Smart really differ from
@@ -30615,6 +30620,7 @@ function logReportShortNames() {
     'lgr-smooth':['lr_nav_smooth','Smoothness'], 'lgr-bt':['lr_nav_sound','Sound'],
     'lgr-zygisk-sum':['lr_nav_zygisk','Zygisk'], 'lgr-crash':['lr_nav_crash','Errors'],
     'lgr-trend':['lr_nav_trend','Changes'], 'lgr-advice':['lr_nav_advice','Advice check'], 'lgr-observations':['lr_nav_more','More'],
+    'lgr-empty':['lr_nav_empty','Missing data'],
     'lgr-phases':['lr_nav_phases','Phases'], 'lgr-drain-dev':['lr_nav_windows','Windows'],
     'lgr-wake-dev':['lr_nav_tags','Tags and alarms'], 'lgr-smooth-dev':['lr_nav_jank_tables','Frame tables'],
     'lgr-display':['lr_nav_display','Display'], 'lgr-impact':['lr_nav_impact','Evidence'],
@@ -30625,6 +30631,8 @@ function logReportShortNames() {
 }
 /* M9: how much of the report is open on screen. The saved file always holds every layer. */
 function logReportLevelBar(body) {
+  /* A previous render's dock state must not be rebuilt into this page while the bar is made. */
+  body._lrNav = null;
   const bar = document.createElement('div'); bar.className = 'lgr-level';
   let cur = 'short';
   try { cur = localStorage.getItem('asb_lr_level') || 'short'; } catch (e) {}
@@ -30634,6 +30642,7 @@ function logReportLevelBar(body) {
     if (body.classList) body.classList.add('lgr-lvl-' + lv);
     bar._btns.forEach(function (b) { if (b._lv === lv) b.classList.add('on'); else b.classList.remove('on'); });
     try { localStorage.setItem('asb_lr_level', lv); } catch (e) {}
+    if (body._lrNav) logReportNavBuild(body);
   };
   bar._btns = [];
   [['short', 'lr_level_short', 'Short'], ['mid', 'lr_level_mid', 'Detailed'], ['all', 'lr_level_all', 'Everything']].forEach(function (o) {
@@ -30758,14 +30767,44 @@ function logReportFinalizeLayout(body, data) {
       line('lr_lead_title', 'Main points', main.filter(function (e) { return e !== lead; })),
       line('lr_layer_details_short', 'Details', det), line('lr_layer_dev_short', 'For the developer', dev)].filter(function (x) { return x; });
   }
-  /* Short dock labels of their own: the section titles carry emoji and full sentences. */
-  const labels = logReportShortNames();
-  const items = [];
-  if (byId('lgr-dash')) items.push(['lgr-dash', T('lr_nav_dash', 'Overview')]);
-  if (byId('lgr-diagnosis')) items.push(['lgr-diagnosis', T('lr_nav_causes', 'Causes')]);
-  det.forEach(function (sec) { const spec = labels[sec.id]; if (spec && sec.id !== 'lgr-phases') items.push([sec.id, T(spec[0], spec[1])]); });
-  if (devHead) items.push(['lgr-dev', T('lr_nav_dev', 'Developer')]);
-  body.insertBefore(asbPageJump(items, T('dev_nav_title', 'Jump to'), 'report-nav'), level);
+  /* The dock follows the detail switch (owner, 05.12): it is rebuilt on every switch. */
+  body._lrNav = { main: main, det: det, dev: dev, details: details, devHead: devHead, level: level, nav: null };
+  logReportNavBuild(body);
+}
+/* The dock entries for one level, in page order. Short: the main layer section by section and
+ * one entry per folded layer; Detailed: every details section and one entry for the developer
+ * layer; Everything: every section. Short dock labels: the titles carry emoji and sentences. */
+function logReportNavItems(nv, lv) {
+  const labels = logReportShortNames(), items = [];
+  const add = function (e) {
+    if (!e || !e.id) return;
+    if (e.id === 'lgr-lead') { items.push([e.id, T('lr_lead_title', 'Main points')]); return; }
+    const spec = labels[e.id], t = e.children && e.children[0];
+    const name = spec ? T(spec[0], spec[1]) : String((t && t.textContent) || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    if (name) items.push([e.id, name]);
+  };
+  nv.main.forEach(add);
+  if (nv.details && nv.det.length) {
+    if (lv === 'short') items.push(['lgr-details', T('lr_nav_details', 'Details')]);
+    else nv.det.forEach(add);
+  }
+  if (nv.devHead && nv.dev.length) {
+    if (lv === 'all') nv.dev.forEach(add);
+    else items.push(['lgr-dev', T('lr_nav_dev', 'Developer')]);
+  }
+  return items;
+}
+function logReportNavBuild(body) {
+  const nv = body && body._lrNav;
+  if (!nv) return null;
+  let lv = 'short';
+  ['mid', 'all'].forEach(function (x) { if (body.classList && body.classList.contains('lgr-lvl-' + x)) lv = x; });
+  const nav = asbPageJump(logReportNavItems(nv, lv), T('dev_nav_title', 'Jump to'), 'report-nav');
+  /* The old dock may sit in the page or, portalled, in document.body: it goes either way. */
+  if (nv.nav && nv.nav.parentNode) nv.nav.parentNode.removeChild(nv.nav);
+  body.insertBefore(nav, nv.level);
+  nv.nav = nav;
+  return nav;
 }
 
 let _asbLogRunning = false;

@@ -2632,7 +2632,7 @@
   "lr_nd_spike_none": "Aucun maintien dû à un pic de capteur dans cet instantané",
   "lr_nd_temp": "Températures maximales",
   "lr_nd_temp_fmt": "CPU {cpu}° · coque {skin}°",
-  "lr_nd_verdict_bad": "Une nuit coûteuse : {pct}%/h - comparez les responsables mesurés aux Actions prioritaires.",
+  "lr_nd_verdict_bad": "Une nuit coûteuse : {pct}%/h - comparez les responsables mesurés à « Ce qu’il faut changer ».",
   "lr_nd_verdict_mid": "Une nuit correcte, mais les {awake}% d'éveil ont grignoté une partie du gain.",
   "lr_nd_verdict_ok": "Une excellente nuit : {pct}%/h avec {deep}% de sommeil profond.",
   "lr_nd_verdict_short": "Une plage courte : un pas de pourcent de batterie sur {min} se lit déjà comme {pct}%/h - le taux se stabilise sur une nuit complète.",
@@ -5525,5 +5525,7 @@
   "lr_wake_off_none": "Aucun verrou relevé écran éteint.",
   "lr_wake_intended": "Son joué volontairement, pas une gêne : {apps}.",
   "lr_wake_total_head": "Ont tenu le CPU le plus longtemps sur l'enregistrement, travail écran allumé compris :",
-  "lr_actions_verify_short": "Prochain enregistrement : changez un réglage à la fois, avec un scénario semblable."
+  "lr_actions_verify_short": "Prochain enregistrement : changez un réglage à la fois, avec un scénario semblable.",
+  "lr_nav_empty": "Données manquantes",
+  "zy_nav_evo": "Évolution"
 }

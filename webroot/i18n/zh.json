@@ -2632,7 +2632,7 @@
   "lr_nd_spike_none": "此快照中没有因传感器尖峰而保持",
   "lr_nd_temp": "峰值温度",
   "lr_nd_temp_fmt": "CPU {cpu}° · 机身 {skin}°",
-  "lr_nd_verdict_bad": "夜间耗电较高：{pct}%/小时——请将测得的唤醒持有者与“优先操作”对照。",
+  "lr_nd_verdict_bad": "夜间耗电较高：{pct}%/小时——请将测得的唤醒持有者与“需要更改的项目”对照。",
   "lr_nd_verdict_mid": "夜晚还不错，但 {awake}% 的唤醒占比消耗了部分收益。",
   "lr_nd_verdict_ok": "出色的夜晚：{pct}%/时，深度睡眠占 {deep}%。",
   "lr_nd_verdict_short": "片段较短：{min} 内电池百分之一的变化即可读作 {pct}%/h——完整的夜晚才能让速率平稳。",
@@ -5525,5 +5525,7 @@
   "lr_wake_off_none": "熄屏时未发现持有者。",
   "lr_wake_intended": "有意播放的声音，不算干扰：{apps}。",
   "lr_wake_total_head": "整个记录中占用 CPU 最久的应用（含亮屏时的工作）：",
-  "lr_actions_verify_short": "下一次记录：每次只改一个设置，并保持相似的使用场景。"
+  "lr_actions_verify_short": "下一次记录：每次只改一个设置，并保持相似的使用场景。",
+  "lr_nav_empty": "缺失数据",
+  "zy_nav_evo": "进化"
 }
