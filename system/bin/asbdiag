@@ -135,6 +135,176 @@ kz_jni_verdict() {
     echo "unknown|"
   fi
 }
+# KRILIKD plan N1: the ten device checks of KRILIKD's device_evidence.py, filled in by ASB on the
+# phone itself so a kernel build can be marked known-good from evidence instead of a manual
+# checklist. Read-only; records pass/fail and counts, never names of networks, accounts or
+# hardware ids. ASB_KRK_ROOT prefixes the file paths (tests). One line per check: name|state|reason.
+krk_ev_checks() {
+  _ke_r="${ASB_KRK_ROOT:-}"
+  if [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ]; then
+    echo "boot|passed|boot completed"
+  else
+    echo "boot|failed|sys.boot_completed is not 1"
+  fi
+  _ke_want=""
+  for _ke_f in "$_ke_r/vendor_dlkm/lib/modules/modules.load" "$_ke_r/vendor/lib/modules/modules.load"; do
+    [ -r "$_ke_f" ] && _ke_want="$_ke_want $(sed 's#.*/##; s#\.ko$##; s#-#_#g' "$_ke_f" | tr -cd 'A-Za-z0-9_\n' | tr '\n' ' ')"
+  done
+  _ke_n="$(printf '%s\n' $_ke_want | grep -c .)"
+  if [ "${_ke_n:-0}" -eq 0 ]; then
+    echo "vendor_modules|not_run|no modules.load list"
+  else
+    _ke_have="$(cut -d' ' -f1 "$_ke_r/proc/modules" 2>/dev/null | tr '\n' ' ')"
+    _ke_miss=""; _ke_mc=0
+    for _ke_m in $(printf '%s\n' $_ke_want | sort -u); do
+      case " $_ke_have " in *" $_ke_m "*) ;; *) _ke_mc=$((_ke_mc+1)); [ "$_ke_mc" -le 5 ] && _ke_miss="$_ke_miss $_ke_m" ;; esac
+    done
+    _ke_n="$(printf '%s\n' $_ke_want | sort -u | grep -c .)"
+    _ke_sym="$(dmesg 2>/dev/null | grep -cE 'disagrees about version of symbol|Unknown symbol|version magic')"
+    if [ "$_ke_mc" -eq 0 ] && [ "${_ke_sym:-0}" -eq 0 ]; then
+      echo "vendor_modules|passed|$_ke_n of $_ke_n loaded"
+    elif [ "$_ke_mc" -eq 0 ]; then
+      echo "vendor_modules|failed|$_ke_n of $_ke_n loaded, ${_ke_sym} symbol errors in dmesg"
+    else
+      echo "vendor_modules|failed|$_ke_mc of $_ke_n not loaded:$_ke_miss, ${_ke_sym:-0} symbol errors in dmesg"
+    fi
+  fi
+  _ke_touch="$(awk '/^I:/ { abs = "" } /^B: ABS=/ { sub(/^B: ABS=/, ""); n = split($0, w, " "); abs = w[n] }
+    /^$/ && abs != "" { while (length(abs) < 16) abs = "0" abs; c = index("0123456789abcdef", tolower(substr(abs, 3, 1))) - 1
+      if (c >= 0 && int(c / 2) % 4 == 3) t++; abs = "" }
+    END { if (abs != "") { while (length(abs) < 16) abs = "0" abs; c = index("0123456789abcdef", tolower(substr(abs, 3, 1))) - 1
+      if (c >= 0 && int(c / 2) % 4 == 3) t++ } print t + 0 }' "$_ke_r/proc/bus/input/devices" 2>/dev/null)"
+  _ke_disp="$(dumpsys SurfaceFlinger --display-id 2>/dev/null | grep -c '^Display ')"
+  if [ "${_ke_disp:-0}" -ge 1 ] && [ "${_ke_touch:-0}" -ge 1 ]; then
+    echo "display_touch|passed|$_ke_disp display, $_ke_touch multi-touch input"
+  elif [ "${_ke_disp:-0}" -ge 1 ]; then
+    echo "display_touch|failed|no multi-touch input device"
+  else
+    echo "display_touch|failed|SurfaceFlinger lists no display"
+  fi
+  if [ -e "$_ke_r/sys/class/net/wlan0" ]; then
+    echo "wifi|passed|wlan interface present"
+  else
+    echo "wifi|failed|no wlan interface (driver not up)"
+  fi
+  _ke_sim="$(getprop gsm.sim.state 2>/dev/null)"
+  if [ "$(settings get global airplane_mode_on 2>/dev/null)" = 1 ]; then
+    echo "cellular|not_run|airplane mode"
+  else
+    case ",$_ke_sim," in
+      *,LOADED,*|*,READY,*)
+        if dumpsys telephony.registry 2>/dev/null | grep -q 'RegState=0(IN_SERVICE)'; then
+          echo "cellular|passed|in service"
+        else
+          echo "cellular|failed|SIM ready, not in service"
+        fi ;;
+      *) echo "cellular|not_run|no SIM ready" ;;
+    esac
+  fi
+  _ke_cam="$(dumpsys media.camera 2>/dev/null | sed -n 's/^Number of camera devices: *\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+  if [ "${_ke_cam:-0}" -ge 1 ] 2>/dev/null; then
+    echo "camera|passed|$_ke_cam camera devices"
+  else
+    echo "camera|failed|camera service lists no device"
+  fi
+  _ke_out="$(dumpsys media.audio_flinger 2>/dev/null | grep -c '^Output thread')"
+  if [ "${_ke_out:-0}" -ge 1 ]; then
+    echo "audio|passed|$_ke_out output threads"
+  else
+    echo "audio|failed|AudioFlinger has no output thread"
+  fi
+  _ke_t="${ASB_KRK_TMP:-/data/local/tmp}/.krk_ev.$$"
+  if grep -q '^[^ ]* /data [^ ]* rw[, ]' "$_ke_r/proc/mounts" 2>/dev/null && echo krk > "$_ke_t" 2>/dev/null && [ "$(cat "$_ke_t" 2>/dev/null)" = krk ]; then
+    echo "storage|passed|/data mounted rw, write and read back"
+  else
+    echo "storage|failed|/data is not writable"
+  fi
+  rm -f "$_ke_t"
+  _ke_z="$(for _ke_f in "$_ke_r"/sys/class/thermal/thermal_zone*/temp; do cat "$_ke_f" 2>/dev/null; done | awk '$1 ~ /^-?[0-9]+$/ && $1 > -40000 && $1 < 150000 { n++ } END { print n + 0 }')"
+  if [ "${_ke_z:-0}" -ge 3 ]; then
+    echo "thermal|passed|$_ke_z thermal zones readable"
+  else
+    echo "thermal|failed|${_ke_z:-0} thermal zones readable"
+  fi
+  if [ -z "$MODDIR" ] || [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ]; then
+    echo "asb|failed|module disabled or not found"
+  elif [ "$(cat "$MODDIR/current_profile" 2>/dev/null)" = stock ] || pgrep -f '/bin/asb$' >/dev/null 2>&1; then
+    echo "asb|passed|module enabled, governor in its profile state"
+  else
+    echo "asb|failed|governor not running"
+  fi
+}
+# One-line JSON for KRILIKD's "Mark build as known-good" (device_validation input, schema 2).
+# $1 = output of krk_ev_checks, $2 = stack_id from the caps file.
+krk_ev_json() {
+  _kj_kr="$(uname -r 2>/dev/null | tr -cd 'A-Za-z0-9._+-' | cut -c1-80)"
+  _kj_dev="$(getprop ro.product.model 2>/dev/null | tr -cd 'A-Za-z0-9_-' | cut -c1-32)"
+  _kj_up="$(cut -d. -f1 "${ASB_KRK_ROOT:-}/proc/uptime" 2>/dev/null)"
+  printf '%s\n' "$1" | awk -F'|' -v sid="$2" -v kr="$_kj_kr" -v dev="$_kj_dev" -v up="${_kj_up:-0}" -v at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    function clean(s) { gsub(/[^A-Za-z0-9 ._,:\/()-]/, "", s); return s }
+    NF == 3 { c = c (c ? "," : "") "\"" $1 "\":\"" $2 "\""; d = d (d ? "," : "") "\"" $1 "\":\"" clean($3) "\"" }
+    END { printf "{\"schema\":2,\"source\":\"asb_auto\",\"stack_id\":\"%s\",\"kernel_release\":\"%s\",\"device\":\"%s\",\"checks\":{%s},\"details\":{%s},\"tested_at\":\"%s\",\"uptime_s\":%d}\n", sid, kr, dev, c, d, at, up }'
+}
+# KRILIKD plan N7: the kernel symbols, with their modversions CRC, that this firmware's vendor
+# modules import (the __versions section of every .ko). KRILIKD's CI checks each image against
+# this list, so a CRC drift that would hang the phone at the logo is caught before flashing.
+# Reads 64-bit little-endian ELF with od only (no python on the phone). One line per import:
+# 0x<crc><TAB><symbol>.
+krk_ko_versions() {
+  _kv_hdr="$(od -An -v -tx1 -N64 "$1" 2>/dev/null | tr -s ' \n' '  ')"
+  _kv_geo="$(printf '%s\n' "$_kv_hdr" | awk '{
+    if ($1 != "7f" || $2 != "45" || $3 != "4c" || $4 != "46" || $5 != "02" || $6 != "01") exit
+    o = 0; for (i = 48; i >= 41; i--) o = o * 256 + h($i)
+    print o, h($59) + h($60) * 256, h($61) + h($62) * 256, h($63) + h($64) * 256 }
+    function h(x,  v, i) { v = 0; for (i = 1; i <= length(x); i++) v = v * 16 + index("0123456789abcdef", substr(x, i, 1)) - 1; return v }')"
+  [ -n "$_kv_geo" ] || return 0
+  set -- "$1" $_kv_geo
+  [ "$3" = 64 ] && [ "$4" -gt 0 ] 2>/dev/null && [ "$4" -lt 4096 ] || return 0
+  _kv_sec="$(od -An -v -tx1 -j "$2" -N "$(($3 * $4))" "$1" 2>/dev/null | awk '
+    function h(x,  v, i) { v = 0; for (i = 1; i <= length(x); i++) v = v * 16 + index("0123456789abcdef", substr(x, i, 1)) - 1; return v }
+    function le(a, n,  v, i) { v = 0; for (i = a + n - 1; i >= a; i--) v = v * 256 + h(b[i]); return v }
+    { for (i = 1; i <= NF; i++) b[n++] = $i }
+    END { for (s = 0; s * 64 < n; s++) { p = s * 64; print s, le(p, 4), le(p + 24, 8), le(p + 32, 8) } }')"
+  _kv_str="$(printf '%s\n' "$_kv_sec" | awk -v s="$5" '$1 == s { print $3, $4 }')"
+  [ -n "$_kv_str" ] || return 0
+  set -- "$1" $_kv_str
+  [ "$3" -gt 0 ] 2>/dev/null && [ "$3" -lt 1048576 ] || return 0
+  _kv_name="$(od -An -v -tx1 -j "$2" -N "$3" "$1" 2>/dev/null | awk '
+    { for (i = 1; i <= NF; i++) b[n++] = $i }
+    END { t = "5f 5f 76 65 72 73 69 6f 6e 73 00"; m = split(t, w, " ")
+      for (p = 0; p + m <= n; p++) { ok = (p == 0 || b[p - 1] == "00"); for (k = 1; ok && k <= m; k++) if (b[p + k - 1] != w[k]) ok = 0; if (ok) { print p; exit } } }')"
+  [ -n "$_kv_name" ] || return 0
+  _kv_v="$(printf '%s\n' "$_kv_sec" | awk -v nm="$_kv_name" '$2 == nm { print $3, $4; exit }')"
+  [ -n "$_kv_v" ] || return 0
+  set -- "$1" $_kv_v
+  [ "$3" -gt 0 ] 2>/dev/null && [ "$3" -lt 4194304 ] || return 0
+  od -An -v -tx1 -j "$2" -N "$3" "$1" 2>/dev/null | awk '
+    BEGIN { for (i = 32; i < 127; i++) c[sprintf("%02x", i)] = sprintf("%c", i) }
+    { for (i = 1; i <= NF; i++) b[n++] = $i }
+    END { for (r = 0; r + 64 <= n; r += 64) {
+        crc = b[r + 3] b[r + 2] b[r + 1] b[r]; s = ""
+        for (k = r + 8; k < r + 64 && b[k] != "00"; k++) { if (!(b[k] in c)) { s = ""; break } s = s c[b[k]] }
+        if (s ~ /^[A-Za-z0-9_.$]+$/) printf "0x%s\t%s\n", crc, s } }'
+}
+# $1 = output file. Every vendor module of this firmware, one sorted list; the header names the
+# kernel and the firmware build it was read on.
+krk_vendor_symbols() {
+  _kvs_r="${ASB_KRK_ROOT:-}"
+  _kvs_t="$1.tmp.$$"
+  for _kvs_k in "$_kvs_r"/vendor_dlkm/lib/modules/*.ko "$_kvs_r"/vendor/lib/modules/*.ko; do
+    [ -f "$_kvs_k" ] || continue
+    krk_ko_versions "$_kvs_k"
+  done | sort -u -k2,2 -k1,1 > "$_kvs_t"
+  _kvs_n="$(ls "$_kvs_r"/vendor_dlkm/lib/modules/*.ko "$_kvs_r"/vendor/lib/modules/*.ko 2>/dev/null | grep -c '\.ko$')"
+  {
+    echo "# KRILIKD vendor symbols (plan N7), written by ASB asbdiag"
+    echo "# kernel=$(uname -r 2>/dev/null | tr -cd 'A-Za-z0-9._+-')"
+    echo "# firmware=$(getprop ro.build.display.id 2>/dev/null | tr -cd 'A-Za-z0-9._()-' | cut -c1-80)"
+    echo "# modules=$_kvs_n symbols=$(grep -c . "$_kvs_t")"
+    cat "$_kvs_t"
+  } > "$1"
+  rm -f "$_kvs_t"
+}
 # A check that was not run because the user's setting turns the feature off (or leaves it
 # on "auto", i.e. the system default). Counted apart from N/A and listed in the summary.
 #
@@ -5810,6 +5980,52 @@ case "${_ovr_flag:-0}:${_dba:-0}" in
     P "      'available' table. If a battery cap doesn't line up with an actual"
     P "      frequency step for THIS SoC's clusters, the governor may be pinning the"
     P "      wrong cluster low (the likely cause of OP12 battery-mode sluggishness)."
+    ;;
+esac
+
+if [ -r "$_kcaps" ]; then
+  SEC "10b. KRILIKD DEVICE EVIDENCE  (kernel plan N1: the ten checks a build needs to be marked known-good)"
+  _ke_sid="$(sed -n 's/^stack_id=//p' "$_kcaps" | head -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
+  _ke_res="$(krk_ev_checks)"
+  _ke_bad=""
+  _ke_ifs="$IFS"; IFS='
+'
+  for _ke_l in $_ke_res; do
+    IFS='|' read -r _ke_n _ke_s _ke_d <<EOF_KE
+$_ke_l
+EOF_KE
+    P "  $(printf '%-15s %-8s %s' "$_ke_n" "$_ke_s" "$_ke_d")"
+    [ "$_ke_s" = passed ] || _ke_bad="${_ke_bad:+$_ke_bad, }$_ke_n"
+  done
+  IFS="$_ke_ifs"
+  if [ -z "$_ke_bad" ]; then
+    NOTE "All ten passed on stack $_ke_sid. To mark this build known-good, paste the evidence_json line into KRILIKD's 'Mark build as known-good' (device_validation); it is matched to the build by stack_id."
+  else
+    NOTE "Not passed: $_ke_bad. The build stays boot-only until every check passes (a not_run check needs its condition, e.g. a SIM, then a new report)."
+  fi
+  P "  evidence_json: $(krk_ev_json "$_ke_res" "$_ke_sid")"
+fi
+
+_kvs_fw="$(getprop ro.build.display.id 2>/dev/null | tr -cd 'A-Za-z0-9._()-' | cut -c1-80)"
+case "$(getprop ro.product.manufacturer 2>/dev/null)|$(uname -r 2>/dev/null)" in
+  [Oo][Nn][Ee][Pp][Ll][Uu][Ss]\|6.12.*-android16*)
+    SEC "10c. VENDOR MODULE SYMBOLS  (kernel plan N7: what this firmware's modules import, once per firmware)"
+    _kvs_c="${ASB_KRK_VS_CACHE:-/data/adb/asb/vendor_symbols.txt}"
+    if [ -s "$_kvs_c" ] && grep -qxF "# firmware=$_kvs_fw" "$_kvs_c" 2>/dev/null; then
+      NOTE "Already read for firmware $_kvs_fw: $(sed -n 's/^# modules=//p' "$_kvs_c" | head -n 1). The list is in an earlier report and in $_kvs_c."
+    else
+      mkdir -p "${_kvs_c%/*}" 2>/dev/null
+      krk_vendor_symbols "$_kvs_c"
+      if [ "$(grep -vc '^#' "$_kvs_c" 2>/dev/null)" -gt 0 ] 2>/dev/null; then
+        NOTE "New firmware $_kvs_fw: $(sed -n 's/^# modules=//p' "$_kvs_c" | head -n 1). KRILIKD's CI checks every image against this list (.github/device-vendor-symbols.txt)."
+        P "  ---- vendor_symbols begin ----"
+        while IFS= read -r _kvs_l; do P "$_kvs_l"; done < "$_kvs_c"
+        P "  ---- vendor_symbols end ----"
+      else
+        rm -f "$_kvs_c"
+        NOTE "No vendor module could be read (no modules found or no __versions section)."
+      fi
+    fi
     ;;
 esac
 
