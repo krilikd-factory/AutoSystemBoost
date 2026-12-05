@@ -382,9 +382,9 @@ lks_digest() {  # capture dir
       /^krilikd_marker=/ { km = substr($0, 16) } /^exec_gate_node=present/ { g++ } /^monitor_mode=/ { mm = substr($0, 14) }
       /^krizygisk_module=/ { kz = substr($0, 18); gsub(/\t/, " ", kz) } /^safe_mode=on/ { safe++ }
       /^(zygote_64_status|zygote_32_status)=not_injected/ { noinj++ } /^daemon_(64|32)_status=crashed/ { crash++ }
-      /^crash_protection\.suspended=/ { susp++ }
+      /^crash_protection\.suspended=/ { susp++ } /^krilikd_stack_id=/ { sid = substr($0, 18) }
       END { if (!n) exit; nb = 0; for (x in b) nb++
-        printf "stackx\tsnaps=%d\tboots=%d\tkrilikd=%s\tgate=%d\tmode=%s\tkz=%s\tnoinj=%d\tcrash=%d\tsafe=%d\tsusp=%d\n", n, nb, km, g + 0, (mm == "" ? "unknown" : mm), kz, noinj + 0, crash + 0, safe + 0, susp + 0 }' "$_dg_d/stack_timeline.txt" 2>/dev/null
+        printf "stackx\tsnaps=%d\tboots=%d\tkrilikd=%s\tgate=%d\tmode=%s\tkz=%s\tnoinj=%d\tcrash=%d\tsafe=%d\tsusp=%d\tsid=%s\n", n, nb, km, g + 0, (mm == "" ? "unknown" : mm), kz, noinj + 0, crash + 0, safe + 0, susp + 0, (sid == "" ? "-" : sid) }' "$_dg_d/stack_timeline.txt" 2>/dev/null
   fi
   return 0
 }
