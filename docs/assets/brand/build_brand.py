@@ -379,7 +379,7 @@ def profile_hero():
 
 
 ORG = "https://github.com/krilikd-factory"
-REPO = {"asb": ORG + "/AutoSystemBoost", "kz": ORG + "/KriZygisk", "kernel": ORG + "/KRILIKD-kernel"}
+REPO = {"asb": ORG + "/AutoSystemBoost", "kz": ORG + "/KriZygisk", "kernel": ORG + "/KRILIKD-KERNEL"}
 RAW = "https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand/links"
 
 

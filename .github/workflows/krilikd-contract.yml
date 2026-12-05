@@ -26,7 +26,7 @@ jobs:
       - name: Fetch the kernel's current samples
         run: |
           set -eu
-          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/krilikd-factory/KRILIKD-kernel.git "$RUNNER_TEMP/k"
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/krilikd-factory/KRILIKD-KERNEL.git "$RUNNER_TEMP/k"
           git -C "$RUNNER_TEMP/k" sparse-checkout set docs/fixtures/krilikd
           src="$RUNNER_TEMP/k/docs/fixtures/krilikd"
           [ -f "$src/index.json" ] || { echo "::error::the kernel repository has no docs/fixtures/krilikd/index.json"; exit 1; }
