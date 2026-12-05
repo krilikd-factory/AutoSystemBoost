@@ -22855,7 +22855,12 @@ function parseLogReport(txt) {
       if (kv.started) d.hist.push({ started: kv.started, night: kv.night || '', drain: kv.drain || '',
         jank: kv.jank || '', cpu: kv.cpu || '', clamps: kv.clamps || '', device: kv.device || '',
         rom: kv.rom || '', mod: kv.mod || '', elapsed: +kv.elapsed || 0,
-        onPct: kv.on_pct || '', offMin: +kv.off_min || 0, dm: kv.dm || '' });
+        onPct: kv.on_pct || '', offMin: +kv.off_min || 0, dm: kv.dm || '',
+        /* report plan stage 3: settings fingerprint, kernel stack, Evolution window, gap minutes;
+           absent on lines written before it. */
+        hasCfg: kv.cfg !== undefined, cfg: (function (c) { const o = {};
+          String(c || '').split(',').forEach(function (x) { const i = x.indexOf(':'); if (i > 0) o[x.slice(0, i)] = x.slice(i + 1); }); return o; })(kv.cfg && kv.cfg !== '-' ? kv.cfg : ''),
+        stack: kv.stack || '', evo: kv.evo || '', gap: kv.gap === undefined || kv.gap === '-' ? null : +kv.gap || 0 });
     } else if (tag === 'cfg') {
       if (kv.key) d.cfg[kv.key] = kv.value || '';
     } else {
@@ -23798,15 +23803,184 @@ function logReportHighRefresh(d) {
   return { share: String(Math.min(100, share)), hz: String(top.mode), ms: (1000 / top.mode).toFixed(1) };
 }
 
-function logReportHistoryComparable(d, analysis, h) {
+/* Report plan M10: minutes of the recording the recorder did not see - the phone was off
+ * between reboots, or the framework restarted. */
+function logReportGapMin(d) {
+  const S = (d && d.sections) || {};
+  return (+(S.reboot || {}).down_min || 0) + (+(S.restart || {}).gap_min || 0);
+}
+/* Why an earlier recording is not compared with this one: '' when it is. Device, ROM, length
+ * and scenario as before (fix248); then an Evolution experiment in either recording (M13), a
+ * different kernel stack (M27) and large recording gaps (M10). */
+function logReportHistWhy(d, analysis, h) {
   const m = d.sections.meta2 || {};
-  if (!h || !h.device || !h.rom || h.device === '-' || h.rom === '-' || !m.device || !m.rom) return false;
-  if (String(h.device) !== String(m.device) || String(h.rom) !== String(m.rom)) return false;
-  if ((+h.elapsed || 0) < 30 || (+d.sections.meta.elapsed_min || 0) < 30) return false;
+  if (!h || !h.device || !h.rom || h.device === '-' || h.rom === '-' || !m.device || !m.rom) return 'device';
+  if (String(h.device) !== String(m.device) || String(h.rom) !== String(m.rom)) return 'device';
+  if ((+h.elapsed || 0) < 30 || (+d.sections.meta.elapsed_min || 0) < 30) return 'device';
   const pct = +h.onPct;
-  if (!isFinite(pct) || h.onPct === '' || h.onPct === '-') return false;
+  if (!isFinite(pct) || h.onPct === '' || h.onPct === '-') return 'device';
   const family = pct <= 25 ? 'screen_off' : pct >= 50 ? 'screen_on' : 'mixed';
-  return family === analysis.scenario_family;
+  if (family !== analysis.scenario_family) return 'device';
+  if (+((d.sections.evo || {}).in) > 0) return 'evo_now';
+  if (String(h.evo) === '1') return 'evo';
+  const sid = (d.sections.stackx || {}).sid;
+  if (h.stack && h.stack !== '-' && sid && sid !== '-' && String(h.stack) !== String(sid)) return 'stack';
+  const el = +d.sections.meta.elapsed_min || 0;
+  if (el > 0 && logReportGapMin(d) > 0.15 * el) return 'gap_now';
+  if (h.gap !== null && h.gap !== undefined && (+h.elapsed || 0) > 0 && +h.gap > 0.15 * h.elapsed) return 'gap';
+  return '';
+}
+function logReportHistoryComparable(d, analysis, h) {
+  return logReportHistWhy(d, analysis, h) === '';
+}
+/* The metrics "What changed" compares, with the margin each can resolve: one whole-percent
+ * step of the battery counter over the window for a rate (O12), 0.3 points of jank, 2 °C. */
+function logReportChgMetrics(d) {
+  const S = d.sections || {}, out = [];
+  const step = function (min) { return (+min || 0) > 0 ? 60 / (+min) : 1; };
+  if (S.night && S.night.pctph !== undefined && S.night.pctph !== '')
+    out.push({ id: 'night', field: 'night', now: +S.night.pctph, tol: step(S.night.dur_min), key: 'lr_trend_night', fb: 'Night: {was} %/h → {now} %/h' });
+  if (S.drain && S.drain.pctph !== undefined && S.drain.pctph !== '')
+    out.push({ id: 'day', field: 'drain', dm3: true, now: +S.drain.pctph, tol: step((+S.drain.hours || 0) * 60), key: 'lr_trend_day', fb: 'Day drain: {was} %/h → {now} %/h' });
+  if (S.jank && S.jank.pct !== undefined && S.jank.pct !== '')
+    out.push({ id: 'jank', field: 'jank', now: +S.jank.pct, tol: 0.3, key: 'lr_trend_jank', fb: 'Jank: {was}% → {now}%' });
+  if (S.thermal && +S.thermal.cpu > 0)
+    out.push({ id: 'cpu', field: 'cpu', now: +S.thermal.cpu, tol: 2, key: 'lr_chg_cpu', fb: 'CPU peak: {was} °C → {now} °C' });
+  return out.filter(function (x) { return isFinite(x.now); });
+}
+function logReportHistVal(h, m) {
+  const v = h ? h[m.field] : '';
+  if (v === '' || v === '-' || v === undefined || v === null) return null;
+  if (m.dm3 && String(h.dm || '') !== '3') return null;
+  return isFinite(+v) ? +v : null;
+}
+function logReportMedian(a) {
+  const s = a.slice().sort(function (x, y) { return x - y; }), n = s.length;
+  return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null;
+}
+function logReportSpark(vals) {
+  if (vals.length < 2) return '';
+  const lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), bars = '▁▂▃▄▅▆▇█';
+  return vals.map(function (v) { return hi > lo ? bars[Math.round((v - lo) / (hi - lo) * 7)] : bars[3]; }).join('');
+}
+function logReportChgVerdict(now, base, tol) {
+  if (now - base > tol) return 'worse';
+  if (base - now > tol) return 'better';
+  return 'same';
+}
+/* I6: What changed - each metric against the median of the comparable earlier recordings
+ * (up to seven), better / worse / within the margin, and the last values as a sparkline. */
+function logReportWhatChanged(d, analysis) {
+  if (!d.hist.length) return null;
+  const ms = logReportChgMetrics(d);
+  if (!ms.length) return null;
+  const comp = d.hist.filter(function (h) { return logReportHistoryComparable(d, analysis, h); });
+  const s = logReportSec(T('lr_sec_trend', '📈 What changed')); s.id = 'lgr-trend';
+  d._trend = [];
+  if (!comp.length) {
+    const why = logReportHistWhy(d, analysis, d.hist[0]);
+    s.appendChild(logReportNote(why && why !== 'device' ? T('lr_chg_why_' + why, '') : logReportAnalysisT('lr_trend_unmatched')));
+    return s;
+  }
+  let rows = 0;
+  ms.forEach(function (m) {
+    const hv = comp.map(function (h) { return { h: h, v: logReportHistVal(h, m) }; }).filter(function (x) { return x.v !== null; });
+    if (!hv.length) return;
+    const base = logReportMedian(hv.map(function (x) { return x.v; })), now = m.now, vd = logReportChgVerdict(now, base, m.tol || 0);
+    rows++;
+    d._trend.push({ key: m.key, was: base, now: now, tol: m.tol || 0, min: m.tol > 0 ? 60 / m.tol : 60, warn: vd === 'worse' });
+    const dig = m.id === 'cpu' ? 0 : 1;
+    const ref = hv.length === 1 ? logReportT('lr_trend_vs', 'vs {when}', { when: String(hv[0].h.started) })
+      : logReportT('lr_chg_median', 'median of {n} recordings', { n: String(hv.length) });
+    const spark = logReportSpark(hv.slice(0, 6).reverse().map(function (x) { return x.v; }).concat([now]));
+    s.appendChild(logReportRow(logReportT(m.key, m.fb, { was: base.toFixed(dig), now: now.toFixed(dig) }),
+      ref + ' · ' + T('lr_chg_' + vd, vd) + (spark ? ' · ' + spark : ''), vd === 'worse'));
+  });
+  if (!rows) return null;
+  s.appendChild(logReportNote(logReportAnalysisT('lr_trend_matched')));
+  return s;
+}
+function logReportCfgName(k) {
+  const it = (typeof CFG_ITEMS !== 'undefined' ? CFG_ITEMS : []).filter(function (x) { return x.key === k; })[0];
+  return Tcfg(k, 'name', (it && it.name) || k);
+}
+function logReportCfgVal(k, v) {
+  try { return typeof cfgValLabel === 'function' ? String(cfgValLabel(v, k)) : String(v); } catch (e) { return String(v); }
+}
+function logReportCfgMetric(k) {
+  if (/^ltpo_/.test(k)) return 'day';
+  if (/^(sustained_temp_|perf_ceiling)/.test(k)) return 'jank';
+  return 'night';
+}
+/* I7: the priority actions shown per recording, kept in the WebView's own storage (the digest
+ * cannot know them: the page computes them). Returns the actions shown again in a row. */
+function logReportTipRepeats(d, analysis) {
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem('asb_lr_tips') || '{}') || {}; } catch (e) { st = {}; }
+  const cur = String((d.sections.meta || {}).started || ''), acts = (analysis.actions || []).filter(function (t) { return t && t.key; });
+  if (cur) {
+    st[cur] = acts.map(function (t) { return t.key; });
+    const ks = Object.keys(st).sort();
+    while (ks.length > 12) delete st[ks.shift()];
+    try { localStorage.setItem('asb_lr_tips', JSON.stringify(st)); } catch (e) {}
+  }
+  const out = [];
+  acts.forEach(function (t) {
+    let n = 1;
+    for (let i = 0; i < d.hist.length; i++) { const ks = st[d.hist[i].started]; if (ks && ks.indexOf(t.key) >= 0) n++; else break; }
+    if (n >= 2) out.push({ tip: t, n: n });
+  });
+  return out;
+}
+/* I7: Did the advice work? The settings changed between the previous recording and this one,
+ * each with the metric it acts on and whether the difference is beyond the margin. A previous
+ * recording written before stage 3 carries no settings: then the part is left out. */
+function logReportAdviceCheck(d, analysis) {
+  const s = logReportSec(T('lr_sec_advice', '🔁 Did the advice work?')); s.id = 'lgr-advice';
+  let rows = 0;
+  const prev = d.hist[0], cur = d.cfg || {};
+  if (prev && prev.hasCfg && Object.keys(prev.cfg).length && Object.keys(cur).length) {
+    const ch = Object.keys(cur).filter(function (k) { return prev.cfg[k] !== undefined && String(prev.cfg[k]) !== String(cur[k]); });
+    if (!ch.length) { s.appendChild(logReportNote(logReportT('lr_adv_same', 'No setting changed since the previous recording ({when}).', { when: String(prev.started) }))); rows++; }
+    else {
+      s.appendChild(logReportNote(logReportT('lr_adv_note', 'Settings changed since the previous recording ({when}):', { when: String(prev.started) })));
+      const ok = logReportHistoryComparable(d, analysis, prev), ms = logReportChgMetrics(d);
+      ch.slice(0, 4).forEach(function (k) {
+        const m = ms.filter(function (x) { return x.id === logReportCfgMetric(k); })[0], was = m ? logReportHistVal(prev, m) : null;
+        let res, warn = false;
+        if (!ok) res = T('lr_adv_noncomp', 'the recordings are not comparable, the effect is not judged');
+        else if (!m || was === null) res = T('lr_adv_nodata', 'no figure to compare in one of the two recordings');
+        else {
+          const vd = logReportChgVerdict(m.now, was, m.tol || 0), dig = m.id === 'cpu' ? 0 : 1;
+          warn = vd === 'worse';
+          res = logReportT(m.key, m.fb, { was: was.toFixed(dig), now: m.now.toFixed(dig) }) + ' · ' +
+            (vd === 'same' ? T('lr_adv_within', 'the difference is within the margin')
+              : logReportT('lr_adv_beyond', 'the difference is beyond the margin: {v}', { v: T('lr_chg_' + vd, vd) }));
+        }
+        s.appendChild(logReportRow(logReportT('lr_adv_changed', '{set}: {was} → {now}',
+          { set: logReportCfgName(k), was: logReportCfgVal(k, prev.cfg[k]), now: logReportCfgVal(k, cur[k]) }), res, warn));
+        rows++;
+      });
+    }
+  }
+  logReportTipRepeats(d, analysis).forEach(function (r) {
+    const txt = String(logReportTipText(r.tip) || '').split(/[.:!]\s/)[0].slice(0, 70);
+    s.appendChild(logReportNote(logReportT('lr_adv_repeat', '{tip}: shown {n} recordings in a row', { tip: txt, n: String(r.n) })));
+    rows++;
+  });
+  return rows ? s : null;
+}
+/* I14: what this recording could not rate, and what it would take. */
+function logReportEmptyNotes(d) {
+  const S = d.sections || {}, out = [];
+  if (!S.night) out.push(logReportT('lr_empty_night', 'Night: not rated, the recording has no long screen-off stretch ({min} with the screen off in total).',
+    { min: logReportDur(+((S.scr && S.scr.off_min !== undefined ? S.scr : S.cover) || {}).off_min || 0) }));
+  if (!S.jank) out.push(T('lr_empty_jank', 'Smoothness: not rated, the recording has no frame data.'));
+  if (!(d.hist || []).length) out.push(T('lr_empty_trend', 'What changed: no earlier finished recording to compare with yet.'));
+  if (!out.length) return null;
+  const s = logReportSec(T('lr_sec_empty', 'ℹ️ Not in this recording')); s.id = 'lgr-empty';
+  out.forEach(function (t) { s.appendChild(logReportNote(t)); });
+  return s;
 }
 
 function logReportMachineDigest(d) {
@@ -24085,7 +24259,7 @@ function logReportSaveHead(d, now, statusText, deviceText) {
   rows.push([T('lr_hdr_phone', 'Phone'), [deviceText, m2.model, m2.soc, m2.rom].filter(function (x) { return x; }).join(' · ')]);
   const stack = [];
   if (m2.mod) stack.push('ASB ' + m2.mod);
-  if (stx && stx.krilikd === 'yes') stack.push(T('lr_hdr_krilikd', 'KRILIKD kernel'));
+  if (stx && stx.krilikd === 'yes') stack.push(T('lr_hdr_krilikd', 'KRILIKD kernel') + (stx.sid && stx.sid !== '-' ? ' ' + stx.sid : ''));
   if (stx && stx.kz) stack.push(logReportKzName(stx.kz) + (stx.mode && stx.mode !== '-' ? ', ' + String(stx.mode).replace(/_/g, ' ') : ''));
   rows.push([T('lr_hdr_stack', 'Stack'), stack.join(' · ')]);
   const builder = logReportBuilder();
@@ -30161,48 +30335,14 @@ function logReportRender(d) {
     }
     body.appendChild(s);
   }
-  /* fix213 (audit 8.2): the trend - this day against the earlier finished captures.
-     The question every single-day report left open was "did what I changed actually
-     help?"; the same metric side by side answers it. Only metrics present in both
-     captures are compared (a capture without a night has no night to compare), and a
-     worsening is marked. */
-  if (d.hist.length && (drain || night || jank)) {
-    /* fix248: the latest comparable capture, not just the latest one - a 32 % screen-on
-       evening in between hid the 98 % day the 92 % day should be compared with. */
-    const h0 = d.hist.filter(function (h) { return logReportHistoryComparable(d, analysis, h); })[0] || d.hist[0];
-    const s = logReportSec(T('lr_sec_trend', '📈 Trend')); s.id = 'lgr-trend';
-    const comparable = logReportHistoryComparable(d, analysis, h0);
-    if (!comparable) {
-      s.appendChild(logReportNote(logReportAnalysisT('lr_trend_unmatched')));
-      body.appendChild(s);
-    } else {
-      let trows = 0;
-      /* Report plan O12: (!) only when the change is larger than what the battery counter can
-         resolve - one whole-percent step over the window for a rate, 0.3 points for jank. */
-      const trow = function (key, fb, was, now, tol) {
-        if (was === '' || was === '-' || now === null) return;
-        const w = +was, n = +now;
-        if (isNaN(w) || isNaN(n)) return;
-        trows++;
-        (d._trend = d._trend || []).push({ key: key, was: w, now: n, tol: tol || 0, min: tol > 0 ? 60 / tol : 60, warn: n - w > (tol || 0) });
-        s.appendChild(logReportRow(logReportT(key, fb, { was: w.toFixed(1), now: n.toFixed(1) }),
-          logReportT('lr_trend_vs', 'vs {when}', { when: String(h0.started) }), n - w > (tol || 0)));
-      };
-      const stepTol = function (min) { return (+min || 0) > 0 ? 60 / (+min) : 1; };
-      d._trend = [];
-      if (night) trow('lr_trend_night', 'Night: {was} %/h \u2192 {now} %/h', h0.night, +night.pctph, stepTol(night.dur_min));
-      /* fix242: the day-drain figure changed its method (zero-step phases now count); an
-         older history line used the inflated one and would fake an improvement. */
-      /* fix338: dm=3 excludes charge gains hidden inside non-charging phase rows. Older
-         day-drain values remain visible as history, but are not numerically compared. */
-      if (drain && String(h0.dm || '') === '3') trow('lr_trend_day', 'Day drain: {was} %/h \u2192 {now} %/h', h0.drain, +drain.pctph, stepTol((+drain.hours || 0) * 60));
-      if (jank) trow('lr_trend_jank', 'Jank: {was}% \u2192 {now}%', h0.jank, +jank.pct, 0.3);
-      if (trows > 0) {
-        s.appendChild(logReportNote(logReportAnalysisT('lr_trend_matched')));
-        body.appendChild(s);
-      }
-    }
-  }
+  /* fix213 (audit 8.2) -> report plan I6: what changed against the earlier finished recordings.
+     fix248: only comparable recordings; fix242/fix338: day drain only from dm=3 lines. */
+  const chgSec = logReportWhatChanged(d, analysis);
+  if (chgSec) body.appendChild(chgSec);
+  const advSec = logReportAdviceCheck(d, analysis);
+  if (advSec) body.appendChild(advSec);
+  const empSec = logReportEmptyNotes(d);
+  if (empSec) body.appendChild(empSec);
   if (analysis.observations.length) {
     const s = logReportSec(T('lr_sec_observations', '💡 Other observations')); s.id = 'lgr-observations';
     analysis.observations.forEach(function (tip) {
@@ -30297,6 +30437,9 @@ function logReportLead(d, analysis) {
   if (attn) parts.push(logReportT('lr_quality_attention', 'Areas needing attention: {n}', { n: String(attn) }));
   if (analysis.scenario) parts.push(T('lr_scenario_' + analysis.scenario, analysis.scenario));
   if (q.level === 'low') parts.push(logReportAnalysisT('lr_quality_short', { min: logReportDur((d.sections.meta || {}).elapsed_min || 0) }));
+  const gapMin = logReportGapMin(d), nBoot = +(d.sections.reboot || {}).n || 0;
+  if (gapMin >= 5) parts.push(logReportT('lr_lead_gap', 'not recorded {dur}', { dur: logReportDur(gapMin) }));
+  if (nBoot > 0) parts.push(logReportT('lr_lead_reboots', 'reboots: {n}', { n: String(nBoot) }));
   if (parts.length) {
     const dl = document.createElement('div'); dl.className = 'lgr-lead-data';
     dl.textContent = T('lr_lead_data', 'Data') + ': ' + parts.join(' · ');
@@ -30395,7 +30538,7 @@ function logReportShortNames() {
     'lgr-thermal':['lr_nav_thermal','Thermals'],
     'lgr-smooth':['lr_nav_smooth','Smoothness'], 'lgr-bt':['lr_nav_sound','Sound'],
     'lgr-zygisk-sum':['lr_nav_zygisk','Zygisk'], 'lgr-crash':['lr_nav_crash','Errors'],
-    'lgr-trend':['lr_nav_trend','Trend'], 'lgr-observations':['lr_nav_more','More'],
+    'lgr-trend':['lr_nav_trend','Changes'], 'lgr-advice':['lr_nav_advice','Advice check'], 'lgr-observations':['lr_nav_more','More'],
     'lgr-phases':['lr_nav_phases','Phases'], 'lgr-drain-dev':['lr_nav_windows','Windows'],
     'lgr-wake-dev':['lr_nav_tags','Tags and alarms'], 'lgr-smooth-dev':['lr_nav_jank_tables','Frame tables'],
     'lgr-display':['lr_nav_display','Display'], 'lgr-impact':['lr_nav_impact','Evidence'],
@@ -30431,7 +30574,7 @@ function logReportLayers() {
   return {
   main: ['lgr-lead', 'lgr-dash', 'lgr-diagnosis'],
   details: ['lgr-drain', 'lgr-night', 'lgr-wake', 'lgr-profiles', 'lgr-thermal', 'lgr-smooth',
-    'lgr-bt', 'lgr-zygisk-sum', 'lgr-crash', 'lgr-trend', 'lgr-observations'],
+    'lgr-bt', 'lgr-zygisk-sum', 'lgr-crash', 'lgr-trend', 'lgr-advice', 'lgr-observations', 'lgr-empty'],
   dev: ['lgr-drain-dev', 'lgr-phases', 'lgr-wake-dev', 'lgr-smooth-dev', 'lgr-display', 'lgr-impact', 'lgr-smart', 'lgr-stackx',
     'lgr-zygisk', 'lgr-asb', 'lgr-watch']
   };

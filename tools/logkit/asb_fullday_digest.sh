@@ -1510,11 +1510,12 @@ fi
 # ----- Evolution windows (test49) -------------------------------------------------
 # The windows the Smart lab measured for an explicit experiment: from the capture's copy, else
 # the live file. Counts and reasons only; the report shows how far the experiment got.
+# in= counts the windows inside this capture (report plan M13: such a night is not compared).
 _evf="$_DIR/evo_lab.txt"; [ -r "$_evf" ] || _evf="${ASB_EVO_LAB_FILE:-/dev/.asb/evo_lab.txt}"
 if [ -r "$_evf" ]; then
-  awk -F'|' '$1 == "win" && NF >= 20 { n++; if ($6 == "kept") k++; else if ($6 == "short") sh++; else { rj++; r[$6]++ }; last = $6 }
+  awk -F'|' -v t0="${_fs0:-0}" '$1 == "win" && NF >= 20 { n++; if ($20 + 0 >= t0 + 0) w++; if ($6 == "kept") k++; else if ($6 == "short") sh++; else { rj++; r[$6]++ }; last = $6 }
     END { if (!n) exit; rs = ""; for (q in r) rs = rs (rs == "" ? "" : ",") q ":" r[q]
-      printf "evo\tn=%d\tkept=%d\tshort=%d\trej=%d\treasons=%s\tlast=%s\n", n, k, sh, rj, rs, last }' "$_evf" 2>/dev/null
+      printf "evo\tn=%d\tkept=%d\tshort=%d\trej=%d\treasons=%s\tlast=%s\tin=%d\n", n, k, sh, rj, rs, last, w + 0 }' "$_evf" 2>/dev/null
 fi
 
 # ----- the settings the advice can point at (fix200) -----------------------------
@@ -1523,10 +1524,12 @@ fi
 # sanitized to one word.
 _MD="$(CDPATH= cd -- "$(dirname "$0")/../.." 2>/dev/null && pwd)"
 _CFG="${ASB_CFG_FILE:-$_MD/config/governor.conf}"
+_h_cfg=""
 if [ -f "$_CFG" ]; then
   for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct; do
     _v="$(grep -E "^[[:space:]]*$_k=" "$_CFG" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
     [ -n "$_v" ] && printf 'cfg\tkey=%s\tvalue=%s\n' "$_k" "$_v"
+    [ -n "$_v" ] && _h_cfg="${_h_cfg:+$_h_cfg,}$_k:$(printf '%s' "$_v" | tr -d ',:')"
   done
 fi
 
@@ -1545,25 +1548,37 @@ _h_on="$(_hkv "${_h_cover_line:-}" cover on_pct)"
 _h_off="$(_hkv "${_h_cover_line:-}" cover off_min)"
 _h_env() { sed -n "s/^$1:[[:space:]]*//p" "$_DIR/env.txt" 2>/dev/null | head -n 1 | tr -d '\t'; }
 _h_device="$(_h_env device)"; _h_rom="$(_h_env oem_build)"; _h_mod="$(_h_env module_version)"
+# Report plan stage 3 (I7, M10, M13, M27): what the NEXT report needs to tell a changed setting
+# from a changed day - the settings fingerprint (the cfg keys above, k:v,...), the kernel
+# stack id, whether an Evolution experiment ran a window inside this capture, and the
+# minutes the recorder did not see (the phone off between reboots, framework restarts).
+_h_stack="$(sed -n 's/^krilikd_stack_id=//p' "$_DIR/stack_timeline.txt" 2>/dev/null | tail -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
+_h_evo=0
+[ -r "$_DIR/evo_lab.txt" ] && awk -F'|' -v t0="${_fs0:-0}" '$1 == "win" && NF >= 20 && $20 + 0 >= t0 + 0 { f = 1 } END { exit !f }' "$_DIR/evo_lab.txt" 2>/dev/null && _h_evo=1
+_h_down="$(awk -F'|' '!/^#/ && $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { s += $3 } END { printf "%d", s / 60 }' "$_DIR/reboots.txt" 2>/dev/null)"
+_h_gap="${_h_down:-0}"
 _HF="$_STATE/report_history.tsv"
 if [ -s "$_HF" ]; then
-  # Up to three earlier captures, newest first - enough for "was -> became" without a
-  # wall of history on the page.
+  # Up to seven earlier captures, newest first: the median the page compares with, and a
+  # sparkline of the last seven. Lines written before stage 3 have 13 columns and keep
+  # their 13 fields; the four new ones are appended only when the line has them.
   awk -F'\t' -v k="${_started:-}" '
     $1 != k { r[++n] = $0 }
     END {
-      for (i = n; i >= 1 && s < 3; i--) {
-        split(r[i], f, "\t"); s++
-        printf "hist\tstarted=%s\tnight=%s\tdrain=%s\tjank=%s\tcpu=%s\tclamps=%s\tdevice=%s\trom=%s\tmod=%s\telapsed=%s\ton_pct=%s\toff_min=%s\tdm=%s\n", \
+      for (i = n; i >= 1 && s < 7; i--) {
+        m = split(r[i], f, "\t"); s++
+        printf "hist\tstarted=%s\tnight=%s\tdrain=%s\tjank=%s\tcpu=%s\tclamps=%s\tdevice=%s\trom=%s\tmod=%s\telapsed=%s\ton_pct=%s\toff_min=%s\tdm=%s", \
           f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13]
+        if (m >= 17) printf "\tcfg=%s\tstack=%s\tevo=%s\tgap=%s", f[14], f[15], f[16], f[17]
+        printf "\n"
       }
     }' "$_HF" 2>/dev/null
 fi
 if [ "$_running" = 0 ] && [ "$_process_alive" = 0 ] && [ -n "${_started:-}" ] && { [ -n "$_h_dp" ] || [ -n "$_h_np" ]; }; then
   if mkdir -p "$_STATE" 2>/dev/null && touch "$_HF" 2>/dev/null; then
     { awk -F'\t' -v k="$_started" '$1 != k' "$_HF" 2>/dev/null
-      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_started" "${_h_np:--}" "${_h_dp:--}" "${_jp:--}" "${_h_cp:--}" "${_h_tc:--}" \
-        "${_h_device:--}" "${_h_rom:--}" "${_h_mod:--}" "${_el:-0}" "${_h_on:--}" "${_h_off:--}" 3
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_started" "${_h_np:--}" "${_h_dp:--}" "${_jp:--}" "${_h_cp:--}" "${_h_tc:--}" \
+        "${_h_device:--}" "${_h_rom:--}" "${_h_mod:--}" "${_el:-0}" "${_h_on:--}" "${_h_off:--}" 3 "${_h_cfg:--}" "${_h_stack:--}" "$_h_evo" "${_h_gap:-0}"
     } | tail -n 12 > "$_HF.tmp" 2>/dev/null && mv "$_HF.tmp" "$_HF" 2>/dev/null || rm -f "$_HF.tmp"
   fi
 fi
