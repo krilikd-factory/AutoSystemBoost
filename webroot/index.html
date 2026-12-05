@@ -1227,6 +1227,20 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
 .daw-eta-reel { display:block; will-change:transform; }
 .daw-eta-reel > span { display:block; height:20px; color:var(--accent); font:700 15px/20px ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums; letter-spacing:.4px; white-space:nowrap; }
 .daw-eta-note { margin-top:4px; color:rgba(225,241,244,.5); font-size:10.5px; line-height:1.4; }
+/* owner 05.12.2026: the text under the ring as ONE compact block, so the ring sits in the middle
+ * of the sheet - name and seconds left on one line, status and the estimate's source as one
+ * short paragraph under it, inside a faint accent panel. */
+.daw-core { width:76px; height:76px; margin:22px auto 22px; }
+.daw-info { margin:0 auto; padding:9px 12px 10px; max-width:250px; border:1px solid rgba(0,240,180,.16); border-radius:14px; background:rgba(0,240,180,.045); }
+.daw-line { display:flex; align-items:center; justify-content:center; gap:8px; }
+.daw-line .daw-eta { margin:0; }
+.daw-sub { margin-top:4px; font-size:10.5px; line-height:1.4; color:rgba(225,241,244,.6); }
+.daw-sub .debug-action-wait-copy { margin:0; font-size:10.5px; line-height:1.4; color:inherit; }
+.daw-sub .daw-eta-note { margin:0; font-size:inherit; color:rgba(225,241,244,.45); }
+.daw-sub .daw-eta-note:not([hidden])::before { content:" · "; }
+.daw-info + .daw-track { margin-top:16px; }
+html[data-asb-theme="light"] .daw-info { border-color:rgba(11,120,96,.18); background:rgba(11,120,96,.05); }
+html[data-asb-theme="light"] .daw-sub { color:var(--text-secondary); }
 html[data-asb-theme="light"] .daw-eta-note { color:var(--text-tertiary); }
 @media (prefers-reduced-motion:reduce) { .daw-ring, .daw-core::before, .daw-pip, .daw-track::after { animation:none !important; } }
 .tg-link {
@@ -7700,10 +7714,11 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <span class="daw-ring a"></span><span class="daw-ring b"></span>
       <span class="daw-pip"></span>
     </div>
-    <div class="debug-action-wait-title" id="debugActionWaitTitle">asbdiag</div>
-    <div class="debug-action-wait-copy" id="debugActionWaitCopy">Please wait</div>
-    <div class="daw-eta" id="debugActionWaitEta" hidden aria-hidden="true"><div class="daw-eta-reel" id="debugActionWaitEtaReel"></div></div>
-    <div class="daw-eta-note" id="debugActionWaitEtaNote" hidden></div>
+    <div class="daw-info">
+      <div class="daw-line"><div class="debug-action-wait-title" id="debugActionWaitTitle">asbdiag</div>
+      <div class="daw-eta" id="debugActionWaitEta" hidden aria-hidden="true"><div class="daw-eta-reel" id="debugActionWaitEtaReel"></div></div></div>
+      <div class="daw-sub"><span class="debug-action-wait-copy" id="debugActionWaitCopy">Please wait</span><span class="daw-eta-note" id="debugActionWaitEtaNote" hidden></span></div>
+    </div>
     <div class="daw-track" aria-hidden="true"></div>
   </div>
 </div>
