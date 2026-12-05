@@ -15795,6 +15795,127 @@ grep -q 'route-eq bt$' "$T/w_filtered/eq" && grep -q 'route-eq wired$' "$T/w_fil
 exit "$fail"
 )
 
+t_dsp_ring_runtime() (
+# V66 test36 (owner: "Сделай работающий вариант"): DSP for the ringtone. The global instance
+# sits where Android puts music effects; ringtones, notifications and system sounds play on the
+# primary output, so the attacher holds a second instance there (state in /dev/.asb/dsp_ring).
+#  - asb_dsp_live_where leaves the ring instance out of eff= and says ring=ok / moved / shared,
+#    and prints exactly the old line while the option is off;
+#  - asb_dsp_follow.sh restarts the attacher when the policy carried the instance off (moved)
+#    or the music came onto it (shared), and records the ring result;
+#  - every apply mode publishes off/3/6 as ring_gain_mb 0/300/600 and never more;
+#  - the option is registered in governor.conf, install.sh, the WebUI, asbdiag and 13 locales,
+#    and the attacher source creates the instance on the primary output by its handle.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp ring: $*" >&2; fail=1; }
+TB="$(printf '\t')"
+fx() { printf '%s\n' "${TB}Effect ID $1:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       2     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350"; }
+mk() { # $1 file, $2 ASB effects on the primary (speaker) thread, $3 on the Bluetooth thread
+  {
+    printf '%s\n' "Output thread 0xa, name AudioOut_25, tid 1, type 0 (MIXER):" "  Standby: yes" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)"
+    i=0; while [ "$i" -lt "$2" ]; do fx "1$i"; i=$((i + 1)); done
+    printf '%s\n' "Output thread 0xb, name AudioOut_9D, tid 2, type 0 (MIXER):" "  Standby: no" "  Sample rate: 96000 Hz" "  Output devices: 0x80 (AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)"
+    i=0; while [ "$i" -lt "$3" ]; do fx "2$i"; i=$((i + 1)); done
+  } > "$1"
+}
+mk "$T/ok" 1 1
+mk "$T/moved" 0 2
+mk "$T/shared" 2 0
+mk "$T/plain" 0 1
+printf 'state=on io=37 gain_mb=600\n' > "$T/ring_on"
+printf 'state=off io=0 gain_mb=0\n' > "$T/ring_off"
+printf 'state=music_on_primary io=37 gain_mb=300\n' > "$T/ring_mop"
+. "$ROOT/runtime/asb_dsp_live.sh"
+w() { ASB_DSP_RING_STATE="$T/$1" asb_dsp_live_where "$T/$2" bt; }
+[ "$(ASB_DSP_RING_STATE="$T/ring_on" asb_dsp_live_ring_thread)" = AudioOut_25 ] || f "io 37 is not AudioOut_25"
+[ "$(w ring_on ok)" = "where=on_music eff=AudioOut_9D eff_type=MIXER play=AudioOut_9D play_type=MIXER play_rate=96000 ring=ok ring_th=AudioOut_25" ] || f "ok: $(w ring_on ok)"
+case "$(w ring_on moved)" in "where=on_music eff=AudioOut_9D "*" ring=moved ring_th=AudioOut_25") ;; *) f "moved: $(w ring_on moved)" ;; esac
+case "$(w ring_on shared)" in "where=stranded eff=AudioOut_25 "*" ring=shared ring_th=AudioOut_25") ;; *) f "shared: $(w ring_on shared)" ;; esac
+[ "$(w ring_off plain)" = "where=on_music eff=AudioOut_9D eff_type=MIXER play=AudioOut_9D play_type=MIXER play_rate=96000" ] || f "off changed the line: $(w ring_off plain)"
+[ "$(w ring_mop plain)" = "$(w ring_off plain)" ] || f "music_on_primary changed the line: $(w ring_mop plain)"
+[ "$(w ring_off ok)" = "where=stranded eff=AudioOut_25 eff_type=MIXER play=AudioOut_9D play_type=MIXER play_rate=96000" ] || f "without the option the first instance is the music's: $(w ring_off ok)"
+[ "$(w ring_on missing_dump)" = "where=none ring=moved ring_th=AudioOut_25" ] || f "no dump: $(w ring_on missing_dump)"
+
+# The follow look, with the framework stubbed (the dump switches once the attacher restarts).
+run() { # $1 dump before the restart, $2 dump after
+  S="$T/run_$1_$2"; mkdir -p "$S/bin" "$S/mod/runtime" "$S/dev"
+  cp "$ROOT/runtime/asb_dsp_live.sh" "$ROOT/runtime/asb_dsp_follow.sh" "$S/mod/runtime/"
+  echo "$1" > "$S/phase"
+  printf '#!/bin/sh\ncat "%s/$(cat %s/phase)"\n' "$T" "$S" > "$S/bin/dumpsys"
+  printf '#!/bin/sh\necho "$*" >> %s/pkill\n' "$S" > "$S/bin/pkill"
+  printf '#!/bin/sh\nexec %s 0.2\n' "$(command -v sleep)" > "$S/bin/sleep"
+  printf '#!/bin/sh\nexit 0\n' > "$S/bin/killall"
+  printf '#!/bin/sh\necho bt\n' > "$S/bin/getprop"
+  printf '#!/bin/sh\necho launched >> %s/launch\necho %s > %s/phase\n' "$S" "$2" "$S" > "$S/att"
+  chmod +x "$S/bin/"* "$S/att"
+  PATH="$S/bin:$PATH" MODDIR="$S/mod" ASB_DSP_FOLLOW_STATE="$S/dev/follow" ASB_DSP_ATTACH_BIN="$S/att" \
+    ASB_DSP_RING_STATE="$T/ring_on" ASB_DSP_FOLLOW_LOG="$S/events" sh "$S/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
+  wait
+}
+st() { sed -n "s/^$2=//p" "$T/run_$1/dev/follow" 2>/dev/null; }
+run moved ok
+[ -s "$T/run_moved_ok/launch" ] || f "moved: the attacher was not restarted"
+[ "$(st moved_ok result)" = reattached_on_music_ring_ok ] || f "moved: result $(st moved_ok result)"
+run shared moved
+[ -s "$T/run_shared_moved/launch" ] || f "shared: the attacher was not restarted"
+[ "$(st shared_moved result)" = reattached_on_music_ring_moved ] || f "shared: result $(st shared_moved result)"
+run ok ok
+[ -s "$T/run_ok_ok/launch" ] && f "ok: the attacher was restarted"
+[ "$(st ok_ok result)" = ok ] || f "ok: result $(st ok_ok result)"
+
+# Apply: off/3/6 -> 0/300/600 in every mode, junk -> 0.
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/bin"
+cp "$ROOT/runtime/asb_audio_apply.sh" "$ROOT/runtime/asb_dsp_thermal.sh" "$ROOT/runtime/asb_dsp_live.sh" "$T/mod/runtime/"
+PROPS="$T/props"; export PROPS; true > "$PROPS"
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+grep -m1 "^$1=" "$PROPS" 2>/dev/null | cut -d= -f2-
+X
+cat > "$T/bin/resetprop" <<'X'
+#!/bin/sh
+[ "$1" = "-n" ] && shift
+grep -v "^$1=" "$PROPS" > "$PROPS.t" 2>/dev/null || true
+printf '%s=%s\n' "$1" "$2" >> "$PROPS.t"; mv "$PROPS.t" "$PROPS"
+X
+cp "$T/bin/resetprop" "$T/bin/setprop"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$ASB_TEST_PKILL"\n' > "$T/bin/pkill"
+chmod 755 "$T/bin"/*
+ASB_TEST_PKILL="$T/pkill"; export ASB_TEST_PKILL
+for c in off:0 3:300 6:600 9:0 -6:0 x:0; do
+  for mode in '' dsp boot mirror; do
+    printf 'dsp_loudness=5\ndsp_ring=%s\n' "${c%%:*}" > "$T/mod/config/governor.conf"
+    printf 'persist.asb.dsp.ring_gain_mb=450\n' > "$PROPS"; true > "$ASB_TEST_PKILL"
+    MODDIR="$T/mod" ASB_DSP_ENABLE_FILE="$T/dsp_enable" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" $mode >/dev/null 2>&1
+    grep -qx "persist.asb.dsp.ring_gain_mb=${c#*:}" "$PROPS" || f "dsp_ring=${c%%:*} mode '${mode:-default}': $(grep ring_gain "$PROPS")"
+    grep -q -- '-USR1' "$ASB_TEST_PKILL" || f "dsp_ring=${c%%:*} mode '${mode:-default}': the attacher was not woken"
+  done
+done
+
+# Registration.
+grep -qx 'dsp_ring=off' "$ROOT/config/governor.conf" || f "governor.conf has no dsp_ring=off"
+[ "$(grep -c 'dsp_headroom dsp_ring ' "$ROOT/common/install.sh")" = 2 ] || f "install.sh does not keep the user's dsp_ring in both key lists"
+UI="$ROOT/webroot/index.html"
+grep -q "{ key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:\['off','3','6'\]" "$UI" || f "WebUI item"
+grep -q "\['dsp_grp_route', 'Output', \['dsp_outputs', 'dsp_ring'\]\]" "$UI" || f "WebUI console group"
+grep -q "dsp_ring:APPLY_LIVE" "$UI" || f "WebUI apply class"
+for v in AUDIO_LIVE_KEYS AUDIO_DSP_KEYS; do grep -q "var $v = \[.*'dsp_ring'" "$UI" || f "$v"; done
+grep -q "{ key:'dsp_ring', on:function" "$UI" || f "WebUI dependency on DSP Loudness"
+for fl in "$ROOT"/webroot/i18n/*.json; do
+  python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["cfg"]["dsp_ring"]; assert c["name"] and c["desc"]' "$fl" 2>/dev/null || f "i18n ${fl##*/}"
+done
+grep -q 'dsp_ring = ' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show the ring state"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
+SRC="$ROOT/src/DSP_AIDL/asb_dsp_attach.cpp"
+grep -q 'persist.asb.dsp.ring_gain_mb' "$SRC" || f "attacher does not read ring_gain_mb"
+grep -q 'AUDIO_SESSION_OUTPUT_MIX, prim);' "$SRC" || f "attacher does not place the instance on the primary output"
+grep -q 'getOutputForEffect(&d) == prim' "$SRC" || f "attacher does not refuse the music's own output"
+grep -q 'if (gain > 600) gain = 600;' "$SRC" || f "attacher does not cap the gain at +6 dB"
+[ "$fail" = 0 ] && echo "PASS dsp ring: the ringtone instance on the primary output is told apart from the music's (ok/moved/shared), a moved or doubled one is placed again by the follow look, off/3/6 publish 0/300/600 in every apply mode, and the option is registered everywhere (13 languages)"
+exit "$fail"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

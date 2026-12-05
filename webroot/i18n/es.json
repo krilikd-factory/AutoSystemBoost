@@ -979,6 +979,10 @@
         "stock": "Dejar el ajuste de la ROM; si ASB lo cambió antes, restaurar el valor anterior."
       },
       "name": "Congelar apps en caché"
+    },
+    "dsp_ring": {
+      "desc": "Requiere DSP Sonoridad arriba. Sube el tono de llamada: +3 o +6 dB. Las notificaciones y los sonidos del sistema usan la misma salida, así que también suben; la música y las llamadas no cambian. Usa los ajustes de tono del DSP y las salidas elegidas arriba; el limitador evita la saturación.",
+      "name": "DSP Tono de llamada y notificaciones"
     }
   },
   "cfg_after_reboot": "se aplica tras reiniciar",

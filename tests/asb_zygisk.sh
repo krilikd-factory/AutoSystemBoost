@@ -3120,6 +3120,47 @@ t_zygisk_krizygisk_provider_runtime() (
   echo 'PASS zygisk KriZygisk provider: exact (zygisksu + KriZygisk), allow_unpark on KernelSU Next, device page/asbdiag read its status interface (running/partial/not_running/stale), foreign or hostile status inert, NyaZygisk/NeoZygisk unchanged, 13 locales'
 )
 
+t_zygisk_krizygisk_jni_signature_runtime() (
+# KriZygisk K4 (owner: "Касаемо 4. Да, делать"): asbdiag says whether KriZygisk found this
+# build's Zygote native methods. hook.cpp logs "no matching signature for <method>" from zygote
+# (tag zygisk-core64/32) when no known variant is registered; the verdict is "matched" only when
+# the log still reaches back to zygote's start, otherwise "not known" - never a guess.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL kz jni: $*" >&2; fail=1; }
+sed -n '/^kz_jni_verdict() {/,/^}/p' "$ROOT/tools/asb_diag.sh" > "$T/fn.sh"
+[ -s "$T/fn.sh" ] || { echo "FAIL kz jni: kz_jni_verdict missing in asbdiag" >&2; exit 1; }
+. "$T/fn.sh"
+printf '%s\n' '1764900000.100  1234  1234 E zygisk-core64: no matching signature for nativeForkAndSpecialize; injection will not work on this build' \
+  '1764900000.200  1234  1234 E zygisk-core64: no matching signature for nativeSpecializeAppProcess; injection will not work on this build' \
+  '1764900000.300  1235  1235 E zygisk-core32: no matching signature for nativeForkAndSpecialize; injection will not work on this build' > "$T/miss"
+printf '%s\n' '1764900000.100  1234  1234 W zygisk-core64: JNI_GetCreatedJavaVMs not found' > "$T/novm"
+printf '%s\n' '1764900000.100  1234  1234 I zygisk-core64: module loaded' > "$T/clean"
+printf '%s\n' '1764900000.100  999  999 E SomeApp: no matching signature for nativeForkAndSpecialize; injection will not work on this build' > "$T/other"
+v="$(kz_jni_verdict "$T/miss" 100 200)"
+[ "$v" = "mismatch|nativeForkAndSpecialize nativeSpecializeAppProcess" ] || f "mismatch: $v"
+[ "$(kz_jni_verdict "$T/miss" 300 200)" = "$v" ] || f "a logged mismatch must stand even when the log does not reach zygote's start"
+[ "$(kz_jni_verdict "$T/novm" 100 200)" = "no_vm|JNI_GetCreatedJavaVMs" ] || f "no vm: $(kz_jni_verdict "$T/novm" 100 200)"
+[ "$(kz_jni_verdict "$T/clean" 100 200)" = "matched|nativeForkAndSpecialize nativeSpecializeAppProcess nativeForkSystemServer" ] || f "covered clean log: $(kz_jni_verdict "$T/clean" 100 200)"
+[ "$(kz_jni_verdict "$T/clean" 200 200)" = "matched|nativeForkAndSpecialize nativeSpecializeAppProcess nativeForkSystemServer" ] || f "log starting with zygote"
+[ "$(kz_jni_verdict "$T/clean" 201 200)" = "unknown|" ] || f "rotated log called matched"
+[ "$(kz_jni_verdict "$T/clean" '' 200)" = "unknown|" ] || f "no log epoch called matched"
+[ "$(kz_jni_verdict "$T/clean" 100 '')" = "unknown|" ] || f "no zygote start called matched"
+[ "$(kz_jni_verdict "$T/other" 300 200)" = "unknown|" ] || f "another tag's line counted"
+[ "$(kz_jni_verdict "$T/absent" 100 200)" = "matched|nativeForkAndSpecialize nativeSpecializeAppProcess nativeForkSystemServer" ] || f "empty zygisk log with coverage"
+D="$ROOT/tools/asb_diag.sh"
+grep -q 'logcat -d -b main -v epoch -s zygisk-core64 zygisk-core32' "$D" || f "asbdiag does not read KriZygisk's zygote log"
+grep -q '_kj_v="$(kz_jni_verdict "$_kj_log" "$_kj_old" "$_kj_zs")"' "$D" || f "asbdiag does not use the verdict"
+grep -q 'P "     zygote jni : matched' "$D" && grep -q 'P "     zygote jni : not known' "$D" || f "asbdiag verdict lines"
+grep -q '\[WARN\] KriZygisk found no known JNI signature for' "$D" || f "asbdiag mismatch warning"
+# Same three entry points as KriZygisk's hook.cpp.
+grep -q 'for (const char \*name :' "$D" && f "native code copied into asbdiag"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
+[ "$fail" = 0 ] && echo "PASS kz jni: asbdiag reports a KriZygisk Zygote JNI signature mismatch per method, a missing VM, matched only when the log reaches zygote's start, and not known otherwise"
+exit "$fail"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

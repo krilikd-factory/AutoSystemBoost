@@ -237,6 +237,7 @@ dsp_voice|advanced|webui_sensitive|shell
 dsp_width|advanced|webui_sensitive|shell
 dsp_clarity|advanced|webui_sensitive|shell
 dsp_rumble|advanced|webui_sensitive|shell
+dsp_ring|advanced|webui_sensitive|shell
 dsp_compressor|advanced|webui_sensitive|shell
 dsp_headroom|advanced|webui_sensitive|shell
 dsp_outputs|advanced|webui_sensitive|shell

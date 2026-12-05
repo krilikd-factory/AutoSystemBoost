@@ -20,6 +20,7 @@
 // one on slider changes) drop all effects, so the daemon re-attaches instead of dying.
 
 #include <unistd.h>
+#include <sys/stat.h>
 #include <sys/system_properties.h>
 
 #include <csignal>
@@ -28,11 +29,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <vector>
 
 #include <binder/IPCThreadState.h>
 #include <binder/IServiceManager.h>
 #include <binder/ProcessState.h>
 #include <media/AudioEffect.h>
+#include <media/AudioSystem.h>
 #include <system/audio_effects/effect_loudnessenhancer.h>
 #include <utils/Log.h>
 #include <utils/RefBase.h>
@@ -153,6 +156,126 @@ static void asb_tunables_sig(char *out, size_t n) {
     snprintf(out, n, "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s", a, b, c, d, e, f, g, h, w, j, r);
 }
 
+// Ringtone instance (V66 test36, persist.asb.dsp.ring_gain_mb: 0, 300 or 600).
+//
+// The instance above goes where Android puts global effects: the output that plays music
+// (deep buffer, offload, Bluetooth). Ringtones, notifications and system sounds play on the
+// primary output, which that instance never sits on, so a second instance is created on the
+// primary output by its I/O handle and gets its own gain. It hears everything that plays
+// there - ringtone, notifications, system sounds - not the ringtone alone; telling the ringtone
+// apart would mean watching the ringer, which this daemon does not do.
+//
+// Two placements are refused on purpose:
+//  - music plays on the primary output at creation time: the music instance already sits there,
+//    a second one would add the ring gain to the music (state=music_on_primary, retried on the
+//    next wake-up or after five minutes);
+//  - no primary output in the policy's list (state=no_primary).
+// The audio policy moves every global effect of the old music output when music moves
+// (moveEffects), which can carry this instance along with it; asb_dsp_follow.sh sees that in the
+// AudioFlinger dump (two ASB effects on one thread, or none on the primary one) and restarts
+// this daemon, bounded like any other follow restart.
+//
+// The state goes to /dev/.asb/dsp_ring for asbdiag, the action screen and the follow look:
+//   state=<off|on|music_on_primary|no_primary|create_failed> io=<handle> gain_mb=<n>
+static sp<android::AudioEffect> g_ring;
+static int g_ring_pushed = -1;
+static char g_ring_sig[224] = "";
+static time_t g_ring_retry = 0;
+static char g_ring_state[96] = "";
+
+static void ring_publish(const char* state, int io, int gain_mb) {
+    char line[96];
+    snprintf(line, sizeof(line), "state=%s io=%d gain_mb=%d\n", state, io, gain_mb);
+    if (strcmp(line, g_ring_state) == 0) return;
+    snprintf(g_ring_state, sizeof(g_ring_state), "%s", line);
+    mkdir("/dev/.asb", 0755);
+    FILE* f = fopen("/dev/.asb/dsp_ring.tmp", "w");
+    if (f == nullptr) return;
+    fputs(line, f);
+    fclose(f);
+    rename("/dev/.asb/dsp_ring.tmp", "/dev/.asb/dsp_ring");
+    logline("ringtone: %s io=%d gain_mb=%d", state, io, gain_mb);
+}
+
+// The primary output's I/O handle from the policy's list of open outputs: the flag first, the
+// mix port name ("primary output" in every audio_policy_configuration.xml seen) second.
+static audio_io_handle_t primary_output(void) {
+    unsigned int num = 0, gen = 0;
+    if (android::AudioSystem::listAudioPorts(AUDIO_PORT_ROLE_SOURCE, AUDIO_PORT_TYPE_MIX, &num,
+                                              nullptr, &gen) != OK || num == 0)
+        return AUDIO_IO_HANDLE_NONE;
+    std::vector<audio_port_v7> ports(num);
+    if (android::AudioSystem::listAudioPorts(AUDIO_PORT_ROLE_SOURCE, AUDIO_PORT_TYPE_MIX, &num,
+                                              ports.data(), &gen) != OK)
+        return AUDIO_IO_HANDLE_NONE;
+    if (num > ports.size()) num = ports.size();
+    for (unsigned int i = 0; i < num; i++)
+        if (ports[i].active_config.flags.output & AUDIO_OUTPUT_FLAG_PRIMARY)
+            return ports[i].ext.mix.handle;
+    for (unsigned int i = 0; i < num; i++)
+        if (strstr(ports[i].name, "primary") != nullptr) return ports[i].ext.mix.handle;
+    return AUDIO_IO_HANDLE_NONE;
+}
+
+static void ring_release(int io) {
+    if (g_ring != nullptr) g_ring.clear();
+    g_ring_pushed = -1;
+    g_ring_sig[0] = 0;
+    ring_publish("off", io, 0);
+}
+
+// One look per pass of the main loop (no extra timer): keep, create, re-gain or drop the
+// ringtone instance.
+static void ring_tick(const android::content::AttributionSourceState& as, int woke) {
+    char pv[PROP_VALUE_MAX] = {0}, gv[PROP_VALUE_MAX] = {0};
+    __system_property_get("persist.asb.dsp.enable", pv);
+    __system_property_get("persist.asb.dsp.ring_gain_mb", gv);
+    int gain = atoi(gv);
+    if (pv[0] != '1' || gain <= 0) { ring_release(0); return; }
+    if (gain > 600) gain = 600;
+
+    if (g_ring != nullptr && g_ring->initCheck() != OK) {
+        logline("ringtone: effect lost (audioserver restart?) - re-attaching");
+        g_ring.clear(); g_ring_pushed = -1; g_ring_sig[0] = 0;
+    }
+    if (g_ring == nullptr) {
+        time_t now = time(nullptr);
+        if (!woke && now < g_ring_retry) return;
+        g_ring_retry = now + 300;
+        audio_io_handle_t prim = primary_output();
+        if (prim == AUDIO_IO_HANDLE_NONE) { ring_publish("no_primary", 0, gain); return; }
+        effect_descriptor_t d = {};
+        d.type = kAsbTypeUuid;
+        d.uuid = kAsbImplUuid;
+        if (android::AudioSystem::getOutputForEffect(&d) == prim) {
+            ring_publish("music_on_primary", (int)prim, gain);
+            return;
+        }
+        sp<android::AudioEffect> fresh = sp<android::AudioEffect>::make(as);
+        status_t st = fresh->set(&kAsbTypeUuid, &kAsbImplUuid, /*priority=*/0, nullptr, nullptr,
+                                 AUDIO_SESSION_OUTPUT_MIX, prim);
+        status_t ic = (st == OK) ? fresh->initCheck() : st;
+        if (ic != OK || fresh->setEnabled(true) != OK) {
+            logline("ringtone: create failed set=%d initCheck=%d", (int)st, (int)ic);
+            ring_publish("create_failed", (int)prim, gain);
+            return;
+        }
+        g_ring = fresh;
+        g_ring_retry = 0;
+        ring_publish("on", (int)prim, gain);
+    }
+    char sig[224];
+    asb_tunables_sig(sig, sizeof(sig));
+    if (woke || gain != g_ring_pushed || strcmp(sig, g_ring_sig) != 0) {
+        status_t pg = push_gain(g_ring, gain);
+        if (pg == OK) {
+            g_ring_pushed = gain;
+            snprintf(g_ring_sig, sizeof(g_ring_sig), "%s", sig);
+        }
+        logline("ringtone: gain=%d (status %d)", gain, (int)pg);
+    }
+}
+
 int main(int /*argc*/, char** /*argv*/) {
     android::ProcessState::self()->startThreadPool();
     signal(SIGUSR1, on_wake);
@@ -171,6 +294,12 @@ int main(int /*argc*/, char** /*argv*/) {
     char pushed_sig[224] = "";  // tunables last handed over, so any edit triggers a push
 
     for (;;) {
+        // One wake-up flag per pass, read once: the ringtone instance and the music instance
+        // both act on it.
+        int woke = g_wake;
+        g_wake = 0;
+        ring_tick(attributionSource, woke);
+
         // Battery: only hold the effect while the DSP is actually on. An attached effect
         // processes every frame during playback AND can push the stream off the hardware
         // compress-offload path onto software decoding, which costs real power. With the
@@ -205,7 +334,6 @@ int main(int /*argc*/, char** /*argv*/) {
                 logline("released (route not selected)");
                 fx.clear(); attached = 0; pushed_gain = -1; pushed_sig[0] = 0;
             }
-            g_wake = 0;
             sleep(60);
             continue;
         }
@@ -275,8 +403,7 @@ int main(int /*argc*/, char** /*argv*/) {
         // else - the effect kept running with whatever it had read at creation.
         char _sig[224];
         asb_tunables_sig(_sig, sizeof(_sig));
-        int _forced = g_wake;
-        g_wake = 0;
+        int _forced = woke;
         // Route is part of the signature: a headphone unplug changes nothing in the
         // settings but must still change what the effect does.
         int _allowed = route_allows_dsp();

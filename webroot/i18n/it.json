@@ -979,6 +979,10 @@
         "stock": "Lasciare l'impostazione della ROM; se ASB l'ha cambiata prima, ripristinare il valore precedente."
       },
       "name": "Congela app in cache"
+    },
+    "dsp_ring": {
+      "desc": "Richiede DSP Volume sopra. Rende la suoneria più forte: +3 o +6 dB. Notifiche e suoni di sistema usano la stessa uscita, quindi aumentano anch'essi; musica e chiamate non cambiano. Usa le impostazioni di tono del DSP e le uscite scelte sopra; il limiter evita la distorsione.",
+      "name": "DSP Suoneria e notifiche"
     }
   },
   "cfg_after_reboot": "si applica dopo il riavvio",
