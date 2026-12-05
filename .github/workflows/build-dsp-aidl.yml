@@ -93,6 +93,11 @@ jobs:
       # green run of this workflow was a dispatch with android16-release, so automatic runs
       # use exactly that branch too.
       ASB_AOSP_TAG: ${{ github.event.inputs.aosp_tag || 'android16-release' }}
+      # Passed through env, not interpolated into the build step: a run: block containing
+      # an expression is evaluated as one, and GitHub refuses a workflow whose expression
+      # exceeds 21000 characters - the build script is close to that by itself (the
+      # 2026-12-05 push of de459d76 was rejected without starting a job).
+      ASB_PRE_PRUNE: ${{ github.event.inputs.pre_prune }}
 
     steps:
       - name: Runner check (cores / RAM / label)
@@ -601,7 +606,7 @@ jobs:
           # is something to switch on deliberately if a build genuinely needs it. Removing
           # code is not a safe default when the thing being removed is someone else's build
           # graph.
-          if [ "${{ github.event.inputs.pre_prune }}" != "true" ]; then
+          if [ "$ASB_PRE_PRUNE" != "true" ]; then
             echo "pre-prune: disabled - the curated neutralize_bp_for list above is the"
             echo "            mechanism that built the shipped library; this blanket sweep"
             echo "            is a last resort, not a default"
