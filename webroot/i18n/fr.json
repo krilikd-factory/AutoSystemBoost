@@ -5465,5 +5465,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "Gio",
   "lr_unit_mib": "Mio",
-  "lr_nd_playback": "lecture du son"
+  "lr_nd_playback": "lecture du son",
+  "lr_win_title": "Chaque rythme de ce rapport appartient à l’une de ces fenêtres :",
+  "lr_win_h": "Fenêtre",
+  "lr_win_time": "Durée",
+  "lr_win_drop": "Baisse",
+  "lr_win_rate": "Rythme",
+  "lr_win_awake": "Éveillé",
+  "lr_win_all": "Tout l’enregistrement (hors charge)",
+  "lr_win_on": "Écran allumé",
+  "lr_win_off": "Écran éteint, en tout",
+  "lr_win_sleep": "dont : phase de sommeil",
+  "lr_win_night": "dont : plus longue période calme",
+  "lr_win_idle": "dont : repos sans musique",
+  "lr_win_worst": "dont : pire période de repos",
+  "lr_sec_watch": "🛡 Contrôle de cohérence (pour le développeur)",
+  "lr_watch_note": "Le rapport a enfreint ses propres règles de cohérence ci-dessous. Les valeurs sont affichées telles que mesurées ; les noms des règles sont pour le développeur et sont enregistrés avec les données brutes."
 }

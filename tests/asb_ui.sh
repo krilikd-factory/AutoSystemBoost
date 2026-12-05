@@ -6716,7 +6716,7 @@ EOF
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -9068,7 +9068,7 @@ EOF
   sed -n '/^const DEVICE_SECTION_GUIDES = {/,/^};/p' "$H"
   sed -n '/^const DEVICE_KERNEL_FEATURE_ORDER = \[/,/^\];/p' "$H"
   for fn in parseDeviceInfo deviceVal deviceFallbackLabel deviceLabel deviceHero deviceIsLimitedValue deviceValueClass deviceNum deviceKv deviceFreqKhz deviceFreqHz deviceSizeKb deviceDuration deviceCpuCount deviceCpuList deviceYesNo deviceFill deviceBatteryMa deviceBatteryMah deviceBatteryWear deviceBatteryWearMirrored deviceRootManagerDisplay deviceDisplayValue deviceInfoEvidence deviceSnapshotCard deviceInfoSnapshot deviceInfoNav deviceInfoOverview deviceInfoInsights devicePressureScale deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink deviceZygiskEditor deviceInfoRender asbPageJumpIsDock asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -9949,7 +9949,7 @@ let _zygiskAutoBusy = '', _zygiskModeBusy = false;
 EOF
   sed -n '/^const ZYGISK_MODES = \[/,/^\];/p' "$H"
   for fn in deviceVal zygiskModeOf zygiskButtonIcon zygiskModeCard zygiskEvidenceCard zygiskRawDigest shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const _zyFoldOpen = new Set();/p;/^const ZY_NOTE_CLAMP = /p' "$H"
@@ -19997,6 +19997,140 @@ for fn, cid in (('cfgRenderCallsHint', 'callsHintCard'), ('cfgRenderGnssXtraCard
     assert "bfxEl('div', 'cfg-row bfx-card " in b, fn + ' lost the card class this test is about'
 HID
 echo "PASS webui hidden attribute: [hidden] hides whatever class sets display; the five Infirmary cards that wait for their status stay out of sight until it offers them"
+)
+
+t_webui_log_report_real_digests() (
+# Runtime (report plan, stage 1): three real eternal-log digests from the field (anonymized:
+# no recording ID, neutral placeholders for apps no test needs) go through the REAL parser,
+# painter and Save path off-device. The saved text must equal the reference file beside each
+# digest (M24), the contradiction watchdog must find nothing in them and must catch a broken
+# digest (I3), and every locale must render without leftover placeholders or lines over 100
+# characters, Arabic included (M25). The 04.12 night also carries the stage-0 acceptance:
+# all ten tiles in the file, one screen-off rate, YouTube's music not blamed for the idle.
+# After an intended change of the report, refresh the reference files and review the diff:
+#   ASB_REPORT_GOLDEN=update bash tests/asb_ui.sh webui_log_report_real_digests
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"; FX="$ROOT/tests/fixtures/logkit"
+fail() { echo "FAIL webui log report real digests: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui log report real digests: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/r.js" <<'JS'
+const fs = require('fs'), vm = require('vm');
+const [,, H, I18ND, FX, MODE] = process.argv;
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+/* Every top-level function and constant of the main script, loaded as the WebView would. */
+const html = fs.readFileSync(H, 'utf8');
+const blocks = html.split(/<script>\n/).slice(1).map(b => b.split(/\n<\/script>/)[0]);
+const body = blocks.sort((a, b) => b.length - a.length)[0].split('\n');
+const ctx = { console, TextEncoder, Buffer, Math, JSON, Promise, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame: () => 0,
+  localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'en' }, getComputedStyle: () => ({}), performance: { now: () => 0 },
+  btoa: s => Buffer.from(s, 'binary').toString('base64') };
+ctx.Date = class extends Date { constructor(...a) { if (a.length) super(...a); else super(2026, 11, 5, 12, 0, 0); } static now() { return new Date().getTime(); } };
+ctx.window = ctx; ctx.globalThis = ctx;
+function domEl(tag) {
+  const e = { tag: tag, tagName: String(tag).toUpperCase(), children: [], _text: '', className: '', attrs: {}, style: {}, dataset: {}, hidden: false, disabled: false,
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join('') : this._text; },
+    set textContent(v) { this._text = String(v); this.children = []; },
+    get innerHTML() { return this._text; }, set innerHTML(v) { this._text = ''; this.children = []; },
+    setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }, removeAttribute(k) { delete this.attrs[k]; },
+    appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); this.children.push(c); c.parentNode = this; return c; },
+    append() { for (const c of arguments) this.appendChild(typeof c === 'string' ? ctx.document.createTextNode(c) : c); },
+    insertBefore(c, ref) { if (c.parentNode) c.parentNode.removeChild(c); const i = this.children.indexOf(ref); if (i < 0) this.children.push(c); else this.children.splice(i, 0, c); c.parentNode = this; return c; },
+    removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; return c; },
+    remove() { if (this.parentNode) this.parentNode.removeChild(this); },
+    addEventListener() {}, removeEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; },
+    get firstChild() { return this.children[0] || null; }, get childNodes() { return this.children; },
+    getBoundingClientRect() { return { top: 0, left: 0, width: 0, height: 0 }; }, scrollIntoView() {}, focus() {}, closest() { return null; }, contains() { return false; } };
+  e.classList = { add(c) { if (!this.contains(c)) e.className = (e.className + ' ' + c).trim(); }, remove(c) { e.className = String(e.className).split(/\s+/).filter(x => x && x !== c).join(' '); },
+    contains(c) { return String(e.className).split(/\s+/).indexOf(c) >= 0; }, toggle(c, on) { if (on === undefined) on = !this.contains(c); if (on) this.add(c); else this.remove(c); return on; } };
+  return e;
+}
+const ids = {}; ['reportBody', 'reportStatus', 'rpSave', 'reportPage'].forEach(i => { ids[i] = domEl('div'); ids[i].id = i; });
+const find = (e, id) => { if (e.id === id) return e; for (const c of e.children) { const h = find(c, id); if (h) return h; } return null; };
+ctx.document = { createElement: domEl, createElementNS: (n, t) => domEl(t), createTextNode: t => { const n = domEl('#text'); n._text = String(t); return n; },
+  getElementById: id => ids[id] || find(ids.reportBody, id), querySelector: () => null, querySelectorAll: () => [], body: domEl('body'), documentElement: domEl('html'), addEventListener() {}, hidden: false };
+vm.createContext(ctx);
+for (let i = 0; i < body.length; i++) {
+  const l = body[i], m = /^(async )?function ([A-Za-z0-9_$]+)\(/.exec(l) || /^(const|let|var) ([A-Za-z0-9_$]+)\s*=/.exec(l);
+  if (!m) continue;
+  let j = i;
+  const fn = /^(async )?function/.test(l), open = /[\[{(]\s*$/.test(l);
+  if (fn || open) while (j < body.length && !/^[}\])]/.test(body[j])) j++;
+  else if (!/;\s*$/.test(l)) continue;
+  try { vm.runInContext(body.slice(i, j + 1).join('\n').replace(/^(const|let) /, 'var '), ctx); } catch (e) {}
+  i = j;
+}
+const I18N = {}; fs.readdirSync(I18ND).filter(f => f.endsWith('.json')).forEach(f => { I18N[f.slice(0, -5)] = JSON.parse(fs.readFileSync(I18ND + '/' + f, 'utf8')); });
+ctx._I18N = I18N;
+vm.runInContext(`I18N = _I18N; var MD = '/md'; var _saved = '';
+async function run(cmd) { const a = / append '[a-z]+' '\\d{8}_\\d{6}' '([^']*)'/.exec(cmd); if (a) _saved += a[1];
+  const f = /finish '([a-z]+)' '(\\d{8}_\\d{6})'/.exec(cmd); return { errno: 0, stderr: '', stdout: f ? 'status=saved\\npath=/sdcard/ASB/logs/asb_' + f[1] + '_' + f[2] + '.txt\\n' : '' }; }
+function toast() {} function uiSound() {} function techIcon() { return ''; } function asbPageJumpIndicator() {}
+function T(k, d) { const L = I18N[ASB_LANG]; if (L && L[k] != null) return L[k]; if (I18N.en && I18N.en[k] != null) return I18N.en[k]; return d !== undefined ? d : k; }`, ctx);
+async function render(lang, raw) {
+  ctx._lang = lang; ctx._raw = raw;
+  vm.runInContext('ASB_LANG = _lang; _saved = ""; window._asbLogReportRaw = _raw; _d = parseLogReport(_raw); logReportRender(_d);', ctx);
+  await vm.runInContext("asbSavePage('report')", ctx);
+  return { saved: Buffer.from(ctx._saved, 'base64').toString('utf8'), d: ctx._d };
+}
+const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save_raw || I18N.en.page_save_raw) + ' =='));
+(async function () {
+  const names = fs.readdirSync(FX).filter(f => /^report_.*\.digest$/.test(f)).sort();
+  chk(names.length === 3, 'three real digests: ' + names.join(','));
+  for (const n of names) {
+    const raw = fs.readFileSync(FX + '/' + n, 'utf8'), ref = FX + '/' + n.replace(/\.digest$/, '.ru.txt');
+    const r = await render('ru', raw);
+    chk(r.d.ok && r.saved.length > 5000, n + ' renders and saves');
+    chk(!r.d._watch.length, n + ': the watchdog found ' + JSON.stringify(r.d._watch));
+    chk(/\nrwatch\tschema=1\trules=5\tviolations=0\n/.test(r.saved), n + ': the watchdog line is appended to the raw data');
+    if (MODE === 'update') fs.writeFileSync(ref, r.saved);
+    else if (!fs.existsSync(ref)) chk(false, 'no reference file for ' + n);
+    else {
+      const want = fs.readFileSync(ref, 'utf8').split('\n'), got = r.saved.split('\n');
+      const at = want.findIndex((l, i) => l !== got[i]);
+      chk(at < 0 && want.length === got.length, n + ': the saved report differs from ' + ref.replace(/.*\//, '') + ' at line ' + (at + 1) +
+        '\n  want: ' + want[at] + '\n  got:  ' + got[at] + '\n  (an intended change: ASB_REPORT_GOLDEN=update, then review the diff)');
+    }
+    for (const lang of Object.keys(I18N)) {
+      const x = lang === 'ru' ? r : await render(lang, raw), page = pagePart(x.saved, lang);
+      chk(page.length > 3000, n + ' ' + lang + ': page part saved');
+      const left = /\{[a-z_]+\}|undefined|NaN/.exec(page);
+      chk(!left, n + ' ' + lang + ': leftover in the saved page: ' + (left && page.substr(Math.max(0, left.index - 60), 120)));
+      const wide = page.split('\n').filter(l => Array.from(l).length > 100);
+      chk(!wide.length, n + ' ' + lang + ': a page line over 100 characters: ' + wide[0]);
+    }
+  }
+  /* Stage 0 acceptance on the 04.12 night. */
+  const night = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8')), np = pagePart(night.saved, 'ru'), R = I18N.ru;
+  ['lr_kpi_drain', 'lr_kpi_on', 'lr_kpi_off', 'lr_kpi_night', 'lr_kpi_jank', 'lr_kpi_heat', 'lr_kpi_evo', 'lr_kpi_data', 'lr_kpi_asb', 'lr_kpi_wake'].forEach(k =>
+    chk(np.split('\n').some(l => l.indexOf('  ' + R[k] + ' ') === 0), 'the tile ' + k + ' is in the saved file'));
+  chk(np.indexOf(R.lr_hdr_rec) > 0 && np.indexOf('04.12 23:05 → 05.12 11:01') > 0, 'the passport names start and end');
+  const offRates = (np.match(/Экран выключен[^\n]*?(\d+(?:\.\d)?)%\/⁠?ч/g) || []).map(l => /(\d+(?:\.\d)?)%\/⁠?ч/.exec(l)[1]);
+  chk(offRates.length >= 2 && offRates.every(v => v === '1.4'), 'one screen-off rate: ' + offRates.join(','));
+  const todo = np.slice(np.indexOf(R.lr_dash_todo), np.indexOf('== ', np.indexOf(R.lr_dash_todo)));
+  chk(todo.indexOf('youtube') < 0 && todo.indexOf('YouTube') < 0, 'YouTube is not named in what to change: ' + todo);
+  chk(!/youtube[^\n]*\(!\)/.test(np.split('\n').filter(l => l.indexOf(R.lr_nd_holder) >= 0).join('\n')), 'the night holder that played music carries no warning');
+  /* The watchdog catches a broken digest and a contradiction. */
+  const broken = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8').replace('phase\tname=sleep\tmin=422\tdrop=8', 'phase\tname=sleep\tmin=422\tdrop=18'));
+  chk(broken.d._watch.some(w => w.rule === 'phase_sum'), 'a phase table that does not add up is caught: ' + JSON.stringify(broken.d._watch));
+  chk(/\nrwatchv\trule=phase_sum\t/.test(broken.saved) && broken.saved.indexOf(R.lr_sec_watch) > 0, 'the violation is listed for the developer and saved with the raw data');
+  const contra = vm.runInContext("logReportWatch(parseLogReport('meta\\telapsed_min=60\\n'), { verdicts: [{ domain: 'deep_sleep', state: 'good' }], actions: [{ key: 'lr_tip_awake_who' }] })", ctx);
+  chk(contra.some(w => w.rule === 'good_vs_action'), 'a good verdict beside an action in the same area is caught');
+  /* M25: the same placeholders in every locale, tile labels short enough for a tile. */
+  for (const lang of Object.keys(I18N)) for (const k of Object.keys(I18N.en)) {
+    if (!/^lr_/.test(k) || typeof I18N.en[k] !== 'string') continue;
+    const ph = s => (String(s).match(/\{[a-z_]+\}/g) || []).sort().filter((x, i, a) => a.indexOf(x) === i).join();
+    chk(typeof I18N[lang][k] === 'string' && ph(I18N[lang][k]) === ph(I18N.en[k]), lang + ': ' + k + ' placeholders differ from English');
+  }
+  for (const lang of Object.keys(I18N)) ['lr_kpi_drain', 'lr_kpi_on', 'lr_kpi_off', 'lr_kpi_night', 'lr_kpi_jank', 'lr_kpi_heat', 'lr_kpi_evo', 'lr_kpi_data', 'lr_kpi_asb', 'lr_kpi_wake']
+    .forEach(k => chk(Array.from(I18N[lang][k] || '').length <= 22, lang + ': tile label ' + k + ' is too long for a tile: ' + I18N[lang][k]));
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e.stack); process.exit(1); });
+JS
+node "$T/r.js" "$H" "$ROOT/webroot/i18n" "$FX" "${ASB_REPORT_GOLDEN:-}" || fail 'see above'
+[ "${ASB_REPORT_GOLDEN:-}" = update ] && echo "reference files written: $FX/report_*.ru.txt"
+echo 'PASS webui log report real digests: three anonymized field digests saved as their reference text, no watchdog finding (a broken one is caught), 13 locales without placeholders or lines over 100, stage-0 acceptance on the 04.12 night'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

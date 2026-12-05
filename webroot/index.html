@@ -23650,6 +23650,103 @@ function logReportAnalyze(d) {
       native_cpu_ms_per_wakeup: msPerWake } };
 }
 
+/* Report plan I1/I2 (stage 1): the fact registry. Every rate and awake share the page quotes
+ * is put here once, with the window it belongs to; the windows table, the brief and the
+ * watchdog read it instead of recomputing. Drops of the screen-on / screen-off windows are the
+ * phase ledger's own rows (the digest's classification), so the windows add up. */
+function logReportPhaseIsOn(name) { return /_scr$/.test(name) || name === 'active' || name === 'gaming' || name === 'post_wake'; }
+function logReportFacts(d) {
+  const S = (d && d.sections) || {}, f = [];
+  const num = function (x) { return x === undefined || x === null || x === '' || isNaN(+x) ? null : +x; };
+  const add = function (id, min, drop, rate, extra) {
+    if ((+min || 0) > 0) f.push(Object.assign({ id: id, min: +min || 0, drop: num(drop), rate: num(rate) }, extra || {}));
+  };
+  const dr = S.drain, scr = S.scr, night = S.night, idle = S.idlemax;
+  let onDrop = 0, offDrop = 0, seen = false;
+  (d.phases || []).forEach(function (p) {
+    const n = String(p.name || ''), dp = +p.drop || 0;
+    if (/^charging/.test(n) || n === 'gap' || dp <= 0) return;
+    if (logReportPhaseIsOn(n)) onDrop += dp; else offDrop += dp;
+    seen = true;
+  });
+  if (dr) add('all', Math.round((+dr.hours || 0) * 60), dr.total_drop, dr.pctph, { src: 'drain' });
+  if (scr) {
+    add('on', scr.on_min, seen ? onDrop : null, scr.on_pctph, { src: 'scr' });
+    add('off', scr.off_min, seen ? offDrop : null, scr.off_pctph, { src: 'scr' });
+  }
+  const sl = (d.phases || []).filter(function (p) { return p.name === 'sleep'; })[0];
+  if (sl) add('sleep', sl.min, sl.drop, sl.pctph, { src: 'phase', parent: 'off' });
+  if (scr && (+scr.idle_min || 0) > 0 && scr.idle_pctph !== undefined) add('idle', scr.idle_min, null, scr.idle_pctph, { src: 'scr', parent: 'off' });
+  if (night) add('night', night.dur_min, night.drop, night.pctph, { src: 'night', parent: 'off', awake: +night.awake || 0 });
+  if (idle) add('worst', idle.dur_min, null, null, { src: 'idlemax', parent: 'off', awake: +idle.awake || 0 });
+  return f;
+}
+function logReportFact(d, id) {
+  if (!d) return null;
+  if (!d.facts) d.facts = logReportFacts(d);
+  return d.facts.filter(function (x) { return x.id === id; })[0] || null;
+}
+/* I1: one table explains every rate on the page - which window each belongs to. */
+function logReportWindowsTable(d) {
+  const ids = ['all', 'on', 'off', 'sleep', 'night', 'idle', 'worst'], rows = [];
+  ids.forEach(function (id) {
+    const x = logReportFact(d, id);
+    if (!x) return;
+    rows.push([T('lr_win_' + id, id), logReportDur(x.min), x.drop === null ? '—' : (x.drop > 0 ? '−' : '') + String(x.drop) + '%',
+      x.rate === null ? '—' : x.rate.toFixed(1) + T('lr_per_hour', '%/h'), x.awake === undefined ? '—' : String(x.awake) + '%']);
+  });
+  if (rows.length < 3) return null;
+  return logReportTable([T('lr_win_h', 'Window'), T('lr_win_time', 'Time'), T('lr_win_drop', 'Drop'), T('lr_win_rate', 'Rate'), T('lr_win_awake', 'Awake')], rows, [1, 2, 3, 4]);
+}
+/* I3: the contradiction watchdog. It never hides the report: a broken rule is listed for the
+ * developer and appended to the raw data, so ASB-logs can count it. It states no cause. */
+function logReportTipDomain(k) {
+  k = String(k || '');
+  if (/^lr_tip_(awake|night|sync_loop|worker|doze|aod)/.test(k)) return 'deep_sleep';
+  if (/^lr_tip_heat/.test(k)) return 'thermal';
+  if (/^lr_tip_(jank|sysui)/.test(k)) return 'smoothness';
+  if (/^lr_tip_cost/.test(k)) return 'asb';
+  return '';
+}
+function logReportAttention(analysis) {
+  const seen = {}; let n = 0;
+  (analysis.verdicts || []).forEach(function (v) { if (v.state === 'problem') { n++; seen[v.domain] = 1; } });
+  (analysis.actions || []).forEach(function (t) {
+    const dm = logReportTipDomain(t.key);
+    if (dm && seen[dm]) return;
+    n++; if (dm) seen[dm] = 1;
+  });
+  return n;
+}
+function logReportWatch(d, analysis) {
+  const out = [], S = (d && d.sections) || {};
+  const a = analysis || d.analysis || { verdicts: [], actions: [] };
+  (a.actions || []).forEach(function (t) {
+    const dm = logReportTipDomain(t.key);
+    const v = dm ? a.verdicts.filter(function (x) { return x.domain === dm; })[0] : null;
+    if (v && v.state === 'good') out.push({ rule: 'good_vs_action', detail: dm + ':' + t.key });
+  });
+  if ((a.actions || []).length && !logReportAttention(a)) out.push({ rule: 'attention_count', detail: String(a.actions.length) });
+  (d._trend || []).forEach(function (r) {
+    if (r.warn && !(r.now - r.was > Math.max(r.tol, 60 / Math.max(1, r.min || 60)) - 1e-9)) out.push({ rule: 'trend_margin', detail: r.key + ':' + r.was + '>' + r.now });
+  });
+  const dr = S.drain;
+  if (dr && (d.phases || []).length && Math.max(1, +dr.segments || 1) === 1) {
+    let sum = 0;
+    d.phases.forEach(function (p) { if (!/^charging/.test(p.name) && (+p.drop || 0) > 0) sum += +p.drop; });
+    const tot = +dr.total_drop || 0;
+    if (Math.abs(sum - tot) > 1) out.push({ rule: 'phase_sum', detail: String(sum) + '/' + String(tot) });
+  }
+  const off = logReportFact(d, 'off');
+  if (off && S.scr && off.rate !== +S.scr.off_pctph) out.push({ rule: 'screen_off_rate', detail: String(off.rate) + '/' + String(S.scr.off_pctph) });
+  return out;
+}
+function logReportRawPlus(raw, d) {
+  if (!raw) return raw;
+  const w = d && d._watch ? d._watch : [];
+  return String(raw).replace(/\s+$/, '') + '\n' + 'rwatch\tschema=1\trules=5\tviolations=' + w.length +
+    w.map(function (x) { return '\nrwatchv\trule=' + x.rule + '\tdetail=' + String(x.detail).replace(/[\t\n=]/g, ' '); }).join('') + '\n';
+}
 /* Share of the screen time above 120 Hz and the rate that carried most of it. A 165 Hz panel
  * gives a frame 6.1 ms, so its late-frame percentage is not comparable with a 120 Hz day. */
 function logReportHighRefresh(d) {
@@ -23972,7 +24069,7 @@ const ASB_SAVE_PAGES = {
   device: { body: 'deviceBody', status: 'deviceStatus', btn: 'devSave', prefix: 'asb_device_', title: ['dev_title', 'Device diagnostics'],
     data: function () { return window._asbDeviceInfoData; }, raw: function () { return window._asbDeviceInfoRaw; } },
   report: { body: 'reportBody', status: 'reportStatus', btn: 'rpSave', prefix: 'asb_report_', title: ['lr_menu', 'Infinite log report'],
-    data: function () { return window._asbLogReportData; }, raw: function () { return window._asbLogReportRaw; }, always: true },
+    data: function () { return window._asbLogReportData; }, raw: function () { return logReportRawPlus(window._asbLogReportRaw, window._asbLogReportData); }, always: true },
   zygisk: { body: 'zygiskBody', status: 'zygiskStatus', btn: 'zySave', prefix: 'asb_zygisk_', title: ['zy_title', 'Zygisk'],
     data: function () { return window._asbZygiskLinkData; }, raw: function () { return window._asbZygiskRaw; } }
 };
@@ -28507,7 +28604,8 @@ function logReportQualityPanel(analysis) {
   count.textContent = logReportT('lr_quality_coverage', '{known} of {total} areas have enough data', { known: known, total: analysis.verdicts.length });
   panel.appendChild(count);
   const split = document.createElement('div'); split.className = 'lgr-quality-split';
-  split.textContent = logReportT('lr_quality_attention', 'Areas needing attention: {n}', { n: problems }) + ' · ' +
+  /* Report plan O10: the count includes the priority actions, not only the five areas. */
+  split.textContent = logReportT('lr_quality_attention', 'Areas needing attention: {n}', { n: logReportAttention(analysis) }) + ' · ' +
     logReportT('lr_quality_unknown', 'Areas without a verdict: {n}', { n: unknown });
   panel.appendChild(split);
   return panel;
@@ -29419,6 +29517,8 @@ function logReportRender(d) {
       s.appendChild(logReportNote(logReportT('lr_gauge_note',
         'The current sensor on this phone reads about {x}× low ({w} checks) - mA figures are a lower bound. Battery-counter %/h figures use whole-percent steps and eligible windows, so treat them as estimates rather than exact rates.',
         { x: String(gauge.mult || ''), w: String(gauge.windows || '') })));
+    const winT = logReportWindowsTable(d);
+    if (winT) { s.appendChild(logReportNote(T('lr_win_title', 'Each rate on this page belongs to one of these windows:'))); s.appendChild(winT); }
     /* fix242: a five-minute pause fully awake says nothing - the row needs the same twenty
        minutes as the advice before it is shown at all. */
     if (idle && (+idle.dur_min || 0) >= 20)
@@ -30052,10 +30152,12 @@ function logReportRender(d) {
         const w = +was, n = +now;
         if (isNaN(w) || isNaN(n)) return;
         trows++;
+        (d._trend = d._trend || []).push({ key: key, was: w, now: n, tol: tol || 0, min: tol > 0 ? 60 / tol : 60, warn: n - w > (tol || 0) });
         s.appendChild(logReportRow(logReportT(key, fb, { was: w.toFixed(1), now: n.toFixed(1) }),
           logReportT('lr_trend_vs', 'vs {when}', { when: String(h0.started) }), n - w > (tol || 0)));
       };
       const stepTol = function (min) { return (+min || 0) > 0 ? 60 / (+min) : 1; };
+      d._trend = [];
       if (night) trow('lr_trend_night', 'Night: {was} %/h \u2192 {now} %/h', h0.night, +night.pctph, stepTol(night.dur_min));
       /* fix242: the day-drain figure changed its method (zero-step phases now count); an
          older history line used the inflated one and would fake an improvement. */
@@ -30087,13 +30189,20 @@ function logReportRender(d) {
     });
     body.appendChild(s);
   }
+  d._watch = logReportWatch(d, analysis);
+  if (d._watch.length) {
+    const s = logReportSec(T('lr_sec_watch', '🛡 Consistency check (for the developer)')); s.id = 'lgr-watch';
+    s.appendChild(logReportNote(T('lr_watch_note', 'The report broke its own consistency rules below. The figures are shown as measured; the rule names are for the developer and are saved with the raw data.'), true));
+    d._watch.forEach(function (x) { s.appendChild(logReportRow(x.rule, x.detail, true)); });
+    body.appendChild(s);
+  }
   logReportFinalizeLayout(body);
 }
 
 function logReportFinalizeLayout(body) {
   const order = ['lgr-drain', 'lgr-night', 'lgr-wake', 'lgr-profiles', 'lgr-phases',
     'lgr-thermal', 'lgr-smooth', 'lgr-display', 'lgr-bt', 'lgr-impact', 'lgr-smart',
-    'lgr-zygisk', 'lgr-asb', 'lgr-crash', 'lgr-trend', 'lgr-observations'];
+    'lgr-zygisk', 'lgr-asb', 'lgr-crash', 'lgr-trend', 'lgr-observations', 'lgr-watch'];
   const rank = {}; order.forEach(function (id, i) { rank[id] = i; });
   const sections = Array.prototype.slice.call(body.children).filter(function (el) {
     return el.classList && el.classList.contains('lgr-sec') && Object.prototype.hasOwnProperty.call(rank, el.id);

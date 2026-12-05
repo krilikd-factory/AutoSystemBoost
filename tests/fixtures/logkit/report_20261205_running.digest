@@ -1,0 +1,104 @@
+meta	elapsed_min=509	target_h=0	running=1	started=2026-12-04 23:05	profile=smart
+recorder	state=running	process_alive=1	heartbeat_age_s=22	stage=sleep	tick=217	collector_timeouts=0	last_collector=-
+capture	dir=/sdcard/ASB/logs/asb_log_full_day_1
+zygisk	state=connected	start_state=connected	coverage=start_latest	start_epoch=1796421895	latest_epoch=1796435908	enabled=1	safe_mode=off	freshness=current	loaded=8	age_ms=984441	policy_generation=811376	policy_seen_generation=811376	packages=64	abis=arm64-v8a	lifecycle_hints=1	launch_hints=1	spawn_ledger=1	memory_kb=1816404	ledger_top_screen_off=com.example.app2 6/19, com.example.app13 4/9, com.example.app1 4/14, com.example.app14 3/34, com.example.app15 3/12	ledger_restart_loops=none	invalid_reasons=none	invalid_reasons_consistent=yes	auth_by_credentials=645	auth_by_peercred=0	events_total_start=29	events_total_latest=130	events_total_delta=101	spawn_events_start=222	spawn_events_latest=644	spawn_events_delta=422	launch_events_start=2	launch_events_latest=21	launch_events_delta=19	launch_accepted_start=1	launch_accepted_latest=19	launch_accepted_delta=18	launch_vetoed_start=0	launch_vetoed_latest=0	launch_vetoed_delta=0	launch_unavailable_start=1	launch_unavailable_latest=1	launch_unavailable_delta=0	launch_throttled_start=0	launch_throttled_latest=1	launch_throttled_delta=1	launch_screen_off_start=0	launch_screen_off_latest=0	launch_screen_off_delta=0	launch_long_start=1	launch_long_latest=1	launch_long_delta=0	launch_short_start=0	launch_short_latest=4	launch_short_delta=4	launch_class_fallback_start=1	launch_class_fallback_latest=1	launch_class_fallback_delta=0	denylist_spawns_start=210	denylist_spawns_latest=606	denylist_spawns_delta=396	policy_hints_start=8	policy_hints_latest=50	policy_hints_delta=42	hints_accepted_start=8	hints_accepted_latest=50	hints_accepted_delta=42	hints_vetoed_start=0	hints_vetoed_latest=0	hints_vetoed_delta=0	hints_screen_off_start=0	hints_screen_off_latest=14	hints_screen_off_delta=14	ledger_events_start=221	ledger_events_latest=639	ledger_events_delta=418	events_dropped_total_start=0	events_dropped_total_latest=0	events_dropped_total_delta=0	events_dropped_invalid_start=0	events_dropped_invalid_latest=0	events_dropped_invalid_delta=0	ipc_cpu_ms_start=24	ipc_cpu_ms_latest=82	ipc_cpu_ms_delta=58	ipc_wakeups_start=447	ipc_wakeups_latest=1347	ipc_wakeups_delta=900	deltas=available
+zygov	coverage=start_latest	zygisk_launch_accepted_start=1	zygisk_launch_accepted_latest=19	zygisk_launch_accepted_delta=18	zygisk_launch_vetoed_start=0	zygisk_launch_vetoed_latest=0	zygisk_launch_vetoed_delta=0	zygisk_refresh_accepted_start=8	zygisk_refresh_accepted_latest=50	zygisk_refresh_accepted_delta=42	zygisk_refresh_vetoed_start=0	zygisk_refresh_vetoed_latest=0	zygisk_refresh_vetoed_delta=0	unlock_cold_lifts_start=0	unlock_cold_lifts_latest=14	unlock_cold_lifts_delta=14	unlock_cold_extends_start=0	unlock_cold_extends_latest=3	unlock_cold_extends_delta=3	unlock_cold_long_start=0	unlock_cold_long_latest=0	unlock_cold_long_delta=0	unlock_cold_trims_start=0	unlock_cold_trims_latest=0	unlock_cold_trims_delta=0	deltas=available
+meta2	model=CPH2745	device=OP611FL1	soc=SM8850	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test34
+capcheck	total=6	ok=6	vendor=0	other=0
+cover	on_min=154	off_min=355	on_pct=30
+drain	pctph=2.7	total_drop=23	hours=8.4	ma=169	segments=1	latest_drop=23	latest_hours=8.4	latest_pctph=2.7
+night	dur_min=324	drop=3	pctph=0.6	awake=7
+nightd	ma=35	radio_mib=73.0	cpu_t=55	skin_t=35	wake_pk=0
+idlemax	awake=14	phase=idle	dur_min=9
+thermal	cpu=78	surf=46
+heat	peak_phase=active	peak_c=45	warm_min=18	skin_min=24	warm_episodes=11	warm_run_min=2
+radio	mib=1889.5	on=1733.7
+sradio	mib=76.8
+rnet	tot=1867.8	since=23:05
+rapp	pkg=com.example.app6	mib=1012.8
+rapp	pkg=com.google.android.youtube	mib=300.7
+rapp	pkg=com.android.vending	mib=225.2
+rapp	pkg=com.instagram.android	mib=201.5
+rat	nsa=1	sa=0	lte=3	of=4
+netma	lo=180	lo_n=77	hi=327	hi_n=60
+bt	media=1	whole=1	streams=45
+btdrop	at=12-05 02:10	who=stack	whole=1	back=0
+btcodec	rows=25	boots=1	bt_s=5166	low_s=0	low_eps=0	nowatch_s=0	mism=0	codec=LHDC/19	rate=48000	caps=192000	rearm_ok=0	rearm_wait=0	rearm_fail=0	low_src=poll
+stackx	snaps=1	boots=1	krilikd=yes	gate=1	mode=exec_gate	kz=-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸 v3.1 code=560	noinj=0	crash=0	safe=0	susp=0
+bhold	kept=0	released=1	testing=2
+tspike	holds=0	last_c=0	peer_hi=0	peer_n=0
+lte	en=1	light=1	applies=7	lte_min=132	watch=3	snaps=4	unsup=0	quiet=0
+wl	pkg=com.instagram.android	sec=1092
+wl	pkg=com.google.android.youtube	sec=528
+wl	pkg=com.android.systemui	sec=107
+wl	pkg=com.example.app7	sec=76
+wl	pkg=com.example.app16	sec=23
+wlive	tag=AudioMix	pct=50	min=9	pkg=com.google.android.youtube	kind=lock
+wlive	tag=AODDisplayUtil	pct=10	min=0	pkg=com.android.systemui	kind=lock
+wlt	tag=*alarm*	n=35
+wlt	tag=*launch*	n=31
+wlt	tag=*vibrator*	n=20
+wlt	tag=Icing	n=12
+wlt	tag=GOOGLE_C2DM	n=10
+wla	tag=com.example.app8/.NotificationsService	n=19
+wla	tag=com.android.systemui.aod.HIDE_TIME	n=19
+scr	on_pctph=6.7	off_pctph=1.2	on_min=143	off_min=362	idle_pctph=0.5	idle_min=336	music_min=25
+phase	name=sleep	min=286	drop=3	pctph=0.6
+phase	name=active	min=71	drop=7	pctph=5.9
+phase	name=audio_bt_scr	min=60	drop=8	pctph=7.9
+phase	name=idle	min=50	drop=0	pctph=0.0
+phase	name=audio_bt	min=25	drop=4	pctph=9.2
+phase	name=post_wake	min=12	drop=1	pctph=5.0
+crash	count=1	asb=0	latest=com.example.app10	ltime=02:06
+sysui	count=0
+throttle	clamps=2	owner=asb	by=asb:2
+jank	pct=1.2	jps=0.50	frames=336435
+jactive	intv=112	frames=330307	pct=0.9	jps=0.56
+japp	pkg=com.instagram.android	frames=130551	pct=0.4
+japp	pkg=com.example.app11	frames=86488	pct=0.8
+japp	pkg=com.example.app12	frames=40070	pct=0.9
+japp	pkg=com.google.android.youtube	frames=11349	pct=7.6
+jwake	wakes=7	pct=5.3	ord=1.2	frames=47208	top=com.android.systemui	top_pct=8.7
+jphase	phase=post_wake	intv=11	frames=26360	pct=0.9	jps=0.46
+jphase	phase=audio_bt_scr	intv=68	frames=214964	pct=0.8	jps=0.53
+jphase	phase=active	intv=76	frames=95111	pct=1.9	jps=0.48
+jstate	state=MODERATE	intv=106	frames=248570	pct=0.9	jps=0.42
+jstate	state=HEAVY	intv=3	frames=12101	pct=0.1	jps=0.07
+jstate	state=LIGHT_IDLE	intv=11	frames=316	pct=25.9	jps=0.15
+jstate	state=mixed	intv=35	frames=75448	pct=2.1	jps=0.88
+jcap_main	yes=0.8	yes_f=162683	yes_jps=0.48	no=1.5	no_f=173752	no_jps=0.51
+jcap_prime	yes=0.6	yes_f=48262	yes_jps=0.42	no=1.2	no_f=288173	no_jps=0.51
+jwhy	pkg=com.instagram.android	state=MODERATE	frames=123648	janky=546	ui=425	draw=74	gn=121528	g8=1068	g16=4	gp90=2	fp90=5	lvl=9	mhz=500	cause=ui
+jwhy	pkg=com.example.app4	state=mixed	frames=1521	janky=444	ui=232	draw=444	gn=0	g8=0	g16=0	gp90=-	fp90=-	lvl=9	mhz=500	cause=ui
+jwhy	pkg=com.google.android.youtube	state=mixed	frames=2177	janky=423	ui=129	draw=294	gn=1525	g8=507	g16=79	gp90=13	fp90=21	lvl=9	mhz=500	cause=draw
+jwhy	pkg=com.google.android.youtube	state=MODERATE	frames=8437	janky=391	ui=141	draw=280	gn=5082	g8=438	g16=71	gp90=7	fp90=13	lvl=9	mhz=500	cause=draw
+jwhy	pkg=com.example.app11	state=MODERATE	frames=24576	janky=327	ui=65	draw=297	gn=18085	g8=8521	g16=274	gp90=11	fp90=19	lvl=9	mhz=500	cause=gpu
+jwhy	pkg=com.android.systemui	state=MODERATE	frames=26179	janky=300	ui=138	draw=174	gn=26179	g8=984	g16=100	gp90=5	fp90=7	lvl=9	mhz=500	cause=ui
+vcap	n=1	main_vendor=0	main_asb=0	prime_vendor=0	prime_asb=1
+hz	mode=90	share=40	ma=321
+hz	mode=60	share=55	ma=210
+hz	mode=120	share=5	ma=281
+bright	avg=11
+asbcost	cpu_msh=3840	writes_h=481	wakes_h=1262	wakes_on=968	wakes_off=293	noalarm=1
+gauge	factor=0.39	windows=161	mult=2.6
+aod	lit=10	of=38
+smart	watching=20	testing=2	helped=0	nothelped=0	ctxlearn=6
+mwake	n=16	nights=6	per_night=0.8	typical_s=131
+smartlive	state=active	profile=smart	smart_mode=1	feedback=disabled	coverage=start_latest	accepted_start=0	accepted_latest=0	accepted_delta=0	rejected_start=0	rejected_latest=0	rejected_delta=0	suppressed_start=0	suppressed_latest=0	suppressed_delta=0	checks_start=2	checks_latest=722	checks_delta=720	reads_start=0	reads_latest=0	reads_delta=0	deltas=available
+evo	n=7	kept=0	short=6	rej=1	reasons=climate:1	last=climate
+cfg	key=wakelock_action	value=1
+cfg	key=ltpo_video	value=1
+cfg	key=night_modem_idle	value=1
+cfg	key=net_screen_off_lte	value=1
+cfg	key=wifi_powersave	value=always
+cfg	key=gms_freeze	value=more
+cfg	key=doze_level	value=aggressive
+cfg	key=doze_trim_whitelist	value=1
+cfg	key=ltpo_force	value=1
+cfg	key=ltpo_idle_speed	value=fast
+cfg	key=sustained_temp_mode	value=smart
+cfg	key=sustained_temp_enter	value=65
+cfg	key=perf_ceiling_pct	value=100
+hist	started=2026-12-04 16:29	night=-	drain=6.6	jank=2.8	cpu=44	clamps=3	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test56	elapsed=188	on_pct=85	off_min=27	dm=3
+hist	started=2026-12-03 23:23	night=0.6	drain=3.4	jank=1.4	cpu=60	clamps=2	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test47	elapsed=559	on_pct=32	off_min=381	dm=3
+hist	started=2026-12-03 14:31	night=-	drain=2.9	jank=1.3	cpu=67	clamps=1	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test40	elapsed=16	on_pct=100	off_min=0	dm=3
