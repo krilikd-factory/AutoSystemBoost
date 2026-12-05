@@ -5465,5 +5465,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "GiB",
   "lr_unit_mib": "MiB",
-  "lr_nd_playback": "播放声音"
+  "lr_nd_playback": "播放声音",
+  "lr_win_title": "报告中的每个速率都属于以下某个时间窗口：",
+  "lr_win_h": "窗口",
+  "lr_win_time": "时长",
+  "lr_win_drop": "掉电",
+  "lr_win_rate": "速率",
+  "lr_win_awake": "唤醒",
+  "lr_win_all": "整个记录（未充电）",
+  "lr_win_on": "亮屏",
+  "lr_win_off": "熄屏，全部",
+  "lr_win_sleep": "其中：睡眠阶段",
+  "lr_win_night": "其中：最长的安静时段",
+  "lr_win_idle": "其中：无音乐待机",
+  "lr_win_worst": "其中：最差的一段待机",
+  "lr_sec_watch": "🛡 一致性检查（供开发者）",
+  "lr_watch_note": "报告违反了下列自身一致性规则。数值按实测显示；规则名称供开发者参考，并随原始数据一起保存。"
 }

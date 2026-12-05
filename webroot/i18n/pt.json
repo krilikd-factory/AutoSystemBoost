@@ -5465,5 +5465,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "GiB",
   "lr_unit_mib": "MiB",
-  "lr_nd_playback": "reprodução de som"
+  "lr_nd_playback": "reprodução de som",
+  "lr_win_title": "Cada ritmo deste relatório pertence a uma destas janelas:",
+  "lr_win_h": "Janela",
+  "lr_win_time": "Tempo",
+  "lr_win_drop": "Queda",
+  "lr_win_rate": "Ritmo",
+  "lr_win_awake": "Acordado",
+  "lr_win_all": "Toda a gravação (sem carregar)",
+  "lr_win_on": "Tela ligada",
+  "lr_win_off": "Tela desligada, tudo",
+  "lr_win_sleep": "dele: fase de sono",
+  "lr_win_night": "dele: trecho tranquilo mais longo",
+  "lr_win_idle": "dele: repouso sem música",
+  "lr_win_worst": "dele: pior período de repouso",
+  "lr_sec_watch": "🛡 Verificação de coerência (para o desenvolvedor)",
+  "lr_watch_note": "O relatório violou as regras de coerência abaixo. Os valores aparecem como medidos; os nomes das regras são para o desenvolvedor e são guardados com os dados brutos."
 }
