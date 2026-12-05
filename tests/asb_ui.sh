@@ -377,11 +377,11 @@ assert 'href="https://example.invalid' not in cap and '🔗 Сборка #1' in 
 cap = post.caption('test', 'V66-test30', 'https://github.com/o/r/actions/runs/77')
 assert '🔗 Сборка #77' in cap and '<blockquote expandable>' in cap, cap
 kb = json.loads(post.buttons('test', 'https://github.com/o/r/actions/runs/77'))['inline_keyboard']
-assert kb[0][0] == {'text': '🔗 Сборка на GitHub', 'url': 'https://github.com/o/r/actions/runs/77', 'style': 'success'}, kb
+assert kb[0][0] == {'text': '🔗 Сборка на GitHub', 'url': 'https://github.com/o/r/actions/runs/77'}, kb
 assert any(b['url'] == post.BUGS_URL for row in kb for b in row), kb
 assert len(json.loads(post.buttons('private', 'https://github.com/o/r/actions/runs/77'))['inline_keyboard']) == 1
 rel = json.loads(post.buttons('release', 'https://github.com/o/AutoSystemBoost/releases/tag/V9'))['inline_keyboard']
-assert rel[0][0]['url'].endswith('/releases/tag/V9') and rel[0][0]['style'] == 'success', rel
+assert rel[0][0]['url'].endswith('/releases/tag/V9') and 'style' not in rel[0][0], rel
 assert all(b['url'] for row in rel for b in row), 'an empty button'
 os.environ['ASB_MANIFEST'] = os.path.join(tmp, 'missing.json')
 assert '🧬' not in post.caption('test', 'V66-test30', ''), 'identity invented without a manifest'
