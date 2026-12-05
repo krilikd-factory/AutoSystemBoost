@@ -2763,6 +2763,62 @@ html[data-asb-theme="light"] #zygiskPage .zy-hero, html[data-asb-theme="light"] 
 #zygiskPage .zy-unified-modes button { flex: 1 1 auto; flex-direction: column; gap: 5px; min-height: 60px; padding: 8px 6px; font-size: 12px; text-align: center;
   overflow-wrap: normal; word-break: normal; hyphens: auto; }
 #zygiskPage .zy-unified-modes .zy-btn-icon .tech-icon { width: 18px; height: 18px; }
+/* test40: the four switches as one grouped list - hairlines instead of four framed cards,
+ * a small icon, the name on one line where it fits, the switch a size smaller. */
+#zygiskPage .zy-controls-panel:not([hidden]) { margin-top: 8px; padding: 2px 12px; border: 1px solid var(--border); border-radius: 16px;
+  background: linear-gradient(160deg, rgba(255,255,255,.035), rgba(255,255,255,.012)); }
+#zygiskPage .zy-controls-panel > .cfg-row { margin: 0; padding: 10px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+#zygiskPage .zy-controls-panel > .cfg-row + .cfg-row { border-top: 1px solid var(--border); }
+#zygiskPage .zy-controls-panel > .cfg-row .cfg-row-top { gap: 10px; align-items: center; }
+#zygiskPage .zy-controls-panel .cfg-icon { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
+#zygiskPage .zy-controls-panel .cfg-icon svg, #zygiskPage .zy-controls-panel .cfg-icon .tech-icon { width: 16px; height: 16px; }
+#zygiskPage .zy-controls-panel .cfg-name { font-size: 13px; font-weight: 650; line-height: 1.3; }
+#zygiskPage .zy-controls-panel .cfg-status { margin-top: 3px; font-size: 10.5px; padding: 2px 7px; }
+#zygiskPage .zy-controls-panel .cfg-status.zy-st-plain { display: none; }
+#zygiskPage .zy-controls-panel .cfg-switch { transform: scale(.88); transform-origin: right center; }
+html[dir="rtl"] #zygiskPage .zy-controls-panel .cfg-switch { transform-origin: left center; }
+html:root #zygiskPage .zy-controls-panel > .cfg-row { background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+#zygiskPage .zy-controls-panel > .dev-evidence { margin: 0; padding: 9px 0 10px; border-top: 1px solid var(--border); font-size: 11.5px; }
+/* test40: the owner's 05.12 screenshot - "Auto" narrow, "Performance" wide, the selected pill
+ * ragged against the edge. Three equal columns, one height, the icon in the accent on the
+ * chosen one; the long Russian name takes its short form (zy_mode_*_short). */
+#zygiskPage .zy-mode-seg.zy-unified-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 16px; }
+/* Each mode has its own colour (test40, owner: "colourful and solid icons"): Auto teal,
+ * Battery green, Speed amber. The icon sits in a tinted tile at full strength on every
+ * button; only the label of an unselected mode is quieter. */
+#zygiskPage .zy-unified-modes button { --zy-mc: var(--accent); min-height: 72px; padding: 8px 4px; gap: 6px; border-radius: 12px;
+  font-size: 12.5px; font-weight: 650; opacity: 1; color: var(--text-secondary); border: 1px solid transparent; overflow: hidden; text-overflow: ellipsis; }
+#zygiskPage .zy-unified-modes button[data-zy-mode="auto"] { --zy-mc: #2fe0c2; }
+#zygiskPage .zy-unified-modes button[data-zy-mode="battery"] { --zy-mc: #63e06f; }
+#zygiskPage .zy-unified-modes button[data-zy-mode="performance"] { --zy-mc: #ffa23d; }
+#zygiskPage .zy-unified-modes .zy-btn-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 11px;
+  color: var(--zy-mc); background: color-mix(in srgb, var(--zy-mc) 15%, transparent); border: 1px solid color-mix(in srgb, var(--zy-mc) 32%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07); }
+#zygiskPage .zy-unified-modes .zy-btn-icon .tech-icon { --tech-icon: var(--zy-mc); width: 20px; height: 20px; color: var(--zy-mc); }
+#zygiskPage .zy-unified-modes .zy-btn-icon .tech-icon * { stroke-width: 2; }
+#zygiskPage .zy-unified-modes button.on { color: var(--text); font-weight: 750;
+  border-color: color-mix(in srgb, var(--zy-mc) 55%, transparent);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--zy-mc) 20%, transparent), color-mix(in srgb, var(--zy-mc) 6%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 14px color-mix(in srgb, var(--zy-mc) 18%, transparent); }
+#zygiskPage .zy-unified-modes button.on .zy-btn-icon { color: #06110e; background: var(--zy-mc); border-color: var(--zy-mc);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--zy-mc) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.35); }
+#zygiskPage .zy-unified-modes button.on .zy-btn-icon .tech-icon { --tech-icon: #06110e; color: #06110e; }
+#zygiskPage .zy-unified-modes button:not(.on):not(:disabled):hover { background: rgba(255,255,255,.035); color: var(--text); }
+html[data-asb-theme="light"] #zygiskPage .zy-unified-modes button[data-zy-mode="auto"] { --zy-mc: #0d9f88; }
+html[data-asb-theme="light"] #zygiskPage .zy-unified-modes button[data-zy-mode="battery"] { --zy-mc: #2f9b3c; }
+html[data-asb-theme="light"] #zygiskPage .zy-unified-modes button[data-zy-mode="performance"] { --zy-mc: #c96a06; }
+html[data-asb-theme="light"] #zygiskPage .zy-unified-modes button.on .zy-btn-icon, html[data-asb-theme="light"] #zygiskPage .zy-unified-modes button.on .zy-btn-icon .tech-icon { color: #fff; --tech-icon: #fff; }
+@media (forced-colors: active) { #zygiskPage .zy-unified-modes .zy-btn-icon { forced-color-adjust: auto; border-color: ButtonText; } }
+/* Automatic app selection: the state sits beside the title; both actions full width, one
+ * height, the primary in the accent and the off action quiet. */
+#zygiskPage .zy-auto-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#zygiskPage .zy-auto-title > .zy-auto-badge { margin: 0; flex: 0 0 auto; padding: 3px 10px; font-size: 11px; }
+#zygiskPage .zy-auto-badge.off { color: var(--text-secondary); background: rgba(255,255,255,.05); border-color: var(--border); }
+#zygiskPage .zy-auto-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+#zygiskPage .zy-auto-btn { width: 100%; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 10px 14px; border-radius: 13px; font-size: 12.5px; text-align: center; }
+#zygiskPage .zy-auto-btn:not(.zy-auto-btn-primary) { background: transparent; color: var(--text-secondary); }
+#zygiskPage .zy-auto-btn:not(:disabled):active { transform: scale(.98); }
 /* dev47: Connection and controls are one card. The embedded block has no frame of its own;
  * a hairline separates "what the link is doing" from "what you can switch". */
 #zygiskPage .zy-status-card > .zy-controls-embedded {
@@ -4380,7 +4436,16 @@ html[data-asb-theme="light"] .evo-mode-opt[aria-checked="true"] { box-shadow: in
 .evo-sum .evo-cta { margin-top: 8px; }
 .evo-details { margin-top: 10px; }
 .evo-details > summary { font-weight: 750; }
-.evo-details-body { padding-top: 4px; }
+.evo-details-body { padding-top: 6px; display: flex; flex-direction: column; gap: 12px; }
+/* test40: the hero line starts with a capital whatever the state text; folds in the two
+ * Details cards sit tighter and carry a short count on the right. */
+.evo-state::first-letter { text-transform: uppercase; }
+.evo-more .asb-disclosure { margin-top: 0; }
+.evo-more .asb-disclosure > summary { min-height: 38px; padding: 8px 2px; font-size: 12.5px; }
+.evo-fold-t { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+.evo-fold-hint { flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.4;
+  color: var(--evolution-ink); background: var(--evolution-tint); border: 1px solid var(--evolution-rim); font-variant-numeric: tabular-nums; }
+.asb-disclosure[open] > summary .evo-fold-hint { opacity: .7; }
 html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evolution-tint-strong); }
 @media (forced-colors: active) {
   .evo-ask { background: Canvas !important; border-color: ButtonBorder !important; }
@@ -14288,9 +14353,12 @@ function evoxActButton(k, g, fresh, primary) {
 }
 /* A closed fold of the shared disclosure pattern; built the first time it opens, and its open
  * state kept across repaints by a stable key. */
-function evoxFold(sec, key, title, build) {
+function evoxFold(sec, key, title, build, hint) {
   const d = evoxEl('details', 'asb-disclosure evo-fold'); d.setAttribute('data-fold', key);
-  d.appendChild(evoxEl('summary', '', title));
+  const sm = evoxEl('summary', ''); sm.appendChild(evoxEl('span', 'evo-fold-t', title));
+  /* A short count beside the title (test40), so a closed fold says whether it is worth opening. */
+  if (hint) sm.appendChild(evoxEl('span', 'evo-fold-hint', String(hint)));
+  d.appendChild(sm);
   const body = evoxEl('div', 'evo-fold-body'); d.appendChild(body);
   d.open = !!_evoPg.open[key];
   if (d.open) build(body);
@@ -14772,7 +14840,7 @@ function evolutionPagePaint() {
   if (st === 'aa_required' || st === 'aa_running')
     evoxNote(hero, T('evox_aa_hint', 'The accuracy check measures the same setting several times in a row: if the phone reads a difference where there is none, the measurement cannot be trusted yet. Wait for it to finish and do not run other tests at the same time. Then the engine offers the comparison: current setting, new setting, current setting again, in turns.'));
   if (st === 'blocked' || st === 'capability_pending' || st === 'owner_conflict')
-    evoxNote(hero, T('evox_scope_mem', 'This concerns the memory-bus experiment only. Status, the Capability Passport, history and the export stay readable below.'));
+    evoxNote(hero, T('evox_scope_mem', 'Only the memory-bus experiment waits; everything else on the page works.'));
   evoxFold(hero, 'how', T('evox_how_t', 'How it works'), function (b) {
     evoxNote(b, T('evox_how', 'ASB compares one setting with the current mode in suitable screen-off periods. First the measurement itself is checked, then the variant and the return to the original state. A permanent change only happens after your confirmation.'));
     evoxNote(b, T('evox_how_scope', 'In this build the experiment is the memory bus with the screen off. The other lab settings are only re-checked in the shadow; no saving is promised.'));
@@ -14803,7 +14871,8 @@ function evolutionPagePaint() {
   } else {
     evoxNote(nx, T('evox_nothing', 'Nothing to do right now.'));
     const why = EVOX_FORWARD.map(function (k) { return g.ctl[k] && !g.ctl[k].on ? g.ctl[k].why : ''; }).filter(Boolean)[0];
-    if (why) evoxNote(nx, evoxReason(why));
+    /* test40: the hero above already says this reason; the same line twice read as two limits. */
+    if (why && evoxReason(why) !== evoxReason(main)) evoxNote(nx, evoxReason(why));
   }
   if (!fresh && !reading) evoxNote(nx, T('evox_stale_acts', 'Actions wait for a fresh read.'), true);
   if (_evoPg.msg && !af) evoxNote(nx, _evoPg.msg);
@@ -14829,7 +14898,11 @@ function evolutionPagePaint() {
     ss.appendChild(ol);
   }
   /* Advanced: everything the page had, closed by default. */
-  const adv = evoxSec(box, T('evox_h_tech', 'Evidence, history and other actions'), 'evo-more');
+  /* test40: two cards instead of one wall of eleven folds - the experiments and their evidence,
+   * then the actions, history and reports. Closed folds show a short count. */
+  const adv = evoxSec(box, T('evox_h_lab', 'Experiments and evidence'), 'evo-more');
+  const debtOk = g.debt.filter(function (d) { return d.have !== null && d.need !== null && d.have >= d.need; }).length;
+  const gatesShut = ['start_aa', 'start_aba', 'continue_holdout', 'stop', 'promote', 'rollback', 'canary'].filter(function (k) { const c = g.ctl[k]; return !(c && c.on); }).length;
   evoxFold(adv, 'exp', T('evox_f_exp', 'Current experiment'), function (b) {
     evoxRow(b, T('evox_mode', 'Active mode'), T('evox_mode_manual', 'Manual comparison - nothing runs without your tap'));
     evoxRow(b, T('evox_knob', 'Setting'), T('evo_k_membus_off', 'Memory bus, screen off'));
@@ -14857,11 +14930,13 @@ function evolutionPagePaint() {
     evoxRow(b, T('evox_t_jank', 'Smoothness'), T('evox_t_na_off', 'not measured: the screen is off in this context'));
     evoxRow(b, T('evox_t_heat', 'Heat'), T('evox_t_heat_sub', 'not judged for the screen-off bus (the lab exempts it); the owner stops on climate changes'));
     evoxRow(b, T('evox_t_press', 'Cores at their ceiling'), T('evox_t_na_off', 'not measured: the screen is off in this context'));
-  });
-  evoxFold(adv, 'goal', T('evon_f_goal', 'Goal'), evonGoalPaint);
+  }, g.debt.length ? debtOk + '/' + g.debt.length : '');
+  evoxFold(adv, 'goal', T('evon_f_goal', 'Goal'), evonGoalPaint, _evon.data ? T('evon_g_' + _evon.data.goal, _evon.data.goal) : '');
   evoxFold(adv, 'night', T('evon_f_night', 'Night experiments'), evonNightPaint);
-  evoxFold(adv, 'knobs', T('evok_f_knobs', 'Each setting: the lab\'s own numbers'), function (b) { evokKnobRows(b, g); });
-  evoxFold(adv, 'gates', T('evox_f_gates', 'Why actions are unavailable'), function (b) {
+  evoxFold(adv, 'knobs', T('evok_f_knobs', 'Lab settings: measurements'), function (b) { evokKnobRows(b, g); }, g.kx.length || '');
+  evoxFold(adv, 'reg', T('evon_f_reg', 'Settings the engine may try'), evonRegPaint, _evon.data && _evon.data.reg.length ? _evon.data.reg.length : '');
+  const ops = evoxSec(box, T('evox_h_ops', 'Actions, history and reports'), 'evo-more');
+  evoxFold(ops, 'gates', T('evox_f_gates', 'Why actions are unavailable'), function (b) {
     let any = false;
     ['start_aa', 'start_aba', 'continue_holdout', 'stop', 'promote', 'rollback', 'canary'].forEach(function (k) {
       const c = g.ctl[k]; if (c && c.on) return; any = true;
@@ -14869,8 +14944,8 @@ function evolutionPagePaint() {
     });
     if (kv.x_recorder === 'recorder_overhead_limited') { any = true; evoxRow(b, T('evox_recorder', 'Recorder'), evoxReason('recorder_overhead_limited'), true); }
     if (!any) evoxNote(b, T('evox_no_gate', 'no gate blocks the next step'));
-  });
-  evoxFold(adv, 'acts', T('evox_f_acts', 'Other actions'), function (b) {
+  }, gatesShut || '');
+  evoxFold(ops, 'acts', T('evox_f_acts', 'Other actions'), function (b) {
     const acts = evoxEl('div', 'evo-pg-acts');
     ['start_aa', 'start_aba', 'continue_holdout', 'stop', 'promote', 'rollback'].forEach(function (k) {
       if (k === primaryAct || (k === 'stop' && stopShown)) return;
@@ -14879,7 +14954,7 @@ function evolutionPagePaint() {
     b.appendChild(acts);
     evoxNote(b, T('evox_act_note', 'A run uses the next screen-off windows; the phone measures while you are not using it. Stop restores the champion at once.'));
   });
-  evoxFold(adv, 'build', T('evox_f_build', 'Build and generation'), function (b) {
+  evoxFold(ops, 'build', T('evox_f_build', 'Build and generation'), function (b) {
     const idp = String(kv.identity || '').split(':');
     evoxRow(b, T('evo_row_build', 'Build'), kv.identity_complete === '1' ? T('evo_build_val', 'source %1 · payload %2').replace('%1', idp[0] || '?').replace('%2', idp[1] || '?')
       : T('evo_build_bad', 'identity incomplete: every verdict is held'), kv.identity_complete !== '1');
@@ -14896,7 +14971,7 @@ function evolutionPagePaint() {
     evoxRow(b, T('evox_snapshot', 'Snapshot'), (snap ? T('evox_snap_' + snap, snap) : T('evo_unknown', 'unknown')) + (evoxNum(kv.x_snapshot_age_ms, 0) !== null ? ' · ' + kv.x_snapshot_age_ms + ' ms' : ''));
     if (kv.x_timing) evoxRow(b, T('evox_timing', 'Read timing'), evoxTiming(kv.x_timing));
   });
-  evoxFold(adv, 'hist', T('evox_f_hist', 'History and registry'), function (b) {
+  evoxFold(ops, 'hist', T('evox_f_hist', 'History and registry'), function (b) {
     if (!g.hist.length) evoxNote(b, T('evox_no_hist', 'no runs yet'));
     g.hist.slice(-8).reverse().forEach(function (h) {
       evoxRow(b, T('evox_k_' + h.kind, h.kind || '?'), T('evox_v_' + (h.v || 'unknown'), h.v || '?') + ' · ' + evoxReason(h.why) + (h.n !== null ? ' · ' + h.n + ' ' + T('evox_pairs', 'pair(s)') : '')
@@ -14907,9 +14982,8 @@ function evolutionPagePaint() {
         + ' · ' + (s.scope === 'this_generation' ? T('evox_scope_this', 'this generation') : T('evox_scope_other', 'another generation: needs a new run')), s.scope !== 'this_generation');
     });
     g.ev.forEach(function (x) { evoxRow(b, T('evox_h_shadow', 'Shadow: the lab\'s own trials') + ' · ' + evolutionKnobName(x.knob), T('evo_v_' + x.verdict, EVO_VERDICT_TEXT[x.verdict] || x.verdict) + ' · ' + T('evo_r_' + x.why, EVO_REASON_TEXT[x.why] || x.why.replace(/_/g, ' '))); });
-  });
-  evoxFold(adv, 'reg', T('evon_f_reg', 'Settings the engine may try'), evonRegPaint);
-  evoxFold(adv, 'rep', T('evox_f_rep', 'Reports and technical data'), function (b) {
+  }, g.hist.length || '');
+  evoxFold(ops, 'rep', T('evox_f_rep', 'Reports and technical data'), function (b) {
     const acts = evoxEl('div', 'evo-pg-acts');
     [['export', T('evox_export', 'Sanitized report')], ['passport', T('evox_passport', 'Capability passport')]].forEach(function (x) {
       const bt = evoxEl('button', 'evo-pg-btn', x[1]); bt.type = 'button'; bt.setAttribute('data-evox', x[0]); bt.disabled = !!_evoPg.busy;
@@ -25710,13 +25784,16 @@ function zygiskModeLabel(mode) {
   if (mode === 'custom') return T('zy_mode_custom_short', 'Custom');
   return T('dev_load_band_unknown', 'Unknown');
 }
-function zygiskAutoCard(d) {
+function zygiskAutoCard(d, compact) {
   const on = deviceVal(d, 'zygisk_observer', 'auto_mode') === '1';
   const current = deviceVal(d, 'zygisk_observer', 'auto_profile');
   const card = document.createElement('div');
   card.className = 'zy-auto-card';
-  const badge = document.createElement('div'); badge.className = 'zy-auto-badge';
-  badge.textContent = on ? T('zy_auto_enabled', 'Automatic app selection is on') : T('zy_auto_disabled', 'Automatic setup off · previous Zygisk state restored');
+  const badge = document.createElement('div'); badge.className = 'zy-auto-badge' + (on ? ' on' : ' off');
+  /* compact: the page puts the badge beside the section title "Automatic app selection", so it
+   * says only the state there instead of repeating the title (test40). */
+  badge.textContent = compact ? (on ? T('zy_auto_on_short', 'On') : T('zy_auto_off_short', 'Off'))
+    : on ? T('zy_auto_enabled', 'Automatic app selection is on') : T('zy_auto_disabled', 'Automatic setup off · previous Zygisk state restored');
   card.appendChild(badge);
   const desc = document.createElement('div'); desc.className = 'zy-auto-desc';
   desc.textContent = on
@@ -25859,6 +25936,10 @@ function zygiskControlsCard(d, embedded) {
     if (panel.children.length === before) return;
     const row = panel.children[panel.children.length - 1];
     row.classList.add('zy-control-row');
+    /* test40: a plain Enabled/Disabled chip only repeats what the switch shows; it is hidden
+     * in the compact list. Any other state (pending, not applied, locked) stays visible. */
+    const chip = row.querySelector('.cfg-status');
+    if (chip && (chip.textContent === T('st_on', 'Enabled') || chip.textContent === T('st_off', 'Disabled'))) chip.classList.add('zy-st-plain');
     const sw = row.querySelector('.cfg-switch');
     /* The standalone page customises the write path, but must not resurrect a switch that
      * the shared row renderer disabled because its master dependency is unavailable. */
@@ -25935,8 +26016,11 @@ function zygiskModeCard(d) {
   if (seg.setAttribute) { seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', T('zy_sec_mode', 'Mode')); }
   ZYGISK_MODES.forEach(function (m) {
     const b = document.createElement('button'); b.type = 'button';
-    b.textContent = _zygiskAutoBusy === 'enable:' + m.profile ? T('zy_auto_working', 'Setting up…') : T(m.key, m.label);
+    /* test40: three equal columns; a long name (ru "Производительность") takes its short form
+     * here, the full one stays the accessible name and the summary's word. */
+    b.textContent = _zygiskAutoBusy === 'enable:' + m.profile ? T('zy_auto_working', 'Setting up…') : T(m.key + '_short', T(m.key, m.label));
     b.title = T(m.key + '_desc', m.desc);
+    if (b.setAttribute) { b.setAttribute('aria-label', T(m.key, m.label)); b.setAttribute('data-zy-mode', m.id); }
     zygiskButtonIcon(b, m.icon);
     if (m.id === mode) b.classList.add('on');
     if (_zygiskAutoBusy === 'enable:' + m.profile) b.classList.add('is-busy');
@@ -26083,10 +26167,13 @@ function zygiskPageRender(d, state) {
     ['zy-evo', T('zy_nav_evo', 'Evolution')], ['zy-aot', T('zy_nav_art', 'ART')],
     ['zy-apps', T('zy_nav_apps', 'Apps')]
   ], T('dev_nav_title', 'Jump to'), 'zy-page-nav'));
-  const automatic = zygiskAutoCard(d);
+  const automatic = zygiskAutoCard(d, true);
   const auto = document.createElement('section'); auto.id = 'zy-auto'; auto.className = 'zy-merged-subsection';
-  const autoTitle = document.createElement('h3'); autoTitle.className = 'zy-merged-title';
-  autoTitle.textContent = T('zy_auto_title', 'Automatic app selection'); auto.appendChild(autoTitle);
+  const autoTitle = document.createElement('h3'); autoTitle.className = 'zy-merged-title zy-auto-title';
+  const autoName = document.createElement('span'); autoName.textContent = T('zy_auto_title', 'Automatic app selection');
+  autoTitle.appendChild(autoName); auto.appendChild(autoTitle);
+  const autoBadge = automatic.firstChild && /zy-auto-badge/.test(automatic.firstChild.className || '') ? automatic.firstChild : null;
+  if (autoBadge) autoTitle.appendChild(autoBadge);
   while (automatic.firstChild) auto.appendChild(automatic.firstChild);
   st.appendChild(auto);
   const activity = document.createElement('section'); activity.id = 'zy-activity'; activity.className = 'zy-merged-subsection';
