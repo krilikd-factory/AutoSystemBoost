@@ -3201,24 +3201,23 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
  * mid-word breaks: ordinary words wrap between words; only the sanitized, length-capped values
  * may break if one alone is wider than the line. */
 .cfg-bt-live { margin:8px 0 0; min-width:0; }
+/* The status is the pill every console row uses (same size, radius, weight and tones), starting
+ * at the name's left edge; the disclosure chevron opens the few detail lines. */
+.cfg-bt-live { padding-inline-start:57px; }
+.dsp-console .dsp-console-panel .cfg-bt-live { padding-inline-start:39px; }
 .cfg-bt-live > .bt-live-line, .bt-live-more > summary { font-size:12px; line-height:1.4; }
-.bt-live-line { display:block; min-width:0; color:var(--text-secondary); white-space:normal; overflow-wrap:break-word; word-break:normal; hyphens:manual; }
-.bt-live-head { font-weight:700; color:var(--text); }
-.bt-live-line.ok .bt-live-head { color:#34d399; } .bt-live-line.warn .bt-live-head { color:#fbbf24; }
-.bt-live-line.bad .bt-live-head { color:#f87171; } .bt-live-line.muted .bt-live-head { color:var(--text-secondary); font-weight:600; }
-.bt-live-line.wait .bt-live-head { color:var(--text-secondary); font-weight:600; }
-.bt-live-detail::before, .bt-live-stale::before { content:' \00b7 '; }
-.bt-live-stale { color:var(--text-tertiary); font-style:italic; }
+.bt-live-line { display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px; min-width:0; color:var(--text-secondary); white-space:normal; overflow-wrap:break-word; word-break:normal; hyphens:manual; }
+.cfg-bt-live .cfg-status.bt-live-pill { display:inline-flex; align-items:center; margin:0; min-height:20px; max-width:100%; padding:3px 8px; border-radius:10px;
+  font:750 10px/1.3 var(--sans); letter-spacing:.04em; white-space:normal; overflow-wrap:break-word; }
+.bt-live-stale { font-size:11px; color:var(--text-tertiary); font-style:italic; }
+.bt-live-note { flex:1 1 100%; font-size:11px; color:var(--text-tertiary); }
 .bt-live-more { margin:0; border-top:0; }
 .bt-live-more > summary { min-height:44px; padding:8px 2px; color:var(--text-secondary); font-weight:500; }
 .bt-live-more > summary > .bt-live-line { flex:1 1 auto; }
 .bt-live-rows { padding:0 2px 6px; }
 .bt-live-rows .lgr-row { font-size:12px; }
 .bt-live-rows .lgr-k, .bt-live-rows .lgr-v { overflow-wrap:break-word; }
-html[data-asb-theme="light"] .bt-live-line.ok .bt-live-head { color:#08753c; }
-html[data-asb-theme="light"] .bt-live-line.warn .bt-live-head { color:#8a5700; }
-html[data-asb-theme="light"] .bt-live-line.bad .bt-live-head { color:#b42318; }
-@media (forced-colors: active) { .bt-live-line .bt-live-head { color:CanvasText !important; } }
+@media (forced-colors: active) { .cfg-bt-live .bt-live-pill { color:CanvasText !important; border:1px solid CanvasText; } }
 .cfg-tile-active.is-zero { color:var(--text-secondary); opacity:.72; }
 
 /* The twelve per-category rgba rules that lived here collapsed into --cat + color-mix
@@ -18488,8 +18487,8 @@ function btVerdict(v, grade) {
   if (!d || (v === 'pending' && grade !== 'pending')) return BT_VERDICT.unknown;
   return d;
 }
-const BT_GRADE = { full: ['bt_g_full', 'Fully applied', 'ok'], partial: ['bt_g_partial', 'Partly applied', 'warn'],
-  failed: ['bt_g_failed', 'Not kept', 'bad'], skipped: ['bt_g_skipped', 'Could not be applied', 'muted'], pending: ['bt_g_pending', 'Being checked', 'wait'] };
+/* The helper's aggregate grades; each card's pill speaks for its own axis (btLiveLine). */
+const BT_GRADE = { full: 1, partial: 1, failed: 1, skipped: 1, pending: 1 };
 const BT_RET = { session: ['bt_ret_session', 'kept on this connection'], reconnect: ['bt_ret_reconnect', 'kept after reconnecting'],
   unchecked: ['bt_ret_unchecked', 'not rechecked after reconnecting yet'], no: ['bt_ret_no', 'changed outside ASB'] };
 /* The snapshot as one state; stale = the last read failed and this is the previous one. */
@@ -18529,94 +18528,79 @@ function btFinalRate(m) {
   if (!out || !nom) return null;
   return { out: btRateName(String(out)), codec: btRateName(String(nom)), low: out < nom };
 }
+/* The card's status as one pill in the shape every other tweak card uses (.cfg-status with
+ * good / warn / bad / na / neutral): [short text, pill class, optional note under it]. Each card
+ * speaks only for its own axis. */
 function btLiveLine(mo, a) {
-  const unk = T('bt_vd_unknown', 'unknown');
   switch (mo.kind) {
-    case 'loading': return [T('bt_l_loading', 'Reading the codec state…'), '', 'wait'];
-    case 'error': return [T('bt_l_error', 'Could not read the codec state'), T('bt_l_unchanged', 'nothing was changed'), 'bad'];
-    case 'malformed': case 'unknown': return [T('bt_l_unknown', 'Codec state unknown'), '', 'muted'];
-    case 'auto': return [T('bt_l_auto', 'ASB does not change the codec settings'), '', 'muted'];
-    case 'helper': return [T('bt_l_helper', 'The codec helper is not available in this build'), '', 'muted'];
-    case 'none': return [T('bt_l_none', 'No check result yet'), '', 'muted'];
-    case 'no_codec': return [T('bt_l_nocodec', 'No active LDAC/LHDC codec found'), '', 'muted'];
-    case 'pending': return [T('bt_l_pending', 'Checking the current connection…'), '', 'wait'];
+    case 'loading': return [T('bt_l_loading', 'Reading the codec state…'), 'neutral'];
+    case 'error': return [T('bt_l_error', 'Could not read the codec state'), 'bad', T('bt_l_unchanged', 'nothing was changed')];
+    case 'malformed': case 'unknown': return [T('bt_l_unknown', 'Codec state unknown'), 'na'];
+    case 'auto': return [T('bt_l_auto', 'ASB does not change the codec settings'), 'na'];
+    case 'helper': return [T('bt_l_helper', 'The codec helper is not available in this build'), 'na'];
+    case 'none': return [T('bt_l_none', 'No check result yet'), 'na'];
+    case 'no_codec': return [T('bt_l_nocodec', 'No active LDAC/LHDC codec found'), 'na'];
+    case 'pending': return [T('bt_l_pending', 'Checking the current connection…'), 'warn'];
     case 'no_device': {
       /* Field 30.11: after a reboot the helper had not seen the headset at its last check while
        * the codec was already active; without delivered Bluetooth events it looks again on its
        * uptime cadence (at most 5 min of awake time) and then applies. Say that, not "no device". */
       const at = /^\d{9,11}$/.test(mo.m.live_ts || '') ? new Date(parseInt(mo.m.live_ts, 10) * 1000).toLocaleTimeString(ASB_LANG || undefined, { hour: '2-digit', minute: '2-digit' }) : '';
       const noEvents = mo.m.live_events === 'broadcast_unverified' || mo.m.live_events === 'uptime';
-      return [T('bt_l_nodevice', 'No active LDAC/LHDC device'),
-        noEvents ? T('bt_l_nodevice_cadence', 'at the helper\u2019s last check {t}; without Bluetooth events it looks again within 5 min of awake time').replace('{t}', at) : '', 'muted'];
+      return [T('bt_l_nodevice', 'No active LDAC/LHDC device'), 'na',
+        noEvents ? T('bt_l_nodevice_cadence', 'at the helper’s last check {t}; without Bluetooth events it looks again within 5 min of awake time').replace('{t}', at) : ''];
     }
   }
-  if (mo.m.live_outcome === 'conflict')
-    return [T('bt_l_conflict', 'Changed outside ASB'), T('bt_l_conflict_d', 'ASB stopped re-applying'), 'bad'];
-  if (mo.grade === 'skipped' && mo.m.live_outcome === 'unsupported') return [T('bt_l_unsupported', 'Not supported by this link'), '', 'muted'];
-  if (mo.grade === 'skipped' && mo.m.live_outcome === 'not_exposed') return [T('bt_l_notexposed', 'Not exposed by the system'), '', 'muted'];
-  const x = btLiveAxis(mo.m, a), now = x.now || unk;
-  const nowTxt = T('bt_l_now', 'now %s').replace('%s', now);
+  if (mo.m.live_outcome === 'conflict') return [T('bt_ret_no', 'changed outside ASB'), 'bad'];
+  if (mo.grade === 'skipped' && mo.m.live_outcome === 'unsupported') return [T('st_unavail', 'not supported'), 'na'];
+  if (mo.grade === 'skipped' && mo.m.live_outcome === 'not_exposed') return [T('bt_l_notexposed', 'Not exposed by the system'), 'na'];
+  const x = btLiveAxis(mo.m, a), now = x.now || T('bt_vd_unknown', 'unknown');
   if (mo.grade === 'partial' && x.match === '0')
-    return [T('bt_g_partial', 'Partly applied'), nowTxt + (x.cand ? ' · ' + T('bt_l_instead', 'instead of %s').replace('%s', x.cand) : ''), 'warn'];
-  if (mo.grade === 'failed' && x.vd[2] === 'bad')
-    return [T('bt_g_failed', 'Not kept'), nowTxt + (x.cand ? ' · ' + T('bt_l_asked', 'asked %s').replace('%s', x.cand) : ''), 'bad'];
-  if (x.verdict === 'applied') return [T('bt_l_applied', '%s applied').replace('%s', now), '', 'ok'];
-  if (x.verdict === 'already_active') return [T('bt_l_active', '%s already active').replace('%s', now), '', 'ok'];
-  if (x.verdict === 'not_requested') return [T('bt_l_system', 'Chosen by the system'), nowTxt, 'muted'];
-  if (mo.grade === 'skipped') return [T('bt_g_skipped', 'Could not be applied'), T(x.vd[0], x.vd[1]), 'muted'];
-  return [now, T(x.vd[0], x.vd[1]), x.vd[2]];
+    return [x.cand ? T('bt_c_instead', '%1 instead of %2').replace('%1', now).replace('%2', x.cand) : T('bt_c_now', 'now %s').replace('%s', now), 'warn'];
+  if (mo.grade === 'failed' && x.vd[2] === 'bad') return [T('bt_c_failed', 'not kept, now %s').replace('%s', now), 'bad'];
+  if (x.verdict === 'applied') return [T('bt_l_applied', '%s applied').replace('%s', now), 'good'];
+  if (x.verdict === 'already_active') return [T('bt_l_active', '%s already active').replace('%s', now), 'good'];
+  if (x.verdict === 'not_requested') return [T('bt_c_system', 'chosen by the system: %s').replace('%s', now), 'na'];
+  if (mo.grade === 'skipped') return [T('bt_g_skipped', 'Could not be applied'), 'na'];
+  const tone = { ok: 'good', warn: 'warn', bad: 'bad', wait: 'neutral' }[x.vd[2]] || 'na';
+  return [T('bt_c_now', 'now %s').replace('%s', now) + ' · ' + T(x.vd[0], x.vd[1]), tone];
 }
 function btLiveEl(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
 function btLiveTime(ms) { try { const d = new Date(ms); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); } catch (e) { return ''; } }
-/* The full shared snapshot, opened on demand: label -> value rows, no columns. */
-function btLiveDetails(body, mo) {
-  const m = mo.m, rows = [];
-  const pol = m.policy === 'maximum_supported' ? T('bt_live_policy_max', 'Maximum supported') : T('bt_live_policy_manual', 'Manual');
-  rows.push([T('bt_d_mode', 'Mode'), pol]);
-  const codec = btCodecName(m.live_codec);
-  rows.push([T('bt_live_codec', 'Codec'), codec || T('bt_vd_unknown', 'unknown')]);
-  [['r', T('bt_live_rate', 'Sample rate')], ['q', T('bt_live_quality', 'Quality')]].forEach(function (p) {
-    const x = btLiveAxis(m, p[0]);
-    rows.push([p[1], (x.now || T('bt_vd_unknown', 'unknown')) + ' — ' + T(x.vd[0], x.vd[1]) + (x.cand ? ' · ' + T('bt_l_best', 'best offered %s').replace('%s', x.cand) : ''), x.vd[2] === 'bad']);
-  });
-  const gr = BT_GRADE[mo.grade];
-  let gtxt = T(gr[0], gr[1]);
-  if (mo.grade === 'partial') {
-    const q0 = m.live_q_candidate_match === '0', r0 = m.live_r_candidate_match === '0';
-    gtxt += ' · ' + (q0 && !r0 ? T('bt_d_by_quality', 'because of the quality') : r0 && !q0 ? T('bt_d_by_rate', 'because of the sample rate') : T('bt_d_by_both', 'on both axes'));
+/* Opened on demand: the few lines a listener needs, for this card's axis only. Quality: codec,
+ * what is active now and whether it held. Rate: codec, the rate and the final A2DP stage in one
+ * short line. The pairs tried, left untried, the fallback order and the supported pairs are
+ * asbdiag's (tools/asb_diag.sh prints them with the helper's whole status). */
+function btLiveDetails(body, mo, a) {
+  const m = mo.m, rows = [], unk = T('bt_vd_unknown', 'unknown');
+  const x = btLiveAxis(m, a);
+  rows.push([T('bt_live_codec', 'Codec'), btCodecName(m.live_codec) || unk]);
+  if (a === 'q') {
+    rows.push([T('bt_c_now_k', 'Active now'), x.now || unk]);
+    const ret = BT_RET[m.live_retained];
+    let held, bad = false;
+    if (m.live_outcome === 'conflict') { held = T('bt_ret_no', 'changed outside ASB') + ' · ' + T('bt_l_conflict_d', 'ASB stopped re-applying'); bad = true; }
+    else if (x.verdict === 'not_requested') held = T('bt_vd_system', 'chosen by the system');
+    else if (x.vd[2] === 'ok') { held = ret ? T(ret[0], ret[1]) : T('bt_c_yes', 'yes'); bad = m.live_retained === 'no'; }
+    else if (x.vd[2] === 'bad' || x.vd[2] === 'warn' || x.match === '0') { held = x.cand ? T('bt_c_no_cand', 'no: %s did not hold').replace('%s', x.cand) : T('bt_c_no', 'no'); bad = x.vd[2] === 'bad'; }
+    else held = T(x.vd[0], x.vd[1]);
+    rows.push([T('bt_c_held', 'Held'), held, bad]);
+  } else {
+    rows.push([T('bt_live_rate', 'Sample rate'), (x.now || unk) + (x.vd[2] === 'bad' || x.vd[2] === 'warn' ? ' · ' + T(x.vd[0], x.vd[1]) : ''), x.vd[2] === 'bad']);
+    /* V66 test31: the grade is the Bluetooth codec readback; the final A2DP stage a player shows
+     * ("48 -> Android -> 48 -> 192") is a separate fact. A lower Android output rate is a fact,
+     * not a fault (field 03.12), so only a failed activation is marked. */
+    if (m.live_result_scope) {
+      const rs = String(m.live_rearm_state || ''), fr = btFinalRate(m);
+      let ftxt = fr && !fr.low ? T('bt_d_final_ok', '{out}, same as the codec').replace('{out}', fr.out)
+        : fr ? T('bt_d_final_low', 'Android {out} → codec {codec}').replace('{out}', fr.out).replace('{codec}', fr.codec)
+        : m.live_result_scope === 'final_a2dp_unverified' ? T('bt_d_final_act', 're-negotiated during playback, see the player')
+        : T('bt_d_final_ne', 'not readable by ASB, see the player');
+      if (/^failed/.test(rs) || rs === 'not_possible_96_not_exposed') ftxt += '; ' + T('bt_d_rearm_fail', 'activation during playback failed');
+      rows.push([T('bt_d_final', 'Final A2DP stage'), ftxt, /^failed/.test(rs)]);
+    }
   }
-  /* V66 test31: the grade is about the Bluetooth codec readback. The final A2DP stage a player shows
-   * ("48 -> Android -> 48 -> 192") is a separate fact ASB cannot read; it is never shown green here. */
-  if (m.live_result_scope) gtxt += ' \u00b7 ' + T('bt_d_scope_nominal', 'Bluetooth codec readback');
-  rows.push([T('bt_d_overall', 'Overall result'), gtxt, gr[2] === 'bad']);
-  if (m.live_result_scope) {
-    const rs = String(m.live_rearm_state || '');
-    const fr = btFinalRate(m);
-    let ftxt = fr && !fr.low ? T('bt_d_final_ok', 'Android outputs {out}, as the codec does').replace('{out}', fr.out)
-      : fr ? T('bt_d_final_low', 'Android outputs {out}; the codec carries {codec} to the headset (the last arrow in the player)').replace('{out}', fr.out).replace('{codec}', fr.codec)
-      : m.live_result_scope === 'final_a2dp_unverified'
-      ? T('bt_d_final_act', 're-negotiated while music played; ASB cannot read the final stage - check the last arrow in the player')
-      : T('bt_d_final_ne', 'not readable by ASB - check the last arrow in the player');
-    if (/^failed/.test(rs) || rs === 'not_possible_96_not_exposed') ftxt += ' \u00b7 ' + T('bt_d_rearm_fail', 'activation during playback not done: %s').replace('%s', rs.replace(/[^a-z0-9_:]/g, '').replace(/_/g, ' '));
-    rows.push([T('bt_d_final', 'Final A2DP stage'), ftxt, /^failed/.test(rs)]);
-  }
-  /* The pairs (quality + rate go to the stack as one config): what was asked, the best candidate,
-   * what did not hold, what a fallback left untried. Machine values become names here. */
-  const pairName = function (v) {
-    const x = /^(\d{1,10})@(\d{4,6})$/.exec(String(v || ''));
-    return x ? (btQualityName(x[1], m.live_codec) || x[1]) + ' \u00b7 ' + btRateName(x[2]) : '';
-  };
-  const pairList = function (v) { return String(v || '') === 'none' ? T('bt_d_none', 'none') : String(v || '').split(',').map(pairName).filter(Boolean).join('; '); };
-  if (pairName(m.live_pair_best)) {
-    rows.push([T('bt_d_best', 'Best candidate'), pairName(m.live_pair_best)]);
-    if (m.live_pairs_failed && m.live_pairs_failed !== 'none') rows.push([T('bt_d_failed', 'Did not hold'), pairList(m.live_pairs_failed), true]);
-    if (m.live_pairs_untested && m.live_pairs_untested !== 'none') rows.push([T('bt_d_untested', 'Not tried'), pairList(m.live_pairs_untested)]);
-    if (m.live_fallback_policy === 'rate_first') rows.push([T('bt_d_policy', 'Fallback order'), T('bt_d_rate_first', 'keep the highest rate, lower the quality first')]);
-    if (m.live_joint_caps === 'not_exposed') rows.push([T('bt_d_joint', 'Supported pairs'), T('bt_d_joint_ne', 'not exposed by the system: each pair is only known once tried')]);
-  }
-  const ret = BT_RET[m.live_retained];
-  rows.push([T('bt_d_kept', 'Kept'), ret ? T(ret[0], ret[1]) : T('bt_vd_unknown', 'unknown'), !ret || m.live_retained === 'no']);
-  rows.push([T('bt_d_read', 'Read'), mo.stale ? T('bt_d_previous', 'previous data') + (mo.failed ? ' · ' + T('bt_d_refresh_failed', 'refresh failed') : '') : T('bt_d_fresh', 'just now') + (_btLive.at ? ' · ' + btLiveTime(_btLive.at) : ''), mo.stale]);
+  if (mo.stale) rows.push([T('bt_d_read', 'Read'), T('bt_d_previous', 'previous data') + (mo.failed ? ' · ' + T('bt_d_refresh_failed', 'refresh failed') : ''), true]);
   rows.forEach(function (r) { body.appendChild(logReportRow(r[0], r[1], r[2])); });
 }
 /* The full-width block under one card's control row. */
@@ -18626,10 +18610,10 @@ function btLiveFill(block) {
   block.textContent = '';
   block.setAttribute('data-state', mo.kind + (mo.stale ? ' stale' : ''));
   block.setAttribute('aria-busy', mo.kind === 'loading' || mo.refreshing ? 'true' : 'false');
-  const line = btLiveEl('span', 'bt-live-line ' + ln[2]);
-  line.appendChild(btLiveEl('span', 'bt-live-head', ln[0]));
-  if (ln[1]) line.appendChild(btLiveEl('span', 'bt-live-detail', ln[1]));
+  const line = btLiveEl('span', 'bt-live-line');
+  line.appendChild(btLiveEl('span', 'cfg-status bt-live-pill ' + ln[1], ln[0]));
   if (mo.stale && mo.m) line.appendChild(btLiveEl('span', 'bt-live-stale', mo.refreshing ? T('bt_l_updating', 'updating…') : T('bt_d_previous', 'previous data')));
+  if (ln[2]) line.appendChild(btLiveEl('span', 'bt-live-note', ln[2]));
   if (mo.kind !== 'result') { block.appendChild(line); return; }
   const d = btLiveEl('details', 'asb-disclosure bt-live-more');
   const key = block.getAttribute('data-axis');
@@ -18639,10 +18623,10 @@ function btLiveFill(block) {
   d.appendChild(sm);
   const body = btLiveEl('div', 'bt-live-rows');
   d.appendChild(body);
-  if (d.open) btLiveDetails(body, mo);
+  if (d.open) btLiveDetails(body, mo, a);
   d.addEventListener('toggle', function () {
     _btLive.open[key] = d.open;
-    if (d.open && !body.firstChild) btLiveDetails(body, btLiveModel());
+    if (d.open && !body.firstChild) btLiveDetails(body, btLiveModel(), a);
   });
   d.onclick = function (e) { e.stopPropagation(); };
   block.appendChild(d);
