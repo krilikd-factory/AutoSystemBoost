@@ -8970,7 +8970,7 @@ done
 cp "$T/pol" "$M/runtime/asb_evolution_exec.policy"
 # --- No arbitrary input: actions take no knob, value, path or command; an unknown action is denied.
 r="$(x gate 'membus_off;rm -rf /' || true)"; [ "$r" = 'gate|membus_off;rm -rf /|deny|unknown_action' ] || fail "an unknown action: $r"
-r="$(x start-aa /sys/devices/x 9 || true)"; grep -q 'knob=membus_off|kind=run|plan=AAAAAA|arm=0|champ=0|' "$T/dev/pin" || fail "arguments reached the request: $(cat "$T/dev/pin")"
+r="$(x start-aa /sys/devices/x 9 || true)"; grep -q 'knob=membus_off|kind=run|plan=AAAAAAAA|arm=0|champ=0|' "$T/dev/pin" || fail "arguments reached the request: $(cat "$T/dev/pin")"
 grep -c . "$T/dev/pin" | grep -qx 1 || fail "the request is not one line"
 [ "$(stat -c %a "$T/dev/pin")" = 600 ] || fail "the request is readable by others"
 E1="$(pinexp)"
@@ -8978,23 +8978,23 @@ E1="$(pinexp)"
 # holdout, window, metrics, harm gates, exclusions, identity and generation.
 _c="$(grep "|note:proposal|exp=$E1;" "$T/d/journal")"
 for f in kind=aa schema=1 xpolicy= xengine= gen= id=0123456789ab:aaaaaaaaaaaa: stack= knob=membus_off ctx=screen_off_quiet_idle champ=0 arm=0 changes=0 system_writes=0 owner=smart_lab \
-         iface=evo_pin readback=ab: restore=champion restore_verify=rp: plan=AAAAAA holdout=ababa window= metrics= harm= excl=short ttl_h=36; do
+         iface=evo_pin readback=ab: restore=champion restore_verify=rp: plan=AAAAAAAA holdout=ababa window= metrics= harm= excl=short ttl_h=36; do
   printf '%s' "$_c" | grep -q "$f" || fail "the contract lacks $f: $_c"; done
 # --- A/A running: no second experiment, the budget is one a day.
 out="$(x status)"; [ "$(kv "$out" x_state)" = aa_running ] && [ "$(kv "$out" field_aa)" = running ] && [ "$(ctl "$out" stop)" = 1:- ] || fail "A/A running: $(kv "$out" x_state)"
 case "$(ctl "$out" start_aa)" in 0:*experiment_running*) : ;; *) fail "a second experiment was allowed" ;; esac
 # V66 test49: a running A/A shows its own progress (field 04.12: 3 of 6 windows measured overnight
 # while the page said "0 of 3 pairs"). Two kept windows and one the owner could not use.
-echo "acc|$E1|AAAAAA|0|0|1|2|$W|7" >> "$T/dev/out"
+echo "acc|$E1|AAAAAAAA|0|0|1|2|$W|7" >> "$T/dev/out"
 echo "win|$E1|0|A|0|kept|2400|60.0|4000000|3990000|60|60|300|300|301|-1.00|0|1|none|$((W + 2500))" >> "$T/dev/out"
 echo "win|$E1|1|A|0|busy|2400|0.0|4000000|3990000|60|60|300|300|301|-1.00|40|1|none|$((W + 5000))" >> "$T/dev/out"
 echo "win|$E1|1|A|0|kept|2400|60.3|4000000|3990000|60|60|300|300|301|-1.00|0|1|none|$((W + 7500))" >> "$T/dev/out"
 out="$(x status)"
-[ "$(kv "$out" x_prog_n)" = 6 ] && [ "$(kv "$out" x_prog_kept)" = 2 ] && [ "$(kv "$out" x_prog_rejected)" = 1 ] && [ "$(kv "$out" x_prog_reasons)" = busy:1 ] && \
+[ "$(kv "$out" x_prog_n)" = 8 ] && [ "$(kv "$out" x_prog_kept)" = 2 ] && [ "$(kv "$out" x_prog_rejected)" = 1 ] && [ "$(kv "$out" x_prog_reasons)" = busy:1 ] && \
   [ "$(kv "$out" x_prog_pairs)" = 1 ] && [ "$(kv "$out" x_prog_last_ts)" = $((W + 7500)) ] && [ "$(kv "$out" x_prog_started)" = "$W" ] || \
   fail "running A/A progress: $(printf '%s\n' "$out" | grep '^x_prog_' | tr '\n' ' ')"
 printf '%s\n' "$out" | grep -qx 'debt|aa_pairs|1|3' || fail "live A/A pairs not in the evidence debt: $(printf '%s\n' "$out" | grep '^debt|aa_pairs')"
-sed -i "/^acc|$E1|AAAAAA|/d;/^win|$E1|[01]|A|0|\(kept\|busy\)|2400|\(60.0\|0.0\|60.3\)|.*|1|none|/d" "$T/dev/out" "$T/d/exp/windows"
+sed -i "/^acc|$E1|AAAAAAAA|/d;/^win|$E1|[01]|A|0|\(kept\|busy\)|2400|\(60.0\|0.0\|60.3\)|.*|1|none|/d" "$T/dev/out" "$T/d/exp/windows"
 # --- A no-op bias: the champion measured against itself comes out 10 % different -> A/A failed,
 #     and every A/B/A path stays blocked.
 emit "$E1" AAAAAA 60 60 $W
@@ -9005,7 +9005,16 @@ case "$(ctl "$out" start_aba)" in 0:*field_AA_missing*) : ;; *) fail "A/B/A allo
 r="$(NOW=$((W + 16000)) x start-aba confirm || true)"; printf '%s\n' "$r" | grep -q '^result=blocked' && [ ! -e "$T/dev/pin" ] || fail "start-aba after a failed A/A: $r"
 grep -q "|note:verdict|exp=$E1;kind=aa;verdict=failed;why=field_AA_failed;" "$T/d/journal" || fail "the failed A/A is not in the journal"
 # --- A healthy A/A the next day.
-NOW=$((W + 90000)) x start-aa >/dev/null; E2="$(pinexp)"; emit "$E2" AAAAAA 60 60 $((W + 90000))
+NOW=$((W + 90000)) x start-aa >/dev/null; E2="$(pinexp)"; emit "$E2" AAAAAAAA 60 60 $((W + 90000))
+# V66 test36: this healthy A/A drifts all night (50 -> 85 mW, 5 mW a window, as one owner night
+# went 50, 63, 63, 69, 70) and its sixth window caught morning traffic. Read pair by pair (the
+# later window against the earlier one) the drift came out +10, +8, +6 % and failed an A/A
+# that changed nothing; with the A/B/A estimator it cancels, and the 8-window plan keeps three
+# pairs past the spoiled window.
+for i in 0 1 2 3 4 5 6 7; do
+  sed -i "s/^\(win|$E2|$i|A|0|kept|2400|\)[0-9.]*|\(.*|301|\)-1.00|/\1$((50 + 5 * i)).0|\20.00|/" "$T/dev/out"; done
+sed -i "s/^\(win|$E2|5|A|0|kept|.*|301|\)0.00|/\16.44|/" "$T/dev/out"
+[ "$(grep -c "^win|$E2|[0-7]|A|0|kept|2400|[5-8][05].0|.*|301|0.00|" "$T/dev/out")" = 7 ] && grep -q "^win|$E2|5|A|0|kept|2400|75.0|.*|301|6.44|" "$T/dev/out" || fail "drift fixture: $(grep "^win|$E2|" "$T/dev/out")"
 out="$(NOW=$((W + 110000)) x status)"
 [ "$(kv "$out" x_aa_state)" = passed ] && [ "$(kv "$out" x_state)" = ready_for_manual_aba ] && [ "$(ctl "$out" start_aba)" = 1:- ] || fail "healthy A/A: $(kv "$out" x_aa_state) $(ctl "$out" start_aba)"
 # --- A/B/A needs an explicit confirmation; the request is the next existing step only.
@@ -9253,7 +9262,7 @@ fi
 # A/A asks the owner for the champion only: no B in its plan, its arm is the champion.
 reset_x; rm -f "$T/dev/pin" "$T/dev/out"
 o="$(x start-aa)"; [ "$(kv "$o" result)" = accepted ] || fail "A/A start: $o"
-grep -q '|plan=AAAAAA|arm=0|champ=0|' "$T/dev/pin" || fail "A/A pin carries a challenger: $(cat "$T/dev/pin")"
+grep -q '|plan=AAAAAAAA|arm=0|champ=0|' "$T/dev/pin" || fail "A/A pin carries a challenger: $(cat "$T/dev/pin")"
 case "$(sed -n 's/.*|plan=\([A-Za-z]*\)|.*/\1/p' "$T/dev/pin")" in *[Bb]*) fail 'A/A plan has B windows' ;; esac
 x stop >/dev/null 2>&1 || true; reset_x; rm -f "$T/dev/pin"
 # ---- A tampered COPY of the journal: fail closed there, source untouched.

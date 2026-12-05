@@ -115,7 +115,14 @@ _asb_dsp_advanced_publish() {
   _asb_dsp_advanced_prop clarity "$_dv"
   _dv="$(_cfg dsp_rumble)"; case "$_dv" in 35|50|70) ;; *) _dv=0 ;; esac
   _asb_dsp_advanced_prop rumble_hz "$_dv"
-  _eq_route="$(getprop persist.asb.dsp.route 2>/dev/null)"
+  _asb_publish_route_eq "$(getprop persist.asb.dsp.route 2>/dev/null)"
+}
+# The three EQ bands of one output (speaker, wired or bt) from governor.conf. Shared by every
+# apply and by "route-eq", which the DSP route watcher in service.sh runs when the music moves
+# to another output: the bands used to be published only at an apply, so moving from the
+# speaker to a USB DAC or to Bluetooth kept the speaker's EQ until the WebUI was opened.
+_asb_publish_route_eq() {
+  _eq_route="$1"
   case "$_eq_route" in speaker|wired|bt) ;; *) _eq_route=speaker ;; esac
   _b=0
   while [ "$_b" -lt 3 ]; do
@@ -137,6 +144,22 @@ _asb_dsp_advanced_publish() {
 # daemon hands the new gain to the live effect over binder, so there is no need to tear the
 # audio stack down and no momentary drop-out when the slider moves.
 _mode="${1:-all}"
+
+# "route-eq <route>": only the EQ bands of the output the music now plays on. Run by the DSP
+# route watcher (service.sh) after it published the new route; the watcher then wakes the attach
+# daemon, which hands the effect its parameters again (the bands are re-read). Exit 0 when a band
+# moved. The call link (bt_sco) keeps the bands it had: the attacher passes calls through at
+# unity, and the media output's EQ is the one wanted when the call ends.
+if [ "$_mode" = "route-eq" ]; then
+  case "${2:-}" in
+    speaker|wired|bt)
+      _mwake=0
+      _asb_publish_route_eq "$2"
+      if [ "$_mwake" = 1 ]; then echo "route eq: $2 bands published"; exit 0; fi
+      echo "route eq: $2 bands unchanged"; exit 1 ;;
+    *) echo "route eq: kept for route ${2:-none}"; exit 1 ;;
+  esac
+fi
 
 # A manual WebUI action is explicit consent to restore this selected policy after a reboot.
 # The internal `boot`/`mirror` modes must never create consent on their own.
