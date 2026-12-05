@@ -4480,9 +4480,6 @@ html.asb-rest :not(.asb-cosmic-loading):not(.asb-cosmic-loading *)::after { anim
 .cmp-actions .bfx-btn { flex: 1 1 0; min-width: 0; }
 .cmp-rows { margin: 2px 0 8px; }
 .bfx-note { margin-top: 8px; font-size: 11.5px; color: var(--text-tertiary); }
-.lsp-cat-row { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-.lsp-cat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); }
-.lsp-cat-row .bfx-btn { align-self: flex-start; }
 .bfx-note:empty { display: none; }
 html[data-asb-theme="light"] .bfx-emblem { color: #08906c; }
 html[data-asb-theme="light"] .bfx-chip.is-ready, html[data-asb-theme="light"] .bfx-chip.is-ok { color: #06704f; }
@@ -13625,56 +13622,6 @@ async function cnGmsToggle() {
   else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
   await cnGmsLoad();
 }
-/* Plan 4 L7: checked LSPosed fixes for ColorOS (runtime/asb_lsp_catalog.sh, read-only). ASB ships
- * and installs none of them; each row says what it fixes, where it applies and whether it is
- * installed, enabled and scoped as its author says. Shown on Oppo-family ROMs only. */
-const LSP_CATALOG = [
-  { id: 'fcmfix', name: 'FCMFix ColorOS', key: 'inf_lsp_fcm', def: 'Push notifications (FCM) on Chinese ColorOS 16/17. Scope: System Framework and Battery (com.oplus.battery). MIT.', url: 'https://github.com/ByteJuno/fcmfix-coloros' },
-  { id: 'aodnotify', name: 'AOD Notify', key: 'inf_lsp_aod', def: 'Notification banners and cards on the ColorOS 17 Always-On Display. Scope: System UI and Always-On Display (com.oplus.aod). GPL-3.0.', url: 'https://github.com/Makish003/AodNotify' },
-  { id: 'fkcoloros', name: 'FKColorOS', key: 'inf_lsp_fk', def: 'Makes ColorOS 17 behaviours configurable: ads in Weather and Theme Store, launcher, hidden apps, auto-brightness. Tested on a OnePlus 15. No open-source licence.', url: 'https://github.com/Mubai-meng/FKColorOS' }
-];
-function cfgRenderLspCatalogCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card lsp-cat-card'); card.id = 'lspCatCard'; card.hidden = true;
-  const head = bfxEl('div', 'bfx-head');
-  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('zygisk_hooks'); head.appendChild(em);
-  const titles = bfxEl('div', 'bfx-titles');
-  titles.appendChild(bfxEl('div', 'bfx-title', T('inf_lsp_title', 'LSPosed fixes for ColorOS')));
-  head.appendChild(titles); card.appendChild(head);
-  const txt = bfxEl('div', 'bfx-desc'); txt.id = 'lspCatText'; card.appendChild(txt);
-  const rows = bfxEl('div', 'lsp-cat-rows'); rows.id = 'lspCatRows'; card.appendChild(rows);
-  list.appendChild(card);
-  cfgInfLater('lspcat', lspCatLoad);
-}
-async function lspCatLoad() {
-  let o = '';
-  try { o = ((await run('sh ' + MD + '/runtime/asb_lsp_catalog.sh status')) || {}).stdout || ''; } catch (e) { return; }
-  lspCatPaint(gnssXtraParse(o));
-}
-function lspCatPaint(s) {
-  const c = _el('lspCatCard'), rows = _el('lspCatRows');
-  if (!c || !rows) return;
-  if (s.rom !== 'oplus') { c.hidden = true; return; }
-  _el('lspCatText').textContent = T('inf_lsp_hint', 'Checked LSPosed modules that fix ColorOS problems. ASB does not ship or install them: the button opens the author\'s page.') +
-    (s.lsposed === 'yes' ? '' : '\n' + T('inf_lsp_nolsp', 'LSPosed is not installed: these modules need it.'));
-  _el('lspCatText').style.whiteSpace = 'pre-line';
-  rows.textContent = '';
-  LSP_CATALOG.forEach(function (m) {
-    const st = s['mod_' + m.id] || 'missing';
-    const row = bfxEl('div', 'bfx-note lsp-cat-row');
-    const top = bfxEl('div', 'lsp-cat-top');
-    top.appendChild(bfxEl('b', '', m.name));
-    const chip = bfxEl('span', 'bfx-chip ' + (st === 'enabled' ? 'is-ok' : st === 'missing' ? 'is-off' : 'is-wait'));
-    chip.textContent = st === 'enabled' ? T('inf_lsp_st_on', 'Enabled') : st === 'scope' ? T('inf_lsp_st_scope', 'Scope missing: %1').replace('%1', s['miss_' + m.id] || '?')
-      : st === 'disabled' || st === 'installed' ? T('inf_lsp_st_off', 'Installed, not enabled') : T('inf_lsp_st_none', 'Not installed');
-    top.appendChild(chip); row.appendChild(top);
-    row.appendChild(bfxEl('div', '', T(m.key, m.def)));
-    const b = bfxEl('button', 'bfx-btn bfx-secondary'); b.type = 'button'; b.textContent = T('inf_lsp_open', 'Author\'s page');
-    b.onclick = function (e) { e.stopPropagation(); run("am start -a android.intent.action.VIEW -d '" + m.url + "' >/dev/null 2>&1"); };
-    row.appendChild(b);
-    rows.appendChild(row);
-  });
-  c.hidden = false;
-}
 function cfgRenderScreenshotFixCard(list) {
   /* V66 test38: half the height. Search, app list, add (+) and refresh share one row (the
    * buttons keep their full names as label/tooltip), description and notes fold under "Details", and the
@@ -16160,7 +16107,6 @@ function cfgRenderGroup(list, groupId) {
       cfgRenderGnssXtraCard(list);
       cfgRenderAaWifiCard(list);
       cfgRenderCnGmsCard(list);
-      cfgRenderLspCatalogCard(list);
       cfgRenderPackageFixCards(list, sectionItems);
     }
     else if (section.card === 'junkcleanup') cfgRenderJunkCleanupCard(list);

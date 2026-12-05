@@ -3035,10 +3035,6 @@ else
     P "  Google features on CN ROM (L6): ${_cg:-no answer}"
     [ -s /data/adb/asb/cn_gms/log ] && P "  Google features last: $(tail -n 1 /data/adb/asb/cn_gms/log 2>/dev/null)"
   fi
-  if [ -f "$MODDIR/runtime/asb_lsp_catalog.sh" ]; then
-    _lc="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lsp_catalog.sh" status 2>/dev/null | grep -E '^(major|lsposed|db|mod_[a-z]+|miss_[a-z]+)=' | tr '\n' ' ')"
-    P "  LSPosed fixes for ColorOS (L7): ${_lc:-no answer}"
-  fi
   # L8: Wi-Fi 7 MLO. Only the shell command names and the mode word - never a network name or address.
   _mlo="$(cmd wifi help 2>/dev/null | grep -oiE '^[[:space:]]*[a-z][a-z0-9-]*mlo[a-z0-9-]*' | tr -d ' \t' | sort -u | tr '\n' ' ')"
   P "  Wi-Fi 7 MLO (L8): shell commands: ${_mlo:-none}"
