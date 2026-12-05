@@ -2495,6 +2495,7 @@ case "$_dsp_ring_st" in
   state=music_on_primary*) NOTE "  ringtone: music plays on the primary output, so the music effect already covers ringtones there; a second instance would add its gain to the music" ;;
   state=no_primary*) NOTE "  ringtone: the audio policy lists no primary output - nothing to attach the ringtone instance to" ;;
   state=create_failed*) NOTE "  ringtone: AudioFlinger refused the instance on the primary output (see the attacher log with debug on)" ;;
+  state=no_port_list*) NOTE "  ringtone: this Android's audio client has neither form of the output list the attacher looks for, so only the ringtone instance is left out; music is not affected" ;;
 esac
 if [ "$(cfg dsp_ring)" = 3 ] || [ "$(cfg dsp_ring)" = 6 ]; then
   if [ -f /data/adb/asb/asb_dsp_attach ] && ! grep -aq 'persist.asb.dsp.ring_gain_mb' /data/adb/asb/asb_dsp_attach 2>/dev/null; then
@@ -2645,6 +2646,19 @@ if [ -n "$_att_pids" ]; then
   done
 else
   NOTE "attach daemon: NOT running - nothing creates the effect; the next playback start lets ASB start it (V66 test40)"
+  # V66 test37: why it is not running. The dynamic linker's list mode links the binary and
+  # exits before any of its code runs, so this starts nothing; a symbol this Android no
+  # longer has (Android 17 changed AudioSystem::listAudioPorts) shows up here as
+  # "cannot locate symbol", which the launcher's /dev/null output never kept.
+  if [ -f /data/adb/asb/asb_dsp_attach ] && [ -x /system/bin/linker64 ]; then
+    _att_ld="$(timeout 10 /system/bin/linker64 --list /data/adb/asb/asb_dsp_attach 2>&1 | grep -iE 'cannot|not found|error' | head -n 3 | cut -c1-220)"
+    if [ -n "$_att_ld" ]; then
+      P "  [FAIL] attacher cannot start on this Android (dynamic linker):"; FAIL=$((FAIL+1))
+      printf '%s\n' "$_att_ld" | while IFS= read -r _al; do P "         $_al"; done
+    else
+      NOTE "  attacher links on this Android (dynamic linker list mode found no missing library or symbol)"
+    fi
+  fi
 fi
 grep -E 'action=dsp_attach_started|action=dsp_follow' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 3 \
   | while IFS= read -r _al; do NOTE "  $_al"; done
