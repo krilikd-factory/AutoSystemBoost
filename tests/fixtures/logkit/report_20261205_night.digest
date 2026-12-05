@@ -108,3 +108,15 @@ cfg	key=perf_ceiling_pct	value=100
 hist	started=2026-12-04 16:29	night=-	drain=6.6	jank=2.8	cpu=44	clamps=3	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test56	elapsed=188	on_pct=85	off_min=27	dm=3
 hist	started=2026-12-03 23:23	night=0.6	drain=3.4	jank=1.4	cpu=60	clamps=2	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test47	elapsed=559	on_pct=32	off_min=381	dm=3
 hist	started=2026-12-03 14:31	night=-	drain=2.9	jank=1.3	cpu=67	clamps=1	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test40	elapsed=16	on_pct=100	off_min=0	dm=3
+applabel	pkg=com.example.app1	label=App 1
+applabel	pkg=com.example.app2	label=App 2
+applabel	pkg=com.example.app3	label=App 3
+applabel	pkg=com.example.app4	label=App 4
+applabel	pkg=com.example.app5	label=App 5
+applabel	pkg=com.example.app6	label=App 6
+applabel	pkg=com.example.app7	label=App 7
+applabel	pkg=com.example.app8	label=App 8
+applabel	pkg=com.example.app9	label=App 9
+applabel	pkg=com.example.app10	label=App 10
+applabel	pkg=com.example.app11	label=App 11
+applabel	pkg=com.example.app12	label=App 12
