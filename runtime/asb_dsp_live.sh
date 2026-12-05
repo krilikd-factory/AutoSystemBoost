@@ -196,19 +196,87 @@ asb_dsp_live_threads() {
       return (n == 0) ? "MIXER" : (n == 1) ? "DIRECT" : (n == 2) ? "DUPLICATING" : (n == 4) ? "OFFLOAD" : \
              (n == 5) ? "MMAP_PLAYBACK" : (n == 7) ? "SPATIALIZER" : (n == 8) ? "BIT_PERFECT" : s
     }
-    function out() { if (nm != "") printf "%s type=%s rate=%s standby=%s dev=%s asb=%d\n", nm, tyname(ty), (rt == "" ? "?" : rt), (sb == "" ? "?" : sb), (dv == "" ? "-" : dv), ef }
+    function out() { if (nm != "") printf "%s type=%s rate=%s standby=%s dev=%s asb=%d%s\n", nm, tyname(ty), (rt == "" ? "?" : rt), (sb == "" ? "?" : sb), (dv == "" ? "-" : dv), ef, (fg == "" ? "" : " flags=" fg) }
     /^[ \t]*Output thread / {
       out(); t = $0; nm = t; sub(/.*name /, "", nm); sub(/,.*/, "", nm)
       ty = "?"
       if (t ~ /\(/) { ty = t; sub(/.*\(/, "", ty); sub(/\).*/, "", ty) }
       else if (t ~ /type [0-9]+/) { ty = t; sub(/.*type /, "", ty); sub(/[^0-9].*/, "", ty) }
-      rt = ""; sb = ""; dv = ""; ef = 0; next
+      rt = ""; sb = ""; dv = ""; ef = 0; fg = ""; next
     }
     /^[ \t]*(Input|Record|Mmap capture) thread / { out(); nm = ""; next }
     nm == "" { next }
     /^[ \t]*Standby: / && sb == "" { v = $0; sub(/.*Standby: */, "", v); sub(/[^a-z].*/, "", v); sb = v; next }
     /^[ \t]*Sample rate: [0-9]+/ && rt == "" { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); rt = v; next }
     /Output devices?:/ && dv == "" { v = $0; if (v ~ /\(/) { sub(/.*\(/, "", v); sub(/\).*/, "", v) } else { sub(/.*: */, "", v) }; gsub(/AUDIO_DEVICE_OUT_/, "", v); gsub(/[ \t]+/, "", v); dv = v; next }
+    /AudioStreamOut: .* flags 0x[0-9a-fA-F]+ \(/ && fg == "" { v = $0; sub(/.*flags 0x[0-9a-fA-F]+ \(/, "", v); sub(/\).*/, "", v); gsub(/AUDIO_OUTPUT_FLAG_/, "", v); gsub(/[ \t]/, "", v); fg = v; next }
     /- UUID: a5b10001-7e55-4c60-9f21-/ { ef++; next }
     END { out() }' | head -n 16
+}
+
+# asb_dsp_live_a2dp_ports [audio_policy dump] - the connected A2DP device's own profile (the
+# rates a mixer may open at), then the output mix ports audio policy can route to Bluetooth
+# A2DP: name, flags, formats, sample rates. The DSP needs the music on a mixer; a
+# player's Hi-Res mode takes a DIRECT port instead, and the mixer runs at whatever rate its own
+# port allows. Device addresses are never printed: a port counts as A2DP from the device type.
+asb_dsp_live_a2dp_ports() {
+  if [ -n "${1:-}" ]; then
+    cat "$1" 2>/dev/null
+  else
+    dumpsys media.audio_policy 2>/dev/null
+  fi | awk '
+    function add(l, v) { if (v == "" || index("," l ",", "," v ",")) return l; return (l == "") ? v : l "," v }
+    function out() {
+      if (pn != "" && a2) printf "module=%s port=\"%s\" flags=%s formats=%s rates=%s\n", mod, pn, (fl == "" ? "-" : fl), (fm == "" ? "-" : fm), (rs == "" ? "-" : rs)
+      pn = ""; a2 = 0
+    }
+    function dout() { if (da) printf "device=BLUETOOTH_A2DP rates=%s formats=%s\n", (dr == "" ? "-" : dr), (df == "" ? "-" : df); da = 0; dr = ""; df = "" }
+    /Available output devices/ { av = 1; next }
+    av && /Available input devices|Hardware modules \(/ { dout(); av = 0 }
+    av && /Port ID: / { dout(); da = ($0 ~ /BLUETOOTH_A2DP/) ? 1 : 0; next }
+    av && da && /AUDIO_FORMAT_[A-Z0-9_]+/ && /"; / { v = $0; sub(/.*AUDIO_FORMAT_/, "", v); sub(/[^A-Z0-9_].*/, "", v); df = add(df, v); next }
+    av && da && /sampling rates: / { v = $0; sub(/.*sampling rates: */, "", v); gsub(/[ \t]/, "", v); n = split(v, a, ","); for (i = 1; i <= n; i++) dr = add(dr, a[i]); next }
+    /Hardware modules \(/ { hw = 1; next }
+    !hw { next }
+    /^ *[0-9]+\. Handle: [0-9-]+; "/ { out(); m = $0; sub(/^[^"]*"/, "", m); sub(/".*/, "", m); mod = m; sec = ""; next }
+    /- Output MixPorts/ { out(); sec = "out"; next }
+    /- (Input MixPorts|Declared devices|Dynamic devices|Audio Routes)|[Dd]ump:/ { out(); sec = ""; next }
+    sec != "out" { next }
+    /^ *[0-9]+\. "[^"]*"; 0x[0-9a-fA-F]+/ {
+      out(); p = $0; sub(/^[^"]*"/, "", p); n = p; sub(/".*/, "", n); pn = n
+      f = p; sub(/^[^;]*; */, "", f)
+      if (f ~ /\(/) { sub(/^[^(]*\(/, "", f); sub(/\)[^)]*$/, "", f) }
+      gsub(/AUDIO_OUTPUT_FLAG_/, "", f); gsub(/[ \t]/, "", f); fl = f; fm = ""; rs = ""
+      a2 = (mod ~ /[Aa]2[Dd][Pp]|[Bb]luetooth/) ? 1 : 0; next
+    }
+    pn == "" { next }
+    /AUDIO_FORMAT_[A-Z0-9_]+/ && /"; / {
+      v = $0; sub(/.*AUDIO_FORMAT_/, "", v); sub(/[^A-Z0-9_].*/, "", v); fm = add(fm, v)
+      if ($0 ~ /\[dynamic rates\]/) rs = add(rs, "dynamic"); next
+    }
+    /sampling rates: / { v = $0; sub(/.*sampling rates: */, "", v); gsub(/[ \t]/, "", v); n = split(v, a, ","); for (i = 1; i <= n; i++) rs = add(rs, a[i]); next }
+    /BLUETOOTH_A2DP/ { a2 = 1; next }
+    END { dout(); out() }' | head -n 12
+}
+
+# asb_dsp_live_a2dp_xml [file...] - the same ports as the vendor XML files declare them, for
+# comparing what the HAL reports with what is on disk: mix ports whose name says Bluetooth,
+# A2DP or hi-res, and the routes into an A2DP sink.
+asb_dsp_live_a2dp_xml() {
+  _adx_f="$*"
+  [ -n "$_adx_f" ] || _adx_f="$(ls /vendor/etc/audio_policy_configuration*.xml /vendor/etc/audio/*/audio_policy_configuration*.xml /vendor/etc/audio/audio_policy_configuration*.xml /odm/etc/audio_policy_configuration*.xml /odm/etc/audio/*/audio_policy_configuration*.xml /vendor/etc/bluetooth_audio_policy_configuration*.xml 2>/dev/null)"
+  for _adx in $_adx_f; do
+    [ -r "$_adx" ] || continue
+    awk -v F="$_adx" '
+      function attr(s, k,   v) { v = s; if (v !~ (k "=\"")) return ""; sub(".*" k "=\"", "", v); sub(/".*/, "", v); return v }
+      /<mixPort/ { mp = 1; nm = attr($0, "name"); rl = attr($0, "role"); fl = attr($0, "flags"); rs = "" }
+      mp && /<profile/ { v = attr($0, "samplingRates"); if (v != "") rs = (rs == "") ? v : rs "," v }
+      mp && (/<\/mixPort>/ || (/<mixPort/ && /\/>/)) {
+        mp = 0
+        if (rl == "source" && nm ~ /[Aa]2[Dd][Pp]|[Bb]luetooth|BT|[Hh]i-?[Rr]es|[Hh][Ii][Ff][Ii]/) { printf "%s: mixPort \"%s\" flags=%s rates=%s\n", F, nm, (fl == "" ? "-" : fl), (rs == "" ? "dynamic" : rs); c++ }
+      }
+      /<route/ { rb = ""; ro = 1 }
+      ro { rb = rb " " $0; if ($0 ~ /\/>|<\/route>/) { ro = 0; sk = attr(rb, "sink"); if (sk ~ /A2DP/) { printf "%s: route %s <- %s\n", F, sk, attr(rb, "sources"); c++ } } }
+      c >= 10 { exit }' "$_adx" 2>/dev/null
+  done | head -n 16
 }

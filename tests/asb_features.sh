@@ -15590,6 +15590,71 @@ grep -qx 'AudioOut_25 type=MIXER rate=48000 standby=yes dev=SPEAKER asb=1' "$T/t
 grep -qx 'AudioOut_9D type=OFFLOAD rate=192000 standby=no dev=BLUETOOTH_A2DP asb=0' "$T/threads" || f "thread table, offload: $(cat "$T/threads")"
 grep -q 'AudioIn' "$T/threads" && f "thread table lists an input thread"
 grep -q 'asb_dsp_live_threads | while' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not print the thread table"
+printf '%s\n' "Output thread 0xd, name AudioOut_8D, tid 4, type 1 (DIRECT):" "  Standby: no" "  Sample rate: 192000 Hz" "  AudioStreamOut: 0x1 flags 0x1 (AUDIO_OUTPUT_FLAG_DIRECT)" "  Output devices: 0x80 (AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)" > "$T/directflags"
+asb_dsp_live_threads "$T/directflags" | grep -qx 'AudioOut_8D type=DIRECT rate=192000 standby=no dev=BLUETOOTH_A2DP asb=0 flags=DIRECT' || f "thread table, output flags: $(asb_dsp_live_threads "$T/directflags")"
+cat > "$T/apm" <<'APM'
+- Available output devices (2):
+  1. Port ID: 3; "Speaker"; {AUDIO_DEVICE_OUT_SPEAKER, @:}
+       - Profiles (1):
+          1. ""; AUDIO_FORMAT_PCM_16_BIT (0x1)
+             sampling rates: 48000
+  2. Port ID: 7; "BT A2DP Out"; {AUDIO_DEVICE_OUT_BLUETOOTH_A2DP, @:00:11:22:33:44:55}
+       - Profiles (1):
+          1. ""; [dynamic rates]; AUDIO_FORMAT_PCM_16_BIT (0x1)
+             sampling rates: 48000
+- Available input devices (0):
+ Hardware modules (2):
+  1. Handle: 10; "primary"
+  - Output MixPorts (2):
+     1. "primary output"; 0x0006 (AUDIO_OUTPUT_FLAG_PRIMARY|AUDIO_OUTPUT_FLAG_FAST)
+       - Profiles (1):
+          1. ""; AUDIO_FORMAT_PCM_16_BIT (0x1)
+             sampling rates: 48000
+             channel masks: 0x0003
+       - Supported devices (1):
+          1. Port ID: 3; "Speaker"; {AUDIO_DEVICE_OUT_SPEAKER, @:}
+     2. "a2dp hires"; 0x0001 (AUDIO_OUTPUT_FLAG_DIRECT)
+       - Profiles (1):
+          1. ""; AUDIO_FORMAT_PCM_24_BIT_PACKED (0x4)
+             sampling rates: 96000, 192000
+       - Supported devices (1):
+          1. Port ID: 7; "BT A2DP Out"; {AUDIO_DEVICE_OUT_BLUETOOTH_A2DP, @:00:11:22:33:44:55}
+  2. Handle: 18; "bluetooth"
+  - Output MixPorts (1):
+     1. "a2dp output"; 0x0000 (AUDIO_OUTPUT_FLAG_NONE)
+       - Profiles (1):
+          1. ""; [dynamic format][dynamic channels][dynamic rates]; AUDIO_FORMAT_PCM_16_BIT (0x1)
+             sampling rates: 44100, 48000
+  - Input MixPorts (1):
+     1. "a2dp input"; 0x0000 (AUDIO_INPUT_FLAG_NONE)
+APM
+asb_dsp_live_a2dp_ports "$T/apm" > "$T/ports"
+grep -qx 'module=primary port="a2dp hires" flags=DIRECT formats=PCM_24_BIT_PACKED rates=96000,192000' "$T/ports" || f "A2DP ports, direct: $(cat "$T/ports")"
+grep -qx 'module=bluetooth port="a2dp output" flags=NONE formats=PCM_16_BIT rates=dynamic,44100,48000' "$T/ports" || f "A2DP ports, mixer: $(cat "$T/ports")"
+grep -qx 'device=BLUETOOTH_A2DP rates=48000 formats=PCM_16_BIT' "$T/ports" || f "A2DP device profile: $(cat "$T/ports")"
+grep -q 'primary output\|a2dp input' "$T/ports" && f "A2DP ports list a speaker or input port: $(cat "$T/ports")"
+grep -q '00:11:22' "$T/ports" && f "A2DP ports print a device address"
+cat > "$T/apc.xml" <<'XML'
+<module name="bluetooth" halVersion="2.0">
+  <mixPorts>
+    <mixPort name="a2dp output" role="source"/>
+    <mixPort name="hifi_playback" role="source" flags="AUDIO_OUTPUT_FLAG_DIRECT">
+      <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED" samplingRates="96000,192000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+    </mixPort>
+    <mixPort name="deep_buffer" role="source" flags="AUDIO_OUTPUT_FLAG_DEEP_BUFFER"/>
+  </mixPorts>
+  <routes>
+    <route type="mix" sink="BT A2DP Out"
+           sources="a2dp output,hifi_playback"/>
+  </routes>
+</module>
+XML
+asb_dsp_live_a2dp_xml "$T/apc.xml" > "$T/xmlports"
+grep -qx "$T/apc.xml: mixPort \"a2dp output\" flags=- rates=dynamic" "$T/xmlports" || f "xml A2DP mixer port: $(cat "$T/xmlports")"
+grep -qx "$T/apc.xml: mixPort \"hifi_playback\" flags=AUDIO_OUTPUT_FLAG_DIRECT rates=96000,192000" "$T/xmlports" || f "xml hi-res port: $(cat "$T/xmlports")"
+grep -qx "$T/apc.xml: route BT A2DP Out <- a2dp output,hifi_playback" "$T/xmlports" || f "xml route over two lines: $(cat "$T/xmlports")"
+grep -q deep_buffer "$T/xmlports" && f "xml lists a port that is not Bluetooth or hi-res"
+grep -q 'asb_dsp_live_a2dp_ports | while' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not print the A2DP ports"
 grep -q "grep -E 'ASB (process|device|configure|reconfigure):'" "$ROOT/tools/asb_diag.sh" || f "asbdiag does not print the effect's own trace"
 grep -q 'LOG(WARNING) << "ASB device: count="' "$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp" || f "the effect does not log the device it was given"
 grep -q '<< " allowed=" << mDeviceAllowed << " dev_known="' "$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp" || f "the process trace does not say whether the output filter allows processing"
