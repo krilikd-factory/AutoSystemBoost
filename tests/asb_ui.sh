@@ -2682,7 +2682,7 @@ need "$UI" 'debugActionWaitClose();'
 need "$UI" 'await debugFrame();'
 need "$UI" "'diag-start' : 'full-day-start'"
 need "$UI" 'runtime/asb_debug_support.sh diag-status'
-need "$UI" 'async function debugDiagPoll()'
+need "$UI" 'async function debugDiagPoll(plan)'
 need "$UI" 'async function debugFullDayPoll()'
 need "$UI" 'runtime/asb_debug_support.sh status'
 awk '
@@ -2727,6 +2727,178 @@ for locale in "$ROOT"/webroot/i18n/*.json; do
 done
 
 echo 'PASS debug support WebUI/helper contract'
+)
+
+t_asbdiag_splash_eta() (
+# asbsplash1: the asbdiag splash keeps moving and counts down the seconds left.
+#
+# It froze mid-run on the owner's phone while the log kept being collected: its spinner,
+# pulse and track were stopped by html[data-asb-effects="reduced"], which is also the
+# automatic jank fallback (three slow frames, never cleared) - and the splash's own 350 ms
+# synchronous status polls during a busy asbdiag were what made frames slow. The scene now
+# answers only to the OS reduced-motion query, animates transform/opacity alone, polls far
+# less often, and shows a countdown that the compositor moves by itself (one steps()
+# transform over a reel of lines), based on this phone's previous run lengths.
+set -euo pipefail
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+UI="$ROOT/webroot/index.html"
+HELPER="$ROOT/runtime/asb_debug_support.sh"
+fail() { echo "FAIL asbdiag splash eta: $*" >&2; exit 1; }
+need() { grep -Fq -- "$2" "$1" || fail "missing [$2] in ${1##*/}"; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+
+# 1. The cause: the jank fallback must not stop the progress scene; OS reduced motion still does.
+grep -E 'data-asb-effects="reduced"\][^{]*\.daw-[^{]*\{[^}]*animation' "$UI" >/dev/null \
+  && fail "the automatic jank fallback still stops the asbdiag splash animation"
+grep -E '@media \(prefers-reduced-motion:reduce\) \{ \.daw-ring, \.daw-core::before, \.daw-pip, \.daw-track::after \{ animation:none !important; \} \}' "$UI" >/dev/null \
+  || fail "OS reduced motion no longer stops the splash"
+# Every keyframe the scene runs is compositor-only: transform and opacity, nothing painted.
+for kf in asbBootSpin asbBootPulse dawTrack; do
+  body="$(grep -m1 -E "^@keyframes $kf \{" "$UI")" || fail "keyframes $kf missing"
+  props="$(printf '%s\n' "$body" | sed -E "s/^@keyframes $kf \{//" | grep -oE '[a-z-]+:' | sort -u | tr -d ':' | tr '\n' ' ')"
+  for p in $props; do
+    case "$p" in transform|opacity) ;; *) fail "keyframes $kf animates '$p', which is not compositor-only" ;; esac
+  done
+done
+for sel in '.daw-ring.a {' '.daw-ring.b {' '.daw-pip {' '.daw-core::before {' '.daw-track::after {'; do
+  grep -F -- "$sel" "$UI" | grep -Eq 'animation:(asbBootSpin|asbBootPulse|dawTrack) ' || fail "$sel runs an unexpected animation"
+done
+need "$UI" '.daw-ring, .daw-pip, .daw-track::after { will-change:transform; }'
+
+# 2. No long synchronous work on the animation path: the status poll is the only bridge call,
+#    it runs at most every 1.5 s (0.7 s near the end), and parses key=value lines only.
+sed -n '/^async function debugDiagPoll(plan) {/,/^}/p' "$UI" > "$T/poll.js"
+[ -s "$T/poll.js" ] || fail "debugDiagPoll(plan) missing"
+grep -F 'debugDelay(350)' "$T/poll.js" >/dev/null && fail "the 350 ms poll is back"
+grep -Eq 'JSON\.parse|ksu\.exec|while *\(true\)|for *\(;;\)' "$T/poll.js" && fail "heavy or blocking work in the poll loop"
+[ "$(grep -c 'await run(' "$T/poll.js")" -eq 1 ] || fail "the poll makes more than one bridge call per cycle"
+grep -F 'debugDelay(first ? DAW_POLL_NEAR_MS : (debugEtaLeft() > 3 ? DAW_POLL_MS : DAW_POLL_NEAR_MS))' "$T/poll.js" >/dev/null || fail "poll cadence"
+grep -F 'Date.now() < deadline' "$T/poll.js" >/dev/null || fail "the poll ceiling is not time based"
+pm="$(sed -n 's/^const DAW_POLL_MS = \([0-9]*\);$/\1/p' "$UI")"; pn="$(sed -n 's/^const DAW_POLL_NEAR_MS = \([0-9]*\);$/\1/p' "$UI")"
+[ "${pm:-0}" -ge 1000 ] && [ "${pn:-0}" -ge 500 ] || fail "poll intervals too short: ${pm:-?}/${pn:-?} ms"
+# The countdown moves on the compositor: one WAAPI transform with steps(), not a text timer.
+sed -n '/^function debugEtaShow(remainSec, runs) {/,/^}/p' "$UI" > "$T/show.js"
+grep -F "reel.animate(" "$T/show.js" >/dev/null || fail "the countdown is not a composited animation"
+grep -F "easing: 'steps(' + n + ', end)'" "$T/show.js" >/dev/null || fail "the countdown reel does not step once a second"
+grep -F "fill: 'forwards'" "$T/show.js" >/dev/null || fail "the reel does not stay on its last line"
+grep -E 'innerHTML|JSON\.parse|await ' "$T/show.js" >/dev/null && fail "unsafe or blocking work while building the reel"
+grep -F 'setInterval(' "$T/show.js" >/dev/null && fail "the countdown added a repeating timer"
+sed -n '/^function debugActionWaitClose() {/,/^}/p' "$UI" | grep -F 'debugEtaStop();' >/dev/null || fail "closing the splash leaves the countdown running"
+
+# 3. The countdown element sits in the splash, hidden from screen readers (it changes every second).
+awk '
+  /<div class="debug-action-wait" id="debugActionWait"/ { inm=1 }
+  inm && /id="debugActionWaitEta" hidden aria-hidden="true"/ && /id="debugActionWaitEtaReel"/ { eta=1 }
+  inm && /id="debugActionWaitEtaNote" hidden/ { note=1 }
+  inm && /class="daw-track"/ { inm=0 }
+  END { if (!eta || !note) { print "FAIL asbdiag splash eta: countdown markup missing from the splash" > "/dev/stderr"; exit 1 } }
+' "$UI"
+need "$UI" '.daw-eta { position:relative; height:20px;'
+need "$UI" 'const DAW_ETA_LINE_PX = 20;'
+# Both ways into a run show the estimate before the first status poll.
+grep -B1 -F 'const done = await debugDiagPoll(info);' "$UI" | grep -F 'debugEtaShow(debugEtaRemain(info, +info.elapsed || 0), info.est_runs);' >/dev/null || fail "asbdiag button shows no estimate"
+grep -B2 -F 'await debugDiagPoll(i);' "$UI" | grep -F 'debugEtaShow(debugEtaRemain(i, +i.elapsed || 0), i.est_runs);' >/dev/null || fail "send-logs asbdiag shows no estimate"
+
+# 4. Strings in every locale.
+n=0
+for locale in "$ROOT"/webroot/i18n/*.json; do
+  n=$((n + 1))
+  for key in dbg_diag_eta dbg_diag_eta_soon dbg_diag_eta_hist dbg_diag_eta_first; do
+    grep -Eq "\"$key\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" "$locale" || fail "$key missing in ${locale##*/}"
+  done
+  grep -Eq '"dbg_diag_eta"[[:space:]]*:[[:space:]]*"[^"]*%s' "$locale" || fail "dbg_diag_eta has no %s in ${locale##*/}"
+  grep -Eq '"dbg_diag_eta_hist"[[:space:]]*:[[:space:]]*"[^"]*%s' "$locale" || fail "dbg_diag_eta_hist has no %s in ${locale##*/}"
+done
+[ "$n" -eq 13 ] || fail "expected 13 locales, found $n"
+grep -Fq '"dbg_diag_eta": "≈ %s с"' "$ROOT/webroot/i18n/ru.json" || fail "ru countdown wording"
+grep -Fq '"dbg_diag_eta_soon": "почти готово…"' "$ROOT/webroot/i18n/ru.json" || fail "ru almost-done wording"
+
+# 5. The estimate itself (real functions under node).
+if command -v node >/dev/null 2>&1; then
+  {
+    echo "const T = (k, d) => d;"
+    sed -n '/^const DAW_ETA_DEFAULT_S = /p; /^const DAW_ETA_LINE_PX = /p; /^let _dawEta = null;$/p' "$UI"
+    for fn in debugEtaRemain debugEtaLeft debugEtaStop debugEtaShow; do sed -n "/^function $fn(/,/^}/p" "$UI"; done
+    cat <<'JS'
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+chk(debugEtaRemain({}, 0) === 40, 'first run default is 40 s');
+chk(debugEtaRemain({ est: '39' }, 0) === 39, 'history median is the start');
+chk(debugEtaRemain({ est: '39' }, 14) === 25, 'counts down with elapsed time');
+chk(debugEtaRemain({ est: '39' }, 80) === 0, 'never negative');
+// Ahead of schedule: 40 of 50 sections at 10 s of a usual 40 s run -> about 12 s, not 30.
+chk(debugEtaRemain({ est: '40', est_sections: '50', sections: '40' }, 10) === 12, 'sections refine: ' + debugEtaRemain({ est: '40', est_sections: '50', sections: '40' }, 10));
+// Behind: 10 of 50 sections at 30 s -> more than the plain 10 s left.
+chk(debugEtaRemain({ est: '40', est_sections: '50', sections: '10' }, 30) > 10, 'sections refine when slow');
+chk(debugEtaRemain({ est: '40', est_sections: '50', sections: '10' }, 2) === 38, 'no refinement in the first seconds');
+// The reel: n lines of seconds, then "almost done", moved by one steps(n) transform animation.
+class El { constructor() { this.children = []; this.style = {}; this.hidden = true; this._t = ''; this.anims = []; }
+  appendChild(c) { this.children.push(c); return c; }
+  set textContent(v) { this._t = String(v); if (v === '') this.children = []; } get textContent() { return this._t; }
+  animate(k, o) { const a = { k, o, cancelled: false, cancel() { this.cancelled = true; } }; this.anims.push(a); return a; } }
+const els = { debugActionWaitEta: new El(), debugActionWaitEtaReel: new El(), debugActionWaitEtaNote: new El() };
+const document = { getElementById: id => els[id] || null, createElement: () => new El() };
+globalThis.document = document;
+const reel = els.debugActionWaitEtaReel;
+debugEtaShow(25, '3');
+chk(reel.children.length === 26, 'reel lines: ' + reel.children.length);
+chk(reel.children[0].textContent === '≈ 25 s' && reel.children[24].textContent === '≈ 1 s', 'reel counts 25..1');
+chk(reel.children[25].textContent === 'almost done…', 'reel ends on almost done');
+chk(reel.anims.length === 1 && reel.anims[0].o.easing === 'steps(25, end)' && reel.anims[0].o.duration === 25000, 'one steps animation over 25 s');
+chk(reel.anims[0].k[1].transform === 'translateY(-500px)', 'reel moves 25 lines');
+chk(!els.debugActionWaitEta.hidden && !els.debugActionWaitEtaNote.hidden, 'countdown and note shown');
+chk(els.debugActionWaitEtaNote.textContent.indexOf('(3)') > 0, 'note names the runs');
+chk(debugEtaLeft() === 25, 'left right after start');
+const first = reel.anims[0];
+debugEtaShow(0);
+chk(first.cancelled, 'old reel animation cancelled on re-time');
+chk(reel.children.length === 1 && reel.children[0].textContent === 'almost done…', 'nothing left shows almost done only');
+chk(reel.anims.length === 1, 'no animation for an empty count');
+chk(els.debugActionWaitEtaNote.textContent.indexOf('(3)') > 0, 'note kept on re-time');
+debugEtaStop();
+chk(els.debugActionWaitEta.hidden && els.debugActionWaitEtaNote.hidden, 'stop hides the countdown');
+debugEtaShow(40, '0');
+chk(els.debugActionWaitEtaNote.textContent === 'First run: a rough estimate', 'first run note');
+if (bad) process.exit(1);
+JS
+  } > "$T/eta.js"
+  node "$T/eta.js" || fail "estimate/reel behaviour"
+else
+  echo "SKIP asbdiag splash eta: no node for the estimate check"
+fi
+
+# 6. Run lengths are recorded by the helper itself and become the next estimate.
+! grep -Eq '(^|[;&|[:space:]]): *>' "$HELPER" || fail "helper uses ': >' (use 'true >')"
+MOD="$T/mod"; mkdir -p "$MOD/system/bin" "$T/out"
+R='================================================================'
+{ echo '#!/bin/sh'; echo "for i in 1 2; do echo; echo '$R'; echo \" S\$i\"; echo '$R'; sleep 1; done"; echo 'echo diagnostic-ok'; } > "$MOD/system/bin/asbdiag"
+chmod 0755 "$MOD/system/bin/asbdiag"
+ENV=(ASB_DEBUG_SUPPORT_MODDIR="$MOD" ASB_DEBUG_SUPPORT_STATE_DIR="$T/state" ASB_DEBUG_SUPPORT_RUNLOG="$T/fd.out" ASB_DEBUG_SUPPORT_DIAG_OUTDIR="$T/out")
+wait_saved() {
+  for _i in $(seq 1 80); do
+    sleep 0.1
+    env "${ENV[@]}" sh "$HELPER" diag-status | grep -Fqx 'status=saved' && return 0
+  done
+  fail "run never reached saved"
+}
+S1="$(env "${ENV[@]}" sh "$HELPER" diag-start || true)"
+grep -Fqx 'status=started' <<<"$S1" || fail "diag-start: $S1"
+grep -Fqx 'est=40' <<<"$S1" && grep -Fqx 'est_runs=0' <<<"$S1" && grep -Fqx 'elapsed=0' <<<"$S1" || fail "first-run estimate: $S1"
+sleep 1.4
+MID="$(env "${ENV[@]}" sh "$HELPER" diag-status || true)"
+grep -Fqx 'status=running' <<<"$MID" || fail "mid-run status: $MID"
+grep -Eqx 'elapsed=[0-9]+' <<<"$MID" && grep -Eqx 'sections=[12]' <<<"$MID" || fail "mid-run progress: $MID"
+wait_saved
+[ "$(grep -c . "$T/state/asbdiag_webui.durations")" -eq 1 ] || fail "run length not recorded"
+grep -Eqx '[1-9][0-9]* 2' "$T/state/asbdiag_webui.durations" || fail "history line: $(cat "$T/state/asbdiag_webui.durations")"
+# Six older runs plus noise: the median of the valid ones is the next estimate; five are kept.
+printf '30 50\n44 50\nnoise\n38 50\n41 51\n36 50\n0 0\n' > "$T/state/asbdiag_webui.durations"
+S2="$(env "${ENV[@]}" sh "$HELPER" diag-start || true)"
+grep -Fqx 'est=38' <<<"$S2" && grep -Fqx 'est_runs=5' <<<"$S2" && grep -Fqx 'est_sections=50' <<<"$S2" || fail "history estimate: $S2"
+wait_saved
+[ "$(wc -l < "$T/state/asbdiag_webui.durations")" -eq 5 ] || fail "history not trimmed to five: $(cat "$T/state/asbdiag_webui.durations")"
+tail -n 1 "$T/state/asbdiag_webui.durations" | grep -Eqx '[1-9][0-9]* 2' || fail "newest run not last"
+[ ! -e "$T/state/asbdiag_webui.lock" ] || fail "lock left behind"
+echo "PASS asbdiag splash eta: the splash keeps moving and counts down from this phone's own runs"
 )
 
 t_debug_support_stale_lock() (

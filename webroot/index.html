@@ -1209,7 +1209,25 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
 .daw-track { position:relative; height:4px; margin:16px 4px 0; overflow:hidden; border-radius:99px; background:rgba(8,34,29,.6); box-shadow:inset 0 1px 2px rgba(0,0,0,.4); }
 .daw-track::after { content:""; position:absolute; top:0; bottom:0; left:0; width:38%; border-radius:inherit; background:linear-gradient(90deg,transparent,var(--accent),transparent); box-shadow:0 0 12px var(--accent-glow); animation:dawTrack 1.25s ease-in-out infinite; }
 @keyframes dawTrack { 0% { transform:translateX(-120%); } 100% { transform:translateX(320%); } }
-html[data-asb-effects="reduced"] .daw-ring, html[data-asb-effects="reduced"] .daw-core::before, html[data-asb-effects="reduced"] .daw-pip, html[data-asb-effects="reduced"] .daw-track::after { animation:none !important; }
+/* asbsplash1: the asbdiag splash froze mid-run. The rule here stopped every part of it under
+ * html[data-asb-effects="reduced"], and that attribute is also the automatic jank fallback:
+ * asbUiFrame sets it after three slow frames and never clears it. The splash's own status
+ * polls are synchronous ksu.exec calls on the page's thread while asbdiag loads the phone,
+ * which is exactly when frames run slow - so the spinner, pulse and track stopped dead and
+ * stayed still until the log arrived. Rendering pressure is not a motion preference (the
+ * header made the same move in dev66/buildfix44): only the OS reduced-motion query stops
+ * this progress scene now. Every keyframe it runs is transform/opacity, on its own layer, so
+ * the compositor keeps it turning while a bridge call holds the main thread. */
+.daw-ring, .daw-pip, .daw-track::after { will-change:transform; }
+.daw-core::before { will-change:transform, opacity; }
+/* Seconds left: a reel of lines, one per second, moved by a single composited steps()
+ * transform. The compositor flips it on time by itself; JS only builds and re-times it. */
+.daw-eta { position:relative; height:20px; margin:12px auto 0; overflow:hidden; contain:layout paint; }
+.daw-eta[hidden], .daw-eta-note[hidden] { display:none !important; }
+.daw-eta-reel { display:block; will-change:transform; }
+.daw-eta-reel > span { display:block; height:20px; color:var(--accent); font:700 15px/20px ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums; letter-spacing:.4px; white-space:nowrap; }
+.daw-eta-note { margin-top:4px; color:rgba(225,241,244,.5); font-size:10.5px; line-height:1.4; }
+html[data-asb-theme="light"] .daw-eta-note { color:var(--text-tertiary); }
 @media (prefers-reduced-motion:reduce) { .daw-ring, .daw-core::before, .daw-pip, .daw-track::after { animation:none !important; } }
 .tg-link {
   display: inline-flex;
@@ -7624,6 +7642,8 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
     </div>
     <div class="debug-action-wait-title" id="debugActionWaitTitle">asbdiag</div>
     <div class="debug-action-wait-copy" id="debugActionWaitCopy">Please wait</div>
+    <div class="daw-eta" id="debugActionWaitEta" hidden aria-hidden="true"><div class="daw-eta-reel" id="debugActionWaitEtaReel"></div></div>
+    <div class="daw-eta-note" id="debugActionWaitEtaNote" hidden></div>
     <div class="daw-track" aria-hidden="true"></div>
   </div>
 </div>
@@ -9508,6 +9528,7 @@ function debugActionWaitOpen(action) {
 }
 
 function debugActionWaitClose() {
+  debugEtaStop();
   const modal = document.getElementById('debugActionWait');
   if (!modal) return;
   modal.hidden = true;
@@ -9527,23 +9548,124 @@ function profilePaintFrame() {
   return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
-async function debugDiagPoll() {
+/* asbsplash1: seconds left until the asbdiag log is ready.
+ *
+ * The estimate is this phone's own: the helper records how long each finished WebUI asbdiag
+ * took (the last five, in module data) and diag-start answers with their median - est=,
+ * est_runs= - or the 40 s default before the first run (the owner's OnePlus 15 took 39 s).
+ * While the run goes on, diag-status counts the report's section headers already written
+ * (sections=) against the last full report's (est_sections=): the share of sections still to
+ * come, times the usual length, is a second view of what is left, trusted more as the run
+ * advances. When the estimate runs out the reel stops on "almost done", never below zero.
+ *
+ * The count does not need this thread: the reel of lines moves by one composited steps()
+ * animation, so a synchronous status call in progress cannot hold a number on the screen. */
+const DAW_ETA_DEFAULT_S = 40;
+const DAW_ETA_LINE_PX = 20;
+let _dawEta = null;
+function debugEtaRemain(info, elapsedSec) {
+  const est = +info.est > 0 ? +info.est : DAW_ETA_DEFAULT_S;
+  const el = Math.max(0, +elapsedSec || 0);
+  let left = est - el;
+  const total = +info.est_sections, done = +info.sections;
+  if (total > 0 && done > 0 && el >= 4) {
+    const f = Math.min(done / total, 0.98);
+    left = (1 - f) * left + f * ((1 - f) * est);
+  }
+  return Math.max(0, Math.round(left));
+}
+function debugEtaLeft() {
+  return _dawEta ? Math.max(0, Math.ceil((_dawEta.endAt - Date.now()) / 1000)) : 0;
+}
+function debugEtaStop() {
+  if (_dawEta) {
+    try { if (_dawEta.anim) _dawEta.anim.cancel(); } catch (e) {}
+    if (_dawEta.tick) clearTimeout(_dawEta.tick);
+  }
+  _dawEta = null;
+  const box = document.getElementById('debugActionWaitEta');
+  const note = document.getElementById('debugActionWaitEtaNote');
+  if (box) box.hidden = true;
+  if (note) note.hidden = true;
+}
+function debugEtaShow(remainSec, runs) {
+  const box = document.getElementById('debugActionWaitEta');
+  const reel = document.getElementById('debugActionWaitEtaReel');
+  if (!box || !reel) return;
+  const keepNote = _dawEta ? _dawEta.note : '';
+  debugEtaStop();
+  const n = Math.max(0, Math.min(600, Math.round(+remainSec || 0)));
+  const fmt = T('dbg_diag_eta', '≈ %s s');
+  reel.textContent = '';
+  for (let s = n; s >= 0; s--) {
+    const line = document.createElement('span');
+    line.textContent = s > 0 ? fmt.replace('%s', String(s)) : T('dbg_diag_eta_soon', 'almost done…');
+    reel.appendChild(line);
+  }
+  reel.style.transform = 'translateY(0)';
+  box.hidden = false;
+  _dawEta = { endAt: Date.now() + n * 1000, anim: null, tick: 0, retimedAt: Date.now(), note: keepNote };
+  if (n > 0 && typeof reel.animate === 'function') {
+    _dawEta.anim = reel.animate(
+      [{ transform: 'translateY(0)' }, { transform: 'translateY(' + (-n * DAW_ETA_LINE_PX) + 'px)' }],
+      { duration: n * 1000, easing: 'steps(' + n + ', end)', fill: 'forwards' });
+  } else if (n > 0) {
+    // No Web Animations in this WebView: a one-shot timer per second moves the same reel.
+    const t0 = Date.now(), eta = _dawEta;
+    const step = function () {
+      if (_dawEta !== eta) return;
+      const k = Math.min(n, Math.floor((Date.now() - t0) / 1000));
+      reel.style.transform = 'translateY(' + (-k * DAW_ETA_LINE_PX) + 'px)';
+      eta.tick = k < n ? setTimeout(step, 1000 - (Date.now() - t0) % 1000 + 5) : 0;
+    };
+    eta.tick = setTimeout(step, 1000);
+  }
+  if (runs !== undefined) {
+    const r = +runs || 0;
+    _dawEta.note = r > 0 ? T('dbg_diag_eta_hist', 'Based on earlier runs on this phone (%s)').replace('%s', String(r))
+                         : T('dbg_diag_eta_first', 'First run: a rough estimate');
+  }
+  const note = document.getElementById('debugActionWaitEtaNote');
+  if (note && _dawEta.note) { note.textContent = _dawEta.note; note.hidden = false; }
+}
+/* Re-time only on a real difference, at most every 4 s, and never back up from "almost done":
+ * a reel that jumps on every poll would be noise, not information. */
+function debugEtaRefine(plan, info, elapsedSec) {
+  if (!_dawEta) return;
+  const shown = debugEtaLeft();
+  if (shown <= 0 || Date.now() - _dawEta.retimedAt < 4000) return;
+  const merged = Object.assign({}, plan, info);
+  const next = debugEtaRemain(merged, elapsedSec);
+  if (Math.abs(next - shown) >= 3) debugEtaShow(next);
+}
+
+/* Each status read is a synchronous ksu.exec: the page's thread waits for a fresh root shell
+ * while asbdiag keeps the CPU busy. At 350 ms that was some 110 blocking calls in a 39 s run,
+ * back to back, and the jank fallback they tripped froze the splash. 1.5 s while the count
+ * runs and 0.7 s once it is nearly out keeps the finish prompt with a fraction of the calls. */
+const DAW_POLL_MS = 1500;
+const DAW_POLL_NEAR_MS = 700;
+async function debugDiagPoll(plan) {
   // asbdiag is bounded but device-dependent. Poll the tiny status file rather than
   // holding the original bridge call open, otherwise the WebView cannot render feedback.
-  /* 90 attempts at 350 ms is 31 seconds, and a full asbdiag takes longer than that on a
-   * busy phone - it walks every thermal zone, reads the whole config, dumps battery
-   * stats and formats the report. The file lands beside Infinite Log in ASB/logs exactly
-   * as it should, but the UI had already given up and said the action failed.
-   *
-   * 300 attempts is a little over 100 seconds. The poll is cheap - one status read per
-   * cycle - and the loop still exits the moment the collector reports done, so the extra
-   * ceiling costs nothing when the report is quick. */
-  for (let attempt = 0; attempt < 300; attempt++) {
-    await debugDelay(350);
+  /* A full asbdiag takes over 30 s on a busy phone - it walks every thermal zone, reads the
+   * whole config, dumps battery stats and formats the report. The ceiling is time, not a
+   * count of attempts: at least 110 s, or three times this phone's usual run. The loop still
+   * exits the moment the collector reports done. */
+  plan = plan || {};
+  const startedAt = Date.now() - Math.max(0, +plan.elapsed || 0) * 1000;
+  const est = +plan.est > 0 ? +plan.est : DAW_ETA_DEFAULT_S;
+  const deadline = Date.now() + Math.max(110000, est * 3000);
+  let first = true;
+  while (Date.now() < deadline) {
+    await debugDelay(first ? DAW_POLL_NEAR_MS : (debugEtaLeft() > 3 ? DAW_POLL_MS : DAW_POLL_NEAR_MS));
+    first = false;
     const r = await run('sh ' + MD + '/runtime/asb_debug_support.sh diag-status 2>/dev/null');
     const info = debugActionText(r);
     if (!r || r.errno !== 0 || info.error || info.status === 'failed') return { ok:false, info };
     if (info.status === 'saved') return { ok:true, info };
+    const elapsed = info.elapsed !== undefined && +info.elapsed >= 0 ? +info.elapsed : (Date.now() - startedAt) / 1000;
+    debugEtaRefine(plan, info, elapsed);
   }
   return { ok:false, info:{ error:'diag_status_timeout' } };
 }
@@ -9630,7 +9752,10 @@ async function asbSendLogs() {
       toast(T('dbg_send_diag_first', 'Making a fresh asbdiag first · please wait'), 'asb');
       const r = await run('sh ' + MD + '/runtime/asb_debug_support.sh diag-start 2>/dev/null');
       const i = debugActionText(r);
-      if (r && r.errno === 0 && !i.error) await debugDiagPoll();
+      if (r && r.errno === 0 && !i.error) {
+        debugEtaShow(debugEtaRemain(i, +i.elapsed || 0), i.est_runs);
+        await debugDiagPoll(i);
+      }
       debugActionWaitClose(); waitOpen = false;
     }
     const b = debugActionText(await run('sh ' + MD + '/runtime/asb_debug_support.sh bundle 2>/dev/null'));
@@ -9689,7 +9814,8 @@ async function asbDebugAction(action) {
         toast(T('dbg_diag_wait', 'asbdiag started · please wait'), 'asb');
         return;
       }
-      const done = await debugDiagPoll();
+      debugEtaShow(debugEtaRemain(info, +info.elapsed || 0), info.est_runs);
+      const done = await debugDiagPoll(info);
       if (!done.ok) {
         toast(T('dbg_diag_failed', 'Debug action failed'), 'bad');
         return;
