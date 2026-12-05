@@ -212,7 +212,8 @@ never subtracted. A decision needs 4-7 pairs: a win is a median and mean 3 % or 
 t beyond the 97.5 % point; plainly dearer (5 %) stops after 3 pairs; where the phone's own
 night-to-night noise (median absolute deviation of consecutive champion nights of one run) would
 need more than 7 pairs, the knob is `unmeasurable`. A win is written by `asb_config_safe.sh` only
-with the autopilot; otherwise it waits for "Apply the winner". Four canary nights follow; 3 %
+in the autopilot mode; in "ask" it waits for "Apply the winner", in "reports only" it is shown and
+never applied (one mode, `asb_evolution.sh mode report|ask|auto`). Four canary nights follow; 3 %
 dearer than the old setting rolls it back. The tuner applies the night's value only with the
 screen off, inside the armed window, never in Safe mode, and drops it when the screen comes on.
 
