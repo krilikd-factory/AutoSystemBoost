@@ -1,0 +1,6 @@
+contract=1
+source=battery
+suspends=12
+sleep_ms=500
+awake_ms=garbage
+sleep_uah=10

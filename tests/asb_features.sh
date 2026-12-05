@@ -15916,6 +15916,254 @@ grep -q 'if (gain > 600) gain = 600;' "$SRC" || f "attacher does not cap the gai
 exit "$fail"
 )
 
+t_asbdiag_krilikd_evidence() (
+# KRILIKD plan N1: on a KRILIKD kernel asbdiag fills in the kernel's ten device checks itself and
+# prints them with a one-line JSON (schema 2) that "Mark build as known-good" accepts by
+# stack_id. Each check passes, fails or is not run for a stated reason; nothing in the output
+# names a network, operator, account or hardware id.
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL asbdiag N1 evidence: $*"; fail=1; }
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || f 'system/bin/asbdiag is not a byte copy of tools/asb_diag.sh'
+awk '/^krk_ev_checks\(\) \{/ { on = 1 } on { print } /^krk_ev_json\(\) \{/ { j = 1 } j && /^}$/ { exit }' "$D" > "$T/fn.sh"
+grep -q '^krk_ev_json() {' "$T/fn.sh" || { echo "FAIL asbdiag N1 evidence: functions not found"; exit 1; }
+grep -q 'SEC "10b. KRILIKD DEVICE EVIDENCE' "$D" || f 'no evidence section'
+awk '/SEC "10b. KRILIKD DEVICE EVIDENCE/ { on = 1 } on && /evidence_json:/ { ok = 1 } on && /^fi$/ { exit } END { exit !ok }' "$D" || f 'the section does not print evidence_json'
+grep -B2 'SEC "10b. KRILIKD DEVICE EVIDENCE' "$D" | grep -q 'if \[ -r "$_kcaps" \]' || f 'the section runs without the caps file'
+R="$T/r"; B="$T/bin"
+mkdir -p "$B" "$R/vendor_dlkm/lib/modules" "$R/proc/bus/input" "$R/sys/class/net/wlan0" "$R/mod" "$T/tmp"
+printf 'kernel/drivers/a-b.ko\nc.ko\n' > "$R/vendor_dlkm/lib/modules/modules.load"
+printf 'qcom-x.ko\n' > "$R/vendor_dlkm/lib/modules/modules.load.recovery"
+printf 'a_b 123 0 - Live 0x0\nc 1 0 - Live 0x0\n' > "$R/proc/modules"
+printf 'I: Bus=0000\nN: Name="touchpanel"\nB: EV=b\nB: ABS=260800000000003\n\nI: Bus=0019\nN: Name="gpio-keys"\nB: ABS=3\n' > "$R/proc/bus/input/devices"
+printf '/dev/block/dm-50 /data f2fs rw,lazytime 0 0\n' > "$R/proc/mounts"; printf '1234.56 99\n' > "$R/proc/uptime"
+for i in 0 1 2; do mkdir -p "$R/sys/class/thermal/thermal_zone$i"; echo "3${i}000" > "$R/sys/class/thermal/thermal_zone$i/temp"; done
+cat > "$B/getprop" <<'S'
+#!/bin/sh
+case "$1" in sys.boot_completed) echo 1 ;; gsm.sim.state) echo "${FX_SIM-LOADED,ABSENT}" ;; ro.product.model) echo 'CPH2745"x' ;; esac
+S
+cat > "$B/dumpsys" <<'S'
+#!/bin/sh
+case "$1" in
+  SurfaceFlinger) echo 'Display 4630946832 (HWC display 0): port=0x12 pnpId=QCM displayName="panel"' ;;
+  telephony.registry) echo "mServiceState=ServiceState{mVoiceRegState=${FX_REG:-0(IN_SERVICE)}, mOperatorAlphaLong=OperatorSecret mCellIdentity=CellSecret}" ;;
+  media.camera) echo 'Number of camera devices: 5'; echo 'Number of normal camera devices: 4' ;;
+  media.audio_flinger) printf 'Output thread 0x7a type 0 (MIXER):\nOutput thread 0x7b type 1 (DIRECT):\n' ;;
+esac
+S
+printf '#!/bin/sh\necho "${FX_AIR:-0}"\n' > "$B/settings"
+printf '#!/bin/sh\nprintf "%%b" "${FX_DMESG:-[1.0] ok\\n}"\n' > "$B/dmesg"
+printf '#!/bin/sh\nexit 0\n' > "$B/pgrep"
+chmod +x "$B"/*
+run() { PATH="$B:$PATH" ASB_KRK_ROOT="$R" ASB_KRK_TMP="$T/tmp" MODDIR="$R/mod" ${SH:-sh} -c '. "$1"; r="$(krk_ev_checks)"; printf "%s\n" "$r"; krk_ev_json "$r" k-0123456789ab' sh "$T/fn.sh"; }
+state() { printf '%s\n' "$1" | awk -F'|' -v n="$2" '$1 == n { print $2 }'; }
+for SH in sh mksh 'busybox ash'; do
+  command -v "${SH%% *}" >/dev/null 2>&1 || continue
+  out="$(run)"
+  [ "$(printf '%s\n' "$out" | grep -c '|passed|')" = 10 ] || f "$SH: not all ten passed on a healthy fixture: $out"
+done
+SH=sh
+out="$(run)"; js="$(printf '%s\n' "$out" | tail -n 1)"
+printf '%s' "$js" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["schema"] == 2 and d["source"] == "asb_auto" and d["stack_id"] == "k-0123456789ab", d
+assert d["device"] == "CPH2745x" and d["uptime_s"] == 1234, d
+assert list(d["checks"]) == ["boot", "vendor_modules", "display_touch", "wifi", "cellular", "camera", "audio", "storage", "thermal", "asb"], d
+assert set(d["checks"].values()) == {"passed"} and d["details"]["camera"] == "5 camera devices", d
+assert d["details"]["display_touch"] == "1 display, 1 multi-touch input", d
+' || f "JSON: $js"
+case "$js" in *Secret*|*4630946832*|*panel*|*dm-50*|*touchpanel*) f "identifier leaked: $js" ;; esac
+[ -z "$(ls -A "$T/tmp")" ] || f 'storage probe left a file behind'
+printf 'a_b 123 0 - Live 0x0\n' > "$R/proc/modules"
+out="$(FX_DMESG='c: disagrees about version of symbol module_layout\n' run)"
+[ "$(state "$out" vendor_modules)" = failed ] || f "missing module passed: $out"
+printf '%s\n' "$out" | grep -q '^vendor_modules|failed|1 of 2 not loaded: c, 1 symbol errors in dmesg$' || f "missing module reason: $out"
+printf 'a_b 123 0 - Live 0x0\nc 1 0 - Live 0x0\n' > "$R/proc/modules"
+out="$(FX_DMESG='c: Unknown symbol foo (err -2)\n' run)"
+printf '%s\n' "$out" | grep -q '^vendor_modules|failed|2 of 2 loaded, 1 symbol errors in dmesg$' || f "symbol error not failed: $out"
+[ "$(state "$(FX_SIM=ABSENT,ABSENT run)" cellular)" = not_run ] || f 'no SIM is not not_run'
+[ "$(state "$(FX_AIR=1 run)" cellular)" = not_run ] || f 'airplane mode is not not_run'
+[ "$(state "$(FX_REG='1(OUT_OF_SERVICE)' run)" cellular)" = failed ] || f 'out of service passed'
+printf 'I: Bus=0019\nN: Name="gpio-keys"\nB: ABS=3\n' > "$R/proc/bus/input/devices"
+[ "$(state "$(run)" display_touch)" = failed ] || f 'no multi-touch device passed'
+rm -rf "$R/sys/class/net/wlan0"
+[ "$(state "$(run)" wifi)" = failed ] || f 'no wlan passed'
+true > "$R/mod/disable"
+[ "$(state "$(run)" asb)" = failed ] || f 'disabled ASB passed'
+rm -f "$R/vendor_dlkm/lib/modules/modules.load"
+[ "$(state "$(run)" vendor_modules)" = not_run ] || f 'no modules.load is not not_run'
+[ "$fail" = 0 ] && echo 'PASS asbdiag N1 evidence: ten device checks (boot, vendor modules + dmesg symbol errors, display/multi-touch, Wi-Fi, cellular, camera, audio, storage, thermal, ASB) pass on a healthy phone under sh, mksh and busybox ash, fail or are not run for a stated reason, and print schema-2 JSON with stack_id and no network, operator or hardware id'
+exit "$fail"
+)
+
+t_asbdiag_vendor_symbols() (
+# KRILIKD plan N7: once per firmware, asbdiag reads the __versions section of every vendor module
+# (64-bit little-endian ELF, with od and awk only) and prints "0x<crc> <symbol>" for KRILIKD's CI.
+# Runs on OnePlus phones with an android16-6.12 kernel, KRILIKD or stock (after a firmware update
+# the stock kernel is the one that boots). A file that is not an ELF, a decoy section name and a
+# module without __versions are skipped.
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL asbdiag N7 vendor symbols: $*"; fail=1; }
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || f 'system/bin/asbdiag is not a byte copy of tools/asb_diag.sh'
+awk '/^krk_ko_versions\(\) \{/ { on = 1 } on { print } /^krk_vendor_symbols\(\) \{/ { j = 1 } j && /^}$/ { exit }' "$D" > "$T/fn.sh"
+grep -q '^krk_vendor_symbols() {' "$T/fn.sh" || { echo "FAIL asbdiag N7 vendor symbols: functions not found"; exit 1; }
+awk '/^_kvs_fw=/ { on = 1 } on { print } on && /^esac$/ { exit }' "$D" > "$T/block.sh"
+grep -q '10c. VENDOR MODULE SYMBOLS' "$T/block.sh" || f 'no vendor symbols section'
+R="$T/r"; mkdir -p "$R/vendor_dlkm/lib/modules" "$R/vendor/lib/modules" "$T/bin"
+python3 - "$R" <<'PY'
+import struct, sys
+def ko(path, syms, decoy=True, versions=True):
+    names = [b"", b".text"] + ([b".rela__versions"] if decoy else []) + ([b"__versions"] if versions else []) + [b".shstrtab"]
+    shstr = b"\0" + b"\0".join(names[1:]) + b"\0"
+    offs, p = {}, 1
+    for n in names[1:]:
+        offs[n] = p; p += len(n) + 1
+    data = {b".text": b"\0" * 100, b".rela__versions": b"\x11" * 24, b".shstrtab": shstr,
+            b"__versions": b"".join(struct.pack("<Q", c) + s.encode().ljust(56, b"\0") for s, c in syms)}
+    body, secs = bytearray(b"\x7fELF\x02\x01\x01" + b"\0" * 57), []
+    for n in names:
+        if not n:
+            secs.append((0, 0, 0, 0)); continue
+        secs.append((offs[n], 1, len(body), len(data[n]))); body += data[n]
+    shoff = len(body)
+    for nm, t, off, size in secs:
+        body += struct.pack("<IIQQQQIIQQ", nm, t, 0, 0, off, size, 0, 0, 1, 0)
+    struct.pack_into("<Q", body, 0x28, shoff)
+    struct.pack_into("<HHH", body, 0x3a, 64, len(names), len(names) - 1)
+    open(path, "wb").write(bytes(body))
+r = sys.argv[1]
+ko(r + "/vendor_dlkm/lib/modules/msm_drm.ko", [("module_layout", 0x2f4c9d1a), ("kmalloc_caches", 0xdeadbeef), ("__fentry__", 0x1)])
+ko(r + "/vendor/lib/modules/snd.ko", [("kmalloc_caches", 0xdeadbeef), ("snd_soc_register_component", 0x8badf00d)], decoy=False)
+ko(r + "/vendor/lib/modules/noversions.ko", [], versions=False)
+open(r + "/vendor/lib/modules/junk.ko", "wb").write(b"not an elf at all")
+PY
+cat > "$T/bin/getprop" <<'S'
+#!/bin/sh
+case "$1" in ro.build.display.id) echo "${FX_FW:-CPH2745_16.0.1.300(EX01)}" ;; ro.product.manufacturer) echo "${FX_MAKER:-OnePlus}" ;; esac
+S
+printf '#!/bin/sh\necho "${FX_UNAME:-6.12.69-android16-5-gabc-4k}"\n' > "$T/bin/uname"
+chmod +x "$T/bin/getprop" "$T/bin/uname"
+want='# modules=4 symbols=4
+0x00000001	__fentry__
+0xdeadbeef	kmalloc_caches
+0x2f4c9d1a	module_layout
+0x8badf00d	snd_soc_register_component'
+for SH in sh mksh 'busybox ash'; do
+  command -v "${SH%% *}" >/dev/null 2>&1 || continue
+  PATH="$T/bin:$PATH" ASB_KRK_ROOT="$R" $SH -c '. "$1"; krk_vendor_symbols "$2"' sh "$T/fn.sh" "$T/out.txt"
+  [ "$(sed -n '4,$p' "$T/out.txt")" = "$want" ] || f "$SH: list differs: $(cat "$T/out.txt")"
+  grep -qx '# kernel=6.12.69-android16-5-gabc-4k' "$T/out.txt" || f "$SH: kernel line"
+  grep -qx '# firmware=CPH2745_16.0.1.300(EX01)' "$T/out.txt" || f "$SH: firmware line"
+done
+[ -z "$(ls "$R"/vendor/lib/modules/*.tmp.* 2>/dev/null)" ] && [ -z "$(ls "$T"/*.tmp.* 2>/dev/null)" ] || f 'temporary file left'
+run() { PATH="$T/bin:$PATH" ASB_KRK_ROOT="$R" ASB_KRK_VS_CACHE="$T/cache/vs.txt" sh -c 'P() { printf "%s\n" "$*"; }; SEC() { P "== $1"; }; NOTE() { P "(i) $1"; }; . "$1"; . "$2"' sh "$T/fn.sh" "$T/block.sh"; }
+out="$(run)"
+printf '%s\n' "$out" | grep -q '^(i) New firmware CPH2745_16.0.1.300(EX01): 4 symbols=4' || f "first run note: $out"
+[ "$(printf '%s\n' "$out" | sed -n '/vendor_symbols begin/,/vendor_symbols end/p' | grep -c '^0x')" = 4 ] || f "first run does not print the list: $out"
+out="$(run)"
+printf '%s\n' "$out" | grep -q '^(i) Already read for firmware' || f "second run read again: $out"
+printf '%s\n' "$out" | grep -q 'vendor_symbols begin' && f 'second run printed the list again'
+out="$(FX_FW='CPH2745_16.0.3.500(EX01)' run)"
+printf '%s\n' "$out" | grep -q '^(i) New firmware CPH2745_16.0.3.500' || f "a firmware update did not read again: $out"
+[ -z "$(FX_MAKER=Google run)" ] || f 'ran on another maker'
+[ -z "$(FX_UNAME=6.6.89-android15-8 run)" ] || f 'ran on another kernel family'
+[ "$fail" = 0 ] && echo 'PASS asbdiag N7 vendor symbols: __versions CRCs of every vendor module read with od/awk under sh, mksh and busybox ash (non-ELF, decoy section and no-__versions modules skipped), printed once per firmware with a cache, again after a firmware update, only on OnePlus android16-6.12'
+exit "$fail"
+)
+
+t_krilikd_contract_fixtures() (
+# KRILIKD plan S4: the kernel publishes samples of /sys/kernel/krilikd/caps and /energy (current,
+# older, empty, unknown keys, broken) with the result a reader must reach. ASB's readers run over
+# every one: the native night sampler's energy reader (src/asb_evonight.h) and asbdiag's caps
+# header. tests/fixtures/krilikd is the offline copy; .github/workflows/krilikd-contract.yml runs
+# this test daily over the kernel repository's current samples.
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL krilikd samples: $*"; fail=1; }
+FX="$ROOT/tests/fixtures/krilikd"
+[ -s "$FX/index.json" ] || { echo "FAIL krilikd samples: no $FX/index.json"; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+if command -v "$CC" >/dev/null 2>&1; then
+  cat > "$T/k.c" <<X
+static const char *g_kpath;
+#define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/gate"
+#define ASB_LAB_EVO_AUTO "$T/auto"
+#define ASB_LAB_EVO_CONFIRM "$T/confirm"
+#define ASB_LAB_EVO_GOAL "$T/goal"
+#define ASB_LAB_SUMMARY "$T/lab.txt"
+#define ASB_LAB_RADIO_FILE "$T/radio"
+#define ASB_EVN_DIR "$T/evo"
+#define ASB_EVN_RUN "$T/run"
+#define ASB_KENERGY_PATH g_kpath
+#define ASB_SUSPENDS_PATH "$T/susp"
+#include "$ROOT/src/asb_lab.h"
+#include "$ROOT/src/asb_evonight.h"
+X
+  cat >> "$T/k.c" <<'X'
+static long rcc(void) { return 0; }
+static long long rnet(void) { return 0; }
+int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) {
+        asb_kenergy_t e; g_kpath = argv[i];
+        if (asb_kenergy_read(&e) == 0)
+            printf("{\"ok\": true, \"suspends\": %lld, \"sleep_ms\": %lld, \"awake_ms\": %lld, \"sleep_uah\": %lld, \"awake_uah\": %lld, \"sleep_valid_ms\": %lld, \"awake_valid_ms\": %lld}\n",
+                   e.suspends, e.sleep_ms, e.awake_ms, e.sleep_uah, e.awake_uah, e.sleep_vms, e.awake_vms);
+        else printf("{\"ok\": false}\n");
+    }
+    return 0;
+}
+X
+  "$CC" -O0 -w -o "$T/k" "$T/k.c" 2>"$T/cc.log" || { f "energy reader does not compile: $(head -n 3 "$T/cc.log")"; }
+  if [ -x "$T/k" ]; then
+    python3 - "$FX" "$T/k" <<'PY' || f 'native energy reader disagrees with the kernel samples'
+import json, subprocess, sys
+fx, exe = sys.argv[1], sys.argv[2]
+idx = json.load(open(fx + "/index.json"))
+bad = 0
+for e in idx["energy"]:
+    got = json.loads(subprocess.run([exe, fx + "/" + e["file"]], capture_output=True, text=True).stdout)
+    want = {k: v for k, v in e.items() if k != "file"}
+    if got != want:
+        print("  energy", e["file"], "want", want, "got", got); bad = 1
+sys.exit(bad)
+PY
+  fi
+else
+  echo "SKIP krilikd samples energy: no C compiler"
+fi
+awk '/^_kcaps=/ { on = 1 } on { print } on && /^fi$/ { exit }' "$ROOT/tools/asb_diag.sh" > "$T/block.sh"
+python3 - "$FX" "$T/block.sh" <<'PY' || f 'asbdiag caps header disagrees with the kernel samples'
+import json, os, re, subprocess, sys
+fx, block = sys.argv[1], sys.argv[2]
+idx = json.load(open(fx + "/index.json"))
+bad = 0
+for e in idx["caps"]:
+    env = dict(os.environ, ASB_KRILIKD_CAPS=fx + "/" + e["file"])
+    out = subprocess.run(["sh", "-c", 'P() { printf "%s\\n" "$*"; }; . "$1"', "sh", block], env=env,
+                         capture_output=True, text=True).stdout.strip()
+    m = re.fullmatch(r"KRILIKD : contract (\d*) \| (.*) \| stack ([a-z0-9-]*)", out)
+    if not m or re.search(r"[;$`()]", out):
+        print("  caps", e["file"], "unparsed or unsafe:", repr(out)); bad = 1; continue
+    contract, tokens, stack = m.groups()
+    if e["valid"]:
+        shown = [] if tokens == "no components" else tokens.split()
+        known = ("BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY")
+        if contract != "1" or stack != e["stack_id"] or [t for t in shown if t in known] != e["tokens"]:
+            print("  caps", e["file"], "want", e, "shown", out); bad = 1
+    elif contract == "1" and re.fullmatch(r"k-[0-9a-f]{12}|unknown", stack):
+        print("  caps", e["file"], "a broken file reads as valid:", out); bad = 1
+sys.exit(bad)
+PY
+[ "$fail" = 0 ] && echo "PASS krilikd samples: the native energy reader and the asbdiag caps header reach the kernel's expected result on all $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["caps"]) + len(d["energy"]))' "$FX/index.json") samples (current, older, empty, unknown keys, broken)"
+exit "$fail"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
