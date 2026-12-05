@@ -192,7 +192,7 @@ def build():
         (0, cut0, [(0, W, 'top', org, 'One system: the full stack')]),
         (cut0, cut1, [(0, W, 'asb', org + '/AutoSystemBoost', 'AutoSystemBoost')]),
         (cut1, cut2, [(0, W, 'kz', org + '/KriZygisk', 'KriZygisk')]),
-        (cut2, H, [(0, W, 'kernel', org + '/KRILIKD-kernel', 'KRILIKD Kernel')]),
+        (cut2, H, [(0, W, 'kernel', org + '/KRILIKD-KERNEL', 'KRILIKD Kernel')]),
     ], os.path.join(HERE, 'links'), 'stack', raw))
 
 
