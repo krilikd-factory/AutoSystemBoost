@@ -92,9 +92,14 @@ asb_dsp_live_explain() {
 # now silent mixer: state=STARTING there, "registered, enabled, not suspended", and nothing
 # is processed. Reported from the field at +30 dB on LHDC 192 kHz: no difference on or off.
 #   where=on_music  the effect is on a playing output of this route
-#   where=stranded  music plays on a mixer/offload output the effect is not on - a new
-#                   attach places it there (Android puts a new global effect on the output
-#                   that plays music)
+#   where=stranded  music plays on a mixer output the effect is not on - a new attach
+#                   places it there (Android puts a new global effect on the output that
+#                   plays music)
+#   where=offload   music plays on a compress-offload output (thread type 4): the decoder
+#                   runs in the audio DSP and Android admits no effect without offload
+#                   support there, so the effect waits on a mixer (05.12 log: AudioOut_9D
+#                   type 4 on Bluetooth, the effect on the 48 kHz AudioOut_25). Only music
+#                   that leaves offload can be processed - asb_dsp_follow.sh sees to that
 #   where=direct    music plays on a direct, bit-perfect or MMAP output: Android lets no
 #                   effect into those, whatever ASB does
 #   where=idle      nothing plays on this route
@@ -166,10 +171,44 @@ asb_dsp_live_where() {
       }
       if (play == "") w = "idle"
       else if (play == eff) w = "on_music"
+      else if (typ[play] == "OFFLOAD") w = "offload"
       else if (typ[play] ~ /^(DIRECT|BIT_PERFECT|MMAP_PLAYBACK)$/) w = "direct"
       else w = "stranded"
       printf "where=%s eff=%s eff_type=%s play=%s play_type=%s play_rate=%s%s\n", w, eff, typ[eff], \
              (play == "" ? "-" : play), (play == "" ? "-" : typ[play]), ((play in rt) ? rt[play] : "?"), \
              (rs == "" ? "" : " ring=" rs " ring_th=" ringth)
     }'
+}
+
+# Every output thread in one line each (V66 test36, for asbdiag): name, type, rate, standby,
+# devices, and how many ASB instances sit on it. The 05.12 capture had the effect ACTIVE on a
+# 48 kHz mixer with Bluetooth at 192 kHz and nothing audible; without the other threads there
+# was no telling where the music really went.
+asb_dsp_live_threads() {
+  if [ -n "${1:-}" ]; then
+    cat "$1" 2>/dev/null
+  else
+    dumpsys media.audio_flinger 2>/dev/null
+  fi | awk '
+    function tyname(s,   n) {
+      if (s !~ /^[0-9]+$/) return s
+      n = s + 0
+      return (n == 0) ? "MIXER" : (n == 1) ? "DIRECT" : (n == 2) ? "DUPLICATING" : (n == 4) ? "OFFLOAD" : \
+             (n == 5) ? "MMAP_PLAYBACK" : (n == 7) ? "SPATIALIZER" : (n == 8) ? "BIT_PERFECT" : s
+    }
+    function out() { if (nm != "") printf "%s type=%s rate=%s standby=%s dev=%s asb=%d\n", nm, tyname(ty), (rt == "" ? "?" : rt), (sb == "" ? "?" : sb), (dv == "" ? "-" : dv), ef }
+    /^[ \t]*Output thread / {
+      out(); t = $0; nm = t; sub(/.*name /, "", nm); sub(/,.*/, "", nm)
+      ty = "?"
+      if (t ~ /\(/) { ty = t; sub(/.*\(/, "", ty); sub(/\).*/, "", ty) }
+      else if (t ~ /type [0-9]+/) { ty = t; sub(/.*type /, "", ty); sub(/[^0-9].*/, "", ty) }
+      rt = ""; sb = ""; dv = ""; ef = 0; next
+    }
+    /^[ \t]*(Input|Record|Mmap capture) thread / { out(); nm = ""; next }
+    nm == "" { next }
+    /^[ \t]*Standby: / && sb == "" { v = $0; sub(/.*Standby: */, "", v); sub(/[^a-z].*/, "", v); sb = v; next }
+    /^[ \t]*Sample rate: [0-9]+/ && rt == "" { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); rt = v; next }
+    /Output devices?:/ && dv == "" { v = $0; if (v ~ /\(/) { sub(/.*\(/, "", v); sub(/\).*/, "", v) } else { sub(/.*: */, "", v) }; gsub(/AUDIO_DEVICE_OUT_/, "", v); gsub(/[ \t]+/, "", v); dv = v; next }
+    /- UUID: a5b10001-7e55-4c60-9f21-/ { ef++; next }
+    END { out() }' | head -n 16
 }

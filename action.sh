@@ -934,6 +934,7 @@ T_A_HEAT="gain lowered for heat: battery %s °C, speaker · full again below 40 
 T_A_SUSP="paused by Android: an app has its own sound effect on this output"
 T_A_ON_STRAND="works on: %s · now playing on %s → NOT processed: the effect stayed on another output (%s) while the music plays on %s at %s Hz; ASB re-attaches it a few seconds after playback starts"
 T_A_ON_DIRECT="works on: %s · now playing on %s → NOT processed: the music goes to a direct %s Hz output (%s), and Android lets no effect into it; turn off the player's Hi-Res / direct output for the DSP to work"
+T_A_ON_OFFLOAD="works on: %s · now playing on %s → NOT processed yet: the player sends the music to the hardware offload path (%s Hz), which takes no effect; ASB turns offload off for music while the DSP is on, so the next track (or after pause/play) goes through the DSP"
 T_C_LEVEL="processing level %s"
 T_C_APPS="%s retouch apps"
 T_C_CFG="retouch config: %s"
@@ -2222,6 +2223,7 @@ if [ "$_a_dsp" != "off" ]; then
         _dsp_whv() { printf '%s\n' "$_dsp_wh" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1; }
         case "$_dsp_wh" in
           where=stranded*) _f "       $T_A_ON_STRAND" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" "$(_dsp_whv eff)" "$(_dsp_whv play)" "$(_dsp_whv play_rate)" ;;
+          where=offload*) _f "       $T_A_ON_OFFLOAD" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" "$(_dsp_whv play_rate)" ;;
           where=direct*) _f "       $T_A_ON_DIRECT" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" "$(_dsp_whv play_rate)" "$(_dsp_whv play_type)" ;;
           *) _f "       $T_A_ON_PROC" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" ;;
         esac

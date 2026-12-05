@@ -2704,7 +2704,7 @@ grep -q 'dsp route changed' "$body" && grep -q '_conf_fresh || _conf_read' "$bod
 grep -q 'getprop persist.asb.dsp.enable' "$body" && ! grep -q '_dsp_on() {' "$body" && f 'the watcher still asks getprop directly'
 grep -q '^asb_dsp_enabled() {' "$ROOT/runtime/asb_dsp_thermal.sh" || f 'the heat check has no file-backed enable test'
 sed -n '/^asb_dsp_thermal_tick() {/,/^}/p' "$ROOT/runtime/asb_dsp_thermal.sh" | grep -q 'asb_dsp_enabled || return 0' || f 'the heat check still asks getprop first'
-grep -q '\[ "$1" = enable \] && _dsp_enable_mirror' "$ROOT/runtime/asb_audio_apply.sh" || f 'asb_audio_apply.sh does not mirror the enable property'
+grep -q '\[ "$1" = enable \] && { _dsp_enable_mirror;' "$ROOT/runtime/asb_audio_apply.sh" || f 'asb_audio_apply.sh does not mirror the enable property'
 # $1 scenario, $2 cache (on|off)
 run() {
   S="$T/run_$1_$2"; rm -rf "$S"; mkdir -p "$S/mod/config" "$S/mod/runtime" "$S/props" "$S/asb"
@@ -15573,6 +15573,7 @@ mk "$T/onmusic" bt '0 (MIXER)' no yes
 mk "$T/idle" spk '0 (MIXER)' yes yes
 mk "$T/notif" spk '0 (MIXER)' yes no
 mk "$T/none" x '0 (MIXER)' no yes
+mk "$T/offload" spk '4' no yes
 . "$ROOT/runtime/asb_dsp_live.sh"
 w() { asb_dsp_live_where "$T/$1" "$2"; }
 case "$(w stranded bt)" in "where=stranded eff=AudioOut_25 eff_type=MIXER play=AudioOut_9D play_type=MIXER play_rate=192000") ;; *) f "stranded: $(w stranded bt)" ;; esac
@@ -15583,6 +15584,15 @@ case "$(w idle bt)" in where=idle*) ;; *) f "idle: $(w idle bt)" ;; esac
 case "$(w notif bt)" in where=idle*) ;; *) f "a speaker sound counted as the Bluetooth music: $(w notif bt)" ;; esac
 case "$(w notif speaker)" in where=on_music*) ;; *) f "speaker route: $(w notif speaker)" ;; esac
 case "$(w none bt)" in where=none) ;; *) f "no effect: $(w none bt)" ;; esac
+asb_dsp_live_threads "$T/offload" > "$T/threads"
+grep -qx 'AudioOut_25 type=MIXER rate=48000 standby=yes dev=SPEAKER asb=1' "$T/threads" || f "thread table, effect mixer: $(cat "$T/threads")"
+grep -qx 'AudioOut_9D type=OFFLOAD rate=192000 standby=no dev=BLUETOOTH_A2DP asb=0' "$T/threads" || f "thread table, offload: $(cat "$T/threads")"
+grep -q 'AudioIn' "$T/threads" && f "thread table lists an input thread"
+grep -q 'asb_dsp_live_threads | while' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not print the thread table"
+grep -q "grep -E 'ASB (process|device|configure|reconfigure):'" "$ROOT/tools/asb_diag.sh" || f "asbdiag does not print the effect's own trace"
+grep -q 'LOG(WARNING) << "ASB device: count="' "$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp" || f "the effect does not log the device it was given"
+grep -q '<< " allowed=" << mDeviceAllowed << " dev_known="' "$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp" || f "the process trace does not say whether the output filter allows processing"
+case "$(w offload bt)" in "where=offload eff=AudioOut_25 eff_type=MIXER play=AudioOut_9D play_type=OFFLOAD play_rate=192000") ;; *) f "compress offload (05.12 log, type 4): $(w offload bt)" ;; esac
 
 # The follow look, with the framework stubbed.
 run() { # $1 phase before the restart, $2 phase the new attacher leaves, $3 restarts already this hour
@@ -15593,13 +15603,20 @@ run() { # $1 phase before the restart, $2 phase the new attacher leaves, $3 rest
   printf '#!/bin/sh\necho "$*" >> %s/pkill\n' "$S" > "$S/bin/pkill"
   printf '#!/bin/sh\nexec %s 0.2\n' "$(command -v sleep)" > "$S/bin/sleep"
   printf '#!/bin/sh\nexit 0\n' > "$S/bin/killall"
-  printf '#!/bin/sh\necho bt\n' > "$S/bin/getprop"
+  printf '#!/bin/sh\ncase "$1" in audio.offload.disable) cat %s/offprop 2>/dev/null ;; *) echo bt ;; esac\n' "$S" > "$S/bin/getprop"
+  printf '#!/bin/sh\n[ "$1" = -n ] && shift\necho "$1=$2" >> %s/props\n[ "$1" = audio.offload.disable ] && echo "$2" > %s/offprop\nexit 0\n' "$S" "$S" > "$S/bin/resetprop"
+  echo "${OFFPROP:-}" > "$S/offprop"
   printf '#!/bin/sh\necho launched >> %s/launch\necho %s > %s/phase\n' "$S" "$2" "$S" > "$S/att"
   chmod +x "$S/bin/"* "$S/att"
   if [ "$3" -gt 0 ]; then printf 'restarts=%s\nwin=%s\n' "$3" "$(date +%s)" > "$S/dev/follow"; fi
   PATH="$S/bin:$PATH" MODDIR="$S/mod" ASB_DSP_FOLLOW_STATE="$S/dev/follow" ASB_DSP_ATTACH_BIN="$S/att" \
-    ASB_DSP_FOLLOW_LOG="$S/events" sh "$S/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
+    ASB_DSP_FOLLOW_LOG="$S/events" ASB_DSP_OFFLOAD_STATE="$S/dev/offload" sh "$S/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
   wait
+}
+rel() { # $1 run: the --release call service.sh and asb_audio_apply.sh make when the DSP has no music
+  S="$T/run_$1"
+  PATH="$S/bin:$PATH" MODDIR="$S/mod" ASB_DSP_FOLLOW_STATE="$S/dev/follow" ASB_DSP_FOLLOW_LOG="$S/events" \
+    ASB_DSP_OFFLOAD_STATE="$S/dev/offload" sh "$S/mod/runtime/asb_dsp_follow.sh" --release >/dev/null 2>&1
 }
 st() { sed -n "s/^$2=//p" "$T/run_$1/dev/follow" 2>/dev/null; }
 run stranded onmusic 0
@@ -15621,6 +15638,33 @@ done
 [ "$(st direct_onmusic_0 result)" = direct_output ] || f "direct: result $(st direct_onmusic_0 result)"
 [ "$(st direct_onmusic_0 play_rate)" = 192000 ] || f "direct: rate not recorded"
 [ "$(st onmusic_onmusic_0 result)" = ok ] || f "on music: result $(st onmusic_onmusic_0 result)"
+grep -q audio.offload.disable "$T/run_onmusic_onmusic_0/props" 2>/dev/null && f "offload touched while the effect was on the music"
+grep -q audio.offload.disable "$T/run_stranded_onmusic_0/props" 2>/dev/null && f "offload touched for a mixer output"
+# Music on compress offload (05.12 log): offload goes off for music, the value found before is
+# kept, the attacher is restarted so AudioFlinger moves the music off offload, and --release
+# puts the old value back and forgets it.
+OFFPROP=false run offload onmusic 0
+O="$T/run_offload_onmusic_0"
+[ "$(cat "$O/offprop")" = true ] || f "offload: audio.offload.disable not set ($(cat "$O/offprop"))"
+[ "$(sed -n 's/^prev=//p' "$O/dev/offload" 2>/dev/null)" = false ] || f "offload: the value before was not kept"
+[ -s "$O/launch" ] || f "offload: the attacher was not restarted"
+[ "$(st offload_onmusic_0 result)" = offload_off_on_music ] || f "offload: result $(st offload_onmusic_0 result)"
+grep -q 'play=AudioOut_9D/OFFLOAD/192000 result=offload_off_on_music' "$O/events" 2>/dev/null || f "offload: no event line"
+run offload offload 0
+[ "$(st offload_offload_0 result)" = offload_off_still_offload ] || f "offload still: result $(st offload_offload_0 result)"
+[ "$(sed -n 's/^prev=//p' "$T/run_offload_offload_0/dev/offload" 2>/dev/null)" = "" ] || f "offload: unset value not kept as empty"
+rel offload_onmusic_0
+[ "$(cat "$O/offprop")" = false ] || f "release: audio.offload.disable not restored ($(cat "$O/offprop"))"
+[ -f "$O/dev/offload" ] && f "release: state file left behind"
+grep -q 'action=dsp_offload_restored value=false' "$O/events" 2>/dev/null || f "release: no event line"
+n0="$(wc -l < "$O/props")"; rel offload_onmusic_0; [ "$(wc -l < "$O/props")" = "$n0" ] || f "release without state touched the property"
+rel offload_offload_0
+[ "$(cat "$T/run_offload_offload_0/offprop")" = false ] || f "release: an unset value comes back as false"
+grep -q '_dsp_on || { _dsp_offload_release; sleep 60; continue; }' "$ROOT/service.sh" || f "service.sh does not release offload when the DSP is off"
+grep -q '\[ "$_ra" = 0 \] && _dsp_offload_release' "$ROOT/service.sh" || f "service.sh does not release offload when the route is not selected"
+grep -q '\[ "$1" = enable \] && { _dsp_enable_mirror; _dsp_offload_back; }' "$ROOT/runtime/asb_audio_apply.sh" || f "turning the DSP off does not release offload"
+grep -q 'where=offload\*) _f "       $T_A_ON_OFFLOAD"' "$ROOT/action.sh" || f "action.sh says processed for offloaded music"
+grep -q 'where=offload\*) P "  \[WARN\] music plays on a compress-offload output' "$ROOT/tools/asb_diag.sh" || f "asbdiag has no offload line"
 
 # Wiring.
 SVC="$ROOT/service.sh"
@@ -15631,8 +15675,8 @@ grep -q 'where=stranded\*) _f "       $T_A_ON_STRAND"' "$ROOT/action.sh" || f "a
 grep -q 'where=direct\*) _f "       $T_A_ON_DIRECT"' "$ROOT/action.sh" || f "action.sh still says processed for a direct output"
 grep -q 'effect vs music output: $_dsp_wh' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show where the effect is"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
-for k in T_A_ON_STRAND T_A_ON_DIRECT; do
-  want=5; [ "$k" = T_A_ON_DIRECT ] && want=4
+for k in T_A_ON_STRAND T_A_ON_DIRECT T_A_ON_OFFLOAD; do
+  want=5; [ "$k" = T_A_ON_DIRECT ] && want=4; [ "$k" = T_A_ON_OFFLOAD ] && want=3
   for fl in "$ROOT/action.sh" "$ROOT"/runtime/i18n/action_*.sh; do
     line="$(grep -m1 "^$k=" "$fl")"
     [ -n "$line" ] || { f "$k missing in ${fl##*/}"; continue; }
@@ -15642,7 +15686,7 @@ done
 for wf in build-test build-release; do
   [ "$(grep -c 'runtime/asb_dsp_follow.sh' "$ROOT/.github/workflows/$wf.yml")" -ge 2 ] || f "$wf.yml does not ship asb_dsp_follow.sh"
 done
-[ "$fail" = 0 ] && echo "PASS dsp follow: a stranded effect (music on Bluetooth 192 kHz, effect on the silent 48 kHz mixer) is found and re-attached within the hourly limit, a direct output is reported and left alone, and the action screen and asbdiag stop calling either processed (13 languages)"
+[ "$fail" = 0 ] && echo "PASS dsp follow: a stranded effect (music on Bluetooth 192 kHz, effect on the silent 48 kHz mixer) is found and re-attached within the hourly limit, music on compress offload gets offload turned off (old value kept and restored by --release), a direct output is reported and left alone, and the action screen and asbdiag stop calling any of them processed (13 languages)"
 exit "$fail"
 )
 
