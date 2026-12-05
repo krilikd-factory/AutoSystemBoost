@@ -548,13 +548,11 @@ jobs:
           for prod in aosp_arm64 aosp_cf_arm64_only_phone aosp_cf_arm64_phone; do
             combo="${prod}-${REL}-userdebug"
             echo "--- trying lunch $combo ---"
-            unset TARGET_RELEASE
-            if lunch "$combo"; then
-              _tr="${TARGET_RELEASE:-$(get_build_var TARGET_RELEASE 2>/dev/null)}"
-              echo "lunch $combo: TARGET_RELEASE=${_tr:-<unset>}"
-              if [ "$_tr" = "$REL" ]; then
-                _lunched=1; echo "lunch OK: $combo"; break
-              fi
+            # Probe in a subshell: a refused release can end the shell from inside lunch.
+            _tr=$( { lunch "$combo" >&2 && printf '%s' "${TARGET_RELEASE:-$(get_build_var TARGET_RELEASE 2>/dev/null)}"; } ) || _tr=""
+            echo "lunch $combo: TARGET_RELEASE=${_tr:-<unset>}"
+            if [ "$_tr" = "$REL" ] && lunch "$combo" >/dev/null; then
+              _lunched=1; echo "lunch OK: $combo"; break
             fi
             echo "lunch $combo did not set TARGET_RELEASE=$REL"
           done
