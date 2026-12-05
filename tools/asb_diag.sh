@@ -1965,9 +1965,9 @@ fi
 # read once from smaps_rollup here; nothing samples it in the background. asbdiag and the
 # helpers it starts are not counted.
 _asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" 'NR > 1 && $1 != me && $2 != me && $3 !~ /(^|\/)(awk|ps)$/ &&
-    /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh/ && !/asb_diag|asbdiag/ {
+    /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach/ && !/asb_diag|asbdiag/ {
   n = "";
-  for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/) { n = $i; break }
+  for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/ || $i ~ /asb_dsp_attach$/) { n = $i; break }
   if (n == "") n = ($3 ~ /\/asb$/) ? "governor" : $3;
   sub(/.*\//, "", n); print $1, n }')"
 if [ -n "$_asb_mem" ]; then
@@ -2628,6 +2628,27 @@ for _dsp_hn in audiohalservice.qti android.hardware.audio.service \
   _dsp_pid="$(pidof "$_dsp_hn" 2>/dev/null | awk '{print $1}')"
   [ -n "$_dsp_pid" ] && { NOTE "audio HAL process: $_dsp_hn (pid $_dsp_pid)"; break; }
 done
+# V66 test40: is the attach daemon running at all? The 05.12 field log had the library mapped
+# in the HAL, the gain published and no effect anywhere, and nothing in the report said
+# whether the process that creates the effect existed. Pid, how it was started, its state
+# (S = sleeping as it should, D = blocked in the kernel) and where it waits; the last start
+# and follow records.
+_att_pids="$(pgrep -f asb_dsp_attach 2>/dev/null | tr '\n' ' ')"
+if [ -n "$_att_pids" ]; then
+  for _ap in $_att_pids; do
+    _ap_cmd="$(tr '\0' ' ' < "/proc/$_ap/cmdline" 2>/dev/null | cut -c1-80)"
+    case "$_ap_cmd" in *asb_dsp_attach*) ;; *) continue ;; esac
+    _ap_st="$(awk '{print $3}' "/proc/$_ap/stat" 2>/dev/null)"
+    _ap_wc="$(cat "/proc/$_ap/wchan" 2>/dev/null | tr -cd '[:alnum:]_' | cut -c1-40)"
+    _ap_up="$(awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" -v u="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" '{ printf "%d", u - $22 / hz }' "/proc/$_ap/stat" 2>/dev/null)"
+    NOTE "attach daemon: running (pid $_ap, state ${_ap_st:-?}, waits in ${_ap_wc:-?}, up ${_ap_up:-?} s): $_ap_cmd"
+  done
+else
+  NOTE "attach daemon: NOT running - nothing creates the effect; the next playback start lets ASB start it (V66 test40)"
+fi
+grep -E 'action=dsp_attach_started|action=dsp_follow' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 3 \
+  | while IFS= read -r _al; do NOTE "  $_al"; done
+[ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
 _dsp_on=0
 case "$(cfg dsp_loudness)" in ''|0|off) : ;; *) [ "$(gp persist.asb.dsp.enable)" = "1" ] && _dsp_on=1 ;; esac
 _dsp_map=""
@@ -2693,7 +2714,6 @@ elif [ "$_dsp_on" = "1" ]; then
         where=direct*) P "  [WARN] music plays on a direct / bit-perfect / MMAP output: Android lets no effect into it, so the DSP cannot process this stream (a player's Hi-Res at 192 kHz or AAudio); a player rate of Auto / 48 kHz goes through the mixer and the DSP, the Bluetooth codec still carries 192 kHz" ;;
         where=idle*) NOTE "    -> nothing plays on this route now - start music and run asbdiag again to check" ;;
       esac
-      [ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
       NOTE "  output threads (name, type, rate, standby, devices, ASB instances):"
       asb_dsp_live_threads | while IFS= read -r _dl; do NOTE "    $_dl"; done
       # V66 test37: which ports audio policy may route to Bluetooth A2DP (a mixer the DSP can

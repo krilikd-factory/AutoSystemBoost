@@ -298,7 +298,10 @@ int main(int /*argc*/, char** /*argv*/) {
         // both act on it.
         int woke = g_wake;
         g_wake = 0;
-        ring_tick(attributionSource, woke);
+        // The ringtone instance is looked at AFTER the music instance in every branch below
+        // (V66 test40). It used to come first: the 05.12 field log on the build that added it
+        // has no ringtone state and no music effect at all, and a ringtone look that stalls or
+        // keeps failing must never keep the music effect from being created.
 
         // Battery: only hold the effect while the DSP is actually on. An attached effect
         // processes every frame during playback AND can push the stream off the hardware
@@ -334,12 +337,14 @@ int main(int /*argc*/, char** /*argv*/) {
                 logline("released (route not selected)");
                 fx.clear(); attached = 0; pushed_gain = -1; pushed_sig[0] = 0;
             }
+            ring_tick(attributionSource, woke);
             sleep(60);
             continue;
         }
 
         if (!want_on) {
             if (fx != nullptr) { logline("releasing effect (dsp off)"); fx.clear(); attached = 0; pushed_gain = -1; pushed_sig[0] = 0; }
+            ring_tick(attributionSource, woke);
             // Nothing to maintain - poll lazily. nanosleep uses CLOCK_MONOTONIC, which does
             // not advance while the device is suspended, so this never wakes the SoC by
             // itself; it simply resumes when the device is already awake.
@@ -391,6 +396,7 @@ int main(int /*argc*/, char** /*argv*/) {
                 // and only adds load (and log spam) while something else is wrong.
                 if (fails >= 10) {
                     if (fails == 10) logline("too many failures - backing off to 5 min");
+                    ring_tick(attributionSource, woke);
                     sleep(300);
                     continue;
                 }
@@ -429,6 +435,7 @@ int main(int /*argc*/, char** /*argv*/) {
         // stays attached and there is no reason to look often. Two seconds unattached costs
         // a local file read and two property reads - no IPC - and only runs in the window
         // between playback starting and the effect landing.
+        ring_tick(attributionSource, woke);
         sleep(fx == nullptr ? 2 : 30);
     }
 

@@ -12,7 +12,8 @@
 # is restarted and Android places the new instance on the output that plays now. Bounded: one
 # look per playback start or route change (the route watcher asks), at most 4 restarts an hour.
 # A direct, bit-perfect or MMAP output takes no effect at all (an Android rule); that is
-# recorded, nothing is restarted.
+# recorded, nothing is restarted. No instance at all (where=none) while the DSP is on and the
+# route is selected starts the attacher, or restarts it (V66 test40), from the same budget.
 #
 # Music on a compress-offload output (V66 test36, 05.12 log: Bluetooth on AudioOut_9D type 4,
 # the effect on the 48 kHz mixer, no difference on or off) is decoded in the audio DSP, where
@@ -118,6 +119,52 @@ case "$w" in
     _save "$w" "$_r"
     ;;
   where=direct*) _save "$w" "direct_output" ;;
+  where=none*)
+    # V66 test40: no ASB instance anywhere while the DSP is on and this route is selected.
+    # 05.12 field log (V66-test35 group build, LHDC 192 kHz): library loaded in the audio HAL,
+    # gain 3000 mB published, and no effect in AudioFlinger - stock sound, "+30 dB does
+    # nothing". The stranded/offload repair above never ran because there was nothing to
+    # move. Here the attacher is started when it is not running, or restarted when it runs
+    # and still holds nothing; same 4-an-hour budget, nothing done while the effects crash
+    # guard holds the DSP.
+    _don="$(getprop persist.asb.dsp.enable 2>/dev/null)"
+    _dgain="$(getprop persist.asb.dsp.gain_mb 2>/dev/null)"
+    case "$_dgain" in ''|*[!0-9]*) _dgain=0 ;; esac
+    if [ "$_don" != "1" ] || [ "$_dgain" -le 0 ] \
+       || [ "$(getprop persist.asb.dsp.route_allowed 2>/dev/null)" = "0" ] \
+       || [ -f /data/adb/asb/dsp_effects_blocked ]; then
+      _save "$w" "none_not_wanted"; exit 0
+    fi
+    sleep 4
+    w="$(asb_dsp_live_where "" "$route")"
+    case "$w" in where=none*) ;; *) _save "$w" "attached_meanwhile"; exit 0 ;; esac
+    if [ "$n" -ge "$MAXN" ]; then _save "$w" "none_limit"; exit 0; fi
+    [ -f "$ATT" ] || { _save "$w" "no_attacher"; exit 0; }
+    _was_run=0
+    pgrep -f asb_dsp_attach >/dev/null 2>&1 && _was_run=1
+    _log=/dev/null
+    { [ -f /data/adb/asb/debug ] || [ "$(getprop persist.asb.debug 2>/dev/null)" = 1 ]; } && _log=/data/adb/asb/dsp_attach.log
+    if [ "$_was_run" = 1 ]; then
+      pkill -f asb_dsp_attach 2>/dev/null || killall asb_dsp_attach 2>/dev/null
+      sleep 1
+    fi
+    if [ -x "$ATT" ]; then
+      nohup "$ATT" >> "$_log" 2>&1 </dev/null &
+    else
+      nohup /system/bin/linker64 "$ATT" >> "$_log" 2>&1 </dev/null &
+    fi
+    n=$((n + 1))
+    sleep 6
+    w="$(asb_dsp_live_where "" "$route")"
+    if [ "$_was_run" = 1 ]; then _r="none_restarted"; else _r="none_started"; fi
+    case "$w" in
+      where=none*) _r="${_r}_still_none" ;;
+      where=on_music*) _r="${_r}_on_music" ;;
+      where=*) _r="${_r}_$(_kv where "$w")" ;;
+    esac
+    echo "ts=$now action=dsp_follow from=none attacher_was_running=$_was_run result=$_r restarts=$n" >> "$EVLOG" 2>/dev/null
+    _save "$w" "$_r"
+    ;;
   *) _save "$w" "ok" ;;
 esac
 exit 0
