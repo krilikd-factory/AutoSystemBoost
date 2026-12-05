@@ -557,8 +557,38 @@ mwake    n, nights, per_night, typical_s   (night-check snapshot; nights=0 means
                                            no completed night, not a zero average)
 cfg      key, value                       (ten advice-relevant switches, read from the
                                            CURRENT config, one line per key)
+hist     started, night, drain, jank, cpu, clamps, device, rom, mod, elapsed, on_pct,
+         off_min, dm [, cfg, stack, evo, gap]   (earlier finished captures, newest first,
+                                           up to seven; see "Report history" below)
 error    no_capture                       (nothing found - the only failure line)
 ```
+
+### Report history (`report_history.tsv`, `hist` rows; report plan stage 3)
+
+A finished capture leaves one tab-separated line in `$ASB_LK_STATE_DIR/report_history.tsv`
+(default `/data/adb/asb/logkit`), keyed by its start minute, the last 12 kept. The digest of the
+next capture prints up to seven earlier lines, newest first, as `hist` rows. Columns:
+
+| # | `hist` key | Meaning |
+|:--|:--|:--|
+| 1-13 | `started` ... `dm` | as before: start, night and day drain %/h, jank %, CPU peak °C, clamps, device, ROM, module version, minutes, screen-on %, screen-off minutes, drain method (3 = current) |
+| 14 | `cfg` | settings fingerprint: the `cfg` keys above as `key:value,...` (values without `,` and `:`), read from the config when the capture's report was written; `-` without a config |
+| 15 | `stack` | `krilikd_stack_id` from the capture's `stack_timeline.txt`, `-` when unknown |
+| 16 | `evo` | `1` when `evo_lab.txt` in the capture has a `win` row whose wall time is at or after the capture start (an Evolution experiment ran inside it), else `0` |
+| 17 | `gap` | minutes the recorder did not see: the sum of the down/gap seconds in `reboots.txt`, in minutes |
+
+Lines written before stage 3 have 13 columns; their `hist` rows keep exactly the 13 old fields
+and the four keys are absent. The WebUI then shows "What changed" without the "Did the advice
+work?" part. The `stackx` row gains `sid` (the same stack id) and the `evo` row gains `in`
+(windows inside this capture) for the current capture.
+
+The WebUI compares a metric with the median of the comparable `hist` rows (same device, ROM and
+scenario family, at least 30 minutes, no Evolution window in either capture, the same kernel stack
+when both know it, gaps under 15 % of the length) and labels it better, worse or within the margin
+(one battery-counter step over the window for a rate, 0.3 points of jank, 2 °C). "Did the advice
+work?" compares the newest `hist` row's `cfg` with the current `cfg` rows. Which priority actions
+were shown is computed by the page, not the digest, so it is kept in the WebView's local storage
+(`asb_lr_tips`, keyed by the capture start, the last 12) rather than in the history line.
 
 Buildfix9 adds `sustained_temp_enter` and `perf_ceiling_pct` to the closed `cfg` read whitelist so
 existing thermal/jank evidence can name a current value and a bounded recommendation. This does not
