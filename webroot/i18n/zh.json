@@ -2712,7 +2712,7 @@
   "lr_sec_thermal": "🌡️ 温度与降频",
   "lr_sec_tips": "💡 这意味着什么",
   "lr_sec_trend": "📈 变化",
-  "lr_sec_wake": "⏰ 是什么让手机保持唤醒",
+  "lr_sec_wake": "⏰ 熄屏时是什么让它保持唤醒",
   "lr_sec_zygisk": "🧩 Zygisk · ASB 注入",
   "lr_secs": "{n} 秒",
   "lr_sm_capture": "实时自适应",
@@ -5548,5 +5548,9 @@
   "lr_empty_trend": "变化：还没有可比较的已完成记录。",
   "lr_lead_gap": "未记录 {dur}",
   "lr_lead_reboots": "重启：{n}",
-  "lr_nav_advice": "建议核对"
+  "lr_nav_advice": "建议核对",
+  "lr_wake_off_none": "熄屏时未发现持有者。",
+  "lr_wake_intended": "有意播放的声音，不算干扰：{apps}。",
+  "lr_wake_total_head": "整个记录中占用 CPU 最久的应用（含亮屏时的工作）：",
+  "lr_actions_verify_short": "下一次记录：每次只改一个设置，并保持相似的使用场景。"
 }

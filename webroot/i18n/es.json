@@ -2712,7 +2712,7 @@
   "lr_sec_thermal": "🌡️ Temperaturas y throttling",
   "lr_sec_tips": "💡 Qué significa",
   "lr_sec_trend": "📈 Qué cambió",
-  "lr_sec_wake": "⏰ Qué mantuvo despierto el teléfono",
+  "lr_sec_wake": "⏰ Qué lo mantuvo despierto con la pantalla apagada",
   "lr_sec_zygisk": "🧩 Zygisk · inyección ASB",
   "lr_secs": "{n} s",
   "lr_sm_capture": "Adaptación en tiempo real",
@@ -5548,5 +5548,9 @@
   "lr_empty_trend": "Qué cambió: aún no hay un registro anterior terminado para comparar.",
   "lr_lead_gap": "sin registrar {dur}",
   "lr_lead_reboots": "reinicios: {n}",
-  "lr_nav_advice": "Revisión de consejos"
+  "lr_nav_advice": "Revisión de consejos",
+  "lr_wake_off_none": "Con la pantalla apagada no se detectó ningún retenedor.",
+  "lr_wake_intended": "Sonido reproducido a propósito, no es una molestia: {apps}.",
+  "lr_wake_total_head": "Retuvieron la CPU más tiempo en el registro, incluido el trabajo con pantalla encendida:",
+  "lr_actions_verify_short": "Próximo registro: cambie un ajuste cada vez, con un escenario parecido."
 }
