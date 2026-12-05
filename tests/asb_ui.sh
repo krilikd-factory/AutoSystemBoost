@@ -432,11 +432,11 @@ chk(_zyEvo.kv.identity === 'aaaaaaaaaaaa:111111111111:abcdef0123', 'a shell stri
 chk(_zyEvo.ev[3].mean === null && _zyEvo.ev[0].mean === -0.06, 'a malformed number was not unknown');
 chk(_zyEvo.advice && _zyEvo.advice.knob === 'app2' && _zyEvo.advice.more === 3 && _zyEvo.audit.join() === '2,1,0,1,0,0', 'advice/audit');
 const txt = evolutionCard().textContent;
-for (const s of ['eligible for a holdout check', 'more janky frames', 'cannot judge', 'source aaaaaaaaaaaa · payload 111111111111',
+for (const s of ['worth a repeat check', 'more janky frames', 'cannot judge', 'source aaaaaaaaaaaa · payload 111111111111',
                  'pairs on this build: 8/6', 'pairs on this build: 3/6', 'unknown % · t 1.0', 'jank not counted',
-                 'read 10 min ago', 'journal busy: this reading was not recorded', 'field A/A: none · holdout: none', 'energy scale: limited confidence',
+                 'read 10 min ago', 'journal busy: this reading was not recorded', 'accuracy check: none · repeat check: none', 'energy scale: limited confidence',
                  'evidence: limited', 'App 2 needs about 3 more pair(s) on this build', 'not applied',
-                 '2 promotion(s): 1 agreed, 0 disputed, 1 unconfirmed, 0 on another trial or build', 'not a guaranteed saving', 'holdout and manual A/B/A not started'])
+                 '2 promotion(s): 1 agreed, 0 disputed, 1 unconfirmed, 0 on another trial or build', 'not a guaranteed saving', 'accuracy check, comparison and repeat check not started'])
   chk(txt.indexOf(s) >= 0, 'missing: ' + s);
 chk(!/winning|promoted|<img|NaN|meets the rules/.test(txt), 'hostile or success text rendered');
 chk(txt.indexOf('cheaper, beyond the noise') > txt.indexOf('pairs on this build: 8/6'), 'a result shown before its evidence debt');
@@ -1604,7 +1604,7 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     chk(v.asks === 'app1' && v.confirm === 'app1:allow:on,app1:deny:on', lang + ' B confirm buttons: ' + v.asks + ' ' + v.confirm);
     chk(en ? /App 1: waiting for your confirmation · waiting 2 h/.test(v.now) && /\+1 more in progress/.test(v.now) : /ждёт вашего подтверждения · ждёт 2 ч/.test(v.now), lang + ' B now: ' + v.now);
     chk(en ? /your answer: Apply or Decline below/.test(v.miss) : /«Применить» или «Отклонить»/.test(v.miss), lang + ' B missing: ' + v.miss);
-    chk(en ? /new: lean \+0\.1 · now: lean as situation/.test(v.sumTxt) && /App 1: eligible for a holdout check/.test(v.last) : true, lang + ' B values/last: ' + v.last);
+    chk(en ? /new: lean \+0\.1 · now: lean as situation/.test(v.sumTxt) && /App 1: worth a repeat check/.test(v.last) : true, lang + ' B values/last: ' + v.last);
     await p.evaluate(() => { __ev.length = 0; document.querySelector('#evoPageRoot [data-evo-confirm="app1:allow"]').click(); }); await p.waitForTimeout(120);
     chk((await p.evaluate(() => __ev.length)) === 0 && (en ? /Tap again to confirm/ : /Нажмите ещё раз/).test((await look()).sumTxt), lang + ' the first Apply tap ran the command');
     await p.evaluate(() => { window.__fx = window.__fx.replace('kx|app1|await_user|20|15|25|-35|80|40|250|0|7200', 'kx|app1|canary|20|15|25|-35|80|40|250|0|-1');
@@ -6711,7 +6711,7 @@ const CFG_ITEMS = [
 ];
 EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
-  for fn in Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
+  for fn in Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -6870,6 +6870,20 @@ chk(logReportTips(d).map(function (t) { return t.key; }).indexOf('lr_tip_awake')
   chk(gk.indexOf('lr_tip_awake_sync') < 0 && gk.indexOf('lr_tip_sync_loop') < 0 && !gk.some(function (k) { return /^lr_tip_awake/.test(k); }), 'a night that slept well draws no awake or sync action: ' + gk.join(','));
   goodNight.sections.night.awake = '12'; goodNight.sections.night.pctph = '1.6';
   chk(logReportTips(goodNight, true).some(function (t) { return t.key === 'lr_tip_awake_sync'; }), 'a restless night still names the sync');
+}
+/* V66 test36: the worst idle stretch held screen-off music - the owner's day put "awake 42%,
+   main holder YouTube" first, beside a 0.7 %/h night; the holder was the AudioMix lock. */
+{
+  const music = parseLogReport(['meta\telapsed_min=714\tprofile=smart', 'night\tdur_min=327\tdrop=4\tpctph=0.7\tawake=8',
+    'idlemax\tawake=42\tphase=sleep\tdur_min=132', 'wlive\ttag=AudioMix\tpct=18\tmin=9\tpkg=com.google.android.youtube\tkind=lock',
+    'scr\ton_pctph=6.9\toff_pctph=1.4\ton_min=174\toff_min=540\tidle_pctph=1.0\tidle_min=514\tmusic_min=25'].join('\n'));
+  const mk = logReportTips(music, true).map(function (t) { return t.key; });
+  chk(!mk.some(function (k) { return /^lr_tip_awake/.test(k); }), 'screen-off music is not an awake finding: ' + mk.join(','));
+  chk(!logReportAnalyze(music).chains.some(function (c) { return /^lr_chain_(aod|radio|sync|holder|alarm|hold|wakegap)$/.test(c.key); }), "nor an awake chain");
+  music.sections.scr.music_min = '0';
+  chk(logReportTips(music, true).some(function (t) { return t.key === 'lr_tip_awake_who'; }), 'an audio lock without screen-off music is still named');
+  music.sections.scr.music_min = '25'; music.wlive[0] = { tag: 'TgWsProxy::ServiceWakeLock', pct: 78, min: 24, pkg: 'com.amurcanov.tgwsproxy' };
+  chk(logReportTips(music, true).some(function (t) { return t.key === 'lr_tip_awake_who'; }), 'a real app holder on a music day is still named');
 }
 d.wlt = [{ tag: '*alarm*', n: 54 }, { tag: '*launch*', n: 28 }];
 d.wla = [{ tag: 'com.android.systemui.aod.HIDE_TIME', n: 18 }, { tag: 'android.app.backup.FullBackupJob', n: 6 }];
@@ -19530,10 +19544,15 @@ assert 'setInterval' not in fn and 'setTimeout' not in fn and 'innerHTML' not in
 assert 'start_aa' not in h[i:i + 400] and 'evoxAct' not in h[i:i + 400], 'the hint must not start anything'
 for f in sorted((root / 'webroot/i18n').glob('*.json')):
     v = json.loads(f.read_text(encoding='utf-8')).get('evox_aa_hint', '')
-    assert v and 'A/A' in v and 'A/B/A' in v, (f.name, 'hint missing')
+    assert v and not re.search(r'A/A|A/B/A|holdout', v, re.I), (f.name, 'hint missing or in jargon')
+    # V66 test36 (owner): "A/B/A" read as jargon. No Evolution text a person reads names the
+    # method by its letters; the codes stay in the journal and asbdiag.
+    jar = sorted(k for k, t in json.loads(f.read_text(encoding='utf-8')).items()
+                 if k.startswith(('evo_', 'evox_', 'evok_')) and re.search(r'A/A|A/B/A|holdout', t, re.I))
+    assert not jar, (f.name, 'jargon left', jar[:6])
     assert not re.search(r'%|economy|saves|экономи|оптимизир', v.lower()), (f.name, 'the hint claims a saving')
 ru = json.loads((root / 'webroot/i18n/ru.json').read_text(encoding='utf-8'))['evox_aa_hint']
-assert ru == 'A/A — контрольная проверка одинаковых настроек для оценки точности измерений. Дождитесь завершения и не запускайте параллельно другие тесты. Затем движок предложит следующий этап A/B/A.', ru
+assert ru == 'Проверка точности несколько раз подряд меряет одну и ту же настройку: если телефон видит разницу там, где её нет, замерам пока нельзя доверять. Дождитесь завершения и не запускайте параллельно другие тесты. Затем движок предложит сравнение: текущая настройка, новая, снова текущая — по очереди.', ru
 PY
   echo 'PASS webui evolution A/A hint: shown only for aa_required/aa_running from the manual status read, 13 locales, no timer, no saving claim'
 )

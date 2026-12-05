@@ -15646,6 +15646,155 @@ done
 exit "$fail"
 )
 
+t_dsp_route_eq_runtime() (
+# V66 test36 (a tester's proposal, test34-ring-eq3): the EQ of the output the music moves to.
+# The per-output EQ bands (speaker / wired / bt) were published only by a settings apply, from
+# whatever route was current then. Speaker -> USB DAC -> Bluetooth kept the first output's
+# EQ until the WebUI was opened; with dsp_outputs=all the route was not followed at all.
+#  1. the REAL asb_audio_apply.sh "route-eq <route>" publishes that output's three bands in both
+#     namespaces, leaves them for the call link, and says whether a band moved;
+#  2. the REAL watcher loop (virtual time) with outputs=all publishes the new route and asks for
+#     its EQ once per stream event - within 10 s when the outputs' EQs differ, within the
+#     minute when they do not - and the filtered watcher asks on every route change too.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp route eq: $*" >&2; fail=1; }
+# ---- 1. route-eq ----------------------------------------------------------------------------
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/bin"
+cp "$ROOT/runtime/asb_audio_apply.sh" "$ROOT/runtime/asb_dsp_thermal.sh" "$T/mod/runtime/"
+cat > "$T/mod/config/governor.conf" <<'X'
+dsp_loudness=5
+dsp_outputs=all
+dsp_eq_speaker_b0_f=100
+dsp_eq_speaker_b0_q=10
+dsp_eq_speaker_b0_g=0
+dsp_eq_wired_b0_f=60
+dsp_eq_wired_b0_q=7
+dsp_eq_wired_b0_g=30
+dsp_eq_wired_b2_f=9000
+dsp_eq_wired_b2_q=10
+dsp_eq_wired_b2_g=-15
+dsp_eq_bt_b0_f=125
+dsp_eq_bt_b0_q=14
+dsp_eq_bt_b0_g=-25
+X
+PROPS="$T/props"; export PROPS; printf 'persist.asb.dsp.route=speaker\n' > "$PROPS"
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+grep -m1 "^$1=" "$PROPS" 2>/dev/null | cut -d= -f2-
+X
+cat > "$T/bin/resetprop" <<'X'
+#!/bin/sh
+[ "$1" = "-n" ] && shift
+grep -v "^$1=" "$PROPS" > "$PROPS.t" 2>/dev/null || true
+printf '%s=%s\n' "$1" "$2" >> "$PROPS.t"; mv "$PROPS.t" "$PROPS"
+X
+cp "$T/bin/resetprop" "$T/bin/setprop"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$ASB_TEST_PKILL"\n' > "$T/bin/pkill"
+chmod 755 "$T/bin"/*
+ASB_TEST_PKILL="$T/pkill"; export ASB_TEST_PKILL; : > "$ASB_TEST_PKILL"
+re() { MODDIR="$T/mod" ASB_DSP_ENABLE_FILE="$T/dsp_enable" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" route-eq "$1" >/dev/null 2>&1; }
+p() { grep -m1 "^$1=" "$PROPS" | cut -d= -f2-; }
+re wired; rc=$?
+[ "$rc" = 0 ] || f "route-eq wired: exit $rc with bands moving"
+for kv in eq_b0_f=60 eq_b0_q_x100=70 eq_b0_gain_mb=300 eq_b1_f=1000 eq_b1_gain_mb=0 eq_b2_f=9000 eq_b2_gain_mb=-150; do
+  [ "$(p "persist.asb.dsp.${kv%%=*}")" = "${kv#*=}" ] || f "wired: persist.asb.dsp.${kv%%=*}=$(p "persist.asb.dsp.${kv%%=*}"), want ${kv#*=}"
+  [ "$(p "persist.vendor.asb.dsp.${kv%%=*}")" = "${kv#*=}" ] || f "wired: vendor ${kv%%=*} not published"
+done
+re wired; rc=$?
+[ "$rc" = 1 ] || f "route-eq wired again: exit $rc, want 1 (nothing moved)"
+re call
+[ "$(p persist.asb.dsp.eq_b0_f)" = 60 ] || f "the call link replaced the media EQ"
+re bt
+[ "$(p persist.vendor.asb.dsp.eq_b0_gain_mb)" = -250 ] && [ "$(p persist.vendor.asb.dsp.eq_b2_gain_mb)" = 0 ] || f "bt bands not published"
+re speaker
+[ "$(p persist.asb.dsp.eq_b0_gain_mb)" = 0 ] && [ "$(p persist.asb.dsp.eq_b0_f)" = 100 ] || f "speaker bands not published"
+[ ! -e "$T/mod/../audio_user_policy_enabled" ] || f "route-eq recorded user consent"
+grep -q 'route-eq' "$T/pkill" && f "route-eq woke the attacher itself"
+[ "$(p persist.asb.dsp.route)" = speaker ] || f "route-eq changed the published route"
+# ---- 2. the watcher ---------------------------------------------------------------------------
+SVC="$ROOT/service.sh"
+body="$T/watch.sh"
+awk '/^  _prev_route=""$/ { on = 1 } on && /^\) >\/dev\/null 2>&1 &$/ { exit } on { print }' "$SVC" > "$body"
+grep -q '_route_publish "$_now" all' "$body" || { echo "FAIL dsp route eq: watcher block not found" >&2; exit 1; }
+# $1 scenario: differ | same | filtered. Timeline: t=300 speaker playback, t=600 Bluetooth,
+# t=900 USB DAC, t=1200 a VoIP call (bt_sco).
+run() {
+  S="$T/w_$1"; mkdir -p "$S/mod/config" "$S/mod/runtime" "$S/props" "$S/asb" "$S/snd"
+  cp "$ROOT/runtime/asb_audio_activity.sh" "$S/mod/runtime/"
+  for n in 0 1 2 3; do mkdir -p "$S/snd/card0/pcm${n}p/sub0"; echo closed > "$S/snd/card0/pcm${n}p/sub0/status"; done
+  case "$1" in
+    differ) printf 'dsp_outputs=all\ndsp_eq_bt_b0_g=-25\ndsp_eq_wired_b0_g=30\n' > "$S/mod/config/governor.conf" ;;
+    same) printf 'dsp_outputs=all\ndsp_eq_speaker_b0_f=200\ndsp_eq_wired_b0_f=300\ndsp_eq_bt_b1_g=0\n' > "$S/mod/config/governor.conf" ;;
+    filtered) printf 'dsp_outputs=bt+wired\ndsp_eq_bt_b0_g=-25\n' > "$S/mod/config/governor.conf" ;;
+  esac
+  cat > "$S/mod/runtime/asb_audio_apply.sh" <<'X'
+echo "$(cat "$MODDIR/../now") $*" >> "$MODDIR/../eq"
+X
+  echo 1 > "$S/props/persist.asb.dsp.enable"; echo 1 > "$S/asb/dsp_enable"; touch -d "@$(( $(date +%s) + 5 ))" "$S/asb/dsp_enable"
+  echo speaker > "$S/props/persist.asb.dsp.route"; echo "screen=1" > "$S/state"
+  {
+    echo "S='$S'; MODDIR=\"\$S/mod\"; ASB_DSP_ROUTE_SEEN=\"\$S/asb/seen\"; ASB_DSP_ENABLE_FILE=\"\$S/asb/dsp_enable\""
+    echo "ASB_DSP_TH_STATE=\"\$S/asb/th\"; ASB_DSP_TH_BAT=\"\$S/nobat\"; ASB_AUDIO_ASOUND=\"\$S/snd\"; ASB_AUDIO_STATE=\"\$S/state\""
+    echo "ASB_AUDIO_PROC=\"\$S/proc\"; export ASB_AUDIO_ASOUND ASB_AUDIO_STATE ASB_AUDIO_PROC"
+    cat <<'X'
+unset SECONDS; SECONDS=0
+_out() { if [ "$SECONDS" -ge 1200 ]; then echo 3; elif [ "$SECONDS" -ge 900 ]; then echo 2; elif [ "$SECONDS" -ge 600 ]; then echo 1; elif [ "$SECONDS" -ge 300 ]; then echo 0; else echo ""; fi; }
+_world() {
+  echo "$SECONDS" > "$S/now"
+  for n in 0 1 2 3; do echo closed > "$S/snd/card0/pcm${n}p/sub0/status"; done
+  o="$(_out)"; [ -n "$o" ] && printf 'state: RUNNING\n' > "$S/snd/card0/pcm${o}p/sub0/status"
+  return 0
+}
+sleep() { _s=$1; while [ "$_s" -gt 0 ]; do SECONDS=$((SECONDS + 1)); _s=$((_s - 1)); _world; done; [ "$SECONDS" -gt 1500 ] && exit 0; return 0; }
+getprop() { cat "$S/props/$1" 2>/dev/null; }
+resetprop() { [ "$1" = -n ] && shift; printf '%s' "$2" > "$S/props/$1"; [ "$1" = persist.asb.dsp.route ] && echo "$SECONDS $2" >> "$S/routes"; return 0; }
+setprop() { resetprop -n "$@"; }
+pkill() { echo "$SECONDS" >> "$S/wakes"; return 0; }
+killall() { return 0; }
+asb_log() { :; }
+asb_screen_state() { echo true; }
+dumpsys() {
+  echo "$SECONDS" >> "$S/dumps"
+  [ "$1" = audio ] || return 0
+  case "$(_out)" in
+    1) d='bt_a2dp(80)' ;; 2) d='usb_headset(4000000)' ;; 3) d='bt_sco(16)' ;; *) d='speaker(2)' ;;
+  esac
+  printf '%s\n' '- STREAM_VOICE_CALL:' '   Devices: earpiece(1)' '- STREAM_MUSIC:' "   Devices: $d" '- STREAM_ALARM:' '   Devices: speaker(2)'
+  [ -n "$(_out)" ] && printf '%s\n' '  AudioPlaybackConfiguration piid:1 type:android.media.AudioTrack state:started'
+  return 0
+}
+_world
+X
+    cat "$body"
+  } > "$S/run.sh"
+  : > "$S/routes"; : > "$S/eq"; : > "$S/dumps"
+  sh "$S/run.sh" >/dev/null 2>&1
+}
+at() { awk -v r="$3" -v a="$4" '$2 == r && $1 >= a { print $1; exit }' "$T/w_$1/$2" 2>/dev/null; }
+run differ
+t="$(at differ routes bt 600)"; [ -n "$t" ] && [ "$t" -le 612 ] || f "outputs=all, EQs differ: Bluetooth published at ${t:-never}, want by 612"
+t="$(at differ eq 'route-eq' 600)"
+grep -q '^6[01][0-9] route-eq bt$' "$T/w_differ/eq" || f "outputs=all: the Bluetooth EQ was not asked for within 12 s ($(tr '\n' ';' < "$T/w_differ/eq"))"
+grep -q '^9[01][0-9] route-eq wired$' "$T/w_differ/eq" || f "outputs=all: the USB DAC's EQ was not asked for ($(tr '\n' ';' < "$T/w_differ/eq"))"
+grep -q 'route-eq call$' "$T/w_differ/eq" || f "outputs=all: the call link was not published"
+grep -q 'route-eq speaker$' "$T/w_differ/eq" && f "outputs=all: speaker EQ asked for although the route never left the speaker before Bluetooth"
+n="$(wc -l < "$T/w_differ/eq")"; [ "$n" = 3 ] || f "outputs=all: $n EQ asks for 3 route changes"
+n="$(awk '$1 >= 0 && $1 < 300' "$T/w_differ/dumps" | wc -l)"; [ "$n" = 0 ] || f "outputs=all: $n audio dumps with nothing playing"
+n="$(wc -l < "$T/w_differ/dumps")"; [ "$n" -le 4 ] || f "outputs=all: $n audio dumps for 4 stream events"
+w="$(awk '$1 >= 600 && $1 <= 615' "$T/w_differ/wakes" | wc -l)"; [ "$w" -ge 1 ] || f "outputs=all: the attacher was not woken for the new EQ"
+[ "$(cat "$T/w_differ/props/persist.asb.dsp.route_allowed" 2>/dev/null)" = 0 ] && [ "$(cat "$T/w_differ/props/persist.asb.dsp.inactive_reason")" = route_call_not_in_all ] || f "outputs=all: the call link reads as processed"
+run same
+t="$(at same routes bt 600)"; [ -n "$t" ] && [ "$t" -le 660 ] || f "outputs=all, equal EQs: Bluetooth published at ${t:-never}, want within the minute"
+grep -q 'route-eq bt$' "$T/w_same/eq" || f "outputs=all, equal EQs: the route EQ was not asked for"
+run filtered
+grep -q 'route-eq bt$' "$T/w_filtered/eq" && grep -q 'route-eq wired$' "$T/w_filtered/eq" || f "filtered watcher: the route EQ was not asked for on route changes ($(tr '\n' ';' < "$T/w_filtered/eq"))"
+[ "$(cat "$T/w_filtered/props/persist.asb.dsp.inactive_reason")" = route_call_not_in_bt+wired ] || f "filtered watcher: inactive_reason $(cat "$T/w_filtered/props/persist.asb.dsp.inactive_reason")"
+[ "$fail" = 0 ] && echo "PASS dsp route eq: speaker, USB DAC and Bluetooth each get their own EQ when the music moves, with outputs=all (within 10 s when the EQs differ, one dump per stream event) and with a filter; the call link keeps the media EQ"
+exit "$fail"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

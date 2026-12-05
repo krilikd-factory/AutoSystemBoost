@@ -9,8 +9,10 @@ schema=1
 # lab, reads every write back and gives the bus back when the screen comes on). Every other lab
 # knob stays shadow-only until it has had the same capability/owner/read-back review.
 active=membus_off
-# Field A/A: champion against itself, windows fixed before any result is seen.
-aa_plan=AAAAAA
+# Field A/A: champion against itself, windows fixed before any result is seen. Eight windows,
+# four odd windows read against their neighbours: one lost to a window with traffic (an owner
+# night lost its last pair to a morning sync) still leaves the three a verdict needs (V66 test36).
+aa_plan=AAAAAAAA
 aa_min_pairs=3
 aa_max_bias=0.03
 aa_t=2.5
