@@ -2527,7 +2527,7 @@
   "lr_nd_spike_none": "No sensor-spike holds in this snapshot",
   "lr_nd_temp": "Peak temperatures",
   "lr_nd_temp_fmt": "CPU {cpu}° · skin {skin}°",
-  "lr_nd_verdict_bad": "An expensive night: {pct}%/h - compare the sampled holders with the Priority actions.",
+  "lr_nd_verdict_bad": "An expensive night: {pct}%/h - compare the sampled holders with What to change.",
   "lr_nd_verdict_mid": "A decent night, but the {awake}% awake share ate part of the gain.",
   "lr_nd_verdict_ok": "An excellent night: {pct}%/h with {deep}% deep sleep.",
   "lr_nd_verdict_short": "A short stretch: one battery-percent step over {min} already reads as {pct}%/h - the rate settles over a full night.",
@@ -5419,5 +5419,7 @@
   "lr_wake_off_none": "No holder caught with the screen off.",
   "lr_wake_intended": "Sound played on purpose, not a hindrance: {apps}.",
   "lr_wake_total_head": "Held the CPU longest over the recording, screen-on work included:",
-  "lr_actions_verify_short": "Next recording: change one setting at a time and keep the scenario similar."
+  "lr_actions_verify_short": "Next recording: change one setting at a time and keep the scenario similar.",
+  "lr_nav_empty": "Missing data",
+  "zy_nav_evo": "Evolution"
 }

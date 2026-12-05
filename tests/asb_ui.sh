@@ -6925,7 +6925,7 @@ EOF
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -9277,7 +9277,7 @@ EOF
   sed -n '/^const DEVICE_SECTION_GUIDES = {/,/^};/p' "$H"
   sed -n '/^const DEVICE_KERNEL_FEATURE_ORDER = \[/,/^\];/p' "$H"
   for fn in parseDeviceInfo deviceVal deviceFallbackLabel deviceLabel deviceHero deviceIsLimitedValue deviceValueClass deviceNum deviceKv deviceFreqKhz deviceFreqHz deviceSizeKb deviceDuration deviceCpuCount deviceCpuList deviceYesNo deviceFill deviceBatteryMa deviceBatteryMah deviceBatteryWear deviceBatteryWearMirrored deviceRootManagerDisplay deviceDisplayValue deviceInfoEvidence deviceSnapshotCard deviceInfoSnapshot deviceInfoNav deviceInfoOverview deviceInfoInsights devicePressureScale deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink deviceZygiskEditor deviceInfoRender asbPageJumpIsDock asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -10158,7 +10158,7 @@ let _zygiskAutoBusy = '', _zygiskModeBusy = false;
 EOF
   sed -n '/^const ZYGISK_MODES = \[/,/^\];/p' "$H"
   for fn in deviceVal zygiskModeOf zygiskButtonIcon zygiskModeCard zygiskEvidenceCard zygiskRawDigest shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const _zyFoldOpen = new Set();/p;/^const ZY_NOTE_CLAMP = /p' "$H"
@@ -12999,9 +12999,12 @@ for token in ('#reportPage .logo-c', '#zygiskPage .logo-c', 'zoom: calc(1 / var(
 report=body('function logReportAppendAnalysis(body, d, analysis) {')
 assert 'body.appendChild(asbPageJump(' not in report
 final=body('function logReportFinalizeLayout(body, data) {')
-assert "body.insertBefore(asbPageJump(items" in final
-for token in ("['lgr-dash'", "['lgr-diagnosis'", "'lgr-details'", "'lgr-drain'", "'lgr-observations'", "['lgr-dev'"):
-    assert token in final, token
+assert "logReportNavBuild(body);" in final and "'lgr-drain'" in final and "'lgr-observations'" in final
+navb=body('function logReportNavBuild(body) {')
+assert "asbPageJump(logReportNavItems(nv, lv)" in navb and "body.insertBefore(nav, nv.level)" in navb
+navi=body('function logReportNavItems(nv, lv) {')
+for token in ("['lgr-details'", "['lgr-dev'", "lv === 'short'", "lv === 'all'", "nv.main.forEach(add)"):
+    assert token in navi, token
 link=body('function zygiskLinkCard() {')
 assert "document.createElement('details')" in link and 'box.open' not in link
 guard=body('function zygiskGuardCard() {')
@@ -13085,15 +13088,15 @@ chk(JSON.stringify(zyFlow)===JSON.stringify(['zy-controls','zy-mode','zy-auto','
 chk(zyStatus.children[0]._text==='Connection and controls','merged card title missing');
 chk(page.scrollTop===417,'an unchanged refresh lost the reading position');
 const nav=navs()[0], buttons=nav._asbJumpButtons;
-chk(buttons.length===6,'the populated section map must use six top-level card links');
+chk(buttons.length===7,'the populated section map must use seven top-level card links (Evolution included)');
 chk(nav.attrs.role==='navigation' && buttons.every(b=>b.attrs['aria-controls']),'navigation semantics/controlled section missing');
 chk(buttons[0].attrs['aria-current']==='location' && buttons[0].classList.contains('is-active'),'initial active section is not exposed');
-chk(nav._asbJumpCurrent.textContent===buttons[0]._asbJumpLabel && nav._asbJumpTrack.children.length===6,'dock header/track did not render');
+chk(nav._asbJumpCurrent.textContent===buttons[0]._asbJumpLabel && nav._asbJumpTrack.children.length===7,'dock header/track did not render');
 chk(buttons.every(b=>String(b.className).split(/\s+/).includes('asb-tab') && b.children[0].className==='asb-tab-ico' && b.children[1].className==='asb-tab-label'),'dock does not reuse the main tab structure');
 buttons.forEach(b=>{ chk(typeof b.onclick==='function','jump has no handler: '+b._asbJumpLabel); b.onclick(); });
 chk(buttons.filter(b=>b.attrs['aria-current']==='location'&&b.classList.contains('is-active')).length===1,'active section is ambiguous after jumps');
 chk(nav._asbJumpCurrent.textContent===buttons[buttons.length-1]._asbJumpLabel,'dock header does not follow the active section');
-for (const id of ['zy-status','zy-guard','zy-engine','zy-s7','zy-aot','zy-apps'])
+for (const id of ['zy-status','zy-guard','zy-engine','zy-s7','zy-evo','zy-aot','zy-apps'])
   chk(_el(id) && _el(id).scrollHits===1,'jump did not reach its real section: '+id);
 /* Nav order may intentionally differ from section order. Execute the real watcher with
  * that arrangement, then verify that the bottom rule also uses rendered section order. */
@@ -20371,6 +20374,28 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
   chk(wkAt > 0 && totAt > wkAt && !/instagram/i.test(np.slice(wkAt, totAt)) && /instagram/i.test(np.slice(totAt, np.indexOf('\n== ', totAt))),
     'Instagram is not among the screen-off holders, only in the totals: ' + np.slice(wkAt, totAt));
   chk(np.slice(wkAt, totAt).indexOf('YouTube') > 0 && np.slice(wkAt, totAt).indexOf('(!)') < 0, 'the music played on purpose is named apart, not as a hindrance');
+  /* The dock follows the detail switch (owner, 05.12): only the sections the level shows, in page
+     order, each jumping to a real element; folded layers get one entry each. */
+  {
+    await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8'));
+    const rb = ctx.document.getElementById('reportBody'), kids = () => rb.children;
+    const lvBar = kids().find(e => /(^| )lgr-level( |$)/.test(e.className));
+    const dock = () => kids().filter(e => /(^| )report-nav( |$)/.test(e.className));
+    const want = { short: ['lgr-details', 'lgr-dev'], mid: ['lgr-trend', 'lgr-dev'], all: ['lgr-trend', 'lgr-phases', 'lgr-asb'] };
+    const gone = { short: ['lgr-drain', 'lgr-phases'], mid: ['lgr-details', 'lgr-phases'], all: ['lgr-details', 'lgr-dev'] };
+    for (const [i, lv] of ['short', 'mid', 'all'].entries()) {
+      lvBar.children[i].onclick();
+      chk(dock().length === 1, lv + ': one dock after the switch, not ' + dock().length);
+      const ids = dock()[0]._asbJumpButtons.map(b => b._asbJumpTarget);
+      chk(ids.slice(0, 3).join() === 'lgr-lead,lgr-dash,lgr-diagnosis', lv + ': the dock opens with the main layer: ' + ids.join());
+      want[lv].forEach(id => chk(ids.indexOf(id) > 0, lv + ': the dock lacks ' + id + ': ' + ids.join()));
+      gone[lv].forEach(id => chk(ids.indexOf(id) < 0, lv + ': the dock shows ' + id + ', which this level folds: ' + ids.join()));
+      const pos = ids.map(id => kids().indexOf(kids().find(e => e.id === id)));
+      chk(pos.every(x => x >= 0) && pos.every((x, k) => !k || x > pos[k - 1]), lv + ': dock entries reach real sections in page order: ' + ids.join());
+      chk(/(^| )lgr-lvl-/.test(rb.className) && rb.className.indexOf('lgr-lvl-' + lv) >= 0, lv + ': the switch set the level');
+    }
+    lvBar.children[0].onclick();
+  }
   /* The watchdog catches a broken digest and a contradiction. */
   const broken = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8').replace('phase\tname=sleep\tmin=422\tdrop=8', 'phase\tname=sleep\tmin=422\tdrop=18'));
   chk(broken.d._watch.some(w => w.rule === 'phase_sum'), 'a phase table that does not add up is caught: ' + JSON.stringify(broken.d._watch));

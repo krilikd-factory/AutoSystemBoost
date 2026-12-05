@@ -2632,7 +2632,7 @@
   "lr_nd_spike_none": "Tidak ada penahanan akibat lonjakan sensor dalam snapshot ini",
   "lr_nd_temp": "Suhu puncak",
   "lr_nd_temp_fmt": "CPU {cpu}° · bodi {skin}°",
-  "lr_nd_verdict_bad": "Malam yang boros: {pct}%/j - bandingkan penahan yang terukur dengan Tindakan prioritas.",
+  "lr_nd_verdict_bad": "Malam yang boros: {pct}%/j - bandingkan penahan yang terukur dengan «Yang perlu diubah».",
   "lr_nd_verdict_mid": "Malam yang lumayan, tapi {awake}% terjaga memakan sebagian keuntungan.",
   "lr_nd_verdict_ok": "Malam yang sangat baik: {pct}%/j dengan tidur nyenyak {deep}%.",
   "lr_nd_verdict_short": "Rentang pendek: satu langkah persen baterai selama {min} sudah terbaca sebagai {pct}%/h - lajunya stabil dalam semalam penuh.",
@@ -5525,5 +5525,7 @@
   "lr_wake_off_none": "Tidak ada penahan yang tertangkap saat layar mati.",
   "lr_wake_intended": "Suara diputar dengan sengaja, bukan gangguan: {apps}.",
   "lr_wake_total_head": "Paling lama menahan CPU selama rekaman, termasuk kerja saat layar menyala:",
-  "lr_actions_verify_short": "Rekaman berikutnya: ubah satu pengaturan tiap kali, dengan skenario serupa."
+  "lr_actions_verify_short": "Rekaman berikutnya: ubah satu pengaturan tiap kali, dengan skenario serupa.",
+  "lr_nav_empty": "Data kosong",
+  "zy_nav_evo": "Evolusi"
 }

@@ -2632,7 +2632,7 @@
   "lr_nd_spike_none": "Sin retenciones por picos de sensores en esta instantánea",
   "lr_nd_temp": "Temperaturas máximas",
   "lr_nd_temp_fmt": "CPU {cpu}° · superficie {skin}°",
-  "lr_nd_verdict_bad": "Una noche cara: {pct}%/h - compara los responsables medidos con las Acciones prioritarias.",
+  "lr_nd_verdict_bad": "Una noche cara: {pct}%/h - compara los responsables medidos con «Qué cambiar».",
   "lr_nd_verdict_mid": "Una noche decente, pero el {awake}% de tiempo despierto se comió parte de la ganancia.",
   "lr_nd_verdict_ok": "Una noche excelente: {pct}%/h con un {deep}% de sueño profundo.",
   "lr_nd_verdict_short": "Un tramo corto: un paso de porcentaje de batería en {min} ya se lee como {pct}%/h - la tasa se estabiliza en una noche completa.",
@@ -5525,5 +5525,7 @@
   "lr_wake_off_none": "Con la pantalla apagada no se detectó ningún retenedor.",
   "lr_wake_intended": "Sonido reproducido a propósito, no es una molestia: {apps}.",
   "lr_wake_total_head": "Retuvieron la CPU más tiempo en el registro, incluido el trabajo con pantalla encendida:",
-  "lr_actions_verify_short": "Próximo registro: cambie un ajuste cada vez, con un escenario parecido."
+  "lr_actions_verify_short": "Próximo registro: cambie un ajuste cada vez, con un escenario parecido.",
+  "lr_nav_empty": "Datos faltantes",
+  "zy_nav_evo": "Evolución"
 }
