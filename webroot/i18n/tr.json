@@ -5465,5 +5465,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "GiB",
   "lr_unit_mib": "MiB",
-  "lr_nd_playback": "ses çalma"
+  "lr_nd_playback": "ses çalma",
+  "lr_win_title": "Bu rapordaki her hız şu pencerelerden birine aittir:",
+  "lr_win_h": "Pencere",
+  "lr_win_time": "Süre",
+  "lr_win_drop": "Düşüş",
+  "lr_win_rate": "Hız",
+  "lr_win_awake": "Uyanık",
+  "lr_win_all": "Tüm kayıt (şarj dışı)",
+  "lr_win_on": "Ekran açık",
+  "lr_win_off": "Ekran kapalı, tümü",
+  "lr_win_sleep": "bunun: uyku evresi",
+  "lr_win_night": "bunun: en uzun sakin dilim",
+  "lr_win_idle": "bunun: müziksiz boşta",
+  "lr_win_worst": "bunun: en kötü boşta kalma dilimi",
+  "lr_sec_watch": "🛡 Tutarlılık denetimi (geliştirici için)",
+  "lr_watch_note": "Rapor aşağıdaki kendi tutarlılık kurallarını bozdu. Değerler ölçüldüğü gibi gösterilir; kural adları geliştirici içindir ve ham verilerle kaydedilir."
 }

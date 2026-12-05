@@ -5359,5 +5359,20 @@
   "lr_unit_ma": "mA",
   "lr_unit_gib": "GiB",
   "lr_unit_mib": "MiB",
-  "lr_nd_playback": "sound playback"
+  "lr_nd_playback": "sound playback",
+  "lr_win_title": "Each rate on this page belongs to one of these windows:",
+  "lr_win_h": "Window",
+  "lr_win_time": "Time",
+  "lr_win_drop": "Drop",
+  "lr_win_rate": "Rate",
+  "lr_win_awake": "Awake",
+  "lr_win_all": "Whole recording (off the charger)",
+  "lr_win_on": "Screen on",
+  "lr_win_off": "Screen off, all of it",
+  "lr_win_sleep": "of it: sleep phase",
+  "lr_win_night": "of it: longest quiet stretch",
+  "lr_win_idle": "of it: idle without music",
+  "lr_win_worst": "of it: worst idle stretch",
+  "lr_sec_watch": "🛡 Consistency check (for the developer)",
+  "lr_watch_note": "The report broke its own consistency rules below. The figures are shown as measured; the rule names are for the developer and are saved with the raw data."
 }
