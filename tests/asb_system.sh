@@ -11599,7 +11599,7 @@ t_debug_log_bundle_runtime() (
   id4="$(run bundle | sed -n 's/^id=//p')"
   [ -n "$id4" ] && [ "$id4" != "$id3" ] || fail 'a grown infinite log reused the old id'
   grep -q "'send'" "$ROOT/webroot/index.html" && grep -q 'bundle-check' "$ROOT/webroot/index.html" || fail 'WebUI does not offer sending'
-  grep -qF "https://t.me/AutoSystemBoost/3" "$ROOT/webroot/index.html" || fail 'WebUI does not open the Bugs topic'
+  grep -qF "https://t.me/KRILIKD/3" "$ROOT/webroot/index.html" || fail 'WebUI does not open the Bugs topic'
   mkdir -p "$T/bin"
   cat > "$T/bin/content" <<'STUB'
 #!/bin/sh
@@ -11675,7 +11675,7 @@ STUB
   touch "$T/no_share"; rm -f "$T/stub.log"
   out="$(share "$p")"
   printf '%s\n' "$out" | grep -qx 'opened=telegram' || fail "no Telegram fallback: $out"
-  grep -q 'tg://resolve?domain=AutoSystemBoost' "$T/stub.log" || fail 'the Telegram app link was not tried first'
+  grep -q 'tg://resolve?domain=KRILIKD' "$T/stub.log" || fail 'the Telegram app link was not tried first'
   grep -q 'https://t.me' "$T/stub.log" && fail 'the browser was opened although Telegram took the link'
   out="$(share "$T/none.tar.gz")"; printf '%s\n' "$out" | grep -qx 'error=no_archive' || fail 'sharing a missing archive'
   mkdir -p "$T/sd/Download" "$T/fuse/Download" "$T/fb"

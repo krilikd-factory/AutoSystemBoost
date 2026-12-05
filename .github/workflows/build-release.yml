@@ -919,7 +919,7 @@ jobs:
         if: github.event_name == 'release'
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TG_CHAT: '@AutoSystemBoost'
+          TG_CHAT: '@KRILIKD'
           TG_TOPIC: ${{ secrets.TELEGRAM_TOPIC_RELEASE || '2' }}
           TG_ANCHOR: '2472'
           RUN_URL: ${{ github.event.release.html_url }}

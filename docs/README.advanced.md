@@ -1486,7 +1486,7 @@ Host success is not sufficient for injection sign-off. Record the physical devic
 
 ## 🤝 20. Support and responsible disclosure
 
-- 💬 [Telegram](https://t.me/AutoSystemBoost)
+- 💬 [Telegram](https://t.me/KRILIKD)
 - 🐛 [GitHub issues](https://github.com/krilikd-factory/AutoSystemBoost/issues)
 - ⭐ [Project repository](https://github.com/krilikd-factory/AutoSystemBoost)
 
