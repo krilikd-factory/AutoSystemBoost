@@ -1761,7 +1761,7 @@ JS
 } > "$T/w.js"
 node "$T/w.js" || fail 'assertions'
 # The three report entries pass the Worker; the dialog searches it and shows the note.
-grep -q "holderRow.pkg, '', true, holder, logReportWorkerCtx(holderRow))" "$H" && grep -q 'logReportPackageRow(w.pkg, w.pkg, logReportDurSec(w.sec), undefined, undefined, logReportWorkerCtx(lv))' "$H" \
+grep -q "holderRow.pkg, holderSound ? T('lr_nd_playback', 'sound playback') : '', !holderSound, holder, logReportWorkerCtx(holderRow))" "$H" && grep -q 'logReportPackageRow(w.pkg, w.pkg, logReportDurSec(w.sec), undefined, undefined, logReportWorkerCtx(lv))' "$H" \
   && grep -q "w.pct >= 30 && (+w.min || 0) >= 1, undefined, logReportWorkerCtx(w))" "$H" && grep -q 'void wlServiceOpen(pkg, ctx || null)' "$H" || fail 'report links do not pass the Worker'
 grep -q "_el('wlServiceSearch').value = w;" "$H" && grep -q 'id="wlServiceWorker" hidden' "$H" || fail 'dialog does not search the Worker or lacks the note'
 python3 - "$ROOT" <<'PY' || fail 'locales'
@@ -6716,7 +6716,7 @@ EOF
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -7004,7 +7004,7 @@ chk(logReportT('lr_tip_night', '', { pct: '1.0' }) === I18N.ru.lr_tip_night.repl
 chk(logReportT('lr_tip_app', '', { app: 'com.instagram.android', min: '61' }).indexOf('com.instagram.android') >= 0, 'ru app tip names the app');
 chk(logReportDur(469) === '7 ч 49 мин', 'ru duration: ' + logReportDur(469));
 chk(logReportDur(45) === '45 мин', 'ru short duration');
-chk(logReportDurSec(9) === '9 сек', 'ru sub-minute hold reads in seconds: ' + logReportDurSec(9));
+chk(logReportDurSec(9) === '9 с', 'ru sub-minute hold reads in seconds: ' + logReportDurSec(9));
 chk(logReportDurSec(3661) === logReportDur(61), 'long holds still read in hours/minutes');
 ASB_LANG = 'en';
 chk(logReportDur(469) === '7 h 49 min', 'en duration: ' + logReportDur(469));
@@ -7484,7 +7484,7 @@ chk(!!briefSec && reportBody.children.indexOf(briefSec) < reportBody.children.fi
 const briefText = briefSec ? allText(briefSec) : '';
 chk(briefText.indexOf('14%') >= 0 && briefText.indexOf('3.3') >= 0, 'brief: drop and pace');
 chk(briefText.indexOf('9.1') >= 0 && briefText.indexOf('2.2') >= 0, 'brief: screen on/off split');
-chk(briefText.indexOf(I18N.ru.lr_brief_idle_bad.split('{pct}').join('2.2').replace(/%\//g, '%/⁠')) >= 0, 'brief: idle verdict');
+chk(briefText.indexOf('2.2' + I18N.ru.lr_brief_idle_bad.split('{pct}')[1].replace(/%\//g, '%/⁠')) >= 0, 'brief: idle verdict');
 chk(briefText.indexOf('com.whatsapp (') >= 0 && briefText.indexOf('68') >= 0, 'brief: the main screen-off cause with the holder named');
 chk(briefText.indexOf(I18N.ru.lr_brief_night_hot.split('{cpu}').join('57')) >= 0, 'brief: heavy work with the screen off');
 chk(briefText.indexOf(I18N.ru.lr_brief_sysui_net) >= 0 && briefText.indexOf(I18N.ru.lr_brief_next) >= 0, 'brief: status-bar redraw and the pointer to actions');
@@ -7659,7 +7659,7 @@ chk(dataDay.rapps.length === 4 && dataDay.rapps[0].pkg === 'com.moonshot.kimicha
 chk(logReportNetFix('com.android.vending') === 'lr_dx_fix_net_play' && logReportNetFix('org.telegram.messenger') === 'lr_dx_fix_net_tg' &&
     logReportNetFix('tw.nekomimi.nekogram') === 'lr_dx_fix_net_tg' && logReportNetFix('com.whatsapp') === 'lr_dx_fix_net_wa' &&
     logReportNetFix('com.google.android.youtube') === 'lr_dx_fix_net_video' && logReportNetFix('com.moonshot.kimichat') === 'lr_dx_fix_net_app', 'each kind of app gets its own setting');
-chk(logReportMiB(1963.6) === '1.9 GiB' && logReportMiB(653.1) === '653 MiB', 'data volumes read as GiB/MiB');
+chk(logReportMiB(1963.6) === '1.9 ГБ' && logReportMiB(653.1) === '653 МБ', 'data volumes read in the interface units (O24)');
 const ddx = logReportDiagnose(dataDay);
 chk(ddx[0].area === 'lte' && ddx[0].cause === 'lr_dx_lte_idle' && ddx[0].owner === 'asbfix' && ddx[0].fix === 'lr_dx_fix_lte_idle' && !ddx[0].send,
     'the switch that never ran leads, as an ASB fault fixed in the build: ' + JSON.stringify(ddx[0]));
@@ -7667,7 +7667,7 @@ chk(ddx[0].cv.set === I18N.ru.cfg.net_lte_light.name && ddx[0].cv.n === '8', 'it
 const net = ddx.find(x => x.area === 'net');
 chk(net && net.cause === 'lr_dx_net_heavy' && net.state === 'normal' && net.owner === 'none' && net.fix === 'lr_dx_fix_net_app' && net.fv.app === 'com.moonshot.kimichat',
     'mobile data stays measured context with an optional remedy, not a red causal verdict: ' + JSON.stringify(net));
-chk(net.cv.mib === '1.9 GiB' && net.cv.on === '1.8 GiB', 'the card quotes the total and the screen-on share');
+chk(net.cv.mib === '1.9 ГБ' && net.cv.on === '1.8 ГБ', 'the card quotes the total and the screen-on share');
 const nk = net.also.map(a => a.key);
 chk(nk.indexOf('lr_dx_net_nsa') >= 0 && nk.indexOf('lr_dx_net_apps') >= 0 && nk.indexOf('lr_dx_net_ma') >= 0, 'NSA, the apps and the current split are stated: ' + nk.join(','));
 chk(net.also.find(a => a.key === 'lr_dx_net_apps').v.list.indexOf('com.moonshot.kimichat 653') === 0 && net.also.find(a => a.key === 'lr_dx_net_ma').v.pct === '33', 'apps listed with volumes, the current 33 % higher with data moving');
@@ -7683,7 +7683,7 @@ dataHigh.sections.scr.on_pctph = '16.0'; dataHigh.sections.lte = null;
 const screenNet = logReportDiagnose(dataHigh).find(x => x.area === 'screen');
 chk(screenNet && screenNet.cause === 'lr_dx_screen_net' && screenNet.owner === 'none' && !screenNet.fix,
   'heavy traffic beside high screen-on drain does not acquire an app/ASB causal owner: ' + JSON.stringify(screenNet));
-chk(logReportDxT(screenNet.cause, screenNet.cv) === I18N.ru.lr_dx_screen_net.replace('{pct}', '16').replace('{mib}', '1.8 GiB').replace('{ph}', logReportMiB(1832.9 / (339 / 60))),
+chk(logReportDxT(screenNet.cause, screenNet.cv) === I18N.ru.lr_dx_screen_net.replace('{pct}', '16').replace('{mib}', '1.8 ГБ').replace('{ph}', logReportMiB(1832.9 / (339 / 60))),
   'screen/radio wording uses the neutral localized template');
 const asbc = ddx.find(x => x.area === 'asb');
 chk(asbc.state === 'good' && asbc.also[0].key === 'lr_dx_asb_core' && asbc.also[0].v.pct === '0.14' && asbc.also[0].v.on === '1271', 'ASB cost as a share of one core with the wake split: ' + JSON.stringify(asbc.also));
@@ -7699,7 +7699,7 @@ chk(dBrief.indexOf(logReportT('lr_brief_split_short', '', { on: logReportDur(339
 chk(!/[ :]0(\.0)?%\//.test(dBrief) && dBrief.indexOf('com.moonshot.kimichat (653') >= 0, 'no "0 %/h" noise; the data line names the app: ' + dBrief);
 const dAll = allText(reportBody);
 chk(dAll.indexOf(I18N.ru.lr_dx_area_lte) >= 0 && dAll.indexOf(I18N.ru.lr_dx_owner_asbfix) >= 0 && dAll.indexOf(I18N.ru.lr_dx_area_net) >= 0, 'the new cards render with their areas and sources');
-chk(dAll.indexOf(logReportT('lr_rat_nsa', '', { n: '7', of: '8' })) >= 0 && dAll.indexOf(logReportT('lr_rapp_head', '', { since: '15:00', tot: '1.2 GiB' })) >= 0, 'the drain section names the network and the apps');
+chk(dAll.indexOf(logReportT('lr_rat_nsa', '', { n: '7', of: '8' })) >= 0 && dAll.indexOf(logReportT('lr_rapp_head', '', { since: '15:00', tot: '1.2 ГБ' })) >= 0, 'the drain section names the network and the apps');
 chk(dAll.indexOf(I18N.ru.lr_drain_idle + '|—') >= 0, 'the screen-off row shows no rate over 21 minutes');
 chk(dAll.indexOf(logReportT('lr_trend_vs', '', { when: '2026-10-27 21:00' })) >= 0 && dAll.indexOf('2026-10-28 19:51') < 0, 'the trend compares with the latest comparable capture, not the 32 % evening');
 chk(dAll.indexOf(I18N.ru.lr_cost_core) >= 0, 'the cost section shows the share of a core');
@@ -7850,6 +7850,11 @@ async function verifyJsonExport() {
   chk(saved.indexOf('== ' + I18N.ru.lr_sec_summary + ' ==') >= 0, 'section titles are kept');
   chk(saved.indexOf('== ' + I18N.ru.lr_sec_trend + ' ==') >= 0 && saved.indexOf('3.0') >= 0, 'the trend section and its numbers are kept');
   chk(saved.indexOf('RAWMARK\tx=1') >= 0 && saved.indexOf('== ' + I18N.ru.page_save_raw + ' ==') >= 0, 'the raw digest is appended under its heading');
+  /* Report plan stage 0: a passport instead of the browser's Date string, and no line of the
+     page part wider than 100 characters (the raw digest after it is kept as it is). */
+  const pagePart = saved.slice(0, saved.indexOf('== ' + I18N.ru.page_save_raw + ' =='));
+  chk(saved.indexOf(I18N.ru.lr_hdr_rec) > 0 && saved.indexOf(I18N.ru.lr_hdr_saved) > 0 && !/GMT|\(Coordinated/.test(pagePart), 'the saved file opens with the recording passport');
+  chk(pagePart.split('\n').every(l => Array.from(l).length <= 100), 'a page line wider than 100 characters: ' + pagePart.split('\n').filter(l => Array.from(l).length > 100)[0]);
   chk(exportToasts.some(t => t.kind === 'ok' && t.msg.indexOf('/sdcard/ASB/logs/asb_report_') >= 0), 'the toast names the acknowledged ASB/logs path');
   chk(jsonButton.disabled === false, 'the Save button is enabled again');
   exportCommands = []; exportErrno = 1; await asbSavePage('report');
@@ -7933,21 +7938,21 @@ EMO = {'lr_sec_drain': '\U0001f50b', 'lr_sec_wake': '\u23f0', 'lr_sec_crash': '\
        'lr_sec_observations': '\U0001f4a1'}
 PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n': ['{n}'], 'lr_crash_latest': ['{proc}'],
       'lr_crash_asb': ['{n}'], 'lr_sysui': ['{n}'], 'lr_temp_max': ['{cpu}', '{surf}'],
-      'lr_clamp_some': ['{n}', '{owner}'], 'lr_tip_night': ['{pct}'], 'lr_tip_awake': ['{awake}'],
-      'lr_tip_crashes': ['{n}'], 'lr_tip_app': ['{app}', '{min}'], 'lr_min': ['{n}'], 'lr_secs': ['{n}'], 'lr_h': ['{n}'],
+      'lr_clamp_some': ['{n}', '{owner}'], 'lr_tip_night': ['{pct}'], 'lr_tip_awake': ['{awake}', '{dur}'],
+      'lr_tip_crashes': ['{n}'], 'lr_tip_app': ['{app}', '{dur}'], 'lr_min': ['{n}'], 'lr_secs': ['{n}'], 'lr_h': ['{n}'],
       'lr_saved': ['{when}', '{profile}'], 'lr_jank_all': ['{frames}'], 'lr_ms_h': ['{n}'],
-      'lr_tip_wl_enable': ['{app}', '{min}', '{set}'], 'lr_tip_night_modem': ['{pct}', '{set}'],
+      'lr_tip_wl_enable': ['{app}', '{dur}', '{set}'], 'lr_tip_night_modem': ['{pct}', '{set}'],
       'lr_tip_jank_bad': ['{pct}'], 'lr_tip_jank_ok': ['{pct}'], 'lr_tip_audio': ['{pct}'],
       'lr_tip_cost_ok': ['{ms}'], 'lr_tip_cost_hi': ['{ms}'], 'lr_tip_smart_help': ['{n}'],
       'lr_tip_ltpo': ['{set}'], 'lr_chg_fmt': ['{min}', '{gain}', '{sess}'],
       'lr_aod_fmt': ['{lit}', '{of}'], 'lr_ltpo_fmt': ['{n}', '{min}'],
-      'lr_wlive_fmt': ['{pct}', '{dur}'], 'lr_tip_awake_who': ['{awake}', '{who}'],
+      'lr_wlive_fmt': ['{pct}', '{dur}'], 'lr_tip_awake_who': ['{awake}', '{dur}', '{who}'],
       'lr_deep_sleep': ['{pct}'], 'lr_kwk_fmt': ['{tag}'],
       'lr_nd_temp_fmt': ['{cpu}', '{skin}'], 'lr_nd_verdict_ok': ['{pct}', '{deep}'],
       'lr_nd_verdict_mid': ['{awake}'], 'lr_nd_verdict_bad': ['{pct}'],
       'lr_tip_prof_save': ['{cheap}', '{x}', '{busy}', '{y}'],
       'lr_times': ['{n}'],
-      'lr_tip_awake_alarm': ['{awake}', '{who}'], 'lr_tip_awake_hold': ['{awake}', '{who}'],
+      'lr_tip_awake_alarm': ['{awake}', '{dur}', '{who}'], 'lr_tip_awake_hold': ['{awake}', '{dur}', '{who}'],
       'lr_tip_night_doze': ['{pct}', '{set}'], 'lr_tip_jank_cap_set': ['{pct}', '{yes}', '{no}', '{set}', '{from}'],
       'lr_tip_heat_manual_set': ['{min}', '{set}', '{from}'], 'lr_recommend_value': ['{set}', '{from}', '{to}'],
       'lr_tip_heat_warm': ['{min}', '{phase}'], 'lr_tip_heat_warm_set': ['{min}', '{phase}', '{set}'],
@@ -7957,7 +7962,7 @@ PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n'
       'lr_jwake_fmt': ['{n}', '{pct}', '{ord}'], 'lr_jwake_top': ['{pkg}', '{pct}'],
       'lr_gauge_note': ['{x}', '{w}'], 'lr_nd_verdict_short': ['{min}', '{pct}'],
       'lr_tip_jank_wake': ['{pct}', '{ord}', '{who}'], 'lr_tip_jank_wake_wh': ['{pct}', '{ord}'],
-      'lr_tip_awake_aod': ['{awake}', '{lit}', '{of}'], 'lr_tip_sradio': ['{mib}', '{set}'], 'zy_auto_current': ['%s']}
+      'lr_tip_awake_aod': ['{awake}', '{dur}', '{lit}', '{of}'], 'lr_tip_sradio': ['{mib}', '{set}'], 'zy_auto_current': ['%s']}
 PH.update({'lr_sum_drain_on':['{min}'], 'lr_sum_drain_night':['{min}','{deep}'],
       'lr_sum_drain_off':['{min}'], 'lr_sum_thermal_detail':['{warm}','{clamps}'], 'lr_sum_thermal_detail_skin':['{warm}','{skin}','{clamps}'],
       'lr_sum_smooth_detail':['{frames}','{wake}'], 'lr_sum_sleep_detail':['{awake}','{min}'],
@@ -8087,10 +8092,10 @@ for p in files:
         assert 'total control of other Zygisk modules' in d['lr_zy_note_actions'] and 'No A/B comparison' in d['lr_zy_note_actions']
     if p.name == 'ru.json':
         assert d['lr_sec_drain'] == '\U0001f50b Разряд батареи'
-        assert d['lr_menu'] == 'Отчёт бесконечного лога' and d['lr_refresh'] == 'Обновить'
-        assert d['dbg_log_btn'] == 'Бесконечный лог' and d['dbg_log_stop_btn'] == 'Остановить бесконечный лог'
+        assert d['lr_menu'] == 'Отчёт вечного лога' and d['lr_refresh'] == 'Обновить'
+        assert d['dbg_log_btn'] == 'Вечный лог' and d['dbg_log_stop_btn'] == 'Остановить вечный лог'
         assert 'выключ' not in d['dbg_log_started']
-        assert d['lr_secs'] == '{n} сек'
+        assert d['lr_secs'] == '{n} с'
         assert d['lr_sec_smooth'] == '\U0001f4f1 Плавность'
         assert d['lr_saved'] == 'сохранённый лог \u00b7 {when} \u00b7 {profile}'
 # Key-set parity: every locale must carry exactly the English key set. A missing key
@@ -8120,7 +8125,7 @@ grep -Fq 'textContent = tip.ic' "$H" || fail "tips must render via textContent, 
 grep -Fq 'function logReportTable(heads, rows, numCols)' "$H" || fail "the fix200 table builder is missing"
 grep -Fq '.lgr-table { width: 100%; border-collapse: collapse; table-layout: fixed;' "$H" || fail "the fix200 table styles are missing"
 grep -Fq "logReportT('lr_saved', 'saved capture · {when} · {profile}'" "$H" || fail "a saved capture must be named with its start time and profile"
-grep -Fq "lr_tip_wl_enable: '{app} held the phone awake for {min} min" "$H" || fail "the wakelock tip lost its English fallback"
+grep -Fq "lr_tip_wl_enable: '{app} kept the processor awake for {dur} over the recording" "$H" || fail "the wakelock tip lost its English fallback"
 grep -Fq "Tcfg('night_modem_idle', 'name', 'Quiet Radio at Night')" "$H" || fail "advice must name settings as the Settings screen names them"
 grep -Fq '"tools/logkit/asb_fullday_digest.sh"' "$ROOT/.github/workflows/build-test.yml" || fail "debug workflow does not ship the digest"
 grep -Fq '"tools/logkit/asb_fullday_digest.sh"' "$ROOT/.github/workflows/build-release.yml" || fail "release workflow does not ship the digest"
@@ -9063,7 +9068,7 @@ EOF
   sed -n '/^const DEVICE_SECTION_GUIDES = {/,/^};/p' "$H"
   sed -n '/^const DEVICE_KERNEL_FEATURE_ORDER = \[/,/^\];/p' "$H"
   for fn in parseDeviceInfo deviceVal deviceFallbackLabel deviceLabel deviceHero deviceIsLimitedValue deviceValueClass deviceNum deviceKv deviceFreqKhz deviceFreqHz deviceSizeKb deviceDuration deviceCpuCount deviceCpuList deviceYesNo deviceFill deviceBatteryMa deviceBatteryMah deviceBatteryWear deviceBatteryWearMirrored deviceRootManagerDisplay deviceDisplayValue deviceInfoEvidence deviceSnapshotCard deviceInfoSnapshot deviceInfoNav deviceInfoOverview deviceInfoInsights devicePressureScale deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink deviceZygiskEditor deviceInfoRender asbPageJumpIsDock asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -9944,7 +9949,7 @@ let _zygiskAutoBusy = '', _zygiskModeBusy = false;
 EOF
   sed -n '/^const ZYGISK_MODES = \[/,/^\];/p' "$H"
   for fn in deviceVal zygiskModeOf zygiskButtonIcon zygiskModeCard zygiskEvidenceCard zygiskRawDigest shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp zyCompact; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const _zyFoldOpen = new Set();/p;/^const ZY_NOTE_CLAMP = /p' "$H"

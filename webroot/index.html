@@ -22842,11 +22842,37 @@ function parseLogReport(txt) {
   d.ok = !!d.sections.meta;
   return d;
 }
+/* Report plan M16 (O9): one screen-time counter on the page. The phase ledger (scr) is the
+ * split every drain rate uses; the coverage count (cover, from the battery trace) read half an
+ * hour more "on" on the same day, so one report said 24% and another section 28%. Every figure
+ * the page shows comes from here: the ledger when the capture has it, the coverage otherwise.
+ * The scenario thresholds keep reading cover, which they were tuned on. */
+function logReportScreenSplit(S) {
+  const sc = S && S.scr, cv = S && S.cover;
+  if (sc && (+sc.on_min || 0) + (+sc.off_min || 0) > 0) {
+    const on = +sc.on_min || 0, off = +sc.off_min || 0;
+    return { on_min: on, off_min: off, on_pct: Math.round(100 * on / (on + off)), src: 'scr' };
+  }
+  if (cv && (+cv.on_min || 0) + (+cv.off_min || 0) > 0) return { on_min: +cv.on_min || 0, off_min: +cv.off_min || 0, on_pct: +cv.on_pct || 0, src: 'cover' };
+  return null;
+}
 function logReportT(key, fb, vars) {
   let s = T(key, fb);
   const v = vars || {};
   for (const k in v) s = s.split('{' + k + '}').join(v[k]);
-  return s;
+  return logReportPlural(s);
+}
+/* Report plan O24: "32 раз" reads wrong in Russian and Ukrainian; the count word takes the form
+ * its number needs (2-4 -> раза / рази, 5+ in Ukrainian -> разів) wherever a template put it. */
+function logReportPlural(s) {
+  const lang = typeof ASB_LANG === 'string' ? ASB_LANG : 'en';
+  if (lang !== 'ru' && lang !== 'uk') return s;
+  return String(s).replace(/(^|[^\d.,])(\d+) (раз|рази|разів)(?![а-яёіїєґ])/g, function (m, pre, n, w) {
+    const a = +n % 10, b = +n % 100;
+    const few = a >= 2 && a <= 4 && (b < 12 || b > 14), one = a === 1 && b !== 11;
+    const f = lang === 'ru' ? (few ? 'раза' : 'раз') : (one ? 'раз' : few ? 'рази' : 'разів');
+    return pre + n + ' ' + f;
+  });
 }
 function logReportDur(min) {
   const t = Math.max(0, Math.round(+min || 0));
@@ -22886,16 +22912,22 @@ function logReportIdleAwake(s) {
   if (n && (+n.dur_min || 0) >= 60) return +n.awake || 0;
   return i ? +i.awake || 0 : 0;
 }
+/* Report plan O5/I1: the length of the stretch logReportIdleAwake quotes, so the text names it. */
+function logReportIdleWindow(s) {
+  const n = s.night || null, i = s.idlemax || null;
+  if (n && (+n.dur_min || 0) >= 60) return +n.dur_min || 0;
+  return i ? +i.dur_min || 0 : 0;
+}
 /* V66 test36: the worst screen-off stretch was music. The owner's day: "awake 42% in idle -
  * main holder com.google.android.youtube" at the top of the priority list, next to a 0.7 %/h
  * night with 92% deep sleep - the stretch held 25 min of Bluetooth playback with the screen off
  * and the holder was the audio server's AudioMix lock for YouTube. Playback keeps the phone
  * awake by design; that is the "Bluetooth audio, screen off" row, not a sleep problem. */
+function logReportIsAudioTag(tag) { return /^Audio(Mix|Offload|DirectOut|Dup|Spatializer|Bitperfect)?$/.test(String(tag || '')); }
 function logReportIdleIsPlayback(s, d) {
   const scr = s && s.scr || null;
   const top = d && d.wlive && d.wlive.length ? d.wlive[0] : null;
-  return !!(top && /^Audio(Mix|Offload|DirectOut|Dup|Spatializer|Bitperfect)?$/.test(String(top.tag || '')) &&
-    scr && (+scr.music_min || 0) >= 10);
+  return !!(top && logReportIsAudioTag(top.tag) && scr && (+scr.music_min || 0) >= 10);
 }
 function logReportHolderName(w) {
   if (!w) return '';
@@ -22975,22 +23007,22 @@ function logReportTips(d, all) {
       const _aodt = s.aod || null;
       if (_who === 'com.android.systemui' && _aodt && (+_aodt.of || 0) >= 20 &&
           (+_aodt.lit || 0) * 100 >= 10 * (+_aodt.of || 0))
-        tips.push({ ic: 'warn', key: 'lr_tip_awake_aod', vars: { awake: String(idle.awake), lit: String(_aodt.lit), of: String(_aodt.of) } });
+        tips.push({ ic: 'warn', key: 'lr_tip_awake_aod', vars: { awake: String(idle.awake), dur: logReportDur(idle.dur_min), lit: String(_aodt.lit), of: String(_aodt.of) } });
       else if (_top.kind === 'sync' && _top.pkg && _top.pct >= 30) {
-        tips.push({ ic: 'warn', key: 'lr_tip_awake_sync', vars: { awake: String(logReportIdleAwake(s)), app: _top.pkg, what: logReportAuthority(_top.tag), pct: String(_top.pct) } });
+        tips.push({ ic: 'warn', key: 'lr_tip_awake_sync', vars: { awake: String(logReportIdleAwake(s)), dur: logReportDur(logReportIdleWindow(s)), app: _top.pkg, what: logReportAuthority(_top.tag), pct: String(_top.pct) } });
         _holderTipped[_top.pkg] = 1;
       } else if (_top.kind === 'worker' && _top.pkg && _top.pct >= 15) {
-        tips.push({ ic: 'warn', key: 'lr_tip_awake_worker', vars: { awake: String(logReportIdleAwake(s)), app: _top.pkg, name: _top.tag, pct: String(_top.pct) } });
+        tips.push({ ic: 'warn', key: 'lr_tip_awake_worker', vars: { awake: String(logReportIdleAwake(s)), dur: logReportDur(logReportIdleWindow(s)), app: _top.pkg, name: _top.tag, pct: String(_top.pct) } });
         _holderTipped[_top.pkg] = 1;
       } else
-        tips.push({ ic: 'warn', key: 'lr_tip_awake_who', vars: { awake: String(idle.awake), who: logReportHolderName(_top) } });
+        tips.push({ ic: 'warn', key: 'lr_tip_awake_who', vars: { awake: String(idle.awake), dur: logReportDur(idle.dur_min), who: logReportHolderName(_top) } });
     }
     else if (d.wla.length)
-      tips.push({ ic: 'warn', key: 'lr_tip_awake_alarm', vars: { awake: String(idle.awake), who: d.wla[0].tag } });
+      tips.push({ ic: 'warn', key: 'lr_tip_awake_alarm', vars: { awake: String(idle.awake), dur: logReportDur(idle.dur_min), who: d.wla[0].tag } });
     else if (d.wlt.length)
-      tips.push({ ic: 'warn', key: 'lr_tip_awake_hold', vars: { awake: String(idle.awake), who: d.wlt[0].tag } });
+      tips.push({ ic: 'warn', key: 'lr_tip_awake_hold', vars: { awake: String(idle.awake), dur: logReportDur(idle.dur_min), who: d.wlt[0].tag } });
     else
-      tips.push({ ic: 'warn', key: 'lr_tip_awake', vars: { awake: String(idle.awake) } });
+      tips.push({ ic: 'warn', key: 'lr_tip_awake', vars: { awake: String(idle.awake), dur: logReportDur(idle.dur_min) } });
   }
   /* fix246: a sync that never finishes and a background task that keeps coming back are
      findings with a remedy the user can apply in the system settings - ASB itself never
@@ -23021,7 +23053,7 @@ function logReportTips(d, all) {
      something the user or ASB should restrict. */
   const _wlUser = d.wl.filter(function (x) { return x.pkg && !logReportSystemPkg(x.pkg); })[0];
   if (_wlUser && _wlUser.sec >= 1200 && !_holderTipped[_wlUser.pkg]) {
-    const v = { app: _wlUser.pkg, min: String(Math.round(_wlUser.sec / 60)) };
+    const v = { app: _wlUser.pkg, min: String(Math.round(_wlUser.sec / 60)), dur: logReportDur(Math.round(_wlUser.sec / 60)) };
     if (cfg.wakelock_action === '1') tips.push({ ic: 'info', key: 'lr_tip_app', vars: v });
     else { v.set = Tcfg('wakelock_action', 'name', 'Act on Wakelocks'); tips.push({ ic: 'info', key: 'lr_tip_wl_enable', vars: v, op: { key: 'wakelock_action', value: '1' } }); }
   }
@@ -23312,7 +23344,7 @@ function logReportRecommendationLine(tip, d) {
  * auto-downloading media, a video feed, anything else. */
 function logReportMiB(x) {
   const v = +x || 0;
-  return v >= 1024 ? (v / 1024).toFixed(1) + '\u00a0GiB' : Math.round(v) + '\u00a0MiB';
+  return v >= 1024 ? (v / 1024).toFixed(1) + '\u00a0' + T('lr_unit_gib', 'GiB') : Math.round(v) + '\u00a0' + T('lr_unit_mib', 'MiB');
 }
 function logReportNetFix(pkg) {
   const p = String(pkg || '');
@@ -23472,11 +23504,12 @@ function logReportAnalyze(d) {
      owner's Battery day) - a verdict about idle the capture cannot carry. The budget is the
      screen-on and screen-off budgets blended by the day's own screen-on share. */
   if (!drainDone && scenario === 'mixed' && drain && cover && (+drain.hours || 0) >= 1 && (+drain.total_drop || 0) >= 3) {
-    const share = Math.max(0, Math.min(100, +cover.on_pct || 0)) / 100;
+    const split = logReportScreenSplit(s) || { on_pct: +cover.on_pct || 0 };
+    const share = Math.max(0, Math.min(100, split.on_pct)) / 100;
     const v = +drain.pctph || 0;
     const good = share * 8 + (1 - share), bad = share * 15 + (1 - share) * 1.5;
     const segments = Math.max(1, +drain.segments || 1);
-    const vars = { h: logReportDur(Math.round((+drain.hours || 0) * 60)), on: String(+cover.on_pct || 0),
+    const vars = { h: logReportDur(Math.round((+drain.hours || 0) * 60)), on: String(split.on_pct),
       est: logReportFullCharge(v), segments: String(segments) };
     verdict('drain', v > bad ? 'problem' : v <= good ? 'good' : 'normal', v.toFixed(1) + perHour,
       segments > 1 ? 'lr_sum_drain_mixed_segments' : 'lr_sum_drain_mixed', vars, 'whole_discharge_mixed');
@@ -23662,7 +23695,7 @@ function asbPageClasses(e) { return String((e && e.className) || '').split(/\s+/
 function asbPageHas(e, c) { return asbPageClasses(e).indexOf(c) >= 0; }
 function asbPageKids(e) { return e && e.children ? Array.prototype.slice.call(e.children) : []; }
 function asbPageTxt(e) {
-  if (!e || (String(e.tagName || e.tag || '').toLowerCase() === 'button' && !asbPageHas(e, 'lgr-package-action'))) return '';
+  if (!e || (String(e.tagName || e.tag || '').toLowerCase() === 'button' && !asbPageHas(e, 'lgr-package-action') && !asbPageHas(e, 'cfg-key-link'))) return '';
   const k = asbPageKids(e);
   const t = k.length ? k.map(asbPageTxt).filter(function (x) { return x; }).join(' ') : String(e.textContent || '');
   return t.replace(/\u2060/g, '').replace(/[\u00a0\u2011]/g, function (m) { return m === '\u00a0' ? ' ' : '-'; })
@@ -23674,6 +23707,65 @@ function asbPageWarn(e) {
       asbPageHas(e, 'lgr-hero-warn') || asbPageHas(e, 'lgr-brief-warn') || asbPageHas(e, 'lgr-state-problem')) return true;
   return asbPageKids(e).some(asbPageWarn);
 }
+/* Report plan, stage 0 (O1-O3): the saved file shows the overview as the screen does - the
+ * tiles as a table (the ones over the on-screen cap too), the bars drawn with characters, the
+ * actions numbered - and no line of the page part is wider than asbPageWidth() characters. */
+function asbPageWidth() { return 100; }
+function asbPageLen(t) { return Array.from(String(t)).length; }
+function asbPagePad(t, n) { t = String(t); return t + ' '.repeat(Math.max(0, n - asbPageLen(t))); }
+function asbPageWrap(text, width) {
+  const W = width || asbPageWidth();
+  return String(text).split('\n').map(function (line) {
+    if (asbPageLen(line) <= W) return line;
+    const ind = (/^ */.exec(line) || [''])[0];
+    const lead = /^ *(?:\d+\.|•|\[[^\]]{1,12}\]|\(!\)) /.exec(line);
+    const cont = lead && asbPageLen(lead[0]) <= 16 ? ' '.repeat(asbPageLen(lead[0])) : ind + '  ';
+    const out = [];
+    let cur = '', pre = ind;
+    const flush = function () { if (cur) out.push((pre + cur).replace(/\s+$/, '')); cur = ''; pre = cont; };
+    line.slice(ind.length).split(' ').forEach(function (w) {
+      if (!w) { if (cur) cur += ' '; return; }
+      let word = w;
+      while (asbPageLen(pre) + asbPageLen(word) > W) {
+        if (cur) flush();
+        const room = W - asbPageLen(pre), ch = Array.from(word);
+        out.push(pre + ch.slice(0, room).join('')); word = ch.slice(room).join(''); pre = cont;
+      }
+      if (cur && asbPageLen(pre + cur + ' ' + word) > W) flush();
+      cur = cur ? cur + ' ' + word : word;
+    });
+    flush();
+    return out.join('\n');
+  }).join('\n');
+}
+function asbPageKpiText(grid) {
+  const cells = (grid._kpiTiles || []).concat(grid._kpiMore || []).map(function (t) {
+    const c = function (x) { return String(x || '').replace(/\s+/g, ' ').trim(); };
+    return { l: c(t._kpiLabel), v: c(t._kpiValue), s: c(t._kpiSub), w: t._kpiState === 'bad' };
+  });
+  if (!cells.length) return [];
+  const lw = Math.min(20, Math.max.apply(null, cells.map(function (c) { return asbPageLen(c.l); })));
+  const vw = Math.min(14, Math.max.apply(null, cells.map(function (c) { return asbPageLen(c.v); })));
+  const one = function (c) { return (asbPagePad(c.l, lw) + '  ' + asbPagePad(c.v, vw) + (c.s ? '  ' + c.s : '') + (c.w ? '  (!)' : '')).replace(/\s+$/, ''); };
+  const half = Math.floor((asbPageWidth() - 5) / 2);
+  const pairs = cells.every(function (c) { return asbPageLen(one(c)) <= half; });
+  const out = [];
+  for (let i = 0; i < cells.length; i += pairs ? 2 : 1) {
+    out.push('  ' + (pairs && cells[i + 1] ? asbPagePad(one(cells[i]), half) + ' │ ' + one(cells[i + 1]) : one(cells[i])));
+  }
+  return out;
+}
+function asbPageBarText(b) {
+  const parts = (b && b.parts) || [];
+  const out = ['  ' + String(b.title || '') + (b.right ? ' (' + String(b.right) + ')' : '')];
+  const max = Math.max.apply(null, parts.map(function (p) { return Math.max(0, +p.v || 0); }).concat([0])) || 1;
+  const nw = Math.min(32, Math.max.apply(null, parts.map(function (p) { return asbPageLen(p.name); }).concat([1])));
+  parts.forEach(function (p) {
+    const n = Math.max(0, +p.v || 0), k = n > 0 ? Math.max(1, Math.round(12 * n / max)) : 0;
+    out.push('    ' + asbPagePad(String(p.name || ''), nw) + '  ' + asbPagePad('█'.repeat(k), 12) + '  ' + String(p.label || '').replace(/\s+/g, ' '));
+  });
+  return out;
+}
 function asbPageText(root) {
   const out = [];
   const mark = function (e) { return asbPageWarn(e) ? '  (!)' : ''; };
@@ -23681,6 +23773,16 @@ function asbPageText(root) {
   function walk(e) {
     /* Navigation is useful on screen but is not report content. */
     if (asbPageHas(e, 'lgr-ref') || asbPageHas(e, 'lgr-jump')) return;
+    if (asbPageHas(e, 'lgr-kpis')) { asbPageKpiText(e).forEach(function (l) { out.push(l); }); return; }
+    if (asbPageHas(e, 'lgr-barblk') && e._bar) { out.push(''); asbPageBarText(e._bar).forEach(function (l) { out.push(l); }); return; }
+    if (asbPageHas(e, 'lgr-todo-h')) { out.push(''); out.push('  ' + asbPageTxt(e)); return; }
+    if (asbPageHas(e, 'lgr-todo')) {
+      asbPageKids(e).forEach(function (it) {
+        const k = asbPageKids(it), t = k.slice(1).map(asbPageTxt).filter(function (x) { return x; }).join(' ');
+        if (t) out.push('  ' + asbPageTxt(k[0]) + '. ' + t + mark(it));
+      });
+      return;
+    }
     if (asbPageHas(e, 'dev-group')) {
       out.push('');
       out.push('# ' + asbPageTxt(e));
@@ -23768,6 +23870,15 @@ function asbPageText(root) {
       collect(e);
       const w = [];
       rows.forEach(function (r) { r.forEach(function (c, i) { w[i] = Math.max(w[i] || 0, c.length); }); });
+      const wide = w.reduce(function (n, x) { return n + x + 3; }, 2) > asbPageWidth();
+      const firstTr = (function f(n) { for (const c of asbPageKids(n)) { const tg = String(c.tagName || c.tag || '').toLowerCase(); if (tg === 'tr') return c; const h = f(c); if (h) return h; } return null; })(e);
+      const head = firstTr && asbPageKids(firstTr).some(function (c) { return String(c.tagName || c.tag || '').toLowerCase() === 'th'; }) ? rows[0] : null;
+      if (wide && head && rows.length > 1) {
+        rows.slice(1).forEach(function (r) {
+          out.push('  ' + r[0] + ': ' + r.slice(1).map(function (c, i) { return (head[i + 1] ? head[i + 1] + ' ' : '') + c; }).filter(function (x) { return /\S/.test(x); }).join(' · '));
+        });
+        return;
+      }
       rows.forEach(function (r) {
         out.push('  ' + r.map(function (c, i) { return i === r.length - 1 ? c : c + ' '.repeat(Math.max(0, w[i] - c.length)); }).join(' | ').replace(/\s+$/, ''));
       });
@@ -23780,6 +23891,52 @@ function asbPageText(root) {
   }
   asbPageKids(root).forEach(walk);
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+/* Report plan, stage 0 (O4, O23, M22): the saved report opens with a passport - when the
+ * recording ran and for how long, on what, with which stack, the ASB build that recorded it
+ * and the one that built the report - and a plain save date instead of the Date string. */
+function logReportKzName(kz) {
+  let t = String(kz || '');
+  if (t.normalize) t = t.normalize('NFKC');
+  t = t.replace(/[^\x20-\x7e]/g, '').replace(/^[\s-]+/, '').replace(/\s+/g, ' ').trim();
+  const m = /^(.*?)\s+v?(\d[\w.]*)\s+code=(\d+)$/.exec(t);
+  return m ? m[1] + ' ' + m[2] + ' (' + m[3] + ')' : t;
+}
+function logReportStamp(dt, year) {
+  const p = function (n) { return (n < 10 ? '0' : '') + n; };
+  return p(dt.getDate()) + '.' + p(dt.getMonth() + 1) + (year ? '.' + dt.getFullYear() : '') + ' ' + p(dt.getHours()) + ':' + p(dt.getMinutes());
+}
+function logReportStart(meta) {
+  const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(String((meta && meta.started) || ''));
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
+}
+function logReportBuilder() {
+  const b = typeof _el === 'function' ? _el('verBadge') : null;
+  return b ? String(b.textContent || '').replace(/\s+/g, ' ').trim() : '';
+}
+function logReportSaveHead(d, now, statusText, deviceText) {
+  const S = (d && d.sections) || {}, meta = S.meta || {}, m2 = S.meta2 || {}, stx = S.stackx || null;
+  const rows = [];
+  const st = logReportStart(meta), el = Math.max(0, +meta.elapsed_min || 0);
+  const capId = (/\/asb_log_full_day_([0-9]{1,10})$/.exec(String((S.capture || {}).dir || '')) || [])[1] || '';
+  if (st) {
+    const end = String(meta.running) === '1' ? T('lr_hdr_now', 'still recording') : logReportStamp(new Date(st.getTime() + el * 60000));
+    const parts = [logReportStamp(st) + ' → ' + end, logReportDur(el)];
+    if (meta.profile) parts.push(logReportT('lr_hdr_mode', 'mode {p}', { p: T('prof_' + meta.profile, String(meta.profile)) }));
+    if (capId) parts.push('ID ' + capId);
+    rows.push([T('lr_hdr_rec', 'Recording'), parts.join(' · ')]);
+  } else if (statusText) rows.push([T('lr_hdr_rec', 'Recording'), statusText]);
+  rows.push([T('lr_hdr_phone', 'Phone'), [deviceText, m2.model, m2.soc, m2.rom].filter(function (x) { return x; }).join(' · ')]);
+  const stack = [];
+  if (m2.mod) stack.push('ASB ' + m2.mod);
+  if (stx && stx.krilikd === 'yes') stack.push(T('lr_hdr_krilikd', 'KRILIKD kernel'));
+  if (stx && stx.kz) stack.push(logReportKzName(stx.kz) + (stx.mode && stx.mode !== '-' ? ', ' + String(stx.mode).replace(/_/g, ' ') : ''));
+  rows.push([T('lr_hdr_stack', 'Stack'), stack.join(' · ')]);
+  const builder = logReportBuilder();
+  if (builder) rows.push([T('lr_hdr_built', 'Report built by'), 'ASB ' + builder.replace(/^ASB\s*/, '')]);
+  rows.push([T('lr_hdr_saved', 'Saved'), logReportStamp(now, true)]);
+  const w = Math.max.apply(null, rows.map(function (r) { return asbPageLen(r[0]); })) + 2;
+  return rows.filter(function (r) { return r[1]; }).map(function (r) { return asbPagePad(r[0], w) + r[1]; });
 }
 function asbPageStamp(dt) {
   const p = function (n) { return (n < 10 ? '0' : '') + n; };
@@ -23839,9 +23996,10 @@ async function asbSavePage(kind) {
     const status = _el(k.status);
     const line = _el('deviceLine');
     asbSaveExpand(body);
-    const head = ['AutoSystemBoost - ' + T(k.title[0], k.title[1]),
-      asbPageTxt(status), line ? asbPageTxt(line) : '', now.toString()].filter(function (x) { return x; });
-    let text = head.join('\n') + '\n\n' + asbPageText(body) + '\n';
+    const head = kind === 'report'
+      ? ['AutoSystemBoost - ' + T(k.title[0], k.title[1]), ''].concat(logReportSaveHead(k.data(), now, asbPageTxt(status), line ? asbPageTxt(line) : ''))
+      : ['AutoSystemBoost - ' + T(k.title[0], k.title[1]), asbPageTxt(status), line ? asbPageTxt(line) : '', now.toString()].filter(function (x) { return x; });
+    let text = head.join('\n') + '\n\n' + (kind === 'report' ? asbPageWrap(asbPageText(body)) : asbPageText(body)) + '\n';
     if (raw) text += '\n\n== ' + T('page_save_raw', 'Raw data (for the developer)') + ' ==\n' + String(raw).replace(/\s+$/, '') + '\n';
     const path = await asbSaveTextFile(kind, asbPageStamp(now), text);
     toast(logReportT('page_saved', 'Saved: {path}', { path: path }), 'ok');
@@ -27692,13 +27850,13 @@ function logReportTipText(tip) {
     lr_tip_ok: 'No serious issues found - drain looks healthy.',
     lr_tip_wait: 'The capture has no stable evidence yet - keep recording before changing settings.',
     lr_tip_night: 'Overnight the phone lost ~{pct}%/h - check background apps.',
-    lr_tip_awake: 'During idle the phone stayed awake {awake}% of the time - something prevents deep sleep.',
-    lr_tip_awake_who: 'During idle the phone stayed awake {awake}% of the time - {who} is the main holder.',
-    lr_tip_awake_alarm: 'During idle the phone stayed awake {awake}% of the time - the most frequent wakeup: {who}.',
-    lr_tip_awake_hold: 'During idle the phone stayed awake {awake}% of the time - the most frequent holder: {who}.',
-    lr_tip_awake_aod: 'During idle the phone stayed awake {awake}% of the time - most likely the always-on display (the panel was lit in {lit} of {of} screen-off checks); turn AOD off in the display settings if you do not need it.',
-    lr_tip_awake_sync: 'With the screen off the phone stayed awake {awake}% of the time: {app} kept its {what} sync running in {pct}% of the checks - a sync that never finishes. Open Settings → Users & accounts → {app} and turn off {what} sync, or remove the account and add it again. ASB never stops a sync by itself - that could lose data.',
-    lr_tip_awake_worker: 'With the screen off the phone stayed awake {awake}% of the time: {app} ran its background task {name} in {pct}% of the checks. If you do not need the app working in the background, turn it off: Settings → Apps → {app} → Battery usage → background activity.',
+    lr_tip_awake: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - something prevents deep sleep.',
+    lr_tip_awake_who: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - {who} is the main holder.',
+    lr_tip_awake_alarm: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - the most frequent wakeup: {who}.',
+    lr_tip_awake_hold: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - the most frequent holder: {who}.',
+    lr_tip_awake_aod: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - most likely the always-on display (the panel was lit in {lit} of {of} screen-off checks); turn AOD off in the display settings if you do not need it.',
+    lr_tip_awake_sync: 'Over the longest quiet screen-off stretch ({dur}) the phone stayed awake {awake}% of the time: {app} kept its {what} sync running in {pct}% of the checks - a sync that never finishes. Open Settings → Users & accounts → {app} and turn off {what} sync, or remove the account and add it again. ASB never stops a sync by itself - that could lose data.',
+    lr_tip_awake_worker: 'Over the longest quiet screen-off stretch ({dur}) the phone stayed awake {awake}% of the time: {app} ran its background task {name} in {pct}% of the checks. If you do not need the app working in the background, turn it off: Settings → Apps → {app} → Battery usage → background activity.',
     lr_tip_sync_loop: '{app} kept its {what} sync running in {pct}% of the screen-off checks - a sync that never finishes. Turn off {what} sync for that account in Settings → Users & accounts, or remove the account and add it again.',
     lr_tip_sync_long: '{app} held the phone awake for {min} min with the screen off, mostly for its {what} sync (seen in {pct}% of the checks). If it does not need to sync, turn off {what} sync for that account in Settings → Users & accounts.',
     lr_tip_doze_trim: '{app} woke the phone {n} times with the screen off although Doze is already aggressive - it is most likely on the Doze exemption list. "{set}" takes user apps off that list, so they wait for Doze\'s maintenance windows; their messages may arrive a few minutes later. Off puts the list back.',
@@ -27713,8 +27871,8 @@ function logReportTipText(tip) {
     lr_tip_sradio: 'Background mobile data used {mib} MiB with the screen off - try "{set}" in Settings: the modem idles lower while the screen is off.',
     lr_tip_crash: 'There are crashes involving ASB code - please send an asbdiag log to the developer.',
     lr_tip_crashes: '{n} native crashes during the capture - details are in the full report.',
-    lr_tip_app: '{app} held the phone awake for {min} min - consider restricting its background activity.',
-    lr_tip_wl_enable: '{app} held the phone awake for {min} min - turn on "{set}" in Settings and ASB will rein such apps in for you.',
+    lr_tip_app: '{app} kept the processor awake for {dur} over the recording, screen-on time included - consider restricting its background activity.',
+    lr_tip_wl_enable: '{app} kept the processor awake for {dur} over the recording, screen-on time included - turn on "{set}" in Settings and ASB will rein such apps in for you.',
     lr_tip_night_modem: 'Overnight the phone lost ~{pct}%/h - try "{set}" in Settings, it quiets the modem in your own sleeping hours.',
     lr_tip_night_doze: 'Overnight the phone lost ~{pct}%/h while "{set}" was Stock. Night-only Doze can defer background work during this window; timely notifications are not guaranteed to be unchanged.',
     lr_tip_sradio_speed: 'With the screen off, mobile traffic totalled {mib}; "{set}" was enabled and applied {n} times during the capture. If background download speed matters more, try turning it off. This does not prove a slowdown, and 5G may use more power.',
@@ -27782,8 +27940,10 @@ function logReportBrief(d, analysis) {
      time was too short instead of quoting it. */
   if (scr && (+scr.on_min || 0) >= 10 && (+scr.off_min || 0) >= 10) {
     if ((+scr.off_min || 0) >= 60 && quiet >= 60) {
+      /* Report plan O7: the split quotes the screen-off window itself (the same figure as the
+         tile); the idle rate without music is a different window and is named as such below. */
       offRate = ((+scr.idle_min || 0) > 0 && scr.idle_pctph !== undefined) ? +scr.idle_pctph || 0 : +scr.off_pctph || 0;
-      add('lr_brief_split', { on: logReportDur(scr.on_min), onr: String(scr.on_pctph), off: logReportDur(scr.off_min), offr: String(offRate) });
+      add('lr_brief_split', { on: logReportDur(scr.on_min), onr: String(scr.on_pctph), off: logReportDur(scr.off_min), offr: String(scr.off_pctph) });
     } else add('lr_brief_split_short', { on: logReportDur(scr.on_min), onr: String(scr.on_pctph), off: logReportDur(scr.off_min) });
   }
   /* fix248: where screen time went when the modem carried most of it, and a switch that was
@@ -27800,16 +27960,17 @@ function logReportBrief(d, analysis) {
   const lteIdle = logReportLteIdle(s);
   if (lteIdle) add('lr_brief_lte_idle', lteIdle, true);
   if (quiet >= 60 && offRate > 0) {
-    if (offRate > 1.5) add('lr_brief_idle_bad', { pct: String(offRate) }, true);
-    else if (offRate <= 1) add('lr_brief_idle_ok', {});
+    const idleWin = (+scr.idle_min || 0) > 0 && scr.idle_pctph !== undefined ? logReportDur(scr.idle_min) : logReportDur(scr.off_min);
+    if (offRate > 1.5) add('lr_brief_idle_bad', { pct: String(offRate), dur: idleWin }, true);
+    else if (offRate <= 1) add('lr_brief_idle_ok', { pct: String(offRate), dur: idleWin });
   }
-  const awk = logReportIdleAwake(s);
+  const awk = logReportIdleAwake(s), awkDur = logReportDur(logReportIdleWindow(s));
   if (idle && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20 && awk > 15) {
     if (d.wlive.length && d.wlive[0].pct >= 10)
-      add('lr_brief_cause', { awake: String(awk), who: logReportHolderName(d.wlive[0]), pct: String(d.wlive[0].pct) }, true);
+      add('lr_brief_cause', { awake: String(awk), who: logReportHolderName(d.wlive[0]), pct: String(d.wlive[0].pct), dur: awkDur }, true);
     else if (sradio && (+sradio.mib || 0) >= 20)
-      add('lr_brief_cause_radio', { awake: String(awk), mib: String(sradio.mib) }, true);
-    else add('lr_brief_cause_none', { awake: String(awk) }, true);
+      add('lr_brief_cause_radio', { awake: String(awk), mib: String(sradio.mib), dur: awkDur }, true);
+    else add('lr_brief_cause_none', { awake: String(awk), dur: awkDur }, true);
   }
   if (nightd && quiet >= 60 && (+nightd.cpu_t || 0) >= 50)
     add('lr_brief_night_hot', { cpu: String(nightd.cpu_t) }, true);
@@ -27836,11 +27997,11 @@ function logReportBrief(d, analysis) {
     lr_brief_data: 'Mobile data: {mib}, {on} of it with the screen on; the most by {app} ({amib}).',
     lr_brief_data0: 'Mobile data: {mib}, {on} of it with the screen on.',
     lr_brief_lte_idle: '"{set}" was on but never ran in this capture - an ASB fault on the manual profiles, fixed in this build.',
-    lr_brief_idle_bad: 'With the screen off {pct}%/h is a lot: a phone at rest should stay around 1%/h or less.',
-    lr_brief_idle_ok: 'With the screen off the phone rested well.',
-    lr_brief_cause: 'The phone did not fall asleep {awake}% of the screen-off time; the main reason: {who}, in {pct}% of the checks.',
-    lr_brief_cause_radio: 'The phone did not fall asleep {awake}% of the screen-off time; background mobile data used {mib} MiB meanwhile.',
-    lr_brief_cause_none: 'The phone did not fall asleep {awake}% of the screen-off time; no single app stood out.',
+    lr_brief_idle_bad: 'Idle without music ({dur}): {pct}%/h is a lot - a phone at rest should stay around 1%/h or less.',
+    lr_brief_idle_ok: 'Idle without music ({dur}): {pct}%/h - the phone rested well.',
+    lr_brief_cause: 'Over the longest quiet screen-off stretch ({dur}) the phone stayed awake {awake}% of the time; the main reason: {who}, in {pct}% of the checks.',
+    lr_brief_cause_radio: 'Over the longest quiet screen-off stretch ({dur}) the phone stayed awake {awake}% of the time; background mobile data with the screen off over the recording: {mib} MiB.',
+    lr_brief_cause_none: 'Over the longest quiet screen-off stretch ({dur}) the phone stayed awake {awake}% of the time; no single app stood out.',
     lr_brief_night_hot: 'With the screen off the CPU reached {cpu}° at times. Temperature alone does not identify background work or an app.',
     lr_brief_smooth_ok: 'Smoothness is good: {pct}% of frames were late.',
     lr_brief_smooth_mid: 'Smoothness is normal: {pct}% of frames were late - occasional stutter.',
@@ -28730,10 +28891,14 @@ function logReportTweakEvidence(d) {
  * colours are the same coarse bands the verdicts use, not a new score. */
 function logReportKpi(grid, label, val, unit, sub, state, meter, id) {
   grid._kpiTiles = grid._kpiTiles || [];
-  if (grid._kpiTiles.length >= 8) return null;
+  /* Stage 0 (report plan O1): the screen keeps eight tiles; the rest still go to the saved file. */
+  if (grid._kpiTiles.length >= 8) {
+    (grid._kpiMore = grid._kpiMore || []).push({ _kpiId: id || '', _kpiLabel: label, _kpiValue: String(val) + (unit || ''), _kpiSub: sub || '', _kpiState: state || '' });
+    return null;
+  }
   const k = document.createElement('button'); k.type = 'button'; k.className = 'lgr-kpi' + (state ? ' is-' + state : '');
   k.setAttribute('aria-expanded', 'false');
-  k._kpiId = id || ''; k._kpiLabel = label; k._kpiValue = String(val) + (unit || ''); k._kpiState = state || '';
+  k._kpiId = id || ''; k._kpiLabel = label; k._kpiValue = String(val) + (unit || ''); k._kpiState = state || ''; k._kpiSub = sub || '';
   const l = document.createElement('div'); l.className = 'lgr-kpi-l'; l.textContent = label; k.appendChild(l);
   const v = document.createElement('div'); v.className = 'lgr-kpi-v'; v.textContent = val;
   if (unit) { const u = document.createElement('small'); u.textContent = unit; v.appendChild(u); }
@@ -28766,7 +28931,7 @@ function logReportKpiDetail(id, d) {
   if (id === 'drain') {
     const x = S.drain || {};
     row('lr_kd_total', 'Total drop', '−' + (+x.total_drop || 0) + '% · ' + logReportDur(Math.round((+x.hours || 0) * 60)));
-    if (+x.ma > 0) row('lr_kd_ma', 'Average current', x.ma + ' mA');
+    if (+x.ma > 0) row('lr_kd_ma', 'Average current', x.ma + ' ' + T('lr_unit_ma', 'mA'));
     if (+x.pctph > 0) row('lr_kd_full', '100% would last', logReportFullCharge(x.pctph));
     if (scr) row('lr_kd_onoff', 'Screen on / off', scr.on_pctph + ' / ' + scr.off_pctph + ' ' + perH);
     out.listTitle = T('lr_kd_fastest', 'Fastest phases');
@@ -28776,9 +28941,10 @@ function logReportKpiDetail(id, d) {
   } else if (id === 'on') {
     row('lr_kd_time', 'Time', logReportDur(+scr.on_min || 0));
     row('lr_kd_rate', 'Drain', scr.on_pctph + ' ' + perH);
-    if (S.cover && +S.cover.on_pct > 0) row('lr_kd_share', 'Share of the capture', S.cover.on_pct + '%');
+    const split = logReportScreenSplit(S);
+    if (split && split.on_pct > 0) row('lr_kd_share', 'Share of the capture', split.on_pct + '%');
     const hz = (d.hzs || []).slice().sort(function (a, b) { return b.share - a.share; })[0];
-    if (hz && hz.share > 0) row('lr_kd_hz', 'Most used refresh rate', hz.mode + ' Hz · ' + hz.share + '%');
+    if (hz && hz.share > 0) row('lr_kd_hz', 'Most used refresh rate', hz.mode + ' ' + T('lr_hz_unit', 'Hz') + ' · ' + hz.share + '%');
     out.listTitle = T('lr_kd_apps_frames', 'Busiest apps (frames drawn)');
     out.list = (d.japps || []).slice().sort(function (a, b) { return b.frames - a.frames; }).slice(0, 4)
       .map(function (a) { return [logReportPkgShort(a.pkg), Math.round(a.frames / 1000) + 'k', a.frames]; });
@@ -28831,7 +28997,7 @@ function logReportKpiDetail(id, d) {
     out.note = T('lr_kd_data_n', 'Mobile data only; traffic with the screen off is what drains the battery quietly.');
   } else if (id === 'asb') {
     const c = S.asbcost || {};
-    row('lr_kd_cpu', 'CPU time', c.cpu_msh + ' ms/h');
+    row('lr_kd_cpu', 'CPU time', logReportT('lr_ms_h', '{n} ms/h', { n: String(c.cpu_msh) }));
     row('lr_kd_core', 'Share of one core', ((+c.cpu_msh || 0) / 36000).toFixed(2) + '%');
     if (+c.wakes_h > 0) row('lr_kd_asb_wakes', 'Wake-ups per hour', c.wakes_h + (c.wakes_off !== undefined ? ' · ' + T('lr_kd_off_short', 'screen off') + ' ' + c.wakes_off : ''));
     if (+c.writes_h > 0) row('lr_kd_writes', 'Writes per hour', c.writes_h);
@@ -28904,7 +29070,7 @@ function logReportKpiToggle(grid, el, d) {
   return panel;
 }
 function logReportBarBlock(title, right, parts) {
-  const w = document.createElement('div');
+  const w = document.createElement('div'); w.className = 'lgr-barblk'; w._bar = { title: title, right: right || '', parts: parts };
   const h = document.createElement('div'); h.className = 'lgr-bar-h';
   const a = document.createElement('span'); a.textContent = title; h.appendChild(a);
   const b = document.createElement('span'); b.textContent = right || ''; h.appendChild(b); w.appendChild(h);
@@ -28961,7 +29127,7 @@ function logReportDashboard(d) {
     sradio ? logReportT('lr_kpi_data_off', '{mib} with the screen off', { mib: logReportMiB(sradio.mib) }) : '', (+(sradio || {}).mib || 0) >= 100 ? 'mid' : 'good', null, 'data');
   if (cost && (+cost.cpu_msh || 0) > 0) {
     const pw = (+cost.wakes_h || 0) > 0 ? (+cost.cpu_msh) / (+cost.wakes_h) : 99;
-    logReportKpi(g, T('lr_kpi_asb', 'ASB itself'), String(cost.cpu_msh), ' ms/h',
+    logReportKpi(g, T('lr_kpi_asb', 'ASB itself'), String(cost.cpu_msh), ' ' + T('unit_ms', 'ms') + '/' + T('unit_h', 'h'),
       logReportT('lr_kpi_asb_s', '{pct}% of one core', { pct: ((+cost.cpu_msh) / 36000).toFixed(2) }), ((+cost.cpu_msh) <= 2500 || pw <= 8) ? 'good' : 'mid', null, 'asb');
   }
   const mw = S.mwake || null;
@@ -28987,7 +29153,7 @@ function logReportDashboard(d) {
   }
   const hz = (d.hzs || []).filter(function (z) { return (+z.share || 0) > 0; }).sort(function (a, b) { return (+b.mode) - (+a.mode); });
   if (hz.length >= 2) wrap.appendChild(logReportBarBlock(T('lr_dash_hz', 'Panel refresh rate'), T('lr_dash_hz_r', 'share · average current'),
-    hz.map(function (z) { return { v: +z.share, name: z.mode + ' Hz', label: z.share + '%' + ((+z.ma || 0) > 0 ? ' · ' + z.ma + ' mA' : '') }; })));
+    hz.map(function (z) { return { v: +z.share, name: z.mode + ' ' + T('lr_hz_unit', 'Hz'), label: z.share + '%' + ((+z.ma || 0) > 0 ? ' · ' + z.ma + ' ' + T('lr_unit_ma', 'mA') : '') }; })));
   /* What to change: the switches the evidence supports, then what to do by hand. */
   const recs = logReportRecommendations(d), hand = logReportManualTips(d).slice(0, 4);
   if (recs.length || hand.length) {
@@ -29149,7 +29315,7 @@ function logReportRender(d) {
       /* fix242: the pace turned into the number people plan with - how long a full charge
          lasts at this day's mix. Only from an hour of discharge and three percent. */
       const dsub = [];
-      if ((+drain.ma || 0) > 0) dsub.push(String(drain.ma) + ' mA');
+      if ((+drain.ma || 0) > 0) dsub.push(String(drain.ma) + ' ' + T('lr_unit_ma', 'mA'));
       if ((+drain.hours || 0) >= 1 && (+drain.total_drop || 0) >= 3)
         dsub.push(logReportT('lr_drain_est', '≈{h} from 100%', { h: logReportFullCharge(drain.pctph) }));
       const drainSegments = Math.max(1, +drain.segments || 1);
@@ -29292,7 +29458,7 @@ function logReportRender(d) {
          not a habit; the colour appears from half an hour, like the tip below. */
       s.appendChild(logReportRow(T('lr_audio_spk', 'Speaker playback'),
         logReportDur(audio.spk_min) + ' · ' + String(audio.pctph) + T('lr_per_hour', '%/h') +
-        ((+audio.ma || 0) > 0 ? ' · ' + String(audio.ma) + ' mA' : ''),
+        ((+audio.ma || 0) > 0 ? ' · ' + String(audio.ma) + ' ' + T('lr_unit_ma', 'mA') : ''),
         (+audio.pctph || 0) >= 8 && (+audio.spk_min || 0) >= 30));
     }
     if (charge && charge.types) s.appendChild(logReportRow(T('lr_charge_types', 'Charging seen'), String(charge.types)));
@@ -29332,7 +29498,7 @@ function logReportRender(d) {
     s.appendChild(logReportRow(T('lr_nd_deep', 'Deep sleep'), String(deep) + '%', deep < 70 && !shortNight));
     s.appendChild(logReportRow(T('lr_nd_awake', 'Awake share'), String(awake) + '%', awake > 15 && !shortNight));
     if ((+nightd.ma || 0) > 0)
-      s.appendChild(logReportRow(T('lr_nd_ma', 'Average current at night'), String(nightd.ma) + ' mA'));
+      s.appendChild(logReportRow(T('lr_nd_ma', 'Average current at night'), String(nightd.ma) + ' ' + T('lr_unit_ma', 'mA')));
     if ((+nightd.radio_mib || 0) >= 0.5)
       s.appendChild(logReportRow(T('lr_nd_radio', 'Mobile data at night'), String(nightd.radio_mib) + ' MiB'));
     if ((+nightd.cpu_t || 0) > 0)
@@ -29351,8 +29517,11 @@ function logReportRender(d) {
     const holder = holderRow ? (holderRow.tag ? logReportHolderName(holderRow) : holderRow.pkg) : '';
     /* fix222: the holder list is capture-wide - naming it "at night" over a 40-minute
        daytime stretch blamed SystemUI's AOD for a night that never happened. */
+    /* Report plan O11: a holder that only played sound (the audio server's lock for the app,
+       the owner's YouTube over Bluetooth) is listening, not a sleep problem - named, not flagged. */
+    const holderSound = !!(holderRow && holderRow.tag && logReportIsAudioTag(holderRow.tag));
     if (holder && !shortNight)
-      s.appendChild(logReportPackageRow(T('lr_nd_holder', 'Main holder at night'), holderRow.pkg, '', true, holder, logReportWorkerCtx(holderRow)));
+      s.appendChild(logReportPackageRow(T('lr_nd_holder', 'Main holder at night'), holderRow.pkg, holderSound ? T('lr_nd_playback', 'sound playback') : '', !holderSound, holder, logReportWorkerCtx(holderRow)));
     /* fix213 (audit 8.8): the microwake learner's long-term answer to "does my phone
        sleep at night?" - how rarely it stirs and for how long. A calm fact, not an
        alarm, so it sits among the rows, not in the advice. */
@@ -29564,7 +29733,7 @@ function logReportRender(d) {
     if (d.hzs.length) {
       const rows = d.hzs.slice().sort(function (a, b) { return (+a.mode) - (+b.mode); }).map(function (z) {
         return [String(z.mode) + ' ' + T('lr_hz_unit', 'Hz'), String(z.share) + '%',
-                { txt: String(z.ma) + ' mA', warn: false }];
+                { txt: String(z.ma) + ' ' + T('lr_unit_ma', 'mA'), warn: false }];
       });
       s.appendChild(logReportTable([T('lr_th_hz', 'Rate'), T('lr_th_share', 'Share'), T('lr_th_ma', 'Avg draw')], rows, [2]));
     }
@@ -29748,7 +29917,7 @@ function logReportRender(d) {
     const s = logReportSec(T('lr_sec_btcodec', '🎚️ Bluetooth: codec and sample rate')); s.id = 'lgr-btcodec';
     const mins = function (sec) { return logReportDur(Math.round((+sec || 0) / 60)); };
     s.appendChild(logReportRow(T('lr_btc_now', 'Codec at the last change'),
-      String(btc.codec || '-') + ' \u00b7 ' + String(btc.rate || '-') + ' Hz' + ((+btc.caps || 0) > 0 ? ' (' + logReportT('lr_btc_max', 'link max {r}', { r: String(btc.caps) }) + ')' : '')));
+      String(btc.codec || '-') + ' \u00b7 ' + String(btc.rate || '-') + ' ' + T('lr_hz_unit', 'Hz') + ((+btc.caps || 0) > 0 ? ' (' + logReportT('lr_btc_max', 'link max {r}', { r: String(btc.caps) }) + ')' : '')));
     s.appendChild(logReportRow(T('lr_btc_play', 'Playback over Bluetooth'), mins(btc.bt_s)));
     s.appendChild(logReportRow(T('lr_btc_low', 'Below the link maximum'),
       logReportT('lr_btc_low_fmt', '{t} in {n} sampled episode(s)', { t: mins(btc.low_s), n: String(+btc.low_eps || 0) }), (+btc.low_s || 0) >= 60));
@@ -29769,7 +29938,7 @@ function logReportRender(d) {
     s.appendChild(logReportRow(T('lr_stx_kernel', 'KRILIKD kernel'), stx.krilikd === 'yes' ? T('lr_stx_yes', 'detected') : T('lr_stx_no', 'not detected')));
     s.appendChild(logReportRow(T('lr_stx_gate', 'Exec gate'), logReportT('lr_stx_gate_fmt', 'present in {g} of {n} snapshots', { g: String(+stx.gate || 0), n: String(+stx.snaps || 0) })));
     s.appendChild(logReportRow(T('lr_stx_mode', 'Monitor mode'), String(stx.mode || '-')));
-    s.appendChild(logReportRow('KriZygisk', String(stx.kz || '-')));
+    s.appendChild(logReportRow('KriZygisk', stx.kz ? logReportKzName(stx.kz) : '-'));
     const bad = (+stx.noinj || 0) + (+stx.crash || 0) + (+stx.safe || 0) + (+stx.susp || 0);
     s.appendChild(logReportRow(T('lr_stx_problems', 'Problems seen'),
       logReportT('lr_stx_problems_fmt', 'Zygote not injected {a} \u00b7 daemon crashed {b} \u00b7 Safe mode {c} \u00b7 suspended modules {d}', {
@@ -29876,21 +30045,24 @@ function logReportRender(d) {
       body.appendChild(s);
     } else {
       let trows = 0;
-      const trow = function (key, fb, was, now) {
+      /* Report plan O12: (!) only when the change is larger than what the battery counter can
+         resolve - one whole-percent step over the window for a rate, 0.3 points for jank. */
+      const trow = function (key, fb, was, now, tol) {
         if (was === '' || was === '-' || now === null) return;
         const w = +was, n = +now;
         if (isNaN(w) || isNaN(n)) return;
         trows++;
         s.appendChild(logReportRow(logReportT(key, fb, { was: w.toFixed(1), now: n.toFixed(1) }),
-          logReportT('lr_trend_vs', 'vs {when}', { when: String(h0.started) }), n > w));
+          logReportT('lr_trend_vs', 'vs {when}', { when: String(h0.started) }), n - w > (tol || 0)));
       };
-      if (night) trow('lr_trend_night', 'Night: {was} %/h \u2192 {now} %/h', h0.night, +night.pctph);
+      const stepTol = function (min) { return (+min || 0) > 0 ? 60 / (+min) : 1; };
+      if (night) trow('lr_trend_night', 'Night: {was} %/h \u2192 {now} %/h', h0.night, +night.pctph, stepTol(night.dur_min));
       /* fix242: the day-drain figure changed its method (zero-step phases now count); an
          older history line used the inflated one and would fake an improvement. */
       /* fix338: dm=3 excludes charge gains hidden inside non-charging phase rows. Older
          day-drain values remain visible as history, but are not numerically compared. */
-      if (drain && String(h0.dm || '') === '3') trow('lr_trend_day', 'Day drain: {was} %/h \u2192 {now} %/h', h0.drain, +drain.pctph);
-      if (jank) trow('lr_trend_jank', 'Jank: {was}% \u2192 {now}%', h0.jank, +jank.pct);
+      if (drain && String(h0.dm || '') === '3') trow('lr_trend_day', 'Day drain: {was} %/h \u2192 {now} %/h', h0.drain, +drain.pctph, stepTol((+drain.hours || 0) * 60));
+      if (jank) trow('lr_trend_jank', 'Jank: {was}% \u2192 {now}%', h0.jank, +jank.pct, 0.3);
       if (trows > 0) {
         s.appendChild(logReportNote(logReportAnalysisT('lr_trend_matched')));
         body.appendChild(s);
