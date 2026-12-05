@@ -1105,11 +1105,11 @@ jobs:
               "📦 <code>" + e("KZ_COMMIT") + "</code>\n"
               "SHA-256 <code>" + e("KZ_SHA256") + "</code>\n\n"
               "⚠️ Один Zygisk одновременно.")
-          # Link buttons under the file (green = main link), as in the group posts.
+          # Link buttons under the file, as in the group posts.
           kb = json.dumps({"inline_keyboard": [
-              [{"text": "🔗 Сборка на GitHub", "url": os.environ["RUN_URL"], "style": "success"}],
-              [{"text": "📖 Описание", "url": "https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md", "style": "success"},
-               {"text": "🚀 Релизы", "url": "https://github.com/krilikd-factory/KriZygisk/releases", "style": "success"}]]}, ensure_ascii=False)
+              [{"text": "🔗 Сборка на GitHub", "url": os.environ["RUN_URL"]}],
+              [{"text": "📖 Описание", "url": "https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md"},
+               {"text": "🚀 Релизы", "url": "https://github.com/krilikd-factory/KriZygisk/releases"}]]}, ensure_ascii=False)
           result = subprocess.run(["curl", "--silent", "--show-error",
               "--form-string", "chat_id=" + chat, "--form-string", "parse_mode=HTML",
               "--form-string", "caption=" + text, "--form-string", "reply_markup=" + kb,
@@ -1254,10 +1254,10 @@ jobs:
                       else:
                           print("::warning::release asset not usable; posting the ZIP built here")
           print("Release link: " + home)
-          # Links are buttons under the file (release in green, as in the Wild Kernels cards).
+          # Links are buttons under the file, as in the Wild Kernels cards.
           links = "\n\n📦 <code>" + e("KZ_COMMIT") + "</code> · SHA-256 <code>" + e("KZ_SHA256")[:16] + "…</code>"
           kb = post.keyboard([
-              [post.button("🚀 " + home_text, home, "success")],
+              [post.button("🚀 " + home_text, home)],
               [post.button("📖 Описание", "https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md"),
                post.button("🔗 Сборка", os.environ["RUN_URL"])],
               post.help_row(token)])
