@@ -23786,6 +23786,10 @@ function logReportRawPlus(raw, d) {
   const w = d && d._watch ? d._watch : [];
   return String(raw).replace(/\s+$/, '') + '\n' + 'rwatch\tschema=1\trules=5\tviolations=' + w.length +
     w.map(function (x) { return '\nrwatchv\trule=' + x.rule + '\tdetail=' + String(x.detail).replace(/[\t\n=]/g, ' '); }).join('') +
+    /* Report plan I13: the report schema and every verdict and action this page showed, so the
+       logs archive can count which conclusions fire and how often. */
+    (d && d.analysis ? '\nrfired\treport_schema=1\tverdicts=' + (d.analysis.verdicts || []).map(function (v) { return v.domain + ':' + v.state; }).join(',') +
+      '\tactions=' + (d.analysis.actions || []).map(function (t) { return t.key; }).join(',') : '') +
     Object.keys((d && d._labels) || {}).map(function (p) {
       return '\napplabel\tpkg=' + p + '\tlabel=' + String(d._labels[p]).replace(/[\t\n\r=]/g, ' ').slice(0, 60); }).join('') + '\n';
 }

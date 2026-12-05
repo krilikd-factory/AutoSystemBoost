@@ -563,6 +563,18 @@ hist     started, night, drain, jank, cpu, clamps, device, rom, mod, elapsed, on
 error    no_capture                       (nothing found - the only failure line)
 ```
 
+### Lines the WebUI appends to a saved report's raw block
+
+| Line | Keys | Meaning |
+|:--|:--|:--|
+| `rwatch` | `schema`, `rules`, `violations` | the contradiction watchdog (report plan I3) |
+| `rwatchv` | `rule`, `detail` | one line per violation |
+| `rfired` | `report_schema`, `verdicts`, `actions` | report plan I13: the page's schema (1) and every verdict (`domain:state`, comma-separated) and priority action key it showed |
+| `applabel` | `pkg`, `label` | the app labels the manager gave, so a re-render off the phone names apps the same way |
+
+They are written by the page, not the digest; a re-render drops `rwatch`, `rwatchv` and `rfired`
+and writes them anew. ASB-logs' `scripts/report_rerender.js` and `scripts/report_index.py` read them.
+
 ### Report history (`report_history.tsv`, `hist` rows; report plan stage 3)
 
 A finished capture leaves one tab-separated line in `$ASB_LK_STATE_DIR/report_history.tsv`

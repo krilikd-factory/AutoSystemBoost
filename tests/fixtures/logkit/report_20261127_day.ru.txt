@@ -510,3 +510,4 @@ hist	started=2026-11-27 00:00	night=-	drain=14.5	jank=-	cpu=53	clamps=-	device=O
 hist	started=2026-11-26 10:36	night=3.8	drain=8.4	jank=3.6	cpu=74	clamps=-	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test27	elapsed=217	on_pct=88	off_min=24	dm=3
 hist	started=2026-11-25 12:11	night=-	drain=36.5	jank=-	cpu=43	clamps=-	device=OP611FL1	rom=CPH2745_17.0.1.201(EX01)	mod=V66-test27	elapsed=15	on_pct=-	off_min=-	dm=3
 rwatch	schema=1	rules=5	violations=0
+rfired	report_schema=1	verdicts=drain:good,thermal:normal,smoothness:normal,deep_sleep:good,asb:normal	actions=lr_tip_sradio_speed

@@ -536,3 +536,4 @@ applabel	pkg=com.example.app10	label=App 10
 applabel	pkg=com.example.app11	label=App 11
 applabel	pkg=com.example.app12	label=App 12
 rwatch	schema=1	rules=5	violations=0
+rfired	report_schema=1	verdicts=drain:normal,thermal:normal,smoothness:good,deep_sleep:good,asb:normal	actions=lr_tip_app
