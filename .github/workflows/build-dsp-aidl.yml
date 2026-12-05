@@ -530,13 +530,14 @@ jobs:
           # trunk_staging appeared in the tree, was picked, and soong then had no
           # effectCommonFile for libasbdsp_aidl ("missing dependencies"). The trunk configs
           # stay as the fallback for branches without ap2a.
-          for cand in ap2a trunk_staging trunk_stable next; do
-            echo "$RELEASES" | grep -qx "$cand" && { REL="$cand"; break; }
-          done
-          [ -n "$REL" ] || REL="$(echo "$RELEASES" | grep -E '^(trunk|ap|next)' | head -1)"
-          [ -n "$REL" ] || REL="$(echo "$RELEASES" | head -1)"
-          echo "using release: ${REL:-<unknown>}"
+          # 2026-12-05: the tree still ships build/release/aconfig/ap2a, but release_config.mk
+          # now refuses it ("disallowed for build") and lunch returns 0 anyway, leaving
+          # TARGET_RELEASE unset. So each candidate is tried in turn and only counts when
+          # get_build_var reports it back. bp4a is the Android 16 line the OP15 runs.
+          RELS="ap2a bp4a aosp_current trunk_staging trunk_stable $(echo "$RELEASES" | tr '\n' ' ')"
+          echo "release candidates: $RELS"
           _lunched=0
+          for REL in $RELS; do
           # Prefer the BARE aosp_arm64 product first. It is defined in
           # build/make/target/product and pulls far fewer deps than the cuttlefish (aosp_cf_*)
           # products, which reference device/google/cuttlefish + packages/modules/Virtualization
@@ -546,9 +547,15 @@ jobs:
           for prod in aosp_arm64 aosp_cf_arm64_only_phone aosp_cf_arm64_phone; do
             combo="${prod}-${REL}-userdebug"
             echo "--- trying lunch $combo ---"
-            if lunch "$combo"; then _lunched=1; echo "lunch OK: $combo"; break; fi
+            if lunch "$combo" && [ "$(get_build_var TARGET_RELEASE 2>/dev/null)" = "$REL" ]; then
+              _lunched=1; echo "lunch OK: $combo"; break
+            fi
+            echo "lunch $combo did not set TARGET_RELEASE=$REL"
           done
-          [ "$_lunched" = "1" ] || { echo "::error::no lunch combo worked (release=$REL)"; exit 1; }
+          [ "$_lunched" = "1" ] && break
+          done
+          [ "$_lunched" = "1" ] || { echo "::error::no lunch combo worked (releases: $RELS)"; exit 1; }
+          echo "using release: $REL"
           # OFF BY DEFAULT, and that is deliberate.
           #
           # This workflow built the shipped OP15 library on this same branch before any of

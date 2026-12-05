@@ -1,0 +1,5 @@
+contract=1
+tokens=BORE ADIOS HYPERDRIVE ENERGY
+stack_id=k-0123456789ab
+lto=THIN
+future_key=whatever

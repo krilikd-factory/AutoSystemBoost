@@ -1,0 +1,43 @@
+name: KRILIKD contract samples
+# KRILIKD plan S4: run ASB's readers of /sys/kernel/krilikd/caps and /energy over the samples the
+# kernel repository publishes (docs/fixtures/krilikd), so a format change in the kernel fails here
+# the same day instead of on a phone. tests/fixtures/krilikd is the copy the offline host suite
+# uses; a difference is reported so the copy can be refreshed.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tests/fixtures/krilikd/**'
+      - 'src/asb_evonight.h'
+      - 'tools/asb_diag.sh'
+      - '.github/workflows/krilikd-contract.yml'
+permissions:
+  contents: read
+
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Fetch the kernel's current samples
+        run: |
+          set -eu
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/krilikd-factory/KRILIKD-kernel.git "$RUNNER_TEMP/k"
+          git -C "$RUNNER_TEMP/k" sparse-checkout set docs/fixtures/krilikd
+          src="$RUNNER_TEMP/k/docs/fixtures/krilikd"
+          [ -f "$src/index.json" ] || { echo "::error::the kernel repository has no docs/fixtures/krilikd/index.json"; exit 1; }
+          if diff -r tests/fixtures/krilikd "$src" > "$RUNNER_TEMP/diff.txt"; then
+            echo "Vendored samples match the kernel's ($(git -C "$RUNNER_TEMP/k" rev-parse --short HEAD))."
+          else
+            echo "::warning title=KRILIKD samples changed::the kernel's samples differ from tests/fixtures/krilikd; testing the kernel's. Refresh the copy."
+            cat "$RUNNER_TEMP/diff.txt"
+          fi
+          rm -rf tests/fixtures/krilikd
+          cp -r "$src" tests/fixtures/krilikd
+
+      - name: ASB readers over every sample
+        run: bash tests/asb_features.sh krilikd_contract_fixtures
