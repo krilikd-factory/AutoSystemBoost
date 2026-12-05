@@ -1108,8 +1108,8 @@ jobs:
           # Link buttons under the file (green = main link), as in the group posts.
           kb = json.dumps({"inline_keyboard": [
               [{"text": "🔗 Сборка на GitHub", "url": os.environ["RUN_URL"], "style": "success"}],
-              [{"text": "📖 Описание", "url": "https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md"},
-               {"text": "🚀 Релизы", "url": "https://github.com/krilikd-factory/KriZygisk/releases"}]]}, ensure_ascii=False)
+              [{"text": "📖 Описание", "url": "https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md", "style": "success"},
+               {"text": "🚀 Релизы", "url": "https://github.com/krilikd-factory/KriZygisk/releases", "style": "success"}]]}, ensure_ascii=False)
           result = subprocess.run(["curl", "--silent", "--show-error",
               "--form-string", "chat_id=" + chat, "--form-string", "parse_mode=HTML",
               "--form-string", "caption=" + text, "--form-string", "reply_markup=" + kb,
