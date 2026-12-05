@@ -14,6 +14,13 @@
 #    version, monitor mode, injection / daemon state, crash protection, Safe mode, and the
 #    KriZygisk kernel-log mirror. A full snapshot at the capture start, at every boot the
 #    capture survives and whenever the compact state changes; otherwise nothing is written.
+#    The snapshot also holds the scheduler (BORE), the I/O scheduler of each sd* disk, zram,
+#    TCP congestion control and KriZygisk's own diagnostics status (+/- lines and Result);
+#    at start, boot and end the count of kernel-module load errors, and from boot or end on
+#    the tombstones written since the capture started (name, time, process, signal).
+# 3. Kernel sleep per tick (kstate_trace.tsv): the KRILIKD energy counter (suspends, sleep and
+#    awake time and charge), /sys/power/suspend_stats and the first line of each PSI file.
+#    Shell built-ins only - no process is started for it.
 #
 # Read-only: nothing here writes a setting, a property or another module's file.
 
@@ -26,6 +33,13 @@ LKS_GATE="${ASB_LKS_GATE:-/dev/krilikd_exec_gate}"
 LKS_CAPS="${ASB_LKS_CAPS:-/sys/kernel/krilikd/caps}"
 LKS_PROC="${ASB_LKS_PROC:-/proc}"
 LKS_STACK_MIN_S="${ASB_LKS_STACK_MIN_S:-20}"
+LKS_ENERGY="${ASB_LKS_ENERGY:-/sys/kernel/krilikd/energy}"
+LKS_SUSP="${ASB_LKS_SUSP:-/sys/power/suspend_stats}"
+LKS_PSI="${ASB_LKS_PSI:-/proc/pressure}"
+LKS_SYSCTL="${ASB_LKS_SYSCTL:-/proc/sys}"
+LKS_BLOCK="${ASB_LKS_BLOCK:-/sys/block}"
+LKS_TOMB="${ASB_LKS_TOMB:-/data/tombstones}"
+LKS_KZ_DIAGSH="${ASB_LKS_KZ_DIAGSH:-$LKS_KZ_MOD/diagnostics.sh}"
 LKS_CODEC_SIG=""
 LKS_STACK_SIG=""
 LKS_STACK_AT=0
@@ -207,6 +221,13 @@ lks_ledger_episodes() {  # codec_ledger.tsv
 # Compact stack state: what changes when the kernel / KriZygisk link changes.
 lks_stack_sig() {
   _ss_w="$LKS_KZ_WORK"
+  _ss_caps=""
+  if [ -r "$LKS_CAPS" ]; then while IFS= read -r _ss_l; do _ss_caps="$_ss_caps;$_ss_l"; done < "$LKS_CAPS"; fi
+  # Scheduler, TCP and the disks' I/O schedulers: one built-in read each, so a change is seen.
+  for _ss_f in "$LKS_SYSCTL/kernel/sched_bore" "$LKS_SYSCTL/net/ipv4/tcp_congestion_control" "$LKS_BLOCK"/sd*/queue/scheduler "$LKS_BLOCK"/zram*/comp_algorithm; do
+    _ss_l=""; [ -r "$_ss_f" ] && read -r _ss_l < "$_ss_f" 2>/dev/null; _ss_caps="$_ss_caps;$_ss_l"
+  done
+  printf '%s|' "$_ss_caps"
   printf '%s|%s|%s|%s|%s|%s|%s|%s' \
     "$([ -e "$LKS_GATE" ] && echo gate || echo nogate)" "$(cat "$_ss_w/monitor_mode" 2>/dev/null)" \
     "$(lks_kv "$_ss_w/module.prop" monitor_status)" "$(lks_kv "$_ss_w/module.prop" zygote_64_status)" \
@@ -250,6 +271,7 @@ lk_stack_snapshot() {  # tag
         END { printf "modules: %d", n + 0; for (k in c) printf " %s=%d", k, c[k]; if (r != "") printf " (%s)", r; print "" }' "$_sn_w/modules.status" 2>/dev/null
     fi
     echo "safe_mode=$([ -e "$LKS_KZ_DIAG/safe_mode" ] && echo on || echo off)"
+    lks_stack_extra "$1"
     [ -r "$LKS_KZ_DIAG/diag/boot.state" ] && sed 's/^/boot_guard_state./' "$LKS_KZ_DIAG/diag/boot.state" 2>/dev/null
     echo "dmesg (KriZygisk mirror, last 20):"
     dmesg 2>/dev/null | grep -E 'krizygisk: |krilikd' | tail -n 20 | sed 's/^/  /'
@@ -260,6 +282,108 @@ lk_stack_snapshot() {  # tag
     echo ""
   } >> "$_sn_f" 2>/dev/null
   LKS_STACK_SIG="$(lks_stack_sig)"
+  return 0
+}
+
+# Scheduler, disks, zram, TCP and KriZygisk's own status: read at snapshot moments only.
+lks_bracket() { sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$1" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9_.-'; }
+lks_stack_extra() {  # tag
+  [ -r "$LKS_SYSCTL/kernel/sched_bore" ] && echo "sched_bore=$(head -c 16 "$LKS_SYSCTL/kernel/sched_bore" | tr -cd '0-9')"
+  for _sx_f in "$LKS_SYSCTL"/kernel/sched_burst_*; do
+    [ -r "$_sx_f" ] && echo "${_sx_f##*/}=$(head -c 16 "$_sx_f" | tr -cd '0-9-')"
+  done
+  for _sx_d in "$LKS_BLOCK"/sd*; do
+    [ -r "$_sx_d/queue/scheduler" ] && echo "io_scheduler.${_sx_d##*/}=$(lks_bracket "$_sx_d/queue/scheduler")"
+  done
+  for _sx_d in "$LKS_BLOCK"/zram*; do
+    [ -r "$_sx_d/comp_algorithm" ] || continue
+    echo "zram.${_sx_d##*/}=algo=$(lks_bracket "$_sx_d/comp_algorithm") mm_stat=$(awk 'NR == 1 { print $1 + 0, $2 + 0, $3 + 0 }' "$_sx_d/mm_stat" 2>/dev/null)"
+  done
+  [ -r "$LKS_SYSCTL/net/ipv4/tcp_congestion_control" ] && echo "tcp_congestion=$(head -c 32 "$LKS_SYSCTL/net/ipv4/tcp_congestion_control" | tr -cd 'a-z0-9_')"
+  if [ -r "$LKS_KZ_DIAGSH" ]; then
+    echo "krizygisk_diag:"
+    sh "$LKS_KZ_DIAGSH" status 2>/dev/null | grep -E '^[[:space:]]*[+-][[:space:]]|Result' | head -n 40 | cut -c1-160 | sed 's/^[[:space:]]*/  /'
+  fi
+  case "$1" in start|boot|end|restart)
+    echo "module_load_errors=$(dmesg 2>/dev/null | grep -cE 'Unknown symbol|disagrees about version|module verification failed')" ;;
+  esac
+  case "$1" in boot|end|change|restart) lks_tombstones ;; esac
+  return 0
+}
+
+# Tombstones written since the capture started: file name, mtime, the process (Cmdline's first
+# word) and the signal line. The file is rewritten whole; nothing else of a tombstone is copied.
+lks_tombstones() {
+  _tb_t0="${LK_START_EPOCH:-0}"; _tb_o="$LK_OUT_DIR/tombstones_new.tsv"
+  {
+    printf '#name\tmtime\tprocess\tsignal\n'
+    for _tb_f in "$LKS_TOMB"/tombstone_*; do
+      [ -f "$_tb_f" ] || continue
+      case "$_tb_f" in *.pb) continue ;; esac
+      _tb_m="$(stat -c %Y "$_tb_f" 2>/dev/null)"
+      [ "${_tb_m:-0}" -ge "$_tb_t0" ] 2>/dev/null || continue
+      _tb_p="$(grep -m 1 '^Cmdline:' "$_tb_f" 2>/dev/null | sed 's/^Cmdline:[[:space:]]*//; s/[[:space:]].*//' | tr -cd 'A-Za-z0-9_.:/@-' | cut -c1-80)"
+      _tb_s="$(grep -m 1 '^signal ' "$_tb_f" 2>/dev/null | tr '\t' ' ' | cut -c1-120)"
+      printf '%s\t%s\t%s\t%s\n' "${_tb_f##*/}" "$_tb_m" "${_tb_p:--}" "${_tb_s:--}"
+    done
+  } > "$_tb_o.tmp" 2>/dev/null && mv "$_tb_o.tmp" "$_tb_o" 2>/dev/null
+  return 0
+}
+
+# Per tick: the KRILIKD energy counter, suspend_stats and PSI with shell built-ins only.
+lks_cell() { case "$1" in ''|*[!0-9-]*) _kt_row="$_kt_row	-" ;; *) _kt_row="$_kt_row	$1" ;; esac; }
+lk_kstate_tick() {  # now [screen state of the last tick: Awake|Asleep|Dozing]
+  _kt_o="$LK_OUT_DIR/kstate_trace.tsv"
+  [ -s "$_kt_o" ] || printf '#epoch\tboot\tscreen\tsuspends\tsleep_ms\tawake_ms\tsleep_uah\tawake_uah\tss_success\tss_fail\tss_failed_suspend\tss_failed_freeze\tss_last_failed_dev\tpsi_cpu\tpsi_mem\tpsi_io\tsleep_valid_ms\tawake_valid_ms\n' > "$_kt_o" 2>/dev/null
+  # The kernel's rules (docs/fixtures/krilikd/index.json): trusted only with contract=1,
+  # source=battery and the five counters as integers; no *_valid_ms (first contract) means all
+  # of the time counts as valid. An untrusted file gives "-" for every energy column.
+  _kt_su=""; _kt_sl=""; _kt_aw=""; _kt_slu=""; _kt_awu=""; _kt_c=""; _kt_src=""; _kt_svm=""; _kt_avm=""
+  if [ -r "$LKS_ENERGY" ]; then
+    while IFS='=' read -r _kt_k _kt_v; do
+      case "$_kt_k" in
+        contract) _kt_c="$_kt_v" ;; source) _kt_src="$_kt_v" ;;
+        suspends) _kt_su="$_kt_v" ;; sleep_ms) _kt_sl="$_kt_v" ;; awake_ms) _kt_aw="$_kt_v" ;;
+        sleep_uah) _kt_slu="$_kt_v" ;; awake_uah) _kt_awu="$_kt_v" ;;
+        sleep_valid_ms) _kt_svm="$_kt_v" ;; awake_valid_ms) _kt_avm="$_kt_v" ;;
+      esac
+    done < "$LKS_ENERGY"
+  fi
+  _kt_ok=0
+  if [ "$_kt_c" = 1 ] && [ "$_kt_src" = battery ]; then
+    _kt_ok=1
+    for _kt_v in "$_kt_su" "$_kt_sl" "$_kt_aw" "$_kt_slu" "$_kt_awu"; do case "$_kt_v" in ''|*[!0-9]*) _kt_ok=0 ;; esac; done
+  fi
+  if [ "$_kt_ok" = 1 ]; then
+    [ -n "$_kt_svm" ] || _kt_svm="$_kt_sl"; [ -n "$_kt_avm" ] || _kt_avm="$_kt_aw"
+  else
+    _kt_su=""; _kt_sl=""; _kt_aw=""; _kt_slu=""; _kt_awu=""; _kt_svm=""; _kt_avm=""
+  fi
+  _kt_b=""; [ -r "$LKS_PROC/sys/kernel/random/boot_id" ] && read -r _kt_b < "$LKS_PROC/sys/kernel/random/boot_id"
+  _kt_b="${_kt_b%%-*}"; case "$_kt_b" in *[!0-9a-f]*|'') _kt_b=unknown ;; esac
+  case "${2:-}" in Asleep|Dozing) _kt_s=off ;; Awake) _kt_s=on ;; *) _kt_s=- ;; esac
+  _kt_row="${1:-0}	$_kt_b	$_kt_s"
+  for _kt_v in "$_kt_su" "$_kt_sl" "$_kt_aw" "$_kt_slu" "$_kt_awu"; do lks_cell "$_kt_v"; done
+  for _kt_n in success fail failed_suspend failed_freeze; do
+    _kt_v=""; [ -r "$LKS_SUSP/$_kt_n" ] && read -r _kt_v < "$LKS_SUSP/$_kt_n"
+    lks_cell "$_kt_v"
+  done
+  _kt_v=""; [ -r "$LKS_SUSP/last_failed_dev" ] && read -r _kt_v < "$LKS_SUSP/last_failed_dev"
+  case "$_kt_v" in *[!A-Za-z0-9_.:-]*|'') _kt_v="-" ;; esac
+  _kt_row="$_kt_row	$_kt_v"
+  for _kt_n in cpu memory io; do
+    _kt_v=""; [ -r "$LKS_PSI/$_kt_n" ] && read -r _kt_v < "$LKS_PSI/$_kt_n"
+    case "$_kt_v" in *avg10=*) _kt_v="${_kt_v#*avg10=}"; _kt_v="${_kt_v%% *}" ;; *) _kt_v="-" ;; esac
+    case "$_kt_v" in *[!0-9.]*|'') _kt_v="-" ;; esac
+    _kt_row="$_kt_row	$_kt_v"
+  done
+  lks_cell "$_kt_svm"; lks_cell "$_kt_avm"
+  printf '%s\n' "$_kt_row" >> "$_kt_o" 2>/dev/null
+  # A tombstone newer than the list rewrites it (test -nt is a built-in; the list's own work
+  # runs only then).
+  for _kt_f in "$LKS_TOMB"/tombstone_*; do
+    [ "$_kt_f" -nt "$LK_OUT_DIR/tombstones_new.tsv" ] && { lks_tombstones; break; }
+  done
   return 0
 }
 
@@ -383,8 +507,69 @@ lks_digest() {  # capture dir
       /^krizygisk_module=/ { kz = substr($0, 18); gsub(/\t/, " ", kz) } /^safe_mode=on/ { safe++ }
       /^(zygote_64_status|zygote_32_status)=not_injected/ { noinj++ } /^daemon_(64|32)_status=crashed/ { crash++ }
       /^crash_protection\.suspended=/ { susp++ } /^krilikd_stack_id=/ { sid = substr($0, 18) }
+      /^krilikd_tokens=/ { tok = substr($0, 16); gsub(/ /, ",", tok) } /^krilikd_caps=absent/ { tok = "absent" }
+      /^sched_bore=/ { bore = substr($0, 12) }
+      /^io_scheduler\./ { v = $0; sub(/^[^=]*=/, "", v); if (v != "" && !(v in iov)) { iov[v] = 1; io = io (io == "" ? "" : ",") v } }
+      /^zram\./ { v = $0; sub(/^[^=]*=algo=/, "", v); sub(/ .*/, "", v); if (v != "") zr = v }
+      /^tcp_congestion=/ { tcp = substr($0, 16) }
+      /^krizygisk_diag:/ { indg = 1; dok = 0; dbad = 0; next }
+      indg && /^  / { l = substr($0, 3); if (l ~ /^\+/) dok++; else if (l ~ /^-/) dbad++; if (l ~ /Result/) { res = l; sub(/.*Result[^A-Za-z0-9]*/, "", res); gsub(/[^A-Za-z0-9 ._\/()-]/, "", res); res = substr(res, 1, 40) } next }
+      { indg = 0 }
+      /^module_load_errors=/ { v = substr($0, 20) + 0; if (m0 == "") m0 = v; m1 = v }
       END { if (!n) exit; nb = 0; for (x in b) nb++
-        printf "stackx\tsnaps=%d\tboots=%d\tkrilikd=%s\tgate=%d\tmode=%s\tkz=%s\tnoinj=%d\tcrash=%d\tsafe=%d\tsusp=%d\tsid=%s\n", n, nb, km, g + 0, (mm == "" ? "unknown" : mm), kz, noinj + 0, crash + 0, safe + 0, susp + 0, (sid == "" ? "-" : sid) }' "$_dg_d/stack_timeline.txt" 2>/dev/null
+        printf "stackx\tsnaps=%d\tboots=%d\tkrilikd=%s\tgate=%d\tmode=%s\tkz=%s\tnoinj=%d\tcrash=%d\tsafe=%d\tsusp=%d\tsid=%s", n, nb, km, g + 0, (mm == "" ? "unknown" : mm), kz, noinj + 0, crash + 0, safe + 0, susp + 0, (sid == "" ? "-" : sid)
+        printf "\ttokens=%s\tbore=%s\tio=%s\tzram=%s\ttcp=%s\tkzres=%s\tkzok=%d\tkzbad=%d\tmodfail0=%s\tmodfail1=%s\n", (tok == "" ? "-" : tok), (bore == "" ? "-" : bore), (io == "" ? "-" : io), (zr == "" ? "-" : zr), (tcp == "" ? "-" : tcp), (res == "" ? "-" : res), dok + 0, dbad + 0, (m0 == "" ? "-" : m0), (m1 == "" ? "-" : m1) }' "$_dg_d/stack_timeline.txt" 2>/dev/null
+  fi
+  # Kernel sleep: counter deltas inside each boot (a reboot restarts them), the longest stretch
+  # with the screen off and no suspend, and the PSI peaks. Energy columns count only when the
+  # kernel's file was trusted (else "-"); then suspend_stats' success count stands in.
+  if [ -s "$_dg_d/kstate_trace.tsv" ]; then
+    _dg_k="$(awk -F'\t' '
+      function num(v) { return v ~ /^[0-9]+$/ }
+      /^#/ { next }
+      { n++; e = $1 + 0; b = $2; scr = $3
+        if (!(b in bs)) { bs[b] = 1; nb++ }
+        if (num($4)) kd++
+        if (n > 1 && b == pb) {
+          for (c = 4; c <= 18; c++) if ((c <= 12 || c >= 17) && num($c) && num(p[c]) && $c + 0 >= p[c] + 0) dl[c] += $c - p[c]
+          k = 0; if (num($4) && num(p[4])) k = 4; else if (num($9) && num(p[9])) k = 9
+          if (scr == "off" && pscr == "off" && k) {
+            off += e - pe
+            if ($k + 0 > p[k] + 0) { offs += $k - p[k]; rs = e }
+            else if (rs > 0 && e - rs > best) { best = e - rs; bat = rs }
+          } else rs = (scr == "off") ? e : 0
+        } else rs = (scr == "off") ? e : 0
+        for (c = 14; c <= 16; c++) if ($c ~ /^[0-9]+(\.[0-9]+)?$/ && (pm[c] == "" || $c + 0 > pm[c] + 0)) pm[c] = $c
+        if ($13 != "-" && $13 != "") ld = $13
+        for (c = 1; c <= NF; c++) p[c] = $c; pb = b; pe = e; pscr = scr
+      }
+      END {
+        if (!n) exit
+        src = kd ? "krilikd" : "stats"
+        printf "ksusp\trows=%d\tboots=%d\tsrc=%s", n, nb, src
+        if (kd) printf "\tsusp=%d\tsleep_s=%d\tawake_s=%d\tsleep_mah=%.1f\tawake_mah=%.1f\tsvalid_s=%d\tavalid_s=%d", dl[4], dl[5] / 1000, dl[6] / 1000, dl[7] / 1000, dl[8] / 1000, dl[17] / 1000, dl[18] / 1000
+        else printf "\tsusp=-\tsleep_s=-\tawake_s=-\tsleep_mah=-\tawake_mah=-\tsvalid_s=-\tavalid_s=-"
+        printf "\tss_ok=%d\tss_fail=%d\tss_fsusp=%d\tss_ffreeze=%d\tlast_dev=%s\toff_s=%d\toff_susp=%d\tnosusp_s=%d\tnosusp_at=%d\tpsi_cpu=%s\tpsi_mem=%s\tpsi_io=%s\n",
+          dl[9], dl[10], dl[11], dl[12], (ld == "" ? "-" : ld), off, offs, best, bat, (pm[14] == "" ? "-" : pm[14]), (pm[15] == "" ? "-" : pm[15]), (pm[16] == "" ? "-" : pm[16])
+      }' "$_dg_d/kstate_trace.tsv" 2>/dev/null)"
+    if [ -n "$_dg_k" ]; then
+      _dg_at="${_dg_k##*	nosusp_at=}"; _dg_at="${_dg_at%%	*}"; _dg_hm="-"
+      [ "${_dg_at:-0}" -gt 0 ] 2>/dev/null && _dg_hm="$(date -d "@$_dg_at" '+%H:%M' 2>/dev/null || date -r "$_dg_at" '+%H:%M' 2>/dev/null)"
+      printf '%s\n' "$_dg_k" | sed "s/	nosusp_at=[0-9]*/	nosusp_at=${_dg_hm:--}/"
+    fi
+  fi
+  # Tombstones written during the capture (the recorder's own list): count, the latest
+  # process and its signal.
+  if [ -s "$_dg_d/tombstones_new.tsv" ]; then
+    _dg_t="$(awk -F'\t' '/^#/ { next } $2 ~ /^[0-9]+$/ { n++; if (!(($3) in ps)) { ps[$3] = 1; np++ }
+        if ($2 + 0 >= lt) { lt = $2 + 0; lp = $3; ls = $4 } }
+      END { if (!n) exit; sg = "-"; if (match(ls, /SIG[A-Z]+/)) sg = substr(ls, RSTART, RLENGTH)
+        printf "ktomb\tn=%d\tprocs=%d\tlast=%s\tlepoch=%d\tsig=%s\n", n, np, lp, lt, sg }' "$_dg_d/tombstones_new.tsv" 2>/dev/null)"
+    if [ -n "$_dg_t" ]; then
+      _dg_at="${_dg_t##*	lepoch=}"; _dg_at="${_dg_at%%	*}"
+      _dg_hm="$(date -d "@$_dg_at" '+%H:%M' 2>/dev/null || date -r "$_dg_at" '+%H:%M' 2>/dev/null)"
+      printf '%s\tltime=%s\n' "$_dg_t" "${_dg_hm:--}"
+    fi
   fi
   return 0
 }

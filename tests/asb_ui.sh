@@ -6925,7 +6925,7 @@ EOF
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -9277,7 +9277,7 @@ EOF
   sed -n '/^const DEVICE_SECTION_GUIDES = {/,/^};/p' "$H"
   sed -n '/^const DEVICE_KERNEL_FEATURE_ORDER = \[/,/^\];/p' "$H"
   for fn in parseDeviceInfo deviceVal deviceFallbackLabel deviceLabel deviceHero deviceIsLimitedValue deviceValueClass deviceNum deviceKv deviceFreqKhz deviceFreqHz deviceSizeKb deviceDuration deviceCpuCount deviceCpuList deviceYesNo deviceFill deviceBatteryMa deviceBatteryMah deviceBatteryWear deviceBatteryWearMirrored deviceRootManagerDisplay deviceDisplayValue deviceInfoEvidence deviceSnapshotCard deviceInfoSnapshot deviceInfoNav deviceInfoOverview deviceInfoInsights devicePressureScale deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink deviceZygiskEditor deviceInfoRender asbPageJumpIsDock asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
@@ -10158,7 +10158,7 @@ let _zygiskAutoBusy = '', _zygiskModeBusy = false;
 EOF
   sed -n '/^const ZYGISK_MODES = \[/,/^\];/p' "$H"
   for fn in deviceVal zygiskModeOf zygiskButtonIcon zygiskModeCard zygiskEvidenceCard zygiskRawDigest shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead zyCompact; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const _zyFoldOpen = new Set();/p;/^const ZY_NOTE_CLAMP = /p' "$H"
@@ -20395,6 +20395,46 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
       chk(/(^| )lgr-lvl-/.test(rb.className) && rb.className.indexOf('lgr-lvl-' + lv) >= 0, lv + ': the switch set the level');
     }
     lvBar.children[0].onclick();
+  }
+  /* The owner's Termux kernel/stack checks (05.12): kernel sleep from the KRILIKD energy counter
+     next to suspend_stats, the stack state in the stack section, new tombstones as an alert. */
+  {
+    const base = fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8').replace(/\n+$/, '').split('\n')
+      .map(l => /^stackx\t/.test(l) ? l + '\ttokens=BORE,ADIOS,EXECGATE,ENERGY\tbore=1\tio=adios\tzram=lz4\ttcp=bbr\tkzres=OK\tkzok=12\tkzbad=1\tmodfail0=0\tmodfail1=2' : l);
+    const ks = 'ksusp\trows=480\tboots=1\tsrc=krilikd\tsusp=212\tsleep_s=21000\tawake_s=3600\tsleep_mah=40.2\tawake_mah=180.5\tsvalid_s=20000\tavalid_s=3300' +
+      '\tss_ok=210\tss_fail=3\tss_fsusp=2\tss_ffreeze=1\tlast_dev=alarmtimer\toff_s=22000\toff_susp=200\tnosusp_s=2820\tnosusp_at=02:13\tpsi_cpu=4.10\tpsi_mem=0.50\tpsi_io=1.20';
+    const kt = 'ktomb\tn=2\tprocs=2\tlast=sample_proc\tlepoch=1800002000\tsig=SIGSEGV\tltime=03:41';
+    await render('ru', base.concat([ks, kt]).join('\n') + '\n');
+    const rb = ctx.document.getElementById('reportBody'), kids = rb.children;
+    const sec = id => kids.find(e => e.id === id), txt = id => (sec(id) ? sec(id).textContent : '');
+    const k = sec('lgr-ksleep');
+    chk(k && /(^| )lgr-L2( |$)/.test(k.className), 'kernel sleep: a details section (layer 2): ' + (k ? k.className : 'missing'));
+    chk(kids.indexOf(k) > kids.indexOf(sec('lgr-night')) && kids.indexOf(k) < kids.indexOf(sec('lgr-wake')), 'kernel sleep: between the night and the wakeups');
+    ['Засыпаний (счётчик KRILIKD)212', '5 ч 50 мин / 1 ч (85% во сне)', '7.2 мА / 197 мА', 'suspend_stats: успешно / сбоев210 / 3',
+      'Дольше всего без засыпания при выключенном экране47 мин, с 02:13', 'CPU 4.10% · память 0.50% · ввод-вывод 1.20%', 'alarmtimer']
+      .forEach(t => chk(txt('lgr-ksleep').indexOf(t) >= 0, 'kernel sleep lacks "' + t + '": ' + txt('lgr-ksleep')));
+    ['BORE ADIOS EXECGATE ENERGY', 'OK · пройдено 12 · не пройдено 1', '0 → 2', 'BORE вкл · I/O adios · zram lz4 · TCP bbr']
+      .forEach(t => chk(txt('lgr-stackx').indexOf(t) >= 0, 'stack section lacks "' + t + '": ' + txt('lgr-stackx')));
+    const lead = sec('lgr-lead'), al = lead ? lead.children.find(e => /lgr-tomb-alert/.test(e.className)) : null;
+    chk(al && /lgr-brief-warn/.test(al.className) && al.textContent === 'Новых tombstone за запись: 2 — последний sample_proc (SIGSEGV, 03:41)',
+      'tombstone alert in Main points: ' + (al ? al.textContent : 'missing'));
+    chk(txt('lgr-crash').indexOf('Новых tombstone за запись: 2') >= 0, 'tombstones in the crash section: ' + txt('lgr-crash'));
+    const lvBar = kids.find(e => /(^| )lgr-level( |$)/.test(e.className));
+    lvBar.children[1].onclick();
+    const dk = kids.find(e => /(^| )report-nav( |$)/.test(e.className));
+    chk(dk && dk._asbJumpButtons.some(b => b._asbJumpTarget === 'lgr-ksleep' && b.textContent.indexOf('Сон ядра') >= 0), 'the detailed dock reaches Kernel sleep');
+    lvBar.children[0].onclick();
+    /* Without the new lines the report is as before: no section, no alert. */
+    await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8'));
+    chk(!rb.children.find(e => e.id === 'lgr-ksleep') && !/tombstone/.test(rb.textContent), 'an old digest grows a kernel-sleep section or a tombstone alert');
+    const keys = ['lr_stx_tokens', 'lr_stx_caps_absent', 'lr_stx_kzdiag', 'lr_stx_kzdiag_fmt', 'lr_stx_modfail', 'lr_stx_on', 'lr_stx_off', 'lr_stx_sched',
+      'lr_ktomb_n', 'lr_lead_tomb', 'lr_sec_ksleep', 'lr_nav_ksleep', 'lr_ks_susp', 'lr_ks_sleep', 'lr_ks_sleep_fmt', 'lr_ks_ma', 'lr_ks_ma_fmt', 'lr_ks_stats',
+      'lr_ks_lastdev', 'lr_ks_off', 'lr_ks_off_fmt', 'lr_ks_nosusp', 'lr_ks_nosusp_fmt', 'lr_ks_psi', 'lr_ks_psi_fmt', 'lr_ks_note', 'lr_ks_note_stats'];
+    for (const lg of ['en', 'ru', 'uk', 'de', 'es', 'pt', 'tr', 'id', 'it', 'fr', 'ar', 'zh', 'hy']) {
+      const j = JSON.parse(fs.readFileSync(I18ND + '/' + lg + '.json', 'utf8'));
+      keys.forEach(x => chk(typeof j[x] === 'string' && j[x].length > 0, lg + ': no ' + x));
+      if (lg === 'uk') keys.forEach(x => chk(!/[ыэъёЫЭЪЁ]/.test(j[x] || ''), 'uk ' + x + ' has a Russian letter'));
+    }
   }
   /* The watchdog catches a broken digest and a contradiction. */
   const broken = await render('ru', fs.readFileSync(FX + '/report_20261205_night.digest', 'utf8').replace('phase\tname=sleep\tmin=422\tdrop=8', 'phase\tname=sleep\tmin=422\tdrop=18'));

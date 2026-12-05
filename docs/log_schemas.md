@@ -649,6 +649,51 @@ not unsupported and not zero effect. No collection worker or device read was add
 
 ---
 
+### Kernel sleep and stack checks (`kstate_trace.tsv`, `tombstones_new.tsv`; owner's Termux checks, 05.12)
+
+`tools/logkit/asb_log_stack.sh` reads these at the recorder's existing tick, with shell built-ins
+only (no process is started for them), and once more at the stop. `kstate_trace.tsv`, one row per
+tick, tab-separated:
+
+| # | Column | Source |
+|:--|:--|:--|
+| 1-3 | `epoch`, `boot`, `screen` | tick time, the boot id up to its first `-`, `on`/`off`/`-` from the previous tick's screen state |
+| 4-8 | `suspends`, `sleep_ms`, `awake_ms`, `sleep_uah`, `awake_uah` | `/sys/kernel/krilikd/energy`; `-` unless the file follows the kernel's rules (`contract=1`, `source=battery`, the five counters as integers; `docs/fixtures/krilikd/index.json`) |
+| 9-13 | `ss_success`, `ss_fail`, `ss_failed_suspend`, `ss_failed_freeze`, `ss_last_failed_dev` | `/sys/power/suspend_stats` |
+| 14-16 | `psi_cpu`, `psi_mem`, `psi_io` | `avg10` of the first (`some`) line of `/proc/pressure/{cpu,memory,io}` |
+| 17-18 | `sleep_valid_ms`, `awake_valid_ms` | the energy file; equal to `sleep_ms`/`awake_ms` for a first-contract file without them |
+
+`tombstones_new.tsv` lists the files in `/data/tombstones` whose mtime is at or after the capture
+start: `name`, `mtime`, `process` (the first word of the `Cmdline:` line) and the `signal` line;
+nothing else of a tombstone is copied. A tick rewrites it when a tombstone is newer than the list
+(`test -nt`); the boot, change and end snapshots rewrite it too.
+
+The stack snapshot in `stack_timeline.txt` (start, every boot, every change, end) also carries
+`sched_bore`, `sched_burst_*`, `io_scheduler.<sd*>` (the bracketed scheduler), `zram.<dev>=algo=<active>
+mm_stat=<orig> <compr> <mem_used>`, `tcp_congestion`, `krizygisk_diag:` with only the `+`/`-` lines and
+the `Result` line of `diagnostics.sh status`, and at start, boot and end `module_load_errors` (the
+kernel-log lines with `Unknown symbol`, `disagrees about version` or `module verification failed`).
+The change signature reads the caps file, `sched_bore`, the TCP algorithm, the I/O schedulers and
+the zram algorithm with built-ins, so a change of any of them is snapshotted.
+
+Digest rows (appended; no existing row changes):
+
+- `ksusp rows boots src susp sleep_s awake_s sleep_mah awake_mah svalid_s avalid_s ss_ok ss_fail
+  ss_fsusp ss_ffreeze last_dev off_s off_susp nosusp_s nosusp_at psi_cpu psi_mem psi_io`: counter
+  deltas summed inside each boot; `src=krilikd` when the energy counter was trusted, else `stats`
+  and the energy keys are `-`; `off_s`/`off_susp` are the screen-off time between ticks and the
+  suspends in it; `nosusp_s` the longest screen-off stretch without a suspend, starting at
+  `nosusp_at` (HH:MM); the PSI values are the peaks.
+- `ktomb n procs last lepoch sig ltime`: new tombstones, distinct processes, the latest one's
+  process, time and signal name.
+- `stackx` gains, after `sid`: `tokens` (caps tokens joined by `,`, `absent` without the file),
+  `bore`, `io`, `zram`, `tcp`, `kzres` (the text after `Result`), `kzok`, `kzbad` (the latest
+  diagnostics' `+` and `-` lines), `modfail0` and `modfail1` (module load errors at the first and
+  the last snapshot).
+
+The WebUI shows `ksusp` as the details section Kernel sleep (`lgr-ksleep`), the new `stackx`
+fields in the stack section, and `ktomb` as an alert in Main points and a row in Errors & crashes.
+
 ## Zygisk automatic setup, guard and ART local state (fix301)
 
 These files and status rows are local control state, not additional capture workers. They are
