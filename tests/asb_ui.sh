@@ -8538,7 +8538,7 @@ fail() { echo "FAIL webui visual hierarchy: $*" >&2; exit 1; }
 python3 - "$H" <<'PY' || fail 'DSP order or icons'
 import re, sys
 h = open(sys.argv[1], encoding='utf-8').read()
-assert "keys:['dsp_outputs','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect']" in h, 'DSP Outputs is not first'
+assert "keys:['dsp_outputs','dsp_ring','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect']" in h, 'DSP Outputs is not first'
 for name in ('smart','performance','theme_glass'):
     if name == 'smart':
         m = re.search(r'^  smart: ([\s\S]*?),\n  /\* Performance:', h, re.M)
@@ -19021,7 +19021,7 @@ assert 'will-change: transform, opacity;\n  animation: zyLivePulse' in h
 assert '.asb-cosmic-loading[data-cosmic="profile"],' in h and 'border:0 !important; border-radius:0;' in h
 assert 'transform:scale(1.14)' in h and 'transform: scale(1.12);' in h
 assert "cfgRenderDspConsole(list, sectionItems)" in h
-for k in ('dsp_outputs','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_compressor','dsp_headroom','dsp_lookahead','dsp_rumble','dsp_true_peak','dsp_dc_protect'):
+for k in ('dsp_outputs','dsp_ring','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_compressor','dsp_headroom','dsp_lookahead','dsp_rumble','dsp_true_peak','dsp_dc_protect'):
     assert "'" + k + "'" in h[h.index('const DSP_CONSOLE_GROUPS'):h.index('function cfgRenderDspConsole(')], k
 assert '<div class="dock-scrim" aria-hidden="true"></div>' in h
 assert 'nav._asbJumpPick = { id: it[0], top: page.scrollTop };' in h and "window.removeEventListener('resize', onResize)" in h

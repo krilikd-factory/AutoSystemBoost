@@ -979,6 +979,10 @@
         "stock": "Garder le réglage de la ROM ; si ASB l'a changé avant, remettre l'ancienne valeur."
       },
       "name": "Gel des applis en cache"
+    },
+    "dsp_ring": {
+      "desc": "Nécessite DSP Volume ci-dessus. Rend la sonnerie plus forte : +3 ou +6 dB. Les notifications et sons système passent par la même sortie et deviennent aussi plus forts ; la musique et les appels ne changent pas. Utilise les réglages de tonalité du DSP et les sorties choisies ci-dessus ; le limiteur évite la saturation.",
+      "name": "DSP Sonnerie et notifications"
     }
   },
   "cfg_after_reboot": "s’applique après redémarrage",

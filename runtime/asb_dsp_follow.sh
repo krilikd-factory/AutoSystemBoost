@@ -55,12 +55,14 @@ win="$(_rd win)"; case "$win" in ''|*[!0-9]*) win=0 ;; esac
 now="$(date +%s 2>/dev/null)"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
 [ $((now - win)) -ge 3600 ] && { win="$now"; n=0; }
 
+# V66 test36: the ringtone instance (asb_dsp_live.sh, ring=) is placed again the same way when
+# the policy carried it off the primary output (moved) or the music moved onto it (shared).
 w="$(asb_dsp_live_where "" "$route")"
 case "$w" in
-  where=stranded*)
+  where=stranded*|*" ring=moved"*|*" ring=shared"*)
     sleep 4
     w="$(asb_dsp_live_where "" "$route")"
-    case "$w" in where=stranded*) ;; *) _save "$w" "moved_by_android"; exit 0 ;; esac
+    case "$w" in where=stranded*|*" ring=moved"*|*" ring=shared"*) ;; *) _save "$w" "moved_by_android"; exit 0 ;; esac
     if [ "$n" -ge "$MAXN" ]; then _save "$w" "limit"; exit 0; fi
     [ -f "$ATT" ] || { _save "$w" "no_attacher"; exit 0; }
     _log=/dev/null
@@ -77,6 +79,10 @@ case "$w" in
     sleep 6
     w="$(asb_dsp_live_where "" "$route")"
     _r="reattached"; case "$w" in where=on_music*) _r="reattached_on_music" ;; where=stranded*) _r="reattached_still_stranded" ;; esac
+    case "$_was" in
+      *" ring=moved"*|*" ring=shared"*)
+        case "$w" in *" ring=ok"*) _r="${_r}_ring_ok" ;; *" ring="*) _r="${_r}_ring_$(_kv ring "$w")" ;; esac ;;
+    esac
     echo "ts=$now action=dsp_follow from=$(_kv eff "$_was") play=$(_kv play "$_was")/$(_kv play_type "$_was")/$(_kv play_rate "$_was") result=$_r restarts=$n" >> "$EVLOG" 2>/dev/null
     _save "$w" "$_r"
     ;;
