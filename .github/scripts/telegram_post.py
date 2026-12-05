@@ -21,6 +21,49 @@ import sys
 
 BUGS_URL = 'https://t.me/KRILIKD/3'
 CAPTION_LIMIT = 1024   # Telegram counts the visible text of a document caption, tags excluded
+RELEASES = 'https://github.com/krilikd-factory/%s/releases'
+
+
+# Post buttons (Bot API: InlineKeyboardButton.style - success = green, primary = blue,
+# danger = red). Links live in buttons under the file instead of the caption, like the
+# Wild Kernels cards: one wide green row for the main link, smaller rows below.
+def button(text, url, style=''):
+    b = {'text': text, 'url': url}
+    if style:
+        b['style'] = style
+    return b
+
+
+def keyboard(rows):
+    rows = [[b for b in row if b and b.get('url')] for row in rows]
+    return json.dumps({'inline_keyboard': [r for r in rows if r]}, ensure_ascii=False, separators=(',', ':'))
+
+
+def bot_url(token):
+    """t.me link of the bot itself (the AI assistant answers there); '' when unknown."""
+    name = str((api(token, 'getMe', {}).get('result') or {}).get('username') or '') if token else ''
+    return 'https://t.me/' + name if re.fullmatch(r'\w{5,32}', name) else ''
+
+
+def help_row(token):
+    """Bugs topic and the assistant: the last row of every public post."""
+    return [button('🐞 Bugs', BUGS_URL), button('🦉 Спросить бота', bot_url(token))]
+
+
+def buttons(kind, run_url='', token='', release_url=''):
+    """Keyboard for an ASB post. test/private: the run; release: the release page."""
+    if kind == 'release':
+        # build-release.yml passes the release page itself as RUN_URL.
+        if not release_url and '/releases/' in (run_url or ''):
+            release_url = run_url
+        run = run_url if '/actions/runs/' in (run_url or '') else ''
+        rows = [[button('🚀 Релиз на GitHub', release_url or RELEASES % 'AutoSystemBoost', 'success')],
+                [button('🔗 Сборка', run), button('📖 Описание', 'https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.ru.md')]]
+    else:
+        rows = [[button('🔗 Сборка на GitHub', run_url, 'success')]]
+    if kind != 'private':
+        rows.append(help_row(token))
+    return keyboard(rows)
 
 
 def items(path):
@@ -87,9 +130,12 @@ def render_release(ver, title, blocks, footer, link):
 
 
 def caption(kind, ver, run_url=''):
+    # The run and release links are buttons under the post now (buttons()); the caption keeps
+    # only the run number, so a screenshot of the post still says which build it was.
     link = ''
-    if run_url:
-        link = '\n🔗 <a href="' + html.escape(run_url, quote=True) + '">' + ('Релиз на GitHub' if kind == 'release' else 'Сборка на GitHub') + '</a>'
+    m = re.search(r'/runs/(\d+)', run_url or '')
+    if m and kind != 'release':
+        link = '\n🔗 Сборка #' + m.group(1)
     if kind == 'release':
         title, blocks, footer = release_blocks(items('docs/TELEGRAM_RELEASE.txt'))
         if not any(b for _, b in blocks):
@@ -111,9 +157,10 @@ def caption(kind, ver, run_url=''):
     lines = lines[:12]
     while True:
         cap = '🛸 <b>AutoSystemBoost ' + html.escape(ver) + '</b>\n'
-        cap += 'Новая тестовая сборка!\n\n'
-        cap += '\n'.join('✅ ' + x for x in lines)
-        cap += '\n\n🧪 Это тестовая сборка. При проблемах пришлите asbdiag и Вечный лог в раздел <a href="' + BUGS_URL + '">Bugs</a>.'
+        cap += '🧪 Новая тестовая сборка\n\n'
+        # The changes fold: the first lines show, the rest opens with a tap.
+        cap += '<b>Что нового</b>\n<blockquote expandable>' + '\n'.join('✅ ' + x for x in lines) + '</blockquote>\n'
+        cap += '\nПри проблемах пришлите asbdiag и Вечный лог в Bugs — кнопка ниже.'
         ident = identity_line()
         if ident:
             cap += '\n' + ident
@@ -153,6 +200,8 @@ def main():
            '--form-string', 'message_thread_id=' + topic,
            '--form-string', 'caption=' + cap,
            '--form-string', 'parse_mode=HTML',
+           '--form-string', 'reply_markup=' + buttons(kind, run_url, token,
+                                                      os.environ.get('RELEASE_URL', '').strip()),
            '-F', 'document=@' + zip_path,
            'https://api.telegram.org/bot%s/sendDocument' % token]
     try:

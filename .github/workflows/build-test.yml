@@ -982,13 +982,14 @@ jobs:
           if not token or not chat.isdecimal() or int(chat) <= 0:
               sys.exit("Missing bot token or invalid private chat ID")
           text = ("🛸 <b>AutoSystemBoost " + os.environ["ASB_VER"] + "</b>\n"
-              "Личная тестовая сборка\n\n"
-              "🧪 Проверьте изменения на устройстве.\n"
-              + (post.identity_line() + "\n" if post.identity_line() else "") +
-              "🔗 <a href=\"" + os.environ["RUN_URL"] + "\">Сборка на GitHub</a>")
+              "🔒 Личная тестовая сборка\n\n"
+              "🧪 Проверьте изменения на устройстве."
+              + ("\n" + post.identity_line() if post.identity_line() else ""))
           result = subprocess.run(["curl", "--silent", "--show-error",
               "--form-string", "chat_id=" + chat, "--form-string", "parse_mode=HTML",
-              "--form-string", "caption=" + text, "-F", "document=@" + os.environ["ZIP_TEST"],
+              "--form-string", "caption=" + text,
+              "--form-string", "reply_markup=" + post.buttons("private", os.environ["RUN_URL"]),
+              "-F", "document=@" + os.environ["ZIP_TEST"],
               "https://api.telegram.org/bot" + token + "/sendDocument"], capture_output=True, text=True)
           try:
               response = json.loads(result.stdout)
@@ -1099,15 +1100,20 @@ jobs:
           if not token or not chat.isdecimal() or int(chat) <= 0:
               sys.exit("Missing bot token or invalid private chat ID")
           e = lambda k: html.escape(os.environ.get(k, ""))
-          text = ("🧩 <b>KriZygisk " + e("KZ_VERSION") + "</b>\n"
-              "Личная тестовая сборка (" + e("KZ_VARIANT") + ")\n\n"
-              "Коммит: <code>" + e("KZ_COMMIT") + "</code>\n"
-              "SHA-256: <code>" + e("KZ_SHA256") + "</code>\n\n"
-              "⚠️ Один Zygisk одновременно. Safe resetprop выключен по умолчанию.\n"
-              "🔗 <a href=\"" + os.environ["RUN_URL"] + "\">Сборка на GitHub</a>")
+          text = ("🧬 <b>KriZygisk " + e("KZ_VERSION") + "</b>\n"
+              "🔒 Личная тестовая сборка · " + e("KZ_VARIANT") + "\n\n"
+              "📦 <code>" + e("KZ_COMMIT") + "</code>\n"
+              "SHA-256 <code>" + e("KZ_SHA256") + "</code>\n\n"
+              "⚠️ Один Zygisk одновременно.")
+          # Link buttons under the file (green = main link), as in the group posts.
+          kb = json.dumps({"inline_keyboard": [
+              [{"text": "🔗 Сборка на GitHub", "url": os.environ["RUN_URL"], "style": "success"}],
+              [{"text": "📖 Описание", "url": "https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md"},
+               {"text": "🚀 Релизы", "url": "https://github.com/krilikd-factory/KriZygisk/releases"}]]}, ensure_ascii=False)
           result = subprocess.run(["curl", "--silent", "--show-error",
               "--form-string", "chat_id=" + chat, "--form-string", "parse_mode=HTML",
-              "--form-string", "caption=" + text, "-F", "document=@" + os.environ["KZ_ZIP"],
+              "--form-string", "caption=" + text, "--form-string", "reply_markup=" + kb,
+              "-F", "document=@" + os.environ["KZ_ZIP"],
               "https://api.telegram.org/bot" + token + "/sendDocument"], capture_output=True, text=True)
           try:
               response = json.loads(result.stdout)
@@ -1220,7 +1226,7 @@ jobs:
           title = (title or "🧬 KriZygisk — новый релиз!").replace("KriZygisk", "KriZygisk " + e("KZ_VERSION"), 1)
           # The GitHub release of this version (tag = first word of the version), when it exists;
           # otherwise the repository page. Public API, no token.
-          home, home_text = "https://github.com/krilikd-factory/KriZygisk", "GitHub"
+          home, home_text = "https://github.com/krilikd-factory/KriZygisk", "KriZygisk на GitHub"
           tag = (os.environ.get("KZ_VERSION", "").split() or [""])[0]
           if tag and not debug:
               rel = subprocess.run(["curl", "-sS", "--max-time", "20", "-H", "Accept: application/vnd.github+json",
@@ -1248,10 +1254,13 @@ jobs:
                       else:
                           print("::warning::release asset not usable; posting the ZIP built here")
           print("Release link: " + home)
-          links = ("\n\n📦 <code>" + e("KZ_COMMIT") + "</code> · SHA-256 <code>" + e("KZ_SHA256")[:16] + "…</code>"
-                   "\n🔗 <a href=\"" + html.escape(home, quote=True) + "\">" + html.escape(home_text) + "</a> · "
-                   "<a href=\"https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md\">Описание</a> · "
-                   "<a href=\"" + os.environ["RUN_URL"] + "\">Сборка</a>")
+          # Links are buttons under the file (release in green, as in the Wild Kernels cards).
+          links = "\n\n📦 <code>" + e("KZ_COMMIT") + "</code> · SHA-256 <code>" + e("KZ_SHA256")[:16] + "…</code>"
+          kb = post.keyboard([
+              [post.button("🚀 " + home_text, home, "success")],
+              [post.button("📖 Описание", "https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md"),
+               post.button("🔗 Сборка", os.environ["RUN_URL"])],
+              post.help_row(token)])
           def render():
               return post.render_release("", title, blocks, footer, links)
           cap = render()
@@ -1263,7 +1272,8 @@ jobs:
           print(cap)
           where = ["--form-string", "chat_id=" + chat] + ([] if preview else ["--form-string", "message_thread_id=" + topic])
           r = subprocess.run(["curl", "-sS"] + where + [
-              "--form-string", "parse_mode=HTML", "--form-string", "caption=" + cap, "-F", "document=@" + os.environ["KZ_ZIP"],
+              "--form-string", "parse_mode=HTML", "--form-string", "caption=" + cap,
+              "--form-string", "reply_markup=" + kb, "-F", "document=@" + os.environ["KZ_ZIP"],
               "https://api.telegram.org/bot" + token + "/sendDocument"], capture_output=True, text=True)
           try:
               resp = json.loads(r.stdout)

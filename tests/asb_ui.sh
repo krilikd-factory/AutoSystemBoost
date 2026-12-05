@@ -357,6 +357,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL telegram caption identity: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 grep -F 'post.identity_line()' "$ROOT/.github/workflows/build-test.yml" >/dev/null || fail "the private message does not carry the identity"
+grep -F 'post.buttons("private"' "$ROOT/.github/workflows/build-test.yml" >/dev/null || fail "the private message has no buttons"
 python3 -I -B - "$ROOT" "$T" <<'PY' || fail "caption assertions"
 import importlib.util, json, os, sys
 root, tmp = sys.argv[1], sys.argv[2]
@@ -367,10 +368,21 @@ man = os.path.join(tmp, 'm.json')
 json.dump({'source_commit': 'e0d6977281c89f7065af95810bbe2247ae2230a2',
            'payload_sha256': 'c03aea88d15820ca976f436f62944bc035ad0457b0cb2093bd0784d283d6cbeb'}, open(man, 'w'))
 os.environ['ASB_MANIFEST'] = man
-cap = post.caption('test', 'V66-test30', 'https://example.invalid/run/1')
+cap = post.caption('test', 'V66-test30', 'https://example.invalid/actions/runs/1')
 assert 'source <code>e0d6977281c8</code> · payload <code>c03aea88d158</code>' in cap, cap
 assert post.visible(cap) <= post.CAPTION_LIMIT, post.visible(cap)
 assert cap.index('🧬') < cap.index('🔗'), cap
+# Links ride as buttons under the post (green main row); the caption keeps the run number.
+assert 'href="https://example.invalid' not in cap and '🔗 Сборка #1' in cap, cap
+cap = post.caption('test', 'V66-test30', 'https://github.com/o/r/actions/runs/77')
+assert '🔗 Сборка #77' in cap and '<blockquote expandable>' in cap, cap
+kb = json.loads(post.buttons('test', 'https://github.com/o/r/actions/runs/77'))['inline_keyboard']
+assert kb[0][0] == {'text': '🔗 Сборка на GitHub', 'url': 'https://github.com/o/r/actions/runs/77', 'style': 'success'}, kb
+assert any(b['url'] == post.BUGS_URL for row in kb for b in row), kb
+assert len(json.loads(post.buttons('private', 'https://github.com/o/r/actions/runs/77'))['inline_keyboard']) == 1
+rel = json.loads(post.buttons('release', 'https://github.com/o/AutoSystemBoost/releases/tag/V9'))['inline_keyboard']
+assert rel[0][0]['url'].endswith('/releases/tag/V9') and rel[0][0]['style'] == 'success', rel
+assert all(b['url'] for row in rel for b in row), 'an empty button'
 os.environ['ASB_MANIFEST'] = os.path.join(tmp, 'missing.json')
 assert '🧬' not in post.caption('test', 'V66-test30', ''), 'identity invented without a manifest'
 json.dump({'source_commit': 'abc', 'payload_sha256': '<b>x</b>'}, open(man, 'w'))
