@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "about": "Shared samples of /sys/kernel/krilikd/caps and /energy (plan S4). Readers (ASB, KriZygisk) run their parsers over every file and must reach the expected result. current.txt follows the driver byte for byte; the kernel's tests fail when the driver's output changes and these files do not.",
+  "caps": [
+    {"file": "caps/current.txt", "valid": true, "contract": 1, "tokens": ["BORE", "ADIOS", "AWL", "RK", "EXECGATE", "SUSFS", "NOMOUNT", "ENERGY"], "stack_id": "k-0123456789ab"},
+    {"file": "caps/older.txt", "valid": true, "contract": 1, "tokens": ["BORE", "ADIOS", "AWL", "SUSFS"], "stack_id": "k-5d0a7c3e91f2"},
+    {"file": "caps/empty.txt", "valid": true, "contract": 1, "tokens": [], "stack_id": "unknown"},
+    {"file": "caps/unknown_keys.txt", "valid": true, "contract": 1, "tokens": ["BORE", "ADIOS", "ENERGY"], "stack_id": "k-0123456789ab"},
+    {"file": "caps/broken.txt", "valid": false}
+  ],
+  "energy": [
+    {"file": "energy/current.txt", "ok": true, "suspends": 412, "sleep_ms": 20154321, "awake_ms": 3021456, "sleep_uah": 301200, "awake_uah": 812400, "sleep_valid_ms": 19950000, "awake_valid_ms": 2900000},
+    {"file": "energy/first_contract.txt", "ok": true, "suspends": 88, "sleep_ms": 7200000, "awake_ms": 1800000, "sleep_uah": 90000, "awake_uah": 310000, "sleep_valid_ms": 7200000, "awake_valid_ms": 1800000},
+    {"file": "energy/no_battery.txt", "ok": false},
+    {"file": "energy/unknown_keys.txt", "ok": true, "suspends": 412, "sleep_ms": 20154321, "awake_ms": 3021456, "sleep_uah": 301200, "awake_uah": 812400, "sleep_valid_ms": 19950000, "awake_valid_ms": 2900000},
+    {"file": "energy/broken.txt", "ok": false}
+  ],
+  "rules": {
+    "caps": "key=value lines; contract must be 1; unknown keys and unknown tokens are ignored; stack_id is k- and 12 hex digits, or unknown; anything else makes the file untrusted",
+    "energy": "key=value lines; ok when contract=1, source=battery and suspends, sleep_ms, awake_ms, sleep_uah, awake_uah are all present as integers; a file without sleep_valid_ms/awake_valid_ms (first contract) counts all time as valid; unknown keys are ignored"
+  }
+}

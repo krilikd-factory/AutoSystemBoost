@@ -1,0 +1,13 @@
+contract=1
+source=battery
+suspends=88
+sleep_ms=7200000
+awake_ms=1800000
+sleep_uah=90000
+awake_uah=310000
+sleep_valid=80
+awake_valid=79
+skipped_charging=0
+no_reading=1
+now_uah=4100000
+boot_ms=9000000

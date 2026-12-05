@@ -1,0 +1,17 @@
+contract=1
+source=none
+suspends=3
+sleep_ms=1000
+awake_ms=60000
+sleep_uah=0
+awake_uah=0
+sleep_valid=0
+awake_valid=0
+skipped_charging=0
+no_reading=4
+now_uah=-1
+boot_ms=61000
+sleep_valid_ms=0
+awake_valid_ms=0
+awake_since_ms=1000
+awake_since_uah=-1
