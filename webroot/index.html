@@ -13923,34 +13923,34 @@ const EVOX_CMD = function (a) { return 'MODDIR=' + shQuote(MD) + ' sh ' + shQuot
 const EVOX_STATES = ['shadow','blocked','held','aa_required','aa_running','aa_failed','ready_for_manual_aba','experiment_A','experiment_B',
   'restoring','restore_unconfirmed','eligible_for_holdout','holdout_running','field_validated','rejected','inconclusive','rolled_back','restore_failed',
   'owner_conflict','safe_mode','journal_damaged','evaluator_untrusted','capability_pending'];
-const EVOX_STATE_TEXT = {"shadow": "shadow only", "blocked": "memory-bus experiment blocked", "capability_pending": "memory-bus probe not published yet", "held": "held", "aa_required": "field A/A needed first", "aa_running": "field A/A running",
-  "aa_failed": "field A/A failed", "ready_for_manual_aba": "ready for a manual A/B/A", "experiment_A": "A/B/A: champion window", "experiment_B": "A/B/A: challenger window",
-  "restoring": "restoring the champion", "restore_unconfirmed": "restore not confirmed", "eligible_for_holdout": "eligible for a holdout check", "holdout_running": "holdout running",
+const EVOX_STATE_TEXT = {"shadow": "shadow only", "blocked": "memory-bus experiment blocked", "capability_pending": "memory-bus probe not published yet", "held": "held", "aa_required": "an accuracy check is needed first", "aa_running": "accuracy check running",
+  "aa_failed": "accuracy check failed", "ready_for_manual_aba": "ready for the comparison", "experiment_A": "comparison: current setting measured", "experiment_B": "comparison: new setting measured",
+  "restoring": "restoring the champion", "restore_unconfirmed": "restore not confirmed", "eligible_for_holdout": "worth a repeat check", "holdout_running": "repeat check running",
   "field_validated": "validated on this device and generation", "rejected": "rejected", "inconclusive": "inconclusive", "rolled_back": "rolled back",
   "restore_failed": "restore failed", "owner_conflict": "owner conflict", "safe_mode": "Safe mode", "journal_damaged": "journal damaged", "evaluator_untrusted": "evaluator untrusted"};
 const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "journal_damaged": "journal damaged", "evaluator_untrusted": "the evaluator's self-check failed",
   "record_busy": "journal busy: this reading was not recorded", "no_lab": "the Smart lab has written no summary", "stale_evidence": "the evidence is too old",
   "unproven_pair_identity": "no pairs proven to be from this build", "generation_mismatch": "measured on another build, ROM, kernel or capability set",
   "too_few_pairs": "too few pairs", "insufficient_jank_coverage": "frames not counted", "meter_inconsistent": "charge counter and SOC disagree",
-  "mixed_context": "windows not comparable (temperature, charge, traffic or time)", "field_AA_missing": "no field A/A on this generation yet",
-  "field_AA_failed": "field A/A found a difference where there is none", "holdout_missing": "no holdout yet", "holdout_failed": "the holdout did not repeat the result",
+  "mixed_context": "windows not comparable (temperature, charge, traffic or time)", "field_AA_missing": "no accuracy check on this build yet",
+  "field_AA_failed": "the accuracy check saw a difference between two identical runs", "holdout_missing": "no repeat check yet", "holdout_failed": "the repeat check did not confirm the result",
   "safe_mode": "Safe mode", "owner_conflict": "another writer holds a bus voter", "restore_failed": "the champion did not read back", "not_exposed": "memory-bus capability not confirmed (not exposed)",
-  "capability_probe_pending": "the Smart lab has not published its memory-bus probe yet: read again in a minute", "field_aa_required": "memory bus found: a field A/A is needed first",
-  "field_aa_failed": "the field A/A found a difference where there is none", "exp_dir_unwritable": "the Executor's directory could not be written", "packet_unwritable": "the packet could not be written",
+  "capability_probe_pending": "the Smart lab has not published its memory-bus probe yet: read again in a minute", "field_aa_required": "memory bus found: an accuracy check is needed first",
+  "field_aa_failed": "the accuracy check saw a difference between two identical runs", "exp_dir_unwritable": "the Executor's directory could not be written", "packet_unwritable": "the packet could not be written",
   "unknown": "unknown", "owner_unreachable": "the governor does not answer", "owner_busy": "the owner is running an experiment", "policy_invalid": "the Executor's rules failed their check",
   "evaluator_policy_invalid": "the evaluator's rules failed their check", "generation_unknown": "device generation unknown", "lab_off": "the Smart lab is off",
   "champion_unknown": "the current champion is not published", "experiment_running": "an experiment is running", "daily_budget": "one experiment of this kind per day",
-  "no_next_step": "no further step to try", "holdout_not_ready": "the A/B/A has not made it eligible", "restore_unproven": "restore not proven yet",
-  "champion_changed": "the champion changed since", "no_promotion": "nothing promoted to roll back", "canary_prerequisites_missing": "needs several holdout-validated runs on this generation",
+  "no_next_step": "no further step to try", "holdout_not_ready": "the comparison has not shown a gain worth repeating", "restore_unproven": "restore not proven yet",
+  "champion_changed": "the champion changed since", "no_promotion": "nothing promoted to roll back", "canary_prerequisites_missing": "needs several runs confirmed by a repeat check on this build",
   "canary_not_in_this_build": "not part of this build", "no_experiment": "nothing running", "confirmation_required": "confirm first",
   "insufficient_window_coverage": "not enough usable windows", "readback_unavailable": "a setting did not read back", "meter_unknown": "battery capacity not readable",
   "user_stop": "stopped by you", "plan_done": "all windows measured", "early_dearer": "clearly dearer: stopped early", "dearer": "dearer", "dearer_significant": "dearer, beyond the noise",
-  "within_noise": "difference within the noise", "cheaper_significant": "cheaper, beyond the noise", "replicated": "the holdout repeated it",
+  "within_noise": "difference within the noise", "cheaper_significant": "cheaper, beyond the noise", "replicated": "the repeat check confirmed it",
   "no_systematic_difference": "no systematic difference", "interrupted": "interrupted by a restart", "interrupted_by_reboot": "interrupted by a reboot",
-  "pin_removed": "request withdrawn", "expired": "the request expired", "requested": "started by you", "field_AA_running": "field A/A running",
+  "pin_removed": "request withdrawn", "expired": "the request expired", "requested": "started by you", "field_AA_running": "accuracy check running",
   "recorder_overhead_limited": "the recorder's own cost limits the reading", "thermal_critical": "the governor reports a thermal cap", "restore_unverified": "restore not provable: reboot to reset the bus", "no_challenger_applied": "nothing of the run was applied", "owner_holds_no_cap": "the owner holds no cap", "owner_holds_cap": "the owner still holds a bus cap", "crash_in_challenger_window": "the governor stopped inside a challenger window", "journal_unwritable": "the journal could not be written", "owner_not_answered_yet": "the owner has not answered yet", "executor_busy": "another Executor step is running: nothing was changed", "request_unwritable": "the request could not be written", "owner_restore_pending": "the owner is still restoring the champion", "owner_build_unknown": "the governor build is unknown: every verdict is held", "owner_build_invalid": "the governor build identity is invalid: every verdict is held", "no_owner_readback_review": "re-checked only: no owner readback review"};
-const EVOX_ACT = {"start_aa": ["evox_act_aa", "Start field A/A", "start-aa", 0], "start_aba": ["evox_act_aba", "Start manual A/B/A", "start-aba confirm", 1],
-  "continue_holdout": ["evox_act_holdout", "Run the holdout", "continue-holdout confirm", 1], "stop": ["evox_act_stop", "Stop and restore the champion", "stop", 0],
+const EVOX_ACT = {"start_aa": ["evox_act_aa", "Start the accuracy check", "start-aa", 0], "start_aba": ["evox_act_aba", "Start the comparison", "start-aba confirm", 1],
+  "continue_holdout": ["evox_act_holdout", "Run the repeat check", "continue-holdout confirm", 1], "stop": ["evox_act_stop", "Stop and restore the champion", "stop", 0],
   "promote": ["evox_act_promote", "Make it the champion", "promote", 1], "rollback": ["evox_act_rollback", "Roll back the champion", "rollback", 1],
   "canary": ["evox_act_canary", "Canary (stage 5)", "canary-optin", 0]};
 const EVOX_ARMS = ['bus free', 'bus 50%', 'bus lowest'];
@@ -14025,6 +14025,16 @@ function evoxEl(tag, cls, text) { const e = document.createElement(tag); if (cls
 /* V66 test32: the page is built from the shared report primitives (.lgr-sec / .lgr-row /
  * .lgr-note, the shared loading card and the rpt-meta status row) like Zygisk, Device and the
  * Eternal Log; cobalt stays an accent only. */
+/* V66 test36: the read timing as seconds, largest parts first ("14.8 s · passport 9.1 s ·
+ * gates 3.9 s"), not the raw "eval:1409,owner:11,passport:9086,..." line. */
+function evoxTiming(raw) {
+  const parts = String(raw || '').split(',').map(function (p) { const m = /^([a-z]+):(\d{1,7})$/.exec(p); return m ? [m[1], +m[2]] : null; }).filter(Boolean);
+  const total = parts.filter(function (p) { return p[0] === 'total'; })[0];
+  if (!total) return String(raw || '').slice(0, 120);
+  const sec = function (ms) { return (ms / 1000).toFixed(1) + ' ' + T('unit_s', 's'); };
+  return [sec(total[1])].concat(parts.filter(function (p) { return p[0] !== 'total' && p[1] >= 100; })
+    .sort(function (x, y) { return y[1] - x[1]; }).map(function (p) { return p[0] + ' ' + sec(p[1]); })).join(' · ');
+}
 function evoxRow(sec, k, v, warn) { const r = logReportRow(k, v, warn); sec.appendChild(r); return r; }
 function evoxSec(root, title, cls) { const s = logReportSec(title); if (cls) s.className += ' ' + cls; root.appendChild(s); return s; }
 /* V66 test49: a running experiment's progress, from the Executor's own count of the owner's
@@ -14259,7 +14269,7 @@ function evokNeed(x, have) {
   if (x.need !== null && x.need > 0) return have !== null
     ? T('evok_miss_need', 'about %1 pairs needed on this phone, %2 measured').replace('%1', String(x.need)).replace('%2', String(have))
     : T('evok_miss_need_only', 'about %s pairs needed on this phone').replace('%s', String(x.need));
-  if (x.need === 0) return T('evok_miss_aa', 'the pairs needed are not known yet: %s champion-against-itself pair(s) so far').replace('%s', x.aaN === null ? '?' : String(x.aaN));
+  if (x.need === 0) return T('evok_miss_aa', 'the pairs needed are not known yet: %s same-setting pair(s) so far').replace('%s', x.aaN === null ? '?' : String(x.aaN));
   return '';
 }
 function evokLast(g) {
@@ -14414,7 +14424,7 @@ function evokKnobRows(b, g) {
     else p.push(T('evok_k_need_unknown', 'pairs needed not known yet'));
     const have = evokPairs(g, x.knob);
     if (have !== null) p.push(T('evok_k_have', '%s pair(s) measured').replace('%s', String(have)));
-    if (x.aaN !== null) p.push(T('evok_k_aa', 'champion-against-itself pairs: %s').replace('%s', String(x.aaN)));
+    if (x.aaN !== null) p.push(T('evok_k_aa', 'same-setting pairs: %s').replace('%s', String(x.aaN)));
     if (x.aaN && x.sd !== null && x.sd > 0) p.push(T('evok_k_sd', 'pair spread %s %').replace('%s', (x.sd / 10).toFixed(1)));
     if (x.fav !== null) {
       if (x.med !== null) p.push(T('evok_k_med', 'median of pairs %s %').replace('%s', pct(x.med)));
@@ -14649,7 +14659,7 @@ function evolutionPagePaint() {
   evoxNote(hero, evoxReason(main) || (blockedSt ? T('evo_unknown', 'unknown') : T('evox_no_reason', 'no limit reported')));
   /* A short word on what A/A is, only while A/A is the step (from the same manual status read). */
   if (st === 'aa_required' || st === 'aa_running')
-    evoxNote(hero, T('evox_aa_hint', 'A/A is a control run with identical settings that checks how precise the measurement is. Wait for it to finish and do not run other tests at the same time. The engine will then offer the next step, A/B/A.'));
+    evoxNote(hero, T('evox_aa_hint', 'The accuracy check measures the same setting several times in a row: if the phone reads a difference where there is none, the measurement cannot be trusted yet. Wait for it to finish and do not run other tests at the same time. Then the engine offers the comparison: current setting, new setting, current setting again, in turns.'));
   if (st === 'blocked' || st === 'capability_pending' || st === 'owner_conflict')
     evoxNote(hero, T('evox_scope_mem', 'This concerns the memory-bus experiment only. Status, the Capability Passport, history and the export stay readable below.'));
   evoxFold(hero, 'how', T('evox_how_t', 'How it works'), function (b) {
@@ -14694,7 +14704,7 @@ function evolutionPagePaint() {
   const pairs = evoxNum(kv.x_sel_pairs, 0, 1000), pct = evoxPct(kv.x_sel_mean);
   if (res[0] === 'evox_res_confirmed' && kv.x_holdout_state === 'passed' && kv.x_restore_state === 'proven' && pairs && pct)
     evoxRow(rs, T('evox_t_energy', 'Energy (charge counter)'), pct);
-  else if (res[0] === 'evox_res_prelim') evoxNote(rs, T('evox_prelim_note', 'Not proven before the holdout and the restore proof; the preliminary figure is under Evidence.'));
+  else if (res[0] === 'evox_res_prelim') evoxNote(rs, T('evox_prelim_note', 'Not proven before the repeat check and the restore proof; the preliminary figure is under Evidence.'));
   /* D. The stage of a real run only. */
   const sg = af ? null : evoxStage(st, kv);
   if (sg) {
@@ -14710,7 +14720,7 @@ function evolutionPagePaint() {
   /* Advanced: everything the page had, closed by default. */
   const adv = evoxSec(box, T('evox_h_tech', 'Evidence, history and other actions'), 'evo-more');
   evoxFold(adv, 'exp', T('evox_f_exp', 'Current experiment'), function (b) {
-    evoxRow(b, T('evox_mode', 'Active mode'), T('evox_mode_manual', 'Manual A/B/A - nothing runs without your tap'));
+    evoxRow(b, T('evox_mode', 'Active mode'), T('evox_mode_manual', 'Manual comparison - nothing runs without your tap'));
     evoxRow(b, T('evox_knob', 'Setting'), T('evo_k_membus_off', 'Memory bus, screen off'));
     evoxRow(b, T('evox_champion', 'Champion'), evoxArm(kv.x_champion));
     const chal = g.cand && evoxNum(g.cand.chal, 0, 2) !== null ? evoxArm(g.cand.chal) : T('evox_none', 'none');
@@ -14726,13 +14736,13 @@ function evolutionPagePaint() {
       const short = d.have === null || d.need === null || d.have < d.need;
       evoxRow(b, T('evox_d_' + d.k, d.k.replace(/_/g, ' ')), (d.have === null ? '?' : d.have) + '/' + (d.need === null ? '?' : d.need), short);
     });
-    evoxRow(b, T('evox_aa', 'Field A/A'), T('evox_v_' + (evoxCode(kv.x_aa_state) || 'missing'), evoxCode(kv.x_aa_state) || 'missing') + (kv.x_aa_reason ? ' · ' + evoxReason(kv.x_aa_reason) : ''), kv.x_aa_state !== 'passed');
-    evoxRow(b, T('evox_sel', 'A/B/A'), T('evox_v_' + (evoxCode(kv.x_sel_state) || 'missing'), evoxCode(kv.x_sel_state) || 'missing') + (kv.x_sel_reason ? ' · ' + evoxReason(kv.x_sel_reason) : ''), kv.x_sel_state !== 'eligible_for_holdout');
-    evoxRow(b, T('evox_holdout', 'Holdout'), T('evox_v_' + (evoxCode(kv.x_holdout_state) || 'missing'), evoxCode(kv.x_holdout_state) || 'missing') + (kv.x_holdout_reason ? ' · ' + evoxReason(kv.x_holdout_reason) : ''), kv.x_holdout_state !== 'passed');
+    evoxRow(b, T('evox_aa', 'Accuracy check'), T('evox_v_' + (evoxCode(kv.x_aa_state) || 'missing'), evoxCode(kv.x_aa_state) || 'missing') + (kv.x_aa_reason ? ' · ' + evoxReason(kv.x_aa_reason) : ''), kv.x_aa_state !== 'passed');
+    evoxRow(b, T('evox_sel', 'Comparison'), T('evox_v_' + (evoxCode(kv.x_sel_state) || 'missing'), evoxCode(kv.x_sel_state) || 'missing') + (kv.x_sel_reason ? ' · ' + evoxReason(kv.x_sel_reason) : ''), kv.x_sel_state !== 'eligible_for_holdout');
+    evoxRow(b, T('evox_holdout', 'Repeat check'), T('evox_v_' + (evoxCode(kv.x_holdout_state) || 'missing'), evoxCode(kv.x_holdout_state) || 'missing') + (kv.x_holdout_reason ? ' · ' + evoxReason(kv.x_holdout_reason) : ''), kv.x_holdout_state !== 'passed');
     evoxRow(b, T('evox_restore', 'Restore proof'), T('evox_v_' + (evoxCode(kv.x_restore_state) || 'none'), evoxCode(kv.x_restore_state) || 'none'), kv.x_restore_state === 'failed' || kv.x_restore_state === 'pending');
     const q = T('evo_q_' + (evoxCode(kv.x_sel_quality) || 'unknown'), evoxCode(kv.x_sel_quality) || 'unknown');
     evoxRow(b, T('evox_t_energy', 'Energy (charge counter)'), (pairs && pct ? pct + ' · ' + T('evox_preliminary', 'preliminary') : T('evo_unknown', 'unknown'))
-      + ' · ' + T('evox_t_energy_sub', '%1 pair(s) · quality %2').replace('%1', pairs === null ? '?' : String(pairs)).replace('%2', q), (evoxNum(kv.x_sel_mean, -1, 10) || 0) > 0);
+      + ' · ' + T('evox_t_energy_sub', '%1 pair(s) · quality %2').replace('%1', String(pairs || 0)).replace('%2', q), (evoxNum(kv.x_sel_mean, -1, 10) || 0) > 0);
     evoxRow(b, T('evox_t_jank', 'Smoothness'), T('evox_t_na_off', 'not measured: the screen is off in this context'));
     evoxRow(b, T('evox_t_heat', 'Heat'), T('evox_t_heat_sub', 'not judged for the screen-off bus (the lab exempts it); the owner stops on climate changes'));
     evoxRow(b, T('evox_t_press', 'Cores at their ceiling'), T('evox_t_na_off', 'not measured: the screen is off in this context'));
@@ -14773,7 +14783,7 @@ function evolutionPagePaint() {
     evoxRow(b, T('evox_owner', 'Owner (Smart lab)'), kv.x_owner === 'reachable' ? T('evox_owner_ok', 'answers') : T('evox_r_owner_unreachable', 'the governor does not answer'), kv.x_owner !== 'reachable');
     const snap = evoxCode(kv.x_snapshot);
     evoxRow(b, T('evox_snapshot', 'Snapshot'), (snap ? T('evox_snap_' + snap, snap) : T('evo_unknown', 'unknown')) + (evoxNum(kv.x_snapshot_age_ms, 0) !== null ? ' · ' + kv.x_snapshot_age_ms + ' ms' : ''));
-    if (kv.x_timing) evoxRow(b, T('evox_timing', 'Read timing'), kv.x_timing);
+    if (kv.x_timing) evoxRow(b, T('evox_timing', 'Read timing'), evoxTiming(kv.x_timing));
   });
   evoxFold(adv, 'hist', T('evox_f_hist', 'History and registry'), function (b) {
     if (!g.hist.length) evoxNote(b, T('evox_no_hist', 'no runs yet'));
@@ -14798,7 +14808,7 @@ function evolutionPagePaint() {
     b.appendChild(acts);
     if (_evoPg.exportText) b.appendChild(evoxEl('pre', 'evo-pg-pre', _evoPg.exportText));
     if (_evoPg.passport) b.appendChild(evoxEl('pre', 'evo-pg-pre', _evoPg.passport));
-    evoxNote(b, T('evox_note', 'Host tests are not a phone test. A verdict here is about this device, its generation and this context only, and no saving is claimed before a holdout.'));
+    evoxNote(b, T('evox_note', 'Host tests are not a phone test. A verdict here is about this device, its build and this context only, and no saving is claimed before the repeat check.'));
   });
 }
 
@@ -22870,6 +22880,17 @@ function logReportIdleAwake(s) {
   if (n && (+n.dur_min || 0) >= 60) return +n.awake || 0;
   return i ? +i.awake || 0 : 0;
 }
+/* V66 test36: the worst screen-off stretch was music. The owner's day: "awake 42% in idle -
+ * main holder com.google.android.youtube" at the top of the priority list, next to a 0.7 %/h
+ * night with 92% deep sleep - the stretch held 25 min of Bluetooth playback with the screen off
+ * and the holder was the audio server's AudioMix lock for YouTube. Playback keeps the phone
+ * awake by design; that is the "Bluetooth audio, screen off" row, not a sleep problem. */
+function logReportIdleIsPlayback(s, d) {
+  const scr = s && s.scr || null;
+  const top = d && d.wlive && d.wlive.length ? d.wlive[0] : null;
+  return !!(top && /^Audio(Mix|Offload|DirectOut|Dup|Spatializer|Bitperfect)?$/.test(String(top.tag || '')) &&
+    scr && (+scr.music_min || 0) >= 10);
+}
 function logReportHolderName(w) {
   if (!w) return '';
   const what = logReportHolderWhat(w);
@@ -22932,7 +22953,7 @@ function logReportTips(d, all) {
      put "awake 3%" (the night) over a gate on its worst 39-minute stretch (34% awake) at the
      top of the priority list, beside a 0.5 %/h night with 97% deep sleep. */
   const _sleptWell = !!(s.night && (+s.night.dur_min || 0) >= 60 && (+s.night.awake || 0) <= 5 && (+s.night.pctph || 0) <= 1);
-  if (idle && !_sleptWell && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20) {
+  if (idle && !_sleptWell && !logReportIdleIsPlayback(s, d) && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20) {
     /* fix206: name the culprit when the power-manager samples caught one - "something
        prevents deep sleep" next to a named holder is a finding, without it a shrug.
        fix210: and when even the samples are empty, the occurrence counts still know who
@@ -23525,7 +23546,7 @@ function logReportAnalyze(d) {
   const chains = [];
   function chain(weight, kind, key, vars) { chains.push({ weight: weight, kind: kind, key: key, vars: vars || {} }); }
   if (crash && (+crash.asb || 0) > 0) chain(100, 'fact', 'lr_chain_asb_crash', { n: String(crash.asb) });
-  const idleBad = idle && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20;
+  const idleBad = idle && !logReportIdleIsPlayback(s, d) && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20;
   if (heat && (logReportHeatEvidence(s).sustained || (+heat.skin_min || 0) >= 30))
     chain(90, 'fact', 'lr_chain_heat', { min: logReportDur(Math.max(+heat.warm_min || 0, +heat.skin_min || 0)),
       clamps: String(throttle ? +throttle.clamps || 0 : 0), owner: String(throttle && throttle.owner || 'unknown'),
@@ -26803,7 +26824,7 @@ let _zyEvo = null;
 const EVO_KNOBS = ['radio', 'wake_lift', 'membus_on', 'membus_off', 'app1', 'app2', 'app3', 'membus_music'];
 const EVO_VERDICTS = ['eligible_for_holdout', 'rejected', 'inconclusive', 'held', 'blocked'];
 /* English fallbacks, so a missing locale file never shows a bare code. */
-const EVO_VERDICT_TEXT = {"eligible_for_holdout": "eligible for a holdout check", "rejected": "rejected", "inconclusive": "undecided", "held": "held", "blocked": "cannot judge"};
+const EVO_VERDICT_TEXT = {"eligible_for_holdout": "worth a repeat check", "rejected": "rejected", "inconclusive": "undecided", "held": "held", "blocked": "cannot judge"};
 const EVO_REASON_TEXT = {"cheaper_significant": "cheaper, beyond the noise", "dearer": "clearly dearer", "dearer_significant": "dearer, beyond the noise", "early_jank": "clearly more janky frames", "early_ceiling": "cores clearly more often at their ceiling", "early_heat": "clearly warms faster", "gate_ceiling": "cores at their ceiling more often", "gate_jank": "more janky frames", "gate_heat": "warms faster", "too_few_pairs": "too few pairs on this build", "within_noise": "difference within the noise", "no_spread": "the pairs show no spread to judge by", "unproven_pair_identity": "no pairs proven to be from this build yet", "incomplete_identity": "build identity incomplete", "no_challenger": "no challenger running", "no_pairs_yet": "no pairs measured yet", "no_pair_statistics": "this build publishes no pair statistics", "malformed_statistics": "pair statistics unreadable", "meter_limited": "energy scale of limited confidence", "meter_unknown": "energy scale confidence unknown", "insufficient_jank_coverage": "frames not counted in these pairs", "lab_off": "lab setting is off", "no_app_assigned": "no app assigned", "safe_mode": "Safe mode", "evaluator_untrusted": "self-check failed", "policy_invalid": "rules failed their check", "journal_damaged": "journal damaged", "not_significant": "not beyond the noise", "user_allow": "allowed by you", "user_deny": "declined by you"};
 const EVO_RECORD_TEXT = {"recorded": "recorded", "unchanged": "nothing new to record", "busy": "journal busy: this reading was not recorded", "no_lab": "no lab summary: nothing recorded", "invalid_lab": "lab summary unreadable: nothing recorded", "error": "recording failed", "journal_damaged": "journal damaged: nothing recorded"};
 function evoNum(v) { return /^-?\d+(\.\d+)?$/.test(String(v)) ? parseFloat(v) : null; }
@@ -26841,7 +26862,7 @@ function evoFix(v, mul, dig, sign) {
 }
 function evolutionCard() {
   const card = logReportSec(T('evo_title', 'Evolution: an independent check of Smart experiments'), 'zygisk_engine');
-  card.appendChild(zyHowFold(T('evo_how_title', 'How the check works'), [T('evo_how', 'The Smart lab tries one setting at a time against the best so far, side by side. This check recomputes each result from the lab\'s own measured pairs under fixed rules shipped with ASB: side effects first (cores at their ceiling, janky frames, warming), then energy. Only pairs measured on the current build count. The check first passes examples with known answers, one of them a change that does nothing; if it misjudges one, every verdict is held. The best result is "eligible for a holdout check": no field A/A and no holdout exist yet. It applies nothing.')]));
+  card.appendChild(zyHowFold(T('evo_how_title', 'How the check works'), [T('evo_how', 'The Smart lab tries one setting at a time against the best so far, side by side. This check recomputes each result from the lab\'s own measured pairs under fixed rules shipped with ASB: side effects first (cores at their ceiling, janky frames, warming), then energy. Only pairs measured on the current build count. The check first passes examples with known answers, one of them a change that does nothing; if it misjudges one, every verdict is held. The best result is "worth a repeat check": no accuracy check and no repeat check exist yet. It applies nothing.')]));
   const g = _zyEvo;
   if (!g || !g.ok) { card.appendChild(logReportNote(T('evo_unavailable', 'The check could not be read.'), true)); return card; }
   const kv = g.kv;
@@ -26854,7 +26875,7 @@ function evolutionCard() {
   const fresh = (age === null || age < 0) ? T('evo_fresh_unknown', 'time of the last reading unknown')
     : (age < 120 ? T('evo_fresh_now', 'read just now') : T('evo_fresh_min', 'read %s min ago').replace('%s', String(Math.round(age / 60))));
   card.appendChild(logReportRow(T('evo_row_fresh', 'Reading'), fresh + ' · ' + T('evo_rec_' + (rec || 'none'), EVO_RECORD_TEXT[rec] || T('evo_unknown', 'unknown')), !recOk));
-  card.appendChild(logReportRow(T('evo_row_evidence', 'Evidence still missing'), T('evo_evidence_val', 'field A/A: none · holdout: none')
+  card.appendChild(logReportRow(T('evo_row_evidence', 'Evidence still missing'), T('evo_evidence_val', 'accuracy check: none · repeat check: none')
     + (kv.meter === 'high' ? '' : ' · ' + T('evo_meter_' + (/^(medium|low)$/.test(kv.meter || '') ? 'limited' : 'unknown'),
       /^(medium|low)$/.test(kv.meter || '') ? 'energy scale: limited confidence' : 'energy scale: confidence unknown')), true));
   card.appendChild(logReportRow(T('evo_row_policy', 'Rules'), kv.policy === 'ok'
@@ -26871,7 +26892,7 @@ function evolutionCard() {
   card.appendChild(logReportRow(T('evo_row_build', 'Build'), kv.identity_complete === '1'
     ? T('evo_build_val', 'source %1 · payload %2').replace('%1', id[0] || '?').replace('%2', id[1] || '?')
     : T('evo_build_bad', 'identity incomplete: every verdict is held'), kv.identity_complete !== '1'));
-  card.appendChild(logReportRow(T('evo_row_stage', 'Stage'), T('evo_stage_val', 'checks and suggests only; field A/A, holdout and manual A/B/A not started')));
+  card.appendChild(logReportRow(T('evo_row_stage', 'Stage'), T('evo_stage_val', 'checks and suggests only; accuracy check, comparison and repeat check not started')));
   if (kv.safe_mode === '1') card.appendChild(logReportNote(T('evo_safe', 'Safe mode is on: every verdict is held.'), true));
   if (kv.lab !== 'present') card.appendChild(logReportNote(T('evo_no_lab', 'The Smart lab has written no summary yet (it runs on the Smart profile).')));
   const tone = { eligible_for_holdout: 'light', rejected: 'heavy', inconclusive: 'off', held: 'watch', blocked: 'watch' };
@@ -26901,7 +26922,7 @@ function evolutionCard() {
     T('evo_audit', '%1 promotion(s): %2 agreed, %3 disputed, %4 unconfirmed, %5 on another trial or build · %6 rejection(s)')
       .replace('%1', g.audit[0]).replace('%2', g.audit[1]).replace('%3', g.audit[2]).replace('%4', g.audit[3]).replace('%5', g.audit[4]).replace('%6', g.audit[5]), g.audit[2] > 0));
   card.appendChild(logReportNote(T('evo_note', 'A verdict re-checks the measured pairs against the shipped rules. It applies nothing and is not a guaranteed saving.')));
-  card.appendChild(logReportNote(T('evo_page_link', 'Field A/A, manual A/B/A and the holdout: Settings → Menu → Evolution Engine.')));
+  card.appendChild(logReportNote(T('evo_page_link', 'Accuracy check, comparison and repeat check: Settings → Menu → Evolution Engine.')));
   return card;
 }
 async function zygiskPageLoad(user) {

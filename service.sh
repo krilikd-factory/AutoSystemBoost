@@ -3681,6 +3681,22 @@ fi
     else
       _f="$(grep -E '^[[:space:]]*dsp_outputs=' "$_cf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
     fi
+    _eq_differs
+  }
+  # V66 test36: whether the speaker, wired and Bluetooth EQs differ (an output whose three gains
+  # are 0 is flat, whatever its frequencies). Only then does the music moving between outputs
+  # change what the effect should do with "all" selected; read with the config, never on a timer.
+  _eqd=""
+  _eq_differs() {
+    _eqd="$(awk -F= '/^[ \t]*dsp_eq_(speaker|wired|bt)_b[0-2]_[fqg][ \t]*=/ {
+        k = $1; gsub(/[ \t]/, "", k); v = $2; gsub(/[ \t\r]/, "", v); c[k] = v }
+      END { n = split("speaker wired bt", R, " ")
+        for (i = 1; i <= n; i++) { s = ""; nz = 0
+          for (b = 0; b < 3; b++) { p = "dsp_eq_" R[i] "_b" b "_"
+            if (c[p "g"] != "" && c[p "g"] + 0 != 0) nz = 1
+            s = s c[p "f"] "/" c[p "q"] "/" c[p "g"] ";" }
+          sig[i] = nz ? s : "flat" }
+        print (sig[1] != sig[2] || sig[1] != sig[3]) ? 1 : "" }' "$_cf" 2>/dev/null)"
   }
   _dsp_on() {
     if command -v asb_dsp_enabled >/dev/null 2>&1; then asb_dsp_enabled; return; fi
@@ -3693,6 +3709,63 @@ fi
   _dsp_follow_ask() {
     [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] || return 0
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" "${1:-}" </dev/null >/dev/null 2>&1 &
+  }
+  # Where MUSIC is going right now ($1 = a dump of the audio service) -> $_now.
+  #
+  # The "Devices:" line inside the STREAM_MUSIC block. This used to take the first "Devices:"
+  # line anywhere in the dump. There are dozens - one per stream (voice call, system, ring,
+  # music, alarm...) - so the answer was whichever stream happened to be listed first, not the
+  # music. A capture shows the published route stuck on "bt" while playback was on the speaker
+  # with the screen on: with outputs=bt the Bluetooth-only gain then landed on the speaker. The
+  # STREAM_MUSIC line is the device AudioService resolved for media, so it is the one that
+  # decides. The old scan stays only as a fallback for a dump without that block.
+  _route_of() {
+    _now=""
+    _d="$(printf '%s\n' "$1" | awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next }
+          m && /^[[:space:]]*- STREAM_/ { exit }
+          m && /Devices:/ { print; exit }')"
+    [ -n "$_d" ] || _d="$(printf '%s\n' "$1" | grep -m1 -iE 'Device[s]?: *(speaker|bt|ble|usb|wired|headset|headphone)')"
+    case "$_d" in
+      # LE Audio first: "ble_headset" would otherwise match *headset* and read as wired.
+      # The call link first: bt_sco means a voice channel is open (VoIP call, voice note,
+      # assistant). It is not the media route a Bluetooth boost was chosen for, and no
+      # dsp_outputs value names it, so the attacher passes it through at unity.
+      *bt_sco*|*BLUETOOTH_SCO*) _now="call" ;;
+      *ble_headset*|*ble_speaker*|*ble_broadcast*|*le_audio*|*BLE_*) _now="bt" ;;
+      *bt_a2dp*|*BLUETOOTH_A2DP*|*bt_le*) _now="bt" ;;
+      *usb*|*USB*|*wired_headset*|*wired_headphone*|*HEADSET*|*HEADPHONE*|*headset*|*headphone*) _now="wired" ;;
+      *speaker*|*SPEAKER*) _now="speaker" ;;
+    esac
+  }
+  # Publish a new route ($1) for the outputs filter $2 and wake the attacher.
+  _route_publish() {
+    resetprop -n persist.asb.dsp.route "$1" >/dev/null 2>&1 \
+      || setprop persist.asb.dsp.route "$1" >/dev/null 2>&1
+    # route_allowed / inactive_reason describe the SAME route, so they move with it.
+    # Only asb_audio_apply.sh wrote them, at boot or on a settings change: a phone that
+    # booted on the speaker and then connected Bluetooth kept route=bt next to
+    # route_allowed=0, and the action screen said "playing on bt -> not processed" while
+    # the attacher (which decides for itself) was processing it.
+    case "$1:$2" in
+      call:*) _ra=0; _ir="route_call_not_in_${2:-all}" ;;
+      *:|*:all) _ra=1; _ir="none" ;;
+      *) case "+$2+" in *"+$1+"*) _ra=1; _ir="none" ;; *) _ra=0; _ir="route_${1}_not_in_$2" ;; esac ;;
+    esac
+    resetprop -n persist.asb.dsp.route_allowed "$_ra" >/dev/null 2>&1 \
+      || setprop persist.asb.dsp.route_allowed "$_ra" >/dev/null 2>&1
+    resetprop -n persist.asb.dsp.inactive_reason "$_ir" >/dev/null 2>&1 \
+      || setprop persist.asb.dsp.inactive_reason "$_ir" >/dev/null 2>&1
+    # The EQ bands of the output the music moved to (V66 test36). They were published only by
+    # a settings apply, so speaker -> USB DAC -> Bluetooth kept whichever output's EQ was
+    # current when the WebUI last saved. The call link keeps the bands it had.
+    [ -f "$MODDIR/runtime/asb_audio_apply.sh" ] && \
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_audio_apply.sh" route-eq "$1" </dev/null >/dev/null 2>&1
+    # Wake the attacher on a route change too: without it the effect keeps boosting the old
+    # output for up to 30 s after headphones come out, exactly when that is most audible. The
+    # wake also makes it hand the effect its parameters again, so the new bands land now.
+    pkill -USR1 -f asb_dsp_attach 2>/dev/null \
+      || killall -USR1 asb_dsp_attach 2>/dev/null || true
+    asb_log "dsp route changed to $1 (outputs filter=${2:-all})"
   }
   _all_sig=""
   _idle_at=""; _idle_looked=""; _force=""
@@ -3737,12 +3810,29 @@ fi
       ''|all)
         # Every output is selected: nothing to route, but a stream that opened or moved still
         # gets the follow look above (a file read a minute; a process only on a change).
+        #
+        # V66 test36: the same moment also looks at where the music went, once, and publishes
+        # the new route with that output's EQ (one audio dump per stream event, none while
+        # nothing changes). When the outputs' EQs differ, the look comes every 10 s with the
+        # screen on instead of every minute, so a USB DAC or headphones plugged in mid-song
+        # get their own EQ within seconds; equal EQs keep the minute.
+        _all_iv=60
         if _dsp_on && command -v asb_audio_sig >/dev/null 2>&1; then
           _aa_sig=""; asb_audio_sig
           [ -n "$_aa_sig" ] && [ "$_aa_sig" != "$_all_sig" ] && _dsp_follow_ask ""
+          if [ -n "$_aa_sig" ] && [ "$_aa_sig" != "$_all_sig" ]; then
+            _route_of "$(dumpsys audio 2>/dev/null)"
+            if [ -n "$_now" ] && [ "$_now" != "$(getprop persist.asb.dsp.route 2>/dev/null)" ]; then
+              _prev_route="$_now"
+              _route_publish "$_now" all
+            fi
+          fi
           _all_sig="$_aa_sig"
+          if [ -n "$_eqd" ] && command -v asb_audio_screen >/dev/null 2>&1; then
+            asb_audio_screen; [ "${_aa_s:-}" = 1 ] && _all_iv=10
+          fi
         fi
-        sleep 60; continue ;;
+        sleep "$_all_iv"; continue ;;
     esac
     _dsp_on || { sleep 60; continue; }
     case "$(asb_screen_state)" in
@@ -3804,31 +3894,7 @@ fi
     if [ -n "${_aa_mode:-}" ]; then _pcm_known=1; else _pcm_known=""; fi
     _since=0
     _adump="$(dumpsys audio 2>/dev/null)"
-    _now=""
-    # Where MUSIC is going right now: the "Devices:" line inside the STREAM_MUSIC block.
-    #
-    # This used to take the first "Devices:" line anywhere in the dump. There are dozens - one
-    # per stream (voice call, system, ring, music, alarm...) - so the answer was whichever
-    # stream happened to be listed first, not the music. A capture shows the published route
-    # stuck on "bt" while playback was on the speaker with the screen on: with outputs=bt the
-    # Bluetooth-only gain then landed on the speaker. The STREAM_MUSIC line is the device
-    # AudioService resolved for media, so it is the one that decides. The old scan stays only
-    # as a fallback for a dump without that block.
-    _d="$(printf '%s\n' "$_adump" | awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next }
-          m && /^[[:space:]]*- STREAM_/ { exit }
-          m && /Devices:/ { print; exit }')"
-    [ -n "$_d" ] || _d="$(printf '%s\n' "$_adump" | grep -m1 -iE 'Device[s]?: *(speaker|bt|ble|usb|wired|headset|headphone)')"
-    case "$_d" in
-      # LE Audio first: "ble_headset" would otherwise match *headset* and read as wired.
-      # The call link first: bt_sco means a voice channel is open (VoIP call, voice note,
-      # assistant). It is not the media route a Bluetooth boost was chosen for, and no
-      # dsp_outputs value names it, so the attacher passes it through at unity.
-      *bt_sco*|*BLUETOOTH_SCO*) _now="call" ;;
-      *ble_headset*|*ble_speaker*|*ble_broadcast*|*le_audio*|*BLE_*) _now="bt" ;;
-      *bt_a2dp*|*BLUETOOTH_A2DP*|*bt_le*) _now="bt" ;;
-      *usb*|*USB*|*wired_headset*|*wired_headphone*|*HEADSET*|*HEADPHONE*|*headset*|*headphone*) _now="wired" ;;
-      *speaker*|*SPEAKER*) _now="speaker" ;;
-    esac
+    _route_of "$_adump"
     [ -n "$_now" ] || { _adump=""; _iv=$(( ${_iv:-5} * 2 )); [ "$_iv" -gt 30 ] && _iv=30; continue; }
     # Wake the attacher when playback STARTS, not only on a route change: its idle poll is
     # 30 s, so opening a video otherwise gives up to half a minute of stock volume before
@@ -3854,23 +3920,7 @@ fi
     _prev_play="$_play_now"
     [ "$_now" = "$_prev_route" ] && [ "$(getprop persist.asb.dsp.route 2>/dev/null)" = "$_now" ] && continue
     _prev_route="$_now"
-    resetprop -n persist.asb.dsp.route "$_now" >/dev/null 2>&1 \
-      || setprop persist.asb.dsp.route "$_now" >/dev/null 2>&1
-    # route_allowed / inactive_reason describe the SAME route, so they move with it.
-    # Only asb_audio_apply.sh wrote them, at boot or on a settings change: a phone that
-    # booted on the speaker and then connected Bluetooth kept route=bt next to
-    # route_allowed=0, and the action screen said "playing on bt -> not processed" while
-    # the attacher (which decides for itself) was processing it.
-    case "+$_f+" in *"+$_now+"*) _ra=1; _ir="none" ;; *) _ra=0; _ir="route_${_now}_not_in_${_f}" ;; esac
-    resetprop -n persist.asb.dsp.route_allowed "$_ra" >/dev/null 2>&1 \
-      || setprop persist.asb.dsp.route_allowed "$_ra" >/dev/null 2>&1
-    resetprop -n persist.asb.dsp.inactive_reason "$_ir" >/dev/null 2>&1 \
-      || setprop persist.asb.dsp.inactive_reason "$_ir" >/dev/null 2>&1
-    # Wake the attacher on a route change too: without it the effect keeps boosting the old
-    # output for up to 30 s after headphones come out, exactly when that is most audible.
-    pkill -USR1 -f asb_dsp_attach 2>/dev/null \
-      || killall -USR1 asb_dsp_attach 2>/dev/null || true
-    asb_log "dsp route changed to $_now (outputs filter=$_f)"
+    _route_publish "$_now" "$_f"
   done
 ) >/dev/null 2>&1 &
 
