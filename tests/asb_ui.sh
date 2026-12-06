@@ -20807,6 +20807,152 @@ node "$T/s5.js" "$T/rp.js" "$WEB" || fail 'see above'
 echo 'PASS webui smart goal/proof: proof line from measured numbers (saves/costs/no difference/needs device data/off), goal, last-until through cfgSet (time and off), habits with needs-device-data signal, unusual day, morning, fleet, smart_goal slider labels, EN/RU, no timers, s5_/goal_ keys in 13 locales'
 )
 
+t_webui_smart_heat_runtime() (
+# Smart V8 stage 6 on the REAL index.html in Chromium: "Games and heat" in "What Smart changed",
+# from the desk's status (the governor's /dev/.asb/smart_heat.txt lines plus the desk's own
+# zram_last/cached_state/cached_hidden): the surroundings from the battery at rest and the hot day
+# (A7), the thermal budget, the point of each game with its verdict (A6/R10), night zram only
+# where the kernel can recompress (T6), cached processes by RAM and "hidden" once the value does
+# not hold (T7), the warm start's measured effect (T10); the four new classes with level chips
+# only when the desk lists them; "Measured after" from measured figures; hostile package names
+# dropped; EN and RU; no timers, no innerHTML, no raw keys, no page errors. s6_ keys in 13 locales.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui smart heat: $*" >&2; exit 1; }
+H="$WEB/index.html"
+python3 - "$WEB" <<'PY' || fail "locale keys"
+import json, re, sys, os
+web = sys.argv[1]
+src = open(os.path.join(web, 'index.html'), encoding='utf-8').read()
+keys = set(k for k in re.findall(r"T\('(s6_[a-z0-9_]*)'", src) if not k.endswith('_'))
+for d, pre in (('S6_ENV', 's6_env_'), ('S6_VERDICT', 's6_v_')):
+    a = src.index('const ' + d + ' = {'); b = src.index('};', a)
+    keys |= {pre + k for k in re.findall(r"([a-z_]+): '", src[a:b])}
+keys |= {'s6_warm_' + k for k in ('faster', 'slower', 'no_difference')}
+keys |= {'sl_c_' + k for k in ('thermal', 'zram', 'cached', 'warm')}
+assert len(keys) >= 36, sorted(keys)
+en = json.load(open(os.path.join(web, 'i18n', 'en.json'), encoding='utf-8'))
+for lang in 'ar de en es fr hy id it pt ru tr uk zh'.split():
+    d = json.load(open(os.path.join(web, 'i18n', lang + '.json'), encoding='utf-8'))
+    miss = [k for k in keys if not str(d.get(k, '')).strip()]
+    assert not miss, (lang, miss)
+    for k in keys:
+        for ph in ('%1', '%2', '%3', '%4', '%s'):
+            assert (ph in en[k]) == (ph in d[k]), (lang, k, ph)
+        if lang != 'en' and len(en[k]) > 12:
+            assert d[k] != en[k], ('untranslated', lang, k)
+PY
+for k in thermal:smart_thermal_point zram:smart_zram_recomp cached:smart_cached_procs warm:smart_warm_start; do
+  grep -q "\['${k%%:*}', '${k#*:}', 'sl_c_${k%%:*}'" "$H" || fail "class ${k%%:*} is not on the page"
+done
+awk '/^const S6_ENV = /,/^\/\* An actual entry/' "$H" | grep -Eq 'innerHTML|setInterval|setTimeout' && fail "the heat section uses innerHTML or a timer"
+grep -q '^  slHeatSection(root, g);$' "$H" || fail "the page does not paint the heat section"
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui smart heat (DOM part): no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/s6.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const now = Math.round(Date.now() / 1000);
+const base = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=0', 'night_ready=1', 'night=23:00-07:00',
+  'class|refresh|3|3|20|14|0', 'class|background|2|2|20|14|0', 'class|doze|2|2|20|14|0', 'class|charging|2|2|20|14|0',
+  'class|quiet_night|2|2|20|14|0', 'class|radio|1|1|20|14|0', 'class|unusual|2|2|20|14|0', 'class|morning|2|2|20|14|0',
+  'budget=4', 'doze_level=stock', 'night_charge_enable=0', 'doze_night=0', 'shorts=0'];
+const cls6 = ['class|thermal|3|3|20|14|0', 'class|zram|2|2|20|14|0', 'class|cached|2|2|20|14|0', 'class|warm|1|1|3|14|5'];
+const th = 'thermal|level=3|env=hot|rest_dc=372|norm_dc=300|shift_c=4|heat_day=1|heat_days=2|sensor=skin|now_dc=410|line_dc=460|rise_x10=12|budget_min=23|left_min=40|short=1|game=com.game.one|len_min=40|len_src=habit|lower=1|fps_x10=580|sessions=9|vetoes=3|guards=0|points=1|would=0';
+const games = ['game|com.game.one|applied=1|want=0|granted=1|len_min=40|len_src=habit|sessions=9|l0=3:2:40:120:600:455|l1=3:0:35:60:598:430|l2=0|l3=0|verdict=fewer_drops_same_average|vs=1|guard=-|why=granted',
+  'game|com.game.two|applied=0|want=1|granted=0|len_min=30|len_src=default|sessions=2|l0=2:1:30:90:590:450|l1=0|l2=0|l3=0|verdict=needs_sessions|vs=0|guard=thermal_point|why=guard',
+  'game|<img src=x onerror=alert(1)>|applied=3|sessions=1'];
+const kern = ['zram|supported=1|why=ok|algo=zstd|kernel=krilikd|level=2|granted=1|guard=-',
+  'zram_last|result=ok|at=' + now + '|algo=zstd|max_pages=65536|used_kib_before=900000|used_kib_after=695200|saved_kib=204800',
+  'cached|ram_kb=11800000|choice=48|why=ram_12gib|level=2|granted=1|guard=-', 'cached_state|value=48|at=' + now + '|checks=7|overrides=1',
+  'warm|level=1|trusted=1|runs=0|would=5|apps=0|failed=0|granted=0|guard=-|last_at=0|last=-|after_n=6|after_ms=410|other_n=9|other_ms=520|verdict=faster'];
+const jr = ['j|10|' + now + '|note:apply|id=11;class=thermal;target=com.game.one;value=1;why=veto_before_habit;by=user',
+  'j|11|' + now + '|note:apply|id=12;class=cached;target=procs;value=48;why=ram_12gib;by=user',
+  'j|12|' + now + '|note:apply|id=13;class=zram;target=night;value=recompress;why=secondary_zstd;by=user',
+  'j|13|' + now + '|note:window|class=zram;target=night;state=recompressed;result=ok;saved_kib=204800',
+  'p|14|warm|apps|prefetch|trusted_next_app|' + now + '|pending'];
+const FULL = base.concat(cls6, [th], games, kern, jr).join('\n');
+const STOCK = base.concat(cls6, [th.replace('env=hot', 'env=normal').replace('heat_day=1', 'heat_day=0').replace('shift_c=4', 'shift_c=0').replace('budget_min=23', 'budget_min=holds').replace('short=1', 'short=0')],
+  ['zram|supported=0|why=stock_kernel|algo=-|kernel=stock|level=2|granted=0|guard=-', 'cached|ram_kb=11800000|choice=48|why=ram_12gib|level=2|granted=0|guard=-',
+   'cached_hidden=does_not_hold', 'warm|level=1|trusted=0|runs=0|would=0|apps=0|failed=0|granted=0|guard=-|last_at=0|last=-|after_n=1|after_ms=-1|other_n=2|other_ms=-1|verdict=needs_launch_data']).join('\n');
+const read = () => {
+  const r = document.getElementById('slPageRoot'); if (!r) return null;
+  const q = k => { const e = r.querySelector('[data-s6="' + k + '"]'); return e ? e.textContent : null; };
+  return { txt: r.textContent, env: q('env'), budget: q('budget'), zram: q('zram'), cached: q('cached'), warm: q('warm'),
+    heat: (r.querySelector('.sl-heat') || {}).textContent || '', img: r.querySelectorAll('img').length,
+    games: [...r.querySelectorAll('[data-s6-game]')].map(e => e.getAttribute('data-s6-game') + '=' + e.textContent),
+    cls: [...r.querySelectorAll('[data-sl-class]')].map(e => e.getAttribute('data-sl-class')),
+    lv: [...r.querySelectorAll('[data-sl-level]')].map(b => b.getAttribute('data-sl-level')),
+    pressed: [...r.querySelectorAll('[data-sl-level][aria-pressed=true]')].map(b => b.getAttribute('data-sl-level')),
+    after: [...r.querySelectorAll('[data-sl-after]')].map(e => e.getAttribute('data-sl-after') + '=' + e.textContent),
+    prop: [...r.querySelectorAll('[data-sl-prop]')].map(e => e.textContent) };
+};
+(async () => {
+  for (const lang of ['en', 'ru']) {
+    const s = await rp.open(WEB, { lang, width: 360 }); const p = s.p;
+    await p.evaluate(out => {
+      window.__out = out; window.__reads = 0; window.__sets = []; window.__timers = 0;
+      const si = window.setInterval; window.setInterval = function () { __timers++; return si.apply(this, arguments); };
+      window.asbRunDetached = (tag, cmd) => { if (/ 'status'$/.test(cmd)) { __reads++; return Promise.resolve({ errno: 0, stdout: __out, stderr: '' }); }
+        return Promise.resolve({ errno: 0, stdout: 'result=ok\n', stderr: '' }); };
+      window.cfgSet = async (k, v) => { __sets.push(k + '=' + v); return true; };
+      openConfigPage();
+    }, FULL);
+    await p.waitForTimeout(300);
+    await p.evaluate(() => cfgOpenSmartLog()); await p.waitForTimeout(300);
+    const v = await p.evaluate(read);
+    chk(v, lang + ': no page');
+    if (!v) { await s.close(); continue; }
+    chk(['thermal', 'zram', 'cached', 'warm'].every(c => v.cls.indexOf(c) >= 0), lang + ': stage 6 classes ' + v.cls);
+    chk(v.lv.filter(x => /^thermal:/.test(x)).length === 4 && v.lv.filter(x => /^zram:/.test(x)).length === 4 && v.lv.filter(x => /^warm:/.test(x)).length === 4, lang + ': chips ' + v.lv);
+    chk(['thermal:3', 'zram:2', 'cached:2', 'warm:1'].every(x => v.pressed.indexOf(x) >= 0), lang + ': pressed ' + v.pressed);
+    chk(v.games.length === 2 && /^com\.game\.one=/.test(v.games[0]) && /^com\.game\.two=/.test(v.games[1]) && v.img === 0, lang + ': games ' + v.games);
+    chk(v.env && v.budget && v.zram && v.cached && v.warm, lang + ': rows missing ' + JSON.stringify(v).slice(0, 300));
+    chk(!/%[1-5s]/.test(v.txt) && !/\b(s6|sl)_[a-z_]+/.test(v.txt) && !/undefined|NaN/.test(v.txt), lang + ': raw key/placeholder: ' + v.heat.slice(0, 400));
+    if (lang === 'en') {
+      chk(/^Surroundings/.test(v.env) && /hot/.test(v.env) && /37\.2 °C, usual 30\.0 °C/.test(v.env) && /eases off 4 °C earlier/.test(v.env) && /unusual day/.test(v.env), 'en: env ' + v.env);
+      chk(/23 min to the thermal limit/.test(v.budget) && /shorter than the usual session \(40 min\)/.test(v.budget), 'en: budget ' + v.budget);
+      chk(/ceilings lowered by 1 step/.test(v.games[0]) && /fewer drops in the second half at the same average/.test(v.games[0]) && /9 session/.test(v.games[0]), 'en: game one ' + v.games[0]);
+      chk(/profile’s own ceilings/.test(v.games[1]) && /needs more sessions/.test(v.games[1]) && /a guard fired/.test(v.games[1]), 'en: game two ' + v.games[1]);
+      chk(/zstd/.test(v.zram) && /200\.0 MiB/.test(v.zram), 'en: zram ' + v.zram);
+      chk(/48 for this RAM \(12 GB of RAM\)/.test(v.cached), 'en: cached ' + v.cached);
+      chk(/0 warm starts, 5 more in report/.test(v.warm) && /410 ms \(6\), others 520 ms \(9\)/.test(v.warm) && /faster/.test(v.warm), 'en: warm ' + v.warm);
+      chk(v.after.some(a => /^10=.*drops in the second half 12\.0 → 6\.0 %, mean 60\.0 → 59\.8 fps/.test(a)), 'en: thermal after ' + v.after);
+      chk(v.after.some(a => /^11=.*checked 7 times, put back by the system 1 times/.test(a)) && v.after.some(a => /^12=.*last night saved 200\.0 MiB/.test(a)), 'en: kernel after ' + v.after);
+      chk(v.prop.some(x => /Warm start · the predicted apps/.test(x) && /trusted next-app prediction/.test(x)), 'en: proposal ' + v.prop);
+      chk(/never starts an app/.test(v.heat), 'en: note');
+    } else {
+      chk(/Игры и тепло/.test(v.heat) && /Обстановка/.test(v.env) && /жарко/.test(v.env) && /Тепловой бюджет/.test(v.budget) && /Тёплый старт/.test(v.warm), 'ru: not translated ' + v.heat.slice(0, 300));
+    }
+    /* a level chip writes the config key */
+    await p.evaluate(() => document.querySelector('#slPageRoot [data-sl-level="thermal:2"]').click()); await p.waitForTimeout(200);
+    chk((await p.evaluate(() => __sets.join())) === 'smart_thermal_point=2', lang + ': chip ' + (await p.evaluate(() => __sets.join())));
+    /* the stock kernel: no zram row, no zram chips; cached does not hold: hidden, no chips */
+    await p.evaluate(out => { __out = out; smartLogLoad(); }, STOCK); await p.waitForTimeout(300);
+    const w = await p.evaluate(read);
+    chk(w.cls.indexOf('zram') < 0 && !w.lv.some(x => /^zram:/.test(x)) && w.zram === null, lang + ': zram not hidden on the stock kernel ' + w.cls);
+    chk(w.cls.indexOf('cached') >= 0 && !w.lv.some(x => /^cached:/.test(x)) && !!w.cached, lang + ': cached not hidden ' + w.lv);
+    if (lang === 'en') {
+      chk(/hidden: the system did not keep the value/.test(w.cached) && /temperature is not rising/.test(w.budget) && /usual/.test(w.env), 'en: stock ' + w.cached + ' / ' + w.budget);
+      chk(/not trusted yet/.test(w.warm) && /needs launch data \(1 of 5 cold starts after a warm start, 2 of 5 others\)/.test(w.warm), 'en: warm wait ' + w.warm);
+    }
+    /* an older desk without stage 6: no new classes, a note instead of the section */
+    await p.evaluate(out => { __out = out; smartLogLoad(); }, base.join('\n')); await p.waitForTimeout(300);
+    const o = await p.evaluate(read);
+    chk(!o.cls.some(c => ['thermal', 'zram', 'cached', 'warm'].indexOf(c) >= 0) && o.env === null && o.heat.length > 10, lang + ': without stage 6 ' + o.cls + ' ' + o.heat);
+    chk((await p.evaluate(() => __timers)) === 0, lang + ': a timer was started');
+    chk(s.errs.length === 0, lang + ': page errors: ' + s.errs.join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
+JS
+node "$T/s6.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui smart heat: surroundings and hot day, thermal budget, point per game with verdict, zram only on a kernel that can recompress, cached hidden when it does not hold, warm-start effect, stage 6 classes only when listed, measured-after, hostile names dropped, EN/RU, no timers, s6_ keys in 13 locales'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

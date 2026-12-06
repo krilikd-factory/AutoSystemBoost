@@ -145,7 +145,9 @@ typedef struct {
     uint64_t key;
     char     pkg[48];
     uint32_t seen_ts;         /* last time it was among the top apps */
-    uint8_t  kind, rank, pad[2];
+    uint8_t  kind, rank;
+    uint8_t  tpoint;          /* Smart V8 stage 6 (A6): a game's sustainable point, steps under the profile's ceiling (asb_thermal.h) */
+    uint8_t  pad1;
     asb_rcp_val_t v[RL_N];
 } asb_rcp_app_t;
 
@@ -910,6 +912,8 @@ static void asb_rcp_summary_write(long wall) {
         if (any) asb_rcp_set_line(f, "app", nm, &s);
         else fprintf(f, "recipe|app|%s|lean=%s\n", nm, (ap->v[RL_LEAN].flags & RF_LIVE) ? "measuring:lab:open+lab_live:0:0" : "-");
     }
+    for (int i = 0; i < ASB_RCP_APPS; i++)
+        if (g_rcp.app[i].key && g_rcp.app[i].tpoint) fprintf(f, "tpoint|%s|%u\n", g_rcp.app[i].pkg, (unsigned)g_rcp.app[i].tpoint);
     for (int k = 0; k < RK_N; k++) asb_rcp_set_line(f, "kind", g_rcp_kind_names[k], &g_rcp.kind[k]);
     asb_rcp_set_line(f, "general", "cells", &g_rcp.general);
     for (int i = 0; i < ASB_RCP_DIAG; i++) {

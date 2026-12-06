@@ -126,7 +126,7 @@ static int asb_g3_check(int cls, const asb_g3_read_t *base, const asb_g3_read_t 
 }
 
 /* ---- the record per lever (RAM; each lever keeps its own persistent verdict) ------------------ */
-#define ASB_G3_LEVERS 8
+#define ASB_G3_LEVERS 12   /* Smart V8 stage 6 adds thermal_point, zram_recomp, cached_procs, warm_start */
 typedef struct {
     char     name[24];
     int      cls;

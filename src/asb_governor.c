@@ -51,6 +51,7 @@ static int g_unlock_lift_now;
 #include "asb_compound.h"    /* Smart V8 stage 3 (T8/T9/T11) */
 #include "asb_authority.h"   /* Smart V8 stage 4 (R1 choice point, R5 openings; the desk is runtime/asb_smart_authority.sh) */
 #include "asb_stage5.h"      /* Smart V8 stage 5: goal (U9), proof (U10), habits (U4/A10), unusual day (U12), fleet order (U11) */
+#include "asb_stage6.h"      /* Smart V8 stage 6: sustainable point per game (A6/R10), heat and thermal budget (A7), night zram (T6), cached processes (T7), warm start (T10) */
 #include <sys/utsname.h>
 #include "asb_log_feedback.h"
 #include "asb_lspd.h"   /* fix187 */
@@ -2226,6 +2227,21 @@ static void asb_s5_load_all(long wall) {
     asb_log("smart stage 5: proof %s (%u pair(s)), habits %s, unusual day %s, fleet hints %d (%s)",
             p == 0 ? "loaded" : "fresh start", g_pf_pairs, h == 0 ? "loaded" : "fresh start", u == 0 ? "loaded" : "fresh start",
             g_fleet_hints, g_fleet_match == 3 ? "this stack" : g_fleet_match == 2 ? "this model" : g_fleet_match == 1 ? "fleet only" : "none for this phone");
+}
+/* Smart V8 stage 6: the warm start's owner (runtime/asb_morning_prefetch.sh apps a:b:c), within
+ * the fork budget like every other script the governor starts. */
+static int asb_s6_run_prefetch(const char *args, long wall) {
+    if (!args || !*args || !asb_fork_budget_take(wall)) return 0;
+    asb_run_modscript("runtime/asb_morning_prefetch.sh", args);
+    return 1;
+}
+static void asb_s6_load_all(long wall) {
+    int t = asb_th_load(), m = asb_mn_load();
+    g_mn_run_fn = asb_s6_run_prefetch;
+    asb_s6_summary_write(wall, 1);
+    asb_log("smart stage 6: game points %s, memory levers %s (zram recompression %s, cached limit %d, %s)",
+            t == 0 ? "loaded" : "fresh start", m == 0 ? "loaded" : "fresh start",
+            g_mn_zram_sup > 0 ? "supported" : g_mn_zram_why, g_mn_cached_choice, g_mn_cached_why);
 }
 static void asb_lab_pick_from_energy(long wall);
 static int  _lab_app_base_now = 0;   /* Smart V8 (A2): the situation's best lean this tick, for the recipes */
@@ -5291,6 +5307,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     asb_g3_state(f);                                   /* Smart V8 stage 3 (G3) */
     asb_au_state(f);                                   /* Smart V8 stage 4 (R1/R5) */
     asb_s5_state(f);                                   /* Smart V8 stage 5 (U4/U9/U10/U11/U12/A3/A10) */
+    asb_s6_state(f);                                   /* Smart V8 stage 6 (A6/R10/A7/T6/T7/T10) */
     fprintf(f, "unlock_level_khz=%d\nunlock_levels=%lu\n", g_unlock_level_khz, g_unlock_levels);
     fprintf(f, "unlock_gpu=%d\nunlock_gpu_lifts=%lu\n", g_unlock_gpu_on, g_unlock_gpu_lifts);
     {
@@ -6962,6 +6979,7 @@ static void session_history_append_ex(const asb_fsm_t *fsm, const char *reason) 
             }
             if (!_cl && g_ses_post_unplug) _cl = 4;
             sin.climate = _cl ? 1 : 0;
+            sin.env_shift_c = g_smart_env_shift_c;   /* Smart V8 stage 6 (A7): a warm or hot environment */
             g_ses_climate_last = _cl;
             if (_cl)
                 asb_log("smart: session drain set aside - %s (battery %d..%d dC, started %d dC)",
@@ -9793,6 +9811,7 @@ int main(int argc, char **argv) {
                                 asb_unlock_lift_apply(&_effective_caps);
                             asb_class_auto_apply(&_effective_caps, &fsm, &metrics);
                             asb_rec_apply_offcaps(&_effective_caps, &fsm, metrics.misc.screen_on);   /* fix184 */
+                            asb_th_apply_caps(&_effective_caps);   /* Smart V8 stage 6 (A6): only lowers */
                             int _w = writer_apply_caps(&_effective_caps, 1, fsm.state, fsm.thermal_cap);
                             g_writer_floor_pct = 0;
                             if (_w > 0) { g_total_writes += _w; g_last_write_ts = time(NULL); }
@@ -11631,9 +11650,11 @@ int main(int argc, char **argv) {
                         _ui.bat_temp_dc = metrics.bat.temp_dC;
                         _ui.front_pkg = (metrics.misc.screen_on && g_pkg_detect_ok) ? g_smart_rt.app_pkg_cached : NULL;
                         _ui.wall = _uw;
+                        g_un_ext_why = g_th_heat_today ? UNW_HEAT : 0;   /* Smart V8 stage 6 (A7): a hot environment */
                         asb_un_tick(&_ui);
                         if (g_un_event_new) { asb_log("%s", g_un_event); g_un_event_new = 0; }
                         g_noexp_unusual = g_un_today;
+                        if (g_th_heat_today) g_noexp_unusual = 1;   /* Smart V8 stage 6 (A7): a hot day is unusual (G6) */
                         asb_hb_in_t _hi;
                         memset(&_hi, 0, sizeof(_hi));
                         _hi.screen_on = metrics.misc.screen_on;
@@ -11723,6 +11744,62 @@ int main(int argc, char **argv) {
                     g_s5_cfg_proof = g_asb_cfg.smart_proof; g_s5_cfg_unusual = g_asb_cfg.smart_unusual; g_s5_cfg_morning = g_asb_cfg.smart_morning;
                     asb_proof_save(_ri.wall, 0); asb_hb_save(_ri.wall, 0); asb_un_save(_ri.wall, 0);
                     asb_s5_summary_write(_ri.wall, 0);
+                }
+                /* Smart V8 stage 6: the sustainable point of the game in front (A6/R10), the environment
+                 * and the thermal budget (A7), the night zram recompression (T6), the cached-process
+                 * limit (T7) and the warm start (T10). Smart chooses; the desk and the owners act. */
+                {
+                    static int _s6_init = 0;
+                    long _tw = _ri.wall;
+                    if (!_s6_init) { _s6_init = 1; asb_s6_load_all(_tw); }
+                    const char *_tp = g_smart_rt.app_pkg_cached;
+                    int _smart6 = fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled;
+                    int _real6 = metrics.misc.screen_on && g_pkg_detect_ok && _tp[0] &&
+                                 !asb_smart_is_system_ui(_tp) && !asb_smart_is_ime_pkg(_tp);
+                    int _veto6 = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active ||
+                                 metrics.therm.gpu_thermal_pwrlevel_active;
+                    asb_th_in_t _ti;
+                    memset(&_ti, 0, sizeof(_ti));
+                    _ti.cfg = g_asb_cfg.smart_thermal_point;
+                    _ti.smart = _smart6;
+                    _ti.hold = g_proof_hold;
+                    _ti.screen_on = metrics.misc.screen_on;
+                    _ti.charging = metrics.bat.charging;
+                    _ti.game_hint = _real6 && g_smart_rt.app_hint == ASB_APP_GAMING;
+                    _ti.gaming_state = _real6 && fsm.state == ASB_STATE_GAMING;
+                    _ti.heavy = metrics.misc.screen_on && (fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_SUSTAINED ||
+                                                           fsm.state == ASB_STATE_GAMING);
+                    _ti.hash = _real6 ? g_smart_rt.app_hash : 0;
+                    _ti.pkg = _real6 ? _tp : NULL;
+                    _ti.veto = _veto6;
+                    {
+                        int _se = asb_therm_skin_engage(&g_asb_cfg, metrics.therm.cpu_max_c, metrics.therm.skin_temp_c);
+                        _ti.skin = _se >= 0;
+                        _ti.temp_dc = _se >= 0 ? metrics.therm.skin_temp_c * 10 : (metrics.therm.cpu_max_c > 0 ? metrics.therm.cpu_max_c * 10 : -1);
+                        _ti.line_dc = (_se >= 0 ? g_asb_cfg.thermal_skin_c : ASB_SMART_VETO_CPU_TEMP_C) * 10;
+                    }
+                    _ti.bat_dc = metrics.bat.temp_dC;
+                    _ti.norm_rest_dc = g_un.temp_days >= ASB_UN_NORM_DAYS ? (int)(g_un.norm_rest_dc + 0.5f) : -1;
+                    _ti.wall = _tw;
+                    asb_th_tick(&_ti);
+                    if (g_th_event_new) { asb_log("%s", g_th_event); g_th_event_new = 0; }
+                    if (g_th_changed) { g_th_changed = 0; force_write = 1; }
+                    asb_mn_in_t _ni;
+                    memset(&_ni, 0, sizeof(_ni));
+                    _ni.cfg_zram = g_asb_cfg.smart_zram_recomp;
+                    _ni.cfg_cached = g_asb_cfg.smart_cached_procs;
+                    _ni.cfg_warm = g_asb_cfg.smart_warm_start;
+                    _ni.smart = _smart6;
+                    _ni.screen_on = metrics.misc.screen_on;
+                    _ni.charging = metrics.bat.charging;
+                    _ni.thermal = _veto6;
+                    _ni.lowbat = !metrics.bat.charging && metrics.bat.capacity_pct >= 0 && metrics.bat.capacity_pct < 15;
+                    _ni.front_hash = _real6 ? g_smart_rt.app_hash : 0;
+                    _ni.wall = _tw;
+                    asb_mn_tick(&_ni);
+                    if (g_mn_event_new) { asb_log("%s", g_mn_event); g_mn_event_new = 0; }
+                    asb_th_save(_tw, 0); asb_mn_save(_tw, 0);
+                    asb_s6_summary_write(_tw, 0);
                 }
                 asb_smooth_probe_tick(&fsm, &metrics);
                 /* Smart V8 stage 3: two apps on screen (T8), background windows (T9), restart
@@ -12190,6 +12267,9 @@ int main(int argc, char **argv) {
                     _effective_caps.uclamp_top_max = ASB_BALANCED_FLOOR_UCLAMP_TOP;
                 asb_class_auto_apply(&_effective_caps, &fsm, &metrics);
                 asb_rec_apply_offcaps(&_effective_caps, &fsm, metrics.misc.screen_on);   /* fix184 */
+                /* Smart V8 stage 6 (A6): the sustainable point of the game in front - a min() on the
+                 * caps after every other trim; it only lowers, never under a floor in force. */
+                asb_th_apply_caps(&_effective_caps);
                 g_last_caps_reassert = time(NULL);
                 int writes = writer_apply_caps(&_effective_caps, force_write, fsm.state, fsm.thermal_cap);
                 g_writer_floor_pct = 0;
@@ -12960,6 +13040,7 @@ int main(int argc, char **argv) {
     asb_mem_save((long)time(NULL), 1);             /* Smart V8 stage 3 */
     asb_au_shutdown((long)time(NULL));             /* Smart V8 stage 4: the refresh choice withdrawn */
     asb_s5_shutdown((long)time(NULL));             /* Smart V8 stage 5 */
+    asb_s6_shutdown((long)time(NULL));             /* Smart V8 stage 6 */
     asb_bg_save((long)time(NULL), 1);
     asb_nx_save((long)time(NULL), 1);
     asb_mt_save((long)time(NULL), 1);

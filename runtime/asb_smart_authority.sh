@@ -11,6 +11,15 @@
 # "morning" (A10 - a few minutes before the learned wake, on the charger with the screen off, after
 # the R6 night window ended: the launcher's and the trusted morning apps' files read into the file
 # cache by runtime/asb_morning_prefetch.sh; no app is ever started).
+# Smart V8 stage 6 adds four classes, read from the governor's /dev/.asb/smart_heat.txt: "thermal"
+# (A6/R10 - a game's sustainable point, target the package, value the steps under the profile's
+# ceiling; once granted the governor moves the point itself and every move is journaled here as a
+# verdict; its G3 guard rolls it back), "zram" (T6 - night zram recompression on the KRILIKD
+# kernel, run here inside the learned night window by runtime/asb_zram_recomp.sh), "cached" (T7 -
+# the cached-process limit by RAM, written and read back by runtime/asb_cached_procs.sh, checked on
+# every pass and given up for good when the system overrides it) and "warm" (T10 - the governor
+# reads the trusted next apps into the file cache on screen-on or on the charger once granted; the
+# measured effect is asb_morning_prefetch.sh effect).
 #
 #   status | tick | accept <id> | decline <id> | undo <seq> | notouch <pkg> on|off | verify | restore-all
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
@@ -36,10 +45,13 @@ NFL="${ASB_AU_NOTIF:-/data/adb/asb/notif_fix}"
 S7EVID="${ASB_AU_S7EVID:-/data/adb/asb/smart7/evidence}"
 S5="${ASB_AU_S5:-/dev/.asb/smart_goal.txt}"
 PREFETCH="${ASB_AU_PREFETCH:-$MODDIR/runtime/asb_morning_prefetch.sh}"
+S6="${ASB_AU_S6:-/dev/.asb/smart_heat.txt}"
+ZRS="${ASB_AU_ZRAM:-$MODDIR/runtime/asb_zram_recomp.sh}"
+CPS="${ASB_AU_CACHED:-$MODDIR/runtime/asb_cached_procs.sh}"
 REPORT_DAYS=14
 [ -f "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
 command -v asb_set_get >/dev/null 2>&1 || asb_set_get() { settings get "$1" "$2" 2>/dev/null; }
-CLASSES='refresh background doze radio charging quiet_night unusual morning'
+CLASSES='refresh background doze radio charging quiet_night unusual morning thermal zram cached warm'
 
 _now() { case "${ASB_AU_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_AU_NOW" ;; esac; }
 _mod() {
@@ -63,9 +75,10 @@ _key() {
     refresh) echo smart_refresh ;; background) echo smart_bg_apps ;; doze) echo smart_doze ;;
     radio) echo smart_radio ;; charging) echo smart_charge_wake ;; quiet_night) echo smart_quiet_night ;;
     unusual) echo smart_unusual ;; morning) echo smart_morning ;;
+    thermal) echo smart_thermal_point ;; zram) echo smart_zram_recomp ;; cached) echo smart_cached_procs ;; warm) echo smart_warm_start ;;
   esac
 }
-_def() { case "$1" in refresh) echo 3 ;; radio) echo 1 ;; *) echo 2 ;; esac; }
+_def() { case "$1" in refresh|thermal|warm) echo 3 ;; radio) echo 1 ;; *) echo 2 ;; esac; }
 _level() {
   _lv="$(_cfg "$(_key "$1")" "$(_def "$1")")"
   _num "$_lv" || _lv="$(_def "$1")"
@@ -222,7 +235,10 @@ _grant() {
       _so="$(MODDIR="$MODDIR" sh "$S7" apply budget "$_gt" smart 2>/dev/null)"
       _gv="$(printf '%s\n' "$_so" | sed -n 's/^id=//p' | head -n 1)"
       _num "$_gv" || return 1 ;;
-    refresh|doze|charging|quiet_night|unusual|morning) ;;
+    refresh|doze|charging|quiet_night|unusual|morning|thermal|zram|warm) ;;
+    cached)
+      _co="$(ASB_CP_DIR="$D" sh "$CPS" apply "$_gv" 2>/dev/null | tail -n 1)"
+      case "$_co" in result=ok*) ;; *) _journal verdict "class=cached;target=$_gt;value=$_gv;result=failed;$(printf '%s' "$_co" | tr '|' ';')" || true; return 1 ;; esac ;;
     *) return 1 ;;
   esac
   _journal apply "id=$_gi;class=$_gc;target=$_gt;value=$_gv;why=$_gw;by=$_gb" || true
@@ -247,6 +263,7 @@ _revoke() {
     doze) _doze_sync ;;
     quiet_night) _qn_release; _doze_sync ;;
     charging) _charge_sync ;;
+    cached) ASB_CP_DIR="$D" sh "$CPS" restore 2>/dev/null | grep -q 'result=restored' || _rr=nothing_to_restore ;;
   esac
   _journal "$_rk" "ref=$_rs;class=$_rc;target=$_rt;value=$_rv;why=$_rw;by=$_rb;result=$_rr" || true
   case "$_rk:$_rw" in
@@ -461,6 +478,108 @@ _tick_morning() {
   _journal window "class=morning;target=day;state=prefetched;$(printf '%s' "$_po" | tr '|' ';')" || true
 }
 
+# ---- Smart V8 stage 6 ----
+_s6() { grep "^$1|" "$S6" 2>/dev/null; }
+_seen() {
+  grep -qxF "$1" "$D/seen6" 2>/dev/null && return 0
+  { [ -f "$D/seen6" ] && tail -n 199 "$D/seen6"; printf '%s\n' "$1"; } > "$D/seen6.t" 2>/dev/null && mv -f "$D/seen6.t" "$D/seen6"
+  return 1
+}
+_tick_thermal() {
+  [ "$(_level thermal)" -ge 1 ] || return 0
+  [ -s "$S6" ] || return 0
+  _s6 'guard|thermal' > "$D/.t6"
+  while IFS='|' read -r _x _c _p _gw; do
+    _pkgok "$_p" || continue
+    _granted thermal "$_p" | grep -q . && _revoke thermal "$_p" rollback "guard;$_gw" smart
+  done < "$D/.t6"
+  _s6 'point|thermal' > "$D/.t6"
+  while IFS='|' read -r _x _c _p _l _pw _ts; do
+    _pkgok "$_p" || continue
+    _num "$_l" && _num "$_ts" || continue
+    _seen "thermal:$_p:$_l:$_ts" && continue
+    _journal verdict "class=thermal;target=$_p;point=$_l;why=$_pw" || true
+  done < "$D/.t6"
+  _s6 'want|thermal' > "$D/.t6"
+  while IFS='|' read -r _x _c _p _l _pw; do
+    _pkgok "$_p" || continue
+    _num "$_l" || continue
+    _notouch "$_p" && continue
+    _offer thermal "$_p" "$_l" "$_pw"
+    [ "$AUTO_DONE" = 1 ] && break
+  done < "$D/.t6"
+  rm -f "$D/.t6"
+}
+_zram_night() { echo $(( ( $(_now) - 43200 ) / 86400 )); }
+_tick_zram() {
+  [ "$(_level zram)" -ge 1 ] || return 0
+  [ -s "$S6" ] || return 0
+  _zg="$(_s6 'guard|zram|night' | head -n 1 | cut -d'|' -f4)"
+  if [ -n "$_zg" ] && _granted zram night | grep -q .; then _revoke zram night rollback "guard;$_zg" smart; return 0; fi
+  _zw="$(_s6 'want|zram|night' | head -n 1)"
+  if [ -z "$_zw" ]; then
+    _granted zram night | grep -q . && _revoke zram night restore hidden smart
+    return 0
+  fi
+  _offer zram night recompress "$(printf '%s' "$_zw" | cut -d'|' -f5)"
+  _granted zram night | grep -q . || return 0
+  _night
+  [ "$NREADY" = 1 ] || return 0
+  _plugged || ! _screen_on || return 0
+  _zn="$(_zram_night)"
+  if [ "$(_get_line zram_mark)" != "$_zn" ]; then
+    _in_win $((NSLEEP + 30)) $((NWAKE - 165)) || return 0
+    _zo="$(sh "$ZRS" mark 2>/dev/null | tail -n 1)"
+    _put_last zram_mark "$_zn"; _put_last zram_mark_ts "$(_now)"
+    _journal window "class=zram;target=night;state=marked;$(printf '%s' "$_zo" | tr '|' ';')" || true
+  elif [ "$(_get_line zram_run)" != "$_zn" ]; then
+    _zt="$(_get_line zram_mark_ts)"; _num "$_zt" || return 0
+    [ $(( $(_now) - _zt )) -ge 7200 ] || return 0
+    _in_win $((NSLEEP + 30)) $((NWAKE - 45)) || return 0
+    _zo="$(ASB_ZR_HIST="$D/zram_hist" sh "$ZRS" run 2>/dev/null | tail -n 1)"
+    _put_last zram_run "$_zn"
+    _journal window "class=zram;target=night;state=recompressed;$(printf '%s' "$_zo" | tr '|' ';')" || true
+  fi
+}
+_tick_cached() {
+  [ "$(_level cached)" -ge 1 ] || return 0
+  [ -s "$S6" ] || return 0
+  if [ -f "$D/cached_hidden" ]; then
+    _granted cached procs | grep -q . && _revoke cached procs restore does_not_hold smart
+    return 0
+  fi
+  _cg="$(_s6 'guard|cached|procs' | head -n 1 | cut -d'|' -f4)"
+  if [ -n "$_cg" ] && _granted cached procs | grep -q .; then _revoke cached procs rollback "guard;$_cg" smart; return 0; fi
+  if _granted cached procs | grep -q .; then
+    _cv="$(ASB_CP_DIR="$D" sh "$CPS" verify 2>/dev/null | tail -n 1)"
+    case "$_cv" in
+      result=does_not_hold*)
+        _journal verdict "class=cached;target=procs;result=does_not_hold;$(printf '%s' "$_cv" | tr '|' ';')" || true
+        _revoke cached procs restore does_not_hold smart ;;
+      result=overridden*) _journal verdict "class=cached;target=procs;result=overridden;$(printf '%s' "$_cv" | tr '|' ';')" || true ;;
+    esac
+    return 0
+  fi
+  _cw="$(_s6 'want|cached|procs' | head -n 1)"
+  [ -n "$_cw" ] || return 0
+  _cn="$(printf '%s' "$_cw" | cut -d'|' -f4)"; _num "$_cn" || return 0
+  _offer cached procs "$_cn" "$(printf '%s' "$_cw" | cut -d'|' -f5)"
+}
+_tick_warm() {
+  [ "$(_level warm)" -ge 1 ] || return 0
+  [ -s "$S6" ] || return 0
+  _wg="$(_s6 'guard|warm|apps' | head -n 1 | cut -d'|' -f4)"
+  if [ -n "$_wg" ] && _granted warm apps | grep -q .; then _revoke warm apps rollback "guard;$_wg" smart; return 0; fi
+  _s6 'want|warm|apps' | grep -q . && _offer warm apps prefetch trusted_next_app
+  _wl="${ASB_PF_WARM_LOG:-$D/warm_log}"
+  [ -s "$_wl" ] || return 0
+  _we="$(_get_line warm_effect)"; _num "$_we" || _we=0
+  [ $(( $(_now) - _we )) -ge 1800 ] || [ $(( $(_now) - _we )) -lt 0 ] || return 0
+  _put_last warm_effect "$(_now)"
+  MODDIR="$MODDIR" ASB_PF_WARM_LOG="$_wl" sh "$PREFETCH" effect >/dev/null 2>&1
+  return 0
+}
+
 _meter() {
   _night
   _mi=0; _in_win "$NSLEEP" "$NWAKE" && _mi=1
@@ -591,6 +710,10 @@ _tick() {
   _tick_night
   _tick_unusual
   _tick_morning
+  _tick_thermal
+  _tick_zram
+  _tick_cached
+  _tick_warm
   _meter
   rmdir "$D/.tick" 2>/dev/null
   return 0
@@ -634,6 +757,10 @@ _status() {
   echo "shorts=$(_get_line shorts)"
   [ -s "$D/qn_active" ] && sed 's/^/q|/' "$D/qn_active"
   [ -s "$S5" ] && grep -E '^(proof|goal|budget|unusual|morning|habit|fleet)[|]' "$S5"
+  [ -s "$S6" ] && grep -E '^(thermal|game|zram|cached|warm)[|]' "$S6"
+  [ -f "$D/cached_hidden" ] && echo "cached_hidden=$(head -n 1 "$D/cached_hidden" | cut -d'|' -f1)"
+  [ -s "$D/zram_hist" ] && tail -n 1 "$D/zram_hist" | sed 's/^/zram_last|/'
+  [ -s "$D/cached_state" ] && head -n 1 "$D/cached_state" | sed 's/^/cached_state|/'
   return 0
 }
 
@@ -691,6 +818,7 @@ case "${1:-status}" in
   restore-all)
     [ -s "$D/granted" ] && for _gl in $(cut -d'|' -f1,2 "$D/granted"); do _revoke "${_gl%%\|*}" "${_gl#*\|}" restore uninstall user; done
     _qn_release
+    ASB_CP_DIR="$D" sh "$CPS" restore >/dev/null 2>&1
     rm -f "$D/doze_night" "$D/charge_wake" /dev/.asb/smart_refresh_choice 2>/dev/null
     echo 'result=ok' ;;
   *) echo 'result=bad_request'; exit 2 ;;

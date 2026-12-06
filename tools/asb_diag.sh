@@ -4294,6 +4294,44 @@ if [ -r "$_s5f" ]; then
 else
   P "  Smart goal and proof (stage 5): no summary from the governor yet"
 fi
+_s6f=/dev/.asb/smart_heat.txt
+if [ -r "$_s6f" ]; then
+  _s6l() { grep "^$1|" "$_s6f" | head -1; }
+  _s6v() { printf '%s' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -1; }
+  _s6c() { case "$1" in ''|*[!0-9-]*) echo '-' ;; -*) echo '-' ;; *) echo "$(($1 / 10)).$(($1 % 10)) C" ;; esac; }
+  _th="$(_s6l thermal)"; _zr="$(_s6l zram)"; _ca="$(_s6l cached)"; _wa="$(_s6l warm)"
+  P "  Smart games, heat and kernel (stage 6)"
+  _bm="$(_s6v "$_th" budget_min)"
+  case "$_bm" in holds) _bt="holds (no rise)" ;; unknown|'') _bt="unknown (needs five minutes with the screen on)" ;; *) _bt="$_bm min to the veto line" ;; esac
+  P "  environment (A7)     : $(_s6v "$_th" env) · resting battery $(_s6c "$(_s6v "$_th" rest_dc)") vs norm $(_s6c "$(_s6v "$_th" norm_dc)") · pre-lean $(_s6v "$_th" shift_c) C earlier · hot day $(_s6v "$_th" heat_day) ($(_s6v "$_th" heat_days) so far)"
+  P "  thermal budget (A7)  : $_bt · $(_s6v "$_th" sensor) $(_s6c "$(_s6v "$_th" now_dc)") of $(_s6c "$(_s6v "$_th" line_dc)") · rise $(awk -v v="$(_s6v "$_th" rise_x10)" 'BEGIN { if (v ~ /^-?[0-9]+$/) printf "%.2f", v / 100; else printf "-" }') C a minute · rest of the session $(_s6v "$_th" left_min) min · short $(_s6v "$_th" short)"
+  P "  game point (A6/R10)  : smart_thermal_point=$(_s6v "$_th" level) · in front $(_s6v "$_th" game) (usual $(_s6v "$_th" len_min) min from $(_s6v "$_th" len_src)) · lower now $(_s6v "$_th" lower) step(s) · sessions $(_s6v "$_th" sessions), cut by the veto $(_s6v "$_th" vetoes), moves $(_s6v "$_th" points), guards $(_s6v "$_th" guards), would $(_s6v "$_th" would)"
+  awk -F'|' '$1 == "game" { o = "    game " $2; for (i = 3; i <= NF; i++) o = o " " $i; print o }' "$_s6f" | head -n 12 | while IFS= read -r _ml; do P "$_ml"; done
+  NOTE "per game: l<point>=sessions:vetoes:drops 1st half:drops 2nd half (x1000):mean fps x10:peak dC; a point only lowers the CPU and GPU ceilings (8 % a step), never under a floor; the thermal veto always wins; verdict fewer_drops_same_average needs 3 sessions at the point and 3 at the profile's own ceiling"
+  case "$(_s6v "$_zr" supported)" in
+    1) _zt="supported (secondary $(_s6v "$_zr" algo))" ;;
+    *) _zt="hidden ($(_s6v "$_zr" why), kernel $(_s6v "$_zr" kernel))" ;;
+  esac
+  P "  night zram (T6)      : $_zt · smart_zram_recomp=$(_s6v "$_zr" level) · granted $(_s6v "$_zr" granted) · guard $(_s6v "$_zr" guard)"
+  [ -s /data/adb/asb/smart_auth/zram_hist ] && P "    last night: $(tail -n 1 /data/adb/asb/smart_auth/zram_hist)"
+  _cht=""
+  [ -f /data/adb/asb/smart_auth/cached_hidden ] && _cht=" · HIDDEN: the system did not keep the value (does not hold), the original is back"
+  case "$(_s6v "$_ca" choice)" in
+    ''|0) _cct="nothing to change ($(_s6v "$_ca" why))" ;;
+    *) _cct="$(_s6v "$_ca" choice) for this RAM ($(_s6v "$_ca" why))" ;;
+  esac
+  P "  cached procs (T7)    : $_cct · smart_cached_procs=$(_s6v "$_ca" level) · granted $(_s6v "$_ca" granted) · guard $(_s6v "$_ca" guard)$_cht"
+  [ -s /data/adb/asb/smart_auth/cached_state ] && P "    applied: $(head -n 1 /data/adb/asb/smart_auth/cached_state)"
+  case "$(_s6v "$_wa" verdict)" in
+    faster|slower|no_difference) _wv="cold starts after a prefetch $(_s6v "$_wa" after_ms) ms (n=$(_s6v "$_wa" after_n)) vs other $(_s6v "$_wa" other_ms) ms (n=$(_s6v "$_wa" other_n)): $(_s6v "$_wa" verdict)" ;;
+    *) _wv="needs launch data ($(_s6v "$_wa" after_n) after / $(_s6v "$_wa" other_n) other cold starts, 5 each)" ;;
+  esac
+  P "  warm start (T10)     : smart_warm_start=$(_s6v "$_wa" level) · prediction trusted $(_s6v "$_wa" trusted) · runs $(_s6v "$_wa" runs) (apps $(_s6v "$_wa" apps)), would $(_s6v "$_wa" would) · granted $(_s6v "$_wa" granted) · guard $(_s6v "$_wa" guard) · last $(_s6v "$_wa" last)"
+  P "    effect: $_wv"
+  NOTE "warm start reads the files of the 2-3 apps the trusted next-app prediction names into the file cache on screen-on or on the charger; it never starts an app"
+else
+  P "  Smart games, heat and kernel (stage 6): no summary from the governor yet"
+fi
 
 SEC "5a3. BATTERY BEHAVIOUR  (the governor-owned switches)"
 # Is the governor actually quiet while the screen is off?

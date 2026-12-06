@@ -136,6 +136,9 @@ jobs:
             src/asb_habits.h \
             src/asb_unusual.h \
             src/asb_stage5.h \
+            src/asb_thermal.h \
+            src/asb_memnight.h \
+            src/asb_stage6.h \
             src/build_ndk_release.sh \
             src/DSP/asb_dsp.c \
             src/DSP/asb_effect_abi.h \
@@ -163,6 +166,8 @@ jobs:
             runtime/asb_smart7.sh \
             runtime/asb_smart_authority.sh \
             runtime/asb_morning_prefetch.sh \
+            runtime/asb_zram_recomp.sh \
+            runtime/asb_cached_procs.sh \
             runtime/asb_evolution.sh \
             runtime/asb_evolution.policy \
             runtime/asb_measure.gen \
@@ -792,6 +797,8 @@ jobs:
             "runtime/asb_smart7.sh" \
             "runtime/asb_smart_authority.sh" \
             "runtime/asb_morning_prefetch.sh" \
+            "runtime/asb_zram_recomp.sh" \
+            "runtime/asb_cached_procs.sh" \
             "runtime/asb_evolution.sh" \
             "runtime/asb_evolution.policy" \
             "runtime/asb_measure.gen" \
