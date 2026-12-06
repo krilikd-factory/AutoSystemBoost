@@ -5777,5 +5777,9 @@
   "sl_why_revoked": "ditarik",
   "sl_why_secondary": "algoritma sekunder lebih padat %s",
   "sl_why_trusted_next_app": "prediksi aplikasi berikutnya yang tepercaya",
-  "sl_why_veto_before_habit": "batas panas memotong sesi sebelum durasi biasanya"
+  "sl_why_veto_before_habit": "batas panas memotong sesi sebelum durasi biasanya",
+  "bridge_stuck_title": "Jembatan root tidak menjawab",
+  "bridge_stuck_body": "Pembacaan tidak selesai tepat waktu. Tidak ada yang diubah. Halaman tetap bisa dipakai; coba lagi sebentar lagi.",
+  "bridge_retry": "Coba lagi",
+  "bridge_stuck_status": "Tidak ada jawaban dari jembatan root"
 }

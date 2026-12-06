@@ -357,14 +357,44 @@ body::before, body::after {
   filter:
     drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6))
     drop-shadow(0 0 22px var(--accent-glow));
-  animation: asbSweep 5.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   margin-bottom: 6px;
 }
 
-@keyframes asbSweep {
-  0%        { background-position: 170% 0, 0 0; }  /* band parked off-LEFT */
-  45%, 100% { background-position: -70% 0, 0 0; }  /* ...crosses, rests off-RIGHT */
+/* webui-perf P3 (owner, 06.12.2026): the sweep is one pass every ten seconds over the header
+ * that is on screen, and it costs the page thread nothing.
+ *
+ * It used to move background-position of the clipped text forever (a 5.5 s endless keyframe loop):
+ * the browser cannot hand that to the compositor, so every frame of every page recalculated
+ * styles and repainted the wordmark - 60 style recalculations a second on an idle page, and
+ * on Settings two copies (its own header and Home's under it). The band is now a separate
+ * layer: a window (.asb-sheen) slides right by transform while a white copy of the name inside
+ * it (.asb-sheen-t) slides left by the same distance on the same clock, so the copy stays
+ * exactly over the letters and only the window's soft edges travel. Transform and opacity
+ * only - the compositor runs the 2.5 s pass, and between passes nothing animates. The layer
+ * sits beside the wordmark in a wrapper (.asb-name-wrap), not inside it: under the
+ * wordmark's drop-shadow filter the copy's transform could not be composited and every frame
+ * of the pass was restyled and repainted again. The wrapper is added to a header the first
+ * time it gets a pass and takes exactly the wordmark's box. asbSheenPass() runs a pass on the
+ * visible header alone; a hidden page or OS reduced motion runs none. The resting look
+ * (gradient, shadows, the band parked off the letters) is unchanged. */
+.asb-name-wrap { position: relative; }
+.asb-sheen {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 40%;
+  overflow: hidden; pointer-events: none; opacity: 0;
+  transform: translateX(-100%);
+  -webkit-mask-image: linear-gradient(105deg, transparent 0%, #000 50%, transparent 100%);
+  mask-image: linear-gradient(105deg, transparent 0%, #000 50%, transparent 100%);
 }
+/* The copy carries the wordmark's own classes (same font, size and fit tier); every paint
+ * property of the wordmark is reset here, in every theme. */
+html .asb-sheen > .asb-sheen-t.asb-sheen-t {
+  position: absolute; top: 0; left: 0; width: 250%; margin: 0;
+  transform: translateX(40%); white-space: nowrap;
+  background: none !important; filter: none !important; animation: none !important;
+  color: rgba(255, 255, 255, 0.92) !important; -webkit-text-fill-color: rgba(255, 255, 255, 0.92) !important;
+}
+html .asb-sheen > .asb-sheen-t.asb-sheen-t * { color: inherit !important; -webkit-text-fill-color: inherit !important; }
+html[data-asb-theme="light"] .asb-sheen > .asb-sheen-t.asb-sheen-t { color: rgba(255, 255, 255, 0.78) !important; -webkit-text-fill-color: rgba(255, 255, 255, 0.78) !important; }
 
 /* Entrance motion for freshly rendered lists. The class goes on only for hub/category
  * renders - never for search, which rebuilds on every keystroke and would flicker. */
@@ -419,10 +449,23 @@ body.live-active .page:not(.live-page) .dot::after, body.live-active .page:not(.
   animation-play-state: paused !important;
 }
 /* Pause preserves each native animation timeline. Removing and recreating animations during
- * rapid navigation made WebView occasionally leave the reopened header on a stale frame. */
-.live-page.open .logo-sphere-a, .live-page.open .logo-sphere-b, .live-page.open .logo-inner,
-.live-page.open .app-name, .live-page.open .dot, .live-page.open .dot::after {
+ * rapid navigation made WebView occasionally leave the reopened header on a stale frame.
+ * webui-perf N2: only the page in front runs - an open Monitor under Settings, Device or
+ * the report is open but covered, and its header kept animating (asb-top: asbNavSync). Not
+ * while the manager is in the background (html.asb-hidden below). */
+html:not(.asb-hidden) .live-page.open.asb-top .logo-sphere-a, html:not(.asb-hidden) .live-page.open.asb-top .logo-sphere-b,
+html:not(.asb-hidden) .live-page.open.asb-top .logo-inner, html:not(.asb-hidden) .live-page.open.asb-top .app-name,
+html:not(.asb-hidden) .live-page.open.asb-top .dot, html:not(.asb-hidden) .live-page.open.asb-top .dot::after {
   animation-play-state: running !important;
+}
+/* webui-perf N2 (B3): one rule for every page instead of the Monitor-only one above. The
+ * header decoration of any page that is not in front stands still, and nothing on the page
+ * moves while the manager is in the background (html.asb-hidden, set on visibilitychange). */
+.page:not(.asb-top) .logo-sphere-a, .page:not(.asb-top) .logo-sphere-b, .page:not(.asb-top) .logo-inner,
+.page:not(.asb-top) .app-name, .page:not(.asb-top) .dot, .page:not(.asb-top) .dot::after,
+.page:not(.asb-top) .ai-glow, .page:not(.asb-top) .zygisk-header-dot,
+html.asb-hidden *, html.asb-hidden *::before, html.asb-hidden *::after {
+  animation-play-state: paused !important;
 }
 
 /* dev66/buildfix3: calm never changes any visible header animation clock. The dev61 ticker
@@ -444,6 +487,7 @@ body.live-active .page:not(.live-page) .dot::after, body.live-active .page:not(.
   .live-page, .live-page.open, body.config-active #livePage.open { transform: translateX(-50%) !important; }
   body.live-active .page:not(.live-page), .page:not(.live-page) { transform: none !important; }
   .app-name { animation: none; background-position: -70% 0, 0 0; }
+  .asb-sheen { display: none !important; }
   .cfg-stagger > *, .profiles > * { animation: none !important; }
   .logo-sphere-a, .logo-sphere-b, .logo-inner { animation: none !important; }
   .pico-smart .ai-glow { animation: none !important; }
@@ -8511,6 +8555,147 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
 </div>
 
 <script>
+/* webui-perf N4: the WebUI's own error journal.
+ *
+ * An error on a tester's phone left no trace: there was no global handler, and about 180
+ * empty catch blocks swallowed what they caught. Script errors and unhandled promise
+ * rejections are now recorded here, and so is everything those catch blocks catch
+ * (asbCaught). A record is the time, the page, a short tag, the place (function and line) and
+ * the error's own text - never command output, never a path (a path in a message becomes
+ * <path>). Repeats of one place and text add to a count instead of a new line. The last 50
+ * records stay in this WebView's storage; asbdiag gets them when it is started from the WebUI
+ * (asbUiHealthCmd). */
+const ASB_UI_ERR_KEY = 'asb_ui_errlog_v1', ASB_UI_ERR_MAX = 50;
+const _asbUiErr = { n: 0, caught: 0, tags: Object.create(null), log: [], saveT: 0 };
+try {
+  const old = JSON.parse(localStorage.getItem(ASB_UI_ERR_KEY) || '[]');
+  if (Array.isArray(old)) _asbUiErr.log = old.filter(function (r) { return r && typeof r.m === 'string'; }).slice(-ASB_UI_ERR_MAX);
+} catch (_e) {}
+function asbUiErrClean(v, max) {
+  return String(v == null ? '' : v)
+    .replace(/(?:\/(?:data|sdcard|storage|mnt|system|vendor|odm|proc|sys|dev)\/)[^\s'"`|]*/g, '<path>')
+    .replace(/[^\x20-\x7e]+/g, ' ').replace(/\|/g, '/').replace(/\s+/g, ' ').trim().slice(0, max || 160);
+}
+function asbUiErrPlace(e, line) {
+  const st = e && typeof e.stack === 'string' ? e.stack.split('\n') : [];
+  for (let i = 0; i < st.length; i++) {
+    const m = /at (?:async )?(?:([A-Za-z0-9_$.<>]+) \()?[^()\s]*?:(\d+):\d+\)?\s*$/.exec(st[i]);
+    if (m) return asbUiErrClean((m[1] || 'anon').replace(/^Object\./, '') + '@' + m[2], 60);
+  }
+  return line ? '@' + line : '-';
+}
+function asbUiErr(tag, e, line) {
+  try {
+    const u = _asbUiErr;
+    u.n++;
+    tag = asbUiErrClean(tag || 'ui', 24);
+    u.tags[tag] = (u.tags[tag] || 0) + 1;
+    const msg = asbUiErrClean(e && e.message != null ? (e.name ? e.name + ': ' : '') + e.message : e, 160) || '-';
+    const place = asbUiErrPlace(e, line);
+    let page = 'home';
+    try { page = typeof asbNavCurrent === 'function' && document.body ? asbNavCurrent() : 'start'; } catch (_e) {}
+    const same = u.log.find(function (r) { return r.g === tag && r.w === place && r.m === msg; });
+    if (same) { same.c = (same.c || 1) + 1; same.t = Date.now(); same.p = page; }
+    else {
+      u.log.push({ t: Date.now(), p: page, g: tag, w: place, m: msg, c: 1 });
+      if (u.log.length > ASB_UI_ERR_MAX) u.log.splice(0, u.log.length - ASB_UI_ERR_MAX);
+    }
+    if (!u.saveT) u.saveT = setTimeout(function () {
+      u.saveT = 0;
+      try { localStorage.setItem(ASB_UI_ERR_KEY, JSON.stringify(u.log)); } catch (_e) {}
+    }, 1500);
+  } catch (_e) {}
+}
+/* What the former empty catch blocks catch: counted and journaled, never rethrown. */
+function asbCaught(e) { _asbUiErr.caught++; asbUiErr('caught', e); }
+window.addEventListener('error', function (ev) {
+  if (!ev || (ev.target && ev.target !== window)) return;          // resource load errors are not script errors
+  asbUiErr('window', ev.error || ev.message, ev.lineno);
+});
+window.addEventListener('unhandledrejection', function (ev) { asbUiErr('promise', ev ? ev.reason : ''); });
+
+/* webui-perf Q4: what the user feels, measured on the phone. Long tasks (50 ms and more on
+ * the page's thread) and input responsiveness (Event Timing: how long a tap took from the
+ * touch to the next paint, and how long it waited before its handler ran), counted per page
+ * for the session. One line per page goes into asbdiag. A WebView that lacks an entry type
+ * simply has no such line. */
+const _asbResp = { pages: Object.create(null), types: [] };
+function asbRespPage() {
+  const page = (function () { try { return typeof asbNavCurrent === 'function' && document.body ? asbNavCurrent() : 'start'; } catch (_e) { return 'start'; } })();
+  return _asbResp.pages[page] || (_asbResp.pages[page] = { lt: 0, ltSum: 0, ltMax: 0, inp: 0, inpMax: 0, inpSum: 0, delayMax: 0 });
+}
+(function asbRespWatch() {
+  if (typeof PerformanceObserver !== 'function') return;
+  const have = PerformanceObserver.supportedEntryTypes || [];
+  if (have.indexOf('longtask') >= 0) {
+    try {
+      new PerformanceObserver(function (list) {
+        const s = asbRespPage();
+        list.getEntries().forEach(function (en) {
+          const d = Math.round(en.duration || 0); s.lt++; s.ltSum += d; if (d > s.ltMax) s.ltMax = d;
+        });
+      }).observe({ type: 'longtask', buffered: true });
+      _asbResp.types.push('longtask');
+    } catch (_e) {}
+  }
+  if (have.indexOf('event') >= 0) {
+    try {
+      new PerformanceObserver(function (list) {
+        const s = asbRespPage();
+        list.getEntries().forEach(function (en) {
+          if (!en.interactionId) return;
+          const d = Math.round(en.duration || 0), w = Math.round(Math.max(0, (en.processingStart || 0) - (en.startTime || 0)));
+          s.inp++; s.inpSum += d; if (d > s.inpMax) s.inpMax = d; if (w > s.delayMax) s.delayMax = w;
+        });
+      }).observe({ type: 'event', buffered: true, durationThreshold: 40 });
+      _asbResp.types.push('event');
+    } catch (_e) {}
+  }
+})();
+
+/* webui-perf Q1/Q4/N4: one small file for asbdiag, written in the same shell that starts it
+ * from the WebUI (no call of its own). English key=value lines; labels and error texts are
+ * cleaned as above. asbdiag prints it in section 0a5. */
+const ASB_UI_HEALTH_FILE = '/data/adb/asb/webui_health.txt';
+function asbUiHealthText() {
+  const L = ['# ASB WebUI health - written by the WebUI when asbdiag was started from it'];
+  const b = typeof _asbBridge !== 'undefined' ? _asbBridge : null;
+  L.push('written=' + Math.floor(Date.now() / 1000));
+  const cv = /Chrome\/(\d+)/.exec(String(navigator.userAgent || ''));
+  L.push('webview=' + (cv ? 'Chrome/' + cv[1] : 'unknown'));
+  L.push('session_s=' + Math.round((performance.now() || 0) / 1000));
+  if (b) {
+    L.push('bridge_exec=calls=' + b.n + ' total_ms=' + b.sum + ' max_ms=' + b.max + ' avg_ms=' + (b.n ? Math.round(b.sum / b.n) : 0));
+    L.push('bridge_spawn=calls=' + b.spawn + ' start_total_ms=' + b.spawnStartSum + ' start_max_ms=' + b.spawnStartMax +
+      ' result_total_ms=' + b.spawnDoneSum + ' result_max_ms=' + b.spawnDoneMax + ' queued=' + b.spawnQueued +
+      ' deadline=' + b.deadline + ' failed=' + b.spawnFail + ' available=' + (typeof asbSpawnUsable === 'function' && asbSpawnUsable() ? 1 : 0));
+    L.push('bridge_detached_fallback=' + b.detachedFallback);
+    L.push('bridge_top=' + (b.top.map(function (x) { return asbUiErrClean(x.t, 48).replace(/[ =]/g, '_') + ':' + x.ms; }).join(' ') || '-'));
+  }
+  if (typeof asbJank !== 'undefined') L.push('jank=windows=' + asbJank.windows + ' reduced=' + asbJank.reduced + ' restored=' + asbJank.restored +
+    ' skipped_bridge=' + asbJank.skipped + ' effects=' + (typeof _asbEffectsMode !== 'undefined' ? (_asbEffectsMotion ? 'reduced' : _asbEffectsMode) + '/' + _asbEffectsReason : '-'));
+  L.push('resp_types=' + (_asbResp.types.join(',') || 'none'));
+  Object.keys(_asbResp.pages).sort().forEach(function (k) {
+    const s = _asbResp.pages[k];
+    L.push('resp_' + asbUiErrClean(k, 16) + '=longtasks=' + s.lt + ' total_ms=' + s.ltSum + ' max_ms=' + s.ltMax +
+      ' inputs=' + s.inp + ' input_max_ms=' + s.inpMax + ' input_avg_ms=' + (s.inp ? Math.round(s.inpSum / s.inp) : 0) + ' input_delay_max_ms=' + s.delayMax);
+  });
+  const tags = Object.keys(_asbUiErr.tags).sort().map(function (k) { return k + '=' + _asbUiErr.tags[k]; }).join(' ');
+  L.push('ui_errors=session=' + _asbUiErr.n + ' caught=' + _asbUiErr.caught + (tags ? ' ' + tags : '') + ' kept=' + _asbUiErr.log.length);
+  _asbUiErr.log.slice(-ASB_UI_ERR_MAX).forEach(function (r) {
+    L.push('ui_error=' + new Date(r.t).toISOString().replace(/\.\d+Z$/, 'Z') + '|' + asbUiErrClean(r.p, 16) + '|' + asbUiErrClean(r.g, 24) + '|' +
+      asbUiErrClean(r.w, 60) + '|x' + (r.c || 1) + '|' + asbUiErrClean(r.m, 160));
+  });
+  return L.join('\n');
+}
+function asbUiHealthCmd() {
+  let text = '';
+  try { text = asbUiHealthText(); } catch (_e) { return ''; }
+  const q = "'" + text.replace(/'/g, "'\\''") + "'";
+  return '{ mkdir -p /data/adb/asb && printf \'%s\\n\' ' + q + ' > ' + ASB_UI_HEALTH_FILE + '.tmp && mv -f ' + ASB_UI_HEALTH_FILE + '.tmp ' + ASB_UI_HEALTH_FILE + '; } 2>/dev/null; ';
+}
+</script>
+<script>
 /* switch.mp3 is gone (fix97): every UI sound is synthesised with WebAudio, which every
  * root-manager WebView has. The mp3 was only a fallback for a WebView without AudioContext,
  * yet it was fetched and decoded on every WebUI open. Without WebAudio the UI is silent;
@@ -8797,16 +8982,16 @@ function asbCalmArm() {
     const idle = performance.now() - _asbInputAt;
     if (idle < ASB_CALM_MS) { _asbCalmTimer = setTimeout(calmCheck, ASB_CALM_MS - idle + 50); return; }
     _asbCalmTimer = 0;
-    try { document.documentElement.classList.add('asb-calm'); } catch (e) {}
+    try { document.documentElement.classList.add('asb-calm'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   }, ASB_CALM_MS);
 }
 function asbCalmWake() {
   _asbInputAt = performance.now();
-  try { document.documentElement.classList.remove('asb-calm'); } catch (e) {}
+  try { document.documentElement.classList.remove('asb-calm'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   asbCalmArm();
 }
 ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (t) {
-  try { window.addEventListener(t, asbCalmWake, { passive: true, capture: true }); } catch (e) {}
+  try { window.addEventListener(t, asbCalmWake, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 });
 asbCalmArm();
 /* dev4: a job never runs while another page is open or opening. In dev2 the Live pass and the
@@ -8837,9 +9022,9 @@ function asbPageBusy() {
     clearTimeout(timer); timer = setTimeout(calm, 300000);
   }
   ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll'].forEach(function (t) {
-    try { window.addEventListener(t, wake, { passive: true, capture: true }); } catch (e) {}
+    try { window.addEventListener(t, wake, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   });
-  try { document.addEventListener('visibilitychange', function () { if (document.hidden) calm(); else wake(); }); } catch (e) {}
+  try { document.addEventListener('visibilitychange', function () { if (document.hidden) calm(); else wake(); }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   wake();
 })();
 function asbStartupLater(fn, gap, prio) {
@@ -8848,19 +9033,35 @@ function asbStartupLater(fn, gap, prio) {
   _asbLater.sort(function (a, b) { return a.prio - b.prio || a.seq - b.seq; });
   asbLaterPump();
 }
+/* webui-perf S3: reads that only fill a note or a hub tile (priority 2 and above: the live
+ * update status, the dumpsys audio look, the hub's kernel/camera counts) wait until the page
+ * has been open for four seconds, so the first touches meet as few root calls as possible.
+ * A more urgent job queued meanwhile does not wait behind such a job: it goes first. */
+const ASB_LATER_SETTLE_MS = 4000;
+let _asbLaterSettleAt = -1;
 function asbLaterPump() {
   if (_asbLaterBusy || !_asbLater.length) return;
   _asbLaterBusy = true;
   asbFirstFrame.then(function () {
+    if (_asbLaterSettleAt < 0) _asbLaterSettleAt = performance.now() + ASB_LATER_SETTLE_MS;
     const job = _asbLater.shift();
     const go = function () {
+      if (_asbLater.length && _asbLater[0].prio < job.prio) {
+        _asbLater.push(job);
+        _asbLater.sort(function (a, b) { return a.prio - b.prio || a.seq - b.seq; });
+        _asbLaterBusy = false;
+        asbLaterPump();
+        return;
+      }
+      const settle = job.prio > 1 ? _asbLaterSettleAt - performance.now() : 0;
+      if (settle > 0) { setTimeout(go, settle + 16); return; }
       const navWait = asbNavReadDelay();
       if (navWait > 0) { setTimeout(go, navWait); return; }
       const quiet = performance.now() - _asbInputAt;
       const need = job.prio > 0 ? ASB_LATER_IDLE_MS : ASB_LATER_QUIET_MS;
       if (quiet < need) { setTimeout(go, need - quiet + 16); return; }
       if (job.prio > 0 && asbPageBusy()) { setTimeout(go, 1000); return; }
-      Promise.resolve().then(job.fn).catch(function () {}).then(function () {
+      Promise.resolve().then(job.fn).catch(function (e) { if (typeof asbUiErr === 'function') asbUiErr('later-job', e); }).then(function () {
         _asbLaterBusy = false;
         asbLaterPump();
       });
@@ -8957,7 +9158,7 @@ function uiSoundPaintBtn() {
 }
 function uiSoundToggle() {
   _uiSoundOn = !_uiSoundOn;
-  try { localStorage.setItem('asb_ui_sound', _uiSoundOn ? '1' : '0'); } catch (e) {}
+  try { localStorage.setItem('asb_ui_sound', _uiSoundOn ? '1' : '0'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   uiSoundPaintBtn();
   if (_uiSoundOn) uiSound('toggle_on');
   toast(_uiSoundOn ? T('ui_sound_on', 'Interface sounds on - quiet while music, video or a call is playing')
@@ -9034,7 +9235,7 @@ function asbApplyDirection(lang) {
   try {
     document.documentElement.setAttribute('lang', lang);
     document.documentElement.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 
 /* A stored choice wins over the device language.
@@ -9050,7 +9251,7 @@ function asbApplyDirection(lang) {
 const ASB_LANG = (function() {
   try {
     var saved = null;
-    try { saved = localStorage.getItem('asb_lang'); } catch (e) {}
+    try { saved = localStorage.getItem('asb_lang'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     if (saved) {
       // 'en' is a valid choice and is NOT in ASB_LANGS - that list is the set of
       // translations layered over English, so English itself is absent from it. A
@@ -9111,7 +9312,7 @@ var I18N_READY;
               done(JSON.parse(x.responseText));
               return;
             }
-          } catch (e) {}
+          } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
           done(null);
         };
         x.onerror = x.onabort = x.ontimeout = function () { done(null); };
@@ -9122,7 +9323,7 @@ var I18N_READY;
   var want = (function () {
     try {
       var saved = null;
-      try { saved = localStorage.getItem('asb_lang'); } catch (e) {}
+      try { saved = localStorage.getItem('asb_lang'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       if (saved) {
         if (saved === 'en') return 'en';
         for (var j = 0; j < ASB_LANGS.length; j++) {
@@ -9133,18 +9334,18 @@ var I18N_READY;
       for (var i = 0; i < ASB_LANGS.length; i++) {
         if (l.indexOf(ASB_LANGS[i]) === 0) return ASB_LANGS[i];
       }
-    } catch (e) {}
+    } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     return 'en';
   })();
   function readEnglish() {
     return readLang('en').then(function (en) {
       if (en) I18N.en = en;
-      else { try { console.warn('ASB: English locale could not be read'); } catch (e) {} }
+      else { try { console.warn('ASB: English locale could not be read'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     });
   }
   I18N_READY = want === 'en' ? readEnglish() : readLang(want).then(function (loc) {
     if (loc) { I18N[want] = loc; return; }
-    try { console.warn('ASB: i18n/' + want + '.json could not be read; using English'); } catch (e) {}
+    try { console.warn('ASB: i18n/' + want + '.json could not be read; using English'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     return readEnglish();
   });
 })();
@@ -9261,7 +9462,7 @@ function asbSetTheme(theme) {
   try {
     localStorage.setItem('asb_theme', theme);
     localStorage.setItem('asb_glass_base', glassBase);
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   asbPaintThemeControls();
   uiSound('option');
 }
@@ -9363,7 +9564,7 @@ async function loadDeviceInfo() {
       const soc   = prettySoc(d.soc_code||'');
       const chip  = (d.soc_code||'').trim().toUpperCase() || 'DEVICE';
       deviceHeaderPaint(model, soc, chip);
-      try { localStorage.setItem(DEVICE_HEADER_CACHE_KEY, JSON.stringify({ t:Date.now(), model:model, soc:soc, chip:chip })); } catch (e) {}
+      try { localStorage.setItem(DEVICE_HEADER_CACHE_KEY, JSON.stringify({ t:Date.now(), model:model, soc:soc, chip:chip })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     } catch(e) {}
   })();
   try { await _deviceHeaderLoad; } finally { _deviceHeaderLoad = null; }
@@ -9388,11 +9589,11 @@ function asbPaintYield() {
     try {
       if (!document.hidden && typeof requestAnimationFrame === 'function')
         requestAnimationFrame(function () { setTimeout(fin, 0); });
-    } catch (e) {}
+    } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     setTimeout(fin, 80);
   });
 }
-function run(cmd) {
+function run(cmd, tag) {
   return new Promise(ok => {
     const cb = 'asb_' + (++_id) + '_' + Date.now();
     let done = false;
@@ -9406,10 +9607,184 @@ function run(cmd) {
     }
     window[cb] = finish;
     try {
-      if (typeof ksu !== 'undefined') ksu.exec(cmd, '{}', cb);
+      if (typeof ksu !== 'undefined') {
+        /* webui-perf Q1: ksu.exec returns when the shell has finished, so the time around the
+         * call is exactly how long the page's thread was held. */
+        const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+        try { ksu.exec(cmd, '{}', cb); }
+        finally { if (typeof asbBridgeNote === 'function') asbBridgeNote('exec', tag || cmd, (typeof performance !== 'undefined' ? performance.now() : 0) - t0); }
+      }
       else finish(1, '', 'no ksu');
     } catch (x) { finish(1, '', '' + x); }
   });
+}
+
+/* webui-perf Q1: bridge timing, kept in memory for asbdiag (asbUiHealthCmd). Calls, total and
+ * longest blocking time, the five slowest calls by a short label (a script name and its verb,
+ * or a batch's part keys - never arguments, paths or output), and for ksu.spawn the shell
+ * start (the part that still holds the page) apart from the time to the result. epoch moves
+ * on every call: the jank detector skips a frame interval in which the bridge ran. */
+const _asbBridge = { epoch: 0, n: 0, sum: 0, max: 0, top: [],
+  spawn: 0, spawnStartSum: 0, spawnStartMax: 0, spawnDoneSum: 0, spawnDoneMax: 0,
+  spawnQueued: 0, deadline: 0, spawnFail: 0, detachedFallback: 0, stuck: false };
+function asbBridgeLabel(cmd) {
+  const c = String(cmd || '');
+  if (/^(batch|detached|poll|spawn):/.test(c)) return c.slice(0, 48);
+  const m = /([A-Za-z0-9_]+)\.sh'?\s+'?([a-z][a-z0-9_-]{1,24})?/.exec(c);
+  if (m) return (m[1] + (m[2] ? ' ' + m[2] : '')).slice(0, 48);
+  const w = /^[\s({]*([A-Za-z0-9_.-]+)/.exec(c.split('/').pop() || '');
+  const first = /^[\s({]*([A-Za-z][A-Za-z0-9_-]*)/.exec(c);
+  return ((first && first[1]) || (w && w[1]) || '?').slice(0, 24);
+}
+function asbBridgeNote(kind, cmd, ms) {
+  const b = _asbBridge;
+  b.epoch++;
+  ms = Math.max(0, Math.round(Number(ms) || 0));
+  if (kind === 'exec') { b.n++; b.sum += ms; if (ms > b.max) b.max = ms; }
+  else if (kind === 'spawn-start') { b.spawn++; b.spawnStartSum += ms; if (ms > b.spawnStartMax) b.spawnStartMax = ms; }
+  else if (kind === 'spawn-done') { b.spawnDoneSum += ms; if (ms > b.spawnDoneMax) b.spawnDoneMax = ms; return; }
+  const label = (kind === 'exec' ? '' : 'spawn:') + asbBridgeLabel(cmd);
+  if (b.top.length < 5 || ms > b.top[b.top.length - 1].ms) {
+    b.top.push({ t: label, ms: ms });
+    b.top.sort(function (x, y) { return y.ms - x.ms; });
+    if (b.top.length > 5) b.top.length = 5;
+  }
+}
+
+/* webui-perf P1: reads that do not hold the page, through ksu.spawn when the manager has it.
+ *
+ * ksu.exec runs the whole command on the bridge while the page's thread waits. ksu.spawn (in
+ * KernelSU, KernelSU Next, APatch and KsuWebUIStandalone, read 06.12.2026) starts the shell -
+ * that part still waits - queues the command and returns; the output comes back as events. So
+ * a long read (the Device collector, the log digest, detached status scripts) no longer holds
+ * taps, Back or the slide. ksu.exec stays the path wherever spawn is missing or throws: the
+ * interface works on every manager it worked on before.
+ *
+ * The manager calls back once per output line, so the command's lines are joined with \037
+ * into chunks of 64 lines (awk; tr if awk is missing): a report of hundreds of lines is a few
+ * calls, not hundreds. The pipe hides the exit code, so the shell prints it as @@asb-rc:N on a line of its own;
+ * the command runs in its own subshell, so even an `exit` in it still reaches that line.
+ * The whole command is the first argument with an empty argument list - managers join
+ * arguments with spaces and no quoting. Only the page's own commands go through here.
+ *
+ * webui-perf N5: every spawned read has a deadline by kind - 5 s for quick reads, 30 s for
+ * diagnostics - instead of the general 180 s; at most three run at once and the rest wait
+ * their turn. A read past its deadline resolves as failed (stderr 'bridge deadline'), the
+ * page shows "The root bridge is not answering" with Retry, and a late answer is dropped. */
+const ASB_SPAWN_MAX = 3;
+const ASB_BRIDGE_DEADLINE_MS = { fast: 5000, diag: 30000 };
+const ASB_SPAWN_RC = '@@asb-rc:';
+let _asbSpawnSeq = 0, _asbSpawnActive = 0;
+const _asbSpawnQueue = [];
+function asbSpawnUsable() {
+  try { return typeof ksu !== 'undefined' && !!ksu && typeof ksu.spawn === 'function' && !asbSpawnUsable.off; }
+  catch (e) { return false; }
+}
+function asbSpawnWrap(cmd) {
+  return '{ ( ' + cmd + '\n) 2>/dev/null; printf \'\\n' + ASB_SPAWN_RC + '%s\\n\' "$?"; } | ' +
+    "if command -v awk >/dev/null 2>&1; then awk '{ printf \"%s\\037\", $0 } NR % 64 == 0 { printf \"\\n\"; fflush() } END { printf \"\\n\" }'; " +
+    "else tr '\\n' '\\037'; echo; fi";
+}
+function asbSpawnParse(raw) {
+  const text = String(raw || '').split('\x1f').join('\n');
+  /* The mark is printed after a newline of its own, so output without a final newline cannot
+   * hide it; that newline and one final newline of the output are dropped, as ksu.exec does. */
+  const at = text.lastIndexOf('\n' + ASB_SPAWN_RC);
+  if (at < 0) return { errno: 1, stdout: '', stderr: 'no exit mark' };
+  const rc = parseInt(text.slice(at + 1 + ASB_SPAWN_RC.length), 10);
+  let out = text.slice(0, at);
+  if (out.slice(-1) === '\n') out = out.slice(0, -1);
+  return { errno: isNaN(rc) ? 1 : rc, stdout: out, stderr: '' };
+}
+function runAsync(cmd, opt) {
+  opt = opt || {};
+  if (!asbSpawnUsable()) return run(cmd, opt.tag);
+  return new Promise(function (resolve) {
+    _asbSpawnQueue.push({ cmd: cmd, opt: opt, resolve: resolve });
+    if (_asbSpawnActive >= ASB_SPAWN_MAX) _asbBridge.spawnQueued++;
+    asbSpawnPump();
+  });
+}
+function asbSpawnPump() {
+  while (_asbSpawnActive < ASB_SPAWN_MAX && _asbSpawnQueue.length) {
+    const job = _asbSpawnQueue.shift();
+    _asbSpawnActive++;
+    asbSpawnStart(job);
+  }
+}
+function asbSpawnStart(job) {
+  const id = 'asbsp_' + (++_asbSpawnSeq) + '_' + Date.now();
+  const kind = job.opt.kind === 'diag' ? 'diag' : 'fast';
+  const limit = Number(job.opt.deadline) > 0 ? Number(job.opt.deadline) : ASB_BRIDGE_DEADLINE_MS[kind];
+  const t0 = performance.now();
+  let raw = '', done = false, exited = false;
+  const timer = setTimeout(function () {
+    _asbBridge.deadline++;
+    asbBridgeStuckSet(true);
+    finish({ errno: 1, stdout: '', stderr: 'bridge deadline' });
+  }, limit);
+  function finish(r) {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    /* A read past its deadline keeps a silent sink until the manager reports the exit, so its
+     * late events land nowhere; an ordinary end removes the name at once. */
+    if (exited) { try { delete window[id]; } catch (e) { window[id] = undefined; } }
+    else window[id] = { stdout: { emit: function () {} }, stderr: { emit: function () {} },
+      emit: function (ev) { if (ev === 'exit' || ev === 'error') { try { delete window[id]; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } } } };
+    _asbSpawnActive--;
+    if (r.errno === 0 || r.stderr !== 'bridge deadline') asbBridgeNote('spawn-done', job.cmd, performance.now() - t0);
+    if (r.stderr !== 'bridge deadline' && _asbBridge.stuck) asbBridgeStuckSet(false);
+    try { job.resolve(r); } finally { asbSpawnPump(); }
+  }
+  window[id] = {
+    stdout: { emit: function (ev, data) {
+      if (ev !== 'data' || done) return;
+      raw += String(data == null ? '' : data);
+      if (typeof job.opt.onChunk === 'function') {
+        try { job.opt.onChunk(raw.split('\x1f').join('\n')); } catch (e) { if (typeof asbUiErr === 'function') asbUiErr('spawn-chunk', e); }
+      }
+    } },
+    stderr: { emit: function () {} },
+    emit: function (ev) {
+      if (ev !== 'exit' && ev !== 'error') return;
+      exited = true;
+      finish(asbSpawnParse(raw));
+    }
+  };
+  try {
+    const s0 = performance.now();
+    try { ksu.spawn(asbSpawnWrap(job.cmd), '[]', '{}', id); }
+    finally { asbBridgeNote('spawn-start', job.opt.tag || job.cmd, performance.now() - s0); }
+  } catch (x) {
+    /* A manager whose spawn throws is not asked again this session; this read goes through
+     * ksu.exec, exactly as before P1. */
+    asbSpawnUsable.off = true;
+    _asbBridge.spawnFail++;
+    if (typeof asbUiErr === 'function') asbUiErr('spawn', x);
+    exited = true; done = true; clearTimeout(timer);
+    try { delete window[id]; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+    _asbSpawnActive--;
+    run(job.cmd, job.opt.tag).then(job.resolve, function () { job.resolve({ errno: 1, stdout: '', stderr: 'bridge error' }); })
+      .then(asbSpawnPump);
+  }
+}
+/* N5: the stuck state is page-visible only where a page waits on a spawned read (Device,
+ * report); the card it draws offers Retry. The flag clears with the next answered read. */
+function asbBridgeStuckSet(on) {
+  _asbBridge.stuck = !!on;
+  try { document.documentElement.classList.toggle('asb-bridge-stuck', !!on); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+}
+function asbBridgeStuckCard(onRetry) {
+  const card = logReportSec(T('bridge_stuck_title', 'The root bridge is not answering'));
+  card.classList.add('lgr-empty', 'asb-bridge-stuck-card');
+  card.setAttribute('role', 'alert');
+  card.appendChild(logReportNote(T('bridge_stuck_body', 'The read did not finish in time. Nothing was changed. The page stays usable; try again in a moment.'), true));
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'dev-zygisk-btn asb-bridge-retry';
+  b.textContent = T('bridge_retry', 'Retry');
+  b.onclick = function () { b.disabled = true; try { onRetry(); } catch (e) { if (typeof asbUiErr === 'function') asbUiErr('bridge-retry', e); } };
+  card.appendChild(b);
+  return card;
 }
 
 /* fix278: several reads through ONE root shell.
@@ -9455,8 +9830,15 @@ function asbWebUiPerfSnapshot() {
     batch: Object.assign({}, _asbBatchPerf),
     poll: { lastSuccess: _livePollMeta.lastSuccess, lastChange: _livePollMeta.lastChange,
       nextDelay: _livePollMeta.nextDelay },
-    frame: { queued: asbUiFrame.jobs.size, slowFrames: asbUiFrame.slowFrames },
-    effects: { mode: _asbEffectsMotion ? 'reduced' : _asbEffectsMode, reason: _asbEffectsReason }
+    frame: { queued: asbUiFrame.jobs.size, slowFrames: asbUiFrame.slowFrames,
+      jank: { windows: asbJank.windows, reduced: asbJank.reduced, restored: asbJank.restored, skipped: asbJank.skipped } },
+    effects: { mode: _asbEffectsMotion ? 'reduced' : _asbEffectsMode, reason: _asbEffectsReason },
+    bridge: { calls: _asbBridge.n, sumMs: _asbBridge.sum, maxMs: _asbBridge.max, top: _asbBridge.top.slice(),
+      spawn: _asbBridge.spawn, spawnStartMaxMs: _asbBridge.spawnStartMax, spawnDoneMaxMs: _asbBridge.spawnDoneMax,
+      deadline: _asbBridge.deadline, stuck: _asbBridge.stuck },
+    sheen: _asbSheenPasses,
+    resp: typeof _asbResp !== 'undefined' ? _asbResp.pages : null,
+    errors: typeof _asbUiErr !== 'undefined' ? _asbUiErr.n : 0
   };
 }
 async function runBatch(parts) {
@@ -9479,7 +9861,7 @@ async function runBatch(parts) {
   if (missing.length) {
     _asbBatchPerf.shells++;
     let r = null;
-    try { r = await run(runBatchCmd(missing)); } catch (e) { r = null; }
+    try { r = await run(runBatchCmd(missing), 'batch:' + missing.map(function (p) { return p[0]; }).slice(0, 3).join('+')); } catch (e) { r = null; }
     got = runBatchSplit(r ? r.stdout : '');
   }
   missing.forEach(function (p) {
@@ -9501,12 +9883,16 @@ async function runBatch(parts) {
 let _asbDetachedSeq = 0;
 function asbDetachedWait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 async function asbRunDetached(tag, cmd, maxMs) {
+  /* webui-perf P1: with ksu.spawn the command itself runs without holding the page, and its
+   * output comes back as events - no /dev file and no status polls. */
+  if (typeof asbSpawnUsable === 'function' && asbSpawnUsable())
+    return runAsync(cmd, { kind: 'diag', deadline: Math.max(1000, Number(maxMs) || 20000), tag: 'spawn:' + String(tag || 'job') });
   const f = '/dev/.asb_ui_' + String(tag || 'job').replace(/[^A-Za-z0-9_]/g, '') + '_' + (++_asbDetachedSeq) + '_' + Date.now();
   const part = f + '.part', mark = _ASB_PART + 'detached';
   let start = null;
   try {
     start = await run('( { ' + cmd + '; } > ' + shQuote(part) + ' 2>/dev/null; mv -f ' + shQuote(part) + ' ' + shQuote(f) +
-      ' ) </dev/null >/dev/null 2>&1 &');
+      ' ) </dev/null >/dev/null 2>&1 &', 'detached:' + String(tag || 'job'));
   } catch (e) { start = null; }
   if (!start || start.errno) return { errno: 1, stdout: '', stderr: 'detached start failed' };
   const limit = Date.now() + Math.max(1000, Number(maxMs) || 20000);
@@ -9517,13 +9903,18 @@ async function asbRunDetached(tag, cmd, maxMs) {
     let r = null;
     try {
       r = await run('if [ -f ' + shQuote(f) + ' ]; then cat ' + shQuote(f) + '; rm -f ' + shQuote(f) + '; echo; echo ' + shQuote(mark) +
-        '; elif [ -f ' + shQuote(part) + ' ]; then echo ' + shQuote(mark + ':running') + '; fi');
+        '; elif [ -f ' + shQuote(part) + ' ]; then echo ' + shQuote(mark + ':running') + '; fi', 'poll:' + String(tag || 'job'));
     } catch (e) { r = null; }
     const out = r && r.stdout != null ? String(r.stdout) : '';
     /* A manager that ends the whole process group with its shell leaves neither file. Two
      * such answers in a row mean the job is gone: read it the old, blocking way once. */
     if (out.indexOf(mark) < 0) {
-      if (++lost >= 2) return run(cmd);
+      /* webui-perf N3 (B5): the job's two files go in the same shell as the direct read, so a
+       * late result of the first copy cannot stay behind in /dev. */
+      if (++lost >= 2) {
+        if (typeof _asbBridge !== 'undefined') _asbBridge.detachedFallback++;
+        return run('rm -f ' + shQuote(f) + ' ' + shQuote(part) + ' 2>/dev/null; ' + cmd);
+      }
       continue;
     }
     lost = 0;
@@ -9534,7 +9925,7 @@ async function asbRunDetached(tag, cmd, maxMs) {
       return { errno: 0, stdout: body, stderr: '' };
     }
   }
-  try { run('rm -f ' + shQuote(f) + ' ' + shQuote(part)); } catch (e) {}
+  try { run('rm -f ' + shQuote(f) + ' ' + shQuote(part)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   return { errno: 1, stdout: '', stderr: 'detached timeout' };
 }
 async function asbRunBatchDetached(tag, parts, maxMs) {
@@ -9559,7 +9950,11 @@ function asbStartupSnapshot() {
       ['profile', 'cat ' + MD + '/current_profile 2>/dev/null || echo none'],
       ['state', 'cat /dev/.asb/state 2>/dev/null'],
       ['smart_pending', 'cat /data/adb/asb/smart_mode_enabled 2>/dev/null'],
-      ['boot', 'cat /proc/sys/kernel/random/boot_id 2>/dev/null']
+      ['boot', 'cat /proc/sys/kernel/random/boot_id 2>/dev/null'],
+      /* webui-perf N3 (B5): result files of detached reads that a closed WebUI never collected
+       * (/dev/.asb_ui_*) are removed once they are a minute old - in this first shell, no
+       * call of its own. A file younger than that may belong to a read still running. */
+      ['tmpclean', "find /dev -maxdepth 1 -name '.asb_ui_*' -mmin +1 -exec rm -f {} + 2>/dev/null; true"]
     ]).catch(function () { return null; });
   }
   return _asbStartupSnapshotRun;
@@ -9654,7 +10049,7 @@ function debugEtaLeft() {
 }
 function debugEtaStop() {
   if (_dawEta) {
-    try { if (_dawEta.anim) _dawEta.anim.cancel(); } catch (e) {}
+    try { if (_dawEta.anim) _dawEta.anim.cancel(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     if (_dawEta.tick) clearTimeout(_dawEta.tick);
   }
   _dawEta = null;
@@ -9825,7 +10220,7 @@ async function asbSendLogs() {
       debugActionWaitOpen('diag'); waitOpen = true;
       await debugFrame();
       toast(T('dbg_send_diag_first', 'Making a fresh asbdiag first · please wait'), 'asb');
-      const r = await run('sh ' + MD + '/runtime/asb_debug_support.sh diag-start 2>/dev/null');
+      const r = await run(asbUiHealthCmd() + 'sh ' + MD + '/runtime/asb_debug_support.sh diag-start 2>/dev/null');
       const i = debugActionText(r);
       if (r && r.errno === 0 && !i.error) {
         debugEtaShow(debugEtaRemain(i, +i.elapsed || 0), i.est_runs);
@@ -9877,7 +10272,7 @@ async function asbDebugAction(action) {
           action === 'diag' ? 'asbdiag started · please wait' : 'Infinite log is starting · please wait'), 'asb');
   try {
     const cmd = action === 'diag' ? 'diag-start' : 'full-day-start';
-    const r = await run('sh ' + MD + '/runtime/asb_debug_support.sh ' + cmd + ' 2>/dev/null');
+    const r = await run((action === 'diag' ? asbUiHealthCmd() : '') + 'sh ' + MD + '/runtime/asb_debug_support.sh ' + cmd + ' 2>/dev/null');
     const info = debugActionText(r);
     if (!r || r.errno !== 0 || info.error) {
       uiSound('error');
@@ -10302,20 +10697,77 @@ const asbUiFrame = {
     if (this.queued) return;
     this.queued = true;
     const self = this;
-    requestAnimationFrame(function () {
+    requestAnimationFrame(function (ts) {
       self.queued = false;
-      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-      if (!document.hidden && self.lastFrame && now > self.lastFrame && now - self.lastFrame < 1000) {
-        self.slowFrames = now - self.lastFrame > 80 ? self.slowFrames + 1 : 0;
-        if (self.slowFrames >= 3) asbEffectsSet('reduced', 'ui-jank');
-      } else self.slowFrames = 0;
-      self.lastFrame = now;
+      self.lastFrame = (typeof ts === 'number' && ts > 0) ? ts : ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
       const jobs = Array.from(self.jobs);
       self.jobs.clear();
-      jobs.forEach(function (fn) { try { fn(); } catch (_) {} });
+      jobs.forEach(function (fn) { try { fn(); } catch (e) { if (typeof asbUiErr === 'function') asbUiErr('frame-job', e); } });
+      asbJankKick();
     });
   }
 };
+/* webui-perf N1 (B1): the jank detector measures frames, not the gaps between frame requests.
+ *
+ * It compared each asbUiFrame.request frame with the previous REQUEST, so any pause of 80 ms
+ * to 1 s between two pieces of UI work counted as a slow frame, three of them in a row turned
+ * the look to "reduced" (no blur, no shadows) and nothing ever turned it back: three ordinary
+ * tab taps 600 ms apart were enough, on frames that all took 17 ms.
+ *
+ * Now UI work opens a short sample: the detector asks for 30 consecutive frames itself and
+ * compares each with the one just before it. An interval in which a root bridge call ran is
+ * not counted - ksu.exec holding the thread is a known wait, not a weak phone. 8 slow frames
+ * (over 80 ms) out of 30 make the look reduced; the full look comes back after 20 s with no
+ * slow frame, checked by one sample when that time is up. OS reduced motion stays in charge. */
+const asbJank = {
+  WINDOW: 30, NEED: 8, SLOW_MS: 80, QUIET_MS: 20000, GAP_MS: 1500,
+  on: false, frames: 0, seen: 0, slow: 0, last: 0, epoch: -1, endAt: -1e9, lastSlowAt: -1e9,
+  windows: 0, reduced: 0, restored: 0, skipped: 0, timer: 0
+};
+function asbJankNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+function asbJankKick(force) {
+  const j = asbJank;
+  if (j.on || document.hidden || _asbEffectsMotion) return;
+  if (!force && asbJankNow() - j.endAt < j.GAP_MS) return;
+  j.on = true; j.frames = 0; j.seen = 0; j.slow = 0; j.last = 0; j.epoch = -1;
+  try { requestAnimationFrame(asbJankFrame); } catch (e) { j.on = false; }
+}
+function asbJankFrame(ts) {
+  const j = asbJank;
+  if (document.hidden) { j.on = false; j.endAt = asbJankNow(); return; }
+  const now = (typeof ts === 'number' && ts > 0) ? ts : asbJankNow();
+  const epoch = typeof _asbBridge !== 'undefined' ? _asbBridge.epoch : 0;
+  if (j.last) {
+    j.seen++;
+    if (epoch !== j.epoch) j.skipped++;
+    else { j.frames++; if (now - j.last > j.SLOW_MS) { j.slow++; j.lastSlowAt = asbJankNow(); } }
+  }
+  j.last = now; j.epoch = epoch;
+  asbUiFrame.slowFrames = j.slow;
+  if (j.frames < j.WINDOW && j.seen < j.WINDOW * 3) { requestAnimationFrame(asbJankFrame); return; }
+  j.on = false; j.endAt = asbJankNow();
+  /* A sample the bridge kept interrupting ends without a verdict. */
+  if (j.frames < j.WINDOW) { asbJankRecheckArm(); return; }
+  j.windows++;
+  if (j.slow >= j.NEED) {
+    if (_asbEffectsMode !== 'reduced' && !_asbEffectsMotion) { j.reduced++; asbEffectsSet('reduced', 'ui-jank'); }
+  } else if (_asbEffectsMode === 'reduced' && _asbEffectsReason === 'ui-jank' && asbJankNow() - j.lastSlowAt >= j.QUIET_MS) {
+    j.restored++; asbEffectsSet('full', 'default');
+  }
+  asbJankRecheckArm();
+}
+/* While the jank fallback holds the look reduced, one sample after the quiet period decides
+ * whether the full look returns; this timer exists only in that state. */
+function asbJankRecheckArm() {
+  const j = asbJank;
+  if (j.timer || _asbEffectsMode !== 'reduced' || _asbEffectsReason !== 'ui-jank') return;
+  j.timer = setTimeout(function () {
+    j.timer = 0;
+    if (_asbEffectsMode !== 'reduced' || _asbEffectsReason !== 'ui-jank') return;
+    if (document.hidden) { asbJankRecheckArm(); return; }
+    asbJankKick(true);
+  }, Math.max(1000, j.QUIET_MS - (asbJankNow() - j.lastSlowAt)));
+}
 (function asbEffectsLifecycle() {
   let query = null;
   try { query = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)'); } catch (_) {}
@@ -10329,7 +10781,11 @@ const asbUiFrame = {
     if (query && query.addEventListener) query.addEventListener('change', changed);
     else if (query && query.addListener) query.addListener(changed);
   } catch (_) {}
-  document.addEventListener('visibilitychange', function () { asbUiFrame.lastFrame = 0; asbUiFrame.slowFrames = 0; });
+  document.addEventListener('visibilitychange', function () {
+    asbUiFrame.lastFrame = 0; asbUiFrame.slowFrames = 0;
+    asbJank.on = false; asbJank.last = 0; asbJank.frames = 0; asbJank.slow = 0;
+    if (!document.hidden) asbJankRecheckArm();
+  });
 })();
 
 let _liveTimer = null;
@@ -10734,7 +11190,7 @@ async function lvMeterPoll(force) {
   try {
     const r = await run(LV_METER_CMD);
     lvMeterApply((r && r.stdout) || '', false);
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 /* fix287: the Monitor opened with its battery card missing for seconds. The WebView is a new
  * page on every visit, so there was no reading to paint until three root shells (the drain
@@ -10750,7 +11206,7 @@ function lvMonCacheSave() {
   try {
     _lvMonCache.t = Date.now();
     localStorage.setItem(LV_MON_CACHE_KEY, JSON.stringify({ t: _lvMonCache.t, meter: _lvMonCache.meter, rom: _lvMonCache.rom, tiles: _lvMonCache.tiles, smart: _lvMonCache.smart }));
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function lvMonCacheRom(kv) {
   const out = {};
@@ -10771,7 +11227,7 @@ function lvMonCacheRestore() {
     if (d.tiles && typeof d.tiles === 'object') _lvMonCache.tiles = d.tiles;
     if (d.smart && typeof d.smart === 'object') _lvMonCache.smart = d.smart;
     _lvMonCache.loaded = true;
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 lvMonCacheRestore();
 /* fix290: cache the nine already-painted live cells as a VIEW, never as source counters.
@@ -11688,7 +12144,7 @@ async function lviRecordsAppend(src, tok) {
       sb.addEventListener('click', function () { liveInfoClose(); openConfigPage(); cfgOpenSmartLog(); });
       src.parentNode.insertBefore(sb, src.nextSibling);
     }
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 const LVI_TEXT = {
   cpu: ['lvi_cpu', 'Temperature of the CPU cores. ASB steers by one core sensor that it checks against its neighbours, so a stuck zone is never trusted; in Stock it is the hottest core. Up to about 45 °C is cool, short spikes when an app opens are normal, and throttling starts around 60 °C held for a while.'],
@@ -11930,7 +12386,7 @@ function lviHistSave(now) {
       });
     });
     localStorage.setItem(LVI_HIST_STORE, JSON.stringify({ v: 1, h: o }));
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function lviHistLoad() {
   if (_lviHistLoaded) return;
@@ -11947,7 +12403,7 @@ function lviHistLoad() {
       const cur = _lviHist[k] || [], first = cur.length ? cur[0].t : Infinity;
       _lviHist[k] = pts.filter(function (x) { return x.t < first; }).concat(cur);
     });
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function lviSample() {
   if (typeof document === 'undefined' || document.hidden || !document.querySelectorAll) return;
@@ -12556,7 +13012,7 @@ function liveInfoOpen(cell) {
    * opened in amber and "warm" in white. Copying the computed colour keeps every one of the
    * seventeen sheets in the tile's colour, in both themes. */
   iv.style.color = '';
-  try { if (val && typeof getComputedStyle === 'function') iv.style.color = getComputedStyle(val).color || ''; } catch (e) {}
+  try { if (val && typeof getComputedStyle === 'function') iv.style.color = getComputedStyle(val).color || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const explanation = lviFill(T(txt[0], txt[1]));
   if (typeof liveInfoExplanationSet === 'function') liveInfoExplanationSet(explanation);
   else _el('liveInfoText').textContent = explanation;
@@ -12614,7 +13070,7 @@ function liveInfoClose() {
   m.hidden = true;
   m.setAttribute('aria-hidden', 'true');
   const back = _liveInfoReturn; _liveInfoReturn = null;
-  if (back && back.isConnected !== false && back.focus) { try { back.focus(); } catch (e) {} }
+  if (back && back.isConnected !== false && back.focus) { try { back.focus(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
   navSyncSoon();
 }
 document.addEventListener('click', function (e) {
@@ -12633,7 +13089,7 @@ window.addEventListener('popstate', function (e) {
   try {
     const mo = new MutationObserver(navSyncSoon);
     mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'hidden'], subtree: true });
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 })();
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && liveInfoIsOpen()) { e.preventDefault(); liveInfoClose(); return; }
@@ -13413,7 +13869,7 @@ function cfgEnsureCaps() {
   if (_capsLoaded) return;
   _capsLoaded = true;
   cfgAfterEnter(function () {
-    cfgLoadCaps().then(function () { try { cfgRender(); } catch (e) {} });
+    cfgLoadCaps().then(function () { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } });
   }, function () { _capsLoaded = false; });
 }
 
@@ -13688,7 +14144,7 @@ async function gnssXtraToggle() {
   const on = (_gnssXtra.st.state || 'off') !== 'off';
   _gnssXtra.busy = true; gnssXtraPaint();
   let o = '';
-  try { o = ((await run('sh ' + MD + '/runtime/asb_gnss_xtra.sh ' + (on ? 'undo' : 'apply'))) || {}).stdout || ''; } catch (e) {}
+  try { o = ((await run('sh ' + MD + '/runtime/asb_gnss_xtra.sh ' + (on ? 'undo' : 'apply'))) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _gnssXtra.busy = false;
   if (/^result=ok/m.test(o)) toast(on ? T('inf_gnss_undone', 'GPS experiment undone · after a reboot') : T('inf_gnss_started', 'GPS experiment starts after a reboot'), 'ok');
   else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
@@ -13743,7 +14199,7 @@ async function aaWifiToggle() {
   const on = _aaWifi.st.on === '1';
   _aaWifi.busy = true; aaWifiPaint();
   let o = '';
-  try { o = ((await run('sh ' + MD + '/runtime/asb_aa_wifi.sh ' + (on ? 'disable' : 'enable'))) || {}).stdout || ''; } catch (e) {}
+  try { o = ((await run('sh ' + MD + '/runtime/asb_aa_wifi.sh ' + (on ? 'disable' : 'enable'))) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _aaWifi.busy = false;
   if (/^result=ok/m.test(o)) toast(on ? T('inf_aa_done_off', 'Android Auto fix off') : T('inf_aa_done_on', 'Android Auto fix on'), 'ok');
   else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
@@ -13798,7 +14254,7 @@ async function cnGmsToggle() {
   const on = (_cnGms.st.state || 'off') !== 'off';
   _cnGms.busy = true; cnGmsPaint();
   let o = '';
-  try { o = ((await run('sh ' + MD + '/runtime/asb_cn_gms.sh ' + (on ? 'undo' : 'apply'))) || {}).stdout || ''; } catch (e) {}
+  try { o = ((await run('sh ' + MD + '/runtime/asb_cn_gms.sh ' + (on ? 'undo' : 'apply'))) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _cnGms.busy = false;
   if (/^result=ok/m.test(o)) toast(on ? T('inf_cng_undone', 'China mode back · after a reboot') : T('inf_cng_started', 'Google features from the next boot'), 'ok');
   else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
@@ -14039,7 +14495,7 @@ async function batteryFixPaint() {
   if (_bfxTimer) { clearTimeout(_bfxTimer); _bfxTimer = 0; }
   if (!_el('bfxRun')) return;
   let txt = '';
-  try { const r = await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' status'); txt = String((r && (r.stdout != null ? r.stdout : r)) || ''); } catch (e) {}
+  try { const r = await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' status'); txt = String((r && (r.stdout != null ? r.stdout : r)) || ''); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const mode = bfxPaintFrom(bfxParse(txt));
   const card = _el('bfxCard');
   const onScreen = !!(card && (typeof document === 'undefined' || !document.body || !document.body.contains || document.body.contains(card)));
@@ -14054,7 +14510,7 @@ async function batteryFixRun() {
     return;
   }
   if (mode === 'stop') {
-    try { await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' stop'); } catch (e) {}
+    try { await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' stop'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     toast(T('bfx_stopping', 'Recompiling stops after the current app'), 'perf');
     batteryFixPaint();
     return;
@@ -14068,7 +14524,7 @@ async function batteryFixRun() {
   _bfxArmed = 0;
   uiSound('success');
   let out = '';
-  try { const r = await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + (mode === 'resume' ? ' run resume' : ' run')); out = String((r && (r.stdout != null ? r.stdout : r)) || ''); } catch (e) {}
+  try { const r = await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + (mode === 'resume' ? ' run resume' : ' run')); out = String((r && (r.stdout != null ? r.stdout : r)) || ''); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (/compile=busy/.test(out)) toast(T('bfx_busy', 'Recompiling is already running'), 'perf');
   else if (/compile=resumed/.test(out)) toast(T('bfx_resumed', 'Continuing after the apps already done; the statistics reset waits for the end'), 'ok');
   else if (/result=armed/.test(out)) toast(T('bfx_started', 'Started: apps are being recompiled; the statistics reset follows the reboot'), 'ok');
@@ -14088,7 +14544,7 @@ async function bfxRebootHold() {
   return true;
 }
 async function batteryFixCancel() {
-  try { await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' cancel'); } catch (e) {}
+  try { await run('sh ' + shQuote(BATTERY_FIX_SCRIPT) + ' cancel'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _bfxArmed = 0;
   toast(T('bfx_cancelled', 'Scheduled reset cancelled'), 'ok');
   batteryFixPaint();
@@ -15554,7 +16010,7 @@ function cfgInfLater(key, fn) {
       await asbPaintYield();
       if (gen !== _cfgInfQueue.gen || !_cfgOpen || document.hidden) break;
       const next = _cfgInfQueue.fns.shift();
-      try { await next.fn(); } catch (e) {}
+      try { await next.fn(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     }
     if (gen === _cfgInfQueue.gen) { _cfgInfQueue.fns = []; _cfgInfQueue.armed = false; }
   }, function () { if (gen === _cfgInfQueue.gen) { _cfgInfQueue.fns = []; _cfgInfQueue.armed = false; } });
@@ -15726,13 +16182,13 @@ async function infFixRun(id, a, undo) {
       const before = okVal ? await infAdviceReadConfig() : null;
       if (before) {
         _cfgVals = before;
-        try { await cfgSet(a.key, a.value, null); } catch (e) {}
+        try { await cfgSet(a.key, a.value, null); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         const after = await infAdviceReadConfig();
         state = after && infAdviceValue(after, a.key) === a.value ? 'on' : 'fail';
         if (a.rec) _infAdviceResults.push({ key: a.key, target: a.value, state: state === 'on' ? 'applied' : 'failed' });
       }
     } else if (a.kind === 'profile') {
-      if (typeof go === 'function') { try { await go(a.p); } catch (e) {} }
+      if (typeof go === 'function') { try { await go(a.p); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
       state = _selectedProfile === a.p ? 'on' : 'fail';
     } else {
       const prev = _infFixState[id] || {};
@@ -15875,7 +16331,7 @@ async function infAdviceLoad(manual) {
   }
   _infAdviceLoading = true; _infAdviceError = ''; infAdvicePaint();
   let out = '';
-  try { out = runText(await run('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null')); } catch (e) {}
+  try { out = runText(await runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest' })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const d = parseLogReport(out);
   _infAdviceLoading = false;
   if (d.ok) { _infAdviceData = d; _infAdviceAt = Date.now(); _infAdviceResults = []; logReportCacheSet(out); }
@@ -15897,7 +16353,7 @@ async function infAdviceApply() {
   /* Refresh all related state for cfgSet(), but use the separate direct read below as the
    * authoritative changed-since-preview guard: cfgLoad() also returns false for an unchanged
    * successful read, so its boolean alone cannot prove that the config was readable. */
-  try { await cfgLoad(true); } catch (e) {}
+  try { await cfgLoad(true); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const before = await infAdviceReadConfig();
   if (!before) {
     recs.forEach(function (rec) { _infAdviceResults.push({ key: rec.key, target: rec.value, state: 'failed' }); });
@@ -15913,7 +16369,7 @@ async function infAdviceApply() {
        * deliberately keeps its own immutable recs/result records and reacquires the new DOM
        * nodes in infAdvicePaint(); no detached button or optimistic _cfgVals value decides
        * whether the write succeeded. */
-      try { await cfgSet(rec.key, rec.value, null); } catch (e) {}
+      try { await cfgSet(rec.key, rec.value, null); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       _infAdviceResults.push({ key: rec.key, target: rec.value, state: 'pending' });
     }
   }
@@ -15922,7 +16378,7 @@ async function infAdviceApply() {
     if (res.state === 'changed') return;
     res.state = after && infAdviceValue(after, res.key) === res.target ? 'applied' : 'failed';
   });
-  try { await cfgLoad(true); } catch (e) {}
+  try { await cfgLoad(true); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _infAdviceBusy = false;
   const applied = _infAdviceResults.filter(function (x) { return x.state === 'applied'; }).length;
   const failed = _infAdviceResults.filter(function (x) { return x.state === 'failed'; }).length;
@@ -16101,7 +16557,7 @@ async function soterAutoToggle() {
   const want = _soterAuto === '1' ? 'off' : 'on';
   _soterBusy = true; sw.className = 'cfg-switch' + (_soterAuto === '1' ? ' on' : '') + ' busy';
   let r = null;
-  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' auto ' + want); } catch (e) {}
+  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' auto ' + want); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _soterBusy = false;
   const m = /^soter\|auto\|state=([01])$/m.exec(r && r.stdout != null ? String(r.stdout) : '');
   if (m && m[1] === (want === 'on' ? '1' : '0')) {
@@ -16165,7 +16621,7 @@ async function soterFixLoad(manual) {
   const seq = ++_soterSeq;
   if (manual) uiSound('nav');
   let r = null;
-  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' status'); } catch (e) {}
+  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' status'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (seq !== _soterSeq || !_el('soterCard')) return;
   soterPaint(soterParse(r && r.stdout != null ? String(r.stdout) : ''));
 }
@@ -16177,7 +16633,7 @@ async function soterFixRun() {
   btn.disabled = true; if (_el('soterRefresh')) _el('soterRefresh').disabled = true;
   const chip = _el('soterChip'); if (chip) { chip.className = 'bfx-chip is-run'; chip.textContent = T('soter_running', 'Repairing…'); }
   let r = null;
-  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' run'); } catch (e) {}
+  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' run'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _soterBusy = false;
   if (seq !== _soterSeq || !_el('soterCard')) return;
   const res = soterParse(r && r.stdout != null ? String(r.stdout) : '');
@@ -16317,7 +16773,7 @@ async function junkCleanupPaint(manual) {
   junkChip('run', T('junk_scan', 'Scanning…'));
   if (manual) uiSound('nav');
   let response = null;
-  try { response = await run('sh ' + shQuote(JUNK_CLEANUP_SCRIPT) + ' status'); } catch (e) {}
+  try { response = await run('sh ' + shQuote(JUNK_CLEANUP_SCRIPT) + ' status'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (seq !== _junkSeq || !_el('junkCard')) return;
   const text = response && response.stdout != null ? String(response.stdout) : '';
   junkStatusPaint(junkParse(text));
@@ -16333,7 +16789,7 @@ async function junkCleanupRun() {
   _junkArmed = 0; _junkBusy = true; const seq = ++_junkSeq;
   junkButtons(false); junkChip('run', T('junk_running', 'Cleaning…'));
   let response = null;
-  try { response = await run('sh ' + shQuote(JUNK_CLEANUP_SCRIPT) + ' run'); } catch (e) {}
+  try { response = await run('sh ' + shQuote(JUNK_CLEANUP_SCRIPT) + ' run'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (seq !== _junkSeq || !_el('junkCard')) { _junkBusy = false; return; }
   _junkBusy = false;
   const parsed = junkParse(response && response.stdout != null ? String(response.stdout) : '');
@@ -16801,7 +17257,7 @@ async function ctFlagsEnsure() {
   if (_ctFlagsAsked) return;
   _ctFlagsAsked = true;
   let r = null;
-  try { r = await run('sh ' + shQuote(CAMTOOLS_SCRIPT) + ' flags'); } catch (e) {}
+  try { r = await run('sh ' + shQuote(CAMTOOLS_SCRIPT) + ' flags'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const p = ctParse(r && r.stdout != null ? String(r.stdout) : '');
   if (p.other.flags) { _ctFlags = { webcam: p.other.flags.webcam === '1' ? '1' : '0', launch: p.other.flags.launch === '1' ? '1' : '0' }; if (typeof hubExtrasSave === 'function') hubExtrasSave({ ct: _ctFlags }); cfgHubRepaintIfShowing(); }
 }
@@ -16906,7 +17362,7 @@ async function ctLoad(manual) {
   if (manual) uiSound('nav');
   let r = null;
   const ctCmd = 'sh ' + shQuote(CAMTOOLS_SCRIPT) + ' status';
-  try { r = await (typeof asbRunDetached === 'function' ? asbRunDetached('camtools', ctCmd, 25000) : run(ctCmd)); } catch (e) {}
+  try { r = await (typeof asbRunDetached === 'function' ? asbRunDetached('camtools', ctCmd, 25000) : run(ctCmd)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (seq !== _ctSeq || !_el('ctWcCard')) return;
   const p = ctParse(r && r.stdout != null ? String(r.stdout) : '');
   ctWebcamPaint(p.webcam);
@@ -16920,7 +17376,7 @@ async function ctLoad(manual) {
 async function ctCommand(args) {
   _ctBusy = true;
   let r = null;
-  try { r = await run('sh ' + shQuote(CAMTOOLS_SCRIPT) + ' ' + args); } catch (e) {}
+  try { r = await run('sh ' + shQuote(CAMTOOLS_SCRIPT) + ' ' + args); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _ctBusy = false;
   return ctParse(r && r.stdout != null ? String(r.stdout) : '');
 }
@@ -17088,7 +17544,7 @@ function cfgSmartNetworkRefresh() {
     try {
       const cmd = 'for f in /sys/class/net/wlan[0-9]*/tx_queue_len; do [ -r "$f" ] || continue; d=${f%/tx_queue_len}; d=${d##*/}; printf "%s|" "$d"; cat "$f"; done';
       r = await asbRunDetached('smartnet', cmd, 5000);
-    } catch (e) {}
+    } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     if (_cfgGroup !== 'net' || seq !== _cfgSmartNet.seq) return;
     _cfgSmartNet.values = r && r.errno === 0 ? cfgSmartNetworkParse(r.stdout) : [];
     cfgRender();
@@ -17227,7 +17683,7 @@ async function kernelPanelLoad(force) {
   if (_kernelPanel.loading || (_kernelPanel.loaded && !force)) return;
   const seq = ++_kernelPanel.seq;
   _kernelPanel.loading = true;
-  if (_cfgGroup === 'kernel') { try { cfgRender(); } catch (e) {} }
+  if (_cfgGroup === 'kernel') { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
   let b = null;
   try {
     const kParts = [
@@ -17235,7 +17691,7 @@ async function kernelPanelLoad(force) {
       ['wakeup', 'sh ' + shQuote(MD + '/runtime/asb_wakeup_blocker.sh') + ' status']
     ];
     b = await (typeof asbRunBatchDetached === 'function' ? asbRunBatchDetached('kernel', kParts, 30000) : runBatch(kParts));
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (seq !== _kernelPanel.seq) return;
   ASB_IO_SCHEDULERS = b && b.controls && b.controls.errno === 0 ? kernelSchedulerOptionsParse(b.controls.stdout) : null;
   _kernelPanel.controls = b && b.controls && b.controls.errno === 0 ? kernelControlParse(b.controls.stdout) : Object.create(null);
@@ -17838,7 +18294,7 @@ async function kernelWakeupSave(clearAll) {
     r = await run(owner + ' set --always' + always.map(function (n) { return ' ' + shQuote(n); }).join('')
       + ' --sleep' + sleep.map(function (n) { return ' ' + shQuote(n); }).join('')
       + ' && ' + owner + ' status');
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const lines = String(r && r.stdout || '').split(/\r?\n/);
   const line = lines.filter(function (x) { return x.indexOf('wakeup_blocker|') === 0; })[0] || '';
   const p = line.split('|'), verdict = p[1] || 'failed';
@@ -18290,7 +18746,7 @@ async function cfgLoadV64State(pre) {
       /* Last entry wins: an earlier failure that was later fixed must not keep warning. */
       _ledger[f[2]] = { result: f[6], reason: f[7] || '', req: f[3], now: f[5] };
     });
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   try {
     const result = (pre && pre.trials) || await run(CFG_TRIALS_CMD);
     const raw = (result && result.stdout) || '';
@@ -18302,7 +18758,7 @@ async function cfgLoadV64State(pre) {
       const k = g('key');
       if (k) _trials[k] = { value: g('trial_value'), prev: g('previous_value'), expires: parseInt(g('expires') || '0', 10) };
     });
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 
 function trialHoursLeft(k) {
@@ -18321,7 +18777,7 @@ function trialExpired(k) {
  * a change applied without the person knowing what it does here. */
 async function cfgTrialStart(key, val) {
   let pv = null;
-  try { pv = await run("sh " + MD + "/runtime/asb_policy_preview.sh " + key + " " + val); } catch (e) {}
+  try { pv = await run("sh " + MD + "/runtime/asb_policy_preview.sh " + key + " " + val); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (!runOk(pv)) {
     toast(runText(pv) || T('trial_no_preview', 'No preview available for this setting.'), 'bad');
     return;
@@ -18329,7 +18785,7 @@ async function cfgTrialStart(key, val) {
   const body = runText(pv) || T('trial_no_preview', 'No preview available for this setting.');
   if (!confirm(body + '\n\n' + T('trial_confirm_q', 'Start a 12-hour trial? It reverts on its own unless you confirm it.'))) return;
   let out = null;
-  try { out = await run("sh " + MD + "/runtime/asb_trial.sh start " + key + " " + val + " 12"); } catch (e) {}
+  try { out = await run("sh " + MD + "/runtime/asb_trial.sh start " + key + " " + val + " 12"); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const text = runText(out);
   if (!runOk(out)) {
     toast(text || T('trial_failed', 'Could not start the trial'), 'bad');
@@ -18342,7 +18798,7 @@ async function cfgTrialStart(key, val) {
 
 async function cfgTrialAction(key, act) {
   let out = null;
-  try { out = await run("sh " + MD + "/runtime/asb_trial.sh " + act + " " + key); } catch (e) {}
+  try { out = await run("sh " + MD + "/runtime/asb_trial.sh " + act + " " + key); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const text = runText(out);
   if (!runOk(out)) {
     toast(text || T('trial_action_failed', 'Action failed'), 'bad');
@@ -18649,7 +19105,7 @@ let _hubExtrasCache = (function () {
 function hubExtrasSave(part) {
   const next = Object.assign({}, _hubExtrasCache || {}, part, { t: Date.now() });
   _hubExtrasCache = next;
-  try { localStorage.setItem(HUB_EXTRAS_KEY, JSON.stringify(next)); } catch (e) {}
+  try { localStorage.setItem(HUB_EXTRAS_KEY, JSON.stringify(next)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function kernelWakeupSavedAny(wb) {
   return !!(wb && ((wb.savedAlways && wb.savedAlways.length) || (wb.saved && wb.saved.length) || (wb.savedSleep && wb.savedSleep.length)));
@@ -18695,7 +19151,7 @@ function cfgHubExtrasEnsure() {
 }
 function cfgHubRepaintIfShowing() {
   if (typeof _cfgOpen !== 'undefined' && _cfgOpen && !_cfgGroup && !_cfgSearch && _cfgHubSig !== cfgHubSig()) {
-    try { cfgRender(); } catch (e) {}
+    try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   }
 }
 function cfgRenderHub(list) {
@@ -19446,7 +19902,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
                     ' || cmd vibrator vibrate -f 120 -a ' + _amp + ' 2>/dev/null' +
                     ' || cmd vibrator vibrate 120 2>/dev/null');
               }
-            } catch (e) {}
+            } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
           }
         }
       };
@@ -19850,7 +20306,7 @@ function cfgRenderSearch(list) {
       const pos = inp.selectionStart;
       cfgRender();
       const again = document.querySelector('.cfg-search');
-      if (again && document.activeElement !== again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
+      if (again && document.activeElement !== again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     }, 90);
   };
   wrap.appendChild(inp);
@@ -20024,7 +20480,7 @@ function cfgRender() {
    * again in the middle of the motion. */
   if (!_cfgSearch && (_cfgGroup || 'hub') === _cfgShownScreen && performance.now() < _cfgEnterUntil) {
     if (!_cfgRepaintTimer) _cfgRepaintTimer = setTimeout(function () {
-      _cfgRepaintTimer = 0; try { cfgRender(); } catch (e) {}
+      _cfgRepaintTimer = 0; try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     }, Math.max(0, _cfgEnterUntil - performance.now()) + 16);
     return;
   }
@@ -20283,7 +20739,7 @@ async function cfgSet(key, val, ctl) {
     _cfgVals[key] = val;
     _fix.forEach(function(c) { _cfgVals[c.key] = c.val; });
     /* The other card changed too: re-draw so it no longer shows "on", then explain why. */
-    if (_fix.length) { try { cfgRender(); } catch (e) {} }
+    if (_fix.length) { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     cfgRuleNotice(key, _fix, _notes);
     // Sync the card highlight straight away. A full cfgRender() would work too but it
     // would collapse whatever description the user currently has expanded.
@@ -20294,8 +20750,8 @@ async function cfgSet(key, val, ctl) {
         if (cfgIsActive(_it, val)) _row.classList.add('is-on');
         else _row.classList.remove('is-on');
       }
-    } catch (e) {}
-    try { cfgConsoleRefreshFrom(ctl); } catch (e) {}
+    } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+    try { cfgConsoleRefreshFrom(ctl); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     // The safe writer atomically updates the module config and snapshot under
     // one lock. Keeping the two writes in separate WebUI shell commands used
     // to allow a reboot/import race to create split-brain configuration.
@@ -20348,7 +20804,7 @@ async function cfgSet(key, val, ctl) {
           res = m ? m[1] : '';
           const f = /freed_kib=(\d+)/.exec((r && r.stdout) || '');
           freed = f ? parseInt(f[1], 10) : 0;
-        } catch (e) {}
+        } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         const mb = freed >= 1024 ? T('t_lsp_freed', ' \u00b7 %s MB of old logs deleted').replace('%s', (freed / 1024).toFixed(freed >= 10240 ? 0 : 1)) : '';
         if (res === 'off_after_reboot') toast(T('t_lsp_off', 'LSPosed verbose log: off after a reboot') + mb, 'good');
         else if (res === 'already_off') toast(T('t_lsp_already', 'LSPosed verbose log is already off') + mb, 'good');
@@ -20357,7 +20813,7 @@ async function cfgSet(key, val, ctl) {
         else if (res === 'absent') toast(T('t_lsp_absent', 'LSPosed is not installed'), 'warn');
         else {
           toast(T('t_lsp_manual', 'This LSPosed keeps the setting differently - switch Verbose log off in its manager'), 'warn');
-          try { await run('sh ' + shQuote(MD + '/runtime/asb_lsposed.sh') + ' open 2>/dev/null'); } catch (e) {}
+          try { await run('sh ' + shQuote(MD + '/runtime/asb_lsposed.sh') + ' open 2>/dev/null'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         }
         await loadLspStatus();
         cfgRender();
@@ -20371,7 +20827,7 @@ async function cfgSet(key, val, ctl) {
           const r = await run('sh ' + shQuote(MD + '/runtime/' + script) + ' apply 2>/dev/null');
           const m = /result=([a-z_]+)/.exec((r && r.stdout) || '');
           res = m ? m[1] : '';
-        } catch (e) {}
+        } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         if (key === 'heytap_mcs') {
           if (res === 'disabled' || res === 'already_disabled')
             toast(T('t_hey_off', 'HeyTap MCS disabled · package-state read-back confirmed'), 'good');
@@ -20394,9 +20850,9 @@ async function cfgSet(key, val, ctl) {
       }
       if (/^zygisk_/.test(key)) {
         /* fix272: app processes read only the generated policy file, never governor.conf. */
-        try { await run('sh ' + shQuote(MD + '/runtime/asb_zygisk.sh') + ' sync >/dev/null 2>&1'); } catch (e) {}
-        try { run('MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_module_desc.sh') + ' refresh >/dev/null 2>&1'); } catch (e) {}
-        await zygiskHeaderRefresh();
+        try { await run('sh ' + shQuote(MD + '/runtime/asb_zygisk.sh') + ' sync >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        try { run('MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_module_desc.sh') + ' refresh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        await zygiskHeaderRefresh(true);
         toast(cfgToastText(key, val) + (applyModeOf(key) === APPLY_NEXT
           ? T('t_cfg_next', ' \u00b7 restart the app') : T('t_cfg_live', ' \u00b7 applied')), cfgToastType(key));
         cfgRender();
@@ -20411,7 +20867,7 @@ async function cfgSet(key, val, ctl) {
         try {
           const nr = await run('sh ' + shQuote(MD + '/runtime/asb_night_charge.sh') + ' apply 2>/dev/null');
           nc = nightChargeParse(nr && nr.stdout);
-        } catch (e) {}
+        } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         _nightCharge = Object.assign(_nightCharge, nc);
         const nb = nightChargeBadge(nc.state);
         const ncOff = key === 'night_charge_enable' && String(val) !== '1' && nc.state !== 'restore_failed';
@@ -20427,7 +20883,7 @@ async function cfgSet(key, val, ctl) {
         // The toast has to say so too. This ran the script and then fell through to the
         // generic "after a reboot" message, so the card said one thing and the popup said
         // the opposite about the same action - reported exactly that way.
-        try { await run('sh ' + MD + '/runtime/asb_log_apply.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_log_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20445,7 +20901,7 @@ async function cfgSet(key, val, ctl) {
       // so the card said "applies immediately" and the toast said "after a reboot", and the
       // toast was the one telling the truth.
       if (key === 'doze_trim_whitelist' || key === 'doze_level') {
-        try { await run('sh ' + MD + '/runtime/asb_doze_apply.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_doze_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20456,7 +20912,7 @@ async function cfgSet(key, val, ctl) {
           await run(String(val) === '1'
             ? 'command -v resetprop >/dev/null 2>&1 && resetprop -n audio.safemedia.bypass true'
             : 'command -v resetprop >/dev/null 2>&1 && resetprop --delete audio.safemedia.bypass');
-        } catch (e) {}
+        } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_saved', ' \u00b7 reboot to apply'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20466,7 +20922,7 @@ async function cfgSet(key, val, ctl) {
       // was frozen - the card said so while the toast still said "after a reboot", because
       // nothing here was calling the script. Same class of mismatch as the two before it.
       if (key === 'gms_freeze') {
-        try { await run('sh ' + MD + '/runtime/asb_gms_freeze.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_gms_freeze.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_next', ' \u00b7 restart the app'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20475,7 +20931,7 @@ async function cfgSet(key, val, ctl) {
       // Network offload knobs: applied by asb_net_offload.sh, which reads the config
       // and writes the sysfs entries directly - no reboot involved.
       if (key === 'net_rps' || key === 'net_txqueue') {
-        try { await run('sh ' + MD + '/runtime/asb_net_offload.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_net_offload.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         if (key === 'net_txqueue' && _cfgGroup === 'net') cfgSmartNetworkRefresh();
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
@@ -20487,15 +20943,15 @@ async function cfgSet(key, val, ctl) {
       // Same reconcile path: the watcher re-reads the threshold on the spot,
       // so telling the user to reboot for it was simply wrong.
       if (key === 'radio_policy_enable' || key === 'net_wifi_leave') {
-        try { await run('sh ' + MD + '/runtime/asb_lpm.sh refresh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_lpm.sh refresh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         /* fix134: the rung also sets (or gives back) Android's avoid-bad-Wi-Fi switch, which
          * only the net-apply pass writes - it never ran from this card. net_apply reconciles
          * the watcher itself. */
         if (key === 'net_wifi_leave') {
-          try { await run('sh ' + MD + '/runtime/asb_net_apply.sh >/dev/null 2>&1'); } catch (e) {}
-          try { await loadNetResult(); } catch (e) {}
+          try { await run('sh ' + MD + '/runtime/asb_net_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+          try { await loadNetResult(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         }
-        try { await run('sh ' + MD + '/runtime/asb_wifi_fallback.sh reconcile >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_wifi_fallback.sh reconcile >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' · applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20504,7 +20960,7 @@ async function cfgSet(key, val, ctl) {
       // Athena is an OEM service: the state changes now, but a process already running
       // keeps whatever it started with - hence NEXT rather than LIVE.
       if (key === 'athena_service') {
-        try { await run('sh ' + MD + '/runtime/asb_athena_apply.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_athena_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_next', ' \u00b7 restart the app'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20514,7 +20970,7 @@ async function cfgSet(key, val, ctl) {
       // unbinds immediately, returning the stock file), but the display stack reads that
       // config at boot - the toast says reboot because reboot is when it takes effect.
       if (key === 'ltpo_force') {
-        try { await run('sh ' + MD + '/runtime/asb_ltpo_apply.sh apply >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_ltpo_apply.sh apply >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         await loadLtpoStatus();
         toast(cfgToastText(key, val) + T('t_cfg_saved', ' · reboot to apply'), cfgToastType(key));
         cfgRender();
@@ -20524,7 +20980,7 @@ async function cfgSet(key, val, ctl) {
       // mmfeed_off: identical contract - bind now, effect when the feedback service
       // restarts at boot, so the toast honestly says reboot.
       if (key === 'mmfeed_off') {
-        try { await run('sh ' + MD + '/runtime/asb_mmfeed_apply.sh apply >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_mmfeed_apply.sh apply >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         await loadMmfeedStatus();
         toast(cfgToastText(key, val) + T('t_cfg_saved', ' · reboot to apply'), cfgToastType(key));
         cfgRender();
@@ -20535,14 +20991,14 @@ async function cfgSet(key, val, ctl) {
       // first enable may spawn the app once to create its data dir, so say applying.
       // Re-applies the profile, which is what writes the uclamp tiers.
       if (key === 'perf_ceiling_pct') {
-        try { await run('sh ' + MD + '/apply_profile.sh $(cat ' + MD + '/current_profile 2>/dev/null || echo balanced) >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/apply_profile.sh $(cat ' + MD + '/current_profile 2>/dev/null || echo balanced) >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
         return;
       }
       if (key === 'gnss_trim') {
-        try { await run('sh ' + MD + '/runtime/asb_gnss_trim.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_gnss_trim.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         /* On: it acts only on a long screen-off, so "applied" would be untrue right now.
          * Off: the release runs immediately, so "applied" is. */
         toast(cfgToastText(key, val) + (String(val) === '1'
@@ -20555,7 +21011,7 @@ async function cfgSet(key, val, ctl) {
       if (key === 'net_lte_light') {
         /* The WebUI is open, so the screen is on: screen_on starts the traffic watcher when
          * this is on, and gives 5G back at once when it is turned off (fix114). */
-        try { await run('sh ' + MD + '/runtime/asb_lte_screenoff.sh screen_on >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_lte_screenoff.sh screen_on >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20565,7 +21021,7 @@ async function cfgSet(key, val, ctl) {
         /* Plan 4 L2: on allows 2G on each SIM now (the boot pass repeats it); off gives the
          * saved masks back. The script reads each write back; partial is said, not hidden. */
         let o = '';
-        try { o = ((await run('sh ' + MD + '/runtime/asb_calls_2g.sh ' + (val === '1' ? 'apply' : 'restore'))) || {}).stdout || ''; } catch (e) {}
+        try { o = ((await run('sh ' + MD + '/runtime/asb_calls_2g.sh ' + (val === '1' ? 'apply' : 'restore'))) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         const ok = /^result=(ok|off)$/m.test(o);
         toast(cfgToastText(key, val) + (ok ? T('t_cfg_live', ' \u00b7 applied') : T('t_cfg_c2g_partial', ' \u00b7 not every SIM took it - see asbdiag')), ok ? cfgToastType(key) : 'warn');
         cfgRender();
@@ -20573,7 +21029,7 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       if (key === 'wakelock_fitness') {
-        try { await run('sh ' + MD + '/runtime/asb_wakelock_watch.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_wakelock_watch.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         /* Both directions run now: limit applies to the installed step/fitness apps,
          * protect gives back what limit took. After the run we re-probe the fitness
          * ledgers: on a ROM that does not enforce the WAKE_LOCK app-op (seen on
@@ -20593,7 +21049,7 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       if (key === 'ltpo_idle_speed') {
-        try { await run('sh ' + MD + '/runtime/asb_ltpo_apply.sh touch-restart >/dev/null 2>&1; sleep 1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_ltpo_apply.sh touch-restart >/dev/null 2>&1; sleep 1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         await loadLtpoStatus();
         toast(cfgToastText(key, val) + (_cfgVals['ltpo_force'] !== '1'
           ? T('t_cfg_needs_ltpo', ' \u00b7 works once Force LTPO Refresh is on')
@@ -20603,7 +21059,7 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       if (key === 'ltpo_peak_force') {
-        try { await run('sh ' + MD + '/runtime/asb_ltpo_apply.sh touch-restart >/dev/null 2>&1; sleep 1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_ltpo_apply.sh touch-restart >/dev/null 2>&1; sleep 1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         await loadLtpoStatus();
         toast(cfgToastText(key, val) + (String(val) === '1' && _cfgVals['ltpo_force'] !== '1'
           ? T('t_cfg_needs_ltpo', ' \u00b7 works once Force LTPO Refresh is on')
@@ -20613,7 +21069,7 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       if (key === 'ltpo_video') {
-        try { await run('sh ' + MD + '/runtime/asb_ltpo_video.sh reconcile >/dev/null 2>&1; sleep 1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_ltpo_video.sh reconcile >/dev/null 2>&1; sleep 1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         await loadLtpoStatus();
         toast(cfgToastText(key, val) + (String(val) === '1'
           ? T('t_cfg_video', ' \u00b7 acts during video playback')
@@ -20623,7 +21079,7 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       if (key === 'wakelock_action') {
-        try { await run('sh ' + MD + '/runtime/asb_wakelock_watch.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_wakelock_watch.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         /* On: it acts only on a long screen-off, so "applied" would be untrue right now.
          * Off: the release runs immediately, so "applied" is. */
         toast(cfgToastText(key, val) + (String(val) === '1'
@@ -20634,14 +21090,14 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       if (GMS_KEYS.indexOf(key) >= 0) {
-        try { await run('sh ' + MD + '/runtime/asb_gms_trim.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_gms_trim.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
         return;
       }
       if (ANIM_KEYS.indexOf(key) >= 0) {
-        try { await run('sh ' + MD + '/runtime/asb_anim_apply.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_anim_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20649,7 +21105,7 @@ async function cfgSet(key, val, ctl) {
       }
       if (key === 'cpu_vendor_unlock') {
         let vr = null;
-        try { vr = await run('sh ' + MD + '/runtime/asb_vendor_cap.sh sync 2>/dev/null'); } catch (e) {}
+        try { vr = await run('sh ' + MD + '/runtime/asb_vendor_cap.sh sync 2>/dev/null'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         const vres = (/^result=([a-z_]+)/m.exec(vr ? runText(vr) : '') || [])[1] || 'failed';
         if (vres === 'lifted' || vres === 'stock') toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         else if (vres === 'unsupported') toast(T('vcap_unsupported', 'This phone has no vendor CPU ceiling ASB can lift; nothing was changed'), 'warn');
@@ -20661,7 +21117,7 @@ async function cfgSet(key, val, ctl) {
       }
       if (key === 'bt_ldac_quality' || key === 'bt_ldac_rate') {
         let lr = null;
-        try { lr = await run('sh ' + MD + '/runtime/asb_bt_codec.sh apply 2>/dev/null'); } catch (e) {}
+        try { lr = await run('sh ' + MD + '/runtime/asb_bt_codec.sh apply 2>/dev/null'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         const lres = (/^result=([a-z_]+)/m.exec(lr ? runText(lr) : '') || [])[1] || 'failed';
         if (lres === 'started' || lres === 'running' || lres === 'stock') toast(cfgToastText(key, val) + T('t_cfg_saved_checking', ' \u00b7 saved, checking the headset'), cfgToastType(key));
         else toast(T('ldac_helper_missing', 'LDAC helper is not available in this build; nothing was changed'), 'warn');
@@ -20673,7 +21129,7 @@ async function cfgSet(key, val, ctl) {
       if (key === 'bt_a2dp_offload') {
         /* Audio policy and the Bluetooth stack choose offload or CPU encoding once, when they start:
          * the script records the choice, the next boot applies it (post-fs-data, before both start). */
-        try { await run('sh ' + MD + '/runtime/asb_audio_apply.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_audio_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_audio_reboot', ' \u00b7 reboot to apply'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20682,7 +21138,7 @@ async function cfgSet(key, val, ctl) {
       // The two system-tweak keys share one script; neither was calling it, so both sat
       // in the config until the next boot while claiming otherwise.
       if (key === 'phantom_procs') {
-        try { await run('sh ' + MD + '/runtime/asb_system_tweaks.sh >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/runtime/asb_system_tweaks.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) +
               T('t_cfg_next', ' \u00b7 restart the app'),
               cfgToastType(key));
@@ -20694,14 +21150,14 @@ async function cfgSet(key, val, ctl) {
        * profile now, not at the next boot. */
       if (key === 'sustained_temp_mode') {
         try { await run('sh ' + shQuote(MD + '/runtime/asb_config_safe.sh') + ' set sustained_temp_user_override ' +
-                        (String(val) === 'manual' ? '1' : '0') + ' ' + shQuote(snap) + ' >/dev/null 2>&1'); } catch (e) {}
+                        (String(val) === 'manual' ? '1' : '0') + ' ' + shQuote(snap) + ' >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       }
       /* BG_TRIM_LEVEL is applied by service.sh at boot, not by the governor. Off has a live
        * half - hand the buckets back now; safe/aggressive take the next boot, and the toast
        * says so instead of "applied". */
       if (key === 'BG_TRIM_LEVEL') {
         if (String(val) === 'off') {
-          try { await run('sh ' + MD + '/runtime/asb_bg_buckets.sh restore >/dev/null 2>&1'); } catch (e) {}
+          try { await run('sh ' + MD + '/runtime/asb_bg_buckets.sh restore >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
           toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         } else {
           toast(cfgToastText(key, val) + T('t_cfg_saved', ' \u00b7 reboot to apply'), cfgToastType(key));
@@ -20713,14 +21169,14 @@ async function cfgSet(key, val, ctl) {
       /* The UX toggles are read by the profile apply, not by the governor: re-apply the
        * current profile, the same way perf_ceiling_pct does. */
       if (key === 'UX_MANAGE_OEM_TOGGLES' || key === 'UX_MANAGE_TIMEOUTS') {
-        try { await run('sh ' + MD + '/apply_profile.sh $(cat ' + MD + '/current_profile 2>/dev/null || echo balanced) >/dev/null 2>&1'); } catch (e) {}
+        try { await run('sh ' + MD + '/apply_profile.sh $(cat ' + MD + '/current_profile 2>/dev/null || echo balanced) >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
         return;
       }
       if (GOV_KEYS.indexOf(key) >= 0) {
-        try { await run(MD + '/bin/asb reload >/dev/null 2>&1'); } catch (e) {}
+        try { await run(MD + '/bin/asb reload >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20730,8 +21186,8 @@ async function cfgSet(key, val, ctl) {
         // cfgSet() committed sustained_temp_enter and sustained_temp_mode=manual
         // together through asb_config_safe.sh. The marker is separate state, not
         // configuration, and tells boot-time calibration not to rewrite a user choice.
-        try { await run("mkdir -p /data/adb/asb && : > /data/adb/asb/thermal_user_set"); } catch (e) {}
-        try { await run(MD + '/bin/asb reload >/dev/null 2>&1'); } catch (e) {}
+        try { await run("mkdir -p /data/adb/asb && : > /data/adb/asb/thermal_user_set"); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        try { await run(MD + '/bin/asb reload >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -20757,11 +21213,11 @@ async function cfgSet(key, val, ctl) {
       // until the user navigated away and came back.
       // Awaited, not backgrounded: the result file it writes is what the badge reads, and
       // rendering before it exists would show the previous verdict.
-      try { await run('sh ' + MD + '/runtime/asb_net_apply.sh >/dev/null 2>&1'); } catch (e) {}
+      try { await run('sh ' + MD + '/runtime/asb_net_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       await loadNetResult();
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (key === 'athena_service') {
-      try { await run('sh ' + MD + '/runtime/asb_athena_apply.sh >/dev/null 2>&1'); } catch (e) {}
+      try { await run('sh ' + MD + '/runtime/asb_athena_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (key === 'doze_level') {
       // Applied live: DeviceIdleController watches this key with a ContentObserver, so the
@@ -20770,7 +21226,7 @@ async function cfgSet(key, val, ctl) {
       // This started as a standalone `if` above the chain, which ran the script and then
       // fell through to the generic "reboot to apply" toast. The setting was already
       // active by then, so that message was simply wrong.
-      try { await run('sh ' + MD + '/runtime/asb_doze_apply.sh >/dev/null 2>&1'); } catch (e) {}
+      try { await run('sh ' + MD + '/runtime/asb_doze_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (HAPTIC_KEYS.indexOf(key) >= 0) {
       try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_haptics_apply.sh'); } catch(e) {}
@@ -20782,7 +21238,7 @@ async function cfgSet(key, val, ctl) {
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (key === 'CAMERA_PREVIEW_TNR') {
       let cr = null;
-      try { cr = await run('sh ' + shQuote(CAMTOOLS_SCRIPT) + ' preview apply'); } catch (e) {}
+      try { cr = await run('sh ' + shQuote(CAMTOOLS_SCRIPT) + ' preview apply'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       const cl = String((cr && cr.stdout) || '').trim().split('\n').filter(function(line) {
         return line.indexOf('camtools|preview|') === 0;
       }).pop() || '';
@@ -20799,7 +21255,7 @@ async function cfgSet(key, val, ctl) {
       /* The kernel, not the saved config, decides whether this was applied. The helper's
        * scalar verdict is rendered as text; unsupported/read-only/mismatch never become success. */
       let kr = null;
-      try { kr = await run('sh ' + shQuote(MD + '/runtime/asb_kernel_controls.sh') + ' apply ' + shQuote(key)); } catch (e) {}
+      try { kr = await run('sh ' + shQuote(MD + '/runtime/asb_kernel_controls.sh') + ' apply ' + shQuote(key)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       const kv = String((kr && kr.stdout) || '').trim().split('\n').filter(function (line) {
         return line.indexOf(key + '|') === 0;
       }).pop() || '';
@@ -20819,7 +21275,7 @@ async function cfgSet(key, val, ctl) {
       /* Settings persistence is not the same as an accepted write. The owner returns one
        * scalar verdict after read-back, including exact-baseline restore and stock-unowned. */
       let dr = null;
-      try { dr = await run('sh ' + shQuote(MD + '/runtime/asb_display_ui_apply.sh') + ' apply ' + shQuote(key)); } catch (e) {}
+      try { dr = await run('sh ' + shQuote(MD + '/runtime/asb_display_ui_apply.sh') + ' apply ' + shQuote(key)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       const dl = String((dr && dr.stdout) || '').trim().split('\n').filter(function(line) {
         return line.indexOf(key + '|') === 0;
       }).pop() || '';
@@ -20862,7 +21318,7 @@ async function cfgSet(key, val, ctl) {
         .split('\n')
         .filter(function (x) { return x.indexOf('asb_config_safe:') === 0; })[0] || '';
       _why = _why.replace('asb_config_safe:', '').trim();
-    } catch (e) {}
+    } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     uiSound('error');
     toast(T('t_cfg_err', '\u2717 Failed to write config') + (_why ? ': ' + _why : ''), 'err');
   }
@@ -20962,7 +21418,7 @@ function asbUpdPaint(kv) {
   if (!box) return;
   const m = asbUpdModel(kv);
   let dismissed = '';
-  try { dismissed = localStorage.getItem('asb_upd_dismissed') || ''; } catch (e) {}
+  try { dismissed = localStorage.getItem('asb_upd_dismissed') || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _asbUpdModel = m ? Object.assign({ key: asbUpdKey(kv) }, m) : null;
   if (!m || dismissed === asbUpdKey(kv)) { box.hidden = true; return; }
   box.classList.toggle('warn', m.tone === 'warn');
@@ -20988,7 +21444,7 @@ async function asbUpdRefresh() {
   if (kv.view === 'live_applying' && _asbUpdPoll < 40) { _asbUpdPoll++; setTimeout(asbUpdRefresh, 3000); }
 }
 function asbUpdDismiss() {
-  if (_asbUpdModel) { try { localStorage.setItem('asb_upd_dismissed', _asbUpdModel.key); } catch (e) {} }
+  if (_asbUpdModel) { try { localStorage.setItem('asb_upd_dismissed', _asbUpdModel.key); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
   const box = _el('updNote');
   if (box) box.hidden = true;
 }
@@ -21245,7 +21701,7 @@ async function cfgResetSettings() {
   const r = await run('sh ' + shQuote(writer) + ' import ' + shQuote(shipped) + ' ' + shQuote(snapshot) + ' ' + cfgProfileArgs());
   if (!r || r.errno !== 0) { toast(cfgResultText(r) || T('cfg_reset_all_fail', 'Could not reset category settings'), 'bad'); return false; }
   /* A deliberate reset: the config guard must never undo it at the next boot. */
-  try { await run('sh ' + shQuote(MD + '/runtime/asb_config_guard.sh') + ' mark-reset'); } catch (e) {}
+  try { await run('sh ' + shQuote(MD + '/runtime/asb_config_guard.sh') + ' mark-reset'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   await cfgLoad(true); cfgRender();
   toast(T('cfg_reset_all_done', 'Category settings reset to ASB defaults'), 'good'); return true;
 }
@@ -21302,7 +21758,7 @@ function cfgSetLang(l) {
      swapping it in place would leave anything already drawn in the old language. A reload
      is one visible blink and no half-translated screen. */
   uiSound('option');
-  try { localStorage.setItem('asb_lang', l); } catch (e) {}
+  try { localStorage.setItem('asb_lang', l); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   location.reload();
 }
 
@@ -21489,7 +21945,7 @@ async function wlManualLoad() {
   await asbPaintYield();
   if (tok !== _wlManual.tok || m.hidden) return;
   let r = null;
-  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' manual-status 2>/dev/null'); } catch (e) {}
+  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' manual-status 2>/dev/null'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (tok !== _wlManual.tok || m.hidden) return;
   if (!r || r.errno !== 0) { wlManualPaint({scan:'unavailable',selected:0,rows:[]}); return; }
   wlManualPaint(wlManualParse(runText(r)));
@@ -21524,7 +21980,7 @@ async function wlManualSet(a) {
   _el('wlManualRefresh').disabled = true;
   wlManualPaint(_wlManual.rows.length ? {scan:'ok',selected:_wlManual.rows.filter(function(x){return x.selected;}).length,rows:_wlManual.rows} : {scan:'unavailable',selected:0,rows:[]});
   let r = null;
-  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' manual-set ' + shQuote(a.pkg) + ' ' + (a.selected ? 'restore' : 'ignore')); } catch (e) {}
+  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' manual-set ' + shQuote(a.pkg) + ' ' + (a.selected ? 'restore' : 'ignore')); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const out = r ? runText(r) : '', res = (/^result=([a-z_]+)/m.exec(out) || [])[1] || 'failed';
   if (tok === _wlManual.tok) {
     let msg;
@@ -21703,7 +22159,7 @@ async function wlServiceLoad() {
   await asbPaintYield();
   if (tok !== _wlService.tok || m.hidden || pkg !== _wlService.pkg) return;
   let r = null;
-  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-list ' + shQuote(pkg) + ' 2>/dev/null'); } catch (e) {}
+  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-list ' + shQuote(pkg) + ' 2>/dev/null'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (tok !== _wlService.tok || m.hidden || pkg !== _wlService.pkg) return;
   const d = r && r.errno === 0 ? wlServiceParse(runText(r), pkg) : { scan: 'unavailable', selected: 0, rows: [], workers: {} };
   _wlService.workers = d.workers || {};
@@ -21750,7 +22206,7 @@ async function wlServiceSet(a) {
   _el('wlServiceRefresh').disabled = true;
   wlServicePaint({ scan: 'ok', selected: _wlService.rows.filter(function (x) { return x.selected; }).length, rows: _wlService.rows });
   let r = null;
-  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-set ' + shQuote(pkg) + ' ' + (a.selected ? 'restore ' : 'disable ') + shQuote(a.comp) + (a.selected ? '' : ' ' + shQuote(a.kind || 'service') + (a.manual ? ' manual' : ''))); } catch (e) {}
+  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-set ' + shQuote(pkg) + ' ' + (a.selected ? 'restore ' : 'disable ') + shQuote(a.comp) + (a.selected ? '' : ' ' + shQuote(a.kind || 'service') + (a.manual ? ' manual' : ''))); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const out = r ? runText(r) : '', res = (/^result=([a-z_]+)/m.exec(out) || [])[1] || 'failed';
   if (tok === _wlService.tok) {
     let msg;
@@ -21940,7 +22396,7 @@ async function wlCmpPickOpen() {
   list.appendChild(bfxEl('div', 'wl-manual-loading', T('cmp_pick_loading', 'Reading installed user apps…')));
   await asbPaintYield();
   let r = null;
-  try { r = await run('pm list packages -3 2>/dev/null'); } catch (e) {}
+  try { r = await run('pm list packages -3 2>/dev/null'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (tok !== _wlCmpPick.tok || m.hidden) return;
   const pkgs = [];
   runText(r || {}).split('\n').forEach(function (ln) { const p = ln.replace(/^package:/, '').trim(); if (dozePkgOk(p) && pkgs.indexOf(p) < 0) pkgs.push(p); });
@@ -21979,7 +22435,7 @@ async function wlComponentsRestore(a) {
   if (_wlComponents.busy) return;
   _wlComponents.busy = true; const tok = ++_wlComponents.tok; wlComponentsPaint({ scan:'ok', selected:_wlComponents.rows.length, rows:_wlComponents.rows });
   let r = null;
-  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-set ' + shQuote(a.pkg) + ' restore ' + shQuote(a.comp)); } catch (e) {}
+  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-set ' + shQuote(a.pkg) + ' restore ' + shQuote(a.comp)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (tok === _wlComponents.tok) wlComponentsToast(r ? runText(r) : '', true);
   _wlComponents.busy = false;
   if (tok === _wlComponents.tok && !_el('wlComponentsModal').hidden) await wlComponentsLoad();
@@ -21999,7 +22455,7 @@ async function wlComponentsManualSet() {
   _wlComponents.armed = ''; _wlComponents.busy = true; const tok = ++_wlComponents.tok;
   wlComponentsPaint({ scan:'ok', selected:_wlComponents.rows.length, rows:_wlComponents.rows });
   let r = null;
-  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-set ' + shQuote(m[1]) + ' disable ' + shQuote(comp) + ' ' + kind + ' manual'); } catch (e) {}
+  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_wakelock_watch.sh') + ' component-set ' + shQuote(m[1]) + ' disable ' + shQuote(comp) + ' ' + kind + ' manual'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (tok === _wlComponents.tok) {
     wlComponentsToast(r ? runText(r) : '', false);
     if (r && /^result=disabled$/m.test(runText(r))) input.value = '';
@@ -22059,7 +22515,7 @@ function dozeKeepLabels(pkgs) {
       const l = x && x.appLabel != null ? String(x.appLabel).trim() : '';
       if (x && x.packageName && l && l !== x.packageName) map[x.packageName] = l;
     });
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   return map;
 }
 
@@ -22780,7 +23236,7 @@ async function nfApply() {
   try {
     const st = nfParse(((await run('sh ' + shQuote(NF_SCRIPT) + ' status')) || {}).stdout);
     _nf.findings = st.findings;
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (nfIsOpen()) nfRenderList();
   if (!_nf.count) toast(T('nf_cleared', 'Notification fix removed - the previous settings are back'), 'good');
   else if (_nf.bad) toast(T('nf_applied_partial', 'Fixed %1 of %2 app(s) - see the list').replace('%1', String(_nf.count - _nf.bad)).replace('%2', String(_nf.count)), 'warn');
@@ -22804,7 +23260,7 @@ function cfgProfileArgs() { return SNAP_KEYS.map(shQuote).join(' '); }
 function cfgResultText(r) { return ((r && r.stdout) || (r && r.stderr) || '').trim(); }
 function cfgProfileSuggestedName() {
   let p = '';
-  try { p = (_el('cfgCurProfile').textContent || '').toLowerCase(); } catch (e) {}
+  try { p = (_el('cfgCurProfile').textContent || '').toLowerCase(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   p = p.replace(/[^a-z0-9_-]/g, '');
   return 'asb-' + (p || 'settings');
 }
@@ -23312,7 +23768,7 @@ function cfgFmToggleSort() {
 function cfgFmOpen(mode, onPick) {
   _cfgFm.mode = mode; _cfgFm.onPick = onPick; _cfgFm.sort = 0;
   let start = CFG_FM_HOME;
-  try { const last = localStorage.getItem('asb_cfg_fm_last'); if (last && cfgFmPathOK(last)) start = last; } catch (e) {}
+  try { const last = localStorage.getItem('asb_cfg_fm_last'); if (last && cfgFmPathOK(last)) start = last; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _el('cfgFmCancel').textContent = T('cfg_fm_cancel', 'Cancel');
   _el('cfgFmGo').textContent = T('cfg_fm_save_here', 'Save here');
   const m = _el('cfgFm'); m.hidden = false; m.setAttribute('aria-hidden', 'false');
@@ -23323,7 +23779,7 @@ function cfgFmClose() {
   const m = _el('cfgFm'); if (!m) return;
   m.hidden = true; m.setAttribute('aria-hidden', 'true'); _cfgFm.onPick = null;
 }
-function cfgFmRemember(dir) { try { localStorage.setItem('asb_cfg_fm_last', dir); } catch (e) {} }
+function cfgFmRemember(dir) { try { localStorage.setItem('asb_cfg_fm_last', dir); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
 function cfgFmChooseHere() {
   if (_cfgFm.mode !== 'folder' || !cfgFmPathOK(_cfgFm.path) || _cfgFm.noaccess) return;
   const cb = _cfgFm.onPick, dir = _cfgFm.path;
@@ -24625,7 +25081,7 @@ function logReportTipRepeats(d, analysis) {
     st[cur] = acts.map(function (t) { return t.key; });
     const ks = Object.keys(st).sort();
     while (ks.length > 12) delete st[ks.shift()];
-    try { localStorage.setItem('asb_lr_tips', JSON.stringify(st)); } catch (e) {}
+    try { localStorage.setItem('asb_lr_tips', JSON.stringify(st)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   }
   const out = [];
   acts.forEach(function (t) {
@@ -25392,7 +25848,7 @@ function openReportPage() {
     _el('rpSocBadge').textContent   = _el('socBadge').textContent;
     _el('rpVerBadge').textContent   = _el('verBadge').textContent;
     _el('rpCurProfile').textContent = _el('curProfile').textContent;
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   p.setAttribute('aria-hidden', 'false');
   p.scrollTop = 0;
   _rpOpen = true;
@@ -26197,7 +26653,7 @@ function zygiskHeaderWordmark() {
 const ZYGISK_HEADER_CACHE_KEY = 'asb_zygisk_header';
 const ZYGISK_HEADER_CACHE_MAX_MS = 21600000;
 function zygiskHeaderCacheSave(text) {
-  try { localStorage.setItem(ZYGISK_HEADER_CACHE_KEY, JSON.stringify({ t: Date.now(), x: String(text || '').slice(0, 65536) })); } catch (e) {}
+  try { localStorage.setItem(ZYGISK_HEADER_CACHE_KEY, JSON.stringify({ t: Date.now(), x: String(text || '').slice(0, 65536) })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function zygiskHeaderCacheLoad() {
   if (window._asbZygiskLinkData) return false;
@@ -26269,9 +26725,26 @@ function zygiskHeaderPublish(d) {
   if (old) card.replaceChild(deviceZygiskLink(d), old);
 }
 let _asbModuleDescSynced = false;
-async function zygiskHeaderRefresh() {
+/* webui-perf S3 (B4): one read for everyone who asks. The start-up warm-up and the header's
+ * own first-paint refresh both asked; the second ask found the first running, queued a rerun,
+ * and an opening spent four bridge calls on one status. A plain ask now joins the read in
+ * flight, or is answered by one started in the last 15 s. Only force (a Zygisk setting just
+ * changed) still reads again after the one in flight, because that read predates the change. */
+const ZYGISK_HEADER_JOIN_MS = 15000;
+let _zygiskHeaderRun = null;
+function zygiskHeaderRefresh(force) {
+  if (_zygiskHeaderRunning) {
+    /* A forced call (a settings change) makes the answer in flight stale and queues one more
+     * read; a plain call only joins the read in flight. */
+    if (force === true) { ++_zygiskHeaderSeq; _zygiskHeaderQueued = true; }
+    return _zygiskHeaderRun;
+  }
+  if (force !== true && _zygiskHeaderAt && Date.now() - _zygiskHeaderAt < ZYGISK_HEADER_JOIN_MS) return Promise.resolve();
+  _zygiskHeaderRun = zygiskHeaderRead();
+  return _zygiskHeaderRun;
+}
+async function zygiskHeaderRead() {
   const seq = ++_zygiskHeaderSeq;
-  if (_zygiskHeaderRunning) { _zygiskHeaderQueued = true; return; }
   _zygiskHeaderRunning = true;
   _zygiskHeaderAt = Date.now();
   try {
@@ -26294,7 +26767,7 @@ async function zygiskHeaderRefresh() {
     /* No connection claim is inferred from a collector error. */
   } finally {
     _zygiskHeaderRunning = false;
-    if (_zygiskHeaderQueued) { _zygiskHeaderQueued = false; zygiskHeaderRefresh(); }
+    if (_zygiskHeaderQueued) { _zygiskHeaderQueued = false; zygiskHeaderRefresh(true); }
   }
 }
 /* fix278: the header pill opens a page about Zygisk only.
@@ -28224,7 +28697,7 @@ function openZygiskPage() {
     _el('zySocBadge').textContent = _el('socBadge').textContent;
     _el('zyVerBadge').textContent = _el('verBadge').textContent;
     _el('zyCurProfile').textContent = _el('curProfile').textContent;
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _zygiskOpen = true;
   asbNavAnimMark();
   p.setAttribute('aria-hidden', 'false');
@@ -28475,7 +28948,7 @@ function openDevicePage() {
     _el('devSocBadge').textContent = _el('socBadge').textContent;
     _el('devVerBadge').textContent = _el('verBadge').textContent;
     _el('devCurProfile').textContent = _el('curProfile').textContent;
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _deviceOpen = true;
   asbNavAnimMark();
   p.setAttribute('aria-hidden', 'false');
@@ -28552,12 +29025,12 @@ function deviceInfoCacheGet() {
   try {
     const c = JSON.parse(localStorage.getItem(DEV_CACHE_KEY) || 'null');
     if (c && typeof c.raw === 'string' && c.raw.length < 600000 && c.t > 0 && Date.now() >= c.t && Date.now() - c.t <= DEV_CACHE_MAX_MS) return c;
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   return null;
 }
 function deviceInfoCacheSet(raw) {
   const at = Date.now();
-  try { localStorage.setItem(DEV_CACHE_KEY, JSON.stringify({ t: at, raw: String(raw || '') })); } catch (e) {}
+  try { localStorage.setItem(DEV_CACHE_KEY, JSON.stringify({ t: at, raw: String(raw || '') })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   return at;
 }
 function deviceInfoStamp(t) {
@@ -28596,6 +29069,28 @@ function deviceInfoPresentSnapshot() {
  * after success, an empty or partial answer, an error, the bridge timeout or a missing bridge.
  * One user read at a time per page visit; a failed refresh brings the previous snapshot back,
  * marked as not refreshed; leaving the page mid-read restores the snapshot for the next visit. */
+/* webui-perf P4: a spawned Device read hands over its output in chunks. Complete groups are
+ * drawn top-down as they arrive (one paint per frame at most, only while the loading card or
+ * an earlier partial paint is what the page shows); the full answer then replaces them. The
+ * last, possibly unfinished line of a chunk waits for the next one. */
+function deviceInfoProgress(txt, seq) {
+  if (!_deviceOpen || seq !== _deviceLoadSeq) return;
+  const cut = String(txt || '').lastIndexOf('\n');
+  if (cut < 0) return;
+  deviceInfoProgress._txt = txt.slice(0, cut); deviceInfoProgress._seq = seq;
+  asbUiFrame.request(deviceInfoProgressFrame);
+}
+function deviceInfoProgressFrame() {
+  const seq = deviceInfoProgress._seq, body = _el('deviceBody');
+  if (!body || !_deviceOpen || seq !== _deviceLoadSeq || asbDeviceInfoLoad.busySeq !== seq) return;
+  if (!body.querySelector('.dev-loading') && body.dataset.devPartial !== String(seq)) return;
+  const d = parseDeviceInfo(deviceInfoProgress._txt);
+  const n = Object.keys(d.sections).length;
+  if (n < 2 || n === +body.dataset.devPartialN) return;
+  body.textContent = '';
+  deviceInfoRender(d);
+  body.dataset.devPartial = String(seq); body.dataset.devPartialN = String(n);
+}
 /* The in-flight read's sequence lives on the function (asbDeviceInfoLoad.busySeq), so the
  * loader stays self-contained. */
 async function asbDeviceInfoLoad() {
@@ -28641,7 +29136,14 @@ async function asbDeviceInfoLoad() {
     /* fix278: the hook evidence (LSPosed logs, crash records, package and process lists) is
      * collected on request from its own card. It can take seconds, and ksu.exec holds the
      * page for the whole command; the rest of the snapshot no longer waits for it. */
-    try { r = await run('ASB_DEVINFO_LSPOSED=0 sh ' + MD + '/tools/asb_device_info.sh 2>/dev/null'); }
+    /* webui-perf P4: through ksu.spawn where the manager has it, so the page, Back and the
+     * tab bar stay live for the whole collection; groups are drawn as their lines arrive when
+     * nothing else is on screen. ksu.exec remains the path on other managers. */
+    const progressive = !background && !prevShown;
+    try {
+      r = await runAsync('ASB_DEVINFO_LSPOSED=0 sh ' + MD + '/tools/asb_device_info.sh 2>/dev/null', { kind: 'diag', tag: 'devinfo',
+        onChunk: progressive ? function (txt) { deviceInfoProgress(txt, seq); } : null });
+    }
     catch (e) { r = null; }
     if ((!background && !_deviceOpen) || seq !== _deviceLoadSeq) return;
     const d = parseDeviceInfo(r ? runText(r) : '');
@@ -28664,6 +29166,12 @@ async function asbDeviceInfoLoad() {
         body.dataset.devShown = '1'; body.dataset.devAt = String(prev.at);
         body.classList.add('lv-stale'); stale = true;
         status.textContent = T('dev_cached_failed', 'Could not refresh · the snapshot from %s is shown').replace('%s', deviceInfoStamp(prev.at));
+      } else if (r && r.stderr === 'bridge deadline') {
+        /* webui-perf N5: the bridge did not answer in time - say so and offer Retry. */
+        window._asbDeviceInfoData = null;
+        body.appendChild(asbBridgeStuckCard(function () { asbDeviceInfoLoad(); }));
+        body.dataset.devShown = '0';
+        status.textContent = T('bridge_stuck_status', 'No answer from the root bridge');
       } else {
         window._asbDeviceInfoData = null;
         const empty = logReportSec(T('dev_error_title', 'Device data unavailable'));
@@ -28722,7 +29230,7 @@ function logReportCacheGet() {
     const c = JSON.parse(localStorage.getItem(LOG_REPORT_CACHE_KEY) || 'null');
     if (c && typeof c.raw === 'string' && c.raw && c.raw.length < 600000 && c.t > 0 &&
         Date.now() >= c.t && Date.now() - c.t <= LOG_REPORT_CACHE_MAX_MS) return c;
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   return null;
 }
 function logReportCacheSet(raw) {
@@ -28731,11 +29239,11 @@ function logReportCacheSet(raw) {
   try {
     if (String(raw || '').length < 600000)
       localStorage.setItem(LOG_REPORT_CACHE_KEY, JSON.stringify({ t: at, raw: String(raw || '') }));
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function logReportCacheClear() {
   window._asbLogReportRaw = ''; window._asbLogReportAt = 0; window._asbLogReportData = null;
-  try { localStorage.removeItem(LOG_REPORT_CACHE_KEY); } catch (e) {}
+  try { localStorage.removeItem(LOG_REPORT_CACHE_KEY); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function logReportLoading(body) {
   body.textContent = '';
@@ -28773,13 +29281,21 @@ async function asbLogReportLoad() {
   try {
     /* Do not enter the synchronous root bridge until the cached report/loading card painted. */
     await asbPaintYield();
-    let out = '';
-    try { out = runText(await run('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null')); }
+    let out = '', rr = null;
+    /* webui-perf P4: the digest goes through ksu.spawn where the manager has it - the page,
+     * Back and the tab bar answer while awk works; ksu.exec remains the path elsewhere. */
+    try { rr = await runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest' }); out = runText(rr); }
     catch (e) { out = ''; }
     const d = parseLogReport(out);
     if (d.ok) logReportCacheSet(out);
     else if (d.error === 'no_capture') logReportCacheClear();
     if (!_rpOpen) return; // cache a finished read, but never repaint a page the user left
+    if (!d.ok && !cached && rr && rr.stderr === 'bridge deadline') {
+      /* webui-perf N5: the bridge did not answer in time - say so and offer Retry. */
+      status.textContent = T('bridge_stuck_status', 'No answer from the root bridge'); body.textContent = '';
+      body.appendChild(asbBridgeStuckCard(function () { asbLogReportLoad(); }));
+      asbUiFrame.request(asbFitPages); return;
+    }
     if (d.error === 'no_capture') {
       status.textContent = ''; body.textContent = ''; body.classList.remove('lv-stale'); body.dataset.lrShown = '0';
       const s0 = logReportSec(T('lr_none_title', 'No capture found')); s0.classList.add('lgr-empty');
@@ -31368,13 +31884,13 @@ function logReportLevelBar(body) {
   body._lrNav = null;
   const bar = document.createElement('div'); bar.className = 'lgr-level';
   let cur = 'short';
-  try { cur = localStorage.getItem('asb_lr_level') || 'short'; } catch (e) {}
+  try { cur = localStorage.getItem('asb_lr_level') || 'short'; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (['short', 'mid', 'all'].indexOf(cur) < 0) cur = 'short';
   const set = function (lv) {
     ['short', 'mid', 'all'].forEach(function (x) { if (body.classList) body.classList.remove('lgr-lvl-' + x); });
     if (body.classList) body.classList.add('lgr-lvl-' + lv);
     bar._btns.forEach(function (b) { if (b._lv === lv) b.classList.add('on'); else b.classList.remove('on'); });
-    try { localStorage.setItem('asb_lr_level', lv); } catch (e) {}
+    try { localStorage.setItem('asb_lr_level', lv); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     if (body._lrNav) logReportNavBuild(body);
   };
   bar._btns = [];
@@ -31719,7 +32235,7 @@ function asbApplyUiScale() {
        (fix168): the line kept the text it saw first, so on a scaled phone the header
        froze on the "OnePlus Device" placeholder with "427px @ 0.97x" glued to it. */
     document.documentElement.dataset.asbUi = w + 'px@' + scale;
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 
 /* Fill the screen the way Monitor does (fix168). The free height between the end of the
@@ -31949,7 +32465,7 @@ function asbFitPagesNow() {
     if (homeOn && fittable) prof.style.setProperty('--pbtn-h', prevPbtn);
     if (hubOn && fittable) hubHost.style.setProperty('--cfg-tile-h', prevTile);
     sizeCards();
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 /* Each profile card carries what was measured for it (fix168), the same figures the Monitor
  * sheet compares; a profile not measured yet shows nothing rather than a guess.
@@ -32026,9 +32542,9 @@ async function asbDeviceFont() {
       const face = new FontFace('ASB Device', "url('devfont/" + a[0] + "?v=" + encodeURIComponent(a[2]) + "')",
         { weight: asbDeviceFontWeight(a[1]), style: /italic|oblique/i.test(a[1]) ? 'italic' : 'normal' });
       document.fonts.add(face);
-      face.load().catch(function () { try { document.fonts.delete(face); } catch (e) {} });
+      face.load().catch(function () { try { document.fonts.delete(face); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } });
       used.push(a[1]);
-    } catch (e) {}
+    } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   });
   root.dataset.asbFontSrc = used.join(' ');
   return used.length;
@@ -32098,8 +32614,81 @@ function asbNavSync() {
     el.classList.toggle('is-active', on);
     el.setAttribute('aria-selected', on ? 'true' : 'false');
   });
+  asbTopPageSync(at);
   asbNavIndicator();
 }
+
+/* webui-perf N2 (B3): the page in front carries .asb-top, and CSS runs header decoration on
+ * that page only. It follows the same body classes asbNavCurrent reads, through the body-class
+ * observer below, so every open/close path (tabs, swipes, Back, in-page buttons) is covered. */
+const ASB_PAGE_IDS = { live: 'livePage', config: 'configPage', report: 'reportPage', device: 'devicePage', zygisk: 'zygiskPage' };
+function asbTopPageEl(at) {
+  const id = ASB_PAGE_IDS[at || asbNavCurrent()];
+  return id ? document.getElementById(id) : document.querySelector('.page:not(.live-page)');
+}
+function asbTopPageSync(at) {
+  const top = asbTopPageEl(at);
+  document.querySelectorAll('.page').forEach(function (p) {
+    if ((p === top) !== p.classList.contains('asb-top')) p.classList.toggle('asb-top', p === top);
+  });
+}
+
+/* webui-perf P3 (owner, 06.12.2026): the wordmark sweep is a single 2.5 s pass every ten
+ * seconds, on the visible header only, run by the compositor (see .asb-sheen). One timer
+ * chain; it stops while the page is hidden and starts again when it is shown. */
+const ASB_SHEEN_EVERY_MS = 10000, ASB_SHEEN_PASS_MS = 2500;
+let _asbSheenTimer = 0, _asbSheenPasses = 0;
+function asbSheenMotionOff() {
+  try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+}
+function asbSheenTarget() {
+  const boot = document.querySelector('.asb-boot-intro:not([hidden]) .asb-boot-brand');
+  if (boot && boot.getClientRects().length) return boot;
+  const top = asbTopPageEl();
+  return top ? top.querySelector('.app-name') : null;
+}
+function asbSheenBuild(name) {
+  let wrap = name.parentNode;
+  if (!wrap || !wrap.classList || !wrap.classList.contains('asb-name-wrap')) {
+    wrap = document.createElement('div'); wrap.className = 'asb-name-wrap';
+    name.parentNode.insertBefore(wrap, name); wrap.appendChild(name);
+  }
+  let w = wrap.querySelector('.asb-sheen');
+  if (w) return w;
+  w = document.createElement('div'); w.className = 'asb-sheen'; w.setAttribute('aria-hidden', 'true');
+  const t = name.cloneNode(true);
+  t.removeAttribute('id'); t.classList.add('asb-sheen-t');
+  w.appendChild(t); wrap.appendChild(w);
+  return w;
+}
+function asbSheenPass() {
+  _asbSheenTimer = 0;
+  if (document.hidden) return;
+  try {
+    const name = asbSheenTarget();
+    if (name && !asbSheenMotionOff() && typeof name.animate === 'function') {
+      const w = asbSheenBuild(name), t = w.firstChild;
+      /* A pass still running (a page shown again early) is ended first: two animations on one
+       * element would not be composited together. */
+      [w, t].forEach(function (el) { if (el.getAnimations) el.getAnimations().forEach(function (a) { a.cancel(); }); });
+      const o = { duration: ASB_SHEEN_PASS_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' };
+      w.animate([{ transform: 'translateX(-100%)', opacity: 1 }, { transform: 'translateX(250%)', opacity: 1 }], o);
+      t.animate([{ transform: 'translateX(40%)' }, { transform: 'translateX(-100%)' }], o);
+      _asbSheenPasses++;
+    }
+  } catch (e) { if (typeof asbUiErr === 'function') asbUiErr('sheen', e); }
+  asbSheenArm(ASB_SHEEN_EVERY_MS);
+}
+function asbSheenArm(ms) {
+  if (_asbSheenTimer || document.hidden) return;
+  _asbSheenTimer = setTimeout(asbSheenPass, ms);
+}
+document.addEventListener('visibilitychange', function () {
+  try { document.documentElement.classList.toggle('asb-hidden', !!document.hidden); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  if (document.hidden) { clearTimeout(_asbSheenTimer); _asbSheenTimer = 0; }
+  else asbSheenArm(1200);
+});
+asbSheenArm(1200);
 
 /* Moves the pill behind the active tab (fix187) to that tab's measured box. A hidden bar
  * (inside a settings category) measures zero and is left alone; asbTabbarVisibility calls
@@ -32132,7 +32721,7 @@ function asbNavIndicator() {
   }
 }
 window.addEventListener('resize', function () { asbNavIndicator._geo = null; asbUiFrame.request(asbNavIndicator); });
-try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { asbNavIndicator._geo = null; asbNavSyncSoon(); }); } catch (e) {}
+try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { asbNavIndicator._geo = null; asbNavSyncSoon(); }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 function asbNavSyncSoon() {
   if (asbNavSyncSoon._q) return;
   asbNavSyncSoon._q = true;
@@ -32182,8 +32771,8 @@ window.addEventListener('resize', function () { asbHeaderFitSoon(); });
     document.querySelectorAll('.status-row').forEach(function (row) {
       mo.observe(row, { childList: true, characterData: true, subtree: true });
     });
-  } catch (e) {}
-  try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { asbHeaderFitSoon(true); }); } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { asbHeaderFitSoon(true); }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   asbHeaderFitSoon(true);
 })();
 
@@ -32283,7 +32872,7 @@ function _pageAnimMs() {
     const v = getComputedStyle(document.documentElement).getPropertyValue('--page-anim-dur').trim();
     const n = parseFloat(v);
     if (!isNaN(n)) return (_pageAnimMs._v = v.endsWith('ms') ? n : n * 1000);
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   return 160;
 }
 /* Read once (a computed-style query is a style flush); a resize may switch the media rules. */
@@ -32320,9 +32909,9 @@ function openConfigPage() {
    * the slide has settled (see cfgLoad), never during it. */
   const _hubList = _el('cfgList');
   if (!_cfgSearch && _cfgHubSig && _hubList && _hubList.firstChild && _cfgHubSig === cfgHubSig()) {
-    try { asbTabbarVisibility(); cfgSyncChrome(); } catch (e) {}
+    try { asbTabbarVisibility(); cfgSyncChrome(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   } else {
-    try { cfgRender(); } catch (e) {}
+    try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   }
   p.setAttribute('aria-hidden', 'false');
   p.scrollTop = 0;
@@ -33262,7 +33851,7 @@ function _stockTrendSave() {
   try {
     localStorage.setItem('asb_stock_trend', JSON.stringify({
       s: _stockTrendSamples.slice(-16), l: _stockTrendLast }));
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 (function _stockTrendRestore() {
   try {
@@ -33277,7 +33866,7 @@ function _stockTrendSave() {
         d.l.t > 0 && now - d.l.t <= 600000) {
       _stockTrendLast = d.l;
     }
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 })();
 let _stockSettingsAtMs = 0;
 const STOCK_TELEMETRY_MIN_INTERVAL_MS = 10000;
@@ -34192,12 +34781,12 @@ document.addEventListener('visibilitychange', () => {
 const ASB_BOOT_INTRO_KEY = 'asb_boot_intro_v1';
 const ASB_BOOT_INTRO_MIN_MS = 1400, ASB_BOOT_INTRO_MAX_MS = 6500;
 function asbBootIntroSeen(id) {
-  try { if (localStorage.getItem(ASB_BOOT_INTRO_KEY) === id) return true; } catch (e) {}
+  try { if (localStorage.getItem(ASB_BOOT_INTRO_KEY) === id) return true; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   try { return sessionStorage.getItem(ASB_BOOT_INTRO_KEY) === id; } catch (e) { return false; }
 }
 function asbBootIntroRemember(id) {
-  try { localStorage.setItem(ASB_BOOT_INTRO_KEY, id); } catch (e) {}
-  try { sessionStorage.setItem(ASB_BOOT_INTRO_KEY, id); } catch (e) {}
+  try { localStorage.setItem(ASB_BOOT_INTRO_KEY, id); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  try { sessionStorage.setItem(ASB_BOOT_INTRO_KEY, id); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function asbBootIntroPaint(done, total) {
   const pct = total > 0 ? Math.round(done * 100 / total) : 0;
@@ -34211,8 +34800,8 @@ function _asbAnimFinished(anim, ms) {
   return new Promise(function (resolve) {
     let done = false;
     const fin = function () { if (done) return; done = true; resolve(); };
-    try { if (anim && anim.finished && typeof anim.finished.then === 'function') anim.finished.then(fin, fin); } catch (e) {}
-    if (anim) { try { anim.onfinish = fin; } catch (e) {} }
+    try { if (anim && anim.finished && typeof anim.finished.then === 'function') anim.finished.then(fin, fin); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+    if (anim) { try { anim.onfinish = fin; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     setTimeout(fin, ms);
   });
 }
@@ -34238,7 +34827,7 @@ function asbSphereSync(core, target) {
       const src = a.getAnimations()[0], dst = b.getAnimations()[0];
       if (src && dst && src.currentTime != null) dst.currentTime = src.currentTime;
     });
-  } catch (e) {}
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 function asbBootFlightPath(dx, dy, sc, n) {
   const frames = [];
@@ -34264,7 +34853,7 @@ async function asbBootFlyToHeader(overlay) {
   if (reduced || !overlay || typeof overlay.querySelector !== 'function') return false;
   const core = overlay.querySelector('.asb-boot-core');
   if (!core || typeof core.animate !== 'function') return false;
-  try { asbHomeReveal(); } catch (e) {}
+  try { asbHomeReveal(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   await _asbRaf2();
   const home = document.querySelector('.page:not(.live-page)');
   const target = home && home.querySelector('.logo-c');
@@ -34304,13 +34893,13 @@ async function asbBootFlyToHeader(overlay) {
   held.push(core.animate([{ opacity: 1 }, { opacity: 0 }], { duration: X, easing: 'linear', fill: 'forwards' }));
   await _asbAnimFinished(fadeIn, X + 200);
   document.body.classList.remove('asb-boot-flying');
-  try { fadeIn.cancel(); } catch (e) {}
+  try { fadeIn.cancel(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   return true;
 }
 /* Called once the overlay is hidden: only then may the held end states be released. */
 function asbBootFlightRelease(overlay) {
   if (!overlay) return;
-  (overlay._asbFlight || []).forEach(function (a) { try { a.cancel(); } catch (e) {} });
+  (overlay._asbFlight || []).forEach(function (a) { try { a.cancel(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } });
   overlay._asbFlight = null;
   const core = typeof overlay.querySelector === 'function' ? overlay.querySelector('.asb-boot-core') : null;
   if (core) core.style.willChange = '';
@@ -34378,7 +34967,7 @@ async function asbBootIntroStart() {
     overlay.classList.remove('is-ready');
     overlay.classList.remove('asb-boot-warp');
     document.body.classList.remove('asb-boot-flying');
-    try { asbBootFlightRelease(overlay); } catch (e) {}
+    try { asbBootFlightRelease(overlay); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     window._asbBootIntroActive = false;
     if (oldBusy === null) document.body.removeAttribute('aria-busy');
     else document.body.setAttribute('aria-busy', oldBusy);
@@ -34447,17 +35036,18 @@ setTimeout(asbHomeReveal, 1600);
           if (el && /OnePlus Device/.test(el.textContent)) el.textContent = dl;
         });
       }
-    } catch (e) {}
+    } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     asbHomeReveal();
     /* Live update status (V66 test36): one small read once the strings are loaded, also on the
      * first opening after a reboot (the boot intro skips the cache warm-up); the note stays
-     * hidden when there is nothing to report. */
-    try { asbStartupLater(asbUpdRefresh, 400, 0); } catch (e) {}
+     * hidden when there is nothing to report. webui-perf S3: priority 2, so it waits for the
+     * start-up settle instead of joining the first-paint reads. */
+    try { asbStartupLater(asbUpdRefresh, 400, 2); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   }
   I18N_READY.then(boot);
   document.addEventListener('DOMContentLoaded', function () {
     I18N_READY.then(function () {
-      try { applyStaticI18n(); zygiskHeaderPaint(); } catch (e) {}
+      try { applyStaticI18n(); zygiskHeaderPaint(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     });
   });
 })();
@@ -34510,7 +35100,7 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
     if (!AC) return null;
     try {
       if (typeof _uiAudioCtx !== 'undefined' && _uiAudioCtx) { var ctx = _uiAudioCtx; }
-      else { ctx = new AC(); try { _uiAudioCtx = ctx; } catch (e) {} }
+      else { ctx = new AC(); try { _uiAudioCtx = ctx; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
       if (ctx.state === 'suspended') ctx.resume();
       var now = ctx.currentTime;
       var master = ctx.createGain(); master.gain.setValueAtTime(0.0001, now);
@@ -34579,8 +35169,8 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
           master.gain.exponentialRampToValueAtTime(0.0001, at + f);
           if (typeof uiAudioRelease === 'function') uiAudioRelease(ctx, at + f + 0.2);
           setTimeout(function () {
-            [lead, fifth, hum, vib, trem].forEach(function (o) { try { o.stop(); o.disconnect(); } catch (e) {} });
-            try { out.disconnect(); master.disconnect(); } catch (e) {}
+            [lead, fifth, hum, vib, trem].forEach(function (o) { try { o.stop(); o.disconnect(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } });
+            try { out.disconnect(); master.disconnect(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
           }, f * 1000 + 120);
         }
       };
@@ -34597,7 +35187,7 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
         nodes.push({ el:n, transform:n.style.transform || '', opacity:n.style.opacity || '',
           transition:n.style.transition || '', willChange:n.style.willChange || '' });
       }
-    } catch (e) {}
+    } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     nodes.forEach(function (n) { n.el.style.transition = 'none'; n.el.style.willChange = 'transform,opacity'; });
     return {
       update:function (t, amount) {
@@ -34628,7 +35218,7 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
   function ufoCosmosScene(calm) {
     var canvas = document.createElement('canvas'); canvas.className = 'ufo-cosmos';
     canvas.setAttribute('aria-hidden', 'true');
-    var ctx = null; try { ctx = canvas.getContext('2d'); } catch (e) {}
+    var ctx = null; try { ctx = canvas.getContext('2d'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     document.documentElement.appendChild(canvas);
     var points = [], particles = [], stars = [], w = 0, h = 0, last = 0;
     function resize() {
@@ -34704,7 +35294,7 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
      * With prefers-reduced-motion the saucer still flies its path, but the page itself stays
      * still: no card sway or spill, no particles and no wake - only the saucer and its stars. */
     var calm = false;
-    try { calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+    try { calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     var glyph = logoC && logoC.querySelector('.logo-glyph');
     if (!glyph) return;
     flying = true;

@@ -992,6 +992,30 @@ NOTE "override density: $(wm density 2>/dev/null | sed -n 's/.*Override density:
 NOTE "physical size: $(wm size 2>/dev/null | sed -n 's/.*Physical size: *//p' | head -1)"
 NOTE "(no zoom is applied at or above 440 CSS px - the WebUI renders exactly as authored)"
 
+SEC "0a5. WEBUI HEALTH  (bridge timing, responsiveness, UI errors - measured by the WebUI)"
+# webui-perf Q1/Q4/N4: the WebUI writes this file in the same shell that starts asbdiag from
+# its own button (index.html asbUiHealthCmd): how long each root bridge call held the page,
+# ksu.spawn shell starts apart from results, long tasks and tap latency per page, the jank
+# fallback, and the WebUI error journal (place and error text only - no command output, no
+# paths). Run from a terminal, this shows the file left by the last WebUI-started asbdiag.
+_wh=/data/adb/asb/webui_health.txt
+[ -n "${ASB_DIAG_WEBUI_HEALTH:-}" ] && _wh="$ASB_DIAG_WEBUI_HEALTH"
+if [ -s "$_wh" ]; then
+  _wh_t="$(sed -n 's/^written=\([0-9][0-9]*\)$/\1/p' "$_wh" 2>/dev/null | head -n 1)"
+  _wh_now="$(date +%s 2>/dev/null)"
+  case "$_wh_t" in ''|*[!0-9]*) NOTE "written: unknown" ;;
+    *) case "$_wh_now" in ''|*[!0-9]*) NOTE "written at epoch $_wh_t" ;;
+         *) NOTE "written $(( (_wh_now - _wh_t) / 60 )) min ago (when asbdiag was started from the WebUI)" ;; esac ;;
+  esac
+  # Known keys only, printable ASCII only, at most 70 lines: the file comes from the page.
+  grep -E '^(webview|session_s|bridge_exec|bridge_spawn|bridge_detached_fallback|bridge_top|jank|resp_types|resp_[a-z]+|ui_errors|ui_error)=' "$_wh" 2>/dev/null \
+    | LC_ALL=C tr -cd '\11\12\40-\176' | head -n 70 | while IFS= read -r _wh_l; do P "  $_wh_l"; done
+  _wh_dl="$(sed -n 's/^bridge_spawn=.* deadline=\([0-9][0-9]*\).*/\1/p' "$_wh" 2>/dev/null | head -n 1)"
+  case "$_wh_dl" in ''|0|*[!0-9]*) ;; *) NOTE "$_wh_dl spawned WebUI read(s) passed their deadline - the root bridge did not answer in time" ;; esac
+else
+  NOTE "no WebUI health file yet - start asbdiag from the WebUI (asbdiag button) to include it"
+fi
+
 SEC "0b. CAMERA GRADE  (is the live tone table actually the graded one?)"
 # Compare the marker against the file the camera really reads.
 #

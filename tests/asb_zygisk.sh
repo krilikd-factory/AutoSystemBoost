@@ -1484,7 +1484,7 @@ function cfgRenderRow(list,it){const cur=_cfgVals[it.key]===undefined?it.def:_cf
 function deviceSnapshotCard(title,value,detail,tone){const e=mk('div');e.textContent=title+' '+value+' '+detail+' '+tone;return e;} function deviceSizeKb(v){return v+' KiB';}
 let commands=[],refreshes=0,toastText=''; async function asbPaintYield(){paintYields++;} async function run(c){commands.push(c);return {errno:0,stdout:''};} function runOk(r){return r.errno===0;} function runText(r){return r.stdout||'';} function toast(t){toastText=t;} function asbDeviceInfoLoad(){refreshes++;}
 JS
-    sed -n '/^const TECH_ICON_PATHS = {/,/^};/p; /^function parseDeviceInfo(/,/^}/p; /^function devicePressureScale(/,/^}/p; /^function deviceZygiskLinkState(/,/^}/p; /^function deviceZygiskLinkVerdict(/,/^}/p; /^function deviceZygiskLink(/,/^}/p; /^let _zygiskHeaderSeq/p; /^let _zygiskHeaderAt/p; /^const ZYGISK_HEADER_TTL_MS/p; /^const _ASB_PART/p; /^const _asbBatchCache = /p; /^const _asbBatchPerf = /p; /^function runBatchCmd(/,/^}/p; /^function runBatchSplit(/,/^}/p; /^async function runBatch(/,/^}/p; /^let _zygiskLoadSeq/p; /^const ZYGISK_MODES = \[/,/^\];/p; /^function zygiskModeOf(/,/^}/p; /^function zygiskModeLabel(/,/^}/p; /^function zygiskAutoCard(/,/^}/p; /^const ZYGISK_CONTROL_KEYS =/p; /^const ZYGISK_FEATURE_KEYS =/p; /^let _zygiskControlBusy/p; /^let _zygiskControlsExpanded/p; /^function zygiskControlsCard(/,/^}/p; /^async function zygiskControlSet(/,/^}/p; /^function zygiskOpenSettings(/,/^}/p; /^function zygiskOffCard(/,/^}/p; /^async function zygiskAutoSet(/,/^}/p; /^async function zygiskGuardPackage(/,/^}/p; /^function zygiskModeCard(/,/^}/p; /^async function zygiskModeSet(/,/^}/p; /^function zygiskHeaderPaint(/,/^}/p; /^function zygiskHeaderWordmark(/,/^}/p; /^const ZYGISK_HEADER_CACHE_KEY/p; /^const ZYGISK_HEADER_CACHE_MAX_MS/p; /^function zygiskHeaderCacheSave(/,/^}/p; /^function zygiskHeaderCacheLoad(/,/^}/p; /^function zygiskHeaderInit(/,/^}/p; /^function zygiskHeaderPublish(/,/^}/p; /^async function zygiskHeaderRefresh(/,/^}/p; /^function zygiskHeaderRefreshLazy(/,/^}/p; /^function asbAfterNavAnim(/,/^}/p; /^var _asbNavAnimUntil = 0, _asbNavAnimTimer = 0;$/p; /^function cfgConsoleGroupPanel(/,/^}/p; /^function cfgRenderZygiskCard(/,/^}/p; /^function deviceZygiskOverview(/,/^}/p; /^function deviceZygiskEditor(/,/^}/p' "$ROOT/webroot/index.html"
+    sed -n '/^const TECH_ICON_PATHS = {/,/^};/p; /^function parseDeviceInfo(/,/^}/p; /^function devicePressureScale(/,/^}/p; /^function deviceZygiskLinkState(/,/^}/p; /^function deviceZygiskLinkVerdict(/,/^}/p; /^function deviceZygiskLink(/,/^}/p; /^let _zygiskHeaderSeq/p; /^let _zygiskHeaderAt/p; /^const ZYGISK_HEADER_TTL_MS/p; /^const _ASB_PART/p; /^const _asbBatchCache = /p; /^const _asbBatchPerf = /p; /^function runBatchCmd(/,/^}/p; /^function runBatchSplit(/,/^}/p; /^async function runBatch(/,/^}/p; /^let _zygiskLoadSeq/p; /^const ZYGISK_MODES = \[/,/^\];/p; /^function zygiskModeOf(/,/^}/p; /^function zygiskModeLabel(/,/^}/p; /^function zygiskAutoCard(/,/^}/p; /^const ZYGISK_CONTROL_KEYS =/p; /^const ZYGISK_FEATURE_KEYS =/p; /^let _zygiskControlBusy/p; /^let _zygiskControlsExpanded/p; /^function zygiskControlsCard(/,/^}/p; /^async function zygiskControlSet(/,/^}/p; /^function zygiskOpenSettings(/,/^}/p; /^function zygiskOffCard(/,/^}/p; /^async function zygiskAutoSet(/,/^}/p; /^async function zygiskGuardPackage(/,/^}/p; /^function zygiskModeCard(/,/^}/p; /^async function zygiskModeSet(/,/^}/p; /^function zygiskHeaderPaint(/,/^}/p; /^function zygiskHeaderWordmark(/,/^}/p; /^const ZYGISK_HEADER_CACHE_KEY/p; /^const ZYGISK_HEADER_CACHE_MAX_MS/p; /^function zygiskHeaderCacheSave(/,/^}/p; /^function zygiskHeaderCacheLoad(/,/^}/p; /^function zygiskHeaderInit(/,/^}/p; /^function zygiskHeaderPublish(/,/^}/p; /^const ZYGISK_HEADER_JOIN_MS/p; /^let _zygiskHeaderRun = null;$/p; /^function zygiskHeaderRefresh(/,/^}/p; /^async function zygiskHeaderRead(/,/^}/p; /^function zygiskHeaderRefreshLazy(/,/^}/p; /^function asbAfterNavAnim(/,/^}/p; /^var _asbNavAnimUntil = 0, _asbNavAnimTimer = 0;$/p; /^function cfgConsoleGroupPanel(/,/^}/p; /^function cfgRenderZygiskCard(/,/^}/p; /^function deviceZygiskOverview(/,/^}/p; /^function deviceZygiskEditor(/,/^}/p' "$ROOT/webroot/index.html"
     cat <<'JS'
 let bad=0;const chk=(c,m)=>{if(!c){console.log('FAIL '+m);bad++;}};
 function find(n,c){if(n.className&&n.className.split(/\s+/).includes(c))return n;for(const x of n.children||[]){const r=find(x,c);if(r)return r;}return null;}
@@ -1542,7 +1542,8 @@ await buttons[1].onclick();chk(commands[1].endsWith('safe-mode on'),'safe mode c
 // Coalesced reads are sequence-checked: an older response cannot replace newer evidence.
 commands=[];const deferred=[];run=c=>{commands.push(c);return new Promise(resolve=>deferred.push(resolve));};
 const raw=p=>Object.entries(Object.assign({},linkBase,p)).map(([k,v])=>'D\tzygisk_observer\t'+k+'\t'+v).join('\n');
-const older=zygiskHeaderRefresh();zygiskHeaderRefresh();chk(commands.length===1&&commands[0].includes('link-status'),'concurrent header reads were not coalesced');
+/* webui-perf B4: a plain call during a read joins it; only a forced one (a settings change) queues one more read. */
+const older=zygiskHeaderRefresh(true);zygiskHeaderRefresh();zygiskHeaderRefresh(true);zygiskHeaderRefresh(true);chk(commands.length===1&&commands[0].includes('link-status'),'concurrent header reads were not coalesced');
 deferred[0]({errno:0,stdout:raw({state_freshness:'current',loaded_processes:'2',events_total:'2'}),stderr:''});await older;
 await new Promise(r=>setTimeout(r,0));chk(commands.length===2,'queued header refresh did not start');chk(hosts.every(h=>find(h,'zygisk-header-link').attrs['data-state']==='idle'),'stale header response overwrote newer request');
 deferred[1]({errno:0,stdout:raw({state_freshness:'current',loaded_processes:'2',events_total:'2'}),stderr:''});await new Promise(r=>setTimeout(r,0));
@@ -2874,7 +2875,7 @@ function find(n,c){if(n.className&&n.className.split(/\s+/).includes(c))return n
 const hosts=[mk('div'),mk('div'),mk('div')];
 const document={hidden:false,createElement:mk,querySelectorAll(sel){if(sel==='.hdr-info')return hosts;if(sel==='.zygisk-header-link')return hosts.map(h=>find(h,'zygisk-header-link')).filter(Boolean);return [];}};
 JS
-    sed -n '/^function parseDeviceInfo(/,/^}/p; /^function deviceIsLimitedValue(/,/^}/p; /^function deviceZygiskLinkState(/,/^}/p; /^function deviceZygiskLinkVerdict(/,/^}/p; /^let _zygiskHeaderSeq/p; /^let _zygiskHeaderAt/p; /^const ZYGISK_HEADER_TTL_MS/p; /^function zygiskHeaderRefreshLazy(/,/^}/p; /^function zygiskHeaderPaint(/,/^}/p; /^function zygiskHeaderWordmark(/,/^}/p; /^const ZYGISK_HEADER_CACHE_KEY/p; /^const ZYGISK_HEADER_CACHE_MAX_MS/p; /^function zygiskHeaderCacheSave(/,/^}/p; /^function zygiskHeaderCacheLoad(/,/^}/p; /^function zygiskHeaderInit(/,/^}/p; /^function zygiskHeaderPublish(/,/^}/p; /^async function zygiskHeaderRefresh(/,/^}/p; /^function asbAfterNavAnim(/,/^}/p; /^var _asbNavAnimUntil = 0, _asbNavAnimTimer = 0;$/p' "$H"
+    sed -n '/^function parseDeviceInfo(/,/^}/p; /^function deviceIsLimitedValue(/,/^}/p; /^function deviceZygiskLinkState(/,/^}/p; /^function deviceZygiskLinkVerdict(/,/^}/p; /^let _zygiskHeaderSeq/p; /^let _zygiskHeaderAt/p; /^const ZYGISK_HEADER_TTL_MS/p; /^function zygiskHeaderRefreshLazy(/,/^}/p; /^function zygiskHeaderPaint(/,/^}/p; /^function zygiskHeaderWordmark(/,/^}/p; /^const ZYGISK_HEADER_CACHE_KEY/p; /^const ZYGISK_HEADER_CACHE_MAX_MS/p; /^function zygiskHeaderCacheSave(/,/^}/p; /^function zygiskHeaderCacheLoad(/,/^}/p; /^function zygiskHeaderInit(/,/^}/p; /^function zygiskHeaderPublish(/,/^}/p; /^const ZYGISK_HEADER_JOIN_MS/p; /^let _zygiskHeaderRun = null;$/p; /^function zygiskHeaderRefresh(/,/^}/p; /^async function zygiskHeaderRead(/,/^}/p; /^function asbAfterNavAnim(/,/^}/p; /^var _asbNavAnimUntil = 0, _asbNavAnimTimer = 0;$/p' "$H"
     cat <<'JS'
 const zrows=o=>Object.keys(o).map(k=>'D\tzygisk_observer\t'+k+'\t'+o[k]).join('\n');
 const base={enabled:'1',safe_mode:'off',state_freshness:'current',loaded_processes:'0',events_total:'0',spawn_events:'0',policy_seen_generation:'0',policy_generation:'7',enabled_packages:'3',launch_hints:'0',spawn_ledger:'1',events_dropped_invalid:'0'};
@@ -2903,7 +2904,7 @@ let bad=0; const chk=(c,m)=>{if(!c){console.log('FAIL '+m);bad++;}};
     now+=1000; zygiskHeaderRefreshLazy(); zygiskHeaderInit(); await flush();
     chk(requests.length===1,'ZH-06 re-entry within the TTL made a new request');
     /* ZH-04: a newer request (a settings change) wins over the late answer of an older one. */
-    now+=200000; const a=zygiskHeaderRefresh(); const b=zygiskHeaderRefresh(); await flush();
+    now+=200000; const a=zygiskHeaderRefresh(); const b=zygiskHeaderRefresh(true); await flush();
     chk(requests.length===2,'ZH-04 the queued call ran in parallel: '+requests.length);
     requests[1].res({errno:0,stdout:CONNECTED}); await a; await flush();
     chk(requests.length===3,'ZH-04 queued refresh did not follow');
@@ -3235,8 +3236,23 @@ case "${1:-}" in
   *)
     _asb_failed=0
     for _asb_t in ${*:-$(_asb_tests)}; do
-      "t_$_asb_t"
-      [ $? -eq 0 ] || { printf 'FAILED: %s\n' "$_asb_t" >&2; _asb_failed=$((_asb_failed + 1)); }
+      if [ "${ASB_UI_REQUIRE_BROWSER:-0}" = 1 ]; then
+        # webui-perf Q2: CI installs Node + Playwright + Chromium and sets this, so a browser or
+        # node block that skips itself is a failure there, never a silent pass.
+        _asb_o="$(mktemp)"
+        "t_$_asb_t" > "$_asb_o" 2>&1
+        _asb_rc=$?
+        cat "$_asb_o"
+        if grep -Eq '^SKIP .*(no node|node (missing|unavailable)|playwright)' "$_asb_o"; then
+          printf 'FAILED: %s skipped its node/browser part although ASB_UI_REQUIRE_BROWSER=1\n' "$_asb_t" >&2
+          _asb_rc=1
+        fi
+        rm -f "$_asb_o"
+      else
+        "t_$_asb_t"
+        _asb_rc=$?
+      fi
+      [ "$_asb_rc" -eq 0 ] || { printf 'FAILED: %s\n' "$_asb_t" >&2; _asb_failed=$((_asb_failed + 1)); }
     done
     [ "$_asb_failed" -eq 0 ]
     ;;

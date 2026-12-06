@@ -16815,8 +16815,23 @@ case "${1:-}" in
   *)
     _asb_failed=0
     for _asb_t in ${*:-$(_asb_tests)}; do
-      "t_$_asb_t"
-      [ $? -eq 0 ] || { printf 'FAILED: %s\n' "$_asb_t" >&2; _asb_failed=$((_asb_failed + 1)); }
+      if [ "${ASB_UI_REQUIRE_BROWSER:-0}" = 1 ]; then
+        # webui-perf Q2: CI installs Node + Playwright + Chromium and sets this, so a browser or
+        # node block that skips itself is a failure there, never a silent pass.
+        _asb_o="$(mktemp)"
+        "t_$_asb_t" > "$_asb_o" 2>&1
+        _asb_rc=$?
+        cat "$_asb_o"
+        if grep -Eq '^SKIP .*(no node|node (missing|unavailable)|playwright)' "$_asb_o"; then
+          printf 'FAILED: %s skipped its node/browser part although ASB_UI_REQUIRE_BROWSER=1\n' "$_asb_t" >&2
+          _asb_rc=1
+        fi
+        rm -f "$_asb_o"
+      else
+        "t_$_asb_t"
+        _asb_rc=$?
+      fi
+      [ "$_asb_rc" -eq 0 ] || { printf 'FAILED: %s\n' "$_asb_t" >&2; _asb_failed=$((_asb_failed + 1)); }
     done
     [ "$_asb_failed" -eq 0 ]
     ;;

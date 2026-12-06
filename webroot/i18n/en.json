@@ -5672,5 +5672,9 @@
   "sl_why_revoked": "withdrawn",
   "sl_why_secondary": "denser secondary algorithm %s",
   "sl_why_trusted_next_app": "trusted next-app prediction",
-  "sl_why_veto_before_habit": "the thermal limit cut sessions before their usual length"
+  "sl_why_veto_before_habit": "the thermal limit cut sessions before their usual length",
+  "bridge_stuck_title": "The root bridge is not answering",
+  "bridge_stuck_body": "The read did not finish in time. Nothing was changed. The page stays usable; try again in a moment.",
+  "bridge_retry": "Retry",
+  "bridge_stuck_status": "No answer from the root bridge"
 }

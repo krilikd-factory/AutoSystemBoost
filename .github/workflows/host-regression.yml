@@ -85,6 +85,21 @@ jobs:
           test "$("$RUNNER_TEMP/shfmt/shfmt" --version)" = "$SHFMT_VERSION"
           echo "ASB_SHFMT=$RUNNER_TEMP/shfmt/shfmt" >> "$GITHUB_ENV"
 
+      # webui-perf Q2: the WebUI DOM tests drive the real index.html in Chromium. The shard that
+      # runs tests/asb_ui.sh gets Playwright and its Chromium, and ASB_UI_REQUIRE_BROWSER=1
+      # makes a browser or node block that would skip itself fail the test instead.
+      - name: Install Playwright and Chromium for the WebUI browser tests
+        if: contains(matrix.suites, 'ui')
+        shell: bash
+        run: |
+          PLAYWRIGHT_VERSION=1.63.0
+          mkdir -p "$RUNNER_TEMP/pw"
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+          echo "ASB_UI_REQUIRE_BROWSER=1" >> "$GITHUB_ENV"
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node -e 'require("playwright")'
+
       - name: Run canonical host regression shard
         shell: bash
         run: |
