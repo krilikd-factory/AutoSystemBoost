@@ -1558,6 +1558,10 @@ if [ -r "$_state" ]; then
       _utd="$(_rget unlock_touch_defers /dev/.asb/state 2>/dev/null)"
       [ -n "$_utl" ] && NOTE "  routine touches: ${_utl:-0} lift(s), ${_utd:-0} deferred · one new touch lift per 30 s; app switches, cold starts, wakes and lock presses keep their own fast paths"
       [ "${_uls:-0}" -gt 0 ] 2>/dev/null && NOTE "  wakes not lifted: ${_uls} (last: ${_ulwt})"
+      # Smart V8 (U2/A1): the glance predictor - shadow until its "glance" calls are right
+      # often enough, then a predicted glance gets a lower, 2 s lift (a touch re-arms the full one).
+      _glm="$(_rget glance_mode /dev/.asb/state 2>/dev/null)"
+      [ -n "$_glm" ] && NOTE "  glance predictor: $_glm · scored $(_rget glance_scored /dev/.asb/state 2>/dev/null) session(s), glance calls right $(_rget glance_tp /dev/.asb/state 2>/dev/null) / wrong $(_rget glance_fp /dev/.asb/state 2>/dev/null) (precision $(_rget glance_precision_pct /dev/.asb/state 2>/dev/null) %, applied from 85 % over 40) · cheap wakes $(_rget glance_cheap /dev/.asb/state 2>/dev/null), re-armed by a touch or app $(_rget glance_cheap_rearmed /dev/.asb/state 2>/dev/null)"
       _ullv="$(_rget unlock_levels /dev/.asb/state 2>/dev/null)"
       _ullk="$(_rget unlock_level_khz /dev/.asb/state 2>/dev/null)"
       if [ "${_ullv:-0}" -gt 0 ] 2>/dev/null; then
@@ -2494,7 +2498,14 @@ NOTE "dsp_ring = $(cfg dsp_ring)  ·  live gain mB: $(gp persist.asb.dsp.ring_ga
 case "$_dsp_ring_st" in
   state=music_on_primary*) NOTE "  ringtone: music plays on the primary output, so the music effect already covers ringtones there; a second instance would add its gain to the music" ;;
   state=no_primary*) NOTE "  ringtone: the audio policy lists no primary output - nothing to attach the ringtone instance to" ;;
-  state=create_failed*) NOTE "  ringtone: AudioFlinger refused the instance on the primary output (see the attacher log with debug on)" ;;
+  state=create_failed*)
+    # test37 field: the ringtone option was on, the instance never attached, and the verdict
+    # still read "everything in effect". A chosen option that is not running is held in part.
+    if [ "$(cfg dsp_ring)" = 3 ] || [ "$(cfg dsp_ring)" = 6 ]; then
+      DEG "DSP ringtone gain (dsp_ring=$(cfg dsp_ring))" "ringtone instance on the primary output" "AudioFlinger refused it: ${_dsp_ring_st#state=}" "dsp_ring"
+    else
+      NOTE "  ringtone: AudioFlinger refused the instance on the primary output (see the attacher log with debug on)"
+    fi ;;
   state=no_port_list*) NOTE "  ringtone: this Android's audio client has neither form of the output list the attacher looks for, so only the ringtone instance is left out; music is not affected" ;;
 esac
 if [ "$(cfg dsp_ring)" = 3 ] || [ "$(cfg dsp_ring)" = 6 ]; then
@@ -3704,6 +3715,12 @@ if [ -r "$_srf" ]; then
     case "$_gain" in ''|0|0.0|-0.0) : ;; *) _vss=" · ${_gain} % below the original setting (point estimate from side-by-side blocks; the range check below says whether it is proven)" ;; esac
     P "    $_c: $_sts$_vss · trials $_tr, won $_w"
   done < "$_srf"
+  # Smart V8 (U6): the screen-off window queue between the records and the lab.
+  _sql="$(grep -m1 '^queue|' "$_srf")"
+  if [ -n "$_sql" ]; then
+    _sqv() { printf '%s\n' "$_sql" | tr '|' '\n' | sed -n "s/^$1=//p" | head -1; }
+    NOTE "window queue (Smart V8): records $(_sqv records_s) s, lab $(_sqv lab_s) s of screen-off blocks · turns given to the lab $(_sqv lab_turns) · records cap $(_sqv records_cap_pct) % · trials closed early with no difference possible: $(_sqv futile)"
+  fi
   _mwl="$(grep -m1 '^microwake|' "$_srf")"
   if [ -n "$_mwl" ]; then
     _mwn="$(echo "$_mwl" | sed -n 's/.*learned=\([0-9]*\).*/\1/p')"
@@ -3798,7 +3815,7 @@ if [ -s "$_s7j" ]; then
   P "  Smart background/data: $_s7c"
   NOTE "\"left as another component had already changed them\": at undo time the app's standby bucket or data restriction was no longer ASB's value, so ASB did not write over it - not an undo by ASB"
 fi
-P "  Smart V7 look-ahead  : heat in 2 min $(_rget therm_proj_c /dev/.asb/state 2>/dev/null) C (Smart) · Performance lead $(_rget perf_proj_lead_c /dev/.asb/state 2>/dev/null) C, $(_rget perf_proj_early_ticks /dev/.asb/state 2>/dev/null) early tick(s) · kind of use $(_rget en_class /dev/.asb/state 2>/dev/null) · class_auto=$(_rget class_auto /dev/.asb/state 2>/dev/null) (profile_class_auto=$(cfg profile_class_auto)) · Balanced replay $(_rget rec_replay /dev/.asb/state 2>/dev/null) (smart_records_balanced=$(cfg smart_records_balanced)) · smoothness tests skipped for LSPosed-hooked apps $(_rget smooth_lsp_skips /dev/.asb/state 2>/dev/null)"
+P "  Smart V8 look-ahead  : heat in 2 min $(_rget therm_proj_c /dev/.asb/state 2>/dev/null) C (Smart) · Performance lead $(_rget perf_proj_lead_c /dev/.asb/state 2>/dev/null) C, $(_rget perf_proj_early_ticks /dev/.asb/state 2>/dev/null) early tick(s) · kind of use $(_rget en_class /dev/.asb/state 2>/dev/null) · class_auto=$(_rget class_auto /dev/.asb/state 2>/dev/null) (profile_class_auto=$(cfg profile_class_auto)) · Balanced replay $(_rget rec_replay /dev/.asb/state 2>/dev/null) (smart_records_balanced=$(cfg smart_records_balanced)) · smoothness tests skipped for LSPosed-hooked apps $(_rget smooth_lsp_skips /dev/.asb/state 2>/dev/null)"
 _ddn="$(_rget ddr_node /dev/.asb/state 2>/dev/null)"
 _dds="$(_rget ddr_idle_samples /dev/.asb/state 2>/dev/null)"
 case "$_ddn" in
@@ -3813,6 +3830,9 @@ esac
 _slf=/dev/.asb/smart_lab.txt
 if [ -r "$_slf" ]; then
   P "  Smart lab            : smart_lab=$(cfg smart_lab) smart_lab_mem=$(cfg smart_lab_mem) · $(sed -n 's/^now|//p' "$_slf" | head -1 | tr '|' ' ')"
+  # Smart V8 (U7): the KRILIKD kernel energy counter beside the charge counter in screen-off blocks.
+  _kml="$(sed -n 's/^kmeter|//p' "$_slf" | head -1 | tr '|' ' ')"
+  [ -n "$_kml" ] && NOTE "lab kernel meter (KRILIKD energy): $_kml - the same battery gauge, split into asleep and awake; it measures a block only when the charge counter file does not move"
   awk -F'|' '$1 == "knob" && (NF == 18 || NF == 20) && $3 != "free" {
       line = sprintf("    %-11s %-8s best: %s", $2, $3, $4)
       if ($3 == "testing") line = line sprintf(" · trying %s, %d pair(s), %+.1f %% so far, ceiling %+.1f pt, jank %+.2f pt, heat %+d dC/h", $5, $6, $7 / 10, $8 / 10, $9 / 100, $10)
@@ -6506,6 +6526,7 @@ P ""
 P "  Report saved to:"
 [ -n "$OUT1" ] && P "    $OUT1"
 [ -n "$OUT2" ] && P "    $OUT2"
+[ -n "$OUT1$OUT2" ] || P "    (not to a file: this run wrote to its caller's output only)"
 P "################################################################"
 
 # A diagnostic verdict belongs to the report (PASS/FAIL above), not to the process exit.

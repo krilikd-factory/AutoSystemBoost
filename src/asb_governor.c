@@ -41,6 +41,7 @@ static int g_unlock_lift_now;
 #include "asb_record.h"
 #include "asb_lab.h"
 #include "asb_evonight.h"
+#include "asb_glance.h"
 #include "asb_log_feedback.h"
 #include "asb_lspd.h"   /* fix187 */
 
@@ -2055,6 +2056,16 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
  * asked at the start and the end of a block that counts frames, at most every 20 s. */
 static long g_lab_gfx_last_ask = 0;
 static unsigned long g_lab_gfx_asks = 0;
+/* Smart V8 (U7): the lab's kernel meter (asb_lab.h g_lab_read_ke). */
+static int asb_lab_ke_impl(long long *uah, long long *sleep_uah, long long *sleep_vms) {
+    asb_kenergy_t e;
+    if (asb_kenergy_read(&e) != 0 || !e.ok) return -1;
+    *uah = e.sleep_uah + e.awake_uah;
+    *sleep_uah = e.sleep_uah;
+    *sleep_vms = e.sleep_vms;
+    return 0;
+}
+
 static void asb_lab_gfx_ask_impl(const char *pkg) {
     long now = (long)time(NULL);
     if (!pkg || !*pkg) return;
@@ -3696,6 +3707,9 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
     g_unlock_cold_kick = 0;
     g_unlock_prev_screen = screen_on ? 1 : 0;
     g_unlock_profile = profile_idx;
+    /* Smart V8 (U2/A1): the glance predictor learns every session and, once trusted, makes a
+     * Smart wake it calls a glance a cheap one (see asb_glance.h). */
+    if (!screen_on && prev == 1) asb_gl_screen_off((long)time(NULL));
     if (!screen_on) {
         g_unlock_on_ms = 0;
         g_unlock_until_ms = 0;
@@ -3707,7 +3721,7 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
         g_unlock_on_ms = now_ms;
         g_unlock_touch_used = 0;
         arm = 1;
-        g_unlock_arm_why = "screen on";
+        g_unlock_arm_why = asb_gl_screen_on((long)time(NULL), profile_idx == PROFILE_SMART) ? "glance" : "screen on";
     } else if (touch_kick && !g_unlock_touch_used && g_unlock_on_ms > 0 &&
                now_ms - g_unlock_on_ms <= ASB_UNLOCK_TOUCH_WINDOW_MS) {
         g_unlock_touch_used = 1;
@@ -3766,6 +3780,8 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
     } else if (touch_kick && !lock_kick && !launch_kick) {
         g_unlock_touch_defers++;
     }
+    if (arm && strcmp(g_unlock_arm_why, "glance") != 0) asb_gl_rearmed();
+    else if (cold_kick && g_unlock_until_ms > now_ms) asb_gl_rearmed();   /* an app opened over the glance */
     if (arm) {
         const char *why = NULL;
         if (g_asb_cfg.unlock_lift_s <= 0) why = "off";
@@ -3778,6 +3794,7 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
             snprintf(g_unlock_skip_why, sizeof(g_unlock_skip_why), "%s", why);
         } else {
             long until = now_ms + (cold ? cold_ms : (long)g_asb_cfg.unlock_lift_s * 1000L);
+            if (g_gl_cheap_now && !cold && until > now_ms + ASB_GL_CHEAP_MS) until = now_ms + ASB_GL_CHEAP_MS;
             if (until > g_unlock_until_ms) g_unlock_until_ms = until;
             g_unlock_armed_ms = now_ms;
             g_unlock_lifts++;
@@ -3816,6 +3833,7 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
 static int asb_unlock_lift_share(int profile_idx) {
     int pct = g_asb_cfg.unlock_lift_pct;
     if (profile_idx == PROFILE_SMART && g_lab_lift_pct > 0) pct = g_lab_lift_pct;   /* V66 dev8: the lab's wake-lift test */
+    if (profile_idx == PROFILE_SMART && g_gl_cheap_now) pct -= ASB_GL_CHEAP_DROP;     /* Smart V8 (A1): cheap glance */
     if (pct < 50) pct = 50;
     if (pct > 100) pct = 100;
     if (profile_idx == PROFILE_BATTERY) {
@@ -5126,6 +5144,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
             g_unlock_applied, g_unlock_lifts, g_unlock_skips, g_unlock_skip_why);
     fprintf(f, "unlock_touch_lifts=%lu\nunlock_touch_defers=%lu\n",
             g_unlock_touch_lifts, g_unlock_touch_defers);
+    asb_gl_state(f);
     fprintf(f, "unlock_level_khz=%d\nunlock_levels=%lu\n", g_unlock_level_khz, g_unlock_levels);
     fprintf(f, "unlock_gpu=%d\nunlock_gpu_lifts=%lu\n", g_unlock_gpu_on, g_unlock_gpu_lifts);
     {
@@ -8676,6 +8695,7 @@ static int asb_smart_init(void) {
     /* fix184: the Smart records and the night-wake habit. */
     g_rec_read_cc = asb_rec_cc_file;
     g_lab_read_cc = asb_rec_cc_file;
+    g_lab_read_ke = asb_lab_ke_impl;
     g_lab_read_net = asb_rec_net_bytes;
     g_lab_gfx_ask = asb_lab_gfx_ask_impl;
     g_lab_gfx_read = asb_lab_gfx_read_impl;
@@ -11277,6 +11297,48 @@ int main(int argc, char **argv) {
                     int _bc = asb_rec_ctx_of(&_rq, 0);
                     if (_ri.enabled && _ri.explore && _bc >= 0 && !g_rec.ctx[_bc].converged) {
                         if (asb_rec_is_off(_bc)) _lab_off_busy = 1; else _lab_on_busy = 1;
+                    }
+                    /* Smart V8 (U6): the screen-off window queue. Field capture (test37): an
+                     * unconverged off_day kept the lab waiting in 174 of 328 screen-off ticks
+                     * while the records themselves got 1 pair. Now the two share the stretches:
+                     * the records keep at most half of the screen-off block time (a quarter once
+                     * a situation lost four trials without a win), the lab gets the rest when it
+                     * can use it. A block already running is never cut: a records block keeps
+                     * its window, a lab block keeps its own. */
+                    {
+                        static long long _q_prev_ms = 0;
+                        long long _q_dt = _q_prev_ms > 0 ? _ri.now_ms - _q_prev_ms : 0;
+                        _q_prev_ms = _ri.now_ms;
+                        if (_q_dt < 0 || _q_dt > 120000) _q_dt = 0;
+                        if (!metrics.misc.screen_on) {
+                            if (g_rec_blk.active && asb_rec_is_off(g_rec_blk.ctx)) g_rec_q_rec_s += _q_dt / 1000.0;
+                            if (g_lab_off.active && !g_lab_off.evo) g_rec_q_lab_s += _q_dt / 1000.0;
+                            if (g_rec_q_rec_s + g_rec_q_lab_s > 345600.0) { g_rec_q_rec_s /= 2; g_rec_q_lab_s /= 2; }
+                        }
+                        static int _q_owner = 0;   /* 1 records, 2 lab: the last stretch given */
+                        if (_lab_off_busy) {
+                            const asb_rec_ctx_t *_qc = &g_rec.ctx[_bc];
+                            g_rec_q_cap_pct = (_qc->trials >= 4 && _qc->wins == 0) ? 25 : 50;
+                            double _tot = g_rec_q_rec_s + g_rec_q_lab_s;
+                            int _lab_turn = 0;
+                            if (g_rec_blk.active) _lab_turn = 0;
+                            else if (g_lab_off.active) _lab_turn = 1;
+                            else if (g_lab_off_wants && _tot >= 1.0 &&
+                                     g_rec_q_rec_s * 100.0 > g_rec_q_cap_pct * _tot) _lab_turn = 1;
+                            /* A turn the lab does not take (no block started in three ticks:
+                             * the music knob under an Evolution run, a meter that will not read)
+                             * goes back to the records, so neither side can hold the other. */
+                            static int _q_miss = 0;
+                            if (g_lab_off.active || g_rec_blk.active) _q_miss = 0;
+                            else if (_lab_turn && ++_q_miss > 3) _lab_turn = 0;
+                            if (_lab_turn) {
+                                _ri.lab_off_turn = 1;
+                                _lab_off_busy = 0;
+                                if (_q_owner != 2) { _q_owner = 2; g_rec_q_lab_turns++; }
+                            } else if (_q_owner != 1 && g_rec_blk.active) {
+                                _q_owner = 1; g_rec_q_rec_turns++;
+                            }
+                        }
                     }
                     int _sl = asb_lab_app_slot(g_pkg_detect_ok ? g_smart_rt.app_hash : 0);
                     _lab_front = g_asb_cfg.smart_lab && fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled &&

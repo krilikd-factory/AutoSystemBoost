@@ -351,6 +351,19 @@ lk_dumpsys() {
   case "$_ld_rc" in 124|137|143) lk_collector_event "dumpsys:${_ld_service}" "$_ld_rc" ;; esac
   return "$_ld_rc"
 }
+# test37 field (OnePlus 15): `dumpsys power` came back without mWakefulness in 258 of 465 ticks
+# (209 of them with the display on), and the recorder took every such tick for a dark screen -
+# "screen off 0 min", no night verdict, a phantom always-on-display warning. Android publishes
+# each display transition in debug.tracing.screen_state (the governor reads it too, fix115):
+# 2/6 on, 1 off, 3/4 doze. It stands in when the dump names no wakefulness.
+lk_wake_from_prop() {
+  case "$(getprop debug.tracing.screen_state 2>/dev/null)" in
+    2|6) echo Awake ;;
+    1) echo Asleep ;;
+    3|4) echo Dozing ;;
+  esac
+}
+LK_WAKE_FALLBACKS=0
 lk_have_dumpsys() {
   command -v dumpsys >/dev/null 2>&1 || [ -x /system/bin/dumpsys ]
 }
@@ -1013,6 +1026,7 @@ lk_capture_display_trace_row() {
   else
     _dwk="$(dumpsys power 2>/dev/null | grep -m1 -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2)"
   fi
+  [ -n "$_dwk" ] || _dwk="$(lk_wake_from_prop)"
   case "$_dwk" in
     Awake) _dscr=1 ;;
   esac

@@ -9847,9 +9847,9 @@ async function asbSendLogs() {
        the toast names the saved file to attach there. */
     const shortPath = b.path.replace(/^\/(sdcard|storage\/emulated\/0)\//, '');
     const sh = debugActionText(await run('sh ' + MD + '/runtime/asb_debug_support.sh bundle-share ' + JSON.stringify(b.path) + ' 2>/dev/null'));
-    if (sh.opened === 'share') toast(T('dbg_send_shared', 'Archive attached: pick Telegram, then KRILIKD FACTORY and the Bugs topic'), 'asb');
+    if (sh.opened === 'share') toast(T('dbg_send_shared', 'Archive attached: pick Telegram, then the Bugs topic in KRILIKD FACTORY or a DM to the log bot'), 'asb');
     else if (b.reused === '1') toast(T('dbg_send_reused', 'No new logs since %s - attach it if it was not sent yet').replace('%s', shortPath), 'warn');
-    else toast(T('dbg_send_saved', 'Saved %s - attach it in the Bugs topic').replace('%s', shortPath), 'asb');
+    else toast(T('dbg_send_saved', 'Saved %s - attach it in the Bugs topic or in a DM to the log bot').replace('%s', shortPath), 'asb');
   } catch (e) {
     toast(T('dbg_send_failed', 'Could not pack the logs'), 'bad');
   } finally {
@@ -26837,7 +26837,7 @@ async function zygiskAotPackage(action, pkg) {
 let _zyLsp = null, _lspArm = '', _lspArmAt = 0, _lspRefreshAsked = false;
 function lspLiteParse(out) {
   const g = { ok: false, lspd: false, db: 'unknown', auto: false, pending: false, age: -1, refreshing: false, unusedDays: 21,
-    usage: 'unknown', ledger: false, mods: [], cands: [], journal: [], ab: {}, back: {}, events: [] };
+    usage: 'unknown', ledger: false, mods: [], cands: [], journal: [], ab: {}, back: {}, backIds: {}, events: [] };
   const num = function (v) { const n = parseInt(v, 10); return isFinite(n) ? n : 0; };
   const pk = function (v) { return /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(v || ''); };
   String(out || '').split('\n').forEach(function (ln) {
@@ -26867,12 +26867,18 @@ function lspLiteParse(out) {
       g.cands.push({ mod: f[1], app: f[2], why: f[4], bg: num(f[5]), idle: num(f[6]), crash: num(f[7]), auto: f[8] === '1' });
     else if (f[0] === 'j' && f.length === 10 && /^\d+$/.test(f[1]) && /^(user|auto|ab)$/.test(f[3]) && /^(scope_del|module_off|module_on)$/.test(f[4]) && pk(f[5]))
       g.journal.push({ id: f[1], at: num(f[2]), kind: f[3], action: f[4], mod: f[5], app: pk(f[6]) ? f[6] : '', active: f[9] === 'active' });
-    else if (f[0] === 'back' && f.length === 4 && pk(f[1]) && pk(f[2]) && /^\d+$/.test(f[3]))
-      g.back[f[1] + '|' + f[2]] = f[3];
+    else if (f[0] === 'back' && f.length === 4 && pk(f[1]) && pk(f[2]) && /^\d+$/.test(f[3])) {
+      g.back[f[1] + '|' + f[2]] = f[3]; g.backIds[f[3]] = 1;
+    } else if (f[0] === 'jback' && f.length === 2 && /^\d+$/.test(f[1]))
+      g.backIds[f[1]] = 1;
     else if (f[0] === 'ab' && f.length === 3 && /^[a-z_0-9]+$/.test(f[1]))
       g.ab[f[1]] = f[2];
   });
   g.cands.forEach(function (c) { if (g.back[c.mod + '|' + c.app]) c.back = g.back[c.mod + '|' + c.app]; });
+  /* test37 field: "Changes made by ASB (6 active)" over five scopes that had come back - the
+     entry stays active for undo, but the removal is no longer in effect (asbdiag already says
+     changes_active=1 changes_came_back=5). A returned change is shown as such, without Undo. */
+  g.journal.forEach(function (j) { if (j.active && g.backIds[j.id]) { j.active = false; j.cameBack = true; } });
   const rank = { heavy: 0, watch: 1, light: 2, off: 3 };
   g.mods.sort(function (a, b) { return rank[a.verdict] - rank[b.verdict] || b.apps - a.apps || (a.pkg < b.pkg ? -1 : 1); });
   return g;
@@ -27054,7 +27060,7 @@ function lspLiteCard() {
         : j.action === 'module_off' ? T('lsp_j_off', '%m switched off') : T('lsp_j_on', '%m switched on');
       const by = T('lsp_by_' + j.kind, ({ user: 'by you', auto: 'automatic', ab: 'A/B test' })[j.kind]);
       const label = zygiskGuardClock(j.at) + ' · ' + by;
-      const value = what.replace('%m', nm(j.mod)) + (j.active ? '' : ' · ' + T('lsp_undone', 'undone'));
+      const value = what.replace('%m', nm(j.mod)) + (j.active ? '' : ' · ' + (j.cameBack ? T('lsp_j_back', 'came back') : T('lsp_undone', 'undone')));
       if (j.active && j.kind !== 'ab') det.appendChild(zygiskGuardActionRow(label, value, T('lsp_undo', 'Undo'), function () { lspLiteAct('undo', j.id); }));
       else det.appendChild(logReportRow(label, value, false));
     });
@@ -31089,7 +31095,7 @@ function asbLogMenuPick(action) {
     const labelKey = 'dbg_send_btn', labelDefault = 'Send logs';
     if (!_asbSendArmed || Date.now() - _asbSendArmed >= 4000) {
       _asbSendArmed = Date.now();
-      if (label) { label.removeAttribute('data-i18n'); label.textContent = T('dbg_send_confirm', 'Tap again: pack asbdiag and the infinite log, then open Bugs'); }
+      if (label) { label.removeAttribute('data-i18n'); label.textContent = T('dbg_send_confirm', 'Tap again: pack asbdiag and the infinite log - send it to Bugs or to the log bot in a DM'); }
       if (typeof uiSound === 'function') uiSound('option');
       setTimeout(function () {
         if (Date.now() - _asbSendArmed >= 4000 && label) label.textContent = T(labelKey, labelDefault);
