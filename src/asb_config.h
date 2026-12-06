@@ -214,6 +214,8 @@ typedef struct {
     int   smart_lab;                 /* 1=Smart tries more settings side by side: radio, wake lift, three apps (V66 dev8) */
     int   smart_lab_mem;             /* 1=the lab may cap the CPU's memory-bus votes (V66 dev8) */
     int   smart_frame_boost;         /* Smart V8 (R3/A9): uclamp.min for the UI + RenderThread during a lift, 0..1024, 0 = off */
+    int   smart_gpu_floor;           /* Smart V8 (R4): a GPU floor per app where the jank diagnosis says "render", 0 = off */
+    int   smart_recipe_transfer;     /* Smart V8 (R11): Battery/Balanced take the confirmed glance and lift recipes, 0 = off */
     int   smart_microwake;           /* 1=Smart learns short night wakes and keeps the night radio mode through them */
     int   smart_smooth;              /* 1=Smart reads per-app janky frames and tests more headroom where they pile up */
     int   smart_cold_guard;          /* 1=Smart leans to lower peaks with a cold pack (<5 C) under 40 % */
@@ -397,6 +399,8 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->smart_lab                    = 1;
     c->smart_lab_mem                = 1;
     c->smart_frame_boost            = 512;
+    c->smart_gpu_floor              = 1;
+    c->smart_recipe_transfer        = 1;
     c->smart_microwake              = 1;
     c->smart_smooth                 = 1;
     c->smart_cold_guard             = 1;
@@ -648,6 +652,8 @@ static inline void asb_cfg_apply_kv(asb_runtime_config_t *c, const char *k, cons
         if (_fb > 1024) _fb = 1024;
         c->smart_frame_boost = _fb;
     }
+    else if (!strcmp(k, "smart_gpu_floor"))         c->smart_gpu_floor         = atoi(v) ? 1 : 0;
+    else if (!strcmp(k, "smart_recipe_transfer"))   c->smart_recipe_transfer   = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "smart_microwake"))         c->smart_microwake         = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "battery_jank_guard"))       c->battery_jank_guard       = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "battery_hold_learn"))       c->battery_hold_learn       = atoi(v) ? 1 : 0;

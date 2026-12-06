@@ -5042,10 +5042,14 @@ cat > "$T/t.c" <<'X'
 enum { PROFILE_BATTERY, PROFILE_BALANCED, PROFILE_PERFORMANCE, PROFILE_SMART };
 typedef struct { int cpu_max[3]; int cpu_min[3]; int uclamp_top_max; int uclamp_bg_max; int gpu_max_pct; } asb_profile_caps_t;
 #define ASB_BATTERY_FLOOR_GPU_MAX_PCT 40
-static struct { int unlock_lift_s, unlock_lift_pct, bat_comfort_temp, main_capacity_parity; } g_asb_cfg = { 3, 80, 48, 1 };
+static struct { int unlock_lift_s, unlock_lift_pct, bat_comfort_temp, main_capacity_parity, smart_recipe_transfer; } g_asb_cfg = { 3, 80, 48, 1, 1 };
 static int g_lab_lift_pct = 0;
 #define ASB_GL_FILE "/nonexistent/asb_glance_test.bin"
 #include ASB_GL_HDR
+/* Smart V8 (R11): the recipe layer, not loaded here - Battery/Balanced keep their own lift */
+#define ASB_RCP_FILE "/nonexistent/asb_recipe_test.bin"
+#define ASB_RCP_SUMMARY "/nonexistent/asb_recipe_test.txt"
+#include ASB_RCP_HDR
 static int g_cpu_slot_hwmax[3] = { 3628800, 4608000, 0 };
 static int g_cpu_all_count = 2;
 static int g_cpu_policy_ids[3] = { 0, 6, -1 };
@@ -5388,7 +5392,7 @@ int main(void) {
     return bad;
 }
 X
-"$CC" -O2 -Wall -Werror -Wno-unused-function -Wno-unused-variable -I"$T" -DASB_GL_HDR="\"$ROOT/src/asb_glance.h\"" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "fixture did not compile"; }
+"$CC" -O2 -Wall -Werror -Wno-unused-function -Wno-unused-variable -I"$T" -DASB_GL_HDR="\"$ROOT/src/asb_glance.h\"" -DASB_RCP_HDR="\"$ROOT/src/asb_recipe.h\"" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "fixture did not compile"; }
 "$T/t" || fail "lift wrong"
 echo "PASS unlock lift: wakes, app taps and lock presses get the ceilings for a few seconds, nothing else moves"
 )
@@ -11134,6 +11138,10 @@ t_smart_v8_lever_contract() (
   # a lever that acts must be active or report-only; frame_boost starts report-only
   grep -q '^frame_boost|.*|report$' "$F" || fail "frame_boost is not report-only"
   grep -q '^next_app|.*|report$' "$F" || fail "next_app is not shadow/report"
+  # Smart V8 stage 2: the GPU floor and the recipe transfer start report-only; the recipe rows exist
+  grep -q '^gpu_per_app|.*|report$' "$F" || fail "gpu_per_app is not report-only"
+  grep -q '^recipe_transfer|.*|report$' "$F" || fail "recipe_transfer is not report-only"
+  for l in app_recipe situation_recipe jank_diagnosis; do grep -q "^$l|" "$F" || fail "no contract for $l"; done
   # a synthetic missing field is caught
   printf 'x|lift|autopilot|b|o||rb|be|g|active\n' > "${TMPDIR:-/tmp}/asb_lc_$$.tsv"
   n="$(awk -F'|' '!/^#/ && NF { for (i = 1; i <= 10; i++) if ($i == "") print }' "${TMPDIR:-/tmp}/asb_lc_$$.tsv" | wc -l)"
@@ -11141,6 +11149,396 @@ t_smart_v8_lever_contract() (
   [ "$n" -ge 1 ] || fail "the check does not catch an empty field"
   grep -q 'Lever contracts' "$ROOT/tools/asb_diag.sh" || fail "asbdiag prints no summary"
   echo "PASS smart v8 lever contract: $(grep -vc '^#' "$F") levers, six fields each, authority and status valid, every lab knob covered, report-only for new classes, asbdiag summary"
+)
+
+t_smart_v8_recipe_runtime() (
+  # Smart V8 stage 2 (U1/G8/A2/U5/R4/R11): situations and recipes (src/asb_recipe.h) on the REAL
+  # governor code. G8: an E19 7-knob lab store and a records store become recipes marked
+  # "migrated", their files stay as they were and still load; a second start keeps them. U1: the
+  # ladder app -> kind -> general -> safe, the kind of use. A2: eight apps through three lab slots,
+  # a decided app keeps its lean from its recipe, comes back for its 21-day re-check from that
+  # lean. U5: jank by cause, the headroom veto and the frame-boost skip. R4: report 7 days and 20
+  # render windows, then an A/B GPU floor test (kept, power guard, not helped), never thermal or
+  # under 20 %, re-checked after 21 days. R11: Battery/Balanced take the lab's won lower lift and
+  # the trusted glance only below their own value, after 7 days and 50 wakes.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 recipes: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 recipes: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  cat > "$T/t.c" <<X
+#define ASB_RCP_FILE "$T/rcp.bin"
+#define ASB_RCP_SUMMARY "$T/rcp.txt"
+#define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/gate"
+#define ASB_LAB_EVO_GOAL "$T/goal"
+#define ASB_REC_FILE "$T/rec.bin"
+#define ASB_REC7_FILE "$T/rec7.bin"
+#define ASB_GL_FILE "$T/gl.bin"
+#define ASB_MT_FILE "$T/mt.bin"
+#define ASB_FB_FILE "$T/fb.bin"
+X
+  cat >> "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+#include <sys/stat.h>
+static int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+static const long W = 1800000000L;
+static asb_rcp_cfg_t CF = { 80, 3, 512, 0 };
+static int has(const char *path, const char *s) {
+    static char b[65536]; FILE *f = fopen(path, "r"); if (!f) return 0;
+    size_t n = fread(b, 1, sizeof(b) - 1, f); fclose(f); b[n] = 0; return strstr(b, s) != NULL;
+}
+static long fsize(const char *p) { struct stat st; return stat(p, &st) == 0 ? (long)st.st_size : -1; }
+static void fresh(void) {
+    remove(ASB_RCP_FILE); memset(&g_rcp, 0, sizeof(g_rcp)); g_rcp_loaded = 0; g_rcp_dirty = 0; g_rcp_saved_ts = 0;
+    g_rcp_sum_ts = 0; g_rcp_on_wall = 0; g_rcp_prev_on = -1; g_rcp_gpu_floor = 0; g_rcp_now = 0;
+    g_lab_loaded = 0; g_rec_loaded = 0; g_gl_loaded = 0;
+}
+static void decide(int k, int champ, uint32_t wins, uint32_t ts) {
+    asb_lab_knob_t *kn = &g_lab.k[k];
+    kn->champion = kn->challenger = (uint8_t)champ; kn->converged = 1; kn->wins = wins; kn->trials = wins + 1; kn->conv_ts = ts;
+}
+static void lab_app(int s, uint64_t key, const char *pkg) {
+    asb_lab_knob_t *kn = &g_lab.k[LAB_APP0 + s];
+    kn->key = key; snprintf(kn->pkg, sizeof(kn->pkg), "%s", pkg);
+}
+static int app_of(uint64_t key) { return asb_rcp_app_find(key); }
+static asb_rcp_in_t tin(uint64_t h, const char *pkg, long wall) {
+    asb_rcp_in_t in; memset(&in, 0, sizeof(in));
+    in.smart = 1; in.lab_on = 1; in.screen_on = 1; in.soc = 80; in.app_hash = h; in.app_pkg = pkg; in.app_real = 1;
+    in.app_base_x1000 = 50; in.lift_cfg_pct = 80; in.lift_s = 3; in.fb_cfg = 512; in.gpu_cfg = 1; in.transfer_cfg = 1;
+    in.wall = wall; return in;
+}
+/* one frame window: n ticks with these readings, then the probe's frames */
+static void win(uint64_t h, const char *pkg, int ceil, int gpu, int psi, int therm, double mw, long df, long dj, int sm, long wall) {
+    for (int i = 0; i < 6; i++) asb_jd_sample(ceil, gpu, psi, psi >= 0 ? 0 : -1, therm, mw, 300 + i, wall - 180 + i * 30);
+    asb_jd_window(h, pkg, df, dj, sm, wall);
+}
+
+/* ---- G8: an old-format lab store and a records store become recipes ---- */
+static void t_g8(void) {
+    fresh();
+    asb_lab_init();
+    for (int k = 0; k < LAB_N; k++) g_lab.k[k].mver = 0;               /* a pre-V8 store */
+    decide(LAB_LIFT, 1, 2, (uint32_t)(W - 86400));
+    lab_app(0, 11, "com.feed.one"); decide(LAB_APP0, 1, 1, (uint32_t)(W - 3600));
+    lab_app(1, 22, "com.feed.two"); decide(LAB_APP1, 2, 1, (uint32_t)(W - 7200));
+    lab_app(2, 33, "org.chat.three"); g_lab.k[LAB_APP2].challenger = 1; g_lab.k[LAB_APP2].trials = 1;
+    g_lab.wins_total = 4; g_lab.reopen_total = 1;
+    /* E19 layout: the seven older knobs, then the two totals */
+    const size_t old_sz = sizeof(asb_lab_store_t) - (size_t)(LAB_N - LAB_N_OLD) * sizeof(asb_lab_knob_t);
+    static unsigned char buf[sizeof(asb_lab_store_t)];
+    asb_lab_store_t hdr = g_lab; hdr.size = (uint32_t)old_sz;
+    memcpy(buf, &hdr, offsetof(asb_lab_store_t, k) + LAB_N_OLD * sizeof(asb_lab_knob_t));
+    uint32_t tail[2] = { g_lab.wins_total, g_lab.reopen_total };
+    memcpy(buf + offsetof(asb_lab_store_t, k) + LAB_N_OLD * sizeof(asb_lab_knob_t), tail, sizeof(tail));
+    FILE *f = fopen(ASB_LAB_FILE, "wb"); fwrite(buf, 1, old_sz, f); fclose(f);
+    /* records: the night's screen-off ceiling and the bright feeds decided */
+    asb_rec_store_init(&g_rec);
+    asb_rec_ctx_t *c = &g_rec.ctx[ASB_REC_OFF_NIGHT]; c->champion = c->challenger = 1; c->converged = 1; c->wins = 2; c->trials = 3; c->converged_ts = (uint32_t)(W - 5000);
+    c = &g_rec.ctx[ASB_REC_ON_MEDIUM_BRIGHT]; c->champion = c->challenger = 3; c->converged = 1; c->wins = 1; c->trials = 2; c->converged_ts = (uint32_t)(W - 4000);
+    g_rec_loaded = 1; CHK(asb_rec_save() == 0, "records fixture");
+    memset(&g_lab, 0, sizeof(g_lab)); memset(&g_rec, 0, sizeof(g_rec)); g_rec_loaded = 0;
+    CHK(asb_lab_load() == 3, "the old 7-knob lab store does not load");
+    CHK(g_lab.k[LAB_APP0].key == 11 && g_lab.k[LAB_APP0].converged && g_lab.wins_total == 4, "the old lab store lost its verdicts");
+    CHK(asb_rec_load() == 1, "the records store does not load");
+    long lab_sz = fsize(ASB_LAB_FILE), rec_sz = fsize(ASB_REC_FILE);
+    CHK(asb_rcp_load(&CF, W) == 1, "no recipe file is not a migration");
+    asb_rcp_val_t *v = &g_rcp.kind[RK_GLANCE].v[RL_LIFT_PCT];
+    CHK(v->v == 65 && v->src == RS_LAB && (v->flags & (RF_CONFIRMED | RF_MIGRATED)) == (RF_CONFIRMED | RF_MIGRATED) && v->cond == 1 && v->n == 2,
+        "the lab's wake lift win is not the glance recipe");
+    int a = app_of(11), b = app_of(22), d = app_of(33);
+    CHK(a >= 0 && b >= 0 && d >= 0, "the lab's apps have no recipe");
+    if (a >= 0 && b >= 0 && d >= 0) {
+        v = &g_rcp.app[a].v[RL_LEAN];
+        CHK(v->v == 100 && v->src == RS_LAB && v->flags == (RF_CONFIRMED | RF_MIGRATED | RF_LIVE), "app 1 lean not migrated");
+        CHK(g_rcp.app[b].v[RL_LEAN].v == -100 && (g_rcp.app[b].v[RL_LEAN].flags & RF_MIGRATED), "app 2 lean not migrated");
+        CHK(g_rcp.app[d].v[RL_LEAN].src == RS_NONE && (g_rcp.app[d].v[RL_LEAN].flags & RF_LIVE), "an open trial became a recipe");
+    }
+    v = &g_rcp.kind[RK_SLEEP].v[RL_OFF_SCALE];
+    CHK(v->v == 875 && v->src == RS_RECORDS && (v->flags & RF_MIGRATED) && v->n == 2, "the records' night verdict is not the sleep recipe");
+    v = &g_rcp.kind[RK_FEED].v[RL_LEAN];
+    CHK(v->v == 100 && v->src == RS_RECORDS && v->cond == 1 && (v->flags & RF_MIGRATED), "the records' feed verdict is not the feed recipe");
+    CHK(g_rcp.kind[RK_STANDBY].v[RL_OFF_SCALE].src == RS_NONE, "an undecided situation got a recipe");
+    CHK(g_rcp.mig_lab == 3 && g_rcp.mig_rec == 2 && g_rcp.migrated_ts == (uint32_t)W, "migration counts");
+    CHK(fsize(ASB_LAB_FILE) == lab_sz && lab_sz == (long)old_sz && fsize(ASB_REC_FILE) == rec_sz, "the older stores were rewritten");
+    CHK(fsize(ASB_RCP_FILE) == (long)sizeof(asb_rcp_store_t), "the recipes were not saved");
+    asb_rcp_summary_write(W);
+    CHK(has(ASB_RCP_SUMMARY, "|lean=100:lab:confirmed+migrated+lab_live:") && has(ASB_RCP_SUMMARY, "recipe|kind|sleep|off_scale=875:records:confirmed+migrated")
+        && has(ASB_RCP_SUMMARY, "migrated_lab=3|migrated_records=2|load=1"), "summary");
+    CHK(asb_rcp_apps_own(0) == 3 && asb_rcp_apps_own(1) == 2, "apps with their own recipe");
+    /* the old stores still load, a second start reads the recipes and keeps the marks */
+    CHK(asb_lab_load() == 3 && g_lab.k[LAB_APP1].champion == 2, "the lab store no longer loads");
+    memset(&g_rcp, 0, sizeof(g_rcp));
+    CHK(asb_rcp_load(&CF, W + 100) == 0 && g_rcp.migrated_ts == (uint32_t)W, "the recipes do not reload");
+    a = app_of(11);
+    CHK(a >= 0 && (g_rcp.app[a].v[RL_LEAN].flags & RF_MIGRATED) && (g_rcp.kind[RK_GLANCE].v[RL_LIFT_PCT].flags & RF_MIGRATED), "migration marks lost");
+    /* an unreadable store is rebuilt from the older ones */
+    f = fopen(ASB_RCP_FILE, "wb"); fputs("junk", f); fclose(f);
+    CHK(asb_rcp_load(&CF, W + 200) == 2 && g_rcp.mig_lab == 3, "an unreadable store is not rebuilt");
+}
+
+/* ---- U1: the ladder and the situation ---- */
+static void t_ladder(void) {
+    fresh();
+    CHK(asb_rcp_load(&CF, W) == 1, "load");
+    asb_rcp_val_t o;
+    CHK(asb_rcp_lookup(-1, RK_GLANCE, RL_LIFT_PCT, &o) == RLV_GENERAL && o.v == 80 && o.src == RS_CONFIG, "general lift");
+    CHK(asb_rcp_lookup(-1, RK_FEED, RL_GPU_FLOOR, &o) == RLV_SAFE && o.src == RS_NONE, "no recipe is not safe");
+    asb_rcp_set(&g_rcp.kind[RK_FEED].v[RL_LEAN], -100, RS_RECORDS, 1, (uint32_t)W, 3, 0, 0);
+    CHK(asb_rcp_lookup(-1, RK_FEED, RL_LEAN, &o) == RLV_KIND && o.v == -100, "kind lean");
+    uint64_t k[1] = { 77 }; const char *p[1] = { "com.app.x" };
+    asb_rcp_top_apps(k, p, 1, W);
+    int a = app_of(77);
+    CHK(a >= 0 && g_rcp.app[a].rank == 1, "top app");
+    asb_rcp_set(&g_rcp.app[a].v[RL_LEAN], 100, RS_LAB, 0, (uint32_t)W, 0, 0, 0);
+    CHK(asb_rcp_lookup(a, RK_FEED, RL_LEAN, &o) == RLV_KIND, "an open app value answered");
+    asb_rcp_set(&g_rcp.app[a].v[RL_LEAN], 100, RS_LAB, 1, (uint32_t)W, 2, 0, 0);
+    CHK(asb_rcp_lookup(a, RK_FEED, RL_LEAN, &o) == RLV_APP && o.v == 100, "app lean");
+    /* the tick: the situation, the app lean only under Smart with the lab on */
+    asb_rcp_in_t in = tin(77, "com.app.x", W + 10); in.hint = 2;
+    asb_rcp_tick(&in);
+    CHK(g_rcp_kind == RK_FEED && g_rcp_app_idx == a && g_rcp_level == RLV_APP && g_rcp_app_front && g_rcp_app_offset == 150, "app recipe in front");
+    in.smart = 0; asb_rcp_tick(&in); CHK(!g_rcp_app_front, "acted outside Smart");
+    in.smart = 1; in.lab_on = 0; asb_rcp_tick(&in); CHK(!g_rcp_app_front, "acted with smart_lab=0");
+    in.lab_on = 1; in.app_pkg = "com.other"; asb_rcp_tick(&in); CHK(!g_rcp_app_front && g_rcp_app_idx == -1, "a hash collision steered");
+    /* kinds of use */
+    asb_rcp_in_t q = tin(0, "com.android.systemui", W + 20); q.screen_on = 0; q.app_real = 0;
+    asb_rcp_tick(&q); CHK(g_rcp_kind == RK_STANDBY, "standby");
+    q.night = 1; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_SLEEP && g_rcp_level == RLV_SAFE, "sleep");
+    q.music = 1; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_AUDIO, "audio_off");
+    q = tin(0, "com.android.systemui", W + 100); q.app_real = 0; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_GLANCE, "glance");
+    q.wall = W + 300; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_LIGHT, "a long session is still a glance");
+    q.call = 1; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_CALL, "call"); q.call = 0;
+    q.nav = 1; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_NAV, "navigation"); q.nav = 0;
+    q.camera = 1; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_CAMERA, "camera"); q.camera = 0;
+    q.hint = 4; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_GAME, "game");
+    q.hint = 0; q.heavy = 1; asb_rcp_tick(&q); CHK(g_rcp_kind == RK_HEAVY, "heavy");
+    q.heavy = 0; q.charging = 1; q.soc = 10; q.net = 2; q.thermal = 1; asb_rcp_tick(&q);
+    CHK(g_rcp_cond == (1u | (0u << 1) | (2u << 3) | (2u << 5)), "conditions");
+    FILE *f = fopen(ASB_RCP_SUMMARY ".state", "w"); asb_rcp_state(f, 1, 1); fclose(f);
+    CHK(has(ASB_RCP_SUMMARY ".state", "rcp_kind=light") && has(ASB_RCP_SUMMARY ".state", "rcp_cond=charging=1,battery=low,net=mobile,thermal=hot")
+        && has(ASB_RCP_SUMMARY ".state", "gpu_floor_mode=report") && has(ASB_RCP_SUMMARY ".state", "recipe_transfer_mode=report"), "state keys");
+}
+
+/* ---- A2: eight apps through three lab slots ---- */
+static void t_a2(void) {
+    fresh();
+    asb_lab_init(); g_lab_loaded = 1;
+    CHK(asb_rcp_load(&CF, W) == 1, "load");
+    g_lab_app_banked = asb_rcp_lab_banked; g_lab_app_seed = asb_rcp_lab_seed;
+    static const char *P[8] = { "a.one", "a.two", "a.three", "a.four", "a.five", "a.six", "a.seven", "a.eight" };
+    uint64_t K[8]; asb_lab_app_cand_t C[8];
+    for (int i = 0; i < 8; i++) { K[i] = 1000 + i; C[i].hash = K[i]; C[i].pkg = P[i]; C[i].j = 900.0f - i * 50; }
+    long w = W;
+    asb_rcp_top_apps(K, P, 8, w); asb_lab_pick_apps(C, 8, w);
+    asb_rcp_sync(&CF, w, 0);
+    CHK(asb_lab_app_slot(1000) == 0 && asb_lab_app_slot(1002) == 2 && asb_lab_app_slot(1003) == -1, "the three dearest got the slots");
+    int n8 = 0; for (int i = 0; i < 8; i++) n8 += app_of(K[i]) >= 0;
+    CHK(n8 == 8, "eight apps have a recipe place");
+    /* decide the slots one by one; each decided app hands over and the next app comes in */
+    for (int round = 0; round < 5; round++) {
+        w += 3 * 86400L;
+        for (int s = 0; s < LAB_APPS; s++) {
+            asb_lab_knob_t *kn = &g_lab.k[LAB_APP0 + s];
+            if (kn->key && !kn->converged) { decide(LAB_APP0 + s, (kn->key & 1) ? 1 : 2, 1, (uint32_t)(w - 10 + s)); break; }
+        }
+        asb_rcp_sync(&CF, w, 0);
+        asb_rcp_top_apps(K, P, 8, w); asb_lab_pick_apps(C, 8, w);
+        asb_rcp_sync(&CF, w, 0);
+    }
+    CHK(asb_rcp_apps_own(1) == 5 && g_lab_app_rotations == 5, "five decided apps rotated out");
+    CHK(asb_lab_app_slot(1000) == -1 && asb_lab_app_slot(1006) == -1 && asb_lab_app_slot(1007) == 0 && asb_lab_app_slot(1001) == 1, "the slots did not move on");
+    int a = app_of(1000);
+    CHK(a >= 0 && g_rcp.app[a].v[RL_LEAN].v == -100 && !(g_rcp.app[a].v[RL_LEAN].flags & RF_LIVE) && asb_rcp_lean_front(1000, "a.one"),
+        "a decided app is not steered by its recipe");
+    CHK(!asb_rcp_lean_front(1001, "a.two") && !asb_rcp_lean_front(1007, "a.eight"), "an app in a lab slot steered by its recipe");
+    asb_rcp_in_t in = tin(1000, "a.one", w + 5); asb_rcp_tick(&in);
+    CHK(g_rcp_app_front && g_rcp_app_offset == 50 - 100 && g_rcp_level == RLV_APP, "the recipe lean of a rotated app");
+    in = tin(1001, "a.two", w + 6); asb_rcp_tick(&in);
+    CHK(!g_rcp_app_front, "a live lab app is steered twice");
+    /* 22 days on: the first decided app is due for its re-check, from its recipe's lean */
+    w = (long)g_rcp.app[a].v[RL_LEAN].ts + 22 * 86400L;
+    for (int s = 0; s < LAB_APPS; s++) decide(LAB_APP0 + s, 0, 1, (uint32_t)(w - 100));
+    asb_rcp_sync(&CF, w, 0);
+    unsigned rc0 = g_rcp.rechecks;
+    asb_rcp_top_apps(K, P, 8, w); asb_lab_pick_apps(C, 8, w);
+    int s0 = asb_lab_app_slot(1000);
+    CHK(s0 >= 0, "the 21-day re-check never came");
+    if (s0 >= 0) {
+        asb_lab_knob_t *kn = &g_lab.k[LAB_APP0 + s0];
+        CHK(kn->champion == 2 && kn->challenger == 2 && kn->last_verdict == LAB_V_RETEST_AGE && g_rcp.rechecks == rc0 + 1, "the re-check did not start from the recipe's lean");
+        asb_rcp_sync(&CF, w, 0);
+        CHK(!asb_rcp_lean_front(1000, "a.one") && (g_rcp.app[a].v[RL_LEAN].flags & RF_LIVE), "an app back in a lab slot is steered twice");
+    }
+    /* the old callers: no callbacks, three candidates */
+    g_lab_app_banked = NULL; g_lab_app_seed = NULL;
+}
+
+/* ---- U5: jank by cause ---- */
+static void t_u5(void) {
+    fresh();
+    CHK(asb_rcp_load(&CF, W) == 1, "load");
+    uint64_t K[2] = { 501, 502 }; const char *P[2] = { "com.lsp.app", "com.cpu.app" };
+    asb_rcp_top_apps(K, P, 2, W);
+    long w = W;
+    for (int i = 0; i < 3; i++) win(101, "com.render.app", 0, 85, 200, 0, 0, 1000, 100, 0, w += 200);
+    for (int i = 0; i < 3; i++) win(502, "com.cpu.app", 1, 40, 200, 0, 0, 1000, 100, 0, w += 200);
+    for (int i = 0; i < 3; i++) win(103, "com.mem.app", 0, 40, 2500, 0, 0, 1000, 100, 0, w += 200);
+    for (int i = 0; i < 3; i++) win(104, "com.hot.app", 1, 90, 200, 1, 0, 1000, 100, 0, w += 200);
+    for (int i = 0; i < 3; i++) win(105, "com.own.app", 1, 40, 200, 0, 0, 1000, 100, 3, w += 200);
+    win(106, "com.short.app", 1, 40, 200, 0, 0, 200, 100, 0, w += 200);          /* under 300 frames: not a window */
+    for (int i = 0; i < 4; i++) win(107, "com.wake.app", 0, 40, 200, 0, 0, 1000, 10, 0, w += 200);
+    for (int i = 0; i < 3; i++) asb_jd_early("com.wake.app", 60, 20);
+    asb_jd_mark_lsp(501, "com.lsp.app", w);
+    asb_jd_app_t *x;
+#define V(h, c, nm) x = asb_jd_find(h, NULL, 0, 0); CHK(x && x->verdict == (c), nm)
+    V(101, JD_RENDER, "render"); V(502, JD_CPU, "cpu"); V(103, JD_MEMORY, "memory"); V(104, JD_THERMAL, "thermal");
+    V(105, JD_APP, "headroom tested and did not help"); V(107, JD_WAKE, "wake path"); V(501, JD_APP, "lsposed");
+    CHK(asb_jd_find(106, NULL, 0, 0) == NULL, "a short window counted");
+    x = asb_jd_find(107, NULL, 0, 0); CHK(x && x->janky == 0 && x->windows == 4 && x->early_janky == 3, "clean windows counted janky");
+    CHK(g_rcp.jd_total[JD_RENDER] == 3 && g_rcp.jd_total[JD_WAKE] == 3 && g_rcp.jd_total[JD_APP] == 4, "totals");
+    /* the smoothness check: no headroom where the jank is elsewhere */
+    CHK(asb_jd_headroom_veto(502) == 0 && asb_jd_headroom_veto(999) == 0, "vetoed CPU jank or an unknown app");
+    CHK(asb_jd_headroom_veto(101) == 1 && asb_jd_headroom_veto(103) == 1 && g_rcp.smooth_held == 2, "headroom spent on render/memory jank");
+    /* the frame boost of a switch: skipped for the app whose jank is its own */
+    CHK(asb_jd_fb_skip("com.lsp.app") == 1 && asb_jd_fb_skip("com.cpu.app") == 0 && g_rcp.fb_skipped == 1, "frame boost skip");
+    g_fb_skip_app = asb_jd_fb_skip;
+    asb_rcp_summary_write(w);
+    CHK(has(ASB_RCP_SUMMARY, "jdiag|com.render.app|windows=3|janky=3|cpu=0|render=3|") && has(ASB_RCP_SUMMARY, "verdict=render")
+        && has(ASB_RCP_SUMMARY, "jdtotal|cpu=3|render=3|memory=3|wake=3|thermal=3|app=4|unclear=0"), "summary");
+}
+
+/* ---- R4: the GPU floor ---- */
+static int r4_run(uint64_t h, const char *pkg, long *w, double mw0, double mw1, long jk0, long jk1) {
+    for (int i = 0; i < 20; i++) {
+        asb_rcp_in_t in = tin(h, pkg, *w); asb_rcp_tick(&in);
+        int arm = g_rcp_gpu_arm_now;
+        if (arm) CHK(g_rcp_gpu_floor == ASB_RCP_GPU_FLOOR_PCT, "the floor arm is not written");
+        else CHK(g_rcp_gpu_floor == 0, "the default arm has a floor");
+        win(h, pkg, 0, 85, 200, 0, arm ? mw1 : mw0, 1500, arm ? jk1 : jk0, 0, *w += 200);
+        asb_jd_app_t *a = asb_jd_find(h, NULL, 0, 0);
+        if (a->gstate != GS_TESTING) return a->gstate;
+    }
+    return -1;
+}
+static void t_r4(void) {
+    fresh();
+    CHK(asb_rcp_load(&CF, W) == 1, "load");
+    uint64_t K[3] = { 201, 202, 203 }; const char *P[3] = { "com.game.a", "com.game.b", "com.game.c" };
+    asb_rcp_top_apps(K, P, 3, W);
+    long w = W;
+    /* report: render windows are counted, nothing acts */
+    for (int d = 0; d < 10 && !asb_rcp_auto(&g_rcp.r4); d++) {
+        w = W + d * 86400L;
+        for (int i = 0; i < 3 && !asb_rcp_auto(&g_rcp.r4); i++) {
+            asb_rcp_in_t in = tin(201, "com.game.a", w); asb_rcp_tick(&in);
+            CHK(g_rcp_gpu_floor == 0, "a floor in report mode");
+            win(201, "com.game.a", 0, 85, 200, 0, 0, 1500, 150, 0, w += 200);
+        }
+    }
+    CHK(asb_rcp_auto(&g_rcp.r4) && g_rcp.r4.days >= 7 && g_rcp.r4.would >= 20 && g_rcp.r4_tests == 0, "not auto after 7 days and 20 render windows");
+    CHK(asb_jd_find(201, NULL, 0, 0)->gstate == GS_NONE, "tested in report mode");
+    /* auto: the next render window starts the A/B test; the floor halves the jank: kept */
+    w += 86400L;
+    win(201, "com.game.a", 0, 85, 200, 0, 0, 1500, 150, 0, w += 200);
+    CHK(asb_jd_find(201, NULL, 0, 0)->gstate == GS_TESTING && g_rcp.r4_tests == 1, "the test did not start");
+    CHK(r4_run(201, "com.game.a", &w, 1000, 1050, 150, 15) == GS_KEPT && g_rcp.r4_kept == 1, "a floor that helps is not kept");
+    int a = app_of(201);
+    CHK(g_rcp.app[a].v[RL_GPU_FLOOR].v == ASB_RCP_GPU_FLOOR_PCT && g_rcp.app[a].v[RL_GPU_FLOOR].src == RS_GPU, "no gpu_floor recipe");
+    asb_rcp_in_t in = tin(201, "com.game.a", w += 10); asb_rcp_tick(&in);
+    CHK(g_rcp_gpu_floor == ASB_RCP_GPU_FLOOR_PCT, "the kept floor is not applied");
+    in.thermal = 1; asb_rcp_tick(&in); CHK(g_rcp_gpu_floor == 0 && g_rcp_gpu_changed, "a floor under a thermal cap");
+    in.thermal = 0; in.soc = 15; asb_rcp_tick(&in); CHK(g_rcp_gpu_floor == 0, "a floor under 20 %");
+    in.soc = 80; in.smart = 0; asb_rcp_tick(&in); CHK(g_rcp_gpu_floor == 0, "a floor outside Smart");
+    in.smart = 1; in.gpu_cfg = 0; asb_rcp_tick(&in); CHK(g_rcp_gpu_floor == 0 && !strcmp(asb_rcp_mode(&g_rcp.r4, 0), "off"), "smart_gpu_floor=0");
+    in = tin(202, "com.game.b", w); asb_rcp_tick(&in); CHK(g_rcp_gpu_floor == 0, "the floor followed another app");
+    /* power guard: it helps but costs 30 % more */
+    for (int i = 0; i < 3; i++) win(202, "com.game.b", 0, 85, 200, 0, 0, 1500, 150, 0, w += 200);
+    CHK(r4_run(202, "com.game.b", &w, 1000, 1300, 150, 15) == GS_GUARD && g_rcp.r4_guard_power == 1, "power guard");
+    in = tin(202, "com.game.b", w += 10); asb_rcp_tick(&in); CHK(g_rcp_gpu_floor == 0, "a guarded floor applied");
+    /* not helped: the same jank both ways, six windows each */
+    for (int i = 0; i < 3; i++) win(203, "com.game.c", 0, 85, 200, 0, 0, 1500, 150, 0, w += 200);
+    CHK(r4_run(203, "com.game.c", &w, 1000, 1000, 150, 150) == GS_NOT_HELPED && g_rcp.r4_not == 1, "not helped");
+    asb_jd_app_t *c3 = asb_jd_find(203, NULL, 0, 0);
+    CHK(c3->g_win[0] >= ASB_RCP_GPU_MAX_WIN && c3->g_win[1] >= ASB_RCP_GPU_MAX_WIN, "decided before six windows each");
+    /* re-check after 21 days */
+    w += 22 * 86400L;
+    win(201, "com.game.a", 0, 40, 200, 0, 0, 1500, 5, 0, w);
+    CHK(asb_jd_find(201, NULL, 0, 0)->gstate == GS_NONE && g_rcp.app[a].v[RL_GPU_FLOOR].src == RS_NONE, "no re-check after 21 days");
+    in = tin(201, "com.game.a", w + 5); asb_rcp_tick(&in); CHK(g_rcp_gpu_floor == 0, "the floor outlived its re-check");
+    asb_rcp_summary_write(w);
+    CHK(has(ASB_RCP_SUMMARY, "r4|mode=auto|") && has(ASB_RCP_SUMMARY, "|kept=1|not_helped=1|guard_power=1|"), "r4 summary");
+}
+
+/* ---- R11: Battery and Balanced take the confirmed glance and lift recipes ---- */
+static void t_r11(void) {
+    fresh();
+    asb_lab_init(); g_lab_loaded = 1;
+    decide(LAB_LIFT, 1, 2, (uint32_t)(W - 1000));
+    CHK(asb_rcp_load(&CF, W) == 1, "load");
+    CHK(asb_rcp_r11_cand(80) == 65 && asb_rcp_r11_cand(64) == 64, "the candidate raises or ignores the profile");
+    CHK(asb_rcp_r11_lift_pct(1, 80, 1) == 80 && !asb_rcp_r11_glance_ok(1, 1), "acted in report mode");
+    long w = W;
+    for (int d = 0; d < 10 && !asb_rcp_auto(&g_rcp.r11); d++)
+        for (int i = 0; i < 8 && !asb_rcp_auto(&g_rcp.r11); i++) {
+            w = W + d * 86400L + i * 600;
+            asb_rcp_r11_wake(1, 1, 80, -1, 0, w);
+            asb_rcp_r11_wake(0, 1, 80, 1, 1, w);                         /* Smart: not counted */
+            asb_rcp_r11_wake(1, 1, 64, 0, 1, w);                         /* own below: nothing to take */
+        }
+    CHK(asb_rcp_auto(&g_rcp.r11) && g_rcp.r11.days >= 7 && g_rcp.r11.would >= 50 && g_rcp.r11.acted == 0, "not auto after 7 days and 50 wakes");
+    CHK(asb_rcp_r11_lift_pct(1, 80, 1) == 65, "Balanced did not take the lower lift");
+    CHK(asb_rcp_r11_lift_pct(1, 64, 1) == 64, "Battery was raised");
+    CHK(asb_rcp_r11_lift_pct(0, 80, 1) == 80, "Smart touched by the transfer");
+    CHK(asb_rcp_r11_lift_pct(1, 80, 0) == 80 && !asb_rcp_r11_glance_ok(1, 0), "smart_recipe_transfer=0");
+    CHK(asb_rcp_r11_glance_ok(1, 1) && !asb_rcp_r11_glance_ok(0, 1), "glance gate");
+    asb_rcp_r11_wake(1, 1, 80, 1, 1, w + 60);
+    CHK(g_rcp.r11.acted == 1 && g_rcp.r11_lift == 1 && g_rcp.r11_glance == 1, "acted not counted");
+    /* the lab's lift not won (its default is best): nothing to transfer */
+    g_lab.k[LAB_LIFT].champion = g_lab.k[LAB_LIFT].challenger = 0;
+    asb_rcp_sync(&CF, w + 100, 0);
+    CHK(asb_rcp_r11_lift_pct(1, 80, 1) == 80, "a default lift transferred");
+}
+
+int main(int argc, char **argv) {
+    const char *m = argc > 1 ? argv[1] : "";
+    setenv("TZ", "UTC", 1); tzset();
+    if (!strcmp(m, "g8")) t_g8();
+    else if (!strcmp(m, "ladder")) t_ladder();
+    else if (!strcmp(m, "a2")) t_a2();
+    else if (!strcmp(m, "u5")) t_u5();
+    else if (!strcmp(m, "r4")) t_r4();
+    else if (!strcmp(m, "r11")) t_r11();
+    else { puts("FAIL mode"); return 1; }
+    return bad;
+}
+X
+  "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  for m in g8 ladder a2 u5 r4 r11; do "$T/t" "$m" || fail "$m"; done
+  G="$ROOT/src/asb_governor.c"
+  grep -q 'asb_rcp_load(&_rc' "$G" && grep -q 'g_lab_app_banked = asb_rcp_lab_banked;' "$G" && grep -q 'g_lab_app_seed = asb_rcp_lab_seed;' "$G" || fail "the governor does not load the recipes / share them with the lab"
+  grep -q 'asb_rcp_top_apps(_k, _p, n, wall);' "$G" || fail "the top eight apps are not given to the recipes"
+  grep -q 'g_smooth_test_veto = asb_jd_headroom_veto;' "$G" && grep -q 'g_mt_jank_cb = asb_jd_early;' "$G" && grep -q 'g_fb_skip_app = asb_jd_fb_skip;' "$G" || fail "the diagnosis is not wired"
+  grep -q 'asb_jd_window(h, g_smooth_win_pkg' "$G" || fail "the smoothness probe windows are not diagnosed"
+  grep -q 'if (screen_on && g_rcp_app_front && !g_lab_app_front && g_rcp_app_offset != 0) {' "$G" || fail "the recipe lean is not applied"
+  grep -q '!fsm.thermal_cap && !g_fsm_cooldown_active && !metrics.therm.gpu_thermal_pwrlevel_active) {' "$G" && grep -q 'if (_effective_caps.gpu_min_pct < _gf) _effective_caps.gpu_min_pct = _gf;' "$G" || fail "the GPU floor is not written by the writer under its guards"
+  grep -q 'if (bb) pct = asb_rcp_r11_lift_pct(bb, pct, g_asb_cfg.smart_recipe_transfer);' "$G" || fail "the transfer does not reach the wake lift"
+  grep -q 'asb_rcp_state(f, g_asb_cfg.smart_gpu_floor, g_asb_cfg.smart_recipe_transfer);' "$G" || fail "no state keys"
+  grep -q 'asb_rcp_save((long)time(NULL), 1);' "$G" || fail "not saved on exit"
+  for c in config/governor.conf config/governor.conf.shipped; do
+    grep -qx 'smart_gpu_floor=1' "$ROOT/$c" && grep -qx 'smart_recipe_transfer=1' "$ROOT/$c" || fail "$c lacks the stage 2 keys"
+  done
+  grep -q 'Recipes and situations' "$ROOT/tools/asb_diag.sh" && grep -q 'Jank by cause' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing"
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is not tools/asb_diag.sh"
+  # the measuring code is untouched: the lab keeps three slots and the stores their layout
+  grep -q '^#define LAB_APPS 3$' "$ROOT/src/asb_lab.h" || fail "the lab's slot count changed"
+  echo "PASS smart v8 recipes: old lab/records stores become migrated recipes and still load, ladder app->kind->general->safe, eight apps through three lab slots with re-check from the recipe, jank by cause with headroom veto and boost skip, GPU floor report->A/B (kept/power guard/not helped, never thermal), Battery/Balanced take only lower confirmed lifts after the report period"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

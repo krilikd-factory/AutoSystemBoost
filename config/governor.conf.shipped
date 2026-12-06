@@ -690,6 +690,19 @@ smart_lab_mem=1
 # kernels with per-task uclamp (probed). Report only for its first 7 days, then by itself.
 # Smart profile only. 0 = off, 1-1024 (default 512).
 smart_frame_boost=512
+# Smart GPU floor per app (Smart V8, R4): for an app whose janky frames the jank diagnosis puts on
+# the GPU (render), Smart tests a GPU floor (the one Performance uses) in three-minute windows
+# against the profile's own, and keeps it for that app only when it cuts the janky frames by a
+# quarter without 15 % more power or faster warming. Never under a thermal cap, a vendor GPU cap
+# or under 20 % battery; the writer applies it with the other caps. Report only for its first
+# 7 days, then by itself. Smart profile only. 1 = on (default), 0 = off.
+smart_gpu_floor=1
+# Smart recipes in other profiles (Smart V8, R11): Battery and Balanced take the glance and wake
+# lift settings Smart confirmed on this phone (the lab's lower lift once it won, the trusted glance
+# predictor's shorter lift), only where they are below the profile's own and never exploring
+# there - the way Balanced already takes the screen-off setting Smart won. Report only for its
+# first 7 days, then by itself. 1 = on (default), 0 = off.
+smart_recipe_transfer=1
 # Smart night wakes: learns the short check-ins of a night (a few minutes on the phone, then
 # back to sleep) and keeps the night radio mode through them instead of switching the modem
 # to day mode and back. A screen-on that lasts longer is a real wake as before.

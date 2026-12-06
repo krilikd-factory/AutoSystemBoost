@@ -197,6 +197,8 @@ profile_class_auto|user|webui_standard|native
 smart_lab|user|webui_standard|native
 smart_lab_mem|user|webui_standard|native
 smart_frame_boost|internal|engine_or_derived|native
+smart_gpu_floor|internal|engine_or_derived|native
+smart_recipe_transfer|internal|engine_or_derived|native
 smart_microwake|internal|engine_or_derived|native
 smart_smooth|internal|engine_or_derived|native
 smart_cold_guard|internal|engine_or_derived|native

@@ -11582,6 +11582,28 @@ async function lviRecordsAppend(src, tok) {
           .replace('%1', f.watching || '0').replace('%2', f.testing || '0').replace('%3', f.helped || '0').replace('%4', f.not_helped || '0'));
       }
     });
+    /* Smart V8 stage 2: the recipes, the jank by cause, the GPU floor and the transfer. */
+    const rr = await run('cat /dev/.asb/smart_recipes.txt 2>/dev/null');
+    const rt = (rr && rr.stdout) || '';
+    if (/^rsum\|/m.test(rt)) {
+      const kv = function (line) {
+        const f = {};
+        line.split('|').slice(1).forEach(function (p) { const k = p.indexOf('\u003d'); if (k > 0) f[p.slice(0, k)] = p.slice(k + 1); });
+        return f;
+      };
+      const row = function (tag) { const m = rt.split('\n').filter(function (l) { return l.indexOf(tag + '|') === 0; }); return m.length ? kv(m[0]) : {}; };
+      const mode = function (m) { return m === 'auto' ? T('lvr_mode_auto', 'on') : m === 'off' ? T('lvr_mode_off', 'off') : T('lvr_mode_report', 'report only'); };
+      const rs = row('rsum'), jt = row('jdtotal'), r4 = row('r4'), r11 = row('r11');
+      tail.push(T('lvr_recipes', 'Recipes: %1 of the 8 top apps have their own, %2 kinds of use')
+        .replace('%1', rs.apps_own || '0').replace('%2', rs.kinds || '0'));
+      const jd = { cpu: 'CPU', render: 'graphics', memory: 'memory', wake: 'wake or return', thermal: 'heat', app: 'the app itself', unclear: 'unclear' };
+      const parts = [];
+      Object.keys(jd).forEach(function (c) { if (parseInt(jt[c] || '0', 10) > 0) parts.push(T('lvr_jd_' + c, jd[c]) + ' ' + jt[c]); });
+      tail.push(parts.length ? T('lvr_jdiag', 'Janky windows by cause: %s').replace('%s', parts.join(', '))
+                             : T('lvr_jd_none', 'Janky windows by cause: none yet'));
+      tail.push(T('lvr_gpu_floor', 'GPU floor per app: %1 \u00b7 kept for %2 app(s)').replace('%1', mode(r4.mode)).replace('%2', r4.kept || '0'));
+      tail.push(T('lvr_transfer', 'Recipes for Battery and Balanced: %1').replace('%1', mode(r11.mode)));
+    }
     if (tok !== _lviTok || !liveInfoIsOpen()) return;
     src.textContent = (src.textContent ? src.textContent + '\n\n' : '') + out.concat(tail).join('\n');
     if (typeof lviSrcRich === 'function') lviSrcRich(src);
