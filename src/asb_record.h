@@ -902,6 +902,12 @@ static long asb_mw_hold_s(void) {
 #define ASB_SMOOTH_LEAN_X1000      (-150)
 static int    g_smooth_event = 0;
 static char   g_smooth_event_msg[200];
+/* Smart V8 (U5): the jank diagnosis (asb_recipe.h) is asked before a test of more headroom
+ * starts. Where it puts this app's jank elsewhere - the GPU, memory stalls, the wake path, a
+ * vendor thermal cap, the app itself - no headroom is spent on a test: the app stays watched
+ * and its counts start again at half. NULL = test as before. */
+static int  (*g_smooth_test_veto)(uint64_t hash) = NULL;
+static unsigned long g_smooth_vetoed = 0;
 
 static asb_smooth_app_t *asb_smooth_find(uint64_t hash, long now, int create) {
     if (!hash) return NULL;
@@ -952,6 +958,13 @@ static int asb_smooth_window(uint64_t hash, const char *pkg, long df, long dj, i
     case 0:
         if (arm != 0) return 0;
         a->base_frames += (uint32_t)df; a->base_janky += (uint32_t)dj;
+        if (a->base_frames >= ASB_SMOOTH_TRIGGER_FRAMES &&
+            (double)a->base_janky >= ASB_SMOOTH_TRIGGER_JANK * (double)a->base_frames &&
+            g_smooth_test_veto && g_smooth_test_veto(hash)) {
+            a->base_frames /= 2; a->base_janky /= 2;
+            g_smooth_vetoed++;
+            return 0;
+        }
         if (a->base_frames >= ASB_SMOOTH_TRIGGER_FRAMES &&
             (double)a->base_janky >= ASB_SMOOTH_TRIGGER_JANK * (double)a->base_frames) {
             a->state = 1; a->arm = 1;

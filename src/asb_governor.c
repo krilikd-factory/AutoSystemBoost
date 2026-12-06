@@ -46,6 +46,7 @@ static int g_unlock_lift_now;
 #include "asb_nextapp.h"     /* Smart V8 (U3) */
 #include "asb_multitask.h"   /* Smart V8 (T1) */
 #include "asb_frameboost.h"  /* Smart V8 (R3/A9) */
+#include "asb_recipe.h"      /* Smart V8 stage 2 (U1/U5/A2/R4/R11/G8) */
 #include "asb_log_feedback.h"
 #include "asb_lspd.h"   /* fix187 */
 
@@ -1889,6 +1890,33 @@ static int asb_lsp_heavy_app(const char *pkg, long now) {
     return 0;
 }
 
+/* Smart V8 (U5): PSI memory some/full avg10 x100 in one read, for the jank diagnosis of the
+ * window being measured (screen on, an app in front, the smoothness probe running). */
+static void asb_jd_psi_read(int *some, int *full) {
+    *some = -1; *full = -1;
+    FILE *f = fopen("/proc/pressure/memory", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        int *dst = !strncmp(line, "some ", 5) ? some : (!strncmp(line, "full ", 5) ? full : NULL);
+        char *p = dst ? strstr(line, "avg10=") : NULL;
+        int whole = 0, frac = 0;
+        if (p && sscanf(p + 6, "%d.%d", &whole, &frac) >= 1) *dst = whole * 100 + frac;
+    }
+    fclose(f);
+}
+static int asb_ma_real(int raw_ma);
+/* One tick of the window for the diagnosis: what the cores, the GPU, memory and heat did. */
+static void asb_jd_feed(const asb_fsm_t *fsm, const asb_metrics_t *m, long now) {
+    int ps = -1, pf = -1;
+    asb_jd_psi_read(&ps, &pf);
+    int ma = asb_ma_real(m->bat.current_ma);
+    double mw = (!m->bat.charging && ma > 0 && m->bat.voltage_uv > 0) ? (double)ma * (double)m->bat.voltage_uv / 1e6 : 0.0;
+    asb_jd_sample(asb_rec_at_ceiling(m), m->gpu.load_valid ? m->gpu.load_pct : -1, ps, pf,
+                  fsm->thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active || m->therm.gpu_thermal_pwrlevel_active,
+                  mw, m->bat.temp_dC, now);
+}
+
 /* fix258: the opt-in infinite logger may ask for an earlier NATIVE probe after two
  * comparable, sufficiently large jank intervals. It never supplies an A/B window:
  * GraphicsStats is read again below and counted exactly once. All freshness,
@@ -1989,10 +2017,11 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
     if (on && asb_lsp_heavy_app(g_smart_rt.app_pkg_cached, now)) {
         on = 0;
         g_smooth_lsp_skips++;
+        asb_jd_mark_lsp(g_smart_rt.app_hash, g_smart_rt.app_pkg_cached, now);   /* Smart V8 (U5): the app's own */
     }
     if (!on) {
         g_smooth_lean = 0; g_rec_smooth_testing = 0; g_smooth_log_due = 0;
-        if (g_smooth_win_hash) asb_smooth_window_reset(0, NULL);
+        if (g_smooth_win_hash) { asb_smooth_window_reset(0, NULL); asb_jd_window_drop(); }
         return;
     }
     uint64_t h = g_smart_rt.app_hash;
@@ -2002,7 +2031,9 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
     if (h != g_smooth_win_hash) {              /* another app: a fresh window */
         g_smooth_log_due = 0;                  /* a hint never crosses an app boundary */
         asb_smooth_window_reset(h, g_smart_rt.app_pkg_cached);
+        asb_jd_window_drop();
     }
+    asb_jd_feed(fsm, m, now);                  /* Smart V8 (U5): this tick belongs to the window */
     /* No probe out of turn on an app switch (fix186). It used to probe at once to start the
      * new app's window, and an OP15 capture counted 91 probes in about 85 minutes of screen
      * time - one a minute, for 7 complete windows - against "at most every three minutes".
@@ -2016,6 +2047,16 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
         g_smooth_gfx_seen = (long)st.st_mtime;
         long fr = -1, jk = -1;
         if (asb_gfx_read_pkg(g_smooth_win_pkg, &fr, &jk) == 0) {
+            /* Smart V8 (U5/R4): every window of the app is diagnosed (the GPU-floor test keeps its
+             * own arm bookkeeping); the smoothness arms only decide the A/B below. */
+            if (g_smooth_win_frames >= 0 && fr >= g_smooth_win_frames && jk >= g_smooth_win_janky) {
+                const asb_smooth_app_t *_sa = asb_smooth_find(h, now, 0);
+                asb_jd_window(h, g_smooth_win_pkg, fr - g_smooth_win_frames, jk - g_smooth_win_janky,
+                              _sa ? _sa->state : 0, now);
+                if (g_rcp_event_new) { asb_log("%s", g_rcp_event); g_rcp_event_new = 0; }
+            } else {
+                asb_jd_window_drop();
+            }
             if (g_smooth_win_frames >= 0 && fr >= g_smooth_win_frames && jk >= g_smooth_win_janky &&
                 g_smooth_win_arm >= 0) {
                 g_smooth_windows++;
@@ -2146,6 +2187,7 @@ static int asb_lab_radio_watcher_live(long now) {
     return g_lab_radio_ok;
 }
 static void asb_lab_pick_from_energy(long wall);
+static int  _lab_app_base_now = 0;   /* Smart V8 (A2): the situation's best lean this tick, for the recipes */
 static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_rec_in_t *ri, int ma,
                         int on_busy, int off_busy, int app_base) {
     static long pick_ts = 0;
@@ -2238,11 +2280,13 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
 /* The three apps that cost the most with the screen on, from the energy table - keyboards and
  * the system's own surfaces are not apps the user runs. */
 static void asb_lab_pick_from_energy(long wall) {
-    asb_lab_app_cand_t c[LAB_APPS];
+    /* Smart V8 (A2): the top eight - the recipes keep one per app, the lab's three slots move
+     * through them (asb_recipe.h). */
+    asb_lab_app_cand_t c[LAB_APP_CANDS];
     int n = 0;
     int used[ASB_EN_APPS];
     memset(used, 0, sizeof(used));
-    for (int r = 0; r < LAB_APPS; r++) {
+    for (int r = 0; r < LAB_APP_CANDS; r++) {
         int best = -1;
         for (int i = 0; i < ASB_EN_APPS; i++) {
             const asb_en_app_t *a = &g_en.app[i];
@@ -2256,6 +2300,12 @@ static void asb_lab_pick_from_energy(long wall) {
         c[n].pkg = g_en.app[best].pkg;
         c[n].j = g_en.app[best].j;
         n++;
+    }
+    {
+        uint64_t _k[LAB_APP_CANDS];
+        const char *_p[LAB_APP_CANDS];
+        for (int i = 0; i < n; i++) { _k[i] = c[i].hash; _p[i] = c[i].pkg; }
+        asb_rcp_top_apps(_k, _p, n, wall);
     }
     asb_lab_pick_apps(c, n, wall);
 }
@@ -3717,6 +3767,7 @@ static int asb_unlock_gate_die(int die_now, int dark_c, time_t dark_ts, time_t n
     return dark_c < die_now ? dark_c : die_now;
 }
 
+static int asb_unlock_lift_own(int profile_idx);
 static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_active,
                                   int lock_kick, int launch_kick,
                                   long now_ms, int profile_idx, int thermal_cap, int die_c) {
@@ -3743,7 +3794,13 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
         g_unlock_touch_used = 0;
         arm = 1;
         g_unlock_arm_why = "screen on";
-        if (asb_gl_screen_on((long)time(NULL), profile_idx == PROFILE_SMART)) g_unlock_arm_why = "glance";
+        /* Smart V8 (R11): Battery and Balanced take the trusted glance recipe too, once the
+         * transfer left its report period; until then the wakes it would change are counted. */
+        int _bb = profile_idx == PROFILE_BATTERY || profile_idx == PROFILE_BALANCED;
+        if (asb_gl_screen_on((long)time(NULL), profile_idx == PROFILE_SMART ||
+                             asb_rcp_r11_glance_ok(_bb, g_asb_cfg.smart_recipe_transfer))) g_unlock_arm_why = "glance";
+        asb_rcp_r11_wake(_bb, g_asb_cfg.smart_recipe_transfer, asb_unlock_lift_own(profile_idx), g_gl_pred,
+                         asb_gl_trusted(), (long)time(NULL));
     } else if (touch_kick && !g_unlock_touch_used && g_unlock_on_ms > 0 &&
                now_ms - g_unlock_on_ms <= ASB_UNLOCK_TOUCH_WINDOW_MS) {
         g_unlock_touch_used = 1;
@@ -3854,8 +3911,24 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
  * table. A share, so it follows each cluster's own maximum; never below the 50 % floor. */
 static int asb_unlock_lift_share(int profile_idx) {
     int pct = g_asb_cfg.unlock_lift_pct;
+    int bb = profile_idx == PROFILE_BATTERY || profile_idx == PROFILE_BALANCED;
     if (profile_idx == PROFILE_SMART && g_lab_lift_pct > 0) pct = g_lab_lift_pct;   /* V66 dev8: the lab's wake-lift test */
     if (profile_idx == PROFILE_SMART && g_gl_cheap_now) pct -= ASB_GL_CHEAP_DROP;     /* Smart V8 (A1): cheap glance */
+    /* Smart V8 (R11): the same cheap glance under Battery/Balanced once the transfer acts */
+    if (bb && g_gl_cheap_now && asb_rcp_r11_glance_ok(bb, g_asb_cfg.smart_recipe_transfer)) pct -= ASB_GL_CHEAP_DROP;
+    if (pct < 50) pct = 50;
+    if (pct > 100) pct = 100;
+    if (profile_idx == PROFILE_BATTERY) {
+        pct = pct * 4 / 5;
+        if (pct < 50) pct = 50;
+    }
+    /* Smart V8 (R11): the lab's won lower wake lift, only where it is below this profile's own */
+    if (bb) pct = asb_rcp_r11_lift_pct(bb, pct, g_asb_cfg.smart_recipe_transfer);
+    return pct;
+}
+/* The profile's own wake-lift share, without any recipe (R11 compares against it). */
+static int asb_unlock_lift_own(int profile_idx) {
+    int pct = g_asb_cfg.unlock_lift_pct;
     if (pct < 50) pct = 50;
     if (pct > 100) pct = 100;
     if (profile_idx == PROFILE_BATTERY) {
@@ -5170,6 +5243,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     asb_nx_state(f);                                   /* Smart V8 (U3) */
     asb_mt_state(f);                                   /* Smart V8 (T1) */
     asb_fb_state(f, g_asb_cfg.smart_frame_boost);      /* Smart V8 (R3/A9) */
+    asb_rcp_state(f, g_asb_cfg.smart_gpu_floor, g_asb_cfg.smart_recipe_transfer);   /* Smart V8 stage 2 */
     asb_noexp_state(f, (long)time(NULL));              /* Smart V8 (G6) */
     fprintf(f, "unlock_level_khz=%d\nunlock_levels=%lu\n", g_unlock_level_khz, g_unlock_levels);
     fprintf(f, "unlock_gpu=%d\nunlock_gpu_lifts=%lu\n", g_unlock_gpu_on, g_unlock_gpu_lifts);
@@ -8131,6 +8205,15 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
         g_smart_rt.alpha_battery_x1000 = _ra;
         g_rec_on_applied = _off;
     }
+    /* Smart V8 (A2): an app decided in the lab and now steered by its own recipe (the lab's slots
+     * moved on) - the same lean the lab applied: the situation's best plus the app's step. */
+    if (screen_on && g_rcp_app_front && !g_lab_app_front && g_rcp_app_offset != 0) {
+        int _ra = (int)g_smart_rt.alpha_battery_x1000 + g_rcp_app_offset;
+        if (_ra < ASB_SMART_ALPHA_BATTERY_MIN_X1000) _ra = ASB_SMART_ALPHA_BATTERY_MIN_X1000;
+        if (_ra > ASB_SMART_ALPHA_BATTERY_MAX_X1000) _ra = ASB_SMART_ALPHA_BATTERY_MAX_X1000;
+        g_smart_rt.alpha_battery_x1000 = _ra;
+        g_rec_on_applied += g_rcp_app_offset;
+    }
     /* fix185: cold battery, low charge. A Li-ion pack under 5 C has two to three times its
      * usual internal resistance, so a burst on the prime pulls the voltage down hard - and
      * with the pack under 40 % that is how a phone switches itself off in the cold with
@@ -8750,6 +8833,27 @@ static int asb_smart_init(void) {
                     (_ll == 2 ? "store from another build, fresh start" : "fresh start")),
                 g_lab.wins_total);
         asb_log("smart energy: %s, %u charge(s) learned", _el ? "loaded" : "fresh start", g_en.plugs);
+        /* Smart V8 stage 2: situations and recipes, on top of the lab and the records (G8: with no
+         * recipe file the lab's and the records' verdicts become recipes; their own files stay). */
+        {
+            asb_gl_load();
+            asb_mt_load();
+            asb_rcp_cfg_t _rc = { g_asb_cfg.unlock_lift_pct, g_asb_cfg.unlock_lift_s, g_asb_cfg.smart_frame_boost, 0 };
+            asb_fb_load();
+            _rc.fb_auto = asb_fb_auto();
+            int _rp = asb_rcp_load(&_rc, (long)time(NULL));
+            g_lab_app_banked = asb_rcp_lab_banked;
+            g_lab_app_seed = asb_rcp_lab_seed;
+            g_smooth_test_veto = asb_jd_headroom_veto;
+            g_mt_jank_cb = asb_jd_early;
+            g_fb_skip_app = asb_jd_fb_skip;
+            g_jd_cfg_gpu = g_asb_cfg.smart_gpu_floor; g_rcp_transfer_cfg = g_asb_cfg.smart_recipe_transfer;
+            asb_rcp_summary_write((long)time(NULL));
+            asb_log("smart recipes: %s - %d app(s) with their own recipe, %d kind(s) of use", _rp == 0 ? "loaded" :
+                    (_rp == 1 ? "built from the lab and the records" : "unreadable store, rebuilt from the lab and the records"),
+                    asb_rcp_apps_own(0), asb_rcp_kinds_with());
+            if (g_rcp_event_new) { asb_log("%s", g_rcp_event); g_rcp_event_new = 0; }
+        }
         asb_log("records: %s (%s); night wakes learned: %u over %u night(s)",
                 _rl == 1 ? "loaded" : _rl == 2 ? "fix184 store: night checks kept, situations re-measured as power"
                          : "fresh start", asb_rec_cc_file() > 0 ? "charge counter readable"
@@ -11342,6 +11446,7 @@ int main(int argc, char **argv) {
                  * records' situations, and the lab waits while the records still try a setting
                  * for the situation the phone is in. */
                 int _lab_on_busy = 0, _lab_off_busy = 0, _lab_app_base = 0, _lab_front = 0;
+                _lab_app_base_now = 0;
                 _ri.evo_off = g_lab_evo.active;
                 {
                     asb_rec_in_t _rq = _ri;
@@ -11349,6 +11454,7 @@ int main(int argc, char **argv) {
                     int _sc = asb_rec_ctx_of(&_rq, 1);
                     if (_ri.enabled && _sc >= 0 && !asb_rec_is_off(_sc))
                         _lab_app_base = asb_rec_arm_value(_sc, g_rec.ctx[_sc].champion);
+                    _lab_app_base_now = _lab_app_base;
                     int _bc = asb_rec_ctx_of(&_rq, 0);
                     if (_ri.enabled && _ri.explore && _bc >= 0 && !g_rec.ctx[_bc].converged) {
                         if (asb_rec_is_off(_bc)) _lab_off_busy = 1; else _lab_on_busy = 1;
@@ -11400,7 +11506,11 @@ int main(int argc, char **argv) {
                                  metrics.misc.screen_on && _sl >= 0 &&
                                  !strcmp(g_smart_rt.app_pkg_cached, g_lab.k[LAB_APP0 + _sl].pkg);
                 }
-                _ri.lab_owned = _lab_front;
+                /* Smart V8 (A2): an app steered by its own recipe is left out the same way. */
+                int _rcp_front = !_lab_front && g_asb_cfg.smart_lab && fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled &&
+                                 metrics.misc.screen_on && g_pkg_detect_ok &&
+                                 asb_rcp_lean_front(g_smart_rt.app_hash, g_smart_rt.app_pkg_cached);
+                _ri.lab_owned = _lab_front || _rcp_front;
                 /* Smart V8 (G6): one gate for every experiment - the records and the lab. */
                 {
                     asb_noexp_in_t _nxi;
@@ -11447,6 +11557,46 @@ int main(int argc, char **argv) {
                     }
                 }
                 asb_smooth_probe_tick(&fsm, &metrics);
+                /* Smart V8 stage 2: the situation, the recipes it finds, the GPU floor (R4). */
+                {
+                    asb_rcp_in_t _rci;
+                    memset(&_rci, 0, sizeof(_rci));
+                    long _rw = (long)time(NULL);
+                    const char *_rp = g_smart_rt.app_pkg_cached;
+                    _rci.smart = fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled;
+                    _rci.lab_on = g_asb_cfg.smart_lab;
+                    _rci.bb = fsm.profile_idx == PROFILE_BATTERY || fsm.profile_idx == PROFILE_BALANCED;
+                    _rci.screen_on = metrics.misc.screen_on;
+                    _rci.charging = metrics.bat.charging;
+                    _rci.soc = metrics.bat.capacity_pct;
+                    _rci.net = (g_lab_mobile_ts > 0 && _rw - g_lab_mobile_ts <= 120 && g_lab_mobile_ts >= g_lab_wifi_ts) ? 2 :
+                               (g_lab_wifi_ts > 0 && _rw - g_lab_wifi_ts <= 120) ? 1 : 0;
+                    _rci.thermal = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active ||
+                                   metrics.therm.gpu_thermal_pwrlevel_active;
+                    _rci.warm = metrics.therm.soft_clamp;
+                    _rci.music = !metrics.misc.screen_on && metrics_pcm_playing() == 1;
+                    _rci.night = asb_night_window_active((time_t)_rw);
+                    _rci.call = g_noexp_now == NOEXP_CALL || (metrics.misc.screen_on && asb_noexp_pkg_call(_rp));
+                    _rci.nav = metrics.misc.screen_on && asb_noexp_pkg_nav(_rp);
+                    _rci.camera = metrics.misc.camera_active;
+                    _rci.hint = g_smart_rt.app_hint;
+                    _rci.heavy = fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_SUSTAINED;
+                    _rci.app_hash = g_pkg_detect_ok ? g_smart_rt.app_hash : 0;
+                    _rci.app_pkg = _rp;
+                    _rci.app_real = metrics.misc.screen_on && g_pkg_detect_ok && _rp[0] &&
+                                    !asb_smart_is_system_ui(_rp) && !asb_smart_is_ime_pkg(_rp);
+                    _rci.app_base_x1000 = _lab_app_base_now;
+                    _rci.lift_cfg_pct = g_asb_cfg.unlock_lift_pct;
+                    _rci.lift_s = g_asb_cfg.unlock_lift_s;
+                    _rci.fb_cfg = g_asb_cfg.smart_frame_boost;
+                    _rci.fb_auto = asb_fb_auto();
+                    _rci.gpu_cfg = g_asb_cfg.smart_gpu_floor;
+                    _rci.transfer_cfg = g_asb_cfg.smart_recipe_transfer;
+                    _rci.wall = _rw;
+                    asb_rcp_tick(&_rci);
+                    if (g_rcp_event_new) { asb_log("%s", g_rcp_event); g_rcp_event_new = 0; }
+                    if (g_rcp_gpu_changed) { g_rcp_gpu_changed = 0; force_write = 1; }
+                }
                 asb_bhold_tick(&fsm, &metrics);
                 asb_battery_jank_guard_tick(&fsm, &metrics);
                 if (g_rec_event) { asb_log("%s", g_rec_event_msg); g_rec_event = 0; }
@@ -11742,6 +11892,15 @@ int main(int argc, char **argv) {
                     g_unlock_applied = 1;
                 } else {
                     g_unlock_applied = 0;
+                }
+                /* Smart V8 (R4): the GPU floor Smart chose for the app in front (a test window or a
+                 * kept recipe). Only raises the floor, never above the ceiling in force, never under
+                 * a thermal cap, the cooldown or a vendor GPU cap; the writer writes it. */
+                if (g_rcp_gpu_floor > 0 && metrics.misc.screen_on && fsm.profile_idx == PROFILE_SMART &&
+                    !fsm.thermal_cap && !g_fsm_cooldown_active && !metrics.therm.gpu_thermal_pwrlevel_active) {
+                    int _gf = g_rcp_gpu_floor;
+                    if (_gf > _effective_caps.gpu_max_pct) _gf = _effective_caps.gpu_max_pct;
+                    if (_effective_caps.gpu_min_pct < _gf) _effective_caps.gpu_min_pct = _gf;
                 }
 
                 /* Floor the top-app ceiling while the screen is on.
@@ -12531,6 +12690,7 @@ int main(int argc, char **argv) {
     if (g_en_loaded && g_en_dirty && asb_en_save() == 0) asb_log("smart energy flushed on shutdown");
     /* Smart V8: every frame-thread boost back to its old value; the predictors' stores. */
     asb_fb_shutdown((long)time(NULL));
+    asb_rcp_save((long)time(NULL), 1);             /* Smart V8 stage 2 */
     asb_nx_save((long)time(NULL), 1);
     asb_mt_save((long)time(NULL), 1);
     if (g_gl_loaded && g_gl_dirty) { g_gl_saved_ts = 0; asb_gl_save((long)time(NULL)); }

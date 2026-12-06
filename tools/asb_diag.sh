@@ -3895,6 +3895,54 @@ if [ -r "$_lcf" ]; then
         if (bad) { m++; mn = mn (mn ? "," : "") $1 }
       } END { printf "%d lever(s): %d active, %d report-only, %d planned · %s", n, st["active"], st["report"], st["planned"], m ? m " incomplete (" mn ")" : "all six fields set (bounds, owner, read-back, rollback, benefit, guards)" }' "$_lcf")"
 fi
+# Smart V8 stage 2 (U1/G8/A2/U5/R4/R11): situations and recipes, the jank diagnosis by cause, the
+# GPU floor per app and the recipe transfer to Battery/Balanced. Written by the governor to
+# /dev/.asb/smart_recipes.txt (value:source:confirmed[+migrated][+lab_live]:when:evidence).
+_rcf=/dev/.asb/smart_recipes.txt
+if [ -r "$_rcf" ]; then
+  _rcs="$(sed -n 's/^situation|//p' "$_rcf" | head -1 | tr '|' ' ')"
+  _rsm="$(sed -n 's/^rsum|//p' "$_rcf" | head -1)"
+  _rv() { printf '%s' "$_rsm" | tr '|' '\n' | sed -n "s/^$1=//p" | head -1; }
+  _rml="$(_rv migrated_ts)"
+  case "$(_rv load)" in
+    0) _rld="loaded" ;; 1) _rld="built from the lab and the records" ;; 2) _rld="unreadable store, rebuilt from the lab and the records" ;; *) _rld="?" ;;
+  esac
+  P "  Recipes and situations: now $_rcs · $(_rv apps_own) of 8 app(s) with their own recipe ($(_rv apps_confirmed) confirmed) · $(_rv kinds) kind(s) of use with a recipe · $_rld"
+  if [ "${_rml:-0}" -gt 0 ] 2>/dev/null; then
+    NOTE "recipes taken over from the older stores (G8): $(_rv migrated_lab) lab and $(_rv migrated_records) records verdict(s), marked \"migrated\" - the lab and records files are read, never rewritten"
+  fi
+  awk -F'|' '$1 == "recipe" {
+      line = sprintf("    %-7s %-34s", $2, $3)
+      for (i = 4; i <= NF; i++) { split($i, kv, "="); split(kv[2], v, ":"); if (v[2] == "") { line = line " " kv[1] "=" kv[2]; continue }
+        line = line sprintf(" %s=%s (%s, %s%s)", kv[1], v[1], v[2], v[3], v[5] > 0 ? ", " v[5] : "") }
+      print line }' "$_rcf" | while IFS= read -r _rl; do P "$_rl"; done
+  P "    lab slots moved on to the next of the top 8 apps: $(_rv rotated) time(s) · re-checks started from a recipe: $(_rv rechecks)"
+  NOTE "lookup ladder: the app's recipe, then its kind of use, then the general one (the twelve cells), then the profile's own value; a lever is set by its usual owner"
+  # U5: why the janky windows were janky, per app
+  P "  Jank by cause        : $(sed -n 's/^jdtotal|//p' "$_rcf" | head -1 | tr '|' ' ') (janky frame windows since the store began)"
+  awk -F'|' '$1 == "jdiag" {
+      split($3, w, "="); split($4, j, "="); line = sprintf("    %-34s %s of %s window(s) janky", $2, j[2], w[2]); c = ""
+      for (i = 5; i <= 11; i++) { split($i, kv, "="); if (kv[2] > 0) c = c (c ? ", " : "") kv[1] " " kv[2] }
+      if (c != "") line = line " · " c
+      for (i = 12; i <= NF; i++) { split($i, kv, "=")
+        if (kv[1] == "early" && kv[2] != "0/0") line = line " · after a return janky " kv[2]
+        if (kv[1] == "lsposed" && kv[2] == "1") line = line " · LSPosed-hooked"
+        if (kv[1] == "verdict") line = line " · cause: " (kv[2] == "-" ? "too few windows yet" : kv[2])
+        if (kv[1] == "gpu" && kv[2] != "-") line = line " · GPU floor " kv[2] }
+      print line }' "$_rcf" | while IFS= read -r _rl; do P "$_rl"; done
+  NOTE "smoothness tests held because the jank is not the CPU's: $(_rv smooth_held) · app-switch frame boosts skipped for apps whose jank is their own: $(_rv fb_skipped)"
+  _r4l="$(sed -n 's/^r4|//p' "$_rcf" | head -1)"
+  _r4v() { printf '%s' "$_r4l" | tr '|' '\n' | sed -n "s/^$1=//p" | head -1; }
+  P "  GPU floor per app    : $(_r4v mode) (smart_gpu_floor=$(cfg smart_gpu_floor)) · $(_r4v days) day(s), $(_r4v would) render window(s) counted · tests $(_r4v tests): kept $(_r4v kept), did not help $(_r4v not_helped), stopped by power $(_r4v guard_power) / heat $(_r4v guard_heat) · floor $(_r4v floor_pct) % · now $(_r4v now) %$([ "$(_r4v mode)" = report ] && echo ' · report only: tests after 7 days and 20 render windows')"
+  _r11l="$(sed -n 's/^r11|//p' "$_rcf" | head -1)"
+  _r11v() { printf '%s' "$_r11l" | tr '|' '\n' | sed -n "s/^$1=//p" | head -1; }
+  P "  Recipe transfer      : Battery/Balanced $(_r11v mode) (smart_recipe_transfer=$(cfg smart_recipe_transfer)) · $(_r11v days) day(s), $(_r11v would) wake(s) it would change · acted $(_r11v acted) (lower lift $(_r11v lift), glance $(_r11v glance))$([ "$(_r11v mode)" = report ] && echo ' · report only: acts after 7 days and 50 wakes')"
+  NOTE "Battery and Balanced take only a confirmed lift recipe below their own value, never an experiment - as Balanced replays the screen-off setting Smart won"
+  _rla="$(sed -n 's/^last=//p' "$_rcf" | head -1)"
+  [ -n "$_rla" ] && NOTE "last recipe event: $_rla"
+else
+  P "  Recipes and situations: no summary yet"
+fi
 # Evolution Engine (V66 test30, stages 0-3.5): an independent, read-only re-check of the lab's
 # experiments under the shipped constitution, on pairs of the current build only. Information
 # only: it adds no PASS or FAIL to this report. Numbers are printed only when they parse.

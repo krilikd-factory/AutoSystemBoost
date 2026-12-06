@@ -125,6 +125,7 @@ jobs:
             src/asb_nextapp.h \
             src/asb_multitask.h \
             src/asb_frameboost.h \
+            src/asb_recipe.h \
             src/build_ndk_release.sh \
             src/DSP/asb_dsp.c \
             src/DSP/asb_effect_abi.h \
