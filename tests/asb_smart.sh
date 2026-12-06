@@ -12318,6 +12318,225 @@ E
   echo "PASS smart v8 compound: two apps only from the cgroup, one window read per 10 min (split/pip/stale/other), multi_window recipe kind without touching the app's kind, v1 store migrated, nav beside an app gates experiments; background cap/let-finish report->ask->yes, never thermal, G3 hold; loop candidates only user apps outside the working set; win/loops script in sh/dash/mksh/busybox"
 )
 
+t_smart_v8_authority_runtime() (
+  # Smart V8 stage 4 (R1/G3/R5): the governor's side of the authority (src/asb_authority.h) on
+  # the REAL governor code. R1: an app of the recipe apps shows six clean reading windows and
+  # becomes a candidate only while the touch refresh controller (the owner) publishes a lower
+  # mode; nothing is tested without the desk's grant; the test alternates the full rate and the
+  # ceiling window by window, writes only the CHOICE file for the owner, counts no window with a
+  # no-experiment state, a thermal cap, a video hold or a changed arm; a cheaper ceiling with no
+  # more late frames is kept in the recipe (refresh_pairs), equal power is "no difference" after
+  # eight windows each; more late frames under the kept ceiling and a rate changed by hand are G3
+  # guards; one test at a time; undo, "don't touch", the grant withdrawn, the 21-day re-check;
+  # R5: an opening of a restricted app is in the summary at once; the store survives a restart.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 authority: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 authority: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/desk"
+  cat > "$T/t.c" <<X
+#define ASB_RCP_FILE "$T/rcp.bin"
+#define ASB_RCP_SUMMARY "$T/rcp.txt"
+#define ASB_AU_FILE "$T/au.bin"
+#define ASB_AU_SUMMARY "$T/au.txt"
+#define ASB_AU_DIR "$T/desk"
+#define ASB_AU_CHOICE "$T/choice"
+#define ASB_AU_MANUAL "$T/manual"
+#define ASB_AU_MODES "$T/modes"
+#define ASB_AU_TOUCH_PID "$T/pid"
+#define ASB_AU_VIDEO_HELD "$T/video_held"
+#define TD "$T"
+X
+  cat >> "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+static long W = 1800000000L;
+static int has(const char *path, const char *s) {
+    static char b[65536]; FILE *f = fopen(path, "r"); if (!f) return 0;
+    size_t n = fread(b, 1, sizeof(b) - 1, f); fclose(f); b[n] = 0; return strstr(b, s) != NULL;
+}
+static void put(const char *path, const char *s) { FILE *f = fopen(path, "w"); fputs(s, f); fclose(f); }
+static int exists(const char *p) { return access(p, F_OK) == 0; }
+static const char *R1 = "com.reader.app", *V1 = "com.video.app", *R3 = "com.reader.three", *R4 = "com.reader.four", *R5 = "com.reader.five";
+static uint64_t H(const char *p) { return asb_mem_hash(p); }
+static void tick(int cfg, const char *pkg, int kind, int audio) {
+    asb_au_in_t in; memset(&in, 0, sizeof(in));
+    in.cfg = cfg; in.smart = 1; in.screen_on = 1; in.kind = kind; in.audio = audio;
+    in.hash = pkg ? H(pkg) : 0; in.pkg = pkg; in.wall = W;
+    asb_au_tick(&in);
+}
+/* one three-minute frame window of PKG: the ticks of the window, then its end */
+static void win(int cfg, const char *pkg, int kind, int audio, double mw, long fr, long jk, int noexp, int thermal) {
+    g_jd_n = 0; g_jd_mw_sum = 0; g_jd_mw_n = 0; g_jd_therm = 0;
+    for (int k = 0; k < 6; k++) {
+        W += 30; tick(cfg, pkg, kind, audio);
+        g_jd_n++; g_jd_mw_n++; g_jd_mw_sum += mw;
+        asb_au_sample(noexp, thermal);
+    }
+    asb_au_window(H(pkg), pkg, fr, jk, W);
+}
+static asb_au_app_t *A(const char *p) { int i = asb_au_find(H(p)); return i >= 0 ? &g_au.app[i] : NULL; }
+static void grant(const char *lines) { put(TD "/desk/granted", lines); W += 31; }
+
+int main(void) {
+    asb_rcp_init(); g_rcp_loaded = 1;
+    asb_rcp_app_slot(H(R1), R1, W); asb_rcp_app_slot(H(V1), V1, W); asb_rcp_app_slot(H(R3), R3, W);
+    asb_rcp_app_slot(H(R4), R4, W); asb_rcp_app_slot(H(R5), R5, W);
+    CHK(asb_au_load() == 1 && g_au_g3 >= 0, "a fresh store and the refresh_rate guard lever");
+    CHK(!strcmp(g_g3[g_au_g3].name, "refresh_rate") && g_g3[g_au_g3].cls == G3C_REFRESH, "the G3 lever is class refresh_rate");
+
+    /* ---- no owner: clean windows are counted, nothing is wanted ---- */
+    for (int k = 0; k < 6; k++) win(1, R1, RK_LIGHT, 0, 1000, 1000, 10, 0, 0);
+    CHK(A(R1) && A(R1)->state == AU_NONE && A(R1)->qual == 6, "six clean reading windows counted without an owner");
+    asb_au_summary_write(W);
+    CHK(has(TD "/au.txt", "owner=no_owner") && !has(TD "/au.txt", "want|"), "no owner: R1 says so and wants nothing");
+    /* scrolling (feed without audio) and heavy apps do not count */
+    win(1, R3, RK_FEED, 0, 1000, 1000, 10, 0, 0); win(1, R3, RK_HEAVY, 0, 1000, 1000, 10, 0, 0);
+    CHK(A(R3) == NULL, "a scrolling feed or a heavy app is no R1 candidate");
+    /* an app outside the recipe apps does not count */
+    win(1, "com.other.app", RK_LIGHT, 0, 1000, 1000, 10, 0, 0);
+    CHK(A("com.other.app") == NULL, "only the recipe apps");
+
+    /* ---- the owner publishes its modes: the candidate is the highest mode under the top ---- */
+    put(TD "/pid", "123\n"); put(TD "/modes", "max=120\nmodes=1,10,30,60,90,120\n");
+    W += 31; win(1, R1, RK_LIGHT, 0, 1000, 1000, 10, 0, 0);
+    CHK(g_au_owner == AUO_LIVE && g_au_cand_cap == 90 && g_au_max == 120, "owner live, candidate 90 Hz under 120");
+    CHK(A(R1)->state == AU_WANT && A(R1)->cap == 90, "report only: the reader becomes a candidate");
+    asb_au_summary_write(W);
+    CHK(has(TD "/au.txt", "want|refresh|com.reader.app|reading|90"), "the desk sees the want line");
+    /* no grant: no test, no choice, also on autopilot */
+    for (int k = 0; k < 3; k++) win(3, R1, RK_LIGHT, 0, 1000, 1000, 10, 0, 0);
+    CHK(A(R1)->state == AU_WANT && !exists(TD "/choice"), "nothing is tested without the desk's grant");
+
+    /* ---- the grant: the test alternates the arms; only the choice file is written ---- */
+    grant("refresh|com.reader.app|90|smart|1800000500|4\n");
+    tick(3, R1, RK_LIGHT, 0);
+    CHK(A(R1)->state == AU_TESTING && A(R1)->arm == 0 && g_au.tests == 1, "granted: testing, the full rate first");
+    CHK(!exists(TD "/choice"), "arm 0: no ceiling");
+    win(3, R1, RK_LIGHT, 0, 1000, 1000, 10, 0, 0);
+    CHK(A(R1)->win[0] == 1 && A(R1)->arm == 1, "a full-rate window, then the ceiling");
+    tick(3, R1, RK_LIGHT, 0);
+    CHK(has(TD "/choice", "cap=90\n") && has(TD "/choice", "pkg=com.reader.app\n"), "arm 1: the choice file names 90 Hz for the reader");
+    /* windows that do not count: a no-experiment state, a thermal cap, the video owner's hold */
+    win(3, R1, RK_LIGHT, 0, 900, 1000, 10, 1, 0); win(3, R1, RK_LIGHT, 0, 900, 1000, 10, 0, 1);
+    put(TD "/video_held", "1\n"); W += 31; win(3, R1, RK_LIGHT, 0, 900, 1000, 10, 0, 0);
+    CHK(!exists(TD "/choice"), "the video owner's hold: no ceiling from Smart");
+    remove(TD "/video_held"); W += 31; tick(3, R1, RK_LIGHT, 0);
+    CHK(A(R1)->win[1] == 0 && A(R1)->arm == 1, "no-experiment, thermal and video-hold windows are not counted");
+    /* the kind of use changes: no ceiling for a heavy app moment */
+    tick(3, R1, RK_HEAVY, 0);
+    CHK(!exists(TD "/choice"), "another kind of use: the full rate");
+    for (int k = 0; k < 4; k++) { win(3, R1, RK_LIGHT, 0, 900, 1000, 10, 0, 0); if (k < 3) win(3, R1, RK_LIGHT, 0, 1000, 1000, 10, 0, 0); }
+    CHK(A(R1)->state == AU_KEPT && g_au.kept == 1, "10 % less power, same late frames: kept");
+    int ai = asb_rcp_app_find(H(R1));
+    CHK(ai >= 0 && g_rcp.app[ai].v[RL_REFRESH].v == 90 && g_rcp.app[ai].v[RL_REFRESH].src == RS_REFRESH, "kept in the app's recipe from refresh_pairs");
+    CHK(!strcmp(g_rcp_src_names[RS_REFRESH], "refresh_pairs"), "the recipe source is named refresh_pairs");
+    tick(3, R1, RK_LIGHT, 0);
+    CHK(has(TD "/choice", "cap=90\n"), "the kept ceiling stays in force for reading");
+    asb_au_summary_write(W);
+    CHK(has(TD "/au.txt", "verdict|refresh|com.reader.app|kept|") && has(TD "/au.txt", "windows=4/4"), "the verdict line for the desk's journal");
+    tick(3, NULL, RK_GLANCE, 0);
+    CHK(!exists(TD "/choice"), "another app in front: the choice file goes");
+
+    /* ---- video: equal power is no difference after eight windows each ---- */
+    for (int k = 0; k < 6; k++) win(2, V1, RK_FEED, 1, 2000, 1500, 15, 0, 0);
+    CHK(A(V1)->state == AU_WANT && A(V1)->cls == AUC_VIDEO, "video with sound is a candidate of its own kind");
+    grant("refresh|com.reader.app|90|smart|1800000500|4\nrefresh|com.video.app|90|user|1800001000|7\n");
+    tick(2, V1, RK_FEED, 1);
+    CHK(A(V1)->state == AU_TESTING, "ask: the user's yes starts the video test");
+    for (int k = 0; k < 16; k++) win(2, V1, RK_FEED, 1, 2000, 1500, 15, 0, 0);
+    CHK(A(V1)->state == AU_NODIFF && g_au.nodiff == 1, "equal power: no difference after 8 + 8 windows");
+    int vi = asb_rcp_app_find(H(V1));
+    CHK(vi >= 0 && g_rcp.app[vi].v[RL_REFRESH].v == 0, "no difference: no ceiling in the recipe");
+    tick(2, V1, RK_FEED, 1);
+    CHK(!exists(TD "/choice"), "no difference: the full rate");
+
+    /* ---- late frames under the kept ceiling: the G3 jank guard ---- */
+    for (int k = 0; k < 4; k++) win(3, R1, RK_LIGHT, 0, 900, 1000, 60, 0, 0);
+    CHK(A(R1)->state == AU_GUARD && A(R1)->guard == G3_JANK + 1 && g_au.guards == 1, "more late frames under the kept ceiling: jank guard");
+    tick(3, R1, RK_LIGHT, 0);
+    CHK(!exists(TD "/choice") && g_rcp.app[ai].v[RL_REFRESH].v == 0, "the guard ends the ceiling and its recipe value");
+    asb_au_summary_write(W);
+    CHK(has(TD "/au.txt", "verdict|refresh|com.reader.app|guard|") && has(TD "/au.txt", ",guard=jank"), "the guard verdict names jank");
+
+    /* ---- the user changes the rate by hand: the manual_refresh guard; one test at a time ---- */
+    for (int k = 0; k < 6; k++) { win(3, R3, RK_LIGHT, 0, 800, 1000, 5, 0, 0); win(3, R4, RK_LIGHT, 0, 800, 1000, 5, 0, 0); }
+    CHK(A(R3)->state == AU_WANT && A(R4)->state == AU_WANT, "two more readers want a test");
+    grant("refresh|com.reader.three|90|smart|1800002000|9\nrefresh|com.reader.four|90|smart|1800002000|10\n");
+    tick(3, R3, RK_LIGHT, 0);
+    CHK((A(R3)->state == AU_TESTING) + (A(R4)->state == AU_TESTING) == 1, "one test at a time");
+    asb_au_app_t *t3 = A(R3)->state == AU_TESTING ? A(R3) : A(R4);
+    asb_au_app_t *o3 = t3 == A(R3) ? A(R4) : A(R3);
+    const char *tp = t3->pkg;
+    win(3, tp, RK_LIGHT, 0, 800, 1000, 5, 0, 0); tick(3, tp, RK_LIGHT, 0);
+    CHK(has(TD "/choice", "cap=90\n"), "the second test's ceiling arm");
+    put(TD "/manual", "1\n"); W += 31; tick(3, tp, RK_LIGHT, 0);
+    CHK(t3->state == AU_GUARD && t3->guard == G3_MANUAL_REFRESH + 1 && g_au.manual == 1, "a rate changed by hand: manual_refresh guard");
+    W += 31; tick(3, tp, RK_LIGHT, 0);
+    CHK(!exists(TD "/choice"), "the user's choice wins: no ceiling");
+    W += 31; tick(3, o3->pkg, RK_LIGHT, 0);
+    CHK(o3->state == AU_TESTING, "the next waiting test starts when the first ends");
+    /* ---- undo from the page ---- */
+    char ul[160]; snprintf(ul, sizeof(ul), "refresh|%s|%ld\n", o3->pkg, W);
+    put(TD "/desk/undo", ul); W += 31; tick(3, o3->pkg, RK_LIGHT, 0);
+    CHK(o3->state == AU_UNDONE && g_au.undone == 1 && !exists(TD "/choice"), "undo: the app is left at the full rate");
+    /* ---- don't touch this app: never a candidate ---- */
+    put(TD "/desk/notouch", "com.reader.five\n"); W += 31;
+    for (int k = 0; k < 8; k++) win(3, R5, RK_LIGHT, 0, 800, 1000, 5, 0, 0);
+    CHK(A(R5) && A(R5)->state == AU_NONE, "don't touch: no want line");
+
+    /* ---- R5: the user opens a restricted app ---- */
+    grant("background|com.bg.app|17|smart|1800003000|12\n");
+    tick(2, "com.launcher.x", RK_GLANCE, 0);
+    tick(2, "com.bg.app", RK_LIGHT, 0);
+    CHK(has(TD "/au.txt", "opened|com.bg.app|"), "an opening of a restricted app is in the summary at once");
+    CHK(g_au_nwatch == 1, "the restricted app is watched");
+    /* the refresh grants are gone with the new file: a kept or testing app drops back */
+    CHK(asb_au_granted(R1) == 0, "the withdrawn grant is seen");
+
+    /* ---- state keys and the store across a restart ---- */
+    FILE *sf = fopen(TD "/state", "w"); asb_au_state(sf); fclose(sf);
+    CHK(has(TD "/state", "au_refresh_owner=live\n") && has(TD "/state", "au_r1_no_difference=1\n") && has(TD "/state", "au_r1_guard=2\n") &&
+        has(TD "/state", "au_r1_undone=1\n") && has(TD "/state", "au_r5_watched=1\n") && has(TD "/state", "au_r1_manual=1\n"), "state keys for asbdiag");
+    uint32_t kept = g_au.kept, guards = g_au.guards;
+    asb_au_shutdown(W);
+    CHK(!exists(TD "/choice"), "shutdown removes the choice");
+    memset(&g_au, 0, sizeof(g_au)); g_au_loaded = 0;
+    CHK(asb_au_load() == 0 && g_au.kept == kept && g_au.guards == guards && A(V1) && A(V1)->state == AU_NODIFF, "the store survives a restart");
+    /* the 21-day re-check of no difference: back to counting */
+    W += ASB_AU_RECHECK_S + 60; tick(2, V1, RK_FEED, 1);
+    CHK(A(V1)->state == AU_NONE, "no difference is re-checked after 21 days");
+    /* a broken store starts fresh */
+    put(TD "/au.bin", "garbage"); memset(&g_au, 0, sizeof(g_au)); g_au_loaded = 0;
+    CHK(asb_au_load() == 2 && g_au.magic == ASB_AU_MAGIC && !A(V1), "a damaged store starts fresh");
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+  "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread || fail "the fixture does not compile"
+  out="$("$T/t")" || { echo "$out" >&2; fail "runtime checks failed"; }
+  [ "$out" = ok ] || fail "unexpected output: $out"
+  # wiring: the governor samples, closes windows before the jank diagnosis, ticks, writes the state
+  G="$ROOT/src/asb_governor.c"
+  grep -q '#include "asb_authority.h"' "$G" && grep -q 'asb_au_sample(' "$G" && grep -q 'asb_au_window(h, g_smooth_win_pkg' "$G" &&
+    grep -q 'asb_au_tick(&' "$G" && grep -q 'asb_au_state(f);' "$G" && grep -q 'asb_au_shutdown(' "$G" || fail "the governor does not run R1"
+  awk '/asb_au_window\(h, g_smooth_win_pkg/ { a = NR } /asb_jd_window\(/ && a && !b { b = NR } END { exit !(a && b && a < b) }' "$G" || fail "R1 must read the window before the jank diagnosis resets it"
+  grep -q 'src/asb_authority.h' "$ROOT/.github/workflows/build-test.yml" && grep -q 'src/asb_authority.h' "$ROOT/.github/workflows/build-release.yml" || fail "the header is not in the workflow source lists"
+  grep -q 'Smart authority (stage 4)' "$ROOT/tools/asb_diag.sh" && grep -q 'refresh ceiling (R1) :' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing about stage 4"
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is not tools/asb_diag.sh"
+  for l in refresh_rate background_apps doze_night charge_to_wake quiet_night; do
+    grep -q "^$l|.*|report$" "$ROOT/runtime/asb_lever_contract.tsv" || fail "$l does not start report-only in the lever contract"
+  done
+  grep -q '^wifi_radio|radio|ask|report_only' "$ROOT/runtime/asb_lever_contract.tsv" || fail "wifi_radio is not report-only"
+  echo "PASS smart v8 authority: R1 candidate only with the touch owner's lower mode, no test without a grant, arms alternate, only the choice file is written, no-experiment/thermal/video-hold windows skipped, kept in the recipe (refresh_pairs), no difference after 8+8, jank and manual_refresh guards, one test at a time, undo, don't touch, R5 openings, state keys, store restart, 21-day re-check"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

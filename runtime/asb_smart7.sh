@@ -240,7 +240,8 @@ case "${1:-status}" in
   apply)
     case "${2:-}" in budget|data) ;; *) echo 'result=bad_request'; exit 2 ;; esac
     _pkgok "${3:-}" || { echo 'result=bad_request'; exit 2; }
-    _apply "$2" "$3" user && echo 'result=ok' || { echo 'result=failed'; exit 1; } ;;
+    case "${4:-user}" in user|smart) ;; *) echo 'result=bad_request'; exit 2 ;; esac
+    if _apply "$2" "$3" "${4:-user}"; then [ "${4:-user}" = smart ] && echo "id=${_jn:-0}"; echo 'result=ok'; else echo 'result=failed'; exit 1; fi ;;
   undo)
     case "${2:-}" in ''|*[!0-9]*) echo 'result=bad_request'; exit 2 ;; esac
     if _undo "$2"; then

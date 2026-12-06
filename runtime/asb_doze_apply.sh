@@ -42,6 +42,14 @@ _cfg() {
 
 _lvl="$(_cfg doze_level)"
 case "$_lvl" in stock|moderate|aggressive|night|extreme) : ;; *) _lvl=stock ;; esac
+# Smart V8 stage 4 (R6): the user left Doze at stock and accepted Smart's "Doze by the learned
+# night". The authority desk (asb_smart_authority.sh) creates this file inside the learned sleep
+# window - and removes it 30 minutes before the next alarm and at the window's end - then runs
+# this script. Only the waits shrink, as on aggressive; Always-On Display and the exemption list
+# are never touched on this path. Any level the user picks wins over it.
+_DZ_SMART="${ASB_DOZE_SMART:-$_DZ_DIR/smart_auth/doze_night}"
+_smart_night=0
+[ "$_lvl" = stock ] && [ -f "$_DZ_SMART" ] && _smart_night=1
 
 _doze_rule_protected() {
   case "$1" in
@@ -433,6 +441,17 @@ _doze_off_restore() {
   fi
 }
 
+if [ "$_smart_night" = 1 ]; then
+  _c="inactive_to=120000,idle_after_inactive_to=120000,motion_inactive_to=120000,sensing_to=60000,locating_to=15000"
+  _c="${_c},light_after_inactive_to=10000,light_idle_to=30000,light_idle_factor=4.0"
+  _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000,light_pre_idle_to=2000"
+  if asb_set_put global device_idle_constants "$_c"; then
+    echo "doze: Smart night - faster deep idle inside the learned sleep window (AOD and exemptions untouched)"
+  else
+    echo "doze: this ROM refused the setting - Android's own timings still apply"
+  fi
+  exit 0
+fi
 if [ "$_lvl" = "stock" ] || [ -z "$_c" ]; then
   if [ -n "$(asb_set_get global device_idle_constants)" ]; then
     asb_set_del global device_idle_constants

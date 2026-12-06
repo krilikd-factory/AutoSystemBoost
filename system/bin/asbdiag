@@ -4206,6 +4206,54 @@ if [ -r "$_bgf" ]; then
   NOTE "report only: candidates are handed to R5 (stage 4) in /dev/.asb/smart_r5_candidates; system apps are only shown"
 fi
 
+# Smart V8 stage 4: how far Smart may go (report / ask / autopilot), the G4 daily limit, R1 refresh
+# ceilings per app, R5 background budget, R6/A4 quiet nights, R9/A8 charging, R8 radio report, and
+# the journal of every change (G5) - all read from the authority desk; nothing is changed here.
+_aus=""
+[ -f "$MODDIR/runtime/asb_smart_authority.sh" ] && _aus="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart_authority.sh" status 2>/dev/null)"
+if [ -n "$_aus" ]; then
+  _auv() { printf '%s\n' "$_aus" | sed -n "s/^$1=//p" | head -1; }
+  _aul() { printf '%s\n' "$_aus" | grep "^$1|" | head -1; }
+  _auf() { printf '%s' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -1; }
+  P "  Smart authority (stage 4): automatic changes in 24 h $(_auv daily_used) of $(_auv daily_limit) (smart_daily_changes) · safe mode $(_auv safe) · learned night $([ "$(_auv night_ready)" = 1 ] && _auv night || echo 'not ready')"
+  printf '%s\n' "$_aus" | awk -F'|' '$1 == "class" {
+      split("off report ask autopilot", L, " ")
+      printf "    %-12s set %-9s now %-9s report day %s of %s, would have changed %s time(s)\n", $2, L[$3 + 1], L[$4 + 1], $5, $6, $7 }' | while IFS= read -r _ml; do P "$_ml"; done
+  NOTE "every class reports for its first 14 days whatever it is set to; ask = an Accept/Decline list on the WebUI page \"What Smart changed\"; at most one new automatic change per pass and none while the class is still measuring; your own settings always win"
+  _au1="$(_aul au)"
+  if [ -n "$_au1" ]; then
+    _auo="$(_auf "$_au1" owner)"
+    P "  refresh ceiling (R1) : smart_refresh=$(_auf "$_au1" refresh_cfg) · owner $_auo · panel max $(_auf "$_au1" max) Hz, candidate $(_auf "$_au1" candidate) Hz · in force $(_auf "$_au1" choice) $(_auf "$_au1" choice_app) · tests $(_auf "$_au1" tests), kept $(_auf "$_au1" kept), no difference $(_auf "$_au1" no_difference), guards $(_auf "$_au1" guards), undone $(_auf "$_au1" undone), manual changes $(_auf "$_au1" manual)"
+    case "$_auo" in
+      live) NOTE "the governor only chooses the ceiling (/dev/.asb/smart_refresh_choice); asb_ltpo_touch.sh applies it and restores the peak when the file goes; a video hold of asb_ltpo_video.sh stays its own" ;;
+      off) NOTE "R1 off (smart_refresh=0)" ;;
+      *) NOTE "R1 cannot act: it needs the touch refresh controller (LTPO on touch, ltpo_force=1) with a lower mode than the panel maximum - shown honestly as $_auo" ;;
+    esac
+    printf '%s\n' "$_aus" | awk -F'|' '$1 == "r1" { printf "    %-36s %-8s %-14s %s %s %s %s %s\n", $2, $3, $4, $5, $7, $9, $10, $13 }' | head -n 16 | while IFS= read -r _ml; do P "$_ml"; done
+  else
+    P "  refresh ceiling (R1) : no summary from the governor yet"
+  fi
+  P "  background apps (R5) : restriction budget $(_auv budget) app(s) · $(printf '%s\n' "$_aus" | grep -c '^g|background|') restricted by Smart · $(printf '%s\n' "$_aus" | grep '^p|' | awk -F'|' '$8 == "pending"' | wc -l | tr -d ' ') proposal(s) waiting"
+  NOTE "candidates come from the restart-loop list (T11) and the eternal log's wakelock report; never the working set, system or protected apps; opening the app lifts it, halves the budget and holds it 14 days; asb_smart7.sh applies and restores"
+  _aual="$(_auv next_alarm)"; _aunw="$(date +%s 2>/dev/null)"
+  case "$_aual$_aunw" in ''|*[!0-9]*) _aual='not known' ;; *) if [ "$_aual" -gt "$_aunw" ]; then _aual="in $(( (_aual - _aunw) / 60 )) min"; else _aual='not known'; fi ;; esac
+  P "  night (R6/A4)        : doze_level=$(_auv doze_level) · Smart night Doze $([ "$(_auv doze_night)" = 1 ] && echo 'in force now' || echo 'not in force') · next alarm $_aual (read only on screen-off/charger plug, 30 min apart)"
+  _aur6="$(_aul r6)"; _auao="$(_aul aod)"
+  [ -n "$_aur6" ] && P "    nights measured ($(_auf "$_aur6" source)): usual $(_auf "$_aur6" nights_base) at $(_auf "$_aur6" uah_h_base) uAh/h · Smart $(_auf "$_aur6" nights_smart) at $(_auf "$_aur6" uah_h_smart) uAh/h"
+  [ -n "$_auao" ] && P "    Always-On Display: on $(_auf "$_auao" nights_on) night(s) $(_auf "$_auao" uah_h_on) uAh/h · off $(_auf "$_auao" nights_off) night(s) $(_auf "$_auao" uah_h_off) uAh/h (Smart never switches it off)"
+  _auce="$(_auv charge_end)"; case "$_auce" in ''|*[!0-9]*) _auce=none ;; *) _auce="$(printf '%02d:%02d' $((_auce / 60)) $((_auce % 60)))" ;; esac
+  P "  charge to wake (R9)  : night_charge_enable=$(_auv night_charge_enable) · hold ends $_auce · lead $(_auv lead) min · early unplugs $(_auv shorts)"
+  _aua8="$(_aul a8)"
+  [ -n "$_aua8" ] && P "    hours at full charge per week (A8): before $(_auf "$_aua8" full_h_week_before) ($(_auf "$_aua8" days_before) d) · with R9 $(_auf "$_aua8" full_h_week_after) ($(_auf "$_aua8" days_after) d) · night battery $(_auf "$_aua8" night_temp_before)/$(_auf "$_aua8" night_temp_after) C"
+  _aur8="$(_aul r8)"
+  [ -n "$_aur8" ] && P "  wi-fi / radio (R8)   : report only · $(_auf "$_aur8" screen_off_wifi_passes) screen-off pass(es) on Wi-Fi in $(_auf "$_aur8" days) day(s): power save would apply $(_auf "$_aur8" would_wifi_powersave), LTE $(_auf "$_aur8" would_lte); held by call $(_auf "$_aur8" blocked_call), tethering $(_auf "$_aur8" blocked_tethering); weak signal unmeasured"
+  printf '%s\n' "$_aus" | grep '^j|' | tail -n 8 | while IFS='|' read -r _j _js _jt _jk _jp; do P "    journal #$_js $_jk $_jp"; done
+  _auj="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart_authority.sh" verify 2>/dev/null | tr '\n' ' ')"
+  P "  journal (G5)         : ${_auj:-empty}"
+else
+  P "  Smart authority (stage 4): desk not installed"
+fi
+
 SEC "5a3. BATTERY BEHAVIOUR  (the governor-owned switches)"
 # Is the governor actually quiet while the screen is off?
 #
@@ -6398,7 +6446,9 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
     P "     refused    : invalid=$(_asb_zdiag_field events_dropped_invalid) reasons=$(_asb_zdiag_field invalid_reasons) consistent=$(_asb_zdiag_field invalid_reasons_consistent) auth_by_credentials=$(_asb_zdiag_field auth_by_credentials) auth_by_peercred=$(_asb_zdiag_field auth_by_peercred)"
     P "     provider   : kind=$(_zd_pfield provider_kind) builtin_payload=$(_zd_pfield builtin_payload) coexistence=$(_zd_pfield coexistence_class) root_stack=$(_zd_pfield root_stack)"
     # KriZygisk reports its own runtime through a documented status interface (read-only).
-    [ "$(_zd_pfield provider_kind)" = krizygisk ] && P "     krizygisk  : runtime=$(_zd_pfield runtime_state) monitor=$(_zd_pfield krizygisk_monitor) zygote=[$(_zd_pfield krizygisk_zygote)] daemon=[$(_zd_pfield krizygisk_daemon)] watcher=[$(_zd_pfield krizygisk_config_watcher)] safe_resetprop=$(_zd_pfield krizygisk_safe_resetprop)"
+    [ "$(_zd_pfield provider_kind)" = krizygisk ] && P "     krizygisk  : runtime=$(_zd_pfield runtime_state) monitor=$(_zd_pfield krizygisk_monitor) mode=$(_zd_pfield krizygisk_monitor_mode) zygote=[$(_zd_pfield krizygisk_zygote)] daemon=[$(_zd_pfield krizygisk_daemon)] watcher=[$(_zd_pfield krizygisk_config_watcher)] safe_resetprop=$(_zd_pfield krizygisk_safe_resetprop)"
+    # KriZygisk v3.3: a 32-bit Zygote it cannot inject is information (its apps run without modules), not "partial".
+    [ "$(_zd_pfield provider_kind)" = krizygisk ] && [ "$(_zd_pfield krizygisk_zygote32)" != unknown ] && P "     kz 32-bit  : $(_zd_pfield krizygisk_zygote32) - information only"
     # KriZygisk's own guard (any registry verdict): rival = it sat this boot out next to another Zygisk.
     _zd_kg="$(_zd_pfield krizygisk_guard)"; _zd_kl="$(_zd_pfield krizygisk_leftovers)"
     if [ "$_zd_kg" != unknown ] || [ "$_zd_kl" != unknown ]; then

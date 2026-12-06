@@ -4089,6 +4089,11 @@ asb_gov_liveness() {
     if [ -f "$MODDIR/runtime/asb_smart7.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart7.sh" tick >/dev/null 2>&1
     fi
+    # Smart V8 stage 4: the authority desk (proposals, grants, the daily limit, the journal) on
+    # this existing pass; it starts no worker and reads the next alarm only on screen-off or plug.
+    if [ ! -f /dev/.asb/safe_mode ] && [ -f "$MODDIR/runtime/asb_smart_authority.sh" ]; then
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart_authority.sh" tick >/dev/null 2>&1
+    fi
     if [ -f /data/adb/asb/logkit/full_day_resume ] && [ -f "$MODDIR/runtime/asb_debug_support.sh" ]; then
       ASB_DEBUG_SUPPORT_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_debug_support.sh" full-day-revive >/dev/null 2>&1
     fi
@@ -4404,7 +4409,7 @@ esac
       if [ -f "$MODDIR/runtime/asb_night_charge.sh" ]; then
         _nc_want="$(grep -E '^[[:space:]]*night_charge_enable=' "$MODDIR/config/governor.conf" 2>/dev/null \
                     | head -1 | sed 's/.*=//' | tr -d ' \r')"
-        if [ "$_nc_want" = "1" ] || [ -f /data/adb/asb/night_charge.ledger ]; then
+        if [ "$_nc_want" = "1" ] || [ -f /data/adb/asb/night_charge.ledger ] || [ -f /data/adb/asb/smart_auth/charge_wake ]; then
           sh "$MODDIR/runtime/asb_night_charge.sh" tick >/dev/null 2>&1
         fi
       fi
