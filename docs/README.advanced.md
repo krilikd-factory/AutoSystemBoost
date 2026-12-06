@@ -804,6 +804,14 @@ involved.
 
 On Device diagnostics the LSPosed hook evidence (logs, crash records, package and process lists) is collected from its own card on request (`asb_device_info.sh --lsposed`); asbdiag still collects it in full.
 
+**WebUI speed work (stages 0-2 of the WebUI plan, 06.12.2026).**
+
+- **Reads that do not hold the page.** Where the manager offers `ksu.spawn` (KernelSU, KernelSU Next, APatch, KsuWebUIStandalone), the Device collector, the log digest and every detached status read (Zygisk header, camera, kernel, profile, evolution) run through it: only the shell start holds the page, the output arrives as events, Back and the tab bar answer during the read, and Device draws its groups as they arrive. `ksu.exec` stays the path on every other manager. A spawned read has a deadline (5 s quick, 30 s diagnostics; at most three at once); past it the page says the root bridge is not answering and offers Retry.
+- **Start-up.** At most six root calls in the first 2.3 s (was 12): the Zygisk status is read once (it was read twice), and the update status, the `dumpsys audio` look and the hub's kernel/camera counts wait until the page has been open for 4 s and is idle. Result files of detached reads left in `/dev/.asb_ui_*` by a closed WebUI are removed by the first start-up shell once they are a minute old.
+- **Calm when idle.** The wordmark sweep is one 2.5 s pass every 10 s on the visible header only, moved by the compositor (it used to restyle the page 60 times a second forever). Header decoration runs only on the page in front and nothing animates while the manager is in the background.
+- **Reduced look only on a really slow phone.** The jank fallback now measures consecutive frames (8 slow of 30, bridge calls not counted) and returns to the full look after 20 s without a slow frame; ordinary taps no longer switch it on.
+- **Measured on the phone.** The WebUI times every root bridge call, records long tasks and tap latency per page and keeps a journal of its own errors (place and message only, last 50). Starting asbdiag from the WebUI writes these to `/data/adb/asb/webui_health.txt`; asbdiag prints them in section 0a5 (WEBUI HEALTH).
+
 ### 🔔 11.6. Notification fix and one battery-drain figure
 
 **Notification fix** (Config → Battery → Sleep & Background) is a per-app repair for notifications that arrive late — only once the app is opened, or only when the screen turns on. The user ticks the affected apps and taps *Fix notifications*; `runtime/asb_notif_fix.sh` then, for exactly those user apps:

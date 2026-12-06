@@ -5777,5 +5777,9 @@
   "sl_why_revoked": "zurückgezogen",
   "sl_why_secondary": "dichterer zweiter Algorithmus %s",
   "sl_why_trusted_next_app": "verlässliche Vorhersage der nächsten App",
-  "sl_why_veto_before_habit": "die Temperaturgrenze beendete Sitzungen vor ihrer üblichen Länge"
+  "sl_why_veto_before_habit": "die Temperaturgrenze beendete Sitzungen vor ihrer üblichen Länge",
+  "bridge_stuck_title": "Die Root-Brücke antwortet nicht",
+  "bridge_stuck_body": "Das Lesen wurde nicht rechtzeitig fertig. Es wurde nichts geändert. Die Seite bleibt bedienbar; versuche es gleich noch einmal.",
+  "bridge_retry": "Erneut versuchen",
+  "bridge_stuck_status": "Keine Antwort von der Root-Brücke"
 }

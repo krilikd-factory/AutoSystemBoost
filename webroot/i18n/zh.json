@@ -5777,5 +5777,9 @@
   "sl_why_revoked": "已撤回",
   "sl_why_secondary": "更紧凑的次级算法 %s",
   "sl_why_trusted_next_app": "可信的下一个应用预测",
-  "sl_why_veto_before_habit": "温控上限让会话在平时时长之前结束"
+  "sl_why_veto_before_habit": "温控上限让会话在平时时长之前结束",
+  "bridge_stuck_title": "Root 桥接无响应",
+  "bridge_stuck_body": "读取未能按时完成。未做任何更改。页面仍可使用；请稍后重试。",
+  "bridge_retry": "重试",
+  "bridge_stuck_status": "Root 桥接没有响应"
 }

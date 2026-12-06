@@ -667,10 +667,12 @@ exports.open = async function (webroot, o) {
       done(0, '');
     } };
   }, o.lang || 'en');
+  /* webui-perf tests: an extra init script (a string) may replace the bridge stub before the page runs. */
+  if (o.init) await p.addInitScript({ content: o.init });
   await p.goto('http://127.0.0.1:' + srv.address().port + '/index.html');
   await p.waitForFunction(() => typeof cfgShowGroup === 'function' && typeof I18N === 'object');
-  await p.waitForTimeout(900);
-  return { b, p, errs, close: async () => { await b.close(); srv.close(); } };
+  await p.waitForTimeout(o.settle == null ? 900 : o.settle);
+  return { b, p, ctx, errs, close: async () => { await b.close(); srv.close(); } };
 };
 /* Words of at least 4 letters split over two lines, inside el (a mid-word break). */
 exports.brokenWords = function (el) {
@@ -1212,7 +1214,7 @@ const { chromium } = require('playwright');
 JS
   node "$T/lay.js" "$T/row.html" || fail 'layout'
 else
-  echo 'note webui evolution page: no playwright, layout fixture skipped'
+  echo 'SKIP webui evolution page layout fixture: no node/playwright'
 fi
 echo "PASS webui evolution page: MENU, one Configs menu over the same three handlers, the atom Evolution Engine button before the Infirmary with its own accent, the page on the shared report primitives with glass/reduced-transparency/no-backdrop/forced-colours fallbacks, no timer, 13 locales; 320 px Chromium layout in both themes with the full Russian label and reduced motion (browser fixture, not ColorOS WebView)"
 )
@@ -4391,8 +4393,11 @@ for header in ('.logo-sphere-a','.logo-sphere-b','.logo-inner','.app-name','.dot
 osrm = re.search(r'@media \(prefers-reduced-motion:\s*reduce\) \{([\s\S]*?)\n\}', s)
 assert osrm and '.logo-sphere-a' in osrm.group(1) and '.app-name' in osrm.group(1), 'OS reduced-motion ownership was lost'
 # every decorative loop named above still exists as an endless animation the rule can reach
+# webui-perf P3: the wordmark sweep is no endless CSS loop any more - one composited pass every
+# ten seconds on the visible header (asbSheenPass); ui-jank cannot touch it (no CSS rule names it).
+assert 'function asbSheenPass() {' in s and '.asb-sheen' not in auto_sel
 for cls, anim in (('.logo-sphere-a', 'asbBootSpin 7s linear infinite'), ('.logo-sphere-b', 'asbBootSpin 10s linear infinite reverse'),
-                  ('.logo-inner', 'asbBootPulse 2.2s'), ('.app-name', 'asbSweep 5.5s'), ('.dot', 'pulse 2.5s ease-in-out infinite')):
+                  ('.logo-inner', 'asbBootPulse 2.2s'), ('.dot', 'pulse 2.5s ease-in-out infinite')):
     assert anim in s, anim
     if cls.startswith('.logo-'):
         rule = re.search(r'(?m)^' + re.escape(cls) + r' \{[^}]*\}', s)
@@ -8372,7 +8377,7 @@ assert h.count('data-i18n="lr_menu"') == 2, 'menu item and page section label ca
 P
 grep -Fq 'onclick="asbLogMenuPick('"'"'report'"'"')"' "$H" || fail "the menu item does not pick report"
 grep -Fq "if (action === 'report') { openReportPage(); return; }" "$H" || fail "the report branch is gone from asbLogMenuPick"
-grep -Fq "run('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null')" "$H" || fail "the digest invocation changed"
+grep -Fq "runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest' })" "$H" || fail "the digest invocation changed"
 grep -Fq 'iclassName' "$H" && fail "typo"
 grep -Fq '#reportPage { z-index: 130;' "$H" || fail "the report page is not a page layer above Config"
 grep -Fq 'id="reportPage"' "$H" || fail "report page markup missing"
@@ -8862,6 +8867,7 @@ function logReportSec() { return { classList: { add() {} }, appendChild() {} }; 
 function runText(r) { return r.stdout || ''; }
 let runOut = null;
 async function run(c) { if (!_el('deviceMeta').hidden) throw new Error('device actions visible during collection'); log.push('run:' + _el('deviceStatus').textContent); return runOut; }
+function runAsync(c, o) { return run(c); }   /* webui-perf P4: the spawn path, modelled as the exec fallback */
 async function asbPaintYield() { log.push('yield'); }
 const MD = "/mod"; const window = {};
 JS
@@ -9038,6 +9044,7 @@ function T(k,d){return d;}function deviceInfoStamp(){return 'time';}function req
 let topCalls=0,drainHomes=0;function lvTopSec(smart){chk(smart===true,'wrong Monitor section restored');topCalls++;}function lvDrainHome(b){chk(b===ids.liveSmartBanner,'drain strip not homed to Smart');drainHomes++;}
 function asbPaintYield(){yields++;return Promise.resolve();}
 function run(){runs++;return runGate?new Promise(r=>runGate(r)):Promise.resolve({errno:0,stdout:rawFixture});}function runText(r){return r.stdout||'';}
+function runAsync(c,o){return run(c);}
 JS_FIX290
     sed -n '/^const LV_MON_CACHE_KEY/,/^function lvStale/p' "$H" | sed '$d'
     sed -n '/^function lvAppView/,/^}/p' "$H"
@@ -9198,7 +9205,7 @@ for i in ('socBadge','liveSocBadge','cfgSocBadge','rpSocBadge','devSocBadge','zy
     assert re.search(r'<button class="badge badge-a" id="%s" type="button"\s+onclick="openDevicePage\(\)"' % i, h), i
 assert h.count('data-theme-toggle=') == 6 and h.count('data-theme-choice="glass"') == 6
 assert '#devicePage { z-index: 140;' in h and 'id="devicePage"' in h
-assert "run('ASB_DEVINFO_LSPOSED=0 sh ' + MD + '/tools/asb_device_info.sh 2>/dev/null')" in h
+assert "runAsync('ASB_DEVINFO_LSPOSED=0 sh ' + MD + '/tools/asb_device_info.sh 2>/dev/null', { kind: 'diag', tag: 'devinfo'," in h
 assert 'id="devSave"' in h and "asbSavePage('device')" in h and 'id="rpSave"' in h and "asbSavePage('report')" in h
 assert 'id="devJson"' not in h and 'id="rpJson"' not in h and 'ExportJson' not in h
 loader = h[h.index('async function asbDeviceInfoLoad()'):h.index('async function asbLogReportLoad()')]
@@ -9206,7 +9213,7 @@ assert 'setInterval' not in loader and 'setTimeout' not in loader
 assert 'seq !== _deviceLoadSeq' in loader and 'Nothing was changed' in loader
 # V66 test34: a refresh keeps the previous snapshot (marked when the read fails), so the data is
 # no longer cleared before the read; Save is disabled for the whole read instead.
-assert loader.index('saveBtn.disabled = true') < loader.index('await run(')
+assert loader.index('saveBtn.disabled = true') < loader.index('await runAsync(')
 assert 'window._asbDeviceInfoData = null' in loader and 'lv-stale' in loader
 assert 'window._asbDeviceInfoData = d;' in loader
 save_fn = h[h.index('async function asbSaveTextFile('):h.index('async function asbDeviceInfoLoad()')]
@@ -11769,7 +11776,8 @@ const flush=()=>new Promise(r=>setImmediate(r));
   eval(h.slice(a,b)+';globalThis.startup=asbStartupSnapshot;');
   const s1=await startup(),s2=await startup();
   chk(s1===s2&&batches.length===1,'startup snapshot was not shared');
-  chk(JSON.stringify(batches[0].map(p=>p[0]))===JSON.stringify(['profile','state','smart_pending','boot']),'startup batch parts changed');
+  chk(JSON.stringify(batches[0].map(p=>p[0]))===JSON.stringify(['profile','state','smart_pending','boot','tmpclean']),'startup batch parts changed');
+  chk(/-mmin \+1 /.test(batches[0][4][1]) && /'\.asb_ui_\*'/.test(batches[0][4][1]),'webui-perf N3: the start-up cleanup of old /dev/.asb_ui_* files is missing');
 
   let rendered=null;global.renderSmartSubLine=kv=>{rendered=Object.assign({},kv)};
   eval(grab('async function refreshSmartSubLine(pre) {')+';globalThis.refresh=refreshSmartSubLine;');
@@ -13420,7 +13428,9 @@ for token in ('url(#asbUfoDome)','url(#asbUfoHull)','url(#asbUfoUnder)','url(#as
               '#FF658D','#FFD166','#57F1D0','#63CFFF','#C38AFF','stroke="white"'):
     assert token in art, token
 assert len(re.findall(r'<(?:linearGradient|radialGradient)\s',s)) >= 7
-assert 'animation: asbSweep 5.5s' in s and 'class="asb-boot-brand app-name"' in s
+# webui-perf P3: the sweep is one composited pass every 10 s (asbSheenPass), the boot brand included.
+assert 'asbSweep' not in s and 'const ASB_SHEEN_EVERY_MS = 10000, ASB_SHEEN_PASS_MS = 2500;' in s and 'class="asb-boot-brand app-name"' in s
+assert ".asb-boot-intro:not([hidden]) .asb-boot-brand" in s
 css=':is(.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav)'
 assert css+' .lgr-jump-btn { flex:1 1 0; width:auto; min-width:82px; max-width:none; min-height:60px; padding:4px 6px; }' in s
 label=s[s.index(css+' .asb-tab-label'):]
@@ -16081,6 +16091,7 @@ assert h.index('if (_lb.meter) lvMeterApply(_lb.meter.stdout || \'\', false);') 
 assert 'pollSeq !== _livePageSeq || !_liveOpen || document.hidden' not in h
 assert h.count('pollSeq !== _livePageSeq || (!prefetch && !_liveOpen) || document.hidden') == 2
 assert 'data-asb-effects="reduced"' in h and "asbEffectsSet('reduced', 'ui-jank')" in h
+assert 'WINDOW: 30, NEED: 8, SLOW_MS: 80, QUIET_MS: 20000' in h, 'webui-perf N1 thresholds'
 reduced=h[h.index('/* dev63: reduced effects'):h.index('</style>',h.index('/* dev63: reduced effects'))]
 assert not re.search(r'content-visibility\s*:',reduced), 'reduced effects changed layout measurement'
 for token in ("['cfull', 'cat /sys/class/power_supply/battery/charge_full', 604800000]",
@@ -16096,18 +16107,35 @@ const slice=(a,b)=>{const i=h.indexOf(a),j=h.indexOf(b,i);if(i<0||j<0)throw Erro
 const grab=a=>{const i=h.indexOf(a),j=h.indexOf('\n}\n',i);if(i<0||j<0)throw Error('marker '+a);return h.slice(i,j+3)};
 const flush=()=>new Promise(r=>setImmediate(r));
 (async()=>{
-  /* Real frame queue: deduplication, one RAF, reduced effects after three slow frames. */
-  let frames=[],now=0,attrs={},listeners={};
+  /* Real frame queue: deduplication, one RAF. webui-perf N1: the real jank detector measures
+     consecutive frames it asks for itself, never the gap between two frame requests. */
+  let frames=[],now=0,attrs={},listeners={},tq=[];
+  const realTimeout=global.setTimeout;global.setTimeout=(f,ms)=>{tq.push({f,ms});return tq.length;};
+  global._asbBridge={epoch:0};
   global.document={hidden:false,documentElement:{setAttribute:(k,v)=>attrs[k]=v},addEventListener:(k,f)=>listeners[k]=f};
   global.window={matchMedia:()=>({matches:false,addEventListener:()=>{}})};
   global.performance={now:()=>now};global.requestAnimationFrame=f=>frames.push(f);
-  eval(slice('let _asbEffectsMode','let _liveTimer = null;')+';globalThis.frame=asbUiFrame;');
+  eval(slice('let _asbEffectsMode','let _liveTimer = null;')+';globalThis.frame=asbUiFrame;globalThis.jank=asbJank;');
+  const drain=(dt,hold)=>{let n=0;while(frames.length&&n++<200){now+=dt;if(hold)_asbBridge.epoch++;frames.shift()(now);}};
   let a=0,b=0;const ja=()=>a++,jb=()=>b++;
   frame.request(ja);frame.request(ja);frame.request(jb);
-  chk(frames.length===1,'jobs created multiple RAFs');now=10;frames.shift()();
+  chk(frames.length===1,'jobs created multiple RAFs');now=10;frames.shift()(now);
   chk(a===1&&b===1,'jobs were not deduplicated');
-  for(let i=0;i<3;i++){now+=100;frame.request(ja);frames.shift()();}
+  drain(17);
+  /* B1: frame requests 300-600 ms apart on smooth 17 ms frames reduced the look before. */
+  for(let i=0;i<6;i++){now+=i%2?300:600;frame.request(ja);drain(17);}
+  chk(attrs['data-asb-effects']==='full','gaps between frame requests still count as slow frames');
+  /* Frames held by a root bridge call are a known wait, not a weak phone. */
+  now+=2000;frame.request(ja);drain(120,true);
+  chk(attrs['data-asb-effects']==='full'&&jank.skipped>=30,'bridge-held frames counted as jank: '+jank.skipped);
+  /* Really slow frames: 8 or more of 30 make the look reduced. */
+  now+=2000;frame.request(ja);drain(120);
   chk(attrs['data-asb-effects']==='reduced','slow UI frames did not reduce effects');
+  chk(tq.length===1&&tq[0].ms>=19000,'one recheck timer after the quiet period: '+JSON.stringify(tq.map(t=>t.ms)));
+  /* 20 s later one sample of smooth frames brings the full look back. */
+  now+=20000;tq.shift().f();drain(16);
+  chk(attrs['data-asb-effects']==='full'&&jank.restored===1&&tq.length===0,'the full look did not come back after the quiet period');
+  global.setTimeout=realTimeout;
   document.hidden=true;listeners.visibilitychange();chk(frame.lastFrame===0&&frame.slowFrames===0,'hidden gap remained in jank detector');
 
   /* Real batch wrapper against a POSIX shell: explicit TTL hits, no implicit write caching. */
@@ -16189,7 +16217,7 @@ assert 'html.asb-calm .app-name' not in h
 for x in ('.app-name', '.logo-sphere-a', '.logo-sphere-b', '.logo-inner', '.dot', '.zygisk-header-dot'):
     assert x not in calm, x
 assert 'animation: none !important; background-position: -70% 0, 0 0;' not in h
-assert '.live-page.open .logo-sphere-a' in h and 'animation-play-state: running !important;' in h
+assert '.live-page.open.asb-top .logo-sphere-a' in h and 'animation-play-state: running !important;' in h
 body = re.search(r'html\[data-asb-glass="1"\] body \{([^}]*)\}', h)
 assert body and 'background:var(--bg);' in body.group(1) and 'gradient' not in body.group(1), 'dark glass still paints a non-uniform body canvas'
 for lang in ('en', 'ru'):
@@ -18586,7 +18614,7 @@ assert 'id="asbUfoEngravedInitials"' in symbol and symbol.count('href="#asbUfoIn
 assert '<text id="asbUfoInitials"' in h and '>ASB</text>' in h and h.count('href="#asbUfoArt"')==8
 png=(r/'webroot/icon.png').read_bytes()
 assert png[:8]==b'\x89PNG\r\n\x1a\n'
-w,h,depth,colour=struct.unpack('>IIBB',png[16:26]);assert (w,h,depth,colour)==(512,512,8,2)
+w,h,depth,colour=struct.unpack('>IIBB',png[16:26]);assert (w,h,depth,colour)==(192,192,8,2)
 pos=8;compressed=[]
 while pos<len(png):
     size=struct.unpack('>I',png[pos:pos+4])[0];kind=png[pos+4:pos+8]
@@ -18690,7 +18718,7 @@ assert group.index('translate(0 -.32)') < group.index('translate(0 .30)') < grou
 assert '<text' not in group and 'stroke=' not in group and 'paint-order=' not in group
 assert group.count('<use ')==3
 png=(r/'webroot/icon.png').read_bytes();assert png[:8]==b'\x89PNG\r\n\x1a\n'
-assert struct.unpack('>IIBB',png[16:26])==(512,512,8,2)
+assert struct.unpack('>IIBB',png[16:26])==(192,192,8,2)
 print('engraved shared UFO artwork and RGB icon ok')
 PY
 echo 'PASS WebUI buildfix31: ASB is a stroke-free metallic engraving in the one shared UFO symbol and module icon'
@@ -18720,7 +18748,7 @@ assert h.count('href="#asbUfoArt"')==8 and "use.setAttribute('href', '#asbUfoArt
 symbol=h[h.index('<symbol id="asbUfoArt"'):];symbol=symbol[:symbol.index('</symbol>')]
 assert symbol.count('href="#asbUfoInitials"')==3 and 'fill="url(#asbUfoEngraving)"' in symbol
 png=(r/'webroot/icon.png').read_bytes();assert png[:8]==b'\x89PNG\r\n\x1a\n'
-assert struct.unpack('>IIBB',png[16:26])==(512,512,8,2)
+assert struct.unpack('>IIBB',png[16:26])==(192,192,8,2)
 print('smooth hull and larger optically centred engraving ok')
 PY
 echo 'PASS WebUI buildfix32: band-free smooth hull, thin highlight and larger ASB engraving centred above the rim'
@@ -18781,7 +18809,7 @@ assert 'font-size="14" font-weight="900" letter-spacing=".5">ASB</text>' in h
 for tone in ('#12B88E','#008C69','#005C46'): assert tone in h,tone
 assert h.count('href="#asbUfoArt"')==8 and h.count('href="#asbUfoInitials"')==3
 png=(r/'webroot/icon.png').read_bytes();assert png[:8]==b'\x89PNG\r\n\x1a\n'
-assert struct.unpack('>IIBB',png[16:26])==(512,512,8,2)
+assert struct.unpack('>IIBB',png[16:26])==(192,192,8,2)
 # Zygisk: Mode directly follows Connection, both requested paragraphs have no renderer,
 # and report-style row/title/merged-subsection hairlines are not applied to this page.
 mode=body('function zygiskModeCard(d) {')
@@ -19363,7 +19391,8 @@ eval(fn('asbDetachedWait') + 'async ' + fn('asbRunDetached'));
   const seen = [];
   global.run = async (c) => { seen.push(c); if (/ &$/.test(c)) return { errno: 0, stdout: '' }; if (/^if /.test(c)) return { errno: 1, stdout: '' }; return { errno: 0, stdout: 'direct' }; };
   const g = await asbRunDetached('x', 'sh /m/y.sh status', 5000);
-  chk(g.stdout === 'direct' && seen[seen.length - 1] === 'sh /m/y.sh status' && seen.length === 4, 'a killed job must fall back to one direct read: ' + JSON.stringify(seen));
+  /* webui-perf N3: the direct read removes both job files in the same shell. */
+  chk(g.stdout === 'direct' && /^rm -f '\/dev\/\.asb_ui_x_\d+_\d+' '\/dev\/\.asb_ui_x_\d+_\d+\.part' 2>\/dev\/null; sh \/m\/y\.sh status$/.test(seen[seen.length - 1]) && seen.length === 4, 'a killed job must fall back to one direct read: ' + JSON.stringify(seen));
   console.log(bad ? 'bad' : 'ok');
 })().catch(e => { console.log('ERR ' + (e.stack || e)); });
 JS
@@ -19578,7 +19607,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 node - "$ROOT/webroot/index.html" <<'JS'
 const fs = require('fs'), vm = require('vm');
 const html = fs.readFileSync(process.argv[2], 'utf8');
-const start = html.indexOf('function run(cmd) {'), end = html.indexOf('\n}\n',start) + 2;
+const start = html.indexOf('function run(cmd, tag) {'), end = html.indexOf('\n}\n',start) + 2;
 if (start < 0 || end < 3) throw Error('bridge not found');
 let fire; const ctx = {window:{}, setTimeout(f){fire=f;return 7}, clearTimeout(){}, console};
 vm.createContext(ctx); vm.runInContext('let _id=0; '+html.slice(start,end),ctx);
@@ -19669,6 +19698,7 @@ Date.now=()=>now;
 function logReportCacheGet(){return cache} function logReportCacheSet(x){cache={raw:x,t:now}}
 function parseLogReport(x){return {ok:x!=='bad',raw:x}} function infAdvicePaint(){}
 function runText(x){return x.stdout} async function run(){reads++;return {stdout:raw}}
+function runAsync(c,o){chk(o&&o.kind==='diag','webui-perf P1: the digest is a diagnostics read');return run(c);}
 function T(k,d){return d}
 eval(h.slice(start,end+2));
 const chk=(v,m)=>{if(!v)throw Error(m)};
@@ -20953,6 +20983,619 @@ node "$T/s6.js" "$T/rp.js" "$WEB" || fail 'see above'
 echo 'PASS webui smart heat: surroundings and hot day, thermal budget, point per game with verdict, zram only on a kernel that can recompress, cached hidden when it does not hold, warm-start effect, stage 6 classes only when listed, measured-after, hostile names dropped, EN/RU, no timers, s6_ keys in 13 locales'
 )
 
+t_webui_perf_spawn_transport_runtime() (
+# webui-perf P1/N5/Q1 (06.12.2026). The REAL ksu.spawn transport of index.html against a real
+# /bin/sh, with a stand-in manager that reports output one line per event as KernelSU does:
+# lines come back exact (blank lines, quotes, pipes, no final newline), the exit code arrives
+# (also after an `exit` in the command), 200 lines are a few events and not 200, chunks reach
+# onChunk while the command still runs, at most three reads run at once, a read past its
+# deadline resolves as failed with the stuck flag and its late output lands nowhere, a spawn
+# that throws falls back to ksu.exec for the session, and with no spawn runAsync is run().
+# Bridge labels carry a script name and verb only - never a path or an argument.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui spawn transport: no node'; exit 0; }
+node - "$ROOT/webroot/index.html" <<'JS'
+const fs = require('fs'), vm = require('vm'), cp = require('child_process');
+const h = fs.readFileSync(process.argv[2], 'utf8');
+const a = h.indexOf('const _asbBridge = {'), z = h.indexOf('/* fix278: several reads through ONE root shell.');
+if (a < 0 || z < a) throw Error('bridge block not found');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const cls = new Set(), runs = [];
+const ctx = { console, performance, setTimeout, clearTimeout, T: (k, d) => d,
+  document: { documentElement: { classList: { toggle(n, on) { if (on) cls.add(n); else cls.delete(n); } } } },
+  run: async (cmd, tag) => { runs.push([cmd, tag]); return { errno: 0, stdout: 'exec:' + cmd, stderr: '' }; } };
+ctx.window = ctx;
+vm.createContext(ctx); vm.runInContext(h.slice(a, z), ctx);
+const G = n => vm.runInContext(n, ctx);   /* top-level const of the page script */
+let active = 0, maxActive = 0, events = 0, spawned = [];
+const manager = { spawn(cmd, args, opt, id) {
+  if (args !== '[]' || opt !== '{}' || typeof id !== 'string') throw Error('bad spawn call');
+  spawned.push(cmd); active++; maxActive = Math.max(maxActive, active);
+  const ch = cp.spawn('sh', ['-c', cmd]); let buf = '';
+  const line = l => { events++; const w = ctx[id]; if (w) w.stdout.emit('data', l); };
+  ch.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } });
+  ch.on('close', code => { if (buf) line(buf); active--; const w = ctx[id]; if (w) w.emit('exit', code); });
+} };
+const expect = cmd => { const r = cp.spawnSync('sh', ['-c', cmd], { encoding: 'utf8' }); let o = r.stdout; if (o.slice(-1) === '\n') o = o.slice(0, -1); return { errno: r.status, stdout: o }; };
+(async () => {
+  ctx.ksu = { exec() { throw Error('exec must not be used while spawn works'); }, spawn: manager.spawn };
+  chk(ctx.asbSpawnUsable(), 'spawn not detected');
+  /* 1. Exact output and exit code. */
+  const big = 'i=0; while [ $i -lt 200 ]; do echo "line $i"; i=$((i+1)); done; echo; echo "it\'s | a \\"q\\" \\\\ ok"; printf "tail-no-newline"; exit 3';
+  events = 0; let r = await ctx.runAsync(big, { tag: 'big' }); let e = expect(big);
+  chk(r.errno === 3 && r.stdout === e.stdout, 'big output differs: errno ' + r.errno + ' len ' + r.stdout.length + '/' + e.stdout.length);
+  chk(events <= 5, '200 lines came back as ' + events + ' events, not a few chunks');
+  for (const c of ['echo hi; exit 7', 'true', 'printf "a\\n\\nb\\n"', 'echo x # a comment', 'echo "@@asb-rc:9"; echo after']) {
+    r = await ctx.runAsync(c); e = expect(c);
+    chk(r.errno === e.errno && r.stdout === e.stdout, 'command ' + JSON.stringify(c) + ' -> ' + JSON.stringify(r) + ' expected ' + JSON.stringify(e));
+  }
+  chk(Object.keys(ctx).filter(k => /^asbsp_/.test(k)).length === 0, 'finished reads left their event names behind');
+  /* 2. Chunks reach onChunk while the command runs. */
+  const chunks = [];
+  r = await ctx.runAsync('i=0; while [ $i -lt 70 ]; do echo "D\tsec$i\tk\tv"; i=$((i+1)); done; sleep 0.4; echo last', { onChunk: t => chunks.push(t) });
+  chk(chunks.length >= 2 && /D\tsec0\t/.test(chunks[0]) && !/last/.test(chunks[0]) && r.stdout.split('\n').length === 71, 'progressive chunks: ' + chunks.length);
+  /* 3. At most three at once; the rest queue. */
+  const q0 = G('_asbBridge').spawnQueued; maxActive = 0;
+  const rs = await Promise.all([0, 1, 2, 3, 4].map(n => ctx.runAsync('sleep 0.3; echo ' + n)));
+  chk(maxActive === 3 && G('_asbBridge').spawnQueued - q0 === 2, 'concurrency: max ' + maxActive + ' queued ' + (G('_asbBridge').spawnQueued - q0));
+  chk(rs.map(x => x.stdout).join() === '0,1,2,3,4', 'queued results out of order: ' + rs.map(x => x.stdout).join());
+  /* 4. Deadline: failed at once, stuck flag, the late answer lands nowhere, the next answer clears the flag. */
+  const t0 = Date.now(); r = await ctx.runAsync('sleep 1.2; echo late', { kind: 'diag', deadline: 300 });
+  chk(r.errno === 1 && r.stderr === 'bridge deadline' && Date.now() - t0 < 900, 'deadline result: ' + JSON.stringify(r) + ' after ' + (Date.now() - t0));
+  chk(cls.has('asb-bridge-stuck') && G('_asbBridge').stuck && G('_asbBridge').deadline === 1, 'no stuck state after a deadline');
+  await new Promise(ok => setTimeout(ok, 1400));
+  chk(Object.keys(ctx).filter(k => /^asbsp_/.test(k)).length === 0, 'the sink of a late read was not removed on its exit');
+  r = await ctx.runAsync('echo fine');
+  chk(r.stdout === 'fine' && !cls.has('asb-bridge-stuck') && !G('_asbBridge').stuck, 'an answered read did not clear the stuck state');
+  chk(G('ASB_BRIDGE_DEADLINE_MS').fast === 5000 && G('ASB_BRIDGE_DEADLINE_MS').diag === 30000 && G('ASB_SPAWN_MAX') === 3, 'deadline/limit constants');
+  /* 5. A spawn that throws: this read and the rest of the session go through ksu.exec. */
+  ctx.ksu = { exec() {}, spawn() { throw Error('spawn broken'); } };
+  r = await ctx.runAsync('echo a', { tag: 'probe' }); const r2 = await ctx.runAsync('echo b');
+  chk(r.stdout === 'exec:echo a' && r2.stdout === 'exec:echo b' && ctx.asbSpawnUsable.off === true && G('_asbBridge').spawnFail === 1, 'throwing spawn fallback: ' + JSON.stringify([r, r2]));
+  chk(runs[0][1] === 'probe', 'the fallback lost the bridge label');
+  /* 6. No spawn at all: runAsync is run(). */
+  ctx.asbSpawnUsable.off = false; ctx.ksu = { exec() {} };
+  r = await ctx.runAsync('echo c', { tag: 'x' }); chk(r.stdout === 'exec:echo c' && !ctx.asbSpawnUsable(), 'no-spawn path');
+  /* 7. Bridge statistics: labels without paths or arguments, the five slowest kept in order. */
+  const L = ctx.asbBridgeLabel;
+  const want = [["sh '/data/adb/modules/AutoSystemBoost/runtime/asb_zygisk.sh' link-status 2>/dev/null", 'asb_zygisk link-status'],
+    ['ASB_DEVINFO_LSPOSED=0 sh /data/adb/modules/x/tools/asb_device_info.sh 2>/dev/null', 'asb_device_info'],
+    ['cat /data/adb/asb/secret_token.txt', 'cat'], ['batch:profile,state,boot', 'batch:profile,state,boot']];
+  for (const [c, l] of want) chk(L(c) === l, 'label of ' + c + ': ' + L(c));
+  const b = G('_asbBridge'); b.top = [];
+  [5, 40, 12, 90, 3, 61, 7].forEach((ms, i) => ctx.asbBridgeNote('exec', 'cat /data/adb/asb/f' + i, ms));
+  chk(b.top.map(x => x.ms).join() === '90,61,40,12,7' && b.top.every(x => x.t === 'cat'), 'top five: ' + JSON.stringify(b.top));
+  chk(spawned.every(c => /^\{ \( [\s\S]*\n\) 2>\/dev\/null; printf '\\n@@asb-rc:%s\\n' "\$\?"; \} \| /.test(c)), 'spawn wrapper shape');
+  process.exitCode = bad ? 1 : 0;
+})().catch(err => { console.error(err); process.exitCode = 1; });
+JS
+echo 'PASS webui spawn transport: exact lines and exit codes from a real sh, chunked events, onChunk while running, three at once, deadline with stuck flag and silent late answer, exec fallback when spawn throws or is missing, path-free bridge labels'
+)
+
+t_webui_perf_error_journal_runtime() (
+# webui-perf N4/Q1/Q4 (06.12.2026). The REAL error journal and health file of index.html, then
+# the REAL asbdiag section that prints it. A record keeps time, page, tag, place and message;
+# a path in a message becomes <path>, non-ASCII is dropped, a repeat adds to a count, 50
+# records at most, saved once after a short pause and read back by the next WebUI start.
+# Script errors and unhandled rejections are journaled, resource load errors are not. The
+# health text has every key asbdiag knows; the shell command that writes it survives quotes
+# in a message (real sh). asbdiag shows known keys only, printable ASCII only, warns about
+# deadlines and says so when there is no file.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL webui error journal: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui error journal: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/asb"
+node - "$ROOT/webroot/index.html" "$T" <<'JS'
+const fs = require('fs'), vm = require('vm'), cp = require('child_process');
+const h = fs.readFileSync(process.argv[2], 'utf8'), TMP = process.argv[3];
+const a = h.indexOf("const ASB_UI_ERR_KEY = 'asb_ui_errlog_v1'"), z = h.indexOf('</script>', a);
+if (a < 0 || z < a) throw Error('journal block not found');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const store = new Map();
+function boot() {
+  const timers = [], listeners = {};
+  const ctx = { console, Date, JSON, performance: { now: () => 65432 },
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0.6778.39 Mobile Safari/537.36' },
+    localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) },
+    document: { body: {} }, setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; },
+    addEventListener: (n, f) => { listeners[n] = f; }, asbNavCurrent: () => ctx.__page, __page: 'home' };
+  ctx.window = ctx; vm.createContext(ctx); vm.runInContext(h.slice(a, z), ctx);
+  return { ctx, timers, listeners, G: n => vm.runInContext(n, ctx) };
+}
+let { ctx, timers, listeners, G } = boot();
+const U = G('_asbUiErr');
+chk(U.log.length === 0 && G('_asbResp').types.length === 0, 'fresh start is not empty, or observers claimed without PerformanceObserver');
+/* Cleaning, place, dedupe. */
+const e1 = new Error('open /data/adb/asb/secret_token.txt failed ✓ «x»'); e1.stack = 'Error: x\n    at deviceInfoRender (http://127.0.0.1:41234/index.html:29010:7)\n    at http://127.0.0.1:41234/index.html:1:1';
+ctx.__page = 'device'; ctx.asbUiErr('frame-job', e1);
+let r = U.log[0];
+chk(r && r.p === 'device' && r.g === 'frame-job' && r.w === 'deviceInfoRender@29010' && r.c === 1, 'record fields: ' + JSON.stringify(r));
+chk(r && /<path>/.test(r.m) && !/\/data\//.test(r.m) && /^[\x20-\x7e]*$/.test(r.m) && /^Error: open <path> failed/.test(r.m), 'message not cleaned: ' + (r && r.m));
+ctx.asbUiErr('frame-job', e1);
+chk(U.log.length === 1 && U.log[0].c === 2 && U.n === 2 && U.tags['frame-job'] === 2, 'repeat did not count: ' + JSON.stringify(U.log));
+const anon = new TypeError("Cannot read properties of null (reading 'x')"); anon.stack = 'TypeError: y\n    at http://127.0.0.1:41234/index.html:1234:9';
+ctx.asbUiErr('sheen', anon);
+chk(U.log[1] && U.log[1].w === 'anon@1234' && /^TypeError: /.test(U.log[1].m), 'anonymous frame place: ' + JSON.stringify(U.log[1]));
+ctx.asbCaught(new Error("it's a 'quoted' failure | with a bar"));
+chk(U.caught === 1 && U.tags.caught === 1 && !/\|/.test(U.log[2].m), 'asbCaught: ' + JSON.stringify(U.log[2]));
+/* Global listeners: script errors and rejections yes, resource errors no. */
+listeners.error({ target: G('window'), error: new Error('boom'), lineno: 77 });
+listeners.error({ target: { tagName: 'IMG' }, message: 'resource' });
+listeners.unhandledrejection({ reason: new Error('lost promise') });
+chk(U.tags.window === 1 && U.tags.promise === 1 && !U.log.some(x => /resource/.test(x.m)), 'global listeners: ' + JSON.stringify(U.tags));
+/* Debounced save, the 50-record cap, reload. */
+chk(timers.length === 1 && timers[0][1] === 1500, 'save is not one debounced timer: ' + timers.map(t => t[1]));
+for (let i = 0; i < 60; i++) ctx.asbUiErr('bulk', new Error('error number ' + i));
+chk(U.log.length === 50 && U.log[49].m === 'Error: error number 59' && timers.length === 1, 'cap or debounce: ' + U.log.length + ' timers ' + timers.length);
+timers[0][0]();
+const saved = JSON.parse(store.get('asb_ui_errlog_v1') || '[]');
+chk(saved.length === 50, 'not saved: ' + saved.length);
+const before = U.log.slice(-3).map(x => x.m).join();
+({ ctx, timers, listeners, G } = boot());
+chk(G('_asbUiErr').log.length === 50 && G('_asbUiErr').log.slice(-3).map(x => x.m).join() === before && G('_asbUiErr').n === 0, 'the next start did not read the journal back');
+const e9 = new Error("restart with it's quote /sdcard/Download/x.log"); e9.stack = ''; ctx.asbUiErr('after', e9);
+/* Health text: every key, cleaned values. */
+vm.runInContext("var _asbBridge = { n: 4, sum: 230, max: 120, top: [{ t: 'asb_zygisk link-status', ms: 120 }, { t: 'batch:profile,state', ms: 60 }], spawn: 2, spawnStartSum: 30, spawnStartMax: 20, spawnDoneSum: 900, spawnDoneMax: 700, spawnQueued: 1, deadline: 2, spawnFail: 0, detachedFallback: 1 };" +
+  "var asbJank = { windows: 3, reduced: 1, restored: 1, skipped: 4 }; var _asbEffectsMode = 'full', _asbEffectsMotion = false, _asbEffectsReason = 'default';", ctx);
+G('_asbResp').pages.config = { lt: 2, ltSum: 130, ltMax: 80, inp: 3, inpMax: 96, inpSum: 210, delayMax: 12 };
+const text = ctx.asbUiHealthText(), lines = text.split('\n');
+const keys = ['written', 'webview', 'session_s', 'bridge_exec', 'bridge_spawn', 'bridge_detached_fallback', 'bridge_top', 'jank', 'resp_types', 'resp_config', 'ui_errors'];
+for (const k of keys) chk(lines.some(l => l.indexOf(k + '=') === 0), 'health text lacks ' + k);
+chk(lines.includes('webview=Chrome/131') && lines.includes('session_s=65') && lines.includes('bridge_top=asb_zygisk_link-status:120 batch:profile,state:60'), 'health values: ' + text.slice(0, 400));
+chk(lines.includes('bridge_exec=calls=4 total_ms=230 max_ms=120 avg_ms=58') && /^bridge_spawn=calls=2 .* deadline=2 failed=0 available=0$/m.test(text), 'bridge lines');
+chk(lines.includes('resp_config=longtasks=2 total_ms=130 max_ms=80 inputs=3 input_max_ms=96 input_avg_ms=70 input_delay_max_ms=12'), 'responsiveness line');
+const errs = lines.filter(l => l.indexOf('ui_error=') === 0);
+chk(errs.length === 50 && errs.every(l => l.split('|').length === 6 && /^[\x20-\x7e]*$/.test(l) && !/\/(data|sdcard)\//.test(l)), 'error lines: ' + errs.length);
+chk(/^ui_error=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\|home\|after\|-\|x1\|Error: restart with it's quote <path>$/.test(errs[errs.length - 1]), 'last error line: ' + errs[errs.length - 1]);
+/* The write command survives the quote (real sh) and produces exactly the text. */
+const cmd = ctx.asbUiHealthCmd();
+chk(/^\{ mkdir -p \/data\/adb\/asb && printf '%s\\n' '/.test(cmd) && /webui_health\.txt; \} 2>\/dev\/null; $/.test(cmd), 'command shape: ' + cmd.slice(0, 80));
+cp.execSync(cmd.split('/data/adb/asb').join(TMP + '/asb') + 'true', { shell: '/bin/sh' });
+chk(fs.readFileSync(TMP + '/asb/webui_health.txt', 'utf8') === text + '\n' && !fs.existsSync(TMP + '/asb/webui_health.txt.tmp'), 'the shell wrote something else');
+process.exitCode = bad ? 1 : 0;
+JS
+# The asbdiag section itself, on that file plus lines it must not echo.
+D="$ROOT/tools/asb_diag.sh"
+awk '/^SEC "0a5\. WEBUI HEALTH/{on=1; next} on && /^SEC "/{exit} on' "$D" > "$T/sec.sh"
+grep -q 'ASB_DIAG_WEBUI_HEALTH' "$T/sec.sh" || fail 'no WEBUI HEALTH section in asbdiag'
+printf 'evil=$(reboot)\nui_error=2026-12-06T10:00:00Z|home|x|-|x1|caf\303\251 text\n' >> "$T/asb/webui_health.txt"
+hdr() { printf 'SEC() { :; }\nP() { printf "%%s\\n" "$*"; }\nNOTE() { printf "NOTE %%s\\n" "$*"; }\n'; }
+{ hdr; cat "$T/sec.sh"; } > "$T/run.sh"
+ASB_DIAG_WEBUI_HEALTH="$T/asb/webui_health.txt" sh "$T/run.sh" > "$T/out" 2>&1 || fail "section failed: $(cat "$T/out")"
+grep -q '^NOTE written [0-9]* min ago' "$T/out" || fail "no age line: $(head -3 "$T/out")"
+grep -q '^  bridge_exec=calls=4 total_ms=230 max_ms=120 avg_ms=58$' "$T/out" || fail 'bridge line missing'
+grep -q '^  resp_config=longtasks=2 ' "$T/out" || fail 'responsiveness line missing'
+grep -q '^NOTE 2 spawned WebUI read(s) passed their deadline' "$T/out" || fail 'no deadline note'
+[ "$(grep -c '^  ui_error=' "$T/out")" -ge 50 ] || fail 'error lines missing'
+! grep -q 'evil\|reboot' "$T/out" || fail 'an unknown key was echoed'
+! LC_ALL=C grep -q '[^[:print:]]' "$T/out" || fail 'non-ASCII reached the report'
+grep -q '^  ui_error=2026-12-06T10:00:00Z|home|x|-|x1|caf text$' "$T/out" || fail 'non-ASCII line not cleaned'
+[ "$(wc -l < "$T/out")" -le 75 ] || fail 'more than 70 lines from the page'
+ASB_DIAG_WEBUI_HEALTH="$T/none.txt" sh "$T/run.sh" > "$T/out2" 2>&1
+grep -q '^NOTE no WebUI health file yet' "$T/out2" || fail "missing file: $(cat "$T/out2")"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail 'system/bin/asbdiag differs from tools/asb_diag.sh'
+echo 'PASS webui error journal: cleaned, deduped, capped and persisted records from errors, rejections and caught exceptions; health text with every key written by a real sh; asbdiag 0a5 shows known keys only in ASCII, warns on deadlines, handles a missing file'
+)
+
+# webui-perf tests: an init script for _ui_realpage_js (o.init) that models the root bridge
+# closer to a manager than the default stub. ksu.exec answers batches part by part (each
+# part's marker), a detached start with nothing and its first poll with the finished mark,
+# so start-up runs its real course. With window.__ASB_SPAWN set first it also has ksu.spawn:
+# answered the same way through the event objects, except commands matching __spHold, which
+# wait in __held until the test answers them (__spAnswer) or never. __calls records every
+# bridge entry with its time.
+_ui_perf_bridge_js() {
+  cat <<'JS'
+(function () {
+  window.__calls = []; window.__held = []; window.__spHold = null;
+  const marks = cmd => (cmd.match(/@@asb-part:[a-z0-9]+:[A-Za-z0-9_:.-]+/g) || []);
+  const answer = cmd => {
+    if (/^if \[ -f /.test(cmd)) return '\n' + marks(cmd)[0];
+    if (/ \) <\/dev\/null >\/dev\/null 2>&1 &$/.test(cmd)) return '';
+    return marks(cmd).map(m => '\n' + m).join('\n');
+  };
+  window.__spEmit = function (id, out, rc, partial) {
+    const w = window[id]; if (!w) return false;
+    const recs = String(out).split('\n');
+    if (!partial) recs.push('@@asb-rc:' + (rc || 0));
+    w.stdout.emit('data', recs.join('\x1f') + '\x1f');
+    if (!partial) w.emit('exit', 0);
+    return true;
+  };
+  window.__spAnswer = function (i, out, rc, partial) { const j = window.__held[i]; return j ? window.__spEmit(j.id, '\n' + out, rc, partial) : false; };
+  const ksu = { toast() {}, exec(cmd, opt, cb) {
+    window.__calls.push({ t: performance.now(), k: 'exec', cmd: cmd });
+    const out = answer(cmd);
+    setTimeout(() => { if (window[cb]) window[cb](0, out, ''); }, 2);
+  } };
+  if (window.__ASB_SPAWN) ksu.spawn = function (cmd, args, opt, id) {
+    window.__calls.push({ t: performance.now(), k: 'spawn', cmd: cmd });
+    if (window.__spHold && window.__spHold.test(cmd)) { window.__held.push({ id: id, cmd: cmd }); return; }
+    const out = answer(cmd);
+    setTimeout(() => window.__spEmit(id, out, 0), 3);
+  };
+  window.ksu = ksu;
+})();
+JS
+}
+
+t_webui_perf_startup_budget_runtime() (
+# webui-perf Q3 with B4/S3/N3 (06.12.2026). The REAL page in Chromium with a bridge model
+# that answers batches and detached reads as a manager does (_ui_perf_bridge_js). Budgets:
+# at most 6 root bridge entries in the first 2.3 s of a WebUI start (12 before stage 0-2),
+# with ksu.exec only and with ksu.spawn; the Zygisk status (asb_zygisk.sh link-status) is
+# read exactly once in the first 6 s; the /dev/.asb_ui_* clean-up rides in the very first
+# shell; with spawn no detached /dev file is polled at all; no page error, nothing in the
+# error journal from a window error or a lost promise. Host Chromium, not the phone: the
+# numbers are calls, not milliseconds.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui startup budget: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui startup budget: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_perf_bridge_js > "$T/br.js"
+cat > "$T/s.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3], BR = fs.readFileSync(process.argv[4], 'utf8');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  for (const spawn of [false, true]) {
+    const s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915, init: (spawn ? 'window.__ASB_SPAWN = 1;\n' : '') + BR, settle: 0 });
+    const p = s.p, tag = spawn ? 'spawn' : 'exec';
+    await p.waitForTimeout(6000);
+    const c = await p.evaluate(() => window.__calls.map(x => ({ t: Math.round(x.t), k: x.k, cmd: x.cmd })));
+    const early = c.filter(x => x.t <= 2300);
+    console.log(tag + ': ' + early.length + ' bridge entries in 2.3 s, ' + c.length + ' in 6 s');
+    chk(early.length <= 6, tag + ': ' + early.length + ' bridge entries in the first 2.3 s (budget 6): ' + early.map(x => x.k + ' ' + x.cmd.slice(0, 70).replace(/\n/g, ' ')).join(' || '));
+    const zy = c.filter(x => /asb_zygisk\.sh'? link-status/.test(x.cmd));
+    chk(zy.length === 1, tag + ': the Zygisk status was read ' + zy.length + ' times at start');
+    chk(c.length && /-name '\.asb_ui_\*' -mmin \+1 -exec rm -f/.test(c[0].cmd), tag + ': the /dev/.asb_ui_* clean-up is not in the first shell');
+    if (spawn) {
+      chk(!c.some(x => /^if \[ -f '\/dev\/\.asb_ui_/.test(x.cmd) || /\.asb_ui_.*\) <\/dev\/null >\/dev\/null 2>&1 &$/.test(x.cmd)), 'spawn: a detached /dev file was used although spawn works');
+      chk(zy.length === 1 && zy[0].k === 'spawn', 'spawn: the Zygisk status did not go through spawn');
+    }
+    const j = await p.evaluate(() => ({ tags: Object.assign({}, _asbUiErr.tags), stats: asbWebUiPerfSnapshot() }));
+    chk(!j.tags.window && !j.tags.promise, tag + ': errors journaled at start: ' + JSON.stringify(j.tags));
+    chk(s.errs.length === 0, tag + ': page errors: ' + s.errs.slice(0, 3).join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/s.js" "$T/rp.js" "$WEB" "$T/br.js" || fail 'see above'
+echo 'PASS webui startup budget: <= 6 bridge entries in 2.3 s with exec and with spawn, one Zygisk status read, the /dev clean-up in the first shell, no detached files with spawn, no errors'
+)
+
+t_webui_perf_header_decor_runtime() (
+# webui-perf N2/B3 and P3/B2 (06.12.2026, owner: "the sweep only on the visible header, one
+# pass every 10 seconds, cheap"). The REAL page in Chromium. Header decoration (logo spheres,
+# the logo, the status dots, the AI glow, the Zygisk dot) runs on the page in front only:
+# on Home, Config, Monitor under Config, Device and the report, no such CSS animation runs on
+# a page behind. A hidden WebUI pauses every CSS animation and stops the sweep timer; shown
+# again it starts once more. The sweep: no CSS animation on .app-name any more; a pass is two
+# compositor animations (transform/opacity only) on the front page's wordmark, the next one
+# exactly ten seconds later, none while hidden or with reduced motion; a pass costs at most
+# a few style recalculations (about 150 per pass before), and an idle page between passes
+# about none (60 a second before). Host Chromium, not the phone: counts, not milliseconds.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui header decor: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui header decor: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/d.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const HDR = '.logo-sphere-a, .logo-sphere-b, .logo-inner, .app-name, .dot, .ai-glow, .zygisk-header-dot';
+const look = p => p.evaluate(sel => {
+  const css = document.getAnimations().filter(a => a.playState === 'running' && typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation && a.effect && a.effect.target);
+  const hdr = css.filter(a => a.effect.target.matches(sel));
+  const behind = hdr.filter(a => { const pg = a.effect.target.closest('.page'); return pg && !pg.classList.contains('asb-top'); });
+  const tops = [...document.querySelectorAll('.page.asb-top')].map(x => x.id || 'home');
+  return { css: css.length, hdr: hdr.length, behind: behind.map(a => a.animationName + '@' + (a.effect.target.closest('.page').id || 'home')), tops, at: asbNavCurrent() };
+}, HDR);
+(async () => {
+  const s = await rp.open(WEB, { lang: 'en', width: 412, height: 915 }); const p = s.p;
+  await p.waitForTimeout(1500);
+  let v = await look(p);
+  chk(v.hdr > 0 && v.tops.join() === 'home' && !v.behind.length, 'home: ' + JSON.stringify(v));
+  const steps = [['config', () => openConfigPage()], ['config', () => { closeConfigPage(true); openLivePage(); setTimeout(openConfigPage, 400); }],
+                 ['device', () => { closeConfigPage(true); openDevicePage(); }], ['report', () => { closeDevicePage(); openReportPage(); }]];
+  for (const [want, go] of steps) {
+    await p.evaluate(go); await p.waitForTimeout(1300);
+    v = await look(p);
+    chk(v.at === want && v.tops.length === 1 && !v.behind.length, want + ': decoration runs behind the front page: ' + JSON.stringify(v));
+  }
+  await p.evaluate(() => { if (_rpOpen) closeReportPage(); if (_liveOpen) closeLivePage(); }); await p.waitForTimeout(900);
+  /* The sweep is no CSS animation any more. */
+  const cssSweep = await p.evaluate(() => [...document.querySelectorAll('.app-name')].map(n => getComputedStyle(n).animationName).filter(n => n && n !== 'none'));
+  chk(!cssSweep.length, 'a CSS animation still runs on the wordmark: ' + cssSweep.join());
+  /* One pass: compositor properties only, on the front wordmark, then the next one in 10 s. */
+  const cdp = await s.ctx.newCDPSession(p); await cdp.send('Performance.enable');
+  const m = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(x => [x.name, x.value]));
+  await p.evaluate(() => openConfigPage()); await p.waitForTimeout(1500);
+  await p.evaluate(() => { clearTimeout(_asbSheenTimer); _asbSheenTimer = 0; document.getAnimations().forEach(a => { if (!(a instanceof CSSAnimation) && a.effect && a.effect.target && a.effect.target.closest('.asb-sheen')) a.finish(); }); });
+  await p.waitForTimeout(400);
+  let a0 = await m(); await p.waitForTimeout(3000); let a1 = await m();
+  const idle = a1.RecalcStyleCount - a0.RecalcStyleCount;
+  const n0 = await p.evaluate(() => _asbSheenPasses);
+  a0 = await m();
+  const pass = await p.evaluate(() => { asbSheenPass(); const an = document.getAnimations().filter(a => !(a instanceof CSSAnimation) && a.playState === 'running' && a.effect && a.effect.target.closest('.asb-sheen'));
+    return { n: an.length, props: [...new Set(an.flatMap(a => a.effect.getKeyframes().flatMap(k => Object.keys(k).filter(x => !['offset', 'easing', 'composite', 'computedOffset'].includes(x)))))].sort().join(),
+      front: an.every(a => a.effect.target.closest('.page') === asbTopPageEl()), dur: an.map(a => a.effect.getTiming().duration), armed: !!_asbSheenTimer }; });
+  await p.waitForTimeout(2800); a1 = await m();
+  const passCost = a1.RecalcStyleCount - a0.RecalcStyleCount;
+  console.log('idle recalcs in 3 s: ' + idle + '; recalcs during one pass: ' + passCost);
+  chk(pass.n === 2 && pass.props === 'opacity,transform' && pass.front && pass.dur.every(d => d === 2500) && pass.armed, 'the pass: ' + JSON.stringify(pass));
+  chk(idle <= 3, 'an idle page recalculates styles: ' + idle + ' in 3 s');
+  chk(passCost <= 30, 'one pass cost ' + passCost + ' style recalculations');
+  await p.waitForTimeout(10000 - 2800 - 1200);
+  chk(await p.evaluate(() => _asbSheenPasses) === n0 + 1, 'a second pass came before 10 s');
+  await p.waitForTimeout(1900);
+  chk(await p.evaluate(() => _asbSheenPasses) === n0 + 2, 'no second pass at 10 s');
+  /* Hidden: every CSS animation paused, no timer; shown: armed again. */
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await p.waitForTimeout(200);
+  v = await look(p); const hid = await p.evaluate(() => ({ cls: document.documentElement.classList.contains('asb-hidden'), timer: _asbSheenTimer }));
+  const still = await p.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a instanceof CSSAnimation).map(a => a.animationName + '@' + (a.effect.target.id || a.effect.target.className)));
+  chk(hid.cls && !hid.timer && v.css === 0, 'hidden WebUI: ' + JSON.stringify(hid) + ' still running: ' + still.join());
+  const nh = await p.evaluate(() => _asbSheenPasses); await p.waitForTimeout(1500);
+  chk(await p.evaluate(() => _asbSheenPasses) === nh, 'a pass ran while hidden');
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
+  await p.waitForTimeout(1600);
+  const back = await p.evaluate(() => ({ cls: document.documentElement.classList.contains('asb-hidden'), passes: _asbSheenPasses, timer: !!_asbSheenTimer }));
+  chk(!back.cls && back.passes === nh + 1 && back.timer, 'shown again: ' + JSON.stringify(back));
+  v = await look(p); chk(v.hdr > 0, 'decoration did not resume');
+  /* Reduced motion: no pass. */
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  const rm = await p.evaluate(() => { const n = _asbSheenPasses; clearTimeout(_asbSheenTimer); _asbSheenTimer = 0; asbSheenPass();
+    return { added: _asbSheenPasses - n, shown: [...document.querySelectorAll('.asb-sheen')].some(x => getComputedStyle(x).display !== 'none') }; });
+  chk(rm.added === 0 && !rm.shown, 'reduced motion: ' + JSON.stringify(rm));
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/d.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui header decor: decoration on the front page only (Home, Config, Monitor under Config, Device, report), paused while hidden; the sweep is one compositor pass every 10 s on the front wordmark, cheap, none while hidden or with reduced motion'
+)
+
+t_webui_perf_jank_runtime() (
+# webui-perf N1 (B1) on the REAL page in Chromium. Twenty ordinary tab changes 600 ms apart
+# keep the full look (three were enough to turn it "reduced" for good before). Frames that
+# really take 110 ms turn it reduced (reason ui-jank) within one 30-frame sample; once the
+# frames are quick again the full look returns after the quiet period (shortened here to
+# 1.5 s through asbJank.QUIET_MS), checked by the one recheck timer. Those slow frames are
+# also counted as long tasks of the page for asbdiag (Q4).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui jank: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui jank: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/j.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const fx = p => p.evaluate(() => ({ mode: _asbEffectsMode, why: _asbEffectsReason, attr: document.documentElement.getAttribute('data-asb-effects'),
+  w: asbJank.windows, red: asbJank.reduced, back: asbJank.restored, timer: !!asbJank.timer }));
+(async () => {
+  const s = await rp.open(WEB, { lang: 'en', width: 412, height: 915 }); const p = s.p;
+  await p.waitForTimeout(1200);
+  const tabs = ['#tabConfig', '#tabLive', '#tabHome'];
+  for (let i = 0; i < 20; i++) { await p.click(tabs[i % 3]); await p.waitForTimeout(600); }
+  let v = await fx(p);
+  console.log('after 20 tab changes: ' + JSON.stringify(v));
+  chk(v.mode === 'full' && v.red === 0 && v.w >= 3, 'ordinary tab changes turned the look reduced: ' + JSON.stringify(v));
+  /* Really slow frames: a 110 ms task in every frame. */
+  await p.evaluate(() => { window.__busy = true; (function loop() { if (!window.__busy) return; const t = performance.now(); while (performance.now() - t < 110); requestAnimationFrame(loop); })(); });
+  await p.evaluate(() => asbJankKick(true));
+  await p.waitForTimeout(5500);
+  v = await fx(p);
+  chk(v.mode === 'reduced' && v.why === 'ui-jank' && v.red === 1 && v.timer, 'slow frames did not reduce the look: ' + JSON.stringify(v));
+  /* Q4: the same slow frames are long tasks in the per-page responsiveness counters asbdiag gets. */
+  const resp = await p.evaluate(() => { const at = asbNavCurrent(); return { at, types: _asbResp.types.join(), pg: _asbResp.pages[at] || null,
+    line: asbUiHealthText().split('\n').filter(l => l.indexOf('resp_' + at + '=') === 0 || l.indexOf('jank=') === 0) }; });
+  chk(resp.types === 'longtask,event' && resp.pg && resp.pg.lt >= 10 && resp.pg.ltMax >= 100 && resp.pg.inp >= 1 && resp.line.length === 2 && /reduced=1 /.test(resp.line.join()), 'responsiveness counters: ' + JSON.stringify(resp));
+  /* Quick frames again: back to full after the quiet period. */
+  await p.evaluate(() => { window.__busy = false; asbJank.QUIET_MS = 1500; clearTimeout(asbJank.timer); asbJank.timer = 0; asbJankRecheckArm(); });
+  await p.waitForTimeout(3500);
+  v = await fx(p);
+  chk(v.mode === 'full' && v.back === 1 && !v.timer, 'the full look did not come back: ' + JSON.stringify(v));
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/j.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui jank: 20 tab changes 600 ms apart stay full; 110 ms frames reduce the look (ui-jank); quick frames bring it back after the quiet period'
+)
+
+t_webui_perf_spawn_pages_runtime() (
+# webui-perf P4/N5 (06.12.2026) on the REAL page in Chromium with a ksu.spawn manager model
+# (_ui_perf_bridge_js) whose Device and report reads wait for the test. While the Device
+# collection runs, Back (history, as the phone's Back key) closes the page at once and the
+# abandoned read never repaints it. Reopened, the groups appear as their lines arrive: two
+# groups before the read ends, all of them after. A read that misses its deadline (shortened
+# to 1.2 s through ASB_BRIDGE_DEADLINE_MS) shows "The root bridge is not answering" with
+# Retry in the user's language - on Device and on the report - instead of an endless loader;
+# its late answer changes nothing; Retry reads again and clears the stuck state.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui spawn pages: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui spawn pages: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_perf_bridge_js > "$T/br.js"
+cat > "$T/sp.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3], BR = fs.readFileSync(process.argv[4], 'utf8');
+const RU = JSON.parse(fs.readFileSync(WEB + '/i18n/ru.json', 'utf8'));
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const A = ['D\tsystem\tmodel\tCPH2745', 'D\tsystem\tandroid\t17', 'D\tkernel\trelease\t6.6.0-spawn'].join('\n');
+const B = ['D\tbattery\tcapacity\t81', 'D\tbattery\tstatus\tCharging', 'D\tdisplay\trefresh\t120'].join('\n');
+(async () => {
+  const s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915, init: 'window.__ASB_SPAWN = 1;\n' + BR });
+  const p = s.p;
+  await p.evaluate(() => { window.__spHold = /asb_device_info\.sh|asb_fullday_digest\.sh/; try { localStorage.removeItem(DEV_CACHE_KEY); localStorage.removeItem(LOG_REPORT_CACHE_KEY); } catch (e) {}
+    window._asbDeviceInfoData = null; window._asbLogReportRaw = ''; const b = _el('deviceBody'); b.dataset.devShown = '0'; ASB_BRIDGE_DEADLINE_MS.diag = 1200; });
+  const dev = () => p.evaluate(() => { const b = _el('deviceBody');
+    return { open: _deviceOpen, cls: _el('devicePage').classList.contains('open'), loading: !!b.querySelector('.dev-loading'), txt: b.textContent, partial: b.dataset.devPartialN || '',
+      stuck: !!b.querySelector('.asb-bridge-stuck-card[role=alert] .asb-bridge-retry'), stuckHtml: document.documentElement.classList.contains('asb-bridge-stuck'),
+      status: _el('deviceStatus').textContent, held: __held.length, exec: __calls.filter(c => c.k === 'exec' && /asb_device_info/.test(c.cmd)).length }; });
+  /* 1. Back during the read. */
+  await p.evaluate(() => openDevicePage()); await p.waitForTimeout(500);
+  let v = await dev();
+  chk(v.open && v.loading && v.held === 1 && v.exec === 0, 'the Device read did not go through spawn: ' + JSON.stringify(v));
+  await p.evaluate(() => history.back()); await p.waitForTimeout(450);
+  v = await dev();
+  chk(!v.open && !v.cls, 'Back did not close Device while its read ran: ' + JSON.stringify(v));
+  await p.evaluate(a => __spAnswer(0, a, 0), A + '\n' + B); await p.waitForTimeout(200);
+  /* 2. Reopen: progressive groups. */
+  await p.evaluate(() => { _el('deviceBody').dataset.devShown = '0'; window._asbDeviceInfoData = null; try { localStorage.removeItem(DEV_CACHE_KEY); } catch (e) {} openDevicePage(); });
+  await p.waitForTimeout(450);
+  v = await dev(); chk(v.open && v.loading && v.held === 2, 'reopen did not start a new read: ' + JSON.stringify(v));
+  await p.evaluate(a => __spAnswer(1, a + '\n', 0, true), A); await p.waitForTimeout(300);
+  v = await dev();
+  chk(!v.loading && /6\.6\.0-spawn/.test(v.txt) && v.partial === '2' && !/Charging/.test(v.txt), 'no progressive groups: ' + JSON.stringify(v).slice(0, 300));
+  await p.evaluate(b => window.__spEmit(__held[1].id, b, 0), B); await p.waitForTimeout(300);
+  v = await dev();
+  chk(/6\.6\.0-spawn/.test(v.txt) && /Charging/.test(v.txt) && !v.loading, 'the finished read is not all there: ' + JSON.stringify(v).slice(0, 300));
+  /* 3. Deadline: the stuck card with Retry, in Russian. */
+  await p.evaluate(() => { _el('deviceBody').dataset.devShown = '0'; window._asbDeviceInfoData = null; try { localStorage.removeItem(DEV_CACHE_KEY); } catch (e) {} asbDeviceInfoLoad(); });
+  await p.waitForTimeout(1900);
+  v = await dev();
+  chk(v.stuck && v.stuckHtml && !v.loading && v.txt.indexOf(RU.bridge_stuck_title) >= 0 && v.status === RU.bridge_stuck_status, 'Device deadline: ' + JSON.stringify(v).slice(0, 300));
+  await p.evaluate(a => __spAnswer(2, a, 0), A); await p.waitForTimeout(250);
+  v = await dev(); chk(v.stuck && !/6\.6\.0-spawn/.test(v.txt), 'a late answer repainted the stuck card');
+  await p.click('#deviceBody .asb-bridge-retry'); await p.waitForTimeout(400);
+  v = await dev(); chk(v.held === 4 && v.loading, 'Retry did not read again: ' + JSON.stringify(v).slice(0, 200));
+  await p.evaluate(a => __spAnswer(3, a, 0), A + '\n' + B); await p.waitForTimeout(300);
+  v = await dev(); chk(!v.stuck && !v.stuckHtml && /Charging/.test(v.txt), 'Retry did not recover: ' + JSON.stringify(v).slice(0, 300));
+  await p.evaluate(() => closeDevicePage()); await p.waitForTimeout(400);
+  /* 4. The report: the same card when its digest does not answer. */
+  await p.evaluate(() => openReportPage()); await p.waitForTimeout(1900);
+  const rep = await p.evaluate(() => { const b = _el('reportBody'); return { stuck: !!b.querySelector('.asb-bridge-stuck-card[role=alert] .asb-bridge-retry'), txt: b.textContent, held: __held.filter(h => /digest/.test(h.cmd)).length, loading: !!b.querySelector('.dev-loading, .lgr-loading, [aria-busy=true]') }; });
+  chk(rep.stuck && rep.held === 1 && rep.txt.indexOf(RU.bridge_retry) >= 0, 'report deadline: ' + JSON.stringify(rep).slice(0, 300));
+  await p.click('#reportBody .asb-bridge-retry'); await p.waitForTimeout(300);
+  chk(await p.evaluate(() => __held.filter(h => /digest/.test(h.cmd)).length) === 2, 'report Retry did not read again');
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/sp.js" "$T/rp.js" "$WEB" "$T/br.js" || fail 'see above'
+echo 'PASS webui spawn pages: Back closes Device during a spawned read, groups appear as they arrive, a missed deadline shows the translated stuck card with Retry on Device and the report, late answers are dropped, Retry recovers'
+)
+
+t_webui_perf_soak_runtime() (
+# webui-perf Q3 (06.12.2026): budgets over a long session on the REAL page in Chromium with the
+# manager-like bridge model. 30 rounds through Config, Monitor, Device, the report and back
+# do not grow the DOM or the event listeners (after garbage collection, round 5 against round
+# 30); 150 seeded random actions (tabs, pages, Escape, Back inside the WebUI, refresh buttons) raise no page
+# error and journal no window error or lost promise; the look stays full throughout.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui soak: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui soak: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_perf_bridge_js > "$T/br.js"
+cat > "$T/k.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3], BR = fs.readFileSync(process.argv[4], 'utf8');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rp.open(WEB, { lang: 'en', width: 412, height: 915, init: BR }); const p = s.p;
+  const cdp = await s.ctx.newCDPSession(p); await cdp.send('Performance.enable');
+  const m = async () => { await cdp.send('HeapProfiler.collectGarbage'); await p.waitForTimeout(150);
+    return Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(x => [x.name, x.value])); };
+  const round = async () => {
+    for (const f of ['openConfigPage()', 'closeConfigPage(true)', 'openLivePage()', 'closeLivePage()', 'openDevicePage()', 'closeDevicePage()', 'openReportPage()', 'closeReportPage()']) {
+      await p.evaluate(f); await p.waitForTimeout(110);
+    }
+  };
+  let m5 = null;
+  for (let i = 1; i <= 30; i++) { await round(); if (i === 5) { await p.waitForTimeout(600); m5 = await m(); } }
+  await p.waitForTimeout(600); const m30 = await m();
+  const dn = m30.Nodes - m5.Nodes, dl = m30.JSEventListeners - m5.JSEventListeners;
+  console.log('rounds 5 -> 30: nodes ' + m5.Nodes + ' -> ' + m30.Nodes + ', listeners ' + m5.JSEventListeners + ' -> ' + m30.JSEventListeners);
+  chk(dn <= 150 && dl <= 10, 'the session grows: nodes +' + dn + ', listeners +' + dl);
+  /* Seeded random actions. */
+  let seed = 20261206; const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const tap = sel => p.click(sel, { timeout: 300 });
+  const acts = [() => tap('#tabHome'), () => tap('#tabLive'), () => tap('#tabConfig'), () => p.keyboard.press('Escape'),
+    () => p.evaluate(() => { if (_nav.depth > 0) history.back(); }), () => p.evaluate(() => openDevicePage()), () => p.evaluate(() => openReportPage()),
+    () => p.evaluate(() => { const b = _el('devRefresh'); if (b && !b.disabled && _deviceOpen) b.click(); }),
+    () => p.evaluate(() => { const b = _el('rpRefresh'); if (b && !b.disabled && _rpOpen) b.click(); })];
+  for (let i = 0; i < 150; i++) { try { await acts[rnd(acts.length)](); } catch (e) { /* a tab hidden under a page is not clickable: skip */ } await p.waitForTimeout(40 + rnd(160)); }
+  await p.waitForTimeout(1500);
+  const st = await p.evaluate(() => ({ tags: Object.assign({}, _asbUiErr.tags), mode: _asbEffectsMode, why: _asbEffectsReason }));
+  console.log('after 150 random actions: ' + JSON.stringify(st));
+  chk(!st.tags.window && !st.tags.promise && !st.tags['frame-job'] && !st.tags['later-job'], 'errors journaled: ' + JSON.stringify(st.tags));
+  chk(st.mode === 'full', 'the look did not stay full: ' + JSON.stringify(st));
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/k.js" "$T/rp.js" "$WEB" "$T/br.js" || fail 'see above'
+echo 'PASS webui soak: 30 page rounds without DOM or listener growth, 150 random actions without errors, the full look kept'
+)
+
+t_webui_perf_static_budgets() (
+# webui-perf Q3/S5/Q2 (06.12.2026). Budgets that need no browser: the page icon is 192 px and
+# at most 40 KB (it was a 137 KB 512 px PNG fetched on every start; it is also the module-list
+# icon, so it stays); index.html stays under 2.4 MB of source (S1 minifies the shipped copy);
+# no new interval timer; the sweep has no CSS animation left; start-up work keeps its order;
+# the bridge limits are what the docs say; the new strings exist in all 13 locales and are
+# translated; CI installs Playwright for the ui shard and runs it with ASB_UI_REQUIRE_BROWSER=1,
+# under which a test whose browser part skips itself fails.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL webui perf budgets: $*" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo 'SKIP webui perf budgets: no python3'; exit 0; }
+python3 - "$ROOT" <<'PY' || fail 'see above'
+import json, os, re, struct, sys
+R = sys.argv[1]; bad = []
+ico = open(R + '/webroot/icon.png', 'rb').read()
+w, h = struct.unpack('>II', ico[16:24])
+if ico[:8] != b'\x89PNG\r\n\x1a\n' or (w, h) != (192, 192): bad.append('icon is not a 192 px PNG: %sx%s' % (w, h))
+if len(ico) > 40 * 1024: bad.append('icon is %d bytes (budget 40 KB)' % len(ico))
+H = open(R + '/webroot/index.html', encoding='utf-8').read()
+if len(H.encode()) > 2400000: bad.append('index.html is %d bytes (budget 2.4 MB of source)' % len(H.encode()))
+if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
+if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
+m = re.search(r'\n\.app-name \{([^}]*)\}', H)
+if not m or 'animation' in m.group(1): bad.append('.app-name carries an animation again')
+for s in ['const ASB_SHEEN_EVERY_MS = 10000, ASB_SHEEN_PASS_MS = 2500;', 'const ASB_SPAWN_MAX = 3;',
+          'const ASB_BRIDGE_DEADLINE_MS = { fast: 5000, diag: 30000 };', 'asbStartupLater(asbUpdRefresh, 400, 2)',
+          "WINDOW: 30, NEED: 8, SLOW_MS: 80, QUIET_MS: 20000", "const ASB_UI_HEALTH_FILE = '/data/adb/asb/webui_health.txt';"]:
+    if s not in H: bad.append('missing: ' + s)
+if re.search(r'catch \(e\) \{\}', H) and len(re.findall(r'catch \(e\) \{\}', H)) > 2: bad.append('empty catch blocks are back: %d' % len(re.findall(r'catch \(e\) \{\}', H)))
+keys = ['bridge_stuck_title', 'bridge_stuck_body', 'bridge_retry', 'bridge_stuck_status']
+en = json.load(open(R + '/webroot/i18n/en.json', encoding='utf-8'))
+for lang in 'ar de en es fr hy id it pt ru tr uk zh'.split():
+    d = json.load(open(R + '/webroot/i18n/%s.json' % lang, encoding='utf-8'))
+    for k in keys:
+        if not d.get(k): bad.append('%s lacks %s' % (lang, k))
+        elif lang != 'en' and k != 'bridge_retry' and d[k] == en[k]: bad.append('%s.%s is untranslated' % (lang, k))
+    if "T('%s'" % keys[0] not in H: bad.append('the page does not use %s' % keys[0])
+wf = open(R + '/.github/workflows/host-regression.yml', encoding='utf-8').read()
+for s in ["if: contains(matrix.suites, 'ui')", '/node_modules/.bin/playwright" install --with-deps chromium', 'echo "ASB_UI_REQUIRE_BROWSER=1" >> "$GITHUB_ENV"', 'NODE_PATH=$RUNNER_TEMP/pw/node_modules']:
+    if s not in wf: bad.append('host-regression.yml: missing ' + s)
+for b in bad: print('FAIL ' + b)
+sys.exit(1 if bad else 0)
+PY
+# The strict mode itself: a node that cannot load Playwright makes a browser test skip; with
+# ASB_UI_REQUIRE_BROWSER=1 that is a failure, without it a SKIP.
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 1\n' > "$T/bin/node"; chmod 0755 "$T/bin/node"
+PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=0 bash "$ROOT/tests/asb_ui.sh" webui_logs_sheet_runtime > "$T/lax" 2>&1 || fail "without strict mode a skip failed: $(cat "$T/lax")"
+grep -q '^SKIP webui logs sheet: no node/playwright' "$T/lax" || fail 'the browser test did not skip without Playwright'
+if PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=1 bash "$ROOT/tests/asb_ui.sh" webui_logs_sheet_runtime > "$T/strict" 2>&1; then fail 'strict mode let a skipped browser test pass'; fi
+grep -q 'FAILED: webui_logs_sheet_runtime skipped its node/browser part' "$T/strict" || fail "strict mode did not say why: $(cat "$T/strict")"
+echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.4 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
@@ -20960,8 +21603,23 @@ case "${1:-}" in
   *)
     _asb_failed=0
     for _asb_t in ${*:-$(_asb_tests)}; do
-      "t_$_asb_t"
-      [ $? -eq 0 ] || { printf 'FAILED: %s\n' "$_asb_t" >&2; _asb_failed=$((_asb_failed + 1)); }
+      if [ "${ASB_UI_REQUIRE_BROWSER:-0}" = 1 ]; then
+        # webui-perf Q2: CI installs Node + Playwright + Chromium and sets this, so a browser or
+        # node block that skips itself is a failure there, never a silent pass.
+        _asb_o="$(mktemp)"
+        "t_$_asb_t" > "$_asb_o" 2>&1
+        _asb_rc=$?
+        cat "$_asb_o"
+        if grep -Eq '^SKIP .*(no node|node (missing|unavailable)|playwright)' "$_asb_o"; then
+          printf 'FAILED: %s skipped its node/browser part although ASB_UI_REQUIRE_BROWSER=1\n' "$_asb_t" >&2
+          _asb_rc=1
+        fi
+        rm -f "$_asb_o"
+      else
+        "t_$_asb_t"
+        _asb_rc=$?
+      fi
+      [ "$_asb_rc" -eq 0 ] || { printf 'FAILED: %s\n' "$_asb_t" >&2; _asb_failed=$((_asb_failed + 1)); }
     done
     [ "$_asb_failed" -eq 0 ]
     ;;
