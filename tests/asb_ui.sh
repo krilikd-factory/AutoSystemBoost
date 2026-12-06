@@ -388,8 +388,31 @@ assert '🧬' not in post.caption('test', 'V66-test30', ''), 'identity invented 
 json.dump({'source_commit': 'abc', 'payload_sha256': '<b>x</b>'}, open(man, 'w'))
 os.environ['ASB_MANIFEST'] = man
 assert post.identity_line() == '', 'a malformed manifest was shown'
+# Release post: banner photo with the caption and buttons, then the zip as a reply to it;
+# without a usable banner (or when the photo is refused) the zip is posted alone as before.
+calls = []
+def fake(token, method, fields, ff, path, ok_photo=True):
+    calls.append((method, dict(fields), ff, path))
+    ok = ok_photo or method != 'sendPhoto'
+    return ('200' if ok else '400'), ({'ok': True, 'result': {'message_id': 41 + len(calls)}} if ok else {'ok': False, 'description': 'x'})
+post.upload = fake
+post.api = lambda *a, **k: {}
+z = os.path.join(tmp, 'ASB-V9.zip'); open(z, 'w').write('z')
+os.environ.update({'TG_TOKEN': 't', 'TG_CHAT': '@c', 'TG_TOPIC': '2', 'RUN_URL': 'https://github.com/o/AutoSystemBoost/releases/tag/9'})
+sys.argv = ['telegram_post.py', 'release', z, 'V9']
+assert post.main() == 0
+assert [c[0] for c in calls] == ['sendPhoto', 'sendDocument'], calls
+assert calls[0][2] == 'photo' and calls[0][3].endswith('docs/assets/banner.png') and 'reply_markup' in calls[0][1], calls[0]
+assert json.loads(calls[1][1]['reply_parameters'])['message_id'] == 42 and calls[1][3] == z, calls[1]
+assert '/releases/tag/9' in calls[1][1]['reply_markup'], calls[1]
+calls.clear(); post.upload = lambda *a: fake(*a, ok_photo=False)
+assert post.main() == 0 and [c[0] for c in calls] == ['sendPhoto', 'sendDocument'] and 'reply_parameters' not in calls[1][1], calls
+calls.clear(); post.upload = fake; os.environ['TG_BANNER'] = os.path.join(tmp, 'none.png')
+assert post.main() == 0 and [c[0] for c in calls] == ['sendDocument'], calls
+calls.clear(); os.environ.pop('TG_BANNER'); sys.argv = ['telegram_post.py', 'test', z, 'V9']
+assert post.main() == 0 and [c[0] for c in calls] == ['sendDocument'], 'test builds stay a single file post'
 PY
-echo "PASS telegram caption identity: test posts and the private message name source and payload from the manifest; nothing when it is missing or malformed"
+echo "PASS telegram caption identity: test posts and the private message name source and payload from the manifest; nothing when it is missing or malformed; releases post the banner with buttons and the zip as its reply (zip alone when the banner fails)"
 )
 
 t_webui_evolution_card_runtime() (
