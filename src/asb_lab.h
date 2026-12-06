@@ -51,6 +51,8 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <stdarg.h>
+#include "asb_goal.h"     /* Smart V8 stage 5 (U9): the goal score of the new verdicts */
+#include "asb_fleet.h"    /* Smart V8 stage 5 (U11): the fleet's hints order the trials */
 
 #ifndef ASB_LAB_FILE
 #define ASB_LAB_FILE        "/data/adb/asb/smart_lab.bin"
@@ -305,13 +307,13 @@ static unsigned long g_lab_early_stops = 0;
 enum { LAB_V_NONE = 0, LAB_V_WON, LAB_V_DEARER, LAB_V_JANK, LAB_V_CEILING, LAB_V_HEAT, LAB_V_NO_GAIN,
        LAB_V_RETEST_COST, LAB_V_RETEST_AGE, LAB_V_RETEST_BUILD, LAB_V_EVO_ADOPTED,
        LAB_V_HOLDOUT, LAB_V_HOLDOUT_FAIL, LAB_V_CANARY_OK, LAB_V_CANARY_BACK, LAB_V_QUICK, LAB_V_QUICK_OK,
-       LAB_V_QUICK_BACK, LAB_V_AWAIT, LAB_V_UNCONFIRMED, LAB_V_DENIED, LAB_V_SAFE, LAB_V_LAUNCH, LAB_V_MVER, LAB_V_N };
+       LAB_V_QUICK_BACK, LAB_V_AWAIT, LAB_V_UNCONFIRMED, LAB_V_DENIED, LAB_V_SAFE, LAB_V_LAUNCH, LAB_V_MVER, LAB_V_GOAL, LAB_V_N };
 static const char *const g_lab_verdict_names[LAB_V_N] = {
     "-", "won_energy", "lost_dearer", "lost_jank", "lost_ceiling", "lost_heat", "no_clear_saving",
     "retest_cost", "retest_age", "retest_build", "evolution_adopted",
     "holdout_running", "holdout_failed", "canary_passed", "canary_rolled_back", "recheck_build", "recheck_ok",
     "recheck_rolled_back", "awaiting_confirmation", "unconfirmed", "engine_denied", "safe_mode_default", "lost_launch",
-    "retest_measure_version"
+    "retest_measure_version", "won_goal_score"
 };
 static const char *const g_lab_verdict_text[LAB_V_N] = {
     "-", "cheaper", "dearer", "more janky frames", "cores at their ceiling more often", "warms faster",
@@ -321,7 +323,7 @@ static const char *const g_lab_verdict_text[LAB_V_N] = {
     "the old setting was cheaper after all", "checked again on the new ROM or kernel", "still the best on the new ROM or kernel",
     "the step back is cheaper on the new ROM or kernel", "waiting for a confirmation", "not confirmed in time",
     "refused by the Evolution check", "Safe mode: back to the default", "the app opens its screens slower",
-    "its measuring code changed"
+    "its measuring code changed", "better on the goal score at no more power"
 };
 static uint32_t g_lab_build_id = 0;      /* set by the governor before asb_lab_load; 0 = unknown */
 static uint32_t g_lab_build_prev = 0;    /* the older full-release hash: a store written with it is migrated, not retested */
@@ -588,6 +590,7 @@ static int asb_lab_next(const asb_lab_knob_t *kn, int k) {
 
 static void asb_lab_launch_clear(int k);
 static int asb_lab_launch_bad(int k);
+static double asb_lab_launch_med(int k, int arm);
 static void asb_lab_trial_reset(asb_lab_knob_t *kn) {
     kn->pairs = 0; kn->jank_pairs = 0;
     kn->pr_mean = kn->pr_m2 = kn->pr_press = kn->pr_jank = kn->pr_heat = 0.0;
@@ -826,8 +829,30 @@ static void asb_lab_verdict(int k, long wall) {
     int jank_bad  = jn > 0 && jm > asb_lab_slack(ASB_LAB_JANK_SLACK) && (jn < 2 || jt2 >= ASB_LAB_T2);
     int heat_bad  = heat_counts && hm > asb_lab_slack(ASB_LAB_HEAT_SLACK) && ht2 >= ASB_LAB_T2;
     int launch_bad = asb_lab_is_app(k) && asb_lab_launch_bad(k);
-    if (mean <= -ASB_LAB_GAIN_MIN && t2 >= asb_lab_tcrit2(n) &&
-        x->nd == n && asb_labx_median(x, NULL) <= -ASB_LAB_GAIN_MIN) {
+    int power_win = mean <= -ASB_LAB_GAIN_MIN && t2 >= asb_lab_tcrit2(n) &&
+                    x->nd == n && asb_labx_median(x, NULL) <= -ASB_LAB_GAIN_MIN;
+    /* Smart V8 stage 5 (U9, W12): a challenger that is not cheaper can still win on the goal
+     * score - a faster launch, fewer janky frames, slower warming or less time at the ceiling,
+     * beyond the noise, at no more power than the goal allows. Only verdicts from now on. */
+    int score_win = 0;
+    double score = 0.0;
+    if (!power_win && !press_bad && !jank_bad && !heat_bad && !launch_bad && asb_goal_r() > 0.0) {
+        asb_goal_in_t gi;
+        memset(&gi, 0, sizeof(gi));
+        gi.power = mean; gi.jank = jn >= 2 ? jm : 0.0; gi.heat = heat_counts ? hm : 0.0; gi.press = pm;
+        gi.ok_jank = jn >= 2 && jm <= -ASB_LAB_JANK_SLACK && jt2 >= ASB_LAB_T2;
+        gi.ok_heat = heat_counts && hm <= -ASB_LAB_HEAT_SLACK && ht2 >= ASB_LAB_T2;
+        gi.ok_press = pm <= -ASB_LAB_PRESS_SLACK && pt2 >= ASB_LAB_T2;
+        if (asb_lab_is_app(k)) {
+            gi.launch_champ_ms = asb_lab_launch_med(k, kn->champion);
+            gi.launch_chal_ms = asb_lab_launch_med(k, kn->challenger);
+        }
+        if (gi.ok_jank || gi.ok_heat || gi.ok_press || (gi.launch_champ_ms > 0.0 && gi.launch_chal_ms > 0.0)) {
+            g_goal_score_cands++;
+            score_win = asb_goal_wins(&gi, &score);
+        }
+    }
+    if (power_win || score_win) {
         if (press_bad || jank_bad || heat_bad || launch_bad) {
             asb_lab_lose(k, press_bad ? LAB_V_CEILING : (jank_bad ? LAB_V_JANK : (heat_bad ? LAB_V_HEAT : LAB_V_LAUNCH)), wall);
             return;
@@ -838,6 +863,10 @@ static void asb_lab_verdict(int k, long wall) {
             x->stage = 1; x->s1_n = (uint16_t)(n > 65535u ? 65535u : n); x->s1_mean = (float)mean;
             kn->last_verdict = LAB_V_HOLDOUT;
             g_lab_holdouts++;
+            if (score_win)
+                snprintf(g_lab_event_msg, sizeof(g_lab_event_msg), "lab: %s - %s better on the goal score (%s, %.1f) at %+.1f %% power over %u pair(s), checking it a second time on fresh pairs",
+                         g_lab_names[k], asb_lab_arm_name(k, kn->challenger), g_goal_last_why, score, mean * 100.0, n);
+            else
             snprintf(g_lab_event_msg, sizeof(g_lab_event_msg), "lab: %s - %s %.1f %% cheaper over %u pair(s), checking it a second time on fresh pairs",
                      g_lab_names[k], asb_lab_arm_name(k, kn->challenger), -mean * 100.0, n);
             g_lab_event = 1;
@@ -849,7 +878,11 @@ static void asb_lab_verdict(int k, long wall) {
          * with the autopilot the Evolution check answers; otherwise the lab applies it itself,
          * as it always did - under the canary. */
         int mode = access(ASB_LAB_EVO_CONFIRM, F_OK) == 0 ? 2 : (access(ASB_LAB_EVO_AUTO, F_OK) == 0 ? 1 : 0);
-        if (!mode) { asb_lab_win(k, wall); return; }
+        if (!mode) {
+            asb_lab_win(k, wall);
+            if (score_win) { kn->last_verdict = LAB_V_GOAL; g_goal_score_wins++; }
+            return;
+        }
         if (!x->await) {
             x->await = (uint8_t)mode; x->await_ts = x->ask_ts = (uint32_t)wall;
             kn->last_verdict = LAB_V_AWAIT;
@@ -2309,11 +2342,23 @@ static int asb_lab_pick_on(const int *c, int n, long wall) {
     if (!g_lab_on_follow)
         for (int i = 0; i < n; i++)
             if (c[i] == g_lab_on_last_k && asb_lab_open_half(c[i], wall)) return c[i];
+    /* Smart V8 stage 5 (U11): among the knobs still open, the fleet's hint decides the order
+     * first (won on this model or stack, won somewhere, no hint, won nowhere), then the one
+     * started longest ago. Only the order: the knob still has to win here. */
+    int plain = -1;
     for (int i = 0; i < n; i++) {
         if (g_lab.k[c[i]].converged) continue;
-        if (want < 0 || g_lab_on_started[c[i]] < g_lab_on_started[want]) want = c[i];
+        if (plain < 0 || g_lab_on_started[c[i]] < g_lab_on_started[plain]) plain = c[i];
+        int ri = asb_fleet_rank(g_lab_names[c[i]]), rw = want >= 0 ? asb_fleet_rank(g_lab_names[want]) : -9;
+        if (want < 0 || ri > rw || (ri == rw && g_lab_on_started[c[i]] < g_lab_on_started[want])) want = c[i];
     }
-    if (want >= 0) return want;
+    if (want >= 0) {
+        if (want != plain) {
+            if (asb_fleet_rank(g_lab_names[plain]) < 0) g_fleet_later++;   /* a knob that won nowhere waited */
+            else g_fleet_first++;                                          /* a knob that won went first */
+        }
+        return want;
+    }
     for (int i = 0; i < n; i++)
         if (want < 0 || g_lab.k[c[i]].last_ts < g_lab.k[want].last_ts) want = c[i];
     return want;

@@ -22,8 +22,9 @@
  *    (oom_score_adj under 250) - the AOSP recorder inside SystemUI is not seen;
  *  - tethering: a hotspot / USB / Bluetooth tethering interface is up;
  *  - battery under 10 %, a thermal cap, veto or cooldown;
- *  - unusual day: a flag U12 (stage 5) will set; nothing sets it yet;
- *  - new firmware: the first 24 h after ro.build.fingerprint / version.incremental changed.
+ *  - unusual day: U12 (src/asb_unusual.h) sets it for the rest of a day it found unusual;
+ *  - new firmware: the first 24 h after ro.build.fingerprint / version.incremental changed;
+ *  - commute: U4 (src/asb_habits.h) - a trusted commute habit runs now or starts within 15 min.
  * Background navigation with the screen off is not detected (it would need a location dump);
  * the plan accepts that, it says so in asbdiag. */
 #ifndef ASB_NOEXP_H
@@ -53,10 +54,10 @@
 #define ASB_NOEXP_MIC_STUCK_S (3L * 3600)
 
 enum { NOEXP_NONE = 0, NOEXP_CALL, NOEXP_MIC, NOEXP_NAV, NOEXP_CAMERA, NOEXP_SCREENREC, NOEXP_TETHER,
-       NOEXP_LOWBAT, NOEXP_THERMAL, NOEXP_UNUSUAL, NOEXP_FIRMWARE, NOEXP_N };
+       NOEXP_LOWBAT, NOEXP_THERMAL, NOEXP_UNUSUAL, NOEXP_FIRMWARE, NOEXP_COMMUTE, NOEXP_N };
 static const char *const g_noexp_names[NOEXP_N] = {
     "-", "call", "microphone", "navigation", "camera", "screen_recording", "tethering",
-    "battery_low", "thermal", "unusual_day", "new_firmware"
+    "battery_low", "thermal", "unusual_day", "new_firmware", "commute"
 };
 
 typedef struct {
@@ -66,7 +67,8 @@ typedef struct {
     long wall;
 } asb_noexp_in_t;
 
-static int  g_noexp_unusual = 0;                 /* U12 (stage 5) will set it; placeholder */
+static int  g_noexp_unusual = 0;                 /* U12 (src/asb_unusual.h): today is unusual */
+static int  g_noexp_commute = 0;                 /* U4 (src/asb_habits.h): a trusted commute habit, now or soon */
 static int  g_noexp_now = NOEXP_NONE;            /* the last answer */
 static unsigned long g_noexp_ticks[NOEXP_N];     /* ticks per answer, this run */
 static long g_noexp_fw_since = 0;                /* when this firmware was first seen; 0 = not new */
@@ -224,6 +226,7 @@ static int asb_noexp_reason(const asb_noexp_in_t *in) {
     else if (in->thermal) r = NOEXP_THERMAL;
     else if (g_noexp_unusual) r = NOEXP_UNUSUAL;
     else if (asb_noexp_fw_new(in->wall)) r = NOEXP_FIRMWARE;
+    else if (g_noexp_commute) r = NOEXP_COMMUTE;
     g_noexp_now = r;
     g_noexp_ticks[r]++;
     return r;

@@ -11654,6 +11654,10 @@ async function lviRecordsAppend(src, tok) {
         ? T('lvr_r1', 'Refresh ceiling per app: %1 tested, %2 kept, %3 no difference').replace('%1', au.tests || '0').replace('%2', au.kept || '0').replace('%3', au.no_difference || '0')
         : T('lvr_r1_owner', 'Refresh ceiling per app: needs the touch refresh controller (LTPO on touch)'));
     }
+    /* Smart V8 stage 5 (U10): the proof line, measured only. */
+    const gr = await run('cat /dev/.asb/smart_goal.txt 2>/dev/null');
+    const gt = (gr && gr.stdout) || '';
+    if (/^proof\|/m.test(gt) && typeof slProofText === 'function') tail.push(slProofText(kv3(gt, 'proof')));
     if (tok !== _lviTok || !liveInfoIsOpen()) return;
     src.textContent = (src.textContent ? src.textContent + '\n\n' : '') + out.concat(tail).join('\n');
     if (typeof lviSrcRich === 'function') lviSrcRich(src);
@@ -12674,7 +12678,7 @@ const SNAP_KEYS = [
   'CAMERA_PREVIEW_TNR',
   'CAMERA_AGGRESSIVE',
   'CAMERA_AGGRESSIVE_INJECT',
-  'smart_battery_bias',
+  'smart_goal',
   'heavy_prime_escape',
   'prime_escape_burst_s',
   'prime_escape_rest_s',
@@ -12921,8 +12925,8 @@ const CFG_ITEMS = [
     opts:['off','screen_off','always'], name:'WiFi Power Save', cat:'net' },
   { key:'auto_battery_enable', type:'bool', def:'1', name:'Auto Battery Profile',
     desc:'Switches to the Battery profile when the charge gets low and back to your profile after charging.\n\n🔋 Battery life: On\n⚡ Performance: Off\n✋ Not sure: On' },
-  { key:'smart_battery_bias', type:'range', def:'0', min:0, max:600, step:50, name:'Smart Battery Bias',
-    desc:'Nudges Smart toward Battery: 300 moves it 30 % of the remaining way from what it learned to Battery, 600 moves it 60 %. From about 400 Smart behaves almost like Battery in ordinary use. Halved during heavy work and games.\n\n🔋 Battery life: 300-400\n⚡ Performance: 0\n✋ Not sure: 0' },
+  { key:'smart_goal', type:'range', def:'0', min:-100, max:100, step:10, name:'Smart Goal',
+    desc:'One slider for what Smart puts first. Toward autonomy it leans to Battery as the old battery bias did (100 = the old 600). Toward responsiveness a setting that opens apps faster, janks less or warms slower may win the lab even when it is not cheaper - by at most 2 % more power. 0 is neutral. Only new verdicts use it.\n\n🔋 Battery life: 50-100 toward autonomy\n⚡ Performance: 50-100 toward responsiveness\n✋ Not sure: 0' },
   { key:'heavy_prime_escape', type:'bool', def:'1', stock:'1', name:'Prime Core Lift',
     desc:'Smart only. When work keeps the prime cores at their ceiling on a cool phone, ASB lifts that ceiling briefly, never above Balanced, and then rests.\n\n🔋 Battery life: Off\n⚡ Performance: On\n✋ Not sure: On' },
   { key:'prime_escape_burst_s', type:'range', def:'20', stock:'20', min:5, max:60, step:5, name:'Prime Lift Length',
@@ -13178,7 +13182,7 @@ const CFG_CAT = {
   dsp_loudness:'audio', dsp_bass:'audio', dsp_voice:'audio', dsp_width:'audio', dsp_clarity:'audio', dsp_rumble:'audio', dsp_compressor:'audio', dsp_headroom:'audio', dsp_ring:'audio', dsp_outputs:'audio', dsp_true_peak:'audio', dsp_lookahead:'audio', dsp_dc_protect:'audio', audio_remove_volume_limit:'audio', audio_resampler:'audio', media_vol_steps:'audio', bt_absvol_mode:'audio', bt_link_stability:'audio', bt_ldac_quality:'audio', bt_ldac_rate:'audio',
   CAMERA_LEVEL:'camera', CAMERA_LOWLIGHT:'camera', CAMERA_PORTRAIT:'camera', CAMERA_CONTRAST:'camera', CAMERA_GRAIN:'camera', CAMERA_PREVIEW_TNR:'camera', CAMERA_AGGRESSIVE:'camera', CAMERA_AGGRESSIVE_INJECT:'camera',
   cool_gaming:'battery',
-  smart_battery_bias:'battery', charge_aware_enable:'battery', night_charge_enable:'battery', night_charge_start:'battery', night_charge_end:'battery', auto_battery_enable:'battery', sustained_temp_enter:'battery',
+  smart_goal:'battery', charge_aware_enable:'battery', night_charge_enable:'battery', night_charge_start:'battery', night_charge_end:'battery', auto_battery_enable:'battery', sustained_temp_enter:'battery',
   BG_TRIM_LEVEL:'battery', gms_trim:'battery', gms_freeze:'battery',
   UX_MANAGE_OEM_TOGGLES:'system', UX_MANAGE_TIMEOUTS:'iface', anim_speed:'iface', UX_ANIM_FORCE_RESTART:'iface',
   camera_hold_enable:'camera',
@@ -13271,7 +13275,7 @@ const CFG_GROUP_OF = {
   bt_absvol_mode:'audio', bt_link_stability:'audio', bt_ldac_quality:'audio', bt_ldac_rate:'audio',
   CAMERA_LEVEL:'camera', CAMERA_GRAIN:'camera', CAMERA_CONTRAST:'camera', CAMERA_PREVIEW_TNR:'camera',
   CAMERA_PORTRAIT:'camera', CAMERA_LOWLIGHT:'camera', CAMERA_AGGRESSIVE:'camera', CAMERA_AGGRESSIVE_INJECT:'camera',
-  smart_battery_bias:'battery', charge_aware_enable:'battery', night_charge_enable:'battery', night_charge_start:'battery', night_charge_end:'battery', auto_battery_enable:'battery', sustained_temp_enter:'battery', perf_ceiling_pct:'battery', cpu_vendor_unlock:'battery', 
+  smart_goal:'battery', charge_aware_enable:'battery', night_charge_enable:'battery', night_charge_start:'battery', night_charge_end:'battery', auto_battery_enable:'battery', sustained_temp_enter:'battery', perf_ceiling_pct:'battery', cpu_vendor_unlock:'battery', 
   BG_TRIM_LEVEL:'battery', gms_trim:'battery', gms_freeze:'battery', cool_gaming:'battery',
   UX_MANAGE_OEM_TOGGLES:'ui', UX_MANAGE_TIMEOUTS:'iface', anim_speed:'iface', UX_ANIM_FORCE_RESTART:'iface',
   net_congestion:'net', net_qdisc:'net', net_route_tune:'net', net_mtu_probing:'net',
@@ -13303,7 +13307,7 @@ const CFG_GROUP_SECTIONS = {
   battery: [
     { id:'smart', icon:'smart', titleKey:'cfg_battery_section_smart',
       title:'Smart & Auto Profile',
-      keys:['auto_battery_enable','smart_battery_bias','heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s','smart_media_guard','smart_lab','smart_lab_mem','profile_class_auto','smart_records_balanced'] },
+      keys:['auto_battery_enable','smart_goal','heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s','smart_media_guard','smart_lab','smart_lab_mem','profile_class_auto','smart_records_balanced'] },
     { id:'charging', icon:'charge_aware', titleKey:'cfg_battery_section_charging',
       title:'Charging',
       keys:['charge_aware_enable','night_charge_enable','night_charge_start','night_charge_end'] },
@@ -14360,14 +14364,18 @@ const SL_CLASSES = [
   ['doze', 'smart_doze', 'sl_c_doze', 'Doze by the learned night'],
   ['charging', 'smart_charge_wake', 'sl_c_charging', 'Charge to the wake time'],
   ['quiet_night', 'smart_quiet_night', 'sl_c_quiet_night', 'Quiet night'],
-  ['radio', 'smart_radio', 'sl_c_radio', 'Wi-Fi and radio']
+  ['radio', 'smart_radio', 'sl_c_radio', 'Wi-Fi and radio'],
+  ['unusual', 'smart_unusual', 'sl_c_unusual', 'Unusual day'],
+  ['morning', 'smart_morning', 'sl_c_morning', 'Morning prep']
 ];
 const SL_LEVELS = [['sl_l0', 'Off'], ['sl_l1', 'Report only'], ['sl_l2', 'Ask'], ['sl_l3', 'Autopilot']];
 const SL_KINDS = { apply: 'Changed', restore: 'Undone', rollback: 'Rolled back', verdict: 'Measured', proposal: 'Proposed', consent: 'Your answer', window: 'Night recipe' };
 const SL_WHY = {
   learned_sleep_window: 'learned sleep window', learned_wake: 'learned wake time', reading_ceiling_test: 'reading: test a lower ceiling',
   video_ceiling_test: 'video: test a lower ceiling', guard_user_open: 'you opened the app', guard_charge_target: 'unplugged below the target',
-  undo: 'you undid it', dont_touch: 'don’t touch', user_setting: 'your own setting', no_difference: 'no difference measured', guard: 'a guard fired'
+  undo: 'you undid it', dont_touch: 'don’t touch', user_setting: 'your own setting', no_difference: 'no difference measured', guard: 'a guard fired',
+  cpu_hog: 'an app kept the CPU busy for hours', offdrain_x2: 'screen-off drain twice the usual', hot: 'the phone stayed hot at rest',
+  day_over: 'the day ended'
 };
 function SL_CMD(args) { return 'sh ' + shQuote(MD + '/runtime/asb_smart_authority.sh') + args.map(function (a) { return ' ' + shQuote(String(a)); }).join(''); }
 function cfgOpenSmartLog() { uiSound('nav'); _slPg.entry++; cfgShowGroup('smartlog'); }
@@ -14378,7 +14386,7 @@ function slSemi(s) {
   return f;
 }
 function slParse(out) {
-  const g = { ok: false, kv: {}, cls: {}, p: [], g: [], n: [], j: [], r1: {}, a8: {}, r6: {}, aod: {}, r8: {} };
+  const g = { ok: false, kv: {}, cls: {}, p: [], g: [], n: [], j: [], r1: {}, a8: {}, r6: {}, aod: {}, r8: {}, s5: {}, hb: [] };
   const bar = function (c) { const f = {}; c.forEach(function (p) { const k = p.indexOf('='); if (k > 0) f[p.slice(0, k)] = p.slice(k + 1); }); return f; };
   String(out || '').split('\n').forEach(function (ln) {
     ln = ln.trim(); if (!ln) return;
@@ -14393,6 +14401,8 @@ function slParse(out) {
     else if (c[0] === 'r6') g.r6 = bar(c.slice(1));
     else if (c[0] === 'aod') g.aod = bar(c.slice(1));
     else if (c[0] === 'r8') g.r8 = bar(c.slice(1));
+    else if (['proof', 'goal', 'budget', 'unusual', 'morning', 'fleet'].indexOf(c[0]) >= 0) g.s5[c[0]] = bar(c.slice(1));
+    else if (c[0] === 'habit') g.hb.push(bar(c.slice(1)));
     else if (c.length === 1) { const k = ln.indexOf('='); if (k > 0 && /^[a-z_]+$/.test(ln.slice(0, k))) g.kv[ln.slice(0, k)] = ln.slice(k + 1); }
   });
   g.ok = g.kv.version === '1';
@@ -14404,9 +14414,31 @@ function slWhy(w) {
   let m = /^t11:(\d+)$/.exec(s); if (m) return T('sl_why_t11', 'starts in the background %s times').replace('%s', m[1]);
   m = /^wakelock_min:(\d+)$/.exec(s); if (m) return T('sl_why_wakelock_min', 'held wakelocks %s min').replace('%s', m[1]);
   const k = s.split(';')[0];
+  if (k.indexOf(',') > 0) return k.split(',').map(function (x) { return slWhy(x); }).join(', ');
   return SL_WHY[k] ? T('sl_why_' + k, SL_WHY[k]) : k.replace(/_/g, ' ');
 }
-function slTarget(t) { return t === 'night' ? T('sl_t_night', 'the night') : t === 'wake' ? T('sl_t_wake', 'wake time') : String(t || ''); }
+function slTarget(t) {
+  if (t === 'night') return T('sl_t_night', 'the night');
+  if (t === 'wake') return T('sl_t_wake', 'wake time');
+  if (t === 'day') return T('sl_t_morning', 'this morning');
+  /* the unusual day's target is the governor's local day number: shown as that day's date */
+  if (/^[0-9]{4,6}$/.test(String(t || ''))) return new Date(+t * 86400000).toLocaleDateString([], { day: '2-digit', month: '2-digit' });
+  return String(t || '');
+}
+/* Smart V8 stage 5 (U10): the proof line, only from what the governor measured - a saving with its
+ * interval, "no difference from zero", or "needs device data". Never a promised figure. */
+function slProofText(pf) {
+  pf = pf || {};
+  const n = parseInt(pf.pct_x10, 10), m = parseInt(pf.ci_x10, 10);
+  const one = function (x) { return (Math.abs(x) / 10).toFixed(1); };
+  if (pf.state === 'off') return T('s5_proof_off', 'Proof of benefit: off');
+  if (pf.verdict === 'saves' || pf.verdict === 'costs')
+    return T('s5_proof', 'What Smart learned gives %1% ± %2 a day').replace('%1', (n < 0 ? '-' : '') + one(n)).replace('%2', one(m));
+  if (pf.verdict === 'no_difference')
+    return T('s5_proof_zero', 'What Smart learned: no difference from zero (%1% ± %2 a day)').replace('%1', (n < 0 ? '-' : '') + one(n)).replace('%2', one(m));
+  return T('s5_proof_wait', 'What Smart learned gives: needs device data (%1 of %2 comparisons)').replace('%1', pf.pairs || '0').replace('%2', pf.need_pairs || '6');
+}
+function slHm(v) { return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(String(v || '')) ? String(v) : ''; }
 function slWhen(ts) { return ts ? new Date(ts * 1000).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
 function slMah(v) { const n = parseInt(v, 10); return isFinite(n) && n > 0 ? (n / 1000).toFixed(0) : '-'; }
 /* What was measured after a change, only what the desk and the governor measured. */
@@ -14431,6 +14463,13 @@ function slMeasured(g, cls, target) {
     if (!(+g.a8.days_after > 0)) return T('sl_m_wait', 'needs more data');
     return T('sl_m_a8', 'hours at full charge per week: before %1, after %2').replace('%1', g.a8.full_h_week_before || '-').replace('%2', g.a8.full_h_week_after || '-');
   }
+  if (cls === 'unusual') {
+    const u = g.s5.unusual || {};
+    return +u.offdrain_x100 >= 0 && +u.norm_x100 > 0
+      ? T('sl_m_unusual', 'screen-off drain %1 %/h, usual %2 %/h').replace('%1', (+u.offdrain_x100 / 100).toFixed(1)).replace('%2', (+u.norm_x100 / 100).toFixed(1))
+      : T('sl_m_wait', 'needs more data');
+  }
+  if (cls === 'morning') return T('sl_m_morning', 'file cache only, no app was started');
   if (cls === 'background') return T('sl_m_none', 'not measured on this phone (notifications have no local delay signal); opening the app lifts it');
   return '';
 }
@@ -14512,6 +14551,9 @@ function smartLogPaint() {
     au.appendChild(chips);
   });
   evoxRow(au, T('sl_daily', 'Automatic changes in 24 h'), (g.kv.daily_used || '0') + ' / ' + (g.kv.daily_limit || '0'));
+  /* Smart V8 stage 5: the goal and the proof (U9/U10), the battery's goal (A3), habits (U4),
+   * the unusual day (U12), the morning (A10), the fleet's order (U11). One read, no timer. */
+  slGoalSection(root, g);
   /* 2. Proposals waiting for the user's answer */
   const pend = g.p.filter(function (p) { return p.state === 'pending'; });
   const ask = evoxSec(root, T('sl_h_ask', 'Waiting for your answer'), 'sl-ask');
@@ -14574,6 +14616,56 @@ function smartLogPaint() {
       .replace('%1', g.r8.screen_off_wifi_passes || '0').replace('%2', g.r8.would_wifi_powersave || '0').replace('%3', g.r8.would_lte || '0')
       .replace('%4', g.r8.blocked_call || '0').replace('%5', g.r8.blocked_tethering || '0'));
   }
+}
+const S5_HB = { heavy: 'Heavy session or game', commute: 'Commute', away: 'Long day away from a charger' };
+function slGoalSection(root, g) {
+  const s5 = g.s5 || {}, pf = s5.proof, go = s5.goal || {}, bu = s5.budget || {}, un = s5.unusual || {}, mo = s5.morning || {}, fl = s5.fleet || {};
+  const sec = evoxSec(root, T('s5_h', 'Goal and proof'), 'evo-hero sl-goal');
+  if (!pf) { evoxNote(sec, T('s5_none', 'Smart has not written its goal summary yet (Smart profile, after the first minutes).')); return; }
+  const pr = evoxRow(sec, T('s5_proof_row', 'Proof of benefit'), slProofText(pf), pf.verdict === 'costs');
+  pr.setAttribute('data-s5', 'proof');
+  evoxNote(sec, T('s5_proof_note', 'About every 20th stretch of use runs on the default recipes; it is compared with the stretches around it. Never on an unusual day or when the phone is hot.'));
+  const gv = parseInt(go.value, 10) || 0;
+  evoxRow(sec, T('s5_goal_row', 'Goal'), gv === 0 ? T('goal_neutral', 'neutral')
+    : (gv > 0 ? T('goal_autonomy', 'autonomy %s') : T('goal_responsive', 'responsiveness %s')).replace('%s', String(Math.abs(gv)))).setAttribute('data-s5', 'goal');
+  if (+go.score_wins > 0) evoxRow(sec, T('s5_goal_wins', 'Won on the goal, not on power'), String(go.score_wins));
+  /* A3: "last until HH:MM" - the user's own goal for the battery; Smart leans half an hour at a time. */
+  const until = slHm(bu.until);
+  const need = parseInt(bu.need_min, 10), left = parseInt(bu.left_min, 10);
+  let bv = until ? T('s5_until_on', 'last until %s').replace('%s', until) : T('s5_until_off', 'no time set');
+  if (isFinite(need) && need > 0 && isFinite(left) && left >= 0) bv += ' · ' + T('s5_budget_left', '%1 min left for %2 min needed').replace('%1', String(left)).replace('%2', String(need));
+  if (+bu.lean_x1000 > 0) bv += ' · ' + T('s5_budget_lean', 'leaning %s %').replace('%s', String(Math.round(+bu.lean_x1000 / 10)));
+  evoxRow(sec, T('s5_until_row', 'Battery should last'), bv).setAttribute('data-s5', 'budget');
+  const ua = evoxEl('div', 'rpt-actions sl-until');
+  const ti = document.createElement('input'); ti.type = 'time'; ti.className = 'cfg-time'; ti.step = '60'; ti.value = until;
+  ti.setAttribute('aria-label', T('s5_until_row', 'Battery should last'));
+  ti.disabled = !!_slPg.busy;
+  ti.onchange = async function () {
+    if (!slHm(ti.value)) { ti.value = until; return; }
+    if (typeof cfgSet === 'function' && await cfgSet('smart_last_until', ti.value, ti) !== false) smartLogLoad();
+  };
+  ua.appendChild(ti);
+  const uo = evoxEl('button', 'live-chip' + (until ? '' : ' on'), T('s5_until_clear', 'No time')); uo.type = 'button';
+  uo.disabled = !!_slPg.busy || !until;
+  uo.onclick = async function () { if (typeof cfgSet === 'function' && await cfgSet('smart_last_until', 'off', uo) !== false) smartLogLoad(); };
+  ua.appendChild(uo);
+  sec.appendChild(ua);
+  /* U4: the half-hour habits, shadow until they predict well */
+  (g.hb || []).forEach(function (h) {
+    const k = String(h.kind || '');
+    if (!/^[a-z_]+$/.test(k)) return;
+    const st = h.state === 'trusted' ? T('s5_hb_trusted', 'trusted') : T('s5_hb_shadow', 'learning (%1 of %2 checks)').replace('%1', h.scored || '0').replace('%2', h.need_scored || '0');
+    let v = st + (h.next && h.next !== '-' ? ' · ' + T('s5_hb_next', 'next %s').replace('%s', h.next) : '');
+    if (k === 'commute') v += ' · ' + T('s5_hb_signal', 'weak signal: needs device data');
+    evoxRow(sec, T('s5_hb_' + k, S5_HB[k] || k.replace(/_/g, ' ')), v).setAttribute('data-s5-habit', k);
+  });
+  /* U12 and A10 */
+  evoxRow(sec, T('s5_unusual_row', 'Unusual day'), +un.today > 0 ? slWhy(un.why) + (+un.held > 0 ? ' · ' + T('s5_unusual_held', 'Smart saves more today') : '')
+    : T('s5_unusual_no', 'no')).setAttribute('data-s5', 'unusual');
+  evoxRow(sec, T('s5_morning_row', 'Morning prep'), slHm(mo.wake)
+    ? T('s5_morning_val', 'before %1 on the charger · %2').replace('%1', mo.wake).replace('%2', +mo.trusted > 0 ? T('s5_hb_trusted', 'trusted') : T('s5_hb_shadow_s', 'learning'))
+    : T('sl_m_wait', 'needs more data')).setAttribute('data-s5', 'morning');
+  if (+fl.hints > 0) evoxRow(sec, T('s5_fleet_row', 'Other phones’ hints'), T('s5_fleet_val', 'only change which test runs first (%s moved forward); never applied without a check here').replace('%s', fl.moved_first || '0'));
 }
 /* An actual entry (the Settings button) reads once; repaints of the same visit never do. */
 function cfgOpenEvolution() { uiSound('nav'); _evoPg.entry++; cfgShowGroup('evolution'); }
@@ -16244,7 +16336,7 @@ const CFG_SECTION_CONSOLES = {
     ['con_grp_bt_codec', 'Codec quality', ['bt_ldac_quality', 'bt_ldac_rate']]
   ],
   'battery/smart': [
-    ['con_grp_smart_profile', 'Smart profile', ['auto_battery_enable', 'smart_battery_bias', 'profile_class_auto', 'smart_media_guard']],
+    ['con_grp_smart_profile', 'Smart profile', ['auto_battery_enable', 'smart_goal', 'profile_class_auto', 'smart_media_guard']],
     ['con_grp_smart_learn', 'Learning on the phone', ['smart_lab', 'smart_lab_mem', 'smart_records_balanced']],
     ['con_grp_prime_burst', 'Prime core bursts', ['heavy_prime_escape', 'prime_escape_burst_s', 'prime_escape_rest_s']]
   ],
@@ -17796,7 +17888,7 @@ const CFG_ICONS = {
   feel_pointer_speed:'pointer_speed', feel_gesture_mistouch:'gesture_mistouch', feel_game_memc:'game_memc', feel_dc_dimming:'dc_dimming',
   net_congestion:'congestion', net_congestion_wifi:'wifi_congestion', net_congestion_mobile:'mobile_congestion', net_qdisc:'qdisc', net_qdisc_wifi:'wifi_queue', net_qdisc_mobile:'mobile_queue',
   net_rps:'rps', net_txqueue:'txqueue', net_route_tune:'route', net_mtu_probing:'mtu_probe', wifi_country:'globe_pin', wifi_scan_throttle:'radar', radio_policy_enable:'cellular_controls',
-  auto_battery_enable:'battery_auto', smart_battery_bias:'battery_bias', smart_media_guard:'media_guard', smart_lab:'smart', smart_lab_mem:'membus_cap', profile_class_auto:'kind_profile', smart_records_balanced:'balance_spark', ltpo_peak_force:'refresh_peak', charge_aware_enable:'charge_aware', night_charge_enable:'night_charge', night_charge_start:'night_charge_start', night_charge_end:'night_charge_end', doze_level:'doze', doze_trim_whitelist:'whitelist',
+  auto_battery_enable:'battery_auto', smart_goal:'battery_bias', smart_media_guard:'media_guard', smart_lab:'smart', smart_lab_mem:'membus_cap', profile_class_auto:'kind_profile', smart_records_balanced:'balance_spark', ltpo_peak_force:'refresh_peak', charge_aware_enable:'charge_aware', night_charge_enable:'night_charge', night_charge_start:'night_charge_start', night_charge_end:'night_charge_end', doze_level:'doze', doze_trim_whitelist:'whitelist',
   wakelock_action:'wakelock', gnss_trim:'satellite', night_modem_idle:'radio_moon', net_screen_off_lte:'lte_screenoff', net_lte_light:'lte_light', net_calls_2g:'call_fallback', night_quiet_enable:'quiet_moon', sustained_temp_mode:'thermal_mode', sustained_temp_enter:'thermal_point',
   perf_ceiling_pct:'perf_cap', cpu_vendor_unlock:'cpu_unlock', cool_gaming:'cool_game', bat_suppress_gaming:'game_battery', BG_TRIM_LEVEL:'cleaner', gms_trim:'service_trim', gms_freeze:'service_freeze',
   UX_MANAGE_OEM_TOGGLES:'oem_switches', athena_service:'athena', phantom_procs:'phantom', app_freezer:'app_freeze', haptic_strength:'haptic_power', haptic_touch_strength:'haptic_touch', log_level:'log_detail', lsposed_verbose:'log_hook', ltpo_force:'ltpo', ltpo_idle_speed:'ltpo_idle_speed', ltpo_video:'ltpo_video', mmfeed_off:'mmfeed',
@@ -18625,7 +18717,7 @@ const APPLY_MODE = {
   net_congestion:APPLY_LIVE, net_congestion_wifi:APPLY_LIVE, net_congestion_mobile:APPLY_LIVE,
   net_qdisc:APPLY_LIVE, net_qdisc_wifi:APPLY_LIVE, net_qdisc_mobile:APPLY_LIVE,
   net_route_tune:APPLY_LIVE, net_mtu_probing:APPLY_LIVE, wifi_country:APPLY_LIVE, net_wifi_leave:APPLY_LIVE, wifi_scan_throttle:APPLY_LIVE, radio_policy_enable:APPLY_LIVE, log_level:APPLY_LIVE,
-  smart_battery_bias:APPLY_LIVE, smart_media_guard:APPLY_LIVE, auto_battery_enable:APPLY_LIVE,
+  smart_goal:APPLY_LIVE, smart_media_guard:APPLY_LIVE, auto_battery_enable:APPLY_LIVE,
   heavy_prime_escape:APPLY_LIVE, prime_escape_burst_s:APPLY_LIVE, prime_escape_rest_s:APPLY_LIVE,
   wakelock_fitness:APPLY_LIVE, ltpo_video:APPLY_LIVE, ltpo_peak_force:APPLY_LIVE, ltpo_idle_speed:APPLY_LIVE,
   smart_lab:APPLY_LIVE, smart_lab_mem:APPLY_LIVE, profile_class_auto:APPLY_LIVE, smart_records_balanced:APPLY_LIVE,
@@ -19199,6 +19291,9 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       var _rngLabel = function(v){
         v = parseInt(v, 10);
         if (it.stockAt !== undefined && v <= it.stockAt) return Topt(it.stock, it.key);
+        /* Smart V8 stage 5 (U9): the goal is a two-sided slider, 0 is its middle, not "off". */
+        if (it.key === 'smart_goal') return v === 0 ? T('goal_neutral', 'neutral')
+          : (v > 0 ? T('goal_autonomy', 'autonomy %s') : T('goal_responsive', 'responsiveness %s')).replace('%s', String(Math.abs(v)));
         if (v === 0) return Topt('off');
         // DSP loudness is a dB gain; label it as such. Other ranges stay plain numbers.
         if (it.key === 'dsp_loudness') return '+' + v + ' dB';
@@ -20128,7 +20223,7 @@ async function cfgSet(key, val, ctl) {
     var DISPLAY_UI_KEYS = ['ui_recents_memory','ui_recents_corner_radius','ui_smooth_corners','ui_nav_handle_autohide',
       'feel_pointer_speed','feel_gesture_mistouch','feel_game_memc','feel_dc_dimming'];
     var GMS_KEYS = ['gms_trim'];
-    var GOV_KEYS = ['auto_battery_enable','smart_battery_bias','charge_aware_enable',
+    var GOV_KEYS = ['auto_battery_enable','smart_goal','charge_aware_enable',
                     'cool_gaming','bat_suppress_gaming','night_quiet_enable','night_modem_idle',
                     'sustained_temp_mode','BG_TRIM_LEVEL','UX_MANAGE_OEM_TOGGLES',
                     'UX_MANAGE_TIMEOUTS',

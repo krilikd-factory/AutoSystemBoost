@@ -1968,6 +1968,35 @@ static int g_en_mix_rate_x10 = -1;
 static int g_en_budget_plug = 0;
 #endif
 #define ASB_SMART_PLUG_MARGIN_X10 15   /* relax only with half as much again in hand */
+/* Smart V8 stage 5 (A3): the budget shifts smoothly. The 4 h / 2 h steps became one check every
+ * half hour: the forecast against the time the charge must last - the user's goal "last until
+ * HH:MM" (smart_last_until), else a trusted long day (U4: the run of predicted away slots, plus an
+ * hour), else the usual charge (the plug habit), else the old 4 h reserve. Short of it, the lean
+ * grows a step (two when short by a quarter or more); with half as much again in hand it shrinks
+ * a step. The lean is a share of the headroom to pure battery (like the goal's), so the learner's
+ * order survives. The emergency floor under 2 h at 50 % or less stays as it was; the thermal
+ * layers and the night still come after this and decide over it. */
+#define ASB_SMART_BUDGET_STEP_S          1800
+#define ASB_SMART_BUDGET_LEAN_STEP       100
+#define ASB_SMART_BUDGET_LEAN_MAX        600
+#define ASB_SMART_BUDGET_RESERVE_MIN     240
+#define ASB_SMART_BUDGET_HABIT_PCT       80
+#define ASB_SMART_BUDGET_UNTIL_MAX_MIN   (18 * 60)
+#define ASB_SMART_BUDGET_LONG_MARGIN_MIN 60
+enum { BUD_NONE = 0, BUD_RESERVE, BUD_HABIT, BUD_LONG_DAY, BUD_USER };
+static const char *const g_bud_src_names[5] = { "none", "reserve_4h", "usual_charge", "long_day", "user_goal" };
+static int    g_smart_budget_lean = 0;
+static time_t g_smart_budget_eval_ts = 0;
+static int    g_budget_until_min = -1;      /* smart_last_until in minutes of the day, -1 off (the governor sets it) */
+static int    g_budget_long_day_min = -1;   /* U4: a trusted long day, predicted minutes away from a charger */
+static int    g_budget_need_min = -1, g_budget_left_min = -1, g_budget_src = BUD_NONE;
+static unsigned long g_budget_steps_up = 0, g_budget_steps_down = 0;
+
+static int asb_smart_budget_mod(time_t now) {
+    struct tm tmv;
+    if (!localtime_r(&now, &tmv)) return -1;
+    return tmv.tm_hour * 60 + tmv.tm_min;
+}
 
 static void asb_smart_apply_energy_budget(
         int battery_pct,
@@ -1983,6 +2012,11 @@ static void asb_smart_apply_energy_budget(
     if (charging || battery_pct <= 0 || battery_pct > 100 || drain_ewma_x10 <= 0) {
         g_smart_budget_sev = 0;
         g_smart_budget_since = now;
+        g_smart_budget_lean = 0;
+        g_smart_budget_eval_ts = 0;
+        g_budget_need_min = g_budget_left_min = -1;
+        g_budget_src = BUD_NONE;
+        g_en_budget_plug = 0;
         return;
     }
 
@@ -1990,25 +2024,51 @@ static void asb_smart_apply_energy_budget(
     if (pred > 999) pred = 999;
     rt->budget_pred_h_x10 = (int)pred;
 
-    int want = 0;
-    if (battery_pct <= ASB_SMART_BUDGET_MAX_PCT) {
-        if (pred < ASB_SMART_BUDGET_EMERG_H_X10) want = 2;
-        else if (pred < ASB_SMART_BUDGET_WARN_H_X10) want = 1;
+    int want = (battery_pct <= ASB_SMART_BUDGET_MAX_PCT && pred < ASB_SMART_BUDGET_EMERG_H_X10) ? 2 : 0;
+
+    /* how long the charge must last, and from what */
+    int need = -1, src = BUD_NONE, cap = ASB_SMART_BUDGET_MAX_PCT;
+    int mod = asb_smart_budget_mod(now);
+    if (g_budget_until_min >= 0 && mod >= 0) {
+        int d = (g_budget_until_min - mod + 1440) % 1440;
+        if (d > 0 && d <= ASB_SMART_BUDGET_UNTIL_MAX_MIN) { need = d; src = BUD_USER; cap = 100; }
     }
-    /* Smart V7 (V66): the usual charge. The forecast above assumes the screen stays on until
-     * the battery is empty; what matters is whether it lasts until the charger usually goes
-     * in. With that habit known, the hours left at the mixed drain (screen on for the share of
-     * time it usually is, off for the rest) are set against the hours to the usual charge:
-     * short of it, the warning lean starts even above 4 h left; with half as much again in
-     * hand, the warning is not needed. The emergency level is never relaxed. */
+    if (need < 0 && g_budget_long_day_min >= 0) {
+        need = g_budget_long_day_min + ASB_SMART_BUDGET_LONG_MARGIN_MIN; src = BUD_LONG_DAY; cap = ASB_SMART_BUDGET_HABIT_PCT;
+    }
+    if (need < 0 && g_en_plug_eta_min >= 0 && g_en_mix_rate_x10 > 0) {
+        need = g_en_plug_eta_min; src = BUD_HABIT; cap = ASB_SMART_BUDGET_HABIT_PCT;
+    }
+    if (need < 0) { need = ASB_SMART_BUDGET_RESERVE_MIN; src = BUD_RESERVE; }
+    int rate = (src != BUD_RESERVE && g_en_mix_rate_x10 > 0) ? g_en_mix_rate_x10 : drain_ewma_x10;
+    long left = ((long)battery_pct * 600L) / rate;
+    if (left > 99999) left = 99999;
+    g_budget_need_min = need; g_budget_left_min = (int)left; g_budget_src = src;
+    int eligible = battery_pct <= cap;
+
+    /* the half-hour check: tighten a little, or give a step back */
+    if (!g_smart_budget_eval_ts || (long)(now - g_smart_budget_eval_ts) >= ASB_SMART_BUDGET_STEP_S || now < g_smart_budget_eval_ts) {
+        g_smart_budget_eval_ts = now;
+        if (eligible && left < need) {
+            int step = (left * 4L < (long)need * 3L) ? 2 * ASB_SMART_BUDGET_LEAN_STEP : ASB_SMART_BUDGET_LEAN_STEP;
+            int was = g_smart_budget_lean;
+            g_smart_budget_lean += step;
+            if (g_smart_budget_lean > ASB_SMART_BUDGET_LEAN_MAX) g_smart_budget_lean = ASB_SMART_BUDGET_LEAN_MAX;
+            if (g_smart_budget_lean != was) g_budget_steps_up++;
+        } else if (g_smart_budget_lean > 0 && (!eligible || left * 10L >= (long)need * ASB_SMART_PLUG_MARGIN_X10)) {
+            g_smart_budget_lean -= ASB_SMART_BUDGET_LEAN_STEP;
+            if (g_smart_budget_lean < 0) g_smart_budget_lean = 0;
+            g_budget_steps_down++;
+        }
+    }
+    /* Smart V7 (V66): the usual charge, kept as its sign for the summaries */
     g_en_budget_plug = 0;
-    if (g_en_plug_eta_min >= 0 && g_en_mix_rate_x10 > 0 && battery_pct <= ASB_SMART_BUDGET_MAX_PCT && want < 2) {
-        long left_x10 = ((long)battery_pct * 100L) / g_en_mix_rate_x10;
-        long need_x10 = ((long)g_en_plug_eta_min * 10L) / 60L;
-        if (want == 0 && left_x10 < need_x10) { want = 1; g_en_budget_plug = 1; }
-        else if (want == 1 && left_x10 * 10L >= need_x10 * ASB_SMART_PLUG_MARGIN_X10) { want = 0; g_en_budget_plug = -1; }
+    if (src == BUD_HABIT && eligible) {
+        if (left < need) g_en_budget_plug = 1;
+        else if (left * 10L >= (long)need * ASB_SMART_PLUG_MARGIN_X10) g_en_budget_plug = -1;
     }
 
+    /* the emergency level: raised at once, released after the dwell */
     if (want > g_smart_budget_sev) {
         g_smart_budget_sev = want;
         g_smart_budget_since = now;
@@ -2019,15 +2079,18 @@ static void asb_smart_apply_energy_budget(
         }
     }
 
-    rt->budget_severity = g_smart_budget_sev;
+    rt->budget_severity = g_smart_budget_sev == 2 ? 2 : (g_smart_budget_lean > 0 ? 1 : 0);
+    if (g_smart_budget_lean > 0) {
+        int a = (int)rt->alpha_battery_x1000;
+        int room = 1000 - a;
+        if (room < 0) room = 0;
+        rt->alpha_battery_x1000 = a + (room * g_smart_budget_lean) / 1000;
+        if (g_smart_budget_lean >= 300 && rt->net_conservative_x1000 < 400) rt->net_conservative_x1000 = 400;
+    }
     if (g_smart_budget_sev == 2) {
         if (rt->alpha_battery_x1000 < ASB_SMART_BUDGET_EMERG_ALPHA_X1000)
             rt->alpha_battery_x1000 = ASB_SMART_BUDGET_EMERG_ALPHA_X1000;
         if (rt->net_conservative_x1000 < 500) rt->net_conservative_x1000 = 500;
-    } else if (g_smart_budget_sev == 1) {
-        if (rt->alpha_battery_x1000 < ASB_SMART_BUDGET_WARN_ALPHA_X1000)
-            rt->alpha_battery_x1000 = ASB_SMART_BUDGET_WARN_ALPHA_X1000;
-        if (rt->net_conservative_x1000 < 400) rt->net_conservative_x1000 = 400;
     }
 }
 

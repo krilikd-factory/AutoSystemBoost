@@ -250,7 +250,20 @@ typedef struct {
     int   smart_idle_bias_max;        /* bias clamp max x1000, default 200 */
     int   smart_sleep_bias_max;       /* bias clamp max x1000, default 1000 */
     int   smart_net_conservative_max; /* bias clamp max x1000, default 1000 */
-    int   smart_battery_bias;         /* extra battery lean added to effective alpha, x1000, default 0 */
+    int   smart_battery_bias;         /* the battery lean the goal slider gives, x1000 (derived from smart_goal) */
+    /* Smart V8 stage 5 (U9): one goal slider "responsiveness <-> autonomy", -100..100, 0 neutral. It
+     * replaces the manual smart_battery_bias: its autonomy half gives the same lean (100 = 600), and
+     * the whole range sets the exchange rate between power, smoothness, heat, launch time and warm
+     * returns in the lab's new verdicts (src/asb_goal.h). A config that still has the old key is read:
+     * smart_battery_bias=600 is the autonomy end, 0 is neutral (rounded to whole points). */
+    int   smart_goal;
+    int   goal_key_seen;              /* smart_goal was in the file (internal) */
+    int   legacy_bias;                /* the old smart_battery_bias, -1 not in the file (internal) */
+    int   smart_proof;                /* U10: every 20th session on the default recipes, 1 = on (default) */
+    int   smart_unusual;              /* U12: the unusual-day class, 0 off, 1 report, 2 ask, 3 autopilot */
+    int   smart_morning;              /* A10: the morning-prep class, 0 off, 1 report, 2 ask, 3 autopilot */
+    char  smart_last_until[8];        /* A3: the user's goal "last until HH:MM", "off" */
+    int   last_until_min;             /* ... in minutes of the day, -1 off (internal) */
     int   smart_debug_log;            /* extra logging for alpha, default 0 */
     /* Zygisk lifecycle events may only ask this governor to re-evaluate its current
      * profile. They never select a cap, bypass a thermal gate or manage LSPosed. */
@@ -446,6 +459,14 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->smart_sleep_bias_max         = 1000;
     c->smart_net_conservative_max   = 1000;
     c->smart_battery_bias           = 0;
+    c->smart_goal                   = 0;
+    c->goal_key_seen                = 0;
+    c->legacy_bias                  = -1;
+    c->smart_proof                  = 1;
+    c->smart_unusual                = 2;
+    c->smart_morning                = 2;
+    snprintf(c->smart_last_until, sizeof(c->smart_last_until), "%s", "off");
+    c->last_until_min               = -1;
     c->smart_debug_log              = 0;
     c->zygisk_enabled               = 0;
     c->zygisk_hints                 = 0;
@@ -733,7 +754,27 @@ static inline void asb_cfg_apply_kv(asb_runtime_config_t *c, const char *k, cons
     else if (!strcmp(k, "smart_idle_bias_max"))     c->smart_idle_bias_max = atoi(v);
     else if (!strcmp(k, "smart_sleep_bias_max"))    c->smart_sleep_bias_max = atoi(v);
     else if (!strcmp(k, "smart_net_conservative_max")) c->smart_net_conservative_max = atoi(v);
-    else if (!strcmp(k, "smart_battery_bias"))      c->smart_battery_bias = atoi(v);
+    else if (!strcmp(k, "smart_battery_bias")) {          /* the old key (before stage 5) */
+        int b = atoi(v);
+        c->legacy_bias = b < 0 ? 0 : (b > 600 ? 600 : b);
+    }
+    else if (!strcmp(k, "smart_goal")) {
+        int g = atoi(v);
+        c->smart_goal = g < -100 ? -100 : (g > 100 ? 100 : g);
+        c->goal_key_seen = 1;
+    }
+    else if (!strcmp(k, "smart_proof"))             c->smart_proof = atoi(v) ? 1 : 0;
+    else if (!strcmp(k, "smart_unusual"))           { int l = atoi(v); c->smart_unusual = l < 0 ? 0 : (l > 3 ? 3 : l); }
+    else if (!strcmp(k, "smart_morning"))           { int l = atoi(v); c->smart_morning = l < 0 ? 0 : (l > 3 ? 3 : l); }
+    else if (!strcmp(k, "smart_last_until")) {
+        int h = -1, m = -1;
+        c->last_until_min = -1;
+        snprintf(c->smart_last_until, sizeof(c->smart_last_until), "%s", "off");
+        if (strlen(v) == 5 && v[2] == ':' && sscanf(v, "%2d:%2d", &h, &m) == 2 && h >= 0 && h < 24 && m >= 0 && m < 60) {
+            c->last_until_min = h * 60 + m;
+            snprintf(c->smart_last_until, sizeof(c->smart_last_until), "%02d:%02d", h, m);
+        }
+    }
     else if (!strcmp(k, "smart_debug_log"))         c->smart_debug_log = atoi(v);
     else if (!strcmp(k, "zygisk_enabled"))          c->zygisk_enabled = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "zygisk_hints"))            c->zygisk_hints = atoi(v) ? 1 : 0;
@@ -828,6 +869,18 @@ static inline int asb_config_validate(const asb_runtime_config_t *c) {
  * WebUI save - was refused as "rc=-4", so the governor ran its built-in defaults instead of
  * the user's settings. Overflow now has its own code (-16), the bound has room to spare, and
  * a host test loads the shipped governor.conf through this function. */
+/* Smart V8 stage 5 (U9): the goal slider and the old manual lean. The slider wins once it is set
+ * (not 0); an old config without it - or with the neutral 0 an additive merge put next to the old
+ * key - takes the old value: 600 -> 100 (the autonomy end), 0 -> 0 (neutral), linear between,
+ * rounded. The lean the governor applies is the slider's autonomy half: 100 -> 600. */
+static inline void asb_config_resolve_goal(asb_runtime_config_t *c) {
+    if (c->legacy_bias >= 0 && (!c->goal_key_seen || c->smart_goal == 0))
+        c->smart_goal = (c->legacy_bias * 100 + 300) / 600;
+    if (c->smart_goal > 100) c->smart_goal = 100;
+    if (c->smart_goal < -100) c->smart_goal = -100;
+    c->smart_battery_bias = c->smart_goal > 0 ? c->smart_goal * 6 : 0;
+}
+
 #define ASB_CFG_MAX_KEYS 1024
 #define ASB_CFG_RC_TOO_MANY_KEYS (-16)
 static inline int asb_config_load_file(const char *path, asb_runtime_config_t *c) {
@@ -859,6 +912,7 @@ static inline int asb_config_load_file(const char *path, asb_runtime_config_t *c
         asb_cfg_apply_kv(c, k, v);
     }
     fclose(f);
+    asb_config_resolve_goal(c);
     /* Resolve the thermal contract after all keys are known. The floor is a runtime
      * safety fact, not a mutation of governor.conf; its interaction with the ceiling
      * must therefore be independent of key order in the persisted configuration. */

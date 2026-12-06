@@ -835,14 +835,22 @@ fi
 P "  cpu_cap_owner        : $_cap_owner"
 P "  effective_profile_mode: $_mode    (fsm_bounds_active=$_fsm_active manual_caps_active=$_manual_active)"
 NOTE "thermal override (writer/governor) can clamp on top of EITHER owner when the SoC runs hot."
-# --- autonomy dial: smart_battery_bias resolves to an alpha lean ---
-_bias="$(cfg smart_battery_bias)"; _bias="${_bias:-0}"
-if [ "$_mode" = "smart" ] && [ "$_bias" -gt 0 ] 2>/dev/null; then
-  P "  smart_battery_bias   : $_bias  (battery-lean nudge; scaled by learner confidence, hard-capped at pure-battery)"
-  [ "$_bias" -ge 400 ] 2>/dev/null && NOTE "bias >= 400 can pin active-use alpha into battery-like behaviour — Smart then rides the BATTERY rail in profile_bounds.conf."
+# --- the goal (Smart V8 stage 5, U9): smart_goal -100..100 replaced smart_battery_bias; its
+# autonomy half is the old lean (goal x 6), an old config's smart_battery_bias is read as the goal ---
+_goal="$(cfg smart_goal)"; _goal_legacy="$(cfg smart_battery_bias)"
+case "$_goal" in ''|*[!0-9-]*|-|*-*-*) _goal=0 ;; esac
+case "$_goal_legacy" in ''|*[!0-9]*) _goal_legacy="" ;; esac
+if [ -n "$_goal_legacy" ] && [ "$_goal" = 0 ]; then _goal=$(( (_goal_legacy * 100 + 300) / 600 )); [ "$_goal" -gt 100 ] && _goal=100; fi
+_bias=0; [ "$_goal" -gt 0 ] 2>/dev/null && _bias=$((_goal * 6))
+if [ "$_mode" = "smart" ] && [ "$_goal" -gt 0 ] 2>/dev/null; then
+  P "  smart_goal           : $_goal toward autonomy (lean $_bias of 1000; scaled by learner confidence, hard-capped at pure-battery)"
+  [ "$_bias" -ge 400 ] 2>/dev/null && NOTE "goal >= 67 can pin active-use alpha into battery-like behaviour — Smart then rides the BATTERY rail in profile_bounds.conf."
+elif [ "$_goal" -lt 0 ] 2>/dev/null; then
+  P "  smart_goal           : ${_goal#-} toward responsiveness (no lean; new lab verdicts may trade up to 2 % power for launch/jank/heat)"
 else
-  P "  smart_battery_bias   : $_bias  (0 = no extra lean)"
+  P "  smart_goal           : $_goal  (neutral)"
 fi
+[ -n "$_goal_legacy" ] && NOTE "old key smart_battery_bias=$_goal_legacy still in governor.conf - read as smart_goal (600 -> 100, 0 -> 0)"
 # --- canonical root manager (single detection, mirrors the module's own logic) ---
 _rm="other"
 [ -d /data/adb/ap ] && _rm="apatch"
@@ -3510,7 +3518,7 @@ fi
 # A strongly battery-lean Smart session must not negate its own economy choice by holding
 # mobile_data_always_on during a feed/media HEAVY burst.  This is read-only explanation of the
 # native policy; confirmed games and camera sessions retain fast LPM.
-_smart_lpm_bias="$(cfg smart_battery_bias)"
+_smart_lpm_bias="$_bias"
 case "$_smart_lpm_bias" in
   ''|*[!0-9]*) ;;
   *) if [ "$_prof" = "smart" ] && [ "$_smart_lpm_bias" -ge 400 ]; then
@@ -4252,6 +4260,39 @@ if [ -n "$_aus" ]; then
   P "  journal (G5)         : ${_auj:-empty}"
 else
   P "  Smart authority (stage 4): desk not installed"
+fi
+
+# Smart V8 stage 5: goal and proof - the proof of benefit (U10, measured only), the goal's exchange
+# rate (U9), the fleet's trial order (U11), the half-hour habits (U4), the unusual day (U12), the
+# battery's goal (A3) and the morning (A10). Read from /dev/.asb/smart_goal.txt; nothing is changed.
+_s5f=/dev/.asb/smart_goal.txt
+if [ -r "$_s5f" ]; then
+  _s5l() { grep "^$1|" "$_s5f" | head -1; }
+  _s5v() { printf '%s' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -1; }
+  _s5x10() { case "$1" in ''|*[!0-9-]*) echo '-' ;; -*) _a=${1#-}; echo "-$((_a / 10)).$((_a % 10))" ;; *) echo "$(($1 / 10)).$(($1 % 10))" ;; esac; }
+  _pf="$(_s5l proof)"; _go="$(_s5l goal)"; _fl="$(_s5l fleet)"; _un="$(_s5l unusual)"; _mo="$(_s5l morning)"; _bu="$(_s5l budget)"
+  _pfv="$(_s5v "$_pf" verdict)"; _pfn="$(_s5x10 "$(_s5v "$_pf" pct_x10)")"; _pfm="$(_s5x10 "$(_s5v "$_pf" ci_x10)")"; _pfm="${_pfm#-}"
+  case "$_pfv" in
+    saves|costs) _pft="learned gives $_pfn % ± $_pfm a day" ;;
+    no_difference) _pft="learned gives no difference from zero ($_pfn % ± $_pfm a day)" ;;
+    *) _pft="learned gives: needs device data ($(_s5v "$_pf" pairs) of $(_s5v "$_pf" need_pairs) comparisons)" ;;
+  esac
+  [ "$(_s5v "$_pf" state)" = off ] && _pft="off (smart_proof=0)"
+  P "  Smart goal and proof (stage 5)"
+  P "  proof (U10)          : $_pft"
+  P "    state $(_s5v "$_pf" state) · holdouts $(_s5v "$_pf" holds) · pending $(_s5v "$_pf" pending) · not counted $(_s5v "$_pf" invalid), unpaired $(_s5v "$_pf" unpaired) · one in $(_s5v "$_pf" every) session(s) · unit $(_s5v "$_pf" unit)"
+  NOTE "about every 20th screen-on session runs on the default recipes and is paired with the learned sessions of the same kind around it (6 h); the figure is measured energy, never assumed; never on an unusual day, in a no-experiment state or under a thermal limit (one appearing ends the holdout)"
+  P "  goal (U9)            : smart_goal=$(_s5v "$_go" value) · lean $(_s5v "$_go" lean_x1000)/1000 · worth in % power x100: launch $(_s5v "$_go" rate_launch_x100), jank $(_s5v "$_go" rate_jank_x100), heat $(_s5v "$_go" rate_heat_x100), at ceiling $(_s5v "$_go" rate_press_x100) · may cost $(_s5v "$_go" power_allow_x1000)/1000 more power · goal-score wins $(_s5v "$_go" score_wins) of $(_s5v "$_go" score_candidates) (last $(_s5v "$_go" last)) · warm returns: needs device data"
+  P "  fleet hints (U11)    : $(_s5v "$_fl" hints) hint(s), match $(_s5v "$_fl" match) · moved first $(_s5v "$_fl" moved_first), later $(_s5v "$_fl" moved_later) · trial order only, never applied without a local check"
+  awk -F'|' '$1 == "habit" { o = "    habit"; for (i = 2; i <= NF; i++) o = o " " $i; print o }' "$_s5f" | while IFS= read -r _ml; do P "$_ml"; done
+  NOTE "habits stay shadow until their half-hour predictions hit often enough; then: background work finishes before a heavy session, no experiment starts in a commute half hour, a long day away from the charger starts saving earlier; weak signal is not measured (needs device data)"
+  P "  unusual day (U12)    : today $(_s5v "$_un" today) ($(_s5v "$_un" why)) · hog $(_s5v "$_un" hog) · screen-off drain $(_s5v "$_un" offdrain_x100) vs usual $(_s5v "$_un" norm_x100) (%/h x100, $(_s5v "$_un" norm_days) day(s)) · held $(_s5v "$_un" held), guard $(_s5v "$_un" guard) · smart_unusual=$(_s5v "$_un" level)"
+  P "  battery goal (A3)    : source $(_s5v "$_bu" source) · need $(_s5v "$_bu" need_min) min, left $(_s5v "$_bu" left_min) min · lean $(_s5v "$_bu" lean_x1000)/1000 (steps up $(_s5v "$_bu" steps_up), down $(_s5v "$_bu" steps_down)) · last until $(_s5v "$_bu" until) · checked every $(_s5v "$_bu" check_s) s"
+  P "  morning (A10)        : learned wake $(_s5v "$_mo" wake) · window now $(_s5v "$_mo" window) · trusted $(_s5v "$_mo" trusted) (hit3 $(_s5v "$_mo" hit3) of $(_s5v "$_mo" scored)) · apps $(_s5v "$_mo" apps)"
+  [ -r /dev/.asb/smart_morning_prefetch.txt ] && P "    last prefetch: $(head -n 1 /dev/.asb/smart_morning_prefetch.txt)"
+  NOTE "morning prep reads the launcher and up to 3 morning apps into the file cache on the charger before the wake (never starts an app), after the quiet night window"
+else
+  P "  Smart goal and proof (stage 5): no summary from the governor yet"
 fi
 
 SEC "5a3. BATTERY BEHAVIOUR  (the governor-owned switches)"

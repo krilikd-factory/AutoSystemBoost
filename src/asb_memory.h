@@ -189,6 +189,7 @@ typedef struct {
     int         smart;          /* Smart is the profile and running */
     int         screen_on, idle, thermal;
     int         heavy_start;    /* T4: a game or the camera started on this tick */
+    int         morning;        /* A10: the morning window before the learned wake - no T3 pass now */
     int         psi_some_x100;  /* memory PSI some avg10 x100, -1 unknown */
     uint64_t    front_hash;     /* the real app in front (0 none) */
     const char *front_pkg;
@@ -635,6 +636,7 @@ static long asb_cmp_pageout(int pid, long budget_kb, long *moved_kb) {
     return r;
 }
 
+static char g_mem_heavy_why[12];
 /* One pass (T3 at screen-off, T4 before a heavy start): selected, then advised (act) or counted
  * (report). Never more than the bounds, never the working set, never kills. */
 static void asb_cmp_pass(int heavy, int act, const char *front, long wall) {
@@ -676,15 +678,19 @@ static void asb_cmp_pass(int heavy, int act, const char *front, long wall) {
         else { g_mem.cmp_would_apps += (uint32_t)apps; g_mem.cmp_would_kb += (uint64_t)kb; }
     }
     snprintf(g_cmp_last, sizeof(g_cmp_last), "%s|%s|at=%ld|apps=%d|kb=%ld|pages=%ld|done_kb=%ld|swap_kb=%ld|pkgs=%s",
-             heavy ? "heavy_start" : "screen_off", act ? "acted" : "would", wall, apps, kb, kb / 4, done_kb, moved, pk[0] ? pk : "-");
+             heavy ? (!strcmp(g_mem_heavy_why, "habit") ? "heavy_ahead" : "heavy_start") : "screen_off", act ? "acted" : "would", wall, apps, kb, kb / 4, done_kb, moved, pk[0] ? pk : "-");
     g_mem_dirty = 1; g_mem_sum_dirty = 1;
 }
 
-/* T4 (and U4 later): a heavy start is here or due. reason: "game", "camera", "habit". */
+/* T4: a heavy start is here or due. reason: "game", "camera", or "habit" - Smart V8 stage 5 (U4):
+ * the heavy-session habit says a game starts within minutes, so the room is made before it. The
+ * same pass, the same bounds, the same report-first mode and guard as at the start itself. */
 static int g_mem_heavy_req = 0;
+static unsigned long g_mem_heavy_habit = 0;
 __attribute__((unused))
 static void asb_mem_heavy_ahead(const char *reason) {
-    (void)reason;
+    snprintf(g_mem_heavy_why, sizeof(g_mem_heavy_why), "%.11s", reason && *reason ? reason : "-");
+    if (reason && !strcmp(reason, "habit")) g_mem_heavy_habit++;
     g_mem_heavy_req = 1;
 }
 
@@ -867,6 +873,7 @@ static void asb_mem_tick(const asb_mem_in_t *in) {
     if (in->screen_on) g_mem_off_since = 0;
     else if (!g_mem_off_since) g_mem_off_since = wall;
     int heavy = in->heavy_start || g_mem_heavy_req;
+    if (in->heavy_start) snprintf(g_mem_heavy_why, sizeof(g_mem_heavy_why), "start");
     g_mem_heavy_req = 0;
     if (heavy) { g_mem.heavy_events++; g_mem_dirty = 1; }
     if (g_mem.cmp_hold_until && (wall >= (long)g_mem.cmp_hold_until || (long)g_mem.cmp_hold_until - wall > ASB_MEM_HOLD_S)) {
@@ -878,7 +885,7 @@ static void asb_mem_tick(const asb_mem_in_t *in) {
         if (heavy && (!g_mem.heavy_last_ts || wall - (long)g_mem.heavy_last_ts >= ASB_HEAVY_GAP_S || wall < (long)g_mem.heavy_last_ts) &&
             asb_cmp_gate())
             asb_cmp_pass(1, act, in->front_pkg, wall);
-        else if (!in->screen_on && in->idle && g_mem_off_since && wall - g_mem_off_since >= ASB_CMP_OFF_S &&
+        else if (!in->screen_on && in->idle && !in->morning && g_mem_off_since && wall - g_mem_off_since >= ASB_CMP_OFF_S &&
                  (!g_mem.cmp_last_ts || wall - (long)g_mem.cmp_last_ts >= ASB_CMP_GAP_S || wall < (long)g_mem.cmp_last_ts) &&
                  asb_cmp_gate())
             asb_cmp_pass(0, act, NULL, wall);

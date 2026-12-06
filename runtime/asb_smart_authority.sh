@@ -6,6 +6,11 @@
 # the refresh ceiling and asb_ltpo_touch.sh applies it; asb_smart7.sh restricts and restores a
 # background app; asb_doze_apply.sh and asb_night_charge.sh read the grant files written here.
 # Runs on the service's five-minute pass and from the WebUI. Starts no worker, polls nothing.
+# Smart V8 stage 5 adds two classes: "unusual" (U12 - hold back on a day the governor found unusual,
+# "want|unusual|<day>|<why>" in /dev/.asb/smart_goal.txt; a G3 jank guard there rolls it back) and
+# "morning" (A10 - a few minutes before the learned wake, on the charger with the screen off, after
+# the R6 night window ended: the launcher's and the trusted morning apps' files read into the file
+# cache by runtime/asb_morning_prefetch.sh; no app is ever started).
 #
 #   status | tick | accept <id> | decline <id> | undo <seq> | notouch <pkg> on|off | verify | restore-all
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
@@ -29,10 +34,12 @@ LOGLOCK="${ASB_AU_LOGLOCK:-/data/adb/asb/logkit/full_day_webui.lock/output_dir}"
 KEEP="${ASB_AU_KEEP:-/data/adb/asb/doze_whitelist_keep}"
 NFL="${ASB_AU_NOTIF:-/data/adb/asb/notif_fix}"
 S7EVID="${ASB_AU_S7EVID:-/data/adb/asb/smart7/evidence}"
+S5="${ASB_AU_S5:-/dev/.asb/smart_goal.txt}"
+PREFETCH="${ASB_AU_PREFETCH:-$MODDIR/runtime/asb_morning_prefetch.sh}"
 REPORT_DAYS=14
 [ -f "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
 command -v asb_set_get >/dev/null 2>&1 || asb_set_get() { settings get "$1" "$2" 2>/dev/null; }
-CLASSES='refresh background doze radio charging quiet_night'
+CLASSES='refresh background doze radio charging quiet_night unusual morning'
 
 _now() { case "${ASB_AU_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_AU_NOW" ;; esac; }
 _mod() {
@@ -55,6 +62,7 @@ _key() {
   case "$1" in
     refresh) echo smart_refresh ;; background) echo smart_bg_apps ;; doze) echo smart_doze ;;
     radio) echo smart_radio ;; charging) echo smart_charge_wake ;; quiet_night) echo smart_quiet_night ;;
+    unusual) echo smart_unusual ;; morning) echo smart_morning ;;
   esac
 }
 _def() { case "$1" in refresh) echo 3 ;; radio) echo 1 ;; *) echo 2 ;; esac; }
@@ -214,7 +222,7 @@ _grant() {
       _so="$(MODDIR="$MODDIR" sh "$S7" apply budget "$_gt" smart 2>/dev/null)"
       _gv="$(printf '%s\n' "$_so" | sed -n 's/^id=//p' | head -n 1)"
       _num "$_gv" || return 1 ;;
-    refresh|doze|charging|quiet_night) ;;
+    refresh|doze|charging|quiet_night|unusual|morning) ;;
     *) return 1 ;;
   esac
   _journal apply "id=$_gi;class=$_gc;target=$_gt;value=$_gv;why=$_gw;by=$_gb" || true
@@ -412,6 +420,47 @@ _tick_night() {
   fi
 }
 
+_tick_unusual() {
+  [ "$(_level unusual)" -ge 1 ] || return 0
+  _uw="$(grep '^want|unusual|' "$S5" 2>/dev/null | head -n 1)"
+  _ud="$(printf '%s' "$_uw" | cut -d'|' -f3)"; _uy="$(printf '%s' "$_uw" | cut -d'|' -f4)"
+  _num "$_ud" || _ud=""
+  _gu="$(grep '^guard|unusual|' "$S5" 2>/dev/null | head -n 1 | cut -d'|' -f3)"
+  if _num "$_gu" && _granted unusual "$_gu" | grep -q .; then _revoke unusual "$_gu" rollback guard smart; fi
+  if [ -s "$D/granted" ]; then
+    awk -F'|' '$1 == "unusual" { print $2 }' "$D/granted" > "$D/.un" 2>/dev/null
+    while read -r _gd; do
+      [ -n "$_gd" ] && [ "$_gd" != "$_ud" ] && _revoke unusual "$_gd" restore day_over smart
+    done < "$D/.un"
+    rm -f "$D/.un"
+  fi
+  [ -n "$_ud" ] || return 0
+  _offer unusual "$_ud" hold "${_uy:-unusual}"
+}
+_tick_morning() {
+  [ "$(_level morning)" -ge 1 ] || return 0
+  _night
+  [ "$NREADY" = 1 ] || return 0
+  _mw="$NWAKE"
+  _am="$(_alarm_min)"
+  if [ "$_am" -ge 0 ] 2>/dev/null; then
+    _dA=$(( (_am - NSLEEP + 1440) % 1440 )); _dW=$(( (NWAKE - NSLEEP + 1440) % 1440 ))
+    [ "$_dA" -lt "$_dW" ] && [ "$_dA" -gt 0 ] && _mw="$_am"
+  fi
+  _in_win $((_mw - 20)) $((_mw - 5)) || return 0
+  _plugged || return 0
+  _screen_on && return 0
+  [ -f "$D/doze_night" ] && return 0
+  _today=$(( $(_now) / 86400 ))
+  [ "$(_get_line morning_day)" = "$_today" ] && return 0
+  _offer morning day prefetch learned_wake
+  _granted morning day | grep -q . || return 0
+  _put_last morning_day "$_today"
+  _apps="$(grep '^morning|' "$S5" 2>/dev/null | head -n 1 | tr '|' '\n' | sed -n 's/^apps=//p')"
+  _po="$(MODDIR="$MODDIR" ASB_PF_APPS="${_apps:--}" sh "$PREFETCH" run 2>/dev/null | tail -n 1)"
+  _journal window "class=morning;target=day;state=prefetched;$(printf '%s' "$_po" | tr '|' ';')" || true
+}
+
 _meter() {
   _night
   _mi=0; _in_win "$NSLEEP" "$NWAKE" && _mi=1
@@ -540,6 +589,8 @@ _tick() {
   _tick_r1
   _tick_r5
   _tick_night
+  _tick_unusual
+  _tick_morning
   _meter
   rmdir "$D/.tick" 2>/dev/null
   return 0
@@ -582,6 +633,7 @@ _status() {
     END { printf "r8|days=%d|screen_off_wifi_passes=%d|would_wifi_powersave=%d|would_lte=%d|blocked_call=%d|blocked_tethering=%d|weak_signal=unmeasured\n", n, t, p, l, c, x }' "$D/r8"
   echo "shorts=$(_get_line shorts)"
   [ -s "$D/qn_active" ] && sed 's/^/q|/' "$D/qn_active"
+  [ -s "$S5" ] && grep -E '^(proof|goal|budget|unusual|morning|habit|fleet)[|]' "$S5"
   return 0
 }
 
