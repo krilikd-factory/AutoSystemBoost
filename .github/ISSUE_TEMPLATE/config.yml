@@ -1,8 +1,14 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Telegram
+  - name: 💬 Question or quick help (Telegram group)
     url: https://t.me/KRILIKD
-    about: Questions, test builds and quick help.
-  - name: Advanced guide
+    about: Mention @KRILIKD_AI in the group or write to it privately. Ideas go to the Offers topic.
+  - name: 📎 Send a log privately (@KRILIKD_AI)
+    url: https://t.me/KRILIKD_AI
+    about: Send the log to the bot in a private chat (group members) or to the Bugs topic. The bot answers with a log number; put that number in your issue. Never attach logs here.
+  - name: 🔒 Security vulnerability
+    url: https://github.com/krilikd-factory/AutoSystemBoost/security/advisories/new
+    about: Report it privately. Never in a public issue.
+  - name: 📚 Documentation
     url: https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.advanced.md
     about: How each subsystem works, settings index and troubleshooting.

@@ -6,6 +6,17 @@ body:
     attributes:
       value: |
         Thanks for the report. Please do not paste serial numbers, IMEI, account data or network identifiers.
+
+        **Do not paste or attach logs here** (asbdiag, eternal log, report archives): they carry the device model, firmware build and app names, and issues are public.
+        Collect the log in the ASB WebUI (**Logs → Send**) and send it privately to [@KRILIKD_AI](https://t.me/KRILIKD_AI) (group members) or to the [Bugs topic](https://t.me/KRILIKD/3). The bot answers with a log number: write it below. What happens to the log: [log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md).
+  - type: input
+    id: log_number
+    attributes:
+      label: Log number from @KRILIKD_AI
+      description: The number the bot gave you for the log you sent privately. Do not paste the log itself.
+      placeholder: "The number from the bot's reply"
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
@@ -67,4 +78,4 @@ body:
     id: diag
     attributes:
       label: Diagnostic summary
-      description: Share anonymized findings here. Keep raw archives in the project's private intake.
+      description: A few lines in your own words about what the report shows. No raw logs or archives here; the log itself goes to @KRILIKD_AI.
