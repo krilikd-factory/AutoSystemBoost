@@ -196,42 +196,78 @@ def main():
         return 0
     cap = caption(kind, ver, run_url)
     print(cap)
-    cmd = ['curl', '-sS', '-o', 'tg_out.json', '-w', '%{http_code}',
-           '--form-string', 'chat_id=' + chat,
-           '--form-string', 'message_thread_id=' + topic,
-           '--form-string', 'caption=' + cap,
-           '--form-string', 'parse_mode=HTML',
-           '--form-string', 'reply_markup=' + buttons(kind, run_url, token,
-                                                      os.environ.get('RELEASE_URL', '').strip()),
-           '-F', 'document=@' + zip_path,
-           'https://api.telegram.org/bot%s/sendDocument' % token]
+    release_url = os.environ.get('RELEASE_URL', '').strip()
+    keys = buttons(kind, run_url, token, release_url)
+    base = {'chat_id': chat, 'message_thread_id': topic, 'parse_mode': 'HTML'}
+    posted_id, ok = '', False
+    banner = os.environ.get('TG_BANNER', 'docs/assets/banner.png').strip()
+    if kind == 'release' and banner and os.path.isfile(banner):
+        # Release: the banner carries the text and the buttons, the zip follows as a reply.
+        # The post looks the same in every client and no longer depends on the preview card
+        # GitHub draws for the release link (owner, 06.12.2026).
+        code, body = upload(token, 'sendPhoto', dict(base, caption=cap, reply_markup=keys),
+                            'photo', banner)
+        if code == '200' and body.get('ok'):
+            posted_id = str((body.get('result') or {}).get('message_id', ''))
+            note = ('📦 <b>' + html.escape(os.path.basename(zip_path)) + '</b>\n'
+                    'Установка: менеджер root → Модули → Установить из хранилища.')
+            fields = dict(base, caption=note,
+                          reply_markup=keyboard([[button('🚀 Релиз на GitHub', release_url
+                                                        or release_link(run_url))]]))
+            if posted_id.isdigit():
+                fields['reply_parameters'] = json.dumps({'message_id': int(posted_id)})
+            code, body = upload(token, 'sendDocument', fields, 'document', zip_path)
+            ok = code == '200'
+            if not ok:
+                print('::warning::banner posted, the zip was refused (HTTP %s): %s'
+                      % (code, str(body.get('description', ''))[:200]))
+        else:
+            print('::warning::banner post refused (HTTP %s): %s - posting the zip alone'
+                  % (code, str(body.get('description', ''))[:200]))
+    if not posted_id:
+        code, body = upload(token, 'sendDocument', dict(base, caption=cap, reply_markup=keys),
+                            'document', zip_path)
+        ok = code == '200'
+        posted_id = str((body.get('result') or {}).get('message_id', '')) if ok else ''
+        if not ok:
+            print('::warning::Telegram answered HTTP %s: %s' % (code, str(body.get('description', ''))[:200]))
+            explain_chat(token, chat, topic)
+            return 0
+    if ok:
+        print('Posted %s to Telegram (%s topic)' % (zip_path, kind))
+    if os.environ.get('TG_PIN', '').strip().lower() in ('1', 'true', 'yes') and posted_id.isdigit():
+        r = api(token, 'pinChatMessage', {'chat_id': chat, 'message_id': posted_id,
+                                          'disable_notification': 'false'})
+        if r.get('ok'):
+            print('Pinned the post (members notified)')
+        else:
+            print('::warning::could not pin the post: %s' % str(r.get('description', ''))[:160])
+    return 0
+
+
+def release_link(run_url):
+    return run_url if '/releases/' in (run_url or '') else RELEASES % 'AutoSystemBoost'
+
+
+def upload(token, method, fields, file_field, path):
+    """multipart call with one file; returns (http code, parsed body). Never raises."""
+    cmd = ['curl', '-sS', '-o', 'tg_out.json', '-w', '%{http_code}']
+    for k, v in fields.items():
+        cmd += ['--form-string', '%s=%s' % (k, v)]
+    cmd += ['-F', '%s=@%s' % (file_field, path), 'https://api.telegram.org/bot%s/%s' % (token, method)]
     try:
         code = subprocess.run(cmd, capture_output=True, text=True, timeout=180).stdout.strip()
     except Exception as e:
         print('::warning::Telegram request failed: %s' % type(e).__name__)
-        return 0
-    desc, posted_id = '', ''
+        return '', {}
+    body = {}
     try:
         with open('tg_out.json', encoding='utf-8') as f:
             body = json.load(f)
-        desc = body.get('description', '')
-        posted_id = str((body.get('result') or {}).get('message_id', ''))
         os.remove('tg_out.json')
     except Exception:
         pass
-    if code == '200':
-        print('Posted %s to Telegram (%s topic)' % (zip_path, kind))
-        if os.environ.get('TG_PIN', '').strip().lower() in ('1', 'true', 'yes') and posted_id.isdigit():
-            r = api(token, 'pinChatMessage', {'chat_id': chat, 'message_id': posted_id,
-                                              'disable_notification': 'false'})
-            if r.get('ok'):
-                print('Pinned the post (members notified)')
-            else:
-                print('::warning::could not pin the post: %s' % str(r.get('description', ''))[:160])
-    else:
-        print('::warning::Telegram answered HTTP %s: %s' % (code, desc[:200]))
-        explain_chat(token, chat, topic)
-    return 0
+    return code, body
 
 
 def api(token, method, fields):
