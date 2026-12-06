@@ -92,6 +92,9 @@ static int asb_fb_setmin_sys(int tid, uint32_t util_min) {
 static int (*g_fb_getattr)(int tid, asb_fb_attr_t *a) = asb_fb_getattr_sys;
 static int (*g_fb_setmin)(int tid, uint32_t util_min) = asb_fb_setmin_sys;
 static int (*g_fb_selftid)(void) = NULL;
+/* Smart V8 (U5): asked at an app switch / cold start - 1 skips an app whose jank the diagnosis
+ * calls its own (an LSPosed hook, jank at any headroom): no boost is spent there. NULL = none. */
+static int (*g_fb_skip_app)(const char *pkg) = NULL;
 
 typedef struct {
     uint32_t magic, size;
@@ -326,6 +329,7 @@ static void asb_fb_tick(int lift_on, long long armed_ms, const char *why, int sm
         /* the app in front - after a cold start the new process may need a tick to show up */
         if (!front_pkg || !*front_pkg || !strcmp(front_pkg, "com.android.systemui")) { g_fb_tries--; return; }
         if (g_fb_cold && g_fb_arm_pkg[0] && !strcmp(front_pkg, g_fb_arm_pkg)) { g_fb_tries--; return; }
+        if (g_fb_skip_app && g_fb_skip_app(front_pkg)) { g_fb_counted = 1; return; }
         int ap = asb_fb_app_pid(front_pkg);
         if (ap > 0) { got += asb_fb_take(ap, ap, want, act); got += asb_fb_take(ap, asb_fb_render_tid(ap, 2), want, act); }
     }

@@ -80,6 +80,8 @@ static uint64_t g_mt_front = 0;                    /* the app in front, as last 
 static int  g_mt_js = 0;
 static char g_mt_jpkg[64];
 static long long g_mt_jt_ms = 0, g_mt_ja_ms = 0;
+/* Smart V8 (U5): each post-return sample also goes to the jank diagnosis (asb_recipe.h). */
+static void (*g_mt_jank_cb)(const char *pkg, long df, long dj) = NULL;
 static long g_mt_jask_wall = 0, g_mt_jlast_wall = 0, g_mt_jgfx_seen = 0;
 static long g_mt_jfr = -1, g_mt_jjk = -1;
 static unsigned long g_mt_jprobes = 0, g_mt_jdropped = 0;
@@ -271,6 +273,7 @@ static void asb_mt_tick(int screen_on, const char *front_pkg, long wall, long lo
                 g_mt_jgfx_seen = (long)st.st_mtime;
                 long df = fr - g_mt_jfr, dj = jk - g_mt_jjk;
                 if (df >= 1 && df <= 2000 && dj >= 0 && dj <= df) {
+                    if (g_mt_jank_cb) g_mt_jank_cb(g_mt_jpkg, df, dj);   /* Smart V8 (U5): the wake-path cause */
                     g_mt.jank_n++;
                     g_mt.jank_frames += (uint64_t)df;
                     g_mt.jank_janky += (uint64_t)dj;
