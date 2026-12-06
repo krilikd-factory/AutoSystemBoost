@@ -11168,7 +11168,7 @@ t_smart_v8_lever_contract() (
   # every lab knob, the records, the lifts, the frame boost and the predictor, plus placeholders
   for l in radio wake_lift membus_on membus_off membus_music app1 app2 app3 records_off records_on unlock_lift \
            cold_lift_length glance_lift frame_boost next_app refresh_rate gpu_per_app background_apps doze_night \
-           memory_policy working_set prefetch wifi_radio charge_to_wake thermal_point; do
+           memory_policy working_set prefetch wifi_radio charge_to_wake thermal_point thermal_env zram_recomp cached_procs; do
     grep -q "^$l|" "$F" || fail "no contract for $l"
   done
   # the lab's own knob names all have a line
@@ -11184,6 +11184,10 @@ t_smart_v8_lever_contract() (
   grep -q '^gpu_per_app|.*|report$' "$F" || fail "gpu_per_app is not report-only"
   grep -q '^recipe_transfer|.*|report$' "$F" || fail "recipe_transfer is not report-only"
   for l in app_recipe situation_recipe jank_diagnosis; do grep -q "^$l|" "$F" || fail "no contract for $l"; done
+  # Smart V8 stage 6: the game point is a frame/perf (ceilings) lever, report first; zram and cached ask, report first
+  grep -q '^thermal_point|ceilings|autopilot|.*|report$' "$F" || fail "thermal_point is not a report-first ceilings lever"
+  for l in zram_recomp cached_procs; do grep -q "^$l|memory|ask|.*|report$" "$F" || fail "$l is not ask + report-first"; done
+  grep -q '^prefetch|prefetch|autopilot|.*|report$' "$F" || fail "prefetch (warm start) is not report-first"
   # a synthetic missing field is caught
   printf 'x|lift|autopilot|b|o||rb|be|g|active\n' > "${TMPDIR:-/tmp}/asb_lc_$$.tsv"
   n="$(awk -F'|' '!/^#/ && NF { for (i = 1; i <= 10; i++) if ($i == "") print }' "${TMPDIR:-/tmp}/asb_lc_$$.tsv" | wc -l)"
@@ -13236,6 +13240,777 @@ for s in sh dash mksh "busybox sh"; do
   scenario "$s"
 done
 echo "PASS smart v8 stage 5 desk: unusual reports 14 days then asks, day_over, G3 guard rollback held 14 days, user level wins; morning only in the wake window on the charger with the screen off outside the Doze night, once a day after a grant; the prefetch reads package files only within its budget and cap, caches the launcher per day, never starts an app (sh/dash/mksh/busybox)"
+)
+
+t_smart_v8_stage6_runtime() (
+  # Smart V8 stage 6 "games, heat, kernel" on the REAL governor code with a fake panel fps node,
+  # a fake zram sysfs, a fake meminfo and a fake desk. A6/R10: a session the thermal veto cut
+  # before its usual length asks one step lower (report: only "would"); a grant sets the point,
+  # which reaches the game's recipe (tpoint) and only LOWERS the CPU/GPU ceilings (8 % a step,
+  # never under a floor, never in a proof holdout or off Smart); three sessions at the point and
+  # three at the profile's own ceiling give "fewer_drops_same_average" (same mean, fewer drops in
+  # the second half); a hotter point fires the G3 heat guard (back to the profile's ceiling, held
+  # 14 days); three cool sessions step back up; lower_average / no_difference / needs_sessions.
+  # A7: the resting battery says cool / normal / warm / hot, a hot environment for 20 minutes
+  # makes the day unusual (hot_env) and shifts the soft pre-lean band 4 C earlier (2 C warm);
+  # the thermal budget from the rise of the veto's own sensor, "holds", 0 under the veto, short
+  # against the usual session. T6: the zram probe (KRILIKD with a secondary algorithm and the
+  # recompress/idle nodes, else hidden with the reason); T7: the limit by RAM size; T10: the warm
+  # start only from the trusted prediction, never the app in front, an app once an hour, report
+  # counts only, the launch guard from the measured effect; the memory guard from warm returns.
+  # The summary, the state keys and the stores' round trip.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 stage 6: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 stage 6: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/zram" "$T/desk"
+  cat > "$T/t.c" <<X
+#define ASB_TH_FILE "$T/thermal.bin"
+#define ASB_TH_DESK "$T/desk/granted"
+#define ASB_TH_FPS_NODE "$T/measured_fps"
+#define ASB_MN_FILE "$T/memnight.bin"
+#define ASB_MN_DESK "$T/desk/granted"
+#define ASB_MN_ZRAM "$T/zram"
+#define ASB_MN_EFFECT "$T/effect.txt"
+#define ASB_S6_SUMMARY "$T/heat.txt"
+#define ASB_MEM_KRILIKD "$T/caps"
+#define ASB_MEM_MEMINFO "$T/meminfo"
+#define ASB_NX_FILE "$T/nx.bin"
+#define ASB_RCP_FILE "$T/rcp.bin"
+#define ASB_RCP_SUMMARY "$T/rcp.txt"
+#define ASB_HB_FILE "$T/habits.bin"
+#define ASB_UN_FILE "$T/unusual.bin"
+#define TD "$T"
+X
+  cat >> "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+static int has(const char *path, const char *s) {
+    static char b[65536]; FILE *f = fopen(path, "r"); if (!f) return 0;
+    size_t n = fread(b, 1, sizeof(b) - 1, f); fclose(f); b[n] = 0; return strstr(b, s) != NULL;
+}
+static void put(const char *path, const char *s) { FILE *f = fopen(path, "w"); fputs(s, f); fclose(f); }
+static long W = 1800000000L;
+static int g_fps = 600;
+static int fake_fps(void) { return g_fps; }
+static int g_smart_in = 1, g_hold_in = 0, g_cfg_in = 3;
+static asb_th_in_t tin(uint64_t h, const char *pkg, int temp) {
+    asb_th_in_t in; memset(&in, 0, sizeof(in));
+    in.cfg = g_cfg_in; in.smart = g_smart_in; in.hold = g_hold_in; in.screen_on = 1;
+    in.game_hint = h != 0; in.hash = h; in.pkg = pkg; in.temp_dc = temp; in.line_dc = 460; in.skin = 1;
+    in.bat_dc = 300; in.norm_rest_dc = 300; in.wall = W;
+    return in;
+}
+/* one session: `min` minutes of the game at 5 s ticks, the veto from minute veto_min (-1 none),
+ * the frame rate f1 in the first half and f2 in the second, then 70 s in another app */
+static void session(const char *pkg, int min, int veto_min, int f1, int f2, int temp) {
+    uint64_t h = asb_mem_hash(pkg);
+    int n = min * 12;
+    for (int i = 0; i < n; i++) {
+        W += 5; g_fps = i < n / 2 ? f1 : f2;
+        asb_th_in_t in = tin(h, pkg, temp);
+        in.veto = veto_min >= 0 && i >= veto_min * 12;
+        asb_th_tick(&in);
+    }
+    for (int i = 0; i < 14; i++) { W += 5; asb_th_in_t in = tin(0, NULL, 300); asb_th_tick(&in); }
+}
+static asb_th_game_t *game(const char *pkg) { int i = asb_th_find(asb_mem_hash(pkg)); return i >= 0 ? &g_th.g[i] : NULL; }
+static void desk(const char *s) { put(TD "/desk/granted", s); W += 61; }
+static void summary(void) { CHK(asb_s6_summary_write(W, 1) == 1, "the summary was not written"); }
+
+static void t_config(void) {
+    asb_runtime_config_t c;
+    asb_config_defaults(&c);
+    CHK(c.smart_thermal_point == 3 && c.smart_zram_recomp == 2 && c.smart_cached_procs == 2 && c.smart_warm_start == 3,
+        "defaults: thermal 3 (report 14 days, then autopilot), zram 2, cached 2, warm 3");
+    put(TD "/c.conf", "smart_thermal_point=9\nsmart_zram_recomp=-1\nsmart_cached_procs=1\nsmart_warm_start=0\n");
+    asb_config_defaults(&c); asb_config_load_file(TD "/c.conf", &c);
+    CHK(c.smart_thermal_point == 3 && c.smart_zram_recomp == 0 && c.smart_cached_procs == 1 && c.smart_warm_start == 0, "levels clamp to 0..3");
+}
+
+static void t_fps(void) {
+    CHK(asb_th_fps_parse("fps: 59.8 duration:16666") == 598 && asb_th_fps_parse("120.0\n") == 1200 && asb_th_fps_parse("fps:x") == -1 &&
+        asb_th_fps_parse("-3") == -1, "fps parse");
+    g_th_fps_fn = NULL;
+    CHK(asb_th_fps_read() == -1, "no node: no frame rate");
+    put(TD "/measured_fps", "fps: 90.1 duration:11000 frame_count:900\n");
+    CHK(asb_th_fps_read() == 901, "the panel's measured_fps node");
+    g_th_fps_fn = fake_fps;
+}
+
+/* A6/R10: the point of a game */
+static void t_point(void) {
+    asb_rcp_init(); g_rcp_loaded = 1;
+    CHK(asb_th_load() == 1 && g_th_g3 >= 0, "a fresh store, the guard registered");
+    /* a session the veto cut at minute 6, the usual length 30 min: one step lower - report only */
+    session("com.game.one", 12, 6, 600, 400, 455);
+    asb_th_game_t *x = game("com.game.one");
+    CHK(x && x->sessions == 1 && x->lv[0].n == 1 && x->lv[0].vetoes == 1 && x->want == 1 && x->why == THW_VETO, "the veto before the habit asks one step lower");
+    CHK(x && x->applied == 0 && g_th.would == 1 && g_th_lower == 0, "not granted: nothing applied, counted as would");
+    session("com.game.one", 12, 6, 600, 400, 455);
+    session("com.game.one", 12, 6, 600, 400, 455);
+    int src = -1;
+    CHK(x->lv[0].n == 3 && x->len_n == 3 && asb_th_len(x, W, &src) >= 11 && asb_th_len(x, W, &src) <= 12 && src == TH_LEN_GAME, "the game's own usual length after three sessions");
+    CHK(x->lv[0].d2 / (float)x->lv[0].n > 900.0f && x->lv[0].d1 / (float)x->lv[0].n < 50.0f, "drops in the second half measured");
+    summary();
+    CHK(has(TD "/heat.txt", "# Smart V8 stage 6: games, heat, kernel\n") && has(TD "/heat.txt", "want|thermal|com.game.one|1|veto_before_habit\n"), "the want line");
+    CHK(has(TD "/heat.txt", "game|com.game.one|applied=0|want=1|granted=0|len_min=1") && has(TD "/heat.txt", "|len_src=game|sessions=3|l0=3:3:"), "the game line");
+    /* the caps: untouched before a grant */
+    asb_profile_caps_t c0 = { { 2000000, 2500000, 3000000 }, { 300000, 2400000, 500000 }, 100, 95, 0, 0, 0, 0 }, c = c0;
+    asb_th_apply_caps(&c);
+    CHK(!memcmp(&c, &c0, sizeof(c)), "no point: the caps are untouched");
+    /* the grant: the point, the recipe, the caps */
+    desk("thermal|com.game.one|1|user|1|7\n");
+    { W += 5; asb_th_in_t in = tin(asb_mem_hash("com.game.one"), "com.game.one", 440); asb_th_tick(&in); }
+    CHK(x->granted && x->applied == 1 && x->why == THW_GRANTED && x->point_ts && g_th_lower == 1 && g_th_changed, "granted: one step in force");
+    int a = asb_rcp_app_find(x->hash);
+    CHK(a >= 0 && g_rcp.app[a].tpoint == 1 && g_rcp.app[a].kind == RK_GAME && asb_th_point_of(x, W) == 1, "the point is in the game's recipe");
+    asb_rcp_summary_write(W);
+    CHK(has(TD "/rcp.txt", "tpoint|com.game.one|1\n"), "the recipe summary carries the point");
+    c = c0; asb_th_apply_caps(&c);
+    CHK(c.cpu_max[0] == 1840000 && c.cpu_max[1] == 2400000 && c.cpu_max[2] == 2760000 && c.gpu_max_pct == 95 &&
+        c.cpu_min[0] == 300000 && c.gpu_min_pct == 95, "8 % lower, never under a floor");
+    asb_profile_caps_t z = { { 0, 1000000, 900000 }, { 0, 1200000, 0 }, 0, 0, 0, 0, 0, 0 };
+    asb_th_apply_caps(&z);
+    CHK(z.cpu_max[0] == 0 && z.cpu_max[1] == 1000000 && z.cpu_max[2] == 828000 && z.gpu_max_pct == 0, "only lowers: nothing raised, no cap invented");
+    g_th_lower = 3; c = c0; asb_th_apply_caps(&c);
+    CHK(c.cpu_max[0] == 1520000 && c.cpu_max[2] == 2280000 && c.gpu_max_pct == 95, "three steps: 24 % lower");
+    g_hold_in = 1; { W += 5; asb_th_in_t in = tin(x->hash, "com.game.one", 440); asb_th_tick(&in); }
+    CHK(g_th_lower == 0, "a proof holdout runs the profile's own ceiling");
+    g_hold_in = 0; g_smart_in = 0; { W += 5; asb_th_in_t in = tin(x->hash, "com.game.one", 440); asb_th_tick(&in); }
+    CHK(g_th_lower == 0, "off Smart: nothing");
+    g_smart_in = 1; { W += 5; asb_th_in_t in = tin(x->hash, "com.game.one", 440); asb_th_tick(&in); }
+    CHK(g_th_lower == 1, "back on Smart");
+    for (int i = 0; i < 14; i++) { W += 5; asb_th_in_t in = tin(0, NULL, 300); asb_th_tick(&in); }
+    CHK(g_th_lower == 0 && g_th_cur < 0, "another app: the point is not in force");
+    CHK(x->lv[0].n == 3 && x->lv[1].n == 0, "a session that changed points does not count");
+    summary();
+    CHK(has(TD "/heat.txt", "point|thermal|com.game.one|1|granted|"), "the point line for the desk's journal");
+    /* three sessions at the point: the same mean, no drops in the second half */
+    for (int k = 0; k < 3; k++) session("com.game.one", 12, -1, 500, 500, 440);
+    CHK(x->lv[1].n == 3 && asb_th_verdict(x, 1) == THV_FEWER && !(x->flags & TH_F_GUARD) && x->applied == 1, "R10: fewer drops at the same average");
+    summary();
+    CHK(has(TD "/heat.txt", "|verdict=fewer_drops_same_average|vs=1|guard=-|"), "the verdict in the summary");
+    /* the verdicts on their own */
+    asb_th_game_t v; memset(&v, 0, sizeof(v));
+    v.lv[0].n = 3; v.lv[0].fps = 1800; v.lv[0].d2 = 300;
+    v.lv[1].n = 3; v.lv[1].fps = 1500; v.lv[1].d2 = 0;
+    CHK(asb_th_verdict(&v, 1) == THV_LOWER_AVG, "a lower mean frame rate costs frames");
+    v.lv[1].fps = 1790; v.lv[1].d2 = 270;
+    CHK(asb_th_verdict(&v, 1) == THV_NODIFF, "1 point fewer drops is no difference");
+    v.lv[1].n = 2;
+    CHK(asb_th_verdict(&v, 1) == THV_NEEDS && asb_th_verdict(&v, 0) == THV_NEEDS, "needs sessions");
+    /* the G3 heat guard: a hotter point */
+    for (int k = 0; k < 3; k++) session("com.game.two", 12, 6, 600, 600, 430);
+    asb_th_game_t *y = game("com.game.two");
+    desk("thermal|com.game.one|1|user|1|7\nthermal|com.game.two|1|user|1|8\n");
+    { W += 5; asb_th_in_t in = tin(y->hash, "com.game.two", 440); asb_th_tick(&in); }
+    for (int i = 0; i < 14; i++) { W += 5; asb_th_in_t in = tin(0, NULL, 300); asb_th_tick(&in); }
+    CHK(y && y->granted && y->applied == 1, "game two granted");
+    for (int k = 0; k < 3; k++) session("com.game.two", 12, -1, 600, 600, 450);
+    CHK((y->flags & TH_F_GUARD) && y->guard == G3_HEAT && y->applied == 0 && y->want == 0 && g_th.guards == 1, "the heat guard put it back");
+    summary();
+    CHK(has(TD "/heat.txt", "guard|thermal|com.game.two|heat\n") && !has(TD "/heat.txt", "want|thermal|com.game.two"), "the guard line");
+    { W += 5; asb_th_in_t in = tin(y->hash, "com.game.two", 440); asb_th_tick(&in); }
+    CHK(g_th_lower == 0, "a guarded game runs the profile's own ceiling");
+    for (int i = 0; i < 14; i++) { W += 5; asb_th_in_t in = tin(0, NULL, 300); asb_th_tick(&in); }
+    /* three cool sessions step back up */
+    session("com.game.three", 12, -1, 600, 600, 430);
+    desk("thermal|com.game.one|1|user|1|7\nthermal|com.game.two|1|user|1|8\nthermal|com.game.three|2|user|1|9\n");
+    { W += 5; asb_th_in_t in = tin(asb_mem_hash("com.game.three"), "com.game.three", 400); asb_th_tick(&in); }
+    for (int i = 0; i < 14; i++) { W += 5; asb_th_in_t in = tin(0, NULL, 300); asb_th_tick(&in); }
+    asb_th_game_t *t3 = game("com.game.three");
+    CHK(t3 && t3->applied == 2 && t3->want == 2, "granted at two steps, the learner goes on from there");
+    for (int k = 0; k < 3; k++) session("com.game.three", 12, -1, 600, 600, 400);
+    CHK(t3->applied == 1 && t3->want == 1 && t3->why == THW_COOL, "three cool sessions: one step back up");
+    /* the hold ends after 14 days */
+    W += 14 * 86400L + 60; { asb_th_in_t in = tin(0, NULL, 300); asb_th_tick(&in); }
+    CHK(!(y->flags & TH_F_GUARD) && y->guard == -1, "the guard's hold ends after 14 days");
+    /* the user revokes: back to the profile's ceiling */
+    desk("thermal|com.game.two|1|user|1|8\nthermal|com.game.three|1|user|1|9\n");
+    { W += 5; asb_th_in_t in = tin(0, NULL, 300); asb_th_tick(&in); }
+    CHK(!x->granted && x->applied == 0 && x->why == THW_REVOKED, "revoked: the point is gone");
+    CHK(asb_rcp_app_find(x->hash) >= 0 && g_rcp.app[asb_rcp_app_find(x->hash)].tpoint == 0, "and from the recipe");
+    /* off: nothing acts */
+    g_cfg_in = 0; { W += 5; asb_th_in_t in = tin(t3->hash, "com.game.three", 400); asb_th_tick(&in); }
+    CHK(g_th_lower == 0 && g_th_cur < 0, "smart_thermal_point=0: nothing");
+    g_cfg_in = 3;
+}
+
+/* A7: the environment and the budget */
+static void rest_ticks(int minutes, int bat, int norm) {
+    for (int m = 0; m < minutes; m++) {
+        W += 60;
+        asb_th_in_t in = tin(0, NULL, -1); in.screen_on = 0; in.bat_dc = bat; in.norm_rest_dc = norm;
+        asb_th_tick(&in);
+    }
+}
+static void t_env(void) {
+    W += 4 * 3600L; g_th.env_ts = 0; g_th_heat_today = 0; g_th_hot_since = 0;
+    unsigned hd = g_th.heat_days;
+    rest_ticks(9, 420, 300);
+    CHK(g_th_env == TH_ENV_UNKNOWN && g_smart_env_shift_c == 0, "nine minutes at rest: not yet");
+    rest_ticks(2, 420, 300);
+    CHK(g_th_env == TH_ENV_HOT && g_smart_env_shift_c == 4 && !g_th_heat_today, "42 C at rest against 30: hot, the band 4 C earlier");
+    rest_ticks(21, 420, 300);
+    CHK(g_th_heat_today == 1 && g_th.heat_days == hd + 1, "hot for 20 minutes: a hot day");
+    char b[64]; asb_un_why(b, sizeof(b), UNW_HEAT | UNW_HOG);
+    CHK(!strcmp(b, "cpu_hog,hot_env"), "unusual_why names hot_env");
+    /* the soft pre-lean band starts earlier, the veto line does not move */
+    asb_runtime_config_t cfg; asb_config_defaults(&cfg);
+    asb_smart_runtime_t r1; memset(&r1, 0, sizeof(r1)); r1.alpha_battery_x1000 = 500;
+    g_smart_trend_slope_mc_min = 0;
+    asb_smart_apply_thermal_veto(48, 0, &cfg, 0, 0, &r1);
+    CHK(r1.thermal_veto == 0 && r1.alpha_battery_x1000 > 500, "hot: 48 C leans (band from 46 C)");
+    g_smart_env_shift_c = 0;
+    asb_smart_runtime_t r2; memset(&r2, 0, sizeof(r2)); r2.alpha_battery_x1000 = 500;
+    asb_smart_apply_thermal_veto(48, 0, &cfg, 0, 0, &r2);
+    CHK(r2.thermal_veto == 0 && r2.alpha_battery_x1000 == 500, "normal: 48 C does not lean (band from 50 C)");
+    g_smart_env_shift_c = 4;
+    asb_smart_runtime_t r3; memset(&r3, 0, sizeof(r3)); r3.alpha_battery_x1000 = 500;
+    asb_smart_apply_thermal_veto(64, 0, &cfg, 0, 0, &r3);
+    CHK(r3.thermal_veto == 0, "the veto line itself does not move");
+    /* warm, cool, stale */
+    W += 4 * 3600L; rest_ticks(11, 335, 300);
+    CHK(g_th_env == TH_ENV_WARM && g_smart_env_shift_c == 2, "33.5 C against 30: warm, 2 C earlier");
+    W += 4 * 3600L; rest_ticks(11, 260, 300);
+    CHK(g_th_env == TH_ENV_COOL && g_smart_env_shift_c == 0, "26 C against 30: cool");
+    W += 4 * 3600L; { asb_th_in_t in = tin(0, NULL, -1); asb_th_tick(&in); }
+    CHK(g_th_env == TH_ENV_UNKNOWN && g_smart_env_shift_c == 0, "three hours without rest: unknown");
+    /* the budget: 1 C a minute, 1 C under the line */
+    for (int m = 0; m < 6; m++) {
+        W += 60; asb_th_in_t in = tin(0, NULL, 400 + 10 * m); in.heavy = 1; asb_th_tick(&in);
+    }
+    CHK(g_th_slope_x10 == 100 && g_th_budget == 1 && g_th_left == 30 && g_th_short == 1, "1 C a minute, 1 C left: one minute, short of 30");
+    for (int m = 0; m < 6; m++) { W += 60; asb_th_in_t in = tin(0, NULL, 420); asb_th_tick(&in); }
+    CHK(g_th_budget == -1 && g_th_short == 0 && g_th_left == -1, "flat: holds");
+    { W += 60; asb_th_in_t in = tin(0, NULL, 420); in.veto = 1; asb_th_tick(&in); }
+    CHK(g_th_budget == 0, "under the veto: no budget");
+    { W += 60; asb_th_in_t in = tin(0, NULL, 420); in.screen_on = 0; asb_th_tick(&in); }
+    CHK(g_th_budget == -2, "screen off: unknown");
+    summary();
+    CHK(has(TD "/heat.txt", "thermal|level=3|env=unknown|") && has(TD "/heat.txt", "|budget_min=unknown|"), "the thermal line");
+}
+
+/* T6/T7/T10 */
+static int g_runs = 0;
+static char g_run_args[256];
+static int fake_run(const char *args, long wall) { (void)wall; g_runs++; snprintf(g_run_args, sizeof(g_run_args), "%s", args); return 1; }
+static asb_mn_in_t mnin(int screen, int chg) {
+    asb_mn_in_t in; memset(&in, 0, sizeof(in));
+    in.cfg_zram = 2; in.cfg_cached = 2; in.cfg_warm = 3; in.smart = 1; in.screen_on = screen; in.charging = chg;
+    in.front_hash = asb_mem_hash("com.front"); in.wall = W;
+    return in;
+}
+static void mn_tick(int screen, int chg) { asb_mn_in_t in = mnin(screen, chg); asb_mn_tick(&in); }
+static void edge(void) { W += 5; mn_tick(0, 0); W += 5; mn_tick(1, 0); }
+static void t_zram(void) {
+    put(TD "/caps", "zram_recomp=1\n");
+    put(TD "/zram/recomp_algorithm", "lzo [lzo-rle] lz4\n#1: lzo lzo-rle lz4 lz4hc [zstd]\n");
+    put(TD "/zram/recompress", ""); put(TD "/zram/idle", "");
+    asb_mn_zram_probe();
+    CHK(g_mn_zram_sup == 1 && !strcmp(g_mn_zram_algo, "zstd") && !strcmp(g_mn_zram_why, "ok"), "KRILIKD with a secondary algorithm: supported");
+    remove(TD "/caps"); asb_mn_zram_probe();
+    CHK(g_mn_zram_sup == 0 && !strcmp(g_mn_zram_why, "stock_kernel"), "the stock kernel: hidden");
+    put(TD "/caps", "x\n");
+    put(TD "/zram/recomp_algorithm", "lzo [lzo-rle] lz4\n#1: lzo lz4\n"); asb_mn_zram_probe();
+    CHK(g_mn_zram_sup == 0 && !strcmp(g_mn_zram_why, "no_secondary_algorithm") && !strcmp(g_mn_zram_algo, "-"), "no secondary algorithm set up: hidden");
+    put(TD "/zram/recomp_algorithm", "#1: lzo [zs;td]\n"); asb_mn_zram_probe();
+    CHK(g_mn_zram_sup == 0, "a strange algorithm name is never taken");
+    put(TD "/zram/recomp_algorithm", "#1: lzo [zstd]\n"); remove(TD "/zram/idle"); asb_mn_zram_probe();
+    CHK(g_mn_zram_sup == 0 && !strcmp(g_mn_zram_why, "no_recompress_or_idle_node"), "no idle node: hidden");
+    remove(TD "/zram/recomp_algorithm"); asb_mn_zram_probe();
+    CHK(g_mn_zram_sup == 0 && !strcmp(g_mn_zram_why, "no_recomp_node"), "no recomp node: hidden");
+    put(TD "/zram/recomp_algorithm", "#1: lzo lz4 [zstd]\n"); put(TD "/zram/idle", ""); asb_mn_zram_probe();
+    CHK(g_mn_zram_sup == 1, "supported again");
+}
+static void t_cached(void) {
+    const struct { const char *mi; int c; const char *why; } k[] = {
+        { "MemTotal:       11744051 kB\n", 48, "ram_11gib" }, { "MemTotal:       16252928 kB\n", 64, "ram_16gib" },
+        { "MemTotal:        7864320 kB\n", 0, "default_fits_ram_8gib" }, { "MemTotal:        3000000 kB\n", 0, "ram_under_6gb" },
+        { "nothing\n", 0, "ram_unknown" } };
+    for (unsigned i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        put(TD "/meminfo", k[i].mi); g_mem_total_kb = -1; asb_mn_cached_choose();
+        CHK(g_mn_cached_choice == k[i].c && !strcmp(g_mn_cached_why, k[i].why), k[i].why);
+    }
+    put(TD "/meminfo", "MemTotal:       11744051 kB\n"); g_mem_total_kb = -1; asb_mn_cached_choose();
+}
+static void t_mem(void) {
+    put(TD "/caps", "x\n"); put(TD "/meminfo", "MemTotal:       11744051 kB\n"); g_mem_total_kb = -1;
+    CHK(asb_mn_load() == 1 && g_mn_zram_sup == 1 && g_mn_cached_choice == 48 && g_mn_g3[MNL_ZRAM] >= 0 && g_mn_g3[MNL_WARM] >= 0, "fresh store, probe and choice at load");
+    g_mn_run_fn = fake_run;
+    put(TD "/desk/granted", "");
+    W += 61; mn_tick(1, 0);
+    summary();
+    CHK(has(TD "/heat.txt", "zram|supported=1|why=ok|algo=zstd|kernel=krilikd|level=2|granted=0|guard=-\n") &&
+        has(TD "/heat.txt", "want|zram|night|recompress|secondary_zstd\n"), "zram: supported, wanted");
+    CHK(has(TD "/heat.txt", "cached|ram_kb=11744051|choice=48|why=ram_11gib|level=2|granted=0|guard=-\n") &&
+        has(TD "/heat.txt", "want|cached|procs|48|ram_11gib\n"), "cached: 48 for 11 GiB");
+    CHK(!has(TD "/heat.txt", "want|warm|"), "warm: no want before the prediction is trusted");
+    /* the stock kernel: no zram want */
+    remove(TD "/caps"); asb_mn_zram_probe(); summary();
+    CHK(has(TD "/heat.txt", "zram|supported=0|why=stock_kernel|algo=-|kernel=stock|") && !has(TD "/heat.txt", "want|zram|"), "stock: hidden, no want");
+    put(TD "/caps", "x\n"); asb_mn_zram_probe();
+    /* T10: the warm start */
+    g_nx_loaded = 1;
+    const char *np[3] = { "com.next.a", "com.front", "com.next.b" };
+    for (int i = 0; i < 3; i++) { g_nx.hash[i] = asb_mem_hash(np[i]); snprintf(g_nx.pkg[i], 64, "%s", np[i]); g_nx_pred[i] = g_nx.hash[i]; }
+    g_nx_pred_n = 3; g_nx.scored = 50; g_nx.hit3 = 50;
+    edge();
+    CHK(g_runs == 0 && g_mn.warm_would == 0, "a prediction in its shadow period is never used");
+    g_nx.scored = 200; g_nx.hit3 = 130;
+    W += 1300; edge();
+    CHK(g_runs == 0 && g_mn.warm_would == 1, "trusted, not granted: counted as would");
+    summary();
+    CHK(has(TD "/heat.txt", "want|warm|apps|prefetch|trusted_next_app\n") && has(TD "/heat.txt", "warm|level=3|trusted=1|runs=0|would=1|"), "warm: wanted");
+    g_mt.warm[0] = 10; g_mt.cold[0] = 0;
+    desk("zram|night|recompress|user|1|3\ncached|procs|48|user|1|4\nwarm|apps|prefetch|user|1|5\n");
+    mn_tick(0, 0);
+    CHK(g_mn_granted[MNL_ZRAM] && g_mn_granted[MNL_CACHED] && g_mn_granted[MNL_WARM] && g_mn.lv[MNL_ZRAM].at.warm == 10, "the desk's grants, counters at the grant");
+    W += 1300; edge();
+    CHK(g_runs == 1 && !strcmp(g_run_args, "apps com.next.a:com.next.b") && g_mn.warm_runs == 1 && g_mn.warm_apps == 2, "granted: the two predicted apps, never the app in front");
+    W += 1300; edge();
+    CHK(g_runs == 1, "an app is warmed at most once an hour");
+    W += 2500; edge();
+    CHK(g_runs == 2, "an hour later again");
+    W += 1300; { asb_mn_in_t in = mnin(0, 0); asb_mn_tick(&in); in.screen_on = 1; in.thermal = 1; in.wall = W + 5; asb_mn_tick(&in); }
+    CHK(g_runs == 2, "never under the thermal veto");
+    W += 1300; { asb_mn_in_t in = mnin(0, 0); asb_mn_tick(&in); in.screen_on = 1; in.lowbat = 1; in.wall = W + 5; asb_mn_tick(&in); }
+    CHK(g_runs == 2, "never on a low battery");
+    W += 3700; W += 5; mn_tick(1, 0); W += 5; mn_tick(1, 1);
+    CHK(g_runs == 3, "the charger plugged in is an edge too");
+    W += 5; mn_tick(1, 1); W += 5; mn_tick(1, 1);
+    CHK(g_runs == 3, "no edge, no run");
+    /* the effect: thin data never judges; slower cold starts fire the launch guard */
+    put(TD "/effect.txt", "effect|at=1|apps=2|after_n=3|after_ms=700|other_n=9|other_ms=500|verdict=needs_launch_data\n");
+    W += 301; mn_tick(1, 1);
+    CHK(g_mn_eff_after_n == 3 && g_mn.lv[MNL_WARM].guard == -1 && !strcmp(g_mn_eff_verdict, "needs_launch_data"), "three cold starts after: not judged");
+    put(TD "/effect.txt", "effect|at=2|apps=2|after_n=6|after_ms=700|other_n=9|other_ms=500|verdict=slower\napp|com.next.a|after_n=3\n");
+    W += 301; mn_tick(1, 1);
+    CHK(g_mn.lv[MNL_WARM].guard == G3_LAUNCH && !strcmp(g_mn_eff_verdict, "slower"), "700 ms against 500: the launch guard");
+    summary();
+    CHK(has(TD "/heat.txt", "guard|warm|apps|launch_time\n") && !has(TD "/heat.txt", "want|warm|") &&
+        has(TD "/heat.txt", "|after_n=6|after_ms=700|other_n=9|other_ms=500|verdict=slower\n"), "the warm guard line and the effect");
+    W += 3700; edge();
+    CHK(g_runs == 3, "a guarded warm start does not run");
+    /* the memory guard: warm returns fell after the grant */
+    g_mt.warm[0] = 12; g_mt.cold[0] = 8;
+    W += 301; mn_tick(1, 1);
+    CHK(g_mn.lv[MNL_ZRAM].guard == G3_WARM_RETURN && g_mn.lv[MNL_CACHED].guard == G3_WARM_RETURN, "warm returns fell: the memory guard");
+    summary();
+    CHK(has(TD "/heat.txt", "guard|zram|night|warm_returns\n") && has(TD "/heat.txt", "guard|cached|procs|warm_returns\n") &&
+        !has(TD "/heat.txt", "want|zram|") && !has(TD "/heat.txt", "want|cached|"), "the memory guard lines");
+    W += 14 * 86400L + 10;
+    CHK(!asb_mn_guarded(MNL_ZRAM, W) && !asb_mn_guarded(MNL_WARM, W), "held 14 days");
+    g_mt.warm[0] = 0; g_mt.cold[0] = 0;
+}
+
+int main(void) {
+    setenv("TZ", "UTC", 1); tzset();
+    t_config();
+    t_fps();
+    t_point();
+    t_env();
+    t_zram();
+    t_cached();
+    t_mem();
+    /* the state keys and the stores' round trip */
+    FILE *f = fopen(TD "/state", "w"); asb_s6_state(f); fclose(f);
+    CHK(has(TD "/state", "th_env=") && has(TD "/state", "th_budget_min=") && has(TD "/state", "th_games=3\n") && has(TD "/state", "mn_zram=supported\n") &&
+        has(TD "/state", "mn_cached_choice=48\n") && has(TD "/state", "mn_warm_runs=3\n"), "state keys");
+    unsigned pts = g_th.points, ses = g_th.sessions, runs = g_mn.warm_runs;
+    asb_s6_shutdown(W);
+    memset(&g_th, 0, sizeof(g_th)); g_th_loaded = 0; memset(&g_mn, 0, sizeof(g_mn)); g_mn_loaded = 0;
+    CHK(asb_th_load() == 0 && asb_mn_load() == 0, "the stores load back");
+    CHK(g_th.points == pts && g_th.sessions == ses && g_mn.warm_runs == runs && game("com.game.three") && game("com.game.three")->applied == 1 &&
+        game("com.game.three")->granted == 0, "the round trip (grants come from the desk again)");
+    put(TD "/thermal.bin", "garbage");
+    g_th_loaded = 0; CHK(asb_th_load() == 2 && g_th.magic == ASB_TH_MAGIC && !g_th.g[0].hash, "a bad store starts fresh");
+    if (!bad) puts("ok");
+    return bad ? 1 : 0;
+}
+X
+  "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread || fail "the fixture does not compile"
+  out="$(TZ=UTC "$T/t")" || { echo "$out" >&2; fail "runtime checks failed"; }
+  [ "$out" = ok ] || fail "unexpected output: $out"
+  # wiring: the governor ticks stage 6, the point reaches the writer in both branches, G6 hears a hot day
+  G="$ROOT/src/asb_governor.c"
+  grep -q '#include "asb_stage6.h"' "$G" && grep -q 'asb_th_tick(&_ti);' "$G" && grep -q 'asb_mn_tick(&_ni);' "$G" && grep -q 'asb_s6_state(f);' "$G" &&
+    grep -q 'asb_s6_shutdown(' "$G" || fail "the governor does not run stage 6"
+  [ "$(grep -c 'asb_th_apply_caps(&' "$G")" -ge 2 ] || fail "the point does not reach the writer in both branches"
+  grep -q 'if (g_th_heat_today) g_noexp_unusual = 1;' "$G" && grep -q 'g_un_ext_why = g_th_heat_today ? UNW_HEAT : 0;' "$G" || fail "a hot day does not reach G6 / U12"
+  grep -q 'sin.env_shift_c = g_smart_env_shift_c;' "$G" || fail "the session verdict does not hear the environment"
+  grep -q 'g_mn_run_fn = asb_s6_run_prefetch;' "$G" && grep -q 'asb_run_modscript("runtime/asb_morning_prefetch.sh", args);' "$G" || fail "the warm start does not use the prefetch owner"
+  for h in asb_thermal.h asb_memnight.h asb_stage6.h; do
+    grep -q "src/$h" "$ROOT/.github/workflows/build-test.yml" && grep -q "src/$h" "$ROOT/.github/workflows/build-release.yml" || fail "$h is not in the workflow source lists"
+  done
+  for s in asb_zram_recomp.sh asb_cached_procs.sh; do
+    grep -q "runtime/$s" "$ROOT/.github/workflows/build-test.yml" && grep -q "runtime/$s" "$ROOT/.github/workflows/build-release.yml" || fail "$s is not in the workflow lists"
+  done
+  grep -l 'ASB_MEASURE_BEGIN' "$ROOT"/src/asb_thermal.h "$ROOT"/src/asb_memnight.h "$ROOT"/src/asb_stage6.h 2>/dev/null | grep -q . && fail "stage 6 must not add measuring code"
+  awk '/ASB_MEASURE_BEGIN/,/ASB_MEASURE_END/' "$ROOT/src/asb_lab.h" | grep -Eq 'g_th_|asb_th_|g_mn_|asb_mn_' && fail "the measuring region uses stage 6 code (raise measure_gen)"
+  F="$ROOT/runtime/asb_lever_contract.tsv"
+  grep -q '^thermal_point|.*ceilings' "$F" || fail "thermal_point is not a ceilings lever in the contract"
+  for l in thermal_env zram_recomp cached_procs prefetch; do grep -q "^$l|" "$F" || fail "no contract for $l"; done
+  for c in config/governor.conf config/governor.conf.shipped; do
+    for k in smart_thermal_point=3 smart_zram_recomp=2 smart_cached_procs=2 smart_warm_start=3; do grep -qx "$k" "$ROOT/$c" || fail "$c lacks $k"; done
+  done
+  for k in smart_thermal_point smart_zram_recomp smart_cached_procs smart_warm_start; do
+    grep -q "^$k|" "$ROOT/config/key_ownership.tsv" || fail "$k has no owner row"
+    [ "$(grep -c "$k" "$ROOT/common/install.sh")" -ge 2 ] || fail "$k is not in both install.sh lists"
+  done
+  echo "PASS smart v8 stage 6: veto-cut sessions ask one step lower (report counts), the grant sets the point in the recipe and only lowers the caps (floors, holdout, off Smart), fewer drops at the same average, heat guard held 14 days, cool sessions step up, revoke; hot environment shifts the band and marks the day, warm/cool/stale; the budget; zram probe KRILIKD-only with reasons; cached by RAM; warm start trusted-only, never the front app, once an hour, launch and memory guards; summary, state, store round trip"
+)
+
+t_smart_v8_stage6_desk_runtime() (
+# Smart V8 stage 6 on the REAL authority desk (runtime/asb_smart_authority.sh with the real
+# asb_evolution.sh journal) and the REAL owners (runtime/asb_zram_recomp.sh on a fake zram sysfs,
+# runtime/asb_cached_procs.sh over a stubbed `cmd device_config`, runtime/asb_morning_prefetch.sh
+# apps/effect over a stubbed pm and a fake launch log), in sh, dash, mksh and busybox where present.
+# thermal: report 14 days, then autopilot per game; a point is journaled once; the G3 guard rolls
+# it back and holds it 14 days. zram: report, then ask; once granted the pages are marked idle 30
+# min into the learned night and the cold ones recompressed two hours later, on the charger or
+# screen off, once a night; on a kernel without the nodes it is hidden and a grant is withdrawn.
+# cached: report, then ask; the owner keeps the original, verifies every pass, puts the value back
+# once, and after the second override restores the original and hides the lever (does_not_hold).
+# warm: autopilot after 14 days; the measured effect at most every 30 minutes; the launch guard.
+# asbdiag's stage 6 section in English.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+DK="$ROOT/runtime/asb_smart_authority.sh"
+ZR="$ROOT/runtime/asb_zram_recomp.sh"
+CP="$ROOT/runtime/asb_cached_procs.sh"
+PF="$ROOT/runtime/asb_morning_prefetch.sh"
+fail() { echo "FAIL smart v8 stage 6 desk: $*" >&2; exit 1; }
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  for f in "$DK" "$ZR" "$CP" "$PF"; do $s -n "$f" || fail "syntax of ${f##*/} under $s"; done
+done
+for f in "$ZR" "$CP" "$PF"; do
+  grep -v '^[[:space:]]*#' "$f" | grep -Eq '(^|[^a-z_])sleep |while true|while :' && fail "${f##*/} must not poll or sleep"
+  grep -v '^[[:space:]]*#' "$f" | grep -Eq '(^|[^a-z_])(am|cmd activity) +(start|startservice|start-service|start-foreground-service|broadcast|force-stop|kill)|monkey|startActivity|killall|kill -' \
+    && fail "${f##*/} must never start or kill an app"
+done
+grep -q 'recomp_algorithm' "$ZR" && grep -q '> "$ZD/recomp_algorithm"' "$ZR" && fail "the zram owner must never write the algorithm"
+T0="$(mktemp -d)"; trap 'rm -rf "$T0"' EXIT
+
+# ---- the zram owner alone ----
+Z="$T0/z"; mkdir -p "$Z/zram"
+zr() { ASB_ZR_DIR="$Z/zram" ASB_ZR_KRILIKD="$Z/caps" ASB_ZR_OUT="$Z/out/zr.txt" ASB_ZR_HIST="$Z/hist" ASB_ZR_NOW=1800000000 "$@"; }
+# ---- the cached owner's stub ----
+B="$T0/b"; mkdir -p "$B"
+cat > "$B/cmd" <<'X'
+#!/bin/sh
+echo "cmd $*" >> "$DT/calls"
+case "$1 $2" in
+  "device_config get") if [ -f "$DT/dc" ]; then cat "$DT/dc"; else echo null; fi ;;
+  "device_config put") [ -f "$DT/dc_stuck" ] || echo "$5" > "$DT/dc" ;;
+  "device_config delete") rm -f "$DT/dc" ;;
+esac
+exit 0
+X
+chmod +x "$B/cmd"
+cp_() { DT="$C" PATH="$B:$PATH" ASB_CP_DIR="$C/auth" ASB_CP_NOW=1800000000 "$@"; }
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  # zram: hidden unless the KRILIKD kernel shows a secondary algorithm and the nodes
+  rm -rf "$Z/zram" "$Z/caps" "$Z/out" "$Z/hist"; mkdir -p "$Z/zram"
+  [ "$(zr $s "$ZR" probe)" = "supported=0|why=stock_kernel" ] || fail "$s: zram probe on the stock kernel: $(zr $s "$ZR" probe)"
+  o="$(zr $s "$ZR" mark)"; [ "$o" = "result=hidden|supported=0|why=stock_kernel" ] || fail "$s: zram mark on the stock kernel: $o"
+  [ -e "$Z/zram/idle" ] && fail "$s: the stock kernel's zram was touched"
+  echo caps > "$Z/caps"
+  [ "$(zr $s "$ZR" probe)" = "supported=0|why=no_recomp_node" ] || fail "$s: no recomp node"
+  printf 'lzo [lzo-rle] lz4\n#1: lzo lz4\n' > "$Z/zram/recomp_algorithm"
+  [ "$(zr $s "$ZR" probe)" = "supported=0|why=no_secondary_algorithm" ] || fail "$s: no secondary algorithm"
+  printf 'lzo [lzo-rle] lz4\n#1: lzo lzo-rle lz4 [zstd]\n' > "$Z/zram/recomp_algorithm"
+  [ "$(zr $s "$ZR" probe)" = "supported=0|why=no_recompress_or_idle_node" ] || fail "$s: no idle node"
+  : > "$Z/zram/idle"; : > "$Z/zram/recompress"
+  echo '  4096000  2048000  1048576        0  1048576      0        0        0        0' > "$Z/zram/mm_stat"
+  [ "$(zr $s "$ZR" probe)" = "supported=1|why=ok|algo=zstd" ] || fail "$s: supported: $(zr $s "$ZR" probe)"
+  [ "$(zr $s "$ZR" mark)" = "result=marked|at=1800000000" ] && [ "$(cat "$Z/zram/idle")" = all ] || fail "$s: mark"
+  o="$(zr env ASB_ZR_MAX_PAGES=999999 $s "$ZR" run)"
+  [ "$o" = "result=ok|at=1800000000|algo=zstd|max_pages=262144|used_kib_before=1024|used_kib_after=1024|saved_kib=0" ] || fail "$s: run: $o"
+  [ "$(cat "$Z/zram/recompress")" = "type=idle max_pages=262144" ] || fail "$s: the recompress request: $(cat "$Z/zram/recompress")"
+  [ "$(cat "$Z/hist")" = "$o" ] && [ "$(cat "$Z/out/zr.txt")" = "$o" ] || fail "$s: the run is not recorded"
+  [ "$(zr $s "$ZR" status | tail -n 1)" = "$o" ] || fail "$s: status"
+  [ "$(cat "$Z/zram/recomp_algorithm" | tail -n 1)" = "#1: lzo lzo-rle lz4 [zstd]" ] || fail "$s: the algorithm was written"
+  [ "$(zr $s "$ZR" bogus)" = result=bad_request ] || fail "$s: bad request"
+  # cached: bounds, the original kept, readback, overrides, hidden, restore
+  C="$T0/c_$(printf '%s' "$s" | tr -c 'a-z' '_')"; rm -rf "$C"; mkdir -p "$C"
+  for v in 8 200 abc ''; do o="$(cp_ $s "$CP" apply $v)"; [ "$o" = result=bad_request ] || fail "$s: cached apply '$v': $o"; done
+  echo 32 > "$C/dc"
+  o="$(cp_ $s "$CP" apply 48)"; [ "$o" = "result=ok|value=48|readback=48|was=32" ] || fail "$s: cached apply: $o"
+  [ "$(cat "$C/auth/cached_orig")" = 32 ] && [ "$(cat "$C/auth/cached_state")" = "value=48|at=1800000000|checks=0|overrides=0" ] || fail "$s: cached state"
+  o="$(cp_ $s "$CP" apply 64)"; [ "$(cat "$C/auth/cached_orig")" = 32 ] || fail "$s: a second apply lost the original"
+  cp_ $s "$CP" apply 48 >/dev/null
+  [ "$(cp_ $s "$CP" verify)" = "result=holds|value=48|checks=1|overrides=0" ] || fail "$s: verify holds"
+  echo 32 > "$C/dc"
+  [ "$(cp_ $s "$CP" verify)" = "result=overridden|value=48|seen=32|overrides=1" ] && [ "$(cat "$C/dc")" = 48 ] || fail "$s: first override not put back"
+  echo 32 > "$C/dc"
+  [ "$(cp_ $s "$CP" verify)" = "result=does_not_hold|value=48|seen=32|overrides=2" ] || fail "$s: second override"
+  [ "$(cat "$C/dc")" = 32 ] && [ ! -f "$C/auth/cached_orig" ] && [ ! -f "$C/auth/cached_state" ] || fail "$s: the original is not back"
+  grep -q '^does_not_hold|1800000000|value=48|seen=32$' "$C/auth/cached_hidden" || fail "$s: not hidden: $(cat "$C/auth/cached_hidden" 2>/dev/null)"
+  case "$(cp_ $s "$CP" apply 48)" in result=hidden*) ;; *) fail "$s: a hidden lever applied again" ;; esac
+  [ "$(cp_ $s "$CP" status | head -n 1)" = "hidden=does_not_hold|1800000000|value=48|seen=32" ] || fail "$s: status hidden"
+  rm -f "$C/auth/cached_hidden" "$C/dc"
+  o="$(cp_ $s "$CP" apply 64)"; [ "$o" = "result=ok|value=64|readback=64|was=null" ] || fail "$s: apply over an unset value: $o"
+  [ "$(cp_ $s "$CP" restore)" = "result=restored|was=null" ] && [ ! -f "$C/dc" ] || fail "$s: an unset value is deleted again"
+  [ "$(cp_ $s "$CP" restore)" = result=nothing ] || fail "$s: restore twice"
+  touch "$C/dc_stuck"; echo 32 > "$C/dc"
+  o="$(cp_ $s "$CP" apply 48)"; [ "$o" = "result=failed|value=48|readback=32" ] && [ ! -f "$C/auth/cached_orig" ] || fail "$s: a value that does not read back: $o"
+  rm -f "$C/dc_stuck"
+  grep -Eq 'cmd (activity|am) ' "$C/calls" && fail "$s: the cached owner used activity commands"
+done
+
+# ---- the prefetch's warm start and effect ----
+P="$T0/pf"; mkdir -p "$P/bin" "$P/fs/data/app/~~a/com.next.a-1/oat/arm64" "$P/fs/data/app/~~b/com.next.b-2"
+dd if=/dev/zero of="$P/fs/data/app/~~a/com.next.a-1/base.apk" bs=1024 count=40 2>/dev/null
+dd if=/dev/zero of="$P/fs/data/app/~~a/com.next.a-1/oat/arm64/base.odex" bs=1024 count=10 2>/dev/null
+dd if=/dev/zero of="$P/fs/data/app/~~b/com.next.b-2/base.apk" bs=1024 count=30 2>/dev/null
+cat > "$P/bin/pm" <<'X'
+#!/bin/sh
+echo "pm $*" >> "$PT/calls"
+case "$2" in
+  com.next.a) echo 'package:/data/app/~~a/com.next.a-1/base.apk' ;;
+  com.next.b) echo 'package:/data/app/~~b/com.next.b-2/base.apk' ;;
+esac
+X
+for b in cmd am; do printf '#!/bin/sh\necho "%s $*" >> "$PT/calls"\n' "$b" > "$P/bin/$b"; done
+chmod +x "$P/bin/"*
+pf() { PT="$P" PATH="$P/bin:$PATH" ASB_PF_ROOT="$P/fs" ASB_PF_OUT="$P/out/morning.txt" ASB_PF_WARM_OUT="$P/out/warm.txt" ASB_PF_WARM_LOG="$P/auth/warm_log" \
+  ASB_PF_LAUNCHER="$P/auth/launcher" ASB_PF_LAUNCH="$P/launch" ASB_PF_EFFECT="$P/out/effect.txt" ASB_PF_NOW="${PNOW:-1800000000}" "$@"; }
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  rm -rf "$P/out" "$P/auth" "$P/calls"
+  o="$(pf $s "$PF" apps 'com.next.a:bad..pkg:com.next.b:com.next.a')"
+  [ "$o" = "result=ok|at=1800000000|mode=warm|apps=2|files=3|kib=80|skipped=0|list=com.next.a:com.next.b|started_processes=0" ] || fail "$s: warm apps: $o"
+  [ "$(cat "$P/out/warm.txt")" = "$o" ] || fail "$s: the warm result file"
+  [ "$(cat "$P/auth/warm_log")" = "$(printf '1800000000|com.next.a\n1800000000|com.next.b')" ] || fail "$s: the warm log"
+  grep -Eq '^(am|cmd) ' "$P/calls" && fail "$s: the warm start called am/cmd: $(cat "$P/calls")"
+  [ "$(pf $s "$PF" apps 'bad..pkg')" = result=no_apps ] || fail "$s: no valid app"
+  [ ! -f "$P/out/morning.txt" ] || fail "$s: the warm start wrote the morning result"
+  pf $s "$PF" status | grep -qx "warm_$o" || fail "$s: status lacks the warm line"
+  # the effect: cold starts within 30 min after a prefetch of the same app against its other cold starts
+  : > "$P/launch"
+  for i in 1 2 3 4 5 6; do
+    echo "$((1800000000 + i * 60))|com.next.a|$((400 + i))|1" >> "$P/launch"
+    echo "$((1800000000 + 7200 + i * 60))|com.next.a|$((600 + i))|1" >> "$P/launch"
+  done
+  echo "1800000100|com.next.a|100|0" >> "$P/launch"; echo "1800000100|com.never.warmed|50|1" >> "$P/launch"
+  o="$(PNOW=1800010000 pf $s "$PF" effect)"
+  [ "$o" = "effect|at=1800010000|apps=1|after_n=6|after_ms=403|other_n=6|other_ms=603|verdict=faster" ] || fail "$s: effect: $o"
+  grep -qx 'app|com.next.a|after_n=6|after_ms=403|other_n=6|other_ms=603' "$P/out/effect.txt" || fail "$s: the per-app line"
+  head -n 3 "$P/launch" > "$P/l2"; mv "$P/l2" "$P/launch"
+  case "$(pf $s "$PF" effect)" in *"|verdict=needs_launch_data") ;; *) fail "$s: thin data gave a verdict" ;; esac
+  rm -f "$P/launch"
+  [ "$(PNOW=5 pf $s "$PF" effect)" = "effect|at=5|apps=0|after_n=0|after_ms=-1|other_n=0|other_ms=-1|verdict=needs_launch_data" ] || fail "$s: no launch log"
+done
+
+# ---- asbdiag: the real stage 6 section over a summary ----
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+awk '/^_s6f=\/dev\/.asb\/smart_heat.txt$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$ROOT/tools/asb_diag.sh" \
+  | sed "s#^_s6f=/dev/.asb/smart_heat.txt#_s6f=\"\$S6F\"#; s#/data/adb/asb/smart_auth/#\$S6D/#g" > "$T0/diag6.sh"
+grep -q 'Smart games, heat and kernel (stage 6)' "$T0/diag6.sh" || fail "the asbdiag stage 6 section was not found"
+grep -q '/data/adb/asb/smart_auth/zram_hist' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not read the zram history"
+mkdir -p "$T0/d6"
+d6() { printf '%s\n' "$1" > "$T0/s6.txt"; S6F="$T0/s6.txt" S6D="$T0/d6" sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { :; }; . "$0"' "$T0/diag6.sh"; }
+SUM6='thermal|level=3|env=hot|rest_dc=420|norm_dc=300|shift_c=4|heat_day=1|heat_days=2|sensor=skin|now_dc=450|line_dc=460|rise_x10=100|budget_min=1|left_min=30|short=1|game=com.game.one|len_min=12|len_src=game|lower=1|fps_x10=598|sessions=9|vetoes=3|guards=1|points=2|would=1
+game|com.game.one|applied=1|want=1|granted=1|len_min=12|len_src=game|sessions=6|l0=3:3:10:1000:500:455|l1=3:0:0:0:500:440|l2=0|l3=0|verdict=fewer_drops_same_average|vs=1|guard=-|why=granted
+zram|supported=0|why=stock_kernel|algo=-|kernel=stock|level=2|granted=0|guard=-
+cached|ram_kb=11744051|choice=48|why=ram_11gib|level=2|granted=0|guard=-
+warm|level=3|trusted=1|runs=4|would=2|apps=7|failed=0|granted=1|guard=-|last_at=1|last=com.next.a:com.next.b|after_n=6|after_ms=403|other_n=6|other_ms=603|verdict=faster'
+echo 'does_not_hold|1800000000|value=48|seen=32' > "$T0/d6/cached_hidden"
+o="$(d6 "$SUM6")"
+printf '%s\n' "$o" | grep -qx '  environment (A7)     : hot · resting battery 42.0 C vs norm 30.0 C · pre-lean 4 C earlier · hot day 1 (2 so far)' || fail "asbdiag environment: $o"
+printf '%s\n' "$o" | grep -qx '  thermal budget (A7)  : 1 min to the veto line · skin 45.0 C of 46.0 C · rise 1.00 C a minute · rest of the session 30 min · short 1' || fail "asbdiag budget: $o"
+printf '%s\n' "$o" | grep -q '^  game point (A6/R10)  : smart_thermal_point=3 · in front com.game.one (usual 12 min from game) · lower now 1 step' || fail "asbdiag game point: $o"
+printf '%s\n' "$o" | grep -q '^    game com.game.one applied=1 .*verdict=fewer_drops_same_average' || fail "asbdiag per game: $o"
+printf '%s\n' "$o" | grep -qx '  night zram (T6)      : hidden (stock_kernel, kernel stock) · smart_zram_recomp=2 · granted 0 · guard -' || fail "asbdiag zram: $o"
+printf '%s\n' "$o" | grep -q '^  cached procs (T7)    : 48 for this RAM (ram_11gib) .*HIDDEN: the system did not keep the value (does not hold), the original is back$' || fail "asbdiag cached: $o"
+printf '%s\n' "$o" | grep -qx '    effect: cold starts after a prefetch 403 ms (n=6) vs other 603 ms (n=6): faster' || fail "asbdiag warm effect: $o"
+o="$(S6F="$T0/none" S6D="$T0/d6" sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { :; }; . "$0"' "$T0/diag6.sh")"
+[ "$o" = "  Smart games, heat and kernel (stage 6): no summary from the governor yet" ] || fail "asbdiag without a summary: $o"
+LC_ALL=C grep -q "$(printf '[\320\321]')" "$ROOT/tools/asb_diag.sh" && fail "asbdiag must stay English (Cyrillic found)"
+
+# ---- the desk ----
+scenario() {
+SH="$1"; T="$T0/$(printf '%s' "$SH" | tr -c 'a-z' '_')"
+rm -rf "$T"; mkdir -p "$T/bin" "$T/mod/config" "$T/psy" "$T/psyroot/usb" "$T/net" "$T/logs" "$T/zram"
+cat > "$T/mod/config/governor.conf" <<'C'
+smart_refresh=0
+smart_bg_apps=0
+smart_doze=0
+smart_radio=0
+smart_charge_wake=0
+smart_quiet_night=0
+smart_unusual=0
+smart_morning=0
+smart_thermal_point=3
+smart_zram_recomp=2
+smart_cached_procs=2
+smart_warm_start=3
+smart_daily_changes=2
+doze_level=stock
+night_charge_enable=0
+C
+printf 'night_auto_ready=1\nnight_sleep_min=1380\nnight_wake_min=420\nscreen=1\n' > "$T/state"
+for b in pm dumpsys settings am; do printf '#!/bin/sh\necho "%s $*" >> "$DT/calls"\n' "$b" > "$T/bin/$b"; done
+cp "$B/cmd" "$T/bin/cmd"
+chmod +x "$T/bin/"*
+echo 80 > "$T/psy/capacity"; echo Discharging > "$T/psy/status"; echo 0 > "$T/psyroot/usb/online"; echo 300 > "$T/psy/temp"
+: > "$T/t11"; : > "$T/ws"; echo caps > "$T/caps"
+printf 'lzo [lzo-rle]\n#1: lzo [zstd]\n' > "$T/zram/recomp_algorithm"; : > "$T/zram/idle"; : > "$T/zram/recompress"
+echo '4096000 2048000 2097152 0 2097152 0 0 0 0' > "$T/zram/mm_stat"
+echo 32 > "$T/dc"
+NOW=1800000000; MIN=720; TODAY=20833
+run() {
+  DT="$T" PATH="$T/bin:$PATH" MODDIR="$T/mod" \
+  ASB_AU_DIR="$T/desk" ASB_AU_CONF="$T/mod/config/governor.conf" ASB_AU_STATE="$T/state" ASB_AU_SUM="$T/sum" \
+  ASB_AU_T11="$T/t11" ASB_AU_WS="$T/ws" ASB_AU_PSY="$T/psy" ASB_AU_PSYROOT="$T/psyroot" ASB_AU_KE="$T/energy" \
+  ASB_AU_NET="$T/net" ASB_AU_S7="$ROOT/runtime/asb_smart7.sh" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" \
+  ASB_AU_DOZE="$T/nodoze" ASB_AU_NC="$T/nonc" ASB_AU_SAFE="$T/safe" ASB_AU_LOGS="$T/logs" ASB_AU_LOGLOCK="$T/nolock" \
+  ASB_AU_KEEP="$T/keep" ASB_AU_NOTIF="$T/nf" ASB_AU_S7EVID="$T/s7/evidence" ASB_AU_S5="$T/goal" ASB_AU_PREFETCH="$PF" \
+  ASB_AU_S6="$T/heat" ASB_AU_ZRAM="$ZR" ASB_AU_CACHED="$CP" \
+  ASB_ZR_DIR="$T/zram" ASB_ZR_KRILIKD="$T/caps" ASB_ZR_OUT="$T/zr.txt" ASB_ZR_NOW="$NOW" ASB_CP_NOW="$NOW" \
+  ASB_PF_LAUNCH="$T/launch" ASB_PF_EFFECT="$T/effect.txt" ASB_PF_NOW="$NOW" \
+  ASB_AU_NOW="$NOW" ASB_AU_MIN="$MIN" $SH "$DK" "$@"
+}
+st() { run status; }
+setst() { awk -F= -v k="$1" '$1 != k' "$T/state" > "$T/st.t"; echo "$1=$2" >> "$T/st.t"; mv "$T/st.t" "$T/state"; }
+pid_of() { awk -F'|' -v c="$1" -v t="$2" '$2 == c && $3 == t && $7 == "pending" { print $1; exit }' "$T/desk/proposals" 2>/dev/null; }
+heat() { printf '# Smart V8 stage 6: games, heat, kernel\nat=%s\n%s' "$NOW" "$1" > "$T/heat"; }
+L_TH='thermal|level=3|env=normal|rest_dc=300|norm_dc=300|shift_c=0|heat_day=0|heat_days=0|sensor=skin|now_dc=400|line_dc=460|rise_x10=0|budget_min=holds|left_min=-1|short=0|game=-|len_min=-1|len_src=-|lower=0|fps_x10=-1|sessions=3|vetoes=3|guards=0|points=0|would=3'
+L_G='game|com.game.one|applied=0|want=1|granted=0|len_min=12|len_src=game|sessions=3|l0=3:3:10:1000:500:455|l1=0|l2=0|l3=0|verdict=needs_sessions|vs=0|guard=-|why=veto_before_habit'
+L_Z='zram|supported=1|why=ok|algo=zstd|kernel=krilikd|level=2|granted=0|guard=-'
+L_C='cached|ram_kb=11744051|choice=48|why=ram_11gib|level=2|granted=0|guard=-'
+L_W='warm|level=3|trusted=1|runs=0|would=1|apps=0|failed=0|granted=0|guard=-|last_at=0|last=-|after_n=0|after_ms=-1|other_n=0|other_ms=-1|verdict=needs_launch_data'
+WANT="$(printf 'want|thermal|com.game.one|1|veto_before_habit\nwant|thermal|<bad pkg>|1|veto_before_habit\nwant|zram|night|recompress|secondary_zstd\nwant|cached|procs|48|ram_11gib\nwant|warm|apps|prefetch|trusted_next_app')"
+heat "$(printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$L_TH" "$L_G" "$L_Z" "$L_C" "$L_W" "$WANT")"
+
+# ---- report only for 14 days ----
+run tick
+s="$(st)"
+for c in 'thermal|3|1|1|14|1' 'zram|2|1|1|14|1' 'cached|2|1|1|14|1' 'warm|3|1|1|14|1'; do
+  printf '%s\n' "$s" | grep -qx "class|$c" || fail "$SH: report period: want class|$c, got $(printf '%s\n' "$s" | grep "^class|${c%%|*}|")"
+done
+[ -s "$T/desk/proposals" ] && fail "$SH: a proposal in the report period"
+[ -s "$T/desk/granted" ] && fail "$SH: a grant in the report period"
+for l in "$L_TH" "$L_G" "$L_Z" "$L_C" "$L_W"; do printf '%s\n' "$s" | grep -qxF "$l" || fail "$SH: status lacks ${l%%|*}"; done
+printf '%s\n' "$s" | grep -q '^want|' && fail "$SH: the status leaked a raw want line"
+[ "$(cat "$T/dc")" = 32 ] || fail "$SH: cached written in the report period"
+[ -s "$T/zram/recompress" ] || [ -s "$T/zram/idle" ] && fail "$SH: zram touched in the report period"
+
+# ---- after 14 days: thermal and warm act by themselves (one a pass), zram and cached ask ----
+printf 'thermal|14|%s\nzram|14|%s\ncached|14|%s\nwarm|14|%s\n' $((TODAY - 1)) $((TODAY - 1)) $((TODAY - 1)) $((TODAY - 1)) > "$T/desk/ladder"
+run tick
+grep -q '^thermal|com.game.one|1|smart|' "$T/desk/granted" || fail "$SH: thermal autopilot: $(cat "$T/desk/granted" 2>/dev/null)"
+grep -q '^thermal|<bad' "$T/desk/granted" && fail "$SH: a bad package was granted"
+grep -q 'note:apply|.*class=thermal;target=com.game.one;value=1;why=veto_before_habit;by=smart' "$T/desk/journal" || fail "$SH: the thermal grant is not journaled"
+grep -q '^warm|' "$T/desk/granted" && fail "$SH: two automatic grants in one pass"
+zid="$(pid_of zram night)"; cid="$(pid_of cached procs)"
+[ -n "$zid" ] && [ -n "$cid" ] || fail "$SH: zram/cached did not ask: $(cat "$T/desk/proposals" 2>/dev/null)"
+grep -q "|zram|night|recompress|secondary_zstd|" "$T/desk/proposals" && grep -q "|cached|procs|48|ram_11gib|" "$T/desk/proposals" || fail "$SH: the proposals' values"
+NOW=$((NOW + 300)); run tick
+grep -q '^warm|apps|prefetch|smart|' "$T/desk/granted" || fail "$SH: warm autopilot: $(cat "$T/desk/granted")"
+# the daily limit: two automatic changes in 24 h
+heat "$(printf '%s\nwant|thermal|com.game.two|1|budget_short\n' "$(cat "$T/heat")")"
+NOW=$((NOW + 300)); run tick
+grep -q '^thermal|com.game.two|' "$T/desk/granted" && fail "$SH: beyond the daily limit"
+
+# ---- a point is journaled once ----
+heat "$(printf '%s\n%s\n%s\nwant|zram|night|recompress|secondary_zstd\nwant|cached|procs|48|ram_11gib\npoint|thermal|com.game.one|1|granted|%s\n' "$L_TH" "$L_Z" "$L_C" "$NOW")"
+NOW=$((NOW + 300)); run tick; NOW=$((NOW + 300)); run tick
+[ "$(grep -c 'note:verdict|.*class=thermal;target=com.game.one;point=1;why=granted' "$T/desk/journal")" = 1 ] || fail "$SH: the point is not journaled exactly once"
+
+# ---- cached: accept, verify, an override put back, the second hides it ----
+[ "$(run accept "$cid")" = result=ok ] || fail "$SH: cached accept"
+[ "$(cat "$T/dc")" = 48 ] && [ "$(cat "$T/desk/cached_orig")" = 32 ] || fail "$SH: cached not applied through the owner"
+grep -q '^cached|procs|48|user|' "$T/desk/granted" || fail "$SH: the cached grant"
+NOW=$((NOW + 300)); run tick
+grep -q '^value=48|.*|checks=1|overrides=0$' "$T/desk/cached_state" || fail "$SH: verify on the pass: $(cat "$T/desk/cached_state")"
+st | grep -q '^cached_state|value=48|' || fail "$SH: the status lacks the cached state"
+echo 32 > "$T/dc"; NOW=$((NOW + 300)); run tick
+[ "$(cat "$T/dc")" = 48 ] || fail "$SH: the first override was not put back"
+grep -q 'note:verdict|.*class=cached;target=procs;result=overridden' "$T/desk/journal" || fail "$SH: the override is not journaled"
+echo 32 > "$T/dc"; NOW=$((NOW + 300)); run tick
+[ "$(cat "$T/dc")" = 32 ] && [ -f "$T/desk/cached_hidden" ] || fail "$SH: the second override did not restore and hide"
+grep -q '^cached|' "$T/desk/granted" && fail "$SH: the cached grant survived does_not_hold"
+grep -q 'note:restore|.*class=cached;target=procs;value=48;why=does_not_hold' "$T/desk/journal" || fail "$SH: does_not_hold is not journaled"
+st | grep -qx 'cached_hidden=does_not_hold' || fail "$SH: the status does not say hidden"
+NOW=$((NOW + 300)); run tick
+[ -n "$(pid_of cached procs)" ] && fail "$SH: a hidden lever asked again"
+
+# ---- zram: accept, then the night ----
+[ "$(run accept "$zid")" = result=ok ] || fail "$SH: zram accept"
+grep -q '^zram|night|recompress|user|' "$T/desk/granted" || fail "$SH: the zram grant"
+MIN=1400; setst screen 0; NOW=$((NOW + 300)); run tick
+[ -s "$T/zram/idle" ] && fail "$SH: marked before sleep+30"
+MIN=1415; setst screen 1; NOW=$((NOW + 300)); run tick
+[ -s "$T/zram/idle" ] && fail "$SH: marked with the screen on and off the charger"
+setst screen 0; NOW=$((NOW + 300)); run tick
+[ "$(cat "$T/zram/idle")" = all ] || fail "$SH: not marked 30 min into the night"
+grep -q 'note:window|.*class=zram;target=night;state=marked;result=marked' "$T/desk/journal" || fail "$SH: the mark is not journaled"
+: > "$T/zram/idle"; MIN=1440; NOW=$((NOW + 1500)); run tick
+[ -s "$T/zram/idle" ] && fail "$SH: marked twice a night"
+[ -s "$T/zram/recompress" ] && fail "$SH: recompressed before two hours"
+MIN=95; NOW=$((NOW + 6000)); run tick
+[ "$(cat "$T/zram/recompress")" = "type=idle max_pages=65536" ] || fail "$SH: not recompressed two hours later: $(cat "$T/zram/recompress")"
+grep -q 'note:window|.*class=zram;target=night;state=recompressed;result=ok;.*algo=zstd;max_pages=65536;used_kib_before=2048;used_kib_after=2048;saved_kib=0' "$T/desk/journal" || fail "$SH: the run is not journaled"
+st | grep -q '^zram_last|result=ok|' || fail "$SH: the status lacks the last night"
+: > "$T/zram/recompress"; MIN=100; NOW=$((NOW + 300)); run tick
+[ -s "$T/zram/recompress" ] && fail "$SH: recompressed twice a night"
+# another kernel: the lever hides and the grant goes
+heat "$(printf '%s\nzram|supported=0|why=stock_kernel|algo=-|kernel=stock|level=2|granted=1|guard=-\n' "$L_TH")"
+NOW=$((NOW + 300)); run tick
+grep -q '^zram|' "$T/desk/granted" && fail "$SH: the zram grant survived a hidden lever"
+grep -q 'note:restore|.*class=zram;target=night;.*why=hidden' "$T/desk/journal" || fail "$SH: hidden is not journaled"
+
+# ---- guards: thermal and warm roll back and are held 14 days ----
+heat "$(printf '%s\nguard|thermal|com.game.one|heat\nguard|warm|apps|launch_time\n' "$L_TH")"
+NOW=$((NOW + 300)); run tick
+grep -q '^thermal|com.game.one|' "$T/desk/granted" && fail "$SH: the thermal guard did not roll back"
+grep -q '^warm|' "$T/desk/granted" && fail "$SH: the warm guard did not roll back"
+grep -q 'note:rollback|.*class=thermal;target=com.game.one;.*why=guard;heat' "$T/desk/journal" && grep -q 'note:rollback|.*class=warm;target=apps;.*why=guard;launch_time' "$T/desk/journal" || fail "$SH: the rollbacks are not journaled"
+grep -q "^thermal|com.game.one|$NOW|1209600$" "$T/desk/held" || fail "$SH: the thermal rollback is not held 14 days"
+heat "$(printf '%s\nwant|thermal|com.game.one|1|veto_before_habit\nwant|warm|apps|prefetch|trusted_next_app\n' "$L_TH")"
+NOW=$((NOW + 86400)); run tick
+grep -q '^thermal|com.game.one|' "$T/desk/granted" && fail "$SH: a held game was granted again"
+grep -q '^warm|' "$T/desk/granted" && fail "$SH: a held warm start was granted again"
+
+# ---- warm: the measured effect at most every 30 minutes ----
+printf '%s|com.next.a\n' "$NOW" > "$T/desk/warm_log"
+echo "$((NOW + 60))|com.next.a|400|1" > "$T/launch"
+NOW=$((NOW + 600)); run tick
+grep -q '^effect|.*|after_n=1|' "$T/effect.txt" || fail "$SH: the effect was not measured: $(cat "$T/effect.txt" 2>/dev/null)"
+rm -f "$T/effect.txt"; NOW=$((NOW + 600)); run tick
+[ -f "$T/effect.txt" ] && fail "$SH: the effect was measured twice in 30 minutes"
+NOW=$((NOW + 1300)); run tick
+[ -f "$T/effect.txt" ] || fail "$SH: the effect was not measured again after 30 minutes"
+
+# ---- the user's level wins; restore-all ----
+sed -i 's/^smart_thermal_point=3/smart_thermal_point=0/' "$T/mod/config/governor.conf"
+NOW=$((NOW + 300)); run tick
+st | grep -q '^class|thermal|0|0|' || fail "$SH: smart_thermal_point=0: $(st | grep '^class|thermal')"
+grep -Eq '^am |^cmd (activity|package)' "$T/calls" 2>/dev/null && fail "$SH: the desk started something: $(grep -E '^(am|cmd) ' "$T/calls")"
+run verify | grep -qx 'journal=ok' || fail "$SH: the journal does not verify: $(run verify)"
+run restore-all >/dev/null
+grep -q . "$T/desk/granted" 2>/dev/null && fail "$SH: restore-all left grants"
+:
+}
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  scenario "$s"
+done
+echo "PASS smart v8 stage 6 desk: thermal reports 14 days then autopilot within the daily limit, points journaled once, guard rollback held 14 days; zram asks, marks 30 min into the night and recompresses 2 h later once a night (charger or screen off), hidden on another kernel; cached asks, keeps the original, verifies every pass, puts one override back, hides after the second (does_not_hold); warm effect every 30 min, launch guard; owners and asbdiag section (sh/dash/mksh/busybox)"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

@@ -212,6 +212,10 @@ smart_proof|internal|engine_or_derived|native
 smart_unusual|internal|engine_or_derived|both
 smart_morning|internal|engine_or_derived|both
 smart_last_until|internal|engine_or_derived|native
+smart_thermal_point|internal|engine_or_derived|both
+smart_zram_recomp|internal|engine_or_derived|both
+smart_cached_procs|internal|engine_or_derived|both
+smart_warm_start|internal|engine_or_derived|both
 smart_ws_pins|internal|engine_or_derived|native
 smart_microwake|internal|engine_or_derived|native
 smart_smooth|internal|engine_or_derived|native
