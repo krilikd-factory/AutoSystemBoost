@@ -1392,15 +1392,28 @@ static int asb_lab_app_slot(uint64_t hash) {
     return -1;
 }
 
+/* Smart V8 (A2): the recipe layer (asb_recipe.h) keeps a decided app lean as the app's own
+ * recipe. With these set, the three slots are experiment slots for the top eight apps: an app
+ * whose decided lean is kept as a recipe (and not due for its 21-day re-check) needs no slot, and
+ * a decided slot whose app is kept that way makes room for the next app without one. An app that
+ * comes back for its re-check starts from the lean its recipe holds (the lab then tries the step
+ * back to the default, as in any re-check). NULL: the three dearest apps, as before. */
+#define LAB_APP_CANDS 8
+static int (*g_lab_app_banked)(uint64_t hash) = NULL;
+static int (*g_lab_app_seed)(uint64_t hash) = NULL;
+static unsigned long g_lab_app_rotations = 0;
+
 /* The three apps that cost the most, from the energy table (ordered, dearest first). A slot
  * keeps its app while the app stays in the top three, or for 14 days after it left. */
 static void asb_lab_pick_apps(const asb_lab_app_cand_t *c, int n, long wall) {
-    if (n > LAB_APPS) n = LAB_APPS;
+    int lim = g_lab_app_banked ? LAB_APP_CANDS : LAB_APPS;
+    if (n > lim) n = lim;
     for (int i = 0; i < n; i++) {
         if (!c[i].hash || !c[i].pkg || !*c[i].pkg) continue;
         int s = asb_lab_app_slot(c[i].hash);
         if (s >= 0) { g_lab.k[LAB_APP0 + s].last_ts = (uint32_t)wall; continue; }
-        int pick = -1;
+        if (g_lab_app_banked && g_lab_app_banked(c[i].hash)) continue;
+        int pick = -1, rot = 0;
         for (int j = 0; j < LAB_APPS && pick < 0; j++) if (!g_lab.k[LAB_APP0 + j].key) pick = j;
         for (int j = 0; j < LAB_APPS && pick < 0; j++) {
             asb_lab_knob_t *kn = &g_lab.k[LAB_APP0 + j];
@@ -1408,7 +1421,15 @@ static void asb_lab_pick_apps(const asb_lab_app_cand_t *c, int n, long wall) {
             for (int q = 0; q < n; q++) if (c[q].hash == kn->key) still = 1;
             if (!still && wall - (long)kn->last_ts >= ASB_LAB_APP_STALE_S) pick = j;
         }
+        if (pick < 0 && g_lab_app_banked)
+            for (int j = 0; j < LAB_APPS; j++) {
+                const asb_lab_knob_t *kn = &g_lab.k[LAB_APP0 + j];
+                if (!kn->converged || !g_lab_app_banked(kn->key)) continue;
+                if (g_lab_on.active && g_lab_on.knob == LAB_APP0 + j) continue;
+                if (pick < 0 || kn->conv_ts < g_lab.k[LAB_APP0 + pick].conv_ts) { pick = j; rot = 1; }
+            }
         if (pick < 0) continue;
+        if (rot) g_lab_app_rotations++;
         if (g_lab_on.active && g_lab_on.knob == LAB_APP0 + pick) g_lab_on.active = 0;
         asb_lab_knob_t *kn = &g_lab.k[LAB_APP0 + pick];
         memset(kn, 0, sizeof(*kn));
@@ -1417,6 +1438,14 @@ static void asb_lab_pick_apps(const asb_lab_app_cand_t *c, int n, long wall) {
         kn->tried = 1;
         kn->mver = g_lab_mver[LAB_APP0 + pick];
         kn->last_ts = (uint32_t)wall;
+        if (g_lab_app_seed) {
+            int a = g_lab_app_seed(kn->key);
+            if (a > 0 && a < asb_lab_narms(LAB_APP0 + pick)) {
+                kn->champion = kn->challenger = (uint8_t)a;
+                kn->tried = (uint8_t)(1u << a);
+                kn->last_verdict = LAB_V_RETEST_AGE;
+            }
+        }
         g_lab_dirty = 1;
     }
 }
