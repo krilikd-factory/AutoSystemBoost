@@ -3721,7 +3721,8 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
         g_unlock_on_ms = now_ms;
         g_unlock_touch_used = 0;
         arm = 1;
-        g_unlock_arm_why = asb_gl_screen_on((long)time(NULL), profile_idx == PROFILE_SMART) ? "glance" : "screen on";
+        g_unlock_arm_why = "screen on";
+        if (asb_gl_screen_on((long)time(NULL), profile_idx == PROFILE_SMART)) g_unlock_arm_why = "glance";
     } else if (touch_kick && !g_unlock_touch_used && g_unlock_on_ms > 0 &&
                now_ms - g_unlock_on_ms <= ASB_UNLOCK_TOUCH_WINDOW_MS) {
         g_unlock_touch_used = 1;
