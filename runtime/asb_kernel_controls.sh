@@ -377,6 +377,10 @@ asb_kc_smart_value() {
   esac
 }
 asb_kc_smart_plan() { printf '%s\n' "$ASB_KC_STATE/smart.plan"; }
+asb_kc_t5_ttl() {
+  _akt_v="$(sed -n 's/^min_ttl_ms=//p' "${ASB_SMC_FILE:-/dev/.asb/smart_mem_choice}" 2>/dev/null | head -n 1 | tr -dc '0-9')"
+  case "$_akt_v" in 1000|2000) printf '%s\n' "$_akt_v" ;; esac
+}
 asb_kc_smart() {
   _aksm_hint="$1" _aksm_therm="$2" _aksm_screen="$3"
   case "$_aksm_hint" in 0|1|2|3|4) ;; *) printf 'smart_kernel|state=invalid\n'; return 2 ;; esac
@@ -404,6 +408,9 @@ asb_kc_smart() {
     [ "$(asb_kc_mode "$_aksm_key")" = auto ] || continue
     asb_kc_run apply "$_aksm_key" "$_aksm_scenario" smart || _aksm_rc=1
   done
+  if [ "$(asb_kc_mode kernel_mglru_min_ttl)" = stock ] && { [ -n "$(asb_kc_t5_ttl)" ] || [ -f "$(asb_kc_prev kernel_mglru_min_ttl)" ]; }; then
+    asb_kc_run apply kernel_mglru_min_ttl "" smart || _aksm_rc=1
+  fi
   [ "$_aksm_rc" = 0 ] && _aksm_state=applied || _aksm_state=degraded
   printf 'smart_kernel|scenario=%s|state=%s\n' "$_aksm_scenario" "$_aksm_state"
   return "$_aksm_rc"
@@ -423,11 +430,13 @@ asb_kc_apply() {
     asb_kc_hrtimer_covered "$_aka_mode" none
     return $?
   fi
-  [ "$_aka_mode" != stock ] || { asb_kc_restore "$_aka_key"; return $?; }
   if [ -z "$_aka_profile" ]; then
     _aka_profile="$(cat "$ASB_KC_MODDIR/current_profile" 2>/dev/null | tr -d ' \t\r\n')"
   fi
-  _aka_dynamic=""
+  _aka_t5=""
+  [ "$_aka_key:$_aka_mode:$_aka_profile" = kernel_mglru_min_ttl:stock:smart ] && _aka_t5="$(asb_kc_t5_ttl)"
+  [ "$_aka_mode" != stock ] || [ -n "$_aka_t5" ] || { asb_kc_restore "$_aka_key"; return $?; }
+  _aka_dynamic="$_aka_t5"
   if [ "$_aka_mode" = auto ] && [ "$_aka_profile" = smart ]; then
     case "$_aka_key" in
       kernel_timer_migration|kernel_sched_nr_migrate|kernel_sched_stats|kernel_hrtimer_migration|kernel_lpm_prediction|kernel_rt_boost|kernel_bore)

@@ -62,6 +62,7 @@ static const char *const g_noexp_names[NOEXP_N] = {
 typedef struct {
     const char *pkg;     /* the app in front, NULL / "" none */
     int  screen_on, camera, charging, soc, thermal;
+    int  nav_bg;         /* Smart V8 (T8): a navigation app on screen next to another one */
     long wall;
 } asb_noexp_in_t;
 
@@ -215,7 +216,7 @@ static int asb_noexp_reason(const asb_noexp_in_t *in) {
     const char *p = (in->screen_on && in->pkg) ? in->pkg : NULL;
     if (asb_noexp_pkg_call(p)) r = NOEXP_CALL;
     else if (g_noexp_mic) r = NOEXP_MIC;
-    else if (asb_noexp_pkg_nav(p)) r = NOEXP_NAV;
+    else if (asb_noexp_pkg_nav(p) || (in->screen_on && in->nav_bg)) r = NOEXP_NAV;
     else if (in->camera) r = NOEXP_CAMERA;
     else if (in->screen_on && (g_noexp_rec_fn ? g_noexp_rec_fn : asb_noexp_rec_impl)(in->wall)) r = NOEXP_SCREENREC;
     else if (g_noexp_tether) r = NOEXP_TETHER;
