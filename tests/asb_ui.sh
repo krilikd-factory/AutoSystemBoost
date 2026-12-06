@@ -20531,6 +20531,135 @@ node "$T/r.js" "$H" || fail 'see above'
 echo 'PASS webui dsp compressor lit while on: on = lit like the True-Peak and DC switches beside it, off = dim, dim while the DSP engine is off'
 )
 
+t_webui_smart_log_runtime() (
+# Smart V8 stage 4 (G5): the page "What Smart changed" on the REAL index.html in Chromium. One
+# read of the desk's status per entry (none per repaint); the authority per class with level
+# chips that write the config key through cfgSet (radio offers only off/report); the proposals
+# with Accept/Decline; the journal with what/when/why, "Measured after" from the measured
+# figures only, Undo for a change still in force and "don't touch this app"; every action is
+# the desk's own command with quoted arguments; hostile text from the journal stays text; the
+# A8/AOD/R8 rows; reached from the Evolution page and the records sheet; EN and RU, no raw keys,
+# no unfilled placeholders, no page errors. Plus: every sl_ key in all 13 locales.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui smart log: $*" >&2; exit 1; }
+H="$WEB/index.html"
+python3 - "$WEB" <<'PY' || fail "locale keys"
+import json, re, sys, os
+web = sys.argv[1]
+src = open(os.path.join(web, 'index.html'), encoding='utf-8').read()
+keys = set(k for k in re.findall(r"T\('((?:sl_|lvr_r1)[a-z0-9_]*)'", src) if not k.endswith('_'))
+keys |= {'sl_' + k for k in ('k_apply', 'k_restore', 'k_rollback', 'k_verdict', 'k_proposal', 'k_consent', 'k_window')}
+keys |= {'sl_why_' + k for k in re.findall(r"^\s+([a-z_]+): '", src[src.index('const SL_WHY = {'):src.index('};', src.index('const SL_WHY = {'))], re.M)}
+keys |= set(re.findall(r"'(sl_[lc]_?[a-z0-9_]+)'", src[src.index('const SL_CLASSES'):src.index('const SL_KINDS')]))
+keys.add('grp_smartlog')
+assert len(keys) >= 60, len(keys)
+en = json.load(open(os.path.join(web, 'i18n', 'en.json'), encoding='utf-8'))
+for lang in 'ar de en es fr hy id it pt ru tr uk zh'.split():
+    d = json.load(open(os.path.join(web, 'i18n', lang + '.json'), encoding='utf-8'))
+    miss = [k for k in keys if not str(d.get(k, '')).strip()]
+    assert not miss, (lang, miss)
+    for k in keys:
+        for ph in ('%1', '%2', '%3', '%4', '%5', '%s'):
+            assert (ph in en[k]) == (ph in d[k]), (lang, k, ph)
+        if lang != 'en' and k not in ('sl_l3',) and len(en[k]) > 12:
+            assert d[k] != en[k], ('untranslated', lang, k)
+PY
+grep -q "if (groupId === 'smartlog') { smartLogPageRender(list); return; }" "$H" || fail "the group does not render the page"
+grep -q "sbtn.setAttribute('data-evox', 'smartlog'); sbtn.onclick = cfgOpenSmartLog;" "$H" && grep -q "lvi-smartlog" "$H" || fail "no entry from the Evolution page or the records sheet"
+awk '/^function smartLogPaint\(\)/,/^\/\* An actual entry/' "$H" | grep -q 'innerHTML' && fail "the page uses innerHTML"
+awk '/^const _slPg = /,/^\/\* An actual entry/' "$H" | grep -Eq 'setInterval|setTimeout' && fail "the page polls"
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui smart log (DOM part): no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/sl.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const now = Math.round(Date.now() / 1000);
+const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_ready=1', 'night=23:00-07:00',
+  'class|refresh|3|3|20|14|4', 'class|background|2|2|20|14|2', 'class|doze|2|1|3|14|1', 'class|charging|2|2|20|14|0', 'class|quiet_night|0|0|0|14|0', 'class|radio|1|1|20|14|0',
+  'budget=4', 'doze_level=stock', 'night_charge_enable=0', 'doze_night=0', 'next_alarm=' + (now + 3600), 'lead=60', 'charge_end=330',
+  'p|7|background|com.bg.one|rare|t11:14|' + now + '|pending', 'p|8|charging|wake|80|learned_wake|' + now + '|pending', 'p|6|doze|night|fast|learned_sleep_window|' + now + '|declined',
+  'g|refresh|com.reader.app|90|smart|' + now + '|3', 'g|background|com.bg.two|17|user|' + now + '|5',
+  'n|com.left.alone',
+  'j|3|' + now + '|note:apply|id=auto;class=refresh;target=com.reader.app;value=90;why=reading_ceiling_test;by=smart',
+  'j|4|' + now + '|note:apply|id=2;class=doze;target=night;value=fast;why=learned_sleep_window;by=user',
+  'j|5|' + now + '|note:apply|id=7;class=background;target=com.bg.two;value=17;why=wakelock_min:42;by=user',
+  'j|6|' + now + '|note:restore|ref=4;class=doze;target=night;value=fast;why=undo;by=user;result=restored',
+  'j|9|' + now + '|note:rollback|ref=1;class=background;target=<img src=x onerror=alert(1)>;why=guard_user_open;by=smart',
+  'au|version=1|refresh_cfg=3|owner=live|max=120|candidate=90|choice=90|choice_app=com.reader.app',
+  'r1|com.reader.app|reading|testing|cap=90|qual=6|win=3/2|frames=3000/2000|late_x10=10/12|mw=900/800|since=1|grant=1|guard=-',
+  'a8|days_before=10|days_after=4|full_h_week_before=31.5|full_h_week_after=6.2|night_temp_before=31.0|night_temp_after=29.5',
+  'r6|nights_base=5|nights_smart=2|uah_h_base=60000|uah_h_smart=48000|source=krilikd', 'aod|nights_on=4|nights_off=3|uah_h_on=57000|uah_h_off=50000',
+  'r8|days=3|screen_off_wifi_passes=40|would_wifi_powersave=30|would_lte=28|blocked_call=2|blocked_tethering=1|weak_signal=unmeasured', 'shorts=0'].join('\n');
+(async () => {
+  for (const lang of ['en', 'ru']) {
+    const s = await rp.open(WEB, { lang, width: 360 }); const p = s.p;
+    await p.evaluate(out => {
+      window.__reads = 0; window.__acts = []; window.__sets = [];
+      window.asbRunDetached = (tag, cmd) => { if (/ 'status'$/.test(cmd)) { __reads++; return Promise.resolve({ errno: 0, stdout: out, stderr: '' }); }
+        __acts.push(cmd); return Promise.resolve({ errno: 0, stdout: 'result=ok\n', stderr: '' }); };
+      window.cfgSet = async (k, v) => { __sets.push(k + '=' + v); return true; };
+      openConfigPage();
+    }, OUT);
+    await p.waitForTimeout(300);
+    await p.evaluate(() => cfgOpenSmartLog()); await p.waitForTimeout(300);
+    const v = await p.evaluate(() => {
+      const r = document.getElementById('slPageRoot'); if (!r) return null;
+      return { txt: r.textContent, reads: __reads, accept: [...r.querySelectorAll('[data-sl^="accept:"]')].map(b => b.getAttribute('data-sl')),
+        decline: r.querySelectorAll('[data-sl^="decline:"]').length, undo: [...r.querySelectorAll('[data-sl^="undo:"]')].map(b => b.getAttribute('data-sl')),
+        nt: [...r.querySelectorAll('[data-sl^="notouch:"]')].map(b => b.getAttribute('data-sl')), img: r.querySelectorAll('img').length,
+        lv: [...r.querySelectorAll('[data-sl-level]')].map(b => b.getAttribute('data-sl-level')), pressed: [...r.querySelectorAll('[data-sl-level][aria-pressed=true]')].map(b => b.getAttribute('data-sl-level')),
+        after: [...r.querySelectorAll('[data-sl-after]')].map(e => e.textContent) };
+    });
+    chk(v, lang + ': no page');
+    if (!v) { await s.close(); continue; }
+    chk(v.reads === 1, lang + ': entry read ' + v.reads + ' times');
+    chk(v.accept.join() === 'accept:7,accept:8' && v.decline === 2, lang + ': proposals ' + v.accept);
+    chk(v.undo.slice().sort().join() === 'undo:3,undo:5', lang + ': undo only for changes in force: ' + v.undo);
+    chk(v.nt.indexOf('notouch:com.reader.app:on') >= 0 && v.nt.indexOf('notouch:com.left.alone:off') >= 0 && !v.nt.some(x => /img/.test(x)), lang + ': notouch ' + v.nt);
+    chk(v.img === 0 && /<img src=x onerror=alert\(1\)>/.test(v.txt), lang + ': hostile text not inert');
+    chk(v.lv.filter(x => /^radio:/.test(x)).join() === 'radio:0,radio:1' && v.lv.filter(x => /^refresh:/.test(x)).length === 4, lang + ': level chips ' + v.lv);
+    chk(v.pressed.join() === 'refresh:3,background:2,doze:2,charging:2,quiet_night:0,radio:1', lang + ': pressed ' + v.pressed);
+    chk(!/%[1-5s]/.test(v.txt) && !/\bsl_[a-z_]+/.test(v.txt), lang + ': raw key or placeholder: ' + v.txt.slice(0, 300));
+    if (lang === 'en') {
+      chk(/What Smart changed|How far Smart may go/.test(v.txt) && /report day 3 of 14/.test(v.txt) && /would have changed 4 time/.test(v.txt), 'en: authority rows: ' + v.txt.slice(0, 300));
+      chk(/held wakelocks 42 min/.test(v.txt) && /starts in the background 14 times/.test(v.txt) && /you opened the app/.test(v.txt), 'en: why');
+      chk(v.after.some(a => /measuring: 3 \+ 2 windows/.test(a)) && v.after.some(a => /usual 60 mAh\/h \(5\), Smart 48 mAh\/h \(2\)/.test(a)) && v.after.some(a => /not measured on this phone/.test(a)), 'en: measured after ' + v.after);
+      chk(/before 31\.5 · with charge to the wake time 6\.2/.test(v.txt) && /on 57 mAh\/h \(4 nights\) · off 50 mAh\/h \(3 nights\)/.test(v.txt) && /05:30/.test(v.txt) && /40 screen-off passes/.test(v.txt), 'en: A8/AOD/R8 rows');
+      chk(/1 \/ 2/.test(v.txt), 'en: daily limit');
+    } else {
+      chk(/Что Смарт изменил|Насколько Смарту можно действовать/.test(v.txt) && /Принять/.test(v.txt) && /Отменить/.test(v.txt) && /Не трогать это приложение/.test(v.txt), 'ru: not translated: ' + v.txt.slice(0, 200));
+    }
+    /* actions: the desk's own commands, arguments quoted; a read follows */
+    await p.evaluate(() => document.querySelector('#slPageRoot [data-sl="accept:7"]').click()); await p.waitForTimeout(200);
+    await p.evaluate(() => document.querySelector('#slPageRoot [data-sl="undo:3"]').click()); await p.waitForTimeout(200);
+    await p.evaluate(() => document.querySelector('#slPageRoot [data-sl="notouch:com.reader.app:on"]').click()); await p.waitForTimeout(200);
+    await p.evaluate(() => document.querySelector('#slPageRoot [data-sl-level="background:3"]').click()); await p.waitForTimeout(200);
+    const a = await p.evaluate(() => ({ acts: __acts, sets: __sets, reads: __reads }));
+    chk(a.acts.length === 3 && /asb_smart_authority\.sh' 'accept' '7'$/.test(a.acts[0]) && /asb_smart_authority\.sh' 'undo' '3'$/.test(a.acts[1]) && /asb_smart_authority\.sh' 'notouch' 'com\.reader\.app' 'on'$/.test(a.acts[2]), lang + ': commands ' + a.acts.join(' | '));
+    chk(a.sets.join() === 'smart_bg_apps=3', lang + ': level chip did not write the key: ' + a.sets);
+    chk(a.reads >= 5, lang + ': no read after an action: ' + a.reads);
+    /* an unsafe argument never reaches the shell */
+    await p.evaluate(() => smartLogAct(['notouch', 'a;rm -rf /', 'on'])); await p.waitForTimeout(100);
+    chk((await p.evaluate(() => __acts.length)) === 3, lang + ': an unsafe argument ran');
+    /* repaints do not read */
+    const r0 = await p.evaluate(() => __reads);
+    await p.evaluate(() => { cfgRender(); cfgRender(); }); await p.waitForTimeout(150);
+    chk((await p.evaluate(() => __reads)) === r0, lang + ': a repaint read again');
+    /* the records sheet and the Evolution page lead here */
+    chk(await p.evaluate(() => typeof cfgOpenSmartLog === 'function' && !!CFG_EXTRA_GROUPS.smartlog), lang + ': no group');
+    chk(s.errs.length === 0, lang + ': page errors: ' + s.errs.join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
+JS
+node "$T/sl.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui smart log: one read per entry, authority chips through cfgSet (radio report at most), proposals Accept/Decline, journal what/when/why with measured-after, Undo only in force, dont-touch toggle, quoted desk commands, unsafe args refused, hostile text inert, A8/AOD/R8 rows, EN/RU, sl_ keys in 13 locales'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

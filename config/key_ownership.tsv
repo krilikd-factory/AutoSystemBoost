@@ -201,6 +201,13 @@ smart_gpu_floor|internal|engine_or_derived|native
 smart_recipe_transfer|internal|engine_or_derived|native
 smart_memory|internal|engine_or_derived|native
 smart_background|internal|engine_or_derived|native
+smart_refresh|internal|engine_or_derived|both
+smart_bg_apps|internal|engine_or_derived|both
+smart_doze|internal|engine_or_derived|both
+smart_radio|internal|engine_or_derived|both
+smart_charge_wake|internal|engine_or_derived|both
+smart_quiet_night|internal|engine_or_derived|both
+smart_daily_changes|internal|engine_or_derived|both
 smart_ws_pins|internal|engine_or_derived|native
 smart_microwake|internal|engine_or_derived|native
 smart_smooth|internal|engine_or_derived|native

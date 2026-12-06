@@ -11239,6 +11239,420 @@ ASB_TEST_MODE=normal ASB_TEST_COUNT="$T/count" ASB_TEST_CURRENT="$T/current" \
 echo "PASS LTPO touch runtime: advertised steps, instant touch restore, guards, ownership and fatal-input handling"
 )
 
+t_ltpo_touch_smart_ceiling_runtime() (
+# Smart V8 stage 4 (R1): the touch controller is the one owner of the refresh rate. It publishes
+# the panel's modes for the governor, applies Smart's CHOICE (/dev/.asb/smart_refresh_choice) as
+# the active rate when it is an advertised mode under the top one, decays only below it, counts a
+# rate the user set by hand while the ceiling is in force (the guard file), ignores an invented
+# mode and removes its modes file on exit. Same stubs as t_ltpo_touch_runtime.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+W="$ROOT/runtime/asb_ltpo_touch.sh"
+fail() { echo "FAIL LTPO touch smart ceiling: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/state"
+cp "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+: > "$T/event0"
+printf 'ltpo_force=1\nltpo_idle_s=2\nltpo_idle_step_s=1\nltpo_idle_rate=60\n' > "$T/mod/config/governor.conf"
+cat > "$T/display" <<'MODES'
+mDisplayState=ON DisplayMode{id=1, width=1440, peakRefreshRate=165.0}
+DisplayMode{id=2, width=1440, peakRefreshRate=120.0}
+DisplayMode{id=3, width=1440, peakRefreshRate=90.0}
+DisplayMode{id=4, width=1440, peakRefreshRate=60.0}
+MODES
+cat > "$T/bin/getevent" <<'X'
+#!/bin/sh
+if [ "$1" = "-pl" ]; then echo 'ABS_MT_POSITION_X'; exit 0; fi
+n=0; [ ! -f "$ASB_TEST_COUNT" ] || n="$(cat "$ASB_TEST_COUNT")"
+n=$((n + 1)); printf '%s\n' "$n" > "$ASB_TEST_COUNT"
+case "$n" in
+  1) cp "$ASB_LTPO_STATE_DIR/ltpo_touch.modes" "$ASB_TEST_MODES" 2>/dev/null; exit 42 ;;
+  2) exit 42 ;;
+  3) printf '144.0\n' > "$ASB_TEST_CURRENT"; exit 0 ;;
+esac
+: > "$ASB_LTPO_STATE_DIR/ltpo_touch.stop"; exit 1
+X
+cat > "$T/bin/timeout" <<'X'
+#!/bin/sh
+shift
+"$@"; rc=$?
+[ "$rc" != 42 ] || exit 124
+exit "$rc"
+X
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+if [ "$1" = get ]; then cat "$ASB_TEST_CURRENT" 2>/dev/null || echo null; exit 0; fi
+if [ "$1" = put ]; then printf '%s\n' "$4" > "$ASB_TEST_CURRENT"; printf '%s=%s\n' "$3" "$4" >> "$ASB_TEST_WRITES"; fi
+X
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
+chmod +x "$T/bin/"*
+run_case() {
+  rm -rf "$T/state"; mkdir -p "$T/state"
+  : > "$T/current"; : > "$T/writes"; : > "$T/count"; : > "$T/rstate"; rm -f "$T/modes_copy" "$T/manual"
+  ASB_TEST_COUNT="$T/count" ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_TEST_MODES="$T/modes_copy" \
+    ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" ASB_LTPO_RSTATE="$T/rstate" \
+    ASB_LTPO_DISPLAY_DUMP="$T/display" ASB_LTPO_CHOICE="$T/choice" ASB_LTPO_MANUAL="$T/manual" \
+    MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$W"
+}
+printf 'cap=120\npkg=com.reader.app\nts=1\n' > "$T/choice"
+run_case || fail 'watcher exited unsuccessfully'
+grep -qx 'max=165' "$T/modes_copy" && grep -q '^modes=165 120 90 60' "$T/modes_copy" || fail "modes file: $(cat "$T/modes_copy" 2>/dev/null)"
+printf 'peak_refresh_rate=120.0\npeak_refresh_rate=90.0\npeak_refresh_rate=60.0\npeak_refresh_rate=120.0\n' > "$T/expect"
+cmp -s "$T/writes" "$T/expect" || { cat "$T/writes"; fail 'the ceiling is not the active rate or the decay is not below it'; }
+[ "$(cat "$T/manual" 2>/dev/null)" = 1 ] || fail "a rate set by hand under the ceiling was not counted: $(cat "$T/manual" 2>/dev/null)"
+[ ! -e "$T/state/ltpo_touch.modes" ] || fail 'the modes file outlived the owner'
+# an invented mode (not advertised) or one at the top is ignored; no choice is the old behaviour
+printf 'cap=100\n' > "$T/choice"; run_case || fail 'watcher (invented mode) failed'
+head -n 1 "$T/writes" | grep -qx 'peak_refresh_rate=165.0' || fail "an unadvertised ceiling was applied: $(cat "$T/writes")"
+[ ! -e "$T/manual" ] || fail 'a manual change was counted without a ceiling in force'
+rm -f "$T/choice"; run_case || fail 'watcher (no choice) failed'
+printf 'peak_refresh_rate=165.0\npeak_refresh_rate=120.0\npeak_refresh_rate=90.0\npeak_refresh_rate=165.0\n' > "$T/expect"
+cmp -s "$T/writes" "$T/expect" || { cat "$T/writes"; fail 'without a choice the controller changed its behaviour'; }
+echo "PASS LTPO touch smart ceiling: modes published, Smart's advertised ceiling applied as the active rate with decay below it, a hand-set rate counted for the guard, invented modes ignored, unchanged without a choice"
+)
+
+t_smart_authority_desk_runtime() (
+# Smart V8 stage 4 (authority, G4, G5, R1/R5/R6/R8/R9, A4, A8): the REAL desk
+# (runtime/asb_smart_authority.sh) with the REAL asb_smart7.sh and asb_evolution.sh over stubbed
+# pm/am/dumpsys/settings, in sh, dash, mksh and busybox where present. Every class reports for 14
+# days (would counts once a day); then refresh acts on autopilot and the others ask; the daily
+# limit and one change per pass; accept/decline; undo by journal seq; "don't touch"; R5 only user
+# apps outside the working set and the protected classes, the user opening an app rolls it back
+# and halves the budget, held 14 days; R6 Doze night only at doze_level=stock inside the learned
+# window and ending 30 min before the next alarm, which is read only on screen-off or plug;
+# quiet night restricts three offenders and releases them; R9 writes the charge window for
+# asb_night_charge.sh, an early unplug rolls it back; the user's own Doze level / Night Charge
+# win; KRILIKD night meter, AOD cost, A8 hours at full charge, R8 counts only; safe mode does
+# nothing; the journal verifies; restore-all gives everything back.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+DK="$ROOT/runtime/asb_smart_authority.sh"
+fail() { echo "FAIL smart authority desk: $*" >&2; exit 1; }
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  $s -n "$DK" || fail "syntax under $s"
+done
+grep -Eq '(^|[^a-z_])sleep |while true|while :' "$DK" && fail "the desk must not poll or sleep"
+T0="$(mktemp -d)"; trap 'rm -rf "$T0"' EXIT
+scenario() {
+SH="$1"; T="$T0/$(printf '%s' "$SH" | tr -c 'a-z' '_')"
+rm -rf "$T"; mkdir -p "$T/bin" "$T/mod/config" "$T/psy" "$T/psyroot/usb" "$T/net/wlan0" "$T/run" "$T/logs"
+cat > "$T/mod/config/governor.conf" <<'C'
+smart_refresh=3
+smart_bg_apps=2
+smart_doze=2
+smart_radio=3
+smart_charge_wake=2
+smart_quiet_night=2
+smart_daily_changes=2
+doze_level=stock
+night_charge_enable=0
+wifi_powersave=off
+net_screen_off_lte=0
+C
+printf 'night_auto_ready=1\nnight_sleep_min=1380\nnight_wake_min=420\nscreen=1\n' > "$T/state"
+printf 'com.bg.one uid:10401\ncom.bg.two uid:10402\ncom.bg.three uid:10403\norg.telegram.messenger uid:10404\ncom.ws.app uid:10405\ncom.reader.app uid:10406\n' > "$T/pkgs"
+printf 'com.bg.one 10\ncom.bg.two 20\ncom.bg.three 10\norg.telegram.messenger 10\ncom.ws.app 10\n' > "$T/buckets"
+cat > "$T/bin/pm" <<'X'
+#!/bin/sh
+case "$*" in *-U*) sed 's/^/package:/' "$DT/pkgs" ;; *) sed 's/^/package:/' "$DT/pkgs" ;; esac
+X
+cat > "$T/bin/am" <<'X'
+#!/bin/sh
+if [ "$1" = get-standby-bucket ]; then awk -v p="$2" '$1 == p { print $2 }' "$DT/buckets"; exit 0; fi
+if [ "$1" = set-standby-bucket ]; then
+  case "$3" in rare) v=40 ;; *) v=$3 ;; esac
+  awk -v p="$2" -v v="$v" '$1 == p { $2 = v } { print }' "$DT/buckets" > "$DT/b.t" && mv "$DT/b.t" "$DT/buckets"
+fi
+X
+cat > "$T/bin/dumpsys" <<'X'
+#!/bin/sh
+echo "$*" >> "$DT/dumpsys.log"
+[ "$1" = alarm ] && [ -s "$DT/alarm" ] && { echo "  Next alarm clock information:"; echo "    nextAlarmClock: time=$(cat "$DT/alarm")"; }
+exit 0
+X
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+[ "$1 $2 $3" = "get secure doze_always_on" ] && { cat "$DT/aod" 2>/dev/null || echo null; exit 0; }
+echo null
+X
+cat > "$T/doze" <<'X'
+#!/bin/sh
+[ -f "$ASB_DOZE_SMART" ] && echo on >> "$DT/doze.log" || echo off >> "$DT/doze.log"
+X
+cat > "$T/nc" <<'X'
+#!/bin/sh
+case "$1" in
+  status) echo 'interface=limit' ;;
+  tick) if [ -f "$DT/desk/charge_wake" ]; then tr '\n' ' ' < "$DT/desk/charge_wake" >> "$DT/nc.log"; echo >> "$DT/nc.log"; else echo none >> "$DT/nc.log"; fi ;;
+esac
+X
+chmod +x "$T/bin/"*
+printf 'com.bg.one|14|40\ncom.bg.two|9|30\ncom.android.vending|50|90\norg.telegram.messenger|30|20\ncom.ws.app|20|20\n' > "$T/t11"
+echo com.ws.app > "$T/ws"
+mkdir -p "$T/logs/asb_log_full_day_1"
+printf -- '----- TOP APPS BY HELD WAKELOCK TIME (per uid, during this capture) -----\n    42m 05s  %-45s top tag: *job*\n     2m 10s  %-45s top tag: x\n     9m 00s  uid 10999                                     top tag: y\n\n----- TOP PARTIAL WAKELOCK HOLDERS -----\n    60m 00s  com.bg.other\n' com.bg.three com.bg.small > "$T/logs/asb_log_full_day_1/_wakelock_report.txt"
+echo 80 > "$T/psy/capacity"; echo Discharging > "$T/psy/status"; echo 0 > "$T/psyroot/usb/online"; echo 300 > "$T/psy/temp"
+echo up > "$T/net/wlan0/operstate"; echo 1 > "$T/aod"
+echo '86400.00 1.00' > "$T/up"; echo smart > "$T/mod/current_profile"
+NOW=1800000000; MIN=720
+run() {
+  DT="$T" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_S7_DIR="$T/s7" ASB_ZYGISK_RUN_DIR="$T/run" ASB_S7_UPTIME="$T/up" \
+  ASB_S7_KEEP="$T/keep" ASB_S7_NOTIF="$T/nf" ASB_S7_PROFILE="$T/mod/current_profile" ASB_S7_SYNC=1 \
+  ASB_AU_DIR="$T/desk" ASB_AU_CONF="$T/mod/config/governor.conf" ASB_AU_STATE="$T/state" ASB_AU_SUM="$T/sum" \
+  ASB_AU_T11="$T/t11" ASB_AU_WS="$T/ws" ASB_AU_PSY="$T/psy" ASB_AU_PSYROOT="$T/psyroot" ASB_AU_KE="$T/energy" \
+  ASB_AU_NET="$T/net" ASB_AU_S7="$ROOT/runtime/asb_smart7.sh" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" \
+  ASB_AU_DOZE="$T/doze" ASB_AU_NC="$T/nc" ASB_AU_SAFE="$T/safe" ASB_AU_LOGS="$T/logs" ASB_AU_LOGLOCK="$T/nolock" \
+  ASB_AU_KEEP="$T/keep" ASB_AU_NOTIF="$T/nf" ASB_AU_S7EVID="$T/s7/evidence" ASB_AU_NOW="$NOW" ASB_AU_MIN="$MIN" \
+  $SH "$DK" "$@"
+}
+st() { run status; }
+setst() { awk -F= -v k="$1" -v v="$2" '$1 != k' "$T/state" > "$T/st.t"; echo "$1=$2" >> "$T/st.t"; mv "$T/st.t" "$T/state"; }
+setc() { awk -F= -v k="$1" '$1 != k' "$T/mod/config/governor.conf" > "$T/c.t"; echo "$1=$2" >> "$T/c.t"; mv "$T/c.t" "$T/mod/config/governor.conf"; }
+pid_of() { awk -F'|' -v c="$1" -v t="$2" '$2 == c && $3 == t && $7 == "pending" { print $1; exit }' "$T/desk/proposals"; }
+printf '# x\nau|version=1|refresh_cfg=3|owner=live\nwant|refresh|com.reader.app|reading|90\n' > "$T/sum"
+
+# ---- report period: only "would", once a day ----
+run tick; run tick
+s="$(st)"
+printf '%s\n' "$s" | grep -qx 'class|refresh|3|1|1|14|1' || fail "$SH: refresh is not report-only on day 1: $(printf '%s\n' "$s" | grep '^class')"
+printf '%s\n' "$s" | grep -qx 'class|radio|1|1|1|14|0' || fail "$SH: radio is not capped at report: $(printf '%s\n' "$s" | grep '^class|radio')"
+printf '%s\n' "$s" | grep -q '^class|background|2|1|1|14|3$' || fail "$SH: background would: $(printf '%s\n' "$s" | grep '^class|background')"
+[ ! -s "$T/desk/proposals" ] && [ ! -s "$T/desk/granted" ] || fail "$SH: the report period proposed or granted"
+grep -qx 'com.bg.one 10' "$T/buckets" || fail "$SH: the report period restricted an app"
+awk -F'|' '$1 == "background" { print $2 }' "$T/desk/would" | sort | tr '\n' ' ' | grep -qx 'com.bg.one com.bg.three com.bg.two ' || fail "$SH: R5 candidates wrong: $(cat "$T/desk/would")"
+# ---- after 14 report days: refresh on autopilot, the rest ask ----
+d=$((NOW / 86400 - 1)); : > "$T/desk/ladder"
+for c in refresh background doze radio charging quiet_night; do echo "$c|14|$d" >> "$T/desk/ladder"; done
+run tick
+s="$(st)"
+grep -q '^refresh|com.reader.app|90|smart|' "$T/desk/granted" || fail "$SH: autopilot did not grant the refresh test: $(cat "$T/desk/granted")"
+printf '%s\n' "$s" | grep -qx 'daily_used=1' || fail "$SH: daily_used"
+for pc in background:com.bg.one background:com.bg.two background:com.bg.three doze:night charging:wake quiet_night:night; do
+  [ -n "$(pid_of "${pc%%:*}" "${pc#*:}")" ] || fail "$SH: no proposal for $pc: $(cat "$T/desk/proposals")"
+done
+grep -q '|com.android.vending|\||org.telegram.messenger|\||com.ws.app|\||com.bg.small|' "$T/desk/proposals" && fail "$SH: a system, protected, working-set or small app was proposed"
+grep -q '^radio|' "$T/desk/granted" "$T/desk/proposals" && fail "$SH: radio acted"
+grep -q 'note:apply|.*class=refresh;target=com.reader.app;value=90;why=reading_ceiling_test;by=smart' "$T/desk/journal" || fail "$SH: the apply is not journaled"
+# ---- G4: the daily limit and one change per pass ----
+setc smart_bg_apps 3; setc smart_daily_changes 1; NOW=$((NOW + 600)); run tick
+grep -q '^background|' "$T/desk/granted" && fail "$SH: the daily limit was passed"
+setc smart_daily_changes 2; NOW=$((NOW + 600)); run tick
+[ "$(grep -c '^background|' "$T/desk/granted")" = 1 ] || fail "$SH: not exactly one automatic change in the pass: $(cat "$T/desk/granted")"
+bgp="$(grep '^background|' "$T/desk/granted" | cut -d'|' -f2)"
+grep -qx "$bgp 40" "$T/buckets" || fail "$SH: smart7 did not restrict $bgp"
+NOW=$((NOW + 600)); run tick
+[ "$(grep -c '^background|' "$T/desk/granted")" = 1 ] || fail "$SH: a third change in 24 h"
+setc smart_bg_apps 2
+awk -F'|' -v t="$bgp" '$3 == t && $2 == "background" { print $7 }' "$T/desk/proposals" | grep -qx accepted || fail "$SH: the auto grant left its proposal pending"
+# ---- accept / decline ----
+p2=com.bg.two; [ "$bgp" = com.bg.two ] && p2=com.bg.one
+out="$(run decline "$(pid_of background "$p2")")"; [ "$out" = result=ok ] || fail "$SH: decline: $out"
+NOW=$((NOW + 600)); run tick
+[ -z "$(pid_of background "$p2")" ] || fail "$SH: a declined proposal came back"
+out="$(run accept "$(pid_of doze night)")"; [ "$out" = result=ok ] || fail "$SH: accept doze: $out"
+grep -q '^doze|night|fast|user|' "$T/desk/granted" || fail "$SH: the accepted Doze night is not granted"
+[ ! -f "$T/desk/doze_night" ] || fail "$SH: Doze night outside the window"
+out="$(run accept 9999)"; [ "$out" = result=not_pending ] || fail "$SH: accepted an unknown proposal: $out"
+out="$(run accept 'x;y')"; [ "$out" = result=bad_request ] || fail "$SH: an unsafe id: $out"
+# ---- R6: inside the learned window, the next alarm read on screen-off only ----
+NOW=$((NOW + 41400)); MIN=1410; echo $(( (NOW + 3 * 3600) * 1000 )) > "$T/alarm"; : > "$T/dumpsys.log"
+run tick; [ ! -s "$T/dumpsys.log" ] || fail "$SH: dumpsys was read with the screen on"
+setst screen 0; NOW=$((NOW + 60)); MIN=1411; run tick
+[ "$(grep -c '^alarm' "$T/dumpsys.log")" = 1 ] || fail "$SH: the next alarm was not read once at screen-off"
+[ -f "$T/desk/doze_night" ] && tail -n 1 "$T/doze.log" | grep -qx on || fail "$SH: no Smart Doze night in the window: $(cat "$T/doze.log" 2>/dev/null)"
+NOW=$((NOW + 300)); MIN=1416; run tick
+[ "$(grep -c '^alarm' "$T/dumpsys.log")" = 1 ] || fail "$SH: the next alarm was polled"
+# ---- R9: accept charging; the window ends early enough for the alarm ----
+out="$(run accept "$(pid_of charging wake)")"; [ "$out" = result=ok ] || fail "$SH: accept charging: $out"
+grep -q 'start=1380 end=' "$T/nc.log" || fail "$SH: no charge window for the owner: $(cat "$T/nc.log" 2>/dev/null)"
+# the alarm at 02:30 puts the end at 01:15 (alarm - lead - 15 min), before the learned 06:00
+grep -qx 'end=75' "$T/desk/charge_wake" || fail "$SH: an earlier alarm did not move the end: $(cat "$T/desk/charge_wake")"
+# ---- A4 quiet night: accept, three offenders held in the window, released after ----
+out="$(run accept "$(pid_of quiet_night night)")"; [ "$out" = result=ok ] || fail "$SH: accept quiet night: $out"
+NOW=$((NOW + 60)); MIN=1417; run tick
+[ -s "$T/desk/qn_active" ] || fail "$SH: quiet night held nothing"
+grep -q "^com.bg.three|" "$T/desk/qn_active" || fail "$SH: quiet night did not hold the wakelock offender: $(cat "$T/desk/qn_active")"
+grep -qx 'com.bg.three 40' "$T/buckets" || fail "$SH: the offender is not restricted for the night"
+# ---- the night meter (KRILIKD), an early unplug guard, then the morning ----
+printf 'contract=1\nsource=battery\nsleep_uah=1000000\nawake_uah=200000\n' > "$T/energy"
+NOW=$((NOW + 60)); MIN=1418; run tick
+grep -q '|krilikd|' "$T/desk/meter" || fail "$SH: the night meter did not start on the kernel counter: $(cat "$T/desk/meter" 2>/dev/null)"
+echo 1 > "$T/psyroot/usb/online"; echo Charging > "$T/psy/status"; NOW=$((NOW + 60)); run tick
+echo 0 > "$T/psyroot/usb/online"; echo Discharging > "$T/psy/status"; NOW=$((NOW + 60)); run tick
+grep -q '^charging|' "$T/desk/granted" && fail "$SH: an unplug below 97 % in the night kept the charge window"
+grep -q 'note:rollback|.*class=charging;target=wake;.*why=guard_charge_target' "$T/desk/journal" || fail "$SH: the charge rollback is not journaled"
+[ ! -f "$T/desk/charge_wake" ] || fail "$SH: the charge window file stayed"
+printf '%s\n' "$(st)" | grep -qx 'shorts=1' || fail "$SH: early unplug not counted"
+# a plug invalidates the night: no night record; next night counts
+NOW=$((NOW + 4 * 3600)); MIN=$(( (MIN + 240) % 1440 ))
+printf 'contract=1\nsource=battery\nsleep_uah=1400000\nawake_uah=200000\n' > "$T/energy"
+NOW=$((NOW + 4 * 3600)); MIN=600; run tick
+[ ! -s "$T/desk/nights" ] || fail "$SH: a plugged night was recorded"
+[ ! -s "$T/desk/qn_active" ] || fail "$SH: quiet night did not release at the window's end"
+grep -qx 'com.bg.three 10' "$T/buckets" || fail "$SH: the offender was not given back"
+[ ! -f "$T/desk/doze_night" ] && tail -n 1 "$T/doze.log" | grep -qx off || fail "$SH: Doze night stayed after the window"
+# a clean night
+printf 'contract=1\nsource=battery\nsleep_uah=2000000\nawake_uah=300000\n' > "$T/energy"
+NOW=$((NOW + 46800)); MIN=1410; run tick
+printf 'contract=1\nsource=battery\nsleep_uah=2400000\nawake_uah=300000\n' > "$T/energy"
+NOW=$((NOW + 8 * 3600)); MIN=450; run tick
+awk -F'|' 'NF == 5 && $2 == "smart" && $3 == 50000 && $4 == 1 && $5 == "krilikd"' "$T/desk/nights" | grep -q . || fail "$SH: the night record: $(cat "$T/desk/nights" 2>/dev/null)"
+printf '%s\n' "$(st)" | grep -q '^aod|nights_on=1|nights_off=0|uah_h_on=50000|' || fail "$SH: the AOD cost line"
+grep -q 'note:verdict|.*class=night;mode=smart;uah_per_h=50000;aod=1;source=krilikd' "$T/desk/journal" || fail "$SH: the night verdict is not journaled"
+# ---- R5: the user opens the restricted app ----
+gts="$(grep "^background|$bgp|" "$T/desk/granted" | cut -d'|' -f5)"
+printf '# x\nopened|%s|%s\n' "$bgp" "$((gts + 5))" > "$T/sum"
+NOW=$((NOW + 600)); run tick
+grep -q "^background|$bgp|" "$T/desk/granted" && fail "$SH: opening the app did not lift the restriction"
+grep -qx "$bgp 40" "$T/buckets" && fail "$SH: smart7 did not give the bucket back"
+printf '%s\n' "$(st)" | grep -qx 'budget=2' || fail "$SH: the budget did not halve: $(printf '%s\n' "$(st)" | grep '^budget')"
+grep -q "note:rollback|.*class=background;target=$bgp;.*why=guard_user_open" "$T/desk/journal" || fail "$SH: the R5 rollback is not journaled"
+setc smart_bg_apps 3; NOW=$((NOW + 90000)); run tick; setc smart_bg_apps 2
+grep -q "^background|$bgp|" "$T/desk/granted" && fail "$SH: a rolled-back app was restricted again within 14 days"
+# ---- undo by journal seq (refresh) and don't touch ----
+printf '# x\nwant|refresh|com.reader.app|reading|90\n' > "$T/sum"
+rseq="$(grep '^refresh|com.reader.app|' "$T/desk/granted" | cut -d'|' -f6)"
+out="$(run undo "$rseq")"; [ "$out" = result=ok ] || fail "$SH: undo: $out"
+grep -qx "refresh|com.reader.app|$NOW" "$T/desk/undo" || fail "$SH: the governor's undo file: $(cat "$T/desk/undo" 2>/dev/null)"
+grep -q "note:restore|.*ref=$rseq;class=refresh;target=com.reader.app;.*why=undo;by=user" "$T/desk/journal" || fail "$SH: the undo is not journaled"
+NOW=$((NOW + 90000)); run tick
+grep -q '^refresh|com.reader.app|' "$T/desk/granted" && fail "$SH: an undone app came back within 30 days"
+out="$(run undo "$rseq")"; [ "$out" = result=not_active ] || fail "$SH: a second undo: $out"
+cand="$(awk -F'|' '$2 == "background" && $7 == "pending" { print $3; exit }' "$T/desk/proposals")"
+if [ -n "$cand" ]; then
+  out="$(run notouch "$cand" on)"; [ "$out" = result=on ] || fail "$SH: notouch: $out"
+  [ -z "$(pid_of background "$cand")" ] || fail "$SH: don't touch left the proposal pending"
+  NOW=$((NOW + 600)); run tick; [ -z "$(pid_of background "$cand")" ] || fail "$SH: an untouchable app was proposed again"
+  printf '%s\n' "$(st)" | grep -qx "n|$cand" || fail "$SH: the notouch list"
+  out="$(run notouch "$cand" off)"; [ "$out" = result=off ] && ! grep -qx "$cand" "$T/desk/notouch" || fail "$SH: notouch off"
+fi
+out="$(run notouch 'a;b' on)"; [ "$out" = result=bad_request ] || fail "$SH: unsafe package accepted"
+# ---- R1 verdicts from the governor ----
+echo "refresh|com.video.app|90|smart|$NOW|0" >> "$T/desk/granted"
+printf '# x\nverdict|refresh|com.video.app|guard|%s|cap=90,mw=1/1,late_x10=1/40,windows=4/4,guard=jank\n' "$NOW" > "$T/sum"
+NOW=$((NOW + 60)); run tick
+grep -q '^refresh|com.video.app|' "$T/desk/granted" && fail "$SH: a guard verdict kept the grant"
+grep -q 'note:rollback|.*class=refresh;target=com.video.app;.*why=guard' "$T/desk/journal" || fail "$SH: the R1 guard is not journaled"
+# ---- user settings win ----
+setc doze_level moderate; NOW=$((NOW + 60)); run tick
+grep -q '^doze|' "$T/desk/granted" && fail "$SH: the user's Doze level did not win"
+grep -q 'note:restore|.*class=doze;target=night;.*why=user_setting' "$T/desk/journal" || fail "$SH: user_setting not journaled"
+# ---- turning a class down to report withdraws its changes ----
+grep -q '^quiet_night|night|' "$T/desk/granted" || fail "$SH: the quiet night grant is gone too early"
+setc smart_quiet_night 1; NOW=$((NOW + 60)); run tick; setc smart_quiet_night 2
+grep -q '^quiet_night|' "$T/desk/granted" && fail "$SH: report only kept a change in force"
+grep -q 'note:restore|.*class=quiet_night;target=night;.*why=user_setting' "$T/desk/journal" || fail "$SH: the withdrawal is not journaled"
+# ---- A8 hours at full charge; R8 report ----
+echo 100 > "$T/psy/capacity"; echo 1 > "$T/psyroot/usb/online"; echo Full > "$T/psy/status"
+NOW=$((NOW + 600)); run tick; NOW=$((NOW + 600)); run tick; NOW=$((NOW + 2000)); run tick
+awk -F'|' -v d=$((NOW / 86400)) '$1 == d && $2 == 1500' "$T/desk/a8" | grep -q . || fail "$SH: A8 seconds at full: $(cat "$T/desk/a8")"
+printf '%s\n' "$(st)" | grep -q '^a8|days_before=' || fail "$SH: no A8 line"
+setst no_experiment call; NOW=$((NOW + 600)); run tick
+printf '%s\n' "$(st)" | grep -q '^r8|days=[0-9]*|screen_off_wifi_passes=[1-9][0-9]*|.*blocked_call=[1-9]' || fail "$SH: the R8 report: $(printf '%s\n' "$(st)" | grep '^r8')"
+grep -q '^radio|' "$T/desk/granted" && fail "$SH: R8 wrote something"
+# ---- safe mode does nothing; the journal verifies; restore-all ----
+: > "$T/safe"; cp "$T/desk/ladder" "$T/ladder.b"; NOW=$((NOW + 86400 * 3)); run tick
+cmp -s "$T/desk/ladder" "$T/ladder.b" || fail "$SH: safe mode ticked"
+rm -f "$T/safe"
+out="$(run verify)"; printf '%s\n' "$out" | grep -qx 'journal=ok' || fail "$SH: journal verify: $out"
+printf '%s\n' "$(st)" | grep -q '^j|[0-9]*|[0-9]*|note:apply|' || fail "$SH: status lacks journal lines"
+out="$(run restore-all)"; [ "$out" = result=ok ] || fail "$SH: restore-all: $out"
+[ ! -s "$T/desk/granted" ] || fail "$SH: restore-all left grants: $(cat "$T/desk/granted")"
+grep -q ' 40$' "$T/buckets" && fail "$SH: restore-all left a restriction: $(cat "$T/buckets")"
+[ ! -f "$T/desk/doze_night" ] && [ ! -f "$T/desk/charge_wake" ] || fail "$SH: restore-all left grant files"
+out="$(run bogus)"; [ "$out" = result=bad_request ] || fail "$SH: unknown command: $out"
+return 0
+}
+n=0
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  ( scenario "$s" ) || exit 1
+  n=$((n + 1))
+done
+# wiring: the service's five-minute pass, uninstall, the workflows, owners read the grant files
+grep -q 'runtime/asb_smart_authority.sh" tick' "$ROOT/service.sh" || fail "service.sh does not run the desk"
+grep -q 'asb_smart_authority.sh" restore-all' "$ROOT/uninstall.sh" || fail "uninstall does not give grants back"
+for w in build-test build-release; do grep -q 'runtime/asb_smart_authority.sh' "$ROOT/.github/workflows/$w.yml" || fail "$w.yml lacks the desk"; done
+grep -q 'smart_auth/doze_night' "$ROOT/runtime/asb_doze_apply.sh" && grep -q 'smart_auth/charge_wake' "$ROOT/runtime/asb_night_charge.sh" || fail "the owners do not read the grants"
+echo "PASS smart authority desk ($n shells): 14 report days then autopilot/ask, daily limit and one change per pass, accept/decline, undo by seq, don't touch, R5 candidates and rollback on open with budget halved and 14-day hold, Doze night in the window with the alarm read only at screen-off, quiet night held and released, charge window ends before an earlier alarm and rolls back on an early unplug, user settings win, KRILIKD night meter and AOD cost, A8, R8 report only, safe mode, journal verify, restore-all"
+)
+
+t_smart_authority_owners_runtime() (
+# Smart V8 stage 4 (R6/R9): the owners apply what the desk granted, and the user's own setting
+# wins. asb_doze_apply.sh: at doze_level=stock with the desk's doze_night file the deep-idle
+# waits shrink (Settings.Global device_idle_constants), nothing else is written (no AOD, no
+# exemption trimming); without the file stock deletes the key again; a level the user picked
+# ignores the file. asb_night_charge.sh: with night_charge_enable=0 the desk's charge_wake file
+# makes it hold 80 % from the learned sleep to the computed end and say source=smart; the
+# user's own switch wins over the file.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL smart authority owners: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/st/smart_auth"
+cp "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
+cat > "$T/bin/settings" <<'S'
+#!/bin/sh
+k="$2:$3"
+case "$1" in
+  get) v="$(sed -n "s/^$k=//p" "$SDB" 2>/dev/null | head -n 1)"; [ -n "$v" ] && echo "$v" || echo null ;;
+  put) echo "put $k" >> "$SLOG"; grep -v "^$k=" "$SDB" > "$SDB.t" 2>/dev/null; echo "$k=$4" >> "$SDB.t"; mv "$SDB.t" "$SDB" ;;
+  delete) echo "delete $k" >> "$SLOG"; grep -v "^$k=" "$SDB" > "$SDB.t" 2>/dev/null; mv "$SDB.t" "$SDB" ;;
+esac
+exit 0
+S
+printf '#!/bin/sh\necho "$*" >> "$DLOG"\nexit 0\n' > "$T/bin/dumpsys"
+printf '#!/bin/sh\necho "package:com.example.app"\n' > "$T/bin/pm"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/content"
+chmod +x "$T/bin/"*
+dz() {
+  : > "$T/slog"; : > "$T/dlog"
+  printf 'doze_level=%s\ndoze_trim_whitelist=1\n' "$1" > "$T/mod/config/governor.conf"
+  PATH="$T/bin:$PATH" SDB="$T/sdb" SLOG="$T/slog" DLOG="$T/dlog" MODDIR="$T/mod" ASB_DOZE_STATE_DIR="$T/st" \
+    ASB_DOZE_SMART="$T/st/smart_auth/doze_night" sh "$ROOT/runtime/asb_doze_apply.sh" </dev/null 2>/dev/null
+}
+: > "$T/sdb"
+echo "since=1" > "$T/st/smart_auth/doze_night"
+out="$(dz stock)"
+printf '%s\n' "$out" | grep -q 'Smart night' || fail "no Smart night line: $out"
+grep -q '^global:device_idle_constants=inactive_to=120000,' "$T/sdb" || fail "the deep-idle waits were not shortened: $(cat "$T/sdb")"
+[ "$(grep -c '^put ' "$T/slog")" = 1 ] || fail "the Smart night wrote more than the Doze constants: $(cat "$T/slog")"
+[ ! -s "$T/dlog" ] || fail "the Smart night touched the exemption list: $(cat "$T/dlog")"
+rm -f "$T/st/smart_auth/doze_night"
+dz stock >/dev/null
+grep -q 'device_idle_constants' "$T/sdb" && fail "stock without the grant kept the constants"
+echo "since=1" > "$T/st/smart_auth/doze_night"
+out="$(dz moderate)"
+printf '%s\n' "$out" | grep -q 'Smart night' && fail "a level the user picked was overridden"
+grep -q '^global:device_idle_constants=inactive_to=300000' "$T/sdb" || grep -q '^global:device_idle_constants=' "$T/sdb" || fail "moderate did not apply its own level"
+grep -q 'inactive_to=120000,idle_after_inactive_to=120000,motion_inactive_to=120000,sensing_to=60000,locating_to=15000,light_after_inactive_to=10000' "$T/sdb" && fail "moderate got the Smart night constants"
+# ---- night charge ----
+H="$ROOT/runtime/asb_night_charge.sh"
+mkdir -p "$T/nc/mod/config" "$T/nc/psy" "$T/nc/state/smart_auth"
+printf 'night_charge_enable=0\n' > "$T/nc/mod/config/governor.conf"
+printf 'boot-a\n' > "$T/nc/boot"; printf '75\n' > "$T/nc/psy/capacity"; printf 'Charging\n' > "$T/nc/psy/status"
+printf '100\n' > "$T/nc/psy/charge_control_limit_max"; printf '100\n' > "$T/nc/psy/charge_control_limit"
+nc() {
+  MODDIR="$T/nc/mod" ASB_NC_PSY="$T/nc/psy" ASB_NC_STATE="$T/nc/state" ASB_NC_OPLUS="$T/nc/oplus" \
+    ASB_NC_BOOTID="$T/nc/boot" ASB_NC_NOW_MIN="$1" ASB_NC_SMART="$T/nc/state/smart_auth/charge_wake" sh "$H" "${2:-tick}"
+}
+out="$(nc 1400)"; printf '%s\n' "$out" | grep -qx 'state=holding' && fail "held without the user's switch or a grant: $out"
+printf 'start=1380\nend=360\nlead=60\n' > "$T/nc/state/smart_auth/charge_wake"
+out="$(nc 1400)"; printf '%s\n' "$out" | grep -qx 'state=holding' || fail "the grant did not hold: $out"
+[ "$(cat "$T/nc/psy/charge_control_limit")" = 80 ] || fail "the limit is not 80 under the grant"
+out="$(nc 1400 status)"; printf '%s\n' "$out" | grep -qx 'source=smart' && printf '%s\n' "$out" | grep -qx 'window=23:00-06:00' || fail "status: $out"
+out="$(nc 360)"; printf '%s\n' "$out" | grep -qx 'state=released' || fail "not released at the computed end: $out"
+[ "$(cat "$T/nc/psy/charge_control_limit")" = 100 ] || fail "the limit was not given back"
+printf 'night_charge_enable=1\nnight_charge_start=22:00\nnight_charge_end=07:00\n' > "$T/nc/mod/config/governor.conf"
+out="$(nc 1400 status)"; printf '%s\n' "$out" | grep -qx 'source=user' || fail "the user's switch did not win: $out"
+printf 'start=bad\nend=360\n' > "$T/nc/state/smart_auth/charge_wake"; printf 'night_charge_enable=0\n' > "$T/nc/mod/config/governor.conf"
+out="$(nc 1400)"; printf '%s\n' "$out" | grep -qx 'state=holding' && fail "a broken grant file held the charge: $out"
+echo "PASS smart authority owners: Doze night only at stock and only the constants, stock deletes again, the user's level wins; charge window held from the grant with source=smart, released at its end, the user's switch wins, a broken grant is ignored"
+)
+
 t_ltpo_idle_speed_dev63() (
 # dev63: user-visible idle-drop presets drive the existing event wait, never a synthetic
 # Android 1 Hz mode. Different advertised mode ladders and legacy configs stay valid.

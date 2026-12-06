@@ -12,6 +12,13 @@ VIDEO_LOWERED="$STATE_DIR/ltpo_video.lowered"
 PIDFILE="$STATE_DIR/ltpo_touch.pid"
 STOPFILE="$STATE_DIR/ltpo_touch.stop"
 HEARTBEAT="$STATE_DIR/ltpo_touch.heartbeat"
+# Smart V8 stage 4 (R1): Smart chooses a ceiling per app and kind of use; this owner applies it.
+MODES_FILE="$STATE_DIR/ltpo_touch.modes"
+CHOICE="${ASB_LTPO_CHOICE:-/dev/.asb/smart_refresh_choice}"
+MANUAL="${ASB_LTPO_MANUAL:-/dev/.asb/smart_refresh_manual}"
+ACT=0
+LASTW=""
+CAPON=0
 CHILD=""
 [ -f "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
 . "$MODDIR/runtime/asb_ltpo_lock.sh"
@@ -45,9 +52,19 @@ _peak_write() {
     # restore; never fight its 24/30/60 fps request.
     asb_ltpo_set_orig "$VIDEO_LOWERED" "$_pw"
     _pw_rc=$?
+    LASTW="$_pw"
   else
-    [ "$(_get peak_refresh_rate)" = "$_pw" ] || _put peak_refresh_rate "$_pw"
+    _pw_cur="$(_get peak_refresh_rate)"
+    # A value nobody here wrote while Smart's ceiling is in force is the user's own choice:
+    # counted for Smart's refresh guard (it ends the ceiling), then applied over as before.
+    if [ "$CAPON" = 1 ] && [ -n "$LASTW" ] && [ -n "$_pw_cur" ] && [ "$_pw_cur" != "$LASTW" ]; then
+      _mc=0; [ -f "$MANUAL" ] && { read -r _mc < "$MANUAL"; } 2>/dev/null
+      case "$_mc" in ''|*[!0-9]*) _mc=0 ;; esac
+      printf '%s\n' "$((_mc + 1))" > "$MANUAL" 2>/dev/null
+    fi
+    [ "$_pw_cur" = "$_pw" ] || _put peak_refresh_rate "$_pw"
     _pw_rc=$?
+    LASTW="$_pw"
   fi
   asb_ltpo_unlock
   return "$_pw_rc"
@@ -132,8 +149,19 @@ _sf_release() {
   [ "$PEAK_FORCE" = 1 ] && printf 'state=idle\nmode=%s\nhz=%s\n' "$SFID" "$SFHZ" > "$SFSTATE" 2>/dev/null
   return 0
 }
+_cap_read() {
+  ACT="$MAX"; CAPON=0
+  [ -f "$CHOICE" ] || return 0
+  _cr=""
+  while IFS='=' read -r _ck _cv; do [ "$_ck" = cap ] && _cr="$_cv"; done < "$CHOICE"
+  case "$_cr" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$_cr" -lt "$MAX" ] && [ "$_cr" -ge "$IDLE" ] && [ "$_cr" -ge 60 ] || return 0
+  case " $ALLMODES " in *" $_cr "*) ACT="$_cr"; CAPON=1 ;; esac
+  return 0
+}
 _active() {
-  _peak_write "$MAX.0" && touch "$HEARTBEAT" 2>/dev/null || true
+  _cap_read
+  _peak_write "$ACT.0" && touch "$HEARTBEAT" 2>/dev/null || true
   [ "$PEAK_FORCE" = 1 ] && _sf_force
   return 0
 }
@@ -145,7 +173,7 @@ _cleanup() {
   _clean_rc="${1:-0}"
   [ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null || true
   _sf_release
-  rm -f "$PIDFILE" "$STOPFILE" "$HEARTBEAT" 2>/dev/null
+  rm -f "$PIDFILE" "$STOPFILE" "$HEARTBEAT" "$MODES_FILE" 2>/dev/null
   exit "$_clean_rc"
 }
 trap _cleanup TERM INT HUP
@@ -189,6 +217,8 @@ case "$(_cfg ltpo_idle_speed)" in
   *) TIMEOUT=2; STEP_TIMEOUT=1 ;;
 esac
 STEPS="$(_idle_modes)"
+ALLMODES="$(_display_modes | awk '{ v=int($1+0.5); if(v>=30 && v<=480 && !seen[v]++) print v }' | sort -rn | tr '\n' ' ')"
+printf 'max=%s\nmodes=%s\n' "$MAX" "$ALLMODES" > "$MODES_FILE" 2>/dev/null || true
 
 if [ "$(_cfg ltpo_peak_force)" = 1 ] && [ ! -f "$SFUNSUP" ] && command -v service >/dev/null 2>&1; then
   PEAK_FORCE=1
@@ -228,7 +258,7 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
         continue
       fi
       if [ "$state" = active ]; then step=1; else step=$((step + 1)); fi
-      _next="$(printf '%s\n' "$STEPS" | sed -n "${step}p")"
+      _next="$(printf '%s\n' "$STEPS" | awk -v a="$ACT" '$1 + 0 > 0 && $1 + 0 < a + 0' | sed -n "${step}p")"
       if [ -n "$_next" ]; then
         state=settling
         _idle_rate "$_next"

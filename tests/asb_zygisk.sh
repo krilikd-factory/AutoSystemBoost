@@ -3120,6 +3120,73 @@ t_zygisk_krizygisk_provider_runtime() (
   echo 'PASS zygisk KriZygisk provider: exact (zygisksu + KriZygisk), allow_unpark on KernelSU Next, device page/asbdiag read its status interface (running/partial/not_running/stale), foreign or hostile status inert, NyaZygisk/NeoZygisk unchanged, 13 locales'
 )
 
+t_zygisk_krizygisk_monitor_mode_runtime() (
+  # KriZygisk v3.3 (log review): the monitor writes monitor_mode (one line, no schema) - exec_gate,
+  # ptrace_init, ptrace_init_detached, ptrace_init_after_gate_safemode. With the KRILIKD exec gate
+  # monitor_status still says "tracing"; the device page and asbdiag show exec_gate. It may also
+  # write zygote_32_status=unsupported (32-bit apps run without modules): information, never
+  # "partial". Read-only; KriZygisk's README is the contract.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk krizygisk monitor_mode: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  M="$T/modules"; A="$M/AutoSystemBoost"; R="$ROOT/runtime/asb_zygisk_providers.sh"; K="$T/krz"
+  mkdir -p "$A/zygisk" "$T/adb/ksu" "$K" "$T/proc" "$M/zygisksu"; : > "$A/zygisk/arm64-v8a.so"
+  printf '\177ELF KernelSU Next ksud\n' > "$T/adb/ksud"
+  printf 'id=zygisksu\nname=KriZygisk\nversion=v3.3-kri.1\nversionCode=520\n' > "$M/zygisksu/module.prop"
+  awk 'BEGIN { print 3600 ".00 1.00" }' > "$T/proc/uptime"
+  dev() { for sh in sh dash; do command -v "$sh" >/dev/null 2>&1 || continue
+      DATA="$T/x" MODDIR="$A" PROC="$T/proc" ASB_KRZ_DIR="$K" ASB_ZYGISK_MODULES_DIR="$M" ASB_ZYGISK_ADB_DIR="$T/adb" ASB_ZP_REGISTRY="$R" "$sh" -c '
+      _emit() { printf "%s|%s=%s\n" "$1" "$2" "$3"; }; _read() { cat "$1" 2>/dev/null; }; . "$1"; _asb_zygisk_provider_info' x "$ROOT/runtime/asb_zygisk_info.sh" > "$T/out.$sh"
+    done; cat "$T/out.sh"; [ ! -f "$T/out.dash" ] || cmp -s "$T/out.sh" "$T/out.dash" || fail "sh and dash differ"; }
+  has() { printf '%s\n' "$2" | grep -qxF "$3" || fail "$1: missing [$3] in: $(printf '%s' "$2" | tr '\n' ' ')"; }
+  hasnt() { printf '%s\n' "$2" | grep -qF "$3" && fail "$1: unexpected [$3] in: $(printf '%s' "$2" | tr '\n' ' ')"; true; }
+  # Fixture 1: exec gate, a 64-bit Zygote injected, no 32-bit line.
+  printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
+  echo exec_gate > "$K/monitor_mode"
+  i="$(dev)"
+  has gate "$i" 'zygisk_provider|runtime_state=running'
+  has gate-mon "$i" 'zygisk_provider|krizygisk_monitor=exec_gate'
+  has gate-mode "$i" 'zygisk_provider|krizygisk_monitor_mode=exec_gate'
+  hasnt gate-no32 "$i" 'krizygisk_zygote32'
+  # Fixture 2: ptrace init with a 32-bit Zygote KriZygisk cannot inject: still running, an
+  # information line, and the 32-bit status is not in the zygote list.
+  printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\nzygote_32_status=unsupported\ndaemon_64_status=running\n' > "$K/module.prop"
+  echo ptrace_init > "$K/monitor_mode"
+  i="$(dev)"
+  has z32 "$i" 'zygisk_provider|runtime_state=running'
+  has z32-mon "$i" 'zygisk_provider|krizygisk_monitor=tracing'
+  has z32-mode "$i" 'zygisk_provider|krizygisk_monitor_mode=ptrace_init'
+  has z32-info "$i" 'zygisk_provider|krizygisk_zygote32=unsupported (32-bit apps run without modules)'
+  has z32-list "$i" 'zygisk_provider|krizygisk_zygote=64=injected'
+  # A 32-bit Zygote that is NOT injected (not "unsupported") still makes the runtime partial.
+  printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\nzygote_32_status=not_injected\ndaemon_64_status=running\n' > "$K/module.prop"
+  has z32-bad "$(dev)" 'zygisk_provider|runtime_state=partial'
+  # Detached after boot, after gate safe mode, a missing file and a hostile one.
+  printf 'name=KriZygisk\nmonitor_status=detached\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
+  echo ptrace_init_detached > "$K/monitor_mode"
+  i="$(dev)"; has det "$i" 'zygisk_provider|krizygisk_monitor=detached'; has det-mode "$i" 'zygisk_provider|krizygisk_monitor_mode=ptrace_init_detached'
+  printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
+  echo ptrace_init_after_gate_safemode > "$K/monitor_mode"
+  i="$(dev)"; has safe "$i" 'zygisk_provider|krizygisk_monitor=tracing'; has safe-mode "$i" 'zygisk_provider|krizygisk_monitor_mode=ptrace_init_after_gate_safemode'
+  rm -f "$K/monitor_mode"
+  i="$(dev)"; has nofile "$i" 'zygisk_provider|krizygisk_monitor=tracing'; hasnt nofile-mode "$i" 'krizygisk_monitor_mode'
+  printf '$(reboot)<b>exec_gate\n' > "$K/monitor_mode"
+  i="$(dev)"; has hostile "$i" 'zygisk_provider|krizygisk_monitor_mode=unknown'; has hostile-mon "$i" 'zygisk_provider|krizygisk_monitor=tracing'
+  # The README this reads (contract) names these codes; the device page maps them; 13 locales.
+  H="$ROOT/webroot/index.html"
+  grep -q "/^(tracing|exec_gate|detached)\$/.test(v)" "$H" || fail 'WebUI does not mark exec_gate as healthy'
+  grep -q "T('dev_zygisk_provider_kzm_' + value" "$H" && grep -q "T('dev_zygisk_provider_kz32_unsupported'" "$H" || fail 'WebUI value mapping'
+  for f in "$ROOT"/webroot/i18n/*.json; do
+    for k in krizygisk_monitor_mode krizygisk_zygote32 kzm_exec_gate kzm_ptrace_init kzm_ptrace_init_detached kzm_ptrace_init_after_gate_safemode kz32_unsupported; do
+      grep -q "\"dev_zygisk_provider_$k\"" "$f" || fail "${f##*/} missing dev_zygisk_provider_$k"
+    done
+  done
+  grep -q 'mode=$(_zd_pfield krizygisk_monitor_mode)' "$ROOT/tools/asb_diag.sh" && grep -q 'kz 32-bit  :' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag mode / 32-bit lines'
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+  echo 'PASS zygisk KriZygisk monitor_mode: exec_gate shown instead of tracing, ptrace modes named, zygote_32_status=unsupported is an information line and not partial, missing/hostile file inert, 13 locales'
+)
+
 t_zygisk_krizygisk_jni_signature_runtime() (
 # KriZygisk K4 (owner: "Касаемо 4. Да, делать"): asbdiag says whether KriZygisk found this
 # build's Zygote native methods. hook.cpp logs "no matching signature for <method>" from zygote

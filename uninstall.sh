@@ -323,6 +323,12 @@ if [ -f "$MODDIR/runtime/asb_lsposed_lite.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lsposed_lite.sh" restore-all >/dev/null 2>&1
 fi
 rm -rf /data/adb/asb/lsp_lite 2>/dev/null
+# Smart V8 stage 4: every grant of the authority desk back first (it undoes its own background
+# restrictions through asb_smart7.sh, which still has its journal here).
+if [ -f "$MODDIR/runtime/asb_smart_authority.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart_authority.sh" restore-all >/dev/null 2>&1
+fi
+rm -rf /data/adb/asb/smart_auth /data/adb/asb/smart_authority.bin 2>/dev/null
 if [ -f "$MODDIR/runtime/asb_smart7.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart7.sh" restore-all >/dev/null 2>&1
 fi

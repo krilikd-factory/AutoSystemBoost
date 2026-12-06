@@ -17,6 +17,8 @@ LEARN="$STATE/night_charge.learn"
 UNPLUG="$STATE/night_charge.unplug"
 PLUG="$STATE/night_charge.plug"
 LEAD="${ASB_NC_LEAD_MIN:-90}"
+SMART_WAKE="${ASB_NC_SMART:-$STATE/smart_auth/charge_wake}"
+NC_SOURCE=user
 NC_LEARNED=none
 TARGET=80
 START_MIN=1320
@@ -59,6 +61,22 @@ _nc_cfg_key() {
   done < "$CONF"
 }
 _nc_cfg() { _nc_cfg_key night_charge_enable; }
+# Smart V8 stage 4 (R9): with night_charge_enable off, an accepted "charge to the wake time" makes
+# the authority desk write the learned window here: the hold starts at the learned sleep time and
+# ends early enough to top up to 100 % at the learned wake (earlier for an earlier alarm). The
+# user's own switch, when on, always wins and this file is not read.
+_nc_smart() {
+  [ -f "$SMART_WAKE" ] || return 1
+  _ss=""; _se=""
+  while IFS='=' read -r _sk _sv; do
+    case "$_sk" in start) _ss="$_sv" ;; end) _se="$_sv" ;; esac
+  done < "$SMART_WAKE"
+  _nc_num "$_ss" && _nc_num "$_se" || return 1
+  [ "$_ss" -le 1439 ] && [ "$_se" -le 1439 ] && [ "$_ss" != "$_se" ] || return 1
+  START_MIN="$_ss"; END_MIN="$_se"; NC_SOURCE=smart; NC_LEARNED=none
+  NC_START="$(printf '%02d:%02d' $((_ss / 60)) $((_ss % 60)))"; NC_END="$(printf '%02d:%02d' $((_se / 60)) $((_se % 60)))"
+  return 0
+}
 _nc_num() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 _nc_hm_min() {
   case "$1" in [0-1][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;; *) return 1 ;; esac
@@ -199,7 +217,8 @@ interface=$NC_KIND
 capacity=$NC_CAPACITY
 charging=$NC_CHARGING
 target=$TARGET
-window=$NC_START-$NC_END"
+window=$NC_START-$NC_END
+source=$NC_SOURCE"
   _old="$(cat "$STATUS" 2>/dev/null)"
   if [ "$_old" != "$_out" ]; then
     mkdir -p "$STATE" 2>/dev/null || true
@@ -271,6 +290,7 @@ _nc_reconcile() {
   NC_ENABLED=0
   [ "$(_nc_cfg)" = 1 ] && NC_ENABLED=1
   _window_ok=1; _nc_load_window || _window_ok=0
+  if [ "$NC_ENABLED" != 1 ] && _nc_smart; then NC_ENABLED=1; _window_ok=1; fi
   _nc_probe_battery
   _nc_boot
   _nc_discover || true
@@ -343,6 +363,7 @@ _nc_status_only() {
   NC_ENABLED=0
   [ "$(_nc_cfg)" = 1 ] && NC_ENABLED=1
   _window_ok=1; _nc_load_window || _window_ok=0
+  if [ "$NC_ENABLED" != 1 ] && _nc_smart; then NC_ENABLED=1; _window_ok=1; fi
   _nc_probe_battery
   _nc_discover || true
   _st=unknown
@@ -369,7 +390,7 @@ _nc_status_only() {
   printf '%s\n' "version=1" "enabled=$NC_ENABLED" "state=$_st" "result=$_st" \
     "interface=$NC_KIND" "capacity=$NC_CAPACITY" "charging=$NC_CHARGING" \
     "target=$TARGET" "window=$NC_START-$NC_END" "learn=$( [ -f "$LEARN" ] && echo 1 || echo 0)" "learned_end=$NC_LEARNED" \
-    "unplug_samples=$( [ -s "$UNPLUG" ] && wc -l < "$UNPLUG" | tr -d ' ' || echo 0)"
+    "unplug_samples=$( [ -s "$UNPLUG" ] && wc -l < "$UNPLUG" | tr -d ' ' || echo 0)" "source=$NC_SOURCE"
 }
 case "${1:-apply}" in
   status) _nc_status_only ;;
