@@ -397,6 +397,19 @@ def hero_links(svg):
     ], os.path.join(os.path.dirname(os.path.abspath(__file__)), "links"), "hero", RAW)
 
 
+def factory_links(svg):
+    """factory_banner.svg cut so each project pill opens its repository."""
+    import slicer
+    return slicer.write(svg, [
+        (0, 286, [(0, 1280, "top", ORG, "KRILIKD FACTORY: root tools for OnePlus that work as one system")]),
+        (286, 376, [(0, 470, "l", ORG, "KRILIKD FACTORY"),
+                    (470, 723, "kernel", REPO["kernel"], "KRILIKD Kernel"),
+                    (723, 993, "kz", REPO["kz"], "KriZygisk"),
+                    (993, 1280, "asb", REPO["asb"], "AutoSystemBoost")]),
+        (376, 460, [(0, 1280, "foot", ORG, "KRILIKD FACTORY")]),
+    ], os.path.join(os.path.dirname(os.path.abspath(__file__)), "links"), "factory", RAW)
+
+
 if __name__ == "__main__":
     for name, fn in (("factory_banner.svg", factory_banner), ("profile_hero.svg", profile_hero)):
         svg = fn()
@@ -405,3 +418,5 @@ if __name__ == "__main__":
         print(name)
         if name == "profile_hero.svg":
             print(hero_links(svg))
+        if name == "factory_banner.svg":
+            print(factory_links(svg))
