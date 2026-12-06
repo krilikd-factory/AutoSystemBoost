@@ -5044,6 +5044,8 @@ typedef struct { int cpu_max[3]; int cpu_min[3]; int uclamp_top_max; int uclamp_
 #define ASB_BATTERY_FLOOR_GPU_MAX_PCT 40
 static struct { int unlock_lift_s, unlock_lift_pct, bat_comfort_temp, main_capacity_parity; } g_asb_cfg = { 3, 80, 48, 1 };
 static int g_lab_lift_pct = 0;
+#define ASB_GL_FILE "/nonexistent/asb_glance_test.bin"
+#include ASB_GL_HDR
 static int g_cpu_slot_hwmax[3] = { 3628800, 4608000, 0 };
 static int g_cpu_all_count = 2;
 static int g_cpu_policy_ids[3] = { 0, 6, -1 };
@@ -5386,7 +5388,7 @@ int main(void) {
     return bad;
 }
 X
-"$CC" -O2 -Wall -Werror -Wno-unused-function -Wno-unused-variable -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "fixture did not compile"; }
+"$CC" -O2 -Wall -Werror -Wno-unused-function -Wno-unused-variable -I"$T" -DASB_GL_HDR="\"$ROOT/src/asb_glance.h\"" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "fixture did not compile"; }
 "$T/t" || fail "lift wrong"
 echo "PASS unlock lift: wakes, app taps and lock presses get the ceilings for a few seconds, nothing else moves"
 )
@@ -9771,6 +9773,142 @@ X
         END { print n + 0 }' "$T/starts")"
   [ "$n" = 3 ] || fail "start cap count $n, want 3 (e1 twice with a window + one pre-test33 line; e2 never measured)"
   echo "PASS evolution owns screen-off: records hold their champion and measure nothing screen-off while a run is active, the lab is not told to wait; only finished runs spend the daily budget, measured starts have a cap"
+)
+
+t_smart_v8_window_queue_runtime() (
+  # Smart V8 (U6/U7), test37 field: an unconverged off_day kept the lab waiting in 174 of 328
+  # screen-off ticks (records_busy) while the records got 1 pair. The governor now shares the
+  # screen-off stretches (records at most half, a quarter after four lost trials; a running block
+  # is never cut), a trial that can no longer be 3 % cheaper closes early with "no difference",
+  # and the lab reads the KRILIKD kernel meter beside the charge counter (fallback when the
+  # counter file does not move). The REAL records and lab code, compiled on the host.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 window queue: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 window queue: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static long cc_const(void) { return 5000000; }
+static long long ke_now = 100000;
+static int ke_fake(long long *u, long long *s, long long *v) { *u = ke_now; *s = ke_now / 2; *v = 1000000; return 0; }
+static void pairs(asb_rec_ctx_t *c, int n, double m, double sd) {
+    c->pairs = (uint32_t)n; c->pr_mean = m; c->pr_m2 = sd * sd * (double)(n - 1); c->pr_press = 0;
+    c->trial[0].n = c->trial[1].n = (uint32_t)n;
+}
+int main(void) {
+    int bad = 0;
+    asb_rec_in_t in; memset(&in, 0, sizeof(in));
+    in.screen_on = 0; in.night = 0; in.unplug_age_s = 99999; in.soc = 80;
+    if (asb_rec_ctx_of(&in, 0) != ASB_REC_OFF_DAY) { puts("FAIL day ctx"); bad++; }
+    in.lab_off_turn = 1;
+    if (asb_rec_ctx_of(&in, 0) != -1) { puts("FAIL lab turn: records still measure"); bad++; }
+    if (asb_rec_ctx_of(&in, 1) != ASB_REC_OFF_DAY) { puts("FAIL lab turn: champion context lost"); bad++; }
+    /* Futility: 6 pairs (OFF_NMIN), 0.5 % apart, tight -> closes as "no difference". */
+    asb_rec_ctx_t c; memset(&c, 0, sizeof(c));
+    c.champion = 2; c.challenger = 1; c.dir = -1; c.prev_champion = 255;
+    pairs(&c, ASB_REC_OFF_NMIN, -0.005, 0.01);
+    int ev = asb_rec_decide(&c, ASB_REC_OFF_DAY, 1000);
+    if (ev != 2 || g_rec_futile[ASB_REC_OFF_DAY] != 1) { printf("FAIL futile: ev=%d n=%u\n", ev, g_rec_futile[ASB_REC_OFF_DAY]); bad++; }
+    /* Still open: 2 % cheaper but noisy - the interval reaches past 3 %. */
+    memset(&c, 0, sizeof(c)); c.champion = 2; c.challenger = 1; c.dir = -1; c.prev_champion = 255;
+    pairs(&c, ASB_REC_OFF_NMIN, -0.02, 0.08);
+    ev = asb_rec_decide(&c, ASB_REC_OFF_DAY, 1000);
+    if (ev != 0) { printf("FAIL noisy 2 %% closed early: ev=%d\n", ev); bad++; }
+    /* A clear 6 % win still promotes. */
+    memset(&c, 0, sizeof(c)); c.champion = 2; c.challenger = 1; c.dir = -1; c.prev_champion = 255;
+    pairs(&c, ASB_REC_OFF_NMIN, -0.06, 0.02);
+    ev = asb_rec_decide(&c, ASB_REC_OFF_DAY, 1000);
+    if (ev != 1) { printf("FAIL clear win: ev=%d\n", ev); bad++; }
+    /* U7: the charge counter file does not move, the kernel meter does -> measured with it. */
+    g_lab_read_cc = cc_const; g_lab_read_ke = ke_fake; g_lab_read_net = NULL;
+    asb_lab_blk_t b; memset(&b, 0, sizeof(b));
+    b.knob = LAB_MEM_OFF; b.cc0 = 5000000; b.net0 = -1; b.v_sum = 4000000; b.v_n = 1;
+    b.ke0 = 100000; b.ke0_sleep = 50000; b.ke0_svms = 0;
+    ke_now = 100000 + 20000;          /* 20 mAh in 40 min = 30 mA at 4.0 V = 120 mW */
+    asb_lab_last_t s; memset(&s, 0, sizeof(s));
+    int r = asb_lab_off_measure(&b, 2400, &s, NULL);
+    if (r != OFFM_OK || s.mw < 119.0f || s.mw > 121.0f || g_lab_ke_fallback != 1) {
+        printf("FAIL kernel fallback: r=%d mw=%.1f fb=%lu\n", r, s.mw, g_lab_ke_fallback); bad++; }
+    /* Neither meter moved: rejected as before. */
+    b.ke0 = -1; ke_now = 100000;
+    if (asb_lab_off_measure(&b, 2400, &s, NULL) != OFFM_CC) { puts("FAIL no meter: kept"); bad++; }
+    return bad;
+}
+X
+  "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  "$T/t" || fail "runtime"
+  G="$ROOT/src/asb_governor.c"
+  grep -q 'g_rec_q_rec_s \* 100.0 > g_rec_q_cap_pct \* _tot' "$G" || fail "no share rule in the queue"
+  grep -q '(_qc->trials >= 4 && _qc->wins == 0) ? 25 : 50' "$G" || fail "no lower cap after lost trials"
+  grep -q 'if (g_rec_blk.active) _lab_turn = 0;' "$G" || fail "a records block could be cut"
+  grep -q '++_q_miss > 3' "$G" || fail "an unused lab turn could starve the records"
+  grep -q 'g_lab_read_ke = asb_lab_ke_impl;' "$G" || fail "the kernel meter is not wired"
+  grep -q 'g_lab_off_wants = off_base;' "$ROOT/src/asb_lab.h" || fail "the lab does not say it could use the window"
+  echo "PASS smart v8 window queue: lab turn takes screen-off from the records (champion kept), futile trials close early, noisy ones stay open, clear wins promote, kernel meter fallback measures, no meter rejects; share caps and no-cut rule in the governor"
+)
+
+t_smart_v8_glance_runtime() (
+  # Smart V8 (U2/A1): the glance predictor. Shadow until 40 "glance" calls were scored at
+  # >= 85 % precision; then a Smart wake called a glance gets a lift 20 points lower and 2 s
+  # long, the first touch re-arms the full lift, other profiles never get the cheap one, and
+  # precision falling under the bar returns it to shadow. The REAL governor, on the host.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 glance: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 glance: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  cat > "$T/t.c" <<X
+#define ASB_GL_FILE "$T/glance.bin"
+X
+  cat >> "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+int main(void) {
+    int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+    long w = 1800000000L;              /* one slot: sessions an hour apart land in different ones */
+    for (int i = 0; i < 6; i++) { CHK(asb_gl_screen_on(w, 1) == 0, "cheap before any habit"); asb_gl_screen_off(w + 30); }
+    CHK(g_gl.tp + g_gl.fp == 0, "scored without a prediction");
+    for (int i = 0; i < 200 && g_gl.tp < 39; i++) { asb_gl_screen_on(w, 1); asb_gl_screen_off(w + 30); }
+    CHK(g_gl.tp == 39 && !asb_gl_trusted(), "trusted before 40 scored glances");
+    CHK(asb_gl_screen_on(w, 1) == 0, "cheap in shadow"); asb_gl_screen_off(w + 30);
+    CHK(asb_gl_trusted(), "not trusted after 40 right calls");
+    CHK(asb_gl_screen_on(w, 0) == 0, "cheap outside Smart"); asb_gl_screen_off(w + 30);
+    CHK(asb_gl_screen_on(w, 1) == 1 && g_gl.cheap == 1, "trusted Smart glance not cheap");
+    asb_gl_rearmed(); CHK(!g_gl_cheap_now && g_gl.cheap_rearmed == 1, "a touch did not re-arm the full lift");
+    asb_gl_screen_off(w + 30);
+    /* Wrong calls take it back to shadow. */
+    for (int i = 0; i < 12; i++) { asb_gl_screen_on(w, 1); asb_gl_screen_off(w + 600); }
+    CHK(!asb_gl_trusted(), "still applied at low precision");
+    FILE *f = fopen(ASB_GL_FILE, "rb"); CHK(f != NULL, "habit not saved"); if (f) fclose(f);
+    /* The governor: every half hour a glance habit, precision high. */
+    for (int s = 0; s < ASB_GL_SLOTS; s++) { g_gl.g[s] = 20; g_gl.n[s] = 20; }
+    g_gl.tp = 100; g_gl.fp = 0; g_gl_cheap_now = 0;
+    g_asb_cfg.unlock_lift_s = 3; g_asb_cfg.unlock_lift_pct = 80; g_asb_cfg.bat_comfort_temp = 48;
+    asb_unlock_lift_update(0, 0, 0, 0, 0, 1000, PROFILE_SMART, 0, 36);
+    asb_unlock_lift_update(1, 0, 0, 0, 0, 10000, PROFILE_SMART, 0, 36);
+    CHK(!strcmp(g_unlock_arm_why, "glance") && g_unlock_until_ms == 10000 + ASB_GL_CHEAP_MS, "Smart wake not a cheap glance");
+    CHK(asb_unlock_lift_share(PROFILE_SMART) == g_asb_cfg.unlock_lift_pct - ASB_GL_CHEAP_DROP ||
+        asb_unlock_lift_share(PROFILE_SMART) == 50, "cheap share not lower");
+    asb_unlock_lift_update(1, 1, 0, 0, 0, 11000, PROFILE_SMART, 0, 36);
+    CHK(!g_gl_cheap_now && asb_unlock_lift_share(PROFILE_SMART) == g_asb_cfg.unlock_lift_pct, "first touch kept the cheap lift");
+    asb_unlock_lift_update(0, 0, 0, 0, 0, 20000, PROFILE_BATTERY, 0, 36);
+    asb_unlock_lift_update(1, 0, 0, 0, 0, 30000, PROFILE_BATTERY, 0, 36);
+    CHK(!strcmp(g_unlock_arm_why, "screen on") && !g_gl_cheap_now, "Battery got the cheap glance");
+    return bad;
+}
+X
+  "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  "$T/t" || fail "runtime"
+  grep -q 'asb_gl_state(f);' "$ROOT/src/asb_governor.c" || fail "not in the state file"
+  grep -q 'glance predictor' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing"
+  echo "PASS smart v8 glance: shadow until 40 right calls at 85 %, cheap only in Smart, a touch re-arms the full lift, wrong calls return it to shadow, saved; the governor arms a 2 s lower lift on a predicted glance"
 )
 
 t_lab_evolution_sim_runtime() (

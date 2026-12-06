@@ -220,6 +220,7 @@ typedef struct {
     long      wall0;
     double    j, s;
     long      cc0;
+    long long ke0, ke0_sleep, ke0_svms;   /* Smart V8 (U7): KRILIKD kernel meter at the start, -1 none */
     long long v_sum;
     int       v_n;
     int       t0_dc, tlast_dc, tmin_dc, tmax_dc, soc0, band;
@@ -278,12 +279,21 @@ static asb_lab_store_t g_lab;
 static int   g_lab_loaded = 0, g_lab_dirty = 0;
 static long  g_lab_saved_ts = 0;
 static asb_lab_blk_t g_lab_on, g_lab_off, g_lab_lift;
+static int g_lab_off_wants = 0;   /* Smart V8: the lab could use the screen-off stretch (last tick) */
 static int   g_lab_prev_on = -1;
 static long long g_lab_on_since_ms = 0;   /* when this screen-on spell began (1 = before the governor started) */
 static unsigned long g_lab_blocks_kept = 0, g_lab_blocks_short = 0, g_lab_blocks_rejected = 0;
 static int   g_lab_radio_written = -1;
 
 static long  (*g_lab_read_cc)(void) = NULL;
+/* Smart V8 (U7): the KRILIKD kernel's energy counter (/sys/kernel/krilikd/energy): discharge in
+ * uAh over finished sleep and awake stretches, and the sleep part with its counted time. It reads
+ * the same fuel gauge, so it is no finer than the charge counter; what it adds is the split - how
+ * much of a screen-off block was spent asleep - and a second reading when the charge counter file
+ * does not move. 0 = read, -1 = no kernel counter. Wired by the governor. */
+static int   (*g_lab_read_ke)(long long *uah, long long *sleep_uah, long long *sleep_vms) = NULL;
+static unsigned long g_lab_ke_blocks = 0, g_lab_ke_fallback = 0, g_lab_ke_agree = 0, g_lab_ke_disagree = 0;
+static double g_lab_ke_sleep_share = -1.0, g_lab_ke_sleep_ma = -1.0;
 static long long (*g_lab_read_net)(void) = NULL;
 #define ASB_LAB_NET_KIBPS_MAX 15     /* screen off: the records' rule - above it the radio, not the bus, sets the drain */
 static unsigned long g_lab_blocks_radio = 0;
@@ -1097,6 +1107,9 @@ static void asb_lab_blk_begin(asb_lab_blk_t *b, int k, const asb_lab_in_t *in, c
     b->band = (k == LAB_RADIO || k == LAB_MEM_ON || asb_lab_is_app(k)) ? in->bright_band : -1;
     b->net0 = (k == LAB_RADIO) ? in->mobile_bytes : ((asb_lab_is_off(k) && g_lab_read_net) ? g_lab_read_net() : -1);
     b->cc0 = (asb_lab_is_off(k) && g_lab_read_cc) ? g_lab_read_cc() : -1;
+    b->ke0 = b->ke0_sleep = b->ke0_svms = -1;
+    if (asb_lab_is_off(k) && g_lab_read_ke &&
+        g_lab_read_ke(&b->ke0, &b->ke0_sleep, &b->ke0_svms) != 0) b->ke0 = -1;
     b->fr0 = b->jk0 = -1;
     if (pkg && *pkg) {
         snprintf(b->pkg, sizeof(b->pkg), "%s", pkg);
@@ -1170,7 +1183,32 @@ static void asb_labx_bg_learn(double x, double z, double y) {
 static int asb_lab_off_measure(const asb_lab_blk_t *b, long dur, asb_lab_last_t *s, long *cc1_out) {
     long cc1 = g_lab_read_cc ? g_lab_read_cc() : -1;
     if (cc1_out) *cc1_out = cc1;
-    if (b->cc0 <= 0 || cc1 <= 0 || cc1 >= b->cc0 || b->v_n == 0) return OFFM_CC;
+    /* Smart V8 (U7): the kernel meter beside the charge counter. */
+    long long ke1 = -1, ke1_sleep = -1, ke1_svms = -1, ke_d = -1;
+    if (b->ke0 >= 0 && g_lab_read_ke && g_lab_read_ke(&ke1, &ke1_sleep, &ke1_svms) == 0 &&
+        ke1 >= b->ke0 && ke1_sleep >= b->ke0_sleep && ke1_svms >= b->ke0_svms) {
+        ke_d = ke1 - b->ke0;
+        g_lab_ke_blocks++;
+        long long ds = ke1_sleep - b->ke0_sleep, dv = ke1_svms - b->ke0_svms;
+        if (ke_d > 0) g_lab_ke_sleep_share = (double)ds / (double)ke_d;
+        if (dv > 60000) g_lab_ke_sleep_ma = (double)ds / 1000.0 / ((double)dv / 3600000.0);
+    }
+    int cc_ok = !(b->cc0 <= 0 || cc1 <= 0 || cc1 >= b->cc0);
+    if (cc_ok && ke_d > 0) {
+        /* Both moved: they should tell the same story within the gauge's whole-mAh steps and
+         * the one stretch the kernel has not closed yet. */
+        double c = (double)(b->cc0 - cc1), d = (double)ke_d;
+        if (d > c * 0.75 - 2000.0 && d < c * 1.25 + 2000.0) g_lab_ke_agree++; else g_lab_ke_disagree++;
+    }
+    long used_cc0 = b->cc0, used_cc1 = cc1;
+    if (!cc_ok && ke_d > 1000 && dur > 0) {
+        /* The charge counter file did not move (or is gone) but the kernel's did: measure with it. */
+        used_cc0 = 1000000000L; used_cc1 = used_cc0 - (long)ke_d;
+        g_lab_ke_fallback++;
+    } else if (!cc_ok) {
+        return OFFM_CC;
+    }
+    if (b->v_n == 0) return OFFM_CC;
     double bf = b->ticks > 0 ? (double)b->ticks_busy / (double)b->ticks : 0.0, kib = -1.0;
     if (b->net0 >= 0 && g_lab_read_net) {
         long long n1 = g_lab_read_net();
@@ -1191,7 +1229,7 @@ static int asb_lab_off_measure(const asb_lab_blk_t *b, long dur, asb_lab_last_t 
         over = 1;
     }
     if (kib >= 0.0) s->traffic = (float)kib;
-    double ma = ((double)(b->cc0 - cc1) / 1000.0) / ((double)dur / 3600.0);
+    double ma = ((double)(used_cc0 - used_cc1) / 1000.0) / ((double)dur / 3600.0);
     double v = ((double)b->v_sum / (double)b->v_n) / 1e6;
     double mw = ma * v;
     g_lab_off_bf = bf; g_lab_off_kib = kib < 0.0 ? 0.0 : kib; g_lab_off_raw = mw;
@@ -2110,6 +2148,9 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
             g_lab_off_gate[OFFG_TICKS], g_lab_off_gate[OFFG_OK], g_lab_off_gate[OFFG_CHARGING], g_lab_off_gate[OFFG_MEM],
             g_lab_off_gate[OFFG_RECORDS], g_lab_off_gate[OFFG_THERMAL], g_lab_off_gate[OFFG_SOC], g_lab_off_gate[OFFG_SETTLE],
             g_lab_off_gate[OFFG_VOTER]);
+    fprintf(f, "kmeter|kernel=%d|blocks=%lu|fallback=%lu|agree=%lu|disagree=%lu|sleep_share_pct=%.0f|sleep_ma=%.1f\n",
+            g_lab_ke_blocks > 0 ? 1 : 0, g_lab_ke_blocks, g_lab_ke_fallback, g_lab_ke_agree, g_lab_ke_disagree,
+            g_lab_ke_sleep_share >= 0 ? g_lab_ke_sleep_share * 100.0 : -1.0, g_lab_ke_sleep_ma);
     fprintf(f, "kmode|holdouts=%lu|canary_back=%lu|recheck_back=%lu|autopilot=%d|confirm_each=%d|goal=%s\n",
             g_lab_holdouts, g_lab_canary_back, g_lab_quick_back, access(ASB_LAB_EVO_AUTO, F_OK) == 0,
             access(ASB_LAB_EVO_CONFIRM, F_OK) == 0, g_lab_goal == 2 ? "performance" : (g_lab_goal == 1 ? "balance" : "battery"));
@@ -2281,9 +2322,13 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     /* A running field A/A of the free champion measures without a bus write (see the request
      * check), so its windows do not need an active voter. */
     int evo_aa_free = g_lab_evo.active && g_lab_evo.champ == 0 && g_lab_evo.arm == 0 && !strpbrk(g_lab_evo.plan, "Bb");
-    int off_ok = !in->screen_on && !in->charging && in->mem_ok && !in->rec_off_busy &&
-                 !in->cooldown && !in->thermal_cap && in->soc >= 10 && in->unplug_age_s >= ASB_LAB_SETTLE_S &&
-                 ((g_mem_probe == 1 && asb_mem_active_voters() > 0) || (g_mem_probe != 0 && evo_aa_free));
+    int off_base = !in->screen_on && !in->charging && in->mem_ok &&
+                   !in->cooldown && !in->thermal_cap && in->soc >= 10 && in->unplug_age_s >= ASB_LAB_SETTLE_S &&
+                   ((g_mem_probe == 1 && asb_mem_active_voters() > 0) || (g_mem_probe != 0 && evo_aa_free));
+    /* Smart V8 (U6): whether the lab could use this screen-off stretch if the records gave it
+     * up - the governor's window queue reads it on the next tick. */
+    g_lab_off_wants = off_base;
+    int off_ok = off_base && !in->rec_off_busy;
     /* Inside an experiment's own window the request is looked at every 5 minutes: removed,
      * expired or Safe mode ends the window at once (the champion applies from this tick). */
     if (g_lab_off.active && g_lab_off.evo && in->now_ms - g_lab_off.evo_chk_ms >= 300000LL) {

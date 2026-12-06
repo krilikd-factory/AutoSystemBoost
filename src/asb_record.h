@@ -227,6 +227,7 @@ typedef struct {
     int       replay;      /* V66: Balanced - the learned screen-off setting only, nothing measured or tried */
     int       lab_owned;   /* V66 dev8: the app in front has its own lean in the Smart lab */
     int       evo_off;     /* test33: an Evolution run owns the screen-off windows (records hold their champion) */
+    int       lab_off_turn;/* Smart V8: the window queue gave this screen-off stretch to the lab */
 } asb_rec_in_t;
 
 /* Smart V7 (V66): how sure each situation's result is. Kept beside the records file, not in
@@ -271,6 +272,14 @@ static unsigned long g_rec_blocks_ok = 0, g_rec_blocks_rejected = 0;
 static unsigned long g_rec_rej[REJ_N];
 static int    g_rec_event = 0;           /* last decision: 1 promoted, 2 held, 3 plateau */
 static char   g_rec_event_msg[200];
+static uint32_t g_rec_futile[ASB_REC_CTX_N];   /* Smart V8: trials closed early, no difference possible */
+static int      g_rec_futile_last = 0;
+/* Smart V8 (U6): the screen-off window queue. Seconds of screen-off blocks each side ran since
+ * the service started (halved past four days, so it follows the recent split), and how often
+ * the lab was given a stretch the records were still exploring. */
+static double   g_rec_q_rec_s = 0, g_rec_q_lab_s = 0;
+static unsigned long g_rec_q_lab_turns = 0, g_rec_q_rec_turns = 0;
+static int      g_rec_q_cap_pct = 50;
 static int    g_rec_smooth_testing = 0;  /* the app in front is in a smoothness test */
 static int    g_rec_kctx = -1;           /* fix186: the situation in force now (-1 none), for the WebUI */
 
@@ -452,6 +461,14 @@ static int asb_rec_decide(asb_rec_ctx_t *c, int ctx, long now) {
         int comfy   = off || (c->pr_press <= ASB_REC_PRESS_SLACK);
         if (cheaper && comfy) verdict = 1;
         else if (c->pairs >= nmax || (m > 0 && sig) || !comfy) verdict = 2;
+        else if (c->pairs > 1 && m - asb_rec_sqrt(ASB_REC_T2 * se2) > -ASB_REC_GAIN_MIN) {
+            /* Smart V8 (U6): a trial that cannot win any more. Even the most favourable end
+             * of the interval (mean - 2.5 standard errors) is not 3 % cheaper, so more pairs
+             * would only spend windows: it closes now with "no difference", as nmax would. */
+            verdict = 2;
+            g_rec_futile[ctx]++;
+            g_rec_futile_last = 1;
+        }
     }
     if (!verdict) return 0;
     c->trials++;
@@ -538,6 +555,9 @@ static int asb_rec_ctx_of(const asb_rec_in_t *in, int ignore_conditions) {
          * resolves, so the champion applies), and the lab is not told to wait for them. Field
          * capture: an A/A got 0 windows in a whole night because the records kept exploring. */
         if (!ignore_conditions && in->evo_off) return -1;
+        /* Smart V8: the same when the window queue gives the stretch to the lab. The queue
+         * never takes a window from a records block already running (see the governor). */
+        if (!ignore_conditions && in->lab_off_turn) return -1;
         /* Busy stretches (music, a sync) stay inside the block - both settings see them - and
          * are counted; a block that was mostly busy is set aside at the end. */
         if (!ignore_conditions && in->cooldown) return -1;
@@ -632,6 +652,7 @@ static void asb_rec_block_finish(const asb_rec_in_t *in) {
     g_rec_blocks_ok++;
     g_rec_dirty = 1;
     int prev = c->champion;
+    g_rec_futile_last = 0;
     int ev = asb_rec_decide(c, ctx, in->wall);
     if (ev) {
         char ch_s[16], pv_s[16];
@@ -645,7 +666,8 @@ static void asb_rec_block_finish(const asb_rec_in_t *in) {
                      c->last_gain * 100.0, (1.0 - c->gain_total) * 100.0);
         else if (ev == 2)
             snprintf(g_rec_event_msg, sizeof(g_rec_event_msg),
-                     "records: %s %s holds at %.0f mW - the neighbour was not cheaper side by side",
+                     g_rec_futile_last ? "records: %s %s holds at %.0f mW - closed early, the neighbour cannot be 3 %% cheaper"
+                                       : "records: %s %s holds at %.0f mW - the neighbour was not cheaper side by side",
                      g_rec_ctx_names[ctx], ch_s, c->record_mw);
         else if (ev == 4)
             snprintf(g_rec_event_msg, sizeof(g_rec_event_msg),
@@ -1101,7 +1123,7 @@ static void asb_rec_summary_write(void) {
     if (!f) return;
     const char *cc = g_rec_cc_state == 1 ? "ok" : g_rec_cc_state == -1 ? "unavailable"
                    : g_rec_cc_state == -2 ? "not_moving" : "waiting";
-    fprintf(f, "# Smart records (Smart V7): power per situation, charge counter x battery voltage\n");
+    fprintf(f, "# Smart records (Smart V8): power per situation, charge counter x battery voltage\n");
     fprintf(f, "counter=%s blocks_ok=%lu blocks_rejected=%lu\n", cc, g_rec_blocks_ok, g_rec_blocks_rejected);
     fprintf(f, "rejected");
     for (int r = 0; r < REJ_N; r++) fprintf(f, "|%s=%lu", g_rec_rej_names[r], g_rec_rej[r]);
@@ -1144,6 +1166,10 @@ static void asb_rec_summary_write(void) {
         switch (g_rec.sm[i].state) { case 1: st1++; break; case 2: sh++; break; case 3: sn++; break; default: sw++; }
     }
     fprintf(f, "smooth|watching=%d|testing=%d|helped=%d|not_helped=%d\n", sw, st1, sh, sn);
+    fprintf(f, "queue|records_s=%.0f|lab_s=%.0f|records_turns=%lu|lab_turns=%lu|records_cap_pct=%d|futile=",
+            g_rec_q_rec_s, g_rec_q_lab_s, g_rec_q_rec_turns, g_rec_q_lab_turns, g_rec_q_cap_pct);
+    for (int i = 0; i < ASB_REC_CTX_N; i++) fprintf(f, "%s%s:%u", i ? "," : "", g_rec_ctx_names[i], g_rec_futile[i]);
+    fprintf(f, "\n");
     if (g_rec_event_msg[0]) fprintf(f, "last=%s\n", g_rec_event_msg);
     if (g_smooth_event_msg[0]) fprintf(f, "last_smooth=%s\n", g_smooth_event_msg);
     fclose(f);
