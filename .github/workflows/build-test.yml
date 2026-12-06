@@ -1315,8 +1315,10 @@ jobs:
                   return r.returncode or 1, {"description": "unreadable response"}
           # A release goes out as the KriZygisk banner carrying the text and buttons, with the ZIP
           # as its reply (owner, 06.12.2026: no reliance on GitHub's link preview). The debug post
-          # and a missing or refused banner keep the single file post.
-          banner = "kz/banner.png"
+          # and a missing or refused banner keep the single file post. The release banner
+          # (docs/assets/banner-post.png) is the post picture; /banner.png is the module card
+          # cover and only the fallback for older KriZygisk refs (owner, 06.12.2026).
+          banner = next((b for b in ("kz/docs/assets/banner-post.png", "kz/banner.png") if os.path.isfile(b)), "")
           rc, resp = 1, {}
           if not debug and os.path.isfile(banner):
               rc, resp = send("sendPhoto", {"caption": cap, "reply_markup": kb}, "photo", banner)
