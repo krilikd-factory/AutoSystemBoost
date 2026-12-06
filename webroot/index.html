@@ -11645,6 +11645,15 @@ async function lviRecordsAppend(src, tok) {
       tail.push(T('lvr_bgwin', 'Background windows: %1').replace('%1', mode3(bw.mode)));
       tail.push(T('lvr_loops', 'Restart loops: %1 candidate(s)').replace('%1', bl.candidates || '0'));
     }
+    /* Smart V8 stage 4: the refresh ceilings Smart measured (R1) - the full journal is its own page. */
+    const ar = await run('cat /dev/.asb/smart_authority.txt 2>/dev/null');
+    const at = (ar && ar.stdout) || '';
+    if (/^au\|/m.test(at)) {
+      const au = kv3(at, 'au');
+      tail.push(au.owner === 'live'
+        ? T('lvr_r1', 'Refresh ceiling per app: %1 tested, %2 kept, %3 no difference').replace('%1', au.tests || '0').replace('%2', au.kept || '0').replace('%3', au.no_difference || '0')
+        : T('lvr_r1_owner', 'Refresh ceiling per app: needs the touch refresh controller (LTPO on touch)'));
+    }
     if (tok !== _lviTok || !liveInfoIsOpen()) return;
     src.textContent = (src.textContent ? src.textContent + '\n\n' : '') + out.concat(tail).join('\n');
     if (typeof lviSrcRich === 'function') lviSrcRich(src);
@@ -11668,6 +11677,12 @@ async function lviRecordsAppend(src, tok) {
         box.appendChild(b);
       });
       src.parentNode.insertBefore(box, src.nextSibling);
+    }
+    if (typeof document !== 'undefined' && document.createElement && src.parentNode && !document.getElementById('lvi-smartlog')) {
+      const sb = document.createElement('button'); sb.type = 'button'; sb.id = 'lvi-smartlog'; sb.className = 'doze-edit-btn';
+      sb.textContent = T('sl_title', 'What Smart changed') + ' \u2192';
+      sb.addEventListener('click', function () { liveInfoClose(); openConfigPage(); cfgOpenSmartLog(); });
+      src.parentNode.insertBefore(sb, src.nextSibling);
     }
   } catch (e) {}
 }
@@ -13224,7 +13239,9 @@ const CFG_GROUPS = [
  * through, so a header or a search badge resolves for either. */
 const CFG_EXTRA_GROUPS = {
   infirmary: { id:'infirmary', icon:'pharmacy', name:'Infirmary', ru:'\u041B\u0435\u0447\u0435\u0431\u043D\u0438\u0446\u0430' },
-  evolution: { id:'evolution', icon:'atom', name:'Evolution Engine', ru:'\u0414\u0432\u0438\u0436\u043E\u043A \u042D\u0432\u043E\u043B\u044E\u0446\u0438\u0438' }
+  evolution: { id:'evolution', icon:'atom', name:'Evolution Engine', ru:'\u0414\u0432\u0438\u0436\u043E\u043A \u042D\u0432\u043E\u043B\u044E\u0446\u0438\u0438' },
+  /* Smart V8 stage 4 (G5): reached from the Evolution page and from Smart's records sheet. */
+  smartlog: { id:'smartlog', icon:'atom', name:'What Smart changed', ru:'\u0427\u0442\u043E \u0421\u043C\u0430\u0440\u0442 \u0438\u0437\u043C\u0435\u043D\u0438\u043B' }
 };
 function cfgGroupMeta(id) { return CFG_GROUPS.filter(x => x.id === id)[0] || CFG_EXTRA_GROUPS[id] || null; }
 // Where each tunable lives. BG_TRIM and cool_gaming sit under Battery rather than their
@@ -14331,6 +14348,233 @@ function evoxProgress(sec, kv) {
 function evoxNote(sec, txt, warn) { const n = logReportNote(txt, warn); sec.appendChild(n); return n; }
 function evoxArm(v) { const n = evoxNum(v, 0, 2); return n === null ? T('evo_unknown', 'unknown') : T('evox_arm_' + n, EVOX_ARMS[n]); }
 function evoxPct(v) { const n = evoxNum(v, -1, 10); return n === null ? null : (n > 0 ? '+' : '') + (n * 100).toFixed(1) + ' %'; }
+/* Smart V8 stage 4 (G5): "What Smart changed". One read of runtime/asb_smart_authority.sh status on
+ * each entry (no timer): the authority per lever class with its level, the proposals waiting for
+ * the user's yes, every change in the journal (Evolution's format) with what, when, why and what
+ * was measured after, one-tap undo and "don't touch this app". Every action goes through the same
+ * desk script; the levels are config keys written by cfgSet. Text only through textContent. */
+const _slPg = { entry: 0, readEntry: -1, seq: 0, busy: '', data: null, err: '', at: 0, msg: '' };
+const SL_CLASSES = [
+  ['refresh', 'smart_refresh', 'sl_c_refresh', 'Refresh ceiling per app'],
+  ['background', 'smart_bg_apps', 'sl_c_background', 'Background apps'],
+  ['doze', 'smart_doze', 'sl_c_doze', 'Doze by the learned night'],
+  ['charging', 'smart_charge_wake', 'sl_c_charging', 'Charge to the wake time'],
+  ['quiet_night', 'smart_quiet_night', 'sl_c_quiet_night', 'Quiet night'],
+  ['radio', 'smart_radio', 'sl_c_radio', 'Wi-Fi and radio']
+];
+const SL_LEVELS = [['sl_l0', 'Off'], ['sl_l1', 'Report only'], ['sl_l2', 'Ask'], ['sl_l3', 'Autopilot']];
+const SL_KINDS = { apply: 'Changed', restore: 'Undone', rollback: 'Rolled back', verdict: 'Measured', proposal: 'Proposed', consent: 'Your answer', window: 'Night recipe' };
+const SL_WHY = {
+  learned_sleep_window: 'learned sleep window', learned_wake: 'learned wake time', reading_ceiling_test: 'reading: test a lower ceiling',
+  video_ceiling_test: 'video: test a lower ceiling', guard_user_open: 'you opened the app', guard_charge_target: 'unplugged below the target',
+  undo: 'you undid it', dont_touch: 'don’t touch', user_setting: 'your own setting', no_difference: 'no difference measured', guard: 'a guard fired'
+};
+function SL_CMD(args) { return 'sh ' + shQuote(MD + '/runtime/asb_smart_authority.sh') + args.map(function (a) { return ' ' + shQuote(String(a)); }).join(''); }
+function cfgOpenSmartLog() { uiSound('nav'); _slPg.entry++; cfgShowGroup('smartlog'); }
+function slPkg(v) { return /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(v || ''); }
+function slSemi(s) {
+  const f = {};
+  String(s || '').split(';').forEach(function (p) { const k = p.indexOf('='); if (k > 0) f[p.slice(0, k)] = p.slice(k + 1); });
+  return f;
+}
+function slParse(out) {
+  const g = { ok: false, kv: {}, cls: {}, p: [], g: [], n: [], j: [], r1: {}, a8: {}, r6: {}, aod: {}, r8: {} };
+  const bar = function (c) { const f = {}; c.forEach(function (p) { const k = p.indexOf('='); if (k > 0) f[p.slice(0, k)] = p.slice(k + 1); }); return f; };
+  String(out || '').split('\n').forEach(function (ln) {
+    ln = ln.trim(); if (!ln) return;
+    const c = ln.split('|');
+    if (c[0] === 'class' && c.length >= 7) g.cls[c[1]] = { cfg: +c[2] || 0, eff: +c[3] || 0, days: +c[4] || 0, need: +c[5] || 14, would: +c[6] || 0 };
+    else if (c[0] === 'p' && c.length >= 8) g.p.push({ id: c[1], cls: c[2], target: c[3], value: c[4], why: c[5], ts: +c[6] || 0, state: c[7] });
+    else if (c[0] === 'g' && c.length >= 7) g.g.push({ cls: c[1], target: c[2], value: c[3], by: c[4], ts: +c[5] || 0, seq: c[6] });
+    else if (c[0] === 'n' && slPkg(c[1])) g.n.push(c[1]);
+    else if (c[0] === 'j' && c.length >= 5) g.j.push({ seq: c[1], ts: +c[2] || 0, kind: c[3].replace(/^note:/, ''), f: slSemi(c.slice(4).join('|')) });
+    else if (c[0] === 'r1' && c.length >= 4 && slPkg(c[1])) g.r1[c[1]] = { cls: c[2], state: c[3], f: bar(c.slice(4)) };
+    else if (c[0] === 'a8') g.a8 = bar(c.slice(1));
+    else if (c[0] === 'r6') g.r6 = bar(c.slice(1));
+    else if (c[0] === 'aod') g.aod = bar(c.slice(1));
+    else if (c[0] === 'r8') g.r8 = bar(c.slice(1));
+    else if (c.length === 1) { const k = ln.indexOf('='); if (k > 0 && /^[a-z_]+$/.test(ln.slice(0, k))) g.kv[ln.slice(0, k)] = ln.slice(k + 1); }
+  });
+  g.ok = g.kv.version === '1';
+  return g;
+}
+function slClassName(id) { const c = SL_CLASSES.filter(function (x) { return x[0] === id; })[0]; return c ? T(c[2], c[3]) : String(id || '?'); }
+function slWhy(w) {
+  const s = String(w || '');
+  let m = /^t11:(\d+)$/.exec(s); if (m) return T('sl_why_t11', 'starts in the background %s times').replace('%s', m[1]);
+  m = /^wakelock_min:(\d+)$/.exec(s); if (m) return T('sl_why_wakelock_min', 'held wakelocks %s min').replace('%s', m[1]);
+  const k = s.split(';')[0];
+  return SL_WHY[k] ? T('sl_why_' + k, SL_WHY[k]) : k.replace(/_/g, ' ');
+}
+function slTarget(t) { return t === 'night' ? T('sl_t_night', 'the night') : t === 'wake' ? T('sl_t_wake', 'wake time') : String(t || ''); }
+function slWhen(ts) { return ts ? new Date(ts * 1000).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
+function slMah(v) { const n = parseInt(v, 10); return isFinite(n) && n > 0 ? (n / 1000).toFixed(0) : '-'; }
+/* What was measured after a change, only what the desk and the governor measured. */
+function slMeasured(g, cls, target) {
+  if (cls === 'refresh') {
+    const r = g.r1[target]; if (!r) return T('sl_m_wait', 'needs more data');
+    const two = function (v) { return String(v || '-/-').split('/'); };
+    if (r.state === 'testing') { const w = two(r.f.win); return T('sl_m_testing', 'measuring: %1 + %2 windows').replace('%1', w[0]).replace('%2', w[1]); }
+    if (r.state === 'kept' || r.state === 'no_difference' || r.state === 'guard') {
+      const mw = two(r.f.mw), lt = two(r.f.late_x10);
+      const pc = function (x) { const n = parseInt(x, 10); return isFinite(n) && n >= 0 ? (n / 10).toFixed(1) : '-'; };
+      return T('sl_m_refresh', '%1 → %2 mW, late frames %3 → %4 %').replace('%1', mw[0]).replace('%2', mw[1]).replace('%3', pc(lt[0])).replace('%4', pc(lt[1]));
+    }
+    return T('sl_m_wait', 'needs more data');
+  }
+  if (cls === 'doze' || cls === 'quiet_night') {
+    if (!(+g.r6.nights_smart > 0)) return T('sl_m_wait', 'needs more data');
+    return T('sl_m_night', 'nights: usual %1 mAh/h (%2), Smart %3 mAh/h (%4)').replace('%1', slMah(g.r6.uah_h_base)).replace('%2', g.r6.nights_base || '0')
+      .replace('%3', slMah(g.r6.uah_h_smart)).replace('%4', g.r6.nights_smart || '0');
+  }
+  if (cls === 'charging') {
+    if (!(+g.a8.days_after > 0)) return T('sl_m_wait', 'needs more data');
+    return T('sl_m_a8', 'hours at full charge per week: before %1, after %2').replace('%1', g.a8.full_h_week_before || '-').replace('%2', g.a8.full_h_week_after || '-');
+  }
+  if (cls === 'background') return T('sl_m_none', 'not measured on this phone (notifications have no local delay signal); opening the app lifts it');
+  return '';
+}
+function smartLogPageRender(list) {
+  const root = evoxEl('div', 'lgr-body sl-pg'); root.id = 'slPageRoot';
+  list.appendChild(root);
+  if (_slPg.readEntry !== _slPg.entry && !_slPg.busy) { _slPg.readEntry = _slPg.entry; smartLogLoad(); return; }
+  smartLogPaint();
+}
+async function smartLogLoad() {
+  const seq = ++_slPg.seq;
+  _slPg.busy = 'read'; smartLogPaint();
+  await asbPaintYield();
+  if (seq !== _slPg.seq) return;
+  let r = null;
+  try { r = await asbRunDetached('slog', SL_CMD(['status']), 30000); } catch (e) { r = null; }
+  if (seq !== _slPg.seq) return;
+  _slPg.busy = '';
+  const g = r && r.errno === 0 ? slParse(r.stdout) : null;
+  if (g && g.ok) { _slPg.data = g; _slPg.err = ''; _slPg.at = Date.now(); } else _slPg.err = 'unreadable';
+  smartLogPaint();
+}
+async function smartLogAct(args) {
+  if (_slPg.busy) return;
+  if (['accept', 'decline', 'undo', 'notouch'].indexOf(args[0]) < 0) return;
+  if (args.slice(1).some(function (v) { return !/^[A-Za-z0-9_.]+$/.test(String(v)); })) return;
+  _slPg.busy = args[0]; smartLogPaint();
+  uiSound('toggle_on');
+  let r = null;
+  try { r = await asbRunDetached('slact', SL_CMD(args), 45000); } catch (e) { r = null; }
+  const res = r ? (/^result=([a-z_]+)$/m.exec(r.stdout || '') || [])[1] : '';
+  _slPg.msg = res === 'ok' || res === 'on' || res === 'off' ? T('s7_t_done', 'Done') : T('evox_res_error', 'the action did not answer');
+  _slPg.busy = '';
+  await smartLogLoad();
+}
+function slBtn(text, args, cls) {
+  const b = evoxEl('button', 'live-chip ' + (cls || ''), text); b.type = 'button';
+  b.setAttribute('data-sl', args.join(':'));
+  b.disabled = !!_slPg.busy;
+  b.onclick = function () { smartLogAct(args); };
+  return b;
+}
+function smartLogPaint() {
+  const root = _el('slPageRoot'); if (!root) return;
+  root.textContent = '';
+  const g = _slPg.data;
+  if (!g) {
+    const s = evoxSec(root, T('sl_title', 'What Smart changed'), 'evo-hero');
+    const n = evoxNote(s, _slPg.busy === 'read' ? T('sl_loading', 'Reading what Smart changed…') : T('sl_err', 'Could not read the Smart journal. Nothing was changed.'), !_slPg.busy);
+    n.setAttribute('role', 'status');
+    if (!_slPg.busy) { const a = evoxEl('div', 'rpt-actions'); const b = evoxEl('button', 'live-chip rpt-refresh', T('evox_refresh', 'Read again')); b.type = 'button'; b.onclick = smartLogLoad; a.appendChild(b); s.appendChild(a); }
+    return;
+  }
+  const meta = evoxEl('div', 'rpt-meta-row');
+  const stt = evoxEl('span', 'lgr-status', _slPg.busy === 'read' ? T('evox_updating', 'Updating… (previous data)')
+    : (_slPg.msg ? _slPg.msg + ' · ' : '') + T('evox_read_at', 'Read at %s').replace('%s', btLiveTime(_slPg.at || Date.now())));
+  stt.setAttribute('role', 'status'); stt.setAttribute('aria-live', 'polite');
+  meta.appendChild(stt);
+  const ra = evoxEl('div', 'rpt-actions'); const rb = evoxEl('button', 'live-chip rpt-refresh', T('evox_refresh', 'Read again')); rb.type = 'button';
+  rb.disabled = !!_slPg.busy; rb.onclick = smartLogLoad; ra.appendChild(rb); meta.appendChild(ra);
+  root.appendChild(meta);
+  /* 1. Authority per class */
+  const au = evoxSec(root, T('sl_h_auth', 'How far Smart may go'), 'evo-hero sl-auth');
+  evoxNote(au, T('sl_auth_note', 'Report only shows what Smart would change. Ask waits for your yes below. Autopilot changes by itself within the daily limit. A class reports for its first 14 days whatever you choose; your own settings always win.'));
+  SL_CLASSES.forEach(function (c) {
+    const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 };
+    let v = T(SL_LEVELS[Math.max(0, Math.min(3, st.eff))][0], SL_LEVELS[Math.max(0, Math.min(3, st.eff))][1]);
+    if (st.cfg >= 2 && st.eff < 2) v += ' · ' + T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need));
+    if (st.would > 0) v += ' · ' + T('sl_would', 'would have changed %s time(s)').replace('%s', String(st.would));
+    const row = evoxRow(au, T(c[2], c[3]), v); row.setAttribute('data-sl-class', c[0]);
+    const chips = evoxEl('div', 'rpt-actions sl-levels');
+    const max = c[0] === 'radio' ? 1 : 3;
+    for (let l = 0; l <= max; l++) {
+      const b = evoxEl('button', 'live-chip' + (st.cfg === l ? ' on' : ''), T(SL_LEVELS[l][0], SL_LEVELS[l][1])); b.type = 'button';
+      b.setAttribute('data-sl-level', c[0] + ':' + l); b.setAttribute('aria-pressed', st.cfg === l ? 'true' : 'false');
+      b.onclick = async function () { if (typeof cfgSet === 'function' && await cfgSet(c[1], String(l), b) !== false) smartLogLoad(); };
+      chips.appendChild(b);
+    }
+    au.appendChild(chips);
+  });
+  evoxRow(au, T('sl_daily', 'Automatic changes in 24 h'), (g.kv.daily_used || '0') + ' / ' + (g.kv.daily_limit || '0'));
+  /* 2. Proposals waiting for the user's answer */
+  const pend = g.p.filter(function (p) { return p.state === 'pending'; });
+  const ask = evoxSec(root, T('sl_h_ask', 'Waiting for your answer'), 'sl-ask');
+  if (!pend.length) evoxNote(ask, T('sl_none_ask', 'No proposals.'));
+  pend.forEach(function (p) {
+    const r = evoxRow(ask, slClassName(p.cls) + (p.target ? ' · ' + slTarget(p.target) : ''), slWhy(p.why) + ' · ' + slWhen(p.ts));
+    r.setAttribute('data-sl-prop', p.id);
+    const a = evoxEl('div', 'rpt-actions');
+    a.appendChild(slBtn(T('sl_accept', 'Accept'), ['accept', p.id], 'sl-accept'));
+    a.appendChild(slBtn(T('sl_decline', 'Decline'), ['decline', p.id], 'sl-decline'));
+    ask.appendChild(a);
+  });
+  /* 3. The journal: what, when, why, measured after; undo and don't touch */
+  const log = evoxSec(root, T('sl_h_log', 'Changes'), 'sl-log');
+  const shown = g.j.filter(function (e) { return ['apply', 'restore', 'rollback', 'verdict', 'window'].indexOf(e.kind) >= 0; }).slice(-30).reverse();
+  if (!shown.length) evoxNote(log, T('sl_none_log', 'Smart has changed nothing yet.'));
+  shown.forEach(function (e) {
+    const f = e.f, cls = f.class || '', tgt = f.target || '';
+    const what = T('sl_k_' + e.kind, SL_KINDS[e.kind] || e.kind) + ': ' + slClassName(cls) + (tgt ? ' · ' + slTarget(tgt) : '');
+    const by = f.by === 'smart' ? T('sl_by_smart', 'by Smart') : f.by === 'user' ? T('sl_by_user', 'by you') : '';
+    const why = f.why ? slWhy(f.why) : (f.result ? slWhy(f.result) : '');
+    const r = evoxRow(log, what, [slWhen(e.ts), by, why].filter(Boolean).join(' · '), e.kind === 'rollback');
+    r.setAttribute('data-sl-seq', e.seq);
+    if (e.kind === 'apply') {
+      const m = slMeasured(g, cls, tgt);
+      if (m) evoxRow(log, T('sl_after', 'Measured after'), m).setAttribute('data-sl-after', e.seq);
+      const live = g.g.filter(function (x) { return x.seq === e.seq; })[0];
+      const a = evoxEl('div', 'rpt-actions');
+      if (live) a.appendChild(slBtn(T('sl_undo', 'Undo'), ['undo', e.seq], 'sl-undo'));
+      if (slPkg(tgt)) {
+        const nt = g.n.indexOf(tgt) >= 0;
+        a.appendChild(slBtn(nt ? T('sl_notouch_off', 'Allow changes again') : T('sl_notouch_on', 'Don’t touch this app'), ['notouch', tgt, nt ? 'off' : 'on'], 'sl-notouch'));
+      }
+      if (a.firstChild) log.appendChild(a);
+    }
+  });
+  if (g.n.length) {
+    const nt = evoxSec(root, T('sl_h_notouch', 'Apps Smart leaves alone'), 'sl-nt');
+    g.n.forEach(function (p) {
+      evoxRow(nt, p, '');
+      const a = evoxEl('div', 'rpt-actions'); a.appendChild(slBtn(T('sl_notouch_off', 'Allow changes again'), ['notouch', p, 'off'], 'sl-notouch')); nt.appendChild(a);
+    });
+  }
+  /* 4. Battery longevity (A8), the quiet night and AOD's cost (A4), radio report (R8) */
+  const bt = evoxSec(root, T('sl_h_battery', 'Battery longevity'), 'sl-a8');
+  evoxRow(bt, T('sl_a8_row', 'Hours at full charge per week'), T('sl_a8_val', 'before %1 · with charge to the wake time %2')
+    .replace('%1', g.a8.full_h_week_before || '-').replace('%2', g.a8.full_h_week_after || '-'));
+  evoxRow(bt, T('sl_temp_row', 'Battery at night'), (g.a8.night_temp_before || '-') + ' → ' + (g.a8.night_temp_after || '-') + ' °C');
+  if (g.kv.charge_end) { const m = parseInt(g.kv.charge_end, 10); if (isFinite(m)) evoxRow(bt, T('sl_charge_end', 'Charge hold ends'), ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2)); }
+  if (g.kv.next_alarm) { const a = parseInt(g.kv.next_alarm, 10); if (a > 0) evoxRow(bt, T('sl_alarm', 'Next alarm'), slWhen(a)); }
+  const qn = evoxSec(root, T('sl_h_night', 'Quiet night'), 'sl-night');
+  evoxRow(qn, T('sl_aod_row', 'Always-On Display per night'), (+g.aod.nights_on > 0 || +g.aod.nights_off > 0)
+    ? T('sl_aod_val', 'on %1 mAh/h (%2 nights) · off %3 mAh/h (%4 nights)').replace('%1', slMah(g.aod.uah_h_on)).replace('%2', g.aod.nights_on || '0')
+        .replace('%3', slMah(g.aod.uah_h_off)).replace('%4', g.aod.nights_off || '0')
+    : T('sl_m_wait', 'needs more data'));
+  evoxNote(qn, T('sl_aod_note', 'Smart never switches Always-On Display off; this is what it costs here.'));
+  if (g.r8 && g.r8.days) {
+    const rr = evoxSec(root, T('sl_h_radio', 'Wi-Fi and radio (report only)'), 'sl-r8');
+    evoxRow(rr, T('sl_c_radio', 'Wi-Fi and radio'), T('sl_r8_val', '%1 screen-off passes on Wi-Fi: Wi-Fi power save would apply %2, LTE %3; held back by a call %4, tethering %5; weak signal not measured')
+      .replace('%1', g.r8.screen_off_wifi_passes || '0').replace('%2', g.r8.would_wifi_powersave || '0').replace('%3', g.r8.would_lte || '0')
+      .replace('%4', g.r8.blocked_call || '0').replace('%5', g.r8.blocked_tethering || '0'));
+  }
+}
 /* An actual entry (the Settings button) reads once; repaints of the same visit never do. */
 function cfgOpenEvolution() { uiSound('nav'); _evoPg.entry++; cfgShowGroup('evolution'); }
 function evolutionPageRender(list) {
@@ -15051,6 +15295,10 @@ function evolutionPagePaint() {
     });
     b.appendChild(acts);
     evoxNote(b, T('evox_act_note', 'A run uses the next screen-off windows; the phone measures while you are not using it. Stop restores the champion at once.'));
+    /* Smart V8 stage 4 (G5): Smart's own changes have their page; one button here leads to it. */
+    evoxNote(b, T('sl_title', 'What Smart changed') + ': ' + T('sl_entry_note', 'Every change Smart made itself or after your yes, with undo and "don\u2019t touch this app".'));
+    const sa = evoxEl('div', 'rpt-actions'); const sbtn = evoxEl('button', 'live-chip', T('sl_open', 'Open')); sbtn.type = 'button';
+    sbtn.setAttribute('data-evox', 'smartlog'); sbtn.onclick = cfgOpenSmartLog; sa.appendChild(sbtn); b.appendChild(sa);
   });
   evoxFold(ops, 'build', T('evox_f_build', 'Build and generation'), function (b) {
     const idp = String(kv.identity || '').split(':');
@@ -16267,6 +16515,7 @@ function cfgRenderParametricEqCard(list) {
 
 function cfgRenderGroup(list, groupId) {
   if (groupId === 'evolution') { evolutionPageRender(list); return; }
+  if (groupId === 'smartlog') { smartLogPageRender(list); return; }
   if (groupId === 'kernel') kernelPanelEnsure();
   const items = CFG_ITEMS.filter(it => cfgGroupOf(it.key) === groupId);
   const sections = CFG_GROUP_SECTIONS[groupId];
@@ -16654,7 +16903,7 @@ function cfgSmartNetworkRefresh() {
  * historical metadata; deriving colours from it used to make Kernel green/grey and
  * Display & Haptics grey instead of matching their hub tiles. */
 function cfgGroupCatClass(groupId) {
-  const cat = groupId === 'ui' ? 'ux' : ((groupId === 'infirmary' || groupId === 'evolution') ? 'system' : groupId);
+  const cat = groupId === 'ui' ? 'ux' : ((groupId === 'infirmary' || groupId === 'evolution' || groupId === 'smartlog') ? 'system' : groupId);
   return 'cat-' + (cat || 'system');
 }
 function cfgCatClass(key){ return cfgGroupCatClass(cfgGroupOf(key)); }
@@ -25126,7 +25375,7 @@ function deviceValueClass(sec, key, value) {
   if (sec === 'lsposed_hooks' && key === 'findings') return v === '0' ? ' dev-good' : ' dev-warn';
   if (sec === 'zygisk_provider' && (key === 'provider' && v === 'conflict' || key === 'install_state' && v === 'multiple_enabled')) return ' dev-bad';
   if (sec === 'zygisk_provider' && key === 'runtime_state') return v === 'running' ? ' dev-good' : (v === 'partial' || v === 'stale_from_previous_boot') ? ' dev-warn' : v === 'not_running' ? ' dev-bad' : '';
-  if (sec === 'zygisk_provider' && key === 'krizygisk_monitor') return v === 'tracing' ? ' dev-good' : ' dev-warn';
+  if (sec === 'zygisk_provider' && key === 'krizygisk_monitor') return /^(tracing|exec_gate|detached)$/.test(v) ? ' dev-good' : ' dev-warn';
   if (sec === 'zygisk_observer' && key === 'ledger_restart_loops' && v !== 'none') return ' dev-warn';
   return '';
 }
@@ -25295,6 +25544,14 @@ function deviceDisplayValue(sec, key, value, d) {
     // KriZygisk's boot guard: armed, safe mode, or sat out next to another Zygisk (rival).
     if (key === 'krizygisk_guard' && /^(armed|safe|rival)$/.test(value))
       return T('dev_zygisk_provider_kzg_' + value, deviceFallbackLabel(value));
+    // KriZygisk v3.3 monitor_mode: how Zygote is caught this boot (exec_gate = the KRILIKD
+    // kernel's exec gate; the monitor line shows it instead of "tracing").
+    if ((key === 'krizygisk_monitor' || key === 'krizygisk_monitor_mode') &&
+        /^(exec_gate|ptrace_init|ptrace_init_detached|ptrace_init_after_gate_safemode)$/.test(value))
+      return T('dev_zygisk_provider_kzm_' + value, deviceFallbackLabel(value));
+    // zygote_32_status=unsupported: information only, never a partial runtime.
+    if (key === 'krizygisk_zygote32' && /^unsupported/.test(value))
+      return T('dev_zygisk_provider_kz32_unsupported', value);
   }
   if (sec === 'zygisk_observer') {
     if (key === 'enabled' || key === 'lifecycle_hints' || key === 'launch_hints' || key === 'spawn_ledger' || key === 'auto_mode')

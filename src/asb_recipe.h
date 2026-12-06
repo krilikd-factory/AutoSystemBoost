@@ -118,8 +118,10 @@ enum { RL_LEAN = 0, RL_LIFT_PCT, RL_LIFT_MS, RL_GPU_FLOOR, RL_FRAME_BOOST, RL_RE
 static const char *const g_rcp_lever_names[RL_N] = {
     "lean", "lift_pct", "lift_ms", "gpu_floor", "frame_boost", "refresh_hz", "off_scale", "bus"
 };
-enum { RS_NONE = 0, RS_LAB, RS_RECORDS, RS_GPU, RS_DIAG, RS_RULE, RS_CONFIG, RS_N };
-static const char *const g_rcp_src_names[RS_N] = { "-", "lab", "records", "gpu_test", "diagnosis", "rule", "config" };
+/* RS_REFRESH (Smart V8 stage 4, R1): the refresh ceiling an A/B pair of windows kept (asb_authority.h).
+ * Appended last so the sources stored before keep their numbers. */
+enum { RS_NONE = 0, RS_LAB, RS_RECORDS, RS_GPU, RS_DIAG, RS_RULE, RS_CONFIG, RS_REFRESH, RS_N };
+static const char *const g_rcp_src_names[RS_N] = { "-", "lab", "records", "gpu_test", "diagnosis", "rule", "config", "refresh_pairs" };
 #define RF_CONFIRMED 1u   /* a verdict stands behind it (measured, or a trusted predictor) */
 #define RF_MIGRATED  2u   /* taken over from the lab / records stores at the first start (G8) */
 #define RF_LIVE      4u   /* a lab slot owns this app now: the lab applies its own value */
