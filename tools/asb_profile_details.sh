@@ -38,13 +38,13 @@ printf '{"schema":1,"profile":"%s","intent_base":"%s","epoch":%s,"intent":[' \
 printf '],"ledger":'
 
 if [ ! -r "$LEDGER" ]; then
-  printf '{"scope":"unavailable","shown":0,"summary":{"applied":0,"already_set":0,"unsupported":0,"not_writable":0,"readback_mismatch":0,"lease_denied":0,"safety_veto":0,"deferred":0},"entries":[]}\n'
+  printf '{"scope":"unavailable","shown":0,"applied_at":0,"summary":{"applied":0,"already_set":0,"unsupported":0,"not_writable":0,"readback_mismatch":0,"lease_denied":0,"safety_veto":0,"deferred":0},"entries":[]}\n'
 else
 awk -F'|' -v profile="$PROFILE" -v epoch="$EPOCH" '
 function esc(s) { gsub(/\\/,"\\\\",s); gsub(/"/,"\\\"",s); gsub(/\t/," ",s); return s }
 {
   line[NR]=$0
-  if ($2 == "profile" && $3 == "apply_begin" && $4 == profile) begin=NR
+  if ($2 == "profile" && $3 == "apply_begin" && $4 == profile) { begin=NR; at=$1 }
 }
 END {
   if (!epoch) {
@@ -65,7 +65,8 @@ END {
     rows[emitted]=line[i]
     emitted++
   }
-  printf "{\"scope\":\"%s\",\"shown\":%d,\"summary\":{",scope,emitted
+  # applied_at: when this profile was last applied (the WebUI shows it when there is no epoch).
+  printf "{\"scope\":\"%s\",\"shown\":%d,\"applied_at\":%d,\"summary\":{",scope,emitted,(at ~ /^[0-9]+$/ ? at : 0)
   printf "\"applied\":%d,\"already_set\":%d,\"unsupported\":%d,\"not_writable\":%d,",count["applied"],count["already_set"],count["unsupported"],count["not_writable"]
   printf "\"readback_mismatch\":%d,\"lease_denied\":%d,\"safety_veto\":%d,\"deferred\":%d},\"entries\":[",count["readback_mismatch"],count["lease_denied"],count["safety_veto"],count["deferred"]
   for (j=0; j<emitted; j++) {

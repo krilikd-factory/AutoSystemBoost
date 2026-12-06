@@ -996,7 +996,7 @@ SEC "0a5. WEBUI HEALTH  (bridge timing, responsiveness, UI errors - measured by 
 # webui-perf Q1/Q4/N4: the WebUI writes this file in the same shell that starts asbdiag from
 # its own button (index.html asbUiHealthCmd): how long each root bridge call held the page,
 # ksu.spawn shell starts apart from results, long tasks and tap latency per page, the jank
-# fallback, and the WebUI error journal (place and error text only - no command output, no
+# fallback, the Monitor stream counters (P2), and the WebUI error journal (place and error text only - no command output, no
 # paths). Run from a terminal, this shows the file left by the last WebUI-started asbdiag.
 _wh=/data/adb/asb/webui_health.txt
 [ -n "${ASB_DIAG_WEBUI_HEALTH:-}" ] && _wh="$ASB_DIAG_WEBUI_HEALTH"
@@ -1008,7 +1008,7 @@ if [ -s "$_wh" ]; then
          *) NOTE "written $(( (_wh_now - _wh_t) / 60 )) min ago (when asbdiag was started from the WebUI)" ;; esac ;;
   esac
   # Known keys only, printable ASCII only, at most 70 lines: the file comes from the page.
-  grep -E '^(webview|session_s|bridge_exec|bridge_spawn|bridge_detached_fallback|bridge_top|jank|resp_types|resp_[a-z]+|ui_errors|ui_error)=' "$_wh" 2>/dev/null \
+  grep -E '^(webview|session_s|bridge_exec|bridge_spawn|bridge_detached_fallback|bridge_top|jank|monitor_stream|webui_build|resp_types|resp_[a-z]+|ui_errors|ui_error)=' "$_wh" 2>/dev/null \
     | LC_ALL=C tr -cd '\11\12\40-\176' | head -n 70 | while IFS= read -r _wh_l; do P "  $_wh_l"; done
   _wh_dl="$(sed -n 's/^bridge_spawn=.* deadline=\([0-9][0-9]*\).*/\1/p' "$_wh" 2>/dev/null | head -n 1)"
   case "$_wh_dl" in ''|0|*[!0-9]*) ;; *) NOTE "$_wh_dl spawned WebUI read(s) passed their deadline - the root bridge did not answer in time" ;; esac

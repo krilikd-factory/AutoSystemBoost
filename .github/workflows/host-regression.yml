@@ -94,11 +94,16 @@ jobs:
         run: |
           PLAYWRIGHT_VERSION=1.63.0
           mkdir -p "$RUNNER_TEMP/pw"
-          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
+          # webui-perf S1: the same pinned esbuild the packaging workflows use, so the browser
+          # tests also run on the built (minified) WebUI (t_webui_build_minified_runtime).
+          ESBUILD_VERSION=0.25.0
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}" "esbuild@${ESBUILD_VERSION}"
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
           echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
           echo "ASB_UI_REQUIRE_BROWSER=1" >> "$GITHUB_ENV"
+          echo "ASB_ESBUILD=$RUNNER_TEMP/pw/node_modules/.bin/esbuild" >> "$GITHUB_ENV"
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node -e 'require("playwright")'
+          test "$("$RUNNER_TEMP/pw/node_modules/.bin/esbuild" --version)" = "$ESBUILD_VERSION"
 
       - name: Run canonical host regression shard
         shell: bash
