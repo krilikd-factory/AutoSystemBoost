@@ -1427,10 +1427,16 @@ else
   _f "  🎛  $T_PROFILE_MANUAL" "$PROFILE"
 fi
 
-_bias="$(grep -E '^[[:space:]]*smart_battery_bias=' "$MODDIR/config/governor.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' ')"
+# Smart V8 stage 5: the goal slider (smart_goal, -100..100) replaced the manual lean; its autonomy
+# half is the same tilt (100 = 60 %). A config from before still carries smart_battery_bias - the
+# governor reads it as the goal, and so does this screen.
+_goal="$(grep -E '^[[:space:]]*smart_goal=' "$MODDIR/config/governor.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
+_bias="$(grep -E '^[[:space:]]*smart_battery_bias=' "$MODDIR/config/governor.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
+case "$_goal" in ''|0|-*|*[!0-9-]*) : ;; *) _bias=$((_goal * 6)) ;; esac
+case "$_bias" in ''|*[!0-9]*) _bias="" ;; esac
 # Show the LIVE learning weight, the same number the WebUI shows as "battery-lean", so the two
 # screens agree.
-# smart_battery_bias is a different thing - it is the user's configured tilt, not the current
+# The goal's tilt is a different thing - it is the user's configured tilt, not the current
 # runtime weight - so it was showing 60% while the WebUI showed the live 100%, and they looked
 # like a bug.
 _alpha_live="$(grep -m1 '^smart_alpha_battery=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"

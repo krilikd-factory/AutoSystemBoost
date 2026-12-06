@@ -100,6 +100,8 @@ typedef struct {
     int  heavy_fg;          /* a game, the camera, or a heavy / sustained load in front */
     int  deep_idle;         /* the governor's deep idle (the writer clamps the background tier) */
     int  bg_now;            /* the background tier the profile gives now (uclamp.max %) */
+    int  ahead;             /* Smart V8 stage 5: a heavy habit is due (U4) or the morning window (A10) -
+                             * background work is let finish with the screen off, charger or not */
     long wall;
 } asb_bw_in_t;
 
@@ -292,7 +294,7 @@ static void asb_bw_tick(const asb_bw_in_t *in) {
     int mode = asb_bw_mode(in->cfg);
     if (mode != g_bw_mode_now) { g_bw_mode_now = mode; g_bg_sum_dirty = 1; }
     /* a dexopt compile: looked for only while it could matter, at most once a minute */
-    if (!in->screen_on && in->charging && in->deep_idle) {
+    if (!in->screen_on && ((in->charging && in->deep_idle) || in->ahead)) {
         if (!g_bw_job_ts || wall - g_bw_job_ts >= ASB_BW_JOB_S || wall < g_bw_job_ts) {
             g_bw_job_ts = wall;
             int j = g_bw_job_fn ? g_bw_job_fn(wall) : 0;
@@ -303,7 +305,7 @@ static void asb_bw_tick(const asb_bw_in_t *in) {
     int st = BW_NONE, val = 0;
     if (in->cfg > 0 && in->smart) {
         if (in->screen_on && in->heavy_fg && in->bg_now > ASB_BW_CAP) { st = BW_HEAVY_FG; val = ASB_BW_CAP; }
-        else if (!in->screen_on && in->charging && in->deep_idle && g_bw_job && !in->thermal && in->bg_now > 0 && in->bg_now < ASB_BW_LIFT) {
+        else if (!in->screen_on && ((in->charging && in->deep_idle) || in->ahead) && g_bw_job && !in->thermal && in->bg_now > 0 && in->bg_now < ASB_BW_LIFT) {
             st = BW_LET_FINISH; val = ASB_BW_LIFT;
         }
     }

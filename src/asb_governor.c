@@ -50,6 +50,8 @@ static int g_unlock_lift_now;
 #include "asb_memory.h"      /* Smart V8 stage 3 (R7: T2/T3/T4/T5; G3 in asb_guard.h) */
 #include "asb_compound.h"    /* Smart V8 stage 3 (T8/T9/T11) */
 #include "asb_authority.h"   /* Smart V8 stage 4 (R1 choice point, R5 openings; the desk is runtime/asb_smart_authority.sh) */
+#include "asb_stage5.h"      /* Smart V8 stage 5: goal (U9), proof (U10), habits (U4/A10), unusual day (U12), fleet order (U11) */
+#include <sys/utsname.h>
 #include "asb_log_feedback.h"
 #include "asb_lspd.h"   /* fix187 */
 
@@ -2058,6 +2060,7 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
                 const asb_smooth_app_t *_sa = asb_smooth_find(h, now, 0);
                 /* Smart V8 stage 4 (R1): before asb_jd_window, which resets the window's power */
                 asb_au_window(h, g_smooth_win_pkg, fr - g_smooth_win_frames, jk - g_smooth_win_janky, now);
+                asb_un_frames(fr - g_smooth_win_frames, jk - g_smooth_win_janky);   /* Smart V8 stage 5 (U12 G3) */
                 if (g_au_event_new) { asb_log("%s", g_au_event); g_au_event_new = 0; }
                 asb_jd_window(h, g_smooth_win_pkg, fr - g_smooth_win_frames, jk - g_smooth_win_janky,
                               _sa ? _sa->state : 0, now);
@@ -2200,6 +2203,30 @@ static int asb_lab_radio_watcher_live(long now) {
     if (pid > 1 && kill((pid_t)pid, 0) == 0) g_lab_radio_ok = 1;
     return g_lab_radio_ok;
 }
+/* Smart V8 stage 5: the stores of the proof, the habits and the unusual day, and the fleet's hints
+ * for this stack (model/SDK/kernel major.minor/k or s, as asb_evolution_night.sh's _stack prints it). */
+static void asb_s5_stack(char *out, size_t n) {
+    char model[96] = "?", sdk[16] = "?", km[16] = "?";
+#if !defined(ASB_DEVICE_BOUNDS_PROPERTY_GET) && defined(__ANDROID__)
+    if (asb_device_bounds_property_read("ro.product.model", model, sizeof(model)) <= 0) snprintf(model, sizeof(model), "?");
+    if (asb_device_bounds_property_read("ro.build.version.sdk", sdk, sizeof(sdk)) <= 0) snprintf(sdk, sizeof(sdk), "?");
+#endif
+    struct utsname u;
+    int a = 0, b = 0;
+    if (uname(&u) == 0 && sscanf(u.release, "%d.%d", &a, &b) == 2) snprintf(km, sizeof(km), "%d.%d", a, b);
+    for (char *c = model; *c; c++) if (*c == ' ' || *c == '/' || *c == '|') *c = '_';
+    snprintf(out, n, "%s/%s/%s/%s", model, sdk, km, access(ASB_MEM_KRILIKD, F_OK) == 0 ? "k" : "s");
+}
+static void asb_s5_load_all(long wall) {
+    char stack[160];
+    asb_s5_stack(stack, sizeof(stack));
+    asb_fleet_load(NULL, stack);
+    int p = asb_proof_load(), h = asb_hb_load(), u = asb_un_load();
+    asb_s5_summary_write(wall, 1);
+    asb_log("smart stage 5: proof %s (%u pair(s)), habits %s, unusual day %s, fleet hints %d (%s)",
+            p == 0 ? "loaded" : "fresh start", g_pf_pairs, h == 0 ? "loaded" : "fresh start", u == 0 ? "loaded" : "fresh start",
+            g_fleet_hints, g_fleet_match == 3 ? "this stack" : g_fleet_match == 2 ? "this model" : g_fleet_match == 1 ? "fleet only" : "none for this phone");
+}
 static void asb_lab_pick_from_energy(long wall);
 static int  _lab_app_base_now = 0;   /* Smart V8 (A2): the situation's best lean this tick, for the recipes */
 static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_rec_in_t *ri, int ma,
@@ -2284,7 +2311,7 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     }
     int pct = 0;
     if (li.mem_ok) {
-        if (m->misc.screen_on) pct = g_lab_calm ? g_lab_mem_on_pct : 0;
+        if (m->misc.screen_on) pct = (g_lab_calm && !g_proof_hold) ? g_lab_mem_on_pct : 0;   /* U10: none in a holdout */
         else pct = li.music ? g_lab_mem_mus_pct : (li.idle_quiet ? g_lab_mem_off_pct : 0);
     }
     asb_mem_apply(pct, now);
@@ -3926,8 +3953,8 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
 static int asb_unlock_lift_share(int profile_idx) {
     int pct = g_asb_cfg.unlock_lift_pct;
     int bb = profile_idx == PROFILE_BATTERY || profile_idx == PROFILE_BALANCED;
-    if (profile_idx == PROFILE_SMART && g_lab_lift_pct > 0) pct = g_lab_lift_pct;   /* V66 dev8: the lab's wake-lift test */
-    if (profile_idx == PROFILE_SMART && g_gl_cheap_now) pct -= ASB_GL_CHEAP_DROP;     /* Smart V8 (A1): cheap glance */
+    if (profile_idx == PROFILE_SMART && g_lab_lift_pct > 0 && !g_proof_hold) pct = g_lab_lift_pct;   /* V66 dev8: the lab's wake-lift test (U10: not in a holdout) */
+    if (profile_idx == PROFILE_SMART && g_gl_cheap_now && !g_proof_hold) pct -= ASB_GL_CHEAP_DROP;     /* Smart V8 (A1): cheap glance */
     /* Smart V8 (R11): the same cheap glance under Battery/Balanced once the transfer acts */
     if (bb && g_gl_cheap_now && asb_rcp_r11_glance_ok(bb, g_asb_cfg.smart_recipe_transfer)) pct -= ASB_GL_CHEAP_DROP;
     if (pct < 50) pct = 50;
@@ -5263,6 +5290,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     asb_bg_state(f);                                   /* Smart V8 stage 3 (T8/T9/T11) */
     asb_g3_state(f);                                   /* Smart V8 stage 3 (G3) */
     asb_au_state(f);                                   /* Smart V8 stage 4 (R1/R5) */
+    asb_s5_state(f);                                   /* Smart V8 stage 5 (U4/U9/U10/U11/U12/A3/A10) */
     fprintf(f, "unlock_level_khz=%d\nunlock_levels=%lu\n", g_unlock_level_khz, g_unlock_levels);
     fprintf(f, "unlock_gpu=%d\nunlock_gpu_lifts=%lu\n", g_unlock_gpu_on, g_unlock_gpu_lifts);
     {
@@ -8147,6 +8175,15 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
 
     int conf = asb_smart_confidence_x1000(b, now);
     asb_smart_compute_effective(b, conf, &g_smart_store, &g_smart_rt);
+    /* Smart V8 stage 5 (U10): a holdout session runs on the default recipes - the seeded bucket of
+     * a fresh install for this time of day, at no confidence; nothing learned is added below. */
+    if (g_proof_hold) {
+        static asb_smart_store_t _pf_seed;
+        static int _pf_seeded = 0;
+        int _pf_fb = 0;
+        if (!_pf_seeded) { asb_smart_store_seed_defaults(&_pf_seed); _pf_seeded = 1; }
+        asb_smart_compute_effective(asb_smart_lookup_bucket(&_pf_seed, daypart, is_weekend, now, &_pf_fb), 0, &_pf_seed, &g_smart_rt);
+    }
     asb_smart_night_awake(screen_on, daypart, is_weekend, now);
 
     /*
@@ -8208,6 +8245,14 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
             biased = ASB_SMART_ALPHA_BATTERY_MAX_X1000;
         g_smart_rt.alpha_battery_x1000 = biased;
     }
+    /* Smart V8 stage 5 (U12): the desk granted holding back on an unusual day - a share of the
+     * headroom for that day only; the thermal layers below still decide over it. */
+    if (asb_un_lean() > 0) {
+        int _ua = (int)g_smart_rt.alpha_battery_x1000;
+        int _ur = ASB_SMART_ALPHA_BATTERY_MAX_X1000 - _ua;
+        if (_ur < 0) _ur = 0;
+        g_smart_rt.alpha_battery_x1000 = _ua + (_ur * asb_un_lean()) / 1000;
+    }
 
     /* fix184: the Smart records' lean for this situation, screen on only - the setting being
      * measured in a block, or the best one found. Before the safety layers, so the thermal
@@ -8215,7 +8260,7 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
     g_rec_on_applied = 0;
     /* fix185: plus the smoothness lean of the app in front (more headroom, only where a test
      * showed it helps, or the test itself). */
-    if (screen_on && (g_rec_on_offset != 0 || g_smooth_lean != 0 || g_lab_app_offset != 0)) {
+    if (screen_on && !g_proof_hold && (g_rec_on_offset != 0 || g_smooth_lean != 0 || g_lab_app_offset != 0)) {
         int _off = g_rec_on_offset + g_smooth_lean + (g_lab_app_front ? g_lab_app_offset : 0);
         int _ra = (int)g_smart_rt.alpha_battery_x1000 + _off;
         if (_ra < ASB_SMART_ALPHA_BATTERY_MIN_X1000) _ra = ASB_SMART_ALPHA_BATTERY_MIN_X1000;
@@ -8225,7 +8270,7 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
     }
     /* Smart V8 (A2): an app decided in the lab and now steered by its own recipe (the lab's slots
      * moved on) - the same lean the lab applied: the situation's best plus the app's step. */
-    if (screen_on && g_rcp_app_front && !g_lab_app_front && g_rcp_app_offset != 0) {
+    if (screen_on && !g_proof_hold && g_rcp_app_front && !g_lab_app_front && g_rcp_app_offset != 0) {
         int _ra = (int)g_smart_rt.alpha_battery_x1000 + g_rcp_app_offset;
         if (_ra < ASB_SMART_ALPHA_BATTERY_MIN_X1000) _ra = ASB_SMART_ALPHA_BATTERY_MIN_X1000;
         if (_ra > ASB_SMART_ALPHA_BATTERY_MAX_X1000) _ra = ASB_SMART_ALPHA_BATTERY_MAX_X1000;
@@ -8334,6 +8379,8 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
         g_smart_budget_rate_x10 = _budget_rate;
         g_en_mix_rate_x10 = g_asb_cfg.smart_energy ? asb_en_mix_rate(_budget_rate, g_offdrain_x100) : -1;
         if (!g_asb_cfg.smart_energy) g_en_plug_eta_min = -1;
+        g_budget_until_min = g_asb_cfg.last_until_min;      /* Smart V8 stage 5 (A3) */
+        g_budget_long_day_min = g_hb_away_min;                     /* U4: a trusted long day */
         asb_smart_apply_energy_budget(battery_pct, charging,
                                       _budget_rate, now, &g_smart_rt);
         /*
@@ -11518,6 +11565,13 @@ int main(int argc, char **argv) {
                         if (_lab_off_busy) {
                             const asb_rec_ctx_t *_qc = &g_rec.ctx[_bc];
                             g_rec_q_cap_pct = (_qc->trials >= 4 && _qc->wins == 0) ? 25 : 50;
+                            /* Smart V8 stage 5 (U11): the fleet's hint for the lab's screen-off knob - only
+                             * the share of the stretches moves; the knob still has to win here */
+                            {
+                                int _fr = asb_fleet_rank("membus_off");
+                                if (_fr > 0 && g_rec_q_cap_pct > 25) g_rec_q_cap_pct = 25;
+                                else if (_fr < 0 && g_rec_q_cap_pct < 75 && !(_qc->trials >= 4 && _qc->wins == 0)) g_rec_q_cap_pct = 75;
+                            }
                             double _tot = g_rec_q_rec_s + g_rec_q_lab_s;
                             int _lab_turn = 0;
                             if (g_rec_blk.active) _lab_turn = 0;
@@ -11561,7 +11615,55 @@ int main(int argc, char **argv) {
                     _nxi.thermal = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active;
                     _nxi.nav_bg = g_cp_nav;                       /* Smart V8 (T8) */
                     _nxi.wall = _ri.wall;
-                    _ri.noexp = asb_noexp_reason(&_nxi) != NOEXP_NONE;
+                    /* Smart V8 stage 5: the unusual day (U12) and the commute habit (U4) close the gate
+                     * too, and a holdout session of the proof (U10) runs no experiment. */
+                    {
+                        static int _s5_init = 0;
+                        long _uw = _ri.wall;
+                        if (!_s5_init) { _s5_init = 1; asb_s5_load_all(_uw); }
+                        int _st = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active;
+                        asb_un_in_t _ui;
+                        memset(&_ui, 0, sizeof(_ui));
+                        _ui.cfg = (fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled) ? g_asb_cfg.smart_unusual : 0;
+                        _ui.screen_on = metrics.misc.screen_on;
+                        _ui.charging = metrics.bat.charging;
+                        _ui.soc = metrics.bat.capacity_pct;
+                        _ui.bat_temp_dc = metrics.bat.temp_dC;
+                        _ui.front_pkg = (metrics.misc.screen_on && g_pkg_detect_ok) ? g_smart_rt.app_pkg_cached : NULL;
+                        _ui.wall = _uw;
+                        asb_un_tick(&_ui);
+                        if (g_un_event_new) { asb_log("%s", g_un_event); g_un_event_new = 0; }
+                        g_noexp_unusual = g_un_today;
+                        asb_hb_in_t _hi;
+                        memset(&_hi, 0, sizeof(_hi));
+                        _hi.screen_on = metrics.misc.screen_on;
+                        _hi.charging = metrics.bat.charging;
+                        _hi.heavy = metrics.misc.screen_on && (g_smart_rt.app_hint >= ASB_APP_HEAVY || metrics.misc.camera_active ||
+                                                               fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_SUSTAINED || fsm.state == ASB_STATE_GAMING);
+                        _hi.mobile_only = g_lab_mobile_ts > 0 && _uw - g_lab_mobile_ts <= 120 && g_lab_mobile_ts >= g_lab_wifi_ts &&
+                                          !(g_lab_wifi_ts > 0 && _uw - g_lab_wifi_ts <= 120);
+                        _hi.night_ready = asb_night_window_ready();
+                        _hi.wake_min = _hi.night_ready ? g_night_wake_min : -1;
+                        {
+                            const char *_hp = g_smart_rt.app_pkg_cached;
+                            int _hreal = metrics.misc.screen_on && g_pkg_detect_ok && _hp[0] &&
+                                         !asb_smart_is_system_ui(_hp) && !asb_smart_is_ime_pkg(_hp);
+                            _hi.front_hash = _hreal ? g_smart_rt.app_hash : 0;
+                            _hi.front_pkg = _hreal ? _hp : NULL;
+                        }
+                        _hi.wall = _uw;
+                        asb_hb_tick(&_hi);
+                        g_noexp_commute = g_hb_commute;
+                        {
+                            int _mwe, _msl, _mmod;
+                            asb_hb_local(_uw, &_mwe, &_msl, &_mmod, NULL);
+                            g_s5_night_ready = _hi.night_ready; g_s5_wake_min = _hi.wake_min;
+                            int _mwin = asb_hb_morning_window(_hi.night_ready, _hi.wake_min, _mmod, metrics.bat.charging, metrics.misc.screen_on);
+                            if (_mwin != g_s5_morning_window) { g_s5_morning_window = _mwin; g_hb_sum_dirty = 1; }
+                        }
+                        (void)_st;
+                    }
+                    _ri.noexp = asb_noexp_reason(&_nxi) != NOEXP_NONE || g_proof_hold;
                 }
                 asb_rec_tick(&_ri);
                 {
@@ -11594,6 +11696,33 @@ int main(int argc, char **argv) {
                         snprintf(g_gpu_bound_pkg, sizeof(g_gpu_bound_pkg), "%s",
                                  g_pkg_detect_ok && g_smart_rt.app_pkg_cached[0] ? g_smart_rt.app_pkg_cached : "-");
                     }
+                }
+                /* Smart V8 stage 5 (U10): a session that just closed - a holdout or a learned one */
+                {
+                    asb_proof_in_t _pi;
+                    memset(&_pi, 0, sizeof(_pi));
+                    _pi.cfg = g_asb_cfg.smart_proof;
+                    _pi.smart = fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled && g_asb_cfg.smart_energy;
+                    _pi.screen_on = metrics.misc.screen_on;
+                    _pi.charging = metrics.bat.charging;
+                    _pi.noexp = g_noexp_now != NOEXP_NONE;
+                    _pi.thermal = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active;
+                    _pi.unusual = g_un_today;
+                    _pi.ses_seq = g_en_ses_seq;
+                    _pi.ses_s = g_en_ses_last_s; _pi.ses_j = g_en_ses_last_j; _pi.ses_dur = g_en_ses_last_dur;
+                    _pi.ses_cls = asb_en_class_of(g_en_ses_last_dur, g_en_ses_hint_s);
+                    {
+                        static float _pf_w[EN_CLASSES];
+                        for (int _c = 0; _c < EN_CLASSES; _c++) _pf_w[_c] = g_en.cls[_c].s;
+                        _pi.cls_s = _pf_w;
+                    }
+                    _pi.wall = _ri.wall;
+                    asb_proof_tick(&_pi);
+                    if (g_pf_event_new) { asb_log("%s", g_pf_event); g_pf_event_new = 0; }
+                    g_goal = g_asb_cfg.smart_goal;
+                    g_s5_cfg_proof = g_asb_cfg.smart_proof; g_s5_cfg_unusual = g_asb_cfg.smart_unusual; g_s5_cfg_morning = g_asb_cfg.smart_morning;
+                    asb_proof_save(_ri.wall, 0); asb_hb_save(_ri.wall, 0); asb_un_save(_ri.wall, 0);
+                    asb_s5_summary_write(_ri.wall, 0);
                 }
                 asb_smooth_probe_tick(&fsm, &metrics);
                 /* Smart V8 stage 3: two apps on screen (T8), background windows (T9), restart
@@ -11635,6 +11764,7 @@ int main(int argc, char **argv) {
                                                               fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_SUSTAINED);
                     _bi.deep_idle = fsm.state == ASB_STATE_DEEP_IDLE;
                     _bi.bg_now = fsm.current_caps.uclamp_bg_max;
+                    _bi.ahead = g_hb_heavy_ahead || g_s5_morning_window;   /* Smart V8 stage 5 (U4/A10) */
                     _bi.wall = _sw;
                     asb_bg_tick(&_ci, &_bi);
                     if (g_bw_changed) { g_bw_changed = 0; force_write = 1; }
@@ -11648,6 +11778,12 @@ int main(int argc, char **argv) {
                     _mi.idle = _ri.idle_state;
                     _mi.thermal = _therm;
                     _mi.heavy_start = _hv && !_hv_prev;
+                    _mi.morning = g_s5_morning_window;                    /* A10: no T3 pass before the wake */
+                    {
+                        static int _ha_prev = 0;                           /* U4: the heavy habit is due */
+                        if (g_hb_heavy_ahead && !_ha_prev) asb_mem_heavy_ahead("habit");
+                        _ha_prev = g_hb_heavy_ahead;
+                    }
                     _mi.psi_some_x100 = _psi;
                     _mi.front_hash = _real ? g_smart_rt.app_hash : 0;
                     _mi.front_pkg = _real ? _sp : NULL;
@@ -11706,7 +11842,7 @@ int main(int argc, char **argv) {
                     _aui.kind = g_rcp_kind;
                     _aui.audio = metrics.misc.screen_on && metrics_pcm_playing() == 1;
                     _aui.thermal = _rci.thermal;
-                    _aui.noexp = g_noexp_now != NOEXP_NONE;
+                    _aui.noexp = g_noexp_now != NOEXP_NONE || g_proof_hold;
                     _aui.hash = _rci.app_real ? _rci.app_hash : 0;
                     _aui.pkg = _rci.app_real ? _rp : NULL;
                     _aui.wall = _rw;
@@ -12013,7 +12149,7 @@ int main(int argc, char **argv) {
                 /* Smart V8 (R4): the GPU floor Smart chose for the app in front (a test window or a
                  * kept recipe). Only raises the floor, never above the ceiling in force, never under
                  * a thermal cap, the cooldown or a vendor GPU cap; the writer writes it. */
-                if (g_rcp_gpu_floor > 0 && metrics.misc.screen_on && fsm.profile_idx == PROFILE_SMART &&
+                if (g_rcp_gpu_floor > 0 && !g_proof_hold && metrics.misc.screen_on && fsm.profile_idx == PROFILE_SMART &&
                     !fsm.thermal_cap && !g_fsm_cooldown_active && !metrics.therm.gpu_thermal_pwrlevel_active) {
                     int _gf = g_rcp_gpu_floor;
                     if (_gf > _effective_caps.gpu_max_pct) _gf = _effective_caps.gpu_max_pct;
@@ -12823,6 +12959,7 @@ int main(int argc, char **argv) {
     asb_rcp_save((long)time(NULL), 1);             /* Smart V8 stage 2 */
     asb_mem_save((long)time(NULL), 1);             /* Smart V8 stage 3 */
     asb_au_shutdown((long)time(NULL));             /* Smart V8 stage 4: the refresh choice withdrawn */
+    asb_s5_shutdown((long)time(NULL));             /* Smart V8 stage 5 */
     asb_bg_save((long)time(NULL), 1);
     asb_nx_save((long)time(NULL), 1);
     asb_mt_save((long)time(NULL), 1);
