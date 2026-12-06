@@ -10223,7 +10223,7 @@ assert 'until [ "$(getprop sys.boot_completed)" = "1" ]' in blk and 'for _mdw in
 h = open(sys.argv[2], encoding='utf-8').read()
 z = h[h.index("if (/^zygisk_/.test(key)) {"):h.index("return;", h.index("if (/^zygisk_/.test(key)) {"))]
 assert "asb_module_desc.sh') + ' refresh" in z
-f = h[h.index('async function zygiskHeaderRefresh()'):h.index('\n}\n', h.index('async function zygiskHeaderRefresh()'))]
+f = h[h.index('async function zygiskHeaderRead()'):h.index('\n}\n', h.index('async function zygiskHeaderRead()'))]   # webui-perf B4: the read behind zygiskHeaderRefresh
 assert 'if (!_asbModuleDescSynced) {' in f and "asb_module_desc.sh') + ' refresh" in f and f.index('zygiskHeaderPublish(d);') < f.index('_asbModuleDescSynced = true')
 PY
 grep -nE '^[[:space:]]*#|[[:space:]]#[[:space:]]' "$H" | grep -v '^1:#!' && fail 'comments in module shell code'
@@ -12666,7 +12666,8 @@ python3 - "$H" <<'PY' || fail 'startup read: once, from the localized boot, afte
 import sys
 s = open(sys.argv[1], encoding='utf-8').read()
 boot = s[s.index('function boot() {', s.index('// ── localized boot:')):s.index('I18N_READY.then(boot);')]
-assert s.count('asbStartupLater(asbUpdRefresh') == 1 and 'asbStartupLater(asbUpdRefresh, 400, 0);' in boot
+# webui-perf S3: priority 2 - the update read waits for the start-up settle, not the first paint.
+assert s.count('asbStartupLater(asbUpdRefresh') == 1 and 'asbStartupLater(asbUpdRefresh, 400, 2);' in boot
 assert boot.index('applyStaticI18n();') < boot.index('asbUpdRefresh')
 PY
 for id in updNote updNoteTitle updNoteBody updNoteBtn updNoteClose; do grep -q "id=\"$id\"" "$H" || fail "markup $id"; done
@@ -13713,8 +13714,23 @@ case "${1:-}" in
   *)
     _asb_failed=0
     for _asb_t in ${*:-$(_asb_tests)}; do
-      "t_$_asb_t"
-      [ $? -eq 0 ] || { printf 'FAILED: %s\n' "$_asb_t" >&2; _asb_failed=$((_asb_failed + 1)); }
+      if [ "${ASB_UI_REQUIRE_BROWSER:-0}" = 1 ]; then
+        # webui-perf Q2: CI installs Node + Playwright + Chromium and sets this, so a browser or
+        # node block that skips itself is a failure there, never a silent pass.
+        _asb_o="$(mktemp)"
+        "t_$_asb_t" > "$_asb_o" 2>&1
+        _asb_rc=$?
+        cat "$_asb_o"
+        if grep -Eq '^SKIP .*(no node|node (missing|unavailable)|playwright)' "$_asb_o"; then
+          printf 'FAILED: %s skipped its node/browser part although ASB_UI_REQUIRE_BROWSER=1\n' "$_asb_t" >&2
+          _asb_rc=1
+        fi
+        rm -f "$_asb_o"
+      else
+        "t_$_asb_t"
+        _asb_rc=$?
+      fi
+      [ "$_asb_rc" -eq 0 ] || { printf 'FAILED: %s\n' "$_asb_t" >&2; _asb_failed=$((_asb_failed + 1)); }
     done
     [ "$_asb_failed" -eq 0 ]
     ;;

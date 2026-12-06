@@ -5777,5 +5777,9 @@
   "sl_why_revoked": "ritirato",
   "sl_why_secondary": "algoritmo secondario più denso %s",
   "sl_why_trusted_next_app": "previsione affidabile della prossima app",
-  "sl_why_veto_before_habit": "il limite termico interrompeva le sessioni prima della loro durata abituale"
+  "sl_why_veto_before_habit": "il limite termico interrompeva le sessioni prima della loro durata abituale",
+  "bridge_stuck_title": "Il bridge root non risponde",
+  "bridge_stuck_body": "La lettura non è terminata in tempo. Non è stato modificato nulla. La pagina resta utilizzabile; riprova tra poco.",
+  "bridge_retry": "Riprova",
+  "bridge_stuck_status": "Nessuna risposta dal bridge root"
 }

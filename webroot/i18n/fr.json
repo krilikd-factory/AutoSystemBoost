@@ -5777,5 +5777,9 @@
   "sl_why_revoked": "retiré",
   "sl_why_secondary": "algorithme secondaire plus dense %s",
   "sl_why_trusted_next_app": "prédiction fiable de la prochaine app",
-  "sl_why_veto_before_habit": "la limite thermique coupait les sessions avant leur durée habituelle"
+  "sl_why_veto_before_habit": "la limite thermique coupait les sessions avant leur durée habituelle",
+  "bridge_stuck_title": "Le pont root ne répond pas",
+  "bridge_stuck_body": "La lecture ne s'est pas terminée à temps. Rien n'a été modifié. La page reste utilisable ; réessayez dans un instant.",
+  "bridge_retry": "Réessayer",
+  "bridge_stuck_status": "Pas de réponse du pont root"
 }
