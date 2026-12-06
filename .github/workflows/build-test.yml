@@ -1281,17 +1281,38 @@ jobs:
               cap = render()
           print(cap)
           where = ["--form-string", "chat_id=" + chat] + ([] if preview else ["--form-string", "message_thread_id=" + topic])
-          r = subprocess.run(["curl", "-sS"] + where + [
-              "--form-string", "parse_mode=HTML", "--form-string", "caption=" + cap,
-              "--form-string", "reply_markup=" + kb, "-F", "document=@" + os.environ["KZ_ZIP"],
-              "https://api.telegram.org/bot" + token + "/sendDocument"], capture_output=True, text=True)
-          try:
-              resp = json.loads(r.stdout)
-          except ValueError:
-              sys.exit("Telegram returned an unreadable response")
+          def send(method, fields, ff, path):
+              cmd = ["curl", "-sS"] + where + ["--form-string", "parse_mode=HTML"]
+              for k, v in fields.items():
+                  cmd += ["--form-string", k + "=" + v]
+              r = subprocess.run(cmd + ["-F", ff + "=@" + path, "https://api.telegram.org/bot" + token + "/" + method],
+                                 capture_output=True, text=True)
+              try:
+                  return r.returncode, json.loads(r.stdout)
+              except ValueError:
+                  return r.returncode or 1, {"description": "unreadable response"}
+          # A release goes out as the KriZygisk banner carrying the text and buttons, with the ZIP
+          # as its reply (owner, 06.12.2026: no reliance on GitHub's link preview). The debug post
+          # and a missing or refused banner keep the single file post.
+          banner = "kz/banner.png"
+          rc, resp = 1, {}
+          if not debug and os.path.isfile(banner):
+              rc, resp = send("sendPhoto", {"caption": cap, "reply_markup": kb}, "photo", banner)
+              if rc or not resp.get("ok"):
+                  print("::warning::banner refused: " + str(resp.get("description", ""))[:160] + " - posting the ZIP alone")
+          if not rc and resp.get("ok"):
+              head = resp.get("result") or {}
+              note = "📦 <b>" + html.escape(os.path.basename(os.environ["KZ_ZIP"])) + "</b>\nУстановка: менеджер root → Модули → Установить из хранилища."
+              rc2, resp2 = send("sendDocument", {"caption": note, "reply_parameters": json.dumps({"message_id": head.get("message_id")}),
+                                                 "reply_markup": post.keyboard([[post.button("🚀 " + home_text, home)]])},
+                                "document", os.environ["KZ_ZIP"])
+              if rc2 or not resp2.get("ok"):
+                  sys.exit("Banner posted, the ZIP was refused: " + str(resp2.get("description", "request error")))
+          else:
+              rc, resp = send("sendDocument", {"caption": cap, "reply_markup": kb}, "document", os.environ["KZ_ZIP"])
+              if rc or not resp.get("ok"):
+                  sys.exit("Telegram post failed: " + str(resp.get("description", "request error")))
           res = resp.get("result") or {}
-          if r.returncode or not resp.get("ok"):
-              sys.exit("Telegram post failed: " + str(resp.get("description", "request error")))
           if preview:
               if res.get("chat", {}).get("type") != "private":
                   sys.exit("Telegram returned an unexpected chat type for the preview")
