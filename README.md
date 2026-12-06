@@ -381,4 +381,8 @@ bash tools/asb_source_regression.sh
 
 This module changes system behaviour on a rooted device. Use it at your own risk. Results depend on the phone, firmware, apps, signal quality, temperature and usage pattern. ASB does not promise the same battery or performance improvement on every device.
 
+## ⚖️ License
+
+AutoSystemBoost is free software under the [GNU General Public License v3.0 or later](LICENSE). Versions released before 6 December 2026 stay under the MIT License they were published with. Authorship, third-party code and the rules for the project's names and logos are in [NOTICE](NOTICE).
+
 <p align="center"><i>No magic and no random tweaks — adaptation, control and verifiable results.</i></p>

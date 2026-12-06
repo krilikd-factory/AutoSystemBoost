@@ -1,0 +1,18 @@
+AutoSystemBoost
+Copyright (C) 2026 krilikd (https://github.com/krilikd) and AutoSystemBoost contributors
+
+AutoSystemBoost is free software under the GNU General Public License v3.0 or later
+(GPL-3.0-or-later); the full text is in LICENSE. Releases and commits published before
+6 December 2026 were released under the MIT License, and those copies keep it.
+
+Third-party code in this repository keeps its own license:
+  src/DSP/asb_effect_abi.h  ABI declarations from AOSP system/media
+                            audio/include/system/audio_effect.h,
+                            Copyright (C) The Android Open Source Project, Apache-2.0
+
+Names and logos. As an additional term under section 7(e) of the GPL-3.0 for the
+material added in this repository, the license grants no right to use the names
+AutoSystemBoost, ASB, KriZygisk, KRILIKD or KRILIKD FACTORY, or their logos and banners,
+for a modified version. A modified version must not be presented as an official build
+or use these names as its own name; it may say truthfully that it is based on this
+project. The code itself stays free under the GPL.

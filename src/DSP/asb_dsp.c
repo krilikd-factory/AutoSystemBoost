@@ -1,7 +1,7 @@
 /*
  * asb_dsp.c — AutoSystemBoost DSP effect, legacy (HIDL / AELI) effect ABI.
  *
- * Copyright (c) 2026 Dima Krylov. MIT license (same as the rest of AutoSystemBoost).
+ * Copyright (c) 2026 Dima Krylov. GPL-3.0-or-later (same as the rest of AutoSystemBoost).
  * Original work. No GPL sources were used. The effect ABI in asb_effect_abi.h is the
  * public AOSP audio-effect interface (Apache-2.0), attributed in that header.
  *
