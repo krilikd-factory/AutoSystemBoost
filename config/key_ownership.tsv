@@ -175,7 +175,7 @@ smart_idle_bias_min|internal|engine_or_derived|native
 smart_idle_bias_max|internal|engine_or_derived|native
 smart_sleep_bias_max|internal|engine_or_derived|native
 smart_net_conservative_max|internal|engine_or_derived|native
-smart_battery_bias|user|webui_standard|both
+smart_goal|user|webui_standard|both
 smart_debug_log|internal|engine_or_derived|native
 night_quiet_auto|internal|engine_or_derived|both
 night_modem_idle|user|webui_standard|both
@@ -208,6 +208,10 @@ smart_radio|internal|engine_or_derived|both
 smart_charge_wake|internal|engine_or_derived|both
 smart_quiet_night|internal|engine_or_derived|both
 smart_daily_changes|internal|engine_or_derived|both
+smart_proof|internal|engine_or_derived|native
+smart_unusual|internal|engine_or_derived|both
+smart_morning|internal|engine_or_derived|both
+smart_last_until|internal|engine_or_derived|native
 smart_ws_pins|internal|engine_or_derived|native
 smart_microwake|internal|engine_or_derived|native
 smart_smooth|internal|engine_or_derived|native

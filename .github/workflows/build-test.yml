@@ -166,6 +166,12 @@ jobs:
             src/asb_memory.h \
             src/asb_compound.h \
             src/asb_authority.h \
+            src/asb_goal.h \
+            src/asb_fleet.h \
+            src/asb_proof.h \
+            src/asb_habits.h \
+            src/asb_unusual.h \
+            src/asb_stage5.h \
             src/build_ndk_release.sh \
             src/DSP/asb_dsp.c \
             src/DSP/asb_effect_abi.h \
@@ -192,6 +198,7 @@ jobs:
             runtime/asb_lsposed_lite.sh \
             runtime/asb_smart7.sh \
             runtime/asb_smart_authority.sh \
+            runtime/asb_morning_prefetch.sh \
             runtime/asb_evolution.sh \
             runtime/asb_evolution.policy \
             runtime/asb_measure.gen \
@@ -831,6 +838,7 @@ jobs:
             "runtime/asb_lsposed_lite.sh" \
             "runtime/asb_smart7.sh" \
             "runtime/asb_smart_authority.sh" \
+            "runtime/asb_morning_prefetch.sh" \
             "runtime/asb_evolution.sh" \
             "runtime/asb_evolution.policy" \
             "runtime/asb_measure.gen" \
