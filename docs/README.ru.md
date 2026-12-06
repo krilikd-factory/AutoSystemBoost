@@ -27,9 +27,9 @@
 
 <p align="center">
   <a href="https://github.com/krilikd-factory/AutoSystemBoost/releases/latest"><img src="https://img.shields.io/badge/⬇️_Скачать-16a34a?style=for-the-badge&logo=github&logoColor=white" alt="Скачать"></a>
-  <a href="README.advanced.ru.md"><img src="https://img.shields.io/badge/🧠_Подробное_руководство-0f766e?style=for-the-badge&logo=github&logoColor=white" alt="Подробное руководство"></a>
+  <a href="README.advanced.ru.md"><img src="https://img.shields.io/badge/📚_Документация-0f766e?style=for-the-badge&logo=github&logoColor=white" alt="Документация: подробное руководство"></a>
   <a href="../CHANGELOG.md"><img src="https://img.shields.io/badge/📝_Изменения-334155?style=for-the-badge&logo=github&logoColor=white" alt="Список изменений"></a>
-  <a href="https://t.me/KRILIKD"><img src="https://img.shields.io/badge/Telegram-229ED9?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram"></a>
+  <a href="https://t.me/KRILIKD/2"><img src="https://img.shields.io/badge/Telegram-229ED9?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram: тема ASB Release"></a>
   <a href="https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md"><img src="https://img.shields.io/badge/KriZygisk-0b3b30?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMDBGMEI0Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDA3QzYzIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTYiIGZpbGw9IiMwMDAiLz48cmVjdCB4PSI0IiB5PSI0IiB3aWR0aD0iNTYiIGhlaWdodD0iNTYiIHJ4PSIxMyIgZmlsbD0idXJsKCNnKSIvPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSI1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0yMSAxMGMwIDE0IDIyIDExIDIyIDIycy0yMiA4LTIyIDIyIi8+PHBhdGggZD0iTTQzIDEwYzAgMTQtMjIgMTEtMjIgMjJzMjIgOCAyMiAyMiIvPjxwYXRoIGQ9Ik0yNiAxOS41aDEyIi8+PHBhdGggZD0iTTI2IDQ0LjVoMTIiLz48L2c+PC9zdmc+Cg==" alt="KriZygisk — Zygisk для ASB"></a>
   <a href="https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/README.ru.md"><img src="https://img.shields.io/badge/KRILIKD_Kernel-0b3b30?style=for-the-badge&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAwFBMVEUMl2QGiVkPpGwtl28Fkl0vpXhLqocDVDwERzRSso%2Fv%2BfUENygnimcGWkJmtJiw5tIbimGT5MYOZUvW8ugadVZt27Y7q4Jlp5Egh15Gl3x0x6vC59mO1LtJiHVu4LqNzLVV2K9zvKPL7eEAKh0CLiFVl4MqaFYteWI8sIZknIqT2MCD4b4id1t748EnW0tBo35ZwJ4efmJDbWJCf21eyKdnwJ%2By3s4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg6QUAAAAQHRSTlP%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FAAAAAAAAAAAA4lBS9wAABJ1JREFUeNqVl4liojoUhk9ICFABMUUtVHTUqtXpMnd9%2F0e755wEZJ3b%2FjMlC%2Fk%2FThYShJAVoMwiTZIkqBYywCS9%2FYGJ2ZQGC%2FFCByYJ9CLGumS3NNQ%2BYCfU9iBMyhUl8TKmCv13TtB9lGCSl5JuFWVOt9JfgbUEDmCzptrv16Qypeu%2BtIV2XVqur%2BvrdZ9WpnYhwKLO61QXsisfJUel0%2Bs5TNgINqlS%2BSTEEyumi8hYMaqpw9pGMq3soyEgQqHFUxz3nz7xeFSGCF2gMUEAXiotrJ0vWusoilL8izB7p2AwNqwMC0So6OFAQ2392EAWWqc9ae0AAOh1PciYYFwXCvSyfehmRfqT7NAmCCTIwnbBaODoPzVOVDQu7UOPQDFIDAEuxg2etpogRI4AnRDitzfYlFHbP0XQdQwUBQMAhEg3JWipu4AhyZVlTYCmD1qvcCFxF3w9ppa9FYLrhxQZvlsTgFVXvKxaAFAMAAYkbcC9te%2Ffc%2F4AgN3ICJAYwPf3vnZ7zbtOpdoALmQ4jQX5%2FS5htWHtnD3a7KygL1nFUKYRA6BF0A9WPq0w8F3poVR9QFSWEAucHo9xtV9%2BNgDS3JV2YhhBHONSjj3glp7nuR77LYDaucK%2Fro3XAmQ4C4YAnr1ldQfgOIvI5Q%2B1v02gWTCB9Fpuvn0HCFkPgK%2FuD7FujwA2Am8a8OyykYIRQBYYWJ9W04B8156AThsG4NKDVI8BHlm5tpmHm%2Bj4LYEAaQS5kUOA9R%2B0TR%2FmAsYBscnBJAOAcoDHg02eZT8AJtAY0CxMAQ7PB%2FqPlNvQ79WzYKdxADg8tzR%2FjMQEgGZhMAYeAp7nXQ0j8NwYGNj3Z4EAPf%2FzTo0DaBa09Ae3%2BoD5PFKjgBXucyaJh0t5vrCa7282nY9HUM%2FCFGC%2BM9pm56WanIWk9zYSwAVww61z41grmADgnsgA6AB%2BojYLOkHl4icTNmMrMQsTiC%2F1jtQGLEkbPkH%2BWSy32%2B1y8UsNAfJywT1x5QDQ3PJvLUC2ofx2u%2FBh8DZG%2BxTwVK8BUN%2FytwxY2jNMv3Nhu2wH6SLgPTFrALX85Q8SAvgEsKUf23oxQGtDCehkGgLeMeTl9t3jfVxRkSoWvoJuW97SkoxOme6x80pH3OtrA4yo9Br5g5MJAdQFBrQJyqpX7Laoj7ZTIR1ADQ6eKbnGCuSpgD0Gpui4%2FjqhDkcpuyfGONg8X19EsB1bo432xCAUygHE%2F%2FfDDYb9SMJ%2FIX7mhVkDEMPBmnIzQGQWIBrAnTGgqJ6dTIoASdAFjDGaCtVuRhHgOki17ANaiK66jdCk1xqPN2k%2FGgf6jZffUvTgtzmOgYFhCB3K%2BB1yGRwD%2FPFD2Ux8UxQA2N9MYa5%2BE8KU0KDy%2BlcbiG8T2FL%2F7ONREABfZtimOAI1IMzB1X9RovE7wMzAd7sAZtYChDMMAnjSODhOlH0W2LcdmltUgDy0fgbMrJJC5qi4iG3yhtc3W3ep6ziRReIsDHD52Ut4rV5eZseP68dxNjv%2BWYXH2cus%2Bgsvx%2FB0PmJyPlHdS3Wa3QX3bHiKKfk4GUouBaOr2AZ3puRsH10V4d31H4vWa63OW11LAAAAAElFTkSuQmCC" alt="KRILIKD Kernel — ядро для ASB и KriZygisk"></a>
 </p>
@@ -305,7 +305,7 @@ ASB не объявляет приложение виновником по од�
 | Канал | Версия | Где |
 |:---|:---|:---|
 | ✅ **Стабильный** | V65 | [Releases](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest) и обновление через менеджер root |
-| 🧪 **Тестовый** | V66 | Тестовые сборки в [Telegram](https://t.me/KRILIKD) |
+| 🧪 **Тестовый** | V66 | Тестовые сборки в теме [Test](https://t.me/KRILIKD/4) группы Telegram |
 
 ## 📦 Установка и начало работы
 
@@ -335,7 +335,9 @@ su -c 'asb reload'
 su -c 'asbdiag'
 ```
 
-Если результат выглядит неправильно, проверьте, является ли он **запрошенным**, **фактическим**, **временно ограниченным vendor**, **not exposed** или **unknown**. При обращении за поддержкой укажите модель телефона, прошивку, root-менеджер, воспроизводимое описание и приложите диагностический отчёт. Не публикуйте личные данные.
+Если результат выглядит неправильно, проверьте, является ли он **запрошенным**, **фактическим**, **временно ограниченным vendor**, **not exposed** или **unknown**.
+
+**Куда отправить.** В WebUI откройте **Логи → Отправить логи**: ASB упакует диагностический отчёт и Вечный лог в один архив. Отправьте этот файл боту [@KRILIKD_AI](https://t.me/KRILIKD_AI) в личку или в тему [Bugs](https://t.me/KRILIKD/3); бот ответит номером лога. Затем откройте [отчёт об ошибке](https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose): модель телефона, прошивка, root-менеджер, воспроизводимое описание и этот номер. Сам лог к открытой задаче не прикладывайте; см. [Поддержка](#-поддержка) и [приватность логов](LOG_PRIVACY.md#-русский).
 
 ## 🧑‍💻 Нужны технические подробности?
 
@@ -350,6 +352,17 @@ su -c 'asbdiag'
 ```sh
 bash tools/asb_source_regression.sh
 ```
+
+## 💬 Поддержка
+
+| | Куда писать |
+|:---|:---|
+| ❓ **Вопрос** | Отметьте [@KRILIKD_AI](https://t.me/KRILIKD_AI) в [группе KRILIKD FACTORY](https://t.me/KRILIKD) или напишите ему в личку. |
+| 🐞 **Ошибка** | Соберите лог в WebUI ASB (**Логи → Отправить логи**) или приложите его в личке бота или в теме [Bugs](https://t.me/KRILIKD/3); бот ответит номером лога. Затем опишите ошибку в GitHub Issues нужного проекта ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/issues/new/choose) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/issues/new/choose)) и укажите этот номер. Логи к открытой задаче не прикладывайте. |
+| 💡 **Идея** | Тема [Offers/Предложения](https://t.me/KRILIKD/51) в группе. |
+| 🔒 **Уязвимость** | Приватно: **Report a vulnerability** во вкладке Security нужного репозитория ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/security) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security)). Никогда не публично. |
+
+Что внутри лога, кто его видит и как удалить его раньше срока: [приватность логов](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md#-русский). Бот отвечает участникам группы.
 
 ## ⭐ Поддержка проекта
 
