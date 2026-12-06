@@ -21434,7 +21434,10 @@ const fx = p => p.evaluate(() => ({ mode: _asbEffectsMode, why: _asbEffectsReaso
   /* Really slow frames: a 110 ms task in every frame. */
   await p.evaluate(() => { window.__busy = true; (function loop() { if (!window.__busy) return; const t = performance.now(); while (performance.now() - t < 110); requestAnimationFrame(loop); })(); });
   await p.evaluate(() => asbJankKick(true));
+  /* A sample is up to 30 counted frames (frames with a bridge call are not counted), so on a
+   * slow CI host the verdict can take longer than 5.5 s: wait for it, bounded. */
   await p.waitForTimeout(5500);
+  await p.waitForFunction(() => _asbEffectsMode === 'reduced' && !!asbJank.timer, null, { timeout: 25000, polling: 250 }).catch(() => {});
   v = await fx(p);
   chk(v.mode === 'reduced' && v.why === 'ui-jank' && v.red === 1 && v.timer, 'slow frames did not reduce the look: ' + JSON.stringify(v));
   /* Q4: the same slow frames are long tasks in the per-page responsiveness counters asbdiag gets. */
@@ -21444,6 +21447,7 @@ const fx = p => p.evaluate(() => ({ mode: _asbEffectsMode, why: _asbEffectsReaso
   /* Quick frames again: back to full after the quiet period. */
   await p.evaluate(() => { window.__busy = false; asbJank.QUIET_MS = 1500; clearTimeout(asbJank.timer); asbJank.timer = 0; asbJankRecheckArm(); });
   await p.waitForTimeout(3500);
+  await p.waitForFunction(() => _asbEffectsMode === 'full' && !asbJank.timer, null, { timeout: 20000, polling: 250 }).catch(() => {});
   v = await fx(p);
   chk(v.mode === 'full' && v.back === 1 && !v.timer, 'the full look did not come back: ' + JSON.stringify(v));
   chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
