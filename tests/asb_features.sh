@@ -10697,6 +10697,9 @@ chk(g.journal.length > 0 && g.journal.every(j => j.kind !== 'root'), 'journal: '
 chk(!g.mods.some(m => m.pkg === 'bad;mod') && !g.cands.some(c => c.app === 'x y'), 'unsafe rows were taken');
 const gb = lspLiteParse('cand|com.m.a|com.app.x|0|unused|5|40|0|0\nback|com.m.a|com.app.x|7\nback|com.m.a|x;y|8\n');
 chk(gb.cands[0].back === '7' && Object.keys(gb.back).length === 1, 'returned scope: ' + JSON.stringify(gb));
+/* test37 field: "6 active" over five changes that had come back (jback|N): not active, no Undo. */
+const gj = lspLiteParse('j|1|2|auto|scope_del|com.m.a|com.app.x|0|1|active\nj|2|3|auto|scope_del|com.m.a|com.app.y|0|1|active\njback|1\n');
+chk(gj.journal.filter(j => j.active).length === 1 && gj.journal.some(j => j.id === '1' && !j.active && j.cameBack), 'came back: ' + JSON.stringify(gj.journal));
 process.exit(bad ? 1 : 0);
 JS
   } > "$T/p.js"
@@ -16360,6 +16363,35 @@ sys.exit(bad)
 PY
 [ "$fail" = 0 ] && echo "PASS krilikd samples: the native energy reader, the recorder's per-tick reader and the asbdiag caps header reach the kernel's expected result on all $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d["caps"]) + len(d["energy"]))' "$FX/index.json") samples (current, older, empty, unknown keys, broken)"
 exit "$fail"
+)
+
+t_logkit_wakefulness_fallback() (
+  # test37 field (OnePlus 15): `dumpsys power` came back without mWakefulness in 258 of 465
+  # ticks and the recorder took each for a dark screen ("screen off 0 min", no night verdict).
+  # debug.tracing.screen_state now stands in. The REAL functions, a fake getprop and dumpsys.
+  set -u
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  C="$ROOT/tools/logkit/_asb_logkit_common.sh"; F="$ROOT/tools/logkit/asb_log_full_day.sh"
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  fail() { echo "FAIL logkit wakefulness fallback: $*" >&2; exit 1; }
+  mkdir -p "$T/bin"
+  printf '#!/bin/sh\n[ "$1" = debug.tracing.screen_state ] && cat "%s/ss"\n' "$T" > "$T/bin/getprop"
+  chmod +x "$T/bin/getprop"
+  w() { echo "$1" > "$T/ss"; PATH="$T/bin:$PATH" sh -c '. "$0" >/dev/null 2>&1; lk_wake_from_prop' "$C"; }
+  [ "$(w 2)" = Awake ] && [ "$(w 6)" = Awake ] && [ "$(w 1)" = Asleep ] && [ "$(w 3)" = Dozing ] && [ "$(w 4)" = Dozing ] || fail "mapping"
+  [ -z "$(w '')" ] || fail "an empty property invented a state"
+  # The tick read: a dump with no mWakefulness line takes the property, and counts it.
+  awk '/^lk_tick_power_read\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$F" > "$T/r.sh"
+  grep -q 'lk_wake_from_prop' "$T/r.sh" || fail "the tick read has no fallback"
+  echo 2 > "$T/ss"
+  o="$(PATH="$T/bin:$PATH" sh -c '. "$1" >/dev/null 2>&1; lk_dumpsys() { printf "Power Manager State:\n  mDirty=0x0\n"; }; LK_WAKE_FALLBACKS=0; . "$2"; lk_tick_power_read; echo "$LK_TICK_WAKEFULNESS $LK_WAKE_FALLBACKS $LK_TICK_POWER_OK"' x "$C" "$T/r.sh")"
+  [ "$o" = "Awake 1 1" ] || fail "tick read without mWakefulness: '$o'"
+  o="$(PATH="$T/bin:$PATH" sh -c '. "$1" >/dev/null 2>&1; lk_dumpsys() { printf "  mWakefulness=Asleep\n"; }; LK_WAKE_FALLBACKS=0; . "$2"; lk_tick_power_read; echo "$LK_TICK_WAKEFULNESS $LK_WAKE_FALLBACKS"' x "$C" "$T/r.sh")"
+  [ "$o" = "Asleep 0" ] || fail "the dump's own value was overridden: '$o'"
+  grep -q '"wake_from_prop=${LK_WAKE_FALLBACKS:-0}"' "$F" || fail "the fallback count is not in recorder_overhead.env"
+  grep -q '\[ -n "\$_scr" \] || _scr="\$(lk_wake_from_prop)"' "$F" || fail "phase detection has no fallback"
+  grep -q '\[ -n "\$_dwk" \] || _dwk="\$(lk_wake_from_prop)"' "$C" || fail "the display row has no fallback"
+  echo "PASS logkit wakefulness fallback: screen_state 2/6 on, 1 off, 3/4 doze; a dump without mWakefulness takes it and counts it, a dump with one keeps its own; phase and display rows fall back too"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

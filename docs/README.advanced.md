@@ -939,7 +939,14 @@ These apps are never touched: messengers, mail, authenticators, wearables, alarm
 
 The comparison covers the screen-off and screen-on drain (%/h) and the CPU time of the apps it hooks. A difference counts only above 15 % and a fixed floor: 0.10 %/h with the screen off, 0.5 %/h on, 20 s/h of CPU. Two days still differ in usage, signal and temperature, and the card says so.
 
-### 🧠 11.17. Smart V7 (V66)
+### 🧠 11.17. Smart V8 (V66)
+
+**What V8 adds (test37).**
+- **A screen-off window queue.** While the records try a screen-off setting, the lab used to wait: in a test37 capture it waited in 174 of 328 ticks while the records got a single pair. Now the two share the windows. The records keep at most half of the screen-off block time, or a quarter after four trials without a win. The lab gets the rest when it can use it. A running block is never cut. A turn the lab does not take within three ticks goes back to the records. It appears as `queue|…` in asbdiag and `smart_records.txt`.
+- **Early "no difference".** A trial closes as soon as even the most favourable end of its interval (mean − 2.5 standard errors) is not 3 % cheaper. More pairs could not make it a win and would only spend windows. Such closures are counted as `futile=` on the same line.
+- **The KRILIKD kernel energy counter in the lab's screen-off blocks.** When the kernel exposes `/sys/kernel/krilikd/energy`, a block records it beside the charge counter: the share spent asleep and the sleeping current. When the charge counter file does not move, the block is measured with the kernel counter. The kernel reads the same battery gauge, so blocks are not shorter. It appears as `kmeter|…` in the lab summary.
+- **The glance predictor.** At every screen-on Smart predicts from the half hour of the day whether the session will be a glance (under 90 s), and scores itself at screen-off. Until its "glance" calls have 40 scored cases at 85 % precision or better, it runs in shadow and changes nothing. After that, a wake it calls a glance gets a lift 20 points lower and 2 s long. The first touch, an app switch, a cold start or the lock key bring the full lift back at once. If precision falls under the bar, it returns to shadow. This applies to Smart only. asbdiag shows it as the "glance predictor" line.
+
 
 **Second check and rollback.** When a records trial finds a cheaper setting, the new best is measured once more against the setting it beat, under the same pairing rules. If the old one now comes out significantly cheaper (for example after a ROM update), it is put back, the win is withdrawn and the trials turn to the other side. Otherwise the new best is confirmed and the search goes on in the same direction. Every verdict keeps an interval: the mean of the pairs ± 2.5 standard errors. The counts live in a side file (`smart_records_v7.bin`), so a V65 records store loads unchanged.
 

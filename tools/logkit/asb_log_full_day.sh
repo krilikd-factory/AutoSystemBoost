@@ -119,6 +119,7 @@ lk_recorder_overhead_load() {
   _rov() { _v="$(sed -n "s/^$1=//p" "$_rol" 2>/dev/null | head -n 1)"; case "$_v" in ''|*[!0-9]*) echo 0 ;; *) echo "$_v" ;; esac; }
   LK_WL_HELD_CS="$(_rov held_cs)"; LK_WL_OFF_HELD_CS="$(_rov screen_off_held_cs)"
   LK_WL_TICKS="$(_rov ticks)"; LK_WL_OFF_TICKS="$(_rov screen_off_ticks)"; LK_WL_DEFERRED="$(_rov deferred)"
+  LK_WAKE_FALLBACKS="$(_rov wake_from_prop)"
 }
 lk_recorder_overhead_save() {
   [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
@@ -126,7 +127,7 @@ lk_recorder_overhead_save() {
   _ros_node=absent; [ -w "$LK_WAKE_LOCK_NODE" ] && _ros_node=ok
   printf '%s\n' "wakelock=$LK_WAKELOCK_NAME" "node=$_ros_node" "held_cs=$LK_WL_HELD_CS" "ticks=$LK_WL_TICKS" \
     "screen_off_ticks=$LK_WL_OFF_TICKS" "screen_off_held_cs=$LK_WL_OFF_HELD_CS" "deferred=$LK_WL_DEFERRED" \
-    > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
+    "wake_from_prop=${LK_WAKE_FALLBACKS:-0}" > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
 }
 lk_wl_acquire() {
   [ -w "$LK_WAKE_LOCK_NODE" ] || return 0
@@ -159,6 +160,10 @@ lk_tick_power_read() {
   LK_TICK_WAKEFULNESS="$(printf '%s\n' "$_tpd" | grep -m1 'mWakefulness=' | sed 's/.*mWakefulness=//;s/ .*//')"
   LK_TICK_WAKELOCKS="$(printf '%s\n' "$_tpd" | sed -n '/Wake Locks:/,/^$/p')"
   _tpd=""
+  if [ -z "$LK_TICK_WAKEFULNESS" ]; then
+    LK_TICK_WAKEFULNESS="$(lk_wake_from_prop)"
+    [ -z "$LK_TICK_WAKEFULNESS" ] || LK_WAKE_FALLBACKS=$((LK_WAKE_FALLBACKS + 1))
+  fi
   LK_TICK_POWER_OK=1
 }
 # Per-tick caches end with the tick.
@@ -283,6 +288,7 @@ lk_detect_phase() {
   else
     _scr=$(lk_dumpsys power 2>/dev/null | grep -m1 'mWakefulness=' | sed 's/.*mWakefulness=//;s/ .*//')
   fi
+  [ -n "$_scr" ] || _scr="$(lk_wake_from_prop)"
   [ -z "$_scr" ] && _scr="$LK_LAST_SCREEN"
   # Record the first seconds after the screen comes on, at tick resolution.
   #

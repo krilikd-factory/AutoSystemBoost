@@ -317,7 +317,11 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
         status_t ic = (st == OK) ? fresh->initCheck() : st;
         if (ic != OK || fresh->setEnabled(true) != OK) {
             logline("ringtone: create failed set=%d initCheck=%d", (int)st, (int)ic);
-            ring_publish("create_failed", (int)prim, gain);
+            /* test37 field: asbdiag saw only "create_failed"; the two status codes say which
+             * step refused (set: no such effect on that output; initCheck: refused after). */
+            char why[48];
+            snprintf(why, sizeof(why), "create_failed set=%d init=%d", (int)st, (int)ic);
+            ring_publish(why, (int)prim, gain);
             return;
         }
         g_ring = fresh;
