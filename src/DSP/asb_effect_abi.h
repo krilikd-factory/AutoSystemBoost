@@ -14,8 +14,8 @@
  *   Licensed under the Apache License, Version 2.0
  *       http://www.apache.org/licenses/LICENSE-2.0
  *
- * The rest of the ASB DSP (asb_dsp.c) is original work under the module's MIT
- * license. No GPL-licensed source is used anywhere in this effect.
+ * The rest of the ASB DSP (asb_dsp.c) is original work under the module's license,
+ * GPL-3.0-or-later. No third-party GPL source is used anywhere in this effect.
  */
 #ifndef ASB_EFFECT_ABI_H
 #define ASB_EFFECT_ABI_H
