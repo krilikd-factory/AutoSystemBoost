@@ -5777,5 +5777,9 @@
   "sl_why_revoked": "geri çekildi",
   "sl_why_secondary": "daha yoğun ikincil algoritma %s",
   "sl_why_trusted_next_app": "güvenilir sonraki uygulama tahmini",
-  "sl_why_veto_before_habit": "ısı sınırı oturumları olağan sürelerinden önce kesti"
+  "sl_why_veto_before_habit": "ısı sınırı oturumları olağan sürelerinden önce kesti",
+  "bridge_stuck_title": "Root köprüsü yanıt vermiyor",
+  "bridge_stuck_body": "Okuma zamanında bitmedi. Hiçbir şey değiştirilmedi. Sayfa kullanılabilir durumda; biraz sonra yeniden deneyin.",
+  "bridge_retry": "Yeniden dene",
+  "bridge_stuck_status": "Root köprüsünden yanıt yok"
 }
