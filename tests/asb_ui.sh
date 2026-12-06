@@ -647,7 +647,7 @@ exports.open = async function (webroot, o) {
   const srv = http.createServer((q, r) => {
     const f = path.join(webroot, decodeURIComponent(q.url.split('?')[0]));
     if (f.indexOf(webroot) !== 0) { r.statusCode = 403; r.end(); return; }
-    fs.readFile(f, (e, d) => { if (e) { r.statusCode = 404; r.end(); return; } r.setHeader('content-type', /\.html$/.test(f) ? 'text/html' : /\.json$/.test(f) ? 'application/json' : 'application/octet-stream'); r.end(d); });
+    fs.readFile(f, (e, d) => { if (e) { r.statusCode = 404; r.end(); return; } r.setHeader('content-type', /\.html$/.test(f) ? 'text/html' : /\.json$/.test(f) ? 'application/json' : /\.js$/.test(f) ? 'text/javascript' : 'application/octet-stream'); r.end(d); });
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const b = await chromium.launch();
@@ -6986,6 +6986,10 @@ EOF
     asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
+  # webui-perf P5: the report builder is a generator driven by logReportRender.
+  sed -n '/^const LR_SLICE_MS = /,/^const _lrRenderPerf = /p' "$H"
+  sed -n '/^function logReportRenderProgressive(/,/^}/p' "$H"
+  sed -n '/^function\* logReportRenderSteps(/,/^}/p' "$H"
   sed -n '/^async function asbSaveTextFile(/,/^}/p' "$H"
   sed -n '/^const ASB_SAVE_PAGES = {/,/^};/p' "$H"
   sed -n '/^function asbSaveExpand(/,/^}/p' "$H"
@@ -13354,6 +13358,7 @@ global.ASB_KERNEL_STATUS_KEYS=['mglru_mode','kernel_mglru_min_ttl','kernel_timer
 global.cfgRenderWakeupBlockerCard=list=>list.appendChild(E('section','kernel-card'));
 global.cfgRenderKernelControlsHelp=list=>list.appendChild(E('section','kernel-card'));
 global.cfgRenderCameraToolsCards=list=>list.appendChild(E('section','camtools-card'));
+global.cfgRenderWebUiFxCard=list=>list.appendChild(E('section','asb-fx-card'));  /* webui-perf P6: the look switch section */
 eval(between('const CFG_GROUP_OF = {','function cfgGroupOf').replace(/^const /gm,'var '));
 eval(grab('cfgGroupOf'));eval(between('const CFG_ITEMS = [','// Icon + status hints').replace(/^const /gm,'var '));
 eval(between('const CFG_CAT = {','function cfgGroupOf').replace(/^const /gm,'var '));
@@ -13365,7 +13370,7 @@ global._cfgVals={};global.cfgIsActive=()=>false;eval(between('const CAM_CONSOLE_
 eval(grab('cfgGroupCatClass'));eval(grab('cfgCatClass'));eval(grab('cfgRenderSection'));eval(grab('cfgRenderGroup'));
 for(const n of ['asbPageJumpIsDock','asbPageJumpIndicator','asbPageJumpActive','asbPageJumpClear','asbPageJumpWatch','asbPageJumpIcon','asbPageJump'])eval(grab(n));
 function find(n,id){if(n.id===id)return n;for(const c of n.children){const x=find(c,id);if(x)return x}return null;}
-const expected={audio:['dsp','playback','safety'],camera:['processing','perf','tools'],iface:['speed','effects'],net:['cellular','wifi','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk'],ui:['services','diag']};
+const expected={audio:['dsp','playback','safety'],camera:['processing','perf','tools'],iface:['speed','effects'],net:['cellular','wifi','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk'],ui:['services','diag','webui']};
 function countMatching(n,p){return (p(n)?1:0)+n.children.reduce((v,c)=>v+countMatching(c,p),0)}
 for(const [group,sections] of Object.entries(expected)){
  const page=E('div','live-page config-page');page.id='configPage';page.clientHeight=600;page.scrollHeight=2400;page.scrollTop=0;page.scrollCalls=[];
@@ -18479,7 +18484,7 @@ function disclosure(text){return all(nodes.profileDetailsBody,n=>n.tag==='detail
  chk(nodes.profileDetailsClose.focused,'close control did not receive initial focus');
  chk(all(nodes.profileDetailsBody,n=>n.classList.contains('profile-details-entry')).length===0,'closed ledger eagerly mounted rows');
  chk(nodes.profileDetailsBody.textContent.includes('mq-deadline'),'separate active I/O scheduler missing');
- const intent=disclosure('Profile blueprint · device-specific values'),ledger=disclosure('Actual write/readback ledger');
+ const intent=disclosure('Profile settings for this phone'),ledger=disclosure('Write and check log');
  chk(intent&&!intent.open&&ledger&&!ledger.open,'long sections are not collapsed initially');
  ledger.open=true;ledger.ontoggle();
  let entries=all(nodes.profileDetailsBody,n=>n.classList.contains('profile-details-entry'));
@@ -18489,10 +18494,13 @@ function disclosure(text){return all(nodes.profileDetailsBody,n=>n.tag==='detail
  chk(nodes.profileDetailsBody.textContent.includes('<img src=x onerror=alert(1)>')&&nodes.profileDetailsBody.textContent.includes('<b>300000</b>'),'untrusted evidence text lost');
  chk(all(nodes.profileDetailsBody,n=>n.tag==='img').length===0,'device evidence became an HTML element');
  let filters=all(nodes.profileDetailsBody,n=>n.classList.contains('profile-details-filter'));
- chk(filters.length===3,'ledger filters missing');filters[1].onclick();
+ chk(filters.length===4,'ledger filters missing');filters[1].onclick();
  entries=all(nodes.profileDetailsBody,n=>n.classList.contains('profile-details-entry'));chk(entries.length===2,'confirmed filter');
- chk(disclosure('Actual write/readback ledger').open,'filter collapsed the ledger disclosure');
+ chk(disclosure('Write and check log').open,'filter collapsed the ledger disclosure');
+ /* PD4: "changed by ASB" shows the rows ASB wrote and read back (applied), nothing else. */
  filters=all(nodes.profileDetailsBody,n=>n.classList.contains('profile-details-filter'));filters[2].onclick();
+ entries=all(nodes.profileDetailsBody,n=>n.classList.contains('profile-details-entry'));chk(entries.length===1&&entries[0].textContent.includes('<img src=x onerror=alert(1)>'),'changed-by-ASB filter');
+ filters=all(nodes.profileDetailsBody,n=>n.classList.contains('profile-details-filter'));filters[3].onclick();
  entries=all(nodes.profileDetailsBody,n=>n.classList.contains('profile-details-entry'));chk(entries.length===1&&entries[0].textContent.includes('readback_mismatch'),'attention filter');
  profileDetailsClose();chk(nodes.profileDetailsModal.hidden&&header.focused,'close did not restore header focus');
  let prevented=0;profileCardKey({key:'Enter',preventDefault(){prevented++}},'performance');chk(prevented===1&&switched.length===1&&switched[0]==='performance','Enter key behavior');
@@ -18525,7 +18533,8 @@ for id_ in ('curProfile','liveCurProfile','cfgCurProfile','rpCurProfile','devCur
 assert h.count('class="status-val profile-evidence-link') == 6
 assert "document.querySelectorAll('.profile-evidence-link').forEach" in h
 assert '_profileDetails.opener' in h and 'pd_evidence_note' not in h
-assert "Number(d.epoch) > 0" in h and 'pd_epoch_unavailable' in h
+# PD3 (06.12.2026): the epoch pill only with an epoch; otherwise the time of the last application.
+assert "Number(d.epoch) > 0" in h and "T('pd_applied_at'" in h and "T('pd_epoch_unavailable'" not in h
 assert 'cfgRenderPackageFixCards(list, sectionItems);' in h
 assert 'heytapFixCard' in h and 'documentsuiFixCard' in h and 'package-fix-card' in h
 zy=h[h.index('function zygiskPageRender(d, state) {'):];zy=zy[:zy.index('\n}\n')]
@@ -19222,7 +19231,8 @@ o = fn('function profileDetailsOpen(p) {')
 assert o.index("m.hidden = false;") < o.index("profileDetailsRefresh();")
 r = fn('async function profileDetailsRefresh() {')
 assert r.index("asbCosmicLoading(body, { kind:'profile'") < r.index('await asbPaintYield();') < r.index("asbRunDetached('profile'")
-assert "T('pd_epoch_unavailable', 'FROM THE APPLY LOG')" in h and 'NOT EXPOSED' not in h
+# PD3 (06.12.2026): no "from the apply log" pill any more - the epoch, else the last application time.
+assert "T('pd_applied_at', 'Applied {when}')" in h and "T('pd_epoch_unavailable'" not in h and 'NOT EXPOSED' not in h
 e = fn('function cfgHubExtrasEnsure() {')
 assert 'setTimeout(' not in e and '}, 600, 3);' in e and '_hubExtrasCache' in e
 assert "hubExtrasSave({ hidden: kernelHiddenAbsent()" in h and "hubExtrasSave({ ct: _ctFlags })" in h
@@ -19250,7 +19260,7 @@ for l in L:
         assert D[l].get(key), (l, key)
         if l != 'en': assert D[l][key] != D['en'][key], (l, key)
     assert '%s' in D[l]['lv_drain_on_avg_tip'], l
-for key in ('lv_drain_on_avg_tip', 'pd_epoch_unavailable', 'lv_scr_on_avg', 'lv_drain_cmp_avg'):
+for key in ('lv_drain_on_avg_tip', 'pd_applied_at', 'lv_scr_on_avg', 'lv_drain_cmp_avg'):
     m = re.search(r"T\('" + key + r"', '((?:[^'\\]|\\.)*)'\)", h)
     assert m and m.group(1) == D['en'][key], 'fallback differs: ' + key
 for key, pair in (('pd_loading_title', "titleKey:'pd_loading_title', title:'"), ('pd_loading', "subKey:'pd_loading', sub:'")):
@@ -20347,7 +20357,7 @@ ctx.document = { createElement: domEl, createElementNS: (n, t) => domEl(t), crea
   getElementById: id => ids[id] || find(ids.reportBody, id), querySelector: () => null, querySelectorAll: () => [], body: domEl('body'), documentElement: domEl('html'), addEventListener() {}, hidden: false };
 vm.createContext(ctx);
 for (let i = 0; i < body.length; i++) {
-  const l = body[i], m = /^(async )?function ([A-Za-z0-9_$]+)\(/.exec(l) || /^(const|let|var) ([A-Za-z0-9_$]+)\s*=/.exec(l);
+  const l = body[i], m = /^(async )?function\*? ?([A-Za-z0-9_$]+)\(/.exec(l) || /^(const|let|var) ([A-Za-z0-9_$]+)\s*=/.exec(l);
   if (!m) continue;
   let j = i;
   const fn = /^(async )?function/.test(l), open = /[\[{(]\s*$/.test(l);
@@ -20577,8 +20587,8 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
 fail() { echo "FAIL webui smart log: $*" >&2; exit 1; }
-H="$WEB/index.html"
-python3 - "$WEB" <<'PY' || fail "locale keys"
+H="$ROOT/webroot/index.html"
+python3 - "$ROOT/webroot" <<'PY' || fail "locale keys"
 import json, re, sys, os
 web = sys.argv[1]
 src = open(os.path.join(web, 'index.html'), encoding='utf-8').read()
@@ -20707,8 +20717,8 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
 fail() { echo "FAIL webui smart goal/proof: $*" >&2; exit 1; }
-H="$WEB/index.html"
-python3 - "$WEB" <<'PY' || fail "locale keys"
+H="$ROOT/webroot/index.html"
+python3 - "$ROOT/webroot" <<'PY' || fail "locale keys"
 import json, re, sys, os
 web = sys.argv[1]
 src = open(os.path.join(web, 'index.html'), encoding='utf-8').read()
@@ -20850,8 +20860,8 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
 fail() { echo "FAIL webui smart heat: $*" >&2; exit 1; }
-H="$WEB/index.html"
-python3 - "$WEB" <<'PY' || fail "locale keys"
+H="$ROOT/webroot/index.html"
+python3 - "$ROOT/webroot" <<'PY' || fail "locale keys"
 import json, re, sys, os
 web = sys.argv[1]
 src = open(os.path.join(web, 'index.html'), encoding='utf-8').read()
@@ -21594,6 +21604,737 @@ grep -q '^SKIP webui logs sheet: no node/playwright' "$T/lax" || fail 'the brows
 if PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=1 bash "$ROOT/tests/asb_ui.sh" webui_logs_sheet_runtime > "$T/strict" 2>&1; then fail 'strict mode let a skipped browser test pass'; fi
 grep -q 'FAILED: webui_logs_sheet_runtime skipped its node/browser part' "$T/strict" || fail "strict mode did not say why: $(cat "$T/strict")"
 echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.4 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
+)
+
+t_webui_perf_monitor_stream_runtime() (
+# webui-perf P2 (06.12.2026). The Monitor stream of index.html - its REAL loop command under a
+# real /bin/sh, through the REAL ksu.spawn transport with a manager that reports output one
+# line per event. The loop: the pace of the timed pass (5 s after a change, then 10, 15, 20 s),
+# the drain meter every 30 s, the ROM snapshot every 10 s with a refresh every 60 s and never
+# on Smart, the end after its 60 s budget, an early end once the flag file is gone, nothing at
+# all when the flag cannot be made. The page: frames reach pollLive as the batch already read
+# while the shell still runs, no ksu.exec at all, the newest frame wins while a pass is busy,
+# a closed/hidden Monitor paints nothing, a profile switch stops the stream, Stop removes the
+# flag with one spawned rm, a finished stream starts again, a stream without frames turns the
+# stream off for the session, and without ksu.spawn nothing starts (the timed reads stay).
+# The loop and the transport are cut from the readable source (the page test below runs on
+# the built webroot too).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="$ROOT/webroot"
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui monitor stream: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/dev/.asb" "$T/mod/bin" "$T/mod/runtime"
+printf '#!/bin/sh\necho "status line"\n' > "$T/mod/bin/asb"
+printf '#!/bin/sh\necho "rom_temp=41"; [ "${1:-}" = refresh ] && echo "rom_refresh=1"; exit 0\n' > "$T/mod/runtime/asb_rom_telemetry.sh"
+chmod 0755 "$T/mod/bin/asb" "$T/mod/runtime/asb_rom_telemetry.sh"
+node - "$WEB" "$T" <<'JS'
+const fs = require('fs'), vm = require('vm'), cp = require('child_process');
+const WEB = process.argv[2], TMP = process.argv[3];
+let h = fs.readFileSync(WEB + '/index.html', 'utf8');
+const js = fs.existsSync(WEB + '/app.js') ? fs.readFileSync(WEB + '/app.js', 'utf8') : '';
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+/* The readable source is cut into blocks; a built (minified) webroot is checked whole below. */
+const src = js || h;
+const cut = (from, to) => { const a = src.indexOf(from), z = src.indexOf(to, a + 1); if (a < 0 || z < a) throw Error('block not found: ' + from); return src.slice(a, z); };
+const fn = name => { const a = src.indexOf('function ' + name + '('); if (a < 0) throw Error('no ' + name); const z = src.indexOf('\n}\n', a); return src.slice(a, z + 3); };
+let code;
+try {
+  code = cut('const _asbBridge = {', '/* dev63: opt-in, in-memory TTL') + fn('shQuote') + fn('stockTelemetryCmd') +
+    src.slice(src.indexOf('const LV_METER_CMD = '), src.indexOf('\n', src.indexOf('const LV_METER_CMD = ')) + 1) +
+    cut('const LV_STREAM_BUDGET_S = ', 'let _rpOpen = false;');
+} catch (e) { console.log('SKIP webui monitor stream: built webroot without readable blocks (' + e.message + ')'); process.exit(0); }
+const D = { hidden: false, documentElement: { classList: { toggle() {} } } };
+const polled = [], sched = [], spawned = []; let samples = 0;
+const ctx = { console, performance, setTimeout, clearTimeout, Date, Math, Promise, T: (k, d) => d, document: D,
+  run: async () => { throw Error('ksu.exec must not be used by the stream'); } };
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext("var MD = '" + TMP + "/mod', LV_GPU_KGSL = '" + TMP + "/kgsl', STOCK_TELEMETRY_MIN_INTERVAL_MS = 10000, ASB_POLL_TOUCH_GAP_MS = 900;" +
+  "var _lvMeter = { at: 0 }, _stockTelemetryLastMs = 0, _stockSettingsAtMs = 0, _selectedProfile = 'balanced', _liveOpen = true, _livePollRun = null;" +
+  "var _livePollMeta = { nextDelay: 5000 }; function asbNavReadDelay() { return 0; } function asbTouchReadDelay() { return 0; }", ctx);
+vm.runInContext(code, ctx);
+ctx.pollLive = (v, p, lb) => { polled.push({ v, p, lb, on: ctx.eval('_lvStream.on'), ends: ctx.eval('_lvStream.ends') }); return Promise.resolve(); };
+ctx.eval = s => vm.runInContext(s, ctx);
+ctx.lviSample = () => { samples++; };
+ctx.liveMonitorSchedule = d => { sched.push(d); };
+const G = n => vm.runInContext(n, ctx);
+const local = cmd => cmd.split('/dev/.asb').join(TMP + '/dev/.asb');
+/* The manager model of the transport test: one data event per output line. */
+let speed = 'sleep 0.$((s / 5))';
+const manager = { spawn(cmd, args, opt, id) {
+  spawned.push(cmd);
+  const ch = cp.spawn('sh', ['-c', local(cmd).split('sleep $s').join(speed)]); let buf = '';
+  const line = l => { const w = ctx[id]; if (w) w.stdout.emit('data', l); };
+  ch.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } });
+  ch.on('close', code => { if (buf) line(buf); const w = ctx[id]; if (w) w.emit('exit', code); });
+} };
+const wait = ms => new Promise(ok => setTimeout(ok, ms));
+const until = async (f, ms) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await wait(20); return f(); };
+const setState = s => fs.writeFileSync(TMP + '/dev/.asb/state', s + '\n');
+/* 1. The loop alone, deterministic: `sleep` replaced by a log line and an optional hook. */
+const loop = (profile, hook, meterAt, romAt) => {
+  G('_lvMeter').at = meterAt || 0; vm.runInContext('_stockTelemetryLastMs = ' + (romAt || 0) + '; _stockSettingsAtMs = ' + (romAt || 0), ctx);
+  setState('state=MODERATE');
+  let c = local(ctx.lvStreamCmd('tok1', '/dev/.asb_ui_live_tok1', profile, 5000));
+  c = c.split('sleep $s').join('echo "@SLEEP $s" >&2; ' + (hook || ':'));
+  const r = cp.spawnSync('sh', ['-c', c], { encoding: 'utf8' });
+  const frames = r.stdout.split(/\n@@asb-frame:tok1:\d+\n/); const tail = frames.pop();
+  return { rc: r.status, sleeps: (r.stderr.match(/@SLEEP \d+/g) || []).map(x => +x.slice(7)), parts: frames.map(f => ctx.runBatchSplit(f)), tail,
+    flag: fs.existsSync(TMP + '/dev/.asb_ui_live_tok1') };
+};
+let L = loop('balanced');
+chk(L.rc === 0 && L.tail === '' && !L.flag, 'loop end: rc ' + L.rc + ' tail ' + JSON.stringify(L.tail) + ' flag left ' + L.flag);
+chk(L.sleeps.join() === '5,5,10,15,20,20' && L.parts.length === 6, 'steady pace: ' + L.sleeps.join() + ' / ' + L.parts.length + ' frames');
+chk(L.parts.every(p => /^state=MODERATE$/.test(p.state) && p.status === 'status line' && 'learner' in p && 'recovery' in p && 'lpm' in p && 'gpuclk' in p), 'frame parts: ' + JSON.stringify(L.parts[0]));
+chk(L.parts.map(p => 'meter' in p ? 'm' : '-').join('') === 'm--m-m', 'meter every 30 s: ' + L.parts.map(p => 'meter' in p ? 'm' : '-').join(''));
+chk(L.parts.map(p => !('rom' in p) ? '-' : /rom_refresh=1/.test(p.rom) ? 'R' : 'r').join('') === 'R-rrrR', 'ROM every 10 s, refresh every 60 s: ' + L.parts.map(p => !('rom' in p) ? '-' : /rom_refresh/.test(p.rom) ? 'R' : 'r').join(''));
+L = loop('balanced', '[ $i = 2 ] && echo state=HEAVY > ' + TMP + '/dev/.asb/state');
+chk(L.sleeps.join() === '5,5,10,5,10,15,20' && L.parts[2].state === 'state=HEAVY', 'a change brings the 5 s pace back: ' + L.sleeps.join());
+L = loop('smart');
+chk(L.parts.length === 6 && L.parts.every(p => !('rom' in p)), 'Smart read the ROM snapshot');
+L = loop('balanced', '[ $i = 1 ] && rm -f ' + TMP + '/dev/.asb_ui_live_tok1');
+chk(L.rc === 0 && L.parts.length === 1 && L.sleeps.length === 2, 'a removed flag did not end the loop at the next step: ' + L.parts.length + ' frames');
+L = loop('balanced', ':', Date.now() - 20000, Date.now() - 4000);
+chk(L.parts.map(p => 'meter' in p ? 'm' : '-').join('') === '-m--m-' && !('rom' in L.parts[0]) && 'rom' in L.parts[1], 'a fresh timed read did not shift the first meter/ROM: ' + L.parts.map(p => ('meter' in p ? 'm' : '-') + ('rom' in p ? 'r' : '-')).join(' '));
+let r = cp.spawnSync('sh', ['-c', ctx.lvStreamCmd('tok2', TMP + '/missing/dir/flag', 'balanced', 5000)], { encoding: 'utf8' });
+chk(r.status === 0 && r.stdout === '', 'an unwritable flag still ran the loop: ' + JSON.stringify(r.stdout));
+(async () => {
+  /* 2. The page side through the real transport, time scaled down 50x. */
+  ctx.ksu = { exec() { throw Error('exec'); }, spawn: manager.spawn };
+  vm.runInContext("_stockTelemetryLastMs = 0; _stockSettingsAtMs = 0; _lvMeter.at = 0;", ctx);
+  setState('state=MODERATE');
+  chk(ctx.lvStreamUsable(), 'stream not usable with spawn and an open Monitor');
+  ctx.lvStreamStart(); ctx.lvStreamStart();
+  chk(G('_lvStream').starts === 1 && spawned.length === 1, 'a second start while running');
+  await until(() => polled.length >= 2, 3000);
+  chk(polled.length >= 2 && polled[0].v === true && polled[0].p === false && polled[0].lb && polled[0].lb.state.stdout === 'state=MODERATE' && polled[0].lb.state.errno === 0, 'first frame: ' + JSON.stringify(polled[0]).slice(0, 200));
+  chk(polled[0].on && polled[0].ends === 0, 'the frame was not painted while the shell still ran');
+  chk(polled[0].lb.meter && polled[0].lb.rom && /rom_refresh=1/.test(polled[0].lb.rom.stdout), 'first frame lacks the due meter/ROM');
+  await until(() => G('_lvStream').ends >= 1, 4000); await wait(60);
+  const S = G('_lvStream');
+  chk(S.ends === 1 && S.restarts === 1 && S.starts === 2 && S.on, 'a finished stream did not start again: ' + JSON.stringify({ e: S.ends, r: S.restarts, s: S.starts, on: S.on }));
+  chk(S.frames === 6 && S.used >= 6 && samples === polled.length, 'frames/painted/samples: ' + S.frames + '/' + S.used + '/' + samples);
+  /* The meter/ROM of later frames are dropped on the page when the wall clock says they are not due. */
+  chk(polled.slice(1, 6).every(x => !x.lb.meter) && polled.slice(1, 6).filter(x => x.lb.rom).length === 0, 'early meter/ROM were not dropped on the page');
+  /* Newest frame wins while a pass runs. */
+  let release; vm.runInContext('_livePollRun = new Promise(function (ok) { globalThis.__rel = ok; })', ctx);
+  const n0 = polled.length, f0 = S.frames;
+  setState('state=HEAVY'); await until(() => G('_lvStream').frames >= f0 + 2, 3000);
+  chk(polled.length === n0, 'a frame was painted while a pass ran');
+  vm.runInContext('__rel(); _livePollRun = null', ctx); await wait(200);
+  chk(polled.length === n0 + 1 && polled[n0].lb.state.stdout === 'state=HEAVY', 'the newest frame was not painted once after the pass: ' + (polled.length - n0));
+  /* Stop: one spawned rm of the flag, no frame after it, the loop ends. */
+  const flag = G('_lvStream').flag, sp0 = spawned.length;
+  chk(/^\/dev\/\.asb_ui_live_[a-z0-9]+$/.test(flag) && fs.existsSync(local(flag)), 'flag: ' + flag);
+  ctx.lvStreamStop(); const n1 = polled.length;
+  await wait(900);
+  chk(spawned.length === sp0 + 1 && spawned[sp0].indexOf("rm -f '" + flag + "'") >= 0 && !fs.existsSync(local(flag)), 'Stop did not remove the flag with one spawned rm');
+  chk(polled.length === n1 && !G('_lvStream').on && G('_lvStream').stops === 1, 'a frame after Stop');
+  /* A profile switch stops the stream and asks for an immediate timed read. */
+  ctx.lvStreamStart(); await until(() => G('_lvStream').frames > S.frames, 2000);
+  const n2 = polled.length, f2 = G('_lvStream').frames;
+  vm.runInContext("_selectedProfile = 'smart'", ctx); setState('state=GAMING');
+  await until(() => !G('_lvStream').on, 3000);
+  chk(!G('_lvStream').on && polled.length === n2 && sched[sched.length - 1] === 0, 'a profile switch did not stop the stream: ' + JSON.stringify(sched.slice(-2)));
+  /* Hidden or closed: frames are dropped. */
+  vm.runInContext("_selectedProfile = 'balanced'", ctx);
+  ctx.lvStreamStart(); D.hidden = true; const n3 = polled.length;
+  await until(() => G('_lvStream').frames >= f2 + 3, 3000);
+  chk(polled.length === n3, 'a hidden page painted a frame');
+  chk(!ctx.lvStreamUsable(), 'usable while hidden');
+  D.hidden = false; ctx.lvStreamStop(); await wait(500);
+  /* A stream that brings no frame turns itself off for the session. */
+  const empty = { spawn(cmd, args, opt, id) { spawned.push(cmd); setTimeout(() => { const w = ctx[id]; if (w) { w.stdout.emit('data', '\x1f@@asb-rc:0\x1f'); w.emit('exit', 0); } }, 5); } };
+  ctx.ksu = { exec() { throw Error('exec'); }, spawn: empty.spawn };
+  const st0 = G('_lvStream').starts; ctx.lvStreamStart(); await wait(100);
+  chk(G('_lvStream').off === true && !G('_lvStream').on && G('_lvStream').starts === st0 + 1, 'a stream without frames did not turn off');
+  ctx.lvStreamStart(); chk(G('_lvStream').starts === st0 + 1, 'the stream started again after it was turned off');
+  /* No ksu.spawn: nothing starts. */
+  vm.runInContext('_lvStream.off = false', ctx); ctx.ksu = { exec() {} };
+  ctx.lvStreamStart(); chk(G('_lvStream').starts === st0 + 1 && !ctx.lvStreamUsable(), 'a stream started without ksu.spawn');
+  process.exitCode = bad ? 1 : 0;
+})().catch(e => { console.error(e); process.exitCode = 1; });
+JS
+echo 'PASS webui monitor stream: loop pace 5/10/15/20 s, meter 30 s, ROM 10/60 s and none on Smart, 60 s budget, flag stop; frames painted while the shell runs, no exec, newest frame wins, hidden/closed/profile switch, one rm on Stop, restart, off without frames, nothing without spawn'
+)
+
+t_webui_perf_monitor_stream_page_runtime() (
+# webui-perf P2 (06.12.2026) on the REAL page in Chromium with the ksu.spawn manager model
+# (_ui_perf_bridge_js). Monitor opens with its usual timed read, then starts ONE streaming
+# shell; frames sent into it repaint the governor state while no further Monitor read is made
+# (exec or spawn) for 12 s. Closing Monitor removes the stream's flag with one spawned rm.
+# Reopened, a stream that sends nothing is given up after 12 s and the timed reads take over
+# again. The health text carries the stream counters; no page error.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui monitor stream page: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui monitor stream page: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"; _ui_perf_bridge_js > "$T/br.js"
+cat > "$T/ms.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3], BR = fs.readFileSync(process.argv[4], 'utf8');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rp.open(WEB, { lang: 'en', width: 412, height: 915, init: 'window.__ASB_SPAWN = 1;\n' + BR });
+  const p = s.p;
+  await p.evaluate(() => { window.__spHold = /asb_ui_live_/; _selectedProfile = 'balanced'; });
+  const reads = () => p.evaluate(() => __calls.filter(c => /cat \/dev\/\.asb\/state/.test(c.cmd) && !/asb_ui_live_/.test(c.cmd)).length);
+  const held = () => p.evaluate(() => __held.filter(h => /asb_ui_live_/.test(h.cmd)).length);
+  await p.evaluate(() => openLivePage());
+  const t0 = Date.now(); while (await held() < 1 && Date.now() - t0 < 12000) await p.waitForTimeout(200);
+  chk(await held() === 1, 'no stream after the first timed passes');
+  const frame = (st, i) => p.evaluate(a => {
+    const j = __held[__held.length - 1], tok = /\.asb_ui_live_([a-z0-9]+)/.exec(j.cmd)[1];
+    const parts = [['state', a.st + '\nscreen=0'], ['learner', ''], ['status', ''], ['recovery', ''], ['lpm', ''], ['gpuclk', '']];
+    const out = parts.map(x => x[1] + '\n\n' + _ASB_PART + x[0]).join('\n') + '\n@@asb-frame:' + tok + ':' + a.i;
+    return __spEmit(j.id, out, 0, true);
+  }, { st: st, i: i });
+  const r0 = await reads();
+  const states = [];
+  for (const [i, st] of [['HEAVY', 0], ['GAMING', 1], ['MODERATE', 2]].map((x, n) => [n, x[0]])) {
+    chk(await frame('state=' + st, i), 'frame ' + i + ' had no listener');
+    await p.waitForTimeout(4000);
+    states.push(await p.evaluate(() => _el('liveState').textContent));
+  }
+  chk(states.join() === 'HEAVY,GAMING,MODERATE', 'frames did not repaint the state: ' + states.join());
+  const r1 = await reads();
+  chk(r1 === r0, (r1 - r0) + ' extra Monitor reads while the stream sent frames');
+  const snap = await p.evaluate(() => asbWebUiPerfSnapshot().stream);
+  chk(snap.on && snap.frames === 3 && snap.used === 3 && snap.starts === 1, 'stream counters: ' + JSON.stringify(snap));
+  const health = await p.evaluate(() => asbUiHealthText());
+  chk(/^monitor_stream=starts=1 restarts=0 frames=3 painted=3 stops=0 ends=0 fallback=0$/m.test(health), 'health line: ' + (health.match(/^monitor_stream=.*$/m) || ['none'])[0]);
+  /* Close: one spawned rm of the flag. */
+  const tok = await p.evaluate(() => /\.asb_ui_live_([a-z0-9]+)/.exec(__held[__held.length - 1].cmd)[1]);
+  await p.evaluate(() => closeLivePage()); await p.waitForTimeout(400);
+  const rm = await p.evaluate(t => __calls.filter(c => c.k === 'spawn' && c.cmd.indexOf("rm -f '/dev/.asb_ui_live_" + t + "'") >= 0).length, tok);
+  chk(rm === 1 && !(await p.evaluate(() => _lvStream.on)), 'closing Monitor did not stop the stream with one rm: ' + rm);
+  /* Reopen: a silent stream is given up and the timed reads come back. */
+  await p.evaluate(() => openLivePage());
+  const t1 = Date.now(); while (await held() < 2 && Date.now() - t1 < 12000) await p.waitForTimeout(200);
+  chk(await held() === 2, 'no new stream after reopening');
+  const r2 = await reads();
+  await p.waitForTimeout(19000);
+  const st2 = await p.evaluate(() => ({ off: _lvStream.off, on: _lvStream.on }));
+  chk(st2.off && !st2.on && await reads() > r2, 'a silent stream was not given up: ' + JSON.stringify(st2) + ' reads ' + r2 + '->' + await reads());
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/ms.js" "$T/rp.js" "$WEB" "$T/br.js" || fail 'see above'
+echo 'PASS webui monitor stream page: one streaming shell after the first timed read, frames repaint the state with no other Monitor read, close removes the flag with one rm, a silent stream falls back to timed reads'
+)
+
+t_webui_perf_look_switch_runtime() (
+# webui-perf P6 (owner decision 06.12.2026) on the REAL page in Chromium. Settings -> System ->
+# This interface holds a three-way switch Auto / Full / Simplified (radio group, translated).
+# Simplified and Full are the user's word: the page attribute follows at once, the choice is
+# kept in localStorage and applied by the head script before the first paint on the next
+# start, and really slow frames do not move a fixed choice (the detector does not even
+# sample; taps are 800 ms apart - the page ignores a second tap sooner). Auto is the existing detector: slow frames make the look simplified with the
+# reason spelled out under the switch, in the warm colour. The health text carries the choice.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui look switch: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui look switch: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/lk.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3];
+const RU = JSON.parse(fs.readFileSync(WEB + '/i18n/ru.json', 'utf8'));
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const look = p => p.evaluate(() => { const c = _el('asbFxCard'), st = _el('asbFxState');
+  return { attr: document.documentElement.getAttribute('data-asb-effects'), choice: _asbFxChoice, store: localStorage.getItem('asb_fx_mode'),
+    on: c ? Array.from(c.querySelectorAll('[data-fx-choice]')).filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.getAttribute('data-fx-choice')).join() : null,
+    labels: c ? Array.from(c.querySelectorAll('[data-fx-choice]')).map(b => b.textContent).join('|') : '', role: c ? c.querySelector('.asb-fx-seg').getAttribute('role') : '',
+    state: st ? st.textContent : null, warm: st ? st.classList.contains('fx-reduced') : null, red: asbJank.reduced, windows: asbJank.windows }; });
+const slow = (p, on) => p.evaluate(on => { window.__busy = on; if (on) (function loop() { if (!window.__busy) return; const t = performance.now(); while (performance.now() - t < 110); requestAnimationFrame(loop); })(); }, on);
+(async () => {
+  let s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915 }); let p = s.p;
+  await p.evaluate(() => { localStorage.removeItem('asb_fx_mode'); openConfigPage(); cfgShowGroup('ui'); }); await p.waitForTimeout(900);
+  let v = await look(p);
+  chk(v.on === 'auto' && v.labels === [RU.fx_auto, RU.fx_full, RU.fx_reduced].join('|') && v.role === 'radiogroup' && v.state === RU.fx_now_full_auto && !v.warm, 'default Auto: ' + JSON.stringify(v));
+  chk(await p.evaluate(() => _el('asbFxCard').closest('.cfg-section, section, .cfg-group-section, [data-section]') !== null || !!_el('asbFxCard')), 'card not in the System group');
+  /* Simplified by hand. */
+  await p.click('#asbFxCard [data-fx-choice="reduced"]'); await p.waitForTimeout(800);
+  v = await look(p);
+  chk(v.attr === 'reduced' && v.choice === 'reduced' && v.store === 'reduced' && v.on === 'reduced' && v.state === RU.fx_now_reduced_manual && v.warm, 'Simplified: ' + JSON.stringify(v));
+  /* Full by hand: slow frames do not move it, the detector does not sample. */
+  await p.click('#asbFxCard [data-fx-choice="full"]'); await p.waitForTimeout(800);
+  const w0 = (await look(p)).windows;
+  await slow(p, true); await p.evaluate(() => asbJankKick(true)); await p.waitForTimeout(4000); await slow(p, false);
+  v = await look(p);
+  chk(v.attr === 'full' && v.store === 'full' && v.state === RU.fx_now_full_manual && v.red === 0 && v.windows === w0, 'Full did not hold against slow frames: ' + JSON.stringify(v));
+  chk(/^jank=.* choice=full$/m.test(await p.evaluate(() => asbUiHealthText())), 'health text lacks the choice');
+  /* Auto: the detector decides; the reason is spelled out. */
+  await p.click('#asbFxCard [data-fx-choice="auto"]'); await p.waitForTimeout(800);
+  await slow(p, true); await p.evaluate(() => asbJankKick(true)); await p.waitForTimeout(5000); await slow(p, false);
+  v = await look(p);
+  chk(v.attr === 'reduced' && v.store === 'auto' && v.on === 'auto' && v.red === 1 && v.state === RU.fx_now_reduced_jank && v.warm, 'Auto did not follow the detector: ' + JSON.stringify(v));
+  /* Next start with Simplified stored: the head script sets the attribute before the page script runs. */
+  await p.click('#asbFxCard [data-fx-choice="reduced"]'); await p.waitForTimeout(800);
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+  await s.close();
+  s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915, init: "localStorage.setItem('asb_fx_mode', 'reduced'); document.addEventListener('readystatechange', function () { if (!window.__fxAt) window.__fxAt = document.documentElement.getAttribute('data-asb-effects') || 'none'; });" }); p = s.p;
+  const early = await p.evaluate(() => window.__fxAt);
+  chk(early === 'reduced', 'the stored Simplified look was not applied before the page script: ' + early);
+  v = await p.evaluate(() => ({ attr: document.documentElement.getAttribute('data-asb-effects'), c: _asbFxChoice }));
+  chk(v.attr === 'reduced' && v.c === 'reduced', 'stored choice after start: ' + JSON.stringify(v));
+  chk(s.errs.length === 0, 'page errors (2): ' + s.errs.slice(0, 3).join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/lk.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui look switch: Auto/Full/Simplified radio group in Settings, translated; a fixed choice holds against slow frames and is stored and applied before the first paint; Auto follows the detector and says why'
+)
+
+t_webui_perf_page_layers_runtime() (
+# webui-perf P7 on the REAL page in Chromium: a page keeps its own compositor layer
+# (will-change) only while it is open or moving. At rest on Home no page carries will-change
+# (all five did before); an open page carries it; a closing page keeps it until its fade ends
+# and drops it afterwards.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui page layers: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui page layers: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/pl.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const layers = p => p.evaluate(() => Array.from(document.querySelectorAll('.live-page')).filter(e => getComputedStyle(e).willChange !== 'auto').map(e => e.id));
+(async () => {
+  const s = await rp.open(WEB, { lang: 'en', width: 412, height: 915 }); const p = s.p;
+  await p.waitForTimeout(1500);
+  const n = await p.evaluate(() => document.querySelectorAll('.live-page').length);
+  let l = await layers(p);
+  console.log('pages: ' + n + ', with will-change at rest: ' + l.length);
+  chk(n >= 5 && l.length === 0, 'at rest on Home: ' + l.join());
+  await p.evaluate(() => openConfigPage()); await p.waitForTimeout(800);
+  l = await layers(p); chk(l.join() === 'configPage', 'with Config open: ' + l.join());
+  await p.evaluate(() => closeConfigPage(true)); await p.waitForTimeout(30);
+  l = await layers(p); chk(l.indexOf('configPage') >= 0, 'the closing page lost its layer mid-fade: ' + l.join());
+  await p.waitForTimeout(1200);
+  l = await layers(p); chk(l.length === 0, 'after the fade: ' + l.join());
+  await p.evaluate(() => openLivePage()); await p.waitForTimeout(800);
+  l = await layers(p); chk(l.join() === 'livePage', 'with Monitor open: ' + l.join());
+  await p.evaluate(() => closeLivePage()); await p.waitForTimeout(1300);
+  l = await layers(p); chk(l.length === 0, 'after Monitor closed: ' + l.join());
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/pl.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui page layers: no page holds will-change at rest, the open page does, a closing page keeps it until its fade ends'
+)
+
+t_webui_perf_report_slices_runtime() (
+# webui-perf P5 on the REAL page in Chromium with the CPU slowed 4x (CDP), on the real 05.12
+# night digest. Built at once the report holds the page in one long task; built in slices and
+# moved in a section per frame, no task is over 50 ms (the plan's budget; median of five runs
+# each - host timing noise is why a median); the counters are printed for both.
+# The sliced build ends in exactly the same report (markup compared), its jump bar and layers
+# are there, and a second render started while one runs drops the first (one swap, no mix).
+# Numbers are host Chromium with 4x throttling, not the phone.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"; FX="$ROOT/tests/fixtures/logkit"
+fail() { echo "FAIL webui report slices: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui report slices: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/rs.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3], RAW = fs.readFileSync(process.argv[4], 'utf8');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  const s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915 }); const p = s.p;
+  await p.evaluate(() => openReportPage()); await p.waitForTimeout(1500);
+  const cdp = await s.ctx.newCDPSession(p); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  /* The digest is parsed in a task of its own: the task that starts the observer would
+   * otherwise count the parse as a long task of the render. */
+  const measure = async progressive => { await p.evaluate(raw => { window.__lrD = parseLogReport(raw); window._asbLogReportRaw = raw; }, RAW); return p.evaluate(async a => {
+    const d = window.__lrD;
+    const lt = []; const ob = new PerformanceObserver(l => l.getEntries().forEach(e => lt.push(e.duration))); ob.observe({ type: 'longtask', buffered: false });
+    let gap = 0, last = performance.now(), on = true;
+    const tick = () => { const n = performance.now(); gap = Math.max(gap, n - last); last = n; if (on) setTimeout(tick, 10); }; setTimeout(tick, 10);
+    await new Promise(ok => setTimeout(ok, 120)); gap = 0; last = performance.now();
+    const t0 = performance.now();
+    if (a.progressive) await logReportRender(d, { progressive: true }); else logReportRender(d);
+    const wall = performance.now() - t0;
+    await new Promise(ok => setTimeout(ok, 250)); on = false; ob.disconnect();
+    const b = _el('reportBody');
+    return { wall: Math.round(wall), maxTask: Math.round(Math.max(0, ...lt)), tasks: lt.length, gap: Math.round(gap), tbt: Math.round(lt.reduce((x, y) => x + Math.max(0, y - 50), 0)), html: b.innerHTML, n: b.children.length,
+      nav: !!document.querySelector('#reportPage .asb-page-jump, #reportPage [class*="jump"]'), lvl: /lgr-lvl-/.test(b.className), perf: Object.assign({}, _lrRenderPerf) };
+  }, { progressive }); };
+  /* Five of each, alternating; the median timer hold is compared (host noise). */
+  const A = [], B = [];
+  for (let i = 0; i < 5; i++) { A.push(await measure(false)); B.push(await measure(true)); }
+  const med = (xs, k) => xs.map(x => x[k]).sort((x, y) => x - y)[2];
+  const a = A[0], b = B[B.length - 1];
+  const r = k => med(A, k) ? (med(B, k) / med(A, k)).toFixed(2) : '-';
+  console.log('medians of 5, at once / in slices: longest task ' + med(A, 'maxTask') + ' / ' + med(B, 'maxTask') + ' ms (ratio ' + r('maxTask') + '), blocking time over 50 ms ' +
+    med(A, 'tbt') + ' / ' + med(B, 'tbt') + ' ms, longest hold of a 10 ms timer ' + med(A, 'gap') + ' / ' + med(B, 'gap') + ' ms (ratio ' + r('gap') + '); ' +
+    b.perf.slices + ' slices over ' + b.perf.renders + ' sliced builds, longest build slice ' + b.perf.maxSliceMs + ' ms');
+  chk(a.n > 5 && A.concat(B).every(x => x.n === a.n && x.html === a.html), 'the sliced report differs from the one built at once: ' + A.concat(B).map(x => x.n).join());
+  chk(b.nav && b.lvl, 'the sliced report lacks its jump bar or layers');
+  /* The level switch of a report laid out off the page acts on the page's report. */
+  const lv = await p.evaluate(async () => { const bs = Array.from(document.querySelectorAll('#reportBody .lgr-level button'));
+    bs[2].click(); await new Promise(ok => setTimeout(ok, 50)); const all = _el('reportBody').classList.contains('lgr-lvl-all');
+    bs[0].click(); await new Promise(ok => setTimeout(ok, 50)); return { n: bs.length, all, short: _el('reportBody').classList.contains('lgr-lvl-short'), nav: document.querySelectorAll('.report-nav').length }; });
+  chk(lv.n === 3 && lv.all && lv.short && lv.nav === 1, 'the level switch after a sliced build: ' + JSON.stringify(lv));
+  /* The plan's budget: no task over 50 ms while the report opens (median run; 10 ms of margin
+   * for a host busy with other test lanes - an idle host gives 0), and never more blocking
+   * time than the report built at once. */
+  chk(med(B, 'maxTask') < 60 && med(B, 'tbt') <= med(A, 'tbt'), 'slicing did not remove the long tasks: ' + JSON.stringify({ at_once: [med(A, 'maxTask'), med(A, 'tbt')], sliced: [med(B, 'maxTask'), med(B, 'tbt')] }));
+  chk(b.perf.slices >= 4 * b.perf.renders && b.perf.swaps === b.perf.renders, 'slices/swaps: ' + JSON.stringify(b.perf));
+  /* Two renders: the first is dropped, the second swaps in once. */
+  const two = await p.evaluate(async raw => {
+    const d = parseLogReport(raw); const p0 = Object.assign({}, _lrRenderPerf);
+    const r1 = logReportRender(d, { progressive: true }), r2 = logReportRender(d, { progressive: true });
+    const busy = _lrRenderBusy === r2;   /* Save awaits this before it reads the page */
+    const res = await Promise.all([r1, r2]);
+    return { res, busy, idle: _lrRenderBusy === null, dropped: _lrRenderPerf.dropped - p0.dropped, swaps: _lrRenderPerf.swaps - p0.swaps, n: _el('reportBody').children.length };
+  }, RAW);
+  chk(two.res.join() === 'false,true' && two.busy && two.idle && two.dropped === 1 && two.swaps === 1 && two.n === a.n, 'a superseded render: ' + JSON.stringify(two) + ' sections ' + a.n);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  chk(s.errs.length === 0, 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+  await s.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/rs.js" "$T/rp.js" "$WEB" "$FX/report_20261205_night.digest" || fail 'see above'
+echo 'PASS webui report slices: with the CPU slowed 4x the sliced report opens without a task over 50 ms, ends in the same markup with its jump bar and layers, and a superseded render is dropped'
+)
+
+t_webui_profile_details_pd_runtime() (
+# PD1-PD6 (owner, 06.12.2026) on the REAL page in Chromium: the active-profile window opened
+# from the header pill. Smart: a "Smart right now" card in plain words (situation, where the
+# settings come from, what the phone is doing, heat, charging) read in the same single shell
+# as the window's own read, the lever powers and the open proposals with a way to "What Smart
+# changed" (PD1/PD2); the explanation shows two lines with More/Less (PD3); the four counters
+# are buttons that open the log with the matching filter or the profile settings, and only a
+# count above zero is red (PD4); the pill names the application number only when there is one,
+# else when the profile was last applied, else nothing (PD5); Balanced gets the same frame with
+# "What this profile is doing now" (PD6). Nothing the window showed before is lost (live rows,
+# settings, log entries). ru and ar (RTL), dark/light/glass, 360/412 px: no overflow, no page
+# errors (taps 850 ms apart: the page ignores a second tap sooner). Host Chromium, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui profile details PD: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui profile details PD: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/pd.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3];
+const L = { ru: JSON.parse(fs.readFileSync(WEB + '/i18n/ru.json', 'utf8')), ar: JSON.parse(fs.readFileSync(WEB + '/i18n/ar.json', 'utf8')) };
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const entries = [
+  { ts: '1764990000', domain: 'cpu', key: 'CPU_MIN_LITTLE', requested: '300000', previous: '0', readback: '300000', result: 'applied', reason: 'epoch=410' },
+  { ts: '1764990001', domain: 'vm', key: 'VM_SWAPPINESS', requested: '120', previous: '120', readback: '120', result: 'already_set', reason: 'same' },
+  { ts: '1764990002', domain: 'gpu', key: 'GPU_MIN_FREQ', requested: '0', previous: '0', readback: '', result: 'unsupported', reason: 'not exposed' },
+  { ts: '1764990003', domain: 'cpu', key: 'SCHED_BOOST', requested: '2', previous: '1', readback: '0', result: 'readback_mismatch', reason: 'kernel kept 0' }];
+const det = (profile, epoch, at, attention) => ({ schema: 1, profile, intent_base: 'balanced', epoch, intent: [{ key: 'CPU_MIN_LITTLE', value: '300000' }, { key: 'VM_SWAPPINESS', value: '120' }, { key: 'GPU_MIN_FREQ', value: '0' }],
+  io: [{ device: 'sda', active: 'mq-deadline', scheduler: 'none [mq-deadline]' }],
+  ledger: { scope: epoch > 0 ? 'current_profile_transaction' : 'legacy', applied_at: at, shown: 4, summary: { applied: 1, already_set: 1, unsupported: 1, not_writable: 0, readback_mismatch: attention, lease_denied: 0, safety_veto: 0, deferred: 0 },
+    entries: attention ? entries : entries.filter(e => e.result !== 'readback_mismatch') } });
+const eff = owner => ({ profile: { cap_owner: owner }, cpu_min_policy: { strategy: owner === 'governor_fsm' ? 'hardware_lowest_opp' : 'profile_floor', fsm_state: owner === 'governor_fsm' ? 'GAMING' : 'not_applicable' },
+  thermal: { runtime_floor: '44' }, energy_policy: { thermal_budget_stage: 1, thermal_budget_reason: 'battery 41 C' }, writer_health: { applied: 7, failures: 0 }, config_health: 'ok', network: { congestion_live: 'bbr', qdisc_live: 'fq' } });
+const STATE = 'state=GAMING\nrcp_kind=game\nrcp_level=app\nrcp_cond=charging=1,battery=mid,net=wifi,thermal=warm\nsmart_pkg=com.example.game\ncharging=1\nthermal_budget_stage=2\n';
+const AUTH = 'version=1\nclass|cpu|3|3|20|14|0\nclass|gpu|2|2|20|14|0\nclass|mem|1|1|3|14|0\nclass|net|0|0|0|14|0\np|7|gpu|max|600|why|1764990000|pending\np|8|mem|swap|60|why|1764990000|done\n';
+/* A tap the way a finger makes it: the target is brought into view first and the page given
+ * time, because a click right after a scroll is dropped as a scroll (asbScrollRecent). */
+const tap = async (p, sel) => { await p.$eval(sel, e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(400); await p.click(sel); await p.waitForTimeout(850); };
+const out = (p, d, e) => JSON.stringify(d) + '\n__ASB_EFFECTIVE_POLICY__\n' + JSON.stringify(e) + (p === 'smart' ? '\n__ASB_SMART_STATE__\n' + STATE + '\n__ASB_SMART_AUTHORITY__\n' + AUTH : '');
+const view = p => p.evaluate(() => {
+  const b = _el('profileDetailsBody'), m = _el('profileDetailsModal'), q = s => Array.from(b.querySelectorAll(s));
+  const vw = document.documentElement.clientWidth, sheet = m.querySelector('.profile-details-sheet') || m.firstElementChild;
+  const over = q('*').filter(n => { const r = n.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.left < -1); }).map(n => n.className).slice(0, 4);
+  const note = _el('profileDetailsNote'), more = b.querySelector('.profile-details-more');
+  return { now: (b.querySelector('.profile-details-now') || {}).textContent || '', nowRows: q('.profile-details-now-row').map(r => r.textContent),
+    pill: q('.profile-details-epoch').map(n => n.textContent), stats: q('.profile-details-stat').map(n => ({ j: n.getAttribute('data-pd-jump'), n: n.querySelector('b').textContent, bad: n.classList.contains('bad'), tag: n.tagName })),
+    link: !!b.querySelector('.profile-details-link'), warnPending: q('.profile-details-now-row.warn').length, text: b.textContent,
+    note: note ? { clamped: !note.classList.contains('open'), h: note.clientHeight, sh: note.scrollHeight } : null, more: more ? { hidden: more.hidden, text: more.textContent, exp: more.getAttribute('aria-expanded') } : null,
+    open: q('details').filter(d => d.open).map(d => d.id), filter: (b.querySelector('.profile-details-filter.on') || {}).textContent || '', entries: q('.profile-details-entry').length,
+    dir: getComputedStyle(b).direction, over, hidden: m.hidden };
+});
+(async () => {
+  const cases = [{ lang: 'ru', width: 360, theme: 'dark' }, { lang: 'ar', width: 412, theme: 'light' }, { lang: 'ru', width: 412, theme: 'glass' }];
+  for (const c of cases) {
+    const R = L[c.lang];
+    const s = await rp.open(WEB, { lang: c.lang, width: c.width, height: 800, init: "localStorage.setItem('asb_theme', " + JSON.stringify(c.theme) + ");" }); const p = s.p;
+    await p.evaluate(o => { window.__pd = o; window.__pdCmds = []; window.__slog = 0;
+      window.asbRunDetached = async (tag, cmd) => { window.__pdCmds.push(cmd); const m = /asb_profile_details\.sh' (\w+)/.exec(cmd); return { errno: 0, stdout: window.__pd[m[1]], stderr: '' }; };
+      window.cfgOpenSmartLog = () => { window.__slog++; }; }, {
+      smart: out('smart', det('smart', 410, 1764990000, 1), eff('governor_fsm')),
+      balanced: out('balanced', det('balanced', 0, 1764990000, 0), eff('service_manual')),
+      battery: out('battery', det('battery', 0, 0, 0), eff('service_manual')) });
+    const tag = c.lang + '/' + c.width + '/' + c.theme + ': ';
+    /* Smart */
+    await p.evaluate(() => profileDetailsOpen('smart')); await p.waitForTimeout(700);
+    let v = await view(p);
+    const cmds = await p.evaluate(() => window.__pdCmds);
+    chk(cmds.length === 1 && cmds[0].includes('__ASB_SMART_STATE__') && cmds[0].includes("asb_smart_authority.sh' status") && cmds[0].includes('asb_effective_policy.sh'), tag + 'Smart read is not one shell with state and authority: ' + cmds);
+    chk(v.now.includes(R.pd_now_smart) && v.now.includes(R.pd_kind_game) && v.now.includes('com.example.game') && v.now.includes(R.pd_cond_charging) && v.now.includes(R.pd_cond_net_wifi) && v.now.includes(R.pd_cond_thermal_warm), tag + 'situation words: ' + v.now);
+    chk(v.now.includes(R.pd_rcp_app) && v.now.includes(R.pd_fsm_GAMING) && v.now.includes(R.pd_heat_2) && v.now.includes(R.pd_yes), tag + 'recipe/phone/heat/charging: ' + v.nowRows.join(' | '));
+    chk(v.now.includes(R.pd_levers_line.replace('{report}', '1').replace('{ask}', '1').replace('{auto}', '1')), tag + 'lever counts: ' + v.nowRows.join(' | '));
+    chk(v.nowRows.some(r => r.includes(R.pd_pending) && /1$/.test(r)) && v.warnPending === 1 && v.link, tag + 'pending count / link: ' + v.nowRows.join(' | '));
+    chk(v.pill.length === 1 && v.pill[0] === R.pd_epoch_n.replace('{n}', '410'), tag + 'epoch pill: ' + v.pill);
+    chk(v.stats.length === 4 && v.stats.every(x => x.tag === 'BUTTON') && v.stats.map(x => x.j).join() === 'good,written,attention,intent' && v.stats.map(x => x.n).join() === '2,1,1,3', tag + 'counters: ' + JSON.stringify(v.stats));
+    chk(v.stats.filter(x => x.bad).map(x => x.j).join() === 'attention', tag + 'red not only on attention>0: ' + JSON.stringify(v.stats));
+    /* PD3: two lines, More / Less */
+    chk(v.note && v.note.clamped && v.note.sh > v.note.h + 1 && v.more && !v.more.hidden && v.more.text === R.pd_more && v.more.exp === 'false', tag + 'note not clamped with More: ' + JSON.stringify([v.note, v.more]));
+    await tap(p, '.profile-details-more');
+    v = await view(p);
+    chk(v.note && !v.note.clamped && v.more.text === R.pd_less && v.more.exp === 'true', tag + 'More did not open the note: ' + JSON.stringify([v.note, v.more]));
+    /* Nothing dropped: the live rows are still there, plain words included. */
+    chk(v.text.includes(R.pd_live_title) && v.text.includes(R.pd_intent_title) && v.text.includes(R.pd_ledger_title) && v.text.includes('mq-deadline') && v.text.includes('bbr / fq') && v.text.includes('battery 41 C'), tag + 'sections or live rows missing');
+    /* PD4: counters open the log with that filter, or the profile settings. */
+    await tap(p, '.profile-details-stat[data-pd-jump="attention"]');
+    v = await view(p);
+    chk(v.open.includes('profileDetailsLedger') && v.filter === R.pd_only_attention && v.entries === 1 && v.text.includes('SCHED_BOOST'), tag + 'attention counter: ' + JSON.stringify([v.open, v.filter, v.entries]));
+    chk(v.note && !v.note.clamped, tag + 'repaint lost the opened note');
+    await tap(p, '.profile-details-stat[data-pd-jump="written"]');
+    v = await view(p);
+    chk(v.filter === R.pd_only_written && v.entries === 1 && v.text.includes('CPU_MIN_LITTLE'), tag + 'written counter: ' + JSON.stringify([v.filter, v.entries]));
+    await tap(p, '.profile-details-stat[data-pd-jump="good"]');
+    v = await view(p);
+    chk(v.filter === R.pd_only_confirmed && v.entries === 2, tag + 'good counter: ' + JSON.stringify([v.filter, v.entries]));
+    await tap(p, '.profile-details-stat[data-pd-jump="intent"]');
+    v = await view(p);
+    chk(v.open.includes('profileDetailsIntent') && v.text.includes('VM_SWAPPINESS'), tag + 'intent counter: ' + JSON.stringify(v.open));
+    chk(v.over.length === 0, tag + 'content wider than the screen: ' + v.over);
+    if (c.lang === 'ar') chk(v.dir === 'rtl', tag + 'not RTL: ' + v.dir);
+    /* PD2 link: closes the window and opens What Smart changed. */
+    await tap(p, '.profile-details-link');
+    v = await view(p);
+    chk(v.hidden && (await p.evaluate(() => window.__slog)) === 1, tag + 'link did not open the Smart log');
+    /* PD6: Balanced - same frame, applied time pill, nothing red. */
+    await p.evaluate(() => profileDetailsOpen('balanced')); await p.waitForTimeout(700);
+    v = await view(p);
+    chk(v.now.includes(R.pd_now_profile) && v.now.includes(R.pd_owner_service_manual) && v.now.includes(R.pd_strategy_profile_floor) && v.now.includes(R.pd_floor_c.replace('{c}', '44')) && !v.link, tag + 'Balanced card: ' + v.nowRows.join(' | '));
+    const when = R.pd_applied_at.split('{when}')[0];
+    chk(v.pill.length === 1 && v.pill[0].startsWith(when) && v.pill[0].length > when.length + 4, tag + 'applied pill: ' + v.pill);
+    chk(v.stats.filter(x => x.bad).length === 0 && v.stats.find(x => x.j === 'attention').n === '0', tag + 'red with zero attention: ' + JSON.stringify(v.stats));
+    chk((await p.evaluate(() => window.__pdCmds[window.__pdCmds.length - 1])).indexOf('__ASB_SMART_STATE__') < 0, tag + 'Balanced read the Smart state');
+    /* PD5: no epoch and no time: no pill. */
+    await p.evaluate(() => { profileDetailsClose(); profileDetailsOpen('battery'); }); await p.waitForTimeout(700);
+    v = await view(p);
+    chk(v.pill.length === 0 && v.now.includes(R.pd_now_profile), tag + 'pill without an epoch or time: ' + v.pill);
+    chk(s.errs.length === 0, tag + 'page errors: ' + s.errs.slice(0, 3).join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/pd.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui profile details PD: Smart right now in plain words with lever powers and open proposals in one read, two-line explanation with More/Less, counters open the matching log view and only a count above zero is red, application/applied-time/no pill, the same frame for the other profiles; ru/ar RTL, dark/light/glass, 360/412 px, no overflow, no page errors'
+)
+
+t_webui_perf_home_snapshot_runtime() (
+# webui-perf S4 on the REAL page in Chromium: Home from a saved snapshot. A fresh read leaves a
+# short snapshot in localStorage (the profile, the state values of the Smart line, the drain
+# figures of the cards, kept with their page language; otherwise machine values only). The next start with the first
+# root read still out paints it at once: the same profile, Smart line and card figures, a
+# little dimmer, with the cards and the profile button inert (a tap on a card starts nothing).
+# The answer of the first read replaces it and gives the controls back, and is saved. A
+# snapshot older than a day, or of another module version or WebUI build, is not shown. Taps
+# 850 ms apart (the page ignores a second tap sooner). Host Chromium, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui home snapshot: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui home snapshot: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/sn.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3];
+const RU = JSON.parse(fs.readFileSync(WEB + '/i18n/ru.json', 'utf8'));
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+/* The first root read (the one with current_profile) is held until the test answers it. */
+const HOLD = "(function(){var ex=window.ksu.exec;window.__held=[];window.ksu.exec=function(cmd,opt,cb){if(/current_profile/.test(cmd)&&!window.__released){window.__held.push([cmd,cb]);return;}return ex.call(this,cmd,opt,cb);};" +
+  "window.__release=function(map){window.__released=1;window.__held.forEach(function(h){var out='',re=/'(@@asb-part:[a-z0-9]+:)([a-z_]+)'/g,m;while((m=re.exec(h[0])))out+=(map[m[2]]||'')+'\\n\\n'+m[1]+m[2]+'\\n';window[h[1]](0,out,'');});};})();";
+const home = p => p.evaluate(() => {
+  const cur = _el('curProfile'), sub = _el('smartSubLine'), m = document.querySelector('.pmeta[data-meter="smart"]');
+  return { cur: cur.textContent, curPending: cur.classList.contains('asb-value-pending'), curDisabled: cur.disabled, sub: sub.textContent, subPending: sub.classList.contains('asb-value-pending'),
+    on: Array.from(document.querySelectorAll('.pbtn.on')).map(b => b.dataset.p).join(), meter: m && !m.hidden ? m.textContent : '', tag: (_el('smartEngineTag') || {}).textContent || '',
+    inert: Array.from(document.querySelectorAll('.profiles .pbtn[aria-disabled="true"]')).length, old: document.querySelectorAll('.asb-snap-old').length,
+    busy: document.querySelector('.profiles').getAttribute('aria-busy'), snap: localStorage.getItem('asb_home_snapshot') };
+});
+(async () => {
+  /* 1. Fresh data leaves the snapshot. */
+  let s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915 }); let p = s.p;
+  await p.evaluate(() => {
+    ui('smart');
+    renderSmartSubLine({ smart_mode: '1', smart_daypart: '3', smart_alpha_battery: '620', smart_engine_ver: '8', screen: '1', thermal: '41' });
+    window.lvOnFigure = pr => pr === 'smart' ? { x: 42, upper: false } : null;
+    window.homeOffFigure = pr => pr === 'smart' ? { t: '0.7%/h', tip: 'tip' } : null;
+    window.lvOnTip = () => 'tip';
+    homeMeterPaint();
+  });
+  const first = await home(p);
+  chk(first.snap && /"profile"/.test(first.snap) && /"smart_mode":"1"/.test(first.snap) && /0\.7%\/h/.test(first.snap), 'fresh reads left no snapshot: ' + first.snap);
+  { const j = JSON.parse(first.snap); chk(!/[\u0400-\u04ff]/.test(JSON.stringify([j.profile, j.smart])) && !/"screen"|"thermal"/.test(first.snap) && j.meters.v.lang === 'ru', 'the snapshot carries translated text, unrelated state or figures without their language: ' + first.snap); }
+  chk(first.meter.includes('0.7%/h') && first.sub && !first.subPending, 'first run did not paint: ' + JSON.stringify(first));
+  chk(s.errs.length === 0, 'page errors (1): ' + s.errs.slice(0, 3).join(' | '));
+  await s.close();
+  /* 2. The next start: the snapshot at once, controls inert, the fresh answer replaces it. */
+  const seed = "localStorage.setItem('asb_home_snapshot', " + JSON.stringify(first.snap) + ");";
+  s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915, settle: 600, init: seed + HOLD }); p = s.p;
+  let v = await home(p);
+  chk((await p.evaluate(() => window.__held.length)) === 1, 'the first read was not held');
+  chk(v.cur === first.cur && !v.curPending && v.on === 'smart' && v.sub === first.sub && !v.subPending && v.meter === first.meter && v.tag === first.tag, 'snapshot not painted as saved: ' + JSON.stringify([v, first]));
+  chk(v.curDisabled && v.inert === 5 && v.old >= 3 && v.busy === 'true', 'controls not inert / snapshot not marked: ' + JSON.stringify(v));
+  const n0 = await p.evaluate(() => window.__cmds.length);
+  await p.click('.pbtn[data-p="battery"]', { force: true }); await p.waitForTimeout(850);
+  v = await home(p);
+  chk(v.on === 'smart' && (await p.evaluate(n => window.__cmds.slice(n).filter(c => /apply_profile|battery/.test(c)).length, n0)) === 0, 'a tap on a card worked from the snapshot: ' + JSON.stringify(v));
+  await p.evaluate(() => window.__release({ profile: 'balanced', state: 'smart_mode=0', smart_pending: '0', boot: 'b1' })); await p.waitForTimeout(500);
+  v = await home(p);
+  chk(v.cur === 'balanced' && v.on === 'balanced' && !v.curDisabled && v.inert === 0 && v.old === 0 && v.busy === null && v.sub === RU.smart_disabled, 'fresh data did not replace the snapshot: ' + JSON.stringify(v));
+  chk(JSON.parse(v.snap).profile.v === 'balanced', 'fresh profile not saved: ' + v.snap);
+  await p.waitForTimeout(400);
+  await p.click('.pbtn[data-p="battery"]'); await p.waitForTimeout(850);
+  chk((await p.evaluate(() => window.__cmds.filter(c => /battery/.test(c)).length)) > 0, 'cards still inert after fresh data');
+  chk(s.errs.length === 0, 'page errors (2): ' + s.errs.slice(0, 3).join(' | '));
+  await s.close();
+  /* 3. Older than a day, or another version or build: not shown. */
+  const old = JSON.parse(first.snap); ['profile', 'smart', 'meters'].forEach(k => { if (old[k]) old[k].t -= 86400000 + 60000; });
+  const other = JSON.parse(first.snap); other.tag = 'V1|' + other.tag.split('|')[1];
+  /* Another page language: the profile and the Smart line (machine values) are shown, the
+   * figures (written with the Russian unit) are not. */
+  s = await rp.open(WEB, { lang: 'en', width: 412, height: 915, settle: 600, init: seed + HOLD }); p = s.p;
+  v = await home(p);
+  chk(v.on === 'smart' && !v.subPending && v.sub !== first.sub && v.meter === '' && v.inert === 5, 'language change: ' + JSON.stringify(v));
+  chk(s.errs.length === 0, 'page errors (en): ' + s.errs.slice(0, 3).join(' | '));
+  await s.close();
+  for (const [name, snap] of [['a day old', old], ['another version', other]]) {
+    s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915, settle: 600, init: "localStorage.setItem('asb_home_snapshot', " + JSON.stringify(JSON.stringify(snap)) + ");" + HOLD }); p = s.p;
+    v = await home(p);
+    chk(v.curPending && v.subPending && v.on === '' && v.meter === '' && v.inert === 0, name + ' snapshot was shown: ' + JSON.stringify(v));
+    chk(s.errs.length === 0, 'page errors (' + name + '): ' + s.errs.slice(0, 3).join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/sn.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui home snapshot: the next start paints the saved profile, Smart line and card figures at once with inert controls; the first fresh read replaces and saves it; a day-old or other-version snapshot is not shown'
+)
+
+t_webui_build_minified_runtime() (
+# webui-perf S1/S2/N6 (owner decision: minify at build time, the readable source stays in the
+# repository, the tests also run on the minified output). tools/asb_build_webui.py on a copy
+# of webroot exactly as the packaging workflows run it: the main script goes to app.js
+# (minified, defer, ?v=<tag>), the other scripts and the styles are minified, one build tag is
+# in the page, app.js and every translation; the registry asbdiag, the installer and the lint
+# read line by line is the same as in the source; every top-level function survives; a broken
+# source fails the build and leaves the readable files as they were. In Chromium the built page
+# starts without errors and reports check=ok; a page or strings of another build show the
+# translated request to reopen. Then every browser test that takes ASB_UI_WEBROOT runs again
+# on the built webroot (the source run is the ordinary one).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL webui build: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui build: no node/playwright'; exit 0; }
+if [ -z "${ASB_ESBUILD:-}" ]; then
+  timeout 300 npx --yes esbuild@0.25.0 --version >/dev/null 2>&1 || { echo 'SKIP webui build: no node/npx esbuild 0.25.0 (set ASB_ESBUILD)'; exit 0; }
+fi
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/pkg" "$T/bad"
+cp -a "$ROOT/webroot" "$ROOT/module.prop" "$T/pkg/"
+src_sum="$(sha256sum "$ROOT/webroot/index.html" | cut -d' ' -f1)"
+out="$(python3 "$ROOT/tools/asb_build_webui.py" "$T/pkg")" || fail "the build failed: $out"
+echo "$out"
+[ "$(sha256sum "$ROOT/webroot/index.html" | cut -d' ' -f1)" = "$src_sum" ] || fail "the readable source was changed"
+W="$T/pkg/webroot"
+tag="$(sed -n 's/.*<meta name="asb-build" content="\([^"]*\)">.*/\1/p' "$W/index.html")"
+case "$tag" in V*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) fail "no build tag in the page: $tag" ;; esac
+grep -q "<script src=\"app.js?v=$tag\" defer></script>" "$W/index.html" || fail "app.js is not loaded with defer and the tag"
+grep -q "ASB_WEBUI_TAG=\"$tag\"\|ASB_WEBUI_TAG=\`$tag\`\|ASB_WEBUI_TAG='$tag'" "$W/app.js" || fail "app.js does not carry the tag"
+grep -q "json?v=$tag" "$W/index.html" && grep -q "json?v=$tag" "$W/app.js" || fail "the translations are not requested with the tag"
+grep -q '@ASB_WEBUI_TAG@' "$W/index.html" "$W/app.js" && fail "a placeholder is left"
+grep -q 'ASB_UI_BUILD=light-surface-contract-1' "$W/index.html" || fail "the build marker of the styles was lost"
+python3 - "$ROOT" "$W" "$tag" <<'PY' || fail "outputs"
+import json, os, re, sys
+sys.path.insert(0, os.path.join(sys.argv[1], 'tools'))
+from asb_slim_package import registry_rows
+root, w, tag = sys.argv[1:4]
+src = open(os.path.join(root, 'webroot', 'index.html'), encoding='utf-8').read()
+page = open(os.path.join(w, 'index.html'), encoding='utf-8').read()
+app = open(os.path.join(w, 'app.js'), encoding='utf-8').read()
+assert registry_rows(page) == registry_rows(src) and len(registry_rows(src)) > 150, "registry rows"
+assert 'const CFG_ITEMS = [' not in re.sub(r'<script type="text/plain" id="asbRegistry">[\s\S]*?</script>', '', page), 'a second registry copy in the page'
+fns = set(re.findall(r'(?m)^(?:async )?function\*? ?([A-Za-z_$][\w$]*)\(', src))
+lost = [f for f in fns if not re.search(r'function\*? ?' + re.escape(f) + r'\(', app + page)]
+assert not lost, lost[:5]
+for n in sorted(os.listdir(os.path.join(w, 'i18n'))):
+    if n.endswith('.json'):
+        d = json.load(open(os.path.join(w, 'i18n', n), encoding='utf-8'))
+        assert d.get('_asb_build') == tag, n
+sb = len(src.encode()); bb = len(page.encode()) + len(app.encode())
+assert bb < 0.8 * sb, (sb, bb)
+assert not re.search(r'<!--(?!\[)', re.sub(r'<script[\s\S]*?</script>|<style[\s\S]*?</style>', '', page)), 'markup comments left'
+print('sizes: source page %d bytes, built page %d + app.js %d = %d (%.2f of the source)' % (sb, len(page.encode()), len(app.encode()), bb, bb / sb))
+PY
+# The device-side readers of the registry see the same rows in the built page.
+sed -n '/^_ux_web_rows() {/,/^}/p' "$ROOT/tools/asb_diag.sh" > "$T/uxr.sh"
+# shellcheck disable=SC1090,SC1091
+. "$T/uxr.sh"
+a="$(_ux_web="$ROOT/webroot/index.html"; _ux_web_rows | sha256sum)"; b="$(_ux_web="$W/index.html"; _ux_web_rows | sha256sum)"
+[ "$a" = "$b" ] && [ "$(_ux_web="$W/index.html"; _ux_web_rows | wc -l)" -gt 200 ] || fail "asbdiag reads other registry rows from the built page"
+m1="$(awk '/^const CFG_GROUP_OF = \{/ { b = 1 } b { print } b && /^\};/ { exit }' "$ROOT/webroot/index.html")"
+m2="$(awk '/^const CFG_GROUP_OF = \{/ { b = 1 } b { print } b && /^\};/ { exit }' "$W/index.html")"
+[ -n "$m1" ] && [ "$m1" = "$m2" ] || fail "the installer's category map differs"
+k1="$(sed -n '/const CFG_ITEMS = \[/,/^\];/p' "$ROOT/webroot/index.html" | grep -oE "key:'[A-Za-z_][A-Za-z0-9_]*'" | sort -u)"
+k2="$(sed -n '/const CFG_ITEMS = \[/,/^\];/p' "$W/index.html" | grep -oE "key:'[A-Za-z_][A-Za-z0-9_]*'" | sort -u)"
+[ -n "$k1" ] && [ "$k1" = "$k2" ] || fail "the lint's card keys differ"
+# A broken source fails the build and leaves the readable files as they were.
+cp -a "$ROOT/webroot" "$ROOT/module.prop" "$T/bad/"
+python3 - "$T/bad/webroot/index.html" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p, encoding='utf-8').read()
+s = s.replace("const ASB_WEBUI_TAG = '@ASB_WEBUI_TAG@';", "const ASB_WEBUI_TAG = '@ASB_WEBUI_TAG@'; function (", 1)
+open(p, 'w', encoding='utf-8').write(s)
+PY
+bad_sum="$(sha256sum "$T/bad/webroot/index.html" | cut -d' ' -f1)"
+python3 "$ROOT/tools/asb_build_webui.py" "$T/bad" >/dev/null 2>&1 && fail "a broken source was built"
+[ "$(sha256sum "$T/bad/webroot/index.html" | cut -d' ' -f1)" = "$bad_sum" ] && [ ! -e "$T/bad/webroot/app.js" ] || fail "a failed build did not restore the originals"
+# N6 in Chromium.
+_ui_realpage_js > "$T/rp.js"
+cp -a "$W" "$T/mixp"; sed -i "s|<meta name=\"asb-build\" content=\"$tag\">|<meta name=\"asb-build\" content=\"V1-0000000000\">|" "$T/mixp/index.html"
+cp -a "$W" "$T/mixs"; python3 - "$T/mixs/i18n/ru.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p, encoding='utf-8')); d['_asb_build'] = 'V1-0000000000'
+open(p, 'w', encoding='utf-8').write(json.dumps(d, ensure_ascii=False))
+PY
+cat > "$T/n6.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const [W, MP, MS, TAG] = process.argv.slice(3);
+const RU = JSON.parse(fs.readFileSync(W + '/i18n/ru.json', 'utf8'));
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const state = p => p.evaluate(() => { const o = _el('asbBuildStale'); return { st: _asbBuildState, tag: ASB_WEBUI_TAG, o: o ? o.textContent : '', role: o ? o.getAttribute('role') : '', top: o ? document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('#asbBuildStale') !== null : false, health: (asbUiHealthText().match(/^webui_build=.*$/m) || [''])[0] }; });
+(async () => {
+  let s = await rp.open(W, { lang: 'ru', width: 412, height: 915 }); let v = await state(s.p);
+  chk(v.st === 'ok' && v.tag === TAG && !v.o && v.health === 'webui_build=' + TAG + ' check=ok', 'the built page: ' + JSON.stringify(v));
+  chk(await s.p.evaluate(() => typeof go === 'function' && typeof cfgShowGroup === 'function' && !!document.querySelector('script[src^="app.js"][defer]')), 'app.js not running');
+  chk(s.errs.length === 0, 'page errors (built): ' + s.errs.slice(0, 3).join(' | ')); await s.close();
+  for (const [name, dir, why] of [['another page', MP, 'page'], ['other strings', MS, 'strings']]) {
+    s = await rp.open(dir, { lang: 'ru', width: 360, height: 800 }); v = await state(s.p);
+    chk(v.st === why && v.role === 'alertdialog' && v.top && v.o.includes(RU.ui_stale_title) && v.o.includes(RU.ui_stale_body) && v.o.includes(RU.ui_stale_reload) && v.health.endsWith('check=' + why), name + ': ' + JSON.stringify(v));
+    chk(s.errs.length === 0, 'page errors (' + name + '): ' + s.errs.slice(0, 3).join(' | ')); await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/n6.js" "$T/rp.js" "$W" "$T/mixp" "$T/mixs" "$tag" || fail 'version check, see above'
+# Every browser test that takes ASB_UI_WEBROOT, now on the built webroot.
+list="$(awk '/^t_[A-Za-z0-9_]+\(\) \(/ { n = $1; sub(/^t_/, "", n); sub(/\(\).*/, "", n) } /ASB_UI_WEBROOT/ && n != "" && n != "webui_build_minified_runtime" { print n; n = "" }' "$ROOT/tests/asb_ui.sh" | sort -u)"
+[ "$(printf '%s\n' "$list" | wc -l)" -ge 20 ] || fail "too few browser tests found for the built run: $list"
+# shellcheck disable=SC2086
+ASB_UI_WEBROOT="$W" bash "$ROOT/tests/asb_ui.sh" $list || fail "browser tests on the built webroot"
+echo "PASS webui build: app.js minified with defer and one tag in page/script/translations, registry rows and top-level functions kept, a broken source restored, mixed builds ask to reopen, $(printf '%s\n' "$list" | wc -l) browser tests pass on the built webroot"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

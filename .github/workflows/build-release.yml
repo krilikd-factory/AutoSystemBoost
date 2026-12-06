@@ -670,6 +670,13 @@ jobs:
           # the same objects, rules and code (tools/asb_slim_package.py checks it and restores the
           # originals on any difference).
           python3 tools/asb_slim_package.py "$PKG_REL" || { echo "::error::package slimming check failed"; exit 1; }
+          # webui-perf S1/S2/N6: the shipped WebUI is built from the readable source - the main script
+          # minified into webroot/app.js (loaded with defer), the other scripts and the styles minified,
+          # one build tag in the page, the script and the translations. esbuild is pinned (0.25.0);
+          # node --check, the registry rows asbdiag reads and every top-level function are checked, and
+          # any difference restores the readable files and fails the build (tools/asb_build_webui.py).
+          python3 tools/asb_build_webui.py "$PKG_REL" || { echo "::error::WebUI build failed"; exit 1; }
+          chmod 0644 "$PKG_REL/webroot/app.js" "$PKG_REL"/webroot/index.html "$PKG_REL"/webroot/i18n/*.json
           # V66 test35: shell scripts without comments and indentation - only where shfmt proves the
           # syntax tree is unchanged in both the bash and the mksh dialect, before and after the
           # installer's own comment strip; any difference fails the build (tools/asb_slim_shell.py).
