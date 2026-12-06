@@ -62,7 +62,7 @@
 #define ASB_UN_READ_S      60
 #define ASB_UN_SAVE_S      1800
 
-enum { UNW_HOG = 1, UNW_OFFDRAIN = 2, UNW_HOT = 4 };
+enum { UNW_HOG = 1, UNW_OFFDRAIN = 2, UNW_HOT = 4, UNW_HEAT = 8 };   /* UNW_HEAT: Smart V8 stage 6 (A7), a hot environment */
 
 typedef struct {
     uint32_t magic, version, size, day;
@@ -99,6 +99,8 @@ static long g_un_fr0 = 0, g_un_jk0 = 0, g_un_fr = 0, g_un_jk = 0;   /* janky fra
 static long g_un_desk_sig = -1;
 static char g_un_event[160];
 static int  g_un_event_new = 0;
+/* Smart V8 stage 6 (A7, asb_thermal.h): reasons found elsewhere today (UNW_HEAT) */
+static uint32_t g_un_ext_why = 0;
 /* test hook: the /proc walk */
 static int (*g_un_scan_fn)(long wall) = NULL;
 
@@ -250,7 +252,7 @@ static void asb_un_tick(const asb_un_in_t *in) {
                 g_un.temp_days++;
             }
         }
-        g_un.day = day; g_un.off_s = g_un.off_pts = g_un.rest_s = g_un.rest_dc_sum = 0.0f; g_un.why = 0;
+        g_un.day = day; g_un.off_s = g_un.off_pts = g_un.rest_s = g_un.rest_dc_sum = 0.0f; g_un.why = 0; g_un_ext_why = 0;
         g_un_today = 0; g_un_held = 0; g_un_guarded = 0; g_un_desk_sig = -1; g_un_read_ts = 0;
         snprintf(g_un_hog_pkg, sizeof(g_un_hog_pkg), "-");
         g_un_dirty = 1; g_un_sum_dirty = 1;
@@ -264,7 +266,7 @@ static void asb_un_tick(const asb_un_in_t *in) {
         if (in->bat_temp_dc > -300 && in->bat_temp_dc < 800) { g_un.rest_s += (float)dt; g_un.rest_dc_sum += (float)dt * (float)in->bat_temp_dc; }
     }
     g_un_prev_soc = (in->soc > 0 && !in->charging) ? in->soc : -1;
-    uint32_t why = g_un.why;
+    uint32_t why = g_un.why | g_un_ext_why;
     if (g_un.norm_days >= ASB_UN_NORM_DAYS && g_un.norm_offdrain_x100 > 0.0f && g_un.off_s >= ASB_UN_OFF_MIN_S &&
         g_un.off_pts >= ASB_UN_OFF_MIN_PTS && g_un.off_pts * 3600.0f * 100.0f / g_un.off_s >= ASB_UN_X_NORM * g_un.norm_offdrain_x100)
         why |= UNW_OFFDRAIN;
@@ -282,9 +284,10 @@ static void asb_un_tick(const asb_un_in_t *in) {
     if (why != g_un.why) {
         if (!g_un.why) g_un.unusual_days++;
         g_un.why = why; g_un_dirty = 1; g_un_sum_dirty = 1;
-        snprintf(g_un_event, sizeof(g_un_event), "unusual day:%s%s%s%s%s", (why & UNW_HOG) ? " an app holds the CPU (" : "",
+        snprintf(g_un_event, sizeof(g_un_event), "unusual day:%s%s%s%s%s%s", (why & UNW_HOG) ? " an app holds the CPU (" : "",
                  (why & UNW_HOG) ? g_un_hog_pkg : "", (why & UNW_HOG) ? ")" : "",
-                 (why & UNW_OFFDRAIN) ? " screen-off drain twice its norm" : "", (why & UNW_HOT) ? " hot at rest" : "");
+                 (why & UNW_OFFDRAIN) ? " screen-off drain twice its norm" : "", (why & UNW_HOT) ? " hot at rest" : "",
+                 (why & UNW_HEAT) ? " hot environment" : "");
         g_un_event_new = 1;
     }
     g_un_today = g_un.why != 0;
@@ -301,8 +304,9 @@ static void asb_un_tick(const asb_un_in_t *in) {
 static int asb_un_lean(void) { return (g_un_today && g_un_held && !g_un_guarded) ? ASB_UN_LEAN : 0; }
 
 static void asb_un_why(char *b, size_t n, uint32_t why) {
-    snprintf(b, n, "%s%s%s%s%s", (why & UNW_HOG) ? "cpu_hog" : "", (why & UNW_HOG) && (why & (UNW_OFFDRAIN | UNW_HOT)) ? "," : "",
-             (why & UNW_OFFDRAIN) ? "offdrain_x2" : "", (why & UNW_OFFDRAIN) && (why & UNW_HOT) ? "," : "", (why & UNW_HOT) ? "hot" : "");
+    snprintf(b, n, "%s%s%s%s%s%s%s", (why & UNW_HOG) ? "cpu_hog" : "", (why & UNW_HOG) && (why & (UNW_OFFDRAIN | UNW_HOT | UNW_HEAT)) ? "," : "",
+             (why & UNW_OFFDRAIN) ? "offdrain_x2" : "", (why & UNW_OFFDRAIN) && (why & (UNW_HOT | UNW_HEAT)) ? "," : "", (why & UNW_HOT) ? "hot" : "",
+             (why & UNW_HOT) && (why & UNW_HEAT) ? "," : "", (why & UNW_HEAT) ? "hot_env" : "");
     if (!b[0]) snprintf(b, n, "-");
 }
 static void asb_un_state(FILE *f) {
