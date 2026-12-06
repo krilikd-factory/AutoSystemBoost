@@ -1723,6 +1723,9 @@ static void asb_smart_apply_low_battery_override(
  * capped at 6 °C, and the veto itself still fires only on a measured reading. */
 static int g_smart_trend_slope_mc_min;
 static int g_smart_therm_proj_c = 0;
+/* Smart V8 stage 6 (A7, asb_thermal.h): a warm (2) or hot (4) environment starts the soft pre-lean
+ * band this many degrees earlier. The veto line itself never moves. */
+static int g_smart_env_shift_c = 0;
 #define ASB_SMART_PROJ_HORIZON_MIN 2
 #define ASB_SMART_PROJ_MAX_RISE_C  6
 static int asb_smart_thermal_projection(int dtemp, int skin) {
@@ -1796,7 +1799,7 @@ static void asb_smart_apply_thermal_veto(
 
     /* Soft pre-lean band — on the SAME sensor the veto used, so it never leans on
      * a junction reading the veto itself would ignore. */
-    int soft_lo = dlo;
+    int soft_lo = dlo - (g_smart_env_shift_c > 0 && g_smart_env_shift_c <= 4 ? g_smart_env_shift_c : 0);
     int soft_hi = dhi;
     int proj = asb_smart_thermal_projection(dtemp, se >= 0);
     g_smart_therm_proj_c = proj;
@@ -2553,6 +2556,10 @@ typedef struct {
      * temperature: the drain verdicts and the drain average are skipped, in both
      * directions; heat and everything else still teach. */
     int climate;
+    /* Smart V8 stage 6 (A7): the session ran in a warm or hot environment (the resting battery
+     * temperature against its norm, asb_thermal.h) - its hot verdicts move up by this many degrees:
+     * the room, not the setting, made it hot. 0 = a normal day. */
+    int env_shift_c;
 } asb_smart_session_input_t;
 
 static void asb_smart_bucket_update_from_session_ex(
@@ -2606,6 +2613,7 @@ static void asb_smart_bucket_update_from_session_ex(
         very_hot_c = asb_clamp_int(device_median_c + 35, 70, 90);
         cool_c     = asb_clamp_int(device_median_c + 10, 45, 60);
     }
+    if (s->env_shift_c > 0 && s->env_shift_c <= 4) { hot_c += s->env_shift_c; very_hot_c += s->env_shift_c; }
     int hot = (s->max_temp_c >= hot_c);
     int very_hot = (s->max_temp_c >= very_hot_c);
     int drain_valid = (s->drain_on_sec >= ASB_SMART_DRAIN_MIN_ON_SEC &&

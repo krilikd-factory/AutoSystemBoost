@@ -14366,7 +14366,12 @@ const SL_CLASSES = [
   ['quiet_night', 'smart_quiet_night', 'sl_c_quiet_night', 'Quiet night'],
   ['radio', 'smart_radio', 'sl_c_radio', 'Wi-Fi and radio'],
   ['unusual', 'smart_unusual', 'sl_c_unusual', 'Unusual day'],
-  ['morning', 'smart_morning', 'sl_c_morning', 'Morning prep']
+  ['morning', 'smart_morning', 'sl_c_morning', 'Morning prep'],
+  /* Smart V8 stage 6: shown only when the desk lists them; zram only where the kernel can do it */
+  ['thermal', 'smart_thermal_point', 'sl_c_thermal', 'Sustainable point per game', 's6'],
+  ['zram', 'smart_zram_recomp', 'sl_c_zram', 'Night zram recompression', 's6'],
+  ['cached', 'smart_cached_procs', 'sl_c_cached', 'Cached processes by RAM', 's6'],
+  ['warm', 'smart_warm_start', 'sl_c_warm', 'Warm start', 's6']
 ];
 const SL_LEVELS = [['sl_l0', 'Off'], ['sl_l1', 'Report only'], ['sl_l2', 'Ask'], ['sl_l3', 'Autopilot']];
 const SL_KINDS = { apply: 'Changed', restore: 'Undone', rollback: 'Rolled back', verdict: 'Measured', proposal: 'Proposed', consent: 'Your answer', window: 'Night recipe' };
@@ -14375,7 +14380,12 @@ const SL_WHY = {
   video_ceiling_test: 'video: test a lower ceiling', guard_user_open: 'you opened the app', guard_charge_target: 'unplugged below the target',
   undo: 'you undid it', dont_touch: 'don’t touch', user_setting: 'your own setting', no_difference: 'no difference measured', guard: 'a guard fired',
   cpu_hog: 'an app kept the CPU busy for hours', offdrain_x2: 'screen-off drain twice the usual', hot: 'the phone stayed hot at rest',
-  day_over: 'the day ended'
+  day_over: 'the day ended',
+  hot_env: 'hot surroundings: the battery stayed warm at rest', veto_before_habit: 'the thermal limit cut sessions before their usual length',
+  budget_short: 'the heat budget is shorter than the usual session', cool_sessions: 'sessions stayed cool: one step back up',
+  lower_average: 'lower average frame rate: one step back', granted: 'you allowed it', revoked: 'withdrawn',
+  trusted_next_app: 'trusted next-app prediction', does_not_hold: 'the system did not keep the value', overridden: 'the system put its own value back',
+  hidden: 'not available on this phone', marked: 'pages marked idle', recompressed: 'cold pages recompressed', ram_under_6gb: 'under 6 GB of RAM', ram_unknown: 'RAM size not read yet'
 };
 function SL_CMD(args) { return 'sh ' + shQuote(MD + '/runtime/asb_smart_authority.sh') + args.map(function (a) { return ' ' + shQuote(String(a)); }).join(''); }
 function cfgOpenSmartLog() { uiSound('nav'); _slPg.entry++; cfgShowGroup('smartlog'); }
@@ -14386,7 +14396,7 @@ function slSemi(s) {
   return f;
 }
 function slParse(out) {
-  const g = { ok: false, kv: {}, cls: {}, p: [], g: [], n: [], j: [], r1: {}, a8: {}, r6: {}, aod: {}, r8: {}, s5: {}, hb: [] };
+  const g = { ok: false, kv: {}, cls: {}, p: [], g: [], n: [], j: [], r1: {}, a8: {}, r6: {}, aod: {}, r8: {}, s5: {}, hb: [], s6: {}, games: [] };
   const bar = function (c) { const f = {}; c.forEach(function (p) { const k = p.indexOf('='); if (k > 0) f[p.slice(0, k)] = p.slice(k + 1); }); return f; };
   String(out || '').split('\n').forEach(function (ln) {
     ln = ln.trim(); if (!ln) return;
@@ -14403,6 +14413,8 @@ function slParse(out) {
     else if (c[0] === 'r8') g.r8 = bar(c.slice(1));
     else if (['proof', 'goal', 'budget', 'unusual', 'morning', 'fleet'].indexOf(c[0]) >= 0) g.s5[c[0]] = bar(c.slice(1));
     else if (c[0] === 'habit') g.hb.push(bar(c.slice(1)));
+    else if (['thermal', 'zram', 'cached', 'warm', 'zram_last', 'cached_state'].indexOf(c[0]) >= 0) g.s6[c[0]] = bar(c.slice(1));
+    else if (c[0] === 'game' && slPkg(c[1]) && g.games.length < 12) { const x = bar(c.slice(2)); x.pkg = c[1]; g.games.push(x); }
     else if (c.length === 1) { const k = ln.indexOf('='); if (k > 0 && /^[a-z_]+$/.test(ln.slice(0, k))) g.kv[ln.slice(0, k)] = ln.slice(k + 1); }
   });
   g.ok = g.kv.version === '1';
@@ -14413,6 +14425,9 @@ function slWhy(w) {
   const s = String(w || '');
   let m = /^t11:(\d+)$/.exec(s); if (m) return T('sl_why_t11', 'starts in the background %s times').replace('%s', m[1]);
   m = /^wakelock_min:(\d+)$/.exec(s); if (m) return T('sl_why_wakelock_min', 'held wakelocks %s min').replace('%s', m[1]);
+  m = /^ram_(\d+)gib$/.exec(s); if (m) return T('sl_why_ram_gib', '%s GB of RAM').replace('%s', m[1]);
+  m = /^default_fits_ram_(\d+)gib$/.exec(s); if (m) return T('sl_why_default_fits', 'the default already fits %s GB of RAM').replace('%s', m[1]);
+  m = /^secondary_([a-z0-9_-]+)$/.exec(s); if (m) return T('sl_why_secondary', 'denser secondary algorithm %s').replace('%s', m[1]);
   const k = s.split(';')[0];
   if (k.indexOf(',') > 0) return k.split(',').map(function (x) { return slWhy(x); }).join(', ');
   return SL_WHY[k] ? T('sl_why_' + k, SL_WHY[k]) : k.replace(/_/g, ' ');
@@ -14421,6 +14436,8 @@ function slTarget(t) {
   if (t === 'night') return T('sl_t_night', 'the night');
   if (t === 'wake') return T('sl_t_wake', 'wake time');
   if (t === 'day') return T('sl_t_morning', 'this morning');
+  if (t === 'procs') return T('sl_t_procs', 'cached processes');
+  if (t === 'apps') return T('sl_t_apps', 'the predicted apps');
   /* the unusual day's target is the governor's local day number: shown as that day's date */
   if (/^[0-9]{4,6}$/.test(String(t || ''))) return new Date(+t * 86400000).toLocaleDateString([], { day: '2-digit', month: '2-digit' });
   return String(t || '');
@@ -14470,6 +14487,24 @@ function slMeasured(g, cls, target) {
       : T('sl_m_wait', 'needs more data');
   }
   if (cls === 'morning') return T('sl_m_morning', 'file cache only, no app was started');
+  if (cls === 'thermal') {
+    const x = (g.games || []).filter(function (y) { return y.pkg === target; })[0];
+    if (!x) return T('sl_m_wait', 'needs more data');
+    const a = s6Lv(x.l0), b = s6Lv(x['l' + (parseInt(x.vs, 10) || 0)]);
+    const v = S6_VERDICT[x.verdict] ? T('s6_v_' + x.verdict, S6_VERDICT[x.verdict]) : T('sl_m_wait', 'needs more data');
+    if (!a || !b || !(+x.vs > 0)) return v;
+    return T('sl_m_thermal', 'drops in the second half %1 → %2 %, mean %3 → %4 fps').replace('%1', a.d2).replace('%2', b.d2).replace('%3', a.fps).replace('%4', b.fps) + ' · ' + v;
+  }
+  if (cls === 'zram') {
+    const z = g.s6.zram_last || {}, kb = parseInt(z.saved_kib, 10);
+    return z.result === 'ok' && isFinite(kb) && kb >= 0 ? T('sl_m_zram', 'last night saved %s MiB of zram').replace('%s', (kb / 1024).toFixed(1)) : T('sl_m_wait', 'needs more data');
+  }
+  if (cls === 'cached') {
+    if (g.kv.cached_hidden) return T('sl_m_cached_hidden', 'the system did not keep the value: the original is back and the lever is hidden');
+    const c = g.s6.cached_state || {};
+    return /^[0-9]+$/.test(c.checks || '') ? T('sl_m_cached', 'checked %1 times, put back by the system %2 times').replace('%1', c.checks).replace('%2', /^[0-9]+$/.test(c.overrides || '') ? c.overrides : '0') : T('sl_m_wait', 'needs more data');
+  }
+  if (cls === 'warm') return s6WarmEffect(g.s6.warm || {});
   if (cls === 'background') return T('sl_m_none', 'not measured on this phone (notifications have no local delay signal); opening the app lifts it');
   return '';
 }
@@ -14535,6 +14570,9 @@ function smartLogPaint() {
   const au = evoxSec(root, T('sl_h_auth', 'How far Smart may go'), 'evo-hero sl-auth');
   evoxNote(au, T('sl_auth_note', 'Report only shows what Smart would change. Ask waits for your yes below. Autopilot changes by itself within the daily limit. A class reports for its first 14 days whatever you choose; your own settings always win.'));
   SL_CLASSES.forEach(function (c) {
+    if (c[4] === 's6' && !g.cls[c[0]]) return;
+    if (c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') return;
+    if (c[0] === 'cached' && g.kv.cached_hidden) { evoxRow(au, T(c[2], c[3]), T('s6_cached_hidden', 'hidden: the system did not keep the value, the original is back')).setAttribute('data-sl-class', c[0]); return; }
     const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 };
     let v = T(SL_LEVELS[Math.max(0, Math.min(3, st.eff))][0], SL_LEVELS[Math.max(0, Math.min(3, st.eff))][1]);
     if (st.cfg >= 2 && st.eff < 2) v += ' · ' + T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need));
@@ -14554,6 +14592,8 @@ function smartLogPaint() {
   /* Smart V8 stage 5: the goal and the proof (U9/U10), the battery's goal (A3), habits (U4),
    * the unusual day (U12), the morning (A10), the fleet's order (U11). One read, no timer. */
   slGoalSection(root, g);
+  /* Smart V8 stage 6: games and heat (A6/R10, A7), night zram, cached processes, warm start. */
+  slHeatSection(root, g);
   /* 2. Proposals waiting for the user's answer */
   const pend = g.p.filter(function (p) { return p.state === 'pending'; });
   const ask = evoxSec(root, T('sl_h_ask', 'Waiting for your answer'), 'sl-ask');
@@ -14666,6 +14706,71 @@ function slGoalSection(root, g) {
     ? T('s5_morning_val', 'before %1 on the charger · %2').replace('%1', mo.wake).replace('%2', +mo.trusted > 0 ? T('s5_hb_trusted', 'trusted') : T('s5_hb_shadow_s', 'learning'))
     : T('sl_m_wait', 'needs more data')).setAttribute('data-s5', 'morning');
   if (+fl.hints > 0) evoxRow(sec, T('s5_fleet_row', 'Other phones’ hints'), T('s5_fleet_val', 'only change which test runs first (%s moved forward); never applied without a check here').replace('%s', fl.moved_first || '0'));
+}
+/* Smart V8 stage 6: what the governor measured for games and heat, and the kernel and memory
+ * levers. Only measured figures; zram appears only where the kernel can recompress. */
+const S6_ENV = { unknown: 'not measured yet', cool: 'cool', normal: 'usual', warm: 'warm', hot: 'hot' };
+const S6_VERDICT = { needs_sessions: 'needs more sessions', fewer_drops_same_average: 'fewer drops in the second half at the same average',
+  lower_average: 'lower average frame rate', no_difference: 'no difference measured' };
+function s6Dc(v) { const n = parseInt(v, 10); return isFinite(n) && n >= 0 ? (n / 10).toFixed(1) + ' °C' : '-'; }
+function s6Lv(v) {
+  const p = String(v || '').split(':');
+  if (p.length !== 6 || !(+p[0] > 0)) return null;
+  return { n: p[0], d2: (+p[3] / 10).toFixed(1), fps: (+p[4] / 10).toFixed(1) };
+}
+function s6WarmEffect(w) {
+  if (['faster', 'slower', 'no_difference'].indexOf(w.verdict) >= 0)
+    return T('s6_warm_eff', 'cold starts after a warm start %1 ms (%2), others %3 ms (%4)').replace('%1', w.after_ms || '-').replace('%2', w.after_n || '0')
+      .replace('%3', w.other_ms || '-').replace('%4', w.other_n || '0') + ' · ' + T('s6_warm_' + w.verdict, w.verdict === 'faster' ? 'faster' : w.verdict === 'slower' ? 'slower' : 'no difference');
+  return T('s6_warm_wait', 'needs launch data (%1 of 5 cold starts after a warm start, %2 of 5 others)').replace('%1', w.after_n || '0').replace('%2', w.other_n || '0');
+}
+function slHeatSection(root, g) {
+  const s6 = g.s6 || {}, th = s6.thermal;
+  const sec = evoxSec(root, T('s6_h', 'Games and heat'), 'sl-heat');
+  if (!th) { evoxNote(sec, T('s6_none', 'Smart has not written its games and heat summary yet.')); return; }
+  /* A7: the surroundings from the battery at rest */
+  let ev = S6_ENV[th.env] ? T('s6_env_' + th.env, S6_ENV[th.env]) : T('s6_env_unknown', 'not measured yet');
+  if (+th.rest_dc >= 0) ev += ' · ' + T('s6_env_rest', 'battery at rest %1, usual %2').replace('%1', s6Dc(th.rest_dc)).replace('%2', s6Dc(th.norm_dc));
+  if (+th.shift_c > 0) ev += ' · ' + T('s6_env_shift', 'Smart eases off %s °C earlier').replace('%s', String(+th.shift_c));
+  if (+th.heat_day > 0) ev += ' · ' + T('s6_env_heat_day', 'a hot day counts as an unusual day');
+  evoxRow(sec, T('s6_env_row', 'Surroundings'), ev).setAttribute('data-s6', 'env');
+  /* A7: the thermal budget of the session in front */
+  let bv = th.budget_min === 'holds' ? T('s6_budget_holds', 'temperature is not rising')
+    : /^[0-9]+$/.test(th.budget_min || '') ? T('s6_budget_min', '%s min to the thermal limit').replace('%s', th.budget_min)
+    : T('s6_budget_unknown', 'needs five minutes with the screen on');
+  if (+th.short > 0 && +th.len_min > 0) bv += ' · ' + T('s6_budget_short', 'shorter than the usual session (%s min)').replace('%s', th.len_min);
+  evoxRow(sec, T('s6_budget_row', 'Thermal budget'), bv, +th.short > 0).setAttribute('data-s6', 'budget');
+  /* A6/R10: the point of each game */
+  if (!g.games.length) evoxNote(sec, T('s6_games_none', 'No game sessions measured yet.'));
+  g.games.forEach(function (x) {
+    const ap = parseInt(x.applied, 10) || 0;
+    let v = ap > 0 ? T('s6_point', 'ceilings lowered by %s step(s)').replace('%s', String(ap)) : T('s6_point_none', 'the profile’s own ceilings');
+    v += ' · ' + (S6_VERDICT[x.verdict] ? T('s6_v_' + x.verdict, S6_VERDICT[x.verdict]) : T('sl_m_wait', 'needs more data'));
+    v += ' · ' + T('s6_sessions', '%s session(s)').replace('%s', /^[0-9]+$/.test(x.sessions || '') ? x.sessions : '0');
+    if (x.guard && x.guard !== '-') v += ' · ' + T('sl_why_guard', 'a guard fired');
+    evoxRow(sec, x.pkg, v, x.guard && x.guard !== '-').setAttribute('data-s6-game', x.pkg);
+  });
+  /* T6: only where the kernel can recompress (KRILIKD with a secondary algorithm) */
+  const z = s6.zram || {};
+  if (z.supported === '1') {
+    const zl = s6.zram_last || {}, kb = parseInt(zl.saved_kib, 10);
+    evoxRow(sec, T('sl_c_zram', 'Night zram recompression'), T('sl_why_secondary', 'denser secondary algorithm %s').replace('%s', /^[a-z0-9_-]+$/.test(z.algo || '') ? z.algo : '-')
+      + ' · ' + (zl.result === 'ok' && isFinite(kb) && kb >= 0 ? T('sl_m_zram', 'last night saved %s MiB of zram').replace('%s', (kb / 1024).toFixed(1)) : T('sl_m_wait', 'needs more data'))).setAttribute('data-s6', 'zram');
+  }
+  /* T7: hidden once the system did not keep the value */
+  const ca = s6.cached || {};
+  let cv;
+  if (g.kv.cached_hidden) cv = T('s6_cached_hidden', 'hidden: the system did not keep the value, the original is back');
+  else if (+ca.choice > 0) cv = T('s6_cached_val', '%1 for this RAM (%2)').replace('%1', String(+ca.choice)).replace('%2', slWhy(ca.why));
+  else cv = slWhy(ca.why || 'ram_unknown');
+  evoxRow(sec, T('sl_c_cached', 'Cached processes by RAM'), cv, !!g.kv.cached_hidden).setAttribute('data-s6', 'cached');
+  /* T10: never starts an app */
+  const w = s6.warm || {};
+  let wv = T('s6_warm_runs', '%1 warm starts, %2 more in report').replace('%1', /^[0-9]+$/.test(w.runs || '') ? w.runs : '0').replace('%2', /^[0-9]+$/.test(w.would || '') ? w.would : '0');
+  if (w.trusted !== '1') wv += ' · ' + T('s6_warm_untrusted', 'the next-app prediction is not trusted yet');
+  wv += ' · ' + s6WarmEffect(w);
+  evoxRow(sec, T('sl_c_warm', 'Warm start'), wv).setAttribute('data-s6', 'warm');
+  evoxNote(sec, T('s6_note', 'A game’s point only lowers the CPU and GPU ceilings, never below a floor, and the thermal limit always wins. Warm start only reads app files into memory; it never starts an app.'));
 }
 /* An actual entry (the Settings button) reads once; repaints of the same visit never do. */
 function cfgOpenEvolution() { uiSound('nav'); _evoPg.entry++; cfgShowGroup('evolution'); }
