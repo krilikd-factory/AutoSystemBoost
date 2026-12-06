@@ -12,6 +12,13 @@
 #                  in the 15 s before). Only counts and milliseconds are kept: no package names,
 #                  no exit descriptions, nothing about the apps leaves this script.
 #   status         the four metrics as key=value lines (the shell API for the stage-3 guards).
+#   win            Smart V8 stage 3 (T8): the visible tasks and their window mode (split screen,
+#                  freeform, picture in picture) from one bounded `dumpsys activity activities`
+#                  read - asked by the governor only when the top-app cgroup holds two apps, on that
+#                  app switch, at most every ten minutes. At most six "task|mode|package" lines.
+#   loops          Smart V8 stage 3 (T11): the apps that start themselves in the background most,
+#                  from the Zygisk guard's own history (or its ledger) - at most eight, marked when
+#                  they are system apps. Also done inside every scan. Lists, restricts nothing.
 #
 # One-shot: it starts no worker and loops on nothing.
 
@@ -23,6 +30,11 @@ LOCK="${ASB_MT_LOCK:-/dev/.asb/multitask.lock}"
 GSTATE="${ASB_MT_GOV_STATE:-/dev/.asb/state}"
 DUMPSYS="${ASB_DUMPSYS:-dumpsys}"
 LOGCAT="${ASB_LOGCAT:-logcat}"
+PM="${ASB_PM:-pm}"
+WOUT="${ASB_MT_WIN_OUT:-/dev/.asb/mt_win.txt}"
+LOUT="${ASB_MT_LOOPS_OUT:-$D/smart_bg_loops.txt}"
+ZHIST="${ASB_MT_ZG_HIST:-$D/zygisk_guard_hist}"
+ZRUN="${ASB_ZYGISK_RUN_DIR:-/dev/.asb/zygisk}"
 HERE="$(dirname "$0")"
 
 _now() { printf '%s' "${ASB_MT_NOW:-$(date +%s 2>/dev/null)}"; }
@@ -153,7 +165,67 @@ _scan() {
     echo "switch_cold_med_ms=${_cm:--1}"
   } > "$OUT.tmp" 2>/dev/null && mv -f "$OUT.tmp" "$OUT"
   { echo "exit_last=$_mx"; echo "launch_since=$(_num "$_ls" 0)"; } > "$ST.tmp" 2>/dev/null && mv -f "$ST.tmp" "$ST"
+  _loops >/dev/null 2>&1
   echo "result=ok exits_lowmem=$_lm launches=${_an:-0}"
+}
+
+# T8: the visible tasks, top down. Android prints "* Task{... A=<uid>:<package> ... visible=true
+# ... mode=<fullscreen|multi-window|freeform|pinned> ...}"; split screen is multi-window.
+_win() {
+  mkdir -p "${WOUT%/*}" 2>/dev/null
+  _wt="$(_now)"
+  {
+    echo "at=$_wt"
+    "$DUMPSYS" activity activities 2>/dev/null | head -n 800 | awk '
+      /\* Task\{/ && / visible=true/ {
+        m = "full"
+        if (match($0, / mode=[a-z-]+/)) {
+          v = substr($0, RSTART + 6, RLENGTH - 6)
+          if (v == "multi-window") m = "split"; else if (v == "freeform") m = "freeform"; else if (v == "pinned") m = "pip"
+        }
+        if (!match($0, / A=[0-9]+:[A-Za-z0-9_.]+/)) next
+        p = substr($0, RSTART + 3, RLENGTH - 3); sub(/^[0-9]+:/, "", p)
+        if (p !~ /[.]/ || seen[p]++) next
+        print "task|" m "|" p
+        if (++n >= 6) exit
+      }'
+  } > "$WOUT.tmp" 2>/dev/null && mv -f "$WOUT.tmp" "$WOUT"
+  _wn="$(grep -c '^task|' "$WOUT" 2>/dev/null)"
+  echo "result=ok tasks=${_wn:-0}"
+}
+
+# T11: background starts per app - the guard's history first (the same sum its status shows:
+# starts outside a session plus the waker starts, minus the ones the user opened), else the
+# ledger of this boot. days10: tenths of days the history spans (0 unknown).
+_loops() {
+  mkdir -p "${LOUT%/*}" 2>/dev/null
+  _lt="$(_now)"; _src=none; _d10=0; _rows=''
+  if [ -s "$ZHIST" ]; then
+    _rows="$(awk 'NF == 7 && $1 ~ /^[A-Za-z0-9_.]+$/ && $1 !~ /_zygote$/ { b = $2 + $3 - $4; if (b > 0) print b, $1 }' "$ZHIST" 2>/dev/null | sort -k1,1nr | head -n 8)"
+    _hf="$(sed -n '1s/^b [^ ]* \([0-9]*\)$/\1/p' "$ZHIST" 2>/dev/null)"
+    case "$_hf$_lt" in ''|*[!0-9]*) _d10=0 ;; *) [ "$_lt" -gt "$_hf" ] && _d10=$(( (_lt - _hf) * 10 / 86400 )) ;; esac
+    [ -n "$_rows" ] && _src=history
+  fi
+  if [ -z "$_rows" ]; then
+    _rows="$(cat "$ZRUN"/state.*.tsv 2>/dev/null | awk -F'\t' '$1 == "L" && $2 ~ /^[A-Za-z0-9_.]+$/ && $2 !~ /_zygote$/ { n[$2] += $4; t[$2] += $5 }
+      END { for (p in n) { b = n[p] - t[p]; if (b > 0) print b, p } }' | sort -k1,1nr | head -n 8)"
+    [ -n "$_rows" ] && { _src=ledger; _d10=0; }
+  fi
+  _usr=''
+  [ -n "$_rows" ] && _usr="$("$PM" list packages -3 2>/dev/null | sed -n 's/^package:\([A-Za-z0-9_.]*\).*/\1/p')"
+  {
+    echo "at=$_lt"
+    echo "src=$_src"
+    echo "days10=$_d10"
+    printf '%s\n' "$_rows" | while read -r _b _p; do
+      [ -n "$_p" ] || continue
+      _sy=1
+      if [ -n "$_usr" ] && printf '%s\n' "$_usr" | grep -qxF "$_p"; then _sy=0; fi
+      echo "loop|$_p|$_b|$_sy"
+    done
+  } > "$LOUT.tmp" 2>/dev/null && mv -f "$LOUT.tmp" "$LOUT"
+  _ln="$(grep -c '^loop|' "$LOUT" 2>/dev/null)"
+  echo "result=ok src=$_src loops=${_ln:-0}"
 }
 
 _status() {
@@ -171,6 +243,8 @@ case "${1:-}" in
   gfx) _gfx "${2:-}" ;;
   scan) _scan ;;
   status) _status ;;
-  *) echo 'usage: asb_multitask.sh gfx <package> | scan | status' >&2; exit 2 ;;
+  win) _win ;;
+  loops) _loops ;;
+  *) echo 'usage: asb_multitask.sh gfx <package> | scan | status | win | loops' >&2; exit 2 ;;
 esac
 exit 0

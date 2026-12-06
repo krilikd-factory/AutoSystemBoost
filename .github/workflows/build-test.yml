@@ -162,6 +162,9 @@ jobs:
             src/asb_multitask.h \
             src/asb_frameboost.h \
             src/asb_recipe.h \
+            src/asb_guard.h \
+            src/asb_memory.h \
+            src/asb_compound.h \
             src/build_ndk_release.sh \
             src/DSP/asb_dsp.c \
             src/DSP/asb_effect_abi.h \
