@@ -1,0 +1,45 @@
+# asb-lever-contract 1
+# Smart V8 (G1): every lever Smart may move, with its contract. A lever enters Smart only when all
+# six contract fields are written down; tests/asb_smart.sh (t_smart_v8_lever_contract) fails when
+# one is empty or "-", and asbdiag prints the summary. One line per lever:
+#   name|class|authority|bounds|owner|readback|rollback|benefit|guards|status
+# class:     lift, frame_threads, ceilings, lean, bus, radio, refresh_rate, gpu, background, doze,
+#            memory, charging, thermal, prefetch, recipe
+# authority: the level after the report-only period (owner's decision 06.12.2026): autopilot for
+#            lifts, frame threads and refresh rate; ask for background, Doze, memory and charging.
+#            Every new class starts report-only; a user's manual setting always wins.
+# bounds:    the values Smart may choose, nothing outside them
+# owner:     the one writer of the setting - Smart chooses, the owner applies (never a second writer)
+# readback:  how the write is checked by reading it back
+# rollback:  how the old value comes back
+# benefit:   what measures that it helped
+# guards:    what cancels the change when it gets worse (G3)
+# status:    active (acts now), report (report-only / shadow), planned (a later stage)
+radio|radio|autopilot|lte_light,5g_allowed|lab:lab_radio_file+asb_lte_screenoff.sh|lab_radio_file_reread|block_end,canary,safe_mode|energy_gauge_pairs|ceiling,jank,call|active
+wake_lift|lift|autopilot|unlock_lift_pct,minus15_floor50|governor_writer|ceiling_readback_writer|block_end,canary,safe_mode|energy_gauge_pairs_glances|jank_systemui|active
+membus_on|bus|autopilot|free,75,55_pct_of_bus_max|lab:asb_mem_apply|voter_max_freq_reread|own_value_restored,yield_on_foreign_write|energy_gauge_pairs|ceiling,jank,heat|active
+membus_off|bus|autopilot|free,50,lowest_step|lab:asb_mem_apply|voter_max_freq_reread|own_value_restored,screen_on,safe_mode|charge_counter_or_kernel_meter_pairs|bg_model,traffic|active
+membus_music|bus|autopilot|free,75,50_pct_of_bus_max|lab:asb_mem_apply|voter_max_freq_reread|own_value_restored,music_stop,safe_mode|charge_counter_pairs|traffic_x2|active
+app1|lean|autopilot|situation_lean_plus_minus_0.1|governor_fsm_bounds|fsm_bounds_in_force|block_end,canary,safe_mode|energy_gauge_pairs|jank,ceiling,heat,launch_time|active
+app2|lean|autopilot|situation_lean_plus_minus_0.1|governor_fsm_bounds|fsm_bounds_in_force|block_end,canary,safe_mode|energy_gauge_pairs|jank,ceiling,heat,launch_time|active
+app3|lean|autopilot|situation_lean_plus_minus_0.1|governor_fsm_bounds|fsm_bounds_in_force|block_end,canary,safe_mode|energy_gauge_pairs|jank,ceiling,heat,launch_time|active
+records_off|ceilings|autopilot|x0.75,x0.875,x1,x1.25,x1.5_sleep_ceilings|governor_writer|ceiling_readback_writer|records_check,screen_on,safe_mode|charge_counter_pairs|wake_latency,busy_share|active
+records_on|lean|autopilot|situation_lean_steps|governor_fsm_bounds|fsm_bounds_in_force|records_check,safe_mode|energy_gauge_pairs|jank,ceiling,heat|active
+unlock_lift|lift|autopilot|unlock_lift_s_0_10,unlock_lift_pct_50_100|governor_writer|ceiling_readback_writer|window_end,thermal_cap,profile_change|wake_window_late_frames|thermal,warm_die,jank|active
+cold_lift_length|lift|autopilot|half_to_double_unlock_lift_s_max_10s|governor_writer|ceiling_readback_writer|window_end,thermal_cap|cold_start_median|thermal,first_frame_time|active
+glance_lift|lift|autopilot|lift_share_minus20_floor50,2s|governor_writer|ceiling_readback_writer|first_touch_rearm,app_switch_rearm|glance_minute_power|precision_85pct_over_40,jank_systemui|active
+frame_boost|frame_threads|autopilot|uclamp_min_0_1024_smart_frame_boost|governor:sched_setattr_util_clamp_min|sched_getattr_after_write|previous_value_at_window_end,profile,thermal,exit|wake_window_late_frames|thermal,jank,supported_probe|report
+battery_hold|lift|autopilot|hold_or_release_per_app|governor_writer|ceiling_readback_writer|release_after_6_windows,recheck_21d|janky_frames_per_app|thermal,camera,game|active
+next_app|prefetch|autopilot|top3_of_32_apps_no_process_start|governor:asb_next_top3|shadow_hit3_scoring|back_to_shadow_under_60pct|hit3_precision|trusted_only,no_prelaunch|report
+refresh_rate|refresh_rate|autopilot|ltpo_peak_per_app_and_use|asb_ltpo_video.sh,asb_ltpo_touch.sh|settings_peak_refresh_reread|previous_peak_restored,manual_choice_wins|energy_pairs|jank,manual_refresh_change|planned
+gpu_per_app|gpu|autopilot|gpu_floor_ceiling_steps_per_app|governor_writer|devfreq_readback|block_end,canary|janky_frames_render|heat,energy|planned
+background_apps|background|ask|restriction_budget_grows_without_rollbacks|asb_bg_buckets.sh,asb_appops.sh|appops_and_bucket_reread|user_open_lifts_restriction,undo_button|screen_off_drain,background_starts|notification_delay,user_open,warm_returns|planned
+doze_night|doze|ask|faster_deep_idle_in_learned_sleep_window|asb_doze_apply.sh|deviceidle_constants_reread|day_defaults_at_wake,undo_button|night_drain_kernel_meter|alarms,important_notifications|planned
+memory_policy|memory|ask|swappiness,watermarks,mglru_per_ram_size|smart_dynamic_tune.sh|proc_sys_reread|previous_values_restored|warm_returns|warm_returns,post_switch_jank,memory_stalls|planned
+working_set|memory|ask|2_to_6_apps_by_ram_size|governor:asb_next_top3+asb_bg_buckets.sh|bucket_reread|set_emptied,undo_button|warm_returns|warm_returns,user_pin_wins|planned
+compress_cold|memory|ask|process_madvise_pageout_cached_apps_not_in_working_set|governor_krilikd_only|smaps_rollup_swap_reread|none_needed_pages_fault_back|warm_returns,free_memory_before_heavy_start|warm_returns,post_switch_jank|planned
+prefetch|prefetch|autopilot|file_cache_of_2_3_predicted_apps|governor:asb_next_top3|mincore_residency|none_needed_cache_evicts|cold_start_median|no_process_start,storage_io|planned
+wifi_radio|radio|autopilot|wifi_powersave,lte_screen_off_by_situation|asb_lte_screenoff.sh,asb_wifi_fallback.sh|setting_reread|previous_setting_restored|energy_pairs,traffic|call,tethering,link_drop|planned
+charge_to_wake|charging|ask|hold_cap_then_finish_by_learned_wake|asb_night_charge.sh|charge_control_reread|cap_released_on_unplug,early_alarm|hours_at_100pct,night_battery_temp|charge_below_target_at_unplug|planned
+thermal_point|thermal|autopilot|cpu_gpu_ceiling_steps_per_game|governor_writer|ceiling_readback_writer|thermal_veto_wins,session_end|frame_rate_stability|thermal_veto,heat|planned
+recipe_transfer|recipe|autopilot|values_below_profile_own_bounds|governor_fsm_bounds|fsm_bounds_in_force|profile_bounds_win|same_as_won_measure|profile_bounds|planned
