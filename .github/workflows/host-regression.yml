@@ -101,6 +101,10 @@ jobs:
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
           echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
           echo "ASB_UI_REQUIRE_BROWSER=1" >> "$GITHUB_ENV"
+          # Shared runners are about 3x slower than a desk host: perf tests check the improvement
+          # (sliced vs at once) instead of absolute millisecond budgets, and accept Auto switching
+          # to the simplified look for real jank (never for touches or errors).
+          echo "ASB_UI_TIMING=relative" >> "$GITHUB_ENV"
           echo "ASB_ESBUILD=$RUNNER_TEMP/pw/node_modules/.bin/esbuild" >> "$GITHUB_ENV"
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node -e 'require("playwright")'
           test "$("$RUNNER_TEMP/pw/node_modules/.bin/esbuild" --version)" = "$ESBUILD_VERSION"

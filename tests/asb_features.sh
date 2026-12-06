@@ -11338,6 +11338,9 @@ T0="$(mktemp -d)"; trap 'rm -rf "$T0"' EXIT
 scenario() {
 SH="$1"; T="$T0/$(printf '%s' "$SH" | tr -c 'a-z' '_')"
 rm -rf "$T"; mkdir -p "$T/bin" "$T/mod/config" "$T/psy" "$T/psyroot/usb" "$T/net/wlan0" "$T/run" "$T/logs"
+# Under busybox the phone runs busybox awk, not the host's gawk/mawk (test37 CI: `$2++` on a field is
+# a syntax error there and A8/R8 never recorded). Make the busybox lane use it.
+case "$SH" in busybox*) printf '#!/bin/sh\nexec busybox awk "$@"\n' > "$T/bin/awk"; chmod +x "$T/bin/awk" ;; esac
 cat > "$T/mod/config/governor.conf" <<'C'
 smart_refresh=3
 smart_bg_apps=2
