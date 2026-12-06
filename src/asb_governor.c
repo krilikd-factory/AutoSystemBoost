@@ -11576,8 +11576,8 @@ int main(int argc, char **argv) {
                         _q_prev_ms = _ri.now_ms;
                         if (_q_dt < 0 || _q_dt > 120000) _q_dt = 0;
                         if (!metrics.misc.screen_on) {
-                            if (g_rec_blk.active && asb_rec_is_off(g_rec_blk.ctx)) g_rec_q_rec_s += _q_dt / 1000.0;
-                            if (g_lab_off.active && !g_lab_off.evo) g_rec_q_lab_s += _q_dt / 1000.0;
+                            if (g_rec_blk.active && asb_rec_is_off(g_rec_blk.ctx)) g_rec_q_rec_s += (double)_q_dt / 1000.0;
+                            if (g_lab_off.active && !g_lab_off.evo) g_rec_q_lab_s += (double)_q_dt / 1000.0;
                             if (g_rec_q_rec_s + g_rec_q_lab_s > 345600.0) { g_rec_q_rec_s /= 2; g_rec_q_lab_s /= 2; }
                         }
                         static int _q_owner = 0;   /* 1 records, 2 lab: the last stretch given */

@@ -2425,7 +2425,20 @@ lk_epoch_prepare_resume() {
 
 lk_epoch_runtime_guard() {
   _erg_new="$(lk_epoch_identity)"
-  [ -n "$_erg_new" ] && [ "$_erg_new" != "${LK_CAPTURE_IDENTITY:-}" ] || return 1
+  if [ -z "$_erg_new" ] || [ "$_erg_new" = "${LK_CAPTURE_IDENTITY:-}" ]; then
+    LK_EPOCH_PENDING=""
+    return 1
+  fi
+  # Field log 5927 (test36): a KernelSU hot install swaps the module folder while the capture
+  # runs, so one tick can hash a half-copied module. That split the capture into a 157 s epoch
+  # with the old identity on both sides. Rotate only once the same new identity is read on two
+  # ticks in a row, with module.prop in place.
+  _erg_mod="${LK_MODDIR:-${MODDIR:-$(lk_resolve_moddir 2>/dev/null)}}"
+  if [ "$_erg_new" != "${LK_EPOCH_PENDING:-}" ] || [ ! -f "$_erg_mod/module.prop" ]; then
+    LK_EPOCH_PENDING="$_erg_new"
+    return 1
+  fi
+  LK_EPOCH_PENDING=""
   lk_stage epoch_rotate
   lk_phase_ledger_accumulate
   lk_phase_ledger_flush
