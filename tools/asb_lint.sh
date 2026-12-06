@@ -1087,8 +1087,9 @@ if [ -f "$_cfg" ] && [ -f "$_gconf" ]; then
   #
   # A set comparison answers the real question: does every field have a key, and every key
   # a field. It also names the offender instead of printing two numbers.
-  _sm_fields=$(grep -oE "int[[:space:]]+smart_[a-z0-9_]+[[:space:]]*;" "$_cfg" \
-               | sed 's/^int[[:space:]]*//; s/[[:space:]]*;$//' | sort -u)
+  # A text key (Smart V8 stage 3: smart_ws_pins) is a char array field.
+  _sm_fields=$(grep -oE "(int|char)[[:space:]]+smart_[a-z0-9_]+(\[[0-9]+\])?[[:space:]]*;" "$_cfg" \
+               | sed 's/^int[[:space:]]*//; s/^char[[:space:]]*//; s/\[[0-9]*\]//; s/[[:space:]]*;$//' | sort -u)
   # Anchored, because .*int is greedy: "int smart_pkg_plaintext;" contains a second "int"
   # inside the field name, so the unanchored form matched up to THAT one and produced
   # "ext". The check then reported a mismatch it had manufactured itself - twice, for the

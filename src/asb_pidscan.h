@@ -33,6 +33,8 @@ static const char *const g_ps_watch[] = {
     "com.google.android.apps.nexuslauncher",
     /* the ROM's screen recorders */
     "com.oplus.screenrecorder", "com.coloros.screenrecorder", "com.oneplus.screenrecord",
+    /* Smart V8 (T9): the compiler a background dexopt job runs */
+    "/apex/com.android.art/bin/dex2oat64", "/apex/com.android.art/bin/dex2oat32",
     NULL
 };
 typedef struct { int pid; long seen; } asb_ps_slot_t;

@@ -74,6 +74,7 @@ _protected() {
       return 0 ;;
   esac
   grep -qxF "$1" "$KEEP" 2>/dev/null && return 0
+  grep -qxF "$1" "${ASB_WS_FILE:-$D/smart_working_set}" 2>/dev/null && return 0   # Smart V8 (T2): the working set in force
   grep -q "^$1|" "$NFL" 2>/dev/null && return 0
   grep -qxF "$1" "$LSPMOD" 2>/dev/null && return 0
   dumpsys deviceidle whitelist 2>/dev/null | grep -qE "^user,$1,"  && return 0

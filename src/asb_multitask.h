@@ -91,6 +91,10 @@ static long g_mt_exit[6] = { -1, -1, -1, -1, -1, -1 };   /* lowmem, system, user
 static long g_mt_sw[6] = { -1, -1, -1, -1, -1, -1 };     /* n, med, warm n, warm med, cold n, cold med */
 static long g_mt_scan_at = 0;
 static long g_mt_off_since = 0;
+/* Smart V8 stage 3 (T2): every switch into an app seen before, at least a minute away - the
+ * working set counts how often the user comes back. cls: 1 warm, 0 cold, -1 not classified
+ * (under 30 min away, or no process found). */
+static void (*g_mt_return_cb)(uint64_t h, const char *pkg, long away_s, int cls, long wall) = NULL;
 /* wired by the governor: spawn the runtime script with these arguments (budgeted); tests mock */
 static void (*g_mt_ask)(const char *args) = NULL;
 /* the age in seconds of the app's main process, -1 not found; tests mock */
@@ -187,8 +191,10 @@ static int asb_mt_front(uint64_t h, const char *pkg, long wall) {
     asb_mt_app_t *a = asb_mt_app(h, 1);
     if (h != g_mt_front) {
         long away = (a && a->last_front > 0 && wall >= (long)a->last_front) ? wall - (long)a->last_front : -1;
+        int rcls = -1;
         if (away >= g_mt_away_s[0]) {
             long age = (g_mt_age_fn ? g_mt_age_fn : asb_mt_age_impl)(pkg);
+            rcls = age < 0 ? -1 : (age <= ASB_MT_COLD_S ? 0 : 1);
             for (int b = 0; b < 3; b++) {
                 if (away < g_mt_away_s[b]) break;
                 g_mt.ret[b]++;
@@ -198,6 +204,7 @@ static int asb_mt_front(uint64_t h, const char *pkg, long wall) {
             }
             ret = 1;
         }
+        if (g_mt_return_cb && away >= 60) g_mt_return_cb(h, pkg, away, rcls, wall);
         /* (c) sample the first seconds after a switch into an app seen before */
         if (a && a->last_front > 0 && g_mt_js == 0 && g_mt_ask && pkg && *pkg &&
             (g_mt_jlast_wall == 0 || wall - g_mt_jlast_wall >= ASB_MT_JANK_GAP_S || wall < g_mt_jlast_wall)) {
