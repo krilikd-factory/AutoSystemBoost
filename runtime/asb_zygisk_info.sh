@@ -71,9 +71,17 @@ _asb_krz_runtime() {
   case "$_kz_up$_kz_mt$_kz_now" in *[!0-9]*|'') _kz_fresh=unknown ;; *)
     [ "$_kz_mt" -lt $((_kz_now - _kz_up - 5)) ] && _kz_fresh=stale_from_previous_boot ;; esac
   _kz_mon="$(_krz_val "$_kz_prop" monitor_status)"; [ -n "$_kz_mon" ] || _kz_mon=unknown
-  _kz_zy=''; _kz_dm=''; _kz_ok=1
+  # KriZygisk v3.3: how Zygote is caught this boot (monitor_mode, one line, no schema). With the
+  # KRILIKD exec gate the kernel reports Zygote execs and init is not traced, although
+  # monitor_status still says "tracing": the device page then shows exec_gate. Fixed codes only.
+  _kz_mm="$(head -n 1 "$_kz_dir/monitor_mode" 2>/dev/null | tr -d '\r' | tr 'A-Z' 'a-z' | tr -cd 'a-z_' | cut -c1-40)"
+  case "$_kz_mm" in exec_gate|ptrace_init|ptrace_init_detached|ptrace_init_after_gate_safemode) ;; '') _kz_mm='' ;; *) _kz_mm=unknown ;; esac
+  _kz_zy=''; _kz_dm=''; _kz_ok=1; _kz_z32=''
   for _kz_k in $(sed -n 's/^\(zygote_[0-9a-z_]*_status\)=.*/\1/p' "$_kz_prop" 2>/dev/null | head -n 4); do
     _kz_v="$(_krz_val "$_kz_prop" "$_kz_k")"; _kz_a="$(printf '%s' "$_kz_k" | sed 's/^zygote_//; s/_status$//' | tr -cd 'a-z0-9_')"
+    # zygote_32_status=unsupported: a 32-bit Zygote started next to the 64-bit one and its apps
+    # run without modules (KriZygisk v3.3). Information, not a partial runtime.
+    if [ "$_kz_a" = 32 ] && [ "$_kz_v" = unsupported ]; then _kz_z32=unsupported; continue; fi
     _kz_zy="${_kz_zy:+$_kz_zy, }$_kz_a=${_kz_v:-unknown}"; [ "$_kz_v" = injected ] || _kz_ok=0
   done
   for _kz_k in $(sed -n 's/^\(daemon_[0-9a-z_]*_status\)=.*/\1/p' "$_kz_prop" 2>/dev/null | head -n 4); do
@@ -89,8 +97,12 @@ _asb_krz_runtime() {
   else _kz_rt=not_running; fi
   _emit zygisk_provider runtime_state "$_kz_rt"
   _emit zygisk_provider active_evidence 'KriZygisk status interface (monitor, zygote, daemon)'
-  _emit zygisk_provider krizygisk_monitor "$_kz_mon"
+  _kz_shown="$_kz_mon"
+  [ "$_kz_mm" = exec_gate ] && [ "$_kz_mon" = tracing ] && _kz_shown=exec_gate
+  _emit zygisk_provider krizygisk_monitor "$_kz_shown"
+  [ -n "$_kz_mm" ] && _emit zygisk_provider krizygisk_monitor_mode "$_kz_mm"
   _emit zygisk_provider krizygisk_zygote "${_kz_zy:-unknown}"
+  [ -n "$_kz_z32" ] && _emit zygisk_provider krizygisk_zygote32 'unsupported (32-bit apps run without modules)'
   _emit zygisk_provider krizygisk_daemon "${_kz_dm:-unknown}"
   _kz_w="$_kz_dir/watcher.status"
   if [ -r "$_kz_w" ]; then

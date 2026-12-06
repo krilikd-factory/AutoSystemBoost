@@ -1,0 +1,646 @@
+#!/system/bin/sh
+# Smart V8 stage 4: the authority desk. One place decides how far Smart may go per lever class
+# (report, ask, autopilot), keeps the proposals the user accepts or declines, the daily limit of
+# automatic changes (G4) and the journal of every change with its undo and "don't touch" (G5, in
+# the Evolution journal format). It never writes another owner's setting: the governor chooses
+# the refresh ceiling and asb_ltpo_touch.sh applies it; asb_smart7.sh restricts and restores a
+# background app; asb_doze_apply.sh and asb_night_charge.sh read the grant files written here.
+# Runs on the service's five-minute pass and from the WebUI. Starts no worker, polls nothing.
+#
+#   status | tick | accept <id> | decline <id> | undo <seq> | notouch <pkg> on|off | verify | restore-all
+MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
+D="${ASB_AU_DIR:-/data/adb/asb/smart_auth}"
+CONF="${ASB_AU_CONF:-$MODDIR/config/governor.conf}"
+RSTATE="${ASB_AU_STATE:-/dev/.asb/state}"
+SUM="${ASB_AU_SUM:-/dev/.asb/smart_authority.txt}"
+T11="${ASB_AU_T11:-/dev/.asb/smart_r5_candidates}"
+WS="${ASB_AU_WS:-/data/adb/asb/smart_working_set}"
+PSY="${ASB_AU_PSY:-/sys/class/power_supply/battery}"
+PSYROOT="${ASB_AU_PSYROOT:-${PSY%/*}}"
+KE="${ASB_AU_KE:-/sys/kernel/krilikd/energy}"
+NETD="${ASB_AU_NET:-/sys/class/net}"
+S7="${ASB_AU_S7:-$MODDIR/runtime/asb_smart7.sh}"
+EVO="${ASB_AU_EVO:-$MODDIR/runtime/asb_evolution.sh}"
+DOZE="${ASB_AU_DOZE:-$MODDIR/runtime/asb_doze_apply.sh}"
+NCH="${ASB_AU_NC:-$MODDIR/runtime/asb_night_charge.sh}"
+SAFE="${ASB_AU_SAFE:-/dev/.asb/safe_mode}"
+LOGROOT="${ASB_AU_LOGS:-/sdcard/ASB/logs}"
+LOGLOCK="${ASB_AU_LOGLOCK:-/data/adb/asb/logkit/full_day_webui.lock/output_dir}"
+KEEP="${ASB_AU_KEEP:-/data/adb/asb/doze_whitelist_keep}"
+NFL="${ASB_AU_NOTIF:-/data/adb/asb/notif_fix}"
+S7EVID="${ASB_AU_S7EVID:-/data/adb/asb/smart7/evidence}"
+REPORT_DAYS=14
+[ -f "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
+command -v asb_set_get >/dev/null 2>&1 || asb_set_get() { settings get "$1" "$2" 2>/dev/null; }
+CLASSES='refresh background doze radio charging quiet_night'
+
+_now() { case "${ASB_AU_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_AU_NOW" ;; esac; }
+_mod() {
+  case "${ASB_AU_MIN:-}" in ''|*[!0-9]*) ;; *) echo "$ASB_AU_MIN"; return 0 ;; esac
+  _mh="$(date +'%H %M' 2>/dev/null)"; _h="${_mh%% *}"; _m="${_mh##* }"
+  case "$_h$_m" in ''|*[!0-9]*) echo 720 ;; *) echo $((1$_h * 60 + 1$_m - 6100)) ;; esac
+}
+_num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; return 0; }
+_pkgok() {
+  case "$1" in ''|*[!A-Za-z0-9_.]*|.*|*..*|*.) return 1 ;; *.*) return 0 ;; esac
+  return 1
+}
+_cfg() {
+  _cv="$(grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -n 1 | sed 's/^[^=]*=//' | tr -d ' \r')"
+  printf '%s\n' "${_cv:-$2}"
+}
+_st() { sed -n "s/^$1=//p" "$RSTATE" 2>/dev/null | head -n 1 | tr -d ' \r'; }
+_rd() { _rv=""; [ -r "$1" ] && read -r _rv < "$1" 2>/dev/null; printf '%s\n' "$_rv" | tr -d ' \r'; }
+_key() {
+  case "$1" in
+    refresh) echo smart_refresh ;; background) echo smart_bg_apps ;; doze) echo smart_doze ;;
+    radio) echo smart_radio ;; charging) echo smart_charge_wake ;; quiet_night) echo smart_quiet_night ;;
+  esac
+}
+_def() { case "$1" in refresh) echo 3 ;; radio) echo 1 ;; *) echo 2 ;; esac; }
+_level() {
+  _lv="$(_cfg "$(_key "$1")" "$(_def "$1")")"
+  _num "$_lv" || _lv="$(_def "$1")"
+  [ "$_lv" -gt 3 ] && _lv=3
+  [ "$1" = radio ] && [ "$_lv" -gt 1 ] && _lv=1
+  echo "$_lv"
+}
+_days() { awk -F'|' -v c="$1" '$1 == c { print $2 + 0; f = 1 } END { if (!f) print 0 }' "$D/ladder" 2>/dev/null; }
+_eff() {
+  _el="$(_level "$1")"
+  [ "$_el" -le 1 ] && { echo "$_el"; return 0; }
+  _ed="$(_days "$1")"; _num "$_ed" || _ed=0
+  [ "$_ed" -ge "$REPORT_DAYS" ] && echo "$_el" || echo 1
+}
+_limit() { _dl="$(_cfg smart_daily_changes 2)"; _num "$_dl" || _dl=2; [ "$_dl" -gt 10 ] && _dl=10; echo "$_dl"; }
+
+_journal() {
+  JSEQ=0
+  mkdir -p "$D" 2>/dev/null
+  _jo="$(ASB_EVO_DIR="$D" MODDIR="$MODDIR" ASB_EVO_NOW="${ASB_AU_NOW:-}" sh "$EVO" note "$1" "$2" 2>/dev/null)"
+  case "$_jo" in *result=recorded*) ;; *) return 1 ;; esac
+  JSEQ="$(tail -n 1 "$D/journal" 2>/dev/null | cut -d'|' -f1)"
+  _num "$JSEQ" || JSEQ=0
+  return 0
+}
+_used() {
+  [ -s "$D/journal" ] || { echo 0; return 0; }
+  awk -F'|' -v now="$(_now)" '$3 == "note:apply" && $4 ~ /(^|;)by=smart(;|$)/ && now - $2 < 86400 && now >= $2 { n++ } END { print n + 0 }' "$D/journal"
+}
+_granted() { awk -F'|' -v c="$1" -v t="$2" '$1 == c && $2 == t { print; exit }' "$D/granted" 2>/dev/null; }
+_notouch() { grep -qxF "$1" "$D/notouch" 2>/dev/null; }
+_ws() { grep -qxF "$1" "$WS" 2>/dev/null || grep -q "^$1|" "$WS" 2>/dev/null; }
+_prot() {
+  grep -qxF "$1" "$KEEP" 2>/dev/null && return 0
+  [ -s "$NFL" ] && cut -d'|' -f1 "$NFL" 2>/dev/null | grep -qxF "$1" && return 0
+  printf '%s\n' "$1" | grep -Eq 'authenticator|\.auth\.|\.otp\.|twofactor|passkey|\.mfa\.|bluetooth|wearable|\.wear\.|watch|fitbit|garmin|amazfit|zepp|huami|health|truecaller|callerid|callblock|vpn|wireguard|\.clock|alarm|maps|navi|waze|^org\.telegram\.|^com\.whatsapp|^org\.thoughtcrime\.securesms|^im\.vector\.|^com\.viber\.|^com\.discord$|^com\.Slack$|^com\.microsoft\.teams|^com\.skype\.|^jp\.naver\.line\.|^com\.facebook\.orca$|^com\.kakao\.talk$|^com\.tencent\.mm$|^com\.wire$|^ch\.threema\.|^com\.google\.android\.gm$|^com\.microsoft\.office\.outlook$|\.mail|\.email|^com\.zoom\.|^us\.zoom\.|launcher|\.home$|inputmethod|keyboard|^com\.android\.|^com\.google\.android\.gms|^com\.oplus\.|^com\.coloros\.|^com\.heytap\.|^com\.oneplus\.'
+}
+_userapp() {
+  if [ -s "$S7EVID" ] && grep -q "^i|$1|" "$S7EVID" 2>/dev/null; then return 0; fi
+  _ua="$D/user_apps"
+  _uat="$(head -n 1 "$_ua" 2>/dev/null)"; _num "$_uat" || _uat=0
+  if [ $(( $(_now) - _uat )) -ge 86400 ] || [ $(( $(_now) - _uat )) -lt 0 ]; then
+    { _now; pm list packages -3 2>/dev/null | sed -n 's/^package:\([A-Za-z0-9_.]*\).*/\1/p' | head -n 600; } > "$_ua.t" 2>/dev/null && mv -f "$_ua.t" "$_ua"
+  fi
+  sed 1d "$_ua" 2>/dev/null | grep -qxF "$1"
+}
+_set_line() {
+  _sf="$1"; _sk="$2"; _sl="$3"
+  { [ -f "$_sf" ] && awk -F'|' -v k="$_sk" '$1 != k' "$_sf"; [ -n "$_sl" ] && printf '%s\n' "$_sl"; } > "$_sf.t" 2>/dev/null && mv -f "$_sf.t" "$_sf"
+}
+_get_line() { awk -F'|' -v k="$1" '$1 == k { print; exit }' "$D/last" 2>/dev/null | cut -d'|' -f2; }
+_put_last() { _set_line "$D/last" "$1" "$1|$2"; }
+
+_night() {
+  NREADY=0; NSLEEP=-1; NWAKE=-1
+  _nr="$(_st night_auto_ready)"; _ns="$(_st night_sleep_min)"; _nw="$(_st night_wake_min)"
+  if [ "$_nr" = 1 ] && _num "$_ns" && _num "$_nw"; then NREADY=1; NSLEEP="$_ns"; NWAKE="$_nw"; fi
+}
+_in_win() {
+  [ "$NREADY" = 1 ] || return 1
+  _iw="$(_mod)"; _ia=$(( ($1 + 1440) % 1440 )); _ib=$(( ($2 + 1440) % 1440 ))
+  if [ "$_ia" -gt "$_ib" ]; then [ "$_iw" -ge "$_ia" ] || [ "$_iw" -lt "$_ib" ]; else [ "$_iw" -ge "$_ia" ] && [ "$_iw" -lt "$_ib" ]; fi
+}
+_hm() { printf '%02d:%02d' $(( ($1 + 1440) % 1440 / 60 )) $(( ($1 + 1440) % 60 )); }
+_plugged() {
+  for _pn in usb ac wireless dc; do [ "$(_rd "$PSYROOT/$_pn/online")" = 1 ] && return 0; done
+  case "$(_rd "$PSY/status")" in Charging|Full) return 0 ;; esac
+  return 1
+}
+_screen_on() { [ "$(_st screen)" = 1 ]; }
+_energy() {
+  if [ -r "$KE" ]; then
+    _ke="$(awk -F= '$1 == "contract" { c = $2 } $1 == "source" { s = $2 } $1 == "sleep_uah" { a = $2; n++ } $1 == "awake_uah" { b = $2; n++ }
+      END { if (c == 1 && s ~ /^battery/ && n == 2) print a + b }' "$KE" 2>/dev/null)"
+    _num "$_ke" && { echo "krilikd $_ke"; return 0; }
+  fi
+  _cc="$(_rd "$PSY/charge_counter")"
+  _num "$_cc" && { echo "charge_counter $_cc"; return 0; }
+  echo "none 0"
+}
+_aod() {
+  for _ak in secure:doze_always_on secure:aod_mode system:aod_mode secure:oplus_aod_switch system:oplus_customize_aod_switch; do
+    _av="$(asb_set_get "${_ak%%:*}" "${_ak##*:}" 2>/dev/null | tr -d ' \r')"
+    case "$_av" in ''|null) continue ;; 0) echo 0; return 0 ;; *) echo 1; return 0 ;; esac
+  done
+  echo -
+}
+
+_alarm_read() {
+  _ar="$(_get_line alarm_read)"; _num "$_ar" || _ar=0
+  [ $(( $(_now) - _ar )) -ge 1800 ] || [ $(( $(_now) - _ar )) -lt 0 ] || return 0
+  _put_last alarm_read "$(_now)"
+  _t=""; command -v timeout >/dev/null 2>&1 && _t="timeout 5"
+  _al="$($_t dumpsys alarm 2>/dev/null | awk '
+    /[Nn]ext alarm clock|nextAlarmClock|NextAlarmClock/ { f = 1; c = 0 }
+    f { c++; s = $0
+        if (match(s, /time[:=][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]/)) { print substr(s, RSTART + 5, 10); exit }
+        if (c > 6) f = 0 }')"
+  _num "$_al" || _al=0
+  _put_last alarm "$_al"
+}
+_alarm_min() {
+  _aa="$(_get_line alarm)"; _num "$_aa" || { echo -1; return 0; }
+  [ "$_aa" -gt "$(_now)" ] && [ $(( _aa - $(_now) )) -lt 86400 ] || { echo -1; return 0; }
+  echo $(( ( $(_mod) + (_aa - $(_now)) / 60 ) % 1440 ))
+}
+
+_proposal() {
+  _pc="$1"; _pt="$2"; _pv="$3"; _pw="$4"
+  awk -F'|' -v c="$_pc" -v t="$_pt" -v now="$(_now)" '$2 == c && $3 == t && ($7 == "pending" || ($7 == "declined" && now - $6 < 30 * 86400)) { f = 1 } END { exit !f }' "$D/proposals" 2>/dev/null && return 0
+  _pn="$(_rd "$D/pseq")"; _num "$_pn" || _pn=0; _pn=$((_pn + 1)); echo "$_pn" > "$D/pseq"
+  printf '%s|%s|%s|%s|%s|%s|pending\n' "$_pn" "$_pc" "$_pt" "$_pv" "$_pw" "$(_now)" >> "$D/proposals"
+  _journal proposal "id=$_pn;class=$_pc;target=$_pt;value=$_pv;why=$_pw"
+}
+_would() {
+  _wd="$(awk -F'|' -v c="$1" -v t="$2" '$1 == c && $2 == t { print int($5 / 86400); exit }' "$D/would" 2>/dev/null)"
+  [ "$_wd" = "$(( $(_now) / 86400 ))" ] && return 0
+  _wn="$(awk -F'|' -v c="$1" -v t="$2" '$1 == c && $2 == t { print $3 + 0; exit }' "$D/would" 2>/dev/null)"; _num "$_wn" || _wn=0
+  { [ -f "$D/would" ] && awk -F'|' -v c="$1" -v t="$2" '!($1 == c && $2 == t)' "$D/would" | tail -n 40; printf '%s|%s|%s|%s|%s\n' "$1" "$2" $((_wn + 1)) "$3" "$(_now)"; } > "$D/would.t" && mv -f "$D/would.t" "$D/would"
+}
+_measuring() {
+  [ "$1" = refresh ] && grep -q '^r1|[^|]*|[^|]*|testing|' "$SUM" 2>/dev/null && return 0
+  awk -F'|' -v c="$1" -v now="$(_now)" '$1 == c && $4 == "smart" && now - $5 < 86400 { f = 1 } END { exit !f }' "$D/granted" 2>/dev/null
+}
+_auto_ok() {
+  [ "${AUTO_DONE:-0}" = 0 ] || return 1
+  [ "$(_used)" -lt "$(_limit)" ] || return 1
+  _measuring "$1" && return 1
+  return 0
+}
+_held() {
+  awk -F'|' -v c="$1" -v t="$2" -v now="$(_now)" '$1 == c && $2 == t && now >= $3 && now - $3 < $4 { f = 1 } END { exit !f }' "$D/held" 2>/dev/null
+}
+_hold() {
+  { [ -f "$D/held" ] && awk -F'|' -v c="$1" -v t="$2" -v now="$(_now)" '!($1 == c && $2 == t) && now - $3 < $4' "$D/held"; printf '%s|%s|%s|%s\n' "$1" "$2" "$(_now)" "$3"; } | tail -n 64 > "$D/held.t" 2>/dev/null && mv -f "$D/held.t" "$D/held"
+}
+_offer() {
+  _oc="$1"; _ot="$2"; _ov="$3"; _ow="$4"
+  _granted "$_oc" "$_ot" | grep -q . && return 0
+  _held "$_oc" "$_ot" && return 0
+  case "$(_eff "$_oc")" in
+    3) if _auto_ok "$_oc"; then _grant "$_oc" "$_ot" "$_ov" smart "$_ow" auto && AUTO_DONE=1; fi ;;
+    2) _proposal "$_oc" "$_ot" "$_ov" "$_ow" ;;
+    1) _would "$_oc" "$_ot" "$_ow" ;;
+  esac
+  return 0
+}
+
+_grant() {
+  _gc="$1"; _gt="$2"; _gv="$3"; _gb="$4"; _gw="$5"; _gi="$6"
+  _granted "$_gc" "$_gt" | grep -q . && return 0
+  case "$_gc" in
+    background)
+      _so="$(MODDIR="$MODDIR" sh "$S7" apply budget "$_gt" smart 2>/dev/null)"
+      _gv="$(printf '%s\n' "$_so" | sed -n 's/^id=//p' | head -n 1)"
+      _num "$_gv" || return 1 ;;
+    refresh|doze|charging|quiet_night) ;;
+    *) return 1 ;;
+  esac
+  _journal apply "id=$_gi;class=$_gc;target=$_gt;value=$_gv;why=$_gw;by=$_gb" || true
+  printf '%s|%s|%s|%s|%s|%s\n' "$_gc" "$_gt" "$_gv" "$_gb" "$(_now)" "$JSEQ" >> "$D/granted"
+  [ -s "$D/proposals" ] && awk -F'|' -v OFS='|' -v c="$_gc" -v t="$_gt" -v now="$(_now)" '$2 == c && $3 == t && $7 == "pending" { $7 = "accepted"; $6 = now } { print }' "$D/proposals" > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
+  case "$_gc" in
+    doze|quiet_night) _doze_sync ;;
+    charging) _charge_sync ;;
+  esac
+  return 0
+}
+_revoke() {
+  _rc="$1"; _rt="$2"; _rk="$3"; _rw="$4"; _rb="$5"
+  _rl="$(_granted "$_rc" "$_rt")"
+  [ -n "$_rl" ] || return 1
+  _rv="$(printf '%s' "$_rl" | cut -d'|' -f3)"; _rs="$(printf '%s' "$_rl" | cut -d'|' -f6)"
+  awk -F'|' -v c="$_rc" -v t="$_rt" '!($1 == c && $2 == t)' "$D/granted" > "$D/granted.t" 2>/dev/null && mv -f "$D/granted.t" "$D/granted"
+  _rr=restored
+  case "$_rc" in
+    background) MODDIR="$MODDIR" sh "$S7" undo "$_rv" 2>/dev/null | grep -q 'restore=external' && _rr=external ;;
+    refresh) { [ -f "$D/undo" ] && awk -F'|' -v t="$_rt" '!($1 == "refresh" && $2 == t)' "$D/undo" | tail -n 15; printf 'refresh|%s|%s\n' "$_rt" "$(_now)"; } > "$D/undo.t" && mv -f "$D/undo.t" "$D/undo" ;;
+    doze) _doze_sync ;;
+    quiet_night) _qn_release; _doze_sync ;;
+    charging) _charge_sync ;;
+  esac
+  _journal "$_rk" "ref=$_rs;class=$_rc;target=$_rt;value=$_rv;why=$_rw;by=$_rb;result=$_rr" || true
+  case "$_rk:$_rw" in
+    rollback:*) _hold "$_rc" "$_rt" 1209600 ;;
+    *:undo|*:dont_touch) _hold "$_rc" "$_rt" 2592000 ;;
+  esac
+  return 0
+}
+
+_doze_want() {
+  [ "$(_cfg doze_level stock)" = stock ] || return 1
+  { _granted doze night | grep -q .; } || { _granted quiet_night night | grep -q .; } || return 1
+  _in_win $((NSLEEP + 15)) $((NWAKE - 20)) || return 1
+  _am="$(_alarm_min)"
+  if [ "$_am" -ge 0 ] 2>/dev/null; then
+    _left=$(( (_am - $(_mod) + 1440) % 1440 ))
+    [ "$_left" -gt 30 ] || return 1
+  fi
+  return 0
+}
+_doze_sync() {
+  _night
+  _dw=0; _doze_want && _dw=1
+  _dh=0; [ -f "$D/doze_night" ] && _dh=1
+  [ "$_dw" = "$_dh" ] && return 0
+  if [ "$_dw" = 1 ]; then echo "since=$(_now)" > "$D/doze_night"; else rm -f "$D/doze_night"; fi
+  [ -f "$DOZE" ] && MODDIR="$MODDIR" ASB_DOZE_SMART="$D/doze_night" sh "$DOZE" >/dev/null 2>&1
+  return 0
+}
+_charge_sync() {
+  _night
+  if [ "$(_cfg night_charge_enable 0)" != 1 ] && _granted charging wake | grep -q . && [ "$NREADY" = 1 ]; then
+    _lead="$(_get_line lead)"; _num "$_lead" || _lead=60
+    _end=$(( (NWAKE - _lead + 1440) % 1440 ))
+    _am="$(_alarm_min)"
+    if [ "$_am" -ge 0 ] 2>/dev/null; then
+      _ae=$(( (_am - _lead - 15 + 1440) % 1440 ))
+      _dE=$(( (_end - NSLEEP + 1440) % 1440 )); _dA=$(( (_ae - NSLEEP + 1440) % 1440 ))
+      [ "$_dA" -lt "$_dE" ] && [ "$_dA" -gt 0 ] && _end="$_ae"
+    fi
+    _new="start=$NSLEEP
+end=$_end
+lead=$_lead"
+    [ "$(cat "$D/charge_wake" 2>/dev/null)" = "$_new" ] || printf '%s\n' "$_new" > "$D/charge_wake"
+  else
+    [ -f "$D/charge_wake" ] || return 0
+    rm -f "$D/charge_wake"
+  fi
+  [ -f "$NCH" ] && MODDIR="$MODDIR" sh "$NCH" tick >/dev/null 2>&1
+  return 0
+}
+
+_r5_cands() {
+  {
+    [ -s "$T11" ] && awk -F'|' 'NF >= 2 && $2 + 0 > 0 { print $1 "|t11:" $2 }' "$T11"
+    _ed="$(_rd "$LOGLOCK")"
+    [ -d "$_ed" ] || _ed="$(ls -dt "$LOGROOT"/asb_log_full_day_* 2>/dev/null | head -n 1)"
+    if [ -n "$_ed" ] && [ -d "$_ed" ]; then
+      _wr="$(ls -t "$_ed"/*_wakelock_report.txt 2>/dev/null | head -n 1)"
+      [ -n "$_wr" ] && awk '/TOP APPS BY HELD WAKELOCK TIME/ { f = 1; next } f && /^-----/ { f = 0 }
+        f && $1 ~ /^[0-9]+m$/ && $3 ~ /^[A-Za-z0-9_.]+$/ { m = $1; sub(/m$/, "", m); if (m + 0 >= 5) print $3 "|wakelock_min:" m + 0 }' "$_wr" | head -n 10
+    fi
+  } | awk -F'|' '!s[$1]++' | while IFS='|' read -r _cp _cw; do
+    _pkgok "$_cp" || continue
+    _ws "$_cp" && continue
+    _notouch "$_cp" && continue
+    _prot "$_cp" && continue
+    _granted background "$_cp" | grep -q . && continue
+    _userapp "$_cp" || continue
+    printf '%s|%s\n' "$_cp" "$_cw"
+  done | head -n 8
+}
+_budget() { _bn="$(_get_line budget)"; _num "$_bn" || _bn=4; echo "$_bn"; }
+_qn_release() {
+  [ -s "$D/qn_active" ] || return 0
+  while IFS='|' read -r _qp _qi; do
+    _num "$_qi" || continue
+    MODDIR="$MODDIR" sh "$S7" undo "$_qi" >/dev/null 2>&1
+    _journal window "class=quiet_night;target=$_qp;value=$_qi;state=released" || true
+  done < "$D/qn_active"
+  rm -f "$D/qn_active"
+}
+
+_tick_r1() {
+  _lr="$(_eff refresh)"
+  [ "$(_level refresh)" -ge 1 ] || return 0
+  [ -s "$SUM" ] || return 0
+  grep '^want|refresh|' "$SUM" > "$D/.want" 2>/dev/null
+  while IFS='|' read -r _w _c _p _k _cap; do
+    _pkgok "$_p" || continue
+    _notouch "$_p" && continue
+    _offer refresh "$_p" "$_cap" "${_k}_ceiling_test"
+    [ "$_lr" = 3 ] && [ "$AUTO_DONE" = 1 ] && break
+  done < "$D/.want"
+  grep '^verdict|refresh|' "$SUM" > "$D/.want" 2>/dev/null
+  while IFS='|' read -r _v _c _p _s _ts _det; do
+    _pkgok "$_p" || continue
+    grep -qxF "refresh:$_p:$_s:$_ts" "$D/seen" 2>/dev/null && continue
+    echo "refresh:$_p:$_s:$_ts" >> "$D/seen"
+    case "$_s" in
+      kept) _journal verdict "class=refresh;target=$_p;result=kept;$_det" || true ;;
+      no_difference) _journal verdict "class=refresh;target=$_p;result=no_difference;$_det" || true
+        _revoke refresh "$_p" restore no_difference smart || true ;;
+      guard) _revoke refresh "$_p" rollback "guard;$_det" smart || true ;;
+    esac
+  done < "$D/.want"
+  rm -f "$D/.want"
+}
+_tick_r5() {
+  [ "$(_level background)" -ge 1 ] || return 0
+  _now5="$(_now)"
+  grep '^opened|' "$SUM" > "$D/.opened" 2>/dev/null
+  while IFS='|' read -r _o _p _ts; do
+    _gl="$(_granted background "$_p")"; [ -n "$_gl" ] || continue
+    _gts="$(printf '%s' "$_gl" | cut -d'|' -f5)"
+    _num "$_ts" && _num "$_gts" && [ "$_ts" -gt "$_gts" ] || continue
+    _revoke background "$_p" rollback guard_user_open smart
+    _bb="$(_budget)"; _bb=$((_bb / 2)); [ "$_bb" -lt 1 ] && _bb=1
+    _put_last budget "$_bb"; _put_last budget_rollback "$_now5"
+  done < "$D/.opened"
+  rm -f "$D/.opened"
+  _bb="$(_budget)"; _br="$(_get_line budget_rollback)"; _num "$_br" || _br=0
+  _bg="$(_get_line budget_grow)"; _num "$_bg" || { _bg="$_now5"; _put_last budget_grow "$_bg"; }
+  _act="$(awk -F'|' '$1 == "background"' "$D/granted" 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "$_act" -ge "$_bb" ] && [ $((_now5 - _br)) -ge 604800 ] && [ $((_now5 - _bg)) -ge 604800 ] && [ "$_bb" -lt 8 ]; then
+    _bb=$((_bb + 1)); _put_last budget "$_bb"; _put_last budget_grow "$_now5"
+    _journal verdict "class=background;budget=$_bb;why=no_rollback_7d" || true
+  fi
+  [ "$_act" -lt "$_bb" ] || return 0
+  _r5_cands > "$D/r5_cands" 2>/dev/null
+  _room=$((_bb - _act))
+  while IFS='|' read -r _p _w; do
+    [ "$_room" -gt 0 ] || break
+    _offer background "$_p" rare "$_w"
+    _room=$((_room - 1))
+  done < "$D/r5_cands"
+}
+_tick_night() {
+  _night
+  [ "$NREADY" = 1 ] || return 0
+  if [ "$(_level doze)" -ge 1 ] && [ "$(_cfg doze_level stock)" = stock ]; then
+    _offer doze night fast learned_sleep_window
+  fi
+  if [ "$(_cfg doze_level stock)" != stock ]; then
+    _granted doze night | grep -q . && _revoke doze night restore user_setting user
+  fi
+  if [ "$(_level charging)" -ge 1 ] && [ "$(_cfg night_charge_enable 0)" != 1 ] && ! _granted charging wake | grep -q .; then
+    _ncif="$(MODDIR="$MODDIR" sh "$NCH" status 2>/dev/null | sed -n 's/^interface=//p' | head -n 1)"
+    case "$_ncif" in limit|switch|mmi|mmi_psy) _offer charging wake 80 learned_wake ;; esac
+  fi
+  if [ "$(_cfg night_charge_enable 0)" = 1 ]; then
+    _granted charging wake | grep -q . && _revoke charging wake restore user_setting user
+  fi
+  if [ "$(_level quiet_night)" -ge 1 ]; then
+    _offer quiet_night night on learned_sleep_window
+  fi
+  _doze_sync
+  _charge_sync
+  _qn_in=0; _in_win "$NSLEEP" "$NWAKE" && _qn_in=1
+  if [ "$_qn_in" = 1 ] && _granted quiet_night night | grep -q . && [ ! -f "$D/qn_active" ]; then
+    true > "$D/qn_active"
+    _r5_cands | head -n 3 | while IFS='|' read -r _p _w; do
+      _so="$(MODDIR="$MODDIR" sh "$S7" apply budget "$_p" smart 2>/dev/null)"
+      _qi="$(printf '%s\n' "$_so" | sed -n 's/^id=//p' | head -n 1)"
+      _num "$_qi" || continue
+      printf '%s|%s\n' "$_p" "$_qi" >> "$D/qn_active"
+      _journal window "class=quiet_night;target=$_p;value=$_qi;state=held;why=$_w" || true
+    done
+  elif [ "$_qn_in" = 0 ] && [ -f "$D/qn_active" ]; then
+    _qn_release
+  fi
+}
+
+_meter() {
+  _night
+  _mi=0; _in_win "$NSLEEP" "$NWAKE" && _mi=1
+  _mo="$(cat "$D/meter" 2>/dev/null)"
+  if [ "$_mi" = 1 ] && [ -z "$_mo" ] && ! _plugged && ! _screen_on; then
+    set -- $(_energy)
+    [ "$1" = none ] && return 0
+    _mm=base; [ -f "$D/doze_night" ] && _mm=smart
+    printf '%s|%s|%s|%s|%s|0\n' "$(_now)" "$2" "$1" "$_mm" "$(_aod)" > "$D/meter"
+  elif [ -n "$_mo" ]; then
+    _plugged && { printf '%s\n' "$_mo" | awk -F'|' -v OFS='|' '{ $6 = 1; print }' > "$D/meter"; _mo="$(cat "$D/meter")"; }
+    [ "$_mi" = 1 ] && return 0
+    IFS='|' read -r _m0 _e0 _src _mm _ma _inv < "$D/meter"
+    rm -f "$D/meter"
+    [ "$_inv" = 0 ] || return 0
+    set -- $(_energy)
+    [ "$1" = "$_src" ] || return 0
+    _hrs=$(( $(_now) - _m0 ))
+    [ "$_hrs" -ge 10800 ] || return 0
+    if [ "$_src" = krilikd ]; then _used_uah=$(( $2 - _e0 )); else _used_uah=$(( _e0 - $2 )); fi
+    [ "$_used_uah" -gt 0 ] || return 0
+    { [ -f "$D/nights" ] && tail -n 27 "$D/nights"; printf '%s|%s|%s|%s|%s\n' "$(( $(_now) / 86400 ))" "$_mm" $(( _used_uah * 3600 / _hrs )) "$_ma" "$_src"; } > "$D/nights.t" && mv -f "$D/nights.t" "$D/nights"
+    _journal verdict "class=night;mode=$_mm;uah_per_h=$(( _used_uah * 3600 / _hrs ));aod=$_ma;source=$_src" || true
+  fi
+}
+_a8() {
+  _n8="$(_now)"; _l8="$(_get_line a8_ts)"; _num "$_l8" || _l8=0
+  _cap8="$(_rd "$PSY/capacity")"; _full=0
+  _plugged && [ "$_cap8" = 100 ] && _full=1
+  _f8="$(_get_line a8_full)"
+  _put_last a8_ts "$_n8"; _put_last a8_full "$_full"
+  _dt=$((_n8 - _l8)); [ "$_dt" -gt 900 ] && _dt=900; [ "$_dt" -lt 0 ] && _dt=0
+  _day=$((_n8 / 86400)); _r9=0; _granted charging wake | grep -q . && _r9=1
+  _add=0; [ "$_full" = 1 ] && [ "$_f8" = 1 ] && _add="$_dt"
+  _night; _t8=""; _plugged && _in_win "$NSLEEP" "$NWAKE" && _t8="$(_rd "$PSY/temp")"
+  _num "$_t8" || _t8=""
+  { [ -f "$D/a8" ] && cat "$D/a8"; } | awk -F'|' -v OFS='|' -v d="$_day" -v a="$_add" -v t="$_t8" -v r="$_r9" '
+    $1 == d { $2 += a; if (t != "") { $3 += t; $4++ } if (r) $5 = 1; f = 1 } { print }
+    END { if (!f) print d, a + 0, (t != "" ? t : 0), (t != "" ? 1 : 0), r }' | tail -n 28 > "$D/a8.t" && mv -f "$D/a8.t" "$D/a8"
+}
+_r9_guard() {
+  _pn="$(_plugged && echo 1 || echo 0)"; _pp="$(_get_line plug)"
+  _put_last plug "$_pn"
+  if [ "$_pp" = 0 ] && [ "$_pn" = 1 ]; then _put_last plug_soc "$(_rd "$PSY/capacity")"; _put_last plug_ts "$(_now)"; _alarm_read; fi
+  if [ "$_pp" = 1 ] && [ "$_pn" = 1 ]; then
+    _c9="$(_rd "$PSY/capacity")"; _c0="$(_get_line rate_soc)"; _t0="$(_get_line rate_ts)"
+    if _num "$_c9" && _num "$_c0" && _num "$_t0" && [ "$_c9" -gt "$_c0" ] && [ "$_c9" -lt 100 ]; then
+      _mn=$(( ($(_now) - _t0) / 60 ))
+      if [ "$_mn" -ge 10 ]; then
+        _ld=$(( _mn * (100 - 80) / (_c9 - _c0) + 10 )); [ "$_ld" -lt 30 ] && _ld=30; [ "$_ld" -gt 150 ] && _ld=150
+        _put_last lead "$_ld"
+      fi
+    fi
+    _put_last rate_soc "$_c9"; _put_last rate_ts "$(_now)"
+  fi
+  if [ "$_pp" = 1 ] && [ "$_pn" = 0 ]; then
+    _put_last rate_soc ""; _put_last rate_ts ""
+    _cu="$(_rd "$PSY/capacity")"
+    if _granted charging wake | grep -q . && _num "$_cu" && [ "$_cu" -lt 97 ]; then
+      _mw=$(( ( $(_mod) - NWAKE + 1440 ) % 1440 ))
+      if _in_win "$NSLEEP" "$NWAKE" || [ "$_mw" -le 120 ]; then
+        _sh9="$(_get_line shorts)"; _num "$_sh9" || _sh9=0
+        _put_last shorts "$((_sh9 + 1))"
+        _revoke charging wake rollback "guard_charge_target;soc=$_cu" smart
+        _put_last charge_hold "$(_now)"
+      fi
+    fi
+  fi
+}
+_r8() {
+  [ "$(_level radio)" -ge 1 ] || return 0
+  _screen_on && return 0
+  _wf=0
+  for _ni in "$NETD"/wlan*; do [ "$(_rd "$_ni/operstate")" = up ] && _wf=1; done
+  [ "$_wf" = 1 ] || return 0
+  _ne="$(_st no_experiment)"
+  _day=$(( $(_now) / 86400 ))
+  _ps=0; [ "$(_cfg wifi_powersave off)" = off ] && _ps=1
+  _lt=0; [ "$(_cfg net_screen_off_lte 0)" = 0 ] && _lt=1
+  _bc=0; [ "$_ne" = call ] && _bc=1
+  _bt=0; [ "$_ne" = tethering ] && _bt=1
+  [ "$_bc$_bt" != 00 ] && { _ps=0; _lt=0; }
+  { [ -f "$D/r8" ] && cat "$D/r8"; } | awk -F'|' -v OFS='|' -v d="$_day" -v p="$_ps" -v l="$_lt" -v c="$_bc" -v t="$_bt" '
+    $1 == d { $2++; $3 += p; $4 += l; $5 += c; $6 += t; f = 1 } { print }
+    END { if (!f) print d, 1, p, l, c, t }' | tail -n 14 > "$D/r8.t" && mv -f "$D/r8.t" "$D/r8"
+}
+_ladder() {
+  _today=$(( $(_now) / 86400 ))
+  for _c in $CLASSES; do
+    [ "$(_level "$_c")" -ge 1 ] || continue
+    _ll="$(awk -F'|' -v c="$_c" '$1 == c' "$D/ladder" 2>/dev/null)"
+    _ld="$(printf '%s' "$_ll" | cut -d'|' -f2)"; _lday="$(printf '%s' "$_ll" | cut -d'|' -f3)"
+    _num "$_ld" || _ld=0
+    [ "$_lday" = "$_today" ] && continue
+    _set_line "$D/ladder" "$_c" "$_c|$((_ld + 1))|$_today"
+  done
+}
+_tick_levels() {
+  [ -s "$D/granted" ] || return 0
+  cut -d'|' -f1,2 "$D/granted" > "$D/.lv" 2>/dev/null
+  while IFS='|' read -r _vc _vt; do
+    [ "$(_level "$_vc")" -ge 2 ] || _revoke "$_vc" "$_vt" restore user_setting user
+  done < "$D/.lv"
+  rm -f "$D/.lv"
+}
+_expire() {
+  [ -s "$D/proposals" ] || return 0
+  awk -F'|' -v OFS='|' -v now="$(_now)" '$7 == "pending" && now - $6 > 7 * 86400 { $7 = "expired" } { print }' "$D/proposals" | tail -n 60 > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
+}
+_tick() {
+  [ -f "$SAFE" ] && return 0
+  mkdir -p "$D" 2>/dev/null || return 0
+  if ! mkdir "$D/.tick" 2>/dev/null; then
+    [ -n "$(find "$D/.tick" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 0
+  fi
+  AUTO_DONE=0
+  _ladder
+  _expire
+  _tick_levels
+  _night
+  _sn="$(_screen_on && echo 1 || echo 0)"; _sp="$(_get_line screen)"; _put_last screen "$_sn"
+  [ "$_sp" = 1 ] && [ "$_sn" = 0 ] && _alarm_read
+  _r9_guard
+  _a8
+  _r8
+  _tick_r1
+  _tick_r5
+  _tick_night
+  _meter
+  rmdir "$D/.tick" 2>/dev/null
+  return 0
+}
+
+_status() {
+  echo 'version=1'
+  [ -f "$SAFE" ] && echo 'safe=1' || echo 'safe=0'
+  echo "daily_limit=$(_limit)"
+  echo "daily_used=$(_used)"
+  _night
+  echo "night_ready=$NREADY"
+  [ "$NREADY" = 1 ] && echo "night=$(_hm "$NSLEEP")-$(_hm "$NWAKE")"
+  for _c in $CLASSES; do
+    _wc="$(awk -F'|' -v c="$_c" '$1 == c { n += $3 } END { print n + 0 }' "$D/would" 2>/dev/null)"
+    echo "class|$_c|$(_level "$_c")|$(_eff "$_c")|$(_days "$_c")|$REPORT_DAYS|${_wc:-0}"
+  done
+  echo "budget=$(_budget)"
+  echo "doze_level=$(_cfg doze_level stock)"
+  echo "night_charge_enable=$(_cfg night_charge_enable 0)"
+  [ -f "$D/doze_night" ] && echo 'doze_night=1' || echo 'doze_night=0'
+  _al="$(_get_line alarm)"; _num "$_al" && [ "$_al" -gt 0 ] && echo "next_alarm=$_al"
+  echo "lead=$(_get_line lead)"
+  [ -f "$D/charge_wake" ] && sed -n 's/^end=/charge_end=/p' "$D/charge_wake"
+  [ -s "$D/proposals" ] && awk -F'|' 'NF == 7 { print "p|" $0 }' "$D/proposals" | tail -n 30
+  [ -s "$D/granted" ] && awk -F'|' 'NF == 6 { print "g|" $0 }' "$D/granted"
+  [ -s "$D/notouch" ] && sed 's/^/n|/' "$D/notouch"
+  [ -s "$D/would" ] && awk -F'|' 'NF == 5 { print "w|" $0 }' "$D/would" | tail -n 20
+  [ -s "$D/journal" ] && tail -n 60 "$D/journal" | awk -F'|' 'NF >= 6 { print "j|" $1 "|" $2 "|" $3 "|" $4 }'
+  [ -s "$SUM" ] && grep -E '^(au|r1)[|]' "$SUM"
+  [ -s "$D/a8" ] && awk -F'|' 'NF == 5 { if ($5 == 1) { fa += $2; na++; if ($4) { ta += $3 / $4; ka++ } } else { fb += $2; nb++; if ($4) { tb += $3 / $4; kb++ } } }
+    END { printf "a8|days_before=%d|days_after=%d|full_h_week_before=%s|full_h_week_after=%s|night_temp_before=%s|night_temp_after=%s\n", nb, na,
+      nb ? sprintf("%.1f", fb / 3600 / nb * 7) : "-", na ? sprintf("%.1f", fa / 3600 / na * 7) : "-",
+      kb ? sprintf("%.1f", tb / kb / 10) : "-", ka ? sprintf("%.1f", ta / ka / 10) : "-" }' "$D/a8"
+  [ -s "$D/nights" ] && awk -F'|' 'NF == 5 { if ($2 == "smart") { s += $3; ns++ } else { b += $3; nb++ }
+      if ($4 == "1") { ao += $3; no++ } else if ($4 == "0") { af += $3; nf++ }; src = $5 }
+    END { printf "r6|nights_base=%d|nights_smart=%d|uah_h_base=%s|uah_h_smart=%s|source=%s\n", nb, ns, nb ? int(b / nb) : "-", ns ? int(s / ns) : "-", src
+      printf "aod|nights_on=%d|nights_off=%d|uah_h_on=%s|uah_h_off=%s\n", no, nf, no ? int(ao / no) : "-", nf ? int(af / nf) : "-" }' "$D/nights"
+  [ -s "$D/r8" ] && awk -F'|' 'NF == 6 { t += $2; p += $3; l += $4; c += $5; x += $6; n++ }
+    END { printf "r8|days=%d|screen_off_wifi_passes=%d|would_wifi_powersave=%d|would_lte=%d|blocked_call=%d|blocked_tethering=%d|weak_signal=unmeasured\n", n, t, p, l, c, x }' "$D/r8"
+  echo "shorts=$(_get_line shorts)"
+  [ -s "$D/qn_active" ] && sed 's/^/q|/' "$D/qn_active"
+  return 0
+}
+
+_undo() {
+  _ul="$(awk -F'|' -v s="$1" '$1 == s && $3 == "note:apply" { print $4; exit }' "$D/journal" 2>/dev/null)"
+  [ -n "$_ul" ] || return 1
+  _uc="$(printf '%s' "$_ul" | tr ';' '\n' | sed -n 's/^class=//p' | head -n 1)"
+  _ut="$(printf '%s' "$_ul" | tr ';' '\n' | sed -n 's/^target=//p' | head -n 1)"
+  _ug="$(_granted "$_uc" "$_ut")"
+  [ -n "$_ug" ] && [ "$(printf '%s' "$_ug" | cut -d'|' -f6)" = "$1" ] || return 1
+  _revoke "$_uc" "$_ut" restore undo user
+}
+
+case "${1:-status}" in
+  status) _status ;;
+  tick) _tick ;;
+  accept|decline)
+    _num "${2:-}" || { echo 'result=bad_request'; exit 2; }
+    _pl="$(awk -F'|' -v i="$2" '$1 == i && $7 == "pending"' "$D/proposals" 2>/dev/null)"
+    [ -n "$_pl" ] || { echo 'result=not_pending'; exit 1; }
+    _pc="$(printf '%s' "$_pl" | cut -d'|' -f2)"; _pt="$(printf '%s' "$_pl" | cut -d'|' -f3)"
+    _pv="$(printf '%s' "$_pl" | cut -d'|' -f4)"; _pw="$(printf '%s' "$_pl" | cut -d'|' -f5)"
+    _ns="accepted"; [ "$1" = decline ] && _ns=declined
+    awk -F'|' -v OFS='|' -v i="$2" -v s="$_ns" -v now="$(_now)" '$1 == i { $7 = s; $6 = now } { print }' "$D/proposals" > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
+    _journal consent "what=proposal;id=$2;class=$_pc;target=$_pt;state=$_ns" || true
+    if [ "$1" = accept ]; then
+      _night
+      if _grant "$_pc" "$_pt" "$_pv" user "$_pw" "$2"; then echo 'result=ok'; else echo 'result=failed'; exit 1; fi
+    else
+      echo 'result=ok'
+    fi ;;
+  undo)
+    _num "${2:-}" || { echo 'result=bad_request'; exit 2; }
+    _night
+    if _undo "$2"; then echo 'result=ok'; else echo 'result=not_active'; exit 1; fi ;;
+  notouch)
+    _pkgok "${2:-}" || { echo 'result=bad_request'; exit 2; }
+    mkdir -p "$D" 2>/dev/null
+    case "${3:-}" in
+      on)
+        grep -qxF "$2" "$D/notouch" 2>/dev/null || echo "$2" >> "$D/notouch"
+        tail -n 32 "$D/notouch" > "$D/notouch.t" && mv -f "$D/notouch.t" "$D/notouch"
+        _night
+        for _c in $CLASSES; do _granted "$_c" "$2" | grep -q . && _revoke "$_c" "$2" restore dont_touch user; done
+        [ -s "$D/proposals" ] && awk -F'|' -v OFS='|' -v t="$2" -v now="$(_now)" '$3 == t && $7 == "pending" { $7 = "declined"; $6 = now } { print }' "$D/proposals" > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
+        _journal consent "what=notouch;target=$2;state=on" || true
+        echo 'result=on' ;;
+      off)
+        [ -f "$D/notouch" ] && grep -vxF "$2" "$D/notouch" > "$D/notouch.t"; [ -f "$D/notouch.t" ] && mv -f "$D/notouch.t" "$D/notouch"
+        _journal consent "what=notouch;target=$2;state=off" || true
+        echo 'result=off' ;;
+      *) echo 'result=bad_request'; exit 2 ;;
+    esac ;;
+  verify) ASB_EVO_DIR="$D" MODDIR="$MODDIR" sh "$EVO" verify ;;
+  restore-all)
+    [ -s "$D/granted" ] && for _gl in $(cut -d'|' -f1,2 "$D/granted"); do _revoke "${_gl%%\|*}" "${_gl#*\|}" restore uninstall user; done
+    _qn_release
+    rm -f "$D/doze_night" "$D/charge_wake" /dev/.asb/smart_refresh_choice 2>/dev/null
+    echo 'result=ok' ;;
+  *) echo 'result=bad_request'; exit 2 ;;
+esac
+exit 0

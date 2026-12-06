@@ -49,6 +49,7 @@ static int g_unlock_lift_now;
 #include "asb_recipe.h"      /* Smart V8 stage 3 adds the multi_window kind (T8) */
 #include "asb_memory.h"      /* Smart V8 stage 3 (R7: T2/T3/T4/T5; G3 in asb_guard.h) */
 #include "asb_compound.h"    /* Smart V8 stage 3 (T8/T9/T11) */
+#include "asb_authority.h"   /* Smart V8 stage 4 (R1 choice point, R5 openings; the desk is runtime/asb_smart_authority.sh) */
 #include "asb_log_feedback.h"
 #include "asb_lspd.h"   /* fix187 */
 
@@ -2036,6 +2037,8 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
         asb_jd_window_drop();
     }
     asb_jd_feed(fsm, m, now);                  /* Smart V8 (U5): this tick belongs to the window */
+    asb_au_sample(g_noexp_now != NOEXP_NONE,   /* Smart V8 stage 4 (R1): what was in force this tick */
+                  fsm->thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active || m->therm.gpu_thermal_pwrlevel_active);
     /* No probe out of turn on an app switch (fix186). It used to probe at once to start the
      * new app's window, and an OP15 capture counted 91 probes in about 85 minutes of screen
      * time - one a minute, for 7 complete windows - against "at most every three minutes".
@@ -2053,6 +2056,9 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
              * own arm bookkeeping); the smoothness arms only decide the A/B below. */
             if (g_smooth_win_frames >= 0 && fr >= g_smooth_win_frames && jk >= g_smooth_win_janky) {
                 const asb_smooth_app_t *_sa = asb_smooth_find(h, now, 0);
+                /* Smart V8 stage 4 (R1): before asb_jd_window, which resets the window's power */
+                asb_au_window(h, g_smooth_win_pkg, fr - g_smooth_win_frames, jk - g_smooth_win_janky, now);
+                if (g_au_event_new) { asb_log("%s", g_au_event); g_au_event_new = 0; }
                 asb_jd_window(h, g_smooth_win_pkg, fr - g_smooth_win_frames, jk - g_smooth_win_janky,
                               _sa ? _sa->state : 0, now);
                 if (g_rcp_event_new) { asb_log("%s", g_rcp_event); g_rcp_event_new = 0; }
@@ -5256,6 +5262,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     asb_mem_state(f);                                  /* Smart V8 stage 3 (R7) */
     asb_bg_state(f);                                   /* Smart V8 stage 3 (T8/T9/T11) */
     asb_g3_state(f);                                   /* Smart V8 stage 3 (G3) */
+    asb_au_state(f);                                   /* Smart V8 stage 4 (R1/R5) */
     fprintf(f, "unlock_level_khz=%d\nunlock_levels=%lu\n", g_unlock_level_khz, g_unlock_levels);
     fprintf(f, "unlock_gpu=%d\nunlock_gpu_lifts=%lu\n", g_unlock_gpu_on, g_unlock_gpu_lifts);
     {
@@ -8876,6 +8883,10 @@ static int asb_smart_init(void) {
             g_cp_hint_fn = asb_cp_hint_impl;
             g_bw_job_fn = asb_bw_job_impl;
             asb_mem_summary_write(_mw);
+            int _al = asb_au_load();                   /* Smart V8 stage 4 */
+            g_au_cfg = g_asb_cfg.smart_refresh;
+            asb_au_summary_write(_mw);
+            asb_log("smart authority: refresh ceilings %s, %u kept", _al == 0 ? "loaded" : "fresh start", g_au.kept);
             asb_log("smart memory: %s, %u day(s) counted (report until %u), %d pin(s), compression %s; background layer %s",
                     _ml == 0 ? "loaded" : "fresh start", g_mem.days, ASB_MEM_REPORT_DAYS, g_ws_npins,
                     access(ASB_MEM_KRILIKD, R_OK) == 0 ? "KRILIKD kernel: probed at the first pass" : "hidden (stock kernel)",
@@ -11686,6 +11697,21 @@ int main(int argc, char **argv) {
                     _rci.wall = _rw;
                     asb_rcp_tick(&_rci);
                     if (g_rcp_event_new) { asb_log("%s", g_rcp_event); g_rcp_event_new = 0; }
+                    /* Smart V8 stage 4 (R1): the refresh ceiling Smart chooses; asb_ltpo_touch.sh applies it */
+                    asb_au_in_t _aui;
+                    memset(&_aui, 0, sizeof(_aui));
+                    _aui.cfg = g_asb_cfg.smart_refresh;
+                    _aui.smart = _rci.smart;
+                    _aui.screen_on = metrics.misc.screen_on;
+                    _aui.kind = g_rcp_kind;
+                    _aui.audio = metrics.misc.screen_on && metrics_pcm_playing() == 1;
+                    _aui.thermal = _rci.thermal;
+                    _aui.noexp = g_noexp_now != NOEXP_NONE;
+                    _aui.hash = _rci.app_real ? _rci.app_hash : 0;
+                    _aui.pkg = _rci.app_real ? _rp : NULL;
+                    _aui.wall = _rw;
+                    asb_au_tick(&_aui);
+                    if (g_au_event_new) { asb_log("%s", g_au_event); g_au_event_new = 0; }
                     if (g_rcp_gpu_changed) { g_rcp_gpu_changed = 0; force_write = 1; }
                 }
                 asb_bhold_tick(&fsm, &metrics);
@@ -12796,6 +12822,7 @@ int main(int argc, char **argv) {
     asb_fb_shutdown((long)time(NULL));
     asb_rcp_save((long)time(NULL), 1);             /* Smart V8 stage 2 */
     asb_mem_save((long)time(NULL), 1);             /* Smart V8 stage 3 */
+    asb_au_shutdown((long)time(NULL));             /* Smart V8 stage 4: the refresh choice withdrawn */
     asb_bg_save((long)time(NULL), 1);
     asb_nx_save((long)time(NULL), 1);
     asb_mt_save((long)time(NULL), 1);
