@@ -11604,10 +11604,71 @@ async function lviRecordsAppend(src, tok) {
       tail.push(T('lvr_gpu_floor', 'GPU floor per app: %1 \u00b7 kept for %2 app(s)').replace('%1', mode(r4.mode)).replace('%2', r4.kept || '0'));
       tail.push(T('lvr_transfer', 'Recipes for Battery and Balanced: %1').replace('%1', mode(r11.mode)));
     }
+    /* Smart V8 stage 3: memory (working set, compression, policy), two apps on screen,
+     * background windows and restart loops - report first, then they ask. */
+    const kv3 = function (t, tag) {
+      const m = t.split('\n').filter(function (l) { return l.indexOf(tag + '|') === 0; });
+      const f = {};
+      if (m.length) m[0].split('|').slice(1).forEach(function (p) { const k = p.indexOf('\u003d'); if (k > 0) f[p.slice(0, k)] = p.slice(k + 1); });
+      return f;
+    };
+    const mode3 = function (m) {
+      return m === 'acting' ? T('lvr_mode_acting', 'acting') : m === 'ask' ? T('lvr_mode_ask', 'waiting for your yes')
+        : m === 'off' ? T('lvr_mode_off', 'off') : T('lvr_mode_report', 'report only');
+    };
+    const mr = await run('cat /dev/.asb/smart_memory.txt 2>/dev/null');
+    const mt = (mr && mr.stdout) || '';
+    let wsApps = [], wsPins = [];
+    if (/^mem\|/m.test(mt)) {
+      const mm = kv3(mt, 'mem'), ma = kv3(mt, 'accept'), mc = kv3(mt, 'cmp');
+      tail.push(T('lvr_mem', 'Memory (working set, compression, policy): %1 \u00b7 day %2 of %3')
+        .replace('%1', mode3(mm.mode)).replace('%2', mm.days || '0').replace('%3', mm.need_days || '14'));
+      mt.split('\n').forEach(function (l) { const c = l.split('|'); if (c[0] === 'ws' && c[1]) wsApps.push(c[1]); });
+      const pl = mt.split('\n').filter(function (l) { return l.indexOf('pins|') === 0; });
+      if (pl.length) wsPins = pl[0].split('|').slice(2).filter(function (x) { return /^[A-Za-z0-9_.]+$/.test(x); });
+      tail.push(wsApps.length ? T('lvr_ws', 'Working set: %s').replace('%s', wsApps.join(', ')) : T('lvr_ws_none', 'Working set: empty yet'));
+      tail.push(mc.krilikd === '1'
+        ? T('lvr_cmp', 'Compress instead of kill: would page out %1 app(s), %2 MiB')
+            .replace('%1', mc.would_apps || '0').replace('%2', String(Math.round((parseInt(mc.would_kb || '0', 10) || 0) / 1024)))
+        : T('lvr_cmp_hidden', 'Compress instead of kill: KRILIKD kernel only'));
+      tail.push(ma.verdict && ma.verdict !== 'needs_device_data'
+        ? T('lvr_accept', 'Warm returns over 4 h: %1% before, %2% since acting').replace('%1', ma.s0_warm_pct_4h || '-').replace('%2', ma.now_warm_pct_4h || '-')
+        : T('lvr_accept_wait', 'Warm returns over 4 h against before: needs device data'));
+    }
+    const br = await run('cat /dev/.asb/smart_background.txt 2>/dev/null');
+    const bt = (br && br.stdout) || '';
+    if (/^compound\|/m.test(bt)) {
+      const bc = kv3(bt, 'compound'), bw = kv3(bt, 'bw'), bl = kv3(bt, 'loops');
+      let seen = 0;
+      String(bc.events || '').split(',').forEach(function (e) { seen += parseInt(e.split(':')[1] || '0', 10) || 0; });
+      tail.push(T('lvr_multi', 'Two apps on screen: seen %1 time(s)').replace('%1', String(seen)));
+      tail.push(T('lvr_bgwin', 'Background windows: %1').replace('%1', mode3(bw.mode)));
+      tail.push(T('lvr_loops', 'Restart loops: %1 candidate(s)').replace('%1', bl.candidates || '0'));
+    }
     if (tok !== _lviTok || !liveInfoIsOpen()) return;
     src.textContent = (src.textContent ? src.textContent + '\n\n' : '') + out.concat(tail).join('\n');
     if (typeof lviSrcRich === 'function') lviSrcRich(src);
     src.hidden = false;
+    /* T2: pin or unpin an app of the working set (smart_ws_pins, at most six; the user's pin
+     * always wins). One tap writes the key through the config writer; nothing polls. */
+    if (typeof document !== 'undefined' && document.createElement && src.parentNode && (wsApps.length || wsPins.length)) {
+      const old = document.getElementById('lvi-ws-pins');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      const box = document.createElement('div'); box.id = 'lvi-ws-pins'; box.className = 'lvp-note';
+      const head = document.createElement('div'); head.textContent = T('lvr_ws_pins', 'Keep in memory (your pins win):');
+      box.appendChild(head);
+      wsApps.concat(wsPins).filter(function (p, i, a) { return a.indexOf(p) === i; }).slice(0, 12).forEach(function (pkg) {
+        const pinned = wsPins.indexOf(pkg) >= 0;
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'doze-edit-btn';
+        b.textContent = (pinned ? T('lvr_ws_unpin', 'Unpin %s') : T('lvr_ws_pin', 'Pin %s')).replace('%s', pkg);
+        b.addEventListener('click', function () {
+          const next = pinned ? wsPins.filter(function (x) { return x !== pkg; }) : wsPins.concat([pkg]).slice(-6);
+          if (typeof cfgSet === 'function') cfgSet('smart_ws_pins', next.length ? next.join(':') : 'none', b);
+        });
+        box.appendChild(b);
+      });
+      src.parentNode.insertBefore(box, src.nextSibling);
+    }
   } catch (e) {}
 }
 const LVI_TEXT = {

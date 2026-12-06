@@ -57,6 +57,40 @@ writef() {
   echo "$2" > "$1" 2>/dev/null || true
 }
 
+# Smart V8 (T5) helpers begin
+# Smart's memory policy (src/asb_memory.h) only CHOOSES: a trial value or a kept winner per RAM
+# size, in /dev/.asb/smart_mem_choice, written only once the user said yes after the report
+# period. This script stays the owner - it applies the choice, reads it back and puts its own
+# value back when the file is gone. Smart mode only (writef does nothing in manual mode).
+SMC_FILE="${ASB_SMC_FILE:-/dev/.asb/smart_mem_choice}"
+SMC_WBASE="${ASB_SMC_WBASE:-/data/adb/asb/wmark_smart_base}"
+SMC_WNODE="${ASB_SMC_WNODE:-/proc/sys/vm/watermark_scale_factor}"
+_smc() { sed -n "s/^$1=//p" "$SMC_FILE" 2>/dev/null | head -n 1 | tr -dc '0-9-'; }
+# Screen on: Smart's watermark_scale_factor (10..300) over the profile's; "base written" kept so
+# the profile's own value comes back - unless someone else changed the node since.
+_t5_wmark() {
+  [ "$MODE" = manual ] && return 0
+  [ -w "$SMC_WNODE" ] || return 0
+  _tw="$(_smc watermark_on)"
+  _tn="$(tr -dc '0-9' < "$SMC_WNODE" 2>/dev/null)"
+  _tb=''; _tl=''
+  [ -s "$SMC_WBASE" ] && read -r _tb _tl < "$SMC_WBASE" 2>/dev/null
+  _tb="${_tb:-}"; _tl="${_tl:-}"
+  case "$_tw" in ''|*[!0-9]*) _tw='' ;; *) { [ "$_tw" -ge 10 ] && [ "$_tw" -le 300 ]; } || _tw='' ;; esac
+  if [ -n "$_tw" ]; then
+    case "$_tb" in ''|*[!0-9]*) _tb="$_tn" ;; esac
+    case "$_tl" in ''|*[!0-9]*) : ;; *) [ "$_tn" = "$_tl" ] || _tb="$_tn" ;; esac
+    [ "$_tn" = "$_tw" ] || writef "$SMC_WNODE" "$_tw"
+    _tr="$(tr -dc '0-9' < "$SMC_WNODE" 2>/dev/null)"
+    [ "$_tr" = "$_tw" ] && printf '%s %s\n' "$_tb" "$_tw" > "$SMC_WBASE" 2>/dev/null
+  elif [ -n "$_tb" ]; then
+    case "$_tb" in *[!0-9]*) : ;; *) [ "$_tn" = "$_tl" ] && writef "$SMC_WNODE" "$_tb" ;; esac
+    rm -f "$SMC_WBASE" 2>/dev/null
+  fi
+  return 0
+}
+# Smart V8 (T5) helpers end
+
 # I/O tuning: read_ahead_kb + nr_requests per scenario.
 case "$HINT" in
   4) ra=512; nrq=256 ;;   # gaming
@@ -231,6 +265,7 @@ if [ "$_cam_guard" = "0" ]; then
       [ -w /proc/sys/vm/watermark_scale_factor ] && writef /proc/sys/vm/watermark_scale_factor "$_wm_save"
       rm -f /data/adb/asb/wmark_restore 2>/dev/null ;;
     esac
+    _t5_wmark   # Smart V8 (T5): Smart's screen-on watermark, or the profile's back
     # Screen on: put Wi-Fi power save back only if we turned it on.
     #
     # The marker is written only when the mode was off beforehand, so a user who set it
@@ -353,6 +388,12 @@ if [ "$SCREEN" = "0" ] && { [ -n "$_psi_i" ] && [ "$_psi_i" -ge 5 ] 2>/dev/null 
     if [ "$_psf_i" -ge 2 ] 2>/dev/null && [ "$_swp" -lt $((_base + 20)) ]; then
       _swp=$((_base + 20))
     fi
+    # Smart V8 (T5): Smart's swappiness trial or winner for this RAM size, a nudge of at most
+    # 20 either way on a calm screen-on phone - never against the stall rule above.
+    _smd="$(_smc swappiness_delta)"
+    case "$_smd" in -[0-9]|-[0-9][0-9]|[0-9]|[0-9][0-9])
+      if [ "$_smd" -ge -20 ] && [ "$_smd" -le 20 ] && [ "$_psf_i" -lt 2 ] 2>/dev/null; then _swp=$((_swp + _smd)); fi ;;
+    esac
   fi
   [ "$_swp" -lt 0 ]   && _swp=0
   [ "$_swp" -gt 100 ] && _swp=100

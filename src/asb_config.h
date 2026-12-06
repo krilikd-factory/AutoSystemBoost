@@ -216,6 +216,9 @@ typedef struct {
     int   smart_frame_boost;         /* Smart V8 (R3/A9): uclamp.min for the UI + RenderThread during a lift, 0..1024, 0 = off */
     int   smart_gpu_floor;           /* Smart V8 (R4): a GPU floor per app where the jank diagnosis says "render", 0 = off */
     int   smart_recipe_transfer;     /* Smart V8 (R11): Battery/Balanced take the confirmed glance and lift recipes, 0 = off */
+    int   smart_memory;              /* Smart V8 (R7, T2-T5): memory levers, 0 off, 1 report (default), 2 = yes to the ask */
+    int   smart_background;          /* Smart V8 (T9/T11): background windows and restart loops, 0 off, 1 report, 2 = yes */
+    char  smart_ws_pins[240];        /* Smart V8 (T2): apps pinned into the working set, ':'-separated, "none" */
     int   smart_microwake;           /* 1=Smart learns short night wakes and keeps the night radio mode through them */
     int   smart_smooth;              /* 1=Smart reads per-app janky frames and tests more headroom where they pile up */
     int   smart_cold_guard;          /* 1=Smart leans to lower peaks with a cold pack (<5 C) under 40 % */
@@ -401,6 +404,9 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->smart_frame_boost            = 512;
     c->smart_gpu_floor              = 1;
     c->smart_recipe_transfer        = 1;
+    c->smart_memory                 = 1;
+    c->smart_background             = 1;
+    snprintf(c->smart_ws_pins, sizeof(c->smart_ws_pins), "%s", "none");
     c->smart_microwake              = 1;
     c->smart_smooth                 = 1;
     c->smart_cold_guard             = 1;
@@ -654,6 +660,9 @@ static inline void asb_cfg_apply_kv(asb_runtime_config_t *c, const char *k, cons
     }
     else if (!strcmp(k, "smart_gpu_floor"))         c->smart_gpu_floor         = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "smart_recipe_transfer"))   c->smart_recipe_transfer   = atoi(v) ? 1 : 0;
+    else if (!strcmp(k, "smart_memory"))            { int _m = atoi(v); c->smart_memory = _m < 0 ? 0 : (_m > 2 ? 2 : _m); }
+    else if (!strcmp(k, "smart_background"))        { int _m = atoi(v); c->smart_background = _m < 0 ? 0 : (_m > 2 ? 2 : _m); }
+    else if (!strcmp(k, "smart_ws_pins"))           snprintf(c->smart_ws_pins, sizeof(c->smart_ws_pins), "%s", *v ? v : "none");
     else if (!strcmp(k, "smart_microwake"))         c->smart_microwake         = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "battery_jank_guard"))       c->battery_jank_guard       = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "battery_hold_learn"))       c->battery_hold_learn       = atoi(v) ? 1 : 0;

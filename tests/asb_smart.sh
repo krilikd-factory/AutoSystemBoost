@@ -11541,6 +11541,783 @@ X
   echo "PASS smart v8 recipes: old lab/records stores become migrated recipes and still load, ladder app->kind->general->safe, eight apps through three lab slots with re-check from the recipe, jank by cause with headroom veto and boost skip, GPU floor report->A/B (kept/power guard/not helped, never thermal), Battery/Balanced take only lower confirmed lifts after the report period"
 )
 
+t_smart_v8_memory_runtime() (
+  # Smart V8 stage 3 (T2/T3/T4/T5/R7/G3): the memory levers on their REAL code (src/asb_memory.h)
+  # with a fake /proc and a fake pidfd_open / process_madvise layer:
+  #  T2 the working set (pins, trusted next apps, returns; size by RAM), in force for the other
+  #     owners only for pins until the class acts; T3/T4 KRILIKD-only gate and syscall probe,
+  #     selection (cached user apps, cold, outside the set, not in front, biggest first), bounds
+  #     (4 apps / 12 processes / 256 MiB, 3 apps / 128 MiB before a heavy start), private anonymous
+  #     mappings only, report counts without a syscall, a G3 breach holds the lever 14 days;
+  #  T5 report writes no choice, A/B day blocks with a winner, a guard stop, hidden nodes;
+  #  acceptance "needs_device_data" until both sides have data; the owners' shell halves.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 memory: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 memory: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/proc"
+  cat > "$T/t.c" <<X
+#define ASB_MEM_FILE "$T/mem.bin"
+#define ASB_MEM_SUMMARY "$T/mem.txt"
+#define ASB_MEM_WS_FILE "$T/ws"
+#define ASB_MEM_CHOICE "$T/choice"
+#define ASB_MEM_PROC "$T/proc"
+#define ASB_MEM_KRILIKD "$T/caps"
+#define ASB_MEM_MEMINFO "$T/meminfo"
+#define ASB_MEM_NODE_SWAP "$T/swap"
+#define ASB_MEM_NODE_WMARK "$T/wmark"
+#define ASB_MEM_NODE_TTL "$T/ttl"
+#define ASB_MT_FILE "$T/mt.bin"
+#define ASB_MT_SCAN_FILE "$T/scan.txt"
+#define ASB_MT_GFX_FILE "$T/gfx.txt"
+#define ASB_MT_PROC "$T/mtproc"
+#define ASB_MT_TOPAPP_A "$T/none"
+#define ASB_MT_TOPAPP_B "$T/none"
+#define ASB_NX_FILE "$T/nx.bin"
+#define FX_DIR "$T"
+#include "$ROOT/src/asb_memory.h"
+X
+  cat >> "$T/t.c" <<'X'
+static int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+static const long W = 1800000000L;
+static void put(const char *path, const char *s) { FILE *f = fopen(path, "w"); if (f) { fputs(s, f); fclose(f); } }
+static int has(const char *path, const char *s) {
+    static char b[16384]; FILE *f = fopen(path, "r"); if (!f) return 0;
+    size_t n = fread(b, 1, sizeof(b) - 1, f); fclose(f); b[n] = 0; return strstr(b, s) != NULL;
+}
+static int exists(const char *p) { return access(p, F_OK) == 0; }
+/* the fake /proc: an app process with one dalvik and one plain anonymous mapping of anon_kb in all,
+ * plus a library, a file-backed writable mapping, a shared one and the stack - which must never be advised */
+#define BASE(pid) ((unsigned long long)(pid) << 32)
+static void mkproc(int pid, int uid, int adj, const char *cmd, long anon_kb) {
+    char d[512], p[600], b[2048];
+    snprintf(d, sizeof(d), ASB_MEM_PROC "/%d", pid); mkdir(d, 0755);
+    snprintf(p, sizeof(p), "%s/status", d); snprintf(b, sizeof(b), "Name:\tx\nUmask:\t0077\nUid:\t%d\t%d\t%d\t%d\n", uid, uid, uid, uid); put(p, b);
+    snprintf(p, sizeof(p), "%s/oom_score_adj", d); snprintf(b, sizeof(b), "%d\n", adj); put(p, b);
+    snprintf(p, sizeof(p), "%s/cmdline", d); { FILE *f = fopen(p, "w"); fwrite(cmd, 1, strlen(cmd) + 1, f); fclose(f); }
+    snprintf(p, sizeof(p), "%s/smaps_rollup", d); snprintf(b, sizeof(b), "Rss:  %ld kB\nAnonymous:  %ld kB\nSwap:  0 kB\n", anon_kb + 900, anon_kb); put(p, b);
+    unsigned long long a = BASE(pid) + 0x10000000ull, big = (unsigned long long)anon_kb * 1024ull * 3 / 4, small = (unsigned long long)anon_kb * 1024ull - big;
+    snprintf(p, sizeof(p), "%s/maps", d);
+    snprintf(b, sizeof(b),
+        "%llx-%llx r-xp 00000000 fd:01 4242 /system/lib64/libc.so\n"
+        "%llx-%llx rw-p 00000000 fd:01 4243 /data/app/x/oat/arm64/base.odex\n"
+        "%llx-%llx rw-p 00000000 00:00 0                          [anon:dalvik-main space]\n"
+        "%llx-%llx rw-p 00000000 00:00 0 \n"
+        "%llx-%llx rw-s 00000000 00:05 0 /dev/ashmem/shared (deleted)\n"
+        "%llx-%llx rw-p 00000000 00:00 0                          [stack]\n",
+        BASE(pid) + 0x1000ull, BASE(pid) + 0x9000ull, BASE(pid) + 0x10000ull, BASE(pid) + 0x20000ull,
+        a, a + big, a + big + 0x1000000ull, a + big + 0x1000000ull + small,
+        BASE(pid) + 0x90000000ull, BASE(pid) + 0x90100000ull, BASE(pid) + 0xa0000000ull, BASE(pid) + 0xa0100000ull);
+    put(p, b);
+}
+static void set_adj(int pid, int adj) { char p[600], b[16]; snprintf(p, sizeof(p), ASB_MEM_PROC "/%d/oom_score_adj", pid); snprintf(b, sizeof(b), "%d\n", adj); put(p, b); }
+/* the fake syscalls: pidfd = 100000 + pid; process_madvise checks every range and moves it to swap */
+static int f_pidfd_fail = 0, f_probe_err = 0, f_pass_err = 0, f_open = 0;
+static long f_calls = 0, f_probe = 0, f_bytes = 0, f_bad = 0;
+static int f_pids[64]; static long f_pid_bytes[64]; static int f_np = 0;
+static int fk_pidfd(int pid) { if (f_pidfd_fail) { errno = ENOSYS; return -1; } f_open++; return 100000 + pid; }
+static void fk_close(int fd) { if (fd >= 100000) f_open--; }
+static long fk_madv(int fd, const struct iovec *iov, int n) {
+    if (n == 0) { f_probe++; if (f_probe_err) { errno = f_probe_err; return -1; } return 0; }
+    if (f_pass_err) { errno = f_pass_err; return -1; }
+    int pid = fd - 100000;
+    long tot = 0;
+    for (int i = 0; i < n; i++) {
+        unsigned long long a = (unsigned long long)(uintptr_t)iov[i].iov_base;
+        if (a < BASE(pid) + 0x10000000ull || a + iov[i].iov_len > BASE(pid) + 0x80000000ull || (iov[i].iov_len & 4095)) f_bad++;
+        tot += (long)iov[i].iov_len;
+    }
+    f_calls++; f_bytes += tot;
+    int k = 0; while (k < f_np && f_pids[k] != pid) k++;
+    if (k == f_np && f_np < 64) { f_pids[f_np] = pid; f_pid_bytes[f_np] = 0; f_np++; }
+    if (k < 64) f_pid_bytes[k] += tot;
+    char p[600], b[256]; snprintf(p, sizeof(p), ASB_MEM_PROC "/%d/smaps_rollup", pid);
+    long an = asb_mem_kb(p, "Anonymous"), sw = asb_mem_kb(p, "Swap");
+    snprintf(b, sizeof(b), "Anonymous:  %ld kB\nSwap:  %ld kB\n", an, (sw > 0 ? sw : 0) + tot / 1024); put(p, b);
+    return tot;
+}
+static long pid_bytes(int pid) { for (int k = 0; k < f_np; k++) if (f_pids[k] == pid) return f_pid_bytes[k]; return 0; }
+static void f_reset(void) { f_calls = f_bytes = f_bad = 0; f_np = 0; }
+static int sel_has(const char *pkg) { for (int i = 0; i < g_cmp_sel_n; i++) if (!strcmp(g_cmp_sel[i].pkg, pkg)) return 1; return 0; }
+static asb_mem_in_t tin(int cfg, int screen_on, long wall) {
+    asb_mem_in_t in; memset(&in, 0, sizeof(in));
+    in.cfg = cfg; in.smart = 1; in.screen_on = screen_on; in.idle = !screen_on; in.psi_some_x100 = -1; in.wall = wall;
+    return in;
+}
+static void mem_fresh(void) {
+    remove(ASB_MEM_FILE); memset(&g_mem, 0, sizeof(g_mem)); g_mem_loaded = 0; g_mem_dirty = 0; g_mem_saved_ts = 0; g_mem_sum_ts = 0;
+    g_mem_mode_now = MM_REPORT; g_ws_n = 0; g_ws_built_ts = 0; g_ws_front = 0; g_cmp_sup = -1; g_mem_off_since = 0; g_mem_total_kb = -1;
+    g_mem_choice_last[0] = 0; g_mem_psi_n = 0; g_mem_psi_sum = 0; g_mem_psi_base = -1;
+    asb_mt_load();
+}
+
+/* ---- T2: the working set ---- */
+static void t_ws(void) {
+    put(FX_DIR "/meminfo", "MemTotal:       16252928 kB\nMemFree:  1000 kB\n");     /* 15.5 GiB: a 16 GB phone */
+    mem_fresh();
+    CHK(asb_mem_load(W) == 1, "a missing store is not new");
+    CHK(asb_ws_size_for(16252928) == 6 && asb_ws_size_for(11744051) == 4 && asb_ws_size_for(7864320) == 3 && asb_ws_size_for(5872025) == 2 &&
+        asb_ws_size_for(-1) == 2, "working-set size by RAM");
+    asb_ws_set_pins("com.pin.one:com.pin.two,bad pkg:com.pin.one:/etc/x");
+    CHK(g_ws_npins == 2 && !strcmp(g_ws_pins[0], "com.pin.one") && !strcmp(g_ws_pins[1], "com.pin.two"), "pins parsed");
+    /* T1's returns reach the store through the callback */
+    g_mt_return_cb = asb_mem_return;
+    for (int i = 0; i < 5; i++) asb_mem_return(asb_mem_hash("com.often"), "com.often", 3600, 1, W - 20000);
+    for (int i = 0; i < 3; i++) asb_mem_return(asb_mem_hash("com.some"), "com.some", 1900, 0, W - 20000);
+    asb_mem_return(asb_mem_hash("com.short"), "com.short", 30, 1, W - 20000);            /* under a minute: not a return */
+    asb_mem_return(asb_mem_hash("bad pkg"), "bad pkg", 3600, 1, W - 20000);
+    asb_ws_app_t *a = asb_ws_app(asb_mem_hash("com.often"), "com.often", 0);
+    CHK(a && a->ret >= 4.9f && a->warm == 5 && !asb_ws_app(asb_mem_hash("com.short"), "com.short", 0) && !asb_ws_app(asb_mem_hash("bad pkg"), "bad pkg", 0),
+        "returns not counted");
+    /* the next-app predictor answers only when trusted */
+    g_nx_loaded = 1; g_nx.hash[0] = asb_mem_hash("com.next"); snprintf(g_nx.pkg[0], 64, "com.next");
+    g_nx_pred[0] = g_nx.hash[0]; g_nx_pred_n = 1;
+    asb_mem_in_t in = tin(1, 1, W);
+    in.front_hash = asb_mem_hash("com.often"); in.front_pkg = "com.often";
+    asb_mem_tick(&in);
+    CHK(g_mem_mode_now == MM_REPORT && g_ws_size == 6, "mode / size");
+    CHK(asb_ws_member("com.pin.one") == 2 && asb_ws_member("com.often") == 1 && asb_ws_member("com.some") == 1 && asb_ws_member("com.next") == 0 &&
+        asb_ws_member("com.none") == 0, "set before trust");
+    g_nx.scored = 200; g_nx.hit3 = 130;                                                  /* trusted now */
+    in.wall = W + 700; asb_mem_tick(&in);                                                 /* rebuilt after ten minutes */
+    CHK(asb_ws_member("com.next") == 1 && g_ws[2].why == WS_NEXT, "a trusted next app not in the set");
+    /* report: only the user's pins are in force for the other owners */
+    CHK(has(ASB_MEM_WS_FILE, "com.pin.one\ncom.pin.two\n") && !has(ASB_MEM_WS_FILE, "com.often"), "report mode: the set file holds more than the pins");
+    CHK(asb_ws_protects("com.pin.two") && !asb_ws_protects("com.often"), "protects in report");
+    /* acting: the whole set */
+    g_mem.days = ASB_MEM_REPORT_DAYS; in.cfg = 1; in.wall = W + 800; asb_mem_tick(&in);
+    CHK(g_mem_mode_now == MM_ASK && !has(ASB_MEM_WS_FILE, "com.often"), "ask acted");
+    in.cfg = 2; in.wall = W + 900; asb_mem_tick(&in);
+    CHK(g_mem_mode_now == MM_ACT && has(ASB_MEM_WS_FILE, "com.often") && has(ASB_MEM_WS_FILE, "com.next") && asb_ws_protects("com.often"), "act: the set not in force");
+    /* the size bound: 6 chosen beyond the pins */
+    for (int i = 0; i < 9; i++) { char p[64]; snprintf(p, sizeof(p), "com.app%d.x", i); for (int r = 0; r <= i; r++) asb_mem_return(asb_mem_hash(p), p, 4000, 1, W - 30000); }
+    asb_ws_build(W + 950);
+    int chosen = 0; for (int i = 0; i < g_ws_n; i++) chosen += g_ws[i].why != WS_PIN;
+    CHK(chosen == 6 && g_ws_n == 8 && asb_ws_member("com.app8.x") == 1, "the set is not bounded by the RAM size");
+    /* off: Smart chooses nothing, the pins stay */
+    in.cfg = 0; in.wall = W + 1000; asb_mem_tick(&in);
+    CHK(g_ws_n == 2 && has(ASB_MEM_WS_FILE, "com.pin.one") && !has(ASB_MEM_WS_FILE, "com.often"), "off: Smart's picks still in force");
+    asb_ws_set_pins("none"); asb_mem_tick(&in);
+    CHK(!exists(ASB_MEM_WS_FILE), "no pins, off: the set file stays");
+    /* the store survives a restart */
+    CHK(asb_mem_save(W + 1100, 1) == 0, "save");
+    memset(&g_mem, 0, sizeof(g_mem)); g_mem_loaded = 0;
+    CHK(asb_mem_load(W + 1200) == 0, "reload");
+    a = asb_ws_app(asb_mem_hash("com.often"), "com.often", 0);
+    CHK(a && a->warm == 5 && g_mem.days == ASB_MEM_REPORT_DAYS && g_mem.ws_builds > 0, "store not reloaded");
+    put(ASB_MEM_FILE, "garbage");
+    memset(&g_mem, 0, sizeof(g_mem)); g_mem_loaded = 0;
+    CHK(asb_mem_load(W) == 2 && g_mem.magic == ASB_MEM_MAGIC, "a broken store is not replaced");
+}
+
+/* ---- T3 / T4: compress instead of kill ---- */
+static void t_cmp(void) {
+    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\n");
+    mem_fresh();
+    asb_mem_load(W);
+    g_cmp_pidfd_fn = fk_pidfd; g_cmp_madv_fn = fk_madv; g_cmp_close_fn = fk_close;
+    /* the gate: KRILIKD only, then pidfd_open and process_madvise probed */
+    remove(FX_DIR "/caps");
+    CHK(!asb_cmp_gate() && !strcmp(g_cmp_why, "stock_kernel") && g_cmp_sup == -1 && f_probe == 0, "a stock kernel passed the gate");
+    put(FX_DIR "/caps", "energy\n");
+    f_pidfd_fail = 1; CHK(!asb_cmp_gate() && !strcmp(g_cmp_why, "no_pidfd_open"), "no pidfd_open passed");
+    f_pidfd_fail = 0; g_cmp_sup = -1; f_probe_err = ENOSYS;
+    CHK(!asb_cmp_gate() && !strcmp(g_cmp_why, "no_process_madvise") && f_open == 0, "no process_madvise passed (or a pidfd leaked)");
+    f_probe_err = 0; g_cmp_sup = -1;
+    CHK(asb_cmp_gate() && !strcmp(g_cmp_why, "ok") && g_cmp_sup == 1, "the gate refused a supporting kernel");
+    /* the processes */
+    mkproc(101, 10101, 950, "com.big", 160000); mkproc(102, 10101, 960, "com.big:svc", 64000);
+    mkproc(103, 10102, 920, "com.mid", 96000);
+    mkproc(110, 10110, 905, "com.c1", 48000); mkproc(111, 10111, 905, "com.c2", 32000); mkproc(112, 10112, 905, "com.c3", 16000);
+    mkproc(104, 10104, 999, "com.small", 4000);                       /* too small */
+    mkproc(105, 10105, 950, "com.pin.one", 400000);                   /* pinned */
+    mkproc(106, 10106, 950, "com.often", 400000);                     /* in the working set */
+    mkproc(107, 10107, 950, "com.recent", 400000);                    /* left 2 min ago */
+    mkproc(108, 1000, 950, "com.sys", 400000);                        /* system uid */
+    mkproc(109, 10109, 0, "com.fg", 400000);                          /* not cached */
+    mkproc(113, 1010113, 950, "com.other.user", 1600);                /* another user's app, small */
+    asb_ws_set_pins("com.pin.one");
+    for (int i = 0; i < 4; i++) asb_mem_return(asb_mem_hash("com.often"), "com.often", 4000, 1, W - 50000);
+    long off = W + 100;                                                /* screen off from here */
+    g_mt.app[0].hash = asb_mem_hash("com.recent"); g_mt.app[0].last_front = (uint32_t)(off + 600 - 120);
+    asb_ws_build(off);
+    CHK(asb_cmp_select(ASB_CMP_APPS, NULL, off + 600) == 4, "selection apps");
+    CHK(sel_has("com.big") && sel_has("com.mid") && sel_has("com.c1") && sel_has("com.c2") && !sel_has("com.c3") && g_cmp_sel_n == 5, "selection order / bound");
+    CHK(!sel_has("com.pin.one") && !sel_has("com.often") && !sel_has("com.recent") && !sel_has("com.sys") && !sel_has("com.fg") && !sel_has("com.small"),
+        "an excluded app was selected");
+    CHK(asb_cmp_select(ASB_HEAVY_APPS, "com.big", off + 600) == 3 && !sel_has("com.big") && sel_has("com.c2"), "the app in front selected");
+    set_adj(107, 0);                                                   /* com.recent stays out (it would be cold later) */
+    /* report: counted, never advised */
+    asb_mem_in_t in = tin(1, 1, W); asb_mem_tick(&in);
+    in = tin(1, 0, off); asb_mem_tick(&in);
+    in.wall = off + 300; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == 0, "a pass before ten minutes of screen-off");
+    f_reset();
+    in.wall = off + 610; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == 1 && g_mem.cmp_would_apps == 4 && g_mem.cmp_would_kb == (uint64_t)ASB_CMP_KB && f_calls == 0 && g_mem.cmp_apps == 0,
+        "report mode advised or did not count");
+    CHK(strstr(g_cmp_last, "screen_off|would|") && strstr(g_cmp_last, "pkgs=com.big,com.mid,com.c1,com.c2"), "the last pass line");
+    in.wall = off + 1500; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == 1, "a second pass within 30 min");
+    in.thermal = 1; in.wall = off + 2500; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == 1, "a pass under a thermal limit");
+    in.thermal = 0; in.smart = 0; in.wall = off + 2600; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == 1, "a pass outside Smart");
+    in.smart = 1; in.idle = 0; in.wall = off + 2700; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == 1, "a pass while not idle");
+    /* ask: still only counted */
+    g_mem.days = ASB_MEM_REPORT_DAYS; in.idle = 1; in.wall = off + 2800; asb_mem_tick(&in);
+    CHK(g_mem_mode_now == MM_ASK && g_mem.cmp_passes == 2 && f_calls == 0, "ask mode advised");
+    /* act (the user's yes): advised within 256 MiB, private anonymous memory only */
+    g_mt.warm[0] = 18; g_mt.cold[0] = 2;                                 /* T1 before acting: 90 % warm */
+    in.cfg = 2; in.wall = off + 2900; asb_mem_tick(&in);
+    CHK(g_mem_mode_now == MM_ACT && g_mem.act_since == (uint32_t)(off + 2900), "act not entered");
+    f_reset();
+    in.wall = off + 2800 + ASB_CMP_GAP_S; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == 3 && f_bytes == ASB_CMP_KB * 1024 && f_bad == 0 && f_open == 0, "act: not 256 MiB of anonymous memory, or a pidfd leaked");
+    CHK(pid_bytes(101) == 160000L * 1024 && pid_bytes(102) == 64000L * 1024 && pid_bytes(103) == (ASB_CMP_KB - 224000) * 1024 && pid_bytes(110) == 0,
+        "act: the budget not spent biggest first");
+    CHK(g_mem.cmp_apps == 4 && g_mem.cmp_kb == (uint64_t)ASB_CMP_KB && g_mem.cmp_swap_kb == (uint64_t)ASB_CMP_KB, "act: counters / read-back");
+    /* T4: a heavy start, 3 apps, 128 MiB, never the app in front */
+    f_reset();
+    in.screen_on = 1; in.idle = 0; in.heavy_start = 1; in.front_pkg = "com.big"; in.front_hash = asb_mem_hash("com.big");
+    in.wall = off + 2800 + ASB_CMP_GAP_S + 60; asb_mem_tick(&in);
+    CHK(g_mem.heavy_events == 1 && g_mem.heavy_passes == 1 && f_bytes == ASB_HEAVY_KB * 1024 && pid_bytes(101) == 0 && pid_bytes(102) == 0 &&
+        pid_bytes(103) == 96000L * 1024, "heavy start: bounds or front");
+    long hv = in.wall;
+    f_reset(); in.wall = hv + 300; asb_mem_tick(&in);
+    CHK(g_mem.heavy_passes == 1 && f_calls == 0, "heavy pass within 15 min");
+    in.heavy_start = 0; asb_mem_heavy_ahead("game"); in.wall = hv + ASB_HEAVY_GAP_S; asb_mem_tick(&in);
+    CHK(g_mem.heavy_passes == 2 && g_mem.heavy_events == 3, "the habit hook did not ask");
+    /* 12 processes at most */
+    for (int i = 0; i < 14; i++) { char c[64]; snprintf(c, sizeof(c), "com.many:p%d", i); mkproc(200 + i, 10200, 950, c, 20000); }
+    CHK(asb_cmp_select(ASB_CMP_APPS, NULL, hv + 5000) == 1 && g_cmp_sel_n == ASB_CMP_PROCS, "the process bound");
+    for (int i = 0; i < 14; i++) set_adj(200 + i, 0);
+    /* G3: warm returns fell after acting - the lever stops for 14 days, the reason kept */
+    g_mt.warm[0] += 2; g_mt.cold[0] += 8;
+    in.screen_on = 0; in.idle = 1; in.front_pkg = NULL; in.front_hash = 0; in.wall = hv + 6000; asb_mem_tick(&in);
+    CHK(g_mem.cmp_guard == G3_WARM_RETURN && g_mem.cmp_hold_until == (uint32_t)(hv + 6000 + ASB_MEM_HOLD_S), "the guard did not stop the lever");
+    CHK(g_g3[g_mem_g3_cmp].breaches == 1 && strstr(g_g3[g_mem_g3_cmp].why, "warm_returns"), "the breach not recorded");
+    uint32_t p = g_mem.cmp_passes;
+    in.wall = hv + 6000 + 3 * ASB_CMP_GAP_S; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == p, "a pass while held");
+    asb_mem_summary_write(in.wall);
+    CHK(has(ASB_MEM_SUMMARY, "cmp|gate=ok|krilikd=1|syscall=1|") && has(ASB_MEM_SUMMARY, "|guard=warm_returns|") && has(ASB_MEM_SUMMARY, "heavy|events=3|passes=2|"),
+        "summary cmp lines");
+    in.wall = hv + 6000 + ASB_MEM_HOLD_S + 10; asb_mem_tick(&in);
+    CHK(g_mem.cmp_hold_until == 0 && g_mem.cmp_passes == p + 1 && g_mem.cmp_base.warm == g_mt.warm[0], "the hold did not end with a fresh comparison");
+    /* ENOSYS mid-pass: the lever turns itself off and says why */
+    f_pass_err = ENOSYS; uint32_t er = g_mem.cmp_errors;
+    in.wall += ASB_CMP_GAP_S; asb_mem_tick(&in);
+    CHK(g_mem.cmp_errors == er + 1 && g_cmp_sup == 0 && !strcmp(g_cmp_why, "no_process_madvise") && f_open == 0, "ENOSYS did not stop the lever");
+    p = g_mem.cmp_passes; in.wall += ASB_CMP_GAP_S; asb_mem_tick(&in);
+    CHK(g_mem.cmp_passes == p, "a pass after ENOSYS");
+    f_pass_err = 0;
+    remove(FX_DIR "/caps");
+    CHK(!asb_cmp_gate(), "the gate kept a removed KRILIKD kernel");
+    asb_mem_summary_write(in.wall);
+    CHK(has(ASB_MEM_SUMMARY, "cmp|gate=stock_kernel|krilikd=0|"), "a stock kernel not shown as hidden");
+}
+
+/* ---- T5: memory policy by RAM size ---- */
+static void day(asb_mem_in_t *in, long w, int dw, int dc) {
+    g_mt.warm[0] += (uint32_t)dw; g_mt.cold[0] += (uint32_t)dc; in->wall = w; asb_mem_tick(in);
+}
+static void t_t5(void) {
+    put(FX_DIR "/meminfo", "MemTotal:       16252928 kB\n");
+    put(FX_DIR "/swap", "100\n"); put(FX_DIR "/wmark", "10\n"); remove(FX_DIR "/ttl"); remove(ASB_MEM_CHOICE);
+    mem_fresh();
+    asb_mem_load(W);
+    CHK(g_mem.knob[T5K_SWAP].state == T5S_WAIT && g_mem.knob[T5K_WMARK].state == T5S_WAIT && g_mem.knob[T5K_TTL].state == T5S_HIDDEN, "nodes not probed");
+    CHK(g_mem.knob[T5K_SWAP].cand == -10 && g_mem.knob[T5K_WMARK].cand == 30 && g_mem.knob[T5K_TTL].cand == 2000, "16 GB candidates");
+    /* report and ask: no trial, no choice */
+    asb_mem_in_t in = tin(1, 1, W);
+    for (int d = 0; d < 16; d++) day(&in, W + d * 86400L, 5, 5);
+    CHK(g_mem_mode_now == MM_ASK && g_mem.days >= ASB_MEM_REPORT_DAYS && !exists(ASB_MEM_CHOICE) && g_mem.knob[T5K_SWAP].state == T5S_WAIT,
+        "a trial without the user's yes");
+    /* act: day-long blocks, A (the owner's value) then B (the candidate) */
+    long w0 = W + 20 * 86400L;
+    in.cfg = 2; day(&in, w0, 0, 0);
+    CHK(g_mem.knob[T5K_SWAP].state == T5S_TRIAL && g_mem.t5_arm == 0 && !exists(ASB_MEM_CHOICE), "trial not started on A");
+    int k = 1;
+    for (; k <= 6; k++) {
+        int b = g_mem.t5_arm;
+        day(&in, w0 + k * 86400L - 3600, b ? 8 : 5, b ? 2 : 5);
+        day(&in, w0 + k * 86400L, 0, 0);
+        if (k == 1) CHK(g_mem.t5_arm == 1 && has(ASB_MEM_CHOICE, "swappiness_delta=-10\n") && g_mem_choice_changed, "B block: no choice for the owner");
+        if (k == 2) CHK(g_mem.t5_arm == 0 && !exists(ASB_MEM_CHOICE), "back on A: the choice stayed");
+    }
+    CHK(g_mem.knob[T5K_SWAP].state == T5S_WON && g_mem.knob[T5K_SWAP].blocks[0] == 3 && g_mem.knob[T5K_SWAP].blocks[1] == 3, "the winner not kept");
+    CHK(has(ASB_MEM_CHOICE, "swappiness_delta=-10\n") && g_mem.t5_cur == T5K_WMARK, "the won value not chosen");
+    /* the next knob: B breaks the guard (warm returns fall) - stopped, the owner's value back */
+    long w1 = w0 + k * 86400L;
+    day(&in, w1, 0, 0);
+    CHK(g_mem.knob[T5K_WMARK].state == T5S_TRIAL, "next knob");
+    day(&in, w1 + 86400L - 60, 5, 5); day(&in, w1 + 86400L, 0, 0);
+    CHK(g_mem.t5_arm == 1 && has(ASB_MEM_CHOICE, "watermark_on=30\n"), "watermark B");
+    day(&in, w1 + 86400L + 7200, 1, 9);
+    CHK(g_mem.knob[T5K_WMARK].state == T5S_GUARD && g_mem.knob[T5K_WMARK].guard == G3_WARM_RETURN && !has(ASB_MEM_CHOICE, "watermark_on") &&
+        has(ASB_MEM_CHOICE, "swappiness_delta=-10"), "the guard did not stop the trial");
+    day(&in, w1 + 86400L + 7300, 0, 0);
+    CHK(g_mem.t5_cur == T5K_N, "a hidden knob tried");
+    /* a node that comes back waits again, and is tried next */
+    put(FX_DIR "/ttl", "5000\n");
+    day(&in, w1 + 3 * 86400L, 0, 0);
+    CHK(g_mem.knob[T5K_TTL].state == T5S_TRIAL && g_mem.t5_cur == T5K_TTL, "a returned node not tried");
+    asb_mem_summary_write(in.wall);
+    CHK(has(ASB_MEM_SUMMARY, "t5|swappiness|state=won|cand=-10|") && has(ASB_MEM_SUMMARY, "t5|watermark_scale_factor|state=guard|") &&
+        has(ASB_MEM_SUMMARY, "|guard=warm_returns\n") && has(ASB_MEM_SUMMARY, "g3table|lift=jank,launch_time,heat|") &&
+        has(ASB_MEM_SUMMARY, "background=notification_delay(unmeasured),user_open,warm_returns|memory=warm_returns,post_switch_jank,memory_stalls"),
+        "summary t5 / g3 lines");
+    FILE *f = fopen(FX_DIR "/state", "w"); asb_g3_state(f); asb_mem_state(f); fclose(f);
+    CHK(has(FX_DIR "/state", "g3_memory_policy=memory:") && has(FX_DIR "/state", ":1:warm_returns:") && has(FX_DIR "/state", "t5_knob=mglru_min_ttl_ms\n"),
+        "state keys");
+    /* off: the choice is withdrawn, the owners put their own values back */
+    in.cfg = 0; day(&in, w1 + 3 * 86400L + 60, 0, 0);
+    CHK(!exists(ASB_MEM_CHOICE), "off left a choice");
+    /* small RAM: the other candidates */
+    g_mem_total_kb = -1; put(FX_DIR "/meminfo", "MemTotal:       7864320 kB\n"); asb_t5_probe();
+    CHK(g_mem.knob[T5K_SWAP].cand == 15 && g_mem.knob[T5K_WMARK].cand == 100 && g_mem.knob[T5K_TTL].cand == 1000, "8 GB candidates");
+}
+
+/* ---- acceptance: the 4-hour warm share against stage 0 ---- */
+static void t_accept(void) {
+    put(FX_DIR "/meminfo", "MemTotal:       11744051 kB\n");
+    mem_fresh(); asb_mem_load(W);
+    int sp, np, sj, nj; long sn, nn; const char *v, *jv;
+    g_mt.warm[1] = 9; g_mt.cold[1] = 6;
+    asb_mem_in_t in = tin(1, 1, W); asb_mem_tick(&in);
+    asb_mem_accept(&sp, &sn, &np, &nn, &v, &sj, &nj, &jv);
+    CHK(!strcmp(v, "needs_device_data") && !strcmp(jv, "needs_device_data") && sn == 15 && np == -1, "thin data judged");
+    asb_mem_summary_write(W);
+    CHK(has(ASB_MEM_SUMMARY, "accept|s0_warm_pct_4h=60|s0_n_4h=15|now_warm_pct_4h=-1|now_n_4h=0|verdict=needs_device_data|"), "summary accept line");
+    g_mt.warm[1] = 15; g_mt.cold[1] = 10; g_mt.jank_frames = 300; g_mt.jank_janky = 30;
+    in.wall = W + 30; asb_mem_tick(&in);
+    g_mem.days = ASB_MEM_REPORT_DAYS; in.cfg = 2; in.wall = W + 60; asb_mem_tick(&in);
+    CHK(g_mem.act_since == (uint32_t)(W + 60) && g_mem.s0_4h.warm == 15 && g_mem.s0_4h.cold == 10, "stage 0 not frozen when acting starts");
+    g_mt.warm[1] += 10; g_mt.cold[1] += 2;
+    in.wall = W + 120; asb_mem_tick(&in);
+    asb_mem_accept(&sp, &sn, &np, &nn, &v, &sj, &nj, &jv);
+    CHK(!strcmp(v, "needs_device_data") && nn == 12, "a verdict on 12 returns");
+    g_mt.warm[1] += 8; g_mt.cold[1] += 0; g_mt.jank_frames += 300; g_mt.jank_janky += 15;
+    asb_mem_accept(&sp, &sn, &np, &nn, &v, &sj, &nj, &jv);
+    CHK(!strcmp(v, "higher") && sp == 60 && np == 90 && !strcmp(jv, "not_higher") && sj == 100 && nj == 50, "the verdict");
+    g_mt.cold[1] += 40;
+    asb_mem_accept(&sp, &sn, &np, &nn, &v, &sj, &nj, &jv);
+    CHK(!strcmp(v, "not_higher"), "a lower share is not \"not_higher\"");
+}
+
+int main(int argc, char **argv) {
+    const char *m = argc > 1 ? argv[1] : "";
+    setenv("TZ", "UTC", 1); tzset();
+    if (!strcmp(m, "ws")) t_ws();
+    else if (!strcmp(m, "cmp")) t_cmp();
+    else if (!strcmp(m, "t5")) t_t5();
+    else if (!strcmp(m, "accept")) t_accept();
+    else { puts("FAIL mode"); return 1; }
+    return bad;
+}
+X
+  "$CC" -O2 -Wall -Wextra -Werror -Wno-unused-function -o "$T/t" "$T/t.c" >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  for m in ws cmp t5 accept; do rm -rf "$T/proc"; mkdir -p "$T/proc"; "$T/t" "$m" || fail "$m"; done
+  M="$ROOT/src/asb_memory.h"
+  # never kills: no signal, no force-stop, no am kill anywhere in the lever
+  grep -Eq '(^|[^_a-z])kill\(|SIGKILL|force-stop|am kill' "$M" && fail "the memory lever can kill"
+  grep -q 'access(ASB_MEM_KRILIKD, R_OK) != 0) { g_cmp_why = "stock_kernel"; return 0; }' "$M" || fail "not KRILIKD-only"
+  # the owners' halves: the tuner applies Smart's watermark and puts its own value back
+  S="$ROOT/runtime/smart_dynamic_tune.sh"
+  sed -n '/^# Smart V8 (T5) helpers begin/,/^# Smart V8 (T5) helpers end/p' "$S" > "$T/t5.sh"
+  grep -q '_t5_wmark()' "$T/t5.sh" || fail "the tuner's T5 helpers not found"
+  grep -q '^ *_t5_wmark   # Smart V8 (T5)' "$S" && grep -q '_smc swappiness_delta' "$S" || fail "the tuner does not apply the choice"
+  printf '70\n' > "$T/wnode"
+  for sh in sh dash mksh; do
+    command -v "$sh" >/dev/null 2>&1 || continue
+    rm -f "$T/wbase"; printf '70\n' > "$T/wnode"; printf 'watermark_on=30\n' > "$T/smc"
+    o="$(ASB_SMC_FILE="$T/smc" ASB_SMC_WBASE="$T/wbase" ASB_SMC_WNODE="$T/wnode" "$sh" -c '
+      set -u; MODE=auto; writef() { echo "$2" > "$1"; }; . "$1"
+      _t5_wmark; printf "%s;" "$(cat "$SMC_WNODE")" "$(cat "$SMC_WBASE")"
+      rm -f "$SMC_FILE"; _t5_wmark; printf "%s;" "$(cat "$SMC_WNODE")"; [ -e "$SMC_WBASE" ] && printf kept || printf gone
+      printf "watermark_on=30\n" > "$SMC_FILE"; _t5_wmark; echo 55 > "$SMC_WNODE"; rm -f "$SMC_FILE"; _t5_wmark; printf ";%s" "$(cat "$SMC_WNODE")"
+      printf "watermark_on=900\n" > "$SMC_FILE"; _t5_wmark; printf ";%s" "$(cat "$SMC_WNODE")"
+      MODE=manual; printf "watermark_on=30\n" > "$SMC_FILE"; _t5_wmark; printf ";%s" "$(cat "$SMC_WNODE")"' x "$T/t5.sh")"
+    [ "$o" = "30;70 30;70;gone;55;55;55" ] || fail "$sh: the tuner's watermark half: $o"
+  done
+  # the kernel-controls half: Smart's min_ttl only while the key is stock and the profile is Smart
+  K="$ROOT/runtime/asb_kernel_controls.sh"
+  mkdir -p "$T/kc/config" "$T/kcs"; printf '3000\n' > "$T/ttl2"; printf 'kernel_mglru_min_ttl=stock\n' > "$T/kc/config/governor.conf"
+  kc() { MODDIR="$T/kc" ASB_KERNEL_STATE_DIR="$T/kcs" ASB_MGLRU_MIN_TTL_NODE="$T/ttl2" ASB_SMC_FILE="$T/smc" ASB_PROFILE="$1" sh "$K" apply kernel_mglru_min_ttl; }
+  printf 'min_ttl_ms=1000\n' > "$T/smc"
+  kc battery | grep -q '^kernel_mglru_min_ttl|stock_unowned|' && [ "$(cat "$T/ttl2")" = 3000 ] || fail "min_ttl applied outside Smart"
+  kc smart | grep -qx 'kernel_mglru_min_ttl|applied|stock|1000|3000' && [ "$(cat "$T/ttl2")" = 1000 ] || fail "Smart's min_ttl not applied"
+  rm -f "$T/smc"; kc smart | grep -qx 'kernel_mglru_min_ttl|restored|stock|3000|none' && [ "$(cat "$T/ttl2")" = 3000 ] || fail "the stock value not restored"
+  printf 'min_ttl_ms=1500\n' > "$T/smc"; kc smart >/dev/null; [ "$(cat "$T/ttl2")" = 3000 ] || fail "a value outside the owner's two was applied"
+  printf 'min_ttl_ms=2000\n' > "$T/smc"; printf 'kernel_mglru_min_ttl=1000\n' > "$T/kc/config/governor.conf"
+  kc smart | grep -q '|applied|1000|1000|' || fail "the user's own value lost to Smart"
+  # the background cleaning and the restart guard skip the working set
+  SV="$ROOT/service.sh"
+  { sed -n '/^asb_bg_bucket_set() {/,/^}/p' "$SV"; sed -n '/^asb_bg_bucket_demote_idle() {/,/^}/p' "$SV"; sed -n '/^asb_bg_trim_pkg() {/,/^}/p' "$SV"; } > "$T/bg.sh"
+  mkdir -p "$T/bin"
+  printf '#!/bin/sh\necho "am $*" >> "%s"\ncase "$1" in get-standby-bucket) echo 30 ;; esac\n' "$T/am.log" > "$T/bin/am"
+  printf '#!/bin/sh\necho 4242\n' > "$T/bin/pidof"
+  printf '#!/bin/sh\n' > "$T/bin/ps"
+  chmod +x "$T/bin/am" "$T/bin/pidof" "$T/bin/ps"
+  printf 'com.pin.one\n' > "$T/wsfile"; : > "$T/am.log"
+  PATH="$T/bin:$PATH" ASB_WS_FILE="$T/wsfile" ASB_DOZE_KEEP="$T/none" ASB_BG_BUCKETS_ORIG="$T/orig" sh -c '
+    asb_bg_trim_is_top() { return 1; }; . "$1"
+    asb_bg_bucket_demote_idle com.pin.one rare; asb_bg_trim_pkg com.pin.one 40
+    asb_bg_bucket_demote_idle com.other.app rare; asb_bg_trim_pkg com.other.app 40' x "$T/bg.sh"
+  grep -q 'com.pin.one' "$T/am.log" && fail "the working set was trimmed or demoted: $(cat "$T/am.log")"
+  grep -q 'send-trim-memory.*4242' "$T/am.log" && grep -q 'set-standby-bucket com.other.app rare' "$T/am.log" || fail "the others are no longer trimmed: $(cat "$T/am.log")"
+  grep -q 'ASB_WS_FILE:-$D/smart_working_set' "$ROOT/runtime/asb_zygisk_guard.sh" || fail "the restart guard does not skip the working set"
+  # wiring
+  G="$ROOT/src/asb_governor.c"
+  grep -q 'g_mt_return_cb = asb_mem_return;' "$G" && grep -q 'asb_mem_tick(&_mi);' "$G" && grep -q 'asb_mem_state(f);' "$G" || fail "the governor does not run the memory levers"
+  grep -q 'if (g_mem_choice_changed) { g_mem_choice_changed = 0; g_smart_last_tune_sig = -1; }' "$G" || fail "the owner is not re-run on a new choice"
+  for c in config/governor.conf config/governor.conf.shipped; do
+    grep -qx 'smart_memory=1' "$ROOT/$c" && grep -qx 'smart_ws_pins=none' "$ROOT/$c" || fail "$c lacks the stage 3 keys"
+  done
+  grep -q 'Multitasking levers (stage 3' "$ROOT/tools/asb_diag.sh" && grep -q 'needs device data' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing"
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is not tools/asb_diag.sh"
+  echo "PASS smart v8 memory: working set (pins, trusted next apps, returns, RAM size; pins only in force until acting), KRILIKD-only compression with probed syscalls, 4 apps/12 procs/256 MiB and 3 apps/128 MiB bounds on private anonymous memory, report counts only, G3 breach holds 14 days, T5 A/B blocks with winner/guard/hidden nodes through the tuner and kernel-controls owners, acceptance needs device data, working set skipped by the cleaners"
+)
+
+t_smart_v8_compound_runtime() (
+  # Smart V8 stage 3 (T8/T9/T11): two apps on screen, background windows and restart loops on
+  # the REAL governor code (src/asb_compound.h with the recipes, the no-experiment gate and the
+  # working set): T8 only when the top-app cgroup holds several apps, one bounded dumpsys read
+  # per 10 min naming split / freeform / pip, the multi_window recipe kind without touching the
+  # app's own kind, v1 recipe stores migrated, navigation beside another app gates experiments;
+  # T9 report -> ask -> the user's yes, cap under a heavy app, let a dexopt job finish on the
+  # charger, never under a thermal limit, G3 hold; T11 candidates only among user apps outside
+  # the working set, system apps only shown; the runtime script's win / loops with fakes.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 compound: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 compound: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  cat > "$T/t.c" <<X
+#define ASB_RCP_FILE "$T/rcp.bin"
+#define ASB_RCP_SUMMARY "$T/rcp.txt"
+#define ASB_LAB_FILE "$T/lab.bin"
+#define ASB_LAB_X_FILE "$T/labx.bin"
+#define ASB_LAB_GATE_FILE "$T/gate"
+#define ASB_LAB_EVO_GOAL "$T/goal"
+#define ASB_REC_FILE "$T/rec.bin"
+#define ASB_REC7_FILE "$T/rec7.bin"
+#define ASB_GL_FILE "$T/gl.bin"
+#define ASB_MT_FILE "$T/mt.bin"
+#define ASB_FB_FILE "$T/fb.bin"
+#define ASB_NX_FILE "$T/nx.bin"
+#define ASB_NOEXP_FW_FILE "$T/fw.txt"
+#define ASB_MEM_FILE "$T/mem.bin"
+#define ASB_MEM_SUMMARY "$T/mem.txt"
+#define ASB_MEM_WS_FILE "$T/ws"
+#define ASB_MEM_CHOICE "$T/choice"
+#define ASB_MEM_KRILIKD "$T/caps"
+#define ASB_CP_WIN_FILE "$T/win.txt"
+#define ASB_BL_FILE "$T/loops.txt"
+#define ASB_BL_R5_FILE "$T/r5"
+#define ASB_BG_FILE "$T/bg.bin"
+#define ASB_BG_SUMMARY "$T/bg.txt"
+X
+  cat >> "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+#include <sys/stat.h>
+#include <utime.h>
+static int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+static const long W = 1800000000L;
+static int has(const char *path, const char *s) {
+    static char b[65536]; FILE *f = fopen(path, "r"); if (!f) return 0;
+    size_t n = fread(b, 1, sizeof(b) - 1, f); fclose(f); b[n] = 0; return strstr(b, s) != NULL;
+}
+static void put(const char *path, const char *s, long mt) {
+    FILE *f = fopen(path, "w"); fputs(s, f); fclose(f);
+    struct utimbuf u = { (time_t)mt, (time_t)mt }; utime(path, &u);
+}
+static int n_ask = 0; static char last_ask[32];
+static void ask(const char *a) { n_ask++; snprintf(last_ask, sizeof(last_ask), "%s", a); }
+static int hint(const char *p) { return !strcmp(p, "com.game.x") ? 4 : !strcmp(p, "com.video.a") ? 2 : 1; }
+static int JOB = 0, n_job = 0;
+static int job(long w) { (void)w; n_job++; return JOB; }
+static unsigned long MS = 0, OS = 0;
+static int zero(void) { return 0; }
+static int zero_w(long w) { (void)w; return 0; }
+static asb_cp_in_t cpi(int n, const char *a, const char *b, const char *front, long wall) {
+    asb_cp_in_t in; memset(&in, 0, sizeof(in));
+    in.screen_on = 1; in.front_pkg = front; in.front_hash = front ? asb_mem_hash(front) : 0;
+    if (n >= 2) { MS++; in.multi_n = n; in.multi_pkg[0] = a; in.multi_pkg[1] = b; } else OS++;
+    in.multi_seq = MS; in.one_seq = OS; in.wall = wall;
+    return in;
+}
+
+/* ---- T8: two apps on screen ---- */
+static void t_cp(void) {
+    asb_bg_load(W);
+    g_cp_ask = ask; g_cp_hint_fn = hint;
+    asb_cp_in_t in = cpi(1, NULL, NULL, "com.video.a", W);
+    asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_NONE && n_ask == 0, "one app on screen is compound");
+    in = cpi(2, "com.video.a", "com.chat.b", "com.chat.b", W + 1); asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_MULTI && n_ask == 1 && !strcmp(last_ask, "win"), "the cgroup's two apps not seen, or no window read asked");
+    CHK(!strcmp(g_cp_demanding, "com.video.a") && !g_cp_nav, "the more demanding app");
+    /* the window read answers: split screen */
+    put(ASB_CP_WIN_FILE, "at=1800000002\ntask|split|com.video.a\ntask|split|com.chat.b\n", W + 2);
+    in.wall = W + 3; asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_SPLIT && n_ask == 1, "split not read");
+    /* the same compound, switching between its apps: no new read for ten minutes */
+    in = cpi(2, "com.video.a", "com.chat.b", "com.video.a", W + 60); asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_SPLIT && n_ask == 1, "asked again within 10 min");
+    /* a stale answer (over 15 min) is not trusted: a compound of unknown kind */
+    in = cpi(2, "com.video.a", "com.chat.b", "com.chat.b", W + 1000); asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_MULTI && n_ask == 2, "stale window answer trusted, or no read after 10 min");
+    /* an answer about other apps is not this compound */
+    put(ASB_CP_WIN_FILE, "at=1800001001\ntask|freeform|com.other.z\n", W + 1001);
+    in.wall = W + 1002; asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_MULTI, "another compound's window mode used");
+    /* the cgroup names one owner again: over */
+    in = cpi(1, NULL, NULL, "com.chat.b", W + 1010); asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_NONE && !g_cp_demanding[0], "not over with one app");
+    /* picture in picture with navigation: nav for the gate, the game is the demanding one */
+    put(ASB_CP_WIN_FILE, "at=1800001700\ntask|full|com.game.x\ntask|pip|com.google.android.apps.maps\n", W + 1700);
+    in = cpi(2, "com.game.x", "com.google.android.apps.maps", "com.game.x", W + 1700); in.music = 1; asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_PIP && g_cp_nav && g_cp_audio && !strcmp(g_cp_demanding, "com.game.x"), "pip / nav / audio / demanding");
+    in.wall = W + 1705; in.multi_seq = MS; asb_cp_tick(&in);
+    /* the cgroup's answer is kept only 30 s */
+    in.wall = W + 1740; asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_NONE, "an old cgroup answer kept the compound");
+    /* screen off: nothing */
+    in = cpi(2, "com.game.x", "com.google.android.apps.maps", "com.game.x", W + 1750); in.screen_on = 0; asb_cp_tick(&in);
+    CHK(g_cp_kind == CP_NONE, "a compound with the screen off");
+    CHK(g_bg.cp_events[CP_SPLIT] == 1 && g_bg.cp_events[CP_MULTI] >= 2 && g_bg.cp_events[CP_PIP] == 1 && g_bg.cp_secs[CP_SPLIT] > 0 && g_bg.cp_audio_s > 0,
+        "events / seconds");
+    /* the no-experiment gate: navigation beside another app */
+    asb_noexp_in_t ne; memset(&ne, 0, sizeof(ne));
+    g_noexp_mic_fn = zero; g_noexp_tether_fn = zero; g_noexp_rec_fn = zero_w; g_noexp_unusual = 0;
+    ne.screen_on = 1; ne.soc = 60; ne.pkg = "com.game.x"; ne.nav_bg = 1; ne.wall = W + 1800;
+    CHK(asb_noexp_reason(&ne) == NOEXP_NAV, "navigation beside a game does not hold experiments");
+    ne.screen_on = 0; ne.wall += 11; CHK(asb_noexp_reason(&ne) != NOEXP_NAV, "nav_bg with the screen off");
+    /* summary and state */
+    in = cpi(2, "com.video.a", "com.chat.b", "com.chat.b", W + 1900); asb_cp_tick(&in);
+    asb_bg_summary_write(W + 1900);
+    CHK(has(ASB_BG_SUMMARY, "compound|now=multi|apps=com.video.a,com.chat.b|demanding=com.video.a|audio=0|nav=0|asks=3|") &&
+        has(ASB_BG_SUMMARY, "|events=split:1,freeform:0,pip:1,multi:"), "summary compound line");
+    FILE *f = fopen("/dev/null", "w"); asb_bg_state(f); fclose(f);
+}
+
+/* ---- T8 in the recipes: the multi_window kind, the app's own kind untouched, v1 migrated ---- */
+static asb_rcp_cfg_t CF = { 80, 3, 512, 0 };
+static asb_rcp_in_t rin(uint64_t h, const char *pkg, long wall) {
+    asb_rcp_in_t in; memset(&in, 0, sizeof(in));
+    in.smart = 1; in.lab_on = 1; in.screen_on = 1; in.soc = 80; in.app_hash = h; in.app_pkg = pkg; in.app_real = 1;
+    in.app_base_x1000 = 50; in.lift_cfg_pct = 80; in.lift_s = 3; in.fb_cfg = 512; in.gpu_cfg = 1; in.transfer_cfg = 1; in.hint = 2;
+    in.wall = wall; return in;
+}
+static void t_rcp(void) {
+    remove(ASB_RCP_FILE);
+    CHK(sizeof(asb_rcp_set_t) == 96 && RK_MULTI == RK_N - 1 && !strcmp(g_rcp_kind_names[RK_MULTI], "multi_window"), "the multi_window kind");
+    CHK(asb_rcp_load(&CF, W) == 1, "load");
+    uint64_t k[1] = { 77 }; const char *p[1] = { "com.app.x" };
+    asb_rcp_top_apps(k, p, 1, W);
+    int a = asb_rcp_app_find(77);
+    CHK(a >= 0, "top app");
+    asb_rcp_in_t in = rin(77, "com.app.x", W + 10);
+    asb_rcp_tick(&in);
+    CHK(g_rcp_kind == RK_FEED && g_rcp_app_idx == a && g_rcp.app[a].kind == RK_FEED, "alone: the app's level");
+    in.multi = CP_SPLIT; in.multi_pkg = "com.game.x"; in.wall = W + 20; asb_rcp_tick(&in);
+    CHK(g_rcp_kind == RK_MULTI && g_rcp_app_idx == -1 && g_rcp.app[a].kind == RK_FEED && g_rcp_multi == CP_SPLIT, "two apps: the multi_window kind");
+    in.camera = 1; in.wall = W + 30; asb_rcp_tick(&in);
+    CHK(g_rcp_kind == RK_CAMERA && g_rcp_multi == 0, "the camera beside an app is the camera");
+    in.camera = 0; in.wall = W + 200; asb_rcp_tick(&in);
+    asb_rcp_summary_write(W + 200);
+    CHK(has(ASB_RCP_SUMMARY, "situation|kind=multi_window|") && has(ASB_RCP_SUMMARY, "|multi=split|demanding=com.game.x\n"), "the situation line");
+    FILE *f = fopen(FX_STATE, "w"); asb_rcp_state(f, 1, 1); fclose(f);
+    CHK(has(FX_STATE, "rcp_multi=split\n"), "state key");
+    in.multi = 0; in.wall = W + 300; asb_rcp_tick(&in);
+    CHK(g_rcp_kind == RK_FEED && g_rcp_app_idx == a && g_rcp_multi == 0, "alone again");
+    /* a version 1 store: one kind set less, everything after it 96 bytes earlier */
+    g_rcp.kind[RK_STANDBY].v[RL_LEAN].v = 1234; g_rcp.kind[RK_STANDBY].v[RL_LEAN].src = RS_RECORDS;
+    g_rcp.r4_tests = 4321; g_rcp.rechecks = 77;
+    static asb_rcp_store_t s; s = g_rcp;
+    size_t v1 = sizeof(s) - sizeof(asb_rcp_set_t), cut = offsetof(asb_rcp_store_t, kind) + (size_t)RK_MULTI * sizeof(asb_rcp_set_t);
+    static unsigned char buf[sizeof(asb_rcp_store_t)];
+    s.version = 1; s.size = (uint32_t)v1;
+    memcpy(buf, &s, cut); memcpy(buf + cut, (unsigned char *)&s + cut + sizeof(asb_rcp_set_t), v1 - cut);
+    FILE *o = fopen(ASB_RCP_FILE, "wb"); fwrite(buf, 1, v1, o); fclose(o);
+    memset(&g_rcp, 0, sizeof(g_rcp)); g_rcp_loaded = 0; g_rcp_dirty = 0;
+    CHK(asb_rcp_load(&CF, W + 400) == 0, "the v1 store did not load");
+    CHK(g_rcp.version == ASB_RCP_VERSION && g_rcp.size == sizeof(asb_rcp_store_t) && g_rcp.kind[RK_STANDBY].v[RL_LEAN].v == 1234 &&
+        g_rcp.kind[RK_MULTI].v[RL_LEAN].src == RS_NONE && g_rcp.r4_tests == 4321 && g_rcp.rechecks == 77 && asb_rcp_app_find(77) == a && g_rcp_dirty,
+        "the v1 store not migrated field for field");
+    o = fopen(ASB_RCP_FILE, "wb"); fwrite(buf, 1, v1 - 8, o); fclose(o);
+    memset(&g_rcp, 0, sizeof(g_rcp)); g_rcp_loaded = 0;
+    CHK(asb_rcp_load(&CF, W + 500) == 2, "a short store accepted");
+}
+
+/* ---- T9: background windows ---- */
+static asb_bw_in_t bwi(int cfg, long wall) {
+    asb_bw_in_t in; memset(&in, 0, sizeof(in));
+    in.cfg = cfg; in.smart = 1; in.screen_on = 1; in.heavy_fg = 1; in.bg_now = 50; in.wall = wall;
+    return in;
+}
+static void t_bw(void) {
+    asb_mt_load();
+    asb_bg_load(W);
+    g_bw_job_fn = job;
+    asb_bw_in_t in = bwi(1, W);
+    asb_bw_tick(&in); in.wall = W + 10; asb_bw_tick(&in);
+    CHK(g_bw_state == BW_HEAVY_FG && g_bw_apply == BW_NONE && g_bg.bw_would_s[BW_HEAVY_FG] == 10 && g_bg.bw_acted_s[BW_HEAVY_FG] == 0 &&
+        g_bw_mode_now == MM_REPORT, "report mode acted");
+    in.bg_now = 20; in.wall = W + 20; asb_bw_tick(&in);
+    CHK(g_bw_state == BW_NONE, "capped what is already at the cap");
+    for (int d = 1; d <= 15; d++) { in.wall = W + d * 86400L; asb_bw_tick(&in); }
+    in.bg_now = 50; in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bw_mode_now == MM_ASK && g_bw_apply == BW_NONE && g_bg.days >= ASB_MEM_REPORT_DAYS, "ask mode acted");
+    /* the user's yes */
+    g_mt.warm[0] = 18; g_mt.cold[0] = 2; g_bw_changed = 0;
+    in.cfg = 2; in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bw_mode_now == MM_ACT && g_bw_apply == BW_HEAVY_FG && g_bw_value == ASB_BW_CAP && g_bw_changed && g_bg.act_since, "the cap not applied");
+    in.heavy_fg = 0; in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bw_apply == BW_NONE && g_bw_value == 0, "the cap stayed after the heavy app");
+    /* the charger, screen off, deep idle, a dexopt job: let it finish */
+    in.screen_on = 0; in.charging = 1; in.deep_idle = 1; in.bg_now = 18; JOB = 1; n_job = 0;
+    in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bw_state == BW_LET_FINISH && g_bw_apply == BW_LET_FINISH && g_bw_value == ASB_BW_LIFT && n_job == 1 && g_bg.bw_jobs == 1, "the job not let finish");
+    in.wall += 10; asb_bw_tick(&in); in.wall += 10; asb_bw_tick(&in);
+    CHK(n_job == 1, "the dexopt check more than once a minute");
+    in.thermal = 1; in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bw_apply == BW_NONE, "lifted under a thermal limit");
+    in.thermal = 0; in.charging = 0; in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bw_apply == BW_NONE && g_bw_job == 0, "lifted on battery");
+    in.charging = 1; JOB = 0; in.wall += 70; asb_bw_tick(&in);
+    CHK(g_bw_apply == BW_NONE, "lifted without a job");
+    /* G3: warm returns fell while it acted - held for 14 days, the reason kept */
+    in.screen_on = 1; in.heavy_fg = 1; in.bg_now = 50; in.charging = 0; in.deep_idle = 0; in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bw_apply == BW_HEAVY_FG, "cap again");
+    g_mt.warm[0] += 2; g_mt.cold[0] += 8;
+    in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bg.guard == G3_WARM_RETURN && g_bg.hold_until && g_bw_apply == BW_NONE && g_g3[g_bw_g3].breaches == 1, "the guard did not stop it");
+    in.wall += 10; asb_bw_tick(&in);
+    CHK(g_bw_apply == BW_NONE && g_bw_state == BW_HEAVY_FG, "acted while held");
+    in.wall = (long)g_bg.hold_until + 5; asb_bw_tick(&in);
+    CHK(g_bw_apply == BW_HEAVY_FG && g_bg.hold_until == 0 && g_bg.base.warm == g_mt.warm[0], "the hold did not end with a fresh comparison");
+    /* off and outside Smart: nothing */
+    in.smart = 0; in.wall += 10; asb_bw_tick(&in); CHK(g_bw_apply == BW_NONE, "acted outside Smart");
+    in.smart = 1; in.cfg = 0; in.wall += 10; asb_bw_tick(&in); CHK(g_bw_apply == BW_NONE && g_bw_mode_now == MM_OFF, "acted when off");
+    asb_bg_summary_write(in.wall);
+    CHK(has(ASB_BG_SUMMARY, "bw|mode=off|cfg=0|") && has(ASB_BG_SUMMARY, "|cap=20|lift=25|jobs=1|guard=warm_returns|") &&
+        has(ASB_BG_SUMMARY, "bwsec|heavy_foreground|events=") && has(ASB_BG_SUMMARY, "bwsec|let_finish|events=1|"), "summary bw lines");
+    /* the store survives a restart */
+    CHK(asb_bg_save(in.wall, 1) == 0, "save");
+    uint32_t j = g_bg.bw_jobs; memset(&g_bg, 0, sizeof(g_bg)); g_bg_loaded = 0;
+    CHK(asb_bg_load(in.wall) == 0 && g_bg.bw_jobs == j && g_bg.guard == G3_WARM_RETURN, "store not reloaded");
+}
+
+/* ---- T11: restart loops ---- */
+static void t_bl(void) {
+    asb_bg_load(W);
+    asb_ws_set_pins("com.pin.one"); asb_ws_build(W);
+    put(ASB_BL_FILE, "at=1800000000\nsrc=history\ndays10=60\nloop|com.android.phone.x|200|1\nloop|com.spam.a|90|0\nloop|com.pin.one|80|0\n"
+        "loop|com.slow.c|40|0\nloop|com.rare.b|25|0\nloop|bad pkg|99|0\n", W - 10);
+    asb_bl_read(W);
+    CHK(g_bl_n == 5 && g_bl_cands == 1 && !strcmp(g_bl_src, "history") && g_bl_at == 1800000000L, "loops not read");
+    CHK(asb_bl_candidate("com.spam.a") && !asb_bl_candidate("com.android.phone.x") && !asb_bl_candidate("com.pin.one") &&
+        !asb_bl_candidate("com.slow.c") && !asb_bl_candidate("com.rare.b"), "candidates");
+    CHK(g_bl[0].why == BL_SYSTEM && g_bl[2].why == BL_WS && g_bl[3].why == BL_BELOW && g_bl[4].why == BL_BELOW, "classes");
+    CHK(has(ASB_BL_R5_FILE, "com.spam.a|90|150\n") && !has(ASB_BL_R5_FILE, "phone"), "the R5 list");
+    /* the ledger of this boot (no span): the count alone */
+    put(ASB_BL_FILE, "at=1800000500\nsrc=ledger\ndays10=0\nloop|com.slow.c|40|0\n", W + 500);
+    asb_bl_read(W + 30);
+    CHK(g_bl_n == 5, "read again within a minute");
+    asb_bl_read(W + 600);
+    CHK(g_bl_n == 1 && g_bl_cands == 1 && asb_bl_candidate("com.slow.c") && !strcmp(g_bl_src, "ledger") && has(ASB_BL_R5_FILE, "com.slow.c|40|-1\n"),
+        "the ledger list");
+    remove(ASB_BL_FILE);
+    asb_bl_read(W + 700);
+    CHK(g_bl_n == 0 && g_bl_cands == 0 && access(ASB_BL_R5_FILE, F_OK) != 0, "a gone list kept its candidates");
+    asb_bg_summary_write(W + 700);
+    CHK(has(ASB_BG_SUMMARY, "loops|src=none|at=0|n=0|candidates=0|min=30|per_day=10\n"), "summary loops line");
+}
+
+int main(int argc, char **argv) {
+    const char *m = argc > 1 ? argv[1] : "";
+    setenv("TZ", "UTC", 1); tzset();
+    if (!strcmp(m, "cp")) t_cp();
+    else if (!strcmp(m, "rcp")) t_rcp();
+    else if (!strcmp(m, "bw")) t_bw();
+    else if (!strcmp(m, "bl")) t_bl();
+    else { puts("FAIL mode"); return 1; }
+    return bad;
+}
+X
+  sed -i "s#FX_STATE#\"$T/state\"#g" "$T/t.c"
+  "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  for m in cp rcp bw bl; do "$T/t" "$m" || fail "$m"; done
+  # the runtime script: win and loops with a fake dumpsys / pm and the guard's history
+  S="$ROOT/runtime/asb_multitask.sh"
+  mkdir -p "$T/bin" "$T/d" "$T/zr"
+  cat > "$T/bin/dumpsys" <<'E'
+#!/bin/sh
+[ "$1 $2" = "activity activities" ] || exit 1
+cat <<'D'
+ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
+Display #0 (activities from top to bottom):
+  * Task{a1b2 #12 type=standard A=10123:com.video.a U=0 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+    * ActivityRecord{x u0 com.video.a/.Main t12}
+  * Task{c3d4 #13 type=standard A=10124:com.chat.b U=0 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+  * Task{e5f6 #14 type=standard A=10125:com.maps.x U=0 visible=true visibleRequested=true mode=pinned translucent=false sz=1}
+  * Task{a7b8 #15 type=standard A=10126:com.hidden.y U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+  * Task{c9d0 #2 type=home A=10050:com.android.launcher3 U=0 visible=false visibleRequested=false mode=fullscreen translucent=false sz=1}
+D
+E
+  printf '#!/bin/sh\n[ "$1 $2 $3" = "list packages -3" ] || exit 1\necho package:com.spam.a\necho package:com.led.a\n' > "$T/bin/pm"
+  chmod +x "$T/bin/dumpsys" "$T/bin/pm"
+  run() { ASB_MT_DIR="$T/d" ASB_MT_LOCK="$T/d/lock" ASB_DUMPSYS="$T/bin/dumpsys" ASB_PM="$T/bin/pm" ASB_MT_NOW=1800000000 \
+          ASB_MT_WIN_OUT="$T/d/win.txt" ASB_MT_LOOPS_OUT="$T/d/loops.txt" ASB_MT_ZG_HIST="$T/d/hist" ASB_ZYGISK_RUN_DIR="$T/zr" $1 "$S" "$2"; }
+  printf 'b boot1 1799827200\ncom.spam.a 50 45 5 0 0 0\ncom.android.phone.x 100 100 0 0 0 0\ncom.user.opened 10 0 20 0 0 0\nsome_zygote 9 9 0 0 0 0\nbroken line\n' > "$T/d/hist"
+  for sh in sh dash mksh "busybox sh"; do
+    command -v "${sh%% *}" >/dev/null 2>&1 || continue
+    rm -f "$T/d/win.txt" "$T/d/loops.txt"
+    o="$(run "$sh" win)"
+    [ "$o" = "result=ok tasks=3" ] || fail "$sh win: $o"
+    [ "$(cat "$T/d/win.txt")" = "$(printf 'at=1800000000\ntask|split|com.video.a\ntask|split|com.chat.b\ntask|pip|com.maps.x')" ] || fail "$sh win file: $(cat "$T/d/win.txt")"
+    o="$(run "$sh" loops)"
+    [ "$o" = "result=ok src=history loops=2" ] || fail "$sh loops: $o"
+    [ "$(cat "$T/d/loops.txt")" = "$(printf 'at=1800000000\nsrc=history\ndays10=20\nloop|com.android.phone.x|200|1\nloop|com.spam.a|90|0')" ] || fail "$sh loops file: $(cat "$T/d/loops.txt")"
+  done
+  # no history: this boot's ledger of the guard
+  rm -f "$T/d/hist"; printf 'L\tcom.led.a\t1\t40\t5\nL\tcom.led.a\t1\t2\t0\nX\tcom.no.b\t1\t99\t0\n' > "$T/zr/state.1.tsv"
+  o="$(run sh loops)"
+  [ "$o" = "result=ok src=ledger loops=1" ] && grep -qx 'loop|com.led.a|37|0' "$T/d/loops.txt" && grep -qx 'days10=0' "$T/d/loops.txt" || fail "ledger: $o $(cat "$T/d/loops.txt")"
+  rm -f "$T/zr/state.1.tsv"; o="$(run sh loops)"
+  [ "$o" = "result=ok src=none loops=0" ] || fail "nothing to list: $o"
+  run sh bogus 2>/dev/null && fail "an unknown command was accepted"
+  # the scan keeps app names out of its own files (the loops list is its own file)
+  grep -q '_loops >/dev/null' "$S" || fail "the scan does not refresh the loops list"
+  # wiring: the window read is asked through the fork budget, the cap goes through the writer
+  G="$ROOT/src/asb_governor.c"
+  grep -q 'g_cp_ask = asb_mt_ask_impl;' "$G" && grep -q 'asb_bg_tick(&_ci, &_bi);' "$G" && grep -q 'asb_bg_state(f);' "$G" || fail "the governor does not run T8/T9/T11"
+  grep -q '_rci.multi = metrics.misc.screen_on ? g_cp_kind : 0;' "$G" && grep -q '_nxi.nav_bg = g_cp_nav;' "$G" || fail "T8 does not reach the recipes / the gate"
+  grep -q 'if (g_bw_apply != BW_NONE && fsm.profile_idx == PROFILE_SMART && _effective_caps.uclamp_bg_max > 0) {' "$G" &&
+    grep -q '!g_smart_rt.thermal_veto && _effective_caps.uclamp_bg_max < g_bw_value)' "$G" || fail "T9 is not carried by the writer's caps under the thermal guards"
+  grep -q '"/apex/com.android.art/bin/dex2oat64"' "$ROOT/src/asb_pidscan.h" || fail "dexopt is not watched"
+  grep -q 'g_topapp_multi_seq++' "$ROOT/src/asb_smart.h" && grep -q 'g_topapp_one_seq++' "$ROOT/src/asb_smart.h" || fail "the cgroup's ambiguity is not recorded"
+  for c in config/governor.conf config/governor.conf.shipped; do grep -qx 'smart_background=1' "$ROOT/$c" || fail "$c lacks smart_background"; done
+  F="$ROOT/runtime/asb_lever_contract.tsv"
+  for l in memory working_set compress_cold heavy_start_room memory_policy background_windows restart_loops; do
+    grep -q "^$l|.*|ask|.*|report$" "$F" || fail "$l is not ask + report-only"
+  done
+  grep -q '^compound_scenario|' "$F" || fail "no contract for compound_scenario"
+  grep -q 'two apps on screen   :' "$ROOT/tools/asb_diag.sh" && grep -q 'restart loops (R5 candidates)' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing"
+  echo "PASS smart v8 compound: two apps only from the cgroup, one window read per 10 min (split/pip/stale/other), multi_window recipe kind without touching the app's kind, v1 store migrated, nav beside an app gates experiments; background cap/let-finish report->ask->yes, never thermal, G3 hold; loop candidates only user apps outside the working set; win/loops script in sh/dash/mksh/busybox"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

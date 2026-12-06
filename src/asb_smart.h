@@ -536,6 +536,12 @@ static int asb_read_small(const char *path, char *buf, size_t bufsz) {
     buf[n] = '\0';
     return n;
 }
+/* Smart V8 (T8): what top-app held when it named no single owner - two apps on screen (split
+ * screen, a floating window, picture in picture) - for asb_compound.h. Sequence numbers, not
+ * times: the compound layer stamps them with its own clock. */
+static char g_topapp_multi[3][64];
+static int  g_topapp_multi_n = 0;
+static unsigned long g_topapp_multi_seq = 0, g_topapp_one_seq = 0;
 static int asb_smart_pkg_via_topapp(char *out_pkg, size_t outsz) {
     if (!out_pkg || outsz == 0) return 0;
     out_pkg[0] = '\0';
@@ -593,6 +599,7 @@ static int asb_smart_pkg_via_topapp(char *out_pkg, size_t outsz) {
         }
         if (pick && !ambiguous) {
             asb_copy_str(out_pkg, pick, outsz);
+            g_topapp_one_seq++;
             return 1;
         }
     }
@@ -610,9 +617,25 @@ static int asb_smart_pkg_via_topapp(char *out_pkg, size_t outsz) {
     if (game && !game_ambiguous) {
         g_stat_probe_topapp_game++;
         asb_copy_str(out_pkg, game, outsz);
+        g_topapp_one_seq++;
         return 1;
     }
     g_stat_probe_topapp_ambig++;
+    /* T8: the distinct packages, the adj-0 ones first (at most three) */
+    {
+        int m = 0;
+        for (int pass = 1; pass >= 0 && m < 2; pass--) {
+            m = 0;
+            for (int i = 0; i < nc && m < 3; i++) {
+                if (pass == 1 && cadj[i] != 0) continue;
+                int dup = 0;
+                for (int j = 0; j < m; j++) if (!strcmp(g_topapp_multi[j], cand[i])) dup = 1;
+                if (!dup) asb_copy_str(g_topapp_multi[m++], cand[i], sizeof(g_topapp_multi[0]));
+            }
+        }
+        g_topapp_multi_n = m;
+        g_topapp_multi_seq++;
+    }
     return 0;
 }
 

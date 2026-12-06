@@ -46,7 +46,9 @@ static int g_unlock_lift_now;
 #include "asb_nextapp.h"     /* Smart V8 (U3) */
 #include "asb_multitask.h"   /* Smart V8 (T1) */
 #include "asb_frameboost.h"  /* Smart V8 (R3/A9) */
-#include "asb_recipe.h"      /* Smart V8 stage 2 (U1/U5/A2/R4/R11/G8) */
+#include "asb_recipe.h"      /* Smart V8 stage 3 adds the multi_window kind (T8) */
+#include "asb_memory.h"      /* Smart V8 stage 3 (R7: T2/T3/T4/T5; G3 in asb_guard.h) */
+#include "asb_compound.h"    /* Smart V8 stage 3 (T8/T9/T11) */
 #include "asb_log_feedback.h"
 #include "asb_lspd.h"   /* fix187 */
 
@@ -2143,6 +2145,12 @@ static void asb_lab_launch_ask_impl(const char *pkg, long since) {
 static void asb_mt_ask_impl(const char *args) {
     if (!args || !*args || !asb_fork_budget_take((long)time(NULL))) return;
     asb_run_modscript("runtime/asb_multitask.sh", args);
+}
+/* Smart V8 (T8): how demanding an app is, for the compound scenario's recipe. */
+static int asb_cp_hint_impl(const char *pkg) { return asb_smart_app_hint_from_pkg(pkg); }
+/* Smart V8 (T9): a dexopt compile running (the pid cache: one /proc walk per ten minutes at most). */
+static int asb_bw_job_impl(long wall) {
+    return asb_ps_pid("/apex/com.android.art/bin/dex2oat64", wall) > 0 || asb_ps_pid("/apex/com.android.art/bin/dex2oat32", wall) > 0;
 }
 /* Smart V8 (G6): the firmware the phone runs - fingerprint and incremental, as one string. */
 static void asb_noexp_fw_init(long wall) {
@@ -5245,6 +5253,9 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     asb_fb_state(f, g_asb_cfg.smart_frame_boost);      /* Smart V8 (R3/A9) */
     asb_rcp_state(f, g_asb_cfg.smart_gpu_floor, g_asb_cfg.smart_recipe_transfer);   /* Smart V8 stage 2 */
     asb_noexp_state(f, (long)time(NULL));              /* Smart V8 (G6) */
+    asb_mem_state(f);                                  /* Smart V8 stage 3 (R7) */
+    asb_bg_state(f);                                   /* Smart V8 stage 3 (T8/T9/T11) */
+    asb_g3_state(f);                                   /* Smart V8 stage 3 (G3) */
     fprintf(f, "unlock_level_khz=%d\nunlock_levels=%lu\n", g_unlock_level_khz, g_unlock_levels);
     fprintf(f, "unlock_gpu=%d\nunlock_gpu_lifts=%lu\n", g_unlock_gpu_on, g_unlock_gpu_lifts);
     {
@@ -8854,6 +8865,22 @@ static int asb_smart_init(void) {
                     asb_rcp_apps_own(0), asb_rcp_kinds_with());
             if (g_rcp_event_new) { asb_log("%s", g_rcp_event); g_rcp_event_new = 0; }
         }
+        /* Smart V8 stage 3: the memory levers (R7) and the background layer (T8/T9/T11), report first. */
+        {
+            long _mw = (long)time(NULL);
+            int _ml = asb_mem_load(_mw);
+            asb_ws_set_pins(g_asb_cfg.smart_ws_pins);
+            g_mt_return_cb = asb_mem_return;
+            int _bl = asb_bg_load(_mw);
+            g_cp_ask = asb_mt_ask_impl;
+            g_cp_hint_fn = asb_cp_hint_impl;
+            g_bw_job_fn = asb_bw_job_impl;
+            asb_mem_summary_write(_mw);
+            asb_log("smart memory: %s, %u day(s) counted (report until %u), %d pin(s), compression %s; background layer %s",
+                    _ml == 0 ? "loaded" : "fresh start", g_mem.days, ASB_MEM_REPORT_DAYS, g_ws_npins,
+                    access(ASB_MEM_KRILIKD, R_OK) == 0 ? "KRILIKD kernel: probed at the first pass" : "hidden (stock kernel)",
+                    _bl == 0 ? "loaded" : "fresh start");
+        }
         asb_log("records: %s (%s); night wakes learned: %u over %u night(s)",
                 _rl == 1 ? "loaded" : _rl == 2 ? "fix184 store: night checks kept, situations re-measured as power"
                          : "fresh start", asb_rec_cc_file() > 0 ? "charge counter readable"
@@ -11521,6 +11548,7 @@ int main(int argc, char **argv) {
                     _nxi.charging = metrics.bat.charging;
                     _nxi.soc = metrics.bat.capacity_pct;
                     _nxi.thermal = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active;
+                    _nxi.nav_bg = g_cp_nav;                       /* Smart V8 (T8) */
                     _nxi.wall = _ri.wall;
                     _ri.noexp = asb_noexp_reason(&_nxi) != NOEXP_NONE;
                 }
@@ -11557,6 +11585,67 @@ int main(int argc, char **argv) {
                     }
                 }
                 asb_smooth_probe_tick(&fsm, &metrics);
+                /* Smart V8 stage 3: two apps on screen (T8), background windows (T9), restart
+                 * loops (T11), then the memory levers (R7: working set, compress instead of kill,
+                 * room before a heavy start, memory policy). Report first; the class asks. */
+                {
+                    static char _pins_last[sizeof(g_asb_cfg.smart_ws_pins)] = "";
+                    static int _hv_prev = 0, _psi = -1;
+                    static long _psi_ts = 0;
+                    long _sw = _ri.wall;
+                    const char *_sp = g_smart_rt.app_pkg_cached;
+                    int _smart = fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled;
+                    int _real = metrics.misc.screen_on && g_pkg_detect_ok && _sp[0] &&
+                                !asb_smart_is_system_ui(_sp) && !asb_smart_is_ime_pkg(_sp);
+                    int _therm = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active;
+                    if (strcmp(_pins_last, g_asb_cfg.smart_ws_pins)) {
+                        snprintf(_pins_last, sizeof(_pins_last), "%s", g_asb_cfg.smart_ws_pins);
+                        asb_ws_set_pins(_pins_last);
+                    }
+                    asb_cp_in_t _ci;
+                    memset(&_ci, 0, sizeof(_ci));
+                    _ci.screen_on = metrics.misc.screen_on;
+                    _ci.music = metrics.misc.screen_on && metrics_pcm_playing() == 1;
+                    _ci.front_pkg = _real ? _sp : NULL;
+                    _ci.front_hash = _real ? g_smart_rt.app_hash : 0;
+                    _ci.multi_seq = g_topapp_multi_seq;
+                    _ci.one_seq = g_topapp_one_seq;
+                    _ci.multi_n = g_topapp_multi_n;
+                    for (int _i = 0; _i < 3; _i++) _ci.multi_pkg[_i] = g_topapp_multi[_i];
+                    _ci.wall = _sw;
+                    asb_bw_in_t _bi;
+                    memset(&_bi, 0, sizeof(_bi));
+                    _bi.cfg = g_asb_cfg.smart_background;
+                    _bi.smart = _smart;
+                    _bi.screen_on = metrics.misc.screen_on;
+                    _bi.charging = metrics.bat.charging;
+                    _bi.thermal = _therm;
+                    _bi.heavy_fg = metrics.misc.screen_on && (g_smart_rt.app_hint >= ASB_APP_GAMING || metrics.misc.camera_active ||
+                                                              fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_SUSTAINED);
+                    _bi.deep_idle = fsm.state == ASB_STATE_DEEP_IDLE;
+                    _bi.bg_now = fsm.current_caps.uclamp_bg_max;
+                    _bi.wall = _sw;
+                    asb_bg_tick(&_ci, &_bi);
+                    if (g_bw_changed) { g_bw_changed = 0; force_write = 1; }
+                    int _hv = metrics.misc.screen_on && (g_smart_rt.app_hint >= ASB_APP_GAMING || metrics.misc.camera_active);
+                    if (!_psi_ts || _sw - _psi_ts >= 30 || _sw < _psi_ts) { _psi_ts = _sw; _psi = asb_read_mem_psi_x100(); }
+                    asb_mem_in_t _mi;
+                    memset(&_mi, 0, sizeof(_mi));
+                    _mi.cfg = g_asb_cfg.smart_memory;
+                    _mi.smart = _smart;
+                    _mi.screen_on = metrics.misc.screen_on;
+                    _mi.idle = _ri.idle_state;
+                    _mi.thermal = _therm;
+                    _mi.heavy_start = _hv && !_hv_prev;
+                    _mi.psi_some_x100 = _psi;
+                    _mi.front_hash = _real ? g_smart_rt.app_hash : 0;
+                    _mi.front_pkg = _real ? _sp : NULL;
+                    _mi.wall = _sw;
+                    _hv_prev = _hv;
+                    asb_mem_tick(&_mi);
+                    /* T5: Smart chose another memory value - its owner (the tuner) applies it */
+                    if (g_mem_choice_changed) { g_mem_choice_changed = 0; g_smart_last_tune_sig = -1; }
+                }
                 /* Smart V8 stage 2: the situation, the recipes it finds, the GPU floor (R4). */
                 {
                     asb_rcp_in_t _rci;
@@ -11577,7 +11666,9 @@ int main(int argc, char **argv) {
                     _rci.music = !metrics.misc.screen_on && metrics_pcm_playing() == 1;
                     _rci.night = asb_night_window_active((time_t)_rw);
                     _rci.call = g_noexp_now == NOEXP_CALL || (metrics.misc.screen_on && asb_noexp_pkg_call(_rp));
-                    _rci.nav = metrics.misc.screen_on && asb_noexp_pkg_nav(_rp);
+                    _rci.nav = metrics.misc.screen_on && (asb_noexp_pkg_nav(_rp) || g_cp_nav);
+                    _rci.multi = metrics.misc.screen_on ? g_cp_kind : 0;          /* Smart V8 (T8) */
+                    _rci.multi_pkg = g_cp_demanding;
                     _rci.camera = metrics.misc.camera_active;
                     _rci.hint = g_smart_rt.app_hint;
                     _rci.heavy = fsm.state == ASB_STATE_HEAVY || fsm.state == ASB_STATE_SUSTAINED;
@@ -11901,6 +11992,19 @@ int main(int argc, char **argv) {
                     int _gf = g_rcp_gpu_floor;
                     if (_gf > _effective_caps.gpu_max_pct) _gf = _effective_caps.gpu_max_pct;
                     if (_effective_caps.gpu_min_pct < _gf) _effective_caps.gpu_min_pct = _gf;
+                }
+                /* Smart V8 (T9): the background tier Smart chose, once the user said yes after the
+                 * report period. A heavy app in front: only lowers it (never under the writer's own
+                 * deep-idle floor of 18). Charging, screen off, a dexopt compile: only opens the
+                 * deep-idle clamp up to the profiles' floor, never under a thermal cap or the
+                 * cooldown. The writer writes cpu.uclamp.max and reads it back as always. */
+                if (g_bw_apply != BW_NONE && fsm.profile_idx == PROFILE_SMART && _effective_caps.uclamp_bg_max > 0) {
+                    if (g_bw_apply == BW_HEAVY_FG && metrics.misc.screen_on && g_bw_value >= 18 &&
+                        _effective_caps.uclamp_bg_max > g_bw_value)
+                        _effective_caps.uclamp_bg_max = g_bw_value;
+                    else if (g_bw_apply == BW_LET_FINISH && !metrics.misc.screen_on && !fsm.thermal_cap && !g_fsm_cooldown_active &&
+                             !g_smart_rt.thermal_veto && _effective_caps.uclamp_bg_max < g_bw_value)
+                        _effective_caps.uclamp_bg_max = g_bw_value;
                 }
 
                 /* Floor the top-app ceiling while the screen is on.
@@ -12691,6 +12795,8 @@ int main(int argc, char **argv) {
     /* Smart V8: every frame-thread boost back to its old value; the predictors' stores. */
     asb_fb_shutdown((long)time(NULL));
     asb_rcp_save((long)time(NULL), 1);             /* Smart V8 stage 2 */
+    asb_mem_save((long)time(NULL), 1);             /* Smart V8 stage 3 */
+    asb_bg_save((long)time(NULL), 1);
     asb_nx_save((long)time(NULL), 1);
     asb_mt_save((long)time(NULL), 1);
     if (g_gl_loaded && g_gl_dirty) { g_gl_saved_ts = 0; asb_gl_save((long)time(NULL)); }

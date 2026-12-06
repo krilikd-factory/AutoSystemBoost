@@ -55,6 +55,7 @@
 #ifndef ASB_RECIPE_H
 #define ASB_RECIPE_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -67,7 +68,7 @@
 #define ASB_RCP_SUMMARY     "/dev/.asb/smart_recipes.txt"
 #endif
 #define ASB_RCP_MAGIC       0x41535250u   /* "ASRP" */
-#define ASB_RCP_VERSION     1
+#define ASB_RCP_VERSION     2             /* 2: Smart V8 stage 3 added the multi_window kind (T8); 1 migrates */
 #define ASB_RCP_APPS        8             /* A2: eight apps with their own recipe (the lab had three) */
 #define ASB_RCP_DIAG        16
 #define ASB_RCP_RECHECK_S   (21L * 24 * 3600)
@@ -105,10 +106,13 @@
 #define ASB_JD_VERDICT_MIN  3
 #define ASB_JD_EARLY_MIN_FR 20
 
+/* RK_MULTI (Smart V8 stage 3, T8): two apps on screen - split screen, a floating window, picture
+ * in picture. Appended last so the kinds stored in version 1 keep their numbers. */
 enum { RK_GLANCE = 0, RK_LIGHT, RK_FEED, RK_HEAVY, RK_GAME, RK_CAMERA, RK_CALL, RK_NAV, RK_AUDIO, RK_SLEEP,
-       RK_STANDBY, RK_N };
+       RK_STANDBY, RK_MULTI, RK_N };
 static const char *const g_rcp_kind_names[RK_N] = {
-    "glance", "light", "feed", "heavy", "game", "camera", "call", "navigation", "audio_off", "sleep", "standby"
+    "glance", "light", "feed", "heavy", "game", "camera", "call", "navigation", "audio_off", "sleep", "standby",
+    "multi_window"
 };
 enum { RL_LEAN = 0, RL_LIFT_PCT, RL_LIFT_MS, RL_GPU_FLOOR, RL_FRAME_BOOST, RL_REFRESH, RL_OFF_SCALE, RL_BUS, RL_N };
 static const char *const g_rcp_lever_names[RL_N] = {
@@ -184,6 +188,8 @@ typedef struct {
     int         thermal;      /* thermal cap, veto, cooldown or a vendor GPU cap */
     int         warm;         /* the vendor's soft clamp: warm but not capped */
     int         music, night, call, nav, camera, hint, heavy;
+    int         multi;        /* T8: a compound kind from asb_compound.h (0 none) */
+    const char *multi_pkg;    /* T8: the more demanding of the apps on screen */
     uint64_t    app_hash;
     const char *app_pkg;
     int         app_real;     /* an app the user runs (not SystemUI, a launcher or a keyboard) */
@@ -214,6 +220,9 @@ static int    g_jd_t0_dc = -10000, g_jd_tl_dc = -10000, g_jd_arm = -1;
 static long   g_jd_t0 = 0, g_jd_tl = 0;
 static int    g_jd_cfg_gpu = 1, g_jd_cfg_smart = 0, g_jd_soc = 100, g_rcp_transfer_cfg = 1;
 static long   g_rcp_now = 0;            /* the wall time of the last tick / top-app pick */
+static const char *const g_rcp_multi_names[5] = { "-", "split", "freeform", "pip", "multi" };
+static int    g_rcp_multi = 0;          /* T8: the compound kind of the situation now */
+static char   g_rcp_multi_pkg[64];
 static char   g_rcp_event[200];
 static int    g_rcp_event_new = 0;
 
@@ -432,6 +441,16 @@ static int asb_rcp_load(const asb_rcp_cfg_t *cf, long wall) {
         asb_rcp_store_t s;
         size_t n = fread(&s, 1, sizeof(s), f);
         fclose(f);
+        /* version 1 (before the multi_window kind): the same layout with one kind set less, at the
+         * end of the kinds - the set is 96 bytes, so everything after it moves by exactly that */
+        size_t v1 = sizeof(s) - sizeof(asb_rcp_set_t), cut = offsetof(asb_rcp_store_t, kind) + (size_t)RK_MULTI * sizeof(asb_rcp_set_t);
+        if (n == v1 && s.magic == ASB_RCP_MAGIC && s.version == 1 && s.size == (uint32_t)v1) {
+            memmove((char *)&s + cut + sizeof(asb_rcp_set_t), (char *)&s + cut, v1 - cut);
+            memset((char *)&s + cut, 0, sizeof(asb_rcp_set_t));
+            s.version = ASB_RCP_VERSION; s.size = (uint32_t)sizeof(s);
+            n = sizeof(s);
+            g_rcp_dirty = 1;
+        }
         if (n == sizeof(s) && s.magic == ASB_RCP_MAGIC && s.version == ASB_RCP_VERSION && s.size == sizeof(s)) {
             g_rcp = s;
             for (int i = 0; i < ASB_RCP_APPS; i++) g_rcp.app[i].pkg[sizeof(g_rcp.app[i].pkg) - 1] = 0;
@@ -741,6 +760,7 @@ static int asb_rcp_kind_of(const asb_rcp_in_t *in) {
     if (in->call) return RK_CALL;
     if (in->nav) return RK_NAV;
     if (in->camera) return RK_CAMERA;
+    if (in->multi > 0) return RK_MULTI;
     if (in->hint >= 4) return RK_GAME;
     if (in->heavy || in->hint == 3) return RK_HEAVY;
     if (!in->app_real && g_rcp_on_wall > 0 && in->wall - g_rcp_on_wall < ASB_RCP_GLANCE_S) return RK_GLANCE;
@@ -762,7 +782,15 @@ static void asb_rcp_tick(const asb_rcp_in_t *in) {
     g_rcp_kind = asb_rcp_kind_of(in);
     g_rcp_cond = asb_rcp_cond_of(in);
     g_rcp_app_idx = -1;
-    if (in->screen_on && in->app_real && in->app_hash) {
+    int multi = g_rcp_kind == RK_MULTI ? (in->multi > 0 && in->multi < 5 ? in->multi : 4) : 0;
+    if (multi != g_rcp_multi || (multi && strcmp(g_rcp_multi_pkg, in->multi_pkg ? in->multi_pkg : ""))) {
+        g_rcp_multi = multi;
+        snprintf(g_rcp_multi_pkg, sizeof(g_rcp_multi_pkg), "%s", multi && in->multi_pkg ? in->multi_pkg : "");
+        g_rcp_sum_dirty = 1;
+    }
+    /* T8: an app's own recipe was measured with the app alone on screen - with two apps the
+     * ladder starts at the multi_window kind, and the app's stored kind stays its own */
+    if (in->screen_on && in->app_real && in->app_hash && !multi) {
         int a = asb_rcp_app_find(in->app_hash);
         if (a >= 0 && in->app_pkg && !strcmp(in->app_pkg, g_rcp.app[a].pkg)) {
             g_rcp_app_idx = a;
@@ -862,8 +890,9 @@ static void asb_rcp_summary_write(long wall) {
     char cs[96];
     asb_rcp_cond_str(g_rcp_cond, cs, sizeof(cs));
     fprintf(f, "# Smart V8 situations and recipes: value:source:confirmed[+migrated][+lab_live]:when:evidence\n");
-    fprintf(f, "situation|kind=%s|app=%d|%s|level=%s\n", g_rcp_kind >= 0 ? g_rcp_kind_names[g_rcp_kind] : "-",
-            g_rcp_app_idx, cs, g_rcp_level_names[g_rcp_level & 3]);
+    fprintf(f, "situation|kind=%s|app=%d|%s|level=%s|multi=%s|demanding=%s\n", g_rcp_kind >= 0 ? g_rcp_kind_names[g_rcp_kind] : "-",
+            g_rcp_app_idx, cs, g_rcp_level_names[g_rcp_level & 3], g_rcp_multi_names[g_rcp_multi > 0 && g_rcp_multi < 5 ? g_rcp_multi : 0],
+            g_rcp_multi && g_rcp_multi_pkg[0] ? g_rcp_multi_pkg : "-");
     fprintf(f, "rsum|apps_own=%d|apps_confirmed=%d|kinds=%d|migrated_ts=%u|migrated_lab=%u|migrated_records=%u|load=%d|rotated=%lu|rechecks=%u|smooth_held=%u|fb_skipped=%u\n",
             asb_rcp_apps_own(0), asb_rcp_apps_own(1), asb_rcp_kinds_with(), g_rcp.migrated_ts, g_rcp.mig_lab, g_rcp.mig_rec,
             g_rcp_load_rc, asb_rcp_rotations(), g_rcp.rechecks, g_rcp.smooth_held, g_rcp.fb_skipped);
@@ -912,6 +941,7 @@ static void asb_rcp_state(FILE *f, int gpu_cfg, int transfer_cfg) {
             g_rcp_kind >= 0 ? g_rcp_kind_names[g_rcp_kind] : "-", g_rcp_app_idx, cs, g_rcp_level_names[g_rcp_level & 3],
             asb_rcp_apps_own(0), asb_rcp_apps_own(1), asb_rcp_kinds_with(), g_rcp_app_front, g_rcp_app_offset,
             g_rcp.migrated_ts, g_rcp_load_rc);
+    fprintf(f, "rcp_multi=%s\n", g_rcp_multi_names[g_rcp_multi > 0 && g_rcp_multi < 5 ? g_rcp_multi : 0]);
     fprintf(f, "jd_total=");
     for (int c = 0; c < JD_N; c++) fprintf(f, "%s%s:%u", c ? "," : "", g_jd_names[c], g_rcp.jd_total[c]);
     fprintf(f, "\njd_smooth_held=%u\njd_fb_skipped=%u\n", g_rcp.smooth_held, g_rcp.fb_skipped);
