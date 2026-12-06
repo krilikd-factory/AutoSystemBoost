@@ -17,4 +17,4 @@ body:
     id: evidence
     attributes:
       label: Evidence or references
-      description: Measurements, logs or documentation that show the change helps. Link sources rather than pasting long text.
+      description: Measurements or documentation that show the change helps. Link sources rather than pasting long text. Logs are not posted here; send them to @KRILIKD_AI and give the log number.
