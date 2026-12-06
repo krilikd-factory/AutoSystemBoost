@@ -228,6 +228,7 @@ typedef struct {
     int       lab_owned;   /* V66 dev8: the app in front has its own lean in the Smart lab */
     int       evo_off;     /* test33: an Evolution run owns the screen-off windows (records hold their champion) */
     int       lab_off_turn;/* Smart V8: the window queue gave this screen-off stretch to the lab */
+    int       noexp;       /* Smart V8 (G6): a state in which Smart does not experiment (asb_noexp.h) */
 } asb_rec_in_t;
 
 /* Smart V7 (V66): how sure each situation's result is. Kept beside the records file, not in
@@ -548,6 +549,9 @@ static long asb_rec_cc_file(void) {
 /* The situation this tick belongs to, or -1 when it is not one the records measure. */
 static int asb_rec_ctx_of(const asb_rec_in_t *in, int ignore_conditions) {
     if (!ignore_conditions && (in->charging || in->thermal_cap)) return -1;
+    /* Smart V8 (G6): a call, navigation, a recording, a hotspot, the day after a firmware
+     * update... - nothing is measured; the champion stays (the knob context still resolves). */
+    if (!ignore_conditions && in->noexp) return -1;
     if (!ignore_conditions && (in->unplug_age_s < ASB_REC_SETTLE_S || in->soc < ASB_REC_SOC_MIN)) return -1;
     if (!in->screen_on) {
         /* test33: while an Evolution Engine run is active the screen-off time is its own: the

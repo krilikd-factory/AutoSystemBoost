@@ -213,6 +213,7 @@ typedef struct {
     int   profile_class_auto;        /* 1=Performance holds light apps at 80 %, Battery lifts games to 70 % (V66) */
     int   smart_lab;                 /* 1=Smart tries more settings side by side: radio, wake lift, three apps (V66 dev8) */
     int   smart_lab_mem;             /* 1=the lab may cap the CPU's memory-bus votes (V66 dev8) */
+    int   smart_frame_boost;         /* Smart V8 (R3/A9): uclamp.min for the UI + RenderThread during a lift, 0..1024, 0 = off */
     int   smart_microwake;           /* 1=Smart learns short night wakes and keeps the night radio mode through them */
     int   smart_smooth;              /* 1=Smart reads per-app janky frames and tests more headroom where they pile up */
     int   smart_cold_guard;          /* 1=Smart leans to lower peaks with a cold pack (<5 C) under 40 % */
@@ -395,6 +396,7 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->profile_class_auto           = 1;
     c->smart_lab                    = 1;
     c->smart_lab_mem                = 1;
+    c->smart_frame_boost            = 512;
     c->smart_microwake              = 1;
     c->smart_smooth                 = 1;
     c->smart_cold_guard             = 1;
@@ -640,6 +642,12 @@ static inline void asb_cfg_apply_kv(asb_runtime_config_t *c, const char *k, cons
     else if (!strcmp(k, "profile_class_auto"))      c->profile_class_auto      = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "smart_lab"))               c->smart_lab               = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "smart_lab_mem"))           c->smart_lab_mem           = atoi(v) ? 1 : 0;
+    else if (!strcmp(k, "smart_frame_boost")) {
+        int _fb = atoi(v);
+        if (_fb < 0) _fb = 0;
+        if (_fb > 1024) _fb = 1024;
+        c->smart_frame_boost = _fb;
+    }
     else if (!strcmp(k, "smart_microwake"))         c->smart_microwake         = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "battery_jank_guard"))       c->battery_jank_guard       = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "battery_hold_learn"))       c->battery_hold_learn       = atoi(v) ? 1 : 0;

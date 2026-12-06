@@ -1562,6 +1562,18 @@ if [ -r "$_state" ]; then
       # often enough, then a predicted glance gets a lower, 2 s lift (a touch re-arms the full one).
       _glm="$(_rget glance_mode /dev/.asb/state 2>/dev/null)"
       [ -n "$_glm" ] && NOTE "  glance predictor: $_glm · scored $(_rget glance_scored /dev/.asb/state 2>/dev/null) session(s), glance calls right $(_rget glance_tp /dev/.asb/state 2>/dev/null) / wrong $(_rget glance_fp /dev/.asb/state 2>/dev/null) (precision $(_rget glance_precision_pct /dev/.asb/state 2>/dev/null) %, applied from 85 % over 40) · cheap wakes $(_rget glance_cheap /dev/.asb/state 2>/dev/null), re-armed by a touch or app $(_rget glance_cheap_rearmed /dev/.asb/state 2>/dev/null)"
+      # Smart V8 (U3): the next-app predictor - shadow until its top-3 holds the next app often
+      # enough (60 % over 100 switches); nothing acts on it yet, the later stages ask it.
+      _nxm="$(_rget next_mode /dev/.asb/state 2>/dev/null)"
+      [ -n "$_nxm" ] && NOTE "  next-app predictor: $_nxm · scored $(_rget next_scored /dev/.asb/state 2>/dev/null) switch(es), next app in the top 3 $(_rget next_hit3 /dev/.asb/state 2>/dev/null) time(s) ($(_rget next_hit3_pct /dev/.asb/state 2>/dev/null) %, trusted from 60 % over 100), first guess right $(_rget next_hit1 /dev/.asb/state 2>/dev/null) · no guess yet $(_rget next_nopred /dev/.asb/state 2>/dev/null) · $(_rget next_apps /dev/.asb/state 2>/dev/null) app(s) known"
+      # Smart V8 (R3/A9): uclamp.min on the frame threads (UI thread + RenderThread) during the lifts.
+      _fbm="$(_rget frame_boost_mode /dev/.asb/state 2>/dev/null)"
+      case "$_fbm" in
+        '') : ;;
+        off) NOTE "  frame-thread boost: off (smart_frame_boost=0)" ;;
+        unsupported) NOTE "  frame-thread boost: not supported here (sched_setattr util clamp refused, errno $(_rget frame_boost_probe_errno /dev/.asb/state 2>/dev/null)) - turned off" ;;
+        *) NOTE "  frame-thread boost: $_fbm (uclamp.min $(_rget frame_boost_value /dev/.asb/state 2>/dev/null) on SystemUI/launcher at wakes, the app at switches) · $(_rget frame_boost_days /dev/.asb/state 2>/dev/null) day(s), would boost $(_rget frame_boost_would /dev/.asb/state 2>/dev/null) · boosts $(_rget frame_boost_boosts /dev/.asb/state 2>/dev/null), restores $(_rget frame_boost_restores /dev/.asb/state 2>/dev/null), left to another writer $(_rget frame_boost_yielded /dev/.asb/state 2>/dev/null), failures $(_rget frame_boost_failures /dev/.asb/state 2>/dev/null)$([ "$_fbm" = report ] && echo ' · report only: acts after 7 days and 50 lifts')" ;;
+      esac
       _ullv="$(_rget unlock_levels /dev/.asb/state 2>/dev/null)"
       _ullk="$(_rget unlock_level_khz /dev/.asb/state 2>/dev/null)"
       if [ "${_ullv:-0}" -gt 0 ] 2>/dev/null; then
@@ -3844,12 +3856,44 @@ if [ -r "$_slf" ]; then
       if (NF == 20 && $20 >= 0) line = line sprintf(" · re-tested in %d day(s)", $20)
       print line }' "$_slf" | while IFS= read -r _sll; do P "$_sll"; done
   P "    $(sed -n 's/^mem|//p' "$_slf" | head -1 | tr '|' ' ')"
+  # Smart V8 (U8): a knob is reopened when its measuring code changed (measure_version), not
+  # because the ROM or kernel changed (build: the evidence is kept, only half-pairs are dropped).
+  _kvl="$(sed -n 's/^kver|//p' "$_slf" | head -1)"
+  if [ -n "$_kvl" ]; then
+    _kvr="$(printf '%s' "$_kvl" | tr '|' '\n' | sed -n 's/^reopened_measure_version=//p')"
+    _kvb="$(printf '%s' "$_kvl" | tr '|' '\n' | sed -n 's/^build_changed_kept=//p')"
+    _kvm="$(printf '%s' "$_kvl" | tr '|' '\n' | sed -n 's/^migrated=//p')"
+    P "    measurement versions: $(printf '%s' "$_kvl" | tr '|' '\n' | grep -vE '^(reopened_measure_version|migrated|build_changed_kept)=' | tr '\n' ' ')"
+    if [ "${_kvr:-0}" -gt 0 ] 2>/dev/null; then
+      NOTE "lab reopen reason: measure_version - ${_kvr} knob(s) reopened at the last start because their measuring code changed"
+    elif [ "${_kvb:-0}" = 1 ]; then
+      NOTE "lab reopen reason: none - a new build (ROM/kernel) was seen and the evidence was kept (build no longer reopens; a dearer best setting is caught by its cost)"
+    else
+      NOTE "lab reopen reason: none at the last start$([ "${_kvm:-0}" -gt 0 ] 2>/dev/null && echo " · ${_kvm} knob(s) of an older store took the current measurement version without a reopen")"
+    fi
+  fi
   _slv="$(awk -F'|' '$1 == "voter" && NF == 4 { s = s (s ? ", " : "") $2 ":" $3 " (" $4 ")" } END { print s }' "$_slf")"
   [ -n "$_slv" ] && P "    bus voters: $_slv"
   P "    cost: lab $(_rget lab_cpu_ms /dev/.asb/state 2>/dev/null || echo ?) ms, energy table $(_rget energy_cpu_ms /dev/.asb/state 2>/dev/null || echo ?) ms of the governor's CPU since it started"
   NOTE "a lab setting wins only at least 3 % cheaper side by side (t >= 2.5) without more ceiling time (+8 pt), janky frames (+1 pt) or faster warming (+15 dC/h); the memory bus is capped only through the CPU's own voters, read back and given back"
 else
   P "  Smart lab            : no summary yet (smart_lab=$(cfg smart_lab))"
+fi
+# Smart V8 (G6): the one gate the records, the lab and new experiments share. While it is set no
+# experiment block starts or counts; the lever keeps its decided value.
+_nxr="$(_rget no_experiment /dev/.asb/state 2>/dev/null)"
+if [ -n "$_nxr" ]; then
+  _nxh="$(_rget no_experiment_firmware_hold_s /dev/.asb/state 2>/dev/null)"
+  P "  Experiments gate     : no_experiment=$_nxr$([ "$_nxr" = - ] && echo ' (experiments may run)') · ticks held by $(_rget no_experiment_ticks /dev/.asb/state 2>/dev/null | tr -d '"' | tr ',' ' ')$([ "${_nxh:-0}" -gt 0 ] 2>/dev/null && echo " · new firmware: held $((_nxh / 3600)) h more")"
+fi
+# Smart V8 (G1): the lever contracts - every lever Smart may move, with its six fields.
+_lcf="$MODDIR/runtime/asb_lever_contract.tsv"
+if [ -r "$_lcf" ]; then
+  P "  Lever contracts      : $(awk -F'|' '!/^#/ && NF {
+        n++; st[$10]++
+        bad = (NF != 10); for (i = 1; i <= NF; i++) if ($i == "" || $i == "-") bad = 1
+        if (bad) { m++; mn = mn (mn ? "," : "") $1 }
+      } END { printf "%d lever(s): %d active, %d report-only, %d planned · %s", n, st["active"], st["report"], st["planned"], m ? m " incomplete (" mn ")" : "all six fields set (bounds, owner, read-back, rollback, benefit, guards)" }' "$_lcf")"
 fi
 # Evolution Engine (V66 test30, stages 0-3.5): an independent, read-only re-check of the lab's
 # experiments under the shipped constitution, on pairs of the current build only. Information
@@ -4036,6 +4080,40 @@ case "${_sb_t:-0}" in
      fi ;;
 esac
 NOTE "sessions learned = $(grep -m1 '^smart_sessions_total=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
+fi
+
+# Smart V8 (T1): the multitasking metrics the later stages are judged by. Measured only.
+SEC "5a2b. MULTITASKING  (do apps come back warm, why they die, how fast and smooth switches are)"
+if [ -n "$(_rget mt_ret_30m /dev/.asb/state 2>/dev/null)" ]; then
+  for _mtb in 30m 4h 24h; do
+    _mtr="$(_rget "mt_ret_$_mtb" /dev/.asb/state)"; _mtw="$(_rget "mt_warm_$_mtb" /dev/.asb/state)"
+    _mtc="$(_rget "mt_cold_$_mtb" /dev/.asb/state)"; _mtu="$(_rget "mt_unknown_$_mtb" /dev/.asb/state)"
+    _mtp="$(_rget "mt_warm_pct_$_mtb" /dev/.asb/state)"
+    P "  warm returns > $(printf '%-4s' "$_mtb")   : ${_mtr:-0} return(s): ${_mtw:-0} warm, ${_mtc:-0} cold, ${_mtu:-0} not known$([ "${_mtp:--1}" -ge 0 ] 2>/dev/null && echo " · ${_mtp} % warm")"
+  done
+  NOTE "a return is warm when the app's process is older than the switch (it stayed in memory), cold when it started in the last 45 s"
+  _mtx="$(_rget mt_exit_scans /dev/.asb/state)"
+  if [ "${_mtx:-0}" -gt 0 ] 2>/dev/null; then
+    P "  why apps ended       : low memory $(_rget mt_exit_lowmem /dev/.asb/state), system $(_rget mt_exit_system /dev/.asb/state), user $(_rget mt_exit_user /dev/.asb/state), crash/ANR $(_rget mt_exit_crash /dev/.asb/state), own exit $(_rget mt_exit_self /dev/.asb/state) · ${_mtx} screen-off pass(es)"
+  else
+    P "  why apps ended       : no screen-off pass yet (Android's exit info is read two minutes into a screen-off, at most every 6 h)"
+  fi
+  _mtjn="$(_rget mt_jank_samples /dev/.asb/state)"
+  if [ "${_mtjn:-0}" -gt 0 ] 2>/dev/null; then
+    _mtjp="$(_rget mt_jank_pct_x10 /dev/.asb/state)"
+    P "  jank after a return  : $(_rget mt_jank_janky /dev/.asb/state) janky of $(_rget mt_jank_frames /dev/.asb/state) frame(s) ($((_mtjp / 10)).$((_mtjp % 10)) %) over ${_mtjn} return(s), window $(_rget mt_jank_win_ms /dev/.asb/state) ms on average"
+  else
+    P "  jank after a return  : no sample yet"
+  fi
+  NOTE "jank after a return is sampled, not exact: Android's frame counters of the app are read about 2 s apart right after the governor sees the return (up to one tick late), at most every 10 min"
+  _mtsn="$(_rget mt_switch_n /dev/.asb/state)"
+  if [ "${_mtsn:-0}" -gt 0 ] 2>/dev/null; then
+    P "  switch time          : median $(_rget mt_switch_med_ms /dev/.asb/state) ms over ${_mtsn} launch(es) · warm $(_rget mt_switch_warm_med_ms /dev/.asb/state) ms ($(_rget mt_switch_warm_n /dev/.asb/state)), cold $(_rget mt_switch_cold_med_ms /dev/.asb/state) ms ($(_rget mt_switch_cold_n /dev/.asb/state))"
+  else
+    P "  switch time          : no launch logged yet (Android's activity launch times, read in the same screen-off pass)"
+  fi
+else
+  P "  multitasking metrics : none yet (Smart profile, a governor with Smart V8)"
 fi
 
 SEC "5a3. BATTERY BEHAVIOUR  (the governor-owned switches)"
