@@ -42,6 +42,10 @@ static int g_unlock_lift_now;
 #include "asb_lab.h"
 #include "asb_evonight.h"
 #include "asb_glance.h"
+#include "asb_noexp.h"       /* Smart V8 (G6) */
+#include "asb_nextapp.h"     /* Smart V8 (U3) */
+#include "asb_multitask.h"   /* Smart V8 (T1) */
+#include "asb_frameboost.h"  /* Smart V8 (R3/A9) */
 #include "asb_log_feedback.h"
 #include "asb_lspd.h"   /* fix187 */
 
@@ -2093,6 +2097,22 @@ static void asb_lab_launch_ask_impl(const char *pkg, long since) {
     g_lab_launch_asks++;
     asb_run_modscript("runtime/asb_launch_probe.sh", args);
 }
+/* Smart V8 (T1): the multitasking script - the post-switch frame read ("gfx <pkg>") and the
+ * rare screen-off pass ("scan") - within the same hourly fork budget (never with the camera). */
+static void asb_mt_ask_impl(const char *args) {
+    if (!args || !*args || !asb_fork_budget_take((long)time(NULL))) return;
+    asb_run_modscript("runtime/asb_multitask.sh", args);
+}
+/* Smart V8 (G6): the firmware the phone runs - fingerprint and incremental, as one string. */
+static void asb_noexp_fw_init(long wall) {
+    char fw[384] = "", inc[96] = "";
+    asb_device_bounds_current_fingerprint(fw, 256);
+#if defined(__ANDROID__) && !defined(ASB_DEVICE_BOUNDS_PROPERTY_GET)
+    asb_device_bounds_property_read("ro.build.version.incremental", inc, sizeof(inc));
+#endif
+    if (inc[0]) { size_t l = strlen(fw); snprintf(fw + l, sizeof(fw) - l, "|%s", inc); }
+    asb_noexp_fw_check(fw, wall);
+}
 static int asb_lab_gfx_read_impl(const char *pkg, long since, long *fr, long *jk) {
     struct stat st;
     if (stat(ASB_GFX_FILE, &st) != 0 || (long)st.st_mtime < since) return -1;
@@ -2164,6 +2184,7 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     li.lowbat = g_smart_rt.low_battery_override;
     li.heavy = ri->heavy_state || g_smart_rt.app_hint >= ASB_APP_GAMING;
     li.smooth_testing = g_rec_smooth_testing;
+    li.noexp = ri->noexp;
     li.unplug_age_s = ri->unplug_age_s;
     li.app_hash = g_pkg_detect_ok ? g_smart_rt.app_hash : 0;
     li.app_pkg = g_smart_rt.app_pkg_cached;
@@ -2183,7 +2204,7 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
     }
     if (g_en_ses_seq != seq_seen) {
         seq_seen = g_en_ses_seq;
-        if (li.enabled) asb_lab_glance((int)g_en_ses_last_dur, g_en_ses_last_j, g_en_ses_last_s, &li);
+        if (li.enabled && !li.noexp) asb_lab_glance((int)g_en_ses_last_dur, g_en_ses_last_j, g_en_ses_last_s, &li);
     }
     asb_lab_tick(&li);
     asb_evn_tick(&li);
@@ -5146,6 +5167,10 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     fprintf(f, "unlock_touch_lifts=%lu\nunlock_touch_defers=%lu\n",
             g_unlock_touch_lifts, g_unlock_touch_defers);
     asb_gl_state(f);
+    asb_nx_state(f);                                   /* Smart V8 (U3) */
+    asb_mt_state(f);                                   /* Smart V8 (T1) */
+    asb_fb_state(f, g_asb_cfg.smart_frame_boost);      /* Smart V8 (R3/A9) */
+    asb_noexp_state(f, (long)time(NULL));              /* Smart V8 (G6) */
     fprintf(f, "unlock_level_khz=%d\nunlock_levels=%lu\n", g_unlock_level_khz, g_unlock_levels);
     fprintf(f, "unlock_gpu=%d\nunlock_gpu_lifts=%lu\n", g_unlock_gpu_on, g_unlock_gpu_lifts);
     {
@@ -8701,6 +8726,10 @@ static int asb_smart_init(void) {
     g_lab_gfx_ask = asb_lab_gfx_ask_impl;
     g_lab_gfx_read = asb_lab_gfx_read_impl;
     g_lab_launch_ask = asb_lab_launch_ask_impl;
+    g_mt_ask = asb_mt_ask_impl;                     /* Smart V8 (T1) */
+    asb_noexp_fw_init((long)time(NULL));            /* Smart V8 (G6) */
+    if (g_noexp_fw_since > 0)
+        asb_log("smart: firmware changed - no experiments for 24 h (until %ld)", g_noexp_fw_since + ASB_NOEXP_FW_HOLD_S);
     g_rec_read_net = asb_rec_net_bytes;
     g_rec_read_bright_pct = asb_rec_bright_pct;
     {
@@ -8713,8 +8742,10 @@ static int asb_smart_init(void) {
         int _ll = asb_lab_load();
         asb_lab_summary_write(NULL);
         if (g_lab_build_retests > 0)
-            asb_log("smart lab: another ROM or kernel than the verdicts were made on - %d decided setting(s) tested again, the best one stays until then",
+            asb_log("smart lab: the measurement version of %d setting(s) changed - tested again, the best one stays until then",
                     g_lab_build_retests);
+        if (g_lab_build_kept)
+            asb_log("smart lab: another ROM or kernel than the verdicts were made on - evidence kept (measurement versions unchanged), half-pairs from the old build dropped");
         asb_log("smart lab: %s, %u win(s) so far", _ll == 0 ? "loaded" : (_ll == 3 ? "loaded, membus_off measured again" :
                     (_ll == 2 ? "store from another build, fresh start" : "fresh start")),
                 g_lab.wins_total);
@@ -11189,6 +11220,21 @@ int main(int argc, char **argv) {
                         _launch_kick = 1;
                     g_launch_prev_hash = (metrics.misc.screen_on && _fh != 0) ? (long)_fh : 0;
                 }
+                /* Smart V8 (U3/T1): an app in front - the next-app chain learns and scores the
+                 * switch, the multitasking metrics see a return. A current package answer only
+                 * (a stale cache is not a switch), never SystemUI, a launcher or a keyboard. */
+                {
+                    long _wl = (long)time(NULL);
+                    const char *_fp = g_smart_rt.app_pkg_cached;
+                    int _real = metrics.misc.screen_on && g_pkg_detect_status == ASB_PKG_OK &&
+                                g_smart_rt.app_hash != 0 && _fp[0] &&
+                                !asb_smart_is_system_ui(_fp) && !asb_smart_is_ime_pkg(_fp);
+                    if (_real) {
+                        asb_nx_front(g_smart_rt.app_hash, _fp, _wl);
+                        asb_mt_front(g_smart_rt.app_hash, _fp, _wl);
+                    }
+                    asb_mt_tick(metrics.misc.screen_on, _real ? _fp : NULL, _wl, asb_clock_ms(CLOCK_BOOTTIME));
+                }
                 int _ul_was = g_unlock_applied;
                 int _touch_active = metrics.misc.screen_on && !metrics.misc.camera_active &&
                                     g_touch_last_ts > 0 &&
@@ -11201,6 +11247,14 @@ int main(int argc, char **argv) {
                                                                      g_unlock_dark_c,
                                                                      g_unlock_dark_ts,
                                                                      time(NULL)));
+                /* Smart V8 (R3/A9): the two threads that draw, during the lift just decided -
+                 * SystemUI and the launcher on a wake, the app on a switch or cold start. Given
+                 * back when the window ends, off Smart, under a thermal cap/veto/cooldown. */
+                asb_fb_tick(_ul, g_unlock_armed_ms, g_unlock_arm_why, fsm.profile_idx == PROFILE_SMART,
+                            fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active,
+                            g_asb_cfg.smart_frame_boost,
+                            (metrics.misc.screen_on && g_pkg_detect_status == ASB_PKG_OK) ? g_smart_rt.app_pkg_cached : NULL,
+                            (long)time(NULL));
                 if (_ul != _ul_was) {
                     g_unlock_edge = 1;
                     /* Screen off inside the window: the screen-off write must get through the
@@ -11347,6 +11401,19 @@ int main(int argc, char **argv) {
                                  !strcmp(g_smart_rt.app_pkg_cached, g_lab.k[LAB_APP0 + _sl].pkg);
                 }
                 _ri.lab_owned = _lab_front;
+                /* Smart V8 (G6): one gate for every experiment - the records and the lab. */
+                {
+                    asb_noexp_in_t _nxi;
+                    memset(&_nxi, 0, sizeof(_nxi));
+                    _nxi.pkg = (metrics.misc.screen_on && g_pkg_detect_ok) ? g_smart_rt.app_pkg_cached : NULL;
+                    _nxi.screen_on = metrics.misc.screen_on;
+                    _nxi.camera = metrics.misc.camera_active;
+                    _nxi.charging = metrics.bat.charging;
+                    _nxi.soc = metrics.bat.capacity_pct;
+                    _nxi.thermal = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active;
+                    _nxi.wall = _ri.wall;
+                    _ri.noexp = asb_noexp_reason(&_nxi) != NOEXP_NONE;
+                }
                 asb_rec_tick(&_ri);
                 {
                     asb_en_in_t _ei;
@@ -12462,6 +12529,11 @@ int main(int argc, char **argv) {
     /* fix184: the records and night wakes, which save at most every 15 minutes otherwise. */
     if (g_rec_loaded && g_rec_dirty && asb_rec_save() == 0) asb_log("smart records flushed on shutdown");
     if (g_en_loaded && g_en_dirty && asb_en_save() == 0) asb_log("smart energy flushed on shutdown");
+    /* Smart V8: every frame-thread boost back to its old value; the predictors' stores. */
+    asb_fb_shutdown((long)time(NULL));
+    asb_nx_save((long)time(NULL), 1);
+    asb_mt_save((long)time(NULL), 1);
+    if (g_gl_loaded && g_gl_dirty) { g_gl_saved_ts = 0; asb_gl_save((long)time(NULL)); }
     asb_lab_evo_shutdown((long)time(NULL));
     asb_mem_apply(0, (long)time(NULL));
     asb_lab_evo_after_apply(0);

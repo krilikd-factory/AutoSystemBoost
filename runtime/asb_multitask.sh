@@ -1,0 +1,176 @@
+#!/system/bin/sh
+# asb_multitask.sh - Smart V8 (T1): the multitasking metrics the governor cannot read itself.
+#
+#   gfx <package>  Android's frame counters of one app into a file of their own (the smoothness
+#                  probe, runtime/asb_gfx_probe.sh, with another output and lock), for the jank
+#                  of the first seconds after a return. The governor asks at most every 10 min.
+#   scan           the rare screen-off pass (the governor asks two minutes into a screen-off, at
+#                  most every six hours): `dumpsys activity exit-info` counted by reason class
+#                  since the last pass - low memory, system, user, crash, own exit - and the
+#                  activity launch times Android logged since the last pass (wm_activity_launch_time,
+#                  as asb_launch_probe.sh reads them), warm or cold (a process start for the app
+#                  in the 15 s before). Only counts and milliseconds are kept: no package names,
+#                  no exit descriptions, nothing about the apps leaves this script.
+#   status         the four metrics as key=value lines (the shell API for the stage-3 guards).
+#
+# One-shot: it starts no worker and loops on nothing.
+
+D="${ASB_MT_DIR:-/data/adb/asb}"
+OUT="${ASB_MT_SCAN_OUT:-$D/multitask_scan.txt}"
+ST="${ASB_MT_STATE:-$D/multitask_scan.state}"
+LH="${ASB_MT_LAUNCH:-$D/multitask_launch}"
+LOCK="${ASB_MT_LOCK:-/dev/.asb/multitask.lock}"
+GSTATE="${ASB_MT_GOV_STATE:-/dev/.asb/state}"
+DUMPSYS="${ASB_DUMPSYS:-dumpsys}"
+LOGCAT="${ASB_LOGCAT:-logcat}"
+HERE="$(dirname "$0")"
+
+_now() { printf '%s' "${ASB_MT_NOW:-$(date +%s 2>/dev/null)}"; }
+_get() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -n 1; }
+_num() { case "$1" in ''|*[!0-9-]*) printf '%s' "${2:-0}" ;; *) printf '%s' "$1" ;; esac; }
+
+_lock() {
+  mkdir -p "${LOCK%/*}" 2>/dev/null
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    _ln="$(_now)"; _lt="$(stat -c %Y "$LOCK" 2>/dev/null)"
+    case "$_ln$_lt" in *[!0-9]*|'') return 1 ;; esac
+    [ $((_ln - _lt)) -ge 300 ] || return 1
+    rmdir "$LOCK" 2>/dev/null; mkdir "$LOCK" 2>/dev/null || return 1
+  fi
+  trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+  return 0
+}
+
+_gfx() {
+  case "${1:-}" in ''|*[!A-Za-z0-9._]*) return 0 ;; esac
+  [ -f "$HERE/asb_gfx_probe.sh" ] || return 0
+  ASB_GFX_OUT="${ASB_MT_GFX_OUT:-/dev/.asb/mt_gfx.txt}" ASB_GFX_LOCK="${ASB_MT_GFX_LOCK:-/dev/.asb/mt_gfx.lock}" \
+    sh "$HERE/asb_gfx_probe.sh" "$1"
+}
+
+# Exit reasons since the last pass. The first pass counts the last 24 h (when the date of a day
+# ago can be written; otherwise it only takes the newest timestamp as the starting point).
+_exits() {
+  _last="$(_get exit_last "$ST")"
+  if [ -z "$_last" ]; then
+    _last="$(date -d "@$(( $(_now) - 86400 ))" '+%Y-%m-%d %H:%M:%S.000' 2>/dev/null)"
+    [ -n "$_last" ] || _last="9999"
+  fi
+  "$DUMPSYS" activity exit-info 2>/dev/null | awk -v cut="$_last" '
+    function cls(r, s) {
+      if (r == 3) return "lowmem"
+      if (r == 10 || r == 11 || s ~ /REMOVE_TASK|USER_/) return "user"
+      if (r >= 4 && r <= 7) return "crash"
+      if (r == 1) return "self"
+      return "system"
+    }
+    BEGIN { mx = ""; n["lowmem"] = n["system"] = n["user"] = n["crash"] = n["self"] = 0 }
+    {
+      i = index($0, "timestamp=")
+      if (i) { t = substr($0, i + 10, 23); if (t !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+$/) t = "" }
+      if (match($0, / reason=[0-9]+/)) {
+        r = substr($0, RSTART + 8, RLENGTH - 8) + 0
+        s = ""
+        if (match($0, /subreason=[0-9]+ \([A-Z_]+\)/)) s = substr($0, RSTART, RLENGTH)
+        if (t != "" && t > cut) { n[cls(r, s)]++; if (t > mx) mx = t }
+        t = ""
+      }
+    }
+    END { printf "%d %d %d %d %d|%s\n", n["lowmem"], n["system"], n["user"], n["crash"], n["self"], mx }'
+}
+
+# Activity launch times since the last pass: "epoch ms cold" lines.
+_launches() {
+  _since="$(_num "$(_get launch_since "$ST")" 0)"
+  "$LOGCAT" -b events -d -v epoch -s wm_activity_launch_time:I am_proc_start:I 2>/dev/null | awk -v since="$_since" '
+    {
+      t = int($1 + 0); if (t <= since) next
+      if (index($0, "am_proc_start: [")) {
+        s = $0; sub(/.*am_proc_start: \[/, "", s); n = split(s, f, ",")
+        if (n >= 5 && f[5] ~ /activity/) { p = f[4]; sub(/:.*/, "", p); ps[p] = t }
+        next
+      }
+      if (index($0, "wm_activity_launch_time: [")) {
+        s = $0; sub(/.*wm_activity_launch_time: \[/, "", s); sub(/\].*/, "", s); n = split(s, f, ",")
+        if (n < 4) next
+        p = f[3]; sub(/\/.*/, "", p); ms = f[n] + 0
+        cold = ((p in ps) && t - ps[p] >= 0 && t - ps[p] <= 15) ? 1 : 0
+        if (ms > 0 && ms < 60000) printf "%d %d %d\n", t, ms, cold
+      }
+    }'
+}
+
+_med() {
+  # $1: all / 0 (warm) / 1 (cold) -> "n median" over the kept launches
+  awk -v w="$1" '$3 ~ /^[01]$/ && (w == "all" || $3 == w) { v[++n] = $2 + 0 }
+    END {
+      if (!n) { print "0 -1"; exit }
+      for (i = 2; i <= n; i++) { x = v[i]; j = i - 1; while (j >= 1 && v[j] > x) { v[j + 1] = v[j]; j-- } v[j + 1] = x }
+      m = (n % 2) ? v[(n + 1) / 2] : int((v[n / 2] + v[n / 2 + 1]) / 2)
+      print n, m
+    }' "$LH" 2>/dev/null
+}
+
+_scan() {
+  mkdir -p "$D" 2>/dev/null
+  _lock || { echo 'result=busy'; return 0; }
+  _t="$(_now)"
+  _e="$(_exits)"
+  _c="${_e%%\|*}"; _mx="${_e#*\|}"
+  set -- $_c
+  _lm=$(( $(_num "$(_get exit_lowmem "$OUT")" 0) + $(_num "$1" 0) ))
+  _sy=$(( $(_num "$(_get exit_system "$OUT")" 0) + $(_num "$2" 0) ))
+  _us=$(( $(_num "$(_get exit_user "$OUT")" 0) + $(_num "$3" 0) ))
+  _cr=$(( $(_num "$(_get exit_crash "$OUT")" 0) + $(_num "$4" 0) ))
+  _se=$(( $(_num "$(_get exit_self "$OUT")" 0) + $(_num "$5" 0) ))
+  _sc=$(( $(_num "$(_get exit_scans "$OUT")" 0) + 1 ))
+  _old_last="$(_get exit_last "$ST")"
+  [ -n "$_mx" ] || _mx="${_old_last:-}"
+  _launches > "$LH.new" 2>/dev/null
+  _ls="$(_get launch_since "$ST")"
+  if [ -s "$LH.new" ]; then
+    _ls="$(tail -n 1 "$LH.new" | cut -d' ' -f1)"
+    { [ -f "$LH" ] && cat "$LH"; cat "$LH.new"; } | tail -n 200 > "$LH.tmp" 2>/dev/null && mv -f "$LH.tmp" "$LH"
+  fi
+  rm -f "$LH.new" "$LH.tmp" 2>/dev/null
+  set -- $(_med all); _an="$1"; _am="$2"
+  set -- $(_med 0); _wn="$1"; _wm="$2"
+  set -- $(_med 1); _cn="$1"; _cm="$2"
+  {
+    echo 'v=1'
+    echo "scan_at=$_t"
+    echo "exit_scans=$_sc"
+    echo "exit_lowmem=$_lm"
+    echo "exit_system=$_sy"
+    echo "exit_user=$_us"
+    echo "exit_crash=$_cr"
+    echo "exit_self=$_se"
+    echo "switch_n=${_an:-0}"
+    echo "switch_med_ms=${_am:--1}"
+    echo "switch_warm_n=${_wn:-0}"
+    echo "switch_warm_med_ms=${_wm:--1}"
+    echo "switch_cold_n=${_cn:-0}"
+    echo "switch_cold_med_ms=${_cm:--1}"
+  } > "$OUT.tmp" 2>/dev/null && mv -f "$OUT.tmp" "$OUT"
+  { echo "exit_last=$_mx"; echo "launch_since=$(_num "$_ls" 0)"; } > "$ST.tmp" 2>/dev/null && mv -f "$ST.tmp" "$ST"
+  echo "result=ok exits_lowmem=$_lm launches=${_an:-0}"
+}
+
+_status() {
+  for _k in ret_30m warm_30m cold_30m unknown_30m warm_pct_30m ret_4h warm_4h cold_4h unknown_4h warm_pct_4h \
+            ret_24h warm_24h cold_24h unknown_24h warm_pct_24h jank_samples jank_frames jank_janky jank_pct_x10 jank_win_ms; do
+    echo "$_k=$(_get "mt_$_k" "$GSTATE")"
+  done
+  for _k in scan_at exit_scans exit_lowmem exit_system exit_user exit_crash exit_self switch_n switch_med_ms \
+            switch_warm_n switch_warm_med_ms switch_cold_n switch_cold_med_ms; do
+    echo "$_k=$(_get "$_k" "$OUT")"
+  done
+}
+
+case "${1:-}" in
+  gfx) _gfx "${2:-}" ;;
+  scan) _scan ;;
+  status) _status ;;
+  *) echo 'usage: asb_multitask.sh gfx <package> | scan | status' >&2; exit 2 ;;
+esac
+exit 0

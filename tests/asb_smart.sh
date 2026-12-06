@@ -7796,11 +7796,25 @@ int main(int argc, char **argv) {
                g_lab_verdict_names[g_lab.k[LAB_RADIO].last_verdict], g_lab.k[LAB_RADIO].reopen, (double)g_lab.k[LAB_RADIO].ref_mw,
                g_lab.k[LAB_MEM_ON].pairs, g_lab.k[LAB_MEM_ON].champion, g_lab_verdict_names[g_lab.k[LAB_MEM_ON].last_verdict],
                g_lab_build_retests, g_lab.build);
+        printf("build kept=%d\n", g_lab_build_kept);
         g_lab.build = 0;
         if (asb_lab_save() != 0) return 1;
         g_lab_build_id = 333;
         asb_lab_load();
         printf("legacy adopted=%u retests=%d conv=%d\n", g_lab.build, g_lab_build_retests, g_lab.k[LAB_RADIO].converged);
+        /* Smart V8 (U8): the measurement version reopens, not the build. A knob whose measuring
+         * code changed is tested again; a store from before the versions adopts them once. */
+        g_lab.k[LAB_RADIO].mver = (uint16_t)(g_lab_mver[LAB_RADIO] + 1);
+        g_lab.k[LAB_MEM_ON].mver = 0;
+        if (asb_lab_save() != 0) return 1;
+        asb_lab_load();
+        asb_lab_summary_write(&in);
+        sf = fopen(ASB_LAB_SUMMARY, "r"); int kver = 0;
+        while (sf && fgets(ln, sizeof(ln), sf)) if (!strncmp(ln, "kver|radio=1|", 13) && strstr(ln, "|reopened_measure_version=1|migrated=1|build_changed_kept=0\n")) kver = 1;
+        if (sf) fclose(sf);
+        printf("mver radio_conv=%d radio_best=%d radio_last=%s retests=%d migrated=%d mem_pairs=%u mem_ver=%u kver=%d\n",
+               g_lab.k[LAB_RADIO].converged, g_lab.k[LAB_RADIO].champion, g_lab_verdict_names[g_lab.k[LAB_RADIO].last_verdict],
+               g_lab_build_retests, g_lab_mver_migrated, g_lab.k[LAB_MEM_ON].pairs, (unsigned)g_lab.k[LAB_MEM_ON].mver, kver);
         return 0;
     }
     if (!strcmp(mode, "pause")) {
@@ -7916,14 +7930,18 @@ rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 out="$("$T/lab" glance)" || fail "glance run failed: $out"
 echo "$out" | grep 'glance at_start=1 in_glance=0 after=1' >/dev/null || fail "a screen-on block started inside a glance window, or never after it: $out"
-# V66 dev14: verdicts are bound to the ROM/kernel build. Same build: nothing moves, and the
-# summary names the last decision and the days to the 21-day re-test. Another build: a decided
-# knob is tested again (its best setting stays in force), a trial under way starts its pairs
-# again, the drift reference is dropped. A store from before dev14 adopts the build silently.
+# V66 dev14 / Smart V8 (U8): the build (ROM/kernel) is recorded, but a new one no longer reopens
+# anything - a decided knob keeps its verdict and drift reference, a trial keeps its pairs (only a
+# half-pair of the old build is dropped). A store from before dev14 adopts the build silently.
+# What reopens is the knob's measurement version: a changed one gives "retest_measure_version",
+# a store from before the versions adopts them once without a reopen; asbdiag reads "kver|".
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 out="$("$T/lab" build)" || fail "build run failed: $out"
-echo "$out" | grep 'build same_ok=1 won_line=1 other_rc=0 radio_conv=0 radio_best=1 radio_last=recheck_build reopen=0 ref=0 mem_pairs=0 mem_best=0 mem_last=retest_build retests=1 stored=222' >/dev/null || fail "build binding wrong: $out"
-echo "$out" | grep 'legacy adopted=333 retests=0 conv=0' >/dev/null || fail "a store without a build was not adopted quietly: $out"
+echo "$out" | grep 'build same_ok=1 won_line=1 other_rc=0 radio_conv=1 radio_best=1 radio_last=won_energy reopen=0 ref=900 mem_pairs=3 mem_best=0 mem_last=- retests=0 stored=222' >/dev/null || fail "build binding wrong: $out"
+echo "$out" | grep -x 'build kept=1' >/dev/null || fail "the kept build was not reported: $out"
+echo "$out" | grep 'legacy adopted=333 retests=0 conv=1' >/dev/null || fail "a store without a build was not adopted quietly: $out"
+echo "$out" | grep 'mver radio_conv=0 radio_best=1 radio_last=retest_measure_version retests=1 migrated=1 mem_pairs=3 mem_ver=1 kver=1' >/dev/null || fail "measurement versions wrong: $out"
+grep -q 'lab reopen reason: measure_version' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not name the reopen reason"
 grep -q '^# knob|.*|pkg|last|recheck_days$' "$T/lab.txt" || fail "summary header lacks the new fields"
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 out="$("$T/lab" pause)" || fail "pause run failed: $out"
@@ -10117,8 +10135,11 @@ int main(int argc, char **argv) {
         asb_lab_save();
         return 0;
     }
-    if (!strcmp(mode, "rebuild")) {
-        /* the store from canary_ok, on another ROM/kernel */
+    if (!strcmp(mode, "rebuild") || !strcmp(mode, "remeasure")) {
+        /* the store from canary_ok, on another ROM/kernel: kept (Smart V8, U8). "remeasure": the
+         * radio knob's measuring code changed as well - that reopens it with the quick check. */
+        printf("build kept=%d converged=%d last=%s\n", g_lab_build_kept, r->converged, g_lab_verdict_names[r->last_verdict]);
+        if (!strcmp(mode, "remeasure")) { r->mver = (uint16_t)(g_lab_mver[LAB_RADIO] + 1); asb_lab_build_check(); }
         printf("rebuild champion=%d converged=%d watch=%d challenger=%d last=%s retests=%d\n", r->champion, r->converged, x->watch,
                r->challenger, g_lab_verdict_names[r->last_verdict], g_lab_build_retests);
         feed(LAB_RADIO, 800, 1000, 0, 12);
@@ -10191,9 +10212,12 @@ echo "$out" | grep -q '^canary_ok watch_after_win=1 champion=1 watch=0 last=cana
 sed 's/g_lab_build_id = 500/g_lab_build_id = 600/' "$T/st.c" > "$T/st2.c"
 "$CC" -O2 -Wall -Wextra -Werror -Wno-unused-function -o "$T/st2" "$T/st2.c" || fail "fixture 2 did not compile"
 out="$("$T/st2" rebuild)"
-echo "$out" | grep -q '^rebuild champion=1 converged=0 watch=2 challenger=0 last=recheck_build retests=1$' || fail "a ROM/kernel change did not start the quick check: $out"
+echo "$out" | grep -q '^build kept=1 converged=1 last=canary_passed$' || fail "a ROM/kernel change reopened a decided knob: $out"
+echo "$out" | grep -q '^rebuild champion=1 converged=1 watch=0 .* last=canary_passed retests=0$' || fail "a ROM/kernel change moved the knob: $out"
+out="$("$T/st2" remeasure)"
+echo "$out" | grep -q '^rebuild champion=1 converged=0 watch=2 challenger=0 last=retest_measure_version retests=1$' || fail "a new measurement version did not start the quick check: $out"
 echo "$out" | grep -q '^quick champion=0 watch=0 last=recheck_rolled_back back=1$' || fail "the quick check did not go back to the cheaper default: $out"
-echo "$out" | grep -q '^default_stays converged=1 last=no_clear_saving$' || fail "a decided default was re-tested after the build change: $out"
+echo "$out" | grep -q '^default_stays converged=1 last=no_clear_saving$' || fail "a decided default was re-tested after the measurement change: $out"
 rm -f "$T/lab.bin" "$T/labx.bin"
 out="$("$T/st" safe)"
 echo "$out" | grep -q '^safe radio=0/1 mem=0/0 last=safe_mode_default$' || fail "Safe mode did not put the engine's choices back to the default: $out"
@@ -10214,7 +10238,7 @@ out="$("$T/st" reload)"
 echo "$out" | grep -q '^reload aa_n=20 ' || fail "the second store did not survive a restart: $out"
 printf 'junk' > "$T/labx.bin"; out="$("$T/st" reload)"
 echo "$out" | grep -q '^reload aa_n=0 need=0$' || fail "a damaged second store was not dropped: $out"
-echo "PASS lab evolution stages: holdout, wait for the check, allow/deny, canary rollback and pass, quick ROM/kernel re-check, Safe mode default, own-noise pairs needed and unmeasurable, second store, summary lines"
+echo "PASS lab evolution stages: holdout, wait for the check, allow/deny, canary rollback and pass, a ROM/kernel change keeps the verdict, quick re-check on a new measurement version, Safe mode default, own-noise pairs needed and unmeasurable, second store, summary lines"
 )
 
 t_evolution_night_runtime() (
@@ -10660,6 +10684,463 @@ pr() { ASB_LOGCAT="$T/bin/lc" ASB_LAUNCH_OUT="$T/l.txt" ASB_LAUNCH_LOCK="$T/l.lo
 [ -z "$(pr 'com.foo;rm' 1800000000)" ] && [ -z "$(pr com.foo.bar abc)" ] || fail "a bad argument was used"
 mkdir "$T/l.lock"; [ -z "$(pr com.foo.bar 1800000000)" ] || fail "a probe ran beside another"
 echo "PASS evolution goal/registry/probe: goal default/write/journal/refuse, registry complete and needs checked, launch probe both buffers with ms and s+ms, window, app, lock"
+)
+
+t_smart_v8_nextapp_runtime() (
+  # Smart V8 (U3): the next-app predictor on its REAL code (src/asb_nextapp.h). A steady A -> B
+  # -> C habit is learned and scored hit@3; asb_next_top3(..., 1) answers only after 100 scored
+  # switches at >= 60 %, random switching takes it back to shadow, at most 32 apps are kept (the
+  # least used gives its slot), the store survives a restart and the governor feeds and reports it.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 next app: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 next app: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  printf '#define ASB_NX_FILE "%s/next.bin"\n#include "%s/src/asb_nextapp.h"\n' "$T" "$ROOT" > "$T/t.c"
+  cat >> "$T/t.c" <<'X'
+#include <stdlib.h>
+int main(void) {
+    int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+    long w = 1800000000L;
+    char pk[48][24];
+    for (int i = 0; i < 48; i++) snprintf(pk[i], sizeof(pk[i]), "com.t.a%d", i);
+    uint64_t h3[3]; const char *p3[3];
+    CHK(asb_next_top3(h3, p3, 0) == 0, "an answer before any app");
+    int trusted_at = -1;
+    for (int s = 0; s < 150; s++) {
+        int a = s % 3;
+        asb_nx_front(1000 + a, pk[a], w + s * 60);
+        if (trusted_at < 0 && asb_nx_trusted()) trusted_at = (int)g_nx.scored;
+        if (s == 60) CHK(asb_next_top3(h3, p3, 1) == 0 && asb_next_top3(h3, p3, 0) > 0, "trusted answer in shadow");
+    }
+    CHK(trusted_at == (int)ASB_NX_TRUST_N, "not trusted at exactly 100 scored switches");
+    CHK(g_nx.scored > 100 && g_nx.hit3 * 100 >= g_nx.scored * 95, "a steady habit was not predicted");
+    /* in front now: s=149 -> app 2 (C); the next is A */
+    int n = asb_next_top3(h3, p3, 1);
+    CHK(n >= 1 && h3[0] == 1000 && !strcmp(p3[0], "com.t.a0"), "top guess after C is not A");
+    /* random switching among 40 apps: precision falls, back to shadow; bounded table */
+    unsigned long long x = 88172645463325252ULL;
+    for (int s = 0; s < 3000; s++) {
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        int a = (int)(x % 40);
+        asb_nx_front(2000 + a, pk[a], w + 10000 + s * 60);
+    }
+    int apps = 0; for (int i = 0; i < ASB_NX_APPS; i++) if (g_nx.hash[i]) apps++;
+    CHK(apps == ASB_NX_APPS && g_nx.evicted > 0, "the table is not bounded at 32 apps");
+    CHK(!asb_nx_trusted() && asb_next_top3(h3, p3, 1) == 0, "still trusted after random switching");
+    CHK(g_nx.scored <= 4000, "the scored counts are not halved");
+    /* restart */
+    asb_nx_save(w + 300000, 1);
+    unsigned sc = g_nx.scored, h = g_nx.hit3;
+    memset(&g_nx, 0, sizeof(g_nx)); g_nx_loaded = 0;
+    asb_nx_load();
+    CHK(g_nx.scored == sc && g_nx.hit3 == h && g_nx.magic == ASB_NX_MAGIC, "the store did not survive a restart");
+    FILE *f = fopen("/dev/null", "w"); asb_nx_state(f); fclose(f);
+    return bad;
+}
+X
+  "$CC" -O2 -Wall -Wextra -Werror -o "$T/t" "$T/t.c" >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  "$T/t" || fail "runtime"
+  grep -q 'asb_nx_state(f);' "$ROOT/src/asb_governor.c" || fail "not in the state file"
+  grep -q 'asb_nx_front(g_smart_rt.app_hash' "$ROOT/src/asb_governor.c" || fail "the governor does not feed it"
+  grep -q 'next-app predictor' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing"
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is not a copy of tools/asb_diag.sh"
+  echo "PASS smart v8 next app: a steady habit scored hit@3, trusted from 100 switches at 60 %, top guess right, random use returns it to shadow, 32 apps at most, store reloads, governor feeds and reports it"
+)
+
+t_smart_v8_multitask_runtime() (
+  # Smart V8 (T1): the four multitasking metrics on their REAL code (src/asb_multitask.h) and the
+  # runtime script (runtime/asb_multitask.sh) with a fake dumpsys and logcat:
+  #  (a) returns after 30 min / 4 h / 24 h classified warm / cold / unknown from the process age
+  #      (also read from a fake /proc), (c) the post-switch frame sample in two probe reads,
+  #  (b)/(d) the screen-off pass asked once two minutes into a screen-off, at most every 6 h,
+  #      exit reasons by class since the last pass, launch-time medians warm / cold.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 multitask: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 multitask: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/proc/77"
+  printf 'com.x.age\0' > "$T/proc/77/cmdline"
+  printf '1000.50 400.00\n' > "$T/proc/uptime"
+  printf '12\n77\n' > "$T/topapp"
+  cat > "$T/t.c" <<X
+#define ASB_MT_FILE "$T/mt.bin"
+#define ASB_MT_SCAN_FILE "$T/scan.txt"
+#define ASB_MT_GFX_FILE "$T/gfx.txt"
+#define ASB_MT_PROC "$T/proc"
+#define ASB_MT_TOPAPP_A "$T/topapp"
+#define ASB_MT_TOPAPP_B "$T/none"
+#include "$ROOT/src/asb_multitask.h"
+X
+  cat >> "$T/t.c" <<'X'
+#include <utime.h>
+static long g_age = 0;
+static long age(const char *p) { (void)p; return g_age; }
+static char g_asked[8][64]; static int g_nask = 0;
+static void ask(const char *a) { if (g_nask < 8) snprintf(g_asked[g_nask], 64, "%s", a); g_nask++; }
+static void put(const char *path, const char *s, long mt) {
+    FILE *f = fopen(path, "w"); fputs(s, f); fclose(f);
+    struct utimbuf u = { (time_t)mt, (time_t)mt }; utime(path, &u);
+}
+int main(void) {
+    int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+    /* the process age from /proc: starttime 30 s before the uptime */
+    long hz = sysconf(_SC_CLK_TCK); if (hz <= 0) hz = 100;
+    char st[256]; snprintf(st, sizeof(st), "77 (com.x.age) S 1 1 0 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %ld 0 0\n", (long)((1000.50 - 30.0) * hz));
+    put(ASB_MT_PROC "/77/stat", st, 1);
+    long a = asb_mt_age_impl("com.x.age");
+    CHK(a >= 29 && a <= 31, "process age from /proc");
+    CHK(asb_mt_age_impl("com.x.other") == -1, "an app not in top-app has an age");
+    g_mt_age_fn = age; g_mt_ask = ask;
+    long w = 1800000000L;
+    asb_mt_front(1, "com.a", w);                       /* first seen */
+    asb_mt_front(2, "com.b", w + 10);
+    g_age = 5000; asb_mt_front(1, "com.a", w + 10 + 2000);   /* back after 33 min, alive: warm */
+    CHK(g_mt.ret[0] == 1 && g_mt.warm[0] == 1 && g_mt.ret[1] == 0, "30 min return not warm");
+    CHK(g_nask == 1 && !strcmp(g_asked[0], "gfx com.a"), "no post-switch frame probe");
+    /* the probe: first read, a window of two seconds, second read */
+    long long ms = 100000;
+    asb_mt_tick(1, "com.a", w + 2010, ms);
+    put(ASB_MT_GFX_FILE, "com.a 100 5\n", w + 2010);
+    asb_mt_tick(1, "com.a", w + 2011, ms += 1000);
+    CHK(g_mt_js == 2, "first read not taken");
+    asb_mt_tick(1, "com.a", w + 2013, ms += 2000);
+    CHK(g_mt_js == 3 && g_nask == 2, "second read not asked after 2 s");
+    put(ASB_MT_GFX_FILE, "com.a 160 8\n", w + 2014);
+    asb_mt_tick(1, "com.a", w + 2014, ms += 1000);
+    CHK(g_mt.jank_n == 1 && g_mt.jank_frames == 60 && g_mt.jank_janky == 3 && asb_mt_jank_pct_x10() == 50, "post-switch frames");
+    /* a probe for an app that left the front is dropped */
+    asb_mt_front(2, "com.b", w + 3000);
+    g_age = 10; asb_mt_front(1, "com.a", w + 3000 + 5 * 3600);  /* 5 h away, new process: cold */
+    CHK(g_mt.ret[1] == 1 && g_mt.cold[1] == 1 && g_mt.cold[0] == 1, "4 h return not cold");
+    unsigned long dr = g_mt_jdropped;
+    CHK(g_mt_js == 1 && !strcmp(g_mt_jpkg, "com.b"), "no probe for the switch into com.b");
+    asb_mt_tick(1, "com.a", w + 3000 + 5 * 3600, ms += 1000);
+    CHK(g_mt_jdropped == dr + 1 && g_mt_js == 0, "a probe for an app gone survived");
+    g_age = -1; asb_mt_front(2, "com.b", w + 3000 + 30 * 3600);    /* 30 h, no process: unknown */
+    CHK(g_mt.ret[2] == 1 && g_mt.unknown[2] == 1 && g_mt.unknown[0] == 1, "24 h return not unknown");
+    /* returns after 30 min: com.a warm, com.b warm (away 50 min at w+3000), com.a cold, com.b unknown */
+    CHK(g_mt.ret[0] == 4 && asb_mt_warm_pct(0) == 67 && asb_mt_warm_pct(2) == -1, "warm share");
+    /* (b)/(d): two minutes into a screen-off, once per 6 h */
+    long o = w + 40 * 3600; g_nask = 0;
+    asb_mt_tick(0, NULL, o, ms += 1000);
+    asb_mt_tick(0, NULL, o + 60, ms += 60000);
+    CHK(g_nask == 0, "the pass asked too early");
+    asb_mt_tick(0, NULL, o + 130, ms += 70000);
+    CHK(g_nask == 1 && !strcmp(g_asked[0], "scan"), "the screen-off pass was not asked");
+    asb_mt_tick(1, NULL, o + 200, ms += 1000); asb_mt_tick(0, NULL, o + 300, ms += 1000); asb_mt_tick(0, NULL, o + 500, ms += 1000);
+    CHK(g_nask == 1, "asked again within 6 h");
+    put(ASB_MT_SCAN_FILE, "v=1\nscan_at=5\nexit_scans=1\nexit_lowmem=4\nexit_system=1\nexit_user=2\nexit_crash=0\nexit_self=1\n"
+        "switch_n=3\nswitch_med_ms=420\nswitch_warm_n=2\nswitch_warm_med_ms=300\nswitch_cold_n=1\nswitch_cold_med_ms=900\n", o + 501);
+    asb_mt_tick(0, NULL, o + 520, ms += 1000);
+    CHK(asb_mt_exit_lowmem() == 4 && asb_mt_switch_med_ms(0) == 420 && asb_mt_switch_med_ms(2) == 900, "scan file not read");
+    /* restart */
+    asb_mt_save(o + 600, 1);
+    memset(&g_mt, 0, sizeof(g_mt)); g_mt_loaded = 0; asb_mt_load();
+    CHK(g_mt.ret[0] == 4 && g_mt.jank_n == 1 && g_mt.scan_asked == (uint32_t)(o + 130), "store not reloaded");
+    FILE *f = fopen("/dev/null", "w"); asb_mt_state(f); fclose(f);
+    return bad;
+}
+X
+  "$CC" -O2 -Wall -Wextra -Werror -o "$T/t" "$T/t.c" >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  "$T/t" || fail "runtime"
+  # the runtime script: a fake dumpsys / logcat
+  S="$ROOT/runtime/asb_multitask.sh"
+  [ -f "$S" ] || fail "runtime/asb_multitask.sh missing"
+  mkdir -p "$T/bin" "$T/d"
+  cat > "$T/bin/dumpsys" <<'X'
+#!/bin/sh
+cat <<'E'
+ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
+  package: com.a
+    Historical Process Exit for uid=10100
+        ApplicationExitInfo #0:
+          timestamp=2027-01-15 07:30:00.000 pid=1 realUid=10100 packageUid=10100 definingUid=10100 user=0
+          process=com.a reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+        ApplicationExitInfo #1:
+          timestamp=2027-01-15 06:00:00.000 pid=2 realUid=10100 packageUid=10100 definingUid=10100 user=0
+          process=com.a reason=10 (USER_REQUESTED) subreason=0 (UNKNOWN) status=0
+        ApplicationExitInfo #2:
+          timestamp=2027-01-14 23:00:00.000 pid=3 realUid=10100 packageUid=10100 definingUid=10100 user=0
+          process=com.a reason=13 (OTHER) subreason=22 (REMOVE_TASK) status=0
+        ApplicationExitInfo #3:
+          timestamp=2027-01-14 22:00:00.000 pid=4 realUid=10100 packageUid=10100 definingUid=10100 user=0
+          process=com.a reason=4 (SIGNALED) subreason=0 (UNKNOWN) status=9
+        ApplicationExitInfo #4:
+          timestamp=2027-01-14 21:00:00.000 pid=5 realUid=10100 packageUid=10100 definingUid=10100 user=0
+          process=com.a reason=12 (DEPENDENCY_DIED) subreason=0 (UNKNOWN) status=0
+        ApplicationExitInfo #5:
+          timestamp=2027-01-10 21:00:00.000 pid=6 realUid=10100 packageUid=10100 definingUid=10100 user=0
+          process=com.a reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0
+E
+X
+  cat > "$T/bin/logcat" <<'X'
+#!/bin/sh
+cat <<'E'
+ 1799999000.100  1000  1100 I am_proc_start: [0,4321,10123,com.cold,activity,{com.cold/com.cold.Main}]
+ 1799999001.500  1000  1100 I wm_activity_launch_time: [0,123,com.cold/.Main,900]
+ 1799999100.000  1000  1100 I wm_activity_launch_time: [0,124,com.warm/.Main,300]
+ 1799999200.000  1000  1100 I wm_activity_launch_time: [0,125,com.warm/.Main,200]
+E
+X
+  chmod +x "$T/bin/dumpsys" "$T/bin/logcat"
+  run() { TZ=UTC ASB_MT_DIR="$T/d" ASB_MT_LOCK="$T/d/lock" ASB_DUMPSYS="$T/bin/dumpsys" ASB_LOGCAT="$T/bin/logcat" ASB_MT_NOW=1800000000 ASB_MT_GOV_STATE="$T/state" sh "$S" "$@"; }
+  out="$(run scan)"
+  echo "$out" | grep -q '^result=ok exits_lowmem=1 launches=3$' || fail "scan: $out"
+  g() { sed -n "s/^$1=//p" "$T/d/multitask_scan.txt"; }
+  [ "$(g exit_lowmem) $(g exit_user) $(g exit_crash) $(g exit_system) $(g exit_self)" = "1 2 1 1 0" ] || fail "exit classes: $(cat "$T/d/multitask_scan.txt")"
+  [ "$(g switch_n) $(g switch_med_ms) $(g switch_warm_n) $(g switch_warm_med_ms) $(g switch_cold_n) $(g switch_cold_med_ms)" = "3 300 2 250 1 900" ] || fail "switch times: $(cat "$T/d/multitask_scan.txt")"
+  grep -q 'com\.' "$T/d/multitask_scan.txt" "$T/d/multitask_launch" "$T/d/multitask_scan.state" && fail "an app name left the script"
+  # a second pass counts nothing twice
+  out="$(run scan)"
+  [ "$(g exit_lowmem) $(g exit_user) $(g exit_scans) $(g switch_n)" = "1 2 2 3" ] || fail "second pass counted again: $(cat "$T/d/multitask_scan.txt")"
+  printf 'mt_ret_30m=4\nmt_warm_pct_30m=75\n' > "$T/state"
+  out="$(run status)"
+  echo "$out" | grep -qx 'ret_30m=4' && echo "$out" | grep -qx 'exit_lowmem=1' && echo "$out" | grep -qx 'switch_cold_med_ms=900' || fail "status: $out"
+  run bogus 2>/dev/null && fail "an unknown command was accepted"
+  grep -q 'asb_mt_state(f);' "$ROOT/src/asb_governor.c" || fail "not in the state file"
+  grep -q 'runtime/asb_multitask.sh' "$ROOT/src/asb_governor.c" || fail "the governor does not ask the script"
+  grep -q '5a2b. MULTITASKING' "$ROOT/tools/asb_diag.sh" || fail "asbdiag has no Multitasking section"
+  echo "PASS smart v8 multitask: warm/cold/unknown returns per 30 min/4 h/24 h, process age from /proc, post-switch frames in two reads, screen-off pass once per 6 h, exit classes and launch medians from fake dumpsys/logcat, no app names kept, status API"
+)
+
+t_smart_v8_frameboost_runtime() (
+  # Smart V8 (R3/A9): uclamp.min on the frame threads, on its REAL code (src/asb_frameboost.h)
+  # with a fake /proc and a mocked sched_setattr/getattr. Report only first (counts, no write but
+  # the one no-op permission check), autopilot after 7 days and 50 lifts; then SystemUI + launcher
+  # at a wake and the app at a switch, read back, given back at the window end, on a thermal veto,
+  # a profile change and exit; a thread someone else raised is left alone; unsupported turns off.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 frame boost: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 frame boost: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mk() { mkdir -p "$T/proc/$1/task/$1" "$T/proc/$1/task/$3"; printf '%s\0' "$2" > "$T/proc/$1/cmdline"
+         printf 'main\n' > "$T/proc/$1/task/$1/comm"; printf 'RenderThread\n' > "$T/proc/$1/task/$3/comm"; }
+  mk 100 com.android.systemui 130; mk 200 com.oplus.launcher 230; mk 300 com.app.x 333
+  printf '300\n' > "$T/topapp"
+  cat > "$T/t.c" <<X
+#define ASB_PS_PROC "$T/proc"
+#define ASB_FB_FILE "$T/fb.bin"
+#define ASB_FB_TOPAPP_A "$T/topapp"
+#define ASB_FB_TOPAPP_B "$T/none"
+#include "$ROOT/src/asb_frameboost.h"
+X
+  cat >> "$T/t.c" <<'X'
+static uint32_t U[1000]; static int writes = 0, lie = 0, nosup = 0;
+static int gattr(int tid, asb_fb_attr_t *a) {
+    if (tid <= 0 || tid >= 1000) { errno = ESRCH; return -1; }
+    if (nosup && tid == 999) { errno = EOPNOTSUPP; return -1; }
+    memset(a, 0, sizeof(*a)); a->size = 56; a->sched_util_min = U[tid]; a->sched_util_max = 1024; return 0;
+}
+static int smin(int tid, uint32_t v) {
+    if (tid <= 0 || tid >= 1000) { errno = ESRCH; return -1; }
+    if (U[tid] != v) writes++;
+    if (!lie) U[tid] = v;
+    return 0;
+}
+static int self(void) { return 999; }
+int main(void) {
+    int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+    CHK(sizeof(asb_fb_attr_t) == 56, "sched_attr is not 56 bytes");
+    g_fb_getattr = gattr; g_fb_setmin = smin; g_fb_selftid = self;
+    long w = 1800000000L; long long arm = 1000;
+    /* report only: a wake counts, nothing is written */
+    asb_fb_tick(1, arm, "screen on", 1, 0, 512, "com.app.x", w);
+    CHK(g_fb_supported == 1 && g_fb.would == 1 && g_fb.days == 1 && writes == 0 && U[100] == 0, "report mode wrote or did not count");
+    CHK(!strcmp(asb_fb_mode(512), "report"), "mode not report");
+    asb_fb_tick(0, arm, "screen on", 1, 0, 512, "com.app.x", w + 3);
+    /* seven days, eight lifts a day */
+    for (int d = 1; d <= 8 && !asb_fb_auto(); d++) for (int i = 0; i < 8 && !asb_fb_auto(); i++) {
+        long t = w + d * 86400L + i * 600; arm += 10000;
+        asb_fb_tick(1, arm, i % 2 ? "app switch" : "glance", 1, 0, 512, "com.app.x", t);
+        asb_fb_tick(0, arm, "glance", 1, 0, 512, "com.app.x", t + 3);
+    }
+    CHK(g_fb.days >= 7 && g_fb.would >= 50 && asb_fb_auto() && writes == 0, "not autopilot after 7 days and 50 lifts");
+    /* auto: a wake boosts SystemUI and the launcher; the launcher's main thread already has more */
+    long t = w + 9 * 86400L; arm += 10000;
+    U[200] = 600;
+    asb_fb_tick(1, arm, "screen on", 1, 0, 512, "com.app.x", t);
+    CHK(U[100] == 512 && U[130] == 512 && U[230] == 512 && U[200] == 600 && g_fb_nt == 3 && g_fb.boosts == 3, "wake boost");
+    U[130] = 700;                                                     /* another writer */
+    asb_fb_tick(1, arm, "screen on", 1, 0, 512, "com.app.x", t + 1);
+    CHK(g_fb_nt == 3, "boosted twice in one lift");
+    asb_fb_tick(0, arm, "screen on", 1, 0, 512, "com.app.x", t + 3);
+    CHK(U[100] == 0 && U[230] == 0 && U[130] == 700 && U[200] == 600 && g_fb.restores == 2 && g_fb.yielded == 1 &&
+        !strcmp(g_fb_last, "window_end"), "window end restore");
+    /* an app switch boosts the app; a thermal veto gives it back at once */
+    arm += 10000;
+    asb_fb_tick(1, arm, "app switch", 1, 0, 512, "com.app.x", t + 60);
+    CHK(U[300] == 512 && U[333] == 512, "app switch boost");
+    asb_fb_tick(1, arm, "app switch", 1, 1, 512, "com.app.x", t + 61);
+    CHK(U[300] == 0 && U[333] == 0 && !strcmp(g_fb_last, "thermal"), "thermal veto restore");
+    asb_fb_tick(1, arm, "app switch", 1, 1, 512, "com.app.x", t + 62);
+    CHK(U[300] == 0, "boosted under a thermal veto");
+    /* a cold start waits for the new app in front; a profile change gives it back */
+    arm += 10000;
+    asb_fb_tick(1, arm, "cold start", 1, 0, 512, "com.oplus.launcher", t + 120);
+    CHK(U[300] == 0 && U[200] == 600 && U[230] == 0, "cold start boosted the app it left");
+    asb_fb_tick(1, arm, "cold start", 1, 0, 512, "com.app.x", t + 122);
+    CHK(U[300] == 512 && U[333] == 512, "cold start boost");
+    asb_fb_tick(1, arm, "cold start", 0, 0, 512, "com.app.x", t + 123);
+    CHK(U[300] == 0 && !strcmp(g_fb_last, "profile"), "profile change restore");
+    /* exit */
+    arm += 10000;
+    asb_fb_tick(1, arm, "first touch", 1, 0, 512, "com.app.x", t + 200);
+    CHK(U[100] == 512, "first touch boost");
+    asb_fb_shutdown(t + 201);
+    CHK(U[100] == 0 && g_fb_nt == 0 && !strcmp(g_fb_last, "exit"), "exit restore");
+    /* a write that does not read back is a failure, nothing is kept */
+    unsigned fl = g_fb.failures; lie = 1; arm += 10000;
+    asb_fb_tick(1, arm, "screen on", 1, 0, 512, "com.app.x", t + 300);
+    CHK(g_fb_nt == 0 && g_fb.failures > fl, "an unverified write was kept");
+    lie = 0;
+    asb_fb_tick(0, arm, "screen on", 1, 0, 512, "com.app.x", t + 303);
+    /* off: no write; unsupported kernel: turned off */
+    arm += 10000; int wb = writes;
+    asb_fb_tick(1, arm, "screen on", 1, 0, 0, "com.app.x", t + 400);
+    CHK(writes == wb && !strcmp(asb_fb_mode(0), "off"), "smart_frame_boost=0 wrote");
+    g_fb_supported = -1; nosup = 1; arm += 10000;
+    asb_fb_tick(1, arm, "screen on", 1, 0, 512, "com.app.x", t + 500);
+    CHK(g_fb_supported == 0 && writes == wb && !strcmp(asb_fb_mode(512), "unsupported") && g_fb_probe_errno == EOPNOTSUPP, "unsupported not off");
+    /* counts persist */
+    asb_fb_save(t + 600, 1);
+    unsigned bo = g_fb.boosts, ws = g_fb.would;
+    memset(&g_fb, 0, sizeof(g_fb)); g_fb_loaded = 0; asb_fb_load();
+    CHK(g_fb.boosts == bo && g_fb.would == ws && asb_fb_auto(), "store not reloaded");
+    FILE *f = fopen("/dev/null", "w"); asb_fb_state(f, 512); fclose(f);
+    return bad;
+}
+X
+  "$CC" -O2 -Wall -Wextra -Werror -o "$T/t" "$T/t.c" >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  "$T/t" || fail "runtime"
+  grep -q 'asb_fb_tick(_ul, g_unlock_armed_ms' "$ROOT/src/asb_governor.c" || fail "the governor does not drive it"
+  grep -q 'asb_fb_shutdown(' "$ROOT/src/asb_governor.c" || fail "no restore on governor exit"
+  for c in config/governor.conf config/governor.conf.shipped; do grep -qx 'smart_frame_boost=512' "$ROOT/$c" || fail "$c lacks smart_frame_boost=512"; done
+  grep -q '^smart_frame_boost|' "$ROOT/config/key_ownership.tsv" || fail "key_ownership lacks smart_frame_boost"
+  grep -q 'frame-thread boost' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing"
+  echo "PASS smart v8 frame boost: report only for 7 days and 50 lifts, then SystemUI+launcher at wakes and the app at switches, read back, restored at window end/thermal/profile/exit, foreign values kept, unverified write dropped, off and unsupported write nothing, counts persist"
+)
+
+t_smart_v8_noexp_runtime() (
+  # Smart V8 (G6): the one no-experiment gate (src/asb_noexp.h) - every reason in its order, the
+  # microphone stream that never stops ignored after 3 h, the firmware hold (first run records
+  # only, a change holds 24 h, the same firmware keeps its time), and its users: the records
+  # (asb_rec_ctx_of) and the lab read the same flag; the Evolution night sampler is left alone
+  # (it is measuring code under measure_gen - gating it would split the Evaluator's pairs).
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 no-experiment: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 no-experiment: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/asound/card0/pcm0c/sub0" "$T/net/ap0"
+  printf 'state: RUNNING\n' > "$T/asound/card0/pcm0c/sub0/status"; printf 'down\n' > "$T/net/ap0/operstate"
+  cat > "$T/t.c" <<X
+#define ASB_NOEXP_FW_FILE "$T/fw.txt"
+#define ASB_NOEXP_ASOUND "$T/asound"
+#define ASB_NOEXP_NET "$T/net"
+#define ASB_PS_PROC "$T/proc"
+#include "$ROOT/src/asb_noexp.h"
+X
+  cat >> "$T/t.c" <<'X'
+static int MIC = 0, TET = 0, REC = 0;
+static int mic(void) { return MIC; }
+static int tet(void) { return TET; }
+static int rec(long w) { (void)w; return REC; }
+int main(void) {
+    int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+    CHK(asb_noexp_mic_impl() == 1 && asb_noexp_tether_impl() == 0, "the real reads");
+    g_noexp_mic_fn = mic; g_noexp_tether_fn = tet; g_noexp_rec_fn = rec;
+    long w = 1800000000L;
+    asb_noexp_in_t in; memset(&in, 0, sizeof(in));
+    in.screen_on = 1; in.soc = 60; in.pkg = "com.some.app";
+#define R(x) (in.wall = (w += 11), asb_noexp_reason(&in) == (x))
+    CHK(R(NOEXP_NONE), "a quiet tick is held");
+    in.pkg = "com.google.android.dialer"; CHK(R(NOEXP_CALL), "call");
+    in.pkg = "com.waze"; CHK(R(NOEXP_NAV), "navigation");
+    in.pkg = "com.some.app"; in.camera = 1; CHK(R(NOEXP_CAMERA), "camera"); in.camera = 0;
+    REC = 1; CHK(R(NOEXP_SCREENREC), "screen recording");
+    in.screen_on = 0; CHK(R(NOEXP_NONE), "recording counted with the screen off"); in.screen_on = 1; REC = 0;
+    TET = 1; CHK(R(NOEXP_TETHER), "tethering"); TET = 0;
+    in.soc = 8; CHK(R(NOEXP_LOWBAT), "battery under 10 %"); in.charging = 1; CHK(R(NOEXP_NONE), "low battery on the charger"); in.charging = 0; in.soc = 60;
+    in.thermal = 1; CHK(R(NOEXP_THERMAL), "thermal"); in.thermal = 0;
+    g_noexp_unusual = 1; CHK(R(NOEXP_UNUSUAL), "unusual day"); g_noexp_unusual = 0;
+    MIC = 1; CHK(R(NOEXP_MIC), "microphone");
+    w += 3 * 3600 + 60; CHK(R(NOEXP_NONE), "an always-on capture stream held the experiments for good");
+    MIC = 0; CHK(R(NOEXP_NONE), "mic off");
+    MIC = 1; CHK(R(NOEXP_MIC), "a new capture stream was not seen again"); MIC = 0; R(NOEXP_NONE);
+    /* firmware */
+    asb_noexp_fw_check("fp-A|1", w);
+    CHK(g_noexp_fw_since == 0 && R(NOEXP_NONE), "the first firmware ever counts as new");
+    asb_noexp_fw_check("fp-B|2", w);
+    CHK(g_noexp_fw_since == w && R(NOEXP_FIRMWARE), "a new firmware is not held");
+    long since = g_noexp_fw_since;
+    asb_noexp_fw_check("fp-B|2", w + 5000);
+    CHK(g_noexp_fw_since == since, "a restart on the same firmware restarted the hold");
+    w = since + 86400 + 10; CHK(R(NOEXP_NONE), "held after 24 h");
+    FILE *f = fopen("/dev/null", "w"); asb_noexp_state(f, w); fclose(f);
+    return bad;
+}
+X
+  "$CC" -O2 -Wall -Wextra -Werror -Wno-unused-function -o "$T/t" "$T/t.c" >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
+  "$T/t" || fail "runtime"
+  grep -q 'in->noexp) return -1;' "$ROOT/src/asb_record.h" || fail "the records do not ask the gate"
+  grep -q '!in->noexp &&' "$ROOT/src/asb_lab.h" || fail "the lab does not ask the gate"
+  grep -q 'noexp' "$ROOT/src/asb_evonight.h" && fail "the night sampler changed without a new measure_gen"
+  grep -q '_ri.noexp = asb_noexp_reason' "$ROOT/src/asb_governor.c" && grep -q 'li.noexp = ri->noexp' "$ROOT/src/asb_governor.c" || fail "the governor does not share one answer"
+  grep -q 'no_experiment=' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show no_experiment="
+  echo "PASS smart v8 no-experiment: call, microphone, navigation, camera, screen recording, tethering, battery under 10 %, thermal, unusual day and new firmware in order, always-on mic ignored after 3 h, firmware hold 24 h, one answer for records and lab"
+)
+
+t_smart_v8_lever_contract() (
+  # Smart V8 (G1): every lever Smart may move has a contract with six fields - bounds, the one
+  # write owner, the read-back check, the rollback, the measure of benefit, the guards. A lever
+  # with any of them empty or "-" fails here; so does a lab knob without a line.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 lever contract: $*" >&2; exit 1; }
+  F="$ROOT/runtime/asb_lever_contract.tsv"
+  [ -f "$F" ] || fail "runtime/asb_lever_contract.tsv missing"
+  head -n 1 "$F" | grep -qx '# asb-lever-contract 1' || fail "no version header"
+  bad="$(awk -F'|' '!/^#/ && NF {
+      if (NF != 10) { print NR ": " NF " fields"; next }
+      for (i = 1; i <= 10; i++) if ($i == "" || $i == "-" || $i ~ /^ | $/) print NR ": field " i " of " $1 " empty"
+      if ($3 !~ /^(autopilot|ask)$/) print NR ": authority " $3
+      if ($10 !~ /^(active|report|planned)$/) print NR ": status " $10
+      if (seen[$1]++) print NR ": " $1 " twice"
+    }' "$F")"
+  [ -z "$bad" ] || fail "incomplete contracts: $bad"
+  # every lab knob, the records, the lifts, the frame boost and the predictor, plus placeholders
+  for l in radio wake_lift membus_on membus_off membus_music app1 app2 app3 records_off records_on unlock_lift \
+           cold_lift_length glance_lift frame_boost next_app refresh_rate gpu_per_app background_apps doze_night \
+           memory_policy working_set prefetch wifi_radio charge_to_wake thermal_point; do
+    grep -q "^$l|" "$F" || fail "no contract for $l"
+  done
+  # the lab's own knob names all have a line
+  ks="$(awk '/g_lab_names\[LAB_N\] *= *\{/ { on = 1; next } on && /};/ { exit } on' "$ROOT/src/asb_lab.h" | tr -d '" ' | tr ',' ' ')"
+  [ "$(echo $ks | wc -w)" -ge 8 ] || fail "lab knob names not found: $ks"
+  for k in $ks; do
+    grep -q "^$k|" "$F" || fail "lab knob $k has no contract"
+  done
+  # a lever that acts must be active or report-only; frame_boost starts report-only
+  grep -q '^frame_boost|.*|report$' "$F" || fail "frame_boost is not report-only"
+  grep -q '^next_app|.*|report$' "$F" || fail "next_app is not shadow/report"
+  # a synthetic missing field is caught
+  printf 'x|lift|autopilot|b|o||rb|be|g|active\n' > "${TMPDIR:-/tmp}/asb_lc_$$.tsv"
+  n="$(awk -F'|' '!/^#/ && NF { for (i = 1; i <= 10; i++) if ($i == "") print }' "${TMPDIR:-/tmp}/asb_lc_$$.tsv" | wc -l)"
+  rm -f "${TMPDIR:-/tmp}/asb_lc_$$.tsv"
+  [ "$n" -ge 1 ] || fail "the check does not catch an empty field"
+  grep -q 'Lever contracts' "$ROOT/tools/asb_diag.sh" || fail "asbdiag prints no summary"
+  echo "PASS smart v8 lever contract: $(grep -vc '^#' "$F") levers, six fields each, authority and status valid, every lab knob covered, report-only for new classes, asbdiag summary"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

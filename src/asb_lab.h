@@ -205,7 +205,7 @@ typedef struct {
     asb_lab_last_t last[2];
     float    gain, ref_mw, ewma_mw, champ_sum, chal_sum;
     uint32_t champ_n, chal_n;
-    uint16_t drift_n, pad2;
+    uint16_t drift_n, mver;       /* mver: Smart V8 (U8) the knob's measurement version its evidence was taken with (0 = older store) */
 } asb_lab_knob_t;
 
 typedef struct {
@@ -255,6 +255,7 @@ typedef struct {
     int       rec_off_busy;     /* ... for this screen-off situation */
     int       bright_band;
     int       thermal_cap, cooldown, veto, lowbat, heavy, smooth_testing;
+    int       noexp;            /* Smart V8 (G6): a state in which Smart does not experiment */
     long      unplug_age_s;
     uint64_t  app_hash;
     const char *app_pkg;
@@ -304,12 +305,13 @@ static unsigned long g_lab_early_stops = 0;
 enum { LAB_V_NONE = 0, LAB_V_WON, LAB_V_DEARER, LAB_V_JANK, LAB_V_CEILING, LAB_V_HEAT, LAB_V_NO_GAIN,
        LAB_V_RETEST_COST, LAB_V_RETEST_AGE, LAB_V_RETEST_BUILD, LAB_V_EVO_ADOPTED,
        LAB_V_HOLDOUT, LAB_V_HOLDOUT_FAIL, LAB_V_CANARY_OK, LAB_V_CANARY_BACK, LAB_V_QUICK, LAB_V_QUICK_OK,
-       LAB_V_QUICK_BACK, LAB_V_AWAIT, LAB_V_UNCONFIRMED, LAB_V_DENIED, LAB_V_SAFE, LAB_V_LAUNCH, LAB_V_N };
+       LAB_V_QUICK_BACK, LAB_V_AWAIT, LAB_V_UNCONFIRMED, LAB_V_DENIED, LAB_V_SAFE, LAB_V_LAUNCH, LAB_V_MVER, LAB_V_N };
 static const char *const g_lab_verdict_names[LAB_V_N] = {
     "-", "won_energy", "lost_dearer", "lost_jank", "lost_ceiling", "lost_heat", "no_clear_saving",
     "retest_cost", "retest_age", "retest_build", "evolution_adopted",
     "holdout_running", "holdout_failed", "canary_passed", "canary_rolled_back", "recheck_build", "recheck_ok",
-    "recheck_rolled_back", "awaiting_confirmation", "unconfirmed", "engine_denied", "safe_mode_default", "lost_launch"
+    "recheck_rolled_back", "awaiting_confirmation", "unconfirmed", "engine_denied", "safe_mode_default", "lost_launch",
+    "retest_measure_version"
 };
 static const char *const g_lab_verdict_text[LAB_V_N] = {
     "-", "cheaper", "dearer", "more janky frames", "cores at their ceiling more often", "warms faster",
@@ -318,11 +320,32 @@ static const char *const g_lab_verdict_text[LAB_V_N] = {
     "being checked a second time", "not repeated in the second check", "held up beside the old setting",
     "the old setting was cheaper after all", "checked again on the new ROM or kernel", "still the best on the new ROM or kernel",
     "the step back is cheaper on the new ROM or kernel", "waiting for a confirmation", "not confirmed in time",
-    "refused by the Evolution check", "Safe mode: back to the default", "the app opens its screens slower"
+    "refused by the Evolution check", "Safe mode: back to the default", "the app opens its screens slower",
+    "its measuring code changed"
 };
 static uint32_t g_lab_build_id = 0;      /* set by the governor before asb_lab_load; 0 = unknown */
 static uint32_t g_lab_build_prev = 0;    /* the older full-release hash: a store written with it is migrated, not retested */
-static int      g_lab_build_retests = 0; /* knobs re-opened at load because the build changed */
+static int      g_lab_build_retests = 0; /* knobs re-opened at load because their measurement version changed (U8) */
+/* Smart V8 (U8): experiments survive updates. Each knob has its own measurement version - the
+ * version of the code that sets it and of the meter that judges it. It is stored with the knob's
+ * evidence; a new ROM, kernel or ASB build reopens a knob only when its version here differs
+ * from the stored one. Field: up to 19 reopenings per phone, mostly "retest_build", each one
+ * throwing away a trial's pairs. Bump a knob's number only when its own code or its meter
+ * changes (the wake lift's share rule, the bus caps, the app lean, the charge-counter / kernel
+ * meter of the screen-off knobs). A store from before U8 has 0 there: it is taken as the
+ * current version once, nothing reopens. */
+static const uint16_t g_lab_mver[LAB_N] = {
+    1,  /* radio */
+    1,  /* wake_lift */
+    1,  /* membus_on */
+    1,  /* membus_off */
+    1,  /* app1 */
+    1,  /* app2 */
+    1,  /* app3 */
+    1   /* membus_music */
+};
+static int      g_lab_mver_migrated = 0; /* knobs of an older store that adopted their version (no reopen) */
+static int      g_lab_build_kept = 0;    /* this load: another ROM/kernel, the evidence kept */
 /* V66 dev13: short blocks by kind, and screen-on blocks that waited out a pause. */
 static unsigned long g_lab_short_kind[4] = {0, 0, 0, 0};   /* on, app, off, lift */
 static unsigned long g_lab_pauses = 0, g_lab_resumes = 0;
@@ -1392,6 +1415,7 @@ static void asb_lab_pick_apps(const asb_lab_app_cand_t *c, int n, long wall) {
         kn->key = c[i].hash;
         snprintf(kn->pkg, sizeof(kn->pkg), "%s", c[i].pkg);
         kn->tried = 1;
+        kn->mver = g_lab_mver[LAB_APP0 + pick];
         kn->last_ts = (uint32_t)wall;
         g_lab_dirty = 1;
     }
@@ -1870,43 +1894,66 @@ static void asb_lab_init(void) {
     memset(&g_lab, 0, sizeof(g_lab));
     g_lab.magic = ASB_LAB_MAGIC; g_lab.version = ASB_LAB_VERSION; g_lab.size = (uint32_t)sizeof(g_lab);
     g_lab.build = g_lab_build_id;
-    for (int k = 0; k < LAB_N; k++) g_lab.k[k].tried = 1;
+    for (int k = 0; k < LAB_N; k++) { g_lab.k[k].tried = 1; g_lab.k[k].mver = g_lab_mver[k]; }
 }
-/* A verdict is a measurement on one ROM and kernel (V66 dev14). After an OTA or a kernel swap
- * every decided knob is tested again against its neighbour - the best setting stays in force
- * until the new pairs say otherwise - and a trial under way starts its pairs again, since its
- * old pairs were measured on the other build. The energy reference the drift check compares
- * against is dropped too. A store from before dev14 carries no build: it adopts this one. */
+/* A knob reopened because what measures it changed (U8; before V8, any ROM/kernel change).
+ * E16: a decided knob is not tested from scratch. One whose best is the default stays decided
+ * (there is nothing older to go back to); one whose best is another setting gets
+ * ASB_LAB_QUICK_PAIRS pairs against the default and goes back to it only when those pairs say
+ * plainly that the default is now cheaper. A trial under way starts its pairs again. The noise it
+ * was measured against belongs to the old meter too, so the champion-against-itself pairs and
+ * the drift reference start again. Returns 1 when the knob was reopened. */
+static int asb_lab_mver_reopen(int k, uint8_t verdict) {
+    asb_lab_knob_t *kn = &g_lab.k[k];
+    asb_labx_knob_t *x = &g_labx.k[k];
+    x->aa_n = 0; x->aa_mean = x->aa_m2 = 0.0; x->aa_last.ts = 0;
+    g_labx_dirty = 1;
+    if (asb_lab_is_app(k) && !kn->key) return 0;
+    if (kn->converged && kn->champion == 0) { kn->ref_mw = 0.0f; kn->drift_n = 0; return 0; }
+    int reopened = 0;
+    if (kn->converged || x->watch) {
+        kn->converged = 0; kn->challenger = 0; kn->fails = 0;
+        asb_lab_trial_reset(kn);
+        x->stage = 0; x->await = 0; x->watch = 2; x->watch_ts = 0;
+        kn->last_verdict = verdict; reopened = 1;
+    } else if (kn->challenger != kn->champion) {
+        asb_lab_trial_reset(kn);
+        x->stage = 0; x->await = 0;
+        kn->last_verdict = verdict; reopened = 1;
+    } else return 0;
+    kn->ref_mw = 0.0f; kn->ewma_mw = 0.0f; kn->drift_n = 0;
+    return reopened;
+}
+
+/* Smart V8 (U8): what a new build reopens.
+ * The measurement version of each knob decides (see g_lab_mver): a knob whose stored version
+ * differs is reopened ("retest_measure_version"); one from an older store adopts the current
+ * version once and keeps its evidence.
+ * A new ROM or kernel (the hash the verdicts were made on, V66 dev14) no longer reopens anything:
+ * a trial keeps its pairs and a decided knob its verdict. Only a half-pair from the old build is
+ * dropped - a pair is never made across two builds - and the drift reference is kept, so a ROM
+ * that made the best setting dearer still has the knob tested again by its cost ("retest_cost").
+ * A store from before dev14 carries no build: it adopts this one. */
 static void asb_lab_build_check(void) {
-    g_lab_build_retests = 0;
+    g_lab_build_retests = 0; g_lab_mver_migrated = 0; g_lab_build_kept = 0;
+    for (int k = 0; k < LAB_N; k++) {
+        asb_lab_knob_t *kn = &g_lab.k[k];
+        if (kn->mver == 0) { kn->mver = g_lab_mver[k]; g_lab_mver_migrated++; g_lab_dirty = 1; continue; }
+        if (kn->mver != g_lab_mver[k]) {
+            g_lab_build_retests += asb_lab_mver_reopen(k, LAB_V_MVER);
+            kn->mver = g_lab_mver[k];
+            g_lab_dirty = 1;
+        }
+    }
     if (!g_lab_build_id) return;
     if (!g_lab.build) { g_lab.build = g_lab_build_id; g_lab_dirty = 1; return; }
     if (g_lab.build == g_lab_build_id) return;
     if (g_lab_build_prev && g_lab.build == g_lab_build_prev) { g_lab.build = g_lab_build_id; g_lab_dirty = 1; return; }
-    /* E16: a decided knob is no longer tested from scratch. One whose best is the default stays
-     * decided (there is nothing older to go back to); one whose best is another setting gets
-     * ASB_LAB_QUICK_PAIRS pairs against the default and goes back to it only when those pairs
-     * say plainly that the default is now cheaper. The noise it was measured against belongs to
-     * the old build too, so the champion-against-itself pairs start again. */
     for (int k = 0; k < LAB_N; k++) {
-        asb_lab_knob_t *kn = &g_lab.k[k];
-        asb_labx_knob_t *x = &g_labx.k[k];
-        x->aa_n = 0; x->aa_mean = x->aa_m2 = 0.0; x->aa_last.ts = 0;
-        if (asb_lab_is_app(k) && !kn->key) continue;
-        if (kn->converged && kn->champion == 0) { kn->ref_mw = 0.0f; kn->drift_n = 0; continue; }
-        if (kn->converged || x->watch) {
-            kn->converged = 0; kn->challenger = 0; kn->fails = 0;
-            asb_lab_trial_reset(kn);
-            x->stage = 0; x->await = 0; x->watch = 2; x->watch_ts = 0;
-            kn->last_verdict = LAB_V_QUICK; g_lab_build_retests++;
-        } else if (kn->challenger != kn->champion) {
-            asb_lab_trial_reset(kn);
-            x->stage = 0; x->await = 0;
-            kn->last_verdict = LAB_V_RETEST_BUILD;
-        } else continue;
-        kn->ref_mw = 0.0f; kn->ewma_mw = 0.0f; kn->drift_n = 0;
+        g_lab.k[k].last[0].ts = 0; g_lab.k[k].last[1].ts = 0;
+        g_labx.k[k].aa_last.ts = 0;
     }
-    memset(&g_labx.bg, 0, sizeof(g_labx.bg));
+    g_lab_build_kept = 1;
     g_labx.build = g_lab_build_id; g_labx_dirty = 1;
     g_lab.build = g_lab_build_id;
     g_lab_dirty = 1;
@@ -1928,7 +1975,7 @@ static int asb_lab_load(void) {
     if (n == old_sz && tmp.magic == ASB_LAB_MAGIC && tmp.size == old_sz) {
         uint32_t tail[2];
         memcpy(tail, (const char *)tmp.k + LAB_N_OLD * sizeof(asb_lab_knob_t), sizeof(tail));
-        for (int k = LAB_N_OLD; k < LAB_N; k++) { memset(&tmp.k[k], 0, sizeof(tmp.k[k])); tmp.k[k].tried = 1; }
+        for (int k = LAB_N_OLD; k < LAB_N; k++) { memset(&tmp.k[k], 0, sizeof(tmp.k[k])); tmp.k[k].tried = 1; tmp.k[k].mver = g_lab_mver[k]; }
         tmp.wins_total = tail[0]; tmp.reopen_total = tail[1];
         tmp.size = (uint32_t)sizeof(tmp);
         n = sizeof(tmp);
@@ -2151,6 +2198,11 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
     fprintf(f, "kmeter|kernel=%d|blocks=%lu|fallback=%lu|agree=%lu|disagree=%lu|sleep_share_pct=%.0f|sleep_ma=%.1f\n",
             g_lab_ke_blocks > 0 ? 1 : 0, g_lab_ke_blocks, g_lab_ke_fallback, g_lab_ke_agree, g_lab_ke_disagree,
             g_lab_ke_sleep_share >= 0 ? g_lab_ke_sleep_share * 100.0 : -1.0, g_lab_ke_sleep_ma);
+    /* Smart V8 (U8): each knob's measurement version, and why knobs were reopened at the last load. */
+    fprintf(f, "kver");
+    for (int k = 0; k < LAB_N; k++) fprintf(f, "|%s=%u", g_lab_names[k], (unsigned)g_lab.k[k].mver);
+    fprintf(f, "|reopened_measure_version=%d|migrated=%d|build_changed_kept=%d\n", g_lab_build_retests,
+            g_lab_mver_migrated, g_lab_build_kept);
     fprintf(f, "kmode|holdouts=%lu|canary_back=%lu|recheck_back=%lu|autopilot=%d|confirm_each=%d|goal=%s\n",
             g_lab_holdouts, g_lab_canary_back, g_lab_quick_back, access(ASB_LAB_EVO_AUTO, F_OK) == 0,
             access(ASB_LAB_EVO_CONFIRM, F_OK) == 0, g_lab_goal == 2 ? "performance" : (g_lab_goal == 1 ? "balance" : "battery"));
@@ -2198,7 +2250,7 @@ static int asb_lab_arm_in_force(int k) {
 }
 
 static int asb_lab_on_eligible(int k, const asb_lab_in_t *in, int app_slot) {
-    int ok = in->screen_on && !in->charging && !in->thermal_cap && !in->veto && !in->lowbat &&
+    int ok = in->screen_on && !in->charging && !in->thermal_cap && !in->veto && !in->lowbat && !in->noexp &&
              !in->heavy && !in->cooldown && in->soc >= 10 && in->unplug_age_s >= ASB_LAB_SETTLE_S;
     if (!ok) return 0;
     if (asb_lab_is_app(k)) return app_slot == k - LAB_APP0 && !in->smooth_testing;
@@ -2322,7 +2374,7 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     /* A running field A/A of the free champion measures without a bus write (see the request
      * check), so its windows do not need an active voter. */
     int evo_aa_free = g_lab_evo.active && g_lab_evo.champ == 0 && g_lab_evo.arm == 0 && !strpbrk(g_lab_evo.plan, "Bb");
-    int off_base = !in->screen_on && !in->charging && in->mem_ok &&
+    int off_base = !in->screen_on && !in->charging && in->mem_ok && !in->noexp &&
                    !in->cooldown && !in->thermal_cap && in->soc >= 10 && in->unplug_age_s >= ASB_LAB_SETTLE_S &&
                    ((g_mem_probe == 1 && asb_mem_active_voters() > 0) || (g_mem_probe != 0 && evo_aa_free));
     /* Smart V8 (U6): whether the lab could use this screen-off stretch if the records gave it
@@ -2352,8 +2404,9 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         if (off_k == LAB_MEM_OFF) asb_lab_evo_check(in);
         if (off_k == LAB_MEM_OFF || !g_lab_evo.active) asb_lab_blk_begin(&g_lab_off, off_k, in, NULL);
     }
-    if (!in->screen_on) {
-        /* F3: the screen-off ticks, and the first reason no screen-off block could run in them. */
+    if (!in->screen_on && !in->noexp) {
+        /* F3: the screen-off ticks, and the first reason no screen-off block could run in them.
+         * A tick in a no-experiment state (G6) is counted there, by its own reason. */
         g_lab_off_gate[OFFG_TICKS]++;
         int why = off_ok || g_lab_off.active ? OFFG_OK : in->charging ? OFFG_CHARGING : !in->mem_ok ? OFFG_MEM :
                   in->rec_off_busy ? OFFG_RECORDS : (in->cooldown || in->thermal_cap) ? OFFG_THERMAL :
