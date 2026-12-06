@@ -617,7 +617,8 @@ _a8() {
   _night; _t8=""; _plugged && _in_win "$NSLEEP" "$NWAKE" && _t8="$(_rd "$PSY/temp")"
   _num "$_t8" || _t8=""
   { [ -f "$D/a8" ] && cat "$D/a8"; } | awk -F'|' -v OFS='|' -v d="$_day" -v a="$_add" -v t="$_t8" -v r="$_r9" '
-    $1 == d { $2 += a; if (t != "") { $3 += t; $4++ } if (r) $5 = 1; f = 1 } { print }
+    $1 == d { $2 += a; if (t != "") { $3 += t; $4 += 1; }; if (r) $5 = 1; f = 1; }
+    { print }
     END { if (!f) print d, a + 0, (t != "" ? t : 0), (t != "" ? 1 : 0), r }' | tail -n 28 > "$D/a8.t" && mv -f "$D/a8.t" "$D/a8"
 }
 _r9_guard() {
@@ -663,7 +664,7 @@ _r8() {
   _bt=0; [ "$_ne" = tethering ] && _bt=1
   [ "$_bc$_bt" != 00 ] && { _ps=0; _lt=0; }
   { [ -f "$D/r8" ] && cat "$D/r8"; } | awk -F'|' -v OFS='|' -v d="$_day" -v p="$_ps" -v l="$_lt" -v c="$_bc" -v t="$_bt" '
-    $1 == d { $2++; $3 += p; $4 += l; $5 += c; $6 += t; f = 1 } { print }
+    $1 == d { $2 += 1; $3 += p; $4 += l; $5 += c; $6 += t; f = 1 } { print }
     END { if (!f) print d, 1, p, l, c, t }' | tail -n 14 > "$D/r8.t" && mv -f "$D/r8.t" "$D/r8"
 }
 _ladder() {
