@@ -20,7 +20,7 @@ html{color-scheme:dark}
 html[data-asb-theme="light"],html[data-asb-theme="light"] body{background:#f2f4f6;color-scheme:light}
 
 </style>
-<script>(function(){try{var t=localStorage.getItem('asb_theme'),b=localStorage.getItem('asb_glass_base');if(t==='light'||(t==='glass'&&b==='light'))document.documentElement.setAttribute('data-asb-theme','light');if(t==='glass')document.documentElement.setAttribute('data-asb-glass','1');}catch(e){}})();</script>
+<script>(function(){try{var t=localStorage.getItem('asb_theme'),b=localStorage.getItem('asb_glass_base');if(t==='light'||(t==='glass'&&b==='light'))document.documentElement.setAttribute('data-asb-theme','light');if(t==='glass')document.documentElement.setAttribute('data-asb-glass','1');if(localStorage.getItem('asb_fx_mode')==='reduced')document.documentElement.setAttribute('data-asb-effects','reduced');}catch(e){}})();</script>
 <script>document.documentElement.classList.add('asb-home-pending');</script>
 <script>(function(){try{var L=['ru','uk','de','es','pt','tr','id','it','fr','ar','zh','hy'],w='en',s=null,i,l;try{s=localStorage.getItem('asb_lang');}catch(e){}if(s&&(s==='en'||L.indexOf(s)>=0))w=s;else{l=(navigator.language||navigator.userLanguage||'en').toLowerCase();for(i=0;i<L.length;i++)if(l.indexOf(L[i])===0){w=L[i];break;}}window.__asbI18nEarly={code:w,p:new Promise(function(r){var d=0,f=function(v){if(!d){d=1;r(v);}};try{var x=new XMLHttpRequest();x.open('GET','i18n/'+w+'.json?v=27-art4',true);x.onload=function(){f((x.status===200||x.status===0)&&x.responseText?x.responseText:null);};x.onerror=x.onabort=x.ontimeout=function(){f(null);};x.send(null);}catch(e){f(null);}})};}catch(e){}})();</script>
 <meta name="mobile-web-app-capable" content="yes">
@@ -1720,12 +1720,15 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
   -webkit-overflow-scrolling: touch;
   pointer-events: none;
   visibility: hidden;
-  /* Keep each page on its own compositor layer from the start. Without this the layer is
-     only created when the page turns visible - an extra paint landing on the very first
-     frame of the slide. (contain: paint was considered and left out: it would clip any
-     sheet or popup inside the page to the 420 px column on a wider screen.) */
-  will-change: opacity, transform;
+  /* webui-perf P7: a page holds its own compositor layer only while it is open or moving.
+     The five closed pages each kept one (will-change on all of them) for the whole session -
+     five page-sized layers in GPU memory for nothing. .open and .asb-page-moving (set from
+     the moment a page closes until its slide ends, asbPageLayers) bring the hint back for
+     exactly the frames that animate. (contain: paint was considered and left out: it would
+     clip any sheet or popup inside the page to the 420 px column on a wider screen.) */
+  will-change: auto;
 }
+.live-page.open, .live-page.asb-page-moving { will-change: opacity, transform; }
 .live-inner {
   width: 100%;
   display: flex;
@@ -4535,6 +4538,12 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .bfx-chip.is-wait { color: #ffd27a; background: rgba(255,180,40,.13); border-color: rgba(255,200,90,.40); }
 .bfx-chip.is-ok { color: #7dffc4; background: rgba(46,214,140,.18); border-color: rgba(96,242,178,.50); }
 .bfx-desc { margin: 10px 0 12px; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
+/* webui-perf P6: the Interface look switch. The segment takes the card's width; the state line
+ * under it turns the warm metric colour while the simplified look is shown. */
+.asb-fx-seg { display: flex; width: 100%; }
+.asb-fx-seg button { padding: 8px 6px; font-size: 12px; }
+.asb-fx-state { margin: 10px 0 2px; }
+.asb-fx-state.fx-reduced { color: var(--m-warm, #ffbf1f); }
 .bfx-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .bfx-step { position: relative; display: flex; gap: 11px; padding: 0 0 12px; }
 .bfx-step:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 24px; bottom: 2px; width: 2px; border-radius: 2px; background: var(--border); }
@@ -7077,6 +7086,15 @@ html[data-asb-theme="light"] .asb-value-pending {
   background:linear-gradient(100deg,rgba(21,35,32,.055),rgba(21,35,32,.10),rgba(21,35,32,.055)) !important;
 }
 @keyframes asbHomePending { to { transform:translateX(100%); } }
+/* webui-perf N6: a page, script or strings of another build - a request to reopen. */
+.asb-build-stale { position:fixed; inset:0; z-index:2147483000; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(4,8,10,.78); }
+.asb-build-stale-card { max-width:340px; padding:20px 18px 16px; border:1px solid var(--border); border-radius:20px; background:var(--bg); color:var(--text); text-align:center; }
+.asb-build-stale-title { font:750 16px/1.3 var(--sans); margin-bottom:8px; }
+.asb-build-stale-body { color:var(--text-secondary); font:500 13px/1.5 var(--sans); margin-bottom:14px; }
+.asb-build-stale-btn { min-height:40px; padding:0 22px; border:0; border-radius:12px; background:var(--accent); color:#04110d; font:700 13px/1 var(--sans); }
+/* webui-perf S4: values from the saved snapshot are a little dimmer and the cards wait. */
+html .asb-snap-old { opacity:.72; }
+html .profiles.asb-snap .pbtn { cursor:progress; }
 @keyframes asbHomeValueIn { from { opacity:.25; transform:translateY(3px); } to { opacity:1; transform:none; } }
 @media (prefers-reduced-motion:reduce) {
   html .asb-value-pending::after,html .asb-value-arrived { animation:none; }
@@ -7345,6 +7363,29 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color:
 .profile-details-note { margin:11px 2px; color:var(--text-secondary); font:500 11px/1.55 var(--sans); }
 .profile-details-empty { padding:20px 10px; text-align:center; color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
 .profile-details-loading { padding:52px 18px; text-align:center; color:#82e9bf; font:650 13px/1.5 var(--sans); }
+/* PD1-PD6 (owner, 06.12.2026): the explanation shows two lines with More; the "now" card; the
+ * counters are buttons; red only for a count of things needing attention. */
+.profile-details-clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; }
+.profile-details-clamp.open { display:block; -webkit-line-clamp:unset; line-clamp:none; overflow:visible; }
+.profile-details-more { appearance:none; -webkit-appearance:none; border:0; background:none; margin:0; padding:6px 0 0; color:#72e8bd; font:700 11px/1.3 var(--sans); cursor:pointer; }
+.profile-details-more[hidden] { display:none; }
+.profile-details-now { margin:12px 0; padding:12px 14px 10px; border:1px solid var(--border); border-radius:18px; background:var(--surface); }
+.profile-details-now-t { margin-bottom:3px; color:var(--text); font:750 13px/1.35 var(--sans); }
+.profile-details-now-row { display:grid; grid-template-columns:minmax(96px,.8fr) minmax(0,1.2fr); gap:10px; padding:7px 0; border-top:1px solid rgba(150,180,170,.08); }
+.profile-details-now-k { color:var(--text-secondary); font:600 11px/1.45 var(--sans); }
+.profile-details-now-v { color:var(--text); font:650 12px/1.45 var(--sans); overflow-wrap:anywhere; }
+.profile-details-now-row.warn .profile-details-now-v { color:#f4bd61; }
+.profile-details-link { appearance:none; -webkit-appearance:none; display:block; width:100%; min-height:38px; margin-top:8px; padding:8px 10px; border:1px solid rgba(70,220,160,.42); border-radius:12px; background:rgba(40,190,130,.09); color:#72e8bd; font:700 12px/1.25 var(--sans); cursor:pointer; }
+.profile-details-link::after { content:' \203A'; }
+html[dir="rtl"] .profile-details-link::after { content:' \2039'; }
+button.profile-details-stat { appearance:none; -webkit-appearance:none; width:100%; min-width:0; margin:0; color:inherit; font:inherit; cursor:pointer; }
+button.profile-details-stat:active { transform:scale(.97); }
+html[dir="rtl"] .profile-details-row-v { text-align:left; }
+html[data-asb-theme="light"] .profile-details-more,
+html[data-asb-theme="light"] .profile-details-link { color:#087a4d; }
+html[data-asb-theme="light"] .profile-details-now-row.warn .profile-details-now-v { color:#8a5700; }
+html[data-asb-theme="light"] .profile-details-stat.bad b { color:#b42318; }
+html[data-asb-theme="light"] .profile-details-stat.good b { color:#087a4d; }
 html[data-asb-theme="light"] .profile-details-head { background:rgba(246,251,248,.96); }
 html[data-asb-theme="light"] .profile-details-hero { background:radial-gradient(circle at 90% 0,rgba(30,190,125,.16),transparent 52%),linear-gradient(145deg,#e4fff1,#f8fffb); }
 html[data-asb-theme="light"] .profile-details-hero-name { color:#087a4d; }
@@ -8673,7 +8714,13 @@ function asbUiHealthText() {
     L.push('bridge_top=' + (b.top.map(function (x) { return asbUiErrClean(x.t, 48).replace(/[ =]/g, '_') + ':' + x.ms; }).join(' ') || '-'));
   }
   if (typeof asbJank !== 'undefined') L.push('jank=windows=' + asbJank.windows + ' reduced=' + asbJank.reduced + ' restored=' + asbJank.restored +
-    ' skipped_bridge=' + asbJank.skipped + ' effects=' + (typeof _asbEffectsMode !== 'undefined' ? (_asbEffectsMotion ? 'reduced' : _asbEffectsMode) + '/' + _asbEffectsReason : '-'));
+    ' skipped_bridge=' + asbJank.skipped + ' effects=' + (typeof _asbEffectsMode !== 'undefined' ? (_asbEffectsMotion ? 'reduced' : _asbEffectsMode) + '/' + _asbEffectsReason : '-') +
+    ' choice=' + (typeof _asbFxChoice !== 'undefined' ? _asbFxChoice : 'auto'));
+  if (typeof _lvStream !== 'undefined') L.push('monitor_stream=starts=' + _lvStream.starts + ' restarts=' + _lvStream.restarts +
+    ' frames=' + _lvStream.frames + ' painted=' + _lvStream.used + ' stops=' + _lvStream.stops + ' ends=' + _lvStream.ends +
+    ' fallback=' + (_lvStream.off ? 1 : 0));
+  if (typeof ASB_WEBUI_TAG !== 'undefined') L.push('webui_build=' + (ASB_WEBUI_TAG.charAt(0) === '@' ? 'source' : asbUiErrClean(ASB_WEBUI_TAG, 32)) +
+    ' check=' + ((typeof _asbBuildState !== 'undefined' && _asbBuildState) || 'not_run'));
   L.push('resp_types=' + (_asbResp.types.join(',') || 'none'));
   Object.keys(_asbResp.pages).sort().forEach(function (k) {
     const s = _asbResp.pages[k];
@@ -8696,6 +8743,10 @@ function asbUiHealthCmd() {
 }
 </script>
 <script>
+/* webui-perf S2/N6: the build tag. The build (tools/asb_build_webui.py) writes the same tag
+ * into the page, this script and every translation; in the repository source it stays the
+ * placeholder and the version check below is skipped. */
+const ASB_WEBUI_TAG = '@ASB_WEBUI_TAG@';
 /* switch.mp3 is gone (fix97): every UI sound is synthesised with WebAudio, which every
  * root-manager WebView has. The mp3 was only a fallback for a WebView without AudioContext,
  * yet it was fetched and decoded on every WebUI open. Without WebAudio the UI is silent;
@@ -9681,8 +9732,10 @@ function asbSpawnUsable() {
   catch (e) { return false; }
 }
 function asbSpawnWrap(cmd) {
+  /* webui-perf P2: a line that starts with @@asb-frame: ends a chunk at once (the Monitor stream
+   * prints one after every frame), so a frame is not held back until 64 lines have gathered. */
   return '{ ( ' + cmd + '\n) 2>/dev/null; printf \'\\n' + ASB_SPAWN_RC + '%s\\n\' "$?"; } | ' +
-    "if command -v awk >/dev/null 2>&1; then awk '{ printf \"%s\\037\", $0 } NR % 64 == 0 { printf \"\\n\"; fflush() } END { printf \"\\n\" }'; " +
+    "if command -v awk >/dev/null 2>&1; then awk '{ printf \"%s\\037\", $0 } NR % 64 == 0 || /^@@asb-frame:/ { printf \"\\n\"; fflush() } END { printf \"\\n\" }'; " +
     "else tr '\\n' '\\037'; echo; fi";
 }
 function asbSpawnParse(raw) {
@@ -9740,6 +9793,14 @@ function asbSpawnStart(job) {
   window[id] = {
     stdout: { emit: function (ev, data) {
       if (ev !== 'data' || done) return;
+      /* webui-perf P2: a stream reader takes each piece as it comes; only the tail (where the
+       * exit mark lands) is kept, so a minute of frames is not held twice. */
+      if (typeof job.opt.onData === 'function') {
+        const piece = String(data == null ? '' : data);
+        raw = (raw + piece).slice(-512);
+        try { job.opt.onData(piece); } catch (e) { if (typeof asbUiErr === 'function') asbUiErr('spawn-data', e); }
+        return;
+      }
       raw += String(data == null ? '' : data);
       if (typeof job.opt.onChunk === 'function') {
         try { job.opt.onChunk(raw.split('\x1f').join('\n')); } catch (e) { if (typeof asbUiErr === 'function') asbUiErr('spawn-chunk', e); }
@@ -9830,9 +9891,11 @@ function asbWebUiPerfSnapshot() {
     batch: Object.assign({}, _asbBatchPerf),
     poll: { lastSuccess: _livePollMeta.lastSuccess, lastChange: _livePollMeta.lastChange,
       nextDelay: _livePollMeta.nextDelay },
+    stream: { on: _lvStream.on, off: _lvStream.off, starts: _lvStream.starts, restarts: _lvStream.restarts,
+      frames: _lvStream.frames, used: _lvStream.used, stops: _lvStream.stops, ends: _lvStream.ends },
     frame: { queued: asbUiFrame.jobs.size, slowFrames: asbUiFrame.slowFrames,
       jank: { windows: asbJank.windows, reduced: asbJank.reduced, restored: asbJank.restored, skipped: asbJank.skipped } },
-    effects: { mode: _asbEffectsMotion ? 'reduced' : _asbEffectsMode, reason: _asbEffectsReason },
+    effects: { mode: _asbEffectsMotion ? 'reduced' : _asbEffectsMode, reason: _asbEffectsReason, choice: _asbFxChoice, shown: asbEffectsShown() },
     bridge: { calls: _asbBridge.n, sumMs: _asbBridge.sum, maxMs: _asbBridge.max, top: _asbBridge.top.slice(),
       spawn: _asbBridge.spawn, spawnStartMaxMs: _asbBridge.spawnStartMax, spawnDoneMaxMs: _asbBridge.spawnDoneMax,
       deadline: _asbBridge.deadline, stuck: _asbBridge.stuck },
@@ -10358,6 +10421,89 @@ async function haptic() {
   try { if (navigator.vibrate) navigator.vibrate(18); } catch(e) {}
 }
 
+/* webui-perf S4: Home from a saved snapshot. After every fresh read Home keeps a short
+ * snapshot in localStorage - the profile, the Smart line (the state values it is built from)
+ * and the drain figures on the cards, which keep the page language they were written in - and the next start paints it as soon as the strings
+ * are in, instead of grey placeholders until the first root read. The rules that keep it
+ * honest: a part older than a day is not shown, a snapshot of another module version or
+ * another WebUI build is not shown, and while it is on screen the profile cards and the
+ * profile button do nothing (aria-disabled); the first fresh read replaces it and gives
+ * them back. Apart from those figures only machine values are kept, never translated text. */
+const HOME_SNAP_KEY = 'asb_home_snapshot', HOME_SNAP_MAX_MS = 86400000;
+const _homeSnap = { shown:false, fresh:false, painting:false, last:Object.create(null) };
+function homeSnapTag() {
+  const v = document.getElementById('verBadge');
+  return String(v ? v.textContent : '').trim() + '|' + ASB_WEBUI_TAG;
+}
+function homeSnapRead() {
+  try {
+    const s = JSON.parse(localStorage.getItem(HOME_SNAP_KEY) || 'null');
+    return s && typeof s === 'object' && s.tag === homeSnapTag() ? s : null;
+  } catch (e) { return null; }
+}
+function homeSnapPart(s, name) {
+  const x = s && s[name], now = Date.now();
+  if (!x || typeof x !== 'object' || !(x.t > 0) || x.t > now + 60000 || now - x.t > HOME_SNAP_MAX_MS) return null;
+  return x.v;
+}
+function homeSnapSave(name, value) {
+  if (_homeSnap.painting) return;
+  try {
+    const json = JSON.stringify(value);
+    if (_homeSnap.last[name] === json) return;
+    _homeSnap.last[name] = json;
+    const s = homeSnapRead() || { tag: homeSnapTag() };
+    s[name] = { t: Date.now(), v: value };
+    localStorage.setItem(HOME_SNAP_KEY, JSON.stringify(s));
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+}
+function homeSnapMark(on) {
+  const prof = document.querySelector('.profiles');
+  if (prof) { prof.classList.toggle('asb-snap', on); if (on) prof.setAttribute('aria-busy', 'true'); else prof.removeAttribute('aria-busy'); }
+  document.querySelectorAll('.profiles .pbtn').forEach(function (b) {
+    if (on) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+  });
+  ['curProfile', 'smartSubLine'].forEach(function (id) { const el = document.getElementById(id); if (el) el.classList.toggle('asb-snap-old', on); });
+  document.querySelectorAll('.pmeta[data-meter]').forEach(function (m) { m.classList.toggle('asb-snap-old', on); });
+}
+function homeSnapPaint() {
+  if (_homeSnap.fresh || _homeSnap.shown) return false;
+  const s = homeSnapRead(); if (!s) return false;
+  const p = homeSnapPart(s, 'profile'), kv = homeSnapPart(s, 'smart'), meters = homeSnapPart(s, 'meters');
+  const okProfile = ['stock','performance','balanced','battery','smart'].includes(p);
+  if (!okProfile && !kv && !meters) return false;
+  _homeSnap.painting = true;
+  try {
+    if (okProfile) {
+      const cur = document.getElementById('curProfile');
+      if (cur) { cur.textContent = p === 'stock' ? T('prof_stock', 'Stock') : p; asbHomeValueResolve(cur); }
+      document.querySelectorAll('.pbtn').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); });
+    }
+    if (kv && typeof kv === 'object') renderSmartSubLine(kv);
+    /* The card figures carry their unit in the page language: shown only in that language. */
+    if (meters && typeof meters === 'object' && meters.lang === ASB_LANG && meters.chips) document.querySelectorAll('.pmeta[data-meter]').forEach(function (box) {
+      const chips = meters.chips[box.getAttribute('data-meter')];
+      if (!Array.isArray(chips) || !chips.length) return;
+      box.textContent = '';
+      chips.forEach(function (c) {
+        if (!Array.isArray(c) || !/^(sun|theme_moon)$/.test(c[0])) return;
+        const chip = document.createElement('span'); chip.className = 'pmeta-chip';
+        chip.innerHTML = techIcon(c[0]); chip.appendChild(document.createTextNode(String(c[1] || '')));
+        box.appendChild(chip);
+      });
+      box.hidden = false;
+    });
+  } finally { _homeSnap.painting = false; }
+  _homeSnap.shown = true;
+  homeSnapMark(true);
+  return true;
+}
+/* The first fresh read: the snapshot steps aside and the controls work again. */
+function homeSnapFresh() {
+  _homeSnap.fresh = true;
+  if (_homeSnap.shown) homeSnapMark(false);
+}
+function homeSnapBlocked() { return _homeSnap.shown && !_homeSnap.fresh; }
 function asbHomeValueResolve(el) {
   if (!el) return;
   const pending = el.classList.contains('asb-value-pending');
@@ -10393,10 +10539,11 @@ function ui(p) {
     btn.title = current.title;
   });
   asbHomeValueResolve(current);
+  if (typeof _homeSnap !== 'undefined' && _homeSnap.fresh) homeSnapSave('profile', _selectedProfile);
 }
 
 let switching = false;
-const _profileDetails = { profile:'', data:null, effective:null, filter:'all', request:0, disclosures:Object.create(null), opener:null };
+const _profileDetails = { profile:'', data:null, effective:null, state:null, auth:null, filter:'all', noteOpen:false, request:0, disclosures:Object.create(null), opener:null };
 function profileCardKey(e, p) {
   if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
   e.preventDefault(); go(p);
@@ -10423,10 +10570,10 @@ function profileDetailsEnsure() {
 }
 function profileDetailsOpen(p) {
   if (!['smart','performance','balanced','battery'].includes(p)) return;
-  _profileDetails.profile = p; _profileDetails.filter = 'all';
+  _profileDetails.profile = p; _profileDetails.filter = 'all'; _profileDetails.noteOpen = false;
   _profileDetails.opener = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('profile-evidence-link') ? document.activeElement : null;
   const m = profileDetailsEnsure();
-  _el('profileDetailsKicker').textContent = T('pd_kicker', 'ACTIVE PROFILE · LIVE EVIDENCE');
+  _el('profileDetailsKicker').textContent = T('pd_kicker', 'ACTIVE PROFILE · WHAT IS REALLY APPLIED');
   _el('profileDetailsTitle').textContent = T('prof_' + p, p);
   m.hidden = false; m.setAttribute('aria-hidden', 'false'); navSync();
   /* buildfix42: the sheet opens on the tap. The read used to start in the same task, and
@@ -10447,19 +10594,35 @@ async function profileDetailsRefresh() {
   const ticket = ++_profileDetails.request;
   const body = _el('profileDetailsBody');
   asbCosmicLoading(body, { kind:'profile', titleKey:'pd_loading_title', title:'Reading the active profile…',
-    subKey:'pd_loading', sub:'Reading profile intent, live ownership and write readbacks…',
-    steps:[['pd_stage_intent','Profile'],['pd_stage_owner','Ownership'],['pd_stage_readback','Readback']] });
+    subKey:'pd_loading', sub:'Reading the profile settings, who controls them now and whether each write was confirmed…',
+    steps:[['pd_stage_intent','Profile'],['pd_stage_owner','Control'],['pd_stage_readback','Check']] });
   await asbPaintYield();
   await asbPaintYield();
   if (ticket !== _profileDetails.request) return;
   try {
     const marker = '__ASB_EFFECTIVE_POLICY__';
-    const pdCmd = 'sh ' + shQuote(MD + '/tools/asb_profile_details.sh') + ' ' + p
+    let pdCmd = 'sh ' + shQuote(MD + '/tools/asb_profile_details.sh') + ' ' + p
       + "; printf '\n" + marker + "\n'; sh " + shQuote(MD + '/tools/asb_effective_policy.sh');
+    /* PD1/PD2: for Smart the same shell also prints the governor's state file (the situation,
+     * where the recipe comes from, the phone state) and the authority desk (lever levels and
+     * open proposals). Still one read, made only when the window opens or is refreshed. */
+    if (p === 'smart') pdCmd += "; printf '\n" + PD_MARK_STATE + "\n'; cat /dev/.asb/state 2>/dev/null; printf '\n" + PD_MARK_AUTH
+      + "\n'; sh " + shQuote(MD + '/runtime/asb_smart_authority.sh') + ' status 2>/dev/null || true';
     const r = await (typeof asbRunDetached === 'function' ? asbRunDetached('profile', pdCmd, 30000) : run(pdCmd));
     if (ticket !== _profileDetails.request) return;
     if (!r || r.errno !== 0) throw new Error((r && r.stderr) || 'profile details unavailable');
-    const out = String(r.stdout || ''), split = out.lastIndexOf(marker);
+    let out = String(r.stdout || '');
+    _profileDetails.state = null; _profileDetails.auth = null;
+    if (p === 'smart') {
+      const ia = out.lastIndexOf(PD_MARK_AUTH), is = ia < 0 ? -1 : out.lastIndexOf(PD_MARK_STATE, ia);
+      if (ia >= 0 && is >= 0) {
+        const auth = slParse(out.slice(ia + PD_MARK_AUTH.length));
+        _profileDetails.auth = auth.ok ? auth : null;
+        _profileDetails.state = profileDetailsKv(out.slice(is + PD_MARK_STATE.length, ia));
+        out = out.slice(0, is);
+      }
+    }
+    const split = out.lastIndexOf(marker);
     if (split < 0) throw new Error('profile details marker unavailable');
     _profileDetails.data = JSON.parse(out.slice(0, split).trim() || '{}');
     const effectiveText = out.slice(split + marker.length).trim();
@@ -10481,12 +10644,13 @@ function profileDetailsSection(parent, title, open, build) {
   const mount = function () { if (built || !build) return; built = true; build(b); };
   d.addEventListener('toggle', function () { states[id] = !!d.open; if (d.open) mount(); });
   if (open) mount();
+  b._section = d;   /* PD4: the counters open a section by its id */
   return b;
 }
 function profileDetailsRow(parent, key, value) {
   const r = profileDetailsNode('div', 'profile-details-row');
   r.appendChild(profileDetailsNode('div', 'profile-details-row-k', key));
-  r.appendChild(profileDetailsNode('div', 'profile-details-row-v', value === '' ? T('pd_not_forced', 'not forced') : (value === undefined || value === null || value === '' ? 'unknown' : String(value))));
+  r.appendChild(profileDetailsNode('div', 'profile-details-row-v', value === '' ? T('pd_not_forced', 'not set by the profile') : (value === undefined || value === null || value === '' ? 'unknown' : String(value))));
   parent.appendChild(r);
 }
 function profileDetailsIntentGroup(key) {
@@ -10497,42 +10661,179 @@ function profileDetailsIntentGroup(key) {
   if (/^(NET_|WIFI_)/.test(key)) return 'network';
   return 'ux';
 }
+/* PD (owner, 06.12.2026): the active-profile window says what the profile does now, in plain
+ * words. Smart gets "Smart right now" (PD1: the situation, where its settings come from, the
+ * phone state, heat, charging) and its lever powers (PD2); the other profiles get "What this
+ * profile is doing now" (PD6) from the rows the window already shows. Everything the window
+ * showed before is still there: the counters (now buttons that open the log with that filter,
+ * PD4), the explanation (two lines at once, PD3), the live rows, the profile settings and the
+ * write and check log. Read-only: opening or refreshing changes nothing. */
+const PD_MARK_STATE = '__ASB_SMART_STATE__', PD_MARK_AUTH = '__ASB_SMART_AUTHORITY__';
+function profileDetailsKv(text) {
+  const kv = {};
+  String(text || '').split('\n').forEach(function (l) {
+    const i = l.indexOf('=');
+    if (i > 0 && /^[a-z0-9_]+$/.test(l.slice(0, i))) kv[l.slice(0, i)] = l.slice(i + 1).trim();
+  });
+  return kv;
+}
+function profileDetailsWord(prefix, value, fallback) {
+  const v = String(value == null ? '' : value).trim();
+  if (!v) return fallback || '—';
+  return /^[A-Za-z0-9_]+$/.test(v) ? T(prefix + v, v) : v;
+}
+function profileDetailsFsm(state) {
+  const s = String(state || '').trim();
+  if (!s || s === 'not_applicable') return T('pd_fsm_none', 'not tracked in this profile');
+  return /^[A-Z_]+$/.test(s) ? T('pd_fsm_' + s, s) + ' · ' + s : s;
+}
+function profileDetailsCond(cond) {
+  const f = {};
+  String(cond || '').split(',').forEach(function (p) { const i = p.indexOf('='); if (i > 0) f[p.slice(0, i)] = p.slice(i + 1); });
+  const out = [];
+  if (f.charging === '1') out.push(T('pd_cond_charging', 'on the charger'));
+  if (/^(low|mid|high)$/.test(f.battery || '')) out.push(T('pd_cond_battery_' + f.battery, 'battery ' + f.battery));
+  if (/^(none|wifi|mobile)$/.test(f.net || '')) out.push(T('pd_cond_net_' + f.net, f.net));
+  if (/^(cool|warm|hot)$/.test(f.thermal || '')) out.push(T('pd_cond_thermal_' + f.thermal, f.thermal));
+  return out.join(', ');
+}
+function profileDetailsHeat(stage) {
+  const n = parseInt(stage, 10);
+  return n >= 0 && n <= 3 ? T('pd_heat_' + n, ['no heat saving', 'light saving', 'moderate saving', 'strong saving'][n]) : '—';
+}
+function profileDetailsFloor(v) {
+  const s = String(v || '').trim();
+  if (!s || s === 'none') return T('pd_floor_none', 'not raised');
+  return /^\d+$/.test(s) ? T('pd_floor_c', 'heavy mode from {c} °C').replace('{c}', s) : s;
+}
+function profileDetailsWriter(wh) {
+  return T('pd_writer_line', '{ok} written · {bad} failed').replace('{ok}', String(Number(wh.applied) || 0)).replace('{bad}', String(Number(wh.failures) || 0));
+}
+function profileDetailsNowRow(box, label, value) {
+  const r = profileDetailsNode('div', 'profile-details-now-row');
+  r.appendChild(profileDetailsNode('div', 'profile-details-now-k', label));
+  r.appendChild(profileDetailsNode('div', 'profile-details-now-v', value));
+  box.appendChild(r);
+  return r;
+}
+function profileDetailsSmartNow(box, e) {
+  /* The window's own read first, the Monitor's last state as the fallback. */
+  const kv = Object.assign({}, (typeof _lvLast !== 'undefined' && _lvLast && _lvLast.kv) || {}, _profileDetails.state || {});
+  const cpu = e.cpu_min_policy || {}, energy = e.energy_policy || {};
+  const kind = kv.rcp_kind && kv.rcp_kind !== '-' ? kv.rcp_kind : '';
+  const fsm = kv.state || cpu.fsm_state || '';
+  if (!kind && !fsm) {
+    box.appendChild(profileDetailsNode('div', 'profile-details-note', T('pd_now_unknown', 'Smart has not described the situation yet. It does so a few seconds after the governor starts.')));
+  } else {
+    const sit = [];
+    if (kind) sit.push(T('pd_kind_' + kind, kind.replace(/_/g, ' ')));
+    const pkg = String(kv.smart_pkg || '').trim();
+    if (/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg)) {
+      const lab = typeof dozeKeepLabels === 'function' ? ((dozeKeepLabels([pkg]) || {})[pkg] || '') : '';
+      sit.push(lab || pkg);
+    }
+    const cond = profileDetailsCond(kv.rcp_cond);
+    if (cond) sit.push(cond);
+    profileDetailsNowRow(box, T('pd_sit', 'Situation'), sit.join(' · ') || '—');
+    if (/^(app|kind|general|safe)$/.test(kv.rcp_level || ''))
+      profileDetailsNowRow(box, T('pd_recipe', 'Settings come from'), T('pd_rcp_' + kv.rcp_level, kv.rcp_level));
+    profileDetailsNowRow(box, T('pd_phone', 'The phone is'), profileDetailsFsm(fsm));
+    profileDetailsNowRow(box, T('pd_heat', 'Heat'), profileDetailsHeat(kv.thermal_budget_stage != null ? kv.thermal_budget_stage : energy.thermal_budget_stage));
+    const chg = kv.charging != null ? kv.charging : (/(^|,)charging=1(,|$)/.test(kv.rcp_cond || '') ? '1' : (kv.rcp_cond ? '0' : ''));
+    if (chg === '1' || chg === '0') profileDetailsNowRow(box, T('pd_charging', 'Charging'), chg === '1' ? T('pd_yes', 'yes') : T('pd_no', 'no'));
+  }
+  /* PD2: the lever powers and the open proposals, with the way to "What Smart changed". */
+  const a = _profileDetails.auth;
+  if (a && a.ok) {
+    const n = [0, 0, 0, 0];
+    Object.keys(a.cls).forEach(function (c) { const l = a.cls[c].eff; if (l >= 0 && l <= 3) n[l]++; });
+    profileDetailsNowRow(box, T('pd_levers', 'Smart\'s levers'), T('pd_levers_line', '{report} report only · {ask} ask first · {auto} on autopilot')
+      .replace('{report}', String(n[1])).replace('{ask}', String(n[2])).replace('{auto}', String(n[3])));
+    const pend = a.p.filter(function (x) { return x.state === 'pending'; }).length;
+    const pr = profileDetailsNowRow(box, T('pd_pending', 'Waiting for your answer'), String(pend));
+    if (pend > 0) pr.classList.add('warn');
+    const link = profileDetailsNode('button', 'profile-details-link', T('pd_open_smartlog', 'What Smart changed'));
+    link.type = 'button';
+    link.onclick = function () { profileDetailsClose(); openConfigPage(); cfgOpenSmartLog(); };
+    box.appendChild(link);
+  }
+}
+function profileDetailsProfileNow(box, e) {
+  const prof = e.profile || {}, cpu = e.cpu_min_policy || {}, thermal = e.thermal || {}, wh = e.writer_health || {};
+  profileDetailsNowRow(box, T('pd_owner', 'Who sets the CPU limits'), profileDetailsWord('pd_owner_', prof.cap_owner));
+  profileDetailsNowRow(box, T('pd_cpu_strategy', 'Lowest CPU speed'), profileDetailsWord('pd_strategy_', cpu.strategy));
+  profileDetailsNowRow(box, T('pd_thermal_floor', 'Heat limit in force'), profileDetailsFloor(thermal.runtime_floor));
+  profileDetailsNowRow(box, T('pd_writer', 'Settings written / failed'), profileDetailsWriter(wh));
+}
+/* PD4: a counter opens the log (or the profile settings) at the matching view. */
+function profileDetailsJump(target) {
+  const states = _profileDetails.disclosures;
+  const intentTitle = T('pd_intent_title', 'Profile settings for this phone'), ledgerTitle = T('pd_ledger_title', 'Write and check log');
+  if (target === 'intent') states[intentTitle] = true;
+  else { _profileDetails.filter = target; states[ledgerTitle] = true; }
+  profileDetailsPaint();
+  const sec = _el(target === 'intent' ? 'profileDetailsIntent' : 'profileDetailsLedger');
+  if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'auto' });
+}
 function profileDetailsPaint() {
   const d = _profileDetails.data || {}, e = _profileDetails.effective || {};
   const p = _profileDetails.profile, body = _el('profileDetailsBody'); body.replaceChildren();
+  const ledger = d.ledger || {entries:[],summary:{}};
   const hero = profileDetailsNode('div', 'profile-details-hero');
+  /* PD3: the explanation is not folded away: two lines at once, "More" shows the rest. */
   const heroNote = T('pd_' + p + '_note', '');
-  if (p === 'smart' && heroNote) {
-    const fold = profileDetailsNode('details', 'profile-details-smart-policy asb-disclosure');
-    fold.appendChild(profileDetailsNode('summary', '', T('zy_explanation', 'Explanation')));
-    fold.appendChild(profileDetailsNode('div', 'profile-details-hero-sub', heroNote));
-    hero.appendChild(fold);
-  } else if (heroNote) hero.appendChild(profileDetailsNode('div', 'profile-details-hero-sub', heroNote));
-  hero.appendChild(profileDetailsNode('div', 'profile-details-epoch', Number(d.epoch) > 0
-    ? T('pd_epoch', 'apply epoch').toUpperCase() + ' · ' + String(d.epoch)
-    : T('pd_epoch_unavailable', 'FROM THE APPLY LOG')));
+  if (heroNote) {
+    const note = profileDetailsNode('div', 'profile-details-hero-sub profile-details-clamp' + (p === 'smart' ? ' profile-details-smart-policy' : ''), heroNote);
+    note.id = 'profileDetailsNote';
+    const more = profileDetailsNode('button', 'profile-details-more', T('pd_more', 'More')); more.type = 'button';
+    more.setAttribute('aria-controls', 'profileDetailsNote');
+    const show = function (open) {
+      note.classList.toggle('open', open); _profileDetails.noteOpen = open;
+      more.textContent = open ? T('pd_less', 'Less') : T('pd_more', 'More');
+      more.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    more.onclick = function () { show(!note.classList.contains('open')); };
+    show(!!_profileDetails.noteOpen);
+    hero.appendChild(note); hero.appendChild(more);
+    /* A note that fits in two lines needs no button. */
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () {
+      if (!note.classList.contains('open') && note.scrollHeight <= note.clientHeight + 1) more.hidden = true;
+    });
+  }
+  /* The pill: the apply number when there is one, else when the profile was last applied. */
+  const at = Number(ledger.applied_at) || 0;
+  if (Number(d.epoch) > 0) hero.appendChild(profileDetailsNode('div', 'profile-details-epoch', T('pd_epoch_n', 'Application {n}').replace('{n}', String(d.epoch))));
+  else if (at > 0) hero.appendChild(profileDetailsNode('div', 'profile-details-epoch profile-details-applied', T('pd_applied_at', 'Applied {when}').replace('{when}', new Date(at * 1000).toLocaleString())));
   body.appendChild(hero);
-  const sum = (d.ledger && d.ledger.summary) || {};
+  const now = profileDetailsNode('div', 'profile-details-now');
+  now.appendChild(profileDetailsNode('div', 'profile-details-now-t', p === 'smart' ? T('pd_now_smart', 'Smart right now') : T('pd_now_profile', 'What this profile is doing now')));
+  if (p === 'smart') profileDetailsSmartNow(now, e); else profileDetailsProfileNow(now, e);
+  body.appendChild(now);
+  const sum = ledger.summary || {};
   const good = (sum.applied || 0) + (sum.already_set || 0);
   const attention = (sum.readback_mismatch || 0) + (sum.lease_denied || 0) + (sum.safety_veto || 0);
   const stats = profileDetailsNode('div', 'profile-details-summary');
-  [[good,T('pd_confirmed','confirmed'),'good'],[sum.applied || 0,T('pd_written','written'),'good'],[attention,T('pd_attention','attention'),attention ? 'warn' : 'good'],[(d.intent || []).length,T('pd_rails','profile values'),'']].forEach(function(x) {
-    const n = profileDetailsNode('div', 'profile-details-stat ' + x[2]);
-    n.appendChild(profileDetailsNode('b','',String(x[0]))); n.appendChild(profileDetailsNode('span','',x[1])); stats.appendChild(n);
+  /* Red only when something needs attention; the counter opens that view of the log. */
+  [[good,T('pd_confirmed', 'confirmed by reading'),'good','good'],[sum.applied || 0,T('pd_written', 'changed by ASB'),'good','written'],[attention,T('pd_attention', 'need attention'),attention ? 'bad' : '','attention'],[(d.intent || []).length,T('pd_rails', 'profile settings'),'','intent']].forEach(function(x) {
+    const n = profileDetailsNode('button', 'profile-details-stat ' + x[2]); n.type = 'button'; n.setAttribute('data-pd-jump', x[3]);
+    n.appendChild(profileDetailsNode('b','',String(x[0]))); n.appendChild(profileDetailsNode('span','',x[1]));
+    n.onclick = function () { profileDetailsJump(x[3]); };
+    stats.appendChild(n);
   }); body.appendChild(stats);
   const live = profileDetailsSection(body, T('pd_live_title', 'What is in effect right now'), false);
+  live._section.id = 'profileDetailsLive';
   const prof = e.profile || {}, cpu = e.cpu_min_policy || {}, thermal = e.thermal || {}, wh = e.writer_health || {}, energy = e.energy_policy || {}, net = e.network || {};
-  profileDetailsRow(live, T('pd_owner','Policy owner'), prof.cap_owner || 'unknown');
-  profileDetailsRow(live, T('pd_cpu_strategy','CPU minimum strategy'), cpu.strategy || 'unknown');
-  profileDetailsRow(live, T('pd_fsm','Smart FSM state'), cpu.fsm_state || 'not_applicable');
-  profileDetailsRow(live, T('pd_thermal_floor','Runtime thermal floor'), thermal.runtime_floor || 'none');
-  profileDetailsRow(live, T('pd_thermal_stage','Efficiency / thermal stage'), (energy.thermal_budget_stage || 'unknown') + ' · ' + (energy.thermal_budget_reason || 'unknown'));
-  profileDetailsRow(live, T('pd_writer','Writer applied / failures'), String(wh.applied || 0) + ' / ' + String(wh.failures || 0));
-  profileDetailsRow(live, T('pd_config','Configuration health'), e.config_health || 'unknown');
-  profileDetailsRow(live, T('pd_network','Network congestion / qdisc'), (net.congestion_live || 'unknown') + ' / ' + (net.qdisc_live || 'unknown'));
+  profileDetailsRow(live, T('pd_owner', 'Who sets the CPU limits'), profileDetailsWord('pd_owner_', prof.cap_owner, 'unknown'));
+  profileDetailsRow(live, T('pd_cpu_strategy', 'Lowest CPU speed'), profileDetailsWord('pd_strategy_', cpu.strategy, 'unknown'));
+  profileDetailsRow(live, T('pd_fsm', 'What Smart thinks the phone is doing'), profileDetailsFsm(cpu.fsm_state));
+  profileDetailsRow(live, T('pd_thermal_floor', 'Heat limit in force'), profileDetailsFloor(thermal.runtime_floor));
+  profileDetailsRow(live, T('pd_thermal_stage', 'Heat saving / why'), profileDetailsHeat(energy.thermal_budget_stage) + ' · ' + (energy.thermal_budget_reason || 'unknown'));
+  profileDetailsRow(live, T('pd_writer', 'Settings written / failed'), String(wh.applied || 0) + ' / ' + String(wh.failures || 0));
+  profileDetailsRow(live, T('pd_config', 'Settings file'), e.config_health || 'unknown');
+  profileDetailsRow(live, T('pd_network', 'Network: congestion control / queue'), (net.congestion_live || 'unknown') + ' / ' + (net.qdisc_live || 'unknown'));
   (d.io || []).forEach(function(io) { profileDetailsRow(live, 'I/O · ' + io.device, io.active || 'unknown'); });
-  profileDetailsSection(body, T('pd_intent_title', 'Profile blueprint · device-specific values'), false, function (intent) {
-    intent.appendChild(profileDetailsNode('div','profile-details-note',p === 'smart' ? T('pd_smart_base','Smart inherits these Balanced rails; the live FSM section above shows subsequent dynamic ownership.') : T('pd_intent_note','These are requested rails, not proof of a successful write. Confirm individual outcomes in the readback ledger below.')));
+  const intentBox = profileDetailsSection(body, T('pd_intent_title', 'Profile settings for this phone'), false, function (intent) {
+    intent.appendChild(profileDetailsNode('div','profile-details-note',p === 'smart' ? T('pd_smart_base', 'Smart starts from these Balanced settings; what it changes on top of them is shown above.') : T('pd_intent_note','These are the values the profile asks for, not proof that they were written. Whether each write took is in the write and check log below.')));
     const groups = {};
     (d.intent || []).forEach(function(item) { const g = profileDetailsIntentGroup(item.key); (groups[g] || (groups[g] = [])).push(item); });
     ['cpu','walt','gpu','memory','network','ux'].forEach(function(g) {
@@ -10541,13 +10842,14 @@ function profileDetailsPaint() {
       groups[g].forEach(function(item) { profileDetailsRow(intent,item.key,item.value); });
     });
   });
-  const ledger = d.ledger || {entries:[],summary:{}};
-  profileDetailsSection(body, T('pd_ledger_title','Actual write/readback ledger'), false, function (ledgerSection) {
+  intentBox._section.id = 'profileDetailsIntent';
+  const ledgerBox = profileDetailsSection(body, T('pd_ledger_title', 'Write and check log'), false, function (ledgerSection) {
     const scopeKey = ledger.scope === 'current_profile_transaction' && Number(d.epoch) > 0 ? 'pd_scope_current' : (ledger.scope === 'unavailable' ? 'pd_no_entries' : 'pd_scope_legacy');
     ledgerSection.appendChild(profileDetailsNode('div','profile-details-note',T(scopeKey, '')));
     const filters = profileDetailsNode('div','profile-details-filters');
-    [['all',T('pd_all','All')],['good',T('pd_only_confirmed','Confirmed')],['attention',T('pd_only_attention','Needs attention')]].forEach(function(f) {
+    [['all',T('pd_all', 'All')],['good',T('pd_only_confirmed', 'Confirmed')],['written',T('pd_only_written', 'Changed by ASB')],['attention',T('pd_only_attention', 'Needs attention')]].forEach(function(f) {
       const b = profileDetailsNode('button','profile-details-filter' + (_profileDetails.filter === f[0] ? ' on' : ''),f[1]); b.type = 'button';
+      b.setAttribute('aria-pressed', _profileDetails.filter === f[0] ? 'true' : 'false');
       b.onclick = function() { _profileDetails.filter = f[0]; profileDetailsPaint(); }; filters.appendChild(b);
     }); ledgerSection.appendChild(filters);
     const latest = Object.create(null), order = [];
@@ -10559,9 +10861,10 @@ function profileDetailsPaint() {
     });
     const entries = order.map(function (id) { return latest[id]; }).reverse().filter(function(row) {
       const goodRow = row.result === 'applied' || row.result === 'already_set';
-      return _profileDetails.filter === 'all' || (_profileDetails.filter === 'good' ? goodRow : !goodRow);
+      const f = _profileDetails.filter;
+      return f === 'all' || (f === 'good' ? goodRow : (f === 'written' ? row.result === 'applied' : !goodRow));
     });
-    if (!entries.length) ledgerSection.appendChild(profileDetailsNode('div','profile-details-empty',T('pd_no_entries','No ledger entries in this view. Apply the profile again to create a fresh transaction boundary.')));
+    if (!entries.length) ledgerSection.appendChild(profileDetailsNode('div','profile-details-empty',T('pd_no_entries', 'Nothing in this view. Apply the profile again to start a fresh log.')));
     entries.forEach(function(row) {
       const goodRow = row.result === 'applied' || row.result === 'already_set';
       const badRow = row.result === 'readback_mismatch';
@@ -10571,20 +10874,22 @@ function profileDetailsPaint() {
       top.appendChild(profileDetailsNode('span','profile-details-badge ' + (goodRow ? 'good' : (badRow ? 'bad' : 'warn')),T('pd_result_' + row.result,row.result)));
       card.appendChild(top);
       const vals = profileDetailsNode('div','profile-details-values');
-      vals.appendChild(profileDetailsNode('div','',T('pd_requested','Requested') + ': ' + (row.requested || '—')));
-      vals.appendChild(profileDetailsNode('div','',T('pd_readback','Readback') + ': ' + (row.readback || '—')));
-      vals.appendChild(profileDetailsNode('div','',T('pd_previous','Previous') + ': ' + (row.previous || '—')));
+      vals.appendChild(profileDetailsNode('div','',T('pd_requested', 'Asked for') + ': ' + (row.requested || '—')));
+      vals.appendChild(profileDetailsNode('div','',T('pd_readback', 'Read back after writing') + ': ' + (row.readback || '—')));
+      vals.appendChild(profileDetailsNode('div','',T('pd_previous', 'Before') + ': ' + (row.previous || '—')));
       card.appendChild(vals);
       const stamp = row.ts && Number(row.ts) > 0 ? new Date(Number(row.ts) * 1000).toLocaleString() : '';
       card.appendChild(profileDetailsNode('div','profile-details-reason',[stamp,row.reason].filter(Boolean).join(' · ')));
       ledgerSection.appendChild(card);
     });
   });
+  ledgerBox._section.id = 'profileDetailsLedger';
 }
 
 async function go(p) {
   const btn = document.querySelector('[data-p="' + p + '"]');
   if (switching || !btn || btn.classList.contains('on')) return;
+  if (typeof homeSnapBlocked === 'function' && homeSnapBlocked()) return;   /* S4: the saved snapshot is on screen, not fresh data */
 
   // Applying a profile is synchronous on the root side for its immediate part: Smart → Stock
   // stops the governor and puts the sysfs values back before reporting success; the settings
@@ -10660,6 +10965,7 @@ function openTelegram(e) {
   await I18N_READY;
   const r = startup && startup.profile;
   const p = ((r && r.stdout) || 'none').trim();
+  homeSnapFresh();
   ui(['stock','performance','balanced','battery','smart'].includes(p) ? p : 'none');
   /* The markup ships "adaptive · learning" as a placeholder, which is a claim about
    * state rather than a neutral label. Resolve it from the same first device snapshot so
@@ -10679,12 +10985,56 @@ function _el(id) { return document.getElementById(id); }
  * identity, so a tab switch cannot run the page fit, header fit and navigation indicator
  * several times in the same frame. No animation or polling worker is created here. */
 let _asbEffectsMode = 'full', _asbEffectsReason = 'default', _asbEffectsMotion = false;
+/* webui-perf P6 (owner, 06.12.2026): the look is a choice in Settings -> System -> This
+ * interface: Auto, Full or Simplified. Auto is the jank detector below (N1) together with the
+ * system's reduced-motion setting; Full and Simplified are the user's word and override both -
+ * the detector does not even sample then. Kept in this WebView's storage only. */
+const ASB_FX_KEY = 'asb_fx_mode';
+let _asbFxChoice = (function () {
+  try { const v = localStorage.getItem(ASB_FX_KEY); return v === 'full' || v === 'reduced' ? v : 'auto'; } catch (e) { return 'auto'; }
+})();
+function asbEffectsShown() {
+  if (_asbFxChoice === 'full' || _asbFxChoice === 'reduced') return _asbFxChoice;
+  return _asbEffectsMotion ? 'reduced' : _asbEffectsMode;
+}
 function asbEffectsSet(mode, reason) {
   const next = mode === 'reduced' ? 'reduced' : 'full';
   if (_asbEffectsMotion) { mode = 'reduced'; reason = 'reduced-motion'; }
   else { _asbEffectsMode = next; _asbEffectsReason = reason || 'manual'; }
   const root = document.documentElement;
-  if (root) root.setAttribute('data-asb-effects', _asbEffectsMotion ? 'reduced' : _asbEffectsMode);
+  if (root) root.setAttribute('data-asb-effects', asbEffectsShown());
+  if (typeof asbFxPaint === 'function') asbFxPaint();
+}
+function asbFxChoose(choice) {
+  choice = choice === 'full' || choice === 'reduced' ? choice : 'auto';
+  _asbFxChoice = choice;
+  try { localStorage.setItem(ASB_FX_KEY, choice); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  if (asbJank.timer) { clearTimeout(asbJank.timer); asbJank.timer = 0; }
+  /* Back to Auto starts from the full look; the detector decides again from fresh frames. */
+  asbEffectsSet(_asbEffectsMotion ? 'reduced' : 'full', _asbEffectsMotion ? 'reduced-motion' : 'default');
+}
+/* What the look is now and why, in words: shown under the switch, so a simplified look is
+ * never a silent one. */
+function asbFxStateText() {
+  const shown = asbEffectsShown();
+  if (_asbFxChoice === 'full') return T('fx_now_full_manual', 'Now: full look, chosen by you');
+  if (_asbFxChoice === 'reduced') return T('fx_now_reduced_manual', 'Now: simplified look, chosen by you');
+  if (shown === 'full') return T('fx_now_full_auto', 'Now: full look');
+  if (_asbEffectsMotion) return T('fx_now_reduced_motion', 'Now: simplified - the system asks for less motion');
+  return T('fx_now_reduced_jank', 'Now: simplified - the phone could not keep up drawing; the full look comes back after 20 s of smooth frames');
+}
+function asbFxPaint() {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  document.querySelectorAll('[data-fx-choice]').forEach(function (b) {
+    const on = b.getAttribute('data-fx-choice') === _asbFxChoice;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  const st = document.getElementById ? document.getElementById('asbFxState') : null;
+  if (st) {
+    st.textContent = asbFxStateText();
+    st.classList.toggle('fx-reduced', asbEffectsShown() === 'reduced');
+  }
 }
 const asbUiFrame = {
   queued: false,
@@ -10727,7 +11077,8 @@ const asbJank = {
 function asbJankNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
 function asbJankKick(force) {
   const j = asbJank;
-  if (j.on || document.hidden || _asbEffectsMotion) return;
+  /* P6: only the Auto look listens to the detector. */
+  if (j.on || document.hidden || _asbEffectsMotion || (typeof _asbFxChoice !== 'undefined' && _asbFxChoice !== 'auto')) return;
   if (!force && asbJankNow() - j.endAt < j.GAP_MS) return;
   j.on = true; j.frames = 0; j.seen = 0; j.slow = 0; j.last = 0; j.epoch = -1;
   try { requestAnimationFrame(asbJankFrame); } catch (e) { j.on = false; }
@@ -10830,10 +11181,20 @@ function liveMonitorSchedule(delay) {
     if (navWait > 0) { liveMonitorSchedule(navWait); return; }
     const touchWait = asbTouchReadDelay(ASB_POLL_TOUCH_GAP_MS);
     if (touchWait > 0) { liveMonitorSchedule(touchWait); return; }
+    /* webui-perf P2: while the stream brings frames, this timer only watches it. A stream
+     * silent for too long is given up for the session and the timed reads take over. */
+    if (typeof _lvStream !== 'undefined' && _lvStream.on) {
+      const quiet = Date.now() - (_lvStream.lastAt || _lvStream.startAt);
+      const limit = _lvStream.lastAt ? LV_STREAM_QUIET_MS : LV_STREAM_FIRST_MS;
+      if (quiet < limit && _lvStream.profile === _selectedProfile) { liveMonitorSchedule(limit - quiet + 50); return; }
+      if (quiet >= limit) _lvStream.off = true;
+      lvStreamStop();
+    }
     /* Stock keeps its existing ten-second ROM cache; this additional call reuses that sample
      * instead of forcing another shell. */
     if (_selectedProfile === 'stock') pollStockTelemetry(true);
     Promise.resolve(pollLive(true)).then(function () {
+      if (typeof lvStreamStart === 'function') lvStreamStart();
       lviSample(); liveMonitorSchedule();
     }, function () {
       lviSample(); liveMonitorSchedule();
@@ -10871,6 +11232,129 @@ function livePollTrack(signature, visible, prime, success) {
    * request an immediate catch-up through the same single timeout owner. */
   _livePollMeta.nextDelay = 5000;
   return false;
+}
+/* webui-perf P2: Monitor as a stream.
+ *
+ * Every Monitor refresh used to start a new root shell (ksu.exec, holding the page while it
+ * ran) - twelve a minute at the 5 s pace. Where the manager has ksu.spawn, one shell now runs
+ * for about a minute: it sleeps the interval, reads the same parts the timed pass reads
+ * (state, drain meter, learner, status, recovery, LPM, GPU clock; the ROM snapshot on Battery,
+ * Balanced and Performance at most every 10 s, refreshed every 60 s), prints them with the
+ * batch markers and a frame line, and repeats. The page paints each frame as it arrives -
+ * no shell start, no blocked thread. The pace is the timed pass's: 5 s after a change, then
+ * 10, 15 and 20 s while nothing moves. The first pass on opening stays a plain read (it also
+ * reads the one-time parts); the stream starts after it and is started again while Monitor
+ * stays open.
+ *
+ * Stopping: the page cannot kill a shell, so the loop checks a flag file before every step and
+ * ends by itself after 60 s. Closing Monitor, hiding the WebUI or switching to Stock removes
+ * the flag (one spawned rm); a WebUI killed by the system leaves a loop that finishes its
+ * minute. A stream that brings no frame in time (a manager without streaming, no awk) is not
+ * tried again this session; the timed reads carry on as before. */
+const LV_STREAM_BUDGET_S = 60, LV_STREAM_QUIET_MS = 25000, LV_STREAM_FIRST_MS = 12000;
+const _lvStream = { on: false, seq: 0, token: '', flag: '', buf: '', run: 0, frames: 0, used: 0, starts: 0,
+  restarts: 0, stops: 0, ends: 0, off: false, startAt: 0, lastAt: 0, pending: null, waitT: 0, profile: '' };
+function lvStreamParts() {
+  return [['state', 'cat /dev/.asb/state'], ['learner', 'cat /dev/.asb/learner_state.json'],
+    ['status', MD + '/bin/asb status'], ['recovery', 'cat /dev/.asb/recovery.json'], ['lpm', 'cat /dev/.asb/lpm_mode'],
+    ['gpuclk', 'cat ' + LV_GPU_KGSL + '/devfreq/cur_freq']];
+}
+/* The loop. b holds the parts read every step and decides the pace (the drain meter carries the
+ * uptime and would always differ); the meter rides every 30 s, the ROM snapshot every 10 s with a
+ * refresh every 60 s, as in the timed pass. */
+function lvStreamCmd(token, flag, profile, firstS) {
+  const rom = profile !== 'smart' && profile !== 'stock';
+  const s0 = Math.min(20, Math.max(5, Math.round((Number(firstS) || 5000) / 1000)));
+  const ago = function (ms) { return -Math.min(1000, Math.max(0, Math.round((Date.now() - ms) / 1000))); };
+  return 'F=' + shQuote(flag) + '; printf "" 2>/dev/null > "$F" || exit 0; t=0; i=0; s=' + s0 + '; p=; mt=' + ago(_lvMeter.at) +
+    '; rt=' + ago(_stockTelemetryLastMs) + '; rs=' + ago(_stockSettingsAtMs) + '\n' +
+    'while :; do\n' +
+    ' sleep $s; [ -f "$F" ] || break; t=$((t + s))\n' +
+    ' m=0; if [ $((t - mt)) -ge 30 ]; then mt=$t; m=1; fi\n' +
+    (rom ? ' r=0; if [ $((t - rt)) -ge 10 ]; then rt=$t; r=1; if [ $((t - rs)) -ge 60 ]; then rs=$t; r=2; fi; fi\n' : ' r=0\n') +
+    ' b="$(' + runBatchCmd(lvStreamParts()) + ')"\n' +
+    ' e="$(if [ $m = 1 ]; then ' + runBatchCmd([['meter', LV_METER_CMD]]) + '; fi' +
+    (rom ? '; if [ $r = 2 ]; then ' + runBatchCmd([['rom', stockTelemetryCmd(true)]]) + '; elif [ $r = 1 ]; then ' + runBatchCmd([['rom', stockTelemetryCmd(false)]]) + '; fi' : '') +
+    ')"\n' +
+    " printf '%s\\n%s\\n@@asb-frame:%s:%s\\n' \"$b\" \"$e\" " + shQuote(token) + ' "$i"\n' +
+    ' if [ "$b" = "$p" ]; then if [ $s -lt 10 ]; then n=10; elif [ $s -lt 15 ]; then n=15; else n=20; fi; else n=5; fi\n' +
+    ' p="$b"; i=$((i + 1)); s=$n; [ $t -lt ' + LV_STREAM_BUDGET_S + ' ] || break\n' +
+    'done\n' +
+    'rm -f "$F"';
+}
+function lvStreamUsable() {
+  return !_lvStream.off && _liveOpen && !document.hidden && _selectedProfile !== 'stock' &&
+    typeof asbSpawnUsable === 'function' && asbSpawnUsable();
+}
+function lvStreamStart() {
+  if (_lvStream.on || !lvStreamUsable()) return;
+  const seq = ++_lvStream.seq;
+  const token = Math.random().toString(36).slice(2, 10);
+  const S = _lvStream;
+  S.on = true; S.token = token; S.flag = '/dev/.asb_ui_live_' + token; S.buf = ''; S.run = 0;
+  S.startAt = Date.now(); S.lastAt = 0; S.profile = _selectedProfile; S.starts++;
+  runAsync(lvStreamCmd(token, S.flag, _selectedProfile, _livePollMeta.nextDelay), {
+    kind: 'diag', deadline: (LV_STREAM_BUDGET_S + 35) * 1000, tag: 'spawn:live-stream',
+    onData: function (piece) { if (seq === _lvStream.seq) lvStreamData(piece); }
+  }).then(function (r) {
+    if (seq !== _lvStream.seq) return;
+    const got = _lvStream.run;
+    _lvStream.on = false; _lvStream.ends++;
+    if (!got) { _lvStream.off = true; return; }
+    if (r && r.errno === 0 && lvStreamUsable()) { _lvStream.restarts++; lvStreamStart(); }
+  }, function () { if (seq === _lvStream.seq) { _lvStream.on = false; _lvStream.off = true; } });
+}
+function lvStreamStop() {
+  if (!_lvStream.on) return;
+  const f = _lvStream.flag;
+  _lvStream.seq++; _lvStream.on = false; _lvStream.stops++; _lvStream.pending = null; _lvStream.buf = '';
+  if (_lvStream.waitT) { clearTimeout(_lvStream.waitT); _lvStream.waitT = 0; }
+  if (/^\/dev\/\.asb_ui_live_[a-z0-9]+$/.test(f)) runAsync('rm -f ' + shQuote(f), { tag: 'spawn:live-stop' });
+}
+function lvStreamData(piece) {
+  const S = _lvStream, mark = '@@asb-frame:' + S.token + ':';
+  S.buf += String(piece).split('\x1f').join('\n');
+  let last = null, at;
+  while ((at = S.buf.indexOf(mark)) >= 0 && (at === 0 || S.buf.charAt(at - 1) === '\n')) {
+    const eol = S.buf.indexOf('\n', at);
+    if (eol < 0) break;
+    last = S.buf.slice(0, at);
+    S.buf = S.buf.slice(eol + 1);
+    S.frames++; S.run++;
+  }
+  if (S.buf.length > 4 * 1024 * 1024) S.buf = '';
+  if (last === null) return;
+  S.lastAt = Date.now();
+  S.pending = last;          /* only the newest frame counts; an older unpainted one is dropped */
+  lvStreamConsume();
+}
+/* A frame as the batch result of a timed pass. The parts the timed pass reads only when due
+ * (the drain meter every 30 s, the ROM snapshot every 10 s) are used when due, as before. */
+function lvStreamBatch(text) {
+  const got = runBatchSplit(text), lb = Object.create(null), now = Date.now();
+  Object.keys(got).forEach(function (k) { lb[k] = { errno: 0, stdout: got[k], stderr: '', cache: 'stream' }; });
+  if (lb.meter) { if (now - _lvMeter.at >= 30000 - 1500) _lvMeter.at = now; else delete lb.meter; }
+  if (lb.rom) {
+    if (now - _stockTelemetryLastMs >= STOCK_TELEMETRY_MIN_INTERVAL_MS - 1500) {
+      if (now - _stockSettingsAtMs >= 60000 - 1500) _stockSettingsAtMs = now;
+      _stockTelemetryLastMs = now;
+    } else delete lb.rom;
+  }
+  return lb;
+}
+function lvStreamConsume() {
+  const S = _lvStream;
+  if (!S.pending) return;
+  if (!_liveOpen || document.hidden) { S.pending = null; return; }
+  if (S.profile !== _selectedProfile) { S.pending = null; lvStreamStop(); liveMonitorSchedule(0); return; }
+  const wait = _livePollRun ? 120 : Math.max(asbNavReadDelay(), asbTouchReadDelay(ASB_POLL_TOUCH_GAP_MS));
+  if (wait > 0) {
+    if (!S.waitT) S.waitT = setTimeout(function () { S.waitT = 0; lvStreamConsume(); }, wait);
+    return;
+  }
+  const lb = lvStreamBatch(S.pending);
+  S.pending = null; S.used++;
+  Promise.resolve(pollLive(true, false, lb)).then(lviSample, lviSample);
 }
 /* Declared up here with the other page flags, not next to the report page: navUiDepth()
  * reads it and lives earlier in the file, and a let read before its declaration throws. */
@@ -10942,6 +11426,7 @@ function closeLivePage() {
   _liveOpen = false;
   _livePageSeq++;
   if (_liveTimer) { clearTimeout(_liveTimer); _liveTimer = null; }
+  if (typeof lvStreamStop === 'function') lvStreamStop();
   liveBackgroundSchedule();
   /* Back on Home: the compaction Monitor may have asked for is re-measured, and comes
      off again if the profile list fits without it (fix202). */
@@ -13813,7 +14298,11 @@ const CFG_GROUP_SECTIONS = {
       keys:['UX_MANAGE_OEM_TOGGLES','athena_service','phantom_procs','app_freezer','mmfeed_off'] },
     { id:'diag', icon:'log_detail', titleKey:'cfg_ui_section_diag',
       title:'Diagnostics',
-      keys:['log_level','lsposed_verbose'] }
+      keys:['log_level','lsposed_verbose'] },
+    /* webui-perf P6: the look of this interface (Auto / Full / Simplified), a WebUI-only choice. */
+    { id:'webui', icon:'panel', titleKey:'cfg_ui_section_webui',
+      title:'This interface',
+      keys:[], card:'webuifx' }
   ],
   camera: [
     { id:'processing', icon:'camera_level', titleKey:'cfg_camera_section_processing',
@@ -14053,6 +14542,29 @@ let _screenshotApps = [], _screenshotSelected = new Set(), _screenshotAppCache =
 /* Plan 4 L2: the Infirmary only hints at calls without 3G; the fix itself is the option
  * Network → Mobile network → Calls Without 3G. The hint stays hidden unless a SIM has 2G
  * blocked; the status read starts app_process, so it waits for the lazy Infirmary queue. */
+/* webui-perf P6: Auto / Full / Simplified, and below it what the look is now and why. No root
+ * call, no timer: the choice is this WebView's own (localStorage asb_fx_mode). */
+function cfgRenderWebUiFxCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card asb-fx-card'); card.id = 'asbFxCard';
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('panel'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('fx_title', 'Interface look')));
+  head.appendChild(titles); card.appendChild(head);
+  card.appendChild(bfxEl('div', 'bfx-desc', T('fx_desc', 'Simplified drops blur, glow and shadows so the pages draw faster. Auto switches to it by itself when the phone cannot keep up and back after 20 s of smooth frames.')));
+  const seg = bfxEl('div', 'cfg-seg asb-fx-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', T('fx_title', 'Interface look'));
+  [['auto', 'fx_auto', 'Auto'], ['full', 'fx_full', 'Full'], ['reduced', 'fx_reduced', 'Simplified']].forEach(function (o) {
+    const b = bfxEl('button', '', T(o[1], o[2])); b.type = 'button';
+    b.setAttribute('role', 'radio'); b.setAttribute('data-fx-choice', o[0]);
+    b.onclick = function (e) { if (e) e.stopPropagation(); uiSound('option'); asbFxChoose(o[0]); };
+    seg.appendChild(b);
+  });
+  card.appendChild(seg);
+  const st = bfxEl('div', 'bfx-desc asb-fx-state'); st.id = 'asbFxState'; st.setAttribute('role', 'status'); st.setAttribute('aria-live', 'polite');
+  card.appendChild(st);
+  list.appendChild(card);
+  asbFxPaint();
+}
 function cfgRenderCallsHint(list) {
   const card = bfxEl('div', 'cfg-row bfx-card calls-hint-card'); card.id = 'callsHintCard'; card.hidden = true;
   const head = bfxEl('div', 'bfx-head');
@@ -17199,6 +17711,7 @@ function cfgRenderGroup(list, groupId) {
       cfgRenderPackageFixCards(list, sectionItems);
     }
     else if (section.card === 'junkcleanup') cfgRenderJunkCleanupCard(list);
+    else if (section.card === 'webuifx') cfgRenderWebUiFxCard(list);
     else if (section.card === 'camtools') cfgRenderCameraToolsCards(list);
     else if (section.card === 'dspeq') {
       if (typeof cfgRenderDspConsole === 'function') cfgRenderDspConsole(list, sectionItems);
@@ -25477,6 +25990,8 @@ async function asbSavePage(kind) {
   const k = ASB_SAVE_PAGES[kind] || ASB_SAVE_PAGES.report;
   const body = _el(k.body);
   const raw = k.raw();
+  /* webui-perf P5: the saved text is read from the page; a report still moving in is awaited. */
+  if (kind === 'report' && typeof _lrRenderBusy !== 'undefined' && _lrRenderBusy) await _lrRenderBusy;
   const ready = !!k.data();
   if (!body || !ready) { toast(T('page_save_empty', 'Nothing to save yet - wait until the page has loaded.'), 'error'); return; }
   const btn = _el(k.btn); if (btn) btn.disabled = true;
@@ -25729,7 +26244,7 @@ function asbPageJump(items, label, extraClass) {
   const nav = document.createElement('div');
   const dock = ['report-nav', 'zy-page-nav', 'dev-page-nav', 'cfg-page-nav'].indexOf(extraClass) >= 0;
   nav.className = 'lgr-jump' + (extraClass ? ' ' + extraClass : '');
-  nav._asbJumpButtons = [];
+  nav._asbJumpButtons = []; nav._asbJumpItems = items;
   if (nav.setAttribute) {
     nav.setAttribute('role', 'navigation');
     nav.setAttribute('aria-label', label);
@@ -29261,7 +29776,11 @@ function logReportCachedPaint(cache, refreshing) {
   if (!d.ok) return false;
   const reuse = body.children.length > 0 && window._asbLogReportData && window._asbLogReportRaw === cache.raw;
   window._asbLogReportRaw = cache.raw; window._asbLogReportAt = cache.t;
-  if (!reuse) logReportRender(d);
+  if (!reuse) {
+    /* webui-perf P5: built in slices; until the swap the loading card holds an empty page. */
+    if (!body.children.length && typeof logReportLoading === 'function') logReportLoading(body);
+    logReportRender(d, { progressive: true });
+  }
   body.classList.remove('lv-stale'); body.dataset.lrShown = '1'; body.dataset.lrAt = String(cache.t);
   status.textContent = refreshing === false
     ? T('lr_snapshot_status', 'Snapshot from %s · tap Refresh to collect again').replace('%s', deviceInfoStamp(cache.t))
@@ -29308,7 +29827,7 @@ async function asbLogReportLoad() {
       else { status.textContent = ''; body.textContent = ''; body.appendChild(logReportNote(T('lr_failed', 'Could not read the log data.'), true)); }
       asbUiFrame.request(asbFitPages); return;
     }
-    logReportRender(d);
+    await logReportRender(d, { progressive: true });
     body.classList.remove('lv-stale'); body.dataset.lrShown = '1'; body.dataset.lrAt = String(window._asbLogReportAt || Date.now());
     asbUiFrame.request(asbFitPages);
   } finally {
@@ -30744,10 +31263,122 @@ function logReportLiveCfg(d) {
   });
   return d;
 }
-function logReportRender(d) {
-  logReportLiveCfg(d);
-  asbPageJumpClear(_el('reportPage'));
+/* webui-perf P5: the report is built in pieces.
+ *
+ * logReportRenderSteps is the report builder itself, unchanged except that it stops (yield)
+ * after each section it adds. logReportRender(d) runs it to the end at once, exactly as before
+ * (every caller and test that builds a report synchronously). The report page passes
+ * { progressive: true }: the sections are then built into a detached container in slices of at
+ * most LR_SLICE_MS with the event loop free in between (taps, Back and the slide are served),
+ * while the snapshot or the loading card already on screen stays. The layers, dock and labels
+ * are then arranged off the page as well (logReportFinalizeLayout), and the finished report
+ * replaces the old one a few sections per frame - the first screen at once - so no frame has
+ * to style and lay out the whole report. The result is the same markup as the report built at
+ * once. A newer render drops an unfinished one. Search, export and the saved copy read the
+ * data (window._asbLogReportData / _asbLogReportRaw), never the markup. */
+const LR_SLICE_MS = 12, LR_ATTACH_FRAME = 3;
+let _lrRenderSeq = 0, _lrRenderBusy = null;
+const _lrRenderPerf = { renders: 0, slices: 0, maxSliceMs: 0, swaps: 0, dropped: 0 };
+function logReportRender(d, opt) {
   const body = _el('reportBody');
+  _lrRenderSeq++;
+  if (!opt || !opt.progressive) {
+    asbPageJumpClear(_el('reportPage'));
+    const job = logReportRenderSteps(d, body);
+    while (!job.next().done) { /* every section, now */ }
+    logReportFinalizeLayout(body, d);
+    return null;
+  }
+  const job = logReportRenderProgressive(d, body, _lrRenderSeq);
+  _lrRenderBusy = job;
+  job.then(function () { if (_lrRenderBusy === job) _lrRenderBusy = null; });
+  return job;
+}
+function logReportRenderProgressive(d, body, seq) {
+  const tmp = document.createElement('div');
+  const job = logReportRenderSteps(d, tmp);
+  _lrRenderPerf.renders++;
+  return new Promise(function (resolve) {
+    const stale = function () {
+      if (seq === _lrRenderSeq) return false;
+      _lrRenderPerf.dropped++; resolve(false); return true;
+    };
+    /* 3. The finished, laid-out report moves in one shown section per frame (the notes, the
+     * level switch and the jump bar come with the first) or three folded ones (only their
+     * titles on screen), so no single frame has to style and lay out the whole report. */
+    const attach = function () {
+      if (stale()) return;
+      asbPageJumpClear(_el('reportPage'));
+      body.textContent = '';
+      ['short', 'mid', 'all'].forEach(function (x) { body.classList.toggle('lgr-lvl-' + x, tmp.classList.contains('lgr-lvl-' + x)); });
+      body._lrNav = tmp._lrNav; tmp._lrNav = null;
+      const kids = Array.prototype.slice.call(tmp.children);
+      const lv = body.classList.contains('lgr-lvl-all') ? 'all' : (body.classList.contains('lgr-lvl-mid') ? 'mid' : 'short');
+      const shown = function (e) {
+        if (!e.classList || !e.classList.contains('lgr-sec') || e.classList.contains('lgr-open')) return !!e.classList;
+        if (e.classList.contains('lgr-L3')) return lv === 'all';
+        if (e.classList.contains('lgr-L2')) return lv !== 'short';
+        return true;
+      };
+      let i = 0;
+      const step = function () {
+        if (stale()) return;
+        /* A shown section (the lead included) weighs a frame, a folded one or a layer title a
+         * third of it (its children still get a style each), the notes, switch and dock nothing. */
+        let w = 0;
+        while (i < kids.length) {
+          const e = kids[i], c = e.classList;
+          const cost = !c || !e.id || c.contains('lgr-level') || c.contains('lgr-jump') ? 0 :
+            (c.contains('lgr-layer') || (c.contains('lgr-sec') && !shown(e)) ? 1 : LR_ATTACH_FRAME);
+          if (w && w + cost > LR_ATTACH_FRAME) break;
+          body.appendChild(e); i++; w += cost;
+          /* The dock's own frame callback ran while it was off the page: it moves to the
+           * bottom of the screen from the next frame instead. */
+          if (c && c.contains('lgr-jump') && e._asbJumpItems && typeof requestAnimationFrame === 'function')
+            requestAnimationFrame(function () { asbPageJumpWatch(e, e._asbJumpItems); });
+        }
+        _lrRenderPerf.slices++;
+        if (i < kids.length) {
+          if (document.hidden || typeof requestAnimationFrame !== 'function') setTimeout(step, 0);
+          else requestAnimationFrame(step);
+          return;
+        }
+        _lrRenderPerf.swaps++;
+        /* One more frame: the jump dock moves out of the report in a frame callback, and Save
+         * (which waits for this) must read the report as it stays on screen. */
+        if (document.hidden || typeof requestAnimationFrame !== 'function') resolve(true);
+        else requestAnimationFrame(function () { resolve(true); });
+      };
+      step();
+    };
+    /* 1. The sections are built off the page in slices of at most LR_SLICE_MS. */
+    const slice = function () {
+      if (stale()) return;
+      const t0 = performance.now();
+      let done = false;
+      try {
+        do { done = job.next().done; } while (!done && performance.now() - t0 < LR_SLICE_MS);
+      } catch (e) {
+        if (typeof asbUiErr === 'function') asbUiErr('report-build', e);
+        done = true;
+      }
+      const ms = performance.now() - t0;
+      _lrRenderPerf.slices++; if (ms > _lrRenderPerf.maxSliceMs) _lrRenderPerf.maxSliceMs = Math.round(ms);
+      if (!done) { setTimeout(slice, 0); return; }
+      /* 2. Layers, dock and labels are arranged off the page too, then it moves in - from the
+       * next frame, so this script and the first frame's style work are not one long task. */
+      setTimeout(function () {
+        if (stale()) return;
+        try { logReportFinalizeLayout(tmp, d); } catch (e) { if (typeof asbUiErr === 'function') asbUiErr('report-build', e); }
+        if (document.hidden || typeof requestAnimationFrame !== 'function') setTimeout(attach, 0);
+        else requestAnimationFrame(attach);
+      }, 0);
+    };
+    slice();
+  });
+}
+function* logReportRenderSteps(d, body) {
+  logReportLiveCfg(d);
   const status = _el('reportStatus');
   const meta = d.sections.meta || {};
   const rec = d.sections.recorder || {};
@@ -30756,6 +31387,7 @@ function logReportRender(d) {
   const analysis = logReportAnalyze(d);
   d.analysis = analysis;
   window._asbLogReportData = d;
+  yield;   /* the analysis is the largest single step */
   if (rec.state === 'stale') {
     status.textContent = logReportT('lr_stale_open', 'recording stalled · no progress for {age} · stage: {stage}', {
       age: logReportDurSec(rec.heartbeat_age_s), stage: String(rec.stage || 'unknown') });
@@ -30819,14 +31451,17 @@ function logReportRender(d) {
   }
   const dash = logReportDashboard(d);
   if (dash) body.appendChild(dash);
+  yield;
   logReportAppendAnalysis(body, d, analysis);
   const details = document.createElement('div'); details.className = 'lgr-details-anchor'; details.id = 'lgr-details';
   const detailsTitle = document.createElement('div'); detailsTitle.className = 'lgr-details-title';
   detailsTitle.textContent = T('lr_sec_details', '🔎 Technical evidence'); details.appendChild(detailsTitle);
   details.appendChild(logReportNote(T('lr_details_note', 'Measured values behind the summary. Rates apply only to their stated windows.')));
   body.appendChild(details);
+  yield;
   const tweakEvidence = logReportTweakEvidence(d);
   if (tweakEvidence) body.appendChild(tweakEvidence);
+  yield;
   const drain = d.sections.drain || null;
   const cover = d.sections.cover || null;
   const night = d.sections.night || null;
@@ -31030,7 +31665,9 @@ function logReportRender(d) {
           lit: String(aod.lit), of: String(aod.of) }), (+aod.of || 0) >= 20 && (+aod.lit || 0) * 100 >= 20 * (+aod.of || 0)));
     }
     body.appendChild(s);
+    yield;
     if (sDev.children.length > 1) body.appendChild(sDev);
+    yield;
   }
   /* fix207: the night gets its own section when a real night was captured - total spend,
      why it was what it was (awake vs deep sleep, current, radio, temperatures) and who
@@ -31105,6 +31742,7 @@ function logReportRender(d) {
       s.appendChild(asbPageJump([['lgr-wake', T('lr_sec_wake', '⏰ What kept the phone awake')],
         ['lgr-dash', T('lr_dash_todo', 'What to change')]], T('dev_nav_title', 'Jump to'), 'lgr-night-links'));
     body.appendChild(s);
+    yield;
   }
   /* fix206: per-profile comparison - the answer to "how does Smart really differ from
      Performance on MY phone". Only for a day that actually ran two or more profiles;
@@ -31128,6 +31766,7 @@ function logReportRender(d) {
        T('lr_th_onscreen', 'Screen %/h'), T('lr_th_idle', 'Idle %/h')], rows, [1, 2, 3]));
     s.appendChild(logReportNote(T('lr_prof_note', 'Only the minutes each profile was actually active count; charging time is excluded.')));
     body.appendChild(s);
+    yield;
   }
   /* fix207: the whole day phase by phase - where the time went and what each stretch
      cost (or gained, on the charger). This is the ledger itself, aggregated. */
@@ -31156,6 +31795,7 @@ function logReportRender(d) {
       [T('lr_th_phase', 'Phase'), T('lr_th_time', 'Time'), T('lr_th_drop', 'Drain'), T('lr_th_capture_share', 'Share')], rows, [1, 2, 3]));
     s.appendChild(logReportNote(T('lr_ph_note', 'Every stretch of the day, longest first; a plus is charge gained on the charger. Share is the phase\'s part of all positive battery-percent steps in this capture, not a causal energy allocation.')));
     body.appendChild(s);
+    yield;
   }
   /* fix200: smoothness, with the per-app frame table - the real numbers, not vibes. */
   if (jank || d.japps.length || d.sections.bhold || (d.bhv || []).length) {
@@ -31280,7 +31920,9 @@ function logReportRender(d) {
       });
     }
     body.appendChild(s);
+    yield;
     if (sd.children.length > 1) body.appendChild(sd);
+    yield;
   }
   /* fix200: what the panel ran at, and what each rate cost. */
   if (d.hzs.length || ltpo) {
@@ -31304,6 +31946,7 @@ function logReportRender(d) {
         'The watcher being enabled does not prove that a compatible video window occurred or that battery was saved. Its decision reason is not exposed by this capture.')));
     }
     body.appendChild(s);
+    yield;
   }
   /* fix200: what Smart has already figured out - records and the smoothness learner.
      fix321: on a manual-profile capture the card may still appear, but only with an explicit
@@ -31348,9 +31991,11 @@ function logReportRender(d) {
        hours (the owner's debug13: started on Battery, switched to Smart mid-day) is not
        "a capture under a different profile" - say it only when Smart never really ran. */
     body.appendChild(s);
+    yield;
   }
   const zygiskCard = logReportZygisk(d);
   if (zygiskCard) body.appendChild(zygiskCard);
+  yield;
   /* fix200: ASB's own bill - the answer to "and what does the module itself eat?". */
   if (cost) {
     const s = logReportSec(T('lr_sec_asb', '⚙️ ASB own cost')); s.id = 'lgr-asb';
@@ -31360,6 +32005,7 @@ function logReportRender(d) {
     if ((+cost.writes_h || 0) > 0) s.appendChild(logReportRow(T('lr_cost_writes', 'Frequency writes per hour'), String(cost.writes_h)));
     if ((+cost.wakes_h || 0) > 0) s.appendChild(logReportRow(T('lr_cost_wakes', 'Timer wakeups per hour'), String(cost.wakes_h)));
     body.appendChild(s);
+    yield;
   }
   {
     const s = logReportSec(T('lr_sec_wake', '⏰ What kept the phone awake')); s.id = 'lgr-wake';
@@ -31440,7 +32086,9 @@ function logReportRender(d) {
         logReportDur(w.min), w.min >= 60));
     });
     body.appendChild(s);
+    yield;
     if (wDev.children.length > 1) body.appendChild(wDev);
+    yield;
   }
   /* fix248: Bluetooth in the report. A link that drops and a stream that pauses feel the same
      in the ear; the capture tells them apart - the media profile going away is a disconnect,
@@ -31465,6 +32113,7 @@ function logReportRender(d) {
     if ((+bt.lost || 0) > 0)
       s.appendChild(logReportNote(T('lr_bt_lost_note', 'A lost link is range, a body or wall in the way, or a busy 2.4 GHz band - nothing ASB does.')));
     body.appendChild(s);
+    yield;
   }
   /* V66 test36: the codec / sample-rate timeline of the infinite log (asb_log_stack.sh) - the
      "192 kHz does not always hold" question, across playback starts, route changes and boots. */
@@ -31486,6 +32135,7 @@ function logReportRender(d) {
     s.appendChild(logReportRow(T('lr_btc_boots', 'Boots in the capture'), String(+btc.boots || 0)));
     s.appendChild(logReportNote(T('lr_btc_note', 'A few seconds at 96 kHz when playback starts that a renegotiation corrects is the Bluetooth stack; a lasting drop or a stopped helper is the case to send. Details: codec_timeline.tsv and codec_ledger.tsv in the capture.')));
     body.appendChild(s);
+    yield;
   }
   /* V66 test36: the KRILIKD kernel + KriZygisk stack per boot of the infinite log. */
   const stx = d.sections.stackx || null;
@@ -31502,9 +32152,11 @@ function logReportRender(d) {
     logReportStackRows(stx).forEach(function (r) { s.appendChild(r); });
     s.appendChild(logReportNote(logReportT('lr_stx_note', '{n} snapshot(s) over {b} boot(s): at the start, at every boot and at every change. Details: stack_timeline.txt in the capture.', { n: String(+stx.snaps || 0), b: String(+stx.boots || 0) })));
     body.appendChild(s);
+    yield;
   }
   const ksl = logReportKernelSleep(d);
   if (ksl) body.appendChild(ksl);
+  yield;
   const ktomb = d.sections.ktomb || null;
   if (crash || sysui || ktomb) {
     const s = logReportSec(T('lr_sec_crash', '💥 Errors & crashes')); s.id = 'lgr-crash';
@@ -31533,6 +32185,7 @@ function logReportRender(d) {
       s.appendChild(logReportNote(logReportT('lr_sysui_hooks_note', 'Code other apps load into SystemUI: {hooks}. Every hook adds work to each status-bar redraw.',
         { hooks: String(sinj.hooks) })));
     body.appendChild(s);
+    yield;
   }
   if (thermal || throttle || heat) {
     const s = logReportSec(T('lr_sec_thermal', '🌡️ Thermals & throttling')); s.id = 'lgr-thermal';
@@ -31590,15 +32243,19 @@ function logReportRender(d) {
       s.appendChild(logReportNote(T('lr_clamp_none', 'No thermal throttling detected.')));
     }
     body.appendChild(s);
+    yield;
   }
   /* fix213 (audit 8.2) -> report plan I6: what changed against the earlier finished recordings.
      fix248: only comparable recordings; fix242/fix338: day drain only from dm=3 lines. */
   const chgSec = logReportWhatChanged(d, analysis);
   if (chgSec) body.appendChild(chgSec);
+  yield;
   const advSec = logReportAdviceCheck(d, analysis);
   if (advSec) body.appendChild(advSec);
+  yield;
   const empSec = logReportEmptyNotes(d);
   if (empSec) body.appendChild(empSec);
+  yield;
   if (analysis.observations.length) {
     const s = logReportSec(T('lr_sec_observations', '💡 Other observations')); s.id = 'lgr-observations';
     analysis.observations.forEach(function (tip) {
@@ -31617,6 +32274,7 @@ function logReportRender(d) {
       s.appendChild(row);
     });
     body.appendChild(s);
+    yield;
   }
   d._watch = logReportWatch(d, analysis);
   if (d._watch.length) {
@@ -31624,8 +32282,8 @@ function logReportRender(d) {
     s.appendChild(logReportNote(T('lr_watch_note', 'The report broke its own consistency rules below. The figures are shown as measured; the rule names are for the developer and are saved with the raw data.'), true));
     d._watch.forEach(function (x) { s.appendChild(logReportRow(x.rule, x.detail, true)); });
     body.appendChild(s);
+    yield;
   }
-  logReportFinalizeLayout(body, d);
 }
 
 /* Owner's Termux checks: the stack state the recorder now snapshots (caps tokens, KriZygisk's
@@ -31886,7 +32544,11 @@ function logReportLevelBar(body) {
   let cur = 'short';
   try { cur = localStorage.getItem('asb_lr_level') || 'short'; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (['short', 'mid', 'all'].indexOf(cur) < 0) cur = 'short';
+  /* webui-perf P5: a report laid out off the page and moved in afterwards: the switch acts on
+   * the report body it sits in, not on the container it was made in. */
+  const host = function () { return (bar.isConnected && bar.closest && bar.closest('#reportBody')) || body; };
   const set = function (lv) {
+    const body = host();
     ['short', 'mid', 'all'].forEach(function (x) { if (body.classList) body.classList.remove('lgr-lvl-' + x); });
     if (body.classList) body.classList.add('lgr-lvl-' + lv);
     bar._btns.forEach(function (b) { if (b._lv === lv) b.classList.add('on'); else b.classList.remove('on'); });
@@ -32478,14 +33140,17 @@ function homeOffFigure(profile) {
   return lvPrimaryOffFigure(profile);
 }
 function homeMeterPaint() {
+  const snap = {};
   document.querySelectorAll('.pmeta[data-meter]').forEach(function (box) {
     const prof = box.getAttribute('data-meter');
     const on = lvOnFigure(prof), off = homeOffFigure(prof);
     box.textContent = '';
+    if (box.classList) box.classList.remove('asb-snap-old');
     if (!on && !off) { box.hidden = true; return; }
     const onTip = on ? lvOnTip(on) : '';
     [['sun', on ? (on.upper ? '<' : '') + lvPct(on.x, 10, 1) : '', onTip], ['theme_moon', off ? off.t : '', off ? off.tip : '']].forEach(function (c) {
       if (!c[1]) return;
+      (snap[prof] || (snap[prof] = [])).push([c[0], String(c[1]).slice(0, 24)]);
       const chip = document.createElement('span');
       chip.className = 'pmeta-chip';
       chip.innerHTML = techIcon(c[0]);
@@ -32495,6 +33160,7 @@ function homeMeterPaint() {
     });
     box.hidden = false;
   });
+  if (typeof _homeSnap !== 'undefined' && _homeSnap.fresh) homeSnapSave('meters', { lang: ASB_LANG, chips: snap });
   asbUiFrame.request(asbFitPages);
 }
 async function homeMeterRefresh(force) {
@@ -32774,6 +33440,31 @@ window.addEventListener('resize', function () { asbHeaderFitSoon(); });
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { asbHeaderFitSoon(true); }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   asbHeaderFitSoon(true);
+})();
+
+/* webui-perf P7: the closed pages give their compositor layers back (see .live-page). A page
+ * that loses .open keeps the layer hint while its slide runs - until its opacity transition
+ * ends, or 900 ms at most - so the closing animation is composited as before. One observer
+ * for the five pages; every code path that opens or closes a page goes through the class. */
+(function asbPageLayers() {
+  if (typeof MutationObserver !== 'function' || !document.querySelectorAll) return;
+  const end = function (p) { clearTimeout(p._asbLayerT); p._asbLayerT = 0; p.classList.remove('asb-page-moving'); };
+  const mo = new MutationObserver(function (list) {
+    list.forEach(function (m) {
+      const p = m.target, was = /(^|\s)open(\s|$)/.test(m.oldValue || ''), is = p.classList.contains('open');
+      if (was && !is) {
+        if (!p.classList.contains('asb-page-moving')) p.classList.add('asb-page-moving');
+        clearTimeout(p._asbLayerT);
+        p._asbLayerT = setTimeout(function () { end(p); }, 900);
+      } else if (is && p.classList.contains('asb-page-moving')) end(p);
+    });
+  });
+  document.querySelectorAll('.live-page').forEach(function (p) {
+    mo.observe(p, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+    p.addEventListener('transitionend', function (ev) {
+      if (ev.target === p && ev.propertyName === 'opacity' && !p.classList.contains('open')) end(p);
+    });
+  });
 })();
 
 function asbNavGo(target) {
@@ -33274,6 +33965,11 @@ function renderSmartSubLine(kv) {
       smartSub.textContent = T('smart_disabled', 'disabled \u00b7 tap to enable');
     }
     asbHomeValueResolve(smartSub);
+    if (typeof _homeSnap !== 'undefined' && _homeSnap.fresh) {
+      const keep = {};
+      Object.keys(kv || {}).forEach(function (k) { if (/^(smart_|smooth_)/.test(k) || k === 'vendor_clamp_1h' || k === '_smartPending') keep[k] = typeof kv[k] === 'number' ? kv[k] : String(kv[k]).slice(0, 40); });
+      homeSnapSave('smart', keep);
+    }
   } catch(e) {}
 }
 
@@ -34022,7 +34718,9 @@ async function pollLive(visible, prefetch) {
     /* Collection happens once per pass, after the governor state is read - see the call
      * further down. Calling it here as well would double the /sys reads for nothing. */
     /* fix278: every read of this pass shares one root shell (was five, every 3 s). */
-    const _lb = await runBatch(liveBatchParts(visible, prime));
+    /* webui-perf P2: a Monitor stream frame arrives as the batch already read (third
+     * argument, lvStreamConsume; the two-argument signature is what the other callers use). */
+    const _lb = arguments[2] || await runBatch(liveBatchParts(visible, prime));
     /* A page change invalidates only this read-only paint. The shell was never a dangerous
      * system operation and is allowed to finish; its stale result cannot repaint a newly
      * reopened Monitor. Only the explicit splash prefetch may paint a still-closed page. */
@@ -34765,6 +35463,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (_liveTimer) { clearTimeout(_liveTimer); _liveTimer = null; }
     if (_liveBgTimer) { clearTimeout(_liveBgTimer); _liveBgTimer = null; }
+    if (typeof lvStreamStop === 'function') lvStreamStop();
     return;
   }
   if (_liveOpen) liveMonitorSchedule(0);
@@ -35023,8 +35722,41 @@ setTimeout(asbHomeReveal, 1600);
 
 // ── localized boot: wait for the non-blocking locale pair, including when
 // DOMContentLoaded happened before the local files finished reading ──
+/* webui-perf N6: the page, app.js and the translations of a build carry one tag
+ * (tools/asb_build_webui.py). A WebView can still hand out an old page with a new script, or
+ * old strings, right after a module update; the interface then asks to be reopened instead
+ * of running half old and half new. The repository source carries the placeholder and is
+ * not checked. */
+let _asbBuildState = '';
+function asbBuildMismatch() {
+  if (ASB_WEBUI_TAG.charAt(0) === '@') return '';
+  const m = document.querySelector('meta[name="asb-build"]');
+  if (!m || m.getAttribute('content') !== ASB_WEBUI_TAG) return 'page';
+  const L = I18N[ASB_LANG], E = I18N.en;
+  if ((L && L._asb_build != null && L._asb_build !== ASB_WEBUI_TAG) || (E && E._asb_build != null && E._asb_build !== ASB_WEBUI_TAG)) return 'strings';
+  return '';
+}
+function asbBuildCheck() {
+  const why = asbBuildMismatch();
+  _asbBuildState = why || (ASB_WEBUI_TAG.charAt(0) === '@' ? 'source' : 'ok');
+  if (!why || _el('asbBuildStale')) return !why;
+  const box = document.createElement('div'); box.id = 'asbBuildStale'; box.className = 'asb-build-stale';
+  box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'asbBuildStaleTitle');
+  const card = document.createElement('div'); card.className = 'asb-build-stale-card';
+  const t = document.createElement('div'); t.id = 'asbBuildStaleTitle'; t.className = 'asb-build-stale-title';
+  t.textContent = T('ui_stale_title', 'The interface was updated');
+  const b = document.createElement('div'); b.className = 'asb-build-stale-body';
+  b.textContent = T('ui_stale_body', 'This window mixes files of two ASB versions. Close it and open it again so that everything works.');
+  const r = document.createElement('button'); r.type = 'button'; r.className = 'asb-build-stale-btn';
+  r.textContent = T('ui_stale_reload', 'Reload');
+  r.onclick = function () { try { location.reload(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } };
+  card.appendChild(t); card.appendChild(b); card.appendChild(r); box.appendChild(card); document.body.appendChild(box);
+  setTimeout(function () { try { r.focus(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }, 0);
+  return false;
+}
 (function() {
   function boot() {
+    try { asbBuildCheck(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     try {
       applyStaticI18n();
       zygiskHeaderInit();
@@ -35037,6 +35769,8 @@ setTimeout(asbHomeReveal, 1600);
         });
       }
     } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+    /* webui-perf S4: the saved snapshot, when the first root read has not answered yet. */
+    try { homeSnapPaint(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     asbHomeReveal();
     /* Live update status (V66 test36): one small read once the strings are loaded, also on the
      * first opening after a reboot (the boot intro skips the cache warm-up); the note stays
