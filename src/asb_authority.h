@@ -387,7 +387,7 @@ static void asb_au_verdict(asb_au_app_t *a, long wall) {
                  a->fr[0] >= ASB_AU_MIN_FR && a->fr[1] >= ASB_AU_MIN_FR;
     int full = a->win[0] >= ASB_AU_MAX_WIN && a->win[1] >= ASB_AU_MAX_WIN;
     if (!enough && !full) return;
-    double m0 = a->win[0] ? a->mw[0] / a->win[0] : 0.0, m1 = a->win[1] ? a->mw[1] / a->win[1] : 0.0;
+    double m0 = a->win[0] ? (double)a->mw[0] / (double)a->win[0] : 0.0, m1 = a->win[1] ? (double)a->mw[1] / (double)a->win[1] : 0.0;
     asb_g3_read_t base, at, now;
     asb_g3_unknown(&base); asb_g3_unknown(&at); asb_g3_unknown(&now);
     base.jank_x10 = a->fr[0] ? (int)(1000.0 * a->jk[0] / a->fr[0]) : -1;
@@ -602,7 +602,7 @@ static void asb_au_summary_write(long wall) {
     for (int i = 0; i < ASB_AU_APPS; i++) {
         const asb_au_app_t *a = &g_au.app[i];
         if (!a->key) continue;
-        double m0 = a->win[0] ? a->mw[0] / a->win[0] : 0.0, m1 = a->win[1] ? a->mw[1] / a->win[1] : 0.0;
+        double m0 = a->win[0] ? (double)a->mw[0] / (double)a->win[0] : 0.0, m1 = a->win[1] ? (double)a->mw[1] / (double)a->win[1] : 0.0;
         fprintf(f, "r1|%s|%s|%s|cap=%d|qual=%u|win=%u/%u|frames=%u/%u|late_x10=%d/%d|mw=%.0f/%.0f|since=%u|grant=%u|guard=%s\n",
                 a->pkg, g_au_cls_names[a->cls < AUC_N ? a->cls : 0], g_au_state_names[a->state < AU_N ? a->state : 0], a->cap, a->qual,
                 a->win[0], a->win[1], a->fr[0], a->fr[1],

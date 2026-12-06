@@ -799,7 +799,7 @@ static void asb_t5_tick(const asb_mem_in_t *in, int psi) {
     if (g_mem.t5_arm == 1) {
         asb_g3_read_t b, a, n;
         asb_mem_cnt_t bc = { x->warm[0], x->cold[0], x->jfr[0], x->jjk[0] };
-        asb_mem_g3_read(&b, &bc, g_mem_psi_base);
+        asb_mem_g3_read(&b, &bc, (int)g_mem_psi_base);
         asb_mem_g3_read(&a, &g_mem.t5_at, -1);
         asb_mem_g3_read(&n, &now, psi);
         int g = asb_g3_judge(g_mem_g3_t5, &b, &a, &n, in->wall);
@@ -893,7 +893,7 @@ static void asb_mem_tick(const asb_mem_in_t *in) {
     /* G3 for T3/T4 once they act: what happened since they began against everything before */
     if (mode == MM_ACT && g_mem.act_since && !held && (g_mem.cmp_apps > 0)) {
         asb_g3_read_t b, n;
-        asb_mem_g3_read(&b, &g_mem.cmp_base, g_mem_psi_base);
+        asb_mem_g3_read(&b, &g_mem.cmp_base, (int)g_mem_psi_base);
         asb_mem_cnt_t c = asb_mem_cnt_now(0);
         asb_mem_g3_read(&n, &c, psi);
         int g = asb_g3_judge(g_mem_g3_cmp, &b, &b, &n, wall);
