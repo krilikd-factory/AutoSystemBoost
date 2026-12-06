@@ -13,19 +13,19 @@ apply() {
   _intent="$1"
   case "$_intent" in
     daily)
-      sh "$WRITER" set-many perf_ceiling_pct 90 smart_battery_bias 0 thermal_budget_enable 1 shadow_mode 0
+      sh "$WRITER" set-many perf_ceiling_pct 90 smart_goal 0 thermal_budget_enable 1 shadow_mode 0
       ;;
     camera)
-      sh "$WRITER" set-many camera_hold_enable 1 perf_ceiling_pct 100 smart_battery_bias 0 thermal_budget_enable 1 shadow_mode 0
+      sh "$WRITER" set-many camera_hold_enable 1 perf_ceiling_pct 100 smart_goal 0 thermal_budget_enable 1 shadow_mode 0
       ;;
     game)
-      sh "$WRITER" set-many perf_ceiling_pct 100 smart_battery_bias 0 thermal_budget_enable 1 shadow_mode 0
+      sh "$WRITER" set-many perf_ceiling_pct 100 smart_goal 0 thermal_budget_enable 1 shadow_mode 0
       ;;
     travel)
-      sh "$WRITER" set-many perf_ceiling_pct 75 smart_battery_bias 400 thermal_budget_enable 1 shadow_mode 0
+      sh "$WRITER" set-many perf_ceiling_pct 75 smart_goal 67 thermal_budget_enable 1 shadow_mode 0
       ;;
     charging)
-      sh "$WRITER" set-many perf_ceiling_pct 85 smart_battery_bias 0 thermal_budget_enable 1 shadow_mode 0
+      sh "$WRITER" set-many perf_ceiling_pct 85 smart_goal 0 thermal_budget_enable 1 shadow_mode 0
       ;;
     observe)
       sh "$WRITER" set shadow_mode 1

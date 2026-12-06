@@ -14381,7 +14381,7 @@ PY
 # The schema-4 migration turns only the former shipped defaults into Auto.
 sed -n '/^asb_preserve_user_config() {/,/^}/p' "$ROOT/common/install.sh" | sed "s|/data/adb/asb|$T/mig|g" > "$T/fn.sh"
 grep -q 'kernel_timer_migration:off|kernel_sched_nr_migrate:4)' "$T/fn.sh" || fail 'migration case missing'
-grep -q 'echo 4 > ' "$T/fn.sh" || fail 'schema not bumped to 4'
+grep -Eq 'echo [4-9] > ' "$T/fn.sh" || fail 'schema not bumped to 4 or later (Smart V8 stage 5 made it 5)'
 echo 'PASS kernel profile follow: Auto values per profile, exact release elsewhere and under Stock, one-process follow on profile switches, Smart MGLRU left to the governor, RT baseline deferred until post-boot, bounded RT values, safe writer, defaults, lists and schema-4 migration'
 )
 

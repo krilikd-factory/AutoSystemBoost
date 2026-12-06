@@ -917,75 +917,105 @@ static void test_drain_spike_window(void) {
     printf("test_drain_spike_window\n");
     /* drain-spike adds a temporary severity bump on top of budget tiers,
        only while discharging and at/below the budget battery ceiling */
-    g_smart_budget_sev = 0; g_smart_budget_since = 0;
+    g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
     asb_smart_runtime_t rt = {0};
     rt.alpha_battery_x1000 = 300;
     asb_smart_apply_energy_budget(60, 0, 80, 1000000, &rt);
-    EXPECT(rt.budget_severity == 0, "60%% no tier and above ceiling \u2192 sev 0");
+    EXPECT(rt.budget_severity == 0, "60%% no tier and above ceiling → sev 0");
 
-    g_smart_budget_sev = 0; g_smart_budget_since = 0;
+    g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
     asb_smart_runtime_t rt2 = {0};
     rt2.alpha_battery_x1000 = 300;
     asb_smart_apply_energy_budget(40, 0, 80, 1000000, &rt2);
     int base = rt2.budget_severity;
-    EXPECT(base == 0, "40%% at 8%%/h \u2192 5h \u2192 base sev 0");
+    EXPECT(base == 0, "40%% at 8%%/h → 5h → base sev 0");
     /* simulate the governor's spike add */
     if (base < 2) base++;
-    EXPECT(base == 1, "spike bump raises sev 0 \u2192 1");
+    EXPECT(base == 1, "spike bump raises sev 0 → 1");
 
-    g_smart_budget_sev = 0; g_smart_budget_since = 0;
+    g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
 }
 
 static void test_energy_budget(void) {
     printf("test_energy_budget\n");
+    /* Smart V8 stage 5 (A3): one check every half hour, a lean step instead of the 4 h / 2 h tiers */
     time_t t0 = 1000000;
 
-    g_smart_budget_sev = 0; g_smart_budget_since = 0;
+    g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
+    g_budget_until_min = -1; g_budget_long_day_min = -1;
     asb_smart_runtime_t rt = {0};
     rt.alpha_battery_x1000 = 400;
     asb_smart_apply_energy_budget(40, 0, 0, t0, &rt);
-    EXPECT(rt.budget_severity == 0, "no drain history \u2192 budget inactive");
-    EXPECT(rt.budget_pred_h_x10 == -1, "no drain history \u2192 no prediction");
+    EXPECT(rt.budget_severity == 0, "no drain history → budget inactive");
+    EXPECT(rt.budget_pred_h_x10 == -1, "no drain history → no prediction");
 
     asb_smart_apply_energy_budget(40, 0, 80, t0, &rt);
-    EXPECT(rt.budget_pred_h_x10 == 50, "40% at 8%/h \u2192 5.0h predicted");
-    EXPECT(rt.budget_severity == 0, "5h left \u2192 no budget pressure");
-    EXPECT(rt.alpha_battery_x1000 == 400, "inactive budget \u2192 alpha untouched");
+    EXPECT(rt.budget_pred_h_x10 == 50, "40% at 8%/h → 5.0h predicted");
+    EXPECT(rt.budget_severity == 0, "5h left → no budget pressure");
+    EXPECT(rt.alpha_battery_x1000 == 400, "inactive budget → alpha untouched");
+    EXPECT(g_budget_src == BUD_RESERVE && g_budget_need_min == 240 && g_budget_left_min == 300, "no habit, no goal → the 4 h reserve");
 
     asb_smart_apply_energy_budget(30, 0, 100, t0 + 10, &rt);
-    EXPECT(rt.budget_pred_h_x10 == 30, "30% at 10%/h \u2192 3.0h");
-    EXPECT(rt.budget_severity == 1, "3h < 4h target \u2192 warn tier");
-    EXPECT(rt.alpha_battery_x1000 == 600, "warn tier \u2192 alpha floor 600");
+    EXPECT(rt.budget_pred_h_x10 == 30, "30% at 10%/h → 3.0h");
+    EXPECT(rt.budget_severity == 0 && g_smart_budget_lean == 0, "short, but the half hour is not over → no step yet");
+    asb_smart_apply_energy_budget(30, 0, 100, t0 + 1800, &rt);
+    EXPECT(rt.budget_severity == 1 && g_smart_budget_lean == 100, "3h < 4h at the half hour → one lean step");
+    EXPECT(rt.alpha_battery_x1000 == 460, "one step → a tenth of the headroom (400 + 60)");
+    rt.alpha_battery_x1000 = 400;
+    asb_smart_apply_energy_budget(30, 0, 100, t0 + 1900, &rt);
+    EXPECT(g_smart_budget_lean == 100 && rt.alpha_battery_x1000 == 460, "between checks the lean holds");
+    rt.alpha_battery_x1000 = 400;
+    asb_smart_apply_energy_budget(25, 0, 100, t0 + 3600, &rt);
+    EXPECT(g_smart_budget_lean == 300, "short by a quarter (150 of 240 min) → a double step");
 
     rt.alpha_battery_x1000 = 400;
-    asb_smart_apply_energy_budget(20, 0, 110, t0 + 20, &rt);
-    EXPECT(rt.budget_pred_h_x10 == 18, "20% at 11%/h \u2192 1.8h");
-    EXPECT(rt.budget_severity == 2, "under 2h \u2192 emergency tier");
-    EXPECT(rt.alpha_battery_x1000 == 700, "emergency \u2192 alpha floor 700");
+    asb_smart_apply_energy_budget(20, 0, 110, t0 + 3610, &rt);
+    EXPECT(rt.budget_pred_h_x10 == 18, "20% at 11%/h → 1.8h");
+    EXPECT(rt.budget_severity == 2, "under 2h → emergency tier");
+    EXPECT(rt.alpha_battery_x1000 == 700, "emergency → alpha floor 700");
 
     rt.alpha_battery_x1000 = 400;
-    asb_smart_apply_energy_budget(45, 0, 80, t0 + 30, &rt);
-    EXPECT(rt.budget_severity == 2, "improvement inside dwell \u2192 severity held");
+    asb_smart_apply_energy_budget(45, 0, 80, t0 + 3620, &rt);
+    EXPECT(rt.budget_severity == 2, "improvement inside dwell → severity held");
 
     rt.alpha_battery_x1000 = 400;
-    asb_smart_apply_energy_budget(45, 0, 80, t0 + 30 + 200, &rt);
-    EXPECT(rt.budget_severity == 0, "improvement after dwell \u2192 released");
-    EXPECT(rt.alpha_battery_x1000 == 400, "released \u2192 alpha untouched");
+    asb_smart_apply_energy_budget(45, 0, 80, t0 + 3620 + 200, &rt);
+    EXPECT(rt.budget_severity == 1, "improvement after dwell → emergency released, the lean stays");
+    rt.alpha_battery_x1000 = 400;
+    asb_smart_apply_energy_budget(50, 0, 80, t0 + 5400, &rt);
+    EXPECT(g_smart_budget_lean == 200, "half as much again in hand (375 of 240 min) → one step back");
+    asb_smart_apply_energy_budget(50, 0, 80, t0 + 7200, &rt);
+    asb_smart_apply_energy_budget(50, 0, 80, t0 + 9000, &rt);
+    rt.alpha_battery_x1000 = 400;
+    asb_smart_apply_energy_budget(50, 0, 80, t0 + 9100, &rt);
+    EXPECT(g_smart_budget_lean == 0 && rt.budget_severity == 0 && rt.alpha_battery_x1000 == 400, "step by step back to nothing");
 
-    g_smart_budget_sev = 2; g_smart_budget_since = t0;
+    g_smart_budget_sev = 2; g_smart_budget_since = t0; g_smart_budget_lean = 300;
     asb_smart_runtime_t rt2 = {0};
     rt2.alpha_battery_x1000 = 400;
     asb_smart_apply_energy_budget(20, 1, 110, t0 + 5, &rt2);
-    EXPECT(rt2.budget_severity == 0, "charging \u2192 budget off immediately");
+    EXPECT(rt2.budget_severity == 0 && g_smart_budget_lean == 0, "charging → budget off immediately");
 
-    g_smart_budget_sev = 0; g_smart_budget_since = 0;
+    g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
     asb_smart_runtime_t rt3 = {0};
     rt3.alpha_battery_x1000 = 400;
     asb_smart_apply_energy_budget(80, 0, 300, t0, &rt3);
-    EXPECT(rt3.budget_pred_h_x10 == 26, "80% at 30%/h \u2192 2.7h predicted");
-    EXPECT(rt3.budget_severity == 0, "above 50% \u2192 budget never engages");
+    EXPECT(rt3.budget_pred_h_x10 == 26, "80% at 30%/h → 2.7h predicted");
+    EXPECT(rt3.budget_severity == 0, "above 50% → budget never engages");
 
-    g_smart_budget_sev = 0; g_smart_budget_since = 0;
+    /* the user's goal "last until HH:MM" (UTC here): counts at any charge, the lean caps at 0.6 */
+    g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
+    {
+        struct tm tmv; time_t t1 = 1000000; localtime_r(&t1, &tmv);
+        g_budget_until_min = (tmv.tm_hour * 60 + tmv.tm_min + 10 * 60) % 1440;   /* ten hours from now */
+        asb_smart_runtime_t rt4 = {0};
+        for (int i = 0; i < 8; i++) { rt4.alpha_battery_x1000 = 0; asb_smart_apply_energy_budget(80, 0, 150, t1 + i * 1800, &rt4); }
+        EXPECT(g_budget_src == BUD_USER && g_budget_need_min <= 600 && g_budget_need_min >= 600 - 7 * 30 - 1, "the user's time is the goal");
+        EXPECT(g_smart_budget_lean == 600 && rt4.alpha_battery_x1000 == 600, "80% at 15%/h short of 10 h → lean to its cap 0.6");
+        EXPECT(rt4.budget_severity == 1, "the user's goal leans, it is not an emergency");
+        g_budget_until_min = -1;
+    }
+    g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
 }
 
 static void test_session_quality(void) {
@@ -4218,7 +4248,9 @@ G="$ROOT/src/asb_governor.c"
 fail() { echo "FAIL smart night awake: $*" >&2; exit 1; }
 
 grep -q '    asb_smart_night_awake(screen_on, daypart, is_weekend, now);' "$G" || fail "not called in the Smart tick"
-awk '/asb_smart_compute_effective\(b, conf, &g_smart_store, &g_smart_rt\);/{a=NR} /asb_smart_night_awake\(screen_on, daypart, is_weekend, now\);/{b=NR} /if \(g_asb_cfg.smart_battery_bias > 0\) \{/{c=NR} END{exit !(a && b == a + 1 && c > b)}' "$G" \
+# Smart V8 stage 5 (U10): a proof holdout replaces the slot's values with the seeded defaults in
+# one block right after them; the night check still follows the values the slot runs on.
+awk '/asb_smart_compute_effective\(b, conf, &g_smart_store, &g_smart_rt\);/{a=NR} /asb_smart_compute_effective\(asb_smart_lookup_bucket\(&_pf_seed,/{h=NR} /asb_smart_night_awake\(screen_on, daypart, is_weekend, now\);/{b=NR} /if \(g_asb_cfg.smart_battery_bias > 0\) \{/{c=NR} END{exit !(a && h > a && h - a < 10 && b == h + 2 && c > b)}' "$G" \
   || fail "must run right after the slot's own values and before the user's bias"
 grep -q 'smart_night_awake=%d\\nsmart_night_awake_from=%d\\nsmart_night_awake_to=%d' "$G" || fail "state file"
 grep -q '^smart_night_awake=1$' "$ROOT/config/governor.conf" || fail "not shipped on"
@@ -5044,6 +5076,7 @@ typedef struct { int cpu_max[3]; int cpu_min[3]; int uclamp_top_max; int uclamp_
 #define ASB_BATTERY_FLOOR_GPU_MAX_PCT 40
 static struct { int unlock_lift_s, unlock_lift_pct, bat_comfort_temp, main_capacity_parity, smart_recipe_transfer; } g_asb_cfg = { 3, 80, 48, 1, 1 };
 static int g_lab_lift_pct = 0;
+static int g_proof_hold = 0;   /* Smart V8 stage 5 (U10) */
 #define ASB_GL_FILE "/nonexistent/asb_glance_test.bin"
 #include ASB_GL_HDR
 /* Smart V8 (R11): the recipe layer, not loaded here - Battery/Balanced keep their own lift */
@@ -6043,7 +6076,7 @@ grep -Fq '_ri.soc         = metrics.bat.capacity_pct;' "$G" || fail "no charge l
 grep -Fq 'if (_rc_prev_chg == 1 && !metrics.bat.charging) _rc_unplug_ms = _ri.now_ms;' "$G" || fail "the unplug moment is not tracked"
 grep -Fq 'asb_rec_apply_offcaps(&_effective_caps, &fsm, metrics.misc.screen_on);   /* fix184 */' "$G" || fail "screen-off setting not applied before the writer"
 [ "$(grep -c 'asb_rec_apply_offcaps(&_effective_caps, &fsm, metrics.misc.screen_on)' "$G")" -ge 2 ] || fail "the heartbeat write would undo the screen-off setting"
-grep -Fq 'if (screen_on && (g_rec_on_offset != 0 || g_smooth_lean != 0 || g_lab_app_offset != 0)) {' "$G" || fail "screen-on lean not applied in the Smart tick"
+grep -Fq 'if (screen_on && !g_proof_hold && (g_rec_on_offset != 0 || g_smooth_lean != 0 || g_lab_app_offset != 0)) {' "$G" || fail "screen-on lean not applied in the Smart tick (or applied in a U10 holdout)"
 awk '/g_rec_on_applied = _off;/{a=NR} /4\. Safety overrides/{if(a) {print "ok"; exit}}' "$G" | grep -x ok >/dev/null || fail "the lean must come before the safety layers"
 grep -Fq '(!metrics.misc.screen_on || g_mw_active) &&' "$G" || fail "night checks do not keep the night radio mode"
 grep -Fq 'asb_mw_note((long)g_night_on_since, (long)(now - g_night_on_since));' "$G" || fail "night checks are not learned"
@@ -6523,20 +6556,29 @@ int main(void) {
     memset(&rt, 0, sizeof(rt));
     asb_smart_apply_energy_budget(30, 0, 60, t0, &rt);
     if (rt.budget_severity != 0) { puts("5 h left without a habit is not a warning"); bad = 1; }
+    /* Smart V8 stage 5 (A3): the usual charge is checked every half hour; short of it, one lean step */
     g_en_plug_eta_min = 8 * 60; g_en_mix_rate_x10 = 50;
     asb_smart_apply_energy_budget(30, 0, 60, t0 + 1, &rt);
-    if (rt.budget_severity != 1 || g_en_budget_plug != 1) { printf("6 h left, the charger in 8 h: severity %d plug %d\n", rt.budget_severity, g_en_budget_plug); bad = 1; }
+    if (rt.budget_severity != 0 || g_en_budget_plug != 1) { printf("short of the charger, but no half hour yet: severity %d plug %d\n", rt.budget_severity, g_en_budget_plug); bad = 1; }
+    asb_smart_apply_energy_budget(30, 0, 60, t0 + 1800, &rt);
+    if (rt.budget_severity != 1 || g_en_budget_plug != 1 || g_smart_budget_lean != 100 || g_budget_src != BUD_HABIT) { printf("6 h left, the charger in 8 h: severity %d plug %d lean %d\n", rt.budget_severity, g_en_budget_plug, g_smart_budget_lean); bad = 1; }
     g_smart_budget_sev = 0; memset(&rt, 0, sizeof(rt));
     g_en_plug_eta_min = 120; g_en_mix_rate_x10 = 20;
-    asb_smart_apply_energy_budget(30, 0, 100, t0 + 2, &rt);
-    if (rt.budget_severity != 0 || g_en_budget_plug != -1) { printf("15 h left, the charger in 2 h: severity %d plug %d\n", rt.budget_severity, g_en_budget_plug); bad = 1; }
+    asb_smart_apply_energy_budget(30, 0, 100, t0 + 3600, &rt);
+    if (rt.budget_severity != 0 || g_en_budget_plug != -1 || g_smart_budget_lean != 0) { printf("15 h left, the charger in 2 h: severity %d plug %d\n", rt.budget_severity, g_en_budget_plug); bad = 1; }
     g_en_plug_eta_min = 30; g_en_mix_rate_x10 = 10;
-    asb_smart_apply_energy_budget(10, 0, 100, t0 + 3, &rt);
+    asb_smart_apply_energy_budget(10, 0, 100, t0 + 3601, &rt);
     if (rt.budget_severity != 2) { puts("the emergency level was relaxed"); bad = 1; }
     g_smart_budget_sev = 0; memset(&rt, 0, sizeof(rt));
     g_en_plug_eta_min = 8 * 60; g_en_mix_rate_x10 = 50;
-    asb_smart_apply_energy_budget(80, 0, 60, t0 + 4, &rt);
+    asb_smart_apply_energy_budget(80, 0, 60, t0 + 5400, &rt);
     if (rt.budget_severity != 0) { puts("a warning above 50 %"); bad = 1; }
+    /* U4: a trusted long day comes before the usual charge (80 % cap like the habit) */
+    g_smart_budget_sev = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0; memset(&rt, 0, sizeof(rt));
+    g_budget_long_day_min = 10 * 60; g_en_mix_rate_x10 = 80;
+    asb_smart_apply_energy_budget(70, 0, 60, t0 + 7200, &rt);
+    if (g_budget_src != BUD_LONG_DAY || g_budget_need_min != 11 * 60 || rt.budget_severity != 1 || g_en_budget_plug != 0) { printf("long day: src %d need %d sev %d\n", g_budget_src, g_budget_need_min, rt.budget_severity); bad = 1; }
+    g_budget_long_day_min = -1;
     g_smart_trend_slope_mc_min = 2000;
     if (asb_smart_thermal_projection(40, 0) != 44 || asb_smart_thermal_projection(40, 1) != 41) { puts("projection two minutes ahead"); bad = 1; }
     g_smart_trend_slope_mc_min = 9000;
@@ -8027,7 +8069,7 @@ grep -q 'return var < 0.0016 ? ASB_REC_OFF_BLOCK_S / 2 : ASB_REC_OFF_BLOCK_S;' "
 grep -q 'if (ma < 75.0) return ASB_REC_OFF_BLOCK_S;' "$R" || fail "short blocks are not limited to a drain the mAh gauge can resolve"
 grep -q 'asb_rec_off_block_s(ctx) / 2' "$R" || fail "the shortened block's minimum is not half of it"
 G="$ROOT/src/asb_governor.c"
-grep -q 'if (profile_idx == PROFILE_SMART && g_lab_lift_pct > 0) pct = g_lab_lift_pct;' "$G" || fail "the lift share ignores the lab"
+grep -q 'if (profile_idx == PROFILE_SMART && g_lab_lift_pct > 0 && !g_proof_hold) pct = g_lab_lift_pct;' "$G" || fail "the lift share ignores the lab (or runs in a U10 holdout)"
 grep -q '(g_lab_app_front ? g_lab_app_offset : 0)' "$G" || fail "the lean ignores the lab app"
 grep -q 'asb_mem_apply(0, (long)time(NULL));' "$G" || fail "the bus cap is not given back at shutdown"
 grep -q 'if (!asb_fork_budget_take((long)now)) pkg\[0\]' "$ROOT/src/asb_smart.h" || fail "app-lookup forks are not budgeted"
@@ -11526,7 +11568,7 @@ X
   grep -q 'asb_rcp_top_apps(_k, _p, n, wall);' "$G" || fail "the top eight apps are not given to the recipes"
   grep -q 'g_smooth_test_veto = asb_jd_headroom_veto;' "$G" && grep -q 'g_mt_jank_cb = asb_jd_early;' "$G" && grep -q 'g_fb_skip_app = asb_jd_fb_skip;' "$G" || fail "the diagnosis is not wired"
   grep -q 'asb_jd_window(h, g_smooth_win_pkg' "$G" || fail "the smoothness probe windows are not diagnosed"
-  grep -q 'if (screen_on && g_rcp_app_front && !g_lab_app_front && g_rcp_app_offset != 0) {' "$G" || fail "the recipe lean is not applied"
+  grep -q 'if (screen_on && !g_proof_hold && g_rcp_app_front && !g_lab_app_front && g_rcp_app_offset != 0) {' "$G" || fail "the recipe lean is not applied (or applied in a U10 holdout)"
   grep -q '!fsm.thermal_cap && !g_fsm_cooldown_active && !metrics.therm.gpu_thermal_pwrlevel_active) {' "$G" && grep -q 'if (_effective_caps.gpu_min_pct < _gf) _effective_caps.gpu_min_pct = _gf;' "$G" || fail "the GPU floor is not written by the writer under its guards"
   grep -q 'if (bb) pct = asb_rcp_r11_lift_pct(bb, pct, g_asb_cfg.smart_recipe_transfer);' "$G" || fail "the transfer does not reach the wake lift"
   grep -q 'asb_rcp_state(f, g_asb_cfg.smart_gpu_floor, g_asb_cfg.smart_recipe_transfer);' "$G" || fail "no state keys"
@@ -12535,6 +12577,665 @@ X
   done
   grep -q '^wifi_radio|radio|ask|report_only' "$ROOT/runtime/asb_lever_contract.tsv" || fail "wifi_radio is not report-only"
   echo "PASS smart v8 authority: R1 candidate only with the touch owner's lower mode, no test without a grant, arms alternate, only the choice file is written, no-experiment/thermal/video-hold windows skipped, kept in the recipe (refresh_pairs), no difference after 8+8, jank and manual_refresh guards, one test at a time, undo, don't touch, R5 openings, state keys, store restart, 21-day re-check"
+)
+
+t_smart_v8_goal_proof_runtime() (
+  # Smart V8 stage 5 on the REAL governor code. U9: the goal slider replaces the manual bias (an
+  # old config's smart_battery_bias is read as the goal, 600 -> 100) and only new lab verdicts use
+  # its exchange rate: a challenger with fewer janky frames at the same power wins on the goal
+  # score through the same second check, not at the autonomy end, not when it costs more power
+  # than the goal allows. U11: the fleet's hints reorder the trials, never apply. U10: every 20th
+  # session runs on the default recipes, is paired with the learned ones of its kind, and the
+  # line says "saves N % +- M", "no difference" or "needs device data" from the measured numbers
+  # only; a thermal limit ends a holdout, an unusual day takes none. U4: habits by half hour stay
+  # shadow until they predict well, then heavy-ahead / commute (G6) / long day act; A10: the
+  # morning apps and the morning window. U12: a CPU hog (a fake /proc), a screen-off drain twice
+  # its norm and a hot phone at rest make an unusual day; the desk's grant leans for that day only;
+  # a G3 jank guard ends it. The summary for the desk, asbdiag and the WebUI.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL smart v8 goal and proof: $*" >&2; exit 1; }
+  CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+  [ -n "$CC" ] || { echo "SKIP smart v8 goal and proof: no C compiler"; exit 0; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/proc/4242" "$T/proc/77" "$T/desk"
+  cat > "$T/t.c" <<X
+#define ASB_PROOF_FILE "$T/proof.bin"
+#define ASB_HB_FILE "$T/habits.bin"
+#define ASB_UN_FILE "$T/unusual.bin"
+#define ASB_UN_PROC "$T/proc"
+#define ASB_UN_DESK "$T/desk/granted"
+#define ASB_S5_SUMMARY "$T/goal.txt"
+#define ASB_NOEXP_FW_FILE "$T/fw.txt"
+#define TD "$T"
+X
+  cat >> "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHK(c, w) do { if (!(c)) { printf("FAIL %s\n", w); bad++; } } while (0)
+static int has(const char *path, const char *s) {
+    static char b[65536]; FILE *f = fopen(path, "r"); if (!f) return 0;
+    size_t n = fread(b, 1, sizeof(b) - 1, f); fclose(f); b[n] = 0; return strstr(b, s) != NULL;
+}
+static void put(const char *path, const char *s) { FILE *f = fopen(path, "w"); fputs(s, f); fclose(f); }
+
+/* ---- U9: the config ---- */
+static void t_config(void) {
+    asb_runtime_config_t c;
+    asb_config_defaults(&c);
+    CHK(c.smart_goal == 0 && c.smart_battery_bias == 0 && c.smart_proof == 1 && c.smart_unusual == 2 && c.smart_morning == 2 &&
+        c.last_until_min == -1, "defaults: neutral goal, proof on, unusual/morning ask, no time");
+    put(TD "/c1.conf", "smart_battery_bias=600\n");
+    asb_config_defaults(&c); CHK(asb_config_load_file(TD "/c1.conf", &c) == 0, "old config loads");
+    CHK(c.smart_goal == 100 && c.smart_battery_bias == 600, "old smart_battery_bias=600 is the autonomy end (100), the same lean");
+    put(TD "/c2.conf", "smart_battery_bias=300\nsmart_goal=0\n");
+    asb_config_defaults(&c); asb_config_load_file(TD "/c2.conf", &c);
+    CHK(c.smart_goal == 50 && c.smart_battery_bias == 300, "an additive merge's goal=0 next to the old key keeps the old lean");
+    put(TD "/c3.conf", "smart_battery_bias=600\nsmart_goal=-40\nsmart_last_until=07:30\n");
+    asb_config_defaults(&c); asb_config_load_file(TD "/c3.conf", &c);
+    CHK(c.smart_goal == -40 && c.smart_battery_bias == 0, "a set slider wins over the old key; responsiveness has no lean");
+    CHK(c.last_until_min == 450 && !strcmp(c.smart_last_until, "07:30"), "last until 07:30");
+    put(TD "/c4.conf", "smart_battery_bias=0\nsmart_goal=250\nsmart_last_until=25:00\nsmart_unusual=9\n");
+    asb_config_defaults(&c); asb_config_load_file(TD "/c4.conf", &c);
+    CHK(c.smart_goal == 100 && c.last_until_min == -1 && c.smart_unusual == 3, "clamped goal, a bad time is off, levels clamp to 3");
+}
+
+/* ---- U9/W12: the goal score in the lab's verdict ---- */
+static void lab_stats(int k, double power, double jank_pts) {
+    asb_lab_knob_t *kn = &g_lab.k[k]; asb_labx_knob_t *x = &g_labx.k[k];
+    kn->pairs = 6; kn->jank_pairs = 6;
+    kn->pr_mean = power; kn->pr_m2 = 0.0006;   /* a small spread of the power differences */
+    kn->pr_press = 0.0; x->sq_press = 0.0; kn->pr_heat = 0.0; x->sq_heat = 0.0;
+    /* six jank differences alternating around -jank_pts points by one point */
+    double a = -jank_pts / 100.0 + 0.01, b = -jank_pts / 100.0 - 0.01;
+    kn->pr_jank = 3 * a + 3 * b; x->sq_jank = 3 * a * a + 3 * b * b;
+    x->nd = 0;
+}
+static void t_goal(void) {
+    int k = LAB_LIFT;
+    memset(&g_lab, 0, sizeof(g_lab)); memset(&g_labx, 0, sizeof(g_labx));
+    g_lab.k[k].champion = 0; g_lab.k[k].challenger = 1;
+    /* the autonomy end: only power counts, as before */
+    g_goal = 100; lab_stats(k, 0.0, 3.0);
+    unsigned long c0 = g_goal_score_cands;
+    asb_lab_verdict(k, 1000);
+    CHK(g_labx.k[k].stage == 0 && g_lab.k[k].champion == 0 && g_goal_score_cands == c0, "goal 100: 3 points smoother at equal power is no win (the old rule)");
+    /* neutral: the same challenger wins on the score - through the same second check */
+    g_goal = 0; lab_stats(k, 0.0, 3.0);
+    asb_lab_verdict(k, 2000);
+    CHK(g_labx.k[k].stage == 1 && g_lab.k[k].last_verdict == LAB_V_HOLDOUT && g_goal_score_cands == c0 + 1, "neutral: a candidate on the goal score, checked again");
+    CHK(!strcmp(g_goal_last_why, "smoother") && g_goal_last_score >= 4.4 && g_goal_last_score <= 4.6, "score 4.5 % for 3 points at r 0.5");
+    lab_stats(k, 0.0, 3.0);
+    asb_lab_verdict(k, 3000);
+    CHK(g_lab.k[k].champion == 1 && g_lab.k[k].last_verdict == LAB_V_GOAL && g_goal_score_wins == 1, "the repeat holds: won on the goal score");
+    CHK(!strcmp(g_lab_verdict_names[LAB_V_GOAL], "won_goal_score"), "the verdict's name");
+    /* neutral allows 1 % more power, not 2 % */
+    memset(&g_lab, 0, sizeof(g_lab)); memset(&g_labx, 0, sizeof(g_labx));
+    g_lab.k[k].champion = 0; g_lab.k[k].challenger = 1;
+    g_goal = 0; lab_stats(k, 0.02, 3.0);
+    asb_lab_verdict(k, 4000);
+    CHK(g_labx.k[k].stage == 0, "neutral: 2 % dearer is beyond the allowance");
+    /* the responsiveness end allows 2 % */
+    g_goal = -100; lab_stats(k, 0.015, 3.0);
+    asb_lab_verdict(k, 5000);
+    CHK(g_labx.k[k].stage == 1, "responsiveness: 1.5 % dearer and 3 points smoother is a candidate");
+    /* not better beyond the noise: no score */
+    memset(&g_labx, 0, sizeof(g_labx)); g_goal = -100; lab_stats(k, 0.0, 0.5);
+    asb_lab_verdict(k, 6000);
+    CHK(g_labx.k[k].stage == 0, "half a point of jank is noise, not a win");
+    asb_goal_in_t gi; memset(&gi, 0, sizeof(gi));
+    double sc = 0;
+    g_goal = 0; gi.launch_champ_ms = 800; gi.launch_chal_ms = 600;
+    CHK(asb_goal_wins(&gi, &sc) && !strcmp(g_goal_last_why, "faster_launch"), "25 % faster launch at equal power wins at neutral (W12)");
+    gi.launch_chal_ms = 780;
+    CHK(!asb_goal_wins(&gi, &sc), "2.5 % faster is not beyond the launch threshold");
+    g_goal = 0;
+    asb_goal_line(stdout == NULL ? NULL : fopen(TD "/goal_line.txt", "w"));
+}
+
+/* ---- U11: the fleet's order ---- */
+static void t_fleet(void) {
+    put(TD "/fleet.tsv",
+        "# fleet\n"
+        "hint|FAKE_A/35/6.6/s|app1|light|reports=3|wins=2|losses=0|median_gain_x1000=40|rank=1\n"
+        "hint|FAKE_B/35/6.6/s|wake_lift|lift -15|reports=4|wins=4|losses=0|median_gain_x1000=50|rank=1\n"
+        "hint|*/*/*/*|membus_off|bus 50%|reports=7|wins=0|losses=7|median_gain_x1000=0|rank=9\n"
+        "hint|*/*/*/*|radio|5G allowed|reports=9|wins=6|losses=2|median_gain_x1000=30|rank=2\n");
+    asb_fleet_load(TD "/fleet.tsv", "FAKE_A/35/6.6/s");
+    CHK(g_fleet_hints == 4 && g_fleet_match == 3, "four hints, this stack matched");
+    CHK(asb_fleet_rank("app1") == 2 && asb_fleet_rank("radio") == 1 && asb_fleet_rank("membus_off") == -1 && asb_fleet_rank("wake_lift") == 0 &&
+        asb_fleet_rank("membus_on") == 0, "ranks: here 2, fleet 1, nowhere -1; another model's win is no hint here");
+    memset(&g_lab, 0, sizeof(g_lab));
+    for (int i = 0; i < LAB_N; i++) { g_lab.k[i].champion = 0; g_lab.k[i].challenger = 1; }
+    g_lab_on_last_k = -1; g_lab_on_follow = 1;
+    g_lab_on_started[LAB_LIFT] = 100; g_lab_on_started[LAB_MEM_ON] = 200; g_lab_on_started[LAB_APP0] = 300;
+    int c1[3] = { LAB_LIFT, LAB_MEM_ON, LAB_APP0 };
+    unsigned long f0 = g_fleet_first, l0 = g_fleet_later;
+    CHK(asb_lab_pick_on(c1, 3, 1000) == LAB_APP0 && g_fleet_first == f0 + 1, "the knob that won on this stack goes first");
+    g_lab_on_started[LAB_MEM_OFF] = 100; g_lab_on_started[LAB_MEM_MUS] = 200;
+    int c2[2] = { LAB_MEM_OFF, LAB_MEM_MUS };
+    CHK(asb_lab_pick_on(c2, 2, 1000) == LAB_MEM_MUS && g_fleet_later == l0 + 1, "a knob that won nowhere waits behind");
+    g_lab.k[LAB_APP0].converged = 1;
+    CHK(asb_lab_pick_on(c1, 3, 1000) == LAB_LIFT, "a converged knob is not reopened by a hint; the oldest goes");
+    int same = 1; for (int i = 0; i < LAB_N; i++) if (g_lab.k[i].champion != 0) same = 0;
+    CHK(same, "no hint applied a value");
+    asb_fleet_load(TD "/missing.tsv", "FAKE_A/35/6.6/s");
+    CHK(g_fleet_hints == 0 && asb_fleet_rank("app1") == 0, "no file: no hint, the old order");
+}
+
+/* ---- U10: the proof ---- */
+static long PW = 1799971200L + 9 * 3600;   /* 09:00 UTC */
+static unsigned SEQ = 0;
+static asb_proof_in_t pin(int on) {
+    asb_proof_in_t in; memset(&in, 0, sizeof(in));
+    in.cfg = 1; in.smart = 1; in.screen_on = on; in.ses_seq = SEQ; in.ses_cls = -1; in.wall = PW;
+    return in;
+}
+/* one screen-on session of 10 min at MW, its kind CLS; thermal/unusual in the middle */
+static void session(float mw, int cls, int thermal_mid, int unusual) {
+    asb_proof_in_t in = pin(1); in.unusual = unusual; asb_proof_tick(&in);
+    PW += 300; in = pin(1); in.thermal = thermal_mid; in.unusual = unusual; asb_proof_tick(&in);
+    PW += 300; in = pin(0); in.unusual = unusual; asb_proof_tick(&in);
+    SEQ++; PW += 5; in = pin(0); in.unusual = unusual; in.ses_seq = SEQ; in.ses_s = 600; in.ses_j = mw * 600 / 1000.0f; in.ses_cls = cls; asb_proof_tick(&in);
+    PW += 1200;
+}
+static void t_proof(void) {
+    CHK(asb_proof_load() == 1 && g_pf_verdict == PFV_NEED, "a fresh proof store: needs device data");
+    { asb_proof_in_t in = pin(0); asb_proof_tick(&in); }
+    float hold_mw[6] = { 1250, 1200, 1300, 1260, 1220, 1280 };
+    int holds = 0, guard = 0;
+    while (holds < 6 && guard++ < 400) {
+        int was = g_pf.armed;
+        if (was) {
+            asb_proof_in_t in = pin(1); asb_proof_tick(&in);
+            CHK(g_proof_hold == 1, "an armed proof holds the next session");
+            session(hold_mw[holds], 1, 0, 0);
+            holds++;
+        } else session(1000, 1, 0, 0);
+    }
+    CHK(holds == 6, "six holdouts in the run");
+    CHK(g_pf.holds == 6 && g_pf.holds_today <= ASB_PROOF_DAY_MAX, "holdouts counted, at most four a day");
+    for (int i = 0; i < 15; i++) session(1000, 1, 0, 0);   /* fewer than 20: no seventh holdout */
+    PW += 7 * 3600; { asb_proof_in_t in = pin(0); asb_proof_tick(&in); }
+    CHK(g_pf_pairs == 6 && g_pf_verdict == PFV_SAVES, "six pairs: the learned values save");
+    CHK(g_pf_n > 0.17 && g_pf_n < 0.23 && g_pf_m > 0.0 && g_pf_m < 0.05, "about 20 % +- a little, measured");
+    asb_s5_summary_write(PW, 1);
+    CHK(has(TD "/goal.txt", "proof|state=") && has(TD "/goal.txt", "|verdict=saves|pct_x10=2") && has(TD "/goal.txt", "|unit=screen_on_energy_per_day"), "the proof line");
+    /* a thermal limit ends a holdout: not counted */
+    while (!g_pf.armed) session(1000, 1, 0, 0);
+    unsigned inv = g_pf.invalid, h0 = g_pf.holds;
+    session(1250, 1, 1, 0);
+    CHK(g_pf.invalid == inv + 1 && g_pf.holds == h0 && !g_proof_hold, "a thermal limit during the holdout: back to learned, not counted");
+    /* an unusual day takes no holdout */
+    while (!g_pf.armed) session(1000, 1, 0, 0);
+    unsigned h1 = g_pf.holds;
+    session(1250, 1, 0, 1);
+    CHK(g_pf.holds == h1 && g_pf.armed, "an unusual day: no holdout, still armed");
+    /* a store with no difference */
+    memset(&g_pf, 0, sizeof(g_pf)); asb_proof_init();
+    for (int i = 0; i < 8; i++) {
+        double rel = (i & 1) ? 0.04 : -0.04;
+        asb_proof_cls_t *k = &g_pf.cls[2]; k->n++; double d = rel - k->mean; k->mean += d / k->n; k->m2 += d * (rel - k->mean);
+    }
+    asb_proof_estimate(NULL);
+    CHK(g_pf_verdict == PFV_ZERO, "an interval holding zero says no difference, not a saving");
+    asb_proof_save(PW, 1);
+    g_pf_loaded = 0; memset(&g_pf, 0, sizeof(g_pf));
+    CHK(asb_proof_load() == 0 && g_pf.cls[2].n == 8 && g_pf_verdict == PFV_ZERO, "the store survives a restart");
+    put(TD "/proof.bin", "garbage");
+    g_pf_loaded = 0; CHK(asb_proof_load() == 1 && g_pf_verdict == PFV_NEED, "a broken store starts fresh");
+}
+
+/* ---- U4 / A10: habits ---- */
+static long HW = 1799971200L + 3 * 86400L;   /* a Monday midnight, UTC */
+static void hb_day(int heavy, int commute, int morning) {
+    for (int m = 0; m < 1440; m++) {
+        asb_hb_in_t in; memset(&in, 0, sizeof(in));
+        in.wall = HW + m * 60L;
+        in.charging = m >= 22 * 60 || m < 7 * 60;
+        in.night_ready = 1; in.wake_min = 7 * 60;
+        if (morning && m >= 7 * 60 + 5 && m < 7 * 60 + 30) {
+            in.screen_on = 1;
+            const char *p = m < 7 * 60 + 10 ? "com.fake.mail" : (m < 7 * 60 + 15 ? "com.fake.news" : "com.fake.chat");
+            in.front_pkg = p; in.front_hash = asb_mem_hash(p);
+        }
+        if (commute && m >= 8 * 60 && m < 8 * 60 + 30) { in.screen_on = 1; in.mobile_only = 1; }
+        if (heavy && m >= 20 * 60 && m < 20 * 60 + 30) { in.screen_on = 1; in.heavy = 1; }
+        asb_hb_tick(&in);
+    }
+    HW += 86400;
+}
+static void hb_at(int minute, int charging) {
+    asb_hb_in_t in; memset(&in, 0, sizeof(in));
+    in.wall = HW + minute * 60L; in.charging = charging; in.night_ready = 1; in.wake_min = 420;
+    asb_hb_tick(&in);
+}
+static void t_habits(void) {
+    CHK(asb_hb_load() == 1, "a fresh habits store");
+    for (int d = 0; d < 8; d++) hb_day(1, 1, 1);   /* Monday .. Monday: six weekdays */
+    CHK(asb_hb_predicts(HB_HEAVY, 0, 40) && !asb_hb_predicts(HB_HEAVY, 1, 40), "after six weekdays 20:00 is predicted heavy on weekdays (weekends apart)");
+    hb_at(19 * 60 + 52, 0);
+    CHK(!g_hb_heavy_ahead && !asb_hb_trusted(HB_HEAVY), "shadow: predicted but not yet trusted, nothing acts");
+    for (int d = 0; d < 14; d++) hb_day(1, 1, 1);   /* ends on a Tuesday */
+    CHK(asb_hb_trusted(HB_HEAVY) && asb_hb_trusted(HB_COMMUTE) && asb_hb_trusted(HB_AWAY), "trusted after scoring itself in the shadow");
+    hb_at(19 * 60 + 40, 0); CHK(!g_hb_heavy_ahead, "20 min before: not yet");
+    unsigned long mh = g_mem_heavy_habit;
+    hb_at(19 * 60 + 52, 0); CHK(g_hb_heavy_ahead == 1, "8 min before the heavy half hour: ahead");
+    if (g_hb_heavy_ahead) asb_mem_heavy_ahead("habit");
+    CHK(g_mem_heavy_habit == mh + 1 && g_mem_heavy_req == 1 && !strcmp(g_mem_heavy_why, "habit"), "room is asked before the game (T4)");
+    hb_at(20 * 60 + 5, 0); CHK(!g_hb_heavy_ahead, "during the game it is no longer ahead");
+    hb_at(7 * 60 + 50, 0); CHK(g_hb_commute == 1, "10 min before the commute: no experiment");
+    g_noexp_commute = g_hb_commute; g_noexp_unusual = 0;
+    {
+        asb_noexp_in_t ni; memset(&ni, 0, sizeof(ni)); ni.screen_on = 0; ni.soc = 80; ni.wall = HW + 7 * 3600 + 50 * 60;
+        g_noexp_rec_fn = NULL;
+        CHK(asb_noexp_reason(&ni) == NOEXP_COMMUTE && !strcmp(g_noexp_names[NOEXP_COMMUTE], "commute"), "the G6 gate closes for the commute");
+    }
+    hb_at(9 * 60 + 10, 0); CHK(g_hb_commute == 0, "after the commute the gate opens");
+    g_noexp_commute = 0;
+    hb_at(8 * 60 + 40, 0);
+    CHK(g_hb_away_min >= 13 * 60 && g_hb_away_min <= 14 * 60, "a long day away from the charger: until 22:00");
+    hb_at(23 * 60, 1); CHK(g_hb_away_min < 0, "on the charger: no long day");
+    /* the morning */
+    CHK(asb_hb_morning_trusted(), "the morning apps predicted the first app often enough");
+    CHK(asb_hb_morning_window(1, 420, 395, 1, 0) && asb_hb_morning_window(1, 420, 410, 1, 0), "the window: wake - 30 .. wake - 5");
+    CHK(!asb_hb_morning_window(1, 420, 418, 1, 0) && !asb_hb_morning_window(1, 420, 380, 1, 0), "not right before the wake, not an hour early");
+    CHK(!asb_hb_morning_window(1, 420, 400, 0, 0) && !asb_hb_morning_window(1, 420, 400, 1, 1) && !asb_hb_morning_window(0, 420, 400, 1, 0),
+        "only on the charger, screen off, with a learned night");
+    g_s5_night_ready = 1; g_s5_wake_min = 420; g_s5_morning_window = 1;
+    asb_s5_summary_write(HW, 1);
+    CHK(has(TD "/goal.txt", "morning|ready=1|wake=07:00|window=1|trusted=1|") && has(TD "/goal.txt", "apps=com.fake.mail:"), "the morning line for the desk");
+    CHK(has(TD "/goal.txt", "habit|kind=heavy|state=trusted|") && has(TD "/goal.txt", "habit|kind=commute|state=trusted|") &&
+        has(TD "/goal.txt", "weak_signal=unmeasured"), "the habit lines");
+    asb_hb_save(HW, 1);
+    g_hb_loaded = 0; memset(&g_hb, 0, sizeof(g_hb));
+    CHK(asb_hb_load() == 0 && asb_hb_trusted(HB_HEAVY), "the habits survive a restart");
+}
+
+/* ---- U12: the unusual day ---- */
+static long UW = 1799971200L + 86400L * 40;
+static unsigned long long HOG = 0;
+static void proc_hog(void) {
+    char b[512];
+    HOG += 1800ull * 100ull * 30ull / 100ull;   /* 30 % of a core over a scan interval */
+    snprintf(b, sizeof(b), "4242 (fake.hog) S 1 1 1 0 -1 0 0 0 0 0 %llu 0 0 0\n", HOG); put(TD "/proc/4242/stat", b);
+    snprintf(b, sizeof(b), "77 (sysd) S 1 1 1 0 -1 0 0 0 0 0 %llu 0 0 0\n", HOG * 2); put(TD "/proc/77/stat", b);
+}
+static void un_tick(int screen_on, int charging, int soc, int temp, const char *front) {
+    asb_un_in_t in; memset(&in, 0, sizeof(in));
+    in.cfg = 2; in.screen_on = screen_on; in.charging = charging; in.soc = soc; in.bat_temp_dc = temp; in.front_pkg = front; in.wall = UW;
+    asb_un_tick(&in);
+}
+static void un_day_off(int pts_per_h, int hours) {
+    int soc = 90;
+    for (int m = 0; m < hours * 60; m++) {
+        if (m && m % (60 / pts_per_h) == 0) soc--;
+        UW += 60; un_tick(0, 0, soc, 300, NULL);
+    }
+}
+static void t_unusual(void) {
+    put(TD "/proc/4242/status", "Name:\tfake.hog\nUid:\t10123\t10123\t10123\t10123\n");
+    put(TD "/proc/4242/cmdline", "com.fake.hog");
+    put(TD "/proc/77/status", "Name:\tsysd\nUid:\t1000\t1000\t1000\t1000\n");
+    CHK(asb_un_load() == 1 && g_un_g3 >= 0 && !strcmp(g_g3[g_un_g3].name, "unusual_hold") && g_g3[g_un_g3].cls == G3C_LIFT,
+        "a fresh store and its G3 lever (class lift)");
+    /* the hog: five scans 30 min apart, a system process ignored */
+    for (int s = 0; s < 4; s++) { proc_hog(); UW += 1800; un_tick(1, 0, 80, 300, "com.other.app"); }
+    CHK(!g_un_today, "four scans are not two hours yet");
+    proc_hog(); UW += 1800; un_tick(1, 0, 80, 300, "com.other.app");
+    CHK(g_un_today && (g_un.why & UNW_HOG) && !strcmp(g_un_hog_pkg, "com.fake.hog"), "an app at 30 % of a core for two hours: unusual (cpu_hog)");
+    g_noexp_unusual = g_un_today; g_noexp_commute = 0;
+    {
+        asb_noexp_in_t ni; memset(&ni, 0, sizeof(ni)); ni.soc = 80; ni.wall = UW;
+        CHK(asb_noexp_reason(&ni) == NOEXP_UNUSUAL, "the G6 gate closes on an unusual day");
+    }
+    asb_s5_summary_write(UW, 1);
+    char want[64]; snprintf(want, sizeof(want), "want|unusual|%u|cpu_hog", g_un.day);
+    CHK(has(TD "/goal.txt", want) && has(TD "/goal.txt", "unusual|today=1|why=cpu_hog|hog=com.fake.hog|"), "the want line for the desk");
+    CHK(asb_un_lean() == 0, "no lean without the desk's grant");
+    /* the desk grants it for today */
+    char g[96]; snprintf(g, sizeof(g), "unusual|%u|hold|user|%ld|7\n", g_un.day, UW); put(TD "/desk/granted", g);
+    UW += 61; un_tick(1, 0, 80, 300, NULL);
+    CHK(g_un_held && asb_un_lean() == ASB_UN_LEAN, "granted: Smart leans 0.3 further today");
+    /* G3: janky frames while holding against before */
+    for (int i = 0; i < 4; i++) asb_un_frames(300, 3);
+    g_un_held = 0; for (int i = 0; i < 4; i++) asb_un_frames(300, 3);
+    g_un_held = 1; g_un_fr = g_un_jk = 0;
+    for (int i = 0; i < 4; i++) asb_un_frames(300, 30);
+    UW += 61; un_tick(1, 0, 80, 300, NULL);
+    CHK(g_un_guarded && asb_un_lean() == 0, "ten times the janky frames: the guard ends the hold");
+    asb_s5_summary_write(UW, 1);
+    char gd[64]; snprintf(gd, sizeof(gd), "guard|unusual|%u|jank", g_un.day);
+    CHK(has(TD "/goal.txt", gd) && !has(TD "/goal.txt", "want|unusual|"), "the guard line, no want");
+    /* the next day is new; its norms: five ordinary days of screen-off drain, then twice that */
+    UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL);
+    CHK(!g_un_today && !g_un_held && !g_un_guarded, "a new day starts usual");
+    for (int d = 0; d < 5; d++) { un_day_off(1, 3); UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL); }
+    CHK(g_un.norm_days >= 5 && g_un.norm_offdrain_x100 > 60 && g_un.norm_offdrain_x100 < 70, "a norm of 2 points in 3 h with the screen off (0.67 %/h)");
+    CHK(!g_un_today, "ordinary days are usual");
+    un_day_off(2, 3);
+    CHK(g_un_today && (g_un.why & UNW_OFFDRAIN), "twice the norm with the screen off: unusual (offdrain_x2)");
+    /* hot at rest */
+    UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL);
+    for (int m = 0; m < 19; m++) { UW += 60; un_tick(0, 0, 90, 410, NULL); }
+    CHK(!(g_un.why & UNW_HOT), "19 min hot is not yet");
+    for (int m = 0; m < 3; m++) { UW += 60; un_tick(0, 0, 90, 410, NULL); }
+    CHK(g_un_today && (g_un.why & UNW_HOT), "41 C at rest for 20 min: unusual (hot)");
+    /* off: nothing */
+    { asb_un_in_t in; memset(&in, 0, sizeof(in)); in.cfg = 0; in.wall = UW + 60; asb_un_tick(&in); }
+    CHK(!g_un_today && asb_un_lean() == 0, "smart_unusual=0: nothing");
+}
+
+int main(void) {
+    setenv("TZ", "UTC", 1); tzset();
+    t_config();
+    t_goal();
+    t_fleet();
+    t_proof();
+    t_habits();
+    t_unusual();
+    g_goal = -60; asb_s5_summary_write(1800000000L, 1);
+    CHK(has(TD "/goal.txt", "goal|value=-60|lean_x1000=0|") && has(TD "/goal.txt", "warm_returns=needs_device_data") &&
+        has(TD "/goal.txt", "budget|source=") && has(TD "/goal.txt", "fleet|"), "goal, budget and fleet lines");
+    FILE *f = fopen(TD "/state", "w"); asb_s5_state(f); fclose(f);
+    CHK(has(TD "/state", "goal=-60") && has(TD "/state", "proof_verdict=") && has(TD "/state", "habit_heavy=") && has(TD "/state", "unusual_today=") &&
+        has(TD "/state", "budget_source="), "state keys");
+    if (!bad) puts("ok");
+    return bad ? 1 : 0;
+}
+X
+  "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread || fail "the fixture does not compile"
+  out="$(TZ=UTC "$T/t")" || { echo "$out" >&2; fail "runtime checks failed"; }
+  [ "$out" = ok ] || fail "unexpected output: $out"
+  # wiring: the governor loads, ticks and writes stage 5; the holdout reaches every learned layer
+  G="$ROOT/src/asb_governor.c"
+  grep -q '#include "asb_stage5.h"' "$G" && grep -q 'asb_s5_load_all(_uw);' "$G" && grep -q 'asb_un_tick(&_ui);' "$G" && grep -q 'asb_hb_tick(&_hi);' "$G" &&
+    grep -q 'asb_proof_tick(&_pi);' "$G" && grep -q 'asb_s5_state(f);' "$G" && grep -q 'asb_s5_shutdown(' "$G" || fail "the governor does not run stage 5"
+  grep -q 'g_noexp_unusual = g_un_today;' "$G" && grep -q 'g_noexp_commute = g_hb_commute;' "$G" && grep -q '_ri.noexp = asb_noexp_reason(&_nxi) != NOEXP_NONE || g_proof_hold;' "$G" || fail "G6 is not fed"
+  for w in 'g_lab_calm && !g_proof_hold' 'g_lab_lift_pct > 0 && !g_proof_hold' 'screen_on && !g_proof_hold && (g_rec_on_offset' 'screen_on && !g_proof_hold && g_rcp_app_front' 'g_rcp_gpu_floor > 0 && !g_proof_hold' '_aui.noexp = g_noexp_now != NOEXP_NONE || g_proof_hold;'; do
+    grep -Fq "$w" "$G" || fail "the holdout does not reach: $w"
+  done
+  grep -q 'asb_smart_compute_effective(asb_smart_lookup_bucket(&_pf_seed' "$G" || fail "the holdout does not use the default recipes"
+  grep -q 'g_budget_until_min = g_asb_cfg.last_until_min;' "$G" && grep -q 'g_budget_long_day_min = g_hb_away_min;' "$G" || fail "A3 is not fed"
+  grep -q '_bi.ahead = g_hb_heavy_ahead || g_s5_morning_window;' "$G" && grep -q 'asb_mem_heavy_ahead("habit");' "$G" && grep -q '_mi.morning = g_s5_morning_window;' "$G" || fail "U4/A10 do not reach T4/T9/T3"
+  grep -q 'asb_un_frames(fr - g_smooth_win_frames' "$G" || fail "the unusual hold has no jank guard input"
+  grep -q 'g_goal = g_asb_cfg.smart_goal;' "$G" || fail "the goal is not set"
+  for h in asb_goal.h asb_fleet.h asb_proof.h asb_habits.h asb_unusual.h asb_stage5.h; do
+    grep -q "src/$h" "$ROOT/.github/workflows/build-test.yml" && grep -q "src/$h" "$ROOT/.github/workflows/build-release.yml" || fail "$h is not in the workflow source lists"
+  done
+  # no measuring code was touched (measure_gen stays)
+  grep -l 'ASB_MEASURE_BEGIN' "$ROOT"/src/asb_goal.h "$ROOT"/src/asb_fleet.h "$ROOT"/src/asb_proof.h "$ROOT"/src/asb_habits.h "$ROOT"/src/asb_unusual.h "$ROOT"/src/asb_stage5.h 2>/dev/null | grep -q . && fail "stage 5 must not add measuring code"
+  awk '/ASB_MEASURE_BEGIN/,/ASB_MEASURE_END/' "$ROOT/src/asb_lab.h" | grep -Eq 'g_goal|asb_goal_|asb_fleet_|g_proof_hold' && fail "the measuring region uses stage 5 code (raise measure_gen)"
+  F="$ROOT/runtime/asb_lever_contract.tsv"
+  for l in goal_score fleet_order proof_holdout habit_heavy_ahead commute_gate budget_goal; do grep -q "^$l|" "$F" || fail "no contract for $l"; done
+  for l in unusual_hold morning_prefetch; do grep -q "^$l|.*|ask|.*|report$" "$F" || fail "$l is not ask + report-only"; done
+  grep -q 'Smart goal and proof (stage 5)' "$ROOT/tools/asb_diag.sh" && grep -q 'learned gives \$_pfn % ± \$_pfm a day' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing about stage 5"
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is not tools/asb_diag.sh"
+  for c in config/governor.conf config/governor.conf.shipped; do
+    for k in smart_goal=0 smart_proof=1 smart_unusual=2 smart_morning=2 smart_last_until=off; do grep -qx "$k" "$ROOT/$c" || fail "$c lacks $k"; done
+    grep -q '^smart_battery_bias=' "$ROOT/$c" && fail "$c still ships smart_battery_bias"
+  done
+  echo "PASS smart v8 goal and proof: config migration 600->100, goal score wins only on new verdicts (neutral 1 %, responsiveness 2 %, autonomy = power only) through the second check; fleet reorders only; proof holdouts 1 in 20, paired, saves/no difference/needs data, thermal abort, none on an unusual day; habits shadow->trusted, heavy-ahead, commute G6, long day, morning; unusual day hog/offdrain/hot, desk lean, G3 guard; summary and state"
+)
+
+t_smart_v8_stage5_desk_runtime() (
+# Smart V8 stage 5 on the REAL authority desk (runtime/asb_smart_authority.sh with the real
+# asb_evolution.sh journal) and the REAL morning prefetch (runtime/asb_morning_prefetch.sh) over
+# stubbed pm/cmd/am, in sh, dash, mksh and busybox where present. U12 "unusual": reports for 14
+# days, then asks; accepted it holds the day; a new day revokes it (day_over); the governor's G3
+# guard rolls it back and the desk holds it for 14 days. A10 "morning": only 20..5 min before the
+# learned wake, on the charger, screen off, outside the R6 Doze night, once a day and only once
+# granted; the prefetch reads the launcher's and the morning apps' package files into the cache,
+# keeps to its budget and per-file cap, caches the launcher for the day and never starts anything.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+DK="$ROOT/runtime/asb_smart_authority.sh"
+PF="$ROOT/runtime/asb_morning_prefetch.sh"
+fail() { echo "FAIL smart v8 stage 5 desk: $*" >&2; exit 1; }
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  $s -n "$DK" || fail "desk syntax under $s"
+  $s -n "$PF" || fail "prefetch syntax under $s"
+done
+grep -Eq '(^|[^a-z_])sleep |while true|while :' "$PF" && fail "the prefetch must not poll or sleep"
+grep -Eq '(^|[^a-z_])(am|cmd activity) +(start|startservice|start-service|start-foreground-service|broadcast)|monkey|startActivity' "$PF" \
+  && fail "the prefetch must never start an app"
+grep -q 'cat "$_f" > /dev/null' "$PF" || fail "the prefetch must only read files into the cache"
+T0="$(mktemp -d)"; trap 'rm -rf "$T0"' EXIT
+
+# ---- the prefetch alone ----
+P="$T0/pf"; mkdir -p "$P/bin" "$P/fs/data/app/~~a1/com.home.fake-1/oat/arm64" "$P/fs/data/app/~~b2/com.morning.one-2" \
+  "$P/fs/data/app/~~c3/com.morning.big-3" "$P/fs/system/app/Two"
+dd if=/dev/zero of="$P/fs/data/app/~~a1/com.home.fake-1/base.apk" bs=1024 count=40 2>/dev/null
+dd if=/dev/zero of="$P/fs/data/app/~~a1/com.home.fake-1/oat/arm64/base.odex" bs=1024 count=20 2>/dev/null
+dd if=/dev/zero of="$P/fs/data/app/~~a1/com.home.fake-1/oat/arm64/base.vdex" bs=1024 count=10 2>/dev/null
+dd if=/dev/zero of="$P/fs/data/app/~~b2/com.morning.one-2/base.apk" bs=1024 count=30 2>/dev/null
+dd if=/dev/zero of="$P/fs/data/app/~~b2/com.morning.one-2/split_config.apk" bs=1024 count=8 2>/dev/null
+dd if=/dev/zero of="$P/fs/data/app/~~c3/com.morning.big-3/base.apk" bs=1024 count=300 2>/dev/null
+dd if=/dev/zero of="$P/fs/system/app/Two/Two.apk" bs=1024 count=50 2>/dev/null
+cat > "$P/bin/pm" <<'X'
+#!/bin/sh
+echo "pm $*" >> "$PT/calls"
+[ "$1" = path ] || exit 1
+case "$2" in
+  com.home.fake) printf 'package:/data/app/~~a1/com.home.fake-1/base.apk\r\n' ;;
+  com.morning.one) echo 'package:/data/app/~~b2/com.morning.one-2/base.apk'; echo 'package:/data/app/~~b2/com.morning.one-2/split_config.apk' ;;
+  com.morning.big) echo 'package:/data/app/~~c3/com.morning.big-3/base.apk' ;;
+  com.morning.sys) echo 'package:/system/app/Two/Two.apk' ;;
+  com.evil.app) echo 'package:/data/local/tmp/x.apk'; echo 'package:/data/app/../../etc/passwd' ;;
+esac
+X
+cat > "$P/bin/cmd" <<'X'
+#!/bin/sh
+echo "cmd $*" >> "$PT/calls"
+[ "$1 $2" = "package resolve-activity" ] && { echo 'priority=0 preferredOrder=0 match=0x100000 specificIndex=-1 isDefault=true'; echo 'com.home.fake/.Launcher'; }
+X
+cat > "$P/bin/am" <<'X'
+#!/bin/sh
+echo "am $*" >> "$PT/calls"
+X
+chmod +x "$P/bin/"*
+pf() { PT="$P" PATH="$P/bin:$PATH" ASB_PF_ROOT="$P/fs" ASB_PF_OUT="$P/out/morning.txt" ASB_PF_LAUNCHER="$P/auth/launcher" ASB_PF_NOW="${PNOW:-1800000000}" "$@"; }
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  rm -rf "$P/out" "$P/auth" "$P/calls"
+  o="$(pf env ASB_PF_APPS='com.morning.one:com.morning.big:com.home.fake:com.evil.app:bad..pkg:com.morning.sys' ASB_PF_FILE_MAX_KB=256 $s "$PF" run)"
+  case "$o" in "result=ok|at=1800000000|launcher=com.home.fake|apps=4|files=5|kib=108|skipped=1|started_processes=0") ;;
+    *) fail "$s: prefetch pass: $o" ;; esac
+  [ "$(cat "$P/out/morning.txt")" = "$o" ] || fail "$s: the prefetch result file"
+  [ "$(cat "$P/auth/launcher")" = "20833|com.home.fake" ] || fail "$s: the launcher cache: $(cat "$P/auth/launcher" 2>/dev/null)"
+  grep -q '^am ' "$P/calls" && fail "$s: the prefetch called am"
+  grep -Eq 'start|broadcast' "$P/calls" && fail "$s: the prefetch started something: $(cat "$P/calls")"
+  grep -q 'pm path bad' "$P/calls" && fail "$s: a bad package name reached pm"
+  grep -q 'pm path com.morning.sys' "$P/calls" && fail "$s: more than 3 apps besides the launcher"
+  # the launcher is resolved once a day
+  rm -f "$P/calls"
+  o="$(pf env ASB_PF_APPS=- $s "$PF" run)"
+  case "$o" in *"|launcher=com.home.fake|apps=1|files=3|kib=70|"*) ;; *) fail "$s: launcher only: $o" ;; esac
+  grep -q '^cmd ' "$P/calls" && fail "$s: the launcher was resolved twice a day"
+  rm -f "$P/calls"
+  o="$(PNOW=1800086400 pf env ASB_PF_APPS=- $s "$PF" run)"
+  grep -q '^cmd package resolve-activity' "$P/calls" || fail "$s: the launcher was not resolved on a new day"
+  [ "$(cat "$P/auth/launcher")" = "20834|com.home.fake" ] || fail "$s: the launcher cache on a new day"
+  # the budget stops the pass
+  o="$(pf env ASB_PF_APPS='com.morning.one' ASB_PF_BUDGET_KB=75 $s "$PF" run)"
+  case "$o" in *"|apps=2|files=3|kib=70|skipped=2|started_processes=0") ;; *) fail "$s: budget: $o" ;; esac
+  [ "$(pf $s "$PF" status)" = "$o" ] || fail "$s: status"
+  [ "$(pf $s "$PF" bogus)" = result=bad_request ] || fail "$s: a bad request"
+done
+
+# ---- asbdiag: the real stage 5 section over a summary, print helpers stubbed ----
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+awk '/^_s5f=\/dev\/.asb\/smart_goal.txt$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$ROOT/tools/asb_diag.sh" \
+  | sed "s#^_s5f=/dev/.asb/smart_goal.txt#_s5f=\"\$S5F\"#; s#/dev/.asb/smart_morning_prefetch.txt#\$S5P#g" > "$T0/diag5.sh"
+grep -q 'learned gives' "$T0/diag5.sh" || fail "the asbdiag stage 5 section was not found"
+LC_ALL=C grep -q "$(printf '[\320\321]')" "$ROOT/tools/asb_diag.sh" && fail "asbdiag must stay English (Cyrillic found)"
+d5() { printf '%s\n' "$1" > "$T0/s5.txt"; S5F="$T0/s5.txt" S5P="$T0/pfo" sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { :; }; . "$0"' "$T0/diag5.sh"; }
+echo 'result=ok|at=1|launcher=com.home.fake|apps=2|files=3|kib=70|skipped=0|started_processes=0' > "$T0/pfo"
+o="$(d5 'proof|state=decided|verdict=saves|pct_x10=200|ci_x10=18|pairs=9|need_pairs=6|holds=9|pending=0|invalid=1|unpaired=0|every=20|unit=uah')"
+printf '%s\n' "$o" | grep -qx '  proof (U10)          : learned gives 20.0 % ± 1.8 a day' || fail "asbdiag proof (saves): $o"
+printf '%s\n' "$o" | grep -q 'last prefetch: result=ok.*started_processes=0' || fail "asbdiag: the last prefetch"
+o="$(d5 'proof|state=decided|verdict=no_difference|pct_x10=-7|ci_x10=25|pairs=8|need_pairs=6')"
+printf '%s\n' "$o" | grep -qx '  proof (U10)          : learned gives no difference from zero (-0.7 % ± 2.5 a day)' || fail "asbdiag proof (zero): $o"
+o="$(d5 'proof|state=collecting|verdict=none|pct_x10=0|ci_x10=0|pairs=2|need_pairs=6')"
+printf '%s\n' "$o" | grep -qx '  proof (U10)          : learned gives: needs device data (2 of 6 comparisons)' || fail "asbdiag proof (data): $o"
+o="$(d5 'proof|state=off|verdict=none|pairs=0|need_pairs=6')"
+printf '%s\n' "$o" | grep -qx '  proof (U10)          : off (smart_proof=0)' || fail "asbdiag proof (off): $o"
+o="$(S5F="$T0/none" S5P="$T0/pfo" sh -c 'P() { printf "%s\n" "$1"; }; NOTE() { :; }; . "$0"' "$T0/diag5.sh")"
+[ "$o" = "  Smart goal and proof (stage 5): no summary from the governor yet" ] || fail "asbdiag without a summary: $o"
+
+# ---- the desk ----
+scenario() {
+SH="$1"; T="$T0/$(printf '%s' "$SH" | tr -c 'a-z' '_')"
+rm -rf "$T"; mkdir -p "$T/bin" "$T/mod/config" "$T/psy" "$T/psyroot/usb" "$T/net" "$T/run" "$T/logs"
+cat > "$T/mod/config/governor.conf" <<'C'
+smart_refresh=0
+smart_bg_apps=0
+smart_doze=0
+smart_radio=0
+smart_charge_wake=0
+smart_quiet_night=0
+smart_unusual=2
+smart_morning=2
+smart_daily_changes=2
+doze_level=stock
+night_charge_enable=0
+C
+printf 'night_auto_ready=1\nnight_sleep_min=1380\nnight_wake_min=420\nscreen=1\n' > "$T/state"
+for b in pm dumpsys settings cmd am; do printf '#!/bin/sh\necho "%s $*" >> "$DT/calls"\n' "$b" > "$T/bin/$b"; done
+cat > "$T/pf" <<'X'
+#!/bin/sh
+echo "prefetch $* apps=$ASB_PF_APPS" >> "$DT/pf.log"
+echo 'result=ok|at=1|launcher=com.home.fake|apps=2|files=3|kib=70|skipped=0|started_processes=0'
+X
+chmod +x "$T/bin/"* "$T/pf"
+echo 80 > "$T/psy/capacity"; echo Discharging > "$T/psy/status"; echo 0 > "$T/psyroot/usb/online"; echo 300 > "$T/psy/temp"
+: > "$T/t11"; : > "$T/ws"
+NOW=1800000000; MIN=720; TODAY=20833
+run() {
+  DT="$T" PATH="$T/bin:$PATH" MODDIR="$T/mod" \
+  ASB_AU_DIR="$T/desk" ASB_AU_CONF="$T/mod/config/governor.conf" ASB_AU_STATE="$T/state" ASB_AU_SUM="$T/sum" \
+  ASB_AU_T11="$T/t11" ASB_AU_WS="$T/ws" ASB_AU_PSY="$T/psy" ASB_AU_PSYROOT="$T/psyroot" ASB_AU_KE="$T/energy" \
+  ASB_AU_NET="$T/net" ASB_AU_S7="$ROOT/runtime/asb_smart7.sh" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" \
+  ASB_AU_DOZE="$T/nodoze" ASB_AU_NC="$T/nonc" ASB_AU_SAFE="$T/safe" ASB_AU_LOGS="$T/logs" ASB_AU_LOGLOCK="$T/nolock" \
+  ASB_AU_KEEP="$T/keep" ASB_AU_NOTIF="$T/nf" ASB_AU_S7EVID="$T/s7/evidence" ASB_AU_S5="$T/goal" ASB_AU_PREFETCH="$T/pf" \
+  ASB_AU_NOW="$NOW" ASB_AU_MIN="$MIN" $SH "$DK" "$@"
+}
+st() { run status; }
+setst() { awk -F= -v k="$1" '$1 != k' "$T/state" > "$T/st.t"; echo "$1=$2" >> "$T/st.t"; mv "$T/st.t" "$T/state"; }
+ladder() { printf 'unusual|%s|%s\nmorning|%s|%s\n' "$1" $((TODAY - 1)) "$1" $((TODAY - 1)) > "$T/desk/ladder"; }
+pid_of() { awk -F'|' -v c="$1" -v t="$2" '$2 == c && $3 == t && $7 == "pending" { print $1; exit }' "$T/desk/proposals" 2>/dev/null; }
+goal() { printf '# Smart V8 stage 5: goal and proof\nat=%s\n%s' "$NOW" "$1" > "$T/goal"; }
+
+# ---- U12: report-only for 14 days ----
+goal "$(printf 'proof|state=collecting|holdouts=2|need=6\nwant|unusual|%s|cpu_hog,hot\nmorning|ready=1|wake=07:00|window=0|apps=com.morning.one:com.morning.two\n' "$TODAY")"
+run tick
+s="$(st)"
+printf '%s\n' "$s" | grep -qx 'class|unusual|2|1|1|14|1' || fail "$SH: unusual is not report-only on day 1: $(printf '%s\n' "$s" | grep '^class|unusual')"
+printf '%s\n' "$s" | grep -qx 'class|morning|2|1|1|14|0' || fail "$SH: morning: $(printf '%s\n' "$s" | grep '^class|morning')"
+printf '%s\n' "$s" | grep -q "^w|unusual|$TODAY|1|cpu_hog,hot|" || fail "$SH: no would row for the unusual day"
+[ -s "$T/desk/proposals" ] && fail "$SH: a proposal in the report period"
+[ -s "$T/desk/granted" ] && fail "$SH: a grant in the report period"
+printf '%s\n' "$s" | grep -q '^proof|state=collecting' || fail "$SH: the status lacks the stage 5 lines"
+printf '%s\n' "$s" | grep -q '^want|' && fail "$SH: the status leaked the raw want line"
+# ---- after 14 days it asks ----
+ladder 14
+run tick
+id="$(pid_of unusual "$TODAY")"
+[ -n "$id" ] || fail "$SH: unusual did not ask after 14 days: $(cat "$T/desk/proposals" 2>/dev/null)"
+grep -q "|unusual|$TODAY|hold|cpu_hog,hot|" "$T/desk/proposals" || fail "$SH: the proposal lacks the reason"
+[ "$(run accept "$id")" = result=ok ] || fail "$SH: accept"
+grep -q "^unusual|$TODAY|hold|user|" "$T/desk/granted" || fail "$SH: the accepted day is not held: $(cat "$T/desk/granted")"
+run tick
+[ "$(grep -c '^unusual|' "$T/desk/granted")" = 1 ] || fail "$SH: the grant doubled"
+# ---- a new day: day_over ----
+NOW=$((NOW + 86400)); TODAY=$((TODAY + 1)); ladder 15
+goal "$(printf 'want|unusual|%s|offdrain_x2\n' "$TODAY")"
+run tick
+grep -q "^unusual|$((TODAY - 1))|" "$T/desk/granted" && fail "$SH: yesterday's unusual day was not revoked"
+grep -q "note:restore|.*class=unusual;target=$((TODAY - 1));.*why=day_over" "$T/desk/journal" || fail "$SH: no day_over restore in the journal"
+id="$(pid_of unusual "$TODAY")"; [ -n "$id" ] || fail "$SH: the new unusual day did not ask"
+run accept "$id" >/dev/null
+# ---- the G3 guard rolls it back and the desk holds it 14 days ----
+goal "$(printf 'want|unusual|%s|offdrain_x2\nguard|unusual|%s|jank\n' "$TODAY" "$TODAY")"
+run tick
+grep -q "^unusual|$TODAY|" "$T/desk/granted" && fail "$SH: the guard did not roll the unusual day back"
+grep -q "note:rollback|.*class=unusual;target=$TODAY;.*why=guard" "$T/desk/journal" || fail "$SH: no guard rollback in the journal"
+grep -q "note:restore|.*target=$TODAY;.*day_over" "$T/desk/journal" && fail "$SH: the guard rollback was taken for day_over"
+grep -q "^unusual|$TODAY|$NOW|1209600$" "$T/desk/held" || fail "$SH: the rollback is not held 14 days: $(cat "$T/desk/held" 2>/dev/null)"
+goal "$(printf 'want|unusual|%s|offdrain_x2\n' "$TODAY")"
+NOW=$((NOW + 600)); run tick
+[ -n "$(pid_of unusual "$TODAY")" ] && fail "$SH: a held day was proposed again"
+grep -q "^unusual|$TODAY|" "$T/desk/granted" && fail "$SH: a held day was granted again"
+# ---- user setting wins: smart_unusual=0 drops everything ----
+sed -i 's/^smart_unusual=2/smart_unusual=0/' "$T/mod/config/governor.conf"
+NOW=$((NOW + 600)); run tick
+st | grep -qx 'class|unusual|0|0|16|14|1' || fail "$SH: smart_unusual=0: $(st | grep '^class|unusual')"
+
+# ---- A10 morning: gates ----
+setst screen 0; echo 1 > "$T/psyroot/usb/online"
+MIN=380; run tick
+[ -s "$T/desk/proposals" ] && grep -q '|morning|' "$T/desk/proposals" && fail "$SH: morning asked 40 min before the wake"
+MIN=405; echo 0 > "$T/psyroot/usb/online"; run tick
+grep -q '|morning|' "$T/desk/proposals" && fail "$SH: morning asked off the charger"
+echo 1 > "$T/psyroot/usb/online"; setst screen 1; run tick
+grep -q '|morning|' "$T/desk/proposals" && fail "$SH: morning asked with the screen on"
+# R6: a granted Doze night runs until wake-20, the morning window starts there, never inside it
+setst screen 0; sed -i 's/^smart_doze=0/smart_doze=2/' "$T/mod/config/governor.conf"
+echo "doze|night|fast|user|$NOW|0" >> "$T/desk/granted"
+MIN=395; run tick
+[ -f "$T/desk/doze_night" ] || fail "$SH: the R6 Doze night is not on at wake-25"
+grep -q '|morning|' "$T/desk/proposals" && fail "$SH: morning asked inside the R6 Doze night"
+MIN=401; run tick
+[ -f "$T/desk/doze_night" ] && fail "$SH: the R6 Doze night did not end at wake-20"
+id="$(pid_of morning day)"; [ -n "$id" ] || fail "$SH: morning did not ask after the Doze night: $(cat "$T/desk/proposals")"
+run decline "$id" >/dev/null
+awk -F'|' '$1 != "doze"' "$T/desk/granted" > "$T/g.t"; mv "$T/g.t" "$T/desk/granted"
+sed -i 's/^smart_doze=2/smart_doze=0/' "$T/mod/config/governor.conf"
+MIN=405
+grep -q "|morning|day|prefetch|learned_wake|$NOW|declined" "$T/desk/proposals" || fail "$SH: decline"
+NOW=$((NOW + 86400)); TODAY=$((TODAY + 1)); run tick
+[ -n "$(pid_of morning day)" ] && fail "$SH: a declined morning was asked again within 30 days"
+# a fresh desk for the grant path
+rm -f "$T/desk/proposals"
+setst night_auto_ready 0; run tick
+grep -q '|morning|' "$T/desk/proposals" 2>/dev/null && fail "$SH: morning asked without a learned night"
+setst night_auto_ready 1
+[ -s "$T/pf.log" ] && fail "$SH: the prefetch ran before a grant"
+# ---- in the window it asks; the grant runs the prefetch once a day ----
+goal "$(printf 'morning|ready=1|wake=07:00|window=1|apps=com.morning.one:com.morning.two\n')"
+run tick
+id="$(pid_of morning day)"; [ -n "$id" ] || fail "$SH: morning did not ask in the window: $(cat "$T/desk/proposals")"
+grep -q '|morning|day|prefetch|learned_wake|' "$T/desk/proposals" || fail "$SH: the morning proposal"
+[ -s "$T/pf.log" ] && fail "$SH: the prefetch ran on a proposal"
+run accept "$id" >/dev/null
+grep -q '^morning|day|prefetch|user|' "$T/desk/granted" || fail "$SH: the morning grant"
+MIN=406; run tick
+[ "$(cat "$T/pf.log")" = "prefetch run apps=com.morning.one:com.morning.two" ] || fail "$SH: the granted prefetch: $(cat "$T/pf.log" 2>/dev/null)"
+grep -q 'note:window|.*class=morning;target=day;state=prefetched;result=ok;.*started_processes=0' "$T/desk/journal" || fail "$SH: the prefetch is not journaled"
+MIN=410; run tick
+[ "$(wc -l < "$T/pf.log")" = 1 ] || fail "$SH: the prefetch ran twice in a day"
+NOW=$((NOW + 86400)); TODAY=$((TODAY + 1)); MIN=401; run tick
+[ "$(wc -l < "$T/pf.log")" = 2 ] || fail "$SH: the prefetch did not run the next day"
+MIN=430; NOW=$((NOW + 86400)); run tick
+[ "$(wc -l < "$T/pf.log")" = 2 ] || fail "$SH: the prefetch ran after the wake"
+grep -Eq '^(am|cmd) ' "$T/calls" 2>/dev/null && fail "$SH: the desk called am/cmd: $(grep -E '^(am|cmd) ' "$T/calls")"
+# the journal verifies; restore-all gives the grant back
+run verify | grep -qx 'journal=ok' || fail "$SH: the journal does not verify: $(run verify)"
+run restore-all >/dev/null
+grep -q . "$T/desk/granted" 2>/dev/null && fail "$SH: restore-all left grants"
+:
+}
+for s in sh dash mksh "busybox sh"; do
+  set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+  [ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+  scenario "$s"
+done
+echo "PASS smart v8 stage 5 desk: unusual reports 14 days then asks, day_over, G3 guard rollback held 14 days, user level wins; morning only in the wake window on the charger with the screen off outside the Doze night, once a day after a grant; the prefetch reads package files only within its budget and cap, caches the launcher per day, never starts an app (sh/dash/mksh/busybox)"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

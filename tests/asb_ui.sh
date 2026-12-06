@@ -5935,9 +5935,11 @@ on_medium_dim|plateau|+0|1500|390.0|8|0.0|-|0|0.0|2|0|30|1500
 on_medium_bright|measuring|+0|0|0.0|0|0.0|-|0|0.0|0|0|2|0
 microwake|learned=3|nights=3|per_night=1.0|typical_s=220|usual=03:00-03:30
 smooth|watching=4|testing=1|helped=1|not_helped=2
+proof|state=decided|verdict=saves|pct_x10=200|ci_x10=18|pairs=9|need_pairs=6|holds=9
 E
 {
   sed -n '/^\/\* Smart records in words (fix186)/,/^const LVI_TEXT = {/p' "$H" | sed '$d'
+  sed -n '/^function slProofText(/,/^}$/p' "$H"
   cat <<'EOF'
 ;
 let bad = 0; function chk(c, m) { if (!c) { console.log('FAIL ' + m); bad++; } }
@@ -5998,6 +6000,7 @@ chk(/taught nothing about drain: a cold battery was warming up or cooling down/.
   chk(/Set aside, credited to no setting: charging 2, busy radio 1, CPU kept awake 1, climate 2/.test(t), 'rejections: ' + t);
   chk(/Night check-ins: 3 over 3 night\(s\), usually 03:00-03:30, about 220 s/.test(t), 'night check-ins');
   chk(/Smoothness: watching 4, testing 1, helped 1, not helped 2/.test(t), 'smoothness');
+  chk(/\nWhat Smart learned gives 20\.0% ± 1\.8 a day$/.test(t), 'stage 5 proof line (U10): ' + t.slice(-120));
   const late = { textContent: 'x', hidden: true };
   _lviTok = 5;
   await lviRecordsAppend(late, 4);
@@ -15531,7 +15534,7 @@ for m in re.finditer(r"\{ key:'([A-Za-z0-9_]+)', type:'([a-z]+)'(.*?)\}(?=,?\s*(
 EXPL = ['perf_ceiling_pct', 'BG_TRIM_LEVEL', 'doze_level', 'doze_trim_whitelist', 'gms_freeze', 'gms_trim', 'gnss_trim', 'wakelock_action',
         'wakelock_fitness', 'sustained_temp_mode', 'sustained_temp_enter', 'cool_gaming', 'bat_suppress_gaming', 'auto_battery_enable',
         'charge_aware_enable', 'heavy_prime_escape', 'prime_escape_burst_s', 'prime_escape_rest_s', 'night_quiet_enable', 'profile_class_auto',
-        'smart_battery_bias', 'smart_lab', 'smart_lab_mem', 'smart_media_guard', 'smart_records_balanced', 'camera_hold_enable', 'ltpo_force',
+        'smart_goal', 'smart_lab', 'smart_lab_mem', 'smart_media_guard', 'smart_records_balanced', 'camera_hold_enable', 'ltpo_force',
         'ltpo_peak_force', 'ltpo_video', 'anim_speed', 'disable_blur', 'ui_effects_level', 'UX_MANAGE_TIMEOUTS', 'wifi_powersave',
         'wifi_scan_throttle', 'net_screen_off_lte', 'net_lte_light', 'night_modem_idle', 'net_rps', 'net_txqueue', 'net_route_tune',
         'net_wifi_leave', 'net_congestion', 'net_congestion_wifi', 'net_congestion_mobile', 'net_qdisc', 'net_qdisc_wifi', 'net_qdisc_mobile',
@@ -20579,6 +20582,7 @@ let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; 
 const now = Math.round(Date.now() / 1000);
 const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_ready=1', 'night=23:00-07:00',
   'class|refresh|3|3|20|14|4', 'class|background|2|2|20|14|2', 'class|doze|2|1|3|14|1', 'class|charging|2|2|20|14|0', 'class|quiet_night|0|0|0|14|0', 'class|radio|1|1|20|14|0',
+  'class|unusual|2|1|3|14|1', 'class|morning|3|3|20|14|0',
   'budget=4', 'doze_level=stock', 'night_charge_enable=0', 'doze_night=0', 'next_alarm=' + (now + 3600), 'lead=60', 'charge_end=330',
   'p|7|background|com.bg.one|rare|t11:14|' + now + '|pending', 'p|8|charging|wake|80|learned_wake|' + now + '|pending', 'p|6|doze|night|fast|learned_sleep_window|' + now + '|declined',
   'g|refresh|com.reader.app|90|smart|' + now + '|3', 'g|background|com.bg.two|17|user|' + now + '|5',
@@ -20621,7 +20625,7 @@ const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_read
     chk(v.nt.indexOf('notouch:com.reader.app:on') >= 0 && v.nt.indexOf('notouch:com.left.alone:off') >= 0 && !v.nt.some(x => /img/.test(x)), lang + ': notouch ' + v.nt);
     chk(v.img === 0 && /<img src=x onerror=alert\(1\)>/.test(v.txt), lang + ': hostile text not inert');
     chk(v.lv.filter(x => /^radio:/.test(x)).join() === 'radio:0,radio:1' && v.lv.filter(x => /^refresh:/.test(x)).length === 4, lang + ': level chips ' + v.lv);
-    chk(v.pressed.join() === 'refresh:3,background:2,doze:2,charging:2,quiet_night:0,radio:1', lang + ': pressed ' + v.pressed);
+    chk(v.pressed.join() === 'refresh:3,background:2,doze:2,charging:2,quiet_night:0,radio:1,unusual:2,morning:3', lang + ': pressed ' + v.pressed);
     chk(!/%[1-5s]/.test(v.txt) && !/\bsl_[a-z_]+/.test(v.txt), lang + ': raw key or placeholder: ' + v.txt.slice(0, 300));
     if (lang === 'en') {
       chk(/What Smart changed|How far Smart may go/.test(v.txt) && /report day 3 of 14/.test(v.txt) && /would have changed 4 time/.test(v.txt), 'en: authority rows: ' + v.txt.slice(0, 300));
@@ -20658,6 +20662,149 @@ const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_read
 JS
 node "$T/sl.js" "$T/rp.js" "$WEB" || fail 'see above'
 echo 'PASS webui smart log: one read per entry, authority chips through cfgSet (radio report at most), proposals Accept/Decline, journal what/when/why with measured-after, Undo only in force, dont-touch toggle, quoted desk commands, unsafe args refused, hostile text inert, A8/AOD/R8 rows, EN/RU, sl_ keys in 13 locales'
+)
+
+t_webui_smart_goal_proof_runtime() (
+# Smart V8 stage 5 on the REAL index.html in Chromium: the "Goal and proof" section of "What Smart
+# changed" from the desk's status (the governor's /dev/.asb/smart_goal.txt lines): the proof line
+# from the measured numbers only ("What Smart learned gives 20.0% ± 1.8 a day"), "no difference
+# from zero", "needs device data", off; the goal; "Battery should last" writes smart_last_until
+# through cfgSet (a time, and "No time" = off); habits shadow/trusted with "weak signal: needs
+# device data"; the unusual day and the morning rows; the fleet hint; the smart_goal slider labels
+# (neutral / autonomy N / responsiveness N) where smart_battery_bias was; the records sheet's proof
+# line; EN and RU; no timers, no innerHTML, no raw keys, no page errors. s5_/goal_ keys in 13 locales.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui smart goal/proof: $*" >&2; exit 1; }
+H="$WEB/index.html"
+python3 - "$WEB" <<'PY' || fail "locale keys"
+import json, re, sys, os
+web = sys.argv[1]
+src = open(os.path.join(web, 'index.html'), encoding='utf-8').read()
+keys = set(k for k in re.findall(r"T\('((?:s5_|goal_)[a-z0-9_]*)'", src) if not k.endswith('_'))
+keys |= {'s5_hb_' + k for k in ('heavy', 'commute', 'away')}
+assert len(keys) >= 30, sorted(keys)
+en = json.load(open(os.path.join(web, 'i18n', 'en.json'), encoding='utf-8'))
+for lang in 'ar de en es fr hy id it pt ru tr uk zh'.split():
+    d = json.load(open(os.path.join(web, 'i18n', lang + '.json'), encoding='utf-8'))
+    miss = [k for k in keys if not str(d.get(k, '')).strip()]
+    assert not miss, (lang, miss)
+    for k in keys:
+        for ph in ('%1', '%2', '%s'):
+            assert (ph in en[k]) == (ph in d[k]), (lang, k, ph)
+    c = d.get('cfg', {})
+    assert 'smart_goal' in c and c['smart_goal'].get('name') and c['smart_goal'].get('desc'), (lang, 'cfg.smart_goal')
+    assert 'smart_battery_bias' not in c, (lang, 'cfg.smart_battery_bias left')
+PY
+grep -q "'smart_battery_bias'" "$H" && fail "the manual bias is still on the page"
+grep -q "key:'smart_goal', type:'range', def:'0', min:-100, max:100, step:10" "$H" || fail "no goal slider"
+awk '/^function slProofText\(/,/^function slWhen\(/' "$H" | grep -Eq 'innerHTML|setInterval|setTimeout' && fail "proof text uses innerHTML or a timer"
+awk '/^function slGoalSection\(/,/^\/\* An actual entry/' "$H" | grep -Eq 'innerHTML|setInterval|setTimeout' && fail "the goal section uses innerHTML or a timer"
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui smart goal/proof (DOM part): no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/s5.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const base = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=0', 'night_ready=1', 'night=23:00-07:00',
+  'class|refresh|3|3|20|14|0', 'class|background|2|2|20|14|0', 'class|doze|2|2|20|14|0', 'class|charging|2|2|20|14|0',
+  'class|quiet_night|2|2|20|14|0', 'class|radio|1|1|20|14|0', 'class|unusual|2|1|3|14|1', 'class|morning|2|2|20|14|0',
+  'budget=4', 'doze_level=stock', 'night_charge_enable=0', 'doze_night=0', 'shorts=0'];
+const S5 = ['proof|state=decided|verdict=saves|pct_x10=200|ci_x10=18|pairs=9|need_pairs=6|holds=9|pending=0|invalid=0|unpaired=0|every=20|unit=uah',
+  'goal|value=40|lean_x1000=240|rate_launch_x100=50|score_wins=2|score_candidates=5|last=won_goal_score',
+  'fleet|hints=3|match=1|moved_first=2|moved_later=1',
+  'habit|kind=heavy|state=trusted|scored=12|precision=80|need_scored=10|need_pct=60|slots=3|next=19:30|ahead=1|ahead_n=4',
+  'habit|kind=commute|state=shadow|scored=3|precision=0|need_scored=10|need_pct=60|slots=2|next=-',
+  'habit|kind=<b>x</b>|state=trusted',
+  'morning|ready=1|wake=07:00|window=0|trusted=1|scored=9|hit3=7|apps=com.morning.one',
+  'unusual|today=1|why=cpu_hog,hot|hog=10123|offdrain_x100=420|norm_x100=180|norm_days=7|held=1|guard=0|level=2',
+  'budget|source=user|need_min=600|left_min=480|lean_x1000=300|steps_up=2|steps_down=0|until=22:30|long_day_min=600|check_s=1800'];
+(async () => {
+  for (const lang of ['en', 'ru']) {
+    const s = await rp.open(WEB, { lang, width: 360 }); const p = s.p;
+    await p.evaluate(out => {
+      window.__out = out; window.__reads = 0; window.__sets = []; window.__timers = 0;
+      const si = window.setInterval; window.setInterval = function () { __timers++; return si.apply(this, arguments); };
+      window.asbRunDetached = (tag, cmd) => { if (/ 'status'$/.test(cmd)) { __reads++; return Promise.resolve({ errno: 0, stdout: __out, stderr: '' }); }
+        return Promise.resolve({ errno: 0, stdout: 'result=ok\n', stderr: '' }); };
+      window.cfgSet = async (k, v) => { __sets.push(k + '=' + v); return true; };
+      openConfigPage();
+    }, base.concat(S5).join('\n'));
+    await p.waitForTimeout(400);
+    /* the smart_goal slider: two-sided labels */
+    const rl = await p.evaluate(async () => {
+      const out = [];
+      for (const v of ['0', '40', '-30']) {
+        _cfgVals.smart_goal = v; cfgShowGroup('battery');
+        let e = null;
+        for (let i = 0; i < 60; i++) {
+          await new Promise(r => setTimeout(r, 50));
+          const rg = document.querySelector('.cfg-row[data-key="smart_goal"] input[type=range]');
+          if (rg && rg.value === v) { e = rg.closest('.cfg-row').querySelector('.cfg-range-val'); break; }
+        }
+        out.push(e ? e.textContent : null);
+      }
+      return out;
+    });
+    if (lang === 'en') chk(rl.join('|') === 'neutral|autonomy 40|responsiveness 30', 'en: slider labels ' + rl);
+    else chk(rl.every(x => x && /[А-Яа-яЁё]/.test(x)) && /40/.test(rl[1]) && /30/.test(rl[2]), 'ru: slider labels ' + rl);
+    await p.evaluate(() => cfgOpenSmartLog()); await p.waitForTimeout(300);
+    const v = await p.evaluate(() => {
+      const r = document.getElementById('slPageRoot'); if (!r) return null;
+      const q = k => { const e = r.querySelector('[data-s5="' + k + '"]'); return e ? e.textContent : null; };
+      return { txt: r.textContent, proof: q('proof'), goal: q('goal'), budget: q('budget'), unusual: q('unusual'), morning: q('morning'),
+        habits: [...r.querySelectorAll('[data-s5-habit]')].map(e => e.getAttribute('data-s5-habit') + '=' + e.textContent), b: r.querySelectorAll('.sl-goal b').length,
+        time: (r.querySelector('.sl-until input[type=time]') || {}).value, off: !!(r.querySelector('.sl-until button') || {}).disabled,
+        pressed: [...r.querySelectorAll('[data-sl-level][aria-pressed=true]')].map(b => b.getAttribute('data-sl-level')) };
+    });
+    chk(v, lang + ': no page');
+    if (!v) { await s.close(); continue; }
+    chk(v.pressed.indexOf('unusual:2') >= 0 && v.pressed.indexOf('morning:2') >= 0, lang + ': class chips ' + v.pressed);
+    chk(v.habits.length === 2 && v.b === 0, lang + ': habits ' + v.habits);
+    chk(v.time === '22:30' && v.off === false, lang + ': last-until control ' + v.time + ' ' + v.off);
+    chk(!/%[1-5s]/.test(v.txt) && !/\b(s5|goal|sl)_[a-z_]+/.test(v.txt) && !/undefined|NaN/.test(v.txt), lang + ': raw key/placeholder: ' + v.txt.slice(0, 400));
+    if (lang === 'en') {
+      chk(v.proof === 'Proof of benefitWhat Smart learned gives 20.0% ± 1.8 a day' || /What Smart learned gives 20\.0% ± 1\.8 a day/.test(v.proof || ''), 'en: proof ' + v.proof);
+      chk(/autonomy 40/.test(v.goal || ''), 'en: goal ' + v.goal);
+      chk(/last until 22:30/.test(v.budget || '') && /480 min left for 600 min needed/.test(v.budget) && /saving harder by 30 %/.test(v.budget), 'en: budget ' + v.budget);
+      chk(/Smart saves more today/.test(v.unusual || ''), 'en: unusual ' + v.unusual);
+      chk(/before 07:00 on the charger/.test(v.morning || '') && /trusted/.test(v.morning), 'en: morning ' + v.morning);
+      chk(v.habits.some(h => /^commute=.*weak signal: needs device data/.test(h)) && v.habits.some(h => /^heavy=.*trusted.*19:30/.test(h)), 'en: habits ' + v.habits);
+      chk(/never applied without a check here/.test(v.txt), 'en: fleet');
+    } else {
+      chk(/Выученное даёт 20\.0% ± 1\.8 в сутки/.test(v.proof || ''), 'ru: proof ' + v.proof);
+    }
+    /* the other proof states: measured "no difference", "needs device data", off - never a number made up */
+    const pv = await p.evaluate(() => [slProofText({ verdict: 'no_difference', pct_x10: '-7', ci_x10: '25' }), slProofText({ state: 'collecting', verdict: 'none', pairs: '2', need_pairs: '6' }),
+      slProofText({ state: 'off' }), slProofText({ verdict: 'costs', pct_x10: '-31', ci_x10: '9' })]);
+    if (lang === 'en') {
+      chk(pv[0] === 'What Smart learned: no difference from zero (-0.7% ± 2.5 a day)', 'en: zero ' + pv[0]);
+      chk(pv[1] === 'What Smart learned gives: needs device data (2 of 6 comparisons)' && !/%/.test(pv[1]), 'en: data ' + pv[1]);
+      chk(pv[2] === 'Proof of benefit: off', 'en: off ' + pv[2]);
+      chk(pv[3] === 'What Smart learned gives -3.1% ± 0.9 a day', 'en: costs ' + pv[3]);
+    } else {
+      chk(pv.every(x => /[А-Яа-яЁё]/.test(x)) && /-0\.7/.test(pv[0]), 'ru: proof states ' + pv);
+    }
+    /* "Battery should last": a time writes smart_last_until, "No time" writes off; a bad value never does */
+    await p.evaluate(() => { const i = document.querySelector('#slPageRoot .sl-until input[type=time]'); i.value = '21:15'; i.dispatchEvent(new Event('change')); });
+    await p.waitForTimeout(200);
+    await p.evaluate(() => document.querySelector('#slPageRoot .sl-until button').click()); await p.waitForTimeout(200);
+    const sets = await p.evaluate(() => __sets.slice());
+    chk(sets.join() === 'smart_last_until=21:15,smart_last_until=off', lang + ': last-until writes ' + sets);
+    /* no summary yet: a note, no proof row */
+    await p.evaluate(out => { __out = out; smartLogLoad(); }, base.join('\n')); await p.waitForTimeout(300);
+    const nn = await p.evaluate(() => ({ proof: !!document.querySelector('#slPageRoot [data-s5="proof"]'), txt: (document.querySelector('#slPageRoot .sl-goal') || {}).textContent || '' }));
+    chk(!nn.proof && nn.txt.length > 10, lang + ': without a summary ' + JSON.stringify(nn));
+    chk((await p.evaluate(() => __timers)) === 0, lang + ': a timer was started');
+    chk(s.errs.length === 0, lang + ': page errors: ' + s.errs.join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
+JS
+node "$T/s5.js" "$T/rp.js" "$WEB" || fail 'see above'
+echo 'PASS webui smart goal/proof: proof line from measured numbers (saves/costs/no difference/needs device data/off), goal, last-until through cfgSet (time and off), habits with needs-device-data signal, unusual day, morning, fleet, smart_goal slider labels, EN/RU, no timers, s5_/goal_ keys in 13 locales'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

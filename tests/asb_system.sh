@@ -737,8 +737,8 @@ awk -F'|' '
   {print $1}
   END {exit bad}
 ' "$REG" | sort > "$TMP/registry" || fail 'registry row format/class vocabulary'
-[ "$(wc -l < "$TMP/conf")" = "297" ] || fail "expected 297 config keys, got $(wc -l < "$TMP/conf")"
-[ "$(wc -l < "$TMP/registry")" = "297" ] || fail "expected 297 registry keys, got $(wc -l < "$TMP/registry")"
+[ "$(wc -l < "$TMP/conf")" = "301" ] || fail "expected 301 config keys, got $(wc -l < "$TMP/conf")"
+[ "$(wc -l < "$TMP/registry")" = "301" ] || fail "expected 301 registry keys, got $(wc -l < "$TMP/registry")"
 [ "$(uniq -d "$TMP/registry" | wc -l)" = "0" ] || fail "duplicate registry keys: $(uniq -d "$TMP/registry" | tr '\n' ' ')"
 diff -u "$TMP/conf" "$TMP/registry" >/dev/null || fail 'registry key set differs from governor.conf'
 grep -qx 'kernel_sched_stats|advanced|webui_sensitive|shell' "$REG" || fail 'kernel_sched_stats consumer is not pinned to shell'
@@ -814,7 +814,7 @@ for _c in $(grep -oE "\{ key:'[A-Za-z_][A-Za-z_0-9]*'" "$ROOT/webroot/index.html
 done
 [ -z "$_missing" ] || fail "cards missing from the install.sh settings snapshot:$_missing"
 
-echo 'PASS config ownership registry contract (297 keys; 50 user, 102 advanced, 145 internal)'
+echo 'PASS config ownership registry contract (301 keys; 50 user, 102 advanced, 149 internal)'
 )
 
 t_config_metadata_coherence_buildfix1() (
@@ -841,12 +841,12 @@ cmp -s "$CONF" "$SHIPPED" || fail 'active and shipped config copies differ'
 shape="$(cd "$ROOT" && grep -oE "key:'[a-zA-Z0-9_]+'[^}]*(opts:\[[^]]*\]|min:-?[0-9]+, max:[0-9]+)" webroot/index.html \
   | sed -E "s/.*key:'([a-zA-Z0-9_]+)'.*(opts:\[[^]]*\]|min:-?[0-9]+, max:[0-9]+)/\1=\2/" \
   | sort | md5sum | cut -c1-12)"
-[ "$shape" = 0ed914bbfd37 ] || fail "unexpected computed WebUI shape: $shape"
+[ "$shape" = a6dbe32229af ] || fail "unexpected computed WebUI shape: $shape"
 grep -Fqx "# CONFIG_SHAPE=$shape" "$CONF" || fail 'governor.conf shape is stale'
 grep -Fqx "# CONFIG_SHAPE=$shape" "$SHIPPED" || fail 'shipped config shape is stale'
 schema="$(grep -m1 'echo [0-9]* > /data/adb/asb/config_schema' "$ROOT/common/install.sh" \
   | grep -oE 'echo [0-9]+' | grep -oE '[0-9]+')"
-[ "$schema" = 4 ] || fail "config schema changed unexpectedly: $schema"
+[ "$schema" = 5 ] || fail "config schema changed unexpectedly: $schema"
 
 mkdir "$TMP/stale"
 cp -R "$ROOT/." "$TMP/stale/"
@@ -875,7 +875,7 @@ for rel in ('config/governor.conf', 'config/governor.conf.shipped', 'config/key_
             kept.append(line)
     text = ''.join(kept)
     if separator == '=':
-        text = text.replace('# CONFIG_SHAPE=0ed914bbfd37',
+        text = text.replace('# CONFIG_SHAPE=a6dbe32229af',
                             '# CONFIG_SHAPE=928eea600217', 1)
     path.write_text(text, encoding='utf-8')
 PY
@@ -883,7 +883,7 @@ if (cd "$TMP/stale" && MODE=RELEASE_STRICT bash tools/asb_lint.sh) > "$TMP/befor
   fail 'stale 237-key metadata with dev64 WebUI cards passed lint'
 fi
 need "$TMP/before.log" 'internal-or-unregistered-cards=[feel_dc_dimming feel_game_memc feel_gesture_mistouch feel_pointer_speed ui_nav_handle_autohide ui_recents_corner_radius ui_recents_memory ui_smooth_corners ] stale-public-keys=[]' 'ownership drift no longer reproduces the CI failure'
-need "$TMP/before.log" 'config shape changed (928eea600217 -> 0ed914bbfd37) but nothing says the schema moved.' 'shape drift no longer reproduces the CI failure'
+need "$TMP/before.log" 'config shape changed (928eea600217 -> a6dbe32229af) but nothing says the schema moved.' 'shape drift no longer reproduces the CI failure'
 if ! grep -Fq 'Lint: ❌ 2 errors  ⚠️  0 warnings' "$TMP/before.log"; then cat "$TMP/before.log" >&2; fail 'stale fixture has unexpected additional lint findings'; fi
 
 cp "$CONF" "$TMP/stale/config/governor.conf"
@@ -893,9 +893,9 @@ cp "$REG" "$TMP/stale/config/key_ownership.tsv"
   cat "$TMP/after.log" >&2
   fail 'three coherent metadata files did not repair the stale fixture'
 }
-need "$TMP/after.log" 'config shape matches the recorded fingerprint (schema 4)' 'schema 4 coherence was not reported'
+need "$TMP/after.log" 'config shape matches the recorded fingerprint (schema 5)' 'schema 5 coherence was not reported'
 need "$TMP/after.log" 'Lint: ❌ 0 errors  ⚠️  0 warnings' 'corrected fixture is not lint-clean'
-echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 297-key configs, shape 0ed914bbfd37/schema 4, exact stale-CI failure and three-file repair'
+echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 301-key configs, shape a6dbe32229af/schema 5, exact stale-CI failure and three-file repair'
 )
 
 t_config_restore_outcome_runtime() (
@@ -5629,10 +5629,10 @@ export ASB_INTENT_STATE="$TMP/intent"
 
 sh "$ROOT_DIR/tools/asb_intent.sh" apply travel >/dev/null
 [ "$(get perf_ceiling_pct)" = "75" ] || fail 'travel ceiling'
-[ "$(get smart_battery_bias)" = "400" ] || fail 'travel battery bias'
+[ "$(get smart_goal)" = "67" ] || fail 'travel goal toward autonomy'
 sh "$ROOT_DIR/tools/asb_intent.sh" apply daily >/dev/null
 [ "$(get perf_ceiling_pct)" = "90" ] || fail 'daily ceiling'
-[ "$(get smart_battery_bias)" = "0" ] || fail 'daily resets travel bias'
+[ "$(get smart_goal)" = "0" ] || fail 'daily resets the travel goal'
 
 BACKUP="$TMP/asb.backup"
 sh "$ROOT_DIR/tools/asb_config_backup.sh" create "$BACKUP" >/dev/null
@@ -7399,6 +7399,7 @@ net_wifi_leave=1
 net_wifi_leave=1
 audio_profile=eq_friendly
 sustained_temp_enter=63
+smart_battery_bias=600
 EOF
 printf 'smart\n' > "$STATE/current_profile.bak"
 printf 'smart-session-payload\n' > "$STATE/config_profiles/user.smart/manifest"
@@ -7433,6 +7434,10 @@ need_line "$MODPATH/config/governor.conf" 'net_wifi_leave=1'
 need_line "$MODPATH/config/governor.conf" 'net_wifi_leave=1'
 need_line "$MODPATH/config/governor.conf" 'audio_profile=eq_friendly'
 need_line "$MODPATH/config/governor.conf" 'sustained_temp_enter=63'
+# Smart V8 stage 5 (schema 5): the old manual lean moves onto the goal slider - 600 is the autonomy end
+need_line "$MODPATH/config/governor.conf" 'smart_goal=100'
+! grep -q '^smart_battery_bias=' "$MODPATH/config/governor.conf" || fail 'the old smart_battery_bias key was carried over'
+need_line "$STATE/config_schema" '5'
 need_line "$MODPATH/current_profile" 'smart'
 need_line "$MODPATH/module.prop" 'description=[Smart Mode 🤖 active ✅]'
 # Exercise the exact installer description writer for every preserved profile. This is
@@ -7500,8 +7505,11 @@ sed -i \
   -e 's/^sustained_temp_enter=.*/sustained_temp_enter=64/' \
   -e 's/^sustained_temp_ceiling=.*/sustained_temp_ceiling=66/' \
   -e 's/^sustained_temp_mode=.*/sustained_temp_mode=manual/' \
-  -e 's/^smart_battery_bias=.*/smart_battery_bias=420/' \
   "$MODDIR/config/governor.conf"
+# A V62 config carries the manual lean that Smart V8 stage 5 replaced with the goal slider: the
+# additive merge keeps it (the governor reads it as the goal, install.sh moves it at schema 5).
+sed -i '/^[[:space:]]*smart_goal=/d' "$MODDIR/config/governor.conf"
+printf 'smart_battery_bias=420\n' >> "$MODDIR/config/governor.conf"
 printf '%s\n' 17 > "$MODDIR/config/.schema_version"
 cp "$MODDIR/config/governor.conf" "$TMP/v62_before.conf"
 
