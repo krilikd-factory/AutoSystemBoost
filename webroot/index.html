@@ -18090,6 +18090,11 @@ function cfgIsActive(it, cur) {
   if (it.key === 'dsp_outputs') {
     return dspEngineActive();
   }
+  // The compressor ships switched on, so "differs from the default" called it untouched and
+  // drew a running compressor with the dim icon of a switched-off tweak, while the True-Peak
+  // limiter and DC protection beside it (also on by default, but switches) lit up. Like them,
+  // it is lit exactly while it runs.
+  if (it.key === 'dsp_compressor') return String(cur) === 'on';
   // "Active" means "differs from the untouched device", which is not always the same as
   // "differs from the default".
   const base = (it.stock !== undefined) ? it.stock : it.def;

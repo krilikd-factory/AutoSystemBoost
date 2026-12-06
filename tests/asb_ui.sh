@@ -20485,6 +20485,29 @@ node "$T/r.js" "$H" "$ROOT/webroot/i18n" "$FX" "${ASB_REPORT_GOLDEN:-}" || fail 
 echo 'PASS webui log report real digests: three anonymized field digests saved as their reference text, no watchdog finding (a broken one is caught), 13 locales without placeholders or lines over 100, stage-0 acceptance on the 04.12 night'
 )
 
+t_webui_dsp_compressor_lit_while_on() (
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; H="$ROOT/webroot/index.html"
+fail() { echo "FAIL webui dsp compressor lit while on: $*"; exit 1; }
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui dsp compressor lit while on: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/r.js" <<'JS'
+const h=require('fs').readFileSync(process.argv[2],'utf8');
+function grab(name){const m=h.match(new RegExp('(?:async )?function '+name+'\\([^)]*\\) \\{[\\s\\S]*?\\n\\}'));if(!m)throw Error('missing '+name);return m[0];}
+const chk=(c,m)=>{if(!c)throw Error(m);};
+var DSP_CFG_KEYS=['dsp_outputs','dsp_compressor','dsp_true_peak','dsp_dc_protect','dsp_bass'];var engine=true;
+function dspEngineActive(){return engine;}
+eval(grab('cfgIsActive'));
+const comp={key:'dsp_compressor',type:'seg',def:'on',opts:['on','off']};
+chk(cfgIsActive(comp,'on')===true,'a running compressor (its default) is drawn as switched off');
+chk(cfgIsActive(comp,'off')===false,'a switched-off compressor is drawn as active');
+chk(cfgIsActive({key:'dsp_true_peak',type:'bool',def:'1',stock:'1'},'1')===true,'True-Peak at its default stopped being lit');
+chk(cfgIsActive({key:'dsp_bass',type:'range',def:'0'},'0')===false,'bass at 0 is lit');
+engine=false;chk(cfgIsActive(comp,'on')===false,'the compressor is lit while the DSP engine is off');
+JS
+node "$T/r.js" "$H" || fail 'see above'
+echo 'PASS webui dsp compressor lit while on: on = lit like the True-Peak and DC switches beside it, off = dim, dim while the DSP engine is off'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
