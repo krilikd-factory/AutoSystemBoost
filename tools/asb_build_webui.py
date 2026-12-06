@@ -54,8 +54,8 @@ def esbuild_cmd():
     return [npx, "--yes", "esbuild@" + ESBUILD_VERSION]
 
 
-def esbuild(cmd, code, loader):
-    r = subprocess.run(cmd + ["--minify", "--charset=utf8", "--loader=" + loader, "--log-level=error"],
+def esbuild(cmd, code, loader, minify=True):
+    r = subprocess.run(cmd + (["--minify"] if minify else []) + ["--charset=utf8", "--loader=" + loader, "--log-level=error"],
                        input=code.encode("utf-8"), capture_output=True, timeout=300)
     if r.returncode != 0:
         raise RuntimeError("esbuild (%s): %s" % (loader, r.stderr.decode("utf-8", "replace")[:400]))
@@ -174,7 +174,11 @@ def build(root):
             node_check(g)
     if registry_rows(page) != src_rows or not src_rows:
         raise RuntimeError("registry rows differ from the source")
-    lost = sorted(top_functions(src_main) - set(re.findall(r"function\*? ?([A-Za-z_$][A-Za-z0-9_$]*)\(", app)))
+    # The top-level set is read from esbuild's own unminified reprint, not from the source text:
+    # tools/asb_slim_package.py runs first in CI and strips indentation, which puts nested
+    # functions at column 0 too (CI run 47702438930: boot, calm, chain, ... are nested helpers
+    # that minification may rename).
+    lost = sorted(top_functions(esbuild(cmd, src_main, "js", minify=False)) - set(re.findall(r"function\*? ?([A-Za-z_$][A-Za-z0-9_$]*)\(", app)))
     if lost:
         raise RuntimeError("top-level functions renamed or lost: %s" % ", ".join(lost[:8]))
     if app.count(tag) < 1 or ("?v=" + tag) not in page or TOKEN in app or TOKEN in page:

@@ -22340,6 +22340,21 @@ PY
 bad_sum="$(sha256sum "$T/bad/webroot/index.html" | cut -d' ' -f1)"
 python3 "$ROOT/tools/asb_build_webui.py" "$T/bad" >/dev/null 2>&1 && fail "a broken source was built"
 [ "$(sha256sum "$T/bad/webroot/index.html" | cut -d' ' -f1)" = "$bad_sum" ] && [ ! -e "$T/bad/webroot/app.js" ] || fail "a failed build did not restore the originals"
+# CI order (run 47702438930): tools/asb_slim_package.py strips indentation first, so nested
+# helpers start at column 0; the build must still pass, and must still fail when a real
+# top-level function is gone from the output.
+mkdir -p "$T/slim"; cp -a "$ROOT/webroot" "$ROOT/module.prop" "$T/slim/"
+python3 "$ROOT/tools/asb_slim_package.py" "$T/slim" >/dev/null || fail "the slimming step failed"
+python3 "$ROOT/tools/asb_build_webui.py" "$T/slim" >/dev/null 2>&1 || fail "a slimmed package (CI order) did not build"
+python3 - "$ROOT" <<'PY' || fail "the top-level check"
+import os, sys
+sys.path.insert(0, os.path.join(sys.argv[1], 'tools'))
+import asb_build_webui as b
+cmd = b.esbuild_cmd()
+flat = "function top(){\nfunction inner(){return 1}\nreturn inner()}\nasync function top2(){}\n"
+got = b.top_functions(b.esbuild(cmd, flat, "js", minify=False))
+assert got == {"top", "top2"}, got
+PY
 # N6 in Chromium.
 _ui_realpage_js > "$T/rp.js"
 cp -a "$W" "$T/mixp"; sed -i "s|<meta name=\"asb-build\" content=\"$tag\">|<meta name=\"asb-build\" content=\"V1-0000000000\">|" "$T/mixp/index.html"
