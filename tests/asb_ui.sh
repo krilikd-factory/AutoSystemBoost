@@ -18048,6 +18048,32 @@ grep -q $'^1\t1000\t[0-9][0-9]*\tidentity_change\t'"$a"$'\tepochs/epoch-001/_ful
 LK_OUT_DIR="$O" LK_MODDIR="$T/mod" ASB_LK_KERNEL_VERSION_FILE="$T/kernel_version" ASB_LK_KERNEL_RELEASE=6.12-test \
  sh -c '. "$1"; lk_epoch_begin; [ "$LK_EPOCH_ID" = 2 ] && [ "$LK_CAPTURE_IDENTITY" != "unknown" ]' sh "$T/epoch.sh" || fail "new epoch did not start cleanly"
 [ "$(cat "$O/.epoch_id")" = 2 ] || fail "wrong epoch id"
+# Field log 5927: a hot install showed one half-copied module for one tick. The guard rotates only
+# when the same new identity is read twice in a row with module.prop in place.
+sed -n '/^lk_epoch_runtime_guard() {$/,/^}$/p' "$FD" > "$T/guard.sh"
+grep -q '^lk_epoch_runtime_guard() {$' "$T/guard.sh" || fail "lk_epoch_runtime_guard not found"
+cat >> "$T/guard.sh" <<'EOS'
+lk_stage() { :; }; lk_phase_ledger_accumulate() { :; }; lk_phase_ledger_flush() { :; }
+lk_smart_feedback_clear() { :; }; lk_epoch_close_report() { :; }; lk_wl_release() { :; }
+lk_bt_reconnect_stop() { :; }; lk_epoch_archive() { echo ROTATE; exit 0; }
+lk_resolve_moddir() { :; }
+EOS
+guard_run() {
+ LK_MODDIR="$T/mod" LK_CAPTURE_IDENTITY=old IDS="$1" sh -c '
+  . "$1"
+  for v in $IDS; do
+   ID_NOW="$v"; lk_epoch_identity() { printf "%s\n" "$ID_NOW"; }
+   lk_epoch_runtime_guard; echo "rc=$?"
+  done' sh "$T/guard.sh"
+}
+out="$(guard_run 'old half old new')"
+printf '%s\n' "$out" | grep -q ROTATE && fail "a one-tick identity flicker rotated the epoch: $out"
+out="$(guard_run 'old new new')"
+printf '%s\n' "$out" | grep -q '^ROTATE$' || fail "a stable new identity did not rotate: $out"
+rm -f "$T/mod/module.prop"
+out="$(guard_run 'new new new')"
+printf '%s\n' "$out" | grep -q ROTATE && fail "rotated while module.prop was missing: $out"
+printf 'version=V66-test1\n' > "$T/mod/module.prop"
 python3 - "$FD" <<'PY'
 import sys
 from pathlib import Path
