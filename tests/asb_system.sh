@@ -737,8 +737,8 @@ awk -F'|' '
   {print $1}
   END {exit bad}
 ' "$REG" | sort > "$TMP/registry" || fail 'registry row format/class vocabulary'
-[ "$(wc -l < "$TMP/conf")" = "321" ] || fail "expected 321 config keys, got $(wc -l < "$TMP/conf")"
-[ "$(wc -l < "$TMP/registry")" = "321" ] || fail "expected 321 registry keys, got $(wc -l < "$TMP/registry")"
+[ "$(wc -l < "$TMP/conf")" = "328" ] || fail "expected 328 config keys, got $(wc -l < "$TMP/conf")"
+[ "$(wc -l < "$TMP/registry")" = "328" ] || fail "expected 328 registry keys, got $(wc -l < "$TMP/registry")"
 [ "$(uniq -d "$TMP/registry" | wc -l)" = "0" ] || fail "duplicate registry keys: $(uniq -d "$TMP/registry" | tr '\n' ' ')"
 diff -u "$TMP/conf" "$TMP/registry" >/dev/null || fail 'registry key set differs from governor.conf'
 grep -qx 'kernel_sched_stats|advanced|webui_sensitive|shell' "$REG" || fail 'kernel_sched_stats consumer is not pinned to shell'
@@ -770,7 +770,7 @@ for _route in speaker wired bt; do
 done >> "$TMP/cards"
 printf 'dsp_eq_target\n' >> "$TMP/cards"
 sort -u "$TMP/cards" > "$TMP/cards.all"; mv "$TMP/cards.all" "$TMP/cards"
-[ "$(wc -l < "$TMP/cards")" = "173" ] || fail "expected 173 WebUI cards, got $(wc -l < "$TMP/cards")"
+[ "$(wc -l < "$TMP/cards")" = "180" ] || fail "expected 180 WebUI cards, got $(wc -l < "$TMP/cards")"
 _card_bad="$(while IFS= read -r key; do
   cls="$(awk -F'|' -v k="$key" '$1==k {print $2; exit}' "$REG")"
   case "$cls" in user|advanced) : ;; *) printf '%s ' "$key" ;; esac
@@ -814,7 +814,7 @@ for _c in $(grep -oE "\{ key:'[A-Za-z_][A-Za-z_0-9]*'" "$ROOT/webroot/index.html
 done
 [ -z "$_missing" ] || fail "cards missing from the install.sh settings snapshot:$_missing"
 
-echo 'PASS config ownership registry contract (321 keys; 60 user, 113 advanced, 148 internal)'
+echo 'PASS config ownership registry contract (328 keys; 64 user, 116 advanced, 148 internal)'
 )
 
 t_config_metadata_coherence_buildfix1() (
@@ -841,7 +841,7 @@ cmp -s "$CONF" "$SHIPPED" || fail 'active and shipped config copies differ'
 shape="$(cd "$ROOT" && grep -oE "key:'[a-zA-Z0-9_]+'[^}]*(opts:\[[^]]*\]|min:-?[0-9]+, max:[0-9]+)" webroot/index.html \
   | sed -E "s/.*key:'([a-zA-Z0-9_]+)'.*(opts:\[[^]]*\]|min:-?[0-9]+, max:[0-9]+)/\1=\2/" \
   | sort | md5sum | cut -c1-12)"
-[ "$shape" = b9ab404163f7 ] || fail "unexpected computed WebUI shape: $shape"
+[ "$shape" = 03180db8535a ] || fail "unexpected computed WebUI shape: $shape"
 grep -Fqx "# CONFIG_SHAPE=$shape" "$CONF" || fail 'governor.conf shape is stale'
 grep -Fqx "# CONFIG_SHAPE=$shape" "$SHIPPED" || fail 'shipped config shape is stale'
 schema="$(grep -m1 'echo [0-9]* > /data/adb/asb/config_schema' "$ROOT/common/install.sh" \
@@ -875,7 +875,7 @@ for rel in ('config/governor.conf', 'config/governor.conf.shipped', 'config/key_
             kept.append(line)
     text = ''.join(kept)
     if separator == '=':
-        text = text.replace('# CONFIG_SHAPE=b9ab404163f7',
+        text = text.replace('# CONFIG_SHAPE=03180db8535a',
                             '# CONFIG_SHAPE=928eea600217', 1)
     path.write_text(text, encoding='utf-8')
 PY
@@ -883,7 +883,7 @@ if (cd "$TMP/stale" && MODE=RELEASE_STRICT bash tools/asb_lint.sh) > "$TMP/befor
   fail 'stale 237-key metadata with dev64 WebUI cards passed lint'
 fi
 need "$TMP/before.log" 'internal-or-unregistered-cards=[feel_dc_dimming feel_game_memc feel_gesture_mistouch feel_pointer_speed ui_nav_handle_autohide ui_recents_corner_radius ui_recents_memory ui_smooth_corners ] stale-public-keys=[]' 'ownership drift no longer reproduces the CI failure'
-need "$TMP/before.log" 'config shape changed (928eea600217 -> b9ab404163f7) but nothing says the schema moved.' 'shape drift no longer reproduces the CI failure'
+need "$TMP/before.log" 'config shape changed (928eea600217 -> 03180db8535a) but nothing says the schema moved.' 'shape drift no longer reproduces the CI failure'
 if ! grep -Fq 'Lint: ❌ 2 errors  ⚠️  0 warnings' "$TMP/before.log"; then cat "$TMP/before.log" >&2; fail 'stale fixture has unexpected additional lint findings'; fi
 
 cp "$CONF" "$TMP/stale/config/governor.conf"
@@ -895,7 +895,7 @@ cp "$REG" "$TMP/stale/config/key_ownership.tsv"
 }
 need "$TMP/after.log" 'config shape matches the recorded fingerprint (schema 5)' 'schema 5 coherence was not reported'
 need "$TMP/after.log" 'Lint: ❌ 0 errors  ⚠️  0 warnings' 'corrected fixture is not lint-clean'
-echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 321-key configs, shape b9ab404163f7/schema 5, exact stale-CI failure and three-file repair'
+echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 328-key configs, shape 03180db8535a/schema 5, exact stale-CI failure and three-file repair'
 )
 
 t_config_restore_outcome_runtime() (
@@ -7951,7 +7951,7 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-_helpers='runtime/asb_io_scheduler.sh runtime/asb_active_efficiency_envelope.sh runtime/asb_boot_timeline.sh runtime/asb_debug_support.sh runtime/asb_page_export.sh runtime/asb_kernel_controls.sh runtime/asb_wakeup_blocker.sh runtime/asb_stock_policy.sh runtime/asb_overlay_guard.sh runtime/asb_wifi_fallback.sh runtime/asb_probe.sh runtime/asb_battery_saver.sh runtime/asb_maintenance.sh runtime/asb_private_dns.sh runtime/asb_ui_scale.sh runtime/asb_readouts.sh runtime/asb_package_state.sh runtime/asb_heytap_mcs.sh runtime/asb_art_compile.sh runtime/asb_documentsui_fix.sh runtime/asb_junk_cleanup.sh runtime/asb_pressure_snapshot.sh runtime/asb_soter_fix.sh runtime/asb_screenshot_policy.sh runtime/asb_camera_tools.sh runtime/asb_module_desc.sh tools/asb_kernel_uv_coexist.sh tools/asb_device_info.sh'
+_helpers='runtime/asb_io_scheduler.sh runtime/asb_active_efficiency_envelope.sh runtime/asb_boot_timeline.sh runtime/asb_debug_support.sh runtime/asb_page_export.sh runtime/asb_kernel_controls.sh runtime/asb_wakeup_blocker.sh runtime/asb_stock_policy.sh runtime/asb_overlay_guard.sh runtime/asb_wifi_fallback.sh runtime/asb_probe.sh runtime/asb_battery_saver.sh runtime/asb_maintenance.sh runtime/asb_private_dns.sh runtime/asb_ui_scale.sh runtime/asb_readouts.sh runtime/asb_app_card.sh runtime/asb_charge_extra.sh runtime/asb_goal_presets.sh runtime/asb_own_tweaks.sh runtime/asb_wifi_ps.sh runtime/asb_package_state.sh runtime/asb_heytap_mcs.sh runtime/asb_art_compile.sh runtime/asb_documentsui_fix.sh runtime/asb_junk_cleanup.sh runtime/asb_pressure_snapshot.sh runtime/asb_soter_fix.sh runtime/asb_screenshot_policy.sh runtime/asb_camera_tools.sh runtime/asb_module_desc.sh tools/asb_kernel_uv_coexist.sh tools/asb_device_info.sh'
 fail() { echo "FAIL workflow executable modes: $*" >&2; exit 1; }
 
 for WF in "$ROOT/.github/workflows/build-test.yml" "$ROOT/.github/workflows/build-release.yml"; do
@@ -8010,7 +8010,7 @@ for WF in "$ROOT/.github/workflows/host-regression.yml" "$ROOT/.github/workflows
   done
 done
 
-echo 'PASS workflow shard/mode contract: six suites covered once, packaging gated, four real CI blocks restore 27 helpers'
+echo 'PASS workflow shard/mode contract: six suites covered once, packaging gated, four real CI blocks restore 33 helpers'
 )
 
 t_workflow_required_files_shell() (
@@ -10451,8 +10451,11 @@ out="$(run_ui diagnose)" || fail 'diagnose returned an error'
 after="$(snapshot)"
 [ "$before" = "$after" ] || fail 'read-only diagnose changed Settings or baselines'
 grep -Fq 'display_ui_diagnostics|schema=1|settings_transport=available|home=com.example.launcher/.RecentsActivity|home_version=4.5.6' <<<"$out" || fail 'Home/transport evidence missing'
-[ "$(printf '%s\n' "$out" | grep -c '^display_ui_key|')" = 8 ] || fail 'not all eight controls were diagnosed'
-[ "$(printf '%s\n' "$out" | grep -c '^display_ui_target|')" = 9 ] || fail 'paired radius targets were not both diagnosed'
+# Plan stage 5 (I4) added three controls left on Stock here: back gesture width per edge and
+# the quiet status bar; they are diagnosed as unowned Stock.
+[ "$(printf '%s\n' "$out" | grep -c '^display_ui_key|')" = 11 ] || fail 'not all eleven controls were diagnosed'
+[ "$(printf '%s\n' "$out" | grep -c '^display_ui_target|')" = 12 ] || fail 'paired radius targets were not both diagnosed'
+[ "$(printf '%s\n' "$out" | grep -c 'verdict=stock_unowned_observed')" = 3 ] || fail 'the stage 5 controls on Stock were not diagnosed as unowned'
 [ "$(printf '%s\n' "$out" | grep -c 'verdict=write_verified_visual_unverified')" = 8 ] || fail 'matching readback did not retain the visual-unknown boundary'
 grep -Fq 'display_ui_target|key=ui_recents_corner_radius|namespace=global|name=oost_recent_task_radius_dp|expected=20|live=20|baseline=-1|baseline_state=owned' <<<"$out" || fail 'radius expected/live/baseline row'
 grep -Fq 'display_ui_visual|unverified|settings_readback_is_not_launcher_or_systemui_rendering_evidence' <<<"$out" || fail 'visual evidence boundary missing'

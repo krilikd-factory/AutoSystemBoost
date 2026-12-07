@@ -1,4 +1,4 @@
-# CONFIG_SHAPE=b9ab404163f7
+# CONFIG_SHAPE=03180db8535a
 # Fingerprint of every option list and slider range in the WebUI. asb_lint.sh compares
 # against it: if the shape moves and this does not, a stored value may now mean something
 # different from what the user chose, and the schema number in install.sh needs bumping
@@ -475,6 +475,8 @@ pdns_wifi=stock
 pdns_wifi_host=none
 pdns_mobile=stock
 pdns_mobile_host=none
+# wifi_powersave: off | screen_off | always | live. Plan N4: live = on, except while a game is in
+# front or a phone or app call is up (runtime/asb_wifi_ps.sh; shown after its probe).
 wifi_powersave=off
 # Prefer LTE while the screen has been off for 90 s (drops the 5G NSA leg). Opt-in:
 # changing allowed network types re-registers the data link. 0 = off, 1 = on.
@@ -494,6 +496,9 @@ net_route_tune=auto
 # which probes only after a suspected black hole; it does not force a smaller MSS
 # on healthy routes. The original 0/1/2 is restored on stock and uninstall.
 net_mtu_probing=stock
+# Plan N2: 1 = on each Wi-Fi network and mobile operator, use the algorithm and queue the line
+# checks measured best there (two variants, two checks each); 0 = the settings above everywhere.
+net_per_network=0
 
 # Spread received network packets across cores: stock|little|all
 #   RPS/RFS. Stock keeps every packet on the core the interrupt landed on, which caps
@@ -631,6 +636,13 @@ night_charge_end=06:00
 # limit), charge_limit_pct 70|80|85|90. Both need night_charge_enable=1.
 charge_limit_mode=night
 charge_limit_pct=80
+# Plan B2: stop the battery taking charge on the charger during a game and/or at 40 C or more
+# (back at 38 C); the charger keeps powering the phone. off|game|heat|both. Standard
+# charge_behaviour node only, after its live test passed on this phone.
+charge_pause=off
+# Plan B6: lower charge current during the quiet night hours (full speed in the last hour).
+# Standard constant_charge_current node only, after its live test passed. 0|1
+night_quiet_charge=0
 cool_gaming=1
 # Smart only: when HEAVY work keeps the prime pinned at its ceiling on a cool phone, lift
 # that ceiling for up to 20 s - never above what Balanced allows in HEAVY - then rest 40 s.
@@ -1067,3 +1079,10 @@ feel_dc_dimming=stock
 # Plan E5: with feel_dc_dimming=auto, DC dimming is on at or below this panel backlight level
 # (percent of the kernel backlight range, 10-60 in steps of 5) and off from 8 points above it.
 feel_dc_auto_below=25
+# Plan E4: Android's Extra dim during the quiet night hours. off|on
+feel_night_dim=off
+# Plan I4: back-gesture width per edge (stock|narrow|normal|wide|wider) and a quieter status
+# bar (stock|quiet: also hides the rotate, headset and NFC icons).
+ui_back_left=stock
+ui_back_right=stock
+ui_statusbar_icons=stock

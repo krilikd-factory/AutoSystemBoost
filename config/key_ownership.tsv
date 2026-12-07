@@ -322,3 +322,10 @@ pdns_mobile|advanced|webui_sensitive|shell
 pdns_mobile_host|advanced|webui_sensitive|shell
 night_maint_enable|advanced|webui_sensitive|shell
 action_button|user|webui_standard|shell
+net_per_network|advanced|webui_sensitive|shell
+charge_pause|advanced|webui_sensitive|shell
+night_quiet_charge|advanced|webui_sensitive|shell
+feel_night_dim|user|webui_standard|shell
+ui_back_left|user|webui_standard|shell
+ui_back_right|user|webui_standard|shell
+ui_statusbar_icons|user|webui_standard|shell
