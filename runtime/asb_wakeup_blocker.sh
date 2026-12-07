@@ -13,6 +13,11 @@ ASB_WB_STATS="${ASB_WAKEUP_STATS_NODE:-/sys/kernel/asb_wakeup/rule_stats}"
 ASB_WB_CLASS="${ASB_WAKEUP_CLASS:-/sys/class/wakeup}"
 ASB_WB_OBSERVE="${ASB_WAKEUP_OBSERVE_DIR:-/data/adb/asb/wakeup_observer}"
 ASB_WB_MODE_STATE="${ASB_WAKEUP_MODE_STATE:-/dev/.asb/wakeup_blocker_mode}"
+# Plan Y1: when each saved rule first appeared (0 = it was there before ASB kept dates; kept
+# beside the snapshot, /data/adb/asb), and
+# the proven nights of runtime/asb_drain_meter.sh (end time, seconds, %/h x100).
+ASB_WB_DATES="${ASB_WAKEUP_DATES:-${ASB_WB_SNAPSHOT%/*}/wakeup_rule_dates}"
+ASB_WB_NIGHTS="${ASB_WAKEUP_NIGHTS:-/data/adb/asb/drain_meter.night.log}"
 
 asb_wb_valid_name() {
   [ -n "$1" ] && [ "${#1}" -le 63 ] || return 1
@@ -159,6 +164,7 @@ asb_wb_set_locked() {
   done
   _wb_n="$(grep -c . "$_wb_union" 2>/dev/null)"; rm -f "$_wb_union"
   [ "${_wb_n:-0}" -le 16 ] || { rm -f "$_wb_always_new" "$_wb_sleep_new"; printf 'wakeup_blocker|too_many_rules||\n'; return 1; }
+  asb_wb_dates_update "$_wb_always_new" "$_wb_sleep_new"
   mv -f "$_wb_always_new" "$ASB_WB_POLICY" && mv -f "$_wb_sleep_new" "$ASB_WB_SLEEP_POLICY" || {
     rm -f "$_wb_always_new" "$_wb_sleep_new"; printf 'wakeup_blocker|policy_error||\n'; return 1;
   }
@@ -175,6 +181,36 @@ asb_wb_set_locked() {
   fi
   rm -f "$ASB_WB_MODE_STATE" 2>/dev/null || true
   asb_wb_apply auto
+}
+
+asb_wb_dates_update() {
+  _wd_now="${ASB_WAKEUP_NOW:-$(date +%s 2>/dev/null)}"
+  case "$_wd_now" in ''|*[!0-9]*) return 0 ;; esac
+  mkdir -p "${ASB_WB_DATES%/*}" 2>/dev/null
+  cat "$1" "$2" 2>/dev/null | awk -v now="$_wd_now" -v df="$ASB_WB_DATES" -v o1="$ASB_WB_POLICY" -v o2="$ASB_WB_SLEEP_POLICY" '
+    BEGIN { while ((getline l < df) > 0) { split(l, a, "|"); d[a[1]] = a[2] }
+            while ((getline l < o1) > 0) old[l] = 1; while ((getline l < o2) > 0) old[l] = 1 }
+    NF && !seen[$0]++ { print $0 "|" (($0 in d) ? d[$0] : (($0 in old) ? 0 : now)) }' > "$ASB_WB_DATES.tmp" 2>/dev/null \
+    && mv -f "$ASB_WB_DATES.tmp" "$ASB_WB_DATES" 2>/dev/null
+  return 0
+}
+
+# Plan Y1: the night drain before and after each saved rule, up to 14 proven nights on each
+# side of the day it was added. Nights that span that moment count for neither side.
+#   wakeup_impact|name|added|nights_before|avg_before|nights_after|avg_after   (%/h x100)
+asb_wb_impact() {
+  cat "$ASB_WB_POLICY" "$ASB_WB_SLEEP_POLICY" 2>/dev/null | awk -v df="$ASB_WB_DATES" -v nf="$ASB_WB_NIGHTS" '
+    BEGIN { while ((getline l < df) > 0) { split(l, a, "|"); d[a[1]] = a[2] }
+            while ((getline l < nf) > 0) { split(l, a, " "); if (a[1] ~ /^[0-9]+$/ && a[2] ~ /^[0-9]+$/ && a[3] ~ /^[0-9]+$/) { n++; e[n] = a[1]; s[n] = a[2]; x[n] = a[3] } } }
+    NF && !seen[$0]++ {
+      t = ($0 in d) ? d[$0] : ""
+      if (t == "" || t == 0) { print "wakeup_impact|" $0 "|" (t == "" ? "unknown" : 0) "|0||0|"; next }
+      nb = 0; sb = 0; na = 0; sa = 0; k = 0
+      for (i = 1; i <= n; i++) if (e[i] <= t) b[++k] = x[i]
+      for (i = k; i >= 1 && nb < 14; i--) { nb++; sb += b[i] }
+      for (i = 1; i <= n && na < 14; i++) if (e[i] - s[i] >= t) { na++; sa += x[i] }
+      printf "wakeup_impact|%s|%s|%d|%s|%d|%s\n", $0, t, nb, (nb ? int(sb / nb) : ""), na, (na ? int(sa / na) : "") }'
+  return 0
 }
 
 asb_wb_set() {
@@ -421,7 +457,8 @@ case "${1:-status}" in
   set) shift; asb_wb_set "$@" ;;
   clear) asb_wb_clear ;;
   status) asb_wb_status ;;
+  impact) asb_wb_impact ;;
   observe_start) asb_wb_observe_start && asb_wb_status ;;
   observe_clear) asb_wb_observe_clear; asb_wb_status ;;
-  *) printf 'usage: asb_wakeup_blocker.sh apply [auto|on|off]|set [--always NAME...] [--sleep NAME...]|clear|status|observe_start|observe_clear\n' >&2; exit 2 ;;
+  *) printf 'usage: asb_wakeup_blocker.sh apply [auto|on|off]|set [--always NAME...] [--sleep NAME...]|clear|status|impact|observe_start|observe_clear\n' >&2; exit 2 ;;
 esac

@@ -4195,6 +4195,11 @@ asb_gov_liveness() {
       fi
     fi
     asb_gov_liveness
+    # Plan B3: the battery passport's two counters (time hot, time at 90 % or more) and its
+    # weekly capacity record ride this pass; the helper only reads the battery nodes.
+    if [ -f "$MODDIR/runtime/asb_readouts.sh" ]; then
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_readouts.sh" batt-tick >/dev/null 2>&1
+    fi
     if [ -f /data/adb/asb/zygisk_guard ] && [ -f "$MODDIR/runtime/asb_zygisk_guard.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_guard.sh" tick >/dev/null 2>&1
     fi
@@ -4249,6 +4254,11 @@ asb_gov_liveness() {
     fi
     if [ -s /data/adb/asb/notif_fix ] && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_notif_fix.sh" reapply >/dev/null 2>&1
+    fi
+    # Plan E2: close the refresh-rate day once the date has changed. The SurfaceFlinger dump
+    # is read only then (about once a day), never on the other passes.
+    if [ -f "$MODDIR/runtime/asb_readouts.sh" ]; then
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_readouts.sh" refresh-tick >/dev/null 2>&1
     fi
     # Plan 4 L4: a missed route event cannot leave scan throttling off past this pass.
     if [ -d /data/adb/asb/aa_wifi ] && [ -f "$MODDIR/runtime/asb_aa_wifi.sh" ]; then

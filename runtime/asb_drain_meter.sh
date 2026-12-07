@@ -166,7 +166,11 @@ dm_add_off() {
         dm_set "$dm_prof" night_last "$dm_night_x"; dm_set "$dm_prof" night_last_s "$1"; dm_set "$dm_prof" night_last_at "$3"
         mkdir -p "$DM_DIR" 2>/dev/null
         printf '%s %s %s\n' "$dm_night_x" "$dm_night_s" "$dm_night_at" > "$DM_NIGHT.tmp" 2>/dev/null \
-          && mv -f "$DM_NIGHT.tmp" "$DM_NIGHT" 2>/dev/null ;;
+          && mv -f "$DM_NIGHT.tmp" "$DM_NIGHT" 2>/dev/null
+        # Plan Y1: every proven night is kept (end time, seconds, %/h x100), so a wakeup rule
+        # can be shown with the nights before and after it. At most 60 lines.
+        printf '%s %s %s\n' "$3" "$1" "$dm_night_x" >> "$DM_NIGHT.log" 2>/dev/null \
+          && tail -n 60 "$DM_NIGHT.log" > "$DM_NIGHT.log.tmp" 2>/dev/null && mv -f "$DM_NIGHT.log.tmp" "$DM_NIGHT.log" 2>/dev/null ;;
     esac
   fi
   dm_rd _ds "$dm_prof" off_s; dm_rd _dx "$dm_prof" off_x; dm_rd _dn "$dm_prof" off_n
