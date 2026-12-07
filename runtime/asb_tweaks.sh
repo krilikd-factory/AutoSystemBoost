@@ -374,10 +374,6 @@ asb_apply_dynamic_tweaks() {
       [ -f /data/adb/modules/AutoSystemBoost/config/governor.conf ] \
         && _cam_conf=/data/adb/modules/AutoSystemBoost/config/governor.conf ;;
   esac
-  _cam_inject="$(asb_tw_flag CAMERA_AGGRESSIVE_INJECT "$_cam_conf")"
-  _cam_level="$(asb_tw_camera_level "$_cam_conf")"
-  _cam_grade_needed=0
-  asb_tw_camera_grade_needed "$_cam_conf" && _cam_grade_needed=1
 
   # --- AUDIO mixer files --- Respect the installer categories individually.
   # The caller only checks "AUDIO or CAMERA", so without this a user who kept CAMERA but
@@ -409,7 +405,20 @@ asb_apply_dynamic_tweaks() {
 
   # --- CAMERA conf_tuning --- patch BOTH the /vendor/odm and the direct /odm
   asb_tw_feature_on CAMERA || _skip_cam=true
-  if [ "$_skip_cam" != "true" ]; then
+  [ "$_skip_cam" = "true" ] || asb_tw_camera_tuning "$_md" "$_cam_conf"
+}
+
+# The tone-table half of the camera layer: rebuild every module copy of
+# conf_tuning_params.json from its stock baseline with the settings in $2.
+# Called by the boot pass above and, live, by asb_camera_tools.sh (grade apply): one
+# engine for both, so a style applied from the WebUI is the same file the next boot builds.
+# Sets _tw_cam_changed=1 when a module copy really changed.
+asb_tw_camera_tuning() {
+  _md="$1"; _cam_conf="$2"; _tw_cam_changed=0
+  _cam_inject="$(asb_tw_flag CAMERA_AGGRESSIVE_INJECT "$_cam_conf")"
+  _cam_level="$(asb_tw_camera_level "$_cam_conf")"
+  _cam_grade_needed=0
+  asb_tw_camera_grade_needed "$_cam_conf" && _cam_grade_needed=1
 
   # Rescue a stock baseline when the installer had to skip the camera.
   #
@@ -502,6 +511,14 @@ asb_apply_dynamic_tweaks() {
       if [ "$_ob" != "$_cb" ] || [ "${_ob:-0}" = "0" ]; then
         cp -f "$_bp" "$_des" 2>/dev/null
       fi
+    else
+      # All five controls at stock: the copy is the stock table again, so the grade
+      # marker of this destination (asb_camera_grade.sh asb_grade_mark_path) no longer
+      # describes it. Left behind, the WebUI compared stock settings with the last
+      # grade's values and showed "applies after reboot" for ever.
+      _cam_gm="$(printf '%s' "$_cf" | sed -e 's|/data/adb/modules_update/|/data/adb/modules/|' -e 's|^/||; s|/|_|g')"
+      rm -f "${ASB_GRADE_DIR:-/data/adb/asb/grade_marks}/$_cam_gm.mark" \
+            "${ASB_GRADE_DIR:-/data/adb/asb/grade_marks}/$_cam_gm.mark.stats" 2>/dev/null
     fi
     # swap in only on a real difference, preserving mode/owner/SELinux context.
     if ! cmp -s "$_des" "$_cf" 2>/dev/null; then
@@ -510,11 +527,11 @@ asb_apply_dynamic_tweaks() {
       _ctx="$(ls -Z "$_cf" 2>/dev/null | awk '{print $1}')"
       case "$_ctx" in u:object_r:*) chcon "$_ctx" "$_des" 2>/dev/null ;; esac
       mv -f "$_des" "$_cf" 2>/dev/null || { cat "$_des" > "$_cf" 2>/dev/null; rm -f "$_des"; }
+      _tw_cam_changed=1
     else
       rm -f "$_des" 2>/dev/null
     fi
   done
-  fi
 }
 
 # Install-time entry: (re)save baselines for every affected file. Forces an

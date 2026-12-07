@@ -27,6 +27,11 @@
 MAN="${ASB_ODM_MAN:-/data/adb/asb/odm_bind_manifest.txt}"
 LOG="${ASB_ODM_LOG:-/data/adb/asb/vendor_mounts.log}"
 MI="${ASB_ODM_MOUNTINFO:-/proc/1/mountinfo}"
+# Camera "stock for a minute" (asb_camera_tools.sh peek, plan K3): while this tmpfs flag
+# exists the camera payload deliberately holds the stock table, so a pass in between (the
+# action screen's self-heal, the boot's second camera pass) binds it as it is instead of
+# copying the graded module file back over it. /dev is cleared by a reboot, and so is this.
+PEEK="${ASB_ODM_PEEK:-/dev/.asb/camera_tools/peek}"
 
 _ns() {
   if [ "${ASB_ODM_NS:-}" != none ] && command -v nsenter >/dev/null 2>&1; then
@@ -129,7 +134,7 @@ do_apply() {
       case "$_t" in */audio_effects.xml|*/audio_effects_config.xml) : ;; *) continue ;; esac
     fi
     _synced=0
-    [ "$_is_cam" = 1 ] && _sync_payload "$_t" "$_p"
+    [ "$_is_cam" = 1 ] && [ ! -f "$PEEK" ] && _sync_payload "$_t" "$_p"
     _v="$(_one "$_t" "$_p")"
     # A payload rewritten under a bind that was already in place reads "already", yet the
     # camera now sees new content - count it as a change.

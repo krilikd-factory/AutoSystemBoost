@@ -14512,6 +14512,228 @@ grep -Fq 'CAMERA_PREVIEW_TNR' "$ROOT/common/install.sh" || fail 'settings carry-
 echo 'PASS camera preview TNR buildfix11: closed Stock/Off/On schema, two existing preview properties, exact baselines including unset, live readback, failure retention, Stock/uninstall restore, no competing writer'
 )
 
+t_camera_live_styles_stage2() (
+# ASB tweak plan stage 2, camera K1/K2/K3/K5/K6 (runtime/asb_camera_tools.sh).
+# K2: `grade apply` rebuilds the module tone table with the boot engine
+# (asb_tw_camera_tuning), rebinds it through asb_odm_rebind.sh, reads init's namespace back
+# and restarts the camera provider + cameraserver only while no client has a camera open;
+# with a client open it waits (bounded worker), with an unreadable camera state it says
+# "reboot" instead of guessing. K3: `peek start` binds the stored stock table for 30-180 s,
+# the rebind keeps it while the flag lives, `peek end` / the timer put the style back.
+# K1: custom styles stored by hex name, bounded. K5: passport from dumpsys media.camera +
+# coverage of the graded keys. K6: thermal headroom from the thermal HAL thresholds.
+# No comments in module shell code; no persistent worker.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL camera live styles: $*" >&2; exit 1; }
+S0="$ROOT/runtime/asb_camera_tools.sh"
+! grep -q '^[[:space:]]*#' <(tail -n +2 "$S0") || fail 'comment lines in module shell code'
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+MD="$T/mod"; A="$T/asb"; L="$T/live/odm/etc/camera"
+mkdir -p "$T/bin" "$T/props" "$MD/runtime" "$MD/config" "$MD/odm/etc/camera" "$A/tweak_base" "$A/odm_patched/odm/etc/camera" "$L" "$T/run"
+for f in asb_camera_tools.sh asb_tweaks.sh asb_camera_grade.sh asb_odm_rebind.sh; do cp "$ROOT/runtime/$f" "$MD/runtime/"; done
+S="$MD/runtime/asb_camera_tools.sh"
+echo CAMERA=1 > "$MD/features.conf"
+cat > "$T/stock.json" <<'EOF'
+{
+  "EnhanceNetParamsSet": 1,
+  "Main1x_Rgb2YuvParams": [0.299, 0.587, 0.114, -0.168736, -0.331264, 0.5, 0.5, -0.418688, -0.081312],
+  "UW_Rgb2YuvParams": [0.299, 0.587, 0.114, -0.168736, -0.331264, 0.5, 0.5, -0.418688, -0.081312],
+  "BlendWeight": [0.35, 0.5, 0.7],
+  "addNoiseWeightMain": 0.2,
+  "SatuColorScale": 1.0
+}
+EOF
+cp "$T/stock.json" "$MD/odm/etc/camera/conf_tuning_params.json"
+cp "$T/stock.json" "$A/tweak_base/odm_etc_camera_conf_tuning_params.json.asbbase"
+cp "$T/stock.json" "$A/odm_patched/odm/etc/camera/conf_tuning_params.json"
+cp "$T/stock.json" "$L/conf_tuning_params.json"
+printf '%s|%s\n' "$L/conf_tuning_params.json" "$A/odm_patched/odm/etc/camera/conf_tuning_params.json" > "$A/odm_bind_manifest.txt"
+cfg() { printf 'CAMERA_LEVEL=%s\nCAMERA_CONTRAST=%s\nCAMERA_GRAIN=%s\nCAMERA_PORTRAIT=%s\nCAMERA_LOWLIGHT=%s\n' "$@" > "$MD/config/governor.conf"; }
+cfg 0 3 3 0 0
+cat > "$T/bin/mount" <<'SH'
+#!/bin/sh
+[ -f "$Q/mount_hidden" ] && exit 0
+[ "$1" = --bind ] && cp "$2" "$3"
+SH
+cat > "$T/bin/umount" <<'SH'
+#!/bin/sh
+exit 0
+SH
+cat > "$T/bin/getprop" <<'SH'
+#!/bin/sh
+if [ $# -eq 0 ]; then
+  for f in "$PROPS"/init.svc.*; do [ -f "$f" ] && printf '[%s]: [%s]\n' "${f##*/}" "$(cat "$f")"; done
+  exit 0
+fi
+cat "$PROPS/$1" 2>/dev/null
+SH
+cat > "$T/bin/setprop" <<'SH'
+#!/bin/sh
+echo "setprop $*" >> "$Q/log"
+if [ "$1" = ctl.restart ]; then
+  p="$(cat "$PROPS/init.svc_debug_pid.$2" 2>/dev/null || echo 100)"
+  [ -f "$Q/restart_hangs" ] || printf '%s' "$((p + 1))" > "$PROPS/init.svc_debug_pid.$2"
+  printf running > "$PROPS/init.svc.$2"
+fi
+SH
+cat > "$T/bin/dumpsys" <<'SH'
+#!/bin/sh
+case "$1" in
+  media.camera)
+    [ -f "$Q/cam_unknown" ] && { echo 'no service'; exit 0; }
+    printf '== Service global info: ==\n\nNumber of camera devices: 2\nActive Camera Clients:\n'
+    if [ -f "$Q/cam_busy" ]; then printf '[\n    (Camera ID: 0, Cost: 100, PID: 4242, Score: 0, State: 0)\n]Allowed user IDs: 0\n'; else printf '[]Allowed user IDs: 0\n'; fi
+    cat "$Q/camdump" 2>/dev/null ;;
+  thermalservice) cat "$Q/thermal" 2>/dev/null ;;
+esac
+SH
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
+printf '#!/bin/sh\necho "spawn $*" >> "$Q/log"\n' > "$T/noself"
+chmod 0755 "$T/bin/"* "$T/noself"
+printf running > "$T/props/init.svc.vendor.camera-provider-2-7"; printf 300 > "$T/props/init.svc_debug_pid.vendor.camera-provider-2-7"
+printf running > "$T/props/init.svc.cameraserver"; printf 200 > "$T/props/init.svc_debug_pid.cameraserver"
+export PATH="$T/bin:$PATH" PROPS="$T/props" Q="$T" MODDIR="$MD" ASB_CAMTOOLS_STATE="$T/state" ASB_CAMTOOLS_RUN="$T/run" \
+  ASB_CAMTOOLS_ASB="$A" ASB_CAMTOOLS_GUARD="$T/guard" ASB_ODM_NS=none ASB_ODM_LOG="$T/mounts.log" ASB_ODM_MOUNTINFO="$T/mountinfo" \
+  ASB_GRADE_DIR="$T/marks" ASB_CAMTOOLS_SELF="$T/noself" ASB_CAMTOOLS_WAIT_STEP=1 ASB_CAMTOOLS_WAIT_MAX=6 ASB_CAMTOOLS_RESTART_WAIT=3
+: > "$T/mountinfo"
+bw() { grep -m1 -o '"BlendWeight"[^]]*]' "$1" | sed 's/.*\[//;s/\]//'; }
+st() { sh "$S" grade status; }
+grep -q '^camtools|grade|route=live|reason=-|state=|why=|restart=|time=|peek=0|peek_left=0|base=stock$' <<<"$(st)" || fail "initial status: $(st)"
+cfg 10 3 3 0 0; : > "$T/log"
+OUT="$(sh "$S" grade apply)"
+[ "$OUT" = 'camtools|grade_apply|state=applied|reason=style|restart=done' ] || fail "apply: $OUT"
+[ "$(bw "$L/conf_tuning_params.json")" = '1, 1, 1' ] && [ "$(bw "$MD/odm/etc/camera/conf_tuning_params.json")" = '1, 1, 1' ] || fail 'graded table not live'
+grep -qx 'setprop ctl.restart vendor.camera-provider-2-7' "$T/log" && grep -qx 'setprop ctl.restart cameraserver' "$T/log" || fail 'camera stack not restarted'
+ls "$T/marks/"*.mark >/dev/null 2>&1 || fail 'grade marker not written by the live path'
+: > "$T/log"
+OUT="$(sh "$S" grade apply)"
+[ "$OUT" = 'camtools|grade_apply|state=applied|reason=unchanged|restart=none' ] && ! grep -q ctl.restart "$T/log" || fail "unchanged apply restarted: $OUT"
+cfg 5 3 3 0 0; : > "$T/cam_busy"; : > "$T/log"
+OUT="$(sh "$S" grade apply)"
+[ "$OUT" = 'camtools|grade_apply|state=waiting|reason=style|restart=-' ] || fail "busy apply: $OUT"
+! grep -q ctl.restart "$T/log" && grep -qx 'spawn grade-wait' "$T/log" || fail 'restarted under an open camera or no waiter'
+[ "$(bw "$L/conf_tuning_params.json")" != '1, 1, 1' ] || fail 'busy apply did not bind the new table'
+sh "$S" grade-wait
+grep -q '|state=reboot|why=camera_busy_timeout|' <<<"$(st)" || fail "bounded wait did not end: $(st)"
+cfg 6 3 3 0 0; sh "$S" grade apply >/dev/null; rm -f "$T/cam_busy"
+sh "$S" grade-wait
+grep -q '|state=applied|why=style|restart=done|' <<<"$(st)" || fail "waiter did not apply after close: $(st)"
+cfg 7 3 3 0 0; : > "$T/cam_unknown"
+OUT="$(sh "$S" grade apply)"; rm -f "$T/cam_unknown"
+[ "$OUT" = 'camtools|grade_apply|state=reboot|reason=camera_state_unknown|restart=-' ] || fail "unknown camera state: $OUT"
+cfg 8 3 3 0 0; : > "$T/mount_hidden"
+OUT="$(sh "$S" grade apply)"; rm -f "$T/mount_hidden"
+[ "$OUT" = 'camtools|grade_apply|state=reboot|reason=not_live|restart=-' ] || fail "hidden bind: $OUT"
+sh "$S" grade apply >/dev/null
+GRADED="$(cat "$L/conf_tuning_params.json")"
+: > "$T/cam_busy"
+[ "$(sh "$S" peek start 60)" = 'camtools|peek_start|state=camera_busy' ] && [ "$(cat "$L/conf_tuning_params.json")" = "$GRADED" ] || fail 'peek under an open camera'
+rm -f "$T/cam_busy"; : > "$T/log"
+OUT="$(sh "$S" peek start 5)"
+[ "$OUT" = 'camtools|peek_start|state=active|left=30|restart=done' ] || fail "peek start: $OUT"
+cmp -s "$L/conf_tuning_params.json" "$T/stock.json" && [ -f "$T/run/peek" ] && grep -qx 'spawn peek-timer' "$T/log" || fail 'stock not live during the peek'
+ASB_ODM_MAN="$A/odm_bind_manifest.txt" ASB_ODM_MODDIR="$MD" ASB_ODM_PEEK="$T/run/peek" sh "$MD/runtime/asb_odm_rebind.sh" apply camera
+cmp -s "$L/conf_tuning_params.json" "$T/stock.json" || fail 'a rebind pass undid the peek'
+grep -q '|peek=1|peek_left=[1-9][0-9]*|' <<<"$(st)" || fail "peek status: $(st)"
+OUT="$(sh "$S" peek end)"
+[ "$OUT" = 'camtools|peek_end|state=applied|restart=done' ] && [ "$(cat "$L/conf_tuning_params.json")" = "$GRADED" ] && [ ! -f "$T/run/peek" ] || fail "peek end: $OUT"
+sh "$S" peek start 30 >/dev/null; printf '1\n' > "$T/run/peek"
+sh "$S" peek-timer
+[ ! -f "$T/run/peek" ] && [ "$(cat "$L/conf_tuning_params.json")" = "$GRADED" ] || fail 'peek timer did not restore the style'
+grep -q '|state=applied|why=peek_auto|' <<<"$(st)" || fail "timer state: $(st)"
+sh "$S" peek start 30 >/dev/null; printf '1\n' > "$T/run/peek"
+grep -q '|peek=0|' <<<"$(st)" && [ "$(cat "$L/conf_tuning_params.json")" = "$GRADED" ] || fail 'overdue peek not ended by status'
+cfg 0 3 3 0 0
+OUT="$(sh "$S" grade apply)"
+cmp -s "$L/conf_tuning_params.json" "$T/stock.json" && ! ls "$T/marks/"*.mark >/dev/null 2>&1 || fail "stock settings: $OUT, marker $(ls "$T/marks")"
+rm -f "$A/tweak_base/"*
+[ "$(sh "$S" peek start)" = 'camtools|peek_start|state=unavailable|reason=no_stock_base' ] || fail 'peek without a stock baseline'
+cp "$T/stock.json" "$A/tweak_base/odm_etc_camera_conf_tuning_params.json.asbbase"
+mv "$A/odm_bind_manifest.txt" "$A/man.off"
+[ "$(sh "$S" grade apply)" = 'camtools|grade_apply|state=reboot|reason=no_bind|restart=-' ] || fail 'no bind route'
+mv "$A/man.off" "$A/odm_bind_manifest.txt"; echo CAMERA=0 > "$MD/features.conf"
+grep -q '|route=reboot|reason=feature_off|' <<<"$(st)" || fail 'feature off route'
+echo CAMERA=1 > "$MD/features.conf"
+N="$(printf 'Плёнка' | od -An -tx1 | tr -d ' \n')"
+[ "$(sh "$S" style save "$N" 1 5 7 0 0)" = 'camtools|style_save|state=saved' ] || fail 'style save'
+[ "$(sh "$S" style save "$N" 2 5 7 0 0)" = 'camtools|style_save|state=saved' ] || fail 'style overwrite'
+[ "$(sh "$S" style save 'x;id' 1 1 1 1 1)" = 'camtools|style_save|state=invalid' ] || fail 'unsafe name accepted'
+[ "$(sh "$S" style save aa 1 1 1 7 1)" = 'camtools|style_save|state=invalid' ] || fail 'portrait above 6 accepted'
+OUT="$(sh "$S" style list)"
+[ "$OUT" = "camtools|style|name=$N|level=2|contrast=5|grain=7|portrait=0|lowlight=0
+camtools|styles|count=1|max=8" ] || fail "style list: $OUT"
+for i in 1 2 3 4 5 6 7; do sh "$S" style save "a$i" 1 3 3 0 0 >/dev/null; done
+[ "$(sh "$S" style save b1 1 3 3 0 0)" = 'camtools|style_save|state=full' ] || fail 'more than eight styles'
+[ "$(sh "$S" style delete "$N")" = 'camtools|style_delete|state=deleted' ] && ! grep -q "^$N|" "$T/state/styles" || fail 'style delete'
+cat > "$T/camdump" <<'EOF'
+== Camera Provider HAL android.hardware.camera.provider.ICameraProvider/internal/0 (v2.5, remote) static info: 2 devices: ==
+== Camera HAL device device@1.1/internal/0 (v3.7) static information: ==
+  Resource cost: 100
+  Static metadata:
+      android.control.aeAvailableTargetFpsRanges (10014): int32[4]
+        [15 30 60 60 ]
+      android.control.availableHighSpeedVideoConfigurations (10016): int32[10]
+        [1920 1080 120 120 ]
+        [1 1920 1080 240 ]
+        [240 1 ]
+      android.control.availableVideoStabilizationModes (10017): byte[2]
+        [OFF ON ]
+      android.lens.facing (80005): byte[1]
+        [BACK ]
+      android.lens.info.availableFocalLengths (90002): float[1]
+        [6.90000000 ]
+      android.lens.info.availableOpticalStabilization (90003): byte[2]
+        [OFF ON ]
+      android.request.availableCapabilities (c000c): byte[3]
+        [BACKWARD_COMPATIBLE RAW LOGICAL_MULTI_CAMERA ]
+      android.scaler.availableStreamConfigurations (d000a): int32[8]
+        [33 8192 6144 OUTPUT ]
+        [35 4096 3072 OUTPUT ]
+      android.sensor.info.physicalSize (f0005): float[2]
+        [9.80000000 7.40000000 ]
+      com.oplus.vendor.tag (80010000): int32[1]
+        [7 ]
+== Camera HAL device device@1.1/internal/1 (v3.7) static information: ==
+  Static metadata:
+      android.lens.facing (80005): byte[1]
+        [FRONT ]
+      android.control.aeAvailableTargetFpsRanges (10014): int32[2]
+        [30 30 ]
+      android.scaler.availableStreamConfigurations (d000a): int32[4]
+        [33 3264 2448 OUTPUT ]
+== Camera device 0 dynamic info: ==
+      android.lens.facing (80005): byte[1]
+        [FRONT ]
+EOF
+OUT="$(sh "$S" passport)"
+grep -qx 'camtools|passport_cam|id=0|facing=back|res=8192x6144|mp=50.3|fps=60|hs=240|ois=1|eis=1|raw=1|logical=1|eq_mm=24' <<<"$OUT" || fail "passport back: $OUT"
+grep -qx 'camtools|passport_cam|id=1|facing=front|res=3264x2448|mp=8.0|fps=30|hs=0|ois=0|eis=0|raw=0|logical=0|eq_mm=0' <<<"$OUT" || fail "passport front: $OUT"
+grep -qx 'camtools|passport|state=ok|cameras=2' <<<"$OUT" || fail "passport summary: $OUT"
+grep -qx 'camtools|coverage|src=stock|matrix=Main1x+UW|blend=1|sharp=0|grain=1|contrast=1|portrait=0|lowlight=0' <<<"$OUT" || fail "coverage: $OUT"
+rm -f "$T/camdump"; grep -q 'cameras=2' <<<"$(sh "$S" passport)" || fail 'passport not cached for the boot'
+cat > "$T/thermal" <<'EOF'
+IsStatusOverride: false
+Thermal Status: 1
+Current temperatures from HAL:
+	Temperature{mValue=36.5, mType=3, mName=skin, mStatus=0}
+	Temperature{mValue=38.0, mType=3, mName=shell_back, mStatus=1}
+	Temperature{mValue=61.0, mType=0, mName=cpu0, mStatus=0}
+Current cooling devices from HAL:
+Temperature static thresholds from HAL:
+	TemperatureThreshold{mType=3, mName=skin, mHotThrottlingThresholds=[NaN, 41.0, 43.0, 45.0, NaN, NaN, 55.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=3, mName=shell_back, mHotThrottlingThresholds=[NaN, NaN, 40.5, NaN, NaN, NaN, NaN], mColdThrottlingThresholds=[]}
+EOF
+[ "$(sh "$S" thermal)" = 'camtools|thermal|state=ok|status=1|sensor=shell_back|temp=38.0|limit=40.5|headroom=2.5' ] || fail "thermal: $(sh "$S" thermal)"
+sed -i '/TemperatureThreshold/d' "$T/thermal"
+[ "$(sh "$S" thermal)" = 'camtools|thermal|state=no_limit|status=1|sensor=shell_back|temp=38.0' ] || fail "thermal without thresholds: $(sh "$S" thermal)"
+: > "$T/thermal"
+[ "$(sh "$S" thermal)" = 'camtools|thermal|state=none|status=0' ] || fail "no thermal HAL: $(sh "$S" thermal)"
+set +e; sh "$S" grade 'apply;id' >/dev/null 2>&1; rc=$?; set -e
+[ "$rc" = 2 ] || fail 'unknown grade command accepted'
+echo 'PASS camera live styles (stage 2): live regrade + rebind + init-namespace read-back, provider restart only with the camera closed, bounded wait / unknown state -> reboot, stock peek kept by rebind passes and ended by command / timer / overdue status, stock settings drop the grade marker, hex-named custom styles (8 max), camera passport + coverage, thermal headroom from HAL thresholds'
+)
+
 t_kernel_profile_follow_dev57() (
 # dev57: kernel controls follow the power profile. Auto values: Timer migration 0 only in
 # Performance; scheduler migration batch Battery 2 / Balanced and Smart 4 / Performance 8;
