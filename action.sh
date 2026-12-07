@@ -936,6 +936,17 @@ T_A_SUSP="paused by Android: an app has its own sound effect on this output"
 T_A_ON_STRAND="works on: %s · now playing on %s → NOT processed: the effect stayed on another output (%s) while the music plays on %s at %s Hz; ASB re-attaches it a few seconds after playback starts"
 T_A_ON_DIRECT="works on: %s · now playing on %s → NOT processed: the music goes to a direct %s Hz output (%s), and Android lets no effect into it; set the player's output rate to Auto / 48 kHz (Poweramp: Hi-Res driver, rate Auto) - then the music goes through the mixer and the DSP; AAudio and 192 kHz direct output bypass it, the Bluetooth codec still carries 192 kHz"
 T_A_ON_OFFLOAD="works on: %s · now playing on %s → NOT processed yet: the player sends the music to the hardware offload path (%s Hz), which takes no effect; ASB turns offload off for music while the DSP is on, so the next track (or after pause/play) goes through the DSP"
+T_A_LAT_HEAD="DSP at the last music starts (newest first; seen within = how long a start can go unnoticed):"
+T_A_LAT_ROW="%s · %s · seen within %s s · %s"
+T_A_LAT_READY="the effect was already on the music"
+T_A_LAT_SIG="effect on the music %s s after the start was seen (woken by ASB)"
+T_A_LAT_MOVED="effect on the music %s s after the start was seen (Android moved it)"
+T_A_LAT_RESTART="effect on the music %s s after the start was seen (ASB restarted the effect)"
+T_A_LAT_OFFLOAD="effect on the music %s s after the start was seen (hardware offload turned off)"
+T_A_LAT_DIRECT="direct output: Android lets no effect in"
+T_A_LAT_OFF="not processed (DSP off or this output not selected)"
+T_A_LAT_STOP="the music stopped before the check"
+T_A_LAT_FAIL="the effect did NOT reach the music (%s)"
 T_C_LEVEL="processing level %s"
 T_C_APPS="%s retouch apps"
 T_C_CFG="retouch config: %s"
@@ -2256,6 +2267,29 @@ if [ "$_a_dsp" != "off" ]; then
   if [ "${_dsp_on:-0}" = "1" ] && [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
     . "$MODDIR/runtime/asb_dsp_live.sh"
     case "$(asb_dsp_live_state)" in *suspended=y*) _f "       $T_A_SUSP" ;; esac
+  fi
+  # DSP plan D1: the last three music starts from the latency journal - whether the effect was
+  # already there, how long it took otherwise and how it got there.
+  if [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
+    . "$MODDIR/runtime/asb_dsp_live.sh"
+    _dsp_lat="$(asb_dsp_latency_rows "" 3)"
+    if [ -n "$_dsp_lat" ]; then
+      _f "       $T_A_LAT_HEAD"
+      printf '%s\n' "$_dsp_lat" | while read -r _lc _lr _lw _lp _ll _lx; do
+        case "$_lp" in
+          ready) _lo="$T_A_LAT_READY" ;;
+          signal) _lo="$(_s "$T_A_LAT_SIG" "$_ll")" ;;
+          android) _lo="$(_s "$T_A_LAT_MOVED" "$_ll")" ;;
+          restart) _lo="$(_s "$T_A_LAT_RESTART" "$_ll")" ;;
+          offload) _lo="$(_s "$T_A_LAT_OFFLOAD" "$_ll")" ;;
+          direct) _lo="$T_A_LAT_DIRECT" ;;
+          off) _lo="$T_A_LAT_OFF" ;;
+          stopped) _lo="$T_A_LAT_STOP" ;;
+          *) _lo="$(_s "$T_A_LAT_FAIL" "$_lx")" ;;
+        esac
+        _f "         $T_A_LAT_ROW" "$_lc" "$_lr" "$_lw" "$_lo"
+      done
+    fi
   fi
 fi
 
