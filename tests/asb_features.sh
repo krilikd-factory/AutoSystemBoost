@@ -16234,6 +16234,92 @@ for f in "$ROOT"/common/*text.sh; do grep -q '^ASB_D_MIXER_AB=' "$f" || fail "in
 echo "PASS audio dac class: 0 leaves the mixer alone, 1/on/legacy = class H Hi-Fi, 2 = class AB Hi-Fi in every headphone path, companders off in both, asbdiag checks the chosen class, Action and installer name it"
 )
 
+t_dsp_offload_early_runtime() (
+# DSP plan D5 (owner decision 07.12: early, and only for the outputs selected for the DSP).
+# asb_dsp_follow.sh --early turns hardware offload off before the music starts while the DSP is
+# on (gain above 0, an attacher to create the effect, no effects guard) and the route in use is
+# a selected one (route_allowed=1); in every other state it gives back what it took and never
+# touches offload it did not take. The value found before is kept in the same state file as the
+# late path (prev=, how=early) and restored by --release; a value already "true" is left alone;
+# Bluetooth A2DP offload is never touched. Driven for real: the script itself, and service.sh's
+# _route_publish cut out of the file (route bt -> speaker -> bt with outputs=bt, the DSP off).
+# Wired into asb_audio_apply.sh after route_allowed, into every route change and once at the
+# watcher's start.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp offload early: $*" >&2; fail=1; }
+S="$T/s"; mkdir -p "$S/bin" "$S/mod/runtime" "$S/props" "$S/dev"
+cp "$ROOT/runtime/asb_dsp_follow.sh" "$ROOT/runtime/asb_dsp_live.sh" "$S/mod/runtime/"
+printf '#!/bin/sh\ncat "%s/props/$1" 2>/dev/null\n' "$S" > "$S/bin/getprop"
+printf '#!/bin/sh\n[ "$1" = -n ] && shift\nprintf "%%s" "$2" > "%s/props/$1"\necho "$1=$2" >> "%s/setlog"\n' "$S" "$S" > "$S/bin/resetprop"
+cp "$S/bin/resetprop" "$S/bin/setprop"
+chmod +x "$S/bin/"*
+: > "$S/att"
+pr() { if [ -n "$2" ]; then printf '%s' "$2" > "$S/props/$1"; else rm -f "$S/props/$1"; fi; }
+# state ENABLE GAIN ROUTE_ALLOWED [OFFLOAD]
+state() { pr persist.asb.dsp.enable "$1"; pr persist.asb.dsp.gain_mb "$2"; pr persist.asb.dsp.route_allowed "$3"; pr persist.asb.dsp.route bt; pr audio.offload.disable "${4:-}"; : > "$S/setlog"; }
+ENVS="ASB_DSP_OFFLOAD_STATE=$S/dev/offload ASB_DSP_FOLLOW_LOG=$S/events ASB_DSP_ATTACH_BIN=$S/att ASB_DSP_BLOCKED_FILE=$S/blocked ASB_DSP_FOLLOW_STATE=$S/dev/follow"
+early() { env PATH="$S/bin:$PATH" MODDIR="$S/mod" $ENVS sh "$S/mod/runtime/asb_dsp_follow.sh" "${1:---early}" >/dev/null 2>&1; }
+off() { cat "$S/props/audio.offload.disable" 2>/dev/null; }
+# DSP on, selected output: off ahead of the music, the value before kept.
+state 1 600 1 false; early
+[ "$(off)" = true ] || f "DSP on, route selected: offload not turned off ($(off))"
+[ "$(sed -n 's/^prev=//p' "$S/dev/offload" 2>/dev/null)" = false ] && grep -qx 'how=early' "$S/dev/offload" || f "state file: $(tr '\n' ' ' < "$S/dev/offload" 2>/dev/null)"
+grep -q 'action=dsp_offload_early route=bt prev=false' "$S/events" 2>/dev/null || f "no event line: $(cat "$S/events" 2>/dev/null)"
+grep -v '^audio.offload.disable=' "$S/setlog" | grep -q . && f "something besides audio.offload.disable was set: $(cat "$S/setlog")"
+: > "$S/setlog"; early; [ ! -s "$S/setlog" ] || f "a second call set it again"
+# The route leaves the selected outputs: given back, state gone.
+pr persist.asb.dsp.route_allowed 0; early
+[ "$(off)" = false ] && [ ! -f "$S/dev/offload" ] || f "route not selected: offload not given back ($(off))"
+grep -q 'action=dsp_offload_restored value=false' "$S/events" || f "no restore line"
+# Never touched where it was not taken: DSP off, route not selected, no gain, no attacher,
+# effects guard tripped, already true by someone else (then nothing to give back either).
+for c in "0 600 1" "1 600 0" "1 0 1" "1 600 x"; do
+  # shellcheck disable=SC2086
+  state $c false; early
+  [ ! -s "$S/setlog" ] && [ ! -f "$S/dev/offload" ] || f "state '$c': offload touched ($(cat "$S/setlog"))"
+done
+state 1 600 1 false; mv "$S/att" "$S/att.x"; early; mv "$S/att.x" "$S/att"
+[ ! -s "$S/setlog" ] || f "no attacher: offload touched"
+state 1 600 1 false; : > "$S/blocked"; early; rm -f "$S/blocked"
+[ ! -s "$S/setlog" ] || f "effects guard tripped: offload touched"
+state 1 600 1 true; early
+[ ! -s "$S/setlog" ] && [ ! -f "$S/dev/offload" ] || f "already true: taken anyway"
+pr persist.asb.dsp.route_allowed 0; early; [ "$(off)" = true ] || f "already true: given back as $(off)"
+# Unset before: kept as unset, given back as false (the late path's rule).
+state 1 600 1 ""; early
+[ "$(off)" = true ] && grep -qx 'prev=' "$S/dev/offload" || f "unset before: $(off) / $(tr '\n' ' ' < "$S/dev/offload" 2>/dev/null)"
+pr persist.asb.dsp.enable 0; early "--release"; [ "$(off)" = false ] || f "release after early: $(off)"
+# The late path finds the early state and keeps its prev (it only writes the file when absent).
+grep -q 'if \[ ! -f "$OFF" \]; then' "$ROOT/runtime/asb_dsp_follow.sh" || f "the late path would overwrite the value kept by the early one"
+# service.sh: the real _route_publish and the two offload helpers, the state path moved here.
+SVC="$ROOT/service.sh"
+awk '/^  _dsp_offload_release\(\) \{$/ { on = 1 } /^  _dsp_offload_early\(\) \{$/ { on = 1 } /^  _route_publish\(\) \{$/ { on = 1 } on { print } on && /^  }$/ { on = 0 }' "$SVC" \
+  | sed "s#/dev/.asb/dsp_offload#$S/dev/offload#g" > "$T/rp.sh"
+[ "$(grep -c '() {$' "$T/rp.sh")" = 3 ] || f "service.sh helpers not found ($(grep '() {$' "$T/rp.sh" | tr '\n' ' '))"
+rp() { env PATH="$S/bin:$PATH" MODDIR="$S/mod" $ENVS sh -c 'pkill() { return 0; }; killall() { return 0; }; asb_log() { :; }; . "$1"; _route_publish "$2" "$3"' _ "$T/rp.sh" "$1" "$2" >/dev/null 2>&1; }
+state 1 600 0 false
+rp bt bt;      [ "$(off)" = true ] || f "route change onto a selected output: offload stays ($(off))"
+rp speaker bt; [ "$(off)" = false ] || f "route change off the selected outputs: offload not given back ($(off))"
+rp bt bt;      [ "$(off)" = true ] || f "back onto bt: offload not off again"
+rp call all;   [ "$(off)" = false ] || f "a call with outputs=all: offload not given back"
+rp speaker all; [ "$(off)" = true ] || f "outputs=all, speaker: offload not off"
+state 0 600 0 false; rm -f "$S/dev/offload"
+rp bt bt; [ "$(off)" = false ] && [ ! -f "$S/dev/offload" ] || f "DSP off: a route change took offload"
+grep -q '\[ "$_ra" = 0 \] && _dsp_offload_release' "$SVC" || f "route not selected no longer releases"
+awk '/^  while true; do$/ { exit } { print }' "$SVC" | tail -n 4 | grep -q '&& \[ ! -f /dev/.asb/dsp_offload \] && _dsp_offload_early' || f "the watcher does not look once at its start"
+# asb_audio_apply.sh: after route_allowed (and the reason) are published.
+AP="$ROOT/runtime/asb_audio_apply.sh"
+a="$(grep -n '_dspp route_allowed "$_dsp_ra"' "$AP" | cut -d: -f1)"; b="$(grep -n '^      _dsp_offload_early$' "$AP" | cut -d: -f1)"
+[ -n "$a" ] && [ -n "$b" ] && [ "$b" -gt "$a" ] && [ $((b - a)) -lt 10 ] || f "asb_audio_apply.sh does not decide right after route_allowed"
+grep -q '\[ "$1" = enable \] && { _dsp_enable_mirror; _dsp_offload_back; }' "$AP" || f "turning the DSP off no longer releases"
+grep -q 'how=early' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not say offload was turned off early"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+[ "$fail" = 0 ] && echo "PASS dsp offload early: offload goes off before the music only with the DSP on for the route in use (value before kept, restored on leaving the selected outputs, a call, or the DSP off), is never touched otherwise (DSP off, route not selected, no gain, no attacher, effects guard, already off), A2DP offload untouched; wired into the apply, every route change and the watcher's start"
+exit "$fail"
+)
+
 t_dsp_follow_runtime() (
 # V66 test35: +30 dB on LHDC 192 kHz made no difference, DSP on or off. The global effect sat on
 # the 48 kHz mixer (state STARTING, "registered, enabled, not suspended") while Bluetooth played

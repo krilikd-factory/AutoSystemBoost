@@ -99,6 +99,14 @@ _dsp_offload_back() {
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" --release </dev/null >/dev/null 2>&1
   return 0
 }
+# DSP plan D5: hardware offload off ahead of the music while the DSP is on for the route in use,
+# given back otherwise. asb_dsp_follow.sh --early decides (owner decision 07.12: only for the
+# outputs selected for the DSP); it reads a few properties and sets at most one.
+_dsp_offload_early() {
+  [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] || return 0
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" --early </dev/null >/dev/null 2>&1
+  return 0
+}
 
 # Advanced-v1 requests are derived in every mode, including boot/mirror. Otherwise a
 # restored config would keep stale properties until the user opened the audio editor.
@@ -504,6 +512,7 @@ if [ "$_dsp_ok" = "1" ]; then
       else
         _dspp inactive_reason "route_${_asb_route}_not_in_${_dsp_out}"
       fi
+      _dsp_offload_early
       _dsp_head="$(_cfg dsp_headroom)"
       case "$_dsp_head" in 15|30|50|100) ;; *) _dsp_head=15 ;; esac
       _dspp ceiling_mb "-$_dsp_head"

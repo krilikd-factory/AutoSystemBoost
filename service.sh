@@ -3734,6 +3734,14 @@ fi
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" --release </dev/null >/dev/null 2>&1
     return 0
   }
+  # DSP plan D5: the music moved onto an output selected for the DSP - offload off ahead of
+  # the next track (asb_dsp_follow.sh --early decides and does nothing when it already is).
+  # Runs on a route change only, never on a timer.
+  _dsp_offload_early() {
+    [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] && \
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" --early </dev/null >/dev/null 2>&1
+    return 0
+  }
   # Where MUSIC is going right now ($1 = a dump of the audio service) -> $_now.
   #
   # The "Devices:" line inside the STREAM_MUSIC block. This used to take the first "Devices:"
@@ -3780,6 +3788,7 @@ fi
     resetprop -n persist.asb.dsp.inactive_reason "$_ir" >/dev/null 2>&1 \
       || setprop persist.asb.dsp.inactive_reason "$_ir" >/dev/null 2>&1
     [ "$_ra" = 0 ] && _dsp_offload_release
+    [ "$_ra" = 1 ] && [ ! -f /dev/.asb/dsp_offload ] && _dsp_offload_early
     # The EQ bands of the output the music moved to (V66 test36). They were published only by
     # a settings apply, so speaker -> USB DAC -> Bluetooth kept whichever output's EQ was
     # current when the WebUI last saved. The call link keeps the bands it had.
@@ -3806,6 +3815,12 @@ fi
     _idle_looked=1
     return 0
   }
+  # DSP plan D5, once at the start: a boot where the DSP was already on only mirrors its
+  # properties (asb_audio_apply.sh never reaches the route there), so offload is turned off
+  # ahead of the first track here when the published route is one selected for the DSP.
+  # Route changes take it from then on (_route_publish).
+  [ "$(getprop persist.asb.dsp.route_allowed 2>/dev/null)" = 1 ] && _dsp_on \
+    && [ ! -f /dev/.asb/dsp_offload ] && _dsp_offload_early
   while true; do
     _force="$_wake"; _wake=""
     _th_now="${SECONDS:-}"; [ -n "$_th_now" ] || _th_now="$(date +%s)"
@@ -3850,9 +3865,11 @@ fi
         # state file: no binder call, no dump, no process besides the sleep - the same cost the
         # filtered branch below has always had with the screen on. With the screen off (or the
         # screen state unreadable) the minute stays, so a start in the dark is still seen
-        # within a minute and the screen-off cost is what it was. Until the attacher listens
-        # to the audio system itself (plan D3) this look is what bounds the delay; a shorter
-        # one would wake the phone all day for an event that happens a few times a day.
+        # within a minute and the screen-off cost is what it was. Since plan D3 the attacher
+        # also hears the audio policy itself (an output opening or a route change wakes it
+        # within a second, see asb_dsp_wake.h); this look still publishes the route, takes the
+        # journal's start look and asks the follow look, so it stays. A shorter one would wake
+        # the phone all day for an event that happens a few times a day.
         _all_iv=60
         if _dsp_on && command -v asb_audio_sig >/dev/null 2>&1; then
           _aa_sig=""; asb_audio_sig

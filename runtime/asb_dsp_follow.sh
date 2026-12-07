@@ -56,12 +56,56 @@ MAXN="${ASB_DSP_FOLLOW_MAX:-4}"
 OFF="${ASB_DSP_OFFLOAD_STATE:-/dev/.asb/dsp_offload}"
 _rp() { resetprop -n "$1" "$2" >/dev/null 2>&1 || setprop "$1" "$2" >/dev/null 2>&1; }
 
-if [ "${1:-}" = "--release" ]; then
-  [ -f "$OFF" ] || exit 0
+_release() {
+  [ -f "$OFF" ] || return 0
   _prev="$(sed -n 's/^prev=//p' "$OFF" 2>/dev/null | head -n 1)"
   _rp audio.offload.disable "${_prev:-false}"
   rm -f "$OFF" 2>/dev/null
   echo "ts=$(date +%s 2>/dev/null) action=dsp_offload_restored value=${_prev:-false}" >> "$EVLOG" 2>/dev/null
+  return 0
+}
+if [ "${1:-}" = "--release" ]; then
+  _release
+  exit 0
+fi
+
+# DSP plan D5 (owner decision 07.12: early, and only for the outputs selected for the DSP).
+# "--early" turns hardware offload off BEFORE the music starts, while the DSP is on and the
+# route in use is one of its selected outputs (route_allowed=1, which "all" means for every
+# route but a call); in any other state it gives offload back like "--release". asb_audio_apply.sh
+# calls it once the route is published, service.sh at every route change.
+#
+# Why early: the late path above only acts once a song is already playing on a compress-offload
+# output - two looks, a restart of the attacher and the player reopening its track, about 18 s of
+# dry music by the latency journal (path=offload). Off ahead of time, the next track opens on a
+# mixer and the effect is there from its first buffer.
+#
+# Battery, honestly: compress offload decodes music in the audio DSP and lets the CPU sleep
+# between large buffers; without it the CPU decodes and mixes. While the effect is on for this
+# output that is the price of the effect itself - an enabled effect without offload support
+# already keeps new tracks off offload (the audio policy refuses offload while one is enabled)
+# and the late path turned it off anyway the moment music landed there. The difference is only
+# the minutes before the effect is enabled or before the first song. Off the selected outputs,
+# with the DSP off, or with no attacher to create the effect, offload is given back (the value
+# found before is kept in the same state file as the late path), so the low-power path is
+# untouched wherever the DSP has nothing to do. A2DP offload (persist.bluetooth.a2dp_offload.*)
+# and direct / hi-res outputs are separate paths and are not touched here.
+if [ "${1:-}" = "--early" ]; then
+  _gm="$(getprop persist.asb.dsp.gain_mb 2>/dev/null)"; case "$_gm" in ''|*[!0-9]*) _gm=0 ;; esac
+  if [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = 1 ] && [ "$_gm" -gt 0 ] \
+     && [ "$(getprop persist.asb.dsp.route_allowed 2>/dev/null)" = 1 ] \
+     && [ -f "$ATT" ] && [ ! -f "${ASB_DSP_BLOCKED_FILE:-/data/adb/asb/dsp_effects_blocked}" ]; then
+    [ -f "$OFF" ] && exit 0
+    _prev="$(getprop audio.offload.disable 2>/dev/null)"
+    # Already off by someone else: nothing to take, so nothing to give back later.
+    [ "$_prev" = true ] && exit 0
+    mkdir -p "${OFF%/*}" 2>/dev/null
+    { echo "prev=$_prev"; echo "how=early"; } > "$OFF.tmp" 2>/dev/null && mv -f "$OFF.tmp" "$OFF" 2>/dev/null || exit 0
+    _rp audio.offload.disable true
+    echo "ts=$(date +%s 2>/dev/null) action=dsp_offload_early route=$(getprop persist.asb.dsp.route 2>/dev/null) prev=${_prev:-unset}" >> "$EVLOG" 2>/dev/null
+    exit 0
+  fi
+  _release
   exit 0
 fi
 
