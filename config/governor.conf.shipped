@@ -171,6 +171,12 @@ wakelock_fitness=protect
 gnss_trim=0
 
 log_level=1
+# Plan S3: night maintenance (fstrim request, junk cleanup, pending compile) at most every
+# three days, 01-05 h, screen off, on the charger, battery 50 % or more. 0|1
+night_maint_enable=0
+# Plan S5: what the root manager's Action button does:
+#   report|reapply|sysui|camstock|diag
+action_button=report
 # LSPosed's own verbose log (fix187): keep | off
 #   keep  ASB leaves LSPosed alone; if ASB had switched the log off, LSPosed's earlier value
 #         is put back.
@@ -326,6 +332,9 @@ auto_battery_enable=1
 auto_battery_low_pct=20
 auto_battery_high_pct=21
 auto_battery_min_gap_s=300
+# Plan B5: also turn on Android Battery Saver while ASB holds the low-battery profile;
+# only a saver ASB turned on is turned off again.
+auto_battery_saver=0
 night_quiet_enable=1
 night_quiet_hour_start=23
 night_quiet_hour_end=6
@@ -411,6 +420,10 @@ UX_ANIM_FORCE_RESTART=0
 #   setting. Smaller values are faster; off disables animations entirely.
 #   No reboot: WindowManager reads the scale per animation.
 anim_speed=-1
+# Plan I1: one scale each for windows, transitions and Animator; -1 follows anim_speed.
+anim_window=-1
+anim_transition=-1
+anim_animator=-1
 UX_MANAGE_TIMEOUTS=0
 UX_MANAGE_OEM_TOGGLES=0
 
@@ -456,6 +469,12 @@ net_wifi_leave=off
 #   leave Wi-Fi. -80 is where a link stopped being useful on every device measured; a
 #   different antenna or case can move that. Accepted range -95..-60, anything else -> -80.
 net_wifi_leave_dbm=-80
+# Plan N3: private DNS per network. pdns_wifi / pdns_mobile: stock|off|auto|host; host uses
+# pdns_*_host (a DNS-over-TLS hostname, none = not set). Both stock leaves Android's own choice.
+pdns_wifi=stock
+pdns_wifi_host=none
+pdns_mobile=stock
+pdns_mobile_host=none
 wifi_powersave=off
 # Prefer LTE while the screen has been off for 90 s (drops the 5G NSA leg). Opt-in:
 # changing allowed network types re-registers the data link. 0 = off, 1 = on.
@@ -536,6 +555,12 @@ haptic_strength=-1
 # notifications and 1600 for touch, independently.
 haptic_touch_strength=-1
 
+# Plan E3: ringtone, notification and alarm vibration on their own 0-10 scale; -1 follows
+# the alert level above.
+haptic_ring_strength=-1
+haptic_notif_strength=-1
+haptic_alarm_strength=-1
+
 # Ceiling of the OEM stepless scale that level 10 maps to.
 haptic_stepless_max=2400
 # Audio processing profile: eq_compat|stock|hifi Which side does the SOFTWARE processing.
@@ -602,6 +627,10 @@ charge_aware_enable=1
 night_charge_enable=0
 night_charge_start=22:00
 night_charge_end=06:00
+# Plan B1: charge_limit_mode night|always (always holds all day, released 3 points below the
+# limit), charge_limit_pct 70|80|85|90. Both need night_charge_enable=1.
+charge_limit_mode=night
+charge_limit_pct=80
 cool_gaming=1
 # Smart only: when HEAVY work keeps the prime pinned at its ceiling on a cool phone, lift
 # that ceiling for up to 20 s - never above what Balanced allows in HEAVY - then rest 40 s.
@@ -1033,3 +1062,6 @@ feel_pointer_speed=stock
 feel_gesture_mistouch=stock
 feel_game_memc=stock
 feel_dc_dimming=stock
+# Plan E5: with feel_dc_dimming=auto, DC dimming is on at or below this panel backlight level
+# (percent of the kernel backlight range, 10-60 in steps of 5) and off from 8 points above it.
+feel_dc_auto_below=25

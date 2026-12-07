@@ -4230,6 +4230,7 @@ case "$(grep -E '^[[:space:]]*net_congestion_(wifi|mobile)=' "$MODDIR/config/gov
 esac
 # Plan 4 L4 listens to the same route events.
 [ -f /data/adb/asb/aa_wifi/on ] && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
+[ -f /data/adb/asb/pdns.watch ] && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
 case "$_rw_mode" in
   auto|conservative|aggressive|cc_only)
     if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1 \
@@ -4564,7 +4565,13 @@ esac
             | sed 's/.*=//' | tr -d ' \r' | grep -v '^auto$' | head -1)" in
       ?*) case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac ;;
     esac
+    if grep -E '^[[:space:]]*pdns_(wifi|mobile)=' "$MODDIR/config/governor.conf" 2>/dev/null | sed 's/.*=//' | tr -d ' \r' | grep -qv '^stock$' \
+       && [ -f "$MODDIR/runtime/asb_private_dns.sh" ]; then
+      ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_private_dns.sh" apply >/dev/null 2>&1 & ) &
+      case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
+    fi
     [ -f /data/adb/asb/aa_wifi/on ] && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
+    [ -f /data/adb/asb/pdns.watch ] && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
     case "$_asb_rt" in
       auto|conservative|aggressive|cc_only)
         if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1; then
