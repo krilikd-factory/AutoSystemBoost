@@ -18,6 +18,17 @@ fi
 if [ -f "$MODDIR/runtime/asb_wakeup_blocker.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wakeup_blocker.sh" clear >/dev/null 2>&1 || true
 fi
+# Plan stage 3: a battery saver ASB switched on, a screen size or text size ASB set, and the
+# private DNS mode ASB chose go back to what the phone had before.
+if [ -f "$MODDIR/runtime/asb_battery_saver.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_battery_saver.sh" leave >/dev/null 2>&1 || true
+fi
+if [ -f "$MODDIR/runtime/asb_ui_scale.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_ui_scale.sh" stock >/dev/null 2>&1 || true
+fi
+if [ -f "$MODDIR/runtime/asb_private_dns.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_private_dns.sh" stock >/dev/null 2>&1 || true
+fi
 
 _ASB_FWQ=/data/local/tmp/asb_uninstall_fw.sh
 rm -f "$_ASB_FWQ" 2>/dev/null

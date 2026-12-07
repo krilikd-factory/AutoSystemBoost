@@ -97,6 +97,11 @@ jobs:
             runtime/asb_stock_policy.sh \
             runtime/asb_overlay_guard.sh \
             runtime/asb_wifi_fallback.sh \
+            runtime/asb_probe.sh \
+            runtime/asb_battery_saver.sh \
+            runtime/asb_maintenance.sh \
+            runtime/asb_private_dns.sh \
+            runtime/asb_ui_scale.sh \
             runtime/asb_package_state.sh \
             runtime/asb_heytap_mcs.sh \
             runtime/asb_art_compile.sh \
@@ -190,6 +195,11 @@ jobs:
             runtime/asb_debug_support.sh \
             runtime/asb_page_export.sh \
             runtime/asb_wifi_fallback.sh \
+            runtime/asb_probe.sh \
+            runtime/asb_battery_saver.sh \
+            runtime/asb_maintenance.sh \
+            runtime/asb_private_dns.sh \
+            runtime/asb_ui_scale.sh \
             runtime/asb_ltpo_apply.sh \
             runtime/asb_ltpo_touch.sh \
             runtime/asb_ltpo_lock.sh \
@@ -215,6 +225,7 @@ jobs:
             runtime/asb_launch_probe.sh \
             runtime/asb_multitask.sh \
             runtime/asb_lever_contract.tsv \
+            runtime/asb_tweak_passport.tsv \
             runtime/asb_dsp_follow.sh \
             runtime/asb_passport.sh \
             runtime/asb_zygisk_link.sh \
@@ -839,6 +850,11 @@ jobs:
             "runtime/asb_debug_support.sh" \
             "runtime/asb_page_export.sh" \
             "runtime/asb_wifi_fallback.sh" \
+            "runtime/asb_probe.sh" \
+            "runtime/asb_battery_saver.sh" \
+            "runtime/asb_maintenance.sh" \
+            "runtime/asb_private_dns.sh" \
+            "runtime/asb_ui_scale.sh" \
             "runtime/asb_ltpo_apply.sh" \
             "runtime/asb_ltpo_touch.sh" \
             "runtime/asb_ltpo_lock.sh" \
@@ -864,6 +880,7 @@ jobs:
             "runtime/asb_launch_probe.sh" \
             "runtime/asb_multitask.sh" \
             "runtime/asb_lever_contract.tsv" \
+            "runtime/asb_tweak_passport.tsv" \
             "runtime/asb_dsp_follow.sh" \
             "runtime/asb_passport.sh" \
             "runtime/asb_zygisk_link.sh" \
