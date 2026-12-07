@@ -13388,7 +13388,7 @@ global._cfgVals={};global.cfgIsActive=()=>false;eval(between('const CAM_CONSOLE_
 eval(grab('cfgGroupCatClass'));eval(grab('cfgCatClass'));eval(grab('cfgRenderSection'));eval(grab('cfgRenderGroup'));
 for(const n of ['asbPageJumpIsDock','asbPageJumpIndicator','asbPageJumpActive','asbPageJumpClear','asbPageJumpWatch','asbPageJumpIcon','asbPageJump'])eval(grab(n));
 function find(n,id){if(n.id===id)return n;for(const c of n.children){const x=find(c,id);if(x)return x}return null;}
-const expected={audio:['dsp','playback','safety'],camera:['processing','perf','tools'],iface:['speed','effects'],net:['cellular','wifi','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk'],ui:['services','diag','webui']};
+const expected={audio:['dsp','playback','safety'],camera:['tools','processing','perf'],iface:['speed','effects'],net:['cellular','wifi','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk'],ui:['services','diag','webui']};
 function countMatching(n,p){return (p(n)?1:0)+n.children.reduce((v,c)=>v+countMatching(c,p),0)}
 for(const [group,sections] of Object.entries(expected)){
  const page=E('div','live-page config-page');page.id='configPage';page.clientHeight=600;page.scrollHeight=2400;page.scrollTop=0;page.scrollCalls=[];
@@ -14777,7 +14777,7 @@ python3 - "$ROOT" <<'P' || fail 'static wiring and locales'
 import json, pathlib, re, sys
 root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
 cam = h[h.index('  camera: ['):h.index('\n  ],', h.index('  camera: ['))]
-assert "id:'tools'" in cam and "card:'camtools'" in cam and cam.index("id:'perf'") < cam.index("id:'tools'")
+assert "id:'tools'" in cam and "card:'camtools'" in cam and cam.index("id:'tools'") < cam.index("id:'processing'") < cam.index("id:'perf'")
 assert h.count("else if (section.card === 'camtools') cfgRenderCameraToolsCards(list);") == 1
 b = h[h.index('/* Camera → Camera Tools (dev59).'):h.index("// null = the hub is showing")]
 assert "const CAMTOOLS_SCRIPT = MD + '/runtime/asb_camera_tools.sh';" in b
@@ -14878,7 +14878,214 @@ const settle=()=>new Promise(r=>setImmediate(r));
 })().catch(e=>{console.error(e.stack||e);process.exit(1);});
 JS
 OUT="$(node "$T/t.js" "$ROOT/webroot/index.html")" && [ "$OUT" = ok ] || fail "card runtime: $OUT"
-echo 'PASS webui camera tools / soter boot: Camera Tools section after Camera Performance, webcam readiness rows and chip states, toggle/start/stop/refusal, compile switch with bounded polling only while compiling, measured cold-start history, unreadable state; SOTER per-boot row (waiting/none/done with unlock delay and retry), notification texts stored in the UI language, 13 locales'
+echo 'PASS webui camera tools / soter boot: Camera Tools section first on the Camera page (plan K8), webcam readiness rows and chip states, toggle/start/stop/refusal, compile switch with bounded polling only while compiling, measured cold-start history, unreadable state; SOTER per-boot row (waiting/none/done with unlock delay and retry), notification texts stored in the UI language, 13 locales'
+)
+
+t_webui_camera_stage2_styles_live() (
+# Plan stage 2 (Camera K1, K2, K3, K5, K6, K8). Six ready styles plus up to eight of the
+# user's own move the five existing sliders in one locked write. The live apply verdict
+# comes from the shell owner: applied / applies after the camera closes / needs a reboot,
+# with the reason. Stock for 90 seconds runs a bounded countdown and is hidden with a reason
+# when the live route is missing. The passport is read-only, with per-slider coverage that
+# says when a slider changes nothing. Shooting mode shows thermal headroom without claiming
+# to change any thermal limit. The tools section comes first, and fast start shows
+# before / after. Strings are in all 13 locales.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL webui camera stage 2: $*" >&2; exit 1; }
+python3 - "$ROOT" <<'P' || fail 'static wiring and locales'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
+b = h[h.index('/* Camera → Styles, live apply, stock for a minute'):h.index('/* Camera → Camera Tools (dev59).')]
+assert 'setInterval(' not in b and 'Worker(' not in b
+assert b.count('setTimeout(') == 2, b.count('setTimeout(')
+assert '_camx.settle < 5' in b and 'Math.min(180, left | 0)' in b
+for verb in ("' grade status", "' grade apply", "' peek start '", "' peek end", "' style list", "' style save '", "' style delete '", "' passport'", "' thermal'"):
+    assert verb in b, verb
+assert "' set-many --snapshot ' + shQuote('/data/adb/asb/governor.conf.snapshot')" in b
+styles = re.search(r"const CAMX_STYLES = \[(.*?)\];", b, re.S).group(1)
+vals = [list(map(int, v.split(','))) for v in re.findall(r"\[(\d+, \d+, \d+, \d+, \d+)\]", styles)]
+ids = re.findall(r"\['([a-z]+)', \[", styles)
+assert ids == ['stock', 'natural', 'film', 'vivid', 'portrait', 'night'], ids
+assert vals[0] == [0, 3, 3, 0, 0] and all(0 <= v[i] <= (6 if i == 3 else 10) for v in vals for i in range(5))
+assert vals[2][0] == 0 and vals[2][2] > 3, 'Film: no added sharpening, more grain'
+cam = h[h.index('  camera: ['):h.index('\n  ],', h.index('  camera: ['))]
+assert cam.index("id:'tools'") < cam.index("id:'processing'") < cam.index("id:'perf'")
+sec = h[h.index('function cfgRenderSection(list, section, catKey, groupId) {'):h.index('/* Camera → Styles, live apply')]
+assert sec.index('cfgRenderCameraStyleCard(list)') < sec.index("groups: CAM_CONSOLE_GROUPS") < sec.index('cfgRenderCameraPassportCard(list)')
+assert "section.id === 'perf' && typeof cfgRenderCameraShootCard === 'function') cfgRenderCameraShootCard(list);" in sec
+assert "function applyModeOf(key) { return (typeof camxApplyMode === 'function' && camxApplyMode(key)) || APPLY_MODE[key]" in h
+assert "CAMX_KEYS.indexOf(key) >= 0 && camxLiveRoute()) {" in h and "camxGradeApply(cfgToastText(key, val));" in h
+assert "if (typeof camxRowBadge === 'function' && _camx.grade) camxRowBadge(badge);" in h
+# The APPLY_MODE registry itself still says reboot: live is a runtime fact, not a promise.
+assert 'CAMERA_LEVEL:APPLY_REBOOT' in h
+en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
+used = {}
+for k, fb in re.findall(r"T\('(camx_[a-z0-9_]+)', '((?:[^'\\]|\\.)*)'", h):
+    assert en.get(k) == fb, ('JS fallback differs from en.json', k)
+    used[k] = fb
+assert len(used) >= 120 and set(k for k in en if k.startswith('camx_')) == set(used), 'unused or missing camx_ keys'
+ph = lambda s: sorted(set(re.findall(r'\{[a-z]+\}', s)))
+for p in sorted((root / 'webroot/i18n').glob('*.json')):
+    d = json.loads(p.read_text(encoding='utf-8'))
+    for k, fb in used.items():
+        assert isinstance(d.get(k), str) and d[k].strip(), (p.name, k)
+        assert ph(d[k]) == ph(fb), (p.name, k, 'placeholders')
+        assert not fb.startswith(' · ') or d[k].startswith(' · '), (p.name, k, 'toast suffix')
+assert len(list((root / 'webroot/i18n').glob('*.json'))) == 13
+s = (root / 'service.sh').read_text(encoding='utf-8')
+t = s[s.index('asb_bg_trim_periodic_tick() {'):s.index('\n}\n', s.index('asb_bg_trim_periodic_tick() {'))]
+assert t.index('-ge 21600') < t.index('[ -f /dev/.asb/camera_guard ] && return 0') < t.index('echo "$1" > "$ASB_BG_PERIODIC"')
+P
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui camera stage 2: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+cat > "$T/t.js" <<'JS'
+const fs=require('fs'),h=fs.readFileSync(process.argv[2],'utf8');
+const x=h.slice(h.indexOf('/* Camera → Styles, live apply, stock for a minute'),h.indexOf('/* Camera → Camera Tools (dev59).'));
+const b=h.slice(h.indexOf('/* Camera → Camera Tools (dev59).'),h.indexOf('// null = the hub is showing'));
+function el(tag){const n={tag,children:[],className:'',disabled:false,hidden:false,style:{},_t:'',id:'',attrs:{},value:'',
+ set textContent(v){this._t=String(v);this.children=[];},get textContent(){return this._t+this.children.map(c=>c.textContent).join(' ');},
+ set innerHTML(v){this._html=v;},setAttribute(k,v){this.attrs[k]=String(v);},getAttribute(k){return k in this.attrs?this.attrs[k]:null;},
+ appendChild(c){this.children.push(c);return c;}};return n;}
+global.document={createElement:el,querySelectorAll:()=>[]};
+const T=(k,f)=>f; function bfxT(k,f,v){let s=f;Object.keys(v||{}).forEach(x=>{s=s.split('{'+x+'}').join(v[x]);});return s;}
+function bfxEl(tag,cls,text){const e=el(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function techIcon(){return '<svg/>';} function uiSound(){} let toasts=[];function toast(t,k){toasts.push([t,k]);}
+function kernelMoreBlock(card,id,nodes){const body=el('div');nodes.forEach(n=>body.appendChild(n));card.appendChild(body);return body;}
+function soterRow(host,label,value,warn){const r=el('div');r.className='junk-cat'+(warn?' is-warn':'');r.appendChild(bfxEl('div','junk-cat-name',label));r.appendChild(bfxEl('div','junk-cat-meta',value));host.appendChild(r);}
+function Tcfg(k,f,fb){return fb;} function cfgHubRepaintIfShowing(){} function haptic(){} function cfgToastType(){return 'camera';}
+function cfgAfterEnter(fn){ fn(); }
+function shQuote(v){return "'"+v+"'";} const MD='/m';
+const APPLY_LIVE='live'; var _cfgVals={CAMERA_LEVEL:'0',CAMERA_CONTRAST:'3',CAMERA_GRAIN:'3',CAMERA_PORTRAIT:'0',CAMERA_LOWLIGHT:'0',camera_hold_enable:'1'};
+var _pendingReboot={},_rebootBaseline={CAMERA_LEVEL:'0',CAMERA_CONTRAST:'3',CAMERA_GRAIN:'3',CAMERA_PORTRAIT:'0',CAMERA_LOWLIGHT:'0'},_verifyCache='ok',_cfgLoadSig='x',_cfgEntry=1,renders=0,pbar=0;
+function cfgMarkPending(k,v){ if(String(v)!==String(_rebootBaseline[k]))_pendingReboot[k]=true; else delete _pendingReboot[k]; }
+function cfgUpdatePendingBar(){pbar++;} function cfgRender(){renders++;}
+var ASB_GRADE=null, mark=null;
+async function cfgLoadGrade(){ ASB_GRADE = mark ? {CAMERA_LEVEL:mark[0],CAMERA_CONTRAST:mark[1],CAMERA_GRAIN:mark[2],CAMERA_PORTRAIT:mark[3],CAMERA_LOWLIGHT:mark[4]} : {}; }
+let cmds=[],replies={};
+function reply(c){const out=[];Object.keys(replies).forEach(k=>{if(c.indexOf(k)>=0)out.push(replies[k]);});return {errno:0,stdout:out.join('\n')};}
+async function run(c){cmds.push(c);return reply(c);} async function asbRunDetached(tag,c){cmds.push(c);return reply(c);}
+const list=el('div');
+function _el(id){const f=n=>{if(n.id===id)return n;for(const c of n.children||[]){const r=f(c);if(r)return r;}return null;};return f(list);}
+let timers=[]; global.setTimeout=function(fn,ms){timers.push([fn,ms]);return timers.length;};
+eval((b+x).replace(/^const /gm,'var ').replace(/^let /gm,'var '));
+const settle=()=>new Promise(r=>setImmediate(r));
+const G=(o)=>'camtools|grade|route=live|reason=-|state=applied|why=-|restart=done|time=1|peek=0|peek_left=0|base=stock'.split('|').map(p=>{const i=p.indexOf('=');if(i<0)return p;const k=p.slice(0,i);return k in o?k+'='+o[k]:p;}).join('|');
+const tiles=()=>_el('camxStyles').children.map(w=>w.children[0]);
+const activeName=()=>tiles().filter(t=>t.className.includes('is-active')).map(t=>t.children[0].textContent).join(',');
+(async()=>{
+ replies[' grade status']=G({});
+ replies[' style list']='camtools|style|name=d09cd0bed0b9|level=4|contrast=6|grain=5|portrait=1|lowlight=2\ncamtools|styles|count=1|max=8';
+ replies[' passport']='camtools|passport_cam|id=0|facing=back|res=8192x6144|mp=50.3|fps=60|hs=240|ois=1|eis=1|raw=1|logical=0|eq_mm=24\ncamtools|passport_cam|id=1|facing=front|res=3840x2160|mp=8.3|fps=30|hs=0|ois=0|eis=0|raw=0|logical=0|eq_mm=0\ncamtools|passport|state=ok|cameras=2\ncamtools|coverage|src=stock|matrix=Main1x+UW|blend=4|sharp=0|grain=12|contrast=5|portrait=0|lowlight=3';
+ replies[' thermal']='camtools|thermal|state=ok|status=1|sensor=shell_back|temp=38.0|limit=40.5|headroom=2.5';
+ cfgRenderCameraStyleCard(list); await settle(); await settle();
+ if(_el('camxChip').textContent!=='Applied'||!/already uses these settings/.test(_el('camxStatus').textContent))throw Error('applied status: '+_el('camxStatus').textContent);
+ if(tiles().length!==7)throw Error('six styles plus one custom: '+tiles().length);
+ if(activeName()!=='Stock')throw Error('active stock tile: '+activeName());
+ if(tiles()[6].children[0].textContent!=='Мой'||!/Grade 4 · Contrast 6 · Grain 5 · Portrait 1 · Low-light 2/.test(tiles()[6].textContent))throw Error('custom tile '+tiles()[6].textContent);
+ if(_el('camxPeek').hidden||!_el('camxApply').hidden||!_el('camxPeekEnd').hidden)throw Error('live buttons');
+ if(cmds.filter(c=>/ grade status/.test(c)).length!==1)throw Error('one load per entry');
+ cfgRenderCameraStyleCard(list); await settle();
+ if(cmds.filter(c=>/ grade status/.test(c)).length!==1)throw Error('repaint must not reload');
+ if(camxApplyMode('CAMERA_GRAIN')!=='live'||camxApplyMode('camera_hold_enable')!==null)throw Error('apply mode');
+ /* K1 + K2: the Film style writes the five keys in one locked write and asks the owner to apply. */
+ cmds=[];toasts=[];_cfgVals.CAMERA_GRAIN='3';
+ replies[' grade apply']='camtools|grade_apply|state=applied|reason=style|restart=done';
+ mark=[0,5,7,0,0]; replies[' grade status']=G({});
+ await camxApplyStyle([0,5,7,0,0],'Film'); await settle(); await settle();
+ const w=cmds.find(c=>/set-many --snapshot/.test(c));
+ if(!w||!/'CAMERA_LEVEL' '0' 'CAMERA_CONTRAST' '5' 'CAMERA_GRAIN' '7' 'CAMERA_PORTRAIT' '0' 'CAMERA_LOWLIGHT' '0'$/.test(w))throw Error('locked write: '+w);
+ if(!cmds.some(c=>/ grade apply; .* grade status/.test(c)))throw Error('apply not called');
+ if(!toasts.some(t=>/Film · applied to the camera/.test(t[0])))throw Error('apply toast '+JSON.stringify(toasts));
+ if(Object.keys(_pendingReboot).length||_verifyCache!==null||renders<1)throw Error('pending/verify not cleared');
+ if(activeName()!=='Film')throw Error('active film: '+activeName());
+ /* Waiting: the camera is open. */
+ replies[' grade apply']='camtools|grade_apply|state=waiting|reason=style|restart=-';
+ replies[' grade status']=G({state:'waiting',restart:'-'});
+ toasts=[]; await camxGradeApply('Grain'); await settle();
+ if(!/Applies when the camera closes/.test(_el('camxStatus').textContent)||_el('camxChip').textContent!=='Waiting')throw Error('waiting status');
+ if(!toasts.some(t=>/applies when the camera closes/.test(t[0])))throw Error('waiting toast');
+ if(!_el('camxPeek').disabled)throw Error('peek allowed while a change waits');
+ /* Unknown camera state: honest reboot with the reason, pending bar marked. */
+ replies[' grade apply']='camtools|grade_apply|state=reboot|reason=camera_state_unknown|restart=-';
+ replies[' grade status']=G({state:'reboot',why:'camera_state_unknown',restart:'-'});
+ mark=[0,3,3,0,0]; toasts=[];
+ await camxGradeApply('Grain'); await settle();
+ if(!/Needs a reboot: Android did not report whether the camera is open/.test(_el('camxStatus').textContent))throw Error('reboot reason: '+_el('camxStatus').textContent);
+ if(!_pendingReboot.CAMERA_GRAIN)throw Error('reboot must mark pending');
+ /* No live route: reboot with the route reason, comparison hidden with the reason. */
+ replies[' grade status']='camtools|grade|route=reboot|reason=no_bind|state=|why=|restart=|time=|peek=0|peek_left=0|base=stock';
+ await camxLoad(false); await settle();
+ if(!/Needs a reboot: the camera table is not mounted in this boot/.test(_el('camxStatus').textContent))throw Error('route reason: '+_el('camxStatus').textContent);
+ if(!_el('camxPeek').hidden||!/Comparison is not available: the camera table is not mounted/.test(_el('camxPeekNote').textContent))throw Error('peek not hidden with reason');
+ if(camxApplyMode('CAMERA_GRAIN')!==null)throw Error('apply mode must not be live without the route');
+ /* Pending with the live route: Apply now. */
+ replies[' grade status']=G({state:'',restart:''});
+ await camxLoad(false); await settle();
+ if(_el('camxApply').hidden||_el('camxChip').textContent!=='Not applied')throw Error('apply now button');
+ /* K3: stock for 90 seconds with a bounded countdown, then back. */
+ mark=[0,5,7,0,0];
+ replies[' grade status']=G({});
+ await camxLoad(false); await settle();
+ timers=[]; toasts=[];
+ replies[' peek start']='camtools|peek_start|state=camera_busy';
+ await camxPeekStart(); await settle();
+ if(!toasts.some(t=>/Close the camera app first/.test(t[0]))||timers.length)throw Error('camera busy peek');
+ replies[' peek start']='camtools|peek_start|state=active|left=90|restart=done';
+ replies[' grade status']=G({peek:'1',peek_left:'90'});
+ await camxPeekStart(); await settle();
+ if(!cmds.some(c=>/ peek start 90; /.test(c)))throw Error('peek seconds');
+ if(_el('camxChip').textContent!=='Stock'||!_el('camxPeek').hidden||_el('camxPeekEnd').hidden)throw Error('peek buttons');
+ if(!/Factory processing for 89 s/.test(_el('camxStatus').textContent))throw Error('countdown text '+_el('camxStatus').textContent);
+ const before=timers.length; for(let i=0;i<5;i++){const t=timers.shift();t[0]();}
+ if(!/Factory processing for 85 s/.test(_el('camxStatus').textContent)||timers.some(t=>t[1]!==1000))throw Error('ticks '+_el('camxStatus').textContent);
+ replies[' peek end']='camtools|peek_end|state=applied|restart=done';
+ replies[' grade status']=G({});
+ toasts=[]; await camxPeekEnd(); await settle();
+ if(!toasts.some(t=>/Your style is back/.test(t[0]))||!_el('camxPeekEnd').hidden)throw Error('peek end');
+ const tl=timers.length; for(const t of timers.splice(0)) t[0]();
+ if(timers.length)throw Error('stale countdown kept ticking: '+timers.length+' from '+tl);
+ /* Custom styles: UTF-8 names as hex, 48-byte limit, delete. */
+ cmds=[]; toasts=[];
+ _el('camxName').value='Закат';
+ replies[' style save ']='camtools|style_save|state=saved';
+ await camxStyleSave(); await settle();
+ if(!cmds.some(c=>/ style save d097d0b0d0bad0b0d182 0 5 7 0 0; /.test(c))||!toasts.some(t=>t[0]==='Style saved'))throw Error('save '+cmds.join(' | '));
+ _el('camxName').value='я'.repeat(25); toasts=[];
+ await camxStyleSave();
+ if(!toasts.some(t=>/up to 48 bytes/.test(t[0])))throw Error('long name accepted');
+ replies[' style delete ']='camtools|style_delete|state=deleted';
+ const wrap=_el('camxStyles').children[6]; await wrap.children[1].onclick(); await settle();
+ if(!cmds.some(c=>/ style delete d09cd0bed0b9; /.test(c)))throw Error('delete');
+ /* K5: passport and coverage. */
+ list.children=[]; cfgRenderCameraPassportCard(list); await settle();
+ const pr=_el('camxPassRows').textContent, cr=_el('camxCovRows').textContent;
+ if(!/Main · camera 0/.test(pr)||!/50\.3 MP \(8192x6144\)/.test(pr)||!/slow motion 240 fps/.test(pr)||!/OIS · EIS · RAW/.test(pr))throw Error('passport rows '+pr);
+ if(!/Front · camera 1/.test(pr)||!/no OIS/.test(pr))throw Error('front row '+pr);
+ if(_el('camxPassChip').textContent!=='2 cameras')throw Error('pass chip');
+ if(!/colour matrix: Main1x\+UW · 4 blend weights · 0 sharpening scales/.test(cr)||!/Portrait AI 0 - this slider changes nothing/.test(cr)||!/Film Grain 12 values/.test(cr))throw Error('coverage '+cr);
+ /* K6: shooting mode and headroom. */
+ cfgRenderCameraShootCard(list); await settle();
+ const sr=_el('camxShootRows').textContent;
+ if(!/2\.5 °C to the first throttling threshold \(38\.0 °C now, threshold 40\.5 °C\)/.test(sr)||!/unchanged - Android and vendor throttling/.test(sr)||!/light/.test(sr))throw Error('shoot rows '+sr);
+ _cfgVals.camera_hold_enable='0'; camxShootPaint();
+ if(_el('camxShootChip').textContent!=='Off'||!/off - switch on Hold Performance/.test(_el('camxShootRows').textContent))throw Error('hold off');
+ camxIngest('camtools|thermal|state=none|status=0'); camxShootPaint();
+ if(!/did not report temperatures/.test(_el('camxShootRows').textContent))throw Error('no thermal');
+ /* K8: big state lines and before / after on the fast start card. */
+ list.children=[]; timers=[];
+ replies[' status']='camtools|webcam|enabled=1|app=1|app_enabled=1|prop=true|kernel=ok|function=created|gadget=g1|udc=x|usb=mtp|last=-\ncamtools|launch|enabled=1|pkg=com.oplus.camera|filter=speed|state=compile_done|state_time=2|history=1:900:verify;2:870:speed-profile;3:812:speed-profile;4:700:speed;5:640:speed;6:650:speed';
+ cfgRenderCameraToolsCards(list); await settle();
+ if(_el('ctLaCardHero').textContent.indexOf('812 → 650 ms cold start before')!==0)throw Error('hero '+_el('ctLaCardHero').textContent);
+ const la=_el('ctLaRows').textContent;
+ if(!/Before \/ after 812 ms → 650 ms/.test(la))throw Error('before/after '+la);
+ if(/900 ms/.test(la)||(la.match(/ ms \(/g)||[]).length!==5)throw Error('last five only: '+la);
+ if(!/^Ready/.test(_el('ctWcCardHero').textContent)||!/USB mode now: mtp/.test(_el('ctWcCardHero').textContent))throw Error('webcam hero '+_el('ctWcCardHero').textContent);
+ console.log('ok');
+})().catch(e=>{console.error(e.stack||e);process.exit(1);});
+JS
+OUT="$(node "$T/t.js" "$ROOT/webroot/index.html")" && [ "$OUT" = ok ] || fail "card runtime: $OUT"
+echo 'PASS webui camera stage 2: six styles and own styles set the five sliders in one locked write, live apply verdict (applied / after the camera closes / reboot with the reason) clears or marks the pending bar, Apply now when saved but not applied, stock-for-90-s countdown bounded and hidden with a reason off the live route, passport rows and per-slider coverage, shooting mode with thermal headroom and untouched limits, tools first with before / after, 13 locales'
 )
 
 t_webui_device_page_dev48_runtime() (
@@ -21653,7 +21860,9 @@ w, h = struct.unpack('>II', ico[16:24])
 if ico[:8] != b'\x89PNG\r\n\x1a\n' or (w, h) != (192, 192): bad.append('icon is not a 192 px PNG: %sx%s' % (w, h))
 if len(ico) > 40 * 1024: bad.append('icon is %d bytes (budget 40 KB)' % len(ico))
 H = open(R + '/webroot/index.html', encoding='utf-8').read()
-if len(H.encode()) > 2400000: bad.append('index.html is %d bytes (budget 2.4 MB of source)' % len(H.encode()))
+# Raised from 2.4 MB for the Camera stage 2 cards (plan K1-K8, about 40 KB of source); the
+# shipped page is minified by tools/asb_build_webui.py, so this guards the source growth only.
+if len(H.encode()) > 2450000: bad.append('index.html is %d bytes (budget 2.45 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)
@@ -21685,7 +21894,7 @@ PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=0 bash "$ROOT/tests/asb_ui.sh" webui_
 grep -q '^SKIP webui logs sheet: no node/playwright' "$T/lax" || fail 'the browser test did not skip without Playwright'
 if PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=1 bash "$ROOT/tests/asb_ui.sh" webui_logs_sheet_runtime > "$T/strict" 2>&1; then fail 'strict mode let a skipped browser test pass'; fi
 grep -q 'FAILED: webui_logs_sheet_runtime skipped its node/browser part' "$T/strict" || fail "strict mode did not say why: $(cat "$T/strict")"
-echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.4 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
+echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.45 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
 )
 
 t_webui_perf_monitor_stream_runtime() (
