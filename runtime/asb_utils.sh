@@ -183,7 +183,15 @@ asb_update_desc() {
   # R2 audit: called on every apply pass; an unchanged line leaves module.prop alone.
   [ "$(grep -m 1 '^description=' "$MODDIR/module.prop" 2>/dev/null)" = "$_s" ] && return 0
   sed "s/^description=.*/$_s/g" "$MODDIR/module.prop" > "$MODDIR/module.prop.tmp" 2>/dev/null || true
-  grep -q "^description=" "$MODDIR/module.prop.tmp" 2>/dev/null && cat "$MODDIR/module.prop.tmp" > "$MODDIR/module.prop"
+  if grep -q '^description=' "$MODDIR/module.prop.tmp" 2>/dev/null; then
+    # Replaced by a rename, never truncated in place: a reader (the eternal log's epoch
+    # identity) must not catch a half-written module.prop. Mode, owner and context as before.
+    chmod --reference="$MODDIR/module.prop" "$MODDIR/module.prop.tmp" 2>/dev/null || chmod 0644 "$MODDIR/module.prop.tmp" 2>/dev/null
+    chown --reference="$MODDIR/module.prop" "$MODDIR/module.prop.tmp" 2>/dev/null
+    _mpc="$(ls -Z "$MODDIR/module.prop" 2>/dev/null | awk '{print $1}')"
+    case "$_mpc" in u:object_r:*) chcon "$_mpc" "$MODDIR/module.prop.tmp" 2>/dev/null ;; esac
+    mv -f "$MODDIR/module.prop.tmp" "$MODDIR/module.prop" 2>/dev/null || cat "$MODDIR/module.prop.tmp" > "$MODDIR/module.prop"
+  fi
   rm -f "$MODDIR/module.prop.tmp"
 }
 sysctlw() {

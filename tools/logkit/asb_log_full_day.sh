@@ -2339,6 +2339,10 @@ lk_emit_charging_idle_anomaly() {
 lk_epoch_identity() {
   _ei_mod="${LK_MODDIR:-${MODDIR:-$(lk_resolve_moddir 2>/dev/null)}}"
   _ei_kfile="${ASB_LK_KERNEL_VERSION_FILE:-/proc/version}"
+  # A module.prop without its versionCode= line is not a build: half written by a hot install
+  # or caught mid-rewrite (06.12 log 5927: two epochs with one identity). No identity then -
+  # every caller keeps the current epoch.
+  grep -q '^versionCode=' "$_ei_mod/module.prop" 2>/dev/null || return 0
   {
     printf 'kernel_release=%s\n' "${ASB_LK_KERNEL_RELEASE:-$(uname -r 2>/dev/null)}"
     [ -r "$_ei_kfile" ] && { printf 'kernel_version='; tr '\n' ' ' < "$_ei_kfile"; printf '\n'; }
@@ -2398,7 +2402,10 @@ lk_epoch_archive() {
 }
 
 lk_epoch_begin() {
-  LK_CAPTURE_IDENTITY="$(lk_epoch_identity)"
+  # On resume, the identity lk_epoch_prepare_resume settled on (the old one, or the new one it
+  # read twice): a third read here could take a build the two reads there did not agree on.
+  LK_CAPTURE_IDENTITY="${LK_EPOCH_KEEP_ID:-}"
+  [ -n "$LK_CAPTURE_IDENTITY" ] || LK_CAPTURE_IDENTITY="$(lk_epoch_identity)"
   [ -n "$LK_CAPTURE_IDENTITY" ] || LK_CAPTURE_IDENTITY=unknown
   _eb_n=1
   if [ -d "$LK_OUT_DIR/epochs" ]; then
@@ -2413,8 +2420,16 @@ lk_epoch_prepare_resume() {
   [ "$LK_RESUME" = 1 ] || return 0
   _ep_new="$(lk_epoch_identity)"
   _ep_old="$(cat "$LK_OUT_DIR/.capture_identity" 2>/dev/null | tr -dc '0-9a-fA-F')"
+  LK_EPOCH_KEEP_ID="$_ep_old"
   [ -n "$_ep_new" ] || return 0
+  # The runtime guard's rule on resume too: one read can hash a module being replaced (06.12
+  # log 5927 split twice with one identity). Rotate only when a second read a moment later
+  # gives the same new identity; otherwise resume the old one and leave a real change to the
+  # guard's two-tick check.
   if [ "$_ep_old" != "$_ep_new" ]; then
+    sleep "${ASB_LK_EPOCH_REREAD_S:-3}"
+    [ "$(lk_epoch_identity)" = "$_ep_new" ] || return 0
+    LK_EPOCH_KEEP_ID="$_ep_new"
     LK_START_EPOCH="$(cat "$LK_OUT_DIR/.capture_start_epoch" 2>/dev/null | tr -dc '0-9')"
     case "$LK_START_EPOCH" in ''|*[!0-9]*) LK_START_EPOCH="$(date +%s)" ;; esac
     lk_epoch_close_report
