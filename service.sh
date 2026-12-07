@@ -3819,8 +3819,10 @@ fi
   # properties (asb_audio_apply.sh never reaches the route there), so offload is turned off
   # ahead of the first track here when the published route is one selected for the DSP.
   # Route changes take it from then on (_route_publish).
-  [ "$(getprop persist.asb.dsp.route_allowed 2>/dev/null)" = 1 ] && _dsp_on \
-    && [ ! -f /dev/.asb/dsp_offload ] && _dsp_offload_early
+  if [ "$(getprop persist.asb.dsp.route_allowed 2>/dev/null)" = 1 ] && _dsp_on \
+     && [ ! -f /dev/.asb/dsp_offload ]; then
+    _dsp_offload_early
+  fi
   while true; do
     _force="$_wake"; _wake=""
     _th_now="${SECONDS:-}"; [ -n "$_th_now" ] || _th_now="$(date +%s)"
