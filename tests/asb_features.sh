@@ -8093,6 +8093,56 @@ printf '%s\n' "$out" | grep -qF 'WiFi-Multicast  ·  8107s' || f "multicast row:
 exit "$fail"
 )
 
+t_wakelock_snapshot_age_runtime() (
+# 06.12 logs: wakelock_top is refreshed at most hourly with the screen off and survives a
+# reboot, and asbdiag printed it with no age ("taken every 15 min"). Now the age is shown, a
+# snapshot older than this boot is marked, and a stale or missing one gets a single read-only
+# look at the kernel's wakeup sources (debugfs, else /sys/class/wakeup).
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL wakelock snapshot age: $*" >&2; fail=1; }
+D2="$ROOT/tools/asb_diag.sh"
+body="$(sed -n '/^_wlt_stale=1$/,/^# Apps, resolved by uid/p' "$D2" | sed "s#/data/adb/asb/wakelock_top#$T/wakelock_top#g")"
+[ -n "$body" ] || f "snapshot block not found"
+grep -q 'taken every 15 min' "$D2" && f "asbdiag still says the snapshot is taken every 15 min"
+run() { ( P() { printf '%s\n' "$*"; }; NOTE() { printf 'NOTE %s\n' "$*"; }; eval "$body" ); }
+printf 'qup_uart|5000|7\n' > "$T/wakelock_top"
+mkdir -p "$T/cls/wakeup0" "$T/cls/wakeup1" "$T/cls/wakeup2"
+printf 'alarmtimer\n' > "$T/cls/wakeup0/name"; printf '61000\n' > "$T/cls/wakeup0/total_time_ms"; printf '40\n' > "$T/cls/wakeup0/active_count"
+printf 'hal_bluetooth_lock\n' > "$T/cls/wakeup1/name"; printf '125000\n' > "$T/cls/wakeup1/total_time_ms"; printf '1013\n' > "$T/cls/wakeup1/active_count"
+printf 'never\n' > "$T/cls/wakeup2/name"; printf '0\n' > "$T/cls/wakeup2/total_time_ms"
+printf 'name\t\tactive_count\tevent_count\twakeup_count\texpire_count\tactive_since\ttotal_time\tmax_time\n' > "$T/ws"
+printf 'qup_uart\t\t994\t994\t0\t0\t0\t42000\t100\n' >> "$T/ws"
+printf 'wlan\t\t12\t12\t0\t0\t0\t9000\t10\n' >> "$T/ws"
+export ASB_WAKEUP_SOURCES="$T/nodebugfs" ASB_WAKEUP_CLASS="$T/cls"
+# 1. Fresh snapshot: its age, no live read.
+out="$(run)"
+printf '%s\n' "$out" | grep -q '^NOTE top sources holding the CPU (name | ms held | times taken) - taken 0 min ago:$' || f "fresh: $out"
+printf '%s\n' "$out" | grep -q 'read now from the kernel' && f "fresh snapshot still read live: $out"
+# 2. From before this boot: marked, and the kernel is read now (class fallback, largest first).
+boot=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+touch -d "@$(( boot - 600 ))" "$T/wakelock_top"
+out="$(run)"
+printf '%s\n' "$out" | grep -q 'snapshot from before this boot:$' || f "pre-boot not marked: $out"
+live="$(printf '%s\n' "$out" | sed -n '/read now from the kernel/,$p')"
+[ "$(printf '%s\n' "$live" | sed -n 2p)" = "    hal_bluetooth_lock  ·  125s  ·  1013x" ] || f "class read: $live"
+[ "$(printf '%s\n' "$live" | sed -n 3p)" = "    alarmtimer  ·  61s  ·  40x" ] || f "class order: $live"
+printf '%s\n' "$live" | grep -q never && f "a source never held listed: $live"
+# 3. No snapshot, debugfs readable: header by name, total_time used.
+rm -f "$T/wakelock_top"; export ASB_WAKEUP_SOURCES="$T/ws"
+out="$(run)"
+printf '%s\n' "$out" | grep -q 'no snapshot yet - ASB refreshes it at most once an hour, only while the screen is off' || f "no-snapshot text: $out"
+printf '%s\n' "$out" | grep -qx '    qup_uart  ·  42s  ·  994x' || f "debugfs read: $out"
+# 4. Nothing readable: said so, nothing invented.
+export ASB_WAKEUP_SOURCES="$T/none" ASB_WAKEUP_CLASS="$T/none"
+out="$(run)"
+printf '%s\n' "$out" | grep -q 'kernel wakeup sources not readable now' || f "unreadable: $out"
+cmp -s "$D2" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
+[ "$fail" = 0 ] && echo "PASS wakelock snapshot age: age shown, a pre-boot snapshot marked and replaced by one live read of the kernel's wakeup sources"
+exit "$fail"
+)
+
 t_wakelock_fitness_runtime() (
 # Runtime: wakelock_fitness=limit denies WAKE_LOCK to fitness apps seen holding one, and
 # protect gives back exactly the mode each had before. Watch companions are never touched,
