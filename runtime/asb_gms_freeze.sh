@@ -98,16 +98,51 @@ com.google.android.gms/.fitness.sensors.sample.FitSensorsService
 com.google.android.gms/.romanesco.BackupSchedulerService
 "
 
+# The state Android keeps for each component of the package, user 0: "d <class>" for one
+# disabled through pm, "e <class>" for one enabled through pm; a component in neither list is
+# in its manifest default. "ok" first when the dump has the user-0 block at all.
+_gms_states() {
+  dumpsys package "$GMS" 2>/dev/null | awk '
+    /^Hidden system packages:/ { exit }
+    /^[ \t]*User [0-9]+:/ { u = ($0 ~ /User 0:/); if (u && !seen) { print "ok"; seen = 1 }; m = ""; next }
+    u && /^[ \t]*disabledComponents:/ { m = "d"; next }
+    u && /^[ \t]*enabledComponents:/ { m = "e"; next }
+    m != "" && /^[ \t]+[A-Za-z0-9_.$]+[ \t]*$/ { print m, $1; next }
+    { m = "" }'
+}
+_CSTATE=""
 _freeze_one() {
   _c="$1"
-  # Record the state we found it in, once. Restoring blindly to "enabled" would turn on
-  # components the user had disabled with another tool.
+  # Record the state we found it in, once (issue #29: the exact component, not a guess).
+  # default  - in neither list: given back with pm default-state
+  # enabled  - enabled through pm by someone: given back with pm enable (older records
+  #            say "enabled" too, and were always given back that way)
+  # disabled - already off before ASB: left off on restore, and not touched now
   if ! grep -qE "^${_c}\|" "$STATE" 2>/dev/null; then
-    _was="enabled"
-    pm list packages -d 2>/dev/null | grep -q "^package:${_c%%/*}$" && _was="pkg-disabled"
+    _cls="${GMS}${_c#*/}"
+    case "
+$_CSTATE
+" in
+      *"
+d $_cls
+"*) _was="disabled" ;;
+      *"
+e $_cls
+"*) _was="enabled" ;;
+      *) _was="default" ;;
+    esac
     printf '%s|%s\n' "$_c" "$_was" >> "$STATE" 2>/dev/null
+    [ "$_was" = disabled ] && return 0
   fi
   pm disable --user 0 "$_c" >/dev/null 2>&1
+}
+# Put one recorded component back the way it was found.
+_restore_one() {
+  case "$2" in
+    disabled|pkg-disabled) return 1 ;;
+    default) pm default-state --user 0 "$1" >/dev/null 2>&1 || pm enable --user 0 "$1" >/dev/null 2>&1 ;;
+    *) pm enable --user 0 "$1" >/dev/null 2>&1 ;;
+  esac
 }
 
 _lvl="$(_cfg gms_freeze)"
@@ -121,8 +156,7 @@ if [ "$_lvl" = "off" ]; then
       case "$_c" in "$GMS"/.?*) ;; *) continue ;; esac
       # pkg-disabled means the whole package was off when we started - putting the
       # component back to "enabled" would be inventing a state that never existed.
-      [ "$_was" = "pkg-disabled" ] && continue
-      pm enable "$_c" >/dev/null 2>&1 && _n=$((_n + 1))
+      _restore_one "$_c" "$_was" && _n=$((_n + 1))
     done < "$STATE"
     rm -f "$STATE" 2>/dev/null
     [ "$_n" -gt 0 ] && echo "gms freeze: $_n component(s) restored"
@@ -136,6 +170,13 @@ if pm list packages -d 2>/dev/null | grep -q "^package:${GMS}$"; then
   echo "gms freeze: $GMS is disabled as a whole - not touching components"
   exit 0
 fi
+
+# Without the per-component state nothing is frozen: a restore would have to guess.
+_CSTATE="$(_gms_states)"
+case "$_CSTATE" in
+  ok*) : ;;
+  *) echo "gms freeze: component states unreadable (dumpsys package) - not touching components"; exit 0 ;;
+esac
 
 mkdir -p "${STATE%/*}" 2>/dev/null
 _list="$_SAFE"
@@ -174,11 +215,7 @@ $_sc
 "*) _keep="${_keep}${_sc}|${_sw}
 " ;;
       *)
-        case "$_sw" in
-          # Already disabled before ASB: leave it that way.
-          disabled) : ;;
-          *) pm enable "$_sc" >/dev/null 2>&1 || true ;;
-        esac
+        _restore_one "$_sc" "$_sw" || true
         ;;
     esac
   done < "$STATE"

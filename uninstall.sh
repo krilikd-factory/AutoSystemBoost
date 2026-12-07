@@ -462,8 +462,12 @@ fi
 if [ -f /data/adb/asb/gms_components_frozen ] && command -v pm >/dev/null 2>&1; then
   while IFS='|' read -r _c _was; do
     [ -n "$_c" ] || continue
-    [ "$_was" = "pkg-disabled" ] && continue
-    _fw pm enable "$_c" >/dev/null 2>&1
+    case "$_was" in
+      disabled|pkg-disabled) continue ;;
+      default) _fw pm default-state --user 0 "$_c" >/dev/null 2>&1 \
+                 || _fw pm enable --user 0 "$_c" >/dev/null 2>&1 ;;
+      *) _fw pm enable --user 0 "$_c" >/dev/null 2>&1 ;;
+    esac
   done < /data/adb/asb/gms_components_frozen
   rm -f /data/adb/asb/gms_components_frozen 2>/dev/null
 fi
@@ -589,9 +593,18 @@ fi
 # whitelist and the standby bucket are not settings - they need naming explicitly, and a
 # user who removes ASB and then misses a notification will not connect the two.
 if command -v cmd >/dev/null 2>&1; then
-  _fw cmd appops set com.google.android.gms RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
-  _fw cmd appops set com.google.android.gms PSEUDO_LOCATION_REPORTING allow >/dev/null 2>&1
-  _fw cmd appops set com.google.android.googlequicksearchbox RUN_IN_BACKGROUND allow >/dev/null 2>&1
+  # Each AppOps mode goes back to the one found before ASB changed it (gms_appops_orig,
+  # issue #29). Only an install from before those rows hands out the old blanket "allow".
+  if [ -f /data/adb/asb/gms_appops_orig.started ]; then
+    while IFS='|' read -r _ap_pkg _ap_op _ap_mode; do
+      [ -n "$_ap_pkg" ] && [ -n "$_ap_op" ] && [ -n "$_ap_mode" ] || continue
+      _fw cmd appops set "$_ap_pkg" "$_ap_op" "$_ap_mode" >/dev/null 2>&1
+    done 2>/dev/null < /data/adb/asb/gms_appops_orig
+  else
+    _fw cmd appops set com.google.android.gms RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
+    _fw cmd appops set com.google.android.gms PSEUDO_LOCATION_REPORTING allow >/dev/null 2>&1
+    _fw cmd appops set com.google.android.googlequicksearchbox RUN_IN_BACKGROUND allow >/dev/null 2>&1
+  fi
   _fw am set-standby-bucket com.google.android.gms active >/dev/null 2>&1
   _fw am set-standby-bucket com.google.android.googlequicksearchbox active >/dev/null 2>&1
   _fw dumpsys deviceidle whitelist +com.google.android.gms >/dev/null 2>&1

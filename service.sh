@@ -2160,10 +2160,15 @@ asb_bg_trim_gms_wakelock_throttle() {
       asb_log "bg_trim: gms_trim=${_gms_own} owns the GMS appops, skipping the profile defaults"
       return 0 ;;
   esac
-  cmd appops set com.google.android.gms RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1 || true
-  cmd appops set com.google.android.gms WAKE_LOCK allow             >/dev/null 2>&1 || true
-  cmd appops set com.google.android.googlequicksearchbox RUN_IN_BACKGROUND ignore >/dev/null 2>&1 || true
-  cmd appops set com.google.android.gms PSEUDO_LOCATION_REPORTING ignore >/dev/null 2>&1 || true
+  # Each mode is kept before ASB changes it, so gms_trim=stock and uninstall give back what
+  # was there (issue #29), not a blanket "allow".
+  command -v asb_appops_set_kept >/dev/null 2>&1 || . "$MODDIR/runtime/asb_appops.sh" 2>/dev/null
+  if command -v asb_appops_set_kept >/dev/null 2>&1; then
+    asb_appops_set_kept com.google.android.gms RUN_ANY_IN_BACKGROUND allow || true
+    asb_appops_set_kept com.google.android.gms WAKE_LOCK allow || true
+    asb_appops_set_kept com.google.android.googlequicksearchbox RUN_IN_BACKGROUND ignore || true
+    asb_appops_set_kept com.google.android.gms PSEUDO_LOCATION_REPORTING ignore || true
+  fi
   am set-standby-bucket com.google.android.gms working_set >/dev/null 2>&1 || true
   am set-standby-bucket com.google.android.googlequicksearchbox rare >/dev/null 2>&1 || true
   if command -v asb_settings_put >/dev/null 2>&1; then
