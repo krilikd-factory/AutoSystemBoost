@@ -11958,11 +11958,30 @@ for src in runtime/profile_core.sh runtime/asb_utils.sh; do
   [ "$(stat -c %Y "$M/module.prop")" = 1000000000 ] || fail "$src rewrote an unchanged module.prop"
   [ ! -e "$M/module.prop.tmp" ] || fail "$src left a temp file"
   printf 'smart\n' > "$M/current_profile"
+  chmod 0640 "$M/module.prop"; ino="$(stat -c %i "$M/module.prop")"
   bash "$T/desc.sh" "$M"
   grep -qxF 'description=[Smart Mode 🤖 active ✅]' "$M/module.prop" || fail "$src did not write a change: $(cat "$M/module.prop")"
   [ "$(sed -n 1p "$M/module.prop")" = id=asb ] && [ "$(sed -n 3p "$M/module.prop")" = version=1 ] || fail "$src touched other lines"
+  # 06.12 log 5927: a reader caught module.prop truncated. A change is a rename of a full file
+  # (new inode), with the old mode kept.
+  [ "$(stat -c %i "$M/module.prop")" != "$ino" ] || fail "$src rewrote module.prop in place"
+  [ "$(stat -c %a "$M/module.prop")" = 640 ] || fail "$src lost the mode: $(stat -c %a "$M/module.prop")"
+  [ ! -e "$M/module.prop.tmp" ] || fail "$src left a temp file after a change"
 done
-echo 'PASS update desc no rewrite: an unchanged description leaves module.prop untouched (both copies); a change is still written'
+# The fallback in apply_profile.sh and the status line writer do the same.
+M="$T/mod"; rm -rf "$M"; mkdir -p "$M"
+printf 'id=asb\ndescription=[Battery 🔋 active ✅]\nversion=1\n' > "$M/module.prop"; chmod 0640 "$M/module.prop"
+ino="$(stat -c %i "$M/module.prop")"
+{ echo 'MODDIR="$1"'; sed -n '/^asb_update_desc_fallback() {/,/^}/p' "$ROOT/apply_profile.sh"; echo 'asb_update_desc_fallback smart'; } > "$T/fb.sh"
+bash "$T/fb.sh" "$M"
+grep -qxF 'description=[Smart Mode 🤖 active ✅]' "$M/module.prop" || fail "apply_profile.sh fallback did not write: $(cat "$M/module.prop")"
+[ "$(stat -c %i "$M/module.prop")" != "$ino" ] && [ "$(stat -c %a "$M/module.prop")" = 640 ] && [ ! -e "$M/module.prop.tmp" ] \
+  || fail "apply_profile.sh fallback is not an atomic rename with the mode kept"
+for src in runtime/asb_utils.sh runtime/profile_core.sh apply_profile.sh runtime/asb_module_desc.sh; do
+  grep -q '&& cat "$MODDIR/module.prop.tmp" > "$MODDIR/module.prop"$\|^    cat "$_amd_prop.tmp" > "$_amd_prop"$' "$ROOT/$src" && fail "$src still truncates module.prop in place"
+  grep -q 'mv -f "$\(MODDIR/module.prop.tmp" "$MODDIR/module.prop\|_amd_prop.tmp" "$_amd_prop\)"' "$ROOT/$src" || fail "$src has no atomic rename"
+done
+echo 'PASS update desc no rewrite: an unchanged description leaves module.prop untouched (both copies); a change is written as an atomic rename that keeps the mode (all writers)'
 )
 
 t_profile_worker_pid_identity_runtime() (

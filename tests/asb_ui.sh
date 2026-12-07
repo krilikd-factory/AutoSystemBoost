@@ -18022,7 +18022,7 @@ for fn in lk_epoch_identity lk_epoch_archive lk_epoch_begin; do
  grep -q "^$fn() {\$" "$T/epoch.sh" || fail "$fn not found"
 done
 mkdir -p "$T/mod/bin" "$T/out"
-printf 'version=V66-test1\n' > "$T/mod/module.prop"
+printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
 printf 'binary-a\n' > "$T/mod/bin/asb"
 printf 'Linux version test-a\n' > "$T/kernel_version"
 run_identity() {
@@ -18032,11 +18032,17 @@ run_identity() {
 a="$(run_identity)"; b="$(run_identity)"
 [ "$a" = "$b" ] && [ -n "$a" ] || fail "identity is not stable"
 # test31: the live status line in module.prop is not the build; the version is.
-printf 'version=V66-test1\ndescription=[status changed]\n' > "$T/mod/module.prop"
+printf 'version=V66-test1\nversionCode=1\ndescription=[status changed]\n' > "$T/mod/module.prop"
 [ "$(run_identity)" = "$a" ] || fail "a module.prop status change started a new epoch"
-printf 'version=V66-test2\ndescription=[status changed]\n' > "$T/mod/module.prop"
+printf 'version=V66-test2\nversionCode=1\ndescription=[status changed]\n' > "$T/mod/module.prop"
 [ "$(run_identity)" != "$a" ] || fail "a module.prop version change kept the old identity"
-printf 'version=V66-test1\n' > "$T/mod/module.prop"
+# 06.12 log 5927: a module.prop caught half written (no versionCode= line) is not a build.
+printf 'id=asb\nversion=V66-test1\n' > "$T/mod/module.prop"
+[ -z "$(run_identity)" ] || fail "a module.prop without versionCode= gave an identity"
+: > "$T/mod/module.prop"
+[ -z "$(run_identity)" ] || fail "an empty module.prop gave an identity"
+printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
+[ "$(run_identity)" = "$a" ] || fail "identity changed after module.prop came back"
 printf 'Linux version test-b\n' > "$T/kernel_version"
 c="$(run_identity)"; [ "$c" != "$a" ] || fail "kernel replacement kept the old identity"
 printf 'binary-b\n' > "$T/mod/bin/asb"
@@ -18078,7 +18084,32 @@ printf '%s\n' "$out" | grep -q '^ROTATE$' || fail "a stable new identity did not
 rm -f "$T/mod/module.prop"
 out="$(guard_run 'new new new')"
 printf '%s\n' "$out" | grep -q ROTATE && fail "rotated while module.prop was missing: $out"
-printf 'version=V66-test1\n' > "$T/mod/module.prop"
+printf 'version=V66-test1\nversionCode=1\n' > "$T/mod/module.prop"
+# Resume decides on two reads too: a different identity read once (a module being replaced) keeps
+# the resumed epoch and its identity; the same new identity read twice rotates; no identity keeps.
+sed -n '/^lk_epoch_prepare_resume() {$/,/^}$/p' "$FD" > "$T/resume.sh"
+sed -n '/^lk_epoch_begin() {$/,/^}$/p' "$FD" >> "$T/resume.sh"
+grep -q '^lk_epoch_prepare_resume() {$' "$T/resume.sh" || fail "lk_epoch_prepare_resume not found"
+cat >> "$T/resume.sh" <<'EOS'
+lk_epoch_close_report() { :; }; lk_epoch_archive() { echo ROTATE; LK_RESUME=0; }
+lk_epoch_identity() { _n="$(cat "$SEQ.n" 2>/dev/null || echo 0)"; _n=$((_n + 1)); echo "$_n" > "$SEQ.n"; sed -n "${_n}p" "$SEQ"; }
+EOS
+resume_run() {
+ R="$T/res"; rm -rf "$R"; mkdir -p "$R"; printf 'aaaa\n' > "$R/.capture_identity"; printf '1000\n' > "$R/.capture_start_epoch"
+ printf '%s\n' "$@" > "$T/seq"; rm -f "$T/seq.n"
+ LK_OUT_DIR="$R" LK_RESUME=1 SEQ="$T/seq" ASB_LK_EPOCH_REREAD_S=0 sh -c '. "$1"; lk_epoch_prepare_resume; lk_epoch_begin; echo "id=$(cat "$LK_OUT_DIR/.capture_identity")"' sh "$T/resume.sh"
+}
+out="$(resume_run bbbb aaaa)"
+printf '%s\n' "$out" | grep -q ROTATE && fail "resume rotated on one read: $out"
+printf '%s\n' "$out" | grep -qx 'id=aaaa' || fail "resume did not keep the resumed identity: $out"
+out="$(resume_run bbbb bbbb)"
+printf '%s\n' "$out" | grep -qx ROTATE || fail "resume did not rotate on a stable new identity: $out"
+printf '%s\n' "$out" | grep -qx 'id=bbbb' || fail "the new epoch does not carry the new identity: $out"
+out="$(resume_run '' bbbb)"
+printf '%s\n' "$out" | grep -q ROTATE && fail "resume rotated without an identity: $out"
+printf '%s\n' "$out" | grep -qx 'id=aaaa' || fail "resume without an identity lost the old one: $out"
+out="$(resume_run aaaa)"
+printf '%s\n' "$out" | grep -q ROTATE && fail "resume rotated on the same identity: $out"
 python3 - "$FD" <<'PY'
 import sys
 from pathlib import Path
