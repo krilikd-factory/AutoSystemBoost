@@ -201,6 +201,10 @@ case "$w" in
     sleep 4
     w="$(asb_dsp_live_where "" "$route")"
     case "$w" in where=stranded*|where=offload*|*" ring=moved"*|*" ring=shared"*) ;; *) _save "$w" "moved_by_android"; exit 0 ;; esac
+    # Offload goes off only for the restart below; past the limit or with no attacher the
+    # restart cannot happen, so offload is left as it is (issue #29).
+    if [ "$n" -ge "$MAXN" ]; then _save "$w" "limit"; exit 0; fi
+    [ -f "$ATT" ] || { _save "$w" "no_attacher"; exit 0; }
     _off=""
     case "$w" in
       where=offload*)
@@ -210,8 +214,6 @@ case "$w" in
         fi
         _rp audio.offload.disable true ;;
     esac
-    if [ "$n" -ge "$MAXN" ]; then _save "$w" "limit"; exit 0; fi
-    [ -f "$ATT" ] || { _save "$w" "no_attacher"; exit 0; }
     _log=/dev/null
     { [ -f /data/adb/asb/debug ] || [ "$(getprop persist.asb.debug 2>/dev/null)" = 1 ]; } && _log=/data/adb/asb/dsp_attach.log
     pkill -f asb_dsp_attach 2>/dev/null || killall asb_dsp_attach 2>/dev/null
