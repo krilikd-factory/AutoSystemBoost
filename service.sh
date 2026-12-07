@@ -3820,6 +3820,33 @@ fi
       || killall -USR1 asb_dsp_attach 2>/dev/null || true
     asb_log "dsp route changed to $1 (outputs filter=${2:-all})"
   }
+  # Issue #29: a route change that opens no new stream (speaker -> headphones on the same
+  # front-end PCM, an offloaded Bluetooth stream, A2DP -> SCO -> A2DP around a call) left the
+  # signature as it was, so the published route - and the EQ the effect gets - went stale. The
+  # attacher counts the audio policy's own output and route events (events= in
+  # /dev/.asb/dsp_events, DSP plan D3); a moved count asks for one dump. Builtins only, and at
+  # most one such dump per 10 s (a notification moves the count too); a count that moved in
+  # between is looked at once the 10 s are over.
+  _ev_file="${ASB_DSP_EVENTS_STATE:-/dev/.asb/dsp_events}"
+  _ev_seen=""; _ev_pend=""; _ev_at=""
+  _ev_count() {
+    _evl=""; { IFS= read -r _evl < "$_ev_file"; } 2>/dev/null
+    _evn="${_evl##* events=}"; _evn="${_evn%% *}"
+    case "$_evn" in ''|*[!0-9]*) _evn="" ;; esac
+  }
+  _ev_due() {
+    _ev_count
+    [ -n "$_evn" ] || return 1
+    if [ -z "$_ev_seen" ]; then _ev_seen="$_evn"; return 1; fi
+    [ "$_evn" != "$_ev_seen" ] && { _ev_seen="$_evn"; _ev_pend=1; }
+    [ -n "$_ev_pend" ] || return 1
+    _js
+    [ -n "$_ev_at" ] && [ $((_jn - _ev_at)) -lt 10 ] && return 1
+    _ev_pend=""; _ev_at="$_jn"
+    return 0
+  }
+  # A dump taken for any other reason answers the events seen so far as well.
+  _ev_sync() { _ev_count; [ -n "$_evn" ] && _ev_seen="$_evn"; _ev_pend=""; _js; _ev_at="$_jn"; }
   _all_sig=""
   _idle_at=""; _idle_looked=""; _force=""
   _idle_track() {   # $1 = the PCM signature just read
@@ -3899,17 +3926,22 @@ fi
           # twice per notification. Music moving to another output opens a stream there.
           _all_new=""
           for _e in $_aa_sig; do case " $_all_sig " in *" $_e "*) ;; *) _all_new=1; break ;; esac; done
-          if [ -n "$_all_new" ]; then
+          _all_ev=""
+          [ -z "$_all_new" ] && _ev_due && _all_ev=1
+          if [ -n "$_all_new" ] || [ -n "$_all_ev" ]; then
             _route_of "$(dumpsys audio 2>/dev/null)"
-            [ -z "$_all_sig" ] && _dsp_start_look "$_now" all
-            pkill -USR1 -f asb_dsp_attach 2>/dev/null \
-              || killall -USR1 asb_dsp_attach 2>/dev/null || true
-            [ -n "$_j_on" ] && _dsp_start_signalled
+            _ev_sync
+            if [ -n "$_all_new" ]; then
+              [ -z "$_all_sig" ] && _dsp_start_look "$_now" all
+              pkill -USR1 -f asb_dsp_attach 2>/dev/null \
+                || killall -USR1 asb_dsp_attach 2>/dev/null || true
+              [ -n "$_j_on" ] && _dsp_start_signalled
+            fi
             if [ -n "$_now" ] && [ "$_now" != "$(getprop persist.asb.dsp.route 2>/dev/null)" ]; then
               _prev_route="$_now"
               _route_publish "$_now" all
             fi
-            _dsp_follow_ask ""
+            [ -n "$_all_new" ] && _dsp_follow_ask ""
           fi
           [ -z "$_aa_sig" ] && [ -n "${_aa_mode:-}" ] && _quiet_now
           _all_sig="$_aa_sig"
@@ -3943,7 +3975,7 @@ fi
         [ -z "$_sig_off" ] && [ -n "${_aa_mode:-}" ] && _quiet_now
         _idle_track "$_sig_off"
         if [ "$_sig_off" = "${_prev_sig:-}" ]; then
-          _idle_due && _force=1 || continue
+          { _idle_due || _ev_due; } && _force=1 || continue
         fi
         ;;
     esac
@@ -3970,6 +4002,8 @@ fi
       _prev_sig="$_sig"; _iv=5
     elif [ -n "$_force" ]; then
       :
+    elif _ev_due; then
+      _iv=5
     elif [ -z "$_sig" ] && [ -n "${_pcm_known:-}" ] && [ -n "$_prev_route" ]; then
       # Nothing is playing and nothing started: the route cannot matter to the effect until
       # a stream opens, and opening one changes $_sig above and forces a dump at once. The
@@ -3983,6 +4017,7 @@ fi
     if [ -n "${_aa_mode:-}" ]; then _pcm_known=1; else _pcm_known=""; fi
     _since=0
     _adump="$(dumpsys audio 2>/dev/null)"
+    _ev_sync
     _route_of "$_adump"
     [ -n "$_now" ] || { _adump=""; _iv=$(( ${_iv:-5} * 2 )); [ "$_iv" -gt 30 ] && _iv=30; continue; }
     # Wake the attacher when playback STARTS, not only on a route change: its idle poll is
