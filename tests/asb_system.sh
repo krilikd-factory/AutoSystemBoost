@@ -1552,7 +1552,7 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag cop
 grep -q '_sig_off="$_aa_sig"' "$ROOT/service.sh" || fail "screen-off route change is never noticed"
 # Gated on a PCM change - plus, from fix137, one route look a minute into an idle stretch.
 grep -q 'if \[ "$_sig_off" = "${_prev_sig:-}" \]; then' "$ROOT/service.sh" || fail "screen-off pass is not gated on a PCM change"
-grep -q '_idle_due && _force=1 || continue' "$ROOT/service.sh" || fail "screen-off pass is not gated on a PCM change"
+grep -Eq '(_idle_due|\{ _idle_due \|\| _ev_due; \}) && _force=1 \|\| continue' "$ROOT/service.sh" || fail "screen-off pass is not gated on a PCM change"
 echo "PASS DSP released off the selected outputs"
 
 ) || { echo "FAIL in bundled contract: dsp_route_release_contract" >&2; exit 1; }
