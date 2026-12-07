@@ -272,7 +272,8 @@
       "descOpt": {
         "off": "Désactiver le réglage et confirmer l’écriture par relecture.",
         "on": "Activer le réglage et confirmer l’écriture par relecture.",
-        "stock": "Stock : ne pas modifier la valeur existante et restaurer exactement la valeur antérieure après ASB."
+        "stock": "Stock : ne pas modifier la valeur existante et restaurer exactement la valeur antérieure après ASB.",
+        "auto": "Activer le gradateur DC à faible rétroéclairage et le couper au-dessus, selon le seuil ci-dessous."
       },
       "name": "Interrupteur DC Dimming"
     },
@@ -983,6 +984,90 @@
     "dsp_ring": {
       "desc": "Nécessite DSP Volume ci-dessus. Rend la sonnerie plus forte : +3 ou +6 dB. Les notifications et sons système passent par la même sortie et deviennent aussi plus forts ; la musique et les appels ne changent pas. Utilise les réglages de tonalité du DSP et les sorties choisies ci-dessus ; le limiteur évite la saturation.",
       "name": "DSP Sonnerie et notifications"
+    },
+    "anim_window": {
+      "name": "Animations des fenêtres",
+      "desc": "Échelle d’ouverture et de fermeture des fenêtres, à part. Tout à gauche, elle suit la Vitesse des animations ; les autres positions sont les mêmes pas, de désactivé à 1,5x. Revenue tout à gauche, l’échelle modifiée par ASB reprend la valeur d’Android d’avant."
+    },
+    "anim_transition": {
+      "name": "Animations de transition",
+      "desc": "Échelle des passages entre applis et écrans, à part. Tout à gauche, elle suit la Vitesse des animations ; les autres positions sont les mêmes pas. Revenue à gauche, la valeur d’Android d’avant ASB revient."
+    },
+    "anim_animator": {
+      "name": "Durée Animator",
+      "desc": "Échelle des animations dans les applis et l’interface système (Animator), à part. Tout à gauche, elle suit la Vitesse des animations. Désactivé peut casser des indicateurs de chargement dans certaines applis."
+    },
+    "haptic_ring_strength": {
+      "name": "Vibration de sonnerie",
+      "desc": "Vibration des appels entrants sur sa propre échelle 0-10. Tout à gauche, elle suit Vibration ci-dessus. Utilise la clé progressive du fabricant si elle existe, sinon les niveaux d’Android. En glissant, le téléphone vibre au niveau choisi."
+    },
+    "haptic_notif_strength": {
+      "name": "Vibration des notifications",
+      "desc": "Vibration des notifications sur sa propre échelle 0-10. Tout à gauche, elle suit Vibration ci-dessus. Utilise la clé progressive du fabricant si elle existe, sinon les niveaux d’Android."
+    },
+    "haptic_alarm_strength": {
+      "name": "Vibration du réveil",
+      "desc": "Vibration des alarmes. Android a quatre niveaux d’alarme, donc 1-3, 4-6 et 7-10 deviennent faible, moyen et fort, et 0 coupe la vibration du réveil. Tout à gauche, elle suit Vibration ci-dessus."
+    },
+    "feel_dc_auto_below": {
+      "name": "DC auto en dessous de",
+      "desc": "Utilisé quand le gradateur DC est sur Auto. Il s’active quand le rétroéclairage est à cette part de sa plage noyau ou en dessous, et se coupe à partir de 8 points au-dessus, pour ne pas basculer à la limite. Le niveau noyau n’est pas la position du curseur de luminosité. Vérifié toutes les 2 minutes écran allumé."
+    },
+    "net_wifi_leave_dbm": {
+      "name": "Quitter le Wi-Fi sous",
+      "desc": "Niveau de signal pour Signal faible, Inutilisable et Agressif de Quitter un mauvais Wi-Fi. Plus près de zéro quitte plus tôt un réseau défaillant ; plus loin tient plus longtemps. Le signal du réseau actuel s’affiche sous le curseur. La valeur d’origine est −80 dBm."
+    },
+    "pdns_wifi": {
+      "name": "DNS privé en Wi-Fi",
+      "desc": "Mode DNS privé d’Android en Wi-Fi. Désactivé envoie du DNS classique, dont certains routeurs et pages de connexion ont besoin. Auto chiffre le DNS quand le résolveur du réseau le propose. Serveur utilise l’hôte DNS-over-TLS ci-dessous. ASB change de mode quand le réseau change ; avec les deux sur Origine, le mode d’avant ASB revient."
+    },
+    "pdns_wifi_host": {
+      "name": "Serveur DNS en Wi-Fi",
+      "desc": "Nom d’hôte DNS-over-TLS pour le DNS privé en Wi-Fi sur Serveur, par exemple dns.example.org. Seul un nom d’hôte est accepté. Vide signifie Auto."
+    },
+    "pdns_mobile": {
+      "name": "DNS privé en données mobiles",
+      "desc": "Mode DNS privé d’Android en données mobiles. Désactivé envoie du DNS classique. Auto chiffre le DNS quand le résolveur de l’opérateur le propose. Serveur utilise l’hôte DNS-over-TLS ci-dessous. Avec les deux sur Origine, le mode d’avant ASB revient."
+    },
+    "pdns_mobile_host": {
+      "name": "Serveur DNS en données mobiles",
+      "desc": "Nom d’hôte DNS-over-TLS pour le DNS privé en données mobiles sur Serveur, par exemple dns.example.org. Seul un nom d’hôte est accepté. Vide signifie Auto."
+    },
+    "charge_limit_mode": {
+      "name": "Mode de limite de charge",
+      "desc": "Nuit ne tient la limite que dans la plage ci-dessus. Toujours la tient dès qu’un chargeur est branché et reprend la charge 3 points sous la limite, pour que la batterie ne reste pas en haut. Les deux demandent la limite de charge nocturne et la même interface noyau standard. Charger à 100 % une fois lève la limite jusqu’au débranchement."
+    },
+    "charge_limit_pct": {
+      "name": "Limite de charge",
+      "desc": "Où la charge s’arrête tant que la limite tient. ASB ne décharge jamais une batterie déjà au-dessus."
+    },
+    "auto_battery_low_pct": {
+      "name": "Profil Batterie à",
+      "desc": "La batterie auto passe au profil Batterie à ce niveau ou en dessous. Il reste toujours sous le niveau de retour : si vous le dépassez, le niveau de retour suit."
+    },
+    "auto_battery_high_pct": {
+      "name": "Retour à",
+      "desc": "La batterie auto revient au profil précédent à ce niveau ou au-dessus, par exemple après la charge. Un écart plus grand évite les allers-retours autour d’un seul niveau."
+    },
+    "auto_battery_saver": {
+      "name": "Économiseur avec le profil Batterie",
+      "desc": "Quand la batterie auto passe au profil Batterie, ASB active aussi l’économiseur de batterie d’Android et le coupe au retour. Un économiseur que vous avez activé n’est jamais coupé. Il limite le travail en arrière-plan et la localisation, donc certaines notifications peuvent arriver plus tard."
+    },
+    "night_quiet_hour_start": {
+      "name": "Nuit calme à partir de",
+      "desc": "Heure de début de la Nuit calme jusqu’à ce qu’ASB ait appris votre propre plage de sommeil en quelques nuits. Ensuite la plage apprise sert et ces heures restent en secours."
+    },
+    "night_quiet_hour_end": {
+      "name": "Nuit calme jusqu’à",
+      "desc": "Heure de fin de la Nuit calme jusqu’à ce qu’ASB ait appris votre plage de sommeil. La plage peut passer minuit."
+    },
+    "night_maint_enable": {
+      "name": "Maintenance de nuit",
+      "desc": "Au plus tous les trois jours, entre 01:00 et 05:00, écran éteint, sur le chargeur et avec 50 % de batterie ou plus : demande à Android un trim du stockage, lance le nettoyage sans la corbeille ni les captures et laisse passer une compilation d’applis en attente. S’arrête dès que l’écran s’allume ou que le chargeur est débranché. La dernière exécution s’affiche dessous."
+    },
+    "action_button": {
+      "name": "Bouton Action",
+      "desc": "Ce que fait le bouton Action du gestionnaire root. Rapport affiche le rapport ASB. Réappliquer applique de nouveau le profil actuel. Redémarrer l’interface relance la barre d’état et la navigation. Caméra d’origine coupe le traitement photo 90 s. Diagnostic écrit le rapport asbdiag dans /sdcard/ASB/logs."
     }
   },
   "cfg_after_reboot": "s’applique après redémarrage",
@@ -3666,6 +3751,35 @@
       "0": "désactivé",
       "1": "ampli H",
       "2": "ampli AB"
+    },
+    "pdns_wifi": {
+      "stock": "Origine",
+      "off": "Désactivé",
+      "auto": "Auto",
+      "host": "Serveur"
+    },
+    "pdns_mobile": {
+      "stock": "Origine",
+      "off": "Désactivé",
+      "auto": "Auto",
+      "host": "Serveur"
+    },
+    "charge_limit_mode": {
+      "night": "Nuit",
+      "always": "Toujours"
+    },
+    "charge_limit_pct": {
+      "70": "70%",
+      "80": "80%",
+      "85": "85%",
+      "90": "90%"
+    },
+    "action_button": {
+      "report": "Rapport",
+      "reapply": "Réappliquer",
+      "sysui": "Redémarrer l’interface",
+      "camstock": "Caméra d’origine",
+      "diag": "Diagnostic"
     }
   },
   "page_save": "Enregistrer",
@@ -5990,5 +6104,74 @@
   "camx_la_row_ba": "Avant / après",
   "camx_la_ba_v": "{before} ms → {after} ms",
   "camx_la_ba_none": "mesurez une fois avant et une fois après compilation",
-  "camx_t_applying": " · application à l’appareil photo…"
+  "camx_t_applying": " · application à l’appareil photo…",
+  "uis_title": "Taille d’écran et du texte",
+  "x4_reason_absent": "ce téléphone ne l’a pas",
+  "x4_reason_rejected": "le téléphone n’a pas gardé une valeur de test",
+  "x4_reason_restore_failed": "la valeur de test n’a pas pu être retirée",
+  "x4_reason_error": "la vérification n’a pas pu tourner",
+  "x4_reason_unprobed": "pas encore vérifié",
+  "x4_checking": "Vérification…",
+  "x4_done": "Vérification terminée",
+  "x4_failed": "La vérification n’a pas tourné",
+  "x4_hidden_title": "Masqué sur ce téléphone",
+  "x4_hidden_desc": "Les nouveaux réglages n’apparaissent qu’après vérification par ASB sur ce téléphone : le réglage existe, garde une valeur de test et retrouve la sienne.",
+  "x4_recheck": "Vérifier à nouveau",
+  "as_follow": "comme Vitesse des animations",
+  "hk_follow": "comme les alertes",
+  "nc_full_once_on": "Charge jusqu’à 100 % jusqu’au débranchement",
+  "nc_full_once": "Charger à 100 % une fois",
+  "wleave_rssi": "Signal actuel : {v} dBm",
+  "wleave_rssi_none": "Signal actuel : pas de Wi-Fi",
+  "maint_never": "Pas encore exécuté",
+  "maint_r_done": "terminé",
+  "maint_r_screen": "arrêté : l’écran s’est allumé",
+  "maint_r_unplugged": "arrêté : le chargeur a été débranché",
+  "maint_last": "Dernière exécution : {t} · {r}",
+  "nc_full_once_plug": "Branchez d’abord le chargeur",
+  "anim_preset_title": "Préréglages d’animation",
+  "anim_preset_desc": "Règle les trois échelles ci-dessus en une fois. Chaque curseur reste réglable seul ensuite.",
+  "anim_preview_title": "Aperçu",
+  "anim_preview_hint": "Maintenez appuyé : la fenêtre s’ouvre avec votre échelle des fenêtres, votre rayon d’angle et votre choix de flou. Seule cette carte bouge ; rien n’est écrit.",
+  "uis_chip_set": "Modifié",
+  "uis_chip_stock": "Origine",
+  "uis_countdown": "Revient dans {s} s si vous ne le gardez pas.",
+  "uis_hint": "Choisissez une taille et une taille de texte, puis Essayer. Le téléphone ne les garde que si vous touchez Garder dans les 15 s.",
+  "uis_trying": "Touchez Garder si c’est bien",
+  "uis_failed": "Le téléphone n’a pas pris la nouvelle taille",
+  "uis_kept": "Gardé",
+  "uis_stocked": "Taille et texte d’origine",
+  "uis_reverted": "Rétabli",
+  "uis_failed_back": "L’ancienne taille n’a pas pu être rétablie",
+  "pdns_title": "DNS privé maintenant",
+  "pdns_m_off": "DNS classique",
+  "pdns_m_auto": "automatique",
+  "pdns_m_host": "serveur perso",
+  "pdns_m_default": "défaut d’Android",
+  "pdns_net_mobile": "données mobiles",
+  "pdns_net_none": "aucun réseau",
+  "pdns_now": "Maintenant : {mode} sur {net}.",
+  "pdns_excluded": "Ce Wi-Fi reste en DNS classique.",
+  "pdns_chip_asb": "ASB",
+  "pdns_chip_stock": "Origine",
+  "pdns_excl_off": "Suivre la règle sur ce Wi-Fi",
+  "pdns_excl_on": "DNS classique sur ce Wi-Fi",
+  "pdns_excl_done_on": "Ce Wi-Fi utilise maintenant le DNS classique",
+  "pdns_excl_done_off": "Ce Wi-Fi suit de nouveau la règle",
+  "pdns_host_bad": "Saisissez un nom d’hôte comme dns.example.org",
+  "uis_size": "Taille d’affichage",
+  "uis_font": "Taille du texte",
+  "uis_try": "Essayer",
+  "uis_keep": "Garder",
+  "uis_revert": "Annuler",
+  "uis_stock": "Origine",
+  "anim_preset_fast": "Rapide",
+  "anim_preset_stock": "Origine",
+  "anim_preset_smooth": "Fluide",
+  "cfg_net_section_dns": "DNS privé",
+  "cfg_ui_section_routine": "Maintenance et bouton Action",
+  "cfg_iface_section_scale": "Taille d’écran et du texte",
+  "con_grp_auto_battery": "Seuils de batterie auto",
+  "con_grp_pdns_wifi": "Wi-Fi",
+  "con_grp_pdns_mobile": "Données mobiles"
 }

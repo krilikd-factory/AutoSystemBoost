@@ -272,7 +272,8 @@
       "descOpt": {
         "off": "Nonaktifkan setelan dan konfirmasi penulisan dengan read-back.",
         "on": "Aktifkan setelan dan konfirmasi penulisan dengan read-back.",
-        "stock": "Stock: jangan ubah nilai yang ada; setelah perubahan ASB, pulihkan nilai sebelumnya secara persis."
+        "stock": "Stock: jangan ubah nilai yang ada; setelah perubahan ASB, pulihkan nilai sebelumnya secara persis.",
+        "auto": "Nyalakan peredupan DC saat lampu latar rendah dan matikan di atasnya, sesuai ambang di bawah."
       },
       "name": "Sakelar peredupan DC"
     },
@@ -983,6 +984,90 @@
     "dsp_ring": {
       "desc": "Perlu DSP Kenyaringan di atas. Membuat nada dering lebih keras: +3 atau +6 dB. Notifikasi dan suara sistem diputar lewat output yang sama, jadi ikut lebih keras; musik dan panggilan tidak berubah. Memakai pengaturan nada DSP dan output yang dipilih di atas; limiter mencegah suara pecah.",
       "name": "DSP Nada dering & notifikasi"
+    },
+    "anim_window": {
+      "name": "Animasi jendela",
+      "desc": "Skala untuk membuka dan menutup jendela, tersendiri. Ujung kiri mengikuti Kecepatan animasi; posisi lain adalah langkah yang sama, dari mati sampai 1,5x. Kembali ke ujung kiri, skala yang diubah ASB mendapat nilai Android sebelumnya."
+    },
+    "anim_transition": {
+      "name": "Animasi transisi",
+      "desc": "Skala perpindahan antar aplikasi dan layar, tersendiri. Ujung kiri mengikuti Kecepatan animasi; posisi lain adalah langkah yang sama. Kembali ke kiri, nilai Android sebelum ASB kembali."
+    },
+    "anim_animator": {
+      "name": "Durasi Animator",
+      "desc": "Skala animasi di dalam aplikasi dan antarmuka sistem (Animator), tersendiri. Ujung kiri mengikuti Kecepatan animasi. Mati bisa merusak indikator pemuatan di beberapa aplikasi."
+    },
+    "haptic_ring_strength": {
+      "name": "Getar nada dering",
+      "desc": "Getaran panggilan masuk dengan skala 0-10 sendiri. Ujung kiri mengikuti Getaran di atas. Memakai kunci bertahap OEM bila ada, jika tidak memakai level Android. Saat digeser, ponsel bergetar di level yang dipilih."
+    },
+    "haptic_notif_strength": {
+      "name": "Getar notifikasi",
+      "desc": "Getaran notifikasi dengan skala 0-10 sendiri. Ujung kiri mengikuti Getaran di atas. Memakai kunci bertahap OEM bila ada, jika tidak memakai level Android."
+    },
+    "haptic_alarm_strength": {
+      "name": "Getar alarm",
+      "desc": "Getaran alarm. Android punya empat level alarm, jadi 1-3, 4-6, dan 7-10 menjadi rendah, sedang, dan tinggi, dan 0 mematikan getar alarm. Ujung kiri mengikuti Getaran di atas."
+    },
+    "feel_dc_auto_below": {
+      "name": "DC otomatis di bawah",
+      "desc": "Dipakai saat Peredupan DC disetel Otomatis. DC menyala saat lampu latar panel berada pada atau di bawah bagian rentang kernel ini, dan mati lagi mulai 8 poin di atasnya, agar tidak bolak-balik di batas. Level kernel bukan posisi penggeser kecerahan. Diperiksa setiap 2 menit saat layar menyala."
+    },
+    "net_wifi_leave_dbm": {
+      "name": "Tinggalkan Wi-Fi di bawah",
+      "desc": "Level sinyal untuk pilihan Sinyal lemah, Tak terpakai, dan Agresif pada Tinggalkan Wi-Fi buruk. Lebih dekat ke nol meninggalkan jaringan bermasalah lebih awal; lebih jauh bertahan lebih lama. Sinyal jaringan saat ini tampil di bawah penggeser. Nilai bawaan −80 dBm."
+    },
+    "pdns_wifi": {
+      "name": "DNS pribadi di Wi-Fi",
+      "desc": "Mode DNS pribadi Android saat di Wi-Fi. Mati mengirim DNS biasa, yang dibutuhkan sebagian router dan halaman masuk. Otomatis mengenkripsi DNS bila resolver jaringan menyediakannya. Server memakai host DNS-over-TLS di bawah. ASB mengganti mode saat jaringan berganti; jika keduanya Bawaan, mode sebelum ASB kembali."
+    },
+    "pdns_wifi_host": {
+      "name": "Server DNS Wi-Fi",
+      "desc": "Nama host DNS-over-TLS untuk DNS pribadi Wi-Fi pada mode Server, misalnya dns.example.org. Hanya nama host yang diterima. Kosong berarti Otomatis."
+    },
+    "pdns_mobile": {
+      "name": "DNS pribadi di data seluler",
+      "desc": "Mode DNS pribadi Android saat memakai data seluler. Mati mengirim DNS biasa. Otomatis mengenkripsi DNS bila resolver operator menyediakannya. Server memakai host DNS-over-TLS di bawah. Jika keduanya Bawaan, mode sebelum ASB kembali."
+    },
+    "pdns_mobile_host": {
+      "name": "Server DNS seluler",
+      "desc": "Nama host DNS-over-TLS untuk DNS pribadi data seluler pada mode Server, misalnya dns.example.org. Hanya nama host yang diterima. Kosong berarti Otomatis."
+    },
+    "charge_limit_mode": {
+      "name": "Mode batas pengisian",
+      "desc": "Malam menahan batas hanya di rentang waktu di atas. Selalu menahannya setiap kali pengisi daya tersambung dan melanjutkan pengisian 3 poin di bawah batas, agar baterai tidak diam di puncak. Keduanya memerlukan batas pengisian malam dan memakai antarmuka kernel standar yang sama. Isi sampai 100% sekali melepas penahanan sampai kabel dicabut."
+    },
+    "charge_limit_pct": {
+      "name": "Batas pengisian",
+      "desc": "Titik pengisian berhenti selama batas berlaku. ASB tidak pernah mengosongkan baterai yang sudah di atasnya."
+    },
+    "auto_battery_low_pct": {
+      "name": "Profil Baterai pada",
+      "desc": "Baterai otomatis beralih ke profil Baterai pada atau di bawah level ini. Selalu tetap di bawah level kembali: jika digeser melewatinya, level kembali ikut bergeser."
+    },
+    "auto_battery_high_pct": {
+      "name": "Kembali pada",
+      "desc": "Baterai otomatis kembali ke profil sebelumnya pada atau di atas level ini, misalnya setelah mengisi daya. Jarak yang lebih lebar mencegah profil berganti bolak-balik di sekitar satu level."
+    },
+    "auto_battery_saver": {
+      "name": "Penghemat baterai dengan profil Baterai",
+      "desc": "Saat baterai otomatis beralih ke profil Baterai, ASB juga menyalakan Penghemat baterai Android dan mematikannya saat kembali. Penghemat yang Anda nyalakan sendiri tidak pernah dimatikan. Ini membatasi kerja latar dan lokasi, jadi sebagian notifikasi bisa datang lebih lambat."
+    },
+    "night_quiet_hour_start": {
+      "name": "Malam tenang mulai",
+      "desc": "Jam mulai Malam tenang sampai ASB mempelajari jendela tidur Anda dari beberapa malam. Setelah itu jendela yang dipelajari dipakai dan jam ini menjadi cadangan."
+    },
+    "night_quiet_hour_end": {
+      "name": "Malam tenang sampai",
+      "desc": "Jam akhir Malam tenang sampai ASB mempelajari jendela tidur Anda. Jendela boleh melewati tengah malam."
+    },
+    "night_maint_enable": {
+      "name": "Pemeliharaan malam",
+      "desc": "Paling sering tiga hari sekali, antara 01:00 dan 05:00, dengan layar mati, sedang diisi, dan baterai 50% atau lebih: meminta Android memangkas penyimpanan (trim), menjalankan pembersihan tanpa tempat sampah dan tangkapan layar, dan membiarkan kompilasi aplikasi yang tertunda berjalan. Berhenti begitu layar menyala atau pengisi daya dicabut. Proses terakhir tampil di bawah."
+    },
+    "action_button": {
+      "name": "Tombol Aksi",
+      "desc": "Apa yang dilakukan tombol Aksi di pengelola root. Laporan menampilkan laporan ASB. Terapkan lagi menerapkan profil saat ini sekali lagi. Mulai ulang antarmuka memulai ulang bilah status dan navigasi. Kamera bawaan mematikan pemrosesan foto selama 90 dtk. Diagnostik menulis laporan asbdiag ke /sdcard/ASB/logs."
     }
   },
   "cfg_after_reboot": "berlaku setelah mulai ulang",
@@ -3666,6 +3751,35 @@
       "0": "mati",
       "1": "penguat H",
       "2": "penguat AB"
+    },
+    "pdns_wifi": {
+      "stock": "Bawaan",
+      "off": "Mati",
+      "auto": "Otomatis",
+      "host": "Server"
+    },
+    "pdns_mobile": {
+      "stock": "Bawaan",
+      "off": "Mati",
+      "auto": "Otomatis",
+      "host": "Server"
+    },
+    "charge_limit_mode": {
+      "night": "Malam",
+      "always": "Selalu"
+    },
+    "charge_limit_pct": {
+      "70": "70%",
+      "80": "80%",
+      "85": "85%",
+      "90": "90%"
+    },
+    "action_button": {
+      "report": "Laporan",
+      "reapply": "Terapkan lagi",
+      "sysui": "Mulai ulang antarmuka",
+      "camstock": "Kamera bawaan",
+      "diag": "Diagnostik"
     }
   },
   "page_save": "Simpan",
@@ -5990,5 +6104,74 @@
   "camx_la_row_ba": "Sebelum / sesudah",
   "camx_la_ba_v": "{before} ms → {after} ms",
   "camx_la_ba_none": "ukur sekali sebelum dan sekali sesudah kompilasi",
-  "camx_t_applying": " · menerapkan ke kamera…"
+  "camx_t_applying": " · menerapkan ke kamera…",
+  "uis_title": "Ukuran layar dan teks",
+  "x4_reason_absent": "ponsel ini tidak memilikinya",
+  "x4_reason_rejected": "ponsel tidak menyimpan nilai uji",
+  "x4_reason_restore_failed": "nilai uji tidak bisa dihapus lagi",
+  "x4_reason_error": "pemeriksaan tidak berjalan",
+  "x4_reason_unprobed": "belum diperiksa",
+  "x4_checking": "Memeriksa…",
+  "x4_done": "Pemeriksaan selesai",
+  "x4_failed": "Pemeriksaan tidak berjalan",
+  "x4_hidden_title": "Tidak ditampilkan di ponsel ini",
+  "x4_hidden_desc": "Pengaturan baru muncul hanya setelah ASB memeriksanya di ponsel ini: pengaturan ada, menyimpan nilai uji, dan mendapatkan nilainya kembali.",
+  "x4_recheck": "Periksa lagi",
+  "as_follow": "seperti Kecepatan animasi",
+  "hk_follow": "seperti peringatan",
+  "nc_full_once_on": "Mengisi sampai 100% hingga dicabut",
+  "nc_full_once": "Isi sampai 100% sekali",
+  "wleave_rssi": "Sinyal sekarang: {v} dBm",
+  "wleave_rssi_none": "Sinyal sekarang: tidak di Wi-Fi",
+  "maint_never": "Belum pernah berjalan",
+  "maint_r_done": "selesai",
+  "maint_r_screen": "berhenti: layar menyala",
+  "maint_r_unplugged": "berhenti: pengisi daya dicabut",
+  "maint_last": "Terakhir berjalan: {t} · {r}",
+  "nc_full_once_plug": "Sambungkan pengisi daya dulu",
+  "anim_preset_title": "Preset animasi",
+  "anim_preset_desc": "Mengatur tiga skala di atas dalam satu langkah. Setiap penggeser tetap bisa diubah sendiri setelahnya.",
+  "anim_preview_title": "Pratinjau",
+  "anim_preview_hint": "Tekan dan tahan: jendela terbuka dengan skala jendela, radius sudut, dan pilihan blur Anda. Hanya kartu ini yang bergerak; tidak ada yang ditulis.",
+  "uis_chip_set": "Diubah",
+  "uis_chip_stock": "Bawaan",
+  "uis_countdown": "Kembali dalam {s} dtk jika tidak dipertahankan.",
+  "uis_hint": "Pilih ukuran dan ukuran teks, lalu Coba. Ponsel mempertahankannya hanya jika Anda mengetuk Pertahankan dalam 15 dtk.",
+  "uis_trying": "Ketuk Pertahankan jika sudah pas",
+  "uis_failed": "Ponsel tidak menerima ukuran baru",
+  "uis_kept": "Dipertahankan",
+  "uis_stocked": "Ukuran dan teks kembali ke bawaan",
+  "uis_reverted": "Dikembalikan",
+  "uis_failed_back": "Ukuran lama tidak bisa dikembalikan",
+  "pdns_title": "DNS pribadi sekarang",
+  "pdns_m_off": "DNS biasa",
+  "pdns_m_auto": "otomatis",
+  "pdns_m_host": "server sendiri",
+  "pdns_m_default": "bawaan Android",
+  "pdns_net_mobile": "data seluler",
+  "pdns_net_none": "tanpa jaringan",
+  "pdns_now": "Sekarang: {mode} di {net}.",
+  "pdns_excluded": "Wi-Fi ini tetap memakai DNS biasa.",
+  "pdns_chip_asb": "ASB",
+  "pdns_chip_stock": "Bawaan",
+  "pdns_excl_off": "Ikuti aturan di Wi-Fi ini",
+  "pdns_excl_on": "DNS biasa di Wi-Fi ini",
+  "pdns_excl_done_on": "Wi-Fi ini sekarang memakai DNS biasa",
+  "pdns_excl_done_off": "Wi-Fi ini mengikuti aturan lagi",
+  "pdns_host_bad": "Masukkan nama host seperti dns.example.org",
+  "uis_size": "Ukuran tampilan",
+  "uis_font": "Ukuran teks",
+  "uis_try": "Coba",
+  "uis_keep": "Pertahankan",
+  "uis_revert": "Kembalikan",
+  "uis_stock": "Bawaan",
+  "anim_preset_fast": "Cepat",
+  "anim_preset_stock": "Bawaan",
+  "anim_preset_smooth": "Halus",
+  "cfg_net_section_dns": "DNS pribadi",
+  "cfg_ui_section_routine": "Pemeliharaan & tombol Aksi",
+  "cfg_iface_section_scale": "Ukuran layar dan teks",
+  "con_grp_auto_battery": "Level baterai otomatis",
+  "con_grp_pdns_wifi": "Wi-Fi",
+  "con_grp_pdns_mobile": "Data seluler"
 }
