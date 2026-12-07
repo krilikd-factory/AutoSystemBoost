@@ -19930,6 +19930,228 @@ if MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_
 echo 'PASS action button S5: reapply, interface restart, camera stock for 90 s with its own result, report by default, 13 languages, closed vocabulary'
 )
 
+t_readouts_refresh_e2() (
+# Plan E2: time per refresh rate from SurfaceFlinger's own running totals. Only the contiguous
+# block with ScreenOff is read; a day closes into rr.days with the LTPO settings of that day; a
+# boot starts a partial day; a failed dump is not retried until the day or the boot changes; the
+# card's commands write nothing outside their own state directory.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_e2.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL readouts E2: $*" >&2; exit 1; }
+F="$ROOT/tests/fixtures/readouts"
+mkdir -p "$T/proc"
+printf '50.00 10.0\n' > "$T/proc/uptime"
+printf 'ltpo_force=0\nltpo_idle_speed=balanced\n' > "$T/conf"
+ro() { ASB_RO_CONF="$T/conf" ASB_RO_DIR="$T/st" ASB_RO_PROC="$T/proc" sh "$ROOT/runtime/asb_readouts.sh" "$@"; }
+before="$(cd "$T" && find . | sort)"
+o="$(ASB_RO_SF_DUMP="$F/sf_day1.txt" ASB_RO_NOW=100000 ASB_RO_DAY=20261201 ASB_RO_BOOTID=b1 ro refresh-status)"
+printf '%s\n' "$o" | grep -qx 'rr|since|99950|1' || fail "since boot: $o"
+for l in 'rr|hz|120|3000' 'rr|hz|60|1500' 'rr|hz|1|500' 'rr|hz|10|200' 'rr|off|7413'; do printf '%s\n' "$o" | grep -qx "$l" || fail "missing $l: $o"; done
+printf '%s\n' "$o" | grep -q '|16$' && fail 'a line outside the ScreenOff block was read'
+printf 'ltpo_force=1\nltpo_idle_speed=balanced\n' > "$T/conf"
+ASB_RO_SF_DUMP="$F/sf_day2.txt" ASB_RO_NOW=190000 ASB_RO_DAY=20261202 ASB_RO_BOOTID=b1 ro refresh-tick
+d="$(cat "$T/st/rr.days")"
+case "$d" in '20261201|0|balanced|1|1|'*) ;; *) fail "closed day: $d" ;; esac
+for p in 120:9000 60:2500 1:500 10:200; do printf '%s' "${d##*|}" | tr ',' '\n' | grep -qx "$p" || fail "day total $p: $d"; done
+sed 's/^120.00 Hz : 9000ms/120.00 Hz : 9600ms/; s/^60.00 Hz : 2500ms/60.00 Hz : 2900ms/' "$F/sf_day2.txt" > "$T/sf3.txt"
+o="$(ASB_RO_SF_DUMP="$T/sf3.txt" ASB_RO_NOW=195000 ASB_RO_DAY=20261202 ASB_RO_BOOTID=b1 ro refresh-status)"
+for l in 'rr|since|190000|0' 'rr|hz|120|600' 'rr|hz|60|400' 'rr|hz|1|0' 'rr|off|0'; do printf '%s\n' "$o" | grep -qx "$l" || fail "today $l: $o"; done
+printf '%s\n' "$o" | grep -q '^rrday|20261201|0|balanced|1|1|' || fail "closed day not listed: $o"
+ASB_RO_SF_DUMP="$T/missing" ASB_RO_NOW=196000 ASB_RO_DAY=20261202 ASB_RO_BOOTID=b1 ro refresh-tick
+[ ! -e "$T/st/rr.fail" ] || fail 'a tick on the same day and boot read SurfaceFlinger again'
+ASB_RO_SF_DUMP="$F/sf_no_stats.txt" ASB_RO_NOW=280000 ASB_RO_DAY=20261203 ASB_RO_BOOTID=b1 ro refresh-tick
+[ "$(cat "$T/st/rr.fail")" = '20261203|b1' ] || fail 'a failed dump was not remembered'
+ASB_RO_SF_DUMP="$T/sf3.txt" ASB_RO_NOW=281000 ASB_RO_DAY=20261203 ASB_RO_BOOTID=b1 ro refresh-tick
+[ "$(wc -l < "$T/st/rr.days")" = 1 ] || fail 'a failed dump was retried in the same day and boot'
+printf '30.00 1.0\n' > "$T/proc/uptime"
+ASB_RO_SF_DUMP="$F/sf_day1.txt" ASB_RO_NOW=300000 ASB_RO_DAY=20261203 ASB_RO_BOOTID=b2 ro refresh-tick
+[ "$(cat "$T/st/rr.head")" = '20261203|299970|b2|1|balanced|1' ] || fail "boot did not start a partial day: $(cat "$T/st/rr.head")"
+[ ! -s "$T/st/rr.base" ] || fail 'boot kept the old base'
+[ "$(ASB_RO_SF_DUMP="$F/sf_day1.txt" ro probe-refresh)" = 'ok|refresh_stats' ] || fail 'probe on a dump with stats'
+if ASB_RO_SF_DUMP="$F/sf_no_stats.txt" ro probe-refresh > "$T/p"; then fail 'probe passed without stats'; fi
+[ "$(cat "$T/p")" = 'absent|no_refresh_stats' ] || fail "probe answer: $(cat "$T/p")"
+after="$(cd "$T" && find . | sort | grep -v '^\./st' | grep -vx './sf3.txt\|./p')"
+[ "$after" = "$(printf '%s\n' "$before" | grep -v '^\./st')" ] || fail "files outside the state directory: $after"
+for w in 'settings put' setprop resetprop 'cmd settings' '> */sys/' '> */proc/'; do
+  ! grep -n "$w" "$ROOT/runtime/asb_readouts.sh" | grep -v '^[0-9]*:#' | grep -q . || fail "asb_readouts.sh writes the system: $w"
+done
+[ "$(grep -c 'https://' "$ROOT/runtime/asb_readouts.sh")" = 1 ] || fail 'a network address outside the line check'
+grep -q 'asb_readouts.sh" refresh-tick' "$ROOT/service.sh" && grep -q 'asb_readouts.sh" batt-tick' "$ROOT/service.sh" || fail 'service.sh ticks missing'
+echo 'PASS readouts E2: SurfaceFlinger block only, days close with the LTPO settings, partial after boot, no retry storm, read-only'
+)
+
+t_readouts_line_n1() (
+# Plan N1: the line check runs only on request, asks for a second confirmation on mobile data,
+# records idle and loaded latency and the rate with the transport settings of that link, and
+# answers busy, no_network, download_failed instead of inventing a number.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_n1.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL readouts N1: $*" >&2; exit 1; }
+mkdir -p "$T/proc/sys/net/ipv4" "$T/bin"
+printf 'cubic\n' > "$T/proc/sys/net/ipv4/tcp_congestion_control"
+printf 'net_congestion_wifi=bbr\nnet_qdisc_wifi=fq\n' > "$T/conf"
+cat > "$T/bin/ping" <<'S'
+#!/bin/sh
+case " $* " in *" -c 5 "*) echo "rtt min/avg/max/mdev = 10.0/12.4/15.0/1.0 ms" ;; *) echo "round-trip min/avg/max = 30.0/48.6/80.0 ms" ;; esac
+S
+cat > "$T/bin/get" <<S
+#!/bin/sh
+printf '%s\n' "\$*" >> "$T/args"
+[ -f "$T/nodata" ] || head -c 2000000 /dev/zero
+printf '102.00 50.0\n' > "$T/proc/uptime"
+S
+chmod 755 "$T/bin/ping" "$T/bin/get"
+ro() { printf '100.00 50.0\n' > "$T/proc/uptime"
+  ASB_RO_CONF="$T/conf" ASB_RO_DIR="$T/st" ASB_RO_PROC="$T/proc" ASB_RO_PING="$T/bin/ping" ASB_RO_CLIENT="sh $T/bin/get" ASB_RO_NOW=5000 \
+    sh "$ROOT/runtime/asb_readouts.sh" "$@"; }
+[ "$(ASB_RO_TRANSPORT=wifi ro probe-line)" = 'ok|client' ] || fail 'probe'
+[ "$(ASB_RO_TRANSPORT=wifi ASB_RO_PING=/nonexistent/ping sh "$ROOT/runtime/asb_readouts.sh" probe-line)" = 'absent|no_ping' ] || fail 'probe without ping'
+if ASB_RO_TRANSPORT=mobile ro line-run > "$T/o"; then fail 'mobile ran without confirmation'; fi
+[ "$(cat "$T/o")" = 'line|result|needs_confirm' ] && [ ! -e "$T/args" ] && [ ! -e "$T/st/line.tsv" ] || fail "mobile without confirmation: $(cat "$T/o")"
+if ASB_RO_TRANSPORT=none ro line-run > "$T/o"; then fail 'ran without a network'; fi
+[ "$(cat "$T/o")" = 'line|result|no_network' ] || fail "no network: $(cat "$T/o")"
+o="$(ASB_RO_TRANSPORT=wifi ro line-run)"
+[ "$o" = 'line|result|ok|5000|wifi|12|49|8000|bbr|fq|cubic' ] || fail "wifi run: $o"
+[ "$(cat "$T/args")" = 'https://speed.cloudflare.com/__down?bytes=25000000' ] || fail "address: $(cat "$T/args")"
+o="$(ASB_RO_TRANSPORT=mobile ro line-run mobile)"
+[ "$o" = 'line|result|ok|5000|mobile|12|49|8000|||cubic' ] || fail "confirmed mobile run: $o"
+: > "$T/nodata"
+if ASB_RO_TRANSPORT=wifi ro line-run > "$T/o"; then fail 'no data counted as ok'; fi
+grep -q '^line|result|download_failed|5000|wifi|12|49|-|' "$T/o" || fail "failed download: $(cat "$T/o")"
+mkdir "$T/st/line.lock"
+if ASB_RO_TRANSPORT=wifi ro line-run > "$T/o"; then fail 'ran while busy'; fi
+[ "$(cat "$T/o")" = 'line|result|busy' ] || fail "busy: $(cat "$T/o")"
+rmdir "$T/st/line.lock"
+o="$(ASB_RO_TRANSPORT=wifi ro line-status)"
+[ "$(printf '%s\n' "$o" | head -n 1)" = 'line|now|wifi|bbr|fq' ] && [ "$(printf '%s\n' "$o" | grep -c '^line|rec|')" = 3 ] || fail "status: $o"
+[ ! -e "$T/st/line.lock" ] && ! ls "$T/st" | grep -q 'line.bytes' || fail 'leftover lock or byte count'
+echo 'PASS readouts N1: on request only, mobile confirmation, latency idle/loaded and rate with the link settings, honest failures'
+)
+
+t_readouts_conn_n6() (
+# Plan N6: the connection passport prints only what the firmware states - Wi-Fi band, standard,
+# signal and link rates, the registered mobile data network's type, band and signal - and never
+# the network name, the access point address or the IP address.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_n6.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL readouts N6: $*" >&2; exit 1; }
+F="$ROOT/tests/fixtures/readouts"
+mkdir -p "$T/proc/net"
+ro() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$T/proc" sh "$ROOT/runtime/asb_readouts.sh" "$@"; }
+o="$(ASB_RO_TRANSPORT=wifi ASB_RO_WIFI="$F/wifi_connected.txt" ASB_RO_TEL="$F/telephony_nr.txt" ro conn-status)"
+want='cp|transport|wifi
+cp|wifi_freq|5180
+cp|wifi_std|11ax
+cp|wifi_rssi|-48
+cp|wifi_tx|1201
+cp|wifi_rx|1080
+cp|cell_rat|NR
+cp|cell_band|n78
+cp|cell_rsrp|-95
+cp|cell_rsrq|-11
+cp|cell_sinr|10
+cp|cell_level|3'
+[ "$o" = "$want" ] || fail "Wi-Fi and NR: $o"
+printf '%s' "$o" | grep -q 'Home\|02:00\|192\.168' && fail 'a network name or address was printed'
+o="$(ASB_RO_TRANSPORT=mobile ASB_RO_WIFI="$F/wifi_off.txt" ASB_RO_TEL="$F/telephony_lte_nsa.txt" ro conn-status)"
+want='cp|transport|mobile
+cp|cell_rat|LTE
+cp|cell_band|B7
+cp|cell_rsrp|-89
+cp|cell_rsrq|-9
+cp|cell_sinr|12
+cp|cell_level|4'
+[ "$o" = "$want" ] || fail "LTE: $o"
+printf 'Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE\n face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22\n wlan0: 0000   70.  -40.  -256        0      0      0      0      0        0\n' > "$T/proc/net/wireless"
+o="$(ASB_RO_TRANSPORT=wifi ASB_RO_WIFI="$T/none" ASB_RO_TEL="$T/none" ro conn-status)"
+[ "$o" = "$(printf 'cp|transport|wifi\ncp|wifi_rssi|-40')" ] || fail "fallback signal: $o"
+[ "$(ASB_RO_WIFI="$F/wifi_off.txt" ASB_RO_TEL="$T/none" ro probe-conn)" = 'ok|wifi_status' ] || fail 'probe on Wi-Fi status'
+[ "$(ASB_RO_WIFI="$T/none" ASB_RO_TEL="$F/telephony_nr.txt" ro probe-conn)" = 'ok|telephony' ] || fail 'probe on telephony'
+if ASB_RO_WIFI="$T/none" ASB_RO_TEL="$T/none" ro probe-conn > "$T/p"; then fail 'probe passed without a source'; fi
+[ "$(cat "$T/p")" = 'absent|no_link_source' ] || fail "probe answer: $(cat "$T/p")"
+[ ! -e "$T/st" ] || fail 'the passport wrote state'
+echo 'PASS readouts N6: Wi-Fi and mobile fields from one status call each, no names or addresses, fallback signal, probe'
+)
+
+t_readouts_battery_b3() (
+# Plan B3: cycles and capacity as the driver states them, a weekly capacity record and the time
+# hot (both ends of a stretch at 40 C or more, at most 15 min) and the time at 90 % or more.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_b3.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL readouts B3: $*" >&2; exit 1; }
+mkdir -p "$T/ps" "$T/empty"
+printf '120\n' > "$T/ps/cycle_count"; printf '4500000\n' > "$T/ps/charge_full"; printf '5000000\n' > "$T/ps/charge_full_design"
+tick() { printf '%s\n' "$2" > "$T/ps/capacity"; printf '%s\n' "$3" > "$T/ps/temp"
+  ASB_RO_DIR="$T/st" ASB_RO_PS="$T/ps" ASB_RO_NOW="$1" sh "$ROOT/runtime/asb_readouts.sh" batt-tick; }
+tick 1000 95 420
+[ "$(cat "$T/st/bp.cnt")" = '0 0 1000 1000 95 420' ] && [ "$(cat "$T/st/bp.hist")" = '1000|4500000|120' ] || fail 'first tick'
+tick 1300 92 430
+tick 2300 91 440
+tick 2600 89 380
+read -r hs gs since _x < "$T/st/bp.cnt"
+[ "$hs $gs $since" = '300 1300 1000' ] || fail "counters: $hs $gs $since"
+printf '4400000\n' > "$T/ps/charge_full"
+tick 300000 50 300
+[ "$(wc -l < "$T/st/bp.hist")" = 1 ] || fail 'capacity recorded before a week passed'
+tick 606000 50 300
+[ "$(tail -n 1 "$T/st/bp.hist")" = '606000|4400000|120' ] || fail "weekly record: $(cat "$T/st/bp.hist")"
+o="$(ASB_RO_DIR="$T/st" ASB_RO_PS="$T/ps" sh "$ROOT/runtime/asb_readouts.sh" batt-status)"
+for l in 'bp|cycle_count|120' 'bp|charge_full|4400000' 'bp|charge_full_design|5000000' 'bp|hist|1000|4500000|120' 'bp|hist|606000|4400000|120' 'bp|counters|300|1300|1000'; do
+  printf '%s\n' "$o" | grep -qx "$l" || fail "status $l: $o"
+done
+[ "$(ASB_RO_PS="$T/ps" sh "$ROOT/runtime/asb_readouts.sh" probe-batt)" = 'ok|battery_nodes' ] || fail 'probe'
+if ASB_RO_PS="$T/empty" sh "$ROOT/runtime/asb_readouts.sh" probe-batt > "$T/p"; then fail 'probe passed without nodes'; fi
+[ "$(cat "$T/p")" = 'absent|no_battery_nodes' ] || fail "probe answer: $(cat "$T/p")"
+ASB_RO_DIR="$T/st2" ASB_RO_PS="$T/empty" sh "$ROOT/runtime/asb_readouts.sh" batt-tick
+[ ! -e "$T/st2" ] || fail 'a tick without nodes wrote state'
+echo 'PASS readouts B3: driver values, weekly capacity, hot and high-charge time from trusted stretches only'
+)
+
+t_wakeup_rule_impact_y1() (
+# Plan Y1: the drain meter keeps every proven night, the wakeup blocker remembers when each rule
+# first appeared, and "impact" averages up to 14 nights on each side; a night across the moment
+# counts for neither side, and a rule older than the dates says so instead of guessing.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_y1.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL wakeup impact Y1: $*" >&2; exit 1; }
+sed -n '/^dm_add_off() {/,/^}/p' "$ROOT/runtime/asb_drain_meter.sh" > "$T/dm.sh"
+(
+  dm_set() { :; }; dm_rd() { eval "$1=0"; }
+  DM_DIR="$T/dm"; DM_NIGHT="$T/dm/drain_meter.night"; dm_prof=smart; dm_dirty=0
+  . "$T/dm.sh"
+  i=0; while [ "$i" -lt 62 ]; do TZ=UTC dm_add_off 14400 2 $((1700035200 + i * 86400)); i=$((i + 1)); done
+  TZ=UTC dm_add_off 14400 2 1700064000
+)
+[ "$(wc -l < "$T/dm/drain_meter.night.log")" = 60 ] || fail 'night log is not capped at 60'
+[ "$(head -n 1 "$T/dm/drain_meter.night.log")" = "$((1700035200 + 2 * 86400)) 14400 50" ] || fail "night log line: $(head -n 1 "$T/dm/drain_meter.night.log")"
+mkdir -p "$T/mod/config"
+printf 'oldrule\n' > "$T/mod/config/wakeup_blocklist.conf"; : > "$T/mod/config/wakeup_blocklist_sleep.conf"
+wb() { MODDIR="$T/mod" ASB_WAKEUP_BLOCKLIST_NODE="$T/no_node" ASB_WAKEUP_SNAPSHOT="$T/data/wakeup_blocklist.snapshot" \
+  ASB_WAKEUP_MODE_STATE="$T/mode" ASB_WAKEUP_EVENTS_NODE="$T/no_events" ASB_WAKEUP_NIGHTS="$T/nights" sh "$ROOT/runtime/asb_wakeup_blocker.sh" "$@"; }
+ASB_WAKEUP_NOW=1000000 wb set --always oldrule newrule >/dev/null 2>&1 || true
+[ "$(cat "$T/data/wakeup_rule_dates")" = "$(printf 'oldrule|0\nnewrule|1000000')" ] || fail "dates: $(cat "$T/data/wakeup_rule_dates")"
+ASB_WAKEUP_NOW=1000000 wb set --always oldrule newrule --sleep sl1 >/dev/null 2>&1 || true
+printf '600000 30000 104\n700000 30000 103\n800000 30000 102\n900000 30000 101\n1010000 30000 999\n1100000 30000 51\n1200000 30000 52\n1300000 30000 53\nbad line\n' > "$T/nights"
+o="$(wb impact)"
+want='wakeup_impact|oldrule|0|0||0|
+wakeup_impact|newrule|1000000|4|102|3|52
+wakeup_impact|sl1|1000000|4|102|3|52'
+[ "$o" = "$want" ] || fail "impact: $o"
+ASB_WAKEUP_NOW=2000000 wb set --sleep sl1 >/dev/null 2>&1 || true
+[ "$(cat "$T/data/wakeup_rule_dates")" = 'sl1|1000000' ] || fail "a kept rule lost its date: $(cat "$T/data/wakeup_rule_dates")"
+echo 'PASS wakeup impact Y1: nights kept, rule dates kept, before/after averages without the night across the change'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
