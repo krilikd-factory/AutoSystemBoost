@@ -17266,6 +17266,92 @@ done
 exit "$fail"
 )
 
+t_dsp_route_events_runtime() (
+# Issue #29: the route watcher looked at the audio service only when the PCM signature gained a
+# stream. A route change on the same open stream - headphones on the speaker's front-end PCM, an
+# offloaded Bluetooth stream, A2DP -> SCO -> A2DP around a call - left the published route (and
+# the EQ the effect gets) on the old output. The attacher's audio-event count (events= in
+# /dev/.asb/dsp_events) now asks for one dump, at most one per 10 s, with outputs=all, with a
+# filter, and with the screen off. The REAL watcher loop, in virtual time.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp route events: $*" >&2; fail=1; }
+body="$T/watch.sh"
+awk '/^  _prev_route=""$/ { on = 1 } on && /^\) >\/dev\/null 2>&1 &$/ { exit } on { print }' "$ROOT/service.sh" > "$body"
+grep -q '_route_publish "$_now" all' "$body" || { echo "FAIL dsp route events: watcher block not found" >&2; exit 1; }
+# $1 scenario (all | filtered | dark), $2 events file present (1) or not (0). One stream on pcm0
+# from t=300 to the end; the route moves under it: 300 speaker, 600 wired, 900 Bluetooth,
+# 1000 a call (bt_sco), 1100 Bluetooth again. Each move is one audio-policy event.
+run() {
+  S="$T/w_$1_$2"; mkdir -p "$S/mod/config" "$S/mod/runtime" "$S/props" "$S/asb" "$S/snd/card0/pcm0p/sub0"
+  cp "$ROOT/runtime/asb_audio_activity.sh" "$S/mod/runtime/"
+  echo closed > "$S/snd/card0/pcm0p/sub0/status"
+  case "$1" in
+    all) printf 'dsp_outputs=all\n' > "$S/mod/config/governor.conf"; echo screen=1 > "$S/state"; scr=true ;;
+    filtered) printf 'dsp_outputs=bt+wired\n' > "$S/mod/config/governor.conf"; echo screen=1 > "$S/state"; scr=true ;;
+    dark) printf 'dsp_outputs=bt+wired\n' > "$S/mod/config/governor.conf"; echo screen=0 > "$S/state"; scr=false ;;
+  esac
+  printf 'echo "$(cat "$MODDIR/../now") $*" >> "$MODDIR/../eq"\n' > "$S/mod/runtime/asb_audio_apply.sh"
+  echo 1 > "$S/props/persist.asb.dsp.enable"; echo 1 > "$S/asb/dsp_enable"; touch -d "@$(( $(date +%s) + 5 ))" "$S/asb/dsp_enable"
+  echo speaker > "$S/props/persist.asb.dsp.route"
+  {
+    echo "S='$S'; MODDIR=\"\$S/mod\"; ASB_DSP_ROUTE_SEEN=\"\$S/asb/seen\"; ASB_DSP_ENABLE_FILE=\"\$S/asb/dsp_enable\"; EVON=$2; SCR=$scr"
+    echo "ASB_DSP_TH_STATE=\"\$S/asb/th\"; ASB_DSP_TH_BAT=\"\$S/nobat\"; ASB_AUDIO_ASOUND=\"\$S/snd\"; ASB_AUDIO_STATE=\"\$S/state\""
+    echo "ASB_AUDIO_PROC=\"\$S/proc\"; ASB_DSP_EVENTS_STATE=\"\$S/events\"; export ASB_AUDIO_ASOUND ASB_AUDIO_STATE ASB_AUDIO_PROC"
+    cat <<'X'
+unset SECONDS; SECONDS=0
+_dev() { if [ "$SECONDS" -ge 1100 ]; then echo 'bt_a2dp(80)'; elif [ "$SECONDS" -ge 1000 ]; then echo 'bt_sco(16)'; elif [ "$SECONDS" -ge 900 ]; then echo 'bt_a2dp(80)'; elif [ "$SECONDS" -ge 600 ]; then echo 'wired_headphone(8)'; else echo 'speaker(2)'; fi; }
+_world() {
+  echo "$SECONDS" > "$S/now"
+  [ "$SECONDS" -ge 300 ] && printf 'state: RUNNING\n' > "$S/snd/card0/pcm0p/sub0/status"
+  n=1; for b in 600 900 1000 1100; do [ "$SECONDS" -ge "$b" ] && n=$((n + 1)); done
+  [ "$EVON" = 1 ] && echo "wake=pipe port=on death=on events=$n deaths=0 moves=0 io=13 backoffs=0 backoff=0 last=00:00:00" > "$S/events"
+  return 0
+}
+sleep() { _s=$1; while [ "$_s" -gt 0 ]; do SECONDS=$((SECONDS + 1)); _s=$((_s - 1)); _world; done; [ "$SECONDS" -gt 1300 ] && exit 0; return 0; }
+getprop() { cat "$S/props/$1" 2>/dev/null; }
+resetprop() { [ "$1" = -n ] && shift; printf '%s' "$2" > "$S/props/$1"; [ "$1" = persist.asb.dsp.route ] && echo "$SECONDS $2" >> "$S/routes"; return 0; }
+setprop() { resetprop -n "$@"; }
+pkill() { return 0; }
+killall() { return 0; }
+asb_log() { :; }
+asb_screen_state() { echo "$SCR"; }
+dumpsys() {
+  [ "$1" = audio ] || return 0
+  echo "$SECONDS" >> "$S/dumps"
+  printf '%s\n' '- STREAM_VOICE_CALL:' '   Devices: earpiece(1)' '- STREAM_MUSIC:' "   Devices: $(_dev)" '- STREAM_RING:' '   Devices: speaker(2)'
+  [ "$SECONDS" -ge 300 ] && printf '%s\n' '  AudioPlaybackConfiguration piid:1 type:android.media.AudioTrack state:started'
+  return 0
+}
+_world
+X
+    cat "$body"
+  } > "$S/run.sh"
+  : > "$S/routes"; : > "$S/eq"; : > "$S/dumps"
+  sh "$S/run.sh" >/dev/null 2>&1
+}
+at() { awk -v r="$3" -v a="$4" '$2 == r && $1 >= a { print $1; exit }' "$T/w_$1/$2" 2>/dev/null; }
+want() { # $1 run $2 route $3 from $4 latest
+  t="$(at "$1" routes "$2" "$3")"
+  [ -n "$t" ] && [ "$t" -le "$4" ] || f "$1: $2 (from t=$3) published at ${t:-never}, want by $4 (routes: $(tr '\n' ';' < "$T/w_$1/routes"))"
+}
+run all 1
+want all_1 wired 600 615; want all_1 bt 900 915; want all_1 call 1000 1015; want all_1 bt 1100 1115
+grep -q '^6[01][0-9] route-eq wired$' "$T/w_all_1/eq" || f "all: the headphones' EQ was not asked for"
+grep -q '^11[01][0-9] route-eq bt$' "$T/w_all_1/eq" || f "all: the media route was not checked again after the call"
+n="$(wc -l < "$T/w_all_1/dumps")"; [ "$n" -le 6 ] || f "all: $n audio dumps for one stream and four events"
+run filtered 1
+want filtered_1 wired 600 640; want filtered_1 bt 1100 1140
+run dark 1
+want dark_1 wired 600 680; want dark_1 bt 900 980; want dark_1 bt 1100 1180
+# Without the attacher's events file the watcher behaves as before (no dumps of its own).
+run all 0
+n="$(wc -l < "$T/w_all_0/dumps")"; [ "$n" -le 1 ] || f "no events file: $n dumps, want the one for the stream"
+[ "$fail" = 0 ] && echo "PASS dsp route events: a route change under an open stream (headphones, Bluetooth, A2DP -> SCO -> A2DP) is published within 15 s with outputs=all, within 40 s with a filter and within the screen-off minute, by the attacher's audio-event count; no dumps without one"
+[ "$fail" = 0 ]
+)
+
 t_dsp_route_eq_runtime() (
 # V66 test36 (a tester's proposal, test34-ring-eq3): the EQ of the output the music moves to.
 # The per-output EQ bands (speaker / wired / bt) were published only by a settings apply, from
