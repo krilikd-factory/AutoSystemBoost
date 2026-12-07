@@ -2758,6 +2758,23 @@ if [ -s "$_dsp_lj" ]; then
 else
   NOTE "  DSP at music start: no start journalled since boot (written at each music start while the DSP is on)"
 fi
+# DSP plan D3/D4/D6: what the attach daemon heard from the audio service itself, one line it
+# rewrites on each event (/dev/.asb/dsp_events): wake = pipe (events and SIGUSR1 end its wait) or
+# sleep (old timed looks); port / death = the policy's callbacks on, off (no effect wanted here)
+# or missing on this Android; events / deaths = how many; moves = the policy carried the effect
+# to another output itself; backoff = 1 while it waits after two minutes of failures.
+_dsp_ev="${ASB_DSP_EVENTS_STATE:-/dev/.asb/dsp_events}"
+if [ -r "$_dsp_ev" ]; then
+  _dsp_evl="$(head -n 1 "$_dsp_ev" 2>/dev/null | tr -cd '[:print:]' | cut -c1-200)"
+  NOTE "  attacher events: ${_dsp_evl:-empty}"
+  case "$_dsp_evl" in
+    *"port=missing"*) NOTE "    no audio-port callback on this Android: the attacher finds a new output at its 30 s look or on ASB's signal, as before" ;;
+    *"wake=sleep"*) NOTE "    no wake pipe: timed looks and ASB's signal only" ;;
+  esac
+  case "$_dsp_evl" in *" backoff=1 "*) NOTE "    backing off now: the effect could not be created for 2 min; the next audio event or settings change retries at once" ;; esac
+elif [ -n "$_att_pids" ]; then
+  NOTE "  attacher events: no /dev/.asb/dsp_events - attacher built before DSP plan D3 (rebuild it: Build DSP AIDL)"
+fi
 _dsp_on=0
 case "$(cfg dsp_loudness)" in ''|0|off) : ;; *) [ "$(gp persist.asb.dsp.enable)" = "1" ] && _dsp_on=1 ;; esac
 _dsp_map=""

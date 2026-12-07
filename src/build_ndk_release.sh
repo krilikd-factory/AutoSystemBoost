@@ -262,7 +262,8 @@ if [ -n "$DSP_SRC" ]; then
     done
     # Newer behaviour: warn only (see the library gate above).
     #   "released (route not selected)" (fix77): release the effect off the selected outputs
-    for _lit in "released (route not selected)" "persist.asb.dsp.width"; do
+    #   "audio events: port callback" (DSP plan D3): wake on the audio service's own events
+    for _lit in "released (route not selected)" "persist.asb.dsp.width" "audio events: port callback"; do
       grep -q "$_lit" "$_src_att" 2>/dev/null || continue
       grep -aq "$_lit" "$_att_pre" 2>/dev/null && continue
       echo "[ASB] WARNING: prebuilt asb_dsp_attach lacks \"$_lit\" - rebuild it for that behaviour."
