@@ -496,11 +496,18 @@ Budget не заменяет vendor thermal engine. Если платформа 
 
 Следующие таблицы повторяют семь конфигурационных групп WebUI. Значения по умолчанию описывают обычную начальную политику, а не рекомендацию сбросить уже удачную настройку. Доступность и момент применения зависят от устройства.
 
+Настройки с пометкой **Probe-first (X4)** появляются в WebUI только после того, как `runtime/asb_probe.sh` проверил их на телефоне (ключ или узел есть, принимает запись и читается обратно, а проверка оставляет исходное значение). Не прошедшая проверку настройка скрывается и показывается в списке с причиной; раздел 8b2 asbdiag показывает каждый результат. `runtime/asb_tweak_passport.tsv` называет пробу, владельца отката и тест каждой из них.
+
 ### 🔋 10.1. Батарея
 
 | Ключ | Название в WebUI | По умолчанию | Поведение / фокус тестирования |
 |:---|:---|:---:|:---|
 | `auto_battery_enable` | Auto Battery Profile | `1` | Переход в Battery при низком заряде и восстановление прежнего профиля; тестировать пороги и ручные переключения. |
+| `auto_battery_low_pct` | Battery Profile At | `20` | Уровень заряда, на котором Auto Battery включает Battery; writer и WebUI держат его ниже уровня возврата. |
+| `auto_battery_high_pct` | Return At | `21` | Уровень, на котором возвращается прежний профиль; больший зазор не даёт метаться туда-обратно. |
+| `auto_battery_saver` | Battery Saver With Battery Profile | `0` | Вместе с переходом Auto Battery в Battery включает экономию энергии Android и выключает её при возврате, через ledger; включённую пользователем экономию не выключает никогда. Probe-first (X4). |
+| `charge_limit_mode` | Charge Limit Mode | `night` | `night` держит предел только в ночном окне, `always` — при любом подключении зарядки и продолжает заряд на 3 пункта ниже предела. Нужен `night_charge_enable`; только стандартные узлы power_supply. «Один раз до 100 %» снимает удержание до отключения кабеля. Probe-first (X4). |
+| `charge_limit_pct` | Charge Limit | `80` | 70/80/85/90 %. ASB никогда не разряжает батарею, которая уже выше. |
 | `smart_goal` | Smart Goal | `0` | −100 отзывчивость … +100 автономность; заменяет `smart_battery_bias` (600 = +100). Thermal и scenario gates должны сохраняться. |
 | `heavy_prime_escape` | Prime Core Lift | `1` | Включает ограниченное prime-облегчение в подходящих heavy-сценариях. |
 | `prime_escape_burst_s` | Prime Lift Length | `20` | Длительность каждого разрешённого prime-core lift; не постоянный запрос максимальной частоты. |
@@ -513,6 +520,8 @@ Budget не заменяет vendor thermal engine. Если платформа 
 | `wakelock_fitness` | Fitness Apps & Wakelocks | `protect` | `protect`/`limit`/`strict`: limit — app-op WAKE_LOCK ignore для шагомеров и фитнес-приложений; strict добавляет режим Android «Ограничено» (фон) для приложения, у которого прошивка игнорирует этот лимит. Приложения часов и браслетов не трогаются. Всё возвращается. |
 | `gnss_trim` | Trim Background GPS | `0` | Сдерживает фоновую геолокацию, не считая foreground-навигацию ненужной. |
 | `night_quiet_enable` | Quiet Night | `1` | Уменьшает необязательную активность ASB ночью, не отключая native safety path. |
+| `night_quiet_hour_start` | Quiet Night From | `23` | Запасной час начала, пока окно сна не выучено. |
+| `night_quiet_hour_end` | Quiet Night Until | `6` | Запасной час конца; окно может переходить через полночь. |
 | `sustained_temp_mode` | Throttling Point | `smart` | Выбирает stock, Smart или manual sustained-temperature политику. |
 | `sustained_temp_enter` | Throttling Temperature | `65` | Manual entry value соответствующей sustained-политики; не vendor thermal override. |
 | `perf_ceiling_pct` | Performance Ceiling | `100` | Дополнительный profile-level cap; итоговые частоты могут быть ниже из-за state, OPP или vendor. |
@@ -545,6 +554,11 @@ Budget не заменяет vendor thermal engine. Если платформа 
 | `wifi_country` | WiFi Region | `auto` | Автоматический или выбранный regulatory region; использовать только законный регион нахождения устройства. |
 | `wifi_scan_throttle` | WiFi Scan Rate | `2` | Уровень scan restraint; сильное сдерживание может задерживать обнаружение сетей и roaming. |
 | `net_wifi_leave` | Leave Bad Wi-Fi | `off` | Off/weak/unusable/aggressive fallback; может увеличить расход мобильного трафика. |
+| `net_wifi_leave_dbm` | Leave Wi-Fi Below | `-80` | Уровень сигнала −95…−60 dBm для weak/unusable/aggressive; WebUI показывает живой сигнал текущей сети. Probe-first (X4). |
+| `pdns_wifi` | Private DNS on Wi-Fi | `stock` | `stock`/`off`/`auto`/`host` для частного DNS Android в Wi-Fi; повторяется при смене маршрута по умолчанию; одну Wi-Fi можно оставить на обычном DNS (хранится хеш, не имя). Stock в обоих возвращает режим и сервер до ASB. Probe-first (X4). |
+| `pdns_wifi_host` | Wi-Fi DNS Server | `none` | Имя хоста DNS-over-TLS для `host`; не имя хоста — откат на `auto`. |
+| `pdns_mobile` | Private DNS on Mobile Data | `stock` | Те же режимы в мобильной сети. |
+| `pdns_mobile_host` | Mobile DNS Server | `none` | Имя хоста DNS-over-TLS для мобильного `host`. |
 | `wifi_powersave` | WiFi Power Save | `off` | Off/screen-off/always power saving; latency и throughput могут измениться. |
 
 #### 🔎 Правила проверки сети
@@ -639,6 +653,9 @@ Camera tone tables регенерируются из stock-файлов и ин�
 |:---|:---|:---:|:---|
 | `UX_MANAGE_TIMEOUTS` | Manage UI Speed (anim + touch) | `0` | Явный ownership gate для animation и touch timing controls. |
 | `anim_speed` | Animation Speed | `-1` | Stock/default sentinel плюс настраиваемые уровни; проверять live system scales. |
+| `anim_window` | Window Animation | `-1` | Масштаб окон отдельно (−1 = как Animation Speed); при возврате на −1 масштаб получает значение до ASB. Probe-first (X4). |
+| `anim_transition` | Transition Animation | `-1` | Масштаб переходов отдельно, те же правила. |
+| `anim_animator` | Animator Duration | `-1` | Масштаб Animator отдельно; Off может сломать индикаторы загрузки в некоторых приложениях. |
 | `UX_ANIM_FORCE_RESTART` | Force Animation Restart | `0` | Дополнительный restart path для animation changes; может прервать текущую UI-активность. |
 | `disable_blur` | Disable Blur | `0` | Отключает поддерживаемые blur effects без записи известных опасных display values. |
 | `ui_effects_level` | System Animations | `auto` | Auto/stock/flat visual-effects политика. |
@@ -659,8 +676,14 @@ Camera tone tables регенерируются из stock-файлов и ин�
 | `ltpo_video` | Lowest Refresh for Video | `0` | Запрашивает низкий refresh для подходящего видео; не каждый player/route подходит. |
 | `haptic_strength` | Vibration | `-1` | Stock/default sentinel плюс уровни силы вибрации. |
 | `haptic_touch_strength` | Touch Feedback | `-1` | Отдельная интенсивность touch-haptics там, где устройство открывает управление. |
+| `haptic_ring_strength` | Ring Vibration | `-1` | Вибрация звонка на своей шкале 0–10 (−1 = как оповещения); плавный ключ производителя, если есть. Probe-first (X4). |
+| `haptic_notif_strength` | Notification Vibration | `-1` | Вибрация уведомлений на своей шкале 0–10. |
+| `haptic_alarm_strength` | Alarm Vibration | `-1` | У Android четыре уровня будильника: 1–3/4–6/7–10 — слабый/средний/сильный, 0 — выкл. |
+| `feel_dc_auto_below` | Auto DC Below | `25` | При DC dimming = Auto: вкл. на этой доле диапазона подсветки ядра и ниже, выкл. на 8 пунктов выше; проверка раз в 2 минуты при включённом экране. Уровень ядра — не положение ползунка. Probe-first (X4). |
 | `log_level` | Log Detail | `1` | Подробность диагностики ASB; большая детализация повышает I/O и объём логов. |
 | `lsposed_verbose` | LSPosed Verbose Log | `keep` | Сохраняет или отключает verbose LSPosed logging; не означает, что LSPosed установлен. |
+| `night_maint_enable` | Night Maintenance | `0` | Не чаще раза в 3 дня, 01–05 ч, экран выключен, на зарядке, ≥50 %: запрос trim хранилища, очистка без корзины и скриншотов, ожидающая компиляция приложений. Останавливается при включении экрана или отключении зарядки. Разовый запуск из часового тика service, без фонового процесса. Probe-first (X4). |
+| `action_button` | Action Button | `report` | Что делает кнопка Action в root-менеджере: отчёт, повторное применение профиля, перезапуск интерфейса, камера сток на 90 с или отчёт asbdiag. |
 | `zygisk_enabled` | Наблюдатель процессов Zygisk | `0` | Opt-in выбор новых процессов из allowlist; пустой allowlist и safe-mode disable. Само наблюдение не отправляет governor request. |
 | `zygisk_hints` | Обновление по событиям Zygisk | `0` | Подтверждённые lifecycle edges запрашивают свежие данные у существующего governor только при включённом экране; пауза 2 секунды и максимум 8 запросов/минуту на companion. Нет cap, profile или LSPosed policy. |
 | `zygisk_launch` | Подъём на холодный старт (Zygisk) | `0` | Новый процесс верхнего приложения (холодный старт) продлевает идущий подъём на время старта или включает его внутри 5-секундной паузы; без имени пакета, не чаще 1/с и 20/мин; правила профиля, температуры и тёплого кристалла прежние. |
