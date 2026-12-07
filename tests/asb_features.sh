@@ -2611,7 +2611,7 @@ _pcm_known=""; _idle_track "x"; SECONDS=3000; _idle_track ""; SECONDS=3100
 _idle_due && fail "looked without PCM state (idle and playing look the same there)"
 
 # Wiring: both the screen-off and the screen-on path use it, and a forced pass dumps.
-grep -q '_idle_due && _force=1 || continue' "$SVC" || fail "screen-off path never looks"
+grep -Eq '(_idle_due|\{ _idle_due \|\| _ev_due; \}) && _force=1 \|\| continue' "$SVC" || fail "screen-off path never looks"
 grep -q '      _idle_due || continue' "$SVC" || fail "screen-on path never looks"
 grep -q 'elif \[ -n "\$_force" \]; then' "$SVC" || fail "a forced look does not reach the dump"
 [ "$(grep -c '_idle_track "\$_sig' "$SVC")" -ge 2 ] || fail "idle stretch not tracked on both paths"
