@@ -411,6 +411,9 @@ lk_emit_codec_report() {
       printf "rows: %d over %d boot(s)\n", n, nb
       for (i = 1; i <= n; i++) {
         d = ((i < n) ? e[i + 1] : now) - e[i]; if (d < 0) d = 0
+        # playback is the codec helper'"'"'s column: "-" when the helper is off (no state file).
+        if (pb[i] ~ /^[01]$/) tracked++
+        else if (route[i] ~ /^bt/) btunk += d
         if (route[i] ~ /^bt/ && pb[i] == 1) {
           bt += d
           if (caps[i] ~ /^[0-9]+$/ && rate[i] ~ /^[0-9]+$/ && rate[i] + 0 < caps[i] + 0) { low += d; lowep++
@@ -425,7 +428,10 @@ lk_emit_codec_report() {
       split(ep, q, " ")
       if (q[4] + 0 > 0) lows = sprintf("%ds in %d episode(s) (helper ledger)", q[5], q[4])
       else lows = sprintf("%ds in %d sampled episode(s) (poll granularity)", low, lowep + 0)
-      printf "Bluetooth playback observed: %ds; below the link maximum: %s; helper not running during playback: %ds\n", bt, lows, nowatch
+      # 06.12 logs: with the helper off every row has "-" there, and the line read "Bluetooth
+      # playback observed: 0s" next to hours on a Bluetooth route.
+      if (!tracked) printf "Bluetooth playback: not tracked (the codec helper is off, so no row says whether audio played; %ds on a Bluetooth route)\n", btunk
+      else printf "Bluetooth playback observed: %ds; below the link maximum: %s; helper not running during playback: %ds%s\n", bt, lows, nowatch, (btunk > 0 ? sprintf("; on a Bluetooth route with playback not tracked: %ds", btunk) : "")
       printf "stack readout disagreeing with the helper: %d row(s)\n", mism + 0
     }' "$_cr_f"
   if [ -s "$_cr_l" ]; then
