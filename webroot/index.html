@@ -18535,7 +18535,7 @@ function cfgRenderGroup(list, groupId) {
   if (!sections) { items.forEach(it => cfgRenderRow(list, it, false)); return; }
   const rendered = {}, navItems = [];
   if (groupId === 'infirmary') cfgRenderInfirmaryHero(list);
-  rdHook(list, groupId, '');
+  if (typeof rdHook === 'function') rdHook(list, groupId, '');
   sections.forEach(section => {
     const sectionItems = section.keys.map(key => items.find(it => it.key === key)).filter(Boolean);
     // A section may host a custom card with no ordinary rows (the Infirmary's Battery Fix);
@@ -18605,7 +18605,7 @@ function cfgRenderGroup(list, groupId) {
     if (groupId === 'battery' && section.id === 'standby') cfgRenderNotifCard(list);
     if (groupId === 'iface' && section.id === 'speed' && typeof tweakProbeOk === 'function' && tweakProbeOk('anim_split')) { cfgRenderAnimPresetCard(list); cfgRenderAnimPreviewCard(list); }
     if (groupId === 'net' && section.id === 'dns' && typeof cfgRenderPdnsCard === 'function') cfgRenderPdnsCard(list);
-    rdHook(list, groupId, section.id);
+    if (typeof rdHook === 'function') rdHook(list, groupId, section.id);
     if (groupId === 'camera' && section.id === 'perf' && typeof cfgRenderCameraShootCard === 'function') cfgRenderCameraShootCard(list);
   });
   // Future cards still appear rather than silently disappearing when a maintainer forgets
@@ -19429,7 +19429,7 @@ function cfgSmartNetworkRefresh() {
  * historical metadata; deriving colours from it used to make Kernel green/grey and
  * Display & Haptics grey instead of matching their hub tiles. */
 function cfgGroupCatClass(groupId) {
-  const cat = groupId === 'ui' ? 'ux' : ((groupId === 'infirmary' || groupId === 'evolution' || groupId === 'smartlog') ? 'system' : groupId);
+  const cat = groupId === 'ui' ? 'ux' : ((groupId === 'infirmary' || groupId === 'evolution' || groupId === 'smartlog' || groupId === 'diff') ? 'system' : groupId);
   return 'cat-' + (cat || 'system');
 }
 function cfgCatClass(key){ return cfgGroupCatClass(cfgGroupOf(key)); }
@@ -19573,7 +19573,7 @@ async function kernelPanelLoad(force) {
   const hadWakeup = !!_kernelPanel.wakeup;
   _kernelPanel.wakeup = b && b.wakeup && b.wakeup.errno === 0 ? kernelWakeupParse(b.wakeup.stdout) : null;
   if (!_wbBusy && (_kernelPanel.wakeup && !hadWakeup || force)) _wbDraft = null;
-  _kernelPanel.impact = rdLines(b && b.impact && b.impact.stdout, 'wakeup_impact');
+  _kernelPanel.impact = typeof rdLines === 'function' ? rdLines(b && b.impact && b.impact.stdout, 'wakeup_impact') : [];
   _kernelPanel.kcaps = b && b.kcaps ? String(b.kcaps.stdout || '').trim() : '';
   _kernelPanel.loaded = true;
   _kernelPanel.loading = false;
@@ -19785,7 +19785,7 @@ function cfgRenderKernelControlsHelp(list) {
     more.push(bfxEl('div', 'kernel-why kernel-absent-note', T('kernel_absent_hrtimer', 'High-resolution Timer Migration is hidden: this kernel has no separate switch for it. Timer migration above already moves high-resolution timers too, so setting that one is enough.')));
   }
   kernelMoreBlock(card, 'help', more);
-  y2Block(card);
+  if (typeof y2Block === 'function') y2Block(card);
   const actions = bfxEl('div', 'bfx-actions kernel-controls-actions');
   actions.appendChild(kernelRefreshButton('kernelControlsRefresh'));
   const diagnostics = bfxEl('button', 'bfx-btn bfx-secondary', T('kernel_open_diagnostics', 'Open Device Diagnostics'));
@@ -20112,7 +20112,7 @@ function cfgRenderWakeupBlockerCard(list) {
   const sleepSection = bfxEl('div', 'kernel-rule-section'); sleepSection.id = 'kernelWakeupSleepRules';
   sleepSection.appendChild(bfxEl('div', 'kernel-observe-title kernel-sleep-title', T('kernel_wb_sleep_title', 'Blocked only while the screen is off')));
   kernelWakeupChipList(sleepSection, kernelWakeupDraft('sleep'), true, 'sleep'); card.appendChild(sleepSection);
-  if (wb) y1Block(card, wb);
+  if (wb && typeof y1Block === 'function') y1Block(card, wb);
   const expected = wb ? (wb.screen === 'off' ? wb.savedAlways.concat(wb.savedSleep) : wb.savedAlways).filter(function (n, i, a) { return a.indexOf(n) === i; }) : [];
   const same = wb && JSON.stringify(expected) === JSON.stringify(wb.current);
   const meta = bfxEl('div', 'kernel-meta');
