@@ -7753,6 +7753,21 @@ int main(int argc, char **argv) {
         a.traffic = -1.0f;
         int off_unknown = asb_lab_pairable(LAB_MEM_OFF, &a, &b);
         printf("pairable off_far=%d off_near=%d radio_low=%d off_mid=%d off_unknown=%d\n", off_far, off_near, radio_low, off_mid, off_unknown);
+        /* Why pairs are refused, counted by reason (temperature, charge, anything else) and
+         * published as pairx| - the thresholds themselves are the ones above. */
+        g_lab_pair_rej_temp = g_lab_pair_rej_soc = g_lab_pair_rej_other = 0;
+        a.traffic = b.traffic = -1.0f;
+        b.temp_dc = 300 + ASB_LAB_PAIR_TEMP_DC + 1; asb_lab_pairable(LAB_MEM_OFF, &a, &b);
+        b.temp_dc = 300 + ASB_LAB_PAIR_TEMP_DC;     int t_edge = asb_lab_pairable(LAB_MEM_OFF, &a, &b);
+        b.temp_dc = 300; b.soc = 60 + ASB_LAB_PAIR_SOC + 1; asb_lab_pairable(LAB_MEM_OFF, &a, &b);
+        b.soc = 60; b.band = 2; asb_lab_pairable(LAB_MEM_OFF, &a, &b);
+        b.band = -1; b.ts = 1000 + ASB_LAB_PAIR_DT_S + 1; asb_lab_pairable(LAB_MEM_OFF, &a, &b);
+        b.ts = 1000; b.temp_dc = 300 + 2 * ASB_LAB_PAIR_TEMP_DC; asb_lab_pairable(LAB_MEM_OFF, &a, &b);
+        asb_lab_in_t in = base(); asb_lab_summary_write(&in);
+        FILE *sf = fopen(ASB_LAB_SUMMARY, "r"); char ln[256]; int px = 0;
+        while (sf && fgets(ln, sizeof(ln), sf)) if (!strcmp(ln, "pairx|temp_delta=2|charge_delta=1|other=2\n")) px = 1;
+        if (sf) fclose(sf);
+        printf("pairrej temp=%lu soc=%lu other=%lu edge_ok=%d summary=%d\n", g_lab_pair_rej_temp, g_lab_pair_rej_soc, g_lab_pair_rej_other, t_edge, px);
         return 0;
     }
     if (!strcmp(mode, "recheck")) {
@@ -8055,6 +8070,9 @@ echo "$out" | grep 'pause run_arm_is_test=1 pause_arm_is_best=1 paused=1 active_
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 out="$("$T/lab" pairable)" || fail "pairable run failed: $out"
 echo "$out" | grep 'pairable off_far=0 off_near=1 radio_low=1 off_mid=0 off_unknown=1' >/dev/null || fail "traffic-matched pairing wrong: $out"
+echo "$out" | grep -x 'pairrej temp=2 soc=1 other=2 edge_ok=1 summary=1' >/dev/null || fail "pair rejection reasons not counted or not published: $out"
+grep -q "sed -n 's/^pairx|//p' \"\$_slf\"" "$ROOT/tools/asb_diag.sh" && grep -q 'pairs not made: temperature apart' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show the pair rejection reasons"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 out="$("$T/lab" recheck)" || fail "recheck run failed: $out"
 echo "$out" | grep 'recheck mem=1/0 app=0/0 first_off=0/1 first_app=1/1' >/dev/null || fail "re-checks of a moved champion do not run, or the first exploration changed: $out"
