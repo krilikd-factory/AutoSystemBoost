@@ -107,8 +107,13 @@ _jc_tree() {
     printf 'junk_category|%s|count=%s|bytes=%s|state=%s\n' \
       "$_jt_id" "$_jt_n" "$_jt_b" "$( [ "$_jt_bad" = 0 ] && printf ready || printf not_readable )"
   fi
-  _TOTAL_N=$((_TOTAL_N + _jt_n))
-  _TOTAL_B=$((_TOTAL_B + _jt_b))
+  if [ "$MODE" = run ]; then
+    _TOTAL_N=$((_TOTAL_N + _jt_removed))
+    _TOTAL_B=$((_TOTAL_B + _jt_freed))
+  else
+    _TOTAL_N=$((_TOTAL_N + _jt_n))
+    _TOTAL_B=$((_TOTAL_B + _jt_b))
+  fi
   [ "$_jt_bad" = 0 ] || _TOTAL_BAD=$((_TOTAL_BAD + 1))
 }
 
