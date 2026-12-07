@@ -231,8 +231,11 @@ _jc_run_all() {
   # A recent backup journal may belong to an active operation. +0 means more than 24 hours.
   _jc_tree backup "$R/data/backup/pending" backup
 
-  _jc_tree trash "$R/storage/emulated/0/.trash-storage" all
-  _jc_tree screenshots "$R/storage/emulated/0/Pictures/Screenshots" screenshots
+  # The night maintenance window (plan S3) keeps what a user could still restore from a trash.
+  if [ "${ASB_JUNK_KEEP_TRASH:-0}" != 1 ]; then
+    _jc_tree trash "$R/storage/emulated/0/.trash-storage" all
+    _jc_tree screenshots "$R/storage/emulated/0/Pictures/Screenshots" screenshots
+  fi
   _jc_tree coloros "$R/storage/emulated/0/ColorOS" coloros
 }
 

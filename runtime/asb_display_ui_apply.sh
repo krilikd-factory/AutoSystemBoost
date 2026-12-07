@@ -28,9 +28,40 @@ _valid() {
   case "$1" in
     ui_recents_corner_radius) case "$2" in stock|0|8|12|16|20|24|28|32) return 0 ;; esac ;;
     feel_pointer_speed) case "$2" in stock|-[0-7]|[0-7]) return 0 ;; esac ;;
+    feel_dc_dimming) case "$2" in stock|on|off|auto) return 0 ;; esac ;;
     *) case "$2" in stock|on|off) return 0 ;; esac ;;
   esac
   return 1
+}
+
+# Plan E5: DC dimming by brightness. The level is the standard Linux backlight class
+# (brightness of max_brightness, the first panel that answers); on at or below the threshold,
+# off at 8 points above it, unchanged in between so the panel never flips at the border.
+BL_ROOT="${ASB_BACKLIGHT_ROOT:-/sys/class/backlight}"
+_bl_pct() {
+  for _bl in "$BL_ROOT"/*; do
+    [ -r "$_bl/brightness" ] && [ -r "$_bl/max_brightness" ] || continue
+    _bl_v="$(head -n 1 "$_bl/brightness" 2>/dev/null | tr -d ' \r')"
+    _bl_m="$(head -n 1 "$_bl/max_brightness" 2>/dev/null | tr -d ' \r')"
+    case "$_bl_v$_bl_m" in ''|*[!0-9]*) continue ;; esac
+    [ "$_bl_m" -gt 0 ] 2>/dev/null || continue
+    echo $(( _bl_v * 100 / _bl_m ))
+    return 0
+  done
+  return 1
+}
+_dc_below() {
+  _db="$(_cfg feel_dc_auto_below)"
+  case "$_db" in 10|15|20|25|30|35|40|45|50|55|60) echo "$_db" ;; *) echo 25 ;; esac
+}
+_dc_auto_want() {
+  _dw_now="$(asb_set_get secure display_dc_settings_switch 2>/dev/null)"
+  case "$_dw_now" in 1) ;; *) _dw_now=0 ;; esac
+  _dw_pct="$(_bl_pct)" || { echo "$_dw_now"; return 0; }
+  _dw_b="$(_dc_below)"
+  if [ "$_dw_pct" -le "$_dw_b" ]; then echo 1
+  elif [ "$_dw_pct" -ge $(( _dw_b + 8 )) ]; then echo 0
+  else echo "$_dw_now"; fi
 }
 
 # Print the closed setting set for one ASB key as namespace|Settings-key|value rows.
@@ -59,6 +90,7 @@ _targets() {
       printf 'secure|display_memc_game_enable|%s\n' "$_t_v" ;;
     feel_dc_dimming)
       _t_v=0; [ "$_t_val" = on ] && _t_v=1
+      [ "$_t_val" = auto ] && _t_v="$(_dc_auto_want)"
       printf 'secure|display_dc_settings_switch|%s\n' "$_t_v" ;;
     *) return 1 ;;
   esac
@@ -278,6 +310,16 @@ case "$_command" in
       done
     done
     ;;
+  dc-tick)
+    [ "$(_cfg feel_dc_dimming)" = auto ] || { printf 'feel_dc_dimming|idle|not_auto\n'; exit 0; }
+    _dt_want="$(_dc_auto_want)"
+    _dt_now="$(asb_set_get secure display_dc_settings_switch 2>/dev/null)"
+    [ "$_dt_now" = "$_dt_want" ] && { printf 'feel_dc_dimming|unchanged|%s\n' "$_dt_want"; exit 0; }
+    _apply_key feel_dc_dimming apply
+    ;;
+  probe-backlight)
+    if _bl_pct >/dev/null; then echo 'ok|backlight_class'; else echo 'absent|no_backlight_class'; exit 1; fi
+    ;;
   diagnose)
     [ "$#" -le 2 ] || { printf 'usage: asb_display_ui_apply.sh diagnose [key]\n' >&2; exit 2; }
     if [ "$#" = 2 ]; then _known_key "$2" || { printf 'error=unknown_key\n' >&2; exit 2; }; fi
@@ -292,5 +334,5 @@ case "$_command" in
     done
     printf 'display_ui_visual|unverified|settings_readback_is_not_launcher_or_systemui_rendering_evidence\n'
     ;;
-  *) printf 'usage: asb_display_ui_apply.sh apply [key] | boot | status | diagnose [key]\n' >&2; exit 2 ;;
+  *) printf 'usage: asb_display_ui_apply.sh apply [key] | boot | status | dc-tick | probe-backlight | diagnose [key]\n' >&2; exit 2 ;;
 esac
