@@ -6464,7 +6464,7 @@ fi
 
 _kvs_fw="$(getprop ro.build.display.id 2>/dev/null | tr -cd 'A-Za-z0-9._()-' | cut -c1-80)"
 case "$(getprop ro.product.manufacturer 2>/dev/null)|$(uname -r 2>/dev/null)" in
-  [Oo][Nn][Ee][Pp][Ll][Uu][Ss]\|6.12.*-android16*)
+  [Oo][Nn][Ee][Pp][Ll][Uu][Ss]\|6.12.*-android16*|[Oo][Nn][Ee][Pp][Ll][Uu][Ss]\|6.1.*-android14*)
     SEC "10c. VENDOR MODULE SYMBOLS  (kernel plan N7: what this firmware's modules import, once per firmware)"
     _kvs_c="${ASB_KRK_VS_CACHE:-/data/adb/asb/vendor_symbols.txt}"
     if [ -s "$_kvs_c" ] && grep -qxF "# firmware=$_kvs_fw" "$_kvs_c" 2>/dev/null; then
