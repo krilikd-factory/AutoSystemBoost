@@ -6113,7 +6113,7 @@ if [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/asb_probe.sh" ]; then
 else
   NOTE "probe helper not present in this install"
 fi
-_s3h() { [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$1" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$1" "$2" 2>/dev/null | tr '\n' ' '; }
+_s3h() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null | tr '\n' ' '; }
 NOTE "animation scales (I1): window=$(cfg anim_window) transition=$(cfg anim_transition) animator=$(cfg anim_animator) (-1 = as Animation Speed) · live $(settings get global window_animation_scale 2>/dev/null)/$(settings get global transition_animation_scale 2>/dev/null)/$(settings get global animator_duration_scale 2>/dev/null)"
 NOTE "screen size (I2): $(_s3h asb_ui_scale.sh status)"
 NOTE "vibration kinds (E3): ring=$(cfg haptic_ring_strength) notifications=$(cfg haptic_notif_strength) alarm=$(cfg haptic_alarm_strength) (-1 = as alerts)"
@@ -6134,6 +6134,18 @@ NOTE "connection passport (N6): $(_s3h asb_readouts.sh conn-status)"
 NOTE "battery passport (B3): $(_s3h asb_readouts.sh batt-status)"
 NOTE "wakeup rules, night drain %/h x100 rule|added|nights before|avg|nights after|avg (Y1): $(_s3h asb_wakeup_blocker.sh impact)"
 NOTE "KRILIKD features (Y2): $(if [ -r /sys/kernel/krilikd/caps ]; then sed -n 's/^tokens=//p' /sys/kernel/krilikd/caps | head -n 1 | tr -cd 'A-Z0-9_ '; else echo 'not a KRILIKD kernel - the Kernel page lists what it would add'; fi)"
+# Plan stage 5: the new live keys, the goal and memory preset records, own tweaks and the
+# research-only readouts (K4, K7, I3, E1, E6 have no switch; their verdict is in the s5 lines).
+# Only reads here: no probe or test is run, the network rows carry no network id.
+NOTE "Wi-Fi power save Live (N4): mode=$(cfg wifi_powersave) · $(_s3h asb_wifi_ps.sh want)"
+NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(_s3h asb_readouts.sh line-status | tr ' ' '\n' | grep '^line|pick|' | tr '\n' ' ')"
+NOTE "charging pause and quiet night charging (B2/B6): $(_s3h asb_charge_extra.sh status)"
+NOTE "night dim (E4): mode=$(cfg feel_night_dim) · Extra dim now $(settings get secure reduce_bright_colors_activated 2>/dev/null) · $([ -f /data/adb/asb/night_dim.ledger ] && echo 'held by ASB' || echo 'not held')"
+NOTE "back gesture and status bar (I4): left=$(cfg ui_back_left) right=$(cfg ui_back_right) icons=$(cfg ui_statusbar_icons) · live $(settings get secure back_gesture_inset_scale_left 2>/dev/null)/$(settings get secure back_gesture_inset_scale_right 2>/dev/null)"
+NOTE "own tweaks (S1, state|on|fuse|fused at|settings ok, then table|key|held|value|live): $(_s3h asb_own_tweaks.sh status | cut -c1-600)"
+NOTE "goal preset record (X1): $(_s3h asb_goal_presets.sh status goals | cut -c1-600)"
+NOTE "memory profile record (S4): $(_s3h asb_goal_presets.sh status mem | cut -c1-300) · $(_s3h asb_readouts.sh mem-status)"
+NOTE "research readouts (K4 K7 I3 E1 E6): $(_s3h asb_readouts.sh stage5)"
 
 SEC "8c. SOTER REPAIR  (automatic repair after reboot: what happened in this boot)"
 _sfx="$MODDIR/runtime/asb_soter_fix.sh"

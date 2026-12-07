@@ -98,6 +98,14 @@ asb_recovery_level3_safe_mode() {
   if [ -f "$MODDIR/runtime/asb_wakeup_blocker.sh" ]; then
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wakeup_blocker.sh" clear >/dev/null 2>&1 || true
   fi
+  # Plan S1/B2/B6: own Settings tweaks go back first and stay off; a charging pause or a lowered
+  # charge current is released.
+  if [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_own_tweaks.sh" restore fuse >/dev/null 2>&1 || true
+  fi
+  if [ -f "$MODDIR/runtime/asb_charge_extra.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_charge_extra.sh" restore >/dev/null 2>&1 || true
+  fi
   _gpid="$(cat /dev/.asb/governor.pid 2>/dev/null)"
   [ -n "$_gpid" ] && kill "$_gpid" 2>/dev/null
   # Safe mode falls back to balanced only if a profile was actually running. On a phone

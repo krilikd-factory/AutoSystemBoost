@@ -294,6 +294,12 @@ _validate() {
       *) _die "${_s3k}_host must be a DNS hostname" ;;
     esac
   done
+  # Plan stage 5 (N2, N4, B2, B6, E4): closed vocabularies as above.
+  case "$(_opt net_per_network)" in ''|0|1) : ;; *) _die "net_per_network must be 0 or 1" ;; esac
+  case "$(_opt wifi_powersave)" in ''|off|screen_off|always|live) : ;; *) _die "wifi_powersave must be off, screen_off, always or live" ;; esac
+  case "$(_opt charge_pause)" in ''|off|game|heat|both) : ;; *) _die "charge_pause must be off, game, heat or both" ;; esac
+  case "$(_opt night_quiet_charge)" in ''|0|1) : ;; *) _die "night_quiet_charge must be 0 or 1" ;; esac
+  case "$(_opt feel_night_dim)" in ''|off|on) : ;; *) _die "feel_night_dim must be off or on" ;; esac
 
   # Thermal values are safety-critical. In particular, overlay >= 100 produces
   # a non-positive multiplier and can make a CPU cap silently skip its write.
@@ -364,12 +370,13 @@ _validate() {
   [ "$_night_start" != "$_night_end" ] || _die "night charge start and end must differ"
   # dev64: closed vocabularies for the bounded ColorOS Settings owner. Missing keys remain
   # valid during updates; once present, arbitrary Settings values never reach the runtime.
-  for _display_key in ui_recents_memory ui_recents_corner_radius ui_smooth_corners ui_nav_handle_autohide feel_pointer_speed feel_gesture_mistouch feel_game_memc feel_dc_dimming; do
+  for _display_key in ui_recents_memory ui_recents_corner_radius ui_smooth_corners ui_nav_handle_autohide feel_pointer_speed feel_gesture_mistouch feel_game_memc feel_dc_dimming ui_back_left ui_back_right ui_statusbar_icons; do
     _display_val="$(awk -F= -v k="$_display_key" '$1 ~ "^[[:space:]]*" k "[[:space:]]*$" {v=$2; sub(/#.*/,"",v); gsub(/[[:space:]]/,"",v); print v; exit}' "$_f")"
     case "$_display_key:$_display_val" in
       *:) : ;;
       ui_recents_corner_radius:stock|ui_recents_corner_radius:0|ui_recents_corner_radius:8|ui_recents_corner_radius:12|ui_recents_corner_radius:16|ui_recents_corner_radius:20|ui_recents_corner_radius:24|ui_recents_corner_radius:28|ui_recents_corner_radius:32) : ;;
       feel_pointer_speed:stock|feel_pointer_speed:-[0-7]|feel_pointer_speed:[0-7]) : ;;
+      ui_back_left:stock|ui_back_left:narrow|ui_back_left:normal|ui_back_left:wide|ui_back_left:wider|ui_back_right:stock|ui_back_right:narrow|ui_back_right:normal|ui_back_right:wide|ui_back_right:wider|ui_statusbar_icons:stock|ui_statusbar_icons:quiet) : ;;
       ui_recents_memory:stock|ui_recents_memory:on|ui_recents_memory:off|ui_smooth_corners:stock|ui_smooth_corners:on|ui_smooth_corners:off|ui_nav_handle_autohide:stock|ui_nav_handle_autohide:on|ui_nav_handle_autohide:off|feel_gesture_mistouch:stock|feel_gesture_mistouch:on|feel_gesture_mistouch:off|feel_game_memc:stock|feel_game_memc:on|feel_game_memc:off|feel_dc_dimming:stock|feel_dc_dimming:on|feel_dc_dimming:off|feel_dc_dimming:auto) : ;;
       *) _die "$_display_key has an unsupported value" ;;
     esac

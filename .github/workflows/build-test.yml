@@ -103,6 +103,11 @@ jobs:
             runtime/asb_private_dns.sh \
             runtime/asb_ui_scale.sh \
             runtime/asb_readouts.sh \
+            runtime/asb_app_card.sh \
+            runtime/asb_charge_extra.sh \
+            runtime/asb_goal_presets.sh \
+            runtime/asb_own_tweaks.sh \
+            runtime/asb_wifi_ps.sh \
             runtime/asb_package_state.sh \
             runtime/asb_heytap_mcs.sh \
             runtime/asb_art_compile.sh \
@@ -202,6 +207,11 @@ jobs:
             runtime/asb_private_dns.sh \
             runtime/asb_ui_scale.sh \
             runtime/asb_readouts.sh \
+            runtime/asb_app_card.sh \
+            runtime/asb_charge_extra.sh \
+            runtime/asb_goal_presets.sh \
+            runtime/asb_own_tweaks.sh \
+            runtime/asb_wifi_ps.sh \
             runtime/asb_ltpo_apply.sh \
             runtime/asb_ltpo_touch.sh \
             runtime/asb_ltpo_lock.sh \
@@ -858,6 +868,11 @@ jobs:
             "runtime/asb_private_dns.sh" \
             "runtime/asb_ui_scale.sh" \
             "runtime/asb_readouts.sh" \
+            "runtime/asb_app_card.sh" \
+            "runtime/asb_charge_extra.sh" \
+            "runtime/asb_goal_presets.sh" \
+            "runtime/asb_own_tweaks.sh" \
+            "runtime/asb_wifi_ps.sh" \
             "runtime/asb_ltpo_apply.sh" \
             "runtime/asb_ltpo_touch.sh" \
             "runtime/asb_ltpo_lock.sh" \

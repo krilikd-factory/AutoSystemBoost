@@ -7,6 +7,9 @@
 #   probe-conn    | conn-status                         connection passport (N6)
 #   probe-batt    | batt-status | batt-tick             battery passport (B3)
 #   evidence                                            line checks and refresh days (X2)
+#   line-pick                                           N2: best measured variant on this network
+#   probe-mem | mem-status                              S4: apps kept in memory right now
+#   stage5                                              K4, K7, I3, E1, E6: what the phone has
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="${ASB_RO_CONF:-$MODDIR/config/governor.conf}"
 RO="${ASB_RO_DIR:-/data/adb/asb/readouts}"
@@ -114,6 +117,19 @@ _lc_ping() {
 _lc_keys() {
   case "$1" in wifi) echo "net_congestion_wifi net_qdisc_wifi" ;; mobile) echo "net_congestion_mobile net_qdisc_mobile" ;; *) echo "net_congestion net_qdisc" ;; esac
 }
+# N2: a number that tells two networks apart: the cksum of the Wi-Fi name or of the mobile
+# operator code. The name itself is never written; the number stays on the phone (line.tsv)
+# and is not printed by asbdiag.
+_netid() {
+  if [ -n "${ASB_RO_NETID:-}" ]; then echo "$ASB_RO_NETID"; return; fi
+  case "$1" in
+    wifi) _ni="$(_wifi_dump | sed -n 's/.*connected to "\(.*\)".*/\1/p; s/^[[:space:]]*SSID: "\(.*\)".*/\1/p' | head -n 1)" ;;
+    mobile) _ni="$(getprop gsm.operator.numeric 2>/dev/null | cut -d, -f1)" ;;
+    *) _ni="" ;;
+  esac
+  [ -n "$_ni" ] || { echo -; return; }
+  printf '%s' "$_ni" | cksum | awk '{print $1}'
+}
 _lc_run() {
   _t="$(_transport)"
   [ "$_t" = none ] && { echo 'line|result|no_network'; return 1; }
@@ -139,8 +155,9 @@ _lc_run() {
   fi
   set -- $(_lc_keys "$_t")
   _rec="$(_now)|$_t|${_idle:--}|${_load:--}|${_kb:--}|$(_cfg "$1")|$(_cfg "$2")|$(_read "$PROC_ROOT/sys/net/ipv4/tcp_congestion_control")"
-  printf '%s\n' "$_rec" >> "$RO/line.tsv" 2>/dev/null
-  _keep "$RO/line.tsv" 20
+  printf '%s|%s\n' "$_rec" "$(_netid "$_t")" >> "$RO/line.tsv" 2>/dev/null
+  _keep "$RO/line.tsv" 40
+  _lc_pick >/dev/null 2>&1
   if [ -z "$_kb" ] && [ -z "$_idle" ]; then echo "line|result|unreachable|$_rec"; return 1; fi
   [ -n "$_kb" ] || { echo "line|result|download_failed|$_rec"; return 1; }
   echo "line|result|ok|$_rec"
@@ -149,8 +166,41 @@ _lc_status() {
   _t="$(_transport)"
   set -- $(_lc_keys "$_t")
   echo "line|now|$_t|$(_cfg "$1")|$(_cfg "$2")"
-  [ -r "$RO/line.tsv" ] && sed 's/^/line|rec|/' "$RO/line.tsv" 2>/dev/null
+  # The network number is replaced by "1" for this network and "0" for another one, so the
+  # WebUI can tell them apart without seeing the number.
+  _id="$(_netid "$_t")"
+  [ -r "$RO/line.tsv" ] && awk -F'|' -v id="$_id" 'BEGIN { OFS = "|" } { if (NF >= 9) $9 = ($9 == id && id != "-") ? 1 : 0; print "line", "rec", $0 }' "$RO/line.tsv" 2>/dev/null
+  [ -r "$RO/net_pick" ] && grep "^$_t|" "$RO/net_pick" 2>/dev/null | cut -d'|' -f1,3- | sed 's/^/line|pick|/'
   return 0
+}
+# N2: for the link in use and its network, the variant (algorithm and queue) with the best
+# median latency under load, from line checks on this network only: two variants with at least
+# two checks each, and the winner ahead by 15 % on latency under load or on speed with no loss
+# on the other. Written to net_pick as kind|netid|cc|q; asb_net_apply.sh reads it while
+# net_per_network=1. Not enough checks: the row of that link is removed, the settings rule.
+_lc_pick() {
+  _t="$(_transport)"
+  case "$_t" in wifi|mobile) : ;; *) echo 'pick|none|no_link'; return 0 ;; esac
+  _id="$(_netid "$_t")"
+  _best=""
+  if [ "$_id" != - ] && [ -r "$RO/line.tsv" ]; then
+    _best="$(awk -F'|' -v t="$_t" -v id="$_id" '
+      function med(s,   a, n, i, j, x) { n = split(s, a, " "); for (i = 2; i <= n; i++) { x = a[i]; for (j = i - 1; j >= 1 && a[j] + 0 > x + 0; j--) a[j + 1] = a[j]; a[j + 1] = x } return n ? a[int((n + 1) / 2)] : 0 }
+      $2 == t && $9 == id && $5 + 0 > 0 && $4 + 0 > 0 { v = $6 "|" $7; n[v]++; L[v] = L[v] " " $4; K[v] = K[v] " " $5 }
+      END {
+        for (v in n) if (n[v] >= 2) { c++; ml[v] = med(L[v]); mk[v] = med(K[v]) }
+        if (c < 2) exit
+        for (v in ml) { win = 1
+          for (w in ml) if (w != v) {
+            better = (ml[v] <= ml[w] * 0.85 && mk[v] >= mk[w] * 0.85) || (mk[v] >= mk[w] * 1.15 && ml[v] <= ml[w] * 1.15)
+            if (!better) win = 0 }
+          if (win) { print v; exit } }
+      }' "$RO/line.tsv" 2>/dev/null)"
+  fi
+  mkdir -p "$RO" 2>/dev/null
+  { grep -v "^$_t|" "$RO/net_pick" 2>/dev/null; [ -n "$_best" ] && printf '%s|%s|%s\n' "$_t" "$_id" "$_best"; } > "$RO/net_pick.tmp" 2>/dev/null
+  mv -f "$RO/net_pick.tmp" "$RO/net_pick" 2>/dev/null
+  [ -n "$_best" ] && echo "pick|$_t|$_best" || echo "pick|none|$_t"
 }
 
 # --- N6: what the current link is, from one Wi-Fi status call and one telephony dump. Fields
@@ -236,7 +286,57 @@ _bp_tick() {
   return 0
 }
 
+# --- S4: how many apps Android keeps in memory now, from the activity manager's LRU list, and
+# the memory the kernel calls available. Read-only; nothing is cleared or killed.
+_lru() { if [ -n "${ASB_RO_LRU:-}" ]; then cat "$ASB_RO_LRU" 2>/dev/null; else dumpsys activity lru 2>/dev/null; fi; }
+_mem_status() {
+  _lru | awk '
+    /^[[:space:]]*#[0-9]+:/ { n++; if ($0 ~ /cch/) c++ }
+    END { printf "mem|apps|%d|%d\n", n, c }'
+  awk '/^MemAvailable:/ { printf "mem|avail|%d\n", $2 / 1024 } /^MemTotal:/ { printf "mem|total|%d\n", $2 / 1024 }
+       /^SwapTotal:/ { st = $2 } /^SwapFree:/ { printf "mem|swap|%d\n", (st - $2) / 1024 }' "$PROC_ROOT/meminfo" 2>/dev/null
+  return 0
+}
+
+# --- Stage 5 probes that stay probes: what the phone has for K4, K7, I3, E1 and E6. File and
+# node names only, no content; asbdiag section 8b2 prints this, and no WebUI control exists
+# for them (see docs/README.advanced.md, plan stage 5).
+ODM_ROOT="${ASB_RO_ODM:-/odm}"
+VENDOR_ROOT="${ASB_RO_VENDOR:-/vendor}"
+_stage5() {
+  # K4: camera processing files split per sensor or per video mode?
+  _k4="$(ls "$ODM_ROOT/etc/camera" "$VENDOR_ROOT/etc/camera" 2>/dev/null | grep -v ':$' | sort -u)"
+  _k4n="$(printf '%s\n' "$_k4" | grep -c .)"
+  _k4s="$(printf '%s\n' "$_k4" | grep -ciE 'imx|ov[0-9]|s5k|jn1|hm[0-9]|gn[0-9]|lyt|sensor')"
+  _k4v="$(printf '%s\n' "$_k4" | grep -ciE 'video|record|vid_')"
+  echo "s5|K4|files=$_k4n|per_sensor_names=$_k4s|video_names=$_k4v"
+  # K7: shutter sound, torch steps, third-party access to extra lenses.
+  _k7a="$(getprop ro.camera.sound.forced 2>/dev/null)"; _k7a="${_k7a:-unset}"
+  _k7t=none; for _f in /sys/class/leds/*torch*/max_brightness /sys/class/leds/*flash*/max_brightness; do [ -r "$_f" ] && { _k7t="$(_read "$_f")"; break; }; done
+  _k7x="$(getprop vendor.camera.aux.packagelist 2>/dev/null)$(getprop persist.vendor.camera.privapp.list 2>/dev/null)"
+  echo "s5|K7|shutter_forced=$_k7a|torch_max=$_k7t|aux_list=$([ -n "$_k7x" ] && echo set || echo unset)"
+  # I3: where the system emoji and fonts live and whether a font config names them.
+  _i3e="$(ls /system/fonts 2>/dev/null | grep -ci emoji)"
+  _i3c=none; for _f in /system/etc/fonts.xml /system/etc/font_fallback.xml /product/etc/fonts_customization.xml; do [ -r "$_f" ] && { _i3c="${_f##*/}"; break; }; done
+  _i3o="$(ls -d /system/fonts /my_product/fonts /product/fonts 2>/dev/null | tr '\n' ,)"
+  echo "s5|I3|emoji_files=$_i3e|font_config=$_i3c|font_dirs=${_i3o:-none}"
+  # E1: the governor names the foreground app in its state; the refresh rate keys ASB owns.
+  _e1f="$(sed -n 's/^smart_pkg_status=//p' "${ASB_STATE_FILE:-/dev/.asb/state}" 2>/dev/null | head -n 1 | tr -cd 'a-z_')"
+  echo "s5|E1|smart_pkg_status=${_e1f:-none}|owner=asb_ltpo_apply"
+  # E6: touch report rate - only a standard input node would do; vendor touchpanel paths are
+  # listed by name, never written.
+  _e6=none; for _f in /sys/devices/virtual/touch/touch_dev/report_rate /proc/touchpanel/game_switch_enable /proc/touchpanel/report_rate; do [ -e "$_f" ] && { _e6="$_f"; break; }; done
+  echo "s5|E6|node=$_e6|standard=$(case "$_e6" in /proc/touchpanel/*|none) echo no ;; *) echo maybe ;; esac)"
+  return 0
+}
+
 case "${1:-}" in
+  line-pick) _lc_pick ;;
+  probe-mem)
+    _lru | grep -q '^[[:space:]]*#[0-9]*:' || { echo 'absent|no_lru_list'; exit 1; }
+    echo 'ok|lru_list' ;;
+  mem-status) _mem_status ;;
+  stage5) _stage5 ;;
   probe-refresh)
     if _rr_now | grep -q '^off '; then echo 'ok|refresh_stats'
     else echo 'absent|no_refresh_stats'; exit 1; fi ;;
@@ -259,5 +359,5 @@ case "${1:-}" in
   batt-status) _bp_status ;;
   batt-tick) _bp_tick; exit 0 ;;
   evidence) _lc_status; _rr_days ;;
-  *) echo 'usage: asb_readouts.sh probe-refresh|refresh-status|refresh-tick|probe-line|line-run [mobile]|line-status|probe-conn|conn-status|probe-batt|batt-status|batt-tick|evidence' >&2; exit 2 ;;
+  *) echo 'usage: asb_readouts.sh probe-refresh|refresh-status|refresh-tick|probe-line|line-run [mobile]|line-status|probe-conn|conn-status|probe-batt|batt-status|batt-tick|evidence|line-pick|probe-mem|mem-status|stage5' >&2; exit 2 ;;
 esac

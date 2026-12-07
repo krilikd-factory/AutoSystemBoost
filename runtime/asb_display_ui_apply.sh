@@ -11,7 +11,12 @@ CONF="$MODDIR/config/governor.conf"
 [ -r "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
 [ -r "$MODDIR/runtime/asb_baseline.sh" ] && . "$MODDIR/runtime/asb_baseline.sh"
 
-ASB_DISPLAY_UI_KEYS='ui_recents_memory ui_recents_corner_radius ui_smooth_corners ui_nav_handle_autohide feel_pointer_speed feel_gesture_mistouch feel_game_memc feel_dc_dimming'
+ASB_DISPLAY_UI_KEYS='ui_recents_memory ui_recents_corner_radius ui_smooth_corners ui_nav_handle_autohide feel_pointer_speed feel_gesture_mistouch feel_game_memc feel_dc_dimming ui_back_left ui_back_right ui_statusbar_icons'
+# Plan I4: the standard Android back-gesture width per edge (Secure back_gesture_inset_scale_*,
+# the steps Android's own Settings offers) and a quieter status bar (Secure icon_blacklist,
+# joined with whatever the list held before ASB). ColorOS draws its own shell, so a value that
+# reads back is not proof it shows: the WebUI says so, and the probe gates the cards.
+ASB_STATUSBAR_QUIET='rotate,headset,nfc'
 
 _cfg() {
   awk -F= -v k="$1" '
@@ -29,6 +34,8 @@ _valid() {
     ui_recents_corner_radius) case "$2" in stock|0|8|12|16|20|24|28|32) return 0 ;; esac ;;
     feel_pointer_speed) case "$2" in stock|-[0-7]|[0-7]) return 0 ;; esac ;;
     feel_dc_dimming) case "$2" in stock|on|off|auto) return 0 ;; esac ;;
+    ui_back_left|ui_back_right) case "$2" in stock|narrow|normal|wide|wider) return 0 ;; esac ;;
+    ui_statusbar_icons) case "$2" in stock|quiet) return 0 ;; esac ;;
     *) case "$2" in stock|on|off) return 0 ;; esac ;;
   esac
   return 1
@@ -92,6 +99,14 @@ _targets() {
       _t_v=0; [ "$_t_val" = on ] && _t_v=1
       [ "$_t_val" = auto ] && _t_v="$(_dc_auto_want)"
       printf 'secure|display_dc_settings_switch|%s\n' "$_t_v" ;;
+    ui_back_left|ui_back_right)
+      case "$_t_val" in narrow) _t_v=0.6 ;; wide) _t_v=1.33 ;; wider) _t_v=1.66 ;; *) _t_v=1.0 ;; esac
+      printf 'secure|back_gesture_inset_scale_%s|%s\n' "${_t_key#ui_back_}" "$_t_v" ;;
+    ui_statusbar_icons)
+      if _baseline_has secure icon_blacklist; then _t_b="$(_baseline_value secure icon_blacklist)"
+      else _t_b="$(asb_set_get secure icon_blacklist 2>/dev/null)"; fi
+      _t_v="$(printf '%s,%s\n' "$_t_b" "$ASB_STATUSBAR_QUIET" | tr ',' '\n' | awk 'NF && $0 != "null" && !s[$0]++ { o = o (o == "" ? "" : ",") $0 } END { print o }')"
+      printf 'secure|icon_blacklist|%s\n' "$_t_v" ;;
     *) return 1 ;;
   esac
 }
@@ -106,6 +121,9 @@ _target_names() {
     feel_gesture_mistouch) printf 'secure|gesture_mistouch_prevention_enable\n' ;;
     feel_game_memc) printf 'secure|display_memc_game_enable\n' ;;
     feel_dc_dimming) printf 'secure|display_dc_settings_switch\n' ;;
+    ui_back_left) printf 'secure|back_gesture_inset_scale_left\n' ;;
+    ui_back_right) printf 'secure|back_gesture_inset_scale_right\n' ;;
+    ui_statusbar_icons) printf 'secure|icon_blacklist\n' ;;
     *) return 1 ;;
   esac
 }
@@ -285,6 +303,55 @@ EOF_DIAG_TARGETS
   printf '%s' "$_dk_rows"
 }
 
+# Plan E4: Android's Extra dim (Secure reduce_bright_colors_activated) during the quiet night
+# hours. ASB switches it on only when it was off, keeps the value it found in
+# night_dim.ledger, and switches it off in the morning only while it is still on. Switched off
+# by the user during the night: left off until the next night.
+DIM_LEDGER="${ASB_DIM_LEDGER:-/data/adb/asb/night_dim.ledger}"
+_dim_in_hours() {
+  _ds="$(_cfg night_quiet_hour_start)"; _de="$(_cfg night_quiet_hour_end)"
+  case "$_ds" in ''|*[!0-9]*) _ds=23 ;; esac
+  case "$_de" in ''|*[!0-9]*) _de=6 ;; esac
+  _dh="${ASB_DIM_HOUR:-$(date +%H 2>/dev/null)}"; _dh="${_dh#0}"
+  case "$_dh" in ''|*[!0-9]*) _dh=0 ;; esac
+  if [ "$_ds" -le "$_de" ]; then [ "$_dh" -ge "$_ds" ] && [ "$_dh" -lt "$_de" ]
+  else [ "$_dh" -ge "$_ds" ] || [ "$_dh" -lt "$_de" ]; fi
+}
+_dim_release() {
+  [ -f "$DIM_LEDGER" ] || { printf 'feel_night_dim|idle|not_held\n'; return 0; }
+  IFS='|' read -r _dr_orig _dr_state < "$DIM_LEDGER"
+  if [ "$_dr_state" = held ] && [ "$(asb_set_get secure reduce_bright_colors_activated 2>/dev/null)" = 1 ]; then
+    if [ -z "$_dr_orig" ]; then asb_set_del secure reduce_bright_colors_activated >/dev/null 2>&1
+    else asb_set_put secure reduce_bright_colors_activated "$_dr_orig" >/dev/null 2>&1; fi
+    [ "$(asb_set_get secure reduce_bright_colors_activated 2>/dev/null)" = "$_dr_orig" ] \
+      || { printf 'feel_night_dim|restore_failed|readback\n'; return 1; }
+  fi
+  rm -f "$DIM_LEDGER" 2>/dev/null
+  printf 'feel_night_dim|released|%s\n' "${_dr_state:-held}"
+}
+_dim_tick() {
+  if [ "$(_cfg feel_night_dim)" != on ] || ! _dim_in_hours; then _dim_release; return $?; fi
+  _dt_now="$(asb_set_get secure reduce_bright_colors_activated 2>/dev/null)"
+  if [ -f "$DIM_LEDGER" ]; then
+    IFS='|' read -r _dt_orig _dt_state < "$DIM_LEDGER"
+    if [ "$_dt_state" = held ] && [ "$_dt_now" != 1 ]; then
+      printf '%s|user_off\n' "$_dt_orig" > "$DIM_LEDGER" 2>/dev/null
+      printf 'feel_night_dim|left|user_off\n'; return 0
+    fi
+    printf 'feel_night_dim|kept|%s\n' "${_dt_state:-held}"; return 0
+  fi
+  [ "$_dt_now" = 1 ] && { printf 'feel_night_dim|untouched|user_on\n'; return 0; }
+  mkdir -p "${DIM_LEDGER%/*}" 2>/dev/null
+  printf '%s|held\n' "$_dt_now" > "$DIM_LEDGER" 2>/dev/null || { printf 'feel_night_dim|failed|ledger\n'; return 1; }
+  if asb_set_put secure reduce_bright_colors_activated 1 >/dev/null 2>&1; then
+    printf 'feel_night_dim|on|night\n'; return 0
+  fi
+  rm -f "$DIM_LEDGER" 2>/dev/null
+  if [ -z "$_dt_now" ]; then asb_set_del secure reduce_bright_colors_activated >/dev/null 2>&1
+  else asb_set_put secure reduce_bright_colors_activated "$_dt_now" >/dev/null 2>&1; fi
+  printf 'feel_night_dim|failed|readback\n'; return 1
+}
+
 _command="${1:-apply}"
 case "$_command" in
   apply)
@@ -317,6 +384,12 @@ case "$_command" in
     [ "$_dt_now" = "$_dt_want" ] && { printf 'feel_dc_dimming|unchanged|%s\n' "$_dt_want"; exit 0; }
     _apply_key feel_dc_dimming apply
     ;;
+  dim-tick) _dim_tick ;;
+  dim-release) _dim_release ;;
+  probe-dim)
+    dumpsys color_display 2>/dev/null | grep -qi 'reduce.\{0,3\}bright\|ReduceBrightColors\|rbc' \
+      || { echo 'absent|no_reduce_bright_colors'; exit 1; }
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_probe.sh" spec 'setting:secure:reduce_bright_colors_activated:0' ;;
   probe-backlight)
     if _bl_pct >/dev/null; then echo 'ok|backlight_class'; else echo 'absent|no_backlight_class'; exit 1; fi
     ;;
@@ -334,5 +407,5 @@ case "$_command" in
     done
     printf 'display_ui_visual|unverified|settings_readback_is_not_launcher_or_systemui_rendering_evidence\n'
     ;;
-  *) printf 'usage: asb_display_ui_apply.sh apply [key] | boot | status | dc-tick | probe-backlight | diagnose [key]\n' >&2; exit 2 ;;
+  *) printf 'usage: asb_display_ui_apply.sh apply [key] | boot | status | dc-tick | dim-tick | dim-release | probe-dim | probe-backlight | diagnose [key]\n' >&2; exit 2 ;;
 esac

@@ -77,8 +77,24 @@ _iface_kind() {
 
 # Resolve a per-link key against the global one: "auto" on the specific key means
 # "whatever the global says", the same way the touch haptics follow the master level.
+# Plan N2: with net_per_network=1 the variant the line checks measured best on THIS network
+# (asb_readouts.sh line-pick, runtime/asb_readouts.sh) stands in for the per-link key. No pick
+# for the network in use (fewer than two checks of two variants): the settings rule as before.
+_pick_for() {
+  [ "$(_cfg net_per_network)" = 1 ] || return 1
+  case "$2" in wifi|mobile) : ;; *) return 1 ;; esac
+  _pk_row="$(grep -m1 "^$2|" "${ASB_RO_DIR:-/data/adb/asb/readouts}/net_pick" 2>/dev/null)" || return 1
+  case "$1" in
+    net_congestion) _pk_v="$(printf '%s' "$_pk_row" | cut -d'|' -f3)" ;;
+    net_qdisc) _pk_v="$(printf '%s' "$_pk_row" | cut -d'|' -f4)" ;;
+    *) return 1 ;;
+  esac
+  case "$_pk_v" in ''|*[!a-z0-9_]*) return 1 ;; auto) _cfg "$1"; return 0 ;; esac
+  printf '%s' "$_pk_v"
+}
 _resolve_for() {
   _rk_base="$1"; _rk_kind="$2"
+  _pick_for "$_rk_base" "$_rk_kind" && return 0
   _rk_v=""
   case "$_rk_kind" in
     wifi)   _rk_v="$(_cfg "${_rk_base}_wifi")" ;;

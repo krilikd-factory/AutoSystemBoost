@@ -77,6 +77,18 @@ if [ -f "$MODDIR/runtime/asb_wakeup_blocker.sh" ]; then
   fi
 fi
 
+# Plan S1: own Settings tweaks. A tripped boot fuse (post-fs-data counted a second start without
+# a finished boot) or Safe mode gives every original back as soon as Settings answer, before
+# anything else touches them; otherwise the list is applied again. Bounded wait, no worker.
+if [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ] && { [ -s /data/adb/asb/own_tweaks/list.tsv ] || [ -s /data/adb/asb/own_tweaks/ledger.tsv ]; }; then
+  (
+    [ -r "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
+    _ot_t=0
+    while [ "$_ot_t" -lt 180 ] && ! asb_set_ok >/dev/null 2>&1; do sleep 5; _ot_t=$((_ot_t + 5)); done
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_own_tweaks.sh" boot >/dev/null 2>&1
+  ) &
+fi
+
 # Build capability-derived policy before asb_utils.sh starts the native governor.  These
 # probes are read-only and bounded; a failed probe leaves the derived manifest inactive.
 [ -f "$MODDIR/tools/asb_discover.sh" ] && sh "$MODDIR/tools/asb_discover.sh" >/dev/null 2>&1
@@ -554,6 +566,8 @@ fi
     # The manifest carries camera binds too (retouch list / tone table), so an audio-off,
     # camera-on device must still reach the rebind - otherwise its /odm camera payload is
     # shadowed by the root manager's own /odm overlay mount that lands after post-fs-data.
+    # Plan S1: this boot finished, so the own-tweaks boot fuse starts counting from zero again.
+    [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ] && sh "$MODDIR/runtime/asb_own_tweaks.sh" booted >/dev/null 2>&1
     if asb_feature_enabled AUDIO || asb_feature_enabled CAMERA; then
     echo 0 > /data/adb/asb/vendor_boot_counter 2>/dev/null
     # Re-apply the /odm runtime binds.
@@ -4291,6 +4305,8 @@ esac
 # Plan 4 L4 listens to the same route events.
 [ -f /data/adb/asb/aa_wifi/on ] && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
 [ -f /data/adb/asb/pdns.watch ] && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
+# Plan N2: the per-network choice is made when a network is joined, by the same watcher.
+grep -qE '^[[:space:]]*net_per_network=1' "$MODDIR/config/governor.conf" 2>/dev/null && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
 case "$_rw_mode" in
   auto|conservative|aggressive|cc_only)
     if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1 \
@@ -4549,6 +4565,16 @@ esac
           sh "$MODDIR/runtime/asb_night_charge.sh" tick >/dev/null 2>&1
         fi
       fi
+      # Plan B2/B6: charging pause (game, heat) and quiet night charging, each only after its
+      # live test passed on this phone; the helper releases what it holds when the reason ends.
+      if [ -f "$MODDIR/runtime/asb_charge_extra.sh" ] && { grep -qE '^[[:space:]]*(charge_pause=(game|heat|both)|night_quiet_charge=1)' "$MODDIR/config/governor.conf" 2>/dev/null \
+           || [ -f /data/adb/asb/charge_pause.ledger ] || [ -f /data/adb/asb/charge_quiet.ledger ]; }; then
+        MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_charge_extra.sh" tick >/dev/null 2>&1
+      fi
+      # Plan E4: Extra dim during the quiet night hours, and off again in the morning.
+      if grep -qE '^[[:space:]]*feel_night_dim=on' "$MODDIR/config/governor.conf" 2>/dev/null || [ -f /data/adb/asb/night_dim.ledger ]; then
+        MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_display_ui_apply.sh" dim-tick >/dev/null 2>&1
+      fi
       case "$_nl_scr" in
         false|Asleep)
           # Screen just went off: flush a configuration broadcast held back earlier.
@@ -4568,6 +4594,11 @@ esac
       # files and writes only when the side of the threshold changed.
       if grep -qE '^[[:space:]]*feel_dc_dimming=auto' "$MODDIR/config/governor.conf" 2>/dev/null; then
         MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_display_ui_apply.sh" dc-tick >/dev/null 2>&1
+      fi
+      # Plan N4: Wi-Fi power save "Live" sees a phone or app call within this pass (a game is
+      # seen at once by the Smart tuner).
+      if grep -qE '^[[:space:]]*wifi_powersave=live' "$MODDIR/config/governor.conf" 2>/dev/null; then
+        MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wifi_ps.sh" tick >/dev/null 2>&1
       fi
       _no_now="$(ls -d /sys/class/net/*/queues/rx-* 2>/dev/null | wc -l):$(cat /sys/class/net/wlan*/tx_queue_len 2>/dev/null | tr '\n' ,)"
       [ "$_no_now" = "$_no_prev" ] && continue
@@ -4635,6 +4666,7 @@ esac
     fi
     [ -f /data/adb/asb/aa_wifi/on ] && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
     [ -f /data/adb/asb/pdns.watch ] && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
+    grep -qE '^[[:space:]]*net_per_network=1' "$MODDIR/config/governor.conf" 2>/dev/null && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
     case "$_asb_rt" in
       auto|conservative|aggressive|cc_only)
         if [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1; then

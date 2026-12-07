@@ -220,7 +220,10 @@ if [ "$_cam_guard" = "0" ]; then
     # the screen off, the extra beacon latency is real, and nobody should discover a new
     # behaviour they did not ask for.
     _wpm="$(_cfg wifi_powersave)"
-    case "$_wpm" in screen_off|always) : ;; *) _wpm=off ;; esac
+    #   live       - plan N4: as screen_off while the display is off; with it on, power save
+    #                stays on except during a game, a phone call or a voice/video call
+    #                (runtime/asb_wifi_ps.sh decides, below in the screen-on branch)
+    case "$_wpm" in screen_off|always|live) : ;; *) _wpm=off ;; esac
     if [ "$_wpm" != "off" ] && command -v iw >/dev/null 2>&1; then
       _pm_now="$(iw dev wlan0 get power_save 2>/dev/null | grep -oE 'on|off' | head -1)"
       # What the ROM shipped, written once and never overwritten - the reference for the
@@ -290,9 +293,16 @@ if [ "$_cam_guard" = "0" ]; then
       iw dev wlan0 set power_save off >/dev/null 2>&1 || true
     fi
   fi
-  if [ "$_wpm" != "always" ] && [ -f /data/adb/asb/wifipm_restore ] && command -v iw >/dev/null 2>&1; then
+  if [ "$_wpm" != "always" ] && [ "$_wpm" != "live" ] && [ -f /data/adb/asb/wifipm_restore ] && command -v iw >/dev/null 2>&1; then
       iw dev wlan0 set power_save off >/dev/null 2>&1 || true
       rm -f /data/adb/asb/wifipm_restore 2>/dev/null
+    fi
+    # Plan N4: Live follows the activity on every call of this tuner; leaving Live gives the
+    # radio its first state back when Live was the one that switched it.
+    _wps="${MODDIR:-/data/adb/modules/AutoSystemBoost}/runtime/asb_wifi_ps.sh"
+    if [ -f "$_wps" ]; then
+      if [ "$_wpm" = live ]; then ASB_WPS_HINT="$HINT" sh "$_wps" tick >/dev/null 2>&1 || true
+      elif [ -f /data/adb/asb/wifipm_live ]; then sh "$_wps" restore >/dev/null 2>&1 || true; fi
     fi
     case "$HINT" in
       4|3) _dr=5;  _dbr=2  ; _dby=33554432;  _dbby=8388608  ;;

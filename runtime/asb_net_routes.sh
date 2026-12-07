@@ -392,6 +392,11 @@ _reapply() {
   # Route windows only when they are on: the watcher also runs for per-link congctl alone,
   # and "off" would otherwise replay the restore on every reconnect.
   case "$(_cfg net_route_tune)" in auto|conservative|aggressive) _apply >/dev/null 2>&1 ;; esac
+  # Plan N2: choose the measured best variant for the network just joined before the per-route
+  # pass reads it.
+  if [ "$(_cfg net_per_network)" = 1 ] && [ -f "$MODDIR/runtime/asb_readouts.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_readouts.sh" line-pick >/dev/null 2>&1
+  fi
   [ -f "$MODDIR/runtime/asb_net_apply.sh" ] && \
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_apply.sh" routes >/dev/null 2>&1
   # Plan 4 L4: a car's Wi-Fi joining or leaving is a route change; the check waits a bounded
