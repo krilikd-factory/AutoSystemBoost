@@ -1,0 +1,5 @@
+Wifi is enabled
+Wifi scanning is always available
+==== Primary ClientModeManager instance ====
+Wifi is connected to "Home"
+WifiInfo: SSID: "Home", BSSID: 02:00:00:00:00:01, MAC: 02:00:00:00:00:00, IP: /192.168.1.5, Security type: 2, Supplicant state: COMPLETED, Wi-Fi standard: 11ax, RSSI: -48, Link speed: 1201Mbps, Tx Link speed: 1201Mbps, Max Supported Tx Link speed: 2401Mbps, Rx Link speed: 1080Mbps, Max Supported Rx Link speed: 2401Mbps, Frequency: 5180MHz, Net ID: 3, Metered hint: false, score: 60

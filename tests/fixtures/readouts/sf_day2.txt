@@ -1,0 +1,11 @@
+VSYNC configuration:
+   app phase:      1000000 ns
+Display 4619827259835644672 (active) HWC layers:
++  Refresh rate: running time in ms
+ScreenOff : 7413ms
+120.00 Hz : 9000ms
+60.00 Hz : 2500ms
+1.00 Hz : 500ms
+10.00 fps : 200ms
+
+  60.00 fps : 16ms

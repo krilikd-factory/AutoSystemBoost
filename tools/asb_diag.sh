@@ -6125,6 +6125,15 @@ NOTE "charge limit (B1): enabled=$(cfg night_charge_enable) mode=$(cfg charge_li
 NOTE "auto battery (B4/B5): on at $(cfg auto_battery_low_pct)%, back at $(cfg auto_battery_high_pct)% · quiet night $(cfg night_quiet_hour_start)-$(cfg night_quiet_hour_end) h · saver: $(_s3h asb_battery_saver.sh status)"
 NOTE "night maintenance (S3): $(_s3h asb_maintenance.sh status)"
 NOTE "Action button (S5): $(cfg action_button)"
+# Plan stage 4: the read-only cards answer here exactly as in the WebUI (E2, N1, N6, B3, Y1, Y2).
+# rr|hz|<Hz>|<ms> is screen-on time per refresh rate since rr|since (1 = since boot); rrday lines
+# are closed days (force|speed|mixed|partial|Hz:ms). line|rec is epoch|link|idle ms|load ms|kbit/s|ramp|queue|live.
+NOTE "refresh-rate time (E2): $(_s3h asb_readouts.sh refresh-status)"
+NOTE "line checks (N1): $(_s3h asb_readouts.sh line-status)"
+NOTE "connection passport (N6): $(_s3h asb_readouts.sh conn-status)"
+NOTE "battery passport (B3): $(_s3h asb_readouts.sh batt-status)"
+NOTE "wakeup rules, night drain %/h x100 rule|added|nights before|avg|nights after|avg (Y1): $(_s3h asb_wakeup_blocker.sh impact)"
+NOTE "KRILIKD features (Y2): $(if [ -r /sys/kernel/krilikd/caps ]; then sed -n 's/^tokens=//p' /sys/kernel/krilikd/caps | head -n 1 | tr -cd 'A-Z0-9_ '; else echo 'not a KRILIKD kernel - the Kernel page lists what it would add'; fi)"
 
 SEC "8c. SOTER REPAIR  (automatic repair after reboot: what happened in this boot)"
 _sfx="$MODDIR/runtime/asb_soter_fix.sh"
