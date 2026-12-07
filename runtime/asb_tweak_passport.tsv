@@ -1,0 +1,35 @@
+# asb-tweak-passport 1
+# Plan X4 (07.12.2026): the probe-first rule for every tweak added after this file appeared.
+# A new tweak shows in the WebUI only after runtime/asb_probe.sh has checked it on the phone:
+# the Settings key or kernel node exists (or a standard key may be absent and takes a known
+# fallback for the check), accepts a write and reads the same value back; the check writes the
+# current value back, or writes the fallback and deletes it again, so it changes nothing. The
+# original value is remembered by the owner named in "revert", a test exercises that revert,
+# and the strings exist in all 13 locales. A tweak whose probe fails is hidden with its reason,
+# the way the Kernel section hides a control the kernel does not have.
+# One line per tweak:
+#   id|keys|group|probe|revert|test
+# keys:   governor.conf keys the WebUI hides while the probe fails; key=option hides one option;
+#         "-" for a tool card without a stored key (the card asks for the id itself).
+# group:  the WebUI category the keys live in.
+# probe:  parts joined by "+", all must pass:
+#           setting:<ns>:<key>[:<fallback>]  key must exist unless a fallback is given
+#           any:<ns>:<key>,<key>...          at least one key exists (an OEM key family)
+#           node:<path>                       readable, writable, reads back what was written
+#           cmd:<runtime helper> <args>       the helper answers ok|reason or state|reason
+#           conf:<key>                        an ASB-only setting: no system value is written
+# revert: who keeps the original value and how it comes back (Stock, Off, uninstall).
+# test:   <tests file>:<function> that checks the revert.
+# tests/asb_features.sh t_tweak_passport_probe_first fails when a WebUI setting newer than this
+# file has no row, a row has no probe or revert, its test does not exist, or a string is missing.
+anim_split|anim_window,anim_transition,anim_animator|iface|setting:global:window_animation_scale:1+setting:global:transition_animation_scale:1+setting:global:animator_duration_scale:1|baseline.txt via asb_settings_put; back to "as Animation Speed" restores the scale ASB wrote from its pre-ASB value|asb_features.sh:t_anim_split_i1
+ui_scale|-|iface|cmd:asb_ui_scale.sh probe+setting:system:font_scale:1.0|ui_scale.orig keeps the pre-ASB density and font size; a try reverts by itself after 15 s unless kept; Stock and uninstall restore|asb_features.sh:t_ui_scale_i2
+haptic_split|haptic_ring_strength,haptic_notif_strength,haptic_alarm_strength|feel|any:system:ring_stepless_vibration_intensity,notification_stepless_vibration_intensity,touch_stepless_vibration_intensity+setting:system:alarm_vibration_intensity:3|haptics_baseline.conf and baseline.txt; "as alerts" puts the kind back on the alert level or its baseline|asb_features.sh:t_haptics_split_e3
+dc_auto|feel_dc_auto_below,feel_dc_dimming=auto|feel|setting:secure:display_dc_settings_switch:0+cmd:asb_display_ui_apply.sh probe-backlight|baseline.txt; Stock restores the pre-ASB DC switch exactly|asb_features.sh:t_dc_auto_e5
+private_dns|pdns_wifi,pdns_wifi_host,pdns_mobile,pdns_mobile_host|net|setting:global:private_dns_mode:opportunistic+setting:global:private_dns_specifier:dns.google|baseline.txt; both Stock restores the pre-ASB mode and server|asb_features.sh:t_private_dns_n3
+wifi_leave_dbm|net_wifi_leave_dbm|net|cmd:asb_wifi_fallback.sh probe|ASB setting; Stock is the shipped -80 dBm, Android's own switch is owned by net_wifi_leave|asb_features.sh:t_wifi_leave_dbm_n5
+charge_limit|charge_limit_mode,charge_limit_pct|battery|cmd:asb_night_charge.sh probe|night_charge.ledger; only a node still holding the value ASB wrote is put back|asb_features.sh:t_charge_limit_b1
+auto_thresholds|auto_battery_low_pct,auto_battery_high_pct,night_quiet_hour_start,night_quiet_hour_end|battery|conf:auto_battery_low_pct|ASB setting read by the governor; Stock is the shipped value|asb_features.sh:t_auto_thresholds_b4
+saver_step|auto_battery_saver|battery|cmd:asb_battery_saver.sh probe|battery_saver.ledger; only a saver ASB switched on is switched off, a user's own saver is never touched|asb_features.sh:t_saver_step_b5
+night_maint|night_maint_enable|ui|cmd:asb_maintenance.sh probe|one-shot jobs that change no setting; Off stops future runs|asb_features.sh:t_night_maint_s3
+action_button|action_button|ui|conf:action_button|ASB setting read by action.sh; Stock is the report|asb_features.sh:t_action_button_s5

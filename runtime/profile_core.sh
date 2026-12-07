@@ -637,6 +637,13 @@ asb_apply_ux() {
     mkdir -p "$_ux_dd" 2>/dev/null
     true > "$_ux_legacy" 2>/dev/null
   fi
+  # Plan I1: a per-scale override is written on top of whatever the branch above chose, and a
+  # scale an override owned goes back to its baseline once its override is off again.
+  if [ "$_ux_speed_set" != "1" ] && [ -r "$MODDIR/runtime/asb_anim_apply.sh" ] && \
+     { grep -qE '^[[:space:]]*anim_(window|transition|animator)=[0-8]' "$_ux_conf" 2>/dev/null || \
+       [ -s "$_ux_dd/anim_split_owned" ]; }; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_anim_apply.sh" --if-changed >/dev/null 2>&1
+  fi
 
   # TOUCH TIMEOUTS — manage OR restore once.
   if [ "${UX_MANAGE_TIMEOUTS:-0}" = "1" ]; then

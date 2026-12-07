@@ -47,6 +47,21 @@ _asb_setting_put() {
 
 _lvl="$(_cfg haptic_strength)"
 _lvl_touch="$(_cfg haptic_touch_strength)"
+# Plan E3: ring, notifications and alarm each may leave the alert group (-1 = as alerts).
+_kind_lvl() { case "$1" in 0|1|2|3|4|5|6|7|8|9|10) echo "$1" ;; *) echo "" ;; esac; }
+_k_ring="$(_kind_lvl "$(_cfg haptic_ring_strength)")"
+_k_notif="$(_kind_lvl "$(_cfg haptic_notif_strength)")"
+_k_alarm="$(_kind_lvl "$(_cfg haptic_alarm_strength)")"
+_k_any="$_k_ring$_k_notif$_k_alarm"
+# The keys a kind override owns; the alert group leaves them alone.
+_kind_of() {
+  case "$1" in
+    ring_vibration_intensity|ring_stepless_vibration_intensity) echo "$_k_ring" ;;
+    notification_vibration_intensity|notification_stepless_vibration_intensity) echo "$_k_notif" ;;
+    alarm_vibration_intensity) echo "$_k_alarm" ;;
+    *) echo "" ;;
+  esac
+}
 
 # OnePlus keeps the real control in its OWN settings, not Android's.
 #
@@ -126,14 +141,14 @@ esac
 # Both on stock -> restore everything and leave.
 #
 # The early exit used to fire on "$_want" alone.
-if [ -z "$_want" ] && [ -z "$_want_t" ]; then
+if [ -z "$_want" ] && [ -z "$_want_t" ] && [ -z "$_k_any" ]; then
   for _k in $_keys; do _hap_restore_key "$_k"; done
   echo "haptics: stock (restored)"
   exit 0
 fi
 
 # Everything off.
-if [ "$_want" = "0" ] && [ "$_want_t" = "0" ]; then
+if [ "$_want" = "0" ] && [ "$_want_t" = "0" ] && [ -z "$_k_any" ]; then
   for _k in $_coarse;   do _asb_setting_put system "$_k" 0 || true; done
   for _k in $_stepless; do _asb_setting_put system "$_k" 0 || true; done
   echo "haptics: off"
@@ -144,12 +159,29 @@ fi
 if [ -z "$_want" ]; then
   # Master on stock while touch is set: leave the alert side exactly as the device
   # had it instead of dragging it along.
-  for _k in $_coarse_alert;   do _hap_restore_key "$_k"; done
-  for _k in $_stepless_alert; do _hap_restore_key "$_k"; done
+  for _k in $_coarse_alert $_stepless_alert; do
+    [ -n "$(_kind_of "$_k")" ] || _hap_restore_key "$_k"
+  done
   _amp=""
 else
-  for _k in $_coarse_alert; do _asb_setting_put system "$_k" 3 || true; done
+  for _k in $_coarse_alert; do
+    [ -n "$(_kind_of "$_k")" ] && continue
+    _asb_setting_put system "$_k" 3 || true
+  done
   _amp=$(( ASB_HAP_MAX * _want / 10 ))
+fi
+
+# --- per-kind overrides (plan E3) ---
+# The coarse key is Android's 0-3 switch for that kind, the stepless key the OEM's fine level.
+# The alarm has no stepless key in the OEM's dump, so its 0-10 level maps onto 0-3.
+for _kk in ring_vibration_intensity notification_vibration_intensity; do
+  _kl="$(_kind_of "$_kk")"; [ -n "$_kl" ] || continue
+  if [ "$_kl" = 0 ]; then _asb_setting_put system "$_kk" 0 || true
+  else _asb_setting_put system "$_kk" 3 || true; fi
+done
+if [ -n "$_k_alarm" ]; then
+  case "$_k_alarm" in 0) _ka=0 ;; 1|2|3) _ka=1 ;; 4|5|6) _ka=2 ;; *) _ka=3 ;; esac
+  _asb_setting_put system alarm_vibration_intensity "$_ka" || true
 fi
 
 # --- touch ---
@@ -174,7 +206,9 @@ fi
 for _k in $_stepless; do
   case " $_stepless_touch " in
     *" $_k "*) _try="$_amp_t" ;;
-    *)         _try="$_amp"   ;;
+    *)         _try="$_amp"
+               _kl="$(_kind_of "$_k")"
+               [ -n "$_kl" ] && _try=$(( ASB_HAP_MAX * _kl / 10 )) ;;
   esac
   [ -z "$_try" ] && continue                 # that side is on stock - already restored
   if [ "$_try" = "0" ]; then
@@ -196,5 +230,5 @@ if [ -n "$_want_t" ] && [ "$_want_t" != "0" ]; then
 fi
 
 _hap_fmt() { [ -z "$1" ] && echo "stock" || { [ "$1" = "0" ] && echo "off" || echo "$1/10"; }; }
-echo "haptics: alerts $(_hap_fmt "$_want") ($_amp) - touch $(_hap_fmt "$_want_t") ($_amp_t)"
+echo "haptics: alerts $(_hap_fmt "$_want") ($_amp) - touch $(_hap_fmt "$_want_t") ($_amp_t)${_k_any:+ - ring $(_hap_fmt "$_k_ring") notifications $(_hap_fmt "$_k_notif") alarm $(_hap_fmt "$_k_alarm")}"
 exit 0

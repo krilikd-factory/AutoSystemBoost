@@ -4256,6 +4256,13 @@ esac
         ;;
       *) continue ;;
     esac
+    # Plan S3: the night maintenance window shares this hourly screen-off pass. The helper
+    # decides (every three days, 01-06 h, on the charger, battery >= 50 %) and stops a step
+    # as soon as the screen comes on or the charger goes.
+    if [ -f "$MODDIR/runtime/asb_maintenance.sh" ] && \
+       grep -qE '^[[:space:]]*night_maint_enable=1' "$MODDIR/config/governor.conf" 2>/dev/null; then
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_maintenance.sh" tick >/dev/null 2>&1
+    fi
     [ -f "$MODDIR/runtime/asb_wakelock_watch.sh" ] || continue
     sh "$MODDIR/runtime/asb_wakelock_watch.sh" >/dev/null 2>&1
     # Trial expiry and rejected-write detection ride the same cycle: a probation that is
@@ -4496,6 +4503,11 @@ esac
           fi
           continue ;;
       esac
+      # Plan E5: DC dimming by brightness rides this screen-on pass; it reads two backlight
+      # files and writes only when the side of the threshold changed.
+      if grep -qE '^[[:space:]]*feel_dc_dimming=auto' "$MODDIR/config/governor.conf" 2>/dev/null; then
+        MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_display_ui_apply.sh" dc-tick >/dev/null 2>&1
+      fi
       _no_now="$(ls -d /sys/class/net/*/queues/rx-* 2>/dev/null | wc -l):$(cat /sys/class/net/wlan*/tx_queue_len 2>/dev/null | tr '\n' ,)"
       [ "$_no_now" = "$_no_prev" ] && continue
       _no_prev="$_no_now"

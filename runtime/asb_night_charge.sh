@@ -61,6 +61,13 @@ _nc_cfg_key() {
   done < "$CONF"
 }
 _nc_cfg() { _nc_cfg_key night_charge_enable; }
+FULL_ONCE="$STATE/night_charge.full_once"
+NC_MODE=night
+NC_MARGIN=0
+_nc_load_target() {
+  case "$(_nc_cfg_key charge_limit_pct)" in 70|80|85|90) TARGET="$(_nc_cfg_key charge_limit_pct)" ;; *) TARGET=80 ;; esac
+  case "$(_nc_cfg_key charge_limit_mode)" in always) NC_MODE=always; NC_MARGIN=3 ;; *) NC_MODE=night; NC_MARGIN=0 ;; esac
+}
 # Smart V8 stage 4 (R9): with night_charge_enable off, an accepted "charge to the wake time" makes
 # the authority desk write the learned window here: the hold starts at the learned sleep time and
 # ends early enough to top up to 100 % at the learned wake (earlier for an earlier alarm). The
@@ -218,7 +225,8 @@ capacity=$NC_CAPACITY
 charging=$NC_CHARGING
 target=$TARGET
 window=$NC_START-$NC_END
-source=$NC_SOURCE"
+source=$NC_SOURCE
+mode=$NC_MODE"
   _old="$(cat "$STATUS" 2>/dev/null)"
   if [ "$_old" != "$_out" ]; then
     mkdir -p "$STATE" 2>/dev/null || true
@@ -228,6 +236,7 @@ source=$NC_SOURCE"
   printf '%s\n' "$_out"
 }
 _nc_window() {
+  [ "$NC_MODE" = always ] && [ "$NC_SOURCE" = user ] && return 0
   if [ -n "${ASB_NC_NOW_MIN:-}" ]; then
     _now="$ASB_NC_NOW_MIN"
   else
@@ -287,6 +296,7 @@ _nc_apply_new() {
 }
 _nc_reconcile() {
   _nc_learn_note
+  _nc_load_target
   NC_ENABLED=0
   [ "$(_nc_cfg)" = 1 ] && NC_ENABLED=1
   _window_ok=1; _nc_load_window || _window_ok=0
@@ -299,10 +309,20 @@ _nc_reconcile() {
     rm -f "$LEDGER" 2>/dev/null
   fi
   if [ "$NC_ENABLED" != 1 ]; then
+    rm -f "$FULL_ONCE" 2>/dev/null
     _r="$(_nc_release)"
     case "$_r" in failed|invalid) _nc_status restore_failed ;; *) _nc_status off ;; esac
     return 0
   fi
+  if [ -f "$FULL_ONCE" ]; then
+    if _nc_plugged; then
+      _r="$(_nc_release)"
+      case "$_r" in failed|invalid) _nc_status restore_failed ;; *) _nc_status full_once ;; esac
+      return 0
+    fi
+    rm -f "$FULL_ONCE" 2>/dev/null
+  fi
+  [ "$NC_MODE" = always ] && [ "$NC_SOURCE" = user ] && _window_ok=1
   if [ "$_window_ok" != 1 ]; then
     # A malformed/equal window must never strand ASB's previous hold.
     _r="$(_nc_release)"
@@ -338,7 +358,7 @@ _nc_reconcile() {
     if [ "$_unplug" = 1 ] || \
        { _nc_is_switch "$NC_KIND" && [ "$NC_CAPACITY" = unknown ]; } || \
        { _nc_is_switch "$NC_KIND" && [ "$NC_CAPACITY" != unknown ] \
-         && [ "$NC_CAPACITY" -lt "$TARGET" ] 2>/dev/null; }; then
+         && [ "$NC_CAPACITY" -lt $(( TARGET - NC_MARGIN )) ] 2>/dev/null; }; then
       _r="$(_nc_release)"
       case "$_r" in restored|external|none) _nc_status waiting ;; *) _nc_status restore_failed ;; esac
     else
@@ -360,6 +380,7 @@ _nc_reconcile() {
   _nc_apply_new "$NC_KIND" "$NC_NODE" 0
 }
 _nc_status_only() {
+  _nc_load_target
   NC_ENABLED=0
   [ "$(_nc_cfg)" = 1 ] && NC_ENABLED=1
   _window_ok=1; _nc_load_window || _window_ok=0
@@ -379,6 +400,7 @@ _nc_status_only() {
     [ "$_st" = off ] && _st=unknown
     # An invalid interval must not hide an earlier failed restore: the kernel node
     # may still be owned by ASB even though no new hold can be reconciled.
+    [ "$NC_MODE" = always ] && [ "$NC_SOURCE" = user ] && _window_ok=1
     if [ "$_st" != restore_failed ] && [ "$_window_ok" != 1 ]; then
       _st=invalid_window
     fi
@@ -390,10 +412,25 @@ _nc_status_only() {
   printf '%s\n' "version=1" "enabled=$NC_ENABLED" "state=$_st" "result=$_st" \
     "interface=$NC_KIND" "capacity=$NC_CAPACITY" "charging=$NC_CHARGING" \
     "target=$TARGET" "window=$NC_START-$NC_END" "learn=$( [ -f "$LEARN" ] && echo 1 || echo 0)" "learned_end=$NC_LEARNED" \
-    "unplug_samples=$( [ -s "$UNPLUG" ] && wc -l < "$UNPLUG" | tr -d ' ' || echo 0)" "source=$NC_SOURCE"
+    "unplug_samples=$( [ -s "$UNPLUG" ] && wc -l < "$UNPLUG" | tr -d ' ' || echo 0)" "source=$NC_SOURCE" \
+    "mode=$NC_MODE" "full_once=$( [ -f "$FULL_ONCE" ] && echo 1 || echo 0)"
 }
 case "${1:-apply}" in
   status) _nc_status_only ;;
+  probe)
+    _nc_load_target
+    _nc_discover || { echo 'absent|no_standard_charge_node'; exit 1; }
+    _pr_out="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_probe.sh" spec "node:$NC_NODE" 2>/dev/null)"
+    [ -n "$_pr_out" ] || _pr_out='error|probe_helper_missing'
+    echo "$_pr_out"
+    case "$_pr_out" in ok\|*) exit 0 ;; *) exit 1 ;; esac
+    ;;
+  full-once)
+    mkdir -p "$STATE" 2>/dev/null || true
+    _nc_plugged || { echo 'result=not_plugged'; exit 0; }
+    true > "$FULL_ONCE" && echo 'result=full_once' || { echo 'result=failed'; exit 1; }
+    exec sh "$0" apply >/dev/null 2>&1
+    ;;
   learn)
     mkdir -p "$STATE" 2>/dev/null || true
     case "${2:-}" in
@@ -419,5 +456,5 @@ case "${1:-apply}" in
       _nc_reconcile
     fi
     ;;
-  *) echo 'usage: asb_night_charge.sh apply|tick|status|restore' >&2; exit 2 ;;
+  *) echo 'usage: asb_night_charge.sh apply|tick|status|restore|probe|full-once' >&2; exit 2 ;;
 esac
