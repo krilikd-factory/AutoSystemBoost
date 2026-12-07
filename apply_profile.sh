@@ -286,6 +286,18 @@ quick_return_or_spawn() {
   echo "$PROFILE" > "$MODDIR/current_profile" 2>/dev/null || true
   echo "$PROFILE" > /data/adb/asb/active_profile 2>/dev/null || true
 
+  # Plan B5: Android's own battery saver as the last step of the auto profile. The governor
+  # writes auto_battery_origin before its low-battery switch and removes it before the switch
+  # back; the helper turns the saver on only when the user has it off and gives back only a
+  # saver it switched on itself.
+  if [ -f "$MODDIR/runtime/asb_battery_saver.sh" ]; then
+    if [ "$PROFILE" = battery ] && [ "$PROFILE_FLAG" = auto ] && [ -f /data/adb/asb/auto_battery_origin ]; then
+      ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_battery_saver.sh" enter >/dev/null 2>&1 & )
+    elif [ "$PROFILE" != battery ] && [ -f /data/adb/asb/battery_saver.ledger ]; then
+      ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_battery_saver.sh" leave >/dev/null 2>&1 & )
+    fi
+  fi
+
   if [ "$PROFILE" = "stock" ]; then
     # The immediate part of the Stock transaction (fix177): stop ASB, release profile leases,
     # put every sysfs value back - then return. The settings part of the ledger is a Java
