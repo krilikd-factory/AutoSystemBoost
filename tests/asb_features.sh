@@ -15098,6 +15098,13 @@ printf '%s\n' "$dg" | grep -q $'^btcodec\trows=4\tboots=2\t' || f "digest btcode
 printf '%s\n' "$dg" | grep -q $'\tlow_s=1\tlow_eps=1\t' || f "digest below-maximum time from the ledger: $dg"
 printf '%s\n' "$dg" | grep -q $'\trearm_ok=1\trearm_wait=0\trearm_fail=0\tlow_src=ledger' || f "digest rearm episodes: $dg"
 grep -q '^kernel_version=.*UTC 2026$' "$T/out/stack_timeline.txt" || f "kernel_version cut short: $(grep '^kernel_version=' "$T/out/stack_timeline.txt")"
+# A KRILIKD build whose name says nothing (SUSFS spoofs uname, a renamed release): the caps file
+# alone marks it; without caps and without the name it is not KRILIKD.
+mkdir -p "$T/outc" "$T/procc"; printf 'Linux version 6.1.157-android14-11-o-g0123456789ab #1 SMP\n' > "$T/procc/version"
+( LK_OUT_DIR="$T/outc"; LKS_PROC="$T/procc"; lk_stack_snapshot start )
+grep -qx 'krilikd_marker=yes' "$T/outc/stack_timeline.txt" || f "caps present, plain name: not marked KRILIKD"
+mkdir -p "$T/outn"; ( LK_OUT_DIR="$T/outn"; LKS_PROC="$T/procc"; LKS_CAPS="$T/nocaps"; lk_stack_snapshot nocaps )
+grep -qx 'krilikd_marker=no' "$T/outn/stack_timeline.txt" || f "no caps and a plain name still marked KRILIKD"
 grep -q 'second line' "$T/out/stack_timeline.txt" && f "kernel_version took more than the first line"
 # A capture that starts with only an earlier boot's lines in the ledger copies none of them:
 # u above this boot's uptime, or a file not written since this boot began.
@@ -17005,7 +17012,9 @@ out="$(FX_FW='CPH2745_16.0.3.500(EX01)' run)"
 printf '%s\n' "$out" | grep -q '^(i) New firmware CPH2745_16.0.3.500' || f "a firmware update did not read again: $out"
 [ -z "$(FX_MAKER=Google run)" ] || f 'ran on another maker'
 [ -z "$(FX_UNAME=6.6.89-android15-8 run)" ] || f 'ran on another kernel family'
-[ "$fail" = 0 ] && echo 'PASS asbdiag N7 vendor symbols: __versions CRCs of every vendor module read with od/awk under sh, mksh and busybox ash (non-ELF, decoy section and no-__versions modules skipped), printed once per firmware with a cache, again after a firmware update, only on OnePlus android16-6.12'
+# OnePlus 13R / Ace 5 (android14-6.1, KRILIKD built from OnePlus source): the same read.
+printf '%s\n' "$(FX_UNAME=6.1.157-android14-11-o-g0123456789ab FX_FW='CPH2691_16.0.1.100(EX01)' run)" | grep -q '^(i) New firmware CPH2691' || f 'did not run on OnePlus android14-6.1'
+[ "$fail" = 0 ] && echo 'PASS asbdiag N7 vendor symbols: __versions CRCs of every vendor module read with od/awk under sh, mksh and busybox ash (non-ELF, decoy section and no-__versions modules skipped), printed once per firmware with a cache, again after a firmware update, only on OnePlus android16-6.12 and android14-6.1'
 exit "$fail"
 )
 
