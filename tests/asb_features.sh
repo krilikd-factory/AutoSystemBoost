@@ -16308,7 +16308,7 @@ rp speaker all; [ "$(off)" = true ] || f "outputs=all, speaker: offload not off"
 state 0 600 0 false; rm -f "$S/dev/offload"
 rp bt bt; [ "$(off)" = false ] && [ ! -f "$S/dev/offload" ] || f "DSP off: a route change took offload"
 grep -q '\[ "$_ra" = 0 \] && _dsp_offload_release' "$SVC" || f "route not selected no longer releases"
-awk '/^  while true; do$/ { exit } { print }' "$SVC" | tail -n 4 | grep -q '&& \[ ! -f /dev/.asb/dsp_offload \] && _dsp_offload_early' || f "the watcher does not look once at its start"
+awk '/^  while true; do$/ { exit } { print }' "$SVC" | tail -n 4 | grep -q '^    _dsp_offload_early$' || f "the watcher does not look once at its start"
 # asb_audio_apply.sh: after route_allowed (and the reason) are published.
 AP="$ROOT/runtime/asb_audio_apply.sh"
 a="$(grep -n '_dspp route_allowed "$_dsp_ra"' "$AP" | cut -d: -f1)"; b="$(grep -n '^      _dsp_offload_early$' "$AP" | cut -d: -f1)"
