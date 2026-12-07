@@ -2321,6 +2321,10 @@ asb_bg_trim_periodic_tick() {
   # Six hours of WALL time: sleep counts only awake time, so a plain "sleep 21600" on a
   # phone that sleeps well spanned days.
   [ $(( $1 - _bgp_last )) -ge 21600 ] 2>/dev/null || return 0
+  # Shooting mode (plan K6): the governor's camera guard flag means a camera is streaming
+  # with the screen on. The pass waits for the next ten-minute check instead of rewriting
+  # standby buckets under the viewfinder; the timestamp is left alone so it is not lost.
+  [ -f /dev/.asb/camera_guard ] && return 0
   echo "$1" > "$ASB_BG_PERIODIC" 2>/dev/null
   # Re-read the level: the pass was started at boot and kept forcing buckets every six
   # hours after the user switched trimming off in the WebUI.
