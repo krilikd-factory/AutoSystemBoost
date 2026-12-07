@@ -2775,6 +2775,11 @@ if [ -r "$_dsp_ev" ]; then
 elif [ -n "$_att_pids" ]; then
   NOTE "  attacher events: no /dev/.asb/dsp_events - attacher built before DSP plan D3 (rebuild it: Build DSP AIDL)"
 fi
+# DSP plan D5: hardware offload turned off ahead of the music (how=early in the state file; the
+# late path, music already on offload, writes no how=).
+if grep -qx 'how=early' "${ASB_DSP_OFFLOAD_STATE:-/dev/.asb/dsp_offload}" 2>/dev/null; then
+  NOTE "  offload off ahead of the music: the DSP is on for the output in use (audio.offload.disable=$(getprop audio.offload.disable 2>/dev/null), before ASB: $(sed -n 's/^prev=//p' "${ASB_DSP_OFFLOAD_STATE:-/dev/.asb/dsp_offload}" 2>/dev/null | head -n 1)); given back off the selected outputs or with the DSP off"
+fi
 _dsp_on=0
 case "$(cfg dsp_loudness)" in ''|0|off) : ;; *) [ "$(gp persist.asb.dsp.enable)" = "1" ] && _dsp_on=1 ;; esac
 _dsp_map=""
