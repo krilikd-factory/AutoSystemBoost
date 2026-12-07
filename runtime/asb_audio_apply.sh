@@ -62,10 +62,16 @@ _persist() {
 
 # The vendor-namespace copy is created through property_service rather than with resetprop -n,
 # so it picks up its SELinux context from property_contexts.
+#
+# Each way is taken as done only when getprop then reads the value back (issue #29): a refused
+# or silently ignored write used to count as done, and the effect, which reads the vendor copy
+# first, kept the previous output's value while the legacy copy had moved on. resetprop -n,
+# straight into the property area, is the last try.
 _persist_ctx() {
   [ "$(getprop "$1" 2>/dev/null)" = "$2" ] && return 0
-  _has resetprop && resetprop "$1" "$2" >/dev/null 2>&1 && return 0
-  setprop "$1" "$2" 2>/dev/null
+  _has resetprop && resetprop "$1" "$2" >/dev/null 2>&1 && [ "$(getprop "$1" 2>/dev/null)" = "$2" ] && return 0
+  setprop "$1" "$2" 2>/dev/null && [ "$(getprop "$1" 2>/dev/null)" = "$2" ] && return 0
+  _has resetprop && resetprop -n "$1" "$2" >/dev/null 2>&1 && [ "$(getprop "$1" 2>/dev/null)" = "$2" ]
 }
 
 # Every DSP tunable is written twice, under the legacy name and under the vendor namespace.
@@ -110,9 +116,12 @@ _dsp_offload_early() {
 
 # Advanced-v1 requests are derived in every mode, including boot/mirror. Otherwise a
 # restored config would keep stale properties until the user opened the audio editor.
+# A value counts as moved when either copy differs: the effect reads the vendor copy first, so
+# a vendor copy left behind needs the attacher woken as much as a new legacy value (issue #29).
 _asb_dsp_advanced_prop() {
-  [ "$(getprop "persist.asb.dsp.$1" 2>/dev/null)" = "$2" ] || _mwake=1
-  _dspp "$1" "$2"
+  { [ "$(getprop "persist.asb.dsp.$1" 2>/dev/null)" = "$2" ] \
+    && [ "$(getprop "persist.vendor.asb.dsp.$1" 2>/dev/null)" = "$2" ]; } || _mwake=1
+  _dspp "$1" "$2" || _vfail="${_vfail:+$_vfail }$1"
 }
 _asb_dsp_advanced_publish() {
   _dv="$(_cfg dsp_true_peak)"; case "$_dv" in 1|on|true) _dv=1 ;; *) _dv=0 ;; esac
@@ -173,8 +182,9 @@ _mode="${1:-all}"
 if [ "$_mode" = "route-eq" ]; then
   case "${2:-}" in
     speaker|wired|bt)
-      _mwake=0
+      _mwake=0; _vfail=""
       _asb_publish_route_eq "$2"
+      [ -n "$_vfail" ] && echo "route eq: vendor copy not written: $_vfail"
       if [ "$_mwake" = 1 ]; then echo "route eq: $2 bands published"; exit 0; fi
       echo "route eq: $2 bands unchanged"; exit 1 ;;
     *) echo "route eq: kept for route ${2:-none}"; exit 1 ;;
@@ -311,7 +321,10 @@ if [ "$_mode" = "mirror" ]; then
   _asb_dsp_advanced_publish
   for _k in enable gain_mb ceiling_mb comp comp_ratio_x10 comp_thresh_mb softclip postgain_x100 bass_db voice width clarity rumble_hz true_peak lookahead_ms dc_protect eq_b0_f eq_b0_q_x100 eq_b0_gain_mb eq_b1_f eq_b1_q_x100 eq_b1_gain_mb eq_b2_f eq_b2_q_x100 eq_b2_gain_mb; do
     _v="$(getprop "persist.asb.dsp.$_k" 2>/dev/null)"
-    [ -n "$_v" ] && _persist_ctx "persist.vendor.asb.dsp.$_k" "$_v"
+    [ -n "$_v" ] || continue
+    [ "$(getprop "persist.vendor.asb.dsp.$_k" 2>/dev/null)" = "$_v" ] && continue
+    _persist_ctx "persist.vendor.asb.dsp.$_k" "$_v" || echo "vendor copy not written: $_k"
+    _mwake=1
   done
   if [ "${_mwake:-0}" = 1 ]; then
     pkill -USR1 -f asb_dsp_attach 2>/dev/null \

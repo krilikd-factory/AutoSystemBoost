@@ -2048,7 +2048,8 @@ EOF
 chmod 0755 "$BIN"/*
 export PATH="$BIN:$PATH" PROPS GP_LOG="$TMP/gp.log" PK_LOG="$TMP/pk.log" \
        AUDIO_DUMP="$TMP/audio.dump" AF_DUMP="$TMP/af.dump" \
-       ASB_DSP_TH_STATE="$TMP/dsp_thermal" ASB_DSP_TH_BAT="$TMP/bat_temp"
+       ASB_DSP_TH_STATE="$TMP/dsp_thermal" ASB_DSP_TH_BAT="$TMP/bat_temp" \
+       ASB_DSP_ENABLE_FILE="$TMP/dsp_enable"
 prop() { grep -m1 "^$1=" "$PROPS" | cut -d= -f2-; }
 setp() { resetprop -n "$1" "$2"; }
 mirror() { MODDIR="$MOD" sh "$MOD/runtime/asb_audio_apply.sh" mirror >/dev/null; }
@@ -2103,7 +2104,7 @@ rm -f "$TMP/bat_temp" "$ASB_DSP_TH_STATE"; mirror
 # 6. The once-a-minute check: cool twice in a row costs no property reads past "enable".
 . "$MOD/runtime/asb_dsp_thermal.sh"
 bat 300; setp persist.asb.dsp.gain_requested_mb 2500; setp persist.asb.dsp.gain_mb 1200
-rm -f "$ASB_DSP_TH_STATE"
+rm -f "$ASB_DSP_TH_STATE" "$ASB_DSP_ENABLE_FILE"
 MODDIR="$MOD" asb_dsp_thermal_tick
 [ "$(prop persist.asb.dsp.gain_mb)" = 2500 ] || fail "first check after boot did not release a held gain"
 : > "$GP_LOG"
@@ -17350,6 +17351,87 @@ run all 0
 n="$(wc -l < "$T/w_all_0/dumps")"; [ "$n" -le 1 ] || f "no events file: $n dumps, want the one for the stream"
 [ "$fail" = 0 ] && echo "PASS dsp route events: a route change under an open stream (headphones, Bluetooth, A2DP -> SCO -> A2DP) is published within 15 s with outputs=all, within 40 s with a filter and within the screen-off minute, by the attacher's audio-event count; no dumps without one"
 [ "$fail" = 0 ]
+)
+
+t_dsp_vendor_copy_runtime() (
+# Issue #29: persist.asb.dsp.* and persist.vendor.asb.dsp.* drifted apart on an output change.
+# The effect reads the vendor copy first, but "route-eq" asked only the legacy copy whether a
+# band moved, and a vendor write that returned 0 without taking counted as done. The REAL
+# asb_audio_apply.sh:
+#  1. a vendor copy left behind (legacy already new) still counts as moved: exit 0, the vendor
+#     copy is written, so the watcher wakes the attacher;
+#  2. a vendor write the property service ignores (resetprop and setprop "succeed", nothing
+#     changes) falls back to resetprop -n and is read back; one that cannot be written at all
+#     is reported;
+#  3. mirror wakes the attacher when it had to fix a vendor copy, and not when both agree.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp vendor copy: $*" >&2; fail=1; }
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/bin"
+cp "$ROOT/runtime/asb_audio_apply.sh" "$ROOT/runtime/asb_dsp_thermal.sh" "$T/mod/runtime/"
+cat > "$T/mod/config/governor.conf" <<'X'
+dsp_outputs=all
+dsp_eq_wired_b0_f=60
+dsp_eq_wired_b0_q=7
+dsp_eq_wired_b0_g=30
+X
+PROPS="$T/props"; export PROPS
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+grep -m1 "^$1=" "$PROPS" 2>/dev/null | cut -d= -f2-
+X
+# DENY: vendor names whose normal write "succeeds" but does not take; LOCK: never writable.
+cat > "$T/bin/resetprop" <<'X'
+#!/bin/sh
+direct=""; [ "$1" = "-n" ] && { direct=1; shift; }
+case " ${LOCK:-} " in *" $1 "*) exit 1 ;; esac
+[ -z "$direct" ] && case " ${DENY:-} " in *" $1 "*) exit 0 ;; esac
+grep -v "^$1=" "$PROPS" > "$PROPS.t" 2>/dev/null || true
+printf '%s=%s\n' "$1" "$2" >> "$PROPS.t"; mv "$PROPS.t" "$PROPS"
+X
+cat > "$T/bin/setprop" <<'X'
+#!/bin/sh
+case " ${LOCK:-} ${DENY:-} " in *" $1 "*) exit 0 ;; esac
+grep -v "^$1=" "$PROPS" > "$PROPS.t" 2>/dev/null || true
+printf '%s=%s\n' "$1" "$2" >> "$PROPS.t"; mv "$PROPS.t" "$PROPS"
+X
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$ASB_TEST_PKILL"\n' > "$T/bin/pkill"
+chmod 755 "$T/bin"/*
+ASB_TEST_PKILL="$T/pkill"; export ASB_TEST_PKILL; : > "$ASB_TEST_PKILL"
+re() { MODDIR="$T/mod" ASB_DSP_ENABLE_FILE="$T/dsp_enable" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" "$@" 2>&1; }
+p() { grep -m1 "^$1=" "$PROPS" | cut -d= -f2-; }
+both() {
+  : > "$PROPS"
+  for kv in route=wired eq_b0_f=60 eq_b0_q_x100=70 eq_b0_gain_mb=300 eq_b1_f=1000 eq_b1_q_x100=100 eq_b1_gain_mb=0 eq_b2_f=8000 eq_b2_q_x100=100 eq_b2_gain_mb=0; do
+    printf 'persist.asb.dsp.%s\npersist.vendor.asb.dsp.%s\n' "$kv" "$kv" >> "$PROPS"
+  done
+}
+# 1. the legacy copy is current, the vendor copy still holds the speaker's band
+both; sed -i 's/^persist.vendor.asb.dsp.eq_b0_gain_mb=.*/persist.vendor.asb.dsp.eq_b0_gain_mb=0/' "$PROPS"
+out="$(re route-eq wired)"; rc=$?
+[ "$rc" = 0 ] || f "a stale vendor copy did not count as a moved band (exit $rc: $out)"
+[ "$(p persist.vendor.asb.dsp.eq_b0_gain_mb)" = 300 ] || f "stale vendor copy not rewritten"
+out="$(re route-eq wired)"; rc=$?
+[ "$rc" = 1 ] || f "both copies current: exit $rc, want 1"
+# 2. the vendor write is ignored by the property service
+both; sed -i 's/^persist.vendor.asb.dsp.eq_b0_f=.*/persist.vendor.asb.dsp.eq_b0_f=100/' "$PROPS"
+out="$(DENY=persist.vendor.asb.dsp.eq_b0_f re route-eq wired)"
+[ "$(p persist.vendor.asb.dsp.eq_b0_f)" = 60 ] || f "an ignored vendor write was taken as done (vendor eq_b0_f=$(p persist.vendor.asb.dsp.eq_b0_f))"
+both; sed -i 's/^persist.vendor.asb.dsp.eq_b0_f=.*/persist.vendor.asb.dsp.eq_b0_f=100/' "$PROPS"
+out="$(LOCK=persist.vendor.asb.dsp.eq_b0_f re route-eq wired)"
+printf '%s\n' "$out" | grep -q 'vendor copy not written: eq_b0_f' || f "an unwritable vendor copy was not reported ($out)"
+# 3. mirror
+both; printf 'persist.asb.dsp.enable=1\npersist.vendor.asb.dsp.enable=1\npersist.asb.dsp.rumble_hz=0\npersist.vendor.asb.dsp.rumble_hz=0\n' >> "$PROPS"
+re mirror >/dev/null; : > "$ASB_TEST_PKILL"
+re mirror >/dev/null
+[ -s "$ASB_TEST_PKILL" ] && f "mirror woke the attacher with both copies in agreement"
+sed -i 's/^persist.vendor.asb.dsp.enable=.*/persist.vendor.asb.dsp.enable=0/' "$PROPS"
+re mirror >/dev/null
+[ "$(p persist.vendor.asb.dsp.enable)" = 1 ] || f "mirror did not fix the vendor enable copy"
+grep -q asb_dsp_attach "$ASB_TEST_PKILL" || f "mirror fixed a vendor copy without waking the attacher"
+[ "$fail" = 0 ] && echo "PASS dsp vendor copy: a vendor copy left behind counts as a change, an ignored write falls back to resetprop -n and is read back, a failed one is reported, mirror wakes the attacher only for a real fix"
+exit "$fail"
 )
 
 t_dsp_route_eq_runtime() (
