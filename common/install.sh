@@ -2072,32 +2072,37 @@ asb_register_dsp_effect() {
   # Strip any earlier ASB registration first.
   if grep -qE 'asb_loudness|asbdsp' "$1" 2>/dev/null; then
     _clean_ae="${1}.asbclean"
+    # One pass: a <stream> block is held until its end and dropped only when it held an ASB
+    # <apply> and has no <apply> left. An <apply> on the opening or closing line counts, so a
+    # vendor chain written as <stream type="music"><apply .../> survives (issue #29).
     awk '
+      function out() {
+        if (has || !asb) { print buf; if (nb) print body; print $0 }
+        hold = 0; body = ""; nb = 0
+      }
       {
         n = gsub(/<library[^>]*name="asbdsp"[^>]*\/>/, "")
         n += gsub(/<effect[^>]*name="asb_loudness"[^>]*\/>/, "")
-        n += gsub(/<apply[^>]*effect="asb_loudness"[^>]*\/>/, "")
+        a = gsub(/<apply[^>]*effect="asb_loudness"[^>]*\/>/, "")
+        n += a
+        if (hold) asb += a
         # The registration sits on a line of its own: drop the empty line it leaves, or
         # every reinstall over the mounted copy adds one (test39).
         if (n > 0 && $0 ~ /^[ \t]*$/) next
+        if (!hold && $0 ~ /<stream[[:space:]]+type=/) {
+          if ($0 ~ /<\/stream>/) { if (a && $0 !~ /<apply/) next; print; next }
+          buf = $0; hold = 1; asb = a; has = ($0 ~ /<apply/); body = ""; nb = 0; next
+        }
+        if (hold) {
+          if ($0 ~ /<apply/) has = 1
+          if ($0 ~ /<\/stream>/) { out(); next }
+          body = (nb ? body "\n" $0 : $0); nb = 1; next
+        }
         print
       }
+      END { if (hold) { print buf; if (nb) print body } }
     ' "$1" > "$_clean_ae" 2>/dev/null || { rm -f "$_clean_ae" 2>/dev/null; }
-    if [ -s "$_clean_ae" ]; then
-      # Drop a <stream type="..."> block that our removal left with no <apply> inside.
-      awk '
-        /<stream[[:space:]]+type=/ && /<\/stream>/ { print; next }
-        /<stream[[:space:]]+type=/ { buf = $0; hold = 1; has = 0; next }
-        hold && /<\/stream>/ {
-          if (has) { print buf; print body; print }
-          hold = 0; body = ""; next
-        }
-        hold { if ($0 ~ /<apply/) has = 1; body = (body == "" ? $0 : body "\n" $0); next }
-        { print }
-      ' "$_clean_ae" > "${_clean_ae}2" 2>/dev/null
-      [ -s "${_clean_ae}2" ] && cat "${_clean_ae}2" > "$1"
-      rm -f "${_clean_ae}2" 2>/dev/null
-    fi
+    [ -s "$_clean_ae" ] && cat "$_clean_ae" > "$1"
     rm -f "$_clean_ae" 2>/dev/null
   fi
   # A previous audio crash fuse requires every cloned XML to be cleaned,
