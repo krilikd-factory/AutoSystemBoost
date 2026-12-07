@@ -2543,6 +2543,22 @@ case "$_dsp_ring_st" in
   state=music_on_primary*) NOTE "  ringtone: music plays on the primary output, so the music effect already covers ringtones there; a second instance would add its gain to the music" ;;
   state=no_primary*) NOTE "  ringtone: the audio policy lists no primary output - nothing to attach the ringtone instance to" ;;
   state=create_failed*)
+    # Which step refused: set (no such effect on that output), initCheck, or setEnabled (en=,
+    # added after a refusal there was published as "set=0 init=0").
+    _drs_set="$(printf '%s\n' "$_dsp_ring_st" | sed -n 's/.* set=\(-\{0,1\}[0-9][0-9]*\).*/\1/p')"
+    _drs_init="$(printf '%s\n' "$_dsp_ring_st" | sed -n 's/.* init=\(-\{0,1\}[0-9][0-9]*\).*/\1/p')"
+    _drs_en="$(printf '%s\n' "$_dsp_ring_st" | sed -n 's/.* en=\(-\{0,1\}[0-9][0-9]*\).*/\1/p')"
+    if [ -z "$_drs_set$_drs_init" ]; then
+      NOTE "  ringtone: create step codes not reported (the attacher predates them)"
+    else
+      _drs_step=""
+      if [ "${_drs_set:-0}" != 0 ]; then _drs_step="set: no such effect on the primary output"
+      elif [ "${_drs_init:-0}" != 0 ]; then _drs_step="initCheck"
+      elif [ "${_drs_en:-0}" != 0 ]; then _drs_step="setEnabled"
+      elif [ -z "$_drs_en" ]; then _drs_step="setEnabled (its code is not reported by this attacher)"
+      fi
+      NOTE "  ringtone: create step codes set=${_drs_set:-?} init=${_drs_init:-?} en=${_drs_en:--}${_drs_step:+ - refused at $_drs_step}"
+    fi
     # test37 field: the ringtone option was on, the instance never attached, and the verdict
     # still read "everything in effect". A chosen option that is not running is held in part.
     if [ "$(cfg dsp_ring)" = 3 ] || [ "$(cfg dsp_ring)" = 6 ]; then
