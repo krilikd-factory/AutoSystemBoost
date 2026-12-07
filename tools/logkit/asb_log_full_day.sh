@@ -1581,8 +1581,22 @@ lk_emit_smart_records() {
     return 0
   fi
   cp "$_srf" "$LK_OUT_DIR/smart_records.txt" 2>/dev/null
-  sed -n 's/^counter=/meter: /p' "$_srf" | head -1
-  grep -m1 '^rejected|' "$_srf" | sed 's/^rejected|/set aside: /; s/|/  /g'
+  # 06.12 logs (3900, 5927): every closed epoch read "meter: waiting blocks_ok=0" - the counters
+  # of the governor the module update had just restarted. These counters are the running
+  # governor's, since its own start (the mtime of its pid file); when that is after this epoch
+  # began, they are marked as such.
+  _sra=""
+  _srg="$(stat -c %Y "${ASB_LK_GOV_PIDFILE:-/dev/.asb/governor.pid}" 2>/dev/null)"
+  _srs="$(cat "$LK_OUT_DIR/.capture_start_epoch" 2>/dev/null | tr -dc '0-9')"; [ -n "$_srs" ] || _srs="${LK_START_EPOCH:-}"
+  case "$_srg:$_srs" in
+    *[!0-9:]*|:*|*:) ;;
+    *) if [ "$_srg" -gt "$_srs" ]; then
+         _sra="  (taken after restart)"
+         echo "note: taken after restart - the governor restarted $(( (_srg - _srs) / 60 )) min after this epoch began, so the counters marked below cover only the time since that restart, not the whole epoch"
+       fi ;;
+  esac
+  sed -n "s/^counter=/meter: /p" "$_srf" | head -1 | sed "s/\$/$_sra/"
+  grep -m1 '^rejected|' "$_srf" | sed "s/^rejected|/set aside: /; s/|/  /g; s/\$/$_sra/"
   if grep -q '^# ctx|status|best|record_mW' "$_srf"; then
     echo "situation         status     best     record_mW  record_mA  blocks  pairs  vs_original  testing"
     awk -F'|' '$1 ~ /^(off|on)_/ {
@@ -1613,7 +1627,8 @@ lk_emit_smart_records() {
         if (NF == 20 && $19 != "-") x = x "  last: " $19
         if (NF == 20 && $20 >= 0) x = x sprintf("  re-test in %d d", $20)
         printf "lab: %-11s %-8s best: %-22s %s%s%s\n", $2, $3, $4, t, ($18 != "-" ? "  " $18 : ""), x }' "$_slf"
-    sed -n 's/^mem|/lab bus: /p; s/^now|/lab now: /p' "$_slf" | tr '|' ' '
+    sed -n 's/^mem|/lab bus: /p' "$_slf" | tr '|' ' '
+    sed -n 's/^now|/lab now: /p' "$_slf" | tr '|' ' ' | sed "s/\$/$_sra/"
     awk -F'|' '$1 == "voter" && NF == 4 { s = s (s ? ", " : "") $2 ":" $3 " (" $4 ")" } END { if (s != "") print "lab voters: " s }' "$_slf"
   fi
   # Evolution windows the lab measured for an explicit experiment (evo_pin): copied so a night that
@@ -1625,7 +1640,7 @@ lk_emit_smart_records() {
       END { if (!n) exit; s = ""; for (q in r) s = s (s ? ", " : "") q " " r[q]
         printf "evolution windows: %d measured (%s); last %s\n", n, s, last }' "$_elf"
   fi
-  echo "infinite-log Smart feedback: status=$(lk_state_kv smooth_log_status); accepted=$(lk_state_kv smooth_log_accepted); suppressed=$(lk_state_kv smooth_log_suppressed); rejected=$(lk_state_kv smooth_log_rejected)"
+  echo "infinite-log Smart feedback: status=$(lk_state_kv smooth_log_status); accepted=$(lk_state_kv smooth_log_accepted); suppressed=$(lk_state_kv smooth_log_suppressed); rejected=$(lk_state_kv smooth_log_rejected)$_sra"
   echo "The log sends only sustained-jank probe hints. The native governor re-reads frames once, owns every A/B window and keeps plateau/recheck decisions."
   [ -r "$LK_SF_FILE" ] && cp "$LK_SF_FILE" "$LK_OUT_DIR/smart_log_feedback.env" 2>/dev/null || true
   sed -n 's/^last=/last decision: /p' "$_srf" | head -1
