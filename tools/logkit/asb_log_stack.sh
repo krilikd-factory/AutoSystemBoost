@@ -244,7 +244,8 @@ lk_stack_snapshot() {  # tag
     echo "kernel_release=$(uname -r 2>/dev/null)"
     # The whole first line (bounded): a cut at 300 bytes lost the build date (field log 16729).
     echo "kernel_version=$(head -n 1 "$LKS_PROC/version" 2>/dev/null | head -c 1024 | tr -d '\n')"
-    if { uname -r 2>/dev/null; cat "$LKS_PROC/version" 2>/dev/null; } | grep -qi krilikd; then echo "krilikd_marker=yes"; else echo "krilikd_marker=no"; fi
+    # The caps file is the marker (SUSFS can spoof uname); the name is only a fallback for old builds.
+    if [ -r "$LKS_CAPS" ] || { uname -r 2>/dev/null; cat "$LKS_PROC/version" 2>/dev/null; } | grep -qi krilikd; then echo "krilikd_marker=yes"; else echo "krilikd_marker=no"; fi
     echo "exec_gate_node=$([ -e "$LKS_GATE" ] && echo present || echo absent)"
     if [ -r "$LKS_CAPS" ]; then
       echo "krilikd_caps_contract=$(sed -n 's/^contract=//p' "$LKS_CAPS" | head -n 1 | tr -cd '0-9' | cut -c1-4)"
