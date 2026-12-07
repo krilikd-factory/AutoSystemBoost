@@ -16558,6 +16558,22 @@ if command -v readelf >/dev/null 2>&1 && [ -f "$ATTB" ]; then
     && f "prebuilt asb_dsp_attach still links listAudioPorts/getOutputForEffect by name - rebuild it (Build DSP AIDL)"
 fi
 grep -q 'if (gain > 600) gain = 600;' "$SRC" || f "attacher does not cap the gain at +6 dB"
+# A refused setEnabled was published as "create_failed set=0 init=0": its code goes out as en=.
+grep -q 'if (ic == OK) en = fresh->setEnabled(true);' "$SRC" || f "attacher does not keep setEnabled's status"
+grep -q 'snprintf(why, sizeof(why), "create_failed set=%d init=%d en=%d", (int)st, (int)ic, (int)en);' "$SRC" || f "attacher does not publish en="
+# asbdiag shows the codes next to each other and names the step that refused.
+rcase="$(sed -n '/^case "$_dsp_ring_st" in$/,/^esac$/p' "$ROOT/tools/asb_diag.sh")"
+[ -n "$rcase" ] || f "asbdiag ring case not found"
+ring_diag() { ( _dsp_ring_st="$1"; NOTE() { printf 'NOTE %s\n' "$*"; }; DEG() { printf 'DEG %s\n' "$*"; }; cfg() { echo 6; }; eval "$rcase" ); }
+o="$(ring_diag 'state=create_failed set=0 init=0 en=-38 io=13 gain_mb=600')"
+printf '%s\n' "$o" | grep -qF 'NOTE   ringtone: create step codes set=0 init=0 en=-38 - refused at setEnabled' || f "asbdiag en=: $o"
+printf '%s\n' "$o" | grep -q '^DEG ' || f "asbdiag no longer holds the chosen ring option in part: $o"
+o="$(ring_diag 'state=create_failed set=-22 init=-22 io=13 gain_mb=600')"
+printf '%s\n' "$o" | grep -qF 'set=-22 init=-22 en=- - refused at set: no such effect on the primary output' || f "asbdiag set refusal: $o"
+o="$(ring_diag 'state=create_failed set=0 init=0 io=13 gain_mb=600')"
+printf '%s\n' "$o" | grep -qF 'refused at setEnabled (its code is not reported by this attacher)' || f "asbdiag pre-en attacher: $o"
+o="$(ring_diag 'state=create_failed io=13 gain_mb=600')"
+printf '%s\n' "$o" | grep -qF 'create step codes not reported' || f "asbdiag oldest attacher: $o"
 # V66 test40: the music instance is created before the ringtone instance is looked at.
 awk '/g_wake = 0;/ { getline; if ($0 ~ /ring_tick/) bad = 1 } END { exit bad }' "$SRC" || f "attacher looks at the ringtone instance before the music one"
 grep -B1 'sleep(fx == nullptr ? 2 : 30);' "$SRC" | grep -q 'ring_tick(attributionSource, woke);' || f "attacher skips the ringtone look after the music attach"
