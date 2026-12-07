@@ -23,13 +23,23 @@ _cfg() {
     | head -1 | sed 's/.*=//' | tr -d ' \r' | tr '[:upper:]' '[:lower:]'
 }
 _has() { command -v "$1" >/dev/null 2>&1; }
+# Binder-safe appops and the mode parser (asb_appops.sh). Issue #29: a restore that failed
+# dropped its record, and the old parse took the last word of the first line ("ago", or
+# "operations." for an op in its default) and fell back to "allow".
+[ -r "$MODDIR/runtime/asb_appops.sh" ] && . "$MODDIR/runtime/asb_appops.sh"
+_gn_set() {
+  if command -v asb_appops >/dev/null 2>&1; then asb_appops set "$@" >/dev/null 2>&1
+  else appops set "$@" >/dev/null 2>&1; fi
+}
 
 case "$(_cfg gnss_trim)" in
   1|on|true) : ;;
   *)
     # Turned off: release anything we restricted, then stop.
     if [ -f "$STATE" ] && _has appops; then
+      _keep=""
       while IFS= read -r _p; do
+        [ -n "$_p" ] || continue
         # Restore the recorded mode, not a blanket allow. Records are pkg|op|mode;
         # a legacy pkg|mode line names COARSE_LOCATION.
         _rp="${_p%%\|*}"; _rest="${_p#*\|}"
@@ -39,10 +49,18 @@ case "$(_cfg gnss_trim)" in
         esac
         case "$_rop" in COARSE_LOCATION|FINE_LOCATION) : ;; *) _rop="COARSE_LOCATION" ;; esac
         case "$_rm" in allow|ignore|deny|default|foreground) : ;; *) _rm="allow" ;; esac
-        [ -n "$_rp" ] && appops set "$_rp" "$_rop" "$_rm" >/dev/null 2>&1
+        # A record whose restore failed stays for the next pass and uninstall.
+        [ -n "$_rp" ] && _gn_set "$_rp" "$_rop" "$_rm" && continue
+        _keep="${_keep}${_p}
+"
       done < "$STATE"
-      rm -f "$STATE" 2>/dev/null
-      echo "gnss trim: off - location restored for the apps ASB had limited"
+      if [ -n "$_keep" ]; then
+        printf '%s' "$_keep" > "$STATE" 2>/dev/null
+        echo "gnss trim: off - some apps could not be restored yet; kept for the next try"
+      else
+        rm -f "$STATE" 2>/dev/null
+        echo "gnss trim: off - location restored for the apps ASB had limited"
+      fi
     fi
     exit 0 ;;
 esac
@@ -50,6 +68,7 @@ esac
 _has dumpsys || exit 0
 _has pm || exit 0
 _has appops || exit 0
+command -v asb_appops_mode >/dev/null 2>&1 || exit 0
 . "$MODDIR/runtime/asb_procstate.sh" 2>/dev/null || exit 0
 asb_lru_load
 
@@ -81,9 +100,8 @@ if [ -f "$STATE" ] && _has appops && _has dumpsys; then
     esac
     case "$_rop" in COARSE_LOCATION|FINE_LOCATION) : ;; *) _rop="COARSE_LOCATION" ;; esac
     case "$_rm" in allow|ignore|deny|default|foreground) : ;; *) _rm="allow" ;; esac
-    if [ "$(asb_pkg_proc_class "$_rp")" = active ]; then
-      appops set "$_rp" "$_rop" "$_rm" >/dev/null 2>&1 \
-        && echo "gnss trim: $_rp ($_rop) is in use again - location restored"
+    if [ "$(asb_pkg_proc_class "$_rp")" = active ] && _gn_set "$_rp" "$_rop" "$_rm"; then
+      echo "gnss trim: $_rp ($_rop) is in use again - location restored"
     else
       _keep="${_keep}${_line}
 "
@@ -164,14 +182,15 @@ for _p in $(_asb_loc_holders); do
   # itself - no restore timing to get wrong. Both ops are recorded per op, so uninstall
   # restores exactly what each app had, for each op.
   #
-  # appops get prints a line like "COARSE_LOCATION: allow"; the mode is the last field.
+  # appops get prints "COARSE_LOCATION: allow; time=+5m ago" (or "No operations." for an op
+  # in its default); a mode that cannot be read is not changed, nothing to restore it to.
   for _lop in COARSE_LOCATION FINE_LOCATION; do
-    _prev="$(appops get "$_p" "$_lop" 2>/dev/null | head -1 | awk '{print $NF}')"
-    case "$_prev" in allow|ignore|deny|default|foreground) : ;; *) _prev="allow" ;; esac
+    _prev="$(asb_appops_mode "$_p" "$_lop")" || continue
+    case "$_prev" in allow|ignore|deny|default|foreground) : ;; *) continue ;; esac
     # An app already on foreground or stricter asked for this itself; do not record or
     # rewrite the user's own choice.
     case "$_prev" in ignore|deny|foreground) continue ;; esac
-    if appops set "$_p" "$_lop" foreground >/dev/null 2>&1; then
+    if _gn_set "$_p" "$_lop" foreground; then
       grep -qE "^${_p}\|${_lop}\|" "$STATE" 2>/dev/null \
         || printf '%s|%s|%s\n' "$_p" "$_lop" "$_prev" >> "$STATE"
       echo "gnss trim: $_p ($_lop) was holding location while cached - foreground-only now"
