@@ -18178,6 +18178,739 @@ t_logkit_wakefulness_fallback() (
   echo "PASS logkit wakefulness fallback: screen_state 2/6 on, 1 off, 3/4 doze; a dump without mWakefulness takes it and counts it, a dump with one keeps its own; phase and display rows fall back too"
 )
 
+# --- Plan stage 3 (07.12.2026): probe-first tweaks and their reverts -------------------------
+# Shared fixture for the stage 3 tests: a Settings store with one file per key, so a test can
+# read what a helper wrote and see a deleted key disappear. FAIL_SETTING=ns/key makes one put
+# a silent no-op, the way a ROM that refuses a key behaves.
+_s3_fake_settings() {
+  mkdir -p "$1"
+  cat > "$1/settings" <<'MOCK'
+#!/bin/sh
+case "$1" in
+  get) [ -f "$S/$2.$3" ] && cat "$S/$2.$3" || printf 'null\n' ;;
+  put) [ "${FAIL_SETTING:-}" = "$2/$3" ] && exit 0; printf '%s\n' "$4" > "$S/$2.$3" ;;
+  delete) rm -f "$S/$2.$3" ;;
+  *) exit 1 ;;
+esac
+MOCK
+  printf '#!/bin/sh\nexit 1\n' > "$1/content"
+  chmod +x "$1/settings" "$1/content"
+}
+
+t_tweak_passport_probe_first() (
+# Plan X4: every WebUI setting added after the passport exists has a passport row with a probe,
+# a revert owner and a test that exists; the WebUI map mirrors the passport; the strings exist in
+# all 13 languages; and the shared probe really leaves the phone as it found it.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_x4.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL tweak passport X4: $*" >&2; exit 1; }
+python3 - "$ROOT" <<'PY' || fail 'passport contract'
+import json, re, sys, pathlib
+root = pathlib.Path(sys.argv[1])
+h = (root / 'webroot' / 'index.html').read_text(encoding='utf-8')
+body = h[h.index('const CFG_ITEMS = ['):h.index('const CFG_GROUPS = [')]
+items = {}
+for m in re.finditer(r"\{\s*key:'(\w+)',\s*type:'(\w+)'(.*?)(?=\n\s*\{\s*key:'|\n\];)", body, re.S):
+    om = re.search(r"opts:\[([^\]]*)\]", m.group(3))
+    items[m.group(1)] = re.findall(r"'([^']*)'", om.group(1)) if om else []
+pre = {}
+for line in (root / 'tests' / 'fixtures' / 'tweak_passport' / 'pre_x4_settings.txt').read_text().splitlines():
+    if not line or line.startswith('#'): continue
+    k, t, o = line.split('|')
+    pre[k] = [x for x in o.split(',') if x]
+assert len(pre) == 124, len(pre)
+conf = set(re.findall(r'(?m)^([A-Za-z_][A-Za-z0-9_]*)=', (root / 'config' / 'governor.conf').read_text()))
+go = h[h.index('const CFG_GROUP_OF = {'):]
+go = go[:go.index('\n};')]
+group_of = dict(re.findall(r"(\w+):'(\w+)'", go))
+probs = []
+rows = {}
+covered = set()
+kinds = ('setting', 'any', 'node', 'cmd', 'conf')
+for line in (root / 'runtime' / 'asb_tweak_passport.tsv').read_text().splitlines():
+    if not line.strip() or line.lstrip().startswith('#'): continue
+    f = line.split('|')
+    if len(f) != 6: probs.append('row has %d fields: %s' % (len(f), line)); continue
+    pid, keys, grp, probe, revert, test = f
+    if pid in rows: probs.append('duplicate id ' + pid)
+    rows[pid] = (keys, grp)
+    if not revert.strip(): probs.append(pid + ': no revert')
+    if not probe.strip(): probs.append(pid + ': no probe')
+    for part in probe.split('+'):
+        kind = part.split(':', 1)[0]
+        if kind not in kinds: probs.append('%s: unknown probe part %s' % (pid, part)); continue
+        if kind == 'setting' and not re.fullmatch(r'setting:(system|secure|global):[A-Za-z0-9_.]+(:[A-Za-z0-9_.-]+)?', part):
+            probs.append('%s: bad setting probe %s' % (pid, part))
+        if kind == 'cmd':
+            script, *args = part[4:].split(' ')
+            src = root / 'runtime' / script
+            if not src.is_file(): probs.append('%s: probe helper %s missing' % (pid, script)); continue
+            if args and not re.search(r'(?m)^\s*%s\)' % re.escape(args[0]), src.read_text()):
+                probs.append('%s: %s has no "%s" command' % (pid, script, args[0]))
+    tf, _, fn = test.partition(':')
+    tp = root / 'tests' / tf
+    if not tp.is_file() or not re.search(r'(?m)^%s\(\) \(' % re.escape(fn), tp.read_text()):
+        probs.append('%s: test %s does not exist' % (pid, test))
+    if keys != '-':
+        for k in keys.split(','):
+            key, _, opt = k.partition('=')
+            covered.add(k)
+            if key not in conf: probs.append('%s: %s is not a governor.conf key' % (pid, key))
+            if key not in items: probs.append('%s: %s is not a WebUI setting' % (pid, key)); continue
+            if opt and opt not in items[key]: probs.append('%s: %s has no option %s' % (pid, key, opt))
+            if group_of.get(key) != grp: probs.append('%s: %s lives in %s, not %s' % (pid, key, group_of.get(key), grp))
+for k, opts in items.items():
+    if k not in pre:
+        if k not in covered: probs.append('new setting without a passport row: ' + k)
+        continue
+    for o in opts:
+        if o not in pre[k] and '%s=%s' % (k, o) not in covered:
+            probs.append('new option without a passport row: %s=%s' % (k, o))
+tp = h[h.index('const TWEAK_PROBE = {'):]
+tp = tp[:tp.index('\n};')]
+js = {}
+for m in re.finditer(r"(\w+): \{ g:'(\w+)', k:\[([^\]]*)\] \}", tp):
+    js[m.group(1)] = (','.join(re.findall(r"'([^']*)'", m.group(3))) or '-', m.group(2))
+if js != rows: probs.append('WebUI TWEAK_PROBE differs from the passport: %s / %s' % (sorted(set(js.items()) ^ set(rows.items())), ''))
+langs = sorted(p.stem for p in (root / 'webroot' / 'i18n').glob('*.json'))
+assert len(langs) == 13, langs
+need_top = ['x4_hidden_title', 'x4_hidden_desc', 'x4_recheck', 'x4_reason_absent', 'x4_reason_rejected',
+            'x4_reason_restore_failed', 'x4_reason_error', 'x4_reason_unprobed', 'uis_title']
+for lg in langs:
+    d = json.loads((root / 'webroot' / 'i18n' / (lg + '.json')).read_text(encoding='utf-8'))
+    for k in need_top:
+        if not str(d.get(k, '')).strip(): probs.append('%s: %s missing' % (lg, k))
+    if lg == 'en': continue
+    for keys, _ in rows.values():
+        if keys == '-': continue
+        for k in keys.split(','):
+            key = k.partition('=')[0]
+            c = d.get('cfg', {}).get(key)
+            if not isinstance(c, dict) or not c.get('name') or not c.get('desc'): probs.append('%s: %s has no name/desc' % (lg, key))
+assert not probs, '\n'.join(probs)
+PY
+
+# The shared probe against a fake Settings store and fake nodes.
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config"
+_s3_fake_settings "$T/bin"
+cp "$ROOT/runtime/asb_probe.sh" "$ROOT/runtime/asb_settings.sh" "$M/runtime/"
+printf 'action_button=report\n' > "$M/config/governor.conf"
+export S PATH="$T/bin:$PATH" MODDIR="$M"
+printf '30000\n' > "$S/system.screen_off_timeout"
+P() { sh "$M/runtime/asb_probe.sh" "$@"; }
+printf '0.7\n' > "$S/global.window_animation_scale"
+o="$(P spec setting:global:window_animation_scale:1)"; [ "$o" = 'ok|readback' ] || fail "present key: $o"
+[ "$(cat "$S/global.window_animation_scale")" = 0.7 ] || fail 'probe changed a present key'
+o="$(P spec setting:global:transition_animation_scale:1)"; [ "$o" = 'ok|readback' ] || fail "absent key with fallback: $o"
+[ ! -e "$S/global.transition_animation_scale" ] || fail 'probe left its fallback behind'
+if o="$(P spec setting:global:transition_animation_scale)"; then fail 'absent key without fallback passed'; fi
+[ "$o" = 'absent|key_absent' ] || fail "absent verdict: $o"
+if o="$(FAIL_SETTING=global/window_animation_scale P spec setting:global:window_animation_scale:1)"; then :; fi
+[ "$o" = 'ok|readback' ] || fail "a refused rewrite of the same value is still a readback: $o"
+if o="$(FAIL_SETTING=global/transition_animation_scale P spec setting:global:transition_animation_scale:1)"; then fail 'refused write passed'; fi
+[ "$o" = 'rejected|readback_mismatch' ] || fail "refused write verdict: $o"
+[ ! -e "$S/global.transition_animation_scale" ] || fail 'refused probe left a key'
+if o="$(P spec any:system:ring_stepless_vibration_intensity,notification_stepless_vibration_intensity)"; then fail 'missing OEM family passed'; fi
+printf '1200\n' > "$S/system.notification_stepless_vibration_intensity"
+o="$(P spec any:system:ring_stepless_vibration_intensity,notification_stepless_vibration_intensity)"; [ "$o" = 'ok|key_present' ] || fail "OEM family: $o"
+printf '80\n' > "$T/node"
+o="$(P spec "node:$T/node")"; [ "$o" = 'ok|readback' ] || fail "node: $o"
+[ "$(cat "$T/node")" = 80 ] || fail 'node value changed'
+if o="$(P spec "node:$T/missing")"; then fail 'missing node passed'; fi
+[ "$o" = 'absent|no_node' ] || fail "missing node verdict: $o"
+if [ "$(id -u)" != 0 ]; then
+  chmod 0444 "$T/node"
+  if o="$(P spec "node:$T/node")"; then fail 'read-only node passed'; fi
+  [ "$o" = 'rejected|read_only' ] || fail "read-only node verdict: $o"
+  chmod 0644 "$T/node"
+fi
+if o="$(P spec 'cmd:../x.sh probe')"; then fail 'path in a helper name passed'; fi
+[ "$o" = 'error|bad_script' ] || fail "helper path verdict: $o"
+if o="$(P spec 'cmd:asb_none.sh probe')"; then fail 'missing helper passed'; fi
+o="$(P spec conf:action_button)"; [ "$o" = 'ok|asb_setting' ] || fail "conf: $o"
+if o="$(P spec 'setting:global:window_animation_scale:1+node:/nonexistent/x')"; then fail 'a failed second part passed'; fi
+[ "$o" = 'absent|no_node' ] || fail "the first failing part is the reason: $o"
+
+# run / status / boot / check with a small passport; the state follows firmware and passport.
+cat > "$T/pass.tsv" <<'PASS'
+# test passport
+good|k_good|ui|setting:global:window_animation_scale:1|r|asb_features.sh:t_x
+bad|k_bad|ui|setting:global:no_such_key|r|asb_features.sh:t_x
+PASS
+export ASB_PROBE_PASSPORT="$T/pass.tsv" ASB_PROBE_STATE="$T/state/tweak_probe.tsv" ASB_PROBE_FP=fp-a
+P status | grep -qx 'probe|stale|missing' || fail 'no state file is not stale/missing'
+P status | grep -qx 'tweak|good|unprobed||k_good' || fail 'unprobed row'
+P run >/dev/null
+head -n 1 "$ASB_PROBE_STATE" | grep -q '^#fp=fp-a|passport=[0-9]*|time=' || fail 'state header'
+o="$(P status)"
+printf '%s\n' "$o" | grep -qx 'probe|fresh|' || fail "fresh: $o"
+printf '%s\n' "$o" | grep -qx 'tweak|good|ok|readback|k_good' || fail "good row: $o"
+printf '%s\n' "$o" | grep -qx 'tweak|bad|absent|key_absent|k_bad' || fail "bad row: $o"
+P check good || fail 'check good'
+if P check bad; then fail 'check bad passed'; fi
+ASB_PROBE_FP=fp-b P status | grep -qx 'probe|stale|firmware' || fail 'a new firmware does not make the result stale'
+printf '# changed\n' >> "$T/pass.tsv"
+P status | grep -qx 'probe|stale|passport' || fail 'a new passport does not make the result stale'
+P boot
+P status | grep -qx 'probe|fresh|' || fail 'boot did not re-run a stale probe'
+printf '5\n' > "$S/global.no_such_key"
+P run bad >/dev/null
+P check bad || fail 'run <id> did not re-probe that id'
+P check good || fail 'run <id> dropped the other rows'
+mkdir "$ASB_PROBE_STATE.lock"
+[ "$(P run)" = 'probe|busy|' ] || fail 'a second run did not see the lock'
+rmdir "$ASB_PROBE_STATE.lock"
+grep -q 'asb_probe.sh" boot' "$ROOT/service.sh" || fail 'service.sh does not run the boot probe'
+grep -q "asb_probe.sh') + ' status'" "$ROOT/webroot/index.html" || fail 'the WebUI does not read the probe status'
+grep -q 'tweakHiddenNote(list, groupId)' "$ROOT/webroot/index.html" || fail 'hidden tweaks are not listed with their reason'
+echo 'PASS tweak passport X4: every new setting and option has a probe, a revert and a test; the WebUI map equals the passport; 13 languages; the probe restores present and absent keys and nodes; run/status/boot/check follow firmware and passport'
+)
+
+t_anim_split_i1() (
+# Plan I1: window, transition and animator scales on their own; -1 hands the scale back.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_i1.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL anim split I1: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config"
+_s3_fake_settings "$T/bin"
+cp "$ROOT/runtime/asb_anim_apply.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_baseline.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_BASELINE="$T/baseline.txt" ASB_ANIM_OWNED="$T/owned"
+printf '30000\n' > "$S/system.screen_off_timeout"
+printf '1.0\n' > "$S/global.window_animation_scale"
+printf '1.0\n' > "$S/global.transition_animation_scale"
+printf '0.5\n' > "$S/global.animator_duration_scale"
+cfg() { printf 'anim_speed=%s\nanim_window=%s\nanim_transition=%s\nanim_animator=%s\nUX_MANAGE_TIMEOUTS=0\n' "$@" > "$M/config/governor.conf"; }
+get() { cat "$S/global.$1"; }
+cfg -1 -1 -1 -1
+o="$(sh "$M/runtime/asb_anim_apply.sh")"; [ "$o" = 'animations: following the profile' ] || fail "all -1: $o"
+[ ! -e "$ASB_BASELINE" ] || fail 'all -1 wrote something'
+cfg -1 2 -1 0
+o="$(sh "$M/runtime/asb_anim_apply.sh")"
+[ "$(get window_animation_scale)" = 0.7 ] || fail 'window override'
+[ "$(get animator_duration_scale)" = 0 ] || fail 'animator override'
+[ "$(get transition_animation_scale)" = 1.0 ] || fail 'transition changed although it follows Animation Speed (-1)'
+grep -qx window_animation_scale "$T/owned" && grep -qx animator_duration_scale "$T/owned" || fail 'owned list'
+case "$o" in *'window=0.7x'*'animator=0x'*) ;; *) fail "summary: $o" ;; esac
+cfg 6 -1 -1 0
+sh "$M/runtime/asb_anim_apply.sh" >/dev/null
+[ "$(get window_animation_scale)" = 1 ] && [ "$(get transition_animation_scale)" = 1 ] || fail 'Animation Speed did not set the scales that follow it'
+[ "$(get animator_duration_scale)" = 0 ] || fail 'override lost to Animation Speed'
+cfg -1 -1 -1 -1
+o="$(sh "$M/runtime/asb_anim_apply.sh")"
+[ "$(get window_animation_scale)" = 1.0 ] || fail 'window not back to the pre-ASB value'
+[ "$(get animator_duration_scale)" = 0.5 ] || fail 'animator not back to the pre-ASB value'
+[ ! -e "$T/owned" ] || fail 'owned list kept after the hand-back'
+case "$o" in *'back to the pre-ASB value'*) ;; *) fail "hand-back summary: $o" ;; esac
+o="$(sh "$M/runtime/asb_anim_apply.sh")"; [ "$o" = 'animations: following the profile' ] || fail "second -1 run: $o"
+cfg -1 9 -1 -1
+o="$(sh "$M/runtime/asb_anim_apply.sh")"; [ "$o" = 'animations: following the profile' ] || fail "out of range accepted: $o"
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+W() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
+W set anim_window 8 "$T/w/state/snap" >/dev/null || fail 'writer refused 8'
+if W set anim_window 9 "$T/w/state/snap" >/dev/null 2>&1; then fail 'writer took 9'; fi
+grep -q 'anim_(window|transition|animator)' "$ROOT/runtime/profile_core.sh" || fail 'profile apply does not keep overrides'
+echo 'PASS anim split I1: three scales override Animation Speed on their own, -1 hands each one back to the value from before ASB, the writer keeps 0..8'
+)
+
+t_ui_scale_i2() (
+# Plan I2: screen size and font scale with a 15 s try that reverts by itself.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_i2.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL ui scale I2: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$T/state"
+_s3_fake_settings "$T/bin"
+cat > "$T/bin/wm" <<'MOCK'
+#!/bin/sh
+[ "$1" = density ] || exit 1
+[ -f "$S/wm.physical" ] || exit 1
+case "${2:-}" in
+  '') echo "Physical density: $(cat "$S/wm.physical")"; [ -f "$S/wm.override" ] && echo "Override density: $(cat "$S/wm.override")"; exit 0 ;;
+  reset) rm -f "$S/wm.override" ;;
+  *) [ "${FAIL_WM:-0}" = 1 ] && exit 0; echo "$2" > "$S/wm.override" ;;
+esac
+MOCK
+chmod +x "$T/bin/wm"
+cp "$ROOT/runtime/asb_ui_scale.sh" "$ROOT/runtime/asb_settings.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_UIS_STATE="$T/state" ASB_UIS_NO_TIMER=1
+printf '30000\n' > "$S/system.screen_off_timeout"
+U() { sh "$M/runtime/asb_ui_scale.sh" "$@"; }
+if o="$(U probe)"; then fail 'probe passed without wm density'; fi
+[ "$o" = 'absent|no_wm_density' ] || fail "probe without wm: $o"
+[ "$(U try 900 -)" = 'uiscale|failed|no_wm_density' ] || fail 'try without wm'
+echo 480 > "$S/wm.physical"
+[ "$(U probe)" = 'ok|wm_density' ] || fail 'probe with wm'
+U status | grep -qx 'override=none' || fail 'status override'
+U status | grep -qx 'font=null' || fail 'status font'
+[ "$(U try 925 -)" = 'uiscale|failed|bad_density' ] || fail 'off-step density accepted'
+[ "$(U try - 2.0)" = 'uiscale|failed|bad_font' ] || fail 'out-of-range font accepted'
+o="$(U try 900 1.15)"; case "$o" in 'uiscale|trying|'*'|15') ;; *) fail "try: $o" ;; esac
+[ "$(cat "$S/wm.override")" = 432 ] || fail 'density not 90 %'
+[ "$(cat "$S/system.font_scale")" = 1.15 ] || fail 'font scale not written'
+U status | grep -q '^pending=[0-9]' || fail 'no pending try'
+[ "$(U revert)" = 'uiscale|reverted|' ] || fail 'revert'
+[ ! -e "$S/wm.override" ] && [ ! -e "$S/system.font_scale" ] || fail 'revert did not restore both'
+[ ! -e "$T/state/ui_scale.orig" ] || fail 'revert to the original kept ownership'
+U try 1050 1.3 >/dev/null
+[ "$(U keep)" = 'uiscale|kept|' ] || fail 'keep'
+U status | grep -qx 'owned=1' || fail 'kept change not owned'
+o="$(U try 850 -)"; tok="$(printf '%s' "$o" | cut -d'|' -f3)"
+[ "$(U expire wrong)" = 'uiscale|idle|stale_token' ] || fail 'a stale timer reverted a newer try'
+[ "$(cat "$S/wm.override")" = 408 ] || fail 'stale timer touched the size'
+U expire "$tok" >/dev/null
+[ "$(cat "$S/wm.override")" = 504 ] || fail 'expire did not go back to the kept size'
+[ "$(cat "$S/system.font_scale")" = 1.3 ] || fail 'expire changed the kept font'
+[ "$(U stock)" = 'uiscale|stock|restored' ] || fail 'stock'
+[ ! -e "$S/wm.override" ] && [ ! -e "$S/system.font_scale" ] || fail 'stock did not restore the pre-ASB size and font'
+[ "$(U stock)" = 'uiscale|stock|untouched' ] || fail 'second stock'
+[ "$(FAIL_WM=1 U try 900 -)" = 'uiscale|failed|readback' ] || fail 'refused density'
+[ ! -e "$T/state/ui_scale.pending" ] || fail 'refused try left a pending state'
+unset ASB_UIS_NO_TIMER
+ASB_UIS_WAIT_S=1 U try 900 - >/dev/null
+i=0; while [ -e "$T/state/ui_scale.pending" ] && [ "$i" -lt 40 ]; do sleep 0.1; i=$((i + 1)); done
+[ ! -e "$T/state/ui_scale.pending" ] && [ ! -e "$S/wm.override" ] || fail 'the try did not revert by itself'
+grep -q 'asb_ui_scale.sh" stock' "$ROOT/uninstall.sh" || fail 'uninstall does not restore the screen size'
+echo 'PASS ui scale I2: steps only, a try reverts by itself after its time, keep/revert/expire by token, Stock and uninstall return the size and font from before ASB'
+)
+
+t_haptics_split_e3() (
+# Plan E3: ring, notification and alarm vibration on their own levels; -1 hands them back.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_e3.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL haptics split E3: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config"
+_s3_fake_settings "$T/bin"
+cp "$ROOT/runtime/asb_haptics_apply.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_baseline.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_BASELINE="$T/baseline.txt" ASB_HAP_BASE="$T/state/haptics_baseline.conf"
+printf '30000\n' > "$S/system.screen_off_timeout"
+for k in ring_vibration_intensity notification_vibration_intensity alarm_vibration_intensity haptic_feedback_intensity; do printf '2\n' > "$S/system.$k"; done
+printf '1000\n' > "$S/system.ring_stepless_vibration_intensity"
+printf '1100\n' > "$S/system.notification_stepless_vibration_intensity"
+cfg() { printf 'haptic_strength=stock\nhaptic_touch_strength=-1\nhaptic_ring_strength=%s\nhaptic_notif_strength=%s\nhaptic_alarm_strength=%s\n' "$@" > "$M/config/governor.conf"; }
+get() { cat "$S/system.$1" 2>/dev/null || echo absent; }
+cfg 8 -1 5
+o="$(sh "$M/runtime/asb_haptics_apply.sh")"
+[ "$(get ring_vibration_intensity)" = 3 ] || fail 'ring switch'
+[ "$(get ring_stepless_vibration_intensity)" = 1920 ] || fail "ring level: $(get ring_stepless_vibration_intensity)"
+[ "$(get alarm_vibration_intensity)" = 2 ] || fail 'alarm 5 is not medium (2)'
+[ "$(get notification_vibration_intensity)" = 2 ] && [ "$(get notification_stepless_vibration_intensity)" = 1100 ] || fail 'notifications changed while on "as alerts"'
+case "$o" in *'ring 8/10'*'alarm 5/10'*) ;; *) fail "summary: $o" ;; esac
+cfg 0 -1 0
+sh "$M/runtime/asb_haptics_apply.sh" >/dev/null
+[ "$(get ring_vibration_intensity)" = 0 ] && [ "$(get alarm_vibration_intensity)" = 0 ] || fail 'kind off'
+cfg -1 -1 -1
+o="$(sh "$M/runtime/asb_haptics_apply.sh")"
+[ "$o" = 'haptics: stock (restored)' ] || fail "hand-back: $o"
+[ "$(get ring_vibration_intensity)" = 2 ] && [ "$(get alarm_vibration_intensity)" = 2 ] || fail 'kinds not back to the baseline'
+[ "$(get ring_stepless_vibration_intensity)" = 1000 ] || fail 'ring level not back to the baseline'
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+W() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
+W set haptic_alarm_strength 10 "$T/w/state/snap" >/dev/null || fail 'writer refused 10'
+if W set haptic_ring_strength 11 "$T/w/state/snap" >/dev/null 2>&1; then fail 'writer took 11'; fi
+echo 'PASS haptics split E3: ring and notifications on the OEM fine level, alarm on Android 0-3, the alert group leaves them alone, -1 hands each back to its baseline'
+)
+
+t_dc_auto_e5() (
+# Plan E5: DC dimming on below a backlight level and off above it with a gap; Stock restores.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_e5.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL DC auto E5: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config" "$T/bl/panel0"
+_s3_fake_settings "$T/bin"
+cp "$ROOT/runtime/asb_display_ui_apply.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_baseline.sh" "$ROOT/runtime/asb_probe.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_BASELINE="$T/baseline.txt" ASB_BACKLIGHT_ROOT="$T/bl"
+printf '30000\n' > "$S/system.screen_off_timeout"
+printf '1\n' > "$S/secure.display_dc_settings_switch"
+printf '1000\n' > "$T/bl/panel0/max_brightness"
+D() { sh "$M/runtime/asb_display_ui_apply.sh" "$@"; }
+dc() { cat "$S/secure.display_dc_settings_switch"; }
+bl() { printf '%s\n' "$1" > "$T/bl/panel0/brightness"; }
+printf 'feel_dc_dimming=stock\nfeel_dc_auto_below=25\n' > "$M/config/governor.conf"
+[ "$(D dc-tick)" = 'feel_dc_dimming|idle|not_auto' ] || fail 'tick without auto'
+printf 'feel_dc_dimming=auto\nfeel_dc_auto_below=25\n' > "$M/config/governor.conf"
+bl 600; D dc-tick >/dev/null; [ "$(dc)" = 0 ] || fail 'bright panel kept DC on'
+bl 300; [ "$(D dc-tick)" = 'feel_dc_dimming|unchanged|0' ] || fail '30 % is inside the gap and must not switch'
+bl 250; D dc-tick >/dev/null; [ "$(dc)" = 1 ] || fail '25 % did not turn DC on'
+bl 320; [ "$(D dc-tick)" = 'feel_dc_dimming|unchanged|1' ] || fail '32 % is inside the gap and must not switch'
+bl 330; D dc-tick >/dev/null; [ "$(dc)" = 0 ] || fail '33 % (threshold + 8) did not turn DC off'
+[ "$(D probe-backlight)" = 'ok|backlight_class' ] || fail 'backlight probe'
+printf 'feel_dc_dimming=stock\nfeel_dc_auto_below=25\n' > "$M/config/governor.conf"
+D apply feel_dc_dimming >/dev/null
+[ "$(dc)" = 1 ] || fail 'Stock did not restore the switch from before ASB'
+rm -rf "$T/bl/panel0"
+if D probe-backlight >/dev/null; then fail 'probe passed without a backlight'; fi
+grep -q 'asb_display_ui_apply.sh" dc-tick' "$ROOT/service.sh" || fail 'service loop does not tick DC auto'
+echo 'PASS DC auto E5: on at or below the level, off 8 points above, unchanged inside the gap, Stock restores the switch, no backlight hides it'
+)
+
+t_private_dns_n3() (
+# Plan N3: private DNS per transport with a per-network exception; both Stock restore.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_n3.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL private DNS N3: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config" "$T/state"
+_s3_fake_settings "$T/bin"
+cp "$ROOT/runtime/asb_private_dns.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_baseline.sh" "$ROOT/runtime/asb_probe.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_BASELINE="$T/baseline.txt" ASB_PDNS_CONF="$M/config/governor.conf" \
+  ASB_PDNS_STATE="$T/state" ASB_PDNS_NO_WATCH=1 ASB_PDNS_TRANSPORT=wifi ASB_PDNS_SSID=HomeNet
+printf '30000\n' > "$S/system.screen_off_timeout"
+printf 'opportunistic\n' > "$S/global.private_dns_mode"
+cfg() { printf 'pdns_wifi=%s\npdns_wifi_host=%s\npdns_mobile=%s\npdns_mobile_host=%s\n' "$@" > "$M/config/governor.conf"; }
+N() { sh "$M/runtime/asb_private_dns.sh" "$@"; }
+mode() { cat "$S/global.private_dns_mode" 2>/dev/null || echo absent; }
+cfg stock none stock none
+[ "$(N apply)" = 'pdns|stock|untouched' ] || fail 'both stock'
+[ ! -e "$ASB_BASELINE" ] || fail 'both stock wrote something'
+cfg host dns.quad9.net off none
+[ "$(N apply)" = 'pdns|hostname|wifi|dns.quad9.net' ] || fail 'Wi-Fi server'
+[ "$(mode)" = hostname ] && [ "$(cat "$S/global.private_dns_specifier")" = dns.quad9.net ] || fail 'server not written'
+[ -f "$T/state/pdns.watch" ] || fail 'no network-change flag'
+[ "$(N apply)" = 'pdns|hostname|wifi|unchanged' ] || fail 'second apply rewrote'
+[ "$(ASB_PDNS_TRANSPORT=mobile N apply)" = 'pdns|off|mobile|' ] || fail 'mobile off'
+[ "$(mode)" = off ] || fail 'mobile mode'
+[ "$(ASB_PDNS_TRANSPORT=none N apply)" = 'pdns|kept|no_network' ] || fail 'no network'
+[ "$(N exclude-current on)" = 'pdns|exclude|on' ] || fail 'exclude'
+[ "$(mode)" = off ] || fail 'excluded Wi-Fi is not on plain DNS'
+! grep -q HomeNet "$T/state/pdns_off_ssids" || fail 'the network name is stored in clear'
+N status | grep -qx 'this_network=excluded' || fail 'status exclusion'
+[ "$(ASB_PDNS_SSID=Cafe N apply)" = 'pdns|hostname|wifi|dns.quad9.net' ] || fail 'another Wi-Fi lost the rule'
+N exclude-current off >/dev/null
+[ "$(mode)" = hostname ] || fail 'exclusion off did not bring the rule back'
+[ ! -e "$T/state/pdns_off_ssids" ] || fail 'empty exclusion list kept'
+cfg host 'bad..host' stock none
+N apply >/dev/null; [ "$(mode)" = opportunistic ] || fail 'bad host did not fall back to automatic'
+cfg auto none stock none
+[ "$(ASB_PDNS_TRANSPORT=mobile N apply)" = 'pdns|stock|mobile' ] || fail 'mobile stock'
+[ "$(mode)" = opportunistic ] && [ ! -e "$S/global.private_dns_specifier" ] || fail 'mobile stock did not restore the pre-ASB mode and server'
+N apply >/dev/null
+cfg stock none stock none
+[ "$(N apply)" = 'pdns|stock|restored' ] || fail 'both stock after a change'
+[ "$(mode)" = opportunistic ] && [ ! -e "$S/global.private_dns_specifier" ] || fail 'both stock did not restore'
+[ ! -e "$T/state/pdns.watch" ] && [ ! -e "$T/state/pdns.applied" ] || fail 'both stock kept state'
+o="$(N probe)"; [ "$o" = 'ok|readback' ] || fail "probe: $o"
+[ "$(mode)" = opportunistic ] && [ ! -e "$S/global.private_dns_specifier" ] || fail 'the probe left a change'
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+W() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
+W set pdns_wifi_host dns.example.org "$T/w/state/snap" >/dev/null || fail 'writer refused a host'
+for v in 'https://x.org' 'x' '-x.org.' 'a..b'; do
+  if W set pdns_wifi_host "$v" "$T/w/state/snap" >/dev/null 2>&1; then fail "writer took $v"; fi
+done
+grep -q 'pdns.watch' "$ROOT/runtime/asb_net_routes.sh" || fail 'route watcher does not re-apply on network change'
+grep -q 'asb_private_dns.sh" stock' "$ROOT/uninstall.sh" || fail 'uninstall does not restore private DNS'
+echo 'PASS private DNS N3: Wi-Fi and mobile modes, a hashed per-network exception, bad host falls back to automatic, both Stock and uninstall restore the mode and server from before ASB, the probe leaves nothing'
+)
+
+t_wifi_leave_dbm_n5() (
+# Plan N5: the leave level is a bounded setting and the live signal reads the connected link.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_n5.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL Wi-Fi leave level N5: $*" >&2; exit 1; }
+M="$T/mod"
+mkdir -p "$M/runtime" "$M/config" "$T/proc/net" "$T/bin" "$T/state"
+cp "$ROOT/runtime/asb_wifi_fallback.sh" "$M/runtime/"
+printf 'net_wifi_leave_dbm=-80\n' > "$M/config/governor.conf"
+printf '#!/bin/sh\n[ "$1" = wifi ] && [ -f "$DUMP" ] && cat "$DUMP"\nexit 0\n' > "$T/bin/dumpsys"
+chmod +x "$T/bin/dumpsys"
+export PATH="$T/bin:$PATH" MODDIR="$M" ASB_WIFI_FALLBACK_PROC_ROOT="$T/proc" ASB_WIFI_FALLBACK_STATE_DIR="$T/state" DUMP="$T/dump"
+F() { sh "$M/runtime/asb_wifi_fallback.sh" "$@"; }
+if o="$(F probe)"; then fail 'probe passed with no signal source'; fi
+[ "$o" = 'absent|no_rssi_source' ] || fail "no source: $o"
+[ "$(F rssi)" = 'rssi=' ] || fail 'rssi without a source'
+printf 'Wi-Fi is enabled\nmWifiInfo SSID: "home", BSSID: x, RSSI: -71, Link speed: 200Mbps\n' > "$T/dump"
+[ "$(F probe)" = 'ok|dumpsys_wifi' ] || fail 'dumpsys probe'
+[ "$(F rssi)" = 'rssi=-71' ] || fail "dumpsys rssi: $(F rssi)"
+cat > "$T/proc/net/wireless" <<'W'
+Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
+ face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22
+ wlan0: 0000   47.  -63.  -256        0      0      0      0      0        0
+W
+[ "$(F probe)" = 'ok|proc_net_wireless' ] || fail 'kernel probe'
+[ "$(F rssi)" = 'rssi=-63' ] || fail 'kernel rssi is not preferred'
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+W() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
+W set net_wifi_leave_dbm -75 "$T/w/state/snap" >/dev/null || fail 'writer refused -75'
+for v in -59 -96 x; do
+  if W set net_wifi_leave_dbm "$v" "$T/w/state/snap" >/dev/null 2>&1; then fail "writer took $v"; fi
+done
+grep -q '_cfg net_wifi_leave_dbm' "$ROOT/runtime/asb_wifi_fallback.sh" || fail 'the watcher does not read the level'
+grep -q 'net_wifi_leave_dbm=-80' "$ROOT/config/governor.conf.shipped" || fail 'shipped level is not -80'
+echo 'PASS Wi-Fi leave level N5: -95..-60 dBm, the live signal comes from the kernel link first and the connected line of dumpsys second'
+)
+
+t_charge_limit_b1() (
+# Plan B1: a charge limit at night or always, 70-90 %, and "charge to 100 % once".
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/runtime/asb_night_charge.sh"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_b1.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL charge limit B1: $*" >&2; exit 1; }
+st() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+setup() {
+  rm -rf "$T/c"; mkdir -p "$T/c/mod/runtime" "$T/c/psy/battery" "$T/c/psy/usb" "$T/c/state"
+  cp "$ROOT/runtime/asb_probe.sh" "$T/c/mod/runtime/"
+  printf 'night_charge_enable=1\ncharge_limit_mode=%s\ncharge_limit_pct=%s\n' "$1" "$2" > "$T/c/mod/config.tmp"
+  mkdir -p "$T/c/mod/config"; mv "$T/c/mod/config.tmp" "$T/c/mod/config/governor.conf"
+  printf 'boot-a\n' > "$T/c/boot"; printf '75\n' > "$T/c/psy/battery/capacity"; printf 'Charging\n' > "$T/c/psy/battery/status"
+  printf '1\n' > "$T/c/psy/usb/online"
+}
+limit() { printf '100\n' > "$T/c/psy/battery/charge_control_limit_max"; printf '100\n' > "$T/c/psy/battery/charge_control_limit"; }
+nc() { MODDIR="$T/c/mod" ASB_NC_PSY="$T/c/psy/battery" ASB_NC_STATE="$T/c/state" ASB_NC_OPLUS="$T/c/oplus" \
+  ASB_NC_BOOTID="$T/c/boot" ASB_NC_NOW_MIN="${NOW:-720}" sh "$H" "$@"; }
+setup night 85; limit
+NOW=720; o="$(nc apply)"; [ "$(st "$o" state)" = released ] || fail "night mode at noon: $o"
+[ "$(cat "$T/c/psy/battery/charge_control_limit")" = 100 ] || fail 'night mode held at noon'
+setup always 85; limit
+NOW=720; o="$(nc apply)"; [ "$(st "$o" state)" = holding ] || fail "always mode at noon: $o"
+[ "$(cat "$T/c/psy/battery/charge_control_limit")" = 85 ] || fail 'always mode did not hold at 85'
+o="$(nc status)"; [ "$(st "$o" mode)" = always ] && [ "$(st "$o" target)" = 85 ] || fail "status: $o"
+o="$(nc full-once)"; [ "$o" = 'result=full_once' ] || fail "full once: $o"
+[ "$(cat "$T/c/psy/battery/charge_control_limit")" = 100 ] || fail 'full once did not lift the limit'
+[ "$(st "$(nc status)" full_once)" = 1 ] || fail 'status full_once'
+nc apply >/dev/null; [ "$(cat "$T/c/psy/battery/charge_control_limit")" = 100 ] || fail 'full once ended while plugged'
+printf '0\n' > "$T/c/psy/usb/online"; printf 'Discharging\n' > "$T/c/psy/battery/status"
+nc apply >/dev/null
+[ ! -e "$T/c/state/night_charge.full_once" ] || fail 'full once kept after unplug'
+[ "$(nc full-once)" = 'result=not_plugged' ] || fail 'full once without a charger'
+[ "$(nc probe)" = 'ok|readback' ] || fail 'probe on the limit node'
+sed -i 's/^night_charge_enable=1/night_charge_enable=0/' "$T/c/mod/config/governor.conf"
+printf '1\n' > "$T/c/psy/usb/online"; printf 'Charging\n' > "$T/c/psy/battery/status"
+nc apply >/dev/null
+[ "$(cat "$T/c/psy/battery/charge_control_limit")" = 100 ] || fail 'off did not hand the node back'
+# A switch interface: hold at or above the target, resume 3 points below it in "always".
+setup always 80
+printf '1\n' > "$T/c/psy/battery/charging_enabled"
+printf '81\n' > "$T/c/psy/battery/capacity"
+nc apply >/dev/null; [ "$(cat "$T/c/psy/battery/charging_enabled")" = 0 ] || fail 'switch did not stop at 81 %'
+printf '78\n' > "$T/c/psy/battery/capacity"
+nc tick >/dev/null; [ "$(cat "$T/c/psy/battery/charging_enabled")" = 0 ] || fail 'switch resumed inside the 3-point gap'
+printf '76\n' > "$T/c/psy/battery/capacity"
+nc tick >/dev/null; [ "$(cat "$T/c/psy/battery/charging_enabled")" = 1 ] || fail 'switch did not resume below the gap'
+setup always 80
+if o="$(nc probe)"; then fail 'probe passed without a node'; fi
+[ "$o" = 'absent|no_standard_charge_node' ] || fail "no node: $o"
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+W() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
+W set charge_limit_pct 90 "$T/w/state/snap" >/dev/null || fail 'writer refused 90'
+for p in 'charge_limit_pct 95' 'charge_limit_pct 60' 'charge_limit_mode day'; do
+  if W set $p "$T/w/state/snap" >/dev/null 2>&1; then fail "writer took $p"; fi
+done
+echo 'PASS charge limit B1: night or always, 70-90 %, a 3-point resume gap in always, full once lifts the hold until unplug, off hands the node back, standard power-supply nodes only'
+)
+
+t_auto_thresholds_b4() (
+# Plan B4: the auto-battery levels and quiet-night hours are WebUI settings with safe bounds.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_b4.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL auto thresholds B4: $*" >&2; exit 1; }
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+C="$T/w/mod/config/governor.conf"
+W() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
+W set-many auto_battery_low_pct 15 auto_battery_high_pct 70 >/dev/null || fail 'valid pair refused'
+grep -qx 'auto_battery_low_pct=15' "$C" && grep -qx 'auto_battery_high_pct=70' "$C" || fail 'pair not written'
+before="$(cksum < "$C")"
+if W set auto_battery_low_pct 70 >/dev/null 2>&1; then fail 'low equal to high accepted'; fi
+if W set-many auto_battery_low_pct 50 auto_battery_high_pct 40 >/dev/null 2>&1; then fail 'low above high accepted'; fi
+[ "$(cksum < "$C")" = "$before" ] || fail 'a refused pair changed the config'
+W set-many night_quiet_hour_start 22 night_quiet_hour_end 7 >/dev/null || fail 'quiet hours across midnight refused'
+if W set night_quiet_hour_start 24 >/dev/null 2>&1; then fail 'hour 24 accepted'; fi
+python3 - "$ROOT/webroot/index.html" <<'PY' || fail 'WebUI bounds'
+import re, sys
+h = open(sys.argv[1], encoding='utf-8').read()
+for k, lo, hi in (('auto_battery_low_pct', 5, 50), ('auto_battery_high_pct', 10, 90), ('night_quiet_hour_start', 0, 23), ('night_quiet_hour_end', 0, 23)):
+    m = re.search(r"\{ key:'%s', type:'range'[^}]*?min:(-?\d+), max:(-?\d+)" % k, h)
+    assert m and (int(m.group(1)), int(m.group(2))) == (lo, hi), k
+r = h[h.index('function cfgConflictResolve'):]
+r = r[:r.index('\n}\n')]
+assert 'auto_battery_low_pct' in r and 'auto_battery_high_pct' in r, 'no low < high guard'
+PY
+grep -q 'auto_battery_low_pct' "$ROOT/src/asb_config.h" || fail 'the governor no longer reads the low level'
+echo 'PASS auto thresholds B4: low stays below high in the writer and the WebUI, hours 0-23 across midnight, refused pairs change nothing'
+)
+
+t_saver_step_b5() (
+# Plan B5: Android's battery saver with the Battery profile, owned through a ledger.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_b5.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL battery saver B5: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config" "$T/state"
+_s3_fake_settings "$T/bin"
+cat > "$T/bin/cmd" <<'MOCK'
+#!/bin/sh
+[ "$1" = power ] || exit 1
+case "${2:-}" in
+  '') echo '  set-mode MODE'; echo '    sets the power save mode' ;;
+  set-mode) [ "${FAIL_CMD:-0}" = 1 ] && exit 0; printf '%s\n' "$3" > "$S/global.low_power" ;;
+esac
+MOCK
+chmod +x "$T/bin/cmd"
+cp "$ROOT/runtime/asb_battery_saver.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_probe.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_BS_CONF="$M/config/governor.conf" ASB_BS_STATE="$T/state"
+printf '30000\n' > "$S/system.screen_off_timeout"
+printf '0\n' > "$S/global.low_power"
+B() { sh "$M/runtime/asb_battery_saver.sh" "$@"; }
+lp() { cat "$S/global.low_power"; }
+printf 'auto_battery_saver=0\n' > "$ASB_BS_CONF"
+[ "$(B enter)" = 'saver|off|disabled' ] || fail 'disabled'
+printf 'auto_battery_saver=1\n' > "$ASB_BS_CONF"
+[ "$(B enter)" = 'saver|on|asb' ] && [ "$(lp)" = 1 ] || fail 'enter'
+[ "$(B enter)" = 'saver|holding|asb' ] || fail 'second enter'
+[ "$(B leave)" = 'saver|off|restored' ] && [ "$(lp)" = 0 ] || fail 'leave'
+[ ! -e "$T/state/battery_saver.ledger" ] || fail 'ledger kept'
+printf '1\n' > "$S/global.low_power"
+[ "$(B enter)" = 'saver|untouched|user_on' ] || fail 'user saver'
+[ "$(B leave)" = 'saver|untouched|not_owned' ] && [ "$(lp)" = 1 ] || fail 'a saver the user turned on was turned off'
+printf '0\n' > "$S/global.low_power"
+B enter >/dev/null; printf '0\n' > "$S/global.low_power"
+[ "$(B leave)" = 'saver|released|user_changed' ] && [ "$(lp)" = 0 ] || fail 'user change while owned'
+if o="$(FAIL_CMD=1 B enter)"; then fail 'refused saver reported success'; fi
+[ "$o" = 'saver|failed|readback' ] && [ ! -e "$T/state/battery_saver.ledger" ] || fail "refused saver: $o"
+[ "$(B apply)" = 'saver|idle|waiting_for_low_battery' ] || fail 'apply without the Battery profile'
+: > "$T/state/auto_battery_origin"
+[ "$(B apply)" = 'saver|on|asb' ] || fail 'apply while auto battery holds the profile'
+printf 'auto_battery_saver=0\n' > "$ASB_BS_CONF"
+[ "$(B apply)" = 'saver|off|restored' ] && [ "$(lp)" = 0 ] || fail 'switching the option off did not restore'
+o="$(B probe)"; [ "$o" = 'ok|readback' ] && [ "$(lp)" = 0 ] || fail "probe: $o"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/cmd"
+if o="$(B probe)"; then fail 'probe passed without set-mode'; fi
+[ "$o" = 'absent|no_power_set_mode' ] || fail "no set-mode: $o"
+grep -q 'asb_battery_saver.sh' "$ROOT/apply_profile.sh" || fail 'profile switch does not step the saver'
+grep -q 'asb_battery_saver.sh" leave' "$ROOT/uninstall.sh" || fail 'uninstall does not release the saver'
+echo 'PASS battery saver B5: on with the Battery profile, off on the way back, a saver the user turned on is never touched, a refused write is reported and not owned'
+)
+
+t_night_maint_s3() (
+# Plan S3: one-shot night maintenance, every 3 days, screen off, charging, at least 50 %.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_s3.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL night maintenance S3: $*" >&2; exit 1; }
+M="$T/mod"
+mkdir -p "$M/runtime" "$M/config" "$T/state" "$T/psy/battery" "$T/psy/usb" "$T/bin"
+cp "$ROOT/runtime/asb_maintenance.sh" "$M/runtime/"
+cat > "$M/runtime/asb_junk_cleanup.sh" <<'J'
+echo "keep_trash=${ASB_JUNK_KEEP_TRASH:-0}" > "$MARK/junk"
+echo 'junk_cleanup|result|state=done'
+J
+cat > "$T/bin/sm" <<'MOCK'
+#!/bin/sh
+case "${1:-}" in
+  '') [ "${NO_FSTRIM:-0}" = 1 ] || echo 'usage: sm fstrim'; exit 0 ;;
+  fstrim) echo trim > "$MARK/fstrim"; [ "${SCREEN_ON_DURING:-0}" = 1 ] && echo 'screen=1' > "$SCREEN_F"; exit 0 ;;
+esac
+MOCK
+chmod +x "$T/bin/sm"
+export PATH="$T/bin:$PATH" MODDIR="$M" MARK="$T" SCREEN_F="$T/screen" ASB_MT_CONF="$M/config/governor.conf" ASB_MT_STATE="$T/state" \
+  ASB_MT_PSY="$T/psy" ASB_MT_SCREEN="$T/screen" ASB_MT_NOW=1000000 ASB_MT_HOUR=3 ASB_MT_ZRAM_OUT="$T/zram" ASB_MT_AOT_LOG="$T/aot"
+echo 'screen=0' > "$T/screen"; echo 1 > "$T/psy/usb/online"; echo 80 > "$T/psy/battery/capacity"
+X() { sh "$M/runtime/asb_maintenance.sh" "$@"; }
+printf 'night_maint_enable=0\n' > "$ASB_MT_CONF"
+[ "$(X tick)" = 'maintenance|idle|disabled' ] || fail 'disabled'
+X status | grep -qx 'result=never' || fail 'status before a run'
+printf 'night_maint_enable=1\n' > "$ASB_MT_CONF"
+[ "$(ASB_MT_HOUR=14 X tick)" = 'maintenance|idle|not_night' ] || fail 'daytime'
+echo 40 > "$T/psy/battery/capacity"
+[ "$(X tick)" = 'maintenance|idle|battery_low' ] || fail 'low battery'
+echo 80 > "$T/psy/battery/capacity"; echo 'screen=1' > "$T/screen"
+[ "$(X tick)" = 'maintenance|idle|not_charging_screen_off' ] || fail 'screen on'
+echo 'screen=0' > "$T/screen"; echo 0 > "$T/psy/usb/online"; echo Discharging > "$T/psy/battery/status"
+[ "$(X tick)" = 'maintenance|idle|not_charging_screen_off' ] || fail 'unplugged'
+echo 1 > "$T/psy/usb/online"
+[ "$(X tick)" = 'maintenance|done|fstrim:requested,junk:done' ] || fail 'run'
+[ "$(cat "$T/junk")" = keep_trash=1 ] || fail 'cleanup touched the recycle bin'
+grep -qx 'last_done=1000000' "$T/state/maintenance.last" || fail 'last_done'
+[ "$(ASB_MT_NOW=1100000 X tick)" = 'maintenance|idle|not_due' ] || fail 'ran again inside 3 days'
+rm -f "$T/junk"
+o="$(ASB_MT_NOW=1300000 SCREEN_ON_DURING=1 X tick)"
+[ "$o" = 'maintenance|aborted_screen_on|fstrim:requested' ] || fail "screen on during the run: $o"
+[ ! -e "$T/junk" ] || fail 'the run went on after the screen came on'
+grep -qx 'last_done=1000000' "$T/state/maintenance.last" || fail 'an aborted run counted as done'
+X status | grep -qx 'result=aborted_screen_on' || fail 'status after an abort'
+mkdir "$T/state/maintenance.lock"
+[ "$(X run)" = 'maintenance|busy|' ] || fail 'lock'
+rmdir "$T/state/maintenance.lock"
+[ "$(X probe)" = 'ok|fstrim_command' ] || fail 'probe'
+if o="$(NO_FSTRIM=1 X probe)"; then fail 'probe passed without fstrim'; fi
+[ "$o" = 'absent|no_fstrim_command' ] || fail "no fstrim: $o"
+if grep -nE 'while (true|:)|sleep [0-9]' "$ROOT/runtime/asb_maintenance.sh"; then fail 'maintenance has a polling loop'; fi
+grep -q 'asb_maintenance.sh" tick' "$ROOT/service.sh" || fail 'service does not offer the hourly tick'
+echo 'PASS night maintenance S3: off by default, 01-05 h, 3 days apart, on charge, screen off, at least 50 %, stops when the screen comes on, recycle bin kept, no polling worker'
+)
+
+t_action_button_s5() (
+# Plan S5: the Action button runs the chosen task; report stays the default.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_s5.XXXXXX")"
+_victim=""
+trap '[ -n "$_victim" ] && kill "$_victim" 2>/dev/null; rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL action button S5: $*" >&2; exit 1; }
+M="$T/mod"
+mkdir -p "$M/runtime/i18n" "$M/config" "$T/bin"
+cp "$ROOT/action.sh" "$M/"
+printf '#!/bin/sh\necho "$1" > "%s/applied"\n' "$T" > "$M/apply_profile.sh"
+printf 'battery\n' > "$M/current_profile"
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/settings"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/getprop"
+chmod +x "$T/bin/settings" "$T/bin/getprop"
+export PATH="$T/bin:$PATH" MODDIR="$M"
+A() { printf 'action_button=%s\n' "$1" > "$M/config/governor.conf"; sh "$M/action.sh" 2>&1; }
+o="$(A reapply)"
+[ "$(cat "$T/applied")" = battery ] || fail 'reapply did not run the current profile'
+case "$o" in *'Applying the profile again: battery'*Done*'Action button is set in ASB'*) ;; *) fail "reapply output: $o" ;; esac
+sleep 30 & _victim=$!
+printf '#!/bin/sh\n[ "$1" = com.android.systemui ] && echo %s\n' "$_victim" > "$T/bin/pidof"; chmod +x "$T/bin/pidof"
+o="$(A sysui)"
+case "$o" in *Restarting*Done*) ;; *) fail "sysui output: $o" ;; esac
+sleep 0.2; case "$(awk '{print $3}' "/proc/$_victim/stat" 2>/dev/null)" in ''|Z) ;; *) fail 'system UI process not restarted' ;; esac
+_victim=""
+printf 'echo "camtools|peek_start|state=active|left=90|restart=ok"\n' > "$M/runtime/asb_camera_tools.sh"
+case "$(A camstock)" in *'stock for 90 s'*Done*) ;; *) fail 'camstock' ;; esac
+printf 'echo "camtools|peek_start|state=camera_busy"\n' > "$M/runtime/asb_camera_tools.sh"
+case "$(A camstock)" in *'Did not finish: camera_busy'*) ;; *) fail 'camstock busy' ;; esac
+for f in "$ROOT"/runtime/i18n/action_*.sh; do
+  for k in T_AB_REAPPLY T_AB_SYSUI T_AB_CAMSTOCK T_AB_DIAG T_AB_DIAG_DONE T_AB_DONE T_AB_FAILED T_AB_HINT; do
+    grep -q "^$k=" "$f" || fail "$k missing in ${f##*/}"
+  done
+done
+[ "$(ls "$ROOT"/runtime/i18n/action_*.sh | wc -l)" = 12 ] || fail 'action strings are not in 12 translations'
+grep -qx 'action_button=report' "$ROOT/config/governor.conf.shipped" || fail 'the default is not the report'
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+if MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" set action_button reboot >/dev/null 2>&1; then fail 'writer took reboot'; fi
+echo 'PASS action button S5: reapply, interface restart, camera stock for 90 s with its own result, report by default, 13 languages, closed vocabulary'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
