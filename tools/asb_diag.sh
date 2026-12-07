@@ -3890,6 +3890,13 @@ esac
 _slf=/dev/.asb/smart_lab.txt
 if [ -r "$_slf" ]; then
   P "  Smart lab            : smart_lab=$(cfg smart_lab) smart_lab_mem=$(cfg smart_lab_mem) · $(sed -n 's/^now|//p' "$_slf" | head -1 | tr '|' ' ')"
+  # Why blocks were not made pairs (since the governor started): their temperatures or charge
+  # levels too far apart, or something else (time apart, band, traffic).
+  _plx="$(sed -n 's/^pairx|//p' "$_slf" | head -1)"
+  if [ -n "$_plx" ]; then
+    _plv() { printf '%s\n' "$_plx" | tr '|' '\n' | sed -n "s/^$1=//p" | head -n 1; }
+    P "    pairs not made: temperature apart $(_plv temp_delta) · charge apart $(_plv charge_delta) · other (time apart, band, traffic) $(_plv other)"
+  fi
   # Smart V8 (U7): the KRILIKD kernel energy counter beside the charge counter in screen-off blocks.
   _kml="$(sed -n 's/^kmeter|//p' "$_slf" | head -1 | tr '|' ' ')"
   [ -n "$_kml" ] && NOTE "lab kernel meter (KRILIKD energy): $_kml - the same battery gauge, split into asleep and awake; it measures a block only when the charge counter file does not move"
