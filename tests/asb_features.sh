@@ -16261,7 +16261,10 @@ grep -q 'where=offload\*) P "  \[WARN\] music plays on a compress-offload output
 SVC="$ROOT/service.sh"
 grep -q '_dsp_follow_ask() {' "$SVC" || f "service.sh has no follow ask"
 grep -q 'case "+$_f+" in \*"+$_now+"\*) _dsp_follow_ask "$_now" ;; esac' "$SVC" || f "the filtered watcher does not ask on playback start / route change"
-grep -q '\[ "$_aa_sig" != "$_all_sig" \] && _dsp_follow_ask ""' "$SVC" || f "outputs=all never asks"
+# outputs=all: one look per stream that opened or moved (DSP plan D1/D2 put the start look and
+# the signal before it in the same block).
+awk '/if \[ -n "\$_aa_sig" \] && \[ "\$_aa_sig" != "\$_all_sig" \]; then/ { on = 1; next }
+     on && /_dsp_follow_ask ""/ { ok = 1; exit } on && /^          fi$/ { exit } END { exit !ok }' "$SVC" || f "outputs=all never asks"
 grep -q 'where=stranded\*) _f "       $T_A_ON_STRAND"' "$ROOT/action.sh" || f "action.sh still says processed for a stranded effect"
 grep -q 'where=direct\*) _f "       $T_A_ON_DIRECT"' "$ROOT/action.sh" || f "action.sh still says processed for a direct output"
 grep -q 'effect vs music output: $_dsp_wh' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show where the effect is"
@@ -16296,7 +16299,8 @@ t_dsp_route_eq_runtime() (
 #     namespaces, leaves them for the call link, and says whether a band moved;
 #  2. the REAL watcher loop (virtual time) with outputs=all publishes the new route and asks for
 #     its EQ once per stream event - within 10 s when the outputs' EQs differ, within the
-#     minute when they do not - and the filtered watcher asks on every route change too.
+#     minute when they do not; since DSP plan D2 within 5 s with the screen on either way - and
+#     the filtered watcher asks on every route change too.
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -16427,12 +16431,258 @@ n="$(wc -l < "$T/w_differ/dumps")"; [ "$n" -le 4 ] || f "outputs=all: $n audio d
 w="$(awk '$1 >= 600 && $1 <= 615' "$T/w_differ/wakes" | wc -l)"; [ "$w" -ge 1 ] || f "outputs=all: the attacher was not woken for the new EQ"
 [ "$(cat "$T/w_differ/props/persist.asb.dsp.route_allowed" 2>/dev/null)" = 0 ] && [ "$(cat "$T/w_differ/props/persist.asb.dsp.inactive_reason")" = route_call_not_in_all ] || f "outputs=all: the call link reads as processed"
 run same
-t="$(at same routes bt 600)"; [ -n "$t" ] && [ "$t" -le 660 ] || f "outputs=all, equal EQs: Bluetooth published at ${t:-never}, want within the minute"
+t="$(at same routes bt 600)"; [ -n "$t" ] && [ "$t" -le 606 ] || f "outputs=all, equal EQs, screen on: Bluetooth published at ${t:-never}, want within 5 s (DSP plan D2)"
 grep -q 'route-eq bt$' "$T/w_same/eq" || f "outputs=all, equal EQs: the route EQ was not asked for"
 run filtered
 grep -q 'route-eq bt$' "$T/w_filtered/eq" && grep -q 'route-eq wired$' "$T/w_filtered/eq" || f "filtered watcher: the route EQ was not asked for on route changes ($(tr '\n' ';' < "$T/w_filtered/eq"))"
 [ "$(cat "$T/w_filtered/props/persist.asb.dsp.inactive_reason")" = route_call_not_in_bt+wired ] || f "filtered watcher: inactive_reason $(cat "$T/w_filtered/props/persist.asb.dsp.inactive_reason")"
-[ "$fail" = 0 ] && echo "PASS dsp route eq: speaker, USB DAC and Bluetooth each get their own EQ when the music moves, with outputs=all (within 10 s when the EQs differ, one dump per stream event) and with a filter; the call link keeps the media EQ"
+[ "$fail" = 0 ] && echo "PASS dsp route eq: speaker, USB DAC and Bluetooth each get their own EQ when the music moves, with outputs=all (within 5 s with the screen on, one dump per stream event) and with a filter; the call link keeps the media EQ"
+exit "$fail"
+)
+
+t_dsp_start_latency_runtime() (
+# DSP plan stage 0 (D1 latency journal, D2 signal at every music start, D8 budget).
+#
+# The owner hears the DSP arrive "about 5 s" after the music, sometimes. Two of the five late
+# paths the plan found are decided by scripts:
+#   A. a dsp_outputs filter, the effect released because the selected output was not in use:
+#      the route watcher looks every 5 s with the screen on, then dumps the audio service and
+#      signals the attacher;
+#   B. dsp_outputs=all: the kernel's PCM state was looked at once a minute and the attacher got
+#      no signal at all unless the route changed (its own check is every 30 s).
+# Checked here, the REAL watcher loop cut out of service.sh in virtual time (fake sleep advances
+# the clock, fake /proc/asound, fake dumpsys / getprop / pkill, the REAL asb_audio_activity.sh
+# and asb_dsp_live.sh):
+#  - budget: with the screen on, from the second the kernel shows the stream RUNNING to the
+#    attacher's signal and to the follow look being asked for, at most 5 s in both modes, at
+#    every phase of the 5 s look;
+#  - the start look: one AudioFlinger look per start, taken before the signal, handed to the
+#    follow look with the mode, how long the start could have gone unseen and the signal time;
+#  - D2 costs nothing while nothing plays (no dump, no signal, no follow look for ten minutes of
+#    screen-on silence), the screen-off minute is unchanged, a DSP that is off keeps the minute,
+#    and a second stream opening next to the music also wakes the attacher (not journalled).
+# Then the REAL asb_dsp_follow.sh on a fake clock writes one journal line per start with the path
+# the effect took (ready / signal / android / restart / offload / direct / off / stopped / failed)
+# and the seconds it took, keeps the last 20, and the action screen words the newest three in
+# all 13 languages; asbdiag prints the journal.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp start latency: $*" >&2; fail=1; }
+SVC="$ROOT/service.sh"
+body="$T/watch.sh"
+awk '/^  _prev_route=""$/ { on = 1 } on && /^\) >\/dev\/null 2>&1 &$/ { exit } on { print }' "$SVC" > "$body"
+grep -q '_dsp_start_look' "$body" || { echo "FAIL dsp start latency: watcher block not found" >&2; exit 1; }
+TB="$(printf '\t')"
+# AudioFlinger dumps: the effect on the Bluetooth mixer (held), or nowhere (released).
+mkaf() { # $1 file, $2 held|released, $3 bt standby
+  {
+    printf '%s\n' "Output thread 0xa, name AudioOut_25, tid 1, type 0 (MIXER):" "  Standby: yes" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)"
+    printf '%s\n' "Output thread 0xb, name AudioOut_9D, tid 2, type 0 (MIXER):" "  Standby: $3" "  Sample rate: 48000 Hz" "  Output devices: 0x80 (AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)"
+    [ "$2" = held ] && printf '%s\n' "${TB}Effect ID 9:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       3     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350"
+  } > "$1"
+}
+for h in held released; do mkaf "$T/af_${h}_play" "$h" no; mkaf "$T/af_${h}_idle" "$h" yes; done
+
+# ---- 1. the watcher in virtual time ------------------------------------------------------------
+# run NAME OUTPUTS START SCREEN [ENABLE] [SECOND] - music (pcm1p RUNNING, STREAM_MUSIC on Bluetooth)
+# from virtual second START on; SECOND opens a second stream (pcm2p) next to it. Ends at START+120
+# (or RUN_END).
+run() {
+  S="$T/w_$1"; rm -rf "$S"; mkdir -p "$S/mod/config" "$S/mod/runtime" "$S/props" "$S/snd"
+  cp "$ROOT/runtime/asb_audio_activity.sh" "$ROOT/runtime/asb_dsp_live.sh" "$S/mod/runtime/"
+  for _c in 0 1 2; do mkdir -p "$S/snd/card0/pcm${_c}p/sub0"; echo closed > "$S/snd/card0/pcm${_c}p/sub0/status"; done
+  printf 'dsp_outputs=%s\ndsp_loudness=25\n' "$2" > "$S/mod/config/governor.conf"
+  printf 'echo "$(cat "$MODDIR/../now") route=$1 j=${ASB_DSP_FOLLOW_J:-} pre=${ASB_DSP_J_PRE%%%% *} mode=${ASB_DSP_J_MODE:-} within=${ASB_DSP_J_WITHIN:-} sig=${ASB_DSP_J_SIG:-} lag=${ASB_DSP_J_LAG:-}" >> "$MODDIR/../follows"\n' > "$S/mod/runtime/asb_dsp_follow.sh"
+  : > "$S/mod/runtime/asb_audio_apply.sh"
+  echo "${5:-1}" > "$S/props/persist.asb.dsp.enable"
+  af=held; echo bt > "$S/props/persist.asb.dsp.route"
+  [ "$2" = all ] || { af=released; echo speaker > "$S/props/persist.asb.dsp.route"; }
+  echo "screen=$4" > "$S/state"
+  {
+    echo "S='$S'; MODDIR=\"\$S/mod\"; START=$3; END=${RUN_END:-$(( $3 + 120 ))}; SECOND=${6:-999999}; SCR=$4; AF='$T/af_$af'"
+    echo "ASB_DSP_ROUTE_SEEN=\"\$S/seen\"; ASB_DSP_ENABLE_FILE=\"\$S/no_enable_file\"; ASB_DSP_TH_STATE=\"\$S/th\"; ASB_DSP_TH_BAT=\"\$S/nobat\""
+    echo "ASB_AUDIO_ASOUND=\"\$S/snd\"; ASB_AUDIO_STATE=\"\$S/state\"; ASB_AUDIO_PROC=\"\$S/proc\"; export ASB_AUDIO_ASOUND ASB_AUDIO_STATE ASB_AUDIO_PROC"
+    cat <<'X'
+unset SECONDS; SECONDS=0
+_play() { [ "$SECONDS" -ge "$START" ]; }
+_world() {
+  echo "$SECONDS" > "$S/now"
+  if _play; then printf 'state: RUNNING\nowner_pid   : 1\n' > "$S/snd/card0/pcm1p/sub0/status"; fi
+  if [ "$SECONDS" -ge "$SECOND" ]; then printf 'state: RUNNING\n' > "$S/snd/card0/pcm2p/sub0/status"; fi
+  return 0
+}
+sleep() { wait; echo "$SECONDS $1" >> "$S/sleeps"; _s=$1; while [ "$_s" -gt 0 ]; do SECONDS=$((SECONDS + 1)); _s=$((_s - 1)); _world; done; [ "$SECONDS" -gt "$END" ] && { wait; exit 0; }; return 0; }
+getprop() { cat "$S/props/$1" 2>/dev/null; }
+resetprop() { [ "$1" = -n ] && shift; printf '%s' "$2" > "$S/props/$1"; return 0; }
+setprop() { resetprop -n "$@"; }
+pkill() { echo "$SECONDS $*" >> "$S/wakes"; return 0; }
+killall() { return 0; }
+asb_log() { :; }
+asb_screen_state() { [ "$SCR" = 1 ] && echo true || echo false; }
+dumpsys() {
+  echo "$SECONDS $1" >> "$S/dumps"
+  case "$1" in
+    audio)
+      if _play; then
+        printf '%s\n' '- STREAM_MUSIC:' '   Devices: bt_a2dp(80)' '- STREAM_ALARM:' '   Devices: speaker(2)'
+        printf '%s\n' '  AudioPlaybackConfiguration piid:1 type:android.media.AudioTrack state:started'
+      else
+        printf '%s\n' '- STREAM_MUSIC:' '   Devices: speaker(2)'
+      fi ;;
+    media.audio_flinger) if _play; then cat "${AF}_play"; else cat "${AF}_idle"; fi ;;
+  esac
+  return 0
+}
+_world
+X
+    cat "$body"
+  } > "$S/run.sh"
+  : > "$S/wakes"; : > "$S/dumps"; : > "$S/follows"; : > "$S/sleeps"
+  sh "$S/run.sh" >/dev/null 2>&1
+}
+first() { awk -v a="$3" '$1 >= a { print $1; exit }' "$T/w_$1/$2" 2>/dev/null; }
+
+for mode in bt all; do
+  for ph in 0 1 2 3 4; do
+    st=$((100 + ph)); n="${mode}_$ph"
+    run "$n" "$mode" "$st" 1
+    w="$(first "$n" wakes "$st")"
+    [ -n "$w" ] && [ $((w - st)) -le 5 ] || f "outputs=$mode, screen on, music from ${st} s: the attacher was signalled at ${w:-never} (budget 5 s)"
+    fl="$(awk -v a="$st" '$1 >= a && / j=1 / { print; exit }' "$T/w_$n/follows")"
+    ft="${fl%% *}"
+    [ -n "$fl" ] && [ $((ft - st)) -le 5 ] || f "outputs=$mode, music from ${st} s: no journalled follow look within 5 s ($(head -3 "$T/w_$n/follows" | tr '\n' ';'))"
+    case "$mode:$fl" in
+      all:*" route= j=1 pre=where=on_music mode=all "*|bt:*" route=bt j=1 pre=where=none mode=bt "*) ;;
+      *) f "outputs=$mode: start look not handed over: $fl" ;;
+    esac
+    wi="$(printf '%s\n' "$fl" | sed -n 's/.* within=\([0-9?]*\) .*/\1/p')"
+    case "$wi" in [0-5]) ;; *) f "outputs=$mode: within=$wi for a start seen on a 5 s look" ;; esac
+    printf '%s\n' "$fl" | grep -q ' sig=0 ' || f "outputs=$mode: signal not taken right at the start: $fl"
+    na="$(grep -c ' media.audio_flinger$' "$T/w_$n/dumps")"
+    [ "$na" = 1 ] || f "outputs=$mode: $na AudioFlinger looks for one music start (want 1)"
+    af="$(awk '$2 == "media.audio_flinger" { print $1; exit }' "$T/w_$n/dumps")"
+    [ -n "$af" ] && [ "$af" -le "$w" ] || f "outputs=$mode: the start look came after the signal (look ${af:-none}, signal $w)"
+  done
+done
+# Screen-on silence with outputs=all, ten minutes: the 5 s look reads files and nothing else.
+RUN_END=600 run quiet all 999999 1
+[ ! -s "$T/w_quiet/dumps" ] && [ ! -s "$T/w_quiet/wakes" ] && [ ! -s "$T/w_quiet/follows" ] \
+  || f "outputs=all, screen on, nothing playing: dumps=$(wc -l < "$T/w_quiet/dumps") wakes=$(wc -l < "$T/w_quiet/wakes") follows=$(wc -l < "$T/w_quiet/follows")"
+awk '$2 != 5 { bad = 1 } END { exit bad }' "$T/w_quiet/sleeps" || f "outputs=all, screen on: the look is not every 5 s ($(sort -u -k2 "$T/w_quiet/sleeps" | head -3 | tr '\n' ';'))"
+# Screen off: the minute stays; a start in the dark is still seen within it.
+run dark all 100 0
+awk '$2 != 60 { bad = 1 } END { exit bad }' "$T/w_dark/sleeps" || f "outputs=all, screen off: the look is no longer once a minute"
+w="$(first dark wakes 100)"; [ -n "$w" ] && [ "$w" -le 160 ] || f "outputs=all, screen off: start at 100 s signalled at ${w:-never}, want within the minute"
+# DSP off: the minute, nothing else.
+run off all 100 1 0
+awk '$2 != 60 { bad = 1 } END { exit bad }' "$T/w_off/sleeps" && [ ! -s "$T/w_off/wakes" ] || f "outputs=all, DSP off: the look left the minute or signalled"
+# A second stream next to the music wakes the attacher, unjournalled (it is not a music start).
+run second all 100 1 1 160
+w="$(first second wakes 160)"; [ -n "$w" ] && [ $((w - 160)) -le 5 ] || f "outputs=all: a second stream opening at 160 s did not wake the attacher (${w:-never})"
+n="$(grep -c ' j=1 ' "$T/w_second/follows")"; [ "$n" = 1 ] || f "outputs=all: $n journalled looks for one music start and one extra stream"
+
+# ---- 2. the follow look on a fake clock writes the journal --------------------------------------
+mk() { # same thread layout as t_dsp_follow_runtime
+  {
+    printf '%s\n' "Output thread 0xa, name AudioOut_25, tid 1, type 0 (MIXER):" "  Standby: $5" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)"
+    [ "$2" = spk ] && printf '%s\n' "${TB}Effect ID 7:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       2     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350"
+    printf '%s\n' "Output thread 0xb, name AudioOut_9D, tid 2, type $3:" "  Standby: $4" "  Sample rate: 192000 Hz" "  Output devices: 0x80 (AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)"
+    [ "$2" = bt ] && printf '%s\n' "${TB}Effect ID 9:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       3     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350"
+  } > "$1"
+}
+mk "$T/stranded" spk '0 (MIXER)' no yes
+mk "$T/direct" spk '1 (DIRECT)' no yes
+mk "$T/onmusic" bt '0 (MIXER)' no yes
+mk "$T/idle" spk '0 (MIXER)' yes yes
+mk "$T/none" x '0 (MIXER)' no yes
+mk "$T/offload" spk '4' no yes
+J="$T/journal"
+# fol NAME PRE TIMELINE AFTER_RESTART [DSPON] [RESTARTS] - TIMELINE "sec:phase ..." (the dump the
+# fake dumpsys serves from that fake second on); AFTER_RESTART is the phase a new attacher leaves.
+fol() {
+  S="$T/f_$1"; mkdir -p "$S/bin" "$S/mod/runtime" "$S/dev"
+  cp "$ROOT/runtime/asb_dsp_live.sh" "$ROOT/runtime/asb_dsp_follow.sh" "$S/mod/runtime/"
+  echo 1000 > "$S/clock"; : > "$S/timeline"
+  for e in $3; do echo "$(( 1000 + ${e%%:*} )) ${e#*:}" >> "$S/timeline"; done
+  printf '#!/bin/sh\nc=$(cat %s/clock); cat "%s/$(awk -v c="$c" '"'"'$1 <= c { p = $2 } END { print p }'"'"' %s/timeline)"\n' "$S" "$T" "$S" > "$S/bin/dumpsys"
+  printf '#!/bin/sh\nc=$(cat %s/clock); case "$1" in "+%%s %%H:%%M:%%S") echo "$c 10:$((c / 60 %% 60)):$((c %% 60))" ;; *) echo "$c" ;; esac\n' "$S" > "$S/bin/date"
+  printf '#!/bin/sh\n%s 0.05\nc=$(cat %s/clock); echo $((c + ${1%%%%.*})) > %s/clock\n' "$(command -v sleep)" "$S" "$S" > "$S/bin/sleep"
+  printf '#!/bin/sh\nexit 0\n' > "$S/bin/pkill"; cp "$S/bin/pkill" "$S/bin/killall"; cp "$S/bin/pkill" "$S/bin/resetprop"
+  printf '#!/bin/sh\n[ -n "%s" ]\n' "${ATTRUN:-}" > "$S/bin/pgrep"
+  printf '#!/bin/sh\ncase "$1" in persist.asb.dsp.enable) echo "%s" ;; persist.asb.dsp.gain_mb) echo 3000 ;; persist.asb.dsp.route_allowed) echo 1 ;; audio.offload.disable) echo false ;; *) echo bt ;; esac\n' "${5:-1}" > "$S/bin/getprop"
+  printf '#!/bin/sh\necho "$(cat %s/clock) %s" >> %s/timeline\n' "$S" "$4" "$S" > "$S/att"
+  chmod +x "$S/bin/"* "$S/att"
+  [ -n "${6:-}" ] && printf 'restarts=%s\nwin=%s\n' "$6" "$(date +%s)" > "$S/dev/follow"
+  PATH="$S/bin:$PATH" MODDIR="$S/mod" ASB_DSP_FOLLOW_STATE="$S/dev/follow" ASB_DSP_ATTACH_BIN="$S/att" \
+    ASB_DSP_FOLLOW_LOG="$S/events" ASB_DSP_OFFLOAD_STATE="$S/dev/offload" ASB_DSP_LATENCY_LOG="$J" \
+    ASB_DSP_FOLLOW_J=1 ASB_DSP_J_PRE="$2" ASB_DSP_J_MODE=all ASB_DSP_J_WITHIN=5 ASB_DSP_J_SIG=0 ASB_DSP_J_LAG=1 \
+    sh "$S/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
+  wait
+  tail -n 1 "$J"
+}
+chk() { # $1 case, $2 journal line, $3 path, $4 landed
+  case "$2" in
+    *" route=bt mode=all within=5 sig=0 "*" path=$3 landed=$4 result="*) ;;
+    *) f "journal, $1: want path=$3 landed=$4, got: $2" ;;
+  esac
+}
+chk ready "$(fol ready 'where=on_music eff=AudioOut_9D' '0:onmusic' onmusic)" ready 0
+# Not there at the start, there at the 2 s look (the attacher woke on the signal): 1 s lag + 2 s.
+chk signal "$(fol signal 'where=none' '0:none 2:onmusic' onmusic)" signal 3
+# Stranded at both looks, the attacher restarted (2 + 4 + 4 + 1 + 6 s) and the effect on the music.
+chk restart "$(fol restart 'where=none' '0:stranded' onmusic)" restart 18
+chk android "$(fol android 'where=none' '0:stranded 8:onmusic' onmusic)" android 11
+chk offload "$(fol offload 'where=none' '0:offload' onmusic)" offload 18
+chk direct "$(fol direct 'where=none' '0:direct' onmusic)" direct -
+chk off "$(fol off 'where=none' '0:none' onmusic 0)" off -
+chk stopped "$(fol stopped 'where=none' '0:idle' onmusic)" stopped -
+chk limit "$(fol limit 'where=none' '0:stranded' stranded 1 4)" failed -
+case "$(tail -n 1 "$J")" in *" result=limit"*) ;; *) f "journal: the follow result is not kept ($(tail -n 1 "$J"))" ;; esac
+case "$(head -n 1 "$J")" in "at=999 clock=10:16:40 route=bt mode=all within=5 sig=0 pre=on_music path=ready landed=0 result=ok") ;; *) f "journal line format: $(head -n 1 "$J")" ;; esac
+# Bounded: 20 lines, the newest kept. Unflagged looks (route changes, extra streams) write none.
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do fol "ring$i" 'where=on_music' '0:onmusic' onmusic >/dev/null; done
+[ "$(wc -l < "$J")" = 20 ] || f "journal not bounded to 20 lines: $(wc -l < "$J")"
+n0="$(wc -l < "$J")"; l0="$(tail -n 1 "$J")"
+S="$T/f_plain"; mkdir -p "$S"; cp -r "$T/f_ready/." "$S/"; rm -rf "$S/dev"; mkdir -p "$S/dev"
+PATH="$S/bin:$PATH" MODDIR="$S/mod" ASB_DSP_FOLLOW_STATE="$S/dev/follow" ASB_DSP_ATTACH_BIN="$S/att" ASB_DSP_FOLLOW_LOG="$S/events" \
+  ASB_DSP_OFFLOAD_STATE="$S/dev/offload" ASB_DSP_LATENCY_LOG="$J" sh "$S/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
+[ "$(tail -n 1 "$J")" = "$l0" ] && [ "$(wc -l < "$J")" = "$n0" ] || f "a look that was not a music start wrote a journal line"
+[ "$(sed -n 's/^result=//p' "$S/dev/follow")" = ok ] || f "the follow look itself changed without the journal"
+
+# ---- 3. the action screen (13 languages) and asbdiag ---------------------------------------------
+. "$ROOT/runtime/asb_dsp_live.sh"
+r="$(asb_dsp_latency_rows "$J" 3 | head -n 1)"
+case "$r" in "10:"*" bt 5 ready 0 ok") ;; *) f "latency rows: $r" ;; esac
+printf 'at=1 clock=09:00:00 route=bt mode=all within=5 sig=0 pre=none path=restart landed=18 result=reattached_on_music\nat=2 clock=09:01:00 route=speaker mode=bt within=? sig=0 pre=none path=failed landed=- result=limit\n' > "$T/j2"
+python3 - "$ROOT/action.sh" "$T/lat.sh" <<'PY'
+import pathlib, sys
+s = pathlib.Path(sys.argv[1]).read_text()
+a = s.index('  # DSP plan D1: the last three music starts from the latency journal')
+b = s.index('\n  fi\n', s.index('_f "         $T_A_LAT_ROW"', a)) + len('\n  fi\n')
+pathlib.Path(sys.argv[2]).write_text(s[a:b])
+PY
+grep -q 'asb_dsp_latency_rows "" 3' "$T/lat.sh" || f "action.sh block not found"
+for fl in "$ROOT/action.sh" "$ROOT"/runtime/i18n/action_*.sh; do
+  for k in HEAD:0 ROW:4 READY:0 SIG:1 MOVED:1 RESTART:1 OFFLOAD:1 DIRECT:0 OFF:0 STOP:0 FAIL:1; do
+    line="$(grep -m1 "^T_A_LAT_${k%:*}=" "$fl")"
+    [ -n "$line" ] || { f "T_A_LAT_${k%:*} missing in ${fl##*/}"; continue; }
+    n="$(printf '%s' "$line" | grep -o '%s' | wc -l)"; [ "$n" = "${k#*:}" ] || f "T_A_LAT_${k%:*} in ${fl##*/}: $n placeholders, want ${k#*:}"
+  done
+  out="$(sh -c '
+    eval "$(grep "^T_A_LAT_" "$1")"; [ "${1##*/}" = action.sh ] || eval "$(grep "^T_A_LAT_" "$2")"
+    _s() { _sfmt="$1"; shift; printf "$_sfmt" "$@"; }
+    _f() { _sfmt="$1"; shift; printf "$_sfmt\n" "$@"; }
+    MODDIR="$3"; ASB_DSP_LATENCY_LOG="$4"; . "$5"' _ "$ROOT/action.sh" "$fl" "$ROOT" "$T/j2" "$T/lat.sh" 2>&1)"
+  [ "$(printf '%s\n' "$out" | wc -l)" = 3 ] || f "action screen in ${fl##*/}: $(printf '%s' "$out" | head -4)"
+  printf '%s\n' "$out" | sed -n 2p | grep -q '09:01:00.*speaker.*limit' || f "action screen in ${fl##*/}: newest start not first or failure reason lost: $out"
+  printf '%s\n' "$out" | sed -n 3p | grep -q '09:00:00.*bt.* 5 .*18' || f "action screen in ${fl##*/}: restart row: $out"
+  printf '%s\n' "$out" | grep -q '%' && f "action screen in ${fl##*/}: unformatted placeholder: $out"
+done
+grep -q 'ASB_DSP_LATENCY_LOG:-/dev/.asb/dsp_latency' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not print the latency journal"
+grep -q 'DSP start paths: ' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not sum the start paths"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+[ "$fail" = 0 ] && echo "PASS dsp start latency: with the screen on the attacher is signalled and the follow look asked within 5 s of a music start in both modes (A: a filter, the effect released; B: all outputs, start on the published route), one AudioFlinger look per start taken before the signal, nothing while nothing plays, the screen-off minute kept; the journal records ready/signal/android/restart/offload/direct/off/stopped/failed with seconds, keeps 20 lines and reads in 13 languages"
 exit "$fail"
 )
 
