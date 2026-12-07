@@ -3624,7 +3624,7 @@ W="$ROOT/runtime/asb_wakelock_watch.sh"
 grep -q 'elif \[ "\$_act" = 1 \] && \[ "\$_s" -lt 600 \] 2>/dev/null && \[ "\$_h" != 1 \]; then' "$W" || fail "a two-minute holder can still be restricted"
 grep -q '^_wl_used_today() {' "$W" || fail "an app used today can be restricted"
 grep -q '^_wl_rules_migrate() {' "$W" || fail "old-rule restrictions never handed back"
-grep -q '_idle_due && _force=1 || continue' "$ROOT/service.sh" || fail "idle DSP route never refreshed"
+grep -Eq '(_idle_due|\{ _idle_due \|\| _ev_due; \}) && _force=1 \|\| continue' "$ROOT/service.sh" || fail "idle DSP route never refreshed"
 grep -q 'in the interval the screen changed state' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "screen-change traffic still silently dropped"
 grep -q "no ASB record of changing it" "$ROOT/tools/asb_diag.sh" || fail "avoid-bad-Wi-Fi owner not named"
 for t in test_dsp_route_idle_runtime.sh test_logkit_traffic_edge_runtime.sh; do
