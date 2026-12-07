@@ -99,20 +99,54 @@ if [ "$PROFILE_FLAG" = "auto" ]; then
   echo "$PROFILE" > /data/adb/asb/auto_switch_marker 2>/dev/null || true
 fi
 
+# Lock owners (issue #29). Both locks are directories with the holder's pid inside. A lock
+# is stale when that pid is no longer an apply_profile.sh process (dead, or the number given to
+# another process since), or when it has no pid and is older than a grace - the holder died
+# between mkdir and writing it. A crash used to leave the epoch lock (no owner at all) until a
+# reboot, and the worker lock whenever its pid was empty or reused.
+profile_lock_owner_live() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$1" >/dev/null 2>&1 || return 1
+  case "$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)" in *apply_profile.sh*) return 0 ;; esac
+  return 1
+}
+
+profile_lock_age() {
+  _la="$(stat -c %Y "$1" 2>/dev/null)"; _ln="$(date +%s 2>/dev/null)"
+  case "$_la" in ''|*[!0-9]*) echo 0; return 0 ;; esac
+  case "$_ln" in ''|*[!0-9]*) echo 0; return 0 ;; esac
+  echo $(( _ln - _la ))
+}
+
+profile_lock_stale() {
+  _lo="$(cat "$1/pid" 2>/dev/null)"
+  if [ -n "$_lo" ]; then
+    profile_lock_owner_live "$_lo" && return 1
+    return 0
+  fi
+  [ -d "$1" ] && [ "$(profile_lock_age "$1")" -ge "$2" ]
+}
+
 profile_next_epoch() {
   _tries=0
   _retry_sleep="${1:-1}"
   _max_tries="${2:-5}"
   while ! mkdir "$EPOCH_LOCK" 2>/dev/null; do
+    if profile_lock_stale "$EPOCH_LOCK" 5; then
+      rm -rf "$EPOCH_LOCK" 2>/dev/null
+      asb_log "epoch lock of a holder that is gone removed"
+      continue
+    fi
     _tries=$((_tries + 1))
     [ "$_tries" -ge "$_max_tries" ] && return 1
     sleep "$_retry_sleep"
   done
+  printf '%s\n' "$$" > "$EPOCH_LOCK/pid" 2>/dev/null
   _old="$(cat "$EPOCH_FILE" 2>/dev/null)"
   case "$_old" in ''|*[!0-9]*) _old=0 ;; esac
   _next=$((_old + 1))
   printf '%s\n' "$_next" > "$EPOCH_FILE.tmp.$$" 2>/dev/null && mv -f "$EPOCH_FILE.tmp.$$" "$EPOCH_FILE" 2>/dev/null
-  rmdir "$EPOCH_LOCK" 2>/dev/null || true
+  rm -rf "$EPOCH_LOCK" 2>/dev/null || true
   printf '%s\n' "$_next"
 }
 
@@ -121,16 +155,20 @@ profile_epoch_current() {
   [ -n "$WORKER_EPOCH" ] && [ "$WORKER_EPOCH" = "$_live" ]
 }
 
+# $1: how many one-second waits before giving up (10 by default). A waiter whose epoch moved
+# on stops waiting.
 profile_worker_lock() {
   _tries=0
+  _wmax="${1:-10}"
   while ! mkdir "$WORKER_LOCK" 2>/dev/null; do
-    _owner="$(cat "$WORKER_LOCK/pid" 2>/dev/null)"
-    if [ -n "$_owner" ] && ! kill -0 "$_owner" >/dev/null 2>&1; then
+    if profile_lock_stale "$WORKER_LOCK" 10; then
       rm -rf "$WORKER_LOCK" 2>/dev/null || true
+      asb_log "worker lock of a holder that is gone removed"
       continue
     fi
     _tries=$((_tries + 1))
-    [ "$_tries" -ge 10 ] && return 1
+    [ "$_tries" -ge "$_wmax" ] && return 1
+    [ -n "$WORKER_EPOCH" ] && ! profile_epoch_current && return 1
     sleep 1
   done
   printf '%s\n' "$$" > "$WORKER_LOCK/pid" 2>/dev/null
@@ -138,7 +176,8 @@ profile_worker_lock() {
 }
 
 profile_worker_unlock() {
-  rm -rf "$WORKER_LOCK" 2>/dev/null || true
+  # Only one's own lock: a worker killed by a newer one must not remove the newer one's.
+  [ "$(cat "$WORKER_LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$WORKER_LOCK" 2>/dev/null
   # A finished worker takes its pid file with it (only while the file still names it).
   [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE" 2>/dev/null
   return 0
@@ -335,11 +374,20 @@ run_worker() {
     asb_log "worker superseded before start profile=$PROFILE epoch=$WORKER_EPOCH"
     exit 0
   fi
-  if ! profile_worker_lock; then
-    asb_log "worker deferred: apply lock busy profile=$PROFILE epoch=$WORKER_EPOCH"
+  # A superseded worker finishes its settings call in flight before its TERM trap runs, which
+  # can take longer than 10 s: wait for it (and stop waiting once this epoch is superseded).
+  if ! profile_worker_lock 60; then
+    if profile_epoch_current; then
+      asb_log "worker deferred: apply lock busy profile=$PROFILE epoch=$WORKER_EPOCH"
+    else
+      asb_log "worker superseded while waiting for the apply lock profile=$PROFILE epoch=$WORKER_EPOCH"
+    fi
     exit 0
   fi
-  trap 'profile_worker_unlock' EXIT HUP INT TERM
+  # TERM from a newer worker: unlock AND stop. Unlocking alone let this pass go on applying
+  # without the lock, under the newer worker (issue #29).
+  trap 'profile_worker_unlock' EXIT
+  trap 'profile_worker_unlock; exit 0' HUP INT TERM
   if ! profile_epoch_current; then
     asb_log "worker superseded after lock profile=$PROFILE epoch=$WORKER_EPOCH"
     exit 0
