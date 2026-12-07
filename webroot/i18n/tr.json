@@ -2796,6 +2796,7 @@
   "lr_th_time": "Süre",
   "lr_times": "{n} kez",
   "lr_tip_app": "{app}, kayıt boyunca işlemciyi {dur} uyanık tuttu (ekran açıkken geçen süre dahil) - arka plan etkinliğini kısıtlamayı düşünün.",
+  "lr_tip_app_kept": "{app}, kayıt boyunca işlemciyi {dur} uyanık tuttu (ekran açıkken geçen süre dahil). Bu bir mesajlaşma ya da sistem uygulaması: arka plan etkinliğini kısıtlamak mesajlarını ve aramalarını geciktirir, bu yüzden ASB ona dokunmaz. Beklediğinizden fazlaysa kendi eşitleme ve bildirim ayarlarını kontrol edin.",
   "lr_tip_audio": "Hoparlörde ses saatte ~{pct}% tüketti — günün en yüksek faz tüketimi. Batarya işte buraya gidiyor.",
   "lr_tip_awake": "En kötü boşta kalma diliminde ({dur}) telefon zamanın %{awake} kadarında uyanıktı - bir şey derin uykuyu engelliyor.",
   "lr_tip_awake_alarm": "En kötü boşta kalma diliminde ({dur}) telefon zamanın %{awake} kadarında uyanık kaldı - en sık uyandırma: {who}.",

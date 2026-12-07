@@ -2796,6 +2796,7 @@
   "lr_th_time": "Durée",
   "lr_times": "{n} fois",
   "lr_tip_app": "{app} a gardé le processeur éveillé {dur} pendant l’enregistrement, temps écran allumé compris - pensez à restreindre son activité en arrière-plan.",
+  "lr_tip_app_kept": "{app} a gardé le processeur éveillé {dur} pendant l’enregistrement, temps écran allumé compris. C’est une messagerie ou une app système : restreindre son activité en arrière-plan retarderait ses messages et ses appels, ASB n’y touche donc pas. Si c’est plus que prévu, vérifiez ses propres réglages de synchronisation et de notifications.",
   "lr_tip_audio": "La lecture sur haut-parleur a coûté ~{pct} %/h. Pour les longues sessions, le casque ou un préréglage DSP plus doux ménage la batterie.",
   "lr_tip_awake": "Pendant la pire période de repos ({dur}), le téléphone est resté éveillé {awake}% du temps - quelque chose empêche le sommeil profond.",
   "lr_tip_awake_alarm": "Pendant la pire période de repos ({dur}), le téléphone est resté éveillé {awake}% du temps - réveil le plus fréquent : {who}.",

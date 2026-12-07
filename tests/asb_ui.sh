@@ -6983,6 +6983,7 @@ const CFG_ITEMS = [
 ];
 EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
+  sed -n '/^const INF_MSG_RE = /p' "$H"
   for fn in Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
@@ -7171,6 +7172,18 @@ chk(wakelockTip && wakelockTip.vars.set === I18N.ru.cfg.wakelock_action.name, 't
 d.cfg.wakelock_action = '1';
 const keys2 = logReportTips(d).map(function (t) { return t.key; });
 chk(keys2.indexOf('lr_tip_app') >= 0 && keys2.indexOf('lr_tip_wl_enable') < 0, 'with the setting already on, the tip just reports the app: ' + keys2.join(','));
+/* 06.12 report: "WhatsApp kept the processor 21 min - consider restricting its background
+   activity". A messenger or system holder gets a note, never restriction advice. */
+['com.whatsapp', 'org.telegram.messenger', 'com.android.phone'].forEach(function (pkg) {
+  ['1', '0'].forEach(function (wa) {
+    const wl0 = d.wl; d.wl = [{ pkg: pkg, sec: 1830 }]; d.cfg.wakelock_action = wa;
+    const kk = logReportTips(d, true).filter(function (t) { return /^lr_tip_(app|app_kept|wl_enable)$/.test(t.key); });
+    d.wl = wl0;
+    if (pkg === 'com.android.phone') { chk(!kk.length, 'a system holder drew a tip: ' + JSON.stringify(kk)); return; }
+    chk(kk.length === 1 && kk[0].key === 'lr_tip_app_kept' && !kk[0].op && kk[0].vars.app === pkg, pkg + ' (wakelock_action=' + wa + ') drew restriction advice: ' + JSON.stringify(kk));
+    chk(logReportT('lr_tip_app_kept', '', kk[0].vars).indexOf(pkg) >= 0 && !/{app}|{dur}/.test(logReportT('lr_tip_app_kept', '', kk[0].vars)), 'kept tip text: ' + logReportT('lr_tip_app_kept', '', kk[0].vars));
+  });
+});
 d.cfg.wakelock_action = '0';
 d.sections.jank.pct = '7.2';
 const keys3 = logReportTips(d).map(function (t) { return t.key; });
@@ -8158,7 +8171,7 @@ KEYS = ['lr_menu','lr_refresh','lr_loading','lr_none_title','lr_none_body','lr_f
         'lr_wake_none','lr_sec_crash','lr_crash_none','lr_crash_n','lr_crash_latest',
         'lr_crash_asb','lr_sysui','lr_sec_thermal','lr_clamp_none',
         'lr_clamp_some','lr_sec_tips','lr_tip_ok','lr_tip_night','lr_tip_awake',
-        'lr_tip_crash','lr_tip_crashes','lr_tip_app','lr_min','lr_secs','lr_h','lr_per_hour',
+        'lr_tip_crash','lr_tip_crashes','lr_tip_app','lr_tip_app_kept','lr_min','lr_secs','lr_h','lr_per_hour',
         'lr_saved','lr_sec_smooth','lr_jank_hero','lr_jank_all','lr_jps_hero','lr_jps_sub',
         'lr_th_app','lr_th_frames','lr_th_jank','lr_sec_display','lr_th_hz','lr_th_share',
         'lr_th_ma','lr_hz_unit','lr_sec_smart','lr_sm_ctx','lr_sm_watching','lr_sm_testing',
@@ -8215,7 +8228,7 @@ EMO = {'lr_sec_drain': '\U0001f50b', 'lr_sec_wake': '\u23f0', 'lr_sec_crash': '\
 PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n': ['{n}'], 'lr_crash_latest': ['{proc}'],
       'lr_crash_asb': ['{n}'], 'lr_sysui': ['{n}'], 'lr_temp_max': ['{cpu}', '{surf}'],
       'lr_clamp_some': ['{n}', '{owner}'], 'lr_tip_night': ['{pct}'], 'lr_tip_awake': ['{awake}', '{dur}'],
-      'lr_tip_crashes': ['{n}'], 'lr_tip_app': ['{app}', '{dur}'], 'lr_min': ['{n}'], 'lr_secs': ['{n}'], 'lr_h': ['{n}'],
+      'lr_tip_crashes': ['{n}'], 'lr_tip_app': ['{app}', '{dur}'], 'lr_tip_app_kept': ['{app}', '{dur}'], 'lr_min': ['{n}'], 'lr_secs': ['{n}'], 'lr_h': ['{n}'],
       'lr_saved': ['{when}', '{profile}'], 'lr_jank_all': ['{frames}'], 'lr_ms_h': ['{n}'],
       'lr_tip_wl_enable': ['{app}', '{dur}', '{set}'], 'lr_tip_night_modem': ['{pct}', '{set}'],
       'lr_tip_jank_bad': ['{pct}'], 'lr_tip_jank_ok': ['{pct}'], 'lr_tip_audio': ['{pct}'],
@@ -20221,7 +20234,7 @@ keys.filter(k => quiet.indexOf(k) < 0).forEach(function (k) {
 });
 /* Messengers and system packages are never restricted; a malformed package never reaches a shell. */
 ['org.telegram.messenger', 'com.whatsapp', 'com.google.android.gms', 'com.android.vending'].forEach(function (p) {
-  ['lr_tip_worker', 'lr_tip_app', 'lr_tip_net_heavy'].forEach(function (k) {
+  ['lr_tip_worker', 'lr_tip_app', 'lr_tip_app_kept', 'lr_tip_net_heavy'].forEach(function (k) {
     const a = infFixFor({ key: k, vars: { app: p } });
     chk(!a.some(x => x.kind === 'bg' || x.kind === 'data') && a.some(x => x.kind === 'app'), k + ' restricts ' + p);
   });
