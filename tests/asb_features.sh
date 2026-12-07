@@ -3359,7 +3359,7 @@ absent() { grep -Fq "$2" "$1" && fail "forbidden [$2] in ${1#$ROOT/}" || true; }
 
 # The trim loop covers both ops and uses the self-healing mode.
 need "$GNSS" 'for _lop in COARSE_LOCATION FINE_LOCATION; do'
-need "$GNSS" 'appops set "$_p" "$_lop" foreground'
+need "$GNSS" '_gn_set "$_p" "$_lop" foreground'
 absent "$GNSS" 'appops set "$_p" COARSE_LOCATION ignore'
 
 # An app already on ignore/deny/foreground asked for it itself: never rewritten.
@@ -3398,7 +3398,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail=0; f() { echo "FAIL gnss runtime: $*" >&2; fail=1; }
 mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/d"
-cp "$ROOT/runtime/asb_procstate.sh" "$T/mod/runtime/"
+cp "$ROOT/runtime/asb_procstate.sh" "$ROOT/runtime/asb_appops.sh" "$T/mod/runtime/"
 echo "gnss_trim=1" > "$T/mod/config/governor.conf"
 cat > "$T/bin/dumpsys" <<'S'
 #!/bin/sh
@@ -3433,14 +3433,41 @@ S
 cat > "$T/bin/appops" <<'S'
 #!/bin/sh
 case "$1" in
-  get) echo "$3: allow" ;;
-  set) echo "$*" >> "$OPLOG" ;;
+  get) case "$2/$3" in
+         com.example.weather/FINE_LOCATION) echo "No operations." ;;
+         */FINE_LOCATION) printf 'Uid mode: %s: foreground\n%s: allow; time=+5m2s ago; duration=+1s\n' "$3" "$3" ;;
+         *) echo "$3: allow; time=+1h ago" ;;
+       esac ;;
+  set) echo "$*" >> "$OPLOG"; [ -f "$OPLOG.fail" ] && exit 1 ;;
 esac
+exit 0
 S
 chmod +x "$T/bin/"*
 OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GNSS_DIR="$T/d" \
   sh "$ROOT/runtime/asb_gnss_trim.sh" >/dev/null 2>&1
 touch "$T/ops"
+# Issue #29: the mode is read from the "OP: mode; time=..." line, an op in its default is
+# "default" (not "allow"), and the Uid mode line is not the package's mode.
+grep -qx 'com.example.weather|FINE_LOCATION|default' "$T/d/gnss_restricted" || f "an op in its default recorded as: $(grep weather "$T/d/gnss_restricted")"
+grep -qx 'com.example.legacy|FINE_LOCATION|allow' "$T/d/gnss_restricted" || f "mode with a time suffix: $(grep legacy "$T/d/gnss_restricted")"
+cp "$T/d/gnss_restricted" "$T/rec"
+# A restore that fails keeps its record, when switched off and when the app is in use again.
+: > "$T/ops.fail"
+echo "gnss_trim=0" > "$T/mod/config/governor.conf"
+OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GNSS_DIR="$T/d" sh "$ROOT/runtime/asb_gnss_trim.sh" >/dev/null 2>&1
+cmp -s "$T/rec" "$T/d/gnss_restricted" || f "off: records of failed restores were dropped"
+sed 's/cch+5  CEM/fg     TOP/' "$T/bin/dumpsys" > "$T/dumpsys2"; cp "$T/dumpsys2" "$T/bin/dumpsys"; chmod +x "$T/bin/dumpsys"
+echo "gnss_trim=1" > "$T/mod/config/governor.conf"
+OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GNSS_DIR="$T/d" sh "$ROOT/runtime/asb_gnss_trim.sh" >/dev/null 2>&1
+grep -q '^com.example.weather|' "$T/d/gnss_restricted" || f "in use again: the record of a failed restore was dropped"
+rm -f "$T/ops.fail"
+OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GNSS_DIR="$T/d" sh "$ROOT/runtime/asb_gnss_trim.sh" >/dev/null 2>&1
+grep -q '^com.example.weather|' "$T/d/gnss_restricted" && f "in use again: a restore that worked kept its record"
+grep -q 'set com.example.weather FINE_LOCATION default' "$T/ops" || f "in use again: not given back to default"
+echo "gnss_trim=0" > "$T/mod/config/governor.conf"
+OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GNSS_DIR="$T/d" sh "$ROOT/runtime/asb_gnss_trim.sh" >/dev/null 2>&1
+[ -f "$T/d/gnss_restricted" ] && f "off: records kept after every restore worked"
+grep -q 'set com.example.legacy FINE_LOCATION allow' "$T/ops" || f "off: legacy app not given back"
 grep -q 'set com.example.weather FINE_LOCATION foreground' "$T/ops" || f "cached caller in uid/pkg form not trimmed"
 grep -q 'set com.example.legacy COARSE_LOCATION foreground' "$T/ops" || f "legacy package= form not read"
 grep -q 'com.example.walk' "$T/ops" && f "foreground app trimmed"
