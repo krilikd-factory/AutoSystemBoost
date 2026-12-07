@@ -13667,6 +13667,30 @@ grep -Fq 'junk_category|logs|removed=0|freed=0|remaining=1|state=partial' <<<"$o
 [ -f "$R/cache/magisk.log" ] && [ ! -e "$R/data/system/dropbox/new-event" ] || fail "partial fixture result wrong"
 run run >/dev/null
 
+# Totals in run mode are what really left the disk (from PR #28): two files of 6 bytes in one
+# tree, the 2-byte one survives, so one file and 4 bytes were freed, not 2 and 6.
+printf xxxx > "$R/data/anr/gone.txt"
+printf xx > "$R/data/anr/stays.txt"
+cat > "$T/bin/rm" <<'X'
+#!/bin/sh
+keep=0; set -- "$@" --asb-end
+while [ "$1" != --asb-end ]; do
+  case "$1" in */data/anr/stays.txt) keep=1 ;; *) set -- "$@" "$1" ;; esac
+  shift
+done
+shift
+/bin/rm "$@" || exit 1
+[ "$keep" = 0 ]
+X
+chmod +x "$T/bin/rm"
+out="$(PATH="$T/bin:$PATH" run run)"
+grep -Fqx 'junk_cleanup|result|state=partial|removed_count=1|freed_bytes=4|failed_categories=1' <<<"$out" || fail "partial totals counted files that stayed: $out"
+grep -Fq 'junk_category|anr|removed=1|freed=4|remaining=1|state=partial' <<<"$out" || fail "partial tree category: $out"
+[ -f "$R/data/anr/stays.txt" ] && [ ! -e "$R/data/anr/gone.txt" ] || fail "partial tree fixture result wrong"
+out="$(run status)"
+grep -Fq 'junk_category|anr|count=1|bytes=2|state=ready' <<<"$out" || fail "status mode lost the pre-delete count: $out"
+run run >/dev/null
+
 # A symlinked category root may not widen deletion to its target.
 printf outside > "$T/outside"
 mkdir -p "$T/external"
