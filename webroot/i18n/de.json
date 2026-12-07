@@ -2796,6 +2796,7 @@
   "lr_th_time": "Zeit",
   "lr_times": "{n}-mal",
   "lr_tip_app": "{app} hielt den Prozessor in der Aufzeichnung {dur} wach, Zeit mit eingeschaltetem Bildschirm eingeschlossen - Hintergrundaktivität einschränken erwägenswert.",
+  "lr_tip_app_kept": "{app} hielt den Prozessor in der Aufzeichnung {dur} wach, Zeit mit eingeschaltetem Bildschirm eingeschlossen. Es ist ein Messenger oder eine System-App: Eine Einschränkung im Hintergrund würde Nachrichten und Anrufe verzögern, daher lässt ASB sie in Ruhe. Ist das mehr als erwartet, prüfen Sie ihre eigenen Synchronisierungs- und Benachrichtigungseinstellungen.",
   "lr_tip_audio": "Lautsprecher-Wiedergabe kostete ~{pct} %/h. Für lange Sessions sind Kopfhörer oder eine sanftere DSP-Voreinstellung akkuschonender.",
   "lr_tip_awake": "Im schlechtesten Leerlauf-Abschnitt ({dur}) war das Telefon {awake}% der Zeit wach - etwas verhindert Deep Sleep.",
   "lr_tip_awake_alarm": "Im schlechtesten Leerlauf-Abschnitt ({dur}) war das Telefon {awake}% der Zeit wach - häufigste Aufweckung: {who}.",
