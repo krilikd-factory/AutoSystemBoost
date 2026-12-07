@@ -18,6 +18,8 @@
 //
 // It re-checks periodically: audioserver restarts (and our own asb_audio_apply.sh triggers
 // one on slider changes) drop all effects, so the daemon re-attaches instead of dying.
+// Since DSP plan D3 it also listens to the audio service itself (outputs and routes changing,
+// audioserver dying) instead of finding out at the next timed look; see asb_dsp_wake.h.
 
 #include <dlfcn.h>
 #include <unistd.h>
@@ -41,6 +43,8 @@
 #include <utils/Log.h>
 #include <utils/RefBase.h>
 #include <android/content/AttributionSourceState.h>
+
+#include "asb_dsp_wake.h"
 
 using android::sp;
 using android::status_t;
@@ -126,13 +130,12 @@ static status_t push_gain(const sp<android::AudioEffect>& fx, int gain_mb) {
     return fx->setParameter(p);
 }
 
-// SIGUSR1 only exists to interrupt the poll sleep so a settings change applies at once.
-// A handler must be installed: the default action for SIGUSR1 is to terminate.
-// SIGUSR1 interrupts the poll sleep so a settings change applies at once. A handler must
-// be installed: the default action for SIGUSR1 is to terminate. The flag also forces a
-// push, because the settings that changed may not be the gain.
+// SIGUSR1 interrupts the wait so a settings change applies at once. A handler must be
+// installed: the default action for SIGUSR1 is to terminate. The flag also forces a push,
+// because the settings that changed may not be the gain. The byte in the wake pipe is what
+// ends the wait even when the signal lands on a binder thread instead of the main one.
 static volatile sig_atomic_t g_wake = 0;
-static void on_wake(int) { g_wake = 1; }
+static void on_wake(int) { g_wake = 1; asb_wake_post(ASB_WAKE_SIGNAL); }
 
 // Signature of every tunable the effect reads besides the gain. The effect re-reads all of
 // them whenever a gain parameter arrives, so any change here has to trigger a push too -
@@ -218,9 +221,17 @@ typedef status_t (*ports_ptr_fn)(audio_port_role_t, audio_port_type_t, unsigned 
 typedef status_t (*ports_vec_fn)(audio_port_role_t, audio_port_type_t,
                                  std::vector<audio_port_v7>&, unsigned int*);
 typedef audio_io_handle_t (*out_for_fx_fn)(const effect_descriptor_t*);
+// DSP plan D3: the audio service's own callbacks, looked up the same way. Both have kept
+// their names and signatures from Android 16 to 17; a phone without them keeps the timed
+// looks and SIGUSR1, i.e. exactly the daemon from before D3.
+typedef status_t (*port_cb_fn)(const sp<android::AudioSystem::AudioPortCallback>&);
+typedef uintptr_t (*err_cb_fn)(void (*)(status_t));
 static ports_ptr_fn g_ports_ptr = nullptr;
 static ports_vec_fn g_ports_vec = nullptr;
 static out_for_fx_fn g_out_for_fx = nullptr;
+static port_cb_fn g_add_port_cb = nullptr;
+static port_cb_fn g_rm_port_cb = nullptr;
+static err_cb_fn g_add_err_cb = nullptr;
 static int g_policy_syms = 0;   // 0 not looked up yet, 1 looked up
 
 static void policy_syms(void) {
@@ -240,6 +251,130 @@ static void policy_syms(void) {
     logline("ringtone: port list %s, output-for-effect %s",
             g_ports_vec ? "vector (Android 17+)" : (g_ports_ptr ? "pointer (Android 16)" : "missing"),
             g_out_for_fx ? "found" : "missing");
+    g_add_port_cb = reinterpret_cast<port_cb_fn>(dlsym(h,
+        "_ZN7android11AudioSystem20addAudioPortCallbackERKNS_2spINS0_17AudioPortCallbackEEE"));
+    g_rm_port_cb = reinterpret_cast<port_cb_fn>(dlsym(h,
+        "_ZN7android11AudioSystem23removeAudioPortCallbackERKNS_2spINS0_17AudioPortCallbackEEE"));
+    g_add_err_cb = reinterpret_cast<err_cb_fn>(dlsym(h,
+        "_ZN7android11AudioSystem16addErrorCallbackEPFviE"));
+    logline("audio events: port callback %s, death callback %s",
+            (g_add_port_cb && g_rm_port_cb) ? "found" : "missing",
+            g_add_err_cb ? "found" : "missing");
+}
+
+// DSP plan D3: news from the audio service, instead of the next timed look.
+//
+// The policy calls onAudioPortListUpdate when an output opens or closes and
+// onAudioPatchListUpdate when a route changes - which is what happens when music starts on a
+// new output, a headset comes or goes, or the policy moves the music elsewhere. Each only
+// writes a byte into the wake pipe (they run on a binder thread); the main loop does the rest.
+// audioserver dying arrives twice, from the policy client (onServiceDied) and from
+// libaudioclient's error callback (DEAD_OBJECT); the wait folds the two into one wake-up.
+// The error callback's NO_ERROR ("reconnected") is our own doing - the re-attach reconnects -
+// and is ignored.
+//
+// The class has only inline members in the platform header (AudioPortCallback is all pure
+// virtuals and an inline destructor), so deriving from it needs no libaudioclient symbol;
+// only the two registration calls do, and those are looked up above.
+//
+// Battery: the port callback is registered only while the effect is wanted (DSP on and the
+// route selected) and removed otherwise, so with the DSP off the audio service does not even
+// send the updates. Updates exist only while audio changes; see asb_dsp_wake.h.
+class AsbAudioEvents : public android::AudioSystem::AudioPortCallback {
+  public:
+    void onAudioPortListUpdate() override { asb_wake_post(ASB_WAKE_EVENT); }
+    void onAudioPatchListUpdate() override { asb_wake_post(ASB_WAKE_EVENT); }
+    void onServiceDied() override { asb_wake_post(ASB_WAKE_DEATH); }
+};
+static void on_audio_error(status_t err) {
+    if (err == android::DEAD_OBJECT) asb_wake_post(ASB_WAKE_DEATH);
+}
+
+static sp<android::AudioSystem::AudioPortCallback> g_ev;
+static int g_ev_port = 0;        // port callback registered with the policy right now
+static int g_ev_err = 0;         // error callback registered (kept for the life of the daemon)
+static time_t g_ev_retry = 0;    // a refused registration is tried again after a minute
+static unsigned g_ev_n = 0, g_ev_deaths = 0, g_ev_moves = 0, g_ev_backoffs = 0;
+static char g_ev_last[16] = "-";
+static int g_fx_io = 0;          // output the policy last said the music effect is on (D4)
+static char g_ev_state[224] = "";
+#ifndef ASB_DSP_EVENTS_FILE      // the host test points it into its own directory
+#define ASB_DSP_EVENTS_FILE "/dev/.asb/dsp_events"
+#endif
+
+static void events_on(void) {
+    if (!asb_wake_ready()) return;          // no pipe: nothing could wake the wait anyway
+    policy_syms();
+    if (!g_ev_err && g_add_err_cb != nullptr) { g_add_err_cb(on_audio_error); g_ev_err = 1; }
+    if (g_ev_port || g_add_port_cb == nullptr || g_rm_port_cb == nullptr) return;
+    time_t now = time(nullptr);
+    if (now < g_ev_retry) return;
+    if (g_ev == nullptr) g_ev = sp<AsbAudioEvents>::make();
+    status_t st = g_add_port_cb(g_ev);
+    if (st == OK) {
+        g_ev_port = 1;
+        logline("audio events: listening to output and route changes");
+    } else {
+        g_ev_retry = now + 60;
+        logline("audio events: registration refused (%d) - timed looks only, retried in 60 s", (int)st);
+    }
+}
+
+static void events_off(void) {
+    if (!g_ev_port) return;
+    g_rm_port_cb(g_ev);
+    g_ev_port = 0;
+    logline("audio events: not listening (no effect wanted here)");
+}
+
+// State for asbdiag in /dev/.asb/dsp_events, rewritten only when it changes (an event pass):
+//   wake=<pipe|sleep> port=<on|off|missing> death=<on|off|missing> events=<n> deaths=<n>
+//   moves=<n> io=<handle> backoffs=<n> backoff=<0|1> last=<HH:MM:SS of the last event>
+static void events_publish(int backoff) {
+    char line[224];
+    const char* port = g_ev_port ? "on" : ((g_policy_syms && !(g_add_port_cb && g_rm_port_cb)) ? "missing" : "off");
+    const char* death = g_ev_err ? "on" : ((g_policy_syms && !g_add_err_cb) ? "missing" : "off");
+    snprintf(line, sizeof(line),
+             "wake=%s port=%s death=%s events=%u deaths=%u moves=%u io=%d backoffs=%u backoff=%d last=%s\n",
+             asb_wake_ready() ? "pipe" : "sleep", port, death, g_ev_n, g_ev_deaths, g_ev_moves,
+             g_fx_io, g_ev_backoffs, backoff, g_ev_last);
+    if (strcmp(line, g_ev_state) == 0) return;
+    snprintf(g_ev_state, sizeof(g_ev_state), "%s", line);
+    mkdir("/dev/.asb", 0755);
+    FILE* f = fopen(ASB_DSP_EVENTS_FILE ".tmp", "w");
+    if (f == nullptr) return;
+    fputs(line, f);
+    fclose(f);
+    rename(ASB_DSP_EVENTS_FILE ".tmp", ASB_DSP_EVENTS_FILE);
+}
+
+// DSP plan D4: which output the music effect is on, by the policy's own answer.
+//
+// The plan asked to compare this after an event and re-create the effect when the music
+// output differs. Checked against the Android 16 policy (AudioPolicyManager::
+// selectOutputForMusicEffects): the policy itself moves every global effect on session 0 to
+// the output it picks for music effects - on getOutputForEffect, on every stream start and
+// stop, on outputs opening and closing and on route changes - so the answer here is always
+// where our instance already went. Re-creating on a difference would undo the policy's own
+// move and cut the sound to dry for a moment (then fade back in) for nothing. So the daemon
+// asks after each event, logs a move and counts it (moves= in dsp_events), and re-creates only
+// an instance that is dead. Asking also reconnects libaudioclient to a restarted audio policy,
+// which is what turns the port callbacks back on after an audioserver restart. The case the
+// policy never fixes - music on an output it does not pick, with our effect elsewhere - is
+// seen only in the AudioFlinger dump, so asb_dsp_follow.sh stays the safety net for it.
+static void fx_output_look(const char* why) {
+    policy_syms();
+    if (g_out_for_fx == nullptr) return;
+    effect_descriptor_t d = {};
+    d.type = kAsbTypeUuid;
+    d.uuid = kAsbImplUuid;
+    int io = (int)g_out_for_fx(&d);
+    if (io <= 0) return;
+    if (g_fx_io > 0 && io != g_fx_io) {
+        g_ev_moves++;
+        logline("music effect moved by the audio policy: output io %d -> %d (%s)", g_fx_io, io, why);
+    }
+    g_fx_io = io;
 }
 
 // The open mix outputs, from whichever listAudioPorts form this release has.
@@ -280,8 +415,10 @@ static void ring_release(int io) {
 }
 
 // One look per pass of the main loop (no extra timer): keep, create, re-gain or drop the
-// ringtone instance.
-static void ring_tick(const android::content::AttributionSourceState& as, int woke) {
+// ringtone instance. woke = a settings change (forces a push); evt = an audio event (D3): a
+// refused placement is tried again at once, because the event may be the music leaving the
+// primary output, but nothing is pushed for it.
+static void ring_tick(const android::content::AttributionSourceState& as, int woke, int evt) {
     char pv[PROP_VALUE_MAX] = {0}, gv[PROP_VALUE_MAX] = {0};
     __system_property_get("persist.asb.dsp.enable", pv);
     __system_property_get("persist.asb.dsp.ring_gain_mb", gv);
@@ -289,13 +426,13 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
     if (pv[0] != '1' || gain <= 0) { ring_release(0); return; }
     if (gain > 600) gain = 600;
 
-    if (g_ring != nullptr && g_ring->initCheck() != OK) {
+    if (g_ring != nullptr && ((evt & ASB_WAKE_DEATH) || g_ring->initCheck() != OK)) {
         logline("ringtone: effect lost (audioserver restart?) - re-attaching");
         g_ring.clear(); g_ring_pushed = -1; g_ring_sig[0] = 0;
     }
     if (g_ring == nullptr) {
         time_t now = time(nullptr);
-        if (!woke && now < g_ring_retry) return;
+        if (!woke && !evt && now < g_ring_retry) return;
         g_ring_retry = now + 300;
         policy_syms();
         if ((g_ports_vec == nullptr && g_ports_ptr == nullptr) || g_out_for_fx == nullptr) {
@@ -353,6 +490,9 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
 }
 
 int main(int /*argc*/, char** /*argv*/) {
+    // The wake pipe exists before the handler that writes into it. Without it every wait is
+    // the old sleep() (see asb_dsp_wake.h).
+    if (!asb_wake_open()) logline("wake pipe unavailable - timed looks and SIGUSR1 only");
     android::ProcessState::self()->startThreadPool();
     signal(SIGUSR1, on_wake);
 
@@ -365,7 +505,11 @@ int main(int /*argc*/, char** /*argv*/) {
     sp<android::AudioEffect> fx;
     int attached = 0;
     int was_on = -1;
-    int fails = 0;   // consecutive failures, used to back off
+    int fails = 0;   // consecutive failures, counted for the log
+    // D6: back off by time, not by count - see ASB_BACKOFF_AFTER_MS.
+    struct asb_backoff bo = {0, 0, 0};
+    int got = 0;     // what ended the last wait (ASB_WAKE_*), 0 = its timeout
+    long long fx_born = 0;   // when the held instance was created (asb_now_ms)
     int pushed_gain = -1;   // gain last handed to the effect over binder
     char pushed_sig[224] = "";  // tunables last handed over, so any edit triggers a push
 
@@ -374,6 +518,22 @@ int main(int /*argc*/, char** /*argv*/) {
         // both act on it.
         int woke = g_wake;
         g_wake = 0;
+        // D3: an audio event or audioserver's death (not a settings change: those force a
+        // push, these do not). The byte from SIGUSR1 counts as woke even when the flag was
+        // already consumed.
+        if (got & ASB_WAKE_SIGNAL) woke = 1;
+        int evt = got & (ASB_WAKE_EVENT | ASB_WAKE_DEATH);
+        if (evt) {
+            g_ev_n++;
+            if (evt & ASB_WAKE_DEATH) g_ev_deaths++;
+            time_t now = time(nullptr);
+            struct tm tmv;
+            localtime_r(&now, &tmv);
+            strftime(g_ev_last, sizeof(g_ev_last), "%H:%M:%S", &tmv);
+        }
+        got = 0;
+        // D6: a settings change starts the failure count over - it may be the fix.
+        if (woke) { asb_backoff_clear(&bo); fails = 0; }
         // The ringtone instance is looked at AFTER the music instance in every branch below
         // (V66 test40). It used to come first: the 05.12 field log on the build that added it
         // has no ringtone state and no music effect at all, and a ringtone look that stalls or
@@ -413,27 +573,43 @@ int main(int /*argc*/, char** /*argv*/) {
                 logline("released (route not selected)");
                 fx.clear(); attached = 0; pushed_gain = -1; pushed_sig[0] = 0;
             }
-            ring_tick(attributionSource, woke);
-            sleep(60);
+            events_off();
+            g_fx_io = 0;
+            ring_tick(attributionSource, woke, evt);
+            events_publish(0);
+            got = asb_wake_wait(60000);
             continue;
         }
 
         if (!want_on) {
             if (fx != nullptr) { logline("releasing effect (dsp off)"); fx.clear(); attached = 0; pushed_gain = -1; pushed_sig[0] = 0; }
-            ring_tick(attributionSource, woke);
-            // Nothing to maintain - poll lazily. nanosleep uses CLOCK_MONOTONIC, which does
-            // not advance while the device is suspended, so this never wakes the SoC by
-            // itself; it simply resumes when the device is already awake.
-            sleep(60);
+            events_off();
+            g_fx_io = 0;
+            ring_tick(attributionSource, woke, evt);
+            events_publish(0);
+            // Nothing to maintain - poll lazily. poll() and nanosleep use CLOCK_MONOTONIC,
+            // which does not advance while the device is suspended, so this never wakes the
+            // SoC by itself; it simply resumes when the device is already awake.
+            got = asb_wake_wait(60000);
             continue;
         }
 
         // Re-attach whenever the effect is gone: audioserver restarts (including the ones
         // asb_audio_apply.sh fires when the slider moves) tear every effect down.
         bool alive = (fx != nullptr && fx->initCheck() == OK);
+        // D3: audioserver's death is reported to us directly now. The instance's own binder
+        // may not have heard of it yet (initCheck still OK), so it is treated as lost here
+        // rather than kept for the next 30 s look. A late second report of the same death
+        // (it comes from two places) must not tear down the instance just re-created for it.
+        if (alive && (evt & ASB_WAKE_DEATH) && asb_now_ms() - fx_born > 2000) {
+            logline("audioserver died - re-attaching");
+            alive = false;
+        }
+        bool fresh = false;   // created on this pass (it has just asked the policy already)
         if (!alive) {
             if (attached) logline("effect lost (audioserver restart?) - re-attaching");
             fx.clear();
+            g_fx_io = 0;
 
             sp<android::AudioEffect> next = sp<android::AudioEffect>::make(attributionSource);
             // Pass BOTH type and implementation uuid: the type gets us past the vendor
@@ -452,9 +628,16 @@ int main(int /*argc*/, char** /*argv*/) {
                 status_t en = next->setEnabled(true);
                 if (en == OK) {
                     fx = next;
+                    fx_born = asb_now_ms();
+                    fresh = true;
                     if (!attached) logline("attached to session 0 and enabled");
                     attached = 1;
                     fails = 0;
+                    asb_backoff_clear(&bo);
+                    // D4: where the policy put it (also reconnects the policy client after
+                    // an audioserver restart, which turns the port callbacks back on).
+                    fx_output_look("attached");
+                    if (g_fx_io > 0) logline("music effect on output io %d", g_fx_io);
                     int _eff_gain = route_allows_dsp() ? gain : 0;
                     status_t pg = push_gain(fx, _eff_gain);
                     logline("pushed gain_mb=%d -> %d", gain, (int)pg);
@@ -469,19 +652,41 @@ int main(int /*argc*/, char** /*argv*/) {
                     logline("create failed: set=%d initCheck=%d (attempt %d)", (int)st, (int)ic, fails);
                 // Back off after repeated failures instead of hammering the audio stack forever.
                 // If the effect cannot be created, retrying harder does not help and only adds
-                // load (and log spam) while something else is wrong. Note the pace: while no
-                // effect is held this loop retries every 2 s (the sleep at the end), not every
-                // 30 s as when this limit was written, so ten failures take about 20 s - right
-                // after boot, before the audio HAL is ready, that is enough to send the daemon
-                // into the 5-minute sleep. A time-based limit is DSP plan D6 (stage 1).
-                if (fails >= 10) {
-                    if (fails == 10) logline("too many failures - backing off to 5 min");
-                    ring_tick(attributionSource, woke);
-                    sleep(300);
+                // load (and log spam) while something else is wrong.
+                //
+                // D6: by time, not by count. While no effect is held this loop retries every
+                // 2 s, so the old limit of ten failures was reached in about 20 s - right after
+                // boot, before the audio HAL was ready, that sent the daemon into the 5-minute
+                // sleep, and the next music start then played dry for up to five minutes. Now
+                // it takes two minutes of failures in a row, and the 5-minute wait ends early
+                // on a settings change (SIGUSR1) or an audio event (the HAL or the policy
+                // coming up, music starting): that wake-up starts the count over, so it gets
+                // two more minutes of retries instead of being ignored.
+                if (asb_backoff_fail(&bo, asb_now_ms())) {
+                    if (!bo.told) {
+                        bo.told = 1;
+                        g_ev_backoffs++;
+                        logline("failing for %d s (attempt %d) - backing off to 5 min or the next audio event",
+                                ASB_BACKOFF_AFTER_MS / 1000, fails);
+                    }
+                    events_on();
+                    ring_tick(attributionSource, woke, evt);
+                    events_publish(1);
+                    got = asb_wake_wait(300000);
+                    if (got || g_wake) { asb_backoff_clear(&bo); fails = 0; }
                     continue;
                 }
             }
         }
+        // The effect is wanted here: listen to the audio service (D3). After the attach
+        // attempt, never before it - like the ringtone look, a registration that stalls
+        // (the policy not up yet at boot) must not hold up the music effect. Tried on every
+        // pass until it is registered.
+        events_on();
+        // D4: an audio event while attached - ask the policy where the effect is now.
+        // Not after audioserver's death: the policy is not back yet and the call would wait.
+        if (fx != nullptr && !fresh && (evt & ASB_WAKE_EVENT) && !(evt & ASB_WAKE_DEATH))
+            fx_output_look("audio event");
         // A settings change reached us: hand the values to the live effect. The effect
         // re-reads every tunable when a gain parameter arrives, so one push carries the
         // postgain and compressor edits too. Previously this only fired when the gain
@@ -515,8 +720,13 @@ int main(int /*argc*/, char** /*argv*/) {
         // stays attached and there is no reason to look often. Two seconds unattached costs
         // a local file read and two property reads - no IPC - and only runs in the window
         // between playback starting and the effect landing.
-        ring_tick(attributionSource, woke);
-        sleep(fx == nullptr ? 2 : 30);
+        //
+        // D3: the same two timeouts, now as a wait that an audio event, audioserver's death or
+        // SIGUSR1 ends at once (asb_dsp_wake.h). A re-attach after an audioserver restart no
+        // longer waits for the 30 s look.
+        ring_tick(attributionSource, woke, evt);
+        events_publish(0);
+        got = asb_wake_wait(fx == nullptr ? 2000 : 30000);
     }
 
     android::IPCThreadState::self()->joinThreadPool();
