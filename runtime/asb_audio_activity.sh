@@ -46,7 +46,11 @@ asb_audio_sig() {
   for _aa_f in "$_aa_snd"/card*/pcm*p/sub*/status; do
     [ -e "$_aa_f" ] || continue
     _aa_mode=pcm
-    _aa_sig="$(grep -l RUNNING "$_aa_snd"/card*/pcm*p/sub*/status 2>/dev/null | tr '\n' ' ')"
+    for _aa_f in "$_aa_snd"/card*/pcm*p/sub*/status; do
+      _aa_l=""
+      IFS= read -r _aa_l 2>/dev/null < "$_aa_f"
+      case "$_aa_l" in *RUNNING*) _aa_sig="$_aa_sig$_aa_f " ;; esac
+    done
     return 0
   done
   if ! _aa_find_server; then _aa_mode=""; return 0; fi
