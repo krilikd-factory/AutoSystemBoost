@@ -4525,6 +4525,24 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .inf-hero-title { font-weight: 760; font-size: 16px; color: var(--text); }
 .inf-hero-sub { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-secondary); }
 .bfx-card { display: block; padding: 14px; }
+/* Plan stage 3: probe notes, row extras, presets, preview, screen size. */
+.x4-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.x4-item { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; line-height: 1.4; }
+.x4-name { font-weight: 680; color: var(--text); }
+.x4-why { color: var(--text-secondary); }
+.cfg-x4-extra { margin-top: 8px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.cfg-x4-extra:empty { display: none; }
+.cfg-x4-extra .bfx-btn { width: 100%; }
+.cfg-host { min-width: 0; width: 13.5em; max-width: 58vw; text-align: start; }
+.anim-preview-stage { position: relative; height: 128px; margin-top: 10px; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.anim-preview-shade { position: absolute; inset: 0; background: rgba(0,0,0,.42); opacity: 0; pointer-events: none; }
+.anim-preview-win { position: absolute; left: 16%; right: 16%; top: 14px; bottom: 14px; border-radius: 16px; background: var(--accent, #4aa8ff); opacity: 0; transform: scale(.86); pointer-events: none; }
+.uis-row { margin: 8px 0; }
+.uis-label { font-size: 12px; font-weight: 680; color: var(--text-secondary); margin-bottom: 6px; }
+.uis-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.uis-opt { flex: 1 1 0; min-width: 52px; min-height: 36px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--text); font: 650 12.5px/1.2 var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.uis-opt.active { border-color: var(--border-active); background: rgba(90,200,255,.14); }
+.uis-opt:disabled { opacity: .55; }
 .bfx-head { display: flex; align-items: center; gap: 11px; }
 .bfx-emblem { flex: 0 0 auto; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px;
   color: #6ff3c0; background: rgba(46,214,140,.12); border: 1px solid rgba(96,242,178,.30); }
@@ -8791,6 +8809,24 @@ function dspEngineActive() {
  * their color, silhouette and perceived size stable across Android emoji fonts, while
  * remaining crisp under display-density and font-scale changes. */
 const TECH_ICON_PATHS = {
+  /* Plan stage 3 cards (I1, E3, E5, N3, B1, B5, S3, S5): one glyph each, same 24-box stroke style. */
+  anim_window: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9h17M8 14l2.5-2.5M8 14h2.5M8 14v-2.5"/>',
+  anim_transition: '<rect x="2.8" y="6" width="9" height="12" rx="2"/><rect x="12.2" y="6" width="9" height="12" rx="2" stroke-dasharray="2 2"/><path d="M6.5 12h10.5M14.5 9.5 17 12l-2.5 2.5"/>',
+  anim_animator: '<circle cx="7" cy="16" r="2.2"/><circle cx="12" cy="11" r="2.2" opacity=".6"/><circle cx="17" cy="6" r="2.2" opacity=".3"/><path d="M4 20h16"/>',
+  haptic_ring: '<path d="M8.5 4.5h7a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 18V6a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M10 10.5c1.2-1.4 2.8-1.4 4 0M12 13.5v.01M3.5 9.5c-1 1.6-1 3.4 0 5M20.5 9.5c1 1.6 1 3.4 0 5"/>',
+  haptic_notif: '<path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z"/><path d="M10.2 20a1.9 1.9 0 0 0 3.6 0M2.8 8.5c-.9 1.5-.9 3.5 0 5M21.2 8.5c.9 1.5.9 3.5 0 5"/>',
+  haptic_alarm: '<circle cx="12" cy="13" r="6.5"/><path d="M12 9.5V13l2.3 1.6M5 4.8 3 6.8M19 4.8l2 2M8 20.5l-1.2 1.5M16 20.5l1.2 1.5"/>',
+  dc_auto: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8v7h2a3.5 3.5 0 0 0 0-7zM14 15l2-7 2 7M14.7 12.8h2.6"/>',
+  pdns_shield: '<path d="M12 3.2 5 6v5.6c0 4.3 3 7.6 7 9.2 4-1.6 7-4.9 7-9.2V6z"/><path d="M9 12.2h6M12 9.2v6"/>',
+  pdns_wifi: '<path d="M12 3.5 6 5.8v4.8c0 3.6 2.5 6.4 6 7.8 3.5-1.4 6-4.2 6-7.8V5.8z"/><path d="M9.2 10.2a4 4 0 0 1 5.6 0M10.6 12a2 2 0 0 1 2.8 0"/><circle cx="12" cy="13.8" r=".7" fill="currentColor" stroke="none"/><path d="M8 21h8"/>',
+  pdns_wifi_host: '<path d="M12 3.5 6 5.8v4.8c0 3.6 2.5 6.4 6 7.8 3.5-1.4 6-4.2 6-7.8V5.8z"/><path d="M9.5 9.5h5M9.5 12h5M9.5 14.5h3"/><path d="M5 21h4M15 21h4"/>',
+  pdns_mobile: '<path d="M12 3.5 6 5.8v4.8c0 3.6 2.5 6.4 6 7.8 3.5-1.4 6-4.2 6-7.8V5.8z"/><path d="M9.5 14.5v-1.5M11.2 14.5v-3M12.9 14.5v-4.5M14.6 14.5V8.5"/><path d="M8 21h8"/>',
+  pdns_mobile_host: '<path d="M12 3.5 6 5.8v4.8c0 3.6 2.5 6.4 6 7.8 3.5-1.4 6-4.2 6-7.8V5.8z"/><path d="M9.5 9.5h5M9.5 12h3"/><path d="M14 13.5v1.5M15.5 12v3"/><path d="M5 21h14"/>',
+  charge_mode: '<rect x="2.8" y="8.5" width="14.5" height="8.5" rx="2.4"/><path d="M19.8 11.5v2.5"/><path d="M6 12.8h4.5M8.2 10.6v4.4"/><path d="M14.2 4.5a3 3 0 1 0 3 3.6 2.4 2.4 0 0 1-3-3.6z"/>',
+  charge_pct: '<rect x="2.8" y="8.5" width="14.5" height="8.5" rx="2.4"/><path d="M19.8 11.5v2.5"/><path d="M5.5 11v3.5h4V11M12.5 10.2v5.6"/>',
+  battery_saver: '<rect x="2.8" y="8.5" width="14.5" height="8.5" rx="2.4"/><path d="M19.8 11.5v2.5"/><path d="M7 12.8h6M10 9.9v5.8"/><path d="M5 5.5h10"/>',
+  night_maint: '<path d="M14.5 4.5a6 6 0 1 0 5 8.6 5 5 0 0 1-5-8.6z"/><path d="m5 19 4.5-4.5M8.6 13.6l1.8 1.8-1.4 1.4-1.8-1.8z"/>',
+  action_button: '<rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4"/><path d="M17.5 8.5h1.8v3.5h-1.8"/><path d="M10 13.5l1.6 1.6 3-3.4"/>',
   /* wifipm: the two outer Wi-Fi arcs with a crescent where the dot belongs - the radio
      is still there, the link is still up, it is just asleep between beacons. Same
      stroke weight and 24-box geometry as the other network glyphs. */
@@ -13757,7 +13793,475 @@ const SNAP_KEYS = [
   'athena_service',
   'net_rps',
   'net_txqueue',
-  'night_modem_idle', 'net_screen_off_lte', 'net_lte_light', 'net_calls_2g'];
+  'night_modem_idle', 'net_screen_off_lte', 'net_lte_light', 'net_calls_2g',
+  'anim_window', 'anim_transition', 'anim_animator', 'haptic_ring_strength', 'haptic_notif_strength', 'haptic_alarm_strength', 'feel_dc_auto_below', 'net_wifi_leave_dbm', 'pdns_wifi', 'pdns_wifi_host', 'pdns_mobile', 'pdns_mobile_host', 'charge_limit_mode', 'charge_limit_pct', 'auto_battery_low_pct', 'auto_battery_high_pct', 'auto_battery_saver', 'night_quiet_hour_start', 'night_quiet_hour_end', 'night_maint_enable', 'action_button'];
+/* Plan X4 (07.12.2026): probe-first. A tweak added after runtime/asb_tweak_passport.tsv appears
+ * only once runtime/asb_probe.sh has checked it on this phone: the setting or node exists, keeps
+ * a written value and reads it back, and the check leaves the original in place. A tweak that
+ * fails is hidden with its reason, the way the Kernel section hides a switch the kernel lacks.
+ * This map mirrors the passport; tests/asb_features.sh t_tweak_passport_probe_first keeps the
+ * two equal. g is the category, k the cards (key=option hides one option of a card). */
+const TWEAK_PROBE = {
+  anim_split: { g:'iface', k:['anim_window', 'anim_transition', 'anim_animator'] },
+  ui_scale: { g:'iface', k:[] },
+  haptic_split: { g:'feel', k:['haptic_ring_strength', 'haptic_notif_strength', 'haptic_alarm_strength'] },
+  dc_auto: { g:'feel', k:['feel_dc_auto_below', 'feel_dc_dimming=auto'] },
+  private_dns: { g:'net', k:['pdns_wifi', 'pdns_wifi_host', 'pdns_mobile', 'pdns_mobile_host'] },
+  wifi_leave_dbm: { g:'net', k:['net_wifi_leave_dbm'] },
+  charge_limit: { g:'battery', k:['charge_limit_mode', 'charge_limit_pct'] },
+  auto_thresholds: { g:'battery', k:['auto_battery_low_pct', 'auto_battery_high_pct', 'night_quiet_hour_start', 'night_quiet_hour_end'] },
+  saver_step: { g:'battery', k:['auto_battery_saver'] },
+  night_maint: { g:'ui', k:['night_maint_enable'] },
+  action_button: { g:'ui', k:['action_button'] }
+};
+const ANIM_SPLIT_KEYS = ['anim_window', 'anim_transition', 'anim_animator'];
+let _tweakProbe = { loaded:false, fresh:false, why:'', rows:Object.create(null), running:false, autoRan:false };
+function tweakProbeParse(raw) {
+  const out = { ok:false, fresh:false, why:'', rows:Object.create(null) };
+  String(raw || '').split(/\r?\n/).forEach(function (line) {
+    const p = line.split('|');
+    if (p[0] === 'probe' && (p[1] === 'fresh' || p[1] === 'stale')) { out.ok = true; out.fresh = p[1] === 'fresh'; out.why = p[2] || ''; }
+    else if (p[0] === 'tweak' && Object.prototype.hasOwnProperty.call(TWEAK_PROBE, p[1])) out.rows[p[1]] = { state:p[2] || 'unprobed', reason:p[3] || '' };
+  });
+  return out;
+}
+function tweakProbeAdopt(p) {
+  if (!p.ok) return false;
+  _tweakProbe.loaded = true; _tweakProbe.fresh = p.fresh; _tweakProbe.why = p.why; _tweakProbe.rows = p.rows;
+  return true;
+}
+/* One status read rides the Settings batch. A missing or stale result (new firmware, a new
+ * passport, first start) starts one check in the background and repaints when it answers. */
+function tweakProbeLoad(r) {
+  if (!r || r.errno !== 0 || !tweakProbeAdopt(tweakProbeParse(r.stdout))) return;
+  if (!_tweakProbe.fresh && !_tweakProbe.autoRan) { _tweakProbe.autoRan = true; tweakProbeRun(false); }
+}
+function tweakProbeOk(id) {
+  const r = _tweakProbe.rows[id];
+  return !!(r && r.state === 'ok');
+}
+function tweakHiddenList(groupId) {
+  return Object.keys(TWEAK_PROBE).filter(function (id) {
+    return (groupId == null || TWEAK_PROBE[id].g === groupId) && !tweakProbeOk(id);
+  });
+}
+function tweakHiddenKeys(groupId) {
+  const out = [];
+  tweakHiddenList(groupId).forEach(function (id) {
+    TWEAK_PROBE[id].k.forEach(function (k) { if (k.indexOf('=') < 0) out.push(k); });
+  });
+  return out;
+}
+function tweakHiddenOpts(key) {
+  const out = [];
+  tweakHiddenList(null).forEach(function (id) {
+    TWEAK_PROBE[id].k.forEach(function (k) {
+      const i = k.indexOf('=');
+      if (i > 0 && k.slice(0, i) === key) out.push(k.slice(i + 1));
+    });
+  });
+  return out;
+}
+function tweakName(id) {
+  if (!TWEAK_PROBE[id].k.length) return T('uis_title', 'Screen size & text');
+  const k = TWEAK_PROBE[id].k[0].split('=')[0];
+  const it = CFG_ITEMS.filter(function (x) { return x.key === k; })[0];
+  return Tcfg(k, 'name', it ? it.name : k);
+}
+function tweakReasonText(id) {
+  const r = _tweakProbe.rows[id] || { state:'unprobed', reason:'' };
+  const s = r.state;
+  const t = s === 'absent' ? T('x4_reason_absent', 'this phone does not have it')
+    : (s === 'rejected' || s === 'mismatch') ? T('x4_reason_rejected', 'the phone did not keep a test value')
+    : s === 'restore_failed' ? T('x4_reason_restore_failed', 'the test value could not be removed again')
+    : s === 'error' ? T('x4_reason_error', 'the check could not run')
+    : T('x4_reason_unprobed', 'not checked yet');
+  return r.reason ? t + ' (' + r.reason + ')' : t;
+}
+async function tweakProbeRun(user) {
+  if (_tweakProbe.running) return;
+  _tweakProbe.running = true;
+  const b = _el('x4RecheckBtn');
+  if (b) { b.disabled = true; b.textContent = T('x4_checking', 'Checking…'); }
+  let r = null;
+  try { r = await run('sh ' + shQuote(MD + '/runtime/asb_probe.sh') + ' run'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  _tweakProbe.running = false;
+  const ok = !!(r && r.errno === 0 && tweakProbeAdopt(tweakProbeParse(r.stdout)));
+  if (user) toast(ok ? T('x4_done', 'Check finished') : T('x4_failed', 'The check did not run'), ok ? 'good' : 'err');
+  _cfgLoadSig = '';
+  try { if (_cfgOpen) cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+}
+function tweakHiddenNote(list, groupId) {
+  const ids = tweakHiddenList(groupId);
+  if (!ids.length) return;
+  const card = bfxEl('div', 'cfg-row bfx-card x4-note');
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('hardware'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('x4_hidden_title', 'Not shown on this phone')));
+  titles.appendChild(bfxEl('span', 'bfx-chip is-off', String(ids.length)));
+  head.appendChild(titles); card.appendChild(head);
+  card.appendChild(bfxEl('div', 'bfx-desc', T('x4_hidden_desc', 'New settings appear only after ASB has checked them on this phone: the setting exists, keeps a test value and gets its own value back.')));
+  const ul = bfxEl('ul', 'x4-list');
+  ids.forEach(function (id) {
+    const li = bfxEl('li', 'x4-item');
+    li.appendChild(bfxEl('span', 'x4-name', tweakName(id)));
+    li.appendChild(bfxEl('span', 'x4-why', tweakReasonText(id)));
+    ul.appendChild(li);
+  });
+  card.appendChild(ul);
+  const actions = bfxEl('div', 'bfx-actions');
+  const btn = bfxEl('button', 'bfx-btn bfx-secondary', _tweakProbe.running ? T('x4_checking', 'Checking…') : T('x4_recheck', 'Check again'));
+  btn.type = 'button'; btn.id = 'x4RecheckBtn'; btn.disabled = _tweakProbe.running;
+  btn.onclick = function (e) { e.stopPropagation(); tweakProbeRun(true); };
+  actions.appendChild(btn); card.appendChild(actions);
+  list.appendChild(card);
+}
+/* Slider labels for the stage 3 ranges; null leaves the generic label. */
+function cfgRangeLabelX4(key, v) {
+  if (ANIM_SPLIT_KEYS.indexOf(key) >= 0) {
+    if (v < 0) return T('as_follow', 'as Animation Speed');
+    return [T('as_off', 'off'), '0.5x', '0.7x', '0.85x', '0.9x', '0.95x', T('as_stock', 'stock 1x'), '1.25x', '1.5x'][v] || String(v);
+  }
+  if (/^haptic_(ring|notif|alarm)_strength$/.test(key)) {
+    if (v < 0) return T('hk_follow', 'as alerts');
+    return v === 0 ? Topt('off') : (v + '/10');
+  }
+  if (key === 'feel_dc_auto_below' || key === 'auto_battery_low_pct' || key === 'auto_battery_high_pct') return v + '%';
+  if (key === 'net_wifi_leave_dbm') return v + ' dBm';
+  if (key === 'night_quiet_hour_start' || key === 'night_quiet_hour_end') return (v < 10 ? '0' : '') + v + ':00';
+  return null;
+}
+/* Owners for the keys with no generic apply path. Each answers state|reason on its last line. */
+async function x4ApplyKey(key, val) {
+  const owner = key === 'auto_battery_saver' ? 'asb_battery_saver.sh' : /^pdns_/.test(key) ? 'asb_private_dns.sh' : '';
+  if (!owner) { toast(cfgToastText(key, val) + T('t_cfg_live', ' · applied'), cfgToastType(key)); return; }
+  let r = null;
+  try { r = await run('sh ' + shQuote(MD + '/runtime/' + owner) + ' apply'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  const st = (String((r && r.stdout) || '').trim().split('\n').pop() || '').split('|')[1] || '';
+  if (r && r.errno === 0 && st !== 'failed' && st !== 'restore_failed') toast(cfgToastText(key, val) + T('t_cfg_live', ' · applied'), cfgToastType(key));
+  else { uiSound('error'); toast(cfgToastText(key, val).replace(/^✓\s*/, '') + ' · ' + T('t_cfg_write_rejected', 'the ROM did not confirm the setting'), 'err'); }
+}
+function x4RowExtra(list, key) {
+  const row = list && list.querySelector ? list.querySelector('.cfg-row[data-key="' + key + '"]') : null;
+  if (!row) return null;
+  const x = bfxEl('div', 'cfg-x4-extra');
+  x.onclick = function (e) { e.stopPropagation(); };
+  row.appendChild(x);
+  return x;
+}
+/* Extra lines under three rows: the live Wi-Fi signal (N5), "charge to 100 % once" (B1) and
+ * the last night maintenance run (S3). Each reads once after the category has painted. */
+function x4DecorateRows(list, groupId) {
+  if (groupId === 'net' && tweakProbeOk('wifi_leave_dbm')) {
+    const x = x4RowExtra(list, 'net_wifi_leave_dbm');
+    if (x) { x.id = 'wleaveRssi'; cfgInfLater('wleave_rssi', wleaveRssiLoad); }
+  }
+  if (groupId === 'battery' && tweakProbeOk('charge_limit') && String(_cfgVals.night_charge_enable) === '1') {
+    const x = x4RowExtra(list, 'charge_limit_pct');
+    if (x) {
+      const on = _nightCharge.full_once === '1';
+      const b = bfxEl('button', 'bfx-btn bfx-secondary', on ? T('nc_full_once_on', 'Charging to 100% until unplugged') : T('nc_full_once', 'Charge to 100% once'));
+      b.type = 'button'; b.disabled = on;
+      b.onclick = function (e) { e.stopPropagation(); ncFullOnce(b); };
+      x.appendChild(b);
+    }
+  }
+  if (groupId === 'ui' && tweakProbeOk('night_maint')) {
+    const x = x4RowExtra(list, 'night_maint_enable');
+    if (x) { x.id = 'maintLast'; cfgInfLater('maint_last', maintLastLoad); }
+  }
+}
+function x4Kv(o) {
+  const kv = Object.create(null);
+  String(o || '').split(/\r?\n/).forEach(function (l) { const i = l.indexOf('='); if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1); });
+  return kv;
+}
+async function wleaveRssiLoad() {
+  let o = '';
+  try { o = ((await run('sh ' + shQuote(MD + '/runtime/asb_wifi_fallback.sh') + ' rssi')) || {}).stdout || ''; } catch (e) { return; }
+  const el = _el('wleaveRssi');
+  if (!el) return;
+  const v = (/^rssi=(-\d+)/m.exec(o) || [])[1];
+  el.textContent = v ? T('wleave_rssi', 'Signal now: {v} dBm').replace('{v}', v) : T('wleave_rssi_none', 'Signal now: not on Wi-Fi');
+}
+async function maintLastLoad() {
+  let o = '';
+  try { o = ((await run('sh ' + shQuote(MD + '/runtime/asb_maintenance.sh') + ' status')) || {}).stdout || ''; } catch (e) { return; }
+  const el = _el('maintLast');
+  if (!el) return;
+  const kv = x4Kv(o);
+  if (!kv.result || kv.result === 'never') { el.textContent = T('maint_never', 'Has not run yet'); return; }
+  const when = /^\d+$/.test(kv.time || '') ? new Date(Number(kv.time) * 1000).toLocaleString() : '';
+  const res = kv.result === 'done' ? T('maint_r_done', 'done')
+    : kv.result === 'aborted_screen_on' ? T('maint_r_screen', 'stopped: the screen turned on')
+    : kv.result === 'aborted_unplugged' ? T('maint_r_unplugged', 'stopped: the charger was unplugged') : kv.result;
+  el.textContent = T('maint_last', 'Last run: {t} · {r}').replace('{t}', when).replace('{r}', res);
+}
+async function ncFullOnce(btn) {
+  btn.disabled = true;
+  let o = '';
+  try { o = ((await run('sh ' + shQuote(MD + '/runtime/asb_night_charge.sh') + ' full-once')) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  if (/result=full_once/.test(o)) toast(T('nc_full_once_on', 'Charging to 100% until unplugged'), 'good');
+  else if (/result=not_plugged/.test(o)) toast(T('nc_full_once_plug', 'Connect the charger first'), 'warn');
+  else { uiSound('error'); toast(T('ct_failed', 'The change did not go through'), 'err'); }
+  try {
+    const nr = await run('sh ' + shQuote(MD + '/runtime/asb_night_charge.sh') + ' status');
+    _nightCharge = Object.assign(_nightCharge, nightChargeParse(nr && nr.stdout));
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  cfgRender();
+}
+/* Plan I1: three presets for the split scales, one atomic write and one apply. */
+const ANIM_PRESETS = [['fast', 'Fast', [2, 2, 6]], ['stock', 'Stock', [6, 6, 6]], ['smooth', 'Smooth', [7, 7, 6]]];
+function cfgRenderAnimPresetCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card anim-preset-card');
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('anim_window'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('anim_preset_title', 'Animation presets')));
+  head.appendChild(titles); card.appendChild(head);
+  card.appendChild(bfxEl('div', 'bfx-desc', T('anim_preset_desc', 'Sets the three scales above in one step. Each slider can still be moved on its own afterwards.')));
+  const cur = ANIM_SPLIT_KEYS.map(function (k) { return parseInt(_cfgVals[k], 10); });
+  const actions = bfxEl('div', 'bfx-actions');
+  ANIM_PRESETS.forEach(function (p) {
+    const label = T('anim_preset_' + p[0], p[1]);
+    const on = p[2].every(function (n, i) { return n === cur[i]; });
+    const b = bfxEl('button', 'bfx-btn ' + (on ? 'bfx-primary' : 'bfx-secondary'), label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.onclick = function (e) { e.stopPropagation(); animPresetApply(p[2], label); };
+    actions.appendChild(b);
+  });
+  card.appendChild(actions);
+  list.appendChild(card);
+}
+async function animPresetApply(v, label) {
+  uiSound('option');
+  const pairs = ANIM_SPLIT_KEYS.map(function (k, i) { return ' ' + shQuote(k) + ' ' + shQuote(String(v[i])); }).join('');
+  let r = null;
+  try {
+    r = await run('sh ' + shQuote(MD + '/runtime/asb_config_safe.sh') + ' set-many --snapshot ' + shQuote('/data/adb/asb/governor.conf.snapshot') + pairs +
+      ' && { sh ' + shQuote(MD + '/runtime/asb_anim_apply.sh') + ' >/dev/null 2>&1; true; }');
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  if (!r || r.errno !== 0) { uiSound('error'); toast(label + ' · ' + T('ct_failed', 'The change did not go through'), 'err'); return; }
+  _cfgLoadSig = '';
+  ANIM_SPLIT_KEYS.forEach(function (k, i) { _cfgVals[k] = String(v[i]); });
+  toast('✓ ' + label + T('t_cfg_live', ' · applied'), 'good');
+  try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+}
+/* Plan I5: a preview that moves only while pressed. Transform and opacity only; the length is
+ * the window scale, the corners follow the Recents radius, the shade follows the blur choice.
+ * Nothing is written and nothing runs between presses. */
+function animScaleOf(key) {
+  const mult = [0, 0.5, 0.7, 0.85, 0.9, 0.95, 1, 1.25, 1.5];
+  let n = parseInt(_cfgVals[key], 10);
+  if (!(n >= 0)) n = parseInt(_cfgVals.anim_speed, 10);
+  return n >= 0 && n <= 8 ? mult[n] : 1;
+}
+function animPreviewPlay(win, shade, open) {
+  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dur = reduce ? 0 : Math.round(300 * animScaleOf('anim_window'));
+  const rv = String(_cfgVals.ui_recents_corner_radius || 'stock');
+  win.style.borderRadius = (/^\d+$/.test(rv) ? Number(rv) : 16) + 'px';
+  const blur = String(_cfgVals.disable_blur || '0') !== '1';
+  const a = open ? { transform:'scale(.86)', opacity:0 } : { transform:'scale(1)', opacity:1 };
+  const z = open ? { transform:'scale(1)', opacity:1 } : { transform:'scale(.86)', opacity:0 };
+  const so = open && blur ? 1 : 0;
+  if (!win.animate || dur <= 0) {
+    win.style.transform = z.transform; win.style.opacity = String(z.opacity); shade.style.opacity = String(so);
+    return;
+  }
+  win.animate([a, z], { duration:dur, easing:'cubic-bezier(.2,.8,.2,1)', fill:'forwards' });
+  shade.animate([{ opacity:open ? 0 : (blur ? 1 : 0) }, { opacity:so }], { duration:dur, fill:'forwards' });
+}
+function cfgRenderAnimPreviewCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card anim-preview-card');
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('anim_transition'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('anim_preview_title', 'Preview')));
+  head.appendChild(titles); card.appendChild(head);
+  const stage = bfxEl('div', 'anim-preview-stage');
+  stage.setAttribute('role', 'button');
+  stage.setAttribute('aria-label', T('anim_preview_title', 'Preview'));
+  const shade = bfxEl('div', 'anim-preview-shade');
+  const win = bfxEl('div', 'anim-preview-win');
+  stage.appendChild(shade); stage.appendChild(win);
+  let down = false;
+  stage.addEventListener('pointerdown', function (e) { e.stopPropagation(); down = true; animPreviewPlay(win, shade, true); });
+  const up = function () { if (!down) return; down = false; animPreviewPlay(win, shade, false); };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+  stage.addEventListener('pointerleave', up);
+  stage.onclick = function (e) { e.stopPropagation(); };
+  card.appendChild(stage);
+  card.appendChild(bfxEl('div', 'bfx-desc', T('anim_preview_hint', 'Press and hold: the window opens with your window scale, corner radius and blur choice. Only this card moves; nothing is written.')));
+  list.appendChild(card);
+}
+/* Plan I2: display size and text size. A try reverts by itself after 15 s in the shell, even
+ * when this page is gone; Keep makes it stay, Stock puts back the size from before ASB. The
+ * countdown is a bounded chain of one-second timers that ends with the card. */
+const UIS_SIZES = ['850', '900', '950', '1000', '1050', '1100'];
+const UIS_FONTS = ['0.85', '1.0', '1.15', '1.3'];
+let _uis = { st:{}, busy:false, left:0, size:'1000', font:'1.0', timer:0 };
+function uisPct(v) { return Math.round(Number(v) * (Number(v) < 10 ? 100 : 0.1)) + '%'; }
+function cfgRenderUiScaleCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card uis-card'); card.id = 'uisCard';
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('panel'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('uis_title', 'Screen size & text')));
+  const chip = bfxEl('span', 'bfx-chip is-off'); chip.id = 'uisChip'; titles.appendChild(chip);
+  head.appendChild(titles); card.appendChild(head);
+  const txt = bfxEl('div', 'bfx-desc'); txt.id = 'uisText'; card.appendChild(txt);
+  [['uis_size', 'Display size', UIS_SIZES, 'size'], ['uis_font', 'Text size', UIS_FONTS, 'font']].forEach(function (g) {
+    const row = bfxEl('div', 'uis-row');
+    row.appendChild(bfxEl('div', 'uis-label', T(g[0], g[1])));
+    const opts = bfxEl('div', 'uis-opts'); opts.id = 'uisOpts_' + g[3];
+    g[2].forEach(function (v) {
+      const b = bfxEl('button', 'uis-opt', uisPct(v)); b.type = 'button'; b.setAttribute('data-v', v);
+      b.onclick = function (e) { e.stopPropagation(); _uis[g[3]] = v; uisPaint(); };
+      opts.appendChild(b);
+    });
+    row.appendChild(opts); card.appendChild(row);
+  });
+  const actions = bfxEl('div', 'bfx-actions');
+  [['uisTry', 'uis_try', 'Try', 'bfx-primary', function () { uisTry(); }],
+   ['uisKeep', 'uis_keep', 'Keep', 'bfx-primary', function () { uisCmd('keep'); }],
+   ['uisRevert', 'uis_revert', 'Revert', 'bfx-secondary', function () { uisCmd('revert'); }],
+   ['uisStock', 'uis_stock', 'Stock', 'bfx-secondary', function () { uisCmd('stock'); }]].forEach(function (a) {
+    const b = bfxEl('button', 'bfx-btn ' + a[3], T(a[1], a[2])); b.type = 'button'; b.id = a[0];
+    b.onclick = function (e) { e.stopPropagation(); if (!_uis.busy) a[4](); };
+    actions.appendChild(b);
+  });
+  card.appendChild(actions);
+  list.appendChild(card);
+  cfgInfLater('uis', uisLoad);
+}
+async function uisLoad() {
+  let o = '';
+  try { o = ((await run('sh ' + shQuote(MD + '/runtime/asb_ui_scale.sh') + ' status')) || {}).stdout || ''; } catch (e) { return; }
+  const s = x4Kv(o);
+  _uis.st = s;
+  const phys = Number(s.physical || 0);
+  if (phys > 0) {
+    const pm = s.override && s.override !== 'none' ? Math.round(Number(s.override) * 1000 / phys / 50) * 50 : 1000;
+    if (UIS_SIZES.indexOf(String(pm)) >= 0) _uis.size = String(pm);
+  }
+  const f = s.font && s.font !== 'null' ? String(Number(s.font)) : '1';
+  const fm = UIS_FONTS.filter(function (x) { return Number(x) === Number(f); })[0];
+  if (fm) _uis.font = fm;
+  _uis.left = s.pending ? Math.max(0, Number(s.left || 0)) : 0;
+  if (_uis.left > 0) uisCountdown();
+  uisPaint();
+}
+function uisPaint() {
+  const c = _el('uisCard');
+  if (!c) return;
+  const s = _uis.st, pend = _uis.left > 0;
+  ['size', 'font'].forEach(function (g) {
+    const box = _el('uisOpts_' + g);
+    if (box) Array.prototype.forEach.call(box.children, function (b) {
+      const on = b.getAttribute('data-v') === _uis[g];
+      b.className = 'uis-opt' + (on ? ' active' : '');
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.disabled = pend || _uis.busy;
+    });
+  });
+  const chip = _el('uisChip'), t = _el('uisText');
+  chip.className = 'bfx-chip ' + (pend ? 'is-wait' : s.owned === '1' ? 'is-ok' : 'is-off');
+  chip.textContent = pend ? String(_uis.left) + ' s' : s.owned === '1' ? T('uis_chip_set', 'Changed') : T('uis_chip_stock', 'Stock');
+  t.textContent = pend ? T('uis_countdown', 'Goes back in {s} s unless you keep it.').replace('{s}', String(_uis.left))
+    : T('uis_hint', 'Pick a size and a text size, then Try. The phone keeps them only if you tap Keep within 15 s.');
+  _el('uisTry').hidden = pend; _el('uisKeep').hidden = !pend; _el('uisRevert').hidden = !pend;
+  _el('uisStock').hidden = pend || s.owned !== '1';
+  ['uisTry', 'uisKeep', 'uisRevert', 'uisStock'].forEach(function (id) { _el(id).disabled = _uis.busy; });
+}
+function uisCountdown() {
+  clearTimeout(_uis.timer);
+  _uis.timer = setTimeout(function () {
+    if (!_el('uisCard')) { _uis.left = 0; return; }
+    _uis.left = Math.max(0, _uis.left - 1);
+    uisPaint();
+    if (_uis.left > 0) uisCountdown();
+    else _uis.timer = setTimeout(uisLoad, 1500);
+  }, 1000);
+}
+async function uisRun(args) {
+  _uis.busy = true; uisPaint();
+  let o = '';
+  try { o = ((await run('sh ' + shQuote(MD + '/runtime/asb_ui_scale.sh') + ' ' + args)) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  _uis.busy = false;
+  return (String(o).trim().split('\n').pop() || '').split('|');
+}
+async function uisTry() {
+  const p = await uisRun('try ' + shQuote(_uis.size) + ' ' + shQuote(_uis.font));
+  if (p[1] === 'trying') { _uis.left = Number(p[3] || 15); uisCountdown(); toast(T('uis_trying', 'Tap Keep if it looks right'), 'good'); }
+  else { uiSound('error'); toast(T('uis_failed', 'The phone did not take the new size'), 'err'); }
+  await uisLoad();
+}
+async function uisCmd(cmd) {
+  const p = await uisRun(cmd);
+  clearTimeout(_uis.timer); _uis.left = 0;
+  const ok = ['kept', 'reverted', 'stock', 'idle'].indexOf(p[1]) >= 0;
+  if (ok) toast(cmd === 'keep' ? T('uis_kept', 'Kept') : cmd === 'stock' ? T('uis_stocked', 'Size and text back to stock') : T('uis_reverted', 'Put back'), 'good');
+  else { uiSound('error'); toast(T('uis_failed_back', 'The old size could not be put back'), 'err'); }
+  await uisLoad();
+}
+/* Plan N3: what Android uses now, and one Wi-Fi network kept on plain DNS by request. The
+ * network is stored as a checksum of its name; the name itself is never written. */
+let _pdns = { st:{}, busy:false };
+function cfgRenderPdnsCard(list) {
+  if (!tweakProbeOk('private_dns')) return;
+  const card = bfxEl('div', 'cfg-row bfx-card pdns-card'); card.id = 'pdnsCard';
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('pdns_shield'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('pdns_title', 'Private DNS now')));
+  const chip = bfxEl('span', 'bfx-chip is-off'); chip.id = 'pdnsChip'; titles.appendChild(chip);
+  head.appendChild(titles); card.appendChild(head);
+  const txt = bfxEl('div', 'bfx-desc'); txt.id = 'pdnsText'; card.appendChild(txt);
+  const actions = bfxEl('div', 'bfx-actions');
+  const b = bfxEl('button', 'bfx-btn bfx-secondary'); b.type = 'button'; b.id = 'pdnsExcl'; b.hidden = true;
+  b.onclick = function (e) { e.stopPropagation(); pdnsExclude(); };
+  actions.appendChild(b); card.appendChild(actions);
+  list.appendChild(card);
+  cfgInfLater('pdns', pdnsLoad);
+}
+async function pdnsLoad() {
+  let o = '';
+  try { o = ((await run('sh ' + shQuote(MD + '/runtime/asb_private_dns.sh') + ' status')) || {}).stdout || ''; } catch (e) { return; }
+  _pdns.st = x4Kv(o);
+  pdnsPaint();
+}
+function pdnsPaint() {
+  const s = _pdns.st, t = _el('pdnsText'), chip = _el('pdnsChip'), b = _el('pdnsExcl');
+  if (!t) return;
+  const mode = s.mode === 'off' ? T('pdns_m_off', 'plain DNS') : s.mode === 'opportunistic' ? T('pdns_m_auto', 'automatic')
+    : s.mode === 'hostname' ? (s.specifier || T('pdns_m_host', 'own server')) : T('pdns_m_default', 'Android default');
+  const net = s.transport === 'wifi' ? 'Wi-Fi' : s.transport === 'mobile' ? T('pdns_net_mobile', 'mobile data') : T('pdns_net_none', 'no network');
+  t.textContent = T('pdns_now', 'Now: {mode} on {net}.').replace('{mode}', mode).replace('{net}', net) +
+    (s.this_network === 'excluded' ? ' ' + T('pdns_excluded', 'This Wi-Fi is kept on plain DNS.') : '');
+  const managed = (s.wifi && s.wifi !== 'stock') || (s.mobile && s.mobile !== 'stock');
+  chip.className = 'bfx-chip ' + (managed ? 'is-ok' : 'is-off');
+  chip.textContent = managed ? T('pdns_chip_asb', 'ASB') : T('pdns_chip_stock', 'Stock');
+  const can = s.transport === 'wifi' && s.wifi && s.wifi !== 'stock';
+  b.hidden = !can;
+  b.disabled = _pdns.busy;
+  b.textContent = s.this_network === 'excluded' ? T('pdns_excl_off', 'Use the rule on this Wi-Fi') : T('pdns_excl_on', 'Plain DNS on this Wi-Fi');
+}
+async function pdnsExclude() {
+  if (_pdns.busy) return;
+  const on = _pdns.st.this_network !== 'excluded';
+  _pdns.busy = true; pdnsPaint();
+  let o = '';
+  try { o = ((await run('sh ' + shQuote(MD + '/runtime/asb_private_dns.sh') + ' exclude-current ' + (on ? 'on' : 'off'))) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  _pdns.busy = false;
+  if (/^pdns\|exclude\|(on|off)/m.test(o)) toast(on ? T('pdns_excl_done_on', 'This Wi-Fi now uses plain DNS') : T('pdns_excl_done_off', 'This Wi-Fi follows the rule again'), 'good');
+  else { uiSound('error'); toast(T('ct_failed', 'The change did not go through'), 'err'); }
+  await pdnsLoad();
+}
+
 const CFG_ITEMS = [
   { key:'audio_profile', type:'seg', def:'stock', opts:['eq_compat','stock','hifi'], name:'Audio Profile',
     desc:'Who processes the sound. EQ-friendly hands the signal to an external EQ/ViPER untouched. Hi-Fi turns UHQA on for when you run no EQ. Stock keeps just the base tweaks. Applies without a reboot.' },
@@ -13826,6 +14330,12 @@ const CFG_ITEMS = [
     desc:'Lets the ASB profile own two groups of timings: system animation duration and long-press/multi-tap windows. Performance shortens them; Battery restores stock values. This changes how quickly the UI responds visually, not app launch or computation speed. The separate Animation speed setting still works while this control is off.\n\n🔋 Measured battery saving: not claimed\n⚡ Shorter UI response: On\n✋ Unsure: Off' },
   { key:'anim_speed', type:'range', def:'-1', min:-1, max:8, step:1, stock:'-1', name:'Animation Speed',
     desc:'Sets Android’s window, transition and Animator animation scales. Profile delegates the choice to the active profile; a manual value applies independently. A smaller scale shortens visible transitions and zero disables animations; it does not accelerate apps or their rendering. If the ROM does not apply a change live, verify the readback before using the separate forced-restart option.\n\n🔋 Battery: no guaranteed effect\n⚡ Perceived speed: smaller scale\n✋ Unsure: Profile' },
+  { key:'anim_window', type:'range', def:'-1', min:-1, max:8, step:1, stock:'-1', name:'Window Animations',
+    desc:'Scale for windows opening and closing, on its own. The left end follows Animation Speed; the other positions are the same steps as that slider, from off to 1.5x. Back at the left end, the scale ASB changed returns to the value Android had before.' },
+  { key:'anim_transition', type:'range', def:'-1', min:-1, max:8, step:1, stock:'-1', name:'Transition Animations',
+    desc:'Scale for moving between apps and screens, on its own. The left end follows Animation Speed; the other positions are the same steps as that slider. Back at the left end, the scale ASB changed returns to the value Android had before.' },
+  { key:'anim_animator', type:'range', def:'-1', min:-1, max:8, step:1, stock:'-1', name:'Animator Duration',
+    desc:'Scale for animations drawn inside apps and the system interface (Animator), on its own. The left end follows Animation Speed. Off can break progress spinners in some apps.' },
   { key:'UX_ANIM_FORCE_RESTART', type:'bool', def:'0', name:'Force Animation Restart',
     desc:'A fallback for ROMs that ignore ordinary live animation-scale changes. Only a manual profile switch additionally restarts SystemUI; automatic profile changes do not. The screen may blink, the lock screen may appear, and overlays from other modules may close. It does not repair the scale value itself and is unnecessary when the ordinary path already has a matching readback.' },
   // --- Display ---,
@@ -13847,8 +14357,10 @@ const CFG_ITEMS = [
     desc:'Controls ColorOS accidental-touch protection through secure/gesture_mistouch_prevention_enable. It can reject some touches near curved-screen edges, for example when a palm holds the phone. This is not touchscreen calibration or a sampling-rate change; an aggressive ROM policy can also delay intended edge gestures. Stock restores the saved original, and readback confirms the write rather than recognition quality.' },
   { key:'feel_game_memc', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off'], name:'Game MEMC',
     desc:'Controls the stock game frame-interpolation switch secure/display_memc_game_enable. When the game and firmware support it, MEMC inserts intermediate displayed frames; it does not increase the game engine’s actual rendering FPS. Interpolation can add input latency, artifacts and energy use. Stock restores the saved original. A confirmed Settings write does not prove MEMC is active in every game.' },
-  { key:'feel_dc_dimming', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off'], name:'DC Dimming System Switch',
+  { key:'feel_dc_dimming', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off','auto'], name:'DC Dimming System Switch',
     desc:'Controls the stock DC-dimming switch secure/display_dc_settings_switch. On a supported panel it can change low-brightness regulation and reduce visible PWM flicker; on an unsupported panel a successful key write proves nothing. ASB neither bypasses the brightness driver nor forces the panel. Low-brightness tint or gradient changes are possible and depend on ColorOS. Stock restores the saved original after readback.' },
+  { key:'feel_dc_auto_below', type:'range', def:'25', min:10, max:60, step:5, stock:'25', name:'Auto DC Dimming Below',
+    desc:'Used when DC Dimming is set to Auto. DC dimming turns on when the panel backlight is at or below this share of its kernel range and off again from 8 points above it, so it does not flip at the border. The kernel level is not the position of the brightness slider. Checked every 2 minutes while the screen is on.' },
   // ---- Network ----------------------------------------------------------------,
   // The explicit radio master belongs first: every ASB modem/handover choice below depends on it.
   { key:'radio_policy_enable', type:'bool', def:'0', stock:'0', name:'Cellular / radio controls',
@@ -13888,10 +14400,26 @@ const CFG_ITEMS = [
   { key:'net_wifi_leave', type:'seg', desc:'Helps the phone leave a Wi-Fi network that is too weak or carries no traffic, by turning Wi-Fi off and on briefly while the screen is on.\n\n🔋 Battery life: Weak signal\n📶 Uninterrupted Wi-Fi: Off\n✋ Not sure: Off', def:'off', stock:'off',
     opts:['off','weak','unusable','aggressive'], name:'Leave Bad Wi-Fi',
     cat:'net' },
+  { key:'net_wifi_leave_dbm', type:'range', def:'-80', min:-90, max:-65, step:1, stock:'-80', name:'Leave Wi-Fi Below',
+    desc:'Signal level for the Weak signal, Unusable and Aggressive choices of Leave Bad Wi-Fi. Closer to zero leaves a failing network earlier; further from zero holds on longer. The signal of the current network is shown under the slider. The shipped value is -80 dBm.' },
+  { key:'pdns_wifi', type:'seg', def:'stock', stock:'stock', opts:['stock','off','auto','host'], name:'Private DNS on Wi-Fi',
+    desc:'Android\u2019s Private DNS mode while the phone is on Wi-Fi. Off sends plain DNS, which some routers and sign-in pages need. Auto encrypts DNS when the network\u2019s resolver offers it. Server uses the DNS-over-TLS host below. ASB switches the mode when the network changes; with both set to Stock the mode from before ASB comes back.' },
+  { key:'pdns_wifi_host', type:'host', def:'none', stock:'none', name:'Wi-Fi DNS Server',
+    desc:'DNS-over-TLS hostname for Private DNS on Wi-Fi set to Server, for example dns.example.org. Only a hostname is accepted. Empty means Auto.' },
+  { key:'pdns_mobile', type:'seg', def:'stock', stock:'stock', opts:['stock','off','auto','host'], name:'Private DNS on Mobile Data',
+    desc:'Android\u2019s Private DNS mode while the phone is on mobile data. Off sends plain DNS. Auto encrypts DNS when the operator\u2019s resolver offers it. Server uses the DNS-over-TLS host below. With both set to Stock the mode from before ASB comes back.' },
+  { key:'pdns_mobile_host', type:'host', def:'none', stock:'none', name:'Mobile DNS Server',
+    desc:'DNS-over-TLS hostname for Private DNS on mobile data set to Server, for example dns.example.org. Only a hostname is accepted. Empty means Auto.' },
   { key:'wifi_powersave', type:'seg', desc:'Wi-Fi power saving between packets: the radio dozes while no data flows.\n\n🔋 Battery life: Screen off or Always\n⚡ Performance: Off\n✋ Not sure: Screen off', def:'off', stock:'off',
     opts:['off','screen_off','always'], name:'WiFi Power Save', cat:'net' },
   { key:'auto_battery_enable', type:'bool', def:'1', name:'Auto Battery Profile',
     desc:'Switches to the Battery profile when the charge gets low and back to your profile after charging.\n\n🔋 Battery life: On\n⚡ Performance: Off\n✋ Not sure: On' },
+  { key:'auto_battery_low_pct', type:'range', def:'20', min:5, max:50, step:1, stock:'20', name:'Battery Profile At',
+    desc:'Auto Battery switches to the Battery profile at or below this charge level. It always stays below the return level: moving it past that moves the return level with it.' },
+  { key:'auto_battery_high_pct', type:'range', def:'21', min:10, max:90, step:1, stock:'21', name:'Return At',
+    desc:'Auto Battery goes back to the previous profile at or above this charge level, for example after charging. A wider gap keeps the profile from switching back and forth around one level.' },
+  { key:'auto_battery_saver', type:'bool', def:'0', stock:'0', name:'Battery Saver With Battery Profile',
+    desc:'When Auto Battery switches to the Battery profile, ASB also turns on Android Battery Saver and turns it off again on the way back. A saver you turned on yourself is never turned off. Battery Saver limits background work and location, so some notifications can arrive later.' },
   { key:'smart_goal', type:'range', def:'0', min:-100, max:100, step:10, name:'Smart Goal',
     desc:'One slider for what Smart puts first. Toward autonomy it leans to Battery as the old battery bias did (100 = the old 600). Toward responsiveness a setting that opens apps faster, janks less or warms slower may win the lab even when it is not cheaper - by at most 2 % more power. 0 is neutral. Only new verdicts use it.\n\n🔋 Battery life: 50-100 toward autonomy\n⚡ Performance: 50-100 toward responsiveness\n✋ Not sure: 0' },
   { key:'heavy_prime_escape', type:'bool', def:'1', stock:'1', name:'Prime Core Lift',
@@ -13919,6 +14447,10 @@ const CFG_ITEMS = [
     desc:'Local time at which the optional 80% charging window begins. Any HH:MM value is accepted; changing it reapplies the ownership-aware helper immediately.' },
   { key:'night_charge_end', type:'time', def:'06:00', stock:'06:00', name:'Charge Limit End',
     desc:'Local time at which ASB restores the exact previous kernel value. Any HH:MM value is accepted, but it must differ from the start. An end earlier than the start makes the window cross midnight.' },
+  { key:'charge_limit_mode', type:'seg', def:'night', stock:'night', opts:['night','always'], name:'Charge Limit Mode',
+    desc:'Night holds the limit only inside the window above. Always holds it whenever a charger is connected and lets charging resume 3 points below the limit, so the battery does not sit at the top. Both need Night Charge Limit on and use the same standard kernel interface. Charge to 100% once lifts the hold until the charger is unplugged.' },
+  { key:'charge_limit_pct', type:'seg', def:'80', stock:'80', opts:['70','80','85','90'], name:'Charge Limit',
+    desc:'Where charging stops while the limit holds. ASB never discharges a battery that is already above it.' },
   { key:'doze_level', type:'seg', def:'stock', stock:'stock', opts:['stock','night','moderate','aggressive','extreme'], name:'Deep Sleep',
     desc:'How soon Android enters deep sleep (Doze) after the screen turns off. In Doze, background network, jobs and alarms wait for short maintenance windows; high-priority push still gets through.\n\n🔋 Battery life: Moderate or Aggressive\n🔔 Notifications on time: Stock\n✋ Not sure: Night only' },
   { key:'doze_trim_whitelist', type:'seg', def:'0', stock:'0', opts:['0','1'], name:'Trim Doze Exemptions',
@@ -13931,6 +14463,10 @@ const CFG_ITEMS = [
     desc:'Background apps get only coarse location while the screen is off and precise location again when opened. Navigation, fitness tracking, emergency and find-my apps are never trimmed.\n\n🔋 Battery life: Trim\n📍 Precise background tracks: Off\n✋ Not sure: Off' },
   { key:'night_quiet_enable', type:'bool', def:'1', name:'Quiet Night',
     desc:'During a long screen-off stretch in the learned night window, the governor pauses its own non-essential periodic work. Apps and radios are not touched.\n\n🔋 Battery life: On\n⚡ Performance: no effect\n✋ Not sure: On' },
+  { key:'night_quiet_hour_start', type:'range', def:'23', min:0, max:23, step:1, stock:'23', name:'Quiet Night From',
+    desc:'Start hour of Quiet Night until ASB has learned your own sleep window from a few nights. After that the learned window is used and these hours are only the fallback.' },
+  { key:'night_quiet_hour_end', type:'range', def:'6', min:0, max:23, step:1, stock:'6', name:'Quiet Night Until',
+    desc:'End hour of Quiet Night until ASB has learned your own sleep window. A window may cross midnight.' },
   { key:'sustained_temp_mode', type:'seg', def:'smart', stock:'stock', opts:['stock','smart','manual'], name:'Throttling Point',
     desc:'The temperature at which ASB starts holding performance back under long heavy load. The vendor\'s own thermal protection always stays active.\n\n🔋 Battery life / cooler phone: Manual with a lower temperature\n⚡ Performance: Smart\n✋ Not sure: Smart' },
   { key:'sustained_temp_enter', type:'range', def:'65', min:52, max:70, step:1, name:'Throttling Temperature',
@@ -14020,12 +14556,22 @@ const CFG_ITEMS = [
     desc:'Ten steps on the OEM\u2019s own finer scale - Android\u2019s 0-3 setting was already at maximum here, so raising it changed nothing. auto leaves whatever the device had, which is not the same as any number: it is a decision not to have an opinion. Drag it and the phone buzzes at the level you land on. 10 is the top of the OEM range; past it the vibration service rejects the value outright and the phone goes silent rather than buzzing harder.' },
   { key:'haptic_touch_strength', type:'range', def:'-1', min:-1, max:10, step:1, name:'Touch Feedback',
     desc:'Typing and tap feedback, on its own scale. The OEM sets these separately from alerts - its slider writes 1500 for notifications and 1600 for touch - and the two wants are different: an alert should be felt through a pocket, keypress feedback should not be punishing to hold. auto follows the strength above. There is no duration control to offer: nothing in the system exposes one, and Android takes duration from each effect\u2019s own waveform.' },
+  { key:'haptic_ring_strength', type:'range', def:'-1', min:-1, max:10, step:1, name:'Ringtone Vibration',
+    desc:'Vibration for incoming calls on its own 0-10 scale. The left end follows Vibration above. Uses the OEM stepless key where the phone has one, otherwise Android\u2019s own levels. Drag it and the phone buzzes at the level you land on.' },
+  { key:'haptic_notif_strength', type:'range', def:'-1', min:-1, max:10, step:1, name:'Notification Vibration',
+    desc:'Vibration for notifications on its own 0-10 scale. The left end follows Vibration above. Uses the OEM stepless key where the phone has one, otherwise Android\u2019s own levels.' },
+  { key:'haptic_alarm_strength', type:'range', def:'-1', min:-1, max:10, step:1, name:'Alarm Vibration',
+    desc:'Vibration for alarms. Android keeps four alarm levels, so 1-3, 4-6 and 7-10 become low, medium and high, and 0 turns alarm vibration off. The left end follows Vibration above.' },
   { key:'mmfeed_off', type:'bool', def:'0', stock:'0', name:'Multimedia Telemetry Off',
     desc:'Closes the OEM multimedia feedback collector using a patched copy of the device\'s own list; the original file is not changed. Needs a reboot. Audio and video processing do not change.\n\n🔋 Battery life: On\n⚡ Performance: On\n✋ Not sure: Off' },
   { key:'log_level', type:'seg', def:'1', stock:'stock', opts:['stock','0','1','2','3'], name:'Log Detail',
     desc:'How much ASB and selected device logs record.\n\n🔋 Battery life: Normal\n🔍 Problem reports: Detailed\n✋ Not sure: Normal' },
   { key:'lsposed_verbose', type:'seg', def:'keep', stock:'keep', opts:['keep','off'], name:'LSPosed Verbose Log',
     desc:'Keep leaves LSPosed settings and logs under LSPosed\'s control. Off changes LSPosed\'s own Verbose log setting, removes old verbose-log files and takes effect after LSPosed restarts or the phone reboots. The modules log - what the LSPosed modules themselves write - has no switch in LSPosed, so while Off is selected ASB also clears it periodically. This can remove evidence needed to debug another module. If you later enable verbose logging in LSPosed, ASB does not reverse that choice; Keep restores ownership without secretly managing LSPosed.' },
+  { key:'night_maint_enable', type:'bool', def:'0', stock:'0', name:'Night Maintenance',
+    desc:'At most once every three days, between 01:00 and 05:00, with the screen off, on the charger and at 50% battery or more: asks Android to trim the storage, runs the junk cleanup without the trash and screenshots, and lets a pending app compile pass run. It stops as soon as the screen turns on or the charger is unplugged. The last run is shown below.' },
+  { key:'action_button', type:'seg', def:'report', stock:'report', opts:['report','reapply','sysui','camstock','diag'], name:'Action Button',
+    desc:'What the Action button of the root manager does. Report shows the ASB report. Re-apply applies the current profile again. Restart interface restarts the status bar and navigation. Camera stock turns photo grading off for 90 s. Diagnostics writes the asbdiag report to /sdcard/ASB/logs.' },
 ];
 let _cfgVals = {};
 let _cfgOpen = false;
@@ -14045,7 +14591,8 @@ function cfgLoadParts() {
     ['ltpo', ltpoStatusCmd()], ['mmfeed', mmfeedStatusCmd()],
     ['lsp', 'sh ' + MD + '/runtime/asb_lsposed.sh status'], ['pkg', packageTweakStatusCmd()],
     ['nf', 'cut -d"|" -f1 /data/adb/asb/notif_fix'],
-    ['nightcharge', 'sh ' + shQuote(MD + '/runtime/asb_night_charge.sh') + ' status']];
+    ['nightcharge', 'sh ' + shQuote(MD + '/runtime/asb_night_charge.sh') + ' status'],
+    ['probe', 'sh ' + shQuote(MD + '/runtime/asb_probe.sh') + ' status']];
   if (!_deviceClassKnown) parts.push(['devclass', 'cat ' + MD + '/overlay_device_class'], ['platform', 'getprop ro.board.platform']);
   return parts;
 }
@@ -14114,6 +14661,7 @@ async function cfgLoadNow() {
    * reads as a bug in the module rather than as a fact about the phone. */
   await cfgLoadV64State(b);
   cfgLoadNightCharge(b.nightcharge);
+  tweakProbeLoad(b.probe);
   await loadLtpoStatus(b.ltpo);
   await loadMmfeedStatus(b.mmfeed);
   await loadWlFitStatus();
@@ -14159,7 +14707,8 @@ const CFG_CAT = {
   net_congestion_wifi:'net', net_congestion_mobile:'net', net_qdisc_wifi:'net', net_qdisc_mobile:'net', wifi_country:'net', wifi_scan_throttle:'net', radio_policy_enable:'net',
   disable_blur:'iface', ui_effects_level:'iface', haptic_strength:'system', haptic_touch_strength:'system',
   ui_recents_memory:'iface', ui_recents_corner_radius:'iface', ui_smooth_corners:'iface', ui_nav_handle_autohide:'iface',
-  feel_pointer_speed:'system', feel_gesture_mistouch:'system', feel_game_memc:'system', feel_dc_dimming:'system'
+  feel_pointer_speed:'system', feel_gesture_mistouch:'system', feel_game_memc:'system', feel_dc_dimming:'system',
+  anim_window:'iface', anim_transition:'iface', anim_animator:'iface', haptic_ring_strength:'system', haptic_notif_strength:'system', haptic_alarm_strength:'system', feel_dc_auto_below:'system', net_wifi_leave_dbm:'net', pdns_wifi:'net', pdns_wifi_host:'net', pdns_mobile:'net', pdns_mobile_host:'net', charge_limit_mode:'battery', charge_limit_pct:'battery', auto_battery_low_pct:'battery', auto_battery_high_pct:'battery', auto_battery_saver:'battery', night_quiet_hour_start:'battery', night_quiet_hour_end:'battery', night_maint_enable:'system', action_button:'system'
 };
 // Four groups, one screen each.
 // These are the four things a user actually comes here to change; the internal CFG_CAT stays
@@ -14249,7 +14798,8 @@ const CFG_GROUP_OF = {
   net_congestion_wifi:'net', net_congestion_mobile:'net', net_qdisc_wifi:'net', net_qdisc_mobile:'net', wifi_country:'net', wifi_scan_throttle:'net', radio_policy_enable:'net',
   disable_blur:'iface', ui_effects_level:'iface', haptic_strength:'feel', haptic_touch_strength:'feel',
   ui_recents_memory:'iface', ui_recents_corner_radius:'iface', ui_smooth_corners:'iface', ui_nav_handle_autohide:'iface',
-  feel_pointer_speed:'feel', feel_gesture_mistouch:'feel', feel_game_memc:'feel', feel_dc_dimming:'feel'
+  feel_pointer_speed:'feel', feel_gesture_mistouch:'feel', feel_game_memc:'feel', feel_dc_dimming:'feel',
+  anim_window:'iface', anim_transition:'iface', anim_animator:'iface', haptic_ring_strength:'feel', haptic_notif_strength:'feel', haptic_alarm_strength:'feel', feel_dc_auto_below:'feel', net_wifi_leave_dbm:'net', pdns_wifi:'net', pdns_wifi_host:'net', pdns_mobile:'net', pdns_mobile_host:'net', charge_limit_mode:'battery', charge_limit_pct:'battery', auto_battery_low_pct:'battery', auto_battery_high_pct:'battery', auto_battery_saver:'battery', night_quiet_hour_start:'battery', night_quiet_hour_end:'battery', night_maint_enable:'ui', action_button:'ui'
 };
 function cfgGroupOf(key){ return key.indexOf('dsp_eq_') === 0 ? 'audio' : (CFG_GROUP_OF[key] || 'ui'); }
 
@@ -14274,13 +14824,13 @@ const CFG_GROUP_SECTIONS = {
   battery: [
     { id:'smart', icon:'smart', titleKey:'cfg_battery_section_smart',
       title:'Smart & Auto Profile',
-      keys:['auto_battery_enable','smart_goal','heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s','smart_media_guard','smart_lab','smart_lab_mem','profile_class_auto','smart_records_balanced'] },
+      keys:['auto_battery_enable','auto_battery_low_pct','auto_battery_high_pct','auto_battery_saver','smart_goal','heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s','smart_media_guard','smart_lab','smart_lab_mem','profile_class_auto','smart_records_balanced'] },
     { id:'charging', icon:'charge_aware', titleKey:'cfg_battery_section_charging',
       title:'Charging',
-      keys:['charge_aware_enable','night_charge_enable','night_charge_start','night_charge_end'] },
+      keys:['charge_aware_enable','night_charge_enable','night_charge_start','night_charge_end','charge_limit_mode','charge_limit_pct'] },
     { id:'standby', icon:'doze', titleKey:'cfg_battery_section_standby',
       title:'Sleep & Background',
-      keys:['doze_level','doze_trim_whitelist','night_quiet_enable','wakelock_action','wakelock_fitness','gnss_trim'] },
+      keys:['doze_level','doze_trim_whitelist','night_quiet_enable','night_quiet_hour_start','night_quiet_hour_end','wakelock_action','wakelock_fitness','gnss_trim'] },
     { id:'thermal', icon:'thermal_point', titleKey:'cfg_battery_section_thermal',
       title:'Heat & Performance',
       keys:['sustained_temp_mode','sustained_temp_enter','perf_ceiling_pct','cpu_vendor_unlock','cool_gaming','bat_suppress_gaming'] },
@@ -14294,7 +14844,10 @@ const CFG_GROUP_SECTIONS = {
       keys:['radio_policy_enable','night_modem_idle','net_screen_off_lte','net_lte_light','net_calls_2g'] },
     { id:'wifi', icon:'radar', titleKey:'cfg_net_section_wifi',
       title:'Wi-Fi',
-      keys:['wifi_scan_throttle','wifi_powersave','net_wifi_leave','wifi_country'] },
+      keys:['wifi_scan_throttle','wifi_powersave','net_wifi_leave','net_wifi_leave_dbm','wifi_country'] },
+    { id:'dns', icon:'pdns_shield', titleKey:'cfg_net_section_dns',
+      title:'Private DNS',
+      keys:['pdns_wifi','pdns_wifi_host','pdns_mobile','pdns_mobile_host'] },
     { id:'speed', icon:'congestion', titleKey:'cfg_net_section_speed',
       title:'Download Speed',
       keys:['net_congestion_wifi','net_congestion_mobile','net_congestion','net_qdisc_wifi','net_qdisc_mobile','net_qdisc'] },
@@ -14316,7 +14869,8 @@ const CFG_GROUP_SECTIONS = {
     { id:'feel', icon:'haptic_touch', titleKey:'cfg_ui_section_feel',
       title:'Display & Haptics',
       keys:['ltpo_force','ltpo_idle_speed','ltpo_peak_force','ltpo_video','haptic_strength','haptic_touch_strength',
-        'feel_pointer_speed','feel_gesture_mistouch','feel_game_memc','feel_dc_dimming'] }
+        'haptic_ring_strength','haptic_notif_strength','haptic_alarm_strength',
+        'feel_pointer_speed','feel_gesture_mistouch','feel_game_memc','feel_dc_dimming','feel_dc_auto_below'] }
   ],
   ui: [
     { id:'services', icon:'oem_switches', titleKey:'cfg_ui_section_services',
@@ -14325,6 +14879,10 @@ const CFG_GROUP_SECTIONS = {
     { id:'diag', icon:'log_detail', titleKey:'cfg_ui_section_diag',
       title:'Diagnostics',
       keys:['log_level','lsposed_verbose'] },
+    /* Plan S3 and S5: a night maintenance pass and the root manager's Action button. */
+    { id:'routine', icon:'wrench', titleKey:'cfg_ui_section_routine',
+      title:'Maintenance & Action Button',
+      keys:['night_maint_enable','action_button'] },
     /* webui-perf P6: the look of this interface (Auto / Full / Simplified), a WebUI-only choice. */
     { id:'webui', icon:'panel', titleKey:'cfg_ui_section_webui',
       title:'This interface',
@@ -14345,11 +14903,16 @@ const CFG_GROUP_SECTIONS = {
   iface: [
     { id:'speed', icon:'anim_speed', titleKey:'cfg_iface_section_speed',
       title:'Interface Speed',
-      keys:['UX_MANAGE_TIMEOUTS','anim_speed','UX_ANIM_FORCE_RESTART'] },
+      keys:['UX_MANAGE_TIMEOUTS','anim_speed','anim_window','anim_transition','anim_animator','UX_ANIM_FORCE_RESTART'] },
     { id:'effects', icon:'effects', titleKey:'cfg_iface_section_effects',
       title:'Visual Effects',
       keys:['disable_blur','ui_effects_level','ui_recents_memory','ui_recents_corner_radius',
-        'ui_smooth_corners','ui_nav_handle_autohide'] }
+        'ui_smooth_corners','ui_nav_handle_autohide'] },
+    /* Plan I2: display size and text size, tried for 15 s before they stay. Last, so that a
+     * phone without the probe simply ends the list here. */
+    { id:'scale', icon:'panel', titleKey:'cfg_iface_section_scale',
+      title:'Screen Size & Text',
+      keys:[], card:'uiscale' }
   ],
   infirmary: [
     { id:'cleanup', icon:'cleaner', titleKey:'cfg_inf_section_cleanup',
@@ -17418,8 +17981,8 @@ const NET_CONSOLE_GROUPS = [
 ];
 const FEEL_CONSOLE_GROUPS = [
   ['feel_grp_refresh', 'Refresh rate (LTPO)', ['ltpo_force', 'ltpo_idle_speed', 'ltpo_peak_force', 'ltpo_video']],
-  ['feel_grp_haptics', 'Haptics', ['haptic_strength', 'haptic_touch_strength']],
-  ['feel_grp_input', 'Input & display', ['feel_pointer_speed', 'feel_gesture_mistouch', 'feel_game_memc', 'feel_dc_dimming']]
+  ['feel_grp_haptics', 'Haptics', ['haptic_strength', 'haptic_touch_strength', 'haptic_ring_strength', 'haptic_notif_strength', 'haptic_alarm_strength']],
+  ['feel_grp_input', 'Input & display', ['feel_pointer_speed', 'feel_gesture_mistouch', 'feel_game_memc', 'feel_dc_dimming', 'feel_dc_auto_below']]
 ];
 /* Sections laid out as consoles in the same language: labelled group panels with a change
  * badge instead of one full card per tweak. A section keeps its own header above the console,
@@ -17438,15 +18001,16 @@ const CFG_SECTION_CONSOLES = {
   ],
   'battery/smart': [
     ['con_grp_smart_profile', 'Smart profile', ['auto_battery_enable', 'smart_goal', 'profile_class_auto', 'smart_media_guard']],
+    ['con_grp_auto_battery', 'Auto Battery levels', ['auto_battery_low_pct', 'auto_battery_high_pct', 'auto_battery_saver']],
     ['con_grp_smart_learn', 'Learning on the phone', ['smart_lab', 'smart_lab_mem', 'smart_records_balanced']],
     ['con_grp_prime_burst', 'Prime core bursts', ['heavy_prime_escape', 'prime_escape_burst_s', 'prime_escape_rest_s']]
   ],
   'battery/charging': [
     ['con_grp_charge', 'While charging', ['charge_aware_enable']],
-    ['con_grp_night_charge', 'Night charge limit', ['night_charge_enable', 'night_charge_start', 'night_charge_end']]
+    ['con_grp_night_charge', 'Night charge limit', ['night_charge_enable', 'night_charge_start', 'night_charge_end', 'charge_limit_mode', 'charge_limit_pct']]
   ],
   'battery/standby': [
-    ['con_grp_sleep', 'Deep sleep', ['doze_level', 'doze_trim_whitelist', 'night_quiet_enable']],
+    ['con_grp_sleep', 'Deep sleep', ['doze_level', 'doze_trim_whitelist', 'night_quiet_enable', 'night_quiet_hour_start', 'night_quiet_hour_end']],
     ['con_grp_wakelocks', 'Wakelocks', ['wakelock_action', 'wakelock_fitness']],
     ['con_grp_location', 'Location', ['gnss_trim']]
   ],
@@ -17466,7 +18030,11 @@ const CFG_SECTION_CONSOLES = {
   ],
   'net/wifi': [
     ['con_grp_wifi_power', 'Scanning & power', ['wifi_scan_throttle', 'wifi_powersave']],
-    ['con_grp_wifi_link', 'Connection', ['net_wifi_leave', 'wifi_country']]
+    ['con_grp_wifi_link', 'Connection', ['net_wifi_leave', 'net_wifi_leave_dbm', 'wifi_country']]
+  ],
+  'net/dns': [
+    ['con_grp_pdns_wifi', 'Wi-Fi', ['pdns_wifi', 'pdns_wifi_host']],
+    ['con_grp_pdns_mobile', 'Mobile data', ['pdns_mobile', 'pdns_mobile_host']]
   ],
   'net/stack': [
     ['con_grp_net_cpu', 'CPU & queues', ['net_rps', 'net_txqueue']],
@@ -17476,7 +18044,7 @@ const CFG_SECTION_CONSOLES = {
     ['con_grp_cam_capture', 'Capture', ['camera_hold_enable', 'CAMERA_PREVIEW_TNR']]
   ],
   'iface/speed': [
-    ['con_grp_anim', 'Animations', ['anim_speed', 'UX_ANIM_FORCE_RESTART', 'UX_MANAGE_TIMEOUTS']]
+    ['con_grp_anim', 'Animations', ['anim_speed', 'anim_window', 'anim_transition', 'anim_animator', 'UX_ANIM_FORCE_RESTART', 'UX_MANAGE_TIMEOUTS']]
   ],
   'iface/effects': [
     ['con_grp_effects', 'Blur & effects', ['disable_blur', 'ui_effects_level']],
@@ -17710,7 +18278,8 @@ function cfgRenderGroup(list, groupId) {
   if (groupId === 'evolution') { evolutionPageRender(list); return; }
   if (groupId === 'smartlog') { smartLogPageRender(list); return; }
   if (groupId === 'kernel') kernelPanelEnsure();
-  const items = CFG_ITEMS.filter(it => cfgGroupOf(it.key) === groupId);
+  const _x4h = typeof tweakHiddenKeys === 'function' ? tweakHiddenKeys(groupId) : [];
+  const items = CFG_ITEMS.filter(it => cfgGroupOf(it.key) === groupId && _x4h.indexOf(it.key) < 0);
   const sections = CFG_GROUP_SECTIONS[groupId];
   if (!sections) { items.forEach(it => cfgRenderRow(list, it, false)); return; }
   const rendered = {}, navItems = [];
@@ -17720,6 +18289,7 @@ function cfgRenderGroup(list, groupId) {
     // A section may host a custom card with no ordinary rows (the Infirmary's Battery Fix);
     // such a section declares section.card and still draws its header.
     if (!sectionItems.length && !section.card) return;
+    if (section.card === 'uiscale' && !(typeof tweakProbeOk === 'function' && tweakProbeOk('ui_scale'))) return;
     cfgRenderSection(list, section, (sectionItems[0] && sectionItems[0].key) || section.id, groupId);
     navItems.push(['cfg-sec-' + groupId + '-' + section.id, T(section.titleKey, section.title), section.icon]);
     sectionItems.forEach(it => { rendered[it.key] = true; });
@@ -17739,6 +18309,7 @@ function cfgRenderGroup(list, groupId) {
       cfgRenderPackageFixCards(list, sectionItems);
     }
     else if (section.card === 'junkcleanup') cfgRenderJunkCleanupCard(list);
+    else if (section.card === 'uiscale') cfgRenderUiScaleCard(list);
     else if (section.card === 'webuifx') cfgRenderWebUiFxCard(list);
     else if (section.card === 'camtools') cfgRenderCameraToolsCards(list);
     else if (section.card === 'dspeq') {
@@ -17780,12 +18351,16 @@ function cfgRenderGroup(list, groupId) {
       if (ASB_KERNEL_STATUS_KEYS.indexOf(it.key) >= 0) kernelDecorateControlRow(list.lastChild, it.key);
     });
     if (groupId === 'battery' && section.id === 'standby') cfgRenderNotifCard(list);
+    if (groupId === 'iface' && section.id === 'speed' && typeof tweakProbeOk === 'function' && tweakProbeOk('anim_split')) { cfgRenderAnimPresetCard(list); cfgRenderAnimPreviewCard(list); }
+    if (groupId === 'net' && section.id === 'dns' && typeof cfgRenderPdnsCard === 'function') cfgRenderPdnsCard(list);
     if (groupId === 'camera' && section.id === 'perf' && typeof cfgRenderCameraShootCard === 'function') cfgRenderCameraShootCard(list);
   });
   // Future cards still appear rather than silently disappearing when a maintainer forgets
   // to add them to a subsection. The group remains the source of truth for reachability.
   items.filter(it => !rendered[it.key])
     .forEach(it => cfgRenderRow(list, it, false));
+  if (typeof tweakHiddenNote === 'function') tweakHiddenNote(list, groupId);
+  if (typeof x4DecorateRows === 'function') x4DecorateRows(list, groupId);
   if (navItems.length > 1) list.appendChild(asbPageJump(navItems, T('dev_nav_title', 'Jump to'), 'cfg-page-nav'));
 }
 
@@ -19481,6 +20056,7 @@ async function cfgLoadCaps() {
 }
 
 const CFG_ICONS = {
+  anim_window:'anim_window', anim_transition:'anim_transition', anim_animator:'anim_animator', haptic_ring_strength:'haptic_ring', haptic_notif_strength:'haptic_notif', haptic_alarm_strength:'haptic_alarm', feel_dc_auto_below:'dc_auto', net_wifi_leave_dbm:'wifi_weak_leave', pdns_wifi:'pdns_wifi', pdns_wifi_host:'pdns_wifi_host', pdns_mobile:'pdns_mobile', pdns_mobile_host:'pdns_mobile_host', charge_limit_mode:'charge_mode', charge_limit_pct:'charge_pct', auto_battery_low_pct:'battery', auto_battery_high_pct:'battery_cell', auto_battery_saver:'battery_saver', night_quiet_hour_start:'theme_moon', night_quiet_hour_end:'sun', night_maint_enable:'night_maint', action_button:'action_button',
   wifi_powersave:'wifipm',
   net_wifi_leave:'wifileave',
   io_scheduler:'kernel', mglru_mode:'mglru_mode', kernel_mglru_min_ttl:'mglru_ttl', kernel_timer_migration:'timer_migration', kernel_sched_nr_migrate:'sched_migration', kernel_sched_stats:'sched_stats',
@@ -19552,7 +20128,7 @@ async function loadDeviceClass(pre) {
 
 let _nightCharge = { state:'unknown', interface:'none', capacity:'unknown', charging:'unknown', target:'80', window:'22:00-06:00' };
 function nightChargeParse(raw) {
-  const out = { state:'unknown', interface:'none', capacity:'unknown', charging:'unknown', target:'80', window:'22:00-06:00' };
+  const out = { state:'unknown', interface:'none', capacity:'unknown', charging:'unknown', target:'80', window:'22:00-06:00', mode:'night', full_once:'0' };
   String(raw || '').split(/\r?\n/).forEach(function(line) {
     const m = /^([a-z_]+)=([A-Za-z0-9:_.-]+)$/.exec(line);
     if (m && Object.prototype.hasOwnProperty.call(out, m[1])) out[m[1]] = m[2];
@@ -19564,7 +20140,9 @@ function cfgLoadNightCharge(pre) {
 }
 
 function nightChargeBadge(state) {
-  switch (state) {
+  /* Plan B1: the shipped strings name 80 %; the chosen limit replaces it. */
+  const b = (function() { switch (state) {
+    case 'full_once': return { cls:'good', text:T('nc_full_once_on', 'Charging to 100% until unplugged') };
     case 'off': return { cls:'neutral', text:T('nc_state_off', 'Disabled') };
     case 'waiting': return { cls:'neutral', text:T('nc_state_waiting', 'waiting for charging / below 80%') };
     case 'holding': return ['switch', 'mmi', 'mmi_psy'].indexOf(_nightCharge.interface) >= 0
@@ -19577,7 +20155,10 @@ function nightChargeBadge(state) {
     case 'restore_failed': return { cls:'bad', text:T('nc_state_restore_failed', 'original value not restored') };
     case 'external_change': return { cls:'warn', text:T('nc_state_external', 'another component changed charging') };
     default: return { cls:'warn', text:T('nc_state_unknown', 'charging status unknown') };
-  }
+  } })();
+  const t = String(_nightCharge.target || '80');
+  if (t !== '80') b.text = String(b.text).replace(/80(\s?)%/g, t + '$1%');
+  return b;
 }
 
 async function loadNetResult() {
@@ -20156,11 +20737,14 @@ function kernelWakeupSavedAny(wb) {
   return !!(wb && ((wb.savedAlways && wb.savedAlways.length) || (wb.saved && wb.saved.length) || (wb.savedSleep && wb.savedSleep.length)));
 }
 function cfgGroupHiddenKeys(groupId) {
-  if (groupId !== 'kernel') return [];
+  /* Plan X4: a tweak the phone failed (or has not yet passed) the probe for stays out of the
+   * counts, the category and search, like a kernel switch the kernel does not have. */
+  const x4 = typeof tweakHiddenKeys === 'function' ? tweakHiddenKeys(groupId) : [];
+  if (groupId !== 'kernel') return x4;
   const c = typeof _hubExtrasCache !== 'undefined' ? _hubExtrasCache : null;
   const live = typeof _kernelPanel !== 'undefined' && typeof kernelHiddenAbsent === 'function';
-  if (live && (_kernelPanel.loaded || !c)) return kernelHiddenAbsent();
-  return c && Array.isArray(c.hidden) ? c.hidden.filter(function (k) { return typeof k === 'string'; }) : [];
+  if (live && (_kernelPanel.loaded || !c)) return kernelHiddenAbsent().concat(x4);
+  return (c && Array.isArray(c.hidden) ? c.hidden.filter(function (k) { return typeof k === 'string'; }) : []).concat(x4);
 }
 function cfgGroupExtraCards(groupId) {
   const c = typeof _hubExtrasCache !== 'undefined' ? _hubExtrasCache : null;
@@ -20309,6 +20893,7 @@ function willBreakOf(it, cur) {
 }
 
 const APPLY_MODE = {
+  anim_window: APPLY_LIVE, anim_transition: APPLY_LIVE, anim_animator: APPLY_LIVE, haptic_ring_strength: APPLY_LIVE, haptic_notif_strength: APPLY_LIVE, haptic_alarm_strength: APPLY_LIVE, feel_dc_auto_below: APPLY_LIVE, net_wifi_leave_dbm: APPLY_LIVE, pdns_wifi: APPLY_LIVE, pdns_wifi_host: APPLY_LIVE, pdns_mobile: APPLY_LIVE, pdns_mobile_host: APPLY_LIVE, charge_limit_mode: APPLY_LIVE, charge_limit_pct: APPLY_LIVE, auto_battery_low_pct: APPLY_LIVE, auto_battery_high_pct: APPLY_LIVE, auto_battery_saver: APPLY_LIVE, night_quiet_hour_start: APPLY_LIVE, night_quiet_hour_end: APPLY_LIVE, night_maint_enable: APPLY_LIVE, action_button: APPLY_LIVE,
   wifi_powersave: APPLY_LIVE,
   net_wifi_leave: APPLY_LIVE,
   /* Live: asb_system_tweaks writes the sysfs node on save, and the value can be read
@@ -20462,6 +21047,10 @@ function cfgOptsFor(it) {
   }
   if (it.key === 'ui_effects_level' && !_isReference) {
     return it.opts.filter(function(o) { return o !== 'flat'; });
+  }
+  if (typeof tweakHiddenOpts === 'function') {
+    const ho = tweakHiddenOpts(it.key);
+    if (ho.length) return it.opts.filter(function(o) { return ho.indexOf(o) < 0; });
   }
   return it.opts;
 }
@@ -20898,6 +21487,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       val.className = 'cfg-range-val';
       var _rngLabel = function(v){
         v = parseInt(v, 10);
+        if (typeof cfgRangeLabelX4 === 'function') { const _x4l = cfgRangeLabelX4(it.key, v); if (_x4l !== null) return _x4l; }
         if (it.stockAt !== undefined && v <= it.stockAt) return Topt(it.stock, it.key);
         /* Smart V8 stage 5 (U9): the goal is a two-sided slider, 0 is its middle, not "off". */
         if (it.key === 'smart_goal') return v === 0 ? T('goal_neutral', 'neutral')
@@ -20931,7 +21521,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
         // A vibration strength setting you cannot feel until you leave the screen is a setting
         // you have to guess at, and the whole reason someone opens this page is that they
         // cannot feel their phone.
-        if (it.key === 'haptic_strength' || it.key === 'haptic_touch_strength') {
+        if (it.key === 'haptic_strength' || it.key === 'haptic_touch_strength' || /^haptic_(ring|notif|alarm)_strength$/.test(it.key)) {
           var _hv = parseInt(rng.value, 10);
           if (_hv !== _hapticLast) {
             _hapticLast = _hv;
@@ -21025,6 +21615,25 @@ const _unav = ASB_CAP_REQUIRES[it.key];
         if (time.value !== String(cur)) cfgSet(it.key, time.value, time);
       };
       top.appendChild(time);
+    } else if (it.type === 'host') {
+      /* Plan N3: a DNS-over-TLS hostname. "none" is stored for empty: the writer takes scalars only. */
+      const host = document.createElement('input');
+      host.type = 'text'; host.className = 'cfg-time cfg-host'; host.spellcheck = false;
+      host.autocomplete = 'off'; host.setAttribute('autocapitalize', 'off'); host.inputMode = 'url';
+      host.placeholder = 'dns.example.org'; host.maxLength = 253;
+      host.value = String(cur) === 'none' ? '' : String(cur);
+      host.setAttribute('aria-label', Tcfg(it.key, 'name', it.name));
+      host.onclick = (e) => e.stopPropagation();
+      host.onchange = () => {
+        const hv = host.value.trim().toLowerCase();
+        const nv = hv === '' ? 'none' : hv;
+        if (nv !== 'none' && !/^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(nv)) {
+          uiSound('error'); toast(T('pdns_host_bad', 'Enter a hostname such as dns.example.org'), 'err');
+          host.value = String(cur) === 'none' ? '' : String(cur); return;
+        }
+        if (nv !== String(cur)) cfgSet(it.key, nv, host);
+      };
+      top.appendChild(host);
     } else {
         const _opts = cfgOptsFor(it);
         if (_opts.length >= 4) {
@@ -21312,8 +21921,10 @@ let _cfgSearch = '';
 function cfgSearchMatches() {
   const q = _cfgSearch.toLowerCase();
   const hidden = cfgGroupHiddenKeys('kernel');
+  const x4hidden = typeof tweakHiddenKeys === 'function' ? tweakHiddenKeys(null) : [];
   return CFG_ITEMS.filter(it => {
     if (hidden.indexOf(it.key) >= 0) return false;
+    if (x4hidden.indexOf(it.key) >= 0) return false;
     const n = String(Tcfg(it.key, "name", it.name) || '').toLowerCase();
     const d = String(Tcfg(it.key, "desc", '') || '').toLowerCase();
     return n.indexOf(q) >= 0 || d.indexOf(q) >= 0;
@@ -21617,6 +22228,11 @@ const CFG_CONFLICTS = [
     b:{ key:'dsp_loudness',  on:function(v){ return Number(v) > 0; },            off:'0' } }
 ];
 const CFG_REQUIRES = [
+  /* Plan B1/B5: the limit mode needs the charge limit; the saver step needs Auto Battery. */
+  { key:'charge_limit_mode', on:function(v){ return v === 'always'; },
+    needs:'night_charge_enable', ok:function(v){ return String(v) === '1'; } },
+  { key:'auto_battery_saver', on:function(v){ return String(v) === '1'; },
+    needs:'auto_battery_enable', ok:function(v){ return String(v) === '1'; } },
   /* asb_lpm.sh: exits unless radio_policy_enable=1. */
   { key:'night_modem_idle', on:function(v){ return String(v) === '1'; },
     needs:'radio_policy_enable', ok:function(v){ return String(v) === '1'; } },
@@ -21673,6 +22289,15 @@ function cfgConflictResolve(key, val, cur) {
       if (ov !== undefined && other.on(ov)) out.push({ key: other.key, val: other.off, from: ov });
     });
   });
+  /* Plan B4: the governor needs low < high; the other level moves along in the same write. */
+  if (key === 'auto_battery_low_pct' || key === 'auto_battery_high_pct') {
+    const lo = parseInt(key === 'auto_battery_low_pct' ? val : cur('auto_battery_low_pct'), 10);
+    const hi = parseInt(key === 'auto_battery_high_pct' ? val : cur('auto_battery_high_pct'), 10);
+    if (lo >= 1 && hi >= 2 && lo >= hi) {
+      if (key === 'auto_battery_low_pct') out.push({ key:'auto_battery_high_pct', val:String(Math.min(100, lo + 1)), from:String(hi) });
+      else out.push({ key:'auto_battery_low_pct', val:String(Math.max(1, hi - 1)), from:String(lo) });
+    }
+  }
   return out;
 }
 /* Dependency notes for KEY=VAL: a dependent switched on while its master is off, or a
@@ -21827,9 +22452,11 @@ async function cfgSet(key, val, ctl) {
     // installer, so the toggle promised a reboot and rebuilt nothing.
     var BLUR_KEYS = ['disable_blur','ui_effects_level'];
     // Read by the governor from governor.conf, so a reload is all they need.
-    var ANIM_KEYS = ['anim_speed'];
+    var ANIM_KEYS = ['anim_speed','anim_window','anim_transition','anim_animator'];
     var DISPLAY_UI_KEYS = ['ui_recents_memory','ui_recents_corner_radius','ui_smooth_corners','ui_nav_handle_autohide',
       'feel_pointer_speed','feel_gesture_mistouch','feel_game_memc','feel_dc_dimming'];
+    /* Plan E5: the Auto DC threshold is no Settings key of its own; it re-applies feel_dc_dimming. */
+    DISPLAY_UI_KEYS.push('feel_dc_auto_below');
     var GMS_KEYS = ['gms_trim'];
     var GOV_KEYS = ['auto_battery_enable','smart_goal','charge_aware_enable',
                     'cool_gaming','bat_suppress_gaming','night_quiet_enable','night_modem_idle',
@@ -21839,7 +22466,9 @@ async function cfgSet(key, val, ctl) {
                      * said "applies immediately" while the toast sent the user to reboot. */
                     'smart_media_guard',
                     /* Prime-core lift: the governor reads all three on reload. */
-                    'heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s'];
+                    'heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s',
+                    /* Plan B4: the Auto Battery levels and the static Quiet Night hours. */
+                    'auto_battery_low_pct','auto_battery_high_pct','night_quiet_hour_start','night_quiet_hour_end'];
       if (key === 'lsposed_verbose') {
         /* fix187: LSPosed's own setting, written once on this change (runtime/asb_lsposed.sh).
          * The toast says what actually happened - LSPosed absent, a schema this does not
@@ -21906,7 +22535,14 @@ async function cfgSet(key, val, ctl) {
         if (ctl) ctl.classList.remove('busy');
         return;
       }
-      if (key === 'night_charge_enable' || key === 'night_charge_start' || key === 'night_charge_end') {
+      /* Plan B5, N3, S3, S5: each owner answers with its own verdict line. */
+      if (key === 'auto_battery_saver' || /^pdns_/.test(key) || key === 'night_maint_enable' || key === 'action_button') {
+        await x4ApplyKey(key, val);
+        cfgRender();
+        if (ctl) ctl.classList.remove('busy');
+        return;
+      }
+      if (key === 'night_charge_enable' || key === 'night_charge_start' || key === 'night_charge_end' || key === 'charge_limit_mode' || key === 'charge_limit_pct') {
         /* Saving intent or a new boundary is not a kernel result. Reconcile immediately
          * through the ownership-aware helper; changing a boundary can therefore release an
          * old hold without waiting for the maintenance loop. */
@@ -21989,7 +22625,7 @@ async function cfgSet(key, val, ctl) {
       // save/night remains a hard standby boundary rather than being accidentally woken.
       // Same reconcile path: the watcher re-reads the threshold on the spot,
       // so telling the user to reboot for it was simply wrong.
-      if (key === 'radio_policy_enable' || key === 'net_wifi_leave') {
+      if (key === 'radio_policy_enable' || key === 'net_wifi_leave' || key === 'net_wifi_leave_dbm') {
         try { await run('sh ' + MD + '/runtime/asb_lpm.sh refresh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
         /* fix134: the rung also sets (or gives back) Android's avoid-bad-Wi-Fi switch, which
          * only the net-apply pass writes - it never ran from this card. net_apply reconciles
@@ -22247,7 +22883,7 @@ async function cfgSet(key, val, ctl) {
        * Left out of it, they fell to the final else and were announced as needing a
        * reboot while their card said "applies immediately" - two answers to the same
        * question, and the wrong one is the one the user sees after tapping. */'bt_link_stability'];
-    var HAPTIC_KEYS = ['haptic_strength','haptic_touch_strength'];
+    var HAPTIC_KEYS = ['haptic_strength','haptic_touch_strength','haptic_ring_strength','haptic_notif_strength','haptic_alarm_strength'];
     if (AUDIO_LIVE_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) {
       toast('\u2713 ' + key + ' = ' + val + T('t_cfg_audio_live', ' \u00b7 applying\u2026'), cfgToastType(key));
       /* The DSP-only fast path skips the profile half; a resolved audio_profile conflict
@@ -22326,9 +22962,10 @@ async function cfgSet(key, val, ctl) {
       /* Settings persistence is not the same as an accepted write. The owner returns one
        * scalar verdict after read-back, including exact-baseline restore and stock-unowned. */
       let dr = null;
-      try { dr = await run('sh ' + shQuote(MD + '/runtime/asb_display_ui_apply.sh') + ' apply ' + shQuote(key)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+      const _dk = key === 'feel_dc_auto_below' ? 'feel_dc_dimming' : key;
+      try { dr = await run('sh ' + shQuote(MD + '/runtime/asb_display_ui_apply.sh') + ' apply ' + shQuote(_dk)); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       const dl = String((dr && dr.stdout) || '').trim().split('\n').filter(function(line) {
-        return line.indexOf(key + '|') === 0;
+        return line.indexOf(_dk + '|') === 0;
       }).pop() || '';
       const dp = dl.split('|');
       const ds = dp[1] || '';
