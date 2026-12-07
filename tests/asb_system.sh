@@ -11987,6 +11987,73 @@ done
 echo 'PASS update desc no rewrite: an unchanged description leaves module.prop untouched (both copies); a change is written as an atomic rename that keeps the mode (all writers)'
 )
 
+t_profile_locks_stale_runtime() (
+# Issue #29: apply_profile.sh's locks could outlive a crashed holder and the old and new profile
+# workers could overlap.
+#  - the epoch lock had no owner: one crash inside it and every later switch failed with
+#    "epoch lock unavailable" until a reboot;
+#  - the worker lock was broken only for a dead pid: a holder that died before writing its pid,
+#    or whose pid was given to another process, kept it forever;
+#  - a worker killed by a newer one ran its TERM trap (unlock) and went on applying without
+#    the lock, and its unlock could remove the newer worker's lock;
+#  - the newer worker gave up after 10 s while the old one was still finishing.
+# The functions are taken from apply_profile.sh itself.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"
+fail=0; f() { echo "FAIL profile locks stale: $*" >&2; fail=1; }
+trap 'kill ${keep:-} ${old:-} 2>/dev/null; rm -rf "$T"' EXIT
+A="$ROOT/apply_profile.sh"
+for fn in profile_lock_owner_live profile_lock_age profile_lock_stale profile_next_epoch profile_epoch_current profile_worker_lock profile_worker_unlock; do
+  grep -q "^$fn() {" "$A" || f "apply_profile.sh has no $fn"
+done
+sed -n '/^profile_lock_owner_live() {/,/^}/p; /^profile_lock_age() {/,/^}/p; /^profile_lock_stale() {/,/^}/p; /^profile_next_epoch() {/,/^}/p; /^profile_epoch_current() {/,/^}/p; /^profile_worker_lock() {/,/^}/p; /^profile_worker_unlock() {/,/^}/p' "$A" > "$T/fns.sh"
+run() { # $1 shell code, with the functions, in a process named apply_profile.sh
+  printf 'STATE_DIR=%s\nEPOCH_FILE=%s/epoch\nEPOCH_LOCK=%s/epoch.lock\nWORKER_LOCK=%s/worker.lock\nPIDFILE=%s/worker.pid\nasb_log() { echo "$*" >> %s/log; }\n. %s/fns.sh\n%s\n' \
+    "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$1" > "$T/apply_profile.sh"
+  timeout 30 sh "$T/apply_profile.sh"
+}
+old_dir() { mkdir -p "$1"; touch -d '2 minutes ago' "$1"; }
+# Epoch lock left by a crash with no pid: taken over after the grace.
+old_dir "$T/epoch.lock"
+out="$(run 'profile_next_epoch 0.1 3')" || f "an ownerless epoch lock from a crash blocked every later switch"
+[ "$out" = 1 ] || f "epoch after a stale lock: $out"
+[ ! -e "$T/epoch.lock" ] || f "the epoch lock was left behind"
+# Epoch lock of a dead pid: taken over at once.
+mkdir -p "$T/epoch.lock"; echo 999999 > "$T/epoch.lock/pid"
+run 'profile_next_epoch 0.1 2' >/dev/null || f "an epoch lock of a dead process blocked the switch"
+# Epoch lock of a live profile process: respected.
+mkdir -p "$T/holder"; printf 'sleep 60\n' > "$T/holder/apply_profile.sh"
+sh "$T/holder/apply_profile.sh" & keep=$!
+sleep 0.2
+mkdir -p "$T/epoch.lock"; echo "$keep" > "$T/epoch.lock/pid"
+run 'profile_next_epoch 0.1 2' >/dev/null && f "the epoch lock of a live profile process was broken"
+rm -rf "$T/epoch.lock"
+# Worker lock: no pid and old (holder died between mkdir and writing it) -> taken over.
+old_dir "$T/worker.lock"
+run 'profile_worker_lock 2 && cat "$WORKER_LOCK/pid"' >/dev/null || f "an ownerless worker lock from a crash was never broken"
+# Worker lock whose pid now belongs to another process (not apply_profile.sh) -> taken over.
+sleep 60 & other=$!
+mkdir -p "$T/worker.lock"; echo "$other" > "$T/worker.lock/pid"
+run 'profile_worker_lock 2' >/dev/null || f "a worker lock whose pid was reused kept the lock"
+kill "$other" 2>/dev/null
+# A live profile worker's lock is respected, and unlock only removes one's own lock.
+mkdir -p "$T/worker.lock"; echo "$keep" > "$T/worker.lock/pid"
+run 'profile_worker_lock 2' >/dev/null && f "the lock of a live worker was broken"
+run 'profile_worker_unlock'
+[ "$(cat "$T/worker.lock/pid" 2>/dev/null)" = "$keep" ] || f "unlock removed another worker's lock"
+# A newer worker waits for an old one that is still finishing (more than 10 s).
+( sleep 12; rm -rf "$T/worker.lock" ) &
+run 'profile_worker_lock 60' >/dev/null || f "the newer worker gave up while the old one was finishing"
+kill "$keep" 2>/dev/null
+# run_worker: a TERM ends the worker after its unlock instead of applying on without the lock.
+grep -q "^  trap 'profile_worker_unlock; exit 0' HUP INT TERM\$" <(sed -n '/^run_worker() {/,/^}/p' "$A") || f "a killed worker goes on applying without the lock"
+sed -n '/^run_worker() {/,/^}/p' "$A" | grep -q "trap 'profile_worker_unlock' EXIT HUP INT TERM" && f "the old TERM trap is still there"
+sed -n '/^run_worker() {/,/^}/p' "$A" | grep -q 'profile_worker_lock 60' || f "the worker does not wait for an old worker that is finishing"
+[ "$fail" = 0 ] && echo "PASS profile locks stale: an epoch or worker lock left by a crashed holder (no pid, dead pid, reused pid) is taken over, a live holder is respected, unlock removes only its own lock, a newer worker waits for one that is finishing, a killed worker stops"
+[ "$fail" = 0 ]
+)
+
 t_profile_worker_pid_identity_runtime() (
 # R2 audit (3.1): worker.pid was written at spawn and never removed when the worker finished,
 # so a later profile switch sent SIGTERM - as root - to whatever process had been given that
