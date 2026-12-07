@@ -286,6 +286,10 @@ static int g_lab_off_wants = 0;   /* Smart V8: the lab could use the screen-off 
 static int   g_lab_prev_on = -1;
 static long long g_lab_on_since_ms = 0;   /* when this screen-on spell began (1 = before the governor started) */
 static unsigned long g_lab_blocks_kept = 0, g_lab_blocks_short = 0, g_lab_blocks_rejected = 0;
+/* Why two blocks were not made a pair (asb_lab_pairable): their temperatures or their charge
+ * levels too far apart, or anything else (time apart, band, traffic). Counted since the governor
+ * started, published in the summary (pairx|) for asbdiag; the thresholds are not changed. */
+static unsigned long g_lab_pair_rej_temp = 0, g_lab_pair_rej_soc = 0, g_lab_pair_rej_other = 0;
 static int   g_lab_radio_written = -1;
 
 static long  (*g_lab_read_cc)(void) = NULL;
@@ -958,14 +962,14 @@ static void asb_labx_aa(int k, const asb_lab_last_t *s) {
 static int asb_lab_pairable(int k, const asb_lab_last_t *a, const asb_lab_last_t *b) {
     long dt = (long)a->ts - (long)b->ts;
     if (dt < 0) dt = -dt;
-    if (dt > (k == LAB_LIFT ? ASB_LAB_PAIR_DT_LIFT_S : ASB_LAB_PAIR_DT_S)) return 0;
+    if (dt > (k == LAB_LIFT ? ASB_LAB_PAIR_DT_LIFT_S : ASB_LAB_PAIR_DT_S)) { g_lab_pair_rej_other++; return 0; }
     int dtemp = a->temp_dc - b->temp_dc;
     if (dtemp < 0) dtemp = -dtemp;
-    if (dtemp > ASB_LAB_PAIR_TEMP_DC) return 0;
+    if (dtemp > ASB_LAB_PAIR_TEMP_DC) { g_lab_pair_rej_temp++; return 0; }
     int dsoc = (int)a->soc - (int)b->soc;
     if (dsoc < 0) dsoc = -dsoc;
-    if (dsoc > ASB_LAB_PAIR_SOC) return 0;
-    if (a->band != b->band) return 0;
+    if (dsoc > ASB_LAB_PAIR_SOC) { g_lab_pair_rej_soc++; return 0; }
+    if (a->band != b->band) { g_lab_pair_rej_other++; return 0; }
     /* V66 dev12: screen-off bus blocks carry their mobile traffic too. Under the 15 KiB/s
      * cut a 40-minute block can still move 30 MiB, and at a 100 mW idle that is a sizeable
      * part of the block's energy; two blocks are compared only when their traffic is alike
@@ -974,7 +978,7 @@ static int asb_lab_pairable(int k, const asb_lab_last_t *a, const asb_lab_last_t
         float lo = a->traffic < b->traffic ? a->traffic : b->traffic;
         float hi = a->traffic < b->traffic ? b->traffic : a->traffic;
         float floor_kibps = asb_lab_is_off(k) ? 1.0f : 2.0f;
-        if (hi > floor_kibps && hi > lo * 2.0f) return 0;
+        if (hi > floor_kibps && hi > lo * 2.0f) { g_lab_pair_rej_other++; return 0; }
     }
     return 1;
 }
@@ -2257,6 +2261,8 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
             g_lab_off_gate[OFFG_TICKS], g_lab_off_gate[OFFG_OK], g_lab_off_gate[OFFG_CHARGING], g_lab_off_gate[OFFG_MEM],
             g_lab_off_gate[OFFG_RECORDS], g_lab_off_gate[OFFG_THERMAL], g_lab_off_gate[OFFG_SOC], g_lab_off_gate[OFFG_SETTLE],
             g_lab_off_gate[OFFG_VOTER]);
+    fprintf(f, "pairx|temp_delta=%lu|charge_delta=%lu|other=%lu\n",
+            g_lab_pair_rej_temp, g_lab_pair_rej_soc, g_lab_pair_rej_other);
     fprintf(f, "kmeter|kernel=%d|blocks=%lu|fallback=%lu|agree=%lu|disagree=%lu|sleep_share_pct=%.0f|sleep_ma=%.1f\n",
             g_lab_ke_blocks > 0 ? 1 : 0, g_lab_ke_blocks, g_lab_ke_fallback, g_lab_ke_agree, g_lab_ke_disagree,
             g_lab_ke_sleep_share >= 0 ? g_lab_ke_sleep_share * 100.0 : -1.0, g_lab_ke_sleep_ma);
