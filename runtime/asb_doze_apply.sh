@@ -28,11 +28,20 @@
 # path Android guarantees - but an app that polls on its own will be delayed. If messages
 # arriving on time matters more than standby drain, stock is the right answer.
 #
-# Everything is one Settings.Global key, so leaving is deleting it: no residue.
+# Everything is one Settings.Global key. Leaving gives back what was there before ASB's first
+# write (issue #29): the value found then is kept in doze_constants_orig and the value ASB last
+# wrote in doze_constants_asb; at stock the key goes back only while it still holds ASB's value,
+# so constants another tool or the user set are not deleted.
 
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="$MODDIR/config/governor.conf"
 _DZ_DIR="${ASB_DOZE_STATE_DIR:-/data/adb/asb}"
+_DZ_ORIG="$_DZ_DIR/doze_constants_orig"
+_DZ_ASB="$_DZ_DIR/doze_constants_asb"
+# The levels' constants, one definition each (the stock path recognises them as ASB's).
+_DZ_MODERATE="inactive_to=300000,idle_after_inactive_to=300000,motion_inactive_to=300000,light_after_inactive_to=15000,light_idle_to=20000,light_idle_factor=3.0,light_idle_maintenance_max_budget=10000"
+_DZ_AGGRESSIVE="inactive_to=120000,idle_after_inactive_to=120000,motion_inactive_to=120000,sensing_to=60000,locating_to=15000,light_after_inactive_to=10000,light_idle_to=30000,light_idle_factor=4.0,light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000,light_pre_idle_to=2000"
+_DZ_EXTREME="inactive_to=30000,idle_after_inactive_to=10000,motion_inactive_to=30000,sensing_to=20000,locating_to=10000,light_after_inactive_to=5000,light_pre_idle_to=2000,light_idle_to=60000,light_idle_factor=4.0,light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000"
 
 [ -f "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
 
@@ -172,19 +181,14 @@ case "$_lvl" in
     # Light phase: enter sooner (30s -> 15s), longer idle windows, and a shorter
     # maintenance budget - maintenance is when apps are let out to run, and its length is
     # what the battery actually pays for.
-    _c="inactive_to=300000,idle_after_inactive_to=300000,motion_inactive_to=300000"
-    _c="${_c},light_after_inactive_to=15000,light_idle_to=20000,light_idle_factor=3.0"
-    _c="${_c},light_idle_maintenance_max_budget=10000"
+    _c="$_DZ_MODERATE"
     ;;
   aggressive)
-    _c="inactive_to=120000,idle_after_inactive_to=120000,motion_inactive_to=120000,sensing_to=60000,locating_to=15000"
     # Light phase pushed harder: in at 10s, 30s windows growing 4x, maintenance cut to
     # 5s. max_idle_to is left alone deliberately - capping how long a light-idle window
     # may grow is what keeps a long screen-off period from becoming one unbroken block
     # where nothing gets a chance to sync at all.
-    _c="${_c},light_after_inactive_to=10000,light_idle_to=30000,light_idle_factor=4.0"
-    _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000"
-    _c="${_c},light_pre_idle_to=2000"
+    _c="$_DZ_AGGRESSIVE"
     ;;
   extreme)
     # Experimental, opt-in (owner 04.12: extreme ideas as selectable tweaks). Every wait before
@@ -196,9 +200,7 @@ case "$_lvl" in
     # quota are Android's own; only the waits shrink. Light idle starts at 5 s with longer
     # windows. High-priority FCM and setAlarmClock() are exempt by design, as for every level;
     # other messages can arrive later than on aggressive.
-    _c="inactive_to=30000,idle_after_inactive_to=10000,motion_inactive_to=30000,sensing_to=20000,locating_to=10000"
-    _c="${_c},light_after_inactive_to=5000,light_pre_idle_to=2000,light_idle_to=60000,light_idle_factor=4.0"
-    _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000"
+    _c="$_DZ_EXTREME"
     ;;
   night)
     # Prefer the LEARNED window over the fixed one.
@@ -220,10 +222,7 @@ case "$_lvl" in
     # the user miss anything.
     _doze_night_window
     if [ "$_in_night" = "1" ]; then
-      _c="inactive_to=120000,idle_after_inactive_to=120000,motion_inactive_to=120000,sensing_to=60000,locating_to=15000"
-      _c="${_c},light_after_inactive_to=10000,light_idle_to=30000,light_idle_factor=4.0"
-      _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000"
-      _c="${_c},light_pre_idle_to=2000"
+      _c="$_DZ_AGGRESSIVE"
     else
       _c=""   # outside the window this behaves exactly like stock
     fi
@@ -441,11 +440,61 @@ _doze_off_restore() {
   fi
 }
 
+# One of the levels' own constants: what an older build left with no record is ASB's.
+_dz_is_own() {
+  case "$1" in "$_DZ_MODERATE"|"$_DZ_AGGRESSIVE"|"$_DZ_EXTREME") return 0 ;; esac
+  return 1
+}
+# Write the constants, keeping what was there before ASB's first write. The profile's own
+# write records the pre-ASB value in baseline.txt; that row wins over the current value,
+# which may already be ASB's.
+_dz_put() {
+  if [ ! -f "$_DZ_ORIG" ]; then
+    _dzo="$(asb_set_get global device_idle_constants)"
+    _dzb="${ASB_BASELINE:-$_DZ_DIR/baseline.txt}"
+    if grep -q '^settings|global|device_idle_constants|' "$_dzb" 2>/dev/null; then
+      _dzo="$(sed -n 's/^settings|global|device_idle_constants|//p' "$_dzb" | head -n 1)"
+      [ "$_dzo" = null ] && _dzo=""
+    elif _dz_is_own "$_dzo"; then
+      _dzo=""
+    fi
+    mkdir -p "$_DZ_DIR" 2>/dev/null
+    { if [ -n "$_dzo" ]; then echo "had=1"; else echo "had=0"; fi; printf 'value=%s\n' "$_dzo"; } \
+      > "$_DZ_ORIG.tmp" 2>/dev/null && mv -f "$_DZ_ORIG.tmp" "$_DZ_ORIG" 2>/dev/null || return 1
+  fi
+  asb_set_put global device_idle_constants "$1" || return 1
+  printf '%s\n' "$1" > "$_DZ_ASB" 2>/dev/null
+  return 0
+}
+# Stock: give the key back only while it still holds what ASB wrote. Prints what happened:
+# restored, kept (someone else changed it since), or none (ASB has nothing set there).
+_dz_release() {
+  _dzc="$(asb_set_get global device_idle_constants)"
+  if [ -f "$_DZ_ASB" ]; then
+    if [ "$_dzc" = "$(cat "$_DZ_ASB" 2>/dev/null)" ]; then
+      _dzv="$(sed -n 's/^value=//p' "$_DZ_ORIG" 2>/dev/null | head -n 1)"
+      if [ "$(sed -n 's/^had=//p' "$_DZ_ORIG" 2>/dev/null | head -n 1)" = 1 ] && [ -n "$_dzv" ]; then
+        asb_set_put global device_idle_constants "$_dzv" || return 1
+      else
+        asb_set_del global device_idle_constants || return 1
+      fi
+      _dzr=restored
+    else
+      _dzr=kept
+    fi
+    rm -f "$_DZ_ASB" "$_DZ_ORIG" 2>/dev/null
+    echo "$_dzr"
+  elif [ -n "$_dzc" ] && _dz_is_own "$_dzc"; then
+    asb_set_del global device_idle_constants && echo restored
+  else
+    rm -f "$_DZ_ORIG" 2>/dev/null
+    echo none
+  fi
+}
+
 if [ "$_smart_night" = 1 ]; then
-  _c="inactive_to=120000,idle_after_inactive_to=120000,motion_inactive_to=120000,sensing_to=60000,locating_to=15000"
-  _c="${_c},light_after_inactive_to=10000,light_idle_to=30000,light_idle_factor=4.0"
-  _c="${_c},light_idle_maintenance_min_budget=1000,light_idle_maintenance_max_budget=5000,light_pre_idle_to=2000"
-  if asb_set_put global device_idle_constants "$_c"; then
+  _c="$_DZ_AGGRESSIVE"
+  if _dz_put "$_c"; then
     echo "doze: Smart night - faster deep idle inside the learned sleep window (AOD and exemptions untouched)"
   else
     echo "doze: this ROM refused the setting - Android's own timings still apply"
@@ -453,16 +502,16 @@ if [ "$_smart_night" = 1 ]; then
   exit 0
 fi
 if [ "$_lvl" = "stock" ] || [ -z "$_c" ]; then
-  if [ -n "$(asb_set_get global device_idle_constants)" ]; then
-    asb_set_del global device_idle_constants
-    _doze_off_restore
-    echo "doze: stock - Android's own timings, nothing set by ASB"
-  else
-    # The exemptions are their own record: a constants write the ROM refused still left
-    # trimmed apps behind, and they came back only on uninstall.
-    _doze_off_restore
-    echo "doze: stock (no constants had been set)"
-  fi
+  # The exemptions are their own record: a constants write the ROM refused still left
+  # trimmed apps behind, and they came back only on uninstall.
+  _dzr="$(_dz_release)"
+  _doze_off_restore
+  case "$_dzr" in
+    restored) echo "doze: stock - the constants ASB set are gone, the earlier timings apply" ;;
+    kept) echo "doze: stock - the constants were changed outside ASB since; left as they are" ;;
+    none) echo "doze: stock (no constants had been set by ASB)" ;;
+    *) echo "doze: stock - the constants could not be given back; trying again next time" ;;
+  esac
   exit 0
 fi
 
@@ -478,7 +527,7 @@ case "$(_cfg doze_trim_whitelist)" in
   *) asb_doze_restore_whitelist ;;
 esac
 
-if asb_set_put global device_idle_constants "$_c"; then
+if _dz_put "$_c"; then
   case "$_lvl" in
     moderate)   echo "doze: moderate - idle begins after 5 minutes of screen-off instead of 30" ;;
     aggressive) echo "doze: aggressive - idle after 2 minutes; background messages may arrive late" ;;

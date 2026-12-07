@@ -3971,6 +3971,50 @@ ticks 100 100 100
 exit "$fail"
 )
 
+t_lte_restore_bad_save_runtime() (
+# Issue #29: a save record that could not be parsed was deleted even when the current mask
+# could not be read or the NR write did not read back, so 5G stayed off with no record left
+# to give it back. The record now goes only once NR is seen allowed.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL lte restore bad save: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/st" "$T/mod/config"
+cat > "$T/bin/cmd" <<'S'
+#!/bin/sh
+case "$2" in
+  get-allowed-network-types-for-users) [ -f "$MASK.noread" ] || cat "$MASK" ;;
+  set-allowed-network-types-for-users) shift 2; [ "$1" = -s ] && shift 2; [ -f "$MASK.stuck" ] || echo "$1" > "$MASK" ;;
+esac
+S
+printf '#!/bin/sh\necho 1\n' > "$T/bin/settings"
+printf '#!/bin/sh\necho "id=1 simSlotIndex=0"\necho mCallState=0\necho mWakefulness=Awake\n' > "$T/bin/dumpsys"
+chmod +x "$T/bin/"*
+export PATH="$T/bin:$PATH" MASK="$T/mask" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_STATE_FILE="$T/state"
+: > "$T/mod/config/governor.conf"
+L="$ROOT/runtime/asb_lte_screenoff.sh"
+SAVE="$T/st/lte_screenoff.saved"
+NR_ON=11011111110000000001; NR_OFF=1011111110000000001
+bad() { printf 'garbage\n' > "$SAVE"; echo "$NR_OFF" > "$MASK"; rm -f "$MASK.noread" "$MASK.stuck"; }
+bad; : > "$MASK.noread"
+sh "$L" restore >/dev/null 2>&1
+[ -f "$SAVE" ] || f "the record went although the mask could not be read"
+bad; : > "$MASK.stuck"
+sh "$L" restore >/dev/null 2>&1
+[ -f "$SAVE" ] || f "the record went although 5G did not come back"
+[ "$(cat "$MASK")" = "$NR_OFF" ] || f "fixture: the stuck write changed the mask"
+rm -f "$MASK.stuck"
+sh "$L" restore >/dev/null 2>&1
+[ "$(cat "$MASK")" = "$NR_ON" ] || f "the kept record did not give 5G back on the next try: $(cat "$MASK")"
+[ -f "$SAVE" ] && f "the record stayed after 5G came back"
+printf 'garbage\n' > "$SAVE"; echo "$NR_ON" > "$MASK"
+sh "$L" restore >/dev/null 2>&1
+[ -f "$SAVE" ] && f "the record stayed although 5G was already allowed"
+grep -q 'record kept, will retry' "$T/st/lte_screenoff.log" || f "the log does not say the record was kept"
+[ "$fail" = 0 ] && echo "PASS lte restore bad save: an unparsable record stays while the mask is unreadable or NR does not read back, and goes once 5G is seen allowed"
+[ "$fail" = 0 ]
+)
+
 t_lte_light_runtime() (
 # Runtime (fix114): "5G only when needed" with the screen on. Light mobile traffic drops the
 # NR leg after LIGHT_LOW_TICKS windows; a heavy window gives it back and holds it; Wi-Fi,
@@ -11887,6 +11931,84 @@ grep -q 'asb_smart_authority.sh" restore-all' "$ROOT/uninstall.sh" || fail "unin
 for w in build-test build-release; do grep -q 'runtime/asb_smart_authority.sh' "$ROOT/.github/workflows/$w.yml" || fail "$w.yml lacks the desk"; done
 grep -q 'smart_auth/doze_night' "$ROOT/runtime/asb_doze_apply.sh" && grep -q 'smart_auth/charge_wake' "$ROOT/runtime/asb_night_charge.sh" || fail "the owners do not read the grants"
 echo "PASS smart authority desk ($n shells): 14 report days then autopilot/ask, daily limit and one change per pass, accept/decline, undo by seq, don't touch, R5 candidates and rollback on open with budget halved and 14-day hold, Doze night in the window with the alarm read only at screen-off, quiet night held and released, charge window ends before an earlier alarm and rolls back on an early unplug, user settings win, KRILIKD night meter and AOD cost, A8, R8 report only, safe mode, journal verify, restore-all"
+)
+
+t_doze_constants_owner_runtime() (
+# Issue #29: doze_level=stock deleted Settings.Global device_idle_constants whenever it held
+# anything, also constants ASB never wrote, and no level kept what was there before ASB. The
+# value found before ASB's first write is kept now and given back at stock, only while the key
+# still holds ASB's own value; a value an older build left with no record is deleted only when
+# it is one of the levels' own constants.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL doze constants owner: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/st" "$T/mod/config" "$T/mod/runtime" "$T/set"
+cp "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
+cat > "$T/bin/settings" <<'S'
+#!/bin/sh
+k="$SET/$2.$3"
+case "$1" in
+  get) [ -f "$k" ] && cat "$k" || echo null ;;
+  put) printf '%s' "$4" > "$k" ;;
+  delete) rm -f "$k" ;;
+esac
+exit 0
+S
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/dumpsys"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/pm"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/content"
+chmod +x "$T/bin/"*
+K="$T/set/global.device_idle_constants"
+apply() {
+  printf 'doze_level=%s\n' "$1" > "$T/mod/config/governor.conf"
+  PATH="$T/bin:$PATH" SET="$T/set" MODDIR="$T/mod" ASB_DOZE_STATE_DIR="$T/st" ASB_BASELINE="$T/st/baseline.txt" \
+    sh "$ROOT/runtime/asb_doze_apply.sh" </dev/null 2>/dev/null
+}
+# Another tool's constants before ASB come back at stock.
+printf 'inactive_to=999000' > "$K"
+apply moderate >/dev/null
+case "$(cat "$K")" in inactive_to=300000*) ;; *) f "moderate did not apply: $(cat "$K")" ;; esac
+apply aggressive >/dev/null
+out="$(apply stock)"
+[ "$(cat "$K" 2>/dev/null)" = inactive_to=999000 ] || f "stock did not give back the constants found before ASB: $(cat "$K" 2>/dev/null) ($out)"
+[ -e "$T/st/doze_constants_asb" ] && f "stock kept ASB's record"
+# Constants someone set while ASB's level was on are not ASB's to remove.
+rm -f "$K"; apply aggressive >/dev/null
+printf 'inactive_to=777000' > "$K"
+out="$(apply stock)"
+[ "$(cat "$K" 2>/dev/null)" = inactive_to=777000 ] || f "stock removed constants set outside ASB: $out"
+printf '%s\n' "$out" | grep -q 'changed outside ASB' || f "stock did not say why it left them: $out"
+# Stock with constants ASB never wrote: untouched.
+printf 'inactive_to=555000' > "$K"
+out="$(apply stock)"
+[ "$(cat "$K" 2>/dev/null)" = inactive_to=555000 ] || f "stock deleted constants ASB never set: $out"
+# An older build's own level with no record is ASB's: deleted.
+rm -f "$T/st/doze_constants_"*
+apply extreme >/dev/null; cp "$K" "$T/extreme"; rm -f "$T/st/doze_constants_"*
+apply stock >/dev/null
+[ -e "$K" ] && f "an older build's own constants stayed at stock"
+# The profile's baseline row is the value before ASB, not ASB's current value.
+printf 'settings|global|device_idle_constants|inactive_to=444000\n' > "$T/st/baseline.txt"
+printf 'light_idle_to=1' > "$K"
+apply moderate >/dev/null; apply stock >/dev/null
+[ "$(cat "$K" 2>/dev/null)" = inactive_to=444000 ] || f "the baseline row was not the value before ASB: $(cat "$K" 2>/dev/null)"
+rm -f "$T/st/baseline.txt"
+grep -q '/data/adb/asb/doze_constants_asb' "$ROOT/service.sh" || f "the profile's write is not recorded as ASB's"
+grep -q '_fw settings delete global device_idle_constants' "$ROOT/uninstall.sh" && f "uninstall still deletes the constants unconditionally"
+grep -q 'sh -c "$_dz_q" asb_doze' "$ROOT/uninstall.sh" || f "uninstall does not give the constants back as recorded"
+# The uninstall guard itself: it acts only while the key holds ASB's value.
+q="$(sed -n "s/^_dz_q='\(.*\)'$/\1/p" "$ROOT/uninstall.sh")"
+[ -n "$q" ] || f "uninstall guard not found"
+printf 'inactive_to=1' > "$K"
+PATH="$T/bin:$PATH" SET="$T/set" sh -c "$q" asb_doze 'inactive_to=2' 1 'old=1'
+[ "$(cat "$K")" = inactive_to=1 ] || f "uninstall guard changed a value that was not ASB's"
+PATH="$T/bin:$PATH" SET="$T/set" sh -c "$q" asb_doze 'inactive_to=1' 1 'old=1'
+[ "$(cat "$K")" = old=1 ] || f "uninstall guard did not give back the value before ASB"
+PATH="$T/bin:$PATH" SET="$T/set" sh -c "$q" asb_doze 'old=1' 0 ''
+[ -e "$K" ] && f "uninstall guard did not delete a key that was absent before ASB"
+[ "$fail" = 0 ] && echo "PASS doze constants owner: the value before ASB is kept and given back at stock and uninstall only while the key holds ASB's value; constants set outside ASB stay; an older build's own level is still removed; the profile's baseline row counts as the value before ASB"
+[ "$fail" = 0 ]
 )
 
 t_smart_authority_owners_runtime() (
