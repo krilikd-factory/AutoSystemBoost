@@ -3856,7 +3856,12 @@ fi
         _all_iv=60
         if _dsp_on && command -v asb_audio_sig >/dev/null 2>&1; then
           _aa_sig=""; asb_audio_sig
-          if [ -n "$_aa_sig" ] && [ "$_aa_sig" != "$_all_sig" ]; then
+          # Opened, not closed: a stream ending next to the music (a notification sound) changes
+          # nothing for the effect, and at a 5 s look it would cost a dump and a follow look
+          # twice per notification. Music moving to another output opens a stream there.
+          _all_new=""
+          for _e in $_aa_sig; do case " $_all_sig " in *" $_e "*) ;; *) _all_new=1; break ;; esac; done
+          if [ -n "$_all_new" ]; then
             _route_of "$(dumpsys audio 2>/dev/null)"
             [ -z "$_all_sig" ] && _dsp_start_look "$_now" all
             pkill -USR1 -f asb_dsp_attach 2>/dev/null \
