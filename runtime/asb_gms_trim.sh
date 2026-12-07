@@ -6,13 +6,16 @@
 # use a tool built for it. What this does instead is narrow the background work GMS is
 # allowed to do while leaving the parts people depend on intact.
 #
-# Everything here is reversible and recorded: appops go back through asb_baseline.sh,
-# the standby bucket resets itself, and no package is ever disabled.
+# Everything here is reversible and recorded: each AppOps mode is kept before the first change
+# (asb_appops.sh, gms_appops_orig) and given back as it was found, the standby bucket resets
+# itself, and no package is ever disabled.
 
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="$MODDIR/config/governor.conf"
 [ -f "$CONF" ] || exit 0
 [ -r "$MODDIR/runtime/asb_baseline.sh" ] && . "$MODDIR/runtime/asb_baseline.sh"
+[ -r "$MODDIR/runtime/asb_appops.sh" ] && . "$MODDIR/runtime/asb_appops.sh"
+command -v asb_appops_set_kept >/dev/null 2>&1 || exit 0
 
 _cfg() {
   grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null \
@@ -39,7 +42,7 @@ _has cmd || exit 0
 # user or ROM never had is not invented.
 GMS_WL_MARK="${ASB_GMS_MARK:-/data/adb/asb/gms_doze_removed}"
 _gms_undo_strict() {
-  cmd appops set "$GMS" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1 || true
+  asb_appops_give_back "$GMS" RUN_ANY_IN_BACKGROUND ignore || true
   if [ -f "$GMS_WL_MARK" ] && _has dumpsys; then
     dumpsys deviceidle whitelist +"$GMS" >/dev/null 2>&1 && rm -f "$GMS_WL_MARK" 2>/dev/null
   fi
@@ -53,11 +56,11 @@ if [ "$_lvl" = "stock" ]; then
      && ! dumpsys deviceidle whitelist 2>/dev/null | grep -q ",$GMS,"; then
     dumpsys deviceidle whitelist +"$GMS" >/dev/null 2>&1 || true
   fi
-  # Hand everything back. Push, location and sync return to whatever the ROM wanted.
-  cmd appops set "$GMS" RUN_ANY_IN_BACKGROUND allow          >/dev/null 2>&1 || true
-  cmd appops set "$GMS" WAKE_LOCK allow                       >/dev/null 2>&1 || true
-  cmd appops set "$GMS" PSEUDO_LOCATION_REPORTING allow       >/dev/null 2>&1 || true
-  cmd appops set "$GSB" RUN_IN_BACKGROUND allow               >/dev/null 2>&1 || true
+  # Hand everything back. Push, location and sync return to the mode found before ASB
+  # (issue #29: not a blanket "allow" over what the user or the ROM had set).
+  asb_appops_give_back "$GMS" WAKE_LOCK allow || true
+  asb_appops_give_back "$GMS" PSEUDO_LOCATION_REPORTING ignore || true
+  asb_appops_give_back "$GSB" RUN_IN_BACKGROUND ignore || true
   am set-standby-bucket "$GMS" active                         >/dev/null 2>&1 || true
   am set-standby-bucket "$GSB" active                         >/dev/null 2>&1 || true
   echo "gms trim: stock - nothing restricted"
@@ -67,8 +70,8 @@ fi
 # --- lite ---------------------------------------------------------------------------
 # Location reporting and the search widget's background work. Neither is needed for a
 # notification to arrive, and both run constantly on a stock phone.
-cmd appops set "$GMS" PSEUDO_LOCATION_REPORTING ignore  >/dev/null 2>&1 || true
-cmd appops set "$GSB" RUN_IN_BACKGROUND ignore          >/dev/null 2>&1 || true
+asb_appops_set_kept "$GMS" PSEUDO_LOCATION_REPORTING ignore || true
+asb_appops_set_kept "$GSB" RUN_IN_BACKGROUND ignore || true
 am set-standby-bucket "$GSB" rare                       >/dev/null 2>&1 || true
 # GMS itself stays in working_set: pushing it lower is what delays messages.
 am set-standby-bucket "$GMS" working_set                >/dev/null 2>&1 || true
@@ -101,7 +104,7 @@ if _has dumpsys; then
       && { mkdir -p "${GMS_WL_MARK%/*}" 2>/dev/null; true > "$GMS_WL_MARK"; }
   fi
 fi
-cmd appops set "$GMS" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1 || true
+asb_appops_set_kept "$GMS" RUN_ANY_IN_BACKGROUND ignore || true
 am set-standby-bucket "$GMS" rare                  >/dev/null 2>&1 || true
 echo "gms trim: strict - GMS removed from the doze whitelist, notifications may lag"
 exit 0

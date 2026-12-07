@@ -3119,7 +3119,8 @@ cat > "$T/bin/pm" <<'X'
 echo "$*" >> "$PM_LOG"
 exit 0
 X
-chmod +x "$T/bin/pm"
+printf '#!/bin/sh\nprintf "Packages:\\n  Package [com.google.android.gms] (1):\\n    User 0: installed=true enabled=0\\n"\n' > "$T/bin/dumpsys"
+chmod +x "$T/bin/pm" "$T/bin/dumpsys"
 printf '%s\n' 'no|enabled' 'needed|enabled' 'com.google.android.gms/.feedback.FeedbackAsyncService|enabled' > "$T/state"
 PATH="$T/bin:$PATH" PM_LOG="$T/pm.log" MODDIR="$T/mod" ASB_GMS_STATE="$T/state" \
   sh "$ROOT/runtime/asb_gms_freeze.sh" > "$T/out" </dev/null
@@ -3129,6 +3130,75 @@ grep -q '^enable no$\|^enable needed$' "$T/pm.log" && fail "junk rows were re-en
 grep -v '^com.google.android.gms/' "$T/state" && fail "junk rows survived in the state file"
 [ "$(grep -c . "$T/state")" -eq 9 ] || fail "state must hold the 9 safe components"
 echo "PASS gms freeze acts on component names only"
+)
+
+t_gms_freeze_state_runtime() (
+# Issue #29: gms_freeze recorded every component as "enabled" (or the whole package as off) and
+# gave it back with pm enable, so a component the user or another tool had disabled was turned
+# on by ASB's restore, and one in its manifest default was left explicitly enabled. The exact
+# per-component state (dumpsys package, user 0) is recorded now and given back as it was.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL gms freeze state: $*" >&2; fail=1; }
+mkdir -p "$T/mod/config" "$T/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/pm.log"\nexit 0\n' "$T" > "$T/bin/pm"
+cat > "$T/dump" <<'X'
+Packages:
+  Package [com.google.android.gms] (1a2b):
+    versionName=24.1
+    User 0: ceDataInode=1 installed=true hidden=false stopped=false enabled=0
+      gids=[3003]
+      disabledComponents:
+        com.google.android.gms.stats.service.DropBoxEntryAddedService
+      enabledComponents:
+        com.google.android.gms.stats.PlatformStatsCollectorService
+    User 10: ceDataInode=2 installed=true enabled=0
+      disabledComponents:
+        com.google.android.gms.usagereporting.service.UsageReportingService
+Hidden system packages:
+  Package [com.google.android.gms] (3c4d):
+    User 0: ceDataInode=0 installed=true enabled=0
+      disabledComponents:
+        com.google.android.gms.analytics.AnalyticsReceiver
+X
+printf '#!/bin/sh\n[ "$1 $2" = "package com.google.android.gms" ] && cat "%s/dump"\nexit 0\n' "$T" > "$T/bin/dumpsys"
+chmod +x "$T/bin/"*
+run() { echo "gms_freeze=$1" > "$T/mod/config/governor.conf"; : > "$T/pm.log"
+  PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GMS_STATE="$T/state" sh "$ROOT/runtime/asb_gms_freeze.sh" 2>&1; }
+G=com.google.android.gms
+out="$(run safe)"
+st() { sed -n "s#^$G/$1|##p" "$T/state"; }
+[ "$(st .stats.service.DropBoxEntryAddedService)" = disabled ] || f "an already disabled component not recorded as such: $(cat "$T/state")"
+[ "$(st .stats.PlatformStatsCollectorService)" = enabled ] || f "a pm-enabled component not recorded as such"
+[ "$(st .usagereporting.service.UsageReportingService)" = default ] || f "another user's list leaked into user 0"
+[ "$(st .analytics.AnalyticsReceiver)" = default ] || f "the hidden system package's list was read"
+grep -q "disable --user 0 $G/.stats.service.DropBoxEntryAddedService" "$T/pm.log" && f "an already disabled component was disabled again"
+grep -q "disable --user 0 $G/.clearcut.service.ClearcutLoggerService" "$T/pm.log" || f "safe did not freeze: $out"
+# more -> safe: the components of the higher tier go back as they were found.
+run more >/dev/null
+out="$(run safe)"
+grep -qx "default-state --user 0 $G/.ads.identifier.service.AdvertisingIdService" "$T/pm.log" || f "level down: a default component not given back with default-state: $(cat "$T/pm.log")"
+grep -q "^enable .*AdvertisingIdService" "$T/pm.log" && f "level down: a default component was force-enabled"
+out="$(run off)"
+grep -qx "default-state --user 0 $G/.clearcut.service.ClearcutLoggerService" "$T/pm.log" || f "off: a default component: $(cat "$T/pm.log")"
+grep -qx "enable --user 0 $G/.stats.PlatformStatsCollectorService" "$T/pm.log" || f "off: a pm-enabled component was not enabled again"
+grep -q "DropBoxEntryAddedService" "$T/pm.log" && f "off: a component the user had disabled was turned on"
+[ -f "$T/state" ] && f "off: the record was kept"
+# Records of an older build: "enabled" still goes back with pm enable.
+printf '%s\n' "$G/.feedback.FeedbackAsyncService|enabled" "$G/.analytics.AnalyticsReceiver|pkg-disabled" > "$T/state"
+run off >/dev/null
+grep -qx "enable --user 0 $G/.feedback.FeedbackAsyncService" "$T/pm.log" || f "an older record was not given back"
+grep -q AnalyticsReceiver "$T/pm.log" && f "an older pkg-disabled record was enabled"
+# No readable state: nothing is frozen.
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/dumpsys"
+out="$(run safe)"
+grep -q ' disable ' "$T/pm.log" && f "froze components with no state to restore them to"
+printf '%s\n' "$out" | grep -q 'component states unreadable' || f "unreadable state not said: $out"
+grep -q 'pm default-state --user 0 "$_c"' "$ROOT/uninstall.sh" || f "uninstall does not give a default component back with default-state"
+grep -q 'disabled|pkg-disabled) continue' "$ROOT/uninstall.sh" || f "uninstall turns on a component the user had disabled"
+[ "$fail" = 0 ] && echo "PASS gms freeze state: the exact user-0 state of each component is recorded (disabled / pm-enabled / default, other users and the hidden system copy ignored) and given back as found on off, level down and uninstall; nothing is frozen without a readable state"
+[ "$fail" = 0 ]
 )
 
 t_gms_trim_levels_runtime() (
@@ -3149,10 +3219,21 @@ case "$3" in
   +*) echo "system,${3#+},10147" >> "$W" ;;
 esac
 S
-printf '#!/bin/sh\necho "$*" >> "$OPLOG"\n' > "$T/bin/cmd"
+cat > "$T/bin/cmd" <<'S'
+#!/bin/sh
+echo "$*" >> "$OPLOG"
+[ "$1" = appops ] || exit 0
+o="$OPDIR/$3.$4"
+case "$2" in
+  get) if [ -s "$o" ]; then echo "$4: $(cat "$o"); time=+1m ago"; else echo "No operations."; fi ;;
+  set) if [ "$5" = default ]; then rm -f "$o"; else echo "$5" > "$o"; fi ;;
+esac
+S
 printf '#!/bin/sh\n:\n' > "$T/bin/am"
 printf '#!/bin/sh\necho package:com.google.android.gms\n' > "$T/bin/pm"
 chmod +x "$T/bin/"*
+mkdir -p "$T/opdir"; cp "$ROOT/runtime/asb_appops.sh" "$T/mod/runtime/"
+export OPDIR="$T/opdir" ASB_APPOPS_ORIG="$T/orig"
 run() {
   echo "gms_trim=$1" > "$T/mod/config/governor.conf"
   WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" \
@@ -3164,7 +3245,8 @@ grep -q 'com.google.android.gms' "$T/wl" && f "strict did not remove GMS from th
 [ -f "$T/mark" ] || f "strict did not mark the removal"
 : > "$T/ops"; run lite
 grep -q ',com.google.android.gms,' "$T/wl" || f "lite left GMS outside the exemption list"
-grep -q 'RUN_ANY_IN_BACKGROUND allow' "$T/ops" || f "lite kept strict's RUN_ANY_IN_BACKGROUND deny"
+grep -q 'RUN_ANY_IN_BACKGROUND default' "$T/ops" || f "lite kept strict's RUN_ANY_IN_BACKGROUND deny"
+[ -e "$T/opdir/com.google.android.gms.RUN_ANY_IN_BACKGROUND" ] && f "lite did not give back the mode found before strict"
 run strict; run stock
 grep -q ',com.google.android.gms,' "$T/wl" || f "stock left GMS outside the exemption list"
 [ "$(grep -c gms "$T/wl")" = 1 ] || f "GMS added twice"
@@ -3183,6 +3265,72 @@ grep -q 'PSEUDO_LOCATION_REPORTING ignore' "$T/ops" || f "lite savings dropped u
 case "$o" in *"push fix on"*) : ;; *) f "strict did not say why GMS stays exempt: $o" ;; esac
 [ "$fail" = 0 ] && echo "PASS gms trim levels"
 exit "$fail"
+)
+
+t_gms_trim_appops_orig_runtime() (
+# Issue #29: gms_trim and the profile's GMS defaults set AppOps modes without keeping the old
+# ones, and stock / uninstall handed back a blanket "allow". The mode found before ASB's first
+# change is kept now (asb_appops.sh) and given back as it was; an unreadable mode is not
+# changed; a mode an older build left with no record is taken as ASB's only before the first
+# record on the phone.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL gms trim appops orig: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/ops"
+cp "$ROOT/runtime/asb_appops.sh" "$T/mod/runtime/"
+cat > "$T/bin/cmd" <<'S'
+#!/bin/sh
+[ "$1" = appops ] || exit 0
+[ -f "$OPDIR/broken" ] && { echo "Failure calling service appops: Failed transaction"; exit 0; }
+o="$OPDIR/$3.$4"
+case "$2" in
+  get) if [ -s "$o" ]; then echo "Uid mode: $4: allow"; echo "$4: $(cat "$o"); time=+1m ago"; else echo "No operations."; fi ;;
+  set) echo "$3 $4 $5" >> "$OPDIR/log"; if [ "$5" = default ]; then rm -f "$o"; else echo "$5" > "$o"; fi ;;
+esac
+S
+printf '#!/bin/sh\n:\n' > "$T/bin/am"
+printf '#!/bin/sh\necho package:com.google.android.gms\n' > "$T/bin/pm"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/dumpsys"
+chmod +x "$T/bin/"*
+export OPDIR="$T/ops" ASB_APPOPS_ORIG="$T/orig"
+G=com.google.android.gms; Q=com.google.android.googlequicksearchbox
+run() { echo "gms_trim=$1" > "$T/mod/config/governor.conf"
+  PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" sh "$ROOT/runtime/asb_gms_trim.sh" >/dev/null 2>&1; }
+m() { cat "$T/ops/$1.$2" 2>/dev/null || echo default; }
+# The user had location reporting denied and background explicitly allowed.
+echo deny > "$T/ops/$G.PSEUDO_LOCATION_REPORTING"; echo allow > "$T/ops/$G.RUN_ANY_IN_BACKGROUND"
+run strict
+[ "$(m $G PSEUDO_LOCATION_REPORTING)" = ignore ] && [ "$(m $G RUN_ANY_IN_BACKGROUND)" = ignore ] && [ "$(m $Q RUN_IN_BACKGROUND)" = ignore ] || f "strict did not restrict"
+grep -qx "$G|PSEUDO_LOCATION_REPORTING|deny" "$T/orig" || f "the found mode was not kept: $(cat "$T/orig")"
+run strict
+[ "$(grep -c "^$G|PSEUDO_LOCATION_REPORTING|" "$T/orig")" = 1 ] || f "a second pass recorded ASB's own mode"
+run stock
+[ "$(m $G PSEUDO_LOCATION_REPORTING)" = deny ] || f "stock: location reporting is $(m $G PSEUDO_LOCATION_REPORTING), was deny"
+[ "$(m $G RUN_ANY_IN_BACKGROUND)" = allow ] || f "stock: background is $(m $G RUN_ANY_IN_BACKGROUND), was allow"
+[ "$(m $Q RUN_IN_BACKGROUND)" = default ] || f "stock: search background is $(m $Q RUN_IN_BACKGROUND), was default"
+[ -s "$T/orig" ] && f "stock kept rows it gave back: $(cat "$T/orig")"
+# After the first record, a mode the user set to ASB's own value is the user's.
+echo ignore > "$T/ops/$G.PSEUDO_LOCATION_REPORTING"
+run lite; run stock
+[ "$(m $G PSEUDO_LOCATION_REPORTING)" = ignore ] || f "a mode the user set was overwritten at stock"
+# An older build's leftover (ASB's mode, no record, no record ever on this phone) goes to default.
+rm -f "$T/orig" "$T/orig.started"
+echo ignore > "$T/ops/$G.PSEUDO_LOCATION_REPORTING"
+run stock
+[ "$(m $G PSEUDO_LOCATION_REPORTING)" = default ] || f "an older build's leftover stayed: $(m $G PSEUDO_LOCATION_REPORTING)"
+# An unreadable mode is not changed.
+rm -f "$T/orig" "$T/orig.started"; : > "$T/ops/log"; : > "$T/ops/broken"
+run strict
+[ -s "$T/ops/log" ] && f "modes were set although none could be read: $(cat "$T/ops/log")"
+rm -f "$T/ops/broken"
+# The profile's GMS defaults keep the mode too, and uninstall replays the rows.
+grep -q 'asb_appops_set_kept com.google.android.gms PSEUDO_LOCATION_REPORTING ignore' "$ROOT/service.sh" || f "the profile defaults do not keep the mode"
+grep -q 'cmd appops set com.google.android' "$ROOT/service.sh" && f "service.sh still sets a GMS mode without keeping it"
+grep -q '_fw cmd appops set "$_ap_pkg" "$_ap_op" "$_ap_mode"' "$ROOT/uninstall.sh" || f "uninstall does not give the kept modes back"
+grep -q 'cmd appops set' "$ROOT/runtime/asb_gms_trim.sh" && f "gms_trim still sets a mode without keeping it"
+[ "$fail" = 0 ] && echo "PASS gms trim appops orig: the mode found before ASB is kept once and given back as it was (deny, allow, default), a mode the user set later is left alone, an older build's leftover goes to default, nothing is set when the mode cannot be read, the profile defaults and uninstall use the same rows"
+[ "$fail" = 0 ]
 )
 
 t_gnss_foreground_contract() (
