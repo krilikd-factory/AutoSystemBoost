@@ -498,6 +498,16 @@ The following tables mirror the WebUI's seven configuration groups. Defaults des
 
 Settings marked **Probe-first (X4)** appear in the WebUI only after `runtime/asb_probe.sh` has checked them on the phone (the setting or node exists, keeps a written value and reads it back, and the check leaves the original). A setting that fails is hidden and listed with its reason; asbdiag section 8b2 shows each verdict. `runtime/asb_tweak_passport.tsv` names the probe, the revert owner and the test of each one.
 
+Read-only cards (plan stage 4, `runtime/asb_readouts.sh`, each behind its own probe; they change nothing on the phone):
+- **Time at each refresh rate** (Display & Haptics): Android's own SurfaceFlinger running time per rate for today; a closed day is kept with the LTPO settings of that day (28 days). Read when the screen opens and once a day from the half-hourly pass.
+- **Line check** (Network → Download Speed): idle latency, latency while downloading and the download rate on the current link, saved with the ramp and queue in use (20 checks, no network names). Only from its button; up to 25 MB from speed.cloudflare.com, a second tap on mobile data.
+- **This connection** (top of Network): Wi-Fi band, width, standard, signal and link rates; the mobile data network's type, band and signal; and the ASB settings of this section acting on the link.
+- **Battery passport** (Battery → Charging): cycles and capacity as the driver states them (an estimate), a weekly capacity record, time at 40 °C or more and time at 90 % or more, counted in the five-minute pass.
+- **Evidence marks (X2)** on the Download Speed rows (from line checks) and on Force LTPO / LTPO idle speed (from the refresh-rate days): helped / no difference / worse / not checked, from at least two measurements on each side.
+- **Changed (X3)** in the Configs menu: every setting that differs from stock, its stock value and a button back to it.
+- **Kernel**: each wakeup rule shows the night drain before and after it (Y1; "not enough data" under three nights a side); on another kernel the page lists what the KRILIKD kernel would add, from the tokens its caps file announces, with a link to its releases (Y2).
+All of them answer in asbdiag section 8b2.
+
 ### 🔋 10.1. Battery
 
 | Key | WebUI name | Default | Advanced behaviour / test focus |

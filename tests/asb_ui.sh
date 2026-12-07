@@ -1140,7 +1140,9 @@ assert order == sorted(order), 'button order'
 assert 'onclick="cfgExport()"' not in row and 'onclick="cfgImport()"' not in row and 'onclick="cfgResetDialogOpen()"' not in row, 'old three buttons still in the row'
 for kind in ('save', 'open', 'reset'):
     assert "cfgConfigsMenuAction(event,'%s')" % kind in row, kind
-assert row.count('role="menuitem"') == 3 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
+# Plan X3 (stage 4) adds a fourth item: the list of every setting that differs from stock.
+assert "cfgConfigsMenuAction(event,'diff')" in row
+assert row.count('role="menuitem"') == 4 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
 evo = row[row.index('id="cfgEvolutionBtn"'):row.index('id="cfgInfirmaryBtn"')]
 assert '<svg' in evo and evo.count('<ellipse') == 3 and 'onclick="cfgOpenEvolution()"' in evo and 'data-i18n="evo_btn"' in evo, 'atom button'
 fn = h[h.index('function cfgConfigsMenuAction('):]; fn = fn[:fn.index('\n}\n')]
