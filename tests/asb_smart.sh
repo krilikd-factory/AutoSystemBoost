@@ -8172,13 +8172,30 @@ voter|DDR|soc:qcom,memlat:ddr:gold|free
 voter|LLCC|soc:qcom,memlat:llcc:gold|capped
 now|radio_arm=1|lift_pct=0|mem_on=0|mem_off=0|app_front=0|on_block=radio|off_block=-|glances=0|kept=8|short=2|rejected=1|wins=0|reopened=0|radio_set_aside=3|early_stops=1
 EOF
-out="$(sh -c '. "$1"; lk_state_kv() { :; }; LK_OUT_DIR="$2"; LK_SF_FILE="$2/none"; ASB_LK_RECORDS_FILE="$3"; ASB_LK_LAB_FILE="$4"; lk_emit_smart_records' x "$T/emit.sh" "$T/out" "$T/rec.txt" "$T/lab_sum.txt")" || fail "day-log Smart section failed: $out"
+out="$(sh -c '. "$1"; lk_state_kv() { :; }; LK_OUT_DIR="$2"; LK_SF_FILE="$2/none"; ASB_LK_GOV_PIDFILE="$2/none"; ASB_LK_RECORDS_FILE="$3"; ASB_LK_LAB_FILE="$4"; lk_emit_smart_records' x "$T/emit.sh" "$T/out" "$T/rec.txt" "$T/lab_sum.txt")" || fail "day-log Smart section failed: $out"
+echo "$out" | grep -q 'taken after restart' && fail "counters marked without a governor start time: $out"
 cmp -s "$T/lab_sum.txt" "$T/out/smart_lab.txt" || fail "the lab summary was not copied into the day log"
 echo "$out" | grep '^lab: radio .*testing .*trying nr_allowed, 3 pair(s), -8.2 %' >/dev/null || fail "the testing knob is not shown: $out"
 echo "$out" | grep '^lab: membus_off' >/dev/null && fail "a free knob was listed: $out"
 echo "$out" | grep '^lab bus: bus_dcvs voters=10' >/dev/null || fail "the bus line is missing: $out"
 echo "$out" | grep '^lab now: .*radio_set_aside=3 early_stops=1' >/dev/null || fail "the now line is missing: $out"
 echo "$out" | grep -x 'lab voters: DDR:soc:qcom,memlat:ddr:gold (free), LLCC:soc:qcom,memlat:llcc:gold (capped)' >/dev/null || fail "the voters line is missing: $out"
+# 06.12 logs: an epoch closed after a module update showed the counters of the governor the update
+# had just restarted (all zero). A governor started after the epoch began marks its counters.
+printf 'counter=waiting blocks_ok=0 blocks_rejected=0\nrejected|meter=0|charge=0|other=0\n' > "$T/rec.txt"
+printf '1000\n' > "$T/out/.capture_start_epoch"
+: > "$T/gov.pid"; touch -d @4600 "$T/gov.pid"
+emit_gov() { sh -c '. "$1"; lk_state_kv() { echo 0; }; LK_OUT_DIR="$2"; LK_SF_FILE="$2/none"; ASB_LK_GOV_PIDFILE="$5"; ASB_LK_RECORDS_FILE="$3"; ASB_LK_LAB_FILE="$4"; lk_emit_smart_records' x "$T/emit.sh" "$T/out" "$T/rec.txt" "$T/lab_sum.txt" "$T/gov.pid"; }
+out="$(emit_gov)" || fail "restart run failed: $out"
+echo "$out" | grep -qx 'note: taken after restart - the governor restarted 60 min after this epoch began, so the counters marked below cover only the time since that restart, not the whole epoch' || fail "no restart note: $out"
+echo "$out" | grep -qx 'meter: waiting blocks_ok=0 blocks_rejected=0  (taken after restart)' || fail "meter not marked: $out"
+echo "$out" | grep -qx 'set aside: meter=0  charge=0  other=0  (taken after restart)' || fail "set-aside not marked: $out"
+echo "$out" | grep -q '^lab now: .*early_stops=1  (taken after restart)$' || fail "lab now not marked: $out"
+echo "$out" | grep -q '^infinite-log Smart feedback: .*  (taken after restart)$' || fail "log feedback not marked: $out"
+echo "$out" | grep -q '^lab bus: .*(taken after restart)' && fail "a setting line was marked as a counter: $out"
+touch -d @900 "$T/gov.pid"
+out="$(emit_gov)" || fail "no-restart run failed: $out"
+echo "$out" | grep -q 'taken after restart' && fail "a governor running since before the epoch was marked: $out"
 echo "PASS smart lab native: radio, wake lift, apps and memory bus tried in pairs with ceiling/frame/heat guards, dynamics re-open, owned bus writes with yield, store reload"
 )
 
