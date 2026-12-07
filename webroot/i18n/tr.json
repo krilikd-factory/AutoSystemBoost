@@ -915,6 +915,7 @@
       "desc": "Paketler arasında Wi-Fi güç tasarrufu: veri akmazken radyo uyuklar.\n\n🔋 Pil ömrü: Ekran kapalı ya da Her zaman\n⚡ Performans: Kapalı\n✋ Emin değilseniz: Ekran kapalı",
       "descOpt": {
         "always": "Wi-Fi güç tasarrufunu kullanım sırasında ve ekran kapalıyken etkin tut.",
+        "live": "Tasarruf açık, ama bir oyun öndeyken, telefon görüşmesinde ve bir uygulamadaki sesli ya da görüntülü aramada kapalı. Bir arama iki dakika içinde fark edilir.",
         "off": "Wi-Fi radyosunu paketler arasında uyanık tut.",
         "screen_off": "Wi-Fi güç tasarrufunu yalnızca ekran kapalıyken etkinleştir."
       },
@@ -1068,6 +1069,34 @@
     "action_button": {
       "name": "Eylem düğmesi",
       "desc": "Root yöneticisindeki Eylem düğmesinin ne yaptığı. Rapor, ASB raporunu gösterir. Yeniden uygula, mevcut profili tekrar uygular. Arayüzü yeniden başlat, durum çubuğunu ve gezinmeyi yeniden başlatır. Kamera stok, fotoğraf işlemeyi 90 sn kapatır. Tanılama, asbdiag raporunu /sdcard/ASB/logs içine yazar."
+    },
+    "net_per_network": {
+      "desc": "Her Wi-Fi ağında ve her mobil operatörde, Hat testinde orada en iyi ölçülen indirme algoritmasını ve kuyruğu kullanır: her biri iki testli en az iki seçenek ve yük altındaki gecikmede ya da hızda açık bir üstünlük. Bir ağın yeterli testi olana dek yukarıdaki İndirme hızı ayarları geçerlidir. Ağ, adının sağlama toplamıyla tanınır; adın kendisi saklanmaz.",
+      "name": "Her ağ için en iyisi"
+    },
+    "charge_pause": {
+      "desc": "Şarj cihazındayken pil şarj almayı bırakır ve şarj cihazı telefonu doğrudan besler: oyun sırasında, pil 40 °C veya üstündeyken (38 °C’de biter) ya da ikisinde. Yalnızca standart charge_behaviour anahtarını kullanır ve yalnızca bu telefondaki 10 saniyelik test pilin boşalmadan şarjını koruduğunu gösterdikten sonra. Gece şarj sınırı önceliklidir. Duraklama sırasında şarj düşerse duraklama biter ve özellik bu telefonda gizlenir.",
+      "name": "Şarjı duraklat"
+    },
+    "night_quiet_charge": {
+      "desc": "Sessiz gece saatlerinde şarj akımı telefonun kendi azamisinin yarısına iner (asla 1 A’nın altına değil); siz uyurken pil daha yavaş ve serin şarj olur. Sessiz saatlerin bitiminden önceki son saat yeniden normal hızda şarj eder. Yalnızca standart constant_charge_current düğümünü kullanır, telefonun seçtiğinden fazlasını asla ayarlamaz ve yalnızca canlı bir test akımın düştüğünü gösterdikten sonra görünür.",
+      "name": "Gece nazik şarj"
+    },
+    "feel_night_dim": {
+      "desc": "Sessiz gece saatlerinde Android’in Ekstra karartmasını açar, sabah kapatır. Gece siz kapatırsanız ASB onu bir sonraki geceye dek kapalı bırakır. Zaten açıksa ASB dokunmaz.",
+      "name": "Gece ekstra karartma"
+    },
+    "ui_back_left": {
+      "desc": "Sol kenardan ne kadar uzakta bir kaydırmanın Geri hareketini başlattığı (Android geri hassasiyeti, secure/back_gesture_inset_scale_left). Dar, uygulama içi kaydırmalara daha çok yer bırakır; geniş, Geri’yi daha kolay yakalar. Özgün değer ilk değişiklikten önce saklanır ve Stok ile geri gelir.",
+      "name": "Geri hareketi alanı, sol"
+    },
+    "ui_back_right": {
+      "desc": "Sağ kenardan ne kadar uzakta bir kaydırmanın Geri hareketini başlattığı (secure/back_gesture_inset_scale_right). Dar, uygulama içi kaydırmalara daha çok yer bırakır; geniş, Geri’yi daha kolay yakalar. Özgün değer ilk değişiklikten önce saklanır ve Stok ile geri gelir.",
+      "name": "Geri hareketi alanı, sağ"
+    },
+    "ui_statusbar_icons": {
+      "desc": "Sakin, Android’in gizli simge listesiyle (secure/icon_blacklist) durum çubuğundaki döndürme, kulaklık ve NFC simgelerini gizler. Zaten gizlediğiniz simgeler gizli kalır. Stok listeyi ASB’den önceki hâline döndürür.",
+      "name": "Daha sakin durum çubuğu"
     }
   },
   "cfg_after_reboot": "yeniden başlatmadan sonra uygulanır",
@@ -3713,6 +3742,7 @@
     },
     "wifi_powersave": {
       "always": "her zaman",
+      "live": "Canlı",
       "screen_off": "ekran kapalı"
     },
     "wifi_scan_throttle": {
@@ -3785,6 +3815,26 @@
       "eq": "Hoparlör EQ",
       "3": "+3 dB",
       "6": "+6 dB"
+    },
+    "charge_pause": {
+      "both": "İkisi",
+      "game": "Oyunlar",
+      "heat": "Isı"
+    },
+    "ui_back_left": {
+      "narrow": "Dar",
+      "normal": "Normal",
+      "wide": "Geniş",
+      "wider": "En geniş"
+    },
+    "ui_back_right": {
+      "narrow": "Dar",
+      "normal": "Normal",
+      "wide": "Geniş",
+      "wider": "En geniş"
+    },
+    "ui_statusbar_icons": {
+      "quiet": "Sakin"
     }
   },
   "page_save": "Kaydet",
@@ -6240,5 +6290,119 @@
   "y2_adios": "ADIOS G/Ç zamanlayıcısı",
   "y2_awl": "Tam ada göre uyanma kuralları",
   "y2_energy": "Smart ve Evrim için çekirdek enerji sayacı",
-  "y2_link": "KRILIKD çekirdek sürümleri"
+  "y2_link": "KRILIKD çekirdek sürümleri",
+  "grp_goals": "Hedef ön ayarları",
+  "x1_menu": "Hedef ön ayarları",
+  "x1_menu_h": "Pil, akıcılık, ses, oyun veya stok",
+  "x1_desc": "Bir ön ayar, mevcut birkaç ASB ayarını tek seferde değiştirir. Hiçbir şey değişmeden önce her ayarı şimdiki ve yeni değeriyle görürsünüz. Kendi değiştirdiğiniz ayarlar, siz dahil etmedikçe olduğu gibi kalır. Tek düğme, ön ayarın değiştirdiği her şeyi geri verir.",
+  "x1_battery": "Pil ömrü",
+  "x1_battery_d": "Mevcut pil ayarlarını daha uzun pil ömrüne yöneltir: Smart pili öne alır, ekran kapalıyken Wi-Fi uyur, Doze ve konum ölçülü kısılır, video ve boşta yenileme hızı düşer, Otomatik Pil düşük şarjda Pil Tasarrufu’nu da açar. Mesajları geciktirebilecek veya uygulamaları bozabilecek hiçbir şey yok.",
+  "x1_smooth": "Akıcılık",
+  "x1_smooth_d": "Smart tepkiyi öne alır ve prime çekirdeği yükseltebilir, bellek az önce kullanılan uygulamaları korur, ekran dokunuşta en yüksek hızını kullanır, animasyonlar mevcut Akıcı ön ayarını kullanır.",
+  "x1_sound": "Ses",
+  "x1_sound_d": "Bluetooth için en yüksek LDAC kalitesi ve örnekleme hızı, yüksek kaliteli yeniden örnekleyici, DSP’nin gerçek tepe sınırlayıcısı ve DC koruması açık.",
+  "x1_games": "Oyunlar",
+  "x1_games_d": "Oyunlarda telefon daha sıcak çalışabilir: oyun soğutması ve pil koruması geri çekilir, CPU tavanı kaldırılır; ısı yönetimi Smart’ta kalır ve üretici koruması her zaman açıktır. Wi-Fi güç tasarrufu Canlı’yı izler ve bu telefonun desteklediği yerde oyun sırasında şarj duraklar.",
+  "x1_stock": "Stok",
+  "x1_stock_d": "Değiştirilenler sayfasındaki her ayar stok değerine döner; her satırdaki Stoka dön ile aynı.",
+  "x1_show": "Değişiklikleri göster",
+  "x1_hide": "Gizle",
+  "x1_on": "uygulandı",
+  "x1_nothing": "Değişecek bir şey yok: bu ön ayarın her ayarı zaten değerinde ya da bu telefonda yok.",
+  "x1_hidden": "bu telefonda yok",
+  "x1_manual": "sizin değiştirdiğiniz",
+  "x1_kept": "olduğu gibi kalır",
+  "x1_reboot": "yeniden başlatınca",
+  "x1_incl": "Kendi değiştirdiğim ayarları da değiştir",
+  "x1_apply": "{n} değişikliği uygula",
+  "x1_applying": "{i}/{n} uygulanıyor…",
+  "x1_done": "{n} ayar değişti",
+  "x1_part": "{n} değişti; kabul edilmeyen: {m}",
+  "x1_noledger": "Değişti, ama geri dönüş yolu kaydedilemedi",
+  "x1_cur": "Uygulanan: {p}",
+  "x1_revert": "Ön ayarın değiştirdiklerini geri ver",
+  "x1_reverted": "{n} ayar geri verildi",
+  "x1_rev_left": "sonradan değiştirdiğiniz {n} ayar olduğu gibi bırakıldı",
+  "mp_title": "Bellek profili",
+  "mp_desc": "Mevcut bellek ayarlarının üç birleşimi. Daha çok uygulama: arka plan uygulamaları en uzun tutulur. Denge: ASB varsayılanları. Hızlı: az önce kullanılan uygulamalar bir saniye korunur ve kontrolden çıkan arka plan alt süreçleri sınırlanır. Uygulama dondurucu yeniden başlatınca değişir.",
+  "mp_more": "Daha çok uygulama",
+  "mp_balance": "Denge",
+  "mp_fast": "Hızlı",
+  "mp_mb": "{n} MB",
+  "mp_apps": "Şu an bellekteki uygulamalar",
+  "mp_avail": "Kullanılabilir bellek",
+  "mp_swap": "Kullanılan swap",
+  "cfg_inf_section_own": "Android ayarlarım",
+  "ot_title": "Android ayarlarım",
+  "ot_desc": "Android ayar anahtarları için kendi değerleriniz (yalnızca system, secure ve global tabloları). ASB her anahtarın özgün değerini ilk yazmadan önce saklar ve satırı silince ya da bunu kapatınca geri koyar; anahtar o zamandan beri yeniden değiştirilmediyse. Bunlar uygulanmışken telefon art arda iki kez açılışı tamamlayamazsa tüm özgün değerler geri gelir ve bu kapanır.",
+  "ot_on": "Açık",
+  "ot_off": "Kapalı",
+  "ot_turn_on": "Ayarlarımı uygula",
+  "ot_turn_off": "Özgün değerleri geri ver",
+  "ot_fused": "Bunlar uygulanmışken telefon iki kez açılışı tamamlayamadı. Tüm özgün değerler geri kondu ve kendi ayarlarınız kapatıldı.",
+  "ot_none": "Henüz ayar yok.",
+  "ot_held": "uygulandı",
+  "ot_waiting": "uygulanmadı",
+  "ot_live": "şimdi {v}",
+  "ot_remove": "Kaldır",
+  "ot_add_title": "Ayar ekle",
+  "ot_key": "Anahtar",
+  "ot_val": "Değer",
+  "ot_add": "Ekle",
+  "ot_r_bad": "Kabul edilmedi: harf, rakam, nokta, alt çizgi veya tireden oluşan bir anahtar ve | ya da satır sonu içermeyen, en çok 200 karakterlik bir değer",
+  "ot_r_protected": "Bu anahtar korumalı: sizi telefonun dışında bırakabilir ya da kurulumu ve güncellemeleri durdurabilir",
+  "ot_r_asb": "Bu anahtarı ASB kendisi yönetir",
+  "ot_r_full": "Liste en çok 40 ayar alır",
+  "ot_r_rejected": "Android bu değeri tutmadı; özgün değer geri kondu",
+  "ot_added": "Eklendi",
+  "ot_applied": "Uygulandı ve geri okundu",
+  "ot_removed": "Kaldırıldı, özgün değer geri kondu",
+  "ot_left": "Kaldırıldı; anahtar sonradan değiştiği için olduğu gibi bırakıldı",
+  "ot_catch_title": "Ayar yakalayıcı",
+  "ot_catch_desc": "Anlık görüntü alın, Android Ayarlarında bir şey değiştirin, sonra hangi anahtarların değiştiğini görün. Değişen bir anahtar tek dokunuşla ayar olarak eklenebilir.",
+  "ot_snap": "Anlık görüntü al",
+  "ot_diff": "Ne değişti",
+  "ot_snap_done": "Anlık görüntü alındı: {n} anahtar",
+  "ot_snap_first": "Önce anlık görüntü alın",
+  "ot_diff_none": "Anlık görüntüden beri değişen yok",
+  "ot_diff_more": "{n} değişiklik, ilk 50’si gösteriliyor",
+  "ot_asb_key": "Bu anahtarı ASB yönetir",
+  "ac_title": "Uygulama kartı",
+  "ac_open": "Uygulama kartı",
+  "ac_desc": "Android ve ASB’nin şu an bu uygulamayla ne yaptığı. Düğmeler sizin yüklediğiniz uygulamalarda çalışır; sistem uygulamaları yalnızca gösterilir.",
+  "ac_missing": "Yüklü değil",
+  "ac_bucket": "Bekleme grubu",
+  "ac_bk_5": "muaf",
+  "ac_bk_10": "etkin",
+  "ac_bk_20": "çalışma seti",
+  "ac_bk_30": "sık",
+  "ac_bk_40": "nadir",
+  "ac_bk_45": "kısıtlı",
+  "ac_bk_50": "hiç",
+  "ac_bg": "Arka planda çalışma",
+  "ac_wake": "Wakelock’lar",
+  "ac_notif": "Bildirimler",
+  "ac_doze": "Doze muafiyeti",
+  "ac_doze_user": "evet, sizin listeniz",
+  "ac_doze_system": "evet, sistem",
+  "ac_yes": "evet",
+  "ac_no": "hayır",
+  "ac_allow": "izinli",
+  "ac_ignore": "izinsiz",
+  "ac_default": "varsayılan",
+  "ac_keep": "ASB hiç kısmaz",
+  "ac_trimmed": "ASB tarafından kısıldı",
+  "ac_wlrule": "Wakelock kuralı",
+  "ac_launches": "Zygisk’in gördüğü süreç başlatmaları",
+  "ac_on_msg": "Mesajlaşma gibi işleniyor",
+  "ac_on_sleep": "Uyutuldu",
+  "ac_r_sys": "Sistem uygulaması: yalnızca gösterim",
+  "ac_msg": "Mesajlaşma gibi",
+  "ac_msg_d": "Bildirimler zamanında: Doze muafiyeti, arka plana izin, hiç kısılmaz",
+  "ac_sleep": "Uyut",
+  "ac_sleep_d": "Siz geri alana kadar kısıtlı bekleme grubu ve arka plan yok",
+  "ac_undo": "Geri al",
+  "ac_r_ok": "Yapıldı ve geri okundu",
+  "ac_r_fail": "Android tutmadı; hiçbir şey değişmiş kalmadı",
+  "lc_pick": "Bu ağda en iyisi"
 }

@@ -8337,6 +8337,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
           <button class="save" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'save')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v10m0 0l-4-4m4 4l4-4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_profile_save_short">Save</span><span class="cm-h" data-i18n="cfg_cm_save_h">Save the current settings to a file</span></span></button>
           <button class="open" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'open')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_profile_load_short">Open</span><span class="cm-h" data-i18n="cfg_cm_open_h">Load settings from a saved file</span></span></button>
           <button class="diff" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'diff')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 6h14M5 12h9M5 18h6M17 15l2 2 3-4"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="x3_menu">Changed</span><span class="cm-h" data-i18n="x3_menu_h">Every setting that differs from stock</span></span></button>
+          <button class="goals" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'goals')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M20 12a8 8 0 1 1-8-8M16 12a4 4 0 1 1-4-4M12 12l7-7M16 5h3v3"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="x1_menu">Goal presets</span><span class="cm-h" data-i18n="x1_menu_h">Battery, smoothness, sound, games or stock</span></span></button>
           <div class="cm-sep" role="separator"></div>
           <button class="reset" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'reset')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.2h3.2"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_smart_reset">Reset</span><span class="cm-h" data-i18n="cfg_cm_reset_h">Return all tweaks to defaults · asks first</span></span></button>
         </div>
@@ -8992,6 +8993,11 @@ const TECH_ICON_PATHS = {
   call_fallback: '<path d="M21 16.4v2.7a1.8 1.8 0 0 1-2 1.8 17.8 17.8 0 0 1-7.7-2.7 17.5 17.5 0 0 1-5.4-5.4A17.8 17.8 0 0 1 3.2 5 1.8 1.8 0 0 1 5 3h2.7a1.8 1.8 0 0 1 1.8 1.5c.1.9.3 1.7.6 2.5a1.8 1.8 0 0 1-.4 1.9L8.6 10a14.4 14.4 0 0 0 5.4 5.4l1.1-1.1a1.8 1.8 0 0 1 1.9-.4c.8.3 1.6.5 2.5.6a1.8 1.8 0 0 1 1.5 1.9z"/><path d="M15 3.5h3.5l-3.5 4h3.5M21.5 5.5h2"/>',
   lte_light: '<path d="M3.5 19v-3M7 19v-6M10.5 19v-9"/><path d="M13.5 17a4.5 4.5 0 0 1 9 0"/><path d="M18 17l-2.6-2.2"/><circle cx="18" cy="17" r=".9" fill="currentColor" stroke="none"/>',
   cellular_controls: '<rect x="6.5" y="3" width="11" height="18" rx="2.4"/><path d="M6.5 8.5 11.5 3.5"/><path d="M9.7 16.8v-2.4M12 16.8v-4M14.3 16.8v-5.6"/>',
+  charge_pause: '<rect x="3" y="7" width="16" height="10" rx="2.2"/><path d="M21 10.5v3"/><path d="M9.2 9.8v4.4M12.8 9.8v4.4"/>',
+  charge_night: '<rect x="3" y="7" width="16" height="10" rx="2.2"/><path d="M21 10.5v3"/><path d="M13.4 9.4a3 3 0 1 0 0 5.2 2.6 2.6 0 0 1 0-5.2z"/>',
+  night_dim: '<circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor" stroke="none"/>',
+  back_left: '<rect x="7" y="3" width="11" height="18" rx="2.5"/><path d="M2.6 12h6.6M5 9.6 2.6 12 5 14.4"/>',
+  back_right: '<rect x="6" y="3" width="11" height="18" rx="2.5"/><path d="M21.4 12h-6.6M19 9.6l2.4 2.4-2.4 2.4"/>',
   theme_moon: '<path d="M20 13.6A8.2 8.2 0 1 1 10.4 4a6.7 6.7 0 0 0 9.6 9.6z"/>',
   /* Liquid Glass: an uncluttered droplet outline, with nothing floating inside it. */
   theme_glass: '<path d="M12 2.8c1.7 2.3 6.5 7.7 6.5 11.7a6.5 6.5 0 0 1-13 0C5.5 10.5 10.3 5.1 12 2.8z"/>',
@@ -9287,7 +9293,7 @@ function uiSoundToggle() {
 // dev2, the page that tap opened. Until the first look has finished no cue plays at all.
 if (_uiSoundOn) uiOtherAudioLater();
 function uiSound(kind) {
-  if (!_uiSoundOn) return;
+  if (!_uiSoundOn || (typeof _x1Q !== 'undefined' && _x1Q.on)) return;
   if (_uiOtherAudioAt < 0) { uiOtherAudioLater(); return; }
   if (_uiOtherAudio) return;
   _uiLastCueAt = performance.now();
@@ -10472,6 +10478,7 @@ function stockRestoreToastClose() {
   t.classList.remove('show');
 }
 function toast(msg, type) {
+  if (typeof _x1Q !== 'undefined' && _x1Q.on) { if (type === 'err') _x1Q.err++; return; }
   const t = document.getElementById('toast');
   clearTimeout(_stockRestoreToastTimer);
   t.className = 'toast t-' + type;
@@ -10483,6 +10490,7 @@ function toast(msg, type) {
 }
 
 async function haptic() {
+  if (typeof _x1Q !== 'undefined' && _x1Q.on) return;
   try { await run("cmd vibrator vibrate 18 >/dev/null 2>&1 || service call vibrator 1 i32 18 >/dev/null 2>&1"); } catch(e) {}
   try { if (navigator.vibrate) navigator.vibrate(18); } catch(e) {}
 }
@@ -13798,7 +13806,8 @@ const SNAP_KEYS = [
   'net_rps',
   'net_txqueue',
   'night_modem_idle', 'net_screen_off_lte', 'net_lte_light', 'net_calls_2g',
-  'anim_window', 'anim_transition', 'anim_animator', 'haptic_ring_strength', 'haptic_notif_strength', 'haptic_alarm_strength', 'feel_dc_auto_below', 'net_wifi_leave_dbm', 'pdns_wifi', 'pdns_wifi_host', 'pdns_mobile', 'pdns_mobile_host', 'charge_limit_mode', 'charge_limit_pct', 'auto_battery_low_pct', 'auto_battery_high_pct', 'auto_battery_saver', 'night_quiet_hour_start', 'night_quiet_hour_end', 'night_maint_enable', 'action_button'];
+  'anim_window', 'anim_transition', 'anim_animator', 'haptic_ring_strength', 'haptic_notif_strength', 'haptic_alarm_strength', 'feel_dc_auto_below', 'net_wifi_leave_dbm', 'pdns_wifi', 'pdns_wifi_host', 'pdns_mobile', 'pdns_mobile_host', 'charge_limit_mode', 'charge_limit_pct', 'auto_battery_low_pct', 'auto_battery_high_pct', 'auto_battery_saver', 'night_quiet_hour_start', 'night_quiet_hour_end', 'night_maint_enable', 'action_button',
+  'net_per_network', 'charge_pause', 'night_quiet_charge', 'feel_night_dim', 'ui_back_left', 'ui_back_right', 'ui_statusbar_icons'];
 /* Plan X4 (07.12.2026): probe-first. A tweak added after runtime/asb_tweak_passport.tsv appears
  * only once runtime/asb_probe.sh has checked it on this phone: the setting or node exists, keeps
  * a written value and reads it back, and the check leaves the original in place. A tweak that
@@ -13821,9 +13830,19 @@ const TWEAK_PROBE = {
   refresh_rate: { g:'feel', k:[] },
   line_check: { g:'net', k:[] },
   conn_passport: { g:'net', k:[] },
-  battery_passport: { g:'battery', k:[] }
+  battery_passport: { g:'battery', k:[] },
+  wifi_ps_live: { g:'net', k:['wifi_powersave=live'] },
+  net_pick: { g:'net', k:['net_per_network'] },
+  charge_pause: { g:'battery', k:['charge_pause'] },
+  quiet_charge: { g:'battery', k:['night_quiet_charge'] },
+  night_dim: { g:'feel', k:['feel_night_dim'] },
+  back_gesture: { g:'iface', k:['ui_back_left', 'ui_back_right'] },
+  statusbar_icons: { g:'iface', k:['ui_statusbar_icons'] },
+  own_tweaks: { g:'infirmary', k:[] },
+  app_card: { g:'zygisk', k:[] },
+  mem_profile: { g:'ui', k:[] }
 };
-const TWEAK_TITLE = { ui_scale:'uis_title', refresh_rate:'rr_title', line_check:'lc_title', conn_passport:'cp_title', battery_passport:'bp_title' };
+const TWEAK_TITLE = { ui_scale:'uis_title', refresh_rate:'rr_title', line_check:'lc_title', conn_passport:'cp_title', battery_passport:'bp_title', own_tweaks:'ot_title', app_card:'ac_title', mem_profile:'mp_title' };
 const ANIM_SPLIT_KEYS = ['anim_window', 'anim_transition', 'anim_animator'];
 let _tweakProbe = { loaded:false, fresh:false, why:'', rows:Object.create(null), running:false, autoRan:false };
 function tweakProbeParse(raw) {
@@ -13942,12 +13961,16 @@ function cfgRangeLabelX4(key, v) {
   if (key === 'night_quiet_hour_start' || key === 'night_quiet_hour_end') return (v < 10 ? '0' : '') + v + ':00';
   return null;
 }
-/* Owners for the keys with no generic apply path. Each answers state|reason on its last line. */
+/* Owners for the keys with no generic apply path. Each answers state|reason on its last line.
+ * Plan stage 5: the charging pause and gentle night charging (one tick for both), the night
+ * Extra dim and Wi-Fi power save Live are reconciled at once by their own helper. */
+const X5_OWNER = { charge_pause:'asb_charge_extra.sh tick', night_quiet_charge:'asb_charge_extra.sh tick', feel_night_dim:'asb_display_ui_apply.sh dim-tick', wifi_powersave:'asb_wifi_ps.sh' };
 async function x4ApplyKey(key, val) {
-  const owner = key === 'auto_battery_saver' ? 'asb_battery_saver.sh' : /^pdns_/.test(key) ? 'asb_private_dns.sh' : '';
+  const owner = key === 'auto_battery_saver' ? 'asb_battery_saver.sh apply' : /^pdns_/.test(key) ? 'asb_private_dns.sh apply'
+    : key === 'wifi_powersave' ? (String(val) === 'live' ? 'asb_wifi_ps.sh tick' : 'asb_wifi_ps.sh restore') : (X5_OWNER[key] || '');
   if (!owner) { toast(cfgToastText(key, val) + T('t_cfg_live', ' · applied'), cfgToastType(key)); return; }
   let r = null;
-  try { r = await run('sh ' + shQuote(MD + '/runtime/' + owner) + ' apply'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  try { r = await run('sh ' + shQuote(MD + '/runtime/' + owner.split(' ')[0]) + ' ' + owner.split(' ')[1]); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const st = (String((r && r.stdout) || '').trim().split('\n').pop() || '').split('|')[1] || '';
   if (r && r.errno === 0 && st !== 'failed' && st !== 'restore_failed') toast(cfgToastText(key, val) + T('t_cfg_live', ' · applied'), cfgToastType(key));
   else { uiSound('error'); toast(cfgToastText(key, val).replace(/^✓\s*/, '') + ' · ' + T('t_cfg_write_rejected', 'the ROM did not confirm the setting'), 'err'); }
@@ -14272,6 +14295,456 @@ async function pdnsExclude() {
   await pdnsLoad();
 }
 
+/* Plan stage 5 (X1, S4, S1, S2, Z1, N2): goal presets, the memory profile, own Android tweaks
+ * and the app card. A preset only sets existing ASB settings, one by one, through cfgSet (the
+ * normal save path with its own apply and read-back); runtime/asb_goal_presets.sh remembers
+ * "value before -> value set" so one button gives it back. No timer, no polling. */
+/* X1. Why each value (also in docs/README.advanced.md, "Goal presets"):
+ * battery: Smart leans to battery (smart_goal 50) and the prime-core lift rests; the media
+ *   guard holds the GPU for long video; the vendor CPU unlock stays off; Wi-Fi sleeps between
+ *   packets with the screen off and scans less; Doze "moderate" (not the strict levels that can
+ *   delay messages); GPS and Google services trimmed lightly; LTPO lowers the rate at rest and
+ *   in video without forcing the peak on touch; LTE instead of 5G with the screen off; Auto
+ *   Battery with Battery Saver at its low level; game cooling and the battery guard stay on.
+ *   Left out on purpose: strict trims, freezing Google services and wakelock actions (they can
+ *   break notifications or apps), a CPU ceiling (slower work keeps the chip awake longer) and
+ *   the modem night idle (it needs the radio master switch the user chooses).
+ * smooth: the existing Smooth animation preset (1.25x window and transition, 1x animator);
+ *   Smart leans to responsiveness and may lift the prime core; MGLRU fully on with one second of
+ *   protection for the apps just used (the kernel docs' value against reload freezes); LTPO
+ *   with the panel maximum on touch; the media guard off so long videos are not held back.
+ * sound: LDAC at its highest quality and sample rate, the high-quality resampler, and the DSP's
+ *   true-peak limiter and DC protection on. Left out: the DAC Hi-Fi path (no headphone jack on
+ *   the phones it was built for), volume steps and the audio profile (taste, not quality).
+ * games: game cooling and the Battery-profile game guard step back, no CPU ceiling, heat
+ *   handling stays on Smart (the vendor's thermal protection always stays), Smart leans to
+ *   responsiveness with the prime-core lift, Wi-Fi power save "Live" (off while a game is in
+ *   front; Off where Live is not offered), and charging pauses in games where the probe passed.
+ * stock: every row of the Changed page back to its stock value (X3). */
+const X1_SETS = {
+  battery: { icon:'battery', v:[['smart_goal','50'], ['heavy_prime_escape','0'], ['smart_media_guard','1'], ['cpu_vendor_unlock','off'],
+    ['wifi_powersave','screen_off'], ['wifi_scan_throttle','1'], ['doze_level','moderate'], ['gnss_trim','1'], ['gms_trim','lite'],
+    ['ltpo_video','1'], ['ltpo_force','1'], ['ltpo_peak_force','0'], ['net_screen_off_lte','1'], ['auto_battery_enable','1'],
+    ['auto_battery_saver','1'], ['cool_gaming','1'], ['bat_suppress_gaming','1']] },
+  smooth: { icon:'anim_speed', v:[['anim_window','7'], ['anim_transition','7'], ['anim_animator','6'], ['smart_goal','-50'], ['heavy_prime_escape','1'],
+    ['mglru_mode','on'], ['kernel_mglru_min_ttl','1000'], ['ltpo_force','1'], ['ltpo_peak_force','1'], ['smart_media_guard','0']] },
+  sound: { icon:'headphones', v:[['bt_ldac_quality','max'], ['bt_ldac_rate','max'], ['audio_resampler','high'], ['dsp_true_peak','1'], ['dsp_dc_protect','1']] },
+  games: { icon:'thermal_point', v:[['cool_gaming','0'], ['bat_suppress_gaming','0'], ['perf_ceiling_pct','100'], ['sustained_temp_mode','smart'],
+    ['heavy_prime_escape','1'], ['smart_goal','-50'], ['wifi_powersave',['live','off']], ['charge_pause','game']] },
+  stock: { icon:'switches', v:null }
+};
+/* S4 memory profiles from existing memory settings; null = ASB's default for that key.
+ * more: full MGLRU keeps background apps most consistently, no extra protection window (a
+ *   longer one closes background apps sooner), the freezer keeps cached apps from using CPU,
+ *   child processes of apps are not limited.
+ * balance: ASB's defaults.
+ * fast: full MGLRU with one second of protection for the apps just used (fewer reload freezes
+ *   when memory is full) and Android's limit of 32 extra child processes, so a runaway one in
+ *   the background cannot take memory from the app in front. */
+const S4_SETS = {
+  more: { v:[['mglru_mode','on'], ['kernel_mglru_min_ttl','stock'], ['app_freezer','on'], ['phantom_procs','relaxed']] },
+  balance: { v:[['mglru_mode',null], ['kernel_mglru_min_ttl',null], ['app_freezer',null], ['phantom_procs',null]] },
+  fast: { v:[['mglru_mode','on'], ['kernel_mglru_min_ttl','1000'], ['app_freezer','on'], ['phantom_procs','strict']] }
+};
+const X1_ALL = { goals:X1_SETS, mem:S4_SETS };
+let _x1Q = { on:false, err:0 };
+let _x1 = { open:'', incl:false, busy:'', step:'', led:{ goals:null, mem:null }, mem:'' };
+function x1Sh(a) { return 'sh ' + shQuote(MD + '/runtime/asb_goal_presets.sh') + ' ' + a; }
+function x1Item(key) { return CFG_ITEMS.filter(function (x) { return x.key === key; })[0] || null; }
+function x1Cur(it) { return String(_cfgVals[it.key] !== undefined ? _cfgVals[it.key] : it.def); }
+function x1Hidden(key, val) {
+  const g = cfgGroupOf(key);
+  if (cfgGroupHiddenKeys(g).indexOf(key) >= 0 || tweakHiddenOpts(key).indexOf(String(val)) >= 0) return true;
+  if (typeof zygiskFeatureLocked === 'function' && zygiskFeatureLocked(key)) return true;
+  if (typeof ASB_CAP_REQUIRES !== 'undefined' && ASB_CAP_REQUIRES[key] && typeof ASB_CAPS !== 'undefined' && ASB_CAPS && ASB_CAPS[ASB_CAP_REQUIRES[key]] === '0') return true;
+  if (typeof ASB_KERNEL_STATUS_KEYS !== 'undefined' && ASB_KERNEL_STATUS_KEYS.indexOf(key) >= 0 && typeof kernelControlAvailability === 'function') {
+    if (['not_exposed', 'not_readable', 'read_only', 'disabled', 'covered_by_timer_migration'].indexOf(kernelControlAvailability(key).state) >= 0) return true;
+  }
+  return false;
+}
+function x1Fits(it, v) {
+  if (it.type === 'range') { const n = Number(v); return isFinite(n) && n >= it.min && n <= it.max; }
+  if (it.type === 'bool') return v === '0' || v === '1';
+  if (it.opts) return it.opts.map(String).indexOf(String(v)) >= 0;
+  return false;
+}
+/* The rows a preset would change now. manual: the user set this value (it is not ASB's default
+ * and no preset set it). hidden: not available on this phone, shown and never written. */
+function x1Rows(set, id) {
+  const led = _x1.led[set], lr = (led && led.rows) || {}, out = [];
+  const pairs = (set === 'goals' && id === 'stock') ? x3Items().map(function (it) { return [it.key, String(x3Base(it))]; }) : X1_ALL[set][id].v;
+  pairs.forEach(function (p) {
+    const it = x1Item(p[0]);
+    if (!it) return;
+    const want = p[1] === null ? [String(it.def)] : [].concat(p[1]).map(String);
+    const to = want.filter(function (v) { return x1Fits(it, v) && !x1Hidden(it.key, v); })[0];
+    if (to === undefined) { out.push({ key:it.key, it:it, hidden:true }); return; }
+    const cur = x1Cur(it);
+    if (cur === to) return;
+    out.push({ key:it.key, it:it, from:cur, to:to, manual:cur !== String(it.def) && !(lr[it.key] && lr[it.key].to === cur) });
+  });
+  return out;
+}
+function x1ValText(it, v) { return typeof x3Val === 'function' ? x3Val(it, v) : String(v); }
+function x1Parse(o) {
+  const r = { id:'', t:0, rows:{}, order:[] };
+  String(o || '').split(/\r?\n/).forEach(function (l) {
+    const p = l.split('|');
+    if (p[0] !== 'goal') return;
+    if (p[1] === 'head' && p[3] && p[3] !== '-') { r.id = p[3]; r.t = +p[4] || 0; }
+    else if (p[1] === 'row' && p[2]) { r.rows[p[2]] = { from:p[3] || '', to:p[4] || '' }; r.order.push(p[2]); }
+  });
+  return r.order.length ? r : null;
+}
+async function x1LedLoad(set) {
+  let o = '';
+  try { o = ((await run(x1Sh('status ' + set))) || {}).stdout || ''; } catch (e) { o = ''; }
+  _x1.led[set] = x1Parse(o);
+}
+function x1Name(set, id) { return set === 'mem' ? T('mp_' + id, id) : T('x1_' + id, id); }
+async function x1Apply(set, id) {
+  if (_x1.busy) return;
+  const rows = x1Rows(set, id).filter(function (r) { return !r.hidden && (!r.manual || _x1.incl); });
+  if (!rows.length) return;
+  _x1.busy = set; const done = [], bad = [];
+  _x1Q.on = true;
+  try {
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], e0 = _x1Q.err;
+      _x1.step = bfxT('x1_applying', '{i} / {n}', { i:i + 1, n:rows.length }); x1Paint();
+      try { await cfgSet(r.key, r.to, null); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+      (String(cfgCurVal(r.key)) === r.to && _x1Q.err === e0 ? done : bad).push(r);
+    }
+  } finally { _x1Q.on = false; }
+  let saved = !done.length;
+  if (done.length) {
+    const args = done.map(function (r) { return shQuote(r.key) + ' ' + shQuote(r.from) + ' ' + shQuote(r.to); }).join(' ');
+    try { saved = /^goal\|recorded\|/m.test(((await run(x1Sh('record ' + set + ' ' + id + ' ' + args))) || {}).stdout || ''); } catch (e) { saved = false; }
+  }
+  await x1LedLoad(set);
+  _x1.busy = ''; _x1.step = ''; _x1.open = '';
+  if (bad.length) { uiSound('error'); toast(bfxT('x1_part', '{n} / {m}', { n:done.length, m:bad.map(function (r) { return Tcfg(r.key, 'name', r.it.name); }).join(', ') }), 'err'); }
+  else if (!saved) toast(T('x1_noledger', 'Changed, but the way back could not be recorded'), 'warn');
+  else toast(bfxT('x1_done', '{n}', { n:done.length }), 'good');
+  cfgRender();
+}
+async function x1Revert(set) {
+  const led = _x1.led[set];
+  if (_x1.busy || !led) return;
+  _x1.busy = set; const back = [], left = [], bad = [];
+  _x1Q.on = true;
+  try {
+    const keys = led.order.slice().reverse();
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i], row = led.rows[k], it = x1Item(k), e0 = _x1Q.err;
+      _x1.step = bfxT('x1_applying', '{i} / {n}', { i:i + 1, n:keys.length }); x1Paint();
+      if (!it || String(cfgCurVal(k)) !== row.to) { left.push(k); continue; }
+      try { await cfgSet(k, row.from, null); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+      (String(cfgCurVal(k)) === row.from && _x1Q.err === e0 ? back : bad).push(k);
+    }
+  } finally { _x1Q.on = false; }
+  const gone = back.concat(left);
+  if (gone.length) { try { await run(x1Sh('forget ' + set + ' ' + gone.map(shQuote).join(' '))); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
+  await x1LedLoad(set);
+  _x1.busy = ''; _x1.step = '';
+  if (bad.length) { uiSound('error'); toast(bfxT('x1_part', '{n} / {m}', { n:back.length, m:bad.map(function (k) { return Tcfg(k, 'name', k); }).join(', ') }), 'err'); }
+  else toast(bfxT('x1_reverted', '{n}', { n:back.length }) + (left.length ? ' · ' + bfxT('x1_rev_left', '{n}', { n:left.length }) : ''), 'good');
+  cfgRender();
+}
+function x1Paint() {
+  document.querySelectorAll('[data-x1-step]').forEach(function (n) { n.textContent = _x1.step; });
+  document.querySelectorAll('.x1-act').forEach(function (b) { b.disabled = !!_x1.busy; });
+}
+function x1Btn(text, cls, fn) {
+  const b = bfxEl('button', 'bfx-btn x1-act ' + cls, text);
+  b.type = 'button'; b.disabled = !!_x1.busy;
+  b.onclick = function (e) { e.stopPropagation(); fn(b); };
+  return b;
+}
+/* The preview: every change old -> new, the user's own values marked and left out unless the
+ * switch includes them, then one Apply. */
+function x1Box(card, set, id) {
+  const rows = x1Rows(set, id), live = rows.filter(function (r) { return !r.hidden; });
+  const box = bfxEl('div', 'cfg-x4-extra x1-box');
+  if (!live.length) box.appendChild(bfxEl('div', 'bfx-desc', T('x1_nothing', 'Nothing to change')));
+  else box.appendChild(rdUl(rows.map(function (r) {
+    const nm = Tcfg(r.key, 'name', r.it.name);
+    if (r.hidden) return [nm, T('x1_hidden', 'not available on this phone')];
+    const marks = [];
+    if (r.manual) marks.push(T('x1_manual', 'changed by you') + (_x1.incl ? '' : ' · ' + T('x1_kept', 'kept')));
+    if (applyModeOf(r.key) === APPLY_REBOOT) marks.push(T('x1_reboot', 'after a reboot'));
+    return [nm, x1ValText(r.it, r.from) + ' → ' + x1ValText(r.it, r.to) + (marks.length ? ' (' + marks.join(', ') + ')' : '')];
+  })));
+  const man = live.filter(function (r) { return r.manual; }).length, n = live.length - (_x1.incl ? 0 : man);
+  const acts = bfxEl('div', 'bfx-actions');
+  if (man) {
+    const lab = bfxEl('label', 'x1-incl'), cb = bfxEl('input');
+    cb.type = 'checkbox'; cb.checked = _x1.incl; cb.disabled = !!_x1.busy;
+    cb.onchange = function (e) { e.stopPropagation(); _x1.incl = cb.checked; cfgRender(); };
+    lab.onclick = function (e) { e.stopPropagation(); };
+    lab.appendChild(cb); lab.appendChild(document.createTextNode(' ' + T('x1_incl', 'Also change the settings I changed myself')));
+    box.appendChild(lab);
+  }
+  if (n) acts.appendChild(x1Btn(bfxT('x1_apply', '{n}', { n:n }), 'bfx-primary', function () { x1Apply(set, id); }));
+  const st = bfxEl('span', 'bfx-desc'); st.setAttribute('data-x1-step', ''); st.textContent = _x1.busy === set ? _x1.step : ''; acts.appendChild(st);
+  box.appendChild(acts);
+  card.appendChild(box);
+}
+function x1LedCard(list, set) {
+  const led = _x1.led[set];
+  if (!led) return;
+  const ids = Object.keys(X1_ALL[set]);
+  const card = rdCard(list, 'x1Led' + set, 'switches', bfxT('x1_cur', '{p}', { p:ids.indexOf(led.id) >= 0 ? x1Name(set, led.id) : led.id }), led.t ? rdWhen(led.t) : '');
+  card.appendChild(rdUl(led.order.map(function (k) {
+    const it = x1Item(k), r = led.rows[k];
+    return [Tcfg(k, 'name', it ? it.name : k), it ? x1ValText(it, r.from) + ' → ' + x1ValText(it, r.to) : r.from + ' → ' + r.to];
+  })));
+  const acts = bfxEl('div', 'bfx-actions');
+  acts.appendChild(x1Btn(T('x1_revert', 'Give back what the preset changed'), 'bfx-secondary', function () { x1Revert(set); }));
+  const st = bfxEl('span', 'bfx-desc'); st.setAttribute('data-x1-step', ''); st.textContent = _x1.busy === set ? _x1.step : ''; acts.appendChild(st);
+  card.appendChild(acts);
+}
+function x1PresetCard(list, set, id, icon, title, desc) {
+  const card = rdCard(list, 'x1' + set + id, icon, title, desc), key = set + ':' + id;
+  if (_x1.led[set] && _x1.led[set].id === id) { const c = card.querySelector('.bfx-chip'); if (c) { c.textContent = T('x1_on', 'applied'); c.className = 'bfx-chip is-ok'; c.hidden = false; } }
+  const acts = bfxEl('div', 'bfx-actions');
+  acts.appendChild(x1Btn(_x1.open === key ? T('x1_hide', 'Hide') : T('x1_show', 'Show changes'), 'bfx-secondary', function () { _x1.open = _x1.open === key ? '' : key; cfgRender(); }));
+  card.appendChild(acts);
+  if (_x1.open === key) x1Box(card, set, id);
+}
+/* The Goal presets page, from the Configs menu. */
+function x1Render(list) {
+  list.appendChild(bfxEl('div', 'bfx-desc x3-head', T('x1_desc', '')));
+  x1LedCard(list, 'goals');
+  Object.keys(X1_SETS).forEach(function (id) {
+    x1PresetCard(list, 'goals', id, X1_SETS[id].icon, T('x1_' + id, id), T('x1_' + id + '_d', ''));
+  });
+  cfgInfLater('x1_led', async function () {
+    const was = JSON.stringify(_x1.led.goals);
+    await x1LedLoad('goals');
+    if (_cfgGroup === 'goals' && JSON.stringify(_x1.led.goals) !== was && !_x1.busy) cfgRender();
+  });
+}
+/* S4: the memory profile card under System -> Services, with what memory holds now. */
+function s4Card(list) {
+  const card = rdCard(list, 'rdMem', 'cleaner', T('mp_title', 'Memory profile'), T('mp_desc', ''));
+  const led = _x1.led.mem;
+  if (led && led.id) { const c = card.querySelector('.bfx-chip'); if (c) { c.textContent = x1Name('mem', led.id); c.className = 'bfx-chip is-ok'; c.hidden = false; } }
+  const seg = bfxEl('div', 'bfx-actions');
+  Object.keys(S4_SETS).forEach(function (id) {
+    const key = 'mem:' + id;
+    seg.appendChild(x1Btn(x1Name('mem', id), _x1.open === key ? 'bfx-primary' : 'bfx-secondary', function () { _x1.open = _x1.open === key ? '' : key; cfgRender(); }));
+  });
+  card.appendChild(seg);
+  const k = _x1.open.split(':');
+  if (k[0] === 'mem' && S4_SETS[k[1]]) x1Box(card, 'mem', k[1]);
+  if (led) {
+    const acts = bfxEl('div', 'bfx-actions');
+    acts.appendChild(x1Btn(T('x1_revert', 'Give back what the preset changed'), 'bfx-secondary', function () { x1Revert('mem'); }));
+    card.appendChild(acts);
+  }
+  if (_x1.mem) rdRows('rdMem', s4Rows(_x1.mem));
+  cfgInfLater('rd_mem', async function () {
+    await x1LedLoad('mem');
+    _x1.mem = await rdRun('mem-status');
+    if (_el('rdMem')) rdRows('rdMem', s4Rows(_x1.mem));
+  });
+}
+function s4Rows(o) {
+  const v = {}, mb = function (n) { return bfxT('mp_mb', '{n}', { n:+n || 0 }); };
+  rdLines(o, 'mem').forEach(function (r) { v[r[1]] = r.slice(2); });
+  const rows = [];
+  if (v.apps) rows.push([T('mp_apps', 'Apps in memory now'), String(v.apps[0] || '0')]);
+  if (v.avail) rows.push([T('mp_avail', 'Memory available'), mb(v.avail[0]) + (v.total ? ' / ' + mb(v.total[0]) : '')]);
+  if (v.swap) rows.push([T('mp_swap', 'Swap in use'), mb(v.swap[0])]);
+  return rows;
+}
+/* S1: own Android tweaks and the settings catcher, in the Infirmary. */
+let _ot = { o:'', diff:'', ns:'global', busy:false };
+function otSh(a) { return 'sh ' + shQuote(MD + '/runtime/asb_own_tweaks.sh') + ' ' + a; }
+async function otRun(a) { try { return ((await run(otSh(a))) || {}).stdout || ''; } catch (e) { return ''; } }
+function otRes(o) {
+  const l = String(o || '').trim().split('\n').filter(function (x) { return x.indexOf('own|') === 0; }).pop() || '';
+  const p = l.split('|');
+  if (p[1] === 'refused') return [p[2] === 'protected' ? T('ot_r_protected', 'protected') : p[2] === 'asb_managed' ? T('ot_r_asb', 'ASB') : p[2] === 'list_full' ? T('ot_r_full', 'full') : T('ot_r_bad', 'bad'), 'err'];
+  const st = p[1] === 'apply' || p[1] === 'restore' ? p[4] : p[1];
+  if (st === 'applied' || st === 'already' || st === 'held') return [T('ot_applied', 'applied'), 'good'];
+  if (st === 'added') return [T('ot_added', 'added'), 'good'];
+  if (st === 'restored' || st === 'not_held' || st === 'nothing_held') return [T('ot_removed', 'removed'), 'good'];
+  if (st === 'left_changed') return [T('ot_left', 'left'), 'warn'];
+  if (st === 'rejected') return [T('ot_r_rejected', 'rejected'), 'err'];
+  return [T('ct_failed', 'The change did not go through'), 'err'];
+}
+async function otDo(a, after) {
+  if (_ot.busy) return;
+  _ot.busy = true; otPaint();
+  const o = await otRun(a), r = otRes(o);
+  if (after !== false) toast(r[0], r[1]);
+  if (r[1] === 'err') uiSound('error');
+  _ot.o = await otRun('status'); _ot.busy = false; otPaint();
+}
+function otCard(list) {
+  const card = rdCard(list, 'rdOt', 'wrench', T('ot_title', 'My Android tweaks'), T('ot_desc', ''));
+  const fuse = bfxEl('div', 'cfg-x4-extra'); fuse.id = 'rdOtFuse'; fuse.hidden = true; card.insertBefore(fuse, card.querySelector('#rdOtList'));
+  const acts = bfxEl('div', 'bfx-actions'), sw = bfxEl('button', 'bfx-btn bfx-primary');
+  sw.type = 'button'; sw.id = 'rdOtSw'; sw.onclick = function (e) { e.stopPropagation(); otDo(otState().on ? 'off' : 'on'); };
+  acts.appendChild(sw); card.appendChild(acts);
+  const add = bfxEl('div', 'cfg-x4-extra ot-add');
+  add.appendChild(bfxEl('div', 'kernel-observe-title', T('ot_add_title', 'Add a tweak')));
+  const seg = bfxEl('div', 'cfg-seg'); seg.id = 'rdOtNs';
+  ['system', 'secure', 'global'].forEach(function (ns) {
+    const b = bfxEl('button', ns === _ot.ns ? 'on' : '', ns); b.type = 'button';
+    b.onclick = function (e) { e.stopPropagation(); _ot.ns = ns; seg.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+    seg.appendChild(b);
+  });
+  add.appendChild(seg);
+  const k = bfxEl('input', 'cfg-profile-name'), v = bfxEl('input', 'cfg-profile-name');
+  k.id = 'rdOtKey'; v.id = 'rdOtVal'; k.placeholder = T('ot_key', 'Key'); v.placeholder = T('ot_val', 'Value');
+  [k, v].forEach(function (x) { x.type = 'text'; x.autocomplete = 'off'; x.spellcheck = false; x.setAttribute('autocapitalize', 'off'); x.onclick = function (e) { e.stopPropagation(); }; add.appendChild(x); });
+  const ab = bfxEl('div', 'bfx-actions'), b = bfxEl('button', 'bfx-btn bfx-secondary', T('ot_add', 'Add'));
+  b.type = 'button'; b.className += ' ot-act';
+  b.onclick = async function (e) { e.stopPropagation(); await otDo('add ' + shQuote(_ot.ns) + ' ' + shQuote(k.value.trim()) + ' ' + shQuote(v.value)); if (!/refused/.test(_ot.o)) { k.value = ''; v.value = ''; } };
+  ab.appendChild(b); add.appendChild(ab); card.appendChild(add);
+  const cat = bfxEl('div', 'cfg-x4-extra');
+  cat.appendChild(bfxEl('div', 'kernel-observe-title', T('ot_catch_title', 'Settings catcher')));
+  cat.appendChild(bfxEl('div', 'bfx-desc', T('ot_catch_desc', '')));
+  const ca = bfxEl('div', 'bfx-actions'), s1 = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_snap', 'Take a snapshot')), s2 = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_diff', 'What changed'));
+  s1.type = s2.type = 'button';
+  s1.onclick = async function (e) {
+    e.stopPropagation(); if (_ot.busy) return; _ot.busy = true; otPaint();
+    const o = await otRun('snap'), m = /^own\|snap\|(\d+)\|/m.exec(o);
+    _ot.busy = false; _ot.diff = ''; otPaint();
+    if (m) toast(bfxT('ot_snap_done', '{n}', { n:m[1] }), 'good'); else { uiSound('error'); toast(T('ct_failed', 'The change did not go through'), 'err'); }
+  };
+  s2.onclick = async function (e) { e.stopPropagation(); if (_ot.busy) return; _ot.busy = true; otPaint(); _ot.diff = await otRun('diff') || 'own|diff|no_snapshot'; _ot.busy = false; otPaint(); };
+  ca.appendChild(s1); ca.appendChild(s2); cat.appendChild(ca);
+  const dl = bfxEl('div'); dl.id = 'rdOtDiff'; cat.appendChild(dl);
+  card.appendChild(cat);
+  otPaint();
+  cfgInfLater('rd_ot', async function () { _ot.o = await otRun('status'); otPaint(); });
+}
+function otState() {
+  const s = rdLines(_ot.o, 'own').filter(function (r) { return r[1] === 'state'; })[0] || [];
+  return { on:s[2] === '1', fuse:s[3] === '1', ok:s[5] === '1', rows:rdLines(_ot.o, 'own').filter(function (r) { return r[1] === 'row'; }) };
+}
+function otPaint() {
+  const box = _el('rdOtList');
+  if (!box) return;
+  const s = otState(), c = _el('rdOtChip'), sw = _el('rdOtSw'), f = _el('rdOtFuse');
+  if (c) { c.hidden = !_ot.o; c.textContent = s.on ? T('ot_on', 'On') : T('ot_off', 'Off'); c.className = 'bfx-chip ' + (s.on ? 'is-ok' : 'is-off'); }
+  if (f) { f.hidden = !s.fuse; f.textContent = T('ot_fused', ''); }
+  if (sw) { sw.textContent = s.on ? T('ot_turn_off', 'Give back the originals') : T('ot_turn_on', 'Apply my tweaks'); sw.disabled = _ot.busy || !_ot.o; }
+  box.textContent = '';
+  if (!s.rows.length) box.appendChild(bfxEl('div', 'bfx-desc', T('ot_none', 'No tweaks yet.')));
+  const ul = bfxEl('ul', 'x4-list');
+  s.rows.forEach(function (r) {
+    const li = bfxEl('li', 'x4-item');
+    li.appendChild(bfxEl('span', 'x4-name', r[2] + ' / ' + r[3] + ' = ' + r[5]));
+    li.appendChild(bfxEl('span', 'x4-why', (r[4] === '1' ? T('ot_held', 'applied') : T('ot_waiting', 'not applied')) + ' · ' + bfxT('ot_live', '{v}', { v:r[6] || '' })));
+    const b = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_remove', 'Remove'));
+    b.type = 'button'; b.onclick = function (e) { e.stopPropagation(); otDo('remove ' + shQuote(r[2]) + ' ' + shQuote(r[3])); };
+    li.appendChild(b); ul.appendChild(li);
+  });
+  box.appendChild(ul);
+  const dl = _el('rdOtDiff');
+  if (dl) {
+    dl.textContent = '';
+    const d = rdLines(_ot.diff, 'own'), n = d.filter(function (r) { return r[1] === 'diffn'; })[0];
+    if (_ot.diff && (!n || n[2] === '0')) dl.appendChild(bfxEl('div', 'bfx-desc', /no_snapshot/.test(_ot.diff) ? T('ot_snap_first', 'Take a snapshot first') : T('ot_diff_none', 'Nothing changed since the snapshot')));
+    if (n && +n[2] > 50) dl.appendChild(bfxEl('div', 'bfx-desc', bfxT('ot_diff_more', '{n}', { n:n[2] })));
+    const dul = bfxEl('ul', 'x4-list');
+    d.filter(function (r) { return r[1] === 'diff' && r.length >= 7; }).forEach(function (r) {
+      const li = bfxEl('li', 'x4-item');
+      li.appendChild(bfxEl('span', 'x4-name', r[2] + ' / ' + r[3]));
+      li.appendChild(bfxEl('span', 'x4-why', (r[4] === '<none>' ? '—' : r[4]) + ' → ' + (r[5] === '<none>' ? '—' : r[5]) + (r[6] === '1' ? ' · ' + T('ot_asb_key', 'ASB manages this key') : '')));
+      if (r[6] !== '1' && r[5] !== '<none>' && !/\.\.\.$/.test(r[5])) {
+        const b = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_add', 'Add'));
+        b.type = 'button'; b.onclick = function (e) { e.stopPropagation(); otDo('add ' + shQuote(r[2]) + ' ' + shQuote(r[3]) + ' ' + shQuote(r[5])); };
+        li.appendChild(b);
+      }
+      dul.appendChild(li);
+    });
+    dl.appendChild(dul);
+  }
+  document.querySelectorAll('.ot-act').forEach(function (x) { x.disabled = _ot.busy; });
+}
+/* S2 and Z1: one app's card, opened from the Zygisk lists. */
+let _ac = { pkg:'', name:'', o:'', busy:false };
+function acSh(a) { return 'sh ' + shQuote(MD + '/runtime/asb_app_card.sh') + ' ' + a; }
+function acButton(pkg, name) {
+  if (!pkg || !tweakProbeOk('app_card')) return null;
+  return zyPanelButton(T('ac_open', 'App card'), function (e) { if (e) e.stopPropagation(); acOpen(pkg, name); });
+}
+function acEnsure() {
+  let m = _el('acModal');
+  if (m) return m;
+  m = bfxEl('div', 'cfg-profile-modal'); m.id = 'acModal'; m.hidden = true; m.setAttribute('aria-hidden', 'true');
+  m.innerHTML = '<div class="cfg-profile-sheet" role="dialog" aria-modal="true" aria-labelledby="acTitle"><div class="cfg-profile-head"><div class="cfg-profile-title" id="acTitle"></div>'
+    + '<button class="cfg-profile-close" id="acX" type="button" aria-label="Close">×</button></div><div class="cfg-profile-copy" id="acCopy"></div><div id="acList"></div><div class="bfx-actions" id="acActs"></div></div>';
+  document.body.appendChild(m);
+  m.addEventListener('click', function (e) { if (e.target === m) acClose(); });
+  _el('acX').onclick = acClose;
+  return m;
+}
+function acClose() { const m = _el('acModal'); if (m) { m.hidden = true; m.setAttribute('aria-hidden', 'true'); } if (typeof navSync === 'function') navSync(); }
+async function acOpen(pkg, name) {
+  const m = acEnsure();
+  _ac.pkg = pkg; _ac.name = name || pkg; _ac.o = '';
+  _el('acTitle').textContent = _ac.name;
+  _el('acCopy').textContent = pkg + ' · ' + T('ac_desc', '');
+  m.hidden = false; m.setAttribute('aria-hidden', 'false');
+  if (typeof navSync === 'function') navSync();
+  acPaint();
+  try { _ac.o = ((await run(acSh('status ' + shQuote(pkg)))) || {}).stdout || ''; } catch (e) { _ac.o = ''; }
+  if (_ac.pkg === pkg) acPaint();
+}
+function acPaint() {
+  const v = {}, op = {};
+  rdLines(_ac.o, 'card').forEach(function (r) { if (r[1] === 'op') op[r[2]] = r[3]; else v[r[1]] = r[2]; });
+  const yn = function (x) { return x === '1' ? T('ac_yes', 'yes') : T('ac_no', 'no'); };
+  const mode = function (x) { return x === 'allow' ? T('ac_allow', 'allowed') : x === 'ignore' ? T('ac_ignore', 'not allowed') : x === 'default' || x === undefined ? T('ac_default', 'default') : x; };
+  const rows = [];
+  if (!_ac.o) rows.push([T('cfg_smart_reading', 'Reading…'), '']);
+  else if (v.installed !== '1') rows.push([T('ac_missing', 'Not installed'), '']);
+  else {
+    rows.push([T('ac_bucket', 'Standby bucket'), T('ac_bk_' + v.bucket, v.bucket || '')]);
+    rows.push([T('ac_bg', 'Background run'), mode(op.RUN_ANY_IN_BACKGROUND)]);
+    rows.push([T('ac_wake', 'Wakelocks'), mode(op.WAKE_LOCK)]);
+    rows.push([T('ac_notif', 'Notifications'), mode(op.POST_NOTIFICATION)]);
+    rows.push([T('ac_doze', 'Doze exemption'), v.doze === 'user' ? T('ac_doze_user', 'yes') : v.doze === 'system' ? T('ac_doze_system', 'yes') : T('ac_no', 'no')]);
+    rows.push([T('ac_keep', 'Never trimmed by ASB'), yn(v.keep)]);
+    rows.push([T('ac_trimmed', 'Trimmed by ASB'), yn(v.doze_trimmed === '1' || v.bucket_trimmed === '1' ? '1' : '0')]);
+    rows.push([T('ac_wlrule', 'Wakelock rule'), yn(v.wakelock_rule)]);
+    if (v.zygisk_launches && v.zygisk_launches !== '-') rows.push([T('ac_launches', 'Process starts seen by Zygisk'), v.zygisk_launches]);
+    if (v.messenger === '1') rows.push([T('ac_on_msg', 'Treated like a messenger'), '']);
+    if (v.sleep === '1') rows.push([T('ac_on_sleep', 'Asleep'), '']);
+  }
+  const l = _el('acList'); if (l) { l.textContent = ''; l.appendChild(rdUl(rows)); }
+  const a = _el('acActs'); if (!a) return;
+  a.textContent = '';
+  if (v.installed !== '1') return;
+  if (v.user_app !== '1') { a.appendChild(bfxEl('div', 'bfx-desc', T('ac_r_sys', 'System app: shown only'))); return; }
+  [['messenger', T('ac_msg', 'Like a messenger'), v.messenger !== '1'], ['sleep', T('ac_sleep', 'Put to sleep'), v.sleep !== '1'], ['undo', T('ac_undo', 'Undo'), v.messenger === '1' || v.sleep === '1']].forEach(function (x) {
+    if (!x[2]) return;
+    const b = bfxEl('button', 'bfx-btn ' + (x[0] === 'undo' ? 'bfx-secondary' : 'bfx-primary'), x[1]);
+    b.type = 'button'; b.disabled = _ac.busy;
+    b.title = x[0] === 'undo' ? '' : T('ac_' + (x[0] === 'messenger' ? 'msg' : 'sleep') + '_d', '');
+    b.onclick = function (e) { e.stopPropagation(); acDo(x[0]); };
+    a.appendChild(b);
+  });
+}
+async function acDo(cmd) {
+  if (_ac.busy) return;
+  const pkg = _ac.pkg; _ac.busy = true; acPaint();
+  let o = '';
+  try { o = ((await run(acSh(cmd + ' ' + shQuote(pkg)))) || {}).stdout || ''; } catch (e) { o = ''; }
+  const res = (/^card\|result\|([a-z_]+)/m.exec(o) || [])[1] || '';
+  if (res === 'ok') toast(T('ac_r_ok', 'Done and read back'), 'good');
+  else { uiSound('error'); toast(res === 'not_user_app' ? T('ac_r_sys', 'System app: shown only') : T('ac_r_fail', 'Android did not keep it'), 'err'); }
+  try { _ac.o = ((await run(acSh('status ' + shQuote(pkg)))) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  _ac.busy = false;
+  if (_ac.pkg === pkg) acPaint();
+}
 /* Plan stage 4 (E2, N1, N6, B3, X2, X3, Y1, Y2): cards that read and measure and change nothing.
  * runtime/asb_readouts.sh answers; a card shows only after its X4 probe passed. */
 function rdSh(a) { return 'sh ' + shQuote(MD + '/runtime/asb_readouts.sh') + ' ' + a; }
@@ -14342,6 +14815,8 @@ function lcPaint() {
     const f = lcFmt(last), prev = recs.filter(function (r) { return r.cc !== last.cc || r.q !== last.q; }).pop();
     rows = [[T('lc_idle', 'Delay at rest'), f[0]], [T('lc_load', 'Delay while downloading'), f[1]], [T('lc_speed', 'Download'), f[2]], [T('lc_set', 'Settings'), lcSet(last)]];
     if (prev) rows.push([bfxT('lc_before', 'Before, with {s}', { s: lcSet(prev) }), lcFmt(prev).join(' · ')]);
+    const pick = rdLines(_lc.o, 'line').filter(function (r) { return r[1] === 'pick' && r[2] === now[2]; })[0];
+    if (pick) rows.push([T('lc_pick', 'Best on this network'), lcSet({ net:pick[2], cc:pick[3], q:pick[4] })]);
   }
   rdRows('rdLc', rows, last ? rdWhen(last.t) : '');
   _el('rdLcNote').textContent = last && (last.cc !== (now[3] || '') || last.q !== (now[4] || '')) ? T('lc_again', '') : '';
@@ -14448,6 +14923,7 @@ function rdHook(list, g, s) {
   if (g === 'net' && s === 'speed' && tweakProbeOk('line_check')) rdLineCard(list);
   if (g === 'feel' && s === 'feel' && tweakProbeOk('refresh_rate')) rdRefreshCard(list);
   if (g === 'battery' && s === 'charging' && tweakProbeOk('battery_passport')) rdBattCard(list);
+  if (g === 'ui' && s === 'services' && tweakProbeOk('mem_profile') && typeof s4Card === 'function') s4Card(list);
   if ((g === 'net' || g === 'feel') && !s) cfgInfLater('rd_x2', rdEvidenceLoad);
 }
 /* X3: every setting that differs from stock, with the stock value and a way back to it. */
@@ -14594,6 +15070,12 @@ const CFG_ITEMS = [
     desc:'Shows or hides the memory-information line in Recents through secure/display_memory_information_recent_task. It only changes the displayed reading: it does not free RAM, evict apps or alter memory limits. Stock leaves another owner’s value alone; after an explicit change, ASB restores its saved original. Success requires a Settings readback, while actual visibility still depends on the ColorOS Recents panel.' },
   { key:'ui_recents_corner_radius', type:'seg', def:'stock', stock:'stock', opts:['stock','0','8','12','16','20','24','28','32'], name:'Recents Corner Radius',
     desc:'Changes Recents card rounding through the linked global/oost_recent_task_radius and oost_recent_task_radius_dp keys. 0 dp gives square corners; 32 dp is the strongest offered rounding. The master switch and dp value are applied and restored together; Stock restores the exact pair saved before ASB’s first change. ASB verifies Settings, not screen pixels: the active launcher may ignore these keys.' },
+  { key:'ui_back_left', type:'seg', def:'stock', stock:'stock', opts:['stock','narrow','normal','wide','wider'], name:'Back Gesture Area, Left',
+    desc:'How far from the left edge a swipe starts the Back gesture (Android\u2019s back sensitivity, secure/back_gesture_inset_scale_left). Narrow leaves more room for swipes inside apps, wide catches Back more easily. The original value is saved before the first change and comes back with Stock.' },
+  { key:'ui_back_right', type:'seg', def:'stock', stock:'stock', opts:['stock','narrow','normal','wide','wider'], name:'Back Gesture Area, Right',
+    desc:'How far from the right edge a swipe starts the Back gesture (secure/back_gesture_inset_scale_right). Narrow leaves more room for swipes inside apps, wide catches Back more easily. The original value is saved before the first change and comes back with Stock.' },
+  { key:'ui_statusbar_icons', type:'seg', def:'stock', stock:'stock', opts:['stock','quiet'], name:'Quieter Status Bar',
+    desc:'Quiet hides the rotation, headset and NFC icons in the status bar through Android\u2019s hidden-icon list (secure/icon_blacklist). Icons you already hid stay hidden. Stock puts the list back as it was before ASB.' },
   { key:'ui_smooth_corners', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off'], name:'Smooth Screen Corners',
     desc:'Controls the software smooth-screen-corner outline through global/smooth_corner_enabled. It changes corner styling, not the panel’s physical shape, refresh rate, brightness or touch response. Stock leaves another owner’s setting alone and restores the saved original after an explicit ASB change. Settings readback is verified; the visible outline depends on SystemUI, the theme and ColorOS support.' },
   { key:'ui_nav_handle_autohide', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off'], name:'Auto-hide Navigation Handle',
@@ -14606,6 +15088,8 @@ const CFG_ITEMS = [
     desc:'Controls the stock game frame-interpolation switch secure/display_memc_game_enable. When the game and firmware support it, MEMC inserts intermediate displayed frames; it does not increase the game engine’s actual rendering FPS. Interpolation can add input latency, artifacts and energy use. Stock restores the saved original. A confirmed Settings write does not prove MEMC is active in every game.' },
   { key:'feel_dc_dimming', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off','auto'], name:'DC Dimming System Switch',
     desc:'Controls the stock DC-dimming switch secure/display_dc_settings_switch. On a supported panel it can change low-brightness regulation and reduce visible PWM flicker; on an unsupported panel a successful key write proves nothing. ASB neither bypasses the brightness driver nor forces the panel. Low-brightness tint or gradient changes are possible and depend on ColorOS. Stock restores the saved original after readback.' },
+  { key:'feel_night_dim', type:'seg', def:'off', stock:'off', opts:['off','on'], name:'Extra Dim at Night',
+    desc:'Turns on Android\u2019s Extra dim during the quiet night hours and turns it off in the morning. If you switch Extra dim off during the night, ASB leaves it off until the next night. If it was already on, ASB does not touch it.' },
   { key:'feel_dc_auto_below', type:'range', def:'25', min:10, max:60, step:5, stock:'25', name:'Auto DC Dimming Below',
     desc:'Used when DC Dimming is set to Auto. DC dimming turns on when the panel backlight is at or below this share of its kernel range and off again from 8 points above it, so it does not flip at the border. The kernel level is not the position of the brightness slider. Checked every 2 minutes while the screen is on.' },
   // ---- Network ----------------------------------------------------------------,
@@ -14638,6 +15122,8 @@ const CFG_ITEMS = [
     desc:'How many packets may wait in the Wi-Fi transmit queue. Smart uses the shorter queue only in a cool, screen-on game and restores the original value otherwise. Shorter queues can cut delay under load but may limit throughput on fast or unstable links.\n\n🔋 Battery life: no difference\n⚡ Low latency (games, calls): Short\n✋ Not sure: Stock' },
   { key:'net_route_tune', type:'seg', def:'auto', stock:'off', opts:['auto','off','conservative','aggressive'], name:'Network Buffers',
     desc:'The size of the first burst of a new TCP connection. A larger burst speeds up page loads and short downloads; on poor links it can cause retransmissions.\n\n🔋 Battery life: Smart\n⚡ Performance: Aggressive\n✋ Not sure: Smart' },
+  { key:'net_per_network', type:'bool', def:'0', stock:'0', name:'Best Setting Per Network',
+    desc:'On each Wi-Fi network and mobile operator, uses the download algorithm and queue that measured best there in the Line check: at least two variants with two checks each, and a clear lead on delay under load or on speed. Until a network has enough checks, the Download Speed settings above apply. A network is recognised by a checksum of its name; the name itself is not stored.' },
   { key:'net_mtu_probing', type:'seg', def:'stock', stock:'stock', opts:['stock','on'], name:'TCP MTU Recovery',
     desc:'Recovery for mobile or VPN routes that silently discard packets when path MTU discovery is blocked. On enables the kernel\'s black-hole-only probe (tcp_mtu_probing=1): healthy routes keep their normal MSS, while a suspected black hole can recover instead of stalling. It is not a general speed boost. Stock restores the exact 0, 1 or 2 value the device had before ASB; uninstall does the same.' },
   { key:'wifi_country', type:'seg', def:'auto', opts:['auto','CR','US','DE','JP'], name:'WiFi Region',
@@ -14658,7 +15144,7 @@ const CFG_ITEMS = [
   { key:'pdns_mobile_host', type:'host', def:'none', stock:'none', name:'Mobile DNS Server',
     desc:'DNS-over-TLS hostname for Private DNS on mobile data set to Server, for example dns.example.org. Only a hostname is accepted. Empty means Auto.' },
   { key:'wifi_powersave', type:'seg', desc:'Wi-Fi power saving between packets: the radio dozes while no data flows.\n\n🔋 Battery life: Screen off or Always\n⚡ Performance: Off\n✋ Not sure: Screen off', def:'off', stock:'off',
-    opts:['off','screen_off','always'], name:'WiFi Power Save', cat:'net' },
+    opts:['off','screen_off','always','live'], name:'WiFi Power Save', cat:'net' },
   { key:'auto_battery_enable', type:'bool', def:'1', name:'Auto Battery Profile',
     desc:'Switches to the Battery profile when the charge gets low and back to your profile after charging.\n\n🔋 Battery life: On\n⚡ Performance: Off\n✋ Not sure: On' },
   { key:'auto_battery_low_pct', type:'range', def:'20', min:5, max:50, step:1, stock:'20', name:'Battery Profile At',
@@ -14696,6 +15182,10 @@ const CFG_ITEMS = [
     desc:'Local time at which ASB restores the exact previous kernel value. Any HH:MM value is accepted, but it must differ from the start. An end earlier than the start makes the window cross midnight.' },
   { key:'charge_limit_mode', type:'seg', def:'night', stock:'night', opts:['night','always'], name:'Charge Limit Mode',
     desc:'Night holds the limit only inside the window above. Always holds it whenever a charger is connected and lets charging resume 3 points below the limit, so the battery does not sit at the top. Both need Night Charge Limit on and use the same standard kernel interface. Charge to 100% once lifts the hold until the charger is unplugged.' },
+  { key:'charge_pause', type:'seg', def:'off', stock:'off', opts:['off','game','heat','both'], name:'Pause Charging',
+    desc:'On the charger the battery stops taking charge and the charger powers the phone directly: during a game, when the battery is at 40 \u00b0C or hotter (released at 38 \u00b0C), or both. Uses only the standard charge_behaviour switch, and only after a 10-second test on this phone showed the battery holds its charge without draining. The night charge limit comes first. If the charge drops while paused, the pause ends and the feature is hidden on this phone.' },
+  { key:'night_quiet_charge', type:'bool', def:'0', stock:'0', name:'Gentle Night Charging',
+    desc:'During the quiet night hours the charge current is lowered to half of the phone\u2019s own maximum (never below 1 A), so the battery charges slower and cooler while you sleep. The last hour before the quiet hours end charges at normal speed again. Uses only the standard constant_charge_current node, never sets more than the phone chose, and appears only after a live test on this phone showed the current drop.' },
   { key:'charge_limit_pct', type:'seg', def:'80', stock:'80', opts:['70','80','85','90'], name:'Charge Limit',
     desc:'Where charging stops while the limit holds. ASB never discharges a battery that is already above it.' },
   { key:'doze_level', type:'seg', def:'stock', stock:'stock', opts:['stock','night','moderate','aggressive','extreme'], name:'Deep Sleep',
@@ -15010,7 +15500,9 @@ const CFG_EXTRA_GROUPS = {
   /* Smart V8 stage 4 (G5): reached from the Evolution page and from Smart's records sheet. */
   smartlog: { id:'smartlog', icon:'atom', name:'What Smart changed', ru:'\u0427\u0442\u043E \u0421\u043C\u0430\u0440\u0442 \u0438\u0437\u043C\u0435\u043D\u0438\u043B' },
   /* Plan X3: every setting that differs from stock, reached from the Configs menu. */
-  diff: { id:'diff', icon:'switches', name:'Changed from stock', ru:'\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u043E' }
+  diff: { id:'diff', icon:'switches', name:'Changed from stock', ru:'\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u043E' },
+  /* Plan X1: the five goal presets, reached from the Configs menu. */
+  goals: { id:'goals', icon:'smart', name:'Goal presets', ru:'\u0426\u0435\u043B\u0438' }
 };
 function cfgGroupMeta(id) { return CFG_GROUPS.filter(x => x.id === id)[0] || CFG_EXTRA_GROUPS[id] || null; }
 // Where each tunable lives. BG_TRIM and cool_gaming sit under Battery rather than their
@@ -15018,6 +15510,7 @@ function cfgGroupMeta(id) { return CFG_GROUPS.filter(x => x.id === id)[0] || CFG
 // deciding when they open that screen.
 const CFG_GROUP_OF = {
   wifi_powersave:'net',
+  net_per_network:'net', charge_pause:'battery', night_quiet_charge:'battery', feel_night_dim:'feel', ui_back_left:'iface', ui_back_right:'iface', ui_statusbar_icons:'iface',
   /* Was 'wifileave' - an icon name, not a group. The card matched no CFG_GROUPS entry,
    * so it never rendered on the hub or in any category; search was the only way in. */
   net_wifi_leave:'net',
@@ -15076,7 +15569,7 @@ const CFG_GROUP_SECTIONS = {
       keys:['auto_battery_enable','auto_battery_low_pct','auto_battery_high_pct','auto_battery_saver','smart_goal','heavy_prime_escape','prime_escape_burst_s','prime_escape_rest_s','smart_media_guard','smart_lab','smart_lab_mem','profile_class_auto','smart_records_balanced'] },
     { id:'charging', icon:'charge_aware', titleKey:'cfg_battery_section_charging',
       title:'Charging',
-      keys:['charge_aware_enable','night_charge_enable','night_charge_start','night_charge_end','charge_limit_mode','charge_limit_pct'] },
+      keys:['charge_aware_enable','charge_pause','night_quiet_charge','night_charge_enable','night_charge_start','night_charge_end','charge_limit_mode','charge_limit_pct'] },
     { id:'standby', icon:'doze', titleKey:'cfg_battery_section_standby',
       title:'Sleep & Background',
       keys:['doze_level','doze_trim_whitelist','night_quiet_enable','night_quiet_hour_start','night_quiet_hour_end','wakelock_action','wakelock_fitness','gnss_trim'] },
@@ -15099,7 +15592,7 @@ const CFG_GROUP_SECTIONS = {
       keys:['pdns_wifi','pdns_wifi_host','pdns_mobile','pdns_mobile_host'] },
     { id:'speed', icon:'congestion', titleKey:'cfg_net_section_speed',
       title:'Download Speed',
-      keys:['net_congestion_wifi','net_congestion_mobile','net_congestion','net_qdisc_wifi','net_qdisc_mobile','net_qdisc'] },
+      keys:['net_congestion_wifi','net_congestion_mobile','net_congestion','net_qdisc_wifi','net_qdisc_mobile','net_qdisc','net_per_network'] },
     { id:'stack', icon:'route', titleKey:'cfg_net_section_stack',
       title:'Network Stack',
       keys:['net_rps','net_txqueue','net_route_tune','net_mtu_probing'] }
@@ -15119,7 +15612,7 @@ const CFG_GROUP_SECTIONS = {
       title:'Display & Haptics',
       keys:['ltpo_force','ltpo_idle_speed','ltpo_peak_force','ltpo_video','haptic_strength','haptic_touch_strength',
         'haptic_ring_strength','haptic_notif_strength','haptic_alarm_strength',
-        'feel_pointer_speed','feel_gesture_mistouch','feel_game_memc','feel_dc_dimming','feel_dc_auto_below'] }
+        'feel_pointer_speed','feel_gesture_mistouch','feel_game_memc','feel_dc_dimming','feel_dc_auto_below','feel_night_dim'] }
   ],
   ui: [
     { id:'services', icon:'oem_switches', titleKey:'cfg_ui_section_services',
@@ -15156,7 +15649,7 @@ const CFG_GROUP_SECTIONS = {
     { id:'effects', icon:'effects', titleKey:'cfg_iface_section_effects',
       title:'Visual Effects',
       keys:['disable_blur','ui_effects_level','ui_recents_memory','ui_recents_corner_radius',
-        'ui_smooth_corners','ui_nav_handle_autohide'] },
+        'ui_smooth_corners','ui_nav_handle_autohide','ui_back_left','ui_back_right','ui_statusbar_icons'] },
     /* Plan I2: display size and text size, tried for 15 s before they stay. Last, so that a
      * phone without the probe simply ends the list here. */
     { id:'scale', icon:'panel', titleKey:'cfg_iface_section_scale',
@@ -15164,6 +15657,10 @@ const CFG_GROUP_SECTIONS = {
       keys:[], card:'uiscale' }
   ],
   infirmary: [
+    /* Plan S1: the user's own Android settings, first, only after their probe passed. */
+    { id:'own', icon:'wrench', titleKey:'cfg_inf_section_own',
+      title:'My Android tweaks',
+      keys:[], card:'owntweaks' },
     { id:'cleanup', icon:'cleaner', titleKey:'cfg_inf_section_cleanup',
       title:'Cleanup',
       keys:[], card:'junkcleanup' },
@@ -15998,6 +16495,7 @@ function cfgConfigsMenuAction(e, kind) {
   else if (kind === 'open') cfgImport();
   else if (kind === 'reset') cfgResetDialogOpen();
   else if (kind === 'diff') { uiSound('nav'); cfgShowGroup('diff'); }
+  else if (kind === 'goals') { uiSound('nav'); _x1.open = ''; cfgShowGroup('goals'); }
 }
 
 /* V66 test30: the Evolution Engine page - a screen of its own, like the Infirmary. One read of
@@ -18232,7 +18730,7 @@ const NET_CONSOLE_GROUPS = [
 const FEEL_CONSOLE_GROUPS = [
   ['feel_grp_refresh', 'Refresh rate (LTPO)', ['ltpo_force', 'ltpo_idle_speed', 'ltpo_peak_force', 'ltpo_video']],
   ['feel_grp_haptics', 'Haptics', ['haptic_strength', 'haptic_touch_strength', 'haptic_ring_strength', 'haptic_notif_strength', 'haptic_alarm_strength']],
-  ['feel_grp_input', 'Input & display', ['feel_pointer_speed', 'feel_gesture_mistouch', 'feel_game_memc', 'feel_dc_dimming', 'feel_dc_auto_below']]
+  ['feel_grp_input', 'Input & display', ['feel_pointer_speed', 'feel_gesture_mistouch', 'feel_game_memc', 'feel_dc_dimming', 'feel_dc_auto_below', 'feel_night_dim']]
 ];
 /* Sections laid out as consoles in the same language: labelled group panels with a change
  * badge instead of one full card per tweak. A section keeps its own header above the console,
@@ -18256,7 +18754,7 @@ const CFG_SECTION_CONSOLES = {
     ['con_grp_prime_burst', 'Prime core bursts', ['heavy_prime_escape', 'prime_escape_burst_s', 'prime_escape_rest_s']]
   ],
   'battery/charging': [
-    ['con_grp_charge', 'While charging', ['charge_aware_enable']],
+    ['con_grp_charge', 'While charging', ['charge_aware_enable', 'charge_pause', 'night_quiet_charge']],
     ['con_grp_night_charge', 'Night charge limit', ['night_charge_enable', 'night_charge_start', 'night_charge_end', 'charge_limit_mode', 'charge_limit_pct']]
   ],
   'battery/standby': [
@@ -18299,7 +18797,7 @@ const CFG_SECTION_CONSOLES = {
   'iface/effects': [
     ['con_grp_effects', 'Blur & effects', ['disable_blur', 'ui_effects_level']],
     ['con_grp_recents', 'Recent apps', ['ui_recents_memory', 'ui_recents_corner_radius']],
-    ['con_grp_shape', 'Corners & navigation', ['ui_smooth_corners', 'ui_nav_handle_autohide']]
+    ['con_grp_shape', 'Corners & navigation', ['ui_smooth_corners', 'ui_nav_handle_autohide', 'ui_back_left', 'ui_back_right', 'ui_statusbar_icons']]
   ],
   'ui/services': [
     ['con_grp_oem', 'OEM switches', ['UX_MANAGE_OEM_TOGGLES', 'mmfeed_off']],
@@ -18528,6 +19026,7 @@ function cfgRenderGroup(list, groupId) {
   if (groupId === 'evolution') { evolutionPageRender(list); return; }
   if (groupId === 'smartlog') { smartLogPageRender(list); return; }
   if (groupId === 'diff') { x3Render(list); return; }
+  if (groupId === 'goals') { if (typeof x1Render === 'function') x1Render(list); return; }
   if (groupId === 'kernel') kernelPanelEnsure();
   const _x4h = typeof tweakHiddenKeys === 'function' ? tweakHiddenKeys(groupId) : [];
   const items = CFG_ITEMS.filter(it => cfgGroupOf(it.key) === groupId && _x4h.indexOf(it.key) < 0);
@@ -18542,6 +19041,7 @@ function cfgRenderGroup(list, groupId) {
     // such a section declares section.card and still draws its header.
     if (!sectionItems.length && !section.card) return;
     if (section.card === 'uiscale' && !(typeof tweakProbeOk === 'function' && tweakProbeOk('ui_scale'))) return;
+    if (section.card === 'owntweaks' && !(typeof tweakProbeOk === 'function' && tweakProbeOk('own_tweaks') && typeof otCard === 'function')) return;
     cfgRenderSection(list, section, (sectionItems[0] && sectionItems[0].key) || section.id, groupId);
     navItems.push(['cfg-sec-' + groupId + '-' + section.id, T(section.titleKey, section.title), section.icon]);
     sectionItems.forEach(it => { rendered[it.key] = true; });
@@ -18562,6 +19062,7 @@ function cfgRenderGroup(list, groupId) {
     }
     else if (section.card === 'junkcleanup') cfgRenderJunkCleanupCard(list);
     else if (section.card === 'uiscale') cfgRenderUiScaleCard(list);
+    else if (section.card === 'owntweaks') otCard(list);
     else if (section.card === 'webuifx') cfgRenderWebUiFxCard(list);
     else if (section.card === 'camtools') cfgRenderCameraToolsCards(list);
     else if (section.card === 'dspeq') {
@@ -19429,7 +19930,7 @@ function cfgSmartNetworkRefresh() {
  * historical metadata; deriving colours from it used to make Kernel green/grey and
  * Display & Haptics grey instead of matching their hub tiles. */
 function cfgGroupCatClass(groupId) {
-  const cat = groupId === 'ui' ? 'ux' : ((groupId === 'infirmary' || groupId === 'evolution' || groupId === 'smartlog' || groupId === 'diff') ? 'system' : groupId);
+  const cat = groupId === 'ui' ? 'ux' : ((groupId === 'infirmary' || groupId === 'evolution' || groupId === 'smartlog' || groupId === 'diff' || groupId === 'goals') ? 'system' : groupId);
   return 'cat-' + (cat || 'system');
 }
 function cfgCatClass(key){ return cfgGroupCatClass(cfgGroupOf(key)); }
@@ -20316,6 +20817,7 @@ async function cfgLoadCaps() {
 
 const CFG_ICONS = {
   anim_window:'anim_window', anim_transition:'anim_transition', anim_animator:'anim_animator', haptic_ring_strength:'haptic_ring', haptic_notif_strength:'haptic_notif', haptic_alarm_strength:'haptic_alarm', feel_dc_auto_below:'dc_auto', net_wifi_leave_dbm:'wifi_weak_leave', pdns_wifi:'pdns_wifi', pdns_wifi_host:'pdns_wifi_host', pdns_mobile:'pdns_mobile', pdns_mobile_host:'pdns_mobile_host', charge_limit_mode:'charge_mode', charge_limit_pct:'charge_pct', auto_battery_low_pct:'battery', auto_battery_high_pct:'battery_cell', auto_battery_saver:'battery_saver', night_quiet_hour_start:'theme_moon', night_quiet_hour_end:'sun', night_maint_enable:'night_maint', action_button:'action_button',
+  net_per_network:'network', charge_pause:'charge_pause', night_quiet_charge:'charge_night', feel_night_dim:'night_dim', ui_back_left:'back_left', ui_back_right:'back_right', ui_statusbar_icons:'switches',
   wifi_powersave:'wifipm',
   net_wifi_leave:'wifileave',
   io_scheduler:'kernel', mglru_mode:'mglru_mode', kernel_mglru_min_ttl:'mglru_ttl', kernel_timer_migration:'timer_migration', kernel_sched_nr_migrate:'sched_migration', kernel_sched_stats:'sched_stats',
@@ -21154,6 +21656,7 @@ function willBreakOf(it, cur) {
 const APPLY_MODE = {
   anim_window: APPLY_LIVE, anim_transition: APPLY_LIVE, anim_animator: APPLY_LIVE, haptic_ring_strength: APPLY_LIVE, haptic_notif_strength: APPLY_LIVE, haptic_alarm_strength: APPLY_LIVE, feel_dc_auto_below: APPLY_LIVE, net_wifi_leave_dbm: APPLY_LIVE, pdns_wifi: APPLY_LIVE, pdns_wifi_host: APPLY_LIVE, pdns_mobile: APPLY_LIVE, pdns_mobile_host: APPLY_LIVE, charge_limit_mode: APPLY_LIVE, charge_limit_pct: APPLY_LIVE, auto_battery_low_pct: APPLY_LIVE, auto_battery_high_pct: APPLY_LIVE, auto_battery_saver: APPLY_LIVE, night_quiet_hour_start: APPLY_LIVE, night_quiet_hour_end: APPLY_LIVE, night_maint_enable: APPLY_LIVE, action_button: APPLY_LIVE,
   wifi_powersave: APPLY_LIVE,
+  net_per_network: APPLY_LIVE, charge_pause: APPLY_LIVE, night_quiet_charge: APPLY_LIVE, feel_night_dim: APPLY_LIVE, ui_back_left: APPLY_LIVE, ui_back_right: APPLY_LIVE, ui_statusbar_icons: APPLY_LIVE,
   net_wifi_leave: APPLY_LIVE,
   /* Live: asb_system_tweaks writes the sysfs node on save, and the value can be read
      straight back from /sys/kernel/mm/lru_gen/min_ttl_ms - no reboot, verifiable. */
@@ -22622,6 +23125,7 @@ async function cfgSet(key, val, ctl) {
       return;
     }
   }
+  const _prevVal = String(cfgCurVal(key));
   /* Conflicts are settled before the write so the writer commits one coherent set. */
   const _fix = cfgConflictResolve(key, val, cfgCurVal);
   /* Combined EQ outputs are editing groups, not new DSP routes. The existing atomic writer
@@ -22716,6 +23220,8 @@ async function cfgSet(key, val, ctl) {
       'feel_pointer_speed','feel_gesture_mistouch','feel_game_memc','feel_dc_dimming'];
     /* Plan E5: the Auto DC threshold is no Settings key of its own; it re-applies feel_dc_dimming. */
     DISPLAY_UI_KEYS.push('feel_dc_auto_below');
+    /* Plan I4: Back gesture width and the quieter status bar, same owner and read-back. */
+    DISPLAY_UI_KEYS.push('ui_back_left', 'ui_back_right', 'ui_statusbar_icons');
     var GMS_KEYS = ['gms_trim'];
     var GOV_KEYS = ['auto_battery_enable','smart_goal','charge_aware_enable',
                     'cool_gaming','bat_suppress_gaming','night_quiet_enable','night_modem_idle',
@@ -22795,7 +23301,8 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       /* Plan B5, N3, S3, S5: each owner answers with its own verdict line. */
-      if (key === 'auto_battery_saver' || /^pdns_/.test(key) || key === 'night_maint_enable' || key === 'action_button') {
+      if (key === 'auto_battery_saver' || /^pdns_/.test(key) || key === 'night_maint_enable' || key === 'action_button' ||
+          (typeof X5_OWNER !== 'undefined' && X5_OWNER[key] && (key !== 'wifi_powersave' || String(val) === 'live' || _prevVal === 'live'))) {
         await x4ApplyKey(key, val);
         cfgRender();
         if (ctl) ctl.classList.remove('busy');
@@ -23135,7 +23642,7 @@ async function cfgSet(key, val, ctl) {
         if (ctl) ctl.classList.remove('busy');
         return;
       }
-    var NET_KEYS = ['net_congestion','net_qdisc','net_route_tune','net_mtu_probing',
+    var NET_KEYS = ['net_congestion','net_qdisc','net_route_tune','net_mtu_probing','net_per_network',
       'net_congestion_wifi','net_congestion_mobile','net_qdisc_wifi','net_qdisc_mobile',
       'wifi_country','wifi_scan_throttle',
       /* These reach the device through the same net-apply pass as the rest of this list.
@@ -23155,6 +23662,8 @@ async function cfgSet(key, val, ctl) {
       // until the user navigated away and came back.
       // Awaited, not backgrounded: the result file it writes is what the badge reads, and
       // rendering before it exists would show the previous verdict.
+      /* Plan N2: the per-network choice is refreshed before the pass that reads it. */
+      if (key === 'net_per_network') { try { await run('sh ' + shQuote(MD + '/runtime/asb_readouts.sh') + ' line-pick >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
       try { await run('sh ' + MD + '/runtime/asb_net_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       await loadNetResult();
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
@@ -29400,7 +29909,7 @@ function zyItemPanel(o) {
     o.fold.notes.forEach(function (n) { why.appendChild(typeof n === 'string' ? logReportNote(n) : n); });
     w.appendChild(why);
   }
-  const acts = (o.actions || []).filter(Boolean);
+  const acts = (o.actions || []).concat(o.pkg && typeof acButton === 'function' ? [acButton(o.pkg, o.name)] : []).filter(Boolean);
   if (acts.length) {
     const a = document.createElement('div'); a.className = 'zy-lsp-actions';
     acts.forEach(function (b) { a.appendChild(b); });
@@ -29449,7 +29958,7 @@ function zygiskGuardCard() {
     g.pending.forEach(function (a) {
       const v = T('zy_guard_pending_row', '%1 starts · %2/%3 sessions · %4').replace('%1', String(a.n)).replace('%2', String(a.sessions)).replace('%3', String(g.sessionsRequired)).replace('%4', zygiskGuardWhy(a.why));
       const bt = a.approved ? T('zy_guard_pending_approved', 'Confirmed · waiting for evidence') : T('zy_guard_pending_approve', 'Confirm this app');
-      pd.appendChild(zyItemPanel({ name: nm(a.pkg), tone: a.approved ? 'light' : 'watch',
+      pd.appendChild(zyItemPanel({ pkg: a.pkg, name: nm(a.pkg), tone: a.approved ? 'light' : 'watch',
         badge: a.approved ? T('zy_badge_confirmed', 'Confirmed') : T('zy_badge_proposal', 'Proposal'), chips: zyChipsOf(v),
         actions: [a.approved ? null : zyPanelButton(bt, function () { zygiskGuardPackage('approve', a.pkg); })] }));
     });
@@ -29460,7 +29969,7 @@ function zygiskGuardCard() {
       let v = T('zy_guard_active', 'restricted since %1 · %2 starts').replace('%1', zygiskGuardClock(a.since)).replace('%2', String(a.n)) + ' · ' + zygiskGuardWhy(a.why);
       if (a.why === 'loop_on' && a.until > 0) v += ' · ' + T('zy_guard_until', 'until %s').replace('%s', zygiskGuardClock(a.until));
       if (a.after >= 0) v += ' · ' + T('zy_guard_after', 'starts while restricted: %s').replace('%s', String(a.after));
-      card.appendChild(zyItemPanel({ name: nm(a.pkg), tone: 'heavy', badge: T('zy_badge_restricted', 'Restricted'), chips: zyChipsOf(v),
+      card.appendChild(zyItemPanel({ pkg: a.pkg, name: nm(a.pkg), tone: 'heavy', badge: T('zy_badge_restricted', 'Restricted'), chips: zyChipsOf(v),
         actions: [zyPanelButton(T('zy_guard_release_now', 'Give back now'), function () { zygiskGuardPackage('release', a.pkg); })] }));
     });
   } else if (g.ok && g.enabled) {
@@ -29475,11 +29984,11 @@ function zygiskGuardCard() {
     gh.appendChild(gs);
     gh.appendChild(logReportNote(T('zy_guard_ghost_desc', 'Started in the background %1 or more times over %2 days, never opened, and Android itself marks them idle. Restricting one is the same as choosing "Restricted" in its battery settings: no background work, the app still works when you open it - and opening it gives the background back.').replace('%1', String(g.ghostMin)).replace('%2', String(g.ghostDays))));
     g.held.forEach(function (h) {
-      gh.appendChild(zyItemPanel({ name: nm(h.pkg), tone: 'heavy', badge: T('zy_badge_restricted', 'Restricted'), chips: zyChipsOf(zygiskGuardHeldText(h)),
+      gh.appendChild(zyItemPanel({ pkg: h.pkg, name: nm(h.pkg), tone: 'heavy', badge: T('zy_badge_restricted', 'Restricted'), chips: zyChipsOf(zygiskGuardHeldText(h)),
         actions: [zyPanelButton(T('zy_guard_ghost_release', 'Give back'), function () { zygiskGuardGhost([h.pkg], false); })] }));
     });
     g.suggest.forEach(function (x) {
-      gh.appendChild(zyItemPanel({ name: nm(x.pkg), tone: 'watch', badge: T('zy_badge_never_opened', 'Never opened'),
+      gh.appendChild(zyItemPanel({ pkg: x.pkg, name: nm(x.pkg), tone: 'watch', badge: T('zy_badge_never_opened', 'Never opened'),
         chips: zyChipsOf(T('zy_guard_ghost_row', '%1 background starts in %2 days, never opened').replace('%1', String(x.n)).replace('%2', zygiskGuardTenth(x.days10))),
         actions: [zyPanelButton(T('zy_guard_ghost_restrict', 'Restrict'), function () { zygiskGuardGhost([x.pkg], true); })] }));
     });
@@ -29702,7 +30211,7 @@ function zygiskAotCard() {
   if (g.apps.length) aotHow.appendChild(logReportNote(T('zy_aot_exclude_hint', 'If an app misbehaves, exclude it: ASB will not compile it or handle its new processes through the Zygisk observer, ledger or launch assistant. If ASB compiled it, the compile state returns to the one Android installed it with. Restart an already running app.')));
   zyListFold(card, g.apps, function (a) {
     const strong = zygiskAotStrong(a.filter), weakF = zygiskAotWeak(a.filter);
-    return zyItemPanel({ name: nm(a.pkg), tone: strong ? 'light' : weakF ? 'watch' : 'off',
+    return zyItemPanel({ pkg: a.pkg, name: nm(a.pkg), tone: strong ? 'light' : weakF ? 'watch' : 'off',
       badge: strong ? T('zy_badge_compiled', 'Compiled') : weakF ? T('zy_badge_waiting', 'Waiting') : T('zy_badge_unknown', 'Not known'),
       chips: zyChipsOf(zygiskAotValue(a)),
       actions: [zyPanelButton(T('zy_aot_exclude_btn', 'Exclude'), function () { zygiskAotPackage('exclude', a.pkg); })] });
@@ -29710,7 +30219,7 @@ function zygiskAotCard() {
   if (g.excluded.length) {
     card.appendChild(logReportNote(T('zy_aot_excluded_title', 'Excluded by you (%s): no ART compilation or ASB Zygisk handling for new processes.').replace('%s', String(g.excluded.length))));
     g.excluded.forEach(function (p) {
-      card.appendChild(zyItemPanel({ name: nm(p), tone: 'off', badge: T('zy_badge_excluded', 'Excluded'),
+      card.appendChild(zyItemPanel({ pkg: p, name: nm(p), tone: 'off', badge: T('zy_badge_excluded', 'Excluded'),
         actions: [zyPanelButton(T('zy_aot_include_btn', 'Allow again'), function () { zygiskAotPackage('include', p); })] }));
     });
   }
@@ -30459,7 +30968,7 @@ function zygiskLinkCard() {
     box.appendChild(sm);
     g.apps.forEach(function (a) {
       const parts = zyChipsOf(zygiskLinkAppValue(a, nm, kv.launch === '1' && kv.enabled === '1'));
-      box.appendChild(zyItemPanel({ name: nm(a.pkg), tone: a.cls === 'slow' ? 'heavy' : a.cls === 'fast' ? 'light' : 'off',
+      box.appendChild(zyItemPanel({ pkg: a.pkg, name: nm(a.pkg), tone: a.cls === 'slow' ? 'heavy' : a.cls === 'fast' ? 'light' : 'off',
         badge: parts[0], chips: parts.slice(1) }));
     });
     card.appendChild(box);
