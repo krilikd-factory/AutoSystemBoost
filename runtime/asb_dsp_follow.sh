@@ -28,6 +28,24 @@
 # Writes /dev/.asb/dsp_follow (where=, eff=, play=, play_type=, play_rate=, restarts=, at=,
 # result=) for the action screen and asbdiag, and one line per restart to the module's
 # vendor_mounts.log.
+#
+# DSP plan D1: when service.sh asks at a music start (ASB_DSP_FOLLOW_J=1) this look also adds one
+# line to /dev/.asb/dsp_latency, the last 20 kept:
+#   at=<epoch> clock=<HH:MM:SS> route= mode=<all|filter> within=<s> sig=<s> pre=<where> path= landed=<s|-> result=
+# at is when the start was seen; within is how long it could have gone unseen before that (since
+# the last look that saw nothing playing); sig and landed count from at: the attacher's signal and
+# the first look that found the effect on the music output. path says how it got there:
+#   ready    it already was, before the signal (service.sh looked first)
+#   signal   it was not, and was by the 2 s look (or the look below) without a restart
+#   android  Android moved it to the music output by itself between the two looks below
+#   restart  the attacher was (re)started here and the effect landed on the music
+#   offload  hardware offload was turned off for music and the effect landed after the restart
+#   direct   the music plays on a direct / bit-perfect / MMAP output, no effect can go there
+#   off      the DSP is off or this output is not selected
+#   stopped  the music stopped before the effect was seen on it
+#   failed   still not on the music output (result= says why)
+# Where the effect was not there at the start, one extra look is taken 2 s in; nothing else runs
+# for the journal.
 MODDIR="${MODDIR:-${0%/runtime/*}}"
 ST="${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}"
 LOCK="$ST.lock"
@@ -60,9 +78,49 @@ trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 
 route="${1:-}"
 [ -n "$route" ] || route="$(getprop persist.asb.dsp.route 2>/dev/null)"
+JR="${ASB_DSP_LATENCY_LOG:-/dev/.asb/dsp_latency}"
+_j="${ASB_DSP_FOLLOW_J:-}"; _jpre="${ASB_DSP_J_PRE:-}"; _jearly=""; _was=""
+if [ -n "$_j" ]; then
+  _jd="$(date '+%s %H:%M:%S' 2>/dev/null)"; _jat="${_jd%% *}"; _jclk="${_jd#* }"
+  _jlag="${ASB_DSP_J_LAG:-0}"; case "$_jlag" in ''|*[!0-9]*) _jlag=0 ;; esac
+  case "$_jat" in ''|*[!0-9]*) _j="" ;; *) _jat=$((_jat - _jlag)) ;; esac
+fi
+_jsince() { _jt="$(date +%s 2>/dev/null)"; case "$_jt" in ''|*[!0-9]*) echo "-" ;; *) echo $((_jt - _jat)) ;; esac; }
 _kv() { printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1; }
 _rd() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | head -n 1; }
+_jline() { # $1 result, $2 the last look
+  [ -n "$_j" ] || return 0
+  _jl="-"
+  case "$1" in
+    ok|attached_meanwhile)
+      case "$2" in
+        where=on_music*)
+          case "$_jpre" in where=on_music*) _jp=ready; _jl=0 ;; *) _jp=signal; _jl="${_jearly:-$(_jsince)}" ;; esac ;;
+        where=idle*)
+          if [ -n "$_jearly" ]; then _jp=signal; _jl="$_jearly"
+          else case "$_jpre" in where=on_music*) _jp=ready; _jl=0 ;; *) _jp=stopped ;; esac; fi ;;
+        *) _jp=failed ;;
+      esac ;;
+    moved_by_android) _jp=android; _jl="$(_jsince)" ;;
+    *_on_music*)
+      case "$1:$_was:$_jpre" in
+        *:where=on_music*:where=on_music*) _jp=ready; _jl=0 ;;
+        *:where=on_music*:*) _jp=signal; _jl="${_jearly:--}" ;;
+        offload_off_*) _jp=offload; _jl="$(_jsince)" ;;
+        *) _jp=restart; _jl="$(_jsince)" ;;
+      esac ;;
+    direct_output) _jp=direct ;;
+    none_not_wanted) _jp=off ;;
+    *) case "$2" in where=idle*) _jp=stopped ;; *) _jp=failed ;; esac ;;
+  esac
+  mkdir -p "${JR%/*}" 2>/dev/null
+  { tail -n 19 "$JR" 2>/dev/null
+    echo "at=$_jat clock=$_jclk route=${route:--} mode=${ASB_DSP_J_MODE:-?} within=${ASB_DSP_J_WITHIN:-?} sig=${ASB_DSP_J_SIG:-?} pre=$(_kv where "$_jpre") path=$_jp landed=$_jl result=$1"
+  } > "$JR.tmp" 2>/dev/null && mv -f "$JR.tmp" "$JR" 2>/dev/null
+  return 0
+}
 _save() {
+  _jline "$2" "$1"
   {
     echo "where=$(_kv where "$1")"; echo "eff=$(_kv eff "$1")"; echo "play=$(_kv play "$1")"
     echo "play_type=$(_kv play_type "$1")"; echo "play_rate=$(_kv play_rate "$1")"
@@ -71,7 +129,20 @@ _save() {
   } > "$ST.tmp" 2>/dev/null && mv -f "$ST.tmp" "$ST" 2>/dev/null
 }
 
-sleep "$WAIT"
+# The journal's 2 s look (only when the effect was not on the music output at the start); the
+# decision below still comes WAIT seconds in, as without the journal.
+_jw=""
+if [ -n "$_j" ]; then
+  case "$_jpre" in where=on_music*) ;; *) case "$WAIT" in ''|*[!0-9]*) ;; *) _jw=1 ;; esac ;; esac
+fi
+if [ -n "$_jw" ]; then
+  _w1=2; [ "$WAIT" -lt 2 ] && _w1="$WAIT"
+  sleep "$_w1"
+  case "$(asb_dsp_live_where "" "$route")" in where=on_music*) _jearly="$(_jsince)" ;; esac
+  [ $((WAIT - _w1)) -gt 0 ] && sleep $((WAIT - _w1))
+else
+  sleep "$WAIT"
+fi
 n="$(_rd restarts)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
 win="$(_rd win)"; case "$win" in ''|*[!0-9]*) win=0 ;; esac
 now="$(date +%s 2>/dev/null)"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
@@ -80,6 +151,7 @@ now="$(date +%s 2>/dev/null)"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
 # V66 test36: the ringtone instance (asb_dsp_live.sh, ring=) is placed again the same way when
 # the policy carried it off the primary output (moved) or the music moved onto it (shared).
 w="$(asb_dsp_live_where "" "$route")"
+case "$w" in where=on_music*) [ -n "$_j" ] && [ -z "$_jearly" ] && _jearly="$(_jsince)" ;; esac
 case "$w" in
   where=stranded*|where=offload*|*" ring=moved"*|*" ring=shared"*)
     sleep 4

@@ -2734,6 +2734,18 @@ fi
 grep -E 'action=dsp_attach_started|action=dsp_follow' /data/adb/asb/vendor_mounts.log 2>/dev/null | tail -n 3 \
   | while IFS= read -r _al; do NOTE "  $_al"; done
 [ -r "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}" ] && NOTE "  last follow look: $(tr '\n' ' ' < "${ASB_DSP_FOLLOW_STATE:-/dev/.asb/dsp_follow}")"
+# DSP plan D1: the latency journal, one line per music start (asb_dsp_follow.sh keeps the last
+# 20). within = how long the start could go unseen, sig / landed = seconds from the moment it was
+# seen to the attacher's signal / to the effect on the music output, path = how it got there.
+_dsp_lj="${ASB_DSP_LATENCY_LOG:-/dev/.asb/dsp_latency}"
+if [ -s "$_dsp_lj" ]; then
+  NOTE "  DSP at music start, last $(wc -l < "$_dsp_lj" | tr -d ' ') (within = start unseen up to, sig/landed = s after it was seen; path ready|signal|android|restart|offload|direct|off|stopped|failed):"
+  while IFS= read -r _al; do NOTE "    $_al"; done < "$_dsp_lj"
+  _dsp_ljs="$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^path=/) c[substr($i, 6)]++ } END { for (k in c) printf "%s=%d ", k, c[k] }' "$_dsp_lj" 2>/dev/null)"
+  NOTE "  DSP start paths: ${_dsp_ljs:-none}"
+else
+  NOTE "  DSP at music start: no start journalled since boot (written at each music start while the DSP is on)"
+fi
 _dsp_on=0
 case "$(cfg dsp_loudness)" in ''|0|off) : ;; *) [ "$(gp persist.asb.dsp.enable)" = "1" ] && _dsp_on=1 ;; esac
 _dsp_map=""

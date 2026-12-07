@@ -3684,22 +3684,6 @@ fi
     else
       _f="$(grep -E '^[[:space:]]*dsp_outputs=' "$_cf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
     fi
-    _eq_differs
-  }
-  # V66 test36: whether the speaker, wired and Bluetooth EQs differ (an output whose three gains
-  # are 0 is flat, whatever its frequencies). Only then does the music moving between outputs
-  # change what the effect should do with "all" selected; read with the config, never on a timer.
-  _eqd=""
-  _eq_differs() {
-    _eqd="$(awk -F= '/^[ \t]*dsp_eq_(speaker|wired|bt)_b[0-2]_[fqg][ \t]*=/ {
-        k = $1; gsub(/[ \t]/, "", k); v = $2; gsub(/[ \t\r]/, "", v); c[k] = v }
-      END { n = split("speaker wired bt", R, " ")
-        for (i = 1; i <= n; i++) { s = ""; nz = 0
-          for (b = 0; b < 3; b++) { p = "dsp_eq_" R[i] "_b" b "_"
-            if (c[p "g"] != "" && c[p "g"] + 0 != 0) nz = 1
-            s = s c[p "f"] "/" c[p "q"] "/" c[p "g"] ";" }
-          sig[i] = nz ? s : "flat" }
-        print (sig[1] != sig[2] || sig[1] != sig[3]) ? 1 : "" }' "$_cf" 2>/dev/null)"
   }
   _dsp_on() {
     if command -v asb_dsp_enabled >/dev/null 2>&1; then asb_dsp_enabled; return; fi
@@ -3710,9 +3694,39 @@ fi
   # moved to an output of its own and left the effect on a silent mixer). Backgrounded, once
   # per event, never on a timer.
   _dsp_follow_ask() {
-    [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] || return 0
-    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" "${1:-}" </dev/null >/dev/null 2>&1 &
+    [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] || { _j_on=""; return 0; }
+    if [ -n "$_j_on" ]; then
+      _js; _j_lag=$((_jn - _j_t0))
+      ASB_DSP_FOLLOW_J=1 ASB_DSP_J_PRE="$_j_pre" ASB_DSP_J_MODE="$_j_mode" ASB_DSP_J_WITHIN="$_j_within" \
+        ASB_DSP_J_SIG="$_j_sig" ASB_DSP_J_LAG="$_j_lag" \
+        MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" "${1:-}" </dev/null >/dev/null 2>&1 &
+    else
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dsp_follow.sh" "${1:-}" </dev/null >/dev/null 2>&1 &
+    fi
+    _j_on=""
   }
+  # DSP plan D1: the latency journal. One line per music start in /dev/.asb/dsp_latency (the
+  # last 20, written by asb_dsp_follow.sh): how long the start could have gone unseen (since the
+  # last look that saw nothing playing), when the attacher was signalled, whether the effect was
+  # already on the music output, and how it got there otherwise (the signal, Android moving it,
+  # an attacher restart, hardware offload turned off). Nothing runs for it while nothing
+  # starts: the times are the loop's own clock, and the one look at AudioFlinger below is taken
+  # once per music start, BEFORE the signal, so "already there" is not the signal's own work.
+  [ -r "$MODDIR/runtime/asb_dsp_live.sh" ] && . "$MODDIR/runtime/asb_dsp_live.sh"
+  _j_on=""; _j_pre=""; _j_mode=""; _j_within=""; _j_sig=""; _j_t0=0; _quiet_at=""
+  _js() { _jn="${SECONDS:-}"; [ -n "$_jn" ] || _jn="$(date +%s 2>/dev/null)"; case "$_jn" in ''|*[!0-9]*) _jn=0 ;; esac; }
+  _quiet_now() { _js; _quiet_at="$_jn"; }
+  # $1 route, $2 outputs filter ("all" or the selection). Call at the moment the start is seen,
+  # then signal the attacher, then _dsp_start_signalled, then _dsp_follow_ask.
+  _dsp_start_look() {
+    _js; _j_t0="$_jn"; _j_mode="${2:-all}"
+    _j_within="?"; [ -n "$_quiet_at" ] && _j_within=$((_j_t0 - _quiet_at))
+    _j_pre=""
+    [ -f "$MODDIR/runtime/asb_dsp_follow.sh" ] || return 0
+    command -v asb_dsp_live_where >/dev/null 2>&1 && _j_pre="$(asb_dsp_live_where "" "$1")"
+    _j_on=1
+  }
+  _dsp_start_signalled() { _js; _j_sig=$((_jn - _j_t0)); }
   # V66 test36: offload back to what it was once the DSP has no music to process (it is off,
   # or the music left the selected outputs). A file test while nothing was changed.
   _dsp_offload_release() {
@@ -3820,27 +3834,44 @@ fi
     case "$_f" in
       ''|all)
         # Every output is selected: nothing to route, but a stream that opened or moved still
-        # gets the follow look above (a file read a minute; a process only on a change).
+        # gets the follow look above (a process only on a change).
         #
         # V66 test36: the same moment also looks at where the music went, once, and publishes
         # the new route with that output's EQ (one audio dump per stream event, none while
-        # nothing changes). When the outputs' EQs differ, the look comes every 10 s with the
-        # screen on instead of every minute, so a USB DAC or headphones plugged in mid-song
-        # get their own EQ within seconds; equal EQs keep the minute.
+        # nothing changes).
+        #
+        # DSP plan D2: the kernel's PCM state is looked at every 5 s with the screen on (it was
+        # every minute, every 10 s when the outputs' EQs differed), and every stream that opens
+        # wakes the attacher - a start from silence and a new stream next to one playing alike.
+        # This branch used to signal only through a route change, so music started on the
+        # output already published waited for the attacher's own 30 s check (an effect lost to
+        # an audioserver restart) or for a minute here. The 5 s look is the shell reading one
+        # line per playback substream (or the audio server's thread counters) and the governor's
+        # state file: no binder call, no dump, no process besides the sleep - the same cost the
+        # filtered branch below has always had with the screen on. With the screen off (or the
+        # screen state unreadable) the minute stays, so a start in the dark is still seen
+        # within a minute and the screen-off cost is what it was. Until the attacher listens
+        # to the audio system itself (plan D3) this look is what bounds the delay; a shorter
+        # one would wake the phone all day for an event that happens a few times a day.
         _all_iv=60
         if _dsp_on && command -v asb_audio_sig >/dev/null 2>&1; then
           _aa_sig=""; asb_audio_sig
-          [ -n "$_aa_sig" ] && [ "$_aa_sig" != "$_all_sig" ] && _dsp_follow_ask ""
           if [ -n "$_aa_sig" ] && [ "$_aa_sig" != "$_all_sig" ]; then
             _route_of "$(dumpsys audio 2>/dev/null)"
+            [ -z "$_all_sig" ] && _dsp_start_look "$_now" all
+            pkill -USR1 -f asb_dsp_attach 2>/dev/null \
+              || killall -USR1 asb_dsp_attach 2>/dev/null || true
+            [ -n "$_j_on" ] && _dsp_start_signalled
             if [ -n "$_now" ] && [ "$_now" != "$(getprop persist.asb.dsp.route 2>/dev/null)" ]; then
               _prev_route="$_now"
               _route_publish "$_now" all
             fi
+            _dsp_follow_ask ""
           fi
+          [ -z "$_aa_sig" ] && [ -n "${_aa_mode:-}" ] && _quiet_now
           _all_sig="$_aa_sig"
-          if [ -n "$_eqd" ] && command -v asb_audio_screen >/dev/null 2>&1; then
-            asb_audio_screen; [ "${_aa_s:-}" = 1 ] && _all_iv=10
+          if command -v asb_audio_screen >/dev/null 2>&1; then
+            asb_audio_screen; [ "${_aa_s:-}" = 1 ] && _all_iv=5
           fi
         else
           _dsp_offload_release
@@ -3866,6 +3897,7 @@ fi
         if [ "$_so" -lt 12 ]; then _wake=1; _iv=5; continue; fi
         _aa_sig=""; command -v asb_audio_sig >/dev/null 2>&1 && asb_audio_sig
         _sig_off="$_aa_sig"
+        [ -z "$_sig_off" ] && [ -n "${_aa_mode:-}" ] && _quiet_now
         _idle_track "$_sig_off"
         if [ "$_sig_off" = "${_prev_sig:-}" ]; then
           _idle_due && _force=1 || continue
@@ -3889,6 +3921,7 @@ fi
     _since=$(( ${_since:-0} + 5 ))
     _aa_sig=""; command -v asb_audio_sig >/dev/null 2>&1 && asb_audio_sig
     _sig="$_aa_sig"
+    [ -z "$_sig" ] && [ -n "${_aa_mode:-}" ] && _quiet_now
     _idle_track "$_sig"
     if [ "$_sig" != "${_prev_sig:-}" ]; then
       _prev_sig="$_sig"; _iv=5
@@ -3915,12 +3948,19 @@ fi
     _play_now=0
     printf '%s\n' "$_adump" | grep -qE "AudioPlaybackConfiguration .*state:started" && _play_now=1
     _adump=""
-    if [ "$_play_now" = "1" ] && { [ "${_prev_play:-0}" = "0" ] || [ "$_now" != "$_prev_route" ]; }; then
-      case "+$_f+" in *"+$_now+"*) _dsp_follow_ask "$_now" ;; esac
-    fi
-    if [ "$_play_now" = "1" ] && [ "${_prev_play:-0}" = "0" ]; then
+    # DSP plan D1: a start on a selected output gets its journal line (the look before the
+    # signal, see _dsp_start_look); the signal itself is unchanged.
+    _start=""
+    [ "$_play_now" = "1" ] && [ "${_prev_play:-0}" = "0" ] && _start=1
+    if [ -n "$_start" ]; then
+      case "+$_f+" in *"+$_now+"*) _dsp_start_look "$_now" "$_f" ;; esac
       pkill -USR1 -f asb_dsp_attach 2>/dev/null \
         || killall -USR1 asb_dsp_attach 2>/dev/null || true
+      [ -n "$_j_on" ] && _dsp_start_signalled
+    fi
+    [ "$_play_now" = 0 ] && _quiet_now
+    if [ "$_play_now" = "1" ] && { [ -n "$_start" ] || [ "$_now" != "$_prev_route" ]; }; then
+      case "+$_f+" in *"+$_now+"*) _dsp_follow_ask "$_now" ;; esac
     fi
     if [ "$_now" = "$_prev_route" ] && { [ "$_play_now" = "${_prev_play:-0}" ] || [ "$_play_now" = 0 ]; }; then
       # 15 s ceiling while something plays: a Bluetooth link dropping mid-song moves the
