@@ -80,7 +80,6 @@ asb_md_refresh() {
   [ "$_amd_new" = "$_amd_line" ] && return 0
   sed "s/^description=.*/$_amd_new/" "$_amd_prop" > "$_amd_prop.tmp" 2>/dev/null || { rm -f "$_amd_prop.tmp"; return 1; }
   if grep -qxF "$_amd_new" "$_amd_prop.tmp" 2>/dev/null; then
-    # A rename, not a truncate-and-write: see asb_update_desc (profile_core.sh).
     chmod --reference="$_amd_prop" "$_amd_prop.tmp" 2>/dev/null || chmod 0644 "$_amd_prop.tmp" 2>/dev/null
     chown --reference="$_amd_prop" "$_amd_prop.tmp" 2>/dev/null
     _amd_ctx="$(ls -Z "$_amd_prop" 2>/dev/null | awk '{print $1}')"
