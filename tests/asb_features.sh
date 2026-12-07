@@ -16661,6 +16661,8 @@ t_dsp_start_latency_runtime() (
 # the effect took (ready / signal / android / restart / offload / direct / off / stopped / failed)
 # and the seconds it took, keeps the last 20, and the action screen words the newest three in
 # all 13 languages; asbdiag prints the journal.
+# Stage 1 (D3/D8): the attacher's own wait ends at most 1 s after an audio event, audioserver's
+# death or the signal, in its 30 s look as in its 2 s look (part 4).
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -16882,7 +16884,529 @@ done
 grep -q 'ASB_DSP_LATENCY_LOG:-/dev/.asb/dsp_latency' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not print the latency journal"
 grep -q 'DSP start paths: ' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not sum the start paths"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
-[ "$fail" = 0 ] && echo "PASS dsp start latency: with the screen on the attacher is signalled and the follow look asked within 5 s of a music start in both modes (A: a filter, the effect released; B: all outputs, start on the published route), one AudioFlinger look per start taken before the signal, nothing while nothing plays, the screen-off minute kept; the journal records ready/signal/android/restart/offload/direct/off/stopped/failed with seconds, keeps 20 lines and reads in 13 languages"
+
+# ---- 4. stage 1 (D3): the attacher itself, at most 1 s after the event ---------------------------
+# The signal above reaches an attacher that waits in asb_dsp_wake.h (the REAL header, compiled):
+# in the middle of its 30 s look (effect held) and its 2 s look (none held), an audio event from
+# the policy, audioserver's death or the signal ends the wait within 1 s. Before D3 only the
+# signal could, and only on the main thread; the policy's own news waited for the 30 s look.
+# The daemon around this wait is driven end to end in t_dsp_attach_events_runtime.
+_lat4=""
+if command -v "${CC:-cc}" >/dev/null 2>&1; then
+  cat > "$T/w4.c" <<'X'
+#define _POSIX_C_SOURCE 200809L
+#include "asb_dsp_wake.h"
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/wait.h>
+static void on_sig(int s) { (void)s; asb_wake_post(ASB_WAKE_SIGNAL); }
+static int kind;
+static void *later(void *a) { (void)a; asb_wake_nap(300); asb_wake_post(kind); return NULL; }
+int main(void) {
+    int look, k, bad = 0;
+    struct sigaction sa;     /* not signal(): strict C99 on glibc gives the one-shot SysV kind */
+    sa.sa_handler = on_sig; sigemptyset(&sa.sa_mask); sa.sa_flags = SA_RESTART;
+    sigaction(SIGUSR1, &sa, NULL);
+    if (!asb_wake_open()) return 2;
+    for (look = 0; look < 2; look++) {
+        int timeout = look ? 2000 : 30000;
+        for (k = 0; k < 3; k++) {
+            pthread_t th;
+            pid_t me = getpid();
+            long long t0, el;
+            int r, want = k == 0 ? ASB_WAKE_EVENT : k == 1 ? ASB_WAKE_DEATH : ASB_WAKE_SIGNAL;
+            asb_wake_nap(600);                  /* outside the event spacing of the last one */
+            t0 = asb_now_ms();
+            if (k < 2) { kind = want; pthread_create(&th, NULL, later, NULL); }
+            else if (fork() == 0) { asb_wake_nap(300); kill(me, SIGUSR1); _exit(0); }
+            r = asb_wake_wait(timeout);
+            el = asb_now_ms() - t0 - 300;
+            if (k < 2) pthread_join(th, NULL); else wait(NULL);
+            printf("%s/%s=%lldms ", look ? "2s" : "30s", k == 0 ? "event" : k == 1 ? "death" : "signal", el);
+            if (!(r & want) || el > 1000) bad = 1;
+        }
+    }
+    printf("\n");
+    return bad;
+}
+X
+  if "${CC:-cc}" -std=c99 -O2 -Wall -Wextra -Werror -I"$ROOT/src/DSP_AIDL" "$T/w4.c" -o "$T/w4" -lpthread; then
+    _lat4="$("$T/w4")" || f "attacher wait: not within 1 s of the event: $_lat4"
+  else
+    f "attacher wait unit does not build"
+  fi
+else
+  echo "SKIP dsp start latency part 4: no C compiler"
+fi
+grep -q 'got = asb_wake_wait(fx == nullptr ? 2000 : 30000);' "$ROOT/src/DSP_AIDL/asb_dsp_attach.cpp" || f "the attacher's 2 s / 30 s look is not the interruptible wait"
+[ "$fail" = 0 ] && echo "PASS dsp start latency: with the screen on the attacher is signalled and the follow look asked within 5 s of a music start in both modes (A: a filter, the effect released; B: all outputs, start on the published route), one AudioFlinger look per start taken before the signal, nothing while nothing plays, the screen-off minute kept; the journal records ready/signal/android/restart/offload/direct/off/stopped/failed with seconds, keeps 20 lines and reads in 13 languages; the attacher's wait ends at most 1 s after an audio event, audioserver's death or the signal (${_lat4:-not measured})"
+exit "$fail"
+)
+
+t_dsp_attach_events_runtime() (
+# DSP plan D3/D4/D6 (stage 1). The attach daemon hears the audio service itself instead of
+# finding out at its next timed look (30 s while attached, 2 s while not):
+#  - the wait (src/DSP_AIDL/asb_dsp_wake.h, compiled here as it is): the same timeouts; an audio
+#    event, audioserver's death or SIGUSR1 ends it within 1 s - SIGUSR1 also when another thread
+#    takes the signal; a burst is one wake-up, a storm at most one per 500 ms; without the pipe it
+#    is the old sleep(); the back-off comes after two minutes of failures in a row, not ten tries;
+#  - the REAL daemon source, built on the host against stand-in platform headers and a fake
+#    libaudioclient.so that journals every call and fires the policy's callbacks on command:
+#      an output change is answered by the policy look within 1 s and only logged and counted
+#      (the policy moved the effect itself; no re-create, no push); audioserver's death
+#      re-creates the instance within 1 s even when the instance has not heard of it yet, once
+#      for its two reports; DSP off removes the callback (no updates are sent to a daemon with
+#      nothing to do); a failure streak backs off and the next audio event ends the back-off;
+#      with a libaudioclient that lacks the callbacks it is the daemon from before (attaches,
+#      SIGUSR1 pushes, a death waits for the timed look) and says "missing";
+#  - wiring: run-time lookup only (an Android without the symbols still starts it), every wait
+#    is the interruptible one, asbdiag shows /dev/.asb/dsp_events.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"
+fail=0; f() { echo "FAIL dsp attach events: $*" >&2; fail=1; }
+A="$ROOT/src/DSP_AIDL/asb_dsp_attach.cpp"; W="$ROOT/src/DSP_AIDL/asb_dsp_wake.h"
+_pids=""
+trap 'for _p in $_pids; do kill "$_p" 2>/dev/null; done; rm -rf "$T"' EXIT
+# ---- 1. wiring --------------------------------------------------------------------------------
+grep -q '#include "asb_dsp_wake.h"' "$A" || f 'the daemon does not use the wake unit'
+for s in '_ZN7android11AudioSystem20addAudioPortCallbackERKNS_2spINS0_17AudioPortCallbackEEE' \
+         '_ZN7android11AudioSystem23removeAudioPortCallbackERKNS_2spINS0_17AudioPortCallbackEEE' \
+         '_ZN7android11AudioSystem16addErrorCallbackEPFviE'; do
+  grep -q "\"$s\"" "$A" || f "not looked up at run time: $s"
+done
+grep -q 'AudioSystem::addAudioPortCallback\|AudioSystem::removeAudioPortCallback\|AudioSystem::addErrorCallback' "$A" \
+  && f 'a callback registration is linked by name (an Android without it would not start the daemon)'
+main_body="$(sed -n '/^int main(/,/^}/p' "$A" | grep -v '^[[:space:]]*//')"
+printf '%s\n' "$main_body" | grep -qE '(^|[^_a-z])sleep\(' && f 'main() still has a plain sleep() that no event can end'
+[ "$(printf '%s\n' "$main_body" | grep -c 'got = asb_wake_wait(')" = 4 ] || f 'not every wait in main() is the interruptible one'
+for w in 'asb_wake_wait(60000)' 'asb_wake_wait(300000)' 'asb_wake_wait(fx == nullptr ? 2000 : 30000)'; do
+  printf '%s\n' "$main_body" | grep -qF "$w" || f "timeout changed: $w"
+done
+[ "$(printf '%s\n' "$main_body" | grep -c 'events_off();')" = 2 ] || f 'the callback is not removed with the DSP off / route not selected'
+sed -n '/^static void fx_output_look(/,/^}/p' "$A" | grep -qE 'clear\(\)|->set\(' && f 'the policy look re-creates the effect (it must only log a move)'
+grep -q 'if (asb_backoff_fail(&bo, asb_now_ms())) {' "$A" || f 'back-off is not by time'
+grep -q 'fails >= 10' "$A" && f 'the ten-failure back-off is still there'
+grep -q 'ASB_DSP_EVENTS_FILE "/dev/.asb/dsp_events"' "$A" || f 'state file path'
+grep -q 'dsp_events' "$ROOT/tools/asb_diag.sh" || f 'asbdiag does not show the events state'
+eblk="$(awk '/^# DSP plan D3\/D4\/D6: what the attach daemon heard/ { on = 1 } on { print } on && /^fi$/ { exit }' "$ROOT/tools/asb_diag.sh")"
+ediag() { ( _att_pids="$2"; ASB_DSP_EVENTS_STATE="$1"; NOTE() { printf '%s\n' "$*"; }; eval "$eblk" ); }
+printf 'wake=pipe port=on death=on events=4 deaths=1 moves=1 io=21 backoffs=1 backoff=1 last=10:00:01\n' > "$T/ev1"
+o="$(ediag "$T/ev1" 1)"
+printf '%s\n' "$o" | grep -qF '  attacher events: wake=pipe port=on death=on events=4 deaths=1 moves=1 io=21' || f "asbdiag events line: $o"
+printf '%s\n' "$o" | grep -q 'backing off now' || f "asbdiag does not explain the back-off: $o"
+printf 'wake=pipe port=missing death=missing events=0 deaths=0 moves=0 io=13 backoffs=0 backoff=0 last=-\n' > "$T/ev2"
+ediag "$T/ev2" 1 | grep -q 'no audio-port callback on this Android' || f 'asbdiag does not explain a missing callback'
+ediag "$T/none" 1 | grep -q 'built before DSP plan D3' || f 'asbdiag does not name an attacher without D3'
+[ -z "$(ediag "$T/none" '')" ] || f 'asbdiag talks about events with no attacher running'
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f 'asbdiag copies differ'
+grep -q '"audio events: port callback"' "$ROOT/src/build_ndk_release.sh" || f 'no freshness warning for an attacher without D3'
+ATTB="$ROOT/src/DSP_AIDL/prebuilt/arm64-v8a/asb_dsp_attach"
+if command -v readelf >/dev/null 2>&1 && [ -f "$ATTB" ]; then
+  readelf -W --dyn-syms "$ATTB" 2>/dev/null | awk '$7 == "UND" { print $8 }' | grep -qE 'AudioSystem(20addAudioPortCallback|23removeAudioPortCallback|16addErrorCallback)' \
+    && f 'prebuilt asb_dsp_attach links a callback registration by name'
+fi
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+CXX="${CXX:-c++}"; command -v "$CXX" >/dev/null 2>&1 || CXX=g++
+if ! command -v "$CC" >/dev/null 2>&1 || ! command -v "$CXX" >/dev/null 2>&1; then
+  [ "$fail" = 0 ] && echo "SKIP dsp attach events: no C/C++ compiler (wiring checked)"
+  exit "$fail"
+fi
+# ---- 2. the wait itself -----------------------------------------------------------------------
+cat > "$T/wake_unit.c" <<'X'
+#define _POSIX_C_SOURCE 200809L
+#include "asb_dsp_wake.h"
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
+static void on_sig(int s) { (void)s; asb_wake_post(ASB_WAKE_SIGNAL); }
+struct post { int delay_ms, kind, n, gap_ms; };
+static void *poster(void *a) {
+    struct post *p = (struct post *)a;
+    int i;
+    asb_wake_nap(p->delay_ms);
+    for (i = 0; i < p->n; i++) { asb_wake_post(p->kind); if (p->gap_ms) asb_wake_nap(p->gap_ms); }
+    return NULL;
+}
+static void *idle(void *a) { (void)a; for (;;) asb_wake_nap(1000); return NULL; }
+/* A child process signals us after ms (a real process-directed SIGUSR1, as pkill sends it). */
+static void kill_later(int ms) {
+    pid_t parent = getpid();
+    if (fork() == 0) { asb_wake_nap(ms); kill(parent, SIGUSR1); _exit(0); }
+}
+static int timed(int timeout_ms, long long *el) {
+    long long t0 = asb_now_ms();
+    int r = asb_wake_wait(timeout_ms);
+    *el = asb_now_ms() - t0;
+    return r;
+}
+int main(void) {
+    long long el;
+    int r, wakes;
+    pthread_t th;
+    struct post p;
+    struct sigaction sa;
+    struct asb_backoff b = { 0, 0, 0 };
+    long long t;
+    sigset_t m;
+    sa.sa_handler = on_sig; sigemptyset(&sa.sa_mask); sa.sa_flags = SA_RESTART;
+    sigaction(SIGUSR1, &sa, NULL);
+    /* 1. no pipe: the old sleep(), a signal cuts it short */
+    r = timed(1000, &el);
+    CHECK(r == 0 && el >= 900 && el < 1600, "no pipe: wait(1000) = %d after %lld ms", r, el);
+    kill_later(200);
+    r = timed(2000, &el);
+    CHECK(el < 1000, "no pipe: SIGUSR1 did not cut the sleep short (%lld ms)", el);
+    wait(NULL);
+    /* 2. the pipe */
+    CHECK(asb_wake_open() && asb_wake_ready(), "no pipe");
+    r = timed(300, &el);
+    CHECK(r == 0 && el >= 280 && el < 700, "timeout: wait(300) = %d after %lld ms", r, el);
+    /* 3. an audio event 200 ms into a 30 s wait: back within 1 s of the event */
+    p.delay_ms = 200; p.kind = ASB_WAKE_EVENT; p.n = 1; p.gap_ms = 0;
+    pthread_create(&th, NULL, poster, &p);
+    r = timed(30000, &el);
+    pthread_join(th, NULL);
+    CHECK((r & ASB_WAKE_EVENT) && el - 200 <= 1000, "event: wait = %d, %lld ms after the event (budget 1000)", r, el - 200);
+    printf("event_ms=%lld\n", el - 200);
+    /* 4. audioserver death, the same */
+    p.kind = ASB_WAKE_DEATH;
+    pthread_create(&th, NULL, poster, &p);
+    r = timed(30000, &el);
+    pthread_join(th, NULL);
+    CHECK((r & ASB_WAKE_DEATH) && el - 200 <= 1000, "death: wait = %d, %lld ms after it", r, el - 200);
+    printf("death_ms=%lld\n", el - 200);
+    /* 5. SIGUSR1 while the main thread waits, and while it blocks the signal so another thread
+     *    takes it (the binder pool runs beside the main loop) */
+    kill_later(200);
+    r = timed(30000, &el);
+    wait(NULL);
+    CHECK((r & ASB_WAKE_SIGNAL) && el - 200 <= 1000, "signal: wait = %d, %lld ms after it", r, el - 200);
+    printf("signal_ms=%lld\n", el - 200);
+    pthread_create(&th, NULL, idle, NULL);
+    sigemptyset(&m); sigaddset(&m, SIGUSR1); pthread_sigmask(SIG_BLOCK, &m, NULL);
+    kill_later(200);
+    r = timed(30000, &el);
+    wait(NULL);
+    CHECK((r & ASB_WAKE_SIGNAL) && el - 200 <= 1000, "signal on another thread: wait = %d, %lld ms after it", r, el - 200);
+    printf("signal_thread_ms=%lld\n", el - 200);
+    pthread_sigmask(SIG_UNBLOCK, &m, NULL);
+    /* 6. a burst (a stream start: port + patch updates) is one wake-up */
+    asb_wake_nap(600);
+    p.delay_ms = 0; p.kind = ASB_WAKE_EVENT; p.n = 20; p.gap_ms = 1;
+    pthread_create(&th, NULL, poster, &p);
+    r = timed(30000, &el);
+    pthread_join(th, NULL);
+    CHECK(r == ASB_WAKE_EVENT, "burst: first wait = %d", r);
+    r = timed(300, &el);
+    CHECK(r == 0, "burst: a second wake-up for the same burst (%d)", r);
+    /* 7. a storm (an update every 20 ms for 3 s) costs at most one pass per 500 ms */
+    p.delay_ms = 0; p.kind = ASB_WAKE_EVENT; p.n = 150; p.gap_ms = 20;
+    pthread_create(&th, NULL, poster, &p);
+    t = asb_now_ms(); wakes = 0;
+    while (asb_now_ms() - t < 3000) if (asb_wake_wait(30000)) wakes++;
+    pthread_join(th, NULL);
+    while (asb_wake_wait(700)) ;
+    CHECK(wakes >= 3 && wakes <= 7, "storm: %d wake-ups in 3 s (want 3..7)", wakes);
+    printf("storm_wakes=%d\n", wakes);
+    /* 8. a settings change during an event's settle time is not held back */
+    asb_wake_nap(600);
+    p.delay_ms = 0; p.kind = ASB_WAKE_EVENT; p.n = 1; p.gap_ms = 0;
+    pthread_create(&th, NULL, poster, &p);
+    kill_later(60);
+    r = timed(30000, &el);
+    pthread_join(th, NULL);
+    wait(NULL);
+    while (asb_wake_wait(200)) ;
+    CHECK(el < 400, "signal during the settle: returned after %lld ms (%d)", el, r);
+    /* 9. D6: back off after ASB_BACKOFF_AFTER_MS of failures in a row, start over on clear */
+    for (t = 0; t < ASB_BACKOFF_AFTER_MS; t += 2000) CHECK(!asb_backoff_fail(&b, 5000 + t), "backoff before %d ms (at %lld)", ASB_BACKOFF_AFTER_MS, t);
+    CHECK(asb_backoff_fail(&b, 5000 + ASB_BACKOFF_AFTER_MS), "no backoff after %d ms", ASB_BACKOFF_AFTER_MS);
+    b.told = 1;
+    asb_backoff_clear(&b);
+    CHECK(!b.told && !asb_backoff_fail(&b, 900000), "clear does not start over");
+    CHECK(!asb_backoff_fail(&b, 900000 + ASB_BACKOFF_AFTER_MS - 1) && asb_backoff_fail(&b, 900000 + ASB_BACKOFF_AFTER_MS), "second streak");
+    return fails ? 1 : 0;
+}
+X
+"$CC" -std=c99 -O2 -Wall -Wextra -Werror -I"$ROOT/src/DSP_AIDL" "$T/wake_unit.c" -o "$T/wu" -lpthread || { echo "FAIL dsp attach events: wake unit does not build" >&2; exit 1; }
+o="$("$T/wu")" || f "wake unit: $(printf '%s' "$o" | grep FAIL | head -5 | tr '\n' ';')"
+# ---- 3. the real daemon on the host -----------------------------------------------------------
+H="$T/inc"; mkdir -p "$H/sys" "$H/binder" "$H/media" "$H/system/audio_effects" "$H/utils" "$H/android/content" "$T/lib" "$T/nolib"
+cat > "$H/fake_android.h" <<'X'
+/* Host stand-ins for the platform headers the attacher includes. */
+#ifndef FAKE_ANDROID_H
+#define FAKE_ANDROID_H
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
+extern "C" int __system_property_get(const char* name, char* value);
+#define PROP_VALUE_MAX 92
+namespace android {
+typedef int32_t status_t;
+enum { OK = 0, NO_ERROR = 0, NO_INIT = -19, DEAD_OBJECT = -32, INVALID_OPERATION = -38 };
+class RefBase {
+  public:
+    RefBase() : mRc(0) {}
+    virtual ~RefBase() {}
+    void incStrong() const { mRc++; }
+    void decStrong() const { if (--mRc == 0) delete this; }
+  private:
+    mutable std::atomic<int> mRc;
+};
+template <typename T> class sp {
+  public:
+    sp() : p(nullptr) {}
+    sp(std::nullptr_t) : p(nullptr) {}
+    sp(T* o) : p(o) { if (p) p->incStrong(); }
+    sp(const sp& o) : p(o.p) { if (p) p->incStrong(); }
+    template <typename U> sp(const sp<U>& o) : p(o.get()) { if (p) p->incStrong(); }
+    ~sp() { if (p) p->decStrong(); }
+    sp& operator=(const sp& o) { T* old = p; p = o.p; if (p) p->incStrong(); if (old) old->decStrong(); return *this; }
+    template <typename U> sp& operator=(const sp<U>& o) { T* old = p; p = o.get(); if (p) p->incStrong(); if (old) old->decStrong(); return *this; }
+    template <typename... A> static sp<T> make(A&&... a) { return sp<T>(new T(std::forward<A>(a)...)); }
+    T* get() const { return p; }
+    T* operator->() const { return p; }
+    void clear() { if (p) { T* o = p; p = nullptr; o->decStrong(); } }
+    bool operator==(std::nullptr_t) const { return p == nullptr; }
+    bool operator!=(std::nullptr_t) const { return p != nullptr; }
+  private:
+    T* p;
+};
+class IBinder : public virtual RefBase {};
+class BBinder : public IBinder {};
+class ProcessState { public: static ProcessState* self() { static ProcessState s; return &s; } void startThreadPool() {} };
+class IPCThreadState { public: static IPCThreadState* self() { static IPCThreadState s; return &s; } void joinThreadPool() {} };
+namespace content {
+struct AttributionSourceState { std::string packageName; int32_t uid = 0; int32_t pid = 0; sp<IBinder> token; };
+}
+}
+typedef int audio_io_handle_t;
+#define AUDIO_IO_HANDLE_NONE 0
+typedef enum { AUDIO_SESSION_OUTPUT_MIX = 0 } audio_session_t;
+typedef enum { AUDIO_PORT_ROLE_SOURCE = 1 } audio_port_role_t;
+typedef enum { AUDIO_PORT_TYPE_MIX = 2 } audio_port_type_t;
+#define AUDIO_OUTPUT_FLAG_PRIMARY 0x2u
+struct audio_port_v7 {
+    char name[128];
+    struct { struct { unsigned output; } flags; } active_config;
+    struct { struct { audio_io_handle_t handle; } mix; } ext;
+};
+typedef struct { uint32_t timeLow; uint16_t timeMid, timeHiAndVersion, clockSeq; uint8_t node[6]; } effect_uuid_t;
+typedef struct effect_descriptor_s { effect_uuid_t type; effect_uuid_t uuid; } effect_descriptor_t;
+typedef struct { int32_t status; uint32_t psize; uint32_t vsize; char data[]; } effect_param_t;
+#define LOUDNESS_ENHANCER_PARAM_TARGET_GAIN_MB 0
+namespace android {
+class AudioEffect : public RefBase {
+  public:
+    explicit AudioEffect(const content::AttributionSourceState& as);
+    status_t set(const effect_uuid_t* type, const effect_uuid_t* uuid, int32_t priority, void* cbf,
+                 void* user, audio_session_t session, audio_io_handle_t io);
+    status_t initCheck() const;
+    status_t setEnabled(bool on);
+    status_t setParameter(effect_param_t* p);
+  private:
+    int mGen = -1;
+};
+class AudioSystem {
+  public:
+    class AudioPortCallback : public virtual RefBase {
+      public:
+        AudioPortCallback() {}
+        virtual ~AudioPortCallback() {}
+        virtual void onAudioPortListUpdate() = 0;
+        virtual void onAudioPatchListUpdate() = 0;
+        virtual void onServiceDied() = 0;
+    };
+#ifdef FAKE_AUDIOCLIENT   /* only the fake library itself sees these, the daemon must look them up */
+    static status_t addAudioPortCallback(const sp<AudioPortCallback>& cb);
+    static status_t removeAudioPortCallback(const sp<AudioPortCallback>& cb);
+    static uintptr_t addErrorCallback(void (*cb)(status_t));
+    static audio_io_handle_t getOutputForEffect(const effect_descriptor_t* d);
+#endif
+};
+}
+#endif
+X
+cat > "$T/fake_audioclient.cpp" <<'X'
+/* A fake libaudioclient.so: the effect, the policy's answers and its callbacks, driven by
+ * commands written into $ASB_FAKE/cmd (a FIFO), every call journalled with a monotonic ms. */
+#define FAKE_AUDIOCLIENT 1
+#include "fake_android.h"
+#include <cerrno>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fcntl.h>
+#include <mutex>
+#include <pthread.h>
+#include <unistd.h>
+using namespace android;
+static std::mutex g_mu;
+static int g_gen = 0, g_io = 13;
+static sp<AudioSystem::AudioPortCallback> g_cb;
+static void (*g_err)(status_t) = nullptr;
+static long long now_ms() { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000LL + t.tv_nsec / 1000000; }
+static const char* dir() { const char* d = getenv("ASB_FAKE"); return d ? d : "."; }
+static void jr(const char* fmt, ...) {
+    char path[512], msg[256];
+    va_list ap; va_start(ap, fmt); vsnprintf(msg, sizeof(msg), fmt, ap); va_end(ap);
+    snprintf(path, sizeof(path), "%s/journal", dir());
+    FILE* f = fopen(path, "a"); if (!f) return;
+    fprintf(f, "%lld %s\n", now_ms(), msg); fclose(f);
+}
+static int knob(const char* name, int def) {
+    char path[512], b[32] = {0};
+    snprintf(path, sizeof(path), "%s/%s", dir(), name);
+    FILE* f = fopen(path, "r"); if (!f) return def;
+    if (!fgets(b, sizeof(b), f)) b[0] = 0;
+    fclose(f);
+    return b[0] ? atoi(b) : def;
+}
+extern "C" int __system_property_get(const char* name, char* value) {
+    char path[512];
+    value[0] = 0;
+    snprintf(path, sizeof(path), "%s/props/%s", dir(), name);
+    FILE* f = fopen(path, "r"); if (!f) return 0;
+    if (!fgets(value, PROP_VALUE_MAX, f)) value[0] = 0;
+    fclose(f);
+    value[strcspn(value, "\n")] = 0;
+    return (int)strlen(value);
+}
+AudioEffect::AudioEffect(const content::AttributionSourceState&) {}
+status_t AudioEffect::set(const effect_uuid_t*, const effect_uuid_t*, int32_t, void*, void*, audio_session_t, audio_io_handle_t) {
+    int st = knob("set_status", 0);
+    jr("set %d", st);
+    if (st == 0) { std::lock_guard<std::mutex> l(g_mu); mGen = g_gen; }
+    return st;
+}
+/* The instance hears of a death only if $ASB_FAKE/notice says so (default: never - the worst
+ * case, where only the daemon's own death report can tell it). */
+status_t AudioEffect::initCheck() const {
+    std::lock_guard<std::mutex> l(g_mu);
+    if (mGen < 0) return NO_INIT;
+    return (mGen != g_gen && knob("notice", 0)) ? DEAD_OBJECT : OK;
+}
+status_t AudioEffect::setEnabled(bool) { return OK; }
+status_t AudioEffect::setParameter(effect_param_t* p) { int32_t v; memcpy(&v, p->data + sizeof(int32_t), sizeof(v)); jr("param %d", v); return OK; }
+audio_io_handle_t AudioSystem::getOutputForEffect(const effect_descriptor_t*) { std::lock_guard<std::mutex> l(g_mu); jr("out_for_fx %d", g_io); return g_io; }
+#ifndef FAKE_NO_EVENTS
+status_t AudioSystem::addAudioPortCallback(const sp<AudioPortCallback>& cb) { std::lock_guard<std::mutex> l(g_mu); g_cb = cb; jr("port_cb add"); return OK; }
+status_t AudioSystem::removeAudioPortCallback(const sp<AudioPortCallback>&) { std::lock_guard<std::mutex> l(g_mu); g_cb.clear(); jr("port_cb remove"); return OK; }
+uintptr_t AudioSystem::addErrorCallback(void (*cb)(status_t)) { std::lock_guard<std::mutex> l(g_mu); g_err = cb; jr("err_cb add"); return 1; }
+#endif
+/* Commands, one per line: port | patch | die | io <n>. */
+static void* control(void*) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/cmd", dir());
+    FILE* f = fopen(path, "r+");     /* r+ on the FIFO: never an EOF while the test writes */
+    if (!f) return nullptr;
+    char line[64];
+    while (fgets(line, sizeof(line), f)) {
+        sp<AudioSystem::AudioPortCallback> cb;
+        void (*err)(status_t);
+        { std::lock_guard<std::mutex> l(g_mu); cb = g_cb; err = g_err; }
+        if (!strncmp(line, "port", 4)) { jr("fire port %d", cb != nullptr); if (cb != nullptr) cb->onAudioPortListUpdate(); }
+        else if (!strncmp(line, "patch", 5)) { jr("fire patch %d", cb != nullptr); if (cb != nullptr) cb->onAudioPatchListUpdate(); }
+        else if (!strncmp(line, "die", 3)) {
+            { std::lock_guard<std::mutex> l(g_mu); g_gen++; }
+            jr("fire death");
+            if (cb != nullptr) cb->onServiceDied();
+            if (err) err(DEAD_OBJECT);
+        } else if (!strncmp(line, "io ", 3)) { std::lock_guard<std::mutex> l(g_mu); g_io = atoi(line + 3); jr("io %d", g_io); }
+    }
+    return nullptr;
+}
+__attribute__((constructor)) static void start_control() { pthread_t t; pthread_create(&t, nullptr, control, nullptr); pthread_detach(t); }
+X
+for h in sys/system_properties.h binder/IPCThreadState.h binder/IServiceManager.h binder/ProcessState.h media/AudioEffect.h \
+         media/AudioSystem.h system/audio_effects/effect_loudnessenhancer.h utils/Log.h utils/RefBase.h android/content/AttributionSourceState.h; do
+  echo '#include "fake_android.h"' > "$H/$h"
+done
+CXF="-std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -I$H"
+# shellcheck disable=SC2086
+"$CXX" $CXF -fPIC -shared -Wl,-soname,libaudioclient.so -o "$T/lib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
+  && "$CXX" $CXF -fPIC -shared -DFAKE_NO_EVENTS -Wl,-soname,libaudioclient.so -o "$T/nolib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
+  && "$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
+  || { echo "FAIL dsp attach events: the daemon does not build on the host" >&2; exit 1; }
+# start NAME LIBDIR [SET_STATUS] - DSP on, +6 dB, all outputs
+start() {
+  R="$T/$1"; mkdir -p "$R/props"; mkfifo "$R/cmd"
+  echo 1 > "$R/props/persist.asb.dsp.enable"; echo 600 > "$R/props/persist.asb.dsp.gain_mb"
+  echo "${3:-0}" > "$R/set_status"
+  ( cd "$R" && ASB_FAKE="$R" LD_LIBRARY_PATH="$2" exec "$T/att" > "$R/log" 2>&1 ) &
+  PID=$!; _pids="$_pids $PID"
+  exec 3<>"$R/cmd"
+}
+stop() { kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; exec 3>&-; }
+# until PATTERN [SECONDS]: wait for a journal line
+until_j() { _n=0; while ! grep -q "$1" "$R/journal" 2>/dev/null; do _n=$((_n + 1)); [ "$_n" -gt $(( ${2:-5} * 20 )) ] && return 1; sleep 0.05; done; }
+# lag WHAT AFTER: ms from the last journal line matching AFTER to the first WHAT after it
+lag() { awk -v w="$1" -v a="$2" '$0 ~ a { t = $1; next } t && $0 ~ w { print $1 - t; exit }' "$R/journal"; }
+cnt() { grep -c "$1" "$R/journal"; }
+cmd() { echo "$1" >&3; }
+# -- A. callbacks there
+start events "$T/lib"
+until_j 'port_cb add' || f "A: no callback registered: $(tr '\n' ';' < "$R/journal")"
+until_j 'param 600' || f 'A: the gain was not pushed'
+sleep 1
+cmd 'io 21'; cmd port; sleep 1
+l="$(lag 'out_for_fx 21' 'fire port')"
+la="$l"
+[ -n "$l" ] && [ "$l" -le 1000 ] || f "A: output change answered after ${l:-never} ms (budget 1000; the timed look is 30 s)"
+grep -q 'moved by the audio policy: output io 13 -> 21' "$R/log" || f 'A: the move is not logged'
+[ "$(cnt '^[0-9]* set ')" = 1 ] && [ "$(cnt 'param ')" = 1 ] || f "A: an output change re-created the effect or pushed ($(tr '\n' ';' < "$R/journal"))"
+n0="$(cnt out_for_fx)"; i=0; while [ "$i" -lt 20 ]; do cmd patch; i=$((i + 1)); done; sleep 1
+[ $(( $(cnt out_for_fx) - n0 )) = 1 ] || f "A: a burst of 20 updates cost $(( $(cnt out_for_fx) - n0 )) policy looks (want 1)"
+kill -USR1 "$PID"; sleep 1
+[ "$(cnt 'param ')" = 2 ] || f 'A: SIGUSR1 did not push'
+cmd die; sleep 1.5
+l="$(lag '^[0-9]* set 0' 'fire death')"
+ld="$l"
+[ -n "$l" ] && [ "$l" -le 1000 ] || f "A: re-created ${l:-never} ms after audioserver died (budget 1000; the instance itself had not noticed)"
+[ "$(cnt '^[0-9]* set ')" = 2 ] || f "A: $(cnt '^[0-9]* set ') creations for one death reported twice (want 2 in all)"
+grep -q 'audioserver died - re-attaching' "$R/log" || f 'A: death not logged'
+ev="$(cat "$R/dsp_events" 2>/dev/null)"
+case "$ev" in "wake=pipe port=on death=on events="*" deaths=1 moves=1 io=21 backoffs=0 backoff=0 last="[0-9]*) ;; *) f "A: dsp_events: $ev" ;; esac
+echo 0 > "$R/props/persist.asb.dsp.enable"; kill -USR1 "$PID"; sleep 1
+grep -q 'port_cb remove' "$R/journal" || f 'A: DSP off did not remove the callback'
+n0="$(wc -l < "$R/journal")"; cmd port; sleep 1
+[ "$(grep -c out_for_fx "$R/journal")" = "$(sed -n "1,${n0}p" "$R/journal" | grep -c out_for_fx)" ] || f 'A: with the DSP off an update still reached the daemon'
+case "$(cat "$R/dsp_events")" in "wake=pipe port=off death=on "*) ;; *) f "A: dsp_events with the DSP off: $(cat "$R/dsp_events")" ;; esac
+stop
+# -- B. a libaudioclient without the callbacks: the daemon from before
+start nolib "$T/nolib"
+until_j 'param 600' || f "B: did not attach without the callbacks: $(tr '\n' ';' < "$R/log")"
+sleep 0.5; cmd port; cmd die; sleep 1.5
+[ "$(cnt '^[0-9]* set ')" = 1 ] || f 'B: without the callbacks something re-created the effect early'
+kill -USR1 "$PID"; sleep 1
+[ "$(cnt 'param ')" = 2 ] || f 'B: SIGUSR1 did not push'
+case "$(cat "$R/dsp_events" 2>/dev/null)" in "wake=pipe port=missing death=missing "*) ;; *) f "B: dsp_events: $(cat "$R/dsp_events" 2>/dev/null)" ;; esac
+grep -q 'audio events: port callback missing, death callback missing' "$R/log" || f 'B: missing callbacks not logged'
+stop
+# -- C. a failure streak backs off (3 s here, 120 s on the phone); the next audio event ends it
+start backoff "$T/lib" -19
+sleep 5.5
+grep -q 'backing off to 5 min or the next audio event' "$R/log" || f "C: no back-off: $(tr '\n' ';' < "$R/log")"
+n="$(cnt '^[0-9]* set -19')"; [ "$n" -ge 2 ] && [ "$n" -le 3 ] || f "C: $n attempts before the back-off (2 s pace for 3 s)"
+case "$(cat "$R/dsp_events")" in *" backoffs=1 backoff=1 "*) ;; *) f "C: dsp_events in back-off: $(cat "$R/dsp_events")" ;; esac
+sleep 1.5; [ "$(cnt '^[0-9]* set ')" = "$n" ] || f 'C: retried during the back-off without a reason'
+echo 0 > "$R/set_status"; cmd port; sleep 1
+l="$(lag '^[0-9]* set 0' 'fire port')"
+[ -n "$l" ] && [ "$l" -le 1000 ] || f "C: the audio event did not end the back-off (${l:-never} ms; it used to be 5 min)"
+stop
+if [ "$fail" = 0 ]; then
+  echo "PASS dsp attach events: the wait ends within 1 s of an event, a death or SIGUSR1 (any thread), folds bursts, spaces storms, backs off by time ($(printf '%s' "$o" | tr '\n' ' ')); the real daemon answers an output change in ${la} ms with a policy look only, re-creates ${ld} ms after audioserver's death, removes its callback with the DSP off, ends a back-off on the next event (${l} ms), and is the old daemon where libaudioclient lacks the callbacks"
+fi
 exit "$fail"
 )
 
@@ -17037,8 +17561,8 @@ o="$(ring_diag 'state=create_failed io=13 gain_mb=600')"
 printf '%s\n' "$o" | grep -qF 'create step codes not reported' || f "asbdiag oldest attacher: $o"
 # V66 test40: the music instance is created before the ringtone instance is looked at.
 awk '/g_wake = 0;/ { getline; if ($0 ~ /ring_tick/) bad = 1 } END { exit bad }' "$SRC" || f "attacher looks at the ringtone instance before the music one"
-grep -B1 'sleep(fx == nullptr ? 2 : 30);' "$SRC" | grep -q 'ring_tick(attributionSource, woke);' || f "attacher skips the ringtone look after the music attach"
-[ "$(grep -c 'ring_tick(attributionSource, woke);' "$SRC")" = 4 ] || f "attacher does not look at the ringtone in every branch"
+grep -B2 'got = asb_wake_wait(fx == nullptr ? 2000 : 30000);' "$SRC" | grep -q 'ring_tick(attributionSource, woke, evt);' || f "attacher skips the ringtone look after the music attach"
+[ "$(grep -c 'ring_tick(attributionSource, woke, evt);' "$SRC")" = 4 ] || f "attacher does not look at the ringtone in every branch"
 [ "$fail" = 0 ] && echo "PASS dsp ring: the ringtone instance on the primary output is told apart from the music's (ok/moved/shared), a moved or doubled one is placed again by the follow look, off/3/6 publish 0/300/600 in every apply mode, and the option is registered everywhere (13 languages)"
 exit "$fail"
 )
