@@ -103,12 +103,15 @@ _jc_tree() {
     printf 'junk_category|%s|removed=%s|freed=%s|remaining=%s|state=%s\n' \
       "$_jt_id" "$_jt_removed" "$_jt_freed" "$_jt_left" \
       "$( [ "$_jt_bad" = 0 ] && printf cleaned || printf partial )"
+    # The result total is what really left the disk, not the pre-delete scan.
+    _TOTAL_N=$((_TOTAL_N + _jt_removed))
+    _TOTAL_B=$((_TOTAL_B + _jt_freed))
   else
     printf 'junk_category|%s|count=%s|bytes=%s|state=%s\n' \
       "$_jt_id" "$_jt_n" "$_jt_b" "$( [ "$_jt_bad" = 0 ] && printf ready || printf not_readable )"
+    _TOTAL_N=$((_TOTAL_N + _jt_n))
+    _TOTAL_B=$((_TOTAL_B + _jt_b))
   fi
-  _TOTAL_N=$((_TOTAL_N + _jt_n))
-  _TOTAL_B=$((_TOTAL_B + _jt_b))
   [ "$_jt_bad" = 0 ] || _TOTAL_BAD=$((_TOTAL_BAD + 1))
 }
 
