@@ -2493,6 +2493,18 @@ case "$_dsp_g" in ''|0|off) NOTE "dsp_loudness = off - the effect is released fr
     fi
     ;;
 esac
+# DSP plan D7: does the loaded library fade its processing in (and glide on a gain change), or
+# does it still jump to the full gain when it lands mid-song? Its marker says which.
+for _dsp_rl in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+  [ -f "$_dsp_rl" ] || continue
+  _dsp_rm="$(grep -ao 'dsp_gain_ramp_ms=[0-9]*' "$_dsp_rl" 2>/dev/null | head -n 1)"
+  if [ -n "$_dsp_rm" ]; then
+    NOTE "DSP fade-in: $_dsp_rm in $_dsp_rl (the effect fades in when it lands, gain changes glide)"
+  else
+    NOTE "DSP fade-in: no marker in $_dsp_rl - the library predates it and still jumps to the full gain when it lands (rebuild: Build DSP AIDL)"
+  fi
+  break
+done
 NOTE "dsp_bass = $(cfg dsp_bass)  ·  live: $(gp persist.asb.dsp.bass_db)"
 NOTE "dsp_voice = $(cfg dsp_voice)  ·  live: $(gp persist.asb.dsp.voice)"
 # The voice-tone stage lives in the native library: a library built before it ignores the
