@@ -1176,8 +1176,42 @@ case "$(printf '%s' "$_asb_loc" | tr '[:upper:]' '[:lower:]')" in
   zh-cn*|zh_cn*|*zh-hans*|zh) _asb_lang=zh ;;
   *) _asb_lang=en ;;
 esac
+# Plan S5: the Action button can run one chosen task instead of the report.
+T_AB_REAPPLY="Applying the profile again: %s"
+T_AB_SYSUI="Restarting the system interface (status bar and navigation)"
+T_AB_CAMSTOCK="Camera grading set to stock for 90 s; it comes back by itself"
+T_AB_DIAG="Collecting the diagnostic report, this takes a minute"
+T_AB_DIAG_DONE="Report saved: %s"
+T_AB_DONE="Done"
+T_AB_FAILED="Did not finish: %s"
+T_AB_HINT="The Action button is set in ASB: System, Action button. Report shows the full report again."
 [ "$_asb_lang" != "en" ] && [ -r "$MODDIR/runtime/i18n/action_${_asb_lang}.sh" ] \
   && . "$MODDIR/runtime/i18n/action_${_asb_lang}.sh"
+_ab_mode="$(sed -n 's/^[[:space:]]*action_button[[:space:]]*=[[:space:]]*\([a-z]*\).*/\1/p' "$MODDIR/config/governor.conf" 2>/dev/null | head -n 1)"
+case "$_ab_mode" in
+  reapply)
+    _ab_p="$(cat "$MODDIR/current_profile" 2>/dev/null)"
+    [ -n "$_ab_p" ] || _ab_p=balanced
+    printf "$T_AB_REAPPLY\n" "$_ab_p"
+    if sh "$MODDIR/apply_profile.sh" "$_ab_p" >/dev/null 2>&1; then echo "$T_AB_DONE"; else printf "$T_AB_FAILED\n" apply_profile; fi
+    echo; echo "$T_AB_HINT"; exit 0 ;;
+  sysui)
+    echo "$T_AB_SYSUI"
+    _ab_pid="$(pidof com.android.systemui 2>/dev/null)"
+    if [ -n "$_ab_pid" ] && kill $_ab_pid 2>/dev/null; then echo "$T_AB_DONE"; else printf "$T_AB_FAILED\n" systemui; fi
+    echo; echo "$T_AB_HINT"; exit 0 ;;
+  camstock)
+    echo "$T_AB_CAMSTOCK"
+    _ab_out="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_camera_tools.sh" peek start 90 2>/dev/null | tail -n 1)"
+    case "$_ab_out" in *state=active*) echo "$T_AB_DONE" ;; *) _ab_r="${_ab_out##*state=}"; printf "$T_AB_FAILED\n" "${_ab_r:-camera_tools}" ;; esac
+    echo; echo "$T_AB_HINT"; exit 0 ;;
+  diag)
+    echo "$T_AB_DIAG"
+    if sh "$MODDIR/system/bin/asbdiag" >/dev/null 2>&1 && [ -s /sdcard/ASB/logs/asb_diag_report.txt ]; then
+      printf "$T_AB_DIAG_DONE\n" /sdcard/ASB/logs/asb_diag_report.txt
+    else printf "$T_AB_FAILED\n" asbdiag; fi
+    echo; echo "$T_AB_HINT"; exit 0 ;;
+esac
 
 # printf with a translated format. _s returns the text (for _join), _f prints a line.
 _s() { _sfmt="$1"; shift; printf "$_sfmt" "$@"; }

@@ -4565,6 +4565,9 @@ esac
             | sed 's/.*=//' | tr -d ' \r' | grep -v '^auto$' | head -1)" in
       ?*) case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac ;;
     esac
+    # Plan X4: check the stage 3 tweaks once per firmware and passport, in the background.
+    [ -f "$MODDIR/runtime/asb_probe.sh" ] && \
+      ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_probe.sh" boot >/dev/null 2>&1 & ) &
     if grep -E '^[[:space:]]*pdns_(wifi|mobile)=' "$MODDIR/config/governor.conf" 2>/dev/null | sed 's/.*=//' | tr -d ' \r' | grep -qv '^stock$' \
        && [ -f "$MODDIR/runtime/asb_private_dns.sh" ]; then
       ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_private_dns.sh" apply >/dev/null 2>&1 & ) &

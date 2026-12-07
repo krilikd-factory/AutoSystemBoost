@@ -171,8 +171,8 @@ _wifi_rssi() {
   # results in it at all. dumpsys stays as a fallback for ROMs that do not expose it,
   # narrowed to the line that describes the connection.
   _r=""
-  if [ -r /proc/net/wireless ]; then
-    _r="$(awk 'NR>2 && $1 ~ /^wlan/ {gsub(/\./,"",$4); print $4; exit}' /proc/net/wireless 2>/dev/null)"
+  if [ -r "$PROC_ROOT/net/wireless" ]; then
+    _r="$(awk 'NR>2 && $1 ~ /^wlan/ {gsub(/\./,"",$4); print $4; exit}' "$PROC_ROOT/net/wireless" 2>/dev/null)"
     case "$_r" in -[0-9]*) printf '%s' "$_r"; return 0 ;; *) _r="" ;; esac
   fi
   _r="$(dumpsys wifi 2>/dev/null \
@@ -634,7 +634,7 @@ case "${1:-reconcile}" in
   # Plan N5: the live signal next to the leave-level slider, and the X4 probe behind it.
   rssi) _r="$(_wifi_rssi)"; echo "rssi=${_r:-}" ;;
   probe)
-    if [ -r /proc/net/wireless ]; then echo 'ok|proc_net_wireless'
+    if [ -r "$PROC_ROOT/net/wireless" ]; then echo 'ok|proc_net_wireless'
     elif dumpsys wifi 2>/dev/null | grep -qiE 'mWifiInfo|WifiInfo:'; then echo 'ok|dumpsys_wifi'
     else echo 'absent|no_rssi_source'; exit 1; fi
     ;;
