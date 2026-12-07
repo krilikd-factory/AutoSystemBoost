@@ -2796,6 +2796,7 @@
   "lr_th_time": "Waktu",
   "lr_times": "{n} kali",
   "lr_tip_app": "{app} membuat prosesor terjaga {dur} selama perekaman, termasuk saat layar menyala - pertimbangkan membatasi aktivitas latarnya.",
+  "lr_tip_app_kept": "{app} membuat prosesor terjaga {dur} selama perekaman, termasuk saat layar menyala. Ini aplikasi pesan atau aplikasi sistem: membatasi aktivitas latarnya akan menunda pesan dan panggilannya, jadi ASB tidak menyentuhnya. Jika lebih dari yang Anda kira, periksa setelan sinkronisasi dan notifikasinya sendiri.",
   "lr_tip_audio": "Audio di speaker menghabiskan ~{pct}% per jam — konsumsi fase tertinggi hari ini. Di sinilah baterai terpakai.",
   "lr_tip_awake": "Pada rentang idle terburuk ({dur}) ponsel terjaga {awake}% waktu - ada yang menghalangi deep sleep.",
   "lr_tip_awake_alarm": "Pada rentang idle terburuk ({dur}) ponsel terjaga {awake}% dari waktu - bangun paling sering: {who}.",

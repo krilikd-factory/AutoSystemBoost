@@ -2692,6 +2692,7 @@
   "lr_th_time": "Time",
   "lr_times": "{n} times",
   "lr_tip_app": "{app} kept the processor awake for {dur} over the recording, screen-on time included - consider restricting its background activity.",
+  "lr_tip_app_kept": "{app} kept the processor awake for {dur} over the recording, screen-on time included. It is a messenger or a system app, so restricting its background work would delay its messages and calls - ASB leaves it alone. If that is more than you expect, check its own sync and notification settings.",
   "lr_tip_audio": "Speaker playback cost ~{pct}%/h. For long sessions, headphones or a gentler DSP preset are kinder to the battery.",
   "lr_tip_awake": "In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - something prevents deep sleep.",
   "lr_tip_awake_alarm": "In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - the most frequent wakeup: {who}.",
