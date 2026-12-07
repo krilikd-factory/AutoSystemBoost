@@ -12466,7 +12466,9 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 T="$(mktemp -d)"
 PIDS=""
-trap 'kill $PIDS 2>/dev/null; MODDIR="$M" ASB_LC_MODDIR="$M" sh "$M/runtime/asb_lifecycle.sh" stop >/dev/null 2>&1; rm -rf "$T"' EXIT
+# The second module dir's service.sh forks its own loops; killing the parent alone left them
+# running after the suite, so its stack is stopped the same way as the module's own.
+trap '[ -n "${O:-}" ] && ASB_LC_MODDIR="$O" sh "$M/runtime/asb_lifecycle.sh" stop >/dev/null 2>&1; kill $PIDS 2>/dev/null; MODDIR="$M" ASB_LC_MODDIR="$M" sh "$M/runtime/asb_lifecycle.sh" stop >/dev/null 2>&1; rm -rf "$T"' EXIT
 fail() { echo "FAIL lifecycle: $*" >&2; exit 1; }
 CC=""; for c in ${HOST_CC:-} gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
 [ -n "$CC" ] || { echo 'SKIP lifecycle: no C compiler'; exit 0; }

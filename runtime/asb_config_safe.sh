@@ -267,6 +267,33 @@ _validate() {
   _between "$_tick" 5 3600 || _die "quiet_tick_s must be 5..3600"
   if ! _between "$_qs" 0 23 || ! _between "$_qe" 0 23; then _die "night quiet hours must be 0..23"; fi
   if ! _between "$_bl" 1 99 || ! _between "$_bh" 2 100 || [ "$_bl" -ge "$_bh" ]; then _die "invalid auto battery thresholds"; fi
+  # Plan stage 3 (I1, E3, E5, B1, B5, N3, N5, S3, S5): closed vocabularies; a key missing from
+  # an older config stays valid until the update appends it.
+  _opt() { awk -F= -v k="$1" '$1 ~ "^[[:space:]]*" k "[[:space:]]*$" {v=$2; sub(/#.*/,"",v); gsub(/[[:space:]]/,"",v); print v; exit}' "$_f"; }
+  for _s3k in anim_window anim_transition anim_animator; do
+    case "$(_opt "$_s3k")" in ''|-1|[0-8]) : ;; *) _die "$_s3k must be -1..8" ;; esac
+  done
+  for _s3k in haptic_ring_strength haptic_notif_strength haptic_alarm_strength; do
+    case "$(_opt "$_s3k")" in ''|-1|[0-9]|10) : ;; *) _die "$_s3k must be -1..10" ;; esac
+  done
+  case "$(_opt feel_dc_auto_below)" in ''|10|15|20|25|30|35|40|45|50|55|60) : ;; *) _die "feel_dc_auto_below must be 10..60 in steps of 5" ;; esac
+  case "$(_opt charge_limit_mode)" in ''|night|always) : ;; *) _die "charge_limit_mode must be night or always" ;; esac
+  case "$(_opt charge_limit_pct)" in ''|70|80|85|90) : ;; *) _die "charge_limit_pct must be 70, 80, 85 or 90" ;; esac
+  case "$(_opt auto_battery_saver)" in ''|0|1) : ;; *) _die "auto_battery_saver must be 0 or 1" ;; esac
+  case "$(_opt night_maint_enable)" in ''|0|1) : ;; *) _die "night_maint_enable must be 0 or 1" ;; esac
+  case "$(_opt action_button)" in ''|report|reapply|sysui|camstock|diag) : ;; *) _die "action_button must be report, reapply, sysui, camstock or diag" ;; esac
+  _s3d="$(_opt net_wifi_leave_dbm)"
+  [ -z "$_s3d" ] || _between "$_s3d" -95 -60 || _die "net_wifi_leave_dbm must be -95..-60"
+  for _s3k in pdns_wifi pdns_mobile; do
+    case "$(_opt "$_s3k")" in ''|stock|off|auto|host) : ;; *) _die "$_s3k must be stock, off, auto or host" ;; esac
+    _s3h="$(_opt "${_s3k}_host")"
+    case "$_s3h" in
+      ''|none) : ;;
+      .*|*.|*..*|*[!a-z0-9.-]*) _die "${_s3k}_host must be a DNS hostname" ;;
+      *.*) [ "${#_s3h}" -le 253 ] || _die "${_s3k}_host is too long" ;;
+      *) _die "${_s3k}_host must be a DNS hostname" ;;
+    esac
+  done
 
   # Thermal values are safety-critical. In particular, overlay >= 100 produces
   # a non-positive multiplier and can make a CPU cap silently skip its write.
@@ -343,7 +370,7 @@ _validate() {
       *:) : ;;
       ui_recents_corner_radius:stock|ui_recents_corner_radius:0|ui_recents_corner_radius:8|ui_recents_corner_radius:12|ui_recents_corner_radius:16|ui_recents_corner_radius:20|ui_recents_corner_radius:24|ui_recents_corner_radius:28|ui_recents_corner_radius:32) : ;;
       feel_pointer_speed:stock|feel_pointer_speed:-[0-7]|feel_pointer_speed:[0-7]) : ;;
-      ui_recents_memory:stock|ui_recents_memory:on|ui_recents_memory:off|ui_smooth_corners:stock|ui_smooth_corners:on|ui_smooth_corners:off|ui_nav_handle_autohide:stock|ui_nav_handle_autohide:on|ui_nav_handle_autohide:off|feel_gesture_mistouch:stock|feel_gesture_mistouch:on|feel_gesture_mistouch:off|feel_game_memc:stock|feel_game_memc:on|feel_game_memc:off|feel_dc_dimming:stock|feel_dc_dimming:on|feel_dc_dimming:off) : ;;
+      ui_recents_memory:stock|ui_recents_memory:on|ui_recents_memory:off|ui_smooth_corners:stock|ui_smooth_corners:on|ui_smooth_corners:off|ui_nav_handle_autohide:stock|ui_nav_handle_autohide:on|ui_nav_handle_autohide:off|feel_gesture_mistouch:stock|feel_gesture_mistouch:on|feel_gesture_mistouch:off|feel_game_memc:stock|feel_game_memc:on|feel_game_memc:off|feel_dc_dimming:stock|feel_dc_dimming:on|feel_dc_dimming:off|feel_dc_dimming:auto) : ;;
       *) _die "$_display_key has an unsupported value" ;;
     esac
   done
