@@ -21910,7 +21910,10 @@ H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # shipped page is minified by tools/asb_build_webui.py, so this guards the source growth only.
 # Raised again from 2.45 MB for plan stage 3 (X4 probe gating, 21 cards, presets, preview,
 # screen size and private DNS cards, about 50 KB of source with their comments).
-if len(H.encode()) > 2500000: bad.append('index.html is %d bytes (budget 2.5 MB of source)' % len(H.encode()))
+# Raised again from 2.5 MB for plan stage 5 (goal and memory presets with their preview and
+# revert, own tweaks, app card, seven live cards, about 37 KB of source). A sweep for unused
+# CSS found about 8 KB, most of it built from class prefixes at run time, so nothing was cut.
+if len(H.encode()) > 2540000: bad.append('index.html is %d bytes (budget 2.54 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)

@@ -915,6 +915,7 @@
       "desc": "Penghematan daya Wi-Fi di antara paket: radio terlelap selama tidak ada data mengalir.\n\n🔋 Daya tahan baterai: Layar mati atau Selalu\n⚡ Performa: Mati\n✋ Jika ragu: Layar mati",
       "descOpt": {
         "always": "Pertahankan hemat daya Wi-Fi selama penggunaan dan saat layar mati.",
+        "live": "Hemat daya aktif, tetapi mati selama game di depan, saat panggilan telepon, dan saat panggilan suara atau video di aplikasi. Panggilan dikenali dalam dua menit.",
         "off": "Jaga radio Wi-Fi aktif di antara paket.",
         "screen_off": "Aktifkan hemat daya Wi-Fi hanya saat layar mati."
       },
@@ -1068,6 +1069,34 @@
     "action_button": {
       "name": "Tombol Aksi",
       "desc": "Apa yang dilakukan tombol Aksi di pengelola root. Laporan menampilkan laporan ASB. Terapkan lagi menerapkan profil saat ini sekali lagi. Mulai ulang antarmuka memulai ulang bilah status dan navigasi. Kamera bawaan mematikan pemrosesan foto selama 90 dtk. Diagnostik menulis laporan asbdiag ke /sdcard/ASB/logs."
+    },
+    "net_per_network": {
+      "desc": "Di setiap jaringan Wi-Fi dan operator seluler, memakai algoritma unduh dan antrean yang hasil ukurnya terbaik di sana pada Cek jalur: minimal dua varian dengan dua cek masing-masing, dan unggul jelas pada jeda saat dibebani atau pada kecepatan. Sampai sebuah jaringan punya cek yang cukup, pengaturan Kecepatan unduh di atas yang berlaku. Jaringan dikenali dari checksum namanya; namanya sendiri tidak disimpan.",
+      "name": "Terbaik per jaringan"
+    },
+    "charge_pause": {
+      "desc": "Saat di pengisi daya, baterai berhenti menerima isi dan pengisi daya langsung menyuplai ponsel: saat bermain game, saat baterai 40 °C atau lebih (dilepas pada 38 °C), atau keduanya. Hanya memakai sakelar standar charge_behaviour, dan hanya setelah uji 10 detik di ponsel ini menunjukkan baterai menahan isinya tanpa terkuras. Batas pengisian malam didahulukan. Jika isi turun selama jeda, jeda berakhir dan fitur disembunyikan di ponsel ini.",
+      "name": "Jeda pengisian"
+    },
+    "night_quiet_charge": {
+      "desc": "Pada jam tenang malam, arus pengisian diturunkan ke separuh maksimum ponsel sendiri (tidak di bawah 1 A), sehingga baterai terisi lebih lambat dan lebih dingin saat Anda tidur. Jam terakhir sebelum jam tenang berakhir kembali mengisi dengan kecepatan normal. Hanya memakai node standar constant_charge_current, tidak pernah melebihi pilihan ponsel, dan baru muncul setelah uji langsung menunjukkan arus turun.",
+      "name": "Pengisian lembut malam"
+    },
+    "feel_night_dim": {
+      "desc": "Menyalakan Ekstra redup Android pada jam tenang malam dan mematikannya di pagi hari. Jika Anda mematikannya di malam hari, ASB membiarkannya mati sampai malam berikutnya. Jika sudah menyala, ASB tidak menyentuhnya.",
+      "name": "Ekstra redup malam"
+    },
+    "ui_back_left": {
+      "desc": "Seberapa jauh dari tepi kiri sebuah usapan memulai gestur Kembali (sensitivitas Android, secure/back_gesture_inset_scale_left). Sempit memberi lebih banyak ruang untuk usapan di dalam aplikasi, lebar lebih mudah menangkap Kembali. Nilai asli disimpan sebelum perubahan pertama dan kembali dengan Bawaan.",
+      "name": "Area gestur Kembali, kiri"
+    },
+    "ui_back_right": {
+      "desc": "Seberapa jauh dari tepi kanan sebuah usapan memulai gestur Kembali (secure/back_gesture_inset_scale_right). Sempit memberi lebih banyak ruang untuk usapan di dalam aplikasi, lebar lebih mudah menangkap Kembali. Nilai asli disimpan sebelum perubahan pertama dan kembali dengan Bawaan.",
+      "name": "Area gestur Kembali, kanan"
+    },
+    "ui_statusbar_icons": {
+      "desc": "Tenang menyembunyikan ikon rotasi, headset, dan NFC di bilah status lewat daftar ikon tersembunyi Android (secure/icon_blacklist). Ikon yang sudah Anda sembunyikan tetap tersembunyi. Bawaan mengembalikan daftar seperti sebelum ASB.",
+      "name": "Bilah status lebih tenang"
     }
   },
   "cfg_after_reboot": "berlaku setelah mulai ulang",
@@ -3713,6 +3742,7 @@
     },
     "wifi_powersave": {
       "always": "selalu",
+      "live": "Live",
       "screen_off": "layar mati"
     },
     "wifi_scan_throttle": {
@@ -3785,6 +3815,26 @@
       "eq": "EQ speaker",
       "3": "+3 dB",
       "6": "+6 dB"
+    },
+    "charge_pause": {
+      "both": "Keduanya",
+      "game": "Game",
+      "heat": "Panas"
+    },
+    "ui_back_left": {
+      "narrow": "Sempit",
+      "normal": "Normal",
+      "wide": "Lebar",
+      "wider": "Terlebar"
+    },
+    "ui_back_right": {
+      "narrow": "Sempit",
+      "normal": "Normal",
+      "wide": "Lebar",
+      "wider": "Terlebar"
+    },
+    "ui_statusbar_icons": {
+      "quiet": "Tenang"
     }
   },
   "page_save": "Simpan",
@@ -6240,5 +6290,119 @@
   "y2_adios": "Penjadwal I/O ADIOS",
   "y2_awl": "Aturan wakeup berdasarkan nama persis",
   "y2_energy": "Penghitung energi kernel untuk Smart dan Evolusi",
-  "y2_link": "Rilis kernel KRILIKD"
+  "y2_link": "Rilis kernel KRILIKD",
+  "grp_goals": "Preset tujuan",
+  "x1_menu": "Preset tujuan",
+  "x1_menu_h": "Baterai, kelancaran, suara, game, atau bawaan",
+  "x1_desc": "Preset mengubah beberapa pengaturan ASB yang sudah ada sekaligus. Sebelum ada yang berubah, Anda melihat setiap pengaturan dengan nilai sekarang dan nilai baru. Pengaturan yang Anda ubah sendiri tetap seperti semula kecuali Anda menyertakannya. Satu tombol mengembalikan semua yang diubah preset.",
+  "x1_battery": "Daya tahan baterai",
+  "x1_battery_d": "Mengarahkan pengaturan baterai yang ada ke daya tahan lebih lama: Smart mengutamakan baterai, Wi-Fi tidur saat layar mati, Doze dan lokasi dipangkas secukupnya, refresh rate turun saat video dan diam, dan Baterai Otomatis menambah Penghemat Baterai saat daya rendah. Tidak ada yang bisa menunda pesan atau merusak aplikasi.",
+  "x1_smooth": "Kelancaran",
+  "x1_smooth_d": "Smart mengutamakan respons dan boleh menaikkan inti prime, memori melindungi aplikasi yang baru dipakai, layar memakai refresh rate tertinggi saat disentuh, dan animasi memakai preset Halus yang sudah ada.",
+  "x1_sound": "Suara",
+  "x1_sound_d": "Kualitas dan sample rate LDAC tertinggi untuk Bluetooth, resampler berkualitas tinggi, serta pembatas puncak sejati dan proteksi DC pada DSP aktif.",
+  "x1_games": "Game",
+  "x1_games_d": "Saat bermain, ponsel boleh lebih hangat: pendinginan game dan penjaga baterai mundur dan batas CPU dicabut, sementara pengelolaan panas tetap di Smart dan proteksi vendor tetap aktif. Hemat daya Wi-Fi mengikuti Live, dan pengisian dijeda saat bermain jika ponsel ini mendukung.",
+  "x1_stock": "Bawaan",
+  "x1_stock_d": "Setiap pengaturan di halaman Diubah kembali ke nilai bawaannya, sama seperti Kembali ke bawaan di tiap baris.",
+  "x1_show": "Lihat perubahan",
+  "x1_hide": "Sembunyikan",
+  "x1_on": "diterapkan",
+  "x1_nothing": "Tidak ada yang perlu diubah: setiap pengaturan preset ini sudah bernilai itu atau tidak tersedia di ponsel ini.",
+  "x1_hidden": "tidak tersedia di ponsel ini",
+  "x1_manual": "diubah oleh Anda",
+  "x1_kept": "tetap seperti semula",
+  "x1_reboot": "setelah mulai ulang",
+  "x1_incl": "Ubah juga pengaturan yang saya ubah sendiri",
+  "x1_apply": "Terapkan {n} perubahan",
+  "x1_applying": "Menerapkan {i} dari {n}…",
+  "x1_done": "{n} pengaturan diubah",
+  "x1_part": "{n} diubah; tidak diterima: {m}",
+  "x1_noledger": "Diubah, tetapi jalan kembalinya tidak bisa dicatat",
+  "x1_cur": "Diterapkan: {p}",
+  "x1_revert": "Kembalikan yang diubah preset",
+  "x1_reverted": "{n} pengaturan dikembalikan",
+  "x1_rev_left": "{n} yang Anda ubah setelahnya dibiarkan",
+  "mp_title": "Profil memori",
+  "mp_desc": "Tiga kombinasi pengaturan memori yang ada. Lebih banyak aplikasi: aplikasi latar disimpan paling lama. Seimbang: bawaan ASB. Cepat: aplikasi yang baru dipakai dilindungi satu detik dan proses anak latar yang lepas kendali dibatasi. Pembeku aplikasi berubah setelah mulai ulang.",
+  "mp_more": "Lebih banyak aplikasi",
+  "mp_balance": "Seimbang",
+  "mp_fast": "Cepat",
+  "mp_mb": "{n} MB",
+  "mp_apps": "Aplikasi di memori sekarang",
+  "mp_avail": "Memori tersedia",
+  "mp_swap": "Swap terpakai",
+  "cfg_inf_section_own": "Tweak Android saya",
+  "ot_title": "Tweak Android saya",
+  "ot_desc": "Nilai Anda sendiri untuk kunci pengaturan Android (hanya tabel system, secure, dan global). ASB menyimpan nilai asli setiap kunci sebelum penulisan pertama dan memulihkannya saat Anda menghapus baris atau mematikan ini, kecuali kunci itu diubah lagi sejak itu. Jika ponsel dua kali berturut-turut gagal menyelesaikan booting saat ini diterapkan, semua nilai asli kembali dan ini mati.",
+  "ot_on": "Aktif",
+  "ot_off": "Mati",
+  "ot_turn_on": "Terapkan tweak saya",
+  "ot_turn_off": "Kembalikan nilai asli",
+  "ot_fused": "Ponsel dua kali gagal menyelesaikan booting saat ini diterapkan. Semua nilai asli dikembalikan dan tweak sendiri dimatikan.",
+  "ot_none": "Belum ada tweak.",
+  "ot_held": "diterapkan",
+  "ot_waiting": "belum diterapkan",
+  "ot_live": "sekarang {v}",
+  "ot_remove": "Hapus",
+  "ot_add_title": "Tambah tweak",
+  "ot_key": "Kunci",
+  "ot_val": "Nilai",
+  "ot_add": "Tambah",
+  "ot_r_bad": "Ditolak: kunci dari huruf, angka, titik, garis bawah, atau tanda hubung, dan nilai tanpa | atau baris baru, hingga 200 karakter",
+  "ot_r_protected": "Kunci ini dilindungi: bisa mengunci Anda dari ponsel atau menghentikan penyiapan dan pembaruan",
+  "ot_r_asb": "ASB sendiri mengelola kunci ini",
+  "ot_r_full": "Daftar berisi paling banyak 40 tweak",
+  "ot_r_rejected": "Android tidak menyimpan nilai ini; nilai asli dikembalikan",
+  "ot_added": "Ditambahkan",
+  "ot_applied": "Diterapkan dan dibaca ulang",
+  "ot_removed": "Dihapus, nilai asli dikembalikan",
+  "ot_left": "Dihapus; kunci berubah sejak itu, jadi dibiarkan",
+  "ot_catch_title": "Penangkap pengaturan",
+  "ot_catch_desc": "Ambil snapshot, ubah sesuatu di Setelan Android, lalu lihat kunci mana yang berubah. Kunci yang berubah bisa ditambahkan sebagai tweak dengan satu ketukan.",
+  "ot_snap": "Ambil snapshot",
+  "ot_diff": "Apa yang berubah",
+  "ot_snap_done": "Snapshot diambil: {n} kunci",
+  "ot_snap_first": "Ambil snapshot dulu",
+  "ot_diff_none": "Tidak ada yang berubah sejak snapshot",
+  "ot_diff_more": "{n} perubahan, 50 pertama ditampilkan",
+  "ot_asb_key": "ASB mengelola kunci ini",
+  "ac_title": "Kartu aplikasi",
+  "ac_open": "Kartu aplikasi",
+  "ac_desc": "Apa yang dilakukan Android dan ASB pada aplikasi ini sekarang. Tombol berfungsi untuk aplikasi yang Anda pasang; aplikasi sistem hanya ditampilkan.",
+  "ac_missing": "Tidak terpasang",
+  "ac_bucket": "Grup standby",
+  "ac_bk_5": "dikecualikan",
+  "ac_bk_10": "aktif",
+  "ac_bk_20": "set kerja",
+  "ac_bk_30": "sering",
+  "ac_bk_40": "jarang",
+  "ac_bk_45": "dibatasi",
+  "ac_bk_50": "tidak pernah",
+  "ac_bg": "Berjalan di latar",
+  "ac_wake": "Wakelock",
+  "ac_notif": "Notifikasi",
+  "ac_doze": "Pengecualian Doze",
+  "ac_doze_user": "ya, daftar Anda",
+  "ac_doze_system": "ya, oleh sistem",
+  "ac_yes": "ya",
+  "ac_no": "tidak",
+  "ac_allow": "diizinkan",
+  "ac_ignore": "tidak diizinkan",
+  "ac_default": "bawaan",
+  "ac_keep": "Tidak pernah dipangkas ASB",
+  "ac_trimmed": "Dipangkas ASB",
+  "ac_wlrule": "Aturan wakelock",
+  "ac_launches": "Proses dimulai menurut Zygisk",
+  "ac_on_msg": "Diperlakukan seperti messenger",
+  "ac_on_sleep": "Ditidurkan",
+  "ac_r_sys": "Aplikasi sistem: hanya ditampilkan",
+  "ac_msg": "Seperti messenger",
+  "ac_msg_d": "Notifikasi tepat waktu: pengecualian Doze, latar diizinkan, tidak pernah dipangkas",
+  "ac_sleep": "Tidurkan",
+  "ac_sleep_d": "Grup standby dibatasi dan tanpa latar sampai Anda membatalkan",
+  "ac_undo": "Batalkan",
+  "ac_r_ok": "Selesai dan dibaca ulang",
+  "ac_r_fail": "Android tidak menyimpannya; tidak ada yang tetap berubah",
+  "lc_pick": "Terbaik di jaringan ini"
 }

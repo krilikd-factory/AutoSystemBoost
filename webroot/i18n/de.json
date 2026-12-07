@@ -915,6 +915,7 @@
       "desc": "WLAN-Energiesparen zwischen Paketen: Der Funk döst, solange keine Daten fließen.\n\n🔋 Akkulaufzeit: Bildschirm aus oder Immer\n⚡ Leistung: Aus\n✋ Unsicher: Bildschirm aus",
       "descOpt": {
         "always": "Wi-Fi-Energiesparen während Nutzung und bei ausgeschaltetem Display aktiv halten.",
+        "live": "Energiesparen an, aber aus, solange ein Spiel im Vordergrund ist, während eines Telefonats und während eines Sprach- oder Videoanrufs in einer App. Ein Anruf wird innerhalb von zwei Minuten bemerkt.",
         "off": "Wi-Fi-Funkmodul zwischen Paketen wach halten.",
         "screen_off": "Wi-Fi-Energiesparen nur bei ausgeschaltetem Display aktivieren."
       },
@@ -1068,6 +1069,34 @@
     "action_button": {
       "name": "Aktionstaste",
       "desc": "Was die Aktionstaste des Root-Managers tut. Bericht zeigt den ASB-Bericht. Erneut anwenden wendet das aktuelle Profil noch einmal an. Oberfläche neu starten startet Statusleiste und Navigation neu. Kamera Standard schaltet die Fotobearbeitung 90 s aus. Diagnose schreibt den asbdiag-Bericht nach /sdcard/ASB/logs."
+    },
+    "net_per_network": {
+      "desc": "Nutzt in jedem WLAN und bei jedem Mobilfunkanbieter den Download-Algorithmus und die Warteschlange, die dort im Leitungstest am besten abschnitten: mindestens zwei Varianten mit je zwei Messungen und ein klarer Vorsprung bei der Verzögerung unter Last oder beim Tempo. Bis ein Netz genug Messungen hat, gelten die Einstellungen unter Download-Tempo. Ein Netz wird an einer Prüfsumme seines Namens erkannt; der Name selbst wird nicht gespeichert.",
+      "name": "Beste Einstellung je Netz"
+    },
+    "charge_pause": {
+      "desc": "Am Ladegerät nimmt der Akku keine Ladung mehr auf und das Ladegerät versorgt das Telefon direkt: im Spiel, wenn der Akku 40 °C oder wärmer ist (Ende bei 38 °C), oder beides. Nutzt nur den Standard-Schalter charge_behaviour und erst nachdem ein 10-Sekunden-Test auf diesem Telefon zeigte, dass der Akku seine Ladung hält, ohne sich zu entladen. Die nächtliche Ladegrenze hat Vorrang. Sinkt die Ladung während der Pause, endet sie und die Funktion wird auf diesem Telefon ausgeblendet.",
+      "name": "Ladepause"
+    },
+    "night_quiet_charge": {
+      "desc": "In den ruhigen Nachtstunden sinkt der Ladestrom auf die Hälfte des eigenen Maximums des Telefons (nie unter 1 A), sodass der Akku langsamer und kühler lädt, während Sie schlafen. Die letzte Stunde vor dem Ende der Ruhezeit lädt wieder normal schnell. Nutzt nur den Standard-Knoten constant_charge_current, setzt nie mehr, als das Telefon wählte, und erscheint erst nach einem Live-Test, der den sinkenden Strom zeigte.",
+      "name": "Schonendes Laden nachts"
+    },
+    "feel_night_dim": {
+      "desc": "Schaltet „Extra gedimmt“ von Android in den ruhigen Nachtstunden ein und morgens aus. Schalten Sie es nachts aus, lässt ASB es bis zur nächsten Nacht aus. War es bereits an, rührt ASB es nicht an.",
+      "name": "Extra gedimmt nachts"
+    },
+    "ui_back_left": {
+      "desc": "Wie weit vom linken Rand ein Wischen die Zurück-Geste auslöst (Android-Empfindlichkeit, secure/back_gesture_inset_scale_left). Schmal lässt mehr Platz für Wischgesten in Apps, breit fängt Zurück leichter. Der Originalwert wird vor der ersten Änderung gespeichert und kehrt mit Standard zurück.",
+      "name": "Zurück-Geste, linker Bereich"
+    },
+    "ui_back_right": {
+      "desc": "Wie weit vom rechten Rand ein Wischen die Zurück-Geste auslöst (secure/back_gesture_inset_scale_right). Schmal lässt mehr Platz für Wischgesten in Apps, breit fängt Zurück leichter. Der Originalwert wird vor der ersten Änderung gespeichert und kehrt mit Standard zurück.",
+      "name": "Zurück-Geste, rechter Bereich"
+    },
+    "ui_statusbar_icons": {
+      "desc": "Ruhig blendet die Symbole für Drehung, Headset und NFC in der Statusleiste über die Android-Liste ausgeblendeter Symbole aus (secure/icon_blacklist). Bereits ausgeblendete Symbole bleiben ausgeblendet. Standard stellt die Liste wie vor ASB wieder her.",
+      "name": "Ruhigere Statusleiste"
     }
   },
   "cfg_after_reboot": "gilt nach Neustart",
@@ -3713,6 +3742,7 @@
     },
     "wifi_powersave": {
       "always": "Immer",
+      "live": "Live",
       "screen_off": "Bildschirm aus"
     },
     "wifi_scan_throttle": {
@@ -3785,6 +3815,26 @@
       "eq": "Lautsprecher-EQ",
       "3": "+3 dB",
       "6": "+6 dB"
+    },
+    "charge_pause": {
+      "both": "Beides",
+      "game": "Spiele",
+      "heat": "Hitze"
+    },
+    "ui_back_left": {
+      "narrow": "Schmal",
+      "normal": "Normal",
+      "wide": "Breit",
+      "wider": "Am breitesten"
+    },
+    "ui_back_right": {
+      "narrow": "Schmal",
+      "normal": "Normal",
+      "wide": "Breit",
+      "wider": "Am breitesten"
+    },
+    "ui_statusbar_icons": {
+      "quiet": "Ruhig"
     }
   },
   "page_save": "Speichern",
@@ -6240,5 +6290,119 @@
   "y2_adios": "ADIOS-I/O-Scheduler",
   "y2_awl": "Wakeup-Regeln nach exaktem Namen",
   "y2_energy": "Kernel-Energiezähler für Smart und Evolution",
-  "y2_link": "KRILIKD-Kernel-Releases"
+  "y2_link": "KRILIKD-Kernel-Releases",
+  "grp_goals": "Ziel-Presets",
+  "x1_menu": "Ziel-Presets",
+  "x1_menu_h": "Akku, Flüssigkeit, Klang, Spiele oder Standard",
+  "x1_desc": "Ein Preset setzt mehrere vorhandene ASB-Einstellungen auf einmal. Vor jeder Änderung sehen Sie jede Einstellung mit aktuellem und neuem Wert. Selbst geänderte Einstellungen bleiben, wie sie sind, solange Sie sie nicht einschließen. Ein Knopf gibt alles zurück, was ein Preset geändert hat.",
+  "x1_battery": "Akkulaufzeit",
+  "x1_battery_d": "Richtet die vorhandenen Akku-Einstellungen auf längere Laufzeit aus: Smart bevorzugt den Akku, WLAN schläft bei ausgeschaltetem Bildschirm, Doze und Standort werden maßvoll gekürzt, die Bildrate sinkt bei Videos und in Ruhe, und Auto-Akku schaltet bei niedrigem Stand den Energiesparmodus zu. Nichts, was Nachrichten verzögern oder Apps stören kann.",
+  "x1_smooth": "Flüssigkeit",
+  "x1_smooth_d": "Smart bevorzugt die Reaktion und darf den Prime-Kern anheben, der Speicher schützt gerade benutzte Apps, das Display nutzt bei Berührung seine höchste Rate, und die Animationen nutzen das vorhandene Preset „Flüssig“.",
+  "x1_sound": "Klang",
+  "x1_sound_d": "Höchste LDAC-Qualität und Abtastrate für Bluetooth, der hochwertige Resampler sowie True-Peak-Begrenzer und DC-Schutz des DSP an.",
+  "x1_games": "Spiele",
+  "x1_games_d": "In Spielen darf das Telefon wärmer werden: Spielkühlung und Akkuschutz treten zurück, die CPU-Obergrenze entfällt, die Wärmesteuerung bleibt auf Smart und der Schutz des Herstellers bleibt aktiv. WLAN-Energiesparen folgt „Live“, und das Laden pausiert im Spiel, wo dieses Telefon es unterstützt.",
+  "x1_stock": "Standard",
+  "x1_stock_d": "Jede Einstellung der Seite „Geändert“ kehrt zum Standardwert zurück, wie „Auf Standard zurück“ in jeder Zeile.",
+  "x1_show": "Änderungen zeigen",
+  "x1_hide": "Ausblenden",
+  "x1_on": "angewendet",
+  "x1_nothing": "Nichts zu ändern: Jede Einstellung dieses Presets hat ihren Wert bereits oder ist auf diesem Telefon nicht verfügbar.",
+  "x1_hidden": "auf diesem Telefon nicht verfügbar",
+  "x1_manual": "von Ihnen geändert",
+  "x1_kept": "bleibt, wie sie ist",
+  "x1_reboot": "nach einem Neustart",
+  "x1_incl": "Auch die selbst geänderten Einstellungen ändern",
+  "x1_apply": "{n} Änderungen anwenden",
+  "x1_applying": "Wende {i} von {n} an…",
+  "x1_done": "{n} Einstellungen geändert",
+  "x1_part": "{n} geändert; nicht übernommen: {m}",
+  "x1_noledger": "Geändert, aber der Rückweg konnte nicht gespeichert werden",
+  "x1_cur": "Angewendet: {p}",
+  "x1_revert": "Alles zurückgeben, was das Preset geändert hat",
+  "x1_reverted": "{n} Einstellungen zurückgegeben",
+  "x1_rev_left": "{n} seitdem von Ihnen geänderte blieben, wie sie sind",
+  "mp_title": "Speicherprofil",
+  "mp_desc": "Drei Kombinationen vorhandener Speichereinstellungen. Mehr Apps: Hintergrund-Apps bleiben am längsten erhalten. Ausgewogen: ASB-Standardwerte. Schnell: gerade benutzte Apps sind eine Sekunde lang geschützt, ausufernde Kindprozesse im Hintergrund werden begrenzt. Der App-Freezer ändert sich nach einem Neustart.",
+  "mp_more": "Mehr Apps",
+  "mp_balance": "Ausgewogen",
+  "mp_fast": "Schnell",
+  "mp_mb": "{n} MB",
+  "mp_apps": "Apps jetzt im Speicher",
+  "mp_avail": "Verfügbarer Speicher",
+  "mp_swap": "Belegter Swap",
+  "cfg_inf_section_own": "Meine Android-Tweaks",
+  "ot_title": "Meine Android-Tweaks",
+  "ot_desc": "Eigene Werte für Schlüssel der Android-Einstellungen (nur die Tabellen system, secure und global). ASB speichert den Originalwert jedes Schlüssels vor dem ersten Schreiben und setzt ihn zurück, wenn Sie die Zeile entfernen oder dies ausschalten, sofern der Schlüssel seitdem nicht erneut geändert wurde. Startet das Telefon zweimal hintereinander nicht vollständig, während sie angewendet sind, kehren alle Originale zurück und dies schaltet sich aus.",
+  "ot_on": "An",
+  "ot_off": "Aus",
+  "ot_turn_on": "Meine Tweaks anwenden",
+  "ot_turn_off": "Originale zurückgeben",
+  "ot_fused": "Das Telefon ist zweimal nicht fertig gestartet, während diese angewendet waren. Alle Originale wurden zurückgesetzt und die eigenen Tweaks ausgeschaltet.",
+  "ot_none": "Noch keine Tweaks.",
+  "ot_held": "angewendet",
+  "ot_waiting": "nicht angewendet",
+  "ot_live": "jetzt {v}",
+  "ot_remove": "Entfernen",
+  "ot_add_title": "Tweak hinzufügen",
+  "ot_key": "Schlüssel",
+  "ot_val": "Wert",
+  "ot_add": "Hinzufügen",
+  "ot_r_bad": "Nicht angenommen: ein Schlüssel aus Buchstaben, Ziffern, Punkt, Unterstrich oder Bindestrich und ein Wert ohne | oder Zeilenumbruch, bis 200 Zeichen",
+  "ot_r_protected": "Dieser Schlüssel ist geschützt: Er kann Sie aus dem Telefon aussperren oder Einrichtung und Updates stoppen",
+  "ot_r_asb": "ASB verwaltet diesen Schlüssel selbst",
+  "ot_r_full": "Die Liste fasst bis zu 40 Tweaks",
+  "ot_r_rejected": "Android hat den Wert nicht behalten; das Original wurde zurückgesetzt",
+  "ot_added": "Hinzugefügt",
+  "ot_applied": "Angewendet und zurückgelesen",
+  "ot_removed": "Entfernt, Original zurückgesetzt",
+  "ot_left": "Entfernt; der Schlüssel wurde seitdem geändert und blieb daher, wie er ist",
+  "ot_catch_title": "Einstellungsfänger",
+  "ot_catch_desc": "Machen Sie einen Schnappschuss, ändern Sie etwas in den Android-Einstellungen und sehen Sie, welche Schlüssel sich geändert haben. Ein geänderter Schlüssel lässt sich mit einem Tipp als Tweak hinzufügen.",
+  "ot_snap": "Schnappschuss machen",
+  "ot_diff": "Was sich geändert hat",
+  "ot_snap_done": "Schnappschuss gemacht: {n} Schlüssel",
+  "ot_snap_first": "Zuerst einen Schnappschuss machen",
+  "ot_diff_none": "Seit dem Schnappschuss hat sich nichts geändert",
+  "ot_diff_more": "{n} Änderungen, die ersten 50 werden gezeigt",
+  "ot_asb_key": "ASB verwaltet diesen Schlüssel",
+  "ac_title": "App-Karte",
+  "ac_open": "App-Karte",
+  "ac_desc": "Was Android und ASB gerade mit dieser App tun. Die Knöpfe wirken bei selbst installierten Apps; System-Apps werden nur angezeigt.",
+  "ac_missing": "Nicht installiert",
+  "ac_bucket": "Standby-Gruppe",
+  "ac_bk_5": "ausgenommen",
+  "ac_bk_10": "aktiv",
+  "ac_bk_20": "Arbeitsset",
+  "ac_bk_30": "häufig",
+  "ac_bk_40": "selten",
+  "ac_bk_45": "eingeschränkt",
+  "ac_bk_50": "nie",
+  "ac_bg": "Hintergrundausführung",
+  "ac_wake": "Wakelocks",
+  "ac_notif": "Benachrichtigungen",
+  "ac_doze": "Doze-Ausnahme",
+  "ac_doze_user": "ja, Ihre Liste",
+  "ac_doze_system": "ja, durch das System",
+  "ac_yes": "ja",
+  "ac_no": "nein",
+  "ac_allow": "erlaubt",
+  "ac_ignore": "nicht erlaubt",
+  "ac_default": "Standard",
+  "ac_keep": "Von ASB nie gekürzt",
+  "ac_trimmed": "Von ASB gekürzt",
+  "ac_wlrule": "Wakelock-Regel",
+  "ac_launches": "Prozessstarts laut Zygisk",
+  "ac_on_msg": "Wie ein Messenger behandelt",
+  "ac_on_sleep": "Schläft",
+  "ac_r_sys": "System-App: nur Anzeige",
+  "ac_msg": "Wie ein Messenger",
+  "ac_msg_d": "Benachrichtigungen pünktlich: Doze-Ausnahme, Hintergrund erlaubt, nie gekürzt",
+  "ac_sleep": "Schlafen legen",
+  "ac_sleep_d": "Eingeschränkte Standby-Gruppe und kein Hintergrund, bis Sie es rückgängig machen",
+  "ac_undo": "Rückgängig",
+  "ac_r_ok": "Erledigt und zurückgelesen",
+  "ac_r_fail": "Android hat es nicht behalten; nichts blieb geändert",
+  "lc_pick": "Am besten in diesem Netz"
 }

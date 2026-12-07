@@ -508,6 +508,23 @@ Read-only cards (plan stage 4, `runtime/asb_readouts.sh`, each behind its own pr
 - **Kernel**: each wakeup rule shows the night drain before and after it (Y1; "not enough data" under three nights a side); on another kernel the page lists what the KRILIKD kernel would add, from the tokens its caps file announces, with a link to its releases (Y2).
 All of them answer in asbdiag section 8b2.
 
+Goal presets and stage 5 (plan X1, S1, S2, S4, Z1):
+- **Goals** (Configs menu → Goal presets): five presets built only from existing settings that already have their own apply, read-back and tests. Each opens a preview that lists every change as old → new. A value the user set by hand is marked and left as it is unless "Also change the settings I changed myself" is on; a card hidden on this phone is listed as not available and never written. The settings are saved one by one through the normal save path; the first value before any preset is kept in `/data/adb/asb/goal_presets/goals.tsv` (`runtime/asb_goal_presets.sh`), so one button gives back exactly what the user had, and only where the value is still the one the preset set. The reasons are also a comment above `X1_SETS` in `webroot/index.html`.
+
+| Preset | Sets | Why |
+|:---|:---|:---|
+| Battery life | `smart_goal`=50, `heavy_prime_escape`=0, `smart_media_guard`=1, `cpu_vendor_unlock`=off, `wifi_powersave`=screen_off, `wifi_scan_throttle`=1, `doze_level`=moderate, `gnss_trim`=1, `gms_trim`=lite, `ltpo_video`=1, `ltpo_force`=1, `ltpo_peak_force`=0, `net_screen_off_lte`=1, `auto_battery_enable`=1, `auto_battery_saver`=1, `cool_gaming`=1, `bat_suppress_gaming`=1 | Smart leans to battery, no prime-core lift or vendor ceiling lift; Wi-Fi saves power with the screen off and scans less; Doze moderate; background GPS and Google services trimmed; LTPO may drop the refresh rate (video included) and no forced peak on touch; LTE with the screen off; Auto Battery with Android's saver; games stay cool. |
+| Smoothness | `anim_window`=7, `anim_transition`=7, `anim_animator`=6 (the existing Smooth animation preset: 1.25× window and transition, 1× animator), `smart_goal`=−50, `heavy_prime_escape`=1, `mglru_mode`=on, `kernel_mglru_min_ttl`=1000, `ltpo_force`=1, `ltpo_peak_force`=1, `smart_media_guard`=0 | Animations as the existing Smooth preset, Smart leans to responsiveness with the prime-core lift, full MGLRU with one second of protection for apps just used (fewer reload freezes), the panel maximum on touch, the media guard off so long videos are not held back. |
+| Sound | `bt_ldac_quality`=max, `bt_ldac_rate`=max, `audio_resampler`=high, `dsp_true_peak`=1, `dsp_dc_protect`=1 | LDAC at its highest quality and sample rate, the high-quality resampler, the DSP true-peak limiter and DC protection. Not touched: the DAC Hi-Fi path (no headphone jack), volume steps and the audio profile (taste, not quality). |
+| Games | `cool_gaming`=0, `bat_suppress_gaming`=0, `perf_ceiling_pct`=100, `sustained_temp_mode`=smart, `heavy_prime_escape`=1, `smart_goal`=−50, `wifi_powersave`=live (off where Live is hidden), `charge_pause`=game (only where its probe passed) | Game cooling and the Battery-profile game guard step back, no CPU ceiling, heat handling stays on Smart (the vendor's thermal protection always stays), Smart leans to responsiveness, Wi-Fi power save off while a game is in front, charging pauses in games. |
+| Stock | every row of Configs → Changed (X3) back to its stock value | The same list and values as the Changed page. |
+
+- **Memory profile** (S4, Interface → Services, behind the `mem_profile` probe): More apps (`mglru_mode`=on, `kernel_mglru_min_ttl`=stock, `app_freezer`=on, `phantom_procs`=relaxed: full MGLRU keeps background apps most consistently, no protection window, the freezer keeps cached apps off the CPU), Balance (ASB defaults of the four keys), Fast (`mglru_mode`=on, `kernel_mglru_min_ttl`=1000, `app_freezer`=on, `phantom_procs`=strict: one second of protection for the apps just used, Android's limit of 32 extra child processes). Same preview, own-value marks and one-button revert; the card shows the apps in memory now so the user can compare. Not measured on a phone here.
+- **My Android tweaks** (S1, Infirmary, first section, behind the `own_tweaks` probe): the user's own Settings keys in the system, secure and global tables only. Protected keys (setup, ADB, lock screen, accessibility, input method, location, ASB's own keys and anything in the ASB baseline) are refused. The original is stored before the first write and a refused write is undone at once. Two starts in a row without a finished boot while own tweaks are held trip a fuse (counted in post-fs-data): the next service start gives every original back before anything else and switches own tweaks off; Safe mode does the same. The settings catcher takes a snapshot and lists which keys changed since then.
+- **App card** (S2/Z1, from the Zygisk app lists): standby bucket, background run mode, Doze whitelist and ASB lists of one user app in one read. "Like a messenger" adds it to the existing notification fix; "Put to sleep" sets the restricted bucket and denies background run, keeping what it found; "Undo" gives back only what still reads as ASB left it.
+- New live keys: `wifi_powersave`=live (N4), `net_per_network` (N2), `charge_pause` (B2), `night_quiet_charge` (B6), `feel_night_dim` (E4), `ui_back_left`/`ui_back_right`/`ui_statusbar_icons` (I4); each is probe-first (X4) with its revert tested.
+- Readouts only, no switch (research items): camera files per sensor or video mode (K4), shutter sound, torch steps and extra-lens access lists (K7), emoji and font locations (I3), per-app refresh rate (E1: the governor owns `peak_refresh_rate` already, a second owner would need a governor rebuild), touch report rate (E6: no standard touch node, vendor touchpanel paths are named, never written). `runtime/asb_readouts.sh stage5` prints them; asbdiag section 8b2 shows them with the stage 5 state.
+
 ### 🔋 10.1. Battery
 
 | Key | WebUI name | Default | Advanced behaviour / test focus |
@@ -532,6 +549,8 @@ All of them answer in asbdiag section 8b2.
 | `night_quiet_enable` | Quiet Night | `1` | Reduces optional ASB activity in the night window; does not disable the native safety path. |
 | `night_quiet_hour_start` | Quiet Night From | `23` | Fallback start hour until the sleep window is learned. |
 | `night_quiet_hour_end` | Quiet Night Until | `6` | Fallback end hour; the window may cross midnight. |
+| `charge_pause` | Pause Charging | `off` | Off/game/heat/both: on the charger the battery stops taking charge (standard `charge_behaviour` = inhibit-charge) in a game, at 40 °C or more (released at 38 °C), or both. Shown only after a 10-second test on this phone showed the battery holds without draining; a drop while paused releases it and hides the card. The night charge limit comes first. Probe-first (X4). |
+| `night_quiet_charge` | Gentle Night Charging | `0` | In the quiet night hours the standard `constant_charge_current` goes to half of the phone's own maximum (never below 1 A, never above what the phone chose); full speed in the last hour. A value changed by someone else is left. Probe-first (X4). |
 | `sustained_temp_mode` | Throttling Point | `smart` | Selects stock, Smart or manual sustained-temperature policy. |
 | `sustained_temp_enter` | Throttling Temperature | `65` | Manual entry value for the applicable sustained policy; not a vendor thermal-limit override. |
 | `perf_ceiling_pct` | Performance Ceiling | `100` | Additional profile-level cap; final clocks can be lower because of state, OPPs or vendor limits. |
@@ -569,7 +588,8 @@ All of them answer in asbdiag section 8b2.
 | `pdns_wifi_host` | Wi-Fi DNS Server | `none` | DNS-over-TLS hostname for `host`; anything that is not a hostname falls back to `auto`. |
 | `pdns_mobile` | Private DNS on Mobile Data | `stock` | The same modes while on mobile data. |
 | `pdns_mobile_host` | Mobile DNS Server | `none` | DNS-over-TLS hostname for mobile `host`. |
-| `wifi_powersave` | WiFi Power Save | `off` | Off/screen-off/always power saving; latency and throughput can change. |
+| `wifi_powersave` | WiFi Power Save | `off` | Off/screen-off/always/live power saving; latency and throughput can change. Live: on, off while a game is in front (seen at once), during a phone call or a voice/video call in an app (noticed within two minutes); no worker of its own. Live is probe-first (X4). |
+| `net_per_network` | Best Setting Per Network | `0` | Per Wi-Fi network or mobile operator, the download ramp and queue that measured best there in the Line check (two variants, two checks each, a clear lead); otherwise the Download Speed settings apply. A network is a checksum of its name, the name is not stored. Probe-first (X4). |
 
 #### 🔎 Network verification rules
 
@@ -672,6 +692,8 @@ A valid camera comparison uses the same phone, firmware, camera application, len
 | `UX_ANIM_FORCE_RESTART` | Force Animation Restart | `0` | Optional restart path for animation changes; can interrupt current UI activity. |
 | `disable_blur` | Disable Blur | `0` | Disables supported blur effects without writing known-dangerous display values. |
 | `ui_effects_level` | System Animations | `auto` | Auto/stock/flat visual-effects policy. |
+| `ui_back_left` / `ui_back_right` | Back Gesture Area, Left / Right | `stock` | Stock/narrow/normal/wide/wider: Android's back sensitivity per edge (`secure/back_gesture_inset_scale_left` / `_right`); the original is saved first and comes back with Stock. Probe-first (X4). |
+| `ui_statusbar_icons` | Quieter Status Bar | `stock` | Quiet hides the rotation, headset and NFC icons through `secure/icon_blacklist`, joined with icons the user already hid; Stock gives the exact list back. Probe-first (X4). |
 
 Animation speed changes perceived responsiveness; it does not make application computation faster. UI benchmarks should separate animation duration from actual launch and frame-production time.
 
@@ -693,6 +715,7 @@ Animation speed changes perceived responsiveness; it does not make application c
 | `haptic_notif_strength` | Notification Vibration | `-1` | Notification vibration on its own 0–10 scale. |
 | `haptic_alarm_strength` | Alarm Vibration | `-1` | Android has four alarm levels: 1–3/4–6/7–10 map to low/medium/high, 0 is off. |
 | `feel_dc_auto_below` | Auto DC Below | `25` | With DC dimming on Auto: on at or below this share of the kernel backlight range, off 8 points above; checked every 2 minutes with the screen on. The kernel level is not the slider position. Probe-first (X4). |
+| `feel_night_dim` | Extra Dim at Night | `off` | Android's Extra dim on in the quiet night hours and off in the morning, only when ASB switched it on; switched off by the user at night: left off until the next night. Probe-first (X4). |
 | `log_level` | Log Detail | `1` | ASB diagnostic verbosity; higher detail increases I/O and log volume. |
 | `lsposed_verbose` | LSPosed Verbose Log | `keep` | Keeps or disables verbose LSPosed logging; does not imply LSPosed itself is installed. |
 | `night_maint_enable` | Night Maintenance | `0` | At most every 3 days, 01–05 h, screen off, charging, ≥50 %: storage trim request, cleanup without the recycle bin and screenshots, pending app compilation. Stops when the screen turns on or the charger is unplugged. One-shot from the hourly service tick, no worker. Probe-first (X4). |
