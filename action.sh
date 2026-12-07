@@ -930,6 +930,7 @@ T_A_ALL="all"
 T_A_ON_PROC="works on: %s · now playing on %s → processed"
 T_A_ON_NOT="works on: %s · now playing on %s → not processed (by your choice)"
 T_A_ON_ROUTE="works on: %s · current route %s"
+T_A_ON_NONE="works on: %s · now playing on %s → not processing, effect not created"
 T_A_HEAT="gain lowered for heat: battery %s °C, speaker · full again below 40 °C"
 T_A_SUSP="paused by Android: an app has its own sound effect on this output"
 T_A_ON_STRAND="works on: %s · now playing on %s → NOT processed: the effect stayed on another output (%s) while the music plays on %s at %s Hz; ASB re-attaches it a few seconds after playback starts"
@@ -1137,6 +1138,7 @@ T_B_DSP_BIND="DSP +%s dB — effect registered but the odm bind is not mounted"
 T_B_DSP_FUSE="  (overlay is blocked by the bootloop fuse — see uninstall/reinstall)"
 T_B_DSP_REG="DSP +%s dB — effect not registered by install (reinstall)"
 T_B_DSP_EN="DSP +%s dB — persist.asb.dsp.enable is not 1"
+T_B_DSP_AF="DSP +%s dB — effect not registered in AudioFlinger, nothing is processed (attacher %s)"
 T_B_BLUR_PROP="blur — set in system.prop (persist.sys.sf.disable_blurs), applies after a reboot"
 T_B_BLUR_UNSET="blur — persist.sys.sf.disable_blurs not set (%s/%s legacy keys also off)"
 T_B_WIFI="Wi-Fi %s — driver is on %s (override did not take)"
@@ -2222,12 +2224,17 @@ if [ "$_a_dsp" != "off" ]; then
         # V66 test35: "processed" only where the effect really sits on the output the music
         # plays on - Bluetooth at 192 kHz can open its own output and leave it on a silent mixer.
         _dsp_wh=""
-        if [ "${_dsp_on:-0}" = "1" ] && [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
+        if [ "${_dsp_on:-0}" = "1" ] && [ "$_dsp_attacher" != "✗" ] && [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
           . "$MODDIR/runtime/asb_dsp_live.sh"
           _dsp_wh="$(asb_dsp_live_where "" "$_dsp_rt")"
         fi
         _dsp_whv() { printf '%s\n' "$_dsp_wh" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1; }
+        # 06.12 field log: attacher ✗ with enable=1 still read "processed" - with no attach
+        # daemon there is no effect, and where=none / where=idle fell into the default branch.
+        [ "${_dsp_on:-0}" = "1" ] && [ "$_dsp_attacher" = "✗" ] && _dsp_wh="where=none"
         case "$_dsp_wh" in
+          where=none*) _f "       $T_A_ON_NONE" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" ;;
+          where=idle*) _f "       $T_A_ON_ROUTE" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" ;;
           where=stranded*) _f "       $T_A_ON_STRAND" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" "$(_dsp_whv eff)" "$(_dsp_whv play)" "$(_dsp_whv play_rate)" ;;
           where=offload*) _f "       $T_A_ON_OFFLOAD" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" "$(_dsp_whv play_rate)" ;;
           where=direct*) _f "       $T_A_ON_DIRECT" "${_dsp_out:-$T_A_ALL}" "$_dsp_rt" "$(_dsp_whv play_rate)" "$(_dsp_whv play_type)" ;;
@@ -3087,6 +3094,21 @@ if [ "$_a_dsp" != "off" ]; then
   fi
   [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = "1" ] \
     || _add_bad "$(_s "$T_B_DSP_EN" "$_a_dsp")"
+  _lc_end
+fi
+# DSP -> effect registered in AudioFlinger. With the DSP on and the current route selected the
+# attach daemon holds the effect at all times (idle included); not in the dump means nothing is
+# processed although every file above is in place (06.12 field log: attacher ✗, "5/5").
+if [ "$_a_dsp" != "off" ] && [ "${_dsp_on:-0}" = "1" ] && [ "${_dsp_ra:-}" = "1" ]; then
+  _lc_begin audio
+  _dsp_af="$_dsp_wh"
+  if [ -z "$_dsp_af" ] && [ "$_dsp_attacher" != "✗" ] && [ -r "$MODDIR/runtime/asb_dsp_live.sh" ]; then
+    . "$MODDIR/runtime/asb_dsp_live.sh"
+    _dsp_af="$(asb_dsp_live_where "" "$_dsp_rt")"
+  fi
+  case "$_dsp_attacher:$_dsp_af" in
+    "✗:"*|*:where=none*) _add_bad "$(_s "$T_B_DSP_AF" "$_a_dsp" "$_dsp_attacher")" ;;
+  esac
   _lc_end
 fi
 
