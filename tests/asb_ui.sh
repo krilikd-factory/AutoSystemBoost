@@ -1142,7 +1142,9 @@ for kind in ('save', 'open', 'reset'):
     assert "cfgConfigsMenuAction(event,'%s')" % kind in row, kind
 # Plan X3 (stage 4) adds a fourth item: the list of every setting that differs from stock.
 assert "cfgConfigsMenuAction(event,'diff')" in row
-assert row.count('role="menuitem"') == 4 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
+# Plan X1 (stage 5) adds a fifth: the goal presets.
+assert "cfgConfigsMenuAction(event,'goals')" in row
+assert row.count('role="menuitem"') == 5 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
 evo = row[row.index('id="cfgEvolutionBtn"'):row.index('id="cfgInfirmaryBtn"')]
 assert '<svg' in evo and evo.count('<ellipse') == 3 and 'onclick="cfgOpenEvolution()"' in evo and 'data-i18n="evo_btn"' in evo, 'atom button'
 fn = h[h.index('function cfgConfigsMenuAction('):]; fn = fn[:fn.index('\n}\n')]
