@@ -45,7 +45,7 @@ asb_appops_set_kept() {
     fi
   fi
   mkdir -p "${ASB_APPOPS_ORIG%/*}" 2>/dev/null
-  : > "$ASB_APPOPS_ORIG.started" 2>/dev/null
+  true > "$ASB_APPOPS_ORIG.started" 2>/dev/null
   asb_appops set "$1" "$2" "$3" >/dev/null 2>&1
 }
 asb_appops_give_back() {
