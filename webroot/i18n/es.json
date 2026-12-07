@@ -2796,6 +2796,7 @@
   "lr_th_time": "Tiempo",
   "lr_times": "{n} veces",
   "lr_tip_app": "{app} mantuvo el procesador despierto {dur} durante la grabación, incluido el tiempo con la pantalla encendida: considera restringir su actividad en segundo plano.",
+  "lr_tip_app_kept": "{app} mantuvo el procesador despierto {dur} durante la grabación, incluido el tiempo con la pantalla encendida. Es una app de mensajería o del sistema: restringir su actividad en segundo plano retrasaría sus mensajes y llamadas, así que ASB no la toca. Si es más de lo que esperas, revisa sus propios ajustes de sincronización y notificaciones.",
   "lr_tip_audio": "La reproducción por altavoz costó ~{pct} %/h. Para sesiones largas, los auriculares o un preajuste DSP más suave cuidan más la batería.",
   "lr_tip_awake": "En el peor tramo de reposo ({dur}) el teléfono estuvo despierto el {awake}% del tiempo: algo impide el sueño profundo.",
   "lr_tip_awake_alarm": "En el peor tramo de reposo ({dur}) el teléfono estuvo despierto el {awake}% del tiempo - despertar más frecuente: {who}.",

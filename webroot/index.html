@@ -16593,6 +16593,7 @@ function infFixFor(tip) {
       return [{ kind: 'screen', screen: 'display' }];
     case 'lr_tip_awake_sync': case 'lr_tip_sync_loop': case 'lr_tip_sync_long':
       return [{ kind: 'screen', screen: 'sync' }].concat(pkg ? [{ kind: 'app', pkg: pkg }] : []);
+    case 'lr_tip_app_kept': return pkg ? [{ kind: 'app', pkg: pkg }] : [{ kind: 'screen', screen: 'battery' }];
     case 'lr_tip_awake_worker': case 'lr_tip_worker': case 'lr_tip_app':
       if (!pkg) return [{ kind: 'screen', screen: 'battery' }];
       return guarded ? [{ kind: 'app', pkg: pkg }] : [{ kind: 'bg', pkg: pkg }, { kind: 'app', pkg: pkg }];
@@ -24749,7 +24750,11 @@ function logReportTips(d, all) {
   const _wlUser = d.wl.filter(function (x) { return x.pkg && !logReportSystemPkg(x.pkg); })[0];
   if (_wlUser && _wlUser.sec >= 1200 && !_holderTipped[_wlUser.pkg]) {
     const v = { app: _wlUser.pkg, min: String(Math.round(_wlUser.sec / 60)), dur: logReportDur(Math.round(_wlUser.sec / 60)) };
-    if (cfg.wakelock_action === '1') tips.push({ ic: 'info', key: 'lr_tip_app', vars: v });
+    /* 06.12 report: "WhatsApp ... consider restricting its background activity". A messenger
+       (or a system package) is never restricted - by ASB or by this advice: it is named, and
+       pointed at its own settings, as the fix row already does. */
+    if (logReportSystemPkg(_wlUser.pkg) || INF_MSG_RE.test(_wlUser.pkg)) tips.push({ ic: 'info', key: 'lr_tip_app_kept', vars: v });
+    else if (cfg.wakelock_action === '1') tips.push({ ic: 'info', key: 'lr_tip_app', vars: v });
     else { v.set = Tcfg('wakelock_action', 'name', 'Act on Wakelocks'); tips.push({ ic: 'info', key: 'lr_tip_wl_enable', vars: v, op: { key: 'wakelock_action', value: '1' } }); }
   }
   /* test49: apps that keep waking a phone already in aggressive Doze are usually on the Doze
@@ -29973,6 +29978,7 @@ function logReportTipText(tip) {
     lr_tip_crash: 'There are crashes involving ASB code - please send an asbdiag log to the developer.',
     lr_tip_crashes: '{n} native crashes during the capture - details are in the full report.',
     lr_tip_app: '{app} kept the processor awake for {dur} over the recording, screen-on time included - consider restricting its background activity.',
+    lr_tip_app_kept: '{app} kept the processor awake for {dur} over the recording, screen-on time included. It is a messenger or a system app, so restricting its background work would delay its messages and calls - ASB leaves it alone. If that is more than you expect, check its own sync and notification settings.',
     lr_tip_wl_enable: '{app} kept the processor awake for {dur} over the recording, screen-on time included - turn on "{set}" in Settings and ASB will rein such apps in for you.',
     lr_tip_night_modem: 'Overnight the phone lost ~{pct}%/h - try "{set}" in Settings, it quiets the modem in your own sleeping hours.',
     lr_tip_night_doze: 'Overnight the phone lost ~{pct}%/h while "{set}" was Stock. Night-only Doze can defer background work during this window; timely notifications are not guaranteed to be unchanged.',
