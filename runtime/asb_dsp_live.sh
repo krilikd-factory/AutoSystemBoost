@@ -105,6 +105,11 @@ asb_dsp_live_explain() {
 #   where=idle      nothing plays on this route
 #   where=none      the effect is not in the dump
 # Then eff=<thread> eff_type=<type> play=<thread> play_type=<type> play_rate=<Hz>.
+# "Plays" means a music track where the dump lists tracks (issue #29): a thread whose active
+# tracks are only a notification, ringtone or alarm (stream type other than 3, usage other
+# than media or game) is not the music output, so a notification on the effect's mixer does
+# not hide music on an offload output. A dump without a track table keeps the older rule
+# (any output out of standby).
 #
 # V66 test36: with the ringtone option on, the attacher holds a second instance on the primary
 # output (/dev/.asb/dsp_ring: state=on io=<handle>; AudioFlinger names that thread AudioOut_<hex
@@ -147,6 +152,19 @@ asb_dsp_live_where() {
     /^[ \t]*Sample rate: [0-9]+/ { if (!(cur in rt)) { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); rt[cur] = v }; next }
     /Output devices?:/ { dev[cur] = dev[cur] " " $0; next }
     /- UUID: a5b10001-7e55-4c60-9f21-/ { effc[cur]++; next }
+    / (yes|no) / {
+      ai = 0
+      for (k = 1; k <= NF; k++) if ($k == "yes" || $k == "no") { ai = k; break }
+      if (ai) for (k = ai + 1; k + 4 <= NF; k++) {
+        if (length($k) != 8 || length($(k + 1)) != 8) continue
+        if ($k !~ /^[0-9A-Fa-f]+$/ || $(k + 1) !~ /^[0-9A-Fa-f]+$/ || $(k + 3) !~ /^[0-9]+$/) continue
+        trk[cur] = 1
+        u = tolower($(k + 4)); sub(/^0x/, "", u)
+        if ($ai == "yes" && ($(k + 3) == 3 || u == "1" || u == "e")) mus[cur] = 1
+        break
+      }
+      next
+    }
     END {
       eff = ""
       for (i = 1; i <= n; i++) {
@@ -161,14 +179,17 @@ asb_dsp_live_where() {
       else if (route == "speaker") re = "SPEAKER"
       else if (route == "wired") re = "WIRED|USB|HEADSET|HEADPHONE|LINE"
       if (eff == "") { print "where=none" (rs == "" ? "" : " ring=" rs " ring_th=" ringth); exit }
-      play = ""
+      play = ""; pm = ""
       for (i = 1; i <= n; i++) {
         x = ord[i]
         if (sb[x] != "no") continue
         if (re != "" && dev[x] != "" && dev[x] !~ re) continue
-        if (x == eff) { play = x; break }
+        if (trk[x] && !mus[x]) continue
+        if (x == eff) { play = x; pm = ""; break }
+        if (mus[x] && pm == "") pm = x
         if (play == "") play = x
       }
+      if (pm != "") play = pm
       if (play == "") w = "idle"
       else if (play == eff) w = "on_music"
       else if (typ[play] == "OFFLOAD") w = "offload"
