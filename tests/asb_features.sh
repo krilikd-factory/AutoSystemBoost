@@ -16566,6 +16566,43 @@ cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies
 exit "$fail"
 )
 
+t_dsp_abi_apply_aidl_pick() (
+# Issue #29: "dsp_effect_abi=aidl" looked only for bin/libasbdsp.so, which a release package does
+# not ship (it carries libasbdsp_v2/v3 and the legacy build), so the switch answered "not in this
+# build". It now picks like the installer: the newest versioned build, the generic name only when
+# no versioned one is there. Explicit aidl_vN and legacy keep their own file.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp abi apply aidl pick: $*" >&2; fail=1; }
+mk() { # $1 dir, then files under bin/
+  d="$1"; shift; mkdir -p "$d/bin" "$d/config"; : > "$d/config/governor.conf"
+  for x in "$@"; do printf '%s' "$x" > "$d/bin/$x"; done
+}
+ab() { MODDIR="$1" ASB_DSP_ABI_ACTIVE="$1/active" sh "$ROOT/runtime/asb_dsp_abi_apply.sh" "$2" 2>&1; }
+mk "$T/rel" libasbdsp_v2.so libasbdsp_v2_32.so libasbdsp_v3.so libasbdsp_v3_32.so libasbdsp_legacy.so libasbdsp_legacy_32.so
+out="$(ab "$T/rel" aidl)" || f "release package: aidl refused: $out"
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "64-bit pick is not the newest versioned build: $out"
+[ "$(cat "$T/rel/system/vendor/lib/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3_32.so ] || f "32-bit pick does not match the 64-bit one"
+printf '%s\n' "$out" | grep -qx 'library: libasbdsp_v3.so' || f "the staged file is not named: $out"
+[ "$(cat "$T/rel/active" 2>/dev/null)" = aidl ] || f "the active choice was not recorded"
+mk "$T/gen" libasbdsp.so libasbdsp_32.so
+ab "$T/gen" aidl >/dev/null || f "generic-only build: aidl refused"
+[ "$(cat "$T/gen/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp.so ] || f "generic-only build: wrong pick"
+mk "$T/both" libasbdsp.so libasbdsp_32.so libasbdsp_v3.so libasbdsp_v3_32.so
+ab "$T/both" aidl >/dev/null
+[ "$(cat "$T/both/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v3.so ] || f "a versioned build lost to the older generic copy"
+ab "$T/rel" aidl_v2 >/dev/null
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_v2.so ] || f "aidl_v2 no longer stages v2"
+ab "$T/rel" legacy >/dev/null
+[ "$(cat "$T/rel/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null)" = libasbdsp_legacy.so ] || f "legacy no longer stages the legacy build"
+mk "$T/none" libasbdsp_legacy.so
+out="$(ab "$T/none" aidl)" && f "no AIDL build at all was accepted"
+printf '%s\n' "$out" | grep -q 'not in this build' || f "no AIDL build: $out"
+[ "$fail" = 0 ] && echo "PASS dsp abi apply aidl pick: plain aidl stages the newest versioned build of a release package (64 and 32 bit), the generic copy only when alone, aidl_vN and legacy unchanged, a build with no AIDL library refused"
+[ "$fail" = 0 ]
+)
+
 t_dsp_follow_runtime() (
 # V66 test35: +30 dB on LHDC 192 kHz made no difference, DSP on or off. The global effect sat on
 # the 48 kHz mixer (state STARTING, "registered, enabled, not suspended") while Bluetooth played
@@ -16685,6 +16722,30 @@ grep -q "grep -E 'ASB (process|device|configure|reconfigure):'" "$ROOT/tools/asb
 grep -q 'LOG(WARNING) << "ASB device: count="' "$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp" || f "the effect does not log the device it was given"
 grep -q '<< " allowed=" << mDeviceAllowed << " dev_known="' "$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp" || f "the process trace does not say whether the output filter allows processing"
 case "$(w offload bt)" in "where=offload eff=AudioOut_25 eff_type=MIXER play=AudioOut_9D play_type=OFFLOAD play_rate=192000") ;; *) f "compress offload (05.12 log, type 4): $(w offload bt)" ;; esac
+# Issue #29: a notification on the effect's mixer is not the music. With a track table the
+# active tracks decide (stream type 3 or usage media/game is music); music on a speaker offload
+# output while a notification plays on the primary mixer is "offload", not "on_music".
+trk() { # $1 active $2 stream type $3 usage
+  printf '            %s %7s %s/%7s %7s %7s A 0x000 00000001 00000003  48000 %2s %3s  2  -inf     0     0     0\n' 12 "$1" 1234 10085 3449 42 "$2" "$3"
+}
+hdr='                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db'
+mkt() { # $1 file $2 primary track (st:usg or -) $3 offload track (st:usg or -) $4 offload standby
+  {
+    printf '%s\n' "Output thread 0xa, name AudioOut_25, tid 1, type 0 (MIXER):" "  Standby: no" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)" "  1 Tracks of which 1 are active" "$hdr"
+    [ "$2" = - ] || trk yes "${2%%:*}" "${2#*:}"
+    printf '%s\n' "${TB}Effect ID 7:" "${TB}${TB}Session State Registered Internal Enabled Suspended:" "${TB}${TB}0       2     y          n        y       n" "${TB}${TB}- UUID: a5b10001-7e55-4c60-9f21-415342445350"
+    printf '%s\n' "Output thread 0xb, name AudioOut_D, tid 2, type 4 (OFFLOAD):" "  Standby: $4" "  Sample rate: 44100 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)" "$hdr"
+    [ "$3" = - ] || trk yes "${3%%:*}" "${3#*:}"
+  } > "$1"
+}
+mkt "$T/tk_notif_off" 5:5 3:1 no
+case "$(w tk_notif_off speaker)" in "where=offload eff=AudioOut_25 eff_type=MIXER play=AudioOut_D play_type=OFFLOAD play_rate=44100") ;; *) f "a notification on the effect's mixer hid music on offload: $(w tk_notif_off speaker)" ;; esac
+mkt "$T/tk_ring_only" 2:6 - yes
+case "$(w tk_ring_only speaker)" in where=idle*) ;; *) f "a ringtone alone counted as music: $(w tk_ring_only speaker)" ;; esac
+mkt "$T/tk_music_mix" 3:1 - yes
+case "$(w tk_music_mix speaker)" in where=on_music*) ;; *) f "music on the effect's mixer: $(w tk_music_mix speaker)" ;; esac
+mkt "$T/tk_game" 3:e 5:5 no
+case "$(w tk_game speaker)" in where=on_music*) ;; *) f "a game (usage e) on the effect's mixer: $(w tk_game speaker)" ;; esac
 
 # The follow look, with the framework stubbed.
 run() { # $1 phase before the restart, $2 phase the new attacher leaves, $3 restarts already this hour
@@ -16702,7 +16763,7 @@ run() { # $1 phase before the restart, $2 phase the new attacher leaves, $3 rest
   printf '#!/bin/sh\necho launched >> %s/launch\necho %s > %s/phase\n' "$S" "$2" "$S" > "$S/att"
   chmod +x "$S/bin/"* "$S/att"
   if [ "$3" -gt 0 ]; then printf 'restarts=%s\nwin=%s\n' "$3" "$(date +%s)" > "$S/dev/follow"; fi
-  PATH="$S/bin:$PATH" MODDIR="$S/mod" ASB_DSP_FOLLOW_STATE="$S/dev/follow" ASB_DSP_ATTACH_BIN="$S/att" \
+  PATH="$S/bin:$PATH" MODDIR="$S/mod" ASB_DSP_FOLLOW_STATE="$S/dev/follow" ASB_DSP_ATTACH_BIN="${NOATT:-$S/att}" \
     ASB_DSP_FOLLOW_LOG="$S/events" ASB_DSP_OFFLOAD_STATE="$S/dev/offload" sh "$S/mod/runtime/asb_dsp_follow.sh" bt >/dev/null 2>&1
   wait
 }
@@ -16778,6 +16839,19 @@ grep -q 'action=dsp_offload_restored value=false' "$O/events" 2>/dev/null || f "
 n0="$(wc -l < "$O/props")"; rel offload_onmusic_0; [ "$(wc -l < "$O/props")" = "$n0" ] || f "release without state touched the property"
 rel offload_offload_0
 [ "$(cat "$T/run_offload_offload_0/offprop")" = false ] || f "release: an unset value comes back as false"
+# Issue #29: offload is a means to an attacher restart, so it is left alone when that restart
+# cannot happen - past the hourly limit or with no attacher binary.
+OFFPROP=false run offload offload 4
+O="$T/run_offload_offload_4"
+[ "$(st offload_offload_4 result)" = limit ] || f "offload past the limit: result $(st offload_offload_4 result)"
+[ "$(cat "$O/offprop")" = false ] || f "offload switched off although the hourly limit was reached"
+[ -f "$O/dev/offload" ] && f "offload state kept although nothing was switched"
+mv "$O" "$T/offload_limit"; mv "$T/run_offload_offload_0" "$T/offload_still"
+OFFPROP=false NOATT="$T/no-such-attacher" run offload offload 0
+O="$T/run_offload_offload_0"
+[ "$(st offload_offload_0 result)" = no_attacher ] || f "offload without attacher: result $(st offload_offload_0 result)"
+[ "$(cat "$O/offprop")" = false ] || f "offload switched off with no attacher to move the effect"
+[ -f "$O/dev/offload" ] && f "offload state kept with no attacher"
 grep -q '_dsp_on || { _dsp_offload_release; sleep 60; continue; }' "$ROOT/service.sh" || f "service.sh does not release offload when the DSP is off"
 grep -q '\[ "$_ra" = 0 \] && _dsp_offload_release' "$ROOT/service.sh" || f "service.sh does not release offload when the route is not selected"
 grep -q '\[ "$1" = enable \] && { _dsp_enable_mirror; _dsp_offload_back; }' "$ROOT/runtime/asb_audio_apply.sh" || f "turning the DSP off does not release offload"

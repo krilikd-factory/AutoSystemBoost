@@ -43,8 +43,17 @@ case "$_want" in
     _s64="$MODDIR/bin/libasbdsp_${_wv}.so"
     _s32="$MODDIR/bin/libasbdsp_${_wv}_32.so" ;;
   *)
+    # Plain "aidl" picks like the installer: the newest versioned build, the generic name
+    # only when no versioned one is shipped. A release package carries only libasbdsp_v*.so,
+    # so the generic name alone answered "not in this build" (issue #29).
     _s64="$MODDIR/bin/libasbdsp.so"
-    _s32="$MODDIR/bin/libasbdsp_32.so" ;;
+    _s32="$MODDIR/bin/libasbdsp_32.so"
+    for _vg in "$MODDIR"/bin/libasbdsp_v*.so; do
+      case "$_vg" in *_32.so) continue ;; esac
+      [ -f "$_vg" ] || continue
+      _s64="$_vg"
+      _s32="${_vg%.so}_32.so"
+    done ;;
 esac
 if [ ! -f "$_s64" ]; then
   echo "the $_want library is not in this build ($_s64 missing) - reinstall a build that ships both"
@@ -74,8 +83,9 @@ for _pair in "$_s64|$MODDIR/system/vendor/lib64/soundfx|/vendor/lib64/soundfx" \
 done
 
 [ "$_n" -gt 0 ] || { echo "could not stage the $_want library"; exit 1; }
-echo "$_want" > /data/adb/asb/dsp_effect_abi_active 2>/dev/null
+echo "$_want" > "${ASB_DSP_ABI_ACTIVE:-/data/adb/asb/dsp_effect_abi_active}" 2>/dev/null
 echo "staged the $_want effect ($_n lib(s)) - reboot to apply"
+echo "library: ${_s64##*/}"
 # V66 test35: no 32-bit copy is staged on a phone the installer found without a 32-bit ABI.
 if [ ! -f "$_s32" ] && [ -f "$MODDIR/abi32_not_installed" ]; then
   if [ -n "$(getprop ro.product.cpu.abilist32 2>/dev/null | tr -d ' ')" ]; then
