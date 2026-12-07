@@ -15066,6 +15066,17 @@ printf '%s\n' "$rep" | grep -q 'forced renegotiations (episodes, not lines): suc
 # The window below the maximum timed by the ledger (u=6113..6114), not by the 30 s poll.
 printf '%s\n' "$rep" | grep -q 'below the link maximum (helper ledger): boot aaaaaaaa u=6113..6114, 1s at 96000' || f "ledger-timed window: $rep"
 printf '%s\n' "$rep" | grep -q 'below the link maximum: 1s in 1 episode(s) (helper ledger)' || f "headline does not use the ledger timing: $rep"
+printf '%s\n' "$rep" | grep -q 'not tracked' && f "a capture with the helper's playback column said not tracked: $rep"
+# 06.12 logs: the helper off, every playback cell "-", and the line read "Bluetooth playback
+# observed: 0s" next to a Bluetooth route. Not tracked is not zero.
+mkdir -p "$T/off"
+{ printf '# epoch\tiso\tboot\tuptime\troute\tplayback\tcodec\tquality\trate\tcaps_max\twant_rate\toutcome\trearm\trearm_count\twatch\tlast_event\tstack_codec\n'
+  printf '1000\tx\tb1\t10\tspeaker\t-\tnone\t-\t-\t-\t?\t-\t-\t-\t0\t-\t-\n'
+  printf '1100\tx\tb1\t110\tbt\t-\tnone\t-\t-\t-\t?\t-\t-\t-\t0\t-\t-\n'
+  printf '1700\tx\tb1\t710\tspeaker\t-\tnone\t-\t-\t-\t?\t-\t-\t-\t0\t-\t-\n'; } > "$T/off/codec_timeline.tsv"
+rep_off="$(LK_OUT_DIR="$T/off"; lk_emit_codec_report)"
+printf '%s\n' "$rep_off" | grep -qx 'Bluetooth playback: not tracked (the codec helper is off, so no row says whether audio played; 600s on a Bluetooth route)' || f "helper off: $rep_off"
+printf '%s\n' "$rep_off" | grep -q 'Bluetooth playback observed: 0s' && f "helper off still reads as 0 s of playback: $rep_off"
 # Stack: one snapshot at start, none while nothing changes, one on a change.
 lk_stack_snapshot start; lk_stack_observe; lk_stack_observe
 [ "$(grep -c '^===== STACK' "$T/out/stack_timeline.txt")" = 1 ] || f "an unchanged stack wrote a snapshot"
