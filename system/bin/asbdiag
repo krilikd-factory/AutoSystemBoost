@@ -4921,8 +4921,19 @@ fi
 SEC "5a5. WAKELOCKS  (what is keeping the phone awake)"
 # The suspend figure above says the phone is not sleeping; this says who is doing it.
 # Without the name, "awake 73%" is a fact the user can do nothing with.
+# The snapshot is refreshed at most once an hour, only with the screen off, and survives a
+# reboot: 06.12 logs printed one from before the boot as if it were current. Say how old it is.
+_wlt_stale=1
 if [ -s /data/adb/asb/wakelock_top ]; then
-  NOTE "top sources holding the CPU (name | ms held | times taken):"
+  _wlt_m="$(stat -c %Y /data/adb/asb/wakelock_top 2>/dev/null)"; _wlt_now="$(date +%s 2>/dev/null)"
+  _wlt_up="$(cut -d. -f1 /proc/uptime 2>/dev/null)"; _wlt_age=""
+  case "$_wlt_m:$_wlt_now:$_wlt_up" in
+    *[!0-9:]*|:*|*::*|*:) ;;
+    *) _wlt_stale=0; _wlt_age="taken $(( (_wlt_now - _wlt_m) / 60 )) min ago"
+       if [ "$_wlt_m" -lt $(( _wlt_now - _wlt_up )) ]; then _wlt_stale=1; _wlt_age="$_wlt_age, snapshot from before this boot"
+       elif [ $(( _wlt_now - _wlt_m )) -gt 7200 ]; then _wlt_stale=1; fi ;;
+  esac
+  NOTE "top sources holding the CPU (name | ms held | times taken)${_wlt_age:+ - $_wlt_age}:"
   while IFS='|' read -r _wn _wa _wc; do
     [ -n "$_wn" ] || continue
     # Arithmetic only on digits.
@@ -4941,7 +4952,33 @@ if [ -s /data/adb/asb/wakelock_top ]; then
   NOTE "kernel sources (qup_uart, alarmtimer, wlan) are the hardware asking, not an app"
   NOTE "a package name here is an app you can restrict, uninstall or exempt yourself"
 else
-  NOTE "no snapshot yet - taken every 15 min, needs /sys/kernel/debug to be readable"
+  NOTE "no snapshot yet - ASB refreshes it at most once an hour, only while the screen is off"
+fi
+# Stale or missing snapshot: one bounded, read-only look at the kernel's wakeup sources now
+# (totals since this boot), so the section is not answered from another boot.
+if [ "${_wlt_stale:-1}" = 1 ]; then
+  _wls=""; _wls_src="${ASB_WAKEUP_SOURCES:-/sys/kernel/debug/wakeup_sources}"; _wls_cls="${ASB_WAKEUP_CLASS:-/sys/class/wakeup}"
+  if [ -r "$_wls_src" ]; then
+    _wls="$(head -n 3000 "$_wls_src" 2>/dev/null | awk 'NR == 1 {
+        for (i = 1; i <= NF; i++) { if ($i == "name") n = i; if ($i == "total_time") t = i; if ($i == "active_count") c = i }
+        next }
+      n && t && $t + 0 > 0 { printf "%s|%d|%s\n", $n, $t, (c ? $c : "") }' | sort -t'|' -k2 -rn | head -n 8)"
+  elif [ -d "$_wls_cls" ]; then
+    _wls="$(cd "$_wls_cls" 2>/dev/null && grep -H . ./*/name ./*/total_time_ms ./*/active_count 2>/dev/null | head -n 6000 | awk '{
+        i = index($0, ":"); k = substr($0, 1, i - 1); v = substr($0, i + 1)
+        d = k; sub(/\/[^\/]*$/, "", d); f = k; sub(/.*\//, "", f)
+        if (f == "name") nm[d] = v; else if (f == "total_time_ms") tt[d] = v; else if (f == "active_count") ac[d] = v }
+      END { for (d in nm) if (tt[d] + 0 > 0) printf "%s|%d|%s\n", nm[d], tt[d], ac[d] }' | sort -t'|' -k2 -rn | head -n 8)"
+  fi
+  if [ -n "$_wls" ]; then
+    NOTE "read now from the kernel, held since this boot (name | held | times taken):"
+    printf '%s\n' "$_wls" | while IFS='|' read -r _wn _wa _wc; do
+      case "$_wa" in ''|*[!0-9]*) continue ;; esac
+      P "    $_wn  ·  $(( _wa / 1000 ))s${_wc:+  ·  ${_wc}x}"
+    done
+  else
+    NOTE "kernel wakeup sources not readable now (neither debugfs nor /sys/class/wakeup)"
+  fi
 fi
 # Apps, resolved by uid. The kernel list above names sources; this names who asked.
 if [ -s /data/adb/asb/wakelock_apps ]; then
