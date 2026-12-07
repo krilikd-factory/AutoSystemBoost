@@ -982,7 +982,7 @@
       "name": "Zwischengespeicherte Apps einfrieren"
     },
     "dsp_ring": {
-      "desc": "Benötigt DSP-Lautheit oben. Macht Klingeltöne lauter: +3 oder +6 dB. Benachrichtigungen und Systemtöne laufen über denselben Ausgang und werden ebenfalls lauter; Musik und Anrufe bleiben unverändert. Nutzt die DSP-Klangeinstellungen und die oben gewählten Ausgänge; der Limiter verhindert Übersteuern.",
+      "desc": "Benötigt DSP-Lautheit oben. Klingeltöne, Benachrichtigungen und Systemtöne über den Lautsprecher des Telefons. Lautsprecher-EQ gibt ihnen die eigenen EQ-Bänder des Lautsprechers, auch während Musik über einen USB-DAC oder Bluetooth läuft; +3 oder +6 dB legen so viel Verstärkung obendrauf. Musik behält den EQ ihres eigenen Ausgangs, Anrufe werden nie bearbeitet, und ASB ändert nicht, wo Android einen Ton abspielt. Die zusätzliche Verstärkung entfällt, solange das Telefon heiß ist; der Limiter verhindert Übersteuern. Lautsprecher-EQ braucht die neu gebaute DSP-Bibliothek; mit einer älteren wirken +3/+6 dB wie bisher, mit dem EQ der Musik.",
       "name": "DSP Klingelton & Benachrichtigungen"
     },
     "anim_window": {
@@ -3780,6 +3780,11 @@
       "sysui": "Oberfläche neu starten",
       "camstock": "Kamera Standard",
       "diag": "Diagnose"
+    },
+    "dsp_ring": {
+      "eq": "Lautsprecher-EQ",
+      "3": "+3 dB",
+      "6": "+6 dB"
     }
   },
   "page_save": "Speichern",

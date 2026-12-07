@@ -982,7 +982,7 @@
       "name": "Congelar apps en caché"
     },
     "dsp_ring": {
-      "desc": "Requiere DSP Sonoridad arriba. Sube el tono de llamada: +3 o +6 dB. Las notificaciones y los sonidos del sistema usan la misma salida, así que también suben; la música y las llamadas no cambian. Usa los ajustes de tono del DSP y las salidas elegidas arriba; el limitador evita la saturación.",
+      "desc": "Necesita «Volumen DSP» activado arriba. Tonos de llamada, notificaciones y sonidos del sistema en el altavoz del teléfono. EQ del altavoz les da las bandas de ecualizador propias del altavoz, también mientras la música suena en un DAC USB o por Bluetooth; +3 o +6 dB añaden esa ganancia encima. La música conserva el ecualizador de su propia salida, las llamadas nunca se procesan y ASB no cambia dónde Android reproduce un sonido. La ganancia extra se retira mientras el teléfono está caliente; el limitador evita la saturación. EQ del altavoz necesita la biblioteca DSP recompilada; con una antigua, +3/+6 dB funcionan como antes, con el ecualizador de la música.",
       "name": "DSP Tono de llamada y notificaciones"
     },
     "anim_window": {
@@ -3780,6 +3780,11 @@
       "sysui": "Reiniciar interfaz",
       "camstock": "Cámara estándar",
       "diag": "Diagnóstico"
+    },
+    "dsp_ring": {
+      "eq": "EQ del altavoz",
+      "3": "+3 dB",
+      "6": "+6 dB"
     }
   },
   "page_save": "Guardar",

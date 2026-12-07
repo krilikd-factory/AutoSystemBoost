@@ -878,7 +878,7 @@
       }
     },
     "dsp_ring": {
-      "desc": "Needs DSP Loudness above. Makes ringtones louder: +3 or +6 dB. Notifications and system sounds play through the same output, so they get louder too; music and calls do not change. Uses the DSP tone settings and the outputs chosen above; the limiter keeps it from clipping.",
+      "desc": "Needs DSP Loudness above. Ringtones, notifications and system sounds on the phone's loudspeaker. Speaker EQ gives them the loudspeaker's own EQ bands, also while music plays on a USB DAC or Bluetooth; +3 or +6 dB add that much gain on top. Music keeps the EQ of its own output, calls are never processed, and ASB does not change where Android plays a sound. The extra gain is dropped while the phone is hot; the limiter keeps it from clipping. Speaker EQ needs the rebuilt DSP library; with an older one +3/+6 dB work as before, with the music's EQ.",
       "name": "DSP Ringtone & Notifications"
     }
   },
@@ -3591,6 +3591,11 @@
       "sysui": "Restart interface",
       "camstock": "Camera stock",
       "diag": "Diagnostics"
+    },
+    "dsp_ring": {
+      "eq": "Speaker EQ",
+      "3": "+3 dB",
+      "6": "+6 dB"
     }
   },
   "page_save": "Save",

@@ -142,16 +142,28 @@ _asb_dsp_advanced_publish() {
   _asb_dsp_advanced_prop rumble_hz "$_dv"
   # Ringtone (V66 test36): the attacher's second instance on the primary output, which carries
   # ringtones, notifications and system sounds. 3 or 6 dB, off = 0; never more than +6 dB.
+  # Issue #29: with a library that has the ringtone role the instance takes the loudspeaker's
+  # own EQ (spk_eq_*, below) whatever the music plays on; "eq" keeps that EQ with no extra gain
+  # (ring_eq=1). The extra gain is the loudspeaker's, so any heat step takes it away and leaves
+  # the EQ (asb_dsp_ring_decide); ring_requested_mb is what the minute check gives back.
   _dv="$(_cfg dsp_ring)"; case "$_dv" in 3) _dv=300 ;; 6) _dv=600 ;; *) _dv=0 ;; esac
+  _de=0; case "$(_cfg dsp_ring)" in eq|3|6) _de=1 ;; esac
+  _asb_dsp_advanced_prop ring_requested_mb "$_dv"
+  command -v asb_dsp_ring_decide >/dev/null 2>&1 && _dv="$(asb_dsp_ring_decide "$_dv")"
   _asb_dsp_advanced_prop ring_gain_mb "$_dv"
+  _asb_dsp_advanced_prop ring_eq "$_de"
+  _asb_publish_eq_bands speaker spk_eq
   _asb_publish_route_eq "$(getprop persist.asb.dsp.route 2>/dev/null)"
 }
 # The three EQ bands of one output (speaker, wired or bt) from governor.conf. Shared by every
 # apply and by "route-eq", which the DSP route watcher in service.sh runs when the music moves
 # to another output: the bands used to be published only at an apply, so moving from the
 # speaker to a USB DAC or to Bluetooth kept the speaker's EQ until the WebUI was opened.
-_asb_publish_route_eq() {
-  _eq_route="$1"
+_asb_publish_route_eq() { _asb_publish_eq_bands "$1" eq; }
+# _asb_publish_eq_bands <route> <prefix>: the route's bands as <prefix>_b<n>_*. "eq" is the media
+# route's set every instance reads; "spk_eq" is the loudspeaker's, read only in the ringtone role.
+_asb_publish_eq_bands() {
+  _eq_route="$1"; _eq_pre="$2"
   case "$_eq_route" in speaker|wired|bt) ;; *) _eq_route=speaker ;; esac
   _b=0
   while [ "$_b" -lt 3 ]; do
@@ -162,9 +174,9 @@ _asb_publish_route_eq() {
     _f="$(_dsp_int 40 "$_f" 16000 "$_fd")"
     _q="$(_dsp_int 3 "$_q" 40 10)"
     _g="$(_dsp_int -120 "$_g" 120 0)"
-    _asb_dsp_advanced_prop "eq_b${_b}_f" "$_f"
-    _asb_dsp_advanced_prop "eq_b${_b}_q_x100" "$((_q * 10))"
-    _asb_dsp_advanced_prop "eq_b${_b}_gain_mb" "$((_g * 10))"
+    _asb_dsp_advanced_prop "${_eq_pre}_b${_b}_f" "$_f"
+    _asb_dsp_advanced_prop "${_eq_pre}_b${_b}_q_x100" "$((_q * 10))"
+    _asb_dsp_advanced_prop "${_eq_pre}_b${_b}_gain_mb" "$((_g * 10))"
     _b=$((_b + 1))
   done
 }
@@ -190,6 +202,23 @@ if [ "$_mode" = "route-eq" ]; then
     *) echo "route eq: kept for route ${2:-none}"; exit 1 ;;
   esac
 fi
+
+# "probe-ring-eq" (plan X4 probe for dsp_ring=eq): the speaker EQ for ringtones needs a DSP
+# library and an attach daemon that both know the ringtone role (issue #29). Reads two files,
+# writes nothing.
+case "$_mode" in
+  probe-ring-eq)
+    _pr_lib=""
+    for _pr_c in ${ASB_DSP_LIB:-/vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so}; do
+      [ -f "$_pr_c" ] && { _pr_lib="$_pr_c"; break; }
+    done
+    [ -n "$_pr_lib" ] || { echo 'absent|no_dsp_library'; exit 1; }
+    grep -aq 'asb_role_v1=ring_speaker_eq' "$_pr_lib" 2>/dev/null || { echo 'absent|library_predates_ring_eq'; exit 1; }
+    grep -aq 'persist.asb.dsp.ring_eq' "${ASB_DSP_ATTACH_BIN:-/data/adb/asb/asb_dsp_attach}" 2>/dev/null \
+      || { echo 'absent|attacher_predates_ring_eq'; exit 1; }
+    echo 'ok|ring_role'
+    exit 0 ;;
+esac
 
 # A manual WebUI action is explicit consent to restore this selected policy after a reboot.
 # The internal `boot`/`mirror` modes must never create consent on their own.

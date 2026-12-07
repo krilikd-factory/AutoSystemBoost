@@ -33,3 +33,4 @@ auto_thresholds|auto_battery_low_pct,auto_battery_high_pct,night_quiet_hour_star
 saver_step|auto_battery_saver|battery|cmd:asb_battery_saver.sh probe|battery_saver.ledger; only a saver ASB switched on is switched off, a user's own saver is never touched|asb_features.sh:t_saver_step_b5
 night_maint|night_maint_enable|ui|cmd:asb_maintenance.sh probe|one-shot jobs that change no setting; Off stops future runs|asb_features.sh:t_night_maint_s3
 action_button|action_button|ui|conf:action_button|ASB setting read by action.sh; Stock is the report|asb_features.sh:t_action_button_s5
+ring_eq|dsp_ring=eq|audio|cmd:asb_audio_apply.sh probe-ring-eq|ASB setting the effect reads; nothing on the phone is written, Off or +3/+6 dB go back to the ringtone instance as before|asb_features.sh:t_dsp_ring_eq_runtime
