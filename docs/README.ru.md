@@ -360,9 +360,9 @@ bash tools/asb_source_regression.sh
 | ❓ **Вопрос** | Отметьте [@KRILIKD_AI](https://t.me/KRILIKD_AI) в [группе KRILIKD FACTORY](https://t.me/KRILIKD) или напишите ему в личку. |
 | 🐞 **Ошибка** | Соберите лог в WebUI ASB (**Логи → Отправить логи**) или приложите его в личке бота или в теме [Bugs](https://t.me/KRILIKD/3); бот ответит номером лога. Затем опишите ошибку в GitHub Issues нужного проекта ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/issues/new/choose) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/issues/new/choose)) и укажите этот номер. Логи к открытой задаче не прикладывайте. |
 | 💡 **Идея** | Тема [Offers/Предложения](https://t.me/KRILIKD/51) в группе. |
-| 🔒 **Уязвимость** | Приватно: **Report a vulnerability** во вкладке Security нужного репозитория ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/security) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security)). Никогда не публично. |
+| 🔒 **Уязвимость** | Приватно: **Report a vulnerability** во вкладке Security нужного репозитория ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/security) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security)). Никогда не публично. Подробнее: [SECURITY.md](../.github/SECURITY.md#-русский). |
 
-Что внутри лога, кто его видит и как удалить его раньше срока: [приватность логов](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md#-русский). Бот отвечает участникам группы.
+Что внутри лога, кто его видит и как удалить его раньше срока: [приватность логов](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md#-русский). Бот отвечает участникам группы. Открытые ошибки всех трёх проектов — `/bugs` в боте; когда задачу с номером вашего лога закроют, бот напишет об этом в группе. Как прислать правку: [CONTRIBUTING.md](../.github/CONTRIBUTING.md#-русский).
 
 ## ⭐ Поддержка проекта
 
