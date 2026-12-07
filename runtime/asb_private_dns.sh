@@ -72,7 +72,7 @@ _apply() {
     return 0
   fi
   mkdir -p "$STATE" 2>/dev/null
-  : > "$STATE/pdns.watch" 2>/dev/null
+  true > "$STATE/pdns.watch" 2>/dev/null
   if [ "${ASB_PDNS_NO_WATCH:-0}" != 1 ] && [ -f "$MODDIR/runtime/asb_net_routes.sh" ] && command -v ip >/dev/null 2>&1 \
      && ! pgrep -f "asb_net_routes.sh watch" >/dev/null 2>&1; then
     ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_routes.sh" watch >/dev/null 2>&1 & ) &
