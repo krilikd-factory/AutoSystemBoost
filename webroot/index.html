@@ -4555,6 +4555,8 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .bfx-chip.is-run { color: #8fe3ff; background: rgba(0,170,230,.14); border-color: rgba(90,200,255,.40); }
 .bfx-chip.is-wait { color: #ffd27a; background: rgba(255,180,40,.13); border-color: rgba(255,200,90,.40); }
 .bfx-chip.is-ok { color: #7dffc4; background: rgba(46,214,140,.18); border-color: rgba(96,242,178,.50); }
+.bfx-chip.is-bad { color: #ff9a9a; background: rgba(255,80,80,.13); border-color: rgba(255,120,120,.42); }
+.x2-ev { margin-inline-start: 6px; vertical-align: middle; }
 .bfx-desc { margin: 10px 0 12px; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
 /* webui-perf P6: the Interface look switch. The segment takes the card's width; the state line
  * under it turns the warm metric colour while the simplified look is shown. */
@@ -4659,6 +4661,7 @@ html[data-asb-theme="light"] .bfx-emblem { color: #08906c; }
 html[data-asb-theme="light"] .bfx-chip.is-ready, html[data-asb-theme="light"] .bfx-chip.is-ok { color: #06704f; }
 html[data-asb-theme="light"] .bfx-chip.is-run { color: #0a6f99; }
 html[data-asb-theme="light"] .bfx-chip.is-wait { color: #8a5a00; }
+html[data-asb-theme="light"] .bfx-chip.is-bad { color: #a32020; }
 html[data-asb-theme="light"] .bfx-step.is-ok .bfx-step-s { color: #06704f; }
 html[data-asb-theme="light"] .bfx-step.is-wait .bfx-step-s { color: #8a5a00; }
 html[data-asb-theme="light"] .bfx-step.is-fail .bfx-step-s { color: #b3261e; }
@@ -8333,6 +8336,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
         <div class="cfg-lang-pop cfg-configs-pop" id="cfgConfigsPop" role="menu" aria-labelledby="cfgConfigsBtn" hidden>
           <button class="save" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'save')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v10m0 0l-4-4m4 4l4-4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_profile_save_short">Save</span><span class="cm-h" data-i18n="cfg_cm_save_h">Save the current settings to a file</span></span></button>
           <button class="open" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'open')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_profile_load_short">Open</span><span class="cm-h" data-i18n="cfg_cm_open_h">Load settings from a saved file</span></span></button>
+          <button class="diff" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'diff')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 6h14M5 12h9M5 18h6M17 15l2 2 3-4"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="x3_menu">Changed</span><span class="cm-h" data-i18n="x3_menu_h">Every setting that differs from stock</span></span></button>
           <div class="cm-sep" role="separator"></div>
           <button class="reset" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'reset')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.2h3.2"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_smart_reset">Reset</span><span class="cm-h" data-i18n="cfg_cm_reset_h">Return all tweaks to defaults · asks first</span></span></button>
         </div>
@@ -13813,8 +13817,13 @@ const TWEAK_PROBE = {
   saver_step: { g:'battery', k:['auto_battery_saver'] },
   night_maint: { g:'ui', k:['night_maint_enable'] },
   action_button: { g:'ui', k:['action_button'] },
-  ring_eq: { g:'audio', k:['dsp_ring=eq'] }
+  ring_eq: { g:'audio', k:['dsp_ring=eq'] },
+  refresh_rate: { g:'feel', k:[] },
+  line_check: { g:'net', k:[] },
+  conn_passport: { g:'net', k:[] },
+  battery_passport: { g:'battery', k:[] }
 };
+const TWEAK_TITLE = { ui_scale:'uis_title', refresh_rate:'rr_title', line_check:'lc_title', conn_passport:'cp_title', battery_passport:'bp_title' };
 const ANIM_SPLIT_KEYS = ['anim_window', 'anim_transition', 'anim_animator'];
 let _tweakProbe = { loaded:false, fresh:false, why:'', rows:Object.create(null), running:false, autoRan:false };
 function tweakProbeParse(raw) {
@@ -13864,7 +13873,7 @@ function tweakHiddenOpts(key) {
   return out;
 }
 function tweakName(id) {
-  if (!TWEAK_PROBE[id].k.length) return T('uis_title', 'Screen size & text');
+  if (!TWEAK_PROBE[id].k.length) return T(TWEAK_TITLE[id] || 'uis_title', id);
   const k = TWEAK_PROBE[id].k[0].split('=')[0];
   const it = CFG_ITEMS.filter(function (x) { return x.key === k; })[0];
   return Tcfg(k, 'name', it ? it.name : k);
@@ -14263,6 +14272,243 @@ async function pdnsExclude() {
   await pdnsLoad();
 }
 
+/* Plan stage 4 (E2, N1, N6, B3, X2, X3, Y1, Y2): cards that read and measure and change nothing.
+ * runtime/asb_readouts.sh answers; a card shows only after its X4 probe passed. */
+function rdSh(a) { return 'sh ' + shQuote(MD + '/runtime/asb_readouts.sh') + ' ' + a; }
+async function rdRun(a) { try { return ((await run(rdSh(a))) || {}).stdout || ''; } catch (e) { return ''; } }
+function rdLines(o, tag) { return String(o || '').split(/\r?\n/).filter(function (l) { return l.indexOf(tag + '|') === 0; }).map(function (l) { return l.split('|'); }); }
+function rdWhen(s, d) { const t = new Date(Number(s) * 1000); return d ? t.toLocaleDateString() : t.toLocaleString(); }
+function rdUl(rows) {
+  const ul = bfxEl('ul', 'x4-list');
+  rows.forEach(function (r) { const li = bfxEl('li', 'x4-item'); li.appendChild(bfxEl('span', 'x4-name', r[0])); if (r[1]) li.appendChild(bfxEl('span', 'x4-why', r[1])); ul.appendChild(li); });
+  return ul;
+}
+function rdCard(list, id, icon, title, desc) {
+  const card = bfxEl('div', 'cfg-row bfx-card rd-card'), head = bfxEl('div', 'bfx-head'), em = bfxEl('div', 'bfx-emblem'), tt = bfxEl('div', 'bfx-titles');
+  card.id = id; em.innerHTML = techIcon(icon); head.appendChild(em);
+  tt.appendChild(bfxEl('div', 'bfx-title', title));
+  const chip = bfxEl('span', 'bfx-chip is-off'); chip.id = id + 'Chip'; chip.hidden = true; tt.appendChild(chip);
+  head.appendChild(tt); card.appendChild(head);
+  if (desc) card.appendChild(bfxEl('div', 'bfx-desc', desc));
+  const box = bfxEl('div'); box.id = id + 'List'; card.appendChild(box);
+  card.onclick = function (e) { e.stopPropagation(); };
+  list.appendChild(card);
+  return card;
+}
+function rdRows(id, rows, chip) {
+  const box = _el(id + 'List'), c = _el(id + 'Chip');
+  if (box) { box.textContent = ''; box.appendChild(rdUl(rows)); }
+  if (c && chip) { c.textContent = chip; c.hidden = false; }
+}
+/* E2: Android's own running time per refresh rate since the day (or the boot) began. */
+function rdRefreshCard(list) {
+  rdCard(list, 'rdRr', 'refresh_peak', T('rr_title', 'Time at each refresh rate'), T('rr_desc', ''));
+  cfgInfLater('rd_rr', async function () {
+    const L = rdLines(await rdRun('refresh-status'), 'rr'), s = L.filter(function (r) { return r[1] === 'since'; })[0];
+    const hz = L.filter(function (r) { return r[1] === 'hz' && +r[3] > 0; }).map(function (r) { return [+r[2], +r[3]]; }).sort(function (a, b) { return b[0] - a[0]; });
+    const on = hz.reduce(function (n, r) { return n + r[1]; }, 0), low = hz.reduce(function (n, r) { return n + (r[0] <= 60 ? r[1] : 0); }, 0);
+    const rows = hz.map(function (r) { return [r[0] + ' Hz', Math.round(r[1] * 100 / on) + '% · ' + logReportDur(Math.round(r[1] / 60000))]; });
+    if (on) rows.push([T('rr_low', '60 Hz and lower'), Math.round(low * 100 / on) + '%']);
+    rdRows('rdRr', on ? rows : [[T('rr_none', 'No screen-on time counted yet'), '']], s ? bfxT(s[3] === '1' ? 'rr_boot' : 'rr_since', '{t}', { t: rdWhen(s[2]) }) : '');
+  });
+}
+/* N1: a line check only from its button; on mobile data a second tap confirms the download. */
+let _lc = { busy:false, armed:0, o:'' };
+function lcRecs(o) {
+  return rdLines(o, 'line').filter(function (r) { return r[1] === 'rec'; })
+    .map(function (r) { return { t:+r[2], net:r[3], idle:+r[4] || 0, load:+r[5] || 0, kb:+r[6] || 0, cc:r[7] || '', q:r[8] || '' }; });
+}
+function lcNow() { return rdLines(_lc.o, 'line').filter(function (r) { return r[1] === 'now'; })[0] || []; }
+function lcFmt(r) {
+  const ms = function (v) { return v ? bfxT('lc_ms', '{n} ms', { n: v }) : '—'; };
+  return [ms(r.idle), ms(r.load), r.kb ? bfxT('lc_mbps', '{n} Mbit/s', { n: (r.kb / 1000).toFixed(1) }) : '—'];
+}
+function lcSet(r) { return Topt(r.cc || 'auto', 'net_congestion_' + r.net) + ' · ' + Topt(r.q || 'auto', 'net_qdisc_' + r.net); }
+function rdLineCard(list) {
+  const card = rdCard(list, 'rdLc', 'congestion', T('lc_title', 'Line check'), T('lc_desc', ''));
+  const note = bfxEl('div', 'cfg-x4-extra'), acts = bfxEl('div', 'bfx-actions'), b = bfxEl('button', 'bfx-btn bfx-primary');
+  note.id = 'rdLcNote'; card.appendChild(note);
+  b.type = 'button'; b.id = 'rdLcBtn'; b.onclick = function (e) { e.stopPropagation(); lcRun(); };
+  acts.appendChild(b); card.appendChild(acts);
+  lcPaint();
+  cfgInfLater('rd_lc', async function () { _lc.o = await rdRun('line-status'); lcPaint(); });
+}
+function lcPaint() {
+  const b = _el('rdLcBtn');
+  if (!b) return;
+  const now = lcNow(), recs = lcRecs(_lc.o).filter(function (r) { return r.net === now[2]; }), last = recs[recs.length - 1];
+  let rows = [[T('lc_never', 'No check on this kind of link yet'), '']];
+  if (last) {
+    const f = lcFmt(last), prev = recs.filter(function (r) { return r.cc !== last.cc || r.q !== last.q; }).pop();
+    rows = [[T('lc_idle', 'Delay at rest'), f[0]], [T('lc_load', 'Delay while downloading'), f[1]], [T('lc_speed', 'Download'), f[2]], [T('lc_set', 'Settings'), lcSet(last)]];
+    if (prev) rows.push([bfxT('lc_before', 'Before, with {s}', { s: lcSet(prev) }), lcFmt(prev).join(' · ')]);
+  }
+  rdRows('rdLc', rows, last ? rdWhen(last.t) : '');
+  _el('rdLcNote').textContent = last && (last.cc !== (now[3] || '') || last.q !== (now[4] || '')) ? T('lc_again', '') : '';
+  b.disabled = _lc.busy || !now[2] || now[2] === 'none';
+  b.textContent = _lc.busy ? T('lc_running', 'Checking…') : _lc.armed ? T('lc_confirm', 'Mobile data: up to 25 MB. Tap again') : T('lc_run', 'Check the line');
+}
+async function lcRun() {
+  if (_lc.busy) return;
+  const mob = lcNow()[2] === 'mobile';
+  if (mob && Date.now() - _lc.armed > 8000) { _lc.armed = Date.now(); lcPaint(); return; }
+  _lc.armed = 0; _lc.busy = true; lcPaint();
+  let r = null;
+  try { r = await asbRunDetached('lc', rdSh('line-run' + (mob ? ' mobile' : '')), 45000); } catch (e) { r = null; }
+  _lc.busy = false;
+  const res = (/^line\|result\|([a-z_]+)/m.exec((r && r.stdout) || '') || [])[1] || 'error';
+  if (res === 'ok') toast(T('lc_done', 'Check finished'), 'good');
+  else { uiSound('error'); toast(T('lc_fail', 'The check did not finish') + ' (' + res + ')', 'err'); }
+  _lc.o = await rdRun('line-status'); lcPaint(); rdEvidenceLoad();
+}
+/* N6: what this link is, and which settings of this section act on it now. */
+const CP_KEYS = { wifi: ['net_congestion_wifi', 'net_qdisc_wifi', 'wifi_powersave', 'net_wifi_leave', 'wifi_scan_throttle', 'pdns_wifi', 'wifi_country'],
+  mobile: ['net_congestion_mobile', 'net_qdisc_mobile', 'radio_policy_enable', 'night_modem_idle', 'net_lte_light', 'net_screen_off_lte', 'net_calls_2g', 'pdns_mobile'],
+  any: ['net_rps', 'net_txqueue', 'net_route_tune', 'net_mtu_probing'] };
+function rdConnCard(list) {
+  rdCard(list, 'rdCp', 'network', T('cp_title', 'This connection'), '');
+  cfgInfLater('rd_cp', async function () {
+    const kv = Object.create(null), rows = [], use = ' · ' + T('cp_in_use', 'in use');
+    rdLines(await rdRun('conn-status'), 'cp').forEach(function (r) { kv[r[1]] = r[2]; });
+    const f = +kv.wifi_freq || 0, j = function (a) { return a.filter(Boolean).join(' · '); };
+    if (f) rows.push(['Wi-Fi' + (kv.transport === 'wifi' ? use : ''), j([(f < 3000 ? '2.4' : f < 5925 ? '5' : '6') + ' GHz', kv.wifi_width && kv.wifi_width + ' MHz',
+      { '11n': 'Wi-Fi 4', '11ac': 'Wi-Fi 5', '11ax': 'Wi-Fi 6', '11be': 'Wi-Fi 7' }[kv.wifi_std] || kv.wifi_std, kv.wifi_rssi && kv.wifi_rssi + ' dBm', kv.wifi_tx && kv.wifi_tx + '/' + (kv.wifi_rx || '—') + ' Mbit/s'])]);
+    if (kv.cell_rat) rows.push([T('cp_mobile', 'Mobile network') + (kv.transport === 'mobile' ? use : ''), j([kv.cell_rat, kv.cell_band, kv.cell_rsrp && 'RSRP ' + kv.cell_rsrp + ' dBm',
+      kv.cell_rsrq && 'RSRQ ' + kv.cell_rsrq + ' dB', kv.cell_sinr && 'SINR ' + kv.cell_sinr + ' dB', kv.cell_level && bfxT('cp_level', 'level {n} of 4', { n: kv.cell_level })])]);
+    if (!rows.length) rows.push([T('cp_none', 'No connection'), '']);
+    const keys = CP_KEYS[kv.transport] ? CP_KEYS[kv.transport].concat(CP_KEYS.any) : [], hid = cfgGroupHiddenKeys('net');
+    const on = CFG_ITEMS.filter(function (it) { return keys.indexOf(it.key) >= 0 && hid.indexOf(it.key) < 0 && cfgIsActive(it, _cfgVals[it.key] !== undefined ? _cfgVals[it.key] : it.def); });
+    if (keys.length) rows.push([T('cp_tweaks', 'ASB settings acting on this link'), on.map(function (it) { return Tcfg(it.key, 'name', it.name); }).join(', ') || T('cp_tweaks_none', 'none, all at stock')]);
+    rdRows('rdCp', rows);
+  });
+}
+/* B3: wear, the weekly capacity record and the two counters of the five-minute pass. */
+function rdBattCard(list) {
+  rdCard(list, 'rdBp', 'battery_cell', T('bp_title', 'Battery passport'), T('bp_desc', ''));
+  cfgInfLater('rd_bp', async function () {
+    const L = rdLines(await rdRun('batt-status'), 'bp'), kv = Object.create(null), rows = [];
+    L.forEach(function (r) { kv[r[1]] = r.slice(2); });
+    const mah = function (u) { return Math.round(+u / 1000) + ' mAh'; }, full = kv.charge_full && +kv.charge_full[0], des = kv.charge_full_design && +kv.charge_full_design[0];
+    if (kv.cycle_count) rows.push([T('bp_cycles', 'Charge cycles'), kv.cycle_count[0]]);
+    if (full && des) rows.push([T('bp_cap', 'Capacity now'), mah(full) + ' / ' + mah(des) + ' · ' + Math.round(full * 100 / des) + '%']);
+    const h = L.filter(function (r) { return r[1] === 'hist'; }).slice(-6);
+    if (h.length) rows.push([T('bp_hist', 'Weekly record'), h.map(function (r) { return rdWhen(r[2], 1) + ' ' + mah(r[3]); }).join(' · ')]);
+    if (kv.counters) rows.push([T('bp_hot', 'At 40 °C or more'), logReportDur(Math.round(kv.counters[0] / 60))], [T('bp_high', 'At 90% charge or more'), logReportDur(Math.round(kv.counters[1] / 60))]);
+    else rows.push([T('bp_wait', 'The counters start with the next check'), '']);
+    rdRows('rdBp', rows, kv.counters ? bfxT('bp_since', '{t}', { t: rdWhen(kv.counters[2], 1) }) : '');
+  });
+}
+/* X2: a mark on the rows this phone has measured - the line check for the Download Speed rows,
+ * the refresh-rate days for two LTPO rows. Fewer than two measurements a side: "not checked". */
+const X2_KEYS = { net_congestion_wifi: ['wifi', 'cc'], net_qdisc_wifi: ['wifi', 'q'], net_congestion_mobile: ['mobile', 'cc'], net_qdisc_mobile: ['mobile', 'q'],
+  ltpo_force: ['hz', 2], ltpo_idle_speed: ['hz', 3] };
+let _x2 = '';
+function x2Med(a) { a = a.slice().sort(function (x, y) { return x - y; }); return a.length ? a[a.length >> 1] : 0; }
+function x2Split(rows, f, cur) {
+  const A = rows.filter(function (r) { return f(r) === cur; }).slice(-5), B0 = rows.filter(function (r) { return f(r) !== cur; });
+  const o = B0.length ? f(B0[B0.length - 1]) : '';
+  return [A, B0.filter(function (r) { return f(r) === o; }).slice(-5), o];
+}
+function x2Verdict(key) {
+  const k = X2_KEYS[key], it = CFG_ITEMS.find(function (x) { return x.key === key; }), dv = String(it.def), cur = String(_cfgVals[key] !== undefined ? _cfgVals[key] : dv), m = function (a, f) { return x2Med(a.map(f)); };
+  let s, up = false, dn = false;
+  if (k[0] === 'hz') {
+    const days = rdLines(_x2, 'rrday').filter(function (r) { return r[4] === '0'; }).map(function (r) {
+      let on = 0, low = 0;
+      String(r[6] || '').split(',').forEach(function (p) { const q = p.split(':'), ms = +q[1] || 0; on += ms; if (+q[0] <= 60) low += ms; });
+      return { v: r[k[1]], on: on, low: on ? low * 100 / on : 0 };
+    }).filter(function (d) { return d.on >= 1800000; });
+    s = x2Split(days, function (d) { return d.v || dv; }, cur);
+    const d = m(s[0], function (x) { return x.low; }) - m(s[1], function (x) { return x.low; });
+    up = d >= 5; dn = d <= -5;
+  } else {
+    s = x2Split(lcRecs(_x2).filter(function (r) { return r.net === k[0] && r.kb > 0; }), function (r) { return r[k[1]] || dv; }, cur);
+    const la = m(s[0], function (r) { return r.load; }), lb = m(s[1], function (r) { return r.load; }), sa = m(s[0], function (r) { return r.kb; }), sb = m(s[1], function (r) { return r.kb; });
+    up = (la && lb && la <= lb * 0.85) || sa >= sb * 1.15; dn = (la && lb && la >= lb * 1.15) || sa <= sb * 0.85;
+  }
+  if (s[0].length < 2 || s[1].length < 2) return ['none', T('x2_why_none', 'Not enough measurements on this phone yet')];
+  return [up && !dn ? 'ok' : dn && !up ? 'bad' : 'same', bfxT(k[0] === 'hz' ? 'x2_why_hz' : 'x2_why_net', '{a} / {b}', { a: s[0].length, b: s[1].length, o: cfgValLabel(s[2], key) })];
+}
+function rdEvidencePaint() {
+  const list = _el('cfgList');
+  if (!list || !_x2) return;
+  Object.keys(X2_KEYS).forEach(function (key) {
+    const nm = list.querySelector('.cfg-row[data-key="' + key + '"] .cfg-name');
+    if (!nm || !tweakProbeOk(X2_KEYS[key][0] === 'hz' ? 'refresh_rate' : 'line_check')) return;
+    const old = nm.querySelector('.x2-ev'), r = x2Verdict(key);
+    if (old) old.remove();
+    const c = bfxEl('span', 'bfx-chip x2-ev is-' + { ok: 'ok', bad: 'bad', same: 'wait', none: 'off' }[r[0]], T('x2_' + r[0], r[0]));
+    c.title = r[1];
+    nm.appendChild(c);
+  });
+}
+async function rdEvidenceLoad() { _x2 = await rdRun('evidence'); rdEvidencePaint(); }
+function rdHook(list, g, s) {
+  if (g === 'net' && !s && tweakProbeOk('conn_passport')) rdConnCard(list);
+  if (g === 'net' && s === 'speed' && tweakProbeOk('line_check')) rdLineCard(list);
+  if (g === 'feel' && s === 'feel' && tweakProbeOk('refresh_rate')) rdRefreshCard(list);
+  if (g === 'battery' && s === 'charging' && tweakProbeOk('battery_passport')) rdBattCard(list);
+  if ((g === 'net' || g === 'feel') && !s) cfgInfLater('rd_x2', rdEvidenceLoad);
+}
+/* X3: every setting that differs from stock, with the stock value and a way back to it. */
+function x3Base(it) { return it.stock !== undefined ? it.stock : it.def; }
+function x3Val(it, v) {
+  if (it.type === 'range') { const l = cfgRangeLabelX4(it.key, parseInt(v, 10)); return l !== null ? l : String(v); }
+  return cfgValLabel(v, it.key);
+}
+function x3Items() {
+  let hid = [];
+  CFG_GROUPS.forEach(function (g) { hid = hid.concat(cfgGroupHiddenKeys(g.id)); });
+  return CFG_ITEMS.filter(function (it) {
+    const cur = _cfgVals[it.key] !== undefined ? _cfgVals[it.key] : it.def;
+    return cfgGroupOf(it.key) && hid.indexOf(it.key) < 0 && String(cur) !== String(x3Base(it)) && (it.type === 'bool' || cfgIsActive(it, cur));
+  });
+}
+function x3Render(list) {
+  const items = x3Items();
+  list.appendChild(bfxEl('div', 'bfx-desc x3-head', items.length ? bfxT('x3_count', '{n}', { n: items.length }) : T('x3_none', 'Every setting is at stock.')));
+  items.forEach(function (it) {
+    cfgRenderRow(list, it, true);
+    const x = x4RowExtra(list, it.key), base = String(x3Base(it));
+    if (!x) return;
+    x.appendChild(bfxEl('div', '', bfxT('x3_stock', 'Stock: {v}', { v: x3Val(it, base) })));
+    const b = bfxEl('button', 'bfx-btn bfx-secondary', T('x3_revert', 'Back to stock'));
+    b.type = 'button'; b.onclick = async function (e) { e.stopPropagation(); b.disabled = true; await cfgSet(it.key, base, b); if (_cfgGroup === 'diff') cfgRender(); };
+    x.appendChild(b);
+  });
+}
+/* Y1: night drain before and after each wakeup rule, from the proven nights of the drain meter. */
+function y1Block(card, wb) {
+  const names = wb.savedAlways.concat(wb.savedSleep), im = (_kernelPanel.impact || []).filter(function (r) { return names.indexOf(r[1]) >= 0; });
+  if (!im.length) return;
+  const sec = bfxEl('div', 'kernel-rule-section'), p = function (x) { return (x / 100).toFixed(2); };
+  sec.appendChild(bfxEl('div', 'kernel-observe-title', T('y1_title', 'Night drain before and after each rule')));
+  sec.appendChild(rdUl(im.map(function (r) {
+    const nb = +r[3], na = +r[5];
+    return [r[1], !(+r[2]) ? T('y1_old', 'added before ASB kept rule dates') : nb < 3 || na < 3 ? bfxT('y1_few', '{b} / {a}', { b: nb, a: na })
+      : bfxT('y1_v', '{x} → {y}', { x: p(r[4]), y: p(r[6]), b: nb, a: na })];
+  })));
+  card.appendChild(sec);
+}
+/* Y2: what the KRILIKD kernel would add here. The tokens are the ones its caps file announces
+ * (tests/fixtures/krilikd/caps/current.txt); a feature this kernel already has is not listed. */
+const KRILIKD_FEATS = ['BORE', 'ADIOS', 'AWL', 'ENERGY'];
+function y2Missing() {
+  const k = _kernelPanel, tok = String(k.kcaps || '').split(/\s+/), c = k.controls && k.controls.kernel_bore;
+  return KRILIKD_FEATS.filter(function (t) {
+    return tok.indexOf(t) < 0 && (t === 'BORE' ? !c || c.state === 'not_exposed' : t === 'ADIOS' ? (ASB_IO_SCHEDULERS || []).indexOf('adios') < 0 : t === 'AWL' ? !k.wakeup || k.wakeup.node === 'not_exposed' : true);
+  });
+}
+function y2Block(card) {
+  const miss = _kernelPanel.loaded ? y2Missing() : [];
+  if (!miss.length) return;
+  const sec = bfxEl('div', 'kernel-rule-section');
+  sec.appendChild(bfxEl('div', 'kernel-observe-title', T('y2_title', 'With the KRILIKD kernel this phone would also get')));
+  sec.appendChild(rdUl(miss.map(function (t) { return [T('y2_' + t.toLowerCase(), t), '']; })));
+  const b = bfxEl('button', 'bfx-btn bfx-secondary', T('y2_link', 'KRILIKD kernel releases')); b.type = 'button';
+  b.onclick = function (e) { e.stopPropagation(); run('am start -a android.intent.action.VIEW -d ' + shQuote('https://github.com/krilikd-factory/KRILIKD-KERNEL/releases')); };
+  sec.appendChild(b); card.appendChild(sec);
+}
 const CFG_ITEMS = [
   { key:'audio_profile', type:'seg', def:'stock', opts:['eq_compat','stock','hifi'], name:'Audio Profile',
     desc:'Who processes the sound. EQ-friendly hands the signal to an external EQ/ViPER untouched. Hi-Fi turns UHQA on for when you run no EQ. Stock keeps just the base tweaks. Applies without a reboot.' },
@@ -14762,7 +15008,9 @@ const CFG_EXTRA_GROUPS = {
   infirmary: { id:'infirmary', icon:'pharmacy', name:'Infirmary', ru:'\u041B\u0435\u0447\u0435\u0431\u043D\u0438\u0446\u0430' },
   evolution: { id:'evolution', icon:'atom', name:'Evolution Engine', ru:'\u0414\u0432\u0438\u0436\u043E\u043A \u042D\u0432\u043E\u043B\u044E\u0446\u0438\u0438' },
   /* Smart V8 stage 4 (G5): reached from the Evolution page and from Smart's records sheet. */
-  smartlog: { id:'smartlog', icon:'atom', name:'What Smart changed', ru:'\u0427\u0442\u043E \u0421\u043C\u0430\u0440\u0442 \u0438\u0437\u043C\u0435\u043D\u0438\u043B' }
+  smartlog: { id:'smartlog', icon:'atom', name:'What Smart changed', ru:'\u0427\u0442\u043E \u0421\u043C\u0430\u0440\u0442 \u0438\u0437\u043C\u0435\u043D\u0438\u043B' },
+  /* Plan X3: every setting that differs from stock, reached from the Configs menu. */
+  diff: { id:'diff', icon:'switches', name:'Changed from stock', ru:'\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u043E' }
 };
 function cfgGroupMeta(id) { return CFG_GROUPS.filter(x => x.id === id)[0] || CFG_EXTRA_GROUPS[id] || null; }
 // Where each tunable lives. BG_TRIM and cool_gaming sit under Battery rather than their
@@ -15749,6 +15997,7 @@ function cfgConfigsMenuAction(e, kind) {
   if (kind === 'save') cfgExport();
   else if (kind === 'open') cfgImport();
   else if (kind === 'reset') cfgResetDialogOpen();
+  else if (kind === 'diff') { uiSound('nav'); cfgShowGroup('diff'); }
 }
 
 /* V66 test30: the Evolution Engine page - a screen of its own, like the Infirmary. One read of
@@ -18278,6 +18527,7 @@ function cfgRenderParametricEqCard(list) {
 function cfgRenderGroup(list, groupId) {
   if (groupId === 'evolution') { evolutionPageRender(list); return; }
   if (groupId === 'smartlog') { smartLogPageRender(list); return; }
+  if (groupId === 'diff') { x3Render(list); return; }
   if (groupId === 'kernel') kernelPanelEnsure();
   const _x4h = typeof tweakHiddenKeys === 'function' ? tweakHiddenKeys(groupId) : [];
   const items = CFG_ITEMS.filter(it => cfgGroupOf(it.key) === groupId && _x4h.indexOf(it.key) < 0);
@@ -18285,6 +18535,7 @@ function cfgRenderGroup(list, groupId) {
   if (!sections) { items.forEach(it => cfgRenderRow(list, it, false)); return; }
   const rendered = {}, navItems = [];
   if (groupId === 'infirmary') cfgRenderInfirmaryHero(list);
+  rdHook(list, groupId, '');
   sections.forEach(section => {
     const sectionItems = section.keys.map(key => items.find(it => it.key === key)).filter(Boolean);
     // A section may host a custom card with no ordinary rows (the Infirmary's Battery Fix);
@@ -18354,6 +18605,7 @@ function cfgRenderGroup(list, groupId) {
     if (groupId === 'battery' && section.id === 'standby') cfgRenderNotifCard(list);
     if (groupId === 'iface' && section.id === 'speed' && typeof tweakProbeOk === 'function' && tweakProbeOk('anim_split')) { cfgRenderAnimPresetCard(list); cfgRenderAnimPreviewCard(list); }
     if (groupId === 'net' && section.id === 'dns' && typeof cfgRenderPdnsCard === 'function') cfgRenderPdnsCard(list);
+    rdHook(list, groupId, section.id);
     if (groupId === 'camera' && section.id === 'perf' && typeof cfgRenderCameraShootCard === 'function') cfgRenderCameraShootCard(list);
   });
   // Future cards still appear rather than silently disappearing when a maintainer forgets
@@ -19309,7 +19561,9 @@ async function kernelPanelLoad(force) {
   try {
     const kParts = [
       ['controls', 'sh ' + shQuote(MD + '/runtime/asb_kernel_controls.sh') + ' status'],
-      ['wakeup', 'sh ' + shQuote(MD + '/runtime/asb_wakeup_blocker.sh') + ' status']
+      ['wakeup', 'sh ' + shQuote(MD + '/runtime/asb_wakeup_blocker.sh') + ' status'],
+      ['impact', 'sh ' + shQuote(MD + '/runtime/asb_wakeup_blocker.sh') + ' impact'],
+      ['kcaps', "sed -n 's/^tokens=//p' /sys/kernel/krilikd/caps 2>/dev/null; true"]
     ];
     b = await (typeof asbRunBatchDetached === 'function' ? asbRunBatchDetached('kernel', kParts, 30000) : runBatch(kParts));
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
@@ -19319,6 +19573,8 @@ async function kernelPanelLoad(force) {
   const hadWakeup = !!_kernelPanel.wakeup;
   _kernelPanel.wakeup = b && b.wakeup && b.wakeup.errno === 0 ? kernelWakeupParse(b.wakeup.stdout) : null;
   if (!_wbBusy && (_kernelPanel.wakeup && !hadWakeup || force)) _wbDraft = null;
+  _kernelPanel.impact = rdLines(b && b.impact && b.impact.stdout, 'wakeup_impact');
+  _kernelPanel.kcaps = b && b.kcaps ? String(b.kcaps.stdout || '').trim() : '';
   _kernelPanel.loaded = true;
   _kernelPanel.loading = false;
   if (b && b.controls && b.controls.errno === 0 && typeof hubExtrasSave === 'function')
@@ -19529,6 +19785,7 @@ function cfgRenderKernelControlsHelp(list) {
     more.push(bfxEl('div', 'kernel-why kernel-absent-note', T('kernel_absent_hrtimer', 'High-resolution Timer Migration is hidden: this kernel has no separate switch for it. Timer migration above already moves high-resolution timers too, so setting that one is enough.')));
   }
   kernelMoreBlock(card, 'help', more);
+  y2Block(card);
   const actions = bfxEl('div', 'bfx-actions kernel-controls-actions');
   actions.appendChild(kernelRefreshButton('kernelControlsRefresh'));
   const diagnostics = bfxEl('button', 'bfx-btn bfx-secondary', T('kernel_open_diagnostics', 'Open Device Diagnostics'));
@@ -19855,6 +20112,7 @@ function cfgRenderWakeupBlockerCard(list) {
   const sleepSection = bfxEl('div', 'kernel-rule-section'); sleepSection.id = 'kernelWakeupSleepRules';
   sleepSection.appendChild(bfxEl('div', 'kernel-observe-title kernel-sleep-title', T('kernel_wb_sleep_title', 'Blocked only while the screen is off')));
   kernelWakeupChipList(sleepSection, kernelWakeupDraft('sleep'), true, 'sleep'); card.appendChild(sleepSection);
+  if (wb) y1Block(card, wb);
   const expected = wb ? (wb.screen === 'off' ? wb.savedAlways.concat(wb.savedSleep) : wb.savedAlways).filter(function (n, i, a) { return a.indexOf(n) === i; }) : [];
   const same = wb && JSON.stringify(expected) === JSON.stringify(wb.current);
   const meta = bfxEl('div', 'kernel-meta');

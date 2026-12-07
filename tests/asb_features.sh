@@ -20152,6 +20152,89 @@ ASB_WAKEUP_NOW=2000000 wb set --sleep sl1 >/dev/null 2>&1 || true
 echo 'PASS wakeup impact Y1: nights kept, rule dates kept, before/after averages without the night across the change'
 )
 
+t_stage4_webui_contract() (
+# Plan stage 4 in the WebUI: the read-only cards are wired into their sections behind their
+# probes, the Kernel page asks the blocker for impact and reads the KRILIKD tokens, the KRILIKD
+# features named are exactly the ASB-relevant tokens the kernel announces, X3 is reachable from
+# the Configs menu, the strings exist in 13 languages, and the X2/X3/Y2 logic works on data.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_s4ui.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL stage 4 WebUI: $*" >&2; exit 1; }
+python3 - "$ROOT" "$T/blk.js" <<'PY' || fail 'static contract'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
+a = h.index('/* Plan stage 4 (E2, N1, N6, B3, X2, X3, Y1, Y2)'); b = h.index('const CFG_ITEMS = [', a); blk = h[a:b]
+pathlib.Path(sys.argv[2]).write_text(blk, encoding='utf-8')
+assert 'setInterval' not in blk and 'setTimeout' not in blk, 'a timer in the stage 4 block'
+for s in ("rdHook(list, groupId, '');", 'rdHook(list, groupId, section.id);', "if (groupId === 'diff') { x3Render(list); return; }",
+          "['impact', 'sh ' + shQuote(MD + '/runtime/asb_wakeup_blocker.sh') + ' impact']", "/sys/kernel/krilikd/caps",
+          'if (wb) y1Block(card, wb);', 'y2Block(card);', "cfgConfigsMenuAction(event,'diff')", "kind === 'diff') { uiSound('nav'); cfgShowGroup('diff'); }",
+          "diff: { id:'diff'", '.bfx-chip.is-bad'):
+    assert s in h, s
+for g, sec, fn, probe in (('net', '', 'rdConnCard', 'conn_passport'), ('net', 'speed', 'rdLineCard', 'line_check'),
+                          ('feel', 'feel', 'rdRefreshCard', 'refresh_rate'), ('battery', 'charging', 'rdBattCard', 'battery_passport')):
+    assert re.search(r"g === '%s' && %s && tweakProbeOk\('%s'\)\) %s\(list\)" % (g, "!s" if not sec else "s === '%s'" % sec, probe, fn), blk), fn
+tok = re.search(r'(?m)^tokens=(.*)$', (root / 'tests/fixtures/krilikd/caps/current.txt').read_text()).group(1).split()
+feats = re.findall(r"'([A-Z]+)'", re.search(r'const KRILIKD_FEATS = \[([^\]]*)\]', blk).group(1))
+assert set(feats) <= set(tok) and set(tok) - set(feats) == {'RK', 'EXECGATE', 'SUSFS', 'NOMOUNT'}, (feats, tok)
+keys = set(re.findall(r"\bT\('([a-z0-9_]+)'", blk)) | set(re.findall(r"\bbfxT\('([a-z0-9_]+)'", blk))
+keys = {k for k in keys if not k.endswith('_')}
+keys |= {'x2_ok', 'x2_bad', 'x2_same', 'x2_none', 'x3_menu', 'x3_menu_h', 'grp_diff'} | {'y2_' + f.lower() for f in feats}
+for t in ('rr', 'lc', 'cp', 'bp'): keys.add(t + '_title')
+langs = sorted((root / 'webroot/i18n').glob('*.json')); assert len(langs) == 13
+en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
+for f in langs:
+    d = json.loads(f.read_text(encoding='utf-8'))
+    for k in sorted(keys):
+        assert isinstance(d.get(k), str) and d[k].strip(), (f.stem, k)
+        assert sorted(re.findall(r'\{\w+\}', d[k])) == sorted(re.findall(r'\{\w+\}', en[k])), (f.stem, k)
+assert 'speed.cloudflare.com' in en['lc_desc'] and '25' in en['lc_desc'] and '25' in en['lc_confirm'], 'the check must name its host and size'
+assert 'estimate' in en['bp_desc'], 'the battery card must say the capacity is an estimate'
+PY
+command -v node >/dev/null 2>&1 || { echo 'SKIP stage 4 WebUI logic: no node'; echo 'PASS stage 4 WebUI: static contract'; exit 0; }
+cat > "$T/run.js" <<'JS'
+const fs = require('fs');
+const blk = fs.readFileSync(process.argv[2], 'utf8');
+let bad = 0; const ok = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const I = { T: (k, fb) => fb, bfxT: (k, fb, v) => k + JSON.stringify(v || {}), cfgValLabel: v => 'L' + v, Topt: v => v, tweakProbeOk: () => true,
+  CFG_ITEMS: [{ key:'net_congestion_wifi', type:'seg', def:'auto' }, { key:'ltpo_force', type:'bool', def:'0', stock:'0' }, { key:'wifi_powersave', type:'bool', def:'0' },
+    { key:'anim_speed', type:'range', def:-1 }],
+  _cfgVals: {}, _kernelPanel: {}, ASB_IO_SCHEDULERS: [], CFG_GROUPS: [{ id:'net' }], cfgGroupHiddenKeys: () => [], cfgGroupOf: () => 'net',
+  cfgIsActive: (it, cur) => it.key === 'anim_speed' ? !(cur == -1 || cur == 6) : String(cur) !== String(it.stock !== undefined ? it.stock : it.def) };
+const f = new Function(...Object.keys(I), blk + '\nreturn { x2Verdict, set: v => { _x2 = v; }, x3Items, y2Missing };');
+const api = f(...Object.values(I));
+const rec = (t, idle, load, kb, cc) => 'line|rec|' + t + '|wifi|' + idle + '|' + load + '|' + kb + '|' + cc + '|fq|' + cc;
+I._cfgVals.net_congestion_wifi = 'bbr';
+api.set([rec(1, 20, 200, 20000, ''), rec(2, 20, 210, 21000, 'auto'), rec(3, 20, 100, 30000, 'bbr')].join('\n'));
+ok(api.x2Verdict('net_congestion_wifi')[0] === 'none', 'one measurement with bbr must read "not checked"');
+api.set([rec(1, 20, 200, 20000, ''), rec(2, 20, 210, 21000, 'auto'), rec(3, 20, 100, 30000, 'bbr'), rec(4, 20, 110, 29000, 'bbr')].join('\n'));
+ok(api.x2Verdict('net_congestion_wifi')[0] === 'ok', 'lower loaded latency and faster download must read "helped"');
+api.set([rec(1, 20, 100, 20000, ''), rec(2, 20, 100, 20000, ''), rec(3, 20, 100, 20500, 'bbr'), rec(4, 20, 102, 19800, 'bbr')].join('\n'));
+ok(api.x2Verdict('net_congestion_wifi')[0] === 'same', 'within 15 % must read "no difference"');
+api.set([rec(1, 20, 100, 20000, 'cubic'), rec(2, 20, 100, 20000, 'cubic'), rec(3, 20, 200, 10000, 'bbr'), rec(4, 20, 190, 11000, 'bbr')].join('\n'));
+ok(api.x2Verdict('net_congestion_wifi')[0] === 'bad', 'slower must read "worse"');
+const day = (d, f, mixed, hi, lo) => 'rrday|' + d + '|' + f + '|balanced|' + mixed + '|0|120:' + hi + ',60:' + lo;
+I._cfgVals.ltpo_force = '1';
+api.set([day(1, '0', 0, 3000000, 1000000), day(2, '0', 0, 3000000, 1000000), day(3, '1', 0, 2000000, 2000000), day(4, '1', 0, 2000000, 2000000), day(5, '1', 1, 10, 9000000)].join('\n'));
+ok(api.x2Verdict('ltpo_force')[0] === 'ok', 'a larger share at 60 Hz and lower must read "helped"');
+api.set([day(1, '0', 0, 3000000, 1000000), day(3, '1', 0, 2000000, 2000000), day(4, '1', 0, 2000000, 2000000), day(5, '0', 0, 1000, 1000)].join('\n'));
+ok(api.x2Verdict('ltpo_force')[0] === 'none', 'a short day and a mixed day must not count');
+I._cfgVals.net_congestion_wifi = 'bbr'; I._cfgVals.ltpo_force = '0'; I._cfgVals.wifi_powersave = '1'; I._cfgVals.anim_speed = '6';
+ok(api.x3Items().map(x => x.key).join() === 'net_congestion_wifi,wifi_powersave', 'X3 list: ' + api.x3Items().map(x => x.key).join());
+I._kernelPanel.controls = { kernel_bore: { state:'not_exposed' } }; I._kernelPanel.wakeup = { node:'not_exposed' }; I._kernelPanel.kcaps = '';
+ok(api.y2Missing().join() === 'BORE,ADIOS,AWL,ENERGY', 'stock kernel: ' + api.y2Missing().join());
+I._kernelPanel.kcaps = 'BORE ADIOS AWL RK EXECGATE SUSFS NOMOUNT ENERGY';
+ok(api.y2Missing().length === 0, 'KRILIKD kernel lists nothing');
+I._kernelPanel.kcaps = ''; I._kernelPanel.controls = { kernel_bore: { state:'available' } }; I.ASB_IO_SCHEDULERS.push('adios');
+ok(api.y2Missing().join() === 'AWL,ENERGY', 'another custom kernel with BORE and ADIOS: ' + api.y2Missing().join());
+process.exit(bad ? 1 : 0);
+JS
+node "$T/run.js" "$T/blk.js" || fail 'X2/X3/Y2 logic'
+echo 'PASS stage 4 WebUI: cards behind probes, Kernel impact and tokens, Configs → changed list, 13 languages, X2/X3/Y2 logic'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
