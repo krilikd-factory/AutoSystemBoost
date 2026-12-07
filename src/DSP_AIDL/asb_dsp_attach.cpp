@@ -311,7 +311,9 @@ static void events_on(void) {
     if (now < g_ev_retry) return;
     if (g_ev == nullptr) g_ev = sp<AsbAudioEvents>::make();
     status_t st = g_add_port_cb(g_ev);
-    if (st == OK) {
+    // INVALID_OPERATION: libaudioclient already holds this callback (a removal that the
+    // policy did not answer, see events_off) - it is registered, which is what was wanted.
+    if (st == OK || st == android::INVALID_OPERATION) {
         g_ev_port = 1;
         logline("audio events: listening to output and route changes");
     } else {
@@ -322,7 +324,10 @@ static void events_on(void) {
 
 static void events_off(void) {
     if (!g_ev_port) return;
-    g_rm_port_cb(g_ev);
+    // Removed only when the policy answered; otherwise (audioserver down at that moment)
+    // libaudioclient still holds the callback, so it counts as registered and the removal
+    // is tried again on the next pass. The rare update that arrives meanwhile costs one pass.
+    if (g_rm_port_cb(g_ev) != OK) return;
     g_ev_port = 0;
     logline("audio events: not listening (no effect wanted here)");
 }
