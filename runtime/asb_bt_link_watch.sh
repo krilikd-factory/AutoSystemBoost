@@ -71,10 +71,41 @@ dumpsys bluetooth_manager 2>/dev/null | grep -qiE 'STATE_CONNECTED|isConnected: 
 #
 # HeadsetService disconnectAudio is the same line the logkit lifecycle tracker keys on, so
 # the runtime signal and the diagnostic agree by construction rather than by coincidence.
+#
+# Issue #29: every pass re-read the whole logcat window and added it again, so one drop was
+# counted on every pass while it stayed in the buffer; and every call ends with a normal
+# disconnectAudio, which was counted as a drop too. A drop is now a disconnectAudio that a
+# connectAudio follows within DROP_WIN seconds (the link came straight back), each line is
+# read once (the epoch stamp of the last event read is kept in SEEN), and a disconnect still
+# waiting for its answer is carried to the next pass and forgotten once the window is over.
+SEEN="$STATE_DIR/bt_link_seen"
+DROP_WIN=90
 _drops=0
 if _has logcat; then
-  _drops="$(logcat -d -t 2000 2>/dev/null \
-            | grep -cE 'HeadsetService:.*disconnectAudio|BluetoothHeadset:.*disconnectAudio')"
+  _sl="$(sed -n 's/^last=//p' "$SEEN" 2>/dev/null | head -n 1)"
+  _sp="$(sed -n 's/^pending=//p' "$SEEN" 2>/dev/null | head -n 1)"
+  # Older builds kept a count of re-read lines; it cannot be trusted, so it starts again.
+  [ -f "$SEEN" ] || rm -f "$EVIDENCE" 2>/dev/null
+  _res="$(logcat -d -v epoch -t 2000 2>/dev/null \
+          | grep -E '(HeadsetService|BluetoothHeadset):.*connectAudio' \
+          | awk -v last="${_sl:-0}" -v pend="$_sp" -v win="$DROP_WIN" -v now="${ASB_BT_LINK_NOW:-$(_now)}" '
+              $1 !~ /^[0-9]+(\.[0-9]+)?$/ { next }
+              ($1 + 0) <= (last + 0) { next }
+              {
+                last = $1
+                if ($0 ~ /disconnectAudio/) { pend = $1; next }
+                if (pend != "" && ($1 - pend) <= win) n++
+                pend = ""
+              }
+              END {
+                if (pend != "" && (now - pend) > win) pend = ""
+                printf "%d %s %s\n", n, last, pend
+              }')"
+  set -- $_res
+  _drops="${1:-0}"
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  { echo "last=${2:-${_sl:-0}}"; echo "pending=${3:-}"; } > "$SEEN.tmp" 2>/dev/null \
+    && mv -f "$SEEN.tmp" "$SEEN" 2>/dev/null
 fi
 case "$_drops" in ''|*[!0-9]*) _drops=0 ;; esac
 [ "$_drops" -gt 0 ] || exit 0
