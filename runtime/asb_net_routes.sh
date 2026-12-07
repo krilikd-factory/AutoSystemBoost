@@ -399,6 +399,10 @@ _reapply() {
   if [ -f "$WATCH_DIR/aa_wifi/on" ] && [ -f "$MODDIR/runtime/asb_aa_wifi.sh" ]; then
     ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_aa_wifi.sh" route >/dev/null 2>&1 & )
   fi
+  # Plan N3: private DNS per network follows the transport the default route now uses.
+  if [ -f "$MODDIR/runtime/asb_private_dns.sh" ] && [ -f "$WATCH_DIR/pdns.watch" ]; then
+    ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_private_dns.sh" apply >/dev/null 2>&1 & )
+  fi
 }
 
 _watch() {

@@ -631,5 +631,12 @@ case "${1:-reconcile}" in
     _watch ;;
   stop) _stop ;;
   status) _status ;;
-  *) echo 'usage: asb_wifi_fallback.sh reconcile|watch|stop|status' >&2; exit 2 ;;
+  # Plan N5: the live signal next to the leave-level slider, and the X4 probe behind it.
+  rssi) _r="$(_wifi_rssi)"; echo "rssi=${_r:-}" ;;
+  probe)
+    if [ -r /proc/net/wireless ]; then echo 'ok|proc_net_wireless'
+    elif dumpsys wifi 2>/dev/null | grep -qiE 'mWifiInfo|WifiInfo:'; then echo 'ok|dumpsys_wifi'
+    else echo 'absent|no_rssi_source'; exit 1; fi
+    ;;
+  *) echo 'usage: asb_wifi_fallback.sh reconcile|watch|stop|status|rssi|probe' >&2; exit 2 ;;
 esac
