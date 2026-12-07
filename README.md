@@ -360,9 +360,9 @@ bash tools/asb_source_regression.sh
 | ❓ **Question** | Mention [@KRILIKD_AI](https://t.me/KRILIKD_AI) in the [KRILIKD FACTORY group](https://t.me/KRILIKD) or write to it in a private chat. |
 | 🐞 **Bug** | Collect the log in the ASB WebUI (**Logs → Send logs**), or attach it in the bot's private chat or the [Bugs topic](https://t.me/KRILIKD/3); the bot answers with a log number. Then describe the bug in the GitHub Issues of the right project ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/issues/new/choose) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/issues/new/choose)) and give that number. Never attach logs to a public issue. |
 | 💡 **Idea** | The [Offers topic](https://t.me/KRILIKD/51) of the group. |
-| 🔒 **Vulnerability** | Privately: **Report a vulnerability** on the Security tab of the affected repository ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/security) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security)). Never in public. |
+| 🔒 **Vulnerability** | Privately: **Report a vulnerability** on the Security tab of the affected repository ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/security) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security)). Never in public. Details: [SECURITY.md](.github/SECURITY.md). |
 
-What a log contains, who can read it and how to delete it sooner: [log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md). The bot answers members of the group.
+What a log contains, who can read it and how to delete it sooner: [log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md). The bot answers members of the group. Open bugs of all three projects: `/bugs` in the bot; when an issue that cites your log number is closed, the bot says so in the group. Contributing: [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## ⭐ Support the project
 
