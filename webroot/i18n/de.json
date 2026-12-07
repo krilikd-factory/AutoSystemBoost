@@ -272,7 +272,8 @@
       "descOpt": {
         "off": "Einstellung deaktivieren und den Schreibvorgang per Read-back bestätigen.",
         "on": "Einstellung aktivieren und den Schreibvorgang per Read-back bestätigen.",
-        "stock": "Stock: fremden Wert unverändert lassen und nach einer ASB-Änderung exakt wiederherstellen."
+        "stock": "Stock: fremden Wert unverändert lassen und nach einer ASB-Änderung exakt wiederherstellen.",
+        "auto": "DC-Dimming bei niedriger Hintergrundbeleuchtung ein- und darüber ausschalten, nach der Schwelle unten."
       },
       "name": "DC-Dimming-Systemschalter"
     },
@@ -983,6 +984,90 @@
     "dsp_ring": {
       "desc": "Benötigt DSP-Lautheit oben. Macht Klingeltöne lauter: +3 oder +6 dB. Benachrichtigungen und Systemtöne laufen über denselben Ausgang und werden ebenfalls lauter; Musik und Anrufe bleiben unverändert. Nutzt die DSP-Klangeinstellungen und die oben gewählten Ausgänge; der Limiter verhindert Übersteuern.",
       "name": "DSP Klingelton & Benachrichtigungen"
+    },
+    "anim_window": {
+      "name": "Fensteranimationen",
+      "desc": "Skala für das Öffnen und Schließen von Fenstern, einzeln. Ganz links folgt sie dem Animationstempo; die übrigen Stellungen sind dieselben Stufen, von aus bis 1,5x. Zurück ganz links erhält die von ASB geänderte Skala den Wert, den Android vorher hatte."
+    },
+    "anim_transition": {
+      "name": "Übergangsanimationen",
+      "desc": "Skala für den Wechsel zwischen Apps und Bildschirmen, einzeln. Ganz links folgt sie dem Animationstempo; die übrigen Stellungen sind dieselben Stufen. Zurück ganz links kommt der Android-Wert von vor ASB zurück."
+    },
+    "anim_animator": {
+      "name": "Animator-Dauer",
+      "desc": "Skala für Animationen in Apps und der Systemoberfläche (Animator), einzeln. Ganz links folgt sie dem Animationstempo. Aus kann Ladeanzeigen in manchen Apps stören."
+    },
+    "haptic_ring_strength": {
+      "name": "Klingelton-Vibration",
+      "desc": "Vibration für eingehende Anrufe auf eigener Skala 0–10. Ganz links folgt sie der Vibration oben. Nutzt den stufenlosen OEM-Schlüssel, wo vorhanden, sonst Androids eigene Stufen. Beim Ziehen vibriert das Telefon in der gewählten Stärke."
+    },
+    "haptic_notif_strength": {
+      "name": "Benachrichtigungs-Vibration",
+      "desc": "Vibration für Benachrichtigungen auf eigener Skala 0–10. Ganz links folgt sie der Vibration oben. Nutzt den stufenlosen OEM-Schlüssel, wo vorhanden, sonst Androids eigene Stufen."
+    },
+    "haptic_alarm_strength": {
+      "name": "Wecker-Vibration",
+      "desc": "Vibration für Wecker. Android kennt vier Weckerstufen, daher werden 1–3, 4–6 und 7–10 zu schwach, mittel und stark; 0 schaltet die Weckervibration aus. Ganz links folgt sie der Vibration oben."
+    },
+    "feel_dc_auto_below": {
+      "name": "Auto-DC-Dimming unter",
+      "desc": "Gilt, wenn DC-Dimming auf Auto steht. DC-Dimming geht an, wenn die Hintergrundbeleuchtung bei oder unter diesem Anteil ihres Kernel-Bereichs liegt, und ab 8 Punkten darüber wieder aus, damit es an der Grenze nicht springt. Der Kernel-Wert ist nicht die Stellung des Helligkeitsreglers. Geprüft alle 2 Minuten bei eingeschaltetem Bildschirm."
+    },
+    "net_wifi_leave_dbm": {
+      "name": "WLAN verlassen unter",
+      "desc": "Signalpegel für Schwaches Signal, Unbrauchbar und Aggressiv bei Schlechtes WLAN verlassen. Näher an null verlässt ein schlechtes Netz früher, weiter weg hält es länger. Unter dem Regler steht das Signal des aktuellen Netzes. Standard ist −80 dBm."
+    },
+    "pdns_wifi": {
+      "name": "Privates DNS im WLAN",
+      "desc": "Androids Modus für privates DNS im WLAN. Aus sendet normales DNS, das manche Router und Anmeldeseiten brauchen. Auto verschlüsselt DNS, wenn der Resolver des Netzes es anbietet. Server nutzt den DNS-over-TLS-Host unten. ASB wechselt den Modus beim Netzwechsel; stehen beide auf Standard, kommt der Modus von vor ASB zurück."
+    },
+    "pdns_wifi_host": {
+      "name": "DNS-Server für WLAN",
+      "desc": "DNS-over-TLS-Hostname für Privates DNS im WLAN auf Server, zum Beispiel dns.example.org. Nur ein Hostname wird angenommen. Leer bedeutet Auto."
+    },
+    "pdns_mobile": {
+      "name": "Privates DNS im Mobilfunk",
+      "desc": "Androids Modus für privates DNS über Mobilfunk. Aus sendet normales DNS. Auto verschlüsselt DNS, wenn der Resolver des Anbieters es anbietet. Server nutzt den DNS-over-TLS-Host unten. Stehen beide auf Standard, kommt der Modus von vor ASB zurück."
+    },
+    "pdns_mobile_host": {
+      "name": "DNS-Server für Mobilfunk",
+      "desc": "DNS-over-TLS-Hostname für Privates DNS im Mobilfunk auf Server, zum Beispiel dns.example.org. Nur ein Hostname wird angenommen. Leer bedeutet Auto."
+    },
+    "charge_limit_mode": {
+      "name": "Ladelimit-Modus",
+      "desc": "Nacht hält das Limit nur im Zeitfenster oben. Immer hält es bei jedem angeschlossenen Ladegerät und lädt 3 Punkte unter dem Limit weiter, damit der Akku nicht oben verharrt. Beide brauchen das nächtliche Ladelimit und nutzen dieselbe Standard-Kernel-Schnittstelle. Einmal auf 100 % laden hebt das Halten auf, bis das Kabel getrennt wird."
+    },
+    "charge_limit_pct": {
+      "name": "Ladelimit",
+      "desc": "Wo das Laden stoppt, solange das Limit gilt. ASB entlädt nie einen Akku, der schon darüber liegt."
+    },
+    "auto_battery_low_pct": {
+      "name": "Akku-Profil bei",
+      "desc": "Auto-Akku wechselt bei diesem Ladestand oder darunter ins Akku-Profil. Er bleibt immer unter dem Rückkehrwert: Schiebst du ihn darüber, wandert der Rückkehrwert mit."
+    },
+    "auto_battery_high_pct": {
+      "name": "Zurück bei",
+      "desc": "Auto-Akku kehrt bei diesem Ladestand oder darüber zum vorherigen Profil zurück, etwa nach dem Laden. Ein größerer Abstand verhindert ständiges Hin- und Herschalten um einen Wert."
+    },
+    "auto_battery_saver": {
+      "name": "Energiesparmodus mit Akku-Profil",
+      "desc": "Wenn Auto-Akku ins Akku-Profil wechselt, schaltet ASB auch den Android-Energiesparmodus ein und auf dem Rückweg wieder aus. Einen selbst eingeschalteten Energiesparmodus schaltet ASB nie aus. Er begrenzt Hintergrundarbeit und Standort, daher können manche Benachrichtigungen später kommen."
+    },
+    "night_quiet_hour_start": {
+      "name": "Ruhige Nacht ab",
+      "desc": "Startstunde der Ruhigen Nacht, bis ASB nach einigen Nächten dein eigenes Schlaffenster gelernt hat. Danach gilt das gelernte Fenster und diese Stunden sind nur Ersatz."
+    },
+    "night_quiet_hour_end": {
+      "name": "Ruhige Nacht bis",
+      "desc": "Endstunde der Ruhigen Nacht, bis ASB dein Schlaffenster gelernt hat. Das Fenster darf über Mitternacht gehen."
+    },
+    "night_maint_enable": {
+      "name": "Nächtliche Wartung",
+      "desc": "Höchstens alle drei Tage, zwischen 01:00 und 05:00, bei aus Bildschirm, am Ladegerät und ab 50 % Akku: bittet Android um ein Speicher-Trim, führt die Müllbereinigung ohne Papierkorb und Screenshots aus und lässt eine ausstehende App-Kompilierung laufen. Stoppt, sobald der Bildschirm angeht oder das Ladegerät getrennt wird. Der letzte Lauf steht unten."
+    },
+    "action_button": {
+      "name": "Aktionstaste",
+      "desc": "Was die Aktionstaste des Root-Managers tut. Bericht zeigt den ASB-Bericht. Erneut anwenden wendet das aktuelle Profil noch einmal an. Oberfläche neu starten startet Statusleiste und Navigation neu. Kamera Standard schaltet die Fotobearbeitung 90 s aus. Diagnose schreibt den asbdiag-Bericht nach /sdcard/ASB/logs."
     }
   },
   "cfg_after_reboot": "gilt nach Neustart",
@@ -3666,6 +3751,35 @@
       "0": "aus",
       "1": "Verstärker H",
       "2": "Verstärker AB"
+    },
+    "pdns_wifi": {
+      "stock": "Standard",
+      "off": "Aus",
+      "auto": "Auto",
+      "host": "Server"
+    },
+    "pdns_mobile": {
+      "stock": "Standard",
+      "off": "Aus",
+      "auto": "Auto",
+      "host": "Server"
+    },
+    "charge_limit_mode": {
+      "night": "Nacht",
+      "always": "Immer"
+    },
+    "charge_limit_pct": {
+      "70": "70%",
+      "80": "80%",
+      "85": "85%",
+      "90": "90%"
+    },
+    "action_button": {
+      "report": "Bericht",
+      "reapply": "Erneut anwenden",
+      "sysui": "Oberfläche neu starten",
+      "camstock": "Kamera Standard",
+      "diag": "Diagnose"
     }
   },
   "page_save": "Speichern",
@@ -5990,5 +6104,74 @@
   "camx_la_row_ba": "Vorher / nachher",
   "camx_la_ba_v": "{before} ms → {after} ms",
   "camx_la_ba_none": "einmal vor und einmal nach dem Kompilieren messen",
-  "camx_t_applying": " · wird auf die Kamera angewendet…"
+  "camx_t_applying": " · wird auf die Kamera angewendet…",
+  "uis_title": "Bildschirm- und Textgröße",
+  "x4_reason_absent": "dieses Telefon hat das nicht",
+  "x4_reason_rejected": "das Telefon hat einen Testwert nicht behalten",
+  "x4_reason_restore_failed": "der Testwert ließ sich nicht wieder entfernen",
+  "x4_reason_error": "die Prüfung lief nicht",
+  "x4_reason_unprobed": "noch nicht geprüft",
+  "x4_checking": "Prüfe…",
+  "x4_done": "Prüfung abgeschlossen",
+  "x4_failed": "Die Prüfung lief nicht",
+  "x4_hidden_title": "Auf diesem Telefon ausgeblendet",
+  "x4_hidden_desc": "Neue Einstellungen erscheinen erst, nachdem ASB sie auf diesem Telefon geprüft hat: die Einstellung existiert, behält einen Testwert und bekommt ihren eigenen Wert zurück.",
+  "x4_recheck": "Erneut prüfen",
+  "as_follow": "wie Animationstempo",
+  "hk_follow": "wie Benachrichtigungen",
+  "nc_full_once_on": "Lädt bis 100 %, bis das Kabel getrennt wird",
+  "nc_full_once": "Einmal auf 100 % laden",
+  "wleave_rssi": "Signal jetzt: {v} dBm",
+  "wleave_rssi_none": "Signal jetzt: kein WLAN",
+  "maint_never": "Noch nicht gelaufen",
+  "maint_r_done": "fertig",
+  "maint_r_screen": "abgebrochen: Bildschirm ging an",
+  "maint_r_unplugged": "abgebrochen: Ladegerät getrennt",
+  "maint_last": "Letzter Lauf: {t} · {r}",
+  "nc_full_once_plug": "Erst das Ladegerät anschließen",
+  "anim_preset_title": "Animations-Vorlagen",
+  "anim_preset_desc": "Setzt die drei Skalen oben in einem Schritt. Jeder Regler lässt sich danach einzeln verschieben.",
+  "anim_preview_title": "Vorschau",
+  "anim_preview_hint": "Gedrückt halten: das Fenster öffnet sich mit deiner Fensterskala, deinem Eckenradius und deiner Unschärfe-Wahl. Nur diese Karte bewegt sich; nichts wird geschrieben.",
+  "uis_chip_set": "Geändert",
+  "uis_chip_stock": "Standard",
+  "uis_countdown": "Geht in {s} s zurück, wenn du es nicht behältst.",
+  "uis_hint": "Größe und Textgröße wählen, dann Testen. Das Telefon behält sie nur, wenn du innerhalb von 15 s Behalten tippst.",
+  "uis_trying": "Tippe Behalten, wenn es passt",
+  "uis_failed": "Das Telefon hat die neue Größe nicht übernommen",
+  "uis_kept": "Behalten",
+  "uis_stocked": "Größe und Text wieder Standard",
+  "uis_reverted": "Zurückgesetzt",
+  "uis_failed_back": "Die alte Größe ließ sich nicht wiederherstellen",
+  "pdns_title": "Privates DNS jetzt",
+  "pdns_m_off": "normales DNS",
+  "pdns_m_auto": "automatisch",
+  "pdns_m_host": "eigener Server",
+  "pdns_m_default": "Android-Standard",
+  "pdns_net_mobile": "Mobilfunk",
+  "pdns_net_none": "kein Netz",
+  "pdns_now": "Jetzt: {mode} über {net}.",
+  "pdns_excluded": "Dieses WLAN bleibt bei normalem DNS.",
+  "pdns_chip_asb": "ASB",
+  "pdns_chip_stock": "Standard",
+  "pdns_excl_off": "Regel auch in diesem WLAN",
+  "pdns_excl_on": "Normales DNS in diesem WLAN",
+  "pdns_excl_done_on": "Dieses WLAN nutzt jetzt normales DNS",
+  "pdns_excl_done_off": "Dieses WLAN folgt wieder der Regel",
+  "pdns_host_bad": "Gib einen Hostnamen wie dns.example.org ein",
+  "uis_size": "Anzeigegröße",
+  "uis_font": "Textgröße",
+  "uis_try": "Testen",
+  "uis_keep": "Behalten",
+  "uis_revert": "Zurück",
+  "uis_stock": "Standard",
+  "anim_preset_fast": "Schnell",
+  "anim_preset_stock": "Standard",
+  "anim_preset_smooth": "Weich",
+  "cfg_net_section_dns": "Privates DNS",
+  "cfg_ui_section_routine": "Wartung & Aktionstaste",
+  "cfg_iface_section_scale": "Bildschirm- und Textgröße",
+  "con_grp_auto_battery": "Auto-Akku-Stufen",
+  "con_grp_pdns_wifi": "WLAN",
+  "con_grp_pdns_mobile": "Mobilfunk"
 }

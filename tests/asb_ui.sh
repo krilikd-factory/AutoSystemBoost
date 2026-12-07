@@ -13388,7 +13388,7 @@ global._cfgVals={};global.cfgIsActive=()=>false;eval(between('const CAM_CONSOLE_
 eval(grab('cfgGroupCatClass'));eval(grab('cfgCatClass'));eval(grab('cfgRenderSection'));eval(grab('cfgRenderGroup'));
 for(const n of ['asbPageJumpIsDock','asbPageJumpIndicator','asbPageJumpActive','asbPageJumpClear','asbPageJumpWatch','asbPageJumpIcon','asbPageJump'])eval(grab(n));
 function find(n,id){if(n.id===id)return n;for(const c of n.children){const x=find(c,id);if(x)return x}return null;}
-const expected={audio:['dsp','playback','safety'],camera:['tools','processing','perf'],iface:['speed','effects'],net:['cellular','wifi','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk'],ui:['services','diag','webui']};
+const expected={audio:['dsp','playback','safety'],camera:['tools','processing','perf'],iface:['speed','effects'],net:['cellular','wifi','dns','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk'],ui:['services','diag','routine','webui']};
 function countMatching(n,p){return (p(n)?1:0)+n.children.reduce((v,c)=>v+countMatching(c,p),0)}
 for(const [group,sections] of Object.entries(expected)){
  const page=E('div','live-page config-page');page.id='configPage';page.clientHeight=600;page.scrollHeight=2400;page.scrollTop=0;page.scrollCalls=[];
@@ -21862,7 +21862,9 @@ if len(ico) > 40 * 1024: bad.append('icon is %d bytes (budget 40 KB)' % len(ico)
 H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # Raised from 2.4 MB for the Camera stage 2 cards (plan K1-K8, about 40 KB of source); the
 # shipped page is minified by tools/asb_build_webui.py, so this guards the source growth only.
-if len(H.encode()) > 2450000: bad.append('index.html is %d bytes (budget 2.45 MB of source)' % len(H.encode()))
+# Raised again from 2.45 MB for plan stage 3 (X4 probe gating, 21 cards, presets, preview,
+# screen size and private DNS cards, about 50 KB of source with their comments).
+if len(H.encode()) > 2500000: bad.append('index.html is %d bytes (budget 2.5 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)
@@ -21894,7 +21896,7 @@ PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=0 bash "$ROOT/tests/asb_ui.sh" webui_
 grep -q '^SKIP webui logs sheet: no node/playwright' "$T/lax" || fail 'the browser test did not skip without Playwright'
 if PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=1 bash "$ROOT/tests/asb_ui.sh" webui_logs_sheet_runtime > "$T/strict" 2>&1; then fail 'strict mode let a skipped browser test pass'; fi
 grep -q 'FAILED: webui_logs_sheet_runtime skipped its node/browser part' "$T/strict" || fail "strict mode did not say why: $(cat "$T/strict")"
-echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.45 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
+echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.5 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
 )
 
 t_webui_perf_monitor_stream_runtime() (

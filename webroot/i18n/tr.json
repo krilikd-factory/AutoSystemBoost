@@ -272,7 +272,8 @@
       "descOpt": {
         "off": "Ayarı kapat ve yazmayı geri okuma ile doğrula.",
         "on": "Ayarı aç ve yazmayı geri okuma ile doğrula.",
-        "stock": "Stock: mevcut değeri değiştirme; ASB değişikliğinden sonra önceki değeri aynen geri yükle."
+        "stock": "Stock: mevcut değeri değiştirme; ASB değişikliğinden sonra önceki değeri aynen geri yükle.",
+        "auto": "DC karartmayı düşük arka ışıkta aç, üstünde kapat; eşik aşağıda."
       },
       "name": "DC karartma sistem anahtarı"
     },
@@ -983,6 +984,90 @@
     "dsp_ring": {
       "desc": "Yukarıdaki DSP Ses yüksekliği gerekir. Zil sesini yükseltir: +3 veya +6 dB. Bildirimler ve sistem sesleri aynı çıkıştan çalar, bu yüzden onlar da yükselir; müzik ve aramalar değişmez. DSP ton ayarlarını ve yukarıda seçilen çıkışları kullanır; sınırlayıcı bozulmayı önler.",
       "name": "DSP Zil sesi ve bildirimler"
+    },
+    "anim_window": {
+      "name": "Pencere animasyonları",
+      "desc": "Pencerelerin açılıp kapanma ölçeği, ayrı olarak. En solda Animasyon hızını izler; diğer konumlar aynı adımlardır, kapalıdan 1,5x’e kadar. En sola dönünce ASB’nin değiştirdiği ölçek Android’in önceki değerini geri alır."
+    },
+    "anim_transition": {
+      "name": "Geçiş animasyonları",
+      "desc": "Uygulamalar ve ekranlar arası geçiş ölçeği, ayrı olarak. En solda Animasyon hızını izler; diğer konumlar aynı adımlardır. Sola dönünce ASB öncesi Android değeri geri gelir."
+    },
+    "anim_animator": {
+      "name": "Animator süresi",
+      "desc": "Uygulamalar ve sistem arayüzü içindeki animasyonların (Animator) ölçeği, ayrı olarak. En solda Animasyon hızını izler. Kapalı, bazı uygulamalarda yükleme göstergelerini bozabilir."
+    },
+    "haptic_ring_strength": {
+      "name": "Zil titreşimi",
+      "desc": "Gelen aramalar için kendi 0-10 ölçeğinde titreşim. En solda yukarıdaki Titreşimi izler. Varsa üreticinin kademesiz anahtarını, yoksa Android seviyelerini kullanır. Sürüklerken telefon seçilen seviyede titrer."
+    },
+    "haptic_notif_strength": {
+      "name": "Bildirim titreşimi",
+      "desc": "Bildirimler için kendi 0-10 ölçeğinde titreşim. En solda yukarıdaki Titreşimi izler. Varsa üreticinin kademesiz anahtarını, yoksa Android seviyelerini kullanır."
+    },
+    "haptic_alarm_strength": {
+      "name": "Alarm titreşimi",
+      "desc": "Alarm titreşimi. Android’de dört alarm seviyesi var; bu yüzden 1-3, 4-6 ve 7-10 düşük, orta ve yüksek olur, 0 alarm titreşimini kapatır. En solda yukarıdaki Titreşimi izler."
+    },
+    "feel_dc_auto_below": {
+      "name": "Otomatik DC şunun altında",
+      "desc": "DC karartma Otomatik’teyken kullanılır. Panel arka ışığı çekirdek aralığının bu payında veya altındayken açılır, 8 puan üstünden itibaren kapanır; böylece sınırda gidip gelmez. Çekirdek seviyesi parlaklık kaydırıcısının konumu değildir. Ekran açıkken 2 dakikada bir kontrol edilir."
+    },
+    "net_wifi_leave_dbm": {
+      "name": "Şunun altında Wi-Fi’dan çık",
+      "desc": "Kötü Wi-Fi’dan çık için Zayıf sinyal, Kullanılamaz ve Agresif seçeneklerinin sinyal seviyesi. Sıfıra yakın, sorunlu ağdan daha erken çıkar; uzak, daha uzun tutar. Kaydırıcının altında mevcut ağın sinyali görünür. Varsayılan −80 dBm."
+    },
+    "pdns_wifi": {
+      "name": "Wi-Fi’da özel DNS",
+      "desc": "Telefon Wi-Fi’dayken Android özel DNS modu. Kapalı düz DNS gönderir; bazı yönlendiriciler ve giriş sayfaları buna ihtiyaç duyar. Otomatik, ağın çözümleyicisi sunarsa DNS’i şifreler. Sunucu, aşağıdaki DNS-over-TLS ana makinesini kullanır. ASB ağ değişince modu değiştirir; ikisi de Stok ise ASB öncesi mod geri gelir."
+    },
+    "pdns_wifi_host": {
+      "name": "Wi-Fi DNS sunucusu",
+      "desc": "Sunucu modundaki Wi-Fi özel DNS için DNS-over-TLS ana makine adı, örneğin dns.example.org. Yalnızca ana makine adı kabul edilir. Boş, Otomatik demektir."
+    },
+    "pdns_mobile": {
+      "name": "Mobil veride özel DNS",
+      "desc": "Mobil veride Android özel DNS modu. Kapalı düz DNS gönderir. Otomatik, operatörün çözümleyicisi sunarsa DNS’i şifreler. Sunucu, aşağıdaki DNS-over-TLS ana makinesini kullanır. İkisi de Stok ise ASB öncesi mod geri gelir."
+    },
+    "pdns_mobile_host": {
+      "name": "Mobil DNS sunucusu",
+      "desc": "Sunucu modundaki mobil veri özel DNS için DNS-over-TLS ana makine adı, örneğin dns.example.org. Yalnızca ana makine adı kabul edilir. Boş, Otomatik demektir."
+    },
+    "charge_limit_mode": {
+      "name": "Şarj sınırı modu",
+      "desc": "Gece sınırı yalnızca yukarıdaki aralıkta tutar. Her zaman, şarj cihazı takılı oldukça tutar ve pilin tepede beklememesi için sınırın 3 puan altında şarja devam eder. İkisi de gece şarj sınırını gerektirir ve aynı standart çekirdek arayüzünü kullanır. Bir kez %100’e şarj et, kablo çıkarılana kadar tutmayı kaldırır."
+    },
+    "charge_limit_pct": {
+      "name": "Şarj sınırı",
+      "desc": "Sınır geçerliyken şarjın durduğu yer. ASB zaten üstünde olan bir pili asla boşaltmaz."
+    },
+    "auto_battery_low_pct": {
+      "name": "Pil profili şurada",
+      "desc": "Otomatik pil, bu şarj seviyesinde veya altında Pil profiline geçer. Her zaman dönüş seviyesinin altında kalır: onu geçerseniz dönüş seviyesi de birlikte kayar."
+    },
+    "auto_battery_high_pct": {
+      "name": "Dönüş şurada",
+      "desc": "Otomatik pil, bu seviyede veya üstünde önceki profile döner, örneğin şarjdan sonra. Daha geniş bir aralık, profilin tek bir seviye etrafında gidip gelmesini önler."
+    },
+    "auto_battery_saver": {
+      "name": "Pil profiliyle pil tasarrufu",
+      "desc": "Otomatik pil Pil profiline geçtiğinde ASB, Android pil tasarrufunu da açar ve dönüşte kapatır. Sizin açtığınız tasarruf asla kapatılmaz. Arka plan işini ve konumu sınırlar, bu yüzden bazı bildirimler geç gelebilir."
+    },
+    "night_quiet_hour_start": {
+      "name": "Sessiz gece başlangıcı",
+      "desc": "ASB birkaç gecede kendi uyku aralığınızı öğrenene kadar Sessiz gecenin başlangıç saati. Sonra öğrenilen aralık kullanılır, bu saatler yedek kalır."
+    },
+    "night_quiet_hour_end": {
+      "name": "Sessiz gece bitişi",
+      "desc": "ASB uyku aralığınızı öğrenene kadar Sessiz gecenin bitiş saati. Aralık gece yarısını geçebilir."
+    },
+    "night_maint_enable": {
+      "name": "Gece bakımı",
+      "desc": "En fazla üç günde bir, 01:00 ile 05:00 arasında, ekran kapalı, şarjda ve pil %50 veya üstündeyken: Android’den depolama trim ister, çöp kutusu ve ekran görüntülerine dokunmadan temizliği çalıştırır ve bekleyen uygulama derlemesinin geçmesine izin verir. Ekran açılınca veya şarj çıkarılınca hemen durur. Son çalışma aşağıda görünür."
+    },
+    "action_button": {
+      "name": "Eylem düğmesi",
+      "desc": "Root yöneticisindeki Eylem düğmesinin ne yaptığı. Rapor, ASB raporunu gösterir. Yeniden uygula, mevcut profili tekrar uygular. Arayüzü yeniden başlat, durum çubuğunu ve gezinmeyi yeniden başlatır. Kamera stok, fotoğraf işlemeyi 90 sn kapatır. Tanılama, asbdiag raporunu /sdcard/ASB/logs içine yazar."
     }
   },
   "cfg_after_reboot": "yeniden başlatmadan sonra uygulanır",
@@ -3666,6 +3751,35 @@
       "0": "kapalı",
       "1": "amfi H",
       "2": "amfi AB"
+    },
+    "pdns_wifi": {
+      "stock": "Stok",
+      "off": "Kapalı",
+      "auto": "Otomatik",
+      "host": "Sunucu"
+    },
+    "pdns_mobile": {
+      "stock": "Stok",
+      "off": "Kapalı",
+      "auto": "Otomatik",
+      "host": "Sunucu"
+    },
+    "charge_limit_mode": {
+      "night": "Gece",
+      "always": "Her zaman"
+    },
+    "charge_limit_pct": {
+      "70": "70%",
+      "80": "80%",
+      "85": "85%",
+      "90": "90%"
+    },
+    "action_button": {
+      "report": "Rapor",
+      "reapply": "Yeniden uygula",
+      "sysui": "Arayüzü yeniden başlat",
+      "camstock": "Kamera stok",
+      "diag": "Tanılama"
     }
   },
   "page_save": "Kaydet",
@@ -5990,5 +6104,74 @@
   "camx_la_row_ba": "Önce / sonra",
   "camx_la_ba_v": "{before} ms → {after} ms",
   "camx_la_ba_none": "derlemeden önce bir kez ve sonra bir kez ölçün",
-  "camx_t_applying": " · kameraya uygulanıyor…"
+  "camx_t_applying": " · kameraya uygulanıyor…",
+  "uis_title": "Ekran ve yazı boyutu",
+  "x4_reason_absent": "bu telefonda yok",
+  "x4_reason_rejected": "telefon bir deneme değerini tutmadı",
+  "x4_reason_restore_failed": "deneme değeri geri kaldırılamadı",
+  "x4_reason_error": "kontrol çalışmadı",
+  "x4_reason_unprobed": "henüz kontrol edilmedi",
+  "x4_checking": "Kontrol ediliyor…",
+  "x4_done": "Kontrol bitti",
+  "x4_failed": "Kontrol çalışmadı",
+  "x4_hidden_title": "Bu telefonda gösterilmiyor",
+  "x4_hidden_desc": "Yeni ayarlar ancak ASB onları bu telefonda kontrol ettikten sonra görünür: ayar vardır, bir deneme değerini tutar ve kendi değerini geri alır.",
+  "x4_recheck": "Yeniden kontrol et",
+  "as_follow": "Animasyon hızı gibi",
+  "hk_follow": "uyarılar gibi",
+  "nc_full_once_on": "Kablo çıkarılana kadar %100’e şarj",
+  "nc_full_once": "Bir kez %100’e şarj et",
+  "wleave_rssi": "Şu anki sinyal: {v} dBm",
+  "wleave_rssi_none": "Şu anki sinyal: Wi-Fi yok",
+  "maint_never": "Henüz çalışmadı",
+  "maint_r_done": "tamam",
+  "maint_r_screen": "durdu: ekran açıldı",
+  "maint_r_unplugged": "durdu: şarj cihazı çıkarıldı",
+  "maint_last": "Son çalışma: {t} · {r}",
+  "nc_full_once_plug": "Önce şarj cihazını takın",
+  "anim_preset_title": "Animasyon hazır ayarları",
+  "anim_preset_desc": "Yukarıdaki üç ölçeği tek adımda ayarlar. Sonra her kaydırıcı ayrı ayrı oynatılabilir.",
+  "anim_preview_title": "Önizleme",
+  "anim_preview_hint": "Basılı tutun: pencere, pencere ölçeğiniz, köşe yarıçapınız ve bulanıklık seçiminizle açılır. Yalnızca bu kart hareket eder; hiçbir şey yazılmaz.",
+  "uis_chip_set": "Değişti",
+  "uis_chip_stock": "Stok",
+  "uis_countdown": "Tutmazsanız {s} sn içinde geri döner.",
+  "uis_hint": "Bir boyut ve yazı boyutu seçip Dene’ye dokunun. Telefon bunları yalnızca 15 sn içinde Tut’a dokunursanız korur.",
+  "uis_trying": "İyi görünüyorsa Tut’a dokunun",
+  "uis_failed": "Telefon yeni boyutu almadı",
+  "uis_kept": "Tutuldu",
+  "uis_stocked": "Boyut ve yazı stok haline döndü",
+  "uis_reverted": "Geri alındı",
+  "uis_failed_back": "Eski boyut geri getirilemedi",
+  "pdns_title": "Şu anki özel DNS",
+  "pdns_m_off": "düz DNS",
+  "pdns_m_auto": "otomatik",
+  "pdns_m_host": "kendi sunucusu",
+  "pdns_m_default": "Android varsayılanı",
+  "pdns_net_mobile": "mobil veri",
+  "pdns_net_none": "ağ yok",
+  "pdns_now": "Şu an: {net} üzerinde {mode}.",
+  "pdns_excluded": "Bu Wi-Fi düz DNS’te kalıyor.",
+  "pdns_chip_asb": "ASB",
+  "pdns_chip_stock": "Stok",
+  "pdns_excl_off": "Bu Wi-Fi’da kuralı uygula",
+  "pdns_excl_on": "Bu Wi-Fi’da düz DNS",
+  "pdns_excl_done_on": "Bu Wi-Fi artık düz DNS kullanıyor",
+  "pdns_excl_done_off": "Bu Wi-Fi yeniden kurala uyuyor",
+  "pdns_host_bad": "dns.example.org gibi bir ana makine adı girin",
+  "uis_size": "Ekran boyutu",
+  "uis_font": "Yazı boyutu",
+  "uis_try": "Dene",
+  "uis_keep": "Tut",
+  "uis_revert": "Geri al",
+  "uis_stock": "Stok",
+  "anim_preset_fast": "Hızlı",
+  "anim_preset_stock": "Stok",
+  "anim_preset_smooth": "Yumuşak",
+  "cfg_net_section_dns": "Özel DNS",
+  "cfg_ui_section_routine": "Bakım ve Eylem düğmesi",
+  "cfg_iface_section_scale": "Ekran ve yazı boyutu",
+  "con_grp_auto_battery": "Otomatik pil seviyeleri",
+  "con_grp_pdns_wifi": "Wi-Fi",
+  "con_grp_pdns_mobile": "Mobil veri"
 }

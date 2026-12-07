@@ -272,7 +272,8 @@
       "descOpt": {
         "off": "Desativar a definição e confirmar a escrita por leitura.",
         "on": "Ativar a definição e confirmar a escrita por leitura.",
-        "stock": "Stock: não alterar o valor existente e restaurar exatamente o anterior depois do ASB."
+        "stock": "Stock: não alterar o valor existente e restaurar exatamente o anterior depois do ASB.",
+        "auto": "Ligar o escurecimento DC com luz de fundo baixa e desligar acima, pelo limite abaixo."
       },
       "name": "Interruptor de escurecimento CC"
     },
@@ -983,6 +984,90 @@
     "dsp_ring": {
       "desc": "Requer DSP Volume acima. Deixa o toque mais alto: +3 ou +6 dB. Notificações e sons do sistema usam a mesma saída, então também ficam mais altos; música e chamadas não mudam. Usa os ajustes de tom do DSP e as saídas escolhidas acima; o limitador evita distorção.",
       "name": "DSP Toque e notificações"
+    },
+    "anim_window": {
+      "name": "Animação de janelas",
+      "desc": "Escala para abrir e fechar janelas, separada. O extremo esquerdo segue a Velocidade das animações; as outras posições são os mesmos passos, de desligado a 1,5x. Ao voltar ao extremo esquerdo, a escala que o ASB mudou recebe o valor que o Android tinha antes."
+    },
+    "anim_transition": {
+      "name": "Animação de transições",
+      "desc": "Escala para passar entre apps e telas, separada. O extremo esquerdo segue a Velocidade das animações; as outras posições são os mesmos passos. Ao voltar à esquerda volta o valor do Android de antes do ASB."
+    },
+    "anim_animator": {
+      "name": "Duração do Animator",
+      "desc": "Escala das animações dentro dos apps e da interface do sistema (Animator), separada. O extremo esquerdo segue a Velocidade das animações. Desligado pode quebrar indicadores de carregamento em alguns apps."
+    },
+    "haptic_ring_strength": {
+      "name": "Vibração de chamadas",
+      "desc": "Vibração das chamadas recebidas em escala própria de 0 a 10. O extremo esquerdo segue a Vibração acima. Usa a chave contínua do fabricante quando existe; senão, os níveis do Android. Ao arrastar, o telefone vibra no nível escolhido."
+    },
+    "haptic_notif_strength": {
+      "name": "Vibração de notificações",
+      "desc": "Vibração das notificações em escala própria de 0 a 10. O extremo esquerdo segue a Vibração acima. Usa a chave contínua do fabricante quando existe; senão, os níveis do Android."
+    },
+    "haptic_alarm_strength": {
+      "name": "Vibração do alarme",
+      "desc": "Vibração dos alarmes. O Android tem quatro níveis de alarme, então 1-3, 4-6 e 7-10 viram baixo, médio e alto, e 0 desliga a vibração do alarme. O extremo esquerdo segue a Vibração acima."
+    },
+    "feel_dc_auto_below": {
+      "name": "DC automático abaixo de",
+      "desc": "Vale com Escurecimento DC em Auto. Liga quando a luz de fundo do painel está nesta parte da faixa do kernel ou abaixo e desliga a partir de 8 pontos acima, para não alternar no limite. O nível do kernel não é a posição do controle de brilho. Verificado a cada 2 minutos com a tela ligada."
+    },
+    "net_wifi_leave_dbm": {
+      "name": "Sair do Wi-Fi abaixo de",
+      "desc": "Nível de sinal para Sinal fraco, Inutilizável e Agressivo em Sair de Wi-Fi ruim. Mais perto de zero sai antes de uma rede que falha; mais longe segura por mais tempo. Abaixo do controle aparece o sinal da rede atual. O padrão é −80 dBm."
+    },
+    "pdns_wifi": {
+      "name": "DNS privado no Wi-Fi",
+      "desc": "Modo de DNS privado do Android no Wi-Fi. Desligado envia DNS comum, que alguns roteadores e páginas de login exigem. Auto criptografa o DNS quando o servidor da rede oferece. Servidor usa o host DNS-over-TLS abaixo. O ASB troca o modo quando a rede muda; com os dois em Padrão volta o modo de antes do ASB."
+    },
+    "pdns_wifi_host": {
+      "name": "Servidor DNS para Wi-Fi",
+      "desc": "Nome de host DNS-over-TLS para DNS privado no Wi-Fi em Servidor, por exemplo dns.example.org. Só um nome de host é aceito. Vazio significa Auto."
+    },
+    "pdns_mobile": {
+      "name": "DNS privado nos dados móveis",
+      "desc": "Modo de DNS privado do Android nos dados móveis. Desligado envia DNS comum. Auto criptografa o DNS quando o servidor da operadora oferece. Servidor usa o host DNS-over-TLS abaixo. Com os dois em Padrão volta o modo de antes do ASB."
+    },
+    "pdns_mobile_host": {
+      "name": "Servidor DNS para dados móveis",
+      "desc": "Nome de host DNS-over-TLS para DNS privado nos dados móveis em Servidor, por exemplo dns.example.org. Só um nome de host é aceito. Vazio significa Auto."
+    },
+    "charge_limit_mode": {
+      "name": "Modo do limite de carga",
+      "desc": "Noite mantém o limite só dentro do horário acima. Sempre mantém com qualquer carregador conectado e volta a carregar 3 pontos abaixo do limite, para a bateria não ficar no topo. Os dois precisam do limite de carga noturno e usam a mesma interface padrão do kernel. Carregar até 100% uma vez libera até desconectar."
+    },
+    "charge_limit_pct": {
+      "name": "Limite de carga",
+      "desc": "Onde a carga para enquanto o limite vale. O ASB nunca descarrega uma bateria que já está acima."
+    },
+    "auto_battery_low_pct": {
+      "name": "Perfil Bateria em",
+      "desc": "A bateria automática muda para o perfil Bateria com esta carga ou menos. Ele fica sempre abaixo do nível de volta: se passar dele, o nível de volta acompanha."
+    },
+    "auto_battery_high_pct": {
+      "name": "Voltar em",
+      "desc": "A bateria automática volta ao perfil anterior com esta carga ou mais, por exemplo depois de carregar. Uma folga maior evita trocas de perfil de um lado para o outro em torno de um nível."
+    },
+    "auto_battery_saver": {
+      "name": "Economia de bateria com o perfil Bateria",
+      "desc": "Quando a bateria automática muda para o perfil Bateria, o ASB também liga a Economia de bateria do Android e desliga na volta. Uma economia que você ligou nunca é desligada. Ela limita o trabalho em segundo plano e a localização, então algumas notificações podem chegar depois."
+    },
+    "night_quiet_hour_start": {
+      "name": "Noite tranquila a partir de",
+      "desc": "Hora de início da Noite tranquila até o ASB aprender seu próprio horário de sono em algumas noites. Depois vale o horário aprendido e estas horas ficam como reserva."
+    },
+    "night_quiet_hour_end": {
+      "name": "Noite tranquila até",
+      "desc": "Hora de término da Noite tranquila até o ASB aprender seu horário de sono. O horário pode passar da meia-noite."
+    },
+    "night_maint_enable": {
+      "name": "Manutenção noturna",
+      "desc": "No máximo a cada três dias, entre 01:00 e 05:00, com a tela desligada, carregando e com 50% de bateria ou mais: pede ao Android para fazer trim do armazenamento, roda a limpeza sem lixeira nem capturas e deixa passar uma compilação de apps pendente. Para assim que a tela acende ou o carregador é desconectado. A última execução aparece abaixo."
+    },
+    "action_button": {
+      "name": "Botão Ação",
+      "desc": "O que o botão Ação do gerenciador root faz. Relatório mostra o relatório do ASB. Aplicar de novo aplica outra vez o perfil atual. Reiniciar interface reinicia a barra de status e a navegação. Câmera padrão desliga o processamento de fotos por 90 s. Diagnóstico grava o relatório asbdiag em /sdcard/ASB/logs."
     }
   },
   "cfg_after_reboot": "aplica-se após reiniciar",
@@ -3666,6 +3751,35 @@
       "0": "desligado",
       "1": "amplif. H",
       "2": "amplif. AB"
+    },
+    "pdns_wifi": {
+      "stock": "Padrão",
+      "off": "Desligado",
+      "auto": "Auto",
+      "host": "Servidor"
+    },
+    "pdns_mobile": {
+      "stock": "Padrão",
+      "off": "Desligado",
+      "auto": "Auto",
+      "host": "Servidor"
+    },
+    "charge_limit_mode": {
+      "night": "Noite",
+      "always": "Sempre"
+    },
+    "charge_limit_pct": {
+      "70": "70%",
+      "80": "80%",
+      "85": "85%",
+      "90": "90%"
+    },
+    "action_button": {
+      "report": "Relatório",
+      "reapply": "Aplicar de novo",
+      "sysui": "Reiniciar interface",
+      "camstock": "Câmera padrão",
+      "diag": "Diagnóstico"
     }
   },
   "page_save": "Salvar",
@@ -5990,5 +6104,74 @@
   "camx_la_row_ba": "Antes / depois",
   "camx_la_ba_v": "{before} ms → {after} ms",
   "camx_la_ba_none": "meça uma vez antes e uma vez depois de compilar",
-  "camx_t_applying": " · aplicando à câmera…"
+  "camx_t_applying": " · aplicando à câmera…",
+  "uis_title": "Tamanho da tela e do texto",
+  "x4_reason_absent": "este telefone não tem isso",
+  "x4_reason_rejected": "o telefone não manteve um valor de teste",
+  "x4_reason_restore_failed": "não foi possível remover o valor de teste",
+  "x4_reason_error": "a verificação não rodou",
+  "x4_reason_unprobed": "ainda não verificado",
+  "x4_checking": "Verificando…",
+  "x4_done": "Verificação concluída",
+  "x4_failed": "A verificação não rodou",
+  "x4_hidden_title": "Oculto neste telefone",
+  "x4_hidden_desc": "Configurações novas só aparecem depois que o ASB as verifica neste telefone: a configuração existe, guarda um valor de teste e recebe o seu de volta.",
+  "x4_recheck": "Verificar de novo",
+  "as_follow": "como Velocidade das animações",
+  "hk_follow": "como os alertas",
+  "nc_full_once_on": "Carregando até 100% até desconectar",
+  "nc_full_once": "Carregar até 100% uma vez",
+  "wleave_rssi": "Sinal agora: {v} dBm",
+  "wleave_rssi_none": "Sinal agora: sem Wi-Fi",
+  "maint_never": "Ainda não rodou",
+  "maint_r_done": "concluído",
+  "maint_r_screen": "parado: a tela acendeu",
+  "maint_r_unplugged": "parado: o carregador foi desconectado",
+  "maint_last": "Última execução: {t} · {r}",
+  "nc_full_once_plug": "Conecte o carregador primeiro",
+  "anim_preset_title": "Predefinições de animação",
+  "anim_preset_desc": "Define as três escalas acima de uma vez. Depois cada controle pode ser movido sozinho.",
+  "anim_preview_title": "Prévia",
+  "anim_preview_hint": "Pressione e segure: a janela abre com sua escala de janelas, seu raio de cantos e sua escolha de desfoque. Só este cartão se move; nada é gravado.",
+  "uis_chip_set": "Alterado",
+  "uis_chip_stock": "Padrão",
+  "uis_countdown": "Volta em {s} s se você não mantiver.",
+  "uis_hint": "Escolha um tamanho e um tamanho de texto e toque em Testar. O telefone só os mantém se você tocar em Manter em até 15 s.",
+  "uis_trying": "Toque em Manter se ficou bom",
+  "uis_failed": "O telefone não aceitou o novo tamanho",
+  "uis_kept": "Mantido",
+  "uis_stocked": "Tamanho e texto de fábrica",
+  "uis_reverted": "Restaurado",
+  "uis_failed_back": "Não foi possível voltar ao tamanho anterior",
+  "pdns_title": "DNS privado agora",
+  "pdns_m_off": "DNS comum",
+  "pdns_m_auto": "automático",
+  "pdns_m_host": "servidor próprio",
+  "pdns_m_default": "padrão do Android",
+  "pdns_net_mobile": "dados móveis",
+  "pdns_net_none": "sem rede",
+  "pdns_now": "Agora: {mode} em {net}.",
+  "pdns_excluded": "Este Wi-Fi fica com DNS comum.",
+  "pdns_chip_asb": "ASB",
+  "pdns_chip_stock": "Padrão",
+  "pdns_excl_off": "Seguir a regra neste Wi-Fi",
+  "pdns_excl_on": "DNS comum neste Wi-Fi",
+  "pdns_excl_done_on": "Este Wi-Fi agora usa DNS comum",
+  "pdns_excl_done_off": "Este Wi-Fi segue a regra de novo",
+  "pdns_host_bad": "Digite um nome de host como dns.example.org",
+  "uis_size": "Tamanho da tela",
+  "uis_font": "Tamanho do texto",
+  "uis_try": "Testar",
+  "uis_keep": "Manter",
+  "uis_revert": "Voltar",
+  "uis_stock": "Padrão",
+  "anim_preset_fast": "Rápido",
+  "anim_preset_stock": "Padrão",
+  "anim_preset_smooth": "Suave",
+  "cfg_net_section_dns": "DNS privado",
+  "cfg_ui_section_routine": "Manutenção e botão Ação",
+  "cfg_iface_section_scale": "Tamanho da tela e do texto",
+  "con_grp_auto_battery": "Níveis da bateria automática",
+  "con_grp_pdns_wifi": "Wi-Fi",
+  "con_grp_pdns_mobile": "Dados móveis"
 }

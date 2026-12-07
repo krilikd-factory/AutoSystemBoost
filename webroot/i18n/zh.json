@@ -272,7 +272,8 @@
       "descOpt": {
         "off": "停用设置并通过回读确认写入。",
         "on": "启用设置并通过回读确认写入。",
-        "stock": "Stock：不修改现有值；ASB 更改后恢复此前的精确值。"
+        "stock": "Stock：不修改现有值；ASB 更改后恢复此前的精确值。",
+        "auto": "背光较低时开启 DC 调光，高于阈值时关闭，阈值见下方。"
       },
       "name": "DC 调光系统开关"
     },
@@ -983,6 +984,90 @@
     "dsp_ring": {
       "desc": "需要开启上方的 DSP 响度。让来电铃声更响：+3 或 +6 dB。通知和系统声音走同一输出，因此也会变响；音乐和通话不受影响。使用 DSP 音色设置和上方选择的输出；限幅器防止破音。",
       "name": "DSP 铃声与通知"
+    },
+    "anim_window": {
+      "name": "窗口动画",
+      "desc": "单独设置窗口打开和关闭的缩放。最左侧跟随动画速度；其他位置与该滑块步进相同，从关闭到 1.5x。回到最左侧时，ASB 改过的缩放恢复为 Android 原来的值。"
+    },
+    "anim_transition": {
+      "name": "过渡动画",
+      "desc": "单独设置应用与界面之间切换的缩放。最左侧跟随动画速度；其他位置与该滑块步进相同。回到最左侧时恢复 ASB 之前的 Android 值。"
+    },
+    "anim_animator": {
+      "name": "Animator 时长",
+      "desc": "单独设置应用内和系统界面动画（Animator）的缩放。最左侧跟随动画速度。关闭可能导致部分应用的加载指示异常。"
+    },
+    "haptic_ring_strength": {
+      "name": "来电振动",
+      "desc": "来电振动，使用独立的 0-10 刻度。最左侧跟随上方的振动。若有厂商无级键则使用它，否则使用 Android 自带等级。拖动时手机会以所选强度振动。"
+    },
+    "haptic_notif_strength": {
+      "name": "通知振动",
+      "desc": "通知振动，使用独立的 0-10 刻度。最左侧跟随上方的振动。若有厂商无级键则使用它，否则使用 Android 自带等级。"
+    },
+    "haptic_alarm_strength": {
+      "name": "闹钟振动",
+      "desc": "闹钟振动。Android 闹钟只有四级，因此 1-3、4-6、7-10 分别对应低、中、高，0 关闭闹钟振动。最左侧跟随上方的振动。"
+    },
+    "feel_dc_auto_below": {
+      "name": "自动 DC 调光阈值",
+      "desc": "DC 调光设为自动时使用。面板背光处于内核范围的该比例或以下时开启，高出 8 个点后关闭，避免在边界反复切换。内核亮度值不等于亮度滑块位置。亮屏时每 2 分钟检查一次。"
+    },
+    "net_wifi_leave_dbm": {
+      "name": "低于此信号离开 Wi-Fi",
+      "desc": "“离开差 Wi-Fi”中弱信号、不可用和激进选项使用的信号强度。越接近零越早离开有问题的网络，越远则坚持越久。滑块下方显示当前网络信号。默认值为 −80 dBm。"
+    },
+    "pdns_wifi": {
+      "name": "Wi-Fi 私人 DNS",
+      "desc": "手机连接 Wi-Fi 时 Android 的私人 DNS 模式。关闭发送普通 DNS，部分路由器和登录页需要它。自动在网络解析器支持时加密 DNS。服务器使用下方的 DNS-over-TLS 主机。网络变化时 ASB 切换模式；两者都为原厂时恢复 ASB 之前的模式。"
+    },
+    "pdns_wifi_host": {
+      "name": "Wi-Fi DNS 服务器",
+      "desc": "Wi-Fi 私人 DNS 设为服务器时使用的 DNS-over-TLS 主机名，例如 dns.example.org。只接受主机名。留空表示自动。"
+    },
+    "pdns_mobile": {
+      "name": "移动数据私人 DNS",
+      "desc": "使用移动数据时 Android 的私人 DNS 模式。关闭发送普通 DNS。自动在运营商解析器支持时加密 DNS。服务器使用下方的 DNS-over-TLS 主机。两者都为原厂时恢复 ASB 之前的模式。"
+    },
+    "pdns_mobile_host": {
+      "name": "移动数据 DNS 服务器",
+      "desc": "移动数据私人 DNS 设为服务器时使用的 DNS-over-TLS 主机名，例如 dns.example.org。只接受主机名。留空表示自动。"
+    },
+    "charge_limit_mode": {
+      "name": "充电上限模式",
+      "desc": "夜间仅在上方时间窗内保持上限。始终在连接充电器时都保持，并在低于上限 3 个点时恢复充电，避免电池停在高位。两者都需要开启夜间充电上限，并使用同一个标准内核接口。“充到 100% 一次”会解除限制直到拔掉充电线。"
+    },
+    "charge_limit_pct": {
+      "name": "充电上限",
+      "desc": "上限生效时充电停止的位置。ASB 不会给已高于上限的电池放电。"
+    },
+    "auto_battery_low_pct": {
+      "name": "切换电池模式于",
+      "desc": "自动电池在电量达到或低于此值时切换到电池模式。它始终低于返回值：若调过返回值，返回值会一起移动。"
+    },
+    "auto_battery_high_pct": {
+      "name": "返回于",
+      "desc": "自动电池在电量达到或高于此值时返回之前的模式，例如充电后。间隔越大，越不容易在同一电量附近来回切换。"
+    },
+    "auto_battery_saver": {
+      "name": "电池模式时开启省电模式",
+      "desc": "自动电池切换到电池模式时，ASB 同时开启 Android 省电模式，并在返回时关闭。你自己开启的省电模式绝不会被关闭。省电模式会限制后台活动和定位，部分通知可能会延迟。"
+    },
+    "night_quiet_hour_start": {
+      "name": "安静夜间开始",
+      "desc": "在 ASB 通过几晚学会你的作息之前，安静夜间的开始时间。之后使用学到的时间窗，这些时间仅作备用。"
+    },
+    "night_quiet_hour_end": {
+      "name": "安静夜间结束",
+      "desc": "在 ASB 学会你的作息之前，安静夜间的结束时间。时间窗可以跨过午夜。"
+    },
+    "night_maint_enable": {
+      "name": "夜间维护",
+      "desc": "最多每三天一次，在 01:00 到 05:00 之间，熄屏、充电且电量不低于 50% 时：请求 Android 执行存储 trim，运行垃圾清理（不动回收站和截图），并让待处理的应用编译执行。屏幕亮起或拔掉充电器时立即停止。上次运行显示在下方。"
+    },
+    "action_button": {
+      "name": "操作按钮",
+      "desc": "root 管理器中“操作”按钮的作用。报告显示 ASB 报告。重新应用会再次应用当前模式。重启界面会重启状态栏和导航。相机原厂会关闭照片处理 90 秒。诊断会把 asbdiag 报告写入 /sdcard/ASB/logs。"
     }
   },
   "cfg_after_reboot": "重启后生效",
@@ -3666,6 +3751,35 @@
       "0": "关",
       "1": "H 类功放",
       "2": "AB 类功放"
+    },
+    "pdns_wifi": {
+      "stock": "原厂",
+      "off": "关闭",
+      "auto": "自动",
+      "host": "服务器"
+    },
+    "pdns_mobile": {
+      "stock": "原厂",
+      "off": "关闭",
+      "auto": "自动",
+      "host": "服务器"
+    },
+    "charge_limit_mode": {
+      "night": "夜间",
+      "always": "始终"
+    },
+    "charge_limit_pct": {
+      "70": "70%",
+      "80": "80%",
+      "85": "85%",
+      "90": "90%"
+    },
+    "action_button": {
+      "report": "报告",
+      "reapply": "重新应用",
+      "sysui": "重启界面",
+      "camstock": "相机原厂",
+      "diag": "诊断"
     }
   },
   "page_save": "保存",
@@ -5990,5 +6104,74 @@
   "camx_la_row_ba": "之前 / 之后",
   "camx_la_ba_v": "{before} ms → {after} ms",
   "camx_la_ba_none": "编译前测一次，编译后测一次",
-  "camx_t_applying": " · 正在应用到相机…"
+  "camx_t_applying": " · 正在应用到相机…",
+  "uis_title": "屏幕与文字大小",
+  "x4_reason_absent": "这台手机没有此项",
+  "x4_reason_rejected": "手机没有保留测试值",
+  "x4_reason_restore_failed": "测试值无法再删除",
+  "x4_reason_error": "检查未能运行",
+  "x4_reason_unprobed": "尚未检查",
+  "x4_checking": "正在检查…",
+  "x4_done": "检查完成",
+  "x4_failed": "检查未能运行",
+  "x4_hidden_title": "在这台手机上未显示",
+  "x4_hidden_desc": "新设置只有在 ASB 于这台手机上检查后才会出现：设置存在，能保留测试值，并能恢复原值。",
+  "x4_recheck": "重新检查",
+  "as_follow": "跟随动画速度",
+  "hk_follow": "跟随提醒",
+  "nc_full_once_on": "充到 100% 直到拔掉充电线",
+  "nc_full_once": "充到 100% 一次",
+  "wleave_rssi": "当前信号：{v} dBm",
+  "wleave_rssi_none": "当前信号：未连接 Wi-Fi",
+  "maint_never": "尚未运行",
+  "maint_r_done": "完成",
+  "maint_r_screen": "已停止：屏幕亮起",
+  "maint_r_unplugged": "已停止：充电器已拔出",
+  "maint_last": "上次运行：{t} · {r}",
+  "nc_full_once_plug": "请先连接充电器",
+  "anim_preset_title": "动画预设",
+  "anim_preset_desc": "一步设置上方三个缩放。之后每个滑块仍可单独调整。",
+  "anim_preview_title": "预览",
+  "anim_preview_hint": "按住：窗口会按你的窗口缩放、圆角半径和模糊选择打开。只有这张卡片会动，不会写入任何内容。",
+  "uis_chip_set": "已更改",
+  "uis_chip_stock": "原厂",
+  "uis_countdown": "{s} 秒后恢复，除非你选择保留。",
+  "uis_hint": "选择显示大小和文字大小，然后点“试用”。只有在 15 秒内点“保留”，手机才会保留它们。",
+  "uis_trying": "看起来合适就点“保留”",
+  "uis_failed": "手机没有接受新的大小",
+  "uis_kept": "已保留",
+  "uis_stocked": "大小和文字已恢复原厂",
+  "uis_reverted": "已恢复",
+  "uis_failed_back": "无法恢复之前的大小",
+  "pdns_title": "当前私人 DNS",
+  "pdns_m_off": "普通 DNS",
+  "pdns_m_auto": "自动",
+  "pdns_m_host": "自有服务器",
+  "pdns_m_default": "Android 默认",
+  "pdns_net_mobile": "移动数据",
+  "pdns_net_none": "无网络",
+  "pdns_now": "当前：{net} 上为 {mode}。",
+  "pdns_excluded": "此 Wi-Fi 保持普通 DNS。",
+  "pdns_chip_asb": "ASB",
+  "pdns_chip_stock": "原厂",
+  "pdns_excl_off": "此 Wi-Fi 也按规则",
+  "pdns_excl_on": "此 Wi-Fi 使用普通 DNS",
+  "pdns_excl_done_on": "此 Wi-Fi 现在使用普通 DNS",
+  "pdns_excl_done_off": "此 Wi-Fi 重新按规则",
+  "pdns_host_bad": "请输入主机名，例如 dns.example.org",
+  "uis_size": "显示大小",
+  "uis_font": "文字大小",
+  "uis_try": "试用",
+  "uis_keep": "保留",
+  "uis_revert": "恢复",
+  "uis_stock": "原厂",
+  "anim_preset_fast": "快速",
+  "anim_preset_stock": "原厂",
+  "anim_preset_smooth": "柔和",
+  "cfg_net_section_dns": "私人 DNS",
+  "cfg_ui_section_routine": "维护与操作按钮",
+  "cfg_iface_section_scale": "屏幕与文字大小",
+  "con_grp_auto_battery": "自动电池阈值",
+  "con_grp_pdns_wifi": "Wi-Fi",
+  "con_grp_pdns_mobile": "移动数据"
 }
