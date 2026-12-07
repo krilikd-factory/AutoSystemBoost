@@ -30,6 +30,9 @@
 /* Embedded in both wrappers so build/diagnostic code can distinguish a rebuilt +30 dB
  * binary from an older prebuilt. A requested property value alone is not capability proof. */
 #define ASB_GAIN_CAP_MARKER "gain_cap_mb=3000;dsp_advanced_v1=true_peak4x_lookahead_peq3_dc_diag"
+/* DSP plan D7, embedded the same way: asbdiag tells a library that fades the processing in
+ * from one that still jumps to the full gain. */
+#define ASB_RAMP_MARKER "dsp_gain_ramp_ms=250"
 #define ASB_MAX_CH         8
 #define ASB_TP_OS          4
 #define ASB_TP_TAPS        8
@@ -83,6 +86,8 @@
 #define ASB_COMP_REL_MS  180.0f
 #define ASB_COMP_KNEE_DB 8.0f
 #define ASB_COMP_EVERY   16
+/* DSP plan D7: the gain is brought to a new value over this long instead of in one sample. */
+#define ASB_GAIN_RAMP_MS 250   /* keep ASB_RAMP_MARKER in step */
 
 typedef struct {
     float    gain;
@@ -166,6 +171,38 @@ typedef struct {
     uint64_t frames;
     uint64_t limited_frames;
     float    max_detected_peak;
+    /* Gain ramp (DSP plan D7). The effect used to reach its full gain in one sample: when it
+     * landed in the middle of a song (attached late, re-created after an audioserver restart,
+     * a route that became selected) or the slider moved, the step was heard as a click and a
+     * sudden jump in loudness, which made a late effect sound like a fault. Now:
+     *  - a new gain while processing: gain (the gain applied now) moves to gain_target over
+     *    ASB_GAIN_RAMP_MS, the same factor every frame (even steps in dB), never past the
+     *    target, and then holds exactly gain_target;
+     *  - a start from the dry signal (a fresh or reset core being configured, a bypass that
+     *    becomes active, an output the AIDL effect had let through): the processed signal is
+     *    faded in over the unprocessed one, mix 0 -> 1 over ASB_GAIN_RAMP_MS, before the
+     *    limiter (which still holds the ceiling on the mix). Starting the gain itself low
+     *    would not do: with the compressor's make-up and the saturator's drive in the chain
+     *    there is no gain at which loud music comes out at the level it went in;
+     *  - with look-ahead the delayed path cannot carry on from the dry one sample for sample:
+     *    for la_frames the dry input still plays while the ring fills, then it is crossfaded
+     *    into the delayed path over another la_frames (5 ms at the default), instead of the
+     *    5 ms of silence the zero-primed ring used to put out;
+     *  - once there, the arithmetic is exactly the old one: the steady-state output is the
+     *    one the core always produced, bit for bit;
+     *  - asb_core_reset() ends a ramp at its target: a reset core starts clean, and the first
+     *    configure after it is what decides whether to fade in. */
+    float    gain_target;
+    float    ramp_k;
+    int      ramp_left;
+    int      ramp_frames;
+    float    mix;
+    float    mix_step;
+    int      mix_left;
+    int      live;          /* 0: the listener hears the dry signal (fresh, reset, bypass) */
+    int      dry_next;      /* the AIDL effect passed a buffer through: start from dry again */
+    int      warm_on;
+    int      warm_n;
 } asb_core_t;
 
 static inline int  asb_core_clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -174,6 +211,68 @@ static inline float asb_core_mb_to_lin(int mb) { return powf(10.0f, (float)mb / 
 static inline float asb_core_coef(float ms, uint32_t rate) {
     if (rate == 0 || ms <= 0.0f) return 0.0f;
     return expf(-1.0f / ((ms / 1000.0f) * (float)rate));
+}
+
+/* Start moving the applied gain from `from` to gain_target (D7). Outside the realtime path
+ * except for the one call per dry start in process(). */
+static inline void asb_core_ramp_from(asb_core_t *c, float from) {
+    c->ramp_left = 0;
+    if (!(from > 0.0f) || !(c->gain_target > 0.0f) || c->ramp_frames <= 0 ||
+        from == c->gain_target) {
+        c->gain = c->gain_target;
+        return;
+    }
+    float k = powf(c->gain_target / from, 1.0f / (float)c->ramp_frames);
+    if (k == 1.0f) { c->gain = c->gain_target; return; }
+    c->gain = from;
+    c->ramp_k = k;
+    c->ramp_left = c->ramp_frames;
+}
+
+/* One frame of the ramp: the same factor every frame, clamped at the target, so the gain is
+ * monotonic whatever the float rounding of the factor. Realtime-safe. */
+static inline float asb_core_ramp_step(asb_core_t *c) {
+    float g = c->gain * c->ramp_k;
+    if (--c->ramp_left <= 0 ||
+        (c->ramp_k > 1.0f ? g >= c->gain_target : g <= c->gain_target)) {
+        g = c->gain_target;
+        c->ramp_left = 0;
+    }
+    c->gain = g;
+    return g;
+}
+
+/* A dry start: what the listener heard was the unprocessed signal (D7). The gain is the
+ * configured one at once; the processed signal is faded in over the dry one. */
+static inline void asb_core_dry_start(asb_core_t *c) {
+    c->live = 1;
+    c->dry_next = 0;
+    c->env = 0.0f;
+    c->cenv = 0.0f;
+    c->cg_hold = c->cmakeup;
+    c->cg_count = 0;
+    c->gain = c->gain_target;
+    c->ramp_left = 0;
+    c->mix = 0.0f;
+    c->mix_left = c->ramp_frames > 0 ? c->ramp_frames : 1;
+    c->mix_step = 1.0f / (float)c->mix_left;
+    c->warm_on = 1;
+    c->warm_n = 0;
+}
+
+/* One frame of the fade-in. Realtime-safe. */
+static inline float asb_core_mix_step(asb_core_t *c) {
+    float m = c->mix + c->mix_step;
+    if (--c->mix_left <= 0 || m >= 1.0f) { m = 1.0f; c->mix_left = 0; }
+    c->mix = m;
+    return m;
+}
+
+/* The caller passed audio through without the core (the AIDL effect's output filter): the
+ * next processed buffer starts from the dry signal again instead of at full gain. Cheap and
+ * idempotent, safe to call for every buffer passed through. */
+static inline void asb_core_mark_dry(asb_core_t *c) {
+    if (c->live) { c->live = 0; c->dry_next = 1; }
 }
 
 /*
@@ -191,21 +290,28 @@ static inline void asb_core_configure_ex(asb_core_t *c, int enabled, int gain_mb
     thresh_mb = asb_core_clamp(thresh_mb, ASB_THRESH_MB_MIN, ASB_THRESH_MB_MAX);
     if (rate == 0) rate = 48000u;
 
-    c->gain      = asb_core_mb_to_lin(gain_mb);
+    c->gain_target = asb_core_mb_to_lin(gain_mb);
     c->ceiling   = asb_core_mb_to_lin(ceil_mb);
-    c->comp_on   = (comp && ratio_x10 > ASB_RATIO_MIN) ? 1 : 0;
-    c->thresh_db = (float)thresh_mb / 100.0f;
-    c->inv_ratio = 10.0f / (float)ratio_x10;
-    if (c->comp_on) {
-        float over0 = -c->thresh_db;
-        float mk_db = -over0 * (c->inv_ratio - 1.0f) * 0.5f;
-        c->cmakeup = powf(10.0f, mk_db / 20.0f);
-    } else {
-        c->cmakeup = 1.0f;
+    /* The compressor's held gain is kept when a push re-sends the same compressor settings
+     * (D7): resetting it to the bare make-up for up to ASB_COMP_EVERY frames was a small step
+     * in the middle of the music on every settings push. */
+    {
+        int   comp_on   = (comp && ratio_x10 > ASB_RATIO_MIN) ? 1 : 0;
+        float thresh_db = (float)thresh_mb / 100.0f;
+        float inv_ratio = 10.0f / (float)ratio_x10;
+        float cmakeup   = 1.0f;
+        if (comp_on) {
+            float over0 = -thresh_db;
+            float mk_db = -over0 * (inv_ratio - 1.0f) * 0.5f;
+            cmakeup = powf(10.0f, mk_db / 20.0f);
+        }
+        float knee_lo = powf(10.0f, (thresh_db - ASB_COMP_KNEE_DB * 0.5f) / 20.0f);
+        int same = c->live && comp_on == c->comp_on && thresh_db == c->thresh_db &&
+                   inv_ratio == c->inv_ratio && cmakeup == c->cmakeup && knee_lo == c->knee_lo_lin;
+        c->comp_on = comp_on; c->thresh_db = thresh_db; c->inv_ratio = inv_ratio;
+        c->cmakeup = cmakeup; c->knee_lo_lin = knee_lo;
+        if (!same) { c->cg_hold = c->cmakeup; c->cg_count = 0; }
     }
-    c->knee_lo_lin = powf(10.0f, (c->thresh_db - ASB_COMP_KNEE_DB * 0.5f) / 20.0f);
-    c->cg_hold  = c->cmakeup;
-    c->cg_count = 0;
     c->rel      = asb_core_coef(ASB_RELEASE_MS, rate);
     c->catk     = asb_core_coef(ASB_COMP_ATK_MS, rate);
     c->crel     = asb_core_coef(ASB_COMP_REL_MS, rate);
@@ -231,6 +337,27 @@ static inline void asb_core_configure_ex(asb_core_t *c, int enabled, int gain_mb
         if (p > 1000) p = 1000;
         c->postgain = (float)p / 100.0f;
     }
+    /* D7: where the gain goes from here. */
+    {
+        uint64_t rf = (uint64_t)rate * (uint64_t)ASB_GAIN_RAMP_MS / 1000u;
+        c->ramp_frames = rf > 0 ? (int)rf : 1;
+    }
+    if (c->bypass) {
+        /* Bit-exact pass-through from here on: nothing to ramp, and the next active
+         * configure starts from the dry signal. */
+        c->gain = c->gain_target;
+        c->ramp_left = 0;
+        c->mix_left = 0;
+        c->warm_on = 0;
+        c->live = 0;
+        c->dry_next = 0;
+    } else if (!c->live) {
+        asb_core_dry_start(c);
+    } else if (c->ramp_left > 0 || c->gain != c->gain_target) {
+        /* A new gain while processing (or mid-ramp): from where the gain is now. A push that
+         * re-sends the same gain changes nothing. */
+        asb_core_ramp_from(c, c->gain);
+    }
 }
 
 /* Back-compat wrapper: existing callers keep the original signature and get the
@@ -243,6 +370,15 @@ static inline void asb_core_configure(asb_core_t *c, int enabled, int gain_mb,
                           channels, rate, fmt_ok, 0, 115);
 }
 
+static inline int asb_core_same5(const float *a, const float *b) {
+    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3] && a[4] == b[4];
+}
+
+/* Every stage setter below keeps the filter's history when it is handed the settings it
+ * already runs (D7). The attach daemon re-sends every setting on each wake-up, and each of
+ * these used to clear its history - and the look-ahead ring - so a push in the middle of a
+ * song restarted the filters from zero and put out 5 ms of silence. History is cleared when
+ * the coefficients change, and by asb_core_reset(). */
 /*
  * Low-shelf bass boost (RBJ audio-EQ cookbook). bass_db is the lift at DC relative to the
  * band above the corner; 0 disables the stage entirely and the samples pass untouched.
@@ -250,11 +386,10 @@ static inline void asb_core_configure(asb_core_t *c, int enabled, int gain_mb,
  * Called separately from asb_core_configure*() so the existing callers keep their
  * signature. Coefficients are computed here, never in the realtime path.
  */
-static inline void asb_core_set_bass(asb_core_t *c, int bass_db, uint32_t rate) {
-    for (int k = 0; k < ASB_MAX_CH; k++) { c->bx1[k] = c->bx2[k] = c->by1[k] = c->by2[k] = 0.0f; }
+static inline int asb_core_bass_coefs(float *o, int bass_db, uint32_t rate, int channels) {
     if (bass_db < 0) bass_db = 0;
     if (bass_db > ASB_BASS_DB_MAX) bass_db = ASB_BASS_DB_MAX;
-    if (bass_db == 0 || rate == 0 || c->channels > ASB_MAX_CH) { c->bass_on = 0; return; }
+    if (bass_db == 0 || rate == 0 || channels > ASB_MAX_CH) return 0;
 
     float A     = powf(10.0f, (float)bass_db / 40.0f);
     float w0    = 2.0f * 3.14159265358979f * ASB_BASS_FREQ_HZ / (float)rate;
@@ -270,10 +405,23 @@ static inline void asb_core_set_bass(asb_core_t *c, int bass_db, uint32_t rate) 
     float a1 =    -2.0f * ((A - 1.0f) + (A + 1.0f) * cosw);
     float a2 =            (A + 1.0f) + (A - 1.0f) * cosw - twoSqrtAalpha;
 
-    if (a0 == 0.0f) { c->bass_on = 0; return; }
-    c->bb0 = b0 / a0; c->bb1 = b1 / a0; c->bb2 = b2 / a0;
-    c->ba1 = a1 / a0; c->ba2 = a2 / a0;
-    c->bass_on = 1;
+    if (a0 == 0.0f) return 0;
+    o[0] = b0 / a0; o[1] = b1 / a0; o[2] = b2 / a0;
+    o[3] = a1 / a0; o[4] = a2 / a0;
+    return 1;
+}
+
+static inline void asb_core_set_bass(asb_core_t *c, int bass_db, uint32_t rate) {
+    float q[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    int on = asb_core_bass_coefs(q, bass_db, rate, c->channels);
+    if (on == c->bass_on) {
+        float cur[5] = {c->bb0, c->bb1, c->bb2, c->ba1, c->ba2};
+        if (!on || asb_core_same5(q, cur)) return;
+    }
+    for (int k = 0; k < ASB_MAX_CH; k++) { c->bx1[k] = c->bx2[k] = c->by1[k] = c->by2[k] = 0.0f; }
+    c->bass_on = on;
+    if (!on) return;
+    c->bb0 = q[0]; c->bb1 = q[1]; c->bb2 = q[2]; c->ba1 = q[3]; c->ba2 = q[4];
 }
 
 /* One biquad step for channel k. Realtime-safe: five multiplies, no branches. */
@@ -287,23 +435,30 @@ static inline float asb_core_bass_step(asb_core_t *c, int k, float x) {
 
 /* Fourth-order Butterworth high-pass. Only the three documented cutoffs are accepted. */
 static inline void asb_core_set_rumble(asb_core_t *c, int cutoff_hz, uint32_t rate) {
+    float rc[2][5] = {{0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};
+    int on = 0;
+    if (!((cutoff_hz != 35 && cutoff_hz != 50 && cutoff_hz != 70) || rate == 0 ||
+          c->channels > ASB_MAX_CH || (float)cutoff_hz >= 0.45f * (float)rate)) {
+        const float qs[2] = {0.54119610f, 1.30656296f};
+        float w0 = 2.0f * 3.14159265358979f * (float)cutoff_hz / (float)rate;
+        float cs = cosf(w0), sn = sinf(w0);
+        for (int b = 0; b < 2; b++) {
+            float alpha = sn / (2.0f * qs[b]), a0 = 1.0f + alpha;
+            rc[b][0] = ((1.0f + cs) * 0.5f) / a0;
+            rc[b][1] = (-(1.0f + cs)) / a0;
+            rc[b][2] = rc[b][0];
+            rc[b][3] = (-2.0f * cs) / a0;
+            rc[b][4] = (1.0f - alpha) / a0;
+        }
+        on = 1;
+    }
+    if (on == c->rumble_on &&
+        (!on || (asb_core_same5(rc[0], c->rc[0]) && asb_core_same5(rc[1], c->rc[1])))) return;
     for (int b = 0; b < 2; b++) for (int k = 0; k < ASB_MAX_CH; k++)
         c->rx1[b][k] = c->rx2[b][k] = c->ry1[b][k] = c->ry2[b][k] = 0.0f;
-    c->rumble_on = 0;
-    if ((cutoff_hz != 35 && cutoff_hz != 50 && cutoff_hz != 70) || rate == 0 ||
-        c->channels > ASB_MAX_CH || (float)cutoff_hz >= 0.45f * (float)rate) return;
-    const float qs[2] = {0.54119610f, 1.30656296f};
-    float w0 = 2.0f * 3.14159265358979f * (float)cutoff_hz / (float)rate;
-    float cs = cosf(w0), sn = sinf(w0);
-    for (int b = 0; b < 2; b++) {
-        float alpha = sn / (2.0f * qs[b]), a0 = 1.0f + alpha;
-        c->rc[b][0] = ((1.0f + cs) * 0.5f) / a0;
-        c->rc[b][1] = (-(1.0f + cs)) / a0;
-        c->rc[b][2] = c->rc[b][0];
-        c->rc[b][3] = (-2.0f * cs) / a0;
-        c->rc[b][4] = (1.0f - alpha) / a0;
-    }
-    c->rumble_on = 1;
+    c->rumble_on = on;
+    if (!on) return;
+    for (int b = 0; b < 2; b++) for (int i = 0; i < 5; i++) c->rc[b][i] = rc[b][i];
 }
 static inline float asb_core_rumble_step(asb_core_t *c, int k, float x) {
     for (int b = 0; b < 2; b++) {
@@ -337,18 +492,23 @@ static inline int asb_core_peak_coefs(float *o, float f0, float q, float db, uin
 /* Voice tone level 0..10; 0 disables the stage and the samples pass untouched.
  * Called after asb_core_configure*(), like asb_core_set_bass(). */
 static inline void asb_core_set_voice(asb_core_t *c, int level, uint32_t rate) {
+    float vc[2][5] = {{0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};
+    int on = 0;
+    if (level < 0) level = 0;
+    if (level > ASB_VOICE_MAX) level = ASB_VOICE_MAX;
+    if (level != 0 && c->channels <= ASB_MAX_CH &&
+        asb_core_peak_coefs(vc[0], ASB_VOICE_BODY_HZ, ASB_VOICE_BODY_Q,
+                            ASB_VOICE_BODY_DB * (float)level, rate) &&
+        asb_core_peak_coefs(vc[1], ASB_VOICE_PRES_HZ, ASB_VOICE_PRES_Q,
+                            ASB_VOICE_PRES_DB * (float)level, rate)) on = 1;
+    if (on == c->voice_on &&
+        (!on || (asb_core_same5(vc[0], c->vc[0]) && asb_core_same5(vc[1], c->vc[1])))) return;
     for (int b = 0; b < 2; b++)
         for (int k = 0; k < ASB_MAX_CH; k++)
             c->vx1[b][k] = c->vx2[b][k] = c->vy1[b][k] = c->vy2[b][k] = 0.0f;
-    if (level < 0) level = 0;
-    if (level > ASB_VOICE_MAX) level = ASB_VOICE_MAX;
-    c->voice_on = 0;
-    if (level == 0 || c->channels > ASB_MAX_CH) return;
-    if (!asb_core_peak_coefs(c->vc[0], ASB_VOICE_BODY_HZ, ASB_VOICE_BODY_Q,
-                             ASB_VOICE_BODY_DB * (float)level, rate)) return;
-    if (!asb_core_peak_coefs(c->vc[1], ASB_VOICE_PRES_HZ, ASB_VOICE_PRES_Q,
-                             ASB_VOICE_PRES_DB * (float)level, rate)) return;
-    c->voice_on = 1;
+    c->voice_on = on;
+    if (!on) return;
+    for (int b = 0; b < 2; b++) for (int i = 0; i < 5; i++) c->vc[b][i] = vc[b][i];
 }
 
 static inline float asb_core_voice_step(asb_core_t *c, int k, float x) {
@@ -364,14 +524,11 @@ static inline float asb_core_voice_step(asb_core_t *c, int k, float x) {
 }
 
 /* RBJ high shelf. Coefficients are prepared outside the realtime processing path. */
-static inline void asb_core_set_clarity(asb_core_t *c, int level, uint32_t rate) {
-    for (int k = 0; k < ASB_MAX_CH; k++)
-        c->cx1[k] = c->cx2[k] = c->cy1[k] = c->cy2[k] = 0.0f;
+static inline int asb_core_clarity_coefs(float *o, int level, uint32_t rate, int channels) {
     if (level < 0) level = 0;
     if (level > ASB_CLARITY_MAX) level = ASB_CLARITY_MAX;
-    c->clarity_on = 0;
-    if (level == 0 || rate == 0 || c->channels > ASB_MAX_CH ||
-        ASB_CLARITY_FREQ_HZ >= 0.45f * (float)rate) return;
+    if (level == 0 || rate == 0 || channels > ASB_MAX_CH ||
+        ASB_CLARITY_FREQ_HZ >= 0.45f * (float)rate) return 0;
     float db = ASB_CLARITY_DB * (float)level;
     float A = powf(10.0f, db / 40.0f);
     float w0 = 2.0f * 3.14159265358979f * ASB_CLARITY_FREQ_HZ / (float)rate;
@@ -384,9 +541,22 @@ static inline void asb_core_set_clarity(asb_core_t *c, int level, uint32_t rate)
     float a0 = (A + 1.0f) - (A - 1.0f) * cs + t;
     float a1 = 2.0f * ((A - 1.0f) - (A + 1.0f) * cs);
     float a2 = (A + 1.0f) - (A - 1.0f) * cs - t;
-    if (a0 == 0.0f) return;
-    c->cb0=b0/a0; c->cb1=b1/a0; c->cb2=b2/a0; c->ca1=a1/a0; c->ca2=a2/a0;
-    c->clarity_on = 1;
+    if (a0 == 0.0f) return 0;
+    o[0]=b0/a0; o[1]=b1/a0; o[2]=b2/a0; o[3]=a1/a0; o[4]=a2/a0;
+    return 1;
+}
+static inline void asb_core_set_clarity(asb_core_t *c, int level, uint32_t rate) {
+    float q[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    int on = asb_core_clarity_coefs(q, level, rate, c->channels);
+    if (on == c->clarity_on) {
+        float cur[5] = {c->cb0, c->cb1, c->cb2, c->ca1, c->ca2};
+        if (!on || asb_core_same5(q, cur)) return;
+    }
+    for (int k = 0; k < ASB_MAX_CH; k++)
+        c->cx1[k] = c->cx2[k] = c->cy1[k] = c->cy2[k] = 0.0f;
+    c->clarity_on = on;
+    if (!on) return;
+    c->cb0=q[0]; c->cb1=q[1]; c->cb2=q[2]; c->ca1=q[3]; c->ca2=q[4];
 }
 static inline float asb_core_clarity_step(asb_core_t *c, int k, float x) {
     float y = c->cb0*x + c->cb1*c->cx1[k] + c->cb2*c->cx2[k]
@@ -398,14 +568,20 @@ static inline float asb_core_clarity_step(asb_core_t *c, int k, float x) {
 /* Stereo width level 0..10; 0 disables the stage and the samples pass untouched.
  * Called after asb_core_configure*(), like the tone stages: it needs the channel count. */
 static inline void asb_core_set_width(asb_core_t *c, int level, uint32_t rate) {
-    c->whp_x1 = c->whp_y1 = 0.0f;
     if (level < 0) level = 0;
     if (level > ASB_WIDTH_MAX) level = ASB_WIDTH_MAX;
-    c->width_on = 0;
-    if (level == 0 || c->channels != 2 || rate == 0) return;
-    c->wside = ASB_WIDTH_STEP * (float)level;
-    c->whp_a = expf(-2.0f * 3.14159265358979f * ASB_WIDTH_HP_HZ / (float)rate);
-    c->width_on = 1;
+    int on = (level != 0 && c->channels == 2 && rate != 0) ? 1 : 0;
+    float side = 0.0f, a = 0.0f;
+    if (on) {
+        side = ASB_WIDTH_STEP * (float)level;
+        a = expf(-2.0f * 3.14159265358979f * ASB_WIDTH_HP_HZ / (float)rate);
+    }
+    if (on == c->width_on && (!on || (side == c->wside && a == c->whp_a))) return;
+    c->whp_x1 = c->whp_y1 = 0.0f;
+    c->width_on = on;
+    if (!on) return;
+    c->wside = side;
+    c->whp_a = a;
 }
 
 static inline void asb_core_width_step(asb_core_t *c, float *l, float *r) {
@@ -427,12 +603,8 @@ static inline void asb_core_width_step(asb_core_t *c, float *l, float *r) {
 static inline void asb_core_set_advanced(asb_core_t *c, int true_peak, int lookahead_ms,
                                          int dc_protect, uint32_t rate) {
     c->tp_on = true_peak ? 1 : 0;
-    c->la_pos = 0; c->la_fallback = 0;
-    for (int i = 0; i < ASB_LA_MAX_FRAMES * ASB_MAX_CH; i++) c->la_ring[i] = 0.0f;
-    for (int k = 0; k < ASB_MAX_CH; k++) {
-        for (int n = 0; n < ASB_TP_TAPS; n++) c->tp_h[k][n] = 0.0f;
-        c->dc_x1[k]=c->dc_x2[k]=c->dc_y1[k]=c->dc_y2[k]=0.0f;
-    }
+    /* The detector history and the look-ahead ring hold audio, not settings: kept across a
+     * push that does not change the delay (D7), cleared by asb_core_reset(). */
     for (int ph = 0; ph < ASB_TP_OS; ph++) {
         float t = (float)ph / (float)ASB_TP_OS, sum = 0.0f;
         for (int n = 0; n < ASB_TP_TAPS; n++) {
@@ -448,16 +620,28 @@ static inline void asb_core_set_advanced(asb_core_t *c, int true_peak, int looka
     if (lookahead_ms < 0) lookahead_ms = 0;
     if (lookahead_ms > ASB_LA_MAX_MS) lookahead_ms = ASB_LA_MAX_MS;
     uint64_t want = (uint64_t)rate * (uint64_t)lookahead_ms / 1000u;
-    if (want > ASB_LA_MAX_FRAMES) { c->la_frames = 0; c->la_fallback = 1; }
-    else c->la_frames = (int)want;
-    c->dc_on = 0;
+    int la = 0;
+    c->la_fallback = 0;
+    if (want > ASB_LA_MAX_FRAMES) c->la_fallback = 1;
+    else la = (int)want;
+    if (la != c->la_frames) {
+        c->la_frames = la;
+        c->la_pos = 0;
+        for (int i = 0; i < ASB_LA_MAX_FRAMES * ASB_MAX_CH; i++) c->la_ring[i] = 0.0f;
+    }
+    float q[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    int on = 0;
     if (dc_protect && c->channels <= ASB_MAX_CH && ASB_DC_FREQ_HZ < 0.45f*(float)rate) {
         float w0=2.0f*3.14159265358979f*ASB_DC_FREQ_HZ/(float)rate;
         float cs=cosf(w0),sn=sinf(w0),alpha=sn/(2.0f*0.70710678f),a0=1.0f+alpha;
-        c->dc_coef[0]=((1.0f+cs)*0.5f)/a0;c->dc_coef[1]=(-(1.0f+cs))/a0;
-        c->dc_coef[2]=c->dc_coef[0];c->dc_coef[3]=(-2.0f*cs)/a0;
-        c->dc_coef[4]=(1.0f-alpha)/a0;c->dc_on=1;
+        q[0]=((1.0f+cs)*0.5f)/a0;q[1]=(-(1.0f+cs))/a0;
+        q[2]=q[0];q[3]=(-2.0f*cs)/a0;
+        q[4]=(1.0f-alpha)/a0;on=1;
     }
+    if (on == c->dc_on && (!on || asb_core_same5(q, c->dc_coef))) return;
+    for (int k = 0; k < ASB_MAX_CH; k++) c->dc_x1[k]=c->dc_x2[k]=c->dc_y1[k]=c->dc_y2[k]=0.0f;
+    c->dc_on = on;
+    for (int i = 0; i < 5; i++) c->dc_coef[i] = q[i];
 }
 static inline float asb_core_dc_step(asb_core_t *c, int k, float x) {
     float y=c->dc_coef[0]*x+c->dc_coef[1]*c->dc_x1[k]+c->dc_coef[2]*c->dc_x2[k]
@@ -468,14 +652,20 @@ static inline float asb_core_dc_step(asb_core_t *c, int k, float x) {
 static inline void asb_core_set_eq(asb_core_t *c, int band, int freq_hz,
                                    int q_x100, int gain_mb, uint32_t rate) {
     if (band < 0 || band >= ASB_EQ_BANDS) return;
+    freq_hz=asb_core_clamp(freq_hz,40,16000);q_x100=asb_core_clamp(q_x100,30,400);
+    gain_mb=asb_core_clamp(gain_mb,-1200,1200);
+    float q[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    int on = (gain_mb != 0 && c->channels <= ASB_MAX_CH &&
+              asb_core_peak_coefs(q,(float)freq_hz,(float)q_x100/100.0f,
+                                  (float)gain_mb/100.0f,rate)) ? 1 : 0;
+    int was = (c->eq_mask >> band) & 1;
+    if (on == was && (!on || asb_core_same5(q, c->eq_coef[band]))) return;
     c->eq_mask &= ~(1 << band);
     for (int k=0;k<ASB_MAX_CH;k++) c->eq_x1[band][k]=c->eq_x2[band][k]=
         c->eq_y1[band][k]=c->eq_y2[band][k]=0.0f;
-    freq_hz=asb_core_clamp(freq_hz,40,16000);q_x100=asb_core_clamp(q_x100,30,400);
-    gain_mb=asb_core_clamp(gain_mb,-1200,1200);
-    if (gain_mb != 0 && c->channels <= ASB_MAX_CH &&
-        asb_core_peak_coefs(c->eq_coef[band],(float)freq_hz,(float)q_x100/100.0f,
-                            (float)gain_mb/100.0f,rate)) c->eq_mask |= 1 << band;
+    if (!on) return;
+    for (int i = 0; i < 5; i++) c->eq_coef[band][i] = q[i];
+    c->eq_mask |= 1 << band;
 }
 static inline float asb_core_eq_step(asb_core_t *c, int band, int k, float x) {
     const float *q=c->eq_coef[band];
@@ -498,29 +688,63 @@ static inline float asb_core_step_gr(asb_core_t *c, float peak);
 /* Shared final limiter path for float and s16. Look-ahead delays all channels equally;
  * gain reduction from the arriving signal is therefore already present when its delayed
  * samples leave the ring. The final sample clamp remains a last-resort format guard. */
+/* dry: the frame's unprocessed input, used only for the look-ahead warm-up after a dry start
+ * (D7): the first la_frames frames play it while the ring fills, the next la_frames crossfade
+ * it into the delayed path. */
 static inline void asb_core_limit_frame(asb_core_t *c, float *v, int accumulate,
-                                        float *dst, int16_t *dst16) {
+                                        float *dst, int16_t *dst16, const float *dry) {
     float peak=0.0f;
     for (int k=0;k<c->channels;k++) {
         float a=c->tp_on?asb_core_tp_step(c,k,v[k]):fabsf(v[k]);if(a>peak)peak=a;
     }
     if (peak>c->max_detected_peak)c->max_detected_peak=peak;
     float gr=asb_core_step_gr(c,peak);if(gr<0.999999f)c->limited_frames++;
+    int warm=0;float ww=1.0f;
+    if (c->warm_on) {
+        if (c->la_frames>0 && dry && c->warm_n<2*c->la_frames) {
+            warm=1;
+            ww=c->warm_n<c->la_frames?0.0f:(float)(c->warm_n-c->la_frames+1)/(float)c->la_frames;
+        } else c->warm_on=0;
+    }
     for (int k=0;k<c->channels;k++) {
         float outv=v[k];
         if(c->la_frames>0){int pos=c->la_pos*c->channels+k;outv=c->la_ring[pos];c->la_ring[pos]=v[k];}
         outv*=gr;if(outv>1.0f)outv=1.0f;else if(outv<-1.0f)outv=-1.0f;
+        if(warm){outv=dry[k]+(outv-dry[k])*ww;if(outv>1.0f)outv=1.0f;else if(outv<-1.0f)outv=-1.0f;}
         if(dst){if(accumulate)dst[k]+=outv;else dst[k]=outv;}
         else {int32_t q=(int32_t)lrintf(outv*32767.0f);if(accumulate)q+=(int32_t)dst16[k];
             dst16[k]=(int16_t)(q>32767?32767:(q<-32768?-32768:q));}
     }
     if(c->la_frames>0){c->la_pos++;if(c->la_pos>=c->la_frames)c->la_pos=0;}
+    if(warm&&++c->warm_n>=2*c->la_frames)c->warm_on=0;
 }
 
+/* A clean start: envelopes, histories and the look-ahead ring cleared, a gain ramp ended at
+ * its target. The stage setters keep history across pushes (D7), so this is what clears it
+ * when the stream itself starts over (INIT, SET_CONFIG, ENABLE, a format change). */
 static inline void asb_core_reset(asb_core_t *c) {
     c->env = 0.0f; c->cenv = 0.0f; c->cg_hold = c->cmakeup; c->cg_count = 0;
     c->la_pos = 0; c->frames = 0; c->limited_frames = 0; c->max_detected_peak = 0.0f;
     for (int i = 0; i < ASB_LA_MAX_FRAMES * ASB_MAX_CH; i++) c->la_ring[i] = 0.0f;
+    for (int k = 0; k < ASB_MAX_CH; k++) {
+        c->bx1[k] = c->bx2[k] = c->by1[k] = c->by2[k] = 0.0f;
+        c->cx1[k] = c->cx2[k] = c->cy1[k] = c->cy2[k] = 0.0f;
+        c->dc_x1[k] = c->dc_x2[k] = c->dc_y1[k] = c->dc_y2[k] = 0.0f;
+        for (int n = 0; n < ASB_TP_TAPS; n++) c->tp_h[k][n] = 0.0f;
+        for (int b = 0; b < 2; b++) {
+            c->rx1[b][k] = c->rx2[b][k] = c->ry1[b][k] = c->ry2[b][k] = 0.0f;
+            c->vx1[b][k] = c->vx2[b][k] = c->vy1[b][k] = c->vy2[b][k] = 0.0f;
+        }
+        for (int b = 0; b < ASB_EQ_BANDS; b++)
+            c->eq_x1[b][k] = c->eq_x2[b][k] = c->eq_y1[b][k] = c->eq_y2[b][k] = 0.0f;
+    }
+    c->whp_x1 = c->whp_y1 = 0.0f;
+    if (c->ramp_left > 0) c->gain = c->gain_target;
+    c->ramp_left = 0;
+    c->mix_left = 0;
+    c->warm_on = 0;
+    c->live = 0;
+    c->dry_next = 0;
 }
 
 
@@ -578,10 +802,16 @@ static inline void asb_core_process_f32(asb_core_t *c, const float *in, float *o
         else { for (size_t i = 0; i < n; i++) out[i] += in[i]; }
         return;
     }
-    const float g = c->gain;
+    if (c->dry_next) asb_core_dry_start(c);
+    float g = c->gain;
     for (size_t f = 0; f < frames; f++) {
         const float *src = in + f * ch;
+        const float *raw = src;
         float *dst = out + f * ch;
+        /* D7: the gain on its way to a new value; steady, g is gain_target unchanged. */
+        if (c->ramp_left > 0) g = asb_core_ramp_step(c);
+        const int fade = c->mix_left > 0;
+        const float m = fade ? asb_core_mix_step(c) : 1.0f;
         /* Tone stages all precede the detector and sample-peak limiter. */
         float bs[ASB_MAX_CH];
         if (c->dc_on || c->rumble_on || c->bass_on || c->voice_on || c->clarity_on || c->eq_mask || c->width_on) {
@@ -608,13 +838,15 @@ static inline void asb_core_process_f32(asb_core_t *c, const float *in, float *o
             float drive[ASB_MAX_CH];
             for (int k = 0; k < ch; k++)
                 drive[k] = tanhf(src[k] * cg * g * c->postgain) * c->ceiling;
-            asb_core_limit_frame(c, drive, accumulate, dst, NULL);
+            if (fade) for (int k = 0; k < ch; k++) drive[k] = raw[k] + (drive[k] - raw[k]) * m;
+            asb_core_limit_frame(c, drive, accumulate, dst, NULL, raw);
             c->frames++;
             continue;
         }
         float drive[ASB_MAX_CH];
         for (int k = 0; k < ch; k++) drive[k] = src[k] * cg * g;
-        asb_core_limit_frame(c, drive, accumulate, dst, NULL);
+        if (fade) for (int k = 0; k < ch; k++) drive[k] = raw[k] + (drive[k] - raw[k]) * m;
+        asb_core_limit_frame(c, drive, accumulate, dst, NULL, raw);
         c->frames++;
     }
 }
@@ -631,15 +863,21 @@ static inline void asb_core_process_s16(asb_core_t *c, const int16_t *in, int16_
         }
         return;
     }
-    const float g = c->gain;
+    if (c->dry_next) asb_core_dry_start(c);
+    float g = c->gain;
     for (size_t f = 0; f < frames; f++) {
         const int16_t *src = in + f * ch;
         int16_t *dst = out + f * ch;
+        if (c->ramp_left > 0) g = asb_core_ramp_step(c);
+        const int fade = c->mix_left > 0;
+        const float m = fade ? asb_core_mix_step(c) : 1.0f;
+        float raw[ASB_MAX_CH];
         /* Normalise once, and run the bass shelf before the detector for the same reason
          * as the float path: the boosted low end has to be visible to the limiter. */
         float bs[ASB_MAX_CH];
         for (int k = 0; k < ch; k++) {
             float x = (float)src[k] / 32768.0f;
+            raw[k] = x;
             if (c->dc_on) x = asb_core_dc_step(c, k, x);
             if (c->rumble_on) x = asb_core_rumble_step(c, k, x);
             if (c->bass_on)  x = asb_core_bass_step(c, k, x);
@@ -656,14 +894,16 @@ static inline void asb_core_process_s16(asb_core_t *c, const int16_t *in, int16_
             float drive[ASB_MAX_CH];
             for (int k = 0; k < ch; k++)
                 drive[k] = tanhf(bs[k] * cg * g * c->postgain) * c->ceiling;
+            if (fade) for (int k = 0; k < ch; k++) drive[k] = raw[k] + (drive[k] - raw[k]) * m;
             /* The shared final stage also preserves ACCUMULATE semantics and counters. */
-            asb_core_limit_frame(c, drive, accumulate, NULL, dst);
+            asb_core_limit_frame(c, drive, accumulate, NULL, dst, raw);
             c->frames++;
             continue;
         }
         float drive[ASB_MAX_CH];
         for (int k = 0; k < ch; k++) drive[k] = bs[k] * cg * g;
-        asb_core_limit_frame(c, drive, accumulate, NULL, dst);
+        if (fade) for (int k = 0; k < ch; k++) drive[k] = raw[k] + (drive[k] - raw[k]) * m;
+        asb_core_limit_frame(c, drive, accumulate, NULL, dst, raw);
         c->frames++;
     }
 }
