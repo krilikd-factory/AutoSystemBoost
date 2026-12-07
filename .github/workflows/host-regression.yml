@@ -43,6 +43,11 @@ jobs:
             runtime/asb_stock_policy.sh \
             runtime/asb_overlay_guard.sh \
             runtime/asb_wifi_fallback.sh \
+            runtime/asb_probe.sh \
+            runtime/asb_battery_saver.sh \
+            runtime/asb_maintenance.sh \
+            runtime/asb_private_dns.sh \
+            runtime/asb_ui_scale.sh \
             runtime/asb_package_state.sh \
             runtime/asb_heytap_mcs.sh \
             runtime/asb_art_compile.sh \

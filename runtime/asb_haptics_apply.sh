@@ -34,7 +34,7 @@
 
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="$MODDIR/config/governor.conf"
-BASE="/data/adb/asb/haptics_baseline.conf"
+BASE="${ASB_HAP_BASE:-/data/adb/asb/haptics_baseline.conf}"
 [ -f "$CONF" ] || { echo "config not found: $CONF"; exit 1; }
 
 _cfg() {
@@ -114,7 +114,7 @@ esac
 # Baseline, captured before anything is changed - and TOP UP if keys are missing.
 #
 # The old code wrote the baseline once and never looked at it again ("if [ !
-mkdir -p /data/adb/asb 2>/dev/null
+mkdir -p "${BASE%/*}" 2>/dev/null
 [ -f "$BASE" ] || true > "$BASE" 2>/dev/null
 for _k in $_keys; do
   grep -q "^$_k|" "$BASE" 2>/dev/null && continue
