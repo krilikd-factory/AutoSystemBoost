@@ -496,11 +496,18 @@ Do not infer that thermal protection is broken just because a current clock is b
 
 The following tables mirror the WebUI's seven configuration groups. Defaults describe the normal initial policy, not a recommendation to reset a working setup. Availability and apply timing remain device-dependent.
 
+Settings marked **Probe-first (X4)** appear in the WebUI only after `runtime/asb_probe.sh` has checked them on the phone (the setting or node exists, keeps a written value and reads it back, and the check leaves the original). A setting that fails is hidden and listed with its reason; asbdiag section 8b2 shows each verdict. `runtime/asb_tweak_passport.tsv` names the probe, the revert owner and the test of each one.
+
 ### 🔋 10.1. Battery
 
 | Key | WebUI name | Default | Advanced behaviour / test focus |
 |:---|:---|:---:|:---|
 | `auto_battery_enable` | Auto Battery Profile | `1` | Low-charge Battery switch and previous-profile restoration; test across charge thresholds and manual profile changes. |
+| `auto_battery_low_pct` | Battery Profile At | `20` | Charge level at which Auto Battery switches to Battery; the writer and the WebUI keep it below the return level. |
+| `auto_battery_high_pct` | Return At | `21` | Charge level at which the previous profile comes back; a wider gap prevents switching back and forth. |
+| `auto_battery_saver` | Battery Saver With Battery Profile | `0` | Also turns Android battery saver on when Auto Battery enters Battery and off on the way back, through a ledger; a saver the user turned on is never turned off. Probe-first (X4). |
+| `charge_limit_mode` | Charge Limit Mode | `night` | `night` keeps the limit inside the night window, `always` whenever a charger is connected and resumes 3 points below the limit. Needs `night_charge_enable`; only standard power-supply nodes. "Charge to 100 % once" lifts the hold until unplug. Probe-first (X4). |
+| `charge_limit_pct` | Charge Limit | `80` | 70/80/85/90 %. ASB never discharges a battery that is already above it. |
 | `smart_goal` | Smart Goal | `0` | −100 responsiveness … +100 autonomy; replaces `smart_battery_bias` (600 = +100). Verify that thermal and scenario gates still apply. |
 | `heavy_prime_escape` | Prime Core Lift | `1` | Enables bounded prime relief in eligible heavy scenarios. |
 | `prime_escape_burst_s` | Prime Lift Length | `20` | Duration of each permitted prime-core lift; not a permanent maximum-frequency request. |
@@ -513,6 +520,8 @@ The following tables mirror the WebUI's seven configuration groups. Defaults des
 | `wakelock_fitness` | Fitness Apps & Wakelocks | `protect` | `protect`/`limit`/`strict`: limit = WAKE_LOCK app-op ignore for step/fitness apps; strict also applies Android's "Restricted" background setting to an app the ROM is seen ignoring that limit for. Watch and band companions are never touched. Every mode is handed back. |
 | `gnss_trim` | Trim Background GPS | `0` | Restrains background location work without treating foreground navigation as unnecessary. |
 | `night_quiet_enable` | Quiet Night | `1` | Reduces optional ASB activity in the night window; does not disable the native safety path. |
+| `night_quiet_hour_start` | Quiet Night From | `23` | Fallback start hour until the sleep window is learned. |
+| `night_quiet_hour_end` | Quiet Night Until | `6` | Fallback end hour; the window may cross midnight. |
 | `sustained_temp_mode` | Throttling Point | `smart` | Selects stock, Smart or manual sustained-temperature policy. |
 | `sustained_temp_enter` | Throttling Temperature | `65` | Manual entry value for the applicable sustained policy; not a vendor thermal-limit override. |
 | `perf_ceiling_pct` | Performance Ceiling | `100` | Additional profile-level cap; final clocks can be lower because of state, OPPs or vendor limits. |
@@ -545,6 +554,11 @@ The following tables mirror the WebUI's seven configuration groups. Defaults des
 | `wifi_country` | WiFi Region | `auto` | Automatic or selected regulatory region; use only the legally correct region for the device location. |
 | `wifi_scan_throttle` | WiFi Scan Rate | `2` | Scan restraint level; stronger restraint can delay new-network discovery and roaming decisions. |
 | `net_wifi_leave` | Leave Bad Wi-Fi | `off` | Off/weak/unusable/aggressive fallback policy; can increase mobile-data use. |
+| `net_wifi_leave_dbm` | Leave Wi-Fi Below | `-80` | −95…−60 dBm signal level for the weak/unusable/aggressive rungs; the WebUI shows the live signal of the current link. Probe-first (X4). |
+| `pdns_wifi` | Private DNS on Wi-Fi | `stock` | `stock`/`off`/`auto`/`host` for Android private DNS while on Wi-Fi; re-applied when the default route changes; one Wi-Fi can be kept on plain DNS (stored as a hash, not by name). Both Stock restores the pre-ASB mode and server. Probe-first (X4). |
+| `pdns_wifi_host` | Wi-Fi DNS Server | `none` | DNS-over-TLS hostname for `host`; anything that is not a hostname falls back to `auto`. |
+| `pdns_mobile` | Private DNS on Mobile Data | `stock` | The same modes while on mobile data. |
+| `pdns_mobile_host` | Mobile DNS Server | `none` | DNS-over-TLS hostname for mobile `host`. |
 | `wifi_powersave` | WiFi Power Save | `off` | Off/screen-off/always power saving; latency and throughput can change. |
 
 #### 🔎 Network verification rules
@@ -639,6 +653,9 @@ A valid camera comparison uses the same phone, firmware, camera application, len
 |:---|:---|:---:|:---|
 | `UX_MANAGE_TIMEOUTS` | Manage UI Speed (anim + touch) | `0` | Explicit ownership gate for animation and touch timing controls. |
 | `anim_speed` | Animation Speed | `-1` | Stock/default sentinel plus configurable animation-speed levels; check live system scales. |
+| `anim_window` | Window Animation | `-1` | Window scale on its own (−1 = as Animation Speed); back on −1 the scale gets its pre-ASB value. Probe-first (X4). |
+| `anim_transition` | Transition Animation | `-1` | Transition scale on its own, same rules. |
+| `anim_animator` | Animator Duration | `-1` | Animator scale on its own; Off can break progress indicators in some apps. |
 | `UX_ANIM_FORCE_RESTART` | Force Animation Restart | `0` | Optional restart path for animation changes; can interrupt current UI activity. |
 | `disable_blur` | Disable Blur | `0` | Disables supported blur effects without writing known-dangerous display values. |
 | `ui_effects_level` | System Animations | `auto` | Auto/stock/flat visual-effects policy. |
@@ -659,8 +676,14 @@ Animation speed changes perceived responsiveness; it does not make application c
 | `ltpo_video` | Lowest Refresh for Video | `0` | Requests low refresh for suitable video playback; not every player/route is eligible. |
 | `haptic_strength` | Vibration | `-1` | Stock/default sentinel plus vibration-strength levels. |
 | `haptic_touch_strength` | Touch Feedback | `-1` | Separate touch-haptic intensity where the device exposes control. |
+| `haptic_ring_strength` | Ring Vibration | `-1` | Incoming-call vibration on its own 0–10 scale (−1 = as alerts); OEM stepless key where present. Probe-first (X4). |
+| `haptic_notif_strength` | Notification Vibration | `-1` | Notification vibration on its own 0–10 scale. |
+| `haptic_alarm_strength` | Alarm Vibration | `-1` | Android has four alarm levels: 1–3/4–6/7–10 map to low/medium/high, 0 is off. |
+| `feel_dc_auto_below` | Auto DC Below | `25` | With DC dimming on Auto: on at or below this share of the kernel backlight range, off 8 points above; checked every 2 minutes with the screen on. The kernel level is not the slider position. Probe-first (X4). |
 | `log_level` | Log Detail | `1` | ASB diagnostic verbosity; higher detail increases I/O and log volume. |
 | `lsposed_verbose` | LSPosed Verbose Log | `keep` | Keeps or disables verbose LSPosed logging; does not imply LSPosed itself is installed. |
+| `night_maint_enable` | Night Maintenance | `0` | At most every 3 days, 01–05 h, screen off, charging, ≥50 %: storage trim request, cleanup without the recycle bin and screenshots, pending app compilation. Stops when the screen turns on or the charger is unplugged. One-shot from the hourly service tick, no worker. Probe-first (X4). |
+| `action_button` | Action Button | `report` | What the root manager's Action button does: report, re-apply the profile, restart the system interface, camera stock for 90 s, or write the asbdiag report. |
 | `zygisk_enabled` | Zygisk Process Observer | `0` | Opt-in selection for newly started allowlisted app processes; empty allowlist and safe-mode disable. Observation alone sends no governor request. |
 | `zygisk_hints` | Zygisk Lifecycle Refresh | `0` | Accepted lifecycle edges request fresh evidence from the existing governor only while the screen is on; 2-second spacing and 8 requests/minute per companion. No cap, profile or LSPosed policy. |
 | `zygisk_launch` | Zygisk Cold-Start Lift | `0` | A new top-app process (cold start) carries the running unlock lift over the start or arms one inside the 5 s anti-chatter gap; package-free, at most 1/s and 20/min; profile/thermal/warm gates unchanged. |

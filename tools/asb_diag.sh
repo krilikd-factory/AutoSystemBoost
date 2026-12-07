@@ -6077,6 +6077,45 @@ esac
 [ -f /data/adb/asb/prop_blocks_disabled ] \
   && NOTE "BOOT SAFETY FIRED: $(cat /data/adb/asb/prop_blocks_disabled 2>/dev/null | tr '\n' ' ')"
 
+SEC "8b2. PROBE-FIRST TWEAKS  (plan X4: what this phone passed, and the stage 3 helpers)"
+# Plan X4: a tweak added after runtime/asb_tweak_passport.tsv is shown in the WebUI only when
+# asb_probe.sh found its setting or node on this phone, wrote a value, read it back and left
+# the original. Each row below is that verdict; "absent" and "rejected" are why a card is hidden.
+# Re-check from the WebUI (Settings, the hidden-tweaks card, Check again) or with
+#   su -c sh /data/adb/modules/AutoSystemBoost/runtime/asb_probe.sh run
+if [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/asb_probe.sh" ]; then
+  _x4="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_probe.sh" status 2>/dev/null)"
+  case "$(printf '%s\n' "$_x4" | head -n 1)" in
+    'probe|fresh|') NOTE "probe results are current for this firmware and passport" ;;
+    'probe|stale|missing') NOTE "the probe has not run yet - it runs once after boot, or from the WebUI" ;;
+    'probe|stale|firmware') NOTE "the firmware changed since the last probe - it runs again after the next boot" ;;
+    'probe|stale|passport') NOTE "the module update brought new tweaks - the probe runs again after the next boot" ;;
+    *) NOTE "probe status unreadable" ;;
+  esac
+  printf '%s\n' "$_x4" | while IFS='|' read -r _x4k _x4id _x4st _x4why _x4keys; do
+    [ "$_x4k" = tweak ] || continue
+    case "$_x4st" in
+      ok) P "    $_x4id: shown (${_x4why:-ok})" ;;
+      unprobed) P "    $_x4id: hidden until the probe runs" ;;
+      *) P "    $_x4id: HIDDEN - $_x4st${_x4why:+ ($_x4why)} - settings: $_x4keys" ;;
+    esac
+  done
+else
+  NOTE "probe helper not present in this install"
+fi
+_s3h() { [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$1" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$1" "$2" 2>/dev/null | tr '\n' ' '; }
+NOTE "animation scales (I1): window=$(cfg anim_window) transition=$(cfg anim_transition) animator=$(cfg anim_animator) (-1 = as Animation Speed) · live $(settings get global window_animation_scale 2>/dev/null)/$(settings get global transition_animation_scale 2>/dev/null)/$(settings get global animator_duration_scale 2>/dev/null)"
+NOTE "screen size (I2): $(_s3h asb_ui_scale.sh status)"
+NOTE "vibration kinds (E3): ring=$(cfg haptic_ring_strength) notifications=$(cfg haptic_notif_strength) alarm=$(cfg haptic_alarm_strength) (-1 = as alerts)"
+NOTE "DC dimming (E5): mode=$(cfg feel_dc_dimming) below=$(cfg feel_dc_auto_below)% · switch now $(settings get secure display_dc_settings_switch 2>/dev/null) · $(_s3h asb_display_ui_apply.sh probe-backlight)"
+NOTE "private DNS (N3): $(_s3h asb_private_dns.sh status)"
+NOTE "Wi-Fi leave level (N5): $(cfg net_wifi_leave_dbm) dBm · $(_s3h asb_wifi_fallback.sh rssi)"
+_s3nc="$(_s3h asb_night_charge.sh status)"
+NOTE "charge limit (B1): enabled=$(cfg night_charge_enable) mode=$(cfg charge_limit_mode) target=$(cfg charge_limit_pct)% · $(printf '%s' "$_s3nc" | tr ' ' '\n' | grep -E '^(state|interface|full_once)=' | tr '\n' ' ')"
+NOTE "auto battery (B4/B5): on at $(cfg auto_battery_low_pct)%, back at $(cfg auto_battery_high_pct)% · quiet night $(cfg night_quiet_hour_start)-$(cfg night_quiet_hour_end) h · saver: $(_s3h asb_battery_saver.sh status)"
+NOTE "night maintenance (S3): $(_s3h asb_maintenance.sh status)"
+NOTE "Action button (S5): $(cfg action_button)"
+
 SEC "8c. SOTER REPAIR  (automatic repair after reboot: what happened in this boot)"
 _sfx="$MODDIR/runtime/asb_soter_fix.sh"
 _sfd=/data/adb/asb/soter_fix
