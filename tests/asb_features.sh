@@ -20235,6 +20235,585 @@ node "$T/run.js" "$T/blk.js" || fail 'X2/X3/Y2 logic'
 echo 'PASS stage 4 WebUI: cards behind probes, Kernel impact and tokens, Configs → changed list, 13 languages, X2/X3/Y2 logic'
 )
 
+t_wifi_ps_live_n4() (
+# Plan N4: Wi-Fi power save "Live" - on, off for a game, a phone call or an app's voice call;
+# the first state of the radio is kept and given back when Live is left.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_n4.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL wifi power save Live N4: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/d"
+cat > "$T/bin/iw" <<S
+#!/bin/sh
+case "\$*" in
+  'dev wlan0 get power_save') [ -f "$T/ps" ] && printf 'Power save: %s\n' "\$(cat "$T/ps")" || exit 1 ;;
+  'dev wlan0 set power_save on') echo on > "$T/ps" ;;
+  'dev wlan0 set power_save off') echo off > "$T/ps" ;;
+  *) exit 1 ;;
+esac
+S
+chmod 755 "$T/bin/iw"
+export PATH="$T/bin:$PATH"
+printf 'mCallState=0\n' > "$T/tel"; printf 'Audio mode:\n  mode history: MODE_IN_COMMUNICATION earlier\n  mMode = MODE_NORMAL\n' > "$T/audio"
+printf 'smart_app_hint=1\n' > "$T/state"
+W() { ASB_WPS_CONF="$T/conf" ASB_WPS_DIR="$T/d" ASB_STATE_FILE="$T/state" ASB_WPS_TEL="$T/tel" ASB_WPS_AUDIO="$T/audio" \
+  sh "$ROOT/runtime/asb_wifi_ps.sh" "$@"; }
+printf 'wifi_powersave=screen_off\n' > "$T/conf"
+if W probe >/dev/null; then fail 'probe passed while the driver gives no answer'; fi
+echo on > "$T/ps"
+[ "$(W probe)" = 'ok|power_save_readable' ] || fail 'probe with an answering driver'
+[ "$(W tick)" = 'wps|idle|not_live' ] && [ "$(cat "$T/ps")" = on ] || fail 'tick outside Live'
+printf 'wifi_powersave=live\n' > "$T/conf"
+[ "$(W tick)" = 'wps|kept|on|idle' ] || fail 'idle Live must keep power save on'
+[ "$(cat "$T/d/wifipm_baseline")" = on ] || fail 'first state not kept'
+printf 'smart_app_hint=4\n' > "$T/state"
+[ "$(W tick)" = 'wps|set|off|game' ] && [ "$(cat "$T/ps")" = off ] && [ -f "$T/d/wifipm_live" ] || fail 'a game did not switch power save off'
+[ "$(ASB_WPS_HINT=1 W want)" = 'on|idle' ] || fail 'the tuner hint must win over the state file'
+printf 'smart_app_hint=1\n' > "$T/state"; printf 'mCallState=2\n' > "$T/tel"
+[ "$(W tick)" = 'wps|kept|off|call' ] || fail 'a phone call must keep power save off'
+printf 'mCallState=0\n' > "$T/tel"; printf 'Audio mode:\n  mMode = MODE_IN_COMMUNICATION\n' > "$T/audio"
+[ "$(W tick)" = 'wps|kept|off|voip' ] || fail 'an app call must keep power save off'
+printf 'Audio mode:\n  mode history: MODE_IN_COMMUNICATION earlier\n  mMode = MODE_NORMAL\n' > "$T/audio"
+[ "$(W tick)" = 'wps|set|on|idle' ] && [ "$(cat "$T/ps")" = on ] || fail 'after the call power save did not come back (a history line must not count)'
+printf 'smart_app_hint=5\n' > "$T/state"; W tick >/dev/null
+printf 'wifi_powersave=off\n' > "$T/conf"
+[ "$(W restore)" = 'wps|restore|on' ] && [ "$(cat "$T/ps")" = on ] && [ ! -e "$T/d/wifipm_live" ] || fail 'leaving Live did not give the first state back'
+[ "$(W restore)" = 'wps|restore|not_owned' ] || fail 'a second restore must do nothing'
+grep -q 'asb_wifi_ps.sh" tick' "$ROOT/service.sh" || fail 'the two-minute pass does not look for calls'
+grep -q 'sh "$_wps" tick' "$ROOT/runtime/smart_dynamic_tune.sh" || fail 'the tuner does not follow games'
+grep -q 'asb_wifi_ps.sh" restore' "$ROOT/uninstall.sh" || fail 'uninstall does not give the radio back'
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+WR() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
+WR set wifi_powersave live "$T/w/state/snap" >/dev/null || fail 'writer refused live'
+if WR set wifi_powersave lively "$T/w/state/snap" >/dev/null 2>&1; then fail 'writer took a bad mode'; fi
+echo 'PASS wifi power save Live N4: on at rest, off in games, phone and app calls, first state given back, no worker of its own'
+)
+
+t_net_pick_n2() (
+# Plan N2: the best measured variant per network - two variants with two checks each on this
+# network and a 15 % lead, else nothing; asb_net_apply.sh uses it only with net_per_network=1.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_n2.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL net pick N2: $*" >&2; exit 1; }
+mkdir -p "$T/st" "$T/proc/sys/net/ipv4"
+printf 'cubic\n' > "$T/proc/sys/net/ipv4/tcp_congestion_control"
+printf 'net_congestion_wifi=bbr\nnet_qdisc_wifi=fq\n' > "$T/conf"
+ro() { ASB_RO_CONF="$T/conf" ASB_RO_DIR="$T/st" ASB_RO_PROC="$T/proc" ASB_RO_TRANSPORT=wifi ASB_RO_NETID="${NID:-111}" \
+  sh "$ROOT/runtime/asb_readouts.sh" "$@"; }
+rec() { printf '%s|wifi|20|%s|%s|%s|fq|cubic|%s\n' "$1" "$2" "$3" "$4" "$5" >> "$T/st/line.tsv"; }
+rec 1 200 20000 cubic 111; rec 2 210 21000 cubic 111; rec 3 100 30000 bbr 111
+[ "$(ro line-pick)" = 'pick|none|wifi' ] && [ ! -s "$T/st/net_pick" ] || fail 'one check of bbr must not pick'
+rec 4 110 29000 bbr 111
+[ "$(ro line-pick)" = 'pick|wifi|bbr|fq' ] || fail 'bbr with lower loaded latency must win'
+[ "$(cat "$T/st/net_pick")" = 'wifi|111|bbr|fq' ] || fail "pick file: $(cat "$T/st/net_pick")"
+o="$(ro line-status)"
+printf '%s\n' "$o" | grep -qx 'line|pick|wifi|bbr|fq' || fail "status lacks the pick: $o"
+printf '%s\n' "$o" | grep -q '^line|rec|4|wifi|20|110|29000|bbr|fq|cubic|1$' || fail "same-network flag: $o"
+[ "$(NID=222 ro line-status | grep -c '|0$')" = 4 ] || fail 'another network must not see the checks as its own'
+rec 5 400 9000 bbr 222; rec 6 410 9100 bbr 222; rec 7 120 20000 cubic 222
+[ "$(NID=222 ro line-pick)" = 'pick|none|wifi' ] && [ ! -s "$T/st/net_pick" ] || fail 'checks from another network must not count'
+: > "$T/st/line.tsv"
+rec 1 100 20000 cubic 111; rec 2 100 20000 cubic 111; rec 3 104 20500 bbr 111; rec 4 102 19800 bbr 111
+[ "$(ro line-pick)" = 'pick|none|wifi' ] || fail 'a lead under 15 % must not pick'
+M="$T/mod"; mkdir -p "$M/config" "$M/runtime"
+printf 'net_per_network=1\nnet_congestion=cubic\nnet_congestion_wifi=auto\nnet_qdisc=fq_codel\nnet_qdisc_wifi=auto\n' > "$M/config/governor.conf"
+printf 'wifi|111|bbr|auto\n' > "$T/st/net_pick"
+blk="$(sed -n '/^_cfg() {/,/^}/p; /^_pick_for() {/,/^}/p' "$ROOT/runtime/asb_net_apply.sh")"
+r="$(MODDIR="$M" CONF="$M/config/governor.conf" ASB_RO_DIR="$T/st" sh -c "$blk"'
+a="$(_pick_for net_congestion wifi)"; b="$(_pick_for net_qdisc wifi)"; c="$(_pick_for net_congestion mobile || echo none)"; echo "$a $b $c"')"
+[ "$r" = 'bbr fq_codel none' ] || fail "net_apply pick: $r"
+sed -i 's/^net_per_network=1/net_per_network=0/' "$M/config/governor.conf"
+r="$(MODDIR="$M" CONF="$M/config/governor.conf" ASB_RO_DIR="$T/st" sh -c "$blk"'
+_pick_for net_congestion wifi || echo off')"
+[ "$r" = off ] || fail 'the pick was used with net_per_network=0'
+grep -q 'net_per_network=1' "$ROOT/service.sh" || fail 'the route watcher does not start for per-network choice'
+grep -q 'asb_readouts.sh" line-pick' "$ROOT/runtime/asb_net_routes.sh" || fail 'joining a network does not choose again'
+echo 'PASS net pick N2: two variants, two checks each, this network only, a 15 % lead; auto follows the general key; off leaves the settings'
+)
+
+_s5_psy() {
+  rm -rf "$T/c"; mkdir -p "$T/c/psy/battery" "$T/c/psy/usb" "$T/c/st" "$T/bin"
+  printf '[auto] inhibit-charge force-discharge\n' > "$T/c/psy/battery/charge_behaviour"
+  printf 'Charging\n' > "$T/c/psy/battery/status"; printf '60\n' > "$T/c/psy/battery/capacity"
+  printf '1\n' > "$T/c/psy/usb/online"; printf '300\n' > "$T/c/psy/battery/temp"
+  printf '5000000\n' > "$T/c/psy/battery/constant_charge_current"; printf '6000000\n' > "$T/c/psy/battery/constant_charge_current_max"
+  printf -- '-2000000\n' > "$T/c/psy/battery/current_now"
+  printf 'smart_app_hint=1\n' > "$T/c/state"
+  cat > "$T/bin/sleep" <<S
+#!/bin/sh
+[ -f "$T/on_sleep" ] && sh "$T/on_sleep"
+exit 0
+S
+  chmod 755 "$T/bin/sleep"; rm -f "$T/on_sleep"
+}
+_s5_cx() { PATH="$T/bin:$PATH" ASB_CX_CONF="$T/c/conf" ASB_CX_PSY="$T/c/psy/battery" ASB_CX_STATE="$T/c/st" ASB_STATE_FILE="$T/c/state" \
+  ASB_CX_WAIT=0 ASB_SAFE_MODE_FILE="$T/c/safe" sh "$ROOT/runtime/asb_charge_extra.sh" "$@"; }
+
+t_charge_pause_b2() (
+# Plan B2: a charging pause in games or when hot, through the standard charge_behaviour node
+# only, after a live test proved the battery holds; released when the reason ends, when the
+# charge drops (and then hidden), by the night limit, Safe mode, Off and uninstall.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_b2.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL charge pause B2: $*" >&2; exit 1; }
+cx() { _s5_cx "$@"; }
+bh() { cat "$T/c/psy/battery/charge_behaviour"; }
+rs() { printf '[auto] inhibit-charge force-discharge\n' > "$T/c/psy/battery/charge_behaviour"; }
+_s5_psy; printf 'charge_pause=game\n' > "$T/c/conf"
+rm "$T/c/psy/battery/charge_behaviour"
+[ "$(cx probe-pause)" = 'absent|no_charge_behaviour' ] || fail 'probe without the node'
+printf '[auto] force-discharge\n' > "$T/c/psy/battery/charge_behaviour"
+[ "$(cx probe-pause)" = 'absent|no_inhibit_charge' ] || fail 'probe without inhibit-charge'
+_s5_psy; printf 'charge_pause=game\n' > "$T/c/conf"
+printf 'Discharging\n' > "$T/c/psy/battery/status"
+[ "$(cx probe-pause)" = 'absent|needs_charger' ] || fail 'the test must wait for the charger'
+printf 'Charging\n' > "$T/c/psy/battery/status"
+printf 'printf "Discharging\\n" > "%s"\n' "$T/c/psy/battery/status" > "$T/on_sleep"
+[ "$(cx probe-pause)" = 'rejected|discharges_on_charger' ] || fail 'a battery that drains on the charger passed'
+[ "$(bh)" = auto ] || fail 'the test left the pause on'
+rs; rm -f "$T/on_sleep"; printf 'Charging\n' > "$T/c/psy/battery/status"
+[ "$(cx probe-pause)" = 'rejected|discharges' ] || fail 'a failed test must keep the feature hidden'
+_s5_psy; printf 'charge_pause=game\n' > "$T/c/conf"
+printf 'printf "Not charging\\n" > "%s"\n' "$T/c/psy/battery/status" > "$T/on_sleep"
+[ "$(cx probe-pause)" = 'ok|pause_holds' ] && [ "$(bh)" = auto ] || fail 'a holding battery failed the test or kept the pause'
+rm -f "$T/on_sleep"; printf 'Charging\n' > "$T/c/psy/battery/status"
+printf '[auto] inhibit-charge force-discharge\n' > "$T/c/psy/battery/charge_behaviour"
+[ "$(cx probe-pause)" = 'ok|pause_holds' ] || fail 'a recorded pass must not test again'
+o="$(cx tick | head -n 1)"; [ "$o" = 'pause|released|not_held' ] || [ "$o" = 'pause|idle|not_held' ] || fail "tick without a game: $o"
+printf 'smart_app_hint=4\n' > "$T/c/state"
+[ "$(cx tick | head -n 1)" = 'pause|held|game' ] && [ "$(bh)" = inhibit-charge ] || fail 'a game did not pause charging'
+[ "$(cx status | head -n 1)" = 'cx|pause|game|game' ] || fail 'status'
+printf 'smart_app_hint=1\n' > "$T/c/state"
+[ "$(cx tick | head -n 1)" = 'pause|released|game' ] && [ "$(bh)" = auto ] || fail 'the pause outlived the game'
+rs
+printf 'charge_pause=heat\n' > "$T/c/conf"; printf '410\n' > "$T/c/psy/battery/temp"
+[ "$(cx tick | head -n 1)" = 'pause|held|heat' ] || fail 'heat did not pause'
+printf '390\n' > "$T/c/psy/battery/temp"
+[ "$(cx tick | head -n 1)" = 'pause|held|heat' ] || fail 'the pause must hold down to 38 °C'
+printf '370\n' > "$T/c/psy/battery/temp"
+[ "$(cx tick | head -n 1)" = 'pause|released|heat' ] && [ "$(bh)" = auto ] || fail 'the pause did not end below 38 °C'
+rs
+printf 'charge_pause=both\n' > "$T/c/conf"; printf 'smart_app_hint=5\n' > "$T/c/state"
+cx tick >/dev/null; printf '57\n' > "$T/c/psy/battery/capacity"
+[ "$(cx tick | head -n 1)" = 'pause|released|discharged' ] && [ "$(bh)" = auto ] || fail 'a dropping charge did not end the pause'
+rs
+[ "$(cx probe-pause)" = 'rejected|discharges' ] || fail 'after a drop the feature must be hidden'
+_s5_psy; printf 'charge_pause=game\nnight_quiet_charge=0\n' > "$T/c/conf"
+printf 'printf "Not charging\\n" > "%s"\n' "$T/c/psy/battery/status" > "$T/on_sleep"; cx probe-pause >/dev/null; rm -f "$T/on_sleep"
+printf '[auto] inhibit-charge force-discharge\n' > "$T/c/psy/battery/charge_behaviour"; printf 'Charging\n' > "$T/c/psy/battery/status"
+printf 'smart_app_hint=4\n' > "$T/c/state"; : > "$T/c/st/night_charge.ledger"
+cx tick >/dev/null; [ "$(bh)" != inhibit-charge ] || fail 'the night limit must come first'
+rm "$T/c/st/night_charge.ledger"; cx tick >/dev/null; [ "$(bh)" = inhibit-charge ] || fail 'no pause after the night limit ended'
+: > "$T/c/safe"; cx tick >/dev/null; [ "$(bh)" = auto ] || fail 'Safe mode did not release'
+rm "$T/c/safe"; rs; cx tick >/dev/null; printf 'charge_pause=off\n' > "$T/c/conf"
+[ "$(cx tick | head -n 1)" = 'pause|released|game' ] || fail 'Off did not release'
+printf 'charge_pause=game\n' > "$T/c/conf"; rs; cx tick >/dev/null; printf 'auto\n' > "$T/c/psy/battery/charge_behaviour"
+[ "$(cx restore | head -n 1)" = 'pause|released|changed_elsewhere' ] && [ ! -e "$T/c/st/charge_pause.ledger" ] || fail 'a node changed elsewhere must be left alone'
+! grep -q 'PSY/charging_enabled' "$ROOT/runtime/asb_charge_extra.sh" || fail 'B2 must not touch the night limit node'
+! grep -q 'echo force-discharge' "$ROOT/runtime/asb_charge_extra.sh" || fail 'force-discharge must never be written'
+grep -q 'asb_charge_extra.sh" tick' "$ROOT/service.sh" && grep -q 'asb_charge_extra.sh" restore' "$ROOT/uninstall.sh" && grep -q 'asb_charge_extra.sh" restore' "$ROOT/runtime/asb_watchdog.sh" || fail 'service, uninstall or watchdog hook missing'
+echo 'PASS charge pause B2: standard node, live test first, game and heat with a 2 °C gap, released on a drop and hidden, night limit first, Safe mode, Off and a foreign change respected'
+)
+
+t_quiet_charge_b6() (
+# Plan B6: quiet night charging lowers constant_charge_current to half of the maximum (not
+# below 1 A, never higher than it was), only after a live test showed the current drop.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_b6.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL quiet charge B6: $*" >&2; exit 1; }
+cx() { _s5_cx "$@"; }
+qn() { cat "$T/c/psy/battery/constant_charge_current"; }
+_s5_psy; printf 'charge_pause=off\nnight_quiet_charge=1\nnight_quiet_hour_start=23\nnight_quiet_hour_end=6\n' > "$T/c/conf"
+[ "$(cx probe-quiet)" = 'rejected|current_unchanged' ] && [ "$(qn)" = 5000000 ] || fail 'no current drop must fail and restore'
+_s5_psy; printf 'night_quiet_charge=1\nnight_quiet_hour_start=23\nnight_quiet_hour_end=6\n' > "$T/c/conf"
+printf 'printf -- "-1000000\\n" > "%s"\n' "$T/c/psy/battery/current_now" > "$T/on_sleep"
+[ "$(cx probe-quiet)" = 'ok|quiet_holds' ] && [ "$(qn)" = 5000000 ] || fail 'a dropping current must pass and restore'
+rm -f "$T/on_sleep"
+[ "$(ASB_CX_HOUR=12 cx tick | tail -n 1)" = 'quiet|idle|not_held' ] || fail 'tick at noon'
+[ "$(ASB_CX_HOUR=02 cx tick | tail -n 1)" = 'quiet|held|night' ] && [ "$(qn)" = 3000000 ] || fail 'night did not lower the current to half'
+[ "$(ASB_CX_HOUR=5 cx tick | tail -n 1)" = 'quiet|released|restored' ] && [ "$(qn)" = 5000000 ] || fail 'the last hour must charge at full speed'
+ASB_CX_HOUR=23 cx tick >/dev/null; [ "$(qn)" = 3000000 ] || fail '23:00 is inside the quiet hours'
+printf 'night_quiet_charge=0\n' > "$T/c/conf"
+[ "$(ASB_CX_HOUR=23 cx tick | tail -n 1)" = 'quiet|released|restored' ] && [ "$(qn)" = 5000000 ] || fail 'Off did not give the current back'
+printf 'night_quiet_charge=1\nnight_quiet_hour_start=23\nnight_quiet_hour_end=6\n' > "$T/c/conf"
+ASB_CX_HOUR=1 cx tick >/dev/null; printf '4000000\n' > "$T/c/psy/battery/constant_charge_current"
+[ "$(cx restore | tail -n 1)" = 'quiet|released|changed_elsewhere' ] && [ "$(qn)" = 4000000 ] || fail 'a value changed elsewhere must be left'
+printf '900000\n' > "$T/c/psy/battery/constant_charge_current"
+[ "$(ASB_CX_HOUR=1 cx tick | tail -n 1)" = 'quiet|idle|already_low' ] && [ "$(qn)" = 900000 ] || fail 'the current must never be raised'
+printf '0\n' > "$T/c/psy/usb/online"; printf 'Discharging\n' > "$T/c/psy/battery/status"; printf '5000000\n' > "$T/c/psy/battery/constant_charge_current"
+ASB_CX_HOUR=1 cx tick >/dev/null; [ "$(qn)" = 5000000 ] || fail 'lowered without a charger'
+_s5_psy; rm "$T/c/psy/battery/constant_charge_current"
+[ "$(cx probe-quiet)" = 'absent|no_constant_charge_current' ] || fail 'probe without the node'
+echo 'PASS quiet charge B6: live test first, half of the maximum and not below 1 A at night, full speed in the last hour, never raised, Off and foreign changes respected'
+)
+
+t_night_dim_e4() (
+# Plan E4: Extra dim during the quiet night hours; the user's own choice at night wins.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_e4.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL night dim E4: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config"
+_s3_fake_settings "$T/bin"
+cp "$ROOT/runtime/asb_display_ui_apply.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_baseline.sh" "$ROOT/runtime/asb_probe.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_BASELINE="$T/baseline.txt" ASB_DIM_LEDGER="$T/dim.ledger"
+printf '30000\n' > "$S/system.screen_off_timeout"
+printf 'feel_night_dim=on\nnight_quiet_hour_start=23\nnight_quiet_hour_end=6\n' > "$M/config/governor.conf"
+D() { sh "$M/runtime/asb_display_ui_apply.sh" "$@"; }
+v() { cat "$S/secure.reduce_bright_colors_activated" 2>/dev/null || echo none; }
+[ "$(ASB_DIM_HOUR=12 D dim-tick)" = 'feel_night_dim|idle|not_held' ] || fail 'day tick'
+[ "$(ASB_DIM_HOUR=23 D dim-tick)" = 'feel_night_dim|on|night' ] && [ "$(v)" = 1 ] || fail 'night did not dim'
+[ "$(ASB_DIM_HOUR=01 D dim-tick)" = 'feel_night_dim|kept|held' ] || fail 'second night tick'
+[ "$(ASB_DIM_HOUR=06 D dim-tick)" = 'feel_night_dim|released|held' ] && [ "$(v)" = none ] || fail 'morning did not give the setting back'
+ASB_DIM_HOUR=23 D dim-tick >/dev/null; printf '0\n' > "$S/secure.reduce_bright_colors_activated"
+[ "$(ASB_DIM_HOUR=0 D dim-tick)" = 'feel_night_dim|left|user_off' ] && [ "$(v)" = 0 ] || fail 'switched off at night by the user must stay off'
+[ "$(ASB_DIM_HOUR=2 D dim-tick)" = 'feel_night_dim|kept|user_off' ] && [ "$(v)" = 0 ] || fail 'ASB switched it on again in the same night'
+[ "$(ASB_DIM_HOUR=7 D dim-tick)" = 'feel_night_dim|released|user_off' ] && [ "$(v)" = 0 ] || fail 'the morning changed the user value'
+printf '1\n' > "$S/secure.reduce_bright_colors_activated"
+[ "$(ASB_DIM_HOUR=23 D dim-tick)" = 'feel_night_dim|untouched|user_on' ] && [ ! -e "$T/dim.ledger" ] || fail 'already on must be left alone'
+[ "$(ASB_DIM_HOUR=7 D dim-tick)" = 'feel_night_dim|idle|not_held' ] && [ "$(v)" = 1 ] || fail 'the morning turned off a user setting'
+rm -f "$S/secure.reduce_bright_colors_activated"
+ASB_DIM_HOUR=23 D dim-tick >/dev/null; printf 'feel_night_dim=off\n' > "$M/config/governor.conf"
+[ "$(ASB_DIM_HOUR=23 D dim-tick)" = 'feel_night_dim|released|held' ] && [ "$(v)" = none ] || fail 'Off did not give the setting back'
+printf 'feel_night_dim=on\nnight_quiet_hour_start=23\nnight_quiet_hour_end=6\n' > "$M/config/governor.conf"
+FAIL_SETTING=secure/reduce_bright_colors_activated
+export FAIL_SETTING
+[ "$(ASB_DIM_HOUR=23 D dim-tick)" = 'feel_night_dim|failed|readback' ] && [ ! -e "$T/dim.ledger" ] || fail 'a refused write must leave nothing held'
+unset FAIL_SETTING
+printf '#!/bin/sh\necho "ReduceBrightColors: activated=false"\n' > "$T/bin/dumpsys"; chmod 755 "$T/bin/dumpsys"
+[ "$(D probe-dim)" = 'ok|probe_passed' ] || [ "$(D probe-dim | cut -d'|' -f1)" = ok ] || fail "probe: $(D probe-dim)"
+printf '#!/bin/sh\necho nothing\n' > "$T/bin/dumpsys"
+if D probe-dim >/dev/null; then fail 'probe passed without Extra dim'; fi
+grep -q 'asb_display_ui_apply.sh" dim-tick' "$ROOT/service.sh" && grep -q 'dim-release' "$ROOT/uninstall.sh" || fail 'service or uninstall hook missing'
+echo 'PASS night dim E4: on in the quiet hours, off in the morning, the user turning it off or on is respected, refused writes leave nothing'
+)
+
+t_ui_shell_i4() (
+# Plan I4: the back-gesture width per edge and a quieter status bar, through the existing
+# display/UI owner with its baseline and read-back.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_i4.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL UI shell I4: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config"
+_s3_fake_settings "$T/bin"
+cp "$ROOT/runtime/asb_display_ui_apply.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_baseline.sh" "$ROOT/runtime/asb_probe.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_BASELINE="$T/baseline.txt"
+printf '30000\n' > "$S/system.screen_off_timeout"
+printf '1.0\n' > "$S/secure.back_gesture_inset_scale_left"
+printf 'alarm_clock,rotate\n' > "$S/secure.icon_blacklist"
+D() { sh "$M/runtime/asb_display_ui_apply.sh" "$@"; }
+g() { cat "$S/secure.$1" 2>/dev/null || echo none; }
+printf 'ui_back_left=wide\nui_back_right=narrow\nui_statusbar_icons=quiet\n' > "$M/config/governor.conf"
+D apply ui_back_left | grep -q '^ui_back_left|applied' && [ "$(g back_gesture_inset_scale_left)" = 1.33 ] || fail 'wide left'
+D apply ui_back_right | grep -q '^ui_back_right|applied' && [ "$(g back_gesture_inset_scale_right)" = 0.6 ] || fail 'narrow right'
+D apply ui_statusbar_icons | grep -q '^ui_statusbar_icons|applied' && [ "$(g icon_blacklist)" = 'alarm_clock,rotate,headset,nfc' ] || fail "quiet icons: $(g icon_blacklist)"
+D apply ui_statusbar_icons >/dev/null; [ "$(g icon_blacklist)" = 'alarm_clock,rotate,headset,nfc' ] || fail 'a second apply must not grow the list'
+printf 'ui_back_left=wider\nui_back_right=narrow\nui_statusbar_icons=quiet\n' > "$M/config/governor.conf"
+D apply ui_back_left >/dev/null; [ "$(g back_gesture_inset_scale_left)" = 1.66 ] || fail 'wider'
+printf 'ui_back_left=stock\nui_back_right=stock\nui_statusbar_icons=stock\n' > "$M/config/governor.conf"
+D apply ui_back_left | grep -q '^ui_back_left|restored' && [ "$(g back_gesture_inset_scale_left)" = 1.0 ] || fail 'Stock did not restore the left value'
+D apply ui_back_right | grep -q '^ui_back_right|restored' && [ "$(g back_gesture_inset_scale_right)" = none ] || fail 'Stock did not remove the right key that was absent'
+D apply ui_statusbar_icons | grep -q '^ui_statusbar_icons|restored' && [ "$(g icon_blacklist)" = 'alarm_clock,rotate' ] || fail 'Stock did not give the icon list back'
+printf 'ui_back_left=huge\n' > "$M/config/governor.conf"
+D apply ui_back_left | grep -q '^ui_back_left|invalid' || fail 'a bad value was applied'
+mkdir -p "$T/w/mod/config" "$T/w/state"
+cp "$ROOT/config/governor.conf" "$ROOT/config/governor.conf.shipped" "$T/w/mod/config/"
+WR() { MODDIR="$T/w/mod" ASB_CONFIG_STATE="$T/w/state" sh "$ROOT/runtime/asb_config_safe.sh" "$@"; }
+for p in 'ui_back_left narrow' 'ui_back_right wider' 'ui_statusbar_icons quiet' 'feel_night_dim on' 'charge_pause both' 'night_quiet_charge 1' 'net_per_network 1'; do
+  WR set $p "$T/w/state/snap" >/dev/null || fail "writer refused $p"
+done
+for p in 'ui_back_left 2' 'ui_statusbar_icons all' 'feel_night_dim auto' 'charge_pause always' 'night_quiet_charge 2' 'net_per_network yes'; do
+  if WR set $p "$T/w/state/snap" >/dev/null 2>&1; then fail "writer took $p"; fi
+done
+echo 'PASS UI shell I4: back width per edge in Android steps, quiet icons joined with the user list, Stock gives the exact originals back, bounded values only'
+)
+
+t_own_tweaks_s1() (
+# Plan S1: own tweaks in the system/secure/global tables only, the original kept before the
+# first write, given back only while it still holds ASB's value, a boot fuse, and the catcher.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_s1.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL own tweaks S1: $*" >&2; exit 1; }
+S="$T/settings"; M="$T/mod"
+mkdir -p "$S" "$M/runtime" "$M/config"
+_s3_fake_settings "$T/bin"
+cat > "$T/bin/settings" <<'MOCK'
+#!/bin/sh
+case "$1" in
+  get) [ -f "$S/$2.$3" ] && cat "$S/$2.$3" || printf 'null\n' ;;
+  put) [ "${FAIL_SETTING:-}" = "$2/$3" ] && exit 0; printf '%s\n' "$4" > "$S/$2.$3" ;;
+  delete) rm -f "$S/$2.$3" ;;
+  list) for f in "$S/$2".*; do [ -f "$f" ] && printf '%s=%s\n' "${f#"$S/$2".}" "$(cat "$f")"; done; exit 0 ;;
+  *) exit 1 ;;
+esac
+MOCK
+cp "$ROOT/runtime/asb_own_tweaks.sh" "$ROOT/runtime/asb_settings.sh" "$ROOT/runtime/asb_probe.sh" "$M/runtime/"
+export S PATH="$T/bin:$PATH" MODDIR="$M" ASB_OWN_DIR="$T/own" ASB_BASELINE="$T/baseline.txt" ASB_SAFE_MODE_FILE="$T/safe"
+printf 'settings|global|asb_owned_key|0\n' > "$T/baseline.txt"
+printf '30000\n' > "$S/system.screen_off_timeout"
+O() { sh "$M/runtime/asb_own_tweaks.sh" "$@"; }
+g() { cat "$S/$1.$2" 2>/dev/null || echo none; }
+[ "$(O probe | tail -n 1 | cut -d'|' -f1)" = ok ] || fail "probe: $(O probe)"
+[ ! -e "$S/global.asb_own_tweak_probe" ] || fail 'the probe left its test key'
+[ "$(O add global foo_scale 0.5)" = 'own|added|global|foo_scale' ] && [ "$(g global foo_scale)" = none ] || fail 'add while off must not write'
+[ "$(O status | head -n 1)" = 'own|state|0|0||1' ] || fail "status off: $(O status)"
+[ "$(O on)" = 'own|apply|global|foo_scale|applied' ] && [ "$(g global foo_scale)" = 0.5 ] || fail 'on did not apply'
+grep -qx 'global|foo_scale|null|0.5' "$T/own/ledger.tsv" || fail 'the original was not recorded before the write'
+printf '3\n' > "$S/system.bar_level"
+[ "$(O add system bar_level 7)" = 'own|apply|system|bar_level|applied' ] && [ "$(g system bar_level)" = 7 ] || fail 'add while on'
+for bad in 'system adb_enabled 1' 'global device_provisioned 0' 'secure lockscreen.password_type 0' 'global asb_x 1'; do
+  [ "$(O add $bad)" = 'own|refused|protected' ] || fail "protected key taken: $bad"
+done
+[ "$(O add global asb_unlisted_key 1)" = 'own|refused|protected' ] || fail 'asb_ prefix'
+[ "$(O add global asb_owned_key 1)" = 'own|refused|asb_managed' ] || fail 'a key in the ASB baseline'
+printf 'settings|global|owned_by_asb|0\n' >> "$T/baseline.txt"
+[ "$(O add global owned_by_asb 1)" = 'own|refused|asb_managed' ] || fail 'a key ASB manages was taken'
+[ "$(O add vendor x 1)" = 'own|refused|bad_table' ] || fail 'a table outside the three'
+[ "$(O add global 'a b' 1)" = 'own|refused|bad_key' ] || fail 'a bad key'
+[ "$(O add global k 'a|b')" = 'own|refused|bad_value' ] && [ "$(O add global k '')" = 'own|refused|bad_value' ] && [ "$(O add global k null)" = 'own|refused|bad_value' ] || fail 'a bad value'
+FAIL_SETTING=global/stubborn O add global stubborn 1 > "$T/o" || true
+[ "$(cat "$T/o")" = 'own|apply|global|stubborn|rejected' ] && [ "$(g global stubborn)" = none ] && ! grep -q '^global|stubborn|' "$T/own/ledger.tsv" || fail "a refused write: $(cat "$T/o")"
+O remove global stubborn >/dev/null || true
+printf '9\n' > "$S/system.bar_level"
+[ "$(O remove system bar_level)" = 'own|restore|system|bar_level|left_changed' ] && [ "$(g system bar_level)" = 9 ] || fail 'a key changed since must be left'
+[ "$(O off)" = 'own|restore|global|foo_scale|restored' ] && [ "$(g global foo_scale)" = none ] && [ ! -s "$T/own/ledger.tsv" ] || fail 'off did not give the original back'
+O on >/dev/null; [ "$(g global foo_scale)" = 0.5 ] || fail 'on again'
+O fuse-count; O booted; O fuse-count; [ ! -e "$T/own/fuse" ] || fail 'a finished boot must reset the count'
+O fuse-count; [ -e "$T/own/fuse" ] || fail 'two starts without a finished boot must trip the fuse'
+O boot >/dev/null; [ "$(g global foo_scale)" = none ] && [ ! -e "$T/own/on" ] || fail 'the fuse did not give the originals back'
+[ "$(O status | head -n 1 | cut -d'|' -f3,4)" = '0|1' ] || fail 'status after the fuse'
+[ "$(O apply)" = 'own|apply|-|-|off' ] || fail 'applied while fused'
+O on >/dev/null; [ ! -e "$T/own/fuse" ] && [ "$(g global foo_scale)" = 0.5 ] || fail 'switching on again clears the fuse'
+: > "$T/safe"; O boot >/dev/null; [ "$(g global foo_scale)" = none ] || fail 'Safe mode did not give the originals back'
+rm "$T/safe"
+O snap | grep -q '^own|snap|[0-9]*|' || fail 'snapshot'
+printf '2\n' > "$S/secure.new_thing"; printf '5\n' > "$S/system.bar_level"
+d="$(O diff)"
+printf '%s\n' "$d" | grep -qx 'own|diff|secure|new_thing|<none>|2|0' && printf '%s\n' "$d" | grep -qx 'own|diff|system|bar_level|9|5|0' && printf '%s\n' "$d" | grep -qx 'own|diffn|2' || fail "diff: $d"
+grep -q 'asb_own_tweaks.sh" fuse-count' "$ROOT/post-fs-data.sh" && grep -q 'asb_own_tweaks.sh" boot' "$ROOT/service.sh" && grep -q 'asb_own_tweaks.sh" booted' "$ROOT/service.sh" || fail 'boot hooks missing'
+grep -q 'asb_own_tweaks.sh" restore' "$ROOT/uninstall.sh" && grep -q 'asb_own_tweaks.sh" restore fuse' "$ROOT/runtime/asb_watchdog.sh" || fail 'uninstall or watchdog hook missing'
+echo 'PASS own tweaks S1: three tables only, protected and ASB keys refused, original kept first, refused writes undone, a changed key left, boot fuse and Safe mode give everything back, the catcher sees changes'
+)
+
+t_app_card_s2() (
+# Plan S2 and Z1: one app's card reads its state; "like a messenger" uses the notification fix,
+# "put to sleep" keeps what it found and undo gives it back; system apps get no buttons.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_s2.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL app card S2: $*" >&2; exit 1; }
+M="$T/mod"; F="$T/f"; mkdir -p "$M/runtime" "$T/bin" "$T/d" "$F"
+cp "$ROOT/runtime/asb_app_card.sh" "$ROOT/runtime/asb_appops.sh" "$M/runtime/"
+cat > "$M/runtime/asb_notif_fix.sh" <<'S'
+#!/bin/sh
+[ "$1" = set ] || exit 1; shift; : > "$ASB_AC_DIR/notif_fix"; for p in "$@"; do printf '%s|fixed\n' "$p" >> "$ASB_AC_DIR/notif_fix"; done
+S
+cat > "$T/bin/am" <<S
+#!/bin/sh
+case "\$1" in
+  get-standby-bucket) cat "$F/bk.\$2" 2>/dev/null || echo 10 ;;
+  set-standby-bucket) [ -f "$F/nobucket" ] && exit 0; case "\$3" in restricted) echo 45 ;; active) echo 10 ;; *) echo "\$3" ;; esac > "$F/bk.\$2" ;;
+esac
+S
+cat > "$T/bin/pm" <<S
+#!/bin/sh
+[ "\$3" = -3 ] && { grep -qx "\$4" "$F/third" && echo "package:\$4"; exit 0; }
+grep -qx "\$3" "$F/installed" && echo "package:\$3"; exit 0
+S
+cat > "$T/bin/dumpsys" <<S
+#!/bin/sh
+cat "$F/wl" 2>/dev/null
+S
+cat > "$T/bin/appops" <<S
+#!/bin/sh
+case "\$1" in
+  get) [ -f "$F/op.\$2.\$3" ] && echo "\$3: \$(cat "$F/op.\$2.\$3")" || echo 'No operations.' ;;
+  set) printf '%s\n' "\$4" > "$F/op.\$2.\$3" ;;
+esac
+S
+chmod 755 "$T/bin/"*
+printf 'org.chat.app\ncom.android.settings\ncom.android.phone\n' > "$F/installed"; printf 'org.chat.app\n' > "$F/third"
+printf 'system-excidle,com.android.phone,1001\n' > "$F/wl"; printf 'org.chat.app\n' > "$T/d/doze_whitelist_keep"; printf '20\n' > "$F/bk.org.chat.app"
+export PATH="$T/bin:$PATH" MODDIR="$M" ASB_AC_DIR="$T/d" ASB_ZYGISK_RUN_DIR="$T/zy"
+A() { sh "$M/runtime/asb_app_card.sh" "$@"; }
+[ "$(A probe)" = 'ok|card_sources' ] || fail "probe: $(A probe)"
+o="$(A status org.chat.app)"
+for l in 'card|installed|1' 'card|user_app|1' 'card|bucket|20' 'card|op|RUN_ANY_IN_BACKGROUND|default' 'card|doze|none' 'card|keep|1' 'card|messenger|0' 'card|sleep|0' 'card|zygisk_launches|-'; do
+  printf '%s\n' "$o" | grep -qxF "$l" || fail "status lacks $l: $o"
+done
+[ "$(A status com.android.phone | grep '^card|doze|')" = 'card|doze|system' ] || fail 'system whitelist'
+[ "$(A status no.such.app)" = 'card|installed|0' ] || fail 'not installed'
+[ "$(A status 'bad;pkg')" = 'card|result|bad_package' ] || fail 'bad package name'
+if A sleep com.android.phone > "$T/o"; then fail 'a system app was put to sleep'; fi
+[ "$(cat "$T/o")" = 'card|result|not_user_app' ] || fail 'system app answer'
+[ "$(A sleep org.chat.app)" = 'card|result|ok' ] || fail 'sleep'
+[ "$(cat "$F/bk.org.chat.app")" = 45 ] && [ "$(cat "$F/op.org.chat.app.RUN_ANY_IN_BACKGROUND")" = ignore ] || fail 'sleep did not restrict'
+! grep -qx org.chat.app "$T/d/doze_whitelist_keep" || fail 'asleep but still on the never-trim list'
+[ "$(cat "$T/d/app_card/org.chat.app.sleep")" = '20|default|1|45|ignore' ] || fail "ledger: $(cat "$T/d/app_card/org.chat.app.sleep")"
+[ "$(A undo org.chat.app)" = 'card|result|ok' ] && [ "$(cat "$F/bk.org.chat.app")" = 20 ] && [ "$(cat "$F/op.org.chat.app.RUN_ANY_IN_BACKGROUND")" = default ] || fail 'undo did not give the bucket and mode back'
+grep -qx org.chat.app "$T/d/doze_whitelist_keep" && [ ! -e "$T/d/app_card/org.chat.app.sleep" ] || fail 'undo did not put the keep entry back'
+[ "$(A messenger org.chat.app)" = 'card|result|ok' ] && grep -q '^org.chat.app|' "$T/d/notif_fix" || fail 'messenger'
+[ "$(A status org.chat.app | grep '^card|messenger|')" = 'card|messenger|1' ] || fail 'messenger status'
+A sleep org.chat.app >/dev/null; ! grep -q '^org.chat.app|' "$T/d/notif_fix" || fail 'sleep must end the messenger fix first'
+A messenger org.chat.app >/dev/null; [ "$(cat "$F/bk.org.chat.app")" = 20 ] && [ ! -e "$T/d/app_card/org.chat.app.sleep" ] || fail 'messenger must wake the app first'
+[ "$(A undo org.chat.app)" = 'card|result|ok' ] && ! grep -q '^org.chat.app|' "$T/d/notif_fix" || fail 'undo of the messenger fix'
+: > "$F/nobucket"
+if A sleep org.chat.app > "$T/o"; then fail 'a bucket that did not stick counted as asleep'; fi
+[ "$(cat "$T/o")" = 'card|result|not_kept' ] && [ "$(cat "$F/op.org.chat.app.RUN_ANY_IN_BACKGROUND")" = default ] && [ ! -e "$T/d/app_card/org.chat.app.sleep" ] || fail 'a failed sleep must give everything back'
+rm "$F/nobucket"; A sleep org.chat.app >/dev/null; A undo-all; [ "$(cat "$F/bk.org.chat.app")" = 20 ] || fail 'undo-all (uninstall)'
+grep -q 'asb_app_card.sh" undo-all' "$ROOT/uninstall.sh" || fail 'uninstall hook missing'
+python3 - "$ROOT" <<'PY' || fail 'Zygisk lists do not pass the package to the card'
+import pathlib, re, sys
+h = (pathlib.Path(sys.argv[1]) / 'webroot/index.html').read_text(encoding='utf-8')
+assert "typeof acButton === 'function' ? [acButton(o.pkg, o.name)]" in h
+assert len(re.findall(r"zyItemPanel\(\{ pkg: ", h)) >= 7, len(re.findall(r"zyItemPanel\(\{ pkg: ", h))
+assert "if (!pkg || !tweakProbeOk('app_card')) return null;" in h
+PY
+echo 'PASS app card S2/Z1: status read-only, user apps only, sleep keeps and gives back bucket, mode and keep entry, messenger through the notification fix, failed writes undone, the card opens from the Zygisk lists'
+)
+
+t_goal_presets_x1() (
+# Plan X1 and S4: the record of a preset keeps the value from before the first preset; the
+# presets use existing settings and offered values only, mark the user's own values, skip what
+# the phone hides, and every preset has its reason in the code and its strings in 13 languages.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_x1.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL goal presets X1: $*" >&2; exit 1; }
+G() { ASB_GP_DIR="$T/d" sh "$ROOT/runtime/asb_goal_presets.sh" "$@"; }
+[ "$(G status goals)" = 'goal|head|goals|-|-' ] || fail 'empty status'
+[ "$(G record goals battery smart_goal 0 50 doze_level stock moderate)" = 'goal|recorded|goals|2' ] || fail 'record'
+[ "$(G record goals smooth smart_goal 50 -50 anim_window -1 7)" = 'goal|recorded|goals|3' ] || fail 'second preset'
+o="$(G status goals)"
+printf '%s\n' "$o" | grep -q '^goal|head|goals|smooth|[0-9]*$' || fail "head: $o"
+printf '%s\n' "$o" | grep -qx 'goal|row|smart_goal|0|-50' || fail "the value from before the first preset was lost: $o"
+printf '%s\n' "$o" | grep -qx 'goal|row|doze_level|stock|moderate' && printf '%s\n' "$o" | grep -qx 'goal|row|anim_window|-1|7' || fail "rows: $o"
+[ "$(G record goals x 'a b' 1 2>/dev/null)" = 'goal|error|bad_rows' ] || fail 'odd row count'
+[ "$(G record goals x key 'a;b' 1)" = 'goal|error|bad_value|key' ] || fail 'a bad value'
+[ "$(G record goals BAD key 1 2)" = 'goal|error|bad_id' ] || fail 'a bad id'
+[ "$(G status other)" = 'goal|error|bad_set' ] || fail 'a bad set'
+[ "$(G forget goals smart_goal)" = 'goal|forgot|goals|2' ] || fail 'forget one'
+[ "$(G forget goals doze_level anim_window)" = 'goal|forgot|goals|0' ] && [ ! -e "$T/d/goal_preset.goals" ] || fail 'forget the rest'
+G record mem fast mglru_mode smart on >/dev/null; [ "$(G status mem | grep -c '^goal|row|')" = 1 ] || fail 'memory set'
+mkdir -p "$T/proc"; printf 'MemTotal: 16000000 kB\nMemAvailable: 6000000 kB\nSwapTotal: 4000000 kB\nSwapFree: 3000000 kB\n' > "$T/proc/meminfo"
+printf '  ACTIVITY MANAGER LRU PROCESSES\n  #45: fg     TOP  LCMN 1234:com.a/u0a1 act:activities\n  #44: cch+ 5 CEM  ---- 999:com.b/u0a2 act:activities\n' > "$T/lru"
+o="$(ASB_RO_LRU="$T/lru" ASB_RO_PROC="$T/proc" sh "$ROOT/runtime/asb_readouts.sh" mem-status)"
+[ "$o" = "$(printf 'mem|apps|2|1\nmem|total|15625\nmem|avail|5859\nmem|swap|976')" ] || fail "mem-status: $o"
+[ "$(ASB_RO_LRU="$T/lru" sh "$ROOT/runtime/asb_readouts.sh" probe-mem | cut -d'|' -f1)" = ok ] || fail 'memory probe'
+python3 - "$ROOT" "$T/blk.js" <<'PY' || fail 'preset contract'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
+a = h.index('/* Plan stage 5 (X1, S4, S1, S2, Z1, N2)'); b = h.index('/* Plan stage 4 (E2, N1, N6, B3, X2, X3, Y1, Y2)', a); blk = h[a:b]
+pathlib.Path(sys.argv[2]).write_text(blk, encoding='utf-8')
+assert 'setInterval' not in blk and 'setTimeout' not in blk, 'a timer in the stage 5 block'
+body = h[h.index('const CFG_ITEMS = ['):h.index('const CFG_GROUPS = [')]
+items = {}
+for m in re.finditer(r"\{\s*key:'(\w+)',\s*type:'(\w+)'(.*?)(?=\n\s*\{\s*key:'|\n\];)", body, re.S):
+    rest = m.group(3); om = re.search(r"opts:\[([^\]]*)\]", rest)
+    rng = re.search(r"min:(-?\d+), max:(-?\d+)", rest); dm = re.search(r"def:'([^']*)'", rest)
+    items[m.group(1)] = (m.group(2), re.findall(r"'([^']*)'", om.group(1)) if om else [], rng, dm.group(1) if dm else None)
+def fits(k, v):
+    t, opts, rng, _ = items[k]
+    if t == 'bool': return v in ('0', '1')
+    if t == 'range': return int(rng.group(1)) <= int(v) <= int(rng.group(2))
+    return v in opts
+for name in ('X1_SETS', 'S4_SETS'):
+    s = blk[blk.index('const %s = {' % name):]; s = s[:s.index('\n};')]
+    for k, v in re.findall(r"\['(\w+)',\s*(\[[^\]]*\]|'[^']*'|null)\]", s):
+        assert k in items, (name, k)
+        vals = re.findall(r"'([^']*)'", v)
+        if v == 'null': continue
+        assert fits(k, vals[0]), (name, k, vals[0])
+comment = ''.join(re.findall(r'/\*.*?\*/', blk, re.S))
+for pid in ('battery', 'smooth', 'sound', 'games', 'stock', 'more', 'balance', 'fast'):
+    assert re.search(r'\* %s: ' % pid, comment), 'no reason for ' + pid
+langs = sorted((root / 'webroot/i18n').glob('*.json')); assert len(langs) == 13
+keys = set(re.findall(r"\bT\('([a-z0-9_]+)'\s*[,)]", blk)) | set(re.findall(r"\bbfxT\('([a-z0-9_]+)'\s*[,)]", blk))
+keys |= {'x1_%s' % p for p in ('battery', 'smooth', 'sound', 'games', 'stock')} | {'x1_%s_d' % p for p in ('battery', 'smooth', 'sound', 'games', 'stock')}
+keys |= {'mp_more', 'mp_balance', 'mp_fast', 'grp_goals', 'x1_menu', 'x1_menu_h', 'cfg_inf_section_own', 'lc_pick', 'ac_msg_d', 'ac_sleep_d'} | {'ac_bk_%d' % n for n in (5, 10, 20, 30, 40, 45, 50)}
+keys -= {'ct_failed', 'cfg_smart_reading'}
+en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
+for f in langs:
+    d = json.loads(f.read_text(encoding='utf-8'))
+    for k in sorted(keys):
+        assert isinstance(d.get(k), str) and d[k].strip(), (f.stem, k)
+        assert sorted(re.findall(r'\{\w+\}', d[k])) == sorted(re.findall(r'\{\w+\}', en[k])), (f.stem, k)
+        if f.stem != 'en' and k.startswith(('x1_', 'mp_', 'ot_', 'ac_')) and len(en[k]) > 12 and ' ' in en[k]: assert d[k] != en[k], (f.stem, k, 'untranslated')
+for k in keys:
+    if k.startswith(('x1_', 'mp_')): assert not re.search(r'\d\s*%', en[k]), ('a percentage in UI text', k)
+assert "kind === 'goals') { uiSound('nav'); _x1.open = ''; cfgShowGroup('goals'); }" in h and "cfgConfigsMenuAction(event,'goals')" in h
+assert "if (groupId === 'goals') { if (typeof x1Render === 'function') x1Render(list); return; }" in h
+assert "if (g === 'ui' && s === 'services' && tweakProbeOk('mem_profile') && typeof s4Card === 'function') s4Card(list);" in h
+for f in ('toast(msg, type) {\n  if (typeof _x1Q', "uiSound(kind) {\n  if (!_uiSoundOn || (typeof _x1Q", 'haptic() {\n  if (typeof _x1Q'):
+    assert f in h, f
+PY
+command -v node >/dev/null 2>&1 || { echo 'SKIP goal presets X1: no node'; echo 'PASS goal presets X1: ledger and static contract'; exit 0; }
+cat > "$T/run.js" <<'JS'
+const fs = require('fs');
+const blk = fs.readFileSync(process.argv[2], 'utf8');
+let bad = 0; const ok = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const CFG_ITEMS = [
+  { key:'smart_goal', type:'range', def:'0', min:-100, max:100 }, { key:'wifi_powersave', type:'seg', def:'off', stock:'off', opts:['off','screen_off','always','live'] },
+  { key:'charge_pause', type:'seg', def:'off', stock:'off', opts:['off','game','heat','both'] }, { key:'cool_gaming', type:'bool', def:'1' },
+  { key:'bat_suppress_gaming', type:'bool', def:'1' }, { key:'perf_ceiling_pct', type:'range', def:'100', min:65, max:100, stock:'100' },
+  { key:'sustained_temp_mode', type:'seg', def:'smart', stock:'stock', opts:['stock','smart','manual'] }, { key:'heavy_prime_escape', type:'bool', def:'1', stock:'1' },
+  { key:'mglru_mode', type:'seg', def:'smart', stock:'stock', opts:['stock','off','on','smart'] }, { key:'kernel_mglru_min_ttl', type:'seg', def:'stock', stock:'stock', opts:['stock','1000','2000'] },
+  { key:'app_freezer', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off'] }, { key:'phantom_procs', type:'seg', def:'relaxed', stock:'stock', opts:['stock','relaxed','strict'] }];
+let hidden = { opts:{}, keys:[] };
+const I = { T: (k, fb) => fb, bfxT: (k, fb) => fb, Tcfg: (k) => k, CFG_ITEMS, _cfgVals: {}, cfgGroupOf: () => 'battery',
+  cfgGroupHiddenKeys: () => hidden.keys, tweakHiddenOpts: k => hidden.opts[k] || [], tweakProbeOk: () => true, x3Items: () => [], x3Base: it => it.stock !== undefined ? it.stock : it.def,
+  shQuote: s => "'" + s + "'", MD: '/m', run: async () => ({ stdout:'' }) };
+const f = new Function(...Object.keys(I), blk + '\nreturn { x1Rows, x1Parse, _x1, X1_SETS, S4_SETS };');
+const api = f(...Object.values(I));
+const rows = (set, id) => api.x1Rows(set, id);
+let r = rows('goals', 'games');
+ok(r.find(x => x.key === 'wifi_powersave').to === 'live', 'Live where offered');
+ok(r.find(x => x.key === 'charge_pause').to === 'game', 'charging pause where offered');
+ok(!r.find(x => x.key === 'heavy_prime_escape') && !r.find(x => x.key === 'perf_ceiling_pct'), 'values already in place are not listed');
+ok(!r.some(x => x.manual), 'ASB defaults are not the user own values');
+hidden.opts = { wifi_powersave:['live'] }; hidden.keys = ['charge_pause']; I._cfgVals.wifi_powersave = 'screen_off';
+r = rows('goals', 'games');
+ok(r.find(x => x.key === 'wifi_powersave').to === 'off', 'Off where Live is hidden');
+ok(r.find(x => x.key === 'charge_pause').hidden === true, 'a hidden card is shown as not available and never written');
+hidden = { opts:{}, keys:[] }; delete I._cfgVals.wifi_powersave;
+I._cfgVals.cool_gaming = '1'; I._cfgVals.smart_goal = '30';
+r = rows('goals', 'games');
+ok(r.find(x => x.key === 'smart_goal').manual === true, 'a value the user set is marked');
+api._x1.led.goals = api.x1Parse('goal|head|goals|battery|5\ngoal|row|smart_goal|0|30');
+ok(rows('goals', 'games').find(x => x.key === 'smart_goal').manual === false, 'a value a preset set is not the user own');
+I._cfgVals.mglru_mode = 'on'; I._cfgVals.kernel_mglru_min_ttl = '1000'; I._cfgVals.phantom_procs = 'strict';
+r = rows('mem', 'balance');
+ok(r.map(x => x.key + '=' + x.to).join() === 'mglru_mode=smart,kernel_mglru_min_ttl=stock,phantom_procs=relaxed', 'Balance means the ASB defaults: ' + r.map(x => x.key + '=' + x.to).join());
+ok(r.every(x => x.manual), 'values away from the defaults without a record are the user own');
+ok(api.x1Parse('goal|head|goals|-|-') === null, 'an empty record');
+process.exit(bad ? 1 : 0);
+JS
+node "$T/run.js" "$T/blk.js" || fail 'preset logic'
+cmp -s "$ROOT/system/bin/asbdiag" "$ROOT/tools/asb_diag.sh" || fail 'the two asbdiag copies differ'
+for w in 'asb_wifi_ps.sh want' 'asb_charge_extra.sh status' 'asb_own_tweaks.sh status' 'asb_goal_presets.sh status goals' 'asb_goal_presets.sh status mem' 'asb_readouts.sh stage5' 'asb_readouts.sh mem-status'; do
+  grep -Fq "_s3h $w" "$ROOT/system/bin/asbdiag" || fail "asbdiag does not read: $w"
+done
+! sed -n '/^# Plan stage 5: the new live keys/,/^SEC /p' "$ROOT/system/bin/asbdiag" | grep -Eq 'probe-|test-|[^_]tick|netid|ssid' || fail 'asbdiag stage 5 rows must only read'
+echo 'PASS goal presets X1/S4: first value kept, existing settings and offered values only, own values marked, hidden cards skipped, Live falls back to Off, reasons in the code, 13 languages, no percentages'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

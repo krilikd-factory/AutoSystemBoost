@@ -422,6 +422,12 @@ if [ -f /data/adb/asb/cn_gms/state ] && [ -f "$MODDIR/runtime/asb_cn_gms.sh" ]; 
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_cn_gms.sh" boot >/dev/null 2>&1
 fi
 
+# Plan S1: the boot fuse of the user's own Android tweaks counts boots that did not finish while
+# they were written; two in a row and service.sh gives every original value back.
+if [ -s /data/adb/asb/own_tweaks/ledger.tsv ] && [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_own_tweaks.sh" fuse-count >/dev/null 2>&1
+fi
+
 if [ -f /data/adb/asb/camera_tools/webcam ] && [ -f "$MODDIR/runtime/asb_camera_tools.sh" ]; then
   sh "$MODDIR/runtime/asb_camera_tools.sh" webcam prop >/dev/null 2>&1
 fi

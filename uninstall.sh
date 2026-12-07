@@ -29,6 +29,23 @@ fi
 if [ -f "$MODDIR/runtime/asb_private_dns.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_private_dns.sh" stock >/dev/null 2>&1 || true
 fi
+# Plan stage 5: own Settings tweaks, a charging pause or quiet charge current, Extra dim,
+# Live Wi-Fi power save and apps put to sleep from their card go back to what they were.
+if [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_own_tweaks.sh" restore >/dev/null 2>&1 || true
+fi
+if [ -f "$MODDIR/runtime/asb_charge_extra.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_charge_extra.sh" restore >/dev/null 2>&1 || true
+fi
+if [ -f "$MODDIR/runtime/asb_display_ui_apply.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_display_ui_apply.sh" dim-release >/dev/null 2>&1 || true
+fi
+if [ -f "$MODDIR/runtime/asb_wifi_ps.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wifi_ps.sh" restore >/dev/null 2>&1 || true
+fi
+if [ -f "$MODDIR/runtime/asb_app_card.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_app_card.sh" undo-all >/dev/null 2>&1 || true
+fi
 
 _ASB_FWQ=/data/local/tmp/asb_uninstall_fw.sh
 rm -f "$_ASB_FWQ" 2>/dev/null
