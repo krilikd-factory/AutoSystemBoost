@@ -915,6 +915,7 @@
       "desc": "Economia de energia do Wi-Fi entre pacotes: o rádio cochila enquanto não passam dados.\n\n🔋 Autonomia: Tela desligada ou Sempre\n⚡ Desempenho: Desativado\n✋ Na dúvida: Tela desligada",
       "descOpt": {
         "always": "Manter poupança Wi-Fi durante o uso e com o ecrã desligado.",
+        "live": "Poupança ligada, mas desligada enquanto um jogo está em primeiro plano, durante uma chamada telefónica e durante uma chamada de voz ou vídeo numa app. Uma chamada é detetada em até dois minutos.",
         "off": "Manter o rádio Wi-Fi desperto entre pacotes.",
         "screen_off": "Ativar poupança Wi-Fi apenas com o ecrã desligado."
       },
@@ -1068,6 +1069,34 @@
     "action_button": {
       "name": "Botão Ação",
       "desc": "O que o botão Ação do gerenciador root faz. Relatório mostra o relatório do ASB. Aplicar de novo aplica outra vez o perfil atual. Reiniciar interface reinicia a barra de status e a navegação. Câmera padrão desliga o processamento de fotos por 90 s. Diagnóstico grava o relatório asbdiag em /sdcard/ASB/logs."
+    },
+    "net_per_network": {
+      "desc": "Em cada rede Wi-Fi e em cada operadora móvel usa o algoritmo de transferência e a fila que lá mediram melhor no Teste de linha: pelo menos duas variantes com dois testes cada e uma vantagem clara no atraso sob carga ou na velocidade. Até uma rede ter testes suficientes, aplicam-se as definições de Velocidade de transferência acima. Uma rede é reconhecida por uma soma de verificação do nome; o nome não é guardado.",
+      "name": "O melhor por rede"
+    },
+    "charge_pause": {
+      "desc": "No carregador a bateria deixa de carregar e o carregador alimenta o telemóvel diretamente: durante um jogo, com a bateria a 40 °C ou mais (termina a 38 °C), ou ambos. Usa só o interruptor padrão charge_behaviour e só depois de um teste de 10 segundos neste telemóvel mostrar que a bateria mantém a carga sem descarregar. O limite de carga noturno vem primeiro. Se a carga descer durante a pausa, a pausa termina e a função fica oculta neste telemóvel.",
+      "name": "Pausar carregamento"
+    },
+    "night_quiet_charge": {
+      "desc": "Nas horas calmas da noite a corrente de carga baixa para metade do máximo do próprio telemóvel (nunca abaixo de 1 A), para a bateria carregar mais devagar e mais fresca enquanto dorme. A última hora antes do fim das horas calmas volta a carregar à velocidade normal. Usa só o nó padrão constant_charge_current, nunca define mais do que o telemóvel escolheu e só aparece depois de um teste real mostrar a descida da corrente.",
+      "name": "Carregamento suave à noite"
+    },
+    "feel_night_dim": {
+      "desc": "Liga o Escurecimento extra do Android nas horas calmas da noite e desliga-o de manhã. Se o desligar durante a noite, o ASB deixa-o desligado até à noite seguinte. Se já estava ligado, o ASB não lhe toca.",
+      "name": "Escurecimento extra à noite"
+    },
+    "ui_back_left": {
+      "desc": "A que distância do bordo esquerdo um deslize inicia o gesto Voltar (sensibilidade do Android, secure/back_gesture_inset_scale_left). Estreita deixa mais espaço para deslizar dentro das apps, larga apanha o Voltar com mais facilidade. O valor original é guardado antes da primeira alteração e volta com Original.",
+      "name": "Área do gesto Voltar, esquerda"
+    },
+    "ui_back_right": {
+      "desc": "A que distância do bordo direito um deslize inicia o gesto Voltar (secure/back_gesture_inset_scale_right). Estreita deixa mais espaço para deslizar dentro das apps, larga apanha o Voltar com mais facilidade. O valor original é guardado antes da primeira alteração e volta com Original.",
+      "name": "Área do gesto Voltar, direita"
+    },
+    "ui_statusbar_icons": {
+      "desc": "Calma oculta os ícones de rotação, auscultadores e NFC na barra de estado através da lista de ícones ocultos do Android (secure/icon_blacklist). Os ícones que já ocultou continuam ocultos. Original repõe a lista como estava antes do ASB.",
+      "name": "Barra de estado mais calma"
     }
   },
   "cfg_after_reboot": "aplica-se após reiniciar",
@@ -3713,6 +3742,7 @@
     },
     "wifi_powersave": {
       "always": "sempre",
+      "live": "Ao vivo",
       "screen_off": "tela desligada"
     },
     "wifi_scan_throttle": {
@@ -3785,6 +3815,26 @@
       "eq": "EQ do alto-falante",
       "3": "+3 dB",
       "6": "+6 dB"
+    },
+    "charge_pause": {
+      "both": "Ambos",
+      "game": "Jogos",
+      "heat": "Calor"
+    },
+    "ui_back_left": {
+      "narrow": "Estreita",
+      "normal": "Normal",
+      "wide": "Larga",
+      "wider": "Mais larga"
+    },
+    "ui_back_right": {
+      "narrow": "Estreita",
+      "normal": "Normal",
+      "wide": "Larga",
+      "wider": "Mais larga"
+    },
+    "ui_statusbar_icons": {
+      "quiet": "Calma"
     }
   },
   "page_save": "Salvar",
@@ -6240,5 +6290,119 @@
   "y2_adios": "Agendador de E/S ADIOS",
   "y2_awl": "Regras de despertar por nome exato",
   "y2_energy": "Contador de energia do kernel para Smart e Evolução",
-  "y2_link": "Versões do kernel KRILIKD"
+  "y2_link": "Versões do kernel KRILIKD",
+  "grp_goals": "Objetivos",
+  "x1_menu": "Objetivos",
+  "x1_menu_h": "Bateria, fluidez, som, jogos ou original",
+  "x1_desc": "Uma predefinição muda várias definições existentes do ASB de uma vez. Antes de qualquer mudança vê cada definição com o valor atual e o novo. As definições que alterou você mesmo ficam como estão, a menos que as inclua. Um botão devolve tudo o que uma predefinição mudou.",
+  "x1_battery": "Autonomia",
+  "x1_battery_d": "Inclina as definições de bateria existentes para mais autonomia: o Smart privilegia a bateria, o Wi-Fi dorme com o ecrã desligado, Doze e localização são reduzidos com moderação, a taxa de atualização baixa em vídeo e em repouso, e a Bateria automática junta a Poupança de bateria com carga baixa. Nada que possa atrasar mensagens ou estragar apps.",
+  "x1_smooth": "Fluidez",
+  "x1_smooth_d": "O Smart privilegia a resposta e pode subir o núcleo prime, a memória protege as apps acabadas de usar, o ecrã usa a taxa máxima ao toque e as animações usam a predefinição Fluido existente.",
+  "x1_sound": "Som",
+  "x1_sound_d": "Qualidade e taxa de amostragem LDAC máximas no Bluetooth, o reamostrador de alta qualidade, e o limitador de picos reais e a proteção DC do DSP ligados.",
+  "x1_games": "Jogos",
+  "x1_games_d": "Nos jogos o telemóvel pode aquecer mais: o arrefecimento de jogo e a proteção da bateria recuam e o teto do CPU é retirado, enquanto a gestão térmica fica em Smart e a proteção do fabricante continua ativa. A poupança de Wi-Fi segue «Ao vivo» e o carregamento pausa durante o jogo onde este telemóvel o suporta.",
+  "x1_stock": "Original",
+  "x1_stock_d": "Cada definição da página Alterado volta ao valor original, como «Voltar ao original» em cada linha.",
+  "x1_show": "Ver alterações",
+  "x1_hide": "Ocultar",
+  "x1_on": "aplicada",
+  "x1_nothing": "Nada a mudar: cada definição desta predefinição já tem o seu valor ou não está disponível neste telemóvel.",
+  "x1_hidden": "indisponível neste telemóvel",
+  "x1_manual": "alterada por si",
+  "x1_kept": "fica como está",
+  "x1_reboot": "após reiniciar",
+  "x1_incl": "Mudar também as definições que eu alterei",
+  "x1_apply": "Aplicar {n} alterações",
+  "x1_applying": "A aplicar {i} de {n}…",
+  "x1_done": "{n} definições alteradas",
+  "x1_part": "{n} alteradas; não aceites: {m}",
+  "x1_noledger": "Alterado, mas o caminho de volta não pôde ser gravado",
+  "x1_cur": "Aplicada: {p}",
+  "x1_revert": "Devolver o que a predefinição mudou",
+  "x1_reverted": "{n} definições devolvidas",
+  "x1_rev_left": "{n} alteradas por si entretanto ficaram como estão",
+  "mp_title": "Perfil de memória",
+  "mp_desc": "Três combinações de definições de memória existentes. Mais apps: as apps em segundo plano ficam mais tempo. Equilíbrio: valores predefinidos do ASB. Rápido: as apps acabadas de usar ficam protegidas um segundo e os processos filhos descontrolados em segundo plano são limitados. O congelador de apps muda após reiniciar.",
+  "mp_more": "Mais apps",
+  "mp_balance": "Equilíbrio",
+  "mp_fast": "Rápido",
+  "mp_mb": "{n} MB",
+  "mp_apps": "Apps em memória agora",
+  "mp_avail": "Memória disponível",
+  "mp_swap": "Swap em uso",
+  "cfg_inf_section_own": "Os meus ajustes Android",
+  "ot_title": "Os meus ajustes Android",
+  "ot_desc": "Os seus próprios valores para chaves das definições Android (apenas as tabelas system, secure e global). O ASB guarda o original de cada chave antes da primeira escrita e repõe-no quando remove a linha ou desliga isto, salvo se a chave tiver sido alterada de novo. Se o telemóvel não terminar o arranque duas vezes seguidas enquanto estão aplicados, todos os originais voltam e isto desliga-se.",
+  "ot_on": "Ligado",
+  "ot_off": "Desligado",
+  "ot_turn_on": "Aplicar os meus ajustes",
+  "ot_turn_off": "Repor os originais",
+  "ot_fused": "O telemóvel não terminou o arranque duas vezes enquanto estes estavam aplicados. Todos os originais foram repostos e os ajustes próprios desligados.",
+  "ot_none": "Ainda sem ajustes.",
+  "ot_held": "aplicado",
+  "ot_waiting": "não aplicado",
+  "ot_live": "agora {v}",
+  "ot_remove": "Remover",
+  "ot_add_title": "Adicionar um ajuste",
+  "ot_key": "Chave",
+  "ot_val": "Valor",
+  "ot_add": "Adicionar",
+  "ot_r_bad": "Não aceite: uma chave de letras, algarismos, ponto, sublinhado ou hífen, e um valor sem | nem quebras de linha, até 200 caracteres",
+  "ot_r_protected": "Esta chave está protegida: pode deixá-lo sem acesso ao telemóvel ou parar a configuração e as atualizações",
+  "ot_r_asb": "O próprio ASB gere esta chave",
+  "ot_r_full": "A lista tem no máximo 40 ajustes",
+  "ot_r_rejected": "O Android não manteve este valor; o original foi reposto",
+  "ot_added": "Adicionado",
+  "ot_applied": "Aplicado e relido",
+  "ot_removed": "Removido, original reposto",
+  "ot_left": "Removido; a chave mudou entretanto, por isso ficou como está",
+  "ot_catch_title": "Captador de definições",
+  "ot_catch_desc": "Tire um instantâneo, mude algo nas Definições do Android e veja que chaves mudaram. Uma chave alterada pode ser adicionada como ajuste com um toque.",
+  "ot_snap": "Tirar instantâneo",
+  "ot_diff": "O que mudou",
+  "ot_snap_done": "Instantâneo tirado: {n} chaves",
+  "ot_snap_first": "Primeiro tire um instantâneo",
+  "ot_diff_none": "Nada mudou desde o instantâneo",
+  "ot_diff_more": "{n} alterações, mostradas as primeiras 50",
+  "ot_asb_key": "O ASB gere esta chave",
+  "ac_title": "Ficha da app",
+  "ac_open": "Ficha",
+  "ac_desc": "O que o Android e o ASB fazem agora com esta app. Os botões funcionam nas apps que instalou; as apps do sistema só são mostradas.",
+  "ac_missing": "Não instalada",
+  "ac_bucket": "Grupo de espera",
+  "ac_bk_5": "isenta",
+  "ac_bk_10": "ativa",
+  "ac_bk_20": "conjunto de trabalho",
+  "ac_bk_30": "frequente",
+  "ac_bk_40": "rara",
+  "ac_bk_45": "restrita",
+  "ac_bk_50": "nunca",
+  "ac_bg": "Execução em segundo plano",
+  "ac_wake": "Wakelocks",
+  "ac_notif": "Notificações",
+  "ac_doze": "Isenção do Doze",
+  "ac_doze_user": "sim, a sua lista",
+  "ac_doze_system": "sim, pelo sistema",
+  "ac_yes": "sim",
+  "ac_no": "não",
+  "ac_allow": "permitido",
+  "ac_ignore": "não permitido",
+  "ac_default": "predefinido",
+  "ac_keep": "Nunca reduzida pelo ASB",
+  "ac_trimmed": "Reduzida pelo ASB",
+  "ac_wlrule": "Regra de wakelock",
+  "ac_launches": "Arranques de processo vistos pelo Zygisk",
+  "ac_on_msg": "Tratada como mensageiro",
+  "ac_on_sleep": "A dormir",
+  "ac_r_sys": "App do sistema: só visualização",
+  "ac_msg": "Como mensageiro",
+  "ac_msg_d": "Notificações a horas: isenção do Doze, segundo plano permitido, nunca reduzida",
+  "ac_sleep": "Pôr a dormir",
+  "ac_sleep_d": "Grupo de espera restrito e sem segundo plano até anular",
+  "ac_undo": "Anular",
+  "ac_r_ok": "Feito e relido",
+  "ac_r_fail": "O Android não o manteve; nada ficou alterado",
+  "lc_pick": "O melhor nesta rede"
 }

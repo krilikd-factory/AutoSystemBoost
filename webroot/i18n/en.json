@@ -806,6 +806,7 @@
       "desc": "Wi-Fi power saving between packets: the radio dozes while no data flows.\n\n🔋 Battery life: Screen off or Always\n⚡ Performance: Off\n✋ Not sure: Screen off",
       "descOpt": {
         "always": "Keep Wi-Fi power saving enabled during use and with the screen off.",
+        "live": "Power saving on, off while a game is in front, during a phone call and during a voice or video call in an app. A call is noticed within two minutes.",
         "off": "Keep the Wi-Fi radio awake between packets.",
         "screen_off": "Enable Wi-Fi power saving only while the display is off."
       },
@@ -880,6 +881,34 @@
     "dsp_ring": {
       "desc": "Needs DSP Loudness above. Ringtones, notifications and system sounds on the phone's loudspeaker. Speaker EQ gives them the loudspeaker's own EQ bands, also while music plays on a USB DAC or Bluetooth; +3 or +6 dB add that much gain on top. Music keeps the EQ of its own output, calls are never processed, and ASB does not change where Android plays a sound. The extra gain is dropped while the phone is hot; the limiter keeps it from clipping. Speaker EQ needs the rebuilt DSP library; with an older one +3/+6 dB work as before, with the music's EQ.",
       "name": "DSP Ringtone & Notifications"
+    },
+    "net_per_network": {
+      "desc": "On each Wi-Fi network and mobile operator, uses the download algorithm and queue that measured best there in the Line check: at least two variants with two checks each, and a clear lead on delay under load or on speed. Until a network has enough checks, the Download Speed settings above apply. A network is recognised by a checksum of its name; the name itself is not stored.",
+      "name": "Best Setting Per Network"
+    },
+    "charge_pause": {
+      "desc": "On the charger the battery stops taking charge and the charger powers the phone directly: during a game, when the battery is at 40 °C or hotter (released at 38 °C), or both. Uses only the standard charge_behaviour switch, and only after a 10-second test on this phone showed the battery holds its charge without draining. The night charge limit comes first. If the charge drops while paused, the pause ends and the feature is hidden on this phone.",
+      "name": "Pause Charging"
+    },
+    "night_quiet_charge": {
+      "desc": "During the quiet night hours the charge current is lowered to half of the phone’s own maximum (never below 1 A), so the battery charges slower and cooler while you sleep. The last hour before the quiet hours end charges at normal speed again. Uses only the standard constant_charge_current node, never sets more than the phone chose, and appears only after a live test on this phone showed the current drop.",
+      "name": "Gentle Night Charging"
+    },
+    "feel_night_dim": {
+      "desc": "Turns on Android’s Extra dim during the quiet night hours and turns it off in the morning. If you switch Extra dim off during the night, ASB leaves it off until the next night. If it was already on, ASB does not touch it.",
+      "name": "Extra Dim at Night"
+    },
+    "ui_back_left": {
+      "desc": "How far from the left edge a swipe starts the Back gesture (Android’s back sensitivity, secure/back_gesture_inset_scale_left). Narrow leaves more room for swipes inside apps, wide catches Back more easily. The original value is saved before the first change and comes back with Stock.",
+      "name": "Back Gesture Area, Left"
+    },
+    "ui_back_right": {
+      "desc": "How far from the right edge a swipe starts the Back gesture (secure/back_gesture_inset_scale_right). Narrow leaves more room for swipes inside apps, wide catches Back more easily. The original value is saved before the first change and comes back with Stock.",
+      "name": "Back Gesture Area, Right"
+    },
+    "ui_statusbar_icons": {
+      "desc": "Quiet hides the rotation, headset and NFC icons in the status bar through Android’s hidden-icon list (secure/icon_blacklist). Icons you already hid stay hidden. Stock puts the list back as it was before ASB.",
+      "name": "Quieter Status Bar"
     }
   },
   "cfg_after_reboot": "applies after reboot",
@@ -3524,6 +3553,7 @@
     },
     "wifi_powersave": {
       "always": "Always",
+      "live": "Live",
       "screen_off": "Screen off"
     },
     "wifi_scan_throttle": {
@@ -3596,6 +3626,26 @@
       "eq": "Speaker EQ",
       "3": "+3 dB",
       "6": "+6 dB"
+    },
+    "charge_pause": {
+      "both": "Both",
+      "game": "Games",
+      "heat": "Heat"
+    },
+    "ui_back_left": {
+      "narrow": "Narrow",
+      "normal": "Normal",
+      "wide": "Wide",
+      "wider": "Widest"
+    },
+    "ui_back_right": {
+      "narrow": "Narrow",
+      "normal": "Normal",
+      "wide": "Wide",
+      "wider": "Widest"
+    },
+    "ui_statusbar_icons": {
+      "quiet": "Quiet"
     }
   },
   "page_save": "Save",
@@ -6051,5 +6101,119 @@
   "y2_adios": "ADIOS I/O scheduler",
   "y2_awl": "Wakeup rules by exact name",
   "y2_energy": "Kernel energy counter for Smart and Evolution",
-  "y2_link": "KRILIKD kernel releases"
+  "y2_link": "KRILIKD kernel releases",
+  "grp_goals": "Goal presets",
+  "x1_menu": "Goal presets",
+  "x1_menu_h": "Battery, smoothness, sound, games or stock",
+  "x1_desc": "A preset sets several existing ASB settings at once. Before anything changes you see every setting with its current and new value. Settings you changed yourself stay as they are unless you include them. One button gives back everything a preset changed.",
+  "x1_battery": "Battery life",
+  "x1_battery_d": "Leans the existing battery settings towards longer battery life: Smart favours battery, Wi-Fi sleeps with the screen off, Doze and location are trimmed moderately, the refresh rate drops in video and at rest, and Auto Battery adds Battery Saver at low charge. Nothing that can delay messages or break apps.",
+  "x1_smooth": "Smoothness",
+  "x1_smooth_d": "Smart favours responsiveness and may lift the prime core, memory protects the apps you just used, the panel uses its highest rate on touch, and animations use the existing Smooth preset.",
+  "x1_sound": "Sound",
+  "x1_sound_d": "Highest LDAC quality and sample rate for Bluetooth, the high-quality resampler, and the DSP true-peak limiter and DC protection on.",
+  "x1_games": "Games",
+  "x1_games_d": "In games the phone may run warmer: game cooling and the battery guard step back and the CPU ceiling is lifted, while heat handling stays on Smart and the vendor protection stays on. Wi-Fi power save follows Live, and charging pauses during a game where this phone supports it.",
+  "x1_stock": "Stock",
+  "x1_stock_d": "Every setting on the Changed page goes back to its stock value, the same as Back to stock on each row.",
+  "x1_show": "Show changes",
+  "x1_hide": "Hide",
+  "x1_on": "applied",
+  "x1_nothing": "Nothing to change: every setting of this preset already has its value or is not available on this phone.",
+  "x1_hidden": "not available on this phone",
+  "x1_manual": "changed by you",
+  "x1_kept": "left as it is",
+  "x1_reboot": "after a reboot",
+  "x1_incl": "Also change the settings I changed myself",
+  "x1_apply": "Apply {n} changes",
+  "x1_applying": "Applying {i} of {n}…",
+  "x1_done": "{n} settings changed",
+  "x1_part": "{n} changed; not accepted: {m}",
+  "x1_noledger": "Changed, but the way back could not be recorded",
+  "x1_cur": "Applied: {p}",
+  "x1_revert": "Give back what the preset changed",
+  "x1_reverted": "{n} settings given back",
+  "x1_rev_left": "{n} you changed since were left as they are",
+  "mp_title": "Memory profile",
+  "mp_desc": "Three combinations of existing memory settings. More apps: background apps are kept longest. Balance: ASB defaults. Fast: the apps you just used are protected for a second and runaway background child processes are limited. The app freezer changes after a reboot.",
+  "mp_more": "More apps",
+  "mp_balance": "Balance",
+  "mp_fast": "Fast",
+  "mp_mb": "{n} MB",
+  "mp_apps": "Apps in memory now",
+  "mp_avail": "Memory available",
+  "mp_swap": "Swap in use",
+  "cfg_inf_section_own": "My Android tweaks",
+  "ot_title": "My Android tweaks",
+  "ot_desc": "Your own values for keys of Android settings (system, secure and global tables only). ASB saves the original of each key before the first write and puts it back when you remove the row or switch this off, unless the key was changed again since. If the phone fails to finish booting twice in a row while these are applied, every original comes back and this switches off.",
+  "ot_on": "On",
+  "ot_off": "Off",
+  "ot_turn_on": "Apply my tweaks",
+  "ot_turn_off": "Give back the originals",
+  "ot_fused": "The phone did not finish booting twice while these were applied. Every original was put back and own tweaks were switched off.",
+  "ot_none": "No tweaks yet.",
+  "ot_held": "applied",
+  "ot_waiting": "not applied",
+  "ot_live": "now {v}",
+  "ot_remove": "Remove",
+  "ot_add_title": "Add a tweak",
+  "ot_key": "Key",
+  "ot_val": "Value",
+  "ot_add": "Add",
+  "ot_r_bad": "Not accepted: a key of letters, digits, dot, underscore or dash, and a value without | or line breaks, up to 200 characters",
+  "ot_r_protected": "This key is protected: it can lock you out of the phone or stop setup and updates",
+  "ot_r_asb": "ASB itself manages this key",
+  "ot_r_full": "The list holds up to 40 tweaks",
+  "ot_r_rejected": "Android did not keep this value; the original was put back",
+  "ot_added": "Added",
+  "ot_applied": "Applied and read back",
+  "ot_removed": "Removed, original put back",
+  "ot_left": "Removed; the key was changed since, so it was left as it is",
+  "ot_catch_title": "Settings catcher",
+  "ot_catch_desc": "Take a snapshot, change something in Android Settings, then see which keys changed. A changed key can be added as a tweak with one tap.",
+  "ot_snap": "Take a snapshot",
+  "ot_diff": "What changed",
+  "ot_snap_done": "Snapshot taken: {n} keys",
+  "ot_snap_first": "Take a snapshot first",
+  "ot_diff_none": "Nothing changed since the snapshot",
+  "ot_diff_more": "{n} changes, the first 50 are shown",
+  "ot_asb_key": "ASB manages this key",
+  "ac_title": "App card",
+  "ac_open": "App card",
+  "ac_desc": "What Android and ASB do with this app now. The buttons work for apps you installed; system apps are only shown.",
+  "ac_missing": "Not installed",
+  "ac_bucket": "Standby bucket",
+  "ac_bk_5": "exempt",
+  "ac_bk_10": "active",
+  "ac_bk_20": "working set",
+  "ac_bk_30": "frequent",
+  "ac_bk_40": "rare",
+  "ac_bk_45": "restricted",
+  "ac_bk_50": "never",
+  "ac_bg": "Background run",
+  "ac_wake": "Wakelocks",
+  "ac_notif": "Notifications",
+  "ac_doze": "Doze exemption",
+  "ac_doze_user": "yes, your list",
+  "ac_doze_system": "yes, by the system",
+  "ac_yes": "yes",
+  "ac_no": "no",
+  "ac_allow": "allowed",
+  "ac_ignore": "not allowed",
+  "ac_default": "default",
+  "ac_keep": "Never trimmed by ASB",
+  "ac_trimmed": "Trimmed by ASB",
+  "ac_wlrule": "Wakelock rule",
+  "ac_launches": "Process starts seen by Zygisk",
+  "ac_on_msg": "Treated like a messenger",
+  "ac_on_sleep": "Asleep",
+  "ac_r_sys": "System app: shown only",
+  "ac_msg": "Like a messenger",
+  "ac_msg_d": "Notifications on time: Doze exemption, background allowed, never trimmed",
+  "ac_sleep": "Put to sleep",
+  "ac_sleep_d": "Restricted standby bucket and no background run until you undo it",
+  "ac_undo": "Undo",
+  "ac_r_ok": "Done and read back",
+  "ac_r_fail": "Android did not keep it; nothing was left changed",
+  "lc_pick": "Best on this network"
 }
