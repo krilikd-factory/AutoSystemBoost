@@ -246,6 +246,9 @@ class AsbLoudnessContext final : public EffectContext {
          * keep flowing, we simply have no business changing it. */
         if (!mDeviceAllowed) {
             if (in != out) memcpy(out, in, sizeof(float) * (size_t)samples);
+            // DSP plan D7: when this output is allowed again the processing fades back in
+            // from the signal the listener heard here, instead of arriving at full gain.
+            asb_core_mark_dry(&mCore);
         } else if (mCore.bypass) {
             if (in != out) memcpy(out, in, sizeof(float) * (size_t)samples);
         } else {
@@ -552,7 +555,7 @@ extern "C" binder_exception_t createEffect(const AudioUuid* uuid,
         LOG(WARNING) << "ASB createEffect: unexpected uuid " << asbUuidStr(*uuid)
                      << ", creating anyway";
     }
-    LOG(INFO) << "ASB capability: " ASB_GAIN_CAP_MARKER;
+    LOG(INFO) << "ASB capability: " ASB_GAIN_CAP_MARKER ";" ASB_RAMP_MARKER;
     *instance = ndk::SharedRefBase::make<AsbLoudnessEffect>();
     return EX_NONE;
 }

@@ -2146,6 +2146,9 @@ static float run_f(int ch) {
     return (float)(10.0 * log10(so / si));
 }
 static int bitexact(int ch) { return memcmp(in_f, out_f, sizeof(float) * N * ch) == 0; }
+/* DSP plan D7: a start from the dry signal fades the processing in over 250 ms; levels are
+ * measured once it is in (three 100 ms buffers first). */
+static float settled_f(int ch) { run_f(ch); run_f(ch); run_f(ch); return run_f(ch); }
 static float peak_out(int ch) { float m = 0; for (int i = 0; i < N * ch; i++) if (fabsf(out_f[i]) > m) m = fabsf(out_f[i]); return m; }
 
 int main(void) {
@@ -2159,7 +2162,7 @@ int main(void) {
 
     /* 2. the daemon's gain push turns it on without any readable property */
     if (push(0, 600, 0) != 0) { puts("FAIL set_param status"); return 1; }
-    float d = run_f(2);
+    float d = settled_f(2);
     if (d < 3.0f) { printf("FAIL pushed +6 dB delivered %.2f dB\n", d); return 1; }
     if (peak_out(2) > 0.984f) {   /* default ceiling -15 mB = 0.983 */ printf("FAIL limiter ceiling broken: %.3f\n", peak_out(2)); return 1; }
 
@@ -2180,7 +2183,7 @@ int main(void) {
     tp_set("persist.asb.dsp.enable", "1"); tp_set("persist.asb.dsp.gain_mb", "0");
     tp_set("persist.vendor.asb.dsp.enable", "1"); tp_set("persist.vendor.asb.dsp.gain_mb", "600");
     make(2, AUDIO_FORMAT_PCM_FLOAT, EFFECT_BUFFER_ACCESS_WRITE); sig_f(2, 0.2f);
-    d = run_f(2); if (d < 3.0f) { printf("FAIL vendor prop not preferred (%.2f dB)\n", d); return 1; }
+    d = settled_f(2); if (d < 3.0f) { printf("FAIL vendor prop not preferred (%.2f dB)\n", d); return 1; }
     AELI.release_effect(h);
 
     /* 6. shared-core features reach the legacy effect: softclip is bounded */
@@ -12220,6 +12223,191 @@ printf 'persist.asb.dsp.clarity=6\npersist.asb.dsp.rumble_hz=50\n' > "$PROPS"
 MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" dsp >/dev/null 2>&1
 grep -qx 'persist.asb.dsp.clarity=0' "$PROPS" && grep -qx 'persist.asb.dsp.rumble_hz=0' "$PROPS" || fail 'off/out-of-range tone filters were not reset to 0'
 echo 'PASS dsp tone filters: float/PCM16 responses, bypass, sample ceiling, published in every apply mode, live wake'
+)
+
+t_dsp_gain_ramp_runtime() (
+# DSP plan D7: the processing fades in and the gain glides instead of jumping. The REAL shared
+# core (both effects run it), float and PCM16:
+#  - an effect that lands mid-song (a fresh or reset core configured active, a bypass that
+#    becomes active, an output the AIDL effect let through) starts at the dry signal - the
+#    first look-ahead frames are the input itself - and fades the processing in over 250 ms
+#    with no sample-to-sample step larger than the music's own; without the fade the same
+#    start jumps by more than ten times that;
+#  - a new gain while processing moves there in even steps in dB, monotonic, never past the
+#    target, exactly the target after 250 ms;
+#  - once there the output is the old one bit for bit: the same signal through a core set up
+#    the old way (configure, reset - no fade) matches sample for sample after the fade, with
+#    compressor, bass, look-ahead and true-peak on, and with saturation;
+#  - re-sending the settings it already runs changes nothing (the attach daemon re-sends them
+#    on every wake-up; the filters and the look-ahead ring used to start over and put out 5 ms
+#    of silence);
+#  - the AIDL effect marks a passed-through buffer dry, both libraries carry the marker and
+#    asbdiag reports it.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL dsp gain ramp: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo "SKIP dsp gain ramp: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+H="$ROOT/src/DSP_AIDL/asb_dsp_core.h"
+grep -q '#define ASB_GAIN_RAMP_MS 250' "$H" || fail 'no ramp length'
+grep -q '#define ASB_RAMP_MARKER "dsp_gain_ramp_ms=250"' "$H" || fail 'marker does not match the ramp length'
+grep -q 'asb_core_mark_dry(&mCore);' "$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp" || fail 'AIDL effect does not mark a passed-through buffer dry'
+grep -q 'ASB_GAIN_CAP_MARKER ";" ASB_RAMP_MARKER' "$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp" || fail 'AIDL library lacks the marker'
+grep -q 'asb_ramp_capability\[\] __attribute__((used)) = ASB_RAMP_MARKER;' "$ROOT/src/DSP/asb_dsp.c" || fail 'legacy library lacks the marker'
+grep -q "dsp_gain_ramp_ms=" "$ROOT/tools/asb_diag.sh" || fail 'asbdiag does not report the fade-in'
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+cat > "$T/r.c" <<'X'
+#include "asb_dsp_core.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define R 48000u
+#define N 48000
+#define CH 2
+static float in[N * CH], o1[N * CH], o2[N * CH];
+static int16_t si[N * CH], s1[N * CH];
+static void setup(asb_core_t *c, int gain, int comp, int soft, int bass, int la, int tp) {
+    asb_core_configure_ex(c, 1, gain, -15, comp, 60, -2400, CH, R, 1, soft, 300);
+    asb_core_set_rumble(c, 0, R); asb_core_set_bass(c, bass, R); asb_core_set_voice(c, 0, R);
+    asb_core_set_clarity(c, 0, R); asb_core_set_width(c, 0, R);
+    asb_core_set_advanced(c, tp, la, 1, R);
+    for (int b = 0; b < ASB_EQ_BANDS; b++) asb_core_set_eq(c, b, 1000, 100, 0, R);
+}
+/* the old way: configured, then reset - no fade, the arithmetic the core always had */
+static void old_way(asb_core_t *c, int gain, int comp, int soft, int bass, int la, int tp) {
+    memset(c, 0, sizeof(*c)); setup(c, gain, comp, soft, bass, la, tp); asb_core_reset(c);
+}
+/* how both effects start an instance: reset, then configured */
+static void effect_way(asb_core_t *c, int gain, int comp, int soft, int bass, int la, int tp) {
+    memset(c, 0, sizeof(*c)); asb_core_reset(c); setup(c, gain, comp, soft, bass, la, tp);
+}
+static void music(float amp) {
+    for (int i = 0; i < N; i++) {
+        float t = (float)i / (float)R;
+        float v = amp * (0.6f * sinf(6.2831853f * 220.0f * t) + 0.3f * sinf(6.2831853f * 1375.0f * t + 0.4f)
+                         + 0.1f * sinf(6.2831853f * 4100.0f * t + 1.1f));
+        in[i * CH] = v; in[i * CH + 1] = 0.8f * v;
+    }
+}
+static float maxstep(const float *x, int from, int to) {
+    float m = 0;
+    for (int i = from + 1; i < to; i++) for (int k = 0; k < CH; k++) {
+        float d = fabsf(x[i * CH + k] - x[(i - 1) * CH + k]); if (d > m) m = d;
+    }
+    return m;
+}
+int main(void) {
+    int bad = 0; asb_core_t a, b;
+    const int RF = (int)(R * ASB_GAIN_RAMP_MS / 1000u), LA = 240, SETTLE = RF + 2 * LA;
+    /* 1. steady state is the old output bit for bit (compressor, bass, look-ahead, true peak) */
+    music(0.01f);
+    old_way(&a, 1200, 1, 0, 4, 5, 1); asb_core_process_f32(&a, in, o1, N, 0);
+    effect_way(&b, 1200, 1, 0, 4, 5, 1); asb_core_process_f32(&b, in, o2, N, 0);
+    if (b.mix_left || b.warm_on || b.gain != a.gain) { puts("FAIL fade not finished after a second"); bad++; }
+    if (memcmp(o1 + SETTLE * CH, o2 + SETTLE * CH, sizeof(float) * (size_t)(N - SETTLE) * CH)) { puts("FAIL steady state differs from the old output (float)"); bad++; }
+    music(0.6f);
+    old_way(&a, 2500, 1, 1, 0, 5, 0); asb_core_process_f32(&a, in, o1, N, 0);
+    effect_way(&b, 2500, 1, 1, 0, 5, 0); asb_core_process_f32(&b, in, o2, N, 0);
+    if (memcmp(o1 + SETTLE * CH, o2 + SETTLE * CH, sizeof(float) * (size_t)(N - SETTLE) * CH)) { puts("FAIL steady state differs from the old output (saturation)"); bad++; }
+    /* With the limiter at work its release (120 ms) still carries the fade for a while: the
+     * difference dies away geometrically and is gone (float rounding) within a second. */
+    old_way(&a, 3000, 1, 0, 0, 5, 1); asb_core_process_f32(&a, in, o1, N, 0);
+    effect_way(&b, 3000, 1, 0, 0, 5, 1); asb_core_process_f32(&b, in, o2, N, 0);
+    {
+        float d1 = 0, d2 = 0;
+        for (int i = SETTLE * CH; i < (SETTLE + 4800) * CH; i++) { float d = fabsf(o1[i] - o2[i]); if (d > d1) d1 = d; }
+        for (int i = (N - 12000) * CH; i < N * CH; i++) { float d = fabsf(o1[i] - o2[i]); if (d > d2) d2 = d; }
+        printf("limiting: difference %.2e right after the fade, %.2e in the last 250 ms\n", d1, d2);
+        if (d2 > 1e-6f) { puts("FAIL limiting: the old output is not reached"); bad++; }
+    }
+    music(0.01f); for (int i = 0; i < N * CH; i++) si[i] = (int16_t)(in[i] * 32767.0f);
+    {
+        static int16_t s2[N * CH];
+        old_way(&a, 1200, 1, 0, 4, 5, 1); asb_core_process_s16(&a, si, s1, N, 0);
+        effect_way(&b, 1200, 1, 0, 4, 5, 1); asb_core_process_s16(&b, si, s2, N, 0);
+        if (memcmp(s1 + SETTLE * CH, s2 + SETTLE * CH, sizeof(int16_t) * (size_t)(N - SETTLE) * CH)) { puts("FAIL steady state differs from the old output (PCM16)"); bad++; }
+    }
+    /* 2. a start mid-song, at the crest of a 110 Hz tone (a sample-to-sample step is a click
+     * there, not the music's own slope): dry first, then a fade with no step beyond what the
+     * steady processed tone has anyway. */
+    for (int i = 0; i < N; i++) { float v = 0.2f * sinf(6.2831853f * 110.0f * (float)i / (float)R); in[i * CH] = v; in[i * CH + 1] = v; }
+    const int S0 = 4909;
+    float own = maxstep(in, 0, N);
+    {
+        static float fade[N * CH], jump[N * CH];
+        memcpy(fade, in, sizeof(float) * S0 * CH); memcpy(jump, in, sizeof(float) * S0 * CH);
+        effect_way(&b, 1800, 1, 0, 0, 5, 1); asb_core_process_f32(&b, in + S0 * CH, fade + S0 * CH, N - S0, 0);
+        if (memcmp(fade + S0 * CH, in + S0 * CH, sizeof(float) * LA * CH)) { puts("FAIL the first look-ahead frames are not the dry input"); bad++; }
+        float wet = maxstep(fade, S0 + SETTLE, N), st = maxstep(fade, S0 - 1, S0 + SETTLE);
+        old_way(&a, 1800, 1, 0, 0, 0, 1); asb_core_process_f32(&a, in + S0 * CH, jump + S0 * CH, N - S0, 0);
+        float j = maxstep(jump, S0 - 1, S0 + 1);
+        printf("start: tone step %.4f, processed %.4f, fade-in %.4f, old core %.4f\n", own, wet, st, j);
+        if (st > 1.05f * (wet > own ? wet : own)) { puts("FAIL a step during the fade-in"); bad++; }
+        if (j < 10.0f * wet) { puts("FAIL the old start is not a jump - the check above proves nothing"); bad++; }
+    }
+    /* PCM16 start: the first look-ahead frames are the input within one step of rounding */
+    for (int i = 0; i < N * CH; i++) si[i] = (int16_t)(in[i] * 32767.0f);
+    effect_way(&b, 1800, 1, 0, 0, 5, 1); asb_core_process_s16(&b, si, s1, N, 0);
+    for (int i = 0; i < LA * CH; i++) if (abs(s1[i] - si[i]) > 1) { printf("FAIL PCM16 dry start at %d: %d vs %d\n", i, s1[i], si[i]); bad++; break; }
+    /* a bypass that becomes active, and a buffer the AIDL effect let through */
+    memset(&b, 0, sizeof(b)); asb_core_reset(&b);
+    asb_core_configure_ex(&b, 1, 0, -15, 1, 60, -2400, CH, R, 1, 0, 300);
+    if (!b.bypass) { puts("FAIL gain 0 is not a bypass"); bad++; }
+    setup(&b, 1800, 1, 0, 0, 5, 1);
+    if (b.mix_left != RF) { puts("FAIL bypass -> active does not fade in"); bad++; }
+    asb_core_process_f32(&b, in, o2, N, 0);
+    asb_core_mark_dry(&b);
+    if (!b.dry_next) { puts("FAIL mark_dry did not arm a fade"); bad++; }
+    asb_core_process_f32(&b, in, o2, 64, 0);
+    if (b.mix_left != RF - 64) { puts("FAIL a passed-through output does not fade back in"); bad++; }
+    asb_core_mark_dry(&b); asb_core_mark_dry(&b);
+    /* 3. a new gain while processing: even steps in dB, monotonic, exactly there after 250 ms */
+    music(0.01f);
+    effect_way(&b, 600, 0, 0, 0, 0, 0); asb_core_process_f32(&b, in, o2, N, 0);
+    float g0 = b.gain, gt = asb_core_mb_to_lin(1800);
+    setup(&b, 1800, 0, 0, 0, 0, 0);
+    if (b.ramp_left != RF) { puts("FAIL a new gain does not ramp"); bad++; }
+    float prev = b.gain, maxdb = 0; int n = 0;
+    while (b.ramp_left > 0 && n < 2 * RF) {
+        asb_core_process_f32(&b, in + n * CH, o2 + n * CH, 1, 0); n++;
+        if (b.gain < prev || b.gain > gt) { printf("FAIL not monotonic or past the target at %d: %.6f\n", n, b.gain); bad++; break; }
+        float d = 20.0f * log10f(b.gain / prev); if (d > maxdb) maxdb = d; prev = b.gain;
+    }
+    printf("ramp: %.3f -> %.3f in %d frames, largest step %.5f dB\n", g0, b.gain, n, maxdb);
+    if (b.gain != gt || n > RF || n < RF - 16) { printf("FAIL ramp ended at %.6f after %d frames (want %.6f after %d)\n", b.gain, n, gt, RF); bad++; }
+    if (maxdb > 0.002f) { puts("FAIL a gain step larger than 0.002 dB"); bad++; }
+    setup(&b, 600, 0, 0, 0, 0, 0); n = 0; prev = b.gain;
+    while (b.ramp_left > 0 && n < 2 * RF) { asb_core_process_f32(&b, in, o2, 1, 0); n++; if (b.gain > prev || b.gain < asb_core_mb_to_lin(600)) { puts("FAIL down-ramp not monotonic"); bad++; break; } prev = b.gain; }
+    if (b.gain != asb_core_mb_to_lin(600)) { puts("FAIL down-ramp target"); bad++; }
+    /* output during a ramp has no step beyond the music's own at the higher gain */
+    music(0.02f);
+    effect_way(&b, 600, 0, 0, 0, 0, 0); asb_core_process_f32(&b, in, o2, 24000, 0);
+    setup(&b, 1800, 0, 0, 0, 0, 0); asb_core_process_f32(&b, in + 24000 * CH, o2 + 24000 * CH, N - 24000, 0);
+    float rs = maxstep(o2, 23990, 24000 + RF), hs = maxstep(o2, 24000 + RF, N);
+    if (rs > 1.01f * hs) { printf("FAIL step during the gain ramp %.5f > %.5f\n", rs, hs); bad++; }
+    /* the same settings again: nothing changes, not one sample */
+    music(0.3f);
+    effect_way(&a, 1500, 1, 0, 4, 5, 1); asb_core_process_f32(&a, in, o1, N, 0);
+    effect_way(&b, 1500, 1, 0, 4, 5, 1); asb_core_process_f32(&b, in, o2, N / 2, 0);
+    setup(&b, 1500, 1, 0, 4, 5, 1);
+    asb_core_process_f32(&b, in + (N / 2) * CH, o2 + (N / 2) * CH, N - N / 2, 0);
+    if (memcmp(o1, o2, sizeof(float) * N * CH)) { puts("FAIL re-sending the same settings changed the output"); bad++; }
+    /* reset ends a fade and a ramp at the target */
+    effect_way(&b, 1500, 1, 0, 0, 5, 1); setup(&b, 900, 1, 0, 0, 5, 1); asb_core_reset(&b);
+    if (b.mix_left || b.ramp_left || b.warm_on || b.gain != asb_core_mb_to_lin(900)) { puts("FAIL reset does not end the fade"); bad++; }
+    if (bad) return 1;
+    puts("RAMP_OK"); return 0;
+}
+X
+_san=""
+printf 'int main(void){return 0;}\n' > "$T/probe.c"
+if "$CC" -fsanitize=address,undefined "$T/probe.c" -o "$T/probe" >/dev/null 2>&1 && "$T/probe" >/dev/null 2>&1; then _san="-fsanitize=address,undefined -fno-sanitize-recover=all"; fi
+# shellcheck disable=SC2086
+"$CC" -std=c99 -O2 -Wall -Wextra -Werror $_san -I"$ROOT/src/DSP_AIDL" "$T/r.c" -lm -o "$T/r" 2> "$T/cc.log" || { cat "$T/cc.log" >&2; fail 'core does not compile cleanly'; }
+out="$("$T/r" 2>&1)" || fail "$out"
+printf '%s\n' "$out" | grep -q '^RAMP_OK$' || fail "$out"
+echo "PASS dsp gain ramp: $(printf '%s' "$out" | grep -v RAMP_OK | tr '\n' ';') the processing fades in from the dry signal, gain changes glide in 250 ms, steady state bit-exact with the old core (float, PCM16, saturation), repeated settings change nothing"
 )
 
 t_wakelock_manual_runtime() (
