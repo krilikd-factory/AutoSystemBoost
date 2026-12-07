@@ -982,7 +982,7 @@
       "name": "Bekukan aplikasi dalam cache"
     },
     "dsp_ring": {
-      "desc": "Perlu DSP Kenyaringan di atas. Membuat nada dering lebih keras: +3 atau +6 dB. Notifikasi dan suara sistem diputar lewat output yang sama, jadi ikut lebih keras; musik dan panggilan tidak berubah. Memakai pengaturan nada DSP dan output yang dipilih di atas; limiter mencegah suara pecah.",
+      "desc": "Perlu «Penguat volume DSP» di atas. Nada dering, notifikasi, dan suara sistem di speaker ponsel. EQ speaker memberi mereka pita EQ milik speaker sendiri, juga saat musik diputar di DAC USB atau Bluetooth; +3 atau +6 dB menambahkan penguatan sebesar itu di atasnya. Musik tetap memakai EQ outputnya sendiri, panggilan tidak pernah diproses, dan ASB tidak mengubah di mana Android memutar suara. Penguatan tambahan dilepas selama ponsel panas; limiter mencegah distorsi. EQ speaker memerlukan pustaka DSP yang dibangun ulang; dengan yang lama, +3/+6 dB bekerja seperti sebelumnya, dengan EQ musik.",
       "name": "DSP Nada dering & notifikasi"
     },
     "anim_window": {
@@ -3780,6 +3780,11 @@
       "sysui": "Mulai ulang antarmuka",
       "camstock": "Kamera bawaan",
       "diag": "Diagnostik"
+    },
+    "dsp_ring": {
+      "eq": "EQ speaker",
+      "3": "+3 dB",
+      "6": "+6 dB"
     }
   },
   "page_save": "Simpan",

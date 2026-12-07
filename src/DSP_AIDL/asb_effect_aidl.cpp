@@ -120,6 +120,20 @@ class AsbLoudnessContext final : public EffectContext {
         int ch = ::aidl::android::hardware::audio::common::getChannelCount(
                 mCommon.input.base.channelMask);
         if (ch <= 0) ch = 2;
+        // Issue #29: a ringtone tag from the attach daemon puts this instance in the
+        // ringtone role - the loudspeaker's own EQ plus at most +6 dB (asb_dsp_core.h).
+        int ringExtra = 0;
+        mRingRole = gainOverrideMb >= 0 && asb_ring_untag(gainOverrideMb, &ringExtra);
+        if (mRingRole) {
+            asb_ring_configure(&mCore, asb_dsp_prop, ringExtra, ch, (uint32_t)rate, /*fmt_ok=*/1);
+            evaluateDevice();
+            LOG(WARNING) << "ASB ring role: extra_mb=" << ringExtra << " eq_mask=" << mCore.eq_mask
+                         << " bypass=" << mCore.bypass << " speaker_only=" << mSpeakerOnly
+                         << " dev_known=" << mDeviceKnown << " mode=" << mMode
+                         << " allowed=" << mDeviceAllowed << " rate=" << rate << " ch=" << ch;
+            mGainMb = ringExtra;
+            return;
+        }
         int enable = asb_dsp_prop("enable", 0);
         int gain   = asb_dsp_prop("gain_mb", 0);
         int ceil   = asb_dsp_prop("ceiling_mb", -15);
@@ -265,7 +279,8 @@ class AsbLoudnessContext final : public EffectContext {
                          << " dc=" << mCore.dc_on << " limited_frames=" << mCore.limited_frames
                          << " max_detected_peak=" << mCore.max_detected_peak
                          << " allowed=" << mDeviceAllowed << " dev_known=" << mDeviceKnown
-                         << " bt=" << mIsBluetooth << " filter=" << (mOutFilter[0] ? mOutFilter : "all");
+                         << " bt=" << mIsBluetooth << " ring=" << mRingRole
+                         << " filter=" << (mOutFilter[0] ? mOutFilter : "all");
         }
         s.status = STATUS_OK;
         s.fmqConsumed = samples;
@@ -284,6 +299,15 @@ class AsbLoudnessContext final : public EffectContext {
     void setDevices(const std::vector<::aidl::android::media::audio::common::AudioDeviceDescription>& devs) {
         mIsBluetooth = false;
         mDeviceKnown = !devs.empty();
+        // The ringtone role (issue #29) processes the built-in loudspeaker only: every device
+        // of the output has to be it. The earpiece, a headset or any Bluetooth link is not.
+        mSpeakerOnly = !devs.empty();
+        for (const auto& d : devs) {
+            const bool spk = (d.type == ::aidl::android::media::audio::common::AudioDeviceType::OUT_SPEAKER ||
+                              d.type == ::aidl::android::media::audio::common::AudioDeviceType::OUT_SPEAKER_SAFE) &&
+                             d.connection.empty();
+            if (!spk) mSpeakerOnly = false;
+        }
         for (const auto& d : devs) {
             /* AudioDeviceDescription has .type (the enum) and .connection (a string).
              * The first version wrote d.type.type, treating .type as a struct - it is the
@@ -298,8 +322,17 @@ class AsbLoudnessContext final : public EffectContext {
         // and nothing showed it.
         LOG(WARNING) << "ASB device: count=" << devs.size() << " type=" << static_cast<int>(mDeviceType)
                      << " connection=" << (devs.empty() ? std::string("-") : devs.front().connection)
-                     << " bt=" << mIsBluetooth << " allowed=" << mDeviceAllowed
+                     << " bt=" << mIsBluetooth << " speaker_only=" << mSpeakerOnly
+                     << " ring=" << mRingRole << " allowed=" << mDeviceAllowed
                      << " filter=" << (mOutFilter[0] ? mOutFilter : "all");
+    }
+
+    // The audio mode (normal, ringtone, call, VoIP...), sent because the descriptor asks for
+    // it. Only the ringtone role reads it: no processing at all during a call (issue #29).
+    void setMode(int mode) {
+        mMode = mode;
+        evaluateDevice();
+        LOG(WARNING) << "ASB mode: " << mode << " ring=" << mRingRole << " allowed=" << mDeviceAllowed;
     }
 
 
@@ -369,6 +402,12 @@ class AsbLoudnessContext final : public EffectContext {
      * that name in the filter. Substring matching is safe here because the three tokens
      * share no prefix: speaker, wired, bt. */
     void evaluateDevice() {
+        // Ringtone role: the media output filter is not this instance's business; the device
+        // and the mode are (asb_dsp_core.h). Not told yet means not processed.
+        if (mRingRole) {
+            mDeviceAllowed = mDeviceKnown && mSpeakerOnly && asb_ring_mode_ok(mMode);
+            return;
+        }
         if (!mOutFilter[0]) { mDeviceAllowed = true; return; }
         /* Filter set but route unknown: fall back to the property the framework does
          * expose. Doing nothing here is what let the effect process the speaker while
@@ -414,6 +453,9 @@ class AsbLoudnessContext final : public EffectContext {
     ::aidl::android::media::audio::common::AudioDeviceType mDeviceType =
         ::aidl::android::media::audio::common::AudioDeviceType::OUT_SPEAKER;
     bool mIsBluetooth = false;
+    bool mSpeakerOnly = false;
+    bool mRingRole = false;
+    int mMode = -1;
     int mGainMb = 0;
     unsigned long mCalls = 0;
 };
@@ -440,6 +482,9 @@ class AsbLoudnessEffect final : public EffectImpl {
         auto st = EffectImpl::setParameter(param);
         if (mContext && param.getTag() == Parameter::deviceDescription) {
             mContext->setDevices(param.get<Parameter::deviceDescription>());
+        }
+        if (mContext && param.getTag() == Parameter::mode) {
+            mContext->setMode(static_cast<int>(param.get<Parameter::mode>()));
         }
         // A new stream format for this instance (fix139): applied on the audio thread.
         if (st.isOk() && mContext && param.getTag() == Parameter::common) {
@@ -495,6 +540,7 @@ class AsbLoudnessEffect final : public EffectImpl {
     static const std::vector<Range::LoudnessEnhancerRange> kRanges;
     static const Capability kCapability;
     static const Descriptor kDescriptor;
+    static Descriptor makeDescriptor();
 };
 
 const std::vector<Range::LoudnessEnhancerRange> AsbLoudnessEffect::kRanges = {
@@ -503,7 +549,12 @@ const std::vector<Range::LoudnessEnhancerRange> AsbLoudnessEffect::kRanges = {
 const Capability AsbLoudnessEffect::kCapability = {
         .range = Range::make<Range::loudnessEnhancer>(AsbLoudnessEffect::kRanges)};
 
-const Descriptor AsbLoudnessEffect::kDescriptor = {
+// Issue #29: the framework sends an effect its output devices and the audio mode only when
+// the descriptor asks for them, and the ringtone role needs both (loudspeaker only, never in a
+// call). Set after the initializer so the designated fields keep their declaration order.
+// The implementor names the ringtone role for the attach daemon (asb_dsp_core.h).
+Descriptor AsbLoudnessEffect::makeDescriptor() {
+    Descriptor d = {
         .common = {.id = {.type = kAsbTypeUuid, .uuid = kAsbImplUuid, .proxy = std::nullopt},
                    // INSERT effect placed first in the chain, volume-control aware.
                    // NOT POST_PROC — that flag combination is invalid for this type.
@@ -511,8 +562,13 @@ const Descriptor AsbLoudnessEffect::kDescriptor = {
                              .insert = Flags::Insert::FIRST,
                              .volume = Flags::Volume::CTRL},
                    .name = "ASB Loudness",
-                   .implementor = "AutoSystemBoost"},
+                   .implementor = ASB_RING_IMPLEMENTOR},
         .capability = AsbLoudnessEffect::kCapability};
+    d.common.flags.deviceIndication = true;
+    d.common.flags.audioModeIndication = true;
+    return d;
+}
+const Descriptor AsbLoudnessEffect::kDescriptor = AsbLoudnessEffect::makeDescriptor();
 
 }  // namespace aidl::android::hardware::audio::effect
 
@@ -555,7 +611,7 @@ extern "C" binder_exception_t createEffect(const AudioUuid* uuid,
         LOG(WARNING) << "ASB createEffect: unexpected uuid " << asbUuidStr(*uuid)
                      << ", creating anyway";
     }
-    LOG(INFO) << "ASB capability: " ASB_GAIN_CAP_MARKER ";" ASB_RAMP_MARKER;
+    LOG(INFO) << "ASB capability: " ASB_GAIN_CAP_MARKER ";" ASB_RAMP_MARKER ";" ASB_ROLE_MARKER;
     *instance = ndk::SharedRefBase::make<AsbLoudnessEffect>();
     return EX_NONE;
 }

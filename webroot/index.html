@@ -13812,7 +13812,8 @@ const TWEAK_PROBE = {
   auto_thresholds: { g:'battery', k:['auto_battery_low_pct', 'auto_battery_high_pct', 'night_quiet_hour_start', 'night_quiet_hour_end'] },
   saver_step: { g:'battery', k:['auto_battery_saver'] },
   night_maint: { g:'ui', k:['night_maint_enable'] },
-  action_button: { g:'ui', k:['action_button'] }
+  action_button: { g:'ui', k:['action_button'] },
+  ring_eq: { g:'audio', k:['dsp_ring=eq'] }
 };
 const ANIM_SPLIT_KEYS = ['anim_window', 'anim_transition', 'anim_animator'];
 let _tweakProbe = { loaded:false, fresh:false, why:'', rows:Object.create(null), running:false, autoRan:false };
@@ -14295,8 +14296,8 @@ const CFG_ITEMS = [
     desc:'Needs DSP Loudness above. A 24 dB/octave high-pass filter reduces sub-bass rumble and speaker excursion. Start at 35 Hz; 70 Hz is intentionally aggressive. Runs first in the chain and applies live.' },
   { key:'dsp_headroom', type:'seg', def:'15', opts:['15','30','50','100'], name:'DSP Output Headroom',
     desc:'Final sample-peak ceiling: 15 = -0.15 dB, 30 = -0.30 dB, 50 = -0.50 dB, 100 = -1.00 dB. More headroom leaves margin for DAC/codec reconstruction; this is not an oversampled true-peak detector. Applies live through the existing DSP engine.' },
-  { key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:['off','3','6'], name:'DSP Ringtone & Notifications',
-    desc:'Needs DSP Loudness above. Makes ringtones louder: +3 or +6 dB. Notifications and system sounds play through the same output, so they get louder too; music and calls do not change. Uses the DSP tone settings and the outputs chosen above; the limiter keeps it from clipping. Needs the DSP on and the attach helper from this build.' },
+  { key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:['off','eq','3','6'], name:'DSP Ringtone & Notifications',
+    desc:'Needs DSP Loudness above. Ringtones, notifications and system sounds on the phone\'s loudspeaker. Speaker EQ gives them the loudspeaker\'s own EQ bands, also while music plays on a USB DAC or Bluetooth; +3 or +6 dB add that much gain on top. Music keeps the EQ of its own output, calls are never processed, and ASB does not change where Android plays a sound. The extra gain is dropped while the phone is hot; the limiter keeps it from clipping. Speaker EQ needs the rebuilt DSP library; with an older one +3/+6 dB work as before, with the music\'s EQ.' },
   { key:'dsp_true_peak', type:'bool', def:'1', stock:'1', name:'DSP True-Peak Limiter',
     desc:'Uses 4x oversampled detection to catch inter-sample peaks before the output. Requires the advanced-v1 DSP library; older prebuilts ignore this setting.' },
   { key:'dsp_lookahead', type:'seg', def:'5', stock:'5', opts:['0','2','5','10'], name:'DSP Look-ahead',

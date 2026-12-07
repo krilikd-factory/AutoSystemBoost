@@ -16,6 +16,8 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 #define ASB_GAIN_MB_MIN    0
 /* 3000 mB = +30 dB. Raised from 2500 for rebuilt, compatible DSP libraries.
@@ -33,6 +35,10 @@
 /* DSP plan D7, embedded the same way: asbdiag tells a library that fades the processing in
  * from one that still jumps to the full gain. */
 #define ASB_RAMP_MARKER "dsp_gain_ramp_ms=250"
+/* Issue #29, embedded the same way: the library knows the ringtone role (speaker EQ, see
+ * asb_ring_configure below). The descriptor's implementor says the same to the attach daemon. */
+#define ASB_ROLE_MARKER "asb_role_v1=ring_speaker_eq"
+#define ASB_RING_IMPLEMENTOR "AutoSystemBoost ring-eq"
 #define ASB_MAX_CH         8
 #define ASB_TP_OS          4
 #define ASB_TP_TAPS        8
@@ -203,6 +209,10 @@ typedef struct {
     int      dry_next;      /* the AIDL effect passed a buffer through: start from dry again */
     int      warm_on;
     int      warm_n;
+    /* Read by asb_core_configure_ex only: 1 lets gain 0 run at unity instead of bypassing,
+     * for the ringtone role's speaker EQ with no extra gain. Set and cleared around one
+     * configure by asb_ring_configure; every other configure sees 0. */
+    int      unity_ok;
 } asb_core_t;
 
 static inline int  asb_core_clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -316,7 +326,7 @@ static inline void asb_core_configure_ex(asb_core_t *c, int enabled, int gain_mb
     c->catk     = asb_core_coef(ASB_COMP_ATK_MS, rate);
     c->crel     = asb_core_coef(ASB_COMP_REL_MS, rate);
     c->channels = channels > 0 ? channels : 2;
-    c->bypass   = (!enabled || gain_mb <= 0 || !fmt_ok) ? 1 : 0;
+    c->bypass   = (!enabled || (gain_mb <= 0 && !c->unity_ok) || !fmt_ok) ? 1 : 0;
     c->softclip = softclip ? 1 : 0;
     /* Post-gain after tanh. tanh's own output tops out at 1.0 but real material rarely
      * drives it that far, so without makeup we leave headroom unused (measured peak 0.76).
@@ -906,6 +916,93 @@ static inline void asb_core_process_s16(asb_core_t *c, const int16_t *in, int16_
         asb_core_limit_frame(c, drive, accumulate, NULL, dst, raw);
         c->frames++;
     }
+}
+
+/* ---- Ringtone role (issue #29) ---------------------------------------------------------
+ *
+ * The attach daemon holds a second instance on the primary output, which carries ringtones,
+ * notifications and system sounds (V66 test36). That instance read the same properties as the
+ * music one, so its EQ was the bands of the output the MUSIC plays on: with music on a USB DAC
+ * or Bluetooth the phone's loudspeaker rang through the headphone EQ.
+ *
+ * In the ringtone role the instance instead:
+ *  - takes the loudspeaker's own bands (spk_eq_b<n>_*, published by asb_audio_apply.sh from
+ *    the speaker preset whatever the media route is); missing bands are flat, never the media
+ *    route's;
+ *  - adds only the ringtone's extra gain (0, +3 or +6 dB) behind the sample-peak limiter: no
+ *    compressor make-up, no saturation drive, none of the music's tone stages. The protective
+ *    stages (DC, sub-bass filter, true-peak, look-ahead) stay as configured;
+ *  - with no extra gain still runs the speaker EQ at unity (bypass only when the EQ is flat);
+ *  - processes only while every device of its output is the built-in loudspeaker and the
+ *    phone is not in a call: the earpiece, a headset, Bluetooth SCO or LE Audio, a call or a
+ *    VoIP session all pass through untouched. Nothing here changes routing or audio focus.
+ *
+ * The role travels in the one value the daemon can push, the Loudness Enhancer target gain:
+ * ASB_RING_TAG_BASE + extra dB (2950, 2953, 2956). The music gain is always a whole number of
+ * dB times 100, so the two never meet, and the tag stays inside the declared gain range. The
+ * daemon sends a tag only to a library whose descriptor names ASB_RING_IMPLEMENTOR: an older
+ * library would read 2956 as +29.56 dB. */
+#define ASB_RING_TAG_BASE      2950
+#define ASB_RING_EXTRA_MAX_MB  600
+enum { ASB_RING_OFF = 0, ASB_RING_PLAIN = 1, ASB_RING_TAGGED = 2, ASB_RING_NEEDS_REBUILD = 3 };
+
+static inline int asb_ring_tag(int extra_mb) {
+    extra_mb = asb_core_clamp(extra_mb, 0, ASB_RING_EXTRA_MAX_MB);
+    return ASB_RING_TAG_BASE + extra_mb / 100;
+}
+static inline int asb_ring_untag(int value, int *extra_mb) {
+    if (value < ASB_RING_TAG_BASE || value > ASB_RING_TAG_BASE + ASB_RING_EXTRA_MAX_MB / 100) return 0;
+    if (extra_mb) *extra_mb = (value - ASB_RING_TAG_BASE) * 100;
+    return 1;
+}
+static inline int asb_ring_capable(const char *implementor) {
+    return implementor != NULL && strstr(implementor, "ring-eq") != NULL;
+}
+/* What the attach daemon does with the ringtone instance. capable: -1 not known yet (no
+ * instance created so far), 0 an older library, 1 a library with the ringtone role. */
+static inline int asb_ring_plan(int dsp_on, int extra_mb, int eq, int capable) {
+    if (!dsp_on || (extra_mb <= 0 && !eq)) return ASB_RING_OFF;
+    if (capable != 0) return ASB_RING_TAGGED;
+    return extra_mb > 0 ? ASB_RING_PLAIN : ASB_RING_NEEDS_REBUILD;
+}
+/* Audio mode, the same numbers in audio_mode_t and AIDL AudioMode: 0 normal, 1 ringtone,
+ * 2 in call, 3 in communication (VoIP), 4 call screening, 5/6 call redirection. -1: the
+ * framework has not said yet. */
+static inline int asb_ring_mode_ok(int mode) { return mode <= 1; }
+/* Legacy audio_devices_t of the output: only AUDIO_DEVICE_OUT_SPEAKER (0x2) and
+ * AUDIO_DEVICE_OUT_SPEAKER_SAFE (0x400000). */
+static inline int asb_ring_legacy_speaker_only(uint32_t devices) {
+    return devices != 0 && (devices & ~(0x2u | 0x400000u)) == 0;
+}
+
+typedef int (*asb_ring_prop_fn)(const char *leaf, int fallback);
+static inline void asb_ring_configure(asb_core_t *c, asb_ring_prop_fn prop, int extra_mb,
+                                      int channels, uint32_t rate, int fmt_ok) {
+    int f[ASB_EQ_BANDS], q[ASB_EQ_BANDS], g[ASB_EQ_BANDS];
+    int active = 0;
+    extra_mb = asb_core_clamp(extra_mb, 0, ASB_RING_EXTRA_MAX_MB);
+    if (extra_mb > 0) active = 1;
+    for (int b = 0; b < ASB_EQ_BANDS; b++) {
+        char leaf[48];
+        snprintf(leaf, sizeof(leaf), "spk_eq_b%d_f", b);
+        f[b] = prop(leaf, b == 0 ? 100 : (b == 1 ? 1000 : 8000));
+        snprintf(leaf, sizeof(leaf), "spk_eq_b%d_q_x100", b);
+        q[b] = prop(leaf, 100);
+        snprintf(leaf, sizeof(leaf), "spk_eq_b%d_gain_mb", b);
+        g[b] = prop(leaf, 0);
+        if (g[b] != 0) active = 1;
+    }
+    c->unity_ok = active;
+    asb_core_configure_ex(c, active, extra_mb, prop("ceiling_mb", -15), /*comp=*/0, 60, -2400,
+                          channels, rate, fmt_ok, /*softclip=*/0, 300);
+    c->unity_ok = 0;
+    asb_core_set_rumble(c, prop("rumble_hz", 0), rate);
+    asb_core_set_bass(c, 0, rate);
+    asb_core_set_voice(c, 0, rate);
+    asb_core_set_clarity(c, 0, rate);
+    asb_core_set_width(c, 0, rate);
+    asb_core_set_advanced(c, prop("true_peak", 1), prop("lookahead_ms", 5), prop("dc_protect", 1), rate);
+    for (int b = 0; b < ASB_EQ_BANDS; b++) asb_core_set_eq(c, b, f[b], q[b], g[b], rate);
 }
 
 #endif /* ASB_DSP_CORE_H */
