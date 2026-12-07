@@ -982,7 +982,7 @@
       "name": "Gel des applis en cache"
     },
     "dsp_ring": {
-      "desc": "Nécessite DSP Volume ci-dessus. Rend la sonnerie plus forte : +3 ou +6 dB. Les notifications et sons système passent par la même sortie et deviennent aussi plus forts ; la musique et les appels ne changent pas. Utilise les réglages de tonalité du DSP et les sorties choisies ci-dessus ; le limiteur évite la saturation.",
+      "desc": "Nécessite « Gain DSP » plus haut. Sonneries, notifications et sons système sur le haut-parleur du téléphone. EQ du haut-parleur leur donne les bandes d'égaliseur propres au haut-parleur, y compris pendant que la musique joue sur un DAC USB ou en Bluetooth ; +3 ou +6 dB ajoutent ce gain par-dessus. La musique garde l'égaliseur de sa propre sortie, les appels ne sont jamais traités et ASB ne change pas l'endroit où Android joue un son. Le gain supplémentaire est retiré tant que le téléphone est chaud ; le limiteur évite la saturation. EQ du haut-parleur nécessite la bibliothèque DSP recompilée ; avec une ancienne, +3/+6 dB fonctionnent comme avant, avec l'égaliseur de la musique.",
       "name": "DSP Sonnerie et notifications"
     },
     "anim_window": {
@@ -3780,6 +3780,11 @@
       "sysui": "Redémarrer l’interface",
       "camstock": "Caméra d’origine",
       "diag": "Diagnostic"
+    },
+    "dsp_ring": {
+      "eq": "EQ du haut-parleur",
+      "3": "+3 dB",
+      "6": "+6 dB"
     }
   },
   "page_save": "Enregistrer",

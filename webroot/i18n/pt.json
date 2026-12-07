@@ -982,7 +982,7 @@
       "name": "Congelar apps em cache"
     },
     "dsp_ring": {
-      "desc": "Requer DSP Volume acima. Deixa o toque mais alto: +3 ou +6 dB. Notificações e sons do sistema usam a mesma saída, então também ficam mais altos; música e chamadas não mudam. Usa os ajustes de tom do DSP e as saídas escolhidas acima; o limitador evita distorção.",
+      "desc": "Precisa do «Volume do DSP» acima. Toques, notificações e sons do sistema no alto-falante do telefone. EQ do alto-falante dá a eles as bandas de equalização próprias do alto-falante, também enquanto a música toca num DAC USB ou por Bluetooth; +3 ou +6 dB somam esse ganho por cima. A música mantém o equalizador da sua própria saída, chamadas nunca são processadas e o ASB não muda onde o Android toca um som. O ganho extra é retirado enquanto o telefone está quente; o limitador evita a distorção. EQ do alto-falante precisa da biblioteca DSP recompilada; com uma antiga, +3/+6 dB funcionam como antes, com o equalizador da música.",
       "name": "DSP Toque e notificações"
     },
     "anim_window": {
@@ -3780,6 +3780,11 @@
       "sysui": "Reiniciar interface",
       "camstock": "Câmera padrão",
       "diag": "Diagnóstico"
+    },
+    "dsp_ring": {
+      "eq": "EQ do alto-falante",
+      "3": "+3 dB",
+      "6": "+6 dB"
     }
   },
   "page_save": "Salvar",

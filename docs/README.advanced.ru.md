@@ -590,6 +590,7 @@ Budget не заменяет vendor thermal engine. Если платформа 
 | `dsp_rumble` | DSP Sub-bass Filter | `off` | Off/35/50/70 Hz high-pass; более высокие cutoff намеренно агрессивны. |
 | `dsp_headroom` | DSP Output Headroom | `15` | Финальный sample-peak ceiling: соответствующие значения дают `-0.15`, `-0.30`, `-0.50` или `-1.00` dB. |
 | `dsp_compressor` | DSP Compressor | `on` | Soft dynamics control для большого gain; финальный peak limiter остаётся и при выключенном compressor. |
+| `dsp_ring` | DSP Ringtone & Notifications | `off` | `eq`/`3`/`6`: звонок, уведомления и системные звуки на динамике получают собственный EQ динамика и 0, +3 или +6 dB. Для EQ динамика нужна пересобранная DSP-библиотека; `eq` показывается, только когда проба её находит. |
 | `audio_remove_volume_limit` | Headphone Volume Limit | `0` | Явный hearing-safety выбор; ASB не снимает эту системную защиту скрытно. |
 
 #### 🎚️ DSP chain и смысл маршрутов
@@ -610,6 +611,8 @@ Gain, bass и width нельзя оценивать независимо от he
 `dsp_outputs=off` убирает обработку ASB с выбранного пути без удаления tone- и dynamics-настроек. Выбор только фактического listening route не даёт применить speaker-oriented gain к наушникам или наоборот.
 
 На встроенном громкоговорителе дополнительная thermal-политика может уменьшать DSP gain при горячей батарее и возвращать его после охлаждения. Wired и Bluetooth не управляются этим speaker-specific снижением таким же образом.
+
+Звонок, уведомления и системные звуки играют через primary output, где attach daemon держит второй экземпляр, когда задан `dsp_ring`. С библиотекой, знающей роль рингтона (`asb_role_v1=ring_speaker_eq`, implementor `AutoSystemBoost ring-eq`), этот экземпляр берёт собственные полосы EQ динамика (`spk_eq_*`) независимо от выхода музыки, поэтому пресет USB-ЦАП или Bluetooth не попадает на динамик телефона; экземпляр музыки сохраняет пресет своего выхода. Обработка идёт только пока все устройства этого выхода — встроенный динамик и режим звука не звонок/VoIP; добавляется только добавочное усиление рингтона за sample-peak limiter (без make-up компрессора, без saturation и тембровых ступеней музыки), и на любой thermal-ступени оно снимается, а EQ остаётся. ASB не меняет маршрутизацию и audio focus; после звонка (A2DP → SCO → A2DP, LE Audio) наблюдатель маршрута заново смотрит media route по audio events attach daemon. Старая библиотека получает обычное усиление, как раньше (с EQ музыки), а один `eq` остаётся выключенным с `state=eq_needs_rebuild`.
 
 Bluetooth DSP может убрать воспроизведение с low-power offload path и удерживать CPU активным при выключенном экране. Поэтому battery-сравнение должно записывать выбранные DSP outputs, codec/offload state и audio route.
 

@@ -52,10 +52,12 @@
 #include <sys/system_properties.h>
 
 #define ASB_DSP_NAME       "ASB Loudness"
-#define ASB_DSP_IMPLEMENTOR "AutoSystemBoost"
+/* Issue #29: names the ringtone role for the attach daemon (asb_dsp_core.h). */
+#define ASB_DSP_IMPLEMENTOR ASB_RING_IMPLEMENTOR
 /* Retained for binary capability inspection without adding a host-only logging dependency. */
 static const char asb_gain_capability[] __attribute__((used)) = ASB_GAIN_CAP_MARKER;
 static const char asb_ramp_capability[] __attribute__((used)) = ASB_RAMP_MARKER;
+static const char asb_role_capability[] __attribute__((used)) = ASB_ROLE_MARKER;
 
 /* android/system/audio_effects/effect_loudnessenhancer.h: the only parameter of that type. */
 #define ASB_LE_PARAM_TARGET_GAIN_MB 0
@@ -72,9 +74,12 @@ static const effect_descriptor_t g_asb_descriptor = {
      * audiopolicy manager never attached us to the stream, so the gain did nothing at
      * any value - the bug the user saw. OFFLOAD_SUPPORTED lets us ride compress-offloaded
      * music (common on Snapdragon) instead of being bypassed by it. */
+    /* DEVICE_IND / AUDIO_MODE_IND (issue #29): the framework then sends the output's devices
+     * and the audio mode, which the ringtone role needs (loudspeaker only, never in a call). */
     .flags = EFFECT_FLAG_TYPE_POST_PROC | EFFECT_FLAG_INSERT_LAST
              | EFFECT_FLAG_OFFLOAD_SUPPORTED
-             | EFFECT_FLAG_OUTPUT_DIRECT | EFFECT_FLAG_INPUT_DIRECT,
+             | EFFECT_FLAG_OUTPUT_DIRECT | EFFECT_FLAG_INPUT_DIRECT
+             | EFFECT_FLAG_DEVICE_IND | EFFECT_FLAG_AUDIO_MODE_IND,
     .cpuLoad = 3,        /* 0.1 MIPS units on ARM9E — gain+limiter is very cheap */
     .memoryUsage = 80,   /* KB ceiling: fixed look-ahead ring + per-channel filter state */
     .name = ASB_DSP_NAME,
@@ -88,6 +93,9 @@ typedef struct {
     int      configured;
     int      enabled;
     int      gain_override_mb;  /* >= 0: pushed by the attach daemon, wins over properties */
+    int      ring_role;         /* the pushed value was a ringtone tag (asb_dsp_core.h) */
+    uint32_t devices;           /* EFFECT_CMD_SET_DEVICE, 0 = not told */
+    int      mode;              /* EFFECT_CMD_SET_AUDIO_MODE, -1 = not told */
 
     asb_core_t core;            /* the shared realtime state (asb_dsp_core.h) */
 } asb_ctx_t;
@@ -134,6 +142,11 @@ static void asb_refresh(asb_ctx_t *c) {
     /* The core keeps per-channel filter state for ASB_MAX_CH channels. More than that is
      * passed through untouched rather than indexed past the arrays. */
     if (ch > ASB_MAX_CH) fmt_ok = 0;
+    int ring_extra = 0;
+    if (c->ring_role && asb_ring_untag(c->gain_override_mb, &ring_extra)) {
+        asb_ring_configure(&c->core, asb_dsp_prop, ring_extra, ch, rate, fmt_ok);
+        return;
+    }
 
     asb_core_configure_ex(&c->core, enable, gain,
                           asb_dsp_prop("ceiling_mb", -15),
@@ -194,6 +207,12 @@ static int32_t asb_process(effect_handle_t self, audio_buffer_t *inBuffer, audio
 
     if (!c->enabled || c->core.bypass) {
         asb_passthrough(c, inBuffer, outBuffer);
+        return 0;
+    }
+    /* Ringtone role: the built-in loudspeaker only, never in a call (issue #29). */
+    if (c->ring_role && !(asb_ring_legacy_speaker_only(c->devices) && asb_ring_mode_ok(c->mode))) {
+        asb_passthrough(c, inBuffer, outBuffer);
+        asb_core_mark_dry(&c->core);
         return 0;
     }
 
@@ -276,6 +295,7 @@ static int32_t asb_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdS
         int32_t g;
         if (asb_param_gain(cmdSize, pCmdData, &g)) {
             c->gain_override_mb = asb_core_clamp(g, 0, ASB_GAIN_MB_MAX);
+            c->ring_role = asb_ring_untag(c->gain_override_mb, NULL);
             asb_refresh(c);
         }
         *(int *)pReplyData = 0;
@@ -288,8 +308,20 @@ static int32_t asb_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdS
         return 0;
 
     case EFFECT_CMD_SET_DEVICE:
-    case EFFECT_CMD_SET_VOLUME:
+        if (pCmdData != NULL && cmdSize >= sizeof(uint32_t)) memcpy(&c->devices, pCmdData, sizeof(uint32_t));
+        if (pReplyData != NULL && replySize != NULL && *replySize >= sizeof(int)) *(int *)pReplyData = 0;
+        return 0;
+
     case EFFECT_CMD_SET_AUDIO_MODE:
+        if (pCmdData != NULL && cmdSize >= sizeof(uint32_t)) {
+            uint32_t m;
+            memcpy(&m, pCmdData, sizeof(m));
+            c->mode = (int)m;
+        }
+        if (pReplyData != NULL && replySize != NULL && *replySize >= sizeof(int)) *(int *)pReplyData = 0;
+        return 0;
+
+    case EFFECT_CMD_SET_VOLUME:
     case EFFECT_CMD_SET_AUDIO_SOURCE:
     case EFFECT_CMD_SET_CONFIG_REVERSE:
     case EFFECT_CMD_SET_INPUT_DEVICE:
@@ -334,6 +366,7 @@ static int32_t asb_lib_create(const effect_uuid_t *uuid, int32_t sessionId, int3
 
     c->iface = &g_asb_interface;
     c->gain_override_mb = -1;
+    c->mode = -1;
     c->core.gain = 1.0f;
     c->core.ceiling = 0.891f;
     c->core.channels = 2;

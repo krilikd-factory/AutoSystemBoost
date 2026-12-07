@@ -142,6 +142,23 @@ _asb_dsp_th_put_ctx() {
   return 0
 }
 
+# asb_dsp_ring_decide <requested mB> -> the ringtone's extra gain (issue #29). The ringtone
+# instance only ever processes the loudspeaker, so any heat step takes its +3/+6 dB away; the
+# speaker EQ stays (ring_eq). Reads the step the last decision recorded; decides nothing itself.
+asb_dsp_ring_decide() {
+  _rd="$1"
+  case "$_rd" in ''|*[!0-9]*) _rd=0 ;; esac
+  [ "$_rd" -gt 600 ] && _rd=600
+  case "$(asb_dsp_th_prev_step)" in 1|2) _rd=0 ;; esac
+  echo "$_rd"
+}
+# The minute check's half for the ringtone: 0 when ring_gain_mb moved.
+asb_dsp_ring_publish() {
+  _rq="$(getprop persist.asb.dsp.ring_requested_mb 2>/dev/null)"
+  case "$_rq" in ''|*[!0-9]*) return 1 ;; esac
+  _asb_dsp_th_put persist.asb.dsp.ring_gain_mb "$(asb_dsp_ring_decide "$_rq")"
+}
+
 # Publish an applied gain; wake the attach daemon only when something actually moved.
 # Returns 0 when the gain changed.
 asb_dsp_thermal_publish() {
@@ -192,6 +209,9 @@ asb_dsp_thermal_tick() {
   if asb_dsp_thermal_publish "$_tt_app"; then
     command -v asb_log >/dev/null 2>&1 && \
       asb_log "dsp gain ${_tt_app}mB (requested ${_tt_req}) - $(sed -n 's/^reason=//p' "$ASB_DSP_TH_STATE" 2>/dev/null), battery $(sed -n 's/^bat_dC=//p' "$ASB_DSP_TH_STATE" 2>/dev/null) dC"
+  fi
+  if asb_dsp_ring_publish; then
+    pkill -USR1 -f asb_dsp_attach 2>/dev/null || killall -USR1 asb_dsp_attach 2>/dev/null || :
   fi
   return 0
 }

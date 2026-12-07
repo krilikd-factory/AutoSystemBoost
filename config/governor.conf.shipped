@@ -866,8 +866,10 @@ dsp_compressor=on
 # Sample-peak ceiling headroom in millibels: 15=-0.15 dB (default), 30=-0.30 dB,
 # 50=-0.50 dB, 100=-1.00 dB. More headroom costs only final level, never gain/tone.
 dsp_headroom=15
-# Ringtone, notifications and system sounds (V66 test36): off|3|6 dB through the DSP on the
-# primary output. Needs the DSP on; follows dsp_outputs and the DSP tone settings.
+# Ringtone, notifications and system sounds (V66 test36): off|eq|3|6 through the DSP on the
+# primary output. Needs the DSP on. With the rebuilt DSP library (issue #29) they get the
+# loudspeaker's own EQ whatever the music plays on, on the loudspeaker only and never in a call;
+# eq = that EQ with no extra gain, 3/6 = +3/+6 dB on top (dropped while the phone is hot).
 dsp_ring=off
 
 # Advanced-v1 DSP source capabilities. Existing prebuilts ignore these until rebuilt.

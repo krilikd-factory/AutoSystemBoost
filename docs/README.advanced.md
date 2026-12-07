@@ -590,6 +590,7 @@ A valid network test identifies the exact route and interface. Wi-Fi results mus
 | `dsp_rumble` | DSP Sub-bass Filter | `off` | Off/35/50/70 Hz high-pass choice; higher cutoffs are intentionally aggressive. |
 | `dsp_headroom` | DSP Output Headroom | `15` | Final sample-peak ceiling: `-0.15`, `-0.30`, `-0.50` or `-1.00` dB from the corresponding values. |
 | `dsp_compressor` | DSP Compressor | `on` | Soft dynamics control for higher gain; the final peak limiter remains when the compressor is off. |
+| `dsp_ring` | DSP Ringtone & Notifications | `off` | `eq`/`3`/`6`: ringtones, notifications and system sounds on the loudspeaker get the loudspeaker's own EQ, plus 0, +3 or +6 dB. Needs the rebuilt DSP library for the speaker EQ; `eq` is offered only once the probe finds it. |
 | `audio_remove_volume_limit` | Headphone Volume Limit | `0` | Explicit hearing-safety choice; ASB does not silently remove this system safeguard. |
 
 #### 🎚️ DSP chain and route semantics
@@ -610,6 +611,8 @@ For Android 17 / ColorOS 17, retain the branch-matched AOSP AIDL build and the e
 `dsp_outputs=off` releases ASB processing from the selected path without erasing tone and dynamics settings. Selecting only the actual listening route avoids applying speaker-oriented gain to headphones or vice versa.
 
 On the built-in loudspeaker, an additional thermal policy can reduce DSP gain when the battery becomes hot and restore it after cooling. Wired and Bluetooth routes are not governed by that speaker-specific reduction in the same way.
+
+Ringtones, notifications and system sounds play on the primary output, where the attach daemon holds a second instance when `dsp_ring` is set. With a library that has the ringtone role (`asb_role_v1=ring_speaker_eq`, implementor `AutoSystemBoost ring-eq`) that instance takes the loudspeaker's own EQ bands (`spk_eq_*`) whatever output the music uses, so a USB DAC or Bluetooth preset never reaches the phone's loudspeaker; the music instance keeps its own output's preset. It processes only while every device of that output is the built-in loudspeaker and the audio mode is not a call or VoIP, adds only the ringtone's extra gain behind the sample-peak limiter (no compressor make-up, no saturation, none of the music's tone stages), and drops that extra gain at any thermal step while keeping the EQ. ASB does not change routing or audio focus; after a call (A2DP → SCO → A2DP, LE Audio) the route watcher looks at the media route again on the attach daemon's audio events. An older library gets the plain gain as before (with the music's EQ), and `eq` alone is left off with `state=eq_needs_rebuild`.
 
 Bluetooth DSP processing can remove playback from a low-power offload path and keep the CPU awake with the screen off. A battery comparison must therefore record the selected DSP outputs, codec/offload state and audio route.
 

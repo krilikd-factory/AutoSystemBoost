@@ -45,6 +45,8 @@
 #include <android/content/AttributionSourceState.h>
 
 #include "asb_dsp_wake.h"
+// The ringtone role's tag and plan (issue #29) - the same definitions the effect reads.
+#include "asb_dsp_core.h"
 
 using android::sp;
 using android::status_t;
@@ -179,9 +181,21 @@ static void asb_tunables_sig(char *out, size_t n) {
 // AudioFlinger dump (two ASB effects on one thread, or none on the primary one) and restarts
 // this daemon, bounded like any other follow restart.
 //
+// Issue #29: the instance also gets the loudspeaker's own EQ (persist.asb.dsp.ring_eq=1 keeps it
+// with no extra gain). A library that says so in its descriptor (ASB_RING_IMPLEMENTOR) is sent
+// the ringtone tag and works in the ringtone role: speaker EQ, +0/+3/+6 dB, the loudspeaker only,
+// never in a call (asb_dsp_core.h). An older library would read the tag as music gain, so it
+// gets the plain gain as before, and the EQ-only choice is left off (state=eq_needs_rebuild).
+//
 // The state goes to /dev/.asb/dsp_ring for asbdiag, the action screen and the follow look:
-//   state=<off|on|music_on_primary|no_primary|no_port_list|create_failed> io=<handle> gain_mb=<n>
+//   state=<off|on|music_on_primary|no_primary|no_port_list|create_failed|eq_needs_rebuild>
+//   io=<handle> gain_mb=<n> eq=<speaker|media|->
+#ifndef ASB_DSP_RING_FILE        // the host test points it into its own directory
+#define ASB_DSP_RING_FILE "/dev/.asb/dsp_ring"
+#endif
 static sp<android::AudioEffect> g_ring;
+static int g_ring_capable = -1;  // -1 not known, 0 older library, 1 ringtone role (kept: a
+                                 // library changes only with a reboot)
 static int g_ring_pushed = -1;
 static char g_ring_sig[224] = "";
 static time_t g_ring_retry = 0;
@@ -189,15 +203,16 @@ static char g_ring_state[128] = "";
 
 static void ring_publish(const char* state, int io, int gain_mb) {
     char line[128];
-    snprintf(line, sizeof(line), "state=%s io=%d gain_mb=%d\n", state, io, gain_mb);
+    snprintf(line, sizeof(line), "state=%s io=%d gain_mb=%d eq=%s\n", state, io, gain_mb,
+             g_ring_capable > 0 ? "speaker" : (g_ring_capable == 0 ? "media" : "-"));
     if (strcmp(line, g_ring_state) == 0) return;
     snprintf(g_ring_state, sizeof(g_ring_state), "%s", line);
     mkdir("/dev/.asb", 0755);
-    FILE* f = fopen("/dev/.asb/dsp_ring.tmp", "w");
+    FILE* f = fopen(ASB_DSP_RING_FILE ".tmp", "w");
     if (f == nullptr) return;
     fputs(line, f);
     fclose(f);
-    rename("/dev/.asb/dsp_ring.tmp", "/dev/.asb/dsp_ring");
+    rename(ASB_DSP_RING_FILE ".tmp", ASB_DSP_RING_FILE);
     logline("ringtone: %s io=%d gain_mb=%d", state, io, gain_mb);
 }
 
@@ -424,12 +439,20 @@ static void ring_release(int io) {
 // refused placement is tried again at once, because the event may be the music leaving the
 // primary output, but nothing is pushed for it.
 static void ring_tick(const android::content::AttributionSourceState& as, int woke, int evt) {
-    char pv[PROP_VALUE_MAX] = {0}, gv[PROP_VALUE_MAX] = {0};
+    char pv[PROP_VALUE_MAX] = {0}, gv[PROP_VALUE_MAX] = {0}, ev[PROP_VALUE_MAX] = {0};
     __system_property_get("persist.asb.dsp.enable", pv);
     __system_property_get("persist.asb.dsp.ring_gain_mb", gv);
+    __system_property_get("persist.asb.dsp.ring_eq", ev);
     int gain = atoi(gv);
-    if (pv[0] != '1' || gain <= 0) { ring_release(0); return; }
+    if (gain < 0) gain = 0;
     if (gain > 600) gain = 600;
+    int plan = asb_ring_plan(pv[0] == '1', gain, ev[0] == '1', g_ring_capable);
+    if (plan == ASB_RING_OFF) { ring_release(0); return; }
+    if (plan == ASB_RING_NEEDS_REBUILD) {
+        if (g_ring != nullptr) { g_ring.clear(); g_ring_pushed = -1; g_ring_sig[0] = 0; }
+        ring_publish("eq_needs_rebuild", 0, gain);
+        return;
+    }
 
     if (g_ring != nullptr && ((evt & ASB_WAKE_DEATH) || g_ring->initCheck() != OK)) {
         logline("ringtone: effect lost (audioserver restart?) - re-attaching");
@@ -478,19 +501,29 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
             ring_publish(why, (int)prim, gain);
             return;
         }
+        effect_descriptor_t got = fresh->descriptor();
+        g_ring_capable = asb_ring_capable(got.implementor) ? 1 : 0;
+        plan = asb_ring_plan(1, gain, ev[0] == '1', g_ring_capable);
+        if (plan == ASB_RING_NEEDS_REBUILD) {
+            logline("ringtone: library \"%s\" has no ringtone role - speaker EQ needs the rebuilt library", got.implementor);
+            ring_publish("eq_needs_rebuild", (int)prim, gain);
+            return;
+        }
         g_ring = fresh;
         g_ring_retry = 0;
         ring_publish("on", (int)prim, gain);
     }
     char sig[224];
     asb_tunables_sig(sig, sizeof(sig));
-    if (woke || gain != g_ring_pushed || strcmp(sig, g_ring_sig) != 0) {
-        status_t pg = push_gain(g_ring, gain);
+    // Tagged: the ringtone role (speaker EQ). Plain: an older library, the gain as before.
+    int value = (plan == ASB_RING_TAGGED) ? asb_ring_tag(gain) : gain;
+    if (woke || value != g_ring_pushed || strcmp(sig, g_ring_sig) != 0) {
+        status_t pg = push_gain(g_ring, value);
         if (pg == OK) {
-            g_ring_pushed = gain;
+            g_ring_pushed = value;
             snprintf(g_ring_sig, sizeof(g_ring_sig), "%s", sig);
         }
-        logline("ringtone: gain=%d (status %d)", gain, (int)pg);
+        logline("ringtone: gain=%d%s (status %d)", gain, plan == ASB_RING_TAGGED ? " speaker eq" : "", (int)pg);
     }
 }
 

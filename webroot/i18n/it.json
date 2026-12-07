@@ -982,7 +982,7 @@
       "name": "Congela app in cache"
     },
     "dsp_ring": {
-      "desc": "Richiede DSP Volume sopra. Rende la suoneria più forte: +3 o +6 dB. Notifiche e suoni di sistema usano la stessa uscita, quindi aumentano anch'essi; musica e chiamate non cambiano. Usa le impostazioni di tono del DSP e le uscite scelte sopra; il limiter evita la distorsione.",
+      "desc": "Richiede «Volume DSP» più in alto. Suonerie, notifiche e suoni di sistema sull'altoparlante del telefono. EQ altoparlante dà loro le bande di equalizzazione proprie dell'altoparlante, anche mentre la musica suona su un DAC USB o in Bluetooth; +3 o +6 dB aggiungono quel guadagno in più. La musica mantiene l'equalizzatore della propria uscita, le chiamate non vengono mai elaborate e ASB non cambia dove Android riproduce un suono. Il guadagno extra viene tolto finché il telefono è caldo; il limitatore evita la distorsione. EQ altoparlante richiede la libreria DSP ricompilata; con una precedente +3/+6 dB funzionano come prima, con l'equalizzatore della musica.",
       "name": "DSP Suoneria e notifiche"
     },
     "anim_window": {
@@ -3780,6 +3780,11 @@
       "sysui": "Riavvia interfaccia",
       "camstock": "Fotocamera originale",
       "diag": "Diagnostica"
+    },
+    "dsp_ring": {
+      "eq": "EQ altoparlante",
+      "3": "+3 dB",
+      "6": "+6 dB"
     }
   },
   "page_save": "Salva",

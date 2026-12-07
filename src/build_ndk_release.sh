@@ -176,7 +176,8 @@ if [ -n "$DSP_SRC" ]; then
       # phones; asbdiag says so ("voice tone: ... predates it").
       #   " voice=" (fix75): the voice-tone stage
       #   "gain_cap_mb=3000" "dsp_advanced_v1=true_peak4x_lookahead_peq3_dc_diag": +30 dB requires a newly rebuilt library; old prebuilts stay +25 dB.
-      for _lit in " voice=" " stereo_width=" "gain_cap_mb=3000" "dsp_advanced_v1=true_peak4x_lookahead_peq3_dc_diag"; do
+      #   "ASB ring role" (issue #29): the ringtone role, the loudspeaker's EQ for ringtones.
+      for _lit in " voice=" " stereo_width=" "gain_cap_mb=3000" "dsp_advanced_v1=true_peak4x_lookahead_peq3_dc_diag" "ASB ring role"; do
         grep -q "$_lit" "$_src_fx" 2>/dev/null || continue
         grep -aq "$_lit" "$_dout/libasbdsp.so" 2>/dev/null && continue
         echo "[ASB] WARNING: $_abi prebuilt libasbdsp lacks \"$_lit\" - rebuild it (build-dsp-aidl)"
@@ -263,7 +264,8 @@ if [ -n "$DSP_SRC" ]; then
     # Newer behaviour: warn only (see the library gate above).
     #   "released (route not selected)" (fix77): release the effect off the selected outputs
     #   "audio events: port callback" (DSP plan D3): wake on the audio service's own events
-    for _lit in "released (route not selected)" "persist.asb.dsp.width" "audio events: port callback"; do
+    #   "persist.asb.dsp.ring_eq" (issue #29): the ringtone role (speaker EQ for ringtones)
+    for _lit in "released (route not selected)" "persist.asb.dsp.width" "audio events: port callback" "persist.asb.dsp.ring_eq"; do
       grep -q "$_lit" "$_src_att" 2>/dev/null || continue
       grep -aq "$_lit" "$_att_pre" 2>/dev/null && continue
       echo "[ASB] WARNING: prebuilt asb_dsp_attach lacks \"$_lit\" - rebuild it for that behaviour."

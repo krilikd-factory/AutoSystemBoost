@@ -982,7 +982,7 @@
       "name": "Önbellekteki uygulamaları dondur"
     },
     "dsp_ring": {
-      "desc": "Yukarıdaki DSP Ses yüksekliği gerekir. Zil sesini yükseltir: +3 veya +6 dB. Bildirimler ve sistem sesleri aynı çıkıştan çalar, bu yüzden onlar da yükselir; müzik ve aramalar değişmez. DSP ton ayarlarını ve yukarıda seçilen çıkışları kullanır; sınırlayıcı bozulmayı önler.",
+      "desc": "Yukarıdaki «DSP ses yükseltme» gerekir. Telefonun hoparlöründeki zil sesleri, bildirimler ve sistem sesleri. Hoparlör EQ, müzik USB DAC veya Bluetooth üzerinden çalarken bile onlara hoparlörün kendi EQ bantlarını verir; +3 veya +6 dB bunun üstüne o kadar kazanç ekler. Müzik kendi çıkışının EQ'sunu korur, aramalar asla işlenmez ve ASB Android'in sesi nerede çaldığını değiştirmez. Telefon sıcakken ek kazanç kaldırılır; sınırlayıcı bozulmayı önler. Hoparlör EQ yeniden derlenmiş DSP kütüphanesi gerektirir; eskisiyle +3/+6 dB önceki gibi, müziğin EQ'suyla çalışır.",
       "name": "DSP Zil sesi ve bildirimler"
     },
     "anim_window": {
@@ -3780,6 +3780,11 @@
       "sysui": "Arayüzü yeniden başlat",
       "camstock": "Kamera stok",
       "diag": "Tanılama"
+    },
+    "dsp_ring": {
+      "eq": "Hoparlör EQ",
+      "3": "+3 dB",
+      "6": "+6 dB"
     }
   },
   "page_save": "Kaydet",

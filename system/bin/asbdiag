@@ -2551,7 +2551,17 @@ NOTE "dsp_rumble = $(cfg dsp_rumble)  ·  live cutoff Hz: $(gp persist.asb.dsp.r
 # Ringtone instance (V66 test36): the attacher's second effect on the primary output.
 _dsp_ring_st="$(cat "${ASB_DSP_RING_STATE:-/dev/.asb/dsp_ring}" 2>/dev/null | head -n 1)"
 NOTE "dsp_ring = $(cfg dsp_ring)  ·  live gain mB: $(gp persist.asb.dsp.ring_gain_mb)  ·  attacher: ${_dsp_ring_st:-no state (attacher predates the option or has not run)}"
+# Issue #29: the ringtone role - the loudspeaker's own EQ whatever the music plays on.
+NOTE "  ringtone EQ: ring_eq=$(gp persist.asb.dsp.ring_eq)  ·  requested mB: $(gp persist.asb.dsp.ring_requested_mb)  ·  speaker bands mB: $(gp persist.asb.dsp.spk_eq_b0_gain_mb)/$(gp persist.asb.dsp.spk_eq_b1_gain_mb)/$(gp persist.asb.dsp.spk_eq_b2_gain_mb)"
 case "$_dsp_ring_st" in
+  *" eq=speaker"*) NOTE "  ringtone: the library has the ringtone role - the loudspeaker's EQ, extra gain on the loudspeaker only, nothing in a call" ;;
+  *" eq=media"*) NOTE "  ringtone: the library predates the ringtone role - ringtones get the music output's EQ; rebuild the DSP library (Build DSP AIDL) for the speaker EQ" ;;
+esac
+if [ "$(gp persist.asb.dsp.ring_requested_mb)" != "" ] && [ "$(gp persist.asb.dsp.ring_requested_mb)" != "$(gp persist.asb.dsp.ring_gain_mb)" ]; then
+  NOTE "  ringtone: the extra gain is held at 0 while the phone is hot (the speaker EQ stays)"
+fi
+case "$_dsp_ring_st" in
+  state=eq_needs_rebuild*) NOTE "  ringtone: Speaker EQ needs the rebuilt DSP library - the instance is left off, +3/+6 dB still work" ;;
   state=music_on_primary*) NOTE "  ringtone: music plays on the primary output, so the music effect already covers ringtones there; a second instance would add its gain to the music" ;;
   state=no_primary*) NOTE "  ringtone: the audio policy lists no primary output - nothing to attach the ringtone instance to" ;;
   state=create_failed*)

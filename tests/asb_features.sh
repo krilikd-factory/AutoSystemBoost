@@ -18149,7 +18149,7 @@ struct audio_port_v7 {
     struct { struct { audio_io_handle_t handle; } mix; } ext;
 };
 typedef struct { uint32_t timeLow; uint16_t timeMid, timeHiAndVersion, clockSeq; uint8_t node[6]; } effect_uuid_t;
-typedef struct effect_descriptor_s { effect_uuid_t type; effect_uuid_t uuid; } effect_descriptor_t;
+typedef struct effect_descriptor_s { effect_uuid_t type; effect_uuid_t uuid; char name[64]; char implementor[64]; } effect_descriptor_t;
 typedef struct { int32_t status; uint32_t psize; uint32_t vsize; char data[]; } effect_param_t;
 #define LOUDNESS_ENHANCER_PARAM_TARGET_GAIN_MB 0
 namespace android {
@@ -18161,6 +18161,7 @@ class AudioEffect : public RefBase {
     status_t initCheck() const;
     status_t setEnabled(bool on);
     status_t setParameter(effect_param_t* p);
+    effect_descriptor_t descriptor() const;
   private:
     int mGen = -1;
 };
@@ -18179,6 +18180,8 @@ class AudioSystem {
     static status_t removeAudioPortCallback(const sp<AudioPortCallback>& cb);
     static uintptr_t addErrorCallback(void (*cb)(status_t));
     static audio_io_handle_t getOutputForEffect(const effect_descriptor_t* d);
+    static status_t listAudioPorts(audio_port_role_t role, audio_port_type_t type, unsigned int* num,
+                                   struct audio_port_v7* ports, unsigned int* gen);
 #endif
 };
 }
@@ -18232,9 +18235,9 @@ extern "C" int __system_property_get(const char* name, char* value) {
     return (int)strlen(value);
 }
 AudioEffect::AudioEffect(const content::AttributionSourceState&) {}
-status_t AudioEffect::set(const effect_uuid_t*, const effect_uuid_t*, int32_t, void*, void*, audio_session_t, audio_io_handle_t) {
+status_t AudioEffect::set(const effect_uuid_t*, const effect_uuid_t*, int32_t, void*, void*, audio_session_t, audio_io_handle_t io) {
     int st = knob("set_status", 0);
-    jr("set %d", st);
+    jr("set %d io %d", st, (int)io);
     if (st == 0) { std::lock_guard<std::mutex> l(g_mu); mGen = g_gen; }
     return st;
 }
@@ -18246,6 +18249,32 @@ status_t AudioEffect::initCheck() const {
     return (mGen != g_gen && knob("notice", 0)) ? DEAD_OBJECT : OK;
 }
 status_t AudioEffect::setEnabled(bool) { return OK; }
+/* The library's descriptor: its implementor from $ASB_FAKE/implementor (issue #29). */
+effect_descriptor_t AudioEffect::descriptor() const {
+    effect_descriptor_t d = {};
+    char path[512];
+    snprintf(path, sizeof(path), "%s/implementor", dir());
+    snprintf(d.implementor, sizeof(d.implementor), "AutoSystemBoost");
+    FILE* f = fopen(path, "r");
+    if (f) { if (!fgets(d.implementor, sizeof(d.implementor), f)) d.implementor[0] = 0; fclose(f); }
+    d.implementor[strcspn(d.implementor, "\n")] = 0;
+    return d;
+}
+/* Two open outputs, the Android 16 pointer form: the music's (13) and the primary one (37). */
+status_t AudioSystem::listAudioPorts(audio_port_role_t, audio_port_type_t, unsigned int* num,
+                                     struct audio_port_v7* ports, unsigned int* gen) {
+    if (gen) *gen = 1;
+    if (!ports) { *num = 2; return OK; }
+    unsigned n = *num < 2 ? *num : 2;
+    for (unsigned i = 0; i < n; i++) {
+        memset(&ports[i], 0, sizeof(ports[i]));
+        snprintf(ports[i].name, sizeof(ports[i].name), "%s", i ? "primary output" : "deep_buffer");
+        ports[i].active_config.flags.output = i ? AUDIO_OUTPUT_FLAG_PRIMARY : 0;
+        ports[i].ext.mix.handle = i ? 37 : 13;
+    }
+    *num = n;
+    return OK;
+}
 status_t AudioEffect::setParameter(effect_param_t* p) { int32_t v; memcpy(&v, p->data + sizeof(int32_t), sizeof(v)); jr("param %d", v); return OK; }
 audio_io_handle_t AudioSystem::getOutputForEffect(const effect_descriptor_t*) { std::lock_guard<std::mutex> l(g_mu); jr("out_for_fx %d", g_io); return g_io; }
 #ifndef FAKE_NO_EVENTS
@@ -18285,7 +18314,7 @@ CXF="-std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -I$H"
 # shellcheck disable=SC2086
 "$CXX" $CXF -fPIC -shared -Wl,-soname,libaudioclient.so -o "$T/lib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
   && "$CXX" $CXF -fPIC -shared -DFAKE_NO_EVENTS -Wl,-soname,libaudioclient.so -o "$T/nolib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
-  && "$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
+  && "$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_DSP_RING_FILE='"dsp_ring"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
   || { echo "FAIL dsp attach events: the daemon does not build on the host" >&2; exit 1; }
 # start NAME LIBDIR [SET_STATUS] - DSP on, +6 dB, all outputs
 start() {
@@ -18352,6 +18381,38 @@ sleep 1.5; [ "$(cnt '^[0-9]* set ')" = "$n" ] || f 'C: retried during the back-o
 echo 0 > "$R/set_status"; cmd port; sleep 1
 l="$(lag '^[0-9]* set 0' 'fire port')"
 [ -n "$l" ] && [ "$l" -le 1000 ] || f "C: the audio event did not end the back-off (${l:-never} ms; it used to be 5 min)"
+stop
+# -- D. issue #29: the ringtone instance on the primary output (37), music on 13. A library that
+#    names the ringtone role gets the tag (2950 + dB), an older one the plain gain; the EQ-only
+#    choice is left off on an older library instead of being sent as music gain.
+ring() { # NAME IMPLEMENTOR RING_GAIN RING_EQ
+  mkdir -p "$T/$1/props"
+  echo "$2" > "$T/$1/implementor"; echo "$3" > "$T/$1/props/persist.asb.dsp.ring_gain_mb"; echo "$4" > "$T/$1/props/persist.asb.dsp.ring_eq"
+  start "$1" "$T/lib"
+  until_j 'param 600$' || f "D: $1: the music effect was not attached"
+}
+ring ring_new 'AutoSystemBoost ring-eq' 600 1
+until_j 'param 2956' || f "D: the ringtone role was not tagged: $(tr '\n' ';' < "$R/journal")"
+grep -q 'set 0 io 37' "$R/journal" || f 'D: the ringtone instance is not on the primary output'
+grep -q 'param 600$' "$R/journal" || f 'D: the music gain was not pushed'
+[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=37 gain_mb=600 eq=speaker' ] || f "D: dsp_ring: $(cat "$R/dsp_ring" 2>/dev/null)"
+echo 0 > "$R/props/persist.asb.dsp.ring_gain_mb"; kill -USR1 "$PID"
+until_j 'param 2950' || f 'D: EQ only was not tagged 2950'
+stop
+ring ring_old 'AutoSystemBoost' 300 1
+until_j 'param 300$' || f "D: an older library did not get the plain gain: $(tr '\n' ';' < "$R/journal")"
+grep -q 'param 295[0-6]' "$R/journal" && f 'D: an older library was sent a ringtone tag'
+[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=37 gain_mb=300 eq=media' ] || f "D: dsp_ring (old library): $(cat "$R/dsp_ring" 2>/dev/null)"
+echo 0 > "$R/props/persist.asb.dsp.ring_gain_mb"; kill -USR1 "$PID"; sleep 1
+case "$(cat "$R/dsp_ring" 2>/dev/null)" in state=eq_needs_rebuild*) ;; *) f "D: EQ only on an older library: $(cat "$R/dsp_ring" 2>/dev/null)" ;; esac
+grep -q 'param 0$' "$R/journal" && f 'D: EQ only on an older library pushed a gain'
+stop
+ring ring_old_eq 'AutoSystemBoost' 0 1
+sleep 1.5
+case "$(cat "$R/dsp_ring" 2>/dev/null)" in state=eq_needs_rebuild*) ;; *) f "D: EQ only from the start on an older library: $(cat "$R/dsp_ring" 2>/dev/null)" ;; esac
+[ "$(cnt 'set 0 io 37')" = 1 ] || f "D: the older library was asked $(cnt 'set 0 io 37') times (want once)"
+kill -USR1 "$PID"; sleep 1
+[ "$(cnt 'set 0 io 37')" = 1 ] || f 'D: an older library is created again on every look'
 stop
 if [ "$fail" = 0 ]; then
   echo "PASS dsp attach events: the wait ends within 1 s of an event, a death or SIGUSR1 (any thread), folds bursts, spaces storms, backs off by time ($(printf '%s' "$o" | tr '\n' ' ')); the real daemon answers an output change in ${la} ms with a policy look only, re-creates ${ld} ms after audioserver's death, removes its callback with the DSP off, ends a back-off on the next event (${l} ms), and is the old daemon where libaudioclient lacks the callbacks"
@@ -18447,11 +18508,12 @@ cp "$T/bin/resetprop" "$T/bin/setprop"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$ASB_TEST_PKILL"\n' > "$T/bin/pkill"
 chmod 755 "$T/bin"/*
 ASB_TEST_PKILL="$T/pkill"; export ASB_TEST_PKILL
-for c in off:0 3:300 6:600 9:0 -6:0 x:0; do
+for c in off:0 eq:0 3:300 6:600 9:0 -6:0 x:0; do
   for mode in '' dsp boot mirror; do
     printf 'dsp_loudness=5\ndsp_ring=%s\n' "${c%%:*}" > "$T/mod/config/governor.conf"
     printf 'persist.asb.dsp.ring_gain_mb=450\n' > "$PROPS"; true > "$ASB_TEST_PKILL"
-    MODDIR="$T/mod" ASB_DSP_ENABLE_FILE="$T/dsp_enable" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" $mode >/dev/null 2>&1
+    MODDIR="$T/mod" ASB_DSP_ENABLE_FILE="$T/dsp_enable" ASB_DSP_TH_STATE="$T/dsp_thermal" ASB_DSP_TH_BAT="$T/no_bat" \
+      PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" $mode >/dev/null 2>&1
     grep -qx "persist.asb.dsp.ring_gain_mb=${c#*:}" "$PROPS" || f "dsp_ring=${c%%:*} mode '${mode:-default}': $(grep ring_gain "$PROPS")"
     grep -q -- '-USR1' "$ASB_TEST_PKILL" || f "dsp_ring=${c%%:*} mode '${mode:-default}': the attacher was not woken"
   done
@@ -18461,7 +18523,7 @@ done
 grep -qx 'dsp_ring=off' "$ROOT/config/governor.conf" || f "governor.conf has no dsp_ring=off"
 [ "$(grep -c 'dsp_headroom dsp_ring ' "$ROOT/common/install.sh")" = 2 ] || f "install.sh does not keep the user's dsp_ring in both key lists"
 UI="$ROOT/webroot/index.html"
-grep -q "{ key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:\['off','3','6'\]" "$UI" || f "WebUI item"
+grep -q "{ key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:\['off','eq','3','6'\]" "$UI" || f "WebUI item"
 grep -q "\['dsp_grp_route', 'Output', \['dsp_outputs', 'dsp_ring'\]\]" "$UI" || f "WebUI console group"
 grep -q "dsp_ring:APPLY_LIVE" "$UI" || f "WebUI apply class"
 for v in AUDIO_LIVE_KEYS AUDIO_DSP_KEYS; do grep -q "var $v = \[.*'dsp_ring'" "$UI" || f "$v"; done
@@ -18513,6 +18575,322 @@ awk '/g_wake = 0;/ { getline; if ($0 ~ /ring_tick/) bad = 1 } END { exit bad }' 
 grep -B2 'got = asb_wake_wait(fx == nullptr ? 2000 : 30000);' "$SRC" | grep -q 'ring_tick(attributionSource, woke, evt);' || f "attacher skips the ringtone look after the music attach"
 [ "$(grep -c 'ring_tick(attributionSource, woke, evt);' "$SRC")" = 4 ] || f "attacher does not look at the ringtone in every branch"
 [ "$fail" = 0 ] && echo "PASS dsp ring: the ringtone instance on the primary output is told apart from the music's (ok/moved/shared), a moved or doubled one is placed again by the follow look, off/3/6 publish 0/300/600 in every apply mode, and the option is registered everywhere (13 languages)"
+exit "$fail"
+)
+
+t_dsp_ring_eq_runtime() (
+# Issue #29: ringtones and notifications on the loudspeaker get the loudspeaker's own EQ while the
+# music plays on a USB DAC or Bluetooth. The ringtone instance used to read the media route's
+# bands (eq_b*), so the phone's speaker rang through the headphone preset.
+#  1. the shared core (src/DSP_AIDL/asb_dsp_core.h): the ringtone tag, the daemon's plan, the
+#     device and mode rules, and asb_ring_configure measured on a sine - speaker bands only,
+#     +0/+3/+6 dB behind the limiter, EQ at unity with no extra gain, bypass when flat, no
+#     compressor make-up and none of the music's tone stages;
+#  2. the REAL legacy effect (src/DSP/asb_dsp.c): a tag puts it in the ringtone role, which
+#     processes the built-in loudspeaker only and nothing in a call; the descriptor asks for
+#     devices and the mode and names the role;
+#  3. the REAL asb_audio_apply.sh publishes ring_eq / ring_gain_mb / ring_requested_mb and the
+#     speaker bands whatever the media route is, in every apply mode; a heat step takes the
+#     extra gain away and the minute check gives it back; probe-ring-eq gates the "eq" option;
+#  4. the AIDL effect, the attach daemon, asbdiag, the build gate, WebUI and 13 locales.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dsp ring eq: $*" >&2; fail=1; }
+CORE="$ROOT/src/DSP_AIDL/asb_dsp_core.h"
+CC=""; for c in ${HOST_CC:-} gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+if [ -n "$CC" ]; then
+# ---- 1. the core ------------------------------------------------------------------------------
+cat > "$T/core.c" <<'X'
+#include "asb_dsp_core.h"
+#include <stdlib.h>
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
+static const char *pk[32]; static int pv[32]; static int pn;
+static void ps(const char *k, int v) { for (int i = 0; i < pn; i++) if (!strcmp(pk[i], k)) { pv[i] = v; return; } pk[pn] = k; pv[pn++] = v; }
+static int prop(const char *leaf, int def) { for (int i = 0; i < pn; i++) if (!strcmp(pk[i], leaf)) return pv[i]; return def; }
+#define N 9600
+static float in[N * 2], out[N * 2];
+static float level(asb_core_t *c, float hz, float amp) {
+    double si = 0, so = 0;
+    for (int r = 0; r < 4; r++) {
+        for (int i = 0; i < N; i++) { float x = amp * sinf(2.0f * 3.14159265f * hz * (float)(i + r * N) / 48000.0f); in[2 * i] = in[2 * i + 1] = x; }
+        asb_core_process_f32(c, in, out, N, 0);
+    }
+    for (int i = N; i < 2 * N; i++) { si += in[i] * in[i]; so += out[i] * out[i]; }
+    return (float)(10.0 * log10(so / si));
+}
+static int bitexact(void) { return memcmp(in, out, sizeof(in)) == 0; }
+int main(void) {
+    int e = -1;
+    CHECK(asb_ring_tag(0) == 2950 && asb_ring_tag(300) == 2953 && asb_ring_tag(600) == 2956 && asb_ring_tag(900) == 2956 && asb_ring_tag(-5) == 2950, "tag");
+    CHECK(asb_ring_untag(2953, &e) && e == 300, "untag 2953 -> %d", e);
+    CHECK(asb_ring_untag(2950, &e) && e == 0, "untag 2950");
+    CHECK(!asb_ring_untag(2900, &e) && !asb_ring_untag(3000, &e) && !asb_ring_untag(2957, &e) && !asb_ring_untag(600, &e) && !asb_ring_untag(0, &e), "a music gain read as a tag");
+    for (int db = 1; db <= 30; db++) CHECK(!asb_ring_untag(db * 100, NULL), "music gain %d dB read as a tag", db);
+    CHECK(asb_ring_capable("AutoSystemBoost ring-eq") && asb_ring_capable(ASB_RING_IMPLEMENTOR), "capable");
+    CHECK(!asb_ring_capable("AutoSystemBoost") && !asb_ring_capable(NULL) && !asb_ring_capable(""), "an older library taken as capable");
+    CHECK(asb_ring_plan(0, 600, 1, 1) == ASB_RING_OFF, "DSP off");
+    CHECK(asb_ring_plan(1, 0, 0, 1) == ASB_RING_OFF, "option off");
+    CHECK(asb_ring_plan(1, 300, 0, -1) == ASB_RING_TAGGED && asb_ring_plan(1, 0, 1, -1) == ASB_RING_TAGGED, "unknown library is created and asked");
+    CHECK(asb_ring_plan(1, 600, 1, 1) == ASB_RING_TAGGED && asb_ring_plan(1, 0, 1, 1) == ASB_RING_TAGGED, "capable library");
+    CHECK(asb_ring_plan(1, 300, 1, 0) == ASB_RING_PLAIN, "older library keeps the plain gain");
+    CHECK(asb_ring_plan(1, 0, 1, 0) == ASB_RING_NEEDS_REBUILD, "older library with EQ only");
+    CHECK(asb_ring_mode_ok(-1) && asb_ring_mode_ok(0) && asb_ring_mode_ok(1), "normal/ringtone mode");
+    for (int m = 2; m <= 6; m++) CHECK(!asb_ring_mode_ok(m), "mode %d (call) allowed", m);
+    CHECK(asb_ring_legacy_speaker_only(0x2) && asb_ring_legacy_speaker_only(0x400000) && asb_ring_legacy_speaker_only(0x400002), "speaker");
+    CHECK(!asb_ring_legacy_speaker_only(0) && !asb_ring_legacy_speaker_only(0x1) && !asb_ring_legacy_speaker_only(0x6)
+          && !asb_ring_legacy_speaker_only(0x80) && !asb_ring_legacy_speaker_only(0x10) && !asb_ring_legacy_speaker_only(0x4000000), "earpiece/headset/BT/USB taken as the speaker");
+    /* The media route's bands (a USB DAC preset) against the speaker's. */
+    ps("eq_b0_f", 100); ps("eq_b0_q_x100", 70); ps("eq_b0_gain_mb", 1200);
+    ps("eq_b1_f", 1000); ps("eq_b1_q_x100", 100); ps("eq_b1_gain_mb", -1200);
+    ps("spk_eq_b0_f", 100); ps("spk_eq_b0_q_x100", 70); ps("spk_eq_b0_gain_mb", -600);
+    ps("bass_db", 10); ps("voice", 10); ps("width", 10); ps("clarity", 8); ps("comp", 1); ps("softclip", 1);
+    ps("lookahead_ms", 0); ps("ceiling_mb", -15);
+    asb_core_t *c = calloc(1, sizeof(*c));
+    asb_core_reset(c);
+    asb_ring_configure(c, prop, 0, 2, 48000, 1);
+    CHECK(!c->bypass && c->unity_ok == 0, "speaker EQ with no extra gain bypassed (bypass=%d)", c->bypass);
+    CHECK(c->eq_mask == 1, "eq_mask %d, want the speaker's one band", c->eq_mask);
+    CHECK(!c->comp_on && !c->softclip && !c->bass_on && !c->voice_on && !c->width_on && !c->clarity_on, "music stages in the ringtone role");
+    float l100 = level(c, 100.0f, 0.1f), l1k = level(c, 1000.0f, 0.1f);
+    CHECK(l100 < -5.0f && l100 > -7.0f, "100 Hz: %.2f dB, want the speaker's -6 dB (media would be +12)", l100);
+    CHECK(fabsf(l1k) < 0.6f, "1 kHz: %.2f dB, want 0 (media would be -12)", l1k);
+    asb_ring_configure(c, prop, 600, 2, 48000, 1);
+    l1k = level(c, 1000.0f, 0.05f);
+    CHECK(l1k > 5.4f && l1k < 6.4f, "+6 dB ringtone at 1 kHz: %.2f dB", l1k);
+    asb_ring_configure(c, prop, 900, 2, 48000, 1);
+    CHECK(fabsf(c->gain_target - asb_core_mb_to_lin(600)) < 1e-4f, "extra gain above +6 dB");
+    level(c, 1000.0f, 0.9f);
+    float pk = 0; for (int i = 0; i < 2 * N; i++) if (fabsf(out[i]) > pk) pk = fabsf(out[i]);
+    CHECK(pk <= asb_core_mb_to_lin(-15) + 1e-3f, "limiter: peak %.4f", pk);
+    ps("spk_eq_b0_gain_mb", 0);
+    asb_ring_configure(c, prop, 0, 2, 48000, 1);
+    CHECK(c->bypass, "flat speaker EQ and no extra gain still processing");
+    level(c, 440.0f, 0.3f); CHECK(bitexact(), "flat speaker EQ is not a bit-exact bypass");
+    asb_core_t *d = calloc(1, sizeof(*d));
+    asb_core_reset(d);
+    asb_core_configure_ex(d, 1, 0, -15, 1, 60, -2400, 2, 48000, 1, 0, 300);
+    CHECK(d->bypass, "a music instance at gain 0 no longer bypasses");
+    printf(fails ? "core: %d failures\n" : "core ok\n", fails);
+    return fails != 0;
+}
+X
+"$CC" -std=gnu11 -O1 -Wall -Wextra -Werror -I"$ROOT/src/DSP_AIDL" "$T/core.c" -o "$T/core" -lm || f "core test does not compile"
+[ -x "$T/core" ] && { o="$("$T/core")" || f "core: $o"; printf '%s\n' "$o" | grep '^FAIL' >&2; }
+# ---- 2. the legacy effect ---------------------------------------------------------------------
+mkdir -p "$T/inc/sys"
+cat > "$T/inc/sys/system_properties.h" <<'X'
+#pragma once
+#include <string.h>
+#define PROP_VALUE_MAX 92
+static char g_tp_key[32][96];
+static char g_tp_val[32][PROP_VALUE_MAX];
+static int  g_tp_n;
+static void tp_set(const char *k, const char *v) {
+    for (int i = 0; i < g_tp_n; i++) if (!strcmp(g_tp_key[i], k)) { strcpy(g_tp_val[i], v); return; }
+    strcpy(g_tp_key[g_tp_n], k); strcpy(g_tp_val[g_tp_n], v); g_tp_n++;
+}
+static int __system_property_get(const char *k, char *v) {
+    for (int i = 0; i < g_tp_n; i++) if (!strcmp(g_tp_key[i], k)) { strcpy(v, g_tp_val[i]); return (int)strlen(v); }
+    v[0] = 0; return 0;
+}
+X
+cat > "$T/legacy.c" <<'X'
+#include "asb_dsp.c"
+#include <stdio.h>
+static effect_handle_t h;
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
+static int cmd(uint32_t code, uint32_t sz, void *data) {
+    int reply = 12345; uint32_t rs = sizeof(int);
+    int r = (*h)->command(h, code, sz, data, &rs, &reply);
+    return r != 0 ? r : reply;
+}
+static void push(int32_t value) {
+    uint8_t buf[sizeof(effect_param_t) + 8] = {0};
+    effect_param_t *p = (effect_param_t *)buf;
+    int32_t param = 0;
+    p->psize = 4; p->vsize = 4;
+    memcpy(p->data, &param, 4); memcpy(p->data + 4, &value, 4);
+    cmd(EFFECT_CMD_SET_PARAM, sizeof(buf), buf);
+}
+static void u32(uint32_t code, uint32_t v) { cmd(code, sizeof(v), &v); }
+#define N 4800
+static float in_f[N * 2], out_f[N * 2];
+static float run(float hz, float amp) {
+    double si = 0, so = 0;
+    for (int r = 0; r < 5; r++) {
+        for (int i = 0; i < N; i++) { float x = amp * sinf(2.0f * 3.14159265f * hz * (float)(i + r * N) / 48000.0f); in_f[2 * i] = in_f[2 * i + 1] = x; }
+        audio_buffer_t a = { .frameCount = N, .f32 = in_f }, b = { .frameCount = N, .f32 = out_f };
+        (*h)->process(h, &a, &b);
+    }
+    for (int i = 0; i < 2 * N; i++) { si += in_f[i] * in_f[i]; so += out_f[i] * out_f[i]; }
+    return (float)(10.0 * log10(so / si));
+}
+static int bitexact(void) { return memcmp(in_f, out_f, sizeof(in_f)) == 0; }
+int main(void) {
+    CHECK(strstr(g_asb_descriptor.implementor, "ring-eq") != NULL, "descriptor does not name the ringtone role");
+    CHECK((g_asb_descriptor.flags & EFFECT_FLAG_DEVICE_IND) && (g_asb_descriptor.flags & EFFECT_FLAG_AUDIO_MODE_IND), "descriptor does not ask for devices and mode");
+    CHECK((g_asb_descriptor.flags & EFFECT_FLAG_TYPE_MASK) == EFFECT_FLAG_TYPE_POST_PROC, "type changed");
+    tp_set("persist.vendor.asb.dsp.eq_b1_f", "1000"); tp_set("persist.vendor.asb.dsp.eq_b1_gain_mb", "-1200");
+    tp_set("persist.vendor.asb.dsp.spk_eq_b1_f", "1000"); tp_set("persist.vendor.asb.dsp.spk_eq_b1_gain_mb", "300");
+    tp_set("persist.vendor.asb.dsp.lookahead_ms", "0"); tp_set("persist.vendor.asb.dsp.comp", "1");
+    const effect_uuid_t u = g_asb_descriptor.uuid;
+    if (AELI.create_effect(&u, 0, 0, &h) != 0) { puts("FAIL create"); return 1; }
+    effect_config_t cfg; memset(&cfg, 0, sizeof(cfg));
+    cfg.inputCfg.samplingRate = cfg.outputCfg.samplingRate = 48000;
+    cfg.inputCfg.channels = cfg.outputCfg.channels = 3;
+    cfg.inputCfg.format = cfg.outputCfg.format = AUDIO_FORMAT_PCM_FLOAT;
+    cfg.outputCfg.accessMode = EFFECT_BUFFER_ACCESS_WRITE;
+    cmd(EFFECT_CMD_INIT, 0, NULL); cmd(EFFECT_CMD_SET_CONFIG, sizeof(cfg), &cfg); cmd(EFFECT_CMD_ENABLE, 0, NULL);
+    push(asb_ring_tag(300));
+    run(1000.0f, 0.05f); CHECK(bitexact(), "ringtone role processed before the framework named the device");
+    u32(EFFECT_CMD_SET_DEVICE, 0x2); u32(EFFECT_CMD_SET_AUDIO_MODE, 1);
+    float l = run(1000.0f, 0.05f);
+    CHECK(l > 5.4f && l < 6.4f, "speaker, ringing: %.2f dB at 1 kHz, want +3 dB extra and the speaker's +3 dB band (media band -12)", l);
+    u32(EFFECT_CMD_SET_AUDIO_MODE, 2);
+    run(1000.0f, 0.05f); CHECK(bitexact(), "processed in a call");
+    u32(EFFECT_CMD_SET_AUDIO_MODE, 3);
+    run(1000.0f, 0.05f); CHECK(bitexact(), "processed in a VoIP call");
+    u32(EFFECT_CMD_SET_AUDIO_MODE, 0);
+    u32(EFFECT_CMD_SET_DEVICE, 0x1);
+    run(1000.0f, 0.05f); CHECK(bitexact(), "processed the earpiece");
+    u32(EFFECT_CMD_SET_DEVICE, 0x80);
+    run(1000.0f, 0.05f); CHECK(bitexact(), "processed Bluetooth A2DP");
+    u32(EFFECT_CMD_SET_DEVICE, 0x6);
+    run(1000.0f, 0.05f); CHECK(bitexact(), "processed speaker + wired headset");
+    u32(EFFECT_CMD_SET_DEVICE, 0x2);
+    push(asb_ring_tag(0));
+    l = run(1000.0f, 0.05f);
+    CHECK(l > 2.5f && l < 3.5f, "EQ only: %.2f dB, want the speaker band's +3 dB", l);
+    tp_set("persist.vendor.asb.dsp.spk_eq_b1_gain_mb", "0");
+    push(asb_ring_tag(0));
+    run(1000.0f, 0.05f); CHECK(bitexact(), "flat speaker EQ and no extra gain is not a bypass");
+    push(600);
+    CHECK(((asb_ctx_t *)h)->ring_role == 0, "a plain gain left the instance in the ringtone role");
+    printf(fails ? "legacy: %d failures\n" : "legacy ok\n", fails);
+    return fails != 0;
+}
+X
+"$CC" -std=gnu11 -O1 -Wall -Wno-unused-function -I"$T/inc" -I"$ROOT/src/DSP" -I"$ROOT/src/DSP_AIDL" "$T/legacy.c" -o "$T/legacy" -lm || f "legacy effect does not compile"
+[ -x "$T/legacy" ] && { o="$("$T/legacy")" || f "legacy: $o"; printf '%s\n' "$o" | grep '^FAIL' >&2; }
+else
+  echo "SKIP dsp ring eq native parts: no C compiler" >&2
+fi
+# ---- 3. scripts -------------------------------------------------------------------------------
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/bin"
+cp "$ROOT/runtime/asb_audio_apply.sh" "$ROOT/runtime/asb_dsp_thermal.sh" "$ROOT/runtime/asb_dsp_live.sh" "$T/mod/runtime/"
+PROPS="$T/props"; export PROPS; true > "$PROPS"
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+grep -m1 "^$1=" "$PROPS" 2>/dev/null | cut -d= -f2-
+X
+cat > "$T/bin/resetprop" <<'X'
+#!/bin/sh
+[ "$1" = "-n" ] && shift
+grep -v "^$1=" "$PROPS" > "$PROPS.t" 2>/dev/null || true
+printf '%s=%s\n' "$1" "$2" >> "$PROPS.t"; mv "$PROPS.t" "$PROPS"
+X
+cp "$T/bin/resetprop" "$T/bin/setprop"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$ASB_TEST_PKILL"\n' > "$T/bin/pkill"
+chmod 755 "$T/bin"/*
+ASB_TEST_PKILL="$T/pkill"; export ASB_TEST_PKILL; true > "$ASB_TEST_PKILL"
+export ASB_DSP_TH_STATE="$T/dsp_thermal" ASB_DSP_TH_BAT="$T/bat"
+p() { grep -m1 "^$1=" "$PROPS" | cut -d= -f2-; }
+ap() { MODDIR="$T/mod" ASB_DSP_ENABLE_FILE="$T/dsp_enable" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" "$@" 2>&1; }
+for c in off:0:0:mirror eq:0:1:dsp eq:0:1:boot 3:300:1:mirror 6:600:1: x:0:0:dsp; do
+  v="${c%%:*}"; r="${c#*:}"; g="${r%%:*}"; r="${r#*:}"; e="${r%%:*}"; mode="${r#*:}"
+  for mode in "$mode"; do
+    printf 'dsp_loudness=5\ndsp_ring=%s\ndsp_eq_speaker_b0_f=150\ndsp_eq_speaker_b0_q=7\ndsp_eq_speaker_b0_g=-40\ndsp_eq_bt_b0_f=60\ndsp_eq_bt_b0_q=10\ndsp_eq_bt_b0_g=60\n' "$v" > "$T/mod/config/governor.conf"
+    printf 'persist.asb.dsp.route=bt\n' > "$PROPS"; rm -f "$ASB_DSP_TH_STATE" "$ASB_DSP_TH_BAT"
+    ap $mode >/dev/null
+    w="dsp_ring=$v mode '${mode:-default}'"
+    [ "$(p persist.asb.dsp.ring_gain_mb)" = "$g" ] || f "$w: ring_gain_mb=$(p persist.asb.dsp.ring_gain_mb), want $g"
+    [ "$(p persist.asb.dsp.ring_requested_mb)" = "$g" ] || f "$w: ring_requested_mb=$(p persist.asb.dsp.ring_requested_mb)"
+    [ "$(p persist.asb.dsp.ring_eq)" = "$e" ] || f "$w: ring_eq=$(p persist.asb.dsp.ring_eq), want $e"
+    [ "$(p persist.vendor.asb.dsp.spk_eq_b0_gain_mb)" = -400 ] && [ "$(p persist.vendor.asb.dsp.spk_eq_b0_f)" = 150 ] && [ "$(p persist.vendor.asb.dsp.spk_eq_b0_q_x100)" = 70 ] \
+      || f "$w: speaker bands not published with the music on Bluetooth ($(grep spk_eq_b0 "$PROPS" | tr '\n' ' '))"
+    [ "$(p persist.vendor.asb.dsp.eq_b0_gain_mb)" = 600 ] || f "$w: the media route's bands are no longer Bluetooth's"
+  done
+done
+# Heat: one step on the battery takes the extra gain away, the EQ stays; the minute check gives it back.
+printf 'dsp_loudness=5\ndsp_ring=6\ndsp_outputs=all\n' > "$T/mod/config/governor.conf"
+printf 'persist.asb.dsp.route=speaker\npersist.asb.dsp.enable=1\n' > "$PROPS"
+echo 430 > "$ASB_DSP_TH_BAT"; rm -f "$ASB_DSP_TH_STATE"
+ap mirror >/dev/null
+grep -qx 'step=1' "$ASB_DSP_TH_STATE" || f "heat step not recorded"
+[ "$(p persist.asb.dsp.ring_gain_mb)" = 0 ] && [ "$(p persist.asb.dsp.ring_eq)" = 1 ] && [ "$(p persist.asb.dsp.ring_requested_mb)" = 600 ] \
+  || f "hot: ring_gain_mb=$(p persist.asb.dsp.ring_gain_mb) ring_eq=$(p persist.asb.dsp.ring_eq)"
+echo 380 > "$ASB_DSP_TH_BAT"; true > "$ASB_TEST_PKILL"
+( . "$T/mod/runtime/asb_dsp_thermal.sh"; PATH="$T/bin:$PATH" MODDIR="$T/mod" asb_dsp_thermal_tick )
+[ "$(p persist.asb.dsp.ring_gain_mb)" = 600 ] || f "cooled: the minute check did not give +6 dB back ($(p persist.asb.dsp.ring_gain_mb))"
+grep -q -- '-USR1' "$ASB_TEST_PKILL" || f "cooled: the attacher was not woken"
+echo 460 > "$ASB_DSP_TH_BAT"; true > "$ASB_TEST_PKILL"
+( . "$T/mod/runtime/asb_dsp_thermal.sh"; PATH="$T/bin:$PATH" MODDIR="$T/mod" asb_dsp_thermal_tick )
+[ "$(p persist.asb.dsp.ring_gain_mb)" = 0 ] || f "hot again: the minute check left the extra gain on"
+( . "$T/mod/runtime/asb_dsp_thermal.sh"
+  [ "$(ASB_DSP_TH_STATE="$T/none" asb_dsp_ring_decide 900)" = 600 ] || f "ring decide does not cap at +6 dB"
+  [ "$(ASB_DSP_TH_STATE="$T/none" asb_dsp_ring_decide x)" = 0 ] || f "ring decide takes junk" )
+# probe-ring-eq
+printf 'x' > "$T/lib_old.so"; printf 'xx asb_role_v1=ring_speaker_eq xx' > "$T/lib_new.so"
+printf 'persist.asb.dsp.width' > "$T/att_old"; printf 'persist.asb.dsp.ring_eq' > "$T/att_new"
+pr() { ASB_DSP_LIB="$1" ASB_DSP_ATTACH_BIN="$2" ap probe-ring-eq; }
+o="$(pr "$T/none.so" "$T/att_new")"; [ "$?:$o" = '1:absent|no_dsp_library' ] || f "probe without a library: $o"
+o="$(pr "$T/lib_old.so" "$T/att_new")"; [ "$?:$o" = '1:absent|library_predates_ring_eq' ] || f "probe, old library: $o"
+o="$(pr "$T/lib_new.so" "$T/att_old")"; [ "$?:$o" = '1:absent|attacher_predates_ring_eq' ] || f "probe, old attacher: $o"
+o="$(pr "$T/lib_new.so" "$T/att_new")"; [ "$?:$o" = '0:ok|ring_role' ] || f "probe, both rebuilt: $o"
+[ ! -e "$T/mod/../audio_user_policy_enabled" ] || f "the probe recorded user consent"
+cp "$ROOT/runtime/asb_probe.sh" "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
+o="$(ASB_DSP_LIB="$T/lib_old.so" ASB_DSP_ATTACH_BIN="$T/att_new" MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_probe.sh" spec 'cmd:asb_audio_apply.sh probe-ring-eq')"
+[ "$o" = 'absent|library_predates_ring_eq' ] || f "the shared probe: $o"
+grep -q '^ring_eq|dsp_ring=eq|audio|cmd:asb_audio_apply.sh probe-ring-eq|' "$ROOT/runtime/asb_tweak_passport.tsv" || f "no passport row"
+# ---- 4. sources, diagnostics, build gate, WebUI -----------------------------------------------
+A="$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp"
+grep -q 'asb_ring_untag(gainOverrideMb, &ringExtra)' "$A" || f "AIDL effect does not read the tag"
+grep -q 'asb_ring_configure(&mCore, asb_dsp_prop, ringExtra' "$A" || f "AIDL effect does not configure the ringtone role"
+grep -q 'mDeviceAllowed = mDeviceKnown && mSpeakerOnly && asb_ring_mode_ok(mMode);' "$A" || f "AIDL ringtone role not limited to the loudspeaker outside calls"
+grep -q 'd.common.flags.deviceIndication = true;' "$A" && grep -q 'd.common.flags.audioModeIndication = true;' "$A" || f "AIDL descriptor does not ask for devices and mode"
+grep -q 'param.getTag() == Parameter::mode' "$A" || f "AIDL effect ignores the audio mode"
+grep -q '.implementor = ASB_RING_IMPLEMENTOR' "$A" || f "AIDL descriptor does not name the role"
+grep -q 'ASB_RAMP_MARKER ";" ASB_ROLE_MARKER' "$A" || f "AIDL library lacks the role marker"
+grep -q 'asb_role_capability\[\] __attribute__((used)) = ASB_ROLE_MARKER;' "$ROOT/src/DSP/asb_dsp.c" || f "legacy library lacks the role marker"
+S="$ROOT/src/DSP_AIDL/asb_dsp_attach.cpp"
+grep -q '__system_property_get("persist.asb.dsp.ring_eq", ev);' "$S" || f "attacher does not read ring_eq"
+grep -q 'g_ring_capable = asb_ring_capable(got.implementor) ? 1 : 0;' "$S" || f "attacher does not ask the library for the role"
+grep -q 'int value = (plan == ASB_RING_TAGGED) ? asb_ring_tag(gain) : gain;' "$S" || f "attacher does not tag only for a capable library"
+grep -q 'ring_publish("eq_needs_rebuild"' "$S" || f "attacher does not report an EQ-only choice on an older library"
+B="$ROOT/src/build_ndk_release.sh"
+grep -q 'for _lit in " voice=".*"ASB ring role"; do' "$B" || f "build gate does not warn about a library without the role"
+grep -q 'for _lit in "released (route not selected)".*"persist.asb.dsp.ring_eq"; do' "$B" || f "build gate does not warn about an attacher without the role"
+grep -q 'for _lit in "ASB queryEffect".*ring' "$B" && f "the role is a hard stop in the library gate"
+grep -q 'for _lit in "pushed gain_mb".*ring' "$B" && f "the role is a hard stop in the attacher gate"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
+rcase="$(sed -n '/^case "$_dsp_ring_st" in$/,/^esac$/p' "$ROOT/tools/asb_diag.sh")"
+ring_diag() { ( _dsp_ring_st="$1"; NOTE() { printf 'NOTE %s\n' "$*"; }; DEG() { printf 'DEG %s\n' "$*"; }; cfg() { echo eq; }; eval "$rcase" ); }
+ring_diag 'state=on io=13 gain_mb=300 eq=speaker' | grep -q 'has the ringtone role' || f "asbdiag eq=speaker"
+ring_diag 'state=on io=13 gain_mb=300 eq=media' | grep -q 'predates the ringtone role' || f "asbdiag eq=media"
+ring_diag 'state=eq_needs_rebuild io=0 gain_mb=0 eq=media' | grep -q 'Speaker EQ needs the rebuilt DSP library' || f "asbdiag eq_needs_rebuild"
+grep -q 'ringtone EQ: ring_eq=' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show ring_eq and the speaker bands"
+UI="$ROOT/webroot/index.html"
+grep -q "ring_eq: { g:'audio', k:\['dsp_ring=eq'\] }" "$UI" || f "WebUI probe map"
+grep -q '^dsp_ring=off$' "$ROOT/config/governor.conf" && grep -q 'off|eq|3|6' "$ROOT/config/governor.conf" || f "governor.conf does not document eq"
+python3 - "$ROOT/webroot/i18n" <<'P' || f "locales"
+import json, sys, pathlib
+files = sorted(pathlib.Path(sys.argv[1]).glob('*.json'))
+assert len(files) == 13
+en = json.loads((pathlib.Path(sys.argv[1]) / 'en.json').read_text(encoding='utf-8'))
+for p in files:
+    d = json.loads(p.read_text(encoding='utf-8'))
+    o = d['optFor']['dsp_ring']
+    assert set(o) == {'eq', '3', '6'} and all(v.strip() for v in o.values()), p.name
+    c = d['cfg']['dsp_ring']['desc']
+    assert 'USB' in c and '+3' in c and '+6' in c, p.name
+    if p.stem != 'en':
+        assert c != en['cfg']['dsp_ring']['desc'] and o['eq'] != en['optFor']['dsp_ring']['eq'] or p.stem == 'id', p.name
+P
+grep -q '`dsp_ring`' "$ROOT/docs/README.advanced.md" && grep -q '`dsp_ring`' "$ROOT/docs/README.advanced.ru.md" || f "README.advanced does not describe dsp_ring"
+[ "$fail" = 0 ] && echo "PASS dsp ring eq: ringtones on the loudspeaker get the speaker's own EQ whatever the music plays on (tag, plan, speaker-only, never in a call, +0/+3/+6 dB behind the limiter, heat drops the extra gain), older libraries keep the plain gain, the eq option is probed, 13 languages"
 exit "$fail"
 )
 
