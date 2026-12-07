@@ -1043,6 +1043,84 @@ grep -q 'SSID: \[\^,\]\*, BSSID' "$COMMON" && fail "the network trace still asks
 echo 'PASS Bluetooth lifecycle recorder contract'
 )
 
+t_bt_link_watch_runtime() (
+# Issue #29: the Bluetooth link watcher re-read the same logcat window on every pass and added
+# it to the evidence again, and it counted the normal disconnectAudio that ends every call. One
+# call plus a few passes reached the eight "drops" that throttle Wi-Fi scanning. A drop is now
+# a disconnectAudio answered by a connectAudio within 90 s, every line is read once, and a
+# disconnect still waiting for its answer is carried over to the next pass.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL bt link watch runtime: $*" >&2; fail=1; }
+mkdir -p "$T/mod/runtime" "$T/mod/config" "$T/bin"
+cp "$ROOT/runtime/asb_bt_link_watch.sh" "$T/mod/runtime/"
+echo 'bt_link_stability=auto' > "$T/mod/config/governor.conf"
+printf '#!/bin/sh\necho "  state: STATE_CONNECTED"\n' > "$T/bin/dumpsys"
+printf '#!/bin/sh\ncat "%s/log" 2>/dev/null\n' "$T" > "$T/bin/logcat"
+printf '#!/bin/sh\necho "$*" >> "%s/settings"\n' "$T" > "$T/bin/settings"
+chmod +x "$T/bin/"*
+B=1733580000
+ev() { # $1 seconds after B, $2 c|d
+  case "$2" in d) m='disconnectAudio: device=headset' ;; *) m='connectAudio: device=headset' ;; esac
+  printf '%s.123  1234  1256 D HeadsetService: %s\n' "$(($B + $1))" "$m" >> "$T/log"
+}
+pass() { # $1 now (seconds after B)
+  mkdir -p "$T/st/$CASE"
+  PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_CONFIG_STATE="$T/st/$CASE" ASB_AA_DIR="$T/aa" \
+    ASB_BT_LINK_NOW="$(($B + $1))" sh "$T/mod/runtime/asb_bt_link_watch.sh" >/dev/null 2>&1
+}
+evd() { cat "$T/st/$CASE/bt_link_evidence" 2>/dev/null || echo 0; }
+
+# One ordinary call: connect at the start, disconnect at the end. Ten passes over the same
+# buffer, long after the call: no drop, no throttling.
+CASE=call; : > "$T/log"; : > "$T/settings"
+ev 0 c; ev 300 d
+for i in 1 2 3 4 5 6 7 8 9 10; do pass $((400 + i * 60)); done
+[ "$(evd)" = 0 ] || f "a normal call end counted as drops: evidence $(evd)"
+[ -s "$T/settings" ] && f "a normal call throttled Wi-Fi scanning"
+
+# One real drop (back within 5 s) stays one drop however often the buffer is re-read.
+CASE=one; : > "$T/log"; : > "$T/settings"
+ev 0 c; ev 60 d; ev 65 c
+for i in 1 2 3 4 5 6 7 8 9 10; do pass $((100 + i * 60)); done
+[ "$(evd)" = 1 ] || f "one drop re-counted on every pass: evidence $(evd)"
+[ -s "$T/settings" ] && f "one drop throttled Wi-Fi scanning"
+
+# A disconnect at the end of one pass, answered in the next: one drop.
+CASE=carry; : > "$T/log"
+ev 0 c; ev 100 d
+pass 110
+ev 120 c
+pass 130
+[ "$(evd)" = 1 ] || f "a drop split across two passes was lost: evidence $(evd)"
+# Past the window the waiting disconnect is forgotten; a later connect is a new call.
+CASE=expire; : > "$T/log"
+ev 0 c; ev 100 d
+pass 300
+ev 310 c
+pass 320
+[ "$(evd)" = 0 ] || f "a connect long after the disconnect counted as a drop: evidence $(evd)"
+
+# Eight real drops throttle Wi-Fi scanning once.
+CASE=many; : > "$T/log"; : > "$T/settings"
+ev 0 c
+for i in 1 2 3 4 5 6 7 8; do ev $((i * 100)) d; ev $((i * 100 + 3)) c; done
+pass 1000; pass 1060
+[ "$(evd)" = 8 ] || f "eight drops: evidence $(evd)"
+grep -qx 'put global wifi_scan_throttle_enabled 1' "$T/settings" || f "eight drops did not throttle: $(cat "$T/settings")"
+[ -f "$T/st/many/bt_link_auto" ] || f "the mitigation was not recorded"
+
+# An evidence count left by an older build (re-read lines) starts again.
+CASE=old; : > "$T/log"; mkdir -p "$T/st/old"; echo 7 > "$T/st/old/bt_link_evidence"
+ev 0 c; ev 50 d; ev 52 c
+pass 100
+[ "$(evd)" = 1 ] || f "an older inflated count was kept: evidence $(evd)"
+grep -q 'logcat -d -v epoch' "$ROOT/runtime/asb_bt_link_watch.sh" || f "logcat lines are not read with their epoch stamp"
+[ "$fail" = 0 ] && echo "PASS bt link watch runtime: a normal call end is not a drop, re-read lines are not counted again, a drop split across passes counts once, a late connect does not, eight real drops throttle once, an older inflated count restarts"
+[ "$fail" = 0 ]
+)
+
 t_bt_safe_policy_contract() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
