@@ -1139,6 +1139,20 @@ int cpu_prio = -1;
         } else if (strstr(type, "cpu_little") || strstr(type, "cpu-little")) {
             cpu_prio = 5;
             cpu_reason = "priority=5 MediaTek little-core sensor";
+        }
+        /* Google Tensor (Pixel) names its CPU sensors BIG / MID / LITTLE, upper case and
+         * nothing else (07.12 field log, a Pixel with thermal_zone0..2 = BIG, MID, LITTLE):
+         * nothing above matched and the governor had no CPU source. Exact names only, so no
+         * other SoC's zone can land here; the same ladder as above. */
+        else if (strcmp(type, "BIG") == 0) {
+            cpu_prio = 2;
+            cpu_reason = "priority=2 Tensor BIG-core sensor";
+        } else if (strcmp(type, "MID") == 0) {
+            cpu_prio = 3;
+            cpu_reason = "priority=3 Tensor MID-core sensor";
+        } else if (strcmp(type, "LITTLE") == 0) {
+            cpu_prio = 5;
+            cpu_reason = "priority=5 Tensor LITTLE-core sensor";
         } else if (strstr(type, "cpu-") || strncmp(type, "cpu_", 4) == 0) {
             cpu_prio = 6;
             cpu_reason = "priority=6 generic cpu-* last resort";
@@ -1213,6 +1227,10 @@ int cpu_prio = -1;
             skin_prio = 4;  /* legacy names for other SoCs */
         else if (strcmp(type, "skin") == 0 || strstr(type, "back-therm"))
             skin_prio = 5;
+        else if (strcmp(type, "neutral_therm") == 0)
+            skin_prio = 6;  /* Tensor (Pixel): no shell_* zones; the board NTCs instead */
+        else if (strcmp(type, "quiet_therm") == 0)
+            skin_prio = 7;
 
         if (skin_prio > 0 && skin_prio < best_skin_prio) {
             if (thermal_sensor_validate(z)) {
@@ -1235,6 +1253,8 @@ int cpu_prio = -1;
             surface_prio = 3;  /* any sys-therm as fallback */
         else if (strcmp(type, "ap_ntc") == 0)
             surface_prio = 4;  /* MediaTek: the AP board thermistor (fix123) */
+        else if (strcmp(type, "disp_therm") == 0)
+            surface_prio = 5;  /* Tensor (Pixel): the display thermistor */
 
         if (surface_prio > 0 && surface_prio < best_surface_prio) {
             if (thermal_sensor_validate(z)) {

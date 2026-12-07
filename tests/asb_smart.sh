@@ -1943,6 +1943,65 @@ static void case_qualcomm_keeps_priority(void) {
     check_s("qcom: prime sensor still wins over a generic cpu_ zone", g_thermal_cpu_type, "cpu-1-1-0");
 }
 
+/* 07.12 field log: a Pixel (Tensor) names its CPU sensors BIG / MID / LITTLE and has no
+ * shell_* zones; the board NTCs neutral_therm / quiet_therm and disp_therm stand in. The zone
+ * table below is that phone's, in its own order. */
+static void case_tensor_names(void) {
+    asb_thermal_t t;
+    fixture_reset();
+    add_zone(0, "BIG\n", 45000);
+    add_zone(1, "MID\n", 46000);
+    add_zone(2, "LITTLE\n", 43000);
+    add_zone(3, "G3D\n", 41000);
+    add_zone(4, "ISP\n", 39000);
+    add_zone(7, "neutral_therm\n", 31972);
+    add_zone(8, "quiet_therm\n", 30926);
+    add_zone(12, "disp_therm\n", 31661);
+    add_zone(14, "soc_therm\n", 32685);
+    thermal_discover();
+    metrics_read_thermal(&t, 0);
+    check_s("tensor: BIG is the control source", g_thermal_cpu_type, "BIG");
+    check_i("tensor: control zone", g_thermal_cpu_zone, 0);
+    check_i("tensor: temperature is valid", t.temp_valid, 1);
+    check_i("tensor: control temperature", t.cpu_max_c, 45);
+    check_i("tensor: neutral_therm is the skin zone", g_thermal_skin_zone, 7);
+    check_i("tensor: disp_therm is the surface zone", g_thermal_surface_zone, 12);
+
+    /* Without BIG the ladder goes MID, then LITTLE; quiet_therm when neutral_therm is gone. */
+    fixture_reset();
+    add_zone(1, "MID\n", 46000);
+    add_zone(2, "LITTLE\n", 43000);
+    add_zone(8, "quiet_therm\n", 30926);
+    thermal_discover();
+    check_s("tensor: MID before LITTLE", g_thermal_cpu_type, "MID");
+    check_i("tensor: quiet_therm as the skin fallback", g_thermal_skin_zone, 8);
+    fixture_reset();
+    add_zone(2, "LITTLE\n", 43000);
+    thermal_discover();
+    check_s("tensor: LITTLE as the last core sensor", g_thermal_cpu_type, "LITTLE");
+
+    /* Other SoCs keep their order: a Qualcomm table that also has the Tensor board names
+     * keeps its shell sensor and its sys-therm, and its prime sensor beats a hotter MID. */
+    fixture_reset();
+    add_three_cpu_peers(44000, 45000, 46000);
+    add_zone(4, "MID\n", 70000);
+    add_zone(5, "shell_front\n", 33000);
+    add_zone(6, "neutral_therm\n", 31000);
+    add_zone(7, "sys-therm-6\n", 36000);
+    add_zone(9, "disp_therm\n", 35000);
+    thermal_discover();
+    check_s("qcom: prime sensor beats a priority-3 MID", g_thermal_cpu_type, "cpu-1-1-0");
+    check_i("qcom: shell sensor stays the skin zone", g_thermal_skin_zone, 5);
+    check_i("qcom: sys-therm-6 stays the surface zone", g_thermal_surface_zone, 7);
+    /* Exact names only: "big" or "BIG_PWR" is not the Tensor core sensor. */
+    fixture_reset();
+    add_zone(0, "big\n", 80000);
+    add_zone(1, "BIG_PWR\n", 80000);
+    add_zone(2, "LITTLE\n", 43000);
+    thermal_discover();
+    check_s("tensor: only the exact name counts", g_thermal_cpu_type, "LITTLE");
+}
+
 /* Field regression: after percentage-like socd was rejected, the selected real CPU zone
  * cleared its fallback. The old spike filter then had nothing left to cross-check. */
 static void case_core_spike_without_fallback_held_once(void) {
@@ -2112,6 +2171,7 @@ int main(void) {
     case_mediatek_lvts_names();
     case_mediatek_helio_single_zone();
     case_qualcomm_keeps_priority();
+    case_tensor_names();
     case_core_spike_without_fallback_held_once();
     case_repeated_core_spike_is_accepted();
     case_shared_cpu_heat_is_not_a_spike();
