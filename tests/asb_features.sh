@@ -16263,7 +16263,7 @@ grep -q '_dsp_follow_ask() {' "$SVC" || f "service.sh has no follow ask"
 grep -q 'case "+$_f+" in \*"+$_now+"\*) _dsp_follow_ask "$_now" ;; esac' "$SVC" || f "the filtered watcher does not ask on playback start / route change"
 # outputs=all: one look per stream that opened or moved (DSP plan D1/D2 put the start look and
 # the signal before it in the same block).
-awk '/if \[ -n "\$_aa_sig" \] && \[ "\$_aa_sig" != "\$_all_sig" \]; then/ { on = 1; next }
+awk '/if \[ -n "\$_all_new" \]; then/ { on = 1; next }
      on && /_dsp_follow_ask ""/ { ok = 1; exit } on && /^          fi$/ { exit } END { exit !ok }' "$SVC" || f "outputs=all never asks"
 grep -q 'where=stranded\*) _f "       $T_A_ON_STRAND"' "$ROOT/action.sh" || f "action.sh still says processed for a stranded effect"
 grep -q 'where=direct\*) _f "       $T_A_ON_DIRECT"' "$ROOT/action.sh" || f "action.sh still says processed for a direct output"
@@ -16460,7 +16460,8 @@ t_dsp_start_latency_runtime() (
 #    follow look with the mode, how long the start could have gone unseen and the signal time;
 #  - D2 costs nothing while nothing plays (no dump, no signal, no follow look for ten minutes of
 #    screen-on silence), the screen-off minute is unchanged, a DSP that is off keeps the minute,
-#    and a second stream opening next to the music also wakes the attacher (not journalled).
+#    and a second stream opening next to the music also wakes the attacher (not journalled), its
+#    closing costs nothing.
 # Then the REAL asb_dsp_follow.sh on a fake clock writes one journal line per start with the path
 # the effect took (ready / signal / android / restart / offload / direct / off / stopped / failed)
 # and the seconds it took, keeps the last 20, and the action screen words the newest three in
@@ -16500,7 +16501,7 @@ run() {
   [ "$2" = all ] || { af=released; echo speaker > "$S/props/persist.asb.dsp.route"; }
   echo "screen=$4" > "$S/state"
   {
-    echo "S='$S'; MODDIR=\"\$S/mod\"; START=$3; END=${RUN_END:-$(( $3 + 120 ))}; SECOND=${6:-999999}; SCR=$4; AF='$T/af_$af'"
+    echo "S='$S'; MODDIR=\"\$S/mod\"; START=$3; END=${RUN_END:-$(( $3 + 120 ))}; SECOND=${6:-999999}; SECOND_END=${RUN_SECOND_END:-999999}; SCR=$4; AF='$T/af_$af'"
     echo "ASB_DSP_ROUTE_SEEN=\"\$S/seen\"; ASB_DSP_ENABLE_FILE=\"\$S/no_enable_file\"; ASB_DSP_TH_STATE=\"\$S/th\"; ASB_DSP_TH_BAT=\"\$S/nobat\""
     echo "ASB_AUDIO_ASOUND=\"\$S/snd\"; ASB_AUDIO_STATE=\"\$S/state\"; ASB_AUDIO_PROC=\"\$S/proc\"; export ASB_AUDIO_ASOUND ASB_AUDIO_STATE ASB_AUDIO_PROC"
     cat <<'X'
@@ -16509,7 +16510,8 @@ _play() { [ "$SECONDS" -ge "$START" ]; }
 _world() {
   echo "$SECONDS" > "$S/now"
   if _play; then printf 'state: RUNNING\nowner_pid   : 1\n' > "$S/snd/card0/pcm1p/sub0/status"; fi
-  if [ "$SECONDS" -ge "$SECOND" ]; then printf 'state: RUNNING\n' > "$S/snd/card0/pcm2p/sub0/status"; fi
+  if [ "$SECONDS" -ge "$SECOND" ] && [ "$SECONDS" -lt "$SECOND_END" ]; then printf 'state: RUNNING\n' > "$S/snd/card0/pcm2p/sub0/status"
+  else echo closed > "$S/snd/card0/pcm2p/sub0/status"; fi
   return 0
 }
 sleep() { wait; echo "$SECONDS $1" >> "$S/sleeps"; _s=$1; while [ "$_s" -gt 0 ]; do SECONDS=$((SECONDS + 1)); _s=$((_s - 1)); _world; done; [ "$SECONDS" -gt "$END" ] && { wait; exit 0; }; return 0; }
@@ -16577,10 +16579,13 @@ w="$(first dark wakes 100)"; [ -n "$w" ] && [ "$w" -le 160 ] || f "outputs=all, 
 # DSP off: the minute, nothing else.
 run off all 100 1 0
 awk '$2 != 60 { bad = 1 } END { exit bad }' "$T/w_off/sleeps" && [ ! -s "$T/w_off/wakes" ] || f "outputs=all, DSP off: the look left the minute or signalled"
-# A second stream next to the music wakes the attacher, unjournalled (it is not a music start).
-run second all 100 1 1 160
+# A second stream next to the music wakes the attacher, unjournalled (it is not a music start);
+# its end (a notification sound over) costs nothing.
+RUN_SECOND_END=175 run second all 100 1 1 160
 w="$(first second wakes 160)"; [ -n "$w" ] && [ $((w - 160)) -le 5 ] || f "outputs=all: a second stream opening at 160 s did not wake the attacher (${w:-never})"
 n="$(grep -c ' j=1 ' "$T/w_second/follows")"; [ "$n" = 1 ] || f "outputs=all: $n journalled looks for one music start and one extra stream"
+n="$(awk '$1 >= 170' "$T/w_second/wakes" "$T/w_second/follows" | wc -l)"; [ "$n" = 0 ] || f "outputs=all: a stream closing next to the music woke the attacher or asked a look ($n)"
+n="$(awk '$1 >= 170' "$T/w_second/dumps" | wc -l)"; [ "$n" = 0 ] || f "outputs=all: a stream closing next to the music cost $n dumps"
 
 # ---- 2. the follow look on a fake clock writes the journal --------------------------------------
 mk() { # same thread layout as t_dsp_follow_runtime
