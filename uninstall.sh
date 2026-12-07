@@ -170,7 +170,20 @@ if [ -f /data/adb/asb/athena_prev ]; then
   rm -f /data/adb/asb/athena_prev 2>/dev/null
 fi
 
-_fw settings delete global device_idle_constants >/dev/null 2>&1 || true
+# Only while the key still holds what ASB wrote, and back to what was there before ASB
+# (issue #29); constants another tool or the user set stay. An install from before those
+# records deletes only one of the Doze levels' own values.
+_dz_q='c="$(settings get global device_idle_constants 2>/dev/null)"; [ "$c" = "$1" ] || exit 0; if [ "$2" = 1 ] && [ -n "$3" ]; then settings put global device_idle_constants "$3"; else settings delete global device_idle_constants; fi'
+if [ -s /data/adb/asb/doze_constants_asb ]; then
+  _fw sh -c "$_dz_q" asb_doze "$(head -n 1 /data/adb/asb/doze_constants_asb)" \
+    "$(sed -n 's/^had=//p' /data/adb/asb/doze_constants_orig 2>/dev/null | head -n 1)" \
+    "$(sed -n 's/^value=//p' /data/adb/asb/doze_constants_orig 2>/dev/null | head -n 1)" >/dev/null 2>&1 || true
+elif [ -f "$MODDIR/runtime/asb_doze_apply.sh" ]; then
+  sed -n 's/^_DZ_[A-Z]*="\(inactive_to=.*\)"$/\1/p' "$MODDIR/runtime/asb_doze_apply.sh" 2>/dev/null \
+    | while IFS= read -r _dz_own; do
+        _fw sh -c "$_dz_q" asb_doze "$_dz_own" 0 "" >/dev/null 2>&1 || true
+      done
+fi
 
 # Hand back location to every app the GNSS tweak restricted.
 #

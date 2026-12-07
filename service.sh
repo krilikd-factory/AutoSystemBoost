@@ -3515,6 +3515,16 @@ apply_doze() {
       _DIC="light_after_inactive_to=30000,light_pre_idle_to=5000,light_max_idle_to=86400000,light_idle_to=10000,light_idle_factor=2.0,light_idle_maintenance_min_budget=2000,light_idle_maintenance_max_budget=15000,inactive_to=180000,sensing_to=0,locating_to=0,location_accuracy=2000.0,motion_inactive_to=0,idle_after_inactive_to=10000,idle_pending_to=5000,max_idle_pending_to=10000,idle_pending_factor=2.0,idle_to=3600000,max_idle_to=21600000,idle_factor=2.0,min_time_to_alarm=60000,max_temp_app_whitelist_duration=60000,mms_temp_app_whitelist_duration=30000,sms_temp_app_whitelist_duration=20000" ;;
   esac
   asb_settings_put global device_idle_constants "$_DIC"
+  # The Doze helper gives the key back at stock only while it holds ASB's value, and gives
+  # back what was there before ASB (issue #29): the profile's write is ASB's too.
+  if [ "$(settings get global device_idle_constants 2>/dev/null)" = "$_DIC" ]; then
+    if [ ! -f /data/adb/asb/doze_constants_orig ]; then
+      _dzb="$(sed -n 's/^settings|global|device_idle_constants|//p' "${ASB_BASELINE:-/data/adb/asb/baseline.txt}" 2>/dev/null | head -n 1)"
+      { if [ -n "$_dzb" ]; then echo had=1; else echo had=0; fi; printf 'value=%s\n' "$_dzb"; } \
+        > /data/adb/asb/doze_constants_orig 2>/dev/null
+    fi
+    printf '%s\n' "$_DIC" > /data/adb/asb/doze_constants_asb 2>/dev/null
+  fi
 }
 # DeviceIdle framework write is deferred to post-boot.
 # network_stats_poll_interval: how often the framework polls per-app network
