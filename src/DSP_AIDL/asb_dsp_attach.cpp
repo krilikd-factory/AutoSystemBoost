@@ -182,10 +182,10 @@ static sp<android::AudioEffect> g_ring;
 static int g_ring_pushed = -1;
 static char g_ring_sig[224] = "";
 static time_t g_ring_retry = 0;
-static char g_ring_state[96] = "";
+static char g_ring_state[128] = "";
 
 static void ring_publish(const char* state, int io, int gain_mb) {
-    char line[96];
+    char line[128];
     snprintf(line, sizeof(line), "state=%s io=%d gain_mb=%d\n", state, io, gain_mb);
     if (strcmp(line, g_ring_state) == 0) return;
     snprintf(g_ring_state, sizeof(g_ring_state), "%s", line);
@@ -315,12 +315,24 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
         status_t st = fresh->set(&kAsbTypeUuid, &kAsbImplUuid, /*priority=*/0, nullptr, nullptr,
                                  AUDIO_SESSION_OUTPUT_MIX, prim);
         status_t ic = (st == OK) ? fresh->initCheck() : st;
-        if (ic != OK || fresh->setEnabled(true) != OK) {
-            logline("ringtone: create failed set=%d initCheck=%d", (int)st, (int)ic);
-            /* test37 field: asbdiag saw only "create_failed"; the two status codes say which
-             * step refused (set: no such effect on that output; initCheck: refused after). */
-            char why[48];
-            snprintf(why, sizeof(why), "create_failed set=%d init=%d", (int)st, (int)ic);
+        /* en: setEnabled's own status. A refused setEnabled was published as
+         * "create_failed set=0 init=0": both reported steps had passed and the code of the
+         * one that refused was lost. It is called, and reported, only once set and
+         * initCheck passed. */
+        status_t en = OK;
+        if (ic == OK) en = fresh->setEnabled(true);
+        if (ic != OK || en != OK) {
+            /* test37 field: asbdiag saw only "create_failed"; the status codes say which
+             * step refused (set: no such effect on that output; initCheck: refused after;
+             * en: enabling refused). */
+            char why[64];
+            if (ic != OK) {
+                logline("ringtone: create failed set=%d initCheck=%d", (int)st, (int)ic);
+                snprintf(why, sizeof(why), "create_failed set=%d init=%d", (int)st, (int)ic);
+            } else {
+                logline("ringtone: create failed set=%d initCheck=%d setEnabled=%d", (int)st, (int)ic, (int)en);
+                snprintf(why, sizeof(why), "create_failed set=%d init=%d en=%d", (int)st, (int)ic, (int)en);
+            }
             ring_publish(why, (int)prim, gain);
             return;
         }
