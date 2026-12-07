@@ -12873,6 +12873,59 @@ printf '%s\n' "$out" | grep -q '^reason=overlay_changed$' || fail "a real XML ch
 echo "PASS dsp registration idempotent: three registrations give one file under sh and bash; whitespace-only XML lines do not force a reboot, a real change still does"
 )
 
+t_dsp_registration_keeps_vendor_stream() (
+# Issue #29: the cleanup of an earlier ASB registration dropped a whole <stream> block when its
+# body had no <apply> line, so a vendor chain whose <apply> sits on the <stream> opening (or
+# closing) line was deleted together with ASB's entry. Only a block that held an ASB apply and
+# has nothing left may go; every vendor apply stays wherever it sits on the line.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL dsp registration keeps vendor stream: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+sed -n '/^asb_register_dsp_effect() {/,/^}/p' "$ROOT/common/install.sh" > "$T/f.sh"
+cat > "$T/a.xml" <<'X'
+<audio_effects_conf>
+    <libraries>
+        <library name="vendor" path="libvendor.so"/>
+        <library name="asbdsp" path="libasbdsp.so"/>
+    </libraries>
+    <effects>
+        <effect name="music_helper" library="vendor" uuid="v"/>
+        <effect name="asb_loudness" library="asbdsp" uuid="u"/>
+    </effects>
+    <postprocess>
+        <stream type="music"><apply effect="music_helper"/>
+            <apply effect="asb_loudness"/>
+        </stream>
+        <stream type="ring">
+            <apply effect="asb_loudness"/>
+            <apply effect="ring_helper"/></stream>
+        <stream type="voice_call">
+            <apply effect="asb_loudness"/>
+        </stream>
+        <stream type="alarm"><apply effect="asb_loudness"/></stream>
+        <stream type="system">
+        </stream>
+    </postprocess>
+</audio_effects_conf>
+X
+for SH in sh bash; do
+  cp "$T/a.xml" "$T/b.xml"
+  "$SH" -c '. "$1"; asb_register_dsp_effect "$2" blocked' _ "$T/f.sh" "$T/b.xml" || fail "$SH: cleanup failed"
+  grep -q 'asbdsp\|asb_loudness' "$T/b.xml" && fail "$SH: ASB registration left"
+  grep -Fq '<stream type="music"><apply effect="music_helper"/>' "$T/b.xml" || fail "$SH: vendor chain on the opening line lost: $(cat "$T/b.xml")"
+  grep -Fq '<apply effect="ring_helper"/></stream>' "$T/b.xml" || fail "$SH: vendor chain on the closing line lost: $(cat "$T/b.xml")"
+  grep -Fq 'type="voice_call"' "$T/b.xml" && fail "$SH: a block emptied by the cleanup stayed"
+  grep -Fq 'type="alarm"' "$T/b.xml" && fail "$SH: a one-line block emptied by the cleanup stayed"
+  grep -Fq '<stream type="system">' "$T/b.xml" || fail "$SH: a vendor block ASB never touched was removed"
+  [ "$(grep -c '</stream>' "$T/b.xml")" = 3 ] || fail "$SH: stream blocks unbalanced: $(cat "$T/b.xml")"
+  cp "$T/b.xml" "$T/c.xml"
+  "$SH" -c '. "$1"; asb_register_dsp_effect "$2" blocked' _ "$T/f.sh" "$T/c.xml"
+  cmp -s "$T/b.xml" "$T/c.xml" || fail "$SH: a second cleanup changed the file"
+done
+echo "PASS dsp registration keeps vendor stream: a vendor <apply> on the <stream> opening or closing line survives the ASB cleanup; only blocks emptied by it go; untouched vendor blocks stay; idempotent under sh and bash"
+)
+
 t_installer_sedi_multi_equivalence() (
 # Installer speed: the long runs of "sedi EXPR $FILE" (one sed+cat+rm and a full rewrite per
 # expression, about a hundred per mixer_paths*.xml) became one sedi_multi pass per run. Every
