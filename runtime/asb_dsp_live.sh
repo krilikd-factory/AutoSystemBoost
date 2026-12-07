@@ -280,3 +280,18 @@ asb_dsp_live_a2dp_xml() {
       c >= 10 { exit }' "$_adx" 2>/dev/null
   done | head -n 16
 }
+
+# DSP plan D1: the latency journal asb_dsp_follow.sh keeps in /dev/.asb/dsp_latency (one line per
+# music start, the last 20). asb_dsp_latency_rows [file] [n] prints the newest n first, one per
+# line: clock route within path landed result (the fields the action screen words; "-" for one
+# a line does not have).
+asb_dsp_latency_rows() {
+  _lf="${1:-${ASB_DSP_LATENCY_LOG:-/dev/.asb/dsp_latency}}"
+  [ -s "$_lf" ] || return 0
+  tail -n "${2:-20}" "$_lf" 2>/dev/null | awk '
+    { split("", v)
+      for (i = 1; i <= NF; i++) { p = index($i, "="); if (p > 1) v[substr($i, 1, p - 1)] = substr($i, p + 1) }
+      r[NR] = sprintf("%s %s %s %s %s %s", f(v["clock"]), f(v["route"]), f(v["within"]), f(v["path"]), f(v["landed"]), f(v["result"])) }
+    function f(s) { return (s == "") ? "-" : s }
+    END { for (i = NR; i >= 1; i--) print r[i] }'
+}
