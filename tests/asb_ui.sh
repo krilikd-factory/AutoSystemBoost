@@ -690,6 +690,50 @@ exports.brokenWords = function (el) {
 JS
 }
 
+t_webui_console_status_badge_wraps_runtime() (
+# 07.12 owner screenshot: in Heat & Performance > Games the badge under "No Game Mode on Battery
+# Profile" read "не действует: только в «" and was cut - the console status rule kept every
+# badge on one line with an ellipsis inside the narrow name column. The REAL page in Chromium:
+# the warning badges of that group show their whole text (wrapping is fine) in ru, en and de at
+# 360 and 412 px. Host Chromium, not ColorOS WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui console status badge: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui console status badge: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/b.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+let bad = 0;
+(async () => {
+  for (const lang of ['ru', 'en', 'de']) for (const width of [360, 412]) {
+    const s = await rp.open(WEB, { lang, width });
+    const r = await s.p.evaluate(async () => {
+      _selectedProfile = 'balanced'; _cfgVals.bat_suppress_gaming = '1'; _cfgVals.cpu_vendor_unlock = 'perf';
+      openConfigPage(); await new Promise(r => setTimeout(r, 400));
+      cfgShowGroup('battery'); await new Promise(r => setTimeout(r, 500));
+      return ['bat_suppress_gaming', 'cpu_vendor_unlock'].map(k => {
+        const row = document.querySelector('.cfg-row[data-key="' + k + '"]');
+        const b = row && row.querySelector('.cfg-status-row > .cfg-status.warn');
+        if (!b) return k + ': no warning badge';
+        const rb = b.getBoundingClientRect(), rr = row.getBoundingClientRect(), cs = getComputedStyle(b);
+        if (b.scrollWidth > b.clientWidth + 1 || cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap') return k + ': cut "' + b.textContent + '"';
+        if (rb.right > rr.right + 0.5 || rb.left < rr.left - 0.5) return k + ': outside its card';
+        return '';
+      }).filter(Boolean);
+    });
+    r.forEach(m => { console.log('FAIL ' + lang + '/' + width + ' ' + m); bad++; });
+    if (s.errs.length) { console.log('FAIL page errors ' + s.errs.join('; ')); bad++; }
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})();
+JS
+node "$T/b.js" "$T/rp.js" "$WEB" || fail 'a warning badge is cut'
+echo "PASS webui console status badge: the Games and CPU ceiling warning badges show their whole text in ru/en/de at 360 and 412 px (host Chromium, not ColorOS WebView)"
+)
+
 t_webui_logs_sheet_runtime() (
 # 03.12 (owner: "make the Logs dropdown like the Configs window"). The REAL page in Chromium:
 # the Logs menu opened from the header pill of the Profiles, Monitor and Settings pages is a
