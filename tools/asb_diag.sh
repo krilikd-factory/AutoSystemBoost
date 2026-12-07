@@ -5504,9 +5504,72 @@ if [ -f "$_ctx" ]; then
   fi
   _ctc="$(dumpsys media.camera.proxy 2>/dev/null | grep -iE 'latency|open|close' | tail -n 8)"
   [ -n "$_ctc" ] && { P "  camera service proxy (open/close events):"; printf '%s\n' "$_ctc" | cut -c1-200 | while IFS= read -r _ctl; do P "    $_ctl"; done; }
+  # Plan K2/K3 probe: can a style be applied without a reboot on this phone?
+  #   route=live      the camera tone table is bound from the ASB payload and init's namespace
+  #                   reads it back, and a stock baseline exists - the WebUI applies styles
+  #                   at once and offers "stock for a minute";
+  #   route=reboot    reason names what is missing (no_bind, not_live, no_stock_base, ...);
+  #                   the WebUI then says "after a reboot" and hides the comparison.
+  #   state/why/restart: the last live apply in this boot (restart=done: provider and
+  #                   cameraserver came back with new pids; slow: not within 15 s).
+  # Whether the camera really re-reads the table after the restart is checked by eye:
+  # two photos of one scene, one during "stock for a minute", one after.
+  P "  live style route (plan K2/K3):"
+  sh "$_ctx" grade status 2>/dev/null | while IFS= read -r _ctl; do P "    $_ctl"; done
+  [ -s /data/adb/asb/camera_tools/styles ] && P "    saved custom styles: $(grep -c . /data/adb/asb/camera_tools/styles 2>/dev/null)"
+  # Plan K5: what the camera service reports per camera, and which of the keys the five
+  # photo sliders scale exist in this firmware's tuning file (0 = that slider has nothing
+  # to change on this phone).
+  P "  camera passport (plan K5):"
+  sh "$_ctx" passport 2>/dev/null | head -n 20 | while IFS= read -r _ctl; do P "    $_ctl"; done
+  # Plan K6: the thermal HAL's first throttling threshold for skin sensors against the
+  # current reading. state=no_limit: the firmware reports no threshold, nothing is invented.
+  P "  thermal headroom (plan K6): $(sh "$_ctx" thermal 2>/dev/null)"
 else
   NOTE "camera tools helper not installed"
 fi
+# Plan K4 probe (read-only): are the camera's tuning files split per camera module or per
+# video mode on this phone, and could ASB's existing mechanism reach them? The mechanism
+# binds files under /odm/etc/camera (odm_bind_manifest.txt) and scales the keys of
+# asb_camera_grade.sh, so a file is "reachable" only when it lives there AND carries those
+# keys. Name hints are only hints: the verdict line counts files, the owner reads the names.
+#   K4 verdict: split_files=N reachable=M ... -> N=0 or M=0 means per-camera/video tabs have
+#   nothing to work on with the current mechanism (the idea is dropped or needs a new one).
+P "  K4 probe - per-camera / video tuning files:"
+_k4_keys='Rgb2YuvParams|BlendWeight|BnScale|QbcScale|addNoiseWeight|[Cc]ontrastScale|SatuColorScale'
+_k4_n=0; _k4_split=0; _k4_reach=0; _k4_video=0; _k4_vreach=0
+for _k4f in $(find /odm/etc/camera /vendor/etc/camera /my_product/etc/camera /odm/etc/camera/config -maxdepth 2 -type f 2>/dev/null | sort -u | head -n 300); do
+  _k4_n=$((_k4_n + 1))
+  _k4b="${_k4f##*/}"
+  _k4cam=0; _k4vid=0
+  printf '%s' "$_k4b" | grep -qiE 'front|rear|back|main|wide|uw|ultra|tele|macro|sensor|imx[0-9]|ov[0-9]|s5k|jn[0-9]|hp[0-9]|lyt|cam[0-9]|_[0-9]+[_.]' && _k4cam=1
+  printf '%s' "$_k4b" | grep -qiE 'video|record|movie|eis|hdr10|dolby|vid_|_vid' && _k4vid=1
+  [ "$_k4cam" = 1 ] || [ "$_k4vid" = 1 ] || continue
+  _k4sz="$(wc -c < "$_k4f" 2>/dev/null | tr -d ' ')"
+  _k4k=0
+  [ "${_k4sz:-0}" -le 8388608 ] 2>/dev/null && _k4k="$(grep -oE "\"[A-Za-z0-9_]*($_k4_keys)[A-Za-z0-9_]*\"" "$_k4f" 2>/dev/null | wc -l | tr -d ' ')"
+  case "$_k4f" in /odm/etc/camera/*) _k4in=1 ;; *) _k4in=0 ;; esac
+  _k4r=no
+  if [ "$_k4in" = 1 ] && [ "${_k4k:-0}" -gt 0 ] 2>/dev/null; then _k4r=yes
+  elif [ "$_k4in" = 0 ]; then _k4r='no (outside /odm/etc/camera)'
+  else _k4r='no (none of the graded keys)'; fi
+  [ "$_k4cam" = 1 ] && { _k4_split=$((_k4_split + 1)); [ "$_k4r" = yes ] && _k4_reach=$((_k4_reach + 1)); }
+  [ "$_k4vid" = 1 ] && { _k4_video=$((_k4_video + 1)); [ "$_k4r" = yes ] && _k4_vreach=$((_k4_vreach + 1)); }
+  [ $((_k4_split + _k4_video)) -le 40 ] && P "    $_k4f  size=${_k4sz:-?}  per_camera=$_k4cam video=$_k4vid graded_keys=${_k4k:-0} reachable=$_k4r"
+done
+_k4ct="$(firstf '/odm/etc/camera/conf_tuning_params.json' '/vendor/odm/etc/camera/conf_tuning_params.json')"
+if [ -n "$_k4ct" ]; then
+  # Inside the one table ASB already grades: per-camera key prefixes and video/record keys.
+  _k4pre=''
+  for _k4p in Main1x Main2x UW Tele1 Tele2 Front Macro; do
+    _k4c="$(grep -oE "\"${_k4p}_[A-Za-z0-9_]*\"" "$_k4ct" 2>/dev/null | wc -l | tr -d ' ')"
+    _k4pre="$_k4pre $_k4p=${_k4c:-0}"
+  done
+  _k4vk="$(grep -oE '"[A-Za-z0-9_]*([Vv]ideo|[Rr]ecord)[A-Za-z0-9_]*"' "$_k4ct" 2>/dev/null | sort -u)"
+  P "    conf_tuning_params.json per-camera key prefixes:$_k4pre"
+  P "    conf_tuning_params.json video/record keys: $(printf '%s\n' "$_k4vk" | grep -c .) $(printf '%s' "$_k4vk" | head -n 8 | tr '\n' ' ' | cut -c1-200)"
+fi
+P "    K4 verdict: files=$_k4_n split_per_camera=$_k4_split reachable=$_k4_reach video=$_k4_video video_reachable=$_k4_vreach"
 
 # =====================================================================
 SEC "7. PERFORMANCE / CPU / GPU"
