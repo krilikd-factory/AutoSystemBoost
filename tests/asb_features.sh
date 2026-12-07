@@ -16205,8 +16205,14 @@ grep -q 'where=stranded\*) _f "       $T_A_ON_STRAND"' "$ROOT/action.sh" || f "a
 grep -q 'where=direct\*) _f "       $T_A_ON_DIRECT"' "$ROOT/action.sh" || f "action.sh still says processed for a direct output"
 grep -q 'effect vs music output: $_dsp_wh' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show where the effect is"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
-for k in T_A_ON_STRAND T_A_ON_DIRECT T_A_ON_OFFLOAD; do
+# 06.12 field log: attacher ✗, enable=1, and the screen still said "processed" with "Audio 5/5".
+grep -q 'where=none\*) _f "       $T_A_ON_NONE"' "$ROOT/action.sh" || f "action.sh calls a missing effect processed"
+grep -q 'where=idle\*) _f "       $T_A_ON_ROUTE"' "$ROOT/action.sh" || f "action.sh calls an idle route processed"
+grep -q '\[ "${_dsp_on:-0}" = "1" \] && \[ "$_dsp_attacher" = "✗" \] && _dsp_wh="where=none"' "$ROOT/action.sh" || f "action.sh calls processed with no attacher"
+grep -q '"✗:"\*|\*:where=none\*) _add_bad "$(_s "$T_B_DSP_AF"' "$ROOT/action.sh" || f "the Audio check list has no AudioFlinger registration item"
+for k in T_A_ON_STRAND T_A_ON_DIRECT T_A_ON_OFFLOAD T_A_ON_NONE T_B_DSP_AF; do
   want=5; [ "$k" = T_A_ON_DIRECT ] && want=4; [ "$k" = T_A_ON_OFFLOAD ] && want=3
+  case "$k" in T_A_ON_NONE|T_B_DSP_AF) want=2 ;; esac
   for fl in "$ROOT/action.sh" "$ROOT"/runtime/i18n/action_*.sh; do
     line="$(grep -m1 "^$k=" "$fl")"
     [ -n "$line" ] || { f "$k missing in ${fl##*/}"; continue; }
