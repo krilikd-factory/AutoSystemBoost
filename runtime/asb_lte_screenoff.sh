@@ -376,9 +376,21 @@ do_restore() {
     # Never just drop it: the one thing apply ever removed is the NR bit, so give that
     # back on whatever the modem holds now. Only then is the record gone.
     _fs="$_sub"; case "$_fs" in d|[0-9]|[0-9][0-9]) : ;; *) _fs="$(_data_slot)" || _fs=d ;; esac
+    # Issue #29: the record went even when the mask could not be read or the write did not
+    # read back, and 5G then stayed off with nothing left to give it back. It goes only once
+    # NR is seen allowed.
     _cur="$(_get_mask "$_fs")"
-    if [ -n "$_cur" ] && [ $(( _cur & NR_BIT )) -eq 0 ]; then
+    if [ -z "$_cur" ]; then
+      _log "restore: unreadable save, and the mask cannot be read now - record kept, will retry"
+      return 0
+    fi
+    if [ $(( _cur & NR_BIT )) -eq 0 ]; then
       _set_mask "$_fs" $(( _cur | NR_BIT ))
+      _rn="$(_get_mask "$_fs")"
+      if [ -z "$_rn" ] || [ $(( _rn & NR_BIT )) -eq 0 ]; then
+        _log "restore: unreadable save - NR not given back (readback ${_rn:-none}) - record kept, will retry"
+        return 0
+      fi
       _log "restore: unreadable save ($(head -c 40 "$SAVE" 2>/dev/null | tr -c '[:print:]' '?')) - NR given back on the current mask $_cur"
     else
       _log "restore: unreadable save, 5G already allowed - record dropped"
