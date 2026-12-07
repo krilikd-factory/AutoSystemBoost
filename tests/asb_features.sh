@@ -20168,9 +20168,9 @@ root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(en
 a = h.index('/* Plan stage 4 (E2, N1, N6, B3, X2, X3, Y1, Y2)'); b = h.index('const CFG_ITEMS = [', a); blk = h[a:b]
 pathlib.Path(sys.argv[2]).write_text(blk, encoding='utf-8')
 assert 'setInterval' not in blk and 'setTimeout' not in blk, 'a timer in the stage 4 block'
-for s in ("rdHook(list, groupId, '');", 'rdHook(list, groupId, section.id);', "if (groupId === 'diff') { x3Render(list); return; }",
+for s in ("if (typeof rdHook === 'function') rdHook(list, groupId, '');", "if (typeof rdHook === 'function') rdHook(list, groupId, section.id);", "if (groupId === 'diff') { x3Render(list); return; }",
           "['impact', 'sh ' + shQuote(MD + '/runtime/asb_wakeup_blocker.sh') + ' impact']", "/sys/kernel/krilikd/caps",
-          'if (wb) y1Block(card, wb);', 'y2Block(card);', "cfgConfigsMenuAction(event,'diff')", "kind === 'diff') { uiSound('nav'); cfgShowGroup('diff'); }",
+          "if (wb && typeof y1Block === 'function') y1Block(card, wb);", "if (typeof y2Block === 'function') y2Block(card);", "cfgConfigsMenuAction(event,'diff')", "kind === 'diff') { uiSound('nav'); cfgShowGroup('diff'); }",
           "diff: { id:'diff'", '.bfx-chip.is-bad'):
     assert s in h, s
 for g, sec, fn, probe in (('net', '', 'rdConnCard', 'conn_passport'), ('net', 'speed', 'rdLineCard', 'line_check'),
