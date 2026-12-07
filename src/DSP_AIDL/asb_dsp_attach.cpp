@@ -467,9 +467,13 @@ int main(int /*argc*/, char** /*argv*/) {
             } else {
                 if (++fails <= 3 || (fails % 20) == 0)
                     logline("create failed: set=%d initCheck=%d (attempt %d)", (int)st, (int)ic, fails);
-                // Back off after repeated failures instead of hammering the audio stack every
-                // 30 s forever. If the effect cannot be created, retrying harder does not help
-                // and only adds load (and log spam) while something else is wrong.
+                // Back off after repeated failures instead of hammering the audio stack forever.
+                // If the effect cannot be created, retrying harder does not help and only adds
+                // load (and log spam) while something else is wrong. Note the pace: while no
+                // effect is held this loop retries every 2 s (the sleep at the end), not every
+                // 30 s as when this limit was written, so ten failures take about 20 s - right
+                // after boot, before the audio HAL is ready, that is enough to send the daemon
+                // into the 5-minute sleep. A time-based limit is DSP plan D6 (stage 1).
                 if (fails >= 10) {
                     if (fails == 10) logline("too many failures - backing off to 5 min");
                     ring_tick(attributionSource, woke);
