@@ -15039,7 +15039,7 @@ function ntPaint() {
   if (!b) return;
   ntRows(_nt.o, 'last').forEach(function (l) {
     const net = l[2], alt = ntRows(_nt.o, 'meas').filter(function (m) { return m[2] === net && m[10] !== '1' && +m[5] > 0; }).sort(function (x, y) { return y[5] - x[5]; })[0];
-    rows.push([ntNet(net), rdWhen(l[3])], [T('nt_r_' + l[5], l[5]), '']);
+    rows.push([ntNet(net), rdWhen(l[3])], [T('nt_r_' + l[5], l[5]), l[5] === 'config_refused' && (ntRows(_nt.o, 'refused')[0] || [])[3] || '']);
     if (+l[8] > 0) rows.push([bfxT('nt_was', 'In force: {s}', { s: ntChain(l[6], l[7], net) }), ntVal(l[8], l[9])]);
     if (l[4] === 'applied') rows.push([bfxT('nt_won', 'Chosen: {s}', { s: ntChain(l[10], l[11], net) }), ntVal(l[12], l[13])]);
     else if (alt && +l[8] > 0) rows.push([bfxT('nt_alt', 'Best of the others: {s}', { s: ntChain(alt[3], alt[4], net) }), ntVal(alt[5], alt[7])]);
