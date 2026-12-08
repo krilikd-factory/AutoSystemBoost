@@ -4732,6 +4732,7 @@
   "dbg_send_none": "Nenhum asbdiag ou log infinito para enviar",
   "dbg_send_big": "O arquivo passa de 19 MB, grande demais para o bot",
   "dbg_send_failed": "Não foi possível empacotar os logs",
+  "dbg_send_packing": "A compactar o asbdiag e o registo infinito · aguarde",
   "dbg_send_saved": "Salvo: %s – anexe no tópico Bugs ou no privado do bot de logs",
   "dbg_send_reused": "Sem logs novos desde %s – anexe se ainda não enviou",
   "con_grp_audio_out": "Saída e volume",
@@ -6517,5 +6518,9 @@
   "lr_sv_better": "melhor",
   "lr_sv_worse": "pior",
   "lr_sv_same": "dentro do ruído",
-  "lr_sv_few": "poucas gravações"
+  "lr_sv_few": "poucas gravações",
+  "lr_kpi_norm": "habitual para este modelo {r}",
+  "log_menu_iid": "Número de instalação anónimo {id} · repor",
+  "log_menu_iid_confirm": "Toque de novo para um novo número anónimo",
+  "log_menu_iid_new": "Novo número anónimo: {id}"
 }

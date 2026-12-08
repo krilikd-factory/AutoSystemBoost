@@ -1,0 +1,44 @@
+# ASB eternal log plan U5: usual range of each key figure per model (25th-75th percentile).
+# Counted by records; a model and figure need at least 8. Made by ASB-logs scripts/model_norms.py.
+# model	figure	n	lo	median	hi
+CPH2691	asb_cost	37	3166	3682	4269
+CPH2691	bt	10	0	0	1.71
+CPH2691	heat	64	61	67	71
+CPH2691	idle	20	3.72	5.65	7.12
+CPH2691	screen_media	20	13.4	16.9	19.8
+CPH2691	screen_use	25	12.4	15.3	18.7
+CPH2691	smooth	51	2.5	3.1	3.8
+CPH2691	smooth_wake	33	5.7	6.5	7
+CPH2691	stability	46	0	0	0
+CPH2691	throttle	35	8.75	12	18.2
+CPH2745	asb_cost	20	1291	1591	2849
+CPH2745	bt	11	0	0.45	1
+CPH2745	heat	25	53	60	67
+CPH2745	idle	16	0.55	0.85	1.6
+CPH2745	night	9	0.3	0.6	0.6
+CPH2745	screen_media	15	5.8	8.8	11.9
+CPH2745	screen_use	18	4.65	6.35	6.9
+CPH2745	smooth	22	1.42	1.75	3.97
+CPH2745	smooth_wake	16	2.27	2.75	4
+CPH2745	stability	24	0	0	0
+CPH2745	throttle	19	0.9	3.2	5.15
+CPH2769	asb_cost	19	1472	1728	2276
+CPH2769	bt	12	1.35	2.25	3.05
+CPH2769	heat	26	50.2	54.5	60.5
+CPH2769	idle	17	1.4	2.5	2.9
+CPH2769	screen_media	17	5.1	6.7	7.2
+CPH2769	screen_use	19	5.65	7.4	8
+CPH2769	smooth	24	1.58	2	2.23
+CPH2769	smooth_wake	21	2.7	3.1	3.2
+CPH2769	stability	23	0	0	0
+CPH2769	throttle	16	0.97	2.45	4.25
+PLQ110	asb_cost	16	1296	2007	2421
+PLQ110	heat	25	55	57	62
+PLQ110	idle	15	0.8	1.2	1.55
+PLQ110	night	8	0.5	0.65	0.75
+PLQ110	screen_media	13	5.8	7.8	10
+PLQ110	screen_use	14	7.73	7.95	8.55
+PLQ110	smooth	23	0.9	1.1	1.2
+PLQ110	smooth_wake	13	1.4	1.7	2.1
+PLQ110	stability	21	0	0	0
+PLQ110	throttle	12	0.88	1	1.8

@@ -4732,6 +4732,7 @@
   "dbg_send_none": "Tidak ada asbdiag atau log tanpa batas",
   "dbg_send_big": "Arsip lebih dari 19 MB, terlalu besar untuk bot",
   "dbg_send_failed": "Gagal mengemas log",
+  "dbg_send_packing": "Mengemas asbdiag dan log tanpa batas · harap tunggu",
   "dbg_send_saved": "Tersimpan: %s – lampirkan di topik Bugs atau di pesan pribadi bot log",
   "dbg_send_reused": "Tidak ada log baru sejak %s – lampirkan jika belum dikirim",
   "con_grp_audio_out": "Keluaran & volume",
@@ -6517,5 +6518,9 @@
   "lr_sv_better": "lebih baik",
   "lr_sv_worse": "lebih buruk",
   "lr_sv_same": "dalam batas derau",
-  "lr_sv_few": "rekaman terlalu sedikit"
+  "lr_sv_few": "rekaman terlalu sedikit",
+  "lr_kpi_norm": "biasa untuk model ini {r}",
+  "log_menu_iid": "Nomor instalasi anonim {id} · atur ulang",
+  "log_menu_iid_confirm": "Ketuk lagi untuk nomor anonim baru",
+  "log_menu_iid_new": "Nomor anonim baru: {id}"
 }

@@ -461,6 +461,31 @@ asb_tw_camera_tuning() {
         && asb_log "camera: captured stock baseline from $_cam_rescue (installer had skipped it)"
       break
     done
+    # test38: a stock baseline without a module copy graded nothing, every pass ended "applied
+    # unchanged" and the card stayed "not applied" (13R field log). Put the module copy back
+    # from that stock baseline; the grade below then has a file to work on, and the module
+    # mount brings it in front of the camera.
+    _cam_have=0
+    for _cam_mc in "$_md/odm/etc/camera/conf_tuning_params.json" \
+                   "$_md/system/vendor/odm/etc/camera/conf_tuning_params.json" \
+                   "$_md/system/odm/etc/camera/conf_tuning_params.json"; do
+      [ -f "$_cam_mc" ] && { _cam_have=1; break; }
+    done
+    if [ "$_cam_have" = 0 ]; then
+      for _cam_rescue in /odm/etc/camera/conf_tuning_params.json \
+                         /vendor/odm/etc/camera/conf_tuning_params.json; do
+        _cam_rb="$ASB_TWEAK_BASE_DIR/$(printf '%s' "${_cam_rescue#/vendor/}" | sed 's|^/||' | tr '/' '_').asbbase"
+        [ -f "$_cam_rb" ] && asb_tw_cam_stock "$_cam_rb" || continue
+        case "$_cam_rescue" in
+          /vendor/*) _cam_mc="$_md/system/vendor/odm/etc/camera/conf_tuning_params.json" ;;
+          *) _cam_mc="$_md/odm/etc/camera/conf_tuning_params.json" ;;
+        esac
+        mkdir -p "${_cam_mc%/*}" 2>/dev/null
+        cp -f "$_cam_rb" "$_cam_mc" 2>/dev/null \
+          && asb_log "camera: module copy restored from the stock baseline ($_cam_mc)"
+        break
+      done
+    fi
   fi
 
   for _cf in "$_md/odm/etc/camera/conf_tuning_params.json" \

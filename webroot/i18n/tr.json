@@ -4732,6 +4732,7 @@
   "dbg_send_none": "Gönderilecek asbdiag veya sonsuz log yok",
   "dbg_send_big": "Arşiv 19 MB’tan büyük, log botu için fazla",
   "dbg_send_failed": "Loglar paketlenemedi",
+  "dbg_send_packing": "asbdiag ve sonsuz günlük paketleniyor · lütfen bekleyin",
   "dbg_send_saved": "Kaydedildi: %s – Bugs konusuna ya da log botuna özelden ekleyin",
   "dbg_send_reused": "%s sonrası yeni log yok – gönderilmediyse onu ekleyin",
   "con_grp_audio_out": "Çıkış ve ses",
@@ -6517,5 +6518,9 @@
   "lr_sv_better": "daha iyi",
   "lr_sv_worse": "daha kötü",
   "lr_sv_same": "gürültü içinde",
-  "lr_sv_few": "kayıt az"
+  "lr_sv_few": "kayıt az",
+  "lr_kpi_norm": "bu model için olağan {r}",
+  "log_menu_iid": "Anonim kurulum numarası {id} · sıfırla",
+  "log_menu_iid_confirm": "Yeni anonim numara için tekrar dokunun",
+  "log_menu_iid_new": "Yeni anonim numara: {id}"
 }

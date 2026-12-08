@@ -1909,12 +1909,19 @@ static int writer_apply_caps(const asb_profile_caps_t *caps, int force, asb_stat
          * Cap the declared scaling_max at a sane gaming ceiling so we never ask higher than
          * the vendor will honour.
          */
+        /* Not in Performance (test38). The premise is a vendor PowerHAL holding the clock near
+         * 2.2 GHz, and in Performance cpu_vendor_unlock=perf hands those vendor ceilings back to
+         * the hardware maximum - so 2400000 became ASB's own cut: every cluster of a Snapdragon
+         * 8 Elite at 2.4 GHz in GAMING, the prime at about 56 % of its 4.32 GHz, below the MODERATE
+         * rail of the same profile. The thermal overlay, the hot guard and the kernel's and
+         * vendor's thermal limits still bound GAMING there. Other profiles are unchanged. */
+        const int gaming_ceiling = fsm_profile_is_performance ? 0 : g_asb_cfg.gaming_cpu_max_ceiling_khz;
         int cmax[3];
         for (int _k = 0; _k < 3; _k++) {
             cmax[_k] = caps->cpu_max[_k];
-            if (state == ASB_STATE_GAMING && g_asb_cfg.gaming_cpu_max_ceiling_khz > 0
-                && cmax[_k] > g_asb_cfg.gaming_cpu_max_ceiling_khz) {
-                cmax[_k] = g_asb_cfg.gaming_cpu_max_ceiling_khz;
+            if (state == ASB_STATE_GAMING && gaming_ceiling > 0
+                && cmax[_k] > gaming_ceiling) {
+                cmax[_k] = gaming_ceiling;
             }
             if ((manual_replay || (manual_lift && g_writer_class_lift > 0 && !g_unlock_lift_now)) &&
                 cmax[_k] > 0 && g_cpu_max_paths[_k][0]) {
@@ -2086,8 +2093,9 @@ static int writer_apply_caps(const asb_profile_caps_t *caps, int force, asb_stat
         if (g_cpu_max_paths[slot][0] &&
             strcmp(g_cpu_all_max_paths[j], g_cpu_max_paths[slot]) == 0) continue;
         int target = caps->cpu_max[slot];
-        /* same gaming cool-clamp as the representative paths above */
-        if (state == ASB_STATE_GAMING && g_asb_cfg.gaming_cpu_max_ceiling_khz > 0
+        /* same gaming cool-clamp as the representative paths above (not in Performance) */
+        if (state == ASB_STATE_GAMING && !fsm_profile_is_performance &&
+            g_asb_cfg.gaming_cpu_max_ceiling_khz > 0
             && target > g_asb_cfg.gaming_cpu_max_ceiling_khz) {
             target = g_asb_cfg.gaming_cpu_max_ceiling_khz;
         }
@@ -2266,7 +2274,29 @@ skip_cpu_caps: ;
 
     int gpu_vendor_backoff = gpu_vendor_override_backoff_active();
     int _gmax_pl_this_tick = -1;   /* pwrlevel ceiling written on this pass, for the re-check below */
-    if (!gpu_vendor_backoff && (force || caps->gpu_max_pct != g_wcache.gpu_max_pct)) {
+    /* The ceiling, like the floor below, is checked against the device (Hz devfreq only).
+     * It was written only when the wanted percent changed, so a lower max_freq left by
+     * another writer - the shell's compounding profile cap (gpu_cap lease 160000000 on an
+     * Adreno 830 whose table tops at 1100000000) - stayed through every profile switch whose
+     * percent happened to match. Only a ceiling BELOW ours is put back, at most every 30 s:
+     * a vendor or thermal limit still wins inside the kernel (devfreq QoS), this only renews
+     * ASB's own request. */
+    int _gpu_max_drifted = 0;
+    if (!g_gpu_uses_pwrlevel && g_gpu_max_path[0] && g_gpu_freq_table_len > 0 &&
+        caps->gpu_max_pct > 0 && caps->gpu_max_pct == g_wcache.gpu_max_pct) {
+        static time_t _gmd_ts = 0;
+        time_t _gmd_now = time(NULL);
+        if (_gmd_ts == 0 || _gmd_now < _gmd_ts || _gmd_now - _gmd_ts >= 30) {
+            _gmd_ts = _gmd_now;
+            long _want_eff = 0;
+            for (int k = 0; k < g_gpu_freq_table_len; k++)
+                if (g_gpu_freq_table[k] <= gmax && g_gpu_freq_table[k] > _want_eff)
+                    _want_eff = g_gpu_freq_table[k];
+            long _cur_gmax = sysfs_read_long(g_gpu_max_path, -1);
+            if (_want_eff > 0 && _cur_gmax > 0 && _cur_gmax < _want_eff) _gpu_max_drifted = 1;
+        }
+    }
+    if (!gpu_vendor_backoff && (force || caps->gpu_max_pct != g_wcache.gpu_max_pct || _gpu_max_drifted)) {
         int gpu_ok = 0;
         if (g_gpu_max_path[0]) {
             if (g_gpu_uses_pwrlevel) {

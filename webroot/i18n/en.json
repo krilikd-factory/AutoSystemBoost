@@ -4543,6 +4543,7 @@
   "dbg_send_none": "No asbdiag or infinite log to send",
   "dbg_send_big": "The archive is over 19 MB, too big for the log bot",
   "dbg_send_failed": "Could not pack the logs",
+  "dbg_send_packing": "Packing asbdiag and the infinite log · please wait",
   "dbg_send_saved": "Saved %s - attach it in the Bugs topic or in a DM to the log bot",
   "dbg_send_reused": "No new logs since %s - attach it if it was not sent yet",
   "con_grp_audio_out": "Output & volume",
@@ -6328,5 +6329,9 @@
   "lr_sv_better": "better",
   "lr_sv_worse": "worse",
   "lr_sv_same": "within noise",
-  "lr_sv_few": "too few recordings"
+  "lr_sv_few": "too few recordings",
+  "lr_kpi_norm": "usual for this model {r}",
+  "log_menu_iid": "Anonymous install number {id} · reset",
+  "log_menu_iid_confirm": "Tap again for a new anonymous number",
+  "log_menu_iid_new": "New anonymous number: {id}"
 }
