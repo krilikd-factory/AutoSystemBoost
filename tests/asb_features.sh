@@ -20488,7 +20488,7 @@ echo apply >> "$F/apply.log"
 S
 chmod 755 "$T/bin/apply"
 nt() { MODDIR="$T/mod" ASB_NT_DIR="$T/st" ASB_NT_PROC="$P" ASB_NT_NET="$T/net" ASB_NT_IP="$T/bin/ip" ASB_NT_TC="$T/bin/tc" \
-  ASB_NT_PING="$T/bin/ping" ASB_NT_CLIENT="sh $T/bin/get" ASB_NT_APPLY="$T/bin/apply" ASB_NT_CFGW="$ROOT/runtime/asb_config_safe.sh" \
+  ASB_NT_PING="$T/bin/ping" ASB_NT_CLIENT="sh $T/bin/get" ASB_NT_APPLY="$T/bin/apply" ASB_NT_CFGW="${NT_CFGW:-$ROOT/runtime/asb_config_safe.sh}" \
   ASB_CONFIG_STATE="$T/cs" ASB_NT_SNAP="$T/cs/snapshot" ASB_NT_PICK="$T/pick" ASB_NT_NO_WATCH=1 ASB_NT_PING_DELAY=0 ASB_NT_NOW=7000 \
   sh "$S" "$@"; }
 cfg() { sed -n "s/^$1=//p" "$T/mod/config/governor.conf" | head -n 1; }
@@ -20607,6 +20607,31 @@ printf 'cubic|*|16000 20000\nbbr|fq|32000 40000\nbbr|*|20000\nwestwood|*|20000\n
 o="$(nt run || true)"; rm -f "$F/apply_broken"
 has "$o" 'nt|result|failed|apply_mismatch|wifi'
 [ "$(cfg net_congestion_wifi)" = auto ] && [ "$(cfg net_qdisc_wifi)" = auto ] || fail 'a failed apply kept the keys'
+# 9b. a refusal keeps the writer's reason (test39: a bare config_refused on mobile data), and a
+# busy writer (config lock) gets one more try instead of failing the whole run
+reset_link
+printf 'cubic|*|16000 20000\nbbr|fq|32000 40000\nbbr|*|20000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+cp "$T/mod/config/governor.conf" "$T/conf.keep"
+grep -m1 '^net_per_network=' "$T/conf.keep" >> "$T/mod/config/governor.conf"
+o="$(nt run || true)"; cp "$T/conf.keep" "$T/mod/config/governor.conf"
+has "$o" 'nt|result|failed|config_refused|wifi'
+printf '%s\n' "$o" | grep -q '^nt|refused|7000|duplicate key in config: net_per_network$' || fail "refusal reason not kept: $o"
+[ "$(cfg net_congestion_wifi)" = auto ] || fail 'a refused write changed a key'
+[ ! -e "$T/st/win_wifi" ] || fail 'a refused write left a Smart winner'
+reset_link
+printf 'cubic|*|16000 20000\nbbr|fq|32000 40000\nbbr|*|20000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+cat > "$T/bin/busyw" <<S
+#!/bin/sh
+if [ ! -e "$T/busy.once" ]; then : > "$T/busy.once"; echo 'asb_config_safe: config lock timeout' >&2; exit 1; fi
+exec sh "$ROOT/runtime/asb_config_safe.sh" "\$@"
+S
+rm -f "$T/busy.once"
+o="$(NT_CFGW="$T/bin/busyw" ASB_NT_RETRY_S=0 nt run || true)"
+has "$o" 'nt|result|applied|clear_winner|wifi'
+[ -e "$T/busy.once" ] || fail 'the busy writer was not met'
+printf '%s\n' "$o" | grep -q '^nt|refused|' && fail "a retried write left a refusal: $o"
+[ "$(cfg net_congestion_wifi)" = bbr ] || fail 'the retried write did not keep the winner'
+o="$(nt revert || true)"; [ "$(cfg net_congestion_wifi)" = auto ] || fail 'revert after the retried write'
 
 # 10. one run at a time; a lock of a dead run is taken over
 reset_link

@@ -279,6 +279,7 @@ _status() {
   echo "nt|host|$HOST"
   echo "nt|limits|$BYTES_WIFI|$BYTES_MOBILE|$ROUNDS|$MAX_WIFI|$MAX_MOBILE|$LIMIT"
   [ -s "$D/orig.conf" ] && echo 'nt|revertable|1' || echo 'nt|revertable|0'
+  [ -s "$D/refused" ] && echo "nt|refused|$(head -n 1 "$D/refused")"
   # win|kind|ramp|queue|Smart applies the ramp|Smart applies the queue; smart|profile is Smart|link now|in force now
   _sm=0; _smart && [ "$(_cfg net_per_network)" != 1 ] && _sm=1
   _sn="$(_kind "$(_dev)")" _so=0
@@ -303,7 +304,20 @@ _out() { echo "nt|result|$1|$2|${KIND:-none}"; [ -n "${3:-}" ] && _save "$KIND" 
 # --- the settings ------------------------------------------------------------------------------------------
 _apply() { if [ -n "${ASB_NT_APPLY:-}" ]; then $ASB_NT_APPLY >/dev/null 2>&1; else MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_apply.sh" >/dev/null 2>&1; fi; }
 # A button choice like a WebUI one: through the one writer, into the snapshot that keeps user choices.
-_write() { sh "$CFGW" set-many --snapshot "$SNAP" "$@" >/dev/null 2>&1; }
+# A busy writer (another ASB change holding the config lock) gets one more try; a refusal keeps the
+# writer's own reason in $D/refused, so the card and asbdiag say why instead of a bare code (test39).
+_write() {
+  _wn=0
+  while :; do
+    if sh "$CFGW" set-many --snapshot "$SNAP" "$@" >/dev/null 2>"$D/write.err"; then rm -f "$D/write.err" "$D/refused"; return 0; fi
+    _wn=$((_wn + 1))
+    grep -q 'lock' "$D/write.err" 2>/dev/null && [ "$_wn" -lt 2 ] && { sleep "${ASB_NT_RETRY_S:-2}" 2>/dev/null; continue; }
+    break
+  done
+  _wm="$(sed -n 's/^asb_config_safe: //p' "$D/write.err" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9_ .:=-' | cut -c1-120)"
+  printf '%s|%s\n' "$(_now)" "${_wm:-no_reason}" > "$D/refused" 2>/dev/null
+  rm -f "$D/write.err"; return 1
+}
 # What ASB had before the first tune: the four per-link keys, the system-wide ramp and the queue of
 # each link kind as the first tune of that kind found it.
 _orig_keep() {
@@ -369,6 +383,7 @@ cmd_run() {
   _lock || { echo 'nt|result|busy|busy|none'; return 1; }
   trap '_restore; rm -f "$D/meas.$$" "$D/samples.$$" "$D/plan.$$" "$D/bytes.$$"; _unlock' EXIT
   trap 'exit 130' HUP INT TERM
+  rm -f "$D/refused"
   KIND=none
   _link || { _out refused no_network; return 1; }
   [ "$KIND" = other ] && { _out refused other_link; return 1; }

@@ -4616,7 +4616,7 @@ if [ "${_sq:-0}" -gt 0 ] 2>/dev/null; then
 fi
 _txn=/data/adb/asb/config_last_txn
 if [ -r "$_txn" ]; then
-  NOTE "last config transaction: class=$(_rget result_class "$_txn") key=$(_rget key "$_txn") pre_epoch=$(_rget pre_epoch "$_txn") post_epoch=$(_rget post_epoch "$_txn") reload=$(_rget reload_accepted "$_txn") recovery=$(_rget recovery "$_txn") lock_owner=$(_rget lock_owner "$_txn") lock_owner_state=$(_rget lock_owner_state "$_txn") lock_age=$(_rget lock_age "$_txn") lock_recovered=$(_rget lock_recovered "$_txn")"
+  NOTE "last config transaction: class=$(_rget result_class "$_txn") reason=$(_rget reason "$_txn" | tr -cd "A-Za-z0-9_ .:=-" | cut -c1-120) key=$(_rget key "$_txn") pre_epoch=$(_rget pre_epoch "$_txn") post_epoch=$(_rget post_epoch "$_txn") reload=$(_rget reload_accepted "$_txn") recovery=$(_rget recovery "$_txn") lock_owner=$(_rget lock_owner "$_txn") lock_owner_state=$(_rget lock_owner_state "$_txn") lock_age=$(_rget lock_age "$_txn") lock_recovered=$(_rget lock_recovered "$_txn")"
 else
   NOTE "last config transaction: none recorded yet"
 fi
@@ -6161,7 +6161,7 @@ NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(_s3h asb_readou
 # kbit/s|ms in force, then kept, and the chains tried. No address, network name or interface.
 # win|kind|ramp|queue|Smart applies ramp|queue; smart|1 = the Smart profile, then the link now and whether its tuned chain is in force.
 _s3nt="$(_s3h asb_net_tune.sh status | tr ' ' '\n')"
-NOTE "best network chain (N7): $(printf '%s\n' "$_s3nt" | grep -E '^nt\|(last|revertable|win)\|' | tr '\n' ' ')· $(printf '%s\n' "$_s3nt" | sed -n 's/^nt|smart|1|\([a-z]*\)|1$/Smart applies the tuned chain now (\1)/p; s/^nt|smart|1|\([a-z]*\)|0$/Smart: no tuned chain in force for \1, profile value/p; s/^nt|smart|0|.*/not Smart: a tuned chain only where applied as a setting/p')"
+NOTE "best network chain (N7): $(printf '%s\n' "$_s3nt" | grep -E '^nt\|(last|revertable|win|refused)\|' | tr '\n' ' ')· $(printf '%s\n' "$_s3nt" | sed -n 's/^nt|smart|1|\([a-z]*\)|1$/Smart applies the tuned chain now (\1)/p; s/^nt|smart|1|\([a-z]*\)|0$/Smart: no tuned chain in force for \1, profile value/p; s/^nt|smart|0|.*/not Smart: a tuned chain only where applied as a setting/p')"
 NOTE "charging pause and quiet night charging (B2/B6): $(_s3h asb_charge_extra.sh status)"
 NOTE "night dim (E4): mode=$(cfg feel_night_dim) · Extra dim now $(settings get secure reduce_bright_colors_activated 2>/dev/null) · $([ -f /data/adb/asb/night_dim.ledger ] && echo 'held by ASB' || echo 'not held')"
 NOTE "back gesture and status bar (I4): left=$(cfg ui_back_left) right=$(cfg ui_back_right) icons=$(cfg ui_statusbar_icons) · live $(settings get secure back_gesture_inset_scale_left 2>/dev/null)/$(settings get secure back_gesture_inset_scale_right 2>/dev/null)"
