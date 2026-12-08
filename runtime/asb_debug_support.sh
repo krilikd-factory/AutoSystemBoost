@@ -1252,6 +1252,27 @@ bundle_share() {
   return 0
 }
 
+# Eternal log plan C4: the anonymous install number (16 random hex digits, made once, kept in the
+# ASB data folder, never derived from phone data). The recorder writes it into each capture
+# (tools/logkit: lk_install_id, same file); the bundle names it; "reset" makes a new one.
+install_id_file() { printf '%s' "${ASB_INSTALL_ID_FILE:-/data/adb/asb/install_id}"; }
+install_id_get() {
+  _iif="$(install_id_file)"
+  _iiv=""; [ -r "$_iif" ] && _iiv="$(tr -dc '0-9a-f' < "$_iif" 2>/dev/null | cut -c1-16)"
+  if [ "${#_iiv}" != 16 ]; then
+    _iiv="$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -dc '0-9a-f' | cut -c1-16)"
+    [ "${#_iiv}" = 16 ] || return 1
+    mkdir -p "${_iif%/*}" 2>/dev/null
+    printf '%s\n' "$_iiv" > "$_iif.tmp" 2>/dev/null && mv -f "$_iif.tmp" "$_iif" 2>/dev/null
+  fi
+  printf '%s' "$_iiv"
+}
+install_id_cmd() {
+  if [ "${1:-}" = reset ]; then rm -f "$(install_id_file)" 2>/dev/null; fi
+  _iiv="$(install_id_get)" || { echo 'error=install_id_failed'; return 1; }
+  echo "install_id=$_iiv"
+}
+
 bundle_id_new() {
   _bir="$(od -An -N4 -tx1 /dev/urandom 2>/dev/null | tr -dc '0-9a-f')"
   [ -n "$_bir" ] || _bir="$(printf '%08x' "$(( $$ * 2654435761 % 4294967296 ))")"
@@ -1295,6 +1316,7 @@ bundle_logs() {
     echo "created=$(date '+%Y-%m-%d %H:%M:%S %z' 2>/dev/null)"
     echo "asb_version=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
     echo "device=$(prop_get ro.product.model)"
+    echo "install_id=$(install_id_get 2>/dev/null)"
     echo "diag=${_d##*/}"
     echo "log=${_l##*/}"
     echo "log_kb=${_lb:-0}"
@@ -1393,5 +1415,7 @@ case "${1:-status}" in
   bundle-check) bundle_check ;;
   bundle) bundle_logs ;;
   bundle-share) bundle_share "${2:-}" ;;
+  install-id) install_id_cmd ;;
+  install-id-reset) install_id_cmd reset ;;
   *) echo 'error=bad_action'; exit 64 ;;
 esac

@@ -62,6 +62,14 @@ asb_setting_read_baseline() {
     esac
 }
 
+# test38: the `content` fallback only while the system is up. A field log had 8 `content`
+# crashes (SIGSEGV) at shutdown, when `settings` already fails and the provider is going away;
+# a failed `settings` call then is the shutdown, not a reason to try the provider directly.
+_asb_set_provider_ok() {
+  [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ] || return 1
+  [ -z "$(getprop sys.powerctl 2>/dev/null)" ]
+}
+
 asb_set_get() {   # $1=namespace $2=key
   _r="$(command settings get "$1" "$2" 2>/dev/null)"
   if _asb_set_clean "$_r" >/dev/null 2>&1; then
@@ -69,6 +77,7 @@ asb_set_get() {   # $1=namespace $2=key
     return 0
   fi
   # Fallback: query the provider directly. Its output is "Row: 0 value=X", so pull the tail.
+  _asb_set_provider_ok || { printf ''; return 0; }
   _r="$(content query --uri "content://settings/$1" --where "name='$2'" 2>/dev/null \
         | sed -n 's/.*value=\(.*\)$/\1/p' | head -1)"
   case "$_r" in
@@ -83,6 +92,7 @@ asb_set_put() {   # $1=namespace $2=key $3=value
   if [ "$(asb_set_get "$1" "$2")" = "$3" ]; then
     return 0
   fi
+  _asb_set_provider_ok || return 1
   content insert --uri "content://settings/$1" \
     --bind name:s:"$2" --bind value:s:"$3" >/dev/null 2>&1
   [ "$(asb_set_get "$1" "$2")" = "$3" ]
@@ -91,6 +101,7 @@ asb_set_put() {   # $1=namespace $2=key $3=value
 asb_set_del() {   # $1=namespace $2=key
   command settings delete "$1" "$2" >/dev/null 2>&1
   [ -z "$(asb_set_get "$1" "$2")" ] && return 0
+  _asb_set_provider_ok || return 1
   content delete --uri "content://settings/$1" --where "name='$2'" >/dev/null 2>&1
   [ -z "$(asb_set_get "$1" "$2")" ]
 }

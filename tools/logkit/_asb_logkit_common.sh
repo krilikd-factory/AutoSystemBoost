@@ -44,6 +44,20 @@ lk_resolve_outbase() {
 lk_have() { command -v "$1" >/dev/null 2>&1; }
 
 lk_get_prop() { getprop "$1" 2>/dev/null; }
+# Eternal log plan C4: an anonymous install number - 16 random hex digits made once on this phone,
+# kept in the ASB data folder, never derived from the serial or any other phone data. It lets the
+# log summary count phones instead of logs. "Logs -> reset" in the WebUI makes a new one.
+lk_install_id() {
+  _iid_f="${ASB_INSTALL_ID_FILE:-/data/adb/asb/install_id}"
+  _iid=""; [ -r "$_iid_f" ] && _iid="$(tr -dc '0-9a-f' < "$_iid_f" 2>/dev/null | cut -c1-16)"
+  if [ "${#_iid}" != 16 ]; then
+    _iid="$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -dc '0-9a-f' | cut -c1-16)"
+    [ "${#_iid}" = 16 ] || return 0
+    mkdir -p "${_iid_f%/*}" 2>/dev/null
+    printf '%s\n' "$_iid" > "$_iid_f.tmp" 2>/dev/null && mv -f "$_iid_f.tmp" "$_iid_f" 2>/dev/null
+  fi
+  printf '%s' "$_iid"
+}
 
 lk_status_json() {
   # One governor status per recorder tick (asb_log_full_day.sh fills LK_TICK_STATUS_JSON and
@@ -81,6 +95,7 @@ lk_probe_env() {
     echo "# capture"
     echo "moddir:          ${LK_MODDIR:-$MODDIR}"
     echo "module_version:  $(sed -n 's/^version=//p' "${LK_MODDIR:-$MODDIR}/module.prop" 2>/dev/null | head -1)"
+    echo "install_id:      $(lk_install_id)"
     echo ""
     echo "# os"
     echo "android_release: $(lk_get_prop ro.build.version.release)"
@@ -1994,7 +2009,10 @@ lk_capture_perf_trace_row() {
   _p6max=$(_f "$_prime_pol/scaling_max_freq")
   _gb="$LK_GPU_NOW"
   _gclk=$(_f /sys/class/kgsl/kgsl-3d0/gpuclk)
-  _gmax=$(_f /sys/class/kgsl/kgsl-3d0/max_gpuclk)
+  # The ceiling in force is devfreq/max_freq (where ASB and the governor write it);
+  # max_gpuclk can keep the hardware top and showed 1100 MHz under a 484 MHz cap.
+  _gmax=$(_f /sys/class/kgsl/kgsl-3d0/devfreq/max_freq)
+  [ -n "$_gmax" ] || _gmax=$(_f /sys/class/kgsl/kgsl-3d0/max_gpuclk)
   _gmin=$(_f /sys/class/kgsl/kgsl-3d0/min_gpuclk)
   _ggov=$(_f /sys/class/kgsl/kgsl-3d0/devfreq/governor)
   # Fall back to the pwrlevel interface where devfreq is absent.
@@ -4584,6 +4602,12 @@ lk_init() {
     lk_snapshot_state "reboot_$(date +%s)"
   else
     lk_probe_env
+    # Eternal log plan P7: most logs reached the group as this folder zipped by hand in a file
+    # manager - no asbdiag and no report. The note says where the full set comes from.
+    [ "$LK_SCENARIO" = full_day ] && printf '%s\n' \
+      'Не архивируйте эту папку вручную. В ASB WebUI: Логи -> «Отправить логи» - запись со всеми эпохами, asbdiag и отчёт одним архивом.' \
+      'Do not zip this folder by hand. In the ASB WebUI: Logs -> "Send logs" packs the record with all epochs, asbdiag and the report into one archive.' \
+      > "$LK_OUT_DIR/HOW_TO_SEND.txt" 2>/dev/null
     lk_dump_build_manifest
     lk_discover_zones
     lk_snapshot_state "before"

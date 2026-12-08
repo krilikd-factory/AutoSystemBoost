@@ -4732,6 +4732,7 @@
   "dbg_send_none": "No hay asbdiag ni registro infinito",
   "dbg_send_big": "El archivo supera 19 MB, demasiado grande para el bot",
   "dbg_send_failed": "No se pudieron empaquetar los registros",
+  "dbg_send_packing": "Empaquetando asbdiag y el registro infinito · espera",
   "dbg_send_saved": "Guardado: %s – adjúntalo en el tema Bugs o por privado al bot de registros",
   "dbg_send_reused": "No hay registros nuevos desde %s: adjúntalo si aún no lo enviaste",
   "con_grp_audio_out": "Salida y volumen",
@@ -6517,5 +6518,9 @@
   "lr_sv_better": "mejor",
   "lr_sv_worse": "peor",
   "lr_sv_same": "dentro del ruido",
-  "lr_sv_few": "pocas grabaciones"
+  "lr_sv_few": "pocas grabaciones",
+  "lr_kpi_norm": "habitual para este modelo {r}",
+  "log_menu_iid": "Número de instalación anónimo {id} · restablecer",
+  "log_menu_iid_confirm": "Toca otra vez para un número anónimo nuevo",
+  "log_menu_iid_new": "Nuevo número anónimo: {id}"
 }

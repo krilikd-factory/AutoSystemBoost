@@ -306,6 +306,7 @@ static int asb_smart_app_hint_from_pkg(const char *pkg) {
         { "genshin",      ASB_APP_GAMING },
         { "fortnite",     ASB_APP_GAMING },
         { "warzone",      ASB_APP_GAMING },
+        { "carx",         ASB_APP_GAMING },   /* CarX Drift/Street: GPU-heavy racing, missed by every pattern */
         { "minecraft",    ASB_APP_HEAVY  },
         { "roblox",       ASB_APP_HEAVY  },
         { ".browser",     ASB_APP_MEDIUM },

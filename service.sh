@@ -446,6 +446,40 @@ if [ -f "$MODDIR/runtime/asb_config_guard.sh" ]; then
   unset _cg_out
 fi
 
+# test38: Performance moved from the coolest thermal band (48/42, hot guard 58) to the generic
+# one (65/52, hot guard 68 = sustained_temp_ceiling). The installer takes these internal keys
+# from the shipped config, but a restored backup or an imported config brings the old preset
+# back. Values still at the old preset move; anything else is a choice and stays. The pair
+# moves only together: a new exit of 52 against a user's enter of, say, 50 would fail
+# validation (exit must be below enter) and the governor would refuse the whole config.
+# After the config guard, so a restore made by the guard is migrated on the same boot.
+asb_migrate_perf_thermal() {
+  local _c="${1:-$MODDIR/config/governor.conf}"
+  [ -f "$_c" ] || return 0
+  local _e _x _g _sed="" _what=""
+  _e="$(sed -n 's/^[[:space:]]*perf_sustained_temp_enter=//p' "$_c" | head -n 1 | tr -d ' \r')"
+  _x="$(sed -n 's/^[[:space:]]*perf_sustained_temp_exit=//p' "$_c" | head -n 1 | tr -d ' \r')"
+  _g="$(sed -n 's/^[[:space:]]*perf_hot_guard_temp=//p' "$_c" | head -n 1 | tr -d ' \r')"
+  if [ "$_e" = 48 ] && [ "$_x" = 42 ]; then
+    _sed="s/^\([[:space:]]*perf_sustained_temp_enter=\).*/\165/;s/^\([[:space:]]*perf_sustained_temp_exit=\).*/\152/"
+    _what="enter/exit 48/42 -> 65/52"
+  fi
+  if [ "$_g" = 58 ]; then
+    _sed="${_sed:+$_sed;}s/^\([[:space:]]*perf_hot_guard_temp=\).*/\168/"
+    _what="${_what:+$_what, }hot guard 58 -> 68"
+  fi
+  [ -n "$_sed" ] || return 0
+  local _t="$_c.perfmig.$$"
+  if sed "$_sed" "$_c" > "$_t" 2>/dev/null && [ -s "$_t" ] && mv -f "$_t" "$_c" 2>/dev/null; then
+    chmod 644 "$_c" 2>/dev/null || true
+    asb_log "config_migrate: Performance thermal preset $_what"
+  else
+    rm -f "$_t" 2>/dev/null
+    asb_log "config_migrate: WARN Performance thermal band migration failed, config unchanged"
+  fi
+}
+asb_migrate_perf_thermal
+
 # Refresh device facts at boot (read-only; rewrites /data/adb/asb/device_caps.env so it tracks
 # kernel/topology changes between installs).
 (
@@ -2670,10 +2704,16 @@ asb_freq_pick_pct() {
 asb_gpu_pick_pct() {
   _base="/sys/class/kgsl/kgsl-3d0/devfreq"
   [ -d "$_base" ] || return 1
-  _max="$(cat "$_base/max_freq" 2>/dev/null)"
+  _avail="$_base/available_frequencies"
+  # Percent of the HARDWARE maximum, not of max_freq: max_freq holds the cap ASB itself
+  # wrote last, so every apply took a share of the previous cap (44% of 484 MHz -> 222,
+  # then -> 160) and Performance's 100% only re-wrote the old cap. Field: gpu_cap lease
+  # desired=160000000 on an Adreno 830 whose table tops at 1100000000.
+  _max=""
+  [ -r "$_avail" ] && _max="$(tr ' ' '\n' < "$_avail" | grep -v '^$' | sort -n | tail -1)"
+  [ -n "$_max" ] || _max="$(cat "$_base/max_freq" 2>/dev/null)"
   [ -n "$_max" ] || return 1
   _target=$(( _max * $1 / 100 ))
-  _avail="$_base/available_frequencies"
   if [ -r "$_avail" ]; then
     _pick="$(tr ' ' '
 ' < "$_avail" | grep -v '^$' | sort -n | awk -v t="$_target" '
