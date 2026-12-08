@@ -2447,6 +2447,14 @@ if r="$(sh "$E" append device "$STAMP3" 'A' 2>&1)"; then rc=0; else rc=$?; fi
 if r="$(sh "$E" finish device "$STAMP3" 2>&1)"; then rc=0; else rc=$?; fi
 [ "$rc" -eq 5 ] && [ "$r" = error=export_decode_failed ] || fail "malformed base64 finish: rc=$rc $r"
 [ ! -e "$T/logs/asb_device_${STAMP3}.txt" ] && [ ! -e "$T/logs/.asb_device_${STAMP3}.b64" ] || fail "decode failure left output/temp files"
+# Eternal log plan P3: the report page as one HTML file, same prefix, .html, same bounded path.
+STAMP4=20261118_145100
+sh "$E" begin report_html "$STAMP4" '' >/dev/null
+sh "$E" append report_html "$STAMP4" "$(printf '<!doctype html><p>ok</p>' | base64 | tr -d '\n')" >/dev/null
+r="$(sh "$E" finish report_html "$STAMP4")"
+[ "$r" = "$(printf 'status=saved\npath=%s' "$T/logs/asb_report_${STAMP4}.html")" ] || fail "report_html finish: $r"
+[ "$(cat "$T/logs/asb_report_${STAMP4}.html")" = '<!doctype html><p>ok</p>' ] || fail "report_html content"
+[ ! -e "$T/logs/asb_report_${STAMP4}.txt" ] || fail "report_html also wrote a .txt"
 printf 'not a directory\n' > "$T/notdir"
 if r="$(ASB_PAGE_EXPORT_OUTDIR="$T/notdir" sh "$E" begin report "$STAMP" '' 2>&1)"; then rc=0; else rc=$?; fi
 [ "$rc" -eq 5 ] && [ "$r" = error=export_outdir_failed ] || fail "invalid output directory: rc=$rc $r"
@@ -5930,6 +5938,9 @@ fail() { echo "FAIL webui Smart engine badge: $*" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "SKIP webui Smart engine badge: no node"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 grep -q '^#define ASB_SMART_VER         7$' "$D" || fail "native Smart engine is not V7"
+# The badge shows the engine generation (V8: Smart plan stages 0-6), not the store schema (7).
+grep -q '^#define ASB_SMART_ENGINE_GEN  8$' "$D" || fail "Smart engine generation is not 8"
+grep -A20 'smart_engine_ver=%d' "$ROOT/src/asb_governor.c" | grep -q 'ASB_SMART_ENGINE_GEN, ASB_SMART_VER);' || fail "the governor does not report the engine generation for the badge"
 grep -q 'id="smartEngineTag" style="display:none"></span>' "$H" || fail "badge is not empty and initially hidden"
 {
   sed -n '/^function renderSmartSubLine(/,/^}/p' "$H"
@@ -7037,9 +7048,14 @@ EOF
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
     logReportBrief logReportDxT logReportSelfPush logReportDiagnose logReportDiagSection logReportQualityPanel logReportRef logReportDomainRef logReportTipRef logReportDiagRef logReportAppendAnalysis logReportFinalizeLayout logReportRender asbPageJumpClear asbPageJumpActive asbPageJump asbPageReference shQuote \
-    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead; do
+    asbPageClasses asbPageHas asbPageKids asbPageTxt asbPageWarn asbPageText asbPageStamp logReportPhaseIsOn logReportFacts logReportFact logReportWindowsTable logReportTipDomain logReportAttention logReportWatch logReportRawPlus logReportWinWarn logReportSmoothApps logReportZygiskSum logReportLeadPick logReportLights logReportLead logReportKnownApps logReportPkgRe logReportRelabel logReportShortNames logReportLevelBar logReportLayers logReportGovState logReportGapMin logReportHistWhy logReportChgMetrics logReportHistVal logReportMedian logReportSpark logReportChgVerdict logReportWhatChanged logReportCfgName logReportCfgVal logReportCfgMetric logReportTipRepeats logReportAdviceCheck logReportEmptyNotes logReportNavItems logReportNavBuild logReportStackRows logReportTombText logReportKernelSleep logReportIsAudioTag logReportIdleWindow logReportPlural logReportScreenSplit asbPageWidth asbPageLen asbPagePad asbPageWrap asbPageKpiText asbPageBarText logReportKzName logReportStamp logReportStart logReportBuilder logReportSaveHead \
+    logReportKpiName logReportKpiValue logReportKpiQuality logReportKpiSec logReportGoalRow logReportBlindNote logReportSettingsSec logReportEpochWhen logReportEpochBar logReportTevSec logReportTimelineSec logReportSummaryText lrPrivacyOn; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
+  # eternal log plan VL2-VL5: the KPI table, the epoch bar and the settings verdicts.
+  sed -n '/^let _logReportEpoch = /p' "$H"
+  sed -n '/^const LR_KPI_ORDER = /,/];$/p' "$H"
+  for fn in logReportEpochOpen logReportCopySummary; do sed -n "/^async function $fn(/,/^}/p" "$H"; done
   # webui-perf P5: the report builder is a generator driven by logReportRender.
   sed -n '/^const LR_SLICE_MS = /,/^const _lrRenderPerf = /p' "$H"
   sed -n '/^function logReportRenderProgressive(/,/^}/p' "$H"
@@ -14222,6 +14238,7 @@ function mk(tag){
   return e;
 }
 function bfxEl(tag,cls,text){const e=mk(tag);e.className=cls||'';if(text!=null)e.textContent=text;return e;}
+function cfgCardTint(c){return c;}
 function kernelMoreBlock(card,id,nodes){const btn=mk('button');btn.className='kernel-more';card.appendChild(btn);const body=mk('div');body.className='kernel-more-body';body.hidden=true;nodes.forEach(n=>{if(n)body.appendChild(n);});card.appendChild(body);return body;}
 function _el(id){return reg[id]||null;}
 const cats=['dropbox','tombstones','anr','environment','installer','logs','backup','trash','screenshots','coloros'];
@@ -14755,6 +14772,7 @@ function el(tag){const n={tag,children:[],className:'',hidden:false,disabled:fal
 global.document={createElement:el};
 const T=(k,f)=>f;
 function bfxEl(tag,cls,text){const e=el(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function cfgCardTint(c){return c;}
 function kernelMoreBlock(card,id,nodes){const btn=el('button');btn.className='kernel-more';card.appendChild(btn);const body=el('div');body.className='kernel-more-body';body.hidden=true;nodes.forEach(n=>{if(n)body.appendChild(n);});card.appendChild(body);return body;}
 function cfgInfLater(k,fn){fn();}
 function techIcon(){return '<svg/>';} function uiSound(){} let toasts=[];function toast(t,k){toasts.push([t,k]);}
@@ -14860,6 +14878,7 @@ function el(tag){const n={tag,children:[],className:'',disabled:false,style:{},_
 global.document={createElement:el};
 const T=(k,f)=>f; function bfxT(k,f,v){let s=f;Object.keys(v||{}).forEach(x=>{s=s.split('{'+x+'}').join(v[x]);});return s;}
 function bfxEl(tag,cls,text){const e=el(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function cfgCardTint(c){return c;}
 function techIcon(){return '<svg/>';} function uiSound(){} let toasts=[];function toast(t,k){toasts.push([t,k]);}
 function kernelMoreBlock(card,id,nodes){const b=el('button');b.className='kernel-more';card.appendChild(b);const body=el('div');body.className='kernel-more-body';body.hidden=true;nodes.forEach(n=>{if(n)body.appendChild(n);});card.appendChild(body);return body;}
 function cfgHubRepaintIfShowing(){}
@@ -15789,7 +15808,7 @@ assert wb.index("kernelMoreBlock(card, 'wb', [") < wb.index("T('kernel_wb_sub'")
 assert 'kernel-wakeup-card' in wb and 'kernel-controls-actions' in help_fn
 assert '.kernel-more-body[hidden] { display:none; }' in h and '.bfx-btn.is-busy' in h
 assert "bfxEl('div', 'cfg-row bfx-card camtools-card cat-camera')" in h
-assert '.bfx-card.cfg-row.cat-camera .bfx-emblem { --tech-icon:var(--cat); color:var(--cat);' in h
+assert '.bfx-card.cfg-row[class*="cat-"] .bfx-emblem { --tech-icon:var(--cat); color:var(--cat);' in h
 assert "camera: 'Processing, webcam, fast start'" in h
 row = h[h.index('function cfgRenderRow('):h.index('let _cfgSearch')]
 assert "const dBool = it.type === 'bool';" in row and "(dBool ? ['1', '0'] : (it.opts ? cfgOptsFor(it) : Object.keys(dOpt)))" in row
@@ -18319,11 +18338,13 @@ O="$T/out"
 printf '1000\n' > "$O/.capture_start_epoch"; printf '1\n' > "$O/.epoch_id"; printf '%s\n' "$a" > "$O/.capture_identity"
 printf '# phase\nactive\t1000\t1100\n' > "$O/phase_ledger.tsv"
 printf 'old jank baseline\n' > "$O/.jank_pkg_prev"; printf 'old report\n' > "$O/_full_day_report.txt"
-LK_OUT_DIR="$O" sh -c '. "$1"; lk_epoch_archive identity_change' sh "$T/epoch.sh"
+LK_OUT_DIR="$O" ASB_LK_DIGEST_SCRIPT="$ROOT/tools/logkit/asb_fullday_digest.sh" sh -c '. "$1"; lk_epoch_archive identity_change' sh "$T/epoch.sh"
 [ -f "$O/epochs/epoch-001/_full_day_report.txt" ] || fail "old report was not archived"
 [ -f "$O/epochs/epoch-001/.jank_pkg_prev" ] || fail "old hidden baseline was not archived"
 [ ! -e "$O/.jank_pkg_prev" ] && [ ! -e "$O/phase_ledger.tsv" ] || fail "old counters survived in the new root"
-grep -q $'^1\t1000\t[0-9][0-9]*\tidentity_change\t'"$a"$'\tepochs/epoch-001/_full_day_report.txt$' "$O/epoch_history.tsv" || fail "history row"
+grep -q $'^1\t1000\t[0-9][0-9]*\tidentity_change\t'"$a"$'\tepochs/epoch-001/_full_day_report.txt\t' "$O/epoch_history.tsv" || fail "history row"
+# Eternal log plan C7: the closed epoch carries its digest and the build it came from.
+[ -f "$O/epochs/epoch-001/epoch_digest.tsv" ] || fail "closed epoch digest missing"
 LK_OUT_DIR="$O" LK_MODDIR="$T/mod" ASB_LK_KERNEL_VERSION_FILE="$T/kernel_version" ASB_LK_KERNEL_RELEASE=6.12-test \
  sh -c '. "$1"; lk_epoch_begin; [ "$LK_EPOCH_ID" = 2 ] && [ "$LK_CAPTURE_IDENTITY" != "unknown" ]' sh "$T/epoch.sh" || fail "new epoch did not start cleanly"
 [ "$(cat "$O/.epoch_id")" = 2 ] || fail "wrong epoch id"
@@ -19991,7 +20012,7 @@ const nodes={};
 function el(tag){const n={tag,children:[],dataset:{},disabled:false,hidden:false,className:'',value:'',setAttribute(){},appendChild(x){this.children.push(x);if(x.id)nodes[x.id]=x; if(this.tag==='select'&&!this.value)this.value=x.value;},set textContent(v){this.text=String(v);this.children=[]},get textContent(){return this.text||''},get options(){return this.children}}; return n}
 let calls=[], toasts=[], sdk='37', published='1';
 const ctx={console,document:{createElement:el},MD:'/mod',nodes,_el:id=>nodes[id]||null,
-  T:(k,d)=>d,bfxEl:(tag,cls,text)=>{let x=el(tag);x.className=cls||'';if(text!=null)x.textContent=text;return x;},
+  T:(k,d)=>d,bfxEl:(tag,cls,text)=>{let x=el(tag);x.className=cls||'';if(text!=null)x.textContent=text;return x;},cfgCardTint:c=>c,
   techIcon:()=>'',cfgAfterEnter:()=>{},asbPaintYield:async()=>{},shQuote:s=>"'"+s+"'",
   dozePkgOk:p=>/^[A-Za-z0-9_.]+$/.test(p),dozeKeepLabels:()=>({}),toast:(m,t)=>toasts.push([m,t]),
   run:async cmd=>{calls.push(cmd);if(cmd.includes(' status;'))return {errno:0,stdout:'backend=experimental selected=1 policy=ok zygisk_enabled=1 policy_published='+published+'\n__ASB_LIST__\nentry|0|org.example.one\n__ASB_USER__\n0\n__ASB_SDK__\n'+sdk+'\n__ASB_ABI__\narm64-v8a\n'};
@@ -21915,7 +21936,9 @@ H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # Raised again from 2.5 MB for plan stage 5 (goal and memory presets with their preview and
 # revert, own tweaks, app card, seven live cards, about 37 KB of source). A sweep for unused
 # CSS found about 8 KB, most of it built from class prefixes at run time, so nothing was cut.
-if len(H.encode()) > 2540000: bad.append('index.html is %d bytes (budget 2.54 MB of source)' % len(H.encode()))
+# Raised again from 2.54 MB for the eternal log plan (KPI table, epochs, settings verdicts,
+# event timeline, HTML export and private mode: about 38 KB of source with their comments).
+if len(H.encode()) > 2600000: bad.append('index.html is %d bytes (budget 2.6 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)
@@ -21947,7 +21970,7 @@ PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=0 bash "$ROOT/tests/asb_ui.sh" webui_
 grep -q '^SKIP webui logs sheet: no node/playwright' "$T/lax" || fail 'the browser test did not skip without Playwright'
 if PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=1 bash "$ROOT/tests/asb_ui.sh" webui_logs_sheet_runtime > "$T/strict" 2>&1; then fail 'strict mode let a skipped browser test pass'; fi
 grep -q 'FAILED: webui_logs_sheet_runtime skipped its node/browser part' "$T/strict" || fail "strict mode did not say why: $(cat "$T/strict")"
-echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.5 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
+echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.6 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
 )
 
 t_webui_perf_monitor_stream_runtime() (
@@ -22703,6 +22726,158 @@ list="$(awk '/^t_[A-Za-z0-9_]+\(\) \(/ { n = $1; sub(/^t_/, "", n); sub(/\(\).*/
 # shellcheck disable=SC2086
 ASB_UI_WEBROOT="$W" bash "$ROOT/tests/asb_ui.sh" $list || fail "browser tests on the built webroot"
 echo "PASS webui build: app.js minified with defer and one tag in page/script/translations, registry rows and top-level functions kept, a broken source restored, mixed builds ask to reopen, $(printf '%s\n' "$list" | wc -l) browser tests pass on the built webroot"
+)
+
+t_eternal_log_plan_runtime() (
+# Eternal log plan (07.12): the digest's second pass adds key figures (kpi) with a window and
+# a quality mark, the signal passport and blind spots, the settings snapshot, the closed
+# epochs, the scenario and "next time" lines, the day strip and the tweak event journal -
+# without changing a single line of the first pass. The report page parses and shows them,
+# and the goal of a recording is saved through asb_debug_support.sh.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+D="$ROOT/tools/logkit/asb_fullday_digest.sh"
+S="$ROOT/runtime/asb_debug_support.sh"
+fail() { echo "FAIL eternal log plan: $*" >&2; exit 1; }
+for f in "$D" "$S" "$ROOT/tools/logkit/_asb_logkit_common.sh" "$ROOT/tools/logkit/asb_log_full_day.sh"; do sh -n "$f" || fail "syntax: $f"; done
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+NOW=$(date +%s); B=$((NOW - 6 * 3600))
+CAP="$T/asb_log_full_day_777"; mkdir -p "$CAP/epochs/epoch-001" "$T/state"
+{ echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|x|cpu'
+  i=0; while [ $i -lt 72 ]; do
+    t=$((B + i * 300)); scr=0; [ $i -ge 60 ] && scr=1
+    echo "$t|d|IDLE|smart|$scr|$((90 - i / 6))|-40|4100000|0|$((35 + scr * 10))"; i=$((i + 1)); done; } > "$CAP/battery_trace.txt"
+printf 'idle\t%s\t%s\t90\t82\t31\t29\t400\t0\t0\t0\t10\t45\t0\t0\t0\n' "$B" "$((B + 18000))" > "$CAP/phase_ledger.tsv"
+printf 'active\t%s\t%s\t82\t78\t41\t35\t2100\t55\t0\t0\t-1\t420\t0\t0\t0\n' "$((B + 18000))" "$((B + 21600))" >> "$CAP/phase_ledger.tsv"
+printf '# file\tkey\tvalue\tstock\n# schema=9\nprofile\tcurrent_profile\tsmart\t-\ngovernor\tDOZE_KEEP\tlist:4\tlist:2\nfeatures\tAPP_FREEZER\t1\t0\n' > "$CAP/settings_snapshot.tsv"
+printf '# signal\tstate\tsource\tnote\ncpu_temp\tok\tzone7\t-\ngpu_load\tmissing\t-\tno_node\nfull_capacity\tok\tsysfs\tmah=5000,design_mah=5000\n' > "$CAP/signal_passport.tsv"
+printf 'goal=night\n' > "$CAP/capture_goal.txt"
+printf '%s\tdsp\tmusic_start_effect\t300\tok\n%s\tdsp\tmusic_start_effect\t500\tfail\n' "$((B + 100))" "$((B + 200))" > "$CAP/tweak_events.tsv"
+printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t%s\t%s\tidentity_change\tabc\tepochs/epoch-001/_full_day_report.txt\tV66-test35\tV66-test36\tmin=600\n' "$((B - 40000))" "$((B - 100))" > "$CAP/epoch_history.tsv"
+run() { ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/none.conf" "$@"; }
+OUT="$(run sh "$D" "$CAP")"
+FIRST="$(ASB_LK_DIGEST_PASS=1 run sh "$D" "$CAP")"
+[ "$(printf '%s\n' "$OUT" | head -n "$(printf '%s\n' "$FIRST" | wc -l)")" = "$FIRST" ] || fail "the second pass changed the first pass's lines"
+has() { printf '%s\n' "$OUT" | grep -Eq "$1" || fail "missing digest line: $1"; }
+has '^units	cap_mah=5000	cap_src=passport'
+for id in night idle screen_use screen_media kernel_sleep smooth smooth_wake heat throttle asb_cost stability bt; do has "^kpi	id=$id	"; done
+has '^kpi	id=idle	v=[0-9.]+	unit=pctph	win_min=[0-9]+	q=(ok|short)'
+has '^sig	name=gpu_load	state=missing'
+has '^blind	sig=gpu_load	why=no_node'
+has '^set	file=governor	key=DOZE_KEEP	value=list:4	stock=list:2'
+has '^setsum	n=3	'
+has '^epoch	id=1	.*from=V66-test35	to=V66-test36	.*dir=epochs/epoch-001'
+has '^scen	goal=night	'
+has '^nexttime	do=(night|screen|longer|none)'
+has '^tl	t=[0-9]+	on=[0-9]+	pct='
+has '^tev	tweak=dsp	event=music_start_effect	n=2	med=300	max=500	ok=1'
+has '^physsum	n=[0-9]+	rules='
+! printf '%s\n' "$OUT" | grep -q 'com\.' || fail "the settings snapshot leaked a package name"
+[ ! -e "$CAP/report_history.tsv" ] || fail "ASB_LK_DIGEST_NO_HISTORY=1 still wrote the history"
+# The goal of a recording: saved for the next epochs and into the running capture.
+mkdir -p "$T/state/full_day_webui.lock"; printf '%s\n' "$CAP" > "$T/state/full_day_webui.lock/output_dir"
+G="$(ASB_DEBUG_SUPPORT_STATE_DIR="$T/state" ASB_DEBUG_SUPPORT_MODDIR="$ROOT" sh "$S" goal day 2>/dev/null || true)"
+[ "$G" = "goal=day" ] || fail "goal action answered: $G"
+[ "$(cat "$T/state/capture_goal")" = day ] || fail "goal not saved for the next epochs"
+[ "$(cat "$CAP/capture_goal.txt")" = goal=day ] || fail "the running capture did not get the goal"
+! ASB_DEBUG_SUPPORT_STATE_DIR="$T/state" ASB_DEBUG_SUPPORT_MODDIR="$ROOT" sh "$S" goal 'x;rm' >/dev/null 2>&1 || fail "a bad goal was accepted"
+# The page: every new line is parsed explicitly (an unknown tag keeps only its last row).
+for tag in kpi sig blind set setchg epoch tl tev phys cfgrec; do
+  grep -qF "tag === '$tag'" "$H" || fail "parseLogReport does not parse $tag"
+done
+for fn in logReportKpiSec logReportBlindNote logReportSettingsSec logReportEpochBar logReportEpochOpen logReportGoalRow logReportTevSec logReportTimelineSec logReportCopySummary; do
+  grep -q "function $fn(" "$H" || fail "$fn is missing"
+done
+grep -qF "'ASB_LK_DIGEST_NO_HISTORY=1 sh ' + MD + \"/tools/logkit/asb_fullday_digest.sh '\"" "$H" || fail "a closed epoch is not recounted with the current digest"
+grep -qF "runtime/asb_debug_support.sh goal ' + g" "$H" || fail "the goal buttons do not call the goal action"
+for l in ar de en es fr hy id it pt ru tr uk zh; do
+  for k in lr_sec_kpi lr_kpin_night lr_kpin_bt lr_kpi_u_pctph lr_kpi_q_short lr_blind lr_sec_settings lr_epoch_n lr_goal lr_next_night lr_sec_tev lr_sec_timeline lr_summary_copy lr_kpi_now lr_reccost lr_phys_warn; do
+    grep -q "\"$k\":" "$ROOT/webroot/i18n/$l.json" || fail "$l.json lacks $k"
+  done
+done
+echo "PASS eternal log plan: second digest pass, epochs, goal, report blocks, 13 locales"
+)
+
+t_eternal_log_verdicts_privacy() (
+# Eternal log plan R4, P3, P6 (07.12): "did the setting help" lines from the report history
+# (Evolution nights and captures without a settings fingerprint left out, only medians and
+# counts), the report as one HTML file, and the private mode that swaps package names and
+# app labels for "App N" in what is saved.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"; D="$ROOT/tools/logkit/asb_fullday_digest.sh"
+fail() { echo "FAIL eternal log verdicts/privacy: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+NOW=$(date +%s); B=$((NOW - 6 * 3600))
+CAP="$T/asb_log_full_day_778"; mkdir -p "$CAP" "$T/state"
+{ echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|x|cpu'
+  i=0; while [ $i -lt 72 ]; do
+    t=$((B + i * 300)); scr=0; [ $i -ge 60 ] && scr=1
+    echo "$t|d|IDLE|smart|$scr|$((90 - i / 6))|-40|4100000|0|$((35 + scr * 10))"; i=$((i + 1)); done; } > "$CAP/battery_trace.txt"
+printf 'idle\t%s\t%s\t90\t82\t31\t29\t400\t0\t0\t0\t10\t45\t0\t0\t0\n' "$B" "$((B + 18000))" > "$CAP/phase_ledger.tsv"
+printf 'active\t%s\t%s\t82\t78\t41\t35\t2100\t55\t0\t0\t-1\t420\t0\t0\t0\n' "$((B + 18000))" "$((B + 21600))" >> "$CAP/phase_ledger.tsv"
+printf '# file\tkey\tvalue\tstock\ngovernor\tdoze_level\textreme\tlight\ngovernor\twifi_powersave\t1\t0\n' > "$CAP/settings_snapshot.tsv"
+printf 'doze_level=extreme\nwifi_powersave=1\n' > "$T/gov.conf"
+h() { printf '%s\t%s\t%s\t-\t%s\t0\tdev\trom\tV66\t600\t20\t400\t3\tdoze_level:%s,wifi_powersave:1\t-\t%s\t0\n' "$1" "$2" "$3" "$4" "$5" "$6"; }
+{ h 2026-11-28_22:00 2.0 3.0 40 light 0; h 2026-11-29_22:00 2.2 3.2 41 light 0; h 2026-11-30_22:00 2.1 3.1 40 light 0
+  h 2026-12-01_22:00 0.9 2.0 39 extreme 0; h 2026-12-02_22:00 0.1 0.2 39 extreme 1; h 2026-12-03_22:00 1.0 2.1 40 extreme 0
+  printf '2026-12-04_22:00\t0.1\t0.1\t-\t40\t0\tdev\trom\tV66\t600\t20\t400\t3\n'; } > "$T/state/report_history.tsv"
+OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/gov.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$CAP")"
+has() { printf '%s\n' "$OUT" | grep -Eq "$1" || fail "missing digest line: $1"; }
+has '^hcur	evo=0	final=1$'
+# night: before 2.0/2.2/2.1 -> 2.10; after = this capture (1.6) + 0.9 + 1.0 -> 1 (the Evolution night 0.1 and the legacy row are out)
+has '^setverdict	key=doze_level	kpi=night	value=extreme	before=2.10	after=1	nb=3	na=3	verdict=better$'
+has '^setverdict	key=doze_level	kpi=cpu	value=extreme	before=40	after=40	nb=3	na=3	verdict=same$'
+! printf '%s\n' "$OUT" | grep -q '^setverdict	key=wifi_powersave' || fail "a setting that never changed got a verdict"
+! printf '%s\n' "$OUT" | grep -q '^setverdict	.*kpi=jank' || fail "a figure no capture recorded got a verdict"
+# A setting changed once: one capture on a side is "few", never better/worse.
+{ h 2026-11-28_22:00 2.0 3.0 40 light 0; } > "$T/state/report_history.tsv"
+OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/gov.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$CAP")"
+has '^setverdict	key=doze_level	kpi=night	value=extreme	before=2	after=1.60	nb=1	na=1	verdict=few$'
+# A running capture is not counted on the "after" side.
+# A script file of that name: "sh -c 'sleep 60' name" lets mksh exec sleep, losing the name.
+printf 'while :; do sleep 1; done\n' > "$T/asb_log_full_day.sh"
+sh "$T/asb_log_full_day.sh" & RP=$!; trap 'kill "$RP" 2>/dev/null || true; rm -rf "$T"' EXIT
+mkdir -p "$T/state/full_day_webui.lock"; printf '%s\n' "$CAP" > "$T/state/full_day_webui.lock/output_dir"; echo "$RP" > "$T/state/full_day_webui.lock/pid"
+OUT="$(ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/gov.conf" ASB_CFG_SHIPPED="$T/none" sh "$D" "$CAP")"
+has '^hcur	evo=0	final=0$'
+! printf '%s\n' "$OUT" | grep -q '^setverdict' || fail "a running capture was counted as a finished one"
+kill "$RP" 2>/dev/null || true
+# The page parses and shows the verdicts.
+grep -qF "tag === 'setverdict'" "$H" || fail "parseLogReport does not parse setverdict"
+grep -qF "T('lr_sv_title'" "$H" || fail "the settings block does not show the verdicts"
+# P3/P6: the HTML file, the private mode, and their strings.
+for fn in lrPrivacyOn lrPrivacyPaint lrPrivacyToggle lrPrivacyMap lrPrivacyApply lrHtmlCss lrHtmlDoc; do
+  grep -q "^function $fn(" "$H" || fail "$fn is missing"
+done
+grep -qF "asbSaveTextFile('report_html'" "$H" || fail "the HTML export does not use its own export kind"
+grep -qF 'id="rpSaveHtml"' "$H" && grep -qF 'id="rpPrivate"' "$H" && grep -qF 'id="rpPrivateHint"' "$H" || fail "report page buttons are missing"
+! grep -qF "'</script></body></html>" "$H" || fail "a literal closing script tag inside the page script"
+for l in ar de en es fr hy id it pt ru tr uk zh; do
+  for k in lr_private lr_private_title lr_private_hint lr_private_app lr_private_note lr_sv_title lr_sv_th_kpi lr_sv_th_ba lr_sv_th_verdict lr_sv_night lr_sv_drain lr_sv_jank lr_sv_cpu lr_sv_better lr_sv_worse lr_sv_same lr_sv_few; do
+    grep -q "\"$k\":" "$ROOT/webroot/i18n/$l.json" || fail "$l.json lacks $k"
+  done
+done
+if command -v node >/dev/null 2>&1; then
+  { sed -n '/^const LR_PKG_RE = /p; /^function lrPrivacyMap(/,/^}/p; /^function lrPrivacyApply(/,/^}/p' "$H"
+    cat <<'EOF'
+global.logReportT = function (k, d, v) { return d.replace('{n}', v.n); };
+global.dozeKeepLabels = function (l) { return { 'org.telegram.messenger': 'Telegram', 'com.a.b': 'AB' }; };
+const body = { querySelectorAll: function () { return [{ getAttribute: function () { return 'com.a.b'; } }]; } };
+const raw = 'wl org.telegram.messenger 12\nfile asb_report.txt com.a.bc\nconfig com.foo.bar.sh\n';
+const pairs = lrPrivacyMap(body, raw);
+const out = lrPrivacyApply('Telegram held org.telegram.messenger; com.a.bc and com.a.b; AB stays', pairs);
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m + ': ' + out); bad++; } };
+chk(!/telegram|com\.a/i.test(out), 'a package or label survived');
+chk(/App 3 held App 3; App 2 and App 1; AB stays/.test(out), 'longest first and label length >= 4');
+chk(!pairs.some(p => p[0] === 'com.foo.bar.sh'), 'a file name was taken for a package');
+process.exit(bad ? 1 : 0);
+EOF
+  } > "$T/priv.js"
+  node "$T/priv.js" || fail "private mode"
+fi
+echo "PASS eternal log R4/P3/P6: setting verdicts from history (Evolution and running captures out), HTML export kind, private mode, 13 locales"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

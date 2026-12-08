@@ -2484,6 +2484,11 @@ html[data-asb-theme="light"] .lgr-quality { background: #f7f9fa; }
 .lgr-status { font-size: 12px; color: var(--text-tertiary); }
 .rpt-refresh { flex: 0 0 auto; }
 .rpt-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+/* Eternal log plan P3/P6: the report page has four chips (Save, HTML, no app names, Refresh);
+ * on a narrow phone they wrap under the status line instead of squeezing it or leaving the row. */
+#reportPage .rpt-meta-row { flex-wrap: wrap; row-gap: 8px; }
+#reportPage #reportStatus { flex: 1 1 150px; min-width: 0; }
+#reportPage .rpt-actions { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
 .lgr-body { display: flex; flex-direction: column; gap: 12px; width: 100%; }
 .lgr-context { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; }
 .lgr-chip { display: inline-flex; align-items: center; min-height: 25px; padding: 4px 9px;
@@ -2553,6 +2558,33 @@ html[data-asb-theme="light"] .lgr-chip { background: #f7f9fa; }
 .lgr-level { display:flex; gap:6px; margin:6px 0 10px; }
 .lgr-level button { padding:5px 11px; border-radius:999px; border:1px solid var(--border); background:transparent; color:var(--text-secondary); font-size:12px; font-weight:700; }
 .lgr-level button.on { color:var(--text); border-color:var(--accent); }
+/* Eternal log plan P6: the privacy switch on the report page and its hint. */
+.rpt-private.on { color:var(--text); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); }
+.lgr-private-hint { margin:6px 2px 8px; padding:7px 10px; border:1px solid color-mix(in srgb,var(--accent) 30%,var(--border)); border-radius:10px; font-size:11.5px; line-height:1.4; color:var(--text-secondary); }
+.lgr-epochs, .lgr-goal { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 8px; align-items:center; }
+.lgr-epoch, .lgr-goal-b { padding:5px 11px; border-radius:999px; border:1px solid var(--border); background:transparent; color:var(--text-secondary); font-size:12px; font-weight:700; }
+.lgr-epoch.on, .lgr-goal-b.on { color:var(--text); border-color:var(--accent); }
+.lgr-goal-l { color:var(--text-secondary); font-size:12px; font-weight:650; }
+.lgr-next { border-left:3px solid var(--accent); padding-left:8px; }
+.lgr-blind { color:var(--text-secondary); }
+.lgr-kfs { display:flex; flex-direction:column; margin:4px 0 6px; }
+.lgr-kf { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:7px 2px; border-bottom:1px solid var(--border); }
+.lgr-kf:last-child { border-bottom:0; }
+.lgr-kf-a { min-width:0; flex:1 1 auto; }
+.lgr-kf-n { color:var(--text); font-size:13px; font-weight:650; line-height:1.3; }
+.lgr-kf-m, .lgr-kf-e { color:var(--text-secondary); font-size:11px; line-height:1.35; }
+.lgr-kf-b { flex:0 0 auto; text-align:end; }
+.lgr-kf-v { color:var(--text); font-size:14px; font-weight:750; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.lgr-kf-e { white-space:nowrap; }
+.lgr-kf-off .lgr-kf-v { color:var(--text-secondary); }
+.lgr-copy { margin:4px 0 8px; }
+.lgr-tl { display:block; width:100%; height:auto; margin:6px 0 2px; }
+.lgr-tl-grid { stroke:var(--border); stroke-width:.6; }
+.lgr-tl-on { fill:var(--accent); }
+.lgr-tl-chg { fill:#3ddc97; }
+.lgr-tl-bat { fill:none; stroke:var(--text); stroke-width:1.6; stroke-linejoin:round; }
+.lgr-tl-cpu { fill:none; stroke:#f5b45e; stroke-width:1.1; stroke-dasharray:3 2; }
+.lgr-tl-t { fill:var(--text-secondary); font-size:9px; }
 .lgr-layer { margin:18px 0 6px; font-size:12px; font-weight:800; letter-spacing:0.6px; text-transform:uppercase; color:var(--text-secondary); }
 #reportBody.lgr-lvl-short .lgr-L2:not(.lgr-open) > :not(.lgr-sec-t),
 #reportBody.lgr-lvl-short .lgr-L3:not(.lgr-open) > :not(.lgr-sec-t),
@@ -4556,7 +4588,7 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .bfx-chip.is-wait { color: #ffd27a; background: rgba(255,180,40,.13); border-color: rgba(255,200,90,.40); }
 .bfx-chip.is-ok { color: #7dffc4; background: rgba(46,214,140,.18); border-color: rgba(96,242,178,.50); }
 .bfx-chip.is-bad { color: #ff9a9a; background: rgba(255,80,80,.13); border-color: rgba(255,120,120,.42); }
-.x2-ev { margin-inline-start: 6px; vertical-align: middle; }
+.x2-ev { display: inline-flex; width: max-content; max-width: 100%; margin-top: 6px; vertical-align: middle; }
 .bfx-desc { margin: 10px 0 12px; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
 /* webui-perf P6: the Interface look switch. The segment takes the card's width; the state line
  * under it turns the warm metric colour while the simplified look is shown. */
@@ -4699,12 +4731,12 @@ html[data-asb-theme="light"] .junk-cat.is-warn .junk-cat-meta { color:#8a5a00; }
 .bfx-btn { transition:transform .12s ease, opacity .15s ease; }
 .bfx-btn:active:not(:disabled) { transform:scale(.97); }
 .bfx-btn.is-busy { opacity:.72; cursor:progress; }
-.bfx-card.cfg-row.cat-camera .bfx-emblem { --tech-icon:var(--cat); color:var(--cat); background:color-mix(in srgb,var(--cat) 12%,transparent); border-color:color-mix(in srgb,var(--cat) 34%,transparent); }
-.bfx-card.cfg-row.cat-camera .bfx-primary:not(:disabled) { color:#06121f; border-color:color-mix(in srgb,var(--cat) 70%,#fff);
+.bfx-card.cfg-row[class*="cat-"] .bfx-emblem { --tech-icon:var(--cat); color:var(--cat); background:color-mix(in srgb,var(--cat) 12%,transparent); border-color:color-mix(in srgb,var(--cat) 34%,transparent); }
+.bfx-card.cfg-row[class*="cat-"] .bfx-primary:not(:disabled) { color:#06121f; border-color:color-mix(in srgb,var(--cat) 70%,#fff);
   background:linear-gradient(135deg,color-mix(in srgb,var(--cat) 80%,#fff),var(--cat)); box-shadow:0 4px 14px color-mix(in srgb,var(--cat) 22%,transparent); }
-.bfx-card.cfg-row.cat-camera .bfx-secondary:not(:disabled) { color:var(--cat); border-color:color-mix(in srgb,var(--cat) 48%,var(--border)); background:color-mix(in srgb,var(--cat) 7%,transparent); }
-.bfx-card.cfg-row.cat-camera .bfx-chip.is-ready, .bfx-card.cfg-row.cat-camera .bfx-chip.is-ok { color:var(--cat); background:color-mix(in srgb,var(--cat) 14%,transparent); border-color:color-mix(in srgb,var(--cat) 44%,transparent); }
-html[data-asb-theme="light"] .bfx-card.cfg-row.cat-camera .bfx-primary:not(:disabled) { color:#fff; }
+.bfx-card.cfg-row[class*="cat-"] .bfx-secondary:not(:disabled) { color:var(--cat); border-color:color-mix(in srgb,var(--cat) 48%,var(--border)); background:color-mix(in srgb,var(--cat) 7%,transparent); }
+.bfx-card.cfg-row[class*="cat-"] .bfx-chip.is-ready, .bfx-card.cfg-row[class*="cat-"] .bfx-chip.is-ok { color:var(--cat); background:color-mix(in srgb,var(--cat) 14%,transparent); border-color:color-mix(in srgb,var(--cat) 44%,transparent); }
+html[data-asb-theme="light"] .bfx-card.cfg-row[class*="cat-"] .bfx-primary:not(:disabled) { color:#fff; }
 .kernel-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
 .kernel-card-title { color:var(--text); font:700 14px/1.3 var(--sans); }
 .kernel-card-sub { margin-top:4px; color:var(--text-secondary); font-size:11.5px; line-height:1.4; }
@@ -8447,6 +8479,14 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
         <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>
         <span data-i18n="page_save">Save</span>
       </button>
+      <button class="live-chip" id="rpSaveHtml" type="button" onclick="asbSavePage('report','html')" aria-label="Save the page as an HTML file">
+        <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5"></path><path d="M16 7l5 5-5 5"></path></svg>
+        <span>HTML</span>
+      </button>
+      <button class="live-chip rpt-private" id="rpPrivate" type="button" aria-pressed="false" onclick="lrPrivacyToggle()" title="Hide app names in saved reports">
+        <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"></path><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3.2 3.7M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6a9 9 0 0 0 4-.9"></path></svg>
+        <span data-i18n="lr_private">No app names</span>
+      </button>
       <button class="live-chip rpt-refresh" id="rpRefresh" type="button" onclick="asbLogReportLoad()">
         <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M20 11a8 8 0 1 0-2.3 6.3"></path>
@@ -8457,6 +8497,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
     </div>
   </div>
 
+  <div class="lgr-private-hint" id="rpPrivateHint" hidden data-i18n="lr_private_hint">Saved reports hide app names. Such a report cannot show which app a problem belongs to.</div>
   <div class="lgr-body" id="reportBody"></div>
 
   </div>
@@ -13923,7 +13964,7 @@ async function tweakProbeRun(user) {
 function tweakHiddenNote(list, groupId) {
   const ids = tweakHiddenList(groupId);
   if (!ids.length) return;
-  const card = bfxEl('div', 'cfg-row bfx-card x4-note');
+  const card = bfxEl('div', 'cfg-row bfx-card x4-note'); cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('hardware'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -14047,7 +14088,7 @@ async function ncFullOnce(btn) {
 /* Plan I1: three presets for the split scales, one atomic write and one apply. */
 const ANIM_PRESETS = [['fast', 'Fast', [2, 2, 6]], ['stock', 'Stock', [6, 6, 6]], ['smooth', 'Smooth', [7, 7, 6]]];
 function cfgRenderAnimPresetCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card anim-preset-card');
+  const card = bfxEl('div', 'cfg-row bfx-card anim-preset-card'); cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('anim_window'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -14108,7 +14149,7 @@ function animPreviewPlay(win, shade, open) {
   shade.animate([{ opacity:open ? 0 : (blur ? 1 : 0) }, { opacity:so }], { duration:dur, fill:'forwards' });
 }
 function cfgRenderAnimPreviewCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card anim-preview-card');
+  const card = bfxEl('div', 'cfg-row bfx-card anim-preview-card'); cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('anim_transition'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -14139,7 +14180,7 @@ const UIS_FONTS = ['0.85', '1.0', '1.15', '1.3'];
 let _uis = { st:{}, busy:false, left:0, size:'1000', font:'1.0', timer:0 };
 function uisPct(v) { return Math.round(Number(v) * (Number(v) < 10 ? 100 : 0.1)) + '%'; }
 function cfgRenderUiScaleCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card uis-card'); card.id = 'uisCard';
+  const card = bfxEl('div', 'cfg-row bfx-card uis-card'); card.id = 'uisCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('panel'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -14246,7 +14287,7 @@ async function uisCmd(cmd) {
 let _pdns = { st:{}, busy:false };
 function cfgRenderPdnsCard(list) {
   if (!tweakProbeOk('private_dns')) return;
-  const card = bfxEl('div', 'cfg-row bfx-card pdns-card'); card.id = 'pdnsCard';
+  const card = bfxEl('div', 'cfg-row bfx-card pdns-card'); card.id = 'pdnsCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('pdns_shield'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -14757,7 +14798,7 @@ function rdUl(rows) {
   return ul;
 }
 function rdCard(list, id, icon, title, desc) {
-  const card = bfxEl('div', 'cfg-row bfx-card rd-card'), head = bfxEl('div', 'bfx-head'), em = bfxEl('div', 'bfx-emblem'), tt = bfxEl('div', 'bfx-titles');
+  const card = bfxEl('div', 'cfg-row bfx-card rd-card'), head = bfxEl('div', 'bfx-head'), em = bfxEl('div', 'bfx-emblem'), tt = bfxEl('div', 'bfx-titles'); cfgCardTint(card);
   card.id = id; em.innerHTML = techIcon(icon); head.appendChild(em);
   tt.appendChild(bfxEl('div', 'bfx-title', title));
   const chip = bfxEl('span', 'bfx-chip is-off'); chip.id = id + 'Chip'; chip.hidden = true; tt.appendChild(chip);
@@ -14910,11 +14951,13 @@ function rdEvidencePaint() {
   Object.keys(X2_KEYS).forEach(function (key) {
     const nm = list.querySelector('.cfg-row[data-key="' + key + '"] .cfg-name');
     if (!nm || !tweakProbeOk(X2_KEYS[key][0] === 'hz' ? 'refresh_rate' : 'line_check')) return;
-    const old = nm.querySelector('.x2-ev'), r = x2Verdict(key);
+    /* Below the name, not inside it: the name is a flex row (caret + text), and a chip there
+     * squeezed "Разгон загрузок · Wi-Fi" to one syllable per line (owner, 07.12). */
+    const box = nm.parentNode, old = box.querySelector('.x2-ev'), r = x2Verdict(key);
     if (old) old.remove();
     const c = bfxEl('span', 'bfx-chip x2-ev is-' + { ok: 'ok', bad: 'bad', same: 'wait', none: 'off' }[r[0]], T('x2_' + r[0], r[0]));
     c.title = r[1];
-    nm.appendChild(c);
+    nm.insertAdjacentElement('afterend', c);
   });
 }
 async function rdEvidenceLoad() { _x2 = await rdRun('evidence'); rdEvidencePaint(); }
@@ -15849,7 +15892,7 @@ function cfgRenderBatteryFixCard(list) {
   cfgInfLater('bfx', batteryFixPaint);
 }
 function cfgRenderComponentManagerCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card component-manager-card'); card.id = 'componentManagerCard';
+  const card = bfxEl('div', 'cfg-row bfx-card component-manager-card'); card.id = 'componentManagerCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('app_components'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -15881,7 +15924,7 @@ let _screenshotApps = [], _screenshotSelected = new Set(), _screenshotAppCache =
 /* webui-perf P6: Auto / Full / Simplified, and below it what the look is now and why. No root
  * call, no timer: the choice is this WebView's own (localStorage asb_fx_mode). */
 function cfgRenderWebUiFxCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card asb-fx-card'); card.id = 'asbFxCard';
+  const card = bfxEl('div', 'cfg-row bfx-card asb-fx-card'); card.id = 'asbFxCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('panel'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -15902,7 +15945,7 @@ function cfgRenderWebUiFxCard(list) {
   asbFxPaint();
 }
 function cfgRenderCallsHint(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card calls-hint-card'); card.id = 'callsHintCard'; card.hidden = true;
+  const card = bfxEl('div', 'cfg-row bfx-card calls-hint-card'); card.id = 'callsHintCard'; card.hidden = true; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('call_fallback'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -15928,7 +15971,7 @@ function cfgRenderCallsHint(list) {
  * the numbers are the platform's own TTFF statistics, before (the boot it was started in) and
  * now (this boot). The status read waits for the lazy Infirmary queue. */
 function cfgRenderGnssXtraCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card gnss-xtra-card'); card.id = 'gnssXtraCard'; card.hidden = true;
+  const card = bfxEl('div', 'cfg-row bfx-card gnss-xtra-card'); card.id = 'gnssXtraCard'; card.hidden = true; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('satellite'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -16002,7 +16045,7 @@ async function gnssXtraToggle() {
  * installed. On: Wi-Fi scan throttling is off while car mode is on and comes back after. The
  * status read waits for the lazy Infirmary queue. */
 function cfgRenderAaWifiCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card aa-wifi-card'); card.id = 'aaWifiCard'; card.hidden = true;
+  const card = bfxEl('div', 'cfg-row bfx-card aa-wifi-card'); card.id = 'aaWifiCard'; card.hidden = true; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('radar'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -16056,7 +16099,7 @@ async function aaWifiToggle() {
 /* Plan 4 L6: Google features on a Chinese ColorOS build (runtime/asb_cn_gms.sh). Hidden unless
  * the script offers it (CN build, China-mode feature lines in plain form) or it was started. */
 function cfgRenderCnGmsCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card cn-gms-card'); card.id = 'cnGmsCard'; card.hidden = true;
+  const card = bfxEl('div', 'cfg-row bfx-card cn-gms-card'); card.id = 'cnGmsCard'; card.hidden = true; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('globe_pin'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -16112,7 +16155,7 @@ function cfgRenderScreenshotFixCard(list) {
   /* V66 test38: half the height. Search, app list, add (+) and refresh share one row (the
    * buttons keep their full names as label/tooltip), description and notes fold under "Details", and the
    * publication state is said once under the list and the hook note sits in Details. */
-  const card = bfxEl('div', 'cfg-row bfx-card screenshot-fix-card'); card.id = 'screenshotFixCard';
+  const card = bfxEl('div', 'cfg-row bfx-card screenshot-fix-card'); card.id = 'screenshotFixCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('camera'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -18428,7 +18471,7 @@ function cfgRenderPackageFixCards(list, sectionItems) {
   });
 }
 function cfgRenderSoterFixCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card soter-card'); card.id = 'soterCard';
+  const card = bfxEl('div', 'cfg-row bfx-card soter-card'); card.id = 'soterCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('soter_fix'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -18592,7 +18635,7 @@ function junkResultPaint(parsed) {
   return true;
 }
 function cfgRenderJunkCleanupCard(list) {
-  const card = bfxEl('div', 'cfg-row bfx-card junk-card'); card.id = 'junkCard';
+  const card = bfxEl('div', 'cfg-row bfx-card junk-card'); card.id = 'junkCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('cleaner'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
@@ -19934,6 +19977,16 @@ function cfgGroupCatClass(groupId) {
   return 'cat-' + (cat || 'system');
 }
 function cfgCatClass(key){ return cfgGroupCatClass(cfgGroupOf(key)); }
+/* A tweak card (bfx-card) takes the colour of the category page it sits on, like the rows around
+ * it (owner, 07.12: Memory profile, Animation presets, Private DNS now and Interface look were
+ * drawn in the default green on gold, violet and cyan pages). Pages that are not a tweak
+ * category (Infirmary, Evolution, report) keep their own look. */
+function cfgCardTint(card) {
+  const g = typeof _cfgGroup === 'string' ? _cfgGroup : '';
+  if (!card || !g || /(^|\s)cat-/.test(card.className) || /^(infirmary|evolution|smartlog|diff|goals)$/.test(g)) return card;
+  card.classList.add(cfgGroupCatClass(g));
+  return card;
+}
 // Toast skin for a config key: same category, same colour as its card icon.
 /*
  * Short, human toast text for a config change.
@@ -26380,7 +26433,9 @@ window.addEventListener('resize', function () { asbCloseLogMenu(); });
  * capture too: the digest folds in the still-open phase, so the numbers move as the
  * day goes on. */
 function parseLogReport(txt) {
-  const d = { ok: false, error: '', sections: {}, wl: [], wlive: [], wlt: [], wla: [], profs: [], phases: [], activities: [], kwk: [], japps: [], jphases: [], jstates: [], jwhys: [], hzs: [], hist: [], rapps: [], btdrops: [], cfg: {} };
+  const d = { ok: false, error: '', sections: {}, wl: [], wlive: [], wlt: [], wla: [], profs: [], phases: [], activities: [], kwk: [], japps: [], jphases: [], jstates: [], jwhys: [], hzs: [], hist: [], rapps: [], btdrops: [], cfg: {},
+    /* eternal log plan: multi-row lines of the second digest pass */
+    kpis: [], sigs: [], blinds: [], sets: [], setchgs: [], epochs: [], tls: [], tevs: [], physs: [], cfgrec: {}, setverdicts: [] };
   if (!txt) { d.error = 'empty'; return d; }
   const lines = String(txt).split('\n');
   for (const raw of lines) {
@@ -26473,6 +26528,35 @@ function parseLogReport(txt) {
         stack: kv.stack || '', evo: kv.evo || '', gap: kv.gap === undefined || kv.gap === '-' ? null : +kv.gap || 0 });
     } else if (tag === 'cfg') {
       if (kv.key) d.cfg[kv.key] = kv.value || '';
+    } else if (tag === 'cfgrec') {
+      if (kv.key) d.cfgrec[kv.key] = kv.value || '';
+    } else if (tag === 'kpi') {
+      /* eternal log plan U3: one key figure per line, with its window and a quality mark. */
+      if (kv.id) d.kpis.push({ id: kv.id, v: kv.v || '-', unit: kv.unit || '', win: kv.win_min || '-', q: kv.q || 'none',
+        why: kv.why || '-', ma: kv.ma || '-', mw: kv.mw || '-', src: kv.src || '-', n: kv.n || '-' });
+    } else if (tag === 'sig') {
+      if (kv.name) d.sigs.push({ name: kv.name, state: kv.state || '', src: kv.src || '', note: kv.note || '' });
+    } else if (tag === 'blind') {
+      if (kv.sig) d.blinds.push({ sig: kv.sig, why: kv.why || '' });
+    } else if (tag === 'set') {
+      if (kv.key) d.sets.push({ file: kv.file || '', key: kv.key, value: kv.value || '', stock: kv.stock || '' });
+    } else if (tag === 'setchg') {
+      if (kv.key) d.setchgs.push({ at: kv.at || '', key: kv.key, old: kv.old || '', nv: kv.new || '' });
+    } else if (tag === 'setverdict') {
+      /* eternal log plan R4: a setting's value now against earlier recordings with another value. */
+      if (kv.key && /^(night|drain|jank|cpu)$/.test(kv.kpi || '') && /^(better|worse|same|few)$/.test(kv.verdict || ''))
+        d.setverdicts.push({ key: kv.key, kpi: kv.kpi, value: kv.value || '', before: kv.before || '-', after: kv.after || '-',
+          nb: +kv.nb || 0, na: +kv.na || 0, verdict: kv.verdict });
+    } else if (tag === 'epoch') {
+      if (kv.id && /^epochs\/epoch-\d{3,4}$/.test(kv.dir || '')) d.epochs.push({ id: +kv.id || 0, start: +kv.start || 0, end: +kv.end || 0,
+        reason: kv.reason || '', from: kv.from || '-', to: kv.to || '-', min: +kv.min || 0, dir: kv.dir });
+    } else if (tag === 'tl') {
+      if (kv.t) d.tls.push({ t: +kv.t || 0, on: +kv.on || 0, pct: kv.pct === '-' ? null : +kv.pct, cpu: kv.cpu === '-' ? null : +kv.cpu,
+        chg: kv.chg === '1', ph: kv.ph || '-' });
+    } else if (tag === 'tev') {
+      if (kv.tweak && kv.event) d.tevs.push({ tweak: kv.tweak, event: kv.event, n: +kv.n || 0, med: kv.med || '-', max: kv.max || '-', ok: +kv.ok || 0 });
+    } else if (tag === 'phys') {
+      if (kv.rule) d.physs.push({ rule: kv.rule, a: kv.a || '', b: kv.b || '' });
     } else {
       d.sections[tag] = kv;
     }
@@ -27933,7 +28017,78 @@ function asbSaveExpand(root) {
   };
   walk(root);
 }
-async function asbSavePage(kind) {
+/* Eternal log plan P6: the privacy switch of the report page. Package names (from the page's
+ * own package rows and package-shaped words of the raw block) become "App 1, 2, 3" in the saved
+ * text, the raw block and the HTML copy; the app labels shown for them too. The page on screen
+ * keeps the names. A private report cannot show which app a problem belongs to - the hint next
+ * to the switch says so. */
+function lrPrivacyOn() { try { return localStorage.getItem('asb_lr_private') === '1'; } catch (_) { return false; } }
+function lrPrivacyPaint() {
+  const on = lrPrivacyOn(), b = _el('rpPrivate'), h = _el('rpPrivateHint');
+  if (b) { b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('on', on); b.title = T('lr_private_title', 'Hide app names in saved reports'); }
+  if (h) h.hidden = !on;
+}
+function lrPrivacyToggle() {
+  try { localStorage.setItem('asb_lr_private', lrPrivacyOn() ? '0' : '1'); } catch (_) {}
+  lrPrivacyPaint();
+}
+const LR_PKG_RE = /\b(?:com|org|net|io|app|me|ru|tv|de|cn|jp|kr|in|co|ai|dev|fr|br|cc|vn|id|eu|it|pl|tw|ua|uk|us|xyz|moe|bin|mobi|info|top|im|one|pro|to|fm|gg|ly|nl|se|es|pt|tr|ir|mx|ca|au|sg|hk|my|th|kz|by|am|edu|biz|android|androidx|google|samsung|oneplus|oplus|coloros|heytap|nearme|xiaomi|miui|huawei|honor|vivo|oppo|realme|tencent|alibaba|bytedance|ss|zhiliaoapp|facebook|instagram|whatsapp|telegram|discord|spotify|netflix|amazon|microsoft|yandex|vk|mail|tachiyomi|lsposed|topjohnwu|rikka|bilibili|truecaller|baidu|qq|taobao|github|duolingo)\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\b/g;
+function lrPrivacyMap(body, raw) {
+  const pkgs = new Set();
+  if (body && body.querySelectorAll) body.querySelectorAll('[data-package]').forEach(function (e) { const p = e.getAttribute('data-package'); if (p) pkgs.add(p); });
+  (String(raw || '').match(LR_PKG_RE) || []).forEach(function (p) { if (!/\.(?:sh|txt|tsv|json|zip|gz|log|conf|prop|so|xml|bin|png|apk)$/.test(p)) pkgs.add(p); });
+  const list = Array.from(pkgs).sort(), labels = typeof dozeKeepLabels === 'function' ? dozeKeepLabels(list) : {};
+  const pairs = [];
+  list.forEach(function (p, i) {
+    const name = logReportT('lr_private_app', 'App {n}', { n: i + 1 });
+    pairs.push([p, name]);
+    const lab = labels[p];
+    if (lab && lab.length >= 4 && lab !== p) pairs.push([lab, name]);
+  });
+  pairs.sort(function (a, b) { return b[0].length - a[0].length; });   /* longest first: com.a.b before com.a */
+  return pairs;
+}
+function lrPrivacyApply(text, pairs) {
+  let out = String(text || '');
+  pairs.forEach(function (pr) { out = out.split(pr[0]).join(pr[1]); });
+  return out;
+}
+/* Eternal log plan P3: the report as one HTML file - the same blocks and charts as on screen
+ * (the page's report styles copied in), and the whole text report, raw block included, inside
+ * <script type="text/plain" id="asb-report-text"> so tools read it as they read a .txt report. */
+function lrHtmlCss() {
+  const keep = /lgr|lr-|rpt-|:root|^html|^body|chip|metric-/;
+  const out = [];
+  Array.prototype.forEach.call(document.styleSheets || [], function (sh) {
+    let rules; try { rules = sh.cssRules; } catch (_) { return; }
+    Array.prototype.forEach.call(rules || [], function (r) {
+      if (r.selectorText && keep.test(r.selectorText)) out.push(r.cssText);
+      else if (r.cssRules && r.conditionText !== undefined) {
+        const inner = Array.prototype.filter.call(r.cssRules, function (x) { return x.selectorText && keep.test(x.selectorText); }).map(function (x) { return x.cssText; });
+        if (inner.length) out.push('@media ' + r.conditionText + '{' + inner.join('') + '}');
+      }
+    });
+  });
+  return out.join('\n');
+}
+function lrHtmlDoc(body, text, title, pairs) {
+  const esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  const clone = body.cloneNode(true);
+  clone.querySelectorAll('script,input,textarea,iframe,object,embed,.lgr-epochs,.lgr-level,.lgr-goal,.lgr-copy').forEach(function (e) { e.remove(); });
+  clone.querySelectorAll('[hidden]').forEach(function (e) { e.removeAttribute('hidden'); });
+  clone.querySelectorAll('*').forEach(function (e) {
+    Array.prototype.slice.call(e.attributes).forEach(function (a) { if (/^on/i.test(a.name) || a.name === 'data-package') e.removeAttribute(a.name); });
+  });
+  let html = clone.innerHTML;
+  if (pairs && pairs.length) html = lrPrivacyApply(html, pairs);
+  const root = document.documentElement, attrs = ['data-asb-theme', 'data-asb-glass', 'lang', 'dir']
+    .map(function (n) { const v = root.getAttribute(n); return v ? ' ' + n + '="' + esc(v).replace(/"/g, '&quot;') + '"' : ''; }).join('');
+  return '<!DOCTYPE html>\n<html' + attrs + '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + esc(title) + '</title><style>' + lrHtmlCss().replace(/<\/style/gi, '<\\/style') + '\n*{box-sizing:border-box}body{margin:0 auto;padding:16px;max-width:760px;background:var(--bg,#04140f);color:var(--text,#e8fff6);font-family:system-ui,-apple-system,Roboto,sans-serif;overflow-wrap:anywhere}</style></head><body>' +
+    '<div class="lgr-body" id="reportBody">' + html + '</div>\n<script type="text/plain" id="asb-report-text">' +
+    String(text).replace(/<\/script/gi, '<\\/script') + '<\/script></body></html>\n';
+}
+async function asbSavePage(kind, fmt) {
   const k = ASB_SAVE_PAGES[kind] || ASB_SAVE_PAGES.report;
   const body = _el(k.body);
   const raw = k.raw();
@@ -27952,7 +28107,12 @@ async function asbSavePage(kind) {
       : ['AutoSystemBoost - ' + T(k.title[0], k.title[1]), asbPageTxt(status), line ? asbPageTxt(line) : '', now.toString()].filter(function (x) { return x; });
     let text = head.join('\n') + '\n\n' + (kind === 'report' ? asbPageWrap(asbPageText(body)) : asbPageText(body)) + '\n';
     if (raw) text += '\n\n== ' + T('page_save_raw', 'Raw data (for the developer)') + ' ==\n' + String(raw).replace(/\s+$/, '') + '\n';
-    const path = await asbSaveTextFile(kind, asbPageStamp(now), text);
+    const pairs = kind === 'report' && lrPrivacyOn() ? lrPrivacyMap(body, raw) : null;
+    if (pairs) text = lrPrivacyApply(text, pairs).replace(/\n\n/, '\n' + T('lr_private_note', 'Private report: app names are replaced with numbers.') + '\n\n');
+    const html = kind === 'report' && fmt === 'html';
+    const path = html
+      ? await asbSaveTextFile('report_html', asbPageStamp(now), lrHtmlDoc(body, text, 'AutoSystemBoost - ' + T(k.title[0], k.title[1]), pairs))
+      : await asbSaveTextFile(kind, asbPageStamp(now), text);
     toast(logReportT('page_saved', 'Saved: {path}', { path: path }), 'ok');
   } catch (e) {
     toast(T('page_save_error', 'Could not save the page.'), 'error');
@@ -28181,6 +28341,7 @@ function asbPageJumpIcon(id) {
     'lgr-advice': 'switches', 'lgr-empty': 'whitelist', 'lgr-zygisk-sum': 'zygisk_guard',
     'lgr-drain-dev': 'battery_auto', 'lgr-wake-dev': 'doze', 'lgr-smooth-dev': 'refresh_peak',
     'lgr-stackx': 'hardware', 'lgr-watch': 'headroom', 'lgr-ksleep': 'theme_moon',
+    'lgr-kpi': 'fitness_pulse', 'lgr-settings': 'oem_switches', 'lgr-tev': 'power_cycle', 'lgr-timeline': 'charge_pct',
     'zy-mode': 'zygisk_mode', 'zy-auto': 'zygisk_auto', 'zy-controls': 'switches',
     'zy-activity': 'zygisk_activity', 'zy-guard': 'zygisk_guard', 'zy-aot': 'zygisk_art',
     'zy-apps': 'zygisk_apps', 'zy-lsp': 'zygisk_hooks', 'zy-s7': 'smart', 'zy-engine': 'zygisk_engine', 'zy-evo': 'balance_spark'
@@ -28314,6 +28475,8 @@ function openReportPage() {
   p.setAttribute('aria-hidden', 'false');
   p.scrollTop = 0;
   _rpOpen = true;
+  _logReportEpoch = 0; _logReportEpochAuto = true;
+  if (typeof lrPrivacyPaint === 'function') lrPrivacyPaint();
   /* Same two-frame entrance as Config: the body classes move now, the slide starts after
      one laid-out frame, and a tap away inside those frames must not slide it back in. */
   document.body.classList.add('live-active');
@@ -31684,6 +31847,8 @@ async function asbDeviceInfoLoad() {
 const LOG_REPORT_CACHE_KEY = 'asb_log_report_cache';
 const LOG_REPORT_CACHE_MAX_MS = 7 * 86400000;
 let _logReportLoading = false;
+/* The epoch the report shows (0 = the whole capture). */
+let _logReportEpoch = 0, _logReportEpochAuto = true;
 function logReportCacheGet() {
   const raw = window._asbLogReportRaw, at = window._asbLogReportAt || 0;
   if (typeof raw === 'string' && raw && at > 0 && Date.now() >= at && Date.now() - at <= LOG_REPORT_CACHE_MAX_MS)
@@ -31737,6 +31902,7 @@ function logReportCachedPaint(cache, refreshing) {
 async function asbLogReportLoad() {
   const body = _el('reportBody'), status = _el('reportStatus'), btn = _el('rpRefresh');
   if (!body || !status) return;
+  if (_logReportEpoch) return logReportEpochOpen(_logReportEpoch);   /* Refresh re-reads the open epoch */
   const cache = logReportCacheGet();
   const cached = logReportCachedPaint(cache);
   if (_logReportLoading) return;
@@ -33325,6 +33491,347 @@ function logReportRenderProgressive(d, body, seq) {
     slice();
   });
 }
+/* ----- Eternal log plan, stage 2 (R1 R2 R3 R5 R6 R8 C8 C9) ---------------------------------
+ * The digest's second pass adds lines that combine several sections: one key figure per
+ * line (kpi) with its window and a quality mark, the signals this phone could not record
+ * (blind), the settings that differed from stock when the epoch started (set, setchg),
+ * the closed epochs of this capture (epoch), the recorder's own cost (reccost), the
+ * consistency checks between counters (phys) and what to record next time (nexttime).
+ * The blocks below show them; a capture written before these lines simply has none. */
+/* _logReportEpoch / _logReportEpochAuto: declared with the report cache above. */
+const LR_KPI_ORDER = ['night', 'idle', 'screen_use', 'screen_media', 'kernel_sleep', 'smooth', 'smooth_wake',
+  'heat', 'throttle', 'asb_cost', 'stability', 'bt'];
+function logReportKpiName(id) {
+  const fb = { night: 'Night, screen off', idle: 'Idle, screen off', screen_use: 'Screen on',
+    screen_media: 'Video and music, screen on', kernel_sleep: 'Failed kernel sleeps', smooth: 'Late frames',
+    smooth_wake: 'Late frames after wake', heat: 'CPU temperature peak', throttle: 'Frequency limits',
+    asb_cost: 'ASB cost (CPU)', stability: 'Crashes', bt: 'Bluetooth drops' };
+  return T('lr_kpin_' + id, fb[id] || id);
+}
+function logReportKpiValue(k) {
+  if (k.v === '-' || k.v === '') return '—';
+  const fb = { pctph: '{v}%/h', fail_pct: '{v}%', late_pct: '{v}%', c: '{v} °C', per_h_screen: '{v}/h of screen',
+    ms_per_h: '{v} ms/h', per_day: '{v}/day', drops_per_h: '{v}/h' };
+  let s = logReportT('lr_kpi_u_' + k.unit, fb[k.unit] || '{v}', { v: String(k.v) });
+  s = s.replace(/%\//g, '%/\u2060');
+  /* The estimate goes on its own line: the table's value column stays narrow on a phone. */
+  if (k.unit === 'pctph' && /^\d+$/.test(k.ma) && +k.ma > 0)
+    s += '\n' + logReportT('lr_kpi_ma', '≈{ma} mA', { ma: k.ma }) + (/^\d+$/.test(k.mw) && +k.mw > 0 ? ' · ' + logReportT('lr_kpi_mw', '{mw} mW', { mw: k.mw }) : '');
+  return s;
+}
+function logReportKpiQuality(k) {
+  if (k.q === 'ok') return { txt: T('lr_kpi_q_ok', 'enough data') };
+  if (k.q === 'short') return { txt: T('lr_kpi_q_short', 'too little data'), warn: true };
+  if (k.q === 'nosignal') return { txt: T('lr_kpi_q_nosignal', 'no sensor') };
+  return { txt: T('lr_kpi_q_none', 'no such window') };
+}
+/* R1 + R5 + C8 + R6 + C9: the key figures, the consistency checks, the recorder's own cost
+ * and what to record next time, in one section after the main block. */
+function logReportKpiSec(d) {
+  if (!d.kpis || !d.kpis.length) return null;
+  if (!d.epochView) { const nk = {}; d.kpis.forEach(function (k) { nk[k.id] = k; }); window._asbLogReportNowKpis = nk; }
+  const s = logReportSec(T('lr_sec_kpi', '📏 Key figures')); s.id = 'lgr-kpi';
+  /* One row per figure: the name with its window and data mark under it, the value on the
+   * right with the mA/mW estimate under it. A four-column table did not fit a phone. */
+  const list = document.createElement('div'); list.className = 'lgr-kfs';
+  LR_KPI_ORDER.forEach(function (id) {
+    const k = d.kpis.find(function (x) { return x.id === id; });
+    if (!k) return;
+    const win = /^\d+$/.test(k.win) && +k.win > 0 ? logReportDur(+k.win) : '';
+    const q = logReportKpiQuality(k), val = logReportKpiValue(k).split('\n');
+    const r = document.createElement('div'); r.className = 'lgr-kf' + (k.q === 'ok' ? '' : ' lgr-kf-off');
+    const a = document.createElement('div'); a.className = 'lgr-kf-a';
+    const n = document.createElement('div'); n.className = 'lgr-kf-n'; n.textContent = logReportKpiName(id);
+    const m = document.createElement('div'); m.className = 'lgr-kf-m' + (q.warn ? ' lgr-warn' : '');
+    m.textContent = (win ? logReportT('lr_kpi_win', 'over {t}', { t: win }) + ' · ' : '') + q.txt;
+    /* P5: an epoch view compares each figure with the current epoch. */
+    const now = d.epochView && window._asbLogReportNowKpis ? window._asbLogReportNowKpis[id] : null;
+    if (now && now.v !== '-' && now.q !== 'none') m.textContent += ' · ' + logReportT('lr_kpi_now', 'now {v}', { v: logReportKpiValue(now).split('\n')[0] });
+    a.appendChild(n); a.appendChild(m);
+    const b = document.createElement('div'); b.className = 'lgr-kf-b';
+    const v = document.createElement('div'); v.className = 'lgr-kf-v'; v.textContent = val[0];
+    b.appendChild(v);
+    if (val[1]) { const e = document.createElement('div'); e.className = 'lgr-kf-e'; e.textContent = val[1]; b.appendChild(e); }
+    r.appendChild(a); r.appendChild(b); list.appendChild(r);
+  });
+  s.appendChild(list);
+  const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'lgr-goal-b lgr-copy';
+  cp.textContent = T('lr_summary_copy', 'Copy summary for Telegram');
+  cp.onclick = function () { logReportCopySummary(d); };
+  s.appendChild(cp);
+  const u = d.sections.units || null;
+  if (u && /^\d+$/.test(u.cap_mah || ''))
+    s.appendChild(logReportNote(logReportT('lr_kpi_units', 'mA and mW are worked out from the battery capacity ({mah} mAh, {src}) and its voltage; they are estimates, not a meter.',
+      { mah: u.cap_mah, src: T('lr_kpi_cap_' + u.cap_src, u.cap_src === 'passport' ? 'from the phone' : 'from charging') })));
+  const ps = d.sections.physsum || null;
+  if (ps && (+ps.n || 0) > 0) {
+    const pfb = { drain_window: 'drain vs its window', cover_sum: 'screen on + off', screen_counters: 'two screen counters',
+      sleep_gt_off: 'sleep longer than screen off', phase_sum: 'sum of phases', temp_zero: 'temperature at zero', current_zero: 'current at zero' };
+    const names = Array.from(new Set(d.physs.map(function (p) { return T('lr_phys_' + p.rule, pfb[p.rule] || p.rule); })));
+    s.appendChild(logReportNote(logReportT('lr_phys_warn', 'Counters disagree in {n} place(s): {rules}. Read the figures that depend on them with care.',
+      { n: String(+ps.n), rules: names.join(', ') }), true));
+  }
+  const rc = d.sections.reccost || null;
+  if (rc && /^\d+$/.test(rc.held_msh || '')) {
+    s.appendChild(logReportNote(logReportT('lr_reccost', 'The recorder itself kept the phone awake about {s} s per hour ({off} s per hour with the screen off) and took {t} samples per hour.',
+      { s: String(Math.round(+rc.held_msh / 1000)), off: String(Math.round((+rc.off_held_msh || 0) / 1000)), t: String(rc.ticks_h || '0') })));
+  }
+  const nx = d.sections.nexttime || null;
+  if (nx && nx.do && nx.do !== 'none' && !_logReportEpoch) {
+    const fb = { night: 'Next time, leave the recording on overnight with the screen off: the night figures need at least 3 hours.',
+      screen: 'Next time, use the phone with the screen on for at least half an hour while recording: the screen figures need it.',
+      longer: 'Next time, record for at least 2 hours: shorter recordings leave most figures empty.' };
+    const card = logReportNote(T('lr_next_' + nx.do, fb[nx.do] || ''));
+    card.classList.add('lgr-next');
+    s.appendChild(card);
+  }
+  if (!_logReportEpoch) s.appendChild(logReportGoalRow(d));
+  return s;
+}
+/* C9: the goal of the recording, kept for the next epochs too. */
+function logReportGoalRow(d) {
+  const sc = d.sections.scen || {};
+  const cur = /^(night|day|game|check)$/.test(sc.goal || '') ? sc.goal : '';
+  const row = document.createElement('div'); row.className = 'lgr-goal';
+  const lab = document.createElement('span'); lab.className = 'lgr-goal-l'; lab.textContent = T('lr_goal', 'Goal of the recording:');
+  row.appendChild(lab);
+  const fb = { night: 'Night', day: 'Day', game: 'Game', check: 'Quick check' };
+  ['night', 'day', 'game', 'check'].forEach(function (g) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'lgr-goal-b' + (g === cur ? ' on' : '');
+    b.textContent = T('lr_goal_' + g, fb[g]); b.setAttribute('aria-pressed', g === cur ? 'true' : 'false');
+    b.onclick = async function () {
+      row.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+      let r = null;
+      try { r = await run('sh ' + MD + '/runtime/asb_debug_support.sh goal ' + g + ' 2>/dev/null'); } catch (e) { r = null; }
+      row.querySelectorAll('button').forEach(function (x) { x.disabled = false; });
+      if (r && r.errno === 0 && runText(r).indexOf('goal=' + g) >= 0) {
+        row.querySelectorAll('button').forEach(function (x) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+        toast(T('lr_goal_saved', 'Goal saved'), 'asb');
+      } else toast(T('lr_goal_failed', 'Could not save the goal'), 'bad');
+    };
+    row.appendChild(b);
+  });
+  return row;
+}
+/* R8: the signals this phone did not give the recorder, named in the header so nobody reads
+ * an empty figure as zero. */
+function logReportBlindNote(d) {
+  if (!d.blinds || !d.blinds.length) return null;
+  const fb = { cpu_temp: 'CPU temperature', skin_temp: 'body temperature', gpu_load: 'GPU load',
+    battery_current: 'battery current', refresh_rate: 'refresh rate', suspend_stats: 'kernel sleep statistics' };
+  const names = d.blinds.map(function (b) { return T('lr_sig_' + b.sig, fb[b.sig] || b.sig); });
+  const n = logReportNote(logReportT('lr_blind', 'Not recorded on this phone: {list}. The figures that need them stay empty.', { list: names.join(', ') }));
+  n.classList.add('lgr-blind');
+  return n;
+}
+/* R3: what was switched on - the settings that differed from stock when the epoch started,
+ * and the changes made while it ran. Lists are shown as their length only. */
+function logReportSettingsSec(d) {
+  const ss = d.sections.setsum || null;
+  if (!ss && !d.sets.length && !d.setchgs.length && !(d.setverdicts || []).length) return null;
+  const s = logReportSec(T('lr_sec_settings', '🎛 What was switched on')); s.id = 'lgr-settings';
+  const val = function (v) {
+    const m = /^(list|long):(\d+)$/.exec(String(v || ''));
+    if (m) return logReportT(m[1] === 'list' ? 'lr_set_list' : 'lr_set_long', m[1] === 'list' ? 'list of {n}' : 'text, {n} chars', { n: m[2] });
+    if (v === '1') return T('lr_set_on', 'on');
+    if (v === '0') return T('lr_set_off', 'off');
+    if (v === 'stock') return T('lr_th_stock', 'Stock').toLowerCase();
+    return String(v === '' || v === undefined ? '—' : v);
+  };
+  const prof = d.sets.find(function (x) { return x.key === 'current_profile'; });
+  if (prof) s.appendChild(logReportRow(T('lr_set_profile', 'Profile'), T('prof_' + prof.value, prof.value)));
+  const rows = d.sets.filter(function (x) { return x.key !== 'current_profile'; }).slice(0, 60)
+    .map(function (x) { return [x.key, val(x.value), x.stock === '-' ? '—' : val(x.stock)]; });
+  if (rows.length) s.appendChild(logReportTable([T('lr_th_setting', 'Setting'), T('lr_th_value', 'Value'), T('lr_th_stock', 'Stock')], rows));
+  else if (ss && ss.src === 'none') s.appendChild(logReportNote(T('lr_set_none', 'No settings snapshot: this recording started before the build that writes it.')));
+  else s.appendChild(logReportNote(T('lr_set_stock', 'Every setting was at its stock value.')));
+  if (d.setchgs.length) {
+    s.appendChild(logReportRow(T('lr_set_changes', 'Changed during the recording'), String(d.setchgs.length)));
+    s.appendChild(logReportTable([T('lr_th_time', 'Time'), T('lr_th_setting', 'Setting'), T('lr_th_change', 'Change')],
+      d.setchgs.map(function (c) { return [c.at || '—', c.key, val(c.old) + ' → ' + val(c.nv)]; })));
+  }
+  /* R4: did the setting help? Medians of earlier recordings with another value (before) and
+   * with this value (after, this one included once finished); lower is better, Evolution
+   * nights left out. Only the two medians and the counts are shown, no percentage. */
+  const sv = d.setverdicts || [];
+  if (sv.length) {
+    const fbK = { night: 'Night, %/h', drain: 'Drain, %/h', jank: 'Jank, %', cpu: 'CPU temperature, °C' };
+    const fbV = { better: 'better', worse: 'worse', same: 'within noise', few: 'too few recordings' };
+    s.appendChild(logReportRow(T('lr_sv_title', 'Did it help (earlier recordings)'), String(sv.length)));
+    /* Three columns so the table fits a 360 px screen: the setting and the figure share one. */
+    s.appendChild(logReportTable([T('lr_th_setting', 'Setting') + ' · ' + T('lr_sv_th_kpi', 'Figure'), T('lr_sv_th_ba', 'Before → now'), T('lr_sv_th_verdict', 'Verdict')],
+      sv.slice(0, 40).map(function (v) {
+        return [v.key + ' = ' + val(v.value) + ' · ' + T('lr_sv_' + v.kpi, fbK[v.kpi]), v.before + '\u00a0(' + v.nb + ')\u00a0→ ' + v.after + '\u00a0(' + v.na + ')'   /* wraps only after the arrow */, T('lr_sv_' + v.verdict, fbV[v.verdict])];
+      })));
+  }
+  return s;
+}
+function logReportEpochWhen(sec) {
+  if (!(sec > 0)) return '—';
+  const t = new Date(sec * 1000), p = function (n) { return (n < 10 ? '0' : '') + n; };
+  return p(t.getDate()) + '.' + p(t.getMonth() + 1) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes());
+}
+/* R2: the epochs of this capture. A new module build closes an epoch; its numbers stay in
+ * epochs/epoch-NNN and are recounted with the current digest when opened (L1). When the
+ * current epoch is younger than 30 minutes, the last closed one opens by itself, once. */
+function logReportEpochBar(d) {
+  let info = window._asbLogReportEpochs || null;
+  if (!_logReportEpoch) {
+    const cap = String((d.sections.capture || {}).dir || '');
+    info = { cap: /^\/[A-Za-z0-9_.\/-]+$/.test(cap) && cap.indexOf('..') < 0 ? cap : '', list: (d.epochs || []).slice() };
+    window._asbLogReportEpochs = info;
+  }
+  if (!info || !info.cap || !info.list.length) return null;
+  const bar = document.createElement('div'); bar.className = 'lgr-epochs'; bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', T('lr_epochs', 'Epochs'));
+  const mk = function (id, txt, title) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'lgr-epoch' + (id === _logReportEpoch ? ' on' : '');
+    b.textContent = txt; if (title) b.title = title; b.setAttribute('aria-pressed', id === _logReportEpoch ? 'true' : 'false');
+    b.onclick = function () { if (id !== _logReportEpoch) { _logReportEpochAuto = false; logReportEpochOpen(id); } };
+    bar.appendChild(b);
+  };
+  mk(0, T('lr_epoch_now', 'Now'));
+  info.list.slice().sort(function (a, b) { return b.id - a.id; }).slice(0, 8).forEach(function (e) {
+    mk(e.id, logReportT('lr_epoch_n', 'Epoch {n}', { n: String(e.id) }),
+      logReportEpochWhen(e.start) + ' – ' + logReportEpochWhen(e.end) + (e.from !== '-' ? ' · ' + e.from : ''));
+  });
+  const meta = d.sections.meta || {};
+  if (!_logReportEpoch && _logReportEpochAuto && String(meta.running) === '1' && (+meta.elapsed_min || 0) < 30) {
+    _logReportEpochAuto = false;
+    const last = info.list.reduce(function (a, b) { return !a || b.id > a.id ? b : a; }, null);
+    if (last) setTimeout(function () { if (_rpOpen && !_logReportEpoch) logReportEpochOpen(last.id); }, 0);
+  }
+  return bar;
+}
+async function logReportEpochOpen(id) {
+  const info = window._asbLogReportEpochs || null;
+  const body = _el('reportBody'), status = _el('reportStatus');
+  if (!body || !status) return;
+  if (!id) { _logReportEpoch = 0; const c = logReportCacheGet(); if (!logReportCachedPaint(c, false)) asbLogReportLoad(); return; }
+  const e = info && info.list.find(function (x) { return x.id === id; });
+  if (!e || !/^epochs\/epoch-\d{3,4}$/.test(e.dir)) return;
+  if (_logReportLoading) return;
+  _logReportLoading = true; _logReportEpoch = id;
+  window._asbLogReportRaw = '';   /* the page no longer shows the current epoch: Now must repaint it */
+  status.classList.add('dev-status-busy'); logReportLoading(body);
+  try {
+    await asbPaintYield();
+    let out = '';
+    try {
+      const rr = await runAsync('ASB_LK_DIGEST_NO_HISTORY=1 sh ' + MD + "/tools/logkit/asb_fullday_digest.sh '" + info.cap + '/' + e.dir + "' 2>/dev/null",
+        { kind: 'diag', tag: 'digest' });
+      out = runText(rr);
+    } catch (err) { out = ''; }
+    if (!_rpOpen || _logReportEpoch !== id) return;
+    const d = parseLogReport(out);
+    if (!d.ok) { body.textContent = ''; body.appendChild(logReportNote(T('lr_failed', 'Could not read the log data.'), true)); return; }
+    d.epochView = e;
+    await logReportRender(d, { progressive: true });
+    status.textContent = logReportT('lr_epoch_status', 'epoch {n} · {from} – {to} · ASB {build}', { n: String(id),
+      from: logReportEpochWhen(e.start), to: logReportEpochWhen(e.end), build: e.from });
+    asbUiFrame.request(asbFitPages);
+  } finally {
+    _logReportLoading = false;
+    status.classList.remove('dev-status-busy');
+  }
+}
+/* ----- Eternal log plan, stages 3-4 (R7 P1 P2 P4 P5) -----------------------------------------
+ * R7: how the event-driven tweaks fired (DSP on music start, the charge pause, the night
+ * maintenance), from the shared tweak event journal the recorder copies into the capture. */
+function logReportTevSec(d) {
+  if (!d.tevs || !d.tevs.length) return null;
+  const s = logReportSec(T('lr_sec_tev', '⚙️ How the tweaks fired')); s.id = 'lgr-tev';
+  const name = function (e) {
+    const m = /^music_start_([a-z_]+)$/.exec(e.event);
+    if (e.tweak === 'dsp' && m) return logReportT('lr_tev_dsp', 'DSP on music start ({path})', { path: m[1] });
+    if (e.tweak === 'charge' && e.event === 'pause_start') return T('lr_tev_pause_start', 'Charge pause: started');
+    if (e.tweak === 'charge' && e.event === 'pause_end') return T('lr_tev_pause_end', 'Charge pause: ended');
+    if (e.tweak === 'maint' && e.event === 'night_run') return T('lr_tev_maint', 'Night maintenance');
+    return e.tweak + ' · ' + e.event;
+  };
+  const val = function (e, v) {
+    if (v === '-' || v === '' || isNaN(+v)) return '—';
+    if (e.tweak === 'dsp') return logReportT('lr_tev_ms', '{v} ms', { v: String(Math.round(+v)) });
+    if (e.event === 'pause_start') return (Math.round(+v) / 10).toFixed(1) + ' °C';
+    if (e.event === 'pause_end' || e.event === 'night_run') return logReportDurSec(+v);
+    return String(v);
+  };
+  const rows = d.tevs.slice(0, 30).map(function (e) {
+    const okShown = e.event === 'pause_start' ? '—' : e.ok + '/' + e.n;
+    return [name(e), String(e.n), val(e, e.med) + (e.max !== '-' && e.max !== e.med ? ' · ' + T('lr_tev_max', 'max') + ' ' + val(e, e.max) : ''),
+      { txt: okShown, warn: e.event !== 'pause_start' && e.ok < e.n }];
+  });
+  s.appendChild(logReportTable([T('lr_th_event', 'Event'), T('lr_th_times', 'Times'), T('lr_th_median', 'Median'), T('lr_th_ok', 'OK')], rows, [1]));
+  s.appendChild(logReportNote(T('lr_tev_note', 'Median is the middle value of all times the event fired; for the charge pause start it is the battery temperature.')));
+  return s;
+}
+/* P1 + P2: the day on one strip, 15 minutes per step - battery level (line), screen on
+ * (shaded columns), charging (band at the bottom) and the CPU temperature (dashed line). */
+function logReportTimelineSec(d) {
+  const tl = (d.tls || []).filter(function (x) { return x.t > 0; }).sort(function (a, b) { return a.t - b.t; });
+  if (tl.length < 4) return null;
+  const s = logReportSec(T('lr_sec_timeline', '📈 The day on one strip')); s.id = 'lgr-timeline';
+  const NS = 'http://www.w3.org/2000/svg', W = 360, H = 130, top = 6, bot = 112;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('class', 'lgr-tl'); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', T('lr_sec_timeline', '📈 The day on one strip'));
+  const t0 = tl[0].t, t1 = tl[tl.length - 1].t + 900, span = Math.max(900, t1 - t0);
+  const x = function (t) { return (t - t0) / span * W; }, bw = Math.max(1, 900 / span * W);
+  const el = function (tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e; };
+  [0, 50, 100].forEach(function (p) { const y = bot - p / 100 * (bot - top); el('line', { x1: 0, x2: W, y1: y, y2: y, class: 'lgr-tl-grid' }); });
+  tl.forEach(function (r) {
+    if (r.on > 0) el('rect', { x: x(r.t), y: top, width: bw, height: bot - top, class: 'lgr-tl-on', 'fill-opacity': (0.08 + 0.22 * Math.min(100, r.on) / 100).toFixed(2) });
+    if (r.chg) el('rect', { x: x(r.t), y: bot + 3, width: bw, height: 5, class: 'lgr-tl-chg' });
+  });
+  const line = function (pick, cls) {
+    let dd = '', pen = false;
+    tl.forEach(function (r) {
+      const v = pick(r);
+      if (v === null || isNaN(v)) { pen = false; return; }
+      dd += (pen ? 'L' : 'M') + (x(r.t) + bw / 2).toFixed(1) + ' ' + v.toFixed(1); pen = true;
+    });
+    if (dd) el('path', { d: dd, class: cls });
+  };
+  line(function (r) { return r.pct === null ? null : bot - Math.max(0, Math.min(100, r.pct)) / 100 * (bot - top); }, 'lgr-tl-bat');
+  line(function (r) { return r.cpu === null || r.cpu <= 0 ? null : bot - Math.max(0, Math.min(1, (r.cpu - 20) / 70)) * (bot - top); }, 'lgr-tl-cpu');
+  const lab = function (t, anchor) {
+    const e = el('text', { x: Math.max(0, Math.min(W, x(t))), y: H - 2, 'text-anchor': anchor, class: 'lgr-tl-t' });
+    e.textContent = logReportEpochWhen(t).slice(6);
+  };
+  lab(t0, 'start'); lab(t0 + span / 2, 'middle'); lab(t1, 'end');
+  s.appendChild(svg);
+  s.appendChild(logReportNote(T('lr_tl_legend', 'Line: battery level (0-100%). Dashed: CPU temperature (20-90 °C). Shaded columns: screen on. Green band: charging.')));
+  return s;
+}
+/* P4: a short text summary for a Telegram message, copied to the clipboard. */
+function logReportSummaryText(d) {
+  const m2 = d.sections.meta2 || {}, meta = d.sections.meta || {};
+  const out = [];
+  out.push('ASB ' + String(m2.mod || '') + ' · ' + String(m2.model || '') + (m2.soc ? ' · ' + m2.soc : ''));
+  if (d.epochView) out.push(logReportT('lr_epoch_n', 'Epoch {n}', { n: String(d.epochView.id) }) + ' · ' + logReportEpochWhen(d.epochView.start) + ' – ' + logReportEpochWhen(d.epochView.end));
+  else if (meta.started) out.push(String(meta.started) + ' · ' + logReportDur(+meta.elapsed_min || 0));
+  LR_KPI_ORDER.forEach(function (id) {
+    const k = (d.kpis || []).find(function (x) { return x.id === id; });
+    if (!k || k.v === '-' || k.q === 'none' || k.q === 'nosignal') return;
+    const w = /^\d+$/.test(k.win) && +k.win > 0 ? ' (' + logReportDur(+k.win) + ')' : '';
+    out.push('• ' + logReportKpiName(id) + ': ' + logReportKpiValue(k).split('\n')[0].replace(/⁠/g, '') + w + (k.q === 'short' ? ' · ' + T('lr_kpi_q_short', 'too little data') : ''));
+  });
+  if (d.blinds && d.blinds.length) out.push(logReportBlindNote(d).textContent);
+  return out.join('\n');
+}
+async function logReportCopySummary(d) {
+  const txt = logReportSummaryText(d);
+  let ok = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); ok = true; } } catch (e) { ok = false; }
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+      ok = document.execCommand && document.execCommand('copy'); document.body.removeChild(ta);
+    } catch (e) { ok = false; }
+  }
+  toast(ok ? T('lr_summary_copied', 'Summary copied - paste it into Telegram') : T('lr_summary_failed', 'Could not copy the summary'), ok ? 'asb' : 'bad');
+}
 function* logReportRenderSteps(d, body) {
   logReportLiveCfg(d);
   const status = _el('reportStatus');
@@ -33357,7 +33864,9 @@ function* logReportRenderSteps(d, body) {
   }
   /* The capture's number, as in its folder and archive name (asb_log_full_day_<n>). */
   const capId = (/\/asb_log_full_day_([0-9]{1,10})$/.exec(String((d.sections.capture || {}).dir || '')) || [])[1] || '';
-  if (capId) status.textContent += ' · ' + T('log_menu_log_id', 'ID %s').replace('%s', capId);
+  if (capId && !d.epochView) status.textContent += ' · ' + T('log_menu_log_id', 'ID %s').replace('%s', capId);
+  const epochBar = logReportEpochBar(d);
+  if (epochBar) body.appendChild(epochBar);
   if (logReportRecorderGap(d)) {
     const stale = rec.state === 'stale';
     body.appendChild(logReportNote(stale
@@ -33378,6 +33887,8 @@ function* logReportRenderSteps(d, body) {
     if (m2.mod) m2p.push('ASB\u00a0' + String(m2.mod).replace(/-/g, '\u2011'));
     if (m2p.length) { const mn = logReportNote(m2p.join(' · ')); mn.classList.add('lgr-meta2'); body.appendChild(mn); }
   }
+  const blind = logReportBlindNote(d);
+  if (blind) body.appendChild(blind);
   /* fix244: a session log now resumes after a reboot. Say so, and name the module build
      that ran after the last one when it differs from the build the capture started with. */
   const rb = d.sections.reboot || null;
@@ -33401,6 +33912,8 @@ function* logReportRenderSteps(d, body) {
   if (dash) body.appendChild(dash);
   yield;
   logReportAppendAnalysis(body, d, analysis);
+  const kpiSec = logReportKpiSec(d);
+  if (kpiSec) body.appendChild(kpiSec);
   const details = document.createElement('div'); details.className = 'lgr-details-anchor'; details.id = 'lgr-details';
   const detailsTitle = document.createElement('div'); detailsTitle.className = 'lgr-details-title';
   detailsTitle.textContent = T('lr_sec_details', '🔎 Technical evidence'); details.appendChild(detailsTitle);
@@ -33409,6 +33922,12 @@ function* logReportRenderSteps(d, body) {
   yield;
   const tweakEvidence = logReportTweakEvidence(d);
   if (tweakEvidence) body.appendChild(tweakEvidence);
+  const setSec = logReportSettingsSec(d);
+  if (setSec) body.appendChild(setSec);
+  const tevSec = logReportTevSec(d);
+  if (tevSec) body.appendChild(tevSec);
+  const tlSec = logReportTimelineSec(d);
+  if (tlSec) body.appendChild(tlSec);
   yield;
   const drain = d.sections.drain || null;
   const cover = d.sections.cover || null;
@@ -34469,6 +34988,8 @@ function logReportRelabel(roots, extra, keep) {
 function logReportShortNames() {
   return {
     'lgr-dash':['lr_nav_dash','Overview'], 'lgr-diagnosis':['lr_nav_causes','Causes'],
+    'lgr-kpi':['lr_nav_kpi','Figures'], 'lgr-settings':['lr_nav_settings','Settings'],
+    'lgr-tev':['lr_nav_tev','Tweaks'], 'lgr-timeline':['lr_nav_timeline','Day strip'],
     'lgr-drain':['lr_nav_drain','Battery'], 'lgr-night':['lr_nav_idle','Idle'],
     'lgr-wake':['lr_nav_wake','Wakeups'], 'lgr-profiles':['lr_nav_profiles','Profiles'],
     'lgr-thermal':['lr_nav_thermal','Thermals'],
@@ -34516,9 +35037,9 @@ function logReportLevelBar(body) {
  * divider, what is for the developer. Ids stay, so the dock and the references keep working. */
 function logReportLayers() {
   return {
-  main: ['lgr-lead', 'lgr-dash', 'lgr-diagnosis'],
-  details: ['lgr-drain', 'lgr-night', 'lgr-ksleep', 'lgr-wake', 'lgr-profiles', 'lgr-thermal', 'lgr-smooth',
-    'lgr-bt', 'lgr-zygisk-sum', 'lgr-crash', 'lgr-trend', 'lgr-advice', 'lgr-observations', 'lgr-empty'],
+  main: ['lgr-lead', 'lgr-dash', 'lgr-diagnosis', 'lgr-kpi'],
+  details: ['lgr-timeline', 'lgr-drain', 'lgr-night', 'lgr-ksleep', 'lgr-wake', 'lgr-profiles', 'lgr-thermal', 'lgr-smooth',
+    'lgr-bt', 'lgr-zygisk-sum', 'lgr-crash', 'lgr-trend', 'lgr-settings', 'lgr-tev', 'lgr-advice', 'lgr-observations', 'lgr-empty'],
   dev: ['lgr-drain-dev', 'lgr-phases', 'lgr-wake-dev', 'lgr-smooth-dev', 'lgr-display', 'lgr-impact', 'lgr-smart', 'lgr-stackx',
     'lgr-zygisk', 'lgr-asb', 'lgr-watch']
   };

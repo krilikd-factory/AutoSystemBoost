@@ -161,6 +161,13 @@ _jline() { # $1 result, $2 the last look
   { tail -n 19 "$JR" 2>/dev/null
     echo "at=$_jat clock=$_jclk route=${route:--} mode=${ASB_DSP_J_MODE:-?} within=${ASB_DSP_J_WITHIN:-?} sig=${ASB_DSP_J_SIG:-?} pre=$(_kv where "$_jpre") path=$_jp landed=$_jl result=$1"
   } > "$JR.tmp" 2>/dev/null && mv -f "$JR.tmp" "$JR" 2>/dev/null
+  # Eternal log plan C5: the same start as one row of the shared tweak event journal
+  # (time, tweak, event, value, result); the recorder copies it into the capture.
+  _jv="$_jl"; case "$_jv" in ''|-|*[!0-9.]*) _jv=- ;; esac
+  _jr=ok; case "$_jp" in failed|stopped) _jr=fail ;; direct|off) _jr=skip ;; esac
+  { tail -n 499 "${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}" 2>/dev/null
+    printf '%s\tdsp\tmusic_start_%s\t%s\t%s\n' "$_jat" "$_jp" "$_jv" "$_jr"
+  } > "${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}.tmp" 2>/dev/null && mv -f "${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}.tmp" "${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}" 2>/dev/null
   return 0
 }
 _save() {
