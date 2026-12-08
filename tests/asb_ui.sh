@@ -23208,7 +23208,7 @@ assert 'innerHTML' not in blk and 'setInterval' not in blk and 'setTimeout' not 
 assert "if (g === 'net' && s === 'speed' && tweakProbeOk('line_check')) ntCard(list);" in h
 assert "asbRunDetached('nt', ntSh(cmd || ('run' + (ok ? ' --allow-mobile' : ''))), cmd ? 60000 : ((_nt.plan ? +_nt.plan[7] : 90) + 60) * 1000)" in blk
 keys = {k for k in re.findall(r"\b(?:T|bfxT)\('(nt_[a-z0-9_]+)'", blk) if not k.endswith('_')}
-keys |= {'nt_r_' + r for r in ('clear_winner', 'current_best', 'noise', 'transport_changed', 'download_failed', 'timeout', 'apply_mismatch', 'set_failed', 'config_refused', 'one_candidate', 'reverted')}
+keys |= {'nt_r_' + r for r in ('clear_winner', 'current_best', 'noise', 'transport_changed', 'download_failed', 'timeout', 'apply_mismatch', 'set_failed', 'config_refused', 'decide_failed', 'one_candidate', 'reverted')}
 langs = sorted((root / 'webroot/i18n').glob('*.json')); assert len(langs) == 13
 en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
 for f in langs:

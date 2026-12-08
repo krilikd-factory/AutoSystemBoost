@@ -6160,7 +6160,9 @@ NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(_s3h asb_readou
 # Plan N7: the last best-chain search per link kind (button only): epoch|verdict|reason|ramp|queue|
 # kbit/s|ms in force, then kept, and the chains tried. No address, network name or interface.
 # win|kind|ramp|queue|Smart applies ramp|queue; smart|1 = the Smart profile, then the link now and whether its tuned chain is in force.
-_s3nt="$(_s3h asb_net_tune.sh status | tr ' ' '\n')"
+# Line by line: a refusal reason keeps its spaces.
+_s3l() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null; }
+_s3nt="$(_s3l asb_net_tune.sh status)"
 NOTE "best network chain (N7): $(printf '%s\n' "$_s3nt" | grep -E '^nt\|(last|revertable|win|refused)\|' | tr '\n' ' ')· $(printf '%s\n' "$_s3nt" | sed -n 's/^nt|smart|1|\([a-z]*\)|1$/Smart applies the tuned chain now (\1)/p; s/^nt|smart|1|\([a-z]*\)|0$/Smart: no tuned chain in force for \1, profile value/p; s/^nt|smart|0|.*/not Smart: a tuned chain only where applied as a setting/p')"
 NOTE "charging pause and quiet night charging (B2/B6): $(_s3h asb_charge_extra.sh status)"
 NOTE "night dim (E4): mode=$(cfg feel_night_dim) · Extra dim now $(settings get secure reduce_bright_colors_activated 2>/dev/null) · $([ -f /data/adb/asb/night_dim.ledger ] && echo 'held by ASB' || echo 'not held')"

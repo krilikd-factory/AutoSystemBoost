@@ -6430,6 +6430,7 @@
   "nt_r_apply_mismatch": "Non applicato: il kernel non ha accettato il vincitore; tornano le impostazioni precedenti",
   "nt_r_set_failed": "Non completato: non è stato possibile attivare una variante; tutto è stato ripristinato",
   "nt_r_config_refused": "Non applicato: lo scrittore delle impostazioni ha rifiutato la modifica",
+  "nt_r_decide_failed": "Non completato: non è stato possibile confrontare le misure; nulla è stato modificato",
   "nt_r_one_candidate": "Niente da confrontare: questo kernel qui non offre altre accelerazioni o code",
   "nt_r_reverted": "Ripristinati i valori di prima della prima ricerca",
   "lr_sec_kpi": "📏 Valori chiave",

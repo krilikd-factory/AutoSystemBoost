@@ -252,7 +252,7 @@ _decide() {
         why = win ? "clear_winner" : best ? "current_best" : "noise" }
       for (i = 1; i <= nc; i++) { split(ord[i], p, "|")
         printf "m|%s|%s|%s|%s|%s|%s|%d|%d|%d\n", p[1], p[2], ok[i] ? int(mk[i] + 0.5) : "-", ok[i] ? int(rk[i] + 0.5) : "-",
-          hm[i] ? int(mm[i] + 0.5) : "-", hm[i] ? int(rm[i] + 0.5) : "-", nk[ord[i]] + 0, i == 1, i == win }
+          hm[i] ? int(mm[i] + 0.5) : "-", hm[i] ? int(rm[i] + 0.5) : "-", nk[ord[i]] + 0, (i == 1), (i == win) }
       printf "w|%d|%s\n", win, why
     }' "$1" "$2"
 }
@@ -419,10 +419,13 @@ cmd_run() {
   _decide "$D/plan.$$" "$D/samples.$$" > "$D/meas.$$"
   _w="$(sed -n 's/^w|//p' "$D/meas.$$")"
   _wi="${_w%%\|*}" _why="${_w#*\|}"
+  # No verdict (an awk that refused the program) or a row that is not one chain: nothing is written.
+  _num "$_wi" || { rm -f "$D/meas.$$"; _out failed decide_failed save; return 1; }
   if [ "$_why" = current_failed ]; then _out failed "${_abort:-download_failed}" save; return 1; fi
   if [ "$_wi" = 0 ]; then _out kept "$_why" save; return 0; fi
   _wrow="$(sed -n "${_wi}p" "$D/plan.$$")"
   _wc="${_wrow%%\|*}" _wq="${_wrow#*\|}"
+  _name "$_wc" && { [ -z "$_wq" ] || _name "$_wq"; } || { _out failed decide_failed save; return 1; }
   # Smart's dimensions go to win_<kind>; a queue kept from an earlier Smart win stays with a ramp-only winner.
   _prev_w="$(head -n 1 "$D/win_$KIND" 2>/dev/null)" _sc="" _sq=""
   if _smart; then

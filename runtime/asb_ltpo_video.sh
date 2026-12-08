@@ -145,7 +145,7 @@ _video_rates() {
 
 # Smallest mode that every requested rate divides evenly, if it is 60 Hz or lower.
 _pick() {   # $1 = rates (newline list), modes on stdin
-  awk -v R="$1" 'BEGIN { n = split(R, r, "\n") }
+  ASB_LV_RATES="$1" awk 'BEGIN { n = split(ENVIRON["ASB_LV_RATES"], r, "\n") }
     { m = $1 + 0; ok = (n > 0)
       for (i = 1; i <= n; i++) { v = r[i] + 0; if (v <= 0 || m % v) { ok = 0; break } }
       if (ok && m <= 60) { print m; exit } }'
