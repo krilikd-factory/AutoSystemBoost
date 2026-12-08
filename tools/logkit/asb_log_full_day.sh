@@ -120,6 +120,10 @@ lk_recorder_overhead_load() {
   LK_WL_HELD_CS="$(_rov held_cs)"; LK_WL_OFF_HELD_CS="$(_rov screen_off_held_cs)"
   LK_WL_TICKS="$(_rov ticks)"; LK_WL_OFF_TICKS="$(_rov screen_off_ticks)"; LK_WL_DEFERRED="$(_rov deferred)"
   LK_WAKE_FALLBACKS="$(_rov wake_from_prop)"
+  # test38: time spent in the 15-min report and the hourly snapshot (centiseconds, count):
+  # the two heaviest steps, so a capture says what its own cost is made of.
+  LK_REPORT_CS="$(_rov report_cs)"; LK_REPORT_N="$(_rov report_n)"
+  LK_SNAP_CS="$(_rov snapshot_cs)"; LK_SNAP_N="$(_rov snapshot_n)"
 }
 lk_recorder_overhead_save() {
   [ -n "${LK_OUT_DIR:-}" ] && [ -d "$LK_OUT_DIR" ] || return 0
@@ -127,7 +131,8 @@ lk_recorder_overhead_save() {
   _ros_node=absent; [ -w "$LK_WAKE_LOCK_NODE" ] && _ros_node=ok
   printf '%s\n' "wakelock=$LK_WAKELOCK_NAME" "node=$_ros_node" "held_cs=$LK_WL_HELD_CS" "ticks=$LK_WL_TICKS" \
     "screen_off_ticks=$LK_WL_OFF_TICKS" "screen_off_held_cs=$LK_WL_OFF_HELD_CS" "deferred=$LK_WL_DEFERRED" \
-    "wake_from_prop=${LK_WAKE_FALLBACKS:-0}" > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
+    "wake_from_prop=${LK_WAKE_FALLBACKS:-0}" "report_cs=${LK_REPORT_CS:-0}" "report_n=${LK_REPORT_N:-0}" \
+    "snapshot_cs=${LK_SNAP_CS:-0}" "snapshot_n=${LK_SNAP_N:-0}" > "$_ros.tmp.$$" 2>/dev/null && mv -f "$_ros.tmp.$$" "$_ros" 2>/dev/null || rm -f "$_ros.tmp.$$" 2>/dev/null
 }
 lk_wl_acquire() {
   [ -w "$LK_WAKE_LOCK_NODE" ] || return 0
@@ -445,12 +450,21 @@ lk_detect_phase() {
 }
 
 # Poll cadence per phase
+# test38: the first hour after boot is the phone's busiest (app updates, sync, the boot
+# itself) and the recorder resumes into it on its own (full_day_resume). A field capture from
+# boot held the recorder's wakelock ~7.8 s of every 45 s screen-on tick there. Until uptime
+# reaches an hour, the ordinary phases use the slow cadence; games and visible charging keep
+# their fast one.
 lk_poll_for_phase() {
   case "$1" in
     gaming|charging_active) echo "$LK_POLL_FAST" ;;
     charging_idle)          echo "$LK_POLL_CHARGING_IDLE" ;;
     sleep|idle)             echo "$LK_POLL_SLOW" ;;
-    *)                      echo "$LK_POLL_NORMAL" ;;
+    *)
+      _lpu=""; read -r _lpu _lpr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+      _lpu="${_lpu%%.*}"
+      case "$_lpu" in ''|*[!0-9]*) _lpu=99999 ;; esac
+      if [ "$_lpu" -lt "${LK_EARLY_BOOT_S:-3600}" ]; then echo "$LK_POLL_SLOW"; else echo "$LK_POLL_NORMAL"; fi ;;
   esac
 }
 
@@ -2903,9 +2917,11 @@ while : ; do
   elif [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ]; then
     LK_REPORT_WAITING=0
     lk_stage report
+    _lkc0="$(lk_wl_now_cs)"
     lk_zygisk_snapshot latest
     lk_emit_phase_summary 2>/dev/null || true
     lk_emit_full_day_report 2>/dev/null || true
+    LK_REPORT_CS=$(( ${LK_REPORT_CS:-0} + $(lk_wl_now_cs) - _lkc0 )); LK_REPORT_N=$(( ${LK_REPORT_N:-0} + 1 ))
     _last_report=$_now
   fi
   # hourly: full state snapshot + interim reports
@@ -2914,6 +2930,7 @@ while : ; do
   elif [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ]; then
     LK_SNAPSHOT_WAITING=0
     lk_stage hourly_snapshot
+    _lkc1="$(lk_wl_now_cs)"
     lk_snapshot_state "snapshot_${_now}"
     # Refresh the per-UID counters every hour, not only at the very end.
     #
@@ -2934,9 +2951,17 @@ while : ; do
     # batterystats window so the next hour is attributed cleanly.
     lk_wakelock_batterystats_dump 2>/dev/null || true
     lk_wakelock_batterystats_reset 2>/dev/null || true
+    LK_SNAP_CS=$(( ${LK_SNAP_CS:-0} + $(lk_wl_now_cs) - _lkc1 )); LK_SNAP_N=$(( ${LK_SNAP_N:-0} + 1 ))
     _last_snapshot=$_now
   fi
 
+  # The early-boot cadence ends by itself: re-read it each tick until the first hour is over.
+  if [ "${LK_EARLY_CADENCE:-1}" = 1 ]; then
+    LK_POLL_S="$(lk_poll_for_phase "$_phase")"
+    _lec=""; read -r _lec _lecr 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
+    _lec="${_lec%%.*}"; case "$_lec" in ''|*[!0-9]*) _lec=0 ;; esac
+    [ "$_lec" -ge "${LK_EARLY_BOOT_S:-3600}" ] && LK_EARLY_CADENCE=0
+  fi
   lk_wl_release
   lk_tick_end
   lk_recorder_overhead_save

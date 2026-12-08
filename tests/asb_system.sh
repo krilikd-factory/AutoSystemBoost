@@ -7019,8 +7019,9 @@ before("const r = await run('sh ' + MD + '/apply_profile.sh ' + p);", 'ui(previo
 poll = s[s.index('async function pollLive(visible, prefetch) {'):s.index('\nfunction fmtStock', s.index('async function pollLive(visible, prefetch) {')) if '\nfunction fmtStock' in s[s.index('async function pollLive(visible, prefetch) {'):] else len(s)]
 terminal = poll.index("if (_selectedProfile === 'stock') {")
 # fix278: the governor state is read in the pass's one batched shell (liveBatchParts); webui-perf
-# P2: or arrives as that same batch from the Monitor stream (the third argument).
-state_read = poll.index("const _lb = arguments[2] || await runBatch(liveBatchParts(visible, prime));")
+# P2: or arrives as that same batch from the Monitor stream (the third argument). test38: a
+# background pass may send that batch through the spawn bridge (a second runBatch argument).
+state_read = poll.index("const _lb = arguments[2] || await runBatch(liveBatchParts(visible, prime)")
 assert "parts = [['state', 'cat /dev/.asb/state']]" in s, 'the batched pass no longer reads the governor state first'
 assert terminal < state_read, 'Stock terminal boundary occurs after stale state read'
 stock_branch = poll[terminal:state_read]
@@ -7555,6 +7556,71 @@ need_line "$MODDIR/config/governor.conf" 'gnss_trim=1'
 need_line "$STATE/config_last_txn" 'result_class=success'
 
 echo "PASS V62-to-V64 migration contract"
+)
+
+t_perf_thermal_migration_test38() (
+# test38: Performance moved from the coolest thermal band (48/42, hot guard 58) to the generic one
+# (65/52, hot guard 68). governor.conf survives a restored backup or an imported config, so the
+# boot migration in service.sh moves values still at the old preset and leaves every other value:
+# the old preset moves; a user's own entry temperature keeps the pair (a lone exit of 52 above a
+# user enter of 50 would fail validation) while a guard still at 58 moves; a user's guard stays;
+# a current config and a second run change nothing; the shipped configs carry the new band.
+set -eu
+ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/asb_perf_mig.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+fail() { echo "FAIL perf thermal migration: $*" >&2; exit 1; }
+val() { sed -n "s/^[[:space:]]*$2=//p" "$1" | head -n 1; }
+for c in config/governor.conf config/governor.conf.shipped; do
+  for kv in perf_sustained_temp_enter=65 perf_sustained_temp_exit=52 perf_hot_guard_temp=68 \
+            balanced_sustained_temp_enter=54 balanced_sustained_temp_exit=48 sustained_temp_enter=65 sustained_temp_exit=52; do
+    grep -qx "$kv" "$ROOT_DIR/$c" || fail "$c lacks $kv"
+  done
+done
+sed -n '/^asb_migrate_perf_thermal() {/,/^}/p' "$ROOT_DIR/service.sh" > "$TMP/fn.sh"
+[ -s "$TMP/fn.sh" ] || fail "cannot extract asb_migrate_perf_thermal from service.sh"
+grep -q '^asb_migrate_perf_thermal$' "$ROOT_DIR/service.sh" || fail "service.sh does not run the migration"
+_g="$(grep -n 'asb_config_guard.sh" check' "$ROOT_DIR/service.sh" | head -n 1 | cut -d: -f1)"
+_m="$(grep -n '^asb_migrate_perf_thermal$' "$ROOT_DIR/service.sh" | cut -d: -f1)"
+[ -n "$_g" ] && [ "$_m" -gt "$_g" ] || fail "the migration runs before the config guard's restore"
+asb_log() { printf '%s\n' "$*" >> "$TMP/log"; }
+MODDIR="$TMP/mod"
+# shellcheck disable=SC1090
+. "$TMP/fn.sh"
+mk() {
+  sed -e "s/^perf_sustained_temp_enter=.*/perf_sustained_temp_enter=$1/" \
+      -e "s/^perf_sustained_temp_exit=.*/perf_sustained_temp_exit=$2/" \
+      -e "s/^perf_hot_guard_temp=.*/perf_hot_guard_temp=$3/" "$ROOT_DIR/config/governor.conf" > "$4"
+}
+# The old preset moves as a whole.
+mk 48 42 58 "$TMP/a.conf"
+asb_migrate_perf_thermal "$TMP/a.conf"
+[ "$(val "$TMP/a.conf" perf_sustained_temp_enter)/$(val "$TMP/a.conf" perf_sustained_temp_exit)/$(val "$TMP/a.conf" perf_hot_guard_temp)" = 65/52/68 ] \
+  || fail "old preset not migrated: $(grep '^perf_' "$TMP/a.conf" | tr '\n' ' ')"
+cmp -s "$TMP/a.conf" "$ROOT_DIR/config/governor.conf" || fail "the migrated preset differs from the shipped config elsewhere"
+grep -q 'enter/exit 48/42 -> 65/52, hot guard 58 -> 68' "$TMP/log" || fail "no log line: $(cat "$TMP/log")"
+# A user's own entry temperature keeps the pair; the guard still at the old preset moves.
+mk 50 42 58 "$TMP/b.conf"
+asb_migrate_perf_thermal "$TMP/b.conf"
+[ "$(val "$TMP/b.conf" perf_sustained_temp_enter)/$(val "$TMP/b.conf" perf_sustained_temp_exit)/$(val "$TMP/b.conf" perf_hot_guard_temp)" = 50/42/68 ] \
+  || fail "a user-changed pair was moved: $(grep '^perf_' "$TMP/b.conf" | tr '\n' ' ')"
+# A user's own guard stays while the old pair moves.
+mk 48 42 62 "$TMP/c.conf"
+asb_migrate_perf_thermal "$TMP/c.conf"
+[ "$(val "$TMP/c.conf" perf_sustained_temp_enter)/$(val "$TMP/c.conf" perf_sustained_temp_exit)/$(val "$TMP/c.conf" perf_hot_guard_temp)" = 65/52/62 ] \
+  || fail "a user-changed guard was moved: $(grep '^perf_' "$TMP/c.conf" | tr '\n' ' ')"
+# Current config and a second run: byte for byte unchanged, nothing logged.
+cp "$ROOT_DIR/config/governor.conf" "$TMP/d.conf"
+: > "$TMP/log"
+asb_migrate_perf_thermal "$TMP/d.conf"
+asb_migrate_perf_thermal "$TMP/a.conf"
+cmp -s "$TMP/d.conf" "$ROOT_DIR/config/governor.conf" || fail "a current config was rewritten"
+cmp -s "$TMP/a.conf" "$ROOT_DIR/config/governor.conf" || fail "the migration is not idempotent"
+[ ! -s "$TMP/log" ] || fail "a no-op migration logged: $(cat "$TMP/log")"
+ls "$TMP"/*.perfmig.* >/dev/null 2>&1 && fail "a temporary file was left behind"
+# Missing file: no error.
+asb_migrate_perf_thermal "$TMP/missing.conf" || fail "a missing config is an error"
+echo "PASS perf thermal migration test38: the old Performance preset (48/42, guard 58) moves to 65/52/68 after the config guard, the pair only together; user values, a current config and a second run are left unchanged"
 )
 
 t_v64_hardening_contract() (

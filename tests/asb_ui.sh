@@ -681,7 +681,16 @@ exports.brokenWords = function (el) {
     const re = /[\p{L}\p{N}]{4,}/gu; let m;
     while ((m = re.exec(n.nodeValue))) {
       const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
-      const tops = new Set([...r.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top)));
+      let rects = [...r.getClientRects()].filter(x => x.width > 0);
+      /* test38: a line break at a soft hyphen (U+00AD, drawn as "-") is hyphenation, not a torn
+       * word. Chromium adds that drawn "-" to a range starting right after it, as a rect at the
+       * end of the line above; that rect is not a part of this word. */
+      if (m.index > 0 && n.nodeValue[m.index - 1] === '­' && rects.length > 1) {
+        const h = document.createRange(); h.setStart(n, m.index - 1); h.setEnd(n, m.index);
+        const ht = new Set([...h.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top)));
+        if (ht.has(Math.round(rects[0].top))) rects = rects.slice(1);
+      }
+      const tops = new Set(rects.map(x => Math.round(x.top)));
       if (tops.size > 1) out.push(m[0]);
     }
   }
@@ -1764,7 +1773,7 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     /* D: all decided, one knob beyond the phone's noise. */
     v = await show(D);
     chk(v.modes === 'report:false:on,ask:false:on,auto:true:on', lang + ' D: no switch is not Autopilot (the lab applies a change itself): ' + v.modes);
-    chk((en ? /Nothing is being tested now/ : /Сейчас ничего не проверяется/).test(v.now) && (en ? /too large to see 3 %.*5G only when needed is not tested/ : /слишком велик, чтобы увидеть 3 %/).test(v.miss), lang + ' D: ' + v.now + ' / ' + v.miss);
+    chk((en ? /Nothing is being tested now/ : /Сейчас ничего не проверяется/).test(v.now) && (en ? /too large to see 3\s%.*5G only when needed is not tested/ : /слишком велик, чтобы увидеть 3\s%/).test(v.miss), lang + ' D: ' + v.now + ' / ' + v.miss);
     /* F: need unknown, no block ever began: the charger is named. */
     v = await show(F);
     chk(en ? /not known yet: 2 same-setting pair\(s\)/.test(v.miss) && /no sleep block began: on the charger ×250 · too warm ×10/.test(v.miss)
@@ -6676,7 +6685,7 @@ printf '%s\n' "$out" | grep '^sysui	count=2$'  >/dev/null || fail "sysui restart
 printf '%s\n' "$out" | grep '^sysuiinj'  >/dev/null && fail "restarts without injected code named a module"
 printf '%s\n' "$out" | grep '^thermal	cpu=41	surf=35$'  >/dev/null || fail "thermal peaks"
 # fix213: device context, heat durations and night habits ride the same digest.
-printf '%s\n' "$out" | grep '^meta2	model=CPH2745	device=OP611FL1	soc=SM8850	rom=CPH2745_16.0.10.601(EX01)	mod=V65-test$'  >/dev/null || fail "meta2 device context: $(printf '%s\n' "$out" | grep '^meta2')"
+printf '%s\n' "$out" | grep '^meta2	model=CPH2745	device=OP611FL1	soc=SM8850	rom=CPH2745_16.0.10.601(EX01)	mod=V65-test	install=-$'  >/dev/null || fail "meta2 device context: $(printf '%s\n' "$out" | grep '^meta2')"
 printf '%s\n' "$out" | grep '^heat	peak_phase=active	peak_c=41	warm_min=0	skin_min=0	warm_episodes=0	warm_run_min=0$'  >/dev/null || fail "heat detail: $(printf '%s\n' "$out" | grep '^heat')"
 printf '%s\n' "$out" | grep '^mwake	n=14	nights=9	per_night=2.6	typical_s=38$'  >/dev/null || fail "night habits: $(printf '%s\n' "$out" | grep '^mwake')"
 MW0="$T/mw-no-completed-night"; mkdir -p "$MW0"
@@ -7503,6 +7512,14 @@ Object.assign(mixHk.sections.sysuidraw, { netspeed: '0', clocksec: '0', livewp: 
 chk(logReportTips(mixHk, true).some(t => t.key === 'lr_tip_sysui_hooks' && t.vars.hooks === 'com.mod.alpha, com.mod.beta'), 'the SystemUI hook modules are named: ' + JSON.stringify(logReportTips(mixHk, true).map(t => t.key)));
 const hkDx = logReportDiagnose(mixHk).find(x => x.cause === 'lr_dx_smooth_sysui');
 chk(hkDx && hkDx.fix === 'lr_dx_fix_hooks' && hkDx.owner === 'app' && hkDx.cv.src.indexOf('com.mod.alpha') >= 0, 'the smooth verdict points at the hook modules: ' + JSON.stringify(hkDx));
+/* test38: a low overall stutter no longer paints the tile "good" next to the SystemUI action
+   (the watchdog's good_vs_action smoothness:lr_tip_sysui_hooks on a field report). */
+const lowHk = JSON.parse(JSON.stringify(mixHk)); lowHk.sections.jank = { pct: '1.2', jps: '0.40', frames: '40000' }; delete lowHk.sections.jwake;
+const lowHkA = logReportAnalyze(lowHk), lowHkV = lowHkA.verdicts.find(v => v.domain === 'smoothness');
+chk(lowHkA.actions.some(t => t.key === 'lr_tip_sysui_hooks') && lowHkV && lowHkV.state === 'normal', 'steady SystemUI stutter keeps the smooth tile off "good": ' + JSON.stringify(lowHkV));
+if (typeof logReportWatch === 'function') chk(!logReportWatch(lowHk, lowHkA).some(w => w.rule === 'good_vs_action'), 'the watchdog finds no good_vs_action');
+const lowOk = JSON.parse(JSON.stringify(lowHk)); lowOk.sections.sysuidraw.intv = '40';
+chk(logReportAnalyze(lowOk).verdicts.find(v => v.domain === 'smoothness').state === 'good', 'without the steady redraw a low stutter stays good');
 mixHk.sections.sysuidraw.hooks = '';
 chk(logReportTips(mixHk, true).some(t => t.key === 'lr_tip_sysui_other'), 'without hook evidence the generic advice stays');
 mixSd.sections.sysuidraw.intv = '40';
@@ -8961,6 +8978,8 @@ JS
     sed -n "/^\(async \)\{0,1\}function $fn(/,/^}/p" "$H"
   done
   sed -n '/^const DEV_CACHE_KEY/p; /^const DEV_CACHE_MAX_MS/p' "$H"
+  # test38: the Device read has its own bridge deadline (ASB_BRIDGE_DEADLINE_MS.devinfo).
+  sed -n '/^const ASB_BRIDGE_DEADLINE_MS = /p; /^ASB_BRIDGE_DEADLINE_MS\.devinfo = /p' "$H"
   sed -n '/^function asbPaintYield(/,/^}/p' "$H" | sed 's/^function asbPaintYield(/function realPaintYield(/'
   cat <<'JS'
 let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
@@ -8981,7 +9000,7 @@ let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; 
   runOut = { errno: 1, stdout: '' };
   await asbDeviceInfoLoad();
   chk(log.filter(x => x.indexOf('render:') === 0).length === 1 && /^Could not refresh · the snapshot from /.test(nodes.deviceStatus.textContent), 'a failed refresh lost the snapshot: ' + nodes.deviceStatus.textContent);
-  chk(nodes.devSave.disabled === true && nodes.devRefresh.disabled === false, 'a stale snapshot can be saved or not refreshed');
+  chk(nodes.devSave.disabled === false && nodes.devRefresh.disabled === false && nodes.deviceStatus.cls.has('dev-status-old'), 'an old snapshot cannot be saved, is not marked, or cannot be refreshed');
   chk(nodes.deviceMeta.hidden === false, 'device actions stayed hidden after a failed refresh');
   store.asb_device_cache = JSON.stringify({ t: Date.now() - 8 * 86400000, raw: fresh });
   chk(deviceInfoCacheGet() === null, 'an 8-day-old snapshot was used');
@@ -9182,7 +9201,7 @@ JS_FIX290
   grep -Fq 'lvMonTilesRestore();' "$H" || fail 'Monitor does not restore its live snapshot on entry'
   grep -Fq 'lvMonSmartRestore();' "$H" || fail 'Monitor does not restore its Smart snapshot on entry'
   grep -Fq "['liveSmartBanner', 'liveStockRomBanner', 'bnDrainStrip', 'liveMetrics']" "$H" || fail 'restored Smart card is not marked stale'
-  grep -Fq 'runBatch(liveBatchParts(visible, prime))' "$H" || fail 'Monitor priming added a separate shell'
+  grep -Fq 'runBatch(liveBatchParts(visible, prime)' "$H" || fail 'Monitor priming added a separate shell'
   grep -Fq 'await asbPaintYield();' "$H" || fail 'report root read is not behind a painted frame'
   echo 'PASS webui instant Monitor: complete Smart card plus nine cells, provenance-aware load label, profile/language/TTL bounds, no source counters, existing-shell prime and failure-safe report cache'
 )
@@ -9220,7 +9239,7 @@ const OK2 = ['D\tsystem\tmodel\tCPH2745', 'D\tsystem\tandroid\t17', 'D\tkernel\t
     const look = () => p.evaluate(() => { const b = _el('deviceBody'), st = _el('deviceStatus'), btn = _el('devRefresh');
       const card = b.querySelector('.dev-loading');
       return { loading: !!(card && card.dataset.cosmic === 'device' && card.getAttribute('role') === 'status' && card.getAttribute('aria-busy') === 'true'),
-        visible: !!(card && card.getBoundingClientRect().height > 40), txt: b.textContent, stale: b.classList.contains('lv-stale'), saveOff: !!(document.getElementById('devSave') || {}).disabled,
+        visible: !!(card && card.getBoundingClientRect().height > 40), txt: b.textContent, stale: st.classList.contains('dev-status-old'), dim: b.classList.contains('lv-stale'), saveOff: !!(document.getElementById('devSave') || {}).disabled,
         busy: st.classList.contains('dev-status-busy'), status: st.textContent, btnOff: btn.disabled, reads: __reads.length,
         imgs: b.querySelectorAll('img').length, anim: card ? getComputedStyle(card.querySelector('.asb-cosmic-ufo')).animationName : '' }; });
     const answer = async (i, out, errno) => { await p.evaluate(([i, o, e]) => __reads[i]({ errno: e || 0, stdout: o, stderr: '' }), [i, out, errno]); await p.waitForTimeout(120); };
@@ -9244,7 +9263,7 @@ const OK2 = ['D\tsystem\tmodel\tCPH2745', 'D\tsystem\tandroid\t17', 'D\tkernel\t
     chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.imgs === 0 && !v.busy && !v.btnOff && !v.stale && !v.saveOff, tag + 'success after a slow read: ' + JSON.stringify(v));
     /* 4. Error: the card goes, the previous snapshot comes back marked. */
     await tap(); await answer(2, '', 1); v = await look();
-    chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.stale && v.saveOff && /Не удалось обновить|Could not refresh/.test(v.status) && !v.btnOff, tag + 'error (old snapshot kept, not savable): ' + JSON.stringify(v));
+    chk(!v.loading && /6\.6\.0-second/.test(v.txt) && v.stale && !v.dim && !v.saveOff && /Не удалось обновить|Could not refresh/.test(v.status) && !v.btnOff, tag + 'error (old snapshot kept at full contrast, savable): ' + JSON.stringify(v));
     /* 5. Empty and partial answers: treated as failures, old data kept and marked. */
     await tap(); await answer(3, 'garbage without tabs\n'); v = await look();
     chk(!v.loading && v.stale && /6\.6\.0-second/.test(v.txt), tag + 'malformed answer: ' + JSON.stringify(v));
@@ -9300,7 +9319,7 @@ assert 'seq !== _deviceLoadSeq' in loader and 'Nothing was changed' in loader
 # V66 test34: a refresh keeps the previous snapshot (marked when the read fails), so the data is
 # no longer cleared before the read; Save is disabled for the whole read instead.
 assert loader.index('saveBtn.disabled = true') < loader.index('await runAsync(')
-assert 'window._asbDeviceInfoData = null' in loader and 'lv-stale' in loader
+assert 'window._asbDeviceInfoData = null' in loader and 'dev-status-old' in loader
 assert 'window._asbDeviceInfoData = d;' in loader
 save_fn = h[h.index('async function asbSaveTextFile('):h.index('async function asbDeviceInfoLoad()')]
 assert 'runtime/asb_page_export.sh' in save_fn and 'status=saved' in save_fn and '/sdcard/Download/' not in save_fn
@@ -11838,7 +11857,7 @@ for token in ('if (_livePollRun) {','if (!visible || (_livePollVisible && _liveP
 assert 'if (visible) lvMeterPaint(_selectedProfile); else if (!_lb.meter) homeMeterPaint();' in poll
 assert 'if (!_lb.meter && !visible) homeMeterPaint();' in poll
 assert 'if (_lb.meter && !visible) homeMeterPaint();' not in poll
-assert poll.count('runBatch(liveBatchParts(visible, prime))')==1
+assert poll.count('runBatch(liveBatchParts(visible, prime)')==1  # test38: { spawn: !visible } may follow
 open_dev=body('function openDevicePage() {')
 assert 'if (!deviceInfoPresentSnapshot()) asbDeviceInfoLoad();' in open_dev
 assert 'asbDeviceInfoLoad(); }, 50)' not in open_dev
@@ -13450,7 +13469,7 @@ cfgEnsureCaps=function(){};ASB_GRADE={};cfgRenderRow=(list,it)=>{const n=E('div'
 cfgRenderZygiskCard=list=>list.appendChild(E('section','cfg-zygisk-card'));cfgRenderNotifCard=()=>{};
 global._cfgVals={};global.cfgIsActive=()=>false;eval(between('const CAM_CONSOLE_GROUPS = [','function cfgRenderConsole').replace(/^const /gm,'var '));eval(grab('cfgRenderConsole'));eval(grab('cfgConsoleNonDefault'));
 eval(grab('cfgGroupCatClass'));eval(grab('cfgCatClass'));eval(grab('cfgRenderSection'));eval(grab('cfgRenderGroup'));
-for(const n of ['asbPageJumpIsDock','asbPageJumpIndicator','asbPageJumpActive','asbPageJumpClear','asbPageJumpWatch','asbPageJumpIcon','asbPageJump'])eval(grab(n));
+for(const n of ['asbPageJumpIsDock','asbPageJumpIndicator','asbPageJumpActive','asbPageJumpClear','asbPageJumpWatch','asbPageJumpIcon','asbPageJumpFit','asbPageJump'])eval(grab(n));
 function find(n,id){if(n.id===id)return n;for(const c of n.children){const x=find(c,id);if(x)return x}return null;}
 const expected={audio:['dsp','playback','safety'],camera:['tools','processing','perf'],iface:['speed','effects'],net:['cellular','wifi','dns','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk'],ui:['services','diag','routine','webui']};
 function countMatching(n,p){return (p(n)?1:0)+n.children.reduce((v,c)=>v+countMatching(c,p),0)}
@@ -13797,7 +13816,8 @@ EOF
 out="$(node "$T/t.js" 2>&1)" || fail "$out"
 [ "$out" = ok ] || fail "$out"
 grep -Fq "['nightcharge', 'sh ' + shQuote(MD + '/runtime/asb_night_charge.sh') + ' status']" "$H" || fail 'batched status read missing'
-grep -Fq 'nameText.textContent = Tcfg(it.key, "name", it.name);' "$H" || fail 'card value insertion no longer uses textContent'
+# test38: the name passes through asbShyLong (soft hyphens only) and is still set as textContent.
+grep -Fq 'nameText.textContent = asbShyLong(Tcfg(it.key, "name", it.name));' "$H" || fail 'card value insertion no longer uses textContent'
 grep -Fq "{ key:'night_charge_start', type:'time', def:'22:00', stock:'22:00'" "$H" || fail 'start time control missing'
 grep -Fq "{ key:'night_charge_end', type:'time', def:'06:00', stock:'06:00'" "$H" || fail 'end time control missing'
 grep -Fq "time.type = 'time'; time.className = 'cfg-time';" "$H" || fail 'native time input contract missing'
@@ -14478,7 +14498,7 @@ global.CFG_ITEMS=[
 ];
 global._cfgVals={zygisk_enabled:'0',zygisk_hints:'1',zygisk_launch:'0',zygisk_ledger:'1'};
 global._selectedProfile='manual';global.ASB_TCP_ALGS=null;global.ASB_IO_SCHEDULERS=null;global._tcpAlgLoadStarted=true;global._isReference=true;
-eval(grab('cfgOptsFor'));eval(grab('cfgSmartOwner'));
+eval(grab('cfgOptsFor'));eval(grab('cfgSmartOwner'));eval(grab('asbShyLong'));
 eval(between('const ZYGISK_CONTROL_KEYS','const CFG_GROUP_SECTIONS').replace(/^const /gm,'var '));
 eval(between('const CFG_REQUIRES = [','/* What else must change').replace(/^const /gm,'var '));
 eval(between('function cfgRenderRow','let _cfgSearch'));eval(grab('cfgConsoleGroupPanel'));eval(grab('cfgRenderZygiskCard'));
@@ -14671,7 +14691,7 @@ const find=(n,c,a=[])=>{if(String(n.className).split(/\s+/).includes(c))a.push(n
  const box=el('div');
  await lviPressureLoad(box,'cpu',1); if(!box.hidden)throw Error('a non-load sheet grew the pressure panel');
  reply=['score\t53','band\thigh','coverage_pct\t90','load_per_core\t0.62','load_component\t31.0','memory_used_pct\t71.5','cpu_busy_pct\t44.0','gpu_busy_pct\tnot exposed'].map(x=>'D\tsystem_load\t'+x).join('\n');
- await lviPressureLoad(box,'apphint',1);
+ cmd=''; const _pr=lviPressureLoad(box,'apphint',1); if(cmd)throw Error('test38: the reader ran before the sheet could paint'); await _pr;
  if(!/asb_pressure_snapshot\.sh/.test(cmd))throw Error('wrong reader: '+cmd);
  if(box.hidden||!find(box,'dev-pressure-high').length)throw Error('band colour class missing');
  const m=find(box,'dev-pressure-marker')[0]; if(!m||m.style.left!=='53%')throw Error('marker');
@@ -14695,6 +14715,8 @@ root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(en
 assert "const LVI_PRESSURE_KEYS = ['apphint', 'sload'];" in h
 assert "'<div class=\"live-info-pressure\" id=\"liveInfoPressure\" hidden></div>'" in h
 assert "lviPressureLoad(_el('liveInfoPressure'), key, tok);" in h
+assert "runAsync(cmd, { kind: 'fast', tag: 'pressure', deadline: 8000 })" in h, 'test38: the Load sheet reads through the non-blocking bridge'
+assert "runAsync(rc, { kind: 'fast', tag: 'records' })" in h
 assert ':is(.device-page,.live-info-sheet) .dev-pressure-track' in h
 en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
 for p in sorted((root / 'webroot/i18n').glob('*.json')):
@@ -16966,7 +16988,7 @@ assert 'if (!_cfgOpen) return;' in paint
 assert '!_cfgGroup && !_cfgSearch && list && list.firstChild && _cfgHubSig && _cfgHubSig === cfgHubSig()' in paint
 assert paint.index('asbTabbarVisibility();') < paint.index('\n    return;') < paint.index('cfgRender();')
 load=body('async function cfgLoadNow() {')
-assert 'cfgPaintAfterLoad();' in load and 'runBatch(parts)' in load
+assert 'cfgPaintAfterLoad();' in load and re.search(r'runBatch\(parts[,)]', load)
 hub=body('function cfgRenderHub(list) {')
 assert 'cfgLoadFresh' not in hub and 'cfgIsActive' not in hub and '_cfgVals' not in hub
 assert "const totalLabel = T('cfg_tile_total', '{n} controls')" in hub
@@ -19804,7 +19826,9 @@ const end = source.indexOf('/* Any tap outside closes it', start);
 if (start < 0 || end < 0) throw Error('menu function missing');
 let _asbLogStopping = false, _asbLogRunning = false, _asbSendArmed = 0;
 const sent = [];
-const document = {getElementById: () => ({removeAttribute() {}, textContent:''})};
+/* test38: "Send logs" is highlighted after the log stops (is-suggested) until it is sent. */
+const cls = new Set(['is-suggested']);
+const document = {getElementById: () => ({removeAttribute() {}, textContent:'', classList: {add: c => cls.add(c), remove: c => cls.delete(c)}})};
 const T = (key, fallback) => fallback, uiSound = () => {}, setTimeout = () => {};
 const asbCloseLogMenu = () => {}, asbSendLogs = (...a) => sent.push(a.length);
 eval(source.slice(start, end));
@@ -19812,6 +19836,7 @@ asbLogMenuPick('send');
 if (sent.length !== 0) throw Error('one tap sent the logs');
 asbLogMenuPick('send');
 if (String(sent) !== '0') throw Error('the second tap did not send: ' + sent);
+if (cls.has('is-suggested')) throw Error('Send logs stays highlighted after sending');
 asbLogMenuPick('send-manual'); asbLogMenuPick('send-manual');
 if (sent.length !== 1) throw Error('the removed manual mode still sends');
 if (/send-manual|logMenuSendManual|bundle-open/.test(source)) throw Error('manual attach left in the page');
@@ -19984,6 +20009,47 @@ vm.createContext(ctx); vm.runInContext('let _id=0; '+html.slice(start,end),ctx);
 })().catch(e=>{console.error(e);process.exitCode=1});
 JS
 echo 'PASS root bridge cleanup, settle once, and bounded timeout'
+)
+
+t_webui_test38_runtime() (
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui test38: no node'; exit 0; }
+node - "$ROOT/webroot/index.html" <<'JS'
+const fs=require('fs'),vm=require('vm'),h=fs.readFileSync(process.argv[2],'utf8');
+function extract(name){const re=new RegExp('(?:async )?function '+name+'\\('),m=re.exec(h);if(!m)throw Error(name);const e=h.indexOf('\n}\n',m.index);return h.slice(m.index,e+2)}
+const calls=[];let execs=0;
+const ctx={calls,window:{},console,setTimeout(f){return 1},clearTimeout(){},performance:{now:()=>0},
+  ksu:{exec(c,o,k){execs++;calls.push('exec');ctx.window[k](0,'a\n@@P:k1\n','')}}};
+vm.createContext(ctx);
+vm.runInContext("let _id=0;const _ASB_PART='@@P:';const _asbBatchCache=new Map();const _asbBatchPerf={calls:0,shells:0,hits:0,misses:0,expiries:0};"+
+  "function shQuote(s){return \"'\"+s+\"'\"}"+extract('run')+extract('runBatchCmd')+extract('runBatchSplit')+extract('runBatch')+
+  "function runAsync(c,o){calls.push('spawn:'+o.kind);return Promise.resolve({errno:0,stdout:'b\\n@@P:k1\\n',stderr:''})}",ctx);
+(async()=>{
+  let r=await ctx.runBatch([['k1','cat x']]);
+  if(calls.join()!=='exec'||r.k1.stdout!=='a')throw Error('plain batch must stay on ksu.exec: '+calls.join());
+  calls.length=0;r=await ctx.runBatch([['k1','cat x']],{spawn:true});
+  if(calls.join()!=='spawn:diag'||r.k1.stdout!=='b')throw Error('spawned read batch: '+calls.join()+' '+JSON.stringify(r));
+  const g0=ctx.run.wgen||0;await ctx.run('cat /a');if((ctx.run.wgen||0)!==g0)throw Error('a read moved the write counter');
+  await ctx.run("sh '/m/runtime/asb_config_safe.sh' set k v");if((ctx.run.wgen||0)!==g0+1)throw Error('a config write did not move the write counter');
+  /* Static contracts of the test38 changes. */
+  const load=extract('cfgLoadNow');
+  /* One runBatch( in cfgLoadNow (Settings reads stay one batch): batch(true) spawns, batch(false) re-reads blocking. */
+  if(!/runBatch\(parts, spawn \? \{ spawn: true \} : undefined\)/.test(load)||!/let b = await batch\(true\);/.test(load)||!/gen !== \(run\.wgen \|\| 0\)\) b = await batch\(false\)/.test(load))throw Error('cfgLoadNow spawn + write guard');
+  const poll=extract('pollLive');
+  if(!/\{ spawn: !visible \}/.test(poll)||!/_wg !== \(run\.wgen \|\| 0\)\) return;/.test(poll))throw Error('pollLive background spawn + write guard');
+  const dev=extract('asbDeviceInfoLoad');
+  if(!/tag: 'devinfo', deadline: ASB_BRIDGE_DEADLINE_MS\.devinfo[,\s]/.test(dev)||!/\nASB_BRIDGE_DEADLINE_MS\.devinfo = 90000;/.test(h))throw Error('device read deadline');
+  if(!/status\.classList\.add\('dev-status-old'\)/.test(dev)||/body\.classList\.add\('lv-stale'\)/.test(dev))throw Error('old snapshot must be marked, not dimmed');
+  if(!/saveBtn\.disabled = !window\._asbDeviceInfoData;/.test(dev))throw Error('old snapshot must stay savable');
+  if(!/\.rpt-actions \.live-chip > span \{ position: absolute; width: 1px/.test(h)||!/\.rpt-actions \.live-chip \{ position: relative; margin-left: 0; width: 32px; height: 32px/.test(h))throw Error('icon-only page actions');
+  const send=extract('asbSendLogs');
+  if(send.indexOf("debugActionWaitOpen('send')")<0||send.indexOf("debugActionWaitOpen('send')")>send.indexOf('asb_debug_support.sh bundle 2'))throw Error('send animation must open before packing');
+  if(!/isSend \? T\('dbg_send_packing'/.test(extract('debugActionWaitOpen')))throw Error('send card text');
+})().catch(e=>{console.error(e);process.exitCode=1});
+JS
+for l in "$ROOT"/webroot/i18n/*.json; do grep -q '"dbg_send_packing"' "$l" || { echo "FAIL dbg_send_packing missing in $l"; exit 1; }; done
+echo 'PASS webui test38: background Home/Settings reads spawned with a write guard, Device read 90 s and old snapshot savable at full contrast, icon-only page actions, Send logs packing card, 13 locales'
 )
 
 t_webui_zy_fold_runtime() (
@@ -21021,8 +21087,8 @@ const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_read
     if (lang === 'en') {
       chk(/What Smart changed|How far Smart may go/.test(v.txt) && /report day 3 of 14/.test(v.txt) && /would have changed 4 time/.test(v.txt), 'en: authority rows: ' + v.txt.slice(0, 300));
       chk(/held wakelocks 42 min/.test(v.txt) && /starts in the background 14 times/.test(v.txt) && /you opened the app/.test(v.txt), 'en: why');
-      chk(v.after.some(a => /measuring: 3 \+ 2 windows/.test(a)) && v.after.some(a => /usual 60 mAh\/h \(5\), Smart 48 mAh\/h \(2\)/.test(a)) && v.after.some(a => /not measured on this phone/.test(a)), 'en: measured after ' + v.after);
-      chk(/before 31\.5 · with charge to the wake time 6\.2/.test(v.txt) && /on 57 mAh\/h \(4 nights\) · off 50 mAh\/h \(3 nights\)/.test(v.txt) && /05:30/.test(v.txt) && /40 screen-off passes/.test(v.txt), 'en: A8/AOD/R8 rows');
+      chk(v.after.some(a => /measuring: 3 \+ 2 windows/.test(a)) && v.after.some(a => /usual 60\smAh\/h \(5\), Smart 48\smAh\/h \(2\)/.test(a)) && v.after.some(a => /not measured on this phone/.test(a)), 'en: measured after ' + v.after);
+      chk(/before 31\.5 · with charge to the wake time 6\.2/.test(v.txt) && /on 57\smAh\/h \(4 nights\) · off 50\smAh\/h \(3 nights\)/.test(v.txt) && /05:30/.test(v.txt) && /40 screen-off passes/.test(v.txt), 'en: A8/AOD/R8 rows');
       chk(/1 \/ 2/.test(v.txt), 'en: daily limit');
     } else {
       chk(/Что Смарт изменил|Насколько Смарту можно действовать/.test(v.txt) && /Принять/.test(v.txt) && /Отменить/.test(v.txt) && /Не трогать это приложение/.test(v.txt), 'ru: not translated: ' + v.txt.slice(0, 200));
@@ -21158,7 +21224,7 @@ const S5 = ['proof|state=decided|verdict=saves|pct_x10=200|ci_x10=18|pairs=9|nee
     if (lang === 'en') {
       chk(v.proof === 'Proof of benefitWhat Smart learned gives 20.0% ± 1.8 a day' || /What Smart learned gives 20\.0% ± 1\.8 a day/.test(v.proof || ''), 'en: proof ' + v.proof);
       chk(/autonomy 40/.test(v.goal || ''), 'en: goal ' + v.goal);
-      chk(/last until 22:30/.test(v.budget || '') && /480 min left for 600 min needed/.test(v.budget) && /saving harder by 30 %/.test(v.budget), 'en: budget ' + v.budget);
+      chk(/last until 22:30/.test(v.budget || '') && /480\smin left for 600\smin needed/.test(v.budget) && /saving harder by 30\s%/.test(v.budget), 'en: budget ' + v.budget);
       chk(/Smart saves more today/.test(v.unusual || ''), 'en: unusual ' + v.unusual);
       chk(/before 07:00 on the charger/.test(v.morning || '') && /trusted/.test(v.morning), 'en: morning ' + v.morning);
       chk(v.habits.some(h => /^commute=.*weak signal: needs device data/.test(h)) && v.habits.some(h => /^heavy=.*trusted.*19:30/.test(h)), 'en: habits ' + v.habits);
@@ -21309,8 +21375,8 @@ const read = () => {
       chk(/profile’s own ceilings/.test(v.games[1]) && /needs more sessions/.test(v.games[1]) && /a guard fired/.test(v.games[1]), 'en: game two ' + v.games[1]);
       chk(/zstd/.test(v.zram) && /200\.0 MiB/.test(v.zram), 'en: zram ' + v.zram);
       chk(/48 for this RAM \(12 GB of RAM\)/.test(v.cached), 'en: cached ' + v.cached);
-      chk(/0 warm starts, 5 more in report/.test(v.warm) && /410 ms \(6\), others 520 ms \(9\)/.test(v.warm) && /faster/.test(v.warm), 'en: warm ' + v.warm);
-      chk(v.after.some(a => /^10=.*drops in the second half 12\.0 → 6\.0 %, mean 60\.0 → 59\.8 fps/.test(a)), 'en: thermal after ' + v.after);
+      chk(/0 warm starts, 5 more in report/.test(v.warm) && /410\sms \(6\), others 520\sms \(9\)/.test(v.warm) && /faster/.test(v.warm), 'en: warm ' + v.warm);
+      chk(v.after.some(a => /^10=.*drops in the second half 12\.0 → 6\.0\s%, mean 60\.0 → 59\.8\sfps/.test(a)), 'en: thermal after ' + v.after);
       chk(v.after.some(a => /^11=.*checked 7 times, put back by the system 1 times/.test(a)) && v.after.some(a => /^12=.*last night saved 200\.0 MiB/.test(a)), 'en: kernel after ' + v.after);
       chk(v.prop.some(x => /Warm start · the predicted apps/.test(x) && /trusted next-app prediction/.test(x)), 'en: proposal ' + v.prop);
       chk(/never starts an app/.test(v.heat), 'en: note');
@@ -21804,7 +21870,7 @@ const B = ['D\tbattery\tcapacity\t81', 'D\tbattery\tstatus\tCharging', 'D\tdispl
   const s = await rp.open(WEB, { lang: 'ru', width: 412, height: 915, init: 'window.__ASB_SPAWN = 1;\n' + BR });
   const p = s.p;
   await p.evaluate(() => { window.__spHold = /asb_device_info\.sh|asb_fullday_digest\.sh/; try { localStorage.removeItem(DEV_CACHE_KEY); localStorage.removeItem(LOG_REPORT_CACHE_KEY); } catch (e) {}
-    window._asbDeviceInfoData = null; window._asbLogReportRaw = ''; const b = _el('deviceBody'); b.dataset.devShown = '0'; ASB_BRIDGE_DEADLINE_MS.diag = 1200; });
+    window._asbDeviceInfoData = null; window._asbLogReportRaw = ''; const b = _el('deviceBody'); b.dataset.devShown = '0'; ASB_BRIDGE_DEADLINE_MS.diag = 1200; ASB_BRIDGE_DEADLINE_MS.devinfo = 1200; });
   const dev = () => p.evaluate(() => { const b = _el('deviceBody');
     return { open: _deviceOpen, cls: _el('devicePage').classList.contains('open'), loading: !!b.querySelector('.dev-loading'), txt: b.textContent, partial: b.dataset.devPartialN || '',
       stuck: !!b.querySelector('.asb-bridge-stuck-card[role=alert] .asb-bridge-retry'), stuckHtml: document.documentElement.classList.contains('asb-bridge-stuck'),
@@ -22878,6 +22944,186 @@ EOF
   node "$T/priv.js" || fail "private mode"
 fi
 echo "PASS eternal log R4/P3/P6: setting verdicts from history (Evolution and running captures out), HTML export kind, private mode, 13 locales"
+)
+
+t_webui_own_tweaks_layout_runtime() (
+# test38 (owner's screenshot): My Android tweaks was tall and its fields touched. Now the table
+# sits beside the title, the value and Add share a row, the catcher's two buttons share a row,
+# no two controls touch (>= 6px) and nothing leaves the card. Browser fixture, 360 and 412 px.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL webui own tweaks layout: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui own tweaks layout: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+python3 - "$ROOT/webroot/index.html" "$ROOT/webroot/i18n/ru.json" > "$T/m.html" <<'PY'
+import json, re, sys
+h = open(sys.argv[1], encoding='utf-8').read()
+css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
+fns = []
+for fn in ('bfxEl', 'rdCard', 'otCard'):
+    i = h.index('function %s(' % fn); fns.append(h[i:h.index('\n}\n', i) + 3])
+ru = json.load(open(sys.argv[2], encoding='utf-8'))
+js = ('const RU=%s; function T(k,d){return RU[k]||d;} const _el=id=>document.getElementById(id); function techIcon(){return "";}'
+      'function cfgCardTint(){} function shQuote(x){return x;} function cfgInfLater(){} let _ot={o:"",diff:"",ns:"global",busy:false};'
+      'function otPaint(){} function otState(){return {on:false};}' % json.dumps(ru)) + '\n'.join(fns)
+print('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><style>%s</style></head><body>'
+      '<div id="configPage" class="page config-page open" style="position:static;transform:none;opacity:1;visibility:visible"><div class="cfg-list" id="cfgList"></div></div>'
+      '<script>%s; otCard(document.getElementById("cfgList")); document.getElementById("rdOtSw").textContent=T("ot_apply","Apply");</script></body></html>' % (css, js))
+PY
+cat > "$T/m.js" <<'JS'
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch(); let bad = 0;
+  for (const w of [360, 412]) {
+    const p = await b.newPage({ viewport: { width: w, height: 900 } });
+    const errs = []; p.on('pageerror', e => errs.push(e.message));
+    await p.goto('file://' + process.argv[2]); await p.waitForTimeout(200);
+    const r = await p.evaluate(() => {
+      const R = e => e.getBoundingClientRect(), card = R(document.getElementById('rdOt'));
+      const ctl = ['#rdOtSw', '#rdOtNs', '#rdOtKey', '#rdOtVal', '.ot-row .bfx-btn', '.ot-pair .bfx-btn:first-child', '.ot-pair .bfx-btn:last-child'].map(s => [s, R(document.querySelector(s))]);
+      const touch = [];
+      for (let i = 0; i < ctl.length; i++) for (let j = i + 1; j < ctl.length; j++) {
+        const a = ctl[i][1], c = ctl[j][1];
+        const gx = Math.max(c.left - a.right, a.left - c.right), gy = Math.max(c.top - a.bottom, a.top - c.bottom);
+        if (Math.max(gx, gy) < 6) touch.push(ctl[i][0] + '|' + ctl[j][0] + ':' + Math.max(gx, gy).toFixed(1));
+      }
+      const out = ctl.filter(x => x[1].left < card.left || x[1].right > card.right + 0.5).map(x => x[0]);
+      const v = R(document.getElementById('rdOtVal')), add = R(document.querySelector('.ot-row .bfx-btn'));
+      const p1 = R(document.querySelector('.ot-pair .bfx-btn:first-child')), p2 = R(document.querySelector('.ot-pair .bfx-btn:last-child'));
+      const t = R(document.querySelector('.ot-head .kernel-observe-title')), ns = R(document.getElementById('rdOtNs'));
+      const d = document.querySelector('#rdOt .ot-desc'), dl = d ? d.getBoundingClientRect().height / parseFloat(getComputedStyle(d).lineHeight || 18) : 99;
+      return { touch, out, valRow: Math.abs(v.top - add.top) < 2, pairRow: Math.abs(p1.top - p2.top) < 2, headRow: Math.abs((t.top + t.bottom) / 2 - (ns.top + ns.bottom) / 2) < 8 || ns.top > t.bottom, descLines: dl, h: card.height };
+    });
+    if (errs.length) { console.log('FAIL ' + w + ': page error ' + errs[0]); bad++; }
+    if (r.touch.length) { console.log('FAIL ' + w + ': controls touch: ' + r.touch.join(', ')); bad++; }
+    if (r.out.length) { console.log('FAIL ' + w + ': controls leave the card: ' + r.out.join(', ')); bad++; }
+    if (!r.valRow || !r.pairRow || !r.headRow) { console.log('FAIL ' + w + ': not compact: ' + JSON.stringify(r)); bad++; }
+    if (!(r.descLines <= 3.6)) { console.log('FAIL ' + w + ': the description is not folded to three lines: ' + r.descLines); bad++; }
+    await p.click('#rdOt .ot-desc');
+    if (!(await p.evaluate(() => document.querySelector('#rdOt .ot-desc').classList.contains('open')))) { console.log('FAIL ' + w + ': a tap does not unfold the description'); bad++; }
+    await p.close();
+  }
+  await b.close(); process.exit(bad ? 1 : 0);
+})();
+JS
+node "$T/m.js" "$T/m.html" || fail "geometry"
+echo "PASS webui own tweaks layout: compact rows, 6px+ between controls, inside the card, folded description (360/412 px)"
+)
+
+t_eternal_c4_u5_p7_test38() (
+# test38, eternal log plan C4, U5 and P7, synthetic fixtures only.
+# C4: the anonymous install number is 16 random hex digits kept in one file, stable until reset;
+# the capture's env.txt carries it, the digest's meta2 projects it, the bundle names it.
+# U5: the digest gives the model's usual range (kpinorm) from the shipped table, and the report
+# shows it under the figure, marked when the figure is above it.
+# P7: a new capture folder says how to send the full set; after a stop the menu points at
+# "Send logs". Host Chromium for the page part.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL eternal c4 u5 p7: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+IDF="$T/data/install_id"; mkdir -p "$T/mod"
+dsup() { ASB_DEBUG_SUPPORT_MODDIR="$T/mod" ASB_DEBUG_SUPPORT_STATE_DIR="$T/st" ASB_DEBUG_SUPPORT_DIAG_OUTDIR="$T/logs" \
+  ASB_DEBUG_SUPPORT_BUNDLE_DIR="$T/out" ASB_INSTALL_ID_FILE="$IDF" sh "$ROOT/runtime/asb_debug_support.sh" "$@"; }
+a="$(dsup install-id)"
+case "$a" in install_id=[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) fail "install-id: $a" ;; esac
+b="$(dsup install-id)"
+[ "$a" = "$b" ] || fail "the number changed without a reset"
+c="$(dsup install-id-reset)"
+[ "$c" != "$a" ] && [ "${#c}" = 27 ] || fail "reset kept the number: $c"
+eval "$(sed -n '/^lk_install_id() {/,/^}/p' "$ROOT/tools/logkit/_asb_logkit_common.sh")"
+[ "install_id=$(ASB_INSTALL_ID_FILE="$IDF" lk_install_id)" = "$c" ] || fail "the recorder reads another number than the bundle"
+grep -q 'echo "install_id:      $(lk_install_id)"' "$ROOT/tools/logkit/_asb_logkit_common.sh" || fail "env.txt does not carry the number"
+grep -q 'echo "install_id=$(install_id_get 2>/dev/null)"' "$ROOT/runtime/asb_debug_support.sh" || fail "the bundle does not name the number"
+! grep -n 'ro.serialno\|imei\|android_id' "$ROOT/runtime/asb_debug_support.sh" | grep -i 'install' >/dev/null || fail "the number touches phone identifiers"
+grep -q 'HOW_TO_SEND.txt' "$ROOT/tools/logkit/_asb_logkit_common.sh" || fail "P7: no sending note in the capture folder"
+# test38 drain fixes, synthetic: the recorder samples screen-on phases slowly in the first hour
+# after boot, normally after it; games keep their fast cadence. A DSP start that was skipped
+# (stopped/direct/off) is not counted as a failed or a done apply.
+eval "$(sed -n '/^lk_poll_for_phase() {/,/^}/p' "$ROOT/tools/logkit/asb_log_full_day.sh")"
+LK_POLL_FAST=15 LK_POLL_NORMAL=45 LK_POLL_SLOW=90 LK_POLL_CHARGING_IDLE=90
+echo '600.25 1.00' > "$T/up"; [ "$(ASB_LK_UPTIME_FILE="$T/up" lk_poll_for_phase screen_on)" = 90 ] || fail "early boot is not sampled slowly"
+[ "$(ASB_LK_UPTIME_FILE="$T/up" lk_poll_for_phase gaming)" = 15 ] || fail "games lost their fast cadence"
+echo '7200.5 1.00' > "$T/up"; [ "$(ASB_LK_UPTIME_FILE="$T/up" lk_poll_for_phase screen_on)" = 45 ] || fail "after an hour the cadence is not normal"
+for jp in stopped direct off failed applied; do
+  r="$(_jp=$jp; _jr=ok; case "$_jp" in failed) _jr=fail ;; direct|off|stopped) _jr=skip ;; esac; echo "$_jr")"
+  case "$jp:$r" in stopped:skip|direct:skip|off:skip|failed:fail|applied:ok) ;; *) fail "dsp result $jp -> $r" ;; esac
+done
+grep -qF '_jr=ok; case "$_jp" in failed) _jr=fail ;; direct|off|stopped) _jr=skip ;; esac' "$ROOT/runtime/asb_dsp_follow.sh" || fail "the DSP follower does not mark skipped starts"
+D="$T/cap"; mkdir -p "$D"
+printf 'model:           SYN1\ndevice:          syn\nsoc_model:       SMX\noem_build:       B1\nmodule_version:  V0\ninstall_id:      0123456789abcdef\n' > "$D/env.txt"
+printf '# model\tfigure\tn\tlo\tmedian\thi\nSYN1\tnight\t9\t0.3\t0.6\t0.9\nSYN2\tnight\t9\t1\t2\t3\nSYN1\tbad field\t9\tx\t1\t2\n' > "$T/norms.tsv"
+out="$(ASB_MODEL_NORMS="$T/norms.tsv" sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$D" 2>/dev/null || true)"
+printf '%s\n' "$out" | grep -q "^meta2	model=SYN1	.*	install=0123456789abcdef$" || fail "meta2 install: $(printf '%s\n' "$out" | grep '^meta2')"
+[ "$(printf '%s\n' "$out" | grep -c '^kpinorm')" = 1 ] || fail "kpinorm rows: $(printf '%s\n' "$out" | grep '^kpinorm')"
+printf '%s\n' "$out" | grep -q "^kpinorm	id=night	n=9	lo=0.3	med=0.6	hi=0.9$" || fail "kpinorm night"
+sed -i 's/^install_id:.*/install_id:      nothex/' "$D/env.txt"
+ASB_MODEL_NORMS="$T/norms.tsv" sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$D" 2>/dev/null | grep -q "	install=-$" || fail "a bad number is not dropped"
+awk -F'\t' '!/^#/ && NF != 6 { bad = 1 } !/^#/ && $1 !~ /^[A-Za-z0-9._+-]+$/ { bad = 1 } END { exit bad }' "$ROOT/config/asb_model_norms.tsv" || fail "the shipped norms table is malformed"
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'PASS eternal c4 u5 p7 (shell part; no node/playwright)'; exit 0; }
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/b.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3];
+(async () => {
+  const s = await rp.open(WEB, { lang: 'ru', width: 360 }); const p = s.p;
+  const r = await p.evaluate(async () => {
+    const d = { kpis: [{ id: 'night', v: '1.2', unit: 'pctph', win: '300', q: 'ok', why: '-', ma: '-', mw: '-', src: '-', n: '-' },
+                       { id: 'idle', v: '0.5', unit: 'pctph', win: '120', q: 'ok', why: '-', ma: '-', mw: '-', src: '-', n: '-' }],
+      kpinorm: { night: { lo: '0.3', hi: '0.9', n: '9' }, idle: { lo: '0.4', hi: '0.8', n: '9' } }, sections: {}, physs: [], epochView: false };
+    const sec = logReportKpiSec(d);
+    const norms = Array.from(sec.querySelectorAll('.lgr-kf-norm')).map(e => ({ t: e.textContent, warn: e.classList.contains('lgr-warn') }));
+    _asbIid = '0123456789abcdef'; asbInstallIdPaint();
+    const b = document.getElementById('logMenuIid');
+    const iid = { hidden: b.hidden, t: b.textContent };
+    asbInstallIdPick();
+    iid.armed = b.classList.contains('is-armed'); iid.t2 = b.textContent;
+    return { norms, iid };
+  });
+  const bad = [];
+  if (r.norms.length !== 2) bad.push('norm lines: ' + JSON.stringify(r.norms));
+  else {
+    if (!/обычно для этой модели 0\.3–0\.9/.test(r.norms[0].t) || !r.norms[0].warn) bad.push('night above the range is not marked: ' + JSON.stringify(r.norms[0]));
+    if (r.norms[1].warn) bad.push('idle inside the range is marked');
+  }
+  if (r.iid.hidden || r.iid.t.indexOf('0123456789abcdef') < 0 || !/сбросить/.test(r.iid.t)) bad.push('install row: ' + JSON.stringify(r.iid));
+  if (!r.iid.armed || /0123456789abcdef/.test(r.iid.t2)) bad.push('reset is not two taps: ' + JSON.stringify(r.iid));
+  await s.close();
+  if (bad.length) { console.log('FAIL ' + bad.join('; ')); process.exit(1); }
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/b.js" "$T/rp.js" "$WEB" || fail "page"
+echo "PASS eternal c4 u5 p7: install number random, stable, reset in two taps, carried by env.txt/meta2/bundle; model range shown under the figure and marked above it; capture folder says how to send the full set"
+)
+
+t_gpu_cap_hw_max_test38() (
+  # test38: the shell GPU cap is a share of the HARDWARE top, never of the cap ASB wrote last
+  # (44 % of 484 MHz -> 222 -> 160 MHz in a field capture); perf_trace reads the cap in force.
+  set -e
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  D="$T/devfreq"; mkdir -p "$D"
+  echo '1100000000 1000000000 900000000 800000000 607000000 484000000 300000000 160000000' > "$D/available_frequencies"
+  echo 484000000 > "$D/max_freq"
+  F="$(awk '/^asb_gpu_pick_pct\(\) \{/,/^\}/' service.sh | sed "s#/sys/class/kgsl/kgsl-3d0/devfreq#$D#")"
+  [ -n "$F" ] || { echo "FAIL gpu cap: asb_gpu_pick_pct not found" >&2; exit 1; }
+  eval "$F"
+  r100="$(asb_gpu_pick_pct 100)"; r44="$(asb_gpu_pick_pct 44)"
+  [ "$r100" = 1100000000 ] || { echo "FAIL gpu cap: 100 % gave $r100 under a 484 MHz cap" >&2; exit 1; }
+  [ "$r44" = 484000000 ] || { echo "FAIL gpu cap: 44 % gave $r44, not 484 MHz of 1100" >&2; exit 1; }
+  echo 160000000 > "$D/max_freq"
+  [ "$(asb_gpu_pick_pct 44)" = 484000000 ] || { echo "FAIL gpu cap: the share shrank with the previous cap" >&2; exit 1; }
+  rm "$D/available_frequencies"; echo 1100000000 > "$D/max_freq"
+  [ "$(asb_gpu_pick_pct 50)" = 550000000 ] || { echo "FAIL gpu cap: no table, max_freq fallback broken" >&2; exit 1; }
+  grep -qF '_gmax=$(_f /sys/class/kgsl/kgsl-3d0/devfreq/max_freq)' tools/logkit/_asb_logkit_common.sh || { echo "FAIL gpu cap: perf_trace gpu_max does not read the cap in force" >&2; exit 1; }
+  grep -qF '{ "carx",         ASB_APP_GAMING }' src/asb_smart.h || { echo "FAIL gpu cap: CarX is not a game" >&2; exit 1; }
+  grep -qF 'if (state == ASB_STATE_GAMING && !fsm_profile_is_battery)' src/asb_fsm.h || { echo "FAIL gpu cap: GAMING does not free the GPU" >&2; exit 1; }
+  grep -qF 'caps->gpu_max_pct > 0 && fsm->state != ASB_STATE_GAMING' src/asb_governor.c || { echo "FAIL gpu cap: budget trims the GPU in GAMING" >&2; exit 1; }
+  grep -qF 'if (ri->at_ceiling || (m->gpu.load_valid && m->gpu.load_pct >= g_asb_cfg.gaming_gpu_enter))' src/asb_governor.c &&
+    grep -qF 'now - _lab_busy_ts < 30) g_lab_calm = 0;' src/asb_governor.c || { echo "FAIL gpu cap: a busy CPU/GPU does not end the bus lab's calm" >&2; exit 1; }
+  grep -qF 'if (fsm->profile_idx != PROFILE_PERFORMANCE &&' src/asb_governor.c || { echo "FAIL gpu cap: Performance is trimmed by battery current" >&2; exit 1; }
+  grep -qF 'if (!gpu_vendor_backoff && (force || caps->gpu_max_pct != g_wcache.gpu_max_pct || _gpu_max_drifted))' src/asb_writer.h &&
+    grep -qF 'if (_want_eff > 0 && _cur_gmax > 0 && _cur_gmax < _want_eff) _gpu_max_drifted = 1;' src/asb_writer.h || { echo "FAIL gpu cap: a lower ceiling left on the device is never put back" >&2; exit 1; }
+  echo "PASS gpu cap: share of the hardware top, no compounding, perf_trace reads devfreq cap, GAMING frees GPU, CarX is a game, bus lab yields to load, no current trim in Performance, drifted ceiling restored"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

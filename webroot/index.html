@@ -2202,6 +2202,7 @@ body.config-category-active #configPage.cfg-short-fit .cfg-list { padding-bottom
 .lv-stale { opacity:.6; transition:opacity .35s ease; }
 .zygisk-page .zy-auto-btn.is-busy { display:inline-flex; align-items:center; gap:8px; opacity:.92; }
 .zygisk-page .zy-auto-btn.is-busy::before { content:''; width:13px; height:13px; flex:0 0 auto; border:2px solid var(--border); border-top-color:var(--accent); border-radius:50%; animation:devEvidenceSpin 1s linear infinite; }
+.dev-status-old::before { content:''; display:inline-block; width:7px; height:7px; margin-right:6px; vertical-align:1px; border-radius:50%; background:var(--bal); }
 .dev-status-busy::before { content:''; display:inline-block; width:10px; height:10px; margin-right:6px; vertical-align:-1px; border:2px solid var(--border); border-top-color:var(--accent); border-radius:50%; animation:devEvidenceSpin 1s linear infinite; }
 @media (prefers-reduced-motion:reduce) { .zygisk-page .zy-auto-btn.is-busy::before, .dev-status-busy::before { animation:none; } }
 .wl-manual-copy { padding:11px 12px; border:1px solid rgba(255,165,2,.28); border-radius:12px; color:var(--text-secondary); background:rgba(255,165,2,.055); }
@@ -2484,11 +2485,18 @@ html[data-asb-theme="light"] .lgr-quality { background: #f7f9fa; }
 .lgr-status { font-size: 12px; color: var(--text-tertiary); }
 .rpt-refresh { flex: 0 0 auto; }
 .rpt-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
-/* Eternal log plan P3/P6: the report page has four chips (Save, HTML, no app names, Refresh);
- * on a narrow phone they wrap under the status line instead of squeezing it or leaving the row. */
-#reportPage .rpt-meta-row { flex-wrap: wrap; row-gap: 8px; }
-#reportPage #reportStatus { flex: 1 1 150px; min-width: 0; }
-#reportPage .rpt-actions { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+/* test38: the page actions (report: Save, HTML, no app names, Refresh; Device: Save, Refresh)
+ * are round icon buttons in one row beside the status, not wide labelled chips that took two
+ * rows on a phone. The label stays in the button for screen readers and as its tooltip. */
+.rpt-meta-row .lgr-status { flex: 1 1 auto; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.rpt-actions .live-chip { position: relative; margin-left: 0; width: 32px; height: 32px; padding: 0;
+  justify-content: center; gap: 0; flex: 0 0 auto; }
+.rpt-actions .live-chip > span { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.rpt-actions .live-chip-ico { width: 15px; height: 15px; }
+.rpt-actions .live-chip:disabled { opacity: .45; cursor: default; }
+.rpt-actions .live-chip:disabled:active { transform: none; }
+#reportPage #reportStatus, #devicePage #deviceStatus { font-size: 11.5px; }
 .lgr-body { display: flex; flex-direction: column; gap: 12px; width: 100%; }
 .lgr-context { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; }
 .lgr-chip { display: inline-flex; align-items: center; min-height: 25px; padding: 4px 9px;
@@ -2820,6 +2828,15 @@ html:root[data-asb-glass="1"] .dock-scrim {
 #reportPage .lgr-table th { padding-block: 6px 4px; line-height: 1.35; }
 #reportPage .lgr-table td { padding-block: 7px; line-height: 1.4; }
 #reportPage .lgr-table td.lgr-td-num { font-family: var(--mono); font-size: 11.5px; }
+/* test38: numbers take the width they need and the name column wraps instead; headers of
+   number columns stay on one line ("JANKY/S" split as "РЫВКОВ/ С"). */
+#reportPage .lgr-table { table-layout: auto; }
+#reportPage .lgr-table th:first-child { width: auto; }
+#reportPage .lgr-table td.lgr-td-name { width: 99%; min-width: 7.5em; }
+#reportPage .lgr-table th.lgr-td-num { white-space: nowrap; }
+#reportPage .lgr-table td.lgr-td-num { padding-inline: 5px; }
+#reportPage .lgr-table td.lgr-td-num:last-child, #reportPage .lgr-table th:last-child { padding-inline-end: 2px; }
+.lgr-table .lgr-nw { white-space: nowrap; }
 #zygiskPage .zy-status-card .dev-zygisk-link { margin-bottom: 0; }
 /* Hero: status LED, the verdict, and three figures from the same snapshot. */
 #zygiskPage .zy-hero { --link-color: var(--text-tertiary); margin: 2px 0 0; padding: 14px 14px 12px;
@@ -3707,7 +3724,10 @@ html[data-asb-theme="light"] .cfg-smart-owner {
 /* The leading caret: a small disclosure triangle before the name, pointing right while the
  * description is closed and down while it is open. */
 .cfg-name-with-caret { display:flex; align-items:baseline; gap:3px; min-width:0; }
-.cfg-name-text { min-width:0; overflow-wrap:break-word; }
+.cfg-name-text { min-width:0; overflow-wrap:break-word; hyphens:auto; -webkit-hyphens:auto; }
+/* Cyrillic titles carry their own soft hyphens (asbShyLong); "auto" would ignore them where
+ * the system has no Russian/Ukrainian patterns and break mid-word instead. */
+html:is([lang="ru"],[lang="uk"]) .cfg-name-text { hyphens:manual; -webkit-hyphens:manual; }
 .cfg-caret.cfg-caret-lead { display:inline-block; flex:0 0 auto; margin:0; padding:0; font-size:9px; line-height:1;
   opacity:.45; transform:none; transition:opacity .2s ease; }
 .cfg-caret.cfg-caret-lead::before { content:'\25B8'; }
@@ -4565,6 +4585,19 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .cfg-x4-extra { margin-top: 8px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .cfg-x4-extra:empty { display: none; }
 .cfg-x4-extra .bfx-btn { width: 100%; }
+/* test38: My Android tweaks, compact. Fields never touch: 8px between every control. */
+#rdOt > .bfx-actions { margin-top: 10px; }
+#rdOt .ot-add, #rdOt .ot-cat { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+#rdOt .ot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+#rdOt .ot-head .cfg-seg { flex: 0 1 auto; }
+#rdOt .ot-row { display: flex; gap: 8px; align-items: stretch; }
+#rdOt .ot-row .cfg-profile-name { flex: 1 1 auto; min-width: 0; }
+#rdOt .cfg-profile-name { min-height: 40px; padding: 8px 12px; }
+#rdOt .ot-row .bfx-btn { width: auto; flex: 0 0 auto; min-height: 40px; padding: 8px 16px; }
+#rdOt .ot-pair { margin-top: 0; flex-wrap: nowrap; }
+#rdOt .ot-pair .bfx-btn { width: auto; flex: 1 1 0; min-width: 0; min-height: 40px; padding: 8px 10px; }
+#rdOt .ot-cat .bfx-desc { margin: 0; }
+#rdOt .ot-desc:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; cursor: pointer; }
 .cfg-host { min-width: 0; width: 13.5em; max-width: 58vw; text-align: start; }
 .anim-preview-stage { position: relative; height: 128px; margin-top: 10px; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
 .anim-preview-shade { position: absolute; inset: 0; background: rgba(0,0,0,.42); opacity: 0; pointer-events: none; }
@@ -4582,6 +4615,11 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .bfx-titles { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bfx-title { font-weight: 740; font-size: 15px; color: var(--text); }
 .bfx-chip { flex: 0 0 auto; padding: 3px 9px; border-radius: 99px; font: 650 10.5px/1.3 var(--sans); letter-spacing: .2px; border: 1px solid transparent; white-space: nowrap; }
+/* test38: a long state ("Недоступно: проверьте Zygisk, Android 15–17 и текущего пользователя")
+ * ran 140 px past the card at 360 px. The chip now drops under the title when it does not fit
+ * beside it and wraps there; a short chip stays on the title line as before. */
+.bfx-titles { flex-wrap: wrap; row-gap: 4px; }
+.bfx-titles > .bfx-chip { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
 .bfx-chip.is-off { color: var(--text-tertiary); border-color: var(--border); }
 .bfx-chip.is-ready { color: #7dffc4; background: rgba(46,214,140,.14); border-color: rgba(96,242,178,.40); }
 .bfx-chip.is-run { color: #8fe3ff; background: rgba(0,170,230,.14); border-color: rgba(90,200,255,.40); }
@@ -5951,6 +5989,10 @@ html[data-asb-theme="light"] .log-menu-scrim { background: rgba(12,24,18,.22); }
 .log-menu-title { font-size: 14px; font-weight: 650; line-height: 1.2; }
 .log-menu-sub { font-size: 11.5px; font-weight: 400; line-height: 1.3; color: var(--text-tertiary); white-space: normal; overflow-wrap: anywhere; }
 .log-menu-sep { height: 1px; margin: 5px 10px; background: rgba(255,255,255,.08); }
+.log-menu-iid { display: block; width: 100%; margin: 2px 0 0; padding: 6px 12px 4px; border: 0; background: none; color: var(--text-dim, #8a94a3);
+  font: inherit; font-size: 11px; line-height: 1.3; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.log-menu-iid.is-armed { color: var(--accent); }
+.log-menu-item.log-menu-send.is-suggested { box-shadow: inset 0 0 0 1.5px var(--accent); }
 html[data-asb-theme="light"] .log-menu-sep { background: rgba(10,40,25,.1); }
 .log-menu-item.log-menu-send { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .log-menu-item.log-menu-send .log-menu-ico { color: #0b0f14; background: var(--accent); border-color: var(--accent); }
@@ -7459,6 +7501,9 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color:
 html[dir="rtl"] .profile-details-link::after { content:' \2039'; }
 button.profile-details-stat { appearance:none; -webkit-appearance:none; width:100%; min-width:0; margin:0; color:inherit; font:inherit; cursor:pointer; }
 button.profile-details-stat:active { transform:scale(.97); }
+/* test38: the figure sits at the same height in every tile, whether its label takes one line or two. */
+button.profile-details-stat { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; }
+.profile-details-stat span { font-size:9.5px; }
 html[dir="rtl"] .profile-details-row-v { text-align:left; }
 html[data-asb-theme="light"] .profile-details-more,
 html[data-asb-theme="light"] .profile-details-link { color:#087a4d; }
@@ -7571,6 +7616,9 @@ html:root .cfg-profile-sheet.live-info-sheet .live-drain-done { margin-top:16px;
 .profile-details-smart-policy { margin-top:10px; padding:0; border:0; border-radius:12px; background:rgba(120,239,191,.08); overflow:hidden; }
 .profile-details-smart-policy summary { padding:9px 11px; color:#78efbf; font:750 11px/1.3 var(--sans); }
 .profile-details-smart-policy .profile-details-hero-sub { margin:0; padding:0 11px 11px; }
+/* test38: the hero note itself carries this class now - the old box (tint, rounded clip, no
+   padding) cut the first letter of every line. The hero is already tinted. */
+.profile-details-hero-sub.profile-details-smart-policy { margin-top:0; padding:0; border-radius:0; background:none; }
 .zy-auto-card { padding:2px 0 0; }
 .zy-auto-badge { border:1px solid color-mix(in srgb,var(--accent) 24%,transparent); }
 .zy-auto-desc { color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
@@ -7700,7 +7748,12 @@ html .cfg-row[class*="cat-"] .cfg-sel-pop.cfg-sel-pop button.active { color:var(
 html .dsp-console.asb-console-status .dsp-console-panel .cfg-status-row.cfg-status-row { flex-wrap:wrap; min-width:0; }
 html .dsp-console.asb-console-status .dsp-console-panel .cfg-status-row > .cfg-status { min-width:0; max-width:100%; white-space:normal; overflow-wrap:break-word; }
 html .dsp-console.asb-console-status .dsp-console-panel .cfg-status-row > .cfg-smart-owner { flex-shrink:0; white-space:nowrap; }
-.dsp-console .dsp-console-panel .cfg-name, .dsp-console .dsp-console-panel .cfg-name-text { hyphens:none; }
+/* manual, not none: no automatic hyphens in the console, but a long Cyrillic title still
+ * breaks at its own soft hyphen (asbShyLong) instead of mid-word. */
+.dsp-console .dsp-console-panel .cfg-name, .dsp-console .dsp-console-panel .cfg-name-text { hyphens:manual; -webkit-hyphens:manual; }
+/* German compounds ("Paketwarteschlange") are longer than the title column: the system's
+ * hyphenation, where it has German patterns, beats a break at an arbitrary letter. */
+html[lang="de"] .dsp-console .dsp-console-panel .cfg-name-text { hyphens:auto; -webkit-hyphens:auto; }
 
 .asb-console-chip { display:inline-flex; align-items:center; min-height:22px; padding:2px 9px; border-radius:11px;
   border:1px solid var(--border); color:var(--text-tertiary); background:color-mix(in srgb,var(--surface) 70%,transparent);
@@ -8475,11 +8528,11 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
   <div class="rpt-meta-row">
     <span class="lgr-status" id="reportStatus"></span>
     <div class="rpt-actions">
-      <button class="live-chip" id="rpSave" type="button" onclick="asbSavePage('report')" aria-label="Save the whole page as a text file">
+      <button class="live-chip" id="rpSave" type="button" title="Save" onclick="asbSavePage('report')" aria-label="Save the whole page as a text file">
         <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>
         <span data-i18n="page_save">Save</span>
       </button>
-      <button class="live-chip" id="rpSaveHtml" type="button" onclick="asbSavePage('report','html')" aria-label="Save the page as an HTML file">
+      <button class="live-chip" id="rpSaveHtml" type="button" title="HTML" onclick="asbSavePage('report','html')" aria-label="Save the page as an HTML file">
         <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5"></path><path d="M16 7l5 5-5 5"></path></svg>
         <span>HTML</span>
       </button>
@@ -8487,7 +8540,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
         <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"></path><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3.2 3.7M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6a9 9 0 0 0 4-.9"></path></svg>
         <span data-i18n="lr_private">No app names</span>
       </button>
-      <button class="live-chip rpt-refresh" id="rpRefresh" type="button" onclick="asbLogReportLoad()">
+      <button class="live-chip rpt-refresh" id="rpRefresh" type="button" onclick="asbLogReportLoad()" title="Refresh" aria-label="Refresh">
         <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M20 11a8 8 0 1 0-2.3 6.3"></path>
           <path d="M20 5v6h-6"></path>
@@ -8550,11 +8603,11 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
     <div class="rpt-meta-row" id="deviceMeta" hidden>
       <span class="lgr-status" id="deviceStatus" role="status" aria-live="polite"></span>
       <div class="rpt-actions">
-        <button class="live-chip" id="devSave" type="button" onclick="asbSavePage('device')" aria-label="Save the whole page as a text file" disabled>
+        <button class="live-chip" id="devSave" type="button" title="Save" onclick="asbSavePage('device')" aria-label="Save the whole page as a text file" disabled>
           <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>
           <span data-i18n="page_save">Save</span>
         </button>
-        <button class="live-chip rpt-refresh" id="devRefresh" type="button" onclick="asbDeviceInfoLoad()">
+        <button class="live-chip rpt-refresh" id="devRefresh" type="button" onclick="asbDeviceInfoLoad()" title="Refresh" aria-label="Refresh">
           <svg class="live-chip-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"></path><path d="M20 5v6h-6"></path></svg>
           <span data-i18n="dev_refresh">Refresh</span>
         </button>
@@ -9175,7 +9228,11 @@ function asbPageBusy() {
  * scanners) keep WebView compositing every frame while the page just sits open; field reports
  * show the root manager hosting this WebUI among the costliest screen-on apps (about 4 W on an
  * Ace 6, above YouTube). Five minutes without a touch, scroll or key pauses them; the next input
- * resumes them where they stopped. Loading scenes keep moving: they are what the wait looks like. */
+ * resumes them where they stopped. Loading scenes keep moving: they are what the wait looks like.
+ * test38: one minute, not five. A boot capture had the manager 618 s on screen in the first hour
+ * at ~4.3 W, a third of its frames with 8 ms+ of GPU work; a page read without touching it is
+ * still and the first touch brings the motion back. */
+const ASB_REST_MS = 60000;
 (function asbRestWatch() {
   if (typeof document === 'undefined' || typeof window === 'undefined' || !window.addEventListener) return;
   let timer = 0;
@@ -9183,7 +9240,7 @@ function asbPageBusy() {
   function calm() { timer = 0; if (root) root.classList.add('asb-rest'); }
   function wake() {
     if (root && root.classList.contains('asb-rest')) root.classList.remove('asb-rest');
-    clearTimeout(timer); timer = setTimeout(calm, 300000);
+    clearTimeout(timer); timer = setTimeout(calm, ASB_REST_MS);
   }
   ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll'].forEach(function (t) {
     try { window.addEventListener(t, wake, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
@@ -9503,17 +9560,49 @@ var I18N_READY;
   })();
   function readEnglish() {
     return readLang('en').then(function (en) {
-      if (en) I18N.en = en;
+      if (en) I18N.en = asbI18nGlue(en);
       else { try { console.warn('ASB: English locale could not be read'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     });
   }
   I18N_READY = want === 'en' ? readEnglish() : readLang(want).then(function (loc) {
-    if (loc) { I18N[want] = loc; return; }
+    if (loc) { I18N[want] = asbI18nGlue(loc); return; }
     try { console.warn('ASB: i18n/' + want + '.json could not be read; using English'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
     return readEnglish();
   });
 })();
 
+/* test38: a long word in a narrow card title broke anywhere ("производительност / ь").
+ * Soft hyphens after vowels let it break as "производи-тельность" instead, and only when
+ * the line needs it. Cyrillic only (other scripts use the system's hyphenation); words
+ * under 12 letters are left as they are. */
+function asbShyLong(str) {
+  str = String(str == null ? '' : str);
+  if (str.length < 12) return str;
+  return str.replace(/[А-Яа-яЁёІіЇїЄєҐґ]{12,}/g, function (w) {
+    let out = '', last = 0;
+    for (let i = 3; i <= w.length - 4; i++) {
+      if (!/[аеёиоуыэюяіїє]/i.test(w[i - 1]) || /[аеёиоуыэюяіїєьъй]/i.test(w[i])) continue;
+      let k = i;
+      if (/[ьъ]/i.test(w[i + 1])) k = i + 2;           /* "тель-ность", not "те-льность" */
+      else if (!/[аеёиоуыэюяіїє]/i.test(w[i + 1])) k = i + 1;   /* "произ-водитель", "плани-ров-щика" */
+      if (k - last < 3 || w.length - k < 4) continue;
+      out += w.slice(last, k) + '\u00ad'; last = k;
+    }
+    return out + w.slice(last);
+  });
+}
+/* test38: a number and its unit never part at a line end ("80 / %", "40 / °C", "180 / Hz"
+ * in card descriptions at 360 px). The space between them becomes a no-break space once,
+ * when a locale is read; nothing else in the strings changes. */
+function asbI18nGlue(o) {
+  var re = /(\d) (%|°C?|k?Hz|к?Гц|dB|дБ|ms|мс|mAh|mA|мА·ч|мА|mV|мВ|mW|мВт|W|Вт|[KMG]B|[КМГ]Б|fps|FPS|min|мин|h|ч)(?=$|[\s.,;:!?)\]»/])/g;
+  var walk = function (v) {
+    if (typeof v === 'string') return v.indexOf(' ') >= 0 ? v.replace(re, '$1\u00a0$2') : v;
+    if (v && typeof v === 'object') { for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) v[k] = walk(v[k]); }
+    return v;
+  };
+  try { return walk(o); } catch (e) { return o; }
+}
 // Any language, with English as the fallback for anything not yet translated.
 //
 // A partially translated language now degrades one string at a time instead of being
@@ -9587,6 +9676,10 @@ function applyStaticI18n() {
     if (nodes[i].getAttribute('data-i18n-html') === '1') nodes[i].innerHTML = v;
     else nodes[i].textContent = v;
   }
+  /* test38: the icon-only page actions show their translated label as the tooltip. */
+  document.querySelectorAll('.rpt-actions .live-chip > span[data-i18n]').forEach(function (sp) {
+    if (sp.parentNode && sp.parentNode.id !== 'rpPrivate') sp.parentNode.title = sp.textContent;
+  });
 }
 
 
@@ -9757,7 +9850,11 @@ function asbPaintYield() {
     setTimeout(fin, 80);
   });
 }
+/* test38: a write-like root call moves this counter. A read that went through ksu.spawn (and so
+ * could overlap such a call) compares it before it paints, so a value the user just changed is
+ * never painted back from an older read (run.wgen). */
 function run(cmd, tag) {
+  if (/asb_config_safe|\b(?:set|set-many|apply|enable|disable|switch|profile|restore|reset)\b/.test(String(cmd || ''))) run.wgen = (run.wgen || 0) + 1;
   return new Promise(ok => {
     const cb = 'asb_' + (++_id) + '_' + Date.now();
     let done = false;
@@ -9837,6 +9934,9 @@ function asbBridgeNote(kind, cmd, ms) {
  * page shows "The root bridge is not answering" with Retry, and a late answer is dropped. */
 const ASB_SPAWN_MAX = 3;
 const ASB_BRIDGE_DEADLINE_MS = { fast: 5000, diag: 30000 };
+/* test38: the Device read runs the whole collector, whose quiet kernel steps can pass 30 s on a
+ * loaded phone; it gets its own, longer limit (still a limit). */
+ASB_BRIDGE_DEADLINE_MS.devinfo = 90000;
 const ASB_SPAWN_RC = '@@asb-rc:';
 let _asbSpawnSeq = 0, _asbSpawnActive = 0;
 const _asbSpawnQueue = [];
@@ -10017,7 +10117,10 @@ function asbWebUiPerfSnapshot() {
     errors: typeof _asbUiErr !== 'undefined' ? _asbUiErr.n : 0
   };
 }
-async function runBatch(parts) {
+/* test38: opt.spawn sends a read-only batch through ksu.spawn (runAsync), so a background read
+ * of Home, Monitor or Settings no longer holds the page thread: a tab tap made during it starts
+ * its slide at once instead of after the shell. Writes keep run(). */
+async function runBatch(parts, opt) {
   _asbBatchPerf.calls++;
   const now = Date.now(), res = Object.create(null), missing = [];
   parts.forEach(function (p) {
@@ -10037,7 +10140,12 @@ async function runBatch(parts) {
   if (missing.length) {
     _asbBatchPerf.shells++;
     let r = null;
-    try { r = await run(runBatchCmd(missing), 'batch:' + missing.map(function (p) { return p[0]; }).slice(0, 3).join('+')); } catch (e) { r = null; }
+    const btag = 'batch:' + missing.map(function (p) { return p[0]; }).slice(0, 3).join('+');
+    try {
+      r = opt && opt.spawn && typeof runAsync === 'function'
+        ? await runAsync(runBatchCmd(missing), { kind: 'diag', tag: btag })
+        : await run(runBatchCmd(missing), btag);
+    } catch (e) { r = null; }
     got = runBatchSplit(r ? r.stdout : '');
   }
   missing.forEach(function (p) {
@@ -10163,12 +10271,14 @@ function debugActionWaitOpen(action) {
   const title = document.getElementById('debugActionWaitTitle');
   const copy = document.getElementById('debugActionWaitCopy');
   if (!modal || !title || !copy) return;
-  const isDiag = action === 'diag';
+  const isDiag = action === 'diag', isSend = action === 'send';
   const kicker = document.getElementById('debugActionWaitKicker');
-  if (kicker) kicker.textContent = isDiag ? 'ASB // DIAGNOSTICS' : 'ASB // LOG CAPTURE';
-  title.textContent = isDiag ? 'asbdiag' : T('dbg_log_btn', 'Infinite log');
-  copy.textContent = T(isDiag ? 'dbg_diag_wait' : 'dbg_log_wait',
-                       isDiag ? 'asbdiag started · please wait' : 'Infinite log is starting · please wait');
+  if (kicker) kicker.textContent = isDiag ? 'ASB // DIAGNOSTICS' : isSend ? 'ASB // SEND LOGS' : 'ASB // LOG CAPTURE';
+  title.textContent = isDiag ? 'asbdiag' : isSend ? T('dbg_send_btn', 'Send logs') : T('dbg_log_btn', 'Infinite log');
+  /* test38: Send logs packs the archive behind the same animated card, so the tap is answered
+   * at once instead of a closed menu and a silent pause until the share sheet. */
+  copy.textContent = isSend ? T('dbg_send_packing', 'Packing asbdiag and the infinite log · please wait') :
+    T(isDiag ? 'dbg_diag_wait' : 'dbg_log_wait', isDiag ? 'asbdiag started · please wait' : 'Infinite log is starting · please wait');
   modal.hidden = false;
   modal.setAttribute('aria-hidden', 'false');
 }
@@ -10404,7 +10514,14 @@ async function asbSendLogs() {
       }
       debugActionWaitClose(); waitOpen = false;
     }
+    debugActionWaitOpen('send'); waitOpen = true;
+    if (typeof uiSound === 'function') uiSound('capture');
+    await debugFrame();
+    const packT0 = Date.now();
     const b = debugActionText(await run('sh ' + MD + '/runtime/asb_debug_support.sh bundle 2>/dev/null'));
+    /* A reused archive answers in a few milliseconds; the card still shows long enough to be seen. */
+    if (Date.now() - packT0 < 700) await debugDelay(700 - (Date.now() - packT0));
+    debugActionWaitClose(); waitOpen = false;
     if (b.status !== 'saved' || !b.path) {
       uiSound('error');
       toast(b.error === 'nothing_to_send' ? T('dbg_send_none', 'No asbdiag or infinite log to send') :
@@ -12551,7 +12668,13 @@ async function lviPressureLoad(box, key, tok) {
   box.appendChild(wait); box.hidden = false;
   let d = null;
   try {
-    const r = await run('sh ' + shQuote(MD + '/runtime/asb_pressure_snapshot.sh') + ' 2>/dev/null');
+    /* test38: the sheet opens first. run() is ksu.exec and held the page until the measurement
+       ended, so the Load sheet appeared only after it; now the sheet paints, then the snapshot
+       runs through the non-blocking spawn bridge. */
+    await (typeof debugFrame === 'function' ? debugFrame() : null);
+    if (tok !== _lviTok || !liveInfoIsOpen()) return;
+    const cmd = 'sh ' + shQuote(MD + '/runtime/asb_pressure_snapshot.sh') + ' 2>/dev/null';
+    const r = typeof runAsync === 'function' ? await runAsync(cmd, { kind: 'fast', tag: 'pressure', deadline: 8000 }) : await run(cmd);
     d = parseDeviceInfo((r && r.stdout) || '');
   } catch (e) { d = null; }
   if (tok !== _lviTok || !liveInfoIsOpen()) return;
@@ -12599,7 +12722,9 @@ function lviSrcRich(src) {
 }
 async function lviRecordsAppend(src, tok) {
   try {
-    const r = await run('cat /dev/.asb/smart_records.txt 2>/dev/null');
+    if (typeof debugFrame === 'function') await debugFrame();
+    const rc = 'cat /dev/.asb/smart_records.txt 2>/dev/null';
+    const r = typeof runAsync === 'function' ? await runAsync(rc, { kind: 'fast', tag: 'records' }) : await run(rc);
     const txt = (r && r.stdout) || '';
     if (!/^# ctx\|status\|best\|record_mW/m.test(txt)) return;
     const out = [T('lvr_title', 'Smart records - power per situation, compared side by side:')];
@@ -14626,30 +14751,35 @@ async function otDo(a, after) {
 }
 function otCard(list) {
   const card = rdCard(list, 'rdOt', 'wrench', T('ot_title', 'My Android tweaks'), T('ot_desc', ''));
+  const dsc = card.querySelector('.bfx-desc');
+  if (dsc) { dsc.classList.add('ot-desc'); dsc.setAttribute('role', 'button'); dsc.tabIndex = 0;
+    dsc.onclick = function (e) { e.stopPropagation(); dsc.classList.toggle('open'); }; }
   const fuse = bfxEl('div', 'cfg-x4-extra'); fuse.id = 'rdOtFuse'; fuse.hidden = true; card.insertBefore(fuse, card.querySelector('#rdOtList'));
   const acts = bfxEl('div', 'bfx-actions'), sw = bfxEl('button', 'bfx-btn bfx-primary');
   sw.type = 'button'; sw.id = 'rdOtSw'; sw.onclick = function (e) { e.stopPropagation(); otDo(otState().on ? 'off' : 'on'); };
   acts.appendChild(sw); card.appendChild(acts);
-  const add = bfxEl('div', 'cfg-x4-extra ot-add');
-  add.appendChild(bfxEl('div', 'kernel-observe-title', T('ot_add_title', 'Add a tweak')));
+  /* test38: compact - title and table on one line, the key on its own row, the value and
+     Add side by side; every field keeps an 8px gap (the owner's screenshot: edges touching). */
+  const add = bfxEl('div', 'cfg-x4-extra ot-add'), ahd = bfxEl('div', 'ot-head');
+  ahd.appendChild(bfxEl('div', 'kernel-observe-title', T('ot_add_title', 'Add a tweak'))); add.appendChild(ahd);
   const seg = bfxEl('div', 'cfg-seg'); seg.id = 'rdOtNs';
   ['system', 'secure', 'global'].forEach(function (ns) {
     const b = bfxEl('button', ns === _ot.ns ? 'on' : '', ns); b.type = 'button';
     b.onclick = function (e) { e.stopPropagation(); _ot.ns = ns; seg.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); };
     seg.appendChild(b);
   });
-  add.appendChild(seg);
+  ahd.appendChild(seg);
   const k = bfxEl('input', 'cfg-profile-name'), v = bfxEl('input', 'cfg-profile-name');
   k.id = 'rdOtKey'; v.id = 'rdOtVal'; k.placeholder = T('ot_key', 'Key'); v.placeholder = T('ot_val', 'Value');
-  [k, v].forEach(function (x) { x.type = 'text'; x.autocomplete = 'off'; x.spellcheck = false; x.setAttribute('autocapitalize', 'off'); x.onclick = function (e) { e.stopPropagation(); }; add.appendChild(x); });
-  const ab = bfxEl('div', 'bfx-actions'), b = bfxEl('button', 'bfx-btn bfx-secondary', T('ot_add', 'Add'));
+  const ab = bfxEl('div', 'ot-row'), b = bfxEl('button', 'bfx-btn bfx-secondary', T('ot_add', 'Add'));
+  [k, v].forEach(function (x) { x.type = 'text'; x.autocomplete = 'off'; x.spellcheck = false; x.setAttribute('autocapitalize', 'off'); x.onclick = function (e) { e.stopPropagation(); }; (x === k ? add : ab).appendChild(x); });
   b.type = 'button'; b.className += ' ot-act';
   b.onclick = async function (e) { e.stopPropagation(); await otDo('add ' + shQuote(_ot.ns) + ' ' + shQuote(k.value.trim()) + ' ' + shQuote(v.value)); if (!/refused/.test(_ot.o)) { k.value = ''; v.value = ''; } };
   ab.appendChild(b); add.appendChild(ab); card.appendChild(add);
-  const cat = bfxEl('div', 'cfg-x4-extra');
+  const cat = bfxEl('div', 'cfg-x4-extra ot-cat');
   cat.appendChild(bfxEl('div', 'kernel-observe-title', T('ot_catch_title', 'Settings catcher')));
   cat.appendChild(bfxEl('div', 'bfx-desc', T('ot_catch_desc', '')));
-  const ca = bfxEl('div', 'bfx-actions'), s1 = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_snap', 'Take a snapshot')), s2 = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_diff', 'What changed'));
+  const ca = bfxEl('div', 'bfx-actions ot-pair'), s1 = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_snap', 'Take a snapshot')), s2 = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_diff', 'What changed'));
   s1.type = s2.type = 'button';
   s1.onclick = async function (e) {
     e.stopPropagation(); if (_ot.busy) return; _ot.busy = true; otPaint();
@@ -15408,7 +15538,12 @@ function cfgPaintAfterLoad() {
 }
 async function cfgLoadNow() {
   const parts = cfgLoadParts();
-  const b = await runBatch(parts);
+  const gen = (run.wgen || 0);
+  /* One batch (one shell); spawned first. A setting written while that read ran makes it read
+   * again the blocking way, through the same batch. */
+  const batch = function (spawn) { return runBatch(parts, spawn ? { spawn: true } : undefined); };
+  let b = await batch(true);
+  if (gen !== (run.wgen || 0)) b = await batch(false);
   const sig = parts.map(function (p) { return (b[p[0]] || {}).stdout || ''; }).join('\u0001');
   const changed = sig !== _cfgLoadSig;
   _cfgLoadSig = sig;
@@ -22201,7 +22336,7 @@ function cfgRenderRow(list, it, showCat) {
     caret.setAttribute('aria-hidden', 'true');
     const nameText = document.createElement('span');
     nameText.className = 'cfg-name-text';
-    nameText.textContent = Tcfg(it.key, "name", it.name);
+    nameText.textContent = asbShyLong(Tcfg(it.key, "name", it.name));
     nm.appendChild(caret);
     nm.appendChild(nameText);
     main.appendChild(nm);
@@ -26435,7 +26570,7 @@ window.addEventListener('resize', function () { asbCloseLogMenu(); });
 function parseLogReport(txt) {
   const d = { ok: false, error: '', sections: {}, wl: [], wlive: [], wlt: [], wla: [], profs: [], phases: [], activities: [], kwk: [], japps: [], jphases: [], jstates: [], jwhys: [], hzs: [], hist: [], rapps: [], btdrops: [], cfg: {},
     /* eternal log plan: multi-row lines of the second digest pass */
-    kpis: [], sigs: [], blinds: [], sets: [], setchgs: [], epochs: [], tls: [], tevs: [], physs: [], cfgrec: {}, setverdicts: [] };
+    kpis: [], kpinorm: {}, sigs: [], blinds: [], sets: [], setchgs: [], epochs: [], tls: [], tevs: [], physs: [], cfgrec: {}, setverdicts: [] };
   if (!txt) { d.error = 'empty'; return d; }
   const lines = String(txt).split('\n');
   for (const raw of lines) {
@@ -26534,6 +26669,10 @@ function parseLogReport(txt) {
       /* eternal log plan U3: one key figure per line, with its window and a quality mark. */
       if (kv.id) d.kpis.push({ id: kv.id, v: kv.v || '-', unit: kv.unit || '', win: kv.win_min || '-', q: kv.q || 'none',
         why: kv.why || '-', ma: kv.ma || '-', mw: kv.mw || '-', src: kv.src || '-', n: kv.n || '-' });
+    } else if (tag === 'kpinorm') {
+      /* eternal log plan U5: the usual range of a figure for this model, from the table that
+         ships with the module (logs testers sent, middle half). */
+      if (kv.id && /^-?[0-9.]+$/.test(kv.lo || '') && /^-?[0-9.]+$/.test(kv.hi || '')) d.kpinorm[kv.id] = { lo: kv.lo, hi: kv.hi, n: kv.n || '' };
     } else if (tag === 'sig') {
       if (kv.name) d.sigs.push({ name: kv.name, state: kv.state || '', src: kv.src || '', note: kv.note || '' });
     } else if (tag === 'blind') {
@@ -27277,7 +27416,13 @@ function logReportAnalyze(d) {
   if (jank && (+jank.frames || 0) >= 20000) {
     const jp = +jank.pct || 0;
     const wakeBad = logReportWakeBad(jwake), wakeOwn = wakeBad && !logReportVendorHeld(s.vcap || null);
-    verdict('smoothness', wakeOwn || jp >= 6 ? 'problem' : jp <= 2 && !wakeBad ? 'good' : 'normal', jp.toFixed(1) + '%',
+    /* test38: SystemUI missing frames in nearly every screen-on interval, or restarting with
+       injected code, is the smoothness card's own action - the tile no longer reads "good" next
+       to it (the report watchdog flagged good_vs_action smoothness:lr_tip_sysui_hooks). */
+    const _sinj = s.sysuiinj || null, _sysT = s.sysui || null;
+    const sysuiBad = logReportSysuiSteady(s.sysuidraw || null) ||
+      !!(_sinj && _sinj.pkg && (+_sinj.n || 0) > 0 && _sysT && (+_sysT.count || 0) > 0);
+    verdict('smoothness', wakeOwn || jp >= 6 ? 'problem' : jp <= 2 && !wakeBad && !sysuiBad ? 'good' : 'normal', jp.toFixed(1) + '%',
       'lr_sum_smooth_detail', { frames: String(jank.frames), wake: jwake ? String(jwake.pct) + '%' : '—' },
       wakeOwn ? 'wake_jank_concentration' : wakeBad ? 'wake_jank_vendor_cap' : 'frame_deadlines');
   } else verdict('smoothness', 'unknown', '—', 'lr_sum_need_frames', {}, 'under_20000_frames');
@@ -28318,7 +28463,7 @@ function asbPageJumpWatch(nav, items) {
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(update);
     else update();
   }
-  function onResize() { asbPageJumpIndicator(nav); }
+  function onResize() { if (typeof asbPageJumpFit === 'function') asbPageJumpFit(nav); asbPageJumpIndicator(nav); }
   page.addEventListener('scroll', onScroll, { passive: true });
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', onResize, { passive: true });
   page._asbJumpDispose = function () {
@@ -28404,9 +28549,66 @@ function asbPageJump(items, label, extraClass) {
   });
   if (items.length) asbPageJumpActive(nav, items[0][0], false);
   if (dock && typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(function () { asbPageJumpWatch(nav, items); });
+    requestAnimationFrame(function () { asbPageJumpFit(nav); asbPageJumpWatch(nav, items); });
   }
   return nav;
+}
+/* test38: a dock label wraps between words only. A single word wider than its button
+ * ("Подробности" at 412 px) broke mid-word into "Подробност / и"; the label now shrinks
+ * (down to 8 px) until its longest word fits, measured at the active tab's bolder weight. */
+function asbPageJumpFit(nav) {
+  try {
+    /* The dock is often built while its page is still hidden (no width yet): it refits
+     * when it gets its size, and on any later width change. */
+    if (!nav._asbFitRO && typeof ResizeObserver === 'function') {
+      let w0 = -1;
+      nav._asbFitRO = new ResizeObserver(function () {
+        const w = nav.clientWidth;
+        if (w && w !== w0) { w0 = w; asbPageJumpFit(nav); }
+      });
+      nav._asbFitRO.observe(nav);
+    }
+    (nav._asbJumpButtons || []).forEach(function (b) {
+      const t = b.querySelector && b.querySelector('.asb-tab-label');
+      if (!t) return;
+      if (t._asbText == null) t._asbText = t.textContent;
+      t.textContent = t._asbText;
+      t.style.fontSize = '';
+      const room = t.clientWidth;
+      if (!room) return;
+      const words = String(t._asbText || '').split(/\s+/).filter(Boolean);
+      if (!words.length) return;
+      /* Measured in the label itself (same font, scale and weight as drawn), one word per
+       * probe; the probe is bold like the active tab so the highlight never re-breaks it. */
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font-weight:650;font-size:inherit;letter-spacing:inherit';
+      t.appendChild(probe);
+      const z = room / (t.getBoundingClientRect().width || room);
+      const wide = function (w) { probe.textContent = w; return probe.getBoundingClientRect().width * z; };
+      const widest = function () { return words.reduce(function (m, w) { return Math.max(m, wide(w)); }, 0); };
+      let fs = parseFloat(getComputedStyle(t).fontSize) || 11;
+      const base = fs;
+      while (fs > 9 && widest() > room) { fs -= 0.5; t.style.fontSize = fs + 'px'; }
+      /* A word that still does not fit at 9 px ("производительность") gets one soft hyphen
+       * where both halves fit, after a vowel if possible: "производи-тельность". */
+      let text = t._asbText;
+      words.forEach(function (w) {
+        if (w.length < 7 || wide(w) <= room) return;
+        let best = -1, bestScore = 1e9;
+        for (let i = 3; i <= w.length - 3; i++) {
+          if (/[ьъйЬЪЙ]/.test(w[i])) continue;
+          const l = wide(w.slice(0, i) + '-'), r = wide(w.slice(i));
+          if (l > room || r > room) continue;
+          const score = Math.abs(l - r) + (/[аеёиоуыэюяaeiouy]/i.test(w[i - 1]) ? 0 : 40);
+          if (score < bestScore) { bestScore = score; best = i; }
+        }
+        if (best > 0) text = text.replace(w, w.slice(0, best) + '\u00ad' + w.slice(best));
+      });
+      t.removeChild(probe);
+      if (text !== t._asbText) t.textContent = text;
+      if (fs >= base) t.style.fontSize = '';
+    });
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 /* A compact evidence link does not depend on whether the target is above or below.
  * Targets are tried in order because an early/partial capture may not have every card. */
@@ -28438,6 +28640,16 @@ function asbPageReference(targets, label, extraClass) {
 }
 /* fix200: one small table (headers + rows, all textContent - device data never becomes
  * markup). numCols says which columns are right-aligned numbers. */
+/* test38: a figure never breaks inside itself ("11 ч | 12 | мин", "2.6%/ | ч" on the owner's
+ * phone). A number keeps its unit; a cell breaks only between whole figures ("11 ч" "12 мин",
+ * "−5% ·" "0.8%/ч"). textContent stays exactly the text given. */
+function logReportNumCell(td, txt) {
+  const parts = String(txt).replace(/(\d[\d.,]*)\s+(?=[^\s\d·—–-])/g, '$1\u00a0').replace(/ ·/g, '\u00a0·').split(' ');
+  parts.forEach(function (w, k) {
+    if (k) td.appendChild(document.createTextNode(' '));
+    const sp = document.createElement('span'); sp.className = 'lgr-nw'; sp.textContent = w.replace(/\u00a0/g, ' '); td.appendChild(sp);
+  });
+}
 function logReportTable(heads, rows, numCols) {
   const t = document.createElement('table');
   t.className = 'lgr-table';
@@ -28453,7 +28665,9 @@ function logReportTable(heads, rows, numCols) {
     const tr = document.createElement('tr');
     row.forEach(function (cell, i) {
       const td = document.createElement('td');
-      td.textContent = (cell && cell.txt !== undefined) ? cell.txt : String(cell);
+      const txt = (cell && cell.txt !== undefined) ? cell.txt : String(cell);
+      if (i > 0 && numCols && numCols.indexOf(i) >= 0 && typeof logReportNumCell === 'function') logReportNumCell(td, txt);
+      else td.textContent = txt;
       td.className = (i === 0 ? 'lgr-td-name' : '') + (numCols && numCols.indexOf(i) >= 0 ? ' lgr-td-num' : '') +
         (cell && cell.warn ? ' lgr-warn' : '');
       tr.appendChild(td);
@@ -31728,7 +31942,7 @@ async function asbDeviceInfoLoad() {
   const saveBtn = _el('devSave');
   const page = _el('devicePage');
   const meta = _el('deviceMeta');
-  let prev = null, prevShown = false, stale = false;
+  let prev = null, prevShown = false;
   if (!background) {
     asbDeviceInfoLoad.busySeq = seq;
     const pd = window._asbDeviceInfoData;
@@ -31738,6 +31952,7 @@ async function asbDeviceInfoLoad() {
     if (saveBtn) saveBtn.disabled = true;
     if (btn) btn.disabled = true;
     status.classList.add('dev-status-busy');
+    status.classList.remove('dev-status-old');
     body.classList.remove('lv-stale');
   }
   const scrollY = page ? page.scrollTop : 0;
@@ -31765,8 +31980,11 @@ async function asbDeviceInfoLoad() {
      * tab bar stay live for the whole collection; groups are drawn as their lines arrive when
      * nothing else is on screen. ksu.exec remains the path on other managers. */
     const progressive = !background && !prevShown;
+    /* test38: 90 s, not the 30 s of other diagnostics - on a loaded phone (CPH2769 with the
+     * eternal log running) the collector's quiet kernel steps passed 30 s and the page said
+     * "the root bridge is not answering" although the read was still working. */
     try {
-      r = await runAsync('ASB_DEVINFO_LSPOSED=0 sh ' + MD + '/tools/asb_device_info.sh 2>/dev/null', { kind: 'diag', tag: 'devinfo',
+      r = await runAsync('ASB_DEVINFO_LSPOSED=0 sh ' + MD + '/tools/asb_device_info.sh 2>/dev/null', { kind: 'diag', tag: 'devinfo', deadline: ASB_BRIDGE_DEADLINE_MS.devinfo,
         onChunk: progressive ? function (txt) { deviceInfoProgress(txt, seq); } : null });
     }
     catch (e) { r = null; }
@@ -31789,7 +32007,9 @@ async function asbDeviceInfoLoad() {
         window._asbDeviceInfoData = prev.data; window._asbDeviceInfoRaw = prev.raw; window._asbDeviceInfoAt = prev.at;
         if (!prevShown) deviceInfoRender(prev.data);
         body.dataset.devShown = '1'; body.dataset.devAt = String(prev.at);
-        body.classList.add('lv-stale'); stale = true;
+        /* test38: the old snapshot keeps full contrast and can be saved (the saved file carries
+         * this status line, so it says it is the old one); only the status is marked. */
+        status.classList.add('dev-status-old');
         status.textContent = T('dev_cached_failed', 'Could not refresh · the snapshot from %s is shown').replace('%s', deviceInfoStamp(prev.at));
       } else if (r && r.stderr === 'bridge deadline') {
         /* webui-perf N5: the bridge did not answer in time - say so and offer Retry. */
@@ -31833,8 +32053,7 @@ async function asbDeviceInfoLoad() {
         status.classList.remove('dev-status-busy');
         if (meta) meta.hidden = false;
         if (btn) btn.disabled = false;
-        /* A snapshot kept after a failed read is shown, not saved as if it were current. */
-        if (saveBtn) saveBtn.disabled = !window._asbDeviceInfoData || stale;
+        if (saveBtn) saveBtn.disabled = !window._asbDeviceInfoData;
       }
       asbUiFrame.request(asbFitPages);
     }
@@ -33548,6 +33767,15 @@ function logReportKpiSec(d) {
     const now = d.epochView && window._asbLogReportNowKpis ? window._asbLogReportNowKpis[id] : null;
     if (now && now.v !== '-' && now.q !== 'none') m.textContent += ' · ' + logReportT('lr_kpi_now', 'now {v}', { v: logReportKpiValue(now).split('\n')[0] });
     a.appendChild(n); a.appendChild(m);
+    /* U5: the usual range for this model under the figure; above it is marked (every figure
+     * here is better lower). */
+    const nr = (d.kpinorm || {})[id];
+    if (nr && k.v !== '-' && k.v !== '') {
+      const rg = nr.lo === nr.hi ? nr.lo : nr.lo + '\u2013' + nr.hi;
+      const u = document.createElement('div'); u.className = 'lgr-kf-m lgr-kf-norm' + (+k.v > +nr.hi ? ' lgr-warn' : '');
+      u.textContent = logReportT('lr_kpi_norm', 'usual for this model {r}', { r: logReportKpiValue({ v: rg, unit: k.unit, ma: '-', mw: '-' }).split('\n')[0] });
+      a.appendChild(u);
+    }
     const b = document.createElement('div'); b.className = 'lgr-kf-b';
     const v = document.createElement('div'); v.className = 'lgr-kf-v'; v.textContent = val[0];
     b.appendChild(v);
@@ -33756,10 +33984,14 @@ function logReportTevSec(d) {
     if (e.event === 'pause_end' || e.event === 'night_run') return logReportDurSec(+v);
     return String(v);
   };
+  /* test38: a DSP start whose music had already stopped (or that needed no attach: direct
+   * output, DSP off) has nothing to succeed at. Captures before test38 wrote "fail" for the
+   * stopped ones and the row read "0/14 (!)"; such rows show no success count. */
+  const noOk = function (e) { return e.event === 'pause_start' || (e.tweak === 'dsp' && /^music_start_(stopped|direct|off)$/.test(e.event)); };
   const rows = d.tevs.slice(0, 30).map(function (e) {
-    const okShown = e.event === 'pause_start' ? '—' : e.ok + '/' + e.n;
+    const okShown = noOk(e) ? '—' : e.ok + '/' + e.n;
     return [name(e), String(e.n), val(e, e.med) + (e.max !== '-' && e.max !== e.med ? ' · ' + T('lr_tev_max', 'max') + ' ' + val(e, e.max) : ''),
-      { txt: okShown, warn: e.event !== 'pause_start' && e.ok < e.n }];
+      { txt: okShown, warn: !noOk(e) && e.ok < e.n }];
   });
   s.appendChild(logReportTable([T('lr_th_event', 'Event'), T('lr_th_times', 'Times'), T('lr_th_median', 'Median'), T('lr_th_ok', 'OK')], rows, [1]));
   s.appendChild(logReportNote(T('lr_tev_note', 'Median is the middle value of all times the event fired; for the charge pause start it is the battery temperature.')));
@@ -34347,7 +34579,7 @@ function* logReportRenderSteps(d, body) {
         d.jphases.map(function (p) {
           return [T('lr_ph_' + p.phase, p.phase), String(p.frames),
                   { txt: String(p.pct) + '%', warn: p.pct >= 6 && p.frames >= 2000 }, String(p.jps)];
-        }), [2]));
+        }), [1, 2, 3]));
     }
     if (d.jstates.length) {
       sd.appendChild(logReportNote(T('lr_jstate_head', 'By governor state:')));
@@ -34356,7 +34588,7 @@ function* logReportRenderSteps(d, body) {
         d.jstates.map(function (p) {
           return [String(p.state), String(p.frames),
                   { txt: String(p.pct) + '%', warn: p.pct >= 6 && p.frames >= 2000 }, String(p.jps)];
-        }), [2]));
+        }), [1, 2, 3]));
     }
     /* fix288: why the late frames were late, per app and ASB state, and - for an app seen in
        two states - whether its GPU work ran over a frame more often under the lower ceiling. */
@@ -35235,6 +35467,9 @@ async function asbLogStopWatch(output) {
     uiSound('success');
     const out = output ? ' · ' + output.replace(/^\/(sdcard|storage\/emulated\/0)\//, '') : '';
     toast(T('dbg_log_stopped', 'Infinite log stopped') + out, 'asb');
+    /* Plan P7: the next step is "Send logs" (record, asbdiag and report in one archive), not
+     * zipping the folder by hand - the menu shows it until the logs are sent. */
+    const snd = document.getElementById('logMenuSend'); if (snd) snd.classList.add('is-suggested');
   } else {
     toast(T('dbg_log_stop_slow', 'The infinite log is still finishing its report'), 'warn');
   }
@@ -35242,6 +35477,7 @@ async function asbLogStopWatch(output) {
 async function asbLogMenuSync() {
   _asbLogStopArmed = 0;
   asbLogMenuPaint();
+  if (!_asbIid) asbInstallIdRead(false);
   try {
     const r = await run('sh ' + MD + '/runtime/asb_debug_support.sh status 2>/dev/null');
     const info = debugActionText(r);
@@ -35258,6 +35494,37 @@ async function asbLogMenuSync() {
     }
   } catch (e) { _asbLogRunning = false; _asbLogCaptureState = 'unknown'; }
   asbLogMenuPaint();
+}
+/* Eternal log plan C4: the anonymous install number. Random, made on this phone once, never
+ * derived from its serial or accounts; it goes into each record and log bundle so the log
+ * summary counts phones, not logs. Two taps make a new one. */
+let _asbIid = '', _asbIidArmed = 0;
+function asbInstallIdPaint() {
+  const b = document.getElementById('logMenuIid');
+  if (!b) return;
+  b.hidden = !_asbIid;
+  const armed = _asbIidArmed && Date.now() - _asbIidArmed < 4000;
+  b.classList.toggle('is-armed', !!armed);
+  b.textContent = armed ? T('log_menu_iid_confirm', 'Tap again for a new anonymous number') :
+    T('log_menu_iid', 'Anonymous install number {id} · reset').replace('{id}', _asbIid);
+}
+async function asbInstallIdRead(reset) {
+  try {
+    const cmd = 'sh ' + MD + '/runtime/asb_debug_support.sh ' + (reset ? 'install-id-reset' : 'install-id') + ' 2>/dev/null';
+    const r = typeof runAsync === 'function' ? await runAsync(cmd, { kind: 'fast', tag: 'install-id' }) : await run(cmd);
+    const v = /^[0-9a-f]{16}$/.exec(String(debugActionText(r).install_id || ''));
+    if (v) _asbIid = v[0];
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  asbInstallIdPaint();
+}
+function asbInstallIdPick() {
+  if (!_asbIidArmed || Date.now() - _asbIidArmed >= 4000) {
+    _asbIidArmed = Date.now(); asbInstallIdPaint();
+    setTimeout(function () { if (Date.now() - _asbIidArmed >= 4000) { _asbIidArmed = 0; asbInstallIdPaint(); } }, 4100);
+    return;
+  }
+  _asbIidArmed = 0;
+  asbInstallIdRead(true).then(function () { if (_asbIid) toast(T('log_menu_iid_new', 'New anonymous number: {id}').replace('{id}', _asbIid), 'asb'); });
 }
 function asbLogMenuPick(action) {
   if (action === 'full-day' && _asbLogStopping) {
@@ -35291,6 +35558,7 @@ function asbLogMenuPick(action) {
     }
     _asbSendArmed = 0;
     if (label) label.textContent = T(labelKey, labelDefault);
+    const snd = document.getElementById('logMenuSend'); if (snd) snd.classList.remove('is-suggested');
     asbCloseLogMenu();
     asbSendLogs();
     return;
@@ -37189,7 +37457,11 @@ async function pollLive(visible, prefetch) {
     /* fix278: every read of this pass shares one root shell (was five, every 3 s). */
     /* webui-perf P2: a Monitor stream frame arrives as the batch already read (third
      * argument, lvStreamConsume; the two-argument signature is what the other callers use). */
-    const _lb = arguments[2] || await runBatch(liveBatchParts(visible, prime));
+    const _wg = (run.wgen || 0);
+    const _lb = arguments[2] || await runBatch(liveBatchParts(visible, prime), { spawn: !visible });
+    /* test38: a background (spawned) read that overlapped a profile or setting write is dropped;
+     * the next pass reads the new state. */
+    if (!visible && !arguments[2] && _wg !== (run.wgen || 0)) return;
     /* A page change invalidates only this read-only paint. The shell was never a dangerous
      * system operation and is allowed to finish; its stale result cannot repaint a newly
      * reopened Monitor. Only the explicit splash prefetch may paint a still-closed page. */
@@ -38633,6 +38905,8 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
     <span class="log-menu-txt"><span class="log-menu-title" id="logMenuSendLabel" data-i18n="dbg_send_btn">Send logs</span>
     <span class="log-menu-sub" data-i18n="log_menu_send_sub">Pack logs and open Telegram</span></span>
   </button>
+  <!-- Eternal log plan C4: the anonymous install number that logs carry, and its reset. -->
+  <button class="log-menu-iid" id="logMenuIid" role="menuitem" type="button" onclick="asbInstallIdPick()" hidden></button>
 </div>
 <nav class="asb-tabbar" id="asbTabbar" role="tablist" aria-label="Sections">
   <!-- fix187: Home is the profile picker, so the tab says so - "Profiles", with a gauge, the

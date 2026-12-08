@@ -164,7 +164,9 @@ _jline() { # $1 result, $2 the last look
   # Eternal log plan C5: the same start as one row of the shared tweak event journal
   # (time, tweak, event, value, result); the recorder copies it into the capture.
   _jv="$_jl"; case "$_jv" in ''|-|*[!0-9.]*) _jv=- ;; esac
-  _jr=ok; case "$_jp" in failed|stopped) _jr=fail ;; direct|off) _jr=skip ;; esac
+  # test38: "stopped" is playback that ended before the look, not a failed attach (14 of 18
+  # starts in a field capture, which the report showed as "0/14 (!)"): it is not counted.
+  _jr=ok; case "$_jp" in failed) _jr=fail ;; direct|off|stopped) _jr=skip ;; esac
   { tail -n 499 "${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}" 2>/dev/null
     printf '%s\tdsp\tmusic_start_%s\t%s\t%s\n' "$_jat" "$_jp" "$_jv" "$_jr"
   } > "${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}.tmp" 2>/dev/null && mv -f "${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}.tmp" "${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}" 2>/dev/null

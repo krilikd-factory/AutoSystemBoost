@@ -2295,6 +2295,18 @@ static void asb_lab_run(const asb_fsm_t *fsm, const asb_metrics_t *m, const asb_
                  !g_unlock_lift_now && !fsm->prime_escape && !m->misc.camera_active &&
                  g_smart_rt.app_hint < ASB_APP_HEAVY && !g_touch_kick &&
                  !(g_touch_last_ts > 0 && time(NULL) - g_touch_last_ts < 10);
+    /* "Calm" means nothing asks for the bus - not merely "nobody touches the screen". A
+     * benchmark, an export or a GPU-bound app runs untouched in MODERATE with an app the
+     * table does not know, and membus_on then capped the CPU's DDR/LLCC voters (memlat and
+     * bwmon) to 75/55 % under it: field Smart log, 126 cap writes, AnTuTu MEM about half.
+     * A core at its ceiling or a busy GPU ends calm, and 30 s must pass before it returns,
+     * so the gaps between benchmark phases do not re-arm the cap. */
+    {
+        static long _lab_busy_ts = 0;
+        if (ri->at_ceiling || (m->gpu.load_valid && m->gpu.load_pct >= g_asb_cfg.gaming_gpu_enter))
+            _lab_busy_ts = now;
+        if (_lab_busy_ts > 0 && now >= _lab_busy_ts && now - _lab_busy_ts < 30) g_lab_calm = 0;
+    }
     li.calm = g_lab_calm;
     if (li.mem_ok && g_mem_probe == 0) asb_mem_probe_run();
     if (li.enabled && (pick_ts == 0 || now - pick_ts >= 600 || now < pick_ts)) {
@@ -3206,6 +3218,26 @@ static int asb_adaptive_budget_trim_pct(const asb_metrics_t *m, const asb_fsm_t 
     int stage = 0;
     int envelope_bonus = 0;
     const char *reason = "cool";
+    /* A trim is released only after the dwell, which is right inside one profile and wrong
+     * across a switch (test38): a Smart comfort trim stayed on Performance for up to
+     * thermal_budget_dwell_s after the user picked it. A new profile is decided from scratch;
+     * a trim it needs itself still applies at once, since entering is never dwell-limited. */
+    {
+        static int s_budget_prof = -1;
+        if (fsm->profile_idx != s_budget_prof) {
+            s_budget_prof = fsm->profile_idx;
+            g_budget_trim_changed_at = 0;
+        }
+    }
+    /* Performance (test38): ASB's own early nudges stand down - the light headroom stage (a
+     * forecast on a warm body), the trend stages (the FSM already moves Performance's trip
+     * point up to 4 C earlier on the same slope, asb_perf_thermal_lead) and the skin stages
+     * below its own skin line. Headroom moderate/severe, where the vendor itself forecasts a
+     * real throttle, and the skin stages from that line up stay. Screen on only: with the
+     * screen off Performance keeps every stage, as it did. */
+    const int perf_profile = (fsm->profile_idx == PROFILE_PERFORMANCE) && m->misc.screen_on;
+    const int skin_line_c = perf_profile ? asb_config_profile_skin_line_c(&g_asb_cfg, PROFILE_PERFORMANCE)
+                                         : g_asb_cfg.thermal_skin_c;
     if (g_asb_cfg.thermal_budget_enable && !fsm->thermal_cap &&
         fsm->state != ASB_STATE_SUSTAINED) {
         if (m->therm.headroom_valid) {
@@ -3286,15 +3318,15 @@ static int asb_adaptive_budget_trim_pct(const asb_metrics_t *m, const asb_fsm_t 
             else if (hr <= g_asb_cfg.thermal_budget_moderate_headroom_pct + hyst)
                 asb_budget_raise(&candidate, &reason, g_asb_cfg.thermal_budget_moderate_trim_pct, "headroom_moderate");
             else if (hr <= g_asb_cfg.thermal_budget_light_headroom_pct + hyst &&
-                     _lt_streak >= 2 && _light_warm)
+                     _lt_streak >= 2 && _light_warm && !perf_profile)
                 asb_budget_raise(&candidate, &reason, g_asb_cfg.thermal_budget_light_trim_pct, "headroom_light");
         }
         /* Skin is the user-facing safety signal. A fast trend anticipates heat
          * before the emergency CPU junction guard is crossed. */
         if (m->therm.temp_valid && m->therm.skin_temp_c > 0) {
-            if (m->therm.skin_temp_c >= g_asb_cfg.thermal_skin_c + 3)
+            if (m->therm.skin_temp_c >= skin_line_c + 3)
                 asb_budget_raise(&candidate, &reason, g_asb_cfg.thermal_budget_severe_trim_pct, "skin_severe");
-            else if (m->therm.skin_temp_c >= g_asb_cfg.thermal_skin_c)
+            else if (m->therm.skin_temp_c >= skin_line_c)
                 asb_budget_raise(&candidate, &reason, g_asb_cfg.thermal_budget_moderate_trim_pct, "skin_moderate");
         }
         /* A trend means something only when the CPU is already warm.
@@ -3340,13 +3372,19 @@ static int asb_adaptive_budget_trim_pct(const asb_metrics_t *m, const asb_fsm_t 
             _trend_warm = 0;
             g_trend_held_cool++;
         }
+        if (perf_profile) _trend_warm = 0;
         if (_trend_warm && fsm->thermal_trend >= 10)
             asb_budget_raise(&candidate, &reason, g_asb_cfg.thermal_budget_severe_trim_pct, "thermal_trend_fast");
         else if (_trend_warm && fsm->thermal_trend >= 6)
             asb_budget_raise(&candidate, &reason, g_asb_cfg.thermal_budget_moderate_trim_pct, "thermal_trend_rising");
         /* Battery current is a tie-breaker only; it never escalates beyond a
-         * light trim and is ignored while charging because its semantics vary. */
-        if (!m->bat.charging && asb_ma_ref(m->bat.current_ma) >= 1800)
+         * light trim and is ignored while charging because its semantics vary.
+         * Not in Performance: there a high draw is the work the user asked for (any
+         * benchmark or game passes 1800 mA within seconds - field log: trim=9
+         * reason=battery_current at 3234 mA in MODERATE), not heat. Heat is still
+         * answered by the skin, headroom and trend stages above and by the vendor. */
+        if (fsm->profile_idx != PROFILE_PERFORMANCE &&
+            !m->bat.charging && asb_ma_ref(m->bat.current_ma) >= 1800)
             asb_budget_raise(&candidate, &reason, g_asb_cfg.thermal_budget_light_trim_pct, "battery_current");
         /* Screen-on comfort is intentionally a tie-breaker, not a generic cap.
          *
@@ -4516,7 +4554,10 @@ static void asb_apply_adaptive_budget_caps(asb_profile_caps_t *caps,
             if (caps->cpu_min[i] > 0 && caps->cpu_max[i] > 0 && caps->cpu_min[i] > caps->cpu_max[i])
                 caps->cpu_min[i] = caps->cpu_max[i];
         }
-        if (caps->gpu_max_pct > 0) {
+        /* Not in GAMING: the budget follows the vendor's headroom, i.e. it fires once the
+         * vendor is already throttling - a second GPU cut on top of the vendor's own is a
+         * frame-time step mid-game ("stutters when throttling kicks in"). */
+        if (caps->gpu_max_pct > 0 && fsm->state != ASB_STATE_GAMING) {
             caps->gpu_max_pct = caps->gpu_max_pct * keep / 100;
             if (caps->gpu_max_pct < 10) caps->gpu_max_pct = 10;
             if (caps->gpu_min_pct > caps->gpu_max_pct) caps->gpu_min_pct = caps->gpu_max_pct;
@@ -12375,7 +12416,8 @@ int main(int argc, char **argv) {
                                  * the profile's; both now use the profile threshold the FSM uses. */
                                 const int _sus_thresh = asb_config_profile_sustained_temp_enter(&g_asb_cfg, fsm.profile_idx);
                                 const char *_sus_reason =
-                                    metrics.therm.throttling       ? "thermal" :
+                                    (metrics.therm.throttling &&
+                                     !fsm_perf_skin_deferred(fsm.profile_idx, &metrics)) ? "thermal" :
                                     metrics.therm.hard_clamp       ? "hard_clamp" :
                                     fsm.perf_hot_guard_active      ? "perf_hot_guard" :
                                     (fsm.thermal_trend >= 6)       ? "thermal_trend" :

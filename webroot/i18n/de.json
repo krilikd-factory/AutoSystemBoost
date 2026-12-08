@@ -4732,6 +4732,7 @@
   "dbg_send_none": "Kein asbdiag und kein Endlos-Log vorhanden",
   "dbg_send_big": "Das Archiv ist größer als 19 MB, zu groß für den Log-Bot",
   "dbg_send_failed": "Logs konnten nicht gepackt werden",
+  "dbg_send_packing": "asbdiag und das Dauerprotokoll werden gepackt · bitte warten",
   "dbg_send_saved": "Gespeichert: %s – im Thema Bugs oder per DM an den Log-Bot anhängen",
   "dbg_send_reused": "Keine neuen Logs seit %s – anhängen, falls noch nicht gesendet",
   "con_grp_audio_out": "Ausgabe & Lautstärke",
@@ -6517,5 +6518,9 @@
   "lr_sv_better": "besser",
   "lr_sv_worse": "schlechter",
   "lr_sv_same": "im Rauschen",
-  "lr_sv_few": "zu wenige Aufzeichnungen"
+  "lr_sv_few": "zu wenige Aufzeichnungen",
+  "lr_kpi_norm": "üblich für dieses Modell {r}",
+  "log_menu_iid": "Anonyme Installationsnummer {id} · zurücksetzen",
+  "log_menu_iid_confirm": "Erneut tippen für eine neue anonyme Nummer",
+  "log_menu_iid_new": "Neue anonyme Nummer: {id}"
 }

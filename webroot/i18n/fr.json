@@ -3110,7 +3110,7 @@
   "lv_board": "Carte",
   "lv_board_tip": "Température de la carte mère (ou du point le plus chaud du boîtier). Pas le CPU - voir la case CPU.",
   "lv_bucket": "Créneau",
-  "lv_capsrc": "Origine de la limite",
+  "lv_capsrc": "Source limite",
   "lv_card_rom": "Batterie et système",
   "lv_card_smart": "Batterie et Smart",
   "lv_clamp": "Limites 1 h / total",
@@ -4732,6 +4732,7 @@
   "dbg_send_none": "Aucun asbdiag ni journal infini à envoyer",
   "dbg_send_big": "L’archive dépasse 19 Mo, trop lourde pour le bot",
   "dbg_send_failed": "Impossible d’emballer les journaux",
+  "dbg_send_packing": "Compression d’asbdiag et du journal infini · patientez",
   "dbg_send_saved": "Enregistré : %s – joignez-le dans le sujet Bugs ou en privé au bot des journaux",
   "dbg_send_reused": "Aucun nouveau journal depuis %s – joignez-le s’il n’a pas été envoyé",
   "con_grp_audio_out": "Sortie et volume",
@@ -6517,5 +6518,9 @@
   "lr_sv_better": "mieux",
   "lr_sv_worse": "pire",
   "lr_sv_same": "dans le bruit",
-  "lr_sv_few": "trop peu d’enregistrements"
+  "lr_sv_few": "trop peu d’enregistrements",
+  "lr_kpi_norm": "habituel pour ce modèle {r}",
+  "log_menu_iid": "Numéro d'installation anonyme {id} · réinitialiser",
+  "log_menu_iid_confirm": "Touchez encore pour un nouveau numéro anonyme",
+  "log_menu_iid_new": "Nouveau numéro anonyme : {id}"
 }

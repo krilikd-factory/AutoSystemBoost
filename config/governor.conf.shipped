@@ -307,19 +307,23 @@ balanced_warmup_bypass_headroom=45
 thermal_stale_after_s=60
 soft_clamp_headroom_pct=72
 hard_clamp_headroom_pct=48
-# Performance thermal band.
+# Performance thermal band (test38: Performance must differ from the other profiles).
 #
-# The exit was 45 against an enter of 48 - a 3 degree window, which is narrower than the swing
-# a single frequency ramp produces.
-# The result is oscillation: lean in at 48, cool to 45, release, heat straight back to 48.
+# It was 48/42 with the hot guard at 58 - the COOLEST band of all four profiles (Balanced and
+# Smart 54/48, the generic band 65/52). Snapdragon 8 Elite field reports had Geekbench and AnTuTu
+# within noise in Performance, Balanced and Battery: ASB put Performance into SUSTAINED earlier
+# than anything else, long before the vendor thermal engine had any reason to act.
 #
-# Widening the exit to 42 costs nothing in sustained throughput - the lean level is
-# unchanged, it simply stops being released prematurely - and each avoided ramp is heat
-# not generated. This is the one thermal lever here that does not trade away performance.
-perf_sustained_temp_enter=48
-perf_sustained_temp_exit=42
+# Performance now uses the generic band (sustained_temp_enter=65, sustained_temp_exit=52 above)
+# and its hot guard sits at sustained_temp_ceiling (68), the hottest trip point the generic band
+# self-tunes to. The vendor thermal engine and the kernel limits are untouched and still apply;
+# this only stops ASB's own extra cut arriving first. The 13 degree exit window is wider than the
+# old 6, so the band does not oscillate. A boot-time migration in service.sh moves the old preset
+# (48/42, guard 58) to these values; anything else is left alone.
+perf_sustained_temp_enter=65
+perf_sustained_temp_exit=52
 perf_sustained_level=0.62
-perf_hot_guard_temp=58
+perf_hot_guard_temp=68
 perf_hot_guard_ticks=2
 perf_skin_hot_thresh=80
 balanced_sustained_temp_enter=54

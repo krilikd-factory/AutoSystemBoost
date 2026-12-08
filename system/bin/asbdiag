@@ -1009,7 +1009,9 @@ if [ -s "$_wh" ]; then
   esac
   # Known keys only, printable ASCII only, at most 70 lines: the file comes from the page.
   grep -E '^(webview|session_s|bridge_exec|bridge_spawn|bridge_detached_fallback|bridge_top|jank|monitor_stream|webui_build|resp_types|resp_[a-z]+|ui_errors|ui_error)=' "$_wh" 2>/dev/null \
-    | LC_ALL=C tr -cd '\11\12\40-\176' | head -n 70 | while IFS= read -r _wh_l; do P "  $_wh_l"; done
+    | LC_ALL=C sed 's/[^ -~]//g' | head -n 70 | while IFS= read -r _wh_l || [ -n "$_wh_l" ]; do P "  $_wh_l"; done
+  # test38: toybox tr took the octal set differently and the section came out empty on the
+  # phone; sed with a plain printable range behaves the same in toybox, busybox and GNU.
   _wh_dl="$(sed -n 's/^bridge_spawn=.* deadline=\([0-9][0-9]*\).*/\1/p' "$_wh" 2>/dev/null | head -n 1)"
   case "$_wh_dl" in ''|0|*[!0-9]*) ;; *) NOTE "$_wh_dl spawned WebUI read(s) passed their deadline - the root bridge did not answer in time" ;; esac
 else

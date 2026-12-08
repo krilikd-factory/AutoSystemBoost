@@ -288,6 +288,21 @@ static inline int asb_therm_skin_engage(const asb_runtime_config_t *cfg,
             junction_c >= cfg->thermal_junction_hard_c) ? 1 : 0;
 }
 
+/* The skin temperature at which ASB's own skin cuts start, per profile (test38).
+ *
+ * thermal_skin_c (47) engaged the same comfort throttle in every profile, Performance
+ * included: SUSTAINED plus the 18 % thermal overlay as soon as the back of the phone reached
+ * 47 C - a level any benchmark reaches in minutes, and the reason Snapdragon 8 Elite field
+ * runs scored the same in Performance as in Balanced and Battery. Performance starts at the
+ * line the budget already calls severe (thermal_skin_c + 3); every other profile keeps
+ * thermal_skin_c exactly. The junction guard (thermal_junction_hard_c) and the vendor thermal
+ * engine are not affected. Index 2 is PROFILE_PERFORMANCE (asb_fsm.h). */
+#define ASB_PERF_SKIN_MARGIN_C 3
+static inline int asb_config_profile_skin_line_c(const asb_runtime_config_t *cfg, int profile_idx) {
+    if (!cfg) return 0;
+    return cfg->thermal_skin_c + (profile_idx == 2 ? ASB_PERF_SKIN_MARGIN_C : 0);
+}
+
 static inline void asb_config_defaults(asb_runtime_config_t *c) {
     memset(c, 0, sizeof(*c));
     c->heavy_gpu_enter     = 35;

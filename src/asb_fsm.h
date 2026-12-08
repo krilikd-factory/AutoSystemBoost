@@ -809,6 +809,14 @@ static void fsm_interpolate_caps(
         g_asb_cfg.bat_light_idle_gpu >= 0 &&
         out->gpu_max_pct > g_asb_cfg.bat_light_idle_gpu)
         out->gpu_max_pct = g_asb_cfg.bat_light_idle_gpu;
+    /* GAMING is the state where the GPU IS the work (a known game, or the GPU-bound latch).
+     * Smart's ceiling here is the Battery/Balanced blend - 48..60 % at alpha 600..900 - so the
+     * latch that exists to free a saturated GPU left it at half clock. Outside Battery the
+     * ASB ceiling steps aside; the vendor's own thermal limits (kgsl thermal_pwrlevel, the
+     * thermal HAL) are untouched and still apply, as do ASB's thermal_cap/SUSTAINED trims
+     * that run after this. */
+    if (state == ASB_STATE_GAMING && !fsm_profile_is_battery)
+        out->gpu_max_pct = 100;
 
     /* DEEP_IDLE means the screen is off. There is nothing to draw.
      *
@@ -957,6 +965,31 @@ static void fsm_interpolate_caps(
     out->uclamp_top_max = lerp_int(f->uclamp_top_max, c->uclamp_top_max, t);
     out->uclamp_bg_max  = lerp_int(f->uclamp_bg_max,  c->uclamp_bg_max,  t);
 
+    /* Performance: the whole chip from MODERATE up while the screen is on (test38).
+     *
+     * The ladder left Performance under the hardware even when the work asked for more: on a
+     * Snapdragon 8 Elite about 91 % of the CPU maximum in MODERATE, the GPU at 92-96 % in
+     * MODERATE and HEAVY, and top-app uclamp.max at 75-80 there - under the 82 floor profiles/
+     * performance.sh itself sets for top-app (UCL_TOP_MIN), so the kernel clipped the profile's
+     * own floor. Field reports had Geekbench and AnTuTu within noise in Performance, Balanced
+     * and Battery; this is the part of that gap the ladder itself made.
+     *
+     * MODERATE, HEAVY and GAMING with the screen on: every managed CPU slot at its hardware
+     * maximum, the GPU at 100 %, top-app uclamp.max at 100. No new floor - performance.sh's
+     * UCL_TOP_MIN already is one, and it now applies as written. A ceiling only permits: the
+     * scheduler still asks for what the load needs, so a quiet MODERATE costs little more.
+     * Untouched: idle states and anything with the screen off (battery), SUSTAINED (ASB's own
+     * last-resort cooling state), an unmanaged slot (0 stays 0, the writer gives it back), a
+     * cluster whose maximum was not read, and every thermal trim that runs after this - the
+     * overlay, the hot guard, the budget and the vendor's own limits all still apply. */
+    if (profile_idx == PROFILE_PERFORMANCE && fsm_screen_is_on &&
+        (state == ASB_STATE_MODERATE || state == ASB_STATE_HEAVY || state == ASB_STATE_GAMING)) {
+        for (int i = 0; i < 3; i++)
+            if (out->cpu_max[i] > 0 && g_cpu_slot_hwmax[i] > out->cpu_max[i])
+                out->cpu_max[i] = g_cpu_slot_hwmax[i];
+        out->gpu_max_pct = 100;
+        out->uclamp_top_max = 100;
+    }
 }
 
 typedef struct {
@@ -2094,6 +2127,25 @@ static int asb_gpu_idle_trim_interactive(const asb_metrics_t *m) {
     return g_touch_last_ts > 0 && now - g_touch_last_ts <= ASB_TOUCH_RECENT_S;
 }
 
+/* Performance waits for its own skin line before the skin gate counts as throttling (test38).
+ *
+ * With the skin gate on, metrics sets therm.throttling from the skin alone (thermal_skin_c, 47)
+ * or the junction guard, in every profile. In Performance that one flag meant SUSTAINED (die
+ * over the 42 C exit) and the 18 % thermal overlay everywhere else - at a skin temperature a
+ * benchmark reaches in minutes while the vendor thermal engine is still idle. Between 47 C and
+ * the Performance line (asb_config_profile_skin_line_c, 50) a skin-only flag is not taken as
+ * throttling in Performance with the screen on. The junction guard, a die over
+ * thermal_throttle_temp without a usable skin sensor, the vendor's hard clamp, the screen-off
+ * path and every other profile are exactly as before. */
+static int fsm_perf_skin_deferred(int profile_idx, const asb_metrics_t *m) {
+    if (profile_idx != PROFILE_PERFORMANCE || !m || !m->therm.throttling) return 0;
+    /* Screen off nothing is waiting on the speed: the 47 C line stays (battery first). */
+    if (!m->misc.screen_on) return 0;
+    if (asb_therm_skin_engage(&g_asb_cfg, m->therm.cpu_max_c, m->therm.skin_temp_c) != 1) return 0;
+    if (m->therm.cpu_max_c >= g_asb_cfg.thermal_junction_hard_c) return 0;
+    return m->therm.skin_temp_c < asb_config_profile_skin_line_c(&g_asb_cfg, profile_idx);
+}
+
 static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
     fsm->state_changed = 0;
     fsm->caps_changed  = 0;
@@ -2250,7 +2302,8 @@ static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
         /* throttle signal = real thermal OR hard vendor clamp.
          * soft_clamp (headroom < 70%) is advisory only -- reduces aggression
          * but does NOT trigger sustained entry. */
-        int throttle_signal = m->therm.throttling || m->therm.hard_clamp;
+        int throttle_signal = (m->therm.throttling && !fsm_perf_skin_deferred(fsm->profile_idx, m)) ||
+                              m->therm.hard_clamp;
 
         /* Our own threshold is a trigger, not just a filter.
          *
@@ -2352,8 +2405,14 @@ static int fsm_update(asb_fsm_t *fsm, const asb_metrics_t *m) {
                 fsm->sustained_reason = 0;
             }
 
+            /* The votes measure the RISE over the cold baseline (8 C of skin, 10 C of surface
+             * for a full vote), not the level: from a 30 C start, vote 80 is a 36 C back - under
+             * the 47 C line every other profile waits for - and the guard then held the prime
+             * at 3.52 GHz and the GPU at 90 % through any benchmark. The rise still decides, but
+             * only once the skin has also reached Performance's own line (test38). */
             if (g_asb_cfg.perf_skin_hot_thresh > 0 &&
                 desired >= ASB_STATE_HEAVY &&
+                m->therm.skin_temp_c >= asb_config_profile_skin_line_c(&g_asb_cfg, fsm->profile_idx) &&
                 fsm->thermal_vote_skin >= g_asb_cfg.perf_skin_hot_thresh &&
                 fsm->thermal_vote_surface >= g_asb_cfg.perf_skin_hot_thresh) {
                 fsm->perf_hot_guard_active = 1;
@@ -2792,7 +2851,8 @@ if (!can_leave &&
 
     /* thermal_cap = real thermal OR hard vendor clamp.
      * soft_clamp (headroom 50-70%) does not set thermal_cap. */
-    int new_thermal = m->therm.throttling || m->therm.hard_clamp;
+    int new_thermal = (m->therm.throttling && !fsm_perf_skin_deferred(fsm->profile_idx, m)) ||
+                      m->therm.hard_clamp;
     if (new_thermal != fsm->thermal_cap) {
         fsm->thermal_cap  = new_thermal;
         fsm->caps_changed = 1;
@@ -2869,7 +2929,12 @@ if (!can_leave &&
     }
 
     if (fsm->thermal_cap && fsm->state == ASB_STATE_SUSTAINED) {
-        int trip = asb_config_profile_sustained_temp_enter(&g_asb_cfg, 1);
+        /* Steps count from Balanced's trip point (54) - except in Performance, whose own trip
+         * point is the generic 65 (test38): counted from 54, a Performance SUSTAINED entered at
+         * 65 started two steps (12 %) down and was at the 76 % floor by 70. Every other profile
+         * keeps the Balanced reference. */
+        int trip = asb_config_profile_sustained_temp_enter(&g_asb_cfg,
+                       fsm->profile_idx == PROFILE_PERFORMANCE ? PROFILE_PERFORMANCE : PROFILE_BALANCED);
         int over = (trip > 0) ? (m->therm.cpu_max_c - trip) : 0;
         if (over > 0) {
             int steps = over / 4;

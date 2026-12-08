@@ -9,7 +9,8 @@
 #
 # Output: TAB-separated lines, one fact per line:
 #   meta     elapsed_min=<n>  target_h=<n>  running=0|1  started=<YYYY-MM-DD HH:MM>  profile=<name>
-#   meta2    model=<m>  device=<codename>  soc=<soc>  rom=<build>  mod=<build>   (fix213)
+#   meta2    model=<m>  device=<codename>  soc=<soc>  rom=<build>  mod=<build>  install=<16 hex|->   (fix213, C4)
+#   kpinorm  id=<figure> n=<n> lo=<x> med=<x> hi=<x>   usual range for the model (U5, from config/asb_model_norms.tsv)
 #   capture  dir=<absolute capture path>             (report.json export target, fix225)
 #   cover    on_min=<n>  off_min=<n>  on_pct=<n>
 #   drain    pctph=<x.x>  total_drop=<n>  hours=<x.x>  ma=<n>
@@ -576,8 +577,20 @@ fi
 # honest answer to "which build was this day measured on".
 if [ -f "$_DIR/env.txt" ]; then
   _m2() { sed -n "s/^$1:[[:space:]]*//p" "$_DIR/env.txt" 2>/dev/null | head -n 1 | tr -d '\t'; }
-  printf 'meta2\tmodel=%s\tdevice=%s\tsoc=%s\trom=%s\tmod=%s\n' \
-    "$(_m2 model)" "$(_m2 device)" "$(_m2 soc_model)" "$(_m2 oem_build)" "$(_m2 module_version)"
+  # Plan C4: the anonymous install number (16 hex digits, random, made on the phone) when the
+  # capture has one; "-" on captures written before it.
+  _m2i="$(_m2 install_id | tr -dc '0-9a-f')"; [ "${#_m2i}" = 16 ] || _m2i=-
+  printf 'meta2\tmodel=%s\tdevice=%s\tsoc=%s\trom=%s\tmod=%s\tinstall=%s\n' \
+    "$(_m2 model)" "$(_m2 device)" "$(_m2 soc_model)" "$(_m2 oem_build)" "$(_m2 module_version)" "$_m2i"
+  # Plan U5: the usual range of each key figure for this model, from the table that ships with
+  # the module (made from the logs testers sent, by ASB-logs scripts/model_norms.py). No network.
+  _nm_md="$(CDPATH= cd -- "$(dirname "$0")/../.." 2>/dev/null && pwd)"
+  _nm_f="${ASB_MODEL_NORMS:-$_nm_md/config/asb_model_norms.tsv}"
+  _nm_model="$(_m2 model | tr -cd 'A-Za-z0-9._+-')"
+  if [ -n "$_nm_model" ] && [ -s "$_nm_f" ]; then
+    awk -F'\t' -v m="$_nm_model" '!/^#/ && $1 == m && $2 ~ /^[a-z_]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9.]+$/ && $6 ~ /^-?[0-9.]+$/ {
+        printf "kpinorm\tid=%s\tn=%s\tlo=%s\tmed=%s\thi=%s\n", $2, $3, $4, $5, $6 }' "$_nm_f" 2>/dev/null
+  fi
 fi
 
 # Direct cap readback observations already collected at finalization. These are snapshots,

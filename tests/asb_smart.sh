@@ -2453,6 +2453,21 @@ int main(void) {
     CHECK(li.gpu_max_pct == g_asb_cfg.bat_light_idle_gpu, "Battery light-idle GPU ceiling is %d, not bat_light_idle_gpu", li.gpu_max_pct);
     CHECK(mo.gpu_max_pct >= 40 && mo.gpu_max_pct <= 44, "Battery MODERATE GPU ceiling %d is outside its own 40-44 envelope", mo.gpu_max_pct);
     CHECK(mo.uclamp_top_max <= 50, "Battery MODERATE top-app uclamp %d is above its profile ceiling", mo.uclamp_top_max);
+    {   /* test38: GAMING frees the GPU outside Battery (a field Smart capture held 484 of 1100 MHz
+         * through a benchmark); Battery keeps its own envelope. */
+        asb_profile_caps_t gb, gn;
+        memset(&gb, 0, sizeof(gb));
+        memset(&gn, 0, sizeof(gn));
+        fsm_interpolate_caps(&g_profile_bounds[PROFILE_BATTERY], PROFILE_BATTERY, ASB_STATE_GAMING, 0, 0.0f, &gb);
+        CHECK(gb.gpu_max_pct > 0 && gb.gpu_max_pct < 100, "Battery GAMING GPU ceiling %d left its own envelope", gb.gpu_max_pct);
+        fsm_profile_is_battery = 0;
+        fsm_interpolate_caps(&g_profile_bounds[PROFILE_BALANCED], PROFILE_BALANCED, ASB_STATE_GAMING, 0, 0.0f, &gn);
+        CHECK(gn.gpu_max_pct == 100, "Balanced GAMING GPU ceiling is %d, not 100", gn.gpu_max_pct);
+        memset(&gn, 0, sizeof(gn));
+        fsm_interpolate_caps(&g_profile_bounds[PROFILE_BALANCED], PROFILE_BALANCED, ASB_STATE_MODERATE, 0, 0.0f, &gn);
+        CHECK(gn.gpu_max_pct > 0 && gn.gpu_max_pct < 100, "Balanced MODERATE GPU ceiling %d was freed outside GAMING", gn.gpu_max_pct);
+        fsm_profile_is_battery = 1;
+    }
 
     set_profile(&f, PROFILE_SMART);
     g_touch_last_ts = time(NULL);
@@ -2471,6 +2486,215 @@ X
 out="$("$T/t")" || fail "$out"
 [ "$out" = ok ] || fail "$out"
 echo "PASS battery touch light idle: a touch leaves Battery's lowest-step GPU light idle at once, holds while touching, quiet reading still idles, Smart unchanged"
+)
+
+t_performance_distinct_test38() (
+# test38, the owner: "Performance must clearly differ from the other profiles". Snapdragon 8 Elite
+# field runs had Geekbench and AnTuTu within noise in Performance, Balanced and Battery: the
+# ladder held Performance at ~91 % CPU / 92-96 % GPU / top-app uclamp 75-80 from MODERATE up,
+# and ASB's own thermal band for it (SUSTAINED at 48 C, the skin comfort line at 47 C, a hot
+# guard at 58 C) was the coolest of all four profiles. The REAL governor translation unit is
+# compiled with the shipped config/governor.conf loaded: from MODERATE up with the screen on
+# Performance's CPU and GPU ceilings reach the hardware maximum (an 8 Elite 3532800/4320000 kHz)
+# and are never under Balanced's; idle and screen-off rails, SUSTAINED, Battery and Balanced
+# are unchanged; at 50 C under HEAVY load Performance stays out of SUSTAINED and at the new
+# 65 C trip it enters; a 48 C skin no longer throttles Performance while it still does Balanced,
+# and 50 C does (screen off the 47 C line stays); the thermal budget spares Performance below its
+# own skin line with the screen on and a trim from
+# another profile is released at once on the switch; the writer's 2.4 GHz gaming ceiling is not
+# applied in Performance.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL performance distinct test38: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP performance distinct test38: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+grep -Fq 'const int gaming_ceiling = fsm_profile_is_performance ? 0 : g_asb_cfg.gaming_cpu_max_ceiling_khz;' "$ROOT/src/asb_writer.h" \
+  && grep -Fq 'if (state == ASB_STATE_GAMING && !fsm_profile_is_performance &&' "$ROOT/src/asb_writer.h" \
+  || fail "the writer's gaming ceiling still applies in Performance"
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+static void prof(int p) {
+    fsm_profile_is_battery = (p == PROFILE_BATTERY);
+    fsm_profile_is_balanced = (p == PROFILE_BALANCED);
+    fsm_profile_is_smart = (p == PROFILE_SMART);
+    fsm_profile_is_performance = (p == PROFILE_PERFORMANCE);
+}
+static asb_profile_caps_t caps(int p, asb_state_t s, int screen) {
+    asb_profile_caps_t c;
+    memset(&c, 0, sizeof(c));
+    prof(p);
+    fsm_screen_is_on = screen;
+    fsm_interpolate_caps(&g_profile_bounds[p], p, s, 0, 0.0f, &c);
+    return c;
+}
+static asb_metrics_t heavy(int die_c, int skin_c, int throttling) {
+    asb_metrics_t m;
+    memset(&m, 0, sizeof(m));
+    m.misc.screen_on = 1;
+    m.cpu.load1 = 24.0f;          /* over heavy_load_enter (20): HEAVY on the CPU alone */
+    m.cpu.awake_tick_pct = 100;
+    m.gpu.load_pct = 10;
+    m.gpu.load_valid = 1;
+    m.bat.current_ma = 900;
+    m.therm.cpu_max_c = die_c;
+    m.therm.temp_valid = 1;
+    m.therm.skin_temp_c = skin_c;
+    m.therm.throttling = throttling;   /* as metrics sets it: the skin gate (47) or the junction */
+    m.therm.source_confidence = 2;
+    return m;
+}
+static void start(asb_fsm_t *f, int p) {
+    fsm_init(f, p);
+    prof(p);
+    fsm_screen_is_on = 1;
+    f->state = f->pending = ASB_STATE_HEAVY;
+    f->pending_ticks = 0;
+    clock_gettime(CLOCK_MONOTONIC, &f->last_transition);
+    f->last_transition.tv_sec -= 600;
+    g_screen_on_since = time(NULL) - 600;
+}
+int main(void) {
+    asb_config_defaults(&g_asb_cfg);
+    int rc = asb_config_load_file(ASB_T38_CONF, &g_asb_cfg);
+    CHECK(rc == 0, "the shipped governor.conf does not load (rc %d)", rc);
+    CHECK(g_asb_cfg.perf_sustained_temp_enter == 65 && g_asb_cfg.perf_sustained_temp_exit == 52,
+          "Performance band %d/%d, not the generic 65/52", g_asb_cfg.perf_sustained_temp_enter, g_asb_cfg.perf_sustained_temp_exit);
+    CHECK(g_asb_cfg.perf_sustained_temp_enter == g_asb_cfg.sustained_temp_enter &&
+          g_asb_cfg.perf_sustained_temp_exit == g_asb_cfg.sustained_temp_exit,
+          "Performance band is not the generic band");
+    CHECK(g_asb_cfg.perf_hot_guard_temp == g_asb_cfg.sustained_temp_ceiling && g_asb_cfg.perf_hot_guard_temp == 68,
+          "hot guard %d, not sustained_temp_ceiling 68", g_asb_cfg.perf_hot_guard_temp);
+    CHECK(g_asb_cfg.balanced_sustained_temp_enter == 54 && g_asb_cfg.balanced_sustained_temp_exit == 48,
+          "Balanced band moved");
+    CHECK(asb_config_profile_skin_line_c(&g_asb_cfg, PROFILE_PERFORMANCE) == g_asb_cfg.thermal_skin_c + 3 &&
+          asb_config_profile_skin_line_c(&g_asb_cfg, PROFILE_BALANCED) == g_asb_cfg.thermal_skin_c &&
+          asb_config_profile_skin_line_c(&g_asb_cfg, PROFILE_SMART) == g_asb_cfg.thermal_skin_c &&
+          asb_config_profile_skin_line_c(&g_asb_cfg, PROFILE_BATTERY) == g_asb_cfg.thermal_skin_c,
+          "skin lines: Performance must be thermal_skin_c + 3, every other profile thermal_skin_c");
+
+    g_cpu_slot_hwmax[0] = 3532800; g_cpu_slot_hwmax[1] = 4320000; g_cpu_slot_hwmax[2] = 0;
+    const asb_state_t up[3] = { ASB_STATE_MODERATE, ASB_STATE_HEAVY, ASB_STATE_GAMING };
+    for (int k = 0; k < 3; k++) {
+        asb_profile_caps_t pf = caps(PROFILE_PERFORMANCE, up[k], 1);
+        asb_profile_caps_t bl = caps(PROFILE_BALANCED, up[k], 1);
+        for (int i = 0; i < 2; i++) {
+            CHECK(pf.cpu_max[i] == g_cpu_slot_hwmax[i], "Performance %s slot %d at %d, not the hardware %d",
+                  asb_state_names[up[k]], i, pf.cpu_max[i], g_cpu_slot_hwmax[i]);
+            CHECK(pf.cpu_max[i] >= bl.cpu_max[i], "Performance %s slot %d %d under Balanced %d",
+                  asb_state_names[up[k]], i, pf.cpu_max[i], bl.cpu_max[i]);
+        }
+        CHECK(pf.cpu_max[2] == 0, "an unmanaged prime slot got a ceiling: %d", pf.cpu_max[2]);
+        CHECK(pf.gpu_max_pct == 100 && pf.gpu_max_pct >= bl.gpu_max_pct, "Performance %s GPU %d (Balanced %d)",
+              asb_state_names[up[k]], pf.gpu_max_pct, bl.gpu_max_pct);
+        CHECK(pf.uclamp_top_max == 100, "Performance %s top-app uclamp.max %d", asb_state_names[up[k]], pf.uclamp_top_max);
+        /* Screen off: the ladder as before, nothing lifted. */
+        asb_profile_caps_t po = caps(PROFILE_PERFORMANCE, up[k], 0);
+        if (up[k] != ASB_STATE_GAMING)
+            CHECK(po.cpu_max[1] < g_cpu_slot_hwmax[1] && po.gpu_max_pct < 100 && po.uclamp_top_max < 100,
+                  "Performance %s with the screen off was lifted", asb_state_names[up[k]]);
+        /* Battery and Balanced: the screen flag the lift keys on changes nothing for them. */
+        asb_profile_caps_t b1 = caps(PROFILE_BALANCED, up[k], 1), b0 = caps(PROFILE_BALANCED, up[k], 0);
+        CHECK(!memcmp(&b1, &b0, sizeof(b1)), "Balanced %s depends on the Performance lift", asb_state_names[up[k]]);
+        asb_profile_caps_t t1 = caps(PROFILE_BATTERY, up[k], 1), t0 = caps(PROFILE_BATTERY, up[k], 0);
+        CHECK(!memcmp(&t1, &t0, sizeof(t1)), "Battery %s depends on the Performance lift", asb_state_names[up[k]]);
+        CHECK(t1.cpu_max[1] < g_cpu_slot_hwmax[1] && t1.uclamp_top_max <= 50, "Battery %s left its envelope", asb_state_names[up[k]]);
+        if (up[k] != ASB_STATE_GAMING)
+            CHECK(bl.cpu_max[1] < g_cpu_slot_hwmax[1] && bl.gpu_max_pct < 100, "Balanced %s reached the hardware", asb_state_names[up[k]]);
+    }
+    {   /* Idle and the cooling state keep their rails, screen on or off. */
+        asb_profile_caps_t li1 = caps(PROFILE_PERFORMANCE, ASB_STATE_LIGHT_IDLE, 1), li0 = caps(PROFILE_PERFORMANCE, ASB_STATE_LIGHT_IDLE, 0);
+        CHECK(!memcmp(&li1, &li0, sizeof(li1)) && li1.cpu_max[1] < g_cpu_slot_hwmax[1], "Performance light idle moved");
+        asb_profile_caps_t di = caps(PROFILE_PERFORMANCE, ASB_STATE_DEEP_IDLE, 0);
+        CHECK(di.gpu_max_pct <= ASB_DEEP_IDLE_GPU_MAX_PCT && di.cpu_max[1] < g_cpu_slot_hwmax[1], "Performance deep idle moved");
+        asb_profile_caps_t su = caps(PROFILE_PERFORMANCE, ASB_STATE_SUSTAINED, 1);
+        CHECK(su.cpu_max[1] < g_cpu_slot_hwmax[1] && su.gpu_max_pct < 100, "Performance SUSTAINED was lifted");
+    }
+
+    asb_fsm_t f;
+    asb_metrics_t m;
+    /* 50 C under HEAVY load: the old 48 C trip held Performance in SUSTAINED here. */
+    start(&f, PROFILE_PERFORMANCE);
+    m = heavy(50, 0, 0);
+    for (int i = 0; i < 12; i++) fsm_update(&f, &m);
+    CHECK(f.state == ASB_STATE_HEAVY, "Performance at 50 C went to %s", asb_state_names[f.state]);
+    CHECK(!f.thermal_cap && !f.perf_hot_guard_active, "Performance at 50 C is thermally capped");
+    /* At the new trip point (65) it is SUSTAINED - ASB's own last resort is still there. */
+    m = heavy(65, 0, 0);
+    for (int i = 0; i < 12 && f.state != ASB_STATE_SUSTAINED; i++) fsm_update(&f, &m);
+    CHECK(f.state == ASB_STATE_SUSTAINED, "Performance at the 65 C trip stayed in %s", asb_state_names[f.state]);
+
+    /* Skin 48 C with the die at 55 (over the new exit): metrics raises throttling from the skin
+     * gate. Performance waits for its own line; Balanced throttles as before. */
+    start(&f, PROFILE_PERFORMANCE);
+    m = heavy(55, 48, 1);
+    for (int i = 0; i < 12; i++) fsm_update(&f, &m);
+    CHECK(f.state == ASB_STATE_HEAVY && !f.thermal_cap, "Performance at skin 48 C: %s, thermal_cap %d",
+          asb_state_names[f.state], f.thermal_cap);
+    m = heavy(55, 50, 1);
+    for (int i = 0; i < 12 && f.state != ASB_STATE_SUSTAINED; i++) fsm_update(&f, &m);
+    CHECK(f.thermal_cap && f.state == ASB_STATE_SUSTAINED, "Performance at skin 50 C: %s, thermal_cap %d",
+          asb_state_names[f.state], f.thermal_cap);
+    start(&f, PROFILE_PERFORMANCE);
+    m = heavy(96, 40, 1);   /* the junction guard is never deferred */
+    fsm_update(&f, &m);
+    CHECK(f.thermal_cap, "the junction guard was deferred in Performance");
+    start(&f, PROFILE_BALANCED);
+    m = heavy(55, 48, 1);
+    fsm_update(&f, &m);
+    CHECK(f.thermal_cap, "Balanced lost its 47 C skin throttle");
+    start(&f, PROFILE_PERFORMANCE);
+    m = heavy(55, 48, 1);
+    m.misc.screen_on = 0;   /* screen off: battery first, the 47 C line stays */
+    fsm_update(&f, &m);
+    CHECK(f.thermal_cap, "Performance with the screen off lost its 47 C skin throttle");
+
+    /* Thermal budget: a 48 C skin trims Balanced (skin_moderate) and not Performance; switching
+     * back to Performance releases Balanced's trim on the first pass, not after the dwell. */
+    {
+        asb_fsm_t bf;
+        start(&bf, PROFILE_BALANCED);
+        bf.state = ASB_STATE_MODERATE;
+        asb_metrics_t bm = heavy(50, 48, 0);
+        bm.cpu.load1 = 8.0f;
+        int tb = asb_adaptive_budget_trim_pct(&bm, &bf);
+        CHECK(tb == g_asb_cfg.thermal_budget_moderate_trim_pct, "Balanced skin 48 C budget %d", tb);
+        start(&bf, PROFILE_PERFORMANCE);
+        bf.state = ASB_STATE_MODERATE;
+        int tp = asb_adaptive_budget_trim_pct(&bm, &bf);
+        CHECK(tp == 0, "Performance kept a %d %% budget trim at skin 48 C (%s)", tp, g_budget_reason);
+        bm.therm.skin_temp_c = 50;
+        tp = asb_adaptive_budget_trim_pct(&bm, &bf);
+        CHECK(tp == g_asb_cfg.thermal_budget_moderate_trim_pct, "Performance at its own skin line: budget %d", tp);
+        bm.therm.skin_temp_c = 48; bm.misc.screen_on = 0;
+        g_budget_trim_changed_at = 0;   /* past the dwell: a release would show at once */
+        tp = asb_adaptive_budget_trim_pct(&bm, &bf);
+        CHECK(tp == g_asb_cfg.thermal_budget_moderate_trim_pct, "Performance screen off at skin 48 C: budget %d", tp);
+        bm.misc.screen_on = 1;
+        bm.therm.skin_temp_c = 40;
+        bf.thermal_trend = 12;   /* a fast trend on a warm die: the FSM's own lead covers Performance */
+        start(&bf, PROFILE_SMART); bf.state = ASB_STATE_MODERATE; bf.thermal_trend = 12;
+        asb_adaptive_budget_trim_pct(&bm, &bf);
+        start(&bf, PROFILE_PERFORMANCE); bf.state = ASB_STATE_MODERATE; bf.thermal_trend = 12;
+        tp = asb_adaptive_budget_trim_pct(&bm, &bf);
+        CHECK(tp == 0, "Performance took a trend trim of %d (%s)", tp, g_budget_reason);
+    }
+
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -DASB_T38_CONF="\"$ROOT/config/governor.conf\"" \
+  -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS performance distinct test38: from MODERATE up with the screen on Performance reaches the hardware CPU and GPU maximum and top-app uclamp 100, never under Balanced; idle, screen-off, SUSTAINED, Battery and Balanced unchanged; 50 C stays HEAVY, the 65 C trip enters SUSTAINED; skin 48 C throttles Balanced only, 50 C and the junction guard throttle Performance; the budget spares Performance below its skin line and drops another profile's trim at the switch; no 2.4 GHz gaming ceiling in Performance"
 )
 
 t_gpu_bound_gaming_runtime() (
@@ -2705,7 +2929,7 @@ grep -q 'asb_ma_ref(_cma) >= (_cin ? comfort_current_ma \* 4 / 5 : comfort_curre
 grep -q 'm->therm.cpu_max_c >= g_asb_cfg.bat_comfort_temp - (_cin ? 2 : 0)' "$G" || fail "no exit band on the comfort temperature"
 grep -q '(reason && strncmp(reason, "screenon_comfort", 16) == 0) ? 1 : 0;' "$G" || fail "engaged flag not tracked with the budget reason"
 # The spike tie-breaker stays on the raw sample: it exists for spikes.
-grep -q 'if (!m->bat.charging && asb_ma_ref(m->bat.current_ma) >= 1800)' "$G" || fail "1800 mA tie-breaker must stay raw"
+grep -q '!m->bat.charging && asb_ma_ref(m->bat.current_ma) >= 1800)' "$G" || fail "1800 mA tie-breaker must stay raw"
 
 CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
 [ -n "$CC" ] || { echo "PASS comfort current (source pins only)"; exit 0; }
@@ -9912,7 +10136,8 @@ X
   grep -q 'printf .%s %s %s\\n. "$1" "$(_now)" "$_e" >> "$X/starts"' "$X2" || fail "starts carry no run id"
   # Evolution plan E14: the day's budget counts FINISHED runs (plan done, or stopped for harm)
   # from the history; starts with a window of their own have a hard cap of their own.
-  grep -q '($3 in st) && now - st\[$3\] < 86400 && ($9 == "plan_done" || $5 == "rejected")' "$X2" || fail "the budget does not count finished runs by their start"
+  # test38: an inconclusive A/A (too few comparable pairs) does not use up the day's budget.
+  grep -qF '($3 in st) && now - st[$3] < 86400 && (($9 == "plan_done" && !(k == "aa" && $5 == "inconclusive")) || $5 == "rejected")' "$X2" || fail "the budget does not count finished runs by their start"
   b="$(sed -n '/_ns="$(awk -v now=/,/END { print n + 0 }/p' "$X2")"
   [ -n "$b" ] || fail "start cap awk not found"
   now=1000000

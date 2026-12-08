@@ -4732,6 +4732,7 @@
   "dbg_send_none": "没有可发送的 asbdiag 或无限日志",
   "dbg_send_big": "压缩包超过 19 MB，日志机器人无法接收",
   "dbg_send_failed": "无法打包日志",
+  "dbg_send_packing": "正在打包 asbdiag 和无限日志 · 请稍候",
   "dbg_send_saved": "已保存：%s – 请在 Bugs 话题或与日志机器人的私聊中附上",
   "dbg_send_reused": "自 %s 以来没有新日志——如尚未发送请附上它",
   "con_grp_audio_out": "输出与音量",
@@ -6517,5 +6518,9 @@
   "lr_sv_better": "更好",
   "lr_sv_worse": "更差",
   "lr_sv_same": "在误差范围内",
-  "lr_sv_few": "记录太少"
+  "lr_sv_few": "记录太少",
+  "lr_kpi_norm": "此机型的常见范围 {r}",
+  "log_menu_iid": "匿名安装编号 {id} · 重置",
+  "log_menu_iid_confirm": "再点一次生成新的匿名编号",
+  "log_menu_iid_new": "新的匿名编号：{id}"
 }

@@ -378,9 +378,12 @@ _gate() {  # action: start_aa | start_aba | continue_holdout | promote | rollbac
       # stopped for harm), not by one a reboot or the user cut short - the owner's last A/A was
       # stopped after one pair and the next one was refused for a day. Starts that got a window
       # still have a hard cap of their own (daily_starts, 6 unless the policy says otherwise).
+      # test38: an A/A that ended inconclusive (too few comparable pairs - the owner's field runs
+      # ended "mixed_context, 2 of 3 pairs") leaves the day open for another try; daily_starts
+      # still caps the number of runs.
       _n="$(awk -F'|' -v k="$_k" -v now="$(_now)" -v S="$X/starts" '
         BEGIN { while ((getline l < S) > 0) { split(l, f, " "); if (f[3] != "") st[f[3]] = f[2] } }
-        $1 == "hist" && $4 == k && ($3 in st) && now - st[$3] < 86400 && ($9 == "plan_done" || $5 == "rejected") { n++ }
+        $1 == "hist" && $4 == k && ($3 in st) && now - st[$3] < 86400 && (($9 == "plan_done" && !(k == "aa" && $5 == "inconclusive")) || $5 == "rejected") { n++ }
         END { print n + 0 }' "$X/history" 2>/dev/null)"
       [ "${_n:-0}" -lt "${XP_daily_budget:-1}" ] || _deny daily_budget
       _ns="$(awk -v now="$(_now)" -v W="$WIN" '
