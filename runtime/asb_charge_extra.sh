@@ -40,6 +40,12 @@ _rd() { head -n 1 "$1" 2>/dev/null | tr -d '\r'; }
 _num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; return 0; }
 _abs() { case "$1" in -*) echo "${1#-}" ;; *) echo "$1" ;; esac; }
 _now() { date +%s 2>/dev/null || echo 0; }
+# Eternal log plan C5: one row of the shared tweak event journal (time, tweak, event, value, result).
+_tev() {
+  _tf="${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}"
+  { tail -n 499 "$_tf" 2>/dev/null; printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%s 2>/dev/null)" "$1" "$2" "${3:--}" "${4:-ok}"; } > "$_tf.tmp" 2>/dev/null && mv -f "$_tf.tmp" "$_tf" 2>/dev/null
+  return 0
+}
 _fp() { getprop ro.build.fingerprint 2>/dev/null | cksum | awk '{print $1}'; }
 _charging() { case "$(_rd "$PSY/status")" in Charging|Full) return 0 ;; esac; return 1; }
 _plugged() {
@@ -114,7 +120,7 @@ _pause_release() {
   if [ "$(_bh_val)" = "$_pr_w" ]; then
     echo "$_pr_orig" > "$BN" 2>/dev/null
     [ "$(_bh_val)" = "$_pr_orig" ] || { echo 'pause|restore_failed|readback'; return 1; }
-    rm -f "$PL"; echo "pause|released|$_pr_why"; return 0
+    rm -f "$PL"; _tev charge pause_end "$(( $(_now) - ${_pr_t:-0} ))" ok; echo "pause|released|$_pr_why"; return 0
   fi
   rm -f "$PL"; echo 'pause|released|changed_elsewhere'
 }
@@ -137,7 +143,7 @@ _pause_tick() {
     printf '%s|inhibit-charge|%s|%s|%s\n' "$_o" "$_why" "$(_now)" "$(_rd "$PSY/capacity")" > "$PL" || return 1
     echo inhibit-charge > "$BN" 2>/dev/null
     if [ "$(_bh_val)" != inhibit-charge ]; then rm -f "$PL"; echo 'pause|failed|readback'; return 1; fi
-    echo "pause|held|$_why"; return 0
+    _tev charge pause_start "$(_rd "$PSY/temp")" "$_why"; echo "pause|held|$_why"; return 0
   fi
   _pause_release
 }

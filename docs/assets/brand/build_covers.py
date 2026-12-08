@@ -3,8 +3,9 @@
 
 usage: python3 build_covers.py ASB_ROOT KRIZYGISK_ROOT KERNEL_ROOT   (run from this directory)
 
-Each cover is the project's own banner (docs/assets/banner.png; KriZygisk: docs/assets/banner-github.png,
-the centred GitHub layout, not the module card cover banner.png) with
+Each cover is the project's own banner (docs/assets/banner.png; KriZygisk: docs/assets/banner-post.png,
+the Telegram release banner with the feature pills, written to readme-cover.svg; not the module
+card cover banner.png) with
 light that moves over it, and under it one shared strip, "one system": KRILIKD Kernel ->
 (exec gate) -> KriZygisk -> (Zygisk) -> AutoSystemBoost -> (wakeup blocker, Re-Kernel, SDP 900)
 -> back to the kernel, with signals running along the links and the project of that README lit.
@@ -142,16 +143,19 @@ def motion_dot(path, dur, begin=0, r=9):
 
 
 def krizygisk_fx():
-    out = [title_sweep(380, 100, 920, 280), title_sweep(500, 300, 680, 70, 1.2)]
+    # The cover is the Telegram release banner (docs/assets/banner-post.png: helix and icon raised,
+    # five feature pills a side), so the light keeps to the title, the helix and the icon and the
+    # particles to the free space between the pills.
+    out = [title_sweep(440, 75, 800, 190), title_sweep(540, 250, 600, 60, 1.2)]
     # signal travelling along the double helix (lights the strands and the rungs it passes)
-    out.append('<g mask="url(#hi)"><rect class="stream" x="0" y="570" width="340" height="240" fill="url(#band)"/>'
-               '<rect class="stream" style="animation-delay:-2.5s" x="0" y="570" width="340" height="240" fill="url(#band)" opacity=".7"/></g>')
+    out.append('<g mask="url(#hi)"><rect class="stream" x="0" y="465" width="340" height="240" fill="url(#band)"/>'
+               '<rect class="stream" style="animation-delay:-2.5s" x="0" y="465" width="340" height="240" fill="url(#band)" opacity=".7"/></g>')
     # the icon breathes
-    out.append('<rect class="halo" x="710" y="560" width="260" height="260" rx="62" fill="none" stroke="#5eead4" '
+    out.append('<rect class="halo" x="718" y="463" width="244" height="244" rx="60" fill="none" stroke="#5eead4" '
                'stroke-width="5" filter="url(#glow)"/>')
-    out.append('<rect class="ring" x="722" y="572" width="236" height="236" rx="54" fill="none" stroke="#34d399" stroke-width="3"/>')
-    out.append('<circle class="ring" style="animation-delay:-1.8s" cx="840" cy="690" r="190" fill="none" stroke="#34d399" stroke-width="2"/>')
-    out += particles(((180, 560), (420, 880), (640, 520), (1010, 880), (1180, 600), (1560, 860)))
+    out.append('<rect class="ring" x="729" y="474" width="222" height="222" rx="52" fill="none" stroke="#34d399" stroke-width="3"/>')
+    out.append('<circle class="ring" style="animation-delay:-1.8s" cx="840" cy="585" r="175" fill="none" stroke="#34d399" stroke-width="2"/>')
+    out += particles(((560, 860), (300, 880), (840, 890), (1120, 860), (1380, 880), (640, 330)))
     return "\n".join(out)
 
 
@@ -282,7 +286,7 @@ def main():
     asb, kz, kernel = (Path(p).resolve() for p in sys.argv[1:])
     jobs = ((asb / "docs/assets/banner.png", asb / "docs/assets/readme-banner.svg", "asb", asb_fx(),
              "AutoSystemBoost for OnePlus: " + SYSTEM),
-            (kz / "docs/assets/banner-github.png", kz / "docs/assets/readme-banner.svg", "krizygisk", krizygisk_fx(),
+            (kz / "docs/assets/banner-post.png", kz / "docs/assets/readme-cover.svg", "krizygisk", krizygisk_fx(),
              "KriZygisk: " + SYSTEM),
             (kernel / "docs/assets/banner.png", kernel / "docs/assets/readme-banner.svg", "kernel", kernel_fx(),
              "KRILIKD Kernel for OnePlus: " + SYSTEM))
@@ -291,7 +295,7 @@ def main():
         out.write_text(cover(banner, key, fx, label))
         print(f"{out}: {out.stat().st_size // 1024} KB")
         for i in range(3):
-            tile = out.with_name(f"readme-link-{i + 1}.svg")
+            tile = out.with_name(f"readme-link-{i + 1}.svg")   # unchanged strip: same names
             tile.write_text(rail_tile(key, i))
             print(f"{tile}: {tile.stat().st_size // 1024} KB")
 

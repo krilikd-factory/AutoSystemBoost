@@ -220,7 +220,7 @@ lk_stabilize_charging_phase() {
 }
 
 lk_sample_gpu_busy() {
-  LK_GPU_NOW=$(cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage 2>/dev/null | tr -dc '0-9')
+  LK_GPU_NOW=$(cat "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}" 2>/dev/null | tr -dc '0-9')
   [ -z "$LK_GPU_NOW" ] && LK_GPU_NOW=0
   # Sample the GPU CEILING too, not only its load.
   #
@@ -320,7 +320,7 @@ lk_detect_phase() {
         while [ "$_wt" -lt 20 ]; do
           printf '%s\t%s\t%s\t%s\n' "$_wt" \
             "$(cat /sys/class/kgsl/kgsl-3d0/max_pwrlevel 2>/dev/null | tr -dc '0-9')" \
-            "$(cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage 2>/dev/null | tr -dc '0-9')" \
+            "$(cat "${LK_GPU_BUSY_NODE:-/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage}" 2>/dev/null | tr -dc '0-9')" \
             "$(sed -n 's/^state=//p' /dev/.asb/state 2>/dev/null | head -1)" \
             >> "$LK_OUT_DIR/wake_gpu_trace.tsv" 2>/dev/null || true
           _wt=$(( _wt + 1 ))
@@ -1849,6 +1849,12 @@ lk_zygisk_snapshot() {
 }
 
 lk_emit_full_day_report() {
+  # Eternal log plan C5: the rows of the shared tweak event journal (time, tweak, event, value,
+  # result) from this capture's start, copied with each report write - never per tick.
+  _tej="${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}"
+  # Appended past the last copied row, so rows that left the 500-row buffer stay in the capture.
+  _tel="$(tail -n 1 "$LK_OUT_DIR/tweak_events.tsv" 2>/dev/null | cut -f1 | tr -cd '0-9')"
+  [ -s "$_tej" ] && awk -F'\t' -v t0="${LK_START_EPOCH:-0}" -v tl="${_tel:-0}" '$1 ~ /^[0-9]+$/ && $1 >= t0 && $1 > tl' "$_tej" >> "$LK_OUT_DIR/tweak_events.tsv" 2>/dev/null
   _led="$LK_OUT_DIR/phase_ledger.tsv"
   _out="$LK_OUT_DIR/_full_day_report.txt"
   {
@@ -2399,11 +2405,10 @@ lk_epoch_archive() {
   case "$_ea_oldid" in ''|*[!0-9]*) _ea_oldid=1 ;; esac
   mkdir -p "$LK_OUT_DIR/epochs" || return 1
   [ -s "$LK_OUT_DIR/epoch_history.tsv" ] || \
-    printf '# epoch\tstart\tend\treason\tidentity\treport\n' > "$LK_OUT_DIR/epoch_history.tsv"
+    printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n' > "$LK_OUT_DIR/epoch_history.tsv"
   _ea_dir="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_ea_oldid")"
   while [ -e "$_ea_dir" ]; do _ea_oldid=$((_ea_oldid + 1)); _ea_dir="$LK_OUT_DIR/epochs/epoch-$(printf '%03d' "$_ea_oldid")"; done
   mkdir "$_ea_dir" || return 1
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n'     "$_ea_oldid" "$_ea_start" "$_ea_now" "$_ea_reason" "${_ea_identity:-unknown}"     "epochs/epoch-$(printf '%03d' "$_ea_oldid")/_full_day_report.txt" >> "$LK_OUT_DIR/epoch_history.tsv"
   # Include dotfiles (.capture_start_epoch, jank/cap baselines), but preserve the epoch store
   # and its index at the capture root. Nothing from the old counters survives into the new root.
   for _ea_f in "$LK_OUT_DIR"/* "$LK_OUT_DIR"/.[!.]* "$LK_OUT_DIR"/..?*; do
@@ -2412,6 +2417,21 @@ lk_epoch_archive() {
     case "$_ea_b" in epochs|epoch_history.tsv) continue ;; esac
     mv -f "$_ea_f" "$_ea_dir/" 2>/dev/null || return 1
   done
+  # Eternal log plan C7: the closed epoch is digested once, here, and the digest is kept next
+  # to its report (it never changes again; the WebUI epoch picker and the fleet summary read
+  # it instead of re-parsing). Columns 7-9 of the history row: the build before and after the
+  # change, and the epoch's key numbers. Readers of columns 1-6 are unaffected.
+  _ea_dg="${ASB_LK_DIGEST_SCRIPT:-${LK_MODDIR:-$(lk_resolve_moddir 2>/dev/null)}/tools/logkit/asb_fullday_digest.sh}"
+  [ -f "$_ea_dg" ] || _ea_dg="$(dirname "$0")/asb_fullday_digest.sh"
+  ASB_LK_DIGEST_NO_HISTORY=1 sh "$_ea_dg" "$_ea_dir" > "$_ea_dir/epoch_digest.tsv" 2>/dev/null || rm -f "$_ea_dir/epoch_digest.tsv"
+  _ea_from="$(sed -n 's/^module_version:[[:space:]]*//p' "$_ea_dir/env.txt" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9._()-')"
+  _ea_to="$(sed -n 's/^version=//p' "${LK_MODDIR:-$(lk_resolve_moddir 2>/dev/null)}/module.prop" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9._()-')"
+  _ea_sum="$(awk -F'\t' 'function g(k,  i) { for (i = 2; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
+    $1 == "meta" { m = g("elapsed_min") } $1 == "cover" { on = g("on_min"); off = g("off_min") } $1 == "scr" { op = g("on_pctph"); fp = g("off_pctph") }
+    $1 == "night" { n = g("pctph") } $1 == "jank" { j = g("pct") }
+    END { printf "min=%s,on_min=%s,off_min=%s,on_pctph=%s,off_pctph=%s,night_pctph=%s,jank_pct=%s", m, on, off, op, fp, n, j }' "$_ea_dir/epoch_digest.tsv" 2>/dev/null)"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_ea_oldid" "$_ea_start" "$_ea_now" "$_ea_reason" "${_ea_identity:-unknown}" \
+    "epochs/epoch-$(printf '%03d' "$_ea_oldid")/_full_day_report.txt" "${_ea_from:--}" "${_ea_to:--}" "${_ea_sum:--}" >> "$LK_OUT_DIR/epoch_history.tsv"
   LK_RESUME=0
   return 0
 }
@@ -2586,6 +2606,7 @@ lk_smart_feedback_observe() {
 lk_epoch_prepare_resume
 lk_init
 lk_epoch_begin
+LK_GPU_BUSY_NODE="${ASB_LK_GPU_BUSY_NODE:-$(lk_gpu_busy_node)}"
 lk_stage init
 lk_recorder_overhead_load
 LK_SF_CAPTURE="${LK_START_EPOCH}_$$"
@@ -2607,6 +2628,7 @@ lk_display_config_capture
 lk_fresh charge_trace.txt && lk_charge_trace_header
 lk_fresh asb_features.txt && lk_asb_feature_header
 lk_config_watch_init
+lk_fresh settings_snapshot.tsv && lk_epoch_meta
 lk_fresh screenoff_class_trace.tsv && lk_screenoff_class_trace_header
 lk_fresh phase_timeline.txt && { echo "# phase timeline — epoch | iso | phase | trigger"; } > "$LK_OUT_DIR/phase_timeline.txt"
 lk_fresh throttle_trace.txt && { echo "# throttle trace — epoch | phase | p0 | p6 | temps | cap_owner"; } > "$LK_OUT_DIR/throttle_trace.txt"

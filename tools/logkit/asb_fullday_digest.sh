@@ -65,6 +65,7 @@
 #            device=<codename> rom=<build> mod=<build> elapsed=<n> on_pct=<n> off_min=<n>
 #            (up to 3 earlier finished captures, newest first; six-field legacy rows remain
 #             readable but are not comparable; context fields were added in fix225)
+#   cfgrec   key=<setting>  value=<v>   the same keys as they were DURING the capture (C1)
 #   error    no_capture                        (no capture directory found)
 #
 # Sections are emitted only when their source file exists, so a capture that just started
@@ -96,6 +97,211 @@ if [ -z "$_DIR" ]; then
 fi
 if [ -z "$_DIR" ] || [ ! -d "$_DIR" ]; then
   printf 'error\tno_capture\n'
+  exit 0
+fi
+
+# ----- eternal log plan: the second pass (U3, C3, C8, R5, R8, R3, R2, C9, R6, C6, C5) --------
+# The sections below print what they find, one fact per line, as before. A second pass then
+# reads that output back (it passes through unchanged) and adds lines that combine several
+# sections, plus a few files the recorder writes once per epoch:
+#   kpi      id=<name> v=<x> unit=<u> win_min=<n> q=<ok|short|nosignal|none> why=<code> ma=<n> mw=<n> src=<s> n=<n>
+#            the twelve key metrics with fixed windows (docs/log_schemas.md, "Key metrics")
+#   units    cap_mah=<n> cap_src=<passport|charge_trace|none> mv=<n> sign=<...>   (C3)
+#   reccost  held_msh=<n> off_held_msh=<n> ticks_h=<x.x> deferred=<n>           (C8, the recorder itself)
+#   phys     rule=<id> a=<x> b=<x>          one per broken physical rule        (R5)
+#   physsum  n=<n> rules=<n checked>
+#   sig      name=<signal> state=<ok|missing> src=<s> note=<n>                  (C2 passport)
+#   blind    sig=<signal> why=<code>        a signal this phone does not give   (R8)
+#   set      file=<f> key=<k> value=<v> stock=<v>                               (C1 / R3)
+#   setsum   n=<n> schema=<s> src=<capture|none>
+#   setchg   at=<HH:MM> key=<k> old=<v> new=<v>     changes inside the capture (up to 20)
+#   epoch    id=<n> start=<epoch s> end=<epoch s> reason=<code> from=<build> to=<build> min=<n> dir=<rel>  (R2)
+#   epochcur id=<n> start=<epoch s>
+#   scen     goal=<night|day|game|check|-> night=<0|1> screen=<0|1> charge=<0|1> media=<0|1>  (C9)
+#   nexttime do=<night|screen|longer|none>                                       (R6)
+#   tl       t=<epoch s> on=<0-100> pct=<n> cpu=<n> chg=<0|1> ph=<phase>    15-minute rows (C6)
+#   tev      tweak=<t> event=<e> n=<n> med=<x> max=<x> ok=<n>                   (C5 journal)
+_digest_post() {
+  awk -F'\t' -v dir="$1" -v now="$(date +%s)" '
+  function g(k,   i) { for (i = 2; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
+  function num(x) { return (x ~ /^-?[0-9]+(\.[0-9]+)?$/) }
+  function kpi(id, v, unit, win, q, why, ma, src, n,   mw) {
+    mw = (num(ma) && mv > 0) ? sprintf("%d", ma * mv / 1000) : "-"
+    printf "kpi\tid=%s\tv=%s\tunit=%s\twin_min=%s\tq=%s\twhy=%s\tma=%s\tmw=%s\tsrc=%s\tn=%s\n", id, (v == "" ? "-" : v), unit, (win == "" ? "-" : win), q, (why == "" ? "-" : why), (ma == "" ? "-" : ma), mw, (src == "" ? "-" : src), (n == "" ? "-" : n)
+  }
+  function ma_of(p) { return (num(p) && cap > 0) ? sprintf("%d", p * cap / 100) : "" }
+  function phys(rule, a, b) { printf "phys\trule=%s\ta=%s\tb=%s\n", rule, a, b; nphys++ }
+  function med(V, n,   x, y, z) { for (x = 2; x <= n; x++) { y = V[x]; z = x - 1; while (z > 0 && V[z] > y) { V[z + 1] = V[z]; z-- } V[z + 1] = y }
+    return (n % 2) ? V[(n + 1) / 2] : (V[n / 2] + V[n / 2 + 1]) / 2 }
+  function fmt(x) { return (x == int(x)) ? sprintf("%d", x) : sprintf("%.2f", x) }
+  { print }
+  $1 == "meta" { el = g("elapsed_min"); started = g("started") }
+  $1 == "cover" { con = g("on_min"); coff = g("off_min") }
+  $1 == "drain" { dh = g("hours"); dma = g("ma"); dp = g("pctph"); dtot = g("total_drop") }
+  $1 == "night" { ndur = g("dur_min"); np = g("pctph"); nawk = g("awake") }
+  $1 == "nightd" { nma = g("ma") }
+  $1 == "scr" { son = g("on_min"); soff = g("off_min"); sonp = g("on_pctph"); soffp = g("off_pctph"); sidp = g("idle_pctph"); sidm = g("idle_min") }
+  $1 == "phase" { pn = g("name"); pm = g("min") + 0; pd = g("drop") + 0; ptot += pm
+    if (pn == "gap") gap += pm
+    if (pn == "active" || pn == "post_wake") { um += pm; ud += pd }
+    else if (pn ~ /game|video/ || (pn ~ /^audio/ && pn ~ /_scr$/)) { mm += pm; md += pd }
+    if (pn ~ /^audio_bt/) btm += pm }
+  $1 == "ksusp" { kok = g("ss_ok"); kfail = g("ss_fail"); koff = g("off_s"); ksl = g("sleep_s"); ksrc = g("src"); kmah = g("sleep_mah") }
+  $1 == "jactive" { jap = g("pct"); jaf = g("frames"); jai = g("intv") }
+  $1 == "jwake" { jwp = g("pct"); jwn = g("wakes") }
+  $1 == "thermal" { tcpu = g("cpu") }
+  $1 == "heat" { hwarm = g("warm_min"); hpk = g("peak_c") }
+  $1 == "throttle" { thc = g("clamps") }
+  $1 == "asbcost" { acpu = g("cpu_msh"); awk_h = g("wakes_h") }
+  $1 == "crash" { cra = g("count") }
+  $1 == "sysui" { sui = g("count") }
+  $1 == "btdrop" { btd++ }
+  $1 == "chg" { chs = g("sess") }
+  $1 == "jank" { jpct = g("pct") }
+  $1 == "cfgrec" { k = g("key"); if (k != "") { if (!(k in RV)) RK[++nrk] = k; RV[k] = g("value") } }
+  $1 == "hcur" { hevo = g("evo"); hfin = g("final") }
+  $1 == "hist" && index($0, "\tcfg=") { nh++; HN[nh] = g("night"); HD[nh] = g("drain"); HJ[nh] = g("jank"); HC[nh] = g("cpu"); HE[nh] = g("evo"); HG[nh] = "," g("cfg") "," }
+  END {
+    # C2: the signal passport, then C3: the capacity and voltage the units are converted with.
+    f = dir "/signal_passport.tsv"
+    while ((getline l < f) > 0) { if (l ~ /^#/) continue; split(l, a, "\t"); if (a[1] == "") continue
+      printf "sig\tname=%s\tstate=%s\tsrc=%s\tnote=%s\n", a[1], a[2], a[3], a[4]; hp = 1; st[a[1]] = a[2]; nt[a[1]] = a[4]
+      if (a[1] == "full_capacity" && match(a[4], /mah=[0-9]+/)) { cap = substr(a[4], RSTART + 4, RLENGTH - 4) + 0; csrc = "passport" }
+      if (a[1] == "battery_voltage" && match(a[4], /mv=[0-9]+/)) mv = substr(a[4], RSTART + 3, RLENGTH - 3) + 0
+      if (a[1] == "battery_current" && match(a[4], /sign=[a-z_]+/)) sgn = substr(a[4], RSTART + 5, RLENGTH - 5) }
+    close(f)
+    if (!(cap > 0)) { f = dir "/charge_trace.txt"
+      while ((getline l < f) > 0) { split(l, a, "|"); if (a[13] ~ /^[0-9]+$/ && a[13] + 0 > 0) { cap = int(a[13] / 1000); csrc = "charge_trace" } }
+      close(f) }
+    if (!(mv > 0)) { f = dir "/battery_trace.txt"; vs = 0; vn = 0
+      while ((getline l < f) > 0) { split(l, a, "|"); if (a[8] ~ /^[0-9]+$/ && a[8] + 0 > 1000000) { vs += a[8] / 1000; vn++ } }
+      close(f); if (vn) mv = int(vs / vn) }
+    printf "units\tcap_mah=%s\tcap_src=%s\tmv=%s\tsign=%s\n", (cap > 0 ? cap : "-"), (cap > 0 ? csrc : "none"), (mv > 0 ? mv : "-"), (sgn == "" ? "-" : sgn)
+    # U3: the twelve key metrics. A metric without data stays, with the reason.
+    if (ndur == "") kpi("night", "", "pctph", "", "none", "no_3h_screen_off")
+    else kpi("night", np, "pctph", ndur, (ndur + 0 >= 180 ? "ok" : "short"), (ndur + 0 >= 180 ? "" : "night_under_3h"), (num(nma) && nma + 0 > 0 ? nma : ma_of(np)), (num(kmah) ? "krilikd" : "estimate"))
+    if (sidm == "" || sidm + 0 <= 0) kpi("idle", "", "pctph", "", "none", "no_idle")
+    else kpi("idle", sidp, "pctph", sidm, (sidm + 0 >= 60 ? "ok" : "short"), (sidm + 0 >= 60 ? "" : "idle_under_1h"), ma_of(sidp), "phases")
+    if (um <= 0) kpi("screen_use", "", "pctph", "", "none", "no_screen_use")
+    else { v = sprintf("%.1f", ud * 60 / um); kpi("screen_use", v, "pctph", um, (um >= 30 ? "ok" : "short"), (um >= 30 ? "" : "screen_under_30m"), ma_of(v), "phases") }
+    if (mm <= 0) kpi("screen_media", "", "pctph", "", "none", "no_media")
+    else { v = sprintf("%.1f", md * 60 / mm); kpi("screen_media", v, "pctph", mm, (mm >= 20 ? "ok" : "short"), (mm >= 20 ? "" : "media_under_20m"), ma_of(v), "phases") }
+    if (!num(kok) || kok + kfail == 0) kpi("kernel_sleep", "", "fail_pct", "", (st["suspend_stats"] == "missing" ? "nosignal" : "none"), (st["suspend_stats"] == "missing" ? "no_suspend_stats" : "no_ksusp"))
+    else kpi("kernel_sleep", sprintf("%.1f", kfail * 100 / (kok + kfail)), "fail_pct", (num(koff) ? int(koff / 60) : ""), "ok", "", "", ksrc, kok + kfail)
+    if (jap == "") kpi("smooth", "", "late_pct", "", "none", "no_active_frames")
+    else kpi("smooth", jap, "late_pct", "", (jaf + 0 >= 20000 ? "ok" : "short"), (jaf + 0 >= 20000 ? "" : "few_frames"), "", "gfxinfo", jaf)
+    if (jwp == "") kpi("smooth_wake", "", "late_pct", "", "none", "no_wakes")
+    else kpi("smooth_wake", jwp, "late_pct", "", (jwn + 0 >= 5 ? "ok" : "short"), (jwn + 0 >= 5 ? "" : "few_wakes"), "", "gfxinfo", jwn)
+    if (st["cpu_temp"] == "missing" || tcpu == "" || tcpu + 0 <= 0) kpi("heat", "", "c", "", "nosignal", (st["cpu_temp"] == "missing" ? "no_zone" : "no_temp_data"))
+    else kpi("heat", tcpu, "c", el, "ok", "", "", "zones", hwarm)
+    hon = (son != "" ? son : con) + 0
+    if (thc == "") kpi("throttle", "", "per_h_screen", "", "none", "no_throttle_trace")
+    else if (hon < 30) kpi("throttle", "", "per_h_screen", hon, "short", "screen_under_30m", "", "", thc)
+    else kpi("throttle", sprintf("%.1f", thc * 60 / hon), "per_h_screen", hon, "ok", "", "", "trace", thc)
+    if (acpu == "") kpi("asb_cost", "", "ms_per_h", "", "none", "no_asbcost")
+    else kpi("asb_cost", acpu, "ms_per_h", el, (el + 0 >= 120 ? "ok" : "short"), (el + 0 >= 120 ? "" : "capture_under_2h"), "", "proc", awk_h)
+    if (el == "" || el + 0 < 60) kpi("stability", "", "per_day", el, "short", "capture_under_1h")
+    else kpi("stability", sprintf("%.1f", (cra + sui) * 1440 / el), "per_day", el, "ok", "", "", "tombstones", cra + sui)
+    if (btm < 10) kpi("bt", "", "drops_per_h", btm, "none", "no_bt_playback")
+    else kpi("bt", sprintf("%.2f", btd * 60 / btm), "drops_per_h", btm, (btm >= 30 ? "ok" : "short"), (btm >= 30 ? "" : "playback_under_30m"), "", "bt_lifecycle", btd + 0)
+    # C8: what the recording itself cost (its own wakelock), apart from the module.
+    f = dir "/recorder_overhead.env"; rh = ""
+    while ((getline l < f) > 0) { p = index(l, "="); if (p) R[substr(l, 1, p - 1)] = substr(l, p + 1) }
+    close(f)
+    if (("held_cs" in R) && el + 0 > 0) printf "reccost\theld_msh=%d\toff_held_msh=%d\tticks_h=%.1f\tdeferred=%d\n", R["held_cs"] * 10 * 60 / el, R["screen_off_held_cs"] * 10 * 60 / el, R["ticks"] * 60 / el, R["deferred"]
+    # R5: physical rules the numbers must obey. A broken rule means the data argue with each other.
+    nr = 0
+    if (num(dh) && num(el) && el + 0 > 0) { nr++; if (dh * 60 > el * 1.05 + 5) phys("drain_window", int(dh * 60), el) }
+    if (num(con) && num(coff) && num(el) && el + 0 > 0) { nr++; if (con + coff > el * 1.05 + 5) phys("cover_sum", con + coff, el) }
+    # scr leaves the charger out, so its screen-on and screen-off minutes can only be smaller.
+    if (num(con) && num(son)) { nr++; if (son > con * 1.1 + 15) phys("screen_counters", son, con); else if (num(soff) && num(coff) && soff > coff * 1.1 + 15) phys("screen_counters", soff, coff) }
+    if (num(ksl) && num(coff)) { nr++; if (ksl / 60 > coff * 1.05 + 5) phys("sleep_gt_off", int(ksl / 60), coff) }
+    else if (num(ksl) && num(soff)) { nr++; if (ksl / 60 > soff * 1.05 + 5) phys("sleep_gt_off", int(ksl / 60), soff) }
+    if (ptot > 0 && num(el) && el + 0 > 0) { nr++; if (ptot > el * 1.05 + 5) phys("phase_sum", ptot, el) }
+    if (num(el) && el + 0 >= 60) { nr++; if (tcpu != "" && tcpu + 0 == 0 && st["cpu_temp"] != "missing") phys("temp_zero", 0, el)
+      if (num(dtot) && dtot + 0 > 3 && num(dma) && dma + 0 == 0) phys("current_zero", dtot, 0) }
+    printf "physsum\tn=%d\trules=%d\n", nphys, nr
+    # R8: what this phone does not measure. From the passport when there is one, else from the data.
+    if (hp) { for (s in st) if (st[s] == "missing" && s ~ /^(cpu_temp|skin_temp|gpu_load|battery_current|refresh_rate|suspend_stats)$/) printf "blind\tsig=%s\twhy=%s\n", s, nt[s] }
+    else if (num(el) && el + 0 >= 60 && (tcpu == "" || tcpu + 0 == 0)) printf "blind\tsig=cpu_temp\twhy=no_data\n"
+    # C1 / R3: the settings that differ from the shipped defaults, recorded with the capture.
+    f = dir "/settings_snapshot.tsv"; ns = 0; sch = "-"
+    while ((getline l < f) > 0) { if (l ~ /^# schema=/) { sch = substr(l, 10); continue } if (l ~ /^#/) continue
+      split(l, a, "\t"); if (a[2] == "") continue; ns++; printf "set\tfile=%s\tkey=%s\tvalue=%s\tstock=%s\n", a[1], a[2], a[3], a[4] }
+    close(f)
+    printf "setsum\tn=%d\tschema=%s\tsrc=%s\n", ns, sch, (sch != "-" || ns ? "capture" : "none")
+    f = dir "/config_changes.txt"; nc = 0
+    while ((getline l < f) > 0 && nc < 20) { split(l, a, "|"); if (a[1] !~ /^[0-9]+$/) continue; nc++
+      printf "setchg\tat=%s\tkey=%s\told=%s\tnew=%s\n", substr(a[2], 12, 5), a[4], substr(a[5], 1, 24), substr(a[6], 1, 24) }
+    close(f)
+    # R2: the epochs of this capture, for the picker.
+    f = dir "/epoch_history.tsv"
+    while ((getline l < f) > 0) { if (l ~ /^#/) continue; split(l, a, "\t"); if (a[1] !~ /^[0-9]+$/) continue
+      m = ""; if (match(a[9], /min=[0-9]+/)) m = substr(a[9], RSTART + 4, RLENGTH - 4)
+      printf "epoch\tid=%s\tstart=%s\tend=%s\treason=%s\tfrom=%s\tto=%s\tmin=%s\tdir=epochs/epoch-%03d\n", a[1], a[2], a[3], a[4], (a[7] == "" ? "-" : a[7]), (a[8] == "" ? "-" : a[8]), (m == "" ? int((a[3] - a[2]) / 60) : m), a[1] }
+    close(f)
+    f = dir "/.epoch_id"; if ((getline l < f) > 0 && l ~ /^[0-9]+$/) { cs = ""; g2 = dir "/.capture_start_epoch"; if ((getline cs < g2) <= 0) cs = "-"; close(g2); printf "epochcur\tid=%s\tstart=%s\n", l, cs }
+    close(f)
+    # C9 / R6: what the tester meant to record, what the capture holds, and what to record next.
+    goal = "-"; f = dir "/capture_goal.txt"; if ((getline l < f) > 0 && l ~ /^goal=/) goal = substr(l, 6); close(f)
+    hn = (ndur + 0 >= 180); hs = ((son != "" ? son : con) + 0 >= 30); hc = (chs + 0 > 0); hm = (mm >= 20)
+    printf "scen\tgoal=%s\tnight=%d\tscreen=%d\tcharge=%d\tmedia=%d\n", goal, hn, hs, hc, hm
+    nx = "none"
+    if (goal == "night" && !hn) nx = "night"; else if (goal == "game" && !hm && !hs) nx = "screen"
+    else if (el + 0 < 120) nx = "longer"; else if (!hn) nx = "night"; else if (!hs) nx = "screen"
+    printf "nexttime\tdo=%s\n", nx
+    # C6: 15-minute rows from the battery trace, the base of the day strip and the charts.
+    f = dir "/battery_trace.txt"
+    while ((getline l < f) > 0) { split(l, a, "|"); if (a[1] !~ /^[0-9]+$/) continue
+      b = a[1] - a[1] % 900; if (!(b in TN)) { TO[++nt2] = b; TN[b] = 0 }
+      TN[b]++; if (a[5] == "1") TS[b]++; if (a[6] ~ /^[0-9]+$/) TP[b] = a[6]
+      if (a[10] ~ /^[0-9]+$/ && a[10] + 0 > TC[b] + 0) TC[b] = a[10]
+      if (a[3] ~ /CHARG/ || a[3] ~ /^Charging/) TG[b] = 1 }
+    close(f)
+    f = dir "/phase_ledger.tsv"; np2 = 0
+    while ((getline l < f) > 0) { if (l ~ /^#/) continue; split(l, a, "\t"); if (a[2] !~ /^[0-9]+$/) continue; np2++; PN[np2] = a[1]; PS[np2] = a[2]; PE[np2] = a[3] }
+    close(f)
+    for (i = 1; i <= nt2 && i <= 400; i++) { b = TO[i]; ph = "-"
+      for (j = 1; j <= np2; j++) if (PS[j] <= b + 450 && PE[j] > b + 450) { ph = PN[j]; break }
+      if (ph ~ /^charging/) TG[b] = 1
+      printf "tl\tt=%d\ton=%d\tpct=%s\tcpu=%s\tchg=%d\tph=%s\n", b, (TN[b] ? TS[b] * 100 / TN[b] : 0), (b in TP ? TP[b] : "-"), (TC[b] + 0 > 0 ? TC[b] : "-"), TG[b] + 0, ph }
+    # C5: the shared tweak event journal (time, tweak, event, value, result), summed per event.
+    f = dir "/tweak_events.tsv"
+    while ((getline l < f) > 0) { if (l ~ /^#/) continue; split(l, a, "\t"); if (a[2] == "") continue
+      k = a[2] SUBSEP a[3]; if (!(k in EN)) EK[++ne] = k; EN[k]++
+      if (num(a[4])) { EV[k, EN[k]] = a[4] + 0; if (!(k in EM) || a[4] + 0 > EM[k]) EM[k] = a[4] + 0 }
+      if (a[5] == "ok") EO[k]++ }
+    close(f)
+    for (i = 1; i <= ne; i++) { k = EK[i]; split(k, kk, SUBSEP); c = 0
+      for (j = 1; j <= EN[k]; j++) if ((k, j) in EV) V[++c] = EV[k, j]
+      for (x = 2; x <= c; x++) { y = V[x]; z = x - 1; while (z > 0 && V[z] > y) { V[z + 1] = V[z]; z-- } V[z + 1] = y }
+      printf "tev\ttweak=%s\tevent=%s\tn=%d\tmed=%s\tmax=%s\tok=%d\n", kk[1], kk[2], EN[k], (c ? V[int((c + 1) / 2)] : "-"), (k in EM ? EM[k] : "-"), EO[k] + 0 }
+    # R4: did a setting help? For each report setting the capture ran with, the earlier captures
+    # (report_history.tsv, the ones that recorded their settings) split into "after" (the same
+    # value as now, plus this capture once finished) and "before" (any other value). Captures
+    # with an Evolution window are left out. Medians, lower is better; a difference inside the
+    # noise (15 % of "before", at least the floor of that figure) is "same", fewer than two
+    # captures on a side is "few". No percentage is printed, only the two medians.
+    split("night drain jank cpu", KN, " "); FL["night"] = 0.1; FL["drain"] = 0.3; FL["jank"] = 0.5; FL["cpu"] = 2
+    CU["night"] = np; CU["drain"] = dp; CU["jank"] = jpct; CU["cpu"] = tcpu
+    for (i = 1; i <= nrk; i++) { k = RK[i]; cv = RV[k]
+      for (x = 1; x <= 4; x++) { m = KN[x]; na = 0; nb = 0
+        if (hfin == 1 && hevo != 1 && num(CU[m])) A[++na] = CU[m] + 0
+        for (j = 1; j <= nh; j++) { if (HE[j] == 1) continue
+          v = (m == "night" ? HN[j] : m == "drain" ? HD[j] : m == "jank" ? HJ[j] : HC[j]); if (!num(v)) continue
+          if (!match(HG[j], "," k ":[^,]*,")) continue
+          hv = substr(HG[j], RSTART + length(k) + 2, RLENGTH - length(k) - 3)
+          if (hv == cv) A[++na] = v + 0; else B[++nb] = v + 0 }
+        if (!nb || !na) continue
+        ma2 = med(A, na); mb = med(B, nb)
+        if (na < 2 || nb < 2) vd = "few"
+        else { d = ma2 - mb; t = mb < 0 ? -mb : mb; t = t * 0.15; if (t < FL[m]) t = FL[m]
+          vd = (d < 0 ? -d : d) < t ? "same" : (d < 0 ? "better" : "worse") }
+        printf "setverdict\tkey=%s\tkpi=%s\tvalue=%s\tbefore=%s\tafter=%s\tnb=%d\tna=%d\tverdict=%s\n", k, m, cv, fmt(mb), fmt(ma2), nb, na, vd } }
+  }'
+}
+if [ "${ASB_LK_DIGEST_PASS:-}" != 1 ]; then
+  ASB_LK_DIGEST_PASS=1 sh "$0" "$_DIR" | _digest_post "$_DIR"
   exit 0
 fi
 
@@ -1529,6 +1735,15 @@ if [ -f "$_CFG" ]; then
   for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct; do
     _v="$(grep -E "^[[:space:]]*$_k=" "$_CFG" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
     [ -n "$_v" ] && printf 'cfg\tkey=%s\tvalue=%s\n' "$_k" "$_v"
+    # Eternal log plan C1/R3: the value DURING the capture, from its settings snapshot (a key
+    # absent there had its shipped default). The advice above keeps the current value; the
+    # history fingerprint and "did the advice work" compare the settings the capture ran with.
+    if [ -s "$_DIR/settings_snapshot.tsv" ]; then
+      _vr="$(awk -F'\t' -v k="$_k" '$1 == "governor" && $2 == k { v = $3 } END { print v }' "$_DIR/settings_snapshot.tsv" 2>/dev/null)"
+      [ -n "$_vr" ] || _vr="$(grep -E "^[[:space:]]*$_k=" "${ASB_CFG_SHIPPED:-$_MD/config/governor.conf.shipped}" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
+      [ -n "$_vr" ] && printf 'cfgrec\tkey=%s\tvalue=%s\n' "$_k" "$_vr"
+      _v="$_vr"
+    fi
     [ -n "$_v" ] && _h_cfg="${_h_cfg:+$_h_cfg,}$_k:$(printf '%s' "$_v" | tr -d ',:')"
   done
 fi
@@ -1557,6 +1772,10 @@ _h_evo=0
 [ -r "$_DIR/evo_lab.txt" ] && awk -F'|' -v t0="${_fs0:-0}" '$1 == "win" && NF >= 20 && $20 + 0 >= t0 + 0 { f = 1 } END { exit !f }' "$_DIR/evo_lab.txt" 2>/dev/null && _h_evo=1
 _h_down="$(awk -F'|' '!/^#/ && $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { s += $3 } END { printf "%d", s / 60 }' "$_DIR/reboots.txt" 2>/dev/null)"
 _h_gap="${_h_down:-0}"
+# Eternal log plan R4: the second pass compares the settings the captures ran with; it needs
+# to know whether THIS capture ran an Evolution window and whether it is finished.
+_h_fin=0; [ "$_running" = 0 ] && [ "$_process_alive" = 0 ] && _h_fin=1
+printf 'hcur\tevo=%s\tfinal=%s\n' "$_h_evo" "$_h_fin"
 _HF="$_STATE/report_history.tsv"
 if [ -s "$_HF" ]; then
   # Up to seven earlier captures, newest first: the median the page compares with, and a
@@ -1574,7 +1793,7 @@ if [ -s "$_HF" ]; then
       }
     }' "$_HF" 2>/dev/null
 fi
-if [ "$_running" = 0 ] && [ "$_process_alive" = 0 ] && [ -n "${_started:-}" ] && { [ -n "$_h_dp" ] || [ -n "$_h_np" ]; }; then
+if [ -z "${ASB_LK_DIGEST_NO_HISTORY:-}" ] && [ "$_running" = 0 ] && [ "$_process_alive" = 0 ] && [ -n "${_started:-}" ] && { [ -n "$_h_dp" ] || [ -n "$_h_np" ]; }; then
   if mkdir -p "$_STATE" 2>/dev/null && touch "$_HF" 2>/dev/null; then
     { awk -F'\t' -v k="$_started" '$1 != k' "$_HF" 2>/dev/null
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_started" "${_h_np:--}" "${_h_dp:--}" "${_jp:--}" "${_h_cp:--}" "${_h_tc:--}" \

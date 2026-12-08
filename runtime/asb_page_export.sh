@@ -8,8 +8,10 @@ KIND="${2:-}"
 STAMP="${3:-}"
 PART="${4:-}"
 
+EXT='txt'
 case "$KIND" in
   report) PREFIX='asb_report_' ;;
+  report_html) PREFIX='asb_report_'; EXT='html' ;;   # eternal log plan P3: the page as one HTML file
   device) PREFIX='asb_device_' ;;
   zygisk) PREFIX='asb_zygisk_' ;;
   *) echo 'error=bad_kind'; exit 2 ;;
@@ -27,7 +29,7 @@ case "$STAMP_HEAD:$STAMP_TAIL" in *[!0-9:]*|'') echo 'error=bad_stamp'; exit 2 ;
 
 BASE="${PREFIX}${STAMP}"
 TMP="$OUTDIR/.${BASE}.b64"
-OUT="$OUTDIR/${BASE}.txt"
+OUT="$OUTDIR/${BASE}.${EXT}"
 DECODED="$OUTDIR/.${BASE}.decoded.$$"
 
 case "${1:-}" in

@@ -655,6 +655,49 @@ not unsupported and not zero effect. No collection worker or device read was add
 
 ---
 
+### Eternal log plan: per-epoch files and the second digest pass (07.12)
+
+Files the recorder writes once per epoch (a new module build closes an epoch, see `epoch_history.tsv`):
+
+| File | Columns / keys | Notes |
+|---|---|---|
+| `settings_snapshot.tsv` | `file  key  value  stock`; `# schema=<config_schema>` header | Only values that differ from stock, plus `profile current_profile <name> -`. Package lists are written as `list:<n>`, values over 40 characters as `long:<n>`: the snapshot never holds app names. |
+| `signal_passport.tsv` | `signal  state  source  note` | One row per signal: `cpu_temp`, `skin_temp`, `gpu_load`, `battery_current` (`unit=ua\|ma,sign=...`), `battery_voltage`, `charge_counter`, `full_capacity` (`mah=,design_mah=`), `cycles`, `refresh_rate`, `suspend_stats`, `kernel_energy`. `state` is `ok` or `missing`. |
+| `capture_goal.txt` | `goal=night\|day\|game\|check` | The goal picked in the report (`asb_debug_support.sh goal <g>`); copied into each new epoch. |
+| `tweak_events.tsv` | `time  tweak  event  value  result` | Rows of `/dev/.asb/tweak_events.tsv` (last 500) written while the capture ran: `dsp music_start_<path> <landed> ok\|fail\|skip`, `charge pause_start <temp_10x> <why>`, `charge pause_end <seconds> ok`, `maint night_run <seconds> <result>`. |
+| `epochs/epoch-NNN/epoch_digest.tsv` | digest lines | The closed epoch's digest at closing time. The WebUI recounts a closed epoch with the current digest when opened. |
+
+`epoch_history.tsv` gained `from_build  to_build  summary` (summary: `min=,on_min=,off_min=,on_pctph=,off_pctph=,night_pctph=,jank_pct=`).
+
+Lines the digest's second pass adds (they combine several sections; the first pass is unchanged):
+
+| Tag | Keys | Meaning |
+|---|---|---|
+| `units` | `cap_mah cap_src mv sign` | Capacity (`passport`, `charge_trace` or `none`) and voltage used for the mA/mW estimates. |
+| `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, smooth, smooth_wake, heat, throttle, asb_cost, stability, bt. `q`: ok, short, nosignal, none. |
+| `reccost` | `held_msh off_held_msh ticks_h deferred` | The recorder's own wakelock, ms per hour (all / screen off), samples per hour. |
+| `phys`, `physsum` | `rule a b`; `n rules` | Consistency checks between counters: drain_window, cover_sum, screen_counters, sleep_gt_off, phase_sum, temp_zero, current_zero. |
+| `sig`, `blind` | `name state src note`; `sig why` | The signal passport; signals the phone does not give. |
+| `set`, `setsum`, `setchg` | `file key value stock`; `n schema src`; `at key old new` | Settings that differed from stock; changes during the capture (up to 20). |
+| `cfgrec` | `key value` | The capture's own value of each report setting (snapshot first, else the shipped default). |
+| `epoch`, `epochcur` | `id start end reason from to min dir`; `id start` | Closed epochs of this capture and the current one. |
+| `scen`, `nexttime` | `goal night screen charge media`; `do` | Which scenarios the capture covered; what to record next time (night, screen, longer, none). |
+| `tl` | `t on pct cpu chg ph` | 15-minute steps for the day strip (at most 400). |
+| `tev` | `tweak event n med max ok` | Tweak event journal aggregates. |
+| `setverdict` | `key kpi value before after nb na verdict` | R4, "did the setting help": for each report setting (`cfgrec`) and figure (`night`, `drain` in %/h, `jank` in %, `cpu` in °C), the median of earlier captures that ran with another value (`before`, `nb` captures) and with the current one (`after`, `na`, this capture included once finished). Source: `report_history.tsv` lines that carry the settings fingerprint; captures with an Evolution window are left out. Lower is better. `verdict`: `few` (fewer than 2 captures on a side), `same` (difference under 15 % of `before`, at least 0.1 / 0.3 / 0.5 / 2 for night / drain / jank / cpu), else `better` or `worse`. Emitted only when both sides have a capture. |
+
+The first pass adds one line for it: `hcur  evo=<0|1>  final=<0|1>` (this capture ran an Evolution window; the recorder no longer runs).
+
+`ASB_LK_DIGEST_NO_HISTORY=1` keeps the digest from writing `report_history.tsv` (used for closed epochs).
+
+The report page saves through `runtime/asb_page_export.sh` with kind `report` (`asb_report_<time>.txt`) or
+`report_html` (`asb_report_<time>.html`: the page's report blocks with their styles, and the whole text report,
+raw block included, inside `<script type="text/plain" id="asb-report-text">`). With the page's private mode on
+(`localStorage asb_lr_private=1`), package names (from `data-package` and the raw block) and app labels are
+replaced by "App N" in both, longest first, and the text report says so under its title.
+
+---
+
 ### Kernel sleep and stack checks (`kstate_trace.tsv`, `tombstones_new.tsv`; owner's Termux checks, 05.12)
 
 `tools/logkit/asb_log_stack.sh` reads these at the recorder's existing tick, with shell built-ins

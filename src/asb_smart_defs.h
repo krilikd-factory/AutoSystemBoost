@@ -38,6 +38,12 @@
 #define ASB_SMART_VER         7
 #define ASB_SMART_VER_KEEP    4     /* V4-V6 stores keep their outputs on migration to V7 */
 #define ASB_SMART_VER_LEGACY  1
+/* Engine generation shown on the Smart badge. It is bumped when the engine itself grows,
+ * not only when the store layout does: V8 (V66) is the Smart plan stages 0-6 - situations and
+ * recipes, several tasks at once, permissions, goal and proof, games, heat and the kernel
+ * counter. The store schema above stays 7, so a store moves between this build and an older
+ * one without losing what it learned (a store newer than the build is refused). */
+#define ASB_SMART_ENGINE_GEN  8
 #define ASB_SMART_MAGIC       0x41534253u
 #define ASB_SMART_BUCKETS     12
 #define ASB_SMART_DAYPARTS    6

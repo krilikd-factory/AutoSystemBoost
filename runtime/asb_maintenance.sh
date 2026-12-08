@@ -74,6 +74,8 @@ _run() {
   _done="$_prev_done"
   [ "$_res" = done ] && _done="$_t1"
   _record "$_t0" "$(( _t1 - _t0 ))" "$_res" "${_steps#,}" "$_done"
+  _tf="${ASB_TWEAK_EVENTS:-/dev/.asb/tweak_events.tsv}"
+  { tail -n 499 "$_tf" 2>/dev/null; printf '%s\tmaint\tnight_run\t%s\t%s\n' "$_t1" "$(( _t1 - _t0 ))" "$_res"; } > "$_tf.tmp" 2>/dev/null && mv -f "$_tf.tmp" "$_tf" 2>/dev/null
   rmdir "$LOCK" 2>/dev/null
   trap - EXIT HUP INT TERM
   echo "maintenance|$_res|${_steps#,}"
