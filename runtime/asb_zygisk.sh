@@ -168,6 +168,14 @@ _zygisk_sync() {
   [ -d "${POLICY%/*}" ] || { _zygisk_sync_done; echo 'policy=unavailable'; return 1; }
   _s_gen="$(date +%s 2>/dev/null)"
   case "$_s_gen" in ''|*[!0-9]*) _s_gen=1 ;; esac
+  # test39: before the clock is set (post-fs-data) date reads January 1970 - an owner's policy
+  # carried gen=1135145, below every generation an earlier boot had written. Then the next
+  # generation is the stored one plus one, so a generation never goes back.
+  if [ "$_s_gen" -lt 1577836800 ]; then
+    _s_prev="$(sed -n 's/^gen=//p' "$POLICY" 2>/dev/null | head -n 1)"
+    case "$_s_prev" in ''|*[!0-9]*) _s_prev=0 ;; esac
+    [ "$_s_prev" -ge "$_s_gen" ] && _s_gen=$(( _s_prev + 1 ))
+  fi
   # Compare the semantic payload in tmpfs before touching the module partition. An
   # unchanged boot/WebUI sync must not replace policy, advance its generation or cause
   # the companion to parse the same 24 KiB contract again.

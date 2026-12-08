@@ -14772,8 +14772,8 @@ fbm = dict(re.findall(r"\n    ([a-z_]+): '([^']*)'", b[b.index('const fb = {'):b
 assert set(fbm) == {'done','done_no_service','service_down','clear_failed','not_installed','busy','lock_error','unknown'}
 for k, v in fbm.items(): assert en['soter_res_' + k] == v, k
 keys = sorted(k for k in en if k.startswith('soter_'))
-assert len(keys) == 51, len(keys)
-assert {'soter_boot_recent_manual','soter_boot_auto_off'} <= set(keys)
+assert len(keys) == 52, len(keys)
+assert {'soter_boot_recent_manual','soter_boot_auto_off','soter_boot_nothing'} <= set(keys)
 assert 'soter_confirm' not in en
 for p in sorted((root / 'webroot/i18n').glob('*.json')):
     d = json.loads(p.read_text(encoding='utf-8'))
@@ -23124,6 +23124,200 @@ t_gpu_cap_hw_max_test38() (
   grep -qF 'if (!gpu_vendor_backoff && (force || caps->gpu_max_pct != g_wcache.gpu_max_pct || _gpu_max_drifted))' src/asb_writer.h &&
     grep -qF 'if (_want_eff > 0 && _cur_gmax > 0 && _cur_gmax < _want_eff) _gpu_max_drifted = 1;' src/asb_writer.h || { echo "FAIL gpu cap: a lower ceiling left on the device is never put back" >&2; exit 1; }
   echo "PASS gpu cap: share of the hardware top, no compounding, perf_trace reads devfreq cap, GAMING frees GPU, CarX is a game, bus lab yields to load, no current trim in Performance, drifted ceiling restored"
+)
+
+t_webui_rest_pauses_status_dots_test39() (
+# test39: the rest watcher (asbRestWatch, html.asb-rest after ASB_REST_MS of no input) pauses every
+# looping decoration, but the Monitor's "page in front keeps running" rule set
+# animation-play-state: running !important with a higher specificity than the rest pause, so the
+# status dots (.dot pulse/pulseRing), the logo and the wordmark kept pulsing on a page left
+# untouched. Every running override must step aside at rest; the Zygisk link dots (zyLivePulse)
+# have no override; reduced motion stops the status dots as it already stopped the Zygisk dots.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL webui rest pauses status dots: $*" >&2; exit 1; }
+python3 - "$ROOT/webroot/index.html" <<'PY' || fail 'static contract'
+import re, sys
+h = open(sys.argv[1], encoding='utf-8').read()
+css = re.sub(r'/\*.*?\*/', '', h, flags=re.S)
+assert 'html.asb-rest :not(.asb-cosmic-loading):not(.asb-cosmic-loading *)::after { animation-play-state: paused !important; }' in css, 'the rest pause rule is gone'
+m = re.search(r'const ASB_REST_MS = (\d+);', h)
+assert m and int(m.group(1)) <= 60000, 'rest delay'
+running = [sel for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css) if re.search(r'animation-play-state:\s*running\s*!important', body)]
+assert running, 'no running override found (the test would pass vacuously)'
+for sel in running:
+    for one in sel.split(','):
+        one = one.strip()
+        assert ':not(.asb-rest)' in one, 'a running override outranks the rest pause: ' + one
+assert any('.dot::after' in sel for sel in running), 'the Monitor status dot rule moved; re-check it against the rest pause'
+for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css):
+    if re.search(r'animation(-play-state)?:[^;]*running', body) and ('zygisk-header-dot' in sel or 'zygisk-link-dot' in sel):
+        raise AssertionError('a Zygisk dot is forced to run: ' + sel.strip())
+red = ''.join(re.findall(r'@media \(prefers-reduced-motion: ?reduce\) \{(.*?)\n\}', css, re.S))
+assert re.search(r'\.dot, \.dot::after \{ animation: none !important; \}', red), 'reduced motion does not stop the status dots'
+assert '.zygisk-header-dot, .zygisk-header-dot::after, .dev-zygisk-link-dot, .dev-zygisk-link-dot::after { animation: none !important; }' in red
+PY
+echo "PASS webui rest pauses status dots: no running override outranks html.asb-rest (status dots, logo, wordmark pause at rest), Zygisk link dots are never forced to run, reduced motion stops the status dots"
+)
+
+t_webui_soter_nothing_to_repair_test39() (
+# test39: the boot repair no longer clears anything when the SOTER server holds no data after the
+# unlock (an owner capture: files=0, then 4 pm clear and four service restarts). The boot record
+# says skipped/nothing_to_repair; the card shows it as "not needed" without a warning, 13 locales.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL webui soter nothing to repair: $*" >&2; exit 1; }
+python3 - "$ROOT" <<'PY' || fail 'locales'
+import json, pathlib, sys
+r = pathlib.Path(sys.argv[1]) / 'webroot/i18n'
+en = json.loads((r / 'en.json').read_text(encoding='utf-8'))['soter_boot_nothing']
+for p in sorted(r.glob('*.json')):
+    v = json.loads(p.read_text(encoding='utf-8')).get('soter_boot_nothing')
+    assert isinstance(v, str) and v.strip() and (p.name == 'en.json' or v != en), p.name
+PY
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui soter nothing to repair: no node'; exit 0; }
+node - "$ROOT/webroot/index.html" "$ROOT/webroot/i18n/en.json" <<'JS' || fail 'card text/warning'
+const fs = require('fs'), h = fs.readFileSync(process.argv[2], 'utf8'), en = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const cut = (n) => { const a = h.indexOf('function ' + n + '('); const b = h.indexOf('\n}\n', a); if (a < 0) throw new Error(n); return h.slice(a, b + 2); };
+const T = (k, fb) => (k in en ? en[k] : fb), bfxT = T, soterResultText = (s) => 'res:' + s;
+eval(cut('soterBootText') + cut('soterBootWarn') + ';globalThis.sbt=soterBootText;globalThis.sbw=soterBootWarn;');
+const f = { boot_state: 'skipped', boot_result: 'nothing_to_repair' };
+if (sbt(f) !== en.soter_boot_nothing) throw new Error('text: ' + sbt(f));
+if (sbw(f)) throw new Error('nothing to repair is shown as a warning');
+if (!sbw({ boot_state: 'skipped', boot_result: 'no_unlock' })) throw new Error('no_unlock lost its warning');
+JS
+grep -q "soter_boot_nothing', 'not needed - no SOTER data to repair; the services were only checked'" "$ROOT/webroot/index.html" || fail 'JS fallback'
+echo "PASS webui soter nothing to repair: skipped/nothing_to_repair reads 'not needed' without a warning, no_unlock still warns, 13 locales"
+)
+
+t_webui_net_tune_n7_runtime() (
+# Plan N7: "Find the best network" in Network > Download speed. The REAL index.html in Chromium
+# with the root bridge answering asb_net_tune.sh from fixtures: Wi-Fi runs at the first tap with an
+# explicit deadline, mobile data asks again with the run's traffic in MB and only then passes
+# --allow-mobile, the result card shows measured Mbit/s and ms for the chain in force and the one
+# kept, Revert calls revert. 13 locales carry every key with the same placeholders.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui net tune N7: $*" >&2; exit 1; }
+python3 - "$ROOT" <<'PY' || fail 'static contract'
+import json, re, sys, pathlib
+root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
+a = h.index('/* N7: the best chain'); b = h.index('/* N6: what this link is', a); blk = h[a:b]
+assert 'innerHTML' not in blk and 'setInterval' not in blk and 'setTimeout' not in blk, 'N7 block: textContent only, no timers'
+assert "if (g === 'net' && s === 'speed' && tweakProbeOk('line_check')) ntCard(list);" in h
+assert "asbRunDetached('nt', ntSh(cmd || ('run' + (ok ? ' --allow-mobile' : ''))), cmd ? 60000 : ((_nt.plan ? +_nt.plan[7] : 90) + 60) * 1000)" in blk
+keys = {k for k in re.findall(r"\b(?:T|bfxT)\('(nt_[a-z0-9_]+)'", blk) if not k.endswith('_')}
+keys |= {'nt_r_' + r for r in ('clear_winner', 'current_best', 'noise', 'transport_changed', 'download_failed', 'timeout', 'apply_mismatch', 'set_failed', 'config_refused', 'one_candidate', 'reverted')}
+langs = sorted((root / 'webroot/i18n').glob('*.json')); assert len(langs) == 13
+en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
+for f in langs:
+    d = json.loads(f.read_text(encoding='utf-8'))
+    for k in sorted(keys):
+        assert isinstance(d.get(k), str) and d[k].strip(), (f.stem, k)
+        assert sorted(re.findall(r'\{\w+\}', d[k])) == sorted(re.findall(r'\{\w+\}', en[k])), (f.stem, k)
+    assert all(x in d['nt_desc'] for x in ('speed.cloudflare.com', '96', '24', '90')), (f.stem, 'host, sizes and limit')
+s = (root / 'runtime/asb_net_tune.sh').read_text()
+assert 'BYTES_WIFI="${ASB_NT_BYTES_WIFI:-8000000}"' in s and 'BYTES_MOBILE="${ASB_NT_BYTES_MOBILE:-3000000}"' in s and 'MAX_WIFI=6' in s and 'MAX_MOBILE=4' in s and 'ROUNDS=2' in s, 'the sizes the cards name'
+assert json.loads((root / 'webroot/i18n/ru.json').read_text(encoding='utf-8'))['nt_run'] == 'Подобрать лучшую сеть'
+# Smart owns the chain: its own pill (label + tooltip) in 13 locales, for the auto net cards and the tune card.
+for f in langs:
+    d = json.loads(f.read_text(encoding='utf-8'))
+    assert d.get('cfg_smart_tuned', '').startswith('SMART · ') and len(d.get('cfg_smart_owner_tuned', '')) > 40, (f.stem, 'tuned pill')
+assert json.loads((root / 'webroot/i18n/ru.json').read_text(encoding='utf-8'))['cfg_smart_tuned'] == 'SMART · ПОДБОР'
+o = h[h.index('function cfgSmartOwner'):h.index('function cfgStatus')]
+assert "return /^net_/.test(it.key) && ntTuned(it.key).length ? 'tuned' : 'profile';" in o
+assert "_smartOwner === 'tuned' ? 'cfg_smart_tuned'" in h and 'tuned:' in h
+PY
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui net tune N7: no node/playwright'; echo 'PASS webui net tune N7: static contract'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/init.js" <<'JS'
+window.__nt = { kind: 'wifi', runs: [] };
+const CAND = { wifi: 'nt|transport|wifi\nnt|current|cubic|mq\nnt|cc_avail|reno bbr cubic\nnt|qdisc_avail|fq fq_codel\nnt|cand|cubic|\nnt|cand|bbr|fq\nnt|plan|wifi|6|2|8000000|96|90|speed.cloudflare.com',
+  mobile: 'nt|transport|mobile\nnt|current|cubic|htb\nnt|cc_avail|reno bbr cubic\nnt|qdisc_locked|htb\nnt|cand|cubic|\nnt|cand|bbr|\nnt|plan|mobile|4|2|3000000|24|90|speed.cloudflare.com' };
+window.__ntRun = 'nt|plan|wifi|6|2|8000000|96|90|speed.cloudflare.com\nnt|result|applied|clear_winner|wifi\nnt|host|speed.cloudflare.com\nnt|revertable|1\n' +
+  'nt|last|wifi|1796745000|applied|clear_winner|cubic|mq|18000|40|bbr|fq|36000|22|6\nnt|meas|wifi|cubic|mq|18000|4000|40|0|2|1|0\nnt|meas|wifi|bbr|fq|36000|8000|22|0|2|0|1';
+window.ksu = { toast() {}, exec(cmd, opt, cb) {
+  let out = '';
+  if (/asb_net_tune\.sh'? candidates/.test(cmd)) out = CAND[window.__nt.kind];
+  else if (/asb_net_tune\.sh'? status/.test(cmd)) out = 'nt|host|speed.cloudflare.com\nnt|revertable|0';
+  else if (/\^net_\(congestion\|qdisc\)/.test(cmd)) out = 'net_congestion_wifi=bbr\nnet_qdisc_wifi=fq';
+  setTimeout(() => { if (window[cb]) window[cb](0, out, ''); }, 2);
+} };
+JS
+cat > "$T/n.js" <<'JS'
+const rp = require(process.argv[2]), fs = require('fs'); const WEB = process.argv[3], init = fs.readFileSync(process.argv[4], 'utf8');
+let bad = 0; const ok = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+(async () => {
+  for (const lang of ['ru', 'en']) {
+    const s = await rp.open(WEB, { lang, init });
+    const p = s.p;
+    await p.evaluate(() => {
+      window.asbRunDetached = async (tag, cmd, ms) => { window.__nt.runs.push({ tag, cmd, ms }); return { errno: 0, stdout: /revert/.test(cmd) ? 'nt|result|reverted|reverted|none\nnt|host|speed.cloudflare.com\nnt|revertable|0' : window.__ntRun }; };
+      /* Outside the settings page: the flow and the words, not the layout (the page header covers it). */
+      const box = document.createElement('div'); box.id = 'ntBox'; document.body.appendChild(box); ntCard(box);
+    });
+    const btn = p.locator('#rdNtBtn');
+    const label = await btn.textContent();
+    ok(label === (lang === 'ru' ? 'Подобрать лучшую сеть' : 'Find the best network'), lang + ' button: ' + label);
+    const desc = await p.locator('#rdNt .bfx-desc').textContent();
+    ok(desc.includes('speed.cloudflare.com'), lang + ' the card names the host');
+    // Wi-Fi: one tap runs, with an explicit deadline above the script's own limit
+    await btn.dispatchEvent('click');
+    await p.waitForFunction(() => window.__nt.runs.length === 1 && !_nt.busy);
+    const r1 = await p.evaluate(() => window.__nt.runs[0]);
+    ok(/asb_net_tune\.sh'? run$/.test(r1.cmd) && r1.ms === 150000, lang + ' Wi-Fi run: ' + JSON.stringify(r1));
+    const card = await p.locator('#rdNt').innerText();
+    for (const v of ['18.0', '36.0', '40', '22']) ok(card.includes(v), lang + ' measured value ' + v + ' missing: ' + card);
+    ok(/Wi-Fi/.test(card), lang + ' transport row');
+    ok(await p.locator('#rdNtRevert').isVisible(), lang + ' Revert shown after an applied search');
+    ok(await p.evaluate(() => _cfgVals.net_congestion_wifi === 'bbr' && _cfgVals.net_qdisc_wifi === 'fq'), lang + ' kept keys read back');
+    // Mobile data: the first tap only asks, with the traffic of the whole run
+    await p.evaluate(() => { window.__nt.kind = 'mobile'; });
+    await btn.dispatchEvent('click');
+    await p.waitForFunction(() => !_nt.busy && _nt.armed > 0);
+    const ask = await btn.textContent();
+    ok(/24/.test(ask) && (lang !== 'ru' || /МБ/.test(ask)), lang + ' mobile confirmation: ' + ask);
+    ok((await p.evaluate(() => window.__nt.runs.length)) === 1, lang + ' mobile ran without the second tap');
+    ok(/htb/.test(await p.locator('#rdNtNote').textContent()), lang + ' locked queue note');
+    await btn.dispatchEvent('click');
+    await p.waitForFunction(() => window.__nt.runs.length === 2 && !_nt.busy);
+    ok(/ run --allow-mobile$/.test(await p.evaluate(() => window.__nt.runs[1].cmd)), lang + ' mobile run needs --allow-mobile');
+    // Revert
+    await p.locator('#rdNtRevert').dispatchEvent('click');
+    await p.waitForFunction(() => window.__nt.runs.length === 3 && !_nt.busy);
+    ok(/ revert$/.test(await p.evaluate(() => window.__nt.runs[2].cmd)), lang + ' revert command');
+    ok(!(await p.locator('#rdNtRevert').isVisible()), lang + ' Revert hidden once nothing is left to revert');
+    // Smart owns the chain: auto net cards of the link kind whose measured chain Smart applies show the
+    // tuned pill, others keep SMART · PROFILE, a manual value has none; the tune card names the link kind.
+    const sm = await p.evaluate(() => {
+      _selectedProfile = 'smart';
+      _nt.o = 'nt|host|speed.cloudflare.com\nnt|revertable|1\nnt|win|wifi|bbr|fq|1|1\nnt|win|mobile|bbr||0|0\nnt|smart|1|wifi|1';
+      const own = (k, v) => cfgSmartOwner({ key: k }, v || 'auto');
+      const r = { cw: own('net_congestion_wifi'), qw: own('net_qdisc_wifi'), cm: own('net_congestion_mobile'), qm: own('net_qdisc_mobile'),
+        cg: own('net_congestion'), man: own('net_congestion_wifi', 'cubic') };
+      ntPaint(); const so = document.getElementById('rdNtSo'); r.so = so.hidden ? '' : so.textContent; r.tip = so.title; r.cls = so.className;
+      const box = document.getElementById('ntBox'), pill = k => { const l = document.createElement('div'); box.appendChild(l); _cfgVals[k] = 'auto';
+        cfgRenderRow(l, CFG_ITEMS.find(x => x.key === k)); const e = l.querySelector('.cfg-smart-owner'); return e ? e.textContent + '|' + (e.title.length > 40) : ''; };
+      r.rw = pill('net_qdisc_wifi'); r.rm = pill('net_qdisc_mobile');
+      _selectedProfile = 'balanced'; r.off = own('net_congestion_wifi'); ntPaint(); r.offHidden = document.getElementById('rdNtSo').hidden;
+      return r;
+    });
+    ok(sm.cw === 'tuned' && sm.qw === 'tuned' && sm.cg === 'tuned', lang + ' tuned owner on Wi-Fi/global auto cards: ' + JSON.stringify(sm));
+    ok(sm.cm === 'profile' && sm.qm === 'profile' && sm.man === null, lang + ' mobile (not Smart-owned) keeps the profile pill, manual has none: ' + JSON.stringify(sm));
+    ok(sm.so === (lang === 'ru' ? 'SMART · ПОДБОР · Wi-Fi' : 'SMART · TUNED · Wi-Fi') && sm.cls === 'cfg-smart-owner', lang + ' tune card pill: ' + sm.so);
+    ok(sm.rw === (lang === 'ru' ? 'SMART · ПОДБОР|true' : 'SMART · TUNED|true') && sm.rm === (lang === 'ru' ? 'SMART · ПРОФИЛЬ|true' : 'SMART · PROFILE|true'), lang + ' rendered cards: ' + sm.rw + ' / ' + sm.rm);
+    ok(sm.tip.length > 40 && sm.tip.includes('Smart'), lang + ' tuned tooltip: ' + sm.tip);
+    ok(sm.off === null && sm.offHidden, lang + ' outside Smart no tuned pill');
+    ok(!s.errs.length, lang + ' page errors: ' + s.errs.join(' | '));
+    await s.close();
+  }
+  process.exit(bad ? 1 : 0);
+})();
+JS
+node "$T/n.js" "$T/rp.js" "$WEB" "$T/init.js" || fail 'browser flow'
+echo 'PASS webui net tune N7: one button in Download speed, Wi-Fi runs with a deadline, mobile asks with MB then --allow-mobile, measured Mbit/s and ms for in force vs kept, Revert, 13 locales; under Smart the tuned pill on the auto net cards of the owned link kind and on the tune card, profile pill otherwise'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

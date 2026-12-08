@@ -197,6 +197,13 @@ static void asb_th_init(void) {
     g_th.magic = ASB_TH_MAGIC; g_th.version = ASB_TH_VERSION; g_th.size = (uint32_t)sizeof(g_th);
     for (int i = 0; i < ASB_TH_GAMES; i++) g_th.g[i].guard = -1;
 }
+/* test39: a root manager, an app store or an app the package table calls light is never a game.
+ * An owner's table still held the KernelSU Next manager and Telegram from before the GPU-latch
+ * exclusion (asb_smart_pkg_no_gpu_latch); they showed as games in asbdiag for good. */
+static int asb_th_never_game(const char *pkg) {
+    return pkg && *pkg && (asb_smart_pkg_no_gpu_latch(pkg) || asb_smart_app_hint_from_pkg(pkg) <= ASB_APP_LIGHT);
+}
+static int g_th_purged = 0;
 static int asb_th_load(void) {
     if (g_th_loaded) return 0;
     g_th_loaded = 1;
@@ -211,6 +218,13 @@ static int asb_th_load(void) {
                 if (g_th.g[i].applied >= ASB_TH_LEVELS) g_th.g[i].applied = 0;
                 if (g_th.g[i].want >= ASB_TH_LEVELS) g_th.g[i].want = 0;
                 g_th.g[i].granted = 0;           /* re-read from the desk */
+                /* test39: stale slots of apps that are never a game go, unless a point is applied or a guard holds */
+                if (g_th.g[i].hash && asb_th_never_game(g_th.g[i].pkg) && !g_th.g[i].applied && !(g_th.g[i].flags & TH_F_GUARD)) {
+                    memset(&g_th.g[i], 0, sizeof(g_th.g[i]));
+                    g_th.g[i].guard = -1;
+                    g_th_purged++;
+                    g_th_dirty = 1; g_th_sum_dirty = 1;
+                }
             }
             rc = 0;
         } else rc = 2;
@@ -600,6 +614,7 @@ static void asb_th_tick(const asb_th_in_t *in) {
             if (wall - g_th_gs_since >= ASB_TH_STATE_S) game = 1;
         } else { g_th_gs_hash = 0; g_th_gs_since = 0; }
         if (!game && asb_th_find(in->hash) >= 0 && g_th_cur >= 0 && g_th.g[g_th_cur].hash == in->hash) game = 1;
+        if (game && !in->game_hint && asb_th_never_game(in->pkg)) game = 0;   /* test39 */
     }
     if (in->cfg <= 0) {
         if (g_th_cur >= 0) g_th_cur = -1;

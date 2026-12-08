@@ -4447,6 +4447,25 @@ echo "$NR_OFF" > "$MASK"; sh "$L" restore
 echo "$NR_OFF" > "$MASK"; [ "$(sh "$L" nr)" = no ] || f "nr does not report 5G missing"
 echo "$NR_ON" > "$MASK"; [ "$(sh "$L" nr)" = yes ] || f "nr does not report 5G allowed"
 grep -Fq 'asb_lte_screenoff.sh" nr' "$ROOT/action.sh" || f "action claims 5G allowed without checking"
+# test39: boot keeps a light-traffic record while "5G only when needed" is on (an owner boot got
+# 8 min of 5G and two modem mode switches); a screen-off record, or light with the option off,
+# is given back at boot as before.
+rm -f "$T/st/"*
+echo "$NR_OFF" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
+printf 'net_screen_off_lte=1\nnet_lte_light=1\n' > "$T/mod/config/governor.conf"
+[ "$(sh "$L" boot)" = kept ] || f "boot did not keep the light record"
+[ "$(cat "$MASK")" = "$NR_OFF" ] && [ -f "$T/st/lte_screenoff.saved" ] || f "boot gave 5G back over the light policy"
+grep -q 'boot: kept LTE (light-traffic record, 5G only when needed is on)' "$T/st/lte_screenoff.log" || f "boot keep not logged"
+printf 'net_screen_off_lte=1\nnet_lte_light=0\n' > "$T/mod/config/governor.conf"
+[ "$(sh "$L" boot)" = restored ] && [ "$(cat "$MASK")" = "$NR_ON" ] || f "light record with the option off was kept at boot"
+echo "$NR_OFF" > "$MASK"; printf '0|916481|off\n' > "$T/st/lte_screenoff.saved"
+printf 'net_screen_off_lte=1\nnet_lte_light=1\n' > "$T/mod/config/governor.conf"
+[ "$(sh "$L" boot)" = restored ] && [ "$(cat "$MASK")" = "$NR_ON" ] || f "a screen-off record was kept at boot"
+echo "$NR_OFF" > "$MASK"; printf '0|916481|light\n' > "$T/st/lte_screenoff.saved"
+sh "$L" restore; [ "$(cat "$MASK")" = "$NR_ON" ] || f "an explicit restore (toggle off, uninstall) no longer gives 5G back"
+grep -q 'asb_lte_screenoff.sh" boot 2>/dev/null)" = kept' "$ROOT/service.sh" || f "service.sh still restores unconditionally at boot"
+! grep -q 'asb_lte_screenoff.sh" restore' "$ROOT/service.sh" || f "service.sh boot path still calls restore"
+echo net_screen_off_lte=1 > "$T/mod/config/governor.conf"
 [ "$fail" = 0 ] && echo "PASS lte screen-off restore runtime"
 exit "$fail"
 )
@@ -14591,7 +14610,7 @@ grep -qx 'boot_id=boot-1' "$T/state/boot" && grep -qx 'state=done' "$T/state/boo
 grep -q '|boot_state=done|boot_result=done|boot_unlock=15|boot_via=ce_available|boot_time=[0-9]*|boot_first=done|key_status=unverified|after_sale=required|' <<<"$(sh "$S" status)" || fail "status boot fields: $(sh "$S" status)"
 grep -q '^notification post -S bigtext -t SOTER asb_soter The automatic SOTER reset and service restart completed, but the physical key is unverified. Check AfterSale, Key Status, SOTER key.' "$T/notify" || fail "default notification: $(cat "$T/notify" 2>/dev/null)"
 grep -q 'trigger=boot' "$T/state/last" || fail 'trigger not recorded'
-reset_case; mkdir -p "$T/ce/com.tencent.soter.soterserver/shared_prefs"; printf '3\n' > "$T/dir_at"; touch "$T/am_unlocked"
+reset_case; mkdir -p "$T/ce/com.tencent.soter.soterserver/shared_prefs"; : > "$T/ce/com.tencent.soter.soterserver/shared_prefs/k.xml"; printf '3\n' > "$T/dir_at"; touch "$T/am_unlocked"
 OUT="$(sh "$S" texts ru 'Ремонт SOTER' 'SOTER восстановлен|снова' 'Не удалось')"
 [ "$OUT" = 'soter|texts|state=1' ] || fail "texts: $OUT"
 grep -q '|notify_lang=ru$' <<<"$(sh "$S" status)" || fail 'stored language not reported'
@@ -14617,6 +14636,21 @@ reset_case; printf '1\n' > "$T/unlock_at"; touch "$T/relock_between"
 OUT="$(sh "$S" boot)"
 [ "$(grep -c '^pm clear' "$T/log")" = 2 ] || fail 'second pass ran after CE storage was locked again'
 grep -q 'second pass skipped because CE storage was locked again' "$T/state/log" || fail 'relock second-pass guard not logged'
+# test39: an owner capture logged files=0 before the boot run, then 2 runs x 2 passes = 4 pm clear
+# and four vendor.soter restarts in the early boot for nothing. With no SOTER data after the unlock
+# the boot run clears nothing and restarts nothing - it only verifies; with data it keeps both passes.
+reset_case; printf '1\n' > "$T/unlock_at"; mkdir -p "$T/ce/com.tencent.soter.soterserver"
+OUT="$(sh "$S" boot)"
+! grep -q '^pm clear\|^stop \|^am force-stop' "$T/log" || fail "nothing to repair still cleared/restarted: $(cat "$T/log")"
+grep -q 'boot: nothing to repair (files=0 services=vendor.soter:running); no automatic pass, verify only; key_status=unverified' "$T/state/log" || fail "skip reason not logged: $(cat "$T/state/log")"
+grep -q 'boot: verify 7s later' "$T/state/log" || fail 'nothing to repair skipped the verification'
+grep -qx 'state=skipped' "$T/state/boot" && grep -qx 'result=nothing_to_repair' "$T/state/boot" || fail "nothing-to-repair record: $(cat "$T/state/boot")"
+grep -q '^soter|result|state=nothing_to_repair|cleared=0|passes=0|' <<<"$OUT" || fail "nothing-to-repair result: $OUT"
+[ ! -s "$T/notify" ] || fail "a notification claimed a repair that did not run: $(cat "$T/notify")"
+grep -q '|boot_state=skipped|boot_result=nothing_to_repair|' <<<"$(sh "$S" status)" || fail 'status does not report the skipped boot run'
+reset_case; printf '1\n' > "$T/unlock_at"; mkdir -p "$T/ce/com.tencent.soter.soterserver/shared_prefs"; : > "$T/ce/com.tencent.soter.soterserver/shared_prefs/k.xml"
+OUT="$(sh "$S" boot)"
+[ "$(grep -c '^pm clear' "$T/log")" = 4 ] && grep -q 'boot: first automatic pass done, second pass in 6s' "$T/state/log" || fail 'a first pass that cleared data lost its second pass'
 reset_case; printf '9999\n' > "$T/unlock_at"; touch "$T/am_unlocked"
 OUT="$(sh "$S" boot)"
 grep -q 'via user_state' "$T/state/log" && grep -q '^am get-started-user-state 0$' "$T/log" || fail "activity-manager unlock: $(cat "$T/state/log")"
@@ -18958,7 +18992,25 @@ printf 'a_b 123 0 - Live 0x0\n' > "$R/proc/modules"
 out="$(FX_DMESG='c: disagrees about version of symbol module_layout\n' run)"
 [ "$(state "$out" vendor_modules)" = failed ] || f "missing module passed: $out"
 printf '%s\n' "$out" | grep -q '^vendor_modules|failed|1 of 2 not loaded: c, 1 symbol errors in dmesg$' || f "missing module reason: $out"
+# test39: an OP15 on a stock-like kernel reported a permanent "failed" for 7 of 461 modules
+# (ipclite_test, icnss2, qca_cld3_kiwi_v2 among them) while wlan0 was up. Test modules are not
+# needed, WLAN modules are not needed while a wlan interface exists, and a module that is simply
+# not loaded with no symbol/version-magic error is "partial"; a symbol error stays "failed".
+out="$(run)"
+[ "$(state "$out" vendor_modules)" = partial ] || f "a missing module without symbol errors is not partial: $out"
+printf '%s\n' "$out" | grep -q '^vendor_modules|partial|1 of 2 not loaded: c, 0 symbol errors in dmesg$' || f "partial reason: $out"
+printf 'kernel/drivers/a-b.ko\nc.ko\nipclite_test.ko\nqca_cld3_kiwi_v2.ko\nicnss2.ko\n' > "$R/vendor_dlkm/lib/modules/modules.load"
 printf 'a_b 123 0 - Live 0x0\nc 1 0 - Live 0x0\n' > "$R/proc/modules"
+out="$(run)"
+printf '%s\n' "$out" | grep -q '^vendor_modules|passed|2 of 5 loaded, 3 test/WLAN not needed$' || f "test/WLAN modules with wlan0 up still count: $out"
+mv "$R/sys/class/net/wlan0" "$R/sys/class/net/eth9"
+out="$(run)"
+printf '%s\n' "$out" | grep -q '^vendor_modules|partial|2 of 5 not loaded: icnss2 qca_cld3_kiwi_v2, 1 test/WLAN not needed, 0 symbol errors in dmesg$' || f "WLAN modules ignored without a wlan interface: $out"
+mv "$R/sys/class/net/eth9" "$R/sys/class/net/wlan0"
+printf 'kernel/drivers/a-b.ko\nc.ko\nqcom_attest.ko\n' > "$R/vendor_dlkm/lib/modules/modules.load"
+[ "$(state "$(run)" vendor_modules)" = partial ] || f 'a module whose name only contains "test" inside a word was ignored'
+printf 'kernel/drivers/a-b.ko\nc.ko\n' > "$R/vendor_dlkm/lib/modules/modules.load"
+awk '/SEC "10b. KRILIKD DEVICE EVIDENCE/ { on = 1 } on && /partial\) _ke_part=/ { p = 1 } on && /Partly passed: \$_ke_part/ { n = 1 } on && /^fi$/ { exit } END { exit !(p && n) }' "$D" || f 'the section does not report partial apart from failed'
 out="$(FX_DMESG='c: Unknown symbol foo (err -2)\n' run)"
 printf '%s\n' "$out" | grep -q '^vendor_modules|failed|2 of 2 loaded, 1 symbol errors in dmesg$' || f "symbol error not failed: $out"
 [ "$(state "$(FX_SIM=ABSENT,ABSENT run)" cellular)" = not_run ] || f 'no SIM is not not_run'
@@ -20335,6 +20387,305 @@ grep -q 'asb_readouts.sh" line-pick' "$ROOT/runtime/asb_net_routes.sh" || fail '
 echo 'PASS net pick N2: two variants, two checks each, this network only, a 15 % lead; auto follows the general key; off leaves the settings'
 )
 
+t_net_tune_n7() (
+# Plan N7: the best network chain. A fake /proc/sys, a fake tc and ip, a downloader whose rate
+# depends only on the ramp and queue in force, and the real config writer prove: discovery of
+# what the kernel and tc offer, a winner applied only beyond the measured spread, ties and noise
+# keep the chain in force, mobile refused without the flag, a change of link mid-run puts every
+# value back, revert, one result per link kind, one run at a time, and no address in the state.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_n7.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL net tune N7: $*" >&2; exit 1; }
+S="$ROOT/runtime/asb_net_tune.sh"
+sh -n "$S"
+if command -v mksh >/dev/null 2>&1; then mksh -n "$S" || fail 'mksh syntax'; fi
+# mksh (Android's sh) reads an unquoted | in ${v%%|*} as a pattern alternative: "bbr|fq" lost its
+# ramp and every candidate failed to set. The separator is always escaped.
+! grep -nE '\$\{[A-Za-z_0-9]+(%%|%|##|#)[^}]*[^}\\]\|' "$S" || fail 'unescaped | in a parameter pattern'
+F="$T/f"; P="$T/proc"
+mkdir -p "$F" "$P/sys/net/ipv4" "$T/net/wlan0/wireless" "$T/net/rmnet_data0" "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/cs"
+cp "$ROOT/config/governor.conf" "$T/mod/config/governor.conf"
+cp "$ROOT/config/governor.conf.shipped" "$T/mod/config/governor.conf.shipped"
+cat > "$T/bin/ip" <<S
+#!/bin/sh
+F="$F"
+S
+cat >> "$T/bin/ip" <<'S'
+case "$*" in
+  'route get 1.1.1.1') d="$(cat "$F/dev")"; [ -n "$d" ] && echo "1.1.1.1 via 192.0.2.1 dev $d table $d src 192.0.2.2 uid 0" ;;
+  'route show table all') cat "$F/routes" 2>/dev/null ;;
+  'route change '*) shift 2; d="$(echo "$*" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+    { grep -v " dev $d\( \|\$\)" "$F/routes"; echo "$*"; } > "$F/r.tmp"; mv "$F/r.tmp" "$F/routes"; echo "$*" >> "$F/ip.log" ;;
+esac
+exit 0
+S
+cat > "$T/bin/tc" <<S
+#!/bin/sh
+F="$F"
+S
+cat >> "$T/bin/tc" <<'S'
+case "$1 $2" in
+  'qdisc show') echo "qdisc $(cat "$F/q_$4") 1: root refcnt 2" ;;
+  'qdisc replace') grep -qx "$6" "$F/tc_ok" || { echo 'Error: Specified qdisc kind is unknown.' >&2; exit 2; }; echo "$6" > "$F/q_$4"; echo "$6" >> "$F/tc.log" ;;
+  'qdisc del') cp "$F/qdef_$4" "$F/q_$4"; echo "del" >> "$F/tc.log" ;;
+esac
+S
+# Rate (kbit/s) per ramp|queue: each line "cc|q|r1 r2 ..." is used in turn, the queue "*" for any.
+cat > "$T/bin/get" <<S
+#!/bin/sh
+F="$F"; P="$P"
+S
+cat >> "$T/bin/get" <<'S'
+d="$(cat "$F/dev")"
+cc="$(sed -n 's/.* congctl \([a-z0-9_]*\).*/\1/p' "$F/routes" | head -n 1)"; [ -n "$cc" ] || cc="$(cat "$P/sys/net/ipv4/tcp_congestion_control")"
+q="$(cat "$F/q_$d")"
+n=$(( $(cat "$F/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$F/n"
+echo "$cc|$q" >> "$F/get.log"
+[ "$n" = "$(cat "$F/switch_at" 2>/dev/null)" ] && echo rmnet_data0 > "$F/dev"
+row="$(grep -m1 "^$cc|$q|" "$F/rates" || grep -m1 "^$cc|\*|" "$F/rates")"
+set -- $(echo "${row##*\|}"); k=$(( $(grep -c "^$cc|$q$" "$F/get.log") ))
+eval "r=\${$(( (k - 1) % $# + 1 ))}"
+head -c 4000000 /dev/zero
+awk -v r="$r" '{ printf "%.2f 1.0\n", $1 + 4000000 * 8 / (r * 1000) }' "$P/uptime" > "$P/up.tmp" && mv "$P/up.tmp" "$P/uptime"
+S
+cat > "$T/bin/ping" <<S
+#!/bin/sh
+F="$F"
+S
+cat >> "$T/bin/ping" <<'S'
+q="$(cat "$F/q_$(cat "$F/dev")")"
+echo "64 bytes from 192.0.2.9: icmp_seq=1 ttl=57 time=$(cat "$F/lat_$q" 2>/dev/null || echo 30).0 ms"
+S
+chmod 755 "$T/bin/"*
+reset_link() {
+  printf '100.00 1.0\n' > "$P/uptime"
+  printf '%s\n' "${1:-cubic}" > "$P/sys/net/ipv4/tcp_congestion_control"
+  printf 'reno bbr cubic westwood htcp\n' > "$P/sys/net/ipv4/tcp_available_congestion_control"
+  echo wlan0 > "$F/dev"
+  printf 'default via 192.0.2.1 dev wlan0 table wlan0 proto static\ndefault via 198.51.100.1 dev rmnet_data0 table rmnet_data0 proto static\n' > "$F/routes"
+  echo mq > "$F/q_wlan0"; echo mq > "$F/qdef_wlan0"; echo htb > "$F/q_rmnet_data0"; echo htb > "$F/qdef_rmnet_data0"
+  printf 'fq\nfq_codel\n' > "$F/tc_ok"
+  rm -f "$F/n" "$F/get.log" "$F/switch_at" "$F/tc.log" "$F/ip.log" "$F/lat_"*
+}
+# The apply step does what asb_net_apply.sh does with the two per-link keys of the link in use.
+cat > "$T/bin/apply" <<S
+#!/bin/sh
+F="$F"; P="$P"; C="$T/mod/config/governor.conf"; T="$T"
+S
+cat >> "$T/bin/apply" <<'S'
+d="$(cat "$F/dev")"; case "$d" in wlan*) k=wifi ;; *) k=mobile ;; esac
+[ -f "$F/apply_broken" ] && exit 0
+c="$(sed -n "s/^net_congestion_$k=//p" "$C" | head -n 1)"; q="$(sed -n "s/^net_qdisc_$k=//p" "$C" | head -n 1)"
+# Under Smart an auto key takes the measured chain of the link kind, as asb_net_apply.sh does.
+if [ "$(cat "$T/mod/current_profile" 2>/dev/null)" = smart ] && w="$(head -n 1 "$T/st/win_$k" 2>/dev/null)"; then
+  case "$c" in ''|auto) c="${w%%\|*}" ;; esac; case "$q" in ''|auto) q="${w#*\|}" ;; esac
+fi
+case "$c" in ''|auto) : ;; *) echo "$c" > "$P/sys/net/ipv4/tcp_congestion_control" ;; esac
+case "$q" in ''|auto) : ;; *) echo "$q" > "$F/q_$d" ;; esac
+echo apply >> "$F/apply.log"
+S
+chmod 755 "$T/bin/apply"
+nt() { MODDIR="$T/mod" ASB_NT_DIR="$T/st" ASB_NT_PROC="$P" ASB_NT_NET="$T/net" ASB_NT_IP="$T/bin/ip" ASB_NT_TC="$T/bin/tc" \
+  ASB_NT_PING="$T/bin/ping" ASB_NT_CLIENT="sh $T/bin/get" ASB_NT_APPLY="$T/bin/apply" ASB_NT_CFGW="$ROOT/runtime/asb_config_safe.sh" \
+  ASB_CONFIG_STATE="$T/cs" ASB_NT_SNAP="$T/cs/snapshot" ASB_NT_PICK="$T/pick" ASB_NT_NO_WATCH=1 ASB_NT_PING_DELAY=0 ASB_NT_NOW=7000 \
+  sh "$S" "$@"; }
+cfg() { sed -n "s/^$1=//p" "$T/mod/config/governor.conf" | head -n 1; }
+has() { printf '%s\n' "$1" | grep -qx "$2" || fail "missing '$2' in: $(printf '%s' "$1" | tr '\n' ' ')"; }
+
+# 1. discovery: the kernel's algorithms, the queues tc really takes (cake refused), the chain in force
+reset_link
+o="$(nt candidates)"
+has "$o" 'nt|transport|wifi'
+has "$o" 'nt|current|cubic|mq'
+has "$o" 'nt|cc_avail|reno bbr cubic westwood htcp'
+has "$o" 'nt|qdisc_avail|fq fq_codel'
+has "$o" 'nt|cand|cubic|'
+has "$o" 'nt|cand|bbr|fq'
+has "$o" 'nt|cand|cubic|fq_codel'
+printf '%s\n' "$o" | grep -q '|cake' && fail "a queue tc refused is a candidate: $o"
+[ "$(printf '%s\n' "$o" | grep -c '^nt|cand|')" -le 6 ] || fail 'more than six chains'
+has "$o" 'nt|plan|wifi|6|2|8000000|96|90|speed.cloudflare.com'
+[ "$(cat "$F/q_wlan0")" = mq ] && [ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = cubic ] || fail 'discovery left a value changed'
+# a root the vendor owns (htb) is never replaced: only the ramp is tried
+echo rmnet_data0 > "$F/dev"
+o="$(nt candidates)"
+has "$o" 'nt|transport|mobile'
+has "$o" 'nt|qdisc_locked|htb'
+printf '%s\n' "$o" | grep '^nt|cand|' | grep -qv '|$' && fail "a queue on a vendor root: $o"
+has "$o" 'nt|plan|mobile|4|2|3000000|24|90|speed.cloudflare.com'
+
+# 2. mobile data needs the flag
+o="$(nt run || true)"
+has "$o" 'nt|result|refused|needs_confirm|mobile'
+[ ! -s "$F/get.log" ] || fail 'mobile downloaded without the flag'
+
+# 3. a clear winner (bbr + fq beyond the spread) is kept and applied through the writer
+reset_link
+printf 'cubic|*|16000 20000\nbbr|fq|32000 40000\nbbr|*|16000 20000\nwestwood|*|16000 20000\nhtcp|*|16000 20000\n' > "$F/rates"
+printf '40\n' > "$F/lat_mq"; printf '22\n' > "$F/lat_fq"; printf '25\n' > "$F/lat_fq_codel"
+o="$(nt run)"
+has "$o" 'nt|result|applied|clear_winner|wifi'
+[ "$(cfg net_congestion_wifi)" = bbr ] && [ "$(cfg net_qdisc_wifi)" = fq ] || fail "winner not kept: $(cfg net_congestion_wifi)/$(cfg net_qdisc_wifi)"
+[ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = bbr ] && [ "$(cat "$F/q_wlan0")" = fq ] || fail 'winner not applied'
+# two rounds, mirrored: the chain in force first and last
+[ "$(sed -n '1p' "$F/get.log")" = 'cubic|mq' ] && [ "$(sed -n '$p' "$F/get.log")" = 'cubic|mq' ] || fail "order: $(tr '\n' ' ' < "$F/get.log")"
+[ "$(wc -l < "$F/get.log")" -eq 12 ] || fail "samples: $(wc -l < "$F/get.log")"
+l="$(printf '%s\n' "$o" | grep '^nt|last|wifi|')"
+case "$l" in 'nt|last|wifi|7000|applied|clear_winner|cubic|mq|18000|40|bbr|fq|36000|22|6') ;; *) fail "result line: $l" ;; esac
+has "$o" 'nt|meas|wifi|bbr|fq|36000|8000|22|0|2|0|1'
+has "$o" 'nt|revertable|1'
+grep -q '^net_congestion_wifi=auto$' "$T/st/orig.conf" && grep -q '^live_cc=cubic$' "$T/st/orig.conf" && grep -q '^live_q_wifi=wlan0:mq$' "$T/st/orig.conf" \
+  || fail "values before the first tune: $(cat "$T/st/orig.conf")"
+grep -q '^net_congestion_wifi=bbr' "$T/cs/snapshot" || fail 'the choice is not in the user snapshot'
+grep -rEq '([0-9]{1,3}\.){3}[0-9]{1,3}|wlan0|rmnet' "$T/st"/last_* && fail 'an address or interface in the result'
+
+# 4. persistence per link kind: a mobile run (with the flag) leaves the Wi-Fi keys alone
+printf '30\n' > "$F/lat_htb"; printf 'cubic\n' > "$P/sys/net/ipv4/tcp_congestion_control"
+echo rmnet_data0 > "$F/dev"
+printf 'cubic|*|8000 10000\nbbr|*|16000 20000\nwestwood|*|8000 8000\nhtcp|*|8000 8000\n' > "$F/rates"
+rm -f "$F/get.log" "$F/n"; printf '100.00 1.0\n' > "$P/uptime"
+o="$(nt run --allow-mobile)"
+has "$o" 'nt|result|applied|clear_winner|mobile'
+[ "$(cfg net_congestion_mobile)" = bbr ] && [ "$(cfg net_qdisc_mobile)" = auto ] || fail 'mobile keys'
+[ "$(cfg net_congestion_wifi)" = bbr ] && [ "$(cfg net_qdisc_wifi)" = fq ] || fail 'a mobile run changed Wi-Fi keys'
+[ "$(cat "$F/q_rmnet_data0")" = htb ] || fail 'the vendor root was touched'
+s="$(nt status)"; printf '%s\n' "$s" | grep -q '^nt|last|wifi|7000|applied|clear_winner|cubic|mq|' || fail "Wi-Fi result lost: $s"
+printf '%s\n' "$s" | grep -q '^nt|last|mobile|7000|applied|clear_winner|cubic|htb|' || fail "mobile result: $s"
+grep -q '^live_q_mobile=rmnet_data0:htb$' "$T/st/orig.conf" || fail 'mobile root not recorded'
+
+# 5. revert: the values from before the first tune, live ones included
+o="$(nt revert)"
+has "$o" 'nt|result|reverted|reverted|none'
+for k in net_congestion_wifi net_qdisc_wifi net_congestion_mobile; do [ "$(cfg $k)" = auto ] || fail "revert left $k=$(cfg $k)"; done
+echo wlan0 > "$F/dev"
+[ "$(cat "$F/q_wlan0")" = mq ] && [ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = cubic ] || fail 'revert left live values'
+has "$o" 'nt|revertable|0'
+printf '%s\n' "$o" | grep -q '^nt|last|wifi|7000|reverted|reverted|' || fail "result not marked: $o"
+
+# 6. differences within the spread keep the chain in force; a tie keeps it too
+reset_link
+printf 'cubic|*|10000 20000\nbbr|fq|16000 16000\nbbr|*|10000 16000\nwestwood|*|10000 20000\nhtcp|*|10000 16000\n' > "$F/rates"
+o="$(nt run)"
+has "$o" 'nt|result|kept|noise|wifi'
+[ "$(cfg net_congestion_wifi)" = auto ] && [ "$(cfg net_qdisc_wifi)" = auto ] || fail 'noise changed a setting'
+[ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = cubic ] && [ "$(cat "$F/q_wlan0")" = mq ] || fail 'noise left a value changed'
+reset_link
+printf 'cubic|*|20000\nbbr|*|20000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+o="$(nt run)"
+has "$o" 'nt|result|kept|current_best|wifi'
+[ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = cubic ] || fail 'a tie changed the ramp'
+# a winner by a few kbit/s with no spread at all is still noise (3 % floor)
+reset_link
+printf 'cubic|*|20000\nbbr|fq|20500\nbbr|*|20000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+o="$(nt run)"; has "$o" 'nt|result|kept|noise|wifi'
+
+# 7. the link changes mid-run: stop, every value back, nothing kept
+reset_link
+printf 'cubic|*|20000\nbbr|*|30000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+echo 3 > "$F/switch_at"
+o="$(nt run || true)"
+has "$o" 'nt|result|aborted|transport_changed|wifi'
+[ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = cubic ] && [ "$(cat "$F/q_wlan0")" = mq ] || fail "abort left $(cat "$P/sys/net/ipv4/tcp_congestion_control")/$(cat "$F/q_wlan0")"
+[ "$(cfg net_congestion_wifi)" = auto ] || fail 'abort kept a setting'
+[ "$(wc -l < "$F/get.log")" -eq 3 ] || fail 'measured on after the link changed'
+
+# 8. a route with its own ramp takes the candidate on the route and gets its own back
+reset_link
+printf 'default via 192.0.2.1 dev wlan0 table wlan0 proto static congctl cubic\n' > "$F/routes"
+printf 'cubic|*|20000\nbbr|*|20000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+o="$(nt run)"; has "$o" 'nt|result|kept|current_best|wifi'
+grep -q 'congctl bbr' "$F/ip.log" || fail 'the route ramp was not tried'
+[ "$(cat "$F/routes")" = 'default via 192.0.2.1 dev wlan0 table wlan0 proto static congctl cubic' ] || fail "route not restored: $(cat "$F/routes")"
+grep -q '|bbr|' "$F/get.log" || grep -q '^bbr|' "$F/get.log" || fail 'the downloader never saw bbr on the route'
+
+# 9. an apply that does not take is rolled back
+reset_link
+printf 'cubic|*|16000 20000\nbbr|fq|32000 40000\nbbr|*|20000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+: > "$F/apply_broken"
+o="$(nt run || true)"; rm -f "$F/apply_broken"
+has "$o" 'nt|result|failed|apply_mismatch|wifi'
+[ "$(cfg net_congestion_wifi)" = auto ] && [ "$(cfg net_qdisc_wifi)" = auto ] || fail 'a failed apply kept the keys'
+
+# 10. one run at a time; a lock of a dead run is taken over
+reset_link
+mkdir -p "$T/st/lock"; sh -c 'echo $$ > "$1/lock/pid"; exec sleep 5' _ "$T/st" & bp=$!
+sleep 0.3
+o="$(nt run || true)"; has "$o" 'nt|result|busy|busy|none'
+kill "$bp" 2>/dev/null; wait "$bp" 2>/dev/null || true
+o="$(nt candidates)"; has "$o" 'nt|transport|wifi'
+[ ! -d "$T/st/lock" ] || fail 'lock left behind'
+
+# 11. the per-network pick rules where it is on; no link, no client
+reset_link
+sed -i 's/^net_per_network=.*/net_per_network=1/' "$T/mod/config/governor.conf"
+echo 'wifi|123|bbr|fq' > "$T/pick"
+o="$(nt run || true)"; has "$o" 'nt|result|refused|per_network_on|wifi'
+sed -i 's/^net_per_network=.*/net_per_network=0/' "$T/mod/config/governor.conf"
+: > "$F/dev"; o="$(nt run || true)"; has "$o" 'nt|result|refused|no_network|none'
+
+# 12. the hard limit: a run that cannot fit both rounds keeps nothing and restores
+reset_link
+printf 'cubic|*|300\nbbr|*|300\nwestwood|*|300\nhtcp|*|300\n' > "$F/rates"
+o="$(ASB_NT_LIMIT=30 nt run || true)"
+has "$o" 'nt|result|failed|timeout|wifi'
+[ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = cubic ] && [ "$(cat "$F/q_wlan0")" = mq ] || fail 'timeout left a value changed'
+
+# 13. Smart owns the chain: with the keys on auto the winner is filed for the link kind and applied
+# without writing a key; a value the user set wins; leaving Smart leaves the file unused; revert clears it.
+reset_link
+echo smart > "$T/mod/current_profile"
+printf 'cubic|*|16000 20000\nbbr|fq|32000 40000\nbbr|*|16000 20000\nwestwood|*|16000 20000\nhtcp|*|16000 20000\n' > "$F/rates"
+printf '40\n' > "$F/lat_mq"; printf '22\n' > "$F/lat_fq"; printf '25\n' > "$F/lat_fq_codel"
+o="$(nt run)"
+has "$o" 'nt|result|applied|clear_winner|wifi'
+[ "$(cfg net_congestion_wifi)" = auto ] && [ "$(cfg net_qdisc_wifi)" = auto ] || fail 'under Smart the tune wrote a key'
+[ "$(cat "$T/st/win_wifi")" = 'bbr|fq' ] || fail "Smart winner: $(cat "$T/st/win_wifi" 2>/dev/null)"
+[ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = bbr ] && [ "$(cat "$F/q_wlan0")" = fq ] || fail 'Smart did not apply the winner'
+has "$o" 'nt|win|wifi|bbr|fq|1|1'
+has "$o" 'nt|smart|1|wifi|1'
+has "$o" 'nt|revertable|1'
+blk="$(sed -n '/^_cfg() {/,/^}/p; /^_pick_for() {/,/^}/p; /^_tuned_for() {/,/^}/p; /^_resolve_for() {/,/^}/p' "$ROOT/runtime/asb_net_apply.sh")"
+rv() { for sh0 in sh mksh; do command -v "$sh0" >/dev/null 2>&1 || continue
+  MODDIR="$T/mod" CONF="$T/mod/config/governor.conf" ASB_NT_DIR="$T/st" "$sh0" -c "$blk"'
+  for k in wifi mobile; do printf "%s/%s " "$(_resolve_for net_congestion $k)" "$(_resolve_for net_qdisc $k)"; done; echo'; done | sort -u; }
+[ "$(rv)" = 'bbr/fq auto/auto ' ] || fail "Smart resolution (tuned Wi-Fi, profile value for mobile): $(rv)"
+printf 'bbr|\n' > "$T/st/win_mobile"
+[ "$(rv)" = 'bbr/fq bbr/auto ' ] || fail "Smart resolution per link kind: $(rv)"
+rm -f "$T/st/win_mobile"
+sed -i 's/^net_qdisc_wifi=.*/net_qdisc_wifi=fq_codel/' "$T/mod/config/governor.conf"
+[ "$(rv)" = 'bbr/fq_codel auto/auto ' ] || fail "a manual queue must win: $(rv)"
+s="$(nt status)"; has "$s" 'nt|win|wifi|bbr|fq|1|0'
+sed -i 's/^net_qdisc_wifi=.*/net_qdisc_wifi=auto/; s/^net_congestion=.*/net_congestion=cubic/' "$T/mod/config/governor.conf"
+[ "$(rv)" = 'cubic/fq cubic/auto ' ] || fail "a manual global ramp must win: $(rv)"
+s="$(nt status)"; has "$s" 'nt|win|wifi|bbr|fq|0|1'
+sed -i 's/^net_congestion=.*/net_congestion=auto/' "$T/mod/config/governor.conf"
+echo balanced > "$T/mod/current_profile"
+[ "$(rv)" = 'auto/auto auto/auto ' ] || fail "outside Smart the measured chain was used: $(rv)"
+s="$(nt status)"; has "$s" 'nt|win|wifi|bbr|fq|0|0'; has "$s" 'nt|smart|0|wifi|0'
+echo smart > "$T/mod/current_profile"
+o="$(nt revert)"
+has "$o" 'nt|result|reverted|reverted|none'
+[ ! -e "$T/st/win_wifi" ] || fail 'revert left the Smart winner'
+[ "$(cat "$F/q_wlan0")" = mq ] && [ "$(cat "$P/sys/net/ipv4/tcp_congestion_control")" = cubic ] || fail 'revert under Smart left live values'
+has "$o" 'nt|smart|1|wifi|0'
+rm -f "$T/mod/current_profile"
+
+# static: only the button runs it, one host, no worker, asbdiag and the CI lists carry it
+grep -q 'asb_nt_smart_win wifi q && return 0' "$ROOT/service.sh" && grep -q 'asb_nt_smart_win mobile q && continue' "$ROOT/service.sh" \
+  || fail 'the profile queue writers do not stand down for the Smart winner'
+grep -q 'asb_nt_smart_win wifi cc || asb_nt_smart_win mobile cc; } && case "$_rw_mode"' "$ROOT/service.sh" || fail 'the route watcher does not start for the Smart winner'
+grep -q 'Smart applies the tuned chain now' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag does not say whether Smart applies it'
+! grep -q 'asb_net_tune' "$ROOT/service.sh" "$ROOT/post-fs-data.sh" || fail 'started outside the button'
+[ "$(grep -c 'https://' "$S")" = 2 ] || fail 'a network address besides the speed host'
+grep -q 'sleep [0-9]*;\|while true' "$S" && fail 'a polling loop'
+grep -q 'asb_net_tune.sh status' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag section missing'
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+for wf in build-test build-release; do [ "$(grep -c 'runtime/asb_net_tune.sh' "$ROOT/.github/workflows/$wf.yml")" -ge 3 ] || fail "$wf.yml list"; done
+echo 'PASS net tune N7: tc-tested queues, vendor root kept, mirrored rounds, winner only beyond the spread, noise/tie kept, mobile needs the flag, link change restores, revert, per link kind, lock, hard limit; under Smart with auto keys the winner of the matching link kind is applied without a key, the profile value otherwise, a manual value wins'
+)
+
 _s5_psy() {
   rm -rf "$T/c"; mkdir -p "$T/c/psy/battery" "$T/c/psy/usb" "$T/c/st" "$T/bin"
   printf '[auto] inhibit-charge force-discharge\n' > "$T/c/psy/battery/charge_behaviour"
@@ -20812,6 +21163,43 @@ for w in 'asb_wifi_ps.sh want' 'asb_charge_extra.sh status' 'asb_own_tweaks.sh s
 done
 ! sed -n '/^# Plan stage 5: the new live keys/,/^SEC /p' "$ROOT/system/bin/asbdiag" | grep -Eq 'probe-|test-|[^_]tick|netid|ssid' || fail 'asbdiag stage 5 rows must only read'
 echo 'PASS goal presets X1/S4: first value kept, existing settings and offered values only, own values marked, hidden cards skipped, Live falls back to Off, reasons in the code, 13 languages, no percentages'
+)
+
+t_boot_clock_unset_timestamps_test39() (
+# test39: post-fs-data runs before the clock is set. An owner's asbdiag showed ts=1135145 (January
+# 1970) on ltpo_bind/mmfeed_bind and Zygisk policy generation 1135145, below the generations an
+# earlier boot wrote. A time before 2020 is logged as ts=0 with the uptime beside it, and a policy
+# generation written then is the stored one plus one - never lower. With a set clock both stay.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL boot clock unset timestamps: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/st" "$T/mod/config" "$T/mod/zygisk" "$T/z" "$T/run"
+printf '#!/bin/sh\n[ "$1" = +%%s ] && { cat "$FAKE_DATE"; exit 0; }\nexec /bin/date "$@"\n' > "$T/bin/date"; chmod +x "$T/bin/date"
+printf '1135145.42 99\n' > "$T/uptime"
+for f in asb_ltpo_apply.sh asb_mmfeed_apply.sh; do
+  sed -n '/^_log() {/,/^}/p' "$ROOT/runtime/$f" > "$T/log.sh"
+  grep -q '1577836800' "$T/log.sh" || fail "$f: _log has no clock guard"
+  echo 1135145 > "$T/fd"; rm -f "$T/st/m.log"
+  PATH="$T/bin:$PATH" FAKE_DATE="$T/fd" STATE_DIR="$T/st" MOUNTS_LOG="$T/st/m.log" ASB_PROC_UPTIME="$T/uptime" \
+    sh -c '. "$1"; _log action=ltpo_bind result=applied' _ "$T/log.sh"
+  grep -qx 'ts=0 up=1135145 action=ltpo_bind result=applied' "$T/st/m.log" || fail "$f before the clock: $(cat "$T/st/m.log")"
+  echo 1796744470 > "$T/fd"; rm -f "$T/st/m.log"
+  PATH="$T/bin:$PATH" FAKE_DATE="$T/fd" STATE_DIR="$T/st" MOUNTS_LOG="$T/st/m.log" sh -c '. "$1"; _log action=x' _ "$T/log.sh"
+  grep -qx 'ts=1796744470 action=x' "$T/st/m.log" || fail "$f with the clock set: $(cat "$T/st/m.log")"
+done
+printf 'zygisk_enabled=1\nzygisk_mode=observer\nzygisk_launch=1\n' > "$T/mod/config/governor.conf"
+printf 'v=2\ngen=1796744000\nobserver=0\n' > "$T/mod/zygisk/policy"
+z() { PATH="$T/bin:$PATH" FAKE_DATE="$T/fd" ASB_ZYGISK_MODDIR="$T/mod" ASB_ZYGISK_DIR="$T/z/zo" ASB_ZYGISK_RUN_DIR="$T/run" sh "$ROOT/runtime/asb_zygisk.sh" sync; }
+echo 1135145 > "$T/fd"
+out="$(z)"
+case "$out" in *'policy=written gen=1796744001 '*) ;; *) fail "policy before the clock: $out" ;; esac
+grep -qx 'gen=1796744001' "$T/mod/zygisk/policy" || fail "stored generation: $(cat "$T/mod/zygisk/policy")"
+printf 'zygisk_enabled=1\nzygisk_mode=observer\nzygisk_launch=1\nzygisk_ledger=1\n' > "$T/mod/config/governor.conf"
+echo 1796745000 > "$T/fd"
+out="$(z)"
+case "$out" in *'policy=written gen=1796745000 '*) ;; *) fail "policy with the clock set: $out" ;; esac
+echo "PASS boot clock unset timestamps: ltpo/mmfeed log ts=0 with the uptime before the clock is set (the real time after), a Zygisk policy generation never goes back"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

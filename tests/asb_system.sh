@@ -6373,6 +6373,22 @@ _core_call_line="$(grep -nF '  asb_apply_deferred_core_boot' "$SERVICE" | tail -
 [ -n "$_core_line" ] && [ -n "$_core_call_line" ] && [ "$_core_call_line" -gt "$_core_line" ] && [ "$_core_line" -gt "$_pb_line" ] || fail 'deferred core policy is not boot-complete gated'
 need "$SERVICE" 'asb_timeline_mark post_boot_bgtrim_begin'
 need "$SERVICE" 'asb_timeline_mark post_boot_bgtrim_complete'
+# test39: a CPH2691 timeline had 63 s between the audio restore and post_boot_bgtrim_begin with
+# nothing stamped in between - each of the three owners there gets a begin/complete pair, in order.
+awk '
+  /asb_timeline_mark post_boot_audio_user_policy_complete/ { a = NR }
+  /asb_timeline_mark post_boot_gms_freeze_begin/ { fb = NR }
+  /sh "\$MODDIR\/runtime\/asb_gms_freeze.sh" >\/dev\/null 2>&1/ { f = NR }
+  /asb_timeline_mark post_boot_gms_freeze_complete/ { fc = NR }
+  /asb_timeline_mark post_boot_gms_trim_begin/ { tb = NR }
+  /sh "\$MODDIR\/runtime\/asb_gms_trim.sh" >\/dev\/null 2>&1/ { t = NR }
+  /asb_timeline_mark post_boot_gms_trim_complete/ { tc = NR }
+  /asb_timeline_mark post_boot_system_tweaks_begin/ { sb = NR }
+  /sh "\$MODDIR\/runtime\/asb_system_tweaks.sh" >\/dev\/null 2>&1/ { s = NR }
+  /asb_timeline_mark post_boot_system_tweaks_complete/ { sc = NR }
+  /asb_timeline_mark post_boot_bgtrim_begin/ { b = NR }
+  END { exit !(a && a < fb && fb < f && f < fc && fc < tb && tb < t && t < tc && tc < sb && sb < s && s < sc && sc < b) }
+' "$SERVICE" || fail 'gms freeze/gms trim/system tweaks are not each stamped begin/complete between the audio restore and BG_TRIM'
 need "$SERVICE" 'ASB_TIMELINE_ENABLED=1'
 absent "$SERVICE" 'ASB_TIMELINE_DEBUG'
 absent "$SERVICE" '_asb_timeline_seq'
@@ -8017,7 +8033,7 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-_helpers='runtime/asb_io_scheduler.sh runtime/asb_active_efficiency_envelope.sh runtime/asb_boot_timeline.sh runtime/asb_debug_support.sh runtime/asb_page_export.sh runtime/asb_kernel_controls.sh runtime/asb_wakeup_blocker.sh runtime/asb_stock_policy.sh runtime/asb_overlay_guard.sh runtime/asb_wifi_fallback.sh runtime/asb_probe.sh runtime/asb_battery_saver.sh runtime/asb_maintenance.sh runtime/asb_private_dns.sh runtime/asb_ui_scale.sh runtime/asb_readouts.sh runtime/asb_app_card.sh runtime/asb_charge_extra.sh runtime/asb_goal_presets.sh runtime/asb_own_tweaks.sh runtime/asb_wifi_ps.sh runtime/asb_package_state.sh runtime/asb_heytap_mcs.sh runtime/asb_art_compile.sh runtime/asb_documentsui_fix.sh runtime/asb_junk_cleanup.sh runtime/asb_pressure_snapshot.sh runtime/asb_soter_fix.sh runtime/asb_screenshot_policy.sh runtime/asb_camera_tools.sh runtime/asb_module_desc.sh tools/asb_kernel_uv_coexist.sh tools/asb_device_info.sh'
+_helpers='runtime/asb_io_scheduler.sh runtime/asb_active_efficiency_envelope.sh runtime/asb_boot_timeline.sh runtime/asb_debug_support.sh runtime/asb_page_export.sh runtime/asb_kernel_controls.sh runtime/asb_wakeup_blocker.sh runtime/asb_stock_policy.sh runtime/asb_overlay_guard.sh runtime/asb_wifi_fallback.sh runtime/asb_probe.sh runtime/asb_battery_saver.sh runtime/asb_maintenance.sh runtime/asb_private_dns.sh runtime/asb_ui_scale.sh runtime/asb_readouts.sh runtime/asb_net_tune.sh runtime/asb_app_card.sh runtime/asb_charge_extra.sh runtime/asb_goal_presets.sh runtime/asb_own_tweaks.sh runtime/asb_wifi_ps.sh runtime/asb_package_state.sh runtime/asb_heytap_mcs.sh runtime/asb_art_compile.sh runtime/asb_documentsui_fix.sh runtime/asb_junk_cleanup.sh runtime/asb_pressure_snapshot.sh runtime/asb_soter_fix.sh runtime/asb_screenshot_policy.sh runtime/asb_camera_tools.sh runtime/asb_module_desc.sh tools/asb_kernel_uv_coexist.sh tools/asb_device_info.sh'
 fail() { echo "FAIL workflow executable modes: $*" >&2; exit 1; }
 
 for WF in "$ROOT/.github/workflows/build-test.yml" "$ROOT/.github/workflows/build-release.yml"; do
@@ -10292,9 +10308,13 @@ blk = s[s.rindex('(\n', 0, i):s.index(') &', i)]
 assert 'until [ "$(getprop sys.boot_completed)" = "1" ]' in blk and 'for _mdw in 300 900 1800; do' in blk and 'while' not in blk
 h = open(sys.argv[2], encoding='utf-8').read()
 z = h[h.index("if (/^zygisk_/.test(key)) {"):h.index("return;", h.index("if (/^zygisk_/.test(key)) {"))]
-assert "asb_module_desc.sh') + ' refresh" in z
+assert 'asbModuleDescRefresh();' in z and 'await asbModuleDescRefresh' not in h
 f = h[h.index('async function zygiskHeaderRead()'):h.index('\n}\n', h.index('async function zygiskHeaderRead()'))]   # webui-perf B4: the read behind zygiskHeaderRefresh
-assert 'if (!_asbModuleDescSynced) {' in f and "asb_module_desc.sh') + ' refresh" in f and f.index('zygiskHeaderPublish(d);') < f.index('_asbModuleDescSynced = true')
+assert 'if (!_asbModuleDescSynced) {' in f and 'asbModuleDescRefresh();' in f and f.index('zygiskHeaderPublish(d);') < f.index('_asbModuleDescSynced = true')
+# test39: the refresh never holds the page (2626 ms through ksu.exec on an owner's phone).
+g = h[h.index('function asbModuleDescRefresh() {'):h.index('\n}\n', h.index('function asbModuleDescRefresh() {'))]
+assert "asb_module_desc.sh') + ' refresh" in g and 'runAsync(cmd' in g and "run('( ' + cmd + ' ) </dev/null >/dev/null 2>&1 &'" in g, g
+assert h.count("/runtime/asb_module_desc.sh') + ' refresh") == 1
 PY
 grep -nE '^[[:space:]]*#|[[:space:]]#[[:space:]]' "$H" | grep -v '^1:#!' && fail 'comments in module shell code'
 echo 'PASS module desc zygisk: "[Smart Mode 🤖 active ✅]   [Zygisk 🧩 connected ✅]", the collector link verdict (a non-empty state file alone is never connected; 277 refused frames read rejected), one wording in every writer, old-format lines replaced, unchanged refresh writes nothing, bounded 10 s settle after boot, profile writer appends it, WebUI refresh once per session'
@@ -13580,6 +13600,16 @@ printf '%s\n' 'SuspendControl.FailedSuspendDelay|352000|537' > "$T/wlt"
 o="$(run)"
 printf '%s\n' "$o" | grep -q 'mostly succeed\|0 failed of 0\|SLEEP IS FAILING' && fail "fresh boot read as a verdict: $o"
 printf '%s\n' "$o" | grep -q "sleep attempts: none yet since this boot; Android's FailedSuspendDelay 352 s / 537x covers the time since the last unplug" || fail "fresh boot line: $o"
+# 3c. test39: 9 min after a reboot an owner report said SLEEP IS FAILING from a 959 s back-off in a
+# wakelock snapshot taken before the boot, with 0 suspend attempts this boot. A snapshot older than
+# the boot is not a verdict; one taken in this boot still is.
+printf '%s\n' 'SuspendControl.FailedSuspendDelay|959000|1555' > "$T/wlt"; touch -d '2001-01-01 00:00:00' "$T/wlt"
+o="$(run)"
+printf '%s\n' "$o" | grep -q 'SLEEP IS FAILING' && fail "a previous boot's back-off failed a fresh boot: $o"
+printf '%s\n' "$o" | grep -q "sleep attempts: none yet since this boot; Android's FailedSuspendDelay 959 s / 1555x" || fail "fresh boot with an old snapshot: $o"
+touch "$T/wlt"
+o="$(run)"
+printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING:; Android waited 959 s after 1555 failed attempts' || fail "this boot's own long back-off lost its verdict: $o"
 # 4. Nothing failing and no back-off: silent.
 echo 0 > "$T/ss/fail"; : > "$T/wlt"
 [ -z "$(run)" ] || fail "spoke with nothing to say: $(run)"
