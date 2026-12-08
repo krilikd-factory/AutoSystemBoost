@@ -92,6 +92,19 @@ _pick_for() {
   case "$_pk_v" in ''|*[!a-z0-9_]*) return 1 ;; auto) _cfg "$1"; return 0 ;; esac
   printf '%s' "$_pk_v"
 }
+# Plan N7 under Smart: with the link kind's key AND the global one on "auto", the chain
+# asb_net_tune.sh measured best for this kind (net_tune/win_<kind>: ramp|queue) is Smart's
+# choice; nothing measured for the kind -> the profile's value as before. A value the user set
+# wins; outside the Smart profile the file is not read. Same passes and route events as the rest.
+_tuned_for() {
+  [ "$(tr -d ' \t\r\n' 2>/dev/null < "$MODDIR/current_profile")" = smart ] || return 1
+  case "$2" in wifi|mobile) : ;; *) return 1 ;; esac
+  _tf_r="$(head -n 1 "${ASB_NT_DIR:-/data/adb/asb/net_tune}/win_$2" 2>/dev/null)"
+  case "$_tf_r" in *\|*) : ;; *) return 1 ;; esac
+  case "$1" in net_congestion) _tf_v="${_tf_r%%\|*}" ;; net_qdisc) _tf_v="${_tf_r#*\|}" ;; *) return 1 ;; esac
+  case "$_tf_v" in ''|*[!a-z0-9_]*) return 1 ;; esac
+  printf '%s' "$_tf_v"
+}
 _resolve_for() {
   _rk_base="$1"; _rk_kind="$2"
   _pick_for "$_rk_base" "$_rk_kind" && return 0
@@ -100,10 +113,9 @@ _resolve_for() {
     wifi)   _rk_v="$(_cfg "${_rk_base}_wifi")" ;;
     mobile) _rk_v="$(_cfg "${_rk_base}_mobile")" ;;
   esac
-  case "$_rk_v" in
-    ''|auto) _cfg "$_rk_base" ;;   # per-interface auto defers to the global key
-    *)       printf '%s' "$_rk_v" ;;
-  esac
+  case "$_rk_v" in ''|auto) _rk_v="$(_cfg "$_rk_base")" ;; esac   # per-interface auto defers to the global key
+  case "$_rk_v" in ''|auto) _tuned_for "$_rk_base" "$_rk_kind" && return 0 ;; esac
+  printf '%s' "$_rk_v"
 }
 
 # Does this kernel take a per-route congestion algorithm? Probe once against the real
@@ -221,8 +233,34 @@ if [ "$_congctl_ok" = "1" ]; then
     case "$_pv" in ''|*=unsupported) _out="$_out cc[$_pk]=$_pw-pending" ;; esac
   done
 fi
+# No global choice, but a per-link one may still need the global switch as fallback.
+_global_fallback() {
+  [ "$_congctl_ok" != "1" ] || return 0
+  _act="$(_active_dev)"
+  [ -n "$_act" ] || return 0
+  _akind="$(_iface_kind "$_act")"
+  _want="$(_resolve_for net_congestion "$_akind")"
+  case "$_want" in
+    ''|auto) : ;;
+    *) case " $_avail " in
+         *" $_want "*)
+           # Name the kind, not "active": the verdict mapper keys on wifi/mobile,
+           # and an anonymous token meant the badge stayed "not_applied" while the
+           # link really did get its algorithm through the global switch.
+           _sysctl_w net.ipv4.tcp_congestion_control "$_want" && \
+             _out="$_out cc[$_akind:$_act]=$_want(global-fallback)" ;;
+       esac ;;
+  esac
+}
+
 # A new route (Wi-Fi rejoined, mobile data re-attached) arrives without our congctl;
 # the route watcher calls this mode to put it back without redoing everything else.
+# Plan N7: on a kernel without per-route congctl the per-link ramp reaches the link that just
+# became active only through the global switch - which this mode skipped, so a Wi-Fi and a
+# mobile choice were swapped only at boot. The fallback is one sysctl write, no route event.
+if [ "$ASB_NET_MODE" = routes ]; then
+  case "$(_cfg net_congestion)" in ''|auto) _global_fallback ;; esac
+fi
 [ "$ASB_NET_MODE" = routes ] && exit 0
 
 # Global setting: the only option when the kernel has no congctl, and still the right
@@ -230,25 +268,7 @@ fi
 _cc="$(_cfg net_congestion)"
 case "$_cc" in
   ''|auto)
-    # No global choice, but a per-link one may still need the global switch as fallback.
-    if [ "$_congctl_ok" != "1" ]; then
-      _act="$(_active_dev)"
-      if [ -n "$_act" ]; then
-        _akind="$(_iface_kind "$_act")"
-        _want="$(_resolve_for net_congestion "$_akind")"
-        case "$_want" in
-          ''|auto) : ;;
-          *) case " $_avail " in
-               *" $_want "*)
-                 # Name the kind, not "active": the verdict mapper keys on wifi/mobile,
-                 # and an anonymous token meant the badge stayed "not_applied" while the
-                 # link really did get its algorithm through the global switch.
-                 _sysctl_w net.ipv4.tcp_congestion_control "$_want" && \
-                   _out="$_out cc[$_akind:$_act]=$_want(global-fallback)" ;;
-             esac ;;
-        esac
-      fi
-    fi
+    _global_fallback
     ;;
   *)
     case " $_avail " in

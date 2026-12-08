@@ -155,18 +155,25 @@ krk_ev_checks() {
     echo "vendor_modules|not_run|no modules.load list"
   else
     _ke_have="$(cut -d' ' -f1 "$_ke_r/proc/modules" 2>/dev/null | tr '\n' ' ')"
-    _ke_miss=""; _ke_mc=0
+    _ke_miss=""; _ke_mc=0; _ke_skip=0
+    _ke_wl=""; for _ke_f in "$_ke_r"/sys/class/net/wlan*; do [ -e "$_ke_f" ] && _ke_wl=1; done
     for _ke_m in $(printf '%s\n' $_ke_want | sort -u); do
-      case " $_ke_have " in *" $_ke_m "*) ;; *) _ke_mc=$((_ke_mc+1)); [ "$_ke_mc" -le 5 ] && _ke_miss="$_ke_miss $_ke_m" ;; esac
+      case " $_ke_have " in *" $_ke_m "*) continue ;; esac
+      case "_${_ke_m}_" in *_test_*|*_tests_*|*_selftest_*|*_kunit_*) _ke_skip=$((_ke_skip+1)); continue ;; esac
+      [ -n "$_ke_wl" ] && case "$_ke_m" in *wlan*|qca_cld*|icnss*|cnss*) _ke_skip=$((_ke_skip+1)); continue ;; esac
+      _ke_mc=$((_ke_mc+1)); [ "$_ke_mc" -le 5 ] && _ke_miss="$_ke_miss $_ke_m"
     done
     _ke_n="$(printf '%s\n' $_ke_want | sort -u | grep -c .)"
     _ke_sym="$(dmesg 2>/dev/null | grep -cE 'disagrees about version of symbol|Unknown symbol|version magic')"
+    _ke_sk=""; [ "$_ke_skip" -gt 0 ] && _ke_sk=", $_ke_skip test/WLAN not needed"
     if [ "$_ke_mc" -eq 0 ] && [ "${_ke_sym:-0}" -eq 0 ]; then
-      echo "vendor_modules|passed|$_ke_n of $_ke_n loaded"
+      echo "vendor_modules|passed|$((_ke_n - _ke_skip)) of $_ke_n loaded$_ke_sk"
     elif [ "$_ke_mc" -eq 0 ]; then
-      echo "vendor_modules|failed|$_ke_n of $_ke_n loaded, ${_ke_sym} symbol errors in dmesg"
+      echo "vendor_modules|failed|$((_ke_n - _ke_skip)) of $_ke_n loaded$_ke_sk, ${_ke_sym} symbol errors in dmesg"
+    elif [ "${_ke_sym:-0}" -gt 0 ]; then
+      echo "vendor_modules|failed|$_ke_mc of $_ke_n not loaded:$_ke_miss, ${_ke_sym} symbol errors in dmesg"
     else
-      echo "vendor_modules|failed|$_ke_mc of $_ke_n not loaded:$_ke_miss, ${_ke_sym:-0} symbol errors in dmesg"
+      echo "vendor_modules|partial|$_ke_mc of $_ke_n not loaded:$_ke_miss$_ke_sk, 0 symbol errors in dmesg"
     fi
   fi
   _ke_touch="$(awk '/^I:/ { abs = "" } /^B: ABS=/ { sub(/^B: ABS=/, ""); n = split($0, w, " "); abs = w[n] }
@@ -4193,7 +4200,7 @@ else
   P "  Power Stats HAL      : not found (no VINTF declaration, no iio energy rails) - read-only check"
 fi
 # end evolution plan
-P "  optional forks       : $(_rget fork_budget_hour /dev/.asb/state 2>/dev/null) this hour (budget 240), $(_rget fork_budget_skips /dev/.asb/state 2>/dev/null) skipped (budget or camera), $(_rget fork_budget_total /dev/.asb/state 2>/dev/null) since start · top-app answers with only a keyboard: $(_rget probe_topapp_keyboard_only /dev/.asb/state 2>/dev/null)"
+P "  optional forks       : $(_rget fork_budget_hour /dev/.asb/state 2>/dev/null) this hour (budget 240), $(_rget fork_budget_skips /dev/.asb/state 2>/dev/null) skipped (budget or camera), $(_rget fork_budget_total /dev/.asb/state 2>/dev/null) since start, first-hour probes $(_rget fork_early_probes /dev/.asb/state 2>/dev/null)/60 ($(_rget fork_early_skips /dev/.asb/state 2>/dev/null) skipped) · top-app answers with only a keyboard: $(_rget probe_topapp_keyboard_only /dev/.asb/state 2>/dev/null)"
 _scg="$(_rget smart_cold_guard /dev/.asb/state 2>/dev/null)"
 [ "$_scg" = 1 ] && NOTE "cold battery under 40 %: Smart holds the CPU peaks down until it warms up or charges (smart_cold_guard=$(cfg smart_cold_guard))"
 _scl="$(_rget ses_climate /dev/.asb/state 2>/dev/null)"
@@ -4773,7 +4780,16 @@ if [ -z "$_sf_who" ] && [ "$_sf_fsd_n" -gt 0 ]; then
 fi
 _sf_bad=0
 [ "$_sf_fail" -ge 50 ] && [ $(( _sf_fail * 10 )) -ge $(( _sf_ok + _sf_fail )) ] && _sf_bad=1
-[ "$_sf_fsd_s" -ge 900 ] && _sf_bad=1
+# test39: an owner report 9 min after boot said SLEEP IS FAILING from a 959 s FailedSuspendDelay
+# while the kernel had made 0 suspend attempts this boot - the snapshot was from the previous boot.
+# Android's back-off alone decides only once this boot has tried to sleep or the snapshot is its own.
+_sf_fsd_cur=0
+_sf_wm="$(stat -c %Y "$_swt" 2>/dev/null)"; _sf_now="$(date +%s 2>/dev/null)"; _sf_up="$(cut -d. -f1 /proc/uptime 2>/dev/null)"
+case "$_sf_wm:$_sf_now:$_sf_up" in
+  *[!0-9:]*|:*|*::*|*:) ;;
+  *) [ "$_sf_wm" -ge $(( _sf_now - _sf_up )) ] && _sf_fsd_cur=1 ;;
+esac
+if [ "$_sf_fsd_s" -ge 900 ] && { [ $(( _sf_ok + _sf_fail )) -gt 0 ] || [ "$_sf_fsd_cur" = 1 ]; }; then _sf_bad=1; fi
 if [ "$_sf_bad" = 1 ]; then
   _sf_l="SLEEP IS FAILING:"
   [ "$_sf_fail" -gt 0 ] && _sf_l="$_sf_l $_sf_fail of $(( _sf_ok + _sf_fail )) suspend attempts failed"
@@ -6141,6 +6157,11 @@ NOTE "KRILIKD features (Y2): $(if [ -r /sys/kernel/krilikd/caps ]; then sed -n '
 # Only reads here: no probe or test is run, the network rows carry no network id.
 NOTE "Wi-Fi power save Live (N4): mode=$(cfg wifi_powersave) · $(_s3h asb_wifi_ps.sh want)"
 NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(_s3h asb_readouts.sh line-status | tr ' ' '\n' | grep '^line|pick|' | tr '\n' ' ')"
+# Plan N7: the last best-chain search per link kind (button only): epoch|verdict|reason|ramp|queue|
+# kbit/s|ms in force, then kept, and the chains tried. No address, network name or interface.
+# win|kind|ramp|queue|Smart applies ramp|queue; smart|1 = the Smart profile, then the link now and whether its tuned chain is in force.
+_s3nt="$(_s3h asb_net_tune.sh status | tr ' ' '\n')"
+NOTE "best network chain (N7): $(printf '%s\n' "$_s3nt" | grep -E '^nt\|(last|revertable|win)\|' | tr '\n' ' ')· $(printf '%s\n' "$_s3nt" | sed -n 's/^nt|smart|1|\([a-z]*\)|1$/Smart applies the tuned chain now (\1)/p; s/^nt|smart|1|\([a-z]*\)|0$/Smart: no tuned chain in force for \1, profile value/p; s/^nt|smart|0|.*/not Smart: a tuned chain only where applied as a setting/p')"
 NOTE "charging pause and quiet night charging (B2/B6): $(_s3h asb_charge_extra.sh status)"
 NOTE "night dim (E4): mode=$(cfg feel_night_dim) · Extra dim now $(settings get secure reduce_bright_colors_activated 2>/dev/null) · $([ -f /data/adb/asb/night_dim.ledger ] && echo 'held by ASB' || echo 'not held')"
 NOTE "back gesture and status bar (I4): left=$(cfg ui_back_left) right=$(cfg ui_back_right) icons=$(cfg ui_statusbar_icons) · live $(settings get secure back_gesture_inset_scale_left 2>/dev/null)/$(settings get secure back_gesture_inset_scale_right 2>/dev/null)"
@@ -6612,7 +6633,7 @@ if [ -r "$_kcaps" ]; then
   SEC "10b. KRILIKD DEVICE EVIDENCE  (kernel plan N1: the ten checks a build needs to be marked known-good)"
   _ke_sid="$(sed -n 's/^stack_id=//p' "$_kcaps" | head -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
   _ke_res="$(krk_ev_checks)"
-  _ke_bad=""
+  _ke_bad=""; _ke_part=""
   _ke_ifs="$IFS"; IFS='
 '
   for _ke_l in $_ke_res; do
@@ -6620,12 +6641,17 @@ if [ -r "$_kcaps" ]; then
 $_ke_l
 EOF_KE
     P "  $(printf '%-15s %-8s %s' "$_ke_n" "$_ke_s" "$_ke_d")"
-    [ "$_ke_s" = passed ] || _ke_bad="${_ke_bad:+$_ke_bad, }$_ke_n"
+    case "$_ke_s" in
+      passed) ;;
+      partial) _ke_part="${_ke_part:+$_ke_part, }$_ke_n" ;;
+      *) _ke_bad="${_ke_bad:+$_ke_bad, }$_ke_n" ;;
+    esac
   done
   IFS="$_ke_ifs"
-  if [ -z "$_ke_bad" ]; then
+  [ -n "$_ke_part" ] && NOTE "Partly passed: $_ke_part. Some vendor modules of this firmware are not loaded, with no symbol or version-magic error in dmesg - usual on a stock-like kernel that does not need them; not a failure. KRILIKD still counts it as not passed for known-good."
+  if [ -z "$_ke_bad" ] && [ -z "$_ke_part" ]; then
     NOTE "All ten passed on stack $_ke_sid. To mark this build known-good, paste the evidence_json line into KRILIKD's 'Mark build as known-good' (device_validation); it is matched to the build by stack_id."
-  else
+  elif [ -n "$_ke_bad" ]; then
     NOTE "Not passed: $_ke_bad. The build stays boot-only until every check passes (a not_run check needs its condition, e.g. a SIM, then a new report)."
   fi
   P "  evidence_json: $(krk_ev_json "$_ke_res" "$_ke_sid")"

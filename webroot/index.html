@@ -452,10 +452,12 @@ body.live-active .page:not(.live-page) .dot::after, body.live-active .page:not(.
  * rapid navigation made WebView occasionally leave the reopened header on a stale frame.
  * webui-perf N2: only the page in front runs - an open Monitor under Settings, Device or
  * the report is open but covered, and its header kept animating (asb-top: asbNavSync). Not
- * while the manager is in the background (html.asb-hidden below). */
-html:not(.asb-hidden) .live-page.open.asb-top .logo-sphere-a, html:not(.asb-hidden) .live-page.open.asb-top .logo-sphere-b,
-html:not(.asb-hidden) .live-page.open.asb-top .logo-inner, html:not(.asb-hidden) .live-page.open.asb-top .app-name,
-html:not(.asb-hidden) .live-page.open.asb-top .dot, html:not(.asb-hidden) .live-page.open.asb-top .dot::after {
+ * while the manager is in the background (html.asb-hidden below). test39: nor at rest
+ * (html.asb-rest, asbRestWatch) - this rule outranked the rest pause, so the Monitor's status
+ * dots and logo kept pulsing on a page left untouched. */
+html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .logo-sphere-a, html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .logo-sphere-b,
+html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .logo-inner, html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .app-name,
+html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .dot, html:not(.asb-hidden):not(.asb-rest) .live-page.open.asb-top .dot::after {
   animation-play-state: running !important;
 }
 /* webui-perf N2 (B3): one rule for every page instead of the Monitor-only one above. The
@@ -491,6 +493,7 @@ html.asb-hidden *, html.asb-hidden *::before, html.asb-hidden *::after {
   .cfg-stagger > *, .profiles > * { animation: none !important; }
   .logo-sphere-a, .logo-sphere-b, .logo-inner { animation: none !important; }
   .pico-smart .ai-glow { animation: none !important; }
+  .dot, .dot::after { animation: none !important; }
 }
 @media (forced-colors: active) {
   .logo-sphere-a, .logo-sphere-b, .logo-frame-a, .logo-frame-b, .logo-inner { border-color: CanvasText !important; }
@@ -15007,6 +15010,80 @@ async function lcRun() {
   else { uiSound('error'); toast(T('lc_fail', 'The check did not finish') + ' (' + res + ')', 'err'); }
   _lc.o = await rdRun('line-status'); lcPaint(); rdEvidenceLoad();
 }
+/* N7: the best chain for this link, only from its button (runtime/asb_net_tune.sh). */
+let _nt = { busy:false, armed:0, plan:null, o:'', note:'' };
+function ntSh(a) { return 'sh ' + shQuote(MD + '/runtime/asb_net_tune.sh') + ' ' + a; }
+async function ntGet(a) { try { return ((await run(ntSh(a))) || {}).stdout || ''; } catch (e) { return ''; } }
+function ntRows(o, tag) { return rdLines(o, 'nt').filter(function (r) { return r[1] === tag; }); }
+function ntChain(cc, q, net) { return Topt(cc, 'net_congestion_' + net) + ' · ' + Topt(q, 'net_qdisc_' + net); }
+function ntNet(n) { return n === 'wifi' ? 'Wi-Fi' : T('nt_mobile', 'Mobile data'); }
+/* Link kinds whose measured chain Smart applies for key k. */
+function ntTuned(k) {
+  if (!_nt.o && !_nt.q) { _nt.q = 1; ntGet('status').then(function (o) { _nt.o = o; if (ntRows(o, 'win').length) cfgRender(); }); }
+  const d = /qdisc/.test(k) ? 6 : /cong/.test(k) ? 5 : 0;
+  return ntRows(_nt.o, 'win').filter(function (r) { return (d ? r[d] : r[5] + r[6]).indexOf('1') >= 0 && (k.split('_')[2] || r[2]) === r[2]; }).map(function (r) { return r[2]; });
+}
+function ntVal(kb, ms) { return (+kb > 0 ? bfxT('lc_mbps', '{n} Mbit/s', { n: (kb / 1000).toFixed(1) }) : '—') + ' · ' + (+ms > 0 ? bfxT('lc_ms', '{n} ms', { n: ms }) : '—'); }
+function ntCard(list) {
+  const card = rdCard(list, 'rdNt', 'congestion', T('nt_title', 'Best network chain'), T('nt_desc', ''));
+  const note = bfxEl('div', 'cfg-x4-extra'), so = bfxEl('span'), acts = bfxEl('div', 'bfx-actions'), b = bfxEl('button', 'bfx-btn bfx-primary'), rv = bfxEl('button', 'bfx-btn bfx-secondary');
+  note.id = 'rdNtNote'; so.id = 'rdNtSo'; so.className = 'cfg-smart-owner'; b.id = 'rdNtBtn'; rv.id = 'rdNtRevert'; b.type = rv.type = 'button'; rv.hidden = true;
+  b.onclick = function (e) { e.stopPropagation(); ntRun(); };
+  rv.onclick = function (e) { e.stopPropagation(); ntRun('revert'); };
+  acts.append(b, rv); card.append(so, note, acts);
+  ntPaint();
+  cfgInfLater('rd_nt', async function () { _nt.o = await ntGet('status'); ntPaint(); });
+}
+function ntPaint() {
+  const b = _el('rdNtBtn'), rv = _el('rdNtRevert'), rows = [], p = _nt.plan || [];
+  if (!b) return;
+  ntRows(_nt.o, 'last').forEach(function (l) {
+    const net = l[2], alt = ntRows(_nt.o, 'meas').filter(function (m) { return m[2] === net && m[10] !== '1' && +m[5] > 0; }).sort(function (x, y) { return y[5] - x[5]; })[0];
+    rows.push([ntNet(net), rdWhen(l[3])], [T('nt_r_' + l[5], l[5]), '']);
+    if (+l[8] > 0) rows.push([bfxT('nt_was', 'In force: {s}', { s: ntChain(l[6], l[7], net) }), ntVal(l[8], l[9])]);
+    if (l[4] === 'applied') rows.push([bfxT('nt_won', 'Chosen: {s}', { s: ntChain(l[10], l[11], net) }), ntVal(l[12], l[13])]);
+    else if (alt && +l[8] > 0) rows.push([bfxT('nt_alt', 'Best of the others: {s}', { s: ntChain(alt[3], alt[4], net) }), ntVal(alt[5], alt[7])]);
+  });
+  if (rows.length) rdRows('rdNt', rows);
+  _el('rdNtNote').textContent = _nt.note;
+  const so = _el('rdNtSo'), w = _selectedProfile === 'smart' ? ntTuned('net') : [];
+  so.hidden = !w.length; so.textContent = T('cfg_smart_tuned', 'SMART · TUNED') + ' · ' + w.map(ntNet).join(', '); so.title = T('cfg_smart_owner_tuned', '');
+  rv.hidden = !ntRows(_nt.o, 'revertable').some(function (r) { return r[2] === '1'; });
+  rv.textContent = T('nt_revert', 'Revert to before');
+  rv.disabled = b.disabled = _nt.busy;
+  b.classList.toggle('is-busy', _nt.busy);
+  b.textContent = _nt.busy ? bfxT('nt_running', 'Measuring {n} chains… up to {s} s', { n: p[3] || '…', s: p[7] || 90 })
+    : _nt.armed ? bfxT('nt_confirm', 'Mobile data: about {mb} MB. Tap again', { mb: p[6] }) : T('nt_run', 'Find the best network');
+}
+async function ntRun(cmd) {
+  if (_nt.busy) return;
+  const ok = _nt.armed && Date.now() - _nt.armed <= 8000 && _nt.plan && _nt.plan[2] === 'mobile', fail = function (why) { uiSound('error'); toast(T('nt_fail', 'The search did not finish') + ' (' + why + ')', 'err'); };
+  _nt.armed = 0; _nt.busy = true; ntPaint();
+  if (!cmd && !ok) {
+    const c = await ntGet('candidates'), p = ntRows(c, 'plan')[0], ql = ntRows(c, 'qdisc_locked')[0];
+    _nt.busy = false; _nt.plan = p || null;
+    _nt.note = ql ? bfxT('nt_qlocked', 'The queue of this link is set by the system ({q})', { q: ql[2] }) : '';
+    if (!p) fail((ntRows(c, 'result')[0] || [])[3]);
+    else if (+p[3] < 2) toast(T('nt_r_one_candidate', 'Nothing to compare'), 'warn');
+    else if (p[2] === 'mobile') _nt.armed = Date.now();
+    if (!p || +p[3] < 2 || p[2] === 'mobile') { ntPaint(); return; }
+    _nt.busy = true; ntPaint();
+  }
+  let r = null;
+  try { r = await asbRunDetached('nt', ntSh(cmd || ('run' + (ok ? ' --allow-mobile' : ''))), cmd ? 60000 : ((_nt.plan ? +_nt.plan[7] : 90) + 60) * 1000); } catch (e) { r = null; }
+  const out = (r && r.stdout) || '', res = ntRows(out, 'result')[0] || ['', '', 'failed', 'error'];
+  _nt.o = ntRows(out, 'host').length ? out : await ntGet('status');
+  if (res[2] === 'applied' || res[2] === 'reverted') {
+    let o = '';
+    try { o = ((await run("grep -E '^net_(congestion|qdisc)_(wifi|mobile)=' " + shQuote(MD + '/config/governor.conf'))) || {}).stdout || ''; } catch (e) { o = ''; }
+    o.split('\n').forEach(function (l) { const m = /^(net_\w+)=([a-z0-9_]+)$/.exec(l.trim()); if (m) _cfgVals[m[1]] = m[2]; });
+    _cfgLoadSig = '';
+    try { await loadNetResult(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  }
+  if (res[2] === 'applied' || res[2] === 'kept' || res[2] === 'reverted') toast(T('nt_r_' + res[3], res[3]), 'good'); else fail(res[3]);
+  _nt.busy = false; ntPaint();
+  if (res[2] === 'applied' || res[2] === 'reverted') { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
+}
 /* N6: what this link is, and which settings of this section act on it now. */
 const CP_KEYS = { wifi: ['net_congestion_wifi', 'net_qdisc_wifi', 'wifi_powersave', 'net_wifi_leave', 'wifi_scan_throttle', 'pdns_wifi', 'wifi_country'],
   mobile: ['net_congestion_mobile', 'net_qdisc_mobile', 'radio_policy_enable', 'night_modem_idle', 'net_lte_light', 'net_screen_off_lte', 'net_calls_2g', 'pdns_mobile'],
@@ -15094,6 +15171,7 @@ async function rdEvidenceLoad() { _x2 = await rdRun('evidence'); rdEvidencePaint
 function rdHook(list, g, s) {
   if (g === 'net' && !s && tweakProbeOk('conn_passport')) rdConnCard(list);
   if (g === 'net' && s === 'speed' && tweakProbeOk('line_check')) rdLineCard(list);
+  if (g === 'net' && s === 'speed' && tweakProbeOk('line_check')) ntCard(list);
   if (g === 'feel' && s === 'feel' && tweakProbeOk('refresh_rate')) rdRefreshCard(list);
   if (g === 'battery' && s === 'charging' && tweakProbeOk('battery_passport')) rdBattCard(list);
   if (g === 'ui' && s === 'services' && tweakProbeOk('mem_profile') && typeof s4Card === 'function') s4Card(list);
@@ -18543,6 +18621,8 @@ function soterBootText(f) {
   if (st === 'unlocked') return T('soter_boot_unlocked', 'phone unlocked - the first automatic pass starts after a short settle');
   if (st === 'skipped') {
     if (res === 'recent_manual') return T('soter_boot_recent_manual', 'not needed - a manual repair already completed in this boot');
+    /* test39: no SOTER data after the unlock - nothing to clear, the boot run only checks the services. */
+    if (res === 'nothing_to_repair') return T('soter_boot_nothing', 'not needed - no SOTER data to repair; the services were only checked');
     if (res === 'auto_off') return T('soter_boot_auto_off', 'cancelled - automatic repair was switched off');
     return res === 'no_boot' ? T('soter_boot_no_boot', 'skipped - Android did not finish booting') : T('soter_boot_no_unlock', 'skipped - the phone was not unlocked within 6 hours');
   }
@@ -18558,7 +18638,7 @@ function soterBootText(f) {
 function soterBootWarn(f) {
   const st = f.boot_state || 'none';
   if (st === 'waiting' || st === 'unlocked') return false;
-  if (st === 'skipped' && (f.boot_result === 'recent_manual' || f.boot_result === 'auto_off')) return false;
+  if (st === 'skipped' && (f.boot_result === 'recent_manual' || f.boot_result === 'auto_off' || f.boot_result === 'nothing_to_repair')) return false;
   return st !== 'done' || (f.boot_result !== 'done' && f.boot_result !== 'done_no_service');
 }
 function soterLang() { return String((typeof ASB_LANG === 'string' && ASB_LANG) || 'en').replace(/[^A-Za-z_-]/g, '').slice(0, 12) || 'en'; }
@@ -21432,7 +21512,7 @@ function cfgSmartOwner(it, cur) {
     'kernel_sched_autogroup','kernel_sched_child_runs_first','kernel_usb_autosuspend',
     'kernel_rt_boost','net_congestion','net_congestion_wifi','net_congestion_mobile',
     'net_qdisc','net_qdisc_wifi','net_qdisc_mobile'];
-  if (v === 'auto' && profileAuto.indexOf(it.key) >= 0) return 'profile';
+  if (v === 'auto' && profileAuto.indexOf(it.key) >= 0) return /^net_/.test(it.key) && ntTuned(it.key).length ? 'tuned' : 'profile';
   return null;
 }
 function cfgStatus(it, cur) {
@@ -22393,14 +22473,15 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       const so = document.createElement('span');
       so.className = 'cfg-smart-owner';
       const _smartLabel = _smartOwner === 'profile' ? 'cfg_smart_owner_profile' :
-        (_smartOwner === 'limit' ? 'cfg_smart_owner_limit' : 'cfg_smart_owner');
+        (_smartOwner === 'limit' ? 'cfg_smart_owner_limit' : _smartOwner === 'tuned' ? 'cfg_smart_tuned' : 'cfg_smart_owner');
       so.textContent = _smartLabel === 'cfg_smart_owner' ? 'SMART' : T(_smartLabel,
-        _smartOwner === 'profile' ? 'SMART · PROFILE' : 'SMART · LIMIT');
+        _smartOwner === 'profile' ? 'SMART · PROFILE' : _smartOwner === 'tuned' ? 'SMART · TUNED' : 'SMART · LIMIT');
       const _smartWhy = {
         dynamic:'Smart dynamically changes this live value within the mode you selected. Do not force it manually: that would fight the governor. Choose a manual value or another profile to take ownership back.',
         radio:'Smart performs this opted-in radio transition with screen and traffic state. Keep the policy enabled rather than repeatedly toggling it; turn it off or leave Smart to take ownership back.',
         thermal:'Smart may temporarily reduce a live value for thermal protection while preserving your requested setting. Leave Smart or choose Stock/manual to take ownership back.',
         profile:'Auto uses the value of the current Smart Battery/Balanced profile. Choose an explicit value or leave Smart for manual control.',
+        tuned:'Smart uses the chain measured best for this network type. Choose an explicit value, Revert or leave Smart to take ownership back.',
         limit:'Smart uses this as your fixed limit or guard. It does not choose a new value by itself; change the value or leave Smart to take ownership back.'
       };
       so.title = T(_smartOwner === 'profile' ? 'cfg_smart_profile' : 'cfg_smart_owner_' + _smartOwner, _smartWhy[_smartOwner]);
@@ -23480,7 +23561,7 @@ async function cfgSet(key, val, ctl) {
       if (/^zygisk_/.test(key)) {
         /* fix272: app processes read only the generated policy file, never governor.conf. */
         try { await run('sh ' + shQuote(MD + '/runtime/asb_zygisk.sh') + ' sync >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-        try { run('MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_module_desc.sh') + ' refresh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+        asbModuleDescRefresh();
         await zygiskHeaderRefresh(true);
         toast(cfgToastText(key, val) + (applyModeOf(key) === APPLY_NEXT
           ? T('t_cfg_next', ' \u00b7 restart the app') : T('t_cfg_live', ' \u00b7 applied')), cfgToastType(key));
@@ -29564,6 +29645,18 @@ function zygiskHeaderPublish(d) {
   if (old) card.replaceChild(deviceZygiskLink(d), old);
 }
 let _asbModuleDescSynced = false;
+/* test39: the module-card refresh rewrites module.prop and nothing on the page waits for it. Run
+ * through ksu.exec it held the page for 2626 ms on an owner's phone (input delay up to 1992 ms on
+ * the Monitor); now it goes out through spawn, or detached where the manager has no spawn. */
+function asbModuleDescRefresh() {
+  const cmd = 'MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_module_desc.sh') + ' refresh >/dev/null 2>&1';
+  try {
+    const p = (typeof asbSpawnUsable === 'function' && asbSpawnUsable())
+      ? runAsync(cmd, { tag: 'spawn:asb_module_desc_refresh', deadline: 20000 })
+      : run('( ' + cmd + ' ) </dev/null >/dev/null 2>&1 &', 'detached:asb_module_desc_refresh');
+    if (p && typeof p.catch === 'function') p.catch(function () {});
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+}
 /* webui-perf S3 (B4): one read for everyone who asks. The start-up warm-up and the header's
  * own first-paint refresh both asked; the second ask found the first running, queued a rerun,
  * and an opening spent four bridge calls on one status. A plain ask now joins the read in
@@ -29599,7 +29692,7 @@ async function zygiskHeaderRead() {
        * card still saying "waiting" from before the first app start does not outlive this. */
       if (!_asbModuleDescSynced) {
         _asbModuleDescSynced = true;
-        try { run('MODDIR=' + shQuote(MD) + ' sh ' + shQuote(MD + '/runtime/asb_module_desc.sh') + ' refresh >/dev/null 2>&1'); } catch (e2) {}
+        asbModuleDescRefresh();
       }
     }
   } catch (e) {

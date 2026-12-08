@@ -310,6 +310,7 @@ static int asb_smart_app_hint_from_pkg(const char *pkg) {
         { "minecraft",    ASB_APP_HEAVY  },
         { "roblox",       ASB_APP_HEAVY  },
         { ".browser",     ASB_APP_MEDIUM },
+        { "gallery",      ASB_APP_LIGHT  },   /* OEM galleries (com.oneplus.gallery, coloros.gallery3d): an old GPU latch left one in the game table */
         { NULL, 0 }
     };
     /* Case-insensitive: studios capitalise freely (com.ChillyRoom.DungeonShooter missed
@@ -518,6 +519,28 @@ static int asb_fork_budget_take(long now) {
     if (g_fork_camera || g_fork_budget_n >= ASB_FORK_BUDGET_H) { g_fork_budget_skips++; return 0; }
     g_fork_budget_n++;
     g_fork_budget_total++;
+    return 1;
+}
+/* test39: the first hour after boot. An OP15 boot capture forked 145 times in its first 71
+ * minutes against 22-104 an hour later in the day, while the phone was busy settling anyway.
+ * The frame, launch and multitasking probes are only measurements: in the first hour of uptime
+ * (CLOCK_BOOTTIME, published by the governor's tick in g_fork_uptime_s) they get 60 forks, unless
+ * a game, a benchmark or GAMING asks for them (g_fork_demand) - those keep the full budget. The
+ * app lookup is not a probe and keeps the plain budget. -1 = uptime not read yet (no early cap). */
+#define ASB_FORK_EARLY_S        3600
+#define ASB_FORK_EARLY_PROBES   60
+static long g_fork_uptime_s = -1;
+static int  g_fork_demand = 0, g_fork_early_n = 0;
+static unsigned long g_fork_early_skips = 0;
+static int asb_fork_probe_take(long now) {
+    int early = g_fork_uptime_s >= 0 && g_fork_uptime_s < ASB_FORK_EARLY_S;
+    if (early && !g_fork_demand && g_fork_early_n >= ASB_FORK_EARLY_PROBES) {
+        g_fork_early_skips++;
+        g_fork_budget_skips++;
+        return 0;
+    }
+    if (!asb_fork_budget_take(now)) return 0;
+    if (early) g_fork_early_n++;
     return 1;
 }
 static int asb_smart_is_ime_pkg(const char *p) {

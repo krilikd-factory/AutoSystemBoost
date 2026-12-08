@@ -506,10 +506,15 @@ asb_migrate_perf_thermal
   [ -f /data/adb/asb/lte_screenoff.saved ] || exit 0
   until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 5; done
   sleep 20
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lte_screenoff.sh" restore >/dev/null 2>&1
+  # test39: `boot`, not `restore` - a light-traffic record with "5G only when needed" on is kept
+  # (the light watcher decides); every other record is given back as before.
+  [ "$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lte_screenoff.sh" boot 2>/dev/null)" = kept ] && {
+    asb_log "lte_screenoff: boot kept LTE (light-traffic record, 5G only when needed is on)"
+    exit 0
+  }
   [ -f /data/adb/asb/lte_screenoff.saved ] && {
     sleep 60
-    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lte_screenoff.sh" restore >/dev/null 2>&1
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lte_screenoff.sh" boot >/dev/null 2>&1
   }
   asb_log "lte_screenoff: boot restore $([ -f /data/adb/asb/lte_screenoff.saved ] && echo pending || echo done)"
 ) &
@@ -1517,6 +1522,16 @@ asb_net_stock_get() {
   # $1 = STOCK_TCP_CC | STOCK_QDISC
   grep -E "^$1=" /data/adb/asb/net_stock.env 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r'
 }
+# Plan N7 under Smart: the chain the network button measured best for a link kind (cc or q) is
+# Smart's while its keys are auto. runtime/asb_net_apply.sh applies it; the profile writers here
+# stand down for that kind instead of writing the profile value first.
+asb_nt_smart_win() {
+  [ "$(tr -d ' \t\r\n' 2>/dev/null < "$MODDIR/current_profile")" = smart ] || return 1
+  _nsw="$(head -n 1 "/data/adb/asb/net_tune/win_$1" 2>/dev/null)"
+  case "$_nsw" in *\|*) : ;; *) return 1 ;; esac
+  case "$2" in cc) _nsw="${_nsw%%\|*}" ;; *) _nsw="${_nsw#*\|}" ;; esac
+  case "$_nsw" in ''|*[!a-z0-9_]*) return 1 ;; esac
+}
 
 apply_net() {
   asb_net_stock_capture
@@ -1540,6 +1555,7 @@ apply_net() {
               | head -1 | sed 's/.*=//' | tr -d ' \r')"
       case "$_plv" in ''|auto) : ;; *) _pl_qd=1 ;; esac
     done
+    { asb_nt_smart_win wifi q || asb_nt_smart_win mobile q; } && _pl_qd=1
     case "$_u_qd" in
       ''|auto)
         if [ "$_pl_qd" = "1" ]; then
@@ -1569,6 +1585,7 @@ apply_net() {
             | head -1 | sed 's/.*=//' | tr -d ' \r')"
     case "$_plv" in ''|auto) : ;; *) _pl_set=1 ;; esac
   done
+  { asb_nt_smart_win wifi cc || asb_nt_smart_win mobile cc; } && _pl_set=1
   case "$_u_cc" in
     ''|auto)
       if [ "$_pl_set" = "1" ]; then
@@ -1784,6 +1801,7 @@ apply_netif_qdisc() {
     tc qdisc replace dev "$_if" root fq >/dev/null 2>&1 || true
 }
 apply_wlan0_qdisc() {
+  asb_nt_smart_win wifi q && return 0
   if has tc && ip link show wlan0 >/dev/null 2>&1; then
     if [ "$ASB_PROFILE" = "performance" ]; then
       tc qdisc replace dev wlan0 root $_P_QDISC >/dev/null 2>&1 || apply_netif_qdisc wlan0
@@ -1798,6 +1816,7 @@ apply_mobile_qdisc() {
     _if="${_dev##*/}"
     case "$_if" in
       rmnet*|ccmni*)
+        asb_nt_smart_win mobile q && continue
         if has tc; then
           # noqueue links (modem-owned rmnet on current Qualcomm kernels) cannot take a
           # root qdisc at all - tc only answers "Operation not supported". Skip the two
@@ -4343,6 +4362,7 @@ case "$(grep -E '^[[:space:]]*net_congestion_(wifi|mobile)=' "$MODDIR/config/gov
   ?*) case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac ;;
 esac
 # Plan 4 L4 listens to the same route events.
+{ asb_nt_smart_win wifi cc || asb_nt_smart_win mobile cc; } && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
 [ -f /data/adb/asb/aa_wifi/on ] && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
 [ -f /data/adb/asb/pdns.watch ] && case "$_rw_mode" in auto|conservative|aggressive) : ;; *) _rw_mode=cc_only ;; esac
 # Plan N2: the per-network choice is made when a network is joined, by the same watcher.
@@ -4480,12 +4500,24 @@ esac
     asb_timeline_mark post_boot_audio_user_policy_complete
   fi
 
-  [ -f "$MODDIR/runtime/asb_gms_freeze.sh" ] && \
+  # test39: a CPH2691 timeline had 63 s between the audio restore and post_boot_bgtrim_begin
+  # with nothing stamped in between; each of these three owners gets its own begin/complete
+  # pair so the next timeline names the one that took the time.
+  if [ -f "$MODDIR/runtime/asb_gms_freeze.sh" ]; then
+    asb_timeline_mark post_boot_gms_freeze_begin
     sh "$MODDIR/runtime/asb_gms_freeze.sh" >/dev/null 2>&1
-  [ -f "$MODDIR/runtime/asb_gms_trim.sh" ] && \
+    asb_timeline_mark post_boot_gms_freeze_complete
+  fi
+  if [ -f "$MODDIR/runtime/asb_gms_trim.sh" ]; then
+    asb_timeline_mark post_boot_gms_trim_begin
     sh "$MODDIR/runtime/asb_gms_trim.sh" >/dev/null 2>&1
-  [ -f "$MODDIR/runtime/asb_system_tweaks.sh" ] && \
+    asb_timeline_mark post_boot_gms_trim_complete
+  fi
+  if [ -f "$MODDIR/runtime/asb_system_tweaks.sh" ]; then
+    asb_timeline_mark post_boot_system_tweaks_begin
     sh "$MODDIR/runtime/asb_system_tweaks.sh" >/dev/null 2>&1
+    asb_timeline_mark post_boot_system_tweaks_complete
+  fi
 
   if asb_feature_enabled BG_TRIM; then
     asb_timeline_mark post_boot_bgtrim_begin
@@ -4682,6 +4714,7 @@ esac
       unusable|aggressive) _asb_net_any=1 ;;
     esac
     [ -f /data/adb/asb/avoid_bad_wifi.prev ] && _asb_net_any=1
+    { asb_nt_smart_win wifi cc || asb_nt_smart_win wifi q || asb_nt_smart_win mobile cc || asb_nt_smart_win mobile q; } && _asb_net_any=1
     if [ "$_asb_net_any" = "1" ]; then
       sh "$MODDIR/runtime/asb_net_apply.sh" >/dev/null 2>&1
       asb_log "net settings re-asserted (post-boot)"
@@ -4704,6 +4737,7 @@ esac
       ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_private_dns.sh" apply >/dev/null 2>&1 & ) &
       case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
     fi
+    { asb_nt_smart_win wifi cc || asb_nt_smart_win mobile cc; } && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
     [ -f /data/adb/asb/aa_wifi/on ] && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
     [ -f /data/adb/asb/pdns.watch ] && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac
     grep -qE '^[[:space:]]*net_per_network=1' "$MODDIR/config/governor.conf" 2>/dev/null && case "$_asb_rt" in auto|conservative|aggressive) : ;; *) _asb_rt=cc_only ;; esac

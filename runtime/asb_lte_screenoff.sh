@@ -732,6 +732,19 @@ case "$1" in
     do_arm ;;
   apply)   do_apply ;;
   restore) do_disarm; do_light_stop; rm -f "$RETRYF" 2>/dev/null; do_restore ;;
+  # Boot (test39): a light-traffic record with "5G only when needed" still on is the policy's
+  # own choice, not a leftover - an owner boot restored 5G at 16:41:46 and the watcher took it
+  # away again at 16:49:35, eight minutes of 5G through the boot traffic and two modem mode
+  # switches. Keep LTE then; the light watcher (started at screen-on) gives 5G back on demand.
+  # Every other record - screen-off mode, light with the option off - is given back as before.
+  boot)
+    if [ -f "$SAVE" ] && [ "$(_saved_reason)" = light ] && [ "$(_cfg net_lte_light)" = "1" ] && [ ! -f "$UNSUP" ]; then
+      _log "boot: kept LTE (light-traffic record, 5G only when needed is on) - the light watcher decides"
+      echo kept
+    else
+      do_disarm; do_light_stop; rm -f "$RETRYF" 2>/dev/null; do_restore
+      echo restored
+    fi ;;
   status)
     printf 'enabled=%s\n' "$(_cfg net_screen_off_lte)"
     printf 'applied=%s\n' "$([ -f "$SAVE" ] && echo 1 || echo 0)"
@@ -754,6 +767,6 @@ case "$1" in
     _nm="$(_get_mask "$_ns")" || { echo unknown; exit 0; }
     if [ $(( _nm & NR_BIT )) -ne 0 ]; then echo yes; else echo no; fi
     ;;
-  *) echo "usage: $0 arm|apply|restore|screen_on|status|nr" >&2; exit 2 ;;
+  *) echo "usage: $0 arm|apply|restore|boot|screen_on|status|nr" >&2; exit 2 ;;
 esac
 exit 0
