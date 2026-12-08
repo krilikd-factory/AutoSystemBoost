@@ -186,6 +186,39 @@ _asb_publish_eq_bands() {
 # audio stack down and no momentary drop-out when the slider moves.
 _mode="${1:-all}"
 
+# V66 test40: the gain first. A slider move waited for the whole DSP pass (profile, Bluetooth
+# settings, dumpsys, every tunable) before the attach daemon heard of it: seconds per move. With
+# the DSP already on, the new gain goes out at once - requested and applied value, the heat
+# back-off for the route already published, the signal - and the full pass follows and corrects
+# it if the route or anything else moved. "gain N" (the WebUI, before the setting is written) does
+# only this; "dsp" does this, then everything else. With the DSP off, or no valid gain, nothing.
+_gain_fast() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$1" -ge 1 ] 2>/dev/null && [ "$1" -le 30 ] 2>/dev/null || return 1
+  [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = 1 ] || return 1
+  [ "$(getprop persist.vendor.asb.dsp.enable 2>/dev/null)" = 1 ] || return 1
+  [ -f /vendor/lib64/soundfx/libasbdsp.so ] || [ -f /vendor/lib/soundfx/libasbdsp.so ] || return 1
+  [ "$(_cfg audio_profile)" != eq_compat ] && [ "$(_cfg dsp_outputs)" != off ] || return 1
+  _gf_route="$(getprop persist.asb.dsp.route 2>/dev/null)"
+  case "$_gf_route" in speaker|wired|bt|call) : ;; *) _gf_route=speaker ;; esac
+  _gf_req=$(($1 * 100)); _gf_app="$_gf_req"; [ "$_gf_app" -gt 3000 ] && _gf_app=3000
+  if command -v asb_dsp_thermal_decide >/dev/null 2>&1; then
+    _gf_app="$(asb_dsp_thermal_decide "$_gf_req" "$_gf_route")"
+  fi
+  case "$_gf_app" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$(getprop persist.vendor.asb.dsp.gain_mb 2>/dev/null)" = "$_gf_app" ] && return 0
+  _persist persist.asb.dsp.gain_requested_mb "$_gf_req"
+  _persist persist.asb.dsp.gain_applied_mb "$_gf_app"
+  _dspp gain_mb "$_gf_app"
+  pkill -USR1 -f asb_dsp_attach 2>/dev/null || killall -USR1 asb_dsp_attach 2>/dev/null || true
+  return 0
+}
+if [ "$_mode" = gain ]; then
+  _gain_fast "${2:-}" && echo "applied: gain=${2} (live, gain only)"
+  exit 0
+fi
+[ "$_mode" = dsp ] && _gain_fast "$(_cfg dsp_loudness)"
+
 # "route-eq <route>": only the EQ bands of the output the music now plays on. Run by the DSP
 # route watcher (service.sh) after it published the new route; the watcher then wakes the attach
 # daemon, which hands the effect its parameters again (the bands are re-read). Exit 0 when a band

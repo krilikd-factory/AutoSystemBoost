@@ -6430,6 +6430,7 @@
   "nt_r_apply_mismatch": "未应用：内核未接受胜者；已恢复之前的设置",
   "nt_r_set_failed": "未完成：某个组合无法启用；已全部恢复",
   "nt_r_config_refused": "未应用：设置写入器拒绝了更改",
+  "nt_r_decide_failed": "未完成：无法比较测量结果；未做任何更改",
   "nt_r_one_candidate": "无可比较：此内核在这里没有其他加速或队列",
   "nt_r_reverted": "已恢复到第一次查找之前的值",
   "lr_sec_kpi": "📏 关键指标",

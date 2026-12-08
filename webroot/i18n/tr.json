@@ -6430,6 +6430,7 @@
   "nt_r_apply_mismatch": "Uygulanmadı: çekirdek kazananı kabul etmedi; önceki ayarlar geri geldi",
   "nt_r_set_failed": "Tamamlanmadı: bir seçenek etkinleştirilemedi; her şey geri alındı",
   "nt_r_config_refused": "Uygulanmadı: ayar yazıcısı değişikliği reddetti",
+  "nt_r_decide_failed": "Tamamlanmadı: ölçümler karşılaştırılamadı; hiçbir şey değiştirilmedi",
   "nt_r_one_candidate": "Karşılaştıracak bir şey yok: bu çekirdek burada başka hızlandırma veya kuyruk sunmuyor",
   "nt_r_reverted": "İlk aramadan önceki değerlere dönüldü",
   "lr_sec_kpi": "📏 Temel göstergeler",

@@ -6430,6 +6430,7 @@
   "nt_r_apply_mismatch": "Non appliqué : le noyau n'a pas accepté le gagnant ; les réglages précédents sont rétablis",
   "nt_r_set_failed": "Non terminé : une variante n'a pas pu être activée ; tout a été rétabli",
   "nt_r_config_refused": "Non appliqué : l'écriture des réglages a refusé la modification",
+  "nt_r_decide_failed": "Non terminé : les mesures n'ont pas pu être comparées ; rien n'a été modifié",
   "nt_r_one_candidate": "Rien à comparer : ce noyau n'offre ici aucune autre accélération ni file",
   "nt_r_reverted": "Retour aux valeurs d'avant la première recherche",
   "lr_sec_kpi": "📏 Chiffres clés",

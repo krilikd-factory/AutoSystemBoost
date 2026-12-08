@@ -6241,6 +6241,7 @@
   "nt_r_apply_mismatch": "Not applied: the kernel did not take the winner; the previous settings are back",
   "nt_r_set_failed": "Not finished: a candidate could not be set; everything was put back",
   "nt_r_config_refused": "Not applied: the settings writer refused the change",
+  "nt_r_decide_failed": "Not finished: the measurements could not be compared; nothing was changed",
   "nt_r_one_candidate": "Nothing to compare: this kernel offers no other ramp or queue here",
   "nt_r_reverted": "Back to the values from before the first search",
   "lr_sec_kpi": "📏 Key figures",

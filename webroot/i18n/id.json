@@ -6430,6 +6430,7 @@
   "nt_r_apply_mismatch": "Tidak diterapkan: kernel tidak menerima pemenang; pengaturan sebelumnya kembali",
   "nt_r_set_failed": "Tidak selesai: satu varian tidak bisa diaktifkan; semua dikembalikan",
   "nt_r_config_refused": "Tidak diterapkan: penulis pengaturan menolak perubahan",
+  "nt_r_decide_failed": "Tidak selesai: hasil pengukuran tidak dapat dibandingkan; tidak ada yang diubah",
   "nt_r_one_candidate": "Tidak ada pembanding: kernel ini tidak menawarkan percepatan atau antrean lain di sini",
   "nt_r_reverted": "Kembali ke nilai sebelum pencarian pertama",
   "lr_sec_kpi": "📏 Angka utama",

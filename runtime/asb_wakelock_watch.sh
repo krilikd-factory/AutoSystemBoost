@@ -345,9 +345,9 @@ _wl_hist_update() {
   mkdir -p "$D" 2>/dev/null
   _hn="$(date +%s 2>/dev/null)"
   case "$_hn" in ''|*[!0-9]*) return 0 ;; esac
-  printf '%s\n' "$_WL_BS" | awk -v map="$_map" -v bf="$WLBASE" -v now="$_hn" -v hf="$WLHIST.add" -v nb="$WLBASE.new" '
+  printf '%s\n' "$_WL_BS" | ASB_WL_MAP="$_map" awk -v bf="$WLBASE" -v now="$_hn" -v hf="$WLHIST.add" -v nb="$WLBASE.new" '
     BEGIN {
-      n = split(map, a, "\n")
+      n = split(ENVIRON["ASB_WL_MAP"], a, "\n")
       for (i = 1; i <= n; i++) if (split(a[i], b, " ") == 2) pkg[b[1]] = (pkg[b[1]] ? pkg[b[1]] "," : "") b[2]
       while ((getline ln < bf) > 0) { if (split(ln, f, " ") == 2 && f[2] ~ /^[0-9]+$/) base[f[1]] = f[2] + 0 }
       printf "" > hf; printf "" > nb
@@ -1114,10 +1114,10 @@ _wl_man_scan() {
   _wl_bs_load
   _wl_hist_update
   _week="$(_wl_hist_sum)"
-  { printf '%s\n' "$_WL_BS"; _wl_power_long_uids | sed 's/$/ L/'; } | awk -v map="$_map" -v week="$_week" '
-    BEGIN { n=split(map,a,"\n"); for(i=1;i<=n;i++) if(split(a[i],b," ")==2)
+  { printf '%s\n' "$_WL_BS"; _wl_power_long_uids | sed 's/$/ L/'; } | ASB_WL_MAP="$_map" ASB_WL_WEEK="$_week" awk '
+    BEGIN { n=split(ENVIRON["ASB_WL_MAP"],a,"\n"); for(i=1;i<=n;i++) if(split(a[i],b," ")==2)
               pkg[b[1]]=(pkg[b[1]] ? pkg[b[1]] "," : "") b[2]
-            n=split(week,a,"\n"); for(i=1;i<=n;i++) if(split(a[i],b," ")==2) wk[b[1]]=b[2]+0 }
+            n=split(ENVIRON["ASB_WL_WEEK"],a,"\n"); for(i=1;i<=n;i++) if(split(a[i],b," ")==2) wk[b[1]]=b[2]+0 }
     $2 == "L" { held[$1]=1; next }
     NF == 2 { secs[$1]=$2 }
     END { for(u in pkg) { n=split(pkg[u],pa,","); for(i=1;i<=n;i++) {
@@ -1134,8 +1134,8 @@ _wl_man_status() {
   # Candidate rows plus selected apps that have no current batterystats row.
   { printf '%s\n' "$_rows"; [ -s "$MAN" ] && cut -d'|' -f1 "$MAN" | sed 's/$/|0|0|0/'; } \
     | awk -F'|' 'NF>=4 && $1!="" && !seen[$1]++ { print $1 "|" $2 "|" $3 "|" $4 }'
-  [ "$_scan" -eq 0 ] && printf '%s\n' "$_map" | awk -v rows="$_rows" -v man="$MAN" '
-    BEGIN { n=split(rows,a,"\n"); for(i=1;i<=n;i++) { split(a[i],b,"|"); if(b[1]!="") skip[b[1]]=1 }
+  [ "$_scan" -eq 0 ] && printf '%s\n' "$_map" | ASB_WL_ROWS="$_rows" awk -v man="$MAN" '
+    BEGIN { n=split(ENVIRON["ASB_WL_ROWS"],a,"\n"); for(i=1;i<=n;i++) { split(a[i],b,"|"); if(b[1]!="") skip[b[1]]=1 }
             while ((getline ln < man) > 0) { split(ln,b,"|"); if(b[1]!="") skip[b[1]]=1 } }
     NF == 2 && !($2 in skip) && !seen[$2]++ { print "other|" $2 }'
 }
