@@ -23436,13 +23436,14 @@ async function cfgSet(key, val, ctl) {
        _fix.map(function(c) { return ' ' + shQuote(c.key) + ' ' + shQuote(c.val); }).join(''))
     : ('sh ' + shQuote(safeWriter) + ' set ' + shQuote(key) + ' ' +
        shQuote(val) + ' ' + shQuote(snap));
+  if (key=='dsp_loudness'&&!_fix.length) run('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)+' >/dev/null 2>&1 &');
   const r = await run(cmd);
   if (ctl) ctl.classList.remove('busy');
   if (r.errno === 0) {
     _cfgLoadSig = '';
     _cfgVals[key] = val;
     _fix.forEach(function(c) { _cfgVals[c.key] = c.val; });
-    /* The other card changed too: re-draw so it no longer shows "on", then explain why. */
+    /* The other card changed: re-draw it, then explain why. */
     if (_fix.length) { try { cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
     cfgRuleNotice(key, _fix, _notes);
     // Sync the card highlight straight away. A full cfgRender() would work too but it
@@ -23921,8 +23922,7 @@ async function cfgSet(key, val, ctl) {
     var HAPTIC_KEYS = ['haptic_strength','haptic_touch_strength','haptic_ring_strength','haptic_notif_strength','haptic_alarm_strength'];
     if (AUDIO_LIVE_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) {
       toast('\u2713 ' + key + ' = ' + val + T('t_cfg_audio_live', ' \u00b7 applying\u2026'), cfgToastType(key));
-      /* The DSP-only fast path skips the profile half; a resolved audio_profile conflict
-       * needs the full pass. */
+      /* A resolved audio_profile conflict needs the full pass. */
       var _m = ((AUDIO_DSP_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) && !_fix.length) ? ' dsp' : '';
       try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_audio_apply.sh' + _m + ' >/dev/null 2>&1 &'); } catch(e) {}
     } else if (NET_KEYS.indexOf(key) >= 0) {

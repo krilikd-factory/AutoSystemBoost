@@ -2419,6 +2419,78 @@ done
 echo "PASS dsp live state: processing / idle / released / suspended told apart, output rate shown, capture effects not counted"
 )
 
+t_dsp_gain_fast_runtime() (
+# test40: a gain slider move waited for the whole DSP pass (profile, Bluetooth settings,
+# dumpsys, every tunable) before the attach daemon heard of it. "gain N" (the WebUI, before the
+# setting is written) and the start of "dsp" now publish the gain and wake the daemon at once;
+# with the DSP off, on eq_compat, with outputs off or a bad value nothing moves.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL dsp gain fast: $*" >&2; exit 1; }
+MOD="$T/mod"; BIN="$T/bin"
+mkdir -p "$MOD/config" "$MOD/runtime" "$BIN"
+cp "$ROOT/runtime/asb_audio_apply.sh" "$ROOT/runtime/asb_dsp_thermal.sh" "$ROOT/runtime/asb_dsp_live.sh" "$MOD/runtime/"
+printf 'dsp_loudness=10\ndsp_outputs=all\naudio_profile=hifi\n' > "$MOD/config/governor.conf"
+PROPS="$T/props"; : > "$PROPS"; CALLS="$T/calls"; : > "$CALLS"
+cat > "$BIN/getprop" <<'X'
+#!/bin/sh
+grep -m1 "^$1=" "$PROPS" 2>/dev/null | cut -d= -f2-
+X
+cat > "$BIN/resetprop" <<'X'
+#!/bin/sh
+[ "$1" = "-n" ] && shift
+grep -v "^$1=" "$PROPS" > "$PROPS.t" 2>/dev/null || true
+printf '%s=%s\n' "$1" "$2" >> "$PROPS.t"; mv "$PROPS.t" "$PROPS"
+X
+cp "$BIN/resetprop" "$BIN/setprop"
+for c in pkill killall dumpsys settings; do printf '#!/bin/sh\necho "%s $*" >> "$CALLS"\nexit 0\n' "$c" > "$BIN/$c"; done
+chmod 0755 "$BIN"/*
+# The library check looks at /vendor; the test runs where it may not exist, so the check is
+# pointed at a stand-in only when the real path is absent.
+if [ ! -f /vendor/lib64/soundfx/libasbdsp.so ] && [ ! -f /vendor/lib/soundfx/libasbdsp.so ]; then
+  sed -i "s|/vendor/lib64/soundfx/libasbdsp.so|$T/libasbdsp.so|g" "$MOD/runtime/asb_audio_apply.sh"
+  : > "$T/libasbdsp.so"
+fi
+export PATH="$BIN:$PATH" PROPS CALLS ASB_DSP_TH_STATE="$T/th" ASB_DSP_TH_BAT="$T/bat"
+prop() { grep -m1 "^$1=" "$PROPS" | cut -d= -f2-; }
+ap() { MODDIR="$MOD" sh "$MOD/runtime/asb_audio_apply.sh" "$@" 2>&1 || true; }
+for k in persist.asb.dsp.enable persist.vendor.asb.dsp.enable; do resetprop -n "$k" 1; done
+resetprop -n persist.asb.dsp.route bt
+resetprop -n persist.vendor.asb.dsp.gain_mb 1000
+o="$(ap gain 20)"
+[ "$(prop persist.vendor.asb.dsp.gain_mb)" = 2000 ] && [ "$(prop persist.asb.dsp.gain_mb)" = 2000 ] || fail "the gain did not go out: $(cat "$PROPS" | tr '\n' ' ')"
+[ "$(prop persist.asb.dsp.gain_requested_mb)" = 2000 ] && [ "$(prop persist.asb.dsp.gain_applied_mb)" = 2000 ] || fail 'requested/applied not kept'
+grep -q '^pkill -USR1 -f asb_dsp_attach' "$CALLS" || fail 'the daemon was not woken'
+grep -q '^dumpsys\|^settings' "$CALLS" && fail "the gain-only pass ran the slow part: $(cat "$CALLS")"
+printf '%s\n' "$o" | grep -q '^applied: gain=20 (live, gain only)$' || fail "no line: $o"
+# the same value again: no write, no signal
+: > "$CALLS"; ap gain 20 >/dev/null
+[ -s "$CALLS" ] && fail 'an unchanged gain woke the daemon'
+# +35 dB asked: capped at the compiled +30 dB ceiling
+ap gain 35 >/dev/null; [ "$(prop persist.vendor.asb.dsp.gain_mb)" = 2000 ] || fail 'an out-of-range value was taken'
+ap gain 30 >/dev/null; [ "$(prop persist.vendor.asb.dsp.gain_mb)" = 3000 ] || fail '+30 dB not taken'
+# nothing moves: a bad value, the DSP off, eq_compat, outputs off
+for v in '' abc 0 -5; do ap gain "$v" >/dev/null; done
+[ "$(prop persist.vendor.asb.dsp.gain_mb)" = 3000 ] || fail 'a bad value moved the gain'
+resetprop -n persist.vendor.asb.dsp.enable 0; : > "$CALLS"; ap gain 12 >/dev/null
+[ "$(prop persist.vendor.asb.dsp.gain_mb)" = 3000 ] && [ ! -s "$CALLS" ] || fail 'the DSP off took a gain'
+resetprop -n persist.vendor.asb.dsp.enable 1
+sed -i 's/^audio_profile=.*/audio_profile=eq_compat/' "$MOD/config/governor.conf"; ap gain 12 >/dev/null
+[ "$(prop persist.vendor.asb.dsp.gain_mb)" = 3000 ] || fail 'eq_compat took a gain'
+sed -i 's/^audio_profile=.*/audio_profile=hifi/; s/^dsp_outputs=.*/dsp_outputs=off/' "$MOD/config/governor.conf"; ap gain 12 >/dev/null
+[ "$(prop persist.vendor.asb.dsp.gain_mb)" = 3000 ] || fail 'outputs off took a gain'
+sed -i 's/^dsp_outputs=.*/dsp_outputs=all/' "$MOD/config/governor.conf"
+# "dsp" wakes the daemon with the new gain before its first dumpsys
+sed -i 's/^dsp_loudness=.*/dsp_loudness=8/' "$MOD/config/governor.conf"; : > "$CALLS"
+ap dsp >/dev/null
+[ "$(prop persist.vendor.asb.dsp.gain_mb)" = 800 ] || fail "the dsp pass lost the gain: $(prop persist.vendor.asb.dsp.gain_mb)"
+[ "$(sed -n '1p' "$CALLS" | cut -d' ' -f1-2)" = 'pkill -USR1' ] || fail "the dsp pass did not wake the daemon first: $(head -n 3 "$CALLS" | tr '\n' ' ')"
+grep -q "if (key=='dsp_loudness'&&!_fix.length) run('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)" "$ROOT/webroot/index.html" \
+  || fail 'the WebUI does not send the gain before the write'
+echo "PASS dsp gain fast: gain N and the start of dsp publish the gain and wake the daemon before any dumpsys/settings; unchanged = no signal; off/eq_compat/outputs off/bad values move nothing"
+)
+
 t_dsp_outputs_off_runtime() (
 # Runtime (fix155): "DSP Outputs = off" switches the whole DSP off in one step.
 #
@@ -20387,6 +20459,58 @@ grep -q 'asb_readouts.sh" line-pick' "$ROOT/runtime/asb_net_routes.sh" || fail '
 echo 'PASS net pick N2: two variants, two checks each, this network only, a 15 % lead; auto follows the general key; off leaves the settings'
 )
 
+t_awk_android_portable() (
+# test40: Android's /system/bin/awk is the one-true-awk. It refuses a comparison left bare in a
+# print list ("printf ..., i == 1") and any -v value that carries a newline ("newline in string"),
+# so the best-network verdict, the wakelock history, the LSPosed CPU line, the live-update state
+# and the LTPO video rate pick silently did nothing on the phone. Multi-line lists go through
+# ENVIRON; where the one-true-awk is installed, every awk program of the module must parse.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+python3 -I - "$ROOT" <<'PY'
+import os, re, sys, glob, subprocess, tempfile, shutil
+root = sys.argv[1]
+files = [f for d in ('runtime', 'tools', 'system/bin', 'common') for f in glob.glob(os.path.join(root, d, '**', '*'), recursive=True) if os.path.isfile(f)]
+files += [os.path.join(root, f) for f in ('service.sh', 'post-fs-data.sh', 'action.sh', 'customize.sh', 'uninstall.sh') if os.path.isfile(os.path.join(root, f))]
+bad = []
+for f in files:
+    try: s = open(f, encoding='utf-8').read()
+    except Exception: continue
+    for m in re.finditer(r'-v ([A-Za-z_]\w*)=', s):
+        v = m.group(1); w = s[m.end():m.end() + 2500]
+        if re.search(r'split\(\s*' + v + r'\s*,\s*\w+\s*,\s*"\\\\?n"\s*\)', w):
+            bad.append('%s:%d: -v %s is split on newlines' % (os.path.relpath(f, root), s.count('\n', 0, m.start()) + 1, v))
+ota = shutil.which('original-awk') or shutil.which('one-true-awk')
+if ota:
+    pat = re.compile(r"\bawk((?:\s+-[Fv]\s*(?:'[^']*'|\"[^\"]*\"|[^\s$(]\S*))*)\s+'")
+    for f in files:
+        try: s = open(f, encoding='utf-8').read()
+        except Exception: continue
+        if 'awk' not in s: continue
+        for m in pat.finditer(s):
+            if '$(' in m.group(1): continue  # a command substitution in an option: its quotes are not the program's
+            j = m.end(); prog = ''
+            while True:
+                k = s.find("'", j)
+                if k < 0: break
+                prog += s[j:k]
+                if s.startswith("'\"", k):
+                    e = s.find("\"'", k + 2)
+                    if e < 0: break
+                    prog += '0'; j = e + 2; continue
+                if s.startswith("'\\''", k): prog += "'"; j = k + 4; continue
+                break
+            with tempfile.NamedTemporaryFile('w', suffix='.awk', delete=False) as t: t.write(prog); tp = t.name
+            r = subprocess.run([ota, '-f', tp, '/dev/null'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, cwd=tempfile.gettempdir())
+            os.unlink(tp)
+            if 'syntax error' in r.stderr or 'illegal statement' in r.stderr:
+                bad.append('%s:%d: one-true-awk: %s' % (os.path.relpath(f, root), s.count('\n', 0, m.start()) + 1, ' '.join(r.stderr.split())[:160]))
+if bad:
+    print('FAIL awk android portable:\n' + '\n'.join(bad)); sys.exit(1)
+print('PASS awk android portable: no newline-carrying -v list%s' % (', every awk program parses under the one-true-awk' if ota else ' (one-true-awk not installed: parse check skipped)'))
+PY
+)
+
 t_net_tune_n7() (
 # Plan N7: the best network chain. A fake /proc/sys, a fake tc and ip, a downloader whose rate
 # depends only on the ramp and queue in force, and the real config writer prove: discovery of
@@ -20632,6 +20756,35 @@ has "$o" 'nt|result|applied|clear_winner|wifi'
 printf '%s\n' "$o" | grep -q '^nt|refused|' && fail "a retried write left a refusal: $o"
 [ "$(cfg net_congestion_wifi)" = bbr ] || fail 'the retried write did not keep the winner'
 o="$(nt revert || true)"; [ "$(cfg net_congestion_wifi)" = auto ] || fail 'revert after the retried write'
+# 9c. test39 on the phone: Android's awk (the one-true-awk) refused the verdict program, so no
+# winner line came back and the whole plan went to net_qdisc_mobile ("invalid scalar value").
+# A refused verdict writes nothing; under the one-true-awk itself, where it is installed, the
+# verdict comes back and the winner is applied.
+reset_link
+printf 'cubic|*|16000 20000\nbbr|fq|32000 40000\nbbr|*|20000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+mkdir -p "$T/awkbad"; _ra="$(command -v awk)"
+cat > "$T/awkbad/awk" <<S
+#!/bin/sh
+case "\$*" in *'function med'*) echo 'awk: syntax error at source line 19' >&2; exit 2 ;; esac
+exec "$_ra" "\$@"
+S
+chmod +x "$T/awkbad/awk"
+o="$(PATH="$T/awkbad:$PATH" nt run 2>/dev/null || true)"
+has "$o" 'nt|result|failed|decide_failed|wifi'
+[ "$(cfg net_congestion_wifi)" = auto ] && [ "$(cfg net_qdisc_wifi)" = auto ] || fail 'a refused verdict wrote a key'
+[ ! -e "$T/st/win_wifi" ] && [ ! -e "$T/st/refused" ] || fail 'a refused verdict left a winner or a refusal'
+printf '%s\n' "$o" | grep -q '^nt|last|wifi|7000|failed|decide_failed|cubic|' || fail "decide_failed record: $o"
+for _oa in original-awk one-true-awk; do
+  command -v "$_oa" >/dev/null 2>&1 || continue
+  reset_link
+  printf 'cubic|*|16000 20000\nbbr|fq|32000 40000\nbbr|*|20000\nwestwood|*|20000\nhtcp|*|20000\n' > "$F/rates"
+  mkdir -p "$T/ota"; ln -sf "$(command -v "$_oa")" "$T/ota/awk"
+  o="$(PATH="$T/ota:$PATH" nt run || true)"
+  has "$o" 'nt|result|applied|clear_winner|wifi'
+  [ "$(cfg net_congestion_wifi)" = bbr ] && [ "$(cfg net_qdisc_wifi)" = fq ] || fail "one-true-awk winner: $(cfg net_congestion_wifi) $(cfg net_qdisc_wifi)"
+  o="$(nt revert || true)"; [ "$(cfg net_congestion_wifi)" = auto ] || fail 'revert after the one-true-awk run'
+  break
+done
 
 # 10. one run at a time; a lock of a dead run is taken over
 reset_link

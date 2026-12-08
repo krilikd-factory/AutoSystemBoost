@@ -156,8 +156,8 @@ _asb_lsposed_info() {
       _emit lsposed_hooks log_window_min unknown
       _emit lsposed_hooks log_rate_kb_h unknown
     fi
-    _ls_top="$(printf '%s\n' "$_ls_lstat" | awk -v map="$_ls_map" '
-      BEGIN { n = split(map, a, "\n"); for (i = 1; i <= n; i++) if (split(a[i], b, " ") == 2 && !(b[1] in P)) P[b[1]] = b[2] }
+    _ls_top="$(printf '%s\n' "$_ls_lstat" | ASB_LSP_MAP="$_ls_map" awk '
+      BEGIN { n = split(ENVIRON["ASB_LSP_MAP"], a, "\n"); for (i = 1; i <= n; i++) if (split(a[i], b, " ") == 2 && !(b[1] in P)) P[b[1]] = b[2] }
       $1 == "U" && NF == 5 { u = $2; name = (u in P) ? P[u] : (u == "1000" ? "system" : (u == "?" ? "unattributed" : "uid_" u))
         printf "%d %s %d %d\n", $3, name, $4, $5 }' | sort -k1,1nr -k2,2 | head -n 5)"
     _emit lsposed_hooks log_top "$(printf '%s\n' "$_ls_top" | awk 'NF == 4 { s = s (s ? ", " : "") $2 " " int($1 / 1024) " KB" ($4 >= 0 ? " (" $4 " KB/h)" : "") ", " $3 " errors" } END { print (s ? s : "none") }')"
@@ -226,8 +226,8 @@ _asb_lsposed_info() {
   if [ -n "$_ls_appl" ]; then
     _ls_ps="$(ps -A -o UID,TIME,NAME 2>/dev/null)"
     if [ -n "$_ls_ps" ] && [ -n "$_ls_map" ]; then
-      _emit lsposed_hooks cpu_hooked_top "$(printf '%s\n' "$_ls_ps" | awk -v map="$_ls_map" -v apps="$_ls_appl" '
-        BEGIN { n = split(map, a, "\n"); for (i = 1; i <= n; i++) if (split(a[i], b, " ") == 2) P[b[1]] = b[2]
+      _emit lsposed_hooks cpu_hooked_top "$(printf '%s\n' "$_ls_ps" | ASB_LSP_MAP="$_ls_map" awk -v apps="$_ls_appl" '
+        BEGIN { n = split(ENVIRON["ASB_LSP_MAP"], a, "\n"); for (i = 1; i <= n; i++) if (split(a[i], b, " ") == 2) P[b[1]] = b[2]
                 k = split(apps, x, " "); for (i = 1; i <= k; i++) H[x[i]] = 1 }
         $1 ~ /^[0-9]+$/ {
           u = $1 % 100000; if (!(u in P) || !(P[u] in H)) next

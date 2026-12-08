@@ -6430,6 +6430,7 @@
   "nt_r_apply_mismatch": "Nicht übernommen: der Kernel hat den Gewinner nicht angenommen; die vorherigen Einstellungen sind zurück",
   "nt_r_set_failed": "Nicht beendet: eine Variante ließ sich nicht setzen; alles wurde zurückgesetzt",
   "nt_r_config_refused": "Nicht übernommen: der Einstellungsschreiber hat die Änderung abgelehnt",
+  "nt_r_decide_failed": "Nicht beendet: die Messungen ließen sich nicht vergleichen; nichts wurde geändert",
   "nt_r_one_candidate": "Nichts zu vergleichen: dieser Kernel bietet hier keine andere Beschleunigung oder Warteschlange",
   "nt_r_reverted": "Zurück zu den Werten vor der ersten Suche",
   "lr_sec_kpi": "📏 Kennzahlen",

@@ -79,8 +79,8 @@ _upd_state_set() {
   _ss_args=""
   for _ss_kv in "$@"; do _ss_args="$_ss_args$(_upd_clean "${_ss_kv%%=*}")=$(_upd_clean "${_ss_kv#*=}")
 "; done
-  awk -v set="$_ss_args" '
-    BEGIN { n = split(set, s, "\n"); for (i = 1; i <= n; i++) if (s[i] != "") { k = s[i]; sub(/=.*/, "", k); v[k] = s[i]; order[++m] = k } }
+  ASB_UPD_SET="$_ss_args" awk '
+    BEGIN { n = split(ENVIRON["ASB_UPD_SET"], s, "\n"); for (i = 1; i <= n; i++) if (s[i] != "") { k = s[i]; sub(/=.*/, "", k); v[k] = s[i]; order[++m] = k } }
     { k = $0; sub(/=.*/, "", k); if (k in v) { if (!(k in done)) { print v[k]; done[k] = 1 } next } print }
     END { for (i = 1; i <= m; i++) if (!(order[i] in done)) { print v[order[i]]; done[order[i]] = 1 } }
   ' "$STATE" > "$STATE.tmp.$$" 2>/dev/null && mv -f "$STATE.tmp.$$" "$STATE" 2>/dev/null
