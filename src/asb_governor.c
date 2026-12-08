@@ -2103,7 +2103,7 @@ static void asb_smooth_probe_tick(const asb_fsm_t *fsm, const asb_metrics_t *m) 
             ok = ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
                   (*c >= '0' && *c <= '9') || *c == '.' || *c == '_');
         g_smooth_probe_ts = now;
-        if (!ok || !asb_fork_budget_take(now)) return;
+        if (!ok || !asb_fork_probe_take(now)) return;
         g_smooth_probes++;
         asb_run_modscript("runtime/asb_gfx_probe.sh", pk);
     }
@@ -2130,7 +2130,7 @@ static void asb_lab_gfx_ask_impl(const char *pkg) {
     for (const char *c = pkg; *c; c++)
         if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_'))
             return;
-    if (!asb_fork_budget_take(now)) return;
+    if (!asb_fork_probe_take(now)) return;
     g_lab_gfx_last_ask = now;
     g_lab_gfx_asks++;
     asb_run_modscript("runtime/asb_gfx_probe.sh", pkg);
@@ -2144,7 +2144,7 @@ static void asb_lab_launch_ask_impl(const char *pkg, long since) {
     for (const char *c = pkg; *c; c++)
         if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_'))
             return;
-    if (!asb_fork_budget_take(now)) return;
+    if (!asb_fork_probe_take(now)) return;
     char args[96];
     snprintf(args, sizeof(args), "%s %ld", pkg, since);
     g_lab_launch_asks++;
@@ -2153,7 +2153,7 @@ static void asb_lab_launch_ask_impl(const char *pkg, long since) {
 /* Smart V8 (T1): the multitasking script - the post-switch frame read ("gfx <pkg>") and the
  * rare screen-off pass ("scan") - within the same hourly fork budget (never with the camera). */
 static void asb_mt_ask_impl(const char *args) {
-    if (!args || !*args || !asb_fork_budget_take((long)time(NULL))) return;
+    if (!args || !*args || !asb_fork_probe_take((long)time(NULL))) return;
     asb_run_modscript("runtime/asb_multitask.sh", args);
 }
 /* Smart V8 (T8): how demanding an app is, for the compound scenario's recipe. */
@@ -4876,10 +4876,11 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
             g_en_plug_eta_min, g_en_mix_rate_x10, g_en_budget_plug);
     fprintf(f, "lab_on=%d\nlab_radio_arm=%d\nlab_lift_pct=%d\nlab_mem_on_pct=%d\nlab_mem_off_pct=%d\nlab_mem_cap_now=%d\n"
                "lab_mem_kind=%s\nlab_mem_voters=%d\nlab_app_front=%d\nlab_calm=%d\nlab_wins=%u\nlab_gfx_asks=%lu\n"
-               "fork_budget_hour=%d\nfork_budget_skips=%lu\nfork_budget_total=%lu\n",
+               "fork_budget_hour=%d\nfork_budget_skips=%lu\nfork_budget_total=%lu\nfork_early_probes=%d\nfork_early_skips=%lu\n",
             g_asb_cfg.smart_lab, g_lab_radio_arm, g_lab_lift_pct, g_lab_mem_on_pct, g_lab_mem_off_pct, g_mem_cap_now,
             g_mem_probe == 1 ? g_mem_kind : (g_mem_probe == 0 ? "unprobed" : "none"), g_mem_nv, g_lab_app_front,
-            g_lab_calm, g_lab.wins_total, g_lab_gfx_asks, g_fork_budget_n, g_fork_budget_skips, g_fork_budget_total);
+            g_lab_calm, g_lab.wins_total, g_lab_gfx_asks, g_fork_budget_n, g_fork_budget_skips, g_fork_budget_total,
+            g_fork_early_n, g_fork_early_skips);
     fprintf(f, "ddr_node=%s\nddr_min_mhz=%ld\nddr_idle_samples=%lu\nddr_idle_at_min_pct=%d\nddr_idle_avg_mhz=%ld\n",
             g_ddr_kind, g_ddr_min_khz > 0 ? g_ddr_min_khz / 1000 : -1, g_ddr_idle_n,
             g_ddr_idle_n ? (int)(g_ddr_idle_at_min * 100 / g_ddr_idle_n) : -1,
@@ -11524,6 +11525,12 @@ int main(int argc, char **argv) {
                 }
             }
             int changed = fsm_update(&fsm, &metrics);
+            /* test39: the probes' first-hour cap (asb_smart.h asb_fork_probe_take) - uptime on
+             * CLOCK_BOOTTIME like every other boot-relative clock here; a game, a benchmark or
+             * GAMING keeps its frame probes. */
+            g_fork_uptime_s = asb_clock_ms(CLOCK_BOOTTIME) / 1000L;
+            g_fork_demand = fsm.state == ASB_STATE_GAMING || fsm.ses_intent == INTENT_BENCHMARK ||
+                            fsm.ses_intent == INTENT_LONG_GAME || g_smart_rt.app_hint == ASB_APP_GAMING;
             g_touch_kick = 0;   /* answered (fix117) */
             g_lock_key_kick = 0;   /* answered (fix220) */
             /* fix184: Smart records - one tick of measuring, the knobs read back below. */

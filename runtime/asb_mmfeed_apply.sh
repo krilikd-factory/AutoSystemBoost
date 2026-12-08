@@ -31,9 +31,13 @@ _cfg() {
   printf '%s' "$_v"
 }
 
+# test39: post-fs-data runs before the clock is set - an owner log read ts=1135145 (January 1970).
+# A time before 2020 is written as ts=0 (unknown) with the seconds since boot beside it.
 _log() {
   mkdir -p "$STATE_DIR" 2>/dev/null
-  echo "ts=$(date +%s 2>/dev/null || echo 0) $*" >> "$MOUNTS_LOG" 2>/dev/null
+  _lt="$(date +%s 2>/dev/null)"; case "$_lt" in ''|*[!0-9]*) _lt=0 ;; esac
+  [ "$_lt" -ge 1577836800 ] || _lt="0 up=$(cut -d. -f1 "${ASB_PROC_UPTIME:-/proc/uptime}" 2>/dev/null)"
+  echo "ts=$_lt $*" >> "$MOUNTS_LOG" 2>/dev/null
 }
 
 # Where the patched config may be bound. Only the real partition paths are allowed in

@@ -341,6 +341,14 @@ _sf_boot() {
     _pass=0; _sf_result skipped_recent_manual 0
     return 0
   fi
+  if [ "$(_sf_files)" = 0 ]; then
+    _bfirst=none
+    _sf_brec skipped nothing_to_repair
+    _sf_log "boot: nothing to repair (files=0 services=$(_sf_services_line)); no automatic pass, verify only; key_status=unverified"
+    _pass=0; _sf_result nothing_to_repair 0
+    _sf_verify
+    return 0
+  fi
   TRIGGER=boot
   _sf_run
   case "$_st" in

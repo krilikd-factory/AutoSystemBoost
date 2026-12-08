@@ -14333,6 +14333,142 @@ done
 echo "PASS smart v8 stage 6 desk: thermal reports 14 days then autopilot within the daily limit, points journaled once, guard rollback held 14 days; zram asks, marks 30 min into the night and recompresses 2 h later once a night (charger or screen off), hidden on another kernel; cached asks, keeps the original, verifies every pass, puts one override back, hides after the second (does_not_hold); warm effect every 30 min, launch guard; owners and asbdiag section (sh/dash/mksh/busybox)"
 )
 
+t_fork_early_hour_probes_runtime() (
+# test39, the owner: more drain in the first hour after installing and rebooting. An OP15 boot
+# capture forked 145 times in its first 71 minutes (fork_budget_hour=145 at governor_uptime_s=4259)
+# against 22-104 an hour later that day. The REAL governor translation unit is compiled: in the
+# first hour of uptime the frame/launch/multitasking probes stop at 60 forks while nothing needs
+# them; a game, a benchmark or GAMING (g_fork_demand) keeps probing; the app lookup keeps the
+# plain hourly budget; after the first hour, or before uptime was read, the 240 budget alone
+# applies; the camera still blocks every optional fork. Source pins: the four probe call sites use
+# the probe budget, the governor's tick feeds CLOCK_BOOTTIME uptime and the demand flag.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL fork early hour probes: $*" >&2; exit 1; }
+G="$ROOT/src/asb_governor.c"
+[ "$(grep -c 'asb_fork_probe_take(' "$G")" -eq 4 ] || fail "not every frame/launch/multitask probe uses the probe budget"
+grep -q 'if (!ok || !asb_fork_probe_take(now)) return;' "$G" || fail "the smoothness frame probe is not on the probe budget"
+grep -q 'g_fork_uptime_s = asb_clock_ms(CLOCK_BOOTTIME) / 1000L;' "$G" || fail "the governor does not feed boot uptime to the fork budget"
+grep -q 'g_fork_demand = fsm.state == ASB_STATE_GAMING || fsm.ses_intent == INTENT_BENCHMARK ||' "$G" || fail "GAMING/benchmark do not keep their probes"
+grep -q 'if (!asb_fork_budget_take((long)now)) pkg\[0\]' "$ROOT/src/asb_smart.h" || fail "the app lookup left the plain budget"
+grep -q 'fork_early_probes=%d' "$G" || fail "the first-hour probe count is not published"
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "PASS fork early hour probes (source pins only)"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+static void reset(long up, int demand) {
+    g_fork_budget_t0 = 0; g_fork_budget_n = 0; g_fork_camera = 0;
+    g_fork_early_n = 0; g_fork_early_skips = 0; g_fork_budget_skips = 0;
+    g_fork_uptime_s = up; g_fork_demand = demand;
+}
+int main(void) {
+    long now = 1800000000L;
+    int ok = 0;
+    reset(300, 0);
+    for (int i = 0; i < 100; i++) ok += asb_fork_probe_take(now + i);
+    CHECK(ok == ASB_FORK_EARLY_PROBES, "first hour, nothing needs them: %d probes forked, not 60", ok);
+    CHECK(g_fork_early_skips == 40 && g_fork_budget_skips == 40, "skips early=%lu all=%lu, not 40", g_fork_early_skips, g_fork_budget_skips);
+    CHECK(asb_fork_budget_take(now + 200), "the app lookup was held by the probes' first-hour cap");
+    g_fork_demand = 1;
+    CHECK(asb_fork_probe_take(now + 201), "a game/benchmark lost its frame probe in the first hour");
+    reset(300, 1);
+    ok = 0;
+    for (int i = 0; i < 300; i++) ok += asb_fork_probe_take(now + i);
+    CHECK(ok == ASB_FORK_BUDGET_H, "GAMING in the first hour: %d probes, not the full %d", ok, ASB_FORK_BUDGET_H);
+    reset(ASB_FORK_EARLY_S + 5, 0);
+    ok = 0;
+    for (int i = 0; i < 300; i++) ok += asb_fork_probe_take(now + i);
+    CHECK(ok == ASB_FORK_BUDGET_H && g_fork_early_n == 0, "after the first hour: %d probes (early %d)", ok, g_fork_early_n);
+    reset(-1, 0);
+    ok = 0;
+    for (int i = 0; i < 100; i++) ok += asb_fork_probe_take(now + i);
+    CHECK(ok == 100, "uptime not read yet: %d of 100 probes", ok);
+    reset(300, 1);
+    g_fork_camera = 1;
+    CHECK(!asb_fork_probe_take(now) && !asb_fork_budget_take(now), "the camera no longer blocks optional forks");
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS fork early hour probes: first-hour frame/launch/multitask probes stop at 60 unless a game/benchmark/GAMING needs them, app lookup and later hours keep the 240 budget, camera still blocks"
+)
+
+t_thermal_game_slots_purge_test39() (
+# test39: an owner's asbdiag listed the KernelSU Next manager, Telegram and Gallery as games in the
+# stage-6 thermal table - slots from before the GPU-latch exclusion. The REAL governor translation
+# unit is compiled: at load a root manager, an app store or a light app of the package table loses
+# its slot (unless a point is applied or a guard holds), a gallery too; a real game and an unknown app keep theirs,
+# and two minutes of GAMING in Telegram no longer make it a game; a table game still is one.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL thermal game slots purge: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP thermal game slots purge: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<X
+#define ASB_TH_FILE "$T/thermal.bin"
+#define ASB_TH_DESK "$T/granted"
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+X
+cat >> "$T/t.c" <<'X'
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+static void put(int i, uint64_t h, const char *p, int applied) {
+    g_th.g[i].hash = h; snprintf(g_th.g[i].pkg, sizeof(g_th.g[i].pkg), "%s", p);
+    g_th.g[i].applied = (uint8_t)applied; g_th.g[i].guard = -1; g_th.g[i].sessions = 2;
+}
+static int has(const char *p) { for (int i = 0; i < ASB_TH_GAMES; i++) if (g_th.g[i].hash && !strcmp(g_th.g[i].pkg, p)) return 1; return 0; }
+int main(void) {
+    asb_th_init();
+    put(0, 11, "com.rifsxd.ksunext", 0);
+    put(1, 12, "org.telegram.messenger", 0);
+    put(2, 13, "com.heytap.market", 0);
+    put(3, 14, "com.tencent.ig", 0);
+    put(4, 15, "com.oneplus.gallery", 0);
+    put(5, 16, "com.whatsapp", 2);
+    put(6, 17, "com.example.unknownapp", 0);
+    g_th_loaded = 1; g_th_dirty = 1;
+    CHECK(asb_th_save(1800000000L, 1) == 0, "store not written");
+    g_th_loaded = 0; memset(&g_th, 0, sizeof(g_th)); g_th_purged = 0;
+    CHECK(asb_th_load() == 0, "store not loaded");
+    CHECK(!has("com.rifsxd.ksunext") && !has("org.telegram.messenger") && !has("com.heytap.market"), "a root manager, app store or light app kept its game slot");
+    CHECK(has("com.tencent.ig"), "a real game lost its slot");
+    CHECK(!has("com.oneplus.gallery"), "a gallery kept its game slot");
+    CHECK(has("com.example.unknownapp"), "an app no list knows was purged");
+    CHECK(has("com.whatsapp"), "a slot with an applied point was dropped");
+    CHECK(g_th_purged == 4 && g_th_dirty, "purged %d", g_th_purged);
+    asb_th_in_t in; memset(&in, 0, sizeof(in));
+    in.cfg = 1; in.smart = 1; in.screen_on = 1; in.gaming_state = 1; in.temp_dc = -1; in.line_dc = -1; in.norm_rest_dc = -1;
+    in.hash = 21; in.pkg = "org.telegram.messenger";
+    for (long w = 1800000000L; w <= 1800000000L + 300; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(21) < 0, "two minutes of GAMING made Telegram a game again");
+    in.hash = 22; in.pkg = "com.example.newgame"; in.game_hint = 1;
+    for (long w = 1800000400L; w <= 1800000460L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(22) >= 0, "a table game no longer gets a slot");
+    if (bad) return 1;
+    printf("ok\n");
+    return 0;
+}
+X
+"$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -DASB_DEBUG_BUILD=0 -o "$T/t" "$T/t.c" -lm -ldl -lpthread 2>"$T/cc.err" \
+  || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+[ "$out" = ok ] || fail "$out"
+echo "PASS thermal game slots purge: root managers, app stores and light apps leave the stage-6 game table at load and never re-enter it from GAMING; real games, unknown apps and applied points stay"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

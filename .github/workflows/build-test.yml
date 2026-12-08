@@ -103,6 +103,7 @@ jobs:
             runtime/asb_private_dns.sh \
             runtime/asb_ui_scale.sh \
             runtime/asb_readouts.sh \
+            runtime/asb_net_tune.sh \
             runtime/asb_app_card.sh \
             runtime/asb_charge_extra.sh \
             runtime/asb_goal_presets.sh \
@@ -207,6 +208,7 @@ jobs:
             runtime/asb_private_dns.sh \
             runtime/asb_ui_scale.sh \
             runtime/asb_readouts.sh \
+            runtime/asb_net_tune.sh \
             runtime/asb_app_card.sh \
             runtime/asb_charge_extra.sh \
             runtime/asb_goal_presets.sh \
@@ -868,6 +870,7 @@ jobs:
             "runtime/asb_private_dns.sh" \
             "runtime/asb_ui_scale.sh" \
             "runtime/asb_readouts.sh" \
+            "runtime/asb_net_tune.sh" \
             "runtime/asb_app_card.sh" \
             "runtime/asb_charge_extra.sh" \
             "runtime/asb_goal_presets.sh" \
