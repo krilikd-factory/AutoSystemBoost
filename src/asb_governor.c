@@ -5051,8 +5051,9 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
                    /* Engine version for the WebUI badge. The card showed the raw
                     * alpha, which is an internal weight nobody outside this file
                     * can interpret; the schema version is what actually changes
-                    * when the learner is reworked. */
-                   "smart_engine_ver=%d\n",
+                    * when the learner is reworked. Since V8 the badge carries the
+                    * engine generation; the store schema is reported next to it. */
+                   "smart_engine_ver=%d\nsmart_store_ver=%d\n",
                 g_smart_boot_settle, g_startup_quarantined,
                 g_thermal_cpu_type[0] ? g_thermal_cpu_type : "unknown", g_thermal_cpu_zone,
                 g_thermal_source_confidence, g_thermal_rejected_type, g_thermal_rejected_raw,
@@ -5064,7 +5065,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
                 writer_freq_table_len(0), writer_freq_table_len(1), writer_freq_table_len(2),
                 writer_last_uclamp_top(), writer_last_uclamp_bg(),
                 g_ses_last_temp, g_ses_last_dur, g_ses_last_reason,
-                ASB_SMART_VER);
+                ASB_SMART_ENGINE_GEN, ASB_SMART_VER);
         fprintf(f, "cool_gaming=%d\n", g_asb_cfg.cool_gaming);
         fprintf(f, "cool_gaming_level=%d\n", g_smart_cool_gaming_lvl);
         fprintf(f, "game_charging=%d\ngame_bat_temp_peak_dc=%d\n"

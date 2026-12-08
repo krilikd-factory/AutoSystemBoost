@@ -226,6 +226,12 @@ lk_discover_zones() {
     _stherm6=$(grep '|sys-therm-6|'  "$LK_OUT_DIR/thermal_zones.txt" 2>/dev/null | head -1 | cut -d'|' -f1 | tr -d 'zone')
     _board=$(grep -E '\|(board_temp|board-temp|board)\|' "$LK_OUT_DIR/thermal_zones.txt" 2>/dev/null | head -1 | cut -d'|' -f1 | tr -d 'zone')
     _bat=$(grep '|battery|'          "$LK_OUT_DIR/thermal_zones.txt" 2>/dev/null | head -1 | cut -d'|' -f1 | tr -d 'zone')
+    # Google Tensor (Pixel) names its CPU sensors BIG / MID and has no shell_* or board zone
+    # (07.12 Pixel 8 log: no CPU temperature in all 160 samples). Used only when the
+    # Snapdragon names above are absent; the board NTCs stand in for the surface.
+    [ -n "$_prime" ] || _prime=$(grep '|BIG|' "$LK_OUT_DIR/thermal_zones.txt" 2>/dev/null | head -1 | cut -d'|' -f1 | tr -d 'zone')
+    [ -n "$_perf" ] || _perf=$(grep '|MID|' "$LK_OUT_DIR/thermal_zones.txt" 2>/dev/null | head -1 | cut -d'|' -f1 | tr -d 'zone')
+    [ -n "$_board" ] || _board=$(grep -E '\|(neutral_therm|quiet_therm|disp_therm)\|' "$LK_OUT_DIR/thermal_zones.txt" 2>/dev/null | head -1 | cut -d'|' -f1 | tr -d 'zone')
     echo "TZ_SOCD=${_socd:-}"
     echo "TZ_CPU_PRIME=${_prime:-}"
     echo "TZ_CPU_PERF=${_perf:-}"
@@ -3587,6 +3593,91 @@ lk_emit_smart_summary() {
 }
 
 # ===== end Smart Mode helpers ===================================================
+
+# The GPU load node of this phone: Adreno (kgsl) first, then Mali (Tensor, Dimensity) and the
+# generic kernel node. The 07.12 Pixel 8 log read 0 in all 160 samples from the Adreno path.
+lk_gpu_busy_node() {
+  for _gn in /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage /sys/class/misc/mali0/device/utilization \
+             /sys/class/misc/mali0/device/utilisation /sys/devices/platform/*.mali/utilization \
+             /sys/devices/platform/*.mali/utilisation /sys/kernel/gpu/gpu_busy; do
+    [ -r "$_gn" ] && { echo "$_gn"; return 0; }
+  done
+  return 1
+}
+
+# ── epoch metadata (eternal log plan C1, C2, C9) ─────────────────────────────
+# Once per epoch, what a capture needs to be read away from the phone:
+#   settings_snapshot.tsv  the ASB settings that differ from the shipped defaults (C1). A value
+#                          that holds a list (apps, packages) is written as its length only.
+#   signal_passport.tsv    where each measurement comes from on this phone, or why it is
+#                          missing (C2): one row per signal, read once, never per tick.
+#   capture_goal.txt       the goal the tester picked when starting the capture (C9).
+lk_epoch_meta() {
+  _em_mod="${LK_MODDIR:-$(lk_resolve_moddir)}"
+  _em_cfg="$_em_mod/config/governor.conf"; _em_ship="$_em_mod/config/governor.conf.shipped"
+  [ -s "$_em_ship" ] || _em_ship="$_em_cfg"
+  _em_schema="$(cat "$_em_mod/build_manifest.json" "$_em_mod/runtime/build_manifest.json" 2>/dev/null | sed -n 's/.*"config_schema": *"\([0-9a-zA-Z]*\)".*/\1/p' | head -n 1)"
+  {
+    printf '# file\tkey\tvalue\tstock\n'
+    printf '# schema=%s\n' "${_em_schema:--}"
+    printf 'profile\tcurrent_profile\t%s\t-\n' "$(head -n 1 "$_em_mod/current_profile" 2>/dev/null | tr -cd 'A-Za-z0-9_.-' | cut -c1-24)"
+    [ -s "$_em_cfg" ] && awk '
+      function clean(v,   n, t) {
+        if (v ~ /[A-Za-z][A-Za-z0-9_]*\.[A-Za-z]/ || (v ~ /,/ && v ~ /[A-Za-z]/)) { t = v; n = gsub(/[, ]+/, ",", t); return "list:" (t == "" ? 0 : n + 1) }
+        if (length(v) > 40) return "long:" length(v)
+        return v
+      }
+      /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+      { p = index($0, "="); if (p < 2) next
+        k = substr($0, 1, p - 1); v = substr($0, p + 1); sub(/[[:space:]]+#.*$/, "", v)
+        gsub(/[[:space:]]/, "", k); gsub(/^[ \t]+|[ \t\r]+$/, "", v) }
+      FNR == NR { ship[k] = v; next }
+      { cur[k] = v; if (!(k in ord)) { ord[k] = ++n; key[n] = k } }
+      END { for (i = 1; i <= n; i++) { k = key[i]
+        if ((k in ship) && ship[k] == cur[k]) continue
+        printf "governor\t%s\t%s\t%s\n", k, clean(cur[k]), (k in ship) ? clean(ship[k]) : "-" } }' "$_em_ship" "$_em_cfg" 2>/dev/null
+    [ -s "$_em_mod/features.conf" ] && awk -F'=' '/^[A-Z_]+=/ { v = $2; sub(/[^0-9].*$/, "", v); st = ($1 == "VENDOR_OVERLAY" || $1 == "SOTER_REPAIR") ? 0 : 1
+      if (v != "" && v + 0 != st) printf "features\t%s\t%s\t%s\n", $1, v, st }' "$_em_mod/features.conf" 2>/dev/null
+  } > "$LK_OUT_DIR/settings_snapshot.tsv" 2>/dev/null
+  _em_zt() { [ -n "$1" ] && grep "^zone$1|" "$LK_OUT_DIR/thermal_zones.txt" 2>/dev/null | head -n 1 | cut -d'|' -f2; }
+  _em_ps=/sys/class/power_supply/battery
+  _em_r() { cat "$1" 2>/dev/null | head -n 1 | tr -cd '0-9-'; }
+  {
+    printf '# signal\tstate\tsource\tnote\n'
+    _em_c="$(_em_zt "${TZ_CPU_PRIME:-}")"; [ -n "$_em_c" ] || _em_c="$(_em_zt "${TZ_CPU_PERF:-}")"
+    if [ -n "$_em_c" ]; then printf 'cpu_temp\tok\tzone:%s\t-\n' "$_em_c"; else printf 'cpu_temp\tmissing\t-\tno_zone\n'; fi
+    _em_s=""; for _em_z in "${TZ_SHELL_FRONT:-}" "${TZ_SHELL_BACK:-}" "${TZ_SYSTHERM6:-}" "${TZ_BOARD:-}"; do [ -n "$_em_s" ] || _em_s="$(_em_zt "$_em_z")"; done
+    if [ -n "$_em_s" ]; then printf 'skin_temp\tok\tzone:%s\t-\n' "$_em_s"; else printf 'skin_temp\tmissing\t-\tno_zone\n'; fi
+    case "${LK_GPU_BUSY_NODE:-}" in
+      *kgsl*) printf 'gpu_load\tok\tkgsl\t-\n' ;; *mali*) printf 'gpu_load\tok\tmali\t-\n' ;;
+      */kernel/gpu/*) printf 'gpu_load\tok\tkernel_gpu\t-\n' ;; *) printf 'gpu_load\tmissing\t-\tno_node\n' ;;
+    esac
+    _em_i="$(_em_r "$_em_ps/current_now")"; _em_st="$(head -n 1 "$_em_ps/status" 2>/dev/null | tr -cd 'A-Za-z')"
+    if [ -n "$_em_i" ]; then
+      _em_a="${_em_i#-}"; _em_u=ua; [ "$_em_a" -lt 10000 ] 2>/dev/null && _em_u=ma
+      _em_sg=unknown
+      if [ "$_em_st" = Discharging ] && [ "$_em_a" != 0 ]; then case "$_em_i" in -*) _em_sg=discharge_negative ;; *) _em_sg=discharge_positive ;; esac; fi
+      printf 'battery_current\tok\tcurrent_now\tunit=%s,sign=%s\n' "$_em_u" "$_em_sg"
+    else printf 'battery_current\tmissing\t-\tno_node\n'; fi
+    _em_v="$(_em_r "$_em_ps/voltage_now")"
+    if [ -n "$_em_v" ]; then printf 'battery_voltage\tok\tvoltage_now\tmv=%s\n' "$(( ${_em_v#-} / 1000 ))"; else printf 'battery_voltage\tmissing\t-\tno_node\n'; fi
+    if [ -n "$(_em_r "$_em_ps/charge_counter")" ]; then printf 'charge_counter\tok\tcharge_counter\t-\n'; else printf 'charge_counter\tmissing\t-\tno_node\n'; fi
+    _em_f="$(_em_r "$_em_ps/charge_full")"; _em_d="$(_em_r "$_em_ps/charge_full_design")"
+    if [ -n "$_em_f" ] && [ "${_em_f#-}" -gt 0 ] 2>/dev/null; then printf 'full_capacity\tok\tcharge_full\tmah=%s,design_mah=%s\n' "$(( _em_f / 1000 ))" "$(( ${_em_d:-0} / 1000 ))"
+    elif [ -n "$_em_d" ] && [ "${_em_d#-}" -gt 0 ] 2>/dev/null; then printf 'full_capacity\tok\tcharge_full_design\tmah=%s,design_mah=%s\n' "$(( _em_d / 1000 ))" "$(( _em_d / 1000 ))"
+    else printf 'full_capacity\tmissing\t-\tno_node\n'; fi
+    _em_cy="$(_em_r "$_em_ps/cycle_count")"
+    [ -n "$_em_cy" ] && printf 'cycles\tok\tcycle_count\tn=%s\n' "$_em_cy"
+    if [ -s "$LK_OUT_DIR/display_config.txt" ]; then printf 'refresh_rate\tok\tdisplay_config\t-\n'; else printf 'refresh_rate\tmissing\t-\tno_display_config\n'; fi
+    if [ -r /sys/power/suspend_stats/success ]; then printf 'suspend_stats\tok\tsysfs\t-\n'
+    elif [ -r /sys/kernel/debug/suspend_stats ] || [ -r /d/suspend_stats ]; then printf 'suspend_stats\tok\tdebugfs\t-\n'
+    else printf 'suspend_stats\tmissing\t-\tno_node\n'; fi
+    if [ -r "${ASB_LKS_ENERGY:-/sys/kernel/krilikd/energy}" ]; then printf 'kernel_energy\tok\tkrilikd\t-\n'; else printf 'kernel_energy\tmissing\t-\tno_krilikd\n'; fi
+  } > "$LK_OUT_DIR/signal_passport.tsv" 2>/dev/null
+  _em_g="$(head -n 1 "${ASB_LK_STATE_DIR:-/data/adb/asb/logkit}/capture_goal" 2>/dev/null | tr -cd 'a-z')"
+  case "$_em_g" in night|day|game|check) printf 'goal=%s\n' "$_em_g" > "$LK_OUT_DIR/capture_goal.txt" 2>/dev/null ;; esac
+  return 0
+}
 
 LK_AUDIO_PLAY=0
 LK_AUDIO_ROUTE="none"

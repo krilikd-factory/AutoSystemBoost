@@ -1366,8 +1366,22 @@ bundle_logs() {
   return 0
 }
 
+# Eternal log plan C9: the goal the tester picked for the recording (night, day, game, check).
+# The recorder copies it into each new epoch; a running epoch gets it at once, so the report's
+# "what to record next time" card reads the goal the tester has now, not the one at start.
+set_capture_goal() {
+  case "${1:-}" in night|day|game|check) ;; *) echo 'error=bad_goal'; return 64 ;; esac
+  mkdir -p "$STATE_DIR" 2>/dev/null || { echo 'error=state_dir_failed'; return 7; }
+  printf '%s\n' "$1" > "$STATE_DIR/capture_goal" 2>/dev/null || { echo 'error=write_failed'; return 7; }
+  _scg_out="$(full_day_output_path 2>/dev/null || true)"
+  [ -n "$_scg_out" ] && [ -d "$_scg_out" ] && printf 'goal=%s\n' "$1" > "$_scg_out/capture_goal.txt" 2>/dev/null
+  echo "goal=$1"
+  return 0
+}
+
 case "${1:-status}" in
   status) full_day_status ;;
+  goal) set_capture_goal "${2:-}" ;;
   diag) write_diag ;;
   diag-start) diag_start ;;
   diag-status) diag_status ;;
