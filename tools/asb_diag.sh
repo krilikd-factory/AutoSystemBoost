@@ -2104,10 +2104,28 @@ if [ -n "$MIX" ]; then
   # a broken module rather than a disabled feature.
   _vov="$(grep -E '^[[:space:]]*VENDOR_OVERLAY=' "$MODDIR/features.conf" 2>/dev/null \
           | head -1 | sed 's/.*=//' | tr -d ' \r' | cut -d'#' -f1)"
-  if [ "${_aud_aggr:-0}" != "0" ] && [ "${_vov:-0}" != "1" ]; then
+  # The DAC mode itself no longer waits for that overlay: asb_dac_apply.sh binds a patched
+  # copy of the live mixer at boot (T42, 09.12.2026: a OnePlus 15 read audio_dac_hifi=2 with a
+  # stock mixer after every reboot). So the mode is checked whenever its bind is there.
+  _dac_bound=0
+  if [ "${_aud_aggr:-0}" != "0" ] && [ -r "$MODDIR/runtime/asb_dac_apply.sh" ]; then
+    _dac_st="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dac_apply.sh" status 2>/dev/null)"
+    printf '%s\n' "$_dac_st" | sed -n '2,6p' | while IFS= read -r _dl; do NOTE "DAC bind: $_dl"; done
+    printf '%s\n' "$_dac_st" | grep -q 'blocked=1' && P "  [WARN] Hi-Fi DAC held: the audio crash fuse took the mixer bind out - set the DAC off and on again to retry"
+    if printf '%s\n' "$_dac_st" | grep -q ' state=live'; then
+      _dac_bound=1
+      _hpat="RX HPH Mode\" value=\"$_aud_cls\""
+      _dl1="$(printf '%s\n' "$_dac_st" | awk -F' state=' 'NR > 1 && $2 ~ /^live/ { print $1; exit }')"
+      V "Hi-Fi DAC: HPH companders OFF in the bound mixer (engaged=0)" "0" "$(grep -c 'HPH[LR] Compander" value="1"' "$_dl1" 2>/dev/null)" eq
+      V "Hi-Fi DAC: RX HPH Mode = $_aud_cls in the bound mixer" "1" "$(grep -c "$_hpat" "$_dl1" 2>/dev/null)" ge
+    elif printf '%s\n' "$_dac_st" | grep -q ' state=after_reboot'; then
+      NOTE "Hi-Fi DAC prepared - takes effect after a reboot"
+    fi
+  fi
+  if [ "${_aud_aggr:-0}" != "0" ] && [ "${_vov:-0}" != "1" ] && [ "$_dac_bound" = 0 ]; then
     NOTE "mixer/profile tweaks need the /vendor overlay (VENDOR_OVERLAY=0) - not checked"
   fi
-  if [ "${_aud_aggr:-0}" != "0" ] && [ "${_vov:-0}" = "1" ]; then
+  if [ "${_aud_aggr:-0}" != "0" ] && [ "${_vov:-0}" = "1" ] && [ "$_dac_bound" = 0 ]; then
     _comp=$(grep -c 'HPH[LR] Compander" value="1"' "$MIX" 2>/dev/null)
     _hpat="RX HPH Mode\" value=\"$_aud_cls\""
     _hifi=$(grep -c "$_hpat" "$MIX" 2>/dev/null)
@@ -4802,6 +4820,16 @@ if [ "$_sf_bad" = 1 ]; then
     case "$_sf_who" in
       *bluetooth*|*qup_uart*|*hci*|*btpower*)
         NOTE "  -> Bluetooth: a connected device (watch, band, earbuds) keeps the BT link and its UART busy; check it with that device disconnected for a night" ;;
+      qrtr*|*' qrtr'*)
+        # test42: an Ace 6 log led with qrtr_ws_srv (155x) on Wi-Fi all night and was told "mobile
+        # data". qrtr is the modem's control channel (cell and signal reports), not packets; when it
+        # leads, the radio itself is talking. Data sources further down the list say the same as below.
+        _sf_lte="$(cfg net_screen_off_lte 2>/dev/null)"
+        if [ "$_sf_lte" = 1 ]; then
+          NOTE "  -> modem signalling (qrtr): the modem reports cell and signal changes to the phone; weak or changing coverage is the usual cause (screen-off LTE is already on)"
+        else
+          NOTE "  -> modem signalling (qrtr): the modem reports cell and signal changes to the phone; weak or changing coverage is the usual cause - screen-off LTE (net_screen_off_lte, off now) keeps the modem on one network while the screen is off"
+        fi ;;
       *rmnet*|*ipa*|*IPA_*|*qmi*)
         NOTE "  -> mobile data: the modem keeps delivering packets; a VPN or a chatty app over mobile data is the usual cause" ;;
       *wlan*|*cnss*|*wifi*|*WiFi*)

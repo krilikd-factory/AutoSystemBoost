@@ -204,7 +204,9 @@ _hal_pid() {
 }
 
 do_effects_guard() {
-  grep -q 'audio_effects' "$MAN" 2>/dev/null || return 0
+  # The Hi-Fi DAC mixer (asb_dac_apply.sh, payloads under odm_patched/dac/) is read by the same
+  # HAL, so the same fuse covers it: a trip cannot tell which of the two the HAL refused.
+  grep -q 'audio_effects\|/odm_patched/dac/' "$MAN" 2>/dev/null || return 0
   _polls="${ASB_ODM_GUARD_POLLS:-18}"; _gap="${ASB_ODM_GUARD_SLEEP:-10}"
   _la="$(pidof audioserver 2>/dev/null | awk '{print $1}')"; _lh="$(_hal_pid)"
   _deaths=0; _i=0
@@ -236,6 +238,7 @@ do_effects_guard() {
     ' > "$_evtmp")
     if [ -s "$_evtmp" ]; then mv -f "$_evtmp" "$_evidence" 2>/dev/null || rm -f "$_evtmp"; else rm -f "$_evtmp"; fi
   fi
+  _had_fx=0; grep -q 'audio_effects' "$MAN" 2>/dev/null && _had_fx=1
   _keep="$MAN.keep.$$"; true > "$_keep"
   while IFS='|' read -r _t _p; do
     case "$_t" in
@@ -248,12 +251,25 @@ do_effects_guard() {
         rm -f "$_p" 2>/dev/null
         _log "action=effects_guard target=$_t result=unbound" ;;
       '') ;;
-      *) echo "$_t|$_p" >> "$_keep" ;;
+      *)
+        case "$_p" in
+          */odm_patched/dac/*)
+            _pl=0
+            while [ "$_pl" -lt 4 ] && _mounted "$_t"; do
+              _ns umount "$_t" 2>/dev/null || umount "$_t" 2>/dev/null || break
+              _pl=$((_pl + 1))
+            done
+            rm -f "$_p" 2>/dev/null
+            echo "ts=$(date +%s) restarts=$_deaths" > "${ASB_ODM_STATE:-/data/adb/asb}/dac_mixer_blocked" 2>/dev/null
+            _log "action=effects_guard target=$_t result=unbound"
+            continue ;;
+        esac
+        echo "$_t|$_p" >> "$_keep" ;;
     esac
   done < "$MAN"
   if [ -s "$_keep" ]; then cat "$_keep" > "$MAN"; else rm -f "$MAN"; fi
   rm -f "$_keep" 2>/dev/null
-  echo "ts=$(date +%s) restarts=$_deaths" > "${ASB_ODM_STATE:-/data/adb/asb}/dsp_effects_blocked" 2>/dev/null
+  [ "$_had_fx" = 1 ] && echo "ts=$(date +%s) restarts=$_deaths" > "${ASB_ODM_STATE:-/data/adb/asb}/dsp_effects_blocked" 2>/dev/null
   _log "action=effects_guard result=tripped restarts=$_deaths"
   setprop ctl.restart audioserver 2>/dev/null
   return 0

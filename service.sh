@@ -620,13 +620,19 @@ asb_migrate_perf_thermal
     if [ -f /data/adb/asb/vendor_overlay_blocked ] && [ -r "$MODDIR/runtime/asb_overlay_guard.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_overlay_guard.sh" recover >/dev/null 2>&1 || true
     fi
+    # Hi-Fi DAC mode (T42): its mixer copy is rebuilt from the live stock file here, before the
+    # bind - nothing of ours is in front yet, so an OTA's new mixer is the base by itself.
+    if asb_feature_enabled AUDIO && [ ! -f /data/adb/asb/vendor_overlay_blocked ] \
+       && [ -r "$MODDIR/runtime/asb_dac_apply.sh" ]; then
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_dac_apply.sh" build >/dev/null 2>&1 || true
+    fi
     if [ ! -f /data/adb/asb/vendor_overlay_blocked ] && [ -f /data/adb/asb/odm_bind_manifest.txt ] \
        && [ -r "$MODDIR/runtime/asb_odm_rebind.sh" ]; then
       ASB_ODM_RESTART_CAM=1 sh "$MODDIR/runtime/asb_odm_rebind.sh" apply >/dev/null 2>&1
       [ "$?" = 10 ] && { setprop ctl.restart audioserver 2>/dev/null || true; }
-      # Crash fuse for the bound effects configs (see asb_odm_rebind.sh effects-guard):
-      # three minutes of watching, a few pidof calls, then it exits.
-      if grep -q 'audio_effects' /data/adb/asb/odm_bind_manifest.txt 2>/dev/null; then
+      # Crash fuse for the bound effects configs and the DAC mixer (see asb_odm_rebind.sh
+      # effects-guard): three minutes of watching, a few pidof calls, then it exits.
+      if grep -q 'audio_effects\|/odm_patched/dac/' /data/adb/asb/odm_bind_manifest.txt 2>/dev/null; then
         ( exec </dev/null >/dev/null 2>&1
           sleep 5
           sh "$MODDIR/runtime/asb_odm_rebind.sh" effects-guard
