@@ -21581,7 +21581,12 @@ chk(/^ui_error=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\|home\|after\|-\|x1\|Error: resta
 const cmd = ctx.asbUiHealthCmd();
 chk(/^\{ mkdir -p \/data\/adb\/asb && printf '%s\\n' '/.test(cmd) && /webui_health\.txt; \} 2>\/dev\/null; $/.test(cmd), 'command shape: ' + cmd.slice(0, 80));
 cp.execSync(cmd.split('/data/adb/asb').join(TMP + '/asb') + 'true', { shell: '/bin/sh' });
-chk(fs.readFileSync(TMP + '/asb/webui_health.txt', 'utf8') === text + '\n' && !fs.existsSync(TMP + '/asb/webui_health.txt.tmp'), 'the shell wrote something else');
+/* The command builds the text again, so its written= second may be one later than the text
+ * above (run 48270255198 crossed a second there): that one line is compared by shape, the
+ * rest byte for byte. */
+const wr = x => x.replace(/^written=\d+$/m, 'written=N');
+const got = fs.readFileSync(TMP + '/asb/webui_health.txt', 'utf8');
+chk(/^written=\d+$/m.test(got) && wr(got) === wr(text) + '\n' && !fs.existsSync(TMP + '/asb/webui_health.txt.tmp'), 'the shell wrote something else');
 process.exitCode = bad ? 1 : 0;
 JS
 # The asbdiag section itself, on that file plus lines it must not echo.
