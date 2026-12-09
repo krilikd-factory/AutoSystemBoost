@@ -2698,6 +2698,13 @@ asb_generate_odm_binds() {
       *mixer_paths*.xml)
         [ "$ASB_AUDIO" = "true" ] || { rm -f "$_ob_p"; continue; }
         asb_patch_one_mixer "$_ob_p"
+        # The Hi-Fi DAC mode rides on this line too: runtime/asb_dac_apply.sh leaves a target it
+        # does not own to its writer, so the installer's mixer gets the mode here (T42).
+        command -v asb_tw_dac_mode >/dev/null 2>&1 || { [ -r "$MODPATH/runtime/asb_tweaks.sh" ] && . "$MODPATH/runtime/asb_tweaks.sh"; }
+        if command -v asb_tw_dac_mode >/dev/null 2>&1; then
+          _ob_dac="$(asb_tw_dac_mode "$MODPATH/config/governor.conf")"
+          [ "$_ob_dac" != "0" ] && asb_tw_aggr_audio "$_ob_p" "$_ob_dac"
+        fi
         ;;
       *media_profiles*.xml)
         [ "$ASB_MEDIA" = "true" ] || { rm -f "$_ob_p"; continue; }
@@ -5124,7 +5131,7 @@ EOF
 		chmod 0755 "$MODPATH/runtime/profile_core.sh"
 	fi
 
-	for _rt in asb_media_apply.sh asb_volume_curves.sh asb_audio_apply.sh asb_blur_apply.sh asb_lpm.sh asb_dsp_abi_apply.sh asb_haptics_apply.sh asb_camera_grade.sh asb_system_tweaks.sh asb_anim_apply.sh asb_gms_trim.sh asb_gms_freeze.sh asb_wakelock_watch.sh asb_bt_link_watch.sh asb_apply_ledger.sh asb_trial.sh asb_policy_preview.sh asb_screenoff_class.sh asb_smart_reset.sh asb_gnss_trim.sh asb_log_apply.sh asb_doze_apply.sh asb_net_offload.sh asb_athena_apply.sh asb_settings.sh asb_net_apply.sh asb_net_routes.sh asb_wifi_fallback.sh smart_dynamic_tune.sh asb_reconcile.sh asb_watchdog.sh asb_config_safe.sh asb_device_bounds.sh asb_device_tier.sh asb_device_pack_manifest.sh asb_apply_managed_props.sh asb_quick_restart.sh asb_boot_timeline.sh asb_debug_support.sh asb_stock_policy.sh asb_procstate.sh asb_bg_buckets.sh asb_odm_rebind.sh asb_gfx_probe.sh asb_lsposed.sh asb_package_state.sh asb_heytap_mcs.sh asb_documentsui_fix.sh asb_art_compile.sh asb_display_ui_apply.sh asb_probe.sh asb_battery_saver.sh asb_maintenance.sh asb_private_dns.sh asb_ui_scale.sh asb_readouts.sh asb_net_tune.sh; do
+	for _rt in asb_media_apply.sh asb_dac_apply.sh asb_volume_curves.sh asb_audio_apply.sh asb_blur_apply.sh asb_lpm.sh asb_dsp_abi_apply.sh asb_haptics_apply.sh asb_camera_grade.sh asb_system_tweaks.sh asb_anim_apply.sh asb_gms_trim.sh asb_gms_freeze.sh asb_wakelock_watch.sh asb_bt_link_watch.sh asb_apply_ledger.sh asb_trial.sh asb_policy_preview.sh asb_screenoff_class.sh asb_smart_reset.sh asb_gnss_trim.sh asb_log_apply.sh asb_doze_apply.sh asb_net_offload.sh asb_athena_apply.sh asb_settings.sh asb_net_apply.sh asb_net_routes.sh asb_wifi_fallback.sh smart_dynamic_tune.sh asb_reconcile.sh asb_watchdog.sh asb_config_safe.sh asb_device_bounds.sh asb_device_tier.sh asb_device_pack_manifest.sh asb_apply_managed_props.sh asb_quick_restart.sh asb_boot_timeline.sh asb_debug_support.sh asb_stock_policy.sh asb_procstate.sh asb_bg_buckets.sh asb_odm_rebind.sh asb_gfx_probe.sh asb_lsposed.sh asb_package_state.sh asb_heytap_mcs.sh asb_documentsui_fix.sh asb_art_compile.sh asb_display_ui_apply.sh asb_probe.sh asb_battery_saver.sh asb_maintenance.sh asb_private_dns.sh asb_ui_scale.sh asb_readouts.sh asb_net_tune.sh; do
 		[ -f "$MODPATH/runtime/$_rt" ] && chmod 0755 "$MODPATH/runtime/$_rt"
 	done
 
