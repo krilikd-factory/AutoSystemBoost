@@ -11815,6 +11815,19 @@ STUB
   printf '%s\n' "$out" | grep -qx 'trimmed_files=1' || fail 'the trimmed file count is missing'
   tar -tf "$p" | grep -q 'raw_trace.bin' && fail 'the oversized file was packed'
   tar -tf "$p" | grep -qx 'asb_log_full_day_5/env.txt' || fail 'the small files of a trimmed capture are missing'
+  # L-1e0cd3: the recorder's run log tail and the recovery notes travel with the archive,
+  # filtered (no hardware-address shapes, lines cut at 300), and leave nothing in the log folder.
+  rm -f "$T/logs/asb_log_full_day_5/raw_trace.bin"; touch "$T/logs/asb_log_full_day_5"
+  { echo '[debug-webui] guard claim failed'; echo 'peer AA:BB:CC:DD:EE:01 up'; printf 'L%0400d\n' 0; } > "$T/runlog"
+  printf '2026-12-09 22:03:00 full-day-recovery resume=start\n' > "$T/st/full_day_webui.recovery.log"
+  out="$(ASB_DEBUG_SUPPORT_RUNLOG="$T/runlog" run bundle)"; p="$(printf '%s\n' "$out" | sed -n 's/^path=//p')"
+  rl="$(tar -xOf "$p" asb_recorder_run.txt 2>/dev/null)" || fail 'the recorder run log is not in the archive'
+  printf '%s\n' "$rl" | grep -qx '\[debug-webui\] guard claim failed' || fail 'the run log tail is missing'
+  printf '%s\n' "$rl" | grep -q 'resume=start' || fail 'the recovery notes are missing'
+  printf '%s\n' "$rl" | grep -qi 'AA:BB:CC' && fail 'a hardware-address shaped line was packed'
+  [ "$(printf '%s\n' "$rl" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')" -le 300 ] || fail 'a run log line was not cut'
+  [ -e "$T/logs/asb_recorder_run.txt" ] && fail 'the run log copy stays in the log folder'
+  rm -f "$T/runlog" "$T/st/full_day_webui.recovery.log"
   # A non-empty but damaged archive must not be published or reused.
   mkdir -p "$T/broken-bin"
   real_tar="$(command -v tar)"
