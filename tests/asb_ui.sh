@@ -23338,6 +23338,147 @@ node "$T/n.js" "$T/rp.js" "$WEB" "$T/init.js" || fail 'browser flow'
 echo 'PASS webui net tune N7: one button in Download speed, Wi-Fi runs with a deadline, mobile asks with MB then --allow-mobile, measured Mbit/s and ms for in force vs kept, Revert, 13 locales; under Smart the tuned pill on the auto net cards of the owned link kind and on the tune card, profile pill otherwise'
 )
 
+t_webui_rest_held_during_diag_test42() (
+# test42: the owner saw the asbdiag splash ring, its progress bar and the header UFO freeze
+# "sometimes" during the collection. The rest watcher (html.asb-rest after ASB_REST_MS without a
+# touch) paused every animation outside .asb-cosmic-loading, and a collection that ran past a
+# minute after the last tap - the wait is spent without touching - crossed it. The REAL
+# asbRestHeld/asbRestWatch run here under fake timers: no rest while the splash is up, a full
+# minute after it closes, rest as before on an idle page, and a stuck scene cannot hold it for good.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL webui rest held during diag: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui rest held during diag: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+python3 - "$ROOT/webroot/index.html" "$T/rest.js" <<'PY' || fail 'extract'
+import re, sys
+h = open(sys.argv[1], encoding='utf-8').read()
+a = h.index('const ASB_REST_MS = ')
+b = h.index('function asbStartupLater(', a)
+open(sys.argv[2], 'w', encoding='utf-8').write(h[a:b])
+o = h.index('function debugActionWaitOpen(')
+assert "asbRestPoke()" in h[o:h.index('function debugActionWaitClose(', o)], 'opening the splash does not wake the page'
+PY
+cat > "$T/run.js" <<'JS'
+const fs = require('fs'), vm = require('vm');
+let now = 0, timers = [], seq = 0;
+const setTimeout = (fn, ms) => { const id = ++seq; timers.push({ id, at: now + ms, fn }); return id; };
+const clearTimeout = id => { timers = timers.filter(t => t.id !== id); };
+function advance(ms) { const end = now + ms; for (;;) { timers.sort((a, b) => a.at - b.at); const t = timers[0]; if (!t || t.at > end) break; timers.shift(); now = t.at; t.fn(); } now = end; }
+const cls = new Set();
+const splash = { hidden: true };
+let scenes = [];
+const listeners = {};
+const document = { hidden: false, documentElement: { classList: { add: c => cls.add(c), remove: c => cls.delete(c), contains: c => cls.has(c) } },
+  getElementById: id => id === 'debugActionWait' ? splash : null,
+  querySelectorAll: () => scenes, addEventListener: (t, f) => { listeners['doc:' + t] = f; } };
+const window = { addEventListener: (t, f) => { listeners[t] = f; } };
+const ctx = { document, window, setTimeout, clearTimeout, Date: { now: () => now }, asbCaught: () => {} };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\n;this.poke = asbRestPoke;', ctx);
+let bad = 0; const ok = (c, m) => { if (!c) { bad = 1; console.error('FAIL ' + m); } };
+// Idle page: rest after a minute, as before.
+advance(60001); ok(cls.has('asb-rest'), 'idle page did not rest');
+// Tap, splash opens, a 100 s collection without a touch: never at rest.
+listeners.pointerdown(); splash.hidden = false; ctx.poke();
+ok(!cls.has('asb-rest'), 'tap did not wake');
+for (let t = 0; t < 100; t += 5) { advance(5000); ok(!cls.has('asb-rest'), 'rested during the collection at ' + (t + 5) + ' s'); }
+// Splash closes: a fresh minute, then rest.
+splash.hidden = true; advance(30000); ok(!cls.has('asb-rest'), 'rested 30 s after the splash closed');
+advance(40000); ok(cls.has('asb-rest'), 'no rest a minute after the splash closed');
+// A visible loading scene holds rest; a scene off layout does not; a stuck one ends after the cap.
+listeners.pointerdown(); scenes = [{ offsetParent: {} }]; advance(120000); ok(!cls.has('asb-rest'), 'rested under a visible loading scene');
+advance(270000); ok(cls.has('asb-rest'), 'a stuck loading scene held rest past the cap');
+listeners.pointerdown(); scenes = [{ offsetParent: null }]; advance(61000); ok(cls.has('asb-rest'), 'a scene on a closed page held rest');
+// Background: rest at once even with the splash up.
+listeners.pointerdown(); splash.hidden = false; document.hidden = true; listeners['doc:visibilitychange']();
+ok(cls.has('asb-rest'), 'a backgrounded manager kept animating');
+process.exit(bad);
+JS
+node "$T/run.js" "$T/rest.js" || fail 'behaviour'
+echo "PASS webui rest held during diag: the asbdiag splash and loading scenes keep the page (splash, header) moving past a minute without a touch; a fresh minute after they end; capped at 5 min; background still rests"
+)
+
+t_report_html_export_full_test42() (
+# test42 (owner): the eternal log report saved as HTML was not the page. Only rules whose
+# selector text held a few report words were copied, Chrome's CSSOM wrote "font:... var(--sans)"
+# followed by a longhand as empty longhands (the big figures came out 16px regular), @supports
+# was written as @media, the "#reportPage .x" rules had no #reportPage in the file, and the head
+# with the saved-log line was left out. Also the first card ("Main points", .lgr-lead) stayed a
+# flat dark box in Liquid Glass while every other card got the glass material.
+# The REAL page in Chromium renders the fixture night, saves through asbSavePage('report','html')
+# with the export helper faked at the bridge, and the saved file is opened again: every visible
+# element must compute the same styles as on screen (column widths aside: the file is narrower).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL report html export: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP report html export: no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/h.js" <<'JS'
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const webroot = process.argv[2], digest = fs.readFileSync(process.argv[3], 'utf8');
+const PROPS = ['display', 'background-color', 'background-image', 'color', 'font-size', 'font-weight', 'font-family', 'line-height', 'padding-top', 'padding-left', 'border-top-left-radius', 'border-top-color', 'box-shadow', 'backdrop-filter'];
+(async () => {
+  const srv = http.createServer((q, r) => { const f = path.join(webroot, decodeURIComponent(q.url.split('?')[0])); if (f.indexOf(webroot) !== 0) { r.statusCode = 403; r.end(); return; }
+    fs.readFile(f, (e, d) => { if (e) { r.statusCode = 404; r.end(); return; } r.setHeader('content-type', /\.html$/.test(f) ? 'text/html' : 'application/json'); r.end(d); }); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const b = await chromium.launch(); let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+  for (const theme of ['glass', 'dark']) {
+    const ctx = await b.newContext({ viewport: { width: 392, height: 860 }, reducedMotion: 'reduce' });
+    const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(String(e)));
+    await p.addInitScript(([t, dg]) => {
+      localStorage.setItem('asb_lang', 'ru'); localStorage.setItem('asb_theme', t); window.__parts = []; window.__dg = dg;
+      window.ksu = { toast() {}, exec(c, o, cb) {
+        let out = /digest|fullday/.test(c) ? window.__dg : '';
+        if (/asb_page_export\.sh/.test(c)) { const a = / append '[a-z_]+' '\d{8}_\d{6}' '([^']*)'/.exec(c); if (a) window.__parts.push(a[1]);
+          const f = / finish '([a-z_]+)' '(\d{8}_\d{6})'/.exec(c); out = f ? 'status=saved\npath=/sdcard/ASB/logs/asb_' + f[1] + '_' + f[2] + '.html\n' : 'status=ok\n'; }
+        setTimeout(() => window[cb] && window[cb](0, out, ''), 1); } };
+    }, [theme, digest]);
+    await p.goto('http://127.0.0.1:' + srv.address().port + '/index.html');
+    await p.waitForFunction(() => typeof parseLogReport === 'function' && typeof I18N === 'object');
+    await p.waitForTimeout(600);
+    await p.evaluate(() => openReportPage());
+    await p.waitForFunction(() => window._asbLogReportData && document.getElementById('lgr-lead'), null, { timeout: 15000 });
+    await p.waitForTimeout(800);
+    const lead = await p.evaluate(() => { const r = document.documentElement; r.removeAttribute('data-asb-effects'); r.classList.remove('asb-nav-moving', 'asb-rest');
+      const l = getComputedStyle(document.getElementById('lgr-lead')), s = getComputedStyle(document.querySelector('#reportBody > .lgr-sec'));
+      return { lb: l.backgroundImage, sb: s.backgroundImage, lf: l.backdropFilter, sf: s.backdropFilter, ls: l.boxShadow, ss: s.boxShadow }; });
+    if (theme === 'glass') {
+      chk(lead.lb === lead.sb && /gradient/.test(lead.lb), 'glass: the first card has no glass wash: ' + lead.lb + ' vs ' + lead.sb);
+      chk(lead.lf === lead.sf && lead.lf !== 'none', 'glass (full effects): the first card has no glass blur: ' + lead.lf + ' vs ' + lead.sf);
+      const red = await p.evaluate(() => { document.documentElement.setAttribute('data-asb-effects', 'reduced'); const a = getComputedStyle(document.getElementById('lgr-lead')).backdropFilter, b = getComputedStyle(document.querySelector('#reportBody > .lgr-sec')).backdropFilter; document.documentElement.removeAttribute('data-asb-effects'); return [a, b]; });
+      chk(red[0] === 'none' && red[1] === 'none', 'glass (reduced effects): the first card keeps its blur: ' + red.join(' vs '));
+      chk(lead.ls === lead.ss, 'glass: the first card has another shadow: ' + lead.ls);
+    }
+    const live = await p.evaluate(PROPS => { const m = {}; let i = 0;
+      document.querySelectorAll('#reportBody *').forEach(e => { e.setAttribute('data-t', ++i); if (e.offsetParent === null) return; const cs = getComputedStyle(e); m[i] = [e.className].concat(PROPS.map(k => cs.getPropertyValue(k))); });
+      return m; }, PROPS);
+    await p.evaluate(() => asbSavePage('report', 'html'));
+    const html = await p.evaluate(() => { const s = window.__parts.join(''), bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new TextDecoder().decode(u); });
+    chk(html.length > 50000 && /^<!DOCTYPE html>/.test(html), theme + ': no HTML file was written (' + html.length + ')');
+    chk(/<div class="lgr-sec lgr-saved-head"><div class="lgr-saved-title">AutoSystemBoost - [^<]+<\/div><div class="lgr-note">[^<]*2026-12-0/.test(html), theme + ': the page head with the saved-log line is missing');
+    chk(/<div id="reportPage" class="lgr-saved-page">/.test(html), theme + ': the body is not inside #reportPage');
+    chk(/@supports [^{]*\{/.test(html) && !/@media [^{]*selector\(|@media \((?:-webkit-)?backdrop-filter/.test(html), theme + ': @supports was not kept as @supports');
+    chk(/<script type="text\/plain" id="asb-report-text">/.test(html), theme + ': the text report is not inside');
+    chk(!/:\s*;/.test(html.slice(html.indexOf('<style>'), html.indexOf('</style>'))), theme + ': a copied rule has an empty value');
+    const p2 = await ctx.newPage(); await p2.setContent(html); await p2.waitForTimeout(300);
+    const saved = await p2.evaluate(PROPS => { const m = {}; document.querySelectorAll('#reportBody [data-t]').forEach(e => { const cs = getComputedStyle(e); m[e.getAttribute('data-t')] = PROPS.map(k => cs.getPropertyValue(k)); }); return m; }, PROPS);
+    let n = 0, cmp = 0; const diffs = [];
+    for (const k in live) { if (!saved[k]) continue; cmp++; PROPS.forEach((pr, j) => { if (live[k][j + 1] !== saved[k][j]) { n++; if (diffs.length < 6) diffs.push(live[k][0] + ' ' + pr + ': ' + live[k][j + 1] + ' -> ' + saved[k][j]); } }); }
+    chk(cmp > 200, theme + ': too few elements compared: ' + cmp);
+    chk(n === 0, theme + ': ' + n + ' computed styles differ in the saved file: ' + diffs.join(' | '));
+    chk(!errs.length, theme + ': page errors: ' + errs.slice(0, 2).join(' | '));
+    await ctx.close();
+  }
+  await b.close(); srv.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL ' + e); process.exit(1); });
+JS
+node "$T/h.js" "$WEB" "$ROOT/tests/fixtures/logkit/report_20261205_night.digest" || fail "see above"
+echo "PASS report html export: first card is glass in Liquid Glass; the saved HTML computes the page's styles, keeps @supports and the head"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

@@ -822,6 +822,7 @@ jobs:
             "runtime/asb_cgroup.sh" \
             "runtime/asb_volume_curves.sh" \
             "runtime/asb_media_apply.sh" \
+            "runtime/asb_dac_apply.sh" \
             "runtime/asb_blur_apply.sh" \
             "runtime/asb_lpm.sh" \
             "runtime/asb_dsp_abi_apply.sh" \

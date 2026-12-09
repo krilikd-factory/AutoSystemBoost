@@ -21430,6 +21430,165 @@ case "$out" in *'policy=written gen=1796745000 '*) ;; *) fail "policy with the c
 echo "PASS boot clock unset timestamps: ltpo/mmfeed log ts=0 with the uptime before the clock is set (the real time after), a Zygisk policy generation never goes back"
 )
 
+t_dac_mixer_bind_runtime() (
+# test42: audio_dac_hifi was applied only by the dynamic-tweak pass, which needs VENDOR_OVERLAY=1
+# and a device pack; every build ships VENDOR_OVERLAY=0, so a OnePlus 15 kept the stock mixer
+# (CLS_H_HIFI, companders on) after every reboot. runtime/asb_dac_apply.sh now builds a patched
+# copy of the live mixer under odm_patched/dac and a manifest line that asb_odm_rebind.sh binds.
+# Synthetic tree only: fake live prefix, mountinfo, manifest; the real script and helpers.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL dac mixer bind: $*" >&2; fail=1; }
+SH="${ASB_TEST_SH:-sh}"
+
+# --- wiring --------------------------------------------------------------------------------
+awk '/asb_dac_apply.sh" build/ { d = NR } /asb_odm_rebind.sh" apply >/ && !a { a = NR } END { exit !(d && a && d < a) }' \
+  "$ROOT/service.sh" || f "boot does not rebuild the DAC copy before the bind"
+grep -q "audio_effects\\\\|/odm_patched/dac/" "$ROOT/service.sh" || f "boot does not start the fuse for a DAC-only manifest"
+grep -q "AUDIO_REBUILD_KEYS = \[[^]]*'audio_dac_hifi'" "$ROOT/webroot/index.html" || f "WebUI does not rebuild on audio_dac_hifi"
+grep -q "asb_dac_apply.sh build" "$ROOT/webroot/index.html" || f "WebUI does not call the DAC builder"
+grep -q 'asb_media_apply.sh asb_dac_apply.sh' "$ROOT/common/install.sh" || f "installer does not chmod the builder"
+grep -q 'asb_tw_aggr_audio "$_ob_p" "$_ob_dac"' "$ROOT/common/install.sh" || f "installer mixer line ignores the DAC mode"
+for w in build-test.yml build-release.yml; do
+  grep -q 'runtime/asb_dac_apply.sh' "$ROOT/.github/workflows/$w" || f "$w does not package the builder"
+done
+grep -q 'dac_mixer_blocked' "$ROOT/uninstall.sh" || f "uninstall leaves the DAC fuse flag"
+grep -q 'asb_dac_apply.sh" status' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not read the DAC bind state"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+
+# --- fixtures ------------------------------------------------------------------------------
+M="$T/mod"; L="$T/live"; S="$T/state"
+mkdir -p "$M/runtime" "$M/config" "$L/vendor/etc/audio/sku_x" "$L/odm/etc" "$S/odm_patched"
+cp "$ROOT/runtime/asb_tweaks.sh" "$M/runtime/"
+printf 'AUDIO=1\n' > "$M/features.conf"
+mixer() { # $1 file, $2 class, $3 compander
+  printf '<mixer>\n<path name="headphones">\n<ctl name="RX HPH Mode" value="%s" />\n<ctl name="HPHL Compander" value="%s" />\n<ctl name="HPHR Compander" value="%s" />\n</path>\n</mixer>\n' "$2" "$3" "$3" > "$1"
+}
+V=/vendor/etc/audio/sku_x/mixer_paths_x_cdp.xml
+mixer "$L$V" CLS_H_LOHIFI 1
+mixer "$L/vendor/etc/audio/sku_x/ftm_mixer_paths_x.xml" CLS_H_LOHIFI 1
+printf '<mixer><ctl name="SpkrLeft COMP Switch" value="1" /></mixer>\n' > "$L/vendor/etc/audio/sku_x/mixer_paths_spk.xml"
+mixer "$L/odm/etc/mixer_paths.xml" CLS_H_ULP 1
+printf '/odm/etc/mixer_paths.xml|%s/odm_patched/odm/etc/mixer_paths.xml\n/odm/etc/camera/x.json|%s/p2\n' "$S" "$S" > "$S/man"
+: > "$T/mi"
+conf() { printf 'audio_dac_hifi=%s\n' "$1" > "$M/config/governor.conf"; }
+dac() { ( MODDIR="$M" ASB_ODM_STATE="$S" ASB_ODM_PATCHED="$S/odm_patched" ASB_ODM_MAN="$S/man" \
+          ASB_ODM_MOUNTINFO="$T/mi" ASB_ODM_LOG="$S/log" ASB_ODM_LIVE_PREFIX="$L" "$SH" "$ROOT/runtime/asb_dac_apply.sh" "$@" ); }
+P="$S/odm_patched/dac$V"
+
+# Mode 1 (class H): companders off, LOHIFI -> HIFI; only the playback vendor mixer gets a line.
+conf 1; out="$(dac build)"
+case "$out" in *'1 mixer file(s) prepared'*) ;; *) f "mode 1 build: $out" ;; esac
+grep -qx "$V|$P" "$S/man" || f "mode 1 manifest: $(cat "$S/man")"
+grep -q 'name="RX HPH Mode" value="CLS_H_HIFI"' "$P" || f "mode 1 class not lifted"
+grep -q 'Compander" value="1"' "$P" && f "mode 1 left a compander on"
+grep -q 'CLS_H_LOHIFI' "$P.stock" || f "stock snapshot missing or patched"
+grep -q 'ftm_\|mixer_paths_spk' "$S/man" && f "factory-test or speaker-only file picked up"
+grep -q "^/odm/etc/mixer_paths.xml|$S/odm_patched/odm/etc/mixer_paths.xml\$" "$S/man" || f "installer's line lost"
+[ "$(grep -c '^/odm/etc/mixer_paths.xml|' "$S/man")" = 1 ] || f "a second writer for the installer's target"
+grep -q 'target=/odm/etc/mixer_paths.xml result=owned_by_installer' "$S/log" || f "installer-owned skip not logged"
+grep -q '/odm/etc/camera/x.json' "$S/man" || f "unrelated line lost"
+dac status | grep -q "^$V state=after_reboot live_hph=CLS_H_LOHIFI\$" || f "status before the bind: $(dac status)"
+
+# Bound (as after a reboot): live shows the payload; status says live. Mode 2 must rebuild
+# from the stock snapshot, never from the patched live file.
+cp "$P" "$L$V"
+printf '10 1 0:1 %s %s rw - f2fs /dev/x rw\n' "$S/odm_patched/dac$V" "$V" > "$T/mi"
+dac status | grep -q "^$V state=live live_hph=CLS_H_HIFI\$" || f "status once bound: $(dac status)"
+conf 2; dac build >/dev/null
+grep -q 'value="CLS_AB_HIFI"' "$P" || f "mode 2 class not AB"
+grep -q 'CLS_H_LOHIFI' "$P.stock" || f "bound rebuild re-snapshotted the patched live file"
+[ "$(grep -c "|$S/odm_patched/dac/" "$S/man")" = 1 ] || f "rebuild duplicated the line"
+
+# Not bound and the partition file changed (an OTA): the new stock is the base.
+: > "$T/mi"; mixer "$L$V" CLS_H_ULP 1
+conf 1; dac build >/dev/null
+grep -q 'CLS_H_ULP' "$P.stock" || f "OTA stock not re-snapshotted"
+
+# Nothing to change (already Hi-Fi, companders off): no payload, no line.
+mixer "$L$V" CLS_H_HIFI 0; dac build >/dev/null
+grep -q "|$S/odm_patched/dac/" "$S/man" && f "a line for a file the mode leaves as it is"
+[ -f "$P" ] && f "an unchanged payload left behind"
+
+# Mode 0 and AUDIO off: lines dropped, other writers' lines kept.
+mixer "$L$V" CLS_H_LOHIFI 1; dac build >/dev/null
+grep -q "|$S/odm_patched/dac/" "$S/man" || f "mode 1 line not rebuilt"
+conf 0; out="$(dac build)"
+case "$out" in *'mixer left stock'*) ;; *) f "mode 0 build: $out" ;; esac
+grep -q "|$S/odm_patched/dac/" "$S/man" && f "mode 0 kept the DAC line"
+grep -q '/odm/etc/camera/x.json' "$S/man" || f "mode 0 dropped an unrelated line"
+conf 2; printf 'AUDIO=0\n' > "$M/features.conf"; dac build >/dev/null
+grep -q "|$S/odm_patched/dac/" "$S/man" && f "AUDIO off still built a DAC line"
+printf 'AUDIO=1\n' > "$M/features.conf"
+
+# Boot fuse: nothing built.
+: > "$S/vendor_overlay_blocked"; dac build >/dev/null
+grep -q "|$S/odm_patched/dac/" "$S/man" && f "built under the boot fuse"
+rm -f "$S/vendor_overlay_blocked"
+
+# --- crash fuse: the real effects guard against fake pidof/umount/setprop ------------------
+mkdir -p "$T/bin"
+cat > "$T/bin/pidof" <<'X'
+#!/bin/sh
+case "$1" in
+  audioserver) n="$(cat "$PIDF" 2>/dev/null || echo 100)"; n=$((n + 1)); echo "$n" > "$PIDF"; echo "$n" ;;
+  *) exit 1 ;;
+esac
+X
+printf '#!/bin/sh\necho "$@" >> "$UMLOG"\nexit 0\n' > "$T/bin/umount"
+printf '#!/bin/sh\necho "$@" >> "$SPLOG"\n' > "$T/bin/setprop"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/logcat"
+chmod +x "$T/bin/"*
+dac build >/dev/null
+grep -q "|$S/odm_patched/dac/" "$S/man" || f "no DAC line before the guard"
+printf '10 1 0:1 / %s rw - f2fs /dev/x rw\n' "$V" > "$T/mi"
+( PATH="$T/bin:$PATH" PIDF="$T/pid" UMLOG="$T/um" SPLOG="$T/sp" ASB_ODM_MAN="$S/man" ASB_ODM_LOG="$S/log" \
+  ASB_ODM_MOUNTINFO="$T/mi" ASB_ODM_NS=none ASB_ODM_STATE="$S" ASB_ODM_GUARD_POLLS=6 ASB_ODM_GUARD_SLEEP=0 \
+  "$SH" "$ROOT/runtime/asb_odm_rebind.sh" effects-guard )
+[ -f "$S/dac_mixer_blocked" ] || f "a crash loop with the DAC bind did not trip the fuse"
+[ -f "$S/dsp_effects_blocked" ] && f "a DAC-only trip blocked the DSP effects"
+grep -q "|$S/odm_patched/dac/" "$S/man" && f "DAC line still in the manifest after the trip"
+[ -f "$P" ] && f "DAC payload left after the trip"
+grep -q "$V" "$T/um" 2>/dev/null || f "DAC mixer not unmounted"
+grep -q '/odm/etc/camera/x.json' "$S/man" || f "the trip removed an unrelated bind"
+grep -q 'ctl.restart audioserver' "$T/sp" 2>/dev/null || f "audioserver not restarted after the trip"
+out="$(dac build)"
+case "$out" in *'held'*) ;; *) f "tripped fuse not held: $out" ;; esac
+grep -q "|$S/odm_patched/dac/" "$S/man" && f "a held fuse rebuilt the line"
+dac status | grep -q '^mode=2 blocked=1$' || f "status does not show the hold: $(dac status)"
+conf 0; dac build >/dev/null
+[ -f "$S/dac_mixer_blocked" ] && f "mode off did not clear the fuse"
+conf 2; dac build >/dev/null
+grep -q "|$S/odm_patched/dac/" "$S/man" || f "mode on again did not rebuild"
+
+[ "$fail" = 0 ] || exit 1
+echo "PASS dac mixer bind: the Hi-Fi DAC mode builds a bound copy of the live mixer (modes 0/1/2, stock base, installer-owned target left alone, crash fuse holds only the DAC)"
+)
+
+t_asbdiag_qrtr_culprit_hint_test42() (
+# test42 (Ace 6 log): suspend aborts led by qrtr_ws_srv were called "mobile data" although the
+# phone sat on Wi-Fi all night. qrtr is the modem's control channel; the hint now names modem
+# signalling and points at screen-off LTE only when it is off. The REAL case block of asbdiag runs
+# with a fake cfg; the packaged asbdiag must be the same file.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL asbdiag qrtr hint: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+awk '/^    case "\$_sf_who" in$/ { on = 1 } on { print } on && /^    esac$/ { exit }' "$D" > "$T/case.sh"
+grep -q 'qrtr' "$T/case.sh" || fail "the culprit case block was not found"
+hint() { ( LTE="$2"; cfg() { [ "$1" = net_screen_off_lte ] && printf '%s\n' "$LTE"; }; NOTE() { printf '%s\n' "$*"; }; _sf_who="$1"; . "$T/case.sh" ); }
+o="$(hint 'qrtr_ws_srv' 0)"; case "$o" in *'modem signalling (qrtr)'*'net_screen_off_lte, off now'*) ;; *) fail "qrtr, LTE off: $o" ;; esac
+o="$(hint 'qrtr_ws_srv' 1)"; case "$o" in *'modem signalling (qrtr)'*'already on'*) ;; *) fail "qrtr, LTE on: $o" ;; esac
+o="$(hint 'IPA_WS' 0)"; case "$o" in *'mobile data'*) ;; *) fail "IPA lost its mobile data hint: $o" ;; esac
+o="$(hint 'rmnet_ipa' 0)"; case "$o" in *'mobile data'*) ;; *) fail "rmnet lost its mobile data hint: $o" ;; esac
+o="$(hint 'wlan_wake' 0)"; case "$o" in *'Wi-Fi'*) ;; *) fail "wlan lost its Wi-Fi hint: $o" ;; esac
+echo "PASS asbdiag qrtr hint: modem signalling named, screen-off LTE suggested only when off, other hints unchanged"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

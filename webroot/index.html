@@ -360,23 +360,10 @@ body::before, body::after {
   margin-bottom: 6px;
 }
 
-/* webui-perf P3 (owner, 06.12.2026): the sweep is one pass every ten seconds over the header
- * that is on screen, and it costs the page thread nothing.
- *
- * It used to move background-position of the clipped text forever (a 5.5 s endless keyframe loop):
- * the browser cannot hand that to the compositor, so every frame of every page recalculated
- * styles and repainted the wordmark - 60 style recalculations a second on an idle page, and
- * on Settings two copies (its own header and Home's under it). The band is now a separate
- * layer: a window (.asb-sheen) slides right by transform while a white copy of the name inside
- * it (.asb-sheen-t) slides left by the same distance on the same clock, so the copy stays
- * exactly over the letters and only the window's soft edges travel. Transform and opacity
- * only - the compositor runs the 2.5 s pass, and between passes nothing animates. The layer
- * sits beside the wordmark in a wrapper (.asb-name-wrap), not inside it: under the
- * wordmark's drop-shadow filter the copy's transform could not be composited and every frame
- * of the pass was restyled and repainted again. The wrapper is added to a header the first
- * time it gets a pass and takes exactly the wordmark's box. asbSheenPass() runs a pass on the
- * visible header alone; a hidden page or OS reduced motion runs none. The resting look
- * (gradient, shadows, the band parked off the letters) is unchanged. */
+/* webui-perf P3 (owner, 06.12.2026): the sweep is one compositor-only pass every ten seconds
+ * over the visible header: a window (.asb-sheen) slides by transform while a white copy of the
+ * name (.asb-sheen-t) slides back by the same distance, in a wrapper (.asb-name-wrap) beside the
+ * wordmark (not under its drop-shadow). No pass on a hidden page or with OS reduced motion. */
 .asb-name-wrap { position: relative; }
 .asb-sheen {
   position: absolute; top: 0; bottom: 0; left: 0; width: 40%;
@@ -5240,6 +5227,7 @@ html[data-asb-glass="1"] .cfg-profile-sheet,
 html[data-asb-glass="1"] .cfg-reset-dialog {
   border-color:var(--border-active) !important;
 }
+html[data-asb-glass="1"] .lgr-lead,
 html[data-asb-glass="1"] .pbtn,
 html[data-asb-glass="1"] .lgr-hero,
 html[data-asb-glass="1"] .lgr-sec,
@@ -6251,6 +6239,7 @@ html[data-asb-glass="1"][data-asb-theme="light"] .cfg-profile-sheet,
 html[data-asb-glass="1"][data-asb-theme="light"] .cfg-reset-dialog {
   border-color:var(--border-active) !important;
 }
+html[data-asb-glass="1"][data-asb-theme="light"] .lgr-lead,
 html[data-asb-glass="1"][data-asb-theme="light"] .pbtn,
 html[data-asb-glass="1"][data-asb-theme="light"] .lgr-hero,
 html[data-asb-glass="1"][data-asb-theme="light"] .lgr-sec,
@@ -6733,6 +6722,7 @@ html:root[data-asb-glass="1"] .log-menu,
 html:root[data-asb-glass="1"] .cfg-fm-box,
 html:root[data-asb-glass="1"] .pbtn,
 html:root[data-asb-glass="1"] .lgr-sec,
+html:root[data-asb-glass="1"] .lgr-lead,
 html:root[data-asb-glass="1"] .dev-loading,
 html:root[data-asb-glass="1"] .live-info-now,
 html:root[data-asb-glass="1"] .live-info-src,
@@ -7328,6 +7318,7 @@ html:root[data-asb-glass="1"] .cfg-tile,
 html:root[data-asb-glass="1"] .cfg-row,
 html:root[data-asb-glass="1"] .live-cell,
 html:root[data-asb-glass="1"] .lgr-sec,
+html:root[data-asb-glass="1"] .lgr-lead,
 html:root[data-asb-glass="1"] .asb-tabbar,
 html:root[data-asb-glass="1"] .report-nav,
 html:root[data-asb-glass="1"] .zy-page-nav,
@@ -7349,6 +7340,7 @@ html:root[data-asb-glass="1"] .cfg-tile,
 html:root[data-asb-glass="1"] .cfg-row,
 html:root[data-asb-glass="1"] .live-cell,
 html:root[data-asb-glass="1"] .lgr-sec,
+html:root[data-asb-glass="1"] .lgr-lead,
 html:root[data-asb-glass="1"] .asb-tabbar,
 html:root[data-asb-glass="1"] .report-nav,
 html:root[data-asb-glass="1"] .zy-page-nav,
@@ -7363,7 +7355,7 @@ html:root[data-asb-glass="1"] .cfg-reset-dialog {
   }
 }
 @media (forced-colors:active) {
-  html:root[data-asb-glass="1"][data-asb-glass="1"] :is(body,.page,.live-page,.config-page,.pbtn,.cfg-tile,.cfg-row,.live-cell,.lgr-sec,.lgr-hero,.lgr-quality,.asb-tabbar,.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav,.log-menu,.cfg-lang-pop,.cfg-sel-pop,.cfg-profile-sheet,.cfg-reset-dialog,input,select,textarea,button) {
+  html:root[data-asb-glass="1"][data-asb-glass="1"] :is(body,.page,.live-page,.config-page,.pbtn,.cfg-tile,.cfg-row,.live-cell,.lgr-sec,.lgr-lead,.lgr-hero,.lgr-quality,.asb-tabbar,.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav,.log-menu,.cfg-lang-pop,.cfg-sel-pop,.cfg-profile-sheet,.cfg-reset-dialog,input,select,textarea,button) {
     background:Canvas !important; color:CanvasText !important; border-color:ButtonBorder !important;
     box-shadow:none !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
   }
@@ -7553,6 +7545,7 @@ html[data-asb-effects="reduced"] .cfg-page-nav,
 html[data-asb-effects="reduced"] .pbtn,
 html[data-asb-effects="reduced"] .lgr-hero,
 html[data-asb-effects="reduced"] .lgr-sec,
+html[data-asb-effects="reduced"] .lgr-lead,
 html[data-asb-effects="reduced"] .live-info-now,
 html[data-asb-effects="reduced"] .live-info-src {
   -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
@@ -7573,7 +7566,7 @@ html[data-asb-effects="reduced"] .dev-zygisk-link-dot:not(asb-spec-pad) {
 /* During a page slide, compositing the moving surface matters more than backdrop sampling.
  * This bounded class exists only for the slide; it is not a worker or a persistent render mode. */
 html.asb-nav-moving .page, html.asb-nav-moving .live-page, html.asb-nav-moving .config-page,
-html.asb-nav-moving .lgr-sec, html.asb-nav-moving .cfg-row, html.asb-nav-moving .live-cell,
+html.asb-nav-moving .lgr-sec, html.asb-nav-moving .lgr-lead, html.asb-nav-moving .cfg-row, html.asb-nav-moving .live-cell,
 html.asb-nav-moving .pbtn, html.asb-nav-moving .cfg-tile, html.asb-nav-moving .header, html.asb-nav-moving .status-row {
   -webkit-backdrop-filter:none !important; backdrop-filter:none !important; box-shadow:none !important;
 }
@@ -9236,15 +9229,38 @@ function asbPageBusy() {
  * at ~4.3 W, a third of its frames with 8 ms+ of GPU work; a page read without touching it is
  * still and the first touch brings the motion back. */
 const ASB_REST_MS = 60000;
+/* test42: a visible progress scene holds rest off, 5 min at most (asbdiag ring/bar/UFO froze). */
+const ASB_REST_HOLD_POLL_MS = 3000;
+const ASB_REST_HOLD_MAX_MS = 300000;
+function asbRestHeld() {
+  try {
+    const w = document.getElementById('debugActionWait');
+    if (w && !w.hidden) return true;
+    const c = document.querySelectorAll('.asb-cosmic-loading');
+    for (let i = 0; i < c.length; i++) if (c[i].offsetParent !== null) return true;
+    return false;
+  } catch (e) { return false; }
+}
+let asbRestPoke = null;
 (function asbRestWatch() {
   if (typeof document === 'undefined' || typeof window === 'undefined' || !window.addEventListener) return;
-  let timer = 0;
+  let timer = 0, held = 0;
   const root = document.documentElement;
-  function calm() { timer = 0; if (root) root.classList.add('asb-rest'); }
+  function calm() {
+    timer = 0;
+    if (!document.hidden && asbRestHeld() && (!held || Date.now() - held < ASB_REST_HOLD_MAX_MS)) {
+      if (!held) held = Date.now();
+      timer = setTimeout(calm, ASB_REST_HOLD_POLL_MS); return;
+    }
+    if (held && !document.hidden && !asbRestHeld()) { held = 0; timer = setTimeout(calm, ASB_REST_MS); return; }
+    held = 0;
+    if (root) root.classList.add('asb-rest');
+  }
   function wake() {
     if (root && root.classList.contains('asb-rest')) root.classList.remove('asb-rest');
-    clearTimeout(timer); timer = setTimeout(calm, ASB_REST_MS);
+    clearTimeout(timer); held = 0; timer = setTimeout(calm, ASB_REST_MS);
   }
+  asbRestPoke = wake;
   ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll'].forEach(function (t) {
     try { window.addEventListener(t, wake, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   });
@@ -9915,26 +9931,11 @@ function asbBridgeNote(kind, cmd, ms) {
   }
 }
 
-/* webui-perf P1: reads that do not hold the page, through ksu.spawn when the manager has it.
- *
- * ksu.exec runs the whole command on the bridge while the page's thread waits. ksu.spawn (in
- * KernelSU, KernelSU Next, APatch and KsuWebUIStandalone, read 06.12.2026) starts the shell -
- * that part still waits - queues the command and returns; the output comes back as events. So
- * a long read (the Device collector, the log digest, detached status scripts) no longer holds
- * taps, Back or the slide. ksu.exec stays the path wherever spawn is missing or throws: the
- * interface works on every manager it worked on before.
- *
- * The manager calls back once per output line, so the command's lines are joined with \037
- * into chunks of 64 lines (awk; tr if awk is missing): a report of hundreds of lines is a few
- * calls, not hundreds. The pipe hides the exit code, so the shell prints it as @@asb-rc:N on a line of its own;
- * the command runs in its own subshell, so even an `exit` in it still reaches that line.
- * The whole command is the first argument with an empty argument list - managers join
- * arguments with spaces and no quoting. Only the page's own commands go through here.
- *
- * webui-perf N5: every spawned read has a deadline by kind - 5 s for quick reads, 30 s for
- * diagnostics - instead of the general 180 s; at most three run at once and the rest wait
- * their turn. A read past its deadline resolves as failed (stderr 'bridge deadline'), the
- * page shows "The root bridge is not answering" with Retry, and a late answer is dropped. */
+/* webui-perf P1: reads that do not hold the page, through ksu.spawn when the manager has it
+ * (ksu.exec otherwise). Output lines are joined with \037 into 64-line chunks; the exit code
+ * comes back as @@asb-rc:N on its own line from a subshell; the command is the first argument
+ * with an empty list. N5: deadlines by kind (5 s quick, 30 s diagnostics), at most three at
+ * once; a late read resolves failed ('bridge deadline') and its answer is dropped. */
 const ASB_SPAWN_MAX = 3;
 const ASB_BRIDGE_DEADLINE_MS = { fast: 5000, diag: 30000 };
 /* test38: the Device read runs the whole collector, whose quiet kernel steps can pass 30 s on a
@@ -10284,6 +10285,7 @@ function debugActionWaitOpen(action) {
     T(isDiag ? 'dbg_diag_wait' : 'dbg_log_wait', isDiag ? 'asbdiag started · please wait' : 'Infinite log is starting · please wait');
   modal.hidden = false;
   modal.setAttribute('aria-hidden', 'false');
+  if (typeof asbRestPoke === 'function') asbRestPoke();
 }
 
 function debugActionWaitClose() {
@@ -23480,7 +23482,7 @@ async function cfgSet(key, val, ctl) {
     // media_loudness needs its overlay file REBUILT before that reboot means anything.
     // Saying "reboot to apply" while nothing rebuilt the table is how a device ended up
     // reporting "volume table not reshaped" after two reboots.
-    var AUDIO_REBUILD_KEYS = ['media_loudness'];
+    var AUDIO_REBUILD_KEYS = ['media_loudness','audio_dac_hifi'];
     // disable_blur is the same shape: the system.prop block was only ever written by the
     // installer, so the toggle promised a reboot and rebuilt nothing.
     var BLUR_KEYS = ['disable_blur','ui_effects_level'];
@@ -24023,7 +24025,8 @@ async function cfgSet(key, val, ctl) {
       toast('\u2713 ' + key + ' = ' + val + T('t_cfg_blur', ' \u00b7 shade now, rest after reboot'), cfgToastType(key));
     } else if (AUDIO_OVERLAY_KEYS.indexOf(key) >= 0) {
       if (AUDIO_REBUILD_KEYS.indexOf(key) >= 0) {
-        try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_media_apply.sh >/dev/null 2>&1'); } catch(e) {}
+        const _rb = key === 'audio_dac_hifi' ? 'asb_dac_apply.sh build' : 'asb_media_apply.sh';
+        try { run('sh /data/adb/modules/AutoSystemBoost/runtime/' + _rb + ' >/dev/null 2>&1'); } catch(e) {}
       }
       toast(cfgToastText(key, val) + T('t_cfg_audio_reboot', ' \u00b7 reboot to apply'), cfgToastType(key));
     } else {
@@ -28279,26 +28282,79 @@ function lrPrivacyApply(text, pairs) {
   pairs.forEach(function (pr) { out = out.split(pr[0]).join(pr[1]); });
   return out;
 }
-/* Eternal log plan P3: the report as one HTML file - the same blocks and charts as on screen
- * (the page's report styles copied in), and the whole text report, raw block included, inside
- * <script type="text/plain" id="asb-report-text"> so tools read it as they read a .txt report. */
-function lrHtmlCss() {
-  const keep = /lgr|lr-|rpt-|:root|^html|^body|chip|metric-/;
-  const out = [];
-  Array.prototype.forEach.call(document.styleSheets || [], function (sh) {
-    let rules; try { rules = sh.cssRules; } catch (_) { return; }
-    Array.prototype.forEach.call(rules || [], function (r) {
-      if (r.selectorText && keep.test(r.selectorText)) out.push(r.cssText);
-      else if (r.cssRules && r.conditionText !== undefined) {
-        const inner = Array.prototype.filter.call(r.cssRules, function (x) { return x.selectorText && keep.test(x.selectorText); }).map(function (x) { return x.cssText; });
-        if (inner.length) out.push('@media ' + r.conditionText + '{' + inner.join('') + '}');
-      }
-    });
+/* Eternal log P3: the report as one HTML file (rules used by the saved body, read from the
+ * <style> text, test42) plus the full text report in <script type="text/plain" id="asb-report-text">. */
+const LR_HTML_KEEP = /lgr|lr-|rpt-|:root|^html|^body|chip|metric-/;
+const LR_HTML_STATE = /::?(?:before|after|marker|placeholder|selection|backdrop|first-line|first-letter|-webkit-[\w-]+|-moz-[\w-]+|hover|active|focus-visible|focus-within|focus|visited|checked|disabled|enabled|empty|target)\b/g;
+function lrHtmlSelUsed(sel, body) {
+  if (!body || !sel) return false;
+  const parts = []; let depth = 0, from = 0;
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i];
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ',' && depth === 0) { parts.push(sel.slice(from, i)); from = i + 1; }
+  }
+  parts.push(sel.slice(from));
+  return parts.some(function (raw) {
+    const q = raw.trim(); if (!q) return false;
+    const tries = [q, q.replace(LR_HTML_STATE, '').replace(/:is\(\s*\)|:not\(\s*\)/g, '').trim()];
+    for (let i = 0; i < tries.length; i++) {
+      const t = tries[i]; if (!t || /[>+~]\s*$/.test(t)) continue;
+      try { if (body.matches(t) || body.querySelector(t)) return true; } catch (_) {}
+    }
+    return false;
   });
-  return out.join('\n');
 }
-function lrHtmlDoc(body, text, title, pairs) {
+function lrCssStrip(t) {
+  let o = '', i = 0, q = '';
+  while (i < t.length) {
+    const c = t[i];
+    if (q) { o += c; if (c === '\\') { o += t[i + 1] || ''; i += 2; continue; } if (c === q) q = ''; i++; continue; }
+    if (c === '"' || c === "'") { q = c; o += c; i++; continue; }
+    if (c === '/' && t[i + 1] === '*') { const e = t.indexOf('*/', i + 2); i = e < 0 ? t.length : e + 2; continue; }
+    o += c; i++;
+  }
+  return o;
+}
+function lrCssBlocks(t) {
+  const out = []; let start = 0, depth = 0, q = '', pre = '', from = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '\\') { i++; continue; } if (c === q) q = ''; continue; }
+    if (c === '"' || c === "'") { q = c; continue; }
+    if (c === '{') { if (depth === 0) { pre = t.slice(start, i).trim(); from = i + 1; } depth++; }
+    else if (c === '}') { if (depth > 0 && --depth === 0) { out.push({ pre: pre, body: t.slice(from, i) }); start = i + 1; } }
+    else if (c === ';' && depth === 0) start = i + 1;
+  }
+  return out;
+}
+function lrHtmlCss(body) {
+  const out = [], frames = {};
+  const walk = function (blocks, sink) {
+    blocks.forEach(function (b) {
+      const at = /^@(?:-webkit-)?([\w-]+)/.exec(b.pre);
+      if (!at) { if (LR_HTML_KEEP.test(b.pre) || lrHtmlSelUsed(b.pre, body)) sink.push(b.pre + '{' + b.body.trim() + '}'); return; }
+      const name = at[1].toLowerCase();
+      if (name === 'keyframes') { frames[b.pre.replace(/^@[\w-]+\s+/, '').trim()] = b.pre + '{' + b.body.trim() + '}'; return; }
+      if (name === 'media' || name === 'supports' || name === 'container' || name === 'layer') {
+        const inner = []; walk(lrCssBlocks(b.body), inner);
+        if (inner.length) sink.push(b.pre + '{' + inner.join('\n') + '}');
+        return;
+      }
+      if (name === 'font-face' || name === 'property') sink.push(b.pre + '{' + b.body.trim() + '}');
+    });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('style'), function (st) {
+    walk(lrCssBlocks(lrCssStrip(st.textContent || '')), out);
+  });
+  const css = out.join('\n');
+  const used = Object.keys(frames).filter(function (n) { return new RegExp('(^|[\\s,:])' + n.replace(/[^\w-]/g, '\\$&') + '([\\s,;!}]|$)').test(css); });
+  return css + (used.length ? '\n' + used.map(function (n) { return frames[n]; }).join('\n') : '');
+}
+function lrHtmlDoc(body, text, title, pairs, head) {
   const esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  const css = lrHtmlCss(body);
   const clone = body.cloneNode(true);
   clone.querySelectorAll('script,input,textarea,iframe,object,embed,.lgr-epochs,.lgr-level,.lgr-goal,.lgr-copy').forEach(function (e) { e.remove(); });
   clone.querySelectorAll('[hidden]').forEach(function (e) { e.removeAttribute('hidden'); });
@@ -28306,12 +28362,18 @@ function lrHtmlDoc(body, text, title, pairs) {
     Array.prototype.slice.call(e.attributes).forEach(function (a) { if (/^on/i.test(a.name) || a.name === 'data-package') e.removeAttribute(a.name); });
   });
   let html = clone.innerHTML;
-  if (pairs && pairs.length) html = lrPrivacyApply(html, pairs);
-  const root = document.documentElement, attrs = ['data-asb-theme', 'data-asb-glass', 'lang', 'dir']
+  const lines = (head || []).map(function (x) { return String(x || '').trim(); }).filter(function (x) { return x; });
+  let top = '<div class="lgr-sec lgr-saved-head"><div class="lgr-saved-title">' + esc(title) + '</div>' +
+    lines.map(function (x) { return '<div class="lgr-note">' + esc(x) + '</div>'; }).join('') + '</div>';
+  if (pairs && pairs.length) { html = lrPrivacyApply(html, pairs); top = lrPrivacyApply(top, pairs); }
+  const root = document.documentElement, attrs = ['data-asb-theme', 'data-asb-glass', 'data-asb-effects', 'lang', 'dir']
     .map(function (n) { const v = root.getAttribute(n); return v ? ' ' + n + '="' + esc(v).replace(/"/g, '&quot;') + '"' : ''; }).join('');
-  return '<!DOCTYPE html>\n<html' + attrs + '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>' + esc(title) + '</title><style>' + lrHtmlCss().replace(/<\/style/gi, '<\\/style') + '\n*{box-sizing:border-box}body{margin:0 auto;padding:16px;max-width:760px;background:var(--bg,#04140f);color:var(--text,#e8fff6);font-family:system-ui,-apple-system,Roboto,sans-serif;overflow-wrap:anywhere}</style></head><body>' +
-    '<div class="lgr-body" id="reportBody">' + html + '</div>\n<script type="text/plain" id="asb-report-text">' +
+  const scale = parseFloat(root.style && root.style.getPropertyValue('--asb-ui-scale'));
+  const rootStyle = scale > 0 && scale < 4 ? ' style="--asb-ui-scale:' + scale + '"' : '';
+  return '<!DOCTYPE html>\n<html' + attrs + rootStyle + '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + esc(title) + '</title><style>' + css.replace(/<\/style/gi, '<\\/style') + '\n*{box-sizing:border-box}body{margin:0 auto;padding:16px 12px;max-width:760px;background:var(--bg,#04140f);color:var(--text,#e8fff6);font-family:var(--sans,system-ui,sans-serif);overflow-wrap:anywhere}' +
+    '.lgr-saved-head{margin:0 0 12px}.lgr-saved-title{font-weight:800;letter-spacing:.4px;margin-bottom:4px}</style></head><body>' +
+    '<div id="reportPage" class="lgr-saved-page">' + top + '<div class="lgr-body" id="reportBody">' + html + '</div></div>\n<script type="text/plain" id="asb-report-text">' +
     String(text).replace(/<\/script/gi, '<\\/script') + '<\/script></body></html>\n';
 }
 async function asbSavePage(kind, fmt) {
@@ -28337,7 +28399,7 @@ async function asbSavePage(kind, fmt) {
     if (pairs) text = lrPrivacyApply(text, pairs).replace(/\n\n/, '\n' + T('lr_private_note', 'Private report: app names are replaced with numbers.') + '\n\n');
     const html = kind === 'report' && fmt === 'html';
     const path = html
-      ? await asbSaveTextFile('report_html', asbPageStamp(now), lrHtmlDoc(body, text, 'AutoSystemBoost - ' + T(k.title[0], k.title[1]), pairs))
+      ? await asbSaveTextFile('report_html', asbPageStamp(now), lrHtmlDoc(body, text, 'AutoSystemBoost - ' + T(k.title[0], k.title[1]), pairs, [asbPageTxt(status), now.toLocaleString()]))
       : await asbSaveTextFile(kind, asbPageStamp(now), text);
     toast(logReportT('page_saved', 'Saved: {path}', { path: path }), 'ok');
   } catch (e) {
@@ -35730,36 +35792,14 @@ function asbApplyUiScale() {
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 
-/* Fill the screen the way Monitor does (fix168). The free height between the end of the
- * content and the floating tab bar is measured, not assumed, and shared out to the five
- * profile cards (Home) and the two rows of category tiles (Settings) within sane limits.
- * On a tall screen the cards stop growing before they look stretched.
- *
- * The shrink direction (fix202, reworked in fix203 after the owner's OP15 showed the cost
- * of getting it wrong). A page should fit one screen at any density - but the first take
- * decided that from scrollHeight, which counts the bottom padding reserved for the floating
- * bar AND ran after the cards had grown into the free space. Every page read as a few
- * pixels too tall, so the compaction tiers went on where nothing was wrong, and the freed
- * space had nowhere to go (a card cannot grow past its content): compact chrome over a
- * void, "normal for a second, then awful". The overlays had it worse: a fixed box's
- * scrollHeight never reads below its own clientHeight, so Monitor and Settings reported
- * a bar's height of overflow even with short content.
- *
- * The tier is now decided from the page as it ASKS to be: the fitted heights are taken
- * away for the measurement, a fixed overlay is unclamped for it (bottom/height auto), and
- * the bottom edge of the actual content is compared with the fit line 20 px above the
- * floating bar - never with a padding-inclusive scroll size. And compaction is the heavy
- * tool, not the first one: a page that overflows by less than a fifth of the screen
- * simply keeps its looks and scrolls those pixels (fix201 made that possible); the tiers
- * asb-fit-c1/asb-fit-c2 go on <html> only past that, with the card/tile floors stepping
- * down (68/58/48 px cards, 104/92/80 px tiles). A tier comes off when the lighter one is
- * back within the same allowance, minus a small margin so the layout cannot flip-flop at
- * a boundary. If even tier 2 overflows, nothing is hidden: the page scrolls. And the two
- * scroll surfaces whose content is a long list by design - the log report and an open
- * tweak category - never take a tier at all (fix205): the tiers style the header, cards,
- * tiles and cells only, so there they would squash the header and buy nothing. Re-run on
- * resize, page open/close and when the hub or the report is (re)built, since the header
- * can wrap differently in each language. */
+/* Fill the screen the way Monitor does (fix168): the free height above the floating bar is
+ * measured and shared out to the profile cards and category tiles, within limits.
+ * fix202/203: the compaction tier is decided from the page as it asks to be (fitted heights
+ * zeroed, fixed overlays unclamped, content bottom vs the fit line 20 px above the bar, never a
+ * padding-inclusive scroll size). An overflow within a fifth of the screen just scrolls; past
+ * that asb-fit-c1/c2 go on <html> (cards 68/58/48 px, tiles 104/92/80 px), and come off with a
+ * hysteresis margin. Beyond tier 2 the page scrolls; the log report and an open tweak category
+ * never take a tier (fix205). Re-run on resize, page open/close and hub/report rebuilds. */
 /* fix278: the fit is measured once, after a page has finished moving.
  *
  * Every caller schedules it with asbUiFrame.request(asbFitPages), and a single tab switch
@@ -38633,28 +38673,11 @@ requestAnimationFrame(() => setTimeout(() => {
 window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart);
 
 /* Ten quick taps on the logo: the saucer leaves its nest, flies, and lands back in it.
- *
- * The counter resets after any gap longer than 900 ms, so ordinary taps on the logo - and
- * it sits at the top of every page - never accumulate into a launch. A second launch while
- * one is running is ignored rather than stacking saucers. The listener is delegated from
- * document, so all three headers work without wiring each one.
- *
- * The twenty-second flight is one continuous path: a wandering path is blended in from the
- * header glyph's own position and blended back out into it, with a smootherstep weight, so
- * position, size and tilt all leave from and return to exactly the glyph the user tapped.
- * The original detailed SVG remains the saucer for the whole scene. A bounded canvas paints
- * a fading cosmic wake and particles; a bounded set of visible cards sways and spills with
- * an intensity envelope that reaches zero before landing. Their original inline styles are
- * restored on both normal completion and a hidden-page abort. Tilt follows horizontal
- * velocity through a low-pass filter, so the saucer banks into turns instead of rocking on
- * a timer. On landing the overlay and header glyph cross-fade at the same place and size.
- *
- * Sound is synthesised, no file: a theremin-style sine with a 7 Hz vibrato (the classic
- * film-saucer warble), a quiet fifth above it and a low hum with tremolo. Pitch rises on
- * take-off, wanders with the flight and falls on landing; loudness follows the saucer's
- * size (nearer = louder) and it pans with its horizontal position. The context is created
- * inside the tap that launches it, which is what WebViews require before audio may start.
- */
+ * Taps more than 900 ms apart reset the count; a second launch while one runs is ignored; the
+ * listener is delegated from document. The 20 s flight blends a wandering path in from and back
+ * out to the glyph's own position (smootherstep), banks with low-passed velocity, and restores
+ * the cards' inline styles on landing or a hidden-page abort. Sound is synthesised (theremin-
+ * style sine with 7 Hz vibrato, a fifth and a hum), started inside the tap as WebViews require. */
 (function () {
   var taps = 0, last = 0, flying = false;
   var DUR = 20.0, LIFT = 1.1, IN_END = 2.6, OUT_START = DUR - 4.4, LAND = DUR - 1.0;
