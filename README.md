@@ -34,6 +34,11 @@
   <a href="https://github.com/krilikd-factory/KRILIKD-KERNEL"><img src="https://img.shields.io/badge/KRILIKD_Kernel-0b3b30?style=for-the-badge&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAwFBMVEUMl2QGiVkPpGwtl28Fkl0vpXhLqocDVDwERzRSso%2Fv%2BfUENygnimcGWkJmtJiw5tIbimGT5MYOZUvW8ugadVZt27Y7q4Jlp5Egh15Gl3x0x6vC59mO1LtJiHVu4LqNzLVV2K9zvKPL7eEAKh0CLiFVl4MqaFYteWI8sIZknIqT2MCD4b4id1t748EnW0tBo35ZwJ4efmJDbWJCf21eyKdnwJ%2By3s4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg6QUAAAAQHRSTlP%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FAAAAAAAAAAAA4lBS9wAABJ1JREFUeNqVl4liojoUhk9ICFABMUUtVHTUqtXpMnd9%2F0e755wEZJ3b%2FjMlC%2Fk%2FThYShJAVoMwiTZIkqBYywCS9%2FYGJ2ZQGC%2FFCByYJ9CLGumS3NNQ%2BYCfU9iBMyhUl8TKmCv13TtB9lGCSl5JuFWVOt9JfgbUEDmCzptrv16Qypeu%2BtIV2XVqur%2BvrdZ9WpnYhwKLO61QXsisfJUel0%2Bs5TNgINqlS%2BSTEEyumi8hYMaqpw9pGMq3soyEgQqHFUxz3nz7xeFSGCF2gMUEAXiotrJ0vWusoilL8izB7p2AwNqwMC0So6OFAQ2392EAWWqc9ae0AAOh1PciYYFwXCvSyfehmRfqT7NAmCCTIwnbBaODoPzVOVDQu7UOPQDFIDAEuxg2etpogRI4AnRDitzfYlFHbP0XQdQwUBQMAhEg3JWipu4AhyZVlTYCmD1qvcCFxF3w9ppa9FYLrhxQZvlsTgFVXvKxaAFAMAAYkbcC9te%2Ffc%2F4AgN3ICJAYwPf3vnZ7zbtOpdoALmQ4jQX5%2FS5htWHtnD3a7KygL1nFUKYRA6BF0A9WPq0w8F3poVR9QFSWEAucHo9xtV9%2BNgDS3JV2YhhBHONSjj3glp7nuR77LYDaucK%2Fro3XAmQ4C4YAnr1ldQfgOIvI5Q%2B1v02gWTCB9Fpuvn0HCFkPgK%2FuD7FujwA2Am8a8OyykYIRQBYYWJ9W04B8156AThsG4NKDVI8BHlm5tpmHm%2Bj4LYEAaQS5kUOA9R%2B0TR%2FmAsYBscnBJAOAcoDHg02eZT8AJtAY0CxMAQ7PB%2FqPlNvQ79WzYKdxADg8tzR%2FjMQEgGZhMAYeAp7nXQ0j8NwYGNj3Z4EAPf%2FzTo0DaBa09Ae3%2BoD5PFKjgBXucyaJh0t5vrCa7282nY9HUM%2FCFGC%2BM9pm56WanIWk9zYSwAVww61z41grmADgnsgA6AB%2BojYLOkHl4icTNmMrMQsTiC%2F1jtQGLEkbPkH%2BWSy32%2B1y8UsNAfJywT1x5QDQ3PJvLUC2ofx2u%2FBh8DZG%2BxTwVK8BUN%2FytwxY2jNMv3Nhu2wH6SLgPTFrALX85Q8SAvgEsKUf23oxQGtDCehkGgLeMeTl9t3jfVxRkSoWvoJuW97SkoxOme6x80pH3OtrA4yo9Br5g5MJAdQFBrQJyqpX7Laoj7ZTIR1ADQ6eKbnGCuSpgD0Gpui4%2FjqhDkcpuyfGONg8X19EsB1bo432xCAUygHE%2F%2FfDDYb9SMJ%2FIX7mhVkDEMPBmnIzQGQWIBrAnTGgqJ6dTIoASdAFjDGaCtVuRhHgOki17ANaiK66jdCk1xqPN2k%2FGgf6jZffUvTgtzmOgYFhCB3K%2BB1yGRwD%2FPFD2Ux8UxQA2N9MYa5%2BE8KU0KDy%2BlcbiG8T2FL%2F7ONREABfZtimOAI1IMzB1X9RovE7wMzAd7sAZtYChDMMAnjSODhOlH0W2LcdmltUgDy0fgbMrJJC5qi4iG3yhtc3W3ep6ziRReIsDHD52Ut4rV5eZseP68dxNjv%2BWYXH2cus%2Bgsvx%2FB0PmJyPlHdS3Wa3QX3bHiKKfk4GUouBaOr2AZ3puRsH10V4d31H4vWa63OW11LAAAAAElFTkSuQmCC" alt="KRILIKD Kernel — the kernel made for ASB and KriZygisk"></a>
 </p>
 
+<p align="center">
+  <a href="#-support-the-project"><img src="https://img.shields.io/badge/Support%20ASB-DB2777?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Support ASB development"></a>
+</p>
+<p align="center"><sub>Enjoying ASB? Help sustain independent development, device testing and ongoing maintenance. Voluntary support — ASB remains free and open source.</sub></p>
+
 ## ⚡ What is ASB?
 
 **AutoSystemBoost is not a pack of random “speed” tweaks.** It is a root module that watches workload, temperature, battery level, charging and screen state, then applies behaviour appropriate to the moment.
@@ -365,6 +370,12 @@ bash tools/asb_source_regression.sh
 What a log contains, who can read it and how to delete it sooner: [log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md). The bot answers members of the group. Open bugs of all three projects: `/bugs` in the bot; when an issue that cites your log number is closed, the bot says so in the group. Contributing: [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## ⭐ Support the project
+
+**If ASB makes your OnePlus experience better, consider supporting its development.** Voluntary contributions help sustain development time, device testing, debugging, documentation and release maintenance. Every contribution is appreciated, regardless of size.
+
+ASB remains free and open source. Donations do not unlock features or guarantee priority support. If you cannot donate, testing, constructive feedback and sharing the project are equally welcome.
+
+Choose a one-time contribution via PayPal or Revolut below; cryptocurrency options are available in the expandable section.
 
 - 💬 [Telegram](https://t.me/KRILIKD)
 - 🐛 [Report an issue on GitHub](https://github.com/krilikd-factory/AutoSystemBoost/issues)
