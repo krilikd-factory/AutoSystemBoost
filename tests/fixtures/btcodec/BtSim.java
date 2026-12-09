@@ -281,13 +281,15 @@ public final class BtSim {
             expect(sc, "state", "not_applicable"); expectWrites(sc, 0);
             break; }
         case "F17_field_high_to_abr_192": {   /* the owner's V66-test30 session: rate 192 kept, High not, ABR kept */
+            /* test43 (owner): LHDC ABR under Maximum is the adaptive top (up to 1000 kbps on V5,
+             * above High 900), not a degraded Maximum: High is still tried first. */
             setup(lhdc(0x2, 0x8009, 0x2A, "rate_only"), "max", "max"); start(); run(20000);
             expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/6"); expectWrites(sc, 3);
             expect(sc, "q_requested", "max"); expect(sc, "q_candidate", "32775"); expect(sc, "q_sent", "32777"); expect(sc, "q_readback", "32777");
-            expect(sc, "q_match", "matched"); expect(sc, "q_candidate_match", "0"); expect(sc, "q_verdict", "kept_current");
+            expect(sc, "q_match", "matched"); expect(sc, "q_candidate_match", "1"); expect(sc, "q_verdict", "adaptive_max");
             expect(sc, "r_candidate", "192000"); expect(sc, "r_sent", "192000"); expect(sc, "r_readback", "192000"); expect(sc, "r_verdict", "applied"); expect(sc, "r_candidate_match", "1");
-            expect(sc, "grade", "partial"); expect(sc, "drifts", "0"); expect(sc, "stale_readbacks", "0");
-            run(130000); expect(sc, "state", "retained_lower"); expect(sc, "retained", "session"); expect(sc, "grade", "partial"); expectWrites(sc, 3);
+            expect(sc, "grade", "full"); expect(sc, "drifts", "0"); expect(sc, "stale_readbacks", "0");
+            run(130000); expect(sc, "state", "retained_lower"); expect(sc, "retained", "session"); expect(sc, "grade", "full"); expectWrites(sc, 3);
             break; }
         case "F18_high_already_active": {
             setup(lhdc(0x20, 0x8007, 0x2A, "accept"), "max", "max"); start(); run(4000);
@@ -315,7 +317,7 @@ public final class BtSim {
             break; }
         case "F19_reject_only_high_192": {   /* High+192 refused, High+96 and ABR+192 accepted: the fallback is told, not called the maximum */
             setup(lhdc(0x2, 0x8009, 0x2A, "reject_only_high_192"), "max", "max"); start(); run(20000);
-            expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/6"); expectWrites(sc, 3); expect(sc, "grade", "partial");
+            expect(sc, "state", "applied_lower"); expect(sc, "profile", "2/6"); expectWrites(sc, 3); expect(sc, "grade", "full"); expect(sc, "q_verdict", "adaptive_max");
             expect(sc, "pair_requested", "max@max"); expect(sc, "pair_best", "32775@192000"); expect(sc, "pair_final", "32777@192000");
             expect(sc, "pairs_failed", "32775@192000"); expect(sc, "pairs_untested", "32775@96000,32777@96000,32775@48000,32777@48000");
             expect(sc, "fallback_policy", "rate_first"); expect(sc, "joint_caps", "not_exposed");
@@ -344,7 +346,7 @@ public final class BtSim {
         case "F23_ldac_joint_rejection": {   /* the same matrix on LDAC: no LHDC 0x80xx value is ever written */
             setup(ldac(0x8, 1003, 0x2A, "reject_only_high_192"), "max", "max"); start(); run(20000);
             expect(sc, "state", "applied_lower"); expect(sc, "pair_best", "1000@192000"); expect(sc, "pair_final", "1003@192000");
-            expect(sc, "pairs_failed", "1000@192000"); expect(sc, "grade", "partial"); expectWrites(sc, 3);
+            expect(sc, "pairs_failed", "1000@192000"); expect(sc, "grade", "partial"); expect(sc, "q_verdict", "kept_current"); expectWrites(sc, 3);
             for (String w : a.sent) if (w.startsWith("80")) { System.out.println("FAIL " + sc + ": an LHDC value went to LDAC: " + a.sent); fails++; }
             break; }
         case "F24_reconnect_without_broadcasts": {   /* no broadcast ever arrives: a reconnect seen on the uptime path starts over, nothing is carried */

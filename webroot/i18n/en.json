@@ -5051,7 +5051,7 @@
   "bt_vd_applied": "applied",
   "bt_vd_active": "already active",
   "bt_vd_kept": "left as it was",
-  "bt_vd_lower": "below the maximum",
+  "bt_vd_lower": "below the maximum", "bt_vd_adapt": "adaptive maximum (ABR)",
   "bt_vd_notkept": "not kept",
   "bt_vd_system": "chosen by the system",
   "bt_vd_unsupported": "not supported by this link",

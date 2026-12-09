@@ -5240,7 +5240,7 @@
   "bt_vd_applied": "uygulandı",
   "bt_vd_active": "zaten etkin",
   "bt_vd_kept": "olduğu gibi bırakıldı",
-  "bt_vd_lower": "maksimumun altında",
+  "bt_vd_lower": "maksimumun altında", "bt_vd_adapt": "uyarlanabilir maksimum (ABR)",
   "bt_vd_notkept": "korunmadı",
   "bt_vd_system": "sistem seçer",
   "bt_vd_unsupported": "bu bağlantı desteklemiyor",

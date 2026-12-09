@@ -5240,7 +5240,7 @@
   "bt_vd_applied": "مُطبَّق",
   "bt_vd_active": "نشط بالفعل",
   "bt_vd_kept": "تُرك كما كان",
-  "bt_vd_lower": "أقل من الحد الأقصى",
+  "bt_vd_lower": "أقل من الحد الأقصى", "bt_vd_adapt": "أقصى تكيّفي (ABR)",
   "bt_vd_notkept": "لم يُحتفَظ به",
   "bt_vd_system": "يختاره النظام",
   "bt_vd_unsupported": "غير مدعوم في هذا الاتصال",

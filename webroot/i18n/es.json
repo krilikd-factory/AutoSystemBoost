@@ -5240,7 +5240,7 @@
   "bt_vd_applied": "aplicado",
   "bt_vd_active": "ya activo",
   "bt_vd_kept": "se dejó como estaba",
-  "bt_vd_lower": "por debajo del máximo",
+  "bt_vd_lower": "por debajo del máximo", "bt_vd_adapt": "máximo adaptativo (ABR)",
   "bt_vd_notkept": "no se mantuvo",
   "bt_vd_system": "lo elige el sistema",
   "bt_vd_unsupported": "no compatible con esta conexión",

@@ -5240,7 +5240,7 @@
   "bt_vd_applied": "diterapkan",
   "bt_vd_active": "sudah aktif",
   "bt_vd_kept": "dibiarkan seperti semula",
-  "bt_vd_lower": "di bawah maksimum",
+  "bt_vd_lower": "di bawah maksimum", "bt_vd_adapt": "maksimum adaptif (ABR)",
   "bt_vd_notkept": "tidak bertahan",
   "bt_vd_system": "dipilih oleh sistem",
   "bt_vd_unsupported": "tidak didukung koneksi ini",

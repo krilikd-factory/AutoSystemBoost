@@ -22221,7 +22221,7 @@ function btCodecName(v) {
 /* What a verdict of one axis means, in words: [key, English, tone]. */
 const BT_VERDICT = {
   applied: ['bt_vd_applied', 'applied', 'ok'], already_active: ['bt_vd_active', 'already active', 'ok'],
-  kept_current: ['bt_vd_kept', 'left as it was', 'warn'], lower_than_max: ['bt_vd_lower', 'below the maximum', 'warn'],
+  kept_current: ['bt_vd_kept', 'left as it was', 'warn'], lower_than_max: ['bt_vd_lower', 'below the maximum', 'warn'], adaptive_max: ['bt_vd_adapt', 'adaptive maximum (ABR)', 'ok'],
   not_kept: ['bt_vd_notkept', 'not kept', 'bad'], matched_in_unkept_pair: ['bt_vd_notkept', 'not kept', 'bad'],
   not_requested: ['bt_vd_system', 'chosen by the system', 'muted'], unsupported: ['bt_vd_unsupported', 'not supported by this link', 'muted'],
   caps_none: ['bt_vd_unsupported', 'not supported by this link', 'muted'], caps_unknown: ['bt_vd_unknown', 'unknown', 'muted'],
