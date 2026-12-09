@@ -5240,7 +5240,7 @@
   "bt_vd_applied": "已应用",
   "bt_vd_active": "已处于活动状态",
   "bt_vd_kept": "保持原样",
-  "bt_vd_lower": "低于最大值",
+  "bt_vd_lower": "低于最大值", "bt_vd_adapt": "自适应最高 (ABR)",
   "bt_vd_notkept": "未保持",
   "bt_vd_system": "由系统选择",
   "bt_vd_unsupported": "此连接不支持",

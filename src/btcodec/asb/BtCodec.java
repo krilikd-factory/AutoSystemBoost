@@ -888,14 +888,24 @@ public final class BtCodec {
 
     /* The quality candidates for this codec, best first; the current value stands for "leave the
      * quality as the link has it". */
+    /* test43 (owner: "32777 is a bit above what was asked"): under Maximum an LHDC link that keeps
+     * ABR (index 9) is not a degraded Maximum. LHDC ABR adapts up to the codec's top bitrate (1000
+     * kbps on LHDC V5, above High 900) and drops only when the radio link needs it; High 900 is
+     * still tried first. LDAC's adaptive (1003) tops out at 990, so it stays below the maximum. */
+    private static boolean qLhdcMax = false;
+    static boolean lhdcAbrAtMax(long read) {
+        return qLhdcMax && want == Q_MAX && read >= 0 && (read & 0xFF00L) == LHDC_MAGIC && (read & 0xFFL) == 9;
+    }
+
     private static java.util.List<Long> qualityCandidates(boolean ldac, boolean lhdc, long cur) {
         java.util.List<Long> l = new java.util.ArrayList<>();
+        qLhdcMax = false;
         if (want == 0) { qPre = "not_requested"; l.add(cur); return l; }
         long best = want == Q_MAX ? (linkGuard ? 1003 : 1000) : want;
         if (ldac) { l.add(best); qPre = ""; }
         else if (lhdc) {
             long lq = lhdcQuality(best, cur);
-            if (lq >= 0) { l.add(lq); qPre = ""; }
+            if (lq >= 0) { l.add(lq); qPre = ""; qLhdcMax = want == Q_MAX; }
             else qPre = "encoding_unknown";
         } else qPre = "not_applicable";
         if (l.isEmpty()) l.add(cur);
@@ -1074,6 +1084,7 @@ public final class BtCodec {
         Profile best = profiles.get(0);
         boolean kept = q == p.q && r == p.r;
         qVerdict = axisVerdict(qPre, p.q, best.q, startQ, q, kept);
+        if (("kept_current".equals(qVerdict) || "lower_than_max".equals(qVerdict)) && lhdcAbrAtMax(q)) qVerdict = "adaptive_max";
         rVerdict = axisVerdict(rPre, p.r, best.r, startR, r, kept);
     }
 
@@ -1240,7 +1251,8 @@ public final class BtCodec {
     }
 
     /* V66 test31: one aggregate for the whole request, kept apart from the per-axis verdicts.
-     *   full     every requested axis reads back its BEST candidate (the max, or the fixed value)
+     *   full     every requested axis reads back its BEST candidate (the max, or the fixed value;
+     *            LHDC ABR counts as the quality maximum, test43)
      *   partial  something was kept, but at least one requested axis is below its best candidate
      *            (bounded fallback, kept_current, lower_than_max) or could not be targeted
      *            (unknown LHDC encoding, unreadable or missing rate list, unsupported rate)
@@ -1264,6 +1276,7 @@ public final class BtCodec {
         if ("keep".equals(req) || "not_requested".equals(pre) || profiles.isEmpty()) return "n/a";
         if (!pre.isEmpty()) return "0";                       /* requested but not targetable */
         long best = quality ? profiles.get(0).q : profiles.get(0).r;
+        if (quality && read != best && lhdcAbrAtMax(read)) return "1";   /* LHDC ABR under Maximum */
         return read == best ? "1" : "0";
     }
 

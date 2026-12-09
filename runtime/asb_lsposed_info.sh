@@ -11,6 +11,30 @@ _asb_lsp_uidmap() {
   pm list packages -U 2>/dev/null | sed -n 's/^package:\([A-Za-z0-9_.][A-Za-z0-9_.]*\) uid:\([0-9][0-9]*\).*/\2 \1/p'
 }
 
+# _asb_lsp_cpu_top MAP APPS < "ps -A -o UID,TIME,NAME" - CPU seconds per hooked app, "secs pkg".
+# test43: a UID shared by several packages (android.uid.system: com.heytap.mcs, system_server,
+# settings...) used to give every process of that UID to the one package the map kept last, so a
+# hooked system app was charged with system_server's CPU time. On a shared UID only a process
+# named after the package (or package:sub) counts; a UID with one package keeps all its processes.
+_asb_lsp_cpu_top() {
+  ASB_LSP_MAP="$1" awk -v apps="$2" '
+    BEGIN { n = split(ENVIRON["ASB_LSP_MAP"], a, "\n")
+            for (i = 1; i <= n; i++) if (split(a[i], b, " ") == 2) { C[b[1]]++; P[b[1]] = b[2]; L[b[1]] = L[b[1]] " " b[2] }
+            k = split(apps, x, " "); for (i = 1; i <= k; i++) H[x[i]] = 1 }
+    $1 ~ /^[0-9]+$/ {
+      u = $1 % 100000; if (!(u in P)) next
+      q = ""
+      if (C[u] == 1) q = P[u]
+      else { m = split(L[u], y, " "); for (i = 1; i <= m; i++) if ($3 == y[i] || index($3, y[i] ":") == 1) { q = y[i]; break } }
+      if (q == "" || !(q in H)) next
+      t = $2; d = 0
+      if (index(t, "-")) { split(t, dd, "-"); d = dd[1]; t = dd[2] }
+      if (t !~ /^[0-9:]+$/) next
+      c = split(t, p, ":"); s = 0; for (i = 1; i <= c; i++) s = s * 60 + p[i]
+      S[q] += s + d * 86400 }
+    END { for (q in S) if (S[q] > 0) printf "%d %s\n", S[q], q }'
+}
+
 _asb_lsp_logs() {
   for _lg_kind in modules verbose; do
     _lg_f="$(ls -t "$1"/log/"${_lg_kind}"_*.log 2>/dev/null | head -n 1)"
@@ -226,17 +250,7 @@ _asb_lsposed_info() {
   if [ -n "$_ls_appl" ]; then
     _ls_ps="$(ps -A -o UID,TIME,NAME 2>/dev/null)"
     if [ -n "$_ls_ps" ] && [ -n "$_ls_map" ]; then
-      _emit lsposed_hooks cpu_hooked_top "$(printf '%s\n' "$_ls_ps" | ASB_LSP_MAP="$_ls_map" awk -v apps="$_ls_appl" '
-        BEGIN { n = split(ENVIRON["ASB_LSP_MAP"], a, "\n"); for (i = 1; i <= n; i++) if (split(a[i], b, " ") == 2) P[b[1]] = b[2]
-                k = split(apps, x, " "); for (i = 1; i <= k; i++) H[x[i]] = 1 }
-        $1 ~ /^[0-9]+$/ {
-          u = $1 % 100000; if (!(u in P) || !(P[u] in H)) next
-          t = $2; d = 0
-          if (index(t, "-")) { split(t, dd, "-"); d = dd[1]; t = dd[2] }
-          if (t !~ /^[0-9:]+$/) next
-          c = split(t, p, ":"); s = 0; for (i = 1; i <= c; i++) s = s * 60 + p[i]
-          S[P[u]] += s + d * 86400 }
-        END { for (q in S) if (S[q] > 0) printf "%d %s\n", S[q], q }' | sort -k1,1nr -k2,2 | head -n 5 | _asb_lsp_join ' s')"
+      _emit lsposed_hooks cpu_hooked_top "$(printf '%s\n' "$_ls_ps" | _asb_lsp_cpu_top "$_ls_map" "$_ls_appl" | sort -k1,1nr -k2,2 | head -n 5 | _asb_lsp_join ' s')"
     else
       _emit lsposed_hooks cpu_hooked_top 'not exposed'
     fi
