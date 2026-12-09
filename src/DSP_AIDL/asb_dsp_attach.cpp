@@ -60,6 +60,10 @@ static const effect_uuid_t kAsbImplUuid = {
         0xa5b10001, 0x7e55, 0x4c60, 0x9f21, {0x41, 0x53, 0x42, 0x44, 0x53, 0x50}};
 static const effect_uuid_t kAsbTypeUuid = {
         0xfe3199be, 0xaed0, 0x413f, 0x87bb, {0x11, 0x26, 0x0e, 0xb6, 0x3c, 0xf1}};
+// The ringtone registration of the same library (test43, <effect name="asb_loudness_ring">):
+//   impl: a5b10001-7e55-4c60-9f21-415342445352  ("ASBDSR"), a POST_PROC descriptor.
+static const effect_uuid_t kAsbRingImplUuid = {
+        0xa5b10001, 0x7e55, 0x4c60, 0x9f21, {0x41, 0x53, 0x42, 0x44, 0x53, 0x52}};
 
 static void logline(const char* fmt, ...) {
     // Plain stdout; the launcher redirects it to /data/adb/asb/dsp_attach.log so the state
@@ -187,9 +191,18 @@ static void asb_tunables_sig(char *out, size_t n) {
 // never in a call (asb_dsp_core.h). An older library would read the tag as music gain, so it
 // gets the plain gain as before, and the EQ-only choice is left off (state=eq_needs_rebuild).
 //
+// test43: the instance is created on the primary output's AUDIO_SESSION_OUTPUT_STAGE with the
+// ringtone registration (POST_PROC). A second AUDIO_SESSION_OUTPUT_MIX instance was refused in
+// the field since test37 (create_failed set=-19): AudioFlinger allows one session-0 effect chain
+// across all playback threads (AOSP bug 123237974), and the music instance holds it on the music
+// output whenever music played there. The output stage skips that rule, and the audio policy never
+// moves it with the music (moveEffects carries session 0 only). When the stage is refused (a
+// library without the ringtone registration, a release that wants another permission), the old
+// session-0 placement is tried as before.
+//
 // The state goes to /dev/.asb/dsp_ring for asbdiag, the action screen and the follow look:
 //   state=<off|on|music_on_primary|no_primary|no_port_list|create_failed|eq_needs_rebuild>
-//   io=<handle> gain_mb=<n> eq=<speaker|media|->
+//   io=<handle> gain_mb=<n> eq=<speaker|media|-> via=<stage|mix|->
 #ifndef ASB_DSP_RING_FILE        // the host test points it into its own directory
 #define ASB_DSP_RING_FILE "/dev/.asb/dsp_ring"
 #endif
@@ -197,14 +210,15 @@ static sp<android::AudioEffect> g_ring;
 static int g_ring_capable = -1;  // -1 not known, 0 older library, 1 ringtone role (kept: a
                                  // library changes only with a reboot)
 static int g_ring_pushed = -1;
+static const char* g_ring_via = "-";  // stage: OUTPUT_STAGE, mix: the session-0 fallback
 static char g_ring_sig[224] = "";
 static time_t g_ring_retry = 0;
 static char g_ring_state[128] = "";
 
 static void ring_publish(const char* state, int io, int gain_mb) {
     char line[128];
-    snprintf(line, sizeof(line), "state=%s io=%d gain_mb=%d eq=%s\n", state, io, gain_mb,
-             g_ring_capable > 0 ? "speaker" : (g_ring_capable == 0 ? "media" : "-"));
+    snprintf(line, sizeof(line), "state=%s io=%d gain_mb=%d eq=%s via=%s\n", state, io, gain_mb,
+             g_ring_capable > 0 ? "speaker" : (g_ring_capable == 0 ? "media" : "-"), g_ring_via);
     if (strcmp(line, g_ring_state) == 0) return;
     snprintf(g_ring_state, sizeof(g_ring_state), "%s", line);
     mkdir("/dev/.asb", 0755);
@@ -431,6 +445,7 @@ static void ring_release(int io) {
     if (g_ring != nullptr) g_ring.clear();
     g_ring_pushed = -1;
     g_ring_sig[0] = 0;
+    g_ring_via = "-";
     ring_publish("off", io, 0);
 }
 
@@ -462,6 +477,7 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
         time_t now = time(nullptr);
         if (!woke && !evt && now < g_ring_retry) return;
         g_ring_retry = now + 300;
+        g_ring_via = "-";
         policy_syms();
         if ((g_ports_vec == nullptr && g_ports_ptr == nullptr) || g_out_for_fx == nullptr) {
             ring_publish("no_port_list", 0, gain);
@@ -476,10 +492,23 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
             ring_publish("music_on_primary", (int)prim, gain);
             return;
         }
+        // The output stage first (ringtone registration, POST_PROC); session 0 as before if
+        // that is refused. ss = the stage's own status, kept for the create_failed line.
         sp<android::AudioEffect> fresh = sp<android::AudioEffect>::make(as);
-        status_t st = fresh->set(&kAsbTypeUuid, &kAsbImplUuid, /*priority=*/0, nullptr, nullptr,
-                                 AUDIO_SESSION_OUTPUT_MIX, prim);
+        status_t st = fresh->set(&kAsbTypeUuid, &kAsbRingImplUuid, /*priority=*/0, nullptr,
+                                 nullptr, AUDIO_SESSION_OUTPUT_STAGE, prim);
         status_t ic = (st == OK) ? fresh->initCheck() : st;
+        status_t ss = ic;
+        g_ring_via = "stage";
+        if (ic != OK) {
+            logline("ringtone: output stage refused set=%d initCheck=%d - trying session 0",
+                    (int)st, (int)ic);
+            fresh = sp<android::AudioEffect>::make(as);
+            st = fresh->set(&kAsbTypeUuid, &kAsbImplUuid, /*priority=*/0, nullptr, nullptr,
+                            AUDIO_SESSION_OUTPUT_MIX, prim);
+            ic = (st == OK) ? fresh->initCheck() : st;
+            g_ring_via = "mix";
+        }
         /* en: setEnabled's own status. A refused setEnabled was published as
          * "create_failed set=0 init=0": both reported steps had passed and the code of the
          * one that refused was lost. It is called, and reported, only once set and
@@ -488,15 +517,16 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
         if (ic == OK) en = fresh->setEnabled(true);
         if (ic != OK || en != OK) {
             /* test37 field: asbdiag saw only "create_failed"; the status codes say which
-             * step refused (set: no such effect on that output; initCheck: refused after;
-             * en: enabling refused). */
-            char why[64];
+             * step refused (stage: the output stage; set: the session-0 placement, -19 when
+             * AudioFlinger keeps the one session-0 chain for the music output; initCheck:
+             * refused after; en: enabling refused). */
+            char why[80];
             if (ic != OK) {
-                logline("ringtone: create failed set=%d initCheck=%d", (int)st, (int)ic);
-                snprintf(why, sizeof(why), "create_failed set=%d init=%d", (int)st, (int)ic);
+                logline("ringtone: create failed stage=%d set=%d initCheck=%d", (int)ss, (int)st, (int)ic);
+                snprintf(why, sizeof(why), "create_failed stage=%d set=%d init=%d", (int)ss, (int)st, (int)ic);
             } else {
-                logline("ringtone: create failed set=%d initCheck=%d setEnabled=%d", (int)st, (int)ic, (int)en);
-                snprintf(why, sizeof(why), "create_failed set=%d init=%d en=%d", (int)st, (int)ic, (int)en);
+                logline("ringtone: create failed stage=%d set=%d initCheck=%d setEnabled=%d", (int)ss, (int)st, (int)ic, (int)en);
+                snprintf(why, sizeof(why), "create_failed stage=%d set=%d init=%d en=%d", (int)ss, (int)st, (int)ic, (int)en);
             }
             ring_publish(why, (int)prim, gain);
             return;

@@ -1801,6 +1801,9 @@ fi
 # audio_effects_config.xml.
 ASB_DSP_UUID="a5b10001-7e55-4c60-9f21-415342445350"
 ASB_DSP_TYPE="fe3199be-aed0-413f-87bb-11260eb63cf1"
+# test43: the same library registered a second time for the ringtone instance (a POST_PROC
+# descriptor the attacher places on the primary output's output stage; asb_dsp_attach.cpp).
+ASB_DSP_RING_UUID="a5b10001-7e55-4c60-9f21-415342445352"
 
 # Stage the effect library into the overlay UNCONDITIONALLY, the way ViperFX and friends ship
 # theirs.
@@ -2083,6 +2086,7 @@ asb_register_dsp_effect() {
       {
         n = gsub(/<library[^>]*name="asbdsp"[^>]*\/>/, "")
         n += gsub(/<effect[^>]*name="asb_loudness"[^>]*\/>/, "")
+        n += gsub(/<effect[^>]*name="asb_loudness_ring"[^>]*\/>/, "")
         a = gsub(/<apply[^>]*effect="asb_loudness"[^>]*\/>/, "")
         n += a
         if (hold) asb += a
@@ -2117,6 +2121,13 @@ asb_register_dsp_effect() {
   grep -q '<effects>' "$1" 2>/dev/null || return 0
   sedi "s#<libraries>#<libraries>\n        <library name=\"asbdsp\" path=\"libasbdsp.so\"/>#" "$1"
   sedi "s#<effects>#<effects>\n        <effect name=\"asb_loudness\" library=\"asbdsp\" uuid=\"${ASB_DSP_UUID}\" type=\"${ASB_DSP_TYPE}\"/>#" "$1"
+  # The ringtone registration only for a library that answers it (its descriptor name is in the
+  # binary); an older library would answer the music descriptor under a second uuid. Placed after
+  # asb_loudness, so a lookup of the Loudness Enhancer type by an app still finds the INSERT one.
+  if grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null \
+     || grep -aq 'ASB Loudness ring' "$MODPATH/system/vendor/lib/soundfx/libasbdsp.so" 2>/dev/null; then
+    sedi "s#\(<effect name=\"asb_loudness\" [^>]*/>\)#\1\n        <effect name=\"asb_loudness_ring\" library=\"asbdsp\" uuid=\"${ASB_DSP_RING_UUID}\" type=\"${ASB_DSP_TYPE}\"/>#" "$1"
+  fi
   # Attach to the music stream.
   # On OP15 our block was inserted before the stock music_helper block and was silently dropped
   # - the effect loaded into the factory (9 effects) yet audiopolicy logged

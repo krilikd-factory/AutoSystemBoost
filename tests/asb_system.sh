@@ -13016,6 +13016,21 @@ for SH in sh bash; do
     asb_register_dsp_effect "$3"; cp "$3" "$3.1"; asb_register_dsp_effect "$3"; asb_register_dsp_effect "$3"' _ "$T/m" "$T/f.sh" "$T/b.xml"
   cmp -s "$T/b.xml.1" "$T/b.xml" || fail "$SH: the XML changed on reinstall: $(diff "$T/b.xml.1" "$T/b.xml" | head -5)"
   [ "$(grep -c 'name="asbdsp"' "$T/b.xml")" = 1 ] && [ "$(grep -c 'name="asb_loudness"' "$T/b.xml")" = 1 ] || fail "$SH: registration count"
+  grep -q 'asb_loudness_ring' "$T/b.xml" && fail "$SH: an older library (no ringtone descriptor) got the ringtone registration"
+done
+# test43: a library with the ringtone descriptor gets a second entry, right after asb_loudness,
+# and reinstalling keeps exactly one of each.
+printf 'ELF..ASB Loudness ring..' > "$T/m/system/vendor/lib64/soundfx/libasbdsp.so"
+for SH in sh bash; do
+  cp "$T/a.xml" "$T/b.xml"
+  "$SH" -c 'sedi() { sed -i "$@"; }; MODPATH="$1"; ASB_DSP_UUID=u; ASB_DSP_TYPE=t; ASB_DSP_RING_UUID=r; . "$2"
+    asb_register_dsp_effect "$3"; cp "$3" "$3.1"; asb_register_dsp_effect "$3"; asb_register_dsp_effect "$3"' _ "$T/m" "$T/f.sh" "$T/b.xml"
+  cmp -s "$T/b.xml.1" "$T/b.xml" || fail "$SH: ring: the XML changed on reinstall: $(diff "$T/b.xml.1" "$T/b.xml" | head -5)"
+  [ "$(grep -c 'name="asb_loudness_ring" library="asbdsp" uuid="r" type="t"' "$T/b.xml")" = 1 ] || fail "$SH: ring registration count: $(cat "$T/b.xml")"
+  [ "$(grep -n 'asb_loudness' "$T/b.xml" | cut -d: -f2 | tr -d ' ' | tr '\n' ' ')" = '<effectname="asb_loudness"library="asbdsp"uuid="u"type="t"/> <effectname="asb_loudness_ring"library="asbdsp"uuid="r"type="t"/> ' ] \
+    || fail "$SH: the ringtone entry is not right after the music one: $(grep -n asb_loudness "$T/b.xml")"
+  "$SH" -c 'sedi() { sed -i "$@"; }; MODPATH="$1"; . "$2"; asb_register_dsp_effect "$3" blocked' _ "$T/m" "$T/f.sh" "$T/b.xml"
+  grep -q 'asb_loudness' "$T/b.xml" && fail "$SH: the fuse cleanup left an ASB entry: $(grep asb_loudness "$T/b.xml")"
 done
 mkdir -p "$T/o/system/vendor/etc" "$T/n/system/vendor/etc"
 cp "$T/b.xml" "$T/n/system/vendor/etc/audio_effects.xml"
@@ -13026,7 +13041,7 @@ printf '%s\n' "$out" | grep -q '^class=live$' || fail "blank lines in an XML sti
 sed -i 's/uuid="x"/uuid="y"/' "$T/n/system/vendor/etc/audio_effects.xml"
 out="$(ASB_UPD_STATE_DIR="$T/s" sh "$ROOT/runtime/asb_update_apply.sh" classify "$T/o" "$T/n")"
 printf '%s\n' "$out" | grep -q '^reason=overlay_changed$' || fail "a real XML change is not seen: $out"
-echo "PASS dsp registration idempotent: three registrations give one file under sh and bash; whitespace-only XML lines do not force a reboot, a real change still does"
+echo "PASS dsp registration idempotent: three registrations give one file under sh and bash (the ringtone entry only for a library that has it, right after the music one); whitespace-only XML lines do not force a reboot, a real change still does"
 )
 
 t_dsp_registration_keeps_vendor_stream() (
