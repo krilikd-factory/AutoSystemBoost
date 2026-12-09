@@ -2906,13 +2906,33 @@ while : ; do
   fi
 
   # The report and the hourly snapshot (batterystats, netstats, audio and Bluetooth dumps)
-  # wait while the screen stays off: they run at the first screen-on tick or phase change
-  # after they fall due. A folder can only be collected with the screen on, and that tick
-  # brings the report up to date; finalize writes it regardless.
-  _heavy_ok=1
-  [ "$LK_TICK_OFF" = 1 ] && [ "$_phase_changed" != 1 ] && _heavy_ok=0
+  # wait while the screen is off and run on a later screen-on tick (rules below). Finalize
+  # and a stop write the report regardless.
+  #
+  # test41 (field logs 09.12, test40, three phones): the hourly snapshot held the recorder's
+  # wakelock for about 3.5 min each (snapshot_cs / snapshot_n) and the report about 13 s. The
+  # old rule let both run on a phase change with the screen off - the first tick after the
+  # screen went off is one - and on the very first tick after a night, so every morning unlock
+  # started with minutes of batterystats/netstats/audio/Bluetooth dumps on top of the apps
+  # waking up. Now: never while the screen is off (a phase change in the dark included), the
+  # report not in the first 2 min after the screen comes on, the snapshot not in the first
+  # 10 min (on a charger at once), and never both on one tick.
+  _heavy_ok=1; _snap_ok=1
+  case "${LK_LAST_SCREEN:-}" in Asleep|Dozing) _heavy_ok=0 ;; esac
+  [ "$LK_TICK_OFF" = 1 ] && _heavy_ok=0
+  _hw_age=999999
+  [ "${LK_WOKE_AT:-0}" != 0 ] && _hw_age=$(( _now - LK_WOKE_AT ))
+  case "$_phase" in charging*) _hw_age=999999 ;; esac
+  [ "$_hw_age" -lt "${LK_REPORT_WAKE_S:-120}" ] && _heavy_ok=0
+  [ "$_hw_age" -lt "${LK_SNAPSHOT_WAKE_S:-600}" ] && _snap_ok=0
+  # One heavy job per tick. A report that ran while the snapshot was due makes the snapshot
+  # wait one tick; on that tick the report yields to it.
+  _rep_ok=1
+  [ "${LK_SNAP_YIELDED:-0}" = 1 ] && [ "$_heavy_ok" = 1 ] && [ "$_snap_ok" = 1 ] && _rep_ok=0
   # every 15 min: keep the report current for a folder collected at any moment
-  if [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_heavy_ok" = 0 ]; then
+  if [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_rep_ok" = 0 ] && [ "$_heavy_ok" = 1 ]; then
+    :
+  elif [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_heavy_ok" = 0 ]; then
     [ "${LK_REPORT_WAITING:-0}" = 1 ] || { LK_REPORT_WAITING=1; LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1)); }
   elif [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ]; then
     LK_REPORT_WAITING=0
@@ -2923,12 +2943,14 @@ while : ; do
     lk_emit_full_day_report 2>/dev/null || true
     LK_REPORT_CS=$(( ${LK_REPORT_CS:-0} + $(lk_wl_now_cs) - _lkc0 )); LK_REPORT_N=$(( ${LK_REPORT_N:-0} + 1 ))
     _last_report=$_now
+    [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ] && LK_SNAP_YIELDED=1
+    _snap_ok=0
   fi
   # hourly: full state snapshot + interim reports
-  if [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ] && [ "$_heavy_ok" = 0 ]; then
+  if [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ] && { [ "$_heavy_ok" = 0 ] || [ "$_snap_ok" = 0 ]; }; then
     [ "${LK_SNAPSHOT_WAITING:-0}" = 1 ] || { LK_SNAPSHOT_WAITING=1; LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1)); }
   elif [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ]; then
-    LK_SNAPSHOT_WAITING=0
+    LK_SNAPSHOT_WAITING=0; LK_SNAP_YIELDED=0
     lk_stage hourly_snapshot
     _lkc1="$(lk_wl_now_cs)"
     lk_snapshot_state "snapshot_${_now}"
