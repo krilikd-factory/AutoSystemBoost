@@ -11484,6 +11484,12 @@ want log_window_min 19
 want error_modules 'com.mod.alpha 40'
 want crash_hooked 'com.app.one x1 (com.mod.alpha)'
 want cpu_hooked_top 'com.app.two 86401 s, com.app.one 120 s'
+# test43: com.heytap.mcs shares android.uid.system with system_server; its hooked-app CPU line
+# showed system_server's time. On a shared UID only the package's own processes count.
+cpu="$(sh -c '. "$1"; printf "UID TIME NAME\n1000 03:00:00 system_server\n1000 00:00:07 com.heytap.mcs\n1000 00:00:02 com.heytap.mcs:push\n1000 00:01:00 com.android.settings\n10100 00:00:05 com.app.one\n" | _asb_lsp_cpu_top "$2" "$3" | sort -k1,1nr' sh "$C" \
+  "$(printf '1000 android\n1000 com.heytap.mcs\n1000 com.android.settings\n10100 com.app.one\n')" 'com.heytap.mcs com.app.one')"
+[ "$cpu" = "9 com.heytap.mcs
+5 com.app.one" ] || fail "shared-UID CPU attribution: $(printf '%s' "$cpu" | tr '\n' ';')"
 want churn_hooked_top 'com.app.one 9/1 burst 7/5min, com.app.two 2/0'
 want findings 4
 want findings_detail 'log_spam:com.app.two errors:com.mod.alpha crash:com.app.one loop:com.app.one'
