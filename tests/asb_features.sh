@@ -7672,7 +7672,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail=0; f() { echo "FAIL logkit recorder overhead: $*" >&2; fail=1; }
 mkdir -p "$T/out" "$T/bin" "$T/wk/wakeup0" "$T/wk/wakeup1"
 awk '/^[a-z_][a-z0-9_]*\(\) *\{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$FD" > "$T/fns.sh"
-sed -n '/^while : ; do$/,/^done$/p' "$FD" | sed '1s/.*/for _lk_tick in 1 2 3 4; do/' > "$T/loop.sh"
+sed -n '/^while : ; do$/,/^done$/p' "$FD" | sed '1s/.*/for _lk_tick in 1 2 3 4 5; do/' > "$T/loop.sh"
 grep -q 'lk_tick_power_read' "$T/loop.sh" || f "tick loop not found"
 cat > "$T/stubs.sh" <<'EOS'
 up() { awk -v d="$1" '{ printf "%.2f 0\n", $1 + d }' "$T/uptime" > "$T/u2" && mv "$T/u2" "$T/uptime"; }
@@ -7702,7 +7702,7 @@ lk_detect_phase() {   # screen state per tick from the scenario
   case "$LK_LAST_SCREEN" in Awake) LK_PHASE_OUT=active ;; *) LK_PHASE_OUT=idle ;; esac
 }
 EOS
-printf 'Awake\nAsleep\nAsleep\nAwake\n' > "$T/screens"
+printf 'Awake\nAsleep\nAsleep\nAwake\nAwake\n' > "$T/screens"
 echo "1000.00 0" > "$T/uptime"; : > "$T/wl"; : > "$T/wul"; : > "$T/calls"
 LK_OUT_DIR="$T/out" T="$T" ASB_LK_UPTIME_FILE="$T/uptime" ASB_LK_WAKE_LOCK="$T/wl" ASB_LK_WAKE_UNLOCK="$T/wul" \
   sh -c '
@@ -7721,18 +7721,27 @@ for c in dumpsys_power dumpsys_audio wake_live_row display_row; do
 done
 printf '%s\n' "$calls" | grep -q '^3 settings_oem' && f "the OEM settings row ran with the screen off: $calls"
 printf '%s\n' "$calls" | grep -qE '^3 (report|batterystats)' && f "the report or the hourly snapshot ran on the screen-off tick: $calls"
-# Tick 4: the screen came on - the lock is back and what waited runs.
-for c in settings_oem report batterystats wake_live_row; do
+# test41: tick 2 is the tick the screen went off (a phase change, the lock still held from the
+# screen-on tick before): nothing heavy runs there either.
+printf '%s\n' "$calls" | grep -qE '^2 (report|batterystats)' && f "the report or the snapshot ran as the screen went off: $calls"
+# Tick 1 ran the report while the snapshot was due too: one heavy job per tick, so the
+# snapshot waited. Tick 4: the screen came on - the lock is back and what waited runs, the
+# snapshot first (the report yields to it), the report on tick 5.
+printf '%s\n' "$calls" | grep -qx '1 report wl=1' || f "report on the first screen-on tick: $calls"
+printf '%s\n' "$calls" | grep -qx '1 batterystats wl=1' && f "report and snapshot ran on one tick: $calls"
+for c in settings_oem batterystats wake_live_row; do
   printf '%s\n' "$calls" | grep -qx "4 $c wl=1" || f "$c after the screen came on: $calls"
 done
+printf '%s\n' "$calls" | grep -qx '4 report wl=1' && f "the report did not yield to the waiting snapshot: $calls"
+printf '%s\n' "$calls" | grep -qx '5 report wl=1' || f "the report did not follow on the next screen-on tick: $calls"
 # Ticks 1/2 started with the screen on: everything under the lock, as before.
 printf '%s\n' "$calls" | grep -qx '1 dumpsys_power wl=1' || f "screen-on tick changed: $calls"
-[ "$(printf '%s\n' "$calls" | grep -c ' dumpsys_power ')" = 4 ] || f "dumpsys power is not read once per tick: $calls"
+[ "$(printf '%s\n' "$calls" | grep -c ' dumpsys_power ')" = 5 ] || f "dumpsys power is not read once per tick: $calls"
 env="$(cat "$T/out/recorder_overhead.env" 2>/dev/null)"
 # Ticks 3 and 4 both start with the screen off (it came on during tick 4): 2 x 0.5 s of rows.
-printf '%s\n' "$env" | grep -qx 'ticks=4' && printf '%s\n' "$env" | grep -qx 'screen_off_ticks=2' || f "tick counts: $env"
+printf '%s\n' "$env" | grep -qx 'ticks=5' && printf '%s\n' "$env" | grep -qx 'screen_off_ticks=2' || f "tick counts: $env"
 printf '%s\n' "$env" | grep -qx 'screen_off_held_cs=100' || f "screen-off hold should be the 0.5 s of rows only: $env"
-printf '%s\n' "$env" | grep -qx 'deferred=3' || f "deferred count (settings, report, snapshot): $env"
+printf '%s\n' "$env" | grep -qx 'deferred=4' || f "deferred count (report and snapshot as the screen went off, settings): $env"
 held="$(sed -n 's/^held_cs=//p' "$T/out/recorder_overhead.env")"
 [ "${held:-0}" -gt 100 ] 2>/dev/null || f "screen-on hold not counted: $env"
 [ "$(grep -c asb_logkit_123 "$T/wl")" -ge 1 ] && [ "$(grep -c asb_logkit_123 "$T/wul")" -ge 1 ] || f "lock nodes not written"
@@ -7740,7 +7749,7 @@ held="$(sed -n 's/^held_cs=//p' "$T/out/recorder_overhead.env")"
 echo asb_logkit_123 > "$T/wk/wakeup0/name"; echo 208920 > "$T/wk/wakeup0/total_time_ms"
 echo PowerManagerService.WakeLocks > "$T/wk/wakeup1/name"; echo 458441 > "$T/wk/wakeup1/total_time_ms"
 line="$(LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T/wk" sh -c '. "$0" >/dev/null 2>&1; lk_recorder_overhead_line' "$C")"
-printf '%s\n' "$line" | grep -q '^recorder overhead: own wakelock asb_logkit_123 held .* over 4 ticks (screen off: 2 ticks, 1.0 s held' || f "overhead line: $line"
+printf '%s\n' "$line" | grep -q '^recorder overhead: own wakelock asb_logkit_123 held .* over 5 ticks (screen off: 2 ticks, 1.0 s held' || f "overhead line: $line"
 printf '%s\n' "$line" | grep -q '^recorder overhead: kernel wakeup source asb_logkit_\* total 3 min 28 s' || f "kernel total: $line"
 printf 'Wake lock 1000 *alarm*: 5m 1ms (3 times) realtime\n' > "$T/raw"
 LK_OUT_DIR="$T/out" LK_WAKEUP_CLASS="$T/wk" sh -c '. "$0" >/dev/null 2>&1; LK_WAKELOCK_NAME=asb_logkit_123; lk_wakelock_emit_report "$1"' "$C" "$T/raw" >/dev/null 2>&1
@@ -7775,6 +7784,47 @@ printf '%s\n' "$out" | grep -q '^phase=gap$' || f "phase from the shared read: $
 tail -n 1 "$T/out/display_trace.txt" | cut -d'|' -f10 | grep -qx Asleep || f "display row wakefulness: $(tail -n 1 "$T/out/display_trace.txt")"
 grep -q 'AudioMix' "$T/out/wake_live.txt" || f "live wakelock row lost the shared Wake Locks section: $(cat "$T/out/wake_live.txt")"
 [ "$(grep -c '^media.audio_flinger$' "$T/ds")" = 1 ] || f "AudioFlinger dumps for two feature rows (want 1, the screen-on one): $(cat "$T/ds")"
+# test41 (field logs 09.12): no report in the first 2 min after the screen comes on and no
+# hourly snapshot in the first 10 min - every morning unlock used to start with minutes of
+# dumps. On a charger the wait does not apply.
+cat > "$T/stubs2.sh" <<'EOS'
+lk_detect_phase() {
+  _ns="$(sed -n "${_lk_tick}p" "$T/screens")"
+  case "$LK_LAST_SCREEN:$_ns" in Asleep:Awake) LK_WOKE_AT="$(date +%s)" ;; esac
+  LK_LAST_SCREEN="$_ns"
+  case "$_ns" in Awake) LK_PHASE_OUT="${PW_PHASE:-active}" ;; *) LK_PHASE_OUT=idle ;; esac
+}
+EOS
+pw_run() {
+  printf 'Asleep\nAwake\nAwake\nAwake\nAwake\n' > "$T/screens"
+  rm -rf "$T/out2"; mkdir -p "$T/out2"; : > "$T/calls"
+  LK_OUT_DIR="$T/out2" T="$T" ASB_LK_UPTIME_FILE="$T/uptime" ASB_LK_WAKE_LOCK="$T/wl" ASB_LK_WAKE_UNLOCK="$T/wul" \
+    PW_PHASE="${1:-active}" sh -c '
+    . "$T/fns.sh"; . "$T/stubs.sh"; . "$T/stubs2.sh"
+    LK_WAKELOCK_NAME=asb_logkit_123; LK_HAVE_WAKELOCK=0; LK_WAKE_LOCK_NODE="$ASB_LK_WAKE_LOCK"; LK_WAKE_UNLOCK_NODE="$ASB_LK_WAKE_UNLOCK"
+    LK_WL_T0=""; LK_WL_HELD_CS=0; LK_WL_OFF_HELD_CS=0; LK_WL_TICKS=0; LK_WL_OFF_TICKS=0; LK_WL_DEFERRED=0
+    LK_START_EPOCH=$(date +%s); LK_MAX_SEC=0; LK_TICK_COUNT=0; LK_LAST_SCREEN=Asleep; LK_WOKE_AT=0
+    LK_WAKE_SNAP_S=99999; LK_REPORT_S=0; LK_SNAPSHOT_S=0; _phase=idle
+    _last_wakesnap=$(date +%s); _last_report=0; _last_snapshot=0
+    . "$T/loop.sh"' > "$T/run2.out" 2>&1 || f "post-wake loop failed: $(cat "$T/run2.out")"
+}
+pw_run active
+grep -qE '^[0-9] (report|batterystats)' "$T/calls" && f "heavy work ran within minutes of the screen coming on: $(grep -E 'report|batterystats' "$T/calls")"
+grep -qx '2 wake_live_row wl=1' "$T/calls" || f "the light screen-on rows stopped after waking: $(cat "$T/calls")"
+pw_run charging_active
+grep -qx '2 report wl=1' "$T/calls" || f "on a charger the report should not wait: $(grep -E 'report|batterystats' "$T/calls")"
+grep -qx '3 batterystats wl=1' "$T/calls" || f "on a charger the snapshot should not wait: $(grep -E 'report|batterystats' "$T/calls")"
+# The screen state falls back to the governor's display state when dumpsys and the property
+# are both empty, instead of keeping the last answer (a night in Doze read as "active").
+printf '#!/bin/sh\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"
+printf 'fsm_state=DEEP_IDLE\nscreen=0\n' > "$T/gst"
+w="$(PATH="$T/bin:$PATH" ASB_LK_STATE_FILE="$T/gst" sh -c '. "$0" >/dev/null 2>&1; lk_wake_from_prop' "$C")"
+[ "$w" = Asleep ] || f "governor screen=0 not read as Asleep: '$w'"
+printf 'screen=1\n' > "$T/gst"
+w="$(PATH="$T/bin:$PATH" ASB_LK_STATE_FILE="$T/gst" sh -c '. "$0" >/dev/null 2>&1; lk_wake_from_prop' "$C")"
+[ "$w" = Awake ] || f "governor screen=1 not read as Awake: '$w'"
+w="$(PATH="$T/bin:$PATH" ASB_LK_STATE_FILE="$T/none" sh -c '. "$0" >/dev/null 2>&1; lk_wake_from_prop' "$C")"
+[ -z "$w" ] || f "no source should give no answer: '$w'"
 [ "$fail" = 0 ] && echo "PASS logkit recorder overhead: screen-off ticks hold the lock only for the sysfs rows, binder-heavy work waits for screen-on, one dumpsys power per tick, overhead counted and reported"
 exit "$fail"
 )
