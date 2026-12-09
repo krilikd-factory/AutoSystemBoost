@@ -59,6 +59,16 @@ using ::aidl::android::media::audio::common::AudioUuid;
 static const AudioUuid kAsbImplUuid = {static_cast<int32_t>(0xa5b10001),
                                        0x7e55, 0x4c60, 0x9f21,
                                        {0x41, 0x53, 0x42, 0x44, 0x53, 0x50}};
+// Ringtone impl UUID (test43): the same library registered a second time, as
+// <effect name="asb_loudness_ring"> in audio_effects_config.xml, with a POST_PROC descriptor.
+// The attach daemon creates it on AUDIO_SESSION_OUTPUT_STAGE of the primary output: AudioFlinger
+// allows one OUTPUT_MIX (session 0) chain across all playback threads, and the music instance
+// already holds it, so a second session-0 instance was refused (set=-19). OUTPUT_STAGE skips
+// that rule but takes only POST_PROC effects on a fast mixer. Node bytes "ASBDSR"; the prefix
+// stays a5b10001-7e55-4c60-9f21- so the dump parsers count both instances as ASB.
+static const AudioUuid kAsbRingImplUuid = {static_cast<int32_t>(0xa5b10001),
+                                           0x7e55, 0x4c60, 0x9f21,
+                                           {0x41, 0x53, 0x42, 0x44, 0x53, 0x52}};
 // Type UUID: the standard Loudness Enhancer type (matches <effect type=...>).
 static const AudioUuid kAsbTypeUuid = {static_cast<int32_t>(0xfe3199be),
                                        0xaed0, 0x413f, 0x87bb,
@@ -464,10 +474,11 @@ class AsbLoudnessContext final : public EffectContext {
 class AsbLoudnessEffect final : public EffectImpl {
   public:
     AsbLoudnessEffect() = default;
+    explicit AsbLoudnessEffect(bool ringDesc) : mRingDesc(ringDesc) {}
     ~AsbLoudnessEffect() override { cleanUp(); }
 
     ndk::ScopedAStatus getDescriptor(Descriptor* _aidl_return) override {
-        *_aidl_return = kDescriptor;
+        *_aidl_return = mRingDesc ? kRingDescriptor : kDescriptor;
         return ndk::ScopedAStatus::ok();
     }
 
@@ -540,7 +551,10 @@ class AsbLoudnessEffect final : public EffectImpl {
     static const std::vector<Range::LoudnessEnhancerRange> kRanges;
     static const Capability kCapability;
     static const Descriptor kDescriptor;
+    static const Descriptor kRingDescriptor;
     static Descriptor makeDescriptor();
+    static Descriptor makeRingDescriptor();
+    bool mRingDesc = false;
 };
 
 const std::vector<Range::LoudnessEnhancerRange> AsbLoudnessEffect::kRanges = {
@@ -570,6 +584,19 @@ Descriptor AsbLoudnessEffect::makeDescriptor() {
 }
 const Descriptor AsbLoudnessEffect::kDescriptor = AsbLoudnessEffect::makeDescriptor();
 
+// The ringtone registration: POST_PROC, so AudioFlinger takes it on the primary output's
+// AUDIO_SESSION_OUTPUT_STAGE (only post-processing is allowed there on a fast mixer). No volume
+// control: the output stage is not a track session, nothing would hand it a volume.
+Descriptor AsbLoudnessEffect::makeRingDescriptor() {
+    Descriptor d = makeDescriptor();
+    d.common.id.uuid = kAsbRingImplUuid;
+    d.common.flags.type = Flags::Type::POST_PROC;
+    d.common.flags.volume = Flags::Volume::NONE;
+    d.common.name = "ASB Loudness ring";
+    return d;
+}
+const Descriptor AsbLoudnessEffect::kRingDescriptor = AsbLoudnessEffect::makeRingDescriptor();
+
 }  // namespace aidl::android::hardware::audio::effect
 
 // ---- Factory ABI audioserver dlsym's ---------------------------------------
@@ -577,6 +604,7 @@ using ::aidl::android::hardware::audio::effect::AsbLoudnessEffect;
 using ::aidl::android::hardware::audio::effect::Descriptor;
 using ::aidl::android::hardware::audio::effect::IEffect;
 using ::aidl::android::hardware::audio::effect::kAsbImplUuid;
+using ::aidl::android::hardware::audio::effect::kAsbRingImplUuid;
 using ::aidl::android::hardware::audio::effect::kAsbTypeUuid;
 using ::aidl::android::media::audio::common::AudioUuid;
 
@@ -607,12 +635,14 @@ extern "C" binder_exception_t createEffect(const AudioUuid* uuid,
     }
     if (uuid == nullptr) {
         LOG(WARNING) << "ASB createEffect: null uuid, creating anyway";
-    } else if (*uuid != kAsbImplUuid && *uuid != kAsbTypeUuid) {
+    } else if (*uuid != kAsbImplUuid && *uuid != kAsbTypeUuid && *uuid != kAsbRingImplUuid) {
         LOG(WARNING) << "ASB createEffect: unexpected uuid " << asbUuidStr(*uuid)
                      << ", creating anyway";
     }
-    LOG(INFO) << "ASB capability: " ASB_GAIN_CAP_MARKER ";" ASB_RAMP_MARKER ";" ASB_ROLE_MARKER;
-    *instance = ndk::SharedRefBase::make<AsbLoudnessEffect>();
+    const bool ring = uuid != nullptr && *uuid == kAsbRingImplUuid;
+    LOG(INFO) << "ASB capability: " ASB_GAIN_CAP_MARKER ";" ASB_RAMP_MARKER ";" ASB_ROLE_MARKER
+              << (ring ? " (ring post_proc)" : "");
+    *instance = ndk::SharedRefBase::make<AsbLoudnessEffect>(ring);
     return EX_NONE;
 }
 
@@ -623,19 +653,22 @@ extern "C" binder_exception_t queryEffect(const AudioUuid* uuid, Descriptor* des
     //     EffectsFactoryHalAidl with 0 nonProxyEffects and 0 proxyEffects
     // i.e. every effect vanishes - ours and the vendor's alike - after which every
     // AudioEffect::set() fails with -19 (NO_INIT), including the attach daemon's.
-    // This library implements exactly one effect, so answering with our own descriptor
-    // whatever uuid we are probed with is both harmless and the only safe behaviour.
+    // This library implements one effect (registered twice: music and ringtone), so answering
+    // with one of our descriptors whatever uuid we are probed with is harmless and the only
+    // safe behaviour.
     if (desc == nullptr) {
         LOG(ERROR) << "ASB queryEffect: null descriptor";
         return EX_ILLEGAL_ARGUMENT;
     }
     if (uuid == nullptr) {
         LOG(WARNING) << "ASB queryEffect: probed with null uuid, answering anyway";
-    } else if (*uuid != kAsbImplUuid && *uuid != kAsbTypeUuid) {
+    } else if (*uuid != kAsbImplUuid && *uuid != kAsbTypeUuid && *uuid != kAsbRingImplUuid) {
         LOG(WARNING) << "ASB queryEffect: probed with uuid " << asbUuidStr(*uuid)
                      << ", answering with our descriptor anyway";
     }
-    auto effect = ndk::SharedRefBase::make<AsbLoudnessEffect>();
+    // The ringtone registration gets its POST_PROC descriptor; anything else the music one.
+    auto effect = ndk::SharedRefBase::make<AsbLoudnessEffect>(
+            uuid != nullptr && *uuid == kAsbRingImplUuid);
     if (!effect->getDescriptor(desc).isOk()) {
         LOG(ERROR) << "ASB queryEffect: getDescriptor failed";
         return EX_ILLEGAL_STATE;

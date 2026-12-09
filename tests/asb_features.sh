@@ -18295,7 +18295,7 @@ struct AttributionSourceState { std::string packageName; int32_t uid = 0; int32_
 }
 typedef int audio_io_handle_t;
 #define AUDIO_IO_HANDLE_NONE 0
-typedef enum { AUDIO_SESSION_OUTPUT_MIX = 0 } audio_session_t;
+typedef enum { AUDIO_SESSION_OUTPUT_STAGE = -1, AUDIO_SESSION_OUTPUT_MIX = 0 } audio_session_t;
 typedef enum { AUDIO_PORT_ROLE_SOURCE = 1 } audio_port_role_t;
 typedef enum { AUDIO_PORT_TYPE_MIX = 2 } audio_port_type_t;
 #define AUDIO_OUTPUT_FLAG_PRIMARY 0x2u
@@ -18391,9 +18391,12 @@ extern "C" int __system_property_get(const char* name, char* value) {
     return (int)strlen(value);
 }
 AudioEffect::AudioEffect(const content::AttributionSourceState&) {}
-status_t AudioEffect::set(const effect_uuid_t*, const effect_uuid_t*, int32_t, void*, void*, audio_session_t, audio_io_handle_t io) {
-    int st = knob("set_status", 0);
-    jr("set %d io %d", st, (int)io);
+/* test43: the output stage (session -1, the ringtone registration) answers $ASB_FAKE/stage_status
+ * when that file is there, set_status otherwise. The journal names the session and the last byte
+ * of the impl uuid (0x50 music, 0x52 ringtone). */
+status_t AudioEffect::set(const effect_uuid_t*, const effect_uuid_t* uuid, int32_t, void*, void*, audio_session_t ses, audio_io_handle_t io) {
+    int st = (ses == AUDIO_SESSION_OUTPUT_STAGE) ? knob("stage_status", knob("set_status", 0)) : knob("set_status", 0);
+    jr("set %d io %d ses %d u %02x", st, (int)io, (int)ses, uuid ? (unsigned)uuid->node[5] : 0u);
     if (st == 0) { std::lock_guard<std::mutex> l(g_mu); mGen = g_gen; }
     return st;
 }
@@ -18551,14 +18554,27 @@ ring ring_new 'AutoSystemBoost ring-eq' 600 1
 until_j 'param 2956' || f "D: the ringtone role was not tagged: $(tr '\n' ';' < "$R/journal")"
 grep -q 'set 0 io 37' "$R/journal" || f 'D: the ringtone instance is not on the primary output'
 grep -q 'param 600$' "$R/journal" || f 'D: the music gain was not pushed'
-[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=37 gain_mb=600 eq=speaker' ] || f "D: dsp_ring: $(cat "$R/dsp_ring" 2>/dev/null)"
+[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=37 gain_mb=600 eq=speaker via=stage' ] || f "D: dsp_ring: $(cat "$R/dsp_ring" 2>/dev/null)"
+# test43: the ringtone goes on the primary output's output stage with the ringtone registration,
+# never on a second session-0 chain (AudioFlinger refuses that while the music holds one: -19).
+grep -q 'set 0 io 37 ses -1 u 52' "$R/journal" || f "D: the ringtone instance is not the POST_PROC registration on the output stage: $(tr '\n' ';' < "$R/journal")"
+grep -q 'io 37 ses 0 ' "$R/journal" && f 'D: a session-0 ringtone instance was tried although the output stage took it'
 echo 0 > "$R/props/persist.asb.dsp.ring_gain_mb"; kill -USR1 "$PID"
 until_j 'param 2950' || f 'D: EQ only was not tagged 2950'
 stop
+# test43: a stage refused (a library without the ringtone registration) falls back to session 0.
+mkdir -p "$T/ring_mix"; echo -19 > "$T/ring_mix/stage_status"
+ring ring_mix 'AutoSystemBoost ring-eq' 300 1
+until_j 'param 2953' || f "D: the session-0 fallback did not take the ringtone: $(tr '\n' ';' < "$R/journal")"
+grep -q 'set -19 io 37 ses -1 u 52' "$R/journal" || f 'D: the output stage was not tried first'
+grep -q 'set 0 io 37 ses 0 u 50' "$R/journal" || f 'D: no session-0 fallback after the stage was refused'
+[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=37 gain_mb=300 eq=speaker via=mix' ] || f "D: dsp_ring (fallback): $(cat "$R/dsp_ring" 2>/dev/null)"
+stop
+
 ring ring_old 'AutoSystemBoost' 300 1
 until_j 'param 300$' || f "D: an older library did not get the plain gain: $(tr '\n' ';' < "$R/journal")"
 grep -q 'param 295[0-6]' "$R/journal" && f 'D: an older library was sent a ringtone tag'
-[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=37 gain_mb=300 eq=media' ] || f "D: dsp_ring (old library): $(cat "$R/dsp_ring" 2>/dev/null)"
+[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=37 gain_mb=300 eq=media via=stage' ] || f "D: dsp_ring (old library): $(cat "$R/dsp_ring" 2>/dev/null)"
 echo 0 > "$R/props/persist.asb.dsp.ring_gain_mb"; kill -USR1 "$PID"; sleep 1
 case "$(cat "$R/dsp_ring" 2>/dev/null)" in state=eq_needs_rebuild*) ;; *) f "D: EQ only on an older library: $(cat "$R/dsp_ring" 2>/dev/null)" ;; esac
 grep -q 'param 0$' "$R/journal" && f 'D: EQ only on an older library pushed a gain'
@@ -18691,7 +18707,8 @@ grep -q 'dsp_ring = ' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show the 
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
 SRC="$ROOT/src/DSP_AIDL/asb_dsp_attach.cpp"
 grep -q 'persist.asb.dsp.ring_gain_mb' "$SRC" || f "attacher does not read ring_gain_mb"
-grep -q 'AUDIO_SESSION_OUTPUT_MIX, prim);' "$SRC" || f "attacher does not place the instance on the primary output"
+grep -q 'AUDIO_SESSION_OUTPUT_STAGE, prim);' "$SRC" || f "attacher does not place the instance on the primary output's output stage"
+grep -q 'AUDIO_SESSION_OUTPUT_MIX, prim);' "$SRC" || f "attacher lost the session-0 fallback on the primary output"
 grep -q 'g_out_for_fx(&d) == prim' "$SRC" || f "attacher does not refuse the music's own output"
 # V66 test37: Android 17 changed AudioSystem::listAudioPorts; a daemon linked to the Android 16
 # name does not start at all there (no music effect, +30 dB plays as stock). The ringtone's policy
@@ -18712,7 +18729,7 @@ fi
 grep -q 'if (gain > 600) gain = 600;' "$SRC" || f "attacher does not cap the gain at +6 dB"
 # A refused setEnabled was published as "create_failed set=0 init=0": its code goes out as en=.
 grep -q 'if (ic == OK) en = fresh->setEnabled(true);' "$SRC" || f "attacher does not keep setEnabled's status"
-grep -q 'snprintf(why, sizeof(why), "create_failed set=%d init=%d en=%d", (int)st, (int)ic, (int)en);' "$SRC" || f "attacher does not publish en="
+grep -q 'snprintf(why, sizeof(why), "create_failed stage=%d set=%d init=%d en=%d", (int)ss, (int)st, (int)ic, (int)en);' "$SRC" || f "attacher does not publish en= (and stage=)"
 # asbdiag shows the codes next to each other and names the step that refused.
 rcase="$(sed -n '/^case "$_dsp_ring_st" in$/,/^esac$/p' "$ROOT/tools/asb_diag.sh")"
 [ -n "$rcase" ] || f "asbdiag ring case not found"
@@ -18721,7 +18738,12 @@ o="$(ring_diag 'state=create_failed set=0 init=0 en=-38 io=13 gain_mb=600')"
 printf '%s\n' "$o" | grep -qF 'NOTE   ringtone: create step codes set=0 init=0 en=-38 - refused at setEnabled' || f "asbdiag en=: $o"
 printf '%s\n' "$o" | grep -q '^DEG ' || f "asbdiag no longer holds the chosen ring option in part: $o"
 o="$(ring_diag 'state=create_failed set=-22 init=-22 io=13 gain_mb=600')"
-printf '%s\n' "$o" | grep -qF 'set=-22 init=-22 en=- - refused at set: no such effect on the primary output' || f "asbdiag set refusal: $o"
+printf '%s\n' "$o" | grep -qF 'set=-22 init=-22 en=- - refused at set: AudioFlinger allows one session-0 effect chain across outputs' || f "asbdiag set refusal: $o"
+# test43: the field line (stage tried first, then session 0) names both refusals.
+o="$(ring_diag 'state=create_failed stage=-19 set=-19 init=-19 io=13 gain_mb=600 eq=- via=mix')"
+printf '%s\n' "$o" | grep -qF 'create step codes stage=-19 set=-19 init=-19 en=- - refused at set: AudioFlinger allows one session-0 effect chain across outputs and the music output holds it; the output stage refused too (stage=-19' || f "asbdiag stage+set refusal: $o"
+o="$(ring_diag 'state=create_failed stage=0 set=0 init=0 en=-38 io=13 gain_mb=600 eq=- via=stage')"
+printf '%s\n' "$o" | grep -qF 'stage=0 set=0 init=0 en=-38 - refused at setEnabled' || f "asbdiag stage path en=: $o"
 o="$(ring_diag 'state=create_failed set=0 init=0 io=13 gain_mb=600')"
 printf '%s\n' "$o" | grep -qF 'refused at setEnabled (its code is not reported by this attacher)' || f "asbdiag pre-en attacher: $o"
 o="$(ring_diag 'state=create_failed io=13 gain_mb=600')"
