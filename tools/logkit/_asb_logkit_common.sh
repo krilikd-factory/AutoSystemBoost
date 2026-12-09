@@ -379,10 +379,19 @@ lk_dumpsys() {
 # 2/6 on, 1 off, 3/4 doze. It stands in when the dump names no wakefulness.
 lk_wake_from_prop() {
   case "$(getprop debug.tracing.screen_state 2>/dev/null)" in
-    2|6) echo Awake ;;
-    1) echo Asleep ;;
-    3|4) echo Dozing ;;
+    2|6) echo Awake; return 0 ;;
+    1) echo Asleep; return 0 ;;
+    3|4) echo Dozing; return 0 ;;
   esac
+  # test41: the governor's own display state (its waiter thread follows the same property and
+  # the framework's display events). Field log 09.12: with `dumpsys power` and the property both
+  # empty the phase kept the last "Awake" for a whole night in Doze (00:05-08:11 "active" while
+  # the kernel slept 97 %); an answer here beats a stale one.
+  _lwp=""
+  while IFS= read -r _lwp_l; do
+    case "$_lwp_l" in screen=*) _lwp="${_lwp_l#screen=}"; break ;; esac
+  done < "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null
+  case "$_lwp" in 1) echo Awake ;; 0) echo Asleep ;; esac
 }
 LK_WAKE_FALLBACKS=0
 lk_have_dumpsys() {
