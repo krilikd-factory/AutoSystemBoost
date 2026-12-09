@@ -1324,6 +1324,22 @@ bundle_logs() {
     echo "source_fingerprint=${_fp:-unknown}"
     echo "recorder_active=$_active"
   } > "$_mf" 2>/dev/null || { echo 'error=bundle_failed'; return 6; }
+  # Field log L-1e0cd3 (09.12): after a build change and a reboot the new epoch wrote nothing for
+  # 70 min and the WebUI said "progress unknown", but why the recorder stopped is only in its own
+  # run log, which never left the phone. Its tail (and the recovery notes) now ride along: the
+  # recorder's own messages and paths only, lines cut at 300 characters, anything shaped like a
+  # hardware address dropped.
+  _rl="$DIAG_OUTDIR/asb_recorder_run.txt"
+  rm -f "$_rl" 2>/dev/null
+  if [ -s "$RUNLOG" ] || [ -s "$RECOVERY_LOG" ]; then
+    {
+      echo '# recorder run log (tail)'
+      [ -r "$RUNLOG" ] && tail -n 60 "$RUNLOG" 2>/dev/null
+      echo '# recovery notes (tail)'
+      [ -r "$RECOVERY_LOG" ] && tail -n 20 "$RECOVERY_LOG" 2>/dev/null
+    } | cut -c1-300 | grep -Eiv '([0-9a-f]{2}[:-]){5}[0-9a-f]{2}' > "$_rl" 2>/dev/null || true
+    [ -s "$_rl" ] || rm -f "$_rl" 2>/dev/null
+  fi
   _bl="$STATE_DIR/bundle.list"
   mkdir -p "$STATE_DIR" 2>/dev/null
   _bf="$_bo/ASB_logs_${_id}.tar.gz"
@@ -1331,6 +1347,7 @@ bundle_logs() {
   for _pass in all trim; do
     {
       echo asb_bundle.txt
+      [ -s "$_rl" ] && echo asb_recorder_run.txt
       [ -n "$_d" ] && echo "${_d##*/}"
       [ -n "$_r" ] && echo "${_r##*/}"
       if [ -n "$_l" ]; then
@@ -1361,7 +1378,7 @@ bundle_logs() {
     [ "$_bb" -gt 19000000 ] && [ -n "$_l" ] && [ "$_pass" = all ] && continue
     break
   done
-  rm -f "$_mf" "$_bl" 2>/dev/null
+  rm -f "$_mf" "$_bl" "$_rl" 2>/dev/null
   [ -s "$_bf.tmp" ] || { rm -f "$_bf.tmp" 2>/dev/null; echo 'error=bundle_failed'; return 6; }
   if [ "$_bb" -gt 19000000 ]; then
     rm -f "$_bf.tmp" 2>/dev/null
