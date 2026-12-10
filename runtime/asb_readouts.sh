@@ -394,6 +394,76 @@ _touch_named_interfaces() (
   done
 )
 
+_touch_tree_names() (
+  # E6f: entry names of one device directory and one level into its real subdirectories
+  # (vendor groups such as sysfs/ or dynamic_config/). Symlinked dirs lead to other devices.
+  _count=0
+  for _entry in "$1"/*; do
+    [ -e "$_entry" ] || continue
+    _name="${_entry##*/}"
+    _touch_attr_name "$_name" || continue
+    printf '%s\n' "$_name"
+    _count=$((_count + 1))
+    [ "$_count" -lt 40 ] || return 0
+    [ -d "$_entry" ] && [ ! -L "$_entry" ] || continue
+    for _child in "$_entry"/*; do
+      [ -e "$_child" ] || continue
+      _child_name="${_child##*/}"
+      _touch_attr_name "$_child_name" || continue
+      printf '%s/%s\n' "$_name" "$_child_name"
+      _count=$((_count + 1))
+      [ "$_count" -lt 40 ] || return 0
+    done
+  done
+)
+
+_touch_interface_children() (
+  # E6f: E6e found class/<iface>:tcm0 on OnePlus 15. List what each child device holds,
+  # once per real directory (class/ entries link to devices/virtual/).
+  _count=0; _seen=" "
+  for _root in class kernel devices/virtual; do
+    for _interface in "$SYS_ROOT/$_root/"*; do
+      [ -d "$_interface" ] || continue
+      _name="${_interface##*/}"
+      _touch_entry_name "$_name" || continue
+      printf '%s\n' "$_name" | grep -iqE "$1" || continue
+      for _child in "$_interface"/*; do
+        [ -d "$_child" ] || continue
+        _child_name="${_child##*/}"
+        _touch_attr_name "$_child_name" || continue
+        _real="$(cd "$_child" 2>/dev/null && pwd -P)" || continue
+        case "$_seen" in *" $_real "*) continue ;; esac
+        _seen="$_seen$_real "
+        _attrs="$(_touch_tree_names "$_child" | tr '\n' ',' | sed 's/,$//')"
+        printf '%s/%s:%s;' "$_name" "$_child_name" "${_attrs:-none}"
+        _count=$((_count + 1))
+        [ "$_count" -lt 4 ] || return 0
+      done
+    done
+  done
+)
+
+_touch_bound_aliases() (
+  # E6f: E6d prints only bindings with safe names. Here every bound device counts; a name
+  # with rejected characters is replaced by its position (dev0, dev1...).
+  _count=0
+  while IFS=/ read -r _bus _driver; do
+    [ -n "$_driver" ] || continue
+    _index=0
+    for _device in "$SYS_ROOT/bus/$_bus/drivers/$_driver/"*; do
+      [ -L "$_device" ] && [ -d "$_device" ] || continue
+      _name="${_device##*/}"
+      case "$_name" in bind|unbind|uevent|module) continue ;; esac
+      _touch_entry_name "$_name" || _name="dev$_index"
+      _index=$((_index + 1))
+      _attrs="$(_touch_tree_names "$_device" | tr '\n' ',' | sed 's/,$//')"
+      printf '%s/%s/%s:%s;' "$_bus" "$_driver" "$_name" "${_attrs:-none}"
+      _count=$((_count + 1))
+      [ "$_count" -lt 4 ] || return 0
+    done
+  done
+)
+
 _touch_generic_hal_names() (
   # Main VINTF manifests can declare a touch HAL without a touch-specific fragment.
   # Only match qualified names, and never query the service manager or a HAL.
@@ -518,6 +588,13 @@ _stage5() {
   _e6controls="$(_touch_named_interfaces "$_e6match")"
   _e6generic="$(_touch_generic_hal_names)"
   echo "s5|E6e|bound_drivers=${_e6owner:-none}|sysfs=${_e6controls:-none}|manifest_hal_names=${_e6generic:-none}"
+  # E6f (test50, OnePlus 15: syna_tcm2 bound, interface synaptics_tcm_hbp/tcm0): entry names inside
+  # tcm0 and inside the bound device even when its name has punctuation, and /dev nodes of the
+  # driver family. Names only; nothing is opened for reading or writing.
+  _e6kids="$(_touch_interface_children "$_e6match")"
+  _e6alias="$(printf '%s\n' "$_e6drivers" | _touch_bound_aliases)"
+  _e6nodes="$(ls "$DEV_ROOT" 2>/dev/null | grep -iE 'tcm|syna|touch|^tp' | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$' | head -n 8 | tr '\n' ',' | sed 's/,$//')"
+  echo "s5|E6f|iface_children=${_e6kids:-none}|bound_devices=${_e6alias:-none}|dev=${_e6nodes:-none}"
   return 0
 }
 
