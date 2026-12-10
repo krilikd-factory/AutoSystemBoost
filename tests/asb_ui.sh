@@ -6766,6 +6766,25 @@ gout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T
 printf '%s\n' "$gout" | grep '^thermal	cpu=52	surf=35$'  >/dev/null || fail "the true peak still reports: $(printf '%s\n' "$gout" | grep '^thermal')"
 printf '%s\n' "$gout" | grep '^heat	peak_phase=active	peak_c=41	warm_min=2	skin_min=0	warm_episodes=0	warm_run_min=0$'  >/dev/null || fail "a gap must not be named the hottest phase: $(printf '%s\n' "$gout" | grep '^heat')"
 grep -qF "((+heat.peak_c || 0) > 0 ? ' · ' + String(+heat.peak_c) + '°' : '')" "$H" || fail "the hottest-phase row lost its peak temperature"
+# test44: with the surface zone pinned the body column is the board (PCB, 40-53 C on the OP15)
+# while the shell sensor read 33-39 C - "body above 40 C" came from the board. The shell column
+# stands for the body then; a live surface zone keeps the surface column.
+for _src in zone_pinned zone; do
+  PIN="$T/asb_log_full_day_pin_$_src"; mkdir -p "$PIN"
+  cp "$GAPP/phase_ledger.tsv" "$PIN/"
+  echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|bat_dC|cpu_max_c|skin_c|surface_c' > "$PIN/battery_trace.txt"
+  _i=0; while [ $_i -lt 12 ]; do
+    echo "$((NOW-6000+_i*60))|-|MODERATE|smart|1|80|400|4000000|300|50|$((34+_i%3))|$((44+_i%5))" >> "$PIN/battery_trace.txt"; _i=$((_i+1)); done
+  printf 'state=MODERATE\nsurface_source=%s\n' "$_src" > "$PIN/after.txt"
+  pout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state_pin_$_src" sh "$D" "$PIN")" || fail "pinned fixture digest exit"
+  if [ "$_src" = zone_pinned ]; then
+    printf '%s\n' "$pout" | grep '^thermal	cpu=50	surf=36$' >/dev/null || fail "pinned surface: the shell column must stand for the body: $(printf '%s\n' "$pout" | grep '^thermal')"
+    printf '%s\n' "$pout" | grep '^heat	.*	skin_min=0	' >/dev/null || fail "pinned surface: board minutes counted as body: $(printf '%s\n' "$pout" | grep '^heat')"
+  else
+    printf '%s\n' "$pout" | grep '^thermal	cpu=50	surf=48$' >/dev/null || fail "a live surface zone lost its column: $(printf '%s\n' "$pout" | grep '^thermal')"
+    printf '%s\n' "$pout" | grep '^heat	.*	skin_min=11	' >/dev/null || fail "a live surface zone lost its minutes: $(printf '%s\n' "$pout" | grep '^heat')"
+  fi
+done
 grep -qF ".replace(/\//g, '/\u2060');" "$H" || fail "the phase drain cell can orphan its unit again"
 # fix219: the throttle owner was the LAST period's owner - a capture with 3 ASB, 6
 # vendor, 6 shell and 1 unknown period showed "16 (asb)". The owner is the one with

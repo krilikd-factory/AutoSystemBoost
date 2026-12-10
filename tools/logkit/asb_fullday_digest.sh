@@ -756,9 +756,22 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     }' 2>/dev/null
 
   # ----- thermal peaks -------------------------------------------------------
+  # test44 (OP15 capture): the body ("surface") column is the board when the governor found the
+  # dedicated surface zone pinned (surface_source=zone_pinned) or had only a board zone. The board
+  # is the PCB under the SoC: it read 40-53 C while the shell sensor (shell_frame, the vendor's own
+  # body estimate) stayed at 33-39 C, and the report flagged "body above 40 C for 1 h 16 min".
+  # Then the shell column stands for the body - if it carries at least ten readings.
+  _h_sc=12
+  _h_ssrc="$(cat "$_DIR/after.txt" $(ls "$_DIR"/snapshot_*.txt 2>/dev/null | sort -r) "$_DIR/before.txt" 2>/dev/null |
+    sed -n 's/^surface_source=//p' | head -1)"
+  case "$_h_ssrc" in
+    zone_pinned|board)
+      [ -s "$_DIR/battery_trace.txt" ] && [ "$(awk -F'|' '$1 ~ /^[0-9]+$/ && ($11 + 0) > 20 && ($11 + 0) < 70 { n++ } END { print n + 0 }' \
+        "$_DIR/battery_trace.txt" 2>/dev/null)" -ge 10 ] && _h_sc=11 ;;
+  esac
   _h_trace_peak=""
-  [ -s "$_DIR/battery_trace.txt" ] && _h_trace_peak="$(awk -F'|' '
-    $1 ~ /^[0-9]+$/ && ($10 + 0) > 0 { n++; if (($10 + 0) > c) c = $10 + 0; if (($12 + 0) > s) s = $12 + 0 }
+  [ -s "$_DIR/battery_trace.txt" ] && _h_trace_peak="$(awk -F'|' -v sc="$_h_sc" '
+    $1 ~ /^[0-9]+$/ && ($10 + 0) > 0 { n++; if (($10 + 0) > c) c = $10 + 0; if (($sc + 0) > s) s = $sc + 0 }
     END { if (n >= 10) printf "%d %d\n", c, s }' "$_DIR/battery_trace.txt" 2>/dev/null)"
   _h_thermal_line="$(_cat_ledger | awk -F'\t' -v tp="$_h_trace_peak" '
     /^#/ { next }
@@ -781,7 +794,7 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
   # phase; gap minutes still count in the durations. peak_c reports that phase's own
   # peak, so the sheet can show the number next to the name.
   _h_trace_heat=""
-  [ -s "$_DIR/battery_trace.txt" ] && _h_trace_heat="$(awk -F'|' '
+  [ -s "$_DIR/battery_trace.txt" ] && _h_trace_heat="$(awk -F'|' -v sc="$_h_sc" '
     $1 ~ /^[0-9]+$/ {
       if (pe != "") {
         dt = $1 - pe
@@ -795,7 +808,7 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
           if (ps >= 40) k += dt
         } else { warm = 0; run = 0 }
       }
-      pe = $1; pc = $10 + 0; ps = $12 + 0
+      pe = $1; pc = $10 + 0; ps = $sc + 0
     }
     END { if (n >= 10) printf "%d %d %d %d\n", w / 60, k / 60, episodes, longest / 60 }' "$_DIR/battery_trace.txt" 2>/dev/null)"
   _cat_ledger | awk -F'\t' -v th="$_h_trace_heat" '
