@@ -154,8 +154,7 @@ def caption(kind, ver, run_url=''):
                 blocks[longest][1].pop()
             cap = render_release(ver, title, blocks, footer, link)
         return cap
-    lines = items('docs/TELEGRAM_POST.txt') or ['Подправил оптимизацию.', 'Подправил WebUI.']
-    lines = lines[:12]
+    lines = test_lines()[:12]
     while True:
         cap = '🛸 <b>AutoSystemBoost ' + html.escape(ver) + '</b>\n'
         cap += '🧪 Новая тестовая сборка\n\n'
@@ -169,6 +168,31 @@ def caption(kind, ver, run_url=''):
         if visible(cap) <= CAPTION_LIMIT or len(lines) <= 1:
             return cap
         lines.pop()
+
+
+MESSAGE_LIMIT = 4096   # a plain message; the rest of a test changelog rides in one
+
+
+def test_lines():
+    return items('docs/TELEGRAM_POST.txt') or ['Подправил оптимизацию.', 'Подправил WebUI.']
+
+
+def overflow(ver, run_url=''):
+    """Test changelog lines the caption could not hold. test44 dropped six of eight lines
+    (the Smart lag fix among them) without a word: they now follow as a reply to the post."""
+    shown = caption('test', ver, run_url).count('✅ ')
+    return test_lines()[shown:]
+
+
+def overflow_text(rest):
+    """The reply: a heading and the lines in a folded quote, within one message."""
+    while rest:
+        text = ('<b>Что нового (продолжение)</b>\n<blockquote expandable>'
+                + '\n'.join('✅ ' + x for x in rest) + '</blockquote>')
+        if visible(text) <= MESSAGE_LIMIT or len(rest) <= 1:
+            return text
+        rest = rest[:-1]
+    return ''
 
 
 def main():
@@ -235,6 +259,17 @@ def main():
             return 0
     if ok:
         print('Posted %s to Telegram (%s topic)' % (zip_path, kind))
+    rest = overflow(ver, run_url) if kind == 'test' else []
+    if ok and rest:
+        text = overflow_text(rest)
+        print('::warning::%d changelog line(s) did not fit the 1024-character caption; '
+              'they follow as a reply (%d sent)' % (len(rest), text.count('✅ ')))
+        fields = dict(base, text=text)
+        if posted_id.isdigit():
+            fields['reply_parameters'] = json.dumps({'message_id': int(posted_id)})
+        r = api(token, 'sendMessage', fields)
+        if not r.get('ok'):
+            print('::warning::the changelog reply was refused: %s' % str(r.get('description', ''))[:160])
     if os.environ.get('TG_PIN', '').strip().lower() in ('1', 'true', 'yes') and posted_id.isdigit():
         r = api(token, 'pinChatMessage', {'chat_id': chat, 'message_id': posted_id,
                                           'disable_notification': 'false'})
