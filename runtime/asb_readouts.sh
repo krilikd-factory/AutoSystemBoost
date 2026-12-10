@@ -16,6 +16,8 @@ RO="${ASB_RO_DIR:-/data/adb/asb/readouts}"
 PS="${ASB_RO_PS:-/sys/class/power_supply/battery}"
 NET="${ASB_RO_NET:-/sys/class/net}"
 PROC_ROOT="${ASB_RO_PROC:-/proc}"
+SYS_ROOT="${ASB_RO_SYS:-/sys}"
+DEV_ROOT="${ASB_RO_DEV:-/dev}"
 LC_HOST="${ASB_RO_LC_HOST:-speed.cloudflare.com}"
 LC_BYTES="${ASB_RO_LC_BYTES:-25000000}"
 LC_SECS="${ASB_RO_LC_SECS:-10}"
@@ -334,6 +336,25 @@ _stage5() {
     _e6l="$_e6l$_d:${_e6n%,};"
   done
   echo "s5|E6|node=$_e6|standard=$(case "$_e6" in /proc/*|none) echo no ;; *) echo maybe ;; esac)|entries=${_e6l:-none}"
+  # E6b (test45: the OnePlus 15 has neither tree - its touch chip is a separate one): where the
+  # multi-touch input device lives - its name, its driver and the attribute NAMES of its device
+  # (no values) - and which names under /proc, /sys/kernel and /dev speak of touch. Read only.
+  _e6in=none; _e6dr=none; _e6at=none
+  for _ev in "$SYS_ROOT"/class/input/event*; do
+    _ab="$(cat "$_ev/device/capabilities/abs" 2>/dev/null)"; _ab="${_ab##* }"
+    [ ${#_ab} -ge 14 ] || continue
+    _hx="$(printf '%s' "$_ab" | cut -c$((${#_ab} - 13)))"
+    case "$_hx" in 2|3|6|7|a|b|e|f) ;; *) continue ;; esac   # bit 53: ABS_MT_POSITION_X
+    _e6in="$(head -c 64 "$_ev/device/name" 2>/dev/null | tr -cd 'A-Za-z0-9_.-')"; _e6in="${_e6in:-unnamed}"
+    _dv="$_ev/device/device"
+    _dl="$(readlink "$_dv/driver" 2>/dev/null)"; [ -n "$_dl" ] && _e6dr="$(printf '%s' "${_dl##*/}" | tr -cd 'A-Za-z0-9_.-')"
+    _e6at="$(ls "$_dv" 2>/dev/null | grep -E '^[a-z0-9_]{1,40}$' | grep -vxE 'driver|subsystem|power|uevent|modalias|of_node|input|supplier.*|consumer.*|firmware_node|waiting_for_supplier|driver_override' | head -n 30 | tr '\n' ',')"
+    _e6at="${_e6at%,}"; [ -n "$_e6at" ] || _e6at=none
+    break
+  done
+  _e6g() { ls "$1" 2>/dev/null | grep -iE 'touch|^tp_|_tp$|^tp$|lingxi|^ts_|^tsp' | grep -E '^[A-Za-z0-9_.-]{1,40}$' | head -n 12 | tr '\n' ',' | sed 's/,$//'; }
+  _e6p="$(_e6g "$PROC_ROOT")"; _e6k="$(_e6g "$SYS_ROOT/kernel")"; _e6d="$(_e6g "$DEV_ROOT")"
+  echo "s5|E6b|input=$_e6in|driver=$_e6dr|attrs=$_e6at|proc=${_e6p:-none}|sys_kernel=${_e6k:-none}|dev=${_e6d:-none}"
   return 0
 }
 
