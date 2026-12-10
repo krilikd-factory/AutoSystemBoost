@@ -20460,7 +20460,40 @@ out="$(e6d "$V")" || fail 'E6d limits fixture missing'
 [ "$(printf '%s\n' "${out%%;*}" | awk -F',' '{print NF}')" = 24 ] || fail 'E6d attribute limit'
 manifests="${out##*|hal_manifests=}"
 [ "$(printf '%s\n' "${manifests%%|*}" | awk -F',' '{print NF}')" = 8 ] || fail 'E6d manifest limit'
-echo "PASS readouts E6: touch nodes, virtual input, bound bus devices, attribute and HAL manifest names only; invalid names and standard entries dropped, lists bounded, report_rate unchanged"
+# E6e: the original list can be empty even with a binding alias that cannot be printed.
+W="$T/w"; G="$W/sys/bus/platform/drivers/goodix_ts"; D="$W/sys/devices/platform/panel"
+mkdir -p "$G" "$D" "$W/sys/class/touchscreen" "$W/sys/kernel/tp_debug" \
+  "$W/vendor/etc/vintf" "$W/odm/etc/vintf" "$W/sys/bus/spi/drivers/fts"
+ln -s "$D" "$G/soc,device"; ln -s "$D" "$W/sys/bus/spi/drivers/fts/module"
+ln -s "$D" "$W/sys/class/touchscreen/touch_dev"
+printf '360\n' > "$D/report_rate"; : > "$D/uevent"; : > "$D/Bad Attr!"
+: > "$W/sys/kernel/tp_debug/trace"
+cat > "$W/vendor/etc/vintf/manifest.xml" <<'XML'
+<manifest>
+  <!-- <hal><name>vendor.oem.touch.disabled</name></hal> -->
+  <hal format="aidl">
+    <name>vendor.oem.touch</name>
+    <version>360</version>
+    <interface><name>ITouch</name></interface>
+  </hal>
+  <hal><name>vendor.oem.camera</name></hal>
+</manifest>
+XML
+printf '<manifest><hal><name>vendor.oem.tp</name></hal></manifest>\n' > "$W/odm/etc/vintf/manifest.xml"
+e6e() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV="$1/dev" ASB_RO_VENDOR="$1/vendor" ASB_RO_ODM="$1/odm" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6e|'; }
+[ "$(e6d "$W")" = 's5|E6d|bound=none|hal_manifests=none|hal_names=none' ] || fail 'E6d exposed an invalid binding alias'
+out="$(e6e "$W")" || fail 'E6e missing'
+[ "$out" = 's5|E6e|bound_drivers=platform/goodix_ts|sysfs=class/touchscreen:touch_dev,touch_dev/report_rate;kernel/tp_debug:trace;|manifest_hal_names=vendor.oem.touch,vendor.oem.tp' ] || fail "E6e: $out"
+printf '360\n' | cmp -s - "$D/report_rate" || fail 'E6e changed report_rate'
+[ "$(e6e "$T/c")" = 's5|E6e|bound_drivers=none|sysfs=none|manifest_hal_names=none' ] || fail 'E6e empty fixture'
+for i in {10..19}; do
+  mkdir "$W/sys/kernel/tp_$i"
+  printf '<hal><name>vendor.oem.touch%s</name></hal>\n' "$i"
+done > "$W/vendor/etc/vintf/manifest.xml"
+out="$(e6e "$W")" || fail 'E6e limits fixture missing'
+[ "$(printf '%s\n' "$out" | awk -F';' '{print NF-1}')" = 6 ] || fail 'E6e sysfs interface limit'
+[ "$(printf '%s\n' "${out##*|manifest_hal_names=}" | awk -F',' '{print NF}')" = 8 ] || fail 'E6e HAL name limit'
+echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces and HAL manifests; invalid names omitted, report_rate unchanged"
 )
 
 t_readouts_battery_b3() (
