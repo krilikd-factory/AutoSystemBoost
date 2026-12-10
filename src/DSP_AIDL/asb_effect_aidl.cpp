@@ -60,12 +60,19 @@ static const AudioUuid kAsbImplUuid = {static_cast<int32_t>(0xa5b10001),
                                        0x7e55, 0x4c60, 0x9f21,
                                        {0x41, 0x53, 0x42, 0x44, 0x53, 0x50}};
 // Ringtone impl UUID (test43): the same library registered a second time, as
-// <effect name="asb_loudness_ring"> in audio_effects_config.xml, with a POST_PROC descriptor.
-// The attach daemon creates it on AUDIO_SESSION_OUTPUT_STAGE of the primary output: AudioFlinger
-// allows one OUTPUT_MIX (session 0) chain across all playback threads, and the music instance
-// already holds it, so a second session-0 instance was refused (set=-19). OUTPUT_STAGE skips
-// that rule but takes only POST_PROC effects on a fast mixer. Node bytes "ASBDSR"; the prefix
+// <effect name="asb_loudness_ring"> in audio_effects_config.xml. Node bytes "ASBDSR"; the prefix
 // stays a5b10001-7e55-4c60-9f21- so the dump parsers count both instances as ASB.
+//
+// test44: the attach daemon registers it as the audio policy's default effect for the ringtone
+// stream (AudioEffect::addStreamDefaultEffect, usage NOTIFICATION_RINGTONE). The policy then
+// creates it on each ringtone track's own audio session when that track starts. The test43
+// placement - AUDIO_SESSION_OUTPUT_STAGE of the primary output - is refused on every phone whose
+// primary output runs a fast mixer (AudioOut_D on the OnePlus 15: PRIMARY|FAST): AudioFlinger's
+// checkEffectCompatibility_l takes only hardware-tunnelled effects there, whatever the type, and
+// session 0 is held by the music instance. A track session is a "non fast track" session, which
+// takes any software effect. The policy accepts only INSERT effects as stream defaults, so the
+// descriptor is INSERT now; and since nobody holds a handle to those instances, they configure
+// themselves from the ringtone properties (ring_gain_mb, ring_eq) when created.
 static const AudioUuid kAsbRingImplUuid = {static_cast<int32_t>(0xa5b10001),
                                            0x7e55, 0x4c60, 0x9f21,
                                            {0x41, 0x53, 0x42, 0x44, 0x53, 0x52}};
@@ -106,8 +113,8 @@ static int asb_dsp_prop(const char* leaf, int def) {
 // ---- Context: holds the realtime DSP state ---------------------------------
 class AsbLoudnessContext final : public EffectContext {
   public:
-    AsbLoudnessContext(int statusDepth, const Parameter::Common& common)
-        : EffectContext(statusDepth, common) {
+    AsbLoudnessContext(int statusDepth, const Parameter::Common& common, bool ringDesc)
+        : EffectContext(statusDepth, common), mRingDesc(ringDesc) {
         asb_core_reset(&mCore);
         reload(common);
     }
@@ -115,7 +122,24 @@ class AsbLoudnessContext final : public EffectContext {
     // (Re)load tunables from the persist.asb.dsp.* props the WebUI writes.
     void reload(const Parameter::Common& common) {
         mCommon = common;
-        applyTunables(/*gainOverrideMb=*/-1);
+        applyDefault();
+    }
+
+    // What an instance runs with until a value is pushed over binder. The ringtone registration
+    // (test44) is created by the audio policy on a ringtone track's session and nobody pushes
+    // it anything, so it takes the ringtone role from the properties: enable, ring_gain_mb and
+    // ring_eq, the same values the attach daemon would send as a tag. DSP off, or neither extra
+    // gain nor the speaker EQ chosen: a pass-through ringtone instance (a registration left
+    // behind by a daemon that was killed costs one copy per buffer, nothing audible).
+    void applyDefault() {
+        if (!mRingDesc) { applyTunables(/*gainOverrideMb=*/-1); return; }
+        int extra = asb_core_clamp(asb_dsp_prop("ring_gain_mb", 0), 0, ASB_RING_EXTRA_MAX_MB);
+        const bool on = asb_dsp_prop("enable", 0) == 1 && (extra > 0 || asb_dsp_prop("ring_eq", 0) == 1);
+        applyTunables(asb_ring_tag(on ? extra : 0));
+        if (!on) {
+            mCore.bypass = 1;
+            LOG(WARNING) << "ASB ring role: from properties, off (pass-through)";
+        }
     }
 
     // gainOverrideMb >= 0 means "use this gain instead of the property" - that is the path
@@ -372,7 +396,8 @@ class AsbLoudnessContext final : public EffectContext {
                      << mCommon.input.base.sampleRate;
         // As the legacy effect does on EFFECT_CMD_SET_CONFIG: envelopes start over.
         asb_core_reset(&mCore);
-        applyTunables(mPushedGainMb);
+        if (mPushedGainMb >= 0) applyTunables(mPushedGainMb);
+        else applyDefault();
     }
 
     /* Output routing state.
@@ -465,6 +490,7 @@ class AsbLoudnessContext final : public EffectContext {
     bool mIsBluetooth = false;
     bool mSpeakerOnly = false;
     bool mRingRole = false;
+    bool mRingDesc = false;   // created as the ringtone registration (kAsbRingImplUuid)
     int mMode = -1;
     int mGainMb = 0;
     unsigned long mCalls = 0;
@@ -527,7 +553,7 @@ class AsbLoudnessEffect final : public EffectImpl {
 
     std::shared_ptr<EffectContext> createContext(const Parameter::Common& common) override {
         if (mContext) return mContext;
-        mContext = std::make_shared<AsbLoudnessContext>(1 /*statusFmqDepth*/, common);
+        mContext = std::make_shared<AsbLoudnessContext>(1 /*statusFmqDepth*/, common, mRingDesc);
         return mContext;
     }
 
@@ -584,13 +610,12 @@ Descriptor AsbLoudnessEffect::makeDescriptor() {
 }
 const Descriptor AsbLoudnessEffect::kDescriptor = AsbLoudnessEffect::makeDescriptor();
 
-// The ringtone registration: POST_PROC, so AudioFlinger takes it on the primary output's
-// AUDIO_SESSION_OUTPUT_STAGE (only post-processing is allowed there on a fast mixer). No volume
-// control: the output stage is not a track session, nothing would hand it a volume.
+// The ringtone registration (test44): INSERT, because the audio policy takes only insert effects
+// as stream defaults (AudioPolicyEffects::addStreamDefaultEffect). No volume control: the
+// ringtone track keeps its own volume, this instance never answers for it.
 Descriptor AsbLoudnessEffect::makeRingDescriptor() {
     Descriptor d = makeDescriptor();
     d.common.id.uuid = kAsbRingImplUuid;
-    d.common.flags.type = Flags::Type::POST_PROC;
     d.common.flags.volume = Flags::Volume::NONE;
     d.common.name = "ASB Loudness ring";
     return d;
@@ -641,7 +666,7 @@ extern "C" binder_exception_t createEffect(const AudioUuid* uuid,
     }
     const bool ring = uuid != nullptr && *uuid == kAsbRingImplUuid;
     LOG(INFO) << "ASB capability: " ASB_GAIN_CAP_MARKER ";" ASB_RAMP_MARKER ";" ASB_ROLE_MARKER
-              << (ring ? " (ring post_proc)" : "");
+              << (ring ? " (ring stream default)" : "");
     *instance = ndk::SharedRefBase::make<AsbLoudnessEffect>(ring);
     return EX_NONE;
 }

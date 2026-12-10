@@ -2584,11 +2584,14 @@ case "$_dsp_ring_st" in
   *" eq=speaker"*) NOTE "  ringtone: the library has the ringtone role - the loudspeaker's EQ, extra gain on the loudspeaker only, nothing in a call" ;;
   *" eq=media"*) NOTE "  ringtone: the library predates the ringtone role - ringtones get the music output's EQ; rebuild the DSP library (Build DSP AIDL) for the speaker EQ" ;;
 esac
-# test43: where the instance sits. stage = the primary output's output stage (post-processing,
-# never moved with the music); mix = the session-0 fallback, which AudioFlinger refuses while the
-# music output holds the one session-0 chain it allows.
+# Where the instance sits. session (test44) = registered as the ringtone stream's default effect:
+# the audio policy puts it on each ringtone track's own session, ringtones only; stage = the
+# primary output's output stage, which a fast-mixer primary output refuses to software effects;
+# mix = the session-0 fallback, which AudioFlinger refuses while the music output holds the one
+# session-0 chain it allows.
 case "$_dsp_ring_st" in
-  state=on*" via=stage"*) NOTE "  ringtone: on the primary output's output stage (post-processing registration)" ;;
+  state=on*" via=session"*) NOTE "  ringtone: registered as the ringtone stream's default effect - Android puts it on each ringtone's and notification's own audio session (never the music); a new setting reaches the next ringtone" ;;
+  state=on*" via=stage"*) NOTE "  ringtone: on the primary output's output stage (ringtone registration refused - older DSP library?)" ;;
   state=on*" via=mix"*) NOTE "  ringtone: on the primary output's session 0 (fallback: the output stage was refused - older DSP library?)" ;;
 esac
 if [ "$(gp persist.asb.dsp.ring_requested_mb)" != "" ] && [ "$(gp persist.asb.dsp.ring_requested_mb)" != "$(gp persist.asb.dsp.ring_gain_mb)" ]; then
@@ -2599,9 +2602,10 @@ case "$_dsp_ring_st" in
   state=music_on_primary*) NOTE "  ringtone: music plays on the primary output, so the music effect already covers ringtones there; a second instance would add its gain to the music" ;;
   state=no_primary*) NOTE "  ringtone: the audio policy lists no primary output - nothing to attach the ringtone instance to" ;;
   state=create_failed*)
-    # Which step refused: stage (test43: the output stage, tried first), set (the session-0
-    # placement), initCheck, or setEnabled (en=, added after a refusal there was published as
-    # "set=0 init=0").
+    # Which step refused: session (test44: the ringtone stream's default effect, tried first),
+    # stage (the output stage), set (the session-0 placement), initCheck, or setEnabled (en=,
+    # added after a refusal there was published as "set=0 init=0").
+    _drs_ses="$(printf '%s\n' "$_dsp_ring_st" | sed -n 's/.* session=\(-\{0,1\}[0-9][0-9]*\).*/\1/p')"
     _drs_stage="$(printf '%s\n' "$_dsp_ring_st" | sed -n 's/.* stage=\(-\{0,1\}[0-9][0-9]*\).*/\1/p')"
     _drs_set="$(printf '%s\n' "$_dsp_ring_st" | sed -n 's/.* set=\(-\{0,1\}[0-9][0-9]*\).*/\1/p')"
     _drs_init="$(printf '%s\n' "$_dsp_ring_st" | sed -n 's/.* init=\(-\{0,1\}[0-9][0-9]*\).*/\1/p')"
@@ -2613,12 +2617,15 @@ case "$_dsp_ring_st" in
       # set=-19 (NO_INIT) at session 0 is AudioFlinger's rule, not a missing effect: one
       # session-0 chain across all outputs, and the music output holds it (test42 field).
       if [ "${_drs_set:-0}" != 0 ]; then _drs_step="set: AudioFlinger allows one session-0 effect chain across outputs and the music output holds it"
-        [ -n "$_drs_stage" ] && [ "$_drs_stage" != 0 ] && _drs_step="$_drs_step; the output stage refused too (stage=$_drs_stage: DSP library without the ringtone registration, or a reboot is pending)"
+        # stage=-19 on a phone whose primary output runs a fast mixer (OnePlus 15, test43 field)
+        # is Android's rule: only hardware effects on that output stage, whatever the library.
+        [ -n "$_drs_stage" ] && [ "$_drs_stage" != 0 ] && _drs_step="$_drs_step; the output stage refused too (stage=$_drs_stage: on a primary output with a fast mixer Android lets only hardware effects onto the output stage)"
+        [ -n "$_drs_ses" ] && [ "$_drs_ses" != 0 ] && _drs_step="$_drs_step; the ringtone registration was refused (session=$_drs_ses: DSP library from before test44, or the reboot after the update is pending)"
       elif [ "${_drs_init:-0}" != 0 ]; then _drs_step="initCheck"
       elif [ "${_drs_en:-0}" != 0 ]; then _drs_step="setEnabled"
       elif [ -z "$_drs_en" ]; then _drs_step="setEnabled (its code is not reported by this attacher)"
       fi
-      NOTE "  ringtone: create step codes ${_drs_stage:+stage=$_drs_stage }set=${_drs_set:-?} init=${_drs_init:-?} en=${_drs_en:--}${_drs_step:+ - refused at $_drs_step}"
+      NOTE "  ringtone: create step codes ${_drs_ses:+session=$_drs_ses }${_drs_stage:+stage=$_drs_stage }set=${_drs_set:-?} init=${_drs_init:-?} en=${_drs_en:--}${_drs_step:+ - refused at $_drs_step}"
     fi
     # test37 field: the ringtone option was on, the instance never attached, and the verdict
     # still read "everything in effect". A chosen option that is not running is held in part.

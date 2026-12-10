@@ -156,7 +156,11 @@ asb_dsp_ring_decide() {
 asb_dsp_ring_publish() {
   _rq="$(getprop persist.asb.dsp.ring_requested_mb 2>/dev/null)"
   case "$_rq" in ''|*[!0-9]*) return 1 ;; esac
-  _asb_dsp_th_put persist.asb.dsp.ring_gain_mb "$(asb_dsp_ring_decide "$_rq")"
+  _rgd="$(asb_dsp_ring_decide "$_rq")"
+  # test44: the ringtone instances read their gain themselves inside the audio HAL, which
+  # reads the vendor copy (asb_effect_aidl.cpp) - it moves with the legacy name.
+  _asb_dsp_th_put_ctx persist.vendor.asb.dsp.ring_gain_mb "$_rgd" || :
+  _asb_dsp_th_put persist.asb.dsp.ring_gain_mb "$_rgd"
 }
 
 # Publish an applied gain; wake the attach daemon only when something actually moved.
