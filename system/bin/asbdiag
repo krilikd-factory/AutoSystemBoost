@@ -1597,7 +1597,9 @@ if [ -r "$_state" ]; then
       NOTE "unlock lift: $([ "$(_rget unlock_lift /dev/.asb/state 2>/dev/null)" = 1 ] && echo 'ACTIVE now' || echo idle) · ${_ull} lift(s) this session (wakes, first touches, app opens/closes, lock presses) · ceilings to $(cfg unlock_lift_pct)% of hardware max for ${_ulsec:-3} s"
       _utl="$(_rget unlock_touch_lifts /dev/.asb/state 2>/dev/null)"
       _utd="$(_rget unlock_touch_defers /dev/.asb/state 2>/dev/null)"
-      [ -n "$_utl" ] && NOTE "  routine touches: ${_utl:-0} lift(s), ${_utd:-0} deferred · one new touch lift per 30 s; app switches, cold starts, wakes and lock presses keep their own fast paths"
+      [ -n "$_utl" ] && NOTE "  routine touches: ${_utl:-0} lift(s), ${_utd:-0} deferred · one new touch lift per 5 s on Smart and Balanced, per 30 s on Battery; a finger on the glass holds a running lift; app switches, cold starts, wakes and lock presses keep their own fast paths"
+      _ucb="$(_rget unlock_cool_body /dev/.asb/state 2>/dev/null)"
+      [ "${_ucb:-0}" -gt 0 ] 2>/dev/null && NOTE "  warm die on a cool body: ${_ucb} lift(s) let through (die at the comfort mark, skin more than 8 C under thermal_skin_c - a burst, not heat)"
       [ "${_uls:-0}" -gt 0 ] 2>/dev/null && NOTE "  wakes not lifted: ${_uls} (last: ${_ulwt})"
       # Smart V8 (U2/A1): the glance predictor - shadow until its "glance" calls are right
       # often enough, then a predicted glance gets a lower, 2 s lift (a touch re-arms the full one).
