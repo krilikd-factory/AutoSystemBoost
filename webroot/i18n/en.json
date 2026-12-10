@@ -3101,7 +3101,7 @@
   "lvp_basis_load": "This kernel exposes no pressure stall information, so load average and the share of memory in use stand in; both read high on an idle Android phone.",
   "lvp_basis_psi": "Measured as the time tasks waited for the CPU, memory and storage over the last 10 s, plus the CPU and GPU work right now.",
   "lvp_system_band": "System: {band}",
-  "lvp_vs_class": "This is pressure on the whole phone, including this page drawing itself; the load class above is what the app in front asks for, so the two can differ.",
+  "lvp_vs_class": "The system score is a snapshot for the whole phone. The app class is Smart’s estimate for the foreground activity, so a demanding app class can appear with a low system score.",
   "lvr_arm_off": "ceilings %s",
   "lvr_arm_on": "lean %s",
   "lvr_confirming": "check: %1 once more against %2, which it beat, %3 of %4 pairs",

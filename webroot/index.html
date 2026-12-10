@@ -12598,11 +12598,7 @@ function lvBasisPaint(kv, fb, dp, we, conf, night, veto) {
 /* The whole picture, read from the governor's summary when the sheet opens - once, on tap.
  * tok is the sheet's open count: an answer for a sheet that has since been replaced is dropped. */
 var _lviTok = 0;
-/* dev47: the Load sheets (Smart's foreground load and Stock's system load) show the same
- * 0-100 pressure scale as Device diagnostics, measured on open by the same read-only
- * collector (runtime/asb_pressure.sh through asb_pressure_snapshot.sh): a coloured band bar
- * with the score marker, then each measured component on its own bar. A component the phone
- * does not expose says so instead of drawing an empty bar. Nothing is written. */
+/* Load sheets reuse the read-only Device pressure snapshot; missing components are labelled. */
 const LVI_PRESSURE_KEYS = ['apphint', 'sload'];
 const LVI_PRESSURE_PARTS = [
   ['load_per_core', 'load_component', function (v) { return v; }],
@@ -12610,10 +12606,7 @@ const LVI_PRESSURE_PARTS = [
   ['cpu_busy_pct', 'cpu_busy_pct', function (v) { return v + ' %'; }],
   ['gpu_busy_pct', 'gpu_component', lviPressureGpu]
 ];
-/* dev61: with Linux pressure stall information the bars are the time tasks waited for the CPU,
- * memory and storage over the last 10 s - an idle phone reads idle, where load average (it
- * counts tasks asleep on storage) and the share of memory in use (Android keeps apps cached
- * on purpose) read "moderate" on a phone doing nothing. */
+/* PSI measures stalls. Load average and memory use can read high while Android is idle. */
 const LVI_PRESSURE_PARTS_PSI = [
   ['psi_cpu_some_avg10', 'psi_cpu_component', function (v) { return v + ' %'; }],
   ['psi_memory_some_avg10', 'psi_memory_component', function (v) { return v + ' %'; }],
@@ -12659,7 +12652,7 @@ function lviPressureRender(box, d, key) {
   const note = document.createElement('div'); note.className = 'lvp-note';
   note.textContent = (psi ? T('lvp_basis_psi', 'Measured as the time tasks waited for the CPU, memory and storage over the last 10 s, plus the CPU and GPU work right now.')
     : T('lvp_basis_load', 'This kernel exposes no pressure stall information, so load average and the share of memory in use stand in; both read high on an idle Android phone.'))
-    + (key === 'apphint' ? ' ' + T('lvp_vs_class', 'This is pressure on the whole phone, including this page drawing itself; the load class above is what the app in front asks for, so the two can differ.') : '');
+    + (key === 'apphint' ? ' ' + T('lvp_vs_class', 'The system score is a snapshot for the whole phone. The app class is Smart’s estimate for the foreground activity, so a demanding app class can appear with a low system score.') : '');
   box.appendChild(note);
   box.hidden = false;
 }
@@ -13150,7 +13143,8 @@ function lviSample() {
     const h = _lviHist[hk] || (_lviHist[hk] = []);
     const last = h[h.length - 1];
     if (last && now - last.t < 1500) return;
-    h.push({ t: now, n: lviNum(txt), s: txt });
+    const appClass = key === 'apphint' && val.dataset ? val.dataset.appClass : '';
+    h.push({ t: now, n: appClass ? null : lviNum(txt), s: appClass || txt });
     while (h.length && now - h[0].t > LVI_HIST_MS) h.shift();
     if (h.length > 120 && h.length % 40 === 0) _lviHist[hk] = lviHistCompact(h, now);
   });
@@ -13185,13 +13179,7 @@ function lviFmt(n) {
   const a = Math.abs(n);
   return (a >= 100 || Number.isInteger(n)) ? String(Math.round(n)) : a >= 10 ? n.toFixed(1) : n.toFixed(2);
 }
-/* test52 (owner): the Trend sheet now reads like the other Monitor sheets - a period switch
- * over the day-long history, the extremes with their clock time, the change over the period,
- * a chart that breaks where Monitor was closed and the meaning against the CPU limit. The
- * series is the CPU temperature Monitor already keeps (Smart and Stock alike); Stock's own
- * 2-minute trend samples fill in the freshest stretch. The dashed least-squares line and the
- * "now" rate describe the current stretch only: a slope across an hour with gaps says nothing
- * about the direction right now. */
+/* test52 (owner): the Trend sheet uses Monitor history. Slopes cover only the latest continuous stretch. */
 const LVI_HIST_WINS = [15, 60, 360, 720, 1440];
 let _lviTrendWin = 0;
 function lviTrendSeries(key) {
@@ -13574,8 +13562,17 @@ function lviHistInsight(key, nums, avg) {
   return '';
 }
 function lviHistCategories(box, key, h) {
-  const share = {};
-  for (let i = 0; i < h.length; i++) share[h[i].s] = (share[h[i].s] || 0) + lviHistDt(h, i);
+  const appClasses = key === 'apphint' ? [0, 1, 2, 3, 4, 'inferred'].map(function (id) {
+    const view = lvAppView(id === 'inferred' ? 4 : id, id === 'inferred' ? 1 : 0, false);
+    return { id: view.category, text: view.text, color: 'var(--' + view.metric.replace('metric-', '') + ')' };
+  }) : [];
+  const share = Object.create(null);
+  for (let i = 0; i < h.length; i++) {
+    // Older history stored the localized label. Merge labels we can identify with their stable IDs.
+    const appClass = appClasses.find(x => x.id === h[i].s || x.text === h[i].s);
+    const id = appClass ? appClass.id : h[i].s;
+    share[id] = (share[id] || 0) + lviHistDt(h, i);
+  }
   const tot = Object.keys(share).reduce(function (a, k) { return a + share[k]; }, 0) || 1;
   const ordered = Object.keys(share).sort(function (a, b) { return share[b] - share[a]; });
   const shown = ordered.slice(0, 6);
@@ -13600,28 +13597,38 @@ function lviHistCategories(box, key, h) {
     }
     return ['var(--accent)', 'var(--bal)', 'var(--bat)', 'var(--perf)', 'var(--fsm-light)', 'var(--fsm-moderate)', 'var(--text-tertiary)'][idx % 7];
   };
-  const parts = shown.map(function (k) { return k + ' ' + Math.round(share[k] * 100 / tot) + '%'; });
+  // Round the distribution as a whole; independent rounding could show 99% or 101%.
+  const slices = shown.map(function (k, idx) {
+    const appClass = appClasses.find(x => x.id === k);
+    const exact = share[k] * 100 / tot;
+    return { label: appClass ? appClass.text : k, color: appClass ? appClass.color :
+      key === 'apphint' ? 'var(--text-tertiary)' : tone(k, idx), exact: exact, pct: Math.floor(exact) };
+  });
+  const remainder = 100 - slices.reduce((sum, slice) => sum + slice.pct, 0);
+  slices.slice().sort((a, b) => (b.exact - b.pct) - (a.exact - a.pct)).slice(0, remainder)
+    .forEach(slice => { slice.pct++; });
+  const percent = slice => (slice.pct === 0 && slice.exact > 0 ? '<1' : slice.pct) + '%';
+  const parts = slices.map(slice => slice.label + ' ' + percent(slice));
   const caption = document.createElement('div'); caption.className = 'lvh-cat-caption';
   caption.textContent = T('lvh_zones', 'Time in each zone');
   box.appendChild(caption);
   const bar = document.createElement('div'); bar.className = 'lvh-cat-bar';
   bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', parts.join(' · '));
   const legend = document.createElement('div'); legend.className = 'lvh-cat-legend';
-  shown.forEach(function (k, idx) {
-    const pct = Math.round(share[k] * 100 / tot), color = tone(k, idx);
+  slices.forEach(function (slice) {
+    const pct = percent(slice), color = slice.color;
     const seg = document.createElement('span'); seg.className = 'lvh-cat-seg';
-    seg.style.width = (share[k] * 100 / tot).toFixed(2) + '%'; seg.style.background = color;
-    seg.title = k + ' ' + pct + '%'; bar.appendChild(seg);
+    seg.style.width = slice.exact.toFixed(2) + '%'; seg.style.background = color;
+    seg.title = slice.label + ' ' + pct; bar.appendChild(seg);
     const item = document.createElement('span'); item.className = 'lvh-cat-item';
     const dot = document.createElement('span'); dot.className = 'lvh-cat-dot'; dot.style.background = color;
-    const name = document.createElement('span'); name.textContent = k;
-    const value = document.createElement('span'); value.className = 'lvh-cat-pct'; value.textContent = pct + '%';
+    const name = document.createElement('span'); name.textContent = slice.label;
+    const value = document.createElement('span'); value.className = 'lvh-cat-pct'; value.textContent = pct;
     item.appendChild(dot); item.appendChild(name); item.appendChild(value); legend.appendChild(item);
   });
   box.appendChild(bar); box.appendChild(legend);
 }
-/* The last forever-log report beside the live reading: a whole day (or night) of the same
- * figure, already on the phone in the report cache - nothing is read for it. */
+/* Reuse the cached forever-log report without another read. */
 let _lviLongCache = null;
 function lviLongContext(key) {
   if (typeof logReportCacheGet !== 'function' || typeof parseLogReport !== 'function') return null;
@@ -13736,11 +13743,7 @@ function liveInfoOpen(cell) {
   const iv = _el('liveInfoVal');
   iv.textContent = liveInfoValText(val);
   iv.className = 'live-info-val' + (val ? ' ' + val.className.replace('live-cell-value', '').replace('smart-banner-value', '').trim() : '');
-  /* The colour the tile is actually drawn in (fix177). The same class means different things
-   * in the two grids - cap-raised is green in the Smart banner (cooling, saving) and amber in
-   * the tile grid - and heat-warm and basis-* had no rule in the sheet at all, so "cooling"
-   * opened in amber and "warm" in white. Copying the computed colour keeps every one of the
-   * seventeen sheets in the tile's colour, in both themes. */
+  /* Copy the computed tile colour: identical classes can differ between Smart and Stock. */
   iv.style.color = '';
   try { if (val && typeof getComputedStyle === 'function') iv.style.color = getComputedStyle(val).color || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   const explanation = lviFill(T(txt[0], txt[1]));
@@ -36929,9 +36932,7 @@ function fmtStockLoad(raw) {
    * 1/5/15-minute triplet stays in the tooltip. */
   return Number.isFinite(value) && value >= 0 ? value.toFixed(2) : '—';
 }
-/* The 1-minute load as a share of the online cores (fix189), coloured like the temperatures:
- * green while the cores keep up, amber past half, red from 80 %. Android's load counts tasks
- * waiting on storage too, so it can pass 100 %. null without a core count. */
+/* One-minute load per online core can exceed 100% because it includes waiting tasks. */
 function lvLoadShare(raw, cpus) {
   const first = String(raw || '').trim().split(/\s+/)[0];
   const v = Number(first);
@@ -36949,6 +36950,7 @@ function lvAppView(appH, inferred, warm) {
   const appNames = ['idle','light','medium','heavy','gaming'];
   const guessed = (appH === 4 && inferred === 1);
   return {
+    category: !warm && Number.isInteger(appH) && appH >= 0 && appH < appNames.length ? 'app:' + (guessed ? 'inferred' : appH) : '',
     text: warm ? '\u2026' : guessed ? T('lv_app_inferred', 'high · GPU') : T('lv_app_' + appH, appNames[appH] || '?'),
     metric: warm ? 'metric-neutral' : asbAppMetric(guessed ? 3 : appH),
     tip: (!warm && guessed) ? T('lv_app_inferred_tip', 'Estimated from CPU/GPU load and heat; no game was positively identified.') : ''
@@ -38208,6 +38210,7 @@ async function pollLive(visible, prefetch) {
           const appView = lvAppView(appH, parseInt(kv.smart_app_hint_inferred || '0', 10), warm);
           appEl.textContent = appView.text;
           appEl.title = appView.tip;
+          appEl.dataset.appClass = appView.category;
           appEl.className = 'smart-banner-value';
           asbMetricPaint('bnApp', appView.metric);
 

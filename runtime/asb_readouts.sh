@@ -305,6 +305,79 @@ _mem_status() {
 # for them (see docs/README.advanced.md, plan stage 5).
 ODM_ROOT="${ASB_RO_ODM:-/odm}"
 VENDOR_ROOT="${ASB_RO_VENDOR:-/vendor}"
+
+_touch_entry_name() {
+  # grep validates lines; reject embedded newlines before treating a name as one line.
+  case "$1" in *'
+'*) return 1 ;; esac
+  printf '%s\n' "$1" | LC_ALL=C grep -Eq '^[A-Za-z0-9_.:-]{1,48}$'
+}
+
+_touch_attr_name() {
+  case "$1" in
+    uevent|driver|subsystem|power|modalias|of_node|supplier:*|consumer:*|firmware_node|waiting_for_supplier|driver_override) return 1 ;;
+  esac
+  _touch_entry_name "$1"
+}
+
+_touch_device_attrs() (
+  _count=0
+  for _entry in "$1"/*; do
+    [ -e "$_entry" ] || continue
+    _name="${_entry##*/}"
+    _touch_attr_name "$_name" || continue
+    printf '%s\n' "$_name"
+    _count=$((_count + 1))
+    [ "$_count" -lt 24 ] || return 0
+    case "$_name" in touchpanel*|tp_*|oplus_*) ;; *) continue ;; esac
+    [ -d "$_entry" ] && [ ! -L "$_entry" ] || continue
+    for _child in "$_entry"/*; do
+      [ -e "$_child" ] || continue
+      _child_name="${_child##*/}"
+      _touch_attr_name "$_child_name" || continue
+      printf '%s/%s\n' "$_name" "$_child_name"
+      _count=$((_count + 1))
+      [ "$_count" -lt 24 ] || return 0
+    done
+  done
+)
+
+_touch_bound_devices() (
+  _count=0
+  for _bus in spi i2c platform; do
+    for _driver in "$SYS_ROOT/bus/$_bus/drivers/"*; do
+      [ -d "$_driver" ] || continue
+      _driver_name="${_driver##*/}"
+      _touch_entry_name "$_driver_name" || continue
+      printf '%s\n' "$_driver_name" | grep -iqE "$1" || continue
+      for _device in "$_driver/"*; do
+        [ -L "$_device" ] && [ -d "$_device" ] || continue
+        _device_name="${_device##*/}"
+        case "$_device_name" in bind|unbind|uevent|module) continue ;; esac
+        _touch_entry_name "$_device_name" || continue
+        _attrs="$(_touch_device_attrs "$_device" | tr '\n' ',' | sed 's/,$//')"
+        printf '%s/%s/%s:%s;' "$_bus" "$_driver_name" "$_device_name" "${_attrs:-none}"
+        _count=$((_count + 1))
+        [ "$_count" -lt 8 ] || return 0
+      done
+    done
+  done
+)
+
+_touch_hal_manifests() (
+  # VINTF fragments are static files. Avoid binder queries and bound the read.
+  _count=0
+  for _manifest in "$VENDOR_ROOT/etc/vintf/"*.xml "$VENDOR_ROOT/etc/vintf/manifest/"*.xml; do
+    [ -f "$_manifest" ] || continue
+    _name="${_manifest##*/}"
+    _touch_entry_name "$_name" || continue
+    printf '%s\n' "$_name" | grep -iqE 'touch|(^|[_.-])tp([_.-]|$)' || continue
+    printf '%s\n' "$_manifest"
+    _count=$((_count + 1))
+    [ "$_count" -lt 8 ] || return 0
+  done
+)
+
 _stage5() {
   # K4: camera processing files split per sensor or per video mode?
   _k4="$(ls "$ODM_ROOT/etc/camera" "$VENDOR_ROOT/etc/camera" 2>/dev/null | grep -v ':$' | sort -u)"
@@ -374,6 +447,15 @@ _stage5() {
   done
   _e6bd="${_e6bd%,}"
   echo "s5|E6c|path=$_e6r|modules=${_e6m:-none}|bus_drivers=${_e6bd:-none}|proc_dirs=${_e6x:-none}"
+  # E6d: the virtual input node has no driver parent. Follow the actual bus bindings for names.
+  _e6bound="$(_touch_bound_devices "$_e6re|^tp([0-9.-]|$)|[.-]tp([.-]|$)")"
+  _e6manifests="$(_touch_hal_manifests)"
+  _e6halfiles="$(printf '%s\n' "$_e6manifests" | sed 's|.*/||' | sort -u | tr '\n' ',' | sed 's/,$//')"
+  _e6halnames="$(printf '%s\n' "$_e6manifests" | while IFS= read -r _manifest; do
+    [ -n "$_manifest" ] || continue
+    head -c 16384 "$_manifest" 2>/dev/null | sed -n 's/.*<name>[[:blank:]]*\([^<]*\)<\/name>.*/\1/p'
+  done | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$' | grep -iE 'touch|(^|[_.-])tp([_.-]|$)' | sort -u | head -n 8 | tr '\n' ',' | sed 's/,$//')"
+  echo "s5|E6d|bound=${_e6bound:-none}|hal_manifests=${_e6halfiles:-none}|hal_names=${_e6halnames:-none}"
   return 0
 }
 

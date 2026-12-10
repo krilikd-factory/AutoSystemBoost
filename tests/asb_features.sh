@@ -20435,7 +20435,32 @@ e6c() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV=
 [ "$(e6c "$T/c")" = 's5|E6c|path=none|modules=none|bus_drivers=none|proc_dirs=none' ] || fail "E6c empty: $(e6c "$T/c")"
 e6c "$V" | grep -q 330 && fail 'E6c printed a value'
 [ "$(cat "$V/proc/oplus_touch_boost/boost_level")" = 330 ] || fail 'E6c wrote the proc entry'
-echo "PASS readouts E6: the touch report node of either oplus tree is named, both trees' entry names are listed (names only, odd names dropped, at most 24); E6b finds the multi-touch device by its capabilities and names its driver and attribute names plus touch-like names under /proc, /sys/kernel and /dev; E6c gives its sysfs path, touch-like modules and bus drivers and the entry names of a touch directory under /proc; no value is printed, nothing is written"
+# E6d: a virtual touchpanel can coexist with several loaded drivers; only bound devices count.
+B="$V/sys/bus/spi/drivers/lx_tp"; D="$V/sys/devices/platform/spi0/spi0.0"
+mkdir -p "$D/touchpanel/deeper" "$D/power" "$V/sys/bus/platform/drivers/goodix_ts" "$V/vendor/etc/vintf/manifest"
+ln -s "$D" "$B/spi0.0"; ln -s "$D" "$B/module"; ln -s "$D" "$B/Odd Device!"
+ln -s "$V/sys/devices/missing" "$B/spi0.1"
+mkdir "$B/fake-device"
+printf '240\n' > "$D/report_rate"; : > "$D/touchpanel/game_rate"; : > "$D/touchpanel/deeper/too_deep"
+: > "$D/uevent"; : > "$D/supplier:foo"; : > "$D/consumer:bar"; : > "$D/Bad Name!"
+: > "$D/"$'broken\nvalid'; : > "$D/touchpanel/Bad Child!"
+printf '<name>vendor.oplus.hardware.touch</name>\n<name>touch Bad!</name>\n<version>240</version>\n' > "$V/vendor/etc/vintf/manifest/vendor.oplus.touch.xml"
+: > "$V/vendor/etc/vintf/manifest/vendor.camera.xml"
+e6d() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV="$1/dev" ASB_RO_VENDOR="$1/vendor" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6d|'; }
+out="$(e6d "$V")" || fail 'E6d missing'
+case "$out" in *240*) fail 'E6d printed a value' ;; esac
+[ "$out" = 's5|E6d|bound=spi/lx_tp/spi0.0:report_rate,touchpanel,touchpanel/deeper,touchpanel/game_rate;|hal_manifests=vendor.oplus.touch.xml|hal_names=vendor.oplus.hardware.touch' ] || fail "E6d: $out"
+printf '240\n' | cmp -s - "$D/report_rate" || fail 'E6d changed report_rate'
+[ "$(e6d "$T/c")" = 's5|E6d|bound=none|hal_manifests=none|hal_names=none' ] || fail 'E6d empty fixture'
+for i in {10..39}; do
+  : > "$D/a$i"; ln -s "$D" "$B/spi0.$i"; : > "$V/vendor/etc/vintf/manifest/touch$i.xml"
+done
+out="$(e6d "$V")" || fail 'E6d limits fixture missing'
+[ "$(printf '%s\n' "$out" | awk -F';' '{print NF-1}')" = 8 ] || fail 'E6d device limit'
+[ "$(printf '%s\n' "${out%%;*}" | awk -F',' '{print NF}')" = 24 ] || fail 'E6d attribute limit'
+manifests="${out##*|hal_manifests=}"
+[ "$(printf '%s\n' "${manifests%%|*}" | awk -F',' '{print NF}')" = 8 ] || fail 'E6d manifest limit'
+echo "PASS readouts E6: touch nodes, virtual input, bound bus devices, attribute and HAL manifest names only; invalid names and standard entries dropped, lists bounded, report_rate unchanged"
 )
 
 t_readouts_battery_b3() (
