@@ -120,11 +120,17 @@ asb_dsp_live_explain() {
 #   ring=shared  two on the primary output: the music moved there and brought its instance
 # asb_dsp_follow.sh restarts the attacher for moved and shared. Without the option the line is
 # unchanged.
+# test44: an instance registered as the ringtone stream's default effect (via=session, io=0)
+# lives on the ringtone track's own session and goes with it: there is no ring thread to check,
+# and only the global sessions (0 and the output stage, -1) are counted below, so a ringtone
+# playing with its own ASB instance never looks like the music effect.
 asb_dsp_live_ring_thread() {
   _rs="${ASB_DSP_RING_STATE:-/dev/.asb/dsp_ring}"
-  case "$(sed -n 's/^state=\([a-z_]*\).*/\1/p' "$_rs" 2>/dev/null)" in on) ;; *) return 0 ;; esac
-  _ri="$(sed -n 's/.* io=\([0-9][0-9]*\).*/\1/p' "$_rs" 2>/dev/null)"
-  [ -n "$_ri" ] && printf 'AudioOut_%X' "$_ri"
+  _rl="$(head -n 1 "$_rs" 2>/dev/null)"
+  case "$_rl" in state=on" "*) ;; *) return 0 ;; esac
+  case "$_rl" in *" via=session"*) return 0 ;; esac
+  _ri="$(printf '%s\n' "$_rl" | sed -n 's/.* io=\([0-9][0-9]*\).*/\1/p')"
+  [ -n "$_ri" ] && [ "$_ri" != 0 ] && printf 'AudioOut_%X' "$_ri"
 }
 asb_dsp_live_where() {
   _ring_th="$(asb_dsp_live_ring_thread)"
@@ -144,14 +150,15 @@ asb_dsp_live_where() {
       ty = "?"
       if (t ~ /\(/) { ty = t; sub(/.*\(/, "", ty); sub(/\).*/, "", ty) }
       else if (t ~ /type [0-9]+/) { ty = t; sub(/.*type /, "", ty); sub(/[^0-9].*/, "", ty) }
-      cur = nm; n++; ord[n] = nm; typ[nm] = tyname(ty); next
+      cur = nm; n++; ord[n] = nm; typ[nm] = tyname(ty); ses = "0"; next
     }
     /^[ \t]*(Input|Record|Mmap capture) thread / { cur = ""; next }
     cur == "" { next }
     /^[ \t]*Standby: / { v = $0; sub(/.*Standby: */, "", v); sub(/[^a-z].*/, "", v); sb[cur] = v; next }
     /^[ \t]*Sample rate: [0-9]+/ { if (!(cur in rt)) { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); rt[cur] = v }; next }
     /Output devices?:/ { dev[cur] = dev[cur] " " $0; next }
-    /- UUID: a5b10001-7e55-4c60-9f21-/ { effc[cur]++; next }
+    /effects for session -?[0-9]+/ { ses = $0; sub(/.*effects for session /, "", ses); sub(/[^-0-9].*/, "", ses); next }
+    /- UUID: a5b10001-7e55-4c60-9f21-/ { if (ses == "0" || ses == "-1") effc[cur]++; next }
     / (yes|no) / {
       ai = 0
       for (k = 1; k <= NF; k++) if ($k == "yes" || $k == "no") { ai = k; break }

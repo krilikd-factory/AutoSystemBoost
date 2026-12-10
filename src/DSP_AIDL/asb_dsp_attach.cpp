@@ -21,6 +21,7 @@
 // Since DSP plan D3 it also listens to the audio service itself (outputs and routes changing,
 // audioserver dying) instead of finding out at the next timed look; see asb_dsp_wake.h.
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -200,9 +201,25 @@ static void asb_tunables_sig(char *out, size_t n) {
 // library without the ringtone registration, a release that wants another permission), the old
 // session-0 placement is tried as before.
 //
+// test44: the test43 output stage is refused on every primary output that runs a fast mixer
+// (the OnePlus 15 field report: stage=-19 set=-19 on AudioOut_D, PRIMARY|FAST). AudioFlinger's
+// checkEffectCompatibility_l lets only hardware-tunnelled effects onto the output stage of a
+// fast mixer, whatever the type. The placement that works there is the ringtone track's own
+// audio session (a non-fast track session takes any software effect), and the audio policy does
+// exactly that for a stream default effect: registered once with addStreamDefaultEffect (usage
+// NOTIFICATION_RINGTONE), it is created on every ringtone track's session when the track starts,
+// on whichever output plays it, and goes away with the track. Notifications get the same
+// registration on their stream (the option is "ringtone and notifications"); system sounds and
+// the music are never touched, so music on the primary output does not matter any more. The instances read their settings themselves (asb_effect_aidl.cpp), so a new
+// value reaches the next ringtone. The registration lives in the audio service: it is removed
+// when the option goes off, re-made after an audioserver restart, and a registration a killed
+// daemon left behind is removed at the next start (its id is kept in ASB_DSP_RING_DEF_FILE).
+// When the registration is refused (a library from before test44, a release without the call),
+// the output stage and then session 0 are tried as before.
+//
 // The state goes to /dev/.asb/dsp_ring for asbdiag, the action screen and the follow look:
 //   state=<off|on|music_on_primary|no_primary|no_port_list|create_failed|eq_needs_rebuild>
-//   io=<handle> gain_mb=<n> eq=<speaker|media|-> via=<stage|mix|->
+//   io=<handle, 0 for the session placement> gain_mb=<n> eq=<speaker|media|-> via=<session|stage|mix|->
 #ifndef ASB_DSP_RING_FILE        // the host test points it into its own directory
 #define ASB_DSP_RING_FILE "/dev/.asb/dsp_ring"
 #endif
@@ -210,7 +227,11 @@ static sp<android::AudioEffect> g_ring;
 static int g_ring_capable = -1;  // -1 not known, 0 older library, 1 ringtone role (kept: a
                                  // library changes only with a reboot)
 static int g_ring_pushed = -1;
-static const char* g_ring_via = "-";  // stage: OUTPUT_STAGE, mix: the session-0 fallback
+static const char* g_ring_via = "-";  // session: ringtone stream default (test44),
+                                      // stage: OUTPUT_STAGE, mix: the session-0 fallback
+static audio_unique_id_t g_ring_def = AUDIO_UNIQUE_ID_ALLOCATE;  // the ringtone registration, 0 = none
+static audio_unique_id_t g_ring_def_n = AUDIO_UNIQUE_ID_ALLOCATE; // the notification one (optional)
+static int g_ring_def_status = 0;     // the last refusal of the registration, for create_failed
 static char g_ring_sig[224] = "";
 static time_t g_ring_retry = 0;
 static char g_ring_state[128] = "";
@@ -250,6 +271,11 @@ typedef status_t (*ports_ptr_fn)(audio_port_role_t, audio_port_type_t, unsigned 
 typedef status_t (*ports_vec_fn)(audio_port_role_t, audio_port_type_t,
                                  std::vector<audio_port_v7>&, unsigned int*);
 typedef audio_io_handle_t (*out_for_fx_fn)(const effect_descriptor_t*);
+// test44: the ringtone's stream default effect. Present with these signatures from Android 10
+// to 17; looked up like the rest, so a release without them only loses the session placement.
+typedef status_t (*add_sdef_fn)(const char*, const android::String16&, const char*, int32_t,
+                                audio_usage_t, audio_unique_id_t*);
+typedef status_t (*rm_sdef_fn)(audio_unique_id_t);
 // DSP plan D3: the audio service's own callbacks, looked up the same way. Both have kept
 // their names and signatures from Android 16 to 17; a phone without them keeps the timed
 // looks and SIGUSR1, i.e. exactly the daemon from before D3.
@@ -261,6 +287,8 @@ static out_for_fx_fn g_out_for_fx = nullptr;
 static port_cb_fn g_add_port_cb = nullptr;
 static port_cb_fn g_rm_port_cb = nullptr;
 static err_cb_fn g_add_err_cb = nullptr;
+static add_sdef_fn g_add_sdef = nullptr;
+static rm_sdef_fn g_rm_sdef = nullptr;
 static int g_policy_syms = 0;   // 0 not looked up yet, 1 looked up
 
 static void policy_syms(void) {
@@ -286,6 +314,11 @@ static void policy_syms(void) {
         "_ZN7android11AudioSystem23removeAudioPortCallbackERKNS_2spINS0_17AudioPortCallbackEEE"));
     g_add_err_cb = reinterpret_cast<err_cb_fn>(dlsym(h,
         "_ZN7android11AudioSystem16addErrorCallbackEPFviE"));
+    g_add_sdef = reinterpret_cast<add_sdef_fn>(dlsym(h,
+        "_ZN7android11AudioEffect22addStreamDefaultEffectEPKcRKNS_8String16ES2_i13audio_usage_tPi"));
+    g_rm_sdef = reinterpret_cast<rm_sdef_fn>(dlsym(h,
+        "_ZN7android11AudioEffect25removeStreamDefaultEffectEi"));
+    logline("ringtone: stream default effect %s", (g_add_sdef && g_rm_sdef) ? "found" : "missing");
     logline("audio events: port callback %s, death callback %s",
             (g_add_port_cb && g_rm_port_cb) ? "found" : "missing",
             g_add_err_cb ? "found" : "missing");
@@ -441,7 +474,73 @@ static audio_io_handle_t primary_output(void) {
     return AUDIO_IO_HANDLE_NONE;
 }
 
+// The registration's id survives the daemon in a tmpfs file, with the audio service's pid: a
+// daemon restarted by the follow look (or killed) removes what it left behind, and an id from
+// an earlier audioserver (the pid differs) is only forgotten - it died with that process.
+#ifndef ASB_DSP_RING_DEF_FILE    // the host test points it into its own directory
+#define ASB_DSP_RING_DEF_FILE "/dev/.asb/dsp_ring_def"
+#endif
+static int audioserver_pid(void) {
+    DIR* d = opendir("/proc");
+    if (d == nullptr) return 0;
+    int found = 0;
+    char p[300], c[32];
+    for (struct dirent* e; found == 0 && (e = readdir(d)) != nullptr;) {
+        if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+        snprintf(p, sizeof(p), "/proc/%s/comm", e->d_name);
+        FILE* f = fopen(p, "r");
+        if (f == nullptr) continue;
+        if (fgets(c, sizeof(c), f) != nullptr && strncmp(c, "audioserver", 11) == 0 &&
+            (c[11] == '\n' || c[11] == 0))
+            found = atoi(e->d_name);
+        fclose(f);
+    }
+    closedir(d);
+    return found;
+}
+// Both ids in one line ("nid" 0 when the notification registration was refused).
+static void ring_def_save(void) {
+    if (g_ring_def == AUDIO_UNIQUE_ID_ALLOCATE && g_ring_def_n == AUDIO_UNIQUE_ID_ALLOCATE) {
+        unlink(ASB_DSP_RING_DEF_FILE);
+        return;
+    }
+    mkdir("/dev/.asb", 0755);
+    FILE* f = fopen(ASB_DSP_RING_DEF_FILE ".tmp", "w");
+    if (f == nullptr) return;
+    fprintf(f, "id=%d nid=%d audioserver=%d\n", (int)g_ring_def, (int)g_ring_def_n, audioserver_pid());
+    fclose(f);
+    rename(ASB_DSP_RING_DEF_FILE ".tmp", ASB_DSP_RING_DEF_FILE);
+}
+static void ring_def_remove(void) {
+    if (g_ring_def == AUDIO_UNIQUE_ID_ALLOCATE && g_ring_def_n == AUDIO_UNIQUE_ID_ALLOCATE) return;
+    policy_syms();
+    audio_unique_id_t* ids[2] = {&g_ring_def, &g_ring_def_n};
+    for (audio_unique_id_t* id : ids) {
+        if (*id == AUDIO_UNIQUE_ID_ALLOCATE) continue;
+        status_t st = g_rm_sdef != nullptr ? g_rm_sdef(*id) : (status_t)android::NO_INIT;
+        logline("ringtone: stream default effect %d removed (%d)", (int)*id, (int)st);
+        *id = AUDIO_UNIQUE_ID_ALLOCATE;
+    }
+    ring_def_save();
+}
+// Once at start: a registration an earlier daemon left in the same audioserver is removed.
+static void ring_def_leftover(void) {
+    FILE* f = fopen(ASB_DSP_RING_DEF_FILE, "r");
+    if (f == nullptr) return;
+    int id = 0, nid = 0, pid = 0;
+    const int n = fscanf(f, "id=%d nid=%d audioserver=%d", &id, &nid, &pid);
+    fclose(f);
+    if (n == 3 && pid > 0 && pid == audioserver_pid()) {
+        g_ring_def = (audio_unique_id_t)(id > 0 ? id : 0);
+        g_ring_def_n = (audio_unique_id_t)(nid > 0 ? nid : 0);
+        logline("ringtone: removing the registration an earlier daemon left (ids %d %d)", id, nid);
+        ring_def_remove();
+    }
+    unlink(ASB_DSP_RING_DEF_FILE);
+}
+
 static void ring_release(int io) {
+    ring_def_remove();
     if (g_ring != nullptr) g_ring.clear();
     g_ring_pushed = -1;
     g_ring_sig[0] = 0;
@@ -473,12 +572,62 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
         logline("ringtone: effect lost (audioserver restart?) - re-attaching");
         g_ring.clear(); g_ring_pushed = -1; g_ring_sig[0] = 0;
     }
+    // The registration died with the audio service it was made in.
+    if (g_ring_def != AUDIO_UNIQUE_ID_ALLOCATE && (evt & ASB_WAKE_DEATH)) {
+        logline("ringtone: audioserver restarted - registering the ringtone effect again");
+        g_ring_def = g_ring_def_n = AUDIO_UNIQUE_ID_ALLOCATE;
+        ring_def_save();
+        g_ring_retry = 0;
+    }
+    // Registered: every new ringtone gets its own instance with the current settings, so
+    // there is nothing to keep or push here (a gain change reaches the next ringtone).
+    if (g_ring_def != AUDIO_UNIQUE_ID_ALLOCATE) {
+        g_ring_via = "session";
+        ring_publish("on", 0, gain);
+        return;
+    }
     if (g_ring == nullptr) {
         time_t now = time(nullptr);
         if (!woke && !evt && now < g_ring_retry) return;
         g_ring_retry = now + 300;
         g_ring_via = "-";
         policy_syms();
+        // test44: the ringtone's own session first (see above). After an audioserver death this
+        // runs in the same pass as the music instance's re-creation, which waits for the
+        // restarted service the same way.
+        g_ring_def_status = 0;
+        if (g_add_sdef != nullptr && g_rm_sdef != nullptr) {
+            audio_unique_id_t id = AUDIO_UNIQUE_ID_ALLOCATE;
+            status_t ds = g_add_sdef("fe3199be-aed0-413f-87bb-11260eb63cf1",
+                                     android::String16("asb_dsp"),
+                                     "a5b10001-7e55-4c60-9f21-415342445352", /*priority=*/0,
+                                     AUDIO_USAGE_NOTIFICATION_RINGTONE, &id);
+            if (ds == OK && id != AUDIO_UNIQUE_ID_ALLOCATE) {
+                g_ring_def = id;
+                // The option is "ringtone and notifications": notifications get the same
+                // registration on their own stream. Optional - a refusal there leaves the
+                // ringtone as it is.
+                audio_unique_id_t nid = AUDIO_UNIQUE_ID_ALLOCATE;
+                status_t ns = g_add_sdef("fe3199be-aed0-413f-87bb-11260eb63cf1",
+                                         android::String16("asb_dsp"),
+                                         "a5b10001-7e55-4c60-9f21-415342445352", /*priority=*/0,
+                                         AUDIO_USAGE_NOTIFICATION, &nid);
+                if (ns == OK) g_ring_def_n = nid;
+                else logline("ringtone: notification stream default refused (%d) - ringtone only", (int)ns);
+                ring_def_save();
+                // Only a library with the ringtone registration answers to this uuid, and
+                // every such library has the ringtone role.
+                g_ring_capable = 1;
+                g_ring_via = "session";
+                g_ring_retry = 0;
+                logline("ringtone: registered as the ringtone and notification streams' default effect (ids %d %d)",
+                        (int)id, (int)g_ring_def_n);
+                ring_publish("on", 0, gain);
+                return;
+            }
+            g_ring_def_status = (ds == OK) ? (int)android::UNKNOWN_ERROR : (int)ds;
+            logline("ringtone: stream default effect refused (%d) - trying the output stage", (int)ds);
+        }
         if ((g_ports_vec == nullptr && g_ports_ptr == nullptr) || g_out_for_fx == nullptr) {
             ring_publish("no_port_list", 0, gain);
             return;
@@ -523,7 +672,11 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
             char why[80];
             if (ic != OK) {
                 logline("ringtone: create failed stage=%d set=%d initCheck=%d", (int)ss, (int)st, (int)ic);
-                snprintf(why, sizeof(why), "create_failed stage=%d set=%d init=%d", (int)ss, (int)st, (int)ic);
+                if (g_ring_def_status != 0)
+                    snprintf(why, sizeof(why), "create_failed session=%d stage=%d set=%d init=%d",
+                             g_ring_def_status, (int)ss, (int)st, (int)ic);
+                else
+                    snprintf(why, sizeof(why), "create_failed stage=%d set=%d init=%d", (int)ss, (int)st, (int)ic);
             } else {
                 logline("ringtone: create failed stage=%d set=%d initCheck=%d setEnabled=%d", (int)ss, (int)st, (int)ic, (int)en);
                 snprintf(why, sizeof(why), "create_failed stage=%d set=%d init=%d en=%d", (int)ss, (int)st, (int)ic, (int)en);
@@ -563,6 +716,7 @@ int main(int /*argc*/, char** /*argv*/) {
     if (!asb_wake_open()) logline("wake pipe unavailable - timed looks and SIGUSR1 only");
     android::ProcessState::self()->startThreadPool();
     signal(SIGUSR1, on_wake);
+    ring_def_leftover();
 
     android::content::AttributionSourceState attributionSource;
     attributionSource.packageName = "asb_dsp";
