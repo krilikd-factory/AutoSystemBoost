@@ -20383,6 +20383,32 @@ if ASB_RO_WIFI="$T/none" ASB_RO_TEL="$T/none" ro probe-conn > "$T/p"; then fail 
 echo 'PASS readouts N6: Wi-Fi and mobile fields from one status call each, no names or addresses, fallback signal, probe'
 )
 
+t_readouts_touch_e6() (
+# E6 (test44, a request for a touch sampling switch): the readout names the touch report node of
+# either oplus tree (/proc/touchscreen on newer drivers, /proc/touchpanel before) and lists the
+# entry names of both trees - names only, never a value, odd names dropped, at most 24 - so the
+# logs tell which phones offer what. It never writes there.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_e6.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL readouts E6: $*" >&2; exit 1; }
+e6() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1" sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6|'; }
+mkdir -p "$T/a/touchscreen" "$T/a/touchpanel" "$T/b/touchpanel" "$T/c"
+echo 3 > "$T/a/touchscreen/tp_report_rate"; : > "$T/a/touchscreen/play_game"
+: > "$T/a/touchpanel/game_switch_enable"; : > "$T/a/touchpanel/Bad Name"; : > "$T/a/touchpanel/serial_SECRET"
+: > "$T/b/touchpanel/game_switch_enable"
+i=0; while [ $i -lt 30 ]; do : > "$T/b/touchpanel/n$i"; i=$((i + 1)); done
+[ "$(e6 "$T/a")" = 's5|E6|node=/proc/touchscreen/tp_report_rate|standard=no|entries=touchscreen:play_game,tp_report_rate;touchpanel:game_switch_enable;' ] || fail "new tree: $(e6 "$T/a")"
+case "$(e6 "$T/b")" in 's5|E6|node=/proc/touchpanel/game_switch_enable|standard=no|entries=touchpanel:'*) ;; *) fail "old tree: $(e6 "$T/b")" ;; esac
+[ "$(e6 "$T/b" | sed 's/.*entries=touchpanel://' | tr ',' '\n' | grep -c .)" = 24 ] || fail 'more than 24 names'
+[ "$(e6 "$T/c")" = 's5|E6|node=none|standard=no|entries=none' ] || fail "no tree: $(e6 "$T/c")"
+e6 "$T/a" | grep -q '3' && fail 'a value was printed'
+[ "$(cat "$T/a/touchscreen/tp_report_rate")" = 3 ] || fail 'the node was written'
+grep -n 'touchscreen\|touchpanel' "$ROOT/runtime/asb_readouts.sh" | grep -v '^[0-9]*: *#' | grep -q '> *"\$PROC_ROOT\|tee ' && fail 'the readout writes a touch node'
+echo "PASS readouts E6: the touch report node of either oplus tree is named, both trees' entry names are listed (names only, odd names dropped, at most 24), nothing is written"
+)
+
 t_readouts_battery_b3() (
 # Plan B3: cycles and capacity as the driver states them, a weekly capacity record and the time
 # hot (both ends of a stretch at 40 C or more, at most 15 min) and the time at 90 % or more.

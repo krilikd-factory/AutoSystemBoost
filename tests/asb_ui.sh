@@ -411,8 +411,29 @@ calls.clear(); post.upload = fake; os.environ['TG_BANNER'] = os.path.join(tmp, '
 assert post.main() == 0 and [c[0] for c in calls] == ['sendDocument'], calls
 calls.clear(); os.environ.pop('TG_BANNER'); sys.argv = ['telegram_post.py', 'test', z, 'V9']
 assert post.main() == 0 and [c[0] for c in calls] == ['sendDocument'], 'test builds stay a single file post'
+# test44: six changelog lines, the caption held two and the rest vanished without a word. The
+# lines the caption cannot hold now follow as one reply to the post, in the same topic.
+sent = []
+post.api = lambda token, method, fields: (method == 'sendMessage' and sent.append((method, dict(fields))), {'ok': True})[1]
+long = ['Пункт %d: ' % i + 'плавность ' * 40 for i in range(1, 7)]
+post.test_lines = lambda: list(long)
+cap = post.caption('test', 'V9', 'https://github.com/o/r/actions/runs/5')
+assert post.visible(cap) <= post.CAPTION_LIMIT, post.visible(cap)
+shown = cap.count('✅ '); rest = post.overflow('V9', 'https://github.com/o/r/actions/runs/5')
+assert 1 <= shown < 6 and len(rest) == 6 - shown and rest[0] == long[shown], (shown, rest)
+calls.clear(); assert post.main() == 0
+assert [c[0] for c in calls] == ['sendDocument'] and [m for m, _ in sent] == ['sendMessage'], (calls, sent)
+f = sent[0][1]
+assert f['message_thread_id'] == '2' and f['parse_mode'] == 'HTML', f
+assert json.loads(f['reply_parameters'])['message_id'] == 42, f
+assert all(x in f['text'] for x in rest) and f['text'].count('✅ ') == len(rest) and '<blockquote expandable>' in f['text'], f
+assert post.visible(post.overflow_text(['x' * 900] * 9)) <= post.MESSAGE_LIMIT, 'the reply outgrew one message'
+sent.clear(); post.test_lines = lambda: ['коротко'] * 3; calls.clear()
+assert post.main() == 0 and sent == [], 'a changelog that fits got a reply'
+sent.clear(); post.test_lines = lambda: list(long); calls.clear(); sys.argv = ['telegram_post.py', 'release', z, 'V9']
+assert post.main() == 0 and sent == [], 'a release got a test changelog reply'
 PY
-echo "PASS telegram caption identity: test posts and the private message name source and payload from the manifest; nothing when it is missing or malformed; releases post the banner with buttons and the zip as its reply (zip alone when the banner fails)"
+echo "PASS telegram caption identity: test posts and the private message name source and payload from the manifest; nothing when it is missing or malformed; releases post the banner with buttons and the zip as its reply (zip alone when the banner fails); changelog lines the caption cannot hold follow as one reply in the same topic"
 )
 
 t_webui_evolution_card_runtime() (
