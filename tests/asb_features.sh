@@ -20493,7 +20493,30 @@ done > "$W/vendor/etc/vintf/manifest.xml"
 out="$(e6e "$W")" || fail 'E6e limits fixture missing'
 [ "$(printf '%s\n' "$out" | awk -F';' '{print NF-1}')" = 6 ] || fail 'E6e sysfs interface limit'
 [ "$(printf '%s\n' "${out##*|manifest_hal_names=}" | awk -F',' '{print NF}')" = 8 ] || fail 'E6e HAL name limit'
-echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces and HAL manifests; invalid names omitted, report_rate unchanged"
+# E6f (test50, OnePlus 15): syna_tcm2 bound through a punctuated alias, synaptics_tcm_hbp/tcm0 class
+# entry linked to devices/virtual. Names inside both, one level into real subdirs, /dev family names.
+X="$T/x"; P="$X/sys/devices/platform/soc/a94000.spi/spi0.0"; H="$X/sys/devices/virtual/synaptics_tcm_hbp/tcm0"
+mkdir -p "$X/sys/bus/platform/drivers/syna_tcm2" "$P/sysfs/utility" "$P/dynamic_config" "$P/power" \
+  "$H/power" "$X/sys/class/synaptics_tcm_hbp" "$X/dev" "$P/input/input7"
+ln -s "$P" "$X/sys/bus/platform/drivers/syna_tcm2/soc:syna@0"; ln -s "$P" "$X/sys/bus/platform/drivers/syna_tcm2/module"
+ln -s "$H" "$X/sys/class/synaptics_tcm_hbp/tcm0"; ln -s "$X/sys/class/synaptics_tcm_hbp" "$H/subsystem"
+ln -s "$X/sys/devices/platform/soc" "$P/sysfs/linked"
+printf '240\n' > "$P/dynamic_config/report_rate"; : > "$P/sysfs/info"; : > "$P/sysfs/utility/too_deep"; : > "$P/uevent"
+: > "$P/sysfs/Bad Name!"; : > "$H/dev"; : > "$H/uevent"; : > "$X/dev/tcm0"; : > "$X/dev/null_like"; : > "$X/dev/syna Bad"
+e6f() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV="$1/dev" ASB_RO_VENDOR="$1/vendor" ASB_RO_ODM="$1/odm" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6f|'; }
+out="$(e6f "$X")" || fail 'E6f missing'
+case "$out" in *240*|*'soc:syna'*|*too_deep*|*linked/*|*null_like*) fail "E6f leaked: $out" ;; esac
+[ "$out" = 's5|E6f|iface_children=synaptics_tcm_hbp/tcm0:dev;|bound_devices=platform/syna_tcm2/dev0:dynamic_config,dynamic_config/report_rate,input,input/input7,sysfs,sysfs/info,sysfs/linked,sysfs/utility;|dev=tcm0' ] || fail "E6f: $out"
+printf '240\n' | cmp -s - "$P/dynamic_config/report_rate" || fail 'E6f changed report_rate'
+[ "$(e6f "$T/c")" = 's5|E6f|iface_children=none|bound_devices=none|dev=none' ] || fail "E6f empty: $(e6f "$T/c")"
+for i in {10..19}; do ln -s "$P" "$X/sys/bus/platform/drivers/syna_tcm2/spi$i"; mkdir -p "$X/sys/devices/virtual/synaptics_tcm_hbp/tcm$i"; : > "$P/dynamic_config/a$i"; done
+for i in {10..49}; do : > "$P/a$i"; done
+out="$(e6f "$X")" || fail 'E6f limits fixture missing'
+kids="${out#*|iface_children=}"; kids="${kids%%|*}"; bound="${out#*|bound_devices=}"; bound="${bound%%|*}"
+[ "$(printf '%s\n' "$kids" | awk -F';' '{print NF-1}')" = 4 ] || fail "E6f child limit: $kids"
+[ "$(printf '%s\n' "$bound" | awk -F';' '{print NF-1}')" = 4 ] || fail "E6f bound limit: $bound"
+[ "$(printf '%s\n' "${bound%%;*}" | awk -F',' '{print NF}')" = 40 ] || fail 'E6f name limit'
+echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces, interface children, aliased bindings and HAL manifests; invalid names omitted, report_rate unchanged"
 )
 
 t_readouts_battery_b3() (
