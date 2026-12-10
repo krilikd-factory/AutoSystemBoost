@@ -20422,7 +20422,20 @@ e6b() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV=
 [ "$(e6b "$T/c")" = 's5|E6b|input=none|driver=none|attrs=none|proc=none|sys_kernel=none|dev=none' ] || fail "E6b empty: $(e6b "$T/c")"
 e6b "$S" | grep -q 240 && fail 'E6b printed a value'
 [ "$(cat "$S/spi0/report_rate")" = 240 ] || fail 'E6b wrote the device'
-echo "PASS readouts E6: the touch report node of either oplus tree is named, both trees' entry names are listed (names only, odd names dropped, at most 24); E6b finds the multi-touch device by its capabilities and names its driver and attribute names plus touch-like names under /proc, /sys/kernel and /dev; no value is printed, nothing is written"
+# E6c (test46, OnePlus 15: input "touchpanel" without a driver parent): its sysfs path, touch-like
+# loaded modules and spi/i2c/platform drivers, and the entry names of a touch directory under /proc.
+V="$T/v"; mkdir -p "$V/sys/devices/virtual/input/input5/capabilities" "$V/sys/class/input/event7" \
+  "$V/sys/module/oplus_bsp_tp_lx" "$V/sys/module/kernel" "$V/sys/bus/spi/drivers/lx_tp" "$V/sys/bus/i2c/drivers/rtc" \
+  "$V/proc/oplus_touch_boost" "$V/dev"
+printf '660800000000003\n' > "$V/sys/devices/virtual/input/input5/capabilities/abs"; printf 'touchpanel\n' > "$V/sys/devices/virtual/input/input5/name"
+ln -s "$V/sys/devices/virtual/input/input5" "$V/sys/class/input/event7/device"
+echo 330 > "$V/proc/oplus_touch_boost/boost_level"; : > "$V/proc/oplus_touch_boost/enable"; : > "$V/proc/oplus_touch_boost/Odd Name"
+e6c() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV="$1/dev" sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6c|'; }
+[ "$(e6c "$V")" = 's5|E6c|path=/devices/virtual/input/input5|modules=oplus_bsp_tp_lx|bus_drivers=spi/lx_tp|proc_dirs=oplus_touch_boost:boost_level,enable;' ] || fail "E6c: $(e6c "$V")"
+[ "$(e6c "$T/c")" = 's5|E6c|path=none|modules=none|bus_drivers=none|proc_dirs=none' ] || fail "E6c empty: $(e6c "$T/c")"
+e6c "$V" | grep -q 330 && fail 'E6c printed a value'
+[ "$(cat "$V/proc/oplus_touch_boost/boost_level")" = 330 ] || fail 'E6c wrote the proc entry'
+echo "PASS readouts E6: the touch report node of either oplus tree is named, both trees' entry names are listed (names only, odd names dropped, at most 24); E6b finds the multi-touch device by its capabilities and names its driver and attribute names plus touch-like names under /proc, /sys/kernel and /dev; E6c gives its sysfs path, touch-like modules and bus drivers and the entry names of a touch directory under /proc; no value is printed, nothing is written"
 )
 
 t_readouts_battery_b3() (
