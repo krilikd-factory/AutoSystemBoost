@@ -432,8 +432,33 @@ sent.clear(); post.test_lines = lambda: ['коротко'] * 3; calls.clear()
 assert post.main() == 0 and sent == [], 'a changelog that fits got a reply'
 sent.clear(); post.test_lines = lambda: list(long); calls.clear(); sys.argv = ['telegram_post.py', 'release', z, 'V9']
 assert post.main() == 0 and sent == [], 'a release got a test changelog reply'
+# test47 (10.12.2026): the runner could not reach Telegram (HTTP 000) and the post was lost behind
+# a quiet warning. No answer, 429 and 5xx are tried again; a refusal (4xx) is not; a post that
+# never lands is an ::error:: on the run page.
+import io, contextlib
+post = importlib.util.module_from_spec(spec); spec.loader.exec_module(post)
+os.environ['TG_RETRY_WAITS'] = '0,0,0'
+seq = []
+def once(answers):
+    def f(token, method, fields, ff, path):
+        code = answers[min(len(seq), len(answers) - 1)]; seq.append(code)
+        return code, ({'ok': True, 'result': {'message_id': 7}} if code == '200' else {'ok': False, 'description': 'd'}), ''
+    return f
+post.upload_once = once(['000', '502', '200'])
+assert post.upload('t', 'sendDocument', {}, 'document', z)[0] == '200' and seq == ['000', '502', '200'], seq
+seq.clear(); post.upload_once = once(['400'])
+assert post.upload('t', 'sendDocument', {}, 'document', z)[0] == '400' and seq == ['400'], 'a refusal was retried'
+seq.clear(); post.upload_once = once(['000'])
+post.api = lambda *a, **k: {}
+post.explain_chat = lambda *a: None
+sys.argv = ['telegram_post.py', 'test', z, 'V9']
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    assert post.main() == 0
+assert seq == ['000'] * 4, seq
+assert '::error::the post did not reach Telegram (HTTP 000)' in out.getvalue() and 'Posted ' not in out.getvalue(), out.getvalue()
 PY
-echo "PASS telegram caption identity: test posts and the private message name source and payload from the manifest; nothing when it is missing or malformed; releases post the banner with buttons and the zip as its reply (zip alone when the banner fails); changelog lines the caption cannot hold follow as one reply in the same topic"
+echo "PASS telegram caption identity: test posts and the private message name source and payload from the manifest; nothing when it is missing or malformed; releases post the banner with buttons and the zip as its reply (zip alone when the banner fails); changelog lines the caption cannot hold follow as one reply in the same topic; no answer, 429 and 5xx are tried again (a refusal is not) and a lost post is an ::error::"
 )
 
 t_webui_evolution_card_runtime() (
