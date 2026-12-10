@@ -3771,6 +3771,13 @@ static void asb_main_capacity_parity(asb_profile_caps_t *caps, const asb_metrics
  * kept finding the lift cheaper when smaller; a wake, first touch, app switch, cold start and
  * lock press keep their own immediate paths. */
 #define ASB_TOUCH_LIFT_GAP_MS 30000L
+/* test44 (Ace 6 log, "constant small system lags" that went away with ASB removed): Smart and
+ * Balanced take a routine touch after the launch gap instead. That capture had the main cores at
+ * Smart's 1996800 kHz ceiling (56 % of 3532800) and the prime at 1958400 (45 % of 4320000) in 87 %
+ * of its polls, and 139 routine touches deferred against 104 lifted: reading a feed - a flick,
+ * a few seconds of reading, the next flick - drew every flick after the first on the everyday
+ * ceilings. Battery keeps the 30 s gap and its per-app scroll learner. */
+#define ASB_TOUCH_LIFT_GAP_SB_MS ASB_LAUNCH_LIFT_GAP_MS
 /* A wake, first touch, cold start or app switch is a 3 s burst at the moment the user sees
  * the phone react; the warm-die veto for it sits this far above bat_comfort_temp. An Ace 6
  * that idles warm skipped 209 wakes (SystemUI drew 11-14 % janky frames at the wake on two
@@ -3837,6 +3844,16 @@ static int asb_cold_kick_merge(int cur, int cls) {
 static int asb_unlock_lift_profile_ok(int profile_idx) {
     return profile_idx != PROFILE_PERFORMANCE;
 }
+static long asb_touch_lift_gap_ms(int profile_idx) {
+    return profile_idx == PROFILE_BATTERY ? ASB_TOUCH_LIFT_GAP_MS : ASB_TOUCH_LIFT_GAP_SB_MS;
+}
+/* Whether a finger may hold an armed lift (fix223 on Battery, measured per app by fix271).
+ * test44: Smart and Balanced too - their MODERATE ceilings are what a scroll otherwise gets
+ * (the Ace 6 capture above), and a held lift there is levelled like Battery's (fix248). */
+static int asb_unlock_touch_hold_ok(int profile_idx) {
+    if (profile_idx == PROFILE_BATTERY) return g_bhold_allow;
+    return profile_idx == PROFILE_SMART || profile_idx == PROFILE_BALANCED;
+}
 
 /* "Warm" is judged on the die before the wake as well as at it (fix166).
  *
@@ -3855,6 +3872,7 @@ static int asb_unlock_lift_profile_ok(int profile_idx) {
  * now. */
 #define ASB_UNLOCK_DARK_MAX_AGE_S 1800
 static int    g_unlock_dark_c  = 0;       /* last die reading taken with the screen off */
+static unsigned long g_unlock_cool_body = 0;  /* test44: warm-die lifts let through on a cool skin */
 static time_t g_unlock_dark_ts = 0;
 static int asb_unlock_gate_die(int die_now, int dark_c, time_t dark_ts, time_t now) {
     if (die_now <= 0 || dark_c <= 0 || dark_ts <= 0 || now < dark_ts ||
@@ -3931,7 +3949,7 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
             g_unlock_arm_why = "cold start";
         }
     } else if (g_unlock_until_ms <= now_ms &&
-               ((touch_kick && now_ms - g_touch_arm_ms >= ASB_TOUCH_LIFT_GAP_MS) ||
+               ((touch_kick && now_ms - g_touch_arm_ms >= asb_touch_lift_gap_ms(profile_idx)) ||
                 ((lock_kick || launch_kick) &&
                  now_ms - g_launch_arm_ms >= ASB_LAUNCH_LIFT_GAP_MS))) {
         /* A foreground-app change and the lock press keep their short anti-chatter gap.
@@ -3942,7 +3960,7 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
          * app-switch, cold-start and lock paths, but buy at most one routine-touch lift in
          * the existing 20-second interaction window. Its timestamp is independent: a touch
          * must not suppress the app switch that follows it. */
-        if (touch_kick && now_ms - g_touch_arm_ms >= ASB_TOUCH_LIFT_GAP_MS) {
+        if (touch_kick && now_ms - g_touch_arm_ms >= asb_touch_lift_gap_ms(profile_idx)) {
             g_touch_arm_ms = now_ms;
             touch_arm = 1;
             g_unlock_arm_why = "touch";
@@ -3982,8 +4000,8 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
      * setting-off, warm-die and profile vetoes above cannot be bypassed by holding a finger
      * down. The two-second active cadence is shorter than the three-second window, and the
      * normal expiry/handback runs as soon as the touch stream stops. */
-    if (touch_active && profile_idx == PROFILE_BATTERY && g_unlock_until_ms > 0 &&
-        g_asb_cfg.unlock_lift_s > 0 && !thermal_cap && g_bhold_allow) {
+    if (touch_active && asb_unlock_touch_hold_ok(profile_idx) && g_unlock_until_ms > 0 &&
+        g_asb_cfg.unlock_lift_s > 0 && !thermal_cap) {
         long until = now_ms + (long)g_asb_cfg.unlock_lift_s * 1000L;
         if (until > g_unlock_until_ms) g_unlock_until_ms = until;
     }
@@ -4079,7 +4097,7 @@ static void asb_unlock_lift_apply(asb_profile_caps_t *caps) {
         if (!g_unlock_gpu_on) { g_unlock_gpu_on = 1; g_unlock_gpu_lifts++; }
     }
     int lvl = 0;
-    if (g_unlock_profile == PROFILE_BATTERY && g_asb_cfg.main_capacity_parity && !g_bjank_armed &&
+    if (asb_unlock_lift_profile_ok(g_unlock_profile) && g_asb_cfg.main_capacity_parity && !g_bjank_armed &&
         g_asb_cfg.unlock_lift_s > 0 && g_unlock_armed_ms > 0 &&
         asb_clock_ms(CLOCK_BOOTTIME) - g_unlock_armed_ms >= (long)g_asb_cfg.unlock_lift_s * 1000L &&
         g_cpu_all_count == 2 && g_cpu_policy_ids[0] >= 0 && g_cpu_policy_ids[1] >= 0 &&
@@ -5337,6 +5355,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
      * touches), wakes that did not lift and why the last one did not. */
     fprintf(f, "unlock_lift=%d\nunlock_lifts=%lu\nunlock_lift_skips=%lu\nunlock_lift_skip_why=%s\n",
             g_unlock_applied, g_unlock_lifts, g_unlock_skips, g_unlock_skip_why);
+    fprintf(f, "unlock_cool_body=%lu\n", g_unlock_cool_body);
     fprintf(f, "unlock_touch_lifts=%lu\nunlock_touch_defers=%lu\n",
             g_unlock_touch_lifts, g_unlock_touch_defers);
     asb_gl_state(f);
@@ -11490,14 +11509,25 @@ int main(int argc, char **argv) {
                 int _touch_active = metrics.misc.screen_on && !metrics.misc.camera_active &&
                                     g_touch_last_ts > 0 &&
                                     time(NULL) - g_touch_last_ts <= ASB_TOUCH_RECENT_S;
+                /* test44: a warm die on a cool body is the burst, not heat (fix160's rule).
+                 * The Ace 6 capture read the die at 55-63 C through ordinary use while its skin
+                 * sat at 30-38 C: 77 wakes and most routine touches were refused "warm" against
+                 * the 48 C comfort mark and drawn on the everyday ceilings. With a usable skin
+                 * more than 8 C under thermal_skin_c the die no longer refuses a lift; a thermal
+                 * cap still does, and no usable skin keeps the die gate. */
+                int _ul_die = asb_unlock_gate_die(metrics.therm.cpu_max_c, g_unlock_dark_c,
+                                                  g_unlock_dark_ts, time(NULL));
+                if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,
+                                                       metrics.therm.skin_temp_c,
+                                                       g_asb_cfg.thermal_skin_c)) {
+                    if (g_asb_cfg.bat_comfort_temp > 0 && _ul_die >= g_asb_cfg.bat_comfort_temp)
+                        g_unlock_cool_body++;
+                    _ul_die = 0;
+                }
                 int _ul = asb_unlock_lift_update(metrics.misc.screen_on, g_touch_kick,
                                                  _touch_active, g_lock_key_kick, _launch_kick,
                                                  asb_clock_ms(CLOCK_BOOTTIME), fsm.profile_idx,
-                                                 fsm.thermal_cap,
-                                                 asb_unlock_gate_die(metrics.therm.cpu_max_c,
-                                                                     g_unlock_dark_c,
-                                                                     g_unlock_dark_ts,
-                                                                     time(NULL)));
+                                                 fsm.thermal_cap, _ul_die);
                 /* Smart V8 (R3/A9): the two threads that draw, during the lift just decided -
                  * SystemUI and the launcher on a wake, the app on a switch or cold start. Given
                  * back when the window ends, off Smart, under a thermal cap/veto/cooldown. */
