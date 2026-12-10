@@ -632,7 +632,7 @@ const { chromium } = require('playwright');
   const b = await chromium.launch(); let bad = 0;
   for (const [theme, glass] of [['dark', 0], ['light', 0], ['dark', 1], ['light', 1]]) {
     const p = await b.newPage({ viewport: { width: 360, height: 760 } });
-    await p.goto('file://' + process.argv[2]);
+    await p.setContent(require('node:fs').readFileSync(process.argv[2], 'utf8'));
     await p.evaluate(([t, g]) => { if (t === 'light') document.documentElement.setAttribute('data-asb-theme', 'light'); if (g) document.documentElement.setAttribute('data-asb-glass', '1'); }, [theme, glass]);
     const tag = theme + '/' + (glass ? 'glass' : 'solid');
     for (const kind of ['save', 'open', 'reset']) {
@@ -1297,7 +1297,7 @@ const { chromium } = require('playwright');
   const b = await chromium.launch(); let bad = 0;
   for (const theme of ['dark', 'light']) for (const motion of ['no-preference', 'reduce']) {
     const p = await b.newPage({ viewport: { width: 320, height: 640 }, reducedMotion: motion });
-    await p.goto('file://' + process.argv[2]);
+    await p.setContent(require('node:fs').readFileSync(process.argv[2], 'utf8'));
     await p.evaluate(t => { if (t === 'light') document.documentElement.setAttribute('data-asb-theme', 'light'); }, theme);
     const r = await p.evaluate(() => {
       const q = id => document.getElementById(id), box = e => e.getBoundingClientRect();
@@ -16205,12 +16205,12 @@ const slice = (a, b) => { const i = h.indexOf(a); const j = h.indexOf(b, i); if 
   chk(!r.some(x => /^load_per_core|^memory_used_pct/.test(x)), 'loadavg rows next to PSI');
   const gpuFill = b.children.find(c => c.className === 'lvp-parts').children[4].children[1].children[0];
   chk(gpuFill && gpuFill.style.width === '11%', 'GPU bar is not busy x clock: ' + (gpuFill && gpuFill.style.width));
-  chk(/waited for the CPU, memory and storage/.test(note(b)) && /the load class above/.test(note(b)), 'PSI note: ' + note(b));
+  chk(/waited for the CPU, memory and storage/.test(note(b)) && /app class is Smart’s estimate/.test(note(b)), 'PSI note: ' + note(b));
   const old = Object.assign({}, psi); delete old.psi_cpu_some_avg10; delete old.gpu_clock_mhz;
   b = mk('div'); lviPressureRender(b, old, 'sload');
   const r2 = rows(b);
   chk(r2[0] === 'load_per_core=0.6' && r2[1] === 'memory_used_pct=61.0 %' && r2[3] === 'gpu_busy_pct=62.0 %', 'no-PSI rows: ' + r2);
-  chk(/no pressure stall information/.test(note(b)) && !/the load class above/.test(note(b)), 'no-PSI note: ' + note(b));
+  chk(/no pressure stall information/.test(note(b)) && !/app class is Smart’s estimate/.test(note(b)), 'no-PSI note: ' + note(b));
 })();
 /* 4. device page values and the Monitor snapshot of the GPU tile */
 (function () {
@@ -16319,7 +16319,8 @@ for(const key of ['apphint','sload']){
  lviPressureRender(box,d,key);
  if(key==='apphint'){
   if(box.children[0].textContent!=='Whole-system load · PSI and CPU/GPU')throw Error('system bar still uses the app-load title');
-  if(!box.children[box.children.length-1].textContent.includes('the load class above'))throw Error('basis distinction lost');
+  const note=box.children[box.children.length-1].textContent;
+  if(!note.includes('snapshot for the whole phone') || !note.includes('estimate for the foreground activity'))throw Error('basis distinction lost');
  }else if(box.children[0].textContent!=='Current system pressure')throw Error('Stock pressure title changed unexpectedly');
 }
 console.log('ok');
@@ -20583,6 +20584,26 @@ chk(/19° left before the limit/.test(find(box, 'lvh-insight')[0].textContent), 
 _lviHist['smart:cpu'].unshift({ t: now - 7 * 3600e3, n: 40, s: '40°C' }); _lviHistWin = 0;
 box = mk('div'); lviHistRender(box, 'cpu', 'green', []);
 chk(find(box, 'lvh-win').map(w => w.textContent).join(',') === '15 min,1 h,6 h,12 h', '12 h period: ' + find(box, 'lvh-win').map(w => w.textContent).join(','));
+
+/* App classes keep their tile colours when their ranking changes. Legacy labels also merge. */
+eval(cut('function lvAppView(', 'function asbMetricPaint(') + cut('function asbAppMetric(', '/* Vendor clamps'));
+function appHistory(rows) {
+  const panel = mk('div');
+  let t = now;
+  const samples = rows.map(([s, dt]) => { const sample = { t, n: null, s }; t += dt; return sample; });
+  lviHistCategories(panel, 'apphint', samples);
+  const items = find(panel, 'lvh-cat-item');
+  return Object.fromEntries(items.map(item => [item.children[1].textContent,
+    { color: item.children[0].style.background, pct: item.children[2].textContent }]));
+}
+const first = appHistory([['app:2', 24500], ['app:1', 3500], ['app:inferred', 100], ['heavy', 3000]]);
+const second = appHistory([['app:1', 24500], ['medium', 3500], ['app:inferred', 100], ['app:3', 3000]]);
+chk(first.medium.color === 'var(--fsm-moderate)' && second.medium.color === first.medium.color &&
+    first.light.color === 'var(--fsm-light)' && second.light.color === first.light.color &&
+    first['high · GPU'].color === first.heavy.color, 'app history colours changed with ranking or disagreed with the current class');
+chk(first['high · GPU'].pct === '<1%' && Object.values(first).reduce((sum, item) =>
+    sum + (item.pct.startsWith('<') ? 0 : parseInt(item.pct, 10)), 0) === 100, 'app history rounding was inconsistent');
+
 process.exit(bad ? 1 : 0);
 JS
 node "$T/t.js" "$H" || { echo "FAIL webui monitor history" >&2; exit 1; }
@@ -21887,19 +21908,19 @@ const fx = p => p.evaluate(() => ({ mode: _asbEffectsMode, why: _asbEffectsReaso
   let v = await fx(p);
   console.log('after 20 tab changes: ' + JSON.stringify(v));
   chk(v.mode === 'full' && v.red === 0 && v.w >= 3, 'ordinary tab changes turned the look reduced: ' + JSON.stringify(v));
+  const before = await p.evaluate(() => _asbResp.pages[asbNavCurrent()]?.lt || 0);
   /* Really slow frames: a 110 ms task in every frame. */
   await p.evaluate(() => { window.__busy = true; (function loop() { if (!window.__busy) return; const t = performance.now(); while (performance.now() - t < 110); requestAnimationFrame(loop); })(); });
   await p.evaluate(() => asbJankKick(true));
-  /* A sample is up to 30 counted frames (frames with a bridge call are not counted), so on a
-   * slow CI host the verdict can take longer than 5.5 s: wait for it, bounded. */
-  await p.waitForTimeout(5500);
+  /* The verdict and the observer callbacks can arrive at different times on a busy runner. */
   await p.waitForFunction(() => _asbEffectsMode === 'reduced' && !!asbJank.timer, null, { timeout: 25000, polling: 250 }).catch(() => {});
   v = await fx(p);
   chk(v.mode === 'reduced' && v.why === 'ui-jank' && v.red === 1 && v.timer, 'slow frames did not reduce the look: ' + JSON.stringify(v));
   /* Q4: the same slow frames are long tasks in the per-page responsiveness counters asbdiag gets. */
+  await p.waitForFunction(n => (_asbResp.pages[asbNavCurrent()]?.lt || 0) >= n + 10, before, { timeout: 20000, polling: 250 }).catch(() => {});
   const resp = await p.evaluate(() => { const at = asbNavCurrent(); return { at, types: _asbResp.types.join(), pg: _asbResp.pages[at] || null,
     line: asbUiHealthText().split('\n').filter(l => l.indexOf('resp_' + at + '=') === 0 || l.indexOf('jank=') === 0) }; });
-  chk(resp.types === 'longtask,event' && resp.pg && resp.pg.lt >= 10 && resp.pg.ltMax >= 100 && resp.pg.inp >= 1 && resp.line.length === 2 && /reduced=1 /.test(resp.line.join()), 'responsiveness counters: ' + JSON.stringify(resp));
+  chk(resp.types === 'longtask,event' && resp.pg && resp.pg.lt >= before + 10 && resp.pg.ltMax >= 100 && resp.pg.inp >= 1 && resp.line.length === 2 && /reduced=1 /.test(resp.line.join()), 'responsiveness counters: ' + JSON.stringify(resp));
   /* Quick frames again: back to full after the quiet period. */
   await p.evaluate(() => { window.__busy = false; asbJank.QUIET_MS = 1500; clearTimeout(asbJank.timer); asbJank.timer = 0; asbJankRecheckArm(); });
   await p.waitForTimeout(3500);
@@ -22173,7 +22194,7 @@ const manager = { spawn(cmd, args, opt, id) {
   ch.on('close', code => { if (buf) line(buf); const w = ctx[id]; if (w) w.emit('exit', code); });
 } };
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
-const until = async (f, ms) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await wait(20); return f(); };
+const until = async (f, ms = 10000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(20); return f(); };
 const setState = s => fs.writeFileSync(TMP + '/dev/.asb/state', s + '\n');
 /* 1. The loop alone, deterministic: `sleep` replaced by a log line and an optional hook. */
 const loop = (profile, hook, meterAt, romAt) => {
@@ -22210,20 +22231,21 @@ chk(r.status === 0 && r.stdout === '', 'an unwritable flag still ran the loop: '
   chk(ctx.lvStreamUsable(), 'stream not usable with spawn and an open Monitor');
   ctx.lvStreamStart(); ctx.lvStreamStart();
   chk(G('_lvStream').starts === 1 && spawned.length === 1, 'a second start while running');
-  await until(() => polled.length >= 2, 3000);
+  await until(() => polled.length >= 2);
   chk(polled.length >= 2 && polled[0].v === true && polled[0].p === false && polled[0].lb && polled[0].lb.state.stdout === 'state=MODERATE' && polled[0].lb.state.errno === 0, 'first frame: ' + JSON.stringify(polled[0]).slice(0, 200));
   chk(polled[0].on && polled[0].ends === 0, 'the frame was not painted while the shell still ran');
   chk(polled[0].lb.meter && polled[0].lb.rom && /rom_refresh=1/.test(polled[0].lb.rom.stdout), 'first frame lacks the due meter/ROM');
-  await until(() => G('_lvStream').ends >= 1, 4000); await wait(60);
+  await until(() => G('_lvStream').restarts >= 1);
   const S = G('_lvStream');
   chk(S.ends === 1 && S.restarts === 1 && S.starts === 2 && S.on, 'a finished stream did not start again: ' + JSON.stringify({ e: S.ends, r: S.restarts, s: S.starts, on: S.on }));
   chk(S.frames === 6 && S.used >= 6 && samples === polled.length, 'frames/painted/samples: ' + S.frames + '/' + S.used + '/' + samples);
   /* The meter/ROM of later frames are dropped on the page when the wall clock says they are not due. */
   chk(polled.slice(1, 6).every(x => !x.lb.meter) && polled.slice(1, 6).filter(x => x.lb.rom).length === 0, 'early meter/ROM were not dropped on the page');
   /* Newest frame wins while a pass runs. */
-  let release; vm.runInContext('_livePollRun = new Promise(function (ok) { globalThis.__rel = ok; })', ctx);
+  vm.runInContext('_livePollRun = new Promise(function (ok) { globalThis.__rel = ok; })', ctx);
   const n0 = polled.length, f0 = S.frames;
-  setState('state=HEAVY'); await until(() => G('_lvStream').frames >= f0 + 2, 3000);
+  setState('state=HEAVY');
+  chk(await until(() => G('_lvStream').frames >= f0 + 2), 'fewer than two frames arrived during the busy pass');
   chk(polled.length === n0, 'a frame was painted while a pass ran');
   vm.runInContext('__rel(); _livePollRun = null', ctx); await wait(200);
   chk(polled.length === n0 + 1 && polled[n0].lb.state.stdout === 'state=HEAVY', 'the newest frame was not painted once after the pass: ' + (polled.length - n0));
@@ -22235,15 +22257,18 @@ chk(r.status === 0 && r.stdout === '', 'an unwritable flag still ran the loop: '
   chk(spawned.length === sp0 + 1 && spawned[sp0].indexOf("rm -f '" + flag + "'") >= 0 && !fs.existsSync(local(flag)), 'Stop did not remove the flag with one spawned rm');
   chk(polled.length === n1 && !G('_lvStream').on && G('_lvStream').stops === 1, 'a frame after Stop');
   /* A profile switch stops the stream and asks for an immediate timed read. */
-  ctx.lvStreamStart(); await until(() => G('_lvStream').frames > S.frames, 2000);
+  const beforeSwitch = G('_lvStream').frames;
+  ctx.lvStreamStart();
+  chk(await until(() => G('_lvStream').frames > beforeSwitch), 'no frame arrived before the profile switch');
   const n2 = polled.length, f2 = G('_lvStream').frames;
-  vm.runInContext("_selectedProfile = 'smart'", ctx); setState('state=GAMING');
-  await until(() => !G('_lvStream').on, 3000);
+  vm.runInContext("_selectedProfile = 'smart'", ctx);
+  /* Deliver a frame at the profile boundary without depending on the shell's next sleep. */
+  ctx.lvStreamData('state=GAMING\n@@asb-frame:' + G('_lvStream').token + ':999\n');
   chk(!G('_lvStream').on && polled.length === n2 && sched[sched.length - 1] === 0, 'a profile switch did not stop the stream: ' + JSON.stringify(sched.slice(-2)));
   /* Hidden or closed: frames are dropped. */
   vm.runInContext("_selectedProfile = 'balanced'", ctx);
   ctx.lvStreamStart(); D.hidden = true; const n3 = polled.length;
-  await until(() => G('_lvStream').frames >= f2 + 3, 3000);
+  chk(await until(() => G('_lvStream').frames >= f2 + 3), 'fewer than three frames arrived while hidden');
   chk(polled.length === n3, 'a hidden page painted a frame');
   chk(!ctx.lvStreamUsable(), 'usable while hidden');
   D.hidden = false; ctx.lvStreamStop(); await wait(500);
@@ -23060,7 +23085,7 @@ const { chromium } = require('playwright');
   for (const w of [360, 412]) {
     const p = await b.newPage({ viewport: { width: w, height: 900 } });
     const errs = []; p.on('pageerror', e => errs.push(e.message));
-    await p.goto('file://' + process.argv[2]); await p.waitForTimeout(200);
+    await p.setContent(require('node:fs').readFileSync(process.argv[2], 'utf8')); await p.waitForTimeout(200);
     const r = await p.evaluate(() => {
       const R = e => e.getBoundingClientRect(), card = R(document.getElementById('rdOt'));
       const ctl = ['#rdOtSw', '#rdOtNs', '#rdOtKey', '#rdOtVal', '.ot-row .bfx-btn', '.ot-pair .bfx-btn:first-child', '.ot-pair .bfx-btn:last-child'].map(s => [s, R(document.querySelector(s))]);
