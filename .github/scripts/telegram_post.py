@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 
 BUGS_URL = 'https://t.me/KRILIKD/3'
@@ -254,7 +255,8 @@ def main():
         ok = code == '200'
         posted_id = str((body.get('result') or {}).get('message_id', '')) if ok else ''
         if not ok:
-            print('::warning::Telegram answered HTTP %s: %s' % (code, str(body.get('description', ''))[:200]))
+            # ::error:: so a lost post shows on the run page, not only inside the step log.
+            print('::error::the post did not reach Telegram (HTTP %s): %s' % (code or '000', str(body.get('description', ''))[:200]))
             explain_chat(token, chat, topic)
             return 0
     if ok:
@@ -285,16 +287,40 @@ def release_link(run_url):
 
 
 def upload(token, method, fields, file_field, path):
-    """multipart call with one file; returns (http code, parsed body). Never raises."""
-    cmd = ['curl', '-sS', '-o', 'tg_out.json', '-w', '%{http_code}']
+    """multipart call with one file; returns (http code, parsed body). Never raises.
+    test47 (10.12.2026): the runner could not reach Telegram once (HTTP 000) and the post was
+    lost behind a quiet warning. No answer, 429 and 5xx are now tried again, up to 4 times."""
+    waits = [int(x) for x in os.environ.get('TG_RETRY_WAITS', '10,30,60').split(',') if x.strip().isdigit()]
+    code, body = '', {}
+    for attempt in range(len(waits) + 1):
+        code, body, err = upload_once(token, method, fields, file_field, path)
+        if code == '200' or not (code in ('', '000', '429') or code.startswith('5')):
+            break
+        if attempt == len(waits):
+            break
+        wait = waits[attempt]
+        if code == '429':
+            wait = max(wait, int((body.get('parameters') or {}).get('retry_after', 0) or 0))
+        print('::warning::Telegram %s: HTTP %s%s - trying again in %d s (attempt %d of %d)'
+              % (method, code or '000', (' (' + err + ')') if err else '', wait, attempt + 2, len(waits) + 1))
+        time.sleep(wait)
+    return code, body
+
+
+def upload_once(token, method, fields, file_field, path):
+    cmd = ['curl', '-sS', '--connect-timeout', '20', '-o', 'tg_out.json', '-w', '%{http_code}']
     for k, v in fields.items():
         cmd += ['--form-string', '%s=%s' % (k, v)]
     cmd += ['-F', '%s=@%s' % (file_field, path), 'https://api.telegram.org/bot%s/%s' % (token, method)]
+    err = ''
     try:
-        code = subprocess.run(cmd, capture_output=True, text=True, timeout=180).stdout.strip()
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        code = p.stdout.strip()
+        # curl's own reason (connect, DNS, TLS); the token is cut out in case the URL is echoed.
+        err = (p.stderr or '').strip().splitlines()[-1][:160].replace(token, '***') if (p.stderr or '').strip() else ''
     except Exception as e:
         print('::warning::Telegram request failed: %s' % type(e).__name__)
-        return '', {}
+        return '', {}, type(e).__name__
     body = {}
     try:
         with open('tg_out.json', encoding='utf-8') as f:
@@ -302,7 +328,7 @@ def upload(token, method, fields, file_field, path):
         os.remove('tg_out.json')
     except Exception:
         pass
-    return code, body
+    return code, body, err
 
 
 def api(token, method, fields):
