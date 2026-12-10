@@ -1014,6 +1014,18 @@ static void test_energy_budget(void) {
         EXPECT(g_smart_budget_lean == 600 && rt4.alpha_battery_x1000 == 600, "80% at 15%/h short of 10 h → lean to its cap 0.6");
         EXPECT(rt4.budget_severity == 1, "the user's goal leans, it is not an emergency");
         g_budget_until_min = -1;
+        /* test44: the goal ends, the 4 h reserve guess takes over - its cap is 0.3 */
+        rt4.alpha_battery_x1000 = 0; asb_smart_apply_energy_budget(45, 0, 150, t1 + 8 * 1800, &rt4);
+        EXPECT(g_budget_src == BUD_RESERVE && g_smart_budget_lean == 300, "a goal that ended: the reserve guess holds the lean at 0.3");
+    }
+    /* test44 (Ace 6): no goal, no habit, 12.8 %/h on screen - the reserve guess alone never leans past 0.3 */
+    g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
+    {
+        asb_smart_runtime_t rt5 = {0};
+        for (int i = 0; i < 8; i++) { rt5.alpha_battery_x1000 = 0; asb_smart_apply_energy_budget(45 - i, 0, 128, t0 + i * 1800, &rt5); }
+        EXPECT(g_budget_src == BUD_RESERVE && g_budget_left_min < g_budget_need_min, "short of the 4 h reserve all along");
+        EXPECT(g_smart_budget_lean == 300 && rt5.alpha_battery_x1000 == 300, "the reserve guess leans at most 0.3");
+        EXPECT(rt5.budget_severity == 1, "a lean, not an emergency");
     }
     g_smart_budget_sev = 0; g_smart_budget_since = 0; g_smart_budget_lean = 0; g_smart_budget_eval_ts = 0;
 }
