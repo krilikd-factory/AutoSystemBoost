@@ -4974,8 +4974,12 @@ fail() { echo "FAIL fix223: $*"; exit 1; }
 # reading, the FSM's Battery exclusions, static profile frequencies and all other profiles
 # stay unchanged. No absolute frequency, new setting or Android/ColorOS API is introduced.
 grep -qF 'int touch_active,' "$G" || fail "continuous touch is absent from the lift update"
-grep -qF 'if (touch_active && profile_idx == PROFILE_BATTERY && g_unlock_until_ms > 0 &&' "$G" \
-  || fail "the hold is not Battery-only and already-armed-only"
+# test44 (Ace 6 log, "constant small lags" gone with ASB removed): Smart and Balanced hold an
+# armed lift with the finger too (levelled like Battery's after its own window); still
+# already-armed-only, never Performance, ended by a thermal cap.
+grep -qF 'if (touch_active && asb_unlock_touch_hold_ok(profile_idx) && g_unlock_until_ms > 0 &&' "$G" \
+  || fail "the hold is not per-profile and already-armed-only"
+grep -qF 'if (profile_idx == PROFILE_BATTERY) return g_bhold_allow;' "$G" || fail "Battery's per-app hold verdict is bypassed"
 grep -qF '_touch_active, g_lock_key_kick, _launch_kick,' "$G" || fail "the main loop does not pass continuous touch"
 grep -qF 'metrics.misc.screen_on && !metrics.misc.camera_active &&' "$G" || fail "the touch-active signal lost its screen/camera gates"
 grep -qF 'time(NULL) - g_touch_last_ts <= ASB_TOUCH_RECENT_S;' "$G" || fail "the hold is not bounded by the sampled touch clock"
@@ -4994,8 +4998,11 @@ for pin in 'continuous Battery scrolling expired after the original 3 s' \
            'touch-active alone started a Battery lift without an arm event' \
            'touch hold restarted a thermally cancelled Battery lift' \
            'touch hold bypassed the warm-start veto' \
-           'Smart gained the Battery continuous-touch hold' \
-           'Balanced gained the Battery continuous-touch hold'; do
+           'test44: a finger did not hold the Smart lift' \
+           'test44: the Smart hold outlived the finger' \
+           'test44: touch-active alone started a Smart lift' \
+           'test44: a finger did not hold the Balanced lift' \
+           'test44: Performance may hold a lift'; do
   grep -qF "$pin" "$S" || fail "missing runtime assertion: $pin"
 done
 echo "PASS: fix223 contract"
@@ -8934,7 +8941,8 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 G="$ROOT/src/asb_governor.c"
 fail() { echo "FAIL Battery hold learner: $*" >&2; exit 1; }
 for pin in \
-  'g_asb_cfg.unlock_lift_s > 0 && !thermal_cap && g_bhold_allow' \
+  'if (touch_active && asb_unlock_touch_hold_ok(profile_idx) && g_unlock_until_ms > 0 &&' \
+  'if (profile_idx == PROFILE_BATTERY) return g_bhold_allow;' \
   'asb_bhold_tick(&fsm, &metrics);' \
   '(g_bhold_allow || strcmp(pkg, "com.android.systemui") == 0)' \
   'battery_hold=%d\nbattery_hold_kept=%d'; do

@@ -5322,7 +5322,15 @@ awk '/asb_smart_media_guard_apply_caps\(&_effective_caps\);/{m=NR} /asb_unlock_l
 grep -q 'int calm = !metrics.misc.camera_active && !g_unlock_lift_now &&' "$G" || fail "calm cadence during a lift"
 grep -q '#define ASB_TOUCH_LIFT_GAP_MS 30000L' "$G" || fail "routine-touch 30 s gap missing"
 grep -q 'bat_comfort_temp + (touch_arm ? 0 : ASB_UNLOCK_WAKE_WARM_EXTRA_C)' "$G" || fail "wake lifts use the routine-touch warm veto"
-grep -q 'now_ms - g_touch_arm_ms >= ASB_TOUCH_LIFT_GAP_MS' "$G" || fail "routine touches still use the launch gap"
+grep -q 'now_ms - g_touch_arm_ms >= asb_touch_lift_gap_ms(profile_idx)' "$G" || fail "routine touches do not use the per-profile gap"
+grep -q '#define ASB_TOUCH_LIFT_GAP_SB_MS ASB_LAUNCH_LIFT_GAP_MS' "$G" || fail "test44: Smart/Balanced routine-touch gap is not the launch gap"
+grep -q 'return profile_idx == PROFILE_BATTERY ? ASB_TOUCH_LIFT_GAP_MS : ASB_TOUCH_LIFT_GAP_SB_MS;' "$G" || fail "test44: Battery lost its 30 s routine-touch gap"
+grep -q 'if (touch_active && asb_unlock_touch_hold_ok(profile_idx) && g_unlock_until_ms > 0 &&' "$G" || fail "test44: the finger hold is not per profile"
+# test44: a warm die on a cool body (fix160's rule) does not refuse a lift; a thermal cap still does.
+grep -q 'if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,' "$G" || fail "test44: the lift's warm veto ignores a cool body"
+grep -q 'fsm.thermal_cap, _ul_die);' "$G" || fail "test44: the cool-body die does not reach the update"
+grep -q 'unlock_cool_body=%lu' "$G" || fail "test44: cool-body lifts are not published"
+grep -q 'unlock_cool_body' "$ROOT/tools/asb_diag.sh" || fail "test44: asbdiag says nothing about cool-body lifts"
 grep -q 'g_unlock_touch_defers++;' "$G" || fail "deferred routine touches are not observable"
 grep -q 'A heartbeat refresh inside the unlock window keeps the lift' "$G" || fail "heartbeat refresh drops the lift"
 grep -q 'unlock_lift=%d\\nunlock_lifts=%lu\\nunlock_lift_skips=%lu\\nunlock_lift_skip_why=%s' "$G" || fail "state file"
@@ -5527,16 +5535,31 @@ int main(void) {
     DIE = 54; up(0, 0, 290000); up(1, 0, 291000);
     CHK(upa(1, 1, 1, 292000) == 0 && !strcmp(g_unlock_skip_why, "warm"), "a warm Battery touch armed");
     CHK(upa(1, 0, 1, 293000) == 0, "touch hold bypassed the warm-start veto"); DIE = 36;
-    /* Smart and Balanced keep the old fixed-length touch window: no permanent boost. */
+    /* test44 (Ace 6, "constant small lags"): Smart and Balanced hold a lift with the finger
+     * too, and take a routine touch after 5 s instead of 30 s; Battery keeps its 30 s gap. */
     up(0, 0, 300000); P = PROFILE_SMART; up(1, 0, 301000); up(1, 0, 304000);
     unsigned long ls = g_unlock_lifts;
     CHK(upa(1, 1, 1, 310000) == 1 && g_unlock_lifts == ls + 1, "Smart control touch did not arm");
     CHK(upa(1, 0, 1, 312000) == 1, "Smart control touch ended early");
-    CHK(upa(1, 0, 1, 313000) == 0, "Smart gained the Battery continuous-touch hold");
-    up(0, 0, 320000); P = PROFILE_BALANCED; up(1, 0, 321000); up(1, 0, 324000);
+    CHK(upa(1, 0, 1, 314000) == 1 && g_unlock_lifts == ls + 1, "test44: a finger did not hold the Smart lift");
+    CHK(upa(1, 0, 0, 316000) == 1 && up(1, 0, 318000) == 0, "test44: the Smart hold outlived the finger");
+    CHK(upa(1, 0, 1, 319000) == 0 && g_unlock_lifts == ls + 1, "test44: touch-active alone started a Smart lift");
+    CHK(up(1, 1, 320500) == 1 && g_unlock_lifts == ls + 2, "test44: a Smart flick 10 s after the last was deferred");
+    CHK(up(1, 0, 324000) == 0 && up(1, 1, 324500) == 0 && g_unlock_lifts == ls + 2, "test44: a Smart flick inside 5 s re-armed");
+    TC = 1; CHK(upa(1, 1, 1, 330000) == 0, "test44: a thermal cap let a Smart touch lift"); TC = 0;
+    up(0, 0, 340000); P = PROFILE_BALANCED; up(1, 0, 341000); up(1, 0, 344000);
     unsigned long ll = g_unlock_lifts;
-    CHK(upa(1, 1, 1, 330000) == 1 && g_unlock_lifts == ll + 1, "Balanced control touch did not arm");
-    CHK(upa(1, 0, 1, 333000) == 0, "Balanced gained the Battery continuous-touch hold");
+    CHK(upa(1, 1, 1, 350000) == 1 && g_unlock_lifts == ll + 1, "Balanced control touch did not arm");
+    CHK(upa(1, 0, 1, 353000) == 1 && g_unlock_lifts == ll + 1, "test44: a finger did not hold the Balanced lift");
+    up(0, 0, 360000); P = PROFILE_BATTERY; up(1, 0, 361000); up(1, 0, 364000);
+    unsigned long lbb = g_unlock_lifts;
+    up(1, 1, 365000);   /* the first touch after the wake is spent */
+    up(1, 0, 369000);
+    CHK(upa(1, 1, 0, 390000) == 1 && g_unlock_lifts == lbb + 2, "Battery control touch did not arm");
+    CHK(up(1, 0, 394000) == 0 && up(1, 1, 400000) == 0 && g_unlock_lifts == lbb + 2,
+        "test44: Battery lost its 30 s routine-touch gap");
+    CHK(asb_unlock_touch_hold_ok(PROFILE_PERFORMANCE) == 0, "test44: Performance may hold a lift");
+    P = PROFILE_SMART; up(0, 0, 402000);
     /* 4-cluster part: the prime slot Smart caps at 62% is lifted; the share is clamped to 100. */
     g_cpu_slot_hwmax[0] = 2265600; g_cpu_slot_hwmax[1] = 3148800; g_cpu_slot_hwmax[2] = 3302400;
     g_asb_cfg.unlock_lift_pct = 130;
@@ -5609,7 +5632,13 @@ int main(void) {
     up(0, 0, 520000); P = PROFILE_SMART; up(1, 0, 521000); g_now_ms = 530000;
     asb_profile_caps_t h7 = { { 1996800, 1862400, 0 }, { 0, 0, 0 }, 50, 32 };
     asb_unlock_lift_apply(&h7);
-    CHK(h7.cpu_max[1] == 3686400, "fix248: Smart's lift was levelled");
+    /* test44: Smart's finger may hold a lift now, so a lift past its own window is levelled
+     * like Battery's: main 2903040 -> table step 2745600, prime within 10 % of its capacity. */
+    CHK(h7.cpu_max[0] == 2903040 && h7.cpu_max[1] == 2668800, "test44: a held Smart lift was not levelled");
+    up(0, 0, 540000); P = PROFILE_SMART; up(1, 0, 541000); g_now_ms = 542000;
+    asb_profile_caps_t h8 = { { 1996800, 1862400, 0 }, { 0, 0, 0 }, 50, 32 };
+    asb_unlock_lift_apply(&h8);
+    CHK(h8.cpu_max[1] == 3686400, "test44: the first seconds of a Smart wake were levelled - that is the animation");
     /* fix271: an app whose measured Battery hold was released keeps every armed window - the
      * animation - but a finger no longer extends it past unlock_lift_s. */
     up(0, 0, 600000); P = PROFILE_BATTERY; up(1, 0, 601000); up(1, 0, 605000);
