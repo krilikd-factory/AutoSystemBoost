@@ -273,6 +273,10 @@ typedef status_t (*ports_vec_fn)(audio_port_role_t, audio_port_type_t,
 typedef audio_io_handle_t (*out_for_fx_fn)(const effect_descriptor_t*);
 // test44: the ringtone's stream default effect. Present with these signatures from Android 10
 // to 17; looked up like the rest, so a release without them only loses the session placement.
+// Usage 6 is the telephony ringtone. Its name changed between platform releases
+// (AUDIO_USAGE_NOTIFICATION_RINGTONE in older trees, AUDIO_USAGE_NOTIFICATION_TELEPHONY_RINGTONE later) while
+// the value stayed - the build tree must not decide which name compiles.
+static const audio_usage_t kAsbUsageRingtone = static_cast<audio_usage_t>(6);
 typedef status_t (*add_sdef_fn)(const char*, const android::String16&, const char*, int32_t,
                                 audio_usage_t, audio_unique_id_t*);
 typedef status_t (*rm_sdef_fn)(audio_unique_id_t);
@@ -601,7 +605,7 @@ static void ring_tick(const android::content::AttributionSourceState& as, int wo
             status_t ds = g_add_sdef("fe3199be-aed0-413f-87bb-11260eb63cf1",
                                      android::String16("asb_dsp"),
                                      "a5b10001-7e55-4c60-9f21-415342445352", /*priority=*/0,
-                                     AUDIO_USAGE_NOTIFICATION_RINGTONE, &id);
+                                     kAsbUsageRingtone, &id);
             if (ds == OK && id != AUDIO_UNIQUE_ID_ALLOCATE) {
                 g_ring_def = id;
                 // The option is "ringtone and notifications": notifications get the same
