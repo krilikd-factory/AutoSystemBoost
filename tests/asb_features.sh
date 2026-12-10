@@ -18644,7 +18644,10 @@ case "$(cat "$R/dsp_ring" 2>/dev/null)" in 'state=off '*) ;; *) f "E: dsp_ring o
 [ -e "$R/dsp_ring_def" ] && f 'E: the registration id outlived the registration'
 stop
 #    the leftover of a killed daemon: same audioserver -> removed, another one -> forgotten
-cp "$(command -v sleep)" "$T/audioserver"; "$T/audioserver" 30 & _asp=$!; _pids="$_pids $_asp"
+#    a script, not a copy of sleep: a multi-call coreutils (uutils) refuses to run as
+#    "audioserver"; a script's process name is its file name while it loops
+printf '#!/bin/sh\nwhile :; do sleep 1; done\n' > "$T/audioserver"; chmod 755 "$T/audioserver"
+"$T/audioserver" & _asp=$!; _pids="$_pids $_asp"; sleep 0.2
 mkdir -p "$T/ring_left"; echo 0 > "$T/ring_left/sdef_status"; echo "id=77 nid=78 audioserver=$_asp" > "$T/ring_left/dsp_ring_def"
 ring ring_left 'AutoSystemBoost ring-eq' 600 1
 until_j 'sdef add 0' || f 'E: no registration after a leftover'
