@@ -324,9 +324,16 @@ _stage5() {
   _e1f="$(sed -n 's/^smart_pkg_status=//p' "${ASB_STATE_FILE:-/dev/.asb/state}" 2>/dev/null | head -n 1 | tr -cd 'a-z_')"
   echo "s5|E1|smart_pkg_status=${_e1f:-none}|owner=asb_ltpo_apply"
   # E6: touch report rate - only a standard input node would do; vendor touchpanel paths are
-  # listed by name, never written.
-  _e6=none; for _f in /sys/devices/virtual/touch/touch_dev/report_rate /proc/touchpanel/game_switch_enable /proc/touchpanel/report_rate; do [ -e "$_f" ] && { _e6="$_f"; break; }; done
-  echo "s5|E6|node=$_e6|standard=$(case "$_e6" in /proc/touchpanel/*|none) echo no ;; *) echo maybe ;; esac)"
+  # listed by name, never written. test44 (a request for a touch sampling switch): newer oplus
+  # drivers use /proc/touchscreen (tp_report_rate) instead of /proc/touchpanel, so both trees'
+  # entry NAMES are listed (no values, at most 24) to learn what each phone offers.
+  _e6=none; for _f in /sys/devices/virtual/touch/touch_dev/report_rate "$PROC_ROOT/touchscreen/tp_report_rate" "$PROC_ROOT/touchpanel/game_switch_enable" "$PROC_ROOT/touchpanel/report_rate"; do [ -e "$_f" ] && { _e6="${_f#"$PROC_ROOT"}"; case "$_e6" in /sys/*) ;; *) _e6="/proc$_e6" ;; esac; break; }; done
+  _e6l=""; for _d in touchscreen touchpanel touchpanel0 touchpanel1; do
+    [ -d "$PROC_ROOT/$_d" ] || continue
+    _e6n="$(ls "$PROC_ROOT/$_d" 2>/dev/null | grep -E '^[a-z0-9_]{1,40}$' | head -n 24 | tr '\n' ',')"
+    _e6l="$_e6l$_d:${_e6n%,};"
+  done
+  echo "s5|E6|node=$_e6|standard=$(case "$_e6" in /proc/*|none) echo no ;; *) echo maybe ;; esac)|entries=${_e6l:-none}"
   return 0
 }
 
