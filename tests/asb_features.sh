@@ -20406,7 +20406,23 @@ case "$(e6 "$T/b")" in 's5|E6|node=/proc/touchpanel/game_switch_enable|standard=
 e6 "$T/a" | grep -q '3' && fail 'a value was printed'
 [ "$(cat "$T/a/touchscreen/tp_report_rate")" = 3 ] || fail 'the node was written'
 grep -n 'touchscreen\|touchpanel' "$ROOT/runtime/asb_readouts.sh" | grep -v '^[0-9]*: *#' | grep -q '> *"\$PROC_ROOT\|tee ' && fail 'the readout writes a touch node'
-echo "PASS readouts E6: the touch report node of either oplus tree is named, both trees' entry names are listed (names only, odd names dropped, at most 24), nothing is written"
+# E6b (test45, OnePlus 15: neither tree): the multi-touch input device (ABS_MT_POSITION_X, bit 53)
+# is found, its name, driver and attribute names (no values, odd and standard names dropped) are
+# given, and touch-like names under /proc, /sys/kernel and /dev are listed.
+S="$T/s"; mkdir -p "$S/sys/class/input/event3/device/capabilities" "$S/sys/class/input/event7/device/capabilities" \
+  "$S/sys/bus/spi/drivers/lx_ts" "$S/spi0" "$S/sys/kernel/touch_rate" "$S/proc/tp_debug" "$S/dev"
+printf '3\n' > "$S/sys/class/input/event3/device/capabilities/abs"
+printf '0 660800000000003\n' > "$S/sys/class/input/event7/device/capabilities/abs"
+printf 'lx ts!\n' > "$S/sys/class/input/event7/device/name"
+ln -s "$S/spi0" "$S/sys/class/input/event7/device/device"; ln -s "$S/sys/bus/spi/drivers/lx_ts" "$S/spi0/driver"
+echo 240 > "$S/spi0/report_rate"; : > "$S/spi0/game_mode"; : > "$S/spi0/uevent"; : > "$S/spi0/Odd Name"; mkdir "$S/spi0/power"
+: > "$S/dev/lx_touch"; : > "$S/dev/null"
+e6b() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV="$1/dev" sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6b|'; }
+[ "$(e6b "$S")" = 's5|E6b|input=lxts|driver=lx_ts|attrs=game_mode,report_rate|proc=tp_debug|sys_kernel=touch_rate|dev=lx_touch' ] || fail "E6b: $(e6b "$S")"
+[ "$(e6b "$T/c")" = 's5|E6b|input=none|driver=none|attrs=none|proc=none|sys_kernel=none|dev=none' ] || fail "E6b empty: $(e6b "$T/c")"
+e6b "$S" | grep -q 240 && fail 'E6b printed a value'
+[ "$(cat "$S/spi0/report_rate")" = 240 ] || fail 'E6b wrote the device'
+echo "PASS readouts E6: the touch report node of either oplus tree is named, both trees' entry names are listed (names only, odd names dropped, at most 24); E6b finds the multi-touch device by its capabilities and names its driver and attribute names plus touch-like names under /proc, /sys/kernel and /dev; no value is printed, nothing is written"
 )
 
 t_readouts_battery_b3() (
