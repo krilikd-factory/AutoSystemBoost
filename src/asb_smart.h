@@ -2006,6 +2006,12 @@ static int g_en_budget_plug = 0;
 #define ASB_SMART_BUDGET_STEP_S          1800
 #define ASB_SMART_BUDGET_LEAN_STEP       100
 #define ASB_SMART_BUDGET_LEAN_MAX        600
+/* test44 (Ace 6 log, "constant small lags"): with no goal and no plug habit the 4 h reserve is a
+ * guess made from the screen-on drain - at 12.8 %/h every charge under ~50 % fell short of it, the
+ * lean climbed to 0.6 by 33 % and the ceilings sat at the Battery profile's (cores at the ceiling
+ * in 39 of 41 screen-on polls). A guess leans at most 0.3; the user's own goal, the usual charge
+ * and a long day keep 0.6, and the emergency floor under 2 h is unchanged. */
+#define ASB_SMART_BUDGET_RESERVE_LEAN_MAX 300
 #define ASB_SMART_BUDGET_RESERVE_MIN     240
 #define ASB_SMART_BUDGET_HABIT_PCT       80
 #define ASB_SMART_BUDGET_UNTIL_MAX_MIN   (18 * 60)
@@ -2072,6 +2078,8 @@ static void asb_smart_apply_energy_budget(
     if (left > 99999) left = 99999;
     g_budget_need_min = need; g_budget_left_min = (int)left; g_budget_src = src;
     int eligible = battery_pct <= cap;
+    int lean_max = src == BUD_RESERVE ? ASB_SMART_BUDGET_RESERVE_LEAN_MAX : ASB_SMART_BUDGET_LEAN_MAX;
+    if (g_smart_budget_lean > lean_max) g_smart_budget_lean = lean_max;   /* a goal or habit that ended */
 
     /* the half-hour check: tighten a little, or give a step back */
     if (!g_smart_budget_eval_ts || (long)(now - g_smart_budget_eval_ts) >= ASB_SMART_BUDGET_STEP_S || now < g_smart_budget_eval_ts) {
@@ -2080,7 +2088,7 @@ static void asb_smart_apply_energy_budget(
             int step = (left * 4L < (long)need * 3L) ? 2 * ASB_SMART_BUDGET_LEAN_STEP : ASB_SMART_BUDGET_LEAN_STEP;
             int was = g_smart_budget_lean;
             g_smart_budget_lean += step;
-            if (g_smart_budget_lean > ASB_SMART_BUDGET_LEAN_MAX) g_smart_budget_lean = ASB_SMART_BUDGET_LEAN_MAX;
+            if (g_smart_budget_lean > lean_max) g_smart_budget_lean = lean_max;
             if (g_smart_budget_lean != was) g_budget_steps_up++;
         } else if (g_smart_budget_lean > 0 && (!eligible || left * 10L >= (long)need * ASB_SMART_PLUG_MARGIN_X10)) {
             g_smart_budget_lean -= ASB_SMART_BUDGET_LEAN_STEP;
