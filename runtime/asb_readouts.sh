@@ -355,6 +355,25 @@ _stage5() {
   _e6g() { ls "$1" 2>/dev/null | grep -iE 'touch|^tp_|_tp$|^tp$|lingxi|^ts_|^tsp' | grep -E '^[A-Za-z0-9_.-]{1,40}$' | head -n 12 | tr '\n' ',' | sed 's/,$//'; }
   _e6p="$(_e6g "$PROC_ROOT")"; _e6k="$(_e6g "$SYS_ROOT/kernel")"; _e6d="$(_e6g "$DEV_ROOT")"
   echo "s5|E6b|input=$_e6in|driver=$_e6dr|attrs=$_e6at|proc=${_e6p:-none}|sys_kernel=${_e6k:-none}|dev=${_e6d:-none}"
+  # E6c (test46, OnePlus 15: the input "touchpanel" has no parent with a driver - a virtual
+  # device made by the vendor module): where it sits in sysfs, which loaded modules and bus
+  # drivers speak of touch, and the entry names of a touch directory found under /proc. Names only.
+  _e6r=none; for _ev in "$SYS_ROOT"/class/input/event*; do
+    [ "$(head -c 64 "$_ev/device/name" 2>/dev/null | tr -cd 'A-Za-z0-9_.-')" = "$_e6in" ] || continue
+    _e6r="$(cd "$_ev/device" 2>/dev/null && pwd -P)"; _e6r="${_e6r#"$SYS_ROOT"}"
+    _e6r="$(printf '%s' "${_e6r:-none}" | tr -cd 'A-Za-z0-9_./:-' | cut -c1-120)"; break
+  done
+  _e6re='touch|^tp_|_tp_|_tp$|syna|goodix|focal|fts|nvt|novatek|ilitek|himax|lingxi|sec_ts|chipone|^ts_'
+  _e6m="$(ls "$SYS_ROOT/module" 2>/dev/null | grep -iE "$_e6re" | grep -E '^[A-Za-z0-9_.-]{1,48}$' | head -n 12 | tr '\n' ',' | sed 's/,$//')"
+  _e6bd=""; for _b in spi i2c platform; do
+    for _n in $(ls "$SYS_ROOT/bus/$_b/drivers" 2>/dev/null | grep -iE "$_e6re" | grep -E '^[A-Za-z0-9_.-]{1,48}$' | head -n 6); do _e6bd="$_e6bd$_b/$_n,"; done
+  done
+  _e6x=""; for _n in $(ls "$PROC_ROOT" 2>/dev/null | grep -iE 'touch|^tp_|_tp$|^tp$' | grep -E '^[A-Za-z0-9_.-]{1,40}$' | head -n 4); do
+    [ -d "$PROC_ROOT/$_n" ] || continue
+    _e6x="$_e6x$_n:$(ls "$PROC_ROOT/$_n" 2>/dev/null | grep -E '^[a-z0-9_]{1,40}$' | head -n 24 | tr '\n' ',' | sed 's/,$//');"
+  done
+  _e6bd="${_e6bd%,}"
+  echo "s5|E6c|path=$_e6r|modules=${_e6m:-none}|bus_drivers=${_e6bd:-none}|proc_dirs=${_e6x:-none}"
   return 0
 }
 
