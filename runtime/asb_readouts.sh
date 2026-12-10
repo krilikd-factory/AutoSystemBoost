@@ -329,8 +329,8 @@ _touch_device_attrs() (
     printf '%s\n' "$_name"
     _count=$((_count + 1))
     [ "$_count" -lt 24 ] || return 0
-    case "$_name" in touchpanel*|tp_*|oplus_*) ;; *) continue ;; esac
-    [ -d "$_entry" ] && [ ! -L "$_entry" ] || continue
+    case "$_name" in touch*|tp_*|oplus_*) ;; *) continue ;; esac
+    [ -d "$_entry" ] || continue
     for _child in "$_entry"/*; do
       [ -e "$_child" ] || continue
       _child_name="${_child##*/}"
@@ -342,26 +342,81 @@ _touch_device_attrs() (
   done
 )
 
-_touch_bound_devices() (
-  _count=0
+_touch_bus_drivers() (
   for _bus in spi i2c platform; do
     for _driver in "$SYS_ROOT/bus/$_bus/drivers/"*; do
       [ -d "$_driver" ] || continue
       _driver_name="${_driver##*/}"
       _touch_entry_name "$_driver_name" || continue
       printf '%s\n' "$_driver_name" | grep -iqE "$1" || continue
-      for _device in "$_driver/"*; do
-        [ -L "$_device" ] && [ -d "$_device" ] || continue
-        _device_name="${_device##*/}"
-        case "$_device_name" in bind|unbind|uevent|module) continue ;; esac
-        _touch_entry_name "$_device_name" || continue
-        _attrs="$(_touch_device_attrs "$_device" | tr '\n' ',' | sed 's/,$//')"
-        printf '%s/%s/%s:%s;' "$_bus" "$_driver_name" "$_device_name" "${_attrs:-none}"
-        _count=$((_count + 1))
-        [ "$_count" -lt 8 ] || return 0
-      done
+      printf '%s/%s\n' "$_bus" "$_driver_name"
     done
   done
+)
+
+_touch_bus_bindings() (
+  _count=0
+  while IFS=/ read -r _bus _driver; do
+    [ -n "$_driver" ] || continue
+    for _device in "$SYS_ROOT/bus/$_bus/drivers/$_driver/"*; do
+      [ -L "$_device" ] && [ -d "$_device" ] || continue
+      _name="${_device##*/}"
+      case "$_name" in bind|unbind|uevent|module) continue ;; esac
+      if [ "$1" = drivers ]; then
+        # A binding alias can contain punctuation we must omit. The driver name is safe.
+        printf '%s/%s\n' "$_bus" "$_driver"
+        _count=$((_count + 1))
+        break
+      fi
+      _touch_entry_name "$_name" || continue
+      _attrs="$(_touch_device_attrs "$_device" | tr '\n' ',' | sed 's/,$//')"
+      printf '%s/%s/%s:%s;' "$_bus" "$_driver" "$_name" "${_attrs:-none}"
+      _count=$((_count + 1))
+      [ "$_count" -lt 8 ] || return 0
+    done
+    [ "$_count" -lt 8 ] || return 0
+  done
+)
+
+_touch_named_interfaces() (
+  _count=0
+  for _root in class kernel devices/virtual; do
+    for _interface in "$SYS_ROOT/$_root/"*; do
+      [ -d "$_interface" ] || continue
+      _name="${_interface##*/}"
+      _touch_entry_name "$_name" || continue
+      printf '%s\n' "$_name" | grep -iqE "$1" || continue
+      _attrs="$(_touch_device_attrs "$_interface" | tr '\n' ',' | sed 's/,$//')"
+      printf '%s/%s:%s;' "$_root" "$_name" "${_attrs:-none}"
+      _count=$((_count + 1))
+      [ "$_count" -lt 6 ] || return 0
+    done
+  done
+)
+
+_touch_generic_hal_names() (
+  # Main VINTF manifests can declare a touch HAL without a touch-specific fragment.
+  # Only match qualified names, and never query the service manager or a HAL.
+  for _root in "$VENDOR_ROOT" "$ODM_ROOT"; do
+    _manifest="$_root/etc/vintf/manifest.xml"
+    [ -f "$_manifest" ] || continue
+    head -c 65536 "$_manifest" 2>/dev/null | awk '
+      BEGIN { RS = "<" }
+      /^!--/ { comment = !index($0, "-->"); next }
+      comment { if (index($0, "-->")) comment = 0; next }
+      /^hal([[:space:]]|>)/ { hal = 1; name = ""; next }
+      /^\/hal[[:space:]]*>/ { hal = 0 }
+      hal && /^name>/ {
+        name = substr($0, 6)
+        sub(/^[[:space:]]+/, "", name)
+        sub(/[[:space:]]+$/, "", name)
+        next
+      }
+      hal && name != "" && /^\/name[[:space:]]*>/ { print name; hal = 0 }
+      { name = "" }'
+  done | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$' |
+    grep -iE '\.' | grep -iE 'touch|(^|[_.-])tp([_.-]|$)' |
+    sort -u | head -n 8 | tr '\n' ',' | sed 's/,$//'
 )
 
 _touch_hal_manifests() (
@@ -448,7 +503,9 @@ _stage5() {
   _e6bd="${_e6bd%,}"
   echo "s5|E6c|path=$_e6r|modules=${_e6m:-none}|bus_drivers=${_e6bd:-none}|proc_dirs=${_e6x:-none}"
   # E6d: the virtual input node has no driver parent. Follow the actual bus bindings for names.
-  _e6bound="$(_touch_bound_devices "$_e6re|^tp([0-9.-]|$)|[.-]tp([.-]|$)")"
+  _e6match="$_e6re|^tp([0-9.-]|$)|[.-]tp([.-]|$)"
+  _e6drivers="$(_touch_bus_drivers "$_e6match")"
+  _e6bound="$(printf '%s\n' "$_e6drivers" | _touch_bus_bindings devices)"
   _e6manifests="$(_touch_hal_manifests)"
   _e6halfiles="$(printf '%s\n' "$_e6manifests" | sed 's|.*/||' | sort -u | tr '\n' ',' | sed 's/,$//')"
   _e6halnames="$(printf '%s\n' "$_e6manifests" | while IFS= read -r _manifest; do
@@ -456,6 +513,11 @@ _stage5() {
     head -c 16384 "$_manifest" 2>/dev/null | sed -n 's/.*<name>[[:blank:]]*\([^<]*\)<\/name>.*/\1/p'
   done | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$' | grep -iE 'touch|(^|[_.-])tp([_.-]|$)' | sort -u | head -n 8 | tr '\n' ',' | sed 's/,$//')"
   echo "s5|E6d|bound=${_e6bound:-none}|hal_manifests=${_e6halfiles:-none}|hal_names=${_e6halnames:-none}"
+  # E6e: field test47 returned no E6d matches. Check other static entry points for names.
+  _e6owner="$(printf '%s\n' "$_e6drivers" | _touch_bus_bindings drivers | tr '\n' ',' | sed 's/,$//')"
+  _e6controls="$(_touch_named_interfaces "$_e6match")"
+  _e6generic="$(_touch_generic_hal_names)"
+  echo "s5|E6e|bound_drivers=${_e6owner:-none}|sysfs=${_e6controls:-none}|manifest_hal_names=${_e6generic:-none}"
   return 0
 }
 
