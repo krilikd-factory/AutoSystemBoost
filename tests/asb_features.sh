@@ -18262,7 +18262,8 @@ extern "C" int __system_property_get(const char* name, char* value);
 #define PROP_VALUE_MAX 92
 namespace android {
 typedef int32_t status_t;
-enum { OK = 0, NO_ERROR = 0, NO_INIT = -19, DEAD_OBJECT = -32, INVALID_OPERATION = -38 };
+enum { OK = 0, NO_ERROR = 0, NO_INIT = -19, DEAD_OBJECT = -32, INVALID_OPERATION = -38, UNKNOWN_ERROR = -2147483647 - 1 };
+class String16 { public: explicit String16(const char* s) : mS(s ? s : "") {} std::string mS; };
 class RefBase {
   public:
     RefBase() : mRc(0) {}
@@ -18302,6 +18303,9 @@ struct AttributionSourceState { std::string packageName; int32_t uid = 0; int32_
 typedef int audio_io_handle_t;
 #define AUDIO_IO_HANDLE_NONE 0
 typedef enum { AUDIO_SESSION_OUTPUT_STAGE = -1, AUDIO_SESSION_OUTPUT_MIX = 0 } audio_session_t;
+typedef enum { AUDIO_USAGE_UNKNOWN = 0, AUDIO_USAGE_NOTIFICATION = 5, AUDIO_USAGE_NOTIFICATION_RINGTONE = 6 } audio_usage_t;
+typedef int audio_unique_id_t;
+#define AUDIO_UNIQUE_ID_ALLOCATE 0
 typedef enum { AUDIO_PORT_ROLE_SOURCE = 1 } audio_port_role_t;
 typedef enum { AUDIO_PORT_TYPE_MIX = 2 } audio_port_type_t;
 #define AUDIO_OUTPUT_FLAG_PRIMARY 0x2u
@@ -18324,6 +18328,11 @@ class AudioEffect : public RefBase {
     status_t setEnabled(bool on);
     status_t setParameter(effect_param_t* p);
     effect_descriptor_t descriptor() const;
+#ifdef FAKE_AUDIOCLIENT   /* test44: the daemon looks these up by their platform names */
+    static status_t addStreamDefaultEffect(const char* type, const String16& pkg, const char* uuid,
+                                           int32_t priority, audio_usage_t usage, audio_unique_id_t* id);
+    static status_t removeStreamDefaultEffect(audio_unique_id_t id);
+#endif
   private:
     int mGen = -1;
 };
@@ -18440,6 +18449,20 @@ status_t AudioSystem::listAudioPorts(audio_port_role_t, audio_port_type_t, unsig
     *num = n;
     return OK;
 }
+/* test44: the ringtone's stream default effect. $ASB_FAKE/sdef_status answers (default -38, a
+ * release that refuses it, so the older placements keep their cases); ids count from 100. The
+ * journal names the usage, the package and the last two digits of the type and impl uuids. */
+status_t AudioEffect::addStreamDefaultEffect(const char* type, const String16& pkg, const char* uuid,
+                                             int32_t, audio_usage_t usage, audio_unique_id_t* id) {
+    static int next = 100;
+    int st = knob("sdef_status", -38);
+    size_t tl = type ? strlen(type) : 0, ul = uuid ? strlen(uuid) : 0;
+    jr("sdef add %d usage %d pkg %s t %s u %s", st, (int)usage, pkg.mS.c_str(),
+       tl >= 2 ? type + tl - 2 : "-", ul >= 2 ? uuid + ul - 2 : "-");
+    if (st == 0 && id) { std::lock_guard<std::mutex> l(g_mu); *id = next++; }
+    return st;
+}
+status_t AudioEffect::removeStreamDefaultEffect(audio_unique_id_t id) { jr("sdef remove %d", (int)id); return OK; }
 status_t AudioEffect::setParameter(effect_param_t* p) { int32_t v; memcpy(&v, p->data + sizeof(int32_t), sizeof(v)); jr("param %d", v); return OK; }
 audio_io_handle_t AudioSystem::getOutputForEffect(const effect_descriptor_t*) { std::lock_guard<std::mutex> l(g_mu); jr("out_for_fx %d", g_io); return g_io; }
 #ifndef FAKE_NO_EVENTS
@@ -18479,7 +18502,7 @@ CXF="-std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -I$H"
 # shellcheck disable=SC2086
 "$CXX" $CXF -fPIC -shared -Wl,-soname,libaudioclient.so -o "$T/lib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
   && "$CXX" $CXF -fPIC -shared -DFAKE_NO_EVENTS -Wl,-soname,libaudioclient.so -o "$T/nolib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
-  && "$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_DSP_RING_FILE='"dsp_ring"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
+  && "$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_DSP_RING_FILE='"dsp_ring"' -DASB_DSP_RING_DEF_FILE='"dsp_ring_def"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
   || { echo "FAIL dsp attach events: the daemon does not build on the host" >&2; exit 1; }
 # start NAME LIBDIR [SET_STATUS] - DSP on, +6 dB, all outputs
 start() {
@@ -18592,6 +18615,56 @@ case "$(cat "$R/dsp_ring" 2>/dev/null)" in state=eq_needs_rebuild*) ;; *) f "D: 
 kill -USR1 "$PID"; sleep 1
 [ "$(cnt 'set 0 io 37')" = 1 ] || f 'D: an older library is created again on every look'
 stop
+# -- E. test44 (OnePlus 15 report: stage=-19 set=-19 on a PRIMARY|FAST output): the ringtone is
+#    registered once as the ringtone stream's default effect (usage 6, the ringtone uuid), the
+#    audio policy puts it on each ringtone track's own session. No output stage, no session 0,
+#    nothing pushed; a gain change reaches the next ringtone without a new registration; off
+#    removes it; an audioserver death registers again; a leftover from a killed daemon in the
+#    same audioserver is removed at start, one from an earlier audioserver only forgotten.
+mkdir -p "$T/ring_ses"; echo 0 > "$T/ring_ses/sdef_status"
+ring ring_ses 'AutoSystemBoost ring-eq' 600 1
+until_j 'sdef add 0' || f "E: the ringtone was not registered as the stream default: $(tr '\n' ';' < "$R/journal")"
+grep -q 'sdef add 0 usage 6 pkg asb_dsp t f1 u 52' "$R/journal" || f "E: registration arguments: $(grep sdef "$R/journal" | tr '\n' ';')"
+grep -q 'sdef add 0 usage 5 pkg asb_dsp t f1 u 52' "$R/journal" || f "E: notifications were not registered too: $(grep sdef "$R/journal" | tr '\n' ';')"
+sleep 0.5
+grep -q 'ses -1' "$R/journal" && f 'E: the output stage was still tried'
+grep -q 'io 37 ses 0' "$R/journal" && f 'E: a session-0 ringtone instance was still tried'
+grep -q 'param 295' "$R/journal" && f 'E: a tag was pushed although nobody holds the instance'
+[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=0 gain_mb=600 eq=speaker via=session' ] || f "E: dsp_ring: $(cat "$R/dsp_ring" 2>/dev/null)"
+[ "$(cat "$R/dsp_ring_def" 2>/dev/null)" = 'id=100 nid=101 audioserver=0' ] || f "E: the registration ids are not kept: $(cat "$R/dsp_ring_def" 2>/dev/null)"
+echo 300 > "$R/props/persist.asb.dsp.ring_gain_mb"; kill -USR1 "$PID"; sleep 1
+[ "$(cnt 'sdef add')" = 2 ] || f "E: a gain change registered again ($(cnt 'sdef add') registrations)"
+[ "$(cat "$R/dsp_ring" 2>/dev/null)" = 'state=on io=0 gain_mb=300 eq=speaker via=session' ] || f "E: dsp_ring after +3 dB: $(cat "$R/dsp_ring" 2>/dev/null)"
+cmd die; sleep 1.5
+[ "$(cnt 'sdef add 0 usage 6')" = 2 ] || f "E: not registered again after audioserver died ($(cnt 'sdef add 0 usage 6'))"
+grep -q 'sdef remove' "$R/journal" && f 'E: a registration that died with audioserver was removed'
+echo 0 > "$R/props/persist.asb.dsp.ring_gain_mb"; echo 0 > "$R/props/persist.asb.dsp.ring_eq"; kill -USR1 "$PID"; sleep 1
+grep -q 'sdef remove 102' "$R/journal" && grep -q 'sdef remove 103' "$R/journal" || f "E: turning the option off did not remove both registrations: $(grep sdef "$R/journal" | tr '\n' ';')"
+case "$(cat "$R/dsp_ring" 2>/dev/null)" in 'state=off '*) ;; *) f "E: dsp_ring off: $(cat "$R/dsp_ring" 2>/dev/null)" ;; esac
+[ -e "$R/dsp_ring_def" ] && f 'E: the registration id outlived the registration'
+stop
+#    the leftover of a killed daemon: same audioserver -> removed, another one -> forgotten
+cp "$(command -v sleep)" "$T/audioserver"; "$T/audioserver" 30 & _asp=$!; _pids="$_pids $_asp"
+mkdir -p "$T/ring_left"; echo 0 > "$T/ring_left/sdef_status"; echo "id=77 nid=78 audioserver=$_asp" > "$T/ring_left/dsp_ring_def"
+ring ring_left 'AutoSystemBoost ring-eq' 600 1
+until_j 'sdef add 0' || f 'E: no registration after a leftover'
+grep -q 'sdef remove 77' "$R/journal" && grep -q 'sdef remove 78' "$R/journal" || f "E: the leftover registrations were not removed: $(grep sdef "$R/journal" | tr '\n' ';')"
+[ "$(cat "$R/dsp_ring_def" 2>/dev/null)" = "id=100 nid=101 audioserver=$_asp" ] || f "E: dsp_ring_def after the leftover: $(cat "$R/dsp_ring_def" 2>/dev/null)"
+stop
+mkdir -p "$T/ring_stale"; echo 0 > "$T/ring_stale/sdef_status"; echo "id=55 nid=56 audioserver=1" > "$T/ring_stale/dsp_ring_def"
+ring ring_stale 'AutoSystemBoost ring-eq' 600 1
+until_j 'sdef add 0' || f 'E: no registration after a stale id'
+grep -q 'sdef remove 55' "$R/journal" && f 'E: an id from another audioserver was removed (it could belong to someone else now)'
+stop
+kill "$_asp" 2>/dev/null; wait "$_asp" 2>/dev/null
+#    a refused registration (a library from before test44): the output stage, then session 0
+mkdir -p "$T/ring_none"; echo -22 > "$T/ring_none/sdef_status"; echo -19 > "$T/ring_none/stage_status"
+ring ring_none 'AutoSystemBoost ring-eq' 600 1
+sleep 1
+grep -q 'sdef add -22' "$R/journal" || f 'E: the registration was not tried first'
+grep -q 'set -19 io 37 ses -1 u 52' "$R/journal" || f 'E: the output stage was not tried after a refused registration'
+case "$(cat "$R/dsp_ring" 2>/dev/null)" in 'state=on io=37 '*' via=mix') ;; *) f "E: fallback after a refused registration: $(cat "$R/dsp_ring" 2>/dev/null)" ;; esac
+stop
 if [ "$fail" = 0 ]; then
   echo "PASS dsp attach events: the wait ends within 1 s of an event, a death or SIGUSR1 (any thread), folds bursts, spaces storms, backs off by time ($(printf '%s' "$o" | tr '\n' ' ')); the real daemon answers an output change in ${la} ms with a policy look only, re-creates ${ld} ms after audioserver's death, removes its callback with the DSP off, ends a back-off on the next event (${l} ms), and is the old daemon where libaudioclient lacks the callbacks"
 fi
@@ -18640,6 +18713,19 @@ case "$(w ring_on shared)" in "where=stranded eff=AudioOut_25 "*" ring=shared ri
 [ "$(w ring_mop plain)" = "$(w ring_off plain)" ] || f "music_on_primary changed the line: $(w ring_mop plain)"
 [ "$(w ring_off ok)" = "where=stranded eff=AudioOut_25 eff_type=MIXER play=AudioOut_9D play_type=MIXER play_rate=96000" ] || f "without the option the first instance is the music's: $(w ring_off ok)"
 [ "$(w ring_on missing_dump)" = "where=none ring=moved ring_th=AudioOut_25" ] || f "no dump: $(w ring_on missing_dump)"
+# test44: the ringtone registered as the ringtone stream's default effect (via=session, io=0) sits
+# on the ringtone track's own session. No ring thread is checked, and an ASB instance on a
+# ringtone's session on the (earlier) primary thread is not taken for the music effect.
+printf 'state=on io=0 gain_mb=600 eq=speaker via=session\n' > "$T/ring_ses"
+[ -z "$(ASB_DSP_RING_STATE="$T/ring_ses" asb_dsp_live_ring_thread)" ] || f "via=session named a ring thread"
+{
+  printf '%s\n' "Output thread 0xa, name AudioOut_D, tid 1, type 0 (MIXER):" "  Standby: no" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)" "  1 Effect Chains" "    1 effects for session 561"
+  fx 10
+  printf '%s\n' "Output thread 0xb, name AudioOut_25, tid 2, type 0 (MIXER):" "  Standby: no" "  Sample rate: 48000 Hz" "  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)" "  1 Effect Chains" "    2 effects for session 0"
+  fx 20
+} > "$T/ses"
+o="$(ASB_DSP_RING_STATE="$T/ring_ses" asb_dsp_live_where "$T/ses" speaker)"
+[ "$o" = "where=on_music eff=AudioOut_25 eff_type=MIXER play=AudioOut_25 play_type=MIXER play_rate=48000" ] || f "a ringtone's own ASB instance was taken for the music effect: $o"
 
 # The follow look, with the framework stubbed (the dump switches once the attacher restarts).
 run() { # $1 dump before the restart, $2 dump after
@@ -18748,6 +18834,18 @@ printf '%s\n' "$o" | grep -qF 'set=-22 init=-22 en=- - refused at set: AudioFlin
 # test43: the field line (stage tried first, then session 0) names both refusals.
 o="$(ring_diag 'state=create_failed stage=-19 set=-19 init=-19 io=13 gain_mb=600 eq=- via=mix')"
 printf '%s\n' "$o" | grep -qF 'create step codes stage=-19 set=-19 init=-19 en=- - refused at set: AudioFlinger allows one session-0 effect chain across outputs and the music output holds it; the output stage refused too (stage=-19' || f "asbdiag stage+set refusal: $o"
+printf '%s\n' "$o" | grep -qF 'on a primary output with a fast mixer Android lets only hardware effects onto the output stage' || f "asbdiag still blames the library or a reboot for stage=-19 (test43 OnePlus 15 field): $o"
+# test44: the ringtone registration is tried first; its refusal is named, and the placement it
+# makes is explained.
+o="$(ring_diag 'state=create_failed session=-22 stage=-19 set=-19 init=-19 io=13 gain_mb=600 eq=- via=mix')"
+printf '%s\n' "$o" | grep -qF 'create step codes session=-22 stage=-19 set=-19 init=-19' || f "asbdiag session= code: $o"
+printf '%s\n' "$o" | grep -qF 'the ringtone registration was refused (session=-22' || f "asbdiag session refusal: $o"
+o="$(ring_diag 'state=on io=0 gain_mb=600 eq=speaker via=session')"
+printf '%s\n' "$o" | grep -qF "registered as the ringtone stream's default effect" || f "asbdiag via=session: $o"
+printf '%s\n' "$o" | grep -q '^DEG ' && f "asbdiag holds a working session placement in part: $o"
+grep -q '_ZN7android11AudioEffect22addStreamDefaultEffectEPKcRKNS_8String16ES2_i13audio_usage_tPi' "$SRC" || f "attacher does not look up addStreamDefaultEffect"
+grep -q 'AudioEffect::addStreamDefaultEffect\|AudioEffect::removeStreamDefaultEffect' "$SRC" && f "attacher links the stream default calls by name"
+grep -q 'AUDIO_USAGE_NOTIFICATION_RINGTONE, &id);' "$SRC" || f "attacher does not register for the ringtone usage"
 o="$(ring_diag 'state=create_failed stage=0 set=0 init=0 en=-38 io=13 gain_mb=600 eq=- via=stage')"
 printf '%s\n' "$o" | grep -qF 'stage=0 set=0 init=0 en=-38 - refused at setEnabled' || f "asbdiag stage path en=: $o"
 o="$(ring_diag 'state=create_failed set=0 init=0 io=13 gain_mb=600')"
