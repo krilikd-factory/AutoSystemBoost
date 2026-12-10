@@ -4837,6 +4837,12 @@ if [ "$_sf_bad" = 1 ]; then
   if [ -n "$_sf_who" ]; then
     NOTE "  likely culprit ($_sf_how): $_sf_who"
     case "$_sf_who" in
+      # test44 (OP15 log): "[timerfd] (833x), qcom_rx_wakelock, qrtr_ws_srv" was explained as modem
+      # signalling - the qrtr pattern matched the third name. [timerfd] is the wakeup source of a
+      # timer watched through epoll with EPOLLWAKEUP (Android's alarm service and some daemons);
+      # when it leads, the scheduled wake-ups are the story, not the radio.
+      '[timerfd]'*)
+        NOTE "  -> timers: [timerfd] is a wake-up timer watched by a system service (Android's alarm service is the usual one) - scheduled wake-ups, not the radio; the wake-up alarms list in the report names the apps behind them" ;;
       *bluetooth*|*qup_uart*|*hci*|*btpower*)
         NOTE "  -> Bluetooth: a connected device (watch, band, earbuds) keeps the BT link and its UART busy; check it with that device disconnected for a night" ;;
       qrtr*|*' qrtr'*)
