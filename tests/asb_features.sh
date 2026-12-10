@@ -21712,7 +21712,12 @@ o="$(hint 'qrtr_ws_srv' 1)"; case "$o" in *'modem signalling (qrtr)'*'already on
 o="$(hint 'IPA_WS' 0)"; case "$o" in *'mobile data'*) ;; *) fail "IPA lost its mobile data hint: $o" ;; esac
 o="$(hint 'rmnet_ipa' 0)"; case "$o" in *'mobile data'*) ;; *) fail "rmnet lost its mobile data hint: $o" ;; esac
 o="$(hint 'wlan_wake' 0)"; case "$o" in *'Wi-Fi'*) ;; *) fail "wlan lost its Wi-Fi hint: $o" ;; esac
-echo "PASS asbdiag qrtr hint: modem signalling named, screen-off LTE suggested only when off, other hints unchanged"
+# test44 (OP15): [timerfd] led and qrtr was third - the explanation followed the third name.
+o="$(hint '[timerfd] (833x), qcom_rx_wakelock (429x), qrtr_ws_srv[68:1] (300x)' 1)"
+case "$o" in *'-> timers: [timerfd]'*'not the radio'*) ;; *) fail "timerfd lead: $o" ;; esac
+case "$o" in *modem*) fail "timerfd lead still called modem signalling: $o" ;; esac
+o="$(hint 'qrtr_ws_srv (300x), [timerfd] (20x)' 1)"; case "$o" in *'modem signalling (qrtr)'*) ;; *) fail "qrtr lead with timerfd behind: $o" ;; esac
+echo "PASS asbdiag qrtr hint: modem signalling named, screen-off LTE suggested only when off, a leading [timerfd] explained as timers, other hints unchanged"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
