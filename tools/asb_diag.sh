@@ -2603,6 +2603,37 @@ _dsp_ring_st="$(cat "${ASB_DSP_RING_STATE:-/dev/.asb/dsp_ring}" 2>/dev/null | he
 NOTE "dsp_ring = $(cfg dsp_ring)  ·  live gain mB: $(gp persist.asb.dsp.ring_gain_mb)  ·  attacher: ${_dsp_ring_st:-no state (attacher predates the option or has not run)}"
 # Issue #29: the ringtone role - the loudspeaker's own EQ whatever the music plays on.
 NOTE "  ringtone EQ: ring_eq=$(gp persist.asb.dsp.ring_eq)  ·  requested mB: $(gp persist.asb.dsp.ring_requested_mb)  ·  speaker bands mB: $(gp persist.asb.dsp.spk_eq_b0_gain_mb)/$(gp persist.asb.dsp.spk_eq_b1_gain_mb)/$(gp persist.asb.dsp.spk_eq_b2_gain_mb)"
+# V66 test50: density (dsp_ring=full) - a gentle compressor in the ringtone role; the library
+# must carry asb_ring_body_v1 (asb_dsp_core.h), an older one ignores it and keeps the speaker EQ.
+if [ "$(cfg dsp_ring)" = full ]; then
+  _drb_lib=""
+  for _drb_c in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+    [ -f "$_drb_c" ] && { _drb_lib="$_drb_c"; break; }
+  done
+  if [ -n "$_drb_lib" ] && grep -aq 'asb_ring_body_v1=' "$_drb_lib" 2>/dev/null; then
+    _drb_cap="the DSP library has it"
+  else
+    _drb_cap="the DSP library predates it - rebuilt DSP library needed, the speaker EQ still works"
+  fi
+  [ "$(gp persist.asb.dsp.ring_body_requested)" = 1 ] && [ "$(gp persist.asb.dsp.ring_body)" != 1 ] && _drb_cap="$_drb_cap; held off while the phone is hot"
+  NOTE "  ringtone density: ring_body=$(gp persist.asb.dsp.ring_body) requested=$(gp persist.asb.dsp.ring_body_requested) - 3:1 above -18 dBFS, +6 dB make-up; $_drb_cap"
+fi
+# V66 test50, experimental: the maker's music effect (OplusAudioX) on ringtones/notifications.
+# The attacher writes /dev/.asb/dsp_ring_vendor: state=on|partial:..|refused:..|no_call|off.
+_drv_st="$(cat "${ASB_DSP_RING_VENDOR_STATE:-/dev/.asb/dsp_ring_vendor}" 2>/dev/null | head -n 1)"
+if [ "$(cfg dsp_ring_vendor)" = on ] || [ -n "$_drv_st" ]; then
+  _drv_u="$(gp persist.asb.dsp.ring_vendor_uuid)"
+  case "$_drv_st" in
+    state=on\ *) _drv_v="registered for the ringtone and notification streams" ;;
+    state=partial:*) _drv_v="registered for one stream only (${_drv_st%% uuid=*})" ;;
+    state=refused:*) _drv_v="the audio policy refused it (${_drv_st%% uuid=*}) - tried again on the next change or in 5 min" ;;
+    state=no_call\ *) _drv_v="this Android has no stream default call" ;;
+    state=off\ *|'') [ -n "$_drv_u" ] && _drv_v="published, the attacher has not answered (attacher predates it or has not run)" || _drv_v="off" ;;
+    *) _drv_v="$_drv_st" ;;
+  esac
+  [ "$(cfg dsp_ring_vendor)" = on ] && [ -z "$_drv_u" ] && _drv_v="not published: the phone's audio effects configuration does not list the maker's effect"
+  NOTE "  maker effect on ringtone (experimental): dsp_ring_vendor=$(cfg dsp_ring_vendor) uuid=${_drv_u:--} - $_drv_v"
+fi
 case "$_dsp_ring_st" in
   *" eq=speaker"*) NOTE "  ringtone: the library has the ringtone role - the loudspeaker's EQ, extra gain on the loudspeaker only, nothing in a call" ;;
   *" eq=media"*) NOTE "  ringtone: the library predates the ringtone role - ringtones get the music output's EQ; rebuild the DSP library (Build DSP AIDL) for the speaker EQ" ;;

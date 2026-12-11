@@ -983,8 +983,12 @@
       "name": "Önbellekteki uygulamaları dondur"
     },
     "dsp_ring": {
-      "desc": "Yukarıdaki «DSP ses yükseltme» gerekir. Telefonun hoparlöründeki zil sesleri, bildirimler ve sistem sesleri. Hoparlör EQ, müzik USB DAC veya Bluetooth üzerinden çalarken bile onlara hoparlörün kendi EQ bantlarını verir; +3 veya +6 dB bunun üstüne o kadar kazanç ekler. Müzik kendi çıkışının EQ'sunu korur, aramalar asla işlenmez ve ASB Android'in sesi nerede çaldığını değiştirmez. Telefon sıcakken ek kazanç kaldırılır; sınırlayıcı bozulmayı önler. Hoparlör EQ yeniden derlenmiş DSP kütüphanesi gerektirir; eskisiyle +3/+6 dB önceki gibi, müziğin EQ'suyla çalışır.",
+      "desc": "Yukarıdaki «DSP ses yükseltme» gerekir. Telefonun hoparlöründeki zil sesleri, bildirimler ve sistem sesleri. Hoparlör EQ, müzik USB DAC veya Bluetooth üzerinden çalarken bile onlara hoparlörün kendi EQ bantlarını verir; +3 veya +6 dB bunun üstüne o kadar kazanç ekler. Müzik kendi çıkışının EQ'sunu korur, aramalar asla işlenmez ve ASB Android'in sesi nerede çaldığını değiştirmez. Telefon sıcakken ek kazanç kaldırılır; sınırlayıcı bozulmayı önler. Hoparlör EQ yeniden derlenmiş DSP kütüphanesi gerektirir; eskisiyle +3/+6 dB önceki gibi, müziğin EQ'suyla çalışır. EQ + yoğunluk yumuşak bir kompresör ekler (−18 dB üstünde 3:1, +6 dB telafi): zil sesinin sessiz bölümleri ve alt-orta frekansları yüksek bölümlere yaklaşır; müziğin telefonun kendi medya efektiyle çalınışına daha yakın olur. Hoparlörü yapabileceğinden daha pes çaldırmaz; telefon ısınınca kaldırılır.",
       "name": "DSP Zil sesi ve bildirimler"
+    },
+    "dsp_ring_vendor": {
+      "name": "Zil sesinde üretici efekti (deneysel)",
+      "desc": "Deneysel. DSP Ses Yüksekliği gerekir. Üreticinin kendi müzik efektini (OnePlus, OPPO ve realme'de OplusAudioX) zil sesi ve bildirimlere de uygular: hoparlördeki müzik bu efekti alır, zil sesi almaz; bu yüzden zil aynı şarkıdan daha ince duyulur. Yalnızca telefonun ses yapılandırması efekti listeliyorsa açılır; üreticinin varsayılanlarıyla çalışır, sonuç telefona bağlıdır. Aramalara ve müziğe dokunmaz."
     },
     "anim_window": {
       "name": "Pencere animasyonları",
@@ -3815,6 +3819,7 @@
     },
     "dsp_ring": {
       "eq": "Hoparlör EQ",
+      "full": "EQ + yoğunluk",
       "3": "+3 dB",
       "6": "+6 dB"
     },
@@ -5240,7 +5245,8 @@
   "bt_vd_applied": "uygulandı",
   "bt_vd_active": "zaten etkin",
   "bt_vd_kept": "olduğu gibi bırakıldı",
-  "bt_vd_lower": "maksimumun altında", "bt_vd_adapt": "uyarlanabilir maksimum (ABR)",
+  "bt_vd_lower": "maksimumun altında",
+  "bt_vd_adapt": "uyarlanabilir maksimum (ABR)",
   "bt_vd_notkept": "korunmadı",
   "bt_vd_system": "sistem seçer",
   "bt_vd_unsupported": "bu bağlantı desteklemiyor",

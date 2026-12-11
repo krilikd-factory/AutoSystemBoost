@@ -552,11 +552,125 @@ static void ring_release(int io) {
     ring_publish("off", io, 0);
 }
 
+// V66 test50, experimental (dsp_ring_vendor=on, owner decision 11.12.2026): the phone maker's
+// own music effect on the ringtone and notification streams too. On OnePlus 15 the music on the
+// loudspeaker goes through OplusAudioX (asbdiag A1, deep-buffer output, session 0) and a ringtone
+// on the fast primary output does not; the same stream default registration that carries the
+// ASB ringtone role puts an instance of the vendor effect on each ringtone's own session. The
+// vendor sets that effect's parameters itself, so a fresh instance runs with the library's own
+// defaults - what it does to a ringtone is the experiment. asb_audio_apply.sh publishes the
+// effect's uuid (persist.asb.dsp.ring_vendor_uuid) only when the option is on and the phone has
+// that effect; empty = off and the registration is removed. Nothing here touches the music.
+// State for asbdiag in /dev/.asb/dsp_ring_vendor; the ids survive the daemon like the ringtone's.
+#ifndef ASB_DSP_VFX_FILE
+#define ASB_DSP_VFX_FILE "/dev/.asb/dsp_ring_vendor"
+#endif
+static audio_unique_id_t g_vfx_def = AUDIO_UNIQUE_ID_ALLOCATE;
+static audio_unique_id_t g_vfx_def_n = AUDIO_UNIQUE_ID_ALLOCATE;
+static char g_vfx_uuid[PROP_VALUE_MAX] = "";
+static char g_vfx_state[160] = "";
+static time_t g_vfx_retry = 0;
+static int g_vfx_left = 0;
+static int vfx_uuid_ok(const char* u) {
+    if (strlen(u) != 36) return 0;
+    for (int i = 0; i < 36; i++) {
+        const char c = u[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) { if (c != '-') return 0; }
+        else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return 0;
+    }
+    return 1;
+}
+static void vfx_publish(const char* state) {
+    char line[160];
+    snprintf(line, sizeof(line), "state=%s uuid=%s ids=%d,%d audioserver=%d\n", state,
+             g_vfx_uuid[0] ? g_vfx_uuid : "-", (int)g_vfx_def, (int)g_vfx_def_n, audioserver_pid());
+    if (strcmp(line, g_vfx_state) == 0) return;
+    snprintf(g_vfx_state, sizeof(g_vfx_state), "%s", line);
+    mkdir("/dev/.asb", 0755);
+    FILE* f = fopen(ASB_DSP_VFX_FILE ".tmp", "w");
+    if (f == nullptr) return;
+    fputs(line, f);
+    fclose(f);
+    rename(ASB_DSP_VFX_FILE ".tmp", ASB_DSP_VFX_FILE);
+    logline("vendor ringtone effect: %s", line);
+}
+static void vfx_remove(void) {
+    audio_unique_id_t* ids[2] = {&g_vfx_def, &g_vfx_def_n};
+    for (audio_unique_id_t* id : ids) {
+        if (*id == AUDIO_UNIQUE_ID_ALLOCATE) continue;
+        policy_syms();
+        status_t st = g_rm_sdef != nullptr ? g_rm_sdef(*id) : (status_t)android::NO_INIT;
+        logline("vendor ringtone effect: registration %d removed (%d)", (int)*id, (int)st);
+        *id = AUDIO_UNIQUE_ID_ALLOCATE;
+    }
+}
+// Once per daemon: what an earlier daemon registered in the same audioserver is removed.
+static void vfx_leftover(void) {
+    if (g_vfx_left) return;
+    g_vfx_left = 1;
+    FILE* f = fopen(ASB_DSP_VFX_FILE, "r");
+    if (f == nullptr) return;
+    char st[48] = "", uu[48] = "";
+    int id = 0, nid = 0, pid = 0;
+    const int n = fscanf(f, "state=%47s uuid=%47s ids=%d,%d audioserver=%d", st, uu, &id, &nid, &pid);
+    fclose(f);
+    if (n == 5 && pid > 0 && pid == audioserver_pid()) {
+        g_vfx_def = (audio_unique_id_t)(id > 0 ? id : 0);
+        g_vfx_def_n = (audio_unique_id_t)(nid > 0 ? nid : 0);
+        vfx_remove();
+    }
+    unlink(ASB_DSP_VFX_FILE);
+}
+static void vfx_tick(int woke, int evt) {
+    vfx_leftover();
+    char uv[PROP_VALUE_MAX] = {0}, pv[PROP_VALUE_MAX] = {0};
+    __system_property_get("persist.asb.dsp.ring_vendor_uuid", uv);
+    __system_property_get("persist.asb.dsp.enable", pv);
+    const int want = pv[0] == '1' && vfx_uuid_ok(uv);
+    if (evt & ASB_WAKE_DEATH) {   // the registrations died with that audioserver
+        g_vfx_def = g_vfx_def_n = AUDIO_UNIQUE_ID_ALLOCATE;
+        g_vfx_retry = 0;
+    }
+    const int registered = g_vfx_def != AUDIO_UNIQUE_ID_ALLOCATE || g_vfx_def_n != AUDIO_UNIQUE_ID_ALLOCATE;
+    if (!want || (registered && strcmp(uv, g_vfx_uuid) != 0)) {
+        if (registered) vfx_remove();
+        if (!want) {
+            g_vfx_uuid[0] = 0;
+            if (g_vfx_state[0] != 0 && strncmp(g_vfx_state, "state=off ", 10) != 0) vfx_publish("off");
+            return;
+        }
+    }
+    snprintf(g_vfx_uuid, sizeof(g_vfx_uuid), "%s", uv);
+    if (g_vfx_def != AUDIO_UNIQUE_ID_ALLOCATE || g_vfx_def_n != AUDIO_UNIQUE_ID_ALLOCATE) return;
+    const time_t now = time(nullptr);
+    if (!woke && !evt && now < g_vfx_retry) return;
+    g_vfx_retry = now + 300;
+    policy_syms();
+    if (g_add_sdef == nullptr || g_rm_sdef == nullptr) { vfx_publish("no_call"); return; }
+    audio_unique_id_t id = AUDIO_UNIQUE_ID_ALLOCATE, nid = AUDIO_UNIQUE_ID_ALLOCATE;
+    // The vendor effect is its own type (type = uuid in its descriptor). Priority 1: after the
+    // ASB ringtone instance in the chain order the audio policy keeps.
+    status_t rs = g_add_sdef(uv, android::String16("asb_dsp"), uv, /*priority=*/1, kAsbUsageRingtone, &id);
+    status_t ns = g_add_sdef(uv, android::String16("asb_dsp"), uv, /*priority=*/1, AUDIO_USAGE_NOTIFICATION, &nid);
+    if (rs == OK && id == AUDIO_UNIQUE_ID_ALLOCATE) rs = android::UNKNOWN_ERROR;
+    if (ns == OK && nid == AUDIO_UNIQUE_ID_ALLOCATE) ns = android::UNKNOWN_ERROR;
+    if (rs == OK) g_vfx_def = id;
+    if (ns == OK) g_vfx_def_n = nid;
+    // One token without spaces: vfx_leftover reads the line back with %s.
+    char st[48];
+    if (rs == OK && ns == OK) snprintf(st, sizeof(st), "on");
+    else if (rs == OK || ns == OK) snprintf(st, sizeof(st), "partial:ring=%d,notif=%d", (int)rs, (int)ns);
+    else snprintf(st, sizeof(st), "refused:ring=%d,notif=%d", (int)rs, (int)ns);
+    if (rs == OK || ns == OK) g_vfx_retry = 0;
+    vfx_publish(st);
+}
+
 // One look per pass of the main loop (no extra timer): keep, create, re-gain or drop the
 // ringtone instance. woke = a settings change (forces a push); evt = an audio event (D3): a
 // refused placement is tried again at once, because the event may be the music leaving the
 // primary output, but nothing is pushed for it.
 static void ring_tick(const android::content::AttributionSourceState& as, int woke, int evt) {
+    vfx_tick(woke, evt);
     char pv[PROP_VALUE_MAX] = {0}, gv[PROP_VALUE_MAX] = {0}, ev[PROP_VALUE_MAX] = {0};
     __system_property_get("persist.asb.dsp.enable", pv);
     __system_property_get("persist.asb.dsp.ring_gain_mb", gv);

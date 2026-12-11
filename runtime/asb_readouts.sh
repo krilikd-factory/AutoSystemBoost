@@ -653,7 +653,11 @@ _touch_hal_api() (
         _n=$((_n + 1)); [ "$_n" -le 3 ] || break
         head -c 8388608 "$_b" 2>/dev/null | tr -c 'A-Za-z0-9_' '\n'
       done | LC_ALL=C grep -E '^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]{3,40}$' |
-        grep -E 'Node|Rate|Report|Game|Sample|Freq|Switch|Mode' | sort -u | head -n 12 ;;
+        grep -E 'Node|Rate|Report|Game|Sample|Freq|Switch|Mode' | LC_ALL=C sort -u |
+        # test50: the report-rate names first. In alphabetical order alone the first 12 of the
+        # OnePlus 15 touch HAL were mostly game and mode calls and a setter after them was cut.
+        awk '/Rate|Report|Sample|Freq/ { print; next } { rest[++n] = $0 } END { for (i = 1; i <= n; i++) print rest[i] }' |
+        head -n 16 ;;
   esac
 )
 

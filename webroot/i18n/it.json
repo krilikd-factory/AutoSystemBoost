@@ -983,8 +983,12 @@
       "name": "Congela app in cache"
     },
     "dsp_ring": {
-      "desc": "Richiede «Volume DSP» più in alto. Suonerie, notifiche e suoni di sistema sull'altoparlante del telefono. EQ altoparlante dà loro le bande di equalizzazione proprie dell'altoparlante, anche mentre la musica suona su un DAC USB o in Bluetooth; +3 o +6 dB aggiungono quel guadagno in più. La musica mantiene l'equalizzatore della propria uscita, le chiamate non vengono mai elaborate e ASB non cambia dove Android riproduce un suono. Il guadagno extra viene tolto finché il telefono è caldo; il limitatore evita la distorsione. EQ altoparlante richiede la libreria DSP ricompilata; con una precedente +3/+6 dB funzionano come prima, con l'equalizzatore della musica.",
+      "desc": "Richiede «Volume DSP» più in alto. Suonerie, notifiche e suoni di sistema sull'altoparlante del telefono. EQ altoparlante dà loro le bande di equalizzazione proprie dell'altoparlante, anche mentre la musica suona su un DAC USB o in Bluetooth; +3 o +6 dB aggiungono quel guadagno in più. La musica mantiene l'equalizzatore della propria uscita, le chiamate non vengono mai elaborate e ASB non cambia dove Android riproduce un suono. Il guadagno extra viene tolto finché il telefono è caldo; il limitatore evita la distorsione. EQ altoparlante richiede la libreria DSP ricompilata; con una precedente +3/+6 dB funzionano come prima, con l'equalizzatore della musica. EQ + densità aggiunge un compressore leggero (3:1 sopra −18 dB, compensazione +6 dB): le parti piano e i medio-bassi di una suoneria si avvicinano a quelle forti, più vicino a come suona la musica con l'effetto multimediale del telefono. L'altoparlante non scende più in basso di quanto possa; viene tolto quando il telefono è caldo.",
       "name": "DSP Suoneria e notifiche"
+    },
+    "dsp_ring_vendor": {
+      "name": "Effetto del produttore sulla suoneria (sperimentale)",
+      "desc": "Sperimentale. Richiede il volume DSP. Applica anche l'effetto musicale del produttore (OplusAudioX su OnePlus, OPPO e realme) a suonerie e notifiche: la musica sull'altoparlante lo riceve, la suoneria no, quindi suona più sottile dello stesso brano. Attivo solo se la configurazione audio del telefono elenca l'effetto; usa i valori del produttore, il risultato dipende dal telefono. Chiamate e musica non vengono toccate."
     },
     "anim_window": {
       "name": "Animazioni finestre",
@@ -3815,6 +3819,7 @@
     },
     "dsp_ring": {
       "eq": "EQ altoparlante",
+      "full": "EQ + densità",
       "3": "+3 dB",
       "6": "+6 dB"
     },
@@ -5240,7 +5245,8 @@
   "bt_vd_applied": "applicato",
   "bt_vd_active": "già attivo",
   "bt_vd_kept": "lasciato com’era",
-  "bt_vd_lower": "sotto il massimo", "bt_vd_adapt": "massimo adattivo (ABR)",
+  "bt_vd_lower": "sotto il massimo",
+  "bt_vd_adapt": "massimo adattivo (ABR)",
   "bt_vd_notkept": "non mantenuto",
   "bt_vd_system": "scelto dal sistema",
   "bt_vd_unsupported": "non supportato da questa connessione",

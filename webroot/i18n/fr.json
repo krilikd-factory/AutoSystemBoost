@@ -983,8 +983,12 @@
       "name": "Gel des applis en cache"
     },
     "dsp_ring": {
-      "desc": "Nécessite « Gain DSP » plus haut. Sonneries, notifications et sons système sur le haut-parleur du téléphone. EQ du haut-parleur leur donne les bandes d'égaliseur propres au haut-parleur, y compris pendant que la musique joue sur un DAC USB ou en Bluetooth ; +3 ou +6 dB ajoutent ce gain par-dessus. La musique garde l'égaliseur de sa propre sortie, les appels ne sont jamais traités et ASB ne change pas l'endroit où Android joue un son. Le gain supplémentaire est retiré tant que le téléphone est chaud ; le limiteur évite la saturation. EQ du haut-parleur nécessite la bibliothèque DSP recompilée ; avec une ancienne, +3/+6 dB fonctionnent comme avant, avec l'égaliseur de la musique.",
+      "desc": "Nécessite « Gain DSP » plus haut. Sonneries, notifications et sons système sur le haut-parleur du téléphone. EQ du haut-parleur leur donne les bandes d'égaliseur propres au haut-parleur, y compris pendant que la musique joue sur un DAC USB ou en Bluetooth ; +3 ou +6 dB ajoutent ce gain par-dessus. La musique garde l'égaliseur de sa propre sortie, les appels ne sont jamais traités et ASB ne change pas l'endroit où Android joue un son. Le gain supplémentaire est retiré tant que le téléphone est chaud ; le limiteur évite la saturation. EQ du haut-parleur nécessite la bibliothèque DSP recompilée ; avec une ancienne, +3/+6 dB fonctionnent comme avant, avec l'égaliseur de la musique. EQ + densité ajoute un compresseur doux (3:1 au-dessus de −18 dB, compensation +6 dB) : les passages calmes et le bas-médium d'une sonnerie se rapprochent des passages forts, plus proche du son de la musique via l'effet média du téléphone. Le haut-parleur ne descend pas plus bas qu'il ne peut ; retiré quand le téléphone chauffe.",
       "name": "DSP Sonnerie et notifications"
+    },
+    "dsp_ring_vendor": {
+      "name": "Effet du fabricant sur la sonnerie (expérimental)",
+      "desc": "Expérimental. Nécessite le volume DSP. Applique aussi l'effet musical du fabricant (OplusAudioX sur OnePlus, OPPO et realme) aux sonneries et notifications : la musique sur le haut-parleur le reçoit, pas la sonnerie, qui sonne donc plus mince que le même morceau. Activé seulement si la configuration audio du téléphone contient l'effet ; il tourne avec les réglages du fabricant, le résultat dépend du téléphone. Appels et musique non modifiés."
     },
     "anim_window": {
       "name": "Animations des fenêtres",
@@ -3815,6 +3819,7 @@
     },
     "dsp_ring": {
       "eq": "EQ du haut-parleur",
+      "full": "EQ + densité",
       "3": "+3 dB",
       "6": "+6 dB"
     },
@@ -5240,7 +5245,8 @@
   "bt_vd_applied": "appliqué",
   "bt_vd_active": "déjà actif",
   "bt_vd_kept": "laissé tel quel",
-  "bt_vd_lower": "sous le maximum", "bt_vd_adapt": "maximum adaptatif (ABR)",
+  "bt_vd_lower": "sous le maximum",
+  "bt_vd_adapt": "maximum adaptatif (ABR)",
   "bt_vd_notkept": "non conservé",
   "bt_vd_system": "choisi par le système",
   "bt_vd_unsupported": "non pris en charge par cette liaison",

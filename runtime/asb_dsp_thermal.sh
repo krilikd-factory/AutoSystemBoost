@@ -152,15 +152,25 @@ asb_dsp_ring_decide() {
   case "$(asb_dsp_th_prev_step)" in 1|2) _rd=0 ;; esac
   echo "$_rd"
 }
-# The minute check's half for the ringtone: 0 when ring_gain_mb moved.
+# The minute check's half for the ringtone: 0 when ring_gain_mb or ring_body moved.
 asb_dsp_ring_publish() {
   _rq="$(getprop persist.asb.dsp.ring_requested_mb 2>/dev/null)"
   case "$_rq" in ''|*[!0-9]*) return 1 ;; esac
+  _rmv=1
   _rgd="$(asb_dsp_ring_decide "$_rq")"
   # test44: the ringtone instances read their gain themselves inside the audio HAL, which
   # reads the vendor copy (asb_effect_aidl.cpp) - it moves with the legacy name.
   _asb_dsp_th_put_ctx persist.vendor.asb.dsp.ring_gain_mb "$_rgd" || :
-  _asb_dsp_th_put persist.asb.dsp.ring_gain_mb "$_rgd"
+  _asb_dsp_th_put persist.asb.dsp.ring_gain_mb "$_rgd" && _rmv=0
+  # V66 test50: density (ring_body) goes and comes back with the extra gain.
+  _rbq="$(getprop persist.asb.dsp.ring_body_requested 2>/dev/null)"
+  case "$_rbq" in
+    0|1)
+      _rbd="$(asb_dsp_ring_decide "$_rbq")"
+      _asb_dsp_th_put_ctx persist.vendor.asb.dsp.ring_body "$_rbd" || :
+      _asb_dsp_th_put persist.asb.dsp.ring_body "$_rbd" && _rmv=0 ;;
+  esac
+  return "$_rmv"
 }
 
 # Publish an applied gain; wake the attach daemon only when something actually moved.
