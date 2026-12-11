@@ -10,6 +10,7 @@
 #   line-pick                                           N2: best measured variant on this network
 #   probe-mem | mem-status                              S4: apps kept in memory right now
 #   stage5                                              K4, K7, I3, E1, E6: what the phone has
+#   audio-path                                          A1: outputs playing now and their effects
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="${ASB_RO_CONF:-$MODDIR/config/governor.conf}"
 RO="${ASB_RO_DIR:-/data/adb/asb/readouts}"
@@ -619,8 +620,42 @@ _stage5() {
   _e6svc="$(_touch_vendor_init services | tr '\n' ',' | sed 's/,$//')"
   _e6bin="$(_touch_vendor_bins | tr '\n' ',' | sed 's/,$//')"
   echo "s5|E6g|dev_nodes=${_e6dev:-none}|holders=${_e6hold:-none}|init_rc=${_e6rc:-none}|services=${_e6svc:-none}|bins=${_e6bin:-none}"
+  # E6h: field test49 (OnePlus 15): nothing holds /dev/tcm0 open, and the touch is run by a
+  # vendor touch HAL (touchDaemon, vendor.touch-aidl-2). Name what that HAL offers - the
+  # binder interfaces its init files declare, the touch services registered right now, and the
+  # method-like names inside its binaries - so a report-rate switch can use the HAL's own
+  # call instead of raw writes to the chip. Names only; nothing is called.
+  _e6rcif="$(_touch_hal_api rcif | tr '\n' ',' | sed 's/,$//')"
+  _e6live="$(_touch_hal_api svc | tr '\n' ',' | sed 's/,$//')"
+  _e6api="$(_touch_hal_api api | tr '\n' ',' | sed 's/,$//')"
+  echo "s5|E6h|rc_interfaces=${_e6rcif:-none}|registered=${_e6live:-none}|api_names=${_e6api:-none}"
   return 0
 }
+
+_svc_list() { if [ -n "${ASB_RO_SVCLIST:-}" ]; then cat "$ASB_RO_SVCLIST" 2>/dev/null; else service list 2>/dev/null; fi; }
+
+_touch_hal_api() (
+  case "$1" in
+    rcif)
+      for _rc in "$VENDOR_ROOT"/etc/init/*.rc "$VENDOR_ROOT"/etc/init/hw/*.rc "$ODM_ROOT"/etc/init/*.rc; do
+        [ -f "$_rc" ] || continue
+        printf '%s\n' "${_rc##*/}" | grep -iq touch || continue
+        head -c 65536 "$_rc" 2>/dev/null | awk '$1 == "interface" && NF == 3 { if ($2 == "aidl") print $3; else print $2 "/" $3 }'
+      done | LC_ALL=C grep -E '^[A-Za-z0-9_.:@/-]{1,80}$' | sort -u | head -n 6 ;;
+    svc)
+      _svc_list | grep -ioE '[A-Za-z0-9_.@/-]*touch[A-Za-z0-9_.@/-]*' |
+        LC_ALL=C grep -E '^[A-Za-z0-9_.@/-]{1,80}$' | sort -u | head -n 6 ;;
+    api)
+      _n=0
+      for _b in "$VENDOR_ROOT"/bin/hw/* "$VENDOR_ROOT"/bin/* "$ODM_ROOT"/bin/hw/* "$ODM_ROOT"/bin/*; do
+        [ -f "$_b" ] || continue
+        printf '%s\n' "${_b##*/}" | grep -iq touch || continue
+        _n=$((_n + 1)); [ "$_n" -le 3 ] || break
+        head -c 8388608 "$_b" 2>/dev/null | tr -c 'A-Za-z0-9_' '\n'
+      done | LC_ALL=C grep -E '^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]{3,40}$' |
+        grep -E 'Node|Rate|Report|Game|Sample|Freq|Switch|Mode' | sort -u | head -n 12 ;;
+  esac
+)
 
 _touch_safe() { tr -cd 'A-Za-z0-9_.:-' | cut -c1-48; }
 
@@ -669,6 +704,65 @@ _touch_vendor_bins() (
   done | grep -iE 'touch|tcm|syna|(^|[._-])tp([._-]|$)' | LC_ALL=C grep -E '^[A-Za-z0-9_.:@-]{1,48}$' | sort -u | head -n 8
 )
 
+# A1 audio path: every output AudioFlinger is playing on right now, as one line each -
+#   apath|<thread>|type=<MIXER..>|flags=<PRIMARY+FAST..>|dev=<SPEAKER..>|hal=<frames>|rate=<Hz>|
+#        fmt=<HAL format>|tracks=<usage>@<Hz>:<gain dB>,..|fx=<effect>:<on|off>,..
+# so the same song played as music and as a ringtone can be compared: which output each one
+# takes (deep buffer, offload, low latency, spatializer) and which effects sit on it. Read from
+# one dumpsys; no package or client names, only usages. "apath|none" when nothing plays.
+_af_dump() { if [ -n "${ASB_RO_AF:-}" ]; then cat "$ASB_RO_AF" 2>/dev/null; else dumpsys media.audio_flinger 2>/dev/null; fi; }
+_audio_path() {
+  _af_dump | awk '
+    function clean(s) { gsub(/[^A-Za-z0-9 ._+:-]/, "", s); return substr(s, 1, 40) }
+    function usage(u) {
+      if (u == 0) return "unknown"; if (u == 1) return "media"; if (u == 2) return "voice"
+      if (u == 4) return "alarm"; if (u == 5) return "notification"; if (u == 6) return "ringtone"
+      if (u >= 7 && u <= 10) return "notification_comm"; if (u == 11) return "accessibility"
+      if (u == 12) return "navigation"; if (u == 13) return "sonification"; if (u == 14) return "game"
+      if (u == 16) return "assistant"; return "u" u
+    }
+    function flush() {
+      if (name != "" && (standby == "no" || ntr > 0))
+        printf "apath|%s|type=%s|flags=%s|dev=%s|hal=%s|rate=%s|fmt=%s|tracks=%s|fx=%s\n",
+          name, type, flags, dev, hal, rate, fmt, (ntr ? tr : "none"), (fx == "" ? "none" : fx)
+      if (name != "" && (standby == "no" || ntr > 0)) shown++
+      name = ""
+    }
+    function inner(s) { sub(/^[^(]*\(/, "", s); sub(/\).*$/, "", s); return s }
+    /^Output thread / {
+      flush()
+      name = $0; sub(/.*name /, "", name); sub(/,.*/, "", name); name = clean(name)
+      type = inner($0); standby = "?"; flags = "none"; dev = "none"; hal = "?"; rate = "?"; fmt = "?"
+      tr = ""; ntr = 0; fx = ""; inlog = 0; pend = ""; next
+    }
+    /^Historical Thread Log|^Input thread |^- / { flush(); stop = 1 }
+    stop || name == "" { next }
+    /^  Local log:/ { inlog = 1 }
+    inlog { next }
+    /^  Standby: / { standby = $2 }
+    /^  Sample rate: / { rate = $3 }
+    /^  HAL frame count: / { hal = $4 }
+    /^  HAL format: / { fmt = inner($0); sub(/^AUDIO_FORMAT_/, "", fmt); fmt = clean(fmt) }
+    /^  Output devices: / { dev = inner($0); gsub(/AUDIO_DEVICE_OUT_/, "", dev); gsub(/[|, ]+/, "+", dev); dev = clean(dev) }
+    /^  AudioStreamOut: / { flags = inner($0); gsub(/AUDIO_OUTPUT_FLAG_/, "", flags); gsub(/\|/, "+", flags); flags = clean(flags); if (flags == "") flags = "none" }
+    /Session State Registered Internal Enabled Suspended:/ { getline; pend = ($5 == "y") ? "on" : "off"; next }
+    /^[ \t]*- name: / {
+      n = $0; sub(/^[ \t]*- name: /, "", n); n = clean(n)
+      if (pend != "") { fx = fx (fx == "" ? "" : ",") n ":" pend; pend = "" }
+      next
+    }
+    {
+      for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+\/$/ || $i ~ /^[0-9]+\/[0-9]+$/) break
+      if (i > NF || $(i - 1) != "yes") next
+      o = ($i ~ /\/$/) ? 1 : 0
+      sr = $(i + 7 + o); us = $(i + 9 + o); gd = $(i + 11 + o)
+      if (sr !~ /^[0-9]+$/ || us !~ /^[0-9]+$/ || gd !~ /^-?[0-9.]+$/) next
+      if (ntr < 6) tr = tr (tr == "" ? "" : ",") usage(us + 0) "@" sr ":" gd "dB"
+      ntr++
+    }
+    END { flush(); if (!shown) print "apath|none|nothing is playing" }'
+}
+
 case "${1:-}" in
   line-pick) _lc_pick ;;
   probe-mem)
@@ -676,6 +770,7 @@ case "${1:-}" in
     echo 'ok|lru_list' ;;
   mem-status) _mem_status ;;
   stage5) _stage5 ;;
+  audio-path) _audio_path ;;
   probe-refresh)
     if _rr_now | grep -q '^off '; then echo 'ok|refresh_stats'
     else echo 'absent|no_refresh_stats'; exit 1; fi ;;
