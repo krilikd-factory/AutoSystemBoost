@@ -15335,7 +15335,7 @@ const CFG_ITEMS = [
   { key:'feel_game_memc', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off'], name:'Game MEMC',
     desc:'Controls the stock game frame-interpolation switch secure/display_memc_game_enable. When the game and firmware support it, MEMC inserts intermediate displayed frames; it does not increase the game engine’s actual rendering FPS. Interpolation can add input latency, artifacts and energy use. Stock restores the saved original. A confirmed Settings write does not prove MEMC is active in every game.' },
   { key:'touch_report_rate', type:'seg', def:'off', stock:'off', opts:['off','game','extreme'], name:'Touch Report Rate (experimental)',
-    desc:'Experimental, OnePlus. The touch HAL\'s game mode (Extreme: plus its extreme report rate), only through the HAL\'s own stub. Costs battery.' },
+    desc:'Experimental, OnePlus. The touch driver\'s game switch, only via the touch HAL\'s own stub (Extreme: its extreme game level). Costs battery.' },
   { key:'feel_dc_dimming', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off','auto'], name:'DC Dimming System Switch',
     desc:'Controls the stock DC-dimming switch secure/display_dc_settings_switch. On a supported panel it can change low-brightness regulation and reduce visible PWM flicker; on an unsupported panel a successful key write proves nothing. ASB neither bypasses the brightness driver nor forces the panel. Low-brightness tint or gradient changes are possible and depend on ColorOS. Stock restores the saved original after readback.' },
   { key:'feel_night_dim', type:'seg', def:'off', stock:'off', opts:['off','on'], name:'Extra Dim at Night',
@@ -23725,7 +23725,7 @@ async function cfgSet(key, val, ctl) {
         return;
       }
       if (key === 'touch_report_rate') {
-        /* V66 test50, experimental: the maker's touch HAL through its own stub. The script
+        /* V66 test50/51, experimental: the touch driver's game switch via the HAL's own stub. The script
          * answers result=ok|off, or names what is missing (no stub, no service, a step). */
         let o = '';
         try { o = ((await run('sh ' + MD + '/runtime/asb_touch_rate.sh apply')) || {}).stdout || ''; } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }

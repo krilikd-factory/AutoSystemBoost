@@ -19394,18 +19394,21 @@ exit "$fail"
 )
 
 t_touch_rate_runtime() (
-# V66 test50, experimental (owner decision 11.12.2026: "реализуй всё по максимуму даже
-# экспериментальные варианты, это же всё должно быть опционально"): touch_report_rate=game|extreme
-# switches the maker's touch HAL game mode (and its extreme report rate) ONLY through the HAL's
-# own Java stub. The REAL asb_touch_rate.sh runs against a fake app_process that answers like
-# asb.Touch and records every call:
-#  1. off sends nothing; game sets only the game-mode setter; extreme also the extreme setter;
-#     extreme -> game answers the extreme setter with 0 first; off/restore answers every ledger
-#     entry with 0, newest first, and keeps the ledger when a call fails;
-#  2. the ledger is written before each call; no stub, no service, no helper or no setter: nothing
-#     is sent; methods the stub does not mark use=set are never called; the probe is cached;
-#  3. status/check/readouts E6i answer from the probe; the Java part's whitelist (host JVM) refuses
-#     non-setters, out-of-range values and calls nothing without the stub;
+# V66 test50/51, experimental (owner decisions 11.12.2026: "реализуй всё по максимуму даже
+# экспериментальные варианты, это же всё должно быть опционально"; "хочется наконец реализацию
+# твика Touch sampling rate"). Field test50: the phone's touch HAL stub is a node gateway
+# (isTouchNodeSupport / touchReadNodeFile / touchWriteNodeFile), no game-mode call. touch_report_rate
+# =game|extreme writes the touch driver's game switch (node 26 on touch IC 0: 1, or 0xc extreme)
+# ONLY through that stub. The REAL asb_touch_rate.sh runs against a fake app_process that answers
+# like asb.Touch, keeps the driver's level and records every call:
+#  1. off sends nothing; game writes 1, extreme c; the level the phone had (0/1/b/c, anything else
+#     = 0) goes to the ledger before the first write and Off/restore write exactly that back; a
+#     failed write keeps the ledger; a test50 ledger without a level is dropped with no call;
+#  2. no stub, service, helper, node API or node support: nothing is sent and no ledger; a probe
+#     without a service answer is not cached for the boot; every write is node 26 with 0/1/b/c;
+#  3. status/check/readouts E6i answer from the probe; the Java part (host JVM) calls only the
+#     three node calls with exactly their types, only node 26, only 0/1/b/c, never initialize(),
+#     and nothing without the stub;
 #  4. WebUI, passport, governor, locales, install/service/uninstall, workflows and docs carry it.
 fail=0; f() { echo "FAIL touch rate: $*" >&2; fail=1; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19413,10 +19416,10 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/mod/bin" "$T/d" "$T/fw"
 cp "$ROOT/runtime/asb_touch_rate.sh" "$T/mod/runtime/"
 : > "$T/mod/bin/asb_btcodec.dex"
-CALLS="$T/calls"; export CALLS
+CALLS="$T/calls"; LVL="$T/lvl"; export CALLS LVL
 cat > "$T/ap" <<'X'
 #!/bin/sh
-# fake app_process: <dir> asb.Touch <mode> ...
+# fake app_process: <dir> asb.Touch <mode> ... ; $LVL holds the driver's level (decimal, as read)
 [ "$2" = asb.Touch ] || { echo "result=bad_class"; exit 2; }
 [ -n "$CLASSPATH" ] || { echo "result=no_classpath"; exit 2; }
 shift 2
@@ -19426,93 +19429,111 @@ case "$1" in
     if [ "${FK_STUB:-found}" != found ]; then echo stub=missing; exit 0; fi
     echo "stub=found source=classpath"
     if [ "${FK_SVC:-ok}" = ok ]; then echo "service=ok version=2"; else echo "service=no_service"; fi
-    cat "$FK_METHODS"
-    echo "methods_total=40" ;;
-  get) echo "value=1" ;;
+    echo "api=${FK_API:-node}"
+    if [ "${FK_SVC:-ok}" = ok ] && [ "${FK_API:-node}" = node ]; then
+      echo "node26_support=${FK_SUP:-1}"
+      echo "node26=${FK_NV:-$(cat "$LVL"), high_frame_support:0, high_frame_value:0}"
+    fi
+    echo "methods=getInterfaceHash,getInterfaceVersion,initialize,isTouchNodeSupport,touchReadNodeFile,touchWriteNodeFile"
+    echo "methods_total=6" ;;
+  get) [ "$2" = 26 ] || { echo "result=refused reason=node_not_allowed"; exit 6; }
+    echo "value=$(cat "$LVL"), high_frame_support:0, high_frame_value:0" ;;
   set)
-    case " ${FK_FAILSET:-} " in *" $2 "*) echo "result=error reason=RemoteException"; exit 1 ;; esac
-    echo "result=ok returned=void" ;;
+    [ "$2" = 26 ] || { echo "result=refused reason=node_not_allowed"; exit 6; }
+    [ -z "${FK_FAILSET:-}" ] || { echo "result=error reason=RemoteException"; exit 1; }
+    case "$3" in 0|1|b|c) printf '%d\n' "0x$3" > "$LVL" ;; *) echo "result=refused reason=value_not_allowed"; exit 6 ;; esac
+    echo "result=ok returned=0" ;;
 esac
 X
 chmod +x "$T/ap"
-cat > "$T/methods" <<'X'
-m=applySellMode(int)->void code=3 use=no
-m=extremeGameReportRate(int)->void code=9 use=set
-m=gameMode(int)->void code=7 use=set
-m=getGameModeState()->int code=11 use=read
-m=setGameModeDivided(int)->void code=12 use=set
-m=touchWriteNodeFile(int)->void code=20 use=no
-X
-FK_METHODS="$T/methods"; export FK_METHODS
+echo 0 > "$LVL"
 cfg() { printf 'touch_report_rate=%s\n' "$1" > "$T/mod/config/governor.conf"; }
 tr_() { MODDIR="$T/mod" ASB_TR_DIR="$T/d" ASB_TR_CACHE="$T/cache/touch_hal" ASB_TR_APP_PROCESS="$T/ap" ASB_TR_JAR_DIRS="$T/fw" sh "$T/mod/runtime/asb_touch_rate.sh" "$@"; }
 sets() { grep '^set ' "$CALLS" 2>/dev/null | tr '\n' ';'; }
 reset() { : > "$CALLS"; }
+led() { cat "$T/d/touch_rate.save" 2>/dev/null; }
 cfg off; reset
 [ "$(tr_ apply)" = "result=off" ] || f "off without ledger"
 [ ! -s "$CALLS" ] || f "off called the helper: $(cat "$CALLS")"
 cfg game; reset
-o="$(tr_ apply)"; [ "$o" = "result=ok steps=1" ] || f "game: $o"
-[ "$(sets)" = "set gameMode 1;" ] || f "game sets: $(sets)"
-[ "$(cat "$T/d/touch_rate.save")" = gameMode ] || f "game ledger: $(cat "$T/d/touch_rate.save")"
+o="$(tr_ apply)"; [ "$o" = "result=ok level=1 readback=1" ] || f "game: $o"
+[ "$(sets)" = "set 26 1;" ] || f "game sets: $(sets)"
+[ "$(led)" = node26=0 ] || f "game ledger: $(led)"
 [ "$(grep -c '^probe' "$CALLS")" = 1 ] || f "probe count"
 reset; tr_ apply >/dev/null
 grep -q '^probe' "$CALLS" && f "probe not cached for the boot"
-[ "$(sets)" = "set gameMode 1;" ] || f "game again: $(sets)"
-[ "$(grep -c . "$T/d/touch_rate.save")" = 1 ] || f "ledger duplicated"
+[ "$(led)" = node26=0 ] || f "ledger overwritten by a second apply: $(led)"
 cfg extreme; reset
-o="$(tr_ apply)"; [ "$o" = "result=ok steps=2" ] || f "extreme: $o"
-[ "$(sets)" = "set gameMode 1;set extremeGameReportRate 1;" ] || f "extreme sets: $(sets)"
-[ "$(tr '\n' ' ' < "$T/d/touch_rate.save")" = "gameMode extremeGameReportRate " ] || f "extreme ledger"
-cfg game; reset
-o="$(tr_ apply)"; [ "$o" = "result=ok steps=1" ] || f "extreme->game: $o"
-[ "$(sets)" = "set extremeGameReportRate 0;set gameMode 1;" ] || f "extreme->game sets: $(sets)"
-[ "$(cat "$T/d/touch_rate.save")" = gameMode ] || f "extreme->game ledger"
-cfg extreme; tr_ apply >/dev/null; cfg off; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok level=c readback=c" ] || f "extreme: $o"
+[ "$(sets)" = "set 26 c;" ] || f "extreme sets: $(sets)"
+[ "$(cat "$LVL")" = 12 ] || f "extreme level: $(cat "$LVL")"
+[ "$(led)" = node26=0 ] || f "extreme kept the first level: $(led)"
+cfg off; reset
 o="$(tr_ apply)"; [ "$o" = "result=off" ] || f "off restore: $o"
-[ "$(sets)" = "set extremeGameReportRate 0;set gameMode 0;" ] || f "restore order: $(sets)"
-[ ! -e "$T/d/touch_rate.save" ] || f "ledger kept after a clean restore"
-grep -Eq 'applySellMode|touchWriteNodeFile|setGameModeDivided' "$CALLS" && f "a method outside the setters was called"
-# a failing call: the ledger was written first and stays; restore keeps it when a 0 fails
-cfg game; reset
-o="$(FK_FAILSET=gameMode tr_ apply)"; [ "$o" = "result=partial missing=game steps=0" ] || f "failing set: $o"
-[ "$(cat "$T/d/touch_rate.save")" = gameMode ] || f "ledger not written before the call"
-o="$(FK_FAILSET=gameMode tr_ restore)"; [ "$o" = "result=partial" ] || f "failing restore: $o"
+[ "$(sets)" = "set 26 0;" ] || f "restore sets: $(sets)"
+[ ! -e "$T/d/touch_rate.save" ] && [ "$(cat "$LVL")" = 0 ] || f "after a clean restore"
+grep -q 'restore node26=0: result=ok' "$T/d/touch_rate.log" || f "log"
+# the phone's own level (the game assistant's intelligent mode) is what comes back
+echo 11 > "$LVL"; cfg game; tr_ apply >/dev/null
+[ "$(led)" = node26=b ] || f "level b ledger: $(led)"
+cfg off; reset; tr_ apply >/dev/null
+[ "$(sets)" = "set 26 b;" ] && [ "$(cat "$LVL")" = 11 ] || f "level b restore: $(sets)"
+echo 7 > "$LVL"; cfg extreme; tr_ apply >/dev/null
+[ "$(led)" = node26=0 ] || f "unknown level ledger: $(led)"
+tr_ restore >/dev/null
+# a failing write: the ledger is written first and stays; restore keeps it when the write fails
+echo 0 > "$LVL"; cfg game; reset
+o="$(FK_FAILSET=1 tr_ apply)"; [ "$o" = "result=failed level=1" ] || f "failing set: $o"
+[ "$(led)" = node26=0 ] || f "ledger not written before the call"
+o="$(FK_FAILSET=1 tr_ restore)"; [ "$o" = "result=partial" ] || f "failing restore: $o"
 [ -s "$T/d/touch_rate.save" ] || f "ledger dropped after a failed restore"
 o="$(tr_ restore)"; [ "$o" = "result=off" ] && [ ! -e "$T/d/touch_rate.save" ] || f "restore after: $o"
-grep -q 'restore gameMode=0' "$T/d/touch_rate.log" || f "log"
-# nothing is sent without the stub, the service, the helper or a setter
-for case_ in stub svc helper setter; do
+# a test50 ledger (method names, nothing was ever sent) is dropped without a call
+printf 'gameMode\nextremeGameReportRate\n' > "$T/d/touch_rate.save"; reset
+o="$(tr_ restore)"; [ "$o" = "result=off" ] && [ ! -e "$T/d/touch_rate.save" ] || f "old ledger: $o"
+[ ! -s "$CALLS" ] || f "old ledger called: $(cat "$CALLS")"
+# nothing is sent without the stub, the service, the helper, the node API or node support
+for case_ in stub svc helper api unsupported; do
   rm -rf "$T/cache"; reset; rm -f "$T/d/touch_rate.save"; cfg extreme
   case "$case_" in
     stub) o="$(FK_STUB=missing tr_ apply)"; want=result=no_stub ;;
-    svc) o="$(FK_SVC=down tr_ apply)"; want=result=no_service ;;
+    svc) o="$(FK_SVC=down tr_ apply)"; want=result=no_service
+      [ -e "$T/cache/touch_hal" ] && f "a probe without the service was cached for the boot" ;;
     helper) o="$(ASB_TR_DEX="$T/none.dex" tr_ apply)"; want=result=helper_missing ;;
-    setter) grep -v 'use=set' "$T/methods" > "$T/m2"; o="$(FK_METHODS="$T/m2" tr_ apply)"; want="result=partial missing=game,extreme steps=0" ;;
+    api) o="$(FK_API=none tr_ apply)"; want=result=no_node_api ;;
+    unsupported) o="$(FK_SUP=0 FK_NV=error tr_ apply)"; want=result=node_unsupported ;;
   esac
   [ "$o" = "$want" ] || f "$case_: $o"
   [ -z "$(sets)" ] || f "$case_ sent: $(sets)"
   [ ! -s "$T/d/touch_rate.save" ] || f "$case_ wrote a ledger"
 done
-# check / status / probe cache / readouts E6i
-rm -rf "$T/cache"
-[ "$(tr_ check)" = 'ok|game_mode,extreme' ] || f "check: $(tr_ check)"
+# support 0 but the node reads back a level: usable (the HAL's support answer is not the only proof)
+rm -rf "$T/cache"; reset
+o="$(FK_SUP=0 tr_ apply)"; [ "$o" = "result=ok level=c readback=c" ] || f "support 0 with a readable node: $o"
+tr_ restore >/dev/null
+grep '^set ' "$CALLS" | grep -Evq '^set 26 [01bc]$' && f "a write outside node 26 / 0,1,b,c: $(sets)"
+# check / status / readouts E6i
+rm -rf "$T/cache"; echo 0 > "$LVL"
+[ "$(tr_ check)" = 'ok|game_switch' ] || f "check: $(tr_ check)"
 rm -rf "$T/cache"; [ "$(FK_STUB=missing tr_ check)" = 'absent|no_stub' ] || f "check no stub"
 rm -rf "$T/cache"; [ "$(FK_SVC=down tr_ check)" = 'absent|no_service' ] || f "check no service"
+rm -rf "$T/cache"; [ "$(FK_API=none tr_ check)" = 'absent|no_node_api' ] || f "check no node api"
+rm -rf "$T/cache"; [ "$(FK_SUP=0 FK_NV=error tr_ check)" = 'absent|node_unsupported' ] || f "check unsupported"
 [ "$(ASB_TR_DEX="$T/none.dex" tr_ check)" = 'absent|helper_missing' ] || f "check helper"
-rm -rf "$T/cache"; cfg game; tr_ apply >/dev/null
+rm -rf "$T/cache"; cfg game; reset; tr_ apply >/dev/null
 s="$(tr_ status | tr '\n' ' ')"
-[ "$s" = "option=game stub=found source=classpath service=ok version=2 asb_set=gameMode read_getGameModeState=1 " ] || f "status: $s"
-grep -Eq '^(set|get) ' "$CALLS" && grep '^get ' "$CALLS" | grep -vq '^get getGameModeState' && f "status read a non-read"
+[ "$s" = "option=game stub=found source=classpath service=ok version=2 api=node asb_set=node26 (was 0) live=1 (1, high_frame_support:0, high_frame_value:0) " ] || f "status: $s"
+grep -q '^set ' "$CALLS" && [ "$(grep -c '^set ' "$CALLS")" = 1 ] || f "status wrote: $(sets)"
 mkdir -p "$T/ro"
 e6i() { ASB_RO_TOUCH_HAL="$1" ASB_RO_SVCLIST="$T/ro/svc" ASB_RO_DIR="$T/ro/st" ASB_RO_PROC="$T/ro/proc" ASB_RO_SYS="$T/ro/sys" ASB_RO_DEV="$T/ro/dev" ASB_RO_VENDOR="$T/ro/vendor" ASB_RO_ODM="$T/ro/odm" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 2>/dev/null | grep '^s5|E6i|'; }
 : > "$T/ro/svc"
 o="$(e6i "$T/cache/touch_hal")"
-[ "$o" = 's5|E6i|stub=found|service=ok|setters=extremeGameReportRate,gameMode,setGameModeDivided|reads=getGameModeState|methods=40' ] || f "E6i: $o"
+[ "$o" = 's5|E6i|stub=found|service=ok|api=node|support=1|node26=0|methods=6|names=getInterfaceHash,getInterfaceVersion,initialize,isTouchNodeSupport,touchReadNodeFile,touchWriteNodeFile' ] || f "E6i: $o"
 [ "$(e6i "$T/nothing")" = 's5|E6i|probe=not_run' ] || f "E6i without a probe: $(e6i "$T/nothing")"
-# the Java part on a host JVM: fake android.os + a fake maker stub
+tr_ restore >/dev/null
+# the Java part on a host JVM: fake android.os + a fake maker stub (V1 shape from field test50)
 if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
-  J="$T/j"; mkdir -p "$J/src/android/os" "$J/src/vendor/oplus/hardware/touch" "$J/out"
+  J="$T/j"; mkdir -p "$J/src/android/os" "$J/src/vendor/oplus/hardware/touch" "$J/alt/vendor/oplus/hardware/touch" "$J/out" "$J/out2"
   cat > "$J/src/android/os/IBinder.java" <<'X'
 package android.os; public interface IBinder {}
 X
@@ -19527,46 +19548,58 @@ X
   cat > "$J/src/vendor/oplus/hardware/touch/IOplusTouch.java" <<'X'
 package vendor.oplus.hardware.touch;
 public interface IOplusTouch {
-  void gameMode(int v); void extremeGameReportRate(int v); int getGameModeState(); boolean isReportRateSupported();
-  void applySellMode(int v); void touchWriteNodeFile(int v); void setGameModeName(String s); int getInterfaceVersion();
+  int initialize(); int isTouchNodeSupport(int d, int n); String touchReadNodeFile(int d, int n);
+  int touchWriteNodeFile(int d, int n, String v); int getInterfaceVersion(); String getInterfaceHash();
   abstract class Stub implements IOplusTouch {
-    static final int TRANSACTION_gameMode = 7; static final int TRANSACTION_extremeGameReportRate = 9;
     public static IOplusTouch asInterface(android.os.IBinder b) {
       return new Stub() {
         void log(String s) { System.err.println("CALL " + s); }
-        public void gameMode(int v) { log("gameMode " + v); }
-        public void extremeGameReportRate(int v) { log("extremeGameReportRate " + v); }
-        public int getGameModeState() { return 1; }
-        public boolean isReportRateSupported() { return true; }
-        public void applySellMode(int v) { log("applySellMode " + v); }
-        public void touchWriteNodeFile(int v) { log("touchWriteNodeFile " + v); }
-        public void setGameModeName(String s) { log("setGameModeName " + s); }
+        public int initialize() { log("initialize"); return 0; }
+        public int isTouchNodeSupport(int d, int n) { log("support " + d + " " + n); return 1; }
+        public String touchReadNodeFile(int d, int n) { log("read " + d + " " + n); return "12, high_frame_support:0\n"; }
+        public int touchWriteNodeFile(int d, int n, String v) { log("write " + d + " " + n + " " + v); return 0; }
         public int getInterfaceVersion() { return 2; }
+        public String getInterfaceHash() { return "h"; }
       };
     }
   }
 }
 X
-  if javac -nowarn -d "$J/out" $(find "$J/src" -name '*.java') "$ROOT/src/btcodec/asb/Touch.java" 2>"$J/err"; then
+  # a stub whose write takes an int: the node API must not be recognised
+  sed 's/int touchWriteNodeFile(int d, int n, String v)/int touchWriteNodeFile(int d, int n, int v)/' "$J/src/vendor/oplus/hardware/touch/IOplusTouch.java" > "$J/alt/vendor/oplus/hardware/touch/IOplusTouch.java"
+  if javac -nowarn -d "$J/out" $(find "$J/src" -name '*.java') "$ROOT/src/btcodec/asb/Touch.java" 2>"$J/err" \
+     && javac -nowarn -d "$J/out2" "$J/src/android/os/IBinder.java" "$J/src/android/os/ServiceManager.java" "$J/alt/vendor/oplus/hardware/touch/IOplusTouch.java" "$ROOT/src/btcodec/asb/Touch.java" 2>>"$J/err"; then
     jt() { java -cp "$J/out" asb.Touch "$@" 2>>"$J/calls"; echo "rc=$?"; }
+    jc() { grep '^CALL ' "$J/calls" | tr '\n' ';'; }
     : > "$J/calls"
     p="$(jt probe | tr '\n' ' ')"
-    case "$p" in *'stub=found source=classpath service=ok version=2 '*'m=extremeGameReportRate(int)->void code=9 use=set '*'m=gameMode(int)->void code=7 use=set '*'m=getGameModeState()->int code=-1 use=read '*'m=isReportRateSupported()->boolean code=-1 use=read '*'m=setGameModeName(String)->void code=-1 use=no '*'methods_total=8 rc=0 ') ;; *) f "java probe: $p" ;; esac
-    case "$p" in *applySellMode*|*touchWriteNodeFile*) f "java probe listed a method outside game/rate: $p" ;; esac
-    [ "$(jt set gameMode 1 | tr '\n' ' ')" = "result=ok returned=void rc=0 " ] || f "java set"
-    [ "$(jt set applySellMode 1 | head -n 1)" = "result=refused reason=not_a_rate_setter sig=applySellMode(int)->void" ] || f "java sell mode"
-    [ "$(jt set touchWriteNodeFile 0 | tail -n 1)" = "rc=6" ] || f "java node write"
-    [ "$(jt set setGameModeName 1 | head -n 1)" = "result=refused reason=not_a_rate_setter sig=setGameModeName(String)->void" ] || f "java string setter"
-    [ "$(jt set gameMode 7 | tr '\n' ' ')" = "result=refused reason=value_out_of_range rc=6 " ] || f "java range"
-    [ "$(jt set gameMode -1 | head -n 1)" = "result=refused reason=value_out_of_range" ] || f "java negative"
-    [ "$(jt get gameMode 1 | head -n 1)" = "result=refused reason=not_a_read sig=gameMode(int)->void" ] || f "java get of a setter"
-    [ "$(jt get getGameModeState | head -n 1)" = "value=1" ] || f "java get"
-    [ "$(jt set noSuch 1 | tr '\n' ' ')" = "result=no_method rc=5 " ] || f "java no method"
-    [ "$(FK_NOSVC=1 jt probe | sed -n 2p)" = "service=no_service" ] || f "java no service"
-    [ "$(grep -c '^CALL ' "$J/calls")" = 1 ] && grep -qx 'CALL gameMode 1' "$J/calls" || f "java calls: $(tr '\n' ';' < "$J/calls")"
+    [ "$p" = "stub=found source=classpath service=ok version=2 api=node node26_support=1 node26=12, high_frame_support:0 methods=getInterfaceHash,getInterfaceVersion,initialize,isTouchNodeSupport,touchReadNodeFile,touchWriteNodeFile methods_total=6 rc=0 " ] || f "java probe: $p"
+    [ "$(jc)" = "CALL support 0 26;CALL read 0 26;" ] || f "java probe calls: $(jc)"
+    : > "$J/calls"
+    [ "$(jt set 26 1 | tr '\n' ' ')" = "result=ok returned=0 rc=0 " ] || f "java set 1"
+    [ "$(jt set 26 c | head -n 1)" = "result=ok returned=0" ] || f "java set c"
+    [ "$(jt set 26 0 | head -n 1)" = "result=ok returned=0" ] || f "java set 0"
+    for bad in 2 12 C 01 '1;x' '' -1; do
+      [ "$(jt set 26 "$bad" | tr '\n' ' ')" = "result=refused reason=value_not_allowed rc=6 " ] || f "java value '$bad'"
+    done
+    for bad in 1 21 192 0 x; do
+      [ "$(jt set "$bad" 1 | tr '\n' ' ')" = "result=refused reason=node_not_allowed rc=6 " ] || f "java node '$bad'"
+    done
+    [ "$(jt get 26 | head -n 1)" = "value=12, high_frame_support:0" ] || f "java get"
+    [ "$(jt get 1 | head -n 1)" = "result=refused reason=node_not_allowed" ] || f "java get of another node"
+    [ "$(jt initialize | tr '\n' ' ')" = "result=bad_request rc=2 " ] || f "java other mode"
+    [ "$(jc)" = "CALL write 0 26 1;CALL write 0 26 c;CALL write 0 26 0;CALL read 0 26;" ] || f "java calls: $(jc)"
+    grep -q '^CALL initialize' "$J/calls" && f "java called initialize"
+    [ "$(FK_NOSVC=1 jt probe | sed -n '2,3p' | tr '\n' ' ')" = "service=no_service api=node " ] || f "java no service"
+    FK_NOSVC=1 jt probe | grep -q '^node26' && f "java read a node without the service"
+    # the wrong write signature: no node API, nothing called
+    : > "$J/calls"
+    [ "$(java -cp "$J/out2" asb.Touch probe 2>>"$J/calls" | sed -n 3p)" = "api=none" ] || f "java wrong signature api"
+    [ "$(java -cp "$J/out2" asb.Touch set 26 1 2>>"$J/calls")" = "result=no_node_api" ] || f "java wrong signature set"
+    [ -z "$(jc)" ] || f "java wrong signature called: $(jc)"
     # without the stub nothing is called
     rm -rf "$J/out/vendor"
-    [ "$(jt set gameMode 1 | tr '\n' ' ')" = "stub=missing rc=4 " ] || f "java without stub"
+    [ "$(jt set 26 1 | tr '\n' ' ')" = "stub=missing rc=4 " ] || f "java without stub"
     [ "$(jt probe | tr '\n' ' ')" = "stub=missing rc=0 " ] || f "java probe without stub"
   else
     f "Touch.java does not compile on the host: $(head -c 400 "$J/err")"
@@ -19606,7 +19639,7 @@ for p in files:
     if p.stem != 'en':
         assert c['name'] != en['cfg']['touch_report_rate']['name'] and c['desc'] != en['cfg']['touch_report_rate']['desc'], p.name
 P
-[ "$fail" = 0 ] && echo "PASS touch rate: off sends nothing, game/extreme call only the stub's game-mode/report-rate setters, extreme->game answers 0 first, restore answers the ledger newest first and keeps it on failure; no stub/service/helper/setter sends nothing; probe cached; status/check/E6i; the Java whitelist refuses other methods and values; WebUI, passport, governor, 13 languages, boot, uninstall and workflows carry it"
+[ "$fail" = 0 ] && echo "PASS touch rate: off sends nothing; game/extreme write only node 26 (1 / c) through the stub; the phone's own level is kept first and written back, kept on failure; a test50 ledger is dropped; no stub/service/helper/node API/support sends nothing; a probe without the service is not cached; status/check/E6i; the Java whitelist allows only the three node calls, node 26 and 0/1/b/c, never initialize; WebUI, passport, governor, 13 languages, boot, uninstall and workflows carry it"
 exit "$fail"
 )
 

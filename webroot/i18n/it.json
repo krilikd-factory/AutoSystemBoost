@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Frequenza di campionamento touch (sperimentale)",
-      "desc": "Sperimentale, OnePlus/OPPO/realme. Chiede all'HAL touch del produttore la sua modalità touch di gioco ovunque: Gioco = la modalità gioco dell'HAL, Estremo = in più la sua frequenza di gioco estrema. Solo tramite lo stub Java dell'HAL presente sul telefono; senza non viene inviato nulla e il chip touch non viene mai scritto. Una frequenza più alta consuma batteria."
+      "desc": "Sperimentale, OnePlus/OPPO/realme. Attiva ovunque la modalità gioco del driver touch - lo stesso interruttore che LineageOS usa per l'alta frequenza di campionamento touch: Gioco = livello gioco, Estremo = il livello gioco estremo del driver (frequenza più alta solo dove il telefono ne definisce una). Solo tramite lo stub Java della HAL touch presente sul telefono; senza di esso non viene inviato nulla e il chip touch non viene mai scritto direttamente. Uscire da un gioco può spegnerla di nuovo; asbdiag mostra il livello attuale. Consuma batteria."
     },
     "feel_gesture_mistouch": {
       "desc": "Protezione tocchi accidentali: controlla secure/gesture_mistouch_prevention_enable. «Stock» lascia invariato il valore; dopo una modifica ASB ripristina esattamente quello precedente. Il successo richiede una rilettura Settings confermata; l’effetto visibile dipende da ColorOS, pannello e app.",

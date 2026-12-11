@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Frecuencia de muestreo táctil (experimental)",
-      "desc": "Experimental, OnePlus/OPPO/realme. Pide al HAL táctil del fabricante su modo táctil de juego en todas partes: Juego = el modo de juego del HAL, Extremo = además su frecuencia extrema de juego. Solo mediante el propio stub Java del HAL en el teléfono; sin él no se envía nada y nunca se escribe en el chip táctil. Una frecuencia mayor gasta batería."
+      "desc": "Experimental, OnePlus/OPPO/realme. Activa el modo de juego del controlador táctil en todas partes: el mismo interruptor que usa LineageOS para su alta frecuencia de muestreo táctil. Juego = nivel de juego, Extremo = el nivel de juego extremo del controlador (más frecuencia solo donde el teléfono la define). Solo mediante el stub Java propio de la HAL táctil del teléfono; sin él no se envía nada y nunca se escribe directamente en el chip táctil. Salir de un juego puede volver a apagarlo; asbdiag muestra el nivel actual. Gasta batería."
     },
     "feel_gesture_mistouch": {
       "desc": "Protección contra gestos accidentales: controla secure/gesture_mistouch_prevention_enable. «Stock» conserva el valor actual; tras un cambio, ASB restaura exactamente el valor anterior. El éxito requiere una lectura Settings confirmada; el efecto visible depende de ColorOS, del panel y de la aplicación.",

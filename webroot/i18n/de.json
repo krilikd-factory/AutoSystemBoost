@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Touch-Abtastrate (experimentell)",
-      "desc": "Experimentell, OnePlus/OPPO/realme. Bittet die Touch-HAL des Herstellers überall um ihren Spiele-Touchmodus: Spiel = der Spielmodus der HAL, Extrem = zusätzlich ihre extreme Spiel-Abtastrate. Nur über den eigenen Java-Stub der HAL auf dem Telefon; ohne ihn wird nichts gesendet, und der Touch-Chip selbst wird nie beschrieben. Eine höhere Abtastrate kostet Akku."
+      "desc": "Experimentell, OnePlus/OPPO/realme. Schaltet den Spielmodus des Touch-Treibers überall ein - derselbe Schalter, mit dem LineageOS die hohe Touch-Abtastrate aktiviert: Spiel = Spielstufe, Extrem = die extreme Spielstufe des Treibers (höhere Rate nur, wo das Telefon eine festlegt). Nur über den eigenen Java-Stub der Touch-HAL auf dem Telefon; ohne ihn wird nichts gesendet, und der Touch-Chip wird nie direkt beschrieben. Das Beenden eines Spiels kann ihn wieder abschalten; asbdiag zeigt die aktuelle Stufe. Kostet Akku."
     },
     "feel_gesture_mistouch": {
       "desc": "Schutz vor versehentlichen Gesten: steuert secure/gesture_mistouch_prevention_enable. „Stock“ lässt den aktuellen Wert unangetastet und stellt nach einer Änderung den exakten Ausgangswert wieder her. Erfolg wird nur nach bestätigtem Settings-Read-back gemeldet; die sichtbare Wirkung hängt von ColorOS, Panel und App ab.",
