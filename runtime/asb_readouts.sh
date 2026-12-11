@@ -405,15 +405,27 @@ _touch_tree_names() (
     printf '%s\n' "$_name"
     _count=$((_count + 1))
     [ "$_count" -lt 40 ] || return 0
-    [ -d "$_entry" ] && [ ! -L "$_entry" ] || continue
-    for _child in "$_entry"/*; do
-      [ -e "$_child" ] || continue
-      _child_name="${_child##*/}"
-      _touch_attr_name "$_child_name" || continue
-      printf '%s/%s\n' "$_name" "$_child_name"
-      _count=$((_count + 1))
-      [ "$_count" -lt 40 ] || return 0
-    done
+    [ -d "$_entry" ] || continue
+    # test51 (OnePlus 15): "sysfs" came back with nothing under it. Say why a group shows no
+    # names: a link to another device, a directory this shell may not list, or an empty one.
+    if [ -L "$_entry" ]; then _why='~link'
+    elif [ ! -r "$_entry" ] || [ ! -x "$_entry" ]; then _why='~denied'
+    else _why='~empty'; fi
+    if [ "$_why" = '~empty' ]; then
+      for _child in "$_entry"/*; do
+        [ -e "$_child" ] || continue
+        _child_name="${_child##*/}"
+        _touch_attr_name "$_child_name" || continue
+        _why=""
+        printf '%s/%s\n' "$_name" "$_child_name"
+        _count=$((_count + 1))
+        [ "$_count" -lt 40 ] || return 0
+      done
+    fi
+    [ -n "$_why" ] || continue
+    printf '%s/%s\n' "$_name" "$_why"
+    _count=$((_count + 1))
+    [ "$_count" -lt 40 ] || return 0
   done
 )
 
