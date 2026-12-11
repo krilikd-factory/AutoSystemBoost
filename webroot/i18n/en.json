@@ -216,7 +216,7 @@
     },
     "touch_report_rate": {
       "name": "Touch Report Rate (experimental)",
-      "desc": "Experimental, OnePlus/OPPO/realme. Asks the maker's touch HAL for its game touch mode everywhere: Game = the HAL's game mode, Extreme = that plus its extreme game report rate. Only through the HAL's own Java stub on the phone; without it nothing is sent, and the touch chip itself is never written. A higher touch rate costs battery."
+      "desc": "Experimental, OnePlus/OPPO/realme. Turns the touch driver's game mode on everywhere - the same switch LineageOS uses for its high touch polling rate: Game = the game level, Extreme = the driver's extreme game level (a higher rate only where the phone defines one). Only through the touch HAL's own Java stub on the phone; without it nothing is sent, and the touch chip is never written directly. Leaving a game may switch it off again; asbdiag shows the live level. Costs battery."
     },
     "feel_gesture_mistouch": {
       "desc": "Controls ColorOS accidental-touch protection through secure/gesture_mistouch_prevention_enable. It can reject some touches near curved-screen edges, for example when a palm holds the phone. This is not touchscreen calibration or a sampling-rate change; an aggressive ROM policy can also delay intended edge gestures. Stock restores the saved original, and readback confirms the write rather than recognition quality.",

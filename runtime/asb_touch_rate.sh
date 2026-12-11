@@ -1,21 +1,25 @@
 #!/system/bin/sh
-# Touch report rate through the maker's touch HAL (V66 test50, experimental, option
-# touch_report_rate=off|game|extreme, off by default; owner decision 11.12.2026).
+# Touch report rate through the maker's touch HAL (V66 test50/51, experimental, option
+# touch_report_rate=off|game|extreme, off by default; owner decisions 11.12.2026).
 #
-#   asb_touch_rate.sh probe     what the HAL's own Java stub offers (read-only, cached per boot)
-#   asb_touch_rate.sh status    option, helper, stub, what ASB set and the HAL's read values
-#   asb_touch_rate.sh apply     with the option on: game = the HAL's game mode on; extreme = that
-#                               plus its extreme game report rate. Off = restore.
-#   asb_touch_rate.sh restore   every call ASB made is answered with 0, newest first
-#   asb_touch_rate.sh check     tweak passport: ok|game_mode or absent|<why> (read-only)
+#   asb_touch_rate.sh probe     what the HAL's own Java stub offers and the game switch's level
+#                               (read-only, cached per boot)
+#   asb_touch_rate.sh status    option, stub, service, what ASB set and the live level
+#   asb_touch_rate.sh apply     game = the touch driver's game switch on (level 1); extreme = its
+#                               extreme game level (0xc). Off = restore.
+#   asb_touch_rate.sh restore   the level the phone had before ASB is written back
+#   asb_touch_rate.sh check     tweak passport: ok|game_switch or absent|<why> (read-only)
 #
 # OnePlus 15 (field test49/50): no report-rate node in sysfs or proc; the chip's only device node
-# speaks the raw TouchComm protocol, which ASB never writes. The maker's touch HAL
-# (vendor.oplus.hardware.touch.IOplusTouch/default) has gameMode and extremeGameReportRate. The
-# Java part, asb.Touch in bin/asb_btcodec.dex, talks to it only through the HAL's generated stub
-# found on the phone (real transaction codes and parameter types) and refuses any method that is
-# not a one-int game-mode/report-rate setter. Without the stub nothing is sent. Applied at boot and
-# when the setting changes; no loop, no polling. Higher touch report rates cost battery.
+# speaks the raw TouchComm protocol, which ASB never writes. Field test50: the phone's Java stub of
+# the maker's touch HAL (vendor.oplus.hardware.touch.IOplusTouch/default) has no game-mode call; it
+# is a gateway to the touch driver's nodes (isTouchNodeSupport / touchReadNodeFile /
+# touchWriteNodeFile). LineageOS switches "high touch polling rate" on these phones the same way:
+# node 26 (game_switch_enable), touch IC 0. The Java part, asb.Touch in bin/asb_btcodec.dex, uses
+# only the HAL's generated stub found on the phone and refuses any other node or value. Without the
+# stub nothing is sent. Applied at boot and when the setting changes; no loop, no polling. A game
+# that ends can switch the driver's game mode off again (the phone's own game assistant writes the
+# same node); status and asbdiag show the live level. Higher touch report rates cost battery.
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="$MODDIR/config/governor.conf"
 D="${ASB_TR_DIR:-/data/adb/asb}"
@@ -60,38 +64,47 @@ _probe() {
   # shellcheck disable=SC2046
   _o="$(_j probe $(_jars))"
   [ -n "$_o" ] || _o="helper=no_answer"
-  mkdir -p "${CACHE%/*}" 2>/dev/null
-  printf '%s\n' "$_o" > "$CACHE.$$" 2>/dev/null && mv -f "$CACHE.$$" "$CACHE" 2>/dev/null
+  # cached only once it is final: a HAL not up yet early in boot is asked again next time
+  case "$_o" in *stub=missing*|*service=ok*)
+    mkdir -p "${CACHE%/*}" 2>/dev/null
+    printf '%s\n' "$_o" > "$CACHE.$$" 2>/dev/null && mv -f "$CACHE.$$" "$CACHE" 2>/dev/null ;;
+  esac
   printf '%s\n' "$_o"
 }
-# _setter <game|extreme>: the HAL's setter for that step, as the stub names it (use=set only)
-_setter() {
-  _probe | sed -nE 's/^m=([A-Za-z0-9_]+)\((int|boolean)\)->[^ ]* code=-?[0-9]+ use=set$/\1/p' | while IFS= read -r _m; do
-    _l="$(printf '%s' "$_m" | tr '[:upper:]' '[:lower:]')"
-    case "$1:$_l" in
-      extreme:*extreme*) echo "$_m" ;;
-      game:*extreme*|game:*divided*) ;;
-      game:*gamemode*) echo "$_m" ;;
-    esac
-  done | head -n 1
+_pv() { printf '%s\n' "$2" | sed -n "s/^$1=\([^ ]*\).*/\1/p" | head -n 1; }
+# the driver prints its level in decimal ("12, high_frame_support:..."); writes take hex
+_lvl() {
+  case "$(printf '%s' "$1" | sed -n 's/^\([0-9][0-9]*\).*/\1/p')" in
+    0) echo 0 ;; 1) echo 1 ;; 11) echo b ;; 12) echo c ;; '') echo '?' ;; *) echo other ;;
+  esac
 }
-_set() { # method value
-  # shellcheck disable=SC2046
-  _j set "$1" "$2" $(_jars)
+_want_lvl() { case "$1" in game) echo 1 ;; extreme) echo c ;; esac; }
+# node 26 usable: the stub has the node calls, the service answers, and the HAL says the node is
+# supported or reads it back as a number
+_usable() {
+  case "$1" in *stub=found*) ;; *) echo no_stub; return 1 ;; esac
+  case "$1" in *service=ok*) ;; *) echo no_service; return 1 ;; esac
+  [ "$(_pv api "$1")" = node ] || { echo no_node_api; return 1; }
+  _su="$(_pv node26_support "$1")"; _nv="$(_pv node26 "$1")"
+  case "$_su" in [1-9]*) return 0 ;; esac
+  case "$_nv" in [0-9]*) return 0 ;; esac
+  echo node_unsupported; return 1
 }
-_saved() { [ -f "$SAVE" ] && grep -qx "$1" "$SAVE" 2>/dev/null; }
+# shellcheck disable=SC2046
+_get() { _j get 26 $(_jars) | sed -n 's/^value=//p' | head -n 1; }
+# shellcheck disable=SC2046
+_set() { _j set 26 "$1" $(_jars) | head -n 1; }
+_ledger() { [ -f "$SAVE" ] && sed -n 's/^node26=\([01bc]\)$/\1/p' "$SAVE" | head -n 1; }
 
 _restore() {
   [ -s "$SAVE" ] || { echo "result=off"; return 0; }
+  _o="$(_ledger)"
+  # a ledger from test50 (method names; that build never found a setter, so it sent nothing)
+  [ -n "$_o" ] || { rm -f "$SAVE"; _log "restore: old ledger without a node level dropped"; echo "result=off"; return 0; }
   _ready || { echo "result=helper_missing"; return 1; }
-  _bad=0
-  for _m in $(awk '{ l[NR] = $0 } END { for (i = NR; i >= 1; i--) print l[i] }' "$SAVE"); do
-    case "$_m" in *[!A-Za-z0-9_]*|'') continue ;; esac
-    _r="$(_set "$_m" 0 | head -n 1)"
-    _log "restore $_m=0: ${_r:-no answer}"
-    case "$_r" in result=ok*) ;; *) _bad=1 ;; esac
-  done
-  if [ "$_bad" = 0 ]; then rm -f "$SAVE"; echo "result=off"; else echo "result=partial"; return 1; fi
+  _r="$(_set "$_o")"
+  _log "restore node26=$_o: ${_r:-no answer}"
+  case "$_r" in result=ok*) rm -f "$SAVE"; echo "result=off" ;; *) echo "result=partial"; return 1 ;; esac
 }
 
 _apply() {
@@ -99,52 +112,41 @@ _apply() {
   case "$_want" in game|extreme) ;; *) _restore; return $? ;; esac
   _ready || { _log "apply $_want: helper missing"; echo "result=helper_missing"; return 1; }
   _p="$(_probe)"
-  case "$_p" in *stub=found*) ;; *) _log "apply $_want: the touch HAL's Java stub is not on this phone - nothing sent"; echo "result=no_stub"; return 1 ;; esac
-  case "$_p" in *service=ok*) ;; *) _log "apply $_want: touch HAL not reachable"; echo "result=no_service"; return 1 ;; esac
-  _steps="game"; [ "$_want" = extreme ] && _steps="game extreme"
-  # a step no longer wanted (extreme -> game) is answered with 0 first
-  if [ "$_want" = game ]; then
-    _xm="$(_setter extreme)"
-    if [ -n "$_xm" ] && _saved "$_xm"; then
-      _r="$(_set "$_xm" 0 | head -n 1)"; _log "apply game: $_xm=0: ${_r:-no answer}"
-      case "$_r" in result=ok*) grep -vx "$_xm" "$SAVE" > "$SAVE.t" 2>/dev/null; mv -f "$SAVE.t" "$SAVE" ;; esac
-    fi
+  _why="$(_usable "$_p")" || { _log "apply $_want: $_why - nothing sent"; echo "result=$_why"; return 1; }
+  _v="$(_want_lvl "$_want")"
+  mkdir -p "$D" 2>/dev/null
+  # the ledger first: the level the phone had, so off/uninstall gives exactly that back
+  if [ -z "$(_ledger)" ]; then
+    _o="$(_lvl "$(_get)")"
+    case "$_o" in 0|1|b|c) ;; *) _o=0 ;; esac
+    printf 'node26=%s\n' "$_o" > "$SAVE"
   fi
-  _done=0; _miss=""
-  for _s in $_steps; do
-    _m="$(_setter "$_s")"
-    [ -n "$_m" ] || { _miss="${_miss:+$_miss,}$_s"; continue; }
-    mkdir -p "$D" 2>/dev/null
-    # the ledger first: a call that lands and a shell that dies still get answered with 0
-    _saved "$_m" || printf '%s\n' "$_m" >> "$SAVE"
-    _r="$(_set "$_m" 1 | head -n 1)"
-    _log "apply $_want: $_m=1: ${_r:-no answer}"
-    case "$_r" in result=ok*) _done=$((_done + 1)) ;; *) _miss="${_miss:+$_miss,}$_s" ;; esac
-  done
-  if [ -z "$_miss" ]; then echo "result=ok steps=$_done"; return 0; fi
-  echo "result=partial missing=$_miss steps=$_done"; return 1
+  _r="$(_set "$_v")"
+  _rb="$(_lvl "$(_get)")"
+  _log "apply $_want: node26=$_v: ${_r:-no answer} readback=$_rb"
+  case "$_r" in
+    result=ok*) echo "result=ok level=$_v readback=$_rb"; return 0 ;;
+    *) echo "result=failed level=$_v"; return 1 ;;
+  esac
 }
 
 _status() {
   echo "option=$(_cfg touch_report_rate)"
   _ready || { echo "helper=missing"; return 0; }
   _p="$(_probe)"
-  printf '%s\n' "$_p" | grep -E '^(stub|service|helper)=' | head -n 2
-  echo "asb_set=$( [ -s "$SAVE" ] && tr '\n' ',' < "$SAVE" | sed 's/,$//' || echo none)"
-  # the HAL's own read-outs (at most three, read-only)
-  printf '%s\n' "$_p" | sed -nE 's/^m=([A-Za-z0-9_]+)\(\)->[^ ]* code=-?[0-9]+ use=read$/\1/p' | head -n 3 | while IFS= read -r _m; do
-    # shellcheck disable=SC2046
-    echo "read_$_m=$(_j get "$_m" $(_jars) | sed -n 's/^value=//p' | head -n 1)"
-  done
+  printf '%s\n' "$_p" | grep -E '^(stub|service|helper|api)=' | head -n 3
+  _o="$(_ledger)"
+  echo "asb_set=$( [ -n "$_o" ] && echo "node26 (was $_o)" || echo none)"
+  if _usable "$_p" >/dev/null; then
+    _lv="$(_get)"
+    echo "live=$(_lvl "$_lv") (${_lv:-no answer})"
+  fi
 }
 
 _check() {
   _ready || { echo 'absent|helper_missing'; return 1; }
-  _p="$(_probe)"
-  case "$_p" in *stub=found*) ;; *) echo 'absent|no_stub'; return 1 ;; esac
-  case "$_p" in *service=ok*) ;; *) echo 'absent|no_service'; return 1 ;; esac
-  [ -n "$(_setter game)" ] || { echo 'absent|no_game_mode_setter'; return 1; }
-  if [ -n "$(_setter extreme)" ]; then echo 'ok|game_mode,extreme'; else echo 'ok|game_mode'; fi
+  _why="$(_usable "$(_probe)")" || { echo "absent|$_why"; return 1; }
+  echo 'ok|game_switch'
 }
 
 case "${1:-status}" in

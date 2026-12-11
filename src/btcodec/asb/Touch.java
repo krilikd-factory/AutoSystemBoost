@@ -1,69 +1,60 @@
 package asb;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 
 /*
- * Touch report rate through the phone maker's touch HAL (V66 test50, experimental, option
+ * Touch report rate through the phone maker's touch HAL (V66 test50/51, experimental, option
  * touch_report_rate, off by default). Started by runtime/asb_touch_rate.sh through app_process
  * as root.
  *
  * Field test49/50 (OnePlus 15): the touch chip has no report-rate node in sysfs or proc, and its
  * only device node (/dev/tcm0) speaks the chip's raw command protocol, which ASB never writes. The
- * maker's own route is the touch HAL, vendor.oplus.hardware.touch.IOplusTouch/default, whose
- * binaries name gameMode, extremeGameReportRate and similar calls. This helper talks to that HAL
- * only through the HAL's own generated Java stub, found on the phone (the default class path, or
- * a framework jar the shell names): the stub carries the real transaction codes and parameter
- * types. Without the stub nothing is ever sent - a guessed transaction code could run any method,
- * including ones that change the phone's state for good.
- *
- * What may be called:
- *   - read: a method with no parameters whose name starts with get/is or ends with Support(ed),
- *     and whose name speaks of game, rate, report or sample;
- *   - set:  a method whose name speaks of game mode or a report/sample rate, is not a read, and
- *     takes exactly one int (or one boolean); the value is 0..3 (boolean: 0/1).
- * Everything else is refused. No phone identifiers are read or printed.
+ * maker's route is the touch HAL, vendor.oplus.hardware.touch.IOplusTouch/default. Field test50:
+ * the phone's own Java stub of that HAL (vendor.oplus.hardware.touch-V1-java.jar) has six methods,
+ * none named for a game mode - the HAL is a gateway to the touch driver's nodes:
+ *   int    isTouchNodeSupport(int deviceId, int nodeFlag)
+ *   String touchReadNodeFile(int deviceId, int nodeFlag)
+ *   int    touchWriteNodeFile(int deviceId, int nodeFlag, String info)
+ * (the interface LineageOS's hardware/oplus also uses; version 2 only adds calls after these, so
+ * version 1's transaction codes reach a version 2 service unchanged). LineageOS's "high touch
+ * polling rate" for these phones is one call: node 26 (game_switch_enable) on touch IC 0, "1" on,
+ * "0" off. The maker's touch driver (OnePlusOSS, touchpanel_proc.c) reads that value as hex into
+ * its noise_level: 0 = off, anything above 0 = game mode; its Synaptics chip driver knows two more
+ * levels, 0xb INTELLIGENT_GAME_MODE and 0xc EXTREME_GAME_MODE (the extreme game report rate, where
+ * the phone's device tree sets one). This helper writes that node ONLY through the HAL's own
+ * generated stub found on the phone (the real transaction codes and parameter types) and refuses
+ * everything else:
+ *   - deviceId is always 0 (the main panel);
+ *   - nodeFlag must be 26, the game switch;
+ *   - a write must be "0", "1", "b" or "c" (b only to give back a level the phone had).
+ * Without the stub nothing is ever sent: a guessed transaction code could run any call. initialize()
+ * is never called. No phone identifiers are read or printed.
  *
  * Modes (key=value lines, exit 0 on success):
- *   probe [jar...]           stub=found|missing source=<jar or classpath> version=<n>
- *                            then m=<name>(<params>)-><return> code=<n> for the interesting
- *                            methods and methods_total=<n>
- *   get <method> [jar...]    value=<result>
- *   set <method> <n> [jar...] result=ok returned=<result>; refusals: result=refused reason=<why>
+ *   probe [jar...]           stub=found|missing source=<jar or classpath>
+ *                            service=ok|<why> version=<n>
+ *                            api=node|none   (the three node calls with exactly these types)
+ *                            node26_support=<n>|error  node26=<value>|error   (reads only)
+ *                            methods=<names> methods_total=<n>
+ *   get <node> [jar...]      value=<what the HAL reads back>
+ *   set <node> <v> [jar...]  result=ok returned=<int>; refusals: result=refused reason=<why>
  */
 public final class Touch {
     static final String SERVICE = "vendor.oplus.hardware.touch.IOplusTouch/default";
     static final String STUB = "vendor.oplus.hardware.touch.IOplusTouch$Stub";
+    static final int DEVICE = 0;
+    static final int GAME_SWITCH = 26;
 
     private Touch() {}
 
-    static String lower(String s) { return s.toLowerCase(Locale.ROOT); }
-
-    static boolean interesting(String name) {
-        String n = lower(name);
-        return n.contains("game") || n.contains("rate") || n.contains("report") || n.contains("sample")
-            || n.contains("freq");
-    }
-
-    static boolean isRead(Method m) {
-        String n = lower(m.getName());
-        return m.getParameterTypes().length == 0 && interesting(m.getName())
-            && (n.startsWith("get") || n.startsWith("is") || n.endsWith("support") || n.endsWith("supported"));
-    }
-
-    static boolean isSet(Method m) {
-        String n = lower(m.getName());
-        if (n.startsWith("get") || n.startsWith("is") || n.endsWith("support") || n.endsWith("supported")) return false;
-        boolean named = n.contains("gamemode") || n.contains("reportrate") || n.contains("samplerate")
-            || n.equals("setgamemode");
-        if (!named) return false;
-        Class<?>[] p = m.getParameterTypes();
-        return p.length == 1 && (p[0] == int.class || p[0] == boolean.class);
+    /* The only node and the only values ASB may write. */
+    static boolean nodeAllowed(int node) { return node == GAME_SWITCH; }
+    static boolean valueAllowed(int node, String v) {
+        return node == GAME_SWITCH && ("0".equals(v) || "1".equals(v) || "b".equals(v) || "c".equals(v));
     }
 
     /* The stub class: the default class path first, then each jar the shell named. */
@@ -103,45 +94,42 @@ public final class Touch {
         return null;
     }
 
-    static String sig(Method m) {
-        StringBuilder b = new StringBuilder(m.getName()).append('(');
-        Class<?>[] p = m.getParameterTypes();
-        for (int i = 0; i < p.length; i++) b.append(i > 0 ? "," : "").append(p[i].getSimpleName());
-        return b.append(")->").append(m.getReturnType().getSimpleName()).toString();
-    }
-
-    static int code(Class<?> stub, String name) {
-        try {
-            Field f = stub.getDeclaredField("TRANSACTION_" + name);
-            f.setAccessible(true);
-            return f.getInt(null);
-        } catch (Throwable t) {
-            return -1;
+    /* A method with exactly this name, parameter types and return type, or null. */
+    static Method exact(Class<?> ifc, String name, Class<?> ret, Class<?>... params) {
+        for (Method m : ifc.getMethods()) {
+            if (!m.getName().equals(name) || m.getReturnType() != ret) continue;
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length != params.length) continue;
+            boolean same = true;
+            for (int i = 0; i < p.length; i++) same &= p[i] == params[i];
+            if (same) return m;
         }
-    }
-
-    static Method find(Class<?> ifc, String name) {
-        for (Method m : ifc.getMethods()) if (m.getName().equals(name)) return m;
         return null;
     }
+    static Method support(Class<?> ifc) { return exact(ifc, "isTouchNodeSupport", int.class, int.class, int.class); }
+    static Method read(Class<?> ifc) { return exact(ifc, "touchReadNodeFile", String.class, int.class, int.class); }
+    static Method write(Class<?> ifc) { return exact(ifc, "touchWriteNodeFile", int.class, int.class, int.class, String.class); }
 
+    /* What the HAL reads back, made safe for one log line. */
     static String show(Object v) {
         if (v == null) return "null";
-        if (v instanceof int[]) {
-            int[] a = (int[]) v;
-            StringBuilder b = new StringBuilder();
-            for (int i = 0; i < a.length && i < 16; i++) b.append(i > 0 ? "," : "").append(a[i]);
-            return "[" + b + "]";
-        }
-        String s = String.valueOf(v).replaceAll("[^A-Za-z0-9_.,:=\\-\\[\\] ]", "?");
-        return s.length() > 64 ? s.substring(0, 64) : s;
+        String s = String.valueOf(v).trim().replaceAll("[^A-Za-z0-9_.,:=\\- ]", "?");
+        return s.length() > 48 ? s.substring(0, 48) : s;
+    }
+
+    static Throwable cause(Throwable t) {
+        return t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+    }
+
+    static int node(String s) {
+        try { return Integer.parseInt(s); } catch (NumberFormatException e) { return -1; }
     }
 
     public static void main(String[] args) {
         String mode = args.length > 0 ? args[0] : "";
         try {
             int jarsFrom = mode.equals("probe") ? 1 : mode.equals("get") ? 2 : mode.equals("set") ? 3 : args.length;
-            if (args.length < jarsFrom) { System.out.println("result=bad_request"); System.exit(2); }
+            if (args.length < jarsFrom || jarsFrom == 0) { System.out.println("result=bad_request"); System.exit(2); }
             String[] where = new String[] {"-"};
             Class<?> st = stub(args, jarsFrom, where);
             Class<?> ifc = st == null ? null : iface(st);
@@ -149,57 +137,55 @@ public final class Touch {
                 System.out.println("stub=missing");
                 System.exit(mode.equals("probe") ? 0 : 4);
             }
+            boolean api = support(ifc) != null && read(ifc) != null && write(ifc) != null;
             if (mode.equals("probe")) {
                 System.out.println("stub=found source=" + where[0]);
-                String ver = "-";
+                Object h = null;
                 try {
-                    Object h = hal(st);
-                    Method v = find(ifc, "getInterfaceVersion");
-                    if (v != null && v.getParameterTypes().length == 0) ver = show(v.invoke(h));
+                    h = hal(st);
+                    String ver = "-";
+                    Method v = exact(ifc, "getInterfaceVersion", int.class);
+                    if (v != null) ver = show(v.invoke(h));
                     System.out.println("service=ok version=" + ver);
                 } catch (Throwable t) {
-                    Throwable c = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+                    Throwable c = cause(t);
+                    h = null;
                     System.out.println("service=" + (c.getMessage() != null && c.getMessage().startsWith("no_") ? c.getMessage() : c.getClass().getSimpleName()));
                 }
-                List<String> out = new ArrayList<>();
-                int total = 0;
+                System.out.println("api=" + (api ? "node" : "none"));
+                if (api && h != null) {
+                    String sup, val;
+                    try { sup = show(support(ifc).invoke(h, DEVICE, GAME_SWITCH)); } catch (Throwable t) { sup = "error"; }
+                    try { val = show(read(ifc).invoke(h, DEVICE, GAME_SWITCH)); } catch (Throwable t) { val = "error"; }
+                    System.out.println("node26_support=" + sup);
+                    System.out.println("node26=" + val);
+                }
+                List<String> names = new ArrayList<>();
                 for (Method m : ifc.getMethods()) {
                     if (m.getDeclaringClass() != ifc || Modifier.isStatic(m.getModifiers())) continue;
-                    total++;
-                    if (!interesting(m.getName())) continue;
-                    String kind = isRead(m) ? "read" : isSet(m) ? "set" : "no";
-                    out.add("m=" + sig(m) + " code=" + code(st, m.getName()) + " use=" + kind);
+                    names.add(m.getName());
                 }
-                Collections.sort(out);
-                for (String s : out) System.out.println(s);
-                System.out.println("methods_total=" + total);
+                Collections.sort(names);
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < names.size() && i < 12; i++) b.append(i > 0 ? "," : "").append(names.get(i));
+                System.out.println("methods=" + b);
+                System.out.println("methods_total=" + names.size());
                 return;
             }
-            String name = args[1];
-            Method m = find(ifc, name);
-            if (m == null) { System.out.println("result=no_method"); System.exit(5); }
+            if (!mode.equals("get") && !mode.equals("set")) { System.out.println("result=bad_request"); System.exit(2); }
+            if (!api) { System.out.println("result=no_node_api"); System.exit(5); }
+            int n = node(args[1]);
+            if (!nodeAllowed(n)) { System.out.println("result=refused reason=node_not_allowed"); System.exit(6); }
             if (mode.equals("get")) {
-                if (!isRead(m)) { System.out.println("result=refused reason=not_a_read sig=" + sig(m)); System.exit(6); }
-                System.out.println("value=" + show(m.invoke(hal(st))));
+                System.out.println("value=" + show(read(ifc).invoke(hal(st), DEVICE, n)));
                 return;
             }
-            if (mode.equals("set")) {
-                if (!isSet(m)) { System.out.println("result=refused reason=not_a_rate_setter sig=" + sig(m)); System.exit(6); }
-                int n = Integer.parseInt(args[2]);
-                Class<?> p = m.getParameterTypes()[0];
-                if (n < 0 || n > 3 || (p == boolean.class && n > 1)) {
-                    System.out.println("result=refused reason=value_out_of_range"); System.exit(6);
-                }
-                Object h = hal(st);
-                Object r = m.invoke(h, p == boolean.class ? (Object) Boolean.valueOf(n != 0) : (Object) Integer.valueOf(n));
-                System.out.println("result=ok returned=" + (m.getReturnType() == void.class ? "void" : show(r)));
-                return;
-            }
-            System.out.println("result=bad_request");
-            System.exit(2);
+            String v = args[2];
+            if (!valueAllowed(n, v)) { System.out.println("result=refused reason=value_not_allowed"); System.exit(6); }
+            Object r = write(ifc).invoke(hal(st), DEVICE, n, v);
+            System.out.println("result=ok returned=" + show(r));
         } catch (Throwable t) {
-            Throwable c = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
-            System.out.println("result=error reason=" + c.getClass().getSimpleName());
+            System.out.println("result=error reason=" + cause(t).getClass().getSimpleName());
             System.exit(1);
         }
     }

@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Taxa de amostragem do toque (experimental)",
-      "desc": "Experimental, OnePlus/OPPO/realme. Pede ao HAL de toque do fabricante o seu modo de toque de jogo em todo o lado: Jogo = o modo de jogo do HAL, Extremo = mais a sua taxa extrema de jogo. Só através do próprio stub Java do HAL no telefone; sem ele nada é enviado e o chip de toque nunca é escrito. Uma taxa maior gasta bateria."
+      "desc": "Experimental, OnePlus/OPPO/realme. Liga o modo de jogo do driver de toque em todo lugar - o mesmo interruptor que o LineageOS usa para a alta taxa de amostragem de toque: Jogo = nível de jogo, Extremo = o nível de jogo extremo do driver (taxa maior só onde o telefone define uma). Apenas pelo stub Java próprio da HAL de toque no telefone; sem ele nada é enviado, e o chip de toque nunca é escrito diretamente. Sair de um jogo pode desligá-lo de novo; o asbdiag mostra o nível atual. Gasta bateria."
     },
     "feel_gesture_mistouch": {
       "desc": "Proteção contra toques acidentais: controla secure/gesture_mistouch_prevention_enable. «Stock» mantém o valor atual; após uma alteração, o ASB restaura exatamente o valor anterior. O sucesso exige leitura Settings confirmada; o efeito visível depende do ColorOS, do painel e da aplicação.",

@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Laju sampel sentuh (eksperimen)",
-      "desc": "Eksperimen, OnePlus/OPPO/realme. Meminta HAL sentuh pabrikan mengaktifkan mode sentuh game di mana saja: Game = mode game HAL, Ekstrem = ditambah laju sampel game ekstremnya. Hanya melalui stub Java milik HAL di ponsel; tanpanya tidak ada yang dikirim, dan chip sentuh tidak pernah ditulis. Laju lebih tinggi menguras baterai."
+      "desc": "Eksperimental, OnePlus/OPPO/realme. Menyalakan mode game driver sentuh di mana saja - sakelar yang sama yang dipakai LineageOS untuk laju polling sentuh tinggi: Game = level game, Ekstrem = level game ekstrem dari driver (laju lebih tinggi hanya jika ponsel menetapkannya). Hanya melalui stub Java milik HAL sentuh di ponsel; tanpanya tidak ada yang dikirim, dan chip sentuh tidak pernah ditulis langsung. Keluar dari game bisa mematikannya lagi; asbdiag menampilkan level saat ini. Menguras baterai."
     },
     "feel_gesture_mistouch": {
       "desc": "Pencegahan sentuhan tak sengaja: mengontrol secure/gesture_mistouch_prevention_enable. «Stock» mempertahankan nilai saat ini; setelah perubahan, ASB memulihkan nilai sebelumnya secara persis. Keberhasilan hanya dilaporkan setelah read-back Settings terkonfirmasi; efek visual bergantung pada ColorOS, panel, dan aplikasi.",

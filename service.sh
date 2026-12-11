@@ -810,8 +810,9 @@ if [ -f /data/adb/asb/cn_gms/pending ] && [ -f "$MODDIR/runtime/asb_cn_gms.sh" ]
     [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_cn_gms.sh" booted
   ) &
 fi
-# V66 test50, experimental: the touch HAL's game touch mode (touch_report_rate=game|extreme),
-# once after boot; the HAL keeps it until it is changed. No loop.
+# V66 test50/51, experimental: the touch driver's game switch through the touch HAL
+# (touch_report_rate=game|extreme), once after boot; the driver keeps it across screen-off
+# (it re-applies its level on resume) until it is changed. No loop.
 if grep -qE '^[[:space:]]*touch_report_rate=(game|extreme)' "$MODDIR/config/governor.conf" 2>/dev/null && [ -f "$MODDIR/runtime/asb_touch_rate.sh" ]; then
   ( exec </dev/null >/dev/null 2>&1
     _tr_i=0

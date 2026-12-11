@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Dokunma örnekleme hızı (deneysel)",
-      "desc": "Deneysel, OnePlus/OPPO/realme. Üreticinin dokunma HAL'inden oyun dokunma modunu her yerde ister: Oyun = HAL'in oyun modu, Ekstrem = buna ek olarak ekstrem oyun örnekleme hızı. Yalnızca telefondaki HAL'in kendi Java stub'ı üzerinden; o yoksa hiçbir şey gönderilmez ve dokunma çipine asla yazılmaz. Daha yüksek hız pil harcar."
+      "desc": "Deneysel, OnePlus/OPPO/realme. Dokunmatik sürücünün oyun modunu her yerde açar - LineageOS'un yüksek dokunma örnekleme hızı için kullandığı anahtarın aynısı: Oyun = oyun seviyesi, Ekstrem = sürücünün ekstrem oyun seviyesi (daha yüksek hız yalnızca telefonun tanımladığı yerde). Yalnızca telefondaki dokunmatik HAL'in kendi Java stub'ı üzerinden; o yoksa hiçbir şey gönderilmez ve dokunmatik çipe asla doğrudan yazılmaz. Oyundan çıkmak onu yeniden kapatabilir; asbdiag güncel seviyeyi gösterir. Pil harcar."
     },
     "feel_gesture_mistouch": {
       "desc": "Yanlışlıkla dokunma koruması: secure/gesture_mistouch_prevention_enable ayarını yönetir. «Stock» geçerli değeri değiştirmez; bir değişiklikten sonra ASB önceki değeri aynen geri yükler. Başarı yalnızca doğrulanan Settings okumasıyla bildirilir; görünür etki ColorOS’a, panele ve uygulamaya bağlıdır.",
