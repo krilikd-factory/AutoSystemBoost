@@ -39,6 +39,9 @@
  * asb_ring_configure below). The descriptor's implementor says the same to the attach daemon. */
 #define ASB_ROLE_MARKER "asb_role_v1=ring_speaker_eq"
 #define ASB_RING_IMPLEMENTOR "AutoSystemBoost ring-eq"
+/* V66 test50, embedded the same way: the ringtone role knows "density" (ring_body, see
+ * asb_ring_configure below). asbdiag and the WebUI tell a library without it apart. */
+#define ASB_RING_BODY_MARKER "asb_ring_body_v1=comp3_thr18"
 #define ASB_MAX_CH         8
 #define ASB_TP_OS          4
 #define ASB_TP_TAPS        8
@@ -933,6 +936,12 @@ static inline void asb_core_process_s16(asb_core_t *c, const int16_t *in, int16_
  *    compressor make-up, no saturation drive, none of the music's tone stages. The protective
  *    stages (DC, sub-bass filter, true-peak, look-ahead) stay as configured;
  *  - with no extra gain still runs the speaker EQ at unity (bypass only when the EQ is flat);
+ *  - V66 test50, only when ring_body=1 ("speaker EQ + density"): a gentle compressor, 3:1
+ *    above -18 dBFS with its automatic make-up (+6 dB), so the quiet and low-mid parts of a
+ *    ringtone come up towards its loud parts. On OnePlus 15 the music on the loudspeaker goes
+ *    through the vendor's own media effect and a ringtone does not (asbdiag A1); this is the
+ *    part of that difference ASB can give a ringtone. It does not make the loudspeaker play
+ *    lower than it can, and the peak still ends at the same limiter ceiling;
  *  - processes only while every device of its output is the built-in loudspeaker and the
  *    phone is not in a call: the earpiece, a headset, Bluetooth SCO or LE Audio, a call or a
  *    VoIP session all pass through untouched. Nothing here changes routing or audio focus.
@@ -944,6 +953,8 @@ static inline void asb_core_process_s16(asb_core_t *c, const int16_t *in, int16_
  * library would read 2956 as +29.56 dB. */
 #define ASB_RING_TAG_BASE      2950
 #define ASB_RING_EXTRA_MAX_MB  600
+#define ASB_RING_BODY_RATIO_X10  30
+#define ASB_RING_BODY_THRESH_MB  (-1800)
 enum { ASB_RING_OFF = 0, ASB_RING_PLAIN = 1, ASB_RING_TAGGED = 2, ASB_RING_NEEDS_REBUILD = 3 };
 
 static inline int asb_ring_tag(int extra_mb) {
@@ -992,8 +1003,12 @@ static inline void asb_ring_configure(asb_core_t *c, asb_ring_prop_fn prop, int 
         g[b] = prop(leaf, 0);
         if (g[b] != 0) active = 1;
     }
+    /* Density: only together with the speaker EQ or an extra gain (the role is on at all). */
+    int body = prop("ring_body", 0) == 1 && active;
     c->unity_ok = active;
-    asb_core_configure_ex(c, active, extra_mb, prop("ceiling_mb", -15), /*comp=*/0, 60, -2400,
+    asb_core_configure_ex(c, active, extra_mb, prop("ceiling_mb", -15), /*comp=*/body,
+                          body ? ASB_RING_BODY_RATIO_X10 : 60,
+                          body ? ASB_RING_BODY_THRESH_MB : -2400,
                           channels, rate, fmt_ok, /*softclip=*/0, 300);
     c->unity_ok = 0;
     asb_core_set_rumble(c, prop("rumble_hz", 0), rate);
