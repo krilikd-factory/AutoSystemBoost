@@ -18502,7 +18502,7 @@ CXF="-std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -I$H"
 # shellcheck disable=SC2086
 "$CXX" $CXF -fPIC -shared -Wl,-soname,libaudioclient.so -o "$T/lib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
   && "$CXX" $CXF -fPIC -shared -DFAKE_NO_EVENTS -Wl,-soname,libaudioclient.so -o "$T/nolib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
-  && "$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_DSP_RING_FILE='"dsp_ring"' -DASB_DSP_RING_DEF_FILE='"dsp_ring_def"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
+  && "$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_DSP_RING_FILE='"dsp_ring"' -DASB_DSP_RING_DEF_FILE='"dsp_ring_def"' -DASB_DSP_VFX_FILE='"dsp_ring_vendor"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
   || { echo "FAIL dsp attach events: the daemon does not build on the host" >&2; exit 1; }
 # start NAME LIBDIR [SET_STATUS] - DSP on, +6 dB, all outputs
 start() {
@@ -18668,6 +18668,52 @@ grep -q 'sdef add -22' "$R/journal" || f 'E: the registration was not tried firs
 grep -q 'set -19 io 37 ses -1 u 52' "$R/journal" || f 'E: the output stage was not tried after a refused registration'
 case "$(cat "$R/dsp_ring" 2>/dev/null)" in 'state=on io=37 '*' via=mix') ;; *) f "E: fallback after a refused registration: $(cat "$R/dsp_ring" 2>/dev/null)" ;; esac
 stop
+# -- F. test50, experimental dsp_ring_vendor: the phone maker's music effect (OplusAudioX on
+#    OnePlus 15, type = uuid) registered as the ringtone and notification streams' default
+#    effect, independent of the ASB ringtone role. Empty uuid = removed; a malformed one is never
+#    sent; an audioserver death registers again without removing; nothing is pushed to it.
+VFX=41f6c0f4-5d8f-11ec-bf63-0242ac130002
+mkdir -p "$T/vfx/props"; echo 0 > "$T/vfx/sdef_status"; echo "$VFX" > "$T/vfx/props/persist.asb.dsp.ring_vendor_uuid"
+echo 0 > "$T/vfx/props/persist.asb.dsp.ring_gain_mb"; echo 0 > "$T/vfx/props/persist.asb.dsp.ring_eq"
+start vfx "$T/lib"
+until_j 'sdef add 0 usage 5 pkg asb_dsp t 02 u 02' || f "F: the vendor effect was not registered for notifications: $(grep sdef "$R/journal" | tr '\n' ';')"
+grep -q 'sdef add 0 usage 6 pkg asb_dsp t 02 u 02' "$R/journal" || f "F: the vendor effect was not registered for the ringtone: $(grep sdef "$R/journal" | tr '\n' ';')"
+grep -q 'u 52' "$R/journal" && f 'F: the ASB ringtone role was registered although it is off'
+sleep 0.3
+[ "$(cat "$R/dsp_ring_vendor" 2>/dev/null)" = "state=on uuid=$VFX ids=100,101 audioserver=0" ] || f "F: dsp_ring_vendor: $(cat "$R/dsp_ring_vendor" 2>/dev/null)"
+kill -USR1 "$PID"; sleep 1
+[ "$(cnt 'sdef add')" = 2 ] || f "F: a wake registered again ($(cnt 'sdef add'))"
+true > "$R/props/persist.asb.dsp.ring_vendor_uuid"; kill -USR1 "$PID"; sleep 1
+grep -q 'sdef remove 100' "$R/journal" && grep -q 'sdef remove 101' "$R/journal" || f "F: empty uuid did not remove both: $(grep sdef "$R/journal" | tr '\n' ';')"
+case "$(cat "$R/dsp_ring_vendor" 2>/dev/null)" in 'state=off '*) ;; *) f "F: off: $(cat "$R/dsp_ring_vendor" 2>/dev/null)" ;; esac
+echo 'zz;reboot' > "$R/props/persist.asb.dsp.ring_vendor_uuid"; kill -USR1 "$PID"; sleep 1
+[ "$(cnt 'sdef add')" = 2 ] || f 'F: a malformed uuid was sent'
+echo "$VFX" > "$R/props/persist.asb.dsp.ring_vendor_uuid"; kill -USR1 "$PID"; sleep 1
+[ "$(cnt 'sdef add 0 usage 6')" = 2 ] || f "F: on again did not register ($(cnt 'sdef add 0 usage 6'))"
+cmd die; sleep 1.5
+[ "$(cnt 'sdef add 0 usage 6')" = 3 ] || f "F: not registered again after audioserver died ($(cnt 'sdef add 0 usage 6'))"
+grep -q 'sdef remove 102\|sdef remove 103' "$R/journal" && f 'F: a registration that died with audioserver was removed'
+echo 0 > "$R/props/persist.asb.dsp.enable"; kill -USR1 "$PID"; sleep 1
+grep -q 'sdef remove 104' "$R/journal" && grep -q 'sdef remove 105' "$R/journal" || f "F: DSP off did not remove the vendor registrations: $(grep sdef "$R/journal" | tr '\n' ';')"
+stop
+#    a refusal is reported in one token and tried again only after 5 min or a wake
+mkdir -p "$T/vfx_no/props"; echo -22 > "$T/vfx_no/sdef_status"; echo "$VFX" > "$T/vfx_no/props/persist.asb.dsp.ring_vendor_uuid"
+start vfx_no "$T/lib"
+until_j 'sdef add -22 usage 5' || f 'F: the refused registration was not tried'
+sleep 2.5
+[ "$(cnt 'sdef add -22 usage 6')" = 1 ] || f "F: a refusal is retried on every look ($(cnt 'sdef add -22 usage 6'))"
+case "$(cat "$R/dsp_ring_vendor" 2>/dev/null)" in "state=refused:ring=-22,notif=-22 uuid=$VFX ids=0,0 "*) ;; *) f "F: refused: $(cat "$R/dsp_ring_vendor" 2>/dev/null)" ;; esac
+stop
+#    a leftover of a killed daemon in the same audioserver is removed at start
+"$T/audioserver" & _asp=$!; _pids="$_pids $_asp"; sleep 0.2
+mkdir -p "$T/vfx_left/props"; echo 0 > "$T/vfx_left/sdef_status"; echo "$VFX" > "$T/vfx_left/props/persist.asb.dsp.ring_vendor_uuid"
+echo "state=partial:ring=0,notif=-22 uuid=$VFX ids=88,0 audioserver=$_asp" > "$T/vfx_left/dsp_ring_vendor"
+start vfx_left "$T/lib"
+until_j 'sdef add 0 usage 5 pkg asb_dsp t 02' || f 'F: no registration after a leftover'
+grep -q 'sdef remove 88' "$R/journal" || f "F: the leftover vendor registration was not removed: $(grep sdef "$R/journal" | tr '\n' ';')"
+grep -q 'sdef remove 0$' "$R/journal" && f 'F: an empty id was removed'
+stop
+kill "$_asp" 2>/dev/null; wait "$_asp" 2>/dev/null
 if [ "$fail" = 0 ]; then
   echo "PASS dsp attach events: the wait ends within 1 s of an event, a death or SIGUSR1 (any thread), folds bursts, spaces storms, backs off by time ($(printf '%s' "$o" | tr '\n' ' ')); the real daemon answers an output change in ${la} ms with a policy look only, re-creates ${ld} ms after audioserver's death, removes its callback with the DSP off, ends a back-off on the next event (${l} ms), and is the old daemon where libaudioclient lacks the callbacks"
 fi
@@ -18954,6 +19000,27 @@ int main(void) {
     asb_ring_configure(c, prop, 0, 2, 48000, 1);
     CHECK(c->bypass, "flat speaker EQ and no extra gain still processing");
     level(c, 440.0f, 0.3f); CHECK(bitexact(), "flat speaker EQ is not a bit-exact bypass");
+    /* V66 test50 density (ring_body): only with the role on, 3:1 above -18 dBFS, +6 dB make-up. */
+    ps("ring_body", 1);
+    asb_ring_configure(c, prop, 0, 2, 48000, 1);
+    CHECK(c->bypass && !c->comp_on, "density alone switched the ringtone role on");
+    level(c, 440.0f, 0.3f); CHECK(bitexact(), "density with a flat EQ is not a bit-exact bypass");
+    ps("spk_eq_b0_gain_mb", 300);
+    asb_ring_configure(c, prop, 0, 2, 48000, 1);
+    CHECK(!c->bypass && c->comp_on && !c->softclip && !c->bass_on && !c->voice_on && !c->width_on && !c->clarity_on,
+          "density: comp_on=%d softclip=%d bass_on=%d", c->comp_on, c->softclip, c->bass_on);
+    float quiet = level(c, 1000.0f, 0.03f), loud = level(c, 1000.0f, 0.5f);
+    CHECK(quiet > 5.0f && quiet < 7.0f, "density, quiet part (-30 dBFS): %.2f dB, want the +6 dB make-up", quiet);
+    CHECK(loud > -3.5f && loud < -0.5f, "density, loud part (-6 dBFS): %.2f dB, want about -2 (3:1 above -18)", loud);
+    CHECK(quiet - loud > 6.0f, "density does not narrow the range: quiet %.2f loud %.2f", quiet, loud);
+    asb_ring_configure(c, prop, 600, 2, 48000, 1);
+    level(c, 1000.0f, 0.9f);
+    pk = 0; for (int i = 0; i < 2 * N; i++) if (fabsf(out[i]) > pk) pk = fabsf(out[i]);
+    CHECK(pk <= asb_core_mb_to_lin(-15) + 1e-3f, "density + 6 dB: limiter peak %.4f", pk);
+    ps("ring_body", 0);
+    asb_ring_configure(c, prop, 0, 2, 48000, 1);
+    CHECK(!c->comp_on, "ring_body=0 still compresses");
+    ps("spk_eq_b0_gain_mb", 0);
     asb_core_t *d = calloc(1, sizeof(*d));
     asb_core_reset(d);
     asb_core_configure_ex(d, 1, 0, -15, 1, 60, -2400, 2, 48000, 1, 0, 300);
@@ -19085,7 +19152,7 @@ ASB_TEST_PKILL="$T/pkill"; export ASB_TEST_PKILL; true > "$ASB_TEST_PKILL"
 export ASB_DSP_TH_STATE="$T/dsp_thermal" ASB_DSP_TH_BAT="$T/bat"
 p() { grep -m1 "^$1=" "$PROPS" | cut -d= -f2-; }
 ap() { MODDIR="$T/mod" ASB_DSP_ENABLE_FILE="$T/dsp_enable" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" "$@" 2>&1; }
-for c in off:0:0:mirror eq:0:1:dsp eq:0:1:boot 3:300:1:mirror 6:600:1: x:0:0:dsp; do
+for c in off:0:0:mirror eq:0:1:dsp eq:0:1:boot full:0:1:dsp full:0:1:boot full:0:1:mirror 3:300:1:mirror 6:600:1: x:0:0:dsp; do
   v="${c%%:*}"; r="${c#*:}"; g="${r%%:*}"; r="${r#*:}"; e="${r%%:*}"; mode="${r#*:}"
   for mode in "$mode"; do
     printf 'dsp_loudness=5\ndsp_ring=%s\ndsp_eq_speaker_b0_f=150\ndsp_eq_speaker_b0_q=7\ndsp_eq_speaker_b0_g=-40\ndsp_eq_bt_b0_f=60\ndsp_eq_bt_b0_q=10\ndsp_eq_bt_b0_g=60\n' "$v" > "$T/mod/config/governor.conf"
@@ -19095,6 +19162,9 @@ for c in off:0:0:mirror eq:0:1:dsp eq:0:1:boot 3:300:1:mirror 6:600:1: x:0:0:dsp
     [ "$(p persist.asb.dsp.ring_gain_mb)" = "$g" ] || f "$w: ring_gain_mb=$(p persist.asb.dsp.ring_gain_mb), want $g"
     [ "$(p persist.asb.dsp.ring_requested_mb)" = "$g" ] || f "$w: ring_requested_mb=$(p persist.asb.dsp.ring_requested_mb)"
     [ "$(p persist.asb.dsp.ring_eq)" = "$e" ] || f "$w: ring_eq=$(p persist.asb.dsp.ring_eq), want $e"
+    bd=0; [ "$v" = full ] && bd=1
+    [ "$(p persist.asb.dsp.ring_body)" = "$bd" ] && [ "$(p persist.vendor.asb.dsp.ring_body)" = "$bd" ] && [ "$(p persist.asb.dsp.ring_body_requested)" = "$bd" ] \
+      || f "$w: ring_body=$(p persist.asb.dsp.ring_body)/$(p persist.vendor.asb.dsp.ring_body) requested=$(p persist.asb.dsp.ring_body_requested), want $bd"
     [ "$(p persist.vendor.asb.dsp.spk_eq_b0_gain_mb)" = -400 ] && [ "$(p persist.vendor.asb.dsp.spk_eq_b0_f)" = 150 ] && [ "$(p persist.vendor.asb.dsp.spk_eq_b0_q_x100)" = 70 ] \
       || f "$w: speaker bands not published with the music on Bluetooth ($(grep spk_eq_b0 "$PROPS" | tr '\n' ' '))"
     [ "$(p persist.vendor.asb.dsp.eq_b0_gain_mb)" = 600 ] || f "$w: the media route's bands are no longer Bluetooth's"
@@ -19115,6 +19185,23 @@ grep -q -- '-USR1' "$ASB_TEST_PKILL" || f "cooled: the attacher was not woken"
 echo 460 > "$ASB_DSP_TH_BAT"; true > "$ASB_TEST_PKILL"
 ( . "$T/mod/runtime/asb_dsp_thermal.sh"; PATH="$T/bin:$PATH" MODDIR="$T/mod" asb_dsp_thermal_tick )
 [ "$(p persist.asb.dsp.ring_gain_mb)" = 0 ] || f "hot again: the minute check left the extra gain on"
+# V66 test50: density goes and comes back with the extra gain; the speaker EQ stays.
+printf 'dsp_loudness=5\ndsp_ring=full\ndsp_outputs=all\n' > "$T/mod/config/governor.conf"
+printf 'persist.asb.dsp.route=speaker\npersist.asb.dsp.enable=1\n' > "$PROPS"
+echo 430 > "$ASB_DSP_TH_BAT"; rm -f "$ASB_DSP_TH_STATE"
+ap mirror >/dev/null
+[ "$(p persist.asb.dsp.ring_body)" = 0 ] && [ "$(p persist.vendor.asb.dsp.ring_body)" = 0 ] && [ "$(p persist.asb.dsp.ring_body_requested)" = 1 ] && [ "$(p persist.asb.dsp.ring_eq)" = 1 ] \
+  || f "hot: ring_body=$(p persist.asb.dsp.ring_body) requested=$(p persist.asb.dsp.ring_body_requested) ring_eq=$(p persist.asb.dsp.ring_eq)"
+echo 380 > "$ASB_DSP_TH_BAT"; true > "$ASB_TEST_PKILL"
+( . "$T/mod/runtime/asb_dsp_thermal.sh"; PATH="$T/bin:$PATH" MODDIR="$T/mod" asb_dsp_thermal_tick )
+[ "$(p persist.asb.dsp.ring_body)" = 1 ] && [ "$(p persist.vendor.asb.dsp.ring_body)" = 1 ] || f "cooled: the minute check did not give density back ($(p persist.asb.dsp.ring_body))"
+grep -q -- '-USR1' "$ASB_TEST_PKILL" || f "cooled: density back without waking the attacher"
+true > "$ASB_TEST_PKILL"
+( . "$T/mod/runtime/asb_dsp_thermal.sh"; PATH="$T/bin:$PATH" MODDIR="$T/mod" asb_dsp_thermal_tick )
+grep -q -- '-USR1' "$ASB_TEST_PKILL" && f "a minute check with nothing moved woke the attacher"
+echo 460 > "$ASB_DSP_TH_BAT"
+( . "$T/mod/runtime/asb_dsp_thermal.sh"; PATH="$T/bin:$PATH" MODDIR="$T/mod" asb_dsp_thermal_tick )
+[ "$(p persist.asb.dsp.ring_body)" = 0 ] || f "hot again: the minute check left density on"
 ( . "$T/mod/runtime/asb_dsp_thermal.sh"
   [ "$(ASB_DSP_TH_STATE="$T/none" asb_dsp_ring_decide 900)" = 600 ] || f "ring decide does not cap at +6 dB"
   [ "$(ASB_DSP_TH_STATE="$T/none" asb_dsp_ring_decide x)" = 0 ] || f "ring decide takes junk" )
@@ -19130,7 +19217,7 @@ o="$(pr "$T/lib_new.so" "$T/att_new")"; [ "$?:$o" = '0:ok|ring_role' ] || f "pro
 cp "$ROOT/runtime/asb_probe.sh" "$ROOT/runtime/asb_settings.sh" "$T/mod/runtime/"
 o="$(ASB_DSP_LIB="$T/lib_old.so" ASB_DSP_ATTACH_BIN="$T/att_new" MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_probe.sh" spec 'cmd:asb_audio_apply.sh probe-ring-eq')"
 [ "$o" = 'absent|library_predates_ring_eq' ] || f "the shared probe: $o"
-grep -q '^ring_eq|dsp_ring=eq|audio|cmd:asb_audio_apply.sh probe-ring-eq|' "$ROOT/runtime/asb_tweak_passport.tsv" || f "no passport row"
+grep -q '^ring_eq|dsp_ring=eq,dsp_ring=full|audio|cmd:asb_audio_apply.sh probe-ring-eq|' "$ROOT/runtime/asb_tweak_passport.tsv" || f "no passport row"
 # ---- 4. sources, diagnostics, build gate, WebUI -----------------------------------------------
 A="$ROOT/src/DSP_AIDL/asb_effect_aidl.cpp"
 grep -q 'asb_ring_untag(gainOverrideMb, &ringExtra)' "$A" || f "AIDL effect does not read the tag"
@@ -19140,6 +19227,9 @@ grep -q 'd.common.flags.deviceIndication = true;' "$A" && grep -q 'd.common.flag
 grep -q 'param.getTag() == Parameter::mode' "$A" || f "AIDL effect ignores the audio mode"
 grep -q '.implementor = ASB_RING_IMPLEMENTOR' "$A" || f "AIDL descriptor does not name the role"
 grep -q 'ASB_RAMP_MARKER ";" ASB_ROLE_MARKER' "$A" || f "AIDL library lacks the role marker"
+grep -q '<< ";" ASB_RING_BODY_MARKER' "$A" || f "AIDL library lacks the density marker"
+grep -q 'asb_ring_body_capability\[\] __attribute__((used)) = ASB_RING_BODY_MARKER;' "$ROOT/src/DSP/asb_dsp.c" || f "legacy library lacks the density marker"
+grep -q 'ringtone density: ring_body=' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show the ringtone density"
 grep -q 'asb_role_capability\[\] __attribute__((used)) = ASB_ROLE_MARKER;' "$ROOT/src/DSP/asb_dsp.c" || f "legacy library lacks the role marker"
 S="$ROOT/src/DSP_AIDL/asb_dsp_attach.cpp"
 grep -q '__system_property_get("persist.asb.dsp.ring_eq", ev);' "$S" || f "attacher does not read ring_eq"
@@ -19159,8 +19249,8 @@ ring_diag 'state=on io=13 gain_mb=300 eq=media' | grep -q 'predates the ringtone
 ring_diag 'state=eq_needs_rebuild io=0 gain_mb=0 eq=media' | grep -q 'Speaker EQ needs the rebuilt DSP library' || f "asbdiag eq_needs_rebuild"
 grep -q 'ringtone EQ: ring_eq=' "$ROOT/tools/asb_diag.sh" || f "asbdiag does not show ring_eq and the speaker bands"
 UI="$ROOT/webroot/index.html"
-grep -q "ring_eq: { g:'audio', k:\['dsp_ring=eq'\] }" "$UI" || f "WebUI probe map"
-grep -q '^dsp_ring=off$' "$ROOT/config/governor.conf" && grep -q 'off|eq|3|6' "$ROOT/config/governor.conf" || f "governor.conf does not document eq"
+grep -q "ring_eq: { g:'audio', k:\['dsp_ring=eq', 'dsp_ring=full'\] }" "$UI" || f "WebUI probe map"
+grep -q '^dsp_ring=off$' "$ROOT/config/governor.conf" && grep -q 'off|eq|full|3|6' "$ROOT/config/governor.conf" || f "governor.conf does not document eq and full"
 python3 - "$ROOT/webroot/i18n" <<'P' || f "locales"
 import json, sys, pathlib
 files = sorted(pathlib.Path(sys.argv[1]).glob('*.json'))
@@ -19169,14 +19259,137 @@ en = json.loads((pathlib.Path(sys.argv[1]) / 'en.json').read_text(encoding='utf-
 for p in files:
     d = json.loads(p.read_text(encoding='utf-8'))
     o = d['optFor']['dsp_ring']
-    assert set(o) == {'eq', '3', '6'} and all(v.strip() for v in o.values()), p.name
+    assert set(o) == {'eq', 'full', '3', '6'} and all(v.strip() for v in o.values()), p.name
     c = d['cfg']['dsp_ring']['desc']
-    assert 'USB' in c and '+3' in c and '+6' in c, p.name
+    assert 'USB' in c and '+3' in c and '+6' in c and '3:1' in c and '−18' in c, p.name
     if p.stem != 'en':
         assert c != en['cfg']['dsp_ring']['desc'] and o['eq'] != en['optFor']['dsp_ring']['eq'] or p.stem == 'id', p.name
+        assert o['full'] != en['optFor']['dsp_ring']['full'] or p.stem == 'id', p.name
 P
 grep -q '`dsp_ring`' "$ROOT/docs/README.advanced.md" && grep -q '`dsp_ring`' "$ROOT/docs/README.advanced.ru.md" || f "README.advanced does not describe dsp_ring"
 [ "$fail" = 0 ] && echo "PASS dsp ring eq: ringtones on the loudspeaker get the speaker's own EQ whatever the music plays on (tag, plan, speaker-only, never in a call, +0/+3/+6 dB behind the limiter, heat drops the extra gain), older libraries keep the plain gain, the eq option is probed, 13 languages"
+exit "$fail"
+)
+
+t_dsp_ring_vendor_runtime() (
+# V66 test50, experimental (owner decision 11.12.2026: "реализуй всё по максимуму даже
+# экспериментальные варианты, это же всё должно быть опционально"): dsp_ring_vendor=on puts the
+# phone maker's own music effect (OplusAudioX, OnePlus 15 asbdiag A1) on ringtones and
+# notifications through the attacher's stream default registration.
+#  1. the REAL asb_audio_apply.sh publishes persist.(vendor.)asb.dsp.ring_vendor_uuid only when the
+#     option is on AND the phone's audio effects configuration lists the effect, in every mode;
+#     off, an unknown phone or a missing configuration publishes it empty (= removed);
+#  2. probe-ring-vendor answers from the configuration and the attacher, writes nothing;
+#  3. asbdiag reads the attacher's state file; the WebUI, passport, locales and governor carry it.
+#  The daemon itself is exercised in t_dsp_attach_events_runtime (F).
+fail=0; f() { echo "FAIL dsp ring vendor: $*" >&2; fail=1; }
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+VFX=41f6c0f4-5d8f-11ec-bf63-0242ac130002
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/bin" "$T/odm" "$T/vendor"
+cp "$ROOT/runtime/asb_audio_apply.sh" "$ROOT/runtime/asb_dsp_thermal.sh" "$ROOT/runtime/asb_dsp_live.sh" "$T/mod/runtime/"
+PROPS="$T/props"; export PROPS; true > "$PROPS"
+cat > "$T/bin/getprop" <<'X'
+#!/bin/sh
+grep -m1 "^$1=" "$PROPS" 2>/dev/null | cut -d= -f2-
+X
+cat > "$T/bin/resetprop" <<'X'
+#!/bin/sh
+[ "$1" = "-n" ] && shift
+grep -v "^$1=" "$PROPS" > "$PROPS.t" 2>/dev/null || true
+printf '%s=%s\n' "$1" "$2" >> "$PROPS.t"; mv "$PROPS.t" "$PROPS"
+X
+cp "$T/bin/resetprop" "$T/bin/setprop"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$ASB_TEST_PKILL"\n' > "$T/bin/pkill"
+chmod 755 "$T/bin"/*
+ASB_TEST_PKILL="$T/pkill"; export ASB_TEST_PKILL; true > "$ASB_TEST_PKILL"
+export ASB_DSP_TH_STATE="$T/dsp_thermal" ASB_DSP_TH_BAT="$T/bat"
+export ASB_AUDIO_EFFECTS_DIRS="$T/odm $T/vendor"
+p() { grep -m1 "^$1=" "$PROPS" | cut -d= -f2-; }
+ap() { MODDIR="$T/mod" ASB_DSP_ENABLE_FILE="$T/dsp_enable" PATH="$T/bin:$PATH" sh "$T/mod/runtime/asb_audio_apply.sh" "$@" 2>&1; }
+# a synthetic vendor configuration in the shape of an Android 16 audio_effects.xml
+cat > "$T/vendor/audio_effects.xml" <<X
+<audio_effects_conf version="2.0">
+  <libraries><library name="oplusaudiox" path="liboplusaudiox.so"/></libraries>
+  <effects><effect name="oplusaudiox" library="oplusaudiox" uuid="$VFX"/></effects>
+</audio_effects_conf>
+X
+for c in on:yes:dsp on:yes:boot on:yes:mirror on:no:dsp off:yes:dsp off:yes:boot bogus:yes:dsp; do
+  v="${c%%:*}"; r="${c#*:}"; cf="${r%%:*}"; mode="${r#*:}"
+  printf 'dsp_loudness=5\ndsp_ring=off\ndsp_ring_vendor=%s\n' "$v" > "$T/mod/config/governor.conf"
+  printf "persist.asb.dsp.route=speaker\npersist.asb.dsp.ring_vendor_uuid=stale\npersist.vendor.asb.dsp.ring_vendor_uuid=stale\n" > "$PROPS"
+  [ "$cf" = yes ] || mv "$T/vendor/audio_effects.xml" "$T/vendor/hidden.xml"
+  ap "$mode" >/dev/null
+  [ "$cf" = yes ] || mv "$T/vendor/hidden.xml" "$T/vendor/audio_effects.xml"
+  want=""; [ "$v" = on ] && [ "$cf" = yes ] && want="$VFX"
+  w="dsp_ring_vendor=$v config=$cf mode=$mode"
+  [ "$(p persist.asb.dsp.ring_vendor_uuid)" = "$want" ] && [ "$(p persist.vendor.asb.dsp.ring_vendor_uuid)" = "$want" ] \
+    || f "$w: uuid=$(p persist.asb.dsp.ring_vendor_uuid)/$(p persist.vendor.asb.dsp.ring_vendor_uuid), want '${want:-empty}'"
+done
+# the configuration on /odm in the legacy .conf form counts too; another uuid does not
+mv "$T/vendor/audio_effects.xml" "$T/vendor/x.bak"
+printf 'effects {\n  oplusaudiox {\n    library oplusaudiox\n    uuid %s\n  }\n}\n' "$VFX" > "$T/odm/audio_effects.conf"
+printf 'dsp_loudness=5\ndsp_ring_vendor=on\n' > "$T/mod/config/governor.conf"; true > "$PROPS"
+ap dsp >/dev/null
+[ "$(p persist.asb.dsp.ring_vendor_uuid)" = "$VFX" ] || f "the /odm .conf form was not found"
+rm -f "$T/odm/audio_effects.conf"
+printf '<audio_effects_conf><effects><effect name="x" uuid="41f6c0f4-5d8f-11ec-bf63-0242ac130003"/></effects></audio_effects_conf>\n' > "$T/odm/audio_effects.xml"
+ap dsp >/dev/null
+[ -z "$(p persist.asb.dsp.ring_vendor_uuid)" ] || f "a different uuid counted as the maker's effect"
+rm -f "$T/odm/audio_effects.xml"; mv "$T/vendor/x.bak" "$T/vendor/audio_effects.xml"
+# a change of the uuid wakes the attacher (the prop moved), an unchanged one does not need to
+printf 'dsp_loudness=5\ndsp_ring_vendor=off\n' > "$T/mod/config/governor.conf"; printf 'persist.asb.dsp.enable=1\n' > "$PROPS"
+ap dsp >/dev/null
+printf 'dsp_loudness=5\ndsp_ring_vendor=on\n' > "$T/mod/config/governor.conf"; true > "$ASB_TEST_PKILL"
+ap dsp >/dev/null
+grep -q 'USR1' "$ASB_TEST_PKILL" || f "turning it on did not wake the attacher"
+# 2. the probe: configuration + attacher; writes nothing
+printf 'xx persist.asb.dsp.ring_vendor_uuid xx' > "$T/att"
+cp "$PROPS" "$T/props.before"
+o="$(ASB_DSP_ATTACH_BIN="$T/att" ap probe-ring-vendor)"; [ "$o" = 'ok|maker_effect' ] || f "probe: $o"
+o="$(ASB_DSP_ATTACH_BIN="$T/none" ap probe-ring-vendor)"; [ "$o" = 'absent|attacher_predates_ring_vendor' ] || f "probe without the attacher: $o"
+mv "$T/vendor/audio_effects.xml" "$T/vendor/x.bak"
+o="$(ASB_DSP_ATTACH_BIN="$T/att" ap probe-ring-vendor)"; [ "$o" = 'absent|no_maker_effect' ] || f "probe without the effect: $o"
+mv "$T/vendor/x.bak" "$T/vendor/audio_effects.xml"
+cmp -s "$PROPS" "$T/props.before" || f "the probe wrote a property"
+# 3. asbdiag, attacher, WebUI, passport, governor, locales
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
+blk="$(sed -n '/^_drv_st="/,/^fi$/p' "$D")"
+[ -n "$blk" ] || f "asbdiag has no maker-effect block"
+dv() { ( _c="$1"; _u="$2"; printf '%s\n' "$3" > "$T/st"; ASB_DSP_RING_VENDOR_STATE="$T/st"; [ -n "$3" ] || rm -f "$T/st"
+         NOTE() { printf 'NOTE %s\n' "$*"; }; cfg() { echo "$_c"; }; gp() { echo "$_u"; }; eval "$blk" ); }
+dv on "$VFX" "state=on uuid=$VFX ids=100,101 audioserver=9" | grep -q 'registered for the ringtone and notification streams' || f "asbdiag on"
+dv on "$VFX" "state=partial:ring=0,notif=-22 uuid=$VFX ids=100,0 audioserver=9" | grep -q 'one stream only (state=partial:ring=0,notif=-22)' || f "asbdiag partial"
+dv on "$VFX" "state=refused:ring=-22,notif=-22 uuid=$VFX ids=0,0 audioserver=9" | grep -q 'refused it' || f "asbdiag refused"
+dv on "$VFX" "" | grep -q 'attacher has not answered' || f "asbdiag no state"
+dv on "" "" | grep -q 'does not list the maker' || f "asbdiag no effect"
+[ -z "$(dv off "" "")" ] || f "asbdiag prints the line with the option off and no state"
+A="$ROOT/src/DSP_AIDL/asb_dsp_attach.cpp"
+grep -q '__system_property_get("persist.asb.dsp.ring_vendor_uuid", uv);' "$A" || f "attacher does not read the uuid"
+grep -q 'vfx_tick(woke, evt);' "$A" || f "attacher does not look at the vendor registration each pass"
+grep -q 'if (!want || (registered && strcmp(uv, g_vfx_uuid) != 0)) {' "$A" || f "attacher does not drop a registration that is off or changed"
+UI="$ROOT/webroot/index.html"
+grep -q "{ key:'dsp_ring_vendor', type:'seg', def:'off', stock:'off', opts:\['off','on'\]" "$UI" || f "WebUI setting"
+grep -q "ring_vendor: { g:'audio', k:\['dsp_ring_vendor'\] }" "$UI" || f "WebUI probe map"
+grep -q "dsp_ring_vendor:APPLY_LIVE" "$UI" || f "WebUI does not apply it live"
+grep -q '^ring_vendor|dsp_ring_vendor|audio|cmd:asb_audio_apply.sh probe-ring-vendor|.*|asb_features.sh:t_dsp_ring_vendor_runtime$' "$ROOT/runtime/asb_tweak_passport.tsv" || f "passport row"
+for g in governor.conf governor.conf.shipped; do grep -qx 'dsp_ring_vendor=off' "$ROOT/config/$g" || f "$g default"; done
+grep -qx 'dsp_ring_vendor|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || f "key ownership"
+[ "$(grep -c ' dsp_ring dsp_ring_vendor ' "$ROOT/common/install.sh")" = 2 ] || f "install.sh does not keep the user's choice"
+python3 - "$ROOT/webroot/i18n" <<'P' || f "locales"
+import json, sys, pathlib
+files = sorted(pathlib.Path(sys.argv[1]).glob('*.json'))
+assert len(files) == 13
+en = json.loads((pathlib.Path(sys.argv[1]) / 'en.json').read_text(encoding='utf-8'))['cfg']['dsp_ring_vendor']
+for p in files:
+    c = json.loads(p.read_text(encoding='utf-8'))['cfg']['dsp_ring_vendor']
+    assert c['name'].strip() and 'OplusAudioX' in c['desc'], p.name
+    if p.stem != 'en':
+        assert c['name'] != en['name'] and c['desc'] != en['desc'], p.name
+P
+grep -q 'dsp_ring_vendor' "$ROOT/docs/README.advanced.md" && grep -q 'dsp_ring_vendor' "$ROOT/docs/README.advanced.ru.md" || f "README.advanced does not describe dsp_ring_vendor"
+[ "$fail" = 0 ] && echo "PASS dsp ring vendor: the maker's effect uuid is published only when on and listed by the phone's audio configuration (xml or conf, /odm or /vendor), empty otherwise in every mode; the probe writes nothing; asbdiag names on/partial/refused/no answer/no effect; WebUI, passport, governor and 13 languages carry it"
 exit "$fail"
 )
 
@@ -20546,7 +20759,13 @@ printf 'setGameRate\000' > "$X/vendor/bin/thermal-engine"
 printf '12\tvendor.oplus.hardware.touch.ITouch/default: [vendor.oplus.hardware.touch.ITouch]\n13\tmedia.camera: []\n' > "$T/svclist"
 e6h() { ASB_RO_SVCLIST="$2" ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV="$1/dev" ASB_RO_VENDOR="$1/vendor" ASB_RO_ODM="$1/odm" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6h|'; }
 out="$(e6h "$X" "$T/svclist")" || fail 'E6h missing'
-[ "$out" = 's5|E6h|rc_interfaces=vendor.oplus.hardware.touch.ITouch/default|registered=vendor.oplus.hardware.touch.ITouch,vendor.oplus.hardware.touch.ITouch/default|api_names=isGameModeOn,setTouchReportRate,touchWriteNodeFile' ] || fail "E6h: $out"
+[ "$out" = 's5|E6h|rc_interfaces=vendor.oplus.hardware.touch.ITouch/default|registered=vendor.oplus.hardware.touch.ITouch,vendor.oplus.hardware.touch.ITouch/default|api_names=setTouchReportRate,isGameModeOn,touchWriteNodeFile' ] || fail "E6h: $out"
+# test50: rate/report names first, 16 at most - in plain alphabetical order a setter after 12
+# game and mode calls was cut (OnePlus 15, test52 log).
+{ printf 'x'; for i in {01..20}; do printf '\000aaGameMode%s' "$i"; done; printf '\000zzSetReportRate\000'; } > "$X/vendor/bin/hw/vendor.oplus.hardware.touch-service"
+out="$(e6h "$X" "$T/svclist")"
+case "$out" in *'|api_names=zzSetReportRate,aaGameMode01,aaGameMode02,'*) ;; *) fail "E6h order: $out" ;; esac
+[ "$(printf '%s\n' "${out##*api_names=}" | tr ',' '\n' | grep -c .)" = 16 ] || fail "E6h cap: $out"
 : > "$T/svcnone"
 [ "$(e6h "$T/c" "$T/svcnone")" = 's5|E6h|rc_interfaces=none|registered=none|api_names=none' ] || fail "E6h empty: $(e6h "$T/c" "$T/svcnone")"
 rm -rf "$X/proc/1234" "$X/proc/55" "$X/proc/77" "$X/vendor/etc/init" "$X/vendor/bin"

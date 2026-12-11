@@ -983,8 +983,12 @@
       "name": "Congelar apps en caché"
     },
     "dsp_ring": {
-      "desc": "Necesita «Volumen DSP» activado arriba. Tonos de llamada, notificaciones y sonidos del sistema en el altavoz del teléfono. EQ del altavoz les da las bandas de ecualizador propias del altavoz, también mientras la música suena en un DAC USB o por Bluetooth; +3 o +6 dB añaden esa ganancia encima. La música conserva el ecualizador de su propia salida, las llamadas nunca se procesan y ASB no cambia dónde Android reproduce un sonido. La ganancia extra se retira mientras el teléfono está caliente; el limitador evita la saturación. EQ del altavoz necesita la biblioteca DSP recompilada; con una antigua, +3/+6 dB funcionan como antes, con el ecualizador de la música.",
+      "desc": "Necesita «Volumen DSP» activado arriba. Tonos de llamada, notificaciones y sonidos del sistema en el altavoz del teléfono. EQ del altavoz les da las bandas de ecualizador propias del altavoz, también mientras la música suena en un DAC USB o por Bluetooth; +3 o +6 dB añaden esa ganancia encima. La música conserva el ecualizador de su propia salida, las llamadas nunca se procesan y ASB no cambia dónde Android reproduce un sonido. La ganancia extra se retira mientras el teléfono está caliente; el limitador evita la saturación. EQ del altavoz necesita la biblioteca DSP recompilada; con una antigua, +3/+6 dB funcionan como antes, con el ecualizador de la música. EQ + densidad añade un compresor suave (3:1 por encima de −18 dB, compensación +6 dB): las partes suaves y los medios-graves de un tono se acercan a las fuertes, más cerca de cómo suena la música con el efecto multimedia propio del teléfono. El altavoz no suena más grave de lo que puede; se quita mientras el teléfono está caliente.",
       "name": "DSP Tono de llamada y notificaciones"
+    },
+    "dsp_ring_vendor": {
+      "name": "Efecto del fabricante en el tono (experimental)",
+      "desc": "Experimental. Requiere Volumen DSP. Aplica también el efecto musical propio del fabricante (OplusAudioX en OnePlus, OPPO y realme) a tonos y notificaciones: la música en el altavoz lo recibe y el tono no, por eso suena más fino que la misma canción. Solo se activa si la configuración de audio del teléfono incluye el efecto; funciona con los valores del fabricante, el resultado depende del teléfono. No toca llamadas ni música."
     },
     "anim_window": {
       "name": "Animación de ventanas",
@@ -3815,6 +3819,7 @@
     },
     "dsp_ring": {
       "eq": "EQ del altavoz",
+      "full": "EQ + densidad",
       "3": "+3 dB",
       "6": "+6 dB"
     },
@@ -5240,7 +5245,8 @@
   "bt_vd_applied": "aplicado",
   "bt_vd_active": "ya activo",
   "bt_vd_kept": "se dejó como estaba",
-  "bt_vd_lower": "por debajo del máximo", "bt_vd_adapt": "máximo adaptativo (ABR)",
+  "bt_vd_lower": "por debajo del máximo",
+  "bt_vd_adapt": "máximo adaptativo (ABR)",
   "bt_vd_notkept": "no se mantuvo",
   "bt_vd_system": "lo elige el sistema",
   "bt_vd_unsupported": "no compatible con esta conexión",

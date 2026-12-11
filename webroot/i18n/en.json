@@ -879,8 +879,12 @@
       }
     },
     "dsp_ring": {
-      "desc": "Needs DSP Loudness above. Ringtones, notifications and system sounds on the phone's loudspeaker. Speaker EQ gives them the loudspeaker's own EQ bands, also while music plays on a USB DAC or Bluetooth; +3 or +6 dB add that much gain on top. Music keeps the EQ of its own output, calls are never processed, and ASB does not change where Android plays a sound. The extra gain is dropped while the phone is hot; the limiter keeps it from clipping. Speaker EQ needs the rebuilt DSP library; with an older one +3/+6 dB work as before, with the music's EQ.",
+      "desc": "Needs DSP Loudness above. Ringtones, notifications and system sounds on the phone's loudspeaker. Speaker EQ gives them the loudspeaker's own EQ bands, also while music plays on a USB DAC or Bluetooth; +3 or +6 dB add that much gain on top. Music keeps the EQ of its own output, calls are never processed, and ASB does not change where Android plays a sound. The extra gain is dropped while the phone is hot; the limiter keeps it from clipping. Speaker EQ needs the rebuilt DSP library; with an older one +3/+6 dB work as before, with the music's EQ. EQ + density also adds a gentle compressor (3:1 above −18 dB, +6 dB make-up): the quiet and low-mid parts of a ringtone come up towards its loud parts, closer to how music sounds through the phone's own media effect. It cannot make the loudspeaker play lower than it can, and it is dropped while the phone is hot.",
       "name": "DSP Ringtone & Notifications"
+    },
+    "dsp_ring_vendor": {
+      "name": "Maker Effect on Ringtone (experimental)",
+      "desc": "Experimental. Needs DSP Loudness. Also puts the phone maker's own music effect (OplusAudioX on OnePlus, OPPO and realme) on ringtones and notifications: music on the loudspeaker gets it, a ringtone does not, so a ringtone can sound thinner than the same song. Set only when the phone's audio configuration lists the effect; it runs with the maker's defaults, so the result depends on the phone. Calls and music are not touched."
     },
     "net_per_network": {
       "desc": "On each Wi-Fi network and mobile operator, uses the download algorithm and queue that measured best there in the Line check: at least two variants with two checks each, and a clear lead on delay under load or on speed. Until a network has enough checks, the Download Speed settings above apply. A network is recognised by a checksum of its name; the name itself is not stored.",
@@ -3626,6 +3630,7 @@
     },
     "dsp_ring": {
       "eq": "Speaker EQ",
+      "full": "EQ + density",
       "3": "+3 dB",
       "6": "+6 dB"
     },
@@ -5051,7 +5056,8 @@
   "bt_vd_applied": "applied",
   "bt_vd_active": "already active",
   "bt_vd_kept": "left as it was",
-  "bt_vd_lower": "below the maximum", "bt_vd_adapt": "adaptive maximum (ABR)",
+  "bt_vd_lower": "below the maximum",
+  "bt_vd_adapt": "adaptive maximum (ABR)",
   "bt_vd_notkept": "not kept",
   "bt_vd_system": "chosen by the system",
   "bt_vd_unsupported": "not supported by this link",

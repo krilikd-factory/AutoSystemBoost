@@ -147,13 +147,41 @@ _asb_dsp_advanced_publish() {
   # (ring_eq=1). The extra gain is the loudspeaker's, so any heat step takes it away and leaves
   # the EQ (asb_dsp_ring_decide); ring_requested_mb is what the minute check gives back.
   _dv="$(_cfg dsp_ring)"; case "$_dv" in 3) _dv=300 ;; 6) _dv=600 ;; *) _dv=0 ;; esac
-  _de=0; case "$(_cfg dsp_ring)" in eq|3|6) _de=1 ;; esac
+  _de=0; case "$(_cfg dsp_ring)" in eq|full|3|6) _de=1 ;; esac
+  # V66 test50: "full" is the speaker EQ plus density (ring_body=1: a gentle 3:1 compressor
+  # in the ringtone role, asb_dsp_core.h). Its make-up is loudness on the loudspeaker, so a
+  # heat step takes it away with the extra gain; ring_body_requested is what comes back.
+  _db=0; [ "$(_cfg dsp_ring)" = full ] && _db=1
   _asb_dsp_advanced_prop ring_requested_mb "$_dv"
+  _asb_dsp_advanced_prop ring_body_requested "$_db"
   command -v asb_dsp_ring_decide >/dev/null 2>&1 && _dv="$(asb_dsp_ring_decide "$_dv")"
+  command -v asb_dsp_ring_decide >/dev/null 2>&1 && _db="$(asb_dsp_ring_decide "$_db")"
   _asb_dsp_advanced_prop ring_gain_mb "$_dv"
+  _asb_dsp_advanced_prop ring_body "$_db"
   _asb_dsp_advanced_prop ring_eq "$_de"
+  # V66 test50, experimental (owner decision 11.12.2026): the phone maker's own music effect on
+  # ringtones and notifications (dsp_ring_vendor=on). The attacher registers the uuid published
+  # here as those streams' default effect; empty = off and it removes the registration. Only an
+  # effect the phone's own audio effects configuration lists is ever published.
+  _dv=""; [ "$(_cfg dsp_ring_vendor)" = on ] && _dv="$(_asb_vendor_ring_uuid)"
+  _asb_dsp_advanced_prop ring_vendor_uuid "$_dv"
   _asb_publish_eq_bands speaker spk_eq
   _asb_publish_route_eq "$(getprop persist.asb.dsp.route 2>/dev/null)"
+}
+# _asb_vendor_ring_uuid: the uuid of the maker's music effect when the phone's audio effects
+# configuration lists it, nothing otherwise. Known: OplusAudioX (OnePlus/OPPO/realme), seen on the
+# OnePlus 15 as the insert effect on the music output (asbdiag A1). Read-only, a few small files.
+ASB_VENDOR_RING_FX="41f6c0f4-5d8f-11ec-bf63-0242ac130002"
+_asb_vendor_ring_uuid() {
+  for _vd in ${ASB_AUDIO_EFFECTS_DIRS:-/odm/etc /vendor/etc /vendor/etc/audio /system/etc}; do
+    for _vf in "$_vd"/audio_effects*.xml "$_vd"/audio_effects*.conf; do
+      [ -f "$_vf" ] || continue
+      if grep -qi "$ASB_VENDOR_RING_FX" "$_vf" 2>/dev/null; then
+        echo "$ASB_VENDOR_RING_FX"; return 0
+      fi
+    done
+  done
+  return 0
 }
 # The three EQ bands of one output (speaker, wired or bt) from governor.conf. Shared by every
 # apply and by "route-eq", which the DSP route watcher in service.sh runs when the music moves
@@ -250,6 +278,14 @@ case "$_mode" in
     grep -aq 'persist.asb.dsp.ring_eq' "${ASB_DSP_ATTACH_BIN:-/data/adb/asb/asb_dsp_attach}" 2>/dev/null \
       || { echo 'absent|attacher_predates_ring_eq'; exit 1; }
     echo 'ok|ring_role'
+    exit 0 ;;
+  # V66 test50 (dsp_ring_vendor): the maker's effect listed in the phone's audio effects
+  # configuration and an attach daemon that registers it. Reads files, writes nothing.
+  probe-ring-vendor)
+    [ -n "$(_asb_vendor_ring_uuid)" ] || { echo 'absent|no_maker_effect'; exit 1; }
+    grep -aq 'persist.asb.dsp.ring_vendor_uuid' "${ASB_DSP_ATTACH_BIN:-/data/adb/asb/asb_dsp_attach}" 2>/dev/null \
+      || { echo 'absent|attacher_predates_ring_vendor'; exit 1; }
+    echo 'ok|maker_effect'
     exit 0 ;;
 esac
 

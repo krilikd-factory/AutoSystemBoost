@@ -8893,8 +8893,8 @@ const ASB_WEBUI_TAG = '@ASB_WEBUI_TAG@';
 // Cards whose value goes straight into the live audio path. The click would be played
 // through the very output being reconfigured - amplified by whatever gain was just set,
 // or cut mid-sample by the parameter push - so these change silently. Haptic stays.
-const CFG_SILENT_KEYS = ['dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_ring','dsp_true_peak','dsp_lookahead','dsp_dc_protect'];
-const DSP_CFG_KEYS = ['dsp_outputs','dsp_ring','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect'];
+const CFG_SILENT_KEYS = ['dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_ring','dsp_ring_vendor','dsp_true_peak','dsp_lookahead','dsp_dc_protect'];
+const DSP_CFG_KEYS = ['dsp_outputs','dsp_ring','dsp_ring_vendor','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect'];
 function dspEngineActive() {
   return _cfgVals['dsp_outputs'] !== 'off' && _cfgVals['audio_profile'] !== 'eq_compat' && Number(_cfgVals['dsp_loudness'] || 0) > 0;
 }
@@ -9019,6 +9019,7 @@ const TECH_ICON_PATHS = {
   vol_steps: '<path d="M4.5 19.5v-2M7.5 19.5v-4M10.5 19.5v-6M13.5 19.5v-8M16.5 19.5v-10M19.5 19.5v-12"/>',
   clarity: '<path d="M3 15c2.2-7 4.4-7 6.6 0s4.4 7 6.6 0 3.3-5.2 4.8-3"/><path d="M18 3v4M16 5h4"/>',
   ring_tone: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 20.6a2.1 2.1 0 0 0 4 0"/><path d="M20.5 7.5a8 8 0 0 0-2.3-3.6M3.5 7.5a8 8 0 0 1 2.3-3.6"/>',
+  ring_maker: '<path d="M4 16.5V11a6 6 0 0 1 9.4-4.9M14 16.5H2.4L4 14.5"/><path d="M8 20.6a2.1 2.1 0 0 0 4 0"/><path d="M17.5 9.5l1 2.2 2.4.3-1.8 1.6.5 2.4-2.1-1.2-2.1 1.2.5-2.4-1.8-1.6 2.4-.3z"/>',
   rumble_filter: '<path d="M3 18h18M5 15c4-1 5-8 8-9 2.5-.8 4 2 6 3"/><path d="M5 5l14 14"/>',
   stereo_width: '<path d="M12 7.5v9"/><path d="M9.4 12H3.6M5.8 9.8 3.6 12l2.2 2.2"/><path d="M14.6 12h5.8M18.2 9.8l2.2 2.2-2.2 2.2"/>',
   power_cycle: '<path d="M19.2 12a7.2 7.2 0 1 1-2.1-5.1"/><path d="M19.4 4.4v3.8h-3.8"/><path d="M12 8.4v4"/>',
@@ -13944,6 +13945,7 @@ const SNAP_KEYS = [
   'dsp_compressor',
   'dsp_headroom',
   'dsp_ring',
+  'dsp_ring_vendor',
   'dsp_effect_abi',
   'sustained_temp_enter',
   'sustained_temp_mode',
@@ -14000,7 +14002,8 @@ const TWEAK_PROBE = {
   saver_step: { g:'battery', k:['auto_battery_saver'] },
   night_maint: { g:'ui', k:['night_maint_enable'] },
   action_button: { g:'ui', k:['action_button'] },
-  ring_eq: { g:'audio', k:['dsp_ring=eq'] },
+  ring_eq: { g:'audio', k:['dsp_ring=eq', 'dsp_ring=full'] },
+  ring_vendor: { g:'audio', k:['dsp_ring_vendor'] },
   refresh_rate: { g:'feel', k:[] },
   line_check: { g:'net', k:[] },
   conn_passport: { g:'net', k:[] },
@@ -15274,8 +15277,10 @@ const CFG_ITEMS = [
     desc:'Needs DSP Loudness above. A 24 dB/octave high-pass filter reduces sub-bass rumble and speaker excursion. Start at 35 Hz; 70 Hz is intentionally aggressive. Runs first in the chain and applies live.' },
   { key:'dsp_headroom', type:'seg', def:'15', opts:['15','30','50','100'], name:'DSP Output Headroom',
     desc:'Final sample-peak ceiling: 15 = -0.15 dB, 30 = -0.30 dB, 50 = -0.50 dB, 100 = -1.00 dB. More headroom leaves margin for DAC/codec reconstruction; this is not an oversampled true-peak detector. Applies live through the existing DSP engine.' },
-  { key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:['off','eq','3','6'], name:'DSP Ringtone & Notifications',
-    desc:'Needs DSP Loudness above. Ringtones, notifications and system sounds on the phone\'s loudspeaker. Speaker EQ gives them the loudspeaker\'s own EQ bands, also while music plays on a USB DAC or Bluetooth; +3 or +6 dB add that much gain on top. Music keeps the EQ of its own output, calls are never processed, and ASB does not change where Android plays a sound. The extra gain is dropped while the phone is hot; the limiter keeps it from clipping. Speaker EQ needs the rebuilt DSP library; with an older one +3/+6 dB work as before, with the music\'s EQ.' },
+  { key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:['off','eq','full','3','6'], name:'DSP Ringtone & Notifications',
+    desc:'Needs DSP Loudness above. Ringtones, notifications and system sounds on the phone\'s loudspeaker. Speaker EQ gives them the loudspeaker\'s own EQ bands, also while music plays on a USB DAC or Bluetooth; +3 or +6 dB add that much gain on top. Music keeps the EQ of its own output, calls are never processed, and ASB does not change where Android plays a sound. The extra gain is dropped while the phone is hot; the limiter keeps it from clipping. Speaker EQ needs the rebuilt DSP library; with an older one +3/+6 dB work as before, with the music\'s EQ. EQ + density also adds a gentle compressor (3:1 above −18 dB, +6 dB make-up): the quiet and low-mid parts of a ringtone come up towards its loud parts, closer to how music sounds through the phone\'s own media effect. It cannot make the loudspeaker play lower than it can, and it is dropped while the phone is hot.' },
+  { key:'dsp_ring_vendor', type:'seg', def:'off', stock:'off', opts:['off','on'], name:'Maker Effect on Ringtone (experimental)',
+    desc:'Experimental. Needs DSP Loudness above. Also puts the phone maker\'s own music effect (OplusAudioX on OnePlus, OPPO and realme) on ringtones and notifications: the loudspeaker gives music that effect and a ringtone not, which is why a ringtone can sound thinner than the same song. Set only when the phone\'s audio configuration lists the effect; the maker\'s library runs with its own defaults there, so the result depends on the phone. Calls and music are not touched. Off removes it at once.' },
   { key:'dsp_true_peak', type:'bool', def:'1', stock:'1', name:'DSP True-Peak Limiter',
     desc:'Uses 4x oversampled detection to catch inter-sample peaks before the output. Requires the advanced-v1 DSP library; older prebuilts ignore this setting.' },
   { key:'dsp_lookahead', type:'seg', def:'5', stock:'5', opts:['0','2','5','10'], name:'DSP Look-ahead',
@@ -15692,7 +15697,7 @@ const CFG_CAT = {
   heavy_prime_escape:'battery', prime_escape_burst_s:'battery', prime_escape_rest_s:'battery', wakelock_fitness:'battery',
   bt_a2dp_offload:'audio', bat_suppress_gaming:'battery',
   audio_profile:'audio', audio_dac_hifi:'audio', media_loudness:'audio',
-  dsp_loudness:'audio', dsp_bass:'audio', dsp_voice:'audio', dsp_width:'audio', dsp_clarity:'audio', dsp_rumble:'audio', dsp_compressor:'audio', dsp_headroom:'audio', dsp_ring:'audio', dsp_outputs:'audio', dsp_true_peak:'audio', dsp_lookahead:'audio', dsp_dc_protect:'audio', audio_remove_volume_limit:'audio', audio_resampler:'audio', media_vol_steps:'audio', bt_absvol_mode:'audio', bt_link_stability:'audio', bt_ldac_quality:'audio', bt_ldac_rate:'audio',
+  dsp_loudness:'audio', dsp_bass:'audio', dsp_voice:'audio', dsp_width:'audio', dsp_clarity:'audio', dsp_rumble:'audio', dsp_compressor:'audio', dsp_headroom:'audio', dsp_ring:'audio', dsp_ring_vendor:'audio', dsp_outputs:'audio', dsp_true_peak:'audio', dsp_lookahead:'audio', dsp_dc_protect:'audio', audio_remove_volume_limit:'audio', audio_resampler:'audio', media_vol_steps:'audio', bt_absvol_mode:'audio', bt_link_stability:'audio', bt_ldac_quality:'audio', bt_ldac_rate:'audio',
   CAMERA_LEVEL:'camera', CAMERA_LOWLIGHT:'camera', CAMERA_PORTRAIT:'camera', CAMERA_CONTRAST:'camera', CAMERA_GRAIN:'camera', CAMERA_PREVIEW_TNR:'camera', CAMERA_AGGRESSIVE:'camera', CAMERA_AGGRESSIVE_INJECT:'camera',
   cool_gaming:'battery',
   smart_goal:'battery', charge_aware_enable:'battery', night_charge_enable:'battery', night_charge_start:'battery', night_charge_end:'battery', auto_battery_enable:'battery', sustained_temp_enter:'battery',
@@ -15790,7 +15795,7 @@ const CFG_GROUP_OF = {
   camera_hold_enable:'camera', CAMERA_PREVIEW_TNR:'camera', bt_a2dp_offload:'audio',
   night_quiet_enable:'battery', bat_suppress_gaming:'battery', log_level:'ui', lsposed_verbose:'ui', phantom_procs:'ui', app_freezer:'ui',
   audio_profile:'audio', audio_dac_hifi:'audio', media_loudness:'audio',
-  dsp_loudness:'audio', dsp_bass:'audio', dsp_voice:'audio', dsp_width:'audio', dsp_clarity:'audio', dsp_rumble:'audio', dsp_compressor:'audio', dsp_headroom:'audio', dsp_ring:'audio', dsp_outputs:'audio', dsp_true_peak:'audio', dsp_lookahead:'audio', dsp_dc_protect:'audio', audio_remove_volume_limit:'audio', audio_resampler:'audio', media_vol_steps:'audio',
+  dsp_loudness:'audio', dsp_bass:'audio', dsp_voice:'audio', dsp_width:'audio', dsp_clarity:'audio', dsp_rumble:'audio', dsp_compressor:'audio', dsp_headroom:'audio', dsp_ring:'audio', dsp_ring_vendor:'audio', dsp_outputs:'audio', dsp_true_peak:'audio', dsp_lookahead:'audio', dsp_dc_protect:'audio', audio_remove_volume_limit:'audio', audio_resampler:'audio', media_vol_steps:'audio',
   bt_absvol_mode:'audio', bt_link_stability:'audio', bt_ldac_quality:'audio', bt_ldac_rate:'audio',
   CAMERA_LEVEL:'camera', CAMERA_GRAIN:'camera', CAMERA_CONTRAST:'camera', CAMERA_PREVIEW_TNR:'camera',
   CAMERA_PORTRAIT:'camera', CAMERA_LOWLIGHT:'camera', CAMERA_AGGRESSIVE:'camera', CAMERA_AGGRESSIVE_INJECT:'camera',
@@ -15816,7 +15821,7 @@ const CFG_GROUP_SECTIONS = {
   audio: [
     { id:'dsp', icon:'dsp', titleKey:'cfg_audio_section_dsp',
       title:'ASB DSP Engine',
-      keys:['dsp_outputs','dsp_ring','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect'], card:'dspeq' },
+      keys:['dsp_outputs','dsp_ring','dsp_ring_vendor','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect'], card:'dspeq' },
     { id:'playback', icon:'headphones', titleKey:'cfg_audio_section_playback',
       title:'Playback & Bluetooth',
       keys:['audio_profile','audio_dac_hifi','media_loudness','media_vol_steps','audio_resampler','bt_absvol_mode','bt_a2dp_offload','bt_ldac_quality','bt_ldac_rate','bt_link_stability'] },
@@ -18964,7 +18969,7 @@ function cfgEqPlotPaint(svg, target, preview) {
  * rows. Every row is still the ordinary control with the same write path and its
  * description on tap. */
 const DSP_CONSOLE_GROUPS = [
-  ['dsp_grp_route', 'Output', ['dsp_outputs', 'dsp_ring']],
+  ['dsp_grp_route', 'Output', ['dsp_outputs', 'dsp_ring', 'dsp_ring_vendor']],
   ['dsp_grp_tone', 'Tone', ['dsp_loudness', 'dsp_bass', 'dsp_voice', 'dsp_width', 'dsp_clarity']],
   ['dsp_grp_dynamics', 'Dynamics & protection', ['dsp_compressor', 'dsp_headroom', 'dsp_lookahead', 'dsp_rumble', 'dsp_true_peak', 'dsp_dc_protect']]
 ];
@@ -21097,7 +21102,7 @@ const CFG_ICONS = {
   kernel_sched_autogroup:'sched_autogroup', kernel_sched_child_runs_first:'sched_child_first',
   kernel_hrtimer_migration:'hrtimer_migration', kernel_lpm_prediction:'lpm_prediction', kernel_usb_autosuspend:'usb_autosuspend', kernel_rt_boost:'rt_boost', kernel_bore:'bore_scheduler',
   audio_profile:'audio_profile', audio_dac_hifi:'dac', media_loudness:'media_volume', bt_absvol_mode:'volume_sync', bt_a2dp_offload:'bluetooth_offload', bt_ldac_quality:'ldac_quality', bt_ldac_rate:'ldac_rate',
-  dsp_loudness:'loudness', dsp_bass:'bass', dsp_voice:'voice', dsp_width:'stereo_width', dsp_clarity:'clarity', dsp_rumble:'rumble_filter', dsp_compressor:'compressor', dsp_headroom:'headroom', dsp_ring:'ring_tone', dsp_outputs:'audio_route', dsp_true_peak:'true_peak', dsp_lookahead:'lookahead_delay', dsp_dc_protect:'dc_protect', audio_remove_volume_limit:'ear_safe', audio_resampler:'resampler', media_vol_steps:'vol_steps',
+  dsp_loudness:'loudness', dsp_bass:'bass', dsp_voice:'voice', dsp_width:'stereo_width', dsp_clarity:'clarity', dsp_rumble:'rumble_filter', dsp_compressor:'compressor', dsp_headroom:'headroom', dsp_ring:'ring_tone', dsp_ring_vendor:'ring_maker', dsp_outputs:'audio_route', dsp_true_peak:'true_peak', dsp_lookahead:'lookahead_delay', dsp_dc_protect:'dc_protect', audio_remove_volume_limit:'ear_safe', audio_resampler:'resampler', media_vol_steps:'vol_steps',
   CAMERA_LEVEL:'camera_level', CAMERA_CONTRAST:'contrast', CAMERA_GRAIN:'grain', CAMERA_PORTRAIT:'portrait', CAMERA_LOWLIGHT:'lowlight', CAMERA_PREVIEW_TNR:'camera_preview', camera_hold_enable:'camera_hold', CAMERA_AGGRESSIVE:'camera_aggressive', CAMERA_AGGRESSIVE_INJECT:'camera_inject',
   UX_MANAGE_TIMEOUTS:'timeout', anim_speed:'anim_speed', UX_ANIM_FORCE_RESTART:'anim_restart', disable_blur:'blur', ui_effects_level:'effects',
   ui_recents_memory:'recents_memory', ui_recents_corner_radius:'recents_radius', ui_smooth_corners:'smooth_corners', ui_nav_handle_autohide:'nav_handle_hide',
@@ -21938,7 +21943,7 @@ const APPLY_MODE = {
   kernel_hrtimer_migration: APPLY_LIVE, kernel_lpm_prediction: APPLY_LIVE, kernel_usb_autosuspend: APPLY_LIVE, kernel_rt_boost: APPLY_LIVE, kernel_bore: APPLY_LIVE,
   // Live: these have a runtime script that runs on save and is verified afterwards.
   audio_profile:APPLY_LIVE, dsp_loudness:APPLY_LIVE, dsp_bass:APPLY_LIVE, dsp_voice:APPLY_LIVE, dsp_width:APPLY_LIVE, dsp_clarity:APPLY_LIVE, dsp_rumble:APPLY_LIVE,
-  dsp_compressor:APPLY_LIVE, dsp_headroom:APPLY_LIVE, dsp_ring:APPLY_LIVE, dsp_true_peak:APPLY_LIVE, dsp_lookahead:APPLY_LIVE, dsp_dc_protect:APPLY_LIVE, dsp_eq_target:APPLY_LIVE, bt_absvol_mode:APPLY_LIVE, bt_link_stability:APPLY_LIVE, bt_ldac_quality:APPLY_LIVE, bt_ldac_rate:APPLY_LIVE, bt_a2dp_offload:APPLY_REBOOT,
+  dsp_compressor:APPLY_LIVE, dsp_headroom:APPLY_LIVE, dsp_ring:APPLY_LIVE, dsp_ring_vendor:APPLY_LIVE, dsp_true_peak:APPLY_LIVE, dsp_lookahead:APPLY_LIVE, dsp_dc_protect:APPLY_LIVE, dsp_eq_target:APPLY_LIVE, bt_absvol_mode:APPLY_LIVE, bt_link_stability:APPLY_LIVE, bt_ldac_quality:APPLY_LIVE, bt_ldac_rate:APPLY_LIVE, bt_a2dp_offload:APPLY_REBOOT,
   haptic_strength:APPLY_LIVE, haptic_touch_strength:APPLY_LIVE,
   net_congestion:APPLY_LIVE, net_congestion_wifi:APPLY_LIVE, net_congestion_mobile:APPLY_LIVE,
   net_qdisc:APPLY_LIVE, net_qdisc_wifi:APPLY_LIVE, net_qdisc_mobile:APPLY_LIVE,
@@ -23288,6 +23293,8 @@ const CFG_REQUIRES = [
     needs:'dsp_loudness', ok:function(v){ return Number(v) > 0; } },
   { key:'dsp_ring', on:function(v){ return String(v) !== 'off'; },
     needs:'dsp_loudness', ok:function(v){ return Number(v) > 0; } },
+  { key:'dsp_ring_vendor', on:function(v){ return String(v) === 'on'; },
+    needs:'dsp_loudness', ok:function(v){ return Number(v) > 0; } },
   /* asb_fsm.h: burst/rest are read only while the lift itself is enabled. */
   { key:'prime_escape_burst_s', on:function(){ return true; },
     needs:'heavy_prime_escape', ok:function(v){ return String(v) === '1'; } },
@@ -23474,10 +23481,10 @@ async function cfgSet(key, val, ctl) {
     // reboot for these.
     // audioserver restarts briefly (a short audio gap), which is why it runs in the background
     // and the toast says "applying" rather than "reboot".
-    var AUDIO_LIVE_KEYS = ['dsp_outputs','audio_profile','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_ring','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect','dsp_eq_target','bt_absvol_mode'];
+    var AUDIO_LIVE_KEYS = ['dsp_outputs','audio_profile','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_ring','dsp_ring_vendor','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect','dsp_eq_target','bt_absvol_mode'];
     // DSP-only changes go through the daemon, which hands the value to the live effect -
     // no audioserver restart, so the audio never drops out while the slider moves.
-    var AUDIO_DSP_KEYS = ['dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_ring','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect','dsp_eq_target','dsp_outputs'];
+    var AUDIO_DSP_KEYS = ['dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_rumble','dsp_ring','dsp_ring_vendor','dsp_compressor','dsp_headroom','dsp_true_peak','dsp_lookahead','dsp_dc_protect','dsp_eq_target','dsp_outputs'];
     // Overlay keys: media_loudness (volume curves) and audio_dac_hifi (mixer) are baked
     // into the mounted overlay and only read at boot - a restart cannot pick them up, so
     // be honest and say reboot.

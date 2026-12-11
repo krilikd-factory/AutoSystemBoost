@@ -983,8 +983,12 @@
       "name": "Bekukan aplikasi dalam cache"
     },
     "dsp_ring": {
-      "desc": "Perlu «Penguat volume DSP» di atas. Nada dering, notifikasi, dan suara sistem di speaker ponsel. EQ speaker memberi mereka pita EQ milik speaker sendiri, juga saat musik diputar di DAC USB atau Bluetooth; +3 atau +6 dB menambahkan penguatan sebesar itu di atasnya. Musik tetap memakai EQ outputnya sendiri, panggilan tidak pernah diproses, dan ASB tidak mengubah di mana Android memutar suara. Penguatan tambahan dilepas selama ponsel panas; limiter mencegah distorsi. EQ speaker memerlukan pustaka DSP yang dibangun ulang; dengan yang lama, +3/+6 dB bekerja seperti sebelumnya, dengan EQ musik.",
+      "desc": "Perlu «Penguat volume DSP» di atas. Nada dering, notifikasi, dan suara sistem di speaker ponsel. EQ speaker memberi mereka pita EQ milik speaker sendiri, juga saat musik diputar di DAC USB atau Bluetooth; +3 atau +6 dB menambahkan penguatan sebesar itu di atasnya. Musik tetap memakai EQ outputnya sendiri, panggilan tidak pernah diproses, dan ASB tidak mengubah di mana Android memutar suara. Penguatan tambahan dilepas selama ponsel panas; limiter mencegah distorsi. EQ speaker memerlukan pustaka DSP yang dibangun ulang; dengan yang lama, +3/+6 dB bekerja seperti sebelumnya, dengan EQ musik. EQ + kepadatan menambahkan kompresor lembut (3:1 di atas −18 dB, kompensasi +6 dB): bagian pelan dan nada rendah-tengah nada dering mendekati bagian keras, lebih mirip suara musik lewat efek media bawaan ponsel. Speaker tidak bisa dibuat lebih rendah dari kemampuannya; dilepas saat ponsel panas.",
       "name": "DSP Nada dering & notifikasi"
+    },
+    "dsp_ring_vendor": {
+      "name": "Efek pabrikan pada nada dering (eksperimen)",
+      "desc": "Eksperimen. Perlu Volume DSP. Memasang juga efek musik milik pabrikan (OplusAudioX di OnePlus, OPPO, dan realme) pada nada dering dan notifikasi: musik di speaker mendapatkannya, nada dering tidak, sehingga terdengar lebih tipis dari lagu yang sama. Hanya aktif jika konfigurasi audio ponsel mencantumkan efek tersebut; berjalan dengan bawaan pabrikan, hasilnya tergantung ponsel. Panggilan dan musik tidak disentuh."
     },
     "anim_window": {
       "name": "Animasi jendela",
@@ -3815,6 +3819,7 @@
     },
     "dsp_ring": {
       "eq": "EQ speaker",
+      "full": "EQ + kepadatan",
       "3": "+3 dB",
       "6": "+6 dB"
     },
@@ -5240,7 +5245,8 @@
   "bt_vd_applied": "diterapkan",
   "bt_vd_active": "sudah aktif",
   "bt_vd_kept": "dibiarkan seperti semula",
-  "bt_vd_lower": "di bawah maksimum", "bt_vd_adapt": "maksimum adaptif (ABR)",
+  "bt_vd_lower": "di bawah maksimum",
+  "bt_vd_adapt": "maksimum adaptif (ABR)",
   "bt_vd_notkept": "tidak bertahan",
   "bt_vd_system": "dipilih oleh sistem",
   "bt_vd_unsupported": "tidak didukung koneksi ini",
