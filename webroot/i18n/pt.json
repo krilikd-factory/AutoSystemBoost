@@ -983,8 +983,12 @@
       "name": "Congelar apps em cache"
     },
     "dsp_ring": {
-      "desc": "Precisa do «Volume do DSP» acima. Toques, notificações e sons do sistema no alto-falante do telefone. EQ do alto-falante dá a eles as bandas de equalização próprias do alto-falante, também enquanto a música toca num DAC USB ou por Bluetooth; +3 ou +6 dB somam esse ganho por cima. A música mantém o equalizador da sua própria saída, chamadas nunca são processadas e o ASB não muda onde o Android toca um som. O ganho extra é retirado enquanto o telefone está quente; o limitador evita a distorção. EQ do alto-falante precisa da biblioteca DSP recompilada; com uma antiga, +3/+6 dB funcionam como antes, com o equalizador da música.",
+      "desc": "Precisa do «Volume do DSP» acima. Toques, notificações e sons do sistema no alto-falante do telefone. EQ do alto-falante dá a eles as bandas de equalização próprias do alto-falante, também enquanto a música toca num DAC USB ou por Bluetooth; +3 ou +6 dB somam esse ganho por cima. A música mantém o equalizador da sua própria saída, chamadas nunca são processadas e o ASB não muda onde o Android toca um som. O ganho extra é retirado enquanto o telefone está quente; o limitador evita a distorção. EQ do alto-falante precisa da biblioteca DSP recompilada; com uma antiga, +3/+6 dB funcionam como antes, com o equalizador da música. EQ + densidade adiciona um compressor suave (3:1 acima de −18 dB, compensação +6 dB): as partes baixas e os médios-graves de um toque aproximam-se das partes altas, mais perto de como a música soa pelo efeito de mídia do próprio telefone. O alto-falante não toca mais grave do que consegue; é retirado enquanto o telefone está quente.",
       "name": "DSP Toque e notificações"
+    },
+    "dsp_ring_vendor": {
+      "name": "Efeito do fabricante no toque (experimental)",
+      "desc": "Experimental. Requer Volume DSP. Aplica também o efeito musical do fabricante (OplusAudioX em OnePlus, OPPO e realme) a toques e notificações: a música no alto-falante recebe-o, o toque não, por isso soa mais fino que a mesma música. Só é ativado se a configuração de áudio do telefone listar o efeito; funciona com os padrões do fabricante, o resultado depende do telefone. Chamadas e música não são alteradas."
     },
     "anim_window": {
       "name": "Animação de janelas",
@@ -3815,6 +3819,7 @@
     },
     "dsp_ring": {
       "eq": "EQ do alto-falante",
+      "full": "EQ + densidade",
       "3": "+3 dB",
       "6": "+6 dB"
     },
@@ -5240,7 +5245,8 @@
   "bt_vd_applied": "aplicado",
   "bt_vd_active": "já ativo",
   "bt_vd_kept": "deixado como estava",
-  "bt_vd_lower": "abaixo do máximo", "bt_vd_adapt": "máximo adaptativo (ABR)",
+  "bt_vd_lower": "abaixo do máximo",
+  "bt_vd_adapt": "máximo adaptativo (ABR)",
   "bt_vd_notkept": "não mantido",
   "bt_vd_system": "escolhido pelo sistema",
   "bt_vd_unsupported": "não suportado por esta ligação",

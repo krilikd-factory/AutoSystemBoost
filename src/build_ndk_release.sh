@@ -177,7 +177,8 @@ if [ -n "$DSP_SRC" ]; then
       #   " voice=" (fix75): the voice-tone stage
       #   "gain_cap_mb=3000" "dsp_advanced_v1=true_peak4x_lookahead_peq3_dc_diag": +30 dB requires a newly rebuilt library; old prebuilts stay +25 dB.
       #   "ASB ring role" (issue #29): the ringtone role, the loudspeaker's EQ for ringtones.
-      for _lit in " voice=" " stereo_width=" "gain_cap_mb=3000" "dsp_advanced_v1=true_peak4x_lookahead_peq3_dc_diag" "ASB ring role"; do
+      #   " body=" (V66 test50): density in the ringtone role (dsp_ring=full).
+      for _lit in " voice=" " stereo_width=" "gain_cap_mb=3000" "dsp_advanced_v1=true_peak4x_lookahead_peq3_dc_diag" " body=" "ASB ring role"; do
         grep -q "$_lit" "$_src_fx" 2>/dev/null || continue
         grep -aq "$_lit" "$_dout/libasbdsp.so" 2>/dev/null && continue
         echo "[ASB] WARNING: $_abi prebuilt libasbdsp lacks \"$_lit\" - rebuild it (build-dsp-aidl)"

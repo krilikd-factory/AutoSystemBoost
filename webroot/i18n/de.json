@@ -983,8 +983,12 @@
       "name": "Zwischengespeicherte Apps einfrieren"
     },
     "dsp_ring": {
-      "desc": "Benötigt DSP-Lautheit oben. Klingeltöne, Benachrichtigungen und Systemtöne über den Lautsprecher des Telefons. Lautsprecher-EQ gibt ihnen die eigenen EQ-Bänder des Lautsprechers, auch während Musik über einen USB-DAC oder Bluetooth läuft; +3 oder +6 dB legen so viel Verstärkung obendrauf. Musik behält den EQ ihres eigenen Ausgangs, Anrufe werden nie bearbeitet, und ASB ändert nicht, wo Android einen Ton abspielt. Die zusätzliche Verstärkung entfällt, solange das Telefon heiß ist; der Limiter verhindert Übersteuern. Lautsprecher-EQ braucht die neu gebaute DSP-Bibliothek; mit einer älteren wirken +3/+6 dB wie bisher, mit dem EQ der Musik.",
+      "desc": "Benötigt DSP-Lautheit oben. Klingeltöne, Benachrichtigungen und Systemtöne über den Lautsprecher des Telefons. Lautsprecher-EQ gibt ihnen die eigenen EQ-Bänder des Lautsprechers, auch während Musik über einen USB-DAC oder Bluetooth läuft; +3 oder +6 dB legen so viel Verstärkung obendrauf. Musik behält den EQ ihres eigenen Ausgangs, Anrufe werden nie bearbeitet, und ASB ändert nicht, wo Android einen Ton abspielt. Die zusätzliche Verstärkung entfällt, solange das Telefon heiß ist; der Limiter verhindert Übersteuern. Lautsprecher-EQ braucht die neu gebaute DSP-Bibliothek; mit einer älteren wirken +3/+6 dB wie bisher, mit dem EQ der Musik. EQ + Dichte fügt einen sanften Kompressor hinzu (3:1 über −18 dB, +6 dB Ausgleich): leise Stellen und untere Mitten eines Klingeltons rücken an die lauten heran, näher daran, wie Musik über den eigenen Medieneffekt des Telefons klingt. Tiefer, als der Lautsprecher kann, spielt er dadurch nicht; bei Hitze wird die Dichte entfernt.",
       "name": "DSP Klingelton & Benachrichtigungen"
+    },
+    "dsp_ring_vendor": {
+      "name": "Hersteller-Effekt für Klingelton (experimentell)",
+      "desc": "Experimentell. Benötigt DSP-Lautheit. Legt den eigenen Musikeffekt des Herstellers (OplusAudioX bei OnePlus, OPPO und realme) auch auf Klingeltöne und Benachrichtigungen: Musik über den Lautsprecher bekommt ihn, ein Klingelton nicht, daher klingt er dünner als derselbe Song. Nur aktiv, wenn die Audiokonfiguration des Telefons den Effekt enthält; er läuft mit den Standardwerten des Herstellers, das Ergebnis hängt vom Telefon ab. Anrufe und Musik bleiben unberührt."
     },
     "anim_window": {
       "name": "Fensteranimationen",
@@ -3815,6 +3819,7 @@
     },
     "dsp_ring": {
       "eq": "Lautsprecher-EQ",
+      "full": "EQ + Dichte",
       "3": "+3 dB",
       "6": "+6 dB"
     },
@@ -5240,7 +5245,8 @@
   "bt_vd_applied": "angewendet",
   "bt_vd_active": "bereits aktiv",
   "bt_vd_kept": "unverändert gelassen",
-  "bt_vd_lower": "unter dem Maximum", "bt_vd_adapt": "adaptives Maximum (ABR)",
+  "bt_vd_lower": "unter dem Maximum",
+  "bt_vd_adapt": "adaptives Maximum (ABR)",
   "bt_vd_notkept": "nicht gehalten",
   "bt_vd_system": "vom System gewählt",
   "bt_vd_unsupported": "von dieser Verbindung nicht unterstützt",
