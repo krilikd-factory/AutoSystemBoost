@@ -2422,6 +2422,16 @@ _ev_af="$(dumpsys media.audio_flinger 2>/dev/null | grep -m1 -iE 'Offload|Compre
 NOTE "a2dp evidence: requested=${_ev_req:-auto} setting=${_ev_set:-<none>} platform_disabled=${_ev_pdis:-<none>} vendor_disabled=${_ev_vdis:-<none>}"
 NOTE "a2dp codecs advertised: ${_ev_cap:-<none>}   (capability, not proof of live offload)"
 NOTE "audioflinger thread: ${_ev_af:-<no offload/compress thread reported>}"
+# A1: every output playing right now and the effects on it (runtime/asb_readouts.sh audio-path).
+# Collected once while a song plays and once while the same file rings, the two show which
+# output each takes (deep buffer, offload, low latency, spatializer) and which vendor effects
+# only the music gets. Read only; usages, never package names.
+if [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/asb_readouts.sh" ]; then
+  _apath="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_readouts.sh" audio-path 2>/dev/null | head -n 8)"
+  if [ -n "$_apath" ]; then NOTE "audio path (A1): outputs playing now, one per line"; else NOTE "audio path (A1): <not read>"; fi
+  [ -n "$_apath" ] && printf '%s\n' "$_apath" | while IFS= read -r _apl; do P "    ${_apl#apath\|}"; done
+  NOTE "  (A1: collect asbdiag while a song plays, and again during the same file as a ringtone, to compare the outputs)"
+fi
 # An offload thread is not evidence unless it belongs to THIS route, right now.
 #
 # The first version called any AudioFlinger Offload/Compress thread proof of A2DP

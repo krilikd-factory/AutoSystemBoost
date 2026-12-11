@@ -20536,6 +20536,19 @@ case "$out" in *secret*|*other_proc*|*cam*|*thermal*|*' '*) fail "E6g leaked: $o
 case "$out" in "s5|E6g|dev_nodes=tcm0:file:"*":unknown;|holders=badname,vendor.touch-hal|init_rc=touch.rc|services=vendor.touch-hal|bins=vendor.oplus.hardware.touch-service") ;; *) fail "E6g: $out" ;; esac
 printf 'secret\n' | cmp -s - "$X/dev/tcm0" || fail 'E6g changed the node'
 [ "$(e6g "$T/c")" = 's5|E6g|dev_nodes=none|holders=none|init_rc=none|services=none|bins=none' ] || fail "E6g empty: $(e6g "$T/c")"
+# E6h (test49, OnePlus 15: no holder of /dev/tcm0, a vendor touch HAL instead): the binder
+# interfaces the touch init files declare, the touch services registered now and method-like
+# names inside the touch binaries. Names only, odd ones dropped; nothing is called.
+printf '    interface aidl vendor.oplus.hardware.touch.ITouch/default\n    interface aidl bad name!\n' >> "$X/vendor/etc/init/touch.rc"
+printf 'interface aidl vendor.camera.ICam/default\n' > "$X/vendor/etc/init/camera_if.rc"
+printf 'x\000touchWriteNodeFile\000setTouchReportRate\000getVersion\000PasswordMode\000isGameModeOn\000' > "$X/vendor/bin/hw/vendor.oplus.hardware.touch-service"
+printf 'setGameRate\000' > "$X/vendor/bin/thermal-engine"
+printf '12\tvendor.oplus.hardware.touch.ITouch/default: [vendor.oplus.hardware.touch.ITouch]\n13\tmedia.camera: []\n' > "$T/svclist"
+e6h() { ASB_RO_SVCLIST="$2" ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV="$1/dev" ASB_RO_VENDOR="$1/vendor" ASB_RO_ODM="$1/odm" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6h|'; }
+out="$(e6h "$X" "$T/svclist")" || fail 'E6h missing'
+[ "$out" = 's5|E6h|rc_interfaces=vendor.oplus.hardware.touch.ITouch/default|registered=vendor.oplus.hardware.touch.ITouch,vendor.oplus.hardware.touch.ITouch/default|api_names=isGameModeOn,setTouchReportRate,touchWriteNodeFile' ] || fail "E6h: $out"
+: > "$T/svcnone"
+[ "$(e6h "$T/c" "$T/svcnone")" = 's5|E6h|rc_interfaces=none|registered=none|api_names=none' ] || fail "E6h empty: $(e6h "$T/c" "$T/svcnone")"
 rm -rf "$X/proc/1234" "$X/proc/55" "$X/proc/77" "$X/vendor/etc/init" "$X/vendor/bin"
 for i in {10..19}; do ln -s "$P" "$X/sys/bus/platform/drivers/syna_tcm2/spi$i"; mkdir -p "$X/sys/devices/virtual/synaptics_tcm_hbp/tcm$i"; : > "$P/dynamic_config/a$i"; done
 for i in {10..49}; do : > "$P/a$i"; done
@@ -20544,7 +20557,80 @@ kids="${out#*|iface_children=}"; kids="${kids%%|*}"; bound="${out#*|bound_device
 [ "$(printf '%s\n' "$kids" | awk -F';' '{print NF-1}')" = 4 ] || fail "E6f child limit: $kids"
 [ "$(printf '%s\n' "$bound" | awk -F';' '{print NF-1}')" = 4 ] || fail "E6f bound limit: $bound"
 [ "$(printf '%s\n' "${bound%%;*}" | awk -F',' '{print NF}')" = 40 ] || fail 'E6f name limit'
-echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces, interface children, aliased bindings, HAL manifests and the holders of the touch node (E6g); invalid names omitted, report_rate unchanged"
+echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces, interface children, aliased bindings, HAL manifests, the holders of the touch node (E6g) and the touch HAL's interfaces and call names (E6h); invalid names omitted, report_rate unchanged"
+)
+
+t_readouts_audio_path() (
+# A1 (11.12, a ringtone that sounds thinner than the same song in a player): asbdiag lists every
+# output playing at that moment - thread, flags, device, HAL size, format, track usages and the
+# effects on it - so music and ringtone can be compared. Only playing outputs; the local and the
+# historical logs never count; usages only, never a client pid or uid; odd names cleaned.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_apath.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL readouts audio path: $*" >&2; exit 1; }
+cat > "$T/af" <<'EOF'
+Notification Clients:
+Output thread 0xa1, name AudioOut_D, tid 11, type 0 (MIXER):
+  I/O handle: 13
+  Standby: no
+  Sample rate: 48000 Hz
+  HAL frame count: 192
+  HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+  AudioStreamOut: 0xb1 flags 0x6 (AUDIO_OUTPUT_FLAG_PRIMARY|AUDIO_OUTPUT_FLAG_FAST)
+Bluetooth latency modes are enabled
+  1 Tracks of which 1 are active
+    Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB
+ Spat Meta Sce Silent Top
+             77    yes   43210/   1000     505      68 A  0x000 00000001 00000003  44100  2   6  0   -12     0
+  1 Effect Chains
+    1 effects for session 505
+	Effect ID 227:
+		Session State Registered Internal Enabled Suspended:
+		00505   003   y          n        y       n
+		Descriptor:
+		- name: Ring <EQ>!
+  Local log:
+             78    yes   55555/   1000     506      69 A  0x000 00000001 00000003  48000  3   1  0     0     0
+Output thread 0xa2, name AudioOut_25, tid 12, type 0 (MIXER):
+  Standby: no
+  Sample rate: 48000 Hz
+  HAL frame count: 1920
+  HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+  AudioStreamOut: 0xb2 flags 0x8 (AUDIO_OUTPUT_FLAG_DEEP_BUFFER)
+  1 Tracks of which 1 are active
+             81    yes   44321/10987     601      70 A  0x000 00000001 00000003  48000  3   1  0    -6     0
+  1 Effect Chains
+    2 effects for session 0
+		Session State Registered Internal Enabled Suspended:
+		00000   003   y          n        y       n
+		- name: Music Loud
+		Session State Registered Internal Enabled Suspended:
+		00000   000   y          n        n       n
+		- name: VendorX
+Output thread 0xa3, name AudioOut_15, tid 13, type 0 (MIXER):
+  Standby: yes
+  HAL frame count: 144
+  0 Tracks of which 0 are active
+Historical Thread Log 12-11 09:27:27.505 -
+- Output thread 0xa4, name AudioOut_99, tid 14, type 0 (MIXER):
+-   Standby: no
+EOF
+out="$(ASB_RO_AF="$T/af" sh "$ROOT/runtime/asb_readouts.sh" audio-path)"
+want1='apath|AudioOut_D|type=MIXER|flags=PRIMARY+FAST|dev=SPEAKER|hal=192|rate=48000|fmt=PCM_24_BIT_PACKED|tracks=ringtone@44100:-12dB|fx=Ring EQ:on'
+want2='apath|AudioOut_25|type=MIXER|flags=DEEP_BUFFER|dev=SPEAKER|hal=1920|rate=48000|fmt=PCM_24_BIT_PACKED|tracks=media@48000:-6dB|fx=Music Loud:on,VendorX:off'
+[ "$(printf '%s\n' "$out" | sed -n 1p)" = "$want1" ] || fail "ringtone output: $out"
+[ "$(printf '%s\n' "$out" | sed -n 2p)" = "$want2" ] || fail "music output: $out"
+[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ] || fail "standby or historical output listed: $out"
+case "$out" in *43210*|*44321*|*10987*|*55555*|*AudioOut_99*|*AudioOut_15*) fail "client ids or idle outputs leaked: $out" ;; esac
+: > "$T/none"
+[ "$(ASB_RO_AF="$T/none" sh "$ROOT/runtime/asb_readouts.sh" audio-path)" = 'apath|none|nothing is playing' ] || fail "empty dump"
+grep -q 'asb_readouts.sh" audio-path' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not print the audio path"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+echo "PASS readouts audio path (A1): playing outputs only, with thread type, flags, device, HAL size, format, track usages and their effects; local and historical logs ignored; no client ids; 'none' when nothing plays"
 )
 
 t_readouts_battery_b3() (
