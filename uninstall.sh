@@ -389,6 +389,9 @@ if { [ -f /data/adb/asb/notif_fix ] || [ -f /data/adb/asb/notif_push_fix ]; } &&
   MODDIR="$MODDIR" ASB_NF_UNINSTALL=1 sh "$MODDIR/runtime/asb_notif_fix.sh" restore-all >/dev/null 2>&1
 fi
 rm -f /data/adb/asb/notif_fix /data/adb/asb/notif_fix.tmp 2>/dev/null
+if [ -s /data/adb/asb/touch_rate.save ] && [ -f "$MODDIR/runtime/asb_touch_rate.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_touch_rate.sh" restore >/dev/null 2>&1
+fi
 if [ -s /data/adb/asb/calls_2g.save ] && [ -f "$MODDIR/runtime/asb_calls_2g.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_calls_2g.sh" restore >/dev/null 2>&1
 fi

@@ -1129,6 +1129,13 @@ NOTE "LTPO evidence limit: a matching table and the Android refresh range do not
 if [ -f /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_apply.sh ]; then
   NOTE "refresh range: $(MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_apply.sh range 2>/dev/null)"
   NOTE "panel maximum on touch (ltpo_peak_force=$(cfg ltpo_peak_force)): $(MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_apply.sh peak 2>/dev/null)"
+  # Touch report rate (test50, experimental): the option, whether the touch HAL's own stub and
+  # service are there, what ASB set (ledger) and the HAL's read values; last log line.
+  if [ -f /data/adb/modules/AutoSystemBoost/runtime/asb_touch_rate.sh ]; then
+    _trs="$(MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_touch_rate.sh status 2>/dev/null | tr '\n' ' ')"
+    NOTE "touch report rate (touch_report_rate=$(cfg touch_report_rate), experimental): ${_trs:-no answer}"
+    [ -s /data/adb/asb/touch_rate.log ] && NOTE "touch report rate last: $(tail -n 1 /data/adb/asb/touch_rate.log 2>/dev/null)"
+  fi
 fi
 if [ -f /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_video.sh ]; then
   NOTE "video refresh (ltpo_video=$(cfg ltpo_video)): $(MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_video.sh status 2>/dev/null)"

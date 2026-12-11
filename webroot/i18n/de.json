@@ -286,6 +286,10 @@
       },
       "name": "Spiele-MEMC"
     },
+    "touch_report_rate": {
+      "name": "Touch-Abtastrate (experimentell)",
+      "desc": "Experimentell, OnePlus/OPPO/realme. Bittet die Touch-HAL des Herstellers überall um ihren Spiele-Touchmodus: Spiel = der Spielmodus der HAL, Extrem = zusätzlich ihre extreme Spiel-Abtastrate. Nur über den eigenen Java-Stub der HAL auf dem Telefon; ohne ihn wird nichts gesendet, und der Touch-Chip selbst wird nie beschrieben. Eine höhere Abtastrate kostet Akku."
+    },
     "feel_gesture_mistouch": {
       "desc": "Schutz vor versehentlichen Gesten: steuert secure/gesture_mistouch_prevention_enable. „Stock“ lässt den aktuellen Wert unangetastet und stellt nach einer Änderung den exakten Ausgangswert wieder her. Erfolg wird nur nach bestätigtem Settings-Read-back gemeldet; die sichtbare Wirkung hängt von ColorOS, Panel und App ab.",
       "descOpt": {
@@ -3842,6 +3846,10 @@
     },
     "ui_statusbar_icons": {
       "quiet": "Ruhig"
+    },
+    "touch_report_rate": {
+      "game": "Spiel",
+      "extreme": "Extrem"
     }
   },
   "page_save": "Speichern",
@@ -4080,6 +4088,7 @@
   "t_cfg_idle": "ⓘ „{key}“ wirkt ohne „{other}“ jetzt nicht mehr",
   "t_cfg_live": " · angewendet",
   "t_cfg_c2g_partial": " · nicht jede SIM hat es übernommen, siehe asbdiag",
+  "t_cfg_touch_rate_partial": " · die Touch-HAL hat es nicht übernommen - siehe asbdiag",
   "inf_calls_title": "Anrufe ohne 3G",
   "inf_calls_hint": "Auf einer SIM ist 2G gesperrt. Wo 3G abgeschaltet ist, kommt ein Anruf, den VoLTE nicht tragen kann, nicht durch. Die Lösung: Netzwerk → Mobilfunk → Anrufe ohne 3G.",
   "inf_calls_still": "Anrufe ohne 3G ist an, aber auf einer SIM ist 2G noch gesperrt: Das Telefon hat die Änderung nicht behalten. Sende asbdiag zur Prüfung.",

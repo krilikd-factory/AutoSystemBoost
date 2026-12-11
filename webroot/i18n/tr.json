@@ -286,6 +286,10 @@
       },
       "name": "Oyun MEMC"
     },
+    "touch_report_rate": {
+      "name": "Dokunma örnekleme hızı (deneysel)",
+      "desc": "Deneysel, OnePlus/OPPO/realme. Üreticinin dokunma HAL'inden oyun dokunma modunu her yerde ister: Oyun = HAL'in oyun modu, Ekstrem = buna ek olarak ekstrem oyun örnekleme hızı. Yalnızca telefondaki HAL'in kendi Java stub'ı üzerinden; o yoksa hiçbir şey gönderilmez ve dokunma çipine asla yazılmaz. Daha yüksek hız pil harcar."
+    },
     "feel_gesture_mistouch": {
       "desc": "Yanlışlıkla dokunma koruması: secure/gesture_mistouch_prevention_enable ayarını yönetir. «Stock» geçerli değeri değiştirmez; bir değişiklikten sonra ASB önceki değeri aynen geri yükler. Başarı yalnızca doğrulanan Settings okumasıyla bildirilir; görünür etki ColorOS’a, panele ve uygulamaya bağlıdır.",
       "descOpt": {
@@ -3842,6 +3846,10 @@
     },
     "ui_statusbar_icons": {
       "quiet": "Sakin"
+    },
+    "touch_report_rate": {
+      "game": "Oyun",
+      "extreme": "Ekstrem"
     }
   },
   "page_save": "Kaydet",
@@ -4080,6 +4088,7 @@
   "t_cfg_idle": "ⓘ «{key}», «{other}» olmadan artık etkisiz",
   "t_cfg_live": " · uygulandı",
   "t_cfg_c2g_partial": " · her SIM almadı, asbdiag’a bakın",
+  "t_cfg_touch_rate_partial": " · dokunma HAL'i kabul etmedi - asbdiag'a bakın",
   "inf_calls_title": "3G olmadan aramalar",
   "inf_calls_hint": "Bir SIM’de 2G kapalı. 3G’nin kapatıldığı yerlerde VoLTE’nin taşıyamadığı bir arama gerçekleşmez. Çözüm: Ağ → Mobil ağ → 3G olmadan aramalar.",
   "inf_calls_still": "3G olmadan aramalar açık, ancak bir SIM’de 2G hâlâ kapalı: telefon değişikliği korumadı. İncelemek için asbdiag gönder.",

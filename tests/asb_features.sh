@@ -18836,8 +18836,8 @@ done
 grep -qx 'dsp_ring=off' "$ROOT/config/governor.conf" || f "governor.conf has no dsp_ring=off"
 [ "$(grep -c 'dsp_headroom dsp_ring ' "$ROOT/common/install.sh")" = 2 ] || f "install.sh does not keep the user's dsp_ring in both key lists"
 UI="$ROOT/webroot/index.html"
-grep -q "{ key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:\['off','eq','3','6'\]" "$UI" || f "WebUI item"
-grep -q "\['dsp_grp_route', 'Output', \['dsp_outputs', 'dsp_ring'\]\]" "$UI" || f "WebUI console group"
+grep -q "{ key:'dsp_ring', type:'seg', def:'off', stock:'off', opts:\['off','eq','full','3','6'\]" "$UI" || f "WebUI item"
+grep -q "\['dsp_grp_route', 'Output', \['dsp_outputs', 'dsp_ring', 'dsp_ring_vendor'\]\]" "$UI" || f "WebUI console group"
 grep -q "dsp_ring:APPLY_LIVE" "$UI" || f "WebUI apply class"
 for v in AUDIO_LIVE_KEYS AUDIO_DSP_KEYS; do grep -q "var $v = \[.*'dsp_ring'" "$UI" || f "$v"; done
 grep -q "{ key:'dsp_ring', on:function" "$UI" || f "WebUI dependency on DSP Loudness"
@@ -19390,6 +19390,223 @@ for p in files:
 P
 grep -q 'dsp_ring_vendor' "$ROOT/docs/README.advanced.md" && grep -q 'dsp_ring_vendor' "$ROOT/docs/README.advanced.ru.md" || f "README.advanced does not describe dsp_ring_vendor"
 [ "$fail" = 0 ] && echo "PASS dsp ring vendor: the maker's effect uuid is published only when on and listed by the phone's audio configuration (xml or conf, /odm or /vendor), empty otherwise in every mode; the probe writes nothing; asbdiag names on/partial/refused/no answer/no effect; WebUI, passport, governor and 13 languages carry it"
+exit "$fail"
+)
+
+t_touch_rate_runtime() (
+# V66 test50, experimental (owner decision 11.12.2026: "реализуй всё по максимуму даже
+# экспериментальные варианты, это же всё должно быть опционально"): touch_report_rate=game|extreme
+# switches the maker's touch HAL game mode (and its extreme report rate) ONLY through the HAL's
+# own Java stub. The REAL asb_touch_rate.sh runs against a fake app_process that answers like
+# asb.Touch and records every call:
+#  1. off sends nothing; game sets only the game-mode setter; extreme also the extreme setter;
+#     extreme -> game answers the extreme setter with 0 first; off/restore answers every ledger
+#     entry with 0, newest first, and keeps the ledger when a call fails;
+#  2. the ledger is written before each call; no stub, no service, no helper or no setter: nothing
+#     is sent; methods the stub does not mark use=set are never called; the probe is cached;
+#  3. status/check/readouts E6i answer from the probe; the Java part's whitelist (host JVM) refuses
+#     non-setters, out-of-range values and calls nothing without the stub;
+#  4. WebUI, passport, governor, locales, install/service/uninstall, workflows and docs carry it.
+fail=0; f() { echo "FAIL touch rate: $*" >&2; fail=1; }
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/mod/config" "$T/mod/runtime" "$T/mod/bin" "$T/d" "$T/fw"
+cp "$ROOT/runtime/asb_touch_rate.sh" "$T/mod/runtime/"
+: > "$T/mod/bin/asb_btcodec.dex"
+CALLS="$T/calls"; export CALLS
+cat > "$T/ap" <<'X'
+#!/bin/sh
+# fake app_process: <dir> asb.Touch <mode> ...
+[ "$2" = asb.Touch ] || { echo "result=bad_class"; exit 2; }
+[ -n "$CLASSPATH" ] || { echo "result=no_classpath"; exit 2; }
+shift 2
+echo "$*" >> "$CALLS"
+case "$1" in
+  probe)
+    if [ "${FK_STUB:-found}" != found ]; then echo stub=missing; exit 0; fi
+    echo "stub=found source=classpath"
+    if [ "${FK_SVC:-ok}" = ok ]; then echo "service=ok version=2"; else echo "service=no_service"; fi
+    cat "$FK_METHODS"
+    echo "methods_total=40" ;;
+  get) echo "value=1" ;;
+  set)
+    case " ${FK_FAILSET:-} " in *" $2 "*) echo "result=error reason=RemoteException"; exit 1 ;; esac
+    echo "result=ok returned=void" ;;
+esac
+X
+chmod +x "$T/ap"
+cat > "$T/methods" <<'X'
+m=applySellMode(int)->void code=3 use=no
+m=extremeGameReportRate(int)->void code=9 use=set
+m=gameMode(int)->void code=7 use=set
+m=getGameModeState()->int code=11 use=read
+m=setGameModeDivided(int)->void code=12 use=set
+m=touchWriteNodeFile(int)->void code=20 use=no
+X
+FK_METHODS="$T/methods"; export FK_METHODS
+cfg() { printf 'touch_report_rate=%s\n' "$1" > "$T/mod/config/governor.conf"; }
+tr_() { MODDIR="$T/mod" ASB_TR_DIR="$T/d" ASB_TR_CACHE="$T/cache/touch_hal" ASB_TR_APP_PROCESS="$T/ap" ASB_TR_JAR_DIRS="$T/fw" sh "$T/mod/runtime/asb_touch_rate.sh" "$@"; }
+sets() { grep '^set ' "$CALLS" 2>/dev/null | tr '\n' ';'; }
+reset() { : > "$CALLS"; }
+cfg off; reset
+[ "$(tr_ apply)" = "result=off" ] || f "off without ledger"
+[ ! -s "$CALLS" ] || f "off called the helper: $(cat "$CALLS")"
+cfg game; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok steps=1" ] || f "game: $o"
+[ "$(sets)" = "set gameMode 1;" ] || f "game sets: $(sets)"
+[ "$(cat "$T/d/touch_rate.save")" = gameMode ] || f "game ledger: $(cat "$T/d/touch_rate.save")"
+[ "$(grep -c '^probe' "$CALLS")" = 1 ] || f "probe count"
+reset; tr_ apply >/dev/null
+grep -q '^probe' "$CALLS" && f "probe not cached for the boot"
+[ "$(sets)" = "set gameMode 1;" ] || f "game again: $(sets)"
+[ "$(grep -c . "$T/d/touch_rate.save")" = 1 ] || f "ledger duplicated"
+cfg extreme; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok steps=2" ] || f "extreme: $o"
+[ "$(sets)" = "set gameMode 1;set extremeGameReportRate 1;" ] || f "extreme sets: $(sets)"
+[ "$(tr '\n' ' ' < "$T/d/touch_rate.save")" = "gameMode extremeGameReportRate " ] || f "extreme ledger"
+cfg game; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok steps=1" ] || f "extreme->game: $o"
+[ "$(sets)" = "set extremeGameReportRate 0;set gameMode 1;" ] || f "extreme->game sets: $(sets)"
+[ "$(cat "$T/d/touch_rate.save")" = gameMode ] || f "extreme->game ledger"
+cfg extreme; tr_ apply >/dev/null; cfg off; reset
+o="$(tr_ apply)"; [ "$o" = "result=off" ] || f "off restore: $o"
+[ "$(sets)" = "set extremeGameReportRate 0;set gameMode 0;" ] || f "restore order: $(sets)"
+[ ! -e "$T/d/touch_rate.save" ] || f "ledger kept after a clean restore"
+grep -Eq 'applySellMode|touchWriteNodeFile|setGameModeDivided' "$CALLS" && f "a method outside the setters was called"
+# a failing call: the ledger was written first and stays; restore keeps it when a 0 fails
+cfg game; reset
+o="$(FK_FAILSET=gameMode tr_ apply)"; [ "$o" = "result=partial missing=game steps=0" ] || f "failing set: $o"
+[ "$(cat "$T/d/touch_rate.save")" = gameMode ] || f "ledger not written before the call"
+o="$(FK_FAILSET=gameMode tr_ restore)"; [ "$o" = "result=partial" ] || f "failing restore: $o"
+[ -s "$T/d/touch_rate.save" ] || f "ledger dropped after a failed restore"
+o="$(tr_ restore)"; [ "$o" = "result=off" ] && [ ! -e "$T/d/touch_rate.save" ] || f "restore after: $o"
+grep -q 'restore gameMode=0' "$T/d/touch_rate.log" || f "log"
+# nothing is sent without the stub, the service, the helper or a setter
+for case_ in stub svc helper setter; do
+  rm -rf "$T/cache"; reset; rm -f "$T/d/touch_rate.save"; cfg extreme
+  case "$case_" in
+    stub) o="$(FK_STUB=missing tr_ apply)"; want=result=no_stub ;;
+    svc) o="$(FK_SVC=down tr_ apply)"; want=result=no_service ;;
+    helper) o="$(ASB_TR_DEX="$T/none.dex" tr_ apply)"; want=result=helper_missing ;;
+    setter) grep -v 'use=set' "$T/methods" > "$T/m2"; o="$(FK_METHODS="$T/m2" tr_ apply)"; want="result=partial missing=game,extreme steps=0" ;;
+  esac
+  [ "$o" = "$want" ] || f "$case_: $o"
+  [ -z "$(sets)" ] || f "$case_ sent: $(sets)"
+  [ ! -s "$T/d/touch_rate.save" ] || f "$case_ wrote a ledger"
+done
+# check / status / probe cache / readouts E6i
+rm -rf "$T/cache"
+[ "$(tr_ check)" = 'ok|game_mode,extreme' ] || f "check: $(tr_ check)"
+rm -rf "$T/cache"; [ "$(FK_STUB=missing tr_ check)" = 'absent|no_stub' ] || f "check no stub"
+rm -rf "$T/cache"; [ "$(FK_SVC=down tr_ check)" = 'absent|no_service' ] || f "check no service"
+[ "$(ASB_TR_DEX="$T/none.dex" tr_ check)" = 'absent|helper_missing' ] || f "check helper"
+rm -rf "$T/cache"; cfg game; tr_ apply >/dev/null
+s="$(tr_ status | tr '\n' ' ')"
+[ "$s" = "option=game stub=found source=classpath service=ok version=2 asb_set=gameMode read_getGameModeState=1 " ] || f "status: $s"
+grep -Eq '^(set|get) ' "$CALLS" && grep '^get ' "$CALLS" | grep -vq '^get getGameModeState' && f "status read a non-read"
+mkdir -p "$T/ro"
+e6i() { ASB_RO_TOUCH_HAL="$1" ASB_RO_SVCLIST="$T/ro/svc" ASB_RO_DIR="$T/ro/st" ASB_RO_PROC="$T/ro/proc" ASB_RO_SYS="$T/ro/sys" ASB_RO_DEV="$T/ro/dev" ASB_RO_VENDOR="$T/ro/vendor" ASB_RO_ODM="$T/ro/odm" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 2>/dev/null | grep '^s5|E6i|'; }
+: > "$T/ro/svc"
+o="$(e6i "$T/cache/touch_hal")"
+[ "$o" = 's5|E6i|stub=found|service=ok|setters=extremeGameReportRate,gameMode,setGameModeDivided|reads=getGameModeState|methods=40' ] || f "E6i: $o"
+[ "$(e6i "$T/nothing")" = 's5|E6i|probe=not_run' ] || f "E6i without a probe: $(e6i "$T/nothing")"
+# the Java part on a host JVM: fake android.os + a fake maker stub
+if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
+  J="$T/j"; mkdir -p "$J/src/android/os" "$J/src/vendor/oplus/hardware/touch" "$J/out"
+  cat > "$J/src/android/os/IBinder.java" <<'X'
+package android.os; public interface IBinder {}
+X
+  cat > "$J/src/android/os/ServiceManager.java" <<'X'
+package android.os;
+public final class ServiceManager {
+  public static IBinder checkService(String n) {
+    return "vendor.oplus.hardware.touch.IOplusTouch/default".equals(n) && System.getenv("FK_NOSVC") == null ? new IBinder() {} : null;
+  }
+}
+X
+  cat > "$J/src/vendor/oplus/hardware/touch/IOplusTouch.java" <<'X'
+package vendor.oplus.hardware.touch;
+public interface IOplusTouch {
+  void gameMode(int v); void extremeGameReportRate(int v); int getGameModeState(); boolean isReportRateSupported();
+  void applySellMode(int v); void touchWriteNodeFile(int v); void setGameModeName(String s); int getInterfaceVersion();
+  abstract class Stub implements IOplusTouch {
+    static final int TRANSACTION_gameMode = 7; static final int TRANSACTION_extremeGameReportRate = 9;
+    public static IOplusTouch asInterface(android.os.IBinder b) {
+      return new Stub() {
+        void log(String s) { System.err.println("CALL " + s); }
+        public void gameMode(int v) { log("gameMode " + v); }
+        public void extremeGameReportRate(int v) { log("extremeGameReportRate " + v); }
+        public int getGameModeState() { return 1; }
+        public boolean isReportRateSupported() { return true; }
+        public void applySellMode(int v) { log("applySellMode " + v); }
+        public void touchWriteNodeFile(int v) { log("touchWriteNodeFile " + v); }
+        public void setGameModeName(String s) { log("setGameModeName " + s); }
+        public int getInterfaceVersion() { return 2; }
+      };
+    }
+  }
+}
+X
+  if javac -nowarn -d "$J/out" $(find "$J/src" -name '*.java') "$ROOT/src/btcodec/asb/Touch.java" 2>"$J/err"; then
+    jt() { java -cp "$J/out" asb.Touch "$@" 2>>"$J/calls"; echo "rc=$?"; }
+    : > "$J/calls"
+    p="$(jt probe | tr '\n' ' ')"
+    case "$p" in *'stub=found source=classpath service=ok version=2 '*'m=extremeGameReportRate(int)->void code=9 use=set '*'m=gameMode(int)->void code=7 use=set '*'m=getGameModeState()->int code=-1 use=read '*'m=isReportRateSupported()->boolean code=-1 use=read '*'m=setGameModeName(String)->void code=-1 use=no '*'methods_total=8 rc=0 ') ;; *) f "java probe: $p" ;; esac
+    case "$p" in *applySellMode*|*touchWriteNodeFile*) f "java probe listed a method outside game/rate: $p" ;; esac
+    [ "$(jt set gameMode 1 | tr '\n' ' ')" = "result=ok returned=void rc=0 " ] || f "java set"
+    [ "$(jt set applySellMode 1 | head -n 1)" = "result=refused reason=not_a_rate_setter sig=applySellMode(int)->void" ] || f "java sell mode"
+    [ "$(jt set touchWriteNodeFile 0 | tail -n 1)" = "rc=6" ] || f "java node write"
+    [ "$(jt set setGameModeName 1 | head -n 1)" = "result=refused reason=not_a_rate_setter sig=setGameModeName(String)->void" ] || f "java string setter"
+    [ "$(jt set gameMode 7 | tr '\n' ' ')" = "result=refused reason=value_out_of_range rc=6 " ] || f "java range"
+    [ "$(jt set gameMode -1 | head -n 1)" = "result=refused reason=value_out_of_range" ] || f "java negative"
+    [ "$(jt get gameMode 1 | head -n 1)" = "result=refused reason=not_a_read sig=gameMode(int)->void" ] || f "java get of a setter"
+    [ "$(jt get getGameModeState | head -n 1)" = "value=1" ] || f "java get"
+    [ "$(jt set noSuch 1 | tr '\n' ' ')" = "result=no_method rc=5 " ] || f "java no method"
+    [ "$(FK_NOSVC=1 jt probe | sed -n 2p)" = "service=no_service" ] || f "java no service"
+    [ "$(grep -c '^CALL ' "$J/calls")" = 1 ] && grep -qx 'CALL gameMode 1' "$J/calls" || f "java calls: $(tr '\n' ';' < "$J/calls")"
+    # without the stub nothing is called
+    rm -rf "$J/out/vendor"
+    [ "$(jt set gameMode 1 | tr '\n' ' ')" = "stub=missing rc=4 " ] || f "java without stub"
+    [ "$(jt probe | tr '\n' ' ')" = "stub=missing rc=0 " ] || f "java probe without stub"
+  else
+    f "Touch.java does not compile on the host: $(head -c 400 "$J/err")"
+  fi
+else
+  echo "SKIP touch rate: no host JDK, the Java whitelist part is not run"
+fi
+# wiring
+UI="$ROOT/webroot/index.html"
+grep -q "{ key:'touch_report_rate', type:'seg', def:'off', stock:'off', opts:\['off','game','extreme'\]" "$UI" || f "WebUI setting"
+grep -q "touch_rate: { g:'feel', k:\['touch_report_rate'\] }" "$UI" || f "WebUI probe map"
+grep -q "touch_report_rate:APPLY_LIVE" "$UI" || f "WebUI live"
+grep -q "/runtime/asb_touch_rate.sh apply'" "$UI" || f "WebUI does not run apply"
+grep -q '^touch_rate|touch_report_rate|feel|cmd:asb_touch_rate.sh check|.*|asb_features.sh:t_touch_rate_runtime$' "$ROOT/runtime/asb_tweak_passport.tsv" || f "passport row"
+for g in governor.conf governor.conf.shipped; do grep -qx 'touch_report_rate=off' "$ROOT/config/$g" || f "$g default"; done
+grep -qx 'touch_report_rate|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || f "key ownership"
+[ "$(grep -c ' dsp_ring_vendor touch_report_rate ' "$ROOT/common/install.sh")" = 2 ] || f "install.sh does not keep the user's choice"
+grep -q 'touch_report_rate=(game|extreme)' "$ROOT/service.sh" && grep -q 'asb_touch_rate.sh" apply' "$ROOT/service.sh" || f "service.sh boot apply"
+grep -q 'asb_touch_rate.sh" restore' "$ROOT/uninstall.sh" || f "uninstall restore"
+for w in build-test.yml build-release.yml; do
+  [ "$(grep -c '"runtime/asb_touch_rate.sh"' "$ROOT/.github/workflows/$w")" = 2 ] || f "$w does not ship the script"
+  grep -q 'src/btcodec/asb/Touch.java' "$ROOT/.github/workflows/$w" || f "$w does not build Touch.java"
+done
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+grep -q 'touch report rate (touch_report_rate=' "$ROOT/tools/asb_diag.sh" || f "asbdiag line"
+grep -q '/dev/tcm0' "$ROOT/runtime/asb_touch_rate.sh" && f "the script names the raw touch node"
+grep -q 'touch_report_rate' "$ROOT/docs/README.advanced.md" && grep -q 'touch_report_rate' "$ROOT/docs/README.advanced.ru.md" || f "README.advanced"
+python3 - "$ROOT/webroot/i18n" <<'P' || f "locales"
+import json, sys, pathlib
+files = sorted(pathlib.Path(sys.argv[1]).glob('*.json'))
+assert len(files) == 13
+en = json.loads((pathlib.Path(sys.argv[1]) / 'en.json').read_text(encoding='utf-8'))
+for p in files:
+    d = json.loads(p.read_text(encoding='utf-8'))
+    c = d['cfg']['touch_report_rate']; o = d['optFor']['touch_report_rate']
+    assert c['name'].strip() and c['desc'].strip() and o['game'].strip() and o['extreme'].strip() and d['t_cfg_touch_rate_partial'].strip(), p.name
+    if p.stem != 'en':
+        assert c['name'] != en['cfg']['touch_report_rate']['name'] and c['desc'] != en['cfg']['touch_report_rate']['desc'], p.name
+P
+[ "$fail" = 0 ] && echo "PASS touch rate: off sends nothing, game/extreme call only the stub's game-mode/report-rate setters, extreme->game answers 0 first, restore answers the ledger newest first and keeps it on failure; no stub/service/helper/setter sends nothing; probe cached; status/check/E6i; the Java whitelist refuses other methods and values; WebUI, passport, governor, 13 languages, boot, uninstall and workflows carry it"
 exit "$fail"
 )
 

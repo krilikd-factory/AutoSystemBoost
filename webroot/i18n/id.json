@@ -286,6 +286,10 @@
       },
       "name": "MEMC game"
     },
+    "touch_report_rate": {
+      "name": "Laju sampel sentuh (eksperimen)",
+      "desc": "Eksperimen, OnePlus/OPPO/realme. Meminta HAL sentuh pabrikan mengaktifkan mode sentuh game di mana saja: Game = mode game HAL, Ekstrem = ditambah laju sampel game ekstremnya. Hanya melalui stub Java milik HAL di ponsel; tanpanya tidak ada yang dikirim, dan chip sentuh tidak pernah ditulis. Laju lebih tinggi menguras baterai."
+    },
     "feel_gesture_mistouch": {
       "desc": "Pencegahan sentuhan tak sengaja: mengontrol secure/gesture_mistouch_prevention_enable. «Stock» mempertahankan nilai saat ini; setelah perubahan, ASB memulihkan nilai sebelumnya secara persis. Keberhasilan hanya dilaporkan setelah read-back Settings terkonfirmasi; efek visual bergantung pada ColorOS, panel, dan aplikasi.",
       "descOpt": {
@@ -3842,6 +3846,10 @@
     },
     "ui_statusbar_icons": {
       "quiet": "Tenang"
+    },
+    "touch_report_rate": {
+      "game": "Gim",
+      "extreme": "Ekstrem"
     }
   },
   "page_save": "Simpan",
@@ -4080,6 +4088,7 @@
   "t_cfg_idle": "ⓘ «{key}» kini tidak berpengaruh tanpa «{other}»",
   "t_cfg_live": " · diterapkan",
   "t_cfg_c2g_partial": " · tidak semua SIM menerimanya, lihat asbdiag",
+  "t_cfg_touch_rate_partial": " · HAL sentuh tidak menerimanya - lihat asbdiag",
   "inf_calls_title": "Panggilan tanpa 3G",
   "inf_calls_hint": "Sebuah SIM memblokir 2G. Di tempat 3G dimatikan, panggilan yang tidak bisa dibawa VoLTE tidak tersambung. Perbaikannya: Jaringan → Jaringan seluler → Panggilan tanpa 3G.",
   "inf_calls_still": "Panggilan tanpa 3G aktif, tetapi sebuah SIM masih memblokir 2G: ponsel tidak mempertahankan perubahan. Kirim asbdiag untuk diperiksa.",
