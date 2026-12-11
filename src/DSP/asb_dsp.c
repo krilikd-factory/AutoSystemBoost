@@ -58,6 +58,7 @@
 static const char asb_gain_capability[] __attribute__((used)) = ASB_GAIN_CAP_MARKER;
 static const char asb_ramp_capability[] __attribute__((used)) = ASB_RAMP_MARKER;
 static const char asb_role_capability[] __attribute__((used)) = ASB_ROLE_MARKER;
+static const char asb_ring_body_capability[] __attribute__((used)) = ASB_RING_BODY_MARKER;
 
 /* android/system/audio_effects/effect_loudnessenhancer.h: the only parameter of that type. */
 #define ASB_LE_PARAM_TARGET_GAIN_MB 0

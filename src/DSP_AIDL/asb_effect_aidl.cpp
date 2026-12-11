@@ -162,6 +162,7 @@ class AsbLoudnessContext final : public EffectContext {
             asb_ring_configure(&mCore, asb_dsp_prop, ringExtra, ch, (uint32_t)rate, /*fmt_ok=*/1);
             evaluateDevice();
             LOG(WARNING) << "ASB ring role: extra_mb=" << ringExtra << " eq_mask=" << mCore.eq_mask
+                         << " body=" << mCore.comp_on
                          << " bypass=" << mCore.bypass << " speaker_only=" << mSpeakerOnly
                          << " dev_known=" << mDeviceKnown << " mode=" << mMode
                          << " allowed=" << mDeviceAllowed << " rate=" << rate << " ch=" << ch;
@@ -666,6 +667,7 @@ extern "C" binder_exception_t createEffect(const AudioUuid* uuid,
     }
     const bool ring = uuid != nullptr && *uuid == kAsbRingImplUuid;
     LOG(INFO) << "ASB capability: " ASB_GAIN_CAP_MARKER ";" ASB_RAMP_MARKER ";" ASB_ROLE_MARKER
+              << ";" ASB_RING_BODY_MARKER
               << (ring ? " (ring stream default)" : "");
     *instance = ndk::SharedRefBase::make<AsbLoudnessEffect>(ring);
     return EX_NONE;
