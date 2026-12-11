@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "触控采样率（实验）",
-      "desc": "实验功能，适用于 OnePlus/OPPO/realme。请求厂商触控 HAL 在所有场景启用游戏触控模式：游戏 = HAL 的游戏模式，极致 = 再加上其极致游戏采样率。仅通过手机上 HAL 自带的 Java 存根调用；没有存根则不发送任何内容，也从不直接写入触控芯片。更高的采样率会增加耗电。"
+      "desc": "实验功能，适用于 OnePlus/OPPO/realme。在所有场景开启触控驱动的游戏模式——与 LineageOS 开启高触控采样率所用的是同一个开关：游戏 = 游戏档位，极致 = 驱动的极致游戏档位（仅在手机定义了更高采样率时才更高）。仅通过手机上触控 HAL 自带的 Java 存根调用；没有存根则不发送任何内容，也从不直接写入触控芯片。退出游戏可能会再次关闭它；asbdiag 会显示当前档位。会增加耗电。"
     },
     "feel_gesture_mistouch": {
       "desc": "防误触手势：控制 secure/gesture_mistouch_prevention_enable。“Stock”不修改当前值；明确更改后，ASB 会恢复修改前的精确值。只有 Settings 回读确认后才报告成功；实际效果取决于 ColorOS、面板和应用。",

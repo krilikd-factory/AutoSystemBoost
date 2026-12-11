@@ -629,16 +629,19 @@ _stage5() {
   _e6live="$(_touch_hal_api svc | tr '\n' ',' | sed 's/,$//')"
   _e6api="$(_touch_hal_api api | tr '\n' ',' | sed 's/,$//')"
   echo "s5|E6h|rc_interfaces=${_e6rcif:-none}|registered=${_e6live:-none}|api_names=${_e6api:-none}"
-  # E6i (test50): what the touch HAL's own Java stub offers, from the probe asb_touch_rate.sh
-  # cached for this boot (touch_report_rate, experimental). Reads that file only; no HAL call here.
+  # E6i (test50/51): what the touch HAL's own Java stub offers and the touch driver's game switch
+  # (node 26) level, from the probe asb_touch_rate.sh cached for this boot (touch_report_rate,
+  # experimental). Reads that file only; no HAL call here.
   _e6c="${ASB_RO_TOUCH_HAL:-/dev/.asb/touch_hal}"
   if [ -s "$_e6c" ]; then
     _e6st="$(sed -n 's/^stub=\([a-z_]*\).*/\1/p' "$_e6c" | head -n 1)"
-    _e6sv="$(sed -n 's/^service=\([a-z_]*\).*/\1/p' "$_e6c" | head -n 1)"
-    _e6set="$(sed -nE 's/^m=([A-Za-z0-9_]+)\((int|boolean)\)->[^ ]* code=-?[0-9]+ use=set$/\1/p' "$_e6c" | head -n 6 | tr '\n' ',' | sed 's/,$//')"
-    _e6rd="$(sed -nE 's/^m=([A-Za-z0-9_]+)\(\)->[^ ]* code=-?[0-9]+ use=read$/\1/p' "$_e6c" | head -n 6 | tr '\n' ',' | sed 's/,$//')"
+    _e6sv="$(sed -n 's/^service=\([A-Za-z_]*\).*/\1/p' "$_e6c" | head -n 1)"
+    _e6ap="$(sed -n 's/^api=\([a-z_]*\).*/\1/p' "$_e6c" | head -n 1)"
+    _e6su="$(sed -n 's/^node26_support=\([A-Za-z0-9_-]*\).*/\1/p' "$_e6c" | head -n 1)"
+    _e6nv="$(sed -n 's/^node26=\([A-Za-z0-9_-]*\).*/\1/p' "$_e6c" | head -n 1)"
+    _e6nm="$(sed -n 's/^methods=\([A-Za-z0-9_,]*\).*/\1/p' "$_e6c" | head -n 1)"
     _e6n="$(sed -n 's/^methods_total=\([0-9]*\).*/\1/p' "$_e6c" | head -n 1)"
-    echo "s5|E6i|stub=${_e6st:-${_e6c:+unknown}}|service=${_e6sv:-unknown}|setters=${_e6set:-none}|reads=${_e6rd:-none}|methods=${_e6n:-0}"
+    echo "s5|E6i|stub=${_e6st:-unknown}|service=${_e6sv:-unknown}|api=${_e6ap:-unknown}|support=${_e6su:-unknown}|node26=${_e6nv:-unknown}|methods=${_e6n:-0}|names=${_e6nm:-none}"
   else
     echo "s5|E6i|probe=not_run"
   fi
