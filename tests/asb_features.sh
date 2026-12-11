@@ -20509,6 +20509,17 @@ case "$out" in *240*|*'soc:syna'*|*too_deep*|*linked/*|*null_like*) fail "E6f le
 [ "$out" = 's5|E6f|iface_children=synaptics_tcm_hbp/tcm0:dev;|bound_devices=platform/syna_tcm2/dev0:dynamic_config,dynamic_config/report_rate,input,input/input7,sysfs,sysfs/info,sysfs/linked,sysfs/utility;|dev=tcm0' ] || fail "E6f: $out"
 printf '240\n' | cmp -s - "$P/dynamic_config/report_rate" || fail 'E6f changed report_rate'
 [ "$(e6f "$T/c")" = 's5|E6f|iface_children=none|bound_devices=none|dev=none' ] || fail "E6f empty: $(e6f "$T/c")"
+# test51 (OnePlus 15): bound device listed "sysfs" with nothing under it. A group with no names
+# now says why: ~link (points at another device), ~empty, or ~denied (this shell cannot list it).
+Y="$T/y"; Q="$Y/sys/devices/platform/soc/b0.spi/spi1.0"
+mkdir -p "$Y/sys/bus/platform/drivers/syna_tcm2" "$Q/sysfs" "$Q/locked" "$Y/dev" "$Y/sys/devices/elsewhere"
+ln -s "$Q" "$Y/sys/bus/platform/drivers/syna_tcm2/spi1.0"; ln -s "$Y/sys/devices/elsewhere" "$Q/grp"
+: > "$Y/sys/devices/elsewhere/secret_node"
+if [ "$(id -u)" = 0 ]; then why_locked='locked/~empty'; else chmod 000 "$Q/locked"; why_locked='locked/~denied'; fi
+out="$(e6f "$Y")" || fail 'E6f why fixture missing'
+chmod 755 "$Q/locked"
+case "$out" in *secret_node*) fail "E6f followed a linked group: $out" ;; esac
+[ "$out" = "s5|E6f|iface_children=none|bound_devices=platform/syna_tcm2/spi1.0:grp,grp/~link,$(printf '%s' "$why_locked" | sed 's|/.*||'),$why_locked,sysfs,sysfs/~empty;|dev=none" ] || fail "E6f why: $out"
 for i in {10..19}; do ln -s "$P" "$X/sys/bus/platform/drivers/syna_tcm2/spi$i"; mkdir -p "$X/sys/devices/virtual/synaptics_tcm_hbp/tcm$i"; : > "$P/dynamic_config/a$i"; done
 for i in {10..49}; do : > "$P/a$i"; done
 out="$(e6f "$X")" || fail 'E6f limits fixture missing'
