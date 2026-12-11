@@ -20520,6 +20520,23 @@ out="$(e6f "$Y")" || fail 'E6f why fixture missing'
 chmod 755 "$Q/locked"
 case "$out" in *secret_node*) fail "E6f followed a linked group: $out" ;; esac
 [ "$out" = "s5|E6f|iface_children=none|bound_devices=platform/syna_tcm2/spi1.0:grp,grp/~link,$(printf '%s' "$why_locked" | sed 's|/.*||'),$why_locked,sysfs,sysfs/~empty;|dev=none" ] || fail "E6f why: $out"
+# E6g (test48, OnePlus 15: sysfs/ empty, /dev/tcm0 the only door): who holds the node open,
+# which vendor init files, services and programs speak of touch. Names only, node never opened.
+mkdir -p "$X/proc/1234/fd" "$X/proc/55/fd" "$X/proc/77/fd" "$X/vendor/etc/init" "$X/vendor/bin/hw"
+ln -s /dev/tcm0 "$X/proc/1234/fd/3"; printf 'vendor.touch-hal\n' > "$X/proc/1234/comm"
+ln -s /dev/tcm0 "$X/proc/55/fd/1"; printf 'bad name!\n' > "$X/proc/55/comm"
+ln -s /dev/null_like "$X/proc/77/fd/4"; printf 'other_proc\n' > "$X/proc/77/comm"
+printf 'service vendor.touch-hal /vendor/bin/hw/vendor.oplus.hardware.touch-service\n    class hal\nservice other /vendor/bin/foo\non boot\n    chown system system /dev/tcm0\n' > "$X/vendor/etc/init/touch.rc"
+printf 'service cam /vendor/bin/cam\n' > "$X/vendor/etc/init/camera.rc"
+: > "$X/vendor/bin/hw/vendor.oplus.hardware.touch-service"; : > "$X/vendor/bin/thermal-engine"
+printf 'secret\n' > "$X/dev/tcm0"
+e6g() { ASB_RO_DIR="$T/st" ASB_RO_PROC="$1/proc" ASB_RO_SYS="$1/sys" ASB_RO_DEV="$1/dev" ASB_RO_VENDOR="$1/vendor" ASB_RO_ODM="$1/odm" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6g|'; }
+out="$(e6g "$X")" || fail 'E6g missing'
+case "$out" in *secret*|*other_proc*|*cam*|*thermal*|*' '*) fail "E6g leaked: $out" ;; esac
+case "$out" in "s5|E6g|dev_nodes=tcm0:file:"*":unknown;|holders=badname,vendor.touch-hal|init_rc=touch.rc|services=vendor.touch-hal|bins=vendor.oplus.hardware.touch-service") ;; *) fail "E6g: $out" ;; esac
+printf 'secret\n' | cmp -s - "$X/dev/tcm0" || fail 'E6g changed the node'
+[ "$(e6g "$T/c")" = 's5|E6g|dev_nodes=none|holders=none|init_rc=none|services=none|bins=none' ] || fail "E6g empty: $(e6g "$T/c")"
+rm -rf "$X/proc/1234" "$X/proc/55" "$X/proc/77" "$X/vendor/etc/init" "$X/vendor/bin"
 for i in {10..19}; do ln -s "$P" "$X/sys/bus/platform/drivers/syna_tcm2/spi$i"; mkdir -p "$X/sys/devices/virtual/synaptics_tcm_hbp/tcm$i"; : > "$P/dynamic_config/a$i"; done
 for i in {10..49}; do : > "$P/a$i"; done
 out="$(e6f "$X")" || fail 'E6f limits fixture missing'
@@ -20527,7 +20544,7 @@ kids="${out#*|iface_children=}"; kids="${kids%%|*}"; bound="${out#*|bound_device
 [ "$(printf '%s\n' "$kids" | awk -F';' '{print NF-1}')" = 4 ] || fail "E6f child limit: $kids"
 [ "$(printf '%s\n' "$bound" | awk -F';' '{print NF-1}')" = 4 ] || fail "E6f bound limit: $bound"
 [ "$(printf '%s\n' "${bound%%;*}" | awk -F',' '{print NF}')" = 40 ] || fail 'E6f name limit'
-echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces, interface children, aliased bindings and HAL manifests; invalid names omitted, report_rate unchanged"
+echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces, interface children, aliased bindings, HAL manifests and the holders of the touch node (E6g); invalid names omitted, report_rate unchanged"
 )
 
 t_readouts_battery_b3() (
