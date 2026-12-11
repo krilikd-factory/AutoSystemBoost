@@ -725,6 +725,7 @@ Animation speed changes perceived responsiveness; it does not make application c
 | `haptic_notif_strength` | Notification Vibration | `-1` | Notification vibration on its own 0–10 scale. |
 | `haptic_alarm_strength` | Alarm Vibration | `-1` | Android has four alarm levels: 1–3/4–6/7–10 map to low/medium/high, 0 is off. |
 | `feel_dc_auto_below` | Auto DC Below | `25` | With DC dimming on Auto: on at or below this share of the kernel backlight range, off 8 points above; checked every 2 minutes with the screen on. The kernel level is not the slider position. Probe-first (X4). |
+| `touch_report_rate` | Touch Report Rate (experimental) | `off` | OnePlus/OPPO/realme with the maker's touch HAL: `game` turns the HAL's own game mode on, `extreme` also its extreme game report rate. Only through the HAL's own Java stub found on the phone and only one-int game-mode/report-rate setters; without the stub nothing is sent. Every call is kept in a ledger and answered with 0 on Off, uninstall or restore. Applied at boot and on change, no polling; costs battery. Probe-first (X4). |
 | `feel_night_dim` | Extra Dim at Night | `off` | Android's Extra dim on in the quiet night hours and off in the morning, only when ASB switched it on; switched off by the user at night: left off until the next night. Probe-first (X4). |
 | `log_level` | Log Detail | `1` | ASB diagnostic verbosity; higher detail increases I/O and log volume. |
 | `lsposed_verbose` | LSPosed Verbose Log | `keep` | Keeps or disables verbose LSPosed logging; does not imply LSPosed itself is installed. |

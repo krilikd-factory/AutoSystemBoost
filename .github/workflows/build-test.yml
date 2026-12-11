@@ -249,6 +249,7 @@ jobs:
             runtime/asb_bt_codec.sh \
             runtime/asb_vendor_cap.sh \
             src/btcodec/asb/BtCodec.java \
+            src/btcodec/asb/Touch.java \
             src/btcodec/build.sh \
             runtime/asb_ltpo_video.sh \
             runtime/asb_odm_rebind.sh \
@@ -281,6 +282,7 @@ jobs:
             "runtime/asb_zygisk_info.sh" \
             "runtime/asb_infirmary_probe.sh" \
             "runtime/asb_calls_2g.sh" \
+            "runtime/asb_touch_rate.sh" \
             "runtime/asb_gnss_xtra.sh" \
             "runtime/asb_aa_wifi.sh" \
             "runtime/asb_cn_gms.sh" \
@@ -840,6 +842,7 @@ jobs:
             "runtime/asb_gnss_trim.sh" \
             "runtime/asb_infirmary_probe.sh" \
             "runtime/asb_calls_2g.sh" \
+            "runtime/asb_touch_rate.sh" \
             "runtime/asb_gnss_xtra.sh" \
             "runtime/asb_aa_wifi.sh" \
             "runtime/asb_cn_gms.sh" \

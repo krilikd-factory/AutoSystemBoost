@@ -286,6 +286,10 @@
       },
       "name": "游戏 MEMC"
     },
+    "touch_report_rate": {
+      "name": "触控采样率（实验）",
+      "desc": "实验功能，适用于 OnePlus/OPPO/realme。请求厂商触控 HAL 在所有场景启用游戏触控模式：游戏 = HAL 的游戏模式，极致 = 再加上其极致游戏采样率。仅通过手机上 HAL 自带的 Java 存根调用；没有存根则不发送任何内容，也从不直接写入触控芯片。更高的采样率会增加耗电。"
+    },
     "feel_gesture_mistouch": {
       "desc": "防误触手势：控制 secure/gesture_mistouch_prevention_enable。“Stock”不修改当前值；明确更改后，ASB 会恢复修改前的精确值。只有 Settings 回读确认后才报告成功；实际效果取决于 ColorOS、面板和应用。",
       "descOpt": {
@@ -3842,6 +3846,10 @@
     },
     "ui_statusbar_icons": {
       "quiet": "简洁"
+    },
+    "touch_report_rate": {
+      "game": "游戏",
+      "extreme": "极致"
     }
   },
   "page_save": "保存",
@@ -4080,6 +4088,7 @@
   "t_cfg_idle": "ⓘ 没有「{other}」，「{key}」现在不起作用",
   "t_cfg_live": " · 已应用",
   "t_cfg_c2g_partial": " · 并非每张 SIM 卡都已生效，请查看 asbdiag",
+  "t_cfg_touch_rate_partial": " · 触控 HAL 未接受 - 请查看 asbdiag",
   "inf_calls_title": "无 3G 时的通话",
   "inf_calls_hint": "有 SIM 卡禁用了 2G。在 3G 已关闭的地区，VoLTE 无法承载的通话无法接通。解决方法：网络 → 移动网络 → 无 3G 时的通话。",
   "inf_calls_still": "“无 3G 时的通话”已开启，但仍有 SIM 卡禁用 2G：手机没有保留该更改。请发送 asbdiag 以便排查。",
