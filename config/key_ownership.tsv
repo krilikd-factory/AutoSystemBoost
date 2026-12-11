@@ -306,6 +306,7 @@ ui_nav_handle_autohide|user|webui_standard|shell
 feel_pointer_speed|user|webui_standard|shell
 feel_gesture_mistouch|user|webui_standard|shell
 feel_game_memc|user|webui_standard|shell
+touch_report_rate|advanced|webui_sensitive|shell
 feel_dc_dimming|user|webui_standard|shell
 anim_window|user|webui_standard|shell
 anim_transition|user|webui_standard|shell

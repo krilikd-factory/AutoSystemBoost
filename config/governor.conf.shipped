@@ -1,4 +1,4 @@
-# CONFIG_SHAPE=ec405a0bfbc5
+# CONFIG_SHAPE=bfc3d06e411a
 # Fingerprint of every option list and slider range in the WebUI. asb_lint.sh compares
 # against it: if the shape moves and this does not, a stored value may now mean something
 # different from what the user chose, and the schema number in install.sh needs bumping
@@ -1086,6 +1086,12 @@ feel_pointer_speed=stock
 feel_gesture_mistouch=stock
 feel_game_memc=stock
 feel_dc_dimming=stock
+# Experimental (V66 test50), OnePlus/OPPO/realme: touch report rate through the maker's touch
+# HAL: off|game|extreme. game = the HAL's game touch mode everywhere, extreme = that plus its
+# extreme game report rate. Only through the HAL's own Java stub found on the phone (real call
+# codes); without it nothing is sent, and the touch chip is never written. Costs battery.
+# Applied at boot and on change by runtime/asb_touch_rate.sh; off sends 0 to every call ASB made.
+touch_report_rate=off
 # Plan E5: with feel_dc_dimming=auto, DC dimming is on at or below this panel backlight level
 # (percent of the kernel backlight range, 10-60 in steps of 5) and off from 8 points above it.
 feel_dc_auto_below=25

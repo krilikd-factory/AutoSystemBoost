@@ -214,6 +214,10 @@
       },
       "name": "Game MEMC"
     },
+    "touch_report_rate": {
+      "name": "Touch Report Rate (experimental)",
+      "desc": "Experimental, OnePlus/OPPO/realme. Asks the maker's touch HAL for its game touch mode everywhere: Game = the HAL's game mode, Extreme = that plus its extreme game report rate. Only through the HAL's own Java stub on the phone; without it nothing is sent, and the touch chip itself is never written. A higher touch rate costs battery."
+    },
     "feel_gesture_mistouch": {
       "desc": "Controls ColorOS accidental-touch protection through secure/gesture_mistouch_prevention_enable. It can reject some touches near curved-screen edges, for example when a palm holds the phone. This is not touchscreen calibration or a sampling-rate change; an aggressive ROM policy can also delay intended edge gestures. Stock restores the saved original, and readback confirms the write rather than recognition quality.",
       "descOpt": {
@@ -3653,6 +3657,10 @@
     },
     "ui_statusbar_icons": {
       "quiet": "Quiet"
+    },
+    "touch_report_rate": {
+      "game": "Game",
+      "extreme": "Extreme"
     }
   },
   "page_save": "Save",
@@ -3891,6 +3899,7 @@
   "t_cfg_idle": "ⓘ {key} now has no effect without {other}",
   "t_cfg_live": " · applied",
   "t_cfg_c2g_partial": " · not every SIM took it - see asbdiag",
+  "t_cfg_touch_rate_partial": " · the touch HAL did not take it - see asbdiag",
   "inf_calls_title": "Calls without 3G",
   "inf_calls_hint": "A SIM has 2G blocked. Where 3G is switched off, a call that VoLTE cannot carry does not go through. The fix is in Network → Mobile Network → Calls Without 3G.",
   "inf_calls_still": "Calls Without 3G is on, but a SIM still has 2G blocked: the phone did not keep the change. Send asbdiag so it can be looked at.",

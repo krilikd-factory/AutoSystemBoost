@@ -286,6 +286,10 @@
       },
       "name": "MEMC dans les jeux"
     },
+    "touch_report_rate": {
+      "name": "Fréquence tactile (expérimental)",
+      "desc": "Expérimental, OnePlus/OPPO/realme. Demande au HAL tactile du fabricant son mode tactile de jeu partout : Jeu = le mode jeu du HAL, Extrême = en plus sa fréquence de jeu extrême. Uniquement via le stub Java du HAL présent sur le téléphone ; sans lui rien n'est envoyé, et la puce tactile n'est jamais écrite. Une fréquence plus élevée consomme de la batterie."
+    },
     "feel_gesture_mistouch": {
       "desc": "Protection contre les gestes accidentels : contrôle secure/gesture_mistouch_prevention_enable. « Stock » conserve la valeur actuelle ; après une modification, ASB restaure exactement la valeur précédente. Le succès exige une relecture Settings confirmée ; l’effet visible dépend de ColorOS, de l’écran et de l’application.",
       "descOpt": {
@@ -3842,6 +3846,10 @@
     },
     "ui_statusbar_icons": {
       "quiet": "Calme"
+    },
+    "touch_report_rate": {
+      "game": "Jeu",
+      "extreme": "Extrême"
     }
   },
   "page_save": "Enregistrer",
@@ -4080,6 +4088,7 @@
   "t_cfg_idle": "ⓘ « {key} » n’a plus d’effet sans « {other} »",
   "t_cfg_live": " · appliqué",
   "t_cfg_c2g_partial": " · toutes les SIM ne l’ont pas pris, voir asbdiag",
+  "t_cfg_touch_rate_partial": " · le HAL tactile ne l'a pas pris - voir asbdiag",
   "inf_calls_title": "Appels sans 3G",
   "inf_calls_hint": "Une SIM a la 2G bloquée. Là où la 3G est coupée, un appel que la VoLTE ne peut pas porter n’aboutit pas. La correction : Réseau → Réseau mobile → Appels sans 3G.",
   "inf_calls_still": "Appels sans 3G est activé, mais une SIM a toujours la 2G bloquée : le téléphone n’a pas gardé le changement. Envoie asbdiag pour vérifier.",
