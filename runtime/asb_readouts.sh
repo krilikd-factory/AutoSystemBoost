@@ -607,8 +607,67 @@ _stage5() {
   _e6alias="$(printf '%s\n' "$_e6drivers" | _touch_bound_aliases)"
   _e6nodes="$(ls "$DEV_ROOT" 2>/dev/null | grep -iE 'tcm|syna|touch|^tp' | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$' | head -n 8 | tr '\n' ',' | sed 's/,$//')"
   echo "s5|E6f|iface_children=${_e6kids:-none}|bound_devices=${_e6alias:-none}|dev=${_e6nodes:-none}"
+  # E6g (test48, OnePlus 15: the bound device's sysfs/ group is empty, so no report-rate node
+  # exists; the driver's only door is /dev/tcm0). Who uses that door: each node's type, owner
+  # and SELinux type, the names of processes holding it open, and the vendor init files,
+  # services and programs that speak of touch. Names only; the node is never opened.
+  _e6dev="$(printf '%s\n' "$_e6nodes" | tr ',' '\n' | while IFS= read -r _n; do
+    [ -n "$_n" ] && _touch_dev_info "$_n"
+  done | tr '\n' ';')"
+  _e6hold="$(printf '%s\n' "$_e6nodes" | tr ',' '\n' | _touch_dev_holders | tr '\n' ',' | sed 's/,$//')"
+  _e6rc="$(_touch_vendor_init rc | tr '\n' ',' | sed 's/,$//')"
+  _e6svc="$(_touch_vendor_init services | tr '\n' ',' | sed 's/,$//')"
+  _e6bin="$(_touch_vendor_bins | tr '\n' ',' | sed 's/,$//')"
+  echo "s5|E6g|dev_nodes=${_e6dev:-none}|holders=${_e6hold:-none}|init_rc=${_e6rc:-none}|services=${_e6svc:-none}|bins=${_e6bin:-none}"
   return 0
 }
+
+_touch_safe() { tr -cd 'A-Za-z0-9_.:-' | cut -c1-48; }
+
+_touch_dev_info() (
+  # <name>:<char|block|file|other>:<owner>.<group>:<selinux type> - stat/ls only, no open().
+  _p="$DEV_ROOT/$1"
+  if [ -c "$_p" ]; then _t=char; elif [ -b "$_p" ]; then _t=block; elif [ -f "$_p" ]; then _t=file; elif [ -e "$_p" ]; then _t=other; else return 0; fi
+  _o="$(stat -c '%U.%G' "$_p" 2>/dev/null | _touch_safe)"
+  _l="$(ls -Zd "$_p" 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^u:object_r:/) { print $i; exit } }')"
+  _l="$(printf '%s' "$_l" | cut -d: -f3 | _touch_safe)"
+  printf '%s:%s:%s:%s\n' "$1" "$_t" "${_o:-unknown}" "${_l:-unknown}"
+)
+
+_touch_dev_holders() (
+  # Process names (comm) with one of the given /dev nodes open, at most 6, read from the
+  # fd links in /proc. readlink only; nothing is opened.
+  _want=""; while IFS= read -r _n; do [ -n "$_n" ] && _want="$_want|/dev/$_n"; done
+  [ -n "$_want" ] || return 0
+  for _fd in "$PROC_ROOT"/[0-9]*/fd/*; do
+    _target="$(readlink "$_fd" 2>/dev/null)" || continue
+    case "$_want|" in *"|$_target|"*) ;; *) continue ;; esac
+    _pid="${_fd#"$PROC_ROOT"/}"; _pid="${_pid%%/*}"
+    head -c 32 "$PROC_ROOT/$_pid/comm" 2>/dev/null | tr -d '\n' | _touch_safe; echo
+  done | grep . | sort -u | head -n 6
+)
+
+_touch_vendor_init() (
+  # rc: init files under vendor/odm that mention the touch chip's node or touch; services:
+  # service names in them whose name or program speaks of touch. At most 8 each.
+  _re='tcm[0-9]|touch|(^|[^a-z])tp_|syna'
+  for _rc in "$VENDOR_ROOT"/etc/init/*.rc "$VENDOR_ROOT"/etc/init/hw/*.rc "$ODM_ROOT"/etc/init/*.rc; do
+    [ -f "$_rc" ] || continue
+    head -c 65536 "$_rc" 2>/dev/null | grep -iqE "$_re" || continue
+    if [ "$1" = rc ]; then
+      printf '%s\n' "${_rc##*/}" | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$'
+    else
+      head -c 65536 "$_rc" 2>/dev/null | awk '$1 == "service" && NF >= 3 { print $2 " " $3 }' |
+        grep -iE "$_re" | awk '{ print $1 }' | LC_ALL=C grep -E '^[A-Za-z0-9_.:-]{1,48}$'
+    fi
+  done | sort -u | head -n 8
+)
+
+_touch_vendor_bins() (
+  for _d in "$VENDOR_ROOT/bin" "$VENDOR_ROOT/bin/hw" "$ODM_ROOT/bin" "$ODM_ROOT/bin/hw"; do
+    ls "$_d" 2>/dev/null
+  done | grep -iE 'touch|tcm|syna|(^|[._-])tp([._-]|$)' | LC_ALL=C grep -E '^[A-Za-z0-9_.:@-]{1,48}$' | sort -u | head -n 8
+)
 
 case "${1:-}" in
   line-pick) _lc_pick ;;
