@@ -6345,7 +6345,7 @@ NOTE "Action button (S5): $(cfg action_button)"
 # rr|hz|<Hz>|<ms> is screen-on time per refresh rate since rr|since (1 = since boot); rrday lines
 # are closed days (force|speed|mixed|partial|Hz:ms). line|rec is epoch|link|idle ms|load ms|kbit/s|ramp|queue|live.
 NOTE "refresh-rate time (E2): $(_s3h asb_readouts.sh refresh-status)"
-NOTE "line checks (N1): $(_s3h asb_readouts.sh line-status)"
+_s3ls="$(_s3h asb_readouts.sh line-status)"; NOTE "line checks (N1): $_s3ls"
 NOTE "connection passport (N6): $(_s3h asb_readouts.sh conn-status)"
 NOTE "battery passport (B3): $(_s3h asb_readouts.sh batt-status)"
 NOTE "wakeup rules, night drain %/h x100 rule|added|nights before|avg|nights after|avg (Y1): $(_s3h asb_wakeup_blocker.sh impact)"
@@ -6354,7 +6354,7 @@ NOTE "KRILIKD features (Y2): $(if [ -r /sys/kernel/krilikd/caps ]; then sed -n '
 # research-only readouts (K4, K7, I3, E1, E6 have no switch; their verdict is in the s5 lines).
 # Only reads here: no probe or test is run, the network rows carry no network id.
 NOTE "Wi-Fi power save Live (N4): mode=$(cfg wifi_powersave) · $(_s3h asb_wifi_ps.sh want)"
-NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(_s3h asb_readouts.sh line-status | tr ' ' '\n' | grep '^line|pick|' | tr '\n' ' ')"
+NOTE "per-network pick (N2): enabled=$(cfg net_per_network) · $(printf '%s' "$_s3ls" | tr ' ' '\n' | grep '^line|pick|' | tr '\n' ' ')"
 # Plan N7: the last best-chain search per link kind (button only): epoch|verdict|reason|ramp|queue|
 # kbit/s|ms in force, then kept, and the chains tried. No address, network name or interface.
 # win|kind|ramp|queue|Smart applies ramp|queue; smart|1 = the Smart profile, then the link now and whether its tuned chain is in force.

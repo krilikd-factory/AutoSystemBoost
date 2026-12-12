@@ -164,6 +164,8 @@ static void test_app_hint(void) {
     EXPECT(asb_smart_app_hint_from_pkg("com.mojang.minecraftpe") == ASB_APP_HEAVY, "Minecraft → heavy");
     EXPECT(asb_smart_app_hint_from_pkg("com.adobe.lrmobile") == ASB_APP_HEAVY, "lightroom → heavy");
     EXPECT(asb_smart_app_hint_from_pkg("com.unknown.app.xyz") == ASB_APP_MEDIUM, "unknown → medium");
+    EXPECT(asb_smart_app_hint_from_pkg("com.openai.chatgpt") == ASB_APP_LIGHT, "ChatGPT → light, never a game");
+    EXPECT(asb_smart_app_hint_from_pkg("com.maxmpz.audioplayer") == ASB_APP_LIGHT, "Poweramp → light, never a game");
     EXPECT(asb_smart_app_hint_from_pkg("") == ASB_APP_IDLE, "empty → idle");
     EXPECT(asb_smart_app_hint_from_pkg(NULL) == ASB_APP_IDLE, "null → idle");
 }
