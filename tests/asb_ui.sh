@@ -2047,7 +2047,8 @@ cp "$ROOT/config/governor.conf.shipped" "$ROOT/config/key_ownership.tsv" "$T/mod
 cp "$ROOT/webroot/index.html" "$T/mod/webroot/"
 S="$T/mod/config/governor.conf.shipped"
 sed -e 's/^dsp_loudness=.*/dsp_loudness=25/' -e 's/^CAMERA_LEVEL=.*/CAMERA_LEVEL=10/' \
-    -e 's/^media_vol_steps=.*/media_vol_steps=30/' -e 's/^heavy_gpu_enter=.*/heavy_gpu_enter=99/' "$S" > "$T/conf"
+    -e 's/^media_vol_steps=.*/media_vol_steps=30/' -e 's/^heavy_gpu_enter=.*/heavy_gpu_enter=99/' \
+    -e 's/^dsp_eq_speaker_b0_g=.*/dsp_eq_speaker_b0_g=30/' "$S" > "$T/conf"
 grep -q '^dsp_loudness=25$' "$T/conf" && grep -q '^media_vol_steps=30$' "$T/conf" && grep -q '^heavy_gpu_enter=99$' "$T/conf" \
   || { echo "FAIL asbdiag settings summary: shipped config lacks the keys this test edits" >&2; exit 1; }
 cp "$T/conf" "$T/boot_same"
@@ -2080,8 +2081,11 @@ printf '%s\n' "$o" | grep '^  A. WHAT YOU CHOSE' >/dev/null || f "part A missing
 printf '%s\n' "$o" | awk '/^     Audio$/ { a = 1; next } /^     [A-Z]/ { a = 0 } a && /DSP Loudness/ && /0 -> 25/ && /\[dsp_loudness\]/ { ok = 1 } END { exit !ok }' \
   || f "DSP Loudness not listed under Audio as 0 -> 25 with its key: $o"
 printf '%s\n' "$o" | grep 'Camera Grade .*0 -> 10 .*\[CAMERA_LEVEL\]' >/dev/null || f "camera grade change not listed"
+# Owner 12.12: an EQ band sat under System as "Q 10 -> 7" - it is audio, and the units match the WebUI.
+printf '%s\n' "$o" | awk '/^     Audio$/ { a = 1; next } /^     [A-Z]/ { a = 0 } a && /EQ speaker band 1 gain x0.1 dB/ && /0 -> 30/ && /\[dsp_eq_speaker_b0_g\]/ { ok = 1 } END { exit !ok }' \
+  || f "EQ band not listed under Audio with its unit: $o"
 printf '%s\n' "$o" | grep 'heavy_gpu_enter' >/dev/null && f "an internal engine key listed as a user choice"
-printf '%s\n' "$o" | grep -E '^     3 of [0-9]+ WebUI settings changed' >/dev/null || f "changed-count line wrong: $o"
+printf '%s\n' "$o" | grep -E '^     4 of [0-9]+ WebUI settings changed' >/dev/null || f "changed-count line wrong: $o"
 printf '%s\n' "$o" | grep 'Media Volume Steps .*stock -> 30  (waits for a reboot)' >/dev/null || f "reboot-scoped change not flagged"
 printf '%s\n' "$o" | grep '^     waiting for a reboot (changed after this boot, read only at boot):$' >/dev/null || f "waiting-for-reboot heading missing"
 printf '%s\n' "$o" | grep '^       Media Volume Steps: stock -> 30   \[media_vol_steps\]$' >/dev/null || f "waiting key not named"
@@ -3736,6 +3740,10 @@ command -v node >/dev/null 2>&1 || { echo "SKIP webui back nav: no node"; exit 0
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 [ "$(grep -c "addEventListener('popstate'" "$H")" = 1 ] || fail "more than one popstate handler - two would both act on one back"
 grep -q 'if (typeof navSyncSoon === .function.) navSyncSoon();' "$H" || fail "category changes do not resync the history"
+# Owner 12.12: the thermal map ignored the back gesture - every modal/sheet must be a back level.
+for m in $(grep -o "_el('[A-Za-z]*\(Modal\|Sheet\)')" "$H" | sed "s/.*_el('\(.*\)')/\1/" | sort -u); do
+  grep -q "{ id: '$m'" "$H" || fail "#$m is not in NAV_OVERLAYS - the back gesture leaves the WebUI instead of closing it"
+done
 for id in bnDrainStrip bnDrainOff bnSlotTemp bnDrain; do grep -q "id=\"$id\"" "$H" || fail "Smart card lacks #$id"; done
 grep -q 'onclick="liveDrainOpen()"' "$H" || fail "the drain strip does not open the sheet"
 for l in en ru uk de es fr it pt tr id ar hy zh; do

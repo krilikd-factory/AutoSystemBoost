@@ -3281,6 +3281,9 @@ EOF
 # Owner 12.12 (Android 17): the audio dump gave no STREAM_MUSIC Max and the line claimed "not live
 # yet, reboot" on a phone that had rebooted. media_session reports the range itself.
 case "$_mv_live" in ''|*[!0-9]*) _mv_live="$(timeout 5 cmd media_session volume --stream 3 --get 2>/dev/null | sed -n 's/.*in range \[[0-9]*\.\.\([0-9][0-9]*\)\].*/\1/p' | head -n 1)" ;; esac
+# Owner 12.12 (OnePlus 15, Android 17): 30 set, 300 live in 14 reports - OxygenOS keeps ten fine
+# steps per slider step, so ten times the setting is the setting in force, not an ignored one.
+[ "$_mv_c" != stock ] && [ "$_mv_live" = "$((_mv_c * 10))" ] && { NOTE "media_vol_steps=$_mv_c: Android counts $_mv_live fine steps, ten per slider step (OnePlus fine volume) - the slider has $_mv_c"; _mv_live="$_mv_c"; }
 case "$_mv_c" in
   stock) OFF "media volume steps - media_vol_steps=stock, Android uses ${_mv_live:-?} steps" "media_vol_steps" ;;
   *)
@@ -6924,7 +6927,7 @@ _ux_rows="$( {
   function nm(k,   e) {
     if (k in N) return N[k]
     if (split(k, e, "_") == 5 && e[1] == "dsp" && e[2] == "eq" && e[4] ~ /^b[0-2]$/ && e[5] ~ /^[fqg]$/)
-      return "EQ " e[3] " band " (substr(e[4], 2) + 1) " " (e[5] == "f" ? "freq" : (e[5] == "q" ? "Q" : "gain"))
+      return "EQ " e[3] " band " (substr(e[4], 2) + 1) " " (e[5] == "f" ? "freq Hz" : (e[5] == "q" ? "Q x10" : "gain x0.1 dB"))
     return k
   }
   { t = $1; k = $2; v = substr($0, length(t) + length(k) + 3) }
@@ -6942,7 +6945,7 @@ _ux_rows="$( {
       if (O[k] != "user" && O[k] != "advanced") continue
       tot++
       if (!(k in S) || !(k in C) || S[k] == C[k]) continue
-      g = (k in G) ? G[k] : "ui"; x = (g in gi) ? gi[g] : 6
+      g = (k in G) ? G[k] : (k ~ /^dsp_/ ? "audio" : "ui"); x = (g in gi) ? gi[g] : 6
       p = (nb && (k in R) && (k in B) && B[k] != C[k]) ? 1 : 0
       printf "A|%d|%s|%s|%s|%s|%s|%d\n", x, gn[x], nm(k), k, cut(S[k]), cut(C[k]), p
     }
