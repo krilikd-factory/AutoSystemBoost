@@ -796,6 +796,20 @@ T_PROFILE_SMART="Profile: %s (Smart picks caps within it)"
 T_PROFILE_MANUAL="Profile: %s (manual — Smart off)"
 T_PROFILE_STOCK="Profile: %s — the ASB governor is stopped: CPU/GPU limits, throttling and night quiet are the ROM's own"
 T_ZY_HEAD="Zygisk · ASB link: %s"
+T_ST_HEAD="ASB STACK & MODS"
+T_ST_KRN="kernel %s · KRILIKD, %s components: %s"
+T_ST_KRN_OTHER="kernel %s · not KRILIKD (the Kernel page lists what it would add)"
+T_ST_ROOT="root: %s"
+T_ST_ZYG="Zygisk: %s %s"
+T_ST_CHANGED="your changes: %s of %s settings differ from ASB's defaults"
+T_ST_SAME="settings: all %s at ASB's defaults"
+T_ST_EXP="experiments on: %s"
+T_ST_X_TOUCH="touch rate %s"
+T_ST_X_DOZE="deep sleep extreme"
+T_ST_X_FREEZE="cached apps freezer"
+T_ST_X_RING="maker's effect on ringtones"
+T_ST_BATT="battery: %s%% of design capacity (charge controller estimate) · %s cycles"
+T_ST_BATT_NC="battery: %s%% of design capacity (charge controller estimate)"
 T_ZY_EVIDENCE="Evidence: %s · live processes %s · events %s · spawn %s"
 T_ZY_FEATURES="Options: observer %s · hints %s · cold start %s · ledger %s · allowlist %s"
 T_ZY_POLICY="Policy: generation %s / acknowledged %s · installed ABI %s"
@@ -2164,8 +2178,13 @@ case "$_a_vs" in ''|*[!0-9]*) _a_vs=stock ;; *) [ "$_a_vs" -ge 16 ] && [ "$_a_vs
 case "$_a_vs" in
   stock) : ;;
   *)
-    _a_vs_live="$(dumpsys audio 2>/dev/null | awk '/^- STREAM_MUSIC:/{f=1;next} f&&/^- STREAM_/{exit} f&&$1=="Max:"{print $2; exit}')"
-    if [ "$_a_vs_live" = "$_a_vs" ]; then
+    _a_vs_live="$(dumpsys audio 2>/dev/null | awk '/^[[:space:]]*- STREAM_MUSIC[: ]/{f=1;next} f&&/^[[:space:]]*- STREAM_/{exit} f&&$1=="Max:"{print $2; exit}')"
+    # Owner 12.12 (Android 17): no Max in the audio dump made this say "after the next reboot"
+    # on a rebooted phone; media_session gives the range, and an unreadable count says nothing.
+    case "$_a_vs_live" in ''|*[!0-9]*) _a_vs_live="$(timeout 5 cmd media_session volume --stream 3 --get 2>/dev/null | sed -n 's/.*in range \[[0-9]*\.\.\([0-9][0-9]*\)\].*/\1/p' | head -n 1)" ;; esac
+    if [ -z "$_a_vs_live" ]; then
+      :
+    elif [ "$_a_vs_live" = "$_a_vs" ]; then
       _f "       $T_A_VS_OK" "$_a_vs"
     elif [ -n "$_a_vs_live" ] && [ "$(getprop ro.config.media_vol_steps 2>/dev/null)" = "$_a_vs" ]; then
       _f "       $T_A_VS_IGN" "$_a_vs_live" "$_a_vs"
@@ -3060,8 +3079,62 @@ if [ -n "$_abo" ]; then
   _f "       $T_AB" "$_abo"
 fi
 } >>"$(_ao_to batt)"
+{
+# Owner 12.12: the screen told what each section does, never what ASB is made of on this phone -
+# kernel, root, Zygisk provider, how far the settings moved from ASB's own and which experiments
+# are on. File reads only; the battery figure is the charge controller's own estimate.
+_st_adb="${ASB_ST_ADB:-/data/adb}"; _st_caps="${ASB_ST_CAPS:-/sys/kernel/krilikd/caps}"
+_st_ps="${ASB_ST_PS:-/sys/class/power_supply/battery}"
+echo ""
+_f "  🧬  $T_ST_HEAD"
+_st_k="$(uname -r 2>/dev/null | cut -d- -f1)"
+if [ -r "$_st_caps" ]; then
+  _st_t="$(sed -n 's/^tokens=//p' "$_st_caps" | head -n 1 | tr -cd 'A-Z0-9_ ')"
+  set -- $_st_t; _st_n=$#; _st_l="$(printf '%s\n' "$_st_t" | awk '{ for (i = 1; i <= NF && i <= 6; i++) printf "%s%s", (i > 1 ? " " : ""), $i; if (NF > 6) printf " …" }')"
+  _f "       $T_ST_KRN" "${_st_k:-?}" "$_st_n" "${_st_l:--}"
+else
+  _f "       $T_ST_KRN_OTHER" "${_st_k:-?}"
+fi
+_st_r=""
+[ -d "$_st_adb/ap" ] && _st_r=APatch
+[ -d "$_st_adb/ksu" ] && _st_r=KernelSU
+[ -f "$_st_adb/magisk/magisk" ] && _st_r=Magisk
+_st_l="$(_s "$T_ST_ROOT" "${_st_r:-?}")"
+{ [ -e /sys/kernel/susfs ] || [ -x "$_st_adb/ksu/bin/ksu_susfs" ]; } && _st_l="$(_join "$_st_l" SUSFS)"
+for _st_m in zygisksu rezygisk onyxzygisk yukizygisk; do
+  _st_p="$_st_adb/modules/$_st_m/module.prop"
+  [ -r "$_st_p" ] && [ ! -e "$_st_adb/modules/$_st_m/disable" ] || continue
+  _st_l="$(_join "$_st_l" "$(_s "$T_ST_ZYG" "$(sed -n 's/^name=//p' "$_st_p" | head -n 1 | tr -cd 'A-Za-z0-9 ._-' | cut -c1-24)" "$(sed -n 's/^version=//p' "$_st_p" | head -n 1 | tr -cd 'A-Za-z0-9._-' | cut -c1-16)")")"
+  break
+done
+printf '       %s\n' "$_st_l"
+# Same rule as _cfg: the first line of a key counts.
+set -- $(awk 'NR == FNR { if ($0 ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v); gsub(/[ \r]/, "", v); if (!(k in d)) d[k] = v }; next }
+  /^[ \t]*[A-Za-z_][A-Za-z0-9_]*=/ { k = $0; sub(/^[ \t]*/, "", k); sub(/=.*/, "", k); if (!(k in d) || (k in s)) next
+    s[k] = 1; n++; v = $0; sub(/^[^=]*=/, "", v); gsub(/[ \r]/, "", v); if (v != d[k]) c++ }
+  END { print c + 0, n + 0 }' "$MODDIR/config/governor.conf.shipped" "$MODDIR/config/governor.conf" 2>/dev/null)
+if [ "${2:-0}" -gt 0 ] 2>/dev/null; then
+  if [ "$1" -gt 0 ]; then _f "       $T_ST_CHANGED" "$1" "$2"; else _f "       $T_ST_SAME" "$2"; fi
+fi
+_st_x=""
+case "$(_cfg touch_report_rate)" in save|game|extreme) _st_x="$(_join "$_st_x" "$(_s "$T_ST_X_TOUCH" "$(_cfg touch_report_rate)")")" ;; esac
+[ "$(_cfg doze_level)" = extreme ] && _st_x="$(_join "$_st_x" "$T_ST_X_DOZE")"
+[ "$(_cfg app_freezer)" = on ] && _st_x="$(_join "$_st_x" "$T_ST_X_FREEZE")"
+[ "$(_cfg dsp_ring_vendor)" = on ] && _st_x="$(_join "$_st_x" "$T_ST_X_RING")"
+[ -n "$_st_x" ] && _f "       $T_ST_EXP" "$_st_x"
+_st_cf="$(cat "$_st_ps/charge_full" 2>/dev/null)"; _st_cd="$(cat "$_st_ps/charge_full_design" 2>/dev/null)"
+_st_cc="$(cat "$_st_ps/cycle_count" 2>/dev/null)"
+case "$_st_cf$_st_cd" in ''|*[!0-9]*) : ;; *)
+  if [ "$_st_cd" -gt 0 ] && [ "$_st_cf" -gt 0 ]; then
+    _st_h=$(( _st_cf * 100 / _st_cd ))
+    if [ "$_st_h" -ge 30 ] && [ "$_st_h" -le 130 ]; then
+      case "$_st_cc" in ''|*[!0-9]*) _f "       $T_ST_BATT_NC" "$_st_h" ;; *) _f "       $T_ST_BATT" "$_st_h" "$_st_cc" ;; esac
+    fi
+  fi ;;
+esac
+} >>"$(_ao_to stack)"
 if [ -n "$_ao" ]; then
-  for _aos in iface net camera audio sleep batt memory zygisk system; do
+  for _aos in stack iface net camera audio sleep batt memory zygisk system; do
     [ -s "$_ao/$_aos" ] && cat "$_ao/$_aos"
   done
   rm -rf "$_ao"; trap - EXIT
@@ -3339,7 +3412,8 @@ case "$_a_rs" in
 esac
 case "$_a_vs" in
   stock) : ;;
-  *) if [ "$_a_vs_live" = "$_a_vs" ]; then _lc audio ok
+  *) if [ -z "$_a_vs_live" ]; then :
+     elif [ "$_a_vs_live" = "$_a_vs" ]; then _lc audio ok
      elif [ -n "$_a_vs_live" ] && [ "$(getprop ro.config.media_vol_steps 2>/dev/null)" = "$_a_vs" ]; then _lc audio nosup media_vol_steps
      else _lc_boot_chk audio 1 "$(_s "$T_LC_DRIFT" media_vol_steps "$_a_vs" "${_a_vs_live:-?}")"; fi ;;
 esac

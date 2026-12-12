@@ -229,6 +229,15 @@ full_day_progress_fields() {
   _fpf_hb="${_fpf_out:+$_fpf_out/recorder_heartbeat.env}"
   _fpf_state=unknown; _fpf_age=-1; _fpf_stage=unknown
   [ -n "$_fpf_pid" ] && [ -n "$_fpf_out" ] && [ -s "$_fpf_hb" ] || {
+    # No heartbeat yet just after a start is not "progress unknown": the first sample is still
+    # being taken (owner 12.12 read the unknown label as a fault). Only a recorder that has had
+    # the stale window and still wrote nothing stays unknown.
+    if [ -n "$_fpf_pid" ] && [ -f "$PIDFILE" ]; then
+      _fpf_pm="$(stat -c %Y "$PIDFILE" 2>/dev/null)"; _fpf_wall="$(date +%s 2>/dev/null)"
+      case "$_fpf_pm$_fpf_wall" in ''|*[!0-9]*) ;; *)
+        [ $(( _fpf_wall - _fpf_pm )) -le "${ASB_DEBUG_SUPPORT_STALE_AFTER_S:-180}" ] && _fpf_state=starting ;;
+      esac
+    fi
     printf 'capture_state=%s\nheartbeat_age_s=%s\nstage=%s\n' "$_fpf_state" "$_fpf_age" "$_fpf_stage"; return 0;
   }
   _fpf_hpid="$(sed -n 's/^pid=//p' "$_fpf_hb" 2>/dev/null | head -n 1 | tr -d '\t\r\n')"

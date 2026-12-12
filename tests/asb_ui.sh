@@ -1853,6 +1853,21 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
       }, theme);
       chk(!r.out.length && !r.doc && r.sw, lang + ' 320/' + theme + ': overflow ' + r.out.join(',') + ' doc=' + r.doc + ' sw=' + r.sw);
     }
+    /* Owner 12.12: on Liquid Glass every option looked the same, and on a phone the last tapped one kept
+       the hover tint. The chosen mode must differ from the others in every theme, also under hover. */
+    for (const theme of ['dark', 'light', 'glass']) {
+      await p.evaluate(t => { const de = document.documentElement;
+        if (t === 'light') de.setAttribute('data-asb-theme', 'light'); else de.removeAttribute('data-asb-theme');
+        if (t === 'glass') de.setAttribute('data-asb-glass', '1'); else de.removeAttribute('data-asb-glass'); }, theme);
+      const other = await p.$('#evoPageRoot .evo-sum .evo-mode-opt[aria-checked="false"]');
+      if (other) await other.hover();
+      const m = await p.evaluate(() => { const st = e => { const c = getComputedStyle(e); return c.backgroundColor + '|' + c.backgroundImage + '|' + c.borderTopColor + '|' + c.boxShadow; };
+        const all = [...document.querySelectorAll('#evoPageRoot .evo-sum .evo-mode-opt')];
+        const on = all.filter(e => e.getAttribute('aria-checked') === 'true'), off = all.filter(e => e.getAttribute('aria-checked') !== 'true');
+        return { n: on.length, on: on.map(st), off: off.map(st) }; });
+      chk(m.n === 1 && m.off.length === 2 && m.off.every(x => x !== m.on[0]), lang + ' ' + theme + ': the chosen mode does not stand out: ' + JSON.stringify(m));
+    }
+    await p.evaluate(() => { document.documentElement.removeAttribute('data-asb-glass'); document.documentElement.removeAttribute('data-asb-theme'); });
     chk(s.errs.length === 0, lang + ' page errors: ' + s.errs.join(' | '));
     await s.close();
   }
@@ -3402,7 +3417,8 @@ n=0; while [ ! -s "$LOCK/output_dir" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n 
 CAP="$(cat "$LOCK/output_dir")"; PID="$(tr -dc 0-9 < "$LOCK/pid")"; BOOT="$(cat "$LOCK/boot_id")"
 OUT="$(H status)"
 printf '%s\n' "$OUT" | grep -x 'status=running' >/dev/null || fail "live process lost Stop-capable status: $OUT"
-printf '%s\n' "$OUT" | grep -x 'capture_state=unknown' >/dev/null || fail "missing heartbeat was not unknown: $OUT"
+# Owner 12.12: right after Start the menu said "progress unknown" - no sample yet is "starting".
+printf '%s\n' "$OUT" | grep -x 'capture_state=starting' >/dev/null || fail "a just-started recorder without a heartbeat was not starting: $OUT"
 printf '%s\n' "$OUT" | grep -x 'heartbeat_age_s=-1' >/dev/null || fail "missing heartbeat invented an age: $OUT"
 UP="$(awk '{printf "%d", $1}' /proc/uptime)"
 cat > "$CAP/recorder_heartbeat.env" <<EOF_HB
@@ -3432,9 +3448,10 @@ printf '%s\n' "$OUT" | grep -x 'capture_state=stale' >/dev/null || fail "already
 sed -i 's/^mono=.*/mono=10x00/' "$CAP/recorder_heartbeat.env"
 OUT="$(HS status)"; printf '%s\n' "$OUT" | grep -x 'capture_state=unknown' >/dev/null || fail "malformed monotonic evidence was repaired into a timestamp: $OUT"
 rm -f "$CAP/recorder_heartbeat.env"
+touch -d '-10 minutes' "$LOCK/pid"
 OUT="$(HS status)"; printf '%s\n' "$OUT" | grep -x 'capture_state=unknown' >/dev/null || fail "deleted heartbeat did not return to unknown: $OUT"
 OUT="$(H full-day-stop)"; printf '%s\n' "$OUT" | grep -x 'status=stopping' >/dev/null || fail "stale/unknown capture could not be stopped: $OUT"
-echo 'PASS debug capture freshness: real status CLI separates fresh/stale/unknown progress from live-process Stop and repeated Start'
+echo 'PASS debug capture freshness: real status CLI separates starting/fresh/stale/unknown progress from live-process Stop and repeated Start'
 )
 
 t_debug_support_resume_runtime() (
@@ -6769,8 +6786,8 @@ printf '%s\n' "$out" | grep '^cfg	key=night_modem_idle	value=0$'  >/dev/null || 
 # the trace's profile field, charging sessions from the ledger, LTPO and AOD from the
 # report - the facts the old sheet hid (a holder behind a flat batterystats delta, a day
 # on 5W wireless, a profile comparison).
-printf '%s\n' "$out" | grep '^wlive	tag=job.Sync	pct=40	min=12	pkg=com.instagram.android	kind=job$'  >/dev/null || fail "live holder row: $(printf '%s\n' "$out" | grep '^wlive' | head -1)"
-printf '%s\n' "$out" | grep '^wlive	tag=AudioMix	pct=9	min=3	pkg=com.google.android.youtube	kind=lock$'  >/dev/null || fail "live holder row 2"
+printf '%s\n' "$out" | grep '^wlive	tag=job.Sync	pct=40	min=12	pkg=com.instagram.android	kind=job	n=[0-9][0-9]*$'  >/dev/null || fail "live holder row: $(printf '%s\n' "$out" | grep '^wlive' | head -1)"
+printf '%s\n' "$out" | grep '^wlive	tag=AudioMix	pct=9	min=3	pkg=com.google.android.youtube	kind=lock	n=[0-9][0-9]*$'  >/dev/null || fail "live holder row 2"
 printf '%s\n' "$out" | grep '^prof	name=p	on_min=3	off_min=3	on_pctph=36.0	off_pctph=18.0$'  >/dev/null || fail "per-profile row p: $(printf '%s\n' "$out" | grep '^prof' | head -1)"
 printf '%s\n' "$out" | grep '^prof	name=b	on_min=3	off_min=0	on_pctph=36.0	off_pctph=0.0$'  >/dev/null || fail "per-profile row b"
 printf '%s\n' "$out" | grep '^chg	min=60	gain=14	sess=1$'  >/dev/null || fail "charging sessions: $(printf '%s\n' "$out" | grep '^chg')"
@@ -6841,6 +6858,17 @@ RUNP="$T/asb_log_full_day_pin_run"; mkdir -p "$RUNP"; cp "$T/asb_log_full_day_pi
 printf 'surface_source=zone_pinned\n' > "$RUNP/snapshot_001.txt"; printf 'surface_source=zone\n' > "$RUNP/snapshot_002.txt"
 rout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state_pin_run" sh "$D" "$RUNP")" || fail "running pinned digest exit"
 printf '%s\n' "$rout" | grep '^thermal	cpu=50	surf=36$' >/dev/null || fail "L12: the body column flipped with the newest snapshot: $(printf '%s\n' "$rout" | grep '^thermal')"
+# L1212: before.txt said zone, yet the surface column was the board (equal to board_c in every
+# row) - a stopped report showed body 50 C where the running one said 37 C. Surface equal to
+# board in most rows means the shell column stands for the body, whatever the marker says.
+BRD="$T/asb_log_full_day_board"; mkdir -p "$BRD"; cp "$T/asb_log_full_day_pin_zone/phase_ledger.tsv" "$BRD/"
+echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|bat_dC|cpu_max_c|skin_c|surface_c|board_c' > "$BRD/battery_trace.txt"
+_i=0; while [ $_i -lt 12 ]; do echo "$((NOW-6000+_i*60))|-|MODERATE|smart|1|80|400|4000000|300|50|$((34+_i%3))|$((44+_i%5))|$((44+_i%5))" >> "$BRD/battery_trace.txt"; _i=$((_i+1)); done
+printf 'state=MODERATE\nsurface_source=zone\n' > "$BRD/after.txt"
+bout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state_board" sh "$D" "$BRD")" || fail "board-column digest exit"
+printf '%s\n' "$bout" | grep '^thermal	cpu=50	surf=36$' >/dev/null || fail "L1212: a surface column equal to the board still stands for the body: $(printf '%s\n' "$bout" | grep '^thermal')"
+grep -qF 'function logReportWliveThin(w) { return (+(w && w.n) || 0) > 0 && +w.n < 6; }' "$H" || fail "L1212: the thin screen-off sample guard is gone"
+grep -qF "if (logReportWliveThin(w)) return;" "$H" || fail "L1212: a sync tip can again rest on 1 of 2 screen-off checks"
 grep -qF ".replace(/\//g, '/\u2060');" "$H" || fail "the phase drain cell can orphan its unit again"
 # fix219: the throttle owner was the LAST period's owner - a capture with 3 ASB, 6
 # vendor, 6 shell and 1 unknown period showed "16 (asb)". The owner is the one with
@@ -7127,7 +7155,7 @@ const CFG_ITEMS = [
 EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
-  for fn in Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
+  for fn in Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -8621,7 +8649,7 @@ printf '%s\n' "$o" | grep -q '^wlive	' && fail "the summary sentence became a ho
 [ "$o" = "$(printf 'wlivenone\tsamples=120')" ] || fail "sentinel only: $o"
 # 2. The sentence and a real holder (a capture of mixed origin): the holder only.
 o="$(cap mixed 'screen-off samples: 90' '  held in  23% of samples, longest hold   11 min  TgWsProxy::ServiceWakeLock  (com.example.proxy)' "$SENT")"
-[ "$o" = "$(printf 'wlive\ttag=TgWsProxy::ServiceWakeLock\tpct=23\tmin=11\tpkg=com.example.proxy\tkind=lock')" ] || fail "sentinel + real lock: $o"
+[ "$o" = "$(printf 'wlive\ttag=TgWsProxy::ServiceWakeLock\tpct=23\tmin=11\tpkg=com.example.proxy\tkind=lock\tn=90')" ] || fail "sentinel + real lock: $o"
 # 3. Several holders: order, kinds and the three-row bound unchanged.
 o="$(cap many 'screen-off samples: 44' \
   '  held in  68% of samples, longest hold    0 min  *sync*/com.android.contacts/com.whatsapp  (com.whatsapp)' \
@@ -8629,8 +8657,8 @@ o="$(cap many 'screen-off samples: 44' \
   '  held in  10% of samples, longest hold    2 min  *alarm*/com.example/.Tick  (com.example)' \
   '  held in   9% of samples, longest hold    1 min  AudioMix  (com.example.music)')"
 [ "$(printf '%s\n' "$o" | grep -c '^wlive	')" = 3 ] && ! printf '%s\n' "$o" | grep -q '^wlivenone' || fail "several holders: $o"
-printf '%s\n' "$o" | head -n 1 | grep -q '^wlive	tag=contacts	pct=68	min=0	pkg=com.whatsapp	kind=sync$' || fail "first holder: $(printf '%s\n' "$o" | head -n 1)"
-printf '%s\n' "$o" | sed -n 2p | grep -q '^wlive	tag=MediaCountUploadWorker	pct=22	min=4	pkg=com.example.app	kind=worker$' || fail "second holder"
+printf '%s\n' "$o" | head -n 1 | grep -q '^wlive	tag=contacts	pct=68	min=0	pkg=com.whatsapp	kind=sync	n=44$' || fail "first holder: $(printf '%s\n' "$o" | head -n 1)"
+printf '%s\n' "$o" | sed -n 2p | grep -q '^wlive	tag=MediaCountUploadWorker	pct=22	min=4	pkg=com.example.app	kind=worker	n=44$' || fail "second holder"
 # 4. Empty or cut-off section: nothing at all - no holder, and no "none" without samples.
 o="$(cap empty)"; [ -z "$o" ] || fail "empty section: $o"
 o="$(cap nosamples "$SENT")"; [ -z "$o" ] || fail "a sentence without a sample count claimed: $o"
@@ -8669,11 +8697,11 @@ printf 'sleep\t%s\t%s\t78\t74\t36\t40\t0\t0\t0\t0\t30\t60\t0\t0\t0\n' $((S0+3600
   echo 'epoch|datetime|fsm_state|profile|screen|bat_pct|bat_mA|bat_uV|bat_dC|cpu_max_c|skin_c|surface_c|board_c'
   i=0; while [ $i -lt 30 ]; do
     e=$((S0 + i * 60)); c=46; s=41; [ $i -ge 20 ] && { c=40; s=38; }
-    echo "$e|d|MODERATE|battery|1|80|300|0|0|$c|35|$s|$s"; i=$((i + 1))
+    echo "$e|d|MODERATE|battery|1|80|300|0|0|$c|35|$s|$((s + 6))"; i=$((i + 1))
   done
   i=0; while [ $i -lt 20 ]; do
     e=$((S0 + 3700 + i * 500)); c=33; s=33; [ $i -eq 7 ] && { c=57; s=42; }
-    echo "$e|d|DEEP_IDLE|battery|0|77|40|0|0|$c|33|$s|$s"; i=$((i + 1))
+    echo "$e|d|DEEP_IDLE|battery|0|77|40|0|0|$c|33|$s|$((s + 6))"; i=$((i + 1))
   done
 } > "$CAP/battery_trace.txt"
 cat > "$CAP/_full_day_report.txt" <<'EOF'
@@ -8695,10 +8723,10 @@ who held the lower ceiling, per cluster (26 samples):
   asb_trim = ASB's own thermal-budget/comfort trim (live == what ASB wrote)
 EOF
 out="$(sh "$D" "$CAP" 2>/dev/null)"
-printf '%s\n' "$out" | grep '^wlive	tag=contacts	pct=68	min=0	pkg=com.whatsapp	kind=sync$' >/dev/null || fail "sync holder: $(printf '%s\n' "$out" | grep '^wlive' | head -1)"
+printf '%s\n' "$out" | grep '^wlive	tag=contacts	pct=68	min=0	pkg=com.whatsapp	kind=sync	n=[0-9]*$' >/dev/null || fail "sync holder: $(printf '%s\n' "$out" | grep '^wlive' | head -1)"
 [ "$(printf '%s\n' "$out" | grep -c '^wlive	tag=contacts	')" = 1 ] || fail "the same sync counted twice"
-printf '%s\n' "$out" | grep -q '^wlive	tag=MediaCountUploadWorker	pct=22	min=0	pkg=com.facebook.katana	kind=worker$' || fail "worker holder: $(printf '%s\n' "$out" | grep '^wlive' | sed -n 2p)"
-printf '%s\n' "$out" | grep '^wlive	tag=Tick	pct=10	min=2	pkg=com.example	kind=alarm$' >/dev/null || fail "alarm holder: $(printf '%s\n' "$out" | grep '^wlive' | sed -n 3p)"
+printf '%s\n' "$out" | grep -q '^wlive	tag=MediaCountUploadWorker	pct=22	min=0	pkg=com.facebook.katana	kind=worker	n=[0-9]*$' || fail "worker holder: $(printf '%s\n' "$out" | grep '^wlive' | sed -n 2p)"
+printf '%s\n' "$out" | grep '^wlive	tag=Tick	pct=10	min=2	pkg=com.example	kind=alarm	n=[0-9]*$' >/dev/null || fail "alarm holder: $(printf '%s\n' "$out" | grep '^wlive' | sed -n 3p)"
 printf '%s\n' "$out" | grep '^thermal	cpu=57	surf=42$' >/dev/null || fail "trace peak: $(printf '%s\n' "$out" | grep '^thermal')"
 printf '%s\n' "$out" | grep -q '^heat	peak_phase=active	peak_c=44	warm_min=20	skin_min=20	warm_episodes=1	warm_run_min=20$' || fail "trace durations: $(printf '%s\n' "$out" | grep '^heat')"
 printf '%s\n' "$out" | grep '^nightd	.*	cpu_t=57	skin_t=42	' >/dev/null || fail "night peaks from the trace: $(printf '%s\n' "$out" | grep '^nightd')"
@@ -20584,9 +20612,12 @@ chk(!/setTimeout|setInterval/.test(h.slice(h.indexOf('const THM_CMD = '), h.inde
 chk(/runBatch\(\[\['thm', THM_CMD\]\], \{ spawn: true \}\)/.test(h), 'the read does not go through a spawned batch');
 global.T = (k, d) => d;
 eval(blk.replace(/^const /gm, 'var '));
-const d = thmParse(['Z|cpu-0-0-0|48200', 'Z|cpu-1-2-1|61500', 'Z|gpuss-0|52000', 'Z|skin-msm-therm|38900', 'Z|pm8550b_charger|35', 'Z|bogus|900000',
+const d = thmParse(['Z|cpu-0-0-0|48200', 'Z|cpu-hw-trip-0|95000', 'Z|cpu-hw-trip-1|95000', 'Z|socd|1', 'Z|cpu-1-2-1|61500', 'Z|gpuss-0|52000', 'Z|skin-msm-therm|38900', 'Z|pm8550b_charger|35', 'Z|bogus|900000',
   'Z|modem-pa0|412', 'C|cpufreq-cpu7|3|10', 'B|335', '  Thermal Status: 2', ''].join('\n'));
 chk(Math.abs(d.cat.cpu.t - 61.5) < .01 && d.cat.cpu.n === 2, 'CPU zones not folded to their hottest');
+// owner 12.12: 95 C on a phone at 45 C came from the OP15's cpu-hw-trip-0/1 zones (a constant trip point).
+chk(Math.abs(d.cat.cpu.s / d.cat.cpu.n - 54.85) < .01, 'a trip point was read as a CPU temperature or the CPU average is wrong');
+chk(/thmRead\(m\)/.test(h.slice(h.indexOf('function thmRender('), h.indexOf('function thmClose()'))) && /dev_refresh/.test(h.slice(h.indexOf('function thmRender('), h.indexOf('function thmClose()'))), 'the map has no Refresh that reads again');
 chk(d.cat.gpu.t === 52 && Math.abs(d.cat.skin.t - 38.9) < .01 && d.cat.chg.t === 35 && Math.abs(d.cat.modem.t - 41.2) < .01, 'zones not sorted into parts or units not normalised');
 chk(!Object.values(d.cat).some(e => e.t > 130), 'an impossible reading was kept');
 chk(d.cat.bat.t === 33.5 && d.st === 2 && d.cool.length === 1 && d.cool[0] === 'cpufreq-cpu7 3/10', 'battery, Android status or cooling limit lost');
@@ -20597,7 +20628,7 @@ chk(/onclick = function \(\) \{ thmOpen\(\); \}/.test(h), 'the header segment do
 process.exit(bad ? 1 : 0);
 JS
 node "$T/t.js" "$H" || { echo "FAIL webui thermal map" >&2; exit 1; }
-echo 'PASS webui thermal map: header tap opens it, one read-only spawned read, zones folded per part with unit normalisation, Android status, cooling limits, glowing phone map, colour scale to red'
+echo 'PASS webui thermal map: trip points are not temperatures, header tap opens it, Refresh reads again, one read-only spawned read, zones folded per part with unit normalisation, Android status, cooling limits, glowing phone map, colour scale to red'
 )
 
 t_webui_monitor_history_runtime() (
@@ -22015,7 +22046,10 @@ const fx = p => p.evaluate(() => ({ mode: _asbEffectsMode, why: _asbEffectsReaso
   await p.waitForFunction(() => _asbEffectsMode === 'reduced' && !!asbJank.timer, null, { timeout: 25000, polling: 250 }).catch(() => {});
   v = await fx(p);
   chk(v.mode === 'reduced' && v.why === 'ui-jank' && v.red === 1 && v.timer, 'slow frames did not reduce the look: ' + JSON.stringify(v));
-  /* Q4: the same slow frames are long tasks in the per-page responsiveness counters asbdiag gets. */
+  /* Q4: the same slow frames are long tasks in the per-page responsiveness counters asbdiag gets.
+     A tap during them is a slow input; the earlier tab taps can be under 40 ms on a fast runner. */
+  await p.click('#tabLive').catch(() => {});
+  await p.waitForFunction(() => (_asbResp.pages[asbNavCurrent()]?.inp || 0) >= 1, null, { timeout: 10000, polling: 250 }).catch(() => {});
   await p.waitForFunction(n => (_asbResp.pages[asbNavCurrent()]?.lt || 0) >= n + 10, before, { timeout: 20000, polling: 250 }).catch(() => {});
   const resp = await p.evaluate(() => { const at = asbNavCurrent(); return { at, types: _asbResp.types.join(), pg: _asbResp.pages[at] || null,
     line: asbUiHealthText().split('\n').filter(l => l.indexOf('resp_' + at + '=') === 0 || l.indexOf('jank=') === 0) }; });
@@ -23671,6 +23705,13 @@ const PROPS = ['display', 'background-color', 'background-image', 'color', 'font
     chk(/<script type="text\/plain" id="asb-report-text">/.test(html), theme + ': the text report is not inside');
     chk(!/:\s*;/.test(html.slice(html.indexOf('<style>'), html.indexOf('</style>'))), theme + ': a copied rule has an empty value');
     const p2 = await ctx.newPage(); await p2.setContent(html); await p2.waitForTimeout(300);
+    // owner 12.12: the file showed one screen - lazy sections (content-visibility:auto, 320px placeholder) and the app shell came along.
+    const doc = await p2.evaluate(() => { const r = document.getElementById('reportBody'), se = document.scrollingElement;
+      return { lazy: [...r.querySelectorAll('*')].filter(e => getComputedStyle(e).contentVisibility !== 'visible').length, h: r.getBoundingClientRect().height, sh: se.scrollHeight,
+        ov: [document.documentElement, document.body].map(e => getComputedStyle(e).overflowY).join(','), sel: getComputedStyle(document.body).userSelect }; });
+    chk(doc.lazy === 0, theme + ': ' + doc.lazy + ' element(s) of the saved page are still drawn lazily (only the first screen shows in a viewer)');
+    chk(doc.ov === 'visible,visible' && doc.sel !== 'none', theme + ': the saved page keeps the app shell (overflow ' + doc.ov + ', select ' + doc.sel + ')');
+    chk(doc.h > 3 * 860 && doc.sh >= doc.h, theme + ': the saved page does not scroll through the whole report: body ' + Math.round(doc.h) + ', document ' + doc.sh);
     const saved = await p2.evaluate(PROPS => { const m = {}; document.querySelectorAll('#reportBody [data-t]').forEach(e => { const cs = getComputedStyle(e); m[e.getAttribute('data-t')] = PROPS.map(k => cs.getPropertyValue(k)); }); return m; }, PROPS);
     let n = 0, cmp = 0; const diffs = [];
     for (const k in live) { if (!saved[k]) continue; cmp++; PROPS.forEach((pr, j) => { if (live[k][j + 1] !== saved[k][j]) { n++; if (diffs.length < 6) diffs.push(live[k][0] + ' ' + pr + ': ' + live[k][j + 1] + ' -> ' + saved[k][j]); } }); }
@@ -23683,7 +23724,7 @@ const PROPS = ['display', 'background-color', 'background-image', 'color', 'font
 })().catch(e => { console.log('FAIL ' + e); process.exit(1); });
 JS
 node "$T/h.js" "$WEB" "$ROOT/tests/fixtures/logkit/report_20261205_night.digest" || fail "see above"
-echo "PASS report html export: first card is glass in Liquid Glass; the saved HTML computes the page's styles, keeps @supports and the head"
+echo "PASS report html export: whole page drawn and scrollable (no lazy sections), first card is glass in Liquid Glass; the saved HTML computes the page's styles, keeps @supports and the head"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

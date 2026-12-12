@@ -132,7 +132,7 @@
       }
     },
     "audio_profile": {
-      "desc": "Wer den Klang verarbeitet. «EQ-freundlich» reicht das Signal unangetastet an einen externen EQ/ViPER weiter. «Hi-Fi» schaltet UHQA ein, wenn kein EQ läuft. «Standard» behält nur die Basisanpassungen. Wirkt ohne Neustart.",
+      "desc": "Wer den Klang verarbeitet. «EQ-freundlich» reicht das Signal unangetastet an einen externen EQ/ViPER weiter. «Hi-Fi» schaltet UHQA ein, wenn kein EQ läuft. «Standard» behält nur die Basisanpassungen. Wirkt ohne Neustart.\n\n🎧 Klangqualität: Hi-Fi\n✋ Unsicher: Standard",
       "name": "Audio-Profil"
     },
     "audio_remove_volume_limit": {
@@ -140,7 +140,7 @@
       "name": "Kopfhörer-Lautstärkegrenze"
     },
     "audio_resampler": {
-      "desc": "Steuert die Qualität der Android-Abtastratenwandlung bei unterschiedlichen Quell- und Ausgaberaten. Stock lässt das ROM unverändert; High und Max nutzen längere, steilere Filter, Max mit der höchsten CPU-Last. Ein hörbarer Unterschied hängt von Aufnahme und Ausstattung ab und kann fehlen. Wiedergabe mit bereits passender Rate, Hardware-Offload und Bluetooth-Codec-Codierung bleiben unverändert. Neustart erforderlich.",
+      "desc": "Steuert die Qualität der Android-Abtastratenwandlung bei unterschiedlichen Quell- und Ausgaberaten. Stock lässt das ROM unverändert; High und Max nutzen längere, steilere Filter, Max mit der höchsten CPU-Last. Ein hörbarer Unterschied hängt von Aufnahme und Ausstattung ab und kann fehlen. Wiedergabe mit bereits passender Rate, Hardware-Offload und Bluetooth-Codec-Codierung bleiben unverändert. Neustart erforderlich.\n\n🎧 Klangqualität: Maximal\n🔋 Akkulaufzeit: Standard\n✋ Unsicher: Hoch",
       "name": "Resampler-Qualität"
     },
     "auto_battery_enable": {
@@ -169,11 +169,11 @@
       "name": "Bluetooth-Audio-Offload"
     },
     "bt_absvol_mode": {
-      "desc": "«Standard»: eine gemeinsame Skala, der Telefonregler bewegt direkt die Kopfhörerlautstärke. «Aus»: getrennte Skalen, das Telefon legt eigene Verstärkung über die des Headsets — es wird lauter, und genau das brauchen ViPER und Equalizer. Der Preis: die Skalen decken sich nicht mehr, bei manchen Kopfhörern werden die unteren Stufen grob.",
+      "desc": "«Standard»: eine gemeinsame Skala, der Telefonregler bewegt direkt die Kopfhörerlautstärke. «Aus»: getrennte Skalen, das Telefon legt eigene Verstärkung über die des Headsets — es wird lauter, und genau das brauchen ViPER und Equalizer. Der Preis: die Skalen decken sich nicht mehr, bei manchen Kopfhörern werden die unteren Stufen grob.\n\n🎧 Klangqualität: Deaktivieren\n✋ Unsicher: Standard",
       "name": "Bluetooth-Lautstärkesteuerung"
     },
     "bt_link_stability": {
-      "desc": "Optionale Umgehung für Bluetooth-Audioabbrüche während der Wiedergabe. Stabil unterdrückt Wi-Fi-Scans bei laufendem Audio; das kann helfen, wenn sich die Funkmodule gegenseitig stören. Neue Netze erscheinen eventuell langsamer. Codec und Kopplung bleiben unverändert. Bei stabiler Verbindung ausgeschaltet lassen.",
+      "desc": "Optionale Umgehung für Bluetooth-Audioabbrüche während der Wiedergabe. Stabil unterdrückt Wi-Fi-Scans bei laufendem Audio; das kann helfen, wenn sich die Funkmodule gegenseitig stören. Neue Netze erscheinen eventuell langsamer. Codec und Kopplung bleiben unverändert. Bei stabiler Verbindung ausgeschaltet lassen.\n\n📶 Stabile Verbindung: Stabil\n✋ Unsicher: Standard",
       "name": "Bluetooth-Verbindungsstabilität"
     },
     "camera_hold_enable": {
@@ -278,7 +278,7 @@
       "name": "DC-Dimming-Systemschalter"
     },
     "feel_game_memc": {
-      "desc": "Spiele-MEMC: steuert secure/display_memc_game_enable. „Stock“ lässt den aktuellen Wert unangetastet und stellt nach einer Änderung den exakten Ausgangswert wieder her. Erfolg wird nur nach bestätigtem Settings-Read-back gemeldet; die sichtbare Wirkung hängt von ColorOS, Panel und App ab.",
+      "desc": "Spiele-MEMC: steuert secure/display_memc_game_enable. „Stock“ lässt den aktuellen Wert unangetastet und stellt nach einer Änderung den exakten Ausgangswert wieder her. Erfolg wird nur nach bestätigtem Settings-Read-back gemeldet; die sichtbare Wirkung hängt von ColorOS, Panel und App ab.\n\n⚡ Flüssigkeit: An\n🔋 Akkulaufzeit: Aus\n✋ Unsicher: Standard",
       "descOpt": {
         "off": "Einstellung deaktivieren und den Schreibvorgang per Read-back bestätigen.",
         "on": "Einstellung aktivieren und den Schreibvorgang per Read-back bestätigen.",
@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Touch-Abtastrate (experimentell)",
-      "desc": "Experimentell, OnePlus/OPPO/realme. Schaltet den Spielmodus des Touch-Treibers überall ein - derselbe Schalter, mit dem LineageOS die hohe Touch-Abtastrate aktiviert: Spiel = Spielstufe, Extrem = die extreme Spielstufe des Treibers (höhere Rate nur, wo das Telefon eine festlegt). Nur über den eigenen Java-Stub der Touch-HAL auf dem Telefon; ohne ihn wird nichts gesendet, und der Touch-Chip wird nie direkt beschrieben. Das Beenden eines Spiels kann ihn wieder abschalten; asbdiag zeigt die aktuelle Stufe. Kostet Akku."
+      "desc": "Experimentell, OnePlus/OPPO/realme. Wie oft der Touch-Treiber den Finger abfragt, über den eigenen Java-Stub des Touch-HAL (der Chip wird nie direkt beschrieben). Sparen schaltet Spiel- und High-Frame-Modus des Treibers aus, damit er nach einem Spiel oder einer App bei seiner normalen Rate bleibt; eine Rate unter normal bietet der HAL nicht. Spiel = Spielstufe, Extrem = extreme Spielstufe und High Frame. Beim Verlassen eines Spiels kann es zurückschalten; asbdiag zeigt die aktuelle Stufe.\n\n🔋 Akkulaufzeit: Sparen\n⚡ Schnellste Berührung in Spielen: Extrem\n🎮 Spiele mit weniger Kosten: Spiel\n✋ Unsicher: Aus"
     },
     "feel_gesture_mistouch": {
       "desc": "Schutz vor versehentlichen Gesten: steuert secure/gesture_mistouch_prevention_enable. „Stock“ lässt den aktuellen Wert unangetastet und stellt nach einer Änderung den exakten Ausgangswert wieder her. Erfolg wird nur nach bestätigtem Settings-Read-back gemeldet; die sichtbare Wirkung hängt von ColorOS, Panel und App ab.",
@@ -347,7 +347,7 @@
       "name": "Prime-Kern-Anhebung"
     },
     "heytap_mcs": {
-      "desc": "„Aus“ deaktiviert com.heytap.mcs für Benutzer 0 und prüft den Paketzustand per Readback. Apps mit HeyTap/OPPO Push können Benachrichtigungen verlieren oder verspätet erhalten; manche Apps halten stattdessen ihre eigene Verbindung aufrecht. „Stock“ stellt nur den von ASB aufgezeichneten Paketzustand wieder her. Systemdateien werden weder ausgeblendet noch ersetzt.",
+      "desc": "„Aus“ deaktiviert com.heytap.mcs für Benutzer 0 und prüft den Paketzustand per Readback. Apps mit HeyTap/OPPO Push können Benachrichtigungen verlieren oder verspätet erhalten; manche Apps halten stattdessen ihre eigene Verbindung aufrecht. „Stock“ stellt nur den von ASB aufgezeichneten Paketzustand wieder her. Systemdateien werden weder ausgeblendet noch ersetzt.\n\n🔋 Akkulaufzeit: Aus\n🔔 Pünktliche Benachrichtigungen: Standard\n✋ Unsicher: Standard",
       "descOpt": {
         "off": "HeyTap-Push-Transport mit Paketzustand-Readback deaktivieren. Betroffene Benachrichtigungen prüfen.",
         "stock": "MCS unter Android-/OEM-Kontrolle lassen oder nur den von ASB aufgezeichneten Paketzustand wiederherstellen."
@@ -654,7 +654,7 @@
       "name": "Anrufe ohne 3G"
     },
     "net_mtu_probing": {
-      "desc": "Für Mobilfunk- oder VPN-Routen, bei denen eine blockierte Path-MTU-Discovery Verbindungen zum Stillstand bringt. Ein aktiviert die Kernel-Prüfung nur bei Verdacht auf ein Blackhole; gesunde Routen behalten ihre normale MSS. Das ist keine allgemeine Beschleunigung. Standard und Deinstallation stellen den vorherigen Wert 0, 1 oder 2 exakt wieder her.",
+      "desc": "Für Mobilfunk- oder VPN-Routen, bei denen eine blockierte Path-MTU-Discovery Verbindungen zum Stillstand bringt. Ein aktiviert die Kernel-Prüfung nur bei Verdacht auf ein Blackhole; gesunde Routen behalten ihre normale MSS. Das ist keine allgemeine Beschleunigung. Standard und Deinstallation stellen den vorherigen Wert 0, 1 oder 2 exakt wieder her.\n\n📶 Stabile Verbindung: Ein\n✋ Unsicher: Standard",
       "name": "TCP-MTU-Wiederherstellung"
     },
     "net_qdisc": {
@@ -734,7 +734,7 @@
       "name": "Schlechtes WLAN verlassen"
     },
     "night_charge_enable": {
-      "desc": "Optionale Ladebegrenzung für ein frei wählbares Intervall. Beim Laden innerhalb des Fensters hält ASB über eine unterstützte Standard-Kernelschnittstelle etwa 80 %; am Ende wird der exakte vorherige Wert wiederhergestellt. Der Start ist eingeschlossen, das Ende ausgeschlossen; das Fenster darf über Mitternacht reichen, gleiche Grenzen sind ungültig. Akkus über 80 % werden nicht entladen. OEM Adaptive Charging wird nicht ersetzt; standardmäßig ist die Option aus. Ohne schreibbare Schnittstelle meldet der Status not exposed. Deaktivieren, Intervallende oder Deinstallation stellt nur noch von ASB kontrollierte Werte wieder her.",
+      "desc": "Optionale Ladebegrenzung für ein frei wählbares Intervall. Beim Laden innerhalb des Fensters hält ASB über eine unterstützte Standard-Kernelschnittstelle etwa 80 %; am Ende wird der exakte vorherige Wert wiederhergestellt. Der Start ist eingeschlossen, das Ende ausgeschlossen; das Fenster darf über Mitternacht reichen, gleiche Grenzen sind ungültig. Akkus über 80 % werden nicht entladen. OEM Adaptive Charging wird nicht ersetzt; standardmäßig ist die Option aus. Ohne schreibbare Schnittstelle meldet der Status not exposed. Deaktivieren, Intervallende oder Deinstallation stellt nur noch von ASB kontrollierte Werte wieder her.\n\n🔋 Akkugesundheit: An\n✋ Unsicher: An",
       "name": "Nachtladegrenze"
     },
     "night_charge_end": {
@@ -955,11 +955,11 @@
     },
     "dsp_true_peak": {
       "name": "DSP-True-Peak-Limiter",
-      "desc": "4-fach-Überabtastung für Inter-Sample-Peaks. Erfordert eine neu erstellte Advanced-v1-DSP-Bibliothek."
+      "desc": "4-fach-Überabtastung für Inter-Sample-Peaks. Erfordert eine neu erstellte Advanced-v1-DSP-Bibliothek.\n\n🎧 Klangqualität: An\n⚡ Niedrige Latenz: Aus\n✋ Unsicher: An"
     },
     "dsp_lookahead": {
       "name": "DSP-Look-ahead",
-      "desc": "PCM-Verzögerung in ms; null bedeutet keine zusätzliche Latenz. Nicht unterstützte Raten fallen auf null zurück."
+      "desc": "PCM-Verzögerung in ms; null bedeutet keine zusätzliche Latenz. Nicht unterstützte Raten fallen auf null zurück.\n\n⚡ Niedrige Latenz: 0\n🎧 Klangqualität: 5 oder 10\n✋ Unsicher: 2"
     },
     "dsp_dc_protect": {
       "name": "DSP-DC-/Infraschallschutz",
@@ -967,11 +967,11 @@
     },
     "bt_ldac_quality": {
       "name": "LDAC/LHDC-Wiedergabequalität",
-      "desc": "Behält die gewählte LDAC- oder LHDC-Qualität nach jedem erneuten Verbinden. System überlässt die Wahl Android (kein Helfer). Maximum fordert das Beste an, was die Verbindung annimmt: LDAC 990/909, LHDC High 900 kbit/s, und fällt auf die eigene Qualität der Verbindung zurück, wenn das nicht gehalten wird. Ein fester Wert ist dieselbe Einstellung wie in den Entwickleroptionen: für LHDC bedeuten dieselben Tasten High 900, Mid 500, Low 400 kbit/s und adaptiv, geschrieben nur, wenn das Telefon die LHDC-Qualität im üblichen Format meldet. Jede Änderung wird zurückgelesen; die Zeile unter der Karte zeigt Codec, Anforderung, Rücklesewert und das Ergebnis des letzten Versuchs (nicht gehalten, Konflikt, nicht unterstützt werden so benannt). ASB hört nach einer begrenzten Zahl von Versuchen auf und kämpft nicht gegen eine Änderung in den Entwickleroptionen. Für AAC, aptX und SBC ändert sich nichts. Die höchste Stufe braucht eine saubere Funkverbindung."
+      "desc": "Behält die gewählte LDAC- oder LHDC-Qualität nach jedem erneuten Verbinden. System überlässt die Wahl Android (kein Helfer). Maximum fordert das Beste an, was die Verbindung annimmt: LDAC 990/909, LHDC High 900 kbit/s, und fällt auf die eigene Qualität der Verbindung zurück, wenn das nicht gehalten wird. Ein fester Wert ist dieselbe Einstellung wie in den Entwickleroptionen: für LHDC bedeuten dieselben Tasten High 900, Mid 500, Low 400 kbit/s und adaptiv, geschrieben nur, wenn das Telefon die LHDC-Qualität im üblichen Format meldet. Jede Änderung wird zurückgelesen; die Zeile unter der Karte zeigt Codec, Anforderung, Rücklesewert und das Ergebnis des letzten Versuchs (nicht gehalten, Konflikt, nicht unterstützt werden so benannt). ASB hört nach einer begrenzten Zahl von Versuchen auf und kämpft nicht gegen eine Änderung in den Entwickleroptionen. Für AAC, aptX und SBC ändert sich nichts. Die höchste Stufe braucht eine saubere Funkverbindung.\n\n🎧 Klangqualität: Maximum\n📶 Stabile Verbindung: Adaptiv\n✋ Unsicher: System"
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC-Abtastrate",
-      "desc": "Behält die gewählte LDAC/LHDC-Abtastrate nach jedem erneuten Verbinden und Neustart. System überlässt die Rate Android (oft 48 kHz) und startet keinen Helfer. Maximum wählt die höchste Rate, die der Kopfhörer für den aktiven Codec als wählbar meldet (etwa 192 kHz, wenn angeboten), und wenn sie nicht gehalten wird, die nächstniedrigere - angezeigt als unter dem Maximum, nie als Maximum. Maximum gilt nur für LDAC und LHDC. Eine feste Rate, die der Kopfhörer nicht anbietet (in den Entwickleroptionen ausgegraut), wird nie erzwungen: die Karte meldet nicht unterstützt. Gibt das Telefon die Liste nicht preis, wird nichts geschrieben und die Karte sagt es. Jede Änderung wird zurückgelesen und begrenzt oft wiederholt; die Zeile unter der Karte zeigt Anforderung, Rücklesewert und Ergebnis. 96 und 192 kHz brauchen mehr Bandbreite; bei Aussetzern eine niedrigere Rate oder Qualität wählen."
+      "desc": "Behält die gewählte LDAC/LHDC-Abtastrate nach jedem erneuten Verbinden und Neustart. System überlässt die Rate Android (oft 48 kHz) und startet keinen Helfer. Maximum wählt die höchste Rate, die der Kopfhörer für den aktiven Codec als wählbar meldet (etwa 192 kHz, wenn angeboten), und wenn sie nicht gehalten wird, die nächstniedrigere - angezeigt als unter dem Maximum, nie als Maximum. Maximum gilt nur für LDAC und LHDC. Eine feste Rate, die der Kopfhörer nicht anbietet (in den Entwickleroptionen ausgegraut), wird nie erzwungen: die Karte meldet nicht unterstützt. Gibt das Telefon die Liste nicht preis, wird nichts geschrieben und die Karte sagt es. Jede Änderung wird zurückgelesen und begrenzt oft wiederholt; die Zeile unter der Karte zeigt Anforderung, Rücklesewert und Ergebnis. 96 und 192 kHz brauchen mehr Bandbreite; bei Aussetzern eine niedrigere Rate oder Qualität wählen.\n\n🎧 Klangqualität: Maximum\n📶 Stabile Verbindung: System\n✋ Unsicher: System"
     },
     "cpu_vendor_unlock": {
       "name": "Hersteller-CPU-Obergrenze",
@@ -1044,11 +1044,11 @@
     },
     "charge_limit_mode": {
       "name": "Ladelimit-Modus",
-      "desc": "Nacht hält das Limit nur im Zeitfenster oben. Immer hält es bei jedem angeschlossenen Ladegerät und lädt 3 Punkte unter dem Limit weiter, damit der Akku nicht oben verharrt. Beide brauchen das nächtliche Ladelimit und nutzen dieselbe Standard-Kernel-Schnittstelle. Einmal auf 100 % laden hebt das Halten auf, bis das Kabel getrennt wird."
+      "desc": "Nacht hält das Limit nur im Zeitfenster oben. Immer hält es bei jedem angeschlossenen Ladegerät und lädt 3 Punkte unter dem Limit weiter, damit der Akku nicht oben verharrt. Beide brauchen das nächtliche Ladelimit und nutzen dieselbe Standard-Kernel-Schnittstelle. Einmal auf 100 % laden hebt das Halten auf, bis das Kabel getrennt wird.\n\n🔋 Akkugesundheit: Immer\n🔋 Akkulaufzeit: Nacht\n✋ Unsicher: Nacht"
     },
     "charge_limit_pct": {
       "name": "Ladelimit",
-      "desc": "Wo das Laden stoppt, solange das Limit gilt. ASB entlädt nie einen Akku, der schon darüber liegt."
+      "desc": "Wo das Laden stoppt, solange das Limit gilt. ASB entlädt nie einen Akku, der schon darüber liegt.\n\n🔋 Akkugesundheit: 70% oder 80%\n🔋 Akkulaufzeit: 90%\n✋ Unsicher: 80%"
     },
     "auto_battery_low_pct": {
       "name": "Akku-Profil bei",
@@ -1060,7 +1060,7 @@
     },
     "auto_battery_saver": {
       "name": "Energiesparmodus mit Akku-Profil",
-      "desc": "Wenn Auto-Akku ins Akku-Profil wechselt, schaltet ASB auch den Android-Energiesparmodus ein und auf dem Rückweg wieder aus. Einen selbst eingeschalteten Energiesparmodus schaltet ASB nie aus. Er begrenzt Hintergrundarbeit und Standort, daher können manche Benachrichtigungen später kommen."
+      "desc": "Wenn Auto-Akku ins Akku-Profil wechselt, schaltet ASB auch den Android-Energiesparmodus ein und auf dem Rückweg wieder aus. Einen selbst eingeschalteten Energiesparmodus schaltet ASB nie aus. Er begrenzt Hintergrundarbeit und Standort, daher können manche Benachrichtigungen später kommen.\n\n🔋 Akkulaufzeit: An\n✋ Unsicher: An"
     },
     "night_quiet_hour_start": {
       "name": "Ruhige Nacht ab",
@@ -1079,15 +1079,15 @@
       "desc": "Was die Aktionstaste des Root-Managers tut. Bericht zeigt den ASB-Bericht. Erneut anwenden wendet das aktuelle Profil noch einmal an. Oberfläche neu starten startet Statusleiste und Navigation neu. Kamera Standard schaltet die Fotobearbeitung 90 s aus. Diagnose schreibt den asbdiag-Bericht nach /sdcard/ASB/logs."
     },
     "net_per_network": {
-      "desc": "Nutzt in jedem WLAN und bei jedem Mobilfunkanbieter den Download-Algorithmus und die Warteschlange, die dort im Leitungstest am besten abschnitten: mindestens zwei Varianten mit je zwei Messungen und ein klarer Vorsprung bei der Verzögerung unter Last oder beim Tempo. Bis ein Netz genug Messungen hat, gelten die Einstellungen unter Download-Tempo. Ein Netz wird an einer Prüfsumme seines Namens erkannt; der Name selbst wird nicht gespeichert.",
+      "desc": "Nutzt in jedem WLAN und bei jedem Mobilfunkanbieter den Download-Algorithmus und die Warteschlange, die dort im Leitungstest am besten abschnitten: mindestens zwei Varianten mit je zwei Messungen und ein klarer Vorsprung bei der Verzögerung unter Last oder beim Tempo. Bis ein Netz genug Messungen hat, gelten die Einstellungen unter Download-Tempo. Ein Netz wird an einer Prüfsumme seines Namens erkannt; der Name selbst wird nicht gespeichert.\n\n📶 Stabile Verbindung: An\n✋ Unsicher: An",
       "name": "Beste Einstellung je Netz"
     },
     "charge_pause": {
-      "desc": "Am Ladegerät nimmt der Akku keine Ladung mehr auf und das Ladegerät versorgt das Telefon direkt: im Spiel, wenn der Akku 40 °C oder wärmer ist (Ende bei 38 °C), oder beides. Nutzt nur den Standard-Schalter charge_behaviour und erst nachdem ein 10-Sekunden-Test auf diesem Telefon zeigte, dass der Akku seine Ladung hält, ohne sich zu entladen. Die nächtliche Ladegrenze hat Vorrang. Sinkt die Ladung während der Pause, endet sie und die Funktion wird auf diesem Telefon ausgeblendet.",
+      "desc": "Am Ladegerät nimmt der Akku keine Ladung mehr auf und das Ladegerät versorgt das Telefon direkt: im Spiel, wenn der Akku 40 °C oder wärmer ist (Ende bei 38 °C), oder beides. Nutzt nur den Standard-Schalter charge_behaviour und erst nachdem ein 10-Sekunden-Test auf diesem Telefon zeigte, dass der Akku seine Ladung hält, ohne sich zu entladen. Die nächtliche Ladegrenze hat Vorrang. Sinkt die Ladung während der Pause, endet sie und die Funktion wird auf diesem Telefon ausgeblendet.\n\n🔋 Akkugesundheit: Beides\n✋ Unsicher: Hitze",
       "name": "Ladepause"
     },
     "night_quiet_charge": {
-      "desc": "In den ruhigen Nachtstunden sinkt der Ladestrom auf die Hälfte des eigenen Maximums des Telefons (nie unter 1 A), sodass der Akku langsamer und kühler lädt, während Sie schlafen. Die letzte Stunde vor dem Ende der Ruhezeit lädt wieder normal schnell. Nutzt nur den Standard-Knoten constant_charge_current, setzt nie mehr, als das Telefon wählte, und erscheint erst nach einem Live-Test, der den sinkenden Strom zeigte.",
+      "desc": "In den ruhigen Nachtstunden sinkt der Ladestrom auf die Hälfte des eigenen Maximums des Telefons (nie unter 1 A), sodass der Akku langsamer und kühler lädt, während Sie schlafen. Die letzte Stunde vor dem Ende der Ruhezeit lädt wieder normal schnell. Nutzt nur den Standard-Knoten constant_charge_current, setzt nie mehr, als das Telefon wählte, und erscheint erst nach einem Live-Test, der den sinkenden Strom zeigte.\n\n🔋 Akkugesundheit: An\n✋ Unsicher: An",
       "name": "Schonendes Laden nachts"
     },
     "feel_night_dim": {
@@ -1103,7 +1103,7 @@
       "name": "Zurück-Geste, rechter Bereich"
     },
     "ui_statusbar_icons": {
-      "desc": "Ruhig blendet die Symbole für Drehung, Headset und NFC in der Statusleiste über die Android-Liste ausgeblendeter Symbole aus (secure/icon_blacklist). Bereits ausgeblendete Symbole bleiben ausgeblendet. Standard stellt die Liste wie vor ASB wieder her.",
+      "desc": "Ruhig blendet die Symbole für Drehung, Headset und NFC in der Statusleiste über die Android-Liste ausgeblendeter Symbole aus (secure/icon_blacklist). Bereits ausgeblendete Symbole bleiben ausgeblendet. Standard stellt die Liste wie vor ASB wieder her.\n\n🔋 Akkulaufzeit: Ruhig\n✋ Unsicher: Standard",
       "name": "Ruhigere Statusleiste"
     }
   },
@@ -2986,6 +2986,7 @@
   "lr_wl_live_note": "↳ {what} - in {pct}% der Prüfungen bei ausgeschaltetem Bildschirm",
   "lr_wla_head": "Geplante Aufweckungen (Alarme):",
   "lr_wlive_fmt": "hielt in {pct}% der Messungen · längstens {dur}",
+  "lr_wlive_fmt_n": "gehalten in {k} von {n} Prüfungen bei ausgeschaltetem Bildschirm",
   "lr_wlt_head": "Häufigste Partial-Wakelocks (CPU blieb wach):",
   "lr_zy_abi": "Installierte Observer-ABI",
   "lr_zy_accept_note": "Ein angenommener Kaltstart wurde vom ASB-Regler nach den Aktivierungs-/Bildschirmprüfungen bestätigt. Das beweist weder einen aktivierten Lift noch eine geänderte Frequenzgrenze; thermische und andere ASB-Regler-Gates gelten weiterhin.",
@@ -3850,6 +3851,7 @@
       "quiet": "Ruhig"
     },
     "touch_report_rate": {
+      "save": "Sparen",
       "game": "Spiel",
       "extreme": "Extrem"
     }
@@ -5511,8 +5513,8 @@
   "thm_title": "Wärmekarte",
   "thm_hot": "Heißester Punkt: {z}",
   "thm_spread": "Spanne im Telefon: {d}°",
-  "thm_android": "Android",
-  "thm_s0": "Keiner",
+  "thm_android": "Android-Wärmestatus",
+  "thm_s0": "Normal",
   "thm_s1": "Leicht",
   "thm_s2": "Mäßig",
   "thm_s3": "Stark",
@@ -5529,6 +5531,8 @@
   "thm_c_chg": "Laden",
   "thm_c_skin": "Gehäuse",
   "thm_n": "{n} Sensoren",
+  "thm_avg": "Ø {a}°",
+  "thm_hdr": "Kopfzeile {t}° ist der allgemeine CPU-Sensor; hier der heißeste von {n} CPU-Punkten",
   "thm_thr": "Kühlungsgrenzen jetzt aktiv",
   "thm_none": "Keine Kühlungsgrenze ist jetzt aktiv",
   "thm_trend": "CPU in den letzten 12 h: {lo}–{hi}°",
@@ -5895,6 +5899,7 @@
   "lr_ks_ma_fmt": "{sleep} mA / {awake} mA",
   "lr_ks_stats": "suspend_stats: erfolgreich / fehlgeschlagen",
   "lr_ks_lastdev": "Letztes Gerät, das einen Suspend verhindert hat: {dev}",
+  "lr_ks_alarmtimer": "alarmtimer bedeutet, dass ein Wecker in wenigen Sekunden fällig war und der Kernel den Schlaf selbst abgebrochen hat. Das ist kein Treiberfehler; häufige Wecker von Apps stehen unter „Aufwachen: Tags und Wecker“.",
   "lr_ks_off": "Bildschirm aus: Suspends",
   "lr_ks_off_fmt": "{n} in {dur}",
   "lr_ks_nosusp": "Längste Zeit mit Bildschirm aus ohne Suspend",
@@ -6386,6 +6391,39 @@
   "x1_revert": "Alles zurückgeben, was das Preset geändert hat",
   "x1_reverted": "{n} Einstellungen zurückgegeben",
   "x1_rev_left": "{n} seitdem von Ihnen geänderte blieben, wie sie sind",
+  "x1_lead": "Fertige Sets aus ASB-Einstellungen. Antippen zeigt zuerst jede Änderung; ein Knopf nimmt alles zurück.",
+  "x1_n": "{n} Änderungen",
+  "x1_same": "schon so",
+  "x1_led_n": "Was das Set geändert hat: {n}",
+  "x1_revert_s": "Zurück",
+  "x3_all": "Alle",
+  "x3_all_back": "Alles auf Standard…",
+  "x1_battery_t": "Länger ohne Laden",
+  "x1_smooth_t": "Flinke Touches und Animationen",
+  "x1_games_t": "Keine Bremse in Spielen",
+  "x1_sound_t": "Beste Bluetooth- und DSP-Qualität",
+  "x1_night_t": "Ruhiger Standby im Schlaf",
+  "x1_care_t": "Weniger Akkuverschleiß",
+  "x1_online_t": "Stabile Anrufe und Streams",
+  "x1_video_t": "Lange Videos sparsamer",
+  "x1_swift_t": "Schnelle Animationen, kein Blur",
+  "x1_geek_t": "Alles auf Anschlag, für Geeks",
+  "x1_balance_t": "Die ASB-Standardwerte",
+  "x1_stock_t": "Alles wie auf einem frischen Telefon",
+  "x1_night": "Nacht",
+  "x1_care": "Akkuschonung",
+  "x1_online": "Online",
+  "x1_video": "Video",
+  "x1_swift": "Flink",
+  "x1_balance": "Balance",
+  "x1_night_d": "Nur der Standby ändert sich: Tiefschlaf im gelernten Nachtfenster, die ruhige Nacht des Governors, sanftes Nachtladen, LTE und Wi-Fi-Schlaf bei aus­geschaltetem Bildschirm, gekürztes Hintergrund-GPS. Der Tag bleibt, wie er ist.",
+  "x1_care_d": "Bremst den Akkuverschleiß: nachts stoppt das Laden bei etwa 80, in den ruhigen Stunden lädt es mit halbem Strom, und bei heißem Akku pausiert das Laden, wo das Telefon den Test bestanden hat. Nichts, was das Telefon verlangsamt.",
+  "x1_online_d": "Für Anrufe, Streams und Cloud-Gaming: Wi-Fi-Energiesparen ist für die App im Vordergrund aus, die kurze Wi-Fi-Warteschlange nur in Spielen, MTU-Prüfung nur auf defekten Routen, ein schwaches Wi-Fi wird früher verlassen, jedes Netz behält seine beste Wahl, Empfang auf allen Kernen.",
+  "x1_video_d": "Für lange Videos: das Display senkt sich auf die niedrigste Rate, die das Video braucht, der Medienschutz hält die Grafik bei langer Wiedergabe, der hochwertige Resampler und der True-Peak-Limiter halten laute Szenen sauber.",
+  "x1_swift_d": "Das Animations-Set „Schnell“ (kürzere Fenster- und Übergangsanimationen), kein Blur, Panel-Maximum bei Berührung und der Prime-Kern-Schub. Das Telefon fühlt sich schneller an; der Akkupreis ist klein, aber real.",
+  "x1_geek": "Maximum",
+  "x1_geek_d": "Für alle, die alles am Limit wollen: Smart voll auf Tempo, die Hersteller-CPU-Grenze immer aufgehoben, keine ASB-Limits oder Spielkühlung, schnelle Animationen ohne Unschärfe, Spitzen-Bildrate bei Berührung, Touch-Abtastrate auf Extrem (experimentell, nur wo der Test bestand), beste Bluetooth- und DSP-Qualität und ein abgestimmtes Netz. Der Hitzeschutz des Herstellers bleibt immer. Kostet Akku und Wärme.",
+  "x1_balance_d": "Jede Einstellung, die andere Sets ändern, geht auf den ASB-Standardwert zurück - die Mitte zwischen ihnen und Standard. Eigene Werte bleiben, wenn Sie sie nicht einbeziehen.",
   "mp_title": "Speicherprofil",
   "mp_desc": "Drei Kombinationen vorhandener Speichereinstellungen. Mehr Apps: Hintergrund-Apps bleiben am längsten erhalten. Ausgewogen: ASB-Standardwerte. Schnell: gerade benutzte Apps sind eine Sekunde lang geschützt, ausufernde Kindprozesse im Hintergrund werden begrenzt. Der App-Freezer ändert sich nach einem Neustart.",
   "mp_more": "Mehr Apps",

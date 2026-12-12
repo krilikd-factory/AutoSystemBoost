@@ -281,7 +281,7 @@ _undo() {
 _trim() {
   _ti="$(_inv)"
   _tn=0
-  for _tc in $(_assess "$_ti" | awk -F'|' -v m="$1" -v auto="$2" '$1 == "cand" && $2 == m && (auto == "" || $9 == 1) { print $3 "|" $4 }'); do
+  for _tc in $(_assess "$_ti" | awk -F'|' -v m="$1" -v auto="$2" '$1 == "back" { b[$2 "|" $3] = 1; next } $1 == "cand" && $2 == m && !(($2 "|" $3) in b) && (auto == "" || $9 == 1) { print $3 "|" $4 }'); do
     _drop "$1" "${_tc%\|*}" "${3:-user}" "${_tc#*\|}" && _tn=$((_tn + 1))
   done
   echo "$_tn"
