@@ -19,6 +19,7 @@ dm_prev_scr=""
 dm_off_ts=""
 dm_off_pct=""
 dm_off_media_s=0
+dm_prev_m=0
 dm_glance_ts=""
 dm_glance_pct=""
 # One continuous, validated screen-on session per profile. Only completed sessions
@@ -206,9 +207,12 @@ dm_step() {
       [ -n "$dm_glance_ts" ] || { dm_glance_ts="$_n"; dm_glance_pct="$_p"; }
       if [ $((_n - dm_glance_ts)) -ge "$DM_GLANCE_S" ]; then
         _dd=$((dm_glance_ts - dm_off_ts)); _dq=$((dm_off_pct - dm_glance_pct))
-        if [ "$_dd" -ge 3600 ] && [ "$dm_off_media_s" -lt "$DM_MEDIA_REJECT_S" ] && [ "$_dq" -ge 0 ] && [ "$_dq" -le 50 ]; then
+        # L12: playback must also be a tenth of the window - an eight-hour night is not
+        # "music" for ten minutes of notification blips.
+        _mrej="$DM_MEDIA_REJECT_S"; [ $((_dd / 10)) -gt "$_mrej" ] && _mrej=$((_dd / 10))
+        if [ "$_dd" -ge 3600 ] && [ "$dm_off_media_s" -lt "$_mrej" ] && [ "$_dq" -ge 0 ] && [ "$_dq" -le 50 ]; then
           dm_add_off "$_dd" "$_dq" "$dm_glance_ts"
-        elif [ "$_dd" -ge 3600 ] && [ "$dm_off_media_s" -ge "$DM_MEDIA_REJECT_S" ]; then
+        elif [ "$_dd" -ge 3600 ] && [ "$dm_off_media_s" -ge "$_mrej" ]; then
           dm_rej media "$_dd"
         elif [ "$_dd" -ge 600 ] && [ "$_dd" -lt 3600 ]; then
           dm_rej short "$_dd"
@@ -231,7 +235,9 @@ dm_step() {
     # Only sustained playback invalidates an idle window. Two one-minute samples used to throw
     # away a whole five-hour night after a notification or an audio-thread blip. The first
     # screen-off sample is not timed: it can still contain activity from screen-on playback.
-    if [ "$_m" = 1 ] && [ "$dm_prev_scr" = 0 ] && [ -n "$dm_prev_ts" ]; then
+    # L12: two playing samples in a row. On a phone without a readable PCM state one
+    # AudioOut thread blip (a notification) read as playback and cost the OP15 its night.
+    if [ "$_m" = 1 ] && [ "$dm_prev_m" = 1 ] && [ "$dm_prev_scr" = 0 ] && [ -n "$dm_prev_ts" ]; then
       _md=$((_n - dm_prev_ts))
       if [ "$_md" -gt 0 ]; then
         [ "$_md" -le 120 ] || _md=120
@@ -239,7 +245,7 @@ dm_step() {
       fi
     fi
   fi
-  dm_prev_ts="$_n"; dm_prev_pct="$_p"; dm_prev_scr="$_s"
+  dm_prev_ts="$_n"; dm_prev_pct="$_p"; dm_prev_scr="$_s"; dm_prev_m="$_m"
   return 0
 }
 

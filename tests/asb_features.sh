@@ -831,6 +831,7 @@ _de="$(awk -v s="$_ds" 'NR>s && /^_mv_c=/ {f=1} f && /^esac$/ {print NR; exit}' 
 {
   echo 'V() { echo "V|$1|$2|$3"; }'
   echo 'NOTE() { echo "NOTE|$1"; }'
+  echo 'NIE() { echo "NOTE|$1"; echo "NIE|$2"; }'
   echo 'OFF() { echo "OFF|$1|$2"; }'
   echo 'gp() { getprop "$1"; }'
   echo 'cfg() { sed -n "s/^$1=//p" "$T_CONF" | head -1; }'
@@ -853,6 +854,9 @@ printf '%s\n' "$o" | grep '^V|' >/dev/null && fail "asbdiag: a pending setting c
 o="$(diag "audio_resampler=stock
 media_vol_steps=30" 16 90 32 30)"
 printf '%s\n' "$o" | grep '^NOTE|ro.config.media_vol_steps=30 is set, yet the audio service uses 16 steps' >/dev/null || fail "asbdiag: ignored steps: $o"
+# L12: an ignored or pending setting is listed as not in effect, so the verdict cannot say "all in effect".
+printf '%s\n' "$o" | grep -qx 'NIE|media_vol_steps (ignored by this ROM)' || fail "asbdiag: ignored steps not listed as not in effect: $o"
+grep -qF 'elif [ -n "$NIE_LIST" ]; then' "$D" && grep -qF 'every live check passed, but these settings are not in effect: $NIE_LIST' "$D" || fail "asbdiag: the verdict ignores settings that are not in effect"
 printf '%s\n' "$o" | grep '^OFF|resampler quality - audio_resampler=stock, stopband/halflength 90/32|audio_resampler$' >/dev/null || fail "asbdiag: stock resampler: $o"
 o="$(diag "audio_resampler=stock
 media_vol_steps=stock" 15 "" "" "")"
@@ -1880,6 +1884,25 @@ grep -q '_aa_prev=""' "$A/probe.sh" || f "the loop does not restart the audio pr
   t=$((t + 30)); dm_step $t 100 0 0 smart 0
   [ "$(dm_get smart on_last)" = 200 ] && [ "$(dm_get smart on_last_s)" = 1200 ] || { echo "a zero-step session replaced the measured one: $(dm_get smart on_last) $(dm_get smart on_last_s)" >&2; exit 1; }
 ) || f "zero-step screen-on session kept out of on_last"
+# L12: the OP15 night of 492 min was rejected as music for scattered one-sample AudioOut blips.
+# Single playing samples credit nothing; paired blips under a tenth of an eight-hour night keep
+# it; a night that really plays stays rejected.
+( D="$T/blips"; mkdir -p "$D"; ASB_DM_DIR="$D"; ASB_DM_LIVE="$D/live"; export ASB_DM_DIR ASB_DM_LIVE
+  . "$M"; dm_load
+  on() { _k=0; while [ $_k -lt 5 ]; do _k=$((_k + 1)); t=$((t + 30)); dm_step $t "$1" 0 1 smart 0; done; }
+  t=9000; on 80; t=$((t + 30)); dm_step $t 80 0 0 smart 0
+  i=0; while [ $i -lt 480 ]; do i=$((i + 1)); t=$((t + 60)); m=0; [ $((i % 7)) = 0 ] && m=1; dm_step $t 80 0 0 smart $m; done
+  on 78
+  [ "$(dm_get smart off_n)" = 1 ] && [ "$dm_off_media_s" = 0 ] || { echo "single blips rejected the night: off_n=$(dm_get smart off_n) rej=$dm_rej_media" >&2; exit 1; }
+  t=$((t + 30)); dm_step $t 78 0 0 smart 0
+  i=0; while [ $i -lt 480 ]; do i=$((i + 1)); t=$((t + 60)); m=0; [ $((i % 30)) -lt 2 ] && m=1; dm_step $t 78 0 0 smart $m; done
+  on 76
+  [ "$(dm_get smart off_n)" = 2 ] && [ "$dm_rej_media" = 0 ] || { echo "paired blips (16 min of 8 h) rejected the night: off_n=$(dm_get smart off_n) rej=$dm_rej_media" >&2; exit 1; }
+  t=$((t + 30)); dm_step $t 76 0 0 smart 0
+  i=0; while [ $i -lt 240 ]; do i=$((i + 1)); t=$((t + 60)); m=0; [ $i -le 60 ] && m=1; dm_step $t 75 0 0 smart $m; done
+  on 74
+  [ "$(dm_get smart off_n)" = 2 ] && [ "$dm_rej_media" = 1 ] || { echo "an hour of music in four was counted: off_n=$(dm_get smart off_n) rej=$dm_rej_media" >&2; exit 1; }
+) || f "L12 notification blips keep the night"
 grep -q '"lvi_scr_on_time"' "$ROOT/webroot/i18n/en.json" || f "the Uptime popup does not name the screen-on time"
 H="$ROOT/webroot/index.html"
 grep -q "function lvMeterParse(text)" "$H" || f "the Monitor does not read the meter"
@@ -4901,6 +4924,8 @@ JSON
 rm -rf "$LT_DIR/asb"; mkdir -p "$LT_DIR/asb"; rm -f "$LT_DIR/live/oplus_vrr_config.json"
 ( ui_print() { :; }; . "$LT_DIR/func.sh"; asb_prepare_ltpo_patch >/dev/null )
 [ "$(cat "$LT_DIR/asb/ltpo_state" 2>/dev/null)" = 'unsupported' ] || fail 'missing table not reported unsupported'
+# L12: a held finger does not re-run the lock, Settings read and unlock every 200 ms.
+grep -qF '[ "$_was" = active ] && [ "$LASTW" = "$ACT.0" ] || _active' "$ROOT/runtime/asb_ltpo_touch.sh" || fail 'a continuous touch re-writes the active rate on every event'
 
 echo 'PASS: force-LTPO contract'
 )
@@ -8045,7 +8070,7 @@ grep -qx 'global|network_recommendations_enabled|0|OnePlus/CPH2745/OP611FL1:16/A
 : > "$T/calls"
 r="$(run global network_recommendations_enabled 0)"
 [ "$r" = rc=1 ] || fail "skipped write reported as success: $r"
-[ -s "$T/calls" ] && fail "settings called again for a known refusal: $(cat "$T/calls")"
+grep -q '^put' "$T/calls" && fail "settings written again for a known refusal: $(cat "$T/calls")"
 tail -1 "$T/state/apply_ledger" | grep 'unsupported|key absent on this ROM - not retried' >/dev/null || fail "skip of an absent key not filed as unsupported: $(tail -1 "$T/state/apply_ledger")"
 # V66 dev11: a refusal of a key that exists keeps its class on the skipped boots too, and a
 # list written by an older build (four fields) still means "refused".
@@ -8053,7 +8078,17 @@ printf 'global|older_key|1|OnePlus/CPH2745/OP611FL1:16/A\nglobal|refused_key|0|O
 : > "$T/calls"
 run global older_key 1 >/dev/null; tail -1 "$T/state/apply_ledger" | grep 'not_writable|rejected before on this ROM build - not retried' >/dev/null || fail "an old-format entry was not honoured"
 run global refused_key 0 >/dev/null; tail -1 "$T/state/apply_ledger" | grep 'not_writable|rejected before on this ROM build - not retried' >/dev/null || fail "a refusal lost its class"
-[ -s "$T/calls" ] && fail "settings called for remembered keys: $(cat "$T/calls")"
+grep -q '^put' "$T/calls" && fail "settings written for remembered keys: $(cat "$T/calls")"
+# L12: a key filed "absent" that holds a value now (an early-boot write lost to a provider not
+# ready yet) exists after all: the wanted value already there is already_set, another value
+# drops the stale entry and writes again.
+printf 'global|pdns_key|one|OnePlus/CPH2745/OP611FL1:16/A|unsupported\nglobal|pdns_key2|two|OnePlus/CPH2745/OP611FL1:16/A|unsupported\n' >> "$T/state/settings_rejected"
+echo one > "$T/s/global.pdns_key"; echo old > "$T/s/global.pdns_key2"
+r="$(run global pdns_key one)"; [ "$r" = rc=0 ] || fail "value already there reported as absent: $r"
+tail -1 "$T/state/apply_ledger" | grep 'already_set' >/dev/null || fail "present key not already_set: $(tail -1 "$T/state/apply_ledger")"
+: > "$T/calls"; r="$(run global pdns_key2 two)"; [ "$r" = rc=0 ] || fail "existing key not written again: $r"
+grep -q '^put global pdns_key2 two' "$T/calls" || fail "stale absent entry blocked the write"
+grep -q '|pdns_key2|' "$T/state/settings_rejected" && fail "stale absent entry kept"
 # Other keys are unaffected.
 r="$(run global wifi_scan_throttle_enabled 1)"
 [ "$r" = rc=0 ] || fail "accepted write broken: $r"
@@ -12002,6 +12037,17 @@ NOW=$((NOW + 8 * 3600)); MIN=450; run tick
 awk -F'|' 'NF == 5 && $2 == "smart" && $3 == 50000 && $4 == 1 && $5 == "krilikd"' "$T/desk/nights" | grep -q . || fail "$SH: the night record: $(cat "$T/desk/nights" 2>/dev/null)"
 printf '%s\n' "$(st)" | grep -q '^aod|nights_on=1|nights_off=0|uah_h_on=50000|' || fail "$SH: the AOD cost line"
 grep -q 'note:verdict|.*class=night;mode=smart;uah_per_h=50000;aod=1;source=krilikd' "$T/desk/journal" || fail "$SH: the night verdict is not journaled"
+# L12 (OP15 R6 night at 119730 uAh/h): over 10 minutes of screen-on inside the window leave the
+# night out of the baseline; the skip is journaled.
+nn="$(wc -l < "$T/desk/nights")"
+printf 'contract=1\nsource=battery\nsleep_uah=2500000\nawake_uah=300000\n' > "$T/energy"
+NOW=$((NOW + 46800)); MIN=1410; run tick
+grep -q '|0|0|' "$T/desk/meter" || fail "$SH: the night meter does not carry its screen-on field: $(cat "$T/desk/meter" 2>/dev/null)"
+setst screen 1; NOW=$((NOW + 600)); MIN=1420; run tick; NOW=$((NOW + 600)); MIN=1430; run tick; setst screen 0
+printf 'contract=1\nsource=battery\nsleep_uah=3500000\nawake_uah=300000\n' > "$T/energy"
+NOW=$((NOW + 8 * 3600)); MIN=450; run tick
+[ "$(wc -l < "$T/desk/nights")" = "$nn" ] || fail "$SH: a night with 20 min of screen-on was recorded: $(tail -n 1 "$T/desk/nights")"
+grep -q 'note:verdict|.*class=night;result=skipped;reason=screen_on;screen_on_s=1200' "$T/desk/journal" || fail "$SH: the screen-on skip is not journaled"
 # ---- R5: the user opens the restricted app ----
 gts="$(grep "^background|$bgp|" "$T/desk/granted" | cut -d'|' -f5)"
 printf '# x\nopened|%s|%s\n' "$bgp" "$((gts + 5))" > "$T/sum"
@@ -15844,8 +15890,10 @@ printf 'smart\n' > "$T/mod/current_profile"
 cat > "$T/hook" <<'HOOK'
 #!/bin/sh
 _cfg() { sed -n "s/^$1=//p" "$ASB_CONF" | head -1; }
+_sdt_stale() { return 1; }   # the generation guard of the full script: one run here, never stale
 HOOK
 sed -n '/^# Only an explicit Smart network-queue/,/^# The camera guard owns the VM knobs/{ /^# The camera guard owns the VM knobs/d; p; }' "$ROOT/runtime/smart_dynamic_tune.sh" >> "$T/hook"
+echo : >> "$T/hook"   # the slice ends on a generation check that is false here
 run_hook() { MODDIR="$T/mod" ASB_CONF="$T/mod/config/governor.conf" ASB_NET_SYSFS="$T/net" ASB_NET_OFFLOAD_STATE="$T/prev" ASB_NET_SMART_PHASE_FILE="$T/phase" ASB_SAFE_MODE_FILE="$T/safe" HINT="$1" THERM="$2" SCREEN="$3" MODE="$4" sh "$T/hook"; }
 printf 'idle\n' > "$T/phase"; run_hook 4 0 1 smart
 [ "$(cat "$T/net/wlan0/tx_queue_len")" = 256 ]
@@ -16190,7 +16238,7 @@ lk_stack_snapshot end
   || f "module load errors at start and end: $(grep '^module_load_errors=' "$ST")"
 dg="$(lks_digest "$T/out")"
 k="$(printf '%s\n' "$dg" | grep '^ksusp')"
-for want in 'src=krilikd' 'susp=18' 'sleep_s=1800' 'ss_ok=18' 'ss_fail=1' 'ss_fsusp=1' 'last_dev=alarmtimer' 'off_susp=18' 'nosusp_s=2460' 'psi_cpu=2.50'; do
+for want in 'src=krilikd' 'susp=18' 'sleep_s=1800' 'ss_ok=18' 'ss_fail=1' 'ss_fsusp=1' 'last_dev=alarmtimer' 'off_susp=18' 'nosusp_s=2460' 'psi_cpu=2.50' 'ss_ok_off=18' 'ss_fail_off=1'; do
   printf '%s\n' "$k" | tr '\t' '\n' | grep -qx "$want" || f "ksusp lacks $want: $k"
 done
 printf '%s\n' "$k" | grep -qE $'\tnosusp_at=[0-9]{2}:[0-9]{2}\t' || f "ksusp start time: $k"
@@ -16262,10 +16310,16 @@ done
 awk '$0 == "oem" { o = NR } $0 == "returned" { r = NR } END { exit !(o && r && o < r) }' "$E" || fail 'lk_finalize returned before the state group was written'
 [ -e "$T/out/after.txt" ] && [ -e "$T/out/netstats_uid_end.txt" ] || fail 'end captures missing'
 [ "$(tr '\n' ' ' < "$T/out/stages")" = 'finalize ' ] || fail "a background group wrote the heartbeat: $(tr '\n' ' ' < "$T/out/stages")"
-for m in begin state_done stack_done wakelocks_done report_done end; do
+for m in begin state_done stack_done wakelocks_done phases_done report_done end; do
   [ "$(grep -c "^$m	[0-9]" "$T/out/finalize_trace.tsv")" = 1 ] || fail "finalize trace lacks $m: $(tr '\n' ' ' < "$T/out/finalize_trace.tsv")"
 done
 [ "$(tail -n 1 "$T/out/finalize_trace.tsv" | cut -f1)" = end ] || fail 'the trace does not end with end'
+# L12: the finalize runs under its own lock with a kernel timeout (it expires if the recorder is
+# killed) and lets it go at the end.
+rm -rf "$T/out"; mkdir -p "$T/out"; : > "$T/wl"; : > "$T/wu"
+LK_OUT_DIR="$T/out" LK_WAKELOCK_NAME=asb_logkit_9 LK_WAKE_LOCK_NODE="$T/wl" LK_WAKE_UNLOCK_NODE="$T/wu" sh -c '. "$1"; . "$2"; lk_finalize' _ "$T/stubs.sh" "$T/fin.sh"
+[ "$(cat "$T/wl")" = 'asb_logkit_9_fin 180000000000' ] || fail "finalize lock: $(cat "$T/wl")"
+[ "$(cat "$T/wu")" = 'asb_logkit_9_fin' ] || fail "finalize lock not released: $(cat "$T/wu")"
 sed 's/^  ) &$/  )/' "$T/fin.sh" > "$T/seq.sh"
 cmp -s "$T/fin.sh" "$T/seq.sh" && fail 'mutation did not change the function'
 run "$T/seq.sh"
@@ -19512,6 +19566,16 @@ rm -rf "$T/cache"; reset
 o="$(FK_SUP=0 tr_ apply)"; [ "$o" = "result=ok level=c readback=c" ] || f "support 0 with a readable node: $o"
 tr_ restore >/dev/null
 grep '^set ' "$CALLS" | grep -Evq '^set 26 [01bc]$' && f "a write outside node 26 / 0,1,b,c: $(sets)"
+# a probe cached by another build (test50 format, no dex line; or another dex) is asked again
+rm -rf "$T/cache"; mkdir -p "$T/cache"; reset
+printf 'stub=found source=classpath\nservice=ok version=2\nsetters=none\n' > "$T/cache/touch_hal"
+[ "$(tr_ check)" = 'ok|game_switch' ] || f "check over a test50 cache: $(tr_ check)"
+grep -q '^probe' "$CALLS" || f "check did not probe again"
+printf 'dex=1\nstub=found source=classpath\nservice=ok version=2\n' > "$T/cache/touch_hal"; reset
+cfg game; o="$(tr_ apply)"; [ "$o" = "result=ok level=1 readback=1" ] || f "apply over another build's cache: $o"
+head -n 1 "$T/cache/touch_hal" | grep -q '^dex=[0-9]' || f "cache not keyed by the dex"
+reset; tr_ check >/dev/null; grep -q '^probe' "$CALLS" || f "check used the cache"
+tr_ restore >/dev/null
 # check / status / readouts E6i
 rm -rf "$T/cache"; echo 0 > "$LVL"
 [ "$(tr_ check)" = 'ok|game_switch' ] || f "check: $(tr_ check)"
@@ -19530,6 +19594,8 @@ e6i() { ASB_RO_TOUCH_HAL="$1" ASB_RO_SVCLIST="$T/ro/svc" ASB_RO_DIR="$T/ro/st" A
 o="$(e6i "$T/cache/touch_hal")"
 [ "$o" = 's5|E6i|stub=found|service=ok|api=node|support=1|node26=0|methods=6|names=getInterfaceHash,getInterfaceVersion,initialize,isTouchNodeSupport,touchReadNodeFile,touchWriteNodeFile' ] || f "E6i: $o"
 [ "$(e6i "$T/nothing")" = 's5|E6i|probe=not_run' ] || f "E6i without a probe: $(e6i "$T/nothing")"
+printf 'dex=1\nstub=found source=x\nservice=ok version=2\napi=node\nnode26_support=-1\nnode26=-1\nsupported_nodes=0:5=1,1:3=0\nmethods_total=6\n' > "$T/ro/th"
+e6i "$T/ro/th" | grep -q '|support=-1|node26=-1|.*|nodes=0:5=1,1:3=0$' || f "E6i node list: $(e6i "$T/ro/th")"
 tr_ restore >/dev/null
 # the Java part on a host JVM: fake android.os + a fake maker stub (V1 shape from field test50)
 if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
@@ -19555,7 +19621,11 @@ public interface IOplusTouch {
       return new Stub() {
         void log(String s) { System.err.println("CALL " + s); }
         public int initialize() { log("initialize"); return 0; }
-        public int isTouchNodeSupport(int d, int n) { log("support " + d + " " + n); return 1; }
+        public int isTouchNodeSupport(int d, int n) {
+          log("support " + d + " " + n);
+          if (System.getenv("FK_NOSUP26") == null) return 1;
+          return (d == 0 && (n == 5 || n == 192)) ? 1 : (d == 1 && n == 3) ? 0 : -1;
+        }
         public String touchReadNodeFile(int d, int n) { log("read " + d + " " + n); return "12, high_frame_support:0\n"; }
         public int touchWriteNodeFile(int d, int n, String v) { log("write " + d + " " + n + " " + v); return 0; }
         public int getInterfaceVersion() { return 2; }
@@ -19590,6 +19660,12 @@ X
     [ "$(jt initialize | tr '\n' ' ')" = "result=bad_request rc=2 " ] || f "java other mode"
     [ "$(jc)" = "CALL write 0 26 1;CALL write 0 26 c;CALL write 0 26 0;CALL read 0 26;" ] || f "java calls: $(jc)"
     grep -q '^CALL initialize' "$J/calls" && f "java called initialize"
+    # node 26 unsupported (field test51): support checks over ICs 0-1 and flags 0-255, no read or write
+    : > "$J/calls"
+    p="$(FK_NOSUP26=1 jt probe | grep -E '^(node26_support|supported_)' | tr '\n' ' ')"
+    [ "$p" = "node26_support=-1 supported_nodes=0:5=1,0:192=1,1:3=0 supported_total=3 scan_errors=0 " ] || f "java node scan: $p"
+    [ "$(grep -c '^CALL support' "$J/calls")" = 513 ] || f "java node scan count: $(grep -c '^CALL support' "$J/calls")"
+    grep '^CALL ' "$J/calls" | grep -Evq '^CALL (support [01] [0-9]+|read 0 26)$' && f "java node scan called more than support checks: $(jc)"
     [ "$(FK_NOSVC=1 jt probe | sed -n '2,3p' | tr '\n' ' ')" = "service=no_service api=node " ] || f "java no service"
     FK_NOSVC=1 jt probe | grep -q '^node26' && f "java read a node without the service"
     # the wrong write signature: no node API, nothing called
@@ -19611,6 +19687,7 @@ fi
 UI="$ROOT/webroot/index.html"
 grep -q "{ key:'touch_report_rate', type:'seg', def:'off', stock:'off', opts:\['off','game','extreme'\]" "$UI" || f "WebUI setting"
 grep -q "touch_rate: { g:'feel', k:\['touch_report_rate'\] }" "$UI" || f "WebUI probe map"
+grep -q 'if (!hits.length && hid.length) { tweakHiddenNote(list, null, hid); return; }' "$UI" || f "search does not show a hidden tweak with its reason"
 grep -q "touch_report_rate:APPLY_LIVE" "$UI" || f "WebUI live"
 grep -q "/runtime/asb_touch_rate.sh apply'" "$UI" || f "WebUI does not run apply"
 grep -q '^touch_rate|touch_report_rate|feel|cmd:asb_touch_rate.sh check|.*|asb_features.sh:t_touch_rate_runtime$' "$ROOT/runtime/asb_tweak_passport.tsv" || f "passport row"
@@ -19935,6 +20012,50 @@ PY
 exit "$fail"
 )
 
+t_cap_verify_own_lift() (
+  # L12 (OP15 cap_verify): 5 of 6 checks printed DESYNC_vendor_raised while ASB's own wake/touch
+  # lift or the heavy prime escape was in force - the vendor blamed for ASB's own burst.
+  set -u
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  C="$ROOT/tools/logkit/_asb_logkit_common.sh"
+  fail() { echo "FAIL cap_verify own lift: $*" >&2; exit 1; }
+  grep -qF '($1 == "unlock_lift" || $1 == "prime_escape") && $2 == 1' "$C" || fail "the lift state is not read"
+  awk '/ok_asb_lift \(ASB/{a=NR} /_status="DESYNC_vendor_raised/{b=NR} END{exit !(a && b && a < b)}' "$C" \
+    || fail "a running ASB lift is still classified as a vendor raise"
+  grep -qF '_source="asb_lift"' "$C" || fail "no asb_lift source"
+  echo "PASS cap_verify own lift: a ceiling above the declared value while ASB's own lift runs is ok_asb_lift, not a vendor raise"
+)
+
+t_tuner_generation_runtime() (
+  # L12 (OP15 asbdiag 01:58): screen on, yet the I/O queue was none and BORE 0 - a quick
+  # off/on started two tuner runs and the slower screen-off one finished last. The newest run
+  # wins: an older one stops at its next section, and the newer waits for it first.
+  set -u
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  S="$ROOT/runtime/smart_dynamic_tune.sh"
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  fail() { echo "FAIL tuner generation: $*" >&2; exit 1; }
+  awk '/^SDT_GEN=/{f=1} f{print} f && /^esac$/{exit}' "$S" > "$T/g.sh"
+  grep -q '_sdt_stale()' "$T/g.sh" || fail "generation block not found"
+  n="$(grep -c '^_sdt_stale && exit 0$' "$S")"
+  [ "$n" -ge 6 ] || fail "only $n section(s) check the generation"
+  awk '/^_sdt_stale && exit 0$/{c=1; next} /^# I\/O scheduler: only Smart/{if(!c) bad=1} /^if \[ "\$MODE" != manual \] && \[ -r .*asb_kernel_controls.sh/{if(!c) bad=1} NF && !/^#/{c=0} END{exit bad}' "$S" \
+    || fail "the I/O queue or kernel controls run without a generation check"
+  o="$(ASB_SDT_GEN="$T/gen" sh -c 'HINT=0 THERM=0 SCREEN=0; . "$1"; _sdt_stale && echo stale || echo live; echo "99999:x" > "$ASB_SDT_GEN"; _sdt_stale && echo stale || echo live' x "$T/g.sh" | tr '\n' ' ')"
+  [ "$o" = "live stale " ] || fail "a newer stamp did not stop the older run: '$o'"
+  o="$(ASB_SDT_GEN="/nonexistent/dir/gen" sh -c 'HINT=0 THERM=0 SCREEN=1; . "$1"; _sdt_stale && echo stale || echo live' x "$T/g.sh" 2>&1)"
+  [ "$o" = live ] || fail "no writable stamp skipped work: '$o'"
+  sleep 2 & bp=$!
+  echo "$bp:0:0:0" > "$T/gen"
+  t0="$(date +%s)"
+  ASB_SDT_GEN="$T/gen" sh -c 'HINT=2 THERM=0 SCREEN=1; . "$1"' x "$T/g.sh"
+  t1="$(date +%s)"
+  [ $((t1 - t0)) -ge 1 ] && [ $((t1 - t0)) -le 4 ] || fail "the newer run did not wait for the older one ($((t1 - t0)) s)"
+  grep -q ":2:0:1$" "$T/gen" || fail "the newer run did not stamp its generation"
+  wait "$bp" 2>/dev/null
+  echo "PASS tuner generation: a newer run stops the older at its next section and waits for it (8 s at most); no writable stamp skips nothing"
+)
+
 t_logkit_wakefulness_fallback() (
   # test37 field (OnePlus 15): `dumpsys power` came back without mWakefulness in 258 of 465
   # ticks and the recorder took each for a dark screen ("screen off 0 min", no night verdict).
@@ -19958,6 +20079,13 @@ t_logkit_wakefulness_fallback() (
   [ "$o" = "Awake 1 1" ] || fail "tick read without mWakefulness: '$o'"
   o="$(PATH="$T/bin:$PATH" sh -c '. "$1" >/dev/null 2>&1; lk_dumpsys() { printf "  mWakefulness=Asleep\n"; }; LK_WAKE_FALLBACKS=0; . "$2"; lk_tick_power_read; echo "$LK_TICK_WAKEFULNESS $LK_WAKE_FALLBACKS"' x "$C" "$T/r.sh")"
   [ "$o" = "Asleep 0" ] || fail "the dump's own value was overridden: '$o'"
+  # L12 (OP15, 21:30 on): a dump over 128 KB went through `printf '%s\n' "$big"` - toybox printf
+  # on mksh - and every tick failed with "Argument list too long". Read through a file now.
+  o="$(LK_OUT_DIR="$T" PATH="$T/bin:$PATH" sh -c '. "$1" >/dev/null 2>&1; lk_dumpsys() { i=0; while [ $i -lt 2500 ]; do echo "  filler line $i of a long power dump, padded to about eighty bytes ......"; i=$((i+1)); done; printf "Wake Locks: size=1\n  PARTIAL_WAKE_LOCK  bigjob ACQ=-1s\n\n  mWakefulness=Awake\n"; }; LK_WAKE_FALLBACKS=0; . "$2"; lk_tick_power_read; echo "$LK_TICK_WAKEFULNESS $LK_WAKE_FALLBACKS"; printf "%s\n" "$LK_TICK_WAKELOCKS" | grep -c bigjob' x "$C" "$T/r.sh" 2>&1)"
+  [ "$o" = "Awake 0
+1" ] || fail "a 200 KB dump lost the tick read: '$o'"
+  ls "$T"/.tick_power.* >/dev/null 2>&1 && fail "the tick file was left behind"
+  grep -qF "printf '%s\n' \"\$_tpd\"" "$F" && fail "the whole power dump still goes through one printf argument"
   grep -q '"wake_from_prop=${LK_WAKE_FALLBACKS:-0}"' "$F" || fail "the fallback count is not in recorder_overhead.env"
   grep -q '\[ -n "\$_scr" \] || _scr="\$(lk_wake_from_prop)"' "$F" || fail "phase detection has no fallback"
   grep -q '\[ -n "\$_dwk" \] || _dwk="\$(lk_wake_from_prop)"' "$C" || fail "the display row has no fallback"

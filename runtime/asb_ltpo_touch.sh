@@ -244,9 +244,13 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
   [ ! -f "$STOPFILE" ] || break
   case "$_event_rc" in
     0)
+      # L12: a finger still on the glass changes nothing once active is written. Re-running
+      # _active cost a lock, a Settings read and an unlock every 200 ms of a scroll.
+      _was="$state"
       state=active
       step=0
-      _active
+      _cap_read
+      [ "$_was" = active ] && [ "$LASTW" = "$ACT.0" ] || _active
       # Consume a complete gesture at a bounded rate; this is an event wait, not a timer.
       sleep "$SLEEP_STEP"
       ;;

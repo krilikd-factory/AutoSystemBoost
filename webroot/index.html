@@ -14084,8 +14084,8 @@ async function tweakProbeRun(user) {
   _cfgLoadSig = '';
   try { if (_cfgOpen) cfgRender(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
-function tweakHiddenNote(list, groupId) {
-  const ids = tweakHiddenList(groupId);
+function tweakHiddenNote(list, groupId, only) {
+  const ids = only || tweakHiddenList(groupId);
   if (!ids.length) return;
   const card = bfxEl('div', 'cfg-row bfx-card x4-note'); cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
@@ -18170,7 +18170,7 @@ function infFixFor(tip) {
   const opFix = {
     lr_tip_night_modem: ['night_modem_idle', '1'], lr_tip_night_doze: ['doze_level', 'night'], lr_tip_wl_enable: ['wakelock_action', '1'],
     lr_tip_doze_trim: ['doze_trim_whitelist', '1'], lr_tip_doze_trim_hold: ['doze_trim_whitelist', '1'], lr_tip_jank_cap_set: ['perf_ceiling_pct', '100'],
-    lr_tip_sradio_speed: ['net_screen_off_lte', '0'], lr_tip_heat_warm_set: ['sustained_temp_mode', 'smart'], lr_tip_heat_manual_set: ['sustained_temp_enter', '65'],
+    lr_tip_sradio_speed: ['net_screen_off_lte', '0'], lr_tip_heat_warm_set: ['sustained_temp_mode', 'smart'], lr_tip_heat_manual_set: ['sustained_temp_enter', '65'], lr_tip_heat_vendor: ['cpu_vendor_unlock', 'perf'],
     lr_tip_ltpo_video: ['ltpo_video', '1'], lr_tip_hz_force: ['ltpo_force', '1'], lr_tip_hz_fast: ['ltpo_idle_speed', 'fast']
   }[key];
   if (opFix) return [{ kind: 'cfg', key: opFix[0], value: opFix[1] }];
@@ -23070,6 +23070,9 @@ function cfgRenderMatches(list) {
     list.appendChild(b);
   });
   if (!hits.length && cfgSearchCardHits().length) return;
+  /* a tweak this phone failed is not "nothing": its card says why, with Check again */
+  const hid = tweakHiddenList(null).filter(function (id) { return tweakName(id).toLowerCase().indexOf(_cfgSearch.toLowerCase()) >= 0; });
+  if (!hits.length && hid.length) { tweakHiddenNote(list, null, hid); return; }
   if (!hits.length) {
     const empty = document.createElement('div');
     empty.className = 'cfg-search-empty';
@@ -26886,7 +26889,8 @@ function logReportHolderName(w) {
 function logReportHeatEvidence(s) {
   const heat = s.heat || null, thermal = s.thermal || null, throttle = s.throttle || null;
   const wm = heat ? +heat.warm_min || 0 : 0, sm = heat ? +heat.skin_min || 0 : 0;
-  const peak = thermal ? +thermal.cpu || 0 : 0, clamps = throttle ? +throttle.clamps || 0 : 0;
+  const peak = thermal ? +thermal.cpu || 0 : 0, own = /(?:^|,)asb:(\d+)/.exec(throttle && throttle.by || ''),
+    clamps = throttle ? Math.max(0, (+throttle.clamps || 0) - (own ? +own[1] : 0)) : 0;   /* L12: ASB's own caps are no heat */
   const episodes = heat ? +heat.warm_episodes || 0 : 0, longest = heat ? +heat.warm_run_min || 0 : 0;
   /* Accumulated minutes are not sustained load. A 45 °C peak or many short warm spells is
      context, not a dangerous-heat verdict. Red requires one measured continuous warm run. */
@@ -27126,11 +27130,7 @@ function logReportTips(d, all) {
       n:String(offLte.applies), set:Tcfg('net_screen_off_lte','name','LTE While Screen Off') },
       op:{ key:'net_screen_off_lte', value:'0' } });
   }
-  /* fix213 (audit 8.3/К9): heat finally speaks. A peak number alone says nothing about
-     cost - the DURATION above 45 °C does. Half an hour hot is advice-worthy (and when
-     the thermal protection is deliberately on Stock, the advice names the switch);
-     a day that never ran hot and never throttled is worth saying too - it closes the
-     "is my phone running warm?" question instead of leaving it open. */
+  /* fix213: heat advice keys on minutes above 45 °C, not the peak; a calm day says so too. */
   const heat = s.heat || null;
   if (heat) {
     const he = logReportHeatEvidence(s), wm = he.wm;
@@ -27151,15 +27151,14 @@ function logReportTips(d, all) {
             op: { key: 'sustained_temp_enter', value: '65' } });
         }
       }
+      if (cfg.cpu_vendor_unlock === 'always') tips.push({ ic: 'warn', key: 'lr_tip_heat_vendor', vars: Object.assign({ set: Tcfg('cpu_vendor_unlock', 'name', 'Vendor CPU Ceiling') }, hv), op: { key: 'cpu_vendor_unlock', value: 'perf' } });
     } else if (wm >= 10 && he.episodes > 0) {
       tips.push({ ic: 'info', key: 'lr_tip_heat_scattered', vars: { min: logReportDur(wm), n: String(he.episodes), longest: logReportDur(he.longest) } });
     } else if (cpuPeak > 0 && wm === 0 && clamps === 0) {
       tips.push({ ic: 'ok', key: 'lr_tip_heat_calm', vars: { cpu: String(cpuPeak) } });
     }
   }
-  /* fix207: the tester's day proved it with his own numbers - Battery at the screen cost
-     1.6 %/h where Balanced/Performance cost 5-6. When the capture shows a profile twice
-     as cheap as the busiest one (enough screen-on minutes on both), say so. */
+  /* fix207: name a profile twice as cheap as the busiest one (enough screen-on on both). */
   if (d.profs && d.profs.length >= 2) {
     let cheap = null, busy = null;
     d.profs.forEach(function (p) {
@@ -27248,13 +27247,11 @@ function logReportTips(d, all) {
 const LOG_REPORT_APPLY_WHITELIST = {
   night_modem_idle: ['1'], net_screen_off_lte: ['0', '1'], doze_level: ['night'],
   sustained_temp_mode: ['smart'], sustained_temp_enter: ['65'], perf_ceiling_pct: ['100'],
-  doze_trim_whitelist: ['1'], wakelock_action: ['1'], ltpo_video: ['1'], ltpo_force: ['1'], ltpo_idle_speed: ['fast']
+  doze_trim_whitelist: ['1'], wakelock_action: ['1'], ltpo_video: ['1'], ltpo_force: ['1'], ltpo_idle_speed: ['fast'], cpu_vendor_unlock: ['perf']
 };
-/* test49: findings the user acts on by hand (an app's own setting, AOD, a sync) - shown in the
- * Infirmary card under the setting changes, so a capture with no applicable switch still says
- * what to do. Reassurance and "keep recording" lines are not advice. */
+/* test49: findings acted on by hand (an app's setting, AOD, a sync), shown under the setting changes. */
 function logReportManualTips(d) {
-  const quiet = { lr_tip_ok: 1, lr_tip_wait: 1, lr_tip_cost_ok: 1, lr_tip_heat_scattered: 1, lr_tip_jank_ok: 1, lr_tip_heat_calm: 1, lr_tip_smart_help: 1, lr_tip_smart_help_manual: 1, lr_tip_prof_save: 1 };
+  const quiet = { lr_tip_ok: 1, lr_tip_wait: 1, lr_tip_cost_ok: 1, lr_tip_heat_scattered: 1, lr_tip_jank_ok: 1, lr_tip_heat_calm: 1, lr_tip_smart_help: 1, lr_tip_smart_help_manual: 1, lr_tip_prof_save: 1, lr_tip_hz_high: 1 };
   if (!d || !d.ok) return [];
   return logReportTips(d, true).filter(function (t) { return t && !t.op && !quiet[t.key] && (t.ic === 'warn' || t.ic === 'info'); });
 }
@@ -27571,7 +27568,7 @@ function logReportAnalyze(d) {
   chains.sort(function (a, b) { return b.weight - a.weight; });
 
   const weights = {
-    lr_tip_crash: 100, lr_tip_cost_hi: 96, lr_tip_heat_warm_set: 92, lr_tip_heat_warm: 92, lr_tip_heat_manual_set: 92,
+    lr_tip_crash: 100, lr_tip_cost_hi: 96, lr_tip_heat_warm_set: 92, lr_tip_heat_warm: 92, lr_tip_heat_manual_set: 92, lr_tip_heat_vendor: 92,
     lr_tip_crashes: 88, lr_tip_awake_aod: 86, lr_tip_awake_who: 84, lr_tip_awake_alarm: 84,
     lr_tip_awake_sync: 87, lr_tip_awake_worker: 84, lr_tip_sync_loop: 80, lr_tip_worker: 60,
     lr_tip_awake_hold: 84, lr_tip_awake: 80, lr_tip_sradio: 82, lr_tip_sradio_speed: 78, lr_tip_night_modem: 78, lr_tip_night_doze: 77,
@@ -28065,7 +28062,7 @@ function asbPageText(root) {
       return;
     }
     if (asbPageHas(e, 'lgr-brief')) { out.push('  • ' + asbPageTxt(e) + mark(e)); return; }
-    if (asbPageHas(e, 'lgr-level') || asbPageHas(e, 'lgr-meta2')) return;
+    if (asbPageHas(e, 'lgr-level') || asbPageHas(e, 'lgr-meta2') || asbPageHas(e, 'lgr-goal')) return;
     if (asbPageHas(e, 'lgr-lead')) {
       out.push(''); out.push(asbPageTxt(pick(e, 'lgr-lead-h')).toUpperCase());
       asbPageKids(e).forEach(function (c) { if (!asbPageHas(c, 'lgr-lead-h')) walk(c); });
@@ -32451,7 +32448,7 @@ function logReportTipText(tip) {
     lr_tip_ltpo_video: 'Video played with the screen on for {min}. "{set}" lowers the panel to 60 Hz during playback without touch; any touch brings the rate back.',
     lr_tip_hz_force: 'The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz (the difference also includes what was on screen, so it is not a measured saving). "{set}" lets the panel drop its rate when nothing moves; it needs a reboot.',
     lr_tip_hz_fast: 'The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz (the difference also includes what was on screen, so it is not a measured saving). "{set}" = Fast steps the rate down sooner after the last touch.',
-    lr_tip_hz_high: 'The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz. The idle drop is already at its fastest; the rest is what the apps ask for.',
+    lr_tip_hz_high: 'The panel ran above 60 Hz {share}% of the screen time, at {ma} mA on average against {lo} mA at 60 Hz (the difference also includes what was on screen, so it is not a measured saving). The idle drop is already at its fastest; the rest is what the apps ask for.',
     lr_tip_worker: '{app} ran its background task {name} in {pct}% of the screen-off checks. If you do not need it working in the background, turn it off: Settings → Apps → {app} → Battery usage → background activity.',
     lr_tip_sradio: 'Background mobile data used {mib} MiB with the screen off - try "{set}" in Settings: the modem idles lower while the screen is off.',
     lr_tip_crash: 'There are crashes involving ASB code - please send an asbdiag log to the developer.',
@@ -32475,6 +32472,7 @@ function logReportTipText(tip) {
     lr_tip_prof_save: 'Your own measurements: {cheap} cost {x}%/h at the screen against {y}%/h on {busy} - for reading and music it is noticeably cheaper.',
     lr_tip_heat_warm: 'One continuous warm spell lasted {longest} ({min} above 45 °C in total); hottest named phase: {phase}. Reduce the workload measured in that phase or use a gentler profile.',
     lr_tip_heat_scattered: 'The CPU accumulated {min} above 45 °C across {n} warm spells; the longest was only {longest}. This does not support a sustained-load diagnosis.',
+    lr_tip_heat_vendor: '"{set}" is Always: fast cores reach their hardware maximum outside Performance too ({min} above 45 °C). Performance profile keeps that lift for Performance only.',
     lr_tip_heat_warm_set: 'The phone spent {min} hot, mostly in {phase} - check "{set}" in Settings if you want ASB thermal protection.',
     lr_tip_heat_manual_set: 'The phone spent {min} hot while "{set}" was {from}°C. A 65°C ASB threshold starts limiting sustained load earlier; the vendor thermal limits remain active.',
     lr_tip_heat_calm: 'No sustained heat or throttling detected; peak CPU temperature was {cpu}°C.',
@@ -32758,7 +32756,7 @@ function logReportDiagnose(d) {
     const idleSplit = (+scr.idle_min || 0) > 0 && scr.idle_pctph !== undefined;
     const rate = idleSplit ? +scr.idle_pctph || 0 : +scr.off_pctph || 0;
     const quiet = night ? +night.dur_min || 0 : 0;
-    const awake = logReportIdleAwake(s);
+    const awake = s.offawk && !idleSplit ? +s.offawk.awake || 0 : logReportIdleAwake(s);
     const deep = Math.max(0, 100 - awake);
     if (quiet < 60) item('idle', 'normal', 'lr_dx_idle_short', { min: logReportDur(quiet) });
     else if (rate <= 1) item('idle', 'good', 'lr_dx_idle_good', { pct: String(rate), deep: String(deep) });
@@ -33650,7 +33648,8 @@ function logReportDashboard(d) {
   if (scr && (+scr.on_min || 0) > 0) logReportKpi(g, T('lr_kpi_on', 'Screen on'), String(scr.on_pctph), T('lr_per_hour', '%/h'),
     logReportDur(+scr.on_min || 0), band(+scr.on_pctph || 0, 8, 13), Math.min(100, (+scr.on_pctph || 0) * 5), 'on');
   if (scr && (+scr.off_min || 0) > 0) {
-    const deep = night && night.awake !== undefined ? Math.max(0, 100 - (+night.awake || 0)) : null;
+    /* L12: the share of the whole screen-off time, like the rate beside it (not the night's). */
+    const oa = S.offawk || night, deep = oa && oa.awake !== undefined ? Math.max(0, 100 - (+oa.awake || 0)) : null;
     logReportKpi(g, T('lr_kpi_off', 'Screen off'), String(scr.off_pctph), T('lr_per_hour', '%/h'),
       logReportDur(+scr.off_min || 0) + (deep !== null ? ' · ' + logReportT('lr_kpi_deep', 'deep sleep {n}%', { n: String(deep) }) : ''),
       band(+scr.off_pctph || 0, 1, 2), deep, 'off');
@@ -33670,7 +33669,7 @@ function logReportDashboard(d) {
     sradio ? logReportT('lr_kpi_data_off', '{mib} with the screen off', { mib: logReportMiB(sradio.mib) }) : '', (+(sradio || {}).mib || 0) >= 100 ? 'mid' : 'good', null, 'data');
   if (cost && (+cost.cpu_msh || 0) > 0) {
     const pw = (+cost.wakes_h || 0) > 0 ? (+cost.cpu_msh) / (+cost.wakes_h) : 99;
-    logReportKpi(g, T('lr_kpi_asb', 'ASB itself'), String(cost.cpu_msh), ' ' + T('unit_ms', 'ms') + '/' + T('unit_h', 'h'),
+    logReportKpi(g, T('lr_kpi_asb', 'ASB regulator'), String(cost.cpu_msh), ' ' + T('unit_ms', 'ms') + '/' + T('unit_h', 'h'),
       logReportT('lr_kpi_asb_s', '{pct}% of one core', { pct: ((+cost.cpu_msh) / 36000).toFixed(2) }), ((+cost.cpu_msh) <= 2500 || pw <= 8) ? 'good' : 'mid', null, 'asb');
   }
   const mw = S.mwake || null;
@@ -34020,19 +34019,18 @@ function logReportSettingsSec(d) {
   };
   const prof = d.sets.find(function (x) { return x.key === 'current_profile'; });
   if (prof) s.appendChild(logReportRow(T('lr_set_profile', 'Profile'), T('prof_' + prof.value, prof.value)));
-  const rows = d.sets.filter(function (x) { return x.key !== 'current_profile'; }).slice(0, 60)
-    .map(function (x) { return [x.key, val(x.value), x.stock === '-' ? '—' : val(x.stock)]; });
+  const nm = function (k) { return Tcfg(k, 'name', k); };
+  const rows = d.sets.filter(function (x) { return x.key !== 'current_profile'; })
+    .map(function (x) { return [nm(x.key), val(x.value), x.stock === '-' ? '—' : val(x.stock)]; });
   if (rows.length) s.appendChild(logReportTable([T('lr_th_setting', 'Setting'), T('lr_th_value', 'Value'), T('lr_th_stock', 'Stock')], rows));
   else if (ss && ss.src === 'none') s.appendChild(logReportNote(T('lr_set_none', 'No settings snapshot: this recording started before the build that writes it.')));
   else s.appendChild(logReportNote(T('lr_set_stock', 'Every setting was at its stock value.')));
   if (d.setchgs.length) {
     s.appendChild(logReportRow(T('lr_set_changes', 'Changed during the recording'), String(d.setchgs.length)));
     s.appendChild(logReportTable([T('lr_th_time', 'Time'), T('lr_th_setting', 'Setting'), T('lr_th_change', 'Change')],
-      d.setchgs.map(function (c) { return [c.at || '—', c.key, val(c.old) + ' → ' + val(c.nv)]; })));
+      d.setchgs.map(function (c) { return [c.at || '—', nm(c.key), val(c.old) + ' → ' + val(c.nv)]; })));
   }
-  /* R4: did the setting help? Medians of earlier recordings with another value (before) and
-   * with this value (after, this one included once finished); lower is better, Evolution
-   * nights left out. Only the two medians and the counts are shown, no percentage. */
+  /* R4: medians of earlier recordings with the other value vs this one; lower is better, no percentage. */
   const sv = d.setverdicts || [];
   if (sv.length) {
     const fbK = { night: 'Night, %/h', drain: 'Drain, %/h', jank: 'Jank, %', cpu: 'CPU temperature, °C' };
@@ -34553,7 +34551,7 @@ function* logReportRenderSteps(d, body) {
         : T('lr_nd_spike_none', 'No sensor-spike holds in this snapshot');
       s.appendChild(logReportRow(T('lr_nd_spike', 'Thermal-spike protection'), detail));
     }
-    const holderRow = d.wlive.length && dozePkgOk(d.wlive[0].pkg) ? d.wlive[0] : (d.wl.length && dozePkgOk(d.wl[0].pkg) ? d.wl[0] : null);
+    const holderRow = d.wlive.length && dozePkgOk(d.wlive[0].pkg) ? d.wlive[0] : (d.wl.length && !d.sections.wlivenone && dozePkgOk(d.wl[0].pkg) ? d.wl[0] : null);
     const holder = holderRow ? (holderRow.tag ? logReportHolderName(holderRow) : holderRow.pkg) : '';
     /* fix222: the holder list is capture-wide - naming it "at night" over a 40-minute
        daytime stretch blamed SystemUI's AOD for a night that never happened. */
@@ -34916,11 +34914,10 @@ function* logReportRenderSteps(d, body) {
     if (sradio && (+sradio.mib || 0) >= 1)
       s.appendChild(logReportRow(T('lr_sradio', 'Background mobile data (screen off)'),
         logReportMiB(sradio.mib), (+sradio.mib || 0) >= 50));
-    /* V66 test34: the capture sampled the power manager and no holder qualified. Said as what
-       the samples show - never "excellent", never a holder named after the summary sentence. */
+    /* V66: no holder qualified - never "excellent". L12: unread = unreadable dumps. */
     const wlNone = d.sections.wlivenone || null;
-    if (wlNone && !liveShown && (+wlNone.samples || 0) > 0)
-      s.appendChild(logReportNote(logReportT('lr_wlive_none', 'In {n} screen-off samples no wakelock was held in 10% of them or for 10 minutes at a stretch: no proven holder.', { n: String(+wlNone.samples) })));
+    if (wlNone && !liveShown && (+wlNone.samples || +wlNone.unread))
+      s.appendChild(logReportNote(logReportT(+wlNone.unread ? 'lr_wlive_unread' : 'lr_wlive_none', 'In {n} screen-off samples no wakelock was held in 10% of them or for 10 minutes at a stretch: no proven holder.', { n: String(+wlNone.samples), u: wlNone.unread })));
     if (!d.wl.length && !liveShown && !d.kwk.length && !d.wlt.length && !d.wla.length && !wlNone) {
       /* fix207: never print "excellent" under a restless idle - when the awake share is
          high but nothing was recorded, the honest line is that the counters stayed flat,
@@ -35174,7 +35171,7 @@ function logReportKernelSleep(d) {
   const kd = ks.src === 'krilikd';
   if (kd) {
     const sl = +ks.sleep_s || 0, aw = +ks.awake_s || 0, tot = sl + aw;
-    s.appendChild(logReportRow(T('lr_ks_susp', 'Suspends (KRILIKD counter)'), String(+ks.susp || 0), (+ks.susp || 0) === 0));
+    s.appendChild(logReportRow(T('lr_ks_susp', 'Suspend attempts (KRILIKD counter)'), String(+ks.susp || 0), (+ks.susp || 0) === 0));
     if (tot > 0) s.appendChild(logReportRow(T('lr_ks_sleep', 'Kernel asleep / awake'),
       logReportT('lr_ks_sleep_fmt', '{sleep} / {awake} ({pct}% asleep)', { sleep: dur(sl), awake: dur(aw), pct: String(Math.round(sl * 100 / tot)) })));
     const sv = +ks.svalid_s || 0, av = +ks.avalid_s || 0;
@@ -35221,7 +35218,7 @@ function logReportLights(d, analysis) {
   row._label = T('lr_lights', 'Ratings');
   const names = { drain: ['lr_light_drain', 'Battery', 'lgr-drain'], deep_sleep: ['lr_light_sleep', 'Sleep', 'lgr-night'],
     smoothness: ['lr_light_smooth', 'Smoothness', 'lgr-smooth'], thermal: ['lr_light_thermal', 'Heat', 'lgr-thermal'],
-    asb: ['lr_light_asb', 'ASB itself', 'lgr-asb'] };
+    asb: ['lr_light_asb', 'ASB regulator', 'lgr-asb'] };
   ['drain', 'deep_sleep', 'smoothness', 'thermal', 'asb'].forEach(function (dm) {
     const v = (analysis.verdicts || []).filter(function (x) { return x.domain === dm; })[0];
     if (!v) return;

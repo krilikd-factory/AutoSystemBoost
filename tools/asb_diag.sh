@@ -49,7 +49,9 @@ else
   [ -n "$OUT1" ] && { true > "$OUT1" 2>/dev/null || OUT1=""; }
 fi
 
-P()  { printf '%s\n' "$1"; [ -n "$OUT1" ] && printf '%s\n' "$1" >> "$OUT1"; [ -n "$OUT2" ] && printf '%s\n' "$1" >> "$OUT2"; return 0; }
+# L12: a [WARN] line (sleep failing, a HAL abort) was in no total - the closing line read clean.
+WARNN=0
+P()  { case "$1" in '  [WARN]'*) WARNN=$((WARNN+1)) ;; esac; printf '%s\n' "$1"; [ -n "$OUT1" ] && printf '%s\n' "$1" >> "$OUT1"; [ -n "$OUT2" ] && printf '%s\n' "$1" >> "$OUT2"; return 0; }
 HR() { P "----------------------------------------------------------------"; }
 SEC(){ P ""; P "================================================================"; P " $1"; P "================================================================"; }
 
@@ -117,6 +119,10 @@ V() {
 "
 }
 NOTE(){ P "  (i) $1"; INFO=$((INFO+1)); }
+# L12: a setting that is on but not in effect - the ROM ignores it, or it waits for a reboot. A
+# note alone let the verdict say "everything ... is in effect" over an ignored volume scale.
+NIE_LIST=""
+NIE(){ NOTE "$1"; case ", $NIE_LIST, " in *", $2, "*) : ;; *) NIE_LIST="${NIE_LIST:+$NIE_LIST, }$2" ;; esac; }
 # KriZygisk K4: did KriZygisk find this build's Zygote native methods? hook.cpp logs, from
 # zygote, "no matching signature for <method>" when none of a method's known variants is
 # registered (a new Android changed the JNI signature): Zygisk modules then never load in that
@@ -1607,6 +1613,7 @@ if [ -r "$_state" ]; then
       [ -n "$_utl" ] && NOTE "  routine touches: ${_utl:-0} lift(s), ${_utd:-0} deferred · one new touch lift per 5 s on Smart and Balanced, per 30 s on Battery; a finger on the glass holds a running lift; app switches, cold starts, wakes and lock presses keep their own fast paths"
       _ucb="$(_rget unlock_cool_body /dev/.asb/state 2>/dev/null)"
       [ "${_ucb:-0}" -gt 0 ] 2>/dev/null && NOTE "  warm die on a cool body: ${_ucb} tick(s) without the warm veto (die at the comfort mark, skin more than 8 C under thermal_skin_c - a burst, not heat)"
+      [ "$(_rget unlock_smart_lean /dev/.asb/state 2>/dev/null)" = 1 ] && NOTE "  battery goal (smart_goal $(cfg smart_goal) >= 67): Battery's lift rules on Smart - a lift reaches four fifths of the share, routine touches every 30 s, no finger hold ($(_rget unlock_lean_holds /dev/.asb/state 2>/dev/null || echo 0) hold(s) not given), the warm die vetoes again; wakes, first touches, app switches and cold starts still lift"
       [ "${_uls:-0}" -gt 0 ] 2>/dev/null && NOTE "  wakes not lifted: ${_uls} (last: ${_ulwt})"
       # Smart V8 (U2/A1): the glance predictor - shadow until its "glance" calls are right
       # often enough, then a predicted glance gets a lower, 2 s lift (a touch re-arms the full one).
@@ -1731,8 +1738,9 @@ if [ -r "$_state" ]; then
   # the kernel already enforces a minimum above what ASB asked for, so after three
   # confirmations the writer stops retrying for an hour. That is correct behaviour and
   # the opposite of a failure, but the number alone cannot say so.
-  _wskip_why="$(grep -m1 -oE 'kernel_floor_higher|unsupported_[a-z]+|vendor_[a-z_]+' \
-               "$_state" 2>/dev/null)"
+  # L12: only a node's status: value, never a key - "writer_vendor_overrides=0" read as a cause.
+  _wskip_why="$(grep -m1 -oE 'status:(kernel_floor_higher|unsupported_[a-z]+|vendor_[a-z_]+)' \
+               "$_state" 2>/dev/null | sed 's/^status://')"
   case "$_wskip_why" in
     kernel_floor_higher) NOTE "  skips are kernel_floor_higher: the kernel enforces a higher minimum than requested - expected, not a fault" ;;
     unsupported_*)       NOTE "  skips are $_wskip_why: the node does not exist on this kernel" ;;
@@ -2070,12 +2078,20 @@ MIX=""
 [ -n "$MIX" ] || MIX="$(firstf '/vendor/etc/audio/sku_*/mixer_paths_*_cdp.xml' '/odm/etc/audio/sku_*/mixer_paths_*_cdp.xml' '/vendor/etc/audio/mixer_paths*.xml' '/odm/etc/audio/mixer_paths*.xml')"
 if [ -n "$MIX" ]; then
   P "  mixer file: $MIX"
-  _vpeak=$(grep -oE '(RX_RX[012]|WSA_RX[01]) Digital Volume" value="[0-9]+"' "$MIX" 2>/dev/null | grep -oE '[0-9]+' | sort -n | tail -1)
-  _vclip=$(grep -c '\(RX_RX[012]\|WSA_RX[01]\) Digital Volume" value="\(9[0-9]\|1[0-9][0-9]\)"' "$MIX" 2>/dev/null)
+  # L12: one extraction for the peak and the count. The count was a BRE with \| that toybox
+  # grep does not take, so it read 0 (PASS) beside a printed peak of 100.
+  _vvals=$(grep -oE '(RX_RX[012]|WSA_RX[01]) Digital Volume" value="[0-9]+"' "$MIX" 2>/dev/null | sed 's/.*value="//; s/"$//')
+  _vpeak=$(printf '%s\n' "$_vvals" | grep -E '^[0-9]+$' | sort -n | tail -1)
+  _vclip=$(printf '%s\n' "$_vvals" | awk '$1 + 0 > 88 { c++ } END { print c + 0 }')
   _iir=$(grep -c 'IIR0 Enable Band[1-5]" value="1"' "$MIX" 2>/dev/null)
   _rdac=$(grep -c 'HPH[LR]_RDAC Switch" value="1"' "$MIX" 2>/dev/null)
   NOTE "RX/WSA Digital Volume peak: ${_vpeak:-n/a}  (84=0dB unity; SM8650/pineapple caps at 84, sun/canoe accept 88)"
-  V "No out-of-range Digital Volume (>88 would break the speaker path)" "0" "$_vclip" eq
+  _vol_vov="$(grep -E '^[[:space:]]*VENDOR_OVERLAY=' "$MODDIR/features.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r' | cut -d'#' -f1)"
+  if [ "${_vclip:-0}" -gt 0 ] 2>/dev/null && { [ "$(cfg audio_profile)" = "stock" ] || [ "${_vol_vov:-0}" != "1" ]; }; then
+    NOTE "Digital Volume above 88 in $_vclip line(s) - the vendor mixer (ASB does not write it with audio_profile=stock or VENDOR_OVERLAY=0)"
+  else
+    V "No out-of-range Digital Volume (>88 would break the speaker path)" "0" "$_vclip" eq
+  fi
   # Only ASB's own claim is a verdict.
   #
   # With audio_profile=stock the module does not touch the mixer at all, so whatever the
@@ -3212,7 +3228,7 @@ case "$_rs_c" in
     if [ "$_rs_live" = "$_rs_w" ]; then
       V "resampler $_rs_c (ro.audio.resampler.psd stopband/halflength, from $(gp ro.audio.resampler.psd.enable_at_samplerate) Hz)" "$_rs_w" "$_rs_live" eq
     else
-      NOTE "audio_resampler=$_rs_c is not live yet (stopband/halflength ${_rs_live:-<ROM default>}): it is set before Android starts - reboot once after changing it"
+      NIE "audio_resampler=$_rs_c is not live yet (stopband/halflength ${_rs_live:-<ROM default>}): it is set before Android starts - reboot once after changing it" "audio_resampler (reboot)"
     fi ;;
   *) OFF "resampler quality - audio_resampler=stock, stopband/halflength ${_rs_live:-<ROM default>}" "audio_resampler" ;;
 esac
@@ -3225,9 +3241,9 @@ case "$_mv_c" in
     if [ "$_mv_live" = "$_mv_c" ]; then
       V "media volume steps (STREAM_MUSIC Max)" "$_mv_c" "$_mv_live" eq
     elif [ -n "$_mv_live" ] && [ "$(gp ro.config.media_vol_steps)" = "$_mv_c" ]; then
-      NOTE "ro.config.media_vol_steps=$_mv_c is set, yet the audio service uses $_mv_live steps: this ROM sets its own media volume scale and ignores the property"
+      NIE "ro.config.media_vol_steps=$_mv_c is set, yet the audio service uses $_mv_live steps: this ROM sets its own media volume scale and ignores the property" "media_vol_steps (ignored by this ROM)"
     else
-      NOTE "media_vol_steps=$_mv_c is not live yet (Android uses ${_mv_live:-?} steps): it is read when Android starts - reboot once"
+      NIE "media_vol_steps=$_mv_c is not live yet (Android uses ${_mv_live:-?} steps): it is read when Android starts - reboot once" "media_vol_steps (reboot)"
     fi ;;
 esac
 
@@ -4888,11 +4904,20 @@ case "$_sf_wm:$_sf_now:$_sf_up" in
   *) [ "$_sf_wm" -ge $(( _sf_now - _sf_up )) ] && _sf_fsd_cur=1 ;;
 esac
 if [ "$_sf_fsd_s" -ge 900 ] && { [ $(( _sf_ok + _sf_fail )) -gt 0 ] || [ "$_sf_fsd_cur" = 1 ]; }; then _sf_bad=1; fi
+# L12: the failures are a cause, the night is the outcome. With an hour-plus stretch measured
+# at 15% awake or less (the OP15: 492 min at 6-7%) the radio's aborted attempts cost nothing
+# visible - said as a note with the same detail, not a warning.
+_sf_okn=0
+case "${_awk_pct:-}/${_awk_win:-}" in
+  *[!0-9/]*|/*|*/) ;;
+  *) [ "$_awk_win" -ge 60 ] && [ "$_awk_pct" -le 15 ] && _sf_okn=1 ;;
+esac
 if [ "$_sf_bad" = 1 ]; then
   _sf_l="SLEEP IS FAILING:"
+  [ "$_sf_okn" = 1 ] && _sf_l="suspend attempts fail, but the night slept (awake ${_awk_pct}% of ${_awk_win} min):"
   [ "$_sf_fail" -gt 0 ] && _sf_l="$_sf_l $_sf_fail of $(( _sf_ok + _sf_fail )) suspend attempts failed"
   [ "$_sf_fsd_s" -gt 0 ] && _sf_l="$_sf_l; Android waited ${_sf_fsd_s} s after ${_sf_fsd_n} failed attempts (FailedSuspendDelay)"
-  P "  [WARN] $_sf_l"
+  if [ "$_sf_okn" = 1 ]; then NOTE "$_sf_l"; else P "  [WARN] $_sf_l"; fi
   _sf_sn=""; [ "$_sf_stepn" -gt 0 ] && _sf_sn=" ($_sf_stepn of the failures)"
   [ -n "$_sf_step" ] && NOTE "  failing step: $_sf_step$_sf_sn"
   if [ -n "$_sf_who" ]; then
@@ -7180,6 +7205,9 @@ elif [ "$FAIL" -eq 0 ]; then
     P "     FAIL=0 · REFUSED=$_ux_refused - every live check passed, but $_ux_refused Android system setting(s) are not in effect (listed above)."
   elif [ "${ZYF:-0}" -gt 0 ]; then
     P "     FAIL=0 for settings readbacks only - overall health is NOT PASS: ZYGISK_FAIL=$ZYF (above)."
+  elif [ -n "$NIE_LIST" ]; then
+    P "     FAIL=0 - every live check passed, but these settings are not in effect: $NIE_LIST (details above)."
+    NIE_LIST=""
   else
     P "     FAIL=0 - everything this report can check for your settings is in effect."
   fi
@@ -7192,13 +7220,14 @@ else
   [ "$_ux_refused" -gt 0 ] && P "     REFUSED=$_ux_refused - Android also kept $_ux_refused requested system setting(s) unchanged (listed above)."
   [ "$HELDN" -gt 0 ] && P "     HELD=$HELDN - $HELD_LIST is also kept off on purpose by an ASB safety guard (details above)."
 fi
+[ -n "$NIE_LIST" ] && P "     NOT IN EFFECT: $NIE_LIST (details above)."
 P "     Why another phone shows a different PASS count: every PASS is one check of a tweak that"
 P "     is ON on that phone. More tweaks on means more checks, fewer tweaks on means fewer -"
 P "     11 PASS and 30 PASS with FAIL=0 are both healthy installs. Read FAIL, not PASS."
 P ""
 # HELD is appended only when present, so every report without a held guard keeps the line
 # it always had (log intake and older readers parse "PASS=n FAIL=n").
-P "  PASS=$PASS   FAIL=$FAIL   N/A=$NA   OFF=$OFFN   info=$INFO$([ "$HELDN" -gt 0 ] && printf '   HELD=%s' "$HELDN")$([ "$DEGN" -gt 0 ] && printf '   DEGRADED=%s' "$DEGN")$([ "${ZYF:-0}" -gt 0 ] && printf '   ZYGISK_FAIL=%s' "$ZYF")$([ "${ZYD:-0}" -gt 0 ] && printf '   ZYGISK_DEGRADED=%s' "$ZYD")$([ "${ZYU:-0}" -gt 0 ] && printf '   ZYGISK_UNPROVEN=%s' "$ZYU")"
+P "  PASS=$PASS   FAIL=$FAIL   N/A=$NA   OFF=$OFFN   info=$INFO$([ "$HELDN" -gt 0 ] && printf '   HELD=%s' "$HELDN")$([ "$WARNN" -gt 0 ] && printf '   WARN=%s' "$WARNN")$([ "$DEGN" -gt 0 ] && printf '   DEGRADED=%s' "$DEGN")$([ "${ZYF:-0}" -gt 0 ] && printf '   ZYGISK_FAIL=%s' "$ZYF")$([ "${ZYD:-0}" -gt 0 ] && printf '   ZYGISK_DEGRADED=%s' "$ZYD")$([ "${ZYU:-0}" -gt 0 ] && printf '   ZYGISK_UNPROVEN=%s' "$ZYU")"
 [ "$DEGN" -gt 0 ] && P "  DEGRADED = checks that held only in part (not counted as PASS or FAIL): $DEG_LIST"
 [ "$HELDN" -gt 0 ] && P "  HELD = checks kept off on purpose by an ASB safety guard: $HELD_LIST (excluded from pass_ratio)"
 [ "$OFFN" -gt 0 ] && P "  OFF = checks not run because the setting is off/auto here: $OFF_LIST"

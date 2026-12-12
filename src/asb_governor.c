@@ -3695,8 +3695,12 @@ static void asb_main_capacity_parity(asb_profile_caps_t *caps, const asb_metrics
     else { lift = 0; near = 0; }
     if (lift > 0 && was <= 0) g_parity_lifts++;
     {
+        /* L12: once per raise. A trim or HEAVY that came and went inside one raise counted
+         * every time, and the OP15 diag read "48 of them while cooling" of 43 raises. */
+        static int _cool_counted = 0;
+        if (lift <= 0 || was <= 0) _cool_counted = 0;
         int cool = (lift > 0 && (trim > 0 || fsm->state >= ASB_STATE_HEAVY));
-        if (cool && !g_parity_cooling) g_parity_cool_lifts++;
+        if (cool && !_cool_counted) { g_parity_cool_lifts++; _cool_counted = 1; }
         g_parity_cooling = cool;
     }
     g_parity_main_khz = lift;
@@ -3844,7 +3848,21 @@ static int asb_cold_kick_merge(int cur, int cls) {
 static int asb_unlock_lift_profile_ok(int profile_idx) {
     return profile_idx != PROFILE_PERFORMANCE;
 }
+/* L12: Smart with the goal slider leaning hard on autonomy (smart_goal >= 67 of 100) takes
+ * Battery's lift rules. The OP15 Smart capture at smart_goal=100 had ASB's own lifts above
+ * Smart's wish in 8459 ticks: 379 routine-touch lifts, a finger holding them through every
+ * scroll and 2296 warm-die lifts let through on a cool skin - the very bursts a battery goal
+ * asks to drop. Wakes, the first touch, app switches, cold starts and the lock press still
+ * lift; routine touches keep Battery's 30 s gap, no finger holds a lift, the warm die vetoes
+ * again and the lift reaches four fifths of the share. Neutral and responsive goals keep
+ * Smart's own rules. */
+#define ASB_UNLOCK_LEAN_GOAL 67
+static unsigned long g_unlock_lean_holds = 0;   /* finger holds a lean Smart did not give */
+static int asb_unlock_smart_lean(int profile_idx) {
+    return profile_idx == PROFILE_SMART && g_asb_cfg.smart_goal >= ASB_UNLOCK_LEAN_GOAL;
+}
 static long asb_touch_lift_gap_ms(int profile_idx) {
+    if (asb_unlock_smart_lean(profile_idx)) return ASB_TOUCH_LIFT_GAP_MS;   /* L12 */
     return profile_idx == PROFILE_BATTERY ? ASB_TOUCH_LIFT_GAP_MS : ASB_TOUCH_LIFT_GAP_SB_MS;
 }
 /* Whether a finger may hold an armed lift (fix223 on Battery, measured per app by fix271).
@@ -3852,6 +3870,7 @@ static long asb_touch_lift_gap_ms(int profile_idx) {
  * (the Ace 6 capture above), and a held lift there is levelled like Battery's (fix248). */
 static int asb_unlock_touch_hold_ok(int profile_idx) {
     if (profile_idx == PROFILE_BATTERY) return g_bhold_allow;
+    if (asb_unlock_smart_lean(profile_idx)) return 0;   /* L12: a battery goal */
     return profile_idx == PROFILE_SMART || profile_idx == PROFILE_BALANCED;
 }
 
@@ -3871,6 +3890,7 @@ static int asb_unlock_touch_hold_ok(int profile_idx) {
  * between two uses, short enough that a phone left in a hot car is judged on what it reads
  * now. */
 #define ASB_UNLOCK_DARK_MAX_AGE_S 1800
+#define ASB_UNLOCK_DARK_WAKE_S 15     /* L12: only the wake burst itself */
 static int    g_unlock_dark_c  = 0;       /* last die reading taken with the screen off */
 static unsigned long g_unlock_cool_body = 0;  /* test44: warm-die lifts let through on a cool skin */
 static time_t g_unlock_dark_ts = 0;
@@ -3928,7 +3948,9 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
          * anti-chatter gap - the companion already limits cold starts to 1 s apart and 20 a
          * minute, and every profile/thermal/warm gate below still applies. */
         if (g_unlock_until_ms > now_ms) {
-            if (g_asb_cfg.unlock_lift_s > 0 && asb_unlock_lift_profile_ok(profile_idx) && !thermal_cap) {
+            /* L12: a warm die stops the carry-over as it stops a new lift */
+            if (g_asb_cfg.unlock_lift_s > 0 && asb_unlock_lift_profile_ok(profile_idx) && !thermal_cap &&
+                !(die_c > 0 && g_asb_cfg.bat_comfort_temp > 0 && die_c >= g_asb_cfg.bat_comfort_temp)) {
                 long until = now_ms + cold_ms;
                 if (until > g_unlock_until_ms) {
                     g_unlock_until_ms = until;
@@ -4004,6 +4026,9 @@ static int asb_unlock_lift_update(int screen_on, int touch_kick, int touch_activ
         g_asb_cfg.unlock_lift_s > 0 && !thermal_cap) {
         long until = now_ms + (long)g_asb_cfg.unlock_lift_s * 1000L;
         if (until > g_unlock_until_ms) g_unlock_until_ms = until;
+    } else if (touch_active && asb_unlock_smart_lean(profile_idx) && g_unlock_until_ms > now_ms &&
+               now_ms + (long)g_asb_cfg.unlock_lift_s * 1000L > g_unlock_until_ms) {
+        g_unlock_lean_holds++;
     }
     if (g_unlock_until_ms > 0 &&
         (thermal_cap || !asb_unlock_lift_profile_ok(profile_idx) || now_ms >= g_unlock_until_ms))
@@ -4031,7 +4056,9 @@ static int asb_unlock_lift_share(int profile_idx) {
     if (bb && g_gl_cheap_now && asb_rcp_r11_glance_ok(bb, g_asb_cfg.smart_recipe_transfer)) pct -= ASB_GL_CHEAP_DROP;
     if (pct < 50) pct = 50;
     if (pct > 100) pct = 100;
-    if (profile_idx == PROFILE_BATTERY) {
+    if (profile_idx == PROFILE_BATTERY ||
+        (asb_unlock_smart_lean(profile_idx) && !(g_lab_lift_pct > 0 && !g_proof_hold))) {
+        /* L12: a lean Smart too, unless the lab is testing its own wake-lift share */
         pct = pct * 4 / 5;
         if (pct < 50) pct = 50;
     }
@@ -5356,6 +5383,8 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     fprintf(f, "unlock_lift=%d\nunlock_lifts=%lu\nunlock_lift_skips=%lu\nunlock_lift_skip_why=%s\n",
             g_unlock_applied, g_unlock_lifts, g_unlock_skips, g_unlock_skip_why);
     fprintf(f, "unlock_cool_body=%lu\n", g_unlock_cool_body);
+    fprintf(f, "unlock_smart_lean=%d\nunlock_lean_holds=%lu\n",
+            asb_unlock_smart_lean(g_unlock_profile), g_unlock_lean_holds);
     fprintf(f, "unlock_touch_lifts=%lu\nunlock_touch_defers=%lu\n",
             g_unlock_touch_lifts, g_unlock_touch_defers);
     asb_gl_state(f);
@@ -11515,19 +11544,35 @@ int main(int argc, char **argv) {
                  * the 48 C comfort mark and drawn on the everyday ceilings. With a usable skin
                  * more than 8 C under thermal_skin_c the die no longer refuses a lift; a thermal
                  * cap still does, and no usable skin keeps the die gate. */
-                int _ul_die = asb_unlock_gate_die(metrics.therm.cpu_max_c, g_unlock_dark_c,
-                                                  g_unlock_dark_ts, time(NULL));
+                /* L12: the dark reading judges the wake itself only. Used for half an hour, it
+                 * let every app switch and cold start of a session be judged on the cool die
+                 * from before the screen came on (the OP15 sessions ran 4-50 min). */
+                static time_t _ul_on_ts = 0;
+                time_t _ul_now = time(NULL);
+                if (!metrics.misc.screen_on) _ul_on_ts = 0;
+                else if (_ul_on_ts == 0 || _ul_now < _ul_on_ts) _ul_on_ts = _ul_now;
+                int _ul_die = (_ul_on_ts > 0 && _ul_now - _ul_on_ts <= ASB_UNLOCK_DARK_WAKE_S)
+                    ? asb_unlock_gate_die(metrics.therm.cpu_max_c, g_unlock_dark_c,
+                                          g_unlock_dark_ts, _ul_now)
+                    : metrics.therm.cpu_max_c;
+                /* L12: not on a battery goal - there the warm die vetoes the lift again. */
                 if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,
                                                        metrics.therm.skin_temp_c,
-                                                       g_asb_cfg.thermal_skin_c)) {
+                                                       g_asb_cfg.thermal_skin_c) &&
+                    !asb_unlock_smart_lean(fsm.profile_idx)) {
                     if (g_asb_cfg.bat_comfort_temp > 0 && _ul_die >= g_asb_cfg.bat_comfort_temp)
                         g_unlock_cool_body++;
                     _ul_die = 0;
                 }
+                /* L12: ASB's own cooling refuses a lift as the vendor cap does. In SUSTAINED
+                 * (entered on heat) the OP15 still lifted both clusters to their ceilings at a
+                 * 70 C die; the frame boost below already stood down here. */
+                int _ul_hot = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active ||
+                              fsm.state == ASB_STATE_SUSTAINED;
                 int _ul = asb_unlock_lift_update(metrics.misc.screen_on, g_touch_kick,
                                                  _touch_active, g_lock_key_kick, _launch_kick,
                                                  asb_clock_ms(CLOCK_BOOTTIME), fsm.profile_idx,
-                                                 fsm.thermal_cap, _ul_die);
+                                                 _ul_hot, _ul_die);
                 /* Smart V8 (R3/A9): the two threads that draw, during the lift just decided -
                  * SystemUI and the launcher on a wake, the app on a switch or cold start. Given
                  * back when the window ends, off Smart, under a thermal cap/veto/cooldown. */
