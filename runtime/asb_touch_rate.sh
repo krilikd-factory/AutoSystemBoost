@@ -1,6 +1,9 @@
 #!/system/bin/sh
 # Touch report rate through the maker's touch HAL (V66 test50/51, experimental, option
-# touch_report_rate=off|game|extreme, off by default; owner decisions 11.12.2026).
+# touch_report_rate=off|save|game|extreme, off by default; owner decisions 11.12.2026).
+# save (owner 12.12): every supported node at 0 - game mode, high frame and report-rate mode off,
+# so the driver stays at its normal rate after something raised it. The HAL's stub offers no rate
+# below the normal one (setIdleFreq lives only in the native service).
 #
 #   asb_touch_rate.sh probe     what the HAL's own Java stub offers and the game switch's level
 #                               (read-only, cached per boot and per build of the Java part)
@@ -88,7 +91,7 @@ _lvl() {
     0) echo 0 ;; 1) echo 1 ;; 11) echo b ;; 12) echo c ;; '') echo '?' ;; *) echo other ;;
   esac
 }
-_want_lvl() { case "$1" in game) echo 1 ;; extreme) echo c ;; esac; }
+_want_lvl() { case "$1" in save) echo 0 ;; game) echo 1 ;; extreme) echo c ;; esac; }
 # node 26 usable: the stub has the node calls, the service answers, and the HAL says the node is
 # supported or reads it back as a number
 _usable() {
@@ -131,6 +134,7 @@ _plan() {
   _nw="$(_newer "$1" | tr '\n' ' ')"
   case "$2:$_nw" in
     *:) echo node_unsupported; return 1 ;;
+    save:*) for _n in $_nw; do echo "$_n=0"; done ;;
     game:*184*) echo 184=1 ;;
     game:*) echo 182=3 ;;
     extreme:*) case "$_nw" in *182*) echo 182=3 ;; esac; case "$_nw" in *184*) echo 184=1 ;; esac ;;
@@ -168,7 +172,7 @@ _restore() {
 
 _apply() {
   _want="$(_cfg touch_report_rate)"
-  case "$_want" in game|extreme) ;; *) _restore; return $? ;; esac
+  case "$_want" in save|game|extreme) ;; *) _restore; return $? ;; esac
   _ready || { _log "apply $_want: helper missing"; echo "result=helper_missing"; return 1; }
   _p="$(_probe)"
   _pn="$(_plan "$_p" "$_want")" || { _log "apply $_want: $_pn - nothing sent"; echo "result=$_pn"; return 1; }

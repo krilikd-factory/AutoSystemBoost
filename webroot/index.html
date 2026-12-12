@@ -229,15 +229,7 @@ body::before, body::after {
   gap: 0;
 }
 
-/* dev18: the header logo is the boot preview's sphere.
- *
- * The boot preview's spinning sphere (two orbits with their lights, two tilted frames and the
- * saucer in its pod) is the ASB emblem now, on every page header. It is the same geometry as
- * .asb-boot-core, written in the core's own 172-unit coordinates and scaled by --k, so at the
- * end of the boot hand-off the flying core lands exactly on top of this one and the swap
- * cannot be seen. The orbits and the pod use the very same keyframes (asbBootSpin,
- * asbBootPulse) and durations as the preview. Everything that moves is a transform on its own
- * layer; the halo behind it is still. */
+/* dev18: */
 .logo-c {
   --k: .6163;
   --sph-c1: #00f0b4;
@@ -1216,15 +1208,7 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
 .daw-track { position:relative; height:4px; margin:16px 4px 0; overflow:hidden; border-radius:99px; background:rgba(8,34,29,.6); box-shadow:inset 0 1px 2px rgba(0,0,0,.4); }
 .daw-track::after { content:""; position:absolute; top:0; bottom:0; left:0; width:38%; border-radius:inherit; background:linear-gradient(90deg,transparent,var(--accent),transparent); box-shadow:0 0 12px var(--accent-glow); animation:dawTrack 1.25s ease-in-out infinite; }
 @keyframes dawTrack { 0% { transform:translateX(-120%); } 100% { transform:translateX(320%); } }
-/* asbsplash1: the asbdiag splash froze mid-run. The rule here stopped every part of it under
- * html[data-asb-effects="reduced"], and that attribute is also the automatic jank fallback:
- * asbUiFrame sets it after three slow frames and never clears it. The splash's own status
- * polls are synchronous ksu.exec calls on the page's thread while asbdiag loads the phone,
- * which is exactly when frames run slow - so the spinner, pulse and track stopped dead and
- * stayed still until the log arrived. Rendering pressure is not a motion preference (the
- * header made the same move in dev66/buildfix44): only the OS reduced-motion query stops
- * this progress scene now. Every keyframe it runs is transform/opacity, on its own layer, so
- * the compositor keeps it turning while a bridge call holds the main thread. */
+/* asbsplash1: */
 .daw-ring, .daw-pip, .daw-track::after { will-change:transform; }
 .daw-core::before { will-change:transform, opacity; }
 /* Seconds left: a reel of lines, one per second, moved by a single composited steps()
@@ -3310,6 +3294,7 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
 :is(.cfg-section,.cfg-tile).cat-kernel  { --cat: #b0704a; }
 :is(.cfg-section,.cfg-tile).cat-feel    { --cat: #b3d65a; }
 :is(.cfg-section,.cfg-tile).cat-zygisk  { --cat: #b1b6bc; }
+.xg-sec.cat-audio,.xg-chip.cat-audio{--cat:#d4475f} .xg-sec.cat-camera,.xg-chip.cat-camera{--cat:#82b8ff} .xg-sec.cat-battery,.xg-chip.cat-battery{--cat:#63daa3} .xg-sec.cat-ux,.xg-chip.cat-ux{--cat:#f0cd4e} .xg-sec.cat-net,.xg-chip.cat-net{--cat:#4cd3e8} .xg-sec.cat-iface,.xg-chip.cat-iface{--cat:#c6a3f5} .xg-sec.cat-system,.xg-chip.cat-system{--cat:#a7b7c6} .xg-sec.cat-kernel,.xg-chip.cat-kernel{--cat:#b0704a} .xg-sec.cat-feel,.xg-chip.cat-feel{--cat:#b3d65a} .xg-sec.cat-zygisk,.xg-chip.cat-zygisk{--cat:#b1b6bc}
 .cfg-section[class*="cat-"] { --section-accent: var(--cat); --tech-icon: var(--cat); }
 .cfg-tile[class*="cat-"] { --tech-icon: var(--cat); }
 
@@ -4471,16 +4456,17 @@ html[data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: r
 .evo-sum > .lgr-row[data-evok]:has(.lgr-warn)::before { background: #ff8a6b; }
 .evo-sum .lgr-row[data-evok] .lgr-v.lgr-warn { color: var(--text); }
 .evo-mode { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 4px 0 2px; padding: 4px; border: 1px solid var(--border); border-radius: 16px; background: rgba(0,0,0,.22); }
-.evo-pg-btn.evo-mode-opt { min-height: 46px; padding: 8px 4px; text-align: center; border-color: transparent; background: transparent; }
+.evo-mode .evo-pg-btn.evo-mode-opt { min-height: 46px; padding: 8px 4px; text-align: center; border-color: transparent; background: transparent; box-shadow: none; transform: none; }
 .evo-mode-opt b { display: block; font-size: 12.5px; font-weight: 750; line-height: 1.25; overflow-wrap: break-word; }
 .evo-pg-btn.evo-mode-opt small { display: none; }
-.evo-mode-opt[aria-checked="true"] { border-color: var(--evolution-rim); background: var(--evolution-tint-strong);
-  box-shadow: none; }
+/* beats the shared hover; Glass too (owner 12.12) */
+.evo-mode .evo-pg-btn.evo-mode-opt[aria-checked="true"] { border-color: var(--evolution-accent); background: var(--evolution-tint-strong);
+  box-shadow: inset 0 0 0 1px var(--evolution-accent); }
 .evo-mode-sub { grid-column: 1 / -1; padding: 4px 8px 2px; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
 @media (prefers-reduced-motion: reduce) { .evo-sum > .lgr-sec-t::before { animation: none; } }
 html[data-asb-theme="light"] .evo-mode { background: rgba(16,24,32,.04); }
-html[data-asb-theme="light"] .evo-pg-btn.evo-mode-opt { background: transparent; }
-html[data-asb-theme="light"] .evo-mode-opt[aria-checked="true"] { background: #fff; box-shadow: 0 1px 3px rgba(16,24,32,.12); }
+html[data-asb-theme="light"] .evo-mode .evo-pg-btn.evo-mode-opt { background: transparent; }
+html[data-asb-theme="light"] .evo-mode .evo-pg-btn.evo-mode-opt[aria-checked="true"] { background: #fff; box-shadow: inset 0 0 0 1px var(--evolution-accent), 0 1px 3px rgba(16,24,32,.12); }
 .evo-ask { margin: 10px 0 2px; padding: 10px; border-radius: 12px; border: 1px solid var(--evolution-rim); background: var(--evolution-tint); }
 .evo-ask-t { font-size: 14px; font-weight: 750; line-height: 1.35; color: var(--evolution-ink); overflow-wrap: break-word; }
 .evo-ask-v { margin-top: 3px; font-size: 12px; color: var(--text-secondary); overflow-wrap: break-word; }
@@ -4525,6 +4511,83 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .x4-why { color: var(--text-secondary); }
 .cfg-x4-extra { margin-top: 8px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .cfg-x4-extra:empty { display: none; }
+/* Goals and Changed (owner 12.12): compact tiles and lines. */
+.xp-lead { margin: 2px 2px 10px; font-size: 12.5px; line-height: 1.45; }
+.xp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
+.xp-tile { position: relative; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 9px; align-items: center; text-align: start;
+  min-width: 0; padding: 11px 11px 10px; border-radius: 16px; border: 1px solid var(--border); background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.015));
+  color: var(--text); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: border-color .18s ease, background-color .18s ease, transform .12s ease; }
+.xp-tile:active { transform: scale(.98); }
+.xp-tile, .xp-detail { --xp: var(--accent); }
+[data-x1="battery"] { --xp: #63daa3; } [data-x1="smooth"] { --xp: #c6a3f5; } [data-x1="games"] { --xp: #ff6464; } [data-x1="sound"] { --xp: #ff7aa2; } [data-x1="night"] { --xp: #8ea2ff; } [data-x1="care"] { --xp: #f0cd4e; } [data-x1="online"] { --xp: #4cd3e8; } [data-x1="video"] { --xp: #ffa94d; } [data-x1="swift"] { --xp: #b3d65a; } [data-x1="geek"] { --xp: #ff5fe0; } [data-x1="balance"] { --xp: #a7b7c6; } [data-x1="stock"] { --xp: #b1b6bc; }
+.xp-ico { grid-row: 1 / 3; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 11px; color: var(--xp);
+  background: color-mix(in srgb, var(--xp) 14%, transparent); }
+.xp-ico svg { width: 20px; height: 20px; }
+.xp-t { font-weight: 760; font-size: 13.5px; line-height: 1.2; overflow-wrap: anywhere; }
+.xp-s { font-size: 11px; line-height: 1.3; color: var(--text-secondary); overflow-wrap: anywhere; }
+.xp-b { grid-column: 1 / -1; justify-self: start; margin-top: 8px; padding: 2px 8px; border-radius: 99px; font: 650 10.5px/1.35 var(--sans);
+  color: var(--xp); background: color-mix(in srgb, var(--xp) 12%, transparent); }
+.xp-b.is-0 { color: var(--text-tertiary); background: transparent; border: 1px solid var(--border); }
+.xp-b.is-ok { color: #7dffc4; background: rgba(46,214,140,.18); }
+.xp-tile.is-on { border-color: rgba(96,242,178,.5); }
+.xp-tile.is-open { border-color: var(--xp); background: linear-gradient(160deg, color-mix(in srgb, var(--xp) 16%, transparent), rgba(255,255,255,.02));
+  box-shadow: inset 0 0 0 1px var(--xp); }
+.xp-detail { grid-column: 1 / -1; padding: 12px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--xp) 40%, var(--border));
+  background: rgba(255,255,255,.035); }
+.xp-detail > .bfx-desc { margin: 0 0 4px; }
+.xp-chs { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 0; }
+.xp-ch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.35; }
+.xp-ch:last-child { border-bottom: 0; }
+.xp-ch-n { color: var(--text); font-weight: 620; overflow-wrap: anywhere; }
+.xp-ch-v { text-align: end; color: var(--text-secondary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; max-width: 52vw; }
+.xp-ch-v s, .xg-v s { color: var(--text-tertiary); text-decoration-thickness: 1px; }
+.xp-ch-v b, .xg-v b { color: var(--xp, var(--accent)); font-weight: 700; }
+.xp-ch small { grid-column: 1 / -1; color: #ffd27a; font-size: 10.5px; }
+.xp-ch.is-off, .xp-ch.is-kept { opacity: .55; }
+.xp-led .bfx-head { gap: 10px; } .xp-led .bfx-titles { flex: 1 1 auto; min-width: 0; }
+.xp-when { font-size: 11px; color: var(--text-tertiary); margin-top: 1px; }
+.xp-back { flex: 0 0 auto; min-height: 34px; padding: 6px 12px; }
+.xp-det { margin-top: 8px; } .xp-det summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
+.xg-hero { padding: 12px 14px; }
+.xg-top { display: flex; align-items: center; gap: 11px; }
+.xg-num { font: 800 32px/1 var(--sans); color: var(--accent); font-variant-numeric: tabular-nums; }
+.xg-lbl { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 1.35; color: var(--text-secondary); }
+.xg-all { flex: 0 0 auto; min-height: 34px; padding: 6px 11px; font-size: 12px; }
+.xg-chips { display: flex; gap: 6px; margin-top: 11px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.xg-chips::-webkit-scrollbar { display: none; }
+.xg-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 99px; border: 1px solid var(--border);
+  background: transparent; color: var(--text-secondary); font: 650 11.5px/1.2 var(--sans); cursor: pointer; }
+.xg-chip b { font-weight: 800; color: var(--cat, var(--accent)); }
+.xg-chip.is-on { color: var(--text); border-color: var(--cat, var(--accent)); background: color-mix(in srgb, var(--cat, var(--accent)) 16%, transparent); }
+.xg-sec { display: block; padding: 10px 10px 10px; margin: 0 !important; min-height: 0 !important; }
+.xg-sec > .xg-row:last-child, .xg-sec > .xg-full:last-child { margin-bottom: 0; }
+.xg-h { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font: 760 11px/1.3 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--cat); }
+.xg-h::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--cat); box-shadow: 0 0 8px var(--cat); }
+.xg-h b { margin-inline-start: auto; color: var(--text-tertiary); font-weight: 700; }
+.xg-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 12px; cursor: pointer; border: 0;
+  background: rgba(255,255,255,.028); margin-bottom: 4px; -webkit-tap-highlight-color: transparent; transition: background-color .15s ease; }
+.xg-row:active { background: rgba(255,255,255,.06); }
+.xg-row.is-open { background: color-mix(in srgb, var(--cat) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 38%, transparent); }
+.xg-ico { flex: 0 0 auto; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; color: var(--cat);
+  background: color-mix(in srgb, var(--cat) 15%, transparent); }
+.xg-ico svg { width: 18px; height: 18px; }
+.xg-tx { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+.xg-n { font-weight: 680; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.xg-v { font-size: 11.5px; color: var(--text-secondary); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.xg-v b { color: var(--cat); }
+.xg-back { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); background: transparent; color: var(--text-secondary);
+  font-size: 17px; line-height: 1; cursor: pointer; }
+.xg-back:disabled { opacity: .4; }
+.xg-full { margin: 0 0 6px; }
+html:root[data-asb-glass="1"] .xg-row { background: rgba(255,255,255,.045); }
+html[data-asb-theme="light"] .xp-tile, html[data-asb-theme="light"] .xp-detail { background: #fff; box-shadow: 0 1px 3px rgba(16,24,32,.08); }
+html[data-asb-theme="light"] .xg-row { background: rgba(16,24,32,.035); }
+html:root[data-asb-glass="1"] .xp-tile, html:root[data-asb-glass="1"] .xp-detail { background: linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,.02)), var(--glass-control);
+  border-color: var(--glass-border, rgba(255,255,255,.14)); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); }
+html:root[data-asb-glass="1"] .xp-tile.is-open { border-color: var(--xp); }
+html[data-asb-theme="light"] .xp-ico, html[data-asb-theme="light"] .xp-b:not(.is-0), html[data-asb-theme="light"] .xp-ch-v b, html[data-asb-theme="light"] .xg-v b { color: color-mix(in srgb, var(--xp, var(--accent)) 62%, #000); }
+[data-x1="geek"].xp-tile { background: linear-gradient(150deg, rgba(255,95,224,.14), rgba(124,92,255,.1) 55%, rgba(255,255,255,.015)); }
+html[data-asb-effects="reduced"] .xp-tile, html[data-asb-effects="reduced"] .xp-detail { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .cfg-x4-extra .bfx-btn { width: 100%; }
 /* test38: My Android tweaks, compact. Fields never touch: 8px between every control. */
 #rdOt > .bfx-actions { margin-top: 10px; }
@@ -4857,6 +4920,7 @@ html[data-asb-theme="light"] .kernel-state.bad { color:#b3261e; }
 .thm-t b { display:block; font-size:20px; color:#f4f6f7; } .thm-t i { display:block; height:4px; border-radius:2px; margin-top:6px; }
 .thm-chips span { display:inline-block; margin:0 6px 6px 0; padding:3px 8px; border-radius:9px; background:rgba(255,120,60,.14); color:#ffb08a; font-size:12px; overflow-wrap:anywhere; }
 .thm-h { font-size:13px; font-weight:700; color:#cfd6d8; margin:12px 0 6px; } .thm-spark svg { width:100%; height:46px; display:block; }
+.thm-hdr { font-size:12px; line-height:1.35; } .thm-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .cfg-profile-copy { color:rgba(231,234,238,.62); font-size:12px; line-height:1.42; margin:0 0 13px; }
 .cfg-profile-name { display:block; width:100%; box-sizing:border-box; min-height:45px; padding:11px 12px; color:#f5f7f7; background:#000; border:1px solid rgba(44,214,173,.28); border-radius:12px; outline:none; font:inherit; }
 .cfg-profile-name:focus { border-color:#2cd6ad; box-shadow:0 0 0 3px rgba(44,214,173,.12); }
@@ -6038,14 +6102,7 @@ html[data-asb-theme="light"] .cfg-profile-sheet {
 .asb-ufo-defs { position:absolute; pointer-events:none; overflow:hidden; }
 body.ufo-flying .logo-glyph { opacity: 0; }
 
-/* ── fix168: Home and Settings as full as Monitor ─────────────────────────────────────────
- * Monitor ends just above the tab bar; Home and Settings stopped a hundred pixels short and
- * read as unfinished. Each profile card now says what the profile is for and, once the drain
- * meter has measured it, what it costs with the screen on and off; each category tile says
- * what is inside and how much of it is switched on. The heights are not tuned for one phone:
- * asbFitPages measures the free space between the content and the tab bar on every resize
- * and gives it to the cards (--pbtn-h) and tiles (--cfg-tile-h), within limits, so a dense
- * 360-wide screen and a 440-wide one both end at the same place. */
+/* ── fix168: */
 .pbtn { min-height: var(--pbtn-h, 72px); padding: 12px 16px; gap: 14px; }
 .pbtn .pico { width: 52px; height: 52px; border-radius: 16px; }
 .pbtn .pico .tech-icon { width: 26px; height: 26px; }
@@ -7047,15 +7104,7 @@ html[dir="rtl"] .asb-boot-progress > i { transform-origin:right center; }
   .asb-boot-ufo { background:Canvas !important; color:CanvasText !important; box-shadow:none; }
   .asb-boot-progress > i { background:Highlight !important; box-shadow:none; }
 }
-/* dev18: the hand-off from the boot preview to the home screen.
- *
- * The spinning sphere itself - orbits, frames, pod and saucer, as one block - flies into the
- * header and becomes the header logo, which is the same sphere (see .logo-c). Only the core's
- * own transform is animated: its orbits keep their CSS rotation and the pod keeps its pulse,
- * so nothing inside snaps. The warp state fades the preview's text with opacity; the backdrop
- * layer is faded by the flight itself. While the core is in the air the home header's sphere
- * waits invisible, then the two cross-fade in place with their rotation phase locked. The
- * reduced-motion branch never enters this path; the old opacity fade (is-leaving) remains. */
+/* dev18: */
 .asb-boot-warp .asb-boot-grid, .asb-boot-warp .asb-boot-scan, .asb-boot-warp .asb-boot-kicker,
 .asb-boot-warp .asb-boot-brand, .asb-boot-warp .asb-boot-status, .asb-boot-warp .asb-boot-progress,
 .asb-boot-warp .asb-boot-count {
@@ -7184,14 +7233,7 @@ html.asb-fit-c2 .cfg-tile-ico .tech-icon { width:22px; height:22px; }
 html.asb-fit-c2 .cfg-tile-name { font-size:13px; }
 html.asb-fit-c2 .cfg-tile-desc { min-height:2.5em; margin-top:4px; font-size:9.5px; line-height:1.25; }
 html.asb-fit-c2 .cfg-tile-foot { gap:5px; padding-top:6px; }
-/* Settings in AMOLED and Liquid Glass, side by side (owner 04.12). AMOLED tiles were washed in
-   their hue from corner to corner (olive, maroon, amber slabs) while Glass keeps the hue near
-   the top and lets the body go dark: AMOLED now does the same on black. The "N / M" meters
-   were white in one theme and fully coloured in the other: both now read white with a hint of
-   the category. The Evolution and Infirmary halos spread under the row at different strengths
-   next to a Configs button with none: both are now the same short glow. A tool button's icon
-   takes its button's colour, and the sound button is teal while sounds are on (pink only when
-   they are off), instead of a pink frame around a teal speaker. Light is left as it is. */
+/* Settings in AMOLED and Liquid Glass, side by side (owner 04.12). */
 html:not([data-asb-theme="light"]):not([data-asb-glass="1"]) .cfg-tile {
   background:linear-gradient(160deg,color-mix(in srgb,var(--cat,var(--accent)) 13%,transparent),color-mix(in srgb,var(--cat,var(--accent)) 4%,transparent) 52%,transparent 82%),rgba(255,255,255,.02);
   border-color:color-mix(in srgb,var(--cat,var(--accent)) 26%,var(--border));
@@ -7287,6 +7329,10 @@ html:root[data-asb-glass="1"] .evo-pg-btn.evo-ask-yes {
 }
 html:root[data-asb-glass="1"] .evo-pg-btn.stop { background: linear-gradient(135deg, rgba(255,120,100,.14), rgba(255,255,255,.02)), var(--glass-control) !important; border-color: rgba(255,156,143,.6) !important; }
 html:root[data-asb-glass="1"] .evo-pg-btn.armed { border-color: #ffcf8a !important; }
+html:root[data-asb-glass="1"] .evo-mode .evo-pg-btn.evo-mode-opt { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+html:root[data-asb-glass="1"] .evo-mode .evo-pg-btn.evo-mode-opt[aria-checked="true"] {
+  background: linear-gradient(135deg, var(--evolution-tint-strong), rgba(255,255,255,.04)), var(--glass-control) !important;
+  border-color: var(--evolution-accent) !important; box-shadow: inset 0 0 0 1px var(--evolution-accent), inset 0 1px 0 var(--glass-highlight) !important; }
 html:root[data-asb-glass="1"] #cfgActionsRow .cfg-backup.cfg-evolution-btn {
   background: linear-gradient(135deg, var(--evolution-tint-strong), rgba(255,255,255,.03) 64%), var(--glass-wash), var(--glass-surface) !important;
   border-color: var(--evolution-rim) !important;
@@ -8631,16 +8677,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
 </div>
 
 <script>
-/* webui-perf N4: the WebUI's own error journal.
- *
- * An error on a tester's phone left no trace: there was no global handler, and about 180
- * empty catch blocks swallowed what they caught. Script errors and unhandled promise
- * rejections are now recorded here, and so is everything those catch blocks catch
- * (asbCaught). A record is the time, the page, a short tag, the place (function and line) and
- * the error's own text - never command output, never a path (a path in a message becomes
- * <path>). Repeats of one place and text add to a count instead of a new line. The last 50
- * records stay in this WebView's storage; asbdiag gets them when it is started from the WebUI
- * (asbUiHealthCmd). */
+/* webui-perf N4: */
 const ASB_UI_ERR_KEY = 'asb_ui_errlog_v1', ASB_UI_ERR_MAX = 50;
 const _asbUiErr = { n: 0, caught: 0, tags: Object.create(null), log: [], saveT: 0 };
 try {
@@ -9066,15 +9103,7 @@ function renderStaticTechIcons() {
   });
 }
 
-/* V66: background reads after the first frame, one at a time, never under a finger.
- *
- * A root call blocks this page for its whole run (a new root shell plus the command), and
- * an opening used to start three of them before the home screen could reach the display:
- * the Zygisk header, the first Live pass and, 1.2 s in, a dumpsys audio look. A browser
- * model of the opening (4x CPU, each call blocking as the bridge does) put 270 ms of
- * blocked thread before the first frame. These reads now wait for the first frame of the
- * revealed home screen, run in priority order with a gap between them, and step aside
- * while the user is touching the screen. What they read and how often is unchanged. */
+/* V66: */
 let _asbFirstFrameDone = null;
 const asbFirstFrame = new Promise(function (resolve) { _asbFirstFrameDone = resolve; });
 setTimeout(function () { _asbFirstFrameDone(); }, 2500);
@@ -9118,14 +9147,7 @@ let _asbLater = [], _asbLaterBusy = false, _asbLaterSeq = 0;
 function asbPageBusy() {
   try { return !!(_liveOpen || _cfgOpen || _rpOpen || _deviceOpen || _zygiskOpen); } catch (e) { return false; }
 }
-/* A calm page stops its looping decorations. 53 infinite animations (status pulses, glows,
- * scanners) keep WebView compositing every frame while the page just sits open; field reports
- * show the root manager hosting this WebUI among the costliest screen-on apps (about 4 W on an
- * Ace 6, above YouTube). Five minutes without a touch, scroll or key pauses them; the next input
- * resumes them where they stopped. Loading scenes keep moving: they are what the wait looks like.
- * test38: one minute, not five. A boot capture had the manager 618 s on screen in the first hour
- * at ~4.3 W, a third of its frames with 8 ms+ of GPU work; a page read without touching it is
- * still and the first touch brings the motion back. */
+/* A calm page stops its looping decorations. */
 const ASB_REST_MS = 60000;
 /* test42: a visible progress scene holds rest off, 5 min at most (asbdiag ring/bar/UFO froze). */
 const ASB_REST_HOLD_POLL_MS = 3000;
@@ -9376,16 +9398,7 @@ function asbApplyDirection(lang) {
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 
-/* A stored choice wins over the device language.
- *
- * Guessing from navigator.language is the right default and the wrong final answer: a
- * German user asked for English and had no way to say so, because the only input the
- * chooser took was a system setting they did not want to change for one app. The device
- * language stays the default for anyone who never opens the picker.
- *
- * Stored in localStorage rather than a file because the language has to be known before
- * the first paint, and reading a file needs run(), which is async - the page would render
- * in the wrong language and then swap, which is the flicker this avoids. */
+/* A stored choice wins over the device language. */
 const ASB_LANG = (function() {
   try {
     var saved = null;
@@ -10219,18 +10232,7 @@ function profilePaintFrame() {
   return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
-/* asbsplash1: seconds left until the asbdiag log is ready.
- *
- * The estimate is this phone's own: the helper records how long each finished WebUI asbdiag
- * took (the last five, in module data) and diag-start answers with their median - est=,
- * est_runs= - or the 40 s default before the first run (the owner's OnePlus 15 took 39 s).
- * While the run goes on, diag-status counts the report's section headers already written
- * (sections=) against the last full report's (est_sections=): the share of sections still to
- * come, times the usual length, is a second view of what is left, trusted more as the run
- * advances. When the estimate runs out the reel stops on "almost done", never below zero.
- *
- * The count does not need this thread: the reel of lines moves by one composited steps()
- * animation, so a synchronous status call in progress cannot hold a number on the screen. */
+/* asbsplash1: */
 const DAW_ETA_DEFAULT_S = 40;
 const DAW_ETA_LINE_PX = 20;
 let _dawEta = null;
@@ -10576,14 +10578,7 @@ async function haptic() {
   try { if (navigator.vibrate) navigator.vibrate(18); } catch(e) {}
 }
 
-/* webui-perf S4: Home from a saved snapshot. After every fresh read Home keeps a short
- * snapshot in localStorage - the profile, the Smart line (the state values it is built from)
- * and the drain figures on the cards, which keep the page language they were written in - and the next start paints it as soon as the strings
- * are in, instead of grey placeholders until the first root read. The rules that keep it
- * honest: a part older than a day is not shown, a snapshot of another module version or
- * another WebUI build is not shown, and while it is on screen the profile cards and the
- * profile button do nothing (aria-disabled); the first fresh read replaces it and gives
- * them back. Apart from those figures only machine values are kept, never translated text. */
+/* webui-perf S4: */
 const HOME_SNAP_KEY = 'asb_home_snapshot', HOME_SNAP_MAX_MS = 86400000;
 const _homeSnap = { shown:false, fresh:false, painting:false, last:Object.create(null) };
 function homeSnapTag() {
@@ -10816,13 +10811,7 @@ function profileDetailsIntentGroup(key) {
   if (/^(NET_|WIFI_)/.test(key)) return 'network';
   return 'ux';
 }
-/* PD (owner, 06.12.2026): the active-profile window says what the profile does now, in plain
- * words. Smart gets "Smart right now" (PD1: the situation, where its settings come from, the
- * phone state, heat, charging) and its lever powers (PD2); the other profiles get "What this
- * profile is doing now" (PD6) from the rows the window already shows. Everything the window
- * showed before is still there: the counters (now buttons that open the log with that filter,
- * PD4), the explanation (two lines at once, PD3), the live rows, the profile settings and the
- * write and check log. Read-only: opening or refreshing changes nothing. */
+/* PD (owner, 06.12.2026): */
 const PD_MARK_STATE = '__ASB_SMART_STATE__', PD_MARK_AUTH = '__ASB_SMART_AUTHORITY__';
 function profileDetailsKv(text) {
   const kv = {};
@@ -11212,18 +11201,7 @@ const asbUiFrame = {
     });
   }
 };
-/* webui-perf N1 (B1): the jank detector measures frames, not the gaps between frame requests.
- *
- * It compared each asbUiFrame.request frame with the previous REQUEST, so any pause of 80 ms
- * to 1 s between two pieces of UI work counted as a slow frame, three of them in a row turned
- * the look to "reduced" (no blur, no shadows) and nothing ever turned it back: three ordinary
- * tab taps 600 ms apart were enough, on frames that all took 17 ms.
- *
- * Now UI work opens a short sample: the detector asks for 30 consecutive frames itself and
- * compares each with the one just before it. An interval in which a root bridge call ran is
- * not counted - ksu.exec holding the thread is a known wait, not a weak phone. 8 slow frames
- * (over 80 ms) out of 30 make the look reduced; the full look comes back after 20 s with no
- * slow frame, checked by one sample when that time is up. OS reduced motion stays in charge. */
+/* webui-perf N1 (B1): */
 const asbJank = {
   WINDOW: 30, NEED: 8, SLOW_MS: 80, QUIET_MS: 20000, GAP_MS: 1500,
   on: false, frames: 0, seen: 0, slow: 0, last: 0, epoch: -1, endAt: -1e9, lastSlowAt: -1e9,
@@ -11388,24 +11366,7 @@ function livePollTrack(signature, visible, prime, success) {
   _livePollMeta.nextDelay = 5000;
   return false;
 }
-/* webui-perf P2: Monitor as a stream.
- *
- * Every Monitor refresh used to start a new root shell (ksu.exec, holding the page while it
- * ran) - twelve a minute at the 5 s pace. Where the manager has ksu.spawn, one shell now runs
- * for about a minute: it sleeps the interval, reads the same parts the timed pass reads
- * (state, drain meter, learner, status, recovery, LPM, GPU clock; the ROM snapshot on Battery,
- * Balanced and Performance at most every 10 s, refreshed every 60 s), prints them with the
- * batch markers and a frame line, and repeats. The page paints each frame as it arrives -
- * no shell start, no blocked thread. The pace is the timed pass's: 5 s after a change, then
- * 10, 15 and 20 s while nothing moves. The first pass on opening stays a plain read (it also
- * reads the one-time parts); the stream starts after it and is started again while Monitor
- * stays open.
- *
- * Stopping: the page cannot kill a shell, so the loop checks a flag file before every step and
- * ends by itself after 60 s. Closing Monitor, hiding the WebUI or switching to Stock removes
- * the flag (one spawned rm); a WebUI killed by the system leaves a loop that finishes its
- * minute. A stream that brings no frame in time (a manager without streaming, no awk) is not
- * tried again this session; the timed reads carry on as before. */
+/* webui-perf P2: */
 const LV_STREAM_BUDGET_S = 60, LV_STREAM_QUIET_MS = 25000, LV_STREAM_FIRST_MS = 12000;
 const _lvStream = { on: false, seq: 0, token: '', flag: '', buf: '', run: 0, frames: 0, used: 0, starts: 0,
   restarts: 0, stops: 0, ends: 0, off: false, startAt: 0, lastAt: 0, pending: null, waitT: 0, profile: '' };
@@ -11588,17 +11549,7 @@ function closeLivePage() {
   asbUiFrame.request(asbFitPages);
 }
 
-/* Back gesture inside the WebUI (fix159).
- *
- * The root manager's WebView goes back through the page history and closes the WebUI only
- * when there is none - and this page never made any, so the back gesture left the WebUI from
- * a settings category, from Monitor and from any open window. Each level on screen now owns
- * one history entry: a page other than Home, a category inside Settings, every open window,
- * the log report (fix197 - it opened over a page and still swallowed the gesture).
- * Back closes the top one - a window, then the category (to the Settings hub), then the page
- * (to Home) - and only on Home, with nothing left, does the gesture leave the WebUI. Levels
- * opened or closed by a tap, a swipe or a tab keep the history in step (navSync), so the next
- * back always does the next visible thing. */
+/* Back gesture inside the WebUI (fix159). */
 const NAV_OVERLAYS = [
   { id: 'logMenu',          close: function () { asbCloseLogMenu(); } },
   { id: 'liveDrainSheet',   close: function () { liveDrainClose(); } },
@@ -11832,13 +11783,7 @@ async function lvMeterPoll(force) {
     lvMeterApply((r && r.stdout) || '', false);
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
-/* fix287: the Monitor opened with its battery card missing for seconds. The WebView is a new
- * page on every visit, so there was no reading to paint until three root shells (the drain
- * meter, the governor batch and the ROM snapshot) had run one after another, each blocking
- * the page. The last readings are kept for the next visit (30 minutes at most, this viewer
- * only): the card is drawn from them at once, dimmed until the first fresh reading replaces
- * them. Counters that measure between two reads (CPU busy, the thermal trend) are not
- * restored, so a stale value can never become half of a fresh measurement. */
+/* fix287: */
 const LV_MON_CACHE_KEY = 'asb_monitor_cache';
 const LV_MON_CACHE_MAX_MS = 1800000;
 const _lvMonCache = { t: 0, meter: '', rom: null, tiles: null, smart: null, loaded: false };
@@ -12064,13 +12009,7 @@ function lvOnTip(fig) {
   if (kind === 'meter') return T('lv_drain_on_avg_tip', 'Average screen-on drain of this profile: %s min measured.').replace('%s', mins);
   return T('lv_drain_on_profile_tip', 'Latest recorded screen-on drain for this profile: %s min.').replace('%s', mins);
 }
-/* buildfix43: a mature since-boot figure for the active profile wins over a stored sample that
- * predates this boot (or over the all-time average). buildfix32 put the profile's sample first
- * so the first minutes after a boot do not show a one-step guess; but that "latest session"
- * could be the 123-minute session from before the reboot, and it stayed on the card and the
- * Monitor an hour later while this boot had long been measured. A session recorded during this
- * boot still wins: the boot meter is phone-wide and may include another profile's time.
- * Mature = 15 min with the screen on and 2 % of drop since boot. */
+/* buildfix43: */
 function lvBootMature(profile) {
   const b = typeof lvBootBasis === 'function' ? lvBootBasis(profile) : _lvMeter.boot;
   /* The profile's own total must hold three battery-level steps over half an hour: two steps
@@ -12380,16 +12319,7 @@ function liveDrainClose() {
   m.hidden = true;
   m.setAttribute('aria-hidden', 'true');
 }
-/* Every Monitor tile explains itself (fix168): a tap opens what the number is, where it comes
- * from and what is normal. Stock fills the same nine tiles with ROM readings, so the
- * explanation follows what the tile shows on the current profile, not the tile's position.
- * The eight Smart-banner items (slot, confidence, lean, load, basis, heat, trend, LPM)
- * open the same sheet (fix172), and so do the eight Stock-banner items (fix177).
- *
- * fix177: the words a tile can show are not written into the texts any more - "idle, light,
- * medium, heavy or gaming" sat under a tile reading "средняя" in every language. A text names
- * them through {placeholders} that lviFill() replaces with the tile's own strings, so the
- * sheet and the tile cannot drift apart again. */
+/* Every Monitor tile explains itself (fix168): */
 /* Smart records in words (fix186): the Basis tile and its sheet. */
 function lvRecCtxName(ctx) {
   const d = { off_night: 'night, screen off', off_day: 'day, screen off',
@@ -14395,27 +14325,29 @@ async function pdnsExclude() {
  * and the app card. A preset only sets existing ASB settings, one by one, through cfgSet (the
  * normal save path with its own apply and read-back); runtime/asb_goal_presets.sh remembers
  * "value before -> value set" so one button gives it back. No timer, no polling. */
-/* X1. Why each value (also in docs/README.advanced.md, "Goal presets"):
- * battery: Smart leans to battery (smart_goal 50) and the prime-core lift rests; the media
- *   guard holds the GPU for long video; the vendor CPU unlock stays off; Wi-Fi sleeps between
- *   packets with the screen off and scans less; Doze "moderate" (not the strict levels that can
- *   delay messages); GPS and Google services trimmed lightly; LTPO lowers the rate at rest and
- *   in video without forcing the peak on touch; LTE instead of 5G with the screen off; Auto
- *   Battery with Battery Saver at its low level; game cooling and the battery guard stay on.
- *   Left out on purpose: strict trims, freezing Google services and wakelock actions (they can
- *   break notifications or apps), a CPU ceiling (slower work keeps the chip awake longer) and
- *   the modem night idle (it needs the radio master switch the user chooses).
- * smooth: the existing Smooth animation preset (1.25x window and transition, 1x animator);
- *   Smart leans to responsiveness and may lift the prime core; MGLRU fully on with one second of
- *   protection for the apps just used (the kernel docs' value against reload freezes); LTPO
- *   with the panel maximum on touch; the media guard off so long videos are not held back.
- * sound: LDAC at its highest quality and sample rate, the high-quality resampler, and the DSP's
- *   true-peak limiter and DC protection on. Left out: the DAC Hi-Fi path (no headphone jack on
- *   the phones it was built for), volume steps and the audio profile (taste, not quality).
- * games: game cooling and the Battery-profile game guard step back, no CPU ceiling, heat
- *   handling stays on Smart (the vendor's thermal protection always stays), Smart leans to
- *   responsiveness with the prime-core lift, Wi-Fi power save "Live" (off while a game is in
- *   front; Off where Live is not offered), and charging pauses in games where the probe passed.
+/* X1. Why each value (docs/README.advanced.md, "Goal presets"):
+ * battery: Smart leans to battery, the prime lift rests, Wi-Fi sleeps with the screen off, Doze
+ *   "moderate" (strict levels can delay messages), light GPS/Google trims, LTPO at rest, LTE with
+ *   the screen off, Auto Battery on. Left out: strict trims, freezing Google services, a CPU cap.
+ * smooth: the Smooth animation preset, Smart leans to responsiveness, MGLRU with one second of
+ *   protection for the apps just used, LTPO peak on touch, the media guard off.
+ * games: game cooling and the game guard step back, no CPU ceiling, heat stays on Smart (vendor
+ *   thermal protection always stays), Wi-Fi power save Live, charging pauses in games.
+ * sound: LDAC at its best quality and rate, the high-quality resampler, true-peak and DC guards.
+ * night: Doze "night", the quiet night window with charging, LTE and Wi-Fi sleep with the screen
+ *   off, GPS trimmed; nothing that delays alarms.
+ * care: night charging with the 80 percent limit at night and the heat pause; slower wear, the
+ *   battery is still full by the alarm.
+ * online: Wi-Fi power save Live (Off where not offered), smart TX queue, MTU probing, leave a weak
+ *   Wi-Fi, per-network settings, RPS on all cores; steadier calls and streams.
+ * video: LTPO matches the video rate, the media guard holds the GPU, the high-quality resampler
+ *   and the true-peak limiter.
+ * swift: 0.5x animations, no blur, LTPO peak on touch, the prime lift; snappier, a bit more power.
+ * geek: everything at its maximum for those who want it: Smart fully on speed, the vendor CPU
+ *   ceiling always lifted, no ASB caps or game cooling, 0.5x animations, touch rate extreme
+ *   (experimental, skipped where the probe failed), best audio and network. Vendor thermal
+ *   protection always stays; costs battery and warmth.
+ * balance: every key the presets touch back to ASB's default.
  * stock: every row of the Changed page back to its stock value (X3). */
 const X1_SETS = {
   battery: { icon:'battery', v:[['smart_goal','50'], ['heavy_prime_escape','0'], ['smart_media_guard','1'], ['cpu_vendor_unlock','off'],
@@ -14424,9 +14356,23 @@ const X1_SETS = {
     ['auto_battery_saver','1'], ['cool_gaming','1'], ['bat_suppress_gaming','1']] },
   smooth: { icon:'anim_speed', v:[['anim_window','7'], ['anim_transition','7'], ['anim_animator','6'], ['smart_goal','-50'], ['heavy_prime_escape','1'],
     ['mglru_mode','on'], ['kernel_mglru_min_ttl','1000'], ['ltpo_force','1'], ['ltpo_peak_force','1'], ['smart_media_guard','0']] },
-  sound: { icon:'headphones', v:[['bt_ldac_quality','max'], ['bt_ldac_rate','max'], ['audio_resampler','high'], ['dsp_true_peak','1'], ['dsp_dc_protect','1']] },
   games: { icon:'thermal_point', v:[['cool_gaming','0'], ['bat_suppress_gaming','0'], ['perf_ceiling_pct','100'], ['sustained_temp_mode','smart'],
     ['heavy_prime_escape','1'], ['smart_goal','-50'], ['wifi_powersave',['live','off']], ['charge_pause','game']] },
+  sound: { icon:'headphones', v:[['bt_ldac_quality','max'], ['bt_ldac_rate','max'], ['audio_resampler','high'], ['dsp_true_peak','1'], ['dsp_dc_protect','1']] },
+  night: { icon:'quiet_moon', v:[['doze_level','night'], ['night_quiet_enable','1'], ['night_quiet_charge','1'], ['net_screen_off_lte','1'],
+    ['wifi_powersave','screen_off'], ['gnss_trim','1']] },
+  care: { icon:'charge_night', v:[['night_charge_enable','1'], ['charge_limit_mode','night'], ['charge_limit_pct','80'], ['night_quiet_charge','1'], ['charge_pause','heat']] },
+  online: { icon:'network', v:[['wifi_powersave',['live','off']], ['net_txqueue','smart'], ['net_mtu_probing','on'], ['net_wifi_leave','weak'],
+    ['net_per_network','1'], ['net_rps','all']] },
+  video: { icon:'ltpo_video', v:[['ltpo_force','1'], ['ltpo_video','1'], ['smart_media_guard','1'], ['audio_resampler','high'], ['dsp_true_peak','1']] },
+  swift: { icon:'prime_lift', v:[['anim_window','2'], ['anim_transition','2'], ['anim_animator','6'], ['disable_blur','1'], ['ltpo_force','1'],
+    ['ltpo_peak_force','1'], ['heavy_prime_escape','1']] },
+  geek: { icon:'atom', v:[['smart_goal','-100'], ['cpu_vendor_unlock','always'], ['perf_ceiling_pct','100'], ['sustained_temp_mode','smart'], ['heavy_prime_escape','1'],
+    ['cool_gaming','0'], ['bat_suppress_gaming','0'], ['anim_window','2'], ['anim_transition','2'], ['anim_animator','6'], ['disable_blur','1'],
+    ['ltpo_force','1'], ['ltpo_peak_force','1'], ['smart_media_guard','0'], ['touch_report_rate','extreme'], ['mglru_mode','on'],
+    ['kernel_mglru_min_ttl','1000'], ['app_freezer','on'], ['bt_ldac_quality','max'], ['bt_ldac_rate','max'], ['audio_resampler','high'],
+    ['dsp_true_peak','1'], ['dsp_dc_protect','1'], ['wifi_powersave',['live','off']], ['net_txqueue','smart'], ['net_mtu_probing','on'], ['net_rps','all']] },
+  balance: { icon:'balanced', v:null },
   stock: { icon:'switches', v:null }
 };
 /* S4 memory profiles from existing memory settings; null = ASB's default for that key.
@@ -14468,7 +14414,8 @@ function x1Fits(it, v) {
  * and no preset set it). hidden: not available on this phone, shown and never written. */
 function x1Rows(set, id) {
   const led = _x1.led[set], lr = (led && led.rows) || {}, out = [];
-  const pairs = (set === 'goals' && id === 'stock') ? x3Items().map(function (it) { return [it.key, String(x3Base(it))]; }) : X1_ALL[set][id].v;
+  let pairs = (set === 'goals' && id === 'stock') ? x3Items().map(function (it) { return [it.key, String(x3Base(it))]; }) : X1_ALL[set][id].v;
+  if (set === 'goals' && id === 'balance') { const ks = []; Object.keys(X1_SETS).forEach(function (k) { (X1_SETS[k].v || []).forEach(function (q) { if (ks.indexOf(q[0]) < 0) ks.push(q[0]); }); }); pairs = ks.map(function (k) { return [k, null]; }); }
   pairs.forEach(function (p) {
     const it = x1Item(p[0]);
     if (!it) return;
@@ -14557,20 +14504,27 @@ function x1Btn(text, cls, fn) {
   b.onclick = function (e) { e.stopPropagation(); fn(b); };
   return b;
 }
+/* One change: name, old struck through -> new, marks under it. */
+function x1Chg(r) {
+  const li = bfxEl('li', 'xp-ch' + (r.hidden ? ' is-off' : r.manual && !_x1.incl ? ' is-kept' : ''));
+  li.appendChild(bfxEl('span', 'xp-ch-n', String(Tcfg(r.key, 'name', r.it.name)).replace(/\s*\n\s*/g, ' · ')));
+  const v = bfxEl('span', 'xp-ch-v');
+  if (r.hidden) v.textContent = T('x1_hidden', 'not available on this phone');
+  else { v.appendChild(bfxEl('s', '', x1ValText(r.it, r.from))); v.appendChild(document.createTextNode(' → ')); v.appendChild(bfxEl('b', '', x1ValText(r.it, r.to))); }
+  li.appendChild(v);
+  const marks = [];
+  if (!r.hidden && r.manual) marks.push(T('x1_manual', 'changed by you') + (_x1.incl ? '' : ' · ' + T('x1_kept', 'kept')));
+  if (!r.hidden && applyModeOf(r.key) === APPLY_REBOOT) marks.push(T('x1_reboot', 'after a reboot'));
+  if (marks.length) li.appendChild(bfxEl('small', '', marks.join(' · ')));
+  return li;
+}
 /* The preview: every change old -> new, the user's own values marked and left out unless the
  * switch includes them, then one Apply. */
 function x1Box(card, set, id) {
   const rows = x1Rows(set, id), live = rows.filter(function (r) { return !r.hidden; });
   const box = bfxEl('div', 'cfg-x4-extra x1-box');
   if (!live.length) box.appendChild(bfxEl('div', 'bfx-desc', T('x1_nothing', 'Nothing to change')));
-  else box.appendChild(rdUl(rows.map(function (r) {
-    const nm = Tcfg(r.key, 'name', r.it.name);
-    if (r.hidden) return [nm, T('x1_hidden', 'not available on this phone')];
-    const marks = [];
-    if (r.manual) marks.push(T('x1_manual', 'changed by you') + (_x1.incl ? '' : ' · ' + T('x1_kept', 'kept')));
-    if (applyModeOf(r.key) === APPLY_REBOOT) marks.push(T('x1_reboot', 'after a reboot'));
-    return [nm, x1ValText(r.it, r.from) + ' → ' + x1ValText(r.it, r.to) + (marks.length ? ' (' + marks.join(', ') + ')' : '')];
-  })));
+  else { const ul = bfxEl('ul', 'xp-chs'); rows.forEach(function (r) { ul.appendChild(x1Chg(r)); }); box.appendChild(ul); }
   const man = live.filter(function (r) { return r.manual; }).length, n = live.length - (_x1.incl ? 0 : man);
   const acts = bfxEl('div', 'bfx-actions');
   if (man) {
@@ -14590,31 +14544,52 @@ function x1LedCard(list, set) {
   const led = _x1.led[set];
   if (!led) return;
   const ids = Object.keys(X1_ALL[set]);
-  const card = rdCard(list, 'x1Led' + set, 'switches', bfxT('x1_cur', '{p}', { p:ids.indexOf(led.id) >= 0 ? x1Name(set, led.id) : led.id }), led.t ? rdWhen(led.t) : '');
-  card.appendChild(rdUl(led.order.map(function (k) {
+  const card = bfxEl('div', 'cfg-row bfx-card xp-led'); card.id = 'x1Led' + set; card.onclick = function (e) { e.stopPropagation(); };
+  const hd = bfxEl('div', 'bfx-head'), em = bfxEl('div', 'bfx-emblem'), tt = bfxEl('div', 'bfx-titles');
+  em.innerHTML = techIcon(ids.indexOf(led.id) >= 0 && X1_ALL[set][led.id].icon || 'switches'); hd.appendChild(em);
+  tt.appendChild(bfxEl('div', 'bfx-title', bfxT('x1_cur', '{p}', { p:ids.indexOf(led.id) >= 0 ? x1Name(set, led.id) : led.id })));
+  if (led.t) tt.appendChild(bfxEl('div', 'xp-when', rdWhen(led.t)));
+  hd.appendChild(tt);
+  hd.appendChild(x1Btn(T('x1_revert_s', 'Give back'), 'bfx-secondary xp-back', function () { x1Revert(set); }));
+  card.appendChild(hd);
+  const det = bfxEl('details', 'xp-det'); det.appendChild(bfxEl('summary', '', bfxT('x1_led_n', '{n}', { n:led.order.length })));
+  const ul = bfxEl('ul', 'xp-chs');
+  led.order.forEach(function (k) {
     const it = x1Item(k), r = led.rows[k];
-    return [Tcfg(k, 'name', it ? it.name : k), it ? x1ValText(it, r.from) + ' → ' + x1ValText(it, r.to) : r.from + ' → ' + r.to];
-  })));
-  const acts = bfxEl('div', 'bfx-actions');
-  acts.appendChild(x1Btn(T('x1_revert', 'Give back what the preset changed'), 'bfx-secondary', function () { x1Revert(set); }));
-  const st = bfxEl('span', 'bfx-desc'); st.setAttribute('data-x1-step', ''); st.textContent = _x1.busy === set ? _x1.step : ''; acts.appendChild(st);
-  card.appendChild(acts);
-}
-function x1PresetCard(list, set, id, icon, title, desc) {
-  const card = rdCard(list, 'x1' + set + id, icon, title, desc), key = set + ':' + id;
-  if (_x1.led[set] && _x1.led[set].id === id) { const c = card.querySelector('.bfx-chip'); if (c) { c.textContent = T('x1_on', 'applied'); c.className = 'bfx-chip is-ok'; c.hidden = false; } }
-  const acts = bfxEl('div', 'bfx-actions');
-  acts.appendChild(x1Btn(_x1.open === key ? T('x1_hide', 'Hide') : T('x1_show', 'Show changes'), 'bfx-secondary', function () { _x1.open = _x1.open === key ? '' : key; cfgRender(); }));
-  card.appendChild(acts);
-  if (_x1.open === key) x1Box(card, set, id);
-}
-/* The Goal presets page, from the Configs menu. */
-function x1Render(list) {
-  list.appendChild(bfxEl('div', 'bfx-desc x3-head', T('x1_desc', '')));
-  x1LedCard(list, 'goals');
-  Object.keys(X1_SETS).forEach(function (id) {
-    x1PresetCard(list, 'goals', id, X1_SETS[id].icon, T('x1_' + id, id), T('x1_' + id + '_d', ''));
+    ul.appendChild(x1Chg({ key:k, it:it || { name:k }, from:r.from, to:r.to, hidden:false, manual:false }));
   });
+  det.appendChild(ul); card.appendChild(det);
+  const st = bfxEl('span', 'bfx-desc'); st.setAttribute('data-x1-step', ''); st.textContent = _x1.busy === set ? _x1.step : ''; card.appendChild(st);
+  list.appendChild(card);
+}
+/* A preset tile: icon, name, one line, how many settings it would change now. */
+function x1Tile(id, led) {
+  const key = 'goals:' + id, n = x1Rows('goals', id).filter(function (r) { return !r.hidden; }).length, on = !!(led && led.id === id);
+  const t = bfxEl('button', 'xp-tile' + (_x1.open === key ? ' is-open' : '') + (on ? ' is-on' : ''));
+  t.type = 'button'; t.setAttribute('aria-expanded', _x1.open === key ? 'true' : 'false'); t.setAttribute('data-x1', id);
+  const em = bfxEl('span', 'xp-ico'); em.innerHTML = techIcon(X1_SETS[id].icon); t.appendChild(em);
+  t.appendChild(bfxEl('span', 'xp-t', T('x1_' + id, id)));
+  t.appendChild(bfxEl('span', 'xp-s', T('x1_' + id + '_t', '')));
+  t.appendChild(bfxEl('span', 'xp-b' + (on ? ' is-ok' : n ? '' : ' is-0'), on ? T('x1_on', 'applied') : n ? bfxT('x1_n', '{n}', { n:n }) : T('x1_same', 'already set')));
+  t.onclick = function (e) { e.stopPropagation(); _x1.open = _x1.open === key ? '' : key; cfgRender(); };
+  return t;
+}
+/* The Goal presets page, from the Configs menu: two tiles a row, the open one's preview right
+ * under its row (owner 12.12: the page was one long column of big cards). */
+function x1Render(list) {
+  list.appendChild(bfxEl('div', 'bfx-desc xp-lead', T('x1_lead', '')));
+  x1LedCard(list, 'goals');
+  const grid = bfxEl('div', 'xp-grid'), ids = Object.keys(X1_SETS), led = _x1.led.goals;
+  const oi = ids.indexOf(String(_x1.open).replace(/^goals:/, ''));
+  ids.forEach(function (id, i) {
+    grid.appendChild(x1Tile(id, led));
+    if (oi >= 0 && (i === (oi | 1) || (i === ids.length - 1 && i < (oi | 1)))) {
+      const d = bfxEl('div', 'xp-detail'), o = ids[oi]; d.setAttribute('data-x1', o); d.onclick = function (e) { e.stopPropagation(); };
+      d.appendChild(bfxEl('div', 'bfx-desc', T('x1_' + o + '_d', '')));
+      x1Box(d, 'goals', o); grid.appendChild(d);
+    }
+  });
+  list.appendChild(grid);
   cfgInfLater('x1_led', async function () {
     const was = JSON.stringify(_x1.led.goals);
     await x1LedLoad('goals');
@@ -15118,17 +15093,59 @@ function x3Items() {
     return cfgGroupOf(it.key) && hid.indexOf(it.key) < 0 && String(cur) !== String(x3Base(it)) && (it.type === 'bool' || cfgIsActive(it, cur));
   });
 }
+let _x3 = { f:'', open:'' };
+/* Owner 12.12: 86 full cards with a full-width button each. Now a summary with a filter per
+ * category and one compact line per setting (stock struck through -> now, a way back); a tap
+ * opens the setting's own control under its line. */
 function x3Render(list) {
-  const items = x3Items();
-  list.appendChild(bfxEl('div', 'bfx-desc x3-head', items.length ? bfxT('x3_count', '{n}', { n: items.length }) : T('x3_none', 'Every setting is at stock.')));
-  items.forEach(function (it) {
-    cfgRenderRow(list, it, true);
-    const x = x4RowExtra(list, it.key), base = String(x3Base(it));
-    if (!x) return;
-    x.appendChild(bfxEl('div', '', bfxT('x3_stock', 'Stock: {v}', { v: x3Val(it, base) })));
-    const b = bfxEl('button', 'bfx-btn bfx-secondary', T('x3_revert', 'Back to stock'));
-    b.type = 'button'; b.onclick = async function (e) { e.stopPropagation(); b.disabled = true; await cfgSet(it.key, base, b); if (_cfgGroup === 'diff') cfgRender(); };
-    x.appendChild(b);
+  const items = x3Items(), stop = function (e) { e.stopPropagation(); };
+  if (!items.length) { list.appendChild(bfxEl('div', 'bfx-desc x3-head', T('x3_none', 'Every setting is at stock.'))); return; }
+  const by = {};
+  items.forEach(function (it) { const g = cfgGroupOf(it.key) || 'ui'; (by[g] = by[g] || []).push(it); });
+  const gs = CFG_GROUPS.map(function (g) { return g.id; }).filter(function (g) { return by[g]; })
+    .concat(Object.keys(by).filter(function (g) { return !CFG_GROUPS.some(function (x) { return x.id === g; }); }));
+  if (_x3.f && !by[_x3.f]) _x3.f = '';
+  const hero = bfxEl('div', 'cfg-row bfx-card xg-hero'); hero.onclick = stop;
+  const top = bfxEl('div', 'xg-top');
+  top.appendChild(bfxEl('div', 'xg-num', String(items.length)));
+  top.appendChild(bfxEl('div', 'xg-lbl', T('x3_menu_h', 'Every setting that differs from stock')));
+  const all = bfxEl('button', 'bfx-btn bfx-secondary xg-all', T('x3_all_back', 'All to stock…')); all.type = 'button';
+  all.onclick = function (e) { e.stopPropagation(); _x1.open = 'goals:stock'; cfgShowGroup('goals'); };
+  top.appendChild(all); hero.appendChild(top);
+  const chips = bfxEl('div', 'xg-chips');
+  [''].concat(gs).forEach(function (g) {
+    const c = bfxEl('button', 'xg-chip ' + (g ? cfgGroupCatClass(g) : '') + (_x3.f === g ? ' is-on' : ''));
+    c.type = 'button'; c.setAttribute('aria-pressed', _x3.f === g ? 'true' : 'false');
+    c.appendChild(document.createTextNode(g ? grpName(cfgGroupMeta(g) || { id:g, name:g }) : T('x3_all', 'All')));
+    c.appendChild(bfxEl('b', '', String(g ? by[g].length : items.length)));
+    c.onclick = function (e) { e.stopPropagation(); _x3.f = g; cfgRender(); };
+    chips.appendChild(c);
+  });
+  hero.appendChild(chips); list.appendChild(hero);
+  gs.forEach(function (g) {
+    if (_x3.f && _x3.f !== g) return;
+    const sec = bfxEl('div', 'cfg-row xg-sec ' + cfgGroupCatClass(g)); sec.onclick = stop;
+    const h = bfxEl('div', 'xg-h'); h.appendChild(bfxEl('span', '', grpName(cfgGroupMeta(g) || { id:g, name:g }))); h.appendChild(bfxEl('b', '', String(by[g].length)));
+    sec.appendChild(h);
+    by[g].forEach(function (it) {
+      const base = String(x3Base(it)), cur = String(_cfgVals[it.key] !== undefined ? _cfgVals[it.key] : it.def);
+      const row = bfxEl('div', 'xg-row' + (_x3.open === it.key ? ' is-open' : '')); row.setAttribute('role', 'button'); row.tabIndex = 0;
+      row.setAttribute('aria-expanded', _x3.open === it.key ? 'true' : 'false');
+      const ic = bfxEl('span', 'xg-ico'); ic.innerHTML = techIcon(CFG_ICONS[it.key] || 'generic'); row.appendChild(ic);
+      const tx = bfxEl('span', 'xg-tx');
+      tx.appendChild(bfxEl('span', 'xg-n', String(Tcfg(it.key, 'name', it.name)).replace(/\s*\n\s*/g, ' · ')));
+      const v = bfxEl('span', 'xg-v'); v.appendChild(bfxEl('s', '', x3Val(it, base))); v.appendChild(document.createTextNode(' → ')); v.appendChild(bfxEl('b', '', x3Val(it, cur)));
+      tx.appendChild(v); row.appendChild(tx);
+      const b = bfxEl('button', 'xg-back', '↺'); b.type = 'button';
+      b.title = bfxT('x3_stock', 'Stock: {v}', { v: x3Val(it, base) }); b.setAttribute('aria-label', T('x3_revert', 'Back to stock') + ' · ' + b.title);
+      b.onclick = async function (e) { e.stopPropagation(); b.disabled = true; await cfgSet(it.key, base, b); if (_cfgGroup === 'diff') cfgRender(); };
+      row.appendChild(b);
+      const tog = function (e) { e.stopPropagation(); _x3.open = _x3.open === it.key ? '' : it.key; cfgRender(); };
+      row.onclick = tog; row.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(e); } };
+      sec.appendChild(row);
+      if (_x3.open === it.key) { const full = bfxEl('div', 'xg-full'); cfgRenderRow(full, it, false); sec.appendChild(full); }
+    });
+    list.appendChild(sec);
   });
 }
 /* Y1: night drain before and after each wakeup rule, from the proven nights of the drain meter. */
@@ -15173,7 +15190,7 @@ const CFG_ITEMS = [
   { key:'bt_absvol_mode', type:'seg', def:'stock', opts:['stock','disabled'], name:'Bluetooth Volume Control',
     desc:'Stock = one shared scale: the phone slider moves the headset volume directly. Disabled = the two are independent, so the phone applies its own gain on top of whatever the headset is set to - usually louder, and what ViPER/EQ need. The trade is that the two scales no longer line up, which on some headsets makes the lowest steps too quiet. Applies without a reboot.' },
   { key:'bt_link_stability', type:'seg', def:'stock', stock:'stock', opts:['stock','stable'], name:'Bluetooth Link Stability',
-    desc:'Optional workaround for Bluetooth audio dropouts during playback. Stable suppresses Wi-Fi scanning while audio plays, which can help on devices where the two radios interfere. New networks may appear more slowly. No codec is forced and pairing is unchanged. Leave this off if your connection is already stable.' },
+    desc:'Optional workaround for Bluetooth audio dropouts during playback. Stable suppresses Wi-Fi scanning while audio plays, which can help on devices where the two radios interfere. New networks may appear more slowly. No codec is forced and pairing is unchanged. Leave this off if your connection is already stable.\n\n📶 Steady connection: Stable\n✋ Not sure: Stock' },
   { key:'bt_ldac_quality', type:'seg', def:'auto', stock:'auto', opts:['auto','max','990','660','330','abr'], name:'LDAC/LHDC Playback Quality',
     desc:'Keeps the LDAC or LHDC quality you pick after every reconnect. System leaves the choice to Android (no helper). Max asks for the best the link takes: LDAC 990/909, LHDC High 900 kbps, and falls back to the link\'s own quality if that is not kept. A fixed value is the same setting as Developer options: for LHDC the same buttons mean High 900, Mid 500, Low 400 kbps and adaptive, written only when the phone reports LHDC quality in its usual format. Every change is read back; the line below the card shows the codec, what was asked, what the phone reads back and the result of the last attempt (not kept, conflict, unsupported are shown as such). ASB stops after a bounded number of tries and does not fight a change made in Developer options. Nothing changes for AAC, aptX or SBC. The highest step needs a clean radio link.' },
   { key:'bt_ldac_rate', type:'seg', def:'auto', stock:'auto', opts:['auto','max','44','48','88','96','192'], name:'LDAC/LHDC Sample Rate',
@@ -15212,7 +15229,7 @@ const CFG_ITEMS = [
   { key:'audio_remove_volume_limit', type:'seg', def:'0', stock:'0', opts:['0','1'], name:'Headphone Volume Limit',
     desc:'Removes Android\'s headphone volume ceiling so the existing slider can go higher; it does not add gain by itself. Off by default. This reduces a safety boundary, not just a warning: sustained loud listening can cause permanent hearing damage. Use the lowest comfortable level and limit listening time. Reboot if your ROM reads the policy only at startup.' },
   { key:'audio_resampler', type:'seg', def:'stock', stock:'stock', opts:['stock','high','max'], name:'Resampler Quality',
-    desc:'Controls the quality of Android\'s sample-rate conversion when the source and output rates differ. Stock leaves the ROM unchanged; High and Max use longer, steeper filters, with Max costing the most CPU. Any audible difference depends on the recording and equipment and may be negligible. Playback already at the output rate, hardware-offloaded playback and Bluetooth codec encoding are not changed. Reboot to apply.' },
+    desc:'Controls the quality of Android\'s sample-rate conversion when the source and output rates differ. Stock leaves the ROM unchanged; High and Max use longer, steeper filters, with Max costing the most CPU. Any audible difference depends on the recording and equipment and may be negligible. Playback already at the output rate, hardware-offloaded playback and Bluetooth codec encoding are not changed. Reboot to apply.\n\n🎧 Sound quality: Max\n🔋 Battery life: Stock\n✋ Not sure: High' },
   { key:'media_vol_steps', type:'range', def:'stock', stock:'stock', stockAt:15, min:15, max:100, step:5, name:'Media Volume Steps',
     desc:'Changes the number of media-volume positions without raising the maximum volume. More steps give finer control, especially at low listening levels. Stock keeps the ROM value; 20–100 selects a fixed count in steps of five. Reboot to apply. The saved slider position may then map to a quieter level, so check it once. Some ROMs ignore this setting; the action button and asbdiag report the value actually in use.' },
   { key:'CAMERA_LEVEL', type:'range', def:'0', min:0, max:10, step:1, name:'Camera Grade',
@@ -15266,8 +15283,8 @@ const CFG_ITEMS = [
     desc:'Controls ColorOS accidental-touch protection through secure/gesture_mistouch_prevention_enable. It can reject some touches near curved-screen edges, for example when a palm holds the phone. This is not touchscreen calibration or a sampling-rate change; an aggressive ROM policy can also delay intended edge gestures. Stock restores the saved original, and readback confirms the write rather than recognition quality.' },
   { key:'feel_game_memc', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off'], name:'Game MEMC',
     desc:'Controls the stock game frame-interpolation switch secure/display_memc_game_enable. When the game and firmware support it, MEMC inserts intermediate displayed frames; it does not increase the game engine’s actual rendering FPS. Interpolation can add input latency, artifacts and energy use. Stock restores the saved original. A confirmed Settings write does not prove MEMC is active in every game.' },
-  { key:'touch_report_rate', type:'seg', def:'off', stock:'off', opts:['off','game','extreme'], name:'Touch Report Rate (experimental)',
-    desc:'Experimental, OnePlus. The touch driver\'s game switch, only via the touch HAL\'s own stub (Extreme: its extreme game level). Costs battery.' },
+  { key:'touch_report_rate', type:'seg', def:'off', stock:'off', opts:['off','save','game','extreme'], name:'Touch Report Rate (experimental)',
+    desc:'Experimental, OnePlus. The touch driver\'s modes via the touch HAL\'s own stub: Save keeps the normal rate, Game and Extreme raise it.' },
   { key:'feel_dc_dimming', type:'seg', def:'stock', stock:'stock', opts:['stock','on','off','auto'], name:'DC Dimming System Switch',
     desc:'Controls the stock DC-dimming switch secure/display_dc_settings_switch. On a supported panel it can change low-brightness regulation and reduce visible PWM flicker; on an unsupported panel a successful key write proves nothing. ASB neither bypasses the brightness driver nor forces the panel. Low-brightness tint or gradient changes are possible and depend on ColorOS. Stock restores the saved original after readback.' },
   { key:'feel_night_dim', type:'seg', def:'off', stock:'off', opts:['off','on'], name:'Extra Dim at Night',
@@ -15958,19 +15975,7 @@ function cfgRenderZygiskCard(list, items) {
   list.appendChild(card);
 }
 
-/* Infirmary → Battery Fix (dev18).
- *
- * The card says at every moment what is happening and whether it worked. It is a three-step
- * stepper fed by `asb_battery_fix.sh status`:
- *   1. the condition (level and charger, read live);
- *   2. the in-place ART recompile, app by app, with a progress bar, failures counted, the app
- *      being compiled now and a time estimate from the measured pace - or how it ended (done,
- *      stopped, interrupted by a reboot);
- *   3. the battery-statistics reset: scheduled for the next boot, or done - when, how many of
- *      the three files were removed, and whether Android has since started a new record.
- * A chip in the corner sums it up. The card polls every 2 s while the compile runs and every
- * 8 s otherwise, only while it is on screen. Honest wording: the reset clears a skewed usage
- * record and the learned estimate; it adds no capacity or runtime. */
+/* Infirmary → Battery Fix (dev18). */
 const BATTERY_FIX_SCRIPT = MD + '/runtime/asb_battery_fix.sh';
 let _bfxArmed = 0, _bfxTimer = 0;
 function bfxT(key, fb, vars) {
@@ -22629,16 +22634,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
             /* Close any other open popup first, or two lists overlap. */
             document.querySelectorAll('.cfg-sel-pop').forEach(x => { if (x !== pop) x.hidden = true; });
             pop.hidden = !pop.hidden;
-            /* Lift the whole row while its list is open.
-             *
-             * The list was never translucent - it was being painted OVER by the cards
-             * below it. A screenshot of a collapsed card shows the next card's "СНЯТЬ"
-             * button drawn on top of the menu; the same card expanded shows the menu
-             * solid, because then it fits inside the card's own box. Each row builds its
-             * own stacking context, so z-index inside the row cannot beat the row that
-             * comes after it - the row itself has to win.
-             *
-             * Cleared on close so the rows go back to their natural order. */
+            /* Lift the whole row while its list is open. */
             document.querySelectorAll('.sel-open').forEach(r => r.classList.remove('sel-open'));
             /* Inside a console card (Per-link transport, Photo grading, Screen & touch) the row
              * sits in a panel, and the panel in the card: each of them is its own stacking
@@ -23172,16 +23168,7 @@ function shQuote(v) {
   return "'" + String(v).replace(/'/g, "'\\''") + "'";
 }
 
-/* Tweak conflicts and dependencies.
- *
- * CFG_CONFLICTS: two settings that cannot both be in force. Choosing one side turns the
- * other off IN THE SAME atomic write (set-many), so the config never holds both and two
- * cards never show "on" for a pair the runtime would silently resolve. Only pairs the
- * runtime really resolves belong here - each entry names the code that proves it.
- *
- * CFG_REQUIRES: a setting that does nothing unless another one is in a given state. These
- * are never switched automatically (the master is a deliberate choice: radio controls on a
- * no-SIM phone, a Doze level that delays messages) - the toast says what is missing. */
+/* Tweak conflicts and dependencies. */
 const CFG_CONFLICTS = [
   /* asb_audio_apply.sh: "eq_compat wins and the DSP is turned off outright" - the profile
    * hands the stream to an external engine, and our effect on that output would hide it. */
@@ -24015,15 +24002,7 @@ async function cfgReboot() {
  * userspace restart, or asks init to restart the Zygote only after the helper verified that
  * the runtime service is live. Full reboot remains the required path for overlay/kernel work.
  */
-/* Live update status (V66 test36).
- *
- * runtime/asb_update_apply.sh decides at install time how an update takes effect: live (only
- * runtime files changed and the root manager can hot-install - ASB restarts its own service),
- * a quick userspace restart (boot-stage files changed), or a reboot (mounted system/vendor
- * files, Zygisk, binds, or a manager without live install). Its "status" folds that and what
- * happened since into one view; this paints the view as one note under the header. Every value
- * from the shell goes through textContent; the only actions are the existing reboot command and
- * the helper's own soft-apply, each behind a second tap. */
+/* Live update status (V66 test36). */
 const ASB_UPDATE_APPLY = MD + '/runtime/asb_update_apply.sh';
 let _asbUpdModel = null, _asbUpdArmed = 0, _asbUpdPoll = 0;
 function asbUpdParse(text) {
@@ -24433,17 +24412,7 @@ function cfgSetLang(l) {
 
 const DOZE_KEEP_PATH = '/data/adb/asb/doze_whitelist_keep';
 
-/* Editor for the Doze exemption list.
- *
- * The setting was a 0/1 switch and a user said plainly that it tells them nothing - fair,
- * because the interesting question is not "trim the list" but "which of MY apps stays
- * exempt". Alarm clocks, work chat and health trackers are exactly the ones people need to
- * reach them late. The picker writes one package per line to a file the applier reads.
- *
- * Package names are validated here as well as in the shell: they end up in a command, and
- * a name is [A-Za-z0-9_.] by Android's own rules, so anything else is a bug or an attack
- * and is dropped rather than quoted around.
- */
+/* Editor for the Doze exemption list. */
 function dozePkgOk(p) { return /^[A-Za-z0-9_.]+$/.test(p); }
 
 /* Messengers, ranked right after the exempt apps in the picker.
@@ -26511,19 +26480,7 @@ async function cfgRestartSysUI() {
   await run('pkill -f com.android.systemui 2>/dev/null || killall com.android.systemui 2>/dev/null');
 }
 
-/* Bottom-bar navigation.
- *
- * A thin router over the page functions that already exist - openLivePage, closeLivePage,
- * openConfigPage, closeConfigPage. Deliberately not a new page system: those functions
- * carry state the pages depend on (Config resets its drill-down on open, Live tears down
- * its pollers on close), and reimplementing that would be how a navigation change turns
- * into a data bug.
- *
- * The one thing the router adds is direct movement between Live and Config. The old chips
- * could not do it - you closed back to main first - so this closes the outgoing page with
- * toMain=false, which the existing code already understands as "another page is taking
- * over" and skips the intermediate repaint.
- */
+/* Bottom-bar navigation. */
 /* Log menu on the profile island.
  *
  * A thin opener over asbDebugAction, which already owns the capture logic, its status
@@ -26619,7 +26576,7 @@ function parseLogReport(txt) {
     } else if (tag === 'wlive') {
       /* fix206: holders sampled from the power manager directly - visible even where
          batterystats counted nothing (charging time, flat deltas). */
-      if (kv.tag) d.wlive.push({ tag: kv.tag, pct: +kv.pct || 0, min: +kv.min || 0, pkg: kv.pkg || '', kind: kv.kind || '' });
+      if (kv.tag) d.wlive.push({ tag: kv.tag, pct: +kv.pct || 0, min: +kv.min || 0, pkg: kv.pkg || '', kind: kv.kind || '', n: +kv.n || 0 });
     } else if (tag === 'wlt') {
       /* fix210: top partial-wakelock holders by occurrence - the names that stay
          visible even when every held-time counter is flat. */
@@ -26815,6 +26772,9 @@ function logReportIdleIsPlayback(s, d) {
   const top = d && d.wlive && d.wlive.length ? d.wlive[0] : null;
   return !!(top && logReportIsAudioTag(top.tag) && scr && (+scr.music_min || 0) >= 10);
 }
+/* Owner 12.12: "WhatsApp kept its contacts sync running in 50% of the checks" stood on one of
+   two screen-off checks in a 10-minute pause. Under six checks a holder is shown, not acted on. */
+function logReportWliveThin(w) { return (+(w && w.n) || 0) > 0 && +w.n < 6; }
 function logReportHolderName(w) {
   if (!w) return '';
   const what = logReportHolderWhat(w);
@@ -26888,7 +26848,7 @@ function logReportTips(d, all) {
        owner's Smart day: awake 64 %, holder com.android.systemui, AOD lit in 14 of 67
        checks). Name the real cause and the remedy instead of blaming a system app the
        user cannot - and should not - rein in. */
-    if (d.wlive.length) {
+    if (d.wlive.length && !logReportWliveThin(d.wlive[0])) {
       const _top = d.wlive[0];
       const _who = _top.pkg || _top.tag;
       const _aodt = s.aod || null;
@@ -26922,6 +26882,7 @@ function logReportTips(d, all) {
   const _wlSec = function (pkg) { let n = 0; d.wl.forEach(function (x) { if (x.pkg === pkg) n += +x.sec || 0; }); return n; };
   d.wlive.forEach(function (w) {
     if (!w.pkg || _holderTipped[w.pkg]) return;
+    if (logReportWliveThin(w)) return;
     if (w.kind === 'sync' && w.pct >= 30 && !_sleptWell) {
       tips.push({ ic: 'info', key: 'lr_tip_sync_loop', vars: { app: w.pkg, what: logReportAuthority(w.tag), pct: String(w.pct) } });
       _holderTipped[w.pkg] = 1;
@@ -27486,7 +27447,7 @@ function logReportAnalyze(d) {
       chain(86, 'hypothesis', 'lr_chain_aod', { awake: String(idle.awake), lit: String(aod.lit), of: String(aod.of) });
     else if (sradio && (+sradio.mib || 0) >= 50)
       chain(85, 'hypothesis', 'lr_chain_radio', { awake: String(idle.awake), mib: String(sradio.mib) });
-    else if (who && d.wlive[0].kind === 'sync' && d.wlive[0].pct >= 30)
+    else if (who && d.wlive[0].kind === 'sync' && d.wlive[0].pct >= 30 && !logReportWliveThin(d.wlive[0]))
       chain(84, 'fact', 'lr_chain_sync', { awake: String(logReportIdleAwake(s)), who: logReportHolderName(d.wlive[0]), pct: String(d.wlive[0].pct) });
     else if (who) chain(82, 'hypothesis', 'lr_chain_holder', { awake: String(idle.awake), who: logReportHolderName(d.wlive[0]) });
     else if (d.wla.length) chain(80, 'hypothesis', 'lr_chain_alarm', { awake: String(idle.awake), who: d.wla[0].tag, n: String(d.wla[0].n) });
@@ -28307,7 +28268,10 @@ function lrHtmlDoc(body, text, title, pairs, head) {
   const rootStyle = scale > 0 && scale < 4 ? ' style="--asb-ui-scale:' + scale + '"' : '';
   return '<!DOCTYPE html>\n<html' + attrs + rootStyle + '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>' + esc(title) + '</title><style>' + css.replace(/<\/style/gi, '<\\/style') + '\n*{box-sizing:border-box}body{margin:0 auto;padding:16px 12px;max-width:760px;background:var(--bg,#04140f);color:var(--text,#e8fff6);font-family:var(--sans,system-ui,sans-serif);overflow-wrap:anywhere}' +
-    '.lgr-saved-head{margin:0 0 12px}.lgr-saved-title{font-weight:800;letter-spacing:.4px;margin-bottom:4px}</style></head><body>' +
+    '.lgr-saved-head{margin:0 0 12px}.lgr-saved-title{font-weight:800;letter-spacing:.4px;margin-bottom:4px}' +
+    /* owner 12.12: lazy sections and the app shell made the file one screen */
+    'html,body{height:auto!important;min-height:0!important;overflow:visible!important;overscroll-behavior:auto!important;-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}' +
+    'body{display:block!important;padding-top:16px!important;padding-bottom:16px!important}#reportPage *{content-visibility:visible!important;contain-intrinsic-size:none!important}</style></head><body>' +
     '<div id="reportPage" class="lgr-saved-page">' + top + '<div class="lgr-body" id="reportBody">' + html + '</div></div>\n<script type="text/plain" id="asb-report-text">' +
     String(text).replace(/<\/script/gi, '<\\/script') + '<\/script></body></html>\n';
 }
@@ -28890,19 +28854,21 @@ const DEVICE_KERNEL_FEATURE_ORDER = [
   'nomount', 'nomount_version'
 ];
 const THM_CMD = '{ for z in /sys/class/thermal/thermal_zone*; do read t < $z/temp && echo "Z|$(cat $z/type)|$t"; done; for c in /sys/class/thermal/cooling_device*; do read s < $c/cur_state; [ "$s" -gt 0 ] && echo "C|$(cat $c/type)|$s|$(cat $c/max_state)"; done; echo "B|$(cat /sys/class/power_supply/battery/temp)"; dumpsys thermalservice | grep -m1 "Thermal Status"; } 2>/dev/null';
-const THM_CAT = [['cpu', /cpu|apc|silver|gold|prime/, 50, 50, 'CPU'], ['gpu', /gpu/, 68, 62, 'GPU'], ['npu', /nsp|npu|cdsp/, 32, 62, 'NPU'],
-  ['modem', /mdm|modem|pa[-_]|sdr|mmw|qtm|wlan/, 52, 20, 'Modem & radio'], ['cam', /cam/, 26, 24, 'Camera'], ['ddr', /ddr|aoss|mem/, 50, 78, 'Memory'],
+const THM_CAT = [['cpu', /cpu|apc|silver|gold|prime/, 50, 54, 'CPU'], ['gpu', /gpu/, 74, 76, 'GPU'], ['npu', /nsp|npu|cdsp/, 26, 76, 'NPU'],
+  ['modem', /mdm|modem|pa[-_]|sdr|mmw|qtm|wlan/, 72, 24, 'Modem & radio'], ['cam', /cam/, 27, 27, 'Camera'], ['ddr', /ddr|aoss|mem/, 50, 98, 'Memory'],
   ['bat', /batt/, 50, 122, 'Battery'], ['chg', /charg|usb|chg|smb/, 50, 172, 'Charging'], ['skin', /skin|shell|quiet|xo|therm|board|ambient/, 50, 150, 'Body']];
+/* OP15 cpu-hw-trip-0/1 read a constant 95000 (fix168, owner 12.12) */
+const THM_NOT_TEMP = /trip|bcl|lvl|limit|ibat|vbat|socd/i;
 function thmParse(out) {
   const d = { cat: {}, cool: [], st: -1 };
   String(out || '').split('\n').forEach(function (l) {
     const f = l.split('|');
     if (f[0] === 'Z') {
       let v = +f[2]; v = v >= 1000 ? v / 1000 : v > 200 ? v / 10 : v;
-      const ty = String(f[1]).toLowerCase(), c = THM_CAT.find(function (x) { return x[1].test(ty); });
-      if (c && v > -20 && v < 130) { const e = d.cat[c[0]] || (d.cat[c[0]] = { t: -99, n: 0, z: '' }); e.n++; if (v > e.t) { e.t = v; e.z = ty; } }
+      const ty = String(f[1]).toLowerCase(), c = THM_NOT_TEMP.test(ty) ? null : THM_CAT.find(function (x) { return x[1].test(ty); });
+      if (c && v > -20 && v < 130) { const e = d.cat[c[0]] || (d.cat[c[0]] = { t: -99, n: 0, z: '', s: 0 }); e.n++; e.s += v; if (v > e.t) { e.t = v; e.z = ty; } }
     } else if (f[0] === 'C' && d.cool.length < 8) d.cool.push(f[1] + ' ' + f[2] + '/' + f[3]);
-    else if (f[0] === 'B' && +f[1]) { const e = d.cat.bat || (d.cat.bat = { t: -99, n: 0, z: 'battery' }); e.t = Math.max(e.t, +f[1] / 10); e.n = e.n || 1; }
+    else if (f[0] === 'B' && +f[1]) { const e = d.cat.bat || (d.cat.bat = { t: -99, n: 0, z: 'battery', s: 0 }); e.t = Math.max(e.t, +f[1] / 10); if (!e.n) { e.n = 1; e.s = e.t; } }
     else { const m = /Thermal Status:\s*(\d)/.exec(l); if (m) d.st = +m[1]; }
   });
   return d;
@@ -28912,8 +28878,8 @@ function thmSvg(d) {
   let g = '';
   THM_CAT.forEach(function (c) {
     const e = d.cat[c[0]]; if (!e || c[0] === 'skin') return;
-    g += '<circle cx="' + c[2] + '" cy="' + c[3] + '" r="' + Math.round(Math.max(8, Math.min(26, 6 + (e.t - 25) * .6))) + '" fill="' + thmCol(e.t) + '" opacity=".85" filter="url(#thmB)"/>'
-      + '<text x="' + c[2] + '" y="' + (c[3] + 3) + '" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">' + Math.round(e.t) + '</text>';
+    g += '<circle cx="' + c[2] + '" cy="' + c[3] + '" r="' + Math.round(Math.max(8, Math.min(19, 6 + (e.t - 25) * .45))) + '" fill="' + thmCol(e.t) + '" opacity=".8" filter="url(#thmB)"/>'
+      + '<text x="' + c[2] + '" y="' + (c[3] + 3) + '" text-anchor="middle" font-size="9" font-weight="800" fill="#fff" stroke="rgba(0,0,0,.55)" stroke-width="2" paint-order="stroke">' + Math.round(e.t) + '</text>';
   });
   const sk = d.cat.skin ? thmCol(d.cat.skin.t) : '#2a3133';
   return '<svg viewBox="0 0 100 190" aria-hidden="true"><defs><filter id="thmB" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter></defs>'
@@ -28931,13 +28897,15 @@ function thmRender(m, d) {
   side.appendChild(bfxEl('div', 'thm-sub', T('thm_hot', 'Hottest point: {z}').replace('{z}', T('thm_c_' + hot[0], hot[4]))));
   const temps = keys.map(function (c) { return d.cat[c[0]].t; });
   side.appendChild(bfxEl('div', 'thm-sub', T('thm_spread', 'Spread across the phone: {d}°').replace('{d}', Math.round(Math.max.apply(0, temps) - Math.min.apply(0, temps)))));
+  if (typeof _hdrVitals !== 'undefined' && _hdrVitals.t > 0 && Date.now() - _hdrVitals.at < 300000 && d.cat.cpu && d.cat.cpu.n > 1)
+    side.appendChild(bfxEl('div', 'thm-sub thm-hdr', T('thm_hdr', 'Header {t}° is the overall CPU sensor; here the hottest of {n} CPU points').replace('{t}', _hdrVitals.t).replace('{n}', d.cat.cpu.n)));
   if (d.st >= 0) side.appendChild(bfxEl('div', 'thm-pill' + (d.st >= 3 ? ' is-b' : d.st >= 1 ? ' is-w' : ''), T('thm_android', 'Android') + ': ' + T('thm_s' + d.st, ['None', 'Light', 'Moderate', 'Severe', 'Critical', 'Emergency', 'Shutdown'][d.st])));
   top.appendChild(side); b.appendChild(top);
   const grid = bfxEl('div', 'thm-grid');
   keys.forEach(function (c) {
     const e = d.cat[c[0]], t = bfxEl('div', 'thm-t');
     t.appendChild(bfxEl('span', '', T('thm_c_' + c[0], c[4]))); t.appendChild(bfxEl('b', '', e.t.toFixed(1) + '°'));
-    t.appendChild(bfxEl('small', '', T('thm_n', '{n} sensors').replace('{n}', e.n)));
+    t.appendChild(bfxEl('small', '', T('thm_n', '{n} sensors').replace('{n}', e.n) + (e.n > 1 && e.s ? ' · ' + T('thm_avg', 'avg {a}°').replace('{a}', Math.round(e.s / e.n)) : '')));
     const bar = bfxEl('i', ''); bar.style.background = 'linear-gradient(90deg,' + thmCol(25) + ',' + thmCol(e.t) + ')'; bar.style.width = Math.max(8, Math.min(100, (e.t - 20) * 2)) + '%'; t.appendChild(bar);
     grid.appendChild(t);
   });
@@ -28955,8 +28923,11 @@ function thmRender(m, d) {
     b.appendChild(sv);
   }
   b.appendChild(bfxEl('div', 'bfx-note', T('thm_note', 'Read once when this window opened. ASB only reads here: the phone’s own thermal limits stay in charge.')));
+  const acts = bfxEl('div', 'thm-acts');
+  const re = bfxEl('button', 'bfx-btn bfx-secondary', T('dev_refresh', 'Refresh')); re.type = 'button'; re.onclick = function () { thmRead(m); }; acts.appendChild(re);
   const mon = bfxEl('button', 'bfx-btn bfx-secondary', T('thm_monitor', 'Open Monitor')); mon.type = 'button';
-  mon.onclick = function () { thmClose(); if (typeof _liveOpen === 'undefined' || !_liveOpen) openLivePage(); }; b.appendChild(mon);
+  mon.onclick = function () { thmClose(); if (typeof _liveOpen === 'undefined' || !_liveOpen) openLivePage(); }; acts.appendChild(mon);
+  b.appendChild(acts);
 }
 function thmClose() { const m = _el('thmModal'); if (m) { m.hidden = true; m.setAttribute('aria-hidden', 'true'); } navSyncSoon(); }
 async function thmOpen() {
@@ -28972,10 +28943,15 @@ async function thmOpen() {
     document.body.appendChild(m);
   }
   m.hidden = false; m.setAttribute('aria-hidden', 'false'); navSyncSoon();
-  const b = m.querySelector('.thm-body'); b.textContent = ''; b.appendChild(bfxEl('div', 'bfx-note', T('thm_reading', 'Reading the sensors…')));
   m.querySelector('.cfg-profile-close').focus();
+  await thmRead(m);
+}
+async function thmRead(m) {
+  if (m._thmBusy) return; m._thmBusy = true;
+  const b = m.querySelector('.thm-body'); b.textContent = ''; b.appendChild(bfxEl('div', 'bfx-note', T('thm_reading', 'Reading the sensors…')));
   let r = null;
   try { r = await runBatch([['thm', THM_CMD]], { spawn: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  m._thmBusy = false;
   if (!m.hidden) thmRender(m, thmParse(r && r.thm ? r.thm.stdout : ''));
 }
 function parseDeviceInfo(txt) {
@@ -29791,16 +29767,7 @@ async function zygiskHeaderRead() {
     if (_zygiskHeaderQueued) { _zygiskHeaderQueued = false; zygiskHeaderRefresh(true); }
   }
 }
-/* fix278: the header pill opens a page about Zygisk only.
- *
- * It opened Settings -> System, which rendered every System card (services, display,
- * haptics, logs) and started the whole Settings read on the tap; in the bench that was 13
- * blocking root calls before anything about Zygisk could change. This page paints at once
- * from the last snapshot the header already holds, and after the slide makes ONE read
- * (asb_zygisk.sh link-status). Settings -> System keeps only evidence and the master switch;
- * this page owns the detailed controls. One preset drives automatic app selection, all four
- * switches and the guard baseline in one existing transactional flow. Manual deviations become
- * Custom. Auto is the leftmost/default-looking choice; internal profile IDs stay unchanged. */
+/* fix278: */
 let _zygiskLoadSeq = 0, _zygiskModeBusy = false, _zygiskAutoBusy = '';
 const ZYGISK_MODES = [
   { id: 'auto', key: 'zy_mode_auto', label: 'Auto', profile: 'auto', icon: 'zygisk_mode_auto', guard: 'wakers',
@@ -32583,7 +32550,7 @@ function logReportBrief(d, analysis, pick) {
   }
   const awk = logReportIdleAwake(s), awkDur = logReportDur(logReportIdleWindow(s));
   if (idle && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20 && awk > 15) {
-    if (d.wlive.length && d.wlive[0].pct >= 10)
+    if (d.wlive.length && d.wlive[0].pct >= 10 && !logReportWliveThin(d.wlive[0]))
       add('lr_brief_cause', { awake: String(awk), who: logReportHolderName(d.wlive[0]), pct: String(d.wlive[0].pct), dur: awkDur }, true);
     else if (sradio && (+sradio.mib || 0) >= 20)
       add('lr_brief_cause_radio', { awake: String(awk), mib: String(sradio.mib), dur: awkDur }, true);
@@ -32800,7 +32767,7 @@ function logReportDiagnose(d) {
       const top = d.wlive[0] || null;
       const used = {};
       let it;
-      if (top && top.kind === 'sync' && top.pkg && top.pct >= 30) {
+      if (top && top.kind === 'sync' && top.pkg && top.pct >= 30 && !logReportWliveThin(top)) {
         const sv = v({ app: top.pkg, what: logReportAuthority(top.tag), hpct: String(top.pct) });
         it = item('idle', st, 'lr_dx_idle_sync', sv, 'app', 'lr_dx_fix_sync', sv);
         used[top.pkg] = 1;
@@ -32829,7 +32796,7 @@ function logReportDiagnose(d) {
         it = item('idle', st, 'lr_dx_idle_unknown', v(), 'unknown', 'lr_dx_fix_send', {}, true);
       }
       d.wlive.forEach(function (w) {
-        if (!w.pkg || used[w.pkg] || sysPkg(w.pkg)) return;
+        if (!w.pkg || used[w.pkg] || sysPkg(w.pkg) || logReportWliveThin(w)) return;
         if ((w.kind === 'sync' && w.pct >= 30) || (w.kind === 'worker' && w.pct >= 15) || w.pct >= 20) {
           it.also.push({ key: 'lr_dx_also_holder', v: { who: logReportHolderName(w), hpct: String(w.pct) } });
           used[w.pkg] = 1;
@@ -33780,19 +33747,7 @@ function logReportLiveCfg(d) {
   });
   return d;
 }
-/* webui-perf P5: the report is built in pieces.
- *
- * logReportRenderSteps is the report builder itself, unchanged except that it stops (yield)
- * after each section it adds. logReportRender(d) runs it to the end at once, exactly as before
- * (every caller and test that builds a report synchronously). The report page passes
- * { progressive: true }: the sections are then built into a detached container in slices of at
- * most LR_SLICE_MS with the event loop free in between (taps, Back and the slide are served),
- * while the snapshot or the loading card already on screen stays. The layers, dock and labels
- * are then arranged off the page as well (logReportFinalizeLayout), and the finished report
- * replaces the old one a few sections per frame - the first screen at once - so no frame has
- * to style and lay out the whole report. The result is the same markup as the report built at
- * once. A newer render drops an unfinished one. Search, export and the saved copy read the
- * data (window._asbLogReportData / _asbLogReportRaw), never the markup. */
+/* webui-perf P5: */
 const LR_SLICE_MS = 12, LR_ATTACH_FRAME = 3;
 let _lrRenderSeq = 0, _lrRenderBusy = null;
 const _lrRenderPerf = { renders: 0, slices: 0, maxSliceMs: 0, swaps: 0, dropped: 0 };
@@ -34052,9 +34007,17 @@ function logReportSettingsSec(d) {
   };
   const prof = d.sets.find(function (x) { return x.key === 'current_profile'; });
   if (prof) s.appendChild(logReportRow(T('lr_set_profile', 'Profile'), T('prof_' + prof.value, prof.value)));
-  const nm = function (k) { return Tcfg(k, 'name', k); };
-  const rows = d.sets.filter(function (x) { return x.key !== 'current_profile'; })
-    .map(function (x) { return [nm(x.key), val(x.value), x.stock === '-' ? '—' : val(x.stock)]; });
+  /* Owner 12.12: the EQ bands are no cards and showed as dsp_eq_speaker_b0_f; log_verbosity is the
+     governor's copy of log_level, one row twice; "Log detail 2 | on" read the numeric stock 1 as on. */
+  const nm = function (k) {
+    const e = /^dsp_eq_([a-z]+)_b([0-2])_([fqg])$/.exec(k);
+    if (e) return 'EQ · ' + Topt(e[1], 'dsp_outputs') + ' · ' + [T('dsp_eq_band_low', 'Low band'), T('dsp_eq_band_mid', 'Mid band'), T('dsp_eq_band_high', 'High band')][+e[2]] +
+      ' · ' + (e[3] === 'f' ? T('dsp_eq_frequency', 'Frequency') : e[3] === 'q' ? T('dsp_eq_q', 'Q × 10') : T('dsp_eq_gain', 'Gain × 0.1 dB'));
+    return Tcfg(k, 'name', k).replace(/\n/g, ' ');
+  };
+  const num = function (x) { return /^-?\d+$/.test(x.value) && /^-?\d+$/.test(x.stock) && x.value !== '0' && x.stock !== '0' && (Math.abs(+x.value) > 1 || Math.abs(+x.stock) > 1); };
+  const rows = d.sets.filter(function (x) { return x.key !== 'current_profile' && x.key !== 'log_verbosity'; })
+    .map(function (x) { return num(x) ? [nm(x.key), x.value, x.stock] : [nm(x.key), val(x.value), x.stock === '-' ? '—' : val(x.stock)]; });
   if (rows.length) s.appendChild(logReportTable([T('lr_th_setting', 'Setting'), T('lr_th_value', 'Value'), T('lr_th_stock', 'Stock')], rows));
   else if (ss && ss.src === 'none') s.appendChild(logReportNote(T('lr_set_none', 'No settings snapshot: this recording started before the build that writes it.')));
   else s.appendChild(logReportNote(T('lr_set_stock', 'Every setting was at its stock value.')));
@@ -34901,8 +34864,9 @@ function* logReportRenderSteps(d, body) {
       .map(function (w) { return w.pkg || w.tag; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     liveOff.forEach(function (w) {
       const what = logReportHolderWhat(w);
-      const liveValue = logReportT('lr_wlive_fmt', 'held in {pct}% of checks · longest {dur}', {
-        pct: String(w.pct), dur: logReportDur(w.min) });
+      const liveValue = logReportWliveThin(w) && (+w.min || 0) < 1
+        ? logReportT('lr_wlive_fmt_n', 'held in {k} of {n} screen-off checks', { k: String(Math.max(1, Math.round(w.pct * w.n / 100))), n: String(w.n) })
+        : logReportT('lr_wlive_fmt', 'held in {pct}% of checks · longest {dur}', { pct: String(w.pct), dur: logReportDur(w.min) });
       s.appendChild(w.pkg ? logReportPackageRow(w.pkg, w.pkg, what + ' · ' + liveValue, w.pct >= 30 && (+w.min || 0) >= 1, undefined, logReportWorkerCtx(w))
         : logReportRow(what, liveValue, w.pct >= 30 && (+w.min || 0) >= 1));
     });
@@ -35215,6 +35179,10 @@ function logReportKernelSleep(d) {
   s.appendChild(logReportRow(T('lr_ks_stats', 'suspend_stats: successful / failed'), String(+ks.ss_ok || 0) + ' / ' + String(sf), sf > 0));
   if (sf > 0 && ks.last_dev && ks.last_dev !== '-')
     s.appendChild(logReportNote(logReportT('lr_ks_lastdev', 'Last device that blocked a suspend: {dev}', { dev: String(ks.last_dev) }), true));
+  /* Owner 12.12: alarmtimer is not a faulty driver - the kernel refuses to sleep when a set alarm
+     is due within seconds, and the reader took it for the culprit. */
+  if (sf > 0 && /^alarmtimer/.test(String(ks.last_dev || '')))
+    s.appendChild(logReportNote(T('lr_ks_alarmtimer', 'alarmtimer means an alarm was due within seconds, so the kernel itself called the sleep off. This is not a driver fault; frequent alarms from apps show under Wake-ups: tags and alarms.')));
   const off = +ks.off_s || 0, ns = +ks.nosusp_s || 0;
   if (off >= 600) s.appendChild(logReportRow(T('lr_ks_off', 'Screen off: suspends'),
     logReportT('lr_ks_off_fmt', '{n} in {dur}', { n: String(+ks.off_susp || 0), dur: dur(off) }), (+ks.off_susp || 0) === 0 && off >= 1800));
@@ -35634,6 +35602,7 @@ function asbLogMenuPaint() {
     sub.removeAttribute('data-i18n');
     const idTxt = (_asbLogRunning || _asbLogStopping) && _asbLogId ? T('log_menu_log_id', 'ID %s').replace('%s', _asbLogId) + ' · ' : '';
     sub.textContent = _asbLogStopping ? idTxt + T('log_menu_log_sub_stop', 'The report is being written') :
+      _asbLogRunning && _asbLogCaptureState === 'starting' ? idTxt + T('dbg_log_wait', 'Infinite log is starting · please wait') :
       _asbLogRunning ? idTxt + T('log_menu_log_sub_on', 'Recording now · two taps stop it') :
       T('log_menu_log_sub', 'Battery, heat and smoothness');
   }
@@ -35772,19 +35741,7 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'Escape') asbCloseLogMenu();
 });
 
-/* Measure the room we actually have and scale to it.
- *
- * REFERENCE_W is the CSS width the layout was authored against - a 1440 panel at density
- * 476. A device at the stock 560 reports 411, so it gets 411/484 = 0.85 and sees the same
- * arrangement, slightly smaller, instead of a clipped one.
- *
- * Floor of 0.78: below that text stops being comfortably readable, and a cramped-but-legible
- * screen beats a tiny one. Ceiling of 1: a tablet or a low-density phone has room to spare,
- * and enlarging the UI to fill it would be a different bug, not a fix.
- *
- * Re-run on resize and orientation change because the WebUI is also opened in split screen,
- * where the width can halve while the page is live.
- */
+/* Measure the room we actually have and scale to it. */
 /* 440 = the layout's own container (420px max-width) plus its side padding.
  *
  * The first attempt used 484 - the CSS width I calculated for a 1440 panel at density 476.
@@ -35975,14 +35932,7 @@ function asbFitPagesNow() {
       return bottom - pb * z - stop;
     };
 
-    /* What "too tall" means. A page that runs a little past the fit line just scrolls that
-     * far - the chrome stays exactly as drawn, and the scroll is the fix201 fallback every
-     * screen already has. The tiers are the heavy tool: they squeeze the header, the cards
-     * and the cells, and the owner has seen what that does to a page that only barely
-     * overflowed (fix202: a compacted page over a void, where the old look plus a short
-     * scroll read fine). So the allowance is generous: a fifth of the screen, never less
-     * than 56 px - about a card and a half. Past that the scroll itself would get in the
-     * way, and the compaction earns its keep. */
+    /* What "too tall" means. */
     const vh = root.clientHeight || window.innerHeight;
     const need = Math.max(56, Math.round(vh * 0.2));
 
@@ -36072,16 +36022,7 @@ async function homeMeterRefresh(force) {
   homeMeterPaint();
 }
 
-/* Device font, test variant only (fix168). A WebView draws with the families in fonts.xml and
- * never sees a font applied through the system's font settings or a font app, so "the phone's
- * font" has to be taken from where it is actually in use: the font files the system UI process
- * has mapped. One applied from outside the system image lives under /data; without one the
- * OnePlus system family is taken. The files are copied next to the page (only when changed)
- * and registered under one family name with the weight their file names give.
- * fix216: the family and exclusion patterns are anchored to the FILE NAME (/[^/]*…[^/]*$).
- * They used to match the whole path, so any directory component containing a token - a user
- * font folder named "kr", and in CI a mktemp dir like "tmp.5wIeilzKrt" - excluded every font
- * and the variant silently kept the default family. */
+/* Device font, test variant only (fix168). */
 const ASB_DEVICE_FONT_CMD = "sh -c 'd=" + MD + "/webroot/devfont; mkdir -p \"$d\" || exit 0; "
   + "m=$(for p in $(pidof com.android.systemui); do grep -oE \"/[^ ]+[.]([tT][tT][fFcC]|[oO][tT][fF])$\" /proc/$p/maps 2>/dev/null; done | sort -u); "
   + "l=$(printf \"%s\\n\" $m | grep \"^/data/\" | grep -viE \"/[^/]*(emoji|mono|symbol)[^/]*$\" | head -4); "
@@ -36389,18 +36330,7 @@ function asbNavGo(target) {
   }
   if (at === target) return;          /* tapping the current tab does nothing */
 
-  /* Monitor <-> Config: bring the new page in FIRST, then drop the old one behind it.
-   *
-   * Closing and opening in the same frame ran both slide animations at once: the outgoing
-   * page moved right while the incoming one moved left, and for a third of a second the
-   * background showed through the gap between them. A swipe never looks like this because
-   * it only ever moves one page - the other is already where it needs to be.
-   *
-   * Config sits at z-index 120 and Monitor at 100, so the incoming page covers the
-   * outgoing one on its own. Mounting it first means the transition the user sees is a
-   * single surface arriving; the page underneath is dismissed once it is hidden anyway,
-   * which is why the removal is deferred rather than skipped.
-   */
+  /* Monitor <-> Config: */
   const lateral = (at === 'live' && target === 'config') ||
                   (at === 'config' && target === 'live');
 
@@ -36488,20 +36418,7 @@ function openConfigPage() {
     _el('cfgVerBadge').textContent   = _el('verBadge').textContent;
     _el('cfgCurProfile').textContent = _el('curProfile').textContent;
   } catch(e) {}
-  /* Build the page BEFORE it moves, then start the slide on the next frame.
-   *
-   * The page used to slide in empty: the hub was only built at the end of cfgLoad, after
-   * four sequential shell round-trips (config file, V64 state, LTPO, mmfeed). Right after
-   * the WebUI opens that queue is still busy with the main page's own start-up reads, so
-   * the render landed at an unpredictable moment - often halfway through the 320 ms slide.
-   * Dozens of cards appearing inside a layer that is being transformed forces a relayout
-   * and repaint mid-motion: that is the stutter seen on Config and never on Monitor, whose
-   * markup already exists and only has its numbers updated.
-   *
-   * So the hub is rendered now from whatever values are already known (defaults on the
-   * very first open), layout is committed, and only then does the slide begin - the
-   * compositor moves a finished layer. Fresh values arrive afterwards and are painted once
-   * the slide has settled (see cfgLoad), never during it. */
+  /* Build the page BEFORE it moves, then start the slide on the next frame. */
   const _hubList = _el('cfgList');
   if (!_cfgSearch && _cfgHubSig && _hubList && _hubList.firstChild && _cfgHubSig === cfgHubSig()) {
     try { asbTabbarVisibility(); cfgSyncChrome(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
@@ -36711,15 +36628,7 @@ function closeConfigPage(toMain) {
   document.addEventListener('touchend', end, { passive: true });
 })();
 
-/* Scroll guard for every control on every page.
- *
- * On Android a touch that lands while a list is still gliding after a fling stops the glide -
- * and WebView also delivers it as a click on whatever sat under the finger. Scrolling a long
- * tweak list and touching it to stop therefore flipped switches, picked segments and opened
- * menus. A click is dropped when its press began while the page was still scrolling (within
- * 300 ms of the last scroll event that followed a touch - programmatic jumps do not count) or
- * when the finger travelled more than 12 px before lifting: a scroll, not a tap. Synthetic
- * clicks (keyboard, code) are never touched; sliders and text fields have their own rules. */
+/* Scroll guard for every control on every page. */
 let _asbScrollAt = 0;
 function asbScrollRecent() { return Date.now() - _asbScrollAt < 300; }
 (function () {
@@ -36819,17 +36728,7 @@ function renderSmartSubLine(kv) {
            the pending case: show the count, so "still nothing" and "nearly there" read
            differently. */
         const cs = parseInt(kv.smart_sessions_total || '0', 10);
-        /* fb=4 means "no history for THIS time-of-day bucket", not "no history at all".
-         *
-         * There are 12 buckets - time of day crossed with weekday/weekend - and a person
-         * fills the ones they actually use the phone in. So a user with sessions banked
-         * still sees a cold-start bucket whenever they open the UI at an hour they rarely
-         * use, and the old text said "needs a screen-on session" as though nothing had
-         * happened. Reported after 24 hours of use with sessions already recorded.
-         *
-         * The distinction the user needs is: is the learner working at all, and is THIS
-         * hour known yet. Two different sentences, because they have different answers.
-         */
+        /* fb=4 means "no history for THIS time-of-day bucket", not "no history at all". */
         sub = cs > 0
           ? (T('smart_new_bucket', 'learning this hour \u00b7 ') + cs + smartSesWord(cs) + T('smart_new_bucket_tail', ' banked overall'))
           : T('smart_waiting', 'starting \u00b7 needs a screen-on session');
@@ -36848,17 +36747,7 @@ function renderSmartSubLine(kv) {
        * apply_profile.sh has written smart_mode_enabled, but /dev/.asb/state is produced by
        * the native governor and only catches up on its next tick.
        */
-      /* Say what it is waiting for, and how far along it is.
-       *
-       * This was a flat "starting..." that never changed. A user watched it for fifteen
-       * minutes and asked whether that was normal - a fair question, because the text gives
-       * no way to tell "any second now" from "this is stuck". Both look identical.
-       *
-       * Two states hide behind it. The governor may simply not have ticked yet, which
-       * resolves in seconds. Or it has, and Smart is waiting for sessions: a session is one
-       * screen-on to screen-off cycle, so a phone left charging with the screen off produces
-       * none at all and the wait is open-ended. That second case is the one worth naming,
-       * because the answer is "use the phone", not "wait longer". */
+      /* Say what it is waiting for, and how far along it is. */
       const ses = parseInt((kv && kv.smart_sessions_total) || '0', 10);
       if (ses > 0) {
         smartSub.textContent = T('smart_learning', 'learning \u00b7 ') + ses + smartSesWord(ses);
@@ -38263,14 +38152,7 @@ async function pollLive(visible, prefetch) {
             if (_fbs === 'now') _act = _frt;
             else if (!('forecast_basis' in kv) && parseInt(kv.smart_drain_window_s || '0', 10) >= 600)
               _act = parseInt(kv.smart_drain_pctph_x10 || '0', 10);
-            /* The governor's estimate when nothing is measured yet (fix131).
-             *
-             * The actual figure needs ten minutes of screen-on with the level really moving,
-             * and every screen-off starts the window again - so in ordinary use (short looks
-             * at the phone) this tile read "measuring" nearly all the time, while the action
-             * screen beside it already printed a rate: "estimate from this hour 10.8 %/h". Both
-             * read the same forecast pair; this tile simply refused the estimate half. It now
-             * shows it, marked with "~", until the measured figure replaces it. */
+            /* The governor's estimate when nothing is measured yet (fix131). */
             const _chg = !!(st && st.charging);
             /* fix279: one screen-on figure everywhere. The tile, the profile card and the
              * manager's action show the profile's average; this pass's live window (the last
@@ -38332,16 +38214,7 @@ async function pollLive(visible, prefetch) {
 
           const basisEl = _el('bnBasis');
           if (basisEl) {
-            /* What Smart's lean rests on right now (fix186).
-             *
-             * This showed only the learner's fallback level, and once a slot has history that
-             * is "own slot" around the clock - correct, and saying nothing. Since Smart V5 the
-             * lean is shaped by more than the slot: the records' best setting for the
-             * situation (or a trial of its neighbour), a smoothness test or the headroom kept
-             * for the app in front, the cold-battery guard, low battery, a short night check.
-             * The tile shows the one that matters most now; the slot basis keeps its place
-             * whenever the learner is still borrowing from another slot, and the sheet lists
-             * everything, every situation's record included. */
+            /* What Smart's lean rests on right now (fix186). */
             const _b = lvBasisPaint(kv, fb, dp, we, conf, night, veto);
             basisEl.textContent = _b.txt;
             basisEl.title = _b.tip;

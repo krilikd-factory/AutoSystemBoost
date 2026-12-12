@@ -44,7 +44,7 @@
 #   zygov    coverage=<start_latest|...> ..._delta=<n|unknown>  (governor-side actions)
 #   wl       pkg=<package>  sec=<n>            (up to 5 rows, worst first)
 #   wl       none=1                            (nothing recorded)
-#   wlive    tag=<cleaned tag>  pct=<n>  min=<n>  pkg=<package|''>   (up to 3 rows)
+#   wlive    tag=<cleaned tag>  pct=<n>  min=<n>  pkg=<package|''>  kind=<k>  n=<screen-off samples>   (up to 3 rows)
 #   wlivenone samples=<n> [unread=<u>]   (no holder qualified; unread = unreadable dumps, a tenth or more)
 #   wlt      tag=<wakelock tag>  n=<count>      (top 5 partial holders by occurrence, n>=3)
 #   wla      tag=<alarm source>  n=<count>      (top 4 alarm/wakeup sources, n>=2)
@@ -360,6 +360,17 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     *) _el_live=$(( ($(date +%s) - _fs) / 60 ))
        # A finished capture keeps the report-writer number; a running one goes live.
        _lock_runs && _el="$_el_live"
+       # Owner 12.12: the fast stop kept the 20:00 interim line, so a capture stopped at 20:05
+       # read "19:01 -> 20:00, 59 min" under a 1 h 6 min battery window. A stopped capture ends
+       # at its last heartbeat when that is later than the report-writer number.
+       if ! _lock_runs; then
+         _le="$(sed -n 's/^epoch=//p' "$_DIR/recorder_heartbeat.env" 2>/dev/null |
+                 awk '$1 ~ /^[0-9]+$/ && $1 + 0 > m { m = $1 + 0 } END { printf "%d", m }')"
+         if [ "${_le:-0}" -gt "$_fs" ]; then
+           _el_end=$(( (_le - _fs) / 60 ))
+           [ "$_el_end" -le "$_el_live" ] && { [ -z "$_el" ] || [ "$_el" -lt "$_el_end" ]; } && _el="$_el_end"
+         fi
+       fi
        [ -z "$_el" ] && _el="$_el_live" ;;
   esac
 fi
@@ -777,11 +788,21 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
   # the next; once a capture saw the pinned zone it keeps the shell column.
   _h_ssrc="$(cat "$_DIR/after.txt" $(ls "$_DIR"/snapshot_*.txt 2>/dev/null | sort -r) "$_DIR/before.txt" 2>/dev/null |
     sed -n 's/^surface_source=//p' | grep -m1 -E '^(zone_pinned|board)$')"
-  case "$_h_ssrc" in
-    zone_pinned|board)
-      [ -s "$_DIR/battery_trace.txt" ] && [ "$(awk -F'|' '$1 ~ /^[0-9]+$/ && ($11 + 0) > 20 && ($11 + 0) < 70 { n++ } END { print n + 0 }' \
-        "$_DIR/battery_trace.txt" 2>/dev/null)" -ge 10 ] && _h_sc=11 ;;
-  esac
+  # Owner 12.12: before.txt said surface_source=zone and the governor pinned the zone only later,
+  # so the running report showed "body 50 C, 27 min above 40" from the board and the stopped one
+  # 37 C. A surface column that equals the board column in 80 % of rows is the board, whatever
+  # the marker says.
+  _h_sb="$( [ -s "$_DIR/battery_trace.txt" ] && awk -F'|' '$1 ~ /^[0-9]+$/ && ($11 + 0) > 20 && ($11 + 0) < 70 { n++; if ($12 != "" && $12 == $13) e++ }
+    END { print n + 0, e + 0 }' "$_DIR/battery_trace.txt" 2>/dev/null)"
+  _h_sbn="${_h_sb%% *}"; _h_sbe="${_h_sb##* }"
+  case "$_h_sbn" in ''|*[!0-9]*) _h_sbn=0 ;; esac
+  case "$_h_sbe" in ''|*[!0-9]*) _h_sbe=0 ;; esac
+  if [ "$_h_sbn" -ge 10 ]; then
+    case "$_h_ssrc" in
+      zone_pinned|board) _h_sc=11 ;;
+      *) [ $(( _h_sbe * 10 )) -ge $(( _h_sbn * 8 )) ] && _h_sc=11 ;;
+    esac
+  fi
   _h_trace_peak=""
   [ -s "$_DIR/battery_trace.txt" ] && _h_trace_peak="$(awk -F'|' -v sc="$_h_sc" '
     $1 ~ /^[0-9]+$/ && ($10 + 0) > 0 { n++; if (($10 + 0) > c) c = $10 + 0; if (($sc + 0) > s) s = $sc + 0 }
@@ -1091,7 +1112,7 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
          gsub(/^[ ]+|[ ]+$/, "", tag)
          if (tag != "" && pct + 0 >= 3 && !((kind SUBSEP tag SUBSEP pkg) in seen)) {
            seen[kind, tag, pkg] = 1
-           printf "wlive\ttag=%s\tpct=%d\tmin=%d\tpkg=%s\tkind=%s\n", tag, pct, mn, pkg, kind
+           printf "wlive\ttag=%s\tpct=%d\tmin=%d\tpkg=%s\tkind=%s\tn=%d\n", tag, pct, mn, pkg, kind, ns
            c++; if (c >= 3) exit
          }
          next

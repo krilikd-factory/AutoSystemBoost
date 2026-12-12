@@ -841,7 +841,7 @@ cmp -s "$CONF" "$SHIPPED" || fail 'active and shipped config copies differ'
 shape="$(cd "$ROOT" && grep -oE "key:'[a-zA-Z0-9_]+'[^}]*(opts:\[[^]]*\]|min:-?[0-9]+, max:[0-9]+)" webroot/index.html \
   | sed -E "s/.*key:'([a-zA-Z0-9_]+)'.*(opts:\[[^]]*\]|min:-?[0-9]+, max:[0-9]+)/\1=\2/" \
   | sort | md5sum | cut -c1-12)"
-[ "$shape" = bfc3d06e411a ] || fail "unexpected computed WebUI shape: $shape"
+[ "$shape" = 936b1b152739 ] || fail "unexpected computed WebUI shape: $shape"
 grep -Fqx "# CONFIG_SHAPE=$shape" "$CONF" || fail 'governor.conf shape is stale'
 grep -Fqx "# CONFIG_SHAPE=$shape" "$SHIPPED" || fail 'shipped config shape is stale'
 schema="$(grep -m1 'echo [0-9]* > /data/adb/asb/config_schema' "$ROOT/common/install.sh" \
@@ -875,7 +875,7 @@ for rel in ('config/governor.conf', 'config/governor.conf.shipped', 'config/key_
             kept.append(line)
     text = ''.join(kept)
     if separator == '=':
-        text = text.replace('# CONFIG_SHAPE=bfc3d06e411a',
+        text = text.replace('# CONFIG_SHAPE=936b1b152739',
                             '# CONFIG_SHAPE=928eea600217', 1)
     path.write_text(text, encoding='utf-8')
 PY
@@ -883,7 +883,7 @@ if (cd "$TMP/stale" && MODE=RELEASE_STRICT bash tools/asb_lint.sh) > "$TMP/befor
   fail 'stale 237-key metadata with dev64 WebUI cards passed lint'
 fi
 need "$TMP/before.log" 'internal-or-unregistered-cards=[feel_dc_dimming feel_game_memc feel_gesture_mistouch feel_pointer_speed ui_nav_handle_autohide ui_recents_corner_radius ui_recents_memory ui_smooth_corners ] stale-public-keys=[]' 'ownership drift no longer reproduces the CI failure'
-need "$TMP/before.log" 'config shape changed (928eea600217 -> bfc3d06e411a) but nothing says the schema moved.' 'shape drift no longer reproduces the CI failure'
+need "$TMP/before.log" 'config shape changed (928eea600217 -> 936b1b152739) but nothing says the schema moved.' 'shape drift no longer reproduces the CI failure'
 if ! grep -Fq 'Lint: ❌ 2 errors  ⚠️  0 warnings' "$TMP/before.log"; then cat "$TMP/before.log" >&2; fail 'stale fixture has unexpected additional lint findings'; fi
 
 cp "$CONF" "$TMP/stale/config/governor.conf"
@@ -895,7 +895,7 @@ cp "$REG" "$TMP/stale/config/key_ownership.tsv"
 }
 need "$TMP/after.log" 'config shape matches the recorded fingerprint (schema 5)' 'schema 5 coherence was not reported'
 need "$TMP/after.log" 'Lint: ❌ 0 errors  ⚠️  0 warnings' 'corrected fixture is not lint-clean'
-echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 330-key configs, shape bfc3d06e411a/schema 5, exact stale-CI failure and three-file repair'
+echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 330-key configs, shape 936b1b152739/schema 5, exact stale-CI failure and three-file repair'
 )
 
 t_config_restore_outcome_runtime() (
@@ -5135,7 +5135,7 @@ fail() { echo "FAIL fix206: $*"; exit 1; }
 #    exercised in tests/asb_ui.sh (t_webui_page_scroll, t_webui_fill_pages_runtime,
 #    t_webui_log_report_runtime); here the structural pins.
 sh -n "$D" || fail "digest script has a syntax error"
-grep -qF 'printf "wlive\ttag=%s\tpct=%d\tmin=%d\tpkg=%s\tkind=%s\n"' "$D" || fail "the digest lost the live-holder rows"
+grep -qF 'printf "wlive\ttag=%s\tpct=%d\tmin=%d\tpkg=%s\tkind=%s\tn=%d\n"' "$D" || fail "the digest lost the live-holder rows"
 grep -qF 'printf "prof\tname=%s\ton_min=%d\toff_min=%d\ton_pctph=%.1f\toff_pctph=%.1f\n"' "$D" || fail "the digest lost the per-profile rows"
 grep -qF 'printf "chg\tmin=%d\tgain=%d\tsess=%d\n"' "$D" || fail "the digest lost the charging line"
 grep -qF "printf 'ltpo\tn=%s\tmin=%s\tbasis=%s\n'" "$D" || fail "the digest lost the ltpo line"
@@ -9923,20 +9923,21 @@ awk '
   open && /T_ZY_HEAD.*_zy_label/            { h["zygisk"] = "zygisk" }
   open && /^echo "  ⚙️  \$\{H_SYSTEM\}"/    { h["system"] = "system" }
   open && /echo "  🔋  \$\{H_BATT\}"/       { h["batt"] = "batt" }
+  open && /^_f "  🧬  \$T_ST_HEAD"/        { h["stack"] = "stack" }
   END {
-    split("audio camera memory net iface sleep zygisk system batt", want, " ")
-    for (i = 1; i <= 9; i++) if (seen[want[i]] != 1) bad = bad " buffer:" want[i] "=" seen[want[i]] + 0
+    split("audio camera memory net iface sleep zygisk system batt stack", want, " ")
+    for (i = 1; i <= 10; i++) if (seen[want[i]] != 1) bad = bad " buffer:" want[i] "=" seen[want[i]] + 0
     if (open) bad = bad " unclosed@" open
     if (bad != "") { print bad; exit 1 }
   }' "$A" > "$T/awk.out" || fail "headings/buffers: $(cat "$T/awk.out")"
 _order="$(sed -n 's/^  for _aos in \([a-z ]*\); do$/\1/p' "$A")"
-[ "$_order" = "iface net camera audio sleep batt memory zygisk system" ] || fail "print order: $_order"
+[ "$_order" = "stack iface net camera audio sleep batt memory zygisk system" ] || fail "print order: $_order"
 # The headline order follows the WebUI categories the matrix at the end of the report uses.
 grep -q '^for _lcc in iface feel net camera audio battery kernel zygisk ui; do' "$A" || fail 'matrix order changed; recheck the section order against it'
 # Mechanics, with the real setup and print lines and stand-in sections, in the target shells.
 {
   grep -E '^_ao="\$\(mktemp -d |^_ao_to\(\) \{|^\[ -z "\$_ao" \] \|\| trap ' "$A"
-  for sec in audio camera memory net iface sleep zygisk system batt; do
+  for sec in audio camera memory net iface sleep zygisk system batt stack; do
     printf '{\nX=%s; echo "== %s"\n} >>"$(_ao_to %s)"\n' "$sec" "$sec" "$sec"
   done
   sed -n '/^if \[ -n "\$_ao" \]; then$/,/^fi$/p' "$A"
@@ -9946,7 +9947,8 @@ for sh in bash dash "busybox sh"; do
   command -v ${sh%% *} >/dev/null 2>&1 || continue
   mkdir -p "$T/tmp"
   out="$(TMPDIR="$T/tmp" $sh "$T/m.sh")"
-  exp="== iface
+  exp="== stack
+== iface
 == net
 == camera
 == audio
@@ -9955,7 +9957,7 @@ for sh in bash dash "busybox sh"; do
 == memory
 == zygisk
 == system
-last=batt"
+last=stack"
   [ "$out" = "$exp" ] || fail "$sh buffered: $(printf '%s' "$out" | tr '\n' ' ')"
   [ -z "$(ls -A "$T/tmp")" ] || fail "$sh: temp buffers left behind"
   out="$(TMPDIR="$T/none/missing" $sh "$T/m.sh")"
@@ -9968,13 +9970,52 @@ last=batt"
 == zygisk
 == system
 == batt
-last=batt"
+== stack
+last=stack"
   [ "$out" = "$exp" ] || fail "$sh fallback: $(printf '%s' "$out" | tr '\n' ' ')"
+done
+# Stack block, cut out of action.sh and run against a fake /data/adb, caps file and battery.
+mkdir -p "$T/adb/ksu" "$T/adb/modules/zygisksu" "$T/ps" "$T/mod/config"
+printf 'id=zygisksu\nname=KriZygisk\nversion=v3.1-kri\n' > "$T/adb/modules/zygisksu/module.prop"
+printf 'contract=1\ntokens=BORE EXEC_GATE ENERGY SUSFS_SKIP NIGHT CAPS2 EXTRA\n' > "$T/caps"
+printf '4200000\n' > "$T/ps/charge_full"; printf '5000000\n' > "$T/ps/charge_full_design"; printf '212\n' > "$T/ps/cycle_count"
+printf 'a=1\nb=2\nc=x\nc=y\n' > "$T/mod/config/governor.conf.shipped"
+printf 'a=1\n b=3\nc=x\ntouch_report_rate=save\ndoze_level=extreme\nnew_key=1\n' > "$T/mod/config/governor.conf"
+{
+  grep -E '^_(s|f)\(\) \{' "$A"
+  sed -n '/^_join() {$/,/^}$/p; /^_cfg() {$/,/^}$/p' "$A"
+  sed -n '/^T_ST_[A-Z_]*=/p' "$A"
+  sed -n '/^# Owner 12.12: the screen told what each section does/,/^} >>"\$(_ao_to stack)"$/p' "$A" | sed '$d'
+} > "$T/st.sh"
+grep -q 'T_ST_BATT' "$T/st.sh" || fail 'stack block not found'
+for sh in bash dash "busybox sh"; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  out="$(MODDIR="$T/mod" ASB_ST_ADB="$T/adb" ASB_ST_CAPS="$T/caps" ASB_ST_PS="$T/ps" $sh "$T/st.sh" 2>&1)"
+  for want in 'ASB STACK & MODS' 'KRILIKD, 7 components: BORE EXEC_GATE ENERGY SUSFS_SKIP NIGHT CAPS2 …' \
+              'root: KernelSU' 'Zygisk: KriZygisk v3.1-kri' 'your changes: 1 of 3 settings' \
+              'experiments on: touch rate save' 'deep sleep extreme' 'battery: 84% of design capacity (charge controller estimate) · 212 cycles'; do
+    printf '%s\n' "$out" | grep -qF -- "$want" || fail "$sh stack: no '$want' in: $out"
+  done
+  printf '%s\n' "$out" | grep -q 'not found\|syntax' && fail "$sh stack: $out"
+  touch "$T/adb/modules/zygisksu/disable"; rm -f "$T/caps" "$T/ps/cycle_count"
+  printf '9\n' > "$T/ps/charge_full"
+  out="$(MODDIR="$T/mod" ASB_ST_ADB="$T/adb" ASB_ST_CAPS="$T/caps" ASB_ST_PS="$T/ps" $sh "$T/st.sh" 2>&1)"
+  printf '%s\n' "$out" | grep -q 'not KRILIKD' || fail "$sh stack: other kernel not told: $out"
+  printf '%s\n' "$out" | grep -q 'Zygisk:\|battery:' && fail "$sh stack: disabled provider or implausible battery shown: $out"
+  rm -f "$T/adb/modules/zygisksu/disable"
+  printf 'contract=1\ntokens=BORE EXEC_GATE ENERGY SUSFS_SKIP NIGHT CAPS2 EXTRA\n' > "$T/caps"
+  printf '4200000\n' > "$T/ps/charge_full"; printf '212\n' > "$T/ps/cycle_count"
+done
+for l in "$ROOT"/runtime/i18n/action_*.sh; do
+  for k in T_ST_HEAD T_ST_KRN T_ST_KRN_OTHER T_ST_ROOT T_ST_ZYG T_ST_CHANGED T_ST_SAME T_ST_EXP T_ST_X_TOUCH T_ST_X_DOZE T_ST_X_FREEZE T_ST_X_RING T_ST_BATT T_ST_BATT_NC; do
+    e="$(sed -n "s/^$k=//p" "$A" | grep -o '%s' | wc -l)"; g="$(sed -n "s/^$k=//p" "$l" | grep -o '%s' | wc -l)"
+    [ "$e" = "$g" ] && [ "$g" != "" ] || fail "${l##*/} $k: $g values, want $e"
+  done
 done
 # The Zygisk block uses the same indent as every other section.
 grep -q '^_f "     \$T_ZY_' "$A" && fail 'Zygisk lines are indented differently from the other sections'
 grep -q '^T_ZY_POLICY="Policy' "$ROOT/runtime/i18n/action_ru.sh" && fail 'Russian Zygisk policy line is still English'
-echo 'PASS action section order: sections buffered and printed in WebUI order (bash/dash/busybox), run-order fallback without a temp dir, no buffers left, Zygisk indent matches'
+echo 'PASS action section order: stack overview first (kernel/root/Zygisk/changes/experiments/battery, 13 locales), sections buffered and printed in WebUI order (bash/dash/busybox), run-order fallback without a temp dir, no buffers left, Zygisk indent matches'
 )
 
 t_net_congctl_digits_runtime() (
