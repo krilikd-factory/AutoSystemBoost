@@ -286,6 +286,13 @@ static int asb_smart_app_hint_from_pkg(const char *pkg) {
         { "com.google.android.apps.messaging", ASB_APP_LIGHT },
         { "ru.ok.android",             ASB_APP_LIGHT  },
         { "com.vkontakte.android",     ASB_APP_LIGHT  },
+        /* Owner 12.12 (OP15): these held the GAMING state two minutes and landed in the game table. */
+        { "com.openai.chatgpt",        ASB_APP_LIGHT  },
+        { "com.anthropic.claude",      ASB_APP_LIGHT  },
+        { "com.google.android.apps.bard", ASB_APP_LIGHT },
+        { "com.google.android.tts",    ASB_APP_LIGHT  },
+        { "com.maxmpz.audioplayer",    ASB_APP_LIGHT  },
+        { "it.telecomitalia.",         ASB_APP_LIGHT  },
         { NULL, 0 }
     };
     for (int i = 0; T[i].prefix; i++) {
