@@ -588,13 +588,27 @@ _meter() {
     set -- $(_energy)
     [ "$1" = none ] && return 0
     _mm=base; [ -f "$D/doze_night" ] && _mm=smart
-    printf '%s|%s|%s|%s|%s|0\n' "$(_now)" "$2" "$1" "$_mm" "$(_aod)" > "$D/meter"
+    printf '%s|%s|%s|%s|%s|0|0|%s\n' "$(_now)" "$2" "$1" "$_mm" "$(_aod)" "$(_now)" > "$D/meter"
   elif [ -n "$_mo" ]; then
     _plugged && { printf '%s\n' "$_mo" | awk -F'|' -v OFS='|' '{ $6 = 1; print }' > "$D/meter"; _mo="$(cat "$D/meter")"; }
+    # L12: the night is a screen-off baseline. The OP15 owner's R6 night read 119730 uAh/h -
+    # three times the 0.6 %/h the same night measured - because the screen was on in the
+    # middle of it. Screen-on time inside the window (field 7, from field 8's last pass, at most
+    # 15 min a pass) over 10 minutes leaves the night out of the baseline.
+    _so=0; _screen_on && _so=1
+    printf '%s\n' "$_mo" | awk -F'|' -v OFS='|' -v n="$(_now)" -v so="$_so" '{
+        if ($7 == "") $7 = 0; if ($8 == "") $8 = n
+        d = n - $8; if (d < 0) d = 0; if (d > 900) d = 900
+        if (so == 1) $7 += d; $8 = n; print }' > "$D/meter.t" && mv -f "$D/meter.t" "$D/meter"
     [ "$_mi" = 1 ] && return 0
-    IFS='|' read -r _m0 _e0 _src _mm _ma _inv < "$D/meter"
+    IFS='|' read -r _m0 _e0 _src _mm _ma _inv _son _slast < "$D/meter"
     rm -f "$D/meter"
     [ "$_inv" = 0 ] || return 0
+    _num "$_son" || _son=0
+    if [ "$_son" -gt 600 ]; then
+      _journal verdict "class=night;result=skipped;reason=screen_on;screen_on_s=$_son" || true
+      return 0
+    fi
     set -- $(_energy)
     [ "$1" = "$_src" ] || return 0
     _hrs=$(( $(_now) - _m0 ))

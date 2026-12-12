@@ -297,6 +297,9 @@ EOF_DIAG_TARGETS
     elif [ "$_dk_match" = 1 ]; then _dk_verdict=stock_baseline_matches
     else _dk_verdict=stock_readback_mismatch; fi
   elif [ "$_dk_match" = 1 ]; then _dk_verdict=write_verified_visual_unverified
+  # L12: "auto" follows the brightness; the screen-on pass of service.sh writes the new side
+  # on its next turn, so a fresh brightness change is pending, not a ROM override.
+  elif [ "$_dk_val" = auto ]; then _dk_verdict=auto_pending_next_pass_visual_unverified
   else _dk_verdict=readback_mismatch_visual_unverified; fi
   printf 'display_ui_key|key=%s|configured=%s|verdict=%s|baseline=%s|visual=unverified\n' \
     "$_dk_key" "$_dk_val" "$_dk_verdict" "$_dk_baseline"

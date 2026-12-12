@@ -372,6 +372,21 @@ lk_dumpsys() {
   case "$_ld_rc" in 124|137|143) lk_collector_event "dumpsys:${_ld_service}" "$_ld_rc" ;; esac
   return "$_ld_rc"
 }
+# L12: a dump into a file. mksh has no printf builtin, so a dump kept in a variable and printed
+# with `printf '%s\n' "$v"` exec's toybox with one argument - over 128 KB (dumpsys audio, wifi,
+# power on the OP15) that fails with "Argument list too long" and the caller reads nothing.
+# Prints the file's path, empty when the dump came back empty; the caller removes it.
+lk_tmp_dir() {
+  for _ltd in "${LK_OUT_DIR:-}" "${TMPDIR:-}" /data/local/tmp /tmp; do
+    [ -n "$_ltd" ] && [ -d "$_ltd" ] && [ -w "$_ltd" ] && { echo "$_ltd"; return 0; }
+  done
+  echo .
+}
+lk_dumpsys_file() {
+  _ldf="$(lk_tmp_dir)/.dump_${1%% *}.$$"
+  lk_dumpsys "$@" > "$_ldf" 2>/dev/null || :
+  if [ -s "$_ldf" ]; then echo "$_ldf"; else rm -f "$_ldf" 2>/dev/null; fi
+}
 # test37 field (OnePlus 15): `dumpsys power` came back without mWakefulness in 258 of 465 ticks
 # (209 of them with the display on), and the recorder took every such tick for a dark screen -
 # "screen off 0 min", no night verdict, a phantom always-on-display warning. Android publishes
@@ -690,6 +705,10 @@ lk_verify_caps() {
   # writes any more, and the governor's rail, which its writer does not send there - so
   # every policy of an OP15 Battery day read DESYNC against values no one had asked for.
   _cv_writer="$(grep -m1 '^cap_writer=' "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null | cut -d= -f2 | tr -dc 'a-z')"
+  # L12: ASB's own short lifts (wake/touch/app-switch lift, the heavy prime escape) raise the
+  # ceilings above the declared Smart value for a few seconds. On the OP15 5 of 6 checks
+  # landed in one and printed DESYNC_vendor_raised - the vendor blamed for ASB's own burst.
+  _cv_lift="$(awk -F= '($1 == "unlock_lift" || $1 == "prime_escape") && $2 == 1 { print $1; exit }' "${ASB_LK_STATE_FILE:-/dev/.asb/state}" 2>/dev/null)"
   _cv_shf="${ASB_SHELL_CAPS_FILE:-/dev/.asb/shell_cpu_caps}"
   _cv_shprof="$(grep -m1 '^profile=' "$_cv_shf" 2>/dev/null | cut -d= -f2)"
   _cv_shscr="$(grep -m1 '^screen_on=' "$_cv_shf" 2>/dev/null | cut -d= -f2)"
@@ -786,6 +805,9 @@ lk_verify_caps() {
         elif [ "$_smax" = "$_expect" ] && [ "$_asb_declared" != "$_expect" ]; then
           _status="DESYNC_thermal_overlay (profile=$_expect asb_declared=$_asb_declared actual=$_smax)"
           _source="thermal_overlay"
+        elif [ -n "$_cv_lift" ] && [ "$_smax" -gt "$_asb_declared" ] 2>/dev/null; then
+          _status="ok_asb_lift (ASB's own ${_cv_lift} in force: asb_declared=$_asb_declared actual=$_smax over=+$((_smax - _asb_declared)) for a few seconds)"
+          _source="asb_lift"
         elif [ "$_smax" -gt "$_asb_declared" ] 2>/dev/null; then
           _status="DESYNC_vendor_raised (asb_declared=$_asb_declared actual=$_smax over=+$((_smax - _asb_declared)))"
           _source="vendor_raised"
@@ -1564,8 +1586,10 @@ lk_emit_live_wakelock_holders() {
         if (best && bd <= 5) { scr = ds[best]; offst = offs[best] } else offst = 0
       }
       if (scr == 1) next
+      p = index($0, "plocks=")
+      if (p && substr($0, p + 7, 1) == "?") { unr++; next }   # L12: an unreadable dump is no sample
       n++
-      p = index($0, "plocks="); if (!p) next
+      if (!p) next
       m = split(substr($0, p + 7), L, ";")
       split("", seen)
       for (j = 1; j <= m; j++) {
@@ -1588,7 +1612,7 @@ lk_emit_live_wakelock_holders() {
       }
     }
     END {
-      printf "#n=%d\n", n
+      printf "#n=%d\n#unr=%d\n", n, unr
       if (!n) exit
       for (k in cnt) if (cnt[k] * 10 >= n || mx[k] >= 600) {
         split(k, z, "|"); app = (z[2] + 0 >= 10000 && (z[2] in pk)) ? pk[z[2]] : ((z[2] + 0 > 0 && z[2] + 0 < 10000) ? "system uid " z[2] : "uid " z[2])
@@ -1596,7 +1620,9 @@ lk_emit_live_wakelock_holders() {
       }
     }' "$_lwl" 2>/dev/null)"
   _lwn="$(printf '%s\n' "$_lwo" | sed -n 's/^#n=//p')"
+  _lwu="$(printf '%s\n' "$_lwo" | sed -n 's/^#unr=//p')"
   echo "----- LIVE WAKELOCK HOLDERS (power-manager samples, screen off) -----"
+  if [ "${_lwu:-0}" -gt 0 ] 2>/dev/null; then echo "unreadable power dumps: $_lwu (not counted as samples)"; fi
   if [ "${_lwn:-0}" -gt 0 ] 2>/dev/null; then
     echo "screen-off samples: $_lwn"
     _lwr="$(printf '%s\n' "$_lwo" | grep -v '^#' | grep . | sort -t'|' -k1,1nr -k2,2nr | head -8)"
@@ -2744,15 +2770,19 @@ lk_wakelock_live_row() {
     _ktop=$(awk -v self="$LK_WAKELOCK_NAME" 'NR>1 && $1!=self && $6>0 {print $1"("$6")"}' "$_ksrc" 2>/dev/null | head -3 | tr '\n' ',')
   fi
   # app partial wakelocks currently held (power manager)
-  _plock=""
+  # L12: "?" when no "Wake Locks:" section could be read - an empty field claims nothing was held.
+  _plock="?"
   if [ "${LK_TICK_POWER_OK:-0}" = 1 ]; then
     # This tick's `dumpsys power`, already read by the recorder (one per tick, not three).
+    [ "${LK_TICK_WL_OK:-1}" = 1 ] && \
     _plock=$(printf '%s\n' "${LK_TICK_WAKELOCKS:-}" \
              | grep -iE "PARTIAL_WAKE_LOCK|FULL_WAKE_LOCK" \
              | grep -iv "$LK_WAKELOCK_NAME" | head -3 \
              | sed 's/^[[:space:]]*//' | tr '\n' ';')
   elif lk_have dumpsys; then
-    _plock=$(lk_dumpsys power 2>/dev/null | sed -n '/Wake Locks:/,/^$/p' \
+    _pwl=$(lk_dumpsys power 2>/dev/null | sed -n '/Wake Locks:/,/^$/p' | head -n 400)
+    [ -n "$_pwl" ] && \
+    _plock=$(printf '%s\n' "$_pwl" \
              | grep -iE "PARTIAL_WAKE_LOCK|FULL_WAKE_LOCK" \
              | grep -iv "$LK_WAKELOCK_NAME" | head -3 \
              | sed 's/^[[:space:]]*//' | tr '\n' ';')
@@ -2905,9 +2935,12 @@ lk_sysui_watch_row() {
     echo "--- dropbox system_app_anr (latest) ---"
     lk_dumpsys dropbox --print system_app_anr 2>/dev/null | tail -n 40
     echo "--- dropbox system_app_native_crash (latest) ---"
-    _sw_dn="$(lk_dumpsys dropbox --print system_app_native_crash 2>/dev/null)"
-    printf '%s\n' "$_sw_dn" | awk '/ system_app_native_crash \(/ { h = $0; p = "" } /^Process: / { p = $0 } END { if (h != "") print h; if (p != "") print p }'
-    printf '%s\n' "$_sw_dn" | tail -n 30
+    _sw_dn="$(lk_dumpsys_file dropbox --print system_app_native_crash)"
+    if [ -n "$_sw_dn" ]; then
+      awk '/ system_app_native_crash \(/ { h = $0; p = "" } /^Process: / { p = $0 } END { if (h != "") print h; if (p != "") print p }' "$_sw_dn"
+      tail -n 30 "$_sw_dn"
+      rm -f "$_sw_dn" 2>/dev/null
+    fi
     _sw_cb="$(logcat -d -b crash -t 200 2>/dev/null)"
     _sw_ms="$(logcat -d -b main,system -t 3000 2>/dev/null \
       | grep -iE 'systemui|Process com\.android\.systemui|has died|ANR in|FATAL|lowmemorykiller|watchdog' | tail -n 60)"
@@ -3907,18 +3940,20 @@ lk_asb_feature_row() {
 lk_sample_audio() {
   LK_AUDIO_PLAY=0
   LK_AUDIO_ROUTE="none"
-  _ad=$(lk_dumpsys audio 2>/dev/null)
-  if [ -z "$_ad" ]; then export LK_AUDIO_PLAY LK_AUDIO_ROUTE; return 0; fi
+  # L12: the dump stays in a file (lk_dumpsys_file) - it runs past 128 KB on the OP15 and a
+  # variable printed through toybox printf read as no audio at all.
+  _adf="$(lk_dumpsys_file audio)"
+  if [ -z "$_adf" ]; then export LK_AUDIO_PLAY LK_AUDIO_ROUTE; return 0; fi
   # A live player only: "AudioPlaybackConfiguration piid:.. state:started". The event history
   # further down the same dump records past starts ("player piid:63 state:started" on older
   # releases), and matching those labelled phases as audio after playback had stopped.
-  printf '%s\n' "$_ad" | grep -qE 'AudioPlaybackConfiguration .*state:started' && LK_AUDIO_PLAY=1
+  cat "$_adf" | grep -qE 'AudioPlaybackConfiguration .*state:started' && LK_AUDIO_PLAY=1
   # The media route is the "Devices:" line of the STREAM_MUSIC block, the same source the
   # DSP route watcher now uses; joining every stream's Devices line let a ring or alarm
   # route stand in for the music. The joined form stays as the fallback.
-  _rl=$(printf '%s\n' "$_ad" | awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next } m && /^[[:space:]]*- STREAM_/ { exit } m && /Devices:/ { print; exit }' | tr 'A-Z' 'a-z')
-  [ -z "$_rl" ] && _rl=$(printf '%s\n' "$_ad" | grep -iE '^[[:space:]]*Devices:' | tr 'A-Z' 'a-z')
-  [ -z "$_rl" ] && _rl=$(printf '%s\n' "$_ad" | tr 'A-Z' 'a-z')
+  _rl=$(cat "$_adf" | awk '/^[[:space:]]*- STREAM_MUSIC:/ { m = 1; next } m && /^[[:space:]]*- STREAM_/ { exit } m && /Devices:/ { print; exit }' | tr 'A-Z' 'a-z')
+  [ -z "$_rl" ] && _rl=$(cat "$_adf" | grep -iE '^[[:space:]]*Devices:' | tr 'A-Z' 'a-z')
+  [ -z "$_rl" ] && _rl=$(cat "$_adf" | tr 'A-Z' 'a-z')
   # bt_sco is the call profile (HFP): an app opened a voice channel (VoIP call, voice note,
   # assistant) and the headset was switched from A2DP to the call link. It printed as
   # route=none, which read like a dropped headset when it was the profile switch that
@@ -3937,12 +3972,13 @@ lk_sample_audio() {
   # Android 16 prints "- Actual mode = MODE_NORMAL" and the owner on the lines after
   # "- Mode owner:" (fix178) - both read empty in every snapshot of a CPH2769 capture with 70
   # call-link (SCO) openings, so nothing said which app pulled the headset onto the call link.
-  LK_AUDIO_MODE="$(printf '%s\n' "$_ad" | grep -m1 -E 'Actual mode =|mode \(internal\)|mode \(external\)|mMode' \
+  LK_AUDIO_MODE="$(cat "$_adf" | grep -m1 -E 'Actual mode =|mode \(internal\)|mode \(external\)|mMode' \
                    | grep -oE 'MODE_[A-Z_]+' | head -1)"
-  LK_AUDIO_MODE_OWNER="$(printf '%s\n' "$_ad" | awk '
+  LK_AUDIO_MODE_OWNER="$(cat "$_adf" | awk '
       /[Mm]ode owner/ { sub(/.*[Mm]ode owner:?[ \t]*/, ""); if ($0 != "") { print; exit } own = 1; next }
       own && NF { sub(/^[ \t]+/, ""); print; exit }' | cut -c1-120)"
   export LK_AUDIO_PLAY LK_AUDIO_ROUTE LK_AUDIO_MODE LK_AUDIO_MODE_OWNER
+  rm -f "$_adf" 2>/dev/null
 }
 
 lk_snapshot_audio() {
@@ -4206,9 +4242,10 @@ lk_snapshot_network() {
     printf '%s\n' "$_tr" | grep -oE 'mBands=\[[0-9,]*\]|mEarfcn=[0-9]+|mBandwidth=[0-9]+' | head -3 | tr '\n' ' ' | sed 's/^/  cell: /'
     echo ""
     echo "# wifi link"
-    _wl=$(lk_dumpsys wifi 2>/dev/null)
-    printf '%s\n' "$_wl" | grep -m1 -oE 'Wi-Fi is [A-Za-z]+' | sed 's/^/  /'
-    _wll="$({ lk_cmd_wifi_status; printf '%s\n' "$_wl"; } | lk_wifi_link)"
+    _wlf="$(lk_dumpsys_file wifi)"   # L12: a file, the wifi dump runs past 128 KB
+    [ -n "$_wlf" ] && grep -m1 -oE 'Wi-Fi is [A-Za-z]+' "$_wlf" | sed 's/^/  /'
+    _wll="$({ lk_cmd_wifi_status; [ -n "$_wlf" ] && cat "$_wlf"; } | lk_wifi_link)"
+    [ -n "$_wlf" ] && rm -f "$_wlf" 2>/dev/null
     echo "  link: ${_wll:-not connected, or the ROM printed no link line}"
     echo "# tcp params (current, ASB may have tuned)"
     echo "  congestion: $(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null)"

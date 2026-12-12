@@ -87,9 +87,22 @@ asb_ledger_settings() {
     asb_ledger_note settings "$_ls_k" "$_ls_v" "" "" unsupported "settings binary absent" ""
     return 1
   }
+  _ls_prev="$(settings get "$_ls_ns" "$_ls_k" 2>/dev/null)"
+  [ "$_ls_prev" = "null" ] && _ls_prev=""
+  if [ "$_ls_prev" = "$_ls_v" ]; then
+    asb_ledger_note settings "$_ls_k" "$_ls_v" "$_ls_prev" "$_ls_prev" already_set "$_ls_why" ""
+    return 0
+  fi
   if [ -s "$ASB_SETTINGS_REJECTED" ]; then
     _ls_rc0="$(awk -F'|' -v n="$_ls_ns" -v k="$_ls_k" -v v="$_ls_v" -v r="$(_asb_ledger_rom)" \
       '$1 == n && $2 == k && $3 == v && $4 == r { c = ($5 == "" ? "not_writable" : $5) } END { print c }' "$ASB_SETTINGS_REJECTED" 2>/dev/null)"
+    # L12: an "absent" key that now holds a value exists after all (an early-boot write lost
+    # to a not yet ready provider filed it); forget that entry and write again.
+    if [ "$_ls_rc0" = unsupported ] && [ -n "$_ls_prev" ]; then
+      awk -F'|' -v n="$_ls_ns" -v k="$_ls_k" '!($1 == n && $2 == k && $5 == "unsupported")' "$ASB_SETTINGS_REJECTED" > "$ASB_SETTINGS_REJECTED.tmp" 2>/dev/null \
+        && mv -f "$ASB_SETTINGS_REJECTED.tmp" "$ASB_SETTINGS_REJECTED" 2>/dev/null
+      _ls_rc0=""
+    fi
     case "$_ls_rc0" in
       unsupported)
         asb_ledger_note settings "$_ls_k" "$_ls_v" "" "" unsupported "key absent on this ROM - not retried" ""
@@ -98,14 +111,6 @@ asb_ledger_settings() {
         asb_ledger_note settings "$_ls_k" "$_ls_v" "" "" not_writable "rejected before on this ROM build - not retried" ""
         return 1 ;;
     esac
-  fi
-
-  _ls_prev="$(settings get "$_ls_ns" "$_ls_k" 2>/dev/null)"
-  [ "$_ls_prev" = "null" ] && _ls_prev=""
-
-  if [ "$_ls_prev" = "$_ls_v" ]; then
-    asb_ledger_note settings "$_ls_k" "$_ls_v" "$_ls_prev" "$_ls_prev" already_set "$_ls_why" ""
-    return 0
   fi
 
   _ls_err="$(settings put "$_ls_ns" "$_ls_k" "$_ls_v" 2>&1)"

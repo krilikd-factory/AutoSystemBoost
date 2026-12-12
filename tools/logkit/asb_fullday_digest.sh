@@ -20,6 +20,7 @@
 #   night    dur_min=<n>  drop=<n>  pctph=<x.x>  awake=<n>
 #   nightd   ma=<n>  radio_mib=<x.x>  cpu_t=<n>  skin_t=<n>  wake_pk=<n>
 #   idlemax  awake=<n>  phase=<name>  dur_min=<n>
+#   offawk   awake=<n>  min=<n>       (time-weighted over all screen-off phases)
 #   jank     pct=<x.x>  jps=<x.x>  frames=<n>
 #   japp     pkg=<package>  frames=<n>  pct=<x.x>      (up to 4 rows, most frames first)
 #   jwake    wakes=<n>  pct=<x.x>  ord=<x.x>  frames=<n>  top=<pkg>  top_pct=<x.x>   (fix220)
@@ -44,7 +45,7 @@
 #   wl       pkg=<package>  sec=<n>            (up to 5 rows, worst first)
 #   wl       none=1                            (nothing recorded)
 #   wlive    tag=<cleaned tag>  pct=<n>  min=<n>  pkg=<package|''>   (up to 3 rows)
-#   wlivenone samples=<n>   (live samples, but no holder qualified: never a lock row)
+#   wlivenone samples=<n> [unread=<u>]   (no holder qualified; unread = unreadable dumps, a tenth or more)
 #   wlt      tag=<wakelock tag>  n=<count>      (top 5 partial holders by occurrence, n>=3)
 #   wla      tag=<alarm source>  n=<count>      (top 4 alarm/wakeup sources, n>=2)
 #   sradio   mib=<x.x>                          (idle/sleep mobile traffic, screen off)
@@ -147,16 +148,18 @@ _digest_post() {
     if (pn == "active" || pn == "post_wake") { um += pm; ud += pd }
     else if (pn ~ /game|video/ || (pn ~ /^audio/ && pn ~ /_scr$/)) { mm += pm; md += pd }
     if (pn ~ /^audio_bt/) btm += pm }
-  $1 == "ksusp" { kok = g("ss_ok"); kfail = g("ss_fail"); koff = g("off_s"); ksl = g("sleep_s"); ksrc = g("src"); kmah = g("sleep_mah") }
+  $1 == "ksusp" { kok = g("ss_ok"); kfail = g("ss_fail"); koff = g("off_s"); kook = g("ss_ok_off"); kofl = g("ss_fail_off"); ksl = g("sleep_s"); ksrc = g("src"); kmah = g("sleep_mah") }
   $1 == "jactive" { jap = g("pct"); jaf = g("frames"); jai = g("intv") }
   $1 == "jwake" { jwp = g("pct"); jwn = g("wakes") }
   $1 == "thermal" { tcpu = g("cpu") }
   $1 == "heat" { hwarm = g("warm_min"); hpk = g("peak_c") }
-  $1 == "throttle" { thc = g("clamps") }
+  # L12: the KPI is heat throttling. The ASB caps (screen-off ceilings, Battery) are policy,
+  # not heat, and mostly fall outside the screen-on hours the rate is divided by.
+  $1 == "throttle" { thc = g("clamps"); tby = "," g("by") ","; ta = tby; if (sub(/.*,asb:/, "", ta)) { sub(/,.*/, "", ta); if (num(thc) && num(ta)) thc = thc - ta } }
   $1 == "asbcost" { acpu = g("cpu_msh"); awk_h = g("wakes_h") }
   $1 == "crash" { cra = g("count") }
   $1 == "sysui" { sui = g("count") }
-  $1 == "btdrop" { btd++ }
+  $1 == "btdrop" { if (g("who") != "phone") btd++ }   # L12: a disconnect asked for on the phone is no drop
   $1 == "chg" { chs = g("sess") }
   $1 == "jank" { jpct = g("pct") }
   $1 == "cfgrec" { k = g("key"); if (k != "") { if (!(k in RV)) RK[++nrk] = k; RV[k] = g("value") } }
@@ -188,7 +191,10 @@ _digest_post() {
     if (mm <= 0) kpi("screen_media", "", "pctph", "", "none", "no_media")
     else { v = sprintf("%.1f", md * 60 / mm); kpi("screen_media", v, "pctph", mm, (mm >= 20 ? "ok" : "short"), (mm >= 20 ? "" : "media_under_20m"), ma_of(v), "phases") }
     if (!num(kok) || kok + kfail == 0) kpi("kernel_sleep", "", "fail_pct", "", (st["suspend_stats"] == "missing" ? "nosignal" : "none"), (st["suspend_stats"] == "missing" ? "no_suspend_stats" : "no_ksusp"))
-    else kpi("kernel_sleep", sprintf("%.1f", kfail * 100 / (kok + kfail)), "fail_pct", (num(koff) ? int(koff / 60) : ""), "ok", "", "", ksrc, kok + kfail)
+    # L12: the window is the screen-off time, so the ratio is too (screen-on attempts left out);
+    # an older capture without the screen-off counts keeps the whole-capture ratio, no window.
+    else if (num(kook) && num(kofl) && kook + kofl > 0) kpi("kernel_sleep", sprintf("%.1f", kofl * 100 / (kook + kofl)), "fail_pct", (num(koff) ? int(koff / 60) : ""), "ok", "", "", ksrc, kook + kofl)
+    else kpi("kernel_sleep", sprintf("%.1f", kfail * 100 / (kok + kfail)), "fail_pct", "", "ok", "", "", ksrc, kok + kfail)
     if (jap == "") kpi("smooth", "", "late_pct", "", "none", "no_active_frames")
     else kpi("smooth", jap, "late_pct", "", (jaf + 0 >= 20000 ? "ok" : "short"), (jaf + 0 >= 20000 ? "" : "few_frames"), "", "gfxinfo", jaf)
     if (jwp == "") kpi("smooth_wake", "", "late_pct", "", "none", "no_wakes")
@@ -751,8 +757,12 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     ($1 == "idle" || $1 == "sleep" || $1 == "gap") && ($3 - $2) >= 300 {
       if (($12 + 0) > mx) { mx = $12 + 0; mp = $1; md = $3 - $2 }
     }
+    # L12: the awake share over the WHOLE screen-off time (time-weighted), for the Screen off
+    # tile next to the whole-screen-off rate; the night chain keeps its own figure.
+    ($1 == "idle" || $1 == "sleep" || $1 == "gap") && $3 > $2 && $12 ~ /^[0-9]+(\.[0-9]+)?$/ { ow += ($3 - $2) * $12; ot += $3 - $2 }
     END {
       if (mx > 0) printf "idlemax\tawake=%d\tphase=%s\tdur_min=%d\n", mx, mp, md / 60
+      if (ot >= 1800) printf "offawk\tawake=%d\tmin=%d\n", int(ow / ot + 0.5), ot / 60
     }' 2>/dev/null
 
   # ----- thermal peaks -------------------------------------------------------
@@ -762,8 +772,11 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
   # body estimate) stayed at 33-39 C, and the report flagged "body above 40 C for 1 h 16 min".
   # Then the shell column stands for the body - if it carries at least ten readings.
   _h_sc=12
+  # L12: any snapshot, not the newest one. A running capture re-rendered after each new snapshot
+  # flipped between the board and the shell column, so the body peak changed from one render to
+  # the next; once a capture saw the pinned zone it keeps the shell column.
   _h_ssrc="$(cat "$_DIR/after.txt" $(ls "$_DIR"/snapshot_*.txt 2>/dev/null | sort -r) "$_DIR/before.txt" 2>/dev/null |
-    sed -n 's/^surface_source=//p' | head -1)"
+    sed -n 's/^surface_source=//p' | grep -m1 -E '^(zone_pinned|board)$')"
   case "$_h_ssrc" in
     zone_pinned|board)
       [ -s "$_DIR/battery_trace.txt" ] && [ "$(awk -F'|' '$1 ~ /^[0-9]+$/ && ($11 + 0) > 20 && ($11 + 0) < 70 { n++ } END { print n + 0 }' \
@@ -928,7 +941,12 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
     }
     END { if (acl != "" || med != "") printf "%s%s%s\n", acl, (acl != "" && med != "" ? "\t" : ""), med }' "$_DIR/_full_day_report.txt" 2>/dev/null)"
   _bt_st=0
-  [ -s "$_DIR/bt_lifecycle_stack_evidence.tsv" ] && _bt_st="$(grep -c 'A2dpStateMachine: Connected: stopped playing' "$_DIR/bt_lifecycle_stack_evidence.tsv" 2>/dev/null)"
+  # L12: a stop counts only after 5 s or more of playing (or with no start seen before it). The
+  # OP15 day said "the music stopped 120 times" - mostly notification and key sounds under 5 s.
+  [ -s "$_DIR/bt_lifecycle_stack_evidence.tsv" ] && _bt_st="$(awk -F'\t' '$1 ~ /^[0-9]+$/ {
+      if ($0 ~ /A2dpStateMachine: Connected: started playing/) st = $1
+      else if ($0 ~ /A2dpStateMachine: Connected: stopped playing/) { if (st == "" || $1 - st >= 5) n++; st = "" }
+    } END { print n + 0 }' "$_DIR/bt_lifecycle_stack_evidence.tsv" 2>/dev/null)"
   case "$_bt_st" in ''|*[!0-9]*) _bt_st=0 ;; esac
   if [ -n "$_bt_line" ] || [ "$_bt_st" -gt 0 ]; then
     printf 'bt\t%s%sstreams=%s\n' "$_bt_line" "$([ -n "$_bt_line" ] && printf '\t')" "$_bt_st"
@@ -1036,6 +1054,7 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
   awk '/LIVE WAKELOCK HOLDERS/ { t = 1; next }
        t && /^----- / { t = 0 }
        t && /^screen-off samples: [0-9]+$/ { ns = $3 + 0; next }
+       t && /^unreadable power dumps: [0-9]+/ { nu = $4 + 0; next }
        t && /^[ ]+no partial wakelock held in / { none = 1; next }
        t && /^[ ]+held in +[0-9]+% of samples, longest hold +[0-9]+ min  / {
          # "  held in  23% of samples, longest hold    9 min  TAG  (pkg)"
@@ -1078,7 +1097,12 @@ if [ -f "$_DIR/_full_day_report.txt" ]; then
          next
        }
        t && NF == 0 { t = 0 }
-       END { if (!c && none && ns > 0) printf "wlivenone\tsamples=%d\n", ns }' "$_DIR/_full_day_report.txt" 2>/dev/null
+       END {
+         # L12: a tenth or more of the dumps unreadable (335 of 434 on the OP15) - "no proven
+         # holder" is then only what the readable part shows, and the row says so.
+         u = (nu * 10 >= ns + nu) ? nu : 0
+         if (!c && ((none && ns > 0) || u > 0)) printf "wlivenone\tsamples=%d%s\n", ns, u ? "\tunread=" u : ""
+       }' "$_DIR/_full_day_report.txt" 2>/dev/null
 fi
 
 # ----- wake causes by occurrence (fix210) ---------------------------------------
@@ -1758,7 +1782,7 @@ _MD="$(CDPATH= cd -- "$(dirname "$0")/../.." 2>/dev/null && pwd)"
 _CFG="${ASB_CFG_FILE:-$_MD/config/governor.conf}"
 _h_cfg=""
 if [ -f "$_CFG" ]; then
-  for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct; do
+  for _k in wakelock_action ltpo_video night_modem_idle net_screen_off_lte wifi_powersave gms_freeze doze_level doze_trim_whitelist ltpo_force ltpo_idle_speed sustained_temp_mode sustained_temp_enter perf_ceiling_pct cpu_vendor_unlock; do
     _v="$(grep -E "^[[:space:]]*$_k=" "$_CFG" 2>/dev/null | tail -n 1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \t\r')"
     [ -n "$_v" ] && printf 'cfg\tkey=%s\tvalue=%s\n' "$_k" "$_v"
     # Eternal log plan C1/R3: the value DURING the capture, from its settings snapshot (a key
