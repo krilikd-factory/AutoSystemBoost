@@ -2182,6 +2182,8 @@ case "$_a_vs" in
     # Owner 12.12 (Android 17): no Max in the audio dump made this say "after the next reboot"
     # on a rebooted phone; media_session gives the range, and an unreadable count says nothing.
     case "$_a_vs_live" in ''|*[!0-9]*) _a_vs_live="$(timeout 5 cmd media_session volume --stream 3 --get 2>/dev/null | sed -n 's/.*in range \[[0-9]*\.\.\([0-9][0-9]*\)\].*/\1/p' | head -n 1)" ;; esac
+    # OxygenOS keeps ten fine steps per slider step: ten times the setting is the setting in force.
+    [ "$_a_vs_live" = "$((_a_vs * 10))" ] && _a_vs_live="$_a_vs"
     if [ -z "$_a_vs_live" ]; then
       :
     elif [ "$_a_vs_live" = "$_a_vs" ]; then

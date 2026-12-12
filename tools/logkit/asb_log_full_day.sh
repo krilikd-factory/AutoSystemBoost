@@ -2185,7 +2185,28 @@ lk_emit_full_day_report() {
         echo "  Rates under one hour use a one-hour denominator; do not extrapolate them."
         # Per hour, like every other line under this header. It printed the lifetime total
         # here, and an audit read "4371 ms" as 4371 ms/h - three times the real figure.
-        printf "  governor cpu             : %s ms/h (%s ms total)\n" "$(_ph "$(_mc_get governor_cpu_ms)")" "$(_mc_get governor_cpu_ms)"
+        # Owner 12.12: three captures of one boot all read 148 ms/h - the counter runs from the
+        # governor's start, so later captures repeat the boot average. Use this capture's own delta
+        # when its earliest snapshot is the same governor run (uptime gap matches file-age gap).
+        _c1="$(_mc_get governor_cpu_ms)"; _u0=""; _s0=""
+        for _snap in "$LK_OUT_DIR"/snapshot_*.txt; do
+          [ -r "$_snap" ] || continue
+          _u="$(grep -m1 '^governor_uptime_s=' "$_snap" 2>/dev/null | cut -d= -f2 | tr -dc '0-9')"
+          [ -n "$_u" ] || continue
+          { [ -z "$_u0" ] || [ "$_u" -lt "$_u0" ]; } && { _u0="$_u"; _s0="$_snap"; }
+        done
+        _cr=""
+        if [ -n "$_s0" ] && [ "$_s0" != "$_mc" ] && [ $(( _up - _u0 )) -ge 600 ] 2>/dev/null; then
+          _c0="$(grep -m1 '^governor_cpu_ms=' "$_s0" 2>/dev/null | cut -d= -f2 | tr -dc '0-9')"
+          _ag=$(( $(stat -c %Y "$_mc" 2>/dev/null || echo 0) - $(stat -c %Y "$_s0" 2>/dev/null || echo 0) - (_up - _u0) ))
+          [ -n "$_c0" ] && [ -n "$_c1" ] && [ "$_c1" -ge "$_c0" ] && [ "$_ag" -ge -120 ] && [ "$_ag" -le 120 ] \
+            && _cr="$(( (_c1 - _c0) * 3600 / (_up - _u0) ))"
+        fi
+        if [ -n "$_cr" ]; then
+          printf "  governor cpu             : %s ms/h (this capture; %s ms/h since governor start, %s ms total)\n" "$_cr" "$(_ph "$_c1")" "$_c1"
+        else
+          printf "  governor cpu             : %s ms/h (%s ms total)\n" "$(_ph "$_c1")" "$_c1"
+        fi
         _mca="$(_mc_get governor_write_attempts)"
         [ -n "$_mca" ] && printf "  writer attempts          : %s/h\n" "$(_ph "$_mca")"
         printf "  physical write calls     : %s/h\n" "$(_ph "$(_mc_get governor_writes)")"

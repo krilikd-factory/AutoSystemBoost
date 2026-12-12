@@ -11552,6 +11552,9 @@ function closeLivePage() {
 /* Back gesture inside the WebUI (fix159). */
 const NAV_OVERLAYS = [
   { id: 'logMenu',          close: function () { asbCloseLogMenu(); } },
+  { id: 'thmModal', close: function () { thmClose(); } },
+  { id: 'acModal', close: function () { acClose(); } },
+  { id: 'nfModal', close: function () { nfClose(); } },
   { id: 'liveDrainSheet',   close: function () { liveDrainClose(); } },
   { id: 'liveInfoSheet',    close: function () { liveInfoClose(); } },
   { id: 'wlCmpPickModal',   close: function () { wlCmpPickClose(); } },
