@@ -704,10 +704,13 @@ _touch_dev_holders() (
   # fd links in /proc. readlink only; nothing is opened.
   _want=""; while IFS= read -r _n; do [ -n "$_n" ] && _want="$_want|/dev/$_n"; done
   [ -n "$_want" ] || return 0
-  for _fd in "$PROC_ROOT"/[0-9]*/fd/*; do
-    _target="$(readlink "$_fd" 2>/dev/null)" || continue
-    case "$_want|" in *"|$_target|"*) ;; *) continue ;; esac
-    _pid="${_fd#"$PROC_ROOT"/}"; _pid="${_pid%%/*}"
+  # test53 (OnePlus 15): one readlink per fd of every process forked ~10^5 times and held
+  # asbdiag for 5 minutes. One `ls -l` lists every fd link; /dev/null first keeps the
+  # "<dir>:" headers even when a single process directory matches.
+  ls -l /dev/null "$PROC_ROOT"/[0-9]*/fd 2>/dev/null | awk -v want="$_want|" '
+    /:$/ { d = substr($0, 1, length($0) - 1); sub(/\/fd$/, "", d); n = split(d, a, "/"); pid = a[n]; next }
+    / -> / && pid != "" && index(want, "|" $NF "|") { print pid }' | sort -u |
+  while IFS= read -r _pid; do
     head -c 32 "$PROC_ROOT/$_pid/comm" 2>/dev/null | tr -d '\n' | _touch_safe; echo
   done | grep . | sort -u | head -n 6
 )

@@ -11004,6 +11004,12 @@ if command -v bash >/dev/null 2>&1; then
   printf 'not gzip\n' > "$T/proc/config.gz"
   out="$(run)"; want kernel_config available 'present; not decodable here'; want kernel_features lto unknown
 fi
+# test53: asbdiag section 11 asks only for the observer rows (--observer); same keys, nothing else.
+_ok='^(system_load|zygisk_observer|zygisk_provider|lsposed_hooks)$'
+_keys() { awk -F '\t' -v re="$_ok" '$1 == "D" && $2 ~ re { print $2 "\t" $3 }' | sort; }
+_fk="$(run | _keys)"; _ok_out="$(run --observer)"
+[ -n "$_fk" ] && [ "$(printf '%s\n' "$_ok_out" | _keys)" = "$_fk" ] || fail "--observer keys differ: $(printf '%s\n' "$_ok_out" | _keys | tr '\n' ' ')"
+printf '%s\n' "$_ok_out" | awk -F '\t' -v re="$_ok" '$1 == "D" && $2 != "meta" && $2 !~ re' | grep -q . && fail "--observer emitted other sections"
 echo "PASS device info: schema 6, ADIOS config/symbol/queue/selection evidence, static/managed/safe-media property readback and BT selection counts; read-only TSV, metamodule/root implementation variants, bounded ksud evidence, built-in/LKM NoMount and version, kernel feature evidence and missing-config semantics, the bounded --kernel probe with sched_stats config/node states, a 140 KB+ config read with an external printf (Android), VPN Hide / USB gadget / WireGuard / BBRv3 / CAKE / OverlayFS evidence"
 )
 
@@ -15201,6 +15207,10 @@ const activeName=()=>tiles().filter(t=>t.className.includes('is-active')).map(t=
  if(!/Needs a reboot: the camera table is not mounted in this boot/.test(_el('camxStatus').textContent))throw Error('route reason: '+_el('camxStatus').textContent);
  if(!_el('camxPeek').hidden||!/Comparison is not available: the camera table is not mounted/.test(_el('camxPeekNote').textContent))throw Error('peek not hidden with reason');
  if(camxApplyMode('CAMERA_GRAIN')!==null)throw Error('apply mode must not be live without the route');
+ /* test53 (OnePlus 15R): no tone table on the phone - never "needs a reboot", styles hidden. */
+ replies[' grade status']='camtools|grade|route=reboot|reason=no_table|state=|why=|restart=|time=|peek=0|peek_left=0|base=stock';
+ await camxLoad(false); await settle();
+ if(_el('camxChip').textContent!=='Not on this phone'||/Needs a reboot/.test(_el('camxStatus').textContent)||!_el('camxStyles').hidden||!_el('camxSaveRow').hidden)throw Error('no table: '+_el('camxStatus').textContent);
  /* Pending with the live route: Apply now. */
  replies[' grade status']=G({state:'',restart:''});
  await camxLoad(false); await settle();
@@ -20530,7 +20540,7 @@ function mk(tag) { const e = { tag, children: [], className: '', attrs: {}, hidd
 const hosts = [mk('div'), mk('div'), mk('div')];
 hosts.forEach(x => { const z = mk('button'); z.className = 'zygisk-header-link'; x.appendChild(z); });
 global.document = { createElement: mk, querySelectorAll: s => s === '.hdr-info' ? hosts : [] };
-global.T = (k, d) => d; let opened = 0; global.openLivePage = () => { opened++; }; global._liveOpen = false;
+global.T = (k, d) => d; let opened = 0; global.thmOpen = () => { opened++; }; global.openLivePage = () => { opened += 10; };
 eval(blk.replace(/^const /gm, 'var '));
 hdrVitalsSet(0);
 chk(!hosts[0].querySelector('.hdr-vitals'), 'an empty reading painted a segment');
@@ -20544,15 +20554,50 @@ hosts.forEach(x => {
 const v0 = hosts[0].querySelector('.hdr-vitals');
 hdrVitalsSet(47); chk(/is-mid/.test(v0.className), 'a warm CPU is not coloured');
 hdrVitalsSet(58); chk(/is-bad/.test(v0.className), 'a hot CPU is not coloured');
-v0.onclick(); _liveOpen = true; v0.onclick();
-chk(opened === 1, 'a tap opens Monitor once and does nothing on Monitor itself');
+v0.onclick(); v0.onclick();
+chk(opened === 2, 'a tap does not open the thermal map (test53)');
 _hdrVitals.at = Date.now() - 301000; hdrVitalsPaint();
 chk(v0.hidden, 'a reading older than five minutes stays on screen');
 chk(/\.header \.status-row \.island-btn \{ flex: 1 1 0;[^}]*background:/.test(h), 'Logs/Channel are not filled chips');
 process.exit(bad ? 1 : 0);
 JS
 node "$T/t.js" "$H" || { echo "FAIL webui header vitals" >&2; exit 1; }
-echo 'PASS webui header vitals: CPU temperature after Zygisk in every header from readings already taken, ASB glyph, coloured, hidden when stale, opens Monitor; no charge; Logs/Channel filled chips'
+echo 'PASS webui header vitals: CPU temperature after Zygisk in every header from readings already taken, ASB glyph, coloured, hidden when stale, opens the thermal map; no charge; Logs/Channel filled chips'
+)
+
+t_webui_thermal_map_runtime() (
+# test53 (owner): the header temperature opens a thermal map - zones sorted into phone parts,
+# Android status, active cooling limits, CPU trend from Monitor's history; one read-only shell
+# on open, no timer, nothing written.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+command -v node >/dev/null 2>&1 || { echo "SKIP webui thermal map: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const h = require('fs').readFileSync(process.argv[2], 'utf8');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const blk = h.slice(h.indexOf('const THM_CMD = '), h.indexOf('function thmClose()'));
+const cmd = /const THM_CMD = '(.*)';/.exec(blk)[1].replace(/2>\/dev\/null/g, '');
+chk(!/setprop|settings put|>\s*\/|\becho [^|"]*>|resetprop|rm /.test(cmd), 'the thermal read writes something');
+chk(!/setTimeout|setInterval/.test(h.slice(h.indexOf('const THM_CMD = '), h.indexOf('/* test50 (owner, 04.12): the meta capsule'))), 'the thermal map schedules on its own');
+chk(/runBatch\(\[\['thm', THM_CMD\]\], \{ spawn: true \}\)/.test(h), 'the read does not go through a spawned batch');
+global.T = (k, d) => d;
+eval(blk.replace(/^const /gm, 'var '));
+const d = thmParse(['Z|cpu-0-0-0|48200', 'Z|cpu-1-2-1|61500', 'Z|gpuss-0|52000', 'Z|skin-msm-therm|38900', 'Z|pm8550b_charger|35', 'Z|bogus|900000',
+  'Z|modem-pa0|412', 'C|cpufreq-cpu7|3|10', 'B|335', '  Thermal Status: 2', ''].join('\n'));
+chk(Math.abs(d.cat.cpu.t - 61.5) < .01 && d.cat.cpu.n === 2, 'CPU zones not folded to their hottest');
+chk(d.cat.gpu.t === 52 && Math.abs(d.cat.skin.t - 38.9) < .01 && d.cat.chg.t === 35 && Math.abs(d.cat.modem.t - 41.2) < .01, 'zones not sorted into parts or units not normalised');
+chk(!Object.values(d.cat).some(e => e.t > 130), 'an impossible reading was kept');
+chk(d.cat.bat.t === 33.5 && d.st === 2 && d.cool.length === 1 && d.cool[0] === 'cpufreq-cpu7 3/10', 'battery, Android status or cooling limit lost');
+const svg = thmSvg(d);
+chk((svg.match(/<circle /g) || []).length === 5 && /feGaussianBlur/.test(svg), 'the phone map does not draw one glowing spot per part');
+chk(thmCol(25) !== thmCol(60) && /hsl\(0 /.test(thmCol(70)), 'the colour scale does not reach red when hot');
+chk(/onclick = function \(\) \{ thmOpen\(\); \}/.test(h), 'the header segment does not open the thermal map');
+process.exit(bad ? 1 : 0);
+JS
+node "$T/t.js" "$H" || { echo "FAIL webui thermal map" >&2; exit 1; }
+echo 'PASS webui thermal map: header tap opens it, one read-only spawned read, zones folded per part with unit normalisation, Android status, cooling limits, glowing phone map, colour scale to red'
 )
 
 t_webui_monitor_history_runtime() (
