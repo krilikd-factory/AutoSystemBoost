@@ -6936,7 +6936,7 @@ _ux_rows="$( {
 P ""
 P "  CURRENT SYSTEM PRESSURE + ZYGISK OBSERVER + LSPOSED HOOKS (informational, no changes applied)"
 if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
-  _asb_observer_diag="$(sh "$MODDIR/tools/asb_device_info.sh" 2>/dev/null | awk -F '\t' '$1 == "D" && ($2 == "system_load" || $2 == "zygisk_observer" || $2 == "zygisk_provider" || $2 == "lsposed_hooks") { print $2 "\t" $3 "\t" $4 }')"
+  _asb_observer_diag="$(sh "$MODDIR/tools/asb_device_info.sh" --observer 2>/dev/null | awk -F '\t' '$1 == "D" && ($2 == "system_load" || $2 == "zygisk_observer" || $2 == "zygisk_provider" || $2 == "lsposed_hooks") { print $2 "\t" $3 "\t" $4 }')"
   if [ -n "$_asb_observer_diag" ]; then
     _asb_zdiag_field() {
       printf '%s\n' "$_asb_observer_diag" | awk -F '\t' -v k="$1" '$1 == "zygisk_observer" && $2 == k { print $3; found=1; exit } END { if (!found) print "unknown" }'

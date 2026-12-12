@@ -441,7 +441,7 @@ _ct_route_pre() {
   _ct_platform_skip && { printf 'platform_skip'; return 0; }
   [ -r "$MD/runtime/asb_tweaks.sh" ] && [ -r "$MD/runtime/asb_odm_rebind.sh" ] || { printf 'no_engine'; return 0; }
   _rl="$(_ct_cam_line)"
-  [ -n "$_rl" ] || { printf 'no_bind'; return 0; }
+  [ -n "$_rl" ] || { grep -q '^[[:space:]]*camera_tunable=0' "$ASBD/install_probe.txt" 2>/dev/null && printf 'no_table' || printf 'no_bind'; return 0; }
   [ -f "${_rl#*\|}" ] || { printf 'no_payload'; return 0; }
   _ct_is_stock "$(_ct_base)" || { printf 'no_stock_base'; return 0; }
   printf -- '-'

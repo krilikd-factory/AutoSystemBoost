@@ -51,6 +51,14 @@ if [ "${1:-}" = --lsposed ]; then
   command -v _asb_lsposed_info >/dev/null 2>&1 && _asb_lsposed_info
   exit 0
 fi
+# test53: asbdiag section 11 read 4 rows of the whole Device page and spent ~50 s on the rest.
+if [ "${1:-}" = --observer ]; then
+  _emit meta schema 6
+  command -v _asb_pressure_collect >/dev/null 2>&1 && _asb_pressure_collect
+  command -v _asb_zygisk_info >/dev/null 2>&1 && _asb_zygisk_info
+  command -v _asb_lsposed_info >/dev/null 2>&1 && _asb_lsposed_info
+  exit 0
+fi
 
 _emit meta schema 6
 _emit meta generated_epoch "$(date +%s 2>/dev/null)"
