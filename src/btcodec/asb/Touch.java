@@ -39,6 +39,8 @@ import java.util.List;
  *                            service=ok|<why> version=<n>
  *                            api=node|none   (the three node calls with exactly these types)
  *                            node26_support=<n>|error  node26=<value>|error   (reads only)
+ *                            supported_nodes=<ic:flag=answer,...>|none supported_total=<n>
+ *                              (only when node 26 is not supported: support checks only)
  *                            methods=<names> methods_total=<n>
  *   get <node> [jar...]      value=<what the HAL reads back>
  *   set <node> <v> [jar...]  result=ok returned=<int>; refusals: result=refused reason=<why>
@@ -125,6 +127,27 @@ public final class Touch {
         try { return Integer.parseInt(s); } catch (NumberFormatException e) { return -1; }
     }
 
+    /* Field test51 (OnePlus 15, hbp5 touch service): node 26 answers -1 to both the support check
+     * and the read. Which node flags does this HAL know at all? Only isTouchNodeSupport is asked -
+     * nothing is read or written - for touch ICs 0 and 1 and flags 0..255; the answers that are not
+     * negative are printed (at most 40), so a later build can pick the right node from evidence. */
+    static void scan(Class<?> ifc, Object h) {
+        Method m = support(ifc);
+        StringBuilder b = new StringBuilder();
+        int found = 0, failed = 0;
+        for (int d = 0; d <= 1; d++) {
+            for (int n = 0; n <= 255; n++) {
+                int r;
+                try { r = node(show(m.invoke(h, d, n))); } catch (Throwable t) { failed++; continue; }
+                if (r < 0) continue;
+                if (found < 40) b.append(found > 0 ? "," : "").append(d).append(':').append(n).append('=').append(r);
+                found++;
+            }
+        }
+        System.out.println("supported_nodes=" + (found == 0 ? "none" : b.toString()));
+        System.out.println("supported_total=" + found + " scan_errors=" + failed);
+    }
+
     public static void main(String[] args) {
         String mode = args.length > 0 ? args[0] : "";
         try {
@@ -159,6 +182,7 @@ public final class Touch {
                     try { val = show(read(ifc).invoke(h, DEVICE, GAME_SWITCH)); } catch (Throwable t) { val = "error"; }
                     System.out.println("node26_support=" + sup);
                     System.out.println("node26=" + val);
+                    if (node(sup) <= 0) scan(ifc, h);
                 }
                 List<String> names = new ArrayList<>();
                 for (Method m : ifc.getMethods()) {

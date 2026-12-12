@@ -6831,6 +6831,12 @@ for _src in zone_pinned zone; do
     printf '%s\n' "$pout" | grep '^heat	.*	skin_min=11	' >/dev/null || fail "a live surface zone lost its minutes: $(printf '%s\n' "$pout" | grep '^heat')"
   fi
 done
+# L12: a running capture (no after.txt) whose newest snapshot lost the pinned mark keeps the shell
+# column - re-rendering it after each snapshot must not move the body peak.
+RUNP="$T/asb_log_full_day_pin_run"; mkdir -p "$RUNP"; cp "$T/asb_log_full_day_pin_zone_pinned/phase_ledger.tsv" "$T/asb_log_full_day_pin_zone_pinned/battery_trace.txt" "$RUNP/"
+printf 'surface_source=zone_pinned\n' > "$RUNP/snapshot_001.txt"; printf 'surface_source=zone\n' > "$RUNP/snapshot_002.txt"
+rout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state_pin_run" sh "$D" "$RUNP")" || fail "running pinned digest exit"
+printf '%s\n' "$rout" | grep '^thermal	cpu=50	surf=36$' >/dev/null || fail "L12: the body column flipped with the newest snapshot: $(printf '%s\n' "$rout" | grep '^thermal')"
 grep -qF ".replace(/\//g, '/\u2060');" "$H" || fail "the phase drain cell can orphan its unit again"
 # fix219: the throttle owner was the LAST period's owner - a capture with 3 ASB, 6
 # vendor, 6 shell and 1 unknown period showed "16 (asb)". The owner is the one with
@@ -7358,10 +7364,19 @@ const dheat = function (heat, thermal, throttle, cfg) {
 const hh = { peak_phase: 'gaming', warm_min: '47', skin_min: '12', warm_episodes: '1', warm_run_min: '47' };
 chk(dheat(hh, { cpu: '52' }, { clamps: '3' }, {}).indexOf('lr_tip_heat_warm') >= 0, 'a hot stretch advises: ' + dheat(hh, { cpu: '52' }, { clamps: '3' }, {}).join(','));
 chk(dheat(hh, { cpu: '52' }, { clamps: '3' }, { sustained_temp_mode: 'stock' }).indexOf('lr_tip_heat_warm_set') >= 0, 'protection on Stock names the switch');
+/* L12: a hot day with the vendor ceiling lifted in every profile names that switch, not only
+   the throttling point that is already Smart; Performance-only or a cool day stays quiet. */
+chk(dheat(hh, { cpu: '52' }, { clamps: '3' }, { sustained_temp_mode: 'smart', cpu_vendor_unlock: 'always' }).indexOf('lr_tip_heat_vendor') >= 0, 'vendor ceiling Always on a hot day is named');
+chk(dheat(hh, { cpu: '52' }, { clamps: '3' }, { cpu_vendor_unlock: 'perf' }).indexOf('lr_tip_heat_vendor') < 0, 'Performance-only lift is not blamed');
+chk(dheat({ peak_phase: 'active', warm_min: '0', skin_min: '0' }, { cpu: '41' }, { clamps: '0' }, { cpu_vendor_unlock: 'always' }).indexOf('lr_tip_heat_vendor') < 0, 'a cool day does not blame the vendor ceiling');
 const hk1 = dheat({ peak_phase: 'active', warm_min: '0', skin_min: '0' }, { cpu: '41' }, { clamps: '0' }, {});
 chk(hk1.indexOf('lr_tip_heat_calm') >= 0, 'a cool day without throttling says so: ' + hk1.join(','));
 const hk2 = dheat({ peak_phase: 'active', warm_min: '0', skin_min: '0' }, { cpu: '41' }, { clamps: '2' }, {});
 chk(hk2.indexOf('lr_tip_heat_calm') < 0, 'a cool day WITH throttles does not claim calm');
+const hk2a = dheat({ peak_phase: 'active', warm_min: '0', skin_min: '0' }, { cpu: '41' }, { clamps: '15', owner: 'asb', by: 'asb:15' }, {});
+chk(hk2a.indexOf('lr_tip_heat_calm') >= 0, 'L12: ASB\'s own screen-off caps are not heat throttling: ' + hk2a.join(','));
+const hk2b = dheat({ peak_phase: 'active', warm_min: '0', skin_min: '0' }, { cpu: '41' }, { clamps: '4', by: 'asb:3,vendor:1' }, {});
+chk(hk2b.indexOf('lr_tip_heat_calm') < 0, 'L12: a vendor clamp beside ASB caps still blocks calm');
 const hk3 = dheat({ peak_phase: 'active', warm_min: '12', skin_min: '0' }, { cpu: '46' }, { clamps: '0' }, {});
 chk(hk3.indexOf('lr_tip_heat_warm') < 0 && hk3.indexOf('lr_tip_heat_calm') < 0, 'a short warm spell stays quiet');
 chk(logReportT('lr_tip_heat_warm', '', { min: '47 мин', longest: '47 мин', phase: 'Игры' }).indexOf('{') < 0, 'the heat tip fills its placeholders');
@@ -8346,7 +8361,7 @@ KEYS = ['lr_menu','lr_refresh','lr_loading','lr_none_title','lr_none_body','lr_f
         'lr_jphase_head','lr_jstate_head','lr_gauge_note','lr_nd_verdict_short',
         'lr_tip_jank_wake','lr_tip_jank_wake_wh',
         'lr_sec_nightd_short','lr_nd_spent_short','lr_tip_awake_aod','lr_tip_sradio',
-        'lr_tip_night_doze','lr_tip_jank_cap_set','lr_tip_heat_manual_set','lr_recommend_value']
+        'lr_tip_night_doze','lr_tip_jank_cap_set','lr_tip_heat_manual_set','lr_tip_heat_vendor','lr_recommend_value']
 KEYS += ['lr_sec_summary','lr_sec_causes','lr_sec_actions','lr_sec_observations',
          'lr_sum_drain','lr_sum_thermal','lr_sum_smooth','lr_sum_sleep','lr_sum_asb',
          'lr_state_good','lr_state_normal','lr_state_problem','lr_state_unknown',
@@ -8389,7 +8404,7 @@ PH = {'lr_running': ['{min}', '{h}'], 'lr_running_open': ['{min}'], 'lr_crash_n'
       'lr_times': ['{n}'],
       'lr_tip_awake_alarm': ['{awake}', '{dur}', '{who}'], 'lr_tip_awake_hold': ['{awake}', '{dur}', '{who}'],
       'lr_tip_night_doze': ['{pct}', '{set}'], 'lr_tip_jank_cap_set': ['{pct}', '{yes}', '{no}', '{set}', '{from}'],
-      'lr_tip_heat_manual_set': ['{min}', '{set}', '{from}'], 'lr_recommend_value': ['{set}', '{from}', '{to}'],
+      'lr_tip_heat_manual_set': ['{min}', '{set}', '{from}'], 'lr_tip_heat_vendor': ['{min}', '{set}'], 'lr_recommend_value': ['{set}', '{from}', '{to}'],
       'lr_tip_heat_warm': ['{min}', '{phase}'], 'lr_tip_heat_warm_set': ['{min}', '{phase}', '{set}'],
       'lr_tip_heat_calm': ['{cpu}'], 'lr_mwake_fmt': ['{n}', '{per}', '{sec}'],
       'lr_trend_night': ['{was}', '{now}'], 'lr_trend_day': ['{was}', '{now}'],
@@ -8617,6 +8632,13 @@ o="$(cap empty)"; [ -z "$o" ] || fail "empty section: $o"
 o="$(cap nosamples "$SENT")"; [ -z "$o" ] || fail "a sentence without a sample count claimed: $o"
 o="$(cap zero 'screen-off samples: 0' "$SENT")"; [ -z "$o" ] || fail "zero samples claimed: $o"
 o="$(cap cut 'screen-off samples: 30' '  held in  4')"; [ -z "$o" ] || fail "a cut-off row became a holder: $o"
+# 5. L12: 335 of 434 dumps unreadable (the OP15 night) - the row carries it; a few stay silent.
+o="$(cap unread 'unreadable power dumps: 335 (not counted as samples)' 'screen-off samples: 99' "$SENT")"
+[ "$o" = "$(printf 'wlivenone\tsamples=99\tunread=335')" ] || fail "unreadable dumps not carried: $o"
+o="$(cap fewunread 'unreadable power dumps: 3 (not counted as samples)' 'screen-off samples: 120' "$SENT")"
+[ "$o" = "$(printf 'wlivenone\tsamples=120')" ] || fail "three unreadable dumps of 123 changed the row: $o"
+o="$(cap allunread 'unreadable power dumps: 40 (not counted as samples)')"
+[ "$o" = "$(printf 'wlivenone\tsamples=0\tunread=40')" ] || fail "an all-unreadable capture said nothing: $o"
 echo 'PASS digest wakelock sentinel: the summary sentence is never a holder (wlivenone with its sample count instead), a real holder beside it stays, several holders keep order/kinds/bound, empty or cut-off sections claim nothing'
 )
 
@@ -8811,7 +8833,9 @@ media-profile drops in the Bluetooth service history (phone clock; last 20 chang
   10-29 20:01:10  device A  asked for on the phone; back within 2 min
 media drops: 2 (stack-reported 1, asked for on the phone 1); whole device (call profile too): 1; media only (call profile kept): 1
 EOF
-printf '# x\n1\tz\t I A2dpStateMachine: Connected: stopped playing: XX\ndup\t I A2dpStateMachine: Connected: stopped playing: XX\n2\tz\t I A2dpStateMachine: Connected: started playing: XX\n' > "$CAP/bt_lifecycle_stack_evidence.tsv"
+# L12: a stop 1 s after its start (a key or notification sound) is not a music stop; one after
+# 30 s is, and so is one with no start seen before it. A row without an epoch is not counted.
+printf '# x\n1\tz\t I A2dpStateMachine: Connected: stopped playing: XX\ndup\t I A2dpStateMachine: Connected: stopped playing: XX\n2\tz\t I A2dpStateMachine: Connected: started playing: XX\n3\tz\t I A2dpStateMachine: Connected: stopped playing: XX\n10\tz\t I A2dpStateMachine: Connected: started playing: XX\n40\tz\t I A2dpStateMachine: Connected: stopped playing: XX\n' > "$CAP/bt_lifecycle_stack_evidence.tsv"
 out="$(ASB_LK_STATE_DIR="$T/state" ASB_TOMBSTONE_DIR="$T/none" sh "$D" "$CAP")"
 line() { printf '%s\n' "$out" | grep "^$1	" || true; }
 [ "$(line radio)" = "$(printf 'radio\tmib=1010.0\ton=1000.0')" ] || fail "radio with the screen-on share: $(line radio)"
@@ -17799,6 +17823,14 @@ printf '%s\n' "$live" | grep 'batterystats disagrees' >/dev/null && fail "disagr
 echo $(( $(date +%s) - 1800 )) > "$O/.bstats_base_epoch"
 run_dump "$T/bs_frozen.txt"
 grep -q "not one app's total moved" "$O/_wakelock_report.txt" && fail "stall claimed after 30 minutes"
+
+# 6. L12: an unreadable power dump (plocks=?) is no "nothing held" sample, and is said.
+mkdir -p "$T/u"; cp "$O/display_trace.txt" "$T/u/"
+printf '2000|kactive=0|ktop=|plocks=?\n2020|kactive=0|ktop=|plocks=?\n2040|kactive=0|ktop=|plocks=\n' > "$T/u/wake_live.txt"
+live="$(sh -c '. "$0" >/dev/null 2>&1; LK_OUT_DIR="$1"; lk_emit_live_wakelock_holders' "$C" "$T/u" 2>&1)"
+printf '%s\n' "$live" | grep -q '^unreadable power dumps: 2 (not counted as samples)$' &&
+  printf '%s\n' "$live" | grep -q '^screen-off samples: 1$' || fail "unreadable dumps counted as empty samples: $live"
+grep -qF '_plock="?"' "$C" && grep -qF 'LK_TICK_WL_OK=0; grep -q '"'"'Wake Locks:'"'"' "$_tpf" && LK_TICK_WL_OK=1' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "an unreadable dump still writes an empty plocks="
 echo "PASS logkit batterystats stall: a stalled batterystats is named and checked against the live samples"
 )
 
@@ -20645,7 +20677,7 @@ function infAdviceValue(v, k) { return v[k] !== undefined ? String(v[k]) : ''; }
 async function cfgSet(k, v) { saved[k] = v; }
 eval(cut('function bfxEl(tag, cls, text) {', 'function bfxStep('));
 eval(cut('function logReportSystemPkg(pkg) {', 'function logReportRecommendations(d) {'));
-eval(cut('const LOG_REPORT_APPLY_WHITELIST = {', '/* test49: findings the user acts on by hand').replace(/^const /m, 'var '));
+eval(cut('const LOG_REPORT_APPLY_WHITELIST = {', '/* test49: findings acted on by hand').replace(/^const /m, 'var '));
 eval(cut('const INF_PKG_RE = ', "/* A writer's optimistic in-memory update").replace(/^const |^let /gm, 'var '));
 /* Every tip key the report can show as "by hand" has a fix of a known kind. */
 const tipsSrc = cut('function logReportTips(d, all) {', 'const LOG_REPORT_APPLY_WHITELIST');
@@ -21000,13 +21032,16 @@ const pagePart = (t, lang) => t.slice(0, t.indexOf('== ' + (I18N[lang].page_save
     const ks = 'ksusp\trows=480\tboots=1\tsrc=krilikd\tsusp=212\tsleep_s=21000\tawake_s=3600\tsleep_mah=40.2\tawake_mah=180.5\tsvalid_s=20000\tavalid_s=3300' +
       '\tss_ok=210\tss_fail=3\tss_fsusp=2\tss_ffreeze=1\tlast_dev=alarmtimer\toff_s=22000\toff_susp=200\tnosusp_s=2820\tnosusp_at=02:13\tpsi_cpu=4.10\tpsi_mem=0.50\tpsi_io=1.20';
     const kt = 'ktomb\tn=2\tprocs=2\tlast=sample_proc\tlepoch=1800002000\tsig=SIGSEGV\tltime=03:41';
-    await render('ru', base.concat([ks, kt]).join('\n') + '\n');
+    await render('ru', base.concat([ks, kt, 'offawk\tawake=13\tmin=540']).join('\n') + '\n');
     const rb = ctx.document.getElementById('reportBody'), kids = rb.children;
+    /* L12: the Screen off tile quotes the whole screen-off time (87%), not the night chain (92%). */
+    const _rt = rb.textContent;
+    chk(/Экран выключен%\/ч[^%]*· глубокий сон 87%/.test(_rt), 'Screen off tile: deep sleep of the whole screen-off time: ' + (_rt.match(/Экран выключен.{30}/) || [''])[0]);
     const sec = id => kids.find(e => e.id === id), txt = id => (sec(id) ? sec(id).textContent : '');
     const k = sec('lgr-ksleep');
     chk(k && /(^| )lgr-L2( |$)/.test(k.className), 'kernel sleep: a details section (layer 2): ' + (k ? k.className : 'missing'));
     chk(kids.indexOf(k) > kids.indexOf(sec('lgr-night')) && kids.indexOf(k) < kids.indexOf(sec('lgr-wake')), 'kernel sleep: between the night and the wakeups');
-    ['Засыпаний (счётчик KRILIKD)212', '5 ч 50 мин / 1 ч (85% во сне)', '7.2 мА / 197 мА', 'suspend_stats: успешно / сбоев210 / 3',
+    ['Попыток засыпания (счётчик KRILIKD)212', '5 ч 50 мин / 1 ч (85% во сне)', '7.2 мА / 197 мА', 'suspend_stats: успешно / сбоев210 / 3',
       'Дольше всего без засыпания при выключенном экране47 мин, с 02:13', 'CPU 4.10% · память 0.50% · ввод-вывод 1.20%', 'alarmtimer']
       .forEach(t => chk(txt('lgr-ksleep').indexOf(t) >= 0, 'kernel sleep lacks "' + t + '": ' + txt('lgr-ksleep')));
     ['BORE ADIOS EXECGATE ENERGY', 'OK · пройдено 12 · не пройдено 1', '0 → 2', 'BORE вкл · I/O adios · zram lz4 · TCP bbr']
@@ -22095,7 +22130,8 @@ H = open(R + '/webroot/index.html', encoding='utf-8').read()
 # CSS found about 8 KB, most of it built from class prefixes at run time, so nothing was cut.
 # Raised again from 2.54 MB for the eternal log plan (KPI table, epochs, settings verdicts,
 # event timeline, HTML export and private mode: about 38 KB of source with their comments).
-if len(H.encode()) > 2600000: bad.append('index.html is %d bytes (budget 2.6 MB of source)' % len(H.encode()))
+# L12 (owner, 12.12: a little over 2.6 MB is fine): +10 KB for the report truth fixes.
+if len(H.encode()) > 2610000: bad.append('index.html is %d bytes (budget 2.61 MB of source)' % len(H.encode()))
 if H.count('setInterval(') > 1: bad.append('a new interval timer: %d setInterval calls' % H.count('setInterval('))
 if 'asbSweep' in H: bad.append('the CSS sweep animation is back')
 m = re.search(r'\n\.app-name \{([^}]*)\}', H)
@@ -22127,7 +22163,7 @@ PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=0 bash "$ROOT/tests/asb_ui.sh" webui_
 grep -q '^SKIP webui logs sheet: no node/playwright' "$T/lax" || fail 'the browser test did not skip without Playwright'
 if PATH="$T/bin:$PATH" ASB_UI_REQUIRE_BROWSER=1 bash "$ROOT/tests/asb_ui.sh" webui_logs_sheet_runtime > "$T/strict" 2>&1; then fail 'strict mode let a skipped browser test pass'; fi
 grep -q 'FAILED: webui_logs_sheet_runtime skipped its node/browser part' "$T/strict" || fail "strict mode did not say why: $(cat "$T/strict")"
-echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.6 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
+echo 'PASS webui perf budgets: 192 px icon <= 40 KB, index.html <= 2.61 MB, no new interval, no CSS sweep, start-up order, bridge limits, 13 locales, CI Playwright with strict skips'
 )
 
 t_webui_perf_monitor_stream_runtime() (
@@ -22927,16 +22963,28 @@ printf 'active\t%s\t%s\t82\t78\t41\t35\t2100\t55\t0\t0\t-1\t420\t0\t0\t0\n' "$((
 printf '# file\tkey\tvalue\tstock\n# schema=9\nprofile\tcurrent_profile\tsmart\t-\ngovernor\tDOZE_KEEP\tlist:4\tlist:2\nfeatures\tAPP_FREEZER\t1\t0\n' > "$CAP/settings_snapshot.tsv"
 printf '# signal\tstate\tsource\tnote\ncpu_temp\tok\tzone7\t-\ngpu_load\tmissing\t-\tno_node\nfull_capacity\tok\tsysfs\tmah=5000,design_mah=5000\n' > "$CAP/signal_passport.tsv"
 printf 'goal=night\n' > "$CAP/capture_goal.txt"
+# L12: three ASB screen-off ceilings and one vendor clamp - the KPI counts only the vendor one.
+printf '%s|x|cap_owner=asb\n%s|x|cap_owner=asb\n%s|x|cap_owner=asb\n%s|x|cap_owner=vendor\n' "$((B + 100))" "$((B + 1000))" "$((B + 2000))" "$((B + 3000))" > "$CAP/throttle_trace.txt"
 printf '%s\tdsp\tmusic_start_effect\t300\tok\n%s\tdsp\tmusic_start_effect\t500\tfail\n' "$((B + 100))" "$((B + 200))" > "$CAP/tweak_events.tsv"
 printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t%s\t%s\tidentity_change\tabc\tepochs/epoch-001/_full_day_report.txt\tV66-test35\tV66-test36\tmin=600\n' "$((B - 40000))" "$((B - 100))" > "$CAP/epoch_history.tsv"
+# L12: suspend_stats with the screen on (10 failures) and off (9 ok, 1 failed): the KPI window is
+# the screen-off time, so its ratio is 10%, not the whole capture's 37%.
+for r in "$B on 10 0" "$((B + 600)) on 20 10" "$((B + 1200)) off 20 10" "$((B + 4800)) off 29 11"; do
+  set -- $r; printf '%s\tbbbbbbbb\t%s\t-\t-\t-\t-\t-\t%s\t%s\t0\t0\t-\t-\t-\t-\t-\t-\n' "$1" "$2" "$3" "$4"
+done > "$CAP/kstate_trace.tsv"
 run() { ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/state" ASB_CFG_FILE="$T/none.conf" "$@"; }
 OUT="$(run sh "$D" "$CAP")"
 FIRST="$(ASB_LK_DIGEST_PASS=1 run sh "$D" "$CAP")"
 [ "$(printf '%s\n' "$OUT" | head -n "$(printf '%s\n' "$FIRST" | wc -l)")" = "$FIRST" ] || fail "the second pass changed the first pass's lines"
 has() { printf '%s\n' "$OUT" | grep -Eq "$1" || fail "missing digest line: $1"; }
 has '^units	cap_mah=5000	cap_src=passport'
+# L12: the awake share over the whole screen-off time, time-weighted (one 5 h idle phase, 10%).
+has '^offawk	awake=10	min=300$'
+has '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=60	'
 for id in night idle screen_use screen_media kernel_sleep smooth smooth_wake heat throttle asb_cost stability bt; do has "^kpi	id=$id	"; done
 has '^kpi	id=idle	v=[0-9.]+	unit=pctph	win_min=[0-9]+	q=(ok|short)'
+has '^throttle	clamps=4	owner=asb	by=asb:3,vendor:1$'
+has '^kpi	id=throttle	.*	n=1$'
 has '^sig	name=gpu_load	state=missing'
 has '^blind	sig=gpu_load	why=no_node'
 has '^set	file=governor	key=DOZE_KEEP	value=list:4	stock=list:2'
@@ -23231,6 +23279,11 @@ t_gpu_cap_hw_max_test38() (
   grep -qF 'if (fsm->profile_idx != PROFILE_PERFORMANCE &&' src/asb_governor.c || { echo "FAIL gpu cap: Performance is trimmed by battery current" >&2; exit 1; }
   grep -qF 'if (!gpu_vendor_backoff && (force || caps->gpu_max_pct != g_wcache.gpu_max_pct || _gpu_max_drifted))' src/asb_writer.h &&
     grep -qF 'if (_want_eff > 0 && _cur_gmax > 0 && _cur_gmax < _want_eff) _gpu_max_drifted = 1;' src/asb_writer.h || { echo "FAIL gpu cap: a lower ceiling left on the device is never put back" >&2; exit 1; }
+  # L12: OP15 (pwrlevel) ran level 2 under a level 9 Smart ceiling for 54 min - the boot shell
+  # re-applied its cap over a live governor, and the back-off renewed on the same foreign value.
+  grep -qF 'if (_want_pl >= 0 && _cur_pl >= 0 && _cur_pl < _want_pl && !(_thr_pl >= _want_pl))' src/asb_writer.h &&
+    grep -qF '(max_overridden && cur_max != g_last_observed_max_pwrlevel)' src/asb_writer.h || { echo "FAIL gpu cap: a faster pwrlevel left by another writer is never put back" >&2; exit 1; }
+  ! grep -qF 'ASB_GOV_ENABLED" != "1" ] || ! asb_governor_running' service.sh || { echo "FAIL gpu cap: the reinforce loop tests a variable that is 0 in its shell and re-caps over the governor" >&2; exit 1; }
   echo "PASS gpu cap: share of the hardware top, no compounding, perf_trace reads devfreq cap, GAMING frees GPU, CarX is a game, bus lab yields to load, no current trim in Performance, drifted ceiling restored"
 )
 

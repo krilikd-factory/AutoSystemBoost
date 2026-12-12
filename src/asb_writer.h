@@ -1459,7 +1459,11 @@ static void gpu_check_vendor_override(int profile_idx, const char *state_name) {
 
     if (max_overridden) g_vendor_override_max++;
     if (min_overridden) g_vendor_override_min++;
-    if (max_overridden || min_overridden) {
+    /* L12: only a NEW foreign value starts a lease. Renewing it on every tick while the same
+     * foreign level stayed (ASB's own boot shell writing level 2) kept the back-off alive for
+     * the whole screen-on session, and the GPU ran 1050 MHz under a 500 MHz Smart ceiling. */
+    if ((max_overridden && cur_max != g_last_observed_max_pwrlevel) ||
+        (min_overridden && cur_min != g_last_observed_min_pwrlevel)) {
         /* Vendor thermal/PowerHAL is authoritative for a short lease. Avoid
          * immediately writing the previous ASB request back and creating a
          * 2-second pwrlevel fight that adds sysfs churn, heat and log noise. */
@@ -2294,6 +2298,21 @@ skip_cpu_caps: ;
                     _want_eff = g_gpu_freq_table[k];
             long _cur_gmax = sysfs_read_long(g_gpu_max_path, -1);
             if (_want_eff > 0 && _cur_gmax > 0 && _cur_gmax < _want_eff) _gpu_max_drifted = 1;
+        }
+    } else if (g_gpu_uses_pwrlevel && g_gpu_max_path[0] && caps->gpu_max_pct > 0 &&
+               caps->gpu_max_pct == g_wcache.gpu_max_pct) {
+        /* L12: the pwrlevel twin. Only a FASTER ceiling (a lower index) than ASB's is put back,
+         * at most every 30 s, and never one that thermal_pwrlevel explains - a slower vendor
+         * or thermal level always stays. */
+        static time_t _gpd_ts = 0;
+        time_t _gpd_now = time(NULL);
+        if (_gpd_ts == 0 || _gpd_now < _gpd_ts || _gpd_now - _gpd_ts >= 30) {
+            _gpd_ts = _gpd_now;
+            int _want_pl = gpu_hz_to_pwrlevel_max(gmax);
+            long _cur_pl = sysfs_read_long(g_gpu_max_path, -1);
+            int _thr_pl = gpu_thermal_pwrlevel_last();
+            if (_want_pl >= 0 && _cur_pl >= 0 && _cur_pl < _want_pl && !(_thr_pl >= _want_pl))
+                _gpu_max_drifted = 1;
         }
     }
     if (!gpu_vendor_backoff && (force || caps->gpu_max_pct != g_wcache.gpu_max_pct || _gpu_max_drifted)) {

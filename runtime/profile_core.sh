@@ -675,7 +675,8 @@ asb_apply_ux() {
       fi
       asb_ram_expand_apply "$UX_RAM_EXPAND"
     fi
-    [ -n "$UX_LOW_HEAT" ] && asb_settings_put global sem_low_heat_mode "$UX_LOW_HEAT"
+    # L12: a One UI key; on ColorOS/OxygenOS it only left a dead entry in Settings.
+    [ -n "$UX_LOW_HEAT" ] && [ -n "$(getprop ro.build.version.oneui 2>/dev/null)" ] && asb_settings_put global sem_low_heat_mode "$UX_LOW_HEAT"
   fi
   # Do not modify google_core_control here. Its meaning is ROM/OEM-specific and
   # ASB has no explicit opt-in, baseline or restore contract for this setting.

@@ -5380,6 +5380,42 @@ for _l in ru:лога\ модулей uk:логу\ модулів de:Modulprotok
 done
 echo "PASS: fix197 contract"
 ) || exit 1
+(
+# L12: the Digital Volume count reads the same values as the printed peak (a BRE with \| that
+# toybox grep refuses gave PASS beside a peak of 100); the vendor's own mixer is a note.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail() { echo "FAIL L12 diag: $*"; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+grep -q '_vclip=$(printf .%s\\n. "$_vvals" | awk' "$D" || fail "Digital Volume count not taken from the peak's values"
+grep -q "Digital Volume\" value=\"\\\\(9" "$D" && fail "the BRE Digital Volume count is back"
+grep -q 'Digital Volume above 88 in $_vclip line(s) - the vendor mixer' "$D" || fail "vendor mixer above 88 is not a note"
+_vv="$(printf '<ctl name="WSA_RX0 Digital Volume" value="100"/>\n<ctl name="RX_RX1 Digital Volume" value="84"/>\n' | grep -oE '(RX_RX[012]|WSA_RX[01]) Digital Volume" value="[0-9]+"' | sed 's/.*value="//; s/"$//')"
+[ "$(printf '%s\n' "$_vv" | awk '$1 + 0 > 88 { c++ } END { print c + 0 }')" = 1 ] || fail "value 100 not counted"
+grep -q "grep -m1 -oE 'status:(kernel_floor_higher" "$D" || fail "skip cause still matched on key names"
+_sw="$(printf 'writer_vendor_overrides=0\nwriter_node_cpu_max0=requested:1,status:kernel_floor_higher\n' | grep -m1 -oE 'status:(kernel_floor_higher|unsupported_[a-z]+|vendor_[a-z_]+)' | sed 's/^status://')"
+[ "$_sw" = kernel_floor_higher ] || fail "skip cause read from a key: $_sw"
+grep -q "case \"\$1\" in '  \[WARN\]'\*) WARNN=" "$D" || fail "WARN lines not counted"
+grep -q "printf '   WARN=%s' \"\$WARNN\"" "$D" || fail "WARN count not on the totals line"
+# L12: a One UI key is not written on ColorOS.
+grep -q 'ro.build.version.oneui' "$ROOT/runtime/profile_core.sh" || fail "sem_low_heat_mode written on every ROM"
+# L12: the night(longest) row averages cpuT/surfT over time like every other row (it printed the
+# hottest phase under "average"); p6MHz stays the peak.
+_nc="$(mktemp)"
+printf 'idle\t0\t7200\t80\t78\t30\t28\t900000\nsleep\t7260\t10860\t78\t77\t36\t31\t1200000\n' > "$_nc"
+awk '/^lk_night_chain\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$ROOT/tools/logkit/asb_log_full_day.sh" > "$_nc.sh"
+_nr="$(sh -c '. "$1"; lk_night_chain "$2"' _ "$_nc.sh" "$_nc" 2>/dev/null)"; rm -f "$_nc.sh"
+case "$_nr" in "10800 80 77 32 29 1200000 "*) : ;; *) fail "night row temps not time-weighted: $_nr" ;; esac
+rm -f "$_nc"
+# L12: FEATURE ENGAGEMENT shares are of time: two 95 s screen-on rows with DSP live, then an hour
+# of night LPM - by samples DSP was 2 of 4 rows (50%), by time 190 s of 3790 s (5.0%).
+printf 'epoch|d|camera_hold|lpm_mode|dsp_enable|g|abi|veto\n1000|x|0|day|1|0|a|0\n1095|x|0|day|1|0|a|0\n1190|x|0|night|0|0|a|0\n4790|x|0|night|0|0|a|0\n' > "$_nc"
+awk '/L12: shares of TIME/ { f = 1 } f && /awk -F/ { p = 1 } p { print } p && /asb_features\.txt"/ { exit }' "$ROOT/tools/logkit/asb_log_full_day.sh" \
+  | sed 's#"$LK_OUT_DIR/asb_features.txt" 2>/dev/null#"$1"#' > "$_nc.sh"
+_fe="$(sh "$_nc.sh" "$_nc" 2>&1)"; rm -f "$_nc.sh" "$_nc"
+printf '%s\n' "$_fe" | grep -q 'DSP live (effect attached): 3 min (5.0%)' && printf '%s\n' "$_fe" | grep -q 'night(95.0%) ' \
+  || fail "feature engagement not time-weighted: $_fe"
+echo "PASS: L12 diag contract"
+) || exit 1
 echo "PASS: field-fix contracts"
 )
 
@@ -5598,7 +5634,7 @@ for prof in stock smart; do
     {
       echo "MODDIR='$T/mod'; OUT1=''; OUT2=''; PASS=0; FAIL=0; NA=0; INFO=0; CHK_LIST=''"
       echo "gp() { :; }"
-      sed -n '/^P()  { printf/p; /^V() {/,/^}/p; /^NOTE(){ /p' "$D"
+      sed -n '/^P()  { /p; /^V() {/,/^}/p; /^NOTE(){ /p' "$D"
       sed -n '/^_gov_pid="\$(pgrep/,/^fi$/p' "$D"
     } > "$T/run.sh"
     out="$(FAKE_GOV=$gov PATH="$T/bin:$PATH" sh "$T/run.sh" 2>&1)"
@@ -10565,6 +10601,12 @@ setval global oost_recent_task_radius_dp 999
 out="$(run_ui diagnose ui_recents_corner_radius)"
 grep -Fq 'verdict=readback_mismatch_visual_unverified' <<<"$out" || fail "ROM overwrite verdict: $out"
 grep -Fq 'name=oost_recent_task_radius_dp|expected=20|live=999|baseline=-1' <<<"$out" || fail 'ROM overwrite values missing'
+# L12: DC "auto" whose brightness side just changed is pending the next screen-on pass.
+mkdir -p "$T/bl/p"; echo 200 > "$T/bl/p/brightness"; echo 255 > "$T/bl/p/max_brightness"
+setcfg feel_dc_dimming auto
+setval secure display_dc_settings_switch 1
+out="$(ASB_BACKLIGHT_ROOT="$T/bl" run_ui diagnose feel_dc_dimming)"
+grep -Fq 'verdict=auto_pending_next_pass_visual_unverified' <<<"$out" || fail "DC auto pending verdict: $out"
 # Transport failure stays distinct from a missing renderer and never leaks raw error text.
 rm -f "$S/system.screen_off_timeout"
 out="$(run_ui diagnose ui_recents_memory)"
@@ -13651,6 +13693,17 @@ printf '%s\n' "$o" | grep -q "sleep attempts: none yet since this boot; Android'
 touch "$T/wlt"
 o="$(run)"
 printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING:; Android waited 959 s after 1555 failed attempts' || fail "this boot's own long back-off lost its verdict: $o"
+# 3d. L12: the same failures over a night measured at 6% awake for 492 min (the OP15) - a note
+# with the detail and the culprit, not a warning; a short or restless stretch keeps the warning.
+echo 200 > "$T/ss/success"; echo 120 > "$T/ss/fail"
+o="$(_awk_pct=6 _awk_win=492; export _awk_pct _awk_win; run)"
+printf '%s\n' "$o" | grep -q 'WARN' && fail "a night that slept was warned about: $o"
+printf '%s\n' "$o" | grep -q '(i) suspend attempts fail, but the night slept (awake 6% of 492 min): 120 of 320 suspend attempts failed' || fail "good-night note: $o"
+o="$(_awk_pct=31 _awk_win=492; export _awk_pct _awk_win; run)"
+printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING: 120 of 320' || fail "a restless night lost its warning: $o"
+o="$(_awk_pct=4 _awk_win=40; export _awk_pct _awk_win; run)"
+printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING: 120 of 320' || fail "a 40 min stretch cleared the warning: $o"
+grep -q '_sf_okn=1' "$ROOT/tools/asb_diag.sh" && grep -q '^_awk_pct=' "$ROOT/tools/asb_diag.sh" || fail "the night outcome does not reach the verdict"
 # 4. Nothing failing and no back-off: silent.
 echo 0 > "$T/ss/fail"; : > "$T/wlt"
 [ -z "$(run)" ] || fail "spoke with nothing to say: $(run)"

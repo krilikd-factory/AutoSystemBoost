@@ -4890,7 +4890,9 @@ fi
     fi
   fi
   if asb_feature_enabled CPU; then
-    if [ "$ASB_GOV_ENABLED" != "1" ] || ! asb_governor_running; then
+    # L12: ASB_GOV_ENABLED is 1 only in the deferred-start subshell, so this shell re-applied
+    # the balanced GPU cap (level 2) over the governor's Smart ceiling for a whole session.
+    if ! asb_governor_running; then
       apply_walt_live
     fi
   fi
@@ -4921,7 +4923,7 @@ fi
     fi
   fi
   asb_log "full reinforce 5m profile=$ASB_PROFILE"
-  if [ "$ASB_GOV_ENABLED" != "1" ] || ! asb_governor_running; then
+  if ! asb_governor_running; then
     asb_feature_enabled CPU && apply_walt_live
     asb_feature_enabled CPU && apply_uclamp
     asb_feature_enabled CPU && apply_screen_aware_caps

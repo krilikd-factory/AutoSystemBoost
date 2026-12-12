@@ -159,12 +159,19 @@ lk_wl_release() {
 # of the tick so nothing outside the loop reads a stale copy.
 LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""
 lk_tick_power_read() {
-  LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""
-  _tpd="$(lk_dumpsys power 2>/dev/null)" || :
-  [ -n "$_tpd" ] || return 0
-  LK_TICK_WAKEFULNESS="$(printf '%s\n' "$_tpd" | grep -m1 'mWakefulness=' | sed 's/.*mWakefulness=//;s/ .*//')"
-  LK_TICK_WAKELOCKS="$(printf '%s\n' "$_tpd" | sed -n '/Wake Locks:/,/^$/p')"
-  _tpd=""
+  LK_TICK_POWER_OK=0; LK_TICK_WAKEFULNESS=""; LK_TICK_WAKELOCKS=""; LK_TICK_WL_OK=0
+  # L12: through a file, not a shell variable. On the OP15 `dumpsys power` grew past 128 KB by
+  # 21:30 and mksh has no printf builtin, so printing the dump from a variable exec'd toybox with one
+  # argument over the kernel's per-argument limit: "Argument list too long" on every tick for
+  # the rest of the night, wakefulness from the property fallback and no live wakelocks.
+  _tpf="$(lk_tmp_dir)/.tick_power.$$"
+  lk_dumpsys power > "$_tpf" 2>/dev/null || :
+  [ -s "$_tpf" ] || { rm -f "$_tpf" 2>/dev/null; return 0; }
+  LK_TICK_WAKEFULNESS="$(grep -m1 'mWakefulness=' "$_tpf" | sed 's/.*mWakefulness=//;s/ .*//')"
+  LK_TICK_WAKELOCKS="$(sed -n '/Wake Locks:/,/^$/p' "$_tpf" | head -n 400)"
+  # L12: no "Wake Locks:" header is an unreadable dump, not "nothing held".
+  LK_TICK_WL_OK=0; grep -q 'Wake Locks:' "$_tpf" && LK_TICK_WL_OK=1
+  rm -f "$_tpf" 2>/dev/null
   if [ -z "$LK_TICK_WAKEFULNESS" ]; then
     LK_TICK_WAKEFULNESS="$(lk_wake_from_prop)"
     [ -z "$LK_TICK_WAKEFULNESS" ] || LK_WAKE_FALLBACKS=$((LK_WAKE_FALLBACKS + 1))
@@ -1393,16 +1400,18 @@ lk_night_chain() {
   cat "$@" 2>/dev/null | awk -F'\t' '!/^#/ && NF >= 5 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/' \
     | sort -t "$(printf '\t')" -k2,2n | awk -F'\t' '
     function fin() {
-      if (cd > bd) { bd = cd; bs = cs; be = ce; bct = cct; bsf = csf; bp6 = cp6; baw = (cawd > 0) ? caw / cawd : -1; bma = (cmad > 0) ? cma / cmad : 0 }
+      if (cd > bd) { bd = cd; bs = cs; be = ce; bct = (cctd > 0) ? cct / cctd : 0; bsf = (csfd > 0) ? csf / csfd : 0; bp6 = cp6; baw = (cawd > 0) ? caw / cawd : -1; bma = (cmad > 0) ? cma / cmad : 0 }
       cd = 0
     }
     {
       d = $3 - $2
       if (($1 == "idle" || $1 == "sleep") && d > 0) {
         if (cd > 0 && $2 - le <= 120) { cd += d; ce = $5 }
-        else { fin(); cd = d; cs = $4; ce = $5; cct = 0; csf = 0; cp6 = 0; caw = 0; cawd = 0; cma = 0; cmad = 0 }
-        if ($6 + 0 > cct) cct = $6 + 0
-        if ($7 + 0 > csf) csf = $7 + 0
+        else { fin(); cd = d; cs = $4; ce = $5; cct = 0; cctd = 0; csf = 0; csfd = 0; cp6 = 0; caw = 0; cawd = 0; cma = 0; cmad = 0 }
+        # L12: cpuT/surfT are averages in every other row and in the legend; the night printed
+        # its hottest phase under that heading. Time-weighted now; p6MHz stays the peak.
+        if ($6 + 0 > 0) { cct += ($6 + 0) * d; cctd += d }
+        if ($7 + 0 > 0) { csf += ($7 + 0) * d; csfd += d }
         if ($8 + 0 > cp6) cp6 = $8 + 0
         if ($12 ~ /^[0-9.]+$/) { caw += ($12 + 0) * d; cawd += d }
         # Phase drain (column 17, charge counter first) on rows that carry it; column 13 -
@@ -1558,8 +1567,8 @@ lk_emit_phase_summary() {
     echo "        battery's charge counter over the phase's time where the gauge exposes it, else"
     echo "        battery % x capacity, else sampled current_now (awake moments only - biased high;"
     echo "        see SAMPLED CURRENT DISTRIBUTION), rmnetMiB=mobile RX+TX"
-    echo "        traffic in the phase, cpuT/surfT=average temps (°C), p6MHz=peak prime"
-    echo "        clock, gpu%=avg GPU busy, throttle=ticks the prime was capped."
+    echo "        traffic in the phase, cpuT/surfT=average temps (°C), p6MHz=average prime"
+    echo "        clock (the night row: its peak), gpu%=avg GPU busy, throttle=ticks the prime was capped."
     echo "        awake%=awake share = CLOCK_MONOTONIC delta / boottime delta"
     echo "        (Android uptimeMillis/elapsedRealtime); excludes suspend."
     echo "        On sleep/idle blocks target <5%, >15% = something holds the CPU (the same bar as"
@@ -2195,7 +2204,7 @@ lk_emit_full_day_report() {
         _wba="$(printf '%s' "$_wbs" | tr ',' '\n' | sed -n 's/^active://p' | tr -dc '0-9')"
         _wbi="$(printf '%s' "$_wbs" | tr ',' '\n' | sed -n 's/^idle://p' | tr -dc '0-9')"
         if [ -n "$_wba" ] && [ -n "$_wbi" ]; then
-          printf "    by screen state        : screen on %s/h, screen off %s/h - no alarm clock: none of them wakes a sleeping phone\n" \
+          printf "    by screen state        : screen on %s/h, screen off %s/h - no alarm clock: none of them wakes a sleeping phone (both per hour of uptime, not per hour in that state)\n" \
             "$(_ph "$_wba")" "$(_ph "$_wbi")"
         fi
         # Same unit as the four lines above, or the block compares apples with oranges.
@@ -2220,18 +2229,26 @@ lk_emit_full_day_report() {
         fi
       fi
       echo "── ASB FEATURE ENGAGEMENT ─────────────────────────────────────"
+      # L12: shares of TIME, not of samples - screen-on rows come about every 95 s and
+      # screen-off rows far less often, so a sample count overweights the screen-on hours.
+      # A row stands until the next one (at most an hour); the last row has no length.
       awk -F'|' '
         NR<=1 { next }
-        { n++; if ($3==1) cam++; lpm[$4]++; if ($5==1) dsp++; if ($8==1) veto++; abi=$7 }
+        $1 !~ /^[0-9]+$/ { next }
+        { n++
+          if (n > 1) { w = $1 - pe; if (w < 0) w = 0; if (w > 3600) w = 3600
+            if (pc == 1) cam += w; lpm[pl] += w; if (pd == 1) dsp += w; if (pv == 1) veto += w; tot += w }
+          pe = $1; pc = $3; pl = $4; pd = $5; pv = $8; abi = $7 }
         END {
           if (n==0) exit
-          printf "  samples                  : %d\n", n
-          printf "  camera hold active       : %d (%.1f%%)\n", cam+0, (cam*100.0)/n
-          printf "  thermal veto active      : %d (%.1f%%)\n", veto+0, (veto*100.0)/n
-          printf "  DSP live (effect attached): %d (%.1f%%)  abi=%s\n", dsp+0, (dsp*100.0)/n, abi
+          printf "  samples                  : %d over %d min (shares below are of that time)\n", n, tot/60
+          if (tot <= 0) exit
+          printf "  camera hold active       : %d min (%.1f%%)\n", cam/60, (cam*100.0)/tot
+          printf "  thermal veto active      : %d min (%.1f%%)\n", veto/60, (veto*100.0)/tot
+          printf "  DSP live (effect attached): %d min (%.1f%%)  abi=%s\n", dsp/60, (dsp*100.0)/tot, abi
           printf "  modem LPM mode           : "
           shown = 0
-          for (k in lpm) if (k!="") { printf "%s(%d) ", k, lpm[k]; shown++ }
+          for (k in lpm) if (k!="" && lpm[k] > 0) { printf "%s(%.1f%%) ", k, lpm[k]*100.0/tot; shown++ }
           # fix146: the CPH2691 captures printed the label and nothing. asb_lpm.sh publishes
           # its mode only with the LPM feature AND the cellular power policy on.
           if (!shown) printf "not published - the LPM feature or the cellular power policy (radio_policy_enable, off by default) is off"
@@ -2685,6 +2702,12 @@ lk_finalize() {
   lk_finalize_mark begin
   lk_smart_feedback_clear
   lk_wl_release
+  # L12: a stop from the WebUI followed by the screen going off let the phone suspend inside the
+  # finalize - the field capture never reached report_done and was killed at 240 s. A separate
+  # lock with a kernel timeout keeps it awake for the finalize only and expires by itself if
+  # the recorder is killed, so it can never be left held.
+  _lf_wl="${LK_WAKELOCK_NAME}_fin"
+  [ -w "$LK_WAKE_LOCK_NODE" ] && echo "$_lf_wl ${ASB_LK_FINALIZE_WL_NS:-180000000000}" > "$LK_WAKE_LOCK_NODE" 2>/dev/null
   (
     lk_stage() { :; }
     LK_SUBTAG=.a
@@ -2713,6 +2736,7 @@ lk_finalize() {
   wait "$_lf_stack" 2>/dev/null
   lk_bt_reconnect_stop
   lk_emit_phase_summary
+  lk_finalize_mark phases_done
   lk_emit_full_day_report
   lk_finalize_mark report_done
   # The qdisc failure log carries the tc error text (err=). Without it in the bundle a
@@ -2726,6 +2750,8 @@ lk_finalize() {
   command -v lk_emit_drift_summary >/dev/null 2>&1 && lk_emit_drift_summary
   wait "$_lf_state" 2>/dev/null
   lk_finalize_mark end
+  [ -w "$LK_WAKE_UNLOCK_NODE" ] && echo "$_lf_wl" > "$LK_WAKE_UNLOCK_NODE" 2>/dev/null
+  :
 }
 lk_on_signal() {
   [ -n "${LK_SLEEP_PID:-}" ] && kill "$LK_SLEEP_PID" 2>/dev/null

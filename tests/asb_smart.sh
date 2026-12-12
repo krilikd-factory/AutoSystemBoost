@@ -3707,7 +3707,12 @@ int main(void) {
     WANT(run(ASB_STATE_MODERATE, 1555200, 1862400, 1862, 0), 1996800, "moderate without a trim");
     if (g_parity_cooling != 0) { printf("an ordinary raise published as cooling\n"); bad = 1; }
     WANT(run(ASB_STATE_SUSTAINED, 1785600, 1862400, 1862, 0), 1996800, "SUSTAINED again");
+    /* L12: cooling again inside the same raise is the same raise ("48 of 43" on the OP15) */
+    if (g_parity_cool_lifts != 1) { printf("cooling re-entered inside one raise counted again: %lu\n", g_parity_cool_lifts); bad = 1; }
+    WANT(run(ASB_STATE_MODERATE, 2112000, 1862400, 1862, 0), 2112000, "the raise ends");
+    WANT(run(ASB_STATE_SUSTAINED, 1785600, 1862400, 1862, 0), 1996800, "a new raise in SUSTAINED");
     if (g_parity_cool_lifts != 2) { printf("a new cooling raise not counted: %lu\n", g_parity_cool_lifts); bad = 1; }
+    if (g_parity_cool_lifts > g_parity_lifts) { printf("cooling raises outnumber raises: %lu of %lu\n", g_parity_cool_lifts, g_parity_lifts); bad = 1; }
     WANT(run(ASB_STATE_GAMING, 1555200, 1862400, 1862, 0), 1555200, "GAMING");
     if (g_parity_cooling != 0 || g_parity_main_khz != 0) { printf("GAMING kept a raise\n"); bad = 1; }
     F.thermal_cap = 1; WANT(run(ASB_STATE_SUSTAINED, 1555200, 1862400, 1862, 0), 1555200, "SUSTAINED under a thermal cap"); F.thermal_cap = 0;
@@ -5328,7 +5333,17 @@ grep -q 'return profile_idx == PROFILE_BATTERY ? ASB_TOUCH_LIFT_GAP_MS : ASB_TOU
 grep -q 'if (touch_active && asb_unlock_touch_hold_ok(profile_idx) && g_unlock_until_ms > 0 &&' "$G" || fail "test44: the finger hold is not per profile"
 # test44: a warm die on a cool body (fix160's rule) does not refuse a lift; a thermal cap still does.
 grep -q 'if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,' "$G" || fail "test44: the lift's warm veto ignores a cool body"
-grep -q 'fsm.thermal_cap, _ul_die);' "$G" || fail "test44: the cool-body die does not reach the update"
+# L12: a battery goal (smart_goal >= 67) on Smart keeps the warm-die veto and Battery's lift rules.
+grep -qF '!asb_unlock_smart_lean(fsm.profile_idx)) {' "$G" || fail "L12: a battery-goal Smart still lifts a warm die on a cool body"
+grep -qF 'if (asb_unlock_smart_lean(profile_idx)) return ASB_TOUCH_LIFT_GAP_MS;   /* L12 */' "$G" || fail "L12: a battery-goal Smart lost the 30 s gap"
+grep -qF 'unlock_smart_lean=%d' "$G" || fail "L12: the lean state is not exported"
+grep -q '_ul_hot, _ul_die);' "$G" || fail "test44: the cool-body die does not reach the update"
+# L12: ASB's own cooling (SUSTAINED, cooldown, Smart veto) refuses lifts; the dark die judges the
+# wake only; a warm die stops a cold-start carry-over.
+grep -qF 'int _ul_hot = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active ||' "$G" &&
+  grep -qF 'fsm.state == ASB_STATE_SUSTAINED;' "$G" || fail "L12: a lift still fires in SUSTAINED or cooldown"
+grep -qF 'int _ul_die = (_ul_on_ts > 0 && _ul_now - _ul_on_ts <= ASB_UNLOCK_DARK_WAKE_S)' "$G" || fail "L12: the pre-unlock die still judges a whole session"
+grep -qF '!(die_c > 0 && g_asb_cfg.bat_comfort_temp > 0 && die_c >= g_asb_cfg.bat_comfort_temp)) {' "$G" || fail "L12: a cold start carries the lift over on a warm die"
 grep -q 'unlock_cool_body=%lu' "$G" || fail "test44: cool-body lifts are not published"
 grep -q 'unlock_cool_body' "$ROOT/tools/asb_diag.sh" || fail "test44: asbdiag says nothing about cool-body lifts"
 grep -q 'g_unlock_touch_defers++;' "$G" || fail "deferred routine touches are not observable"
@@ -5378,7 +5393,7 @@ cat > "$T/t.c" <<'X'
 enum { PROFILE_BATTERY, PROFILE_BALANCED, PROFILE_PERFORMANCE, PROFILE_SMART };
 typedef struct { int cpu_max[3]; int cpu_min[3]; int uclamp_top_max; int uclamp_bg_max; int gpu_max_pct; } asb_profile_caps_t;
 #define ASB_BATTERY_FLOOR_GPU_MAX_PCT 40
-static struct { int unlock_lift_s, unlock_lift_pct, bat_comfort_temp, main_capacity_parity, smart_recipe_transfer; } g_asb_cfg = { 3, 80, 48, 1, 1 };
+static struct { int unlock_lift_s, unlock_lift_pct, bat_comfort_temp, main_capacity_parity, smart_recipe_transfer, smart_goal; } g_asb_cfg = { 3, 80, 48, 1, 1, 0 };
 static int g_lab_lift_pct = 0;
 static int g_proof_hold = 0;   /* Smart V8 stage 5 (U10) */
 #define ASB_GL_FILE "/nonexistent/asb_glance_test.bin"
@@ -5747,6 +5762,31 @@ int main(void) {
     asb_unlock_lift_apply(&gs);
     CHK(gs.gpu_max_pct == 10 && g_unlock_gpu_lifts == g0 + 2, "fix288: Smart's GPU ceiling was moved by the lift");
     P = PROFILE_SMART;
+    /* L12: Smart with the goal at autonomy (OP15 owner, smart_goal=100) takes Battery's rules:
+     * the wake still lifts, a finger does not hold it, routine touches keep the 30 s gap and
+     * the share is four fifths; the neutral goal keeps Smart's own hold. */
+    {
+        up(0, 0, 970000); P = PROFILE_SMART; g_asb_cfg.smart_goal = 100;
+        CHK(asb_unlock_touch_hold_ok(PROFILE_SMART) == 0, "L12: a battery-goal Smart may hold a lift");
+        CHK(asb_unlock_lift_share(PROFILE_SMART) == 64, "L12: a battery-goal Smart lifts to the full share");
+        unsigned long lg = g_unlock_lifts, hg = g_unlock_lean_holds;
+        CHK(up(1, 0, 971000) == 1 && g_unlock_lifts == lg + 1, "L12: a battery-goal Smart wake did not lift");
+        CHK(upa(1, 0, 1, 973000) == 1 && g_unlock_lean_holds > hg, "L12: a refused hold was not counted");
+        CHK(upa(1, 0, 1, 974000) == 0, "L12: a finger held a battery-goal Smart lift");
+        CHK(up(1, 1, 975000) == 1 && g_unlock_lifts == lg + 2, "L12: the first touch after the wake did not lift");
+        up(1, 0, 979000);
+        CHK(up(1, 1, 990000) == 1 && g_unlock_lifts == lg + 3, "L12: a routine touch did not lift");
+        up(1, 0, 994000);
+        CHK(up(1, 1, 1005000) == 0 && g_unlock_lifts == lg + 3, "L12: a battery-goal Smart lost the 30 s routine-touch gap");
+        CHK(upl(1, 0, 1, 1006000) == 1 && g_unlock_lifts == lg + 4, "L12: an app switch did not lift on a battery goal");
+        g_asb_cfg.smart_goal = 66;
+        CHK(asb_unlock_touch_hold_ok(PROFILE_SMART) == 1 && asb_unlock_lift_share(PROFILE_SMART) == 80,
+            "L12: a moderate goal lost Smart's own rules");
+        g_lab_lift_pct = 70; g_asb_cfg.smart_goal = 100;
+        CHK(asb_unlock_lift_share(PROFILE_SMART) == 70, "L12: the lean share bent the lab's wake-lift test");
+        g_lab_lift_pct = 0; g_asb_cfg.smart_goal = 0;
+        up(0, 0, 1010000);
+    }
     return bad;
 }
 X

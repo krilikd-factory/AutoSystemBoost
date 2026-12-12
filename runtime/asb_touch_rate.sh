@@ -3,7 +3,7 @@
 # touch_report_rate=off|game|extreme, off by default; owner decisions 11.12.2026).
 #
 #   asb_touch_rate.sh probe     what the HAL's own Java stub offers and the game switch's level
-#                               (read-only, cached per boot)
+#                               (read-only, cached per boot and per build of the Java part)
 #   asb_touch_rate.sh status    option, stub, service, what ASB set and the live level
 #   asb_touch_rate.sh apply     game = the touch driver's game switch on (level 1); extreme = its
 #                               extreme game level (0xc). Off = restore.
@@ -57,9 +57,14 @@ _log() {
   [ "$(wc -l < "$LOGF" 2>/dev/null)" -gt 200 ] 2>/dev/null && { tail -n 100 "$LOGF" > "$LOGF.t" && mv -f "$LOGF.t" "$LOGF"; }
 }
 
-# probe output, cached in tmpfs for the boot (the stub does not change while the phone runs)
+# probe output, cached in tmpfs for the boot (the stub does not change while the phone runs).
+# The cache names the Java part it came from: an update installed without a reboot (test50 ->
+# test51 field case) must not answer with the old build's probe.
+_dexkey() { cksum < "$DEX" 2>/dev/null | awk '{print $1}'; }
 _probe() {
-  if [ -s "$CACHE" ] && [ "${1:-}" != fresh ]; then cat "$CACHE"; return 0; fi
+  if [ -s "$CACHE" ] && [ "${1:-}" != fresh ] && [ "$(head -n 1 "$CACHE")" = "dex=$(_dexkey)" ]; then
+    sed 1d "$CACHE"; return 0
+  fi
   _ready || { echo "helper=missing"; return 0; }
   # shellcheck disable=SC2046
   _o="$(_j probe $(_jars))"
@@ -67,7 +72,7 @@ _probe() {
   # cached only once it is final: a HAL not up yet early in boot is asked again next time
   case "$_o" in *stub=missing*|*service=ok*)
     mkdir -p "${CACHE%/*}" 2>/dev/null
-    printf '%s\n' "$_o" > "$CACHE.$$" 2>/dev/null && mv -f "$CACHE.$$" "$CACHE" 2>/dev/null ;;
+    printf 'dex=%s\n%s\n' "$(_dexkey)" "$_o" > "$CACHE.$$" 2>/dev/null && mv -f "$CACHE.$$" "$CACHE" 2>/dev/null ;;
   esac
   printf '%s\n' "$_o"
 }
@@ -143,9 +148,10 @@ _status() {
   fi
 }
 
+# the tweak check asks the HAL afresh (it runs once per firmware/passport or on "Check again")
 _check() {
   _ready || { echo 'absent|helper_missing'; return 1; }
-  _why="$(_usable "$(_probe)")" || { echo "absent|$_why"; return 1; }
+  _why="$(_usable "$(_probe fresh)")" || { echo "absent|$_why"; return 1; }
   echo 'ok|game_switch'
 }
 

@@ -641,7 +641,9 @@ _stage5() {
     _e6nv="$(sed -n 's/^node26=\([A-Za-z0-9_-]*\).*/\1/p' "$_e6c" | head -n 1)"
     _e6nm="$(sed -n 's/^methods=\([A-Za-z0-9_,]*\).*/\1/p' "$_e6c" | head -n 1)"
     _e6n="$(sed -n 's/^methods_total=\([0-9]*\).*/\1/p' "$_e6c" | head -n 1)"
-    echo "s5|E6i|stub=${_e6st:-unknown}|service=${_e6sv:-unknown}|api=${_e6ap:-unknown}|support=${_e6su:-unknown}|node26=${_e6nv:-unknown}|methods=${_e6n:-0}|names=${_e6nm:-none}"
+    # test52: when node 26 is not supported, the probe lists the node flags the HAL does support
+    _e6sn="$(sed -n 's/^supported_nodes=\([0-9a-z:=,-]*\).*/\1/p' "$_e6c" | head -n 1)"
+    echo "s5|E6i|stub=${_e6st:-unknown}|service=${_e6sv:-unknown}|api=${_e6ap:-unknown}|support=${_e6su:-unknown}|node26=${_e6nv:-unknown}|methods=${_e6n:-0}|names=${_e6nm:-none}${_e6sn:+|nodes=$_e6sn}"
   else
     echo "s5|E6i|probe=not_run"
   fi

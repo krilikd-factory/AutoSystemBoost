@@ -540,6 +540,8 @@ lks_digest() {  # capture dir
         if (n > 1 && b == pb) {
           for (c = 4; c <= 18; c++) if ((c <= 12 || c >= 17) && num($c) && num(p[c]) && $c + 0 >= p[c] + 0) dl[c] += $c - p[c]
           k = 0; if (num($4) && num(p[4])) k = 4; else if (num($9) && num(p[9])) k = 9
+          # L12: suspend_stats successes/failures with the screen off only (the KPI window).
+          if (scr == "off" && pscr == "off" && num($9) && num(p[9]) && num($10) && num(p[10]) && $9 + 0 >= p[9] + 0 && $10 + 0 >= p[10] + 0) { ook += $9 - p[9]; ofl += $10 - p[10] }
           if (scr == "off" && pscr == "off" && k) {
             off += e - pe
             if ($k + 0 > p[k] + 0) { offs += $k - p[k]; rs = e }
@@ -556,8 +558,8 @@ lks_digest() {  # capture dir
         printf "ksusp\trows=%d\tboots=%d\tsrc=%s", n, nb, src
         if (kd) printf "\tsusp=%d\tsleep_s=%d\tawake_s=%d\tsleep_mah=%.1f\tawake_mah=%.1f\tsvalid_s=%d\tavalid_s=%d", dl[4], dl[5] / 1000, dl[6] / 1000, dl[7] / 1000, dl[8] / 1000, dl[17] / 1000, dl[18] / 1000
         else printf "\tsusp=-\tsleep_s=-\tawake_s=-\tsleep_mah=-\tawake_mah=-\tsvalid_s=-\tavalid_s=-"
-        printf "\tss_ok=%d\tss_fail=%d\tss_fsusp=%d\tss_ffreeze=%d\tlast_dev=%s\toff_s=%d\toff_susp=%d\tnosusp_s=%d\tnosusp_at=%d\tpsi_cpu=%s\tpsi_mem=%s\tpsi_io=%s\n",
-          dl[9], dl[10], dl[11], dl[12], (ld == "" ? "-" : ld), off, offs, best, bat, (pm[14] == "" ? "-" : pm[14]), (pm[15] == "" ? "-" : pm[15]), (pm[16] == "" ? "-" : pm[16])
+        printf "\tss_ok=%d\tss_fail=%d\tss_fsusp=%d\tss_ffreeze=%d\tlast_dev=%s\toff_s=%d\toff_susp=%d\tnosusp_s=%d\tnosusp_at=%d\tpsi_cpu=%s\tpsi_mem=%s\tpsi_io=%s\tss_ok_off=%d\tss_fail_off=%d\n",
+          dl[9], dl[10], dl[11], dl[12], (ld == "" ? "-" : ld), off, offs, best, bat, (pm[14] == "" ? "-" : pm[14]), (pm[15] == "" ? "-" : pm[15]), (pm[16] == "" ? "-" : pm[16]), ook, ofl
       }' "$_dg_d/kstate_trace.tsv" 2>/dev/null)"
     if [ -n "$_dg_k" ]; then
       _dg_at="${_dg_k##*	nosusp_at=}"; _dg_at="${_dg_at%%	*}"; _dg_hm="-"

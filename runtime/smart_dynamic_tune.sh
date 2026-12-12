@@ -57,6 +57,28 @@ writef() {
   echo "$2" > "$1" 2>/dev/null || true
 }
 
+# L12: one run at a time wins - the newest. The governor starts this script in the background
+# on every screen change; a quick off/on (a glance) started a screen-off run and, seconds
+# later, a screen-on one. The OP15 asbdiag at 01:58 read the screen on with the screen-off
+# choices still in force (I/O queue none, BORE 0): the slower screen-off run finished last.
+# Each run stamps its generation; a run that finds a newer stamp at the next section stops,
+# leaving every node to the newer run. Without a writable stamp nothing is skipped.
+SDT_GEN="${ASB_SDT_GEN:-/dev/.asb/sdt_gen}"
+_sdt_me="$$:$HINT:$THERM:$SCREEN"
+_sdt_gen_ok=0
+_sdt_prev="$(cut -d: -f1 "$SDT_GEN" 2>/dev/null)"
+{ mkdir -p "${SDT_GEN%/*}" && printf '%s\n' "$_sdt_me" > "$SDT_GEN"; } 2>/dev/null && _sdt_gen_ok=1
+_sdt_stale() { [ "$_sdt_gen_ok" = 1 ] && [ "$(cat "$SDT_GEN" 2>/dev/null)" != "$_sdt_me" ]; }
+# The older run may be inside a section; it stops at the next one. Wait for it (8 s at most)
+# so its last write cannot land after ours.
+case "$_sdt_prev" in
+  ''|*[!0-9]*) : ;;
+  *) if [ "$_sdt_gen_ok" = 1 ] && [ "$_sdt_prev" != "$$" ]; then
+       _sdt_w=0
+       while [ "$_sdt_w" -lt 8 ] && kill -0 "$_sdt_prev" 2>/dev/null; do sleep 1; _sdt_w=$((_sdt_w + 1)); done
+     fi ;;
+esac
+
 # Smart V8 (T5) helpers begin
 # Smart's memory policy (src/asb_memory.h) only CHOOSES: a trial value or a kept winner per RAM
 # size, in /dev/.asb/smart_mem_choice, written only once the user said yes after the report
@@ -91,6 +113,7 @@ _t5_wmark() {
 }
 # Smart V8 (T5) helpers end
 
+_sdt_stale && exit 0
 # I/O tuning: read_ahead_kb + nr_requests per scenario.
 case "$HINT" in
   4) ra=512; nrq=256 ;;   # gaming
@@ -134,6 +157,7 @@ if [ "$MODE" != manual ] && [ "$(_cfg mglru_mode)" = smart ]; then
   fi
 fi
 
+_sdt_stale && exit 0
 # I/O scheduler: only Smart + Auto is scenario-owned. Gaming/heavy prefer ADIOS,
 # ordinary screen-on work prefers Kyber, idle prefers mq-deadline, and screen-off
 # tries the minimal none queue first with only runtime-discovered fallbacks.
@@ -148,11 +172,13 @@ if [ "$MODE" != manual ] && [ "$(_cfg io_scheduler)" = auto ]; then
   fi
 fi
 
+_sdt_stale && exit 0
 if [ "$MODE" != manual ] && [ -r "${MODDIR:-/data/adb/modules/AutoSystemBoost}/runtime/asb_kernel_controls.sh" ]; then
   MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}" ASB_CONF="${ASB_CONF:-${MODDIR:-/data/adb/modules/AutoSystemBoost}/config/governor.conf}" \
     sh "${MODDIR:-/data/adb/modules/AutoSystemBoost}/runtime/asb_kernel_controls.sh" smart "$HINT" "$THERM" "$SCREEN" >/dev/null 2>&1
 fi
 
+_sdt_stale && exit 0
 # Only an explicit Smart network-queue selection is scenario-owned. The queue
 # returns to its captured value outside an active, cool game. Do no work while
 # its desired phase is unchanged; manual network choices remain untouched.
@@ -170,6 +196,7 @@ fi
   fi
 }
 
+_sdt_stale && exit 0
 # The camera guard owns the VM knobs while a capture is streaming: it lowers swappiness for the
 # duration and restores exactly what it found.
 _cam_guard=0
@@ -318,6 +345,7 @@ if [ "$_cam_guard" = "0" ]; then
   fi
 fi
 
+_sdt_stale && exit 0
 # Swappiness — NUDGE the profile's value, never replace it.
 #
 # This used to write a flat 60/80/90 for every scenario, which overrode the profile outright:
