@@ -132,7 +132,7 @@
       }
     },
     "audio_profile": {
-      "desc": "Sesi kimin işlediği. «EQ dostu» sinyali harici bir EQ/ViPER'a dokunmadan verir. «Hi-Fi» hiç EQ kullanmadığınızda UHQA'yı açar. «Varsayılan» yalnızca temel ayarları bırakır. Yeniden başlatmadan uygulanır.",
+      "desc": "Sesi kimin işlediği. «EQ dostu» sinyali harici bir EQ/ViPER'a dokunmadan verir. «Hi-Fi» hiç EQ kullanmadığınızda UHQA'yı açar. «Varsayılan» yalnızca temel ayarları bırakır. Yeniden başlatmadan uygulanır.\n\n🎧 Ses kalitesi: Hi-Fi\n✋ Emin değilseniz: Varsayılan",
       "name": "Ses profili"
     },
     "audio_remove_volume_limit": {
@@ -140,7 +140,7 @@
       "name": "Kulaklık ses sınırı"
     },
     "audio_resampler": {
-      "desc": "Kaynak ve çıkış hızları farklı olduğunda Android örnekleme hızı dönüşüm kalitesini kontrol eder. Stock, ROM'u değiştirmez; High ve Max daha uzun, dik filtreler kullanır, Max en çok CPU harcar. Duyulabilir fark kayda ve ekipmana bağlıdır ve önemsiz olabilir. Zaten çıkış hızında olan oynatma, donanım offload ve Bluetooth codec kodlaması değişmez. Yeniden başlatma gerekir.",
+      "desc": "Kaynak ve çıkış hızları farklı olduğunda Android örnekleme hızı dönüşüm kalitesini kontrol eder. Stock, ROM'u değiştirmez; High ve Max daha uzun, dik filtreler kullanır, Max en çok CPU harcar. Duyulabilir fark kayda ve ekipmana bağlıdır ve önemsiz olabilir. Zaten çıkış hızında olan oynatma, donanım offload ve Bluetooth codec kodlaması değişmez. Yeniden başlatma gerekir.\n\n🎧 Ses kalitesi: Maksimum\n🔋 Pil ömrü: Varsayılan\n✋ Emin değilseniz: Yüksek",
       "name": "Yeniden örnekleyici kalitesi"
     },
     "auto_battery_enable": {
@@ -169,11 +169,11 @@
       "name": "Bluetooth ses boşaltma"
     },
     "bt_absvol_mode": {
-      "desc": "«Varsayılan»: tek bir ölçek, telefonun kaydırıcısı doğrudan kulaklık sesini hareket ettirir. «Devre dışı»: ölçekler bağımsız, telefon kendi kazancını kulaklığınkinin üstüne koyar — daha yüksek olur ve ViPER ile ekolayzerlerin ihtiyacı olan budur. Bedeli: ölçekler artık örtüşmez ve bazı kulaklıklarda alt kademeler kabalaşır.",
+      "desc": "«Varsayılan»: tek bir ölçek, telefonun kaydırıcısı doğrudan kulaklık sesini hareket ettirir. «Devre dışı»: ölçekler bağımsız, telefon kendi kazancını kulaklığınkinin üstüne koyar — daha yüksek olur ve ViPER ile ekolayzerlerin ihtiyacı olan budur. Bedeli: ölçekler artık örtüşmez ve bazı kulaklıklarda alt kademeler kabalaşır.\n\n🎧 Ses kalitesi: Devre dışı bırak\n✋ Emin değilseniz: Varsayılan",
       "name": "Bluetooth ses denetimi"
     },
     "bt_link_stability": {
-      "desc": "Oynatma sırasında Bluetooth ses kopmaları için isteğe bağlı geçici çözüm. Kararlı, ses çalarken Wi-Fi taramasını bastırır; iki radyonun birbirini etkilediği cihazlarda yardımcı olabilir. Yeni ağlar daha yavaş görünebilir. Codec zorlanmaz ve eşleşme değişmez. Bağlantı zaten kararlıysa kapalı bırakın.",
+      "desc": "Oynatma sırasında Bluetooth ses kopmaları için isteğe bağlı geçici çözüm. Kararlı, ses çalarken Wi-Fi taramasını bastırır; iki radyonun birbirini etkilediği cihazlarda yardımcı olabilir. Yeni ağlar daha yavaş görünebilir. Codec zorlanmaz ve eşleşme değişmez. Bağlantı zaten kararlıysa kapalı bırakın.\n\n📶 Kararlı bağlantı: Kararlı\n✋ Emin değilseniz: Varsayılan",
       "name": "Bluetooth bağlantı kararlılığı"
     },
     "camera_hold_enable": {
@@ -278,7 +278,7 @@
       "name": "DC karartma sistem anahtarı"
     },
     "feel_game_memc": {
-      "desc": "Oyun MEMC: secure/display_memc_game_enable ayarını yönetir. «Stock» geçerli değeri değiştirmez; bir değişiklikten sonra ASB önceki değeri aynen geri yükler. Başarı yalnızca doğrulanan Settings okumasıyla bildirilir; görünür etki ColorOS’a, panele ve uygulamaya bağlıdır.",
+      "desc": "Oyun MEMC: secure/display_memc_game_enable ayarını yönetir. «Stock» geçerli değeri değiştirmez; bir değişiklikten sonra ASB önceki değeri aynen geri yükler. Başarı yalnızca doğrulanan Settings okumasıyla bildirilir; görünür etki ColorOS’a, panele ve uygulamaya bağlıdır.\n\n⚡ Akıcılık: Açık\n🔋 Pil ömrü: Kapalı\n✋ Emin değilseniz: Varsayılan",
       "descOpt": {
         "off": "Ayarı kapat ve yazmayı geri okuma ile doğrula.",
         "on": "Ayarı aç ve yazmayı geri okuma ile doğrula.",
@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Dokunma örnekleme hızı (deneysel)",
-      "desc": "Deneysel, OnePlus/OPPO/realme. Dokunmatik sürücünün oyun modunu her yerde açar - LineageOS'un yüksek dokunma örnekleme hızı için kullandığı anahtarın aynısı: Oyun = oyun seviyesi, Ekstrem = sürücünün ekstrem oyun seviyesi (daha yüksek hız yalnızca telefonun tanımladığı yerde). Yalnızca telefondaki dokunmatik HAL'in kendi Java stub'ı üzerinden; o yoksa hiçbir şey gönderilmez ve dokunmatik çipe asla doğrudan yazılmaz. Oyundan çıkmak onu yeniden kapatabilir; asbdiag güncel seviyeyi gösterir. Pil harcar."
+      "desc": "Deneysel, OnePlus/OPPO/realme. Dokunma sürücüsünün parmağınızı ne sıklıkla okuduğu, dokunma HAL'inin kendi Java stub'ı üzerinden (çipe asla doğrudan yazılmaz). Tasarruf, sürücünün oyun ve yüksek kare modlarını kapatır; böylece bir oyun ya da uygulama yükselttikten sonra normal hızında kalır; HAL normalin altında bir hız sunmaz. Oyun = oyun seviyesi, Ekstrem = ekstrem oyun seviyesi ve yüksek kare. Oyundan çıkmak geri değiştirebilir; asbdiag anlık seviyeyi gösterir.\n\n🔋 Pil ömrü: Tasarruf\n⚡ Oyunlarda en hızlı dokunuş: Ekstrem\n🎮 Daha az maliyetli oyun: Oyun\n✋ Emin değilseniz: Kapalı"
     },
     "feel_gesture_mistouch": {
       "desc": "Yanlışlıkla dokunma koruması: secure/gesture_mistouch_prevention_enable ayarını yönetir. «Stock» geçerli değeri değiştirmez; bir değişiklikten sonra ASB önceki değeri aynen geri yükler. Başarı yalnızca doğrulanan Settings okumasıyla bildirilir; görünür etki ColorOS’a, panele ve uygulamaya bağlıdır.",
@@ -347,7 +347,7 @@
       "name": "Prime çekirdek yükseltme"
     },
     "heytap_mcs": {
-      "desc": "“Kapalı”, com.heytap.mcs paketini kullanıcı 0 için devre dışı bırakır ve işlem sonrası paket durumunu doğrular. HeyTap/OPPO Push kullanan uygulamalar bildirimleri kaybedebilir veya geç alabilir; bazı uygulamalar kendi bağlantılarını sürdürebilir. “Stock” yalnızca ASB’nin kaydettiği paket durumunu geri yükler. Sistem dosyaları gizlenmez veya değiştirilmez.",
+      "desc": "“Kapalı”, com.heytap.mcs paketini kullanıcı 0 için devre dışı bırakır ve işlem sonrası paket durumunu doğrular. HeyTap/OPPO Push kullanan uygulamalar bildirimleri kaybedebilir veya geç alabilir; bazı uygulamalar kendi bağlantılarını sürdürebilir. “Stock” yalnızca ASB’nin kaydettiği paket durumunu geri yükler. Sistem dosyaları gizlenmez veya değiştirilmez.\n\n🔋 Pil ömrü: Kapalı\n🔔 Bildirimler zamanında: Varsayılan\n✋ Emin değilseniz: Varsayılan",
       "descOpt": {
         "off": "HeyTap push taşımasını paket durumu doğrulamasıyla kapat. Etkilenen bildirimleri kontrol et.",
         "stock": "MCS'yi Android/OEM kontrolünde bırak veya yalnızca ASB’nin kaydettiği paket durumunu geri yükle."
@@ -654,7 +654,7 @@
       "name": "3G olmadan aramalar"
     },
     "net_mtu_probing": {
-      "desc": "Engellenen yol MTU keşfinin bağlantıları durdurduğu mobil veya VPN rotaları için. Açık, çekirdek yoklamasını yalnızca kara delik şüphesinde etkinleştirir; sağlıklı rotalar normal MSS değerini korur. Genel bir hız artışı değildir. Stok ve kaldırma, önceki 0, 1 veya 2 değerini aynen geri yükler.",
+      "desc": "Engellenen yol MTU keşfinin bağlantıları durdurduğu mobil veya VPN rotaları için. Açık, çekirdek yoklamasını yalnızca kara delik şüphesinde etkinleştirir; sağlıklı rotalar normal MSS değerini korur. Genel bir hız artışı değildir. Stok ve kaldırma, önceki 0, 1 veya 2 değerini aynen geri yükler.\n\n📶 Kararlı bağlantı: Açık\n✋ Emin değilseniz: Stok",
       "name": "TCP MTU kurtarma"
     },
     "net_qdisc": {
@@ -734,7 +734,7 @@
       "name": "Bozuk Wi-Fi'dan ayrıl"
     },
     "night_charge_enable": {
-      "desc": "Özel aralıklı isteğe bağlı şarj denetimi. Pencere içinde şarj olurken ASB, desteklenen standart çekirdek denetimiyle yaklaşık %80 düzeyini korur; sonda önceki değeri aynen geri yükler. Başlangıç dahil, bitiş hariçtir; pencere gece yarısını geçebilir, ancak eşit sınırlar geçersizdir. %80 üzerindeki pili boşaltmaz, OEM uyarlanabilir şarjını değiştirmez ve varsayılan olarak kapalıdır. Yazılabilir denetim yoksa durum not exposed der. Kapatma, pencere sonu veya kaldırma yalnızca hâlâ ASB’ye ait değerleri geri yükler.",
+      "desc": "Özel aralıklı isteğe bağlı şarj denetimi. Pencere içinde şarj olurken ASB, desteklenen standart çekirdek denetimiyle yaklaşık %80 düzeyini korur; sonda önceki değeri aynen geri yükler. Başlangıç dahil, bitiş hariçtir; pencere gece yarısını geçebilir, ancak eşit sınırlar geçersizdir. %80 üzerindeki pili boşaltmaz, OEM uyarlanabilir şarjını değiştirmez ve varsayılan olarak kapalıdır. Yazılabilir denetim yoksa durum not exposed der. Kapatma, pencere sonu veya kaldırma yalnızca hâlâ ASB’ye ait değerleri geri yükler.\n\n🔋 Pil sağlığı: Açık\n✋ Emin değilseniz: Açık",
       "name": "Gece Şarj Sınırı"
     },
     "night_charge_end": {
@@ -955,11 +955,11 @@
     },
     "dsp_true_peak": {
       "name": "DSP True-Peak Sınırlayıcı",
-      "desc": "4× aşırı örnekleme ile örnekler arası tepe algılama. Yeniden derlenmiş advanced-v1 DSP kitaplığı gerektirir."
+      "desc": "4× aşırı örnekleme ile örnekler arası tepe algılama. Yeniden derlenmiş advanced-v1 DSP kitaplığı gerektirir.\n\n🎧 Ses kalitesi: Açık\n⚡ Düşük gecikme: Kapalı\n✋ Emin değilseniz: Açık"
     },
     "dsp_lookahead": {
       "name": "DSP Öngörülü Sınırlama",
-      "desc": "PCM gecikmesi (ms); sıfır ek gecikme eklemez. Desteklenmeyen hızlarda sıfıra döner."
+      "desc": "PCM gecikmesi (ms); sıfır ek gecikme eklemez. Desteklenmeyen hızlarda sıfıra döner.\n\n⚡ Düşük gecikme: 0\n🎧 Ses kalitesi: 5 veya 10\n✋ Emin değilseniz: 2"
     },
     "dsp_dc_protect": {
       "name": "DSP DC / İnfrasonik Koruması",
@@ -967,11 +967,11 @@
     },
     "bt_ldac_quality": {
       "name": "LDAC/LHDC Oynatma Kalitesi",
-      "desc": "Seçtiğiniz LDAC veya LHDC kalitesini her yeniden bağlanmadan sonra korur. Sistem seçimi Android'e bırakır (yardımcı yok). Azami, bağlantının kabul ettiği en iyisini ister: LDAC 990/909, LHDC High 900 kbps; tutulmazsa bağlantının kendi kalitesine döner. Sabit değer Geliştirici seçeneklerindeki ayarın aynısıdır: LHDC için aynı düğmeler High 900, Mid 500, Low 400 kbps ve uyarlanabilir anlamına gelir ve yalnızca telefon LHDC kalitesini alışılmış biçimde bildirirse yazılır. Her değişiklik geri okunur; kartın altındaki satır codec'i, isteneni, geri okunanı ve son denemenin sonucunu gösterir (tutulmadı, çakışma, desteklenmiyor aynen yazılır). ASB sınırlı sayıda denemeden sonra durur ve Geliştirici seçeneklerindeki bir değişiklikle çekişmez. AAC, aptX ve SBC için hiçbir şey değişmez. En yüksek kademe temiz bir radyo bağlantısı ister."
+      "desc": "Seçtiğiniz LDAC veya LHDC kalitesini her yeniden bağlanmadan sonra korur. Sistem seçimi Android'e bırakır (yardımcı yok). Azami, bağlantının kabul ettiği en iyisini ister: LDAC 990/909, LHDC High 900 kbps; tutulmazsa bağlantının kendi kalitesine döner. Sabit değer Geliştirici seçeneklerindeki ayarın aynısıdır: LHDC için aynı düğmeler High 900, Mid 500, Low 400 kbps ve uyarlanabilir anlamına gelir ve yalnızca telefon LHDC kalitesini alışılmış biçimde bildirirse yazılır. Her değişiklik geri okunur; kartın altındaki satır codec'i, isteneni, geri okunanı ve son denemenin sonucunu gösterir (tutulmadı, çakışma, desteklenmiyor aynen yazılır). ASB sınırlı sayıda denemeden sonra durur ve Geliştirici seçeneklerindeki bir değişiklikle çekişmez. AAC, aptX ve SBC için hiçbir şey değişmez. En yüksek kademe temiz bir radyo bağlantısı ister.\n\n🎧 Ses kalitesi: Azami\n📶 Kararlı bağlantı: Uyarlanabilir\n✋ Emin değilseniz: Sistem"
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC örnekleme hızı",
-      "desc": "Seçtiğiniz LDAC/LHDC örnekleme hızını her yeniden bağlanma ve yeniden başlatmadan sonra korur. Sistem hızı Android'e bırakır (çoğu zaman 48 kHz) ve yardımcı çalıştırmaz. Azami, kulaklığın etkin codec için seçilebilir olarak listelediği en yüksek hızı seçer (örneğin sunuluyorsa 192 kHz); tutulmazsa bir alttakini seçer - bu azami olarak değil, azaminin altında olarak gösterilir. Azami yalnızca LDAC ve LHDC içindir. Kulaklığın sunmadığı sabit bir hız (Geliştirici seçeneklerinde gri) asla zorlanmaz: kart desteklenmiyor yazar. Telefon listeyi göstermezse hiçbir şey yazılmaz ve kart bunu belirtir. Her değişiklik geri okunur ve sınırlı sayıda yeniden denenir; kartın altındaki satır isteneni, geri okunanı ve sonucu gösterir. 96 ve 192 kHz daha fazla bant genişliği ister; ses takılırsa daha düşük bir hız veya kalite seçin."
+      "desc": "Seçtiğiniz LDAC/LHDC örnekleme hızını her yeniden bağlanma ve yeniden başlatmadan sonra korur. Sistem hızı Android'e bırakır (çoğu zaman 48 kHz) ve yardımcı çalıştırmaz. Azami, kulaklığın etkin codec için seçilebilir olarak listelediği en yüksek hızı seçer (örneğin sunuluyorsa 192 kHz); tutulmazsa bir alttakini seçer - bu azami olarak değil, azaminin altında olarak gösterilir. Azami yalnızca LDAC ve LHDC içindir. Kulaklığın sunmadığı sabit bir hız (Geliştirici seçeneklerinde gri) asla zorlanmaz: kart desteklenmiyor yazar. Telefon listeyi göstermezse hiçbir şey yazılmaz ve kart bunu belirtir. Her değişiklik geri okunur ve sınırlı sayıda yeniden denenir; kartın altındaki satır isteneni, geri okunanı ve sonucu gösterir. 96 ve 192 kHz daha fazla bant genişliği ister; ses takılırsa daha düşük bir hız veya kalite seçin.\n\n🎧 Ses kalitesi: Azami\n📶 Kararlı bağlantı: Sistem\n✋ Emin değilseniz: Sistem"
     },
     "cpu_vendor_unlock": {
       "name": "Üretici CPU tavanı",
@@ -1044,11 +1044,11 @@
     },
     "charge_limit_mode": {
       "name": "Şarj sınırı modu",
-      "desc": "Gece sınırı yalnızca yukarıdaki aralıkta tutar. Her zaman, şarj cihazı takılı oldukça tutar ve pilin tepede beklememesi için sınırın 3 puan altında şarja devam eder. İkisi de gece şarj sınırını gerektirir ve aynı standart çekirdek arayüzünü kullanır. Bir kez %100’e şarj et, kablo çıkarılana kadar tutmayı kaldırır."
+      "desc": "Gece sınırı yalnızca yukarıdaki aralıkta tutar. Her zaman, şarj cihazı takılı oldukça tutar ve pilin tepede beklememesi için sınırın 3 puan altında şarja devam eder. İkisi de gece şarj sınırını gerektirir ve aynı standart çekirdek arayüzünü kullanır. Bir kez %100’e şarj et, kablo çıkarılana kadar tutmayı kaldırır.\n\n🔋 Pil sağlığı: Her zaman\n🔋 Pil ömrü: Gece\n✋ Emin değilseniz: Gece"
     },
     "charge_limit_pct": {
       "name": "Şarj sınırı",
-      "desc": "Sınır geçerliyken şarjın durduğu yer. ASB zaten üstünde olan bir pili asla boşaltmaz."
+      "desc": "Sınır geçerliyken şarjın durduğu yer. ASB zaten üstünde olan bir pili asla boşaltmaz.\n\n🔋 Pil sağlığı: 70% veya 80%\n🔋 Pil ömrü: 90%\n✋ Emin değilseniz: 80%"
     },
     "auto_battery_low_pct": {
       "name": "Pil profili şurada",
@@ -1060,7 +1060,7 @@
     },
     "auto_battery_saver": {
       "name": "Pil profiliyle pil tasarrufu",
-      "desc": "Otomatik pil Pil profiline geçtiğinde ASB, Android pil tasarrufunu da açar ve dönüşte kapatır. Sizin açtığınız tasarruf asla kapatılmaz. Arka plan işini ve konumu sınırlar, bu yüzden bazı bildirimler geç gelebilir."
+      "desc": "Otomatik pil Pil profiline geçtiğinde ASB, Android pil tasarrufunu da açar ve dönüşte kapatır. Sizin açtığınız tasarruf asla kapatılmaz. Arka plan işini ve konumu sınırlar, bu yüzden bazı bildirimler geç gelebilir.\n\n🔋 Pil ömrü: Açık\n✋ Emin değilseniz: Açık"
     },
     "night_quiet_hour_start": {
       "name": "Sessiz gece başlangıcı",
@@ -1079,15 +1079,15 @@
       "desc": "Root yöneticisindeki Eylem düğmesinin ne yaptığı. Rapor, ASB raporunu gösterir. Yeniden uygula, mevcut profili tekrar uygular. Arayüzü yeniden başlat, durum çubuğunu ve gezinmeyi yeniden başlatır. Kamera stok, fotoğraf işlemeyi 90 sn kapatır. Tanılama, asbdiag raporunu /sdcard/ASB/logs içine yazar."
     },
     "net_per_network": {
-      "desc": "Her Wi-Fi ağında ve her mobil operatörde, Hat testinde orada en iyi ölçülen indirme algoritmasını ve kuyruğu kullanır: her biri iki testli en az iki seçenek ve yük altındaki gecikmede ya da hızda açık bir üstünlük. Bir ağın yeterli testi olana dek yukarıdaki İndirme hızı ayarları geçerlidir. Ağ, adının sağlama toplamıyla tanınır; adın kendisi saklanmaz.",
+      "desc": "Her Wi-Fi ağında ve her mobil operatörde, Hat testinde orada en iyi ölçülen indirme algoritmasını ve kuyruğu kullanır: her biri iki testli en az iki seçenek ve yük altındaki gecikmede ya da hızda açık bir üstünlük. Bir ağın yeterli testi olana dek yukarıdaki İndirme hızı ayarları geçerlidir. Ağ, adının sağlama toplamıyla tanınır; adın kendisi saklanmaz.\n\n📶 Kararlı bağlantı: Açık\n✋ Emin değilseniz: Açık",
       "name": "Her ağ için en iyisi"
     },
     "charge_pause": {
-      "desc": "Şarj cihazındayken pil şarj almayı bırakır ve şarj cihazı telefonu doğrudan besler: oyun sırasında, pil 40 °C veya üstündeyken (38 °C’de biter) ya da ikisinde. Yalnızca standart charge_behaviour anahtarını kullanır ve yalnızca bu telefondaki 10 saniyelik test pilin boşalmadan şarjını koruduğunu gösterdikten sonra. Gece şarj sınırı önceliklidir. Duraklama sırasında şarj düşerse duraklama biter ve özellik bu telefonda gizlenir.",
+      "desc": "Şarj cihazındayken pil şarj almayı bırakır ve şarj cihazı telefonu doğrudan besler: oyun sırasında, pil 40 °C veya üstündeyken (38 °C’de biter) ya da ikisinde. Yalnızca standart charge_behaviour anahtarını kullanır ve yalnızca bu telefondaki 10 saniyelik test pilin boşalmadan şarjını koruduğunu gösterdikten sonra. Gece şarj sınırı önceliklidir. Duraklama sırasında şarj düşerse duraklama biter ve özellik bu telefonda gizlenir.\n\n🔋 Pil sağlığı: İkisi\n✋ Emin değilseniz: Isı",
       "name": "Şarjı duraklat"
     },
     "night_quiet_charge": {
-      "desc": "Sessiz gece saatlerinde şarj akımı telefonun kendi azamisinin yarısına iner (asla 1 A’nın altına değil); siz uyurken pil daha yavaş ve serin şarj olur. Sessiz saatlerin bitiminden önceki son saat yeniden normal hızda şarj eder. Yalnızca standart constant_charge_current düğümünü kullanır, telefonun seçtiğinden fazlasını asla ayarlamaz ve yalnızca canlı bir test akımın düştüğünü gösterdikten sonra görünür.",
+      "desc": "Sessiz gece saatlerinde şarj akımı telefonun kendi azamisinin yarısına iner (asla 1 A’nın altına değil); siz uyurken pil daha yavaş ve serin şarj olur. Sessiz saatlerin bitiminden önceki son saat yeniden normal hızda şarj eder. Yalnızca standart constant_charge_current düğümünü kullanır, telefonun seçtiğinden fazlasını asla ayarlamaz ve yalnızca canlı bir test akımın düştüğünü gösterdikten sonra görünür.\n\n🔋 Pil sağlığı: Açık\n✋ Emin değilseniz: Açık",
       "name": "Gece nazik şarj"
     },
     "feel_night_dim": {
@@ -1103,7 +1103,7 @@
       "name": "Geri hareketi alanı, sağ"
     },
     "ui_statusbar_icons": {
-      "desc": "Sakin, Android’in gizli simge listesiyle (secure/icon_blacklist) durum çubuğundaki döndürme, kulaklık ve NFC simgelerini gizler. Zaten gizlediğiniz simgeler gizli kalır. Stok listeyi ASB’den önceki hâline döndürür.",
+      "desc": "Sakin, Android’in gizli simge listesiyle (secure/icon_blacklist) durum çubuğundaki döndürme, kulaklık ve NFC simgelerini gizler. Zaten gizlediğiniz simgeler gizli kalır. Stok listeyi ASB’den önceki hâline döndürür.\n\n🔋 Pil ömrü: Sakin\n✋ Emin değilseniz: Varsayılan",
       "name": "Daha sakin durum çubuğu"
     }
   },
@@ -2986,6 +2986,7 @@
   "lr_wl_live_note": "↳ {what} - ekran kapalı kontrollerin %{pct} kadarında",
   "lr_wla_head": "Planlanmış uyandırmalar (alarmlar):",
   "lr_wlive_fmt": "ölçümlerin %{pct} kadarında tuttu · en uzun {dur}",
+  "lr_wlive_fmt_n": "ekran kapalıyken {n} kontrolün {k} tanesinde tuttu",
   "lr_wlt_head": "En sık kısmi kilitler (CPU uyanık tutuldu):",
   "lr_zy_abi": "Kurulu gözlemci ABI",
   "lr_zy_accept_note": "Kabul edilen soğuk başlatma, etkinlik/ekran denetimlerinden sonra ASB düzenleyicisi tarafından onaylandı. Bu, yükseltme kurulduğunu veya frekans sınırının değiştiğini kanıtlamaz; diğer ASB düzenleyicisi denetimleri sürer.",
@@ -3850,6 +3851,7 @@
       "quiet": "Sakin"
     },
     "touch_report_rate": {
+      "save": "Tasarruf",
       "game": "Oyun",
       "extreme": "Ekstrem"
     }
@@ -5511,8 +5513,8 @@
   "thm_title": "Isı haritası",
   "thm_hot": "En sıcak nokta: {z}",
   "thm_spread": "Telefondaki fark: {d}°",
-  "thm_android": "Android",
-  "thm_s0": "Yok",
+  "thm_android": "Android ısı durumu",
+  "thm_s0": "Normal",
   "thm_s1": "Hafif",
   "thm_s2": "Orta",
   "thm_s3": "Ciddi",
@@ -5529,6 +5531,8 @@
   "thm_c_chg": "Şarj",
   "thm_c_skin": "Gövde",
   "thm_n": "{n} sensör",
+  "thm_avg": "ort. {a}°",
+  "thm_hdr": "Başlıktaki {t}° genel CPU sensörüdür; burada {n} noktanın en sıcağı",
   "thm_thr": "Şu an soğutma sınırları etkin",
   "thm_none": "Şu an etkin soğutma sınırı yok",
   "thm_trend": "Son 12 saatte CPU: {lo}–{hi}°",
@@ -5895,6 +5899,7 @@
   "lr_ks_ma_fmt": "{sleep} mA / {awake} mA",
   "lr_ks_stats": "suspend_stats: başarılı / başarısız",
   "lr_ks_lastdev": "Askıya almayı son engelleyen aygıt: {dev}",
+  "lr_ks_alarmtimer": "alarmtimer, bir alarma saniyeler kaldığı ve uykuyu çekirdeğin kendisinin iptal ettiği anlamına gelir. Bu bir sürücü hatası değildir; uygulamaların sık alarmları «Uyanmalar: etiketler ve alarmlar» bölümünde görünür.",
   "lr_ks_off": "Ekran kapalı: askıya almalar",
   "lr_ks_off_fmt": "{dur} içinde {n}",
   "lr_ks_nosusp": "Ekran kapalıyken askıya almadan geçen en uzun süre",
@@ -6386,6 +6391,39 @@
   "x1_revert": "Ön ayarın değiştirdiklerini geri ver",
   "x1_reverted": "{n} ayar geri verildi",
   "x1_rev_left": "sonradan değiştirdiğiniz {n} ayar olduğu gibi bırakıldı",
+  "x1_lead": "ASB ayarlarından hazır setler. Önce her değişikliği görmek için dokunun; tek düğme hepsini geri alır.",
+  "x1_n": "{n} değişiklik",
+  "x1_same": "zaten böyle",
+  "x1_led_n": "Setin değiştirdikleri: {n}",
+  "x1_revert_s": "Geri al",
+  "x3_all": "Tümü",
+  "x3_all_back": "Tümü stoka…",
+  "x1_battery_t": "Şarjsız daha uzun",
+  "x1_smooth_t": "Çevik dokunuş ve animasyonlar",
+  "x1_games_t": "Oyunlarda fren yok",
+  "x1_sound_t": "En iyi Bluetooth ve DSP kalitesi",
+  "x1_night_t": "Siz uyurken sessiz bekleme",
+  "x1_care_t": "Daha az pil yıpranması",
+  "x1_online_t": "Kararlı aramalar ve yayınlar",
+  "x1_video_t": "Uzun videolar daha az enerjiyle",
+  "x1_swift_t": "Hızlı animasyonlar, bulanıklık yok",
+  "x1_geek_t": "Her şey tam gaz, meraklılar için",
+  "x1_balance_t": "ASB varsayılanları",
+  "x1_stock_t": "Her şey temiz bir telefondaki gibi",
+  "x1_night": "Gece",
+  "x1_care": "Pil bakımı",
+  "x1_online": "Çevrimiçi",
+  "x1_video": "Video",
+  "x1_swift": "Çevik",
+  "x1_balance": "Denge",
+  "x1_night_d": "Yalnızca bekleme değişir: öğrenilen gece penceresinde derin uyku, governor sessiz gecesi, nazik gece şarjı, ekran kapalıyken LTE ve Wi-Fi uykusu, kısılmış arka plan GPS. Gündüz olduğu gibi kalır.",
+  "x1_care_d": "Pil yıpranmasını yavaşlatır: gece şarj 80 civarında durur, sessiz saatlerde yarım akımla şarj olur ve telefonun testi geçtiği yerde sıcak pilde şarj duraklar. Telefonu yavaşlatan hiçbir şey yok.",
+  "x1_online_d": "Aramalar, yayınlar ve bulut oyunları için: öndeki uygulama için Wi-Fi güç tasarrufu kapalı, kısa Wi-Fi kuyruğu yalnızca oyunlarda, MTU yoklaması yalnızca bozuk yollarda, zayıf Wi-Fi daha erken bırakılır, her ağ kendi en iyi seçimini tutar, alım tüm çekirdeklerde.",
+  "x1_video_d": "Uzun videolar için: ekran videonun gerektirdiği en düşük hıza iner, medya koruması uzun oynatmada grafiği tutar, yüksek kaliteli yeniden örnekleyici ve tepe sınırlayıcı yüksek sesli sahneleri temiz tutar.",
+  "x1_swift_d": "«Hızlı» animasyon seti (daha kısa pencere ve geçiş animasyonları), bulanıklık yok, dokunuşta panel maksimumu ve prime çekirdek desteği. Telefon daha hızlı hissedilir; pil bedeli küçük ama gerçek.",
+  "x1_geek": "Maksimum",
+  "x1_geek_d": "Her şeyi zirvede isteyenler için: Smart tamamen hıza, üretici CPU tavanı hep kalkık, ASB sınırları ve oyun soğutması yok, bulanıklıksız hızlı animasyonlar, dokunuşta en yüksek yenileme, dokunma örnekleme hızı ekstrem (deneysel, yalnızca testin geçtiği yerde), en iyi Bluetooth ve DSP kalitesi ve ayarlı ağ. Üreticinin ısı koruması her zaman kalır. Bedeli pil ve ısınma.",
+  "x1_balance_d": "Diğer setlerin değiştirdiği her ayar ASB varsayılanına döner - onlarla stok arasındaki orta yol. Kendi değerleriniz, dahil etmezseniz kalır.",
   "mp_title": "Bellek profili",
   "mp_desc": "Mevcut bellek ayarlarının üç birleşimi. Daha çok uygulama: arka plan uygulamaları en uzun tutulur. Denge: ASB varsayılanları. Hızlı: az önce kullanılan uygulamalar bir saniye korunur ve kontrolden çıkan arka plan alt süreçleri sınırlanır. Uygulama dondurucu yeniden başlatınca değişir.",
   "mp_more": "Daha çok uygulama",

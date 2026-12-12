@@ -1148,8 +1148,12 @@ fi
 NOTE "LTPO evidence limit: a matching table and the Android refresh range do not prove a 1 Hz panel mode; actual low-rate selection is not exposed by this report"
 # Refresh range (ltpo_force range half) and the video watcher.
 if [ -f /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_apply.sh ]; then
-  NOTE "refresh range: $(MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_apply.sh range 2>/dev/null)"
-  NOTE "panel maximum on touch (ltpo_peak_force=$(cfg ltpo_peak_force)): $(MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_apply.sh peak 2>/dev/null)"
+  # One display dump for both reads: each "dumpsys display" costs seconds on OPlus.
+  _lt_dd="${TMPDIR:-/data/local/tmp}/asbdiag_ltpo_disp.$$"
+  dumpsys display > "$_lt_dd" 2>/dev/null || true > "$_lt_dd"
+  NOTE "refresh range: $(ASB_LTPO_DISPLAY_DUMP="$_lt_dd" MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_apply.sh range 2>/dev/null)"
+  NOTE "panel maximum on touch (ltpo_peak_force=$(cfg ltpo_peak_force)): $(ASB_LTPO_DISPLAY_DUMP="$_lt_dd" MODDIR=/data/adb/modules/AutoSystemBoost sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_apply.sh peak 2>/dev/null)"
+  rm -f "$_lt_dd"
   # Touch report rate (test50, experimental): the option, whether the touch HAL's own stub and
   # service are there, what ASB set (ledger) and the HAL's read values; last log line.
   if [ -f /data/adb/modules/AutoSystemBoost/runtime/asb_touch_rate.sh ]; then
@@ -3270,10 +3274,13 @@ esac
 _mv_c="$(cfg media_vol_steps)"
 case "$_mv_c" in ''|*[!0-9]*) _mv_c=stock ;; *) [ "$_mv_c" -ge 16 ] && [ "$_mv_c" -le 100 ] || _mv_c=stock ;; esac
 [ -n "${_ap:-}" ] || _ap="$(dumpsys audio 2>/dev/null)"
-_mv_live="$(awk '/^- STREAM_MUSIC:/{f=1;next} f&&/^- STREAM_/{exit} f&&$1=="Max:"{print $2; exit}' <<EOF
+_mv_live="$(awk '/^[[:space:]]*- STREAM_MUSIC[: ]/{f=1;next} f&&/^[[:space:]]*- STREAM_/{exit} f&&$1=="Max:"{print $2; exit}' <<EOF
 ${_ap:-}
 EOF
 )"
+# Owner 12.12 (Android 17): the audio dump gave no STREAM_MUSIC Max and the line claimed "not live
+# yet, reboot" on a phone that had rebooted. media_session reports the range itself.
+case "$_mv_live" in ''|*[!0-9]*) _mv_live="$(timeout 5 cmd media_session volume --stream 3 --get 2>/dev/null | sed -n 's/.*in range \[[0-9]*\.\.\([0-9][0-9]*\)\].*/\1/p' | head -n 1)" ;; esac
 case "$_mv_c" in
   stock) OFF "media volume steps - media_vol_steps=stock, Android uses ${_mv_live:-?} steps" "media_vol_steps" ;;
   *)
@@ -3281,8 +3288,10 @@ case "$_mv_c" in
       V "media volume steps (STREAM_MUSIC Max)" "$_mv_c" "$_mv_live" eq
     elif [ -n "$_mv_live" ] && [ "$(gp ro.config.media_vol_steps)" = "$_mv_c" ]; then
       NIE "ro.config.media_vol_steps=$_mv_c is set, yet the audio service uses $_mv_live steps: this ROM sets its own media volume scale and ignores the property" "media_vol_steps (ignored by this ROM)"
+    elif [ -z "$_mv_live" ]; then
+      NOTE "media_vol_steps=$_mv_c is set; this Android shows neither the audio dump's STREAM_MUSIC Max nor a media_session range, so the live step count cannot be read - count the steps on the volume slider"
     else
-      NIE "media_vol_steps=$_mv_c is not live yet (Android uses ${_mv_live:-?} steps): it is read when Android starts - reboot once" "media_vol_steps (reboot)"
+      NIE "media_vol_steps=$_mv_c is not live yet (Android uses $_mv_live steps): it is read when Android starts - reboot once" "media_vol_steps (reboot)"
     fi ;;
 esac
 
@@ -6317,7 +6326,7 @@ if [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/asb_probe.sh" ]; then
 else
   NOTE "probe helper not present in this install"
 fi
-_s3h() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null | tr '\n' ' '; }
+_s3h() { _s3f="$1"; shift; [ -n "$MODDIR" ] && [ -r "$MODDIR/runtime/$_s3f" ] && MODDIR="$MODDIR" ${_S3T:+timeout "$_S3T"} sh "$MODDIR/runtime/$_s3f" "$@" 2>/dev/null | tr '\n' ' '; }
 NOTE "animation scales (I1): window=$(cfg anim_window) transition=$(cfg anim_transition) animator=$(cfg anim_animator) (-1 = as Animation Speed) · live $(settings get global window_animation_scale 2>/dev/null)/$(settings get global transition_animation_scale 2>/dev/null)/$(settings get global animator_duration_scale 2>/dev/null)"
 NOTE "screen size (I2): $(_s3h asb_ui_scale.sh status)"
 NOTE "vibration kinds (E3): ring=$(cfg haptic_ring_strength) notifications=$(cfg haptic_notif_strength) alarm=$(cfg haptic_alarm_strength) (-1 = as alerts)"
@@ -6356,7 +6365,8 @@ NOTE "back gesture and status bar (I4): left=$(cfg ui_back_left) right=$(cfg ui_
 NOTE "own tweaks (S1, state|on|fuse|fused at|settings ok, then table|key|held|value|live): $(_s3h asb_own_tweaks.sh status | cut -c1-600)"
 NOTE "goal preset record (X1): $(_s3h asb_goal_presets.sh status goals | cut -c1-600)"
 NOTE "memory profile record (S4): $(_s3h asb_goal_presets.sh status mem | cut -c1-300) · $(_s3h asb_readouts.sh mem-status)"
-NOTE "research readouts (K4 K7 I3 E1 E6): $(_s3h asb_readouts.sh stage5)"
+# Owner 12.12: a hung step here stopped the whole report; 60 s cap, lines printed so far are kept.
+_S3T=60; NOTE "research readouts (K4 K7 I3 E1 E6): $(_s3h asb_readouts.sh stage5)"; _S3T=
 
 SEC "8c. SOTER REPAIR  (automatic repair after reboot: what happened in this boot)"
 _sfx="$MODDIR/runtime/asb_soter_fix.sh"
@@ -6910,6 +6920,13 @@ _ux_rows="$( {
   _ux_conf_rows B "$_ux_boot"
 } | awk -F'|' '
   function cut(v) { return length(v) > 36 ? substr(v, 1, 33) "..." : v }
+  # Owner 12.12: the EQ bands are no CFG_ITEMS cards and printed as bare dsp_eq_speaker_b0_f.
+  function nm(k,   e) {
+    if (k in N) return N[k]
+    if (split(k, e, "_") == 5 && e[1] == "dsp" && e[2] == "eq" && e[4] ~ /^b[0-2]$/ && e[5] ~ /^[fqg]$/)
+      return "EQ " e[3] " band " (substr(e[4], 2) + 1) " " (e[5] == "f" ? "freq" : (e[5] == "q" ? "Q" : "gain"))
+    return k
+  }
   { t = $1; k = $2; v = substr($0, length(t) + length(k) + 3) }
   t == "N" && !(k in N) { N[k] = v }
   t == "G" { G[k] = v }
@@ -6927,9 +6944,9 @@ _ux_rows="$( {
       if (!(k in S) || !(k in C) || S[k] == C[k]) continue
       g = (k in G) ? G[k] : "ui"; x = (g in gi) ? gi[g] : 6
       p = (nb && (k in R) && (k in B) && B[k] != C[k]) ? 1 : 0
-      printf "A|%d|%s|%s|%s|%s|%s|%d\n", x, gn[x], (k in N) ? N[k] : k, k, cut(S[k]), cut(C[k]), p
+      printf "A|%d|%s|%s|%s|%s|%s|%d\n", x, gn[x], nm(k), k, cut(S[k]), cut(C[k]), p
     }
-    for (k in R) if (nb && (k in B) && (k in C) && B[k] != C[k]) printf "P|%s|%s|%s|%s\n", (k in N) ? N[k] : k, k, cut(B[k]), cut(C[k])
+    for (k in R) if (nb && (k in B) && (k in C) && B[k] != C[k]) printf "P|%s|%s|%s|%s\n", nm(k), k, cut(B[k]), cut(C[k])
     printf "T|%d|%d\n", tot, nb ? 1 : 0
   }' | sort -t'|' -k1,1 -k2,2n -k4,4)"
 # Informational read-only snapshot; deliberately excluded from PASS/FAIL and pass_ratio.

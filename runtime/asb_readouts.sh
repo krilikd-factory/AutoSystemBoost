@@ -658,7 +658,9 @@ _stage5() {
   return 0
 }
 
-_svc_list() { if [ -n "${ASB_RO_SVCLIST:-}" ]; then cat "$ASB_RO_SVCLIST" 2>/dev/null; else service list 2>/dev/null; fi; }
+# Owner 12.12: `service list` asks every service for its interface over binder and hung asbdiag
+# here for good when one service did not answer; `dumpsys -l` asks servicemanager for names only.
+_svc_list() { if [ -n "${ASB_RO_SVCLIST:-}" ]; then cat "$ASB_RO_SVCLIST" 2>/dev/null; else timeout 5 dumpsys -l 2>/dev/null; fi; }
 
 _touch_hal_api() (
   case "$1" in
@@ -707,7 +709,7 @@ _touch_dev_holders() (
   # test53 (OnePlus 15): one readlink per fd of every process forked ~10^5 times and held
   # asbdiag for 5 minutes. One `ls -l` lists every fd link; /dev/null first keeps the
   # "<dir>:" headers even when a single process directory matches.
-  ls -l /dev/null "$PROC_ROOT"/[0-9]*/fd 2>/dev/null | awk -v want="$_want|" '
+  timeout 15 ls -l /dev/null "$PROC_ROOT"/[0-9]*/fd 2>/dev/null | awk -v want="$_want|" '
     /:$/ { d = substr($0, 1, length($0) - 1); sub(/\/fd$/, "", d); n = split(d, a, "/"); pid = a[n]; next }
     / -> / && pid != "" && index(want, "|" $NF "|") { print pid }' | sort -u |
   while IFS= read -r _pid; do

@@ -856,6 +856,24 @@ media_vol_steps=30" 16 90 32 30)"
 printf '%s\n' "$o" | grep '^NOTE|ro.config.media_vol_steps=30 is set, yet the audio service uses 16 steps' >/dev/null || fail "asbdiag: ignored steps: $o"
 # L12: an ignored or pending setting is listed as not in effect, so the verdict cannot say "all in effect".
 printf '%s\n' "$o" | grep -qx 'NIE|media_vol_steps (ignored by this ROM)' || fail "asbdiag: ignored steps not listed as not in effect: $o"
+# Owner 12.12 (Android 17): no Max in the audio dump. media_session gives the range; when neither
+# does, the line says so instead of "not live yet - reboot" on a rebooted phone.
+cat > "$T/bin/cmd" <<'S'
+#!/bin/sh
+[ "$1 $2" = "media_session volume" ] && [ -n "${FAKE_RANGE:-}" ] && printf '[V] will get volume\n[V] volume is 8 in range [0..%s]\n' "$FAKE_RANGE"
+exit 0
+S
+chmod +x "$T/bin/cmd"
+o2="$(FAKE_RANGE=30 diag "media_vol_steps=30" "" "" "" 30)"
+printf '%s\n' "$o2" | grep '^V|media volume steps (STREAM_MUSIC Max)|30|30$' >/dev/null || fail "asbdiag: media_session range not used: $o2"
+o2="$(FAKE_RANGE= diag "media_vol_steps=30" "" "" "" 30)"
+printf '%s\n' "$o2" | grep '^NOTE|media_vol_steps=30 is set; this Android shows neither' >/dev/null || fail "asbdiag: unreadable steps: $o2"
+printf '%s\n' "$o2" | grep -q '^NIE|media_vol_steps' && fail "asbdiag: unreadable steps listed as not in effect: $o2"
+o2="$(FAKE_RANGE= act "media_vol_steps=30" "" "" "")"
+printf '%s\n' "$o2" | grep 'media volume' >/dev/null && fail "action: unreadable steps claimed a state: $o2"
+o2="$(FAKE_RANGE=30 act "media_vol_steps=30" "" "" "")"
+printf '%s\n' "$o2" | grep 'media volume: 30 steps (Android confirms)' >/dev/null || fail "action: media_session range not used: $o2"
+rm -f "$T/bin/cmd"
 grep -qF 'elif [ -n "$NIE_LIST" ]; then' "$D" && grep -qF 'every live check passed, but these settings are not in effect: $NIE_LIST' "$D" || fail "asbdiag: the verdict ignores settings that are not in effect"
 printf '%s\n' "$o" | grep '^OFF|resampler quality - audio_resampler=stock, stopband/halflength 90/32|audio_resampler$' >/dev/null || fail "asbdiag: stock resampler: $o"
 o="$(diag "audio_resampler=stock
@@ -1583,7 +1601,7 @@ mkdir -p "$T/bin" "$T/st" "$T/mod/config"
 printf 'doze_level=aggressive\ndoze_trim_whitelist=1\n' > "$T/mod/config/governor.conf"
 cat > "$T/bin/pm" <<'S'
 #!/bin/sh
-printf 'package:%s\n' dev.jason.com.google.android.inputmethod.latin com.samsung.wearable.watch7plugin com.truecaller com.facebook.katana com.example.chat
+printf 'package:%s\n' dev.jason.com.google.android.inputmethod.latin com.samsung.wearable.watch7plugin com.truecaller com.facebook.katana com.example.chat com.example.mover com.oneplus.backuprestore
 S
 cat > "$T/bin/dumpsys" <<'S'
 #!/bin/sh
@@ -1591,21 +1609,27 @@ cat > "$T/bin/dumpsys" <<'S'
 case "$3" in
   +*|-*) echo "$3" >> "$WL_LOG"; exit 0 ;;
 esac
-printf 'user,%s,10001\n' com.google.android.inputmethod.latin dev.jason.com.google.android.inputmethod.latin com.samsung.wearable.watch7plugin com.truecaller com.facebook.katana com.example.chat
+printf 'user,%s,10001\n' com.google.android.inputmethod.latin dev.jason.com.google.android.inputmethod.latin com.samsung.wearable.watch7plugin com.truecaller com.example.chat com.example.mover com.oneplus.backuprestore
 S
 chmod +x "$T/bin/"*
-printf '%s\n' com.google.android.inputmethod.latin com.samsung.wearable.watch7plugin com.facebook.katana > "$T/st/doze_whitelist_removed"
+printf '%s\n' com.google.android.inputmethod.latin com.samsung.wearable.watch7plugin com.facebook.katana com.example.mover > "$T/st/doze_whitelist_removed"
 PATH="$T/bin:$PATH" WL_LOG="$T/wl.log" MODDIR="$T/mod" ASB_DOZE_STATE_DIR="$T/st" \
   sh "$ROOT/runtime/asb_doze_apply.sh" >/dev/null 2>&1 </dev/null
 grep -qx '+com.google.android.inputmethod.latin' "$T/wl.log" || f "system Gboard not given back"
 grep -qx '+com.samsung.wearable.watch7plugin' "$T/wl.log" || f "watch plugin not given back"
 grep -qx -- '-com.google.android.inputmethod.latin' "$T/wl.log" && f "system Gboard trimmed (substring match)"
 grep -qx -- '-com.truecaller' "$T/wl.log" && f "caller ID trimmed"
+grep -qx -- '-com.oneplus.backuprestore' "$T/wl.log" && f "a phone-transfer app trimmed"
 grep -qx -- '-com.samsung.wearable.watch7plugin' "$T/wl.log" && f "watch plugin trimmed"
 grep -qx -- '-com.example.chat' "$T/wl.log" || f "an ordinary user app was not trimmed"
 grep -qx 'com.facebook.katana' "$T/st/doze_whitelist_removed" || f "a still-valid record was dropped"
 grep -qx 'com.google.android.inputmethod.latin' "$T/st/doze_whitelist_removed" && f "returned app still recorded as removed"
-[ "$fail" = 0 ] && echo "PASS doze whitelist trim is exact and keeps companions"
+# Owner 12.12: Smart Switch set back to "unrestricted" by hand lost it at every boot.
+grep -qx -- '-com.example.mover' "$T/wl.log" && f "an app the user made unrestricted again was trimmed again"
+grep -qx 'com.example.mover' "$T/st/doze_whitelist_keep" 2>/dev/null || f "a user re-allowed app did not go on the keep-list"
+grep -qx 'com.example.mover' "$T/st/doze_whitelist_removed" && f "a user re-allowed app still recorded as removed"
+grep -qx 'com.google.android.inputmethod.latin' "$T/st/doze_whitelist_keep" 2>/dev/null && f "a protected app was put on the user's keep-list"
+[ "$fail" = 0 ] && echo "PASS doze whitelist trim is exact, keeps companions and the user's re-allowed apps"
 exit "$fail"
 )
 
@@ -11190,6 +11214,9 @@ printf '%s\n' "$st" | grep -x "jback|$jb" >/dev/null || fail "an active removal 
 printf '%s\n' "$st" | grep '^cand|com.mod.alpha|com.app.idle|0|unused|40|40|0|0$' >/dev/null || fail "a returned scope stays automatic: $(printf '%s\n' "$st" | grep '^cand')"
 rm -f "$T/ll/auto_at"; run tick
 rows | sed -n 1p | grep 'com.mod.alpha:com.app.idle' >/dev/null || fail "the automatic pass removed a returned scope again: $(rows)"
+# ONextBox, owner 12.12: a manual "lighten" press took returned scopes away again as well.
+run trim com.mod.alpha >/dev/null
+rows | sed -n 1p | grep 'com.mod.alpha:com.app.idle' >/dev/null || fail "a manual trim removed a returned scope again: $(rows)"
 python3 -c "import sqlite3; db=sqlite3.connect('$D'); db.execute(\"DELETE FROM scope WHERE mid = 2 AND app_pkg_name = 'com.app.idle'\"); db.commit()"
 run undo-all >/dev/null; [ "$(rows)" = "$orig" ] || fail "returned-scope case not undone: $(rows)"
 run auto off >/dev/null
@@ -19542,6 +19569,12 @@ o="$(tr_ apply)"; [ "$o" = "result=ok level=c readback=c" ] || f "extreme: $o"
 [ "$(sets)" = "set 26 c;" ] || f "extreme sets: $(sets)"
 [ "$(cat "$LVL")" = 12 ] || f "extreme level: $(cat "$LVL")"
 [ "$(led)" = node26=0 ] || f "extreme kept the first level: $(led)"
+# save (owner 12.12): the game switch back to 0 after something raised it; off gives the phone's level back
+tr_ restore >/dev/null; echo 1 > "$LVL"; cfg save; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok level=0 readback=0" ] || f "save: $o"
+[ "$(sets)" = "set 26 0;" ] && [ "$(led)" = node26=1 ] || f "save sets/ledger: $(sets) $(led)"
+cfg off; reset; tr_ apply >/dev/null; [ "$(sets)" = "set 26 1;" ] && [ "$(cat "$LVL")" = 1 ] || f "save restore: $(sets)"
+echo 0 > "$LVL"; cfg extreme; tr_ apply >/dev/null
 cfg off; reset
 o="$(tr_ apply)"; [ "$o" = "result=off" ] || f "off restore: $o"
 [ "$(sets)" = "set 26 0;" ] || f "restore sets: $(sets)"
@@ -19621,6 +19654,12 @@ cfg extreme; tr_ apply >/dev/null; cfg off; reset
 o="$(tr_ apply)"; [ "$o" = result=off ] || f "hbp off: $o"
 [ "$(sets)" = "set 184 0;set 182 2;" ] || f "hbp off sets: $(sets)"
 [ ! -e "$T/d/touch_rate.save" ] && [ "$(cat "$LVL.184")" = 0 ] && [ "$(cat "$LVL.182")" = 2 ] || f "hbp after off"
+# save on hbp: both nodes at 0 (high frame off, report-rate mode 0); off gives 182's mode 2 back
+echo 1 > "$LVL.184"; cfg save; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok nodes=184:0,182:0 readback=184:0,182:0" ] || f "hbp save: $o"
+cfg off; reset; tr_ apply >/dev/null
+[ "$(cat "$LVL.184")" = 1 ] && [ "$(cat "$LVL.182")" = 2 ] && [ ! -e "$T/d/touch_rate.save" ] || f "hbp save off: $(sets)"
+echo 0 > "$LVL.184"
 # only 182 there: game = 182 mode 3; a mode that does not read as 0..15 is not usable
 rm -rf "$T/cache"; export FK_HBP=182; cfg game; reset
 o="$(tr_ apply)"; [ "$o" = "result=ok nodes=182:3 readback=182:3" ] || f "hbp 182 only: $o"
@@ -19756,7 +19795,7 @@ else
 fi
 # wiring
 UI="$ROOT/webroot/index.html"
-grep -q "{ key:'touch_report_rate', type:'seg', def:'off', stock:'off', opts:\['off','game','extreme'\]" "$UI" || f "WebUI setting"
+grep -q "{ key:'touch_report_rate', type:'seg', def:'off', stock:'off', opts:\['off','save','game','extreme'\]" "$UI" || f "WebUI setting"
 grep -q "touch_rate: { g:'feel', k:\['touch_report_rate'\] }" "$UI" || f "WebUI probe map"
 grep -q 'if (!hits.length && hid.length) { tweakHiddenNote(list, null, hid); return; }' "$UI" || f "search does not show a hidden tweak with its reason"
 grep -q "touch_report_rate:APPLY_LIVE" "$UI" || f "WebUI live"
@@ -19765,7 +19804,7 @@ grep -q '^touch_rate|touch_report_rate|feel|cmd:asb_touch_rate.sh check|.*|asb_f
 for g in governor.conf governor.conf.shipped; do grep -qx 'touch_report_rate=off' "$ROOT/config/$g" || f "$g default"; done
 grep -qx 'touch_report_rate|advanced|webui_sensitive|shell' "$ROOT/config/key_ownership.tsv" || f "key ownership"
 [ "$(grep -c ' dsp_ring_vendor touch_report_rate ' "$ROOT/common/install.sh")" = 2 ] || f "install.sh does not keep the user's choice"
-grep -q 'touch_report_rate=(game|extreme)' "$ROOT/service.sh" && grep -q 'asb_touch_rate.sh" apply' "$ROOT/service.sh" || f "service.sh boot apply"
+grep -q 'touch_report_rate=(save|game|extreme)' "$ROOT/service.sh" && grep -q 'asb_touch_rate.sh" apply' "$ROOT/service.sh" || f "service.sh boot apply"
 grep -q 'asb_touch_rate.sh" restore' "$ROOT/uninstall.sh" || f "uninstall restore"
 for w in build-test.yml build-release.yml; do
   [ "$(grep -c '"runtime/asb_touch_rate.sh"' "$ROOT/.github/workflows/$w")" = 2 ] || f "$w does not ship the script"
@@ -21222,6 +21261,11 @@ case "$out" in *'|api_names=zzSetReportRate,aaGameMode01,aaGameMode02,'*) ;; *) 
 [ "$(printf '%s\n' "${out##*api_names=}" | tr ',' '\n' | grep -c .)" = 16 ] || fail "E6h cap: $out"
 : > "$T/svcnone"
 [ "$(e6h "$T/c" "$T/svcnone")" = 's5|E6h|rc_interfaces=none|registered=none|api_names=none' ] || fail "E6h empty: $(e6h "$T/c" "$T/svcnone")"
+# Owner 12.12: `service list` hung asbdiag here; the names come from `dumpsys -l` with 5 s at most.
+mkdir -p "$T/hang"; printf '#!/bin/sh\nsleep 30\n' > "$T/hang/dumpsys"; cp "$T/hang/dumpsys" "$T/hang/service"; chmod +x "$T/hang/dumpsys" "$T/hang/service"
+t0=$(date +%s); out="$(PATH="$T/hang:$PATH" ASB_RO_DIR="$T/st" ASB_RO_PROC="$T/c/proc" ASB_RO_SYS="$T/c/sys" ASB_RO_DEV="$T/c/dev" ASB_RO_VENDOR="$T/c/vendor" ASB_RO_ODM="$T/c/odm" LC_ALL=C sh "$ROOT/runtime/asb_readouts.sh" stage5 | grep '^s5|E6h|')"
+[ $(( $(date +%s) - t0 )) -le 12 ] && [ "$out" = 's5|E6h|rc_interfaces=none|registered=none|api_names=none' ] || fail "a hung service listing stalled stage5: $out"
+grep -q '^_S3T=60; NOTE "research readouts.*_s3h asb_readouts.sh stage5' "$ROOT/tools/asb_diag.sh" && grep -q '${_S3T:+timeout "$_S3T"} sh' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag runs stage5 without a time cap'
 rm -rf "$X/proc/1234" "$X/proc/55" "$X/proc/77" "$X/vendor/etc/init" "$X/vendor/bin"
 for i in {10..19}; do ln -s "$P" "$X/sys/bus/platform/drivers/syna_tcm2/spi$i"; mkdir -p "$X/sys/devices/virtual/synaptics_tcm_hbp/tcm$i"; : > "$P/dynamic_config/a$i"; done
 for i in {10..49}; do : > "$P/a$i"; done
@@ -21230,7 +21274,7 @@ kids="${out#*|iface_children=}"; kids="${kids%%|*}"; bound="${out#*|bound_device
 [ "$(printf '%s\n' "$kids" | awk -F';' '{print NF-1}')" = 4 ] || fail "E6f child limit: $kids"
 [ "$(printf '%s\n' "$bound" | awk -F';' '{print NF-1}')" = 4 ] || fail "E6f bound limit: $bound"
 [ "$(printf '%s\n' "${bound%%;*}" | awk -F',' '{print NF}')" = 40 ] || fail 'E6f name limit'
-echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces, interface children, aliased bindings, HAL manifests, the holders of the touch node (E6g) and the touch HAL's interfaces and call names (E6h); invalid names omitted, report_rate unchanged"
+echo "PASS readouts E6: names only from touch nodes, input, bus bindings, sysfs interfaces, interface children, aliased bindings, HAL manifests, the holders of the touch node (E6g) and the touch HAL's interfaces and call names (E6h, a hung service listing capped at 5 s); invalid names omitted, report_rate unchanged"
 )
 
 t_readouts_audio_path() (
@@ -22374,11 +22418,13 @@ for name in ('X1_SETS', 'S4_SETS'):
         if v == 'null': continue
         assert fits(k, vals[0]), (name, k, vals[0])
 comment = ''.join(re.findall(r'/\*.*?\*/', blk, re.S))
-for pid in ('battery', 'smooth', 'sound', 'games', 'stock', 'more', 'balance', 'fast'):
+GOALS = ('battery', 'smooth', 'games', 'sound', 'night', 'care', 'online', 'video', 'swift', 'geek', 'balance', 'stock')
+assert re.findall(r'(?m)^  (\w+): \{ icon:', blk[blk.index('const X1_SETS = {'):blk.index('const S4_SETS = {')]) == list(GOALS), 'goal presets or their order changed'
+for pid in GOALS + ('more', 'fast'):
     assert re.search(r'\* %s: ' % pid, comment), 'no reason for ' + pid
 langs = sorted((root / 'webroot/i18n').glob('*.json')); assert len(langs) == 13
 keys = set(re.findall(r"\bT\('([a-z0-9_]+)'\s*[,)]", blk)) | set(re.findall(r"\bbfxT\('([a-z0-9_]+)'\s*[,)]", blk))
-keys |= {'x1_%s' % p for p in ('battery', 'smooth', 'sound', 'games', 'stock')} | {'x1_%s_d' % p for p in ('battery', 'smooth', 'sound', 'games', 'stock')}
+keys |= {'x1_%s%s' % (p, x) for p in GOALS for x in ('', '_d', '_t')}
 keys |= {'mp_more', 'mp_balance', 'mp_fast', 'grp_goals', 'x1_menu', 'x1_menu_h', 'cfg_inf_section_own', 'lc_pick', 'ac_msg_d', 'ac_sleep_d'} | {'ac_bk_%d' % n for n in (5, 10, 20, 30, 40, 45, 50)}
 keys -= {'ct_failed', 'cfg_smart_reading'}
 en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
@@ -22435,6 +22481,10 @@ r = rows('mem', 'balance');
 ok(r.map(x => x.key + '=' + x.to).join() === 'mglru_mode=smart,kernel_mglru_min_ttl=stock,phantom_procs=relaxed', 'Balance means the ASB defaults: ' + r.map(x => x.key + '=' + x.to).join());
 ok(r.every(x => x.manual), 'values away from the defaults without a record are the user own');
 ok(api.x1Parse('goal|head|goals|-|-') === null, 'an empty record');
+api._x1.led.goals = null; for (const k in I._cfgVals) delete I._cfgVals[k]; I._cfgVals.smart_goal = '50'; I._cfgVals.wifi_powersave = 'live';
+r = rows('goals', 'balance');
+ok(r.map(x => x.key + '=' + x.to).sort().join() === 'smart_goal=0,wifi_powersave=off', 'Balance brings every key the presets touch back to the ASB default: ' + r.map(x => x.key + '=' + x.to).join());
+ok(rows('goals', 'online').find(x => x.key === 'wifi_powersave') === undefined, 'a value already in place is skipped');
 process.exit(bad ? 1 : 0);
 JS
 node "$T/run.js" "$T/blk.js" || fail 'preset logic'
@@ -22443,7 +22493,7 @@ for w in 'asb_wifi_ps.sh want' 'asb_charge_extra.sh status' 'asb_own_tweaks.sh s
   grep -Fq "_s3h $w" "$ROOT/system/bin/asbdiag" || fail "asbdiag does not read: $w"
 done
 ! sed -n '/^# Plan stage 5: the new live keys/,/^SEC /p' "$ROOT/system/bin/asbdiag" | grep -Eq 'probe-|test-|[^_]tick|netid|ssid' || fail 'asbdiag stage 5 rows must only read'
-echo 'PASS goal presets X1/S4: first value kept, existing settings and offered values only, own values marked, hidden cards skipped, Live falls back to Off, reasons in the code, 13 languages, no percentages'
+echo 'PASS goal presets X1/S4: 12 goal presets incl. night/care/online/video/swift/geek/balance, first value kept, existing settings and offered values only, own values marked, hidden cards skipped, Live falls back to Off, reasons in the code, 13 languages, no percentages'
 )
 
 t_boot_clock_unset_timestamps_test39() (

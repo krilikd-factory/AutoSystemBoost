@@ -132,7 +132,7 @@
       }
     },
     "audio_profile": {
-      "desc": "Siapa yang memproses suara. «Ramah EQ» meneruskan sinyal utuh ke EQ/ViPER eksternal. «Hi-Fi» menyalakan UHQA untuk saat Anda tidak memakai EQ. «Bawaan» hanya menyisakan penyetelan dasar. Berlaku tanpa mulai ulang.",
+      "desc": "Siapa yang memproses suara. «Ramah EQ» meneruskan sinyal utuh ke EQ/ViPER eksternal. «Hi-Fi» menyalakan UHQA untuk saat Anda tidak memakai EQ. «Bawaan» hanya menyisakan penyetelan dasar. Berlaku tanpa mulai ulang.\n\n🎧 Kualitas suara: Hi-Fi\n✋ Jika ragu: Standar",
       "name": "Profil audio"
     },
     "audio_remove_volume_limit": {
@@ -140,7 +140,7 @@
       "name": "Batas volume headphone"
     },
     "audio_resampler": {
-      "desc": "Mengontrol kualitas konversi laju sampel Android ketika sumber dan keluaran berbeda. Stock mempertahankan ROM; High dan Max memakai filter lebih panjang dan curam, dengan biaya CPU terbesar pada Max. Perbedaan yang terdengar bergantung pada rekaman dan peralatan serta bisa tidak berarti. Pemutaran yang sudah pada laju keluaran, offload perangkat keras, dan encoding codec Bluetooth tidak berubah. Perlu mulai ulang.",
+      "desc": "Mengontrol kualitas konversi laju sampel Android ketika sumber dan keluaran berbeda. Stock mempertahankan ROM; High dan Max memakai filter lebih panjang dan curam, dengan biaya CPU terbesar pada Max. Perbedaan yang terdengar bergantung pada rekaman dan peralatan serta bisa tidak berarti. Pemutaran yang sudah pada laju keluaran, offload perangkat keras, dan encoding codec Bluetooth tidak berubah. Perlu mulai ulang.\n\n🎧 Kualitas suara: Maksimum\n🔋 Daya tahan baterai: Standar\n✋ Jika ragu: Tinggi",
       "name": "Kualitas resampler"
     },
     "auto_battery_enable": {
@@ -169,11 +169,11 @@
       "name": "Offload audio Bluetooth"
     },
     "bt_absvol_mode": {
-      "desc": "«Bawaan»: satu skala bersama, penggeser ponsel langsung menggerakkan volume headphone. «Nonaktifkan»: skala terpisah, ponsel menambahkan penguatannya sendiri di atas milik headset — hasilnya lebih keras, dan itulah yang dibutuhkan ViPER dan ekualiser. Harganya: skala tidak lagi sejalan dan pada sebagian headphone langkah bawah menjadi kasar.",
+      "desc": "«Bawaan»: satu skala bersama, penggeser ponsel langsung menggerakkan volume headphone. «Nonaktifkan»: skala terpisah, ponsel menambahkan penguatannya sendiri di atas milik headset — hasilnya lebih keras, dan itulah yang dibutuhkan ViPER dan ekualiser. Harganya: skala tidak lagi sejalan dan pada sebagian headphone langkah bawah menjadi kasar.\n\n🎧 Kualitas suara: Nonaktifkan\n✋ Jika ragu: Standar",
       "name": "Kontrol volume Bluetooth"
     },
     "bt_link_stability": {
-      "desc": "Solusi opsional untuk audio Bluetooth yang terputus saat pemutaran. Stabil menekan pemindaian Wi-Fi selama audio berbunyi; ini dapat membantu pada perangkat yang kedua radionya saling mengganggu. Jaringan baru mungkin muncul lebih lambat. Codec dan pairing tidak diubah. Biarkan nonaktif jika koneksi sudah stabil.",
+      "desc": "Solusi opsional untuk audio Bluetooth yang terputus saat pemutaran. Stabil menekan pemindaian Wi-Fi selama audio berbunyi; ini dapat membantu pada perangkat yang kedua radionya saling mengganggu. Jaringan baru mungkin muncul lebih lambat. Codec dan pairing tidak diubah. Biarkan nonaktif jika koneksi sudah stabil.\n\n📶 Koneksi stabil: Stabil\n✋ Jika ragu: Standar",
       "name": "Stabilitas koneksi Bluetooth"
     },
     "camera_hold_enable": {
@@ -278,7 +278,7 @@
       "name": "Sakelar peredupan DC"
     },
     "feel_game_memc": {
-      "desc": "MEMC game: mengontrol secure/display_memc_game_enable. «Stock» mempertahankan nilai saat ini; setelah perubahan, ASB memulihkan nilai sebelumnya secara persis. Keberhasilan hanya dilaporkan setelah read-back Settings terkonfirmasi; efek visual bergantung pada ColorOS, panel, dan aplikasi.",
+      "desc": "MEMC game: mengontrol secure/display_memc_game_enable. «Stock» mempertahankan nilai saat ini; setelah perubahan, ASB memulihkan nilai sebelumnya secara persis. Keberhasilan hanya dilaporkan setelah read-back Settings terkonfirmasi; efek visual bergantung pada ColorOS, panel, dan aplikasi.\n\n⚡ Kelancaran: Aktif\n🔋 Daya tahan baterai: Mati\n✋ Jika ragu: Standar",
       "descOpt": {
         "off": "Nonaktifkan setelan dan konfirmasi penulisan dengan read-back.",
         "on": "Aktifkan setelan dan konfirmasi penulisan dengan read-back.",
@@ -288,7 +288,7 @@
     },
     "touch_report_rate": {
       "name": "Laju sampel sentuh (eksperimen)",
-      "desc": "Eksperimental, OnePlus/OPPO/realme. Menyalakan mode game driver sentuh di mana saja - sakelar yang sama yang dipakai LineageOS untuk laju polling sentuh tinggi: Game = level game, Ekstrem = level game ekstrem dari driver (laju lebih tinggi hanya jika ponsel menetapkannya). Hanya melalui stub Java milik HAL sentuh di ponsel; tanpanya tidak ada yang dikirim, dan chip sentuh tidak pernah ditulis langsung. Keluar dari game bisa mematikannya lagi; asbdiag menampilkan level saat ini. Menguras baterai."
+      "desc": "Eksperimen, OnePlus/OPPO/realme. Seberapa sering driver sentuh membaca jari, lewat stub Java milik HAL sentuh (chip tidak pernah ditulis langsung). Hemat mematikan mode game dan frame tinggi driver agar tetap di laju normal setelah game atau aplikasi menaikkannya; HAL tidak menawarkan laju di bawah normal. Game = level game, Ekstrem = level game ekstrem dan frame tinggi. Keluar dari game bisa mengembalikannya; asbdiag menampilkan level saat ini.\n\n🔋 Daya tahan baterai: Hemat\n⚡ Sentuhan tercepat di game: Ekstrem\n🎮 Game dengan biaya lebih ringan: Game\n✋ Ragu: Mati"
     },
     "feel_gesture_mistouch": {
       "desc": "Pencegahan sentuhan tak sengaja: mengontrol secure/gesture_mistouch_prevention_enable. «Stock» mempertahankan nilai saat ini; setelah perubahan, ASB memulihkan nilai sebelumnya secara persis. Keberhasilan hanya dilaporkan setelah read-back Settings terkonfirmasi; efek visual bergantung pada ColorOS, panel, dan aplikasi.",
@@ -347,7 +347,7 @@
       "name": "Angkat inti prime"
     },
     "heytap_mcs": {
-      "desc": "Nonaktif menonaktifkan com.heytap.mcs untuk pengguna 0 dan memverifikasi status paket setelahnya. Aplikasi yang memakai HeyTap/OPPO Push dapat kehilangan notifikasi atau menerimanya terlambat; sebagian aplikasi mungkin mempertahankan koneksinya sendiri. Stock hanya memulihkan status paket yang dicatat ASB. Tidak ada file sistem yang disembunyikan atau diganti.",
+      "desc": "Nonaktif menonaktifkan com.heytap.mcs untuk pengguna 0 dan memverifikasi status paket setelahnya. Aplikasi yang memakai HeyTap/OPPO Push dapat kehilangan notifikasi atau menerimanya terlambat; sebagian aplikasi mungkin mempertahankan koneksinya sendiri. Stock hanya memulihkan status paket yang dicatat ASB. Tidak ada file sistem yang disembunyikan atau diganti.\n\n🔋 Daya tahan baterai: Mati\n🔔 Notifikasi tepat waktu: Standar\n✋ Jika ragu: Standar",
       "descOpt": {
         "off": "Nonaktifkan transpor push HeyTap dengan verifikasi status paket. Periksa notifikasi aplikasi terdampak.",
         "stock": "Biarkan MCS di bawah kendali Android/OEM atau pulihkan hanya status paket yang dicatat ASB."
@@ -654,7 +654,7 @@
       "name": "Panggilan tanpa 3G"
     },
     "net_mtu_probing": {
-      "desc": "Untuk rute seluler atau VPN saat path MTU discovery yang diblokir membuat koneksi macet. Aktif menjalankan pemeriksaan kernel hanya setelah dugaan black hole; rute sehat mempertahankan MSS normal. Ini bukan peningkatan kecepatan umum. Bawaan dan penghapusan memulihkan nilai 0, 1, atau 2 sebelumnya dengan tepat.",
+      "desc": "Untuk rute seluler atau VPN saat path MTU discovery yang diblokir membuat koneksi macet. Aktif menjalankan pemeriksaan kernel hanya setelah dugaan black hole; rute sehat mempertahankan MSS normal. Ini bukan peningkatan kecepatan umum. Bawaan dan penghapusan memulihkan nilai 0, 1, atau 2 sebelumnya dengan tepat.\n\n📶 Koneksi stabil: Aktif\n✋ Jika ragu: Bawaan",
       "name": "Pemulihan MTU TCP"
     },
     "net_qdisc": {
@@ -734,7 +734,7 @@
       "name": "Tinggalkan Wi-Fi buruk"
     },
     "night_charge_enable": {
-      "desc": "Kontrol pengisian opsional dengan interval kustom. Saat mengisi di dalam jendela, ASB memakai kontrol kernel standar yang didukung untuk menahan sekitar 80%; di akhir, nilai sebelumnya dipulihkan persis. Awal termasuk dan akhir tidak; jendela dapat melewati tengah malam, tetapi titik yang sama tidak valid. Baterai di atas 80% tidak dikosongkan. Pengisian adaptif OEM tidak diganti dan fitur nonaktif secara default. Tanpa kontrol yang dapat ditulis, status menunjukkan tidak tersedia. Menonaktifkan, akhir jendela, atau penghapusan hanya memulihkan nilai yang masih dimiliki ASB.",
+      "desc": "Kontrol pengisian opsional dengan interval kustom. Saat mengisi di dalam jendela, ASB memakai kontrol kernel standar yang didukung untuk menahan sekitar 80%; di akhir, nilai sebelumnya dipulihkan persis. Awal termasuk dan akhir tidak; jendela dapat melewati tengah malam, tetapi titik yang sama tidak valid. Baterai di atas 80% tidak dikosongkan. Pengisian adaptif OEM tidak diganti dan fitur nonaktif secara default. Tanpa kontrol yang dapat ditulis, status menunjukkan tidak tersedia. Menonaktifkan, akhir jendela, atau penghapusan hanya memulihkan nilai yang masih dimiliki ASB.\n\n🔋 Kesehatan baterai: Aktif\n✋ Jika ragu: Aktif",
       "name": "Batas Pengisian Malam"
     },
     "night_charge_end": {
@@ -955,11 +955,11 @@
     },
     "dsp_true_peak": {
       "name": "Limiter DSP True-Peak",
-      "desc": "Deteksi puncak antar-sampel dengan oversampling 4×. Memerlukan pustaka DSP advanced-v1 yang dikompilasi ulang."
+      "desc": "Deteksi puncak antar-sampel dengan oversampling 4×. Memerlukan pustaka DSP advanced-v1 yang dikompilasi ulang.\n\n🎧 Kualitas suara: Aktif\n⚡ Latensi rendah: Mati\n✋ Jika ragu: Aktif"
     },
     "dsp_lookahead": {
       "name": "Look-ahead DSP",
-      "desc": "Jeda PCM dalam ms; nol tidak menambah latensi. Laju yang tidak didukung kembali ke nol."
+      "desc": "Jeda PCM dalam ms; nol tidak menambah latensi. Laju yang tidak didukung kembali ke nol.\n\n⚡ Latensi rendah: 0\n🎧 Kualitas suara: 5 atau 10\n✋ Jika ragu: 2"
     },
     "dsp_dc_protect": {
       "name": "Perlindungan DC/Infrasonik DSP",
@@ -967,11 +967,11 @@
     },
     "bt_ldac_quality": {
       "name": "Kualitas Pemutaran LDAC/LHDC",
-      "desc": "Mempertahankan kualitas LDAC atau LHDC pilihan Anda setelah setiap penyambungan ulang. Sistem menyerahkan pilihan ke Android (tanpa pembantu). Maksimum meminta yang terbaik yang diterima tautan: LDAC 990/909, LHDC High 900 kbps, dan kembali ke kualitas tautan sendiri jika tidak bertahan. Nilai tetap adalah pengaturan yang sama dengan Opsi pengembang: untuk LHDC tombol yang sama berarti High 900, Mid 500, Low 400 kbps dan adaptif, ditulis hanya jika ponsel melaporkan kualitas LHDC dalam format biasanya. Setiap perubahan dibaca ulang; baris di bawah kartu menunjukkan codec, yang diminta, hasil baca ulang, dan hasil percobaan terakhir (tidak bertahan, konflik, tidak didukung ditulis apa adanya). ASB berhenti setelah jumlah percobaan terbatas dan tidak melawan perubahan di Opsi pengembang. Tidak ada yang berubah untuk AAC, aptX, atau SBC. Tingkat tertinggi butuh tautan radio yang bersih."
+      "desc": "Mempertahankan kualitas LDAC atau LHDC pilihan Anda setelah setiap penyambungan ulang. Sistem menyerahkan pilihan ke Android (tanpa pembantu). Maksimum meminta yang terbaik yang diterima tautan: LDAC 990/909, LHDC High 900 kbps, dan kembali ke kualitas tautan sendiri jika tidak bertahan. Nilai tetap adalah pengaturan yang sama dengan Opsi pengembang: untuk LHDC tombol yang sama berarti High 900, Mid 500, Low 400 kbps dan adaptif, ditulis hanya jika ponsel melaporkan kualitas LHDC dalam format biasanya. Setiap perubahan dibaca ulang; baris di bawah kartu menunjukkan codec, yang diminta, hasil baca ulang, dan hasil percobaan terakhir (tidak bertahan, konflik, tidak didukung ditulis apa adanya). ASB berhenti setelah jumlah percobaan terbatas dan tidak melawan perubahan di Opsi pengembang. Tidak ada yang berubah untuk AAC, aptX, atau SBC. Tingkat tertinggi butuh tautan radio yang bersih.\n\n🎧 Kualitas suara: Maksimum\n📶 Koneksi stabil: Adaptif\n✋ Jika ragu: Sistem"
     },
     "bt_ldac_rate": {
       "name": "Laju sampel LDAC/LHDC",
-      "desc": "Mempertahankan sample rate LDAC/LHDC pilihan Anda setelah setiap penyambungan ulang dan mulai ulang. Sistem menyerahkan rate ke Android (sering 48 kHz) dan tidak menjalankan pembantu. Maksimum memilih rate tertinggi yang dicantumkan headset sebagai dapat dipilih untuk codec aktif (misalnya 192 kHz bila ditawarkan) dan, jika tidak bertahan, yang berikutnya di bawahnya - ditampilkan sebagai di bawah maksimum, tidak pernah sebagai maksimum. Maksimum hanya untuk LDAC dan LHDC. Rate tetap yang tidak ditawarkan headset (abu-abu di Opsi pengembang) tidak pernah dipaksakan: kartu menulis tidak didukung. Jika ponsel tidak menampilkan daftarnya, tidak ada yang ditulis dan kartu menyebutkannya. Setiap perubahan dibaca ulang dan dicoba ulang dalam jumlah terbatas; baris di bawah kartu menunjukkan yang diminta, hasil baca ulang, dan hasilnya. 96 dan 192 kHz butuh bandwidth lebih besar; jika suara tersendat, pilih rate atau kualitas lebih rendah."
+      "desc": "Mempertahankan sample rate LDAC/LHDC pilihan Anda setelah setiap penyambungan ulang dan mulai ulang. Sistem menyerahkan rate ke Android (sering 48 kHz) dan tidak menjalankan pembantu. Maksimum memilih rate tertinggi yang dicantumkan headset sebagai dapat dipilih untuk codec aktif (misalnya 192 kHz bila ditawarkan) dan, jika tidak bertahan, yang berikutnya di bawahnya - ditampilkan sebagai di bawah maksimum, tidak pernah sebagai maksimum. Maksimum hanya untuk LDAC dan LHDC. Rate tetap yang tidak ditawarkan headset (abu-abu di Opsi pengembang) tidak pernah dipaksakan: kartu menulis tidak didukung. Jika ponsel tidak menampilkan daftarnya, tidak ada yang ditulis dan kartu menyebutkannya. Setiap perubahan dibaca ulang dan dicoba ulang dalam jumlah terbatas; baris di bawah kartu menunjukkan yang diminta, hasil baca ulang, dan hasilnya. 96 dan 192 kHz butuh bandwidth lebih besar; jika suara tersendat, pilih rate atau kualitas lebih rendah.\n\n🎧 Kualitas suara: Maksimum\n📶 Koneksi stabil: Sistem\n✋ Jika ragu: Sistem"
     },
     "cpu_vendor_unlock": {
       "name": "Batas CPU pabrikan",
@@ -1044,11 +1044,11 @@
     },
     "charge_limit_mode": {
       "name": "Mode batas pengisian",
-      "desc": "Malam menahan batas hanya di rentang waktu di atas. Selalu menahannya setiap kali pengisi daya tersambung dan melanjutkan pengisian 3 poin di bawah batas, agar baterai tidak diam di puncak. Keduanya memerlukan batas pengisian malam dan memakai antarmuka kernel standar yang sama. Isi sampai 100% sekali melepas penahanan sampai kabel dicabut."
+      "desc": "Malam menahan batas hanya di rentang waktu di atas. Selalu menahannya setiap kali pengisi daya tersambung dan melanjutkan pengisian 3 poin di bawah batas, agar baterai tidak diam di puncak. Keduanya memerlukan batas pengisian malam dan memakai antarmuka kernel standar yang sama. Isi sampai 100% sekali melepas penahanan sampai kabel dicabut.\n\n🔋 Kesehatan baterai: Selalu\n🔋 Daya tahan baterai: Malam\n✋ Jika ragu: Malam"
     },
     "charge_limit_pct": {
       "name": "Batas pengisian",
-      "desc": "Titik pengisian berhenti selama batas berlaku. ASB tidak pernah mengosongkan baterai yang sudah di atasnya."
+      "desc": "Titik pengisian berhenti selama batas berlaku. ASB tidak pernah mengosongkan baterai yang sudah di atasnya.\n\n🔋 Kesehatan baterai: 70% atau 80%\n🔋 Daya tahan baterai: 90%\n✋ Jika ragu: 80%"
     },
     "auto_battery_low_pct": {
       "name": "Profil Baterai pada",
@@ -1060,7 +1060,7 @@
     },
     "auto_battery_saver": {
       "name": "Penghemat baterai dengan profil Baterai",
-      "desc": "Saat baterai otomatis beralih ke profil Baterai, ASB juga menyalakan Penghemat baterai Android dan mematikannya saat kembali. Penghemat yang Anda nyalakan sendiri tidak pernah dimatikan. Ini membatasi kerja latar dan lokasi, jadi sebagian notifikasi bisa datang lebih lambat."
+      "desc": "Saat baterai otomatis beralih ke profil Baterai, ASB juga menyalakan Penghemat baterai Android dan mematikannya saat kembali. Penghemat yang Anda nyalakan sendiri tidak pernah dimatikan. Ini membatasi kerja latar dan lokasi, jadi sebagian notifikasi bisa datang lebih lambat.\n\n🔋 Daya tahan baterai: Aktif\n✋ Jika ragu: Aktif"
     },
     "night_quiet_hour_start": {
       "name": "Malam tenang mulai",
@@ -1079,15 +1079,15 @@
       "desc": "Apa yang dilakukan tombol Aksi di pengelola root. Laporan menampilkan laporan ASB. Terapkan lagi menerapkan profil saat ini sekali lagi. Mulai ulang antarmuka memulai ulang bilah status dan navigasi. Kamera bawaan mematikan pemrosesan foto selama 90 dtk. Diagnostik menulis laporan asbdiag ke /sdcard/ASB/logs."
     },
     "net_per_network": {
-      "desc": "Di setiap jaringan Wi-Fi dan operator seluler, memakai algoritma unduh dan antrean yang hasil ukurnya terbaik di sana pada Cek jalur: minimal dua varian dengan dua cek masing-masing, dan unggul jelas pada jeda saat dibebani atau pada kecepatan. Sampai sebuah jaringan punya cek yang cukup, pengaturan Kecepatan unduh di atas yang berlaku. Jaringan dikenali dari checksum namanya; namanya sendiri tidak disimpan.",
+      "desc": "Di setiap jaringan Wi-Fi dan operator seluler, memakai algoritma unduh dan antrean yang hasil ukurnya terbaik di sana pada Cek jalur: minimal dua varian dengan dua cek masing-masing, dan unggul jelas pada jeda saat dibebani atau pada kecepatan. Sampai sebuah jaringan punya cek yang cukup, pengaturan Kecepatan unduh di atas yang berlaku. Jaringan dikenali dari checksum namanya; namanya sendiri tidak disimpan.\n\n📶 Koneksi stabil: Aktif\n✋ Jika ragu: Aktif",
       "name": "Terbaik per jaringan"
     },
     "charge_pause": {
-      "desc": "Saat di pengisi daya, baterai berhenti menerima isi dan pengisi daya langsung menyuplai ponsel: saat bermain game, saat baterai 40 °C atau lebih (dilepas pada 38 °C), atau keduanya. Hanya memakai sakelar standar charge_behaviour, dan hanya setelah uji 10 detik di ponsel ini menunjukkan baterai menahan isinya tanpa terkuras. Batas pengisian malam didahulukan. Jika isi turun selama jeda, jeda berakhir dan fitur disembunyikan di ponsel ini.",
+      "desc": "Saat di pengisi daya, baterai berhenti menerima isi dan pengisi daya langsung menyuplai ponsel: saat bermain game, saat baterai 40 °C atau lebih (dilepas pada 38 °C), atau keduanya. Hanya memakai sakelar standar charge_behaviour, dan hanya setelah uji 10 detik di ponsel ini menunjukkan baterai menahan isinya tanpa terkuras. Batas pengisian malam didahulukan. Jika isi turun selama jeda, jeda berakhir dan fitur disembunyikan di ponsel ini.\n\n🔋 Kesehatan baterai: Keduanya\n✋ Jika ragu: Panas",
       "name": "Jeda pengisian"
     },
     "night_quiet_charge": {
-      "desc": "Pada jam tenang malam, arus pengisian diturunkan ke separuh maksimum ponsel sendiri (tidak di bawah 1 A), sehingga baterai terisi lebih lambat dan lebih dingin saat Anda tidur. Jam terakhir sebelum jam tenang berakhir kembali mengisi dengan kecepatan normal. Hanya memakai node standar constant_charge_current, tidak pernah melebihi pilihan ponsel, dan baru muncul setelah uji langsung menunjukkan arus turun.",
+      "desc": "Pada jam tenang malam, arus pengisian diturunkan ke separuh maksimum ponsel sendiri (tidak di bawah 1 A), sehingga baterai terisi lebih lambat dan lebih dingin saat Anda tidur. Jam terakhir sebelum jam tenang berakhir kembali mengisi dengan kecepatan normal. Hanya memakai node standar constant_charge_current, tidak pernah melebihi pilihan ponsel, dan baru muncul setelah uji langsung menunjukkan arus turun.\n\n🔋 Kesehatan baterai: Aktif\n✋ Jika ragu: Aktif",
       "name": "Pengisian lembut malam"
     },
     "feel_night_dim": {
@@ -1103,7 +1103,7 @@
       "name": "Area gestur Kembali, kanan"
     },
     "ui_statusbar_icons": {
-      "desc": "Tenang menyembunyikan ikon rotasi, headset, dan NFC di bilah status lewat daftar ikon tersembunyi Android (secure/icon_blacklist). Ikon yang sudah Anda sembunyikan tetap tersembunyi. Bawaan mengembalikan daftar seperti sebelum ASB.",
+      "desc": "Tenang menyembunyikan ikon rotasi, headset, dan NFC di bilah status lewat daftar ikon tersembunyi Android (secure/icon_blacklist). Ikon yang sudah Anda sembunyikan tetap tersembunyi. Bawaan mengembalikan daftar seperti sebelum ASB.\n\n🔋 Daya tahan baterai: Tenang\n✋ Jika ragu: Standar",
       "name": "Bilah status lebih tenang"
     }
   },
@@ -2986,6 +2986,7 @@
   "lr_wl_live_note": "↳ {what} - pada {pct}% pemeriksaan saat layar mati",
   "lr_wla_head": "Bangun terjadwal (alarm):",
   "lr_wlive_fmt": "menahan di {pct}% pengukuran · terlama {dur}",
+  "lr_wlive_fmt_n": "menahan di {k} dari {n} pemeriksaan saat layar mati",
   "lr_wlt_head": "Wakelock parsial paling sering (CPU tetap terjaga):",
   "lr_zy_abi": "ABI observer terpasang",
   "lr_zy_accept_note": "Cold start yang diterima dikonfirmasi pengatur ASB setelah pemeriksaan aktif/layar. Ini tidak membuktikan lift disiapkan atau batas frekuensi berubah; pemeriksaan pengatur ASB lain tetap berlaku.",
@@ -3850,6 +3851,7 @@
       "quiet": "Tenang"
     },
     "touch_report_rate": {
+      "save": "Hemat",
       "game": "Gim",
       "extreme": "Ekstrem"
     }
@@ -5511,8 +5513,8 @@
   "thm_title": "Peta panas",
   "thm_hot": "Titik terpanas: {z}",
   "thm_spread": "Selisih di ponsel: {d}°",
-  "thm_android": "Android",
-  "thm_s0": "Tidak ada",
+  "thm_android": "Status termal Android",
+  "thm_s0": "Normal",
   "thm_s1": "Ringan",
   "thm_s2": "Sedang",
   "thm_s3": "Berat",
@@ -5529,6 +5531,8 @@
   "thm_c_chg": "Pengisian",
   "thm_c_skin": "Bodi",
   "thm_n": "{n} sensor",
+  "thm_avg": "rata-rata {a}°",
+  "thm_hdr": "Header {t}° adalah sensor CPU umum; di sini titik terpanas dari {n}",
   "thm_thr": "Batas pendinginan aktif sekarang",
   "thm_none": "Tidak ada batas pendinginan aktif",
   "thm_trend": "CPU 12 jam terakhir: {lo}–{hi}°",
@@ -5895,6 +5899,7 @@
   "lr_ks_ma_fmt": "{sleep} mA / {awake} mA",
   "lr_ks_stats": "suspend_stats: berhasil / gagal",
   "lr_ks_lastdev": "Perangkat terakhir yang menghalangi suspend: {dev}",
+  "lr_ks_alarmtimer": "alarmtimer berarti alarm akan berbunyi dalam hitungan detik, sehingga kernel sendiri membatalkan tidur. Ini bukan kerusakan driver; alarm aplikasi yang sering terlihat di «Bangun: tag dan alarm».",
   "lr_ks_off": "Layar mati: suspend",
   "lr_ks_off_fmt": "{n} dalam {dur}",
   "lr_ks_nosusp": "Rentang terlama layar mati tanpa suspend",
@@ -6386,6 +6391,39 @@
   "x1_revert": "Kembalikan yang diubah preset",
   "x1_reverted": "{n} pengaturan dikembalikan",
   "x1_rev_left": "{n} yang Anda ubah setelahnya dibiarkan",
+  "x1_lead": "Set siap dari pengaturan ASB. Ketuk untuk melihat setiap perubahan dulu; satu tombol mengembalikan semuanya.",
+  "x1_n": "{n} perubahan",
+  "x1_same": "sudah begitu",
+  "x1_led_n": "Yang diubah set: {n}",
+  "x1_revert_s": "Kembalikan",
+  "x3_all": "Semua",
+  "x3_all_back": "Semua ke stok…",
+  "x1_battery_t": "Lebih lama tanpa mengisi",
+  "x1_smooth_t": "Sentuhan dan animasi gesit",
+  "x1_games_t": "Tanpa rem di game",
+  "x1_sound_t": "Kualitas Bluetooth dan DSP terbaik",
+  "x1_night_t": "Siaga tenang saat Anda tidur",
+  "x1_care_t": "Keausan baterai lebih sedikit",
+  "x1_online_t": "Panggilan dan streaming stabil",
+  "x1_video_t": "Video panjang lebih hemat",
+  "x1_swift_t": "Animasi cepat, tanpa blur",
+  "x1_geek_t": "Semua penuh, untuk geek",
+  "x1_balance_t": "Nilai bawaan ASB",
+  "x1_stock_t": "Semua seperti ponsel bersih",
+  "x1_night": "Malam",
+  "x1_care": "Rawat baterai",
+  "x1_online": "Online",
+  "x1_video": "Video",
+  "x1_swift": "Gesit",
+  "x1_balance": "Seimbang",
+  "x1_night_d": "Hanya siaga yang berubah: tidur dalam di jendela malam yang dipelajari, malam tenang governor, pengisian malam yang lembut, LTE dan Wi-Fi tidur saat layar mati, GPS latar dipangkas. Siang tetap seperti biasa.",
+  "x1_care_d": "Memperlambat keausan: malam hari pengisian berhenti sekitar 80, jam tenang mengisi dengan setengah arus, dan saat baterai panas pengisian dijeda di ponsel yang lulus uji. Tidak ada yang memperlambat ponsel.",
+  "x1_online_d": "Untuk panggilan, streaming, dan game cloud: hemat daya Wi-Fi mati untuk aplikasi di depan, antrean Wi-Fi pendek hanya di game, uji MTU hanya di rute rusak, Wi-Fi lemah ditinggalkan lebih cepat, tiap jaringan menyimpan pilihan terbaiknya, penerimaan di semua inti.",
+  "x1_video_d": "Untuk video panjang: layar turun ke laju terendah yang dibutuhkan video, pelindung media menahan grafis saat pemutaran panjang, resampler kualitas tinggi dan pembatas puncak menjaga adegan keras tetap bersih.",
+  "x1_swift_d": "Set animasi «Cepat» (animasi jendela dan transisi lebih singkat), tanpa blur, maksimum panel saat disentuh, dan dorongan inti prime. Ponsel terasa lebih cepat; biaya baterainya kecil tetapi nyata.",
+  "x1_geek": "Maksimum",
+  "x1_geek_d": "Untuk yang ingin semuanya di puncak: Smart penuh ke kecepatan, batas CPU pabrikan selalu dilepas, tanpa batas ASB atau pendinginan game, animasi cepat tanpa blur, refresh puncak saat disentuh, laju sampel sentuh ekstrem (eksperimen, hanya jika uji lolos), kualitas Bluetooth dan DSP terbaik serta jaringan yang disetel. Perlindungan panas pabrikan selalu tetap. Biayanya baterai dan panas.",
+  "x1_balance_d": "Setiap pengaturan yang diubah set lain kembali ke nilai bawaan ASB - jalan tengah antara set itu dan stok. Nilai Anda sendiri tetap, kecuali Anda menyertakannya.",
   "mp_title": "Profil memori",
   "mp_desc": "Tiga kombinasi pengaturan memori yang ada. Lebih banyak aplikasi: aplikasi latar disimpan paling lama. Seimbang: bawaan ASB. Cepat: aplikasi yang baru dipakai dilindungi satu detik dan proses anak latar yang lepas kendali dibatasi. Pembeku aplikasi berubah setelah mulai ulang.",
   "mp_more": "Lebih banyak aplikasi",

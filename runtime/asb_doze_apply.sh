@@ -60,6 +60,8 @@ _DZ_SMART="${ASB_DOZE_SMART:-$_DZ_DIR/smart_auth/doze_night}"
 _smart_night=0
 [ "$_lvl" = stock ] && [ -f "$_DZ_SMART" ] && _smart_night=1
 
+# Phone-transfer and backup apps run one long job in the background: trimmed, Smart Switch lost
+# its "unrestricted" at every boot (owner 12.12) and a transfer stalls under Doze.
 _doze_rule_protected() {
   case "$1" in
     *authenticator*|*.auth.*|*.otp.*|*twofactor*|*two_factor*|\
@@ -72,7 +74,9 @@ _doze_rule_protected() {
     *wearable*|*.wear.*|*.wearos.*|*watch*plugin*|*galaxywatch*|*.watch.*|\
     *fitbit*|*garmin*|*amazfit*|*zepp*|*huami*|*huawei.health*|*heytap.health*|\
     *oplus.health*|*xiaomi.wearable*|*mi.health*|*polar.*|*suunto*|*withings*|\
-    *truecaller*|*callerid*|*callblock*|*whoscall*|*getcontact*|com.webascender.callerid)
+    *truecaller*|*callerid*|*callblock*|*whoscall*|*getcontact*|com.webascender.callerid|\
+    com.sec.android.easyMover*|*backuprestore*|*phoneclone*|*clonephone*|com.miui.huanji|\
+    com.hicloud.android.clone|*swiftbackup*|com.machiav3lli.backup*|*smartswitch*)
       return 0 ;;
   esac
   return 1
@@ -363,11 +367,19 @@ asb_doze_trim_whitelist() {
   # says we took it, so we return it.
   if [ -s "$_wl_file" ]; then
     _wl_keep=""
+    _wl_user="$(dumpsys deviceidle whitelist 2>/dev/null | grep -E '^user,' | cut -d, -f2)"
     while IFS= read -r _p; do
       [ -n "$_p" ] || continue
+      case "$_p" in *[!A-Za-z0-9_.]*) continue ;; esac
       if _doze_protected "$_p" || ! printf '%s\n' "$_third" | grep -qxF "$_p"; then
         dumpsys deviceidle whitelist "+$_p" >/dev/null 2>&1
         echo "doze: $_p exempt again (protected or not a user app)"
+      # On the list again although ASB took it off: the user set "unrestricted" by hand
+      # (Smart Switch, owner 12.12). Trimming it at every boot undid that choice each time;
+      # it goes on the keep-list instead, where the WebUI shows it and can untick it.
+      elif printf '%s\n' "$_wl_user" | grep -qxF "$_p"; then
+        grep -qxF "$_p" "${_DZ_DIR}/doze_whitelist_keep" 2>/dev/null || echo "$_p" >> "${_DZ_DIR}/doze_whitelist_keep"
+        echo "doze: $_p was made unrestricted again by the user - kept from now on"
       else
         _wl_keep="${_wl_keep}${_p}
 "

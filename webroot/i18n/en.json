@@ -109,7 +109,7 @@
       "desc": "Removes Android's headphone volume ceiling so the existing slider can go higher; it does not add gain by itself. Off by default. This reduces a safety boundary, not just a warning: sustained loud listening can cause permanent hearing damage. Use the lowest comfortable level and limit listening time. Reboot if your ROM reads the policy only at startup."
     },
     "audio_resampler": {
-      "desc": "Controls the quality of Android's sample-rate conversion when the source and output rates differ. Stock leaves the ROM unchanged; High and Max use longer, steeper filters, with Max costing the most CPU. Any audible difference depends on the recording and equipment and may be negligible. Playback already at the output rate, hardware-offloaded playback and Bluetooth codec encoding are not changed. Reboot to apply."
+      "desc": "Controls the quality of Android's sample-rate conversion when the source and output rates differ. Stock leaves the ROM unchanged; High and Max use longer, steeper filters, with Max costing the most CPU. Any audible difference depends on the recording and equipment and may be negligible. Playback already at the output rate, hardware-offloaded playback and Bluetooth codec encoding are not changed. Reboot to apply.\n\n🎧 Sound quality: Max\n🔋 Battery life: Stock\n✋ Not sure: High"
     },
     "auto_battery_enable": {
       "desc": "Switches to the Battery profile when the charge gets low and back to your profile after charging.\n\n🔋 Battery life: On\n⚡ Performance: Off\n✋ Not sure: On",
@@ -134,7 +134,7 @@
       }
     },
     "bt_link_stability": {
-      "desc": "Optional workaround for Bluetooth audio dropouts during playback. Stable suppresses Wi-Fi scanning while audio plays, which can help on devices where the two radios interfere. New networks may appear more slowly. No codec is forced and pairing is unchanged. Leave this off if your connection is already stable.",
+      "desc": "Optional workaround for Bluetooth audio dropouts during playback. Stable suppresses Wi-Fi scanning while audio plays, which can help on devices where the two radios interfere. New networks may appear more slowly. No codec is forced and pairing is unchanged. Leave this off if your connection is already stable.\n\n📶 Steady connection: Stable\n✋ Not sure: Stock",
       "name": "Bluetooth Link Stability"
     },
     "camera_hold_enable": {
@@ -206,7 +206,7 @@
       "name": "DC Dimming System Switch"
     },
     "feel_game_memc": {
-      "desc": "Controls the stock game frame-interpolation switch secure/display_memc_game_enable. When the game and firmware support it, MEMC inserts intermediate displayed frames; it does not increase the game engine’s actual rendering FPS. Interpolation can add input latency, artifacts and energy use. Stock restores the saved original. A confirmed Settings write does not prove MEMC is active in every game.",
+      "desc": "Controls the stock game frame-interpolation switch secure/display_memc_game_enable. When the game and firmware support it, MEMC inserts intermediate displayed frames; it does not increase the game engine’s actual rendering FPS. Interpolation can add input latency, artifacts and energy use. Stock restores the saved original. A confirmed Settings write does not prove MEMC is active in every game.\n\n⚡ Smoothness: On\n🔋 Battery life: Off\n✋ Not sure: Stock",
       "descOpt": {
         "off": "Disable this setting and verify the write by read-back.",
         "on": "Enable this setting and verify the write by read-back.",
@@ -216,7 +216,7 @@
     },
     "touch_report_rate": {
       "name": "Touch Report Rate (experimental)",
-      "desc": "Experimental, OnePlus/OPPO/realme. Turns the touch driver's game mode on everywhere - the same switch LineageOS uses for its high touch polling rate: Game = the game level, Extreme = the driver's extreme game level (a higher rate only where the phone defines one). Only through the touch HAL's own Java stub on the phone; without it nothing is sent, and the touch chip is never written directly. Leaving a game may switch it off again; asbdiag shows the live level. Costs battery."
+      "desc": "Experimental, OnePlus/OPPO/realme. How often the touch driver reads your finger, through the touch HAL's own Java stub (the chip is never written directly). Save switches the driver's game and high-frame modes off, so it stays at its normal rate after a game or app raised it; the HAL offers no rate below normal. Game = the game level, Extreme = the extreme game level and high frame. Leaving a game may switch it back; asbdiag shows the live level.\n\n🔋 Battery life: Save\n⚡ Fastest touch in games: Extreme\n🎮 Games with a lighter cost: Game\n✋ Not sure: Off"
     },
     "feel_gesture_mistouch": {
       "desc": "Controls ColorOS accidental-touch protection through secure/gesture_mistouch_prevention_enable. It can reject some touches near curved-screen edges, for example when a palm holds the phone. This is not touchscreen calibration or a sampling-rate change; an aggressive ROM policy can also delay intended edge gestures. Stock restores the saved original, and readback confirms the write rather than recognition quality.",
@@ -264,7 +264,7 @@
       }
     },
     "heytap_mcs": {
-      "desc": "Off disables com.heytap.mcs for user 0 and verifies the resulting package state. Apps using HeyTap/OPPO Push can stop receiving notifications or receive them late; some apps may keep their own connection alive instead. Stock restores only the package state recorded by ASB. No system files are hidden or replaced.",
+      "desc": "Off disables com.heytap.mcs for user 0 and verifies the resulting package state. Apps using HeyTap/OPPO Push can stop receiving notifications or receive them late; some apps may keep their own connection alive instead. Stock restores only the package state recorded by ASB. No system files are hidden or replaced.\n\n🔋 Battery life: Disable\n🔔 Notifications on time: Stock\n✋ Not sure: Stock",
       "descOpt": {
         "off": "Disable HeyTap push transport with a package-state read-back. Check affected app notifications.",
         "stock": "Leave MCS under Android/OEM control or restore only the package state recorded by ASB."
@@ -560,7 +560,7 @@
       "name": "Calls Without 3G"
     },
     "net_mtu_probing": {
-      "desc": "For mobile or VPN routes where blocked path MTU discovery makes connections stall. On enables the kernel probe only after a suspected black hole; healthy routes keep their normal MSS. This is not a general speed boost. Stock and uninstall restore the exact previous 0, 1 or 2 value.",
+      "desc": "For mobile or VPN routes where blocked path MTU discovery makes connections stall. On enables the kernel probe only after a suspected black hole; healthy routes keep their normal MSS. This is not a general speed boost. Stock and uninstall restore the exact previous 0, 1 or 2 value.\n\n📶 Steady connection: On\n✋ Not sure: Stock",
       "name": "TCP MTU Recovery"
     },
     "net_qdisc": {
@@ -636,7 +636,7 @@
       "name": "Leave Bad Wi-Fi"
     },
     "night_charge_enable": {
-      "desc": "Optional charging control for a custom interval. While charging inside the window, ASB uses a supported standard kernel control to hold around 80%; at the end it restores the exact previous value. Start is inclusive, end exclusive; windows may cross midnight, but equal endpoints are invalid. It never discharges a battery above 80%, does not replace OEM Adaptive Charging and is off by default. If no writable control exists, the status says not exposed. Disable, window exit or uninstall restores only values still owned by ASB.",
+      "desc": "Optional charging control for a custom interval. While charging inside the window, ASB uses a supported standard kernel control to hold around 80%; at the end it restores the exact previous value. Start is inclusive, end exclusive; windows may cross midnight, but equal endpoints are invalid. It never discharges a battery above 80%, does not replace OEM Adaptive Charging and is off by default. If no writable control exists, the status says not exposed. Disable, window exit or uninstall restores only values still owned by ASB.\n\n🔋 Battery health: On\n✋ Not sure: On",
       "name": "Night Charge Limit"
     },
     "night_charge_end": {
@@ -845,11 +845,11 @@
     },
     "dsp_true_peak": {
       "name": "DSP True-Peak Limiter",
-      "desc": "4x oversampled inter-sample peak detection. Requires a rebuilt advanced-v1 DSP library."
+      "desc": "4x oversampled inter-sample peak detection. Requires a rebuilt advanced-v1 DSP library.\n\n🎧 Sound quality: On\n⚡ Low latency: Off\n✋ Not sure: On"
     },
     "dsp_lookahead": {
       "name": "DSP Look-ahead",
-      "desc": "PCM delay in ms; zero adds no latency. Unsupported rates fall back to zero."
+      "desc": "PCM delay in ms; zero adds no latency. Unsupported rates fall back to zero.\n\n⚡ Low latency: 0\n🎧 Sound quality: 5 or 10\n✋ Not sure: 2"
     },
     "dsp_dc_protect": {
       "name": "DSP DC / Infrasonic Protection",
@@ -857,11 +857,11 @@
     },
     "bt_ldac_quality": {
       "name": "LDAC/LHDC Playback Quality",
-      "desc": "Keeps the LDAC or LHDC quality you pick after every reconnect. System leaves the choice to Android (no helper). Max asks for the best the link takes: LDAC 990/909, LHDC High 900 kbps, and falls back to the link's own quality if that is not kept. A fixed value is the same setting as Developer options: for LHDC the same buttons mean High 900, Mid 500, Low 400 kbps and adaptive, written only when the phone reports LHDC quality in its usual format. Every change is read back; the line below the card shows the codec, what was asked, what the phone reads back and the result of the last attempt (not kept, conflict, unsupported are shown as such). ASB stops after a bounded number of tries and does not fight a change made in Developer options. Nothing changes for AAC, aptX or SBC. The highest step needs a clean radio link."
+      "desc": "Keeps the LDAC or LHDC quality you pick after every reconnect. System leaves the choice to Android (no helper). Max asks for the best the link takes: LDAC 990/909, LHDC High 900 kbps, and falls back to the link's own quality if that is not kept. A fixed value is the same setting as Developer options: for LHDC the same buttons mean High 900, Mid 500, Low 400 kbps and adaptive, written only when the phone reports LHDC quality in its usual format. Every change is read back; the line below the card shows the codec, what was asked, what the phone reads back and the result of the last attempt (not kept, conflict, unsupported are shown as such). ASB stops after a bounded number of tries and does not fight a change made in Developer options. Nothing changes for AAC, aptX or SBC. The highest step needs a clean radio link.\n\n🎧 Sound quality: Max\n📶 Steady connection: Adaptive\n✋ Not sure: System"
     },
     "bt_ldac_rate": {
       "name": "LDAC/LHDC Sample Rate",
-      "desc": "Keeps the LDAC/LHDC sample rate you pick after every reconnect and reboot. System leaves the rate to Android (often 48 kHz) and runs no helper. Max picks the highest rate the headset lists as selectable for the active codec (for example 192 kHz when it is offered) and, if that is not kept, the next one down - shown as lower than max, never as maximum. Max is for LDAC and LHDC only. A fixed rate the headset does not list (greyed out in Developer options) is never forced: the card says unsupported. When the phone does not expose the list, nothing is written and the card says so. Every change is read back and retried a bounded number of times; the line below the card shows what was asked, what the phone reads back and the result. 96 and 192 kHz need more bandwidth; if the sound stutters, choose a lower rate or quality."
+      "desc": "Keeps the LDAC/LHDC sample rate you pick after every reconnect and reboot. System leaves the rate to Android (often 48 kHz) and runs no helper. Max picks the highest rate the headset lists as selectable for the active codec (for example 192 kHz when it is offered) and, if that is not kept, the next one down - shown as lower than max, never as maximum. Max is for LDAC and LHDC only. A fixed rate the headset does not list (greyed out in Developer options) is never forced: the card says unsupported. When the phone does not expose the list, nothing is written and the card says so. Every change is read back and retried a bounded number of times; the line below the card shows what was asked, what the phone reads back and the result. 96 and 192 kHz need more bandwidth; if the sound stutters, choose a lower rate or quality.\n\n🎧 Sound quality: Max\n📶 Steady connection: System\n✋ Not sure: System"
     },
     "cpu_vendor_unlock": {
       "name": "Vendor CPU Ceiling",
@@ -891,15 +891,15 @@
       "desc": "Experimental. Needs DSP Loudness. Also puts the phone maker's own music effect (OplusAudioX on OnePlus, OPPO and realme) on ringtones and notifications: music on the loudspeaker gets it, a ringtone does not, so a ringtone can sound thinner than the same song. Set only when the phone's audio configuration lists the effect; it runs with the maker's defaults, so the result depends on the phone. Calls and music are not touched."
     },
     "net_per_network": {
-      "desc": "On each Wi-Fi network and mobile operator, uses the download algorithm and queue that measured best there in the Line check: at least two variants with two checks each, and a clear lead on delay under load or on speed. Until a network has enough checks, the Download Speed settings above apply. A network is recognised by a checksum of its name; the name itself is not stored.",
+      "desc": "On each Wi-Fi network and mobile operator, uses the download algorithm and queue that measured best there in the Line check: at least two variants with two checks each, and a clear lead on delay under load or on speed. Until a network has enough checks, the Download Speed settings above apply. A network is recognised by a checksum of its name; the name itself is not stored.\n\n📶 Steady connection: On\n✋ Not sure: On",
       "name": "Best Setting Per Network"
     },
     "charge_pause": {
-      "desc": "On the charger the battery stops taking charge and the charger powers the phone directly: during a game, when the battery is at 40 °C or hotter (released at 38 °C), or both. Uses only the standard charge_behaviour switch, and only after a 10-second test on this phone showed the battery holds its charge without draining. The night charge limit comes first. If the charge drops while paused, the pause ends and the feature is hidden on this phone.",
+      "desc": "On the charger the battery stops taking charge and the charger powers the phone directly: during a game, when the battery is at 40 °C or hotter (released at 38 °C), or both. Uses only the standard charge_behaviour switch, and only after a 10-second test on this phone showed the battery holds its charge without draining. The night charge limit comes first. If the charge drops while paused, the pause ends and the feature is hidden on this phone.\n\n🔋 Battery health: Both\n✋ Not sure: Heat",
       "name": "Pause Charging"
     },
     "night_quiet_charge": {
-      "desc": "During the quiet night hours the charge current is lowered to half of the phone’s own maximum (never below 1 A), so the battery charges slower and cooler while you sleep. The last hour before the quiet hours end charges at normal speed again. Uses only the standard constant_charge_current node, never sets more than the phone chose, and appears only after a live test on this phone showed the current drop.",
+      "desc": "During the quiet night hours the charge current is lowered to half of the phone’s own maximum (never below 1 A), so the battery charges slower and cooler while you sleep. The last hour before the quiet hours end charges at normal speed again. Uses only the standard constant_charge_current node, never sets more than the phone chose, and appears only after a live test on this phone showed the current drop.\n\n🔋 Battery health: On\n✋ Not sure: On",
       "name": "Gentle Night Charging"
     },
     "feel_night_dim": {
@@ -915,7 +915,7 @@
       "name": "Back Gesture Area, Right"
     },
     "ui_statusbar_icons": {
-      "desc": "Quiet hides the rotation, headset and NFC icons in the status bar through Android’s hidden-icon list (secure/icon_blacklist). Icons you already hid stay hidden. Stock puts the list back as it was before ASB.",
+      "desc": "Quiet hides the rotation, headset and NFC icons in the status bar through Android’s hidden-icon list (secure/icon_blacklist). Icons you already hid stay hidden. Stock puts the list back as it was before ASB.\n\n🔋 Battery life: Quiet\n✋ Not sure: Stock",
       "name": "Quieter Status Bar"
     }
   },
@@ -2798,6 +2798,7 @@
   "lr_wl_live_note": "↳ {what} - in {pct}% of screen-off checks",
   "lr_wla_head": "Scheduled wakeups (alarms):",
   "lr_wlive_fmt": "held in {pct}% of checks · longest {dur}",
+  "lr_wlive_fmt_n": "held in {k} of {n} screen-off checks",
   "lr_wlt_head": "Most frequent partial holds (CPU kept awake):",
   "lr_zy_abi": "Installed observer ABI",
   "lr_zy_accept_note": "An accepted cold-start request was acknowledged by the ASB regulator after its enabled/screen checks. This is not proof that a lift was armed or that a frequency ceiling changed; thermal and other regulator gates still apply.",
@@ -3661,6 +3662,7 @@
       "quiet": "Quiet"
     },
     "touch_report_rate": {
+      "save": "Save",
       "game": "Game",
       "extreme": "Extreme"
     }
@@ -5322,8 +5324,8 @@
   "thm_title": "Thermal map",
   "thm_hot": "Hottest point: {z}",
   "thm_spread": "Spread across the phone: {d}°",
-  "thm_android": "Android",
-  "thm_s0": "None",
+  "thm_android": "Android thermal status",
+  "thm_s0": "Normal",
   "thm_s1": "Light",
   "thm_s2": "Moderate",
   "thm_s3": "Severe",
@@ -5340,6 +5342,8 @@
   "thm_c_chg": "Charging",
   "thm_c_skin": "Body",
   "thm_n": "{n} sensors",
+  "thm_avg": "avg {a}°",
+  "thm_hdr": "Header {t}° is the overall CPU sensor; here the hottest of {n} CPU points",
   "thm_thr": "Cooling limits active now",
   "thm_none": "No cooling limit is active now",
   "thm_trend": "CPU over the last 12 h: {lo}–{hi}°",
@@ -5706,6 +5710,7 @@
   "lr_ks_ma_fmt": "{sleep} mA / {awake} mA",
   "lr_ks_stats": "suspend_stats: successful / failed",
   "lr_ks_lastdev": "Last device that blocked a suspend: {dev}",
+  "lr_ks_alarmtimer": "alarmtimer means an alarm was due within seconds, so the kernel itself called the sleep off. This is not a driver fault; frequent alarms from apps show under Wake-ups: tags and alarms.",
   "lr_ks_off": "Screen off: suspends",
   "lr_ks_off_fmt": "{n} in {dur}",
   "lr_ks_nosusp": "Longest screen-off stretch without a suspend",
@@ -6197,6 +6202,39 @@
   "x1_revert": "Give back what the preset changed",
   "x1_reverted": "{n} settings given back",
   "x1_rev_left": "{n} you changed since were left as they are",
+  "x1_lead": "Ready sets built from ASB settings. Tap one to see every change first; one button gives it all back.",
+  "x1_n": "{n} changes",
+  "x1_same": "already set",
+  "x1_led_n": "What the preset changed: {n}",
+  "x1_revert_s": "Give back",
+  "x3_all": "All",
+  "x3_all_back": "All to stock…",
+  "x1_battery_t": "Longer between charges",
+  "x1_smooth_t": "Snappy touch and animations",
+  "x1_games_t": "No brakes in games",
+  "x1_sound_t": "Best Bluetooth and DSP quality",
+  "x1_night_t": "Quiet standby while you sleep",
+  "x1_care_t": "Less battery wear",
+  "x1_online_t": "Steady calls and streams",
+  "x1_video_t": "Long videos for less power",
+  "x1_swift_t": "Faster animations, no blur",
+  "x1_geek_t": "Everything at full, for geeks",
+  "x1_balance_t": "ASB's own defaults",
+  "x1_stock_t": "Everything as on a clean phone",
+  "x1_night": "Night",
+  "x1_care": "Battery care",
+  "x1_online": "Online",
+  "x1_video": "Video",
+  "x1_swift": "Swift",
+  "x1_balance": "Balance",
+  "x1_night_d": "Only standby changes: deep sleep in the learned night window, the quiet night of the governor, gentle night charging, LTE and Wi-Fi sleep with the screen off, background GPS trimmed. The day stays as it is.",
+  "x1_care_d": "Slows battery wear: at night charging stops near 80, the quiet hours charge with half current, and charging pauses while the battery is hot where the phone passed the check. Nothing here slows the phone.",
+  "x1_online_d": "For calls, streams and cloud games: Wi-Fi power save is off for the app in front, the short Wi-Fi queue works only in games, MTU probing only on broken routes, a weak Wi-Fi is left sooner, each network keeps its own best choice, received packets use all cores.",
+  "x1_video_d": "For long videos: the panel drops to the lowest rate the video needs, the media guard holds the graphics for long playback, the high-quality resampler and the true-peak limiter keep loud scenes clean.",
+  "x1_swift_d": "The Fast animation preset (shorter window and transition animations), no blur effects, the panel maximum on touch and the prime-core lift. The phone feels quicker; the battery cost is small but real.",
+  "x1_geek": "Maximum",
+  "x1_geek_d": "For those who want everything at its peak: Smart fully on speed, the vendor CPU ceiling always lifted, no ASB caps or game cooling, quick animations without blur, peak refresh on touch, the touch report rate at extreme (experimental, only where the probe passed), the best Bluetooth and DSP quality and a tuned network. The vendor's thermal protection always stays. Costs battery and warmth.",
+  "x1_balance_d": "Every setting that the other presets change goes back to ASB's own default - the middle ground between them and stock. Your own values are left unless you include them.",
   "mp_title": "Memory profile",
   "mp_desc": "Three combinations of existing memory settings. More apps: background apps are kept longest. Balance: ASB defaults. Fast: the apps you just used are protected for a second and runaway background child processes are limited. The app freezer changes after a reboot.",
   "mp_more": "More apps",
