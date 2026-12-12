@@ -118,7 +118,9 @@ _probe_fp() {
   if [ -n "${ASB_PROBE_FP:-}" ]; then printf '%s' "$ASB_PROBE_FP"; return; fi
   getprop ro.build.fingerprint 2>/dev/null | tr -d '\r\n|'
 }
-_probe_sum() { cksum < "$PASSPORT" 2>/dev/null | awk '{print $1}'; }
+# test53: a verdict also depends on the check helpers (touch_rate learned nodes 182/184 with the
+# passport unchanged and stayed "node_unsupported"), so the module build is part of the key.
+_probe_sum() { { cat "$PASSPORT"; grep -E '^version(Code)?=' "$MODDIR/module.prop"; } 2>/dev/null | cksum | awk '{print $1}'; }
 _probe_rows() { grep -v '^[[:space:]]*#' "$PASSPORT" 2>/dev/null | grep '|'; }
 
 _probe_run() {

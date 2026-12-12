@@ -15260,6 +15260,10 @@ rm -f "$A/tweak_base/"*
 cp "$T/stock.json" "$A/tweak_base/odm_etc_camera_conf_tuning_params.json.asbbase"
 mv "$A/odm_bind_manifest.txt" "$A/man.off"
 [ "$(sh "$S" grade apply)" = 'camtools|grade_apply|state=reboot|reason=no_bind|restart=-' ] || fail 'no bind route'
+# test53 (OnePlus 15R): no tone table found at install - "no_table", never a reboot promise
+printf '  camera_tunable=0\n' > "$A/install_probe.txt"
+[ "$(sh "$S" grade apply)" = 'camtools|grade_apply|state=reboot|reason=no_table|restart=-' ] || fail 'no tone table route'
+rm -f "$A/install_probe.txt"
 mv "$A/man.off" "$A/odm_bind_manifest.txt"; echo CAMERA=0 > "$MD/features.conf"
 grep -q '|route=reboot|reason=feature_off|' <<<"$(st)" || fail 'feature off route'
 echo CAMERA=1 > "$MD/features.conf"
@@ -20337,6 +20341,11 @@ printf '# changed\n' >> "$T/pass.tsv"
 P status | grep -qx 'probe|stale|passport' || fail 'a new passport does not make the result stale'
 P boot
 P status | grep -qx 'probe|fresh|' || fail 'boot did not re-run a stale probe'
+# test53: a module update with the same passport re-probes too (touch_rate kept node_unsupported)
+printf 'version=V66-test53\n' >> "$MODDIR/module.prop"
+P status | grep -qx 'probe|stale|passport' || fail 'a new module build does not make the result stale'
+P boot
+P status | grep -qx 'probe|fresh|' || fail 'boot did not re-run after a module update'
 printf '5\n' > "$S/global.no_such_key"
 P run bad >/dev/null
 P check bad || fail 'run <id> did not re-probe that id'

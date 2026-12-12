@@ -177,19 +177,8 @@ body::-webkit-scrollbar,
   -ms-overflow-style: none;
 }
 
-/* No text selection on controls.
- *
- * A long press on a card title or a segment option popped up the selection handles and
- * the copy toolbar - on a touch UI that is never what the gesture meant, and on a card
- * whose whole row is tappable it fires constantly. Reported by a user.
- *
- * Applied to the app surface rather than per element, because the same problem exists on
- * every label, badge and button and adding the rule one class at a time guarantees the
- * next new control is forgotten.
- *
- * Deliberately NOT global: the description text under a card, the diagnostic output and
- * anything inside an input are things people legitimately copy - those opt back in below.
- */
+
+/* No text selection on controls: a long press must not pop the copy toolbar. */
 body {
   -webkit-user-select: none;
   user-select: none;
@@ -2468,6 +2457,7 @@ html[data-asb-theme="light"] .lgr-quality { background: #f7f9fa; }
 .rpt-actions .live-chip > span { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 .rpt-actions .live-chip-ico { width: 15px; height: 15px; }
+.rpt-actions .live-chip:not(:has(svg)) { width: auto; padding: 0 13px; }
 .rpt-actions .live-chip:disabled { opacity: .45; cursor: default; }
 .rpt-actions .live-chip:disabled:active { transform: none; }
 #reportPage #reportStatus, #devicePage #deviceStatus { font-size: 11.5px; }
@@ -3447,17 +3437,7 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
   .cfg-row-top > .cfg-range input[type="range"] { flex: 1 1 auto; width: auto; min-width: 0; }
 }
 
-/*
- * Four or more options always get their own row, at any screen width.
- *
- * The width media query alone was not enough: it triggers on CSS pixels, and a user who
- * raises the system font size gets wider text on the same 392px viewport - so the query
- * says "roomy" while the text no longer fits. The screenshots that prompted this were
- * taken on a wide screen; the titles were still being cut.
- *
- * Number of options is the honest signal here. Three or fewer fit beside a title in every
- * combination worth supporting; four or more do not, whatever the display density says.
- */
+
 .cfg-row-top > .cfg-seg.small {
   flex: 1 1 100%;
   margin-left: 57px;
@@ -3792,15 +3772,7 @@ html[dir="rtl"] .cfg-row.desc-open .cfg-caret.cfg-caret-lead::before { content:'
 .cfg-lang-pop button.active { color: var(--accent, #22d3ee); font-weight: 700; }
 .cfg-lang-pop button.active::after { content: '\2713'; font-size: 12.5px; opacity: .9; }
 
-/* Wraps when the row runs out of width.
- *
- * Three controls share this row: the language button (min-width 118px) and two backup
- * buttons. Now that the backup buttons size from their text, Turkish ("Dışa aktar") and
- * Armenian ask for noticeably more than English - and without wrapping the three would
- * squeeze each other back into the ellipsis this change was meant to remove.
- *
- * Wrapping costs one extra row on a narrow screen, which is better than three clipped
- * labels on every screen. */
+
 #cfgToolsRow { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; align-items: stretch; }
 #cfgBackupWrap { min-width: 0; }
 #cfgLangWrap { flex: 0 0 auto; display: flex; }
@@ -3923,15 +3895,7 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
 /* The wrapper is now a flex ITEM inside #cfgToolsRow, not a row of its own. It kept a
    10px bottom margin from when it was the row, which pushed the search box out of line
    with the buttons beside it. */
-/* Grows into whatever the row has left when the field is focused.
- *
- * Both the wrapper and the input were flex: 0 0 auto with a hardcoded 190px focus
- * width, so typing a query got the same narrow box on a 400px phone and on a tablet
- * - the space to the right sat empty. :focus-within on the wrapper lets the whole
- * group take the free space, and the input fills it.
- *
- * Unfocused it stays compact, because the tools row also holds the language and
- * backup buttons and they need their width back when nobody is searching. */
+
 .cfg-search-wrap { margin: 0; display: flex; flex: 0 0 auto; align-items: stretch;
   transition: flex-grow .18s ease; min-width: 0; }
 .cfg-search-wrap:focus-within { flex: 1 1 auto; }
@@ -4050,17 +4014,6 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
 
 .cfg-seg {
   display: inline-flex;
-  /*
-   * The control may shrink and may take the whole row.
-   *
-   * flex: 0 0 auto refused both: a four-option segment kept its full width, the title
-   * next to it lost the difference and was cut with an ellipsis, and on narrow or
-   * large-font screens the last option still ran past the card edge. Neither part of the
-   * row was readable - the name was truncated to pay for a control that overflowed anyway.
-   *
-   * 1 1 auto lets it give way; max-width: 100% keeps it inside the card once it has
-   * wrapped onto its own line, which is what the row's flex-wrap already allows.
-   */
   flex: 1 1 auto;
   max-width: 100%;
   /* The bar's own material (fix197). The segment was a plain bordered box around flat
@@ -4354,8 +4307,8 @@ html[data-asb-theme="light"] .cfg-inf-emblem svg { filter: drop-shadow(0 1px 1px
  * apart from the mint accent, Performance red, Balanced amber, Battery/success green, the
  * warning amber and error red used on the same screens; the atom and the words carry the
  * meaning, never the colour alone. Every Evolution colour below comes from these tokens. */
-:root { --evolution-accent: #6f9bff; --evolution-glow: rgba(80,130,255,.28); --evolution-ink: #dbe7ff;
-  --evolution-rim: rgba(122,160,255,.58); --evolution-tint: rgba(80,130,255,.16); --evolution-tint-strong: rgba(80,130,255,.28);
+:root { --evolution-accent: #6f9bff; --evolution-glow: rgba(80,130,255,.14); --evolution-ink: #dbe7ff;
+  --evolution-rim: rgba(122,160,255,.32); --evolution-tint: rgba(80,130,255,.08); --evolution-tint-strong: rgba(80,130,255,.17);
   --evolution-base: rgba(6,10,20,.94); --evolution-emblem: #a9c4ff; }
 html[data-asb-theme="light"] { --evolution-accent: #1d4fd7; --evolution-glow: rgba(29,79,215,.18); --evolution-ink: #12307a;
   --evolution-rim: rgba(29,79,215,.42); --evolution-tint: #e8efff; --evolution-tint-strong: #dbe6ff;
@@ -4448,7 +4401,7 @@ html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
  * accent - the hero's rim, the step marks and the action controls. */
 .evo-pg { padding: 2px 0 18px; }
 .evo-pg > .rpt-meta-row { margin: 0; }
-.lgr-sec.evo-hero { border-color: var(--evolution-rim); box-shadow: inset 3px 0 0 var(--evolution-accent), 0 1px 4px rgba(0,0,0,.22); }
+.lgr-sec.evo-hero { border-color: var(--border); box-shadow: inset 3px 0 0 var(--evolution-rim), 0 1px 4px rgba(0,0,0,.22); }
 .evo-state { font-size: 15px; font-weight: 800; line-height: 1.3; color: var(--evolution-ink); margin: 2px 0 4px; }
 .evo-state.small { font-size: 14px; }
 .evo-pg .lgr-note { overflow-wrap: break-word; }
@@ -4486,7 +4439,7 @@ html[data-asb-theme="light"] .cfg-evo-emblem svg { filter: none; }
 .evo-pg-btn:disabled { opacity: .62; border-style: dashed; }
 .evo-pg-btn small { display: block; font-weight: 500; font-size: 11px; opacity: .85; }
 .evo-pg-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10.5px; max-height: 260px; overflow: auto; margin: 6px 0 0; }
-html[data-asb-theme="light"] .lgr-sec.evo-hero { box-shadow: inset 3px 0 0 var(--evolution-accent), 0 1px 2px rgba(16,24,32,.05); }
+html[data-asb-theme="light"] .lgr-sec.evo-hero { box-shadow: inset 3px 0 0 var(--evolution-rim), 0 1px 2px rgba(16,24,32,.05); }
 html[data-asb-theme="light"] .evo-pg-btn { background: var(--evolution-tint); }
 html[data-asb-theme="light"] .evo-pg-btn.primary { background: var(--evolution-tint-strong); }
 html[data-asb-theme="light"] .evo-pg-btn:not(:disabled):hover, html[data-asb-theme="light"] .evo-pg-btn:not(:disabled):active { background: var(--evolution-tint-strong); }
@@ -4503,18 +4456,32 @@ html[data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: r
 /* Evolution plan E22/E23 (test58): the four-line card on top, its one mode as three radio
  * buttons in the page's own button style (cobalt accent on the chosen one), the Apply / Decline
  * box for a knob waiting for the user, and the Details block that holds the earlier page. */
-.evo-sum .lgr-row[data-evok] .lgr-v { font-weight: 650; }
-.evo-mode { display: grid; gap: 8px; margin: 10px 0 2px; padding-top: 10px; border-top: 1px solid var(--border); }
-.evo-pg-btn.evo-mode-opt { position: relative; padding: 9px 12px; padding-inline-start: 36px; text-align: start; }
-.evo-mode-opt b { display: block; font-size: 13.5px; font-weight: 750; line-height: 1.3; overflow-wrap: break-word; }
-.evo-pg-btn.evo-mode-opt small { margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); opacity: 1; }
-.evo-mode-opt::before { content: ''; position: absolute; inset-inline-start: 12px; top: 11px; width: 16px; height: 16px; box-sizing: border-box;
-  border-radius: 50%; border: 1.5px solid var(--evolution-rim); }
-.evo-mode-opt[aria-checked="true"] { border-color: var(--evolution-accent); background: var(--evolution-tint-strong);
-  box-shadow: inset 0 0 0 1px var(--evolution-accent), 0 0 12px var(--evolution-glow); }
-.evo-mode-opt[aria-checked="true"]::before { border: 5px solid var(--evolution-accent); background: var(--evolution-base); }
-html[data-asb-theme="light"] .evo-mode-opt[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--evolution-accent), 0 2px 9px var(--evolution-glow); }
-.evo-ask { margin: 10px 0 2px; padding: 10px; border-radius: 12px; border: 1px solid var(--evolution-accent); background: var(--evolution-tint); }
+/* test53 (owner): the card as a lab console - tiles like Result's, the warning as a warm tile, the mode as one segmented switch. */
+.lgr-sec.evo-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.evo-sum > * { grid-column: 1 / -1; }
+.evo-sum > .lgr-sec-t::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 8px; vertical-align: 1px; background: var(--evolution-accent); box-shadow: 0 0 0 0 var(--evolution-glow); animation: evo-pulse 2.4s ease-out infinite; }
+@keyframes evo-pulse { 0% { box-shadow: 0 0 0 0 var(--evolution-glow); } 70%, 100% { box-shadow: 0 0 0 9px transparent; } }
+.evo-sum > .lgr-row[data-evok] { grid-column: auto; position: relative; overflow: hidden; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 4px; margin: 0; padding: 11px 12px 11px 14px; border: 1px solid var(--border); border-radius: 16px; background: rgba(255,255,255,.03); }
+.evo-sum > .lgr-row[data-evok="now"], .evo-sum > .lgr-row[data-evok="miss"] { grid-column: 1 / -1; }
+.evo-sum > .lgr-row[data-evok]::before { content: ''; position: absolute; inset-block: 10px; inset-inline-start: 0; width: 2px; border-radius: 0 2px 2px 0; background: var(--evolution-accent); opacity: .55; }
+.evo-sum .lgr-row[data-evok] .lgr-k { flex: none; font-size: 10px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: var(--evolution-ink); }
+.evo-sum .lgr-row[data-evok] .lgr-v { max-width: none; text-align: start; font-weight: 650; font-size: 13.5px; line-height: 1.42; }
+.evo-sum .lgr-row[data-evok="now"] .lgr-v { font-size: 16px; font-weight: 800; }
+.evo-sum > .lgr-row[data-evok]:has(.lgr-warn) { border-color: rgba(255,140,110,.5); background: rgba(255,110,80,.09); }
+.evo-sum > .lgr-row[data-evok]:has(.lgr-warn)::before { background: #ff8a6b; }
+.evo-sum .lgr-row[data-evok] .lgr-v.lgr-warn { color: var(--text); }
+.evo-mode { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 4px 0 2px; padding: 4px; border: 1px solid var(--border); border-radius: 16px; background: rgba(0,0,0,.22); }
+.evo-pg-btn.evo-mode-opt { min-height: 46px; padding: 8px 4px; text-align: center; border-color: transparent; background: transparent; }
+.evo-mode-opt b { display: block; font-size: 12.5px; font-weight: 750; line-height: 1.25; overflow-wrap: break-word; }
+.evo-pg-btn.evo-mode-opt small { display: none; }
+.evo-mode-opt[aria-checked="true"] { border-color: var(--evolution-rim); background: var(--evolution-tint-strong);
+  box-shadow: none; }
+.evo-mode-sub { grid-column: 1 / -1; padding: 4px 8px 2px; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
+@media (prefers-reduced-motion: reduce) { .evo-sum > .lgr-sec-t::before { animation: none; } }
+html[data-asb-theme="light"] .evo-mode { background: rgba(16,24,32,.04); }
+html[data-asb-theme="light"] .evo-pg-btn.evo-mode-opt { background: transparent; }
+html[data-asb-theme="light"] .evo-mode-opt[aria-checked="true"] { background: #fff; box-shadow: 0 1px 3px rgba(16,24,32,.12); }
+.evo-ask { margin: 10px 0 2px; padding: 10px; border-radius: 12px; border: 1px solid var(--evolution-rim); background: var(--evolution-tint); }
 .evo-ask-t { font-size: 14px; font-weight: 750; line-height: 1.35; color: var(--evolution-ink); overflow-wrap: break-word; }
 .evo-ask-v { margin-top: 3px; font-size: 12px; color: var(--text-secondary); overflow-wrap: break-word; }
 .evo-ask-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 8px; }
@@ -4858,14 +4825,7 @@ html[data-asb-theme="light"] .kernel-state.bad { color:#b3261e; }
    * It also matches the reset dialog, which was already centred, so the two no longer
    * behave differently for no visible reason. */
   -webkit-backdrop-filter:none; backdrop-filter:none;
-  align-items: center; justify-content: center; box-sizing: border-box; /* Bottom gap must clear the gesture bar AND leave the corners visible.
-     *
-     * max(14px, inset) returns the inset alone on a phone with a gesture bar - about 14px
-     * there too - so the sheet sat right on the system pill with its rounded corners in
-     * the last few pixels of the screen. The curve was drawn but had nowhere to be seen,
-     * which reads as a square edge that lost its gradient.
-     *
-     * Adding the two instead of taking the larger keeps a real gap below the corner. */
+  align-items: center; justify-content: center; box-sizing: border-box;
     padding: 0 max(14px, env(safe-area-inset-right, 0px))
              calc(16px + env(safe-area-inset-bottom, 0px))
              max(14px, env(safe-area-inset-left, 0px)); background: rgba(0,0,0,.68); backdrop-filter: blur(5px); }
@@ -4888,6 +4848,15 @@ html[data-asb-theme="light"] .kernel-state.bad { color:#b3261e; }
 .cfg-profile-title { color:#f4f6f7; font-size:18px; font-weight:800; min-width:0; overflow-wrap:anywhere; }
 .cfg-profile-close { flex:0 0 auto; width:34px; height:34px; border-radius:50%; color:#c8d0d2; border:1px solid rgba(255,255,255,.16); background:#050707; font-size:20px; }
 .cfg-profile-close:disabled { opacity:.45; cursor:wait; }
+.thm-top { display:flex; gap:16px; align-items:center; } .thm-ph { flex:0 0 108px; } .thm-side { min-width:0; }
+.thm-big { font-size:46px; font-weight:800; line-height:1; } .thm-sub { color:#9aa4a6; font-size:13px; margin-top:4px; }
+.thm-pill { display:inline-block; margin-top:8px; padding:3px 10px; border-radius:99px; font-size:12px; font-weight:700; background:rgba(53,187,153,.16); color:#5fe0bd; }
+.thm-pill.is-w { background:rgba(255,176,32,.16); color:#ffc35a; } .thm-pill.is-b { background:rgba(255,80,80,.16); color:#ff7a7a; }
+.thm-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:8px; margin:14px 0 4px; }
+.thm-t { padding:9px 10px; border-radius:14px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.08); font-size:12px; color:#aab3b5; }
+.thm-t b { display:block; font-size:20px; color:#f4f6f7; } .thm-t i { display:block; height:4px; border-radius:2px; margin-top:6px; }
+.thm-chips span { display:inline-block; margin:0 6px 6px 0; padding:3px 8px; border-radius:9px; background:rgba(255,120,60,.14); color:#ffb08a; font-size:12px; overflow-wrap:anywhere; }
+.thm-h { font-size:13px; font-weight:700; color:#cfd6d8; margin:12px 0 6px; } .thm-spark svg { width:100%; height:46px; display:block; }
 .cfg-profile-copy { color:rgba(231,234,238,.62); font-size:12px; line-height:1.42; margin:0 0 13px; }
 .cfg-profile-name { display:block; width:100%; box-sizing:border-box; min-height:45px; padding:11px 12px; color:#f5f7f7; background:#000; border:1px solid rgba(44,214,173,.28); border-radius:12px; outline:none; font:inherit; }
 .cfg-profile-name:focus { border-color:#2cd6ad; box-shadow:0 0 0 3px rgba(44,214,173,.12); }
@@ -5126,18 +5095,7 @@ html[data-asb-theme="light"] .cfg-profile-folder { color:var(--text) !important;
 .cfg-search      { flex: 1 1 auto; min-width: 0; width: 100%; }
 #cfgActionsRow .cfg-backup { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-/* --- Telegram link at the same height on every page ---------------------------------
- *
- * The other two pages fit the screen, so margin-top:auto puts the link at the bottom of
- * the viewport. The config page does not fit - it has a toolbar, six tiles and three
- * reboot buttons - so the link ended up wherever the content happened to end, and every
- * attempt to fix that by shrinking cards was chasing a moving target: add one setting and
- * it drifts again.
- *
- * Sticky solves it by construction. The link stays at the bottom of the viewport no matter
- * how long the page grows, which is exactly where the other two put it. The background is
- * opaque because content now scrolls underneath it, and the reboot block gets bottom
- * padding so its last button is never left hidden behind the footer. */
+
 /* No page-specific rules for the link at all.
  *
  * Sticky and the extra padding-bottom were both mine, and both moved it: the padding
@@ -5657,20 +5615,6 @@ html[data-asb-theme="light"] .tg-link-sub { color:var(--text-secondary) !importa
    matters here: without it the bar sits under the system gesture pill on every modern
    OnePlus and the middle tab becomes unpressable. */
 .asb-tabbar {
-  /* Floating bar, lifted clear of the bottom edge.
-   *
-   * Edge-to-edge meant the bar and the system pill fought for the same strip: on ROMs
-   * that report the reserved space it worked, on ROMs that report nothing the pill drew
-   * straight through the tab labels, and padding it out left dead space on phones with
-   * no navigation at all. Three outcomes from one layout, and no measurement separates
-   * the last two.
-   *
-   * Lifting the bar sidesteps the question. It sits above the very bottom with rounded
-   * ends, so the strip underneath belongs to the system - a pill lands in empty space
-   * there, and with no navigation the gap simply reads as margin.
-   *
-   * The lift is the reported inset plus a fixed rail. Where the inset is honest the bar
-   * rises further; where it is zero the rail alone is enough to clear a pill. */
   position: fixed;
   left: 12px; right: 12px;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
@@ -5692,15 +5636,6 @@ html[data-asb-theme="light"] .tg-link-sub { color:var(--text-secondary) !importa
    *
    * A near-black with its own slight lift keeps the bar distinct from the page without
    * looking washed out; the light theme keeps --surface, where the wash does its job. */
-  /* Same material as the status pill at the top of the page.
-   *
-   * That pill - profile name, Logs and Channel chips - is the other floating element on
-   * screen, and the two reading as different surfaces made the bar look like it belonged
-   * to a different app. Its teal-to-cyan wash over a dark base is what gives it the thin
-   * green edge; copying both keeps the pair consistent.
-   *
-   * The dark base stays underneath: the wash alone is transparent, and over content
-   * scrolling behind it the tabs would be hard to read. */
   background:
     /* Half the wash of the status pill, over pure black.
      *
@@ -5926,13 +5861,7 @@ html[data-asb-theme="light"] .header .status-row .island-btn { background: rgba(
 .header .island-btn, .header .status-row #cfgBackChip { border-radius: 10px; }
 .header .device-line { letter-spacing: .3px; opacity: .9; }
 
-/* 03.12 (owner): the Logs menu is a sheet like the Configs one, not a small popover hanging off
- * its button. asbToggleLogMenu() gives it the header pill's left edge and width and places it
- * just under the pill, so it lies over the page's cards in their own column; the scrim under it
- * dims the page from the pill down (one tap on it closes the menu). Both are at body level, as
- * the island clips and the menu must work above every page. Opaque: it has to obscure the live
- * metrics under it, in glass mode too. Same surface, radius, shadow, pop-in and item metrics as
- * .cfg-configs-pop. */
+
 .log-menu {
   position: fixed; z-index: 1200;
   box-sizing: border-box; min-width: 0; max-width: none;
@@ -6043,15 +5972,7 @@ html[data-asb-theme="light"] .log-menu-item.is-stopping .log-menu-ico::after { b
    shown in diagnostics, and so a device that has MORE room than the reference is left
    alone (the scale is capped at 1 - blowing the UI up would be its own bug). */
 :root { --asb-ui-scale: 1; }
-/* Applied only when a scale is actually needed - see the JS, which adds the class.
- *
- * zoom is not a no-op at 1 in a Chromium WebView: it establishes a containing block, which
- * changes how position:fixed children resolve and can shift metrics by a pixel here and
- * there. On a phone that needs no scaling that is a change for nothing, and the user of the
- * reference device reported exactly that - close to the original, but not identical.
- *
- * With the property absent unless it is doing work, a device at scale 1 renders byte for
- * byte as it did before any of this existed. */
+
 body.asb-scaled {
   zoom: var(--asb-ui-scale);
 }
@@ -6068,16 +5989,7 @@ html[data-asb-theme="light"] .cfg-profile-sheet {
 }
 
 
-/* Easter egg: ten quick taps on the logo send the saucer flying.
- *
- * Its own element on top of everything rather than the header logo moved around - moving
- * the real one would reflow the header and shift the page under the user's finger.
- * Pointer events off so it never swallows a tap; fixed so page scroll does not drag it.
- *
- * While it flies, the saucer in the header fades out: it reads as the same object having
- * left its nest, and leaving a duplicate sitting in the header spoils that. Only the
- * glyph goes - the ring and glow stay, so the header keeps its shape and nothing moves.
- */
+
 .ufo-fly {
   position: fixed;
   left: 0;
@@ -17594,6 +17506,7 @@ function evokModePick(sec, mode, enabled) {
     b.onclick = function () { evolutionPageMode(m); };
     box.appendChild(b);
   });
+  if (mode) box.appendChild(evoxEl('div', 'evo-mode-sub', T('evok_m_' + mode + '_sub', EVOK_MODE_SUB[mode])));
   sec.appendChild(box);
 }
 function evokSummary(root, g, fresh) {
@@ -19493,6 +19406,7 @@ function camxWhy(r) {
     overlay_blocked: T('camx_why_overlay_blocked', 'the vendor overlay is blocked on this phone'),
     platform_skip: T('camx_why_platform_skip', 'with this root manager on this platform the camera table is swapped only at boot'),
     no_engine: T('camx_why_no_engine', 'the module files for live apply are missing - reinstall the module'),
+    no_table: T('camx_why_no_table', 'this phone has no camera tone table to change, so the camera stays stock'),
     no_bind: T('camx_why_no_bind', 'the camera table is not mounted in this boot - the module mounts it at boot'),
     no_payload: T('camx_why_no_payload', 'the mounted copy of the camera table is missing'),
     no_stock_base: T('camx_why_no_stock_base', 'no factory copy of the camera table is saved yet'),
@@ -19506,6 +19420,7 @@ function camxVerdict() {
   const g = _camx.grade;
   if (_camx.busy) return { kind: 'run', chip: T('camx_chip_applying', 'Applying…'), text: T('camx_st_applying', 'Applying to the camera…') };
   if (!g) return { kind: 'unknown', chip: T('soter_chip_unknown', 'Unknown'), text: T('camx_st_checking', 'Checking how this phone applies camera changes…') };
+  if (g.reason === 'no_table' || g.why === 'no_table') return { kind: 'na', chip: T('camx_chip_na', 'Not on this phone'), text: T('camx_st_na', 'This phone has no camera tone table (conf_tuning_params.json): styles and the five sliders cannot change its photos, and a reboot does not change that. The camera stays stock.') };
   if (g.reason === 'feature_off') return { kind: 'off', chip: T('ct_chip_off', 'Off'), text: T('camx_st_off', 'Camera processing is off in the module features: styles are saved but not applied.') };
   const pending = camxPendingAny();
   if (g.peek === '1') return { kind: 'peek', chip: T('camx_chip_peek', 'Stock'), text: bfxT('camx_st_peek', 'Factory processing for {s} s: take the photo now, then your style returns by itself.', { s: Math.max(0, _camx.left | 0) }) };
@@ -19525,6 +19440,7 @@ function camxRowBadge(badge) {
   const v = camxVerdict();
   if (v.kind === 'applied' && camxLiveRoute()) { badge.className = 'cfg-status good'; badge.textContent = T('camx_badge_applied', 'applied to the camera'); badge.title = ''; }
   else if (v.kind === 'waiting') { badge.className = 'cfg-status na'; badge.textContent = T('camx_badge_waiting', 'after the camera closes'); badge.title = ''; }
+  else if (v.kind === 'na') { badge.className = 'cfg-status na'; badge.textContent = T('camx_chip_na', 'Not on this phone'); badge.title = ''; }
 }
 function camxBadgeSync() {
   if (typeof document === 'undefined' || !document.querySelectorAll) return;
@@ -19710,9 +19626,10 @@ function camxStylePaint() {
   if (st) { st.className = 'camx-status is-' + v.kind; st.textContent = v.text; }
   const cur = camxCur();
   const same = function (a) { return a.every(function (n, i) { return n === cur[i]; }); };
-  const grid = _el('camxStyles');
+  const grid = _el('camxStyles'), na = v.kind === 'na';
+  const svRow = _el('camxSaveRow'); if (svRow) svRow.hidden = na;
   if (grid) {
-    grid.textContent = '';
+    grid.textContent = ''; grid.hidden = na;
     CAMX_STYLES.forEach(function (s) {
       const tx = camxStyleText(s[0]);
       camxTile(grid, tx[0], tx[1], s[1], same(s[1]), function () { camxApplyStyle(s[1], tx[0]); });
@@ -19751,7 +19668,7 @@ function cfgRenderCameraStyleCard(list) {
   kernelMoreBlock(card, 'camxStyleCard', [bfxEl('div', 'bfx-desc', T('camx_style_desc', 'A style moves only the five processing sliders below. When this phone allows it, ASB swaps the camera table at once and restarts the camera service while the camera is closed; nothing is restarted under an open viewfinder. Otherwise the change waits for a reboot and the status line says why. Stock for 90 seconds shows the factory processing for one comparison photo.'))]);
   const st = bfxEl('div', 'camx-status is-unknown'); st.id = 'camxStatus'; st.setAttribute('role', 'status'); st.setAttribute('aria-live', 'polite'); card.appendChild(st);
   const grid = bfxEl('div', 'camx-styles'); grid.id = 'camxStyles'; card.appendChild(grid);
-  const sv = bfxEl('div', 'camx-save');
+  const sv = bfxEl('div', 'camx-save'); sv.id = 'camxSaveRow';
   const inp = bfxEl('input', 'kernel-input'); inp.id = 'camxName'; inp.type = 'text'; inp.maxLength = 24;
   inp.setAttribute('placeholder', T('camx_save_placeholder', 'Name for the current sliders'));
   inp.setAttribute('aria-label', T('camx_save_placeholder', 'Name for the current sliders'));
@@ -28972,6 +28889,95 @@ const DEVICE_KERNEL_FEATURE_ORDER = [
   'wakeup_blocker', 'wakeup_blocker_rules', 'wakeup_blocker_blocked_events',
   'nomount', 'nomount_version'
 ];
+const THM_CMD = '{ for z in /sys/class/thermal/thermal_zone*; do read t < $z/temp && echo "Z|$(cat $z/type)|$t"; done; for c in /sys/class/thermal/cooling_device*; do read s < $c/cur_state; [ "$s" -gt 0 ] && echo "C|$(cat $c/type)|$s|$(cat $c/max_state)"; done; echo "B|$(cat /sys/class/power_supply/battery/temp)"; dumpsys thermalservice | grep -m1 "Thermal Status"; } 2>/dev/null';
+const THM_CAT = [['cpu', /cpu|apc|silver|gold|prime/, 50, 50, 'CPU'], ['gpu', /gpu/, 68, 62, 'GPU'], ['npu', /nsp|npu|cdsp/, 32, 62, 'NPU'],
+  ['modem', /mdm|modem|pa[-_]|sdr|mmw|qtm|wlan/, 52, 20, 'Modem & radio'], ['cam', /cam/, 26, 24, 'Camera'], ['ddr', /ddr|aoss|mem/, 50, 78, 'Memory'],
+  ['bat', /batt/, 50, 122, 'Battery'], ['chg', /charg|usb|chg|smb/, 50, 172, 'Charging'], ['skin', /skin|shell|quiet|xo|therm|board|ambient/, 50, 150, 'Body']];
+function thmParse(out) {
+  const d = { cat: {}, cool: [], st: -1 };
+  String(out || '').split('\n').forEach(function (l) {
+    const f = l.split('|');
+    if (f[0] === 'Z') {
+      let v = +f[2]; v = v >= 1000 ? v / 1000 : v > 200 ? v / 10 : v;
+      const ty = String(f[1]).toLowerCase(), c = THM_CAT.find(function (x) { return x[1].test(ty); });
+      if (c && v > -20 && v < 130) { const e = d.cat[c[0]] || (d.cat[c[0]] = { t: -99, n: 0, z: '' }); e.n++; if (v > e.t) { e.t = v; e.z = ty; } }
+    } else if (f[0] === 'C' && d.cool.length < 8) d.cool.push(f[1] + ' ' + f[2] + '/' + f[3]);
+    else if (f[0] === 'B' && +f[1]) { const e = d.cat.bat || (d.cat.bat = { t: -99, n: 0, z: 'battery' }); e.t = Math.max(e.t, +f[1] / 10); e.n = e.n || 1; }
+    else { const m = /Thermal Status:\s*(\d)/.exec(l); if (m) d.st = +m[1]; }
+  });
+  return d;
+}
+function thmCol(t) { return 'hsl(' + Math.round(Math.max(0, Math.min(200, 200 - (t - 25) * 5.7))) + ' 88% 56%)'; }
+function thmSvg(d) {
+  let g = '';
+  THM_CAT.forEach(function (c) {
+    const e = d.cat[c[0]]; if (!e || c[0] === 'skin') return;
+    g += '<circle cx="' + c[2] + '" cy="' + c[3] + '" r="' + Math.round(Math.max(8, Math.min(26, 6 + (e.t - 25) * .6))) + '" fill="' + thmCol(e.t) + '" opacity=".85" filter="url(#thmB)"/>'
+      + '<text x="' + c[2] + '" y="' + (c[3] + 3) + '" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">' + Math.round(e.t) + '</text>';
+  });
+  const sk = d.cat.skin ? thmCol(d.cat.skin.t) : '#2a3133';
+  return '<svg viewBox="0 0 100 190" aria-hidden="true"><defs><filter id="thmB" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter></defs>'
+    + '<rect x="3" y="3" width="94" height="184" rx="18" fill="' + sk + '" fill-opacity=".14" stroke="' + sk + '" stroke-opacity=".7" stroke-width="2"/>'
+    + '<rect x="14" y="12" width="26" height="30" rx="9" fill="none" stroke="#fff" stroke-opacity=".25"/>' + g + '</svg>';
+}
+function thmRender(m, d) {
+  const b = m.querySelector('.thm-body'); b.textContent = '';
+  const keys = THM_CAT.filter(function (c) { return d.cat[c[0]]; });
+  if (!keys.length) { b.appendChild(bfxEl('div', 'bfx-note', T('thm_empty', 'The phone did not expose thermal sensors to this read.'))); return; }
+  const hot = keys.reduce(function (a, c) { return d.cat[c[0]].t > d.cat[a[0]].t ? c : a; });
+  const top = bfxEl('div', 'thm-top'), ph = bfxEl('div', 'thm-ph'); ph.innerHTML = thmSvg(d); top.appendChild(ph);
+  const side = bfxEl('div', 'thm-side');
+  const big = bfxEl('div', 'thm-big', Math.round(d.cat[hot[0]].t) + '°'); big.style.color = thmCol(d.cat[hot[0]].t); side.appendChild(big);
+  side.appendChild(bfxEl('div', 'thm-sub', T('thm_hot', 'Hottest point: {z}').replace('{z}', T('thm_c_' + hot[0], hot[4]))));
+  const temps = keys.map(function (c) { return d.cat[c[0]].t; });
+  side.appendChild(bfxEl('div', 'thm-sub', T('thm_spread', 'Spread across the phone: {d}°').replace('{d}', Math.round(Math.max.apply(0, temps) - Math.min.apply(0, temps)))));
+  if (d.st >= 0) side.appendChild(bfxEl('div', 'thm-pill' + (d.st >= 3 ? ' is-b' : d.st >= 1 ? ' is-w' : ''), T('thm_android', 'Android') + ': ' + T('thm_s' + d.st, ['None', 'Light', 'Moderate', 'Severe', 'Critical', 'Emergency', 'Shutdown'][d.st])));
+  top.appendChild(side); b.appendChild(top);
+  const grid = bfxEl('div', 'thm-grid');
+  keys.forEach(function (c) {
+    const e = d.cat[c[0]], t = bfxEl('div', 'thm-t');
+    t.appendChild(bfxEl('span', '', T('thm_c_' + c[0], c[4]))); t.appendChild(bfxEl('b', '', e.t.toFixed(1) + '°'));
+    t.appendChild(bfxEl('small', '', T('thm_n', '{n} sensors').replace('{n}', e.n)));
+    const bar = bfxEl('i', ''); bar.style.background = 'linear-gradient(90deg,' + thmCol(25) + ',' + thmCol(e.t) + ')'; bar.style.width = Math.max(8, Math.min(100, (e.t - 20) * 2)) + '%'; t.appendChild(bar);
+    grid.appendChild(t);
+  });
+  b.appendChild(grid);
+  b.appendChild(bfxEl('div', 'thm-h', d.cool.length ? T('thm_thr', 'Cooling limits active now') : T('thm_none', 'No cooling limit is active now')));
+  if (d.cool.length) { const ch = bfxEl('div', 'thm-chips'); d.cool.forEach(function (x) { ch.appendChild(bfxEl('span', '', x)); }); b.appendChild(ch); }
+  if (typeof lviHistLoad === 'function') lviHistLoad();
+  const h = ((typeof _lviHist !== 'undefined' && _lviHist[_selectedProfile + ':cpu']) || []).filter(function (x) { return Date.now() - x.t < 432e5 && +x.n > 0; });
+  if (h.length > 2) {
+    const n = h.map(function (x) { return +x.n; }), lo = Math.min.apply(0, n), hi = Math.max.apply(0, n), t0 = h[0].t, sp = Math.max(1, h[h.length - 1].t - t0);
+    b.appendChild(bfxEl('div', 'thm-h', T('thm_trend', 'CPU over the last 12 h: {lo}–{hi}°').replace('{lo}', Math.round(lo)).replace('{hi}', Math.round(hi))));
+    const sv = bfxEl('div', 'thm-spark');
+    sv.innerHTML = '<svg viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="' + thmCol(hi) + '" stroke-width="2" points="'
+      + h.map(function (x) { return Math.round((x.t - t0) / sp * 300) + ',' + Math.round(42 - (x.n - lo) / Math.max(1, hi - lo) * 38); }).join(' ') + '"/></svg>';
+    b.appendChild(sv);
+  }
+  b.appendChild(bfxEl('div', 'bfx-note', T('thm_note', 'Read once when this window opened. ASB only reads here: the phone’s own thermal limits stay in charge.')));
+  const mon = bfxEl('button', 'bfx-btn bfx-secondary', T('thm_monitor', 'Open Monitor')); mon.type = 'button';
+  mon.onclick = function () { thmClose(); if (typeof _liveOpen === 'undefined' || !_liveOpen) openLivePage(); }; b.appendChild(mon);
+}
+function thmClose() { const m = _el('thmModal'); if (m) { m.hidden = true; m.setAttribute('aria-hidden', 'true'); } navSyncSoon(); }
+async function thmOpen() {
+  let m = _el('thmModal');
+  if (!m) {
+    m = bfxEl('div', 'cfg-profile-modal'); m.id = 'thmModal';
+    const sh = bfxEl('div', 'cfg-profile-sheet thm-sheet'); sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', 'thmTitle');
+    const hd = bfxEl('div', 'cfg-profile-head'), ti = bfxEl('div', 'cfg-profile-title', T('thm_title', 'Thermal map')); ti.id = 'thmTitle'; hd.appendChild(ti);
+    const x = bfxEl('button', 'cfg-profile-close', '×'); x.type = 'button'; x.setAttribute('aria-label', T('kernel_wb_close', 'Close')); x.onclick = thmClose; hd.appendChild(x);
+    sh.appendChild(hd); sh.appendChild(bfxEl('div', 'thm-body')); m.appendChild(sh);
+    m.onclick = function (ev) { if (ev.target === m) thmClose(); };
+    m.onkeydown = function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); thmClose(); } };
+    document.body.appendChild(m);
+  }
+  m.hidden = false; m.setAttribute('aria-hidden', 'false'); navSyncSoon();
+  const b = m.querySelector('.thm-body'); b.textContent = ''; b.appendChild(bfxEl('div', 'bfx-note', T('thm_reading', 'Reading the sensors…')));
+  m.querySelector('.cfg-profile-close').focus();
+  let r = null;
+  try { r = await runBatch([['thm', THM_CMD]], { spawn: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  if (!m.hidden) thmRender(m, thmParse(r && r.thm ? r.thm.stdout : ''));
+}
 function parseDeviceInfo(txt) {
   const d = { sections: Object.create(null), count: 0, malformed: 0 };
   String(txt || '').split(/\r?\n/).forEach(function (line) {
@@ -29683,6 +29689,9 @@ function zygiskHeaderInit() {
    * guards) and shares zygiskHeaderRefresh's single flight and sequence check; no timer repeats. */
   zygiskHeaderRefreshLazy();
 }
+/* test53 (owner): the header temperature opens a thermal map of the whole phone. One read-only
+ * shell when it opens (zones, active cooling limits, Android status, battery), no timer; the
+ * CPU trend is Monitor's saved history. Nothing here writes or moves a vendor limit. */
 /* test50 (owner, 04.12): the meta capsule's fourth segment - the CPU temperature at a glance
  * (the charge is already in the status bar, so it stays out). It reads nothing itself: the home
  * pass and Monitor (pollLive) and the Stock ROM snapshot hand over what they already read.
@@ -29700,12 +29709,12 @@ function hdrVitalsPaint() {
   if (typeof document === 'undefined' || !document.querySelectorAll) return;
   const v = _hdrVitals, fresh = v.at > 0 && Date.now() - v.at < 300000;
   const tone = v.t >= 55 ? ' is-bad' : v.t >= 45 ? ' is-mid' : '';
-  const label = T('hdr_vitals_aria', 'CPU %1 - open Monitor').replace('%1', v.t ? v.t + ' °C' : '—');
+  const label = T('hdr_vitals_aria', 'CPU %1 - open the thermal map').replace('%1', v.t ? v.t + ' °C' : '—');
   document.querySelectorAll('.hdr-info').forEach(function (host) {
     let b = host.querySelector('.hdr-vitals');
     if (!b) {
       b = document.createElement('button'); b.type = 'button'; b.className = 'hdr-vitals';
-      b.onclick = function () { if (typeof _liveOpen === 'undefined' || !_liveOpen) openLivePage(); };
+      b.onclick = function () { thmOpen(); };
       b.innerHTML = HDR_TEMP_SVG + '<span class="hdr-vt-t"></span>';
     }
     if (host.lastElementChild !== b) host.appendChild(b);
