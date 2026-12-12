@@ -5000,6 +5000,13 @@ asb_timeline_mark boot_wait_begin
     _ew=0
     while [ ! -s /dev/.asb/smart_lab.txt ] && [ "$_ew" -lt 20 ]; do sleep 30; _ew=$((_ew + 1)); done
     [ -s /dev/.asb/smart_lab.txt ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_evolution.sh" record >/dev/null 2>&1
+    # D12: the autopilot's own accuracy check for a new generation (skipped without autopilot).
+    # Bounded: while the lab's bus probe is still pending, at most 10 more tries a minute apart.
+    _ea=0
+    while [ -s /dev/.asb/smart_lab.txt ] && [ -f "$MODDIR/runtime/asb_evolution_exec.sh" ] && [ "$_ea" -lt 11 ]; do
+      MODDIR="$MODDIR" ASB_EXEC_WAIT_S=0 sh "$MODDIR/runtime/asb_evolution_exec.sh" auto-aa 2>/dev/null | grep -q 'reason=capability_probe_pending' || break
+      _ea=$((_ea + 1)); sleep 60
+    done
   fi
 ) &
 exit 0

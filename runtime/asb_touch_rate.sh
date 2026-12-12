@@ -20,6 +20,11 @@
 # stub nothing is sent. Applied at boot and when the setting changes; no loop, no polling. A game
 # that ends can switch the driver's game mode off again (the phone's own game assistant writes the
 # same node); status and asbdiag show the live level. Higher touch report rates cost battery.
+# D12 (field test52, OnePlus 15, hbp5 touch service): node 26 is not supported there; the HAL does
+# support flags 182 and 184, which newer LineageOS-based trees (AxionOS hardware/oplus) use for high
+# touch polling: 184 HIGH_FRAME_ENABLE ("1"/"0") and 182 REPORT_RATE mode ("3" on, "0" off). Where
+# node 26 is not usable: game = 184 on (or 182 mode 3 when only 182 is there); extreme = both. The
+# mode each node had goes to the ledger (node<N>=<v>) before its first write; off writes them back.
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="$MODDIR/config/governor.conf"
 D="${ASB_TR_DIR:-/data/adb/asb}"
@@ -95,21 +100,70 @@ _usable() {
   case "$_nv" in [0-9]*) return 0 ;; esac
   echo node_unsupported; return 1
 }
+# the whole read-back line of a node (184 reads "high_frame_value: N", with spaces)
+_pl() { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
+# a node's level as ASB writes it: 26 in hex letters (_lvl); 184 0/1 from "high_frame_value:";
+# 182 the decimal mode 0..15; anything else '?'
+_nlvl() {
+  case "$1" in
+    26) _lvl "$2" ;;
+    184) case "$2" in
+        *high_frame_value:*) _x="$(printf '%s' "${2#*high_frame_value:}" | tr -d ' ' | cut -c1)" ;;
+        *) _x="$(printf '%s' "$2" | sed -n 's/^\([01]\).*/\1/p')"; case "$2" in [01][0-9]*) _x='' ;; esac ;;
+      esac
+      case "$_x" in 0|1) echo "$_x" ;; *) echo '?' ;; esac ;;
+    182) _x="$(printf '%s' "$2" | sed -n 's/^\([0-9][0-9]*\).*/\1/p')"
+      case "$_x" in [0-9]|1[0-5]) echo "$_x" ;; *) echo '?' ;; esac ;;
+  esac
+}
+# the newer nodes this HAL supports (182/184): support 1 and a readable level
+_newer() {
+  for _n in 184 182; do
+    [ "$(_pv "node${_n}_support" "$1")" = 1 ] || continue
+    [ "$(_nlvl "$_n" "$(_pl "node$_n" "$1")")" = '?' ] && continue
+    echo "$_n"
+  done
+}
+# the plan for the wanted option: "<node>=<value>" per line, or a reason (exit 1)
+_plan() {
+  _why="$(_usable "$1")" && { echo "26=$(_want_lvl "$2")"; return 0; }
+  [ "$_why" = node_unsupported ] || { echo "$_why"; return 1; }
+  _nw="$(_newer "$1" | tr '\n' ' ')"
+  case "$2:$_nw" in
+    *:) echo node_unsupported; return 1 ;;
+    game:*184*) echo 184=1 ;;
+    game:*) echo 182=3 ;;
+    extreme:*) case "$_nw" in *182*) echo 182=3 ;; esac; case "$_nw" in *184*) echo 184=1 ;; esac ;;
+  esac
+}
 # shellcheck disable=SC2046
-_get() { _j get 26 $(_jars) | sed -n 's/^value=//p' | head -n 1; }
+_get() { _j get "${1:-26}" $(_jars) | sed -n 's/^value=//p' | head -n 1; }
 # shellcheck disable=SC2046
-_set() { _j set 26 "$1" $(_jars) | head -n 1; }
-_ledger() { [ -f "$SAVE" ] && sed -n 's/^node26=\([01bc]\)$/\1/p' "$SAVE" | head -n 1; }
+_set() { _j set "${2:-26}" "$1" $(_jars) | head -n 1; }
+# the ledger: node<N>=<level the phone had>, one line per node ASB wrote
+_ledger() { [ -f "$SAVE" ] && sed -n "s/^node${1:-26}=\([0-9a-c][0-9]\{0,1\}\)$/\1/p" "$SAVE" | head -n 1; }
+_lednodes() { [ -f "$SAVE" ] && grep -E '^node(26|182|184)=[0-9a-c][0-9]?$' "$SAVE" | sed 's/^node//; s/=.*//'; }
+_leddrop() { [ -f "$SAVE" ] && { grep -v "^node$1=" "$SAVE" > "$SAVE.t"; mv -f "$SAVE.t" "$SAVE"; [ -s "$SAVE" ] || rm -f "$SAVE"; }; }
+
+# give back the level of each ledger node not in $1 (a space list of nodes to keep); 0 if all came back
+_giveback() {
+  _rc=0
+  for _n in $(_lednodes); do
+    case " $1 " in *" $_n "*) continue ;; esac
+    _o="$(_ledger "$_n")"
+    _r="$(_set "$_o" "$_n")"
+    _log "restore node$_n=$_o: ${_r:-no answer}"
+    case "$_r" in result=ok*) _leddrop "$_n" ;; *) _rc=1 ;; esac
+  done
+  return $_rc
+}
 
 _restore() {
   [ -s "$SAVE" ] || { echo "result=off"; return 0; }
-  _o="$(_ledger)"
   # a ledger from test50 (method names; that build never found a setter, so it sent nothing)
-  [ -n "$_o" ] || { rm -f "$SAVE"; _log "restore: old ledger without a node level dropped"; echo "result=off"; return 0; }
+  [ -n "$(_lednodes)" ] || { rm -f "$SAVE"; _log "restore: old ledger without a node level dropped"; echo "result=off"; return 0; }
   _ready || { echo "result=helper_missing"; return 1; }
-  _r="$(_set "$_o")"
-  _log "restore node26=$_o: ${_r:-no answer}"
-  case "$_r" in result=ok*) rm -f "$SAVE"; echo "result=off" ;; *) echo "result=partial"; return 1 ;; esac
+  if _giveback ""; then rm -f "$SAVE"; echo "result=off"; else echo "result=partial"; return 1; fi
 }
 
 _apply() {
@@ -117,22 +171,32 @@ _apply() {
   case "$_want" in game|extreme) ;; *) _restore; return $? ;; esac
   _ready || { _log "apply $_want: helper missing"; echo "result=helper_missing"; return 1; }
   _p="$(_probe)"
-  _why="$(_usable "$_p")" || { _log "apply $_want: $_why - nothing sent"; echo "result=$_why"; return 1; }
-  _v="$(_want_lvl "$_want")"
+  _pn="$(_plan "$_p" "$_want")" || { _log "apply $_want: $_pn - nothing sent"; echo "result=$_pn"; return 1; }
+  _keep="$(printf '%s\n' "$_pn" | sed 's/=.*//' | tr '\n' ' ')"
+  # a node an earlier choice wrote and this one does not (extreme -> game) gets its level back
+  _giveback "$_keep"
   mkdir -p "$D" 2>/dev/null
-  # the ledger first: the level the phone had, so off/uninstall gives exactly that back
-  if [ -z "$(_ledger)" ]; then
-    _o="$(_lvl "$(_get)")"
-    case "$_o" in 0|1|b|c) ;; *) _o=0 ;; esac
-    printf 'node26=%s\n' "$_o" > "$SAVE"
+  _ok=1; _sets=''; _rbs=''
+  for _e in $_pn; do
+    _n="${_e%%=*}"; _v="${_e#*=}"
+    # the ledger first: the level the phone had, so off/uninstall gives exactly that back
+    if [ -z "$(_ledger "$_n")" ]; then
+      _o="$(_nlvl "$_n" "$(_get "$_n")")"
+      case "$_n:$_o" in 26:0|26:1|26:b|26:c|184:0|184:1|182:[0-9]|182:1[0-5]) ;; *) _o=0 ;; esac
+      printf 'node%s=%s\n' "$_n" "$_o" >> "$SAVE"
+    fi
+    _r="$(_set "$_v" "$_n")"
+    _rb="$(_nlvl "$_n" "$(_get "$_n")")"
+    _log "apply $_want: node$_n=$_v: ${_r:-no answer} readback=$_rb"
+    case "$_r" in result=ok*) ;; *) _ok=0 ;; esac
+    _sets="$_sets${_sets:+,}$_n:$_v"; _rbs="$_rbs${_rbs:+,}$_n:$_rb"
+  done
+  if [ "$_keep" = "26 " ]; then
+    [ "$_ok" = 1 ] && { echo "result=ok level=$_v readback=$_rb"; return 0; }
+    echo "result=failed level=$_v"; return 1
   fi
-  _r="$(_set "$_v")"
-  _rb="$(_lvl "$(_get)")"
-  _log "apply $_want: node26=$_v: ${_r:-no answer} readback=$_rb"
-  case "$_r" in
-    result=ok*) echo "result=ok level=$_v readback=$_rb"; return 0 ;;
-    *) echo "result=failed level=$_v"; return 1 ;;
-  esac
+  [ "$_ok" = 1 ] && { echo "result=ok nodes=$_sets readback=$_rbs"; return 0; }
+  echo "result=failed nodes=$_sets"; return 1
 }
 
 _status() {
@@ -140,19 +204,30 @@ _status() {
   _ready || { echo "helper=missing"; return 0; }
   _p="$(_probe)"
   printf '%s\n' "$_p" | grep -E '^(stub|service|helper|api)=' | head -n 3
-  _o="$(_ledger)"
-  echo "asb_set=$( [ -n "$_o" ] && echo "node26 (was $_o)" || echo none)"
+  _as=''
+  for _n in $(_lednodes); do _as="$_as${_as:+,}node$_n (was $(_ledger "$_n"))"; done
+  echo "asb_set=${_as:-none}"
   if _usable "$_p" >/dev/null; then
     _lv="$(_get)"
     echo "live=$(_lvl "$_lv") (${_lv:-no answer})"
+  else
+    _lv=''
+    for _n in $(_newer "$_p"); do _lv="$_lv${_lv:+,}$_n:$(_nlvl "$_n" "$(_get "$_n")")"; done
+    [ -z "$_lv" ] || echo "live=$_lv"
   fi
 }
 
 # the tweak check asks the HAL afresh (it runs once per firmware/passport or on "Check again")
 _check() {
   _ready || { echo 'absent|helper_missing'; return 1; }
-  _why="$(_usable "$(_probe fresh)")" || { echo "absent|$_why"; return 1; }
-  echo 'ok|game_switch'
+  _p="$(_probe fresh)"
+  _why="$(_plan "$_p" extreme)" || { echo "absent|$_why"; return 1; }
+  case "$_why" in
+    26=*) echo 'ok|game_switch' ;;
+    *182*184*|*184*182*) echo 'ok|report_rate+high_frame' ;;
+    *184*) echo 'ok|high_frame' ;;
+    *) echo 'ok|report_rate' ;;
+  esac
 }
 
 case "${1:-status}" in

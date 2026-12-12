@@ -29,8 +29,13 @@ import java.util.List;
  * generated stub found on the phone (the real transaction codes and parameter types) and refuses
  * everything else:
  *   - deviceId is always 0 (the main panel);
- *   - nodeFlag must be 26, the game switch;
- *   - a write must be "0", "1", "b" or "c" (b only to give back a level the phone had).
+ *   - nodeFlag 26, the game switch: "0", "1", "b" or "c" (b only to give back a level the phone had);
+ *   - D12 (field test52, OnePlus 15, hbp5 touch service: node 26 answers -1, flags 182 and 184 are
+ *     supported): newer LineageOS-based trees for these phones (AxionOS hardware/oplus,
+ *     OplusTouchConstants.h) switch high touch polling through REPORT_RATE_NODE = 182 (a report-rate
+ *     mode, "3" when on, "0" off) or HIGH_FRAME_ENABLE_NODE = 184 ("1"/"0", read back as
+ *     "high_frame_value: N"). Node 184 takes "0" or "1"; node 182 a decimal mode 0..15 (only to
+ *     write "3" or give back the mode the phone had).
  * Without the stub nothing is ever sent: a guessed transaction code could run any call. initialize()
  * is never called. No phone identifiers are read or printed.
  *
@@ -39,6 +44,7 @@ import java.util.List;
  *                            service=ok|<why> version=<n>
  *                            api=node|none   (the three node calls with exactly these types)
  *                            node26_support=<n>|error  node26=<value>|error   (reads only)
+ *                            node182_support=, node182=, node184_support=, node184= (reads only)
  *                            supported_nodes=<ic:flag=answer,...>|none supported_total=<n>
  *                              (only when node 26 is not supported: support checks only)
  *                            methods=<names> methods_total=<n>
@@ -50,13 +56,19 @@ public final class Touch {
     static final String STUB = "vendor.oplus.hardware.touch.IOplusTouch$Stub";
     static final int DEVICE = 0;
     static final int GAME_SWITCH = 26;
+    static final int REPORT_RATE = 182;
+    static final int HIGH_FRAME = 184;
 
     private Touch() {}
 
-    /* The only node and the only values ASB may write. */
-    static boolean nodeAllowed(int node) { return node == GAME_SWITCH; }
+    /* The only nodes and the only values ASB may write. */
+    static boolean nodeAllowed(int node) { return node == GAME_SWITCH || node == REPORT_RATE || node == HIGH_FRAME; }
     static boolean valueAllowed(int node, String v) {
-        return node == GAME_SWITCH && ("0".equals(v) || "1".equals(v) || "b".equals(v) || "c".equals(v));
+        if (v == null) return false;
+        if (node == GAME_SWITCH) return "0".equals(v) || "1".equals(v) || "b".equals(v) || "c".equals(v);
+        if (node == HIGH_FRAME) return "0".equals(v) || "1".equals(v);
+        if (node == REPORT_RATE) return v.matches("[0-9]|1[0-5]");
+        return false;
     }
 
     /* The stub class: the default class path first, then each jar the shell named. */
@@ -182,7 +194,18 @@ public final class Touch {
                     try { val = show(read(ifc).invoke(h, DEVICE, GAME_SWITCH)); } catch (Throwable t) { val = "error"; }
                     System.out.println("node26_support=" + sup);
                     System.out.println("node26=" + val);
-                    if (node(sup) <= 0) scan(ifc, h);
+                    boolean newer = false;
+                    for (int n : new int[] {REPORT_RATE, HIGH_FRAME}) {
+                        String s2, v2;
+                        try { s2 = show(support(ifc).invoke(h, DEVICE, n)); } catch (Throwable t) { s2 = "error"; }
+                        if (node(s2) == 1) {
+                            newer = true;
+                            try { v2 = show(read(ifc).invoke(h, DEVICE, n)); } catch (Throwable t) { v2 = "error"; }
+                        } else v2 = "-";
+                        System.out.println("node" + n + "_support=" + s2);
+                        System.out.println("node" + n + "=" + v2);
+                    }
+                    if (node(sup) <= 0 && !newer) scan(ifc, h);
                 }
                 List<String> names = new ArrayList<>();
                 for (Method m : ifc.getMethods()) {

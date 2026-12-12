@@ -9503,6 +9503,17 @@ sed -i "s/^\(win|$E2|5|A|0|kept|.*|301|\)0.00|/\16.44|/" "$T/dev/out"
 [ "$(grep -c "^win|$E2|[0-7]|A|0|kept|2400|[5-8][05].0|.*|301|0.00|" "$T/dev/out")" = 7 ] && grep -q "^win|$E2|5|A|0|kept|2400|75.0|.*|301|6.44|" "$T/dev/out" || fail "drift fixture: $(grep "^win|$E2|" "$T/dev/out")"
 out="$(NOW=$((W + 110000)) x status)"
 [ "$(kv "$out" x_aa_state)" = passed ] && [ "$(kv "$out" x_state)" = ready_for_manual_aba ] && [ "$(ctl "$out" start_aba)" = 1:- ] || fail "healthy A/A: $(kv "$out" x_aa_state) $(ctl "$out" start_aba)"
+# D12: a passed A/A of an earlier generation is no "ready for the comparison": the page says an
+# accuracy check is needed and names the part of the key that moved (here the ROM).
+grep -q '^aa_genp=measure=[0-9a-z]*,stack=' "$T/d/exp/state" || fail "the A/A did not keep its generation parts: $(grep aa_genp "$T/d/exp/state")"
+echo 'OnePlus/A/B:16/y' > "$T/rom"; out="$(NOW=$((W + 200000)) x status)"
+[ "$(kv "$out" x_state)" = aa_required ] && [ "$(kv "$out" x_primary_reason)" = generation_mismatch ] && [ "$(kv "$out" x_reasons)" = gen_changed_rom ] \
+  && [ "$(kv "$out" x_gen_changed)" = rom ] || fail "A/A of another ROM: $(kv "$out" x_state) $(kv "$out" x_primary_reason) $(kv "$out" x_reasons) $(kv "$out" x_gen_changed)"
+r="$(NOW=$((W + 200000)) x auto-aa)"; printf '%s\n' "$r" | grep -qx 'reason=not_autopilot' && [ ! -e "$T/dev/pin" ] || fail "auto-aa without the autopilot: $r"
+echo 'OnePlus/A/B:16/x' > "$T/rom"; : > "$T/d/auto"
+r="$(NOW=$((W + 110000)) x auto-aa)"; printf '%s\n' "$r" | grep -qx 'reason=aa_current' && [ ! -e "$T/dev/pin" ] || fail "auto-aa with a current A/A: $r"
+rm -f "$T/d/auto"
+out="$(NOW=$((W + 110000)) x status)"; [ "$(kv "$out" x_state)" = ready_for_manual_aba ] && [ -z "$(kv "$out" x_gen_changed)" ] || fail "back on the A/A's ROM: $(kv "$out" x_state)"
 # --- A/B/A needs an explicit confirmation; the request is the next existing step only.
 r="$(NOW=$((W + 110000)) x start-aba || true)"; printf '%s\n' "$r" | grep -qx 'reason=confirmation_required' || fail "A/B/A without confirmation: $r"
 NOW=$((W + 110000)) x start-aba confirm >/dev/null; E3="$(pinexp)"
