@@ -19484,18 +19484,34 @@ case "$1" in
     echo "stub=found source=classpath"
     if [ "${FK_SVC:-ok}" = ok ]; then echo "service=ok version=2"; else echo "service=no_service"; fi
     echo "api=${FK_API:-node}"
-    if [ "${FK_SVC:-ok}" = ok ] && [ "${FK_API:-node}" = node ]; then
+    if [ "${FK_SVC:-ok}" = ok ] && [ "${FK_API:-node}" = node ] && [ -n "${FK_HBP:-}" ]; then
+      echo "node26_support=-1"; echo "node26=-1"
+      for n in 182 184; do
+        case " $FK_HBP " in *" $n "*) echo "node${n}_support=1"
+          if [ "$n" = 184 ]; then echo "node184=high_frame_support:1, high_frame_value:$(cat "$LVL.184")"; else echo "node182=$(cat "$LVL.182")"; fi ;;
+        *) echo "node${n}_support=-1"; echo "node${n}=-" ;; esac
+      done
+    elif [ "${FK_SVC:-ok}" = ok ] && [ "${FK_API:-node}" = node ]; then
       echo "node26_support=${FK_SUP:-1}"
       echo "node26=${FK_NV:-$(cat "$LVL"), high_frame_support:0, high_frame_value:0}"
     fi
     echo "methods=getInterfaceHash,getInterfaceVersion,initialize,isTouchNodeSupport,touchReadNodeFile,touchWriteNodeFile"
     echo "methods_total=6" ;;
-  get) [ "$2" = 26 ] || { echo "result=refused reason=node_not_allowed"; exit 6; }
-    echo "value=$(cat "$LVL"), high_frame_support:0, high_frame_value:0" ;;
+  get) case "$2" in
+      26) echo "value=$(cat "$LVL"), high_frame_support:0, high_frame_value:0" ;;
+      184) echo "value=high_frame_support:1, high_frame_value:$(cat "$LVL.184")" ;;
+      182) echo "value=$(cat "$LVL.182")" ;;
+      *) echo "result=refused reason=node_not_allowed"; exit 6 ;;
+    esac ;;
   set)
-    [ "$2" = 26 ] || { echo "result=refused reason=node_not_allowed"; exit 6; }
     [ -z "${FK_FAILSET:-}" ] || { echo "result=error reason=RemoteException"; exit 1; }
-    case "$3" in 0|1|b|c) printf '%d\n' "0x$3" > "$LVL" ;; *) echo "result=refused reason=value_not_allowed"; exit 6 ;; esac
+    case "$2:$3" in
+      26:0|26:1|26:b|26:c) printf '%d\n' "0x$3" > "$LVL" ;;
+      184:0|184:1) echo "$3" > "$LVL.184" ;;
+      182:[0-9]|182:1[0-5]) echo "$3" > "$LVL.182" ;;
+      26:*|182:*|184:*) echo "result=refused reason=value_not_allowed"; exit 6 ;;
+      *) echo "result=refused reason=node_not_allowed"; exit 6 ;;
+    esac
     echo "result=ok returned=0" ;;
 esac
 X
@@ -19576,6 +19592,46 @@ cfg game; o="$(tr_ apply)"; [ "$o" = "result=ok level=1 readback=1" ] || f "appl
 head -n 1 "$T/cache/touch_hal" | grep -q '^dex=[0-9]' || f "cache not keyed by the dex"
 reset; tr_ check >/dev/null; grep -q '^probe' "$CALLS" || f "check used the cache"
 tr_ restore >/dev/null
+# D12 (field test52, OnePlus 15 hbp5): node 26 answers -1; flags 182 (report-rate mode) and 184
+# (high frame) are supported. game = 184 on; extreme = 182 mode 3 + 184 on; each node's level goes
+# to the ledger before its first write; extreme -> game gives 182 back; off gives both back.
+rm -rf "$T/cache"; rm -f "$T/d/touch_rate.save"; echo 0 > "$LVL"; echo 0 > "$LVL.184"; echo 2 > "$LVL.182"
+export FK_HBP="182 184"
+cfg game; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok nodes=184:1 readback=184:1" ] || f "hbp game: $o"
+[ "$(sets)" = "set 184 1;" ] || f "hbp game sets: $(sets)"
+[ "$(led)" = node184=0 ] || f "hbp game ledger: $(led)"
+cfg extreme; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok nodes=182:3,184:1 readback=182:3,184:1" ] || f "hbp extreme: $o"
+[ "$(sets)" = "set 182 3;set 184 1;" ] || f "hbp extreme sets: $(sets)"
+[ "$(led | tr '\n' ' ')" = "node184=0 node182=2 " ] || f "hbp extreme ledger: $(led)"
+[ "$(tr_ check)" = 'ok|report_rate+high_frame' ] || f "hbp check: $(tr_ check)"
+s="$(tr_ status | tr '\n' ' ')"
+[ "$s" = "option=extreme stub=found source=classpath service=ok version=2 api=node asb_set=node184 (was 0),node182 (was 2) live=184:1,182:3 " ] || f "hbp status: $s"
+cfg game; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok nodes=184:1 readback=184:1" ] || f "hbp extreme->game: $o"
+[ "$(sets)" = "set 2 182;set 184 1;" ] && f "argument order"
+[ "$(sets)" = "set 182 2;set 184 1;" ] || f "hbp extreme->game sets: $(sets)"
+[ "$(cat "$LVL.182")" = 2 ] && [ "$(led)" = node184=0 ] || f "hbp 182 not given back: $(led)"
+cfg extreme; tr_ apply >/dev/null; cfg off; reset
+o="$(tr_ apply)"; [ "$o" = result=off ] || f "hbp off: $o"
+[ "$(sets)" = "set 184 0;set 182 2;" ] || f "hbp off sets: $(sets)"
+[ ! -e "$T/d/touch_rate.save" ] && [ "$(cat "$LVL.184")" = 0 ] && [ "$(cat "$LVL.182")" = 2 ] || f "hbp after off"
+# only 182 there: game = 182 mode 3; a mode that does not read as 0..15 is not usable
+rm -rf "$T/cache"; export FK_HBP=182; cfg game; reset
+o="$(tr_ apply)"; [ "$o" = "result=ok nodes=182:3 readback=182:3" ] || f "hbp 182 only: $o"
+[ "$(tr_ check)" = 'ok|report_rate' ] || f "hbp 182 check: $(tr_ check)"
+tr_ restore >/dev/null; [ "$(cat "$LVL.182")" = 2 ] || f "hbp 182 restore"
+rm -rf "$T/cache"; echo 240Hz > "$LVL.182"; reset
+o="$(tr_ apply)"; [ "$o" = result=node_unsupported ] && [ -z "$(sets)" ] || f "hbp unreadable mode: $o $(sets)"
+# a failed write keeps that node's ledger line for the next off
+rm -rf "$T/cache"; echo 0 > "$LVL.184"; export FK_HBP=184; cfg game
+o="$(FK_FAILSET=1 tr_ apply)"; [ "$o" = "result=failed nodes=184:1" ] && [ "$(led)" = node184=0 ] || f "hbp failing write: $o $(led)"
+tr_ restore >/dev/null; [ ! -e "$T/d/touch_rate.save" ] || f "hbp restore after failure"
+grep '^set ' "$CALLS" | grep -Evq '^set (26 [01bc]|184 [01]|182 ([0-9]|1[0-5]))$' && f "a write outside the whitelist: $(sets)"
+mkdir -p "$T/ro"; : > "$T/ro/svc"
+printf 'dex=1\nstub=found source=x\nservice=ok version=2\napi=node\nnode26_support=-1\nnode26=-1\nnode182_support=1\nnode182=2\nnode184_support=1\nnode184=high_frame_support:1, high_frame_value:0\nmethods_total=6\n' > "$T/ro/th2"
+unset FK_HBP
 # check / status / readouts E6i
 rm -rf "$T/cache"; echo 0 > "$LVL"
 [ "$(tr_ check)" = 'ok|game_switch' ] || f "check: $(tr_ check)"
@@ -19596,6 +19652,7 @@ o="$(e6i "$T/cache/touch_hal")"
 [ "$(e6i "$T/nothing")" = 's5|E6i|probe=not_run' ] || f "E6i without a probe: $(e6i "$T/nothing")"
 printf 'dex=1\nstub=found source=x\nservice=ok version=2\napi=node\nnode26_support=-1\nnode26=-1\nsupported_nodes=0:5=1,1:3=0\nmethods_total=6\n' > "$T/ro/th"
 e6i "$T/ro/th" | grep -q '|support=-1|node26=-1|.*|nodes=0:5=1,1:3=0$' || f "E6i node list: $(e6i "$T/ro/th")"
+e6i "$T/ro/th2" | grep -q '|names=none|n182=1/2|n184=1/high_frame_support:1,high_frame_value:0$' || f "E6i 182/184: $(e6i "$T/ro/th2")"
 tr_ restore >/dev/null
 # the Java part on a host JVM: fake android.os + a fake maker stub (V1 shape from field test50)
 if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
@@ -19623,6 +19680,7 @@ public interface IOplusTouch {
         public int initialize() { log("initialize"); return 0; }
         public int isTouchNodeSupport(int d, int n) {
           log("support " + d + " " + n);
+          if (System.getenv("FK_HBP") != null) return (d == 0 && (n == 182 || n == 184)) ? 1 : -1;
           if (System.getenv("FK_NOSUP26") == null) return 1;
           return (d == 0 && (n == 5 || n == 192)) ? 1 : (d == 1 && n == 3) ? 0 : -1;
         }
@@ -19643,8 +19701,8 @@ X
     jc() { grep '^CALL ' "$J/calls" | tr '\n' ';'; }
     : > "$J/calls"
     p="$(jt probe | tr '\n' ' ')"
-    [ "$p" = "stub=found source=classpath service=ok version=2 api=node node26_support=1 node26=12, high_frame_support:0 methods=getInterfaceHash,getInterfaceVersion,initialize,isTouchNodeSupport,touchReadNodeFile,touchWriteNodeFile methods_total=6 rc=0 " ] || f "java probe: $p"
-    [ "$(jc)" = "CALL support 0 26;CALL read 0 26;" ] || f "java probe calls: $(jc)"
+    [ "$p" = "stub=found source=classpath service=ok version=2 api=node node26_support=1 node26=12, high_frame_support:0 node182_support=1 node182=12, high_frame_support:0 node184_support=1 node184=12, high_frame_support:0 methods=getInterfaceHash,getInterfaceVersion,initialize,isTouchNodeSupport,touchReadNodeFile,touchWriteNodeFile methods_total=6 rc=0 " ] || f "java probe: $p"
+    [ "$(jc)" = "CALL support 0 26;CALL read 0 26;CALL support 0 182;CALL read 0 182;CALL support 0 184;CALL read 0 184;" ] || f "java probe calls: $(jc)"
     : > "$J/calls"
     [ "$(jt set 26 1 | tr '\n' ' ')" = "result=ok returned=0 rc=0 " ] || f "java set 1"
     [ "$(jt set 26 c | head -n 1)" = "result=ok returned=0" ] || f "java set c"
@@ -19652,19 +19710,28 @@ X
     for bad in 2 12 C 01 '1;x' '' -1; do
       [ "$(jt set 26 "$bad" | tr '\n' ' ')" = "result=refused reason=value_not_allowed rc=6 " ] || f "java value '$bad'"
     done
-    for bad in 1 21 192 0 x; do
+    [ "$(jt set 184 1 | head -n 1)" = "result=ok returned=0" ] && [ "$(jt set 182 3 | head -n 1)" = "result=ok returned=0" ] && [ "$(jt set 182 15 | head -n 1)" = "result=ok returned=0" ] || f "java 182/184 writes"
+    for bad in 184:2 184:b 184:c 182:16 182:03 182:b 182:-1 '182:3;x' 26:3; do
+      [ "$(jt set "${bad%%:*}" "${bad#*:}" | head -n 1)" = "result=refused reason=value_not_allowed" ] || f "java value '$bad'"
+    done
+    for bad in 1 21 192 0 x 183 185 181; do
       [ "$(jt set "$bad" 1 | tr '\n' ' ')" = "result=refused reason=node_not_allowed rc=6 " ] || f "java node '$bad'"
     done
     [ "$(jt get 26 | head -n 1)" = "value=12, high_frame_support:0" ] || f "java get"
     [ "$(jt get 1 | head -n 1)" = "result=refused reason=node_not_allowed" ] || f "java get of another node"
     [ "$(jt initialize | tr '\n' ' ')" = "result=bad_request rc=2 " ] || f "java other mode"
-    [ "$(jc)" = "CALL write 0 26 1;CALL write 0 26 c;CALL write 0 26 0;CALL read 0 26;" ] || f "java calls: $(jc)"
+    [ "$(jc)" = "CALL write 0 26 1;CALL write 0 26 c;CALL write 0 26 0;CALL write 0 184 1;CALL write 0 182 3;CALL write 0 182 15;CALL read 0 26;" ] || f "java calls: $(jc)"
     grep -q '^CALL initialize' "$J/calls" && f "java called initialize"
     # node 26 unsupported (field test51): support checks over ICs 0-1 and flags 0-255, no read or write
     : > "$J/calls"
     p="$(FK_NOSUP26=1 jt probe | grep -E '^(node26_support|supported_)' | tr '\n' ' ')"
     [ "$p" = "node26_support=-1 supported_nodes=0:5=1,0:192=1,1:3=0 supported_total=3 scan_errors=0 " ] || f "java node scan: $p"
-    [ "$(grep -c '^CALL support' "$J/calls")" = 513 ] || f "java node scan count: $(grep -c '^CALL support' "$J/calls")"
+    [ "$(grep -c '^CALL support' "$J/calls")" = 515 ] || f "java node scan count: $(grep -c '^CALL support' "$J/calls")"
+    : > "$J/calls"
+    p="$(FK_HBP=1 jt probe | grep -E '^(node|supported_)' | tr '\n' ' ')"
+    [ "$p" = "node26_support=-1 node26=12, high_frame_support:0 node182_support=1 node182=12, high_frame_support:0 node184_support=1 node184=12, high_frame_support:0 " ] || f "java hbp probe: $p"
+    [ "$(grep -c '^CALL support' "$J/calls")" = 3 ] || f "java hbp probe scanned"
+    : > "$J/calls"
     grep '^CALL ' "$J/calls" | grep -Evq '^CALL (support [01] [0-9]+|read 0 26)$' && f "java node scan called more than support checks: $(jc)"
     [ "$(FK_NOSVC=1 jt probe | sed -n '2,3p' | tr '\n' ' ')" = "service=no_service api=node " ] || f "java no service"
     FK_NOSVC=1 jt probe | grep -q '^node26' && f "java read a node without the service"
@@ -19716,7 +19783,7 @@ for p in files:
     if p.stem != 'en':
         assert c['name'] != en['cfg']['touch_report_rate']['name'] and c['desc'] != en['cfg']['touch_report_rate']['desc'], p.name
 P
-[ "$fail" = 0 ] && echo "PASS touch rate: off sends nothing; game/extreme write only node 26 (1 / c) through the stub; the phone's own level is kept first and written back, kept on failure; a test50 ledger is dropped; no stub/service/helper/node API/support sends nothing; a probe without the service is not cached; status/check/E6i; the Java whitelist allows only the three node calls, node 26 and 0/1/b/c, never initialize; WebUI, passport, governor, 13 languages, boot, uninstall and workflows carry it"
+[ "$fail" = 0 ] && echo "PASS touch rate: off sends nothing; game/extreme write node 26 (1 / c) through the stub, or on a HAL without node 26 (OnePlus 15 hbp5) node 184 on / node 182 mode 3 + 184 with a per-node ledger, extreme->game gives 182 back; the phone's own level is kept first and written back, kept on failure; a test50 ledger is dropped; no stub/service/helper/node API/support sends nothing; a probe without the service is not cached; status/check/E6i; the Java whitelist allows only the three node calls, node 26 and 0/1/b/c, never initialize; WebUI, passport, governor, 13 languages, boot, uninstall and workflows carry it"
 exit "$fail"
 )
 

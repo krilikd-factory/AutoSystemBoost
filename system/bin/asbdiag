@@ -53,7 +53,22 @@ fi
 WARNN=0
 P()  { case "$1" in '  [WARN]'*) WARNN=$((WARNN+1)) ;; esac; printf '%s\n' "$1"; [ -n "$OUT1" ] && printf '%s\n' "$1" >> "$OUT1"; [ -n "$OUT2" ] && printf '%s\n' "$1" >> "$OUT2"; return 0; }
 HR() { P "----------------------------------------------------------------"; }
-SEC(){ P ""; P "================================================================"; P " $1"; P "================================================================"; }
+# D12: per-section wall time, so a slow report names its slow sections. mksh's EPOCHREALTIME
+# costs no fork; arithmetic stays relative to the start second (mksh integers are 32-bit).
+_ms_now() {
+  case "${EPOCHREALTIME:-}" in
+    *[.,]*) _s="${EPOCHREALTIME%[.,]*}"; _f="${EPOCHREALTIME#*[.,]}000"; _f="${_f%"${_f#???}"}" ;;
+    *) _s="$(date +%s 2>/dev/null)"; _f=000 ;;
+  esac
+  case "$_s" in ''|*[!0-9]*) _s=0 ;; esac
+  [ -n "${_SEC_S0:-}" ] || _SEC_S0=$_s
+  while case "$_f" in 0?*) true ;; *) false ;; esac; do _f="${_f#0}"; done
+  _MS=$(( (_s - _SEC_S0) * 1000 + _f ))
+}
+_sec_mark() { _ms_now; [ -n "${_SEC_CUR:-}" ] && _SEC_T="${_SEC_T:-}$((_MS - _SEC_MS)) ${_SEC_CUR}
+"; _SEC_MS=$_MS; }
+_ms_now; _SEC_MS=$_MS; _SEC_CUR="start (environment, config)"
+SEC(){ _sec_mark; _SEC_CUR="$(printf '%s' "$1" | cut -c1-60)"; P ""; P "================================================================"; P " $1"; P "================================================================"; }
 
 # The /my_product bind owners (asb_ltpo_apply.sh, asb_mmfeed_apply.sh) mount in init's
 # namespace (nsenter -t 1 -m), where the display and feedback services read the files. This
@@ -2441,7 +2456,13 @@ _ev_vdis="$(gp persist.vendor.bluetooth.a2dp_offload.disabled)"
 _ev_cap="$(gp persist.bluetooth.a2dp_offload.cap)"
 # AudioFlinger names an offloaded or compressed thread outright; that is the only line here
 # that describes the running pipeline rather than its configuration.
-_ev_af="$(dumpsys media.audio_flinger 2>/dev/null | grep -m1 -iE 'Offload|Compress' | sed 's/^[[:space:]]*//' | cut -c1-70)"
+# D12 speed: one audio_flinger dump serves this line, the DSP registration and the BT thread rate
+# (a here-document, not an exec argument: a dump can exceed the kernel's argument limit).
+_afd="$(dumpsys media.audio_flinger 2>/dev/null)"
+_ev_af="$(grep -m1 -iE 'Offload|Compress' <<EOF | sed 's/^[[:space:]]*//' | cut -c1-70
+${_afd:-}
+EOF
+)"
 NOTE "a2dp evidence: requested=${_ev_req:-auto} setting=${_ev_set:-<none>} platform_disabled=${_ev_pdis:-<none>} vendor_disabled=${_ev_vdis:-<none>}"
 NOTE "a2dp codecs advertised: ${_ev_cap:-<none>}   (capability, not proof of live offload)"
 NOTE "audioflinger thread: ${_ev_af:-<no offload/compress thread reported>}"
@@ -2467,7 +2488,10 @@ fi
 # route is Bluetooth, and something is actually playing. Short of that the honest
 # answer is what is printed - the evidence, and "unknown".
 _ev_route="$(echo "$_ap" | grep -m1 -icE 'Devices?:.*BLUETOOTH')"
-_ev_play="$(dumpsys audio 2>/dev/null | grep -m1 -cE 'AudioPlaybackConfiguration .*state:started')"
+_ev_play="$(grep -m1 -cE 'AudioPlaybackConfiguration .*state:started' <<EOF
+${_ap:-}
+EOF
+)"
 # Conflict first, in the same order the shared logkit uses.
 #
 # The previous order set "off" from the properties and then let the thread branch
@@ -2917,7 +2941,11 @@ _dsp_on=0
 case "$(cfg dsp_loudness)" in ''|0|off) : ;; *) [ "$(gp persist.asb.dsp.enable)" = "1" ] && _dsp_on=1 ;; esac
 _dsp_map=""
 [ -n "$_dsp_pid" ] && _dsp_map="$(grep -c asbdsp /proc/$_dsp_pid/maps 2>/dev/null | grep -v '^0$')"
-_dsp_reg="$(dumpsys media.audio_flinger 2>/dev/null | grep -m1 -oiE 'ASB Loudness|AsbLoudness|asbdsp')"
+[ -n "${_afd:-}" ] || _afd="$(dumpsys media.audio_flinger 2>/dev/null)"
+_dsp_reg="$(grep -m1 -oiE 'ASB Loudness|AsbLoudness|asbdsp' <<EOF
+${_afd:-}
+EOF
+)"
 # The effects guard unbinds ASB's effect configs when the audio service keeps restarting.
 # Absent attach under a tripped guard is the guard's own result, not a failed install.
 _dsp_held=""
@@ -3115,8 +3143,11 @@ esac
 # reported Bluetooth playback much quieter - the maximum barely audible, on two headsets and a
 # car - and nothing here showed whether Android was holding the stream down. The safe media
 # volume state, sound dose (CSD) and absolute volume lines of the audio service, as printed.
-_vlim="$(dumpsys audio 2>/dev/null | grep -iE 'safe_?media|safemedia|csd|sound_?dose|absolute_?vol|absvol' \
-         | sed 's/^[[:space:]]*//' | cut -c1-170 | head -12)"
+[ -n "${_ap:-}" ] || _ap="$(dumpsys audio 2>/dev/null)"
+_vlim="$(grep -iE 'safe_?media|safemedia|csd|sound_?dose|absolute_?vol|absvol' <<EOF | sed 's/^[[:space:]]*//' | cut -c1-170 | head -12
+${_ap:-}
+EOF
+)"
 if [ -n "$_vlim" ]; then
   P "  volume limits Android applies (safe media volume, sound dose, absolute volume):"
   printf '%s\n' "$_vlim" | while IFS= read -r _vl; do P "    $_vl"; done
@@ -3160,11 +3191,15 @@ if [ -n "$_btc" ]; then
     | grep -iE 'BTAudio|BluetoothAudio|a2dp_encoding|A2dpSoftware|bluetooth_audio' \
     | grep -ioE '(sample_?rate(_?hz)?|sampleRateHz)[:= ]+[0-9]{4,6}' | tail -n 3 | tr '\n' ' ')"
   NOTE "audio HAL Bluetooth session (last stream starts in logcat): ${_bthal:-not logged by this ROM, or no stream start since the log rotated}"
-  _btaf="$(dumpsys media.audio_flinger 2>/dev/null | awk '
+  [ -n "${_afd:-}" ] || _afd="$(dumpsys media.audio_flinger 2>/dev/null)"
+  _btaf="$(awk '
     /^Output thread / { t = $3; sr = ""; out = "" }
     /Sample rate: *[0-9]+/ && t != "" { v = $0; sub(/.*Sample rate: */, "", v); sub(/[^0-9].*/, "", v); sr = v }
     /Output devices?:/ && t != "" { if ($0 ~ /BLUETOOTH_A2DP|BLUETOOTH_BLE|bt_a2dp/) out = 1 }
-    /Standby:/ && t != "" && out == 1 && sr != "" { print t " " sr " Hz"; t = ""; out = "" }' | head -n 3 | tr '\n' ';')"
+    /Standby:/ && t != "" && out == 1 && sr != "" { print t " " sr " Hz"; t = ""; out = "" }' <<EOF | head -n 3 | tr '\n' ';'
+${_afd:-}
+EOF
+)"
   NOTE "audioflinger thread for the Bluetooth output: ${_btaf:-none reported (offload path, or nothing playing)}"
 fi
 if [ -f "$MODDIR/runtime/asb_bt_codec.sh" ] && { [ "$(cfg bt_ldac_quality)" != auto ] || [ "$(cfg bt_ldac_rate)" != auto ]; } \
@@ -3234,7 +3269,11 @@ case "$_rs_c" in
 esac
 _mv_c="$(cfg media_vol_steps)"
 case "$_mv_c" in ''|*[!0-9]*) _mv_c=stock ;; *) [ "$_mv_c" -ge 16 ] && [ "$_mv_c" -le 100 ] || _mv_c=stock ;; esac
-_mv_live="$(dumpsys audio 2>/dev/null | awk '/^- STREAM_MUSIC:/{f=1;next} f&&/^- STREAM_/{exit} f&&$1=="Max:"{print $2; exit}')"
+[ -n "${_ap:-}" ] || _ap="$(dumpsys audio 2>/dev/null)"
+_mv_live="$(awk '/^- STREAM_MUSIC:/{f=1;next} f&&/^- STREAM_/{exit} f&&$1=="Max:"{print $2; exit}' <<EOF
+${_ap:-}
+EOF
+)"
 case "$_mv_c" in
   stock) OFF "media volume steps - media_vol_steps=stock, Android uses ${_mv_live:-?} steps" "media_vol_steps" ;;
   *)
@@ -5315,8 +5354,16 @@ if [ -s /data/adb/asb/wakelock_fitness_limited ]; then
     fi
     _fheld=""; _fdis=""
     if [ -n "$_fuid" ]; then
-      _fheld="$(dumpsys power 2>/dev/null | grep -c "PARTIAL_WAKE_LOCK.*uid=$_fuid")"
-      _fdis="$(dumpsys power 2>/dev/null | grep "PARTIAL_WAKE_LOCK.*uid=$_fuid" | grep -c DISABLED)"
+      # D12 speed: the wakelock rows of one dumpsys power serve every app in this list
+      [ -n "${_pwl_done:-}" ] || { _pwl="$(dumpsys power 2>/dev/null | grep 'PARTIAL_WAKE_LOCK')"; _pwl_done=1; }
+      _fheld="$(grep -c "PARTIAL_WAKE_LOCK.*uid=$_fuid" <<EOF
+${_pwl:-}
+EOF
+)"
+      _fdis="$(grep "PARTIAL_WAKE_LOCK.*uid=$_fuid" <<EOF | grep -c DISABLED
+${_pwl:-}
+EOF
+)"
     fi
     P "    WAKE_LOCK ignored: $_fp  (was: ${_fo:-default}; now: ${_fnow:-default}; held now: ${_fheld:-0}, of them disabled: ${_fdis:-0})"
     # No WAKE_LOCK entry means the op is back at default: the system reset it (app update,
@@ -7255,6 +7302,14 @@ P "   - (i)   = informational (toggle states, live props, link info).
              show different PASS counts - compare pass_ratio, not PASS.
    - HELD  = your setting is on, but an ASB safety guard keeps it off on
              purpose (shown only when a guard holds; see its section)."
+_sec_mark
+if [ -n "${_SEC_T:-}" ]; then
+  P ""
+  P "  collection time: $((_MS / 1000)).$(( (_MS % 1000) / 100 )) s total; slowest sections:"
+  printf '%s' "$_SEC_T" | sort -rn | head -n 6 | while read -r _st_ms _st_n; do
+    P "    $((_st_ms / 1000)).$(( (_st_ms % 1000) / 100 )) s  $_st_n"
+  done
+fi
 P ""
 P "  Report saved to:"
 [ -n "$OUT1" ] && P "    $OUT1"

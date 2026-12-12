@@ -3030,8 +3030,12 @@ chk(debugEtaRemain({}, 0) === 40, 'first run default is 40 s');
 chk(debugEtaRemain({ est: '39' }, 0) === 39, 'history median is the start');
 chk(debugEtaRemain({ est: '39' }, 14) === 25, 'counts down with elapsed time');
 chk(debugEtaRemain({ est: '39' }, 80) === 0, 'never negative');
-// Ahead of schedule: 40 of 50 sections at 10 s of a usual 40 s run -> about 12 s, not 30.
-chk(debugEtaRemain({ est: '40', est_sections: '50', sections: '40' }, 10) === 12, 'sections refine: ' + debugEtaRemain({ est: '40', est_sections: '50', sections: '40' }, 10));
+// Ahead of schedule: 40 of 50 sections at 10 s of a usual 40 s run -> this run's pace (about 3 s), not 30.
+chk(debugEtaRemain({ est: '40', est_sections: '50', sections: '40' }, 10) <= 5, 'sections refine: ' + debugEtaRemain({ est: '40', est_sections: '50', sections: '40' }, 10));
+// D12 field case: history says 350 s, this run goes at a 900 s pace. Halfway it shows its own pace (~450 s
+// left), not "almost done"; past the history estimate it is still far from zero.
+chk(debugEtaRemain({ est: '350', est_sections: '50', sections: '25' }, 450) === 450, 'slow run at its own pace: ' + debugEtaRemain({ est: '350', est_sections: '50', sections: '25' }, 450));
+chk(debugEtaRemain({ est: '350', est_sections: '50', sections: '10' }, 180) > 300, 'slow run early rises above history: ' + debugEtaRemain({ est: '350', est_sections: '50', sections: '10' }, 180));
 // Behind: 10 of 50 sections at 30 s -> more than the plain 10 s left.
 chk(debugEtaRemain({ est: '40', est_sections: '50', sections: '10' }, 30) > 10, 'sections refine when slow');
 chk(debugEtaRemain({ est: '40', est_sections: '50', sections: '10' }, 2) === 38, 'no refinement in the first seconds');
@@ -21605,6 +21609,21 @@ const expect = cmd => { const r = cp.spawnSync('sh', ['-c', cmd], { encoding: 'u
   /* 6. No spawn at all: runAsync is run(). */
   ctx.asbSpawnUsable.off = false; ctx.ksu = { exec() {} };
   r = await ctx.runAsync('echo c', { tag: 'x' }); chk(r.stdout === 'exec:echo c' && !ctx.asbSpawnUsable(), 'no-spawn path');
+  /* 6b. D12: a manager (WebUI X on Magisk) that reports exit before the last output. A tail
+   * that still comes is waited for; a tail that never comes is read again through ksu.exec,
+   * and spawn stays off for the session - never an empty read that paints stock. */
+  const early = drop => ({ exec() {}, spawn(cmd, args, opt, id) {
+    const o = cp.spawnSync('sh', ['-c', cmd], { encoding: 'utf8' }).stdout.split('\n');
+    const tail = o.splice(-2).join('');   /* one event per line, newline dropped, as KernelSU */
+    ctx[id].stdout.emit('data', o.join('')); ctx[id].emit('exit', 0);
+    if (!drop) setTimeout(() => { const w = ctx[id]; if (w) w.stdout.emit('data', tail); }, 200);
+  } });
+  ctx.ksu = early(false); const f0 = G('_asbBridge').spawnFail, n0 = runs.length;
+  const many = 'i=0; while [ $i -lt 130 ]; do echo "k$i=v"; i=$((i+1)); done';
+  r = await ctx.runAsync(many); e = expect(many);
+  chk(r.errno === 0 && r.stdout === e.stdout && runs.length === n0 && ctx.asbSpawnUsable(), 'late tail not awaited: ' + JSON.stringify(r).slice(0, 120));
+  ctx.ksu = early(true); r = await ctx.runAsync(many, { tag: 'conf' });
+  chk(r.stdout === 'exec:' + many && runs.length === n0 + 1 && runs[n0][1] === 'conf' && ctx.asbSpawnUsable.off === true && G('_asbBridge').spawnFail === f0 + 1, 'lost tail did not fall back to exec: ' + JSON.stringify(r).slice(0, 120));
   /* 7. Bridge statistics: labels without paths or arguments, the five slowest kept in order. */
   const L = ctx.asbBridgeLabel;
   const want = [["sh '/data/adb/modules/AutoSystemBoost/runtime/asb_zygisk.sh' link-status 2>/dev/null", 'asb_zygisk link-status'],
@@ -21618,7 +21637,7 @@ const expect = cmd => { const r = cp.spawnSync('sh', ['-c', cmd], { encoding: 'u
   process.exitCode = bad ? 1 : 0;
 })().catch(err => { console.error(err); process.exitCode = 1; });
 JS
-echo 'PASS webui spawn transport: exact lines and exit codes from a real sh, chunked events, onChunk while running, three at once, deadline with stuck flag and silent late answer, exec fallback when spawn throws or is missing, path-free bridge labels'
+echo 'PASS webui spawn transport: exact lines and exit codes from a real sh, chunked events, onChunk while running, three at once, deadline with stuck flag and silent late answer, exec fallback when spawn throws or is missing or loses the tail of a read, path-free bridge labels'
 )
 
 t_webui_perf_error_journal_runtime() (
