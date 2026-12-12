@@ -873,6 +873,12 @@ o2="$(FAKE_RANGE= act "media_vol_steps=30" "" "" "")"
 printf '%s\n' "$o2" | grep 'media volume' >/dev/null && fail "action: unreadable steps claimed a state: $o2"
 o2="$(FAKE_RANGE=30 act "media_vol_steps=30" "" "" "")"
 printf '%s\n' "$o2" | grep 'media volume: 30 steps (Android confirms)' >/dev/null || fail "action: media_session range not used: $o2"
+# Owner 12.12: OnePlus reports ten fine steps per slider step (30 set -> 300 live) - in effect, not ignored.
+o2="$(FAKE_RANGE=300 diag "media_vol_steps=30" "" "" "" 30)"
+printf '%s\n' "$o2" | grep '^V|media volume steps (STREAM_MUSIC Max)|30|30$' >/dev/null || fail "asbdiag: fine volume x10 not taken as in effect: $o2"
+printf '%s\n' "$o2" | grep -q '^NIE|media_vol_steps' && fail "asbdiag: fine volume x10 listed as not in effect: $o2"
+o2="$(FAKE_RANGE=300 act "media_vol_steps=30" "" "" "")"
+printf '%s\n' "$o2" | grep 'media volume: 30 steps (Android confirms)' >/dev/null || fail "action: fine volume x10: $o2"
 rm -f "$T/bin/cmd"
 grep -qF 'elif [ -n "$NIE_LIST" ]; then' "$D" && grep -qF 'every live check passed, but these settings are not in effect: $NIE_LIST' "$D" || fail "asbdiag: the verdict ignores settings that are not in effect"
 printf '%s\n' "$o" | grep '^OFF|resampler quality - audio_resampler=stock, stopband/halflength 90/32|audio_resampler$' >/dev/null || fail "asbdiag: stock resampler: $o"
@@ -22695,6 +22701,29 @@ case "$o" in *'-> timers: [timerfd]'*'not the radio'*) ;; *) fail "timerfd lead:
 case "$o" in *modem*) fail "timerfd lead still called modem signalling: $o" ;; esac
 o="$(hint 'qrtr_ws_srv (300x), [timerfd] (20x)' 1)"; case "$o" in *'modem signalling (qrtr)'*) ;; *) fail "qrtr lead with timerfd behind: $o" ;; esac
 echo "PASS asbdiag qrtr hint: modem signalling named, screen-off LTE suggested only when off, a leading [timerfd] explained as timers, other hints unchanged"
+)
+
+t_fullday_governor_cpu_capture_delta_l1212() (
+# Owner 12.12: three captures of one boot all said 148 ms/h because the governor's counter runs
+# from its start. The REAL cost block runs on fixture snapshots: same governor run -> this
+# capture's delta; snapshot ages that do not match the uptime gap (a restart) -> the old average.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL governor cpu capture delta: $*" >&2; exit 1; }
+F="$ROOT/tools/logkit/asb_log_full_day.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+awk '/_mc="\$\(ls -1t "\$LK_OUT_DIR"\/snapshot_\*\.txt/ { on = 1 } on { print } on && /governor cpu .*ms total/ { n++ } on && n == 2 && /^        fi$/ { exit }' "$F" > "$T/blk.sh"
+echo fi >> "$T/blk.sh"
+grep -q 'this capture' "$T/blk.sh" || fail "cost block not found"
+run() { mkdir -p "$T/o$1"; printf 'governor_cpu_ms=500\ngovernor_uptime_s=1000\n' > "$T/o$1/snapshot_1.txt"
+  printf 'governor_cpu_ms=1000\ngovernor_uptime_s=8200\n' > "$T/o$1/snapshot_2.txt"
+  touch -d @1700000000 "$T/o$1/snapshot_1.txt"; touch -d @"$2" "$T/o$1/snapshot_2.txt"
+  ( LK_OUT_DIR="$T/o$1"; . "$T/blk.sh" ); }
+o="$(run a 1700007200)"
+case "$o" in *'governor cpu             : 250 ms/h (this capture; 439 ms/h since governor start, 1000 ms total)'*) ;; *) fail "same run: $o" ;; esac
+o="$(run b 1700030000)"
+case "$o" in *'governor cpu             : 439 ms/h (1000 ms total)'*) ;; *) fail "restart fallback: $o" ;; esac
+echo "PASS governor cpu capture delta: one governor run reports the capture's own rate, a restart keeps the average"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
