@@ -9973,7 +9973,7 @@ function asbSpawnStart(job) {
   const kind = job.opt.kind === 'diag' ? 'diag' : 'fast';
   const limit = Number(job.opt.deadline) > 0 ? Number(job.opt.deadline) : ASB_BRIDGE_DEADLINE_MS[kind];
   const t0 = performance.now();
-  let raw = '', done = false, exited = false;
+  let raw = '', done = false, exited = false, late = 0;
   const timer = setTimeout(function () {
     _asbBridge.deadline++;
     asbBridgeStuckSet(true);
@@ -10005,6 +10005,7 @@ function asbSpawnStart(job) {
         return;
       }
       raw += String(data == null ? '' : data);
+      if (late) { const p = asbSpawnParse(raw); if (p.stderr !== 'no exit mark') { clearTimeout(late); finish(p); return; } }
       if (typeof job.opt.onChunk === 'function') {
         try { job.opt.onChunk(raw.split('\x1f').join('\n')); } catch (e) { if (typeof asbUiErr === 'function') asbUiErr('spawn-chunk', e); }
       }
@@ -10013,7 +10014,18 @@ function asbSpawnStart(job) {
     emit: function (ev) {
       if (ev !== 'exit' && ev !== 'error') return;
       exited = true;
-      finish(asbSpawnParse(raw));
+      const p = asbSpawnParse(raw);
+      if (p.stderr !== 'no exit mark' || late) return finish(p);
+      /* D12: WebUI X (Magisk) reported exit before the last stdout pieces of a large read, so a
+       * whole Settings batch came back empty and every card showed stock. Wait briefly for the
+       * tail; without it, read again through ksu.exec and stop spawning for this session. */
+      late = setTimeout(function () {
+        if (done) return;
+        asbSpawnUsable.off = true;
+        _asbBridge.spawnFail++;
+        clearTimeout(timer);
+        run(job.cmd, job.opt.tag).then(finish, function () { finish({ errno: 1, stdout: '', stderr: 'bridge error' }); });
+      }, 1500);
     }
   };
   try {
@@ -10313,11 +10325,14 @@ let _dawEta = null;
 function debugEtaRemain(info, elapsedSec) {
   const est = +info.est > 0 ? +info.est : DAW_ETA_DEFAULT_S;
   const el = Math.max(0, +elapsedSec || 0);
-  let left = est - el;
+  let left = Math.max(0, est - el);
   const total = +info.est_sections, done = +info.sections;
-  if (total > 0 && done > 0 && el >= 4) {
-    const f = Math.min(done / total, 0.98);
-    left = (1 - f) * left + f * ((1 - f) * est);
+  if (total > 0 && done > 0 && el >= 8) {
+    /* D12: the pace of this run (sections done per second), trusted fully from halfway. The old
+     * blend never let the count rise above the history estimate, so a slower run (350 s shown,
+     * 900 s real) sat on "almost done" or crept back up for many minutes. */
+    const f = Math.min(done / total, 0.98), w = Math.min(1, 2 * f);
+    left = (1 - w) * left + w * (el * (1 - f) / f);
   }
   return Math.max(0, Math.round(left));
 }
@@ -10380,10 +10395,11 @@ function debugEtaShow(remainSec, runs) {
 function debugEtaRefine(plan, info, elapsedSec) {
   if (!_dawEta) return;
   const shown = debugEtaLeft();
-  if (shown <= 0 || Date.now() - _dawEta.retimedAt < 4000) return;
+  if (Date.now() - _dawEta.retimedAt < 4000) return;
   const merged = Object.assign({}, plan, info);
   const next = debugEtaRemain(merged, elapsedSec);
-  if (Math.abs(next - shown) >= 3) debugEtaShow(next);
+  /* "Almost done" stays unless the collector is clearly not near the end (D12). */
+  if (shown <= 0 ? next >= 15 : Math.abs(next - shown) >= Math.max(3, shown * 0.1)) debugEtaShow(next);
 }
 
 /* Each status read is a synchronous ksu.exec: the page's thread waits for a fresh root shell
@@ -10410,7 +10426,11 @@ async function debugDiagPoll(plan) {
     const r = await run('sh ' + MD + '/runtime/asb_debug_support.sh diag-status 2>/dev/null');
     const info = debugActionText(r);
     if (!r || r.errno !== 0 || info.error || info.status === 'failed') return { ok:false, info };
-    if (info.status === 'saved') return { ok:true, info };
+    if (info.status === 'saved') {
+      /* D12: the real length of this run labels the menu item next time ("usually about N min"). */
+      try { localStorage.setItem('asb_diag_dur_s', String(Math.round((Date.now() - startedAt) / 1000))); } catch (e) { /* storage off */ }
+      return { ok:true, info };
+    }
     const elapsed = info.elapsed !== undefined && +info.elapsed >= 0 ? +info.elapsed : (Date.now() - startedAt) / 1000;
     debugEtaRefine(plan, info, elapsed);
   }
@@ -15621,10 +15641,14 @@ async function cfgLoadNow() {
   const batch = function (spawn) { return runBatch(parts, spawn ? { spawn: true } : undefined); };
   let b = await batch(true);
   if (gen !== (run.wgen || 0)) b = await batch(false);
+  /* D12: a failed config read must never paint stock over the user's choices nor become the
+   * reboot baseline (every reboot-scoped card then asked for a reboot after each tap). */
+  if (b.conf.errno !== 0 || !/=/.test(b.conf.stdout || '')) b = await batch(false);
+  if (b.conf.errno !== 0 || !/=/.test(b.conf.stdout || '')) return false;
   const sig = parts.map(function (p) { return (b[p[0]] || {}).stdout || ''; }).join('\u0001');
   const changed = sig !== _cfgLoadSig;
   _cfgLoadSig = sig;
-  if (b.conf.errno === 0) _cfgLoadedAt = Date.now();
+  _cfgLoadedAt = Date.now();
   if (!changed && _rebootBaselineReady) {
     await loadWlFitStatus();
     return false;
@@ -16769,7 +16793,7 @@ const EVOX_STATE_TEXT = {"shadow": "shadow only", "blocked": "memory-bus experim
   "restore_failed": "restore failed", "owner_conflict": "owner conflict", "safe_mode": "Safe mode", "journal_damaged": "journal damaged", "evaluator_untrusted": "evaluator untrusted"};
 const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "journal_damaged": "journal damaged", "evaluator_untrusted": "the evaluator's self-check failed",
   "record_busy": "journal busy: this reading was not recorded", "no_lab": "the Smart lab has written no summary", "stale_evidence": "the evidence is too old",
-  "unproven_pair_identity": "no pairs proven to be from this build", "generation_mismatch": "measured on another build, ROM, kernel or capability set",
+  "unproven_pair_identity": "no pairs proven to be from this build", "generation_mismatch": "measured on another build, ROM, kernel or capability set", "aa_current": "the accuracy check already passed on this build", "not_autopilot": "autopilot is off", "gen_changed_measure": "the measuring code changed", "gen_changed_stack": "the platform changed", "gen_changed_rom": "the firmware changed", "gen_changed_kernel": "the kernel changed", "gen_changed_caps": "the system capabilities changed", "gen_changed_owner": "the Smart lab build changed", "gen_changed_unknown": "what changed was not recorded by the earlier check", "gen_changed_none": "the check is of an earlier key format",
   "too_few_pairs": "too few pairs", "insufficient_jank_coverage": "frames not counted", "meter_inconsistent": "charge counter and SOC disagree",
   "mixed_context": "windows not comparable (temperature, charge, traffic or time)", "field_AA_missing": "no accuracy check on this build yet",
   "field_AA_failed": "the accuracy check saw a difference between two identical runs", "holdout_missing": "no repeat check yet", "holdout_failed": "the repeat check did not confirm the result",
@@ -35581,6 +35605,13 @@ let _asbLogStopping = false, _asbLogStopWatch = false;
 let _asbLogId = '';
 function asbLogIdOf(v) { const m = /^[0-9]{1,10}$/.exec(String(v || '')); return m ? m[0] : ''; }
 function asbLogMenuPaint() {
+  const dsub = document.getElementById('logMenuDiagSub');
+  if (dsub) {
+    let dur = 0; try { dur = +localStorage.getItem('asb_diag_dur_s') || 0; } catch (e) { dur = 0; }
+    dsub.removeAttribute('data-i18n');
+    dsub.textContent = dur > 0 ? T('log_menu_diag_sub_t', 'Settings snapshot · usually about %s min').replace('%s', String(Math.max(1, Math.round(dur / 60))))
+                               : T('log_menu_diag_sub', 'Settings snapshot · a few minutes');
+  }
   const item = document.getElementById('logMenuSession');
   const label = document.getElementById('logMenuSessionLabel');
   if (!item || !label) return;
@@ -38986,7 +39017,7 @@ window._asbBootIntroProbe = I18N_READY.then(asbBootIntroStart, asbBootIntroStart
   <button class="log-menu-item" role="menuitem" type="button" onclick="asbLogMenuPick('diag')">
     <span class="log-menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 3h3v15H5V6h3z"/><path d="M9 12l2 2 4-4"/></svg></span>
     <span class="log-menu-txt"><span class="log-menu-title" data-i18n="dbg_diag_btn">asbdiag</span>
-    <span class="log-menu-sub" data-i18n="log_menu_diag_sub">Settings snapshot · about a minute</span></span>
+    <span class="log-menu-sub" id="logMenuDiagSub" data-i18n="log_menu_diag_sub">Settings snapshot · a few minutes</span></span>
   </button>
   <button class="log-menu-item" id="logMenuSession" role="menuitem" type="button" onclick="asbLogMenuPick('full-day')">
     <span class="log-menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span>

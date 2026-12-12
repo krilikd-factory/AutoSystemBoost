@@ -133,7 +133,10 @@ _gens() {  # stdin: the collected lines
   if [ -n "$_fp" ]; then echo "rom_gen=$(printf '%s' "$_fp" | _h)"; else echo 'rom_gen=unknown'; fi
   if [ -n "$(printf '%s' "$_kr" | tr -d '[:space:]')" ]; then echo "kernel_gen=$(printf '%s' "$_kr" | _h)"; else echo 'kernel_gen=unknown'; fi
   # Static capability lines only (no safe_mode, no live bus counts, no link verdict, no ASB hashes).
-  echo "cap_gen=$(printf '%s\n' "$_all" | grep -v -E '^(safe_mode|bus_active|bus_yielded|zygisk_link|asb_|hash_)' | _h)"
+  # D12: nor values a setting or a Zygisk update changes (congestion control and qdisc in force,
+  # MGLRU state, zRAM algorithm, the provider's install/runtime reading) - the WebUI's network
+  # buffers switch used to void a passed A/A. What is on offer (tcp_cc_available) stays.
+  echo "cap_gen=$(printf '%s\n' "$_all" | grep -v -E '^(safe_mode|bus_active|bus_yielded|zygisk_link|asb_|hash_|tcp_cc=|default_qdisc=|mglru=|zram=|zygisk_(install|confidence|runtime|coexistence|builtin_payload)=)' | _h)"
 }
 
 case "${1:-show}" in

@@ -216,6 +216,19 @@ _gen() {
     *) if [ "${#_lb}" -gt 10 ] || { [ "${#_lb}" = 10 ] && [ "$_lb" \> 4294967295 ]; }; then GEN_OK=0; GEN_WHY="${GEN_WHY:-owner_build_invalid}"; fi ;;
   esac
   GEN="$(printf '%s|%s|%s|%s|%s|%s|%s|%s' "$_id" "$_sg" "$_rg" "$_kg" "$_cg" "$(_lab_build)" "$KNOB" "$CTX" | _sha | cut -c1-12)"
+  # D12: the parts, each as a short opaque hash, so a closed gate can say WHAT changed (the
+  # owner's A/A of 10.12 stopped counting on 12.12 and the page only said "another build").
+  GENP=''
+  for _p in "measure:${_id%%:*}" "stack:$_sg" "rom:$_rg" "kernel:$_kg" "caps:$_cg" "owner:$_lb"; do
+    GENP="$GENP${GENP:+,}${_p%%:*}=$(printf '%s' "${_p#*:}" | _sha | cut -c1-8)"
+  done
+}
+# The parts of $GENP that differ from a stored part list ($1); unknown without one.
+_gen_changed() {
+  [ -n "$1" ] || { echo unknown; return; }
+  printf '%s\n%s\n' "$1" "$GENP" | awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) a[i] = $i; next }
+    { for (i = 1; i <= NF; i++) if (a[i] != $i) { split($i, k, "="); o = o (o ? "," : "") k[1] } }
+    END { print (o ? o : "none") }'
 }
 _battery_full() {  # uAh, or nothing
   for f in charge_full charge_full_design; do
@@ -482,7 +495,7 @@ _start() {  # kind(aa|aba|holdout) plan arm champ
   # Windows of earlier runs stay (each line names its run); bounded.
   [ -s "$WIN" ] && tail -n 500 "$WIN" > "$WIN.t" 2>/dev/null && mv -f "$WIN.t" "$WIN"
   printf '%s %s %s\n' "$1" "$(_now)" "$_e" >> "$X/starts"
-  _set exp_id "$_e" exp_kind "$1" exp_plan "$2" exp_arm "$3" exp_champ "$4" exp_gen "$GEN" exp_started "$(_now)" exp_resumes 0 \
+  _set exp_id "$_e" exp_kind "$1" exp_plan "$2" exp_arm "$3" exp_champ "$4" exp_gen "$GEN" exp_genp "$GENP" exp_started "$(_now)" exp_resumes 0 \
        exp_state "$( [ "$1" = aa ] && echo aa_running || ([ "$1" = holdout ] && echo holdout_running || echo experiment_A))" \
        restore_state none last_reason requested halt_reason ""
   case "$1" in aa) _set aa_state running aa_exp "$_e" ;; holdout) _set holdout_state running holdout_exp "$_e" ;; aba) _set sel_state running sel_exp "$_e" sel_arm "$3" sel_champ "$4" sel_gen "$GEN" holdout_state missing ;; esac
@@ -635,7 +648,7 @@ _finish_kind() {  # how why
   _q="$(printf '%s' "$_r" | cut -d'|' -f8)"; _soc="$(printf '%s' "$_r" | cut -d'|' -f10)"; _night="$(printf '%s' "$_r" | cut -d'|' -f14)"
   _final="$_v"
   case "$_k" in
-    aa) _set aa_state "$_v" aa_reason "$_w" aa_pairs "$_n" aa_mean "$_m" aa_t "$_t" aa_gen "$(_get exp_gen)" aa_ts "$(_now)" aa_quality "$_q"
+    aa) _set aa_state "$_v" aa_reason "$_w" aa_pairs "$_n" aa_mean "$_m" aa_t "$_t" aa_gen "$(_get exp_gen)" aa_genp "$(_get exp_genp)" aa_ts "$(_now)" aa_quality "$_q"
         [ "$_v" = passed ] && _final=ready_for_manual_aba
         [ "$_v" = failed ] && _final=aa_failed
         [ "$_v" = inconclusive ] && _final=aa_required ;;
@@ -772,6 +785,9 @@ _display_state() {
   # Waiting for a restore the owner cannot confirm (unreachable): said as such, never shown as a
   # run that measures.
   [ "$_s" = restoring ] && [ -z "$OWNER" ] && { echo restore_unconfirmed; return; }
+  # D12: a passed A/A of another generation is no ground for a comparison: the page offered
+  # "comparison possible" while start_aba stayed closed on generation_mismatch.
+  [ "$_s" = ready_for_manual_aba ] && [ "$(_get aa_gen)" != "$GEN" ] && _s=aa_required
   case "$_s" in
     ''|none|blocked|aa_required|aa_failed)
       if _gate start_aa; then [ "$_s" = aa_failed ] && echo aa_failed || echo aa_required
@@ -789,7 +805,11 @@ _reasons() {  # display state
     safe_mode|journal_damaged|evaluator_untrusted|restore_failed|held) _pr="$1" ;;
     restore_unconfirmed) _pr=owner_unreachable; _rs="$(_get last_reason)"; [ -n "$_rs" ] || _rs=- ;;
     blocked|capability_pending|owner_conflict) _gate start_aa; _pr="${GATE_WHY%%,*}"; _rs="${GATE_WHY#"$_pr"}"; _rs="${_rs#,}"; [ -n "$_pr" ] || _pr=unknown ;;
-    aa_required) _pr=field_aa_required; _gate start_aba; _rs="$GATE_WHY" ;;
+    aa_required) _pr=field_aa_required; _gate start_aba; _rs="$GATE_WHY"
+      # D12: an A/A that passed on an earlier generation: say which part of the key moved.
+      if [ "$(_get aa_state)" = passed ] && [ -n "$(_get aa_gen)" ] && [ "$(_get aa_gen)" != "$GEN" ]; then
+        _pr=generation_mismatch; _rs="$(_gen_changed "$(_get aa_genp)" | sed 's/[^,]*/gen_changed_&/g')"
+      fi ;;
     aa_failed) _pr=field_aa_failed ;;
     ready_for_manual_aba) _pr=-; _gate start_aba || _rs="$GATE_WHY" ;;
     *) _pr="$(_get last_reason)"; [ -n "$_pr" ] || _pr=- ;;
@@ -835,6 +855,7 @@ _status() {
   echo "x_champion=$(_lab_champ)"
   echo "x_gen=$GEN"
   echo "x_gen_complete=$GEN_OK"
+  [ -n "$(_get aa_gen)" ] && [ "$(_get aa_gen)" != "$GEN" ] && echo "x_gen_changed=$(_gen_changed "$(_get aa_genp)")"
   echo "x_owner=$([ -n "$OWNER" ] && echo reachable || echo unreachable)"
   [ -n "$OWNER" ] && echo "x_owner_phase=$(_ow phase)" && echo "x_owner_window=$(_ow window)" && echo "x_owner_cap_now=$(_ow cap_now)"
   echo "x_canary=locked"
@@ -928,6 +949,18 @@ case "${1:-status}" in
     _action_prelude
     _gate start_aa || { _note gate "decision=deny;action=start_aa;why=$GATE_WHY" >/dev/null; echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
     _c="$(_lab_champ)"; _start aa "${XP_aa_plan:-AAAAAAAA}" "$_c" "$_c" ;;
+  auto-aa)
+    # D12: with the autopilot on, the accuracy check (the champion against itself: nothing on
+    # the phone changes) starts by itself once after boot when this generation has none - the
+    # owner's engine stood still from 10.12 on, waiting for a tap after each new build. The
+    # Safety Gate decides as for the button; the comparison itself still waits for the user.
+    [ -e "$D/auto" ] || { echo 'result=skipped'; echo 'reason=not_autopilot'; exit 0; }
+    _xlock start_aa || _busy; _snap_drop
+    _action_prelude
+    [ "$(_get aa_state)" = passed ] && [ "$(_get aa_gen)" = "$GEN" ] && { echo 'result=skipped'; echo 'reason=aa_current'; exit 0; }
+    _gate start_aa || { echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
+    _note gate "decision=allow;action=start_aa;why=autopilot" >/dev/null
+    _c="$(_lab_champ)"; _start aa "${XP_aa_plan:-AAAAAAAA}" "$_c" "$_c" ;;
   start-aba)
     [ "${2:-}" = confirm ] || { echo 'result=blocked'; echo 'reason=confirmation_required'; exit 1; }
     _xlock start_aba || _busy; _snap_drop
@@ -1020,5 +1053,5 @@ case "${1:-status}" in
     } > "$DPO" 2>/dev/null || { echo 'result=error'; echo 'reason=packet_unwritable'; exit 4; }
     cat "$DPO"
     rm -f "$DPF" "$DPO" ;;
-  *) echo 'usage: asb_evolution_exec.sh status|propose|gate <action>|start-aa|start-aba confirm|continue-holdout confirm|stop|promote <exp>|rollback <exp>|canary-optin|export|devpacket|recover|passport' >&2; exit 2 ;;
+  *) echo 'usage: asb_evolution_exec.sh status|propose|gate <action>|start-aa|auto-aa|start-aba confirm|continue-holdout confirm|stop|promote <exp>|rollback <exp>|canary-optin|export|devpacket|recover|passport' >&2; exit 2 ;;
 esac
