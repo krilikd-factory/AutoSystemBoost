@@ -156,6 +156,16 @@ kz_jni_verdict() {
     echo "unknown|"
   fi
 }
+
+# KriZygisk events.log ("<unix_seconds> <text>"): the last lines as "age  text". Tokens with two
+# or more dots (package names) are masked; module ids stay. $1 = now (epoch), stdin = the lines.
+kz_events_fmt() {
+  awk -v now="$1" '$1 ~ /^[0-9]+$/ { t = $1; sub(/^[0-9]+[ \t]*/, ""); gsub(/[^ -~]/, "")
+      gsub(/[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)(\.[A-Za-z0-9_]+)+/, "<app>")
+      d = now - t; if (d < 0) d = 0
+      a = (d < 3600) ? int(d / 60) "m" : (d < 86400) ? int(d / 3600) "h" int(d % 3600 / 60) "m" : int(d / 86400) "d"
+      printf "%5s ago  %s\n", a, substr($0, 1, 160) }'
+}
 # KRILIKD plan N1: the ten device checks of KRILIKD's device_evidence.py, filled in by ASB on the
 # phone itself so a kernel build can be marked known-good from evidence instead of a manual
 # checklist. Read-only; records pass/fail and counts, never names of networks, accounts or
@@ -7051,6 +7061,11 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
         no_vm) P "  [WARN] KriZygisk could not reach the Zygote VM (JNI_GetCreatedJavaVMs not found): no Zygote method was hooked this boot ($_kj_b)." ;;
         *) P "     zygote jni : not known - the log no longer reaches back to zygote's start; a mismatch shows here in a report taken soon after a reboot ($_kj_b)" ;;
       esac
+      _kz_ev="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}/events.log"
+      if [ -s "$_kz_ev" ]; then
+        P "     kz events  : $(grep -c '^[0-9]' "$_kz_ev" 2>/dev/null) in KriZygisk's events.log, last 10:"
+        tail -n 10 "$_kz_ev" 2>/dev/null | kz_events_fmt "$(date +%s)" | while IFS= read -r _kz_l; do P "       $_kz_l"; done
+      fi
     fi
     P "     injection  : loaded=$(_asb_zdiag_field loaded_processes) freshness=$(_asb_zdiag_field state_freshness) age_ms=$(_asb_zdiag_field state_age_ms) events=$(_asb_zdiag_field events_total) spawn=$(_asb_zdiag_field spawn_events)"
     P "     tracking   : allowlisted_starts=$(_asb_zdiag_field observe_requested) legacy_socket_kept=$(_asb_zdiag_field observe_retained) process_fd=$(_asb_zdiag_field observe_pidfd) untracked=$(_asb_zdiag_field observe_untracked) watching_now=$(_asb_zdiag_field observe_watching) exits_by_fd=$(_asb_zdiag_field exits_pidfd) exits_by_socket=$(_asb_zdiag_field exits_peer) excluded=$(_asb_zdiag_field excluded_spawns)"

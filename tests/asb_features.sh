@@ -16038,6 +16038,43 @@ printf 'Output thread another (DIRECT):\n  Sample rate: 96000 Hz\n  Standby: no\
 echo 'PASS action audio output: one active output only; input and ambiguous routes excluded'
 )
 
+t_forever_log_krizygisk_events_runtime() (
+# KriZygisk idea 8: the infinite log copies KriZygisk's events.log at the stack snapshot and report
+# moments into krizygisk_events.tsv - only lines written since the capture started, each once,
+# also after the capped log dropped its oldest lines - and the stack report counts and lists them.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL forever log kz events: $*" >&2; fail=1; }
+mkdir -p "$T/out" "$T/kzw"
+export ASB_LKS_KZ_WORK="$T/kzw"
+LK_OUT_DIR="$T/out"; LK_START_EPOCH=1000
+. "$ROOT/tools/logkit/asb_log_stack.sh"
+E="$T/kzw/events.log"; O="$T/out/krizygisk_events.tsv"
+lks_kz_events; [ -e "$O" ] && f "a missing events.log created the copy"
+printf '%s\n' '900 module old did not load in app: no_entry' '1001 canary_start vector' "$(printf '1002 module zygisk_lsposed did not load in app: dlopen_failed\033')" > "$E"
+lks_kz_events
+[ "$(grep -vc '^#' "$O")" = 2 ] || f "first copy: $(cat "$O")"
+grep -q 'old' "$O" && f "a line from before the capture was copied"
+grep -q "$(printf '\033')" "$O" && f "a control byte was copied"
+lks_kz_events
+[ "$(grep -vc '^#' "$O")" = 2 ] || f "a line was copied twice: $(cat "$O")"
+# The capped log dropped its oldest lines (the mark among them) and gained two new ones.
+printf '%s\n' '1003 canary_pass vector' '1004 selftest ok 4/4' > "$E"
+lks_kz_events
+[ "$(grep -vc '^#' "$O")" = 4 ] || f "after rollover: $(cat "$O")"
+[ "$(grep -c 'canary_start' "$O")" = 1 ] || f "rollover duplicated a line"
+printf '===== STACK start 2026-12-12 10:00:00 epoch=1000 boot=aaaaaaaa uptime=5 =====\nkrilikd_marker=yes\n' > "$T/out/stack_timeline.txt"
+printf '%s\n' '1003 canary_pass vector' '1004 selftest ok 4/4' '1005 integrity_block zygisk_x' > "$E"
+r="$(lk_emit_stack_report)"
+printf '%s\n' "$r" | grep -q '^KriZygisk events: 5' || f "report count: $r"
+printf '%s\n' "$r" | grep -q 'canary_start=1' && printf '%s\n' "$r" | grep -q 'load_failed=1' && printf '%s\n' "$r" | grep -q 'integrity_block=1' || f "report kinds: $r"
+printf '%s\n' "$r" | grep -q '^  1005  integrity_block zygisk_x$' || f "report lines: $r"
+grep -q 'lks_kz_events' "$ROOT/tools/logkit/asb_log_stack.sh" || f "not wired"
+[ "$fail" = 0 ] && echo 'PASS forever log: KriZygisk events copied once each since the capture start and reported'
+exit "$fail"
+)
+
 t_forever_log_codec_stack_runtime() (
 # Owner request (V66 test36): the infinite log keeps the Bluetooth codec / sample-rate timeline
 # (the "192 kHz does not always hold" report) and the KRILIKD + KriZygisk stack per boot.

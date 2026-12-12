@@ -18,6 +18,9 @@
 #    TCP congestion control and KriZygisk's own diagnostics status (+/- lines and Result);
 #    at start, boot and end the count of kernel-module load errors, and from boot or end on
 #    the tombstones written since the capture started (name, time, process, signal).
+#    KriZygisk's own events.log (module load failures, crash-guard suspensions, canary,
+#    integrity, self-test, bisect) is copied at the same moments into krizygisk_events.tsv:
+#    only lines written since the capture started, each once.
 # 3. Kernel sleep per tick (kstate_trace.tsv): the KRILIKD energy counter (suspends, sleep and
 #    awake time and charge), /sys/power/suspend_stats and the first line of each PSI file.
 #    Shell built-ins only - no process is started for it.
@@ -282,7 +285,35 @@ lk_stack_snapshot() {  # tag
     logcat -d -t 4000 2>/dev/null | grep -iE 'zygisk|krilikd' | tail -n 40 | sed 's/^/  /'
     echo ""
   } >> "$_sn_f" 2>/dev/null
+  lks_kz_events
   LKS_STACK_SIG="$(lks_stack_sig)"
+  return 0
+}
+
+# New lines of KriZygisk's events.log ("<epoch> <text>", capped 32 KB, oldest lines dropped):
+# the last copied line is the mark; lines after it are new. When the mark has rolled out of the
+# file, lines with a later epoch are. Lines older than the capture start are never copied.
+lks_kz_events() {
+  _ke_l="$LKS_KZ_WORK/events.log"; _ke_o="$LK_OUT_DIR/krizygisk_events.tsv"; _ke_m="$LK_OUT_DIR/.kz_events_mark"
+  [ -s "$_ke_l" ] || return 0
+  [ -s "$_ke_o" ] || printf '#epoch\tKriZygisk event\n' > "$_ke_o" 2>/dev/null
+  _ke_mt=""; [ -s "$_ke_m" ] && _ke_mt="$(cat "$_ke_m" 2>/dev/null)"
+  awk -v t0="${LK_START_EPOCH:-0}" -v mt="$_ke_mt" -v mark="$_ke_m.tmp" '
+    $1 ~ /^[0-9]+$/ { n++; L[n] = $0 }
+    END {
+      if (!n) exit
+      k = 0; me = 0
+      if (mt != "") { for (i = n; i >= 1; i--) if (L[i] == mt) { k = i; break }; split(mt, mm, " "); me = mm[1] + 0 }
+      for (i = k + 1; i <= n; i++) {
+        split(L[i], f, " "); e = f[1] + 0
+        if (e < t0 + 0 || (k == 0 && e <= me)) continue
+        x = L[i]; sub(/^[0-9]+[ \t]*/, "", x); gsub(/[^ -~]/, "", x)
+        print e "\t" substr(x, 1, 200)
+      }
+      print L[n] > mark
+    }' "$_ke_l" >> "$_ke_o" 2>/dev/null
+  [ -s "$_ke_m.tmp" ] && mv -f "$_ke_m.tmp" "$_ke_m" 2>/dev/null
+  rm -f "$_ke_m.tmp" 2>/dev/null
   return 0
 }
 
@@ -478,6 +509,13 @@ lk_emit_stack_report() {
       printf "snapshots with Safe mode: %d, with a Zygote not injected: %d, with a crashed daemon: %d, with suspended modules: %d\n", safe + 0, noinj + 0, crash + 0, susp + 0
     }' "$_sr_f"
   echo "file: stack_timeline.txt (full snapshot at start, every boot, every change, end; with the KriZygisk dmesg mirror)"
+  lks_kz_events
+  if [ -s "$LK_OUT_DIR/krizygisk_events.tsv" ]; then
+    awk -F'\t' '/^#/ { next } { n++; k = $2; sub(/ .*/, "", k); if (k ~ /^(canary_|integrity_|selftest|bisect)/) c[k]++; else if ($2 ~ /did not load/) c["load_failed"]++; else if ($2 ~ /suspend/) c["suspended"]++; else c["other"]++ }
+      END { if (!n) exit; printf "KriZygisk events: %d", n; for (x in c) printf " %s=%d", x, c[x]; print "" }' "$LK_OUT_DIR/krizygisk_events.tsv"
+    awk -F'\t' '/^#/ { next } { L[++n] = $0 } END { for (i = (n > 10 ? n - 9 : 1); i <= n; i++) { split(L[i], f, "\t"); print "  " f[1] "  " f[2] } }' "$LK_OUT_DIR/krizygisk_events.tsv"
+    echo "file: krizygisk_events.tsv (KriZygisk events.log lines written during the capture, epoch + text)"
+  fi
   echo ""
 }
 

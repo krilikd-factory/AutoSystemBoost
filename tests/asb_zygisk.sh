@@ -3188,6 +3188,32 @@ t_zygisk_krizygisk_monitor_mode_runtime() (
   echo 'PASS zygisk KriZygisk monitor_mode: exec_gate shown instead of tracing, ptrace modes named, zygote_32_status=unsupported is an information line and not partial, missing/hostile file inert, 13 locales'
 )
 
+t_zygisk_krizygisk_events_asbdiag_runtime() (
+# KriZygisk idea 8: asbdiag shows the last lines of KriZygisk's events.log in the Zygisk section:
+# age and text, package-like tokens masked, module ids kept, control bytes dropped, junk skipped.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL kz events: $*" >&2; fail=1; }
+sed -n '/^kz_events_fmt() {/,/^}/p' "$ROOT/tools/asb_diag.sh" > "$T/fn.sh"
+[ -s "$T/fn.sh" ] || { echo "FAIL kz events: kz_events_fmt missing in asbdiag" >&2; exit 1; }
+. "$T/fn.sh"
+o="$(printf '%s\n' '1000000 module zygisk_lsposed did not load in app: dlopen_failed' 'junk line' \
+  "$(printf '1003000 canary_start vector\033[31m')" '1090000 bisect step 2 com.example.shop.app half=a' | kz_events_fmt 1093600)"
+[ "$(printf '%s\n' "$o" | wc -l | tr -d ' ')" = 3 ] || f "junk line kept or line lost: $o"
+[ "$(printf '%s\n' "$o" | sed -n 1p)" = '   1d ago  module zygisk_lsposed did not load in app: dlopen_failed' ] || f "age in days / module id: $o"
+[ "$(printf '%s\n' "$o" | sed -n 2p)" = '   1d ago  canary_start vector[31m' ] || f "canary line: $o"
+[ "$(printf '%s\n' "$o" | sed -n 3p)" = ' 1h0m ago  bisect step 2 <app> half=a' ] || f "package masked: $o"
+printf '%s\n' "$o" | grep -q 'com\.example' && f "package name leaked: $o"
+printf '%s\n' "$o" | grep -q "$(printf '\033')" && f "control byte kept: $o"
+D="$ROOT/tools/asb_diag.sh"
+grep -q '_kz_ev="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}/events.log"' "$D" || f "asbdiag does not read events.log"
+grep -q 'tail -n 10 "$_kz_ev" 2>/dev/null | kz_events_fmt' "$D" || f "asbdiag does not show the last 10 events"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
+[ "$fail" = 0 ] && echo 'PASS kz events: asbdiag shows KriZygisk events.log tail with packages masked'
+exit "$fail"
+)
+
 t_zygisk_krizygisk_jni_signature_runtime() (
 # KriZygisk K4 (owner: "Касаемо 4. Да, делать"): asbdiag says whether KriZygisk found this
 # build's Zygote native methods. hook.cpp logs "no matching signature for <method>" from zygote
