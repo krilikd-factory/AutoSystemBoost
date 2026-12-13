@@ -22741,6 +22741,10 @@ o="$(hint 'qrtr_ws_srv (300x), [timerfd] (20x)' 1)"; case "$o" in *'modem signal
 o="$(hint 'IPA_WS (1464x), qrtr_ws_srv[229:1] (1325x), rmnet_ctl (1037x)' 1)"
 case "$o" in *'mobile data'*) ;; *) fail "IPA lead with qrtr behind: $o" ;; esac
 case "$o" in *coverage*) fail "IPA lead still blamed coverage: $o" ;; esac
+# OP15 13.12: the Wi-Fi driver's receive wakelock led, qrtr third.
+o="$(hint 'qcom_rx_wakelock (697x), [timerfd] (176x), qrtr_ws_srv[3:1] (64x)' 1)"
+case "$o" in *'-> Wi-Fi'*) ;; *) fail "qcom_rx_wakelock lead: $o" ;; esac
+case "$o" in *coverage*) fail "Wi-Fi lead still blamed coverage: $o" ;; esac
 echo "PASS asbdiag qrtr hint: modem signalling named, screen-off LTE suggested only when off, a leading [timerfd] explained as timers, other hints unchanged"
 )
 
@@ -22765,6 +22769,26 @@ case "$o" in *'governor cpu             : 250 ms/h (this capture; 439 ms/h since
 o="$(run b 1700030000)"
 case "$o" in *'governor cpu             : 439 ms/h (1000 ms total)'*) ;; *) fail "restart fallback: $o" ;; esac
 echo "PASS governor cpu capture delta: one governor run reports the capture's own rate, a restart keeps the average"
+)
+
+t_asbdiag_cap_above_both_slots_l_d3aa8f() (
+# L-d3aa8f (OP15): main 1996800 -> 2227200 and prime 1862400 -> 2227200 printed no line - the
+# "above the request" check sat inside the branch for a stricter slot 0.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL asbdiag cap above: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+awk '/^    if \[ "\$_ew0" -lt "\$_dw0" \] 2>\/dev\/null; then$/ { on = 1 } on { print } on && /^    fi ;;$/ { exit }' "$D" | sed '$ s/ ;;$//' > "$T/b.sh"
+grep -q 'ABOVE' "$T/b.sh" || fail "block not found"
+run() { ( P() { printf '%s\n' "$*"; }; _rget() { :; }; _state=; _s0n=main; _s1n=prime; _dw0=$1; _ew0=$2; _dwp=$3; _ewp=$4; . "$T/b.sh" ); }
+o="$(run 1996800 2227200 1862400 2227200)"
+case "$o" in *'ABOVE the requested main'*) ;; *) fail "main above not reported: $o" ;; esac
+case "$o" in *'ABOVE the requested prime'*) ;; *) fail "prime above not reported: $o" ;; esac
+o="$(run 1996800 1996800 1862400 1862400)"; [ -z "$o" ] || fail "equal caps printed: $o"
+o="$(run 1996800 1555200 1862400 1862400)"; case "$o" in *stricter*|*trim*) ;; *) fail "stricter lost: $o" ;; esac
+case "$o" in *ABOVE*) fail "stricter called above: $o" ;; esac
+echo "PASS asbdiag cap above: a ceiling above the request is reported for either slot, stricter and equal unchanged"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
