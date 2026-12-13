@@ -9993,7 +9993,8 @@ keys = {
  'bfx_art_partial':('{ok}','{fail}','{left}'), 'bfx_art_binder':('{err}',),
  'bfx_art_listing':(), 'bfx_reset_held':(), 'bfx_reset_after':(), 'bfx_chip_held':(), 'bfx_resume':(),
  'bfx_resume_confirm':(), 'bfx_resumed':(), 'bfx_reboot_busy':('{done}','{total}'),
- 'inf_tools':(), 'inf_st_ok':(), 'inf_st_run':(), 'inf_st_wait':(), 'inf_st_bad':(), 'inf_st_off':()
+ 'inf_tools':(), 'inf_st_ok':(), 'inf_st_run':(), 'inf_st_wait':(), 'inf_st_bad':(), 'inf_st_off':(),
+ 'cat_hero_title':(), 'cat_hero_sub':(), 'cat_lg_tuned':(), 'cat_lg_stock':(), 'cat_t_card':()
 }
 for p in sorted((Path(sys.argv[1]).parent/'i18n').glob('*.json')):
  d=json.loads(p.read_text(encoding='utf-8'))
@@ -10007,6 +10008,12 @@ ih = h[h.index('function cfgRenderInfirmaryHero('):h.index('function asbPharmacy
 for x in ("'inf-grid'", "'inf-t is-' + r[3]", "querySelectorAll('.bfx-card:not(.x4-note)')", 'if (k === sig) return;',
           'if (!hero.isConnected) { mo.disconnect(); return; }', "scrollIntoView({ behavior: 'smooth', block: 'center' })"):
     assert x in ih, 'infirmary hero: ' + x
+# 13.12 owner: the same hero on the tweak categories; tiles jump to sections or console panels.
+assert "else if (CFG_GROUPS.find(g => g.id === groupId)) cfgRenderCatHero(list, groupId, catSecs);" in h
+ch = h[h.index('function cfgRenderCatHero('):h.index('function asbPharmacyCross(')]
+for x in ("'inf-grid'+cc", 'cfgConsoleActiveCount(x[2])', "querySelectorAll('.asb-console-mname')", 'if(k===sig)return;',
+          "rows.length<2?'none':''", 'if(!hero.isConnected){mo.disconnect();return;}', "scrollIntoView({behavior:'smooth',block:'start'})"):
+    assert x in ch, 'category hero: ' + x
 PY
 command -v node >/dev/null 2>&1 || { echo "SKIP webui infirmary runtime: no node"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -13600,7 +13607,7 @@ global.ASB_KERNEL_STATUS_KEYS=['mglru_mode','kernel_mglru_min_ttl','kernel_timer
 global.cfgRenderWakeupBlockerCard=list=>list.appendChild(E('section','kernel-card'));
 global.cfgRenderKernelControlsHelp=list=>list.appendChild(E('section','kernel-card'));
 global.cfgRenderCameraToolsCards=list=>list.appendChild(E('section','camtools-card'));
-global.cfgRenderWebUiFxCard=list=>list.appendChild(E('section','asb-fx-card'));  /* webui-perf P6: the look switch section */
+global.cfgRenderCatHero=()=>{};global.cfgRenderWebUiFxCard=list=>list.appendChild(E('section','asb-fx-card'));  /* webui-perf P6: the look switch section */
 eval(between('const CFG_GROUP_OF = {','function cfgGroupOf').replace(/^const /gm,'var '));
 eval(grab('cfgGroupOf'));eval(between('const CFG_ITEMS = [','// Icon + status hints').replace(/^const /gm,'var '));
 eval(between('const CFG_CAT = {','function cfgGroupOf').replace(/^const /gm,'var '));

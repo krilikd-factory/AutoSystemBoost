@@ -4999,8 +4999,10 @@ esac
 if [ "$_sf_bad" = 1 ]; then
   _sf_l="SLEEP IS FAILING:"
   [ "$_sf_okn" = 1 ] && _sf_l="suspend attempts fail, but the night slept (awake ${_awk_pct}% of ${_awk_win} min):"
-  [ "$_sf_fail" -gt 0 ] && _sf_l="$_sf_l $_sf_fail of $(( _sf_ok + _sf_fail )) suspend attempts failed"
-  [ "$_sf_fsd_s" -gt 0 ] && _sf_l="$_sf_l; Android waited ${_sf_fsd_s} s after ${_sf_fsd_n} failed attempts (FailedSuspendDelay)"
+  # OP15 13.12: "60 of 98 failed; Android waited 199 s after 524" read as one count - two clocks.
+  [ "$_sf_fail" -gt 0 ] && _sf_l="$_sf_l $_sf_fail of $(( _sf_ok + _sf_fail )) suspend attempts failed since boot"
+  _sf_fsw="since the last unplug"; [ "$_sf_fsd_cur" = 1 ] || _sf_fsw="$_sf_fsw, snapshot from before this boot"
+  [ "$_sf_fsd_s" -gt 0 ] && _sf_l="$_sf_l; Android waited ${_sf_fsd_s} s after ${_sf_fsd_n} failed attempts (FailedSuspendDelay, $_sf_fsw)"
   if [ "$_sf_okn" = 1 ]; then NOTE "$_sf_l"; else P "  [WARN] $_sf_l"; fi
   _sf_sn=""; [ "$_sf_stepn" -gt 0 ] && _sf_sn=" ($_sf_stepn of the failures)"
   [ -n "$_sf_step" ] && NOTE "  failing step: $_sf_step$_sf_sn"
