@@ -1422,14 +1422,18 @@ if [ -r "$_state" ]; then
       else
         P "    (hardware is stricter than ASB asked - vendor or thermal owns the cap)"
       fi
-      # The reverse case matters more and was silent.
-      #
-      # A capture reads prime 1497600 -> 1747200: the hardware is running ABOVE what ASB
-      # asked for, which means our ceiling did not take at all. Only the stricter direction
-      # was reported, so the louder failure produced no line.
-      if [ "$_ewp" -gt "$_dwp" ] 2>/dev/null; then
-        P "    (hardware is ABOVE the requested prime ceiling - our cap did not take)"
-      fi
+    fi
+    # The reverse case matters more and was silent.
+    #
+    # A capture reads prime 1497600 -> 1747200: the hardware is running ABOVE what ASB
+    # asked for, which means our ceiling did not take at all. L-d3aa8f (OP15): main 1996800 ->
+    # 2227200 and prime 1862400 -> 2227200 printed nothing - the check sat inside the branch
+    # for a stricter slot 0.
+    if [ "$_ew0" -gt "$_dw0" ] 2>/dev/null; then
+      P "    (hardware is ABOVE the requested $_s0n ceiling right now: an ASB lift, a lowering write still to land, or the ROM - the 'ceilings above Smart wish' line counts each)"
+    fi
+    if [ "$_ewp" -gt "$_dwp" ] 2>/dev/null; then
+      P "    (hardware is ABOVE the requested $_s1n ceiling right now: an ASB lift, a lowering write still to land, or the ROM - the 'ceilings above Smart wish' line counts each)"
     fi ;;
   esac
   _re="$(_rget reassert_eligible "$_state")"
@@ -4996,6 +5000,10 @@ if [ "$_sf_bad" = 1 ]; then
       # qrtr came second, but the qrtr pattern below matched anywhere and blamed coverage at -71 dBm.
       IPA*|ipa*|rmnet*|qmi*)
         NOTE "  -> mobile data: the modem keeps delivering packets; a VPN or a chatty app over mobile data is the usual cause" ;;
+      # OP15 owner log 13.12: "qcom_rx_wakelock (697x), [timerfd], qrtr_ws_srv" - qcom_rx_wakelock is the
+      # Qualcomm Wi-Fi driver's receive wakelock, so Wi-Fi traffic led, not the modem.
+      qcom_rx_wakelock*|wlan*|cnss*)
+        NOTE "  -> Wi-Fi: the radio wakes for traffic; a VPN keep-alive or multicast on the network is the usual cause" ;;
       qrtr*|*' qrtr'*)
         # test42: an Ace 6 log led with qrtr_ws_srv (155x) on Wi-Fi all night and was told "mobile
         # data". qrtr is the modem's control channel (cell and signal reports), not packets; when it
