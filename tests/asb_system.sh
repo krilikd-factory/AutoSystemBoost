@@ -13748,6 +13748,11 @@ printf '%s\n' "$o" | grep -q 'WARN' && fail "a night that slept was warned about
 printf '%s\n' "$o" | grep -q '(i) suspend attempts fail, but the night slept (awake 6% of 492 min): 120 of 320 suspend attempts failed' || fail "good-night note: $o"
 o="$(_awk_pct=31 _awk_win=492; export _awk_pct _awk_win; run)"
 printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING: 120 of 320' || fail "a restless night lost its warning: $o"
+# OP15 13.12: kernel counters are this boot's, a pre-boot snapshot's back-off is said as such.
+printf '%s\n' "$o" | grep -q '120 of 320 suspend attempts failed since boot; Android waited 959 s after 1555 failed attempts (FailedSuspendDelay, since the last unplug)$' || fail "this boot's snapshot label: $o"
+touch -d '2001-01-01 00:00:00' "$T/wlt"; o="$(_awk_pct=6 _awk_win=492; export _awk_pct _awk_win; run)"
+printf '%s\n' "$o" | grep -q 'failed attempts (FailedSuspendDelay, since the last unplug, snapshot from before this boot)$' || fail "pre-boot snapshot not labelled: $o"
+touch "$T/wlt"
 o="$(_awk_pct=4 _awk_win=40; export _awk_pct _awk_win; run)"
 printf '%s\n' "$o" | grep -q '\[WARN\] SLEEP IS FAILING: 120 of 320' || fail "a 40 min stretch cleared the warning: $o"
 grep -q '_sf_okn=1' "$ROOT/tools/asb_diag.sh" && grep -q '^_awk_pct=' "$ROOT/tools/asb_diag.sh" || fail "the night outcome does not reach the verdict"

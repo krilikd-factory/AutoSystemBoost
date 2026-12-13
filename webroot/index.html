@@ -4517,6 +4517,12 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 :is(.inf-t, .inf-lg).is-ok { --c: #5ff08f; --w: 100%; } :is(.inf-t, .inf-lg).is-run { --c: #5ad2ff; --w: 70%; }
 :is(.inf-t, .inf-lg).is-wait { --c: #ffc84a; --w: 50%; } :is(.inf-t, .inf-lg).is-bad { --c: #ff6b6b; --w: 100%; } :is(.inf-t, .inf-lg).is-off { --c: #8a979b; --w: 28%; }
 html[data-asb-theme="light"] .inf-hero-big { background: none; color: #0f9a62; }
+.inf-hero.is-cat,.inf-grid.is-cat{--k:color-mix(in srgb,var(--cat) 62%,#fff)}
+.is-cat .inf-hero-emblem{border-color:color-mix(in srgb,var(--cat) 70%,transparent);background:radial-gradient(circle at 50% 45%,color-mix(in srgb,var(--cat) 26%,transparent),transparent 70%);box-shadow:0 0 22px -8px var(--cat),inset 0 0 18px -10px var(--cat)}
+.is-cat .inf-hero-emblem svg{--tech-icon:var(--k);color:var(--k);filter:drop-shadow(0 0 7px var(--cat))}
+.is-cat .inf-hero-big{background-image:linear-gradient(135deg,#fff,var(--k))}
+.is-cat :is(.inf-t,.inf-lg).is-ok{--c:var(--k)} .is-cat .inf-t i{background:linear-gradient(90deg,color-mix(in srgb,var(--cat) 50%,transparent),var(--c))}
+html[data-asb-theme="light"] .is-cat{--k:var(--cat)} html[data-asb-theme="light"] .is-cat .inf-hero-big{color:var(--cat)}
 html[data-asb-theme="light"] .inf-lg.is-ok { --c: #12864f; } html[data-asb-theme="light"] .inf-lg.is-run { --c: #0a7aa8; } html[data-asb-theme="light"] .inf-lg.is-wait { --c: #9a6a00; } html[data-asb-theme="light"] .inf-lg.is-bad { --c: #c43434; } html[data-asb-theme="light"] .inf-lg.is-off { --c: #5f6b6f; }
 .bfx-card { display: block; padding: 14px; }
 /* Plan stage 3: probe notes, row extras, presets, preview, screen size. */
@@ -16655,6 +16661,27 @@ function cfgRenderInfirmaryHero(list) {
   const mo = new MutationObserver(function () { if (!raf) raf = requestAnimationFrame(paint); });
   mo.observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
 }
+// 13.12: Infirmary-style hero on tweak categories; a tile per section jumps to it.
+function cfgRenderCatHero(list,groupId,secs){
+const m=cfgGroupMeta(groupId)||{},cc=' is-cat '+cfgGroupCatClass(groupId),E=bfxEl;
+const hero=E('div','inf-hero'+cc),em=E('div','inf-hero-emblem'),tx=E('div','inf-hero-text'),top=E('div','inf-hero-top'),big=E('div','inf-hero-big',''),lg=E('div','inf-hero-legend',''),grid=E('div','inf-grid'+cc);
+em.innerHTML=techIcon(m.icon||'generic');top.appendChild(big);top.appendChild(E('div','inf-hero-title',T('cat_hero_title','Tweaks in this category')));
+tx.appendChild(top);tx.appendChild(E('div','inf-hero-sub',T('cat_hero_sub','Tap a tile to jump to its section.')));tx.appendChild(lg);
+hero.appendChild(em);hero.appendChild(tx);list.appendChild(hero);list.appendChild(grid);
+let sig='',raf=0;const tu=T('cat_lg_tuned','Tuned'),st=T('cat_lg_stock','Stock');
+const paint=function(){raf=0;if(!hero.isConnected){mo.disconnect();return;}
+let rows=secs.map(x=>[document.getElementById(x[0]),x[1],x[2]]).filter(x=>x[0]);
+if(rows.length<2)rows=[].map.call(list.querySelectorAll('.asb-console-mname'),n=>[n.parentNode.parentNode,n.textContent,n.parentNode.parentNode._asbItems||[]]);
+const v=rows.map(x=>[x[1],x[2].length,cfgConsoleActiveCount(x[2])]),k=JSON.stringify(v);if(k===sig)return;sig=k;
+const c=rows[0]&&getComputedStyle(rows[0][0]).getPropertyValue('--cat');if(c)[hero,grid].forEach(n=>n.style.setProperty('--cat',c));
+hero.style.display=grid.style.display=rows.length<2?'none':'';let all=0,on=0;grid.textContent='';lg.textContent='';
+v.forEach(function(r,i){all+=r[1];on+=r[2];const b=E('button','inf-t is-'+(r[2]?'ok':'off'));b.type='button';
+if(r[1])b.style.setProperty('--w',Math.max(12,Math.round(r[2]*100/r[1]))+'%');
+b.appendChild(E('span','',r[0]));b.appendChild(E('b','',!r[1]?T('cat_t_card','Open'):r[2]?tu+' '+r[2]+'/'+r[1]:st));b.appendChild(E('i',''));
+b.onclick=function(){rows[i][0].scrollIntoView({behavior:'smooth',block:'start'});};grid.appendChild(b);});
+big.textContent=all;if(on)lg.appendChild(E('span','inf-lg is-ok',tu+': '+on));if(all-on)lg.appendChild(E('span','inf-lg is-off',st+': '+(all-on)));};
+const mo=new MutationObserver(function(){if(!raf)raf=requestAnimationFrame(paint);});
+mo.observe(list,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','hidden','style','aria-pressed']});}
 function asbPharmacyCross(gid) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1"><stop class="inf-stop-a" offset="0"/><stop class="inf-stop-b" offset="1"/></linearGradient></defs>'
     + '<path d="M9.4 3h5.2A1.4 1.4 0 0 1 16 4.4V8h3.6A1.4 1.4 0 0 1 21 9.4v5.2a1.4 1.4 0 0 1-1.4 1.4H16v3.6a1.4 1.4 0 0 1-1.4 1.4H9.4A1.4 1.4 0 0 1 8 19.6V16H4.4A1.4 1.4 0 0 1 3 14.6V9.4A1.4 1.4 0 0 1 4.4 8H8V4.4A1.4 1.4 0 0 1 9.4 3z" fill="url(#' + gid + ')"/>'
@@ -19285,7 +19312,9 @@ function cfgRenderGroup(list, groupId) {
   const sections = CFG_GROUP_SECTIONS[groupId];
   if (!sections) { items.forEach(it => cfgRenderRow(list, it, false)); return; }
   const rendered = {}, navItems = [];
+  const catSecs = [];
   if (groupId === 'infirmary') cfgRenderInfirmaryHero(list);
+  else if (CFG_GROUPS.find(g => g.id === groupId)) cfgRenderCatHero(list, groupId, catSecs);
   if (typeof rdHook === 'function') rdHook(list, groupId, '');
   sections.forEach(section => {
     const sectionItems = section.keys.map(key => items.find(it => it.key === key)).filter(Boolean);
@@ -19296,6 +19325,7 @@ function cfgRenderGroup(list, groupId) {
     if (section.card === 'owntweaks' && !(typeof tweakProbeOk === 'function' && tweakProbeOk('own_tweaks') && typeof otCard === 'function')) return;
     cfgRenderSection(list, section, (sectionItems[0] && sectionItems[0].key) || section.id, groupId);
     navItems.push(['cfg-sec-' + groupId + '-' + section.id, T(section.titleKey, section.title), section.icon]);
+    catSecs.push([navItems[navItems.length - 1][0], navItems[navItems.length - 1][1], sectionItems]);
     sectionItems.forEach(it => { rendered[it.key] = true; });
     if (groupId === 'kernel' && section.id === 'controls') cfgRenderKernelControlsHelp(list);
     if (section.card === 'batteryfix') {
@@ -19361,8 +19391,7 @@ function cfgRenderGroup(list, groupId) {
     if (typeof rdHook === 'function') rdHook(list, groupId, section.id);
     if (groupId === 'camera' && section.id === 'perf' && typeof cfgRenderCameraShootCard === 'function') cfgRenderCameraShootCard(list);
   });
-  // Future cards still appear rather than silently disappearing when a maintainer forgets
-  // to add them to a subsection. The group remains the source of truth for reachability.
+  // Rows missing from every subsection still render.
   items.filter(it => !rendered[it.key])
     .forEach(it => cfgRenderRow(list, it, false));
   if (typeof tweakHiddenNote === 'function') tweakHiddenNote(list, groupId);
@@ -20181,10 +20210,7 @@ function cfgSmartNetworkRefresh() {
   });
 }
 
-/* One navigation category owns the whole visual chain: hub tile, subsection heading,
- * tweak row, icon, controls, search result and toast. CFG_CAT is retained only as
- * historical metadata; deriving colours from it used to make Kernel green/grey and
- * Display & Haptics grey instead of matching their hub tiles. */
+/* One navigation category colours its whole chain: tile, heading, row, icon, search, toast. */
 function cfgGroupCatClass(groupId) {
   const cat = groupId === 'ui' ? 'ux' : ((groupId === 'infirmary' || groupId === 'evolution' || groupId === 'smartlog' || groupId === 'diff' || groupId === 'goals') ? 'system' : groupId);
   return 'cat-' + (cat || 'system');
