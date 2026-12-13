@@ -4992,6 +4992,10 @@ if [ "$_sf_bad" = 1 ]; then
         NOTE "  -> timers: [timerfd] is a wake-up timer watched by a system service (Android's alarm service is the usual one) - scheduled wake-ups, not the radio; the wake-up alarms list in the report names the apps behind them" ;;
       *bluetooth*|*qup_uart*|*hci*|*btpower*)
         NOTE "  -> Bluetooth: a connected device (watch, band, earbuds) keeps the BT link and its UART busy; check it with that device disconnected for a night" ;;
+      # L-19c342 (Ace 6): "IPA_WS (1464x), qrtr_ws_srv (1325x), rmnet_ctl (1037x)" - packets led and
+      # qrtr came second, but the qrtr pattern below matched anywhere and blamed coverage at -71 dBm.
+      IPA*|ipa*|rmnet*|qmi*)
+        NOTE "  -> mobile data: the modem keeps delivering packets; a VPN or a chatty app over mobile data is the usual cause" ;;
       qrtr*|*' qrtr'*)
         # test42: an Ace 6 log led with qrtr_ws_srv (155x) on Wi-Fi all night and was told "mobile
         # data". qrtr is the modem's control channel (cell and signal reports), not packets; when it
