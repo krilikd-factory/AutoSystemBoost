@@ -9458,7 +9458,7 @@ assert 'window._asbDeviceInfoRaw = runText(r);' in loader
 segment = h[h.index('function parseDeviceInfo('):h.index('function openDevicePage()')]
 # Decorative section/action icons may come only from the fixed inline-SVG registry. Every
 # device-controlled value in this segment still has to use textContent, never markup.
-trusted_icons = segment.replace('glyph.innerHTML = techIcon(icon);', '').replace('glyph.innerHTML = techIcon(kind);', '').replace('label.innerHTML = zygiskHeaderWordmark();', '')
+trusted_icons = segment.replace('glyph.innerHTML = techIcon(icon);', '').replace('glyph.innerHTML = techIcon(kind);', '').replace('label.innerHTML = zygiskHeaderWordmark();', '').replace("em.innerHTML = techIcon('zygisk_observer');", '')
 # The header CPU chip's constant thermometer glyph; its number is set with textContent.
 trusted_icons = trusted_icons.replace('b.innerHTML = HDR_TEMP_SVG + \'<span class="hdr-vt-t"></span>\';', '')
 assert "querySelector('.hdr-vt-t').textContent = v.t" in segment
