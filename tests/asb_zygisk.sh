@@ -1686,6 +1686,8 @@ assert "mode.className = 'zy-merged-subsection'" in page and 'body.appendChild(m
 assert "lsp.id = 'zy-lsp'" in page and 'engine.appendChild(lsp); body.appendChild(engine);' in page
 assert "['zy-lsp', T('zy_nav_lsp'" not in page
 assert "st.appendChild(controls);" in page and "T('zy_sec_link_controls', 'Connection and controls')" in page, 'controls are not merged into the Connection card'
+hero = source.split('function zygiskHero(d) {', 1)[1].split('\n}', 1)[0]
+assert "E('div', 'inf-hero is-cat')" in hero and "tx.appendChild(deviceZygiskLink(d))" in hero and "Tn('zy_hero_procs', 'live processes'" in hero and "'zy-apps'" in hero and "'zy-controls'" in hero and "'zy-mode'" in hero, 'Zygisk hero lost the Infirmary layout, the link verdict or its jump tiles'
 assert "zygisk_enabled:'zygisk_master'" in source, 'master still reuses Connection evidence glyph'
 assert "logReportSec(T('zy_sec_mode', 'Mode'), 'zygisk_mode')" in source, 'Mode still reuses Controls glyph'
 assert "logReportSec(T('zy_sec_controls', 'ASB Zygisk controls'), 'switches')" in source, 'Controls glyph changed unexpectedly'
