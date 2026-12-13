@@ -573,6 +573,12 @@ else
   NOTE "No boot timeline yet. Reboot once, wait for the system to finish starting, then export asbdiag again."
 fi
 
+_asb_app_anr_rows() {
+  awk '/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ system_app_anr/ { if (h != "") print h "  " (p != "" ? p : "?") "  ?"; h = substr($0, 1, 19); p = ""; next }
+    h != "" && /^Process: / { p = $2; next }
+    h != "" && /^Subject: / { print h "  " (p != "" ? p : "?") "  " substr($0, 10, 110); h = "" }
+    END { if (h != "") print h "  " (p != "" ? p : "?") "  ?" }'
+}
 _asb_app_crash_rows() {
   awk '
     function flush() {
@@ -642,6 +648,12 @@ if command -v dumpsys >/dev/null 2>&1; then
   if printf '%s\n' "$_lb_db" | grep -qE '^[0-9-]+ [0-9:.]+ system_app_crash( |$)'; then
     P "  latest system app crashes (Java, newest last):"
     dumpsys dropbox --print system_app_crash 2>/dev/null | _asb_app_crash_rows | tail -n 4 | while IFS= read -r _lb_row; do P "    $_lb_row"; done
+  fi
+  # Owner OP15 13.12: "system_app_anr : 2 (latest 10:00:43)" a minute after boot, and which app
+  # hung could not be told. The entry names the process and the reason (Subject).
+  if printf '%s\n' "$_lb_db" | grep -qE '^[0-9-]+ [0-9:.]+ system_app_anr( |$)'; then
+    P "  latest system app ANRs (newest last):"
+    dumpsys dropbox --print system_app_anr 2>/dev/null | _asb_app_anr_rows | tail -n 3 | while IFS= read -r _lb_row; do P "    $_lb_row"; done
   fi
   NOTE "After a hang or a forced reboot, export asbdiag BEFORE using the phone further: the dropbox keeps only a few entries per tag."
 fi
