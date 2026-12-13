@@ -2778,27 +2778,16 @@ html:root[data-asb-glass="1"] .dock-scrim {
 #reportPage .lgr-table td.lgr-td-num { padding-inline: 5px; }
 #reportPage .lgr-table td.lgr-td-num:last-child, #reportPage .lgr-table th:last-child { padding-inline-end: 2px; }
 .lgr-table .lgr-nw { white-space: nowrap; }
-#zygiskPage .zy-status-card .dev-zygisk-link { margin-bottom: 0; }
-/* Hero: status LED, the verdict, and three figures from the same snapshot. */
-#zygiskPage .zy-hero { --link-color: var(--text-tertiary); margin: 2px 0 0; padding: 14px 14px 12px;
-  border: 1px solid color-mix(in srgb,var(--link-color) 26%,var(--border)); border-radius: 18px;
-  background: radial-gradient(120% 90% at 0% 0%,color-mix(in srgb,var(--link-color) 13%,transparent),transparent 62%),rgba(255,255,255,.022); }
-#zygiskPage .zy-hero-connected, #zygiskPage .zy-hero-confirmed, #zygiskPage .zy-hero-quiet { --link-color: var(--bat); }
-#zygiskPage .zy-hero-waiting, #zygiskPage .zy-hero-stale, #zygiskPage .zy-hero-safe { --link-color: var(--bal); }
-#zygiskPage .zy-hero-rejected, #zygiskPage .zy-hero-degraded { --link-color: var(--perf); }
-#zygiskPage .zy-hero .dev-zygisk-link { display: grid; grid-template-columns: 12px minmax(0,1fr); gap: 11px; align-items: start; margin: 0; padding: 0; border: 0; background: none; }
-#zygiskPage .zy-hero .dev-zygisk-link-dot { width: 11px; height: 11px; margin-top: 7px; }
-#zygiskPage .zy-hero .dev-zygisk-link-head { align-items: center; gap: 5px 8px; }
-#zygiskPage .zy-hero .dev-zygisk-link-title { font-size: 15px; font-weight: 800; letter-spacing: .1px; }
-#zygiskPage .zy-hero .dev-zygisk-link-state { padding: 2px 9px; border-radius: 999px; font-size: 11px; line-height: 1.45;
-  background: color-mix(in srgb,var(--link-color) 14%,transparent); border: 1px solid color-mix(in srgb,var(--link-color) 34%,transparent); }
-#zygiskPage .zy-hero .dev-zygisk-link-detail { margin-top: 5px; font-size: 12px; line-height: 1.45; }
-#zygiskPage .zy-hero-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-top: 13px; }
-#zygiskPage .zy-hero-stat { min-width: 0; padding: 9px 8px 8px; border-radius: 12px; text-align: center;
-  border: 1px solid var(--border); background: rgba(255,255,255,.025); }
-#zygiskPage .zy-hero-stat-v { display: block; color: var(--text); font: 800 18px/1.15 var(--mono); font-variant-numeric: tabular-nums; }
-#zygiskPage .zy-hero-stat-k { display: block; margin-top: 3px; color: var(--text-tertiary); font-size: 10.5px; line-height: 1.25; overflow-wrap: anywhere; }
-html[data-asb-theme="light"] #zygiskPage .zy-hero, html[data-asb-theme="light"] #zygiskPage .zy-hero-stat { background-color: rgba(0,0,0,.025); }
+/* Hero: the Infirmary layout in the link colour; the section title stays for screen readers. */
+#zy-status>.lgr-sec-t{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.zy-hero{--link-color:var(--text-tertiary);--cat:var(--link-color)}
+.zy-hero-connected,.zy-hero-confirmed,.zy-hero-quiet{--link-color:var(--bat)}
+.zy-hero-waiting,.zy-hero-stale,.zy-hero-safe{--link-color:var(--bal)}
+.zy-hero-rejected,.zy-hero-degraded{--link-color:var(--perf)}
+.zy-hero .dev-zygisk-link{display:block;margin:7px 0 0;padding:0;border:0;background:none}
+.zy-hero .dev-zygisk-link-dot,.zy-hero-connected .dev-zygisk-link-detail{display:none}
+.zy-hero .dev-zygisk-link-state{padding:1px 9px;border-radius:99px;background:color-mix(in srgb,var(--link-color) 14%,transparent);border:1px solid color-mix(in srgb,var(--link-color) 34%,transparent)}
+.zy-hero .dev-zygisk-link-detail{margin-top:4px;font-size:12px;line-height:1.4}
 /* Switches: one compact row - title, how many are on, chevron - instead of a wide empty button. */
 #zygiskPage .zy-controls-reveal.zy-icon-btn { display: flex; align-items: center; justify-content: flex-start; gap: 9px; padding: 0 14px; border-radius: 14px; }
 #zygiskPage .zy-controls-reveal-label { flex: 1 1 auto; min-width: 0; text-align: start; font-weight: 700; }
@@ -4500,6 +4489,11 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .inf-lg { padding: 2px 9px; border-radius: 99px; font: 700 11px/1.4 var(--sans); color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
 .inf-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .inf-grid:empty { display: none; }
+.profile-details-summary .inf-t{flex-basis:40%}
+.sl-lv{margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:16px;background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.01))}
+.sl-lv-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin:0 2px 8px;font-size:11.5px;color:var(--text-tertiary)}
+.sl-lv-h b{font-size:13.5px;color:var(--text)}
+.sl-lv .cfg-seg{display:flex}.sl-lv .cfg-seg button{padding:8px 4px}
 .inf-t { display: flex; flex: 1 1 112px; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 11px; border-radius: 16px; border: 1px solid var(--border); text-align: start;
   background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.015)); color: var(--text-secondary); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .12s ease; }
 .inf-t:active { transform: scale(.97); }
@@ -7404,11 +7398,6 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color:
 .kernel-wakeup-card .kernel-meta { margin-top:8px; gap:4px 12px; }
 .kernel-wakeup-card .kernel-policy-actions { margin-top:9px; }
 .profile-details-epoch { display:inline-flex; margin-top:11px; padding:5px 9px; border:1px solid rgba(100,238,189,.22); border-radius:999px; color:#9af2cf; background:rgba(30,180,125,.08); font:700 10px/1 var(--mono); }
-.profile-details-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin:12px 0; }
-.profile-details-stat { padding:10px 5px; text-align:center; border:1px solid var(--border); border-radius:14px; background:var(--surface); }
-.profile-details-stat b { display:block; color:var(--text); font:800 18px/1.1 var(--sans); font-variant-numeric:tabular-nums; }
-.profile-details-stat span { display:block; margin-top:5px; color:var(--text-tertiary); font:650 9px/1.25 var(--sans); }
-.profile-details-stat.good b { color:#65e7b4; } .profile-details-stat.warn b { color:#f4bd61; } .profile-details-stat.bad b { color:#ff8585; }
 .profile-details-section { margin:11px 0; border:1px solid var(--border); border-radius:18px; background:var(--surface); overflow:hidden; }
 .profile-details-section > summary { padding:14px; cursor:pointer; color:var(--text); font:750 13px/1.35 var(--sans); list-style:none; }
 .profile-details-section > summary::-webkit-details-marker { display:none; }
@@ -7450,22 +7439,16 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color:
 .profile-details-link { appearance:none; -webkit-appearance:none; display:block; width:100%; min-height:38px; margin-top:8px; padding:8px 10px; border:1px solid rgba(70,220,160,.42); border-radius:12px; background:rgba(40,190,130,.09); color:#72e8bd; font:700 12px/1.25 var(--sans); cursor:pointer; }
 .profile-details-link::after { content:' \203A'; }
 html[dir="rtl"] .profile-details-link::after { content:' \2039'; }
-button.profile-details-stat { appearance:none; -webkit-appearance:none; width:100%; min-width:0; margin:0; color:inherit; font:inherit; cursor:pointer; }
-button.profile-details-stat:active { transform:scale(.97); }
 /* test38: the figure sits at the same height in every tile, whether its label takes one line or two. */
-button.profile-details-stat { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; }
-.profile-details-stat span { font-size:9.5px; }
 html[dir="rtl"] .profile-details-row-v { text-align:left; }
 html[data-asb-theme="light"] .profile-details-more,
 html[data-asb-theme="light"] .profile-details-link { color:#087a4d; }
 html[data-asb-theme="light"] .profile-details-now-row.warn .profile-details-now-v { color:#8a5700; }
-html[data-asb-theme="light"] .profile-details-stat.bad b { color:#b42318; }
-html[data-asb-theme="light"] .profile-details-stat.good b { color:#087a4d; }
 html[data-asb-theme="light"] .profile-details-head { background:rgba(246,251,248,.96); }
 html[data-asb-theme="light"] .profile-details-hero { background:radial-gradient(circle at 90% 0,rgba(30,190,125,.16),transparent 52%),linear-gradient(145deg,#e4fff1,#f8fffb); }
 html[data-asb-theme="light"] .profile-details-hero-name { color:#087a4d; }
 html[data-asb-theme="light"] .profile-details-entry { background:rgba(255,255,255,.55); }
-@media (max-width:360px) { .profile-details-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .profile-details-row { grid-template-columns:minmax(100px,.9fr) minmax(0,1.1fr); } }
+@media (max-width:360px) { .profile-details-row { grid-template-columns:minmax(100px,.9fr) minmax(0,1.1fr); } }
 @media (prefers-reduced-motion:reduce) { .profile-details-sheet { animation:none !important; } }
 
 /* dev63: reduced effects preserve the palette, selected states and interaction feedback, but
@@ -10898,7 +10881,7 @@ function profileDetailsSmartNow(box, e) {
     profileDetailsNowRow(box, T('pd_sit', 'Situation'), sit.join(' · ') || '—');
     if (/^(app|kind|general|safe)$/.test(kv.rcp_level || ''))
       profileDetailsNowRow(box, T('pd_recipe', 'Settings come from'), T('pd_rcp_' + kv.rcp_level, kv.rcp_level));
-    profileDetailsNowRow(box, T('pd_phone', 'The phone is'), profileDetailsFsm(fsm));
+    profileDetailsNowRow(box, T('pd_phone', 'The phone is'), profileDetailsFsm(fsm).split(' · ')[0]);
     profileDetailsNowRow(box, T('pd_heat', 'Heat'), profileDetailsHeat(kv.thermal_budget_stage != null ? kv.thermal_budget_stage : energy.thermal_budget_stage));
     const chg = kv.charging != null ? kv.charging : (/(^|,)charging=1(,|$)/.test(kv.rcp_cond || '') ? '1' : (kv.rcp_cond ? '0' : ''));
     if (chg === '1' || chg === '0') profileDetailsNowRow(box, T('pd_charging', 'Charging'), chg === '1' ? T('pd_yes', 'yes') : T('pd_no', 'no'));
@@ -10973,11 +10956,11 @@ function profileDetailsPaint() {
   const sum = ledger.summary || {};
   const good = (sum.applied || 0) + (sum.already_set || 0);
   const attention = (sum.readback_mismatch || 0) + (sum.lease_denied || 0) + (sum.safety_veto || 0);
-  const stats = profileDetailsNode('div', 'profile-details-summary');
+  const stats = profileDetailsNode('div', 'inf-grid profile-details-summary');
   /* Red only when something needs attention; the counter opens that view of the log. */
-  [[good,T('pd_confirmed', 'confirmed by reading'),'good','good'],[sum.applied || 0,T('pd_written', 'changed by ASB'),'good','written'],[attention,T('pd_attention', 'need attention'),attention ? 'bad' : '','attention'],[(d.intent || []).length,T('pd_rails', 'profile settings'),'','intent']].forEach(function(x) {
-    const n = profileDetailsNode('button', 'profile-details-stat ' + x[2]); n.type = 'button'; n.setAttribute('data-pd-jump', x[3]);
-    n.appendChild(profileDetailsNode('b','',String(x[0]))); n.appendChild(profileDetailsNode('span','',x[1]));
+  [[good,T('pd_confirmed', 'confirmed by reading'),'is-ok','good'],[sum.applied || 0,T('pd_written', 'changed by ASB'),'is-run','written'],[attention,T('pd_attention', 'need attention'),attention ? 'bad is-bad' : 'is-off','attention'],[(d.intent || []).length,T('pd_rails', 'profile settings'),'is-off','intent']].forEach(function(x) {
+    const n = profileDetailsNode('button', 'profile-details-stat inf-t ' + x[2]); n.type = 'button'; n.setAttribute('data-pd-jump', x[3]);
+    n.appendChild(profileDetailsNode('span','',x[1])); n.appendChild(profileDetailsNode('b','',String(x[0]))); n.appendChild(profileDetailsNode('i',''));
     n.onclick = function () { profileDetailsJump(x[3]); };
     stats.appendChild(n);
   }); body.appendChild(stats);
@@ -17137,26 +17120,37 @@ function smartLogPaint() {
   root.appendChild(meta);
   /* 1. Authority per class */
   const au = evoxSec(root, T('sl_h_auth', 'How far Smart may go'), 'evo-hero sl-auth');
+  /* 13.12: the Infirmary hero (levers and how many sit on each level), then one card per lever
+   * with its levels as one segment, the chosen one lit. */
+  const hero = evoxEl('div', 'inf-hero'), em = evoxEl('div', 'inf-hero-emblem'), tx = evoxEl('div', 'inf-hero-text'), top = evoxEl('div', 'inf-hero-top');
+  const big = evoxEl('div', 'inf-hero-big'), ttl = evoxEl('div', 'inf-hero-title'), lg = evoxEl('div', 'inf-hero-legend'), cnt = [0, 0, 0, 0];
+  zygiskButtonIcon(em, 'atom'); top.appendChild(big); top.appendChild(ttl); tx.appendChild(top); tx.appendChild(lg);
+  hero.appendChild(em); hero.appendChild(tx); au.appendChild(hero);
   evoxNote(au, T('sl_auth_note', 'Report only shows what Smart would change. Ask waits for your yes below. Autopilot changes by itself within the daily limit. A class reports for its first 14 days whatever you choose; your own settings always win.'));
   SL_CLASSES.forEach(function (c) {
     if (c[4] === 's6' && !g.cls[c[0]]) return;
     if (c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') return;
     if (c[0] === 'cached' && g.kv.cached_hidden) { evoxRow(au, T(c[2], c[3]), T('s6_cached_hidden', 'hidden: the system did not keep the value, the original is back')).setAttribute('data-sl-class', c[0]); return; }
-    const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 };
-    let v = T(SL_LEVELS[Math.max(0, Math.min(3, st.eff))][0], SL_LEVELS[Math.max(0, Math.min(3, st.eff))][1]);
-    if (st.cfg >= 2 && st.eff < 2) v += ' · ' + T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need));
-    if (st.would > 0) v += ' · ' + T('sl_would', 'would have changed %s time(s)').replace('%s', String(st.would));
-    const row = evoxRow(au, T(c[2], c[3]), v); row.setAttribute('data-sl-class', c[0]);
-    const chips = evoxEl('div', 'rpt-actions sl-levels');
+    const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 }, e = Math.max(0, Math.min(3, st.eff)), m = [];
+    cnt[e]++;
+    if (st.eff !== st.cfg) m.push(T(SL_LEVELS[e][0], SL_LEVELS[e][1]));
+    if (st.cfg >= 2 && st.eff < 2) m.push(T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need)));
+    if (st.would > 0) m.push(Tn('sl_would', 'would have changed %s time(s)', st.would).replace('%s', String(st.would)));
+    const card = evoxEl('div', 'sl-lv'), hd = evoxEl('div', 'sl-lv-h'); card.setAttribute('data-sl-class', c[0]);
+    hd.appendChild(evoxEl('b', '', T(c[2], c[3]))); if (m.length) hd.appendChild(evoxEl('span', '', m.join(' · ')));
+    const chips = evoxEl('div', 'cfg-seg sl-levels');
     const max = c[0] === 'radio' ? 1 : 3;
     for (let l = 0; l <= max; l++) {
-      const b = evoxEl('button', 'live-chip' + (st.cfg === l ? ' on' : ''), T(SL_LEVELS[l][0], SL_LEVELS[l][1])); b.type = 'button';
+      const b = evoxEl('button', st.cfg === l ? 'on' : '', T(SL_LEVELS[l][0], SL_LEVELS[l][1])); b.type = 'button';
       b.setAttribute('data-sl-level', c[0] + ':' + l); b.setAttribute('aria-pressed', st.cfg === l ? 'true' : 'false');
       b.onclick = async function () { if (typeof cfgSet === 'function' && await cfgSet(c[1], String(l), b) !== false) smartLogLoad(); };
       chips.appendChild(b);
     }
-    au.appendChild(chips);
+    card.appendChild(hd); card.appendChild(chips); au.appendChild(card);
   });
+  const nl = cnt[0] + cnt[1] + cnt[2] + cnt[3];
+  big.textContent = nl; ttl.textContent = Tn('sl_levers', 'Smart levers', nl);
+  ['off', 'wait', 'run', 'ok'].forEach(function (k, i) { if (cnt[i]) lg.appendChild(evoxEl('span', 'inf-lg is-' + k, T(SL_LEVELS[i][0], SL_LEVELS[i][1]) + ': ' + cnt[i])); });
   evoxRow(au, T('sl_daily', 'Automatic changes in 24 h'), (g.kv.daily_used || '0') + ' / ' + (g.kv.daily_limit || '0'));
   /* Smart V8 stage 5: the goal and the proof (U9/U10), the battery's goal (A3), habits (U4),
    * the unusual day (U12), the morning (A10), the fleet's order (U11). One read, no timer. */
@@ -30192,26 +30186,27 @@ function zygiskEvidenceCard(d) {
   det.addEventListener('toggle', function () { if (det.open) det._asbBuild(); });
   return det;
 }
-/* Top of the Zygisk page: the link verdict with its status LED (the section title already carries
- * the Zygisk emblem, so the hero does not repeat it), then
- * three figures read from the same snapshot (live processes, selected apps, features on). */
+/* Top of the Zygisk page: the Infirmary hero tinted by the link state - live processes as the
+ * big figure, the verdict under it - then tiles that jump to apps, switches and mode. */
 const ZYGISK_EVIDENCE_FLAGS = ['enabled', 'lifecycle_hints', 'launch_hints', 'spawn_ledger'];
 function zygiskHero(d) {
-  const hero = document.createElement('div');
-  hero.className = 'zy-hero zy-hero-' + deviceZygiskLinkState(d);
-  hero.appendChild(deviceZygiskLink(d));
-  const stats = document.createElement('div'); stats.className = 'zy-hero-stats';
-  const num = function (key) { const v = deviceVal(d, 'zygisk_observer', key); return /^\d{1,9}$/.test(v) ? v : '—'; };
-  [[num('loaded_processes'), 'zy_hero_procs', 'live processes'],
-   [num('enabled_packages'), 'zy_hero_apps', 'selected apps'],
-   [ZYGISK_EVIDENCE_FLAGS.filter(function (k) { return deviceVal(d, 'zygisk_observer', k) === '1'; }).length + '/4', 'zy_hero_feats', 'features on']].forEach(function (s) {
-    const tile = document.createElement('div'); tile.className = 'zy-hero-stat';
-    const v = document.createElement('b'); v.className = 'zy-hero-stat-v'; v.textContent = s[0];
-    const l = document.createElement('span'); l.className = 'zy-hero-stat-k'; l.textContent = T(s[1], s[2]);
-    tile.appendChild(v); tile.appendChild(l); stats.appendChild(tile);
+  const E = bfxEl, num = function (k) { const v = deviceVal(d, 'zygisk_observer', k); return /^\d{1,9}$/.test(v) ? v : '\u2014'; };
+  const wrap = E('div', 'zy-hero zy-hero-' + deviceZygiskLinkState(d)), hero = E('div', 'inf-hero is-cat'), em = E('div', 'inf-hero-emblem');
+  const tx = E('div', 'inf-hero-text'), top = E('div', 'inf-hero-top'), grid = E('div', 'inf-grid is-cat'), p = num('loaded_processes');
+  const on = ZYGISK_EVIDENCE_FLAGS.filter(function (k) { return deviceVal(d, 'zygisk_observer', k) === '1'; }).length;
+  em.innerHTML = techIcon('zygisk_observer');
+  top.appendChild(E('div', 'inf-hero-big', p)); top.appendChild(E('div', 'inf-hero-title', Tn('zy_hero_procs', 'live processes', +p || 0)));
+  tx.appendChild(top); tx.appendChild(deviceZygiskLink(d)); hero.appendChild(em); hero.appendChild(tx);
+  [['zy_hero_apps', 'selected apps', num('enabled_packages'), 'zy-apps', /^[1-9]/.test(num('enabled_packages')) ? 100 : 28],
+   ['zy_hero_feats', 'features on', on + '/4', 'zy-controls', Math.max(12, on * 25)],
+   ['zy_sec_mode', 'Mode', zygiskModeLabel(zygiskModeOf(d)), 'zy-mode', 100]].forEach(function (t) {
+    const b = E('button', 'inf-t is-ok'), k = T(t[0], t[1]); b.type = 'button'; b.style.setProperty('--w', t[4] + '%');
+    b.appendChild(E('span', '', k.charAt(0).toUpperCase() + k.slice(1))); b.appendChild(E('b', '', t[2])); b.appendChild(E('i', ''));
+    b.onclick = function () { const c = document.getElementById(t[3]); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    grid.appendChild(b);
   });
-  hero.appendChild(stats);
-  return hero;
+  wrap.appendChild(hero); if (on) wrap.appendChild(grid);
+  return wrap;
 }
 function zygiskPageRender(d, state) {
   const page = _el('zygiskPage'); asbPageJumpClear(page);
