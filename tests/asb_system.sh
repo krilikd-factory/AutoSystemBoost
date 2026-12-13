@@ -13045,6 +13045,7 @@ done
 # The post's items change with every group build (test33 announced the live update, test34 does
 # not); only its header is a contract.
 head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V66-test[0-9]' || fail 'Telegram post header'
+grep -qF 'docs/TELEGRAM_POST.txt is not written for $ASB_VER' "$ROOT/.github/workflows/build-test.yml" || fail 'group post without a header check'
 echo "PASS live update contracts: hot install only on hot=1 with an existing run script, quick-restart hook, asbdiag hand-over and update line, parse checks, post header"
 )
 
