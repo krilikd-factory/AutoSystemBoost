@@ -9992,7 +9992,8 @@ keys = {
  'inf_advice_result_changed':(), 'inf_advice_result_pending':(),
  'bfx_art_partial':('{ok}','{fail}','{left}'), 'bfx_art_binder':('{err}',),
  'bfx_art_listing':(), 'bfx_reset_held':(), 'bfx_reset_after':(), 'bfx_chip_held':(), 'bfx_resume':(),
- 'bfx_resume_confirm':(), 'bfx_resumed':(), 'bfx_reboot_busy':('{done}','{total}')
+ 'bfx_resume_confirm':(), 'bfx_resumed':(), 'bfx_reboot_busy':('{done}','{total}'),
+ 'inf_tools':(), 'inf_st_ok':(), 'inf_st_run':(), 'inf_st_wait':(), 'inf_st_bad':(), 'inf_st_off':()
 }
 for p in sorted((Path(sys.argv[1]).parent/'i18n').glob('*.json')):
  d=json.loads(p.read_text(encoding='utf-8'))
@@ -10001,6 +10002,11 @@ for p in sorted((Path(sys.argv[1]).parent/'i18n').glob('*.json')):
   assert isinstance(d.get(k),str) and d[k], (p.name,k)
   for token in ph: assert token in d[k], (p.name,k,token)
 assert "if (groupId === 'infirmary') cfgRenderInfirmaryHero(list);" in h
+# 13.12 owner: Thermal-map style hero - tiles mirror the cards' chips and the observer dies with the hero.
+ih = h[h.index('function cfgRenderInfirmaryHero('):h.index('function asbPharmacyCross(')]
+for x in ("'inf-grid'", "'inf-t is-' + r[3]", "querySelectorAll('.bfx-card:not(.x4-note)')", 'if (k === sig) return;',
+          'if (!hero.isConnected) { mo.disconnect(); return; }', "scrollIntoView({ behavior: 'smooth', block: 'center' })"):
+    assert x in ih, 'infirmary hero: ' + x
 PY
 command -v node >/dev/null 2>&1 || { echo "SKIP webui infirmary runtime: no node"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT

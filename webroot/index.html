@@ -4493,16 +4493,31 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 }
 
 /* dev18: Infirmary page - the hero line and the Battery Fix stepper card. */
-.inf-hero {
-  display: flex; align-items: center; gap: 12px; margin: 2px 0 14px; padding: 12px 14px;
-  border-radius: 16px; border: 1px solid rgba(96,242,178,.30);
-  background: linear-gradient(135deg, rgba(46,214,140,.14), rgba(0,150,210,.06));
-}
-.inf-hero-emblem { flex: 0 0 auto; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px;
-  background: radial-gradient(circle at 50% 45%, rgba(110,255,190,.24), rgba(110,255,190,0) 74%); }
-.inf-hero-emblem svg { width: 30px; height: 30px; filter: drop-shadow(0 0 5px rgba(70,240,160,.6)); }
-.inf-hero-title { font-weight: 760; font-size: 16px; color: var(--text); }
+.inf-hero { display: flex; align-items: center; gap: 16px; margin: 2px 0 10px; padding: 14px 16px; border-radius: 20px; border: 1px solid var(--border);
+  background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.012)); }
+.inf-hero-emblem { flex: 0 0 auto; width: 78px; height: 100px; display: grid; place-items: center; border-radius: 20px; border: 2px solid rgba(96,242,178,.6);
+  background: radial-gradient(circle at 50% 45%, rgba(110,255,190,.22), rgba(110,255,190,0) 70%); box-shadow: 0 0 22px -8px #2ed68c, inset 0 0 18px -10px #2ed68c; }
+.inf-hero-emblem svg { width: 40px; height: 40px; filter: drop-shadow(0 0 7px rgba(70,240,160,.65)); }
+.inf-hero-text { min-width: 0; }
+.inf-hero-big { font: 800 44px/1 var(--sans); background: linear-gradient(135deg, #d8ff6a, #45eea6); -webkit-background-clip: text; background-clip: text; color: transparent; font-variant-numeric: tabular-nums; }
+.inf-hero-top { display: flex; align-items: center; gap: 10px; }
+.inf-hero-title { min-width: 0; font-weight: 700; font-size: 14px; line-height: 1.25; color: var(--text); }
 .inf-hero-sub { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-secondary); }
+.inf-hero-legend { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.inf-lg { padding: 2px 9px; border-radius: 99px; font: 700 11px/1.4 var(--sans); color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
+.inf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin: 0 0 14px; }
+.inf-grid:empty { display: none; }
+.inf-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 11px; border-radius: 16px; border: 1px solid var(--border); text-align: start;
+  background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.015)); color: var(--text-secondary); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .12s ease; }
+.inf-t:active { transform: scale(.97); }
+.inf-t span, .inf-t b { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.inf-t span { font-size: 11.5px; line-height: 1.25; }
+.inf-t b { margin-bottom: 7px; font-size: 14px; font-weight: 780; line-height: 1.2; color: var(--text); }
+.inf-t i { margin-top: auto; width: var(--w); height: 4px; border-radius: 2px; background: linear-gradient(90deg, #2bb5d8, var(--c)); }
+:is(.inf-t, .inf-lg).is-ok { --c: #5ff08f; --w: 100%; } :is(.inf-t, .inf-lg).is-run { --c: #5ad2ff; --w: 70%; }
+:is(.inf-t, .inf-lg).is-wait { --c: #ffc84a; --w: 50%; } :is(.inf-t, .inf-lg).is-bad { --c: #ff6b6b; --w: 100%; } :is(.inf-t, .inf-lg).is-off { --c: #8a979b; --w: 28%; }
+html[data-asb-theme="light"] .inf-hero-big { background: none; color: #0f9a62; }
+html[data-asb-theme="light"] .inf-lg.is-ok { --c: #12864f; } html[data-asb-theme="light"] .inf-lg.is-run { --c: #0a7aa8; } html[data-asb-theme="light"] .inf-lg.is-wait { --c: #9a6a00; } html[data-asb-theme="light"] .inf-lg.is-bad { --c: #c43434; } html[data-asb-theme="light"] .inf-lg.is-off { --c: #5f6b6f; }
 .bfx-card { display: block; padding: 14px; }
 /* Plan stage 3: probe notes, row extras, presets, preview, screen size. */
 .x4-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
@@ -16596,16 +16611,49 @@ async function batteryFixCancel() {
   toast(T('bfx_cancelled', 'Scheduled reset cancelled'), 'ok');
   batteryFixPaint();
 }
+/* 13.12.2026 owner: the Infirmary hero in the Thermal map's style - a big count, a status legend
+ * and one tile per tool. Tiles mirror each card's own chip, so the hero shows only what the
+ * cards already read; the observer repaints only when a chip text, state or visibility changes. */
 function cfgRenderInfirmaryHero(list) {
-  const hero = bfxEl('div', 'inf-hero');
-  const em = bfxEl('div', 'inf-hero-emblem');
+  const hero = bfxEl('div', 'inf-hero'), em = bfxEl('div', 'inf-hero-emblem'), tx = bfxEl('div', 'inf-hero-text');
   em.innerHTML = asbPharmacyCross('asbInfHeroGrad');
-  hero.appendChild(em);
-  const tx = bfxEl('div', 'inf-hero-text');
-  tx.appendChild(bfxEl('div', 'inf-hero-title', T('inf_title', 'Infirmary')));
+  const big = bfxEl('div', 'inf-hero-big', ''), lg = bfxEl('div', 'inf-hero-legend', '');
+  const top = bfxEl('div', 'inf-hero-top');
+  top.appendChild(big); top.appendChild(bfxEl('div', 'inf-hero-title', T('inf_tools', 'Tools on this phone')));
+  tx.appendChild(top);
   tx.appendChild(bfxEl('div', 'inf-hero-sub', T('inf_hero_sub', 'Targeted repairs with visible results.')));
-  hero.appendChild(tx);
-  list.appendChild(hero);
+  tx.appendChild(lg);
+  hero.appendChild(em); hero.appendChild(tx); list.appendChild(hero);
+  const grid = bfxEl('div', 'inf-grid'); list.appendChild(grid);
+  let sig = '', raf = 0;
+  const paint = function () {
+    raf = 0;
+    if (!hero.isConnected) { mo.disconnect(); return; }
+    const rows = [];
+    list.querySelectorAll('.bfx-card:not(.x4-note)').forEach(function (c) {
+      if (!c.id || c.hidden || c.style.display === 'none') return;
+      const t = c.querySelector('.bfx-title, .cfg-name'), ch = c.querySelector('.bfx-chip'), v = ch || c.querySelector('.cfg-status-row');
+      const st = ch ? (/is-(ok|ready|run|wait|bad)/.exec(ch.className) || [0, 'off'])[1] : 'off';
+      rows.push([c.id, t ? t.textContent.replace(/^[^\p{L}\d]+/u, '').trim() : '', v ? v.textContent.trim() : '', st === 'ready' ? 'ok' : st]);
+    });
+    const k = JSON.stringify(rows); if (k === sig) return; sig = k;
+    const n = { ok: 0, run: 0, wait: 0, bad: 0, off: 0 };
+    grid.textContent = '';
+    rows.forEach(function (r) {
+      n[r[3]]++;
+      const b = bfxEl('button', 'inf-t is-' + r[3]); b.type = 'button';
+      b.appendChild(bfxEl('span', '', r[1])); b.appendChild(bfxEl('b', '', r[2] || '\u2014')); b.appendChild(bfxEl('i', ''));
+      b.onclick = function () { const c = document.getElementById(r[0]); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      grid.appendChild(b);
+    });
+    big.textContent = rows.length;
+    lg.textContent = '';
+    [['ok', 'Ready or working'], ['run', 'Running'], ['wait', 'Waiting or unchecked'], ['bad', 'Problem'], ['off', 'Off']].forEach(function (x) {
+      if (n[x[0]]) lg.appendChild(bfxEl('span', 'inf-lg is-' + x[0], T('inf_st_' + x[0], x[1]) + ': ' + n[x[0]]));
+    });
+  };
+  const mo = new MutationObserver(function () { if (!raf) raf = requestAnimationFrame(paint); });
+  mo.observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
 }
 function asbPharmacyCross(gid) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1"><stop class="inf-stop-a" offset="0"/><stop class="inf-stop-b" offset="1"/></linearGradient></defs>'
