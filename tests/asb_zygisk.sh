@@ -688,6 +688,12 @@ JNI
   cat > "$T/hot.cpp" <<'CPP'
 #include <string>
 std::string g_nice;
+#include "asb_observer_protocol.h"
+#include <atomic>
+// A frozen companion clock keeps the per-second rate-limit check independent of runner speed.
+static std::atomic<int64_t> g_frozen_ms{-1};
+static int64_t hot_boottime_ms(){ const int64_t f=g_frozen_ms.load(); return f>=0?f:asb_observer_boottime_ms(); }
+#define asb_observer_boottime_ms hot_boottime_ms
 #include "asb_observer.cpp"
 #include <cassert>
 #include <chrono>
@@ -964,6 +970,7 @@ int main(){
   stop_app(a);
   assert(wait_state([](const std::string &x){ return zval(x,"exits_pidfd")==1 && zval(x,"observe_watching")==0; }));
   s=state(); assert(!has_proc(s,a.pid) && zval(s,"events_total")==ev0+2);
+  g_frozen_ms=hot_boottime_ms(); // b, c, d and e start within one companion second
   App b=start_app("com.example.keep",true);
   int bc=accept(lfd,nullptr,nullptr); assert(bc>=0); std::thread bt2(zygisk_companion_entry,bc);
   assert(wait_state([](const std::string &x){ return zval(x,"observe_pidfd")==2; }));
@@ -981,6 +988,7 @@ int main(){
   App e=start_app("com.example.keep",false);
   { int cc=accept(lfd,nullptr,nullptr); assert(cc>=0); std::thread t(zygisk_companion_entry,cc); t.join(); }
   s=state(); assert(!has_proc(s,e.pid) && zval(s,"observe_requested")==5 && zval(s,"observe_watching")==3 && zval(s,"events_dropped_rate_limit")==rl0+1);
+  g_frozen_ms=-1;
   stop_app(e); stop_app(d); stop_app(c);
   stop_app(b); bt2.join();
   assert(wait_state([](const std::string &x){ return zval(x,"observe_watching")==0; }));
