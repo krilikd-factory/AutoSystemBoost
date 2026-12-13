@@ -20780,6 +20780,10 @@ keys.filter(k => quiet.indexOf(k) < 0).forEach(function (k) {
   chk(a.length && a.every(x => kinds.indexOf(x.kind) >= 0), k + ' has no fix: ' + JSON.stringify(a));
   if (a.length === 1 && a[0].kind === 'report') chk(reportOnly.indexOf(k) >= 0, k + ' only links the report - give it a real fix');
 });
+/* The night's sleep tips open the report first: Android's battery page restarts at a full charge. */
+['lr_tip_night', 'lr_tip_awake', 'lr_tip_awake_who', 'lr_tip_awake_alarm', 'lr_tip_awake_hold'].forEach(function (k) {
+  chk(infFixFor({ key: k, vars: {} })[0].kind === 'report', k + ' does not lead with the report');
+});
 /* Messengers and system packages are never restricted; a malformed package never reaches a shell. */
 ['org.telegram.messenger', 'com.whatsapp', 'com.google.android.gms', 'com.android.vending'].forEach(function (p) {
   ['lr_tip_worker', 'lr_tip_app', 'lr_tip_app_kept', 'lr_tip_net_heavy'].forEach(function (k) {

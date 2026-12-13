@@ -18125,8 +18125,10 @@ function infFixFor(tip) {
     case 'lr_tip_jank_bad_game': return [{ kind: 'profile', p: 'performance' }, { kind: 'report' }];
     case 'lr_tip_jank_bad_bat': case 'lr_tip_jank_bad_man': return [{ kind: 'profile', p: 'smart' }, { kind: 'report' }];
     case 'lr_tip_jank_bad_pace': return pkg ? [{ kind: 'report' }, { kind: 'app', pkg: pkg }] : [{ kind: 'report' }];
+    /* 13.12.2026: Android resets its battery usage at a full charge, so after a morning charge
+       its page is empty and holds nothing of the night the tip is about; the report has it. */
     case 'lr_tip_night': case 'lr_tip_awake': case 'lr_tip_awake_who': case 'lr_tip_awake_alarm': case 'lr_tip_awake_hold':
-      return [{ kind: 'screen', screen: 'battery' }];
+      return [{ kind: 'report' }, { kind: 'screen', screen: 'battery' }];
     case 'lr_tip_awake_aod': case 'lr_tip_aod_lit': case 'lr_tip_aod_lit_na': case 'lr_tip_hz_high':
       return [{ kind: 'screen', screen: 'display' }];
     case 'lr_tip_awake_sync': case 'lr_tip_sync_loop': case 'lr_tip_sync_long':
