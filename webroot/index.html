@@ -460,14 +460,7 @@ html.asb-hidden *, html.asb-hidden *::before, html.asb-hidden *::after {
   margin-bottom: 16px;
 }
 
-/* ── Header capsules (fix192) ─────────────────────────────────────────────────────
- * The header speaks the bottom bar's language now (fix187): the same floating capsule -
- * near-black base, faint teal-to-cyan wash, thin teal edge, lit inner top line - and the
- * same tonal pill wherever something is "the selected one". Three capsules in two rows:
- * chip + version, the theme switch, and the profile island.
- *
- * Heights are held at what the old chips used (30px meta row, 40px island) - the Settings
- * hub is sized to fit one screen and a taller header would push its last row off it. */
+/* Header capsules (fix192): the bottom bar's capsule; heights stay 30px/40px so Settings still fits one screen. */
 .badges {
   display: flex;
   align-items: center;
@@ -4505,15 +4498,15 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .inf-hero-sub { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-secondary); }
 .inf-hero-legend { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
 .inf-lg { padding: 2px 9px; border-radius: 99px; font: 700 11px/1.4 var(--sans); color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
-.inf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin: 0 0 14px; }
+.inf-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .inf-grid:empty { display: none; }
-.inf-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 11px; border-radius: 16px; border: 1px solid var(--border); text-align: start;
+.inf-t { display: flex; flex: 1 1 112px; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 11px; border-radius: 16px; border: 1px solid var(--border); text-align: start;
   background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.015)); color: var(--text-secondary); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .12s ease; }
 .inf-t:active { transform: scale(.97); }
-.inf-t span, .inf-t b { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.inf-t span, .inf-t b { overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .inf-t span { font-size: 11.5px; line-height: 1.25; }
-.inf-t b { margin-bottom: 7px; font-size: 14px; font-weight: 780; line-height: 1.2; color: var(--text); }
-.inf-t i { margin-top: auto; width: var(--w); height: 4px; border-radius: 2px; background: linear-gradient(90deg, #2bb5d8, var(--c)); }
+.inf-t b { margin: auto 0 7px; font-size: 14px; font-weight: 780; line-height: 1.2; color: var(--text); }
+.inf-t i { width: var(--w); height: 4px; border-radius: 2px; background: linear-gradient(90deg, #2bb5d8, var(--c)); }
 :is(.inf-t, .inf-lg).is-ok { --c: #5ff08f; --w: 100%; } :is(.inf-t, .inf-lg).is-run { --c: #5ad2ff; --w: 70%; }
 :is(.inf-t, .inf-lg).is-wait { --c: #ffc84a; --w: 50%; } :is(.inf-t, .inf-lg).is-bad { --c: #ff6b6b; --w: 100%; } :is(.inf-t, .inf-lg).is-off { --c: #8a979b; --w: 28%; }
 html[data-asb-theme="light"] .inf-hero-big { background: none; color: #0f9a62; }
@@ -7696,6 +7689,7 @@ html .cfg-row[class*="cat-"] .cfg-sel-pop.cfg-sel-pop button.active { color:var(
   .dsp-console .dsp-console-panel .cfg-row.asb-wide-ctl .cfg-row-top { grid-template-columns:26px minmax(0,1fr); }
 }
 .dsp-console .dsp-console-panel .cfg-name { overflow-wrap:break-word; hyphens:auto; min-width:0; }
+.dsp-console .dsp-console-panel .cfg-row-top:has(>.cfg-switch) { grid-template-columns:auto minmax(0,1fr) auto; }
 .dsp-console .dsp-console-panel .cfg-range { grid-template-columns:minmax(0,1fr) minmax(52px,auto); }
 .dsp-console .dsp-console-panel .cfg-range-val { max-width:104px; white-space:normal; line-height:1.2; }
 .asb-console-head-bare .asb-console-sum { margin:0; flex:1 1 auto; min-width:0; }
@@ -9559,6 +9553,8 @@ function asbI18nGlue(o) {
 // A partially translated language now degrades one string at a time instead of being
 // impossible: a locale with the card names done but not the descriptions shows translated
 // names and English descriptions, which is strictly better than all-English.
+/* A title after a count takes the form the number needs: 9 твиков, 3 твика, 1 твик. */
+function Tn(k, fb, n) { return T(k + '_' + new Intl.PluralRules(ASB_LANG).select(n), null) || T(k, fb); }
 function T(key, fallback) {
   var L = I18N[ASB_LANG];
   if (L && L[key] != null) return L[key];
@@ -15536,14 +15532,7 @@ const CFG_ITEMS = [
 let _cfgVals = {};
 let _cfgOpen = false;
 
-/* fix278: Settings reads in one root shell, deferred past the slide and skipped while fresh.
- *
- * Opening Settings used to start seven reads one after another (config, ledger, trials,
- * LTPO, multimedia, LSPosed, package tweaks) plus the device class (two more) - each a
- * separate blocking root shell. They are one batch now. A load younger than CFG_FRESH_MS
- * (set by this page, never by a write path) is reused as is; writes call cfgLoad(true).
- * When a background refresh returns exactly what the page was drawn from, nothing is
- * repainted, so an unchanged hub never rebuilds under the user's finger. */
+/* fix278: Settings reads in one root shell batch; a load younger than CFG_FRESH_MS is reused (writes call cfgLoad(true)) and an unchanged result is not repainted. */
 const CFG_FRESH_MS = 30000;
 let _cfgLoadedAt = 0, _cfgLoadSig = '', _cfgLoadRun = null;
 function cfgLoadParts() {
@@ -16625,7 +16614,7 @@ function cfgRenderInfirmaryHero(list) {
   em.innerHTML = asbPharmacyCross('asbInfHeroGrad');
   const big = bfxEl('div', 'inf-hero-big', ''), lg = bfxEl('div', 'inf-hero-legend', '');
   const top = bfxEl('div', 'inf-hero-top');
-  top.appendChild(big); top.appendChild(bfxEl('div', 'inf-hero-title', T('inf_tools', 'Tools on this phone')));
+  const ttl = bfxEl('div', 'inf-hero-title'); top.appendChild(big); top.appendChild(ttl);
   tx.appendChild(top);
   tx.appendChild(bfxEl('div', 'inf-hero-sub', T('inf_hero_sub', 'Targeted repairs with visible results.')));
   tx.appendChild(lg);
@@ -16648,11 +16637,11 @@ function cfgRenderInfirmaryHero(list) {
     rows.forEach(function (r) {
       n[r[3]]++;
       const b = bfxEl('button', 'inf-t is-' + r[3]); b.type = 'button';
-      b.appendChild(bfxEl('span', '', r[1])); b.appendChild(bfxEl('b', '', r[2] || '\u2014')); b.appendChild(bfxEl('i', ''));
+      b.appendChild(bfxEl('span', '', asbShyLong(r[1]))); b.appendChild(bfxEl('b', '', asbShyLong(r[2]) || '\u2014')); b.appendChild(bfxEl('i', ''));
       b.onclick = function () { const c = document.getElementById(r[0]); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
       grid.appendChild(b);
     });
-    big.textContent = rows.length;
+    big.textContent = rows.length; ttl.textContent = Tn('inf_tools', 'Tools on this phone', rows.length);
     lg.textContent = '';
     [['ok', 'Ready or working'], ['run', 'Running'], ['wait', 'Waiting or unchecked'], ['bad', 'Problem'], ['off', 'Off']].forEach(function (x) {
       if (n[x[0]]) lg.appendChild(bfxEl('span', 'inf-lg is-' + x[0], T('inf_st_' + x[0], x[1]) + ': ' + n[x[0]]));
@@ -16664,8 +16653,8 @@ function cfgRenderInfirmaryHero(list) {
 // 13.12: Infirmary-style hero on tweak categories; a tile per section jumps to it.
 function cfgRenderCatHero(list,groupId,secs){
 const m=cfgGroupMeta(groupId)||{},cc=' is-cat '+cfgGroupCatClass(groupId),E=bfxEl;
-const hero=E('div','inf-hero'+cc),em=E('div','inf-hero-emblem'),tx=E('div','inf-hero-text'),top=E('div','inf-hero-top'),big=E('div','inf-hero-big',''),lg=E('div','inf-hero-legend',''),grid=E('div','inf-grid'+cc);
-em.innerHTML=techIcon(m.icon||'generic');top.appendChild(big);top.appendChild(E('div','inf-hero-title',T('cat_hero_title','Tweaks in this category')));
+const hero=E('div','inf-hero'+cc),em=E('div','inf-hero-emblem'),tx=E('div','inf-hero-text'),top=E('div','inf-hero-top'),big=E('div','inf-hero-big',''),ttl=E('div','inf-hero-title'),lg=E('div','inf-hero-legend',''),grid=E('div','inf-grid'+cc);
+em.innerHTML=techIcon(m.icon||'generic');top.appendChild(big);top.appendChild(ttl);
 tx.appendChild(top);tx.appendChild(E('div','inf-hero-sub',T('cat_hero_sub','Tap a tile to jump to its section.')));tx.appendChild(lg);
 hero.appendChild(em);hero.appendChild(tx);list.appendChild(hero);list.appendChild(grid);
 let sig='',raf=0;const tu=T('cat_lg_tuned','Tuned'),st=T('cat_lg_stock','Stock');
@@ -16677,9 +16666,9 @@ const c=rows[0]&&getComputedStyle(rows[0][0]).getPropertyValue('--cat');if(c)[he
 hero.style.display=grid.style.display=rows.length<2?'none':'';let all=0,on=0;grid.textContent='';lg.textContent='';
 v.forEach(function(r,i){all+=r[1];on+=r[2];const b=E('button','inf-t is-'+(r[2]?'ok':'off'));b.type='button';
 if(r[1])b.style.setProperty('--w',Math.max(12,Math.round(r[2]*100/r[1]))+'%');
-b.appendChild(E('span','',r[0]));b.appendChild(E('b','',!r[1]?T('cat_t_card','Open'):r[2]?tu+' '+r[2]+'/'+r[1]:st));b.appendChild(E('i',''));
+b.appendChild(E('span','',asbShyLong(r[0])));b.appendChild(E('b','',!r[1]?T('cat_t_card','Open'):r[2]?tu+' '+r[2]+'/'+r[1]:st));b.appendChild(E('i',''));
 b.onclick=function(){rows[i][0].scrollIntoView({behavior:'smooth',block:'start'});};grid.appendChild(b);});
-big.textContent=all;if(on)lg.appendChild(E('span','inf-lg is-ok',tu+': '+on));if(all-on)lg.appendChild(E('span','inf-lg is-off',st+': '+(all-on)));};
+big.textContent=all;ttl.textContent=Tn('cat_hero_title','Tweaks in this category',all);if(on)lg.appendChild(E('span','inf-lg is-ok',tu+': '+on));if(all-on)lg.appendChild(E('span','inf-lg is-off',st+': '+(all-on)));};
 const mo=new MutationObserver(function(){if(!raf)raf=requestAnimationFrame(paint);});
 mo.observe(list,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','hidden','style','aria-pressed']});}
 function asbPharmacyCross(gid) {
@@ -28729,6 +28718,10 @@ function asbPageJumpFit(nav) {
       if (text !== t._asbText) t.textContent = text;
       if (fs >= base) t.style.fontSize = '';
     });
+    /* One size for the whole dock, set by its tightest label. */
+    const ls = (nav._asbJumpButtons || []).map(function (b) { return b.querySelector && b.querySelector('.asb-tab-label'); }).filter(Boolean);
+    const low = Math.min.apply(0, ls.map(function (t) { return parseFloat(getComputedStyle(t).fontSize) || 99; }));
+    if (low < 99) ls.forEach(function (t) { t.style.fontSize = low + 'px'; });
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 }
 /* A compact evidence link does not depend on whether the target is above or below.
@@ -29027,7 +29020,7 @@ async function thmOpen() {
 }
 async function thmRead(m) {
   if (m._thmBusy) return; m._thmBusy = true;
-  const b = m.querySelector('.thm-body'); b.textContent = ''; b.appendChild(bfxEl('div', 'bfx-note', T('thm_reading', 'Reading the sensors…')));
+  const b = m.querySelector('.thm-body'); asbCosmicLoading(b, { kind: 'profile', titleKey: 'thm_reading', title: 'Reading the sensors…', subKey: 'thm_note', steps: [['thm_c_cpu', 'CPU'], ['thm_c_gpu', 'GPU'], ['thm_c_bat', 'Battery']] });
   let r = null;
   try { r = await runBatch([['thm', THM_CMD]], { spawn: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   m._thmBusy = false;
