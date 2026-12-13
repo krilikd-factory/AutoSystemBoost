@@ -1043,7 +1043,11 @@ jobs:
           TG_TOPIC: ${{ secrets.TELEGRAM_TOPIC_TEST || '4' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TG_PIN: ${{ inputs.telegram_pin }}
-        run: python3 .github/scripts/telegram_post.py test "$ZIP_TEST" "$ASB_VER"
+        # 13.12.2026: test56 went out with test55's changelog; the post's header must name this build.
+        run: |
+          head -n 3 docs/TELEGRAM_POST.txt | grep -qE "^# .*${ASB_VER}([^0-9]|\$)" \
+            || { echo "::error::docs/TELEGRAM_POST.txt is not written for $ASB_VER (header) - nothing posted"; exit 1; }
+          python3 .github/scripts/telegram_post.py test "$ZIP_TEST" "$ASB_VER"
 
       - name: Send test build privately
         if: ${{ inputs.telegram_private }}
