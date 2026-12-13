@@ -22737,6 +22737,10 @@ o="$(hint '[timerfd] (833x), qcom_rx_wakelock (429x), qrtr_ws_srv[68:1] (300x)' 
 case "$o" in *'-> timers: [timerfd]'*'not the radio'*) ;; *) fail "timerfd lead: $o" ;; esac
 case "$o" in *modem*) fail "timerfd lead still called modem signalling: $o" ;; esac
 o="$(hint 'qrtr_ws_srv (300x), [timerfd] (20x)' 1)"; case "$o" in *'modem signalling (qrtr)'*) ;; *) fail "qrtr lead with timerfd behind: $o" ;; esac
+# L-19c342 (Ace 6): IPA led, qrtr second - packets, not coverage.
+o="$(hint 'IPA_WS (1464x), qrtr_ws_srv[229:1] (1325x), rmnet_ctl (1037x)' 1)"
+case "$o" in *'mobile data'*) ;; *) fail "IPA lead with qrtr behind: $o" ;; esac
+case "$o" in *coverage*) fail "IPA lead still blamed coverage: $o" ;; esac
 echo "PASS asbdiag qrtr hint: modem signalling named, screen-off LTE suggested only when off, a leading [timerfd] explained as timers, other hints unchanged"
 )
 
