@@ -576,7 +576,7 @@ fi
 _asb_app_anr_rows() {
   awk '/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ system_app_anr/ { if (h != "") print h "  " (p != "" ? p : "?") "  ?"; h = substr($0, 1, 19); p = ""; next }
     h != "" && /^Process: / { p = $2; next }
-    h != "" && /^Subject: / { print h "  " (p != "" ? p : "?") "  " substr($0, 10, 110); h = "" }
+    h != "" && /^Subject: / { s = substr($0, 10); sub(/\([0-9a-f]+ [^ ]+ is not responding\. */, "(", s); print h "  " (p != "" ? p : "?") "  " substr(s, 1, 110); h = "" }
     END { if (h != "") print h "  " (p != "" ? p : "?") "  ?" }'
 }
 _asb_app_crash_rows() {
@@ -4922,7 +4922,14 @@ if [ -r "$_ss/success" ]; then
     _ss_dev="$(cat "$_ss/last_failed_dev" 2>/dev/null | head -1)"
     _ss_step="$(cat "$_ss/last_failed_step" 2>/dev/null | head -1)"
     _ss_err="$(cat "$_ss/last_failed_errno" 2>/dev/null | head -1)"
-    NOTE "last failed suspend: ${_ss_dev:-no device named}${_ss_step:+ at $_ss_step}${_ss_err:+ ($_ss_err)}"
+    # Owner OP15 13.12: "0000:01:00.0 at freeze (-16)" named a PCI slot, not what sits in it.
+    _ss_drv=""
+    for _ss_p in "/sys/bus/pci/devices/$_ss_dev" "/sys/bus/platform/devices/$_ss_dev"; do
+      [ -n "$_ss_dev" ] && [ -e "$_ss_p/driver" ] && { _ss_drv="$(basename "$(readlink "$_ss_p/driver")")"; break; }
+    done
+    case "$_ss_drv" in *cnss*|*ath1*|*wlan*) _ss_drv="$_ss_drv - the Wi-Fi chip" ;; *mhi*) _ss_drv="$_ss_drv - the modem link" ;; esac
+    case "$_ss_err" in -16) _ss_err="-16, the device was busy" ;; esac
+    NOTE "last failed suspend: ${_ss_dev:-no device named}${_ss_drv:+ (driver $_ss_drv)}${_ss_step:+ at $_ss_step}${_ss_err:+ ($_ss_err)}"
   fi
 else
   NOTE "kernel suspend counters: not exposed (/sys/power/suspend_stats)"

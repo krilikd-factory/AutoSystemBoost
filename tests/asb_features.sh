@@ -22801,10 +22801,15 @@ eval "$(sed -n '/^_asb_app_anr_rows() {/,/^}/p' "$ROOT/tools/asb_diag.sh")"
 grep -q '_asb_app_anr_rows | tail -n 3' "$ROOT/tools/asb_diag.sh" || fail "the rows are not printed"
 out="$(printf '%s\n' '========' '2026-12-13 10:00:41 system_app_anr (text, 900 bytes)' 'Process: com.android.systemui' 'PID: 1' \
   'Subject: Input dispatching timed out (Waiting to send key event)' '' 'body' 'Subject: not this one' \
-  '========' '2026-12-13 10:00:43 system_app_anr (compressed text, 9 bytes)' 'Process: com.oplus.x' '' | _asb_app_anr_rows)"
+  '========' '2026-12-13 10:00:43 system_app_anr (compressed text, 9 bytes)' 'Process: com.oplus.x' '' \
+  '========' '2026-12-13 10:00:44 system_app_anr (text, 9 bytes)' 'Process: com.android.launcher' \
+  'Subject: Input dispatching timed out (69b85fe com.android.launcher/com.android.launcher.Launcher is not responding. Waited 5001ms for KeyEvent)' | _asb_app_anr_rows)"
 [ "$(printf '%s\n' "$out" | sed -n 1p)" = '2026-12-13 10:00:41  com.android.systemui  Input dispatching timed out (Waiting to send key event)' ] || fail "subject row: $out"
 [ "$(printf '%s\n' "$out" | sed -n 2p)" = '2026-12-13 10:00:43  com.oplus.x  ?' ] || fail "row without a subject: $out"
-[ "$(printf '%s\n' "$out" | wc -l)" = 2 ] || fail "extra rows: $out"
+# Owner OP15 13.12 11:08: the window token and component ate the 110 characters before the reason.
+[ "$(printf '%s\n' "$out" | sed -n 3p)" = '2026-12-13 10:00:44  com.android.launcher  Input dispatching timed out (Waited 5001ms for KeyEvent)' ] || fail "token not dropped: $out"
+[ "$(printf '%s\n' "$out" | wc -l)" = 3 ] || fail "extra rows: $out"
+grep -qF '${_ss_drv:+ (driver $_ss_drv)}' "$ROOT/tools/asb_diag.sh" || fail "a failed suspend names a slot, not its driver"
 echo "PASS asbdiag app anr rows: each system app ANR in the dropbox names its process and reason"
 )
 
