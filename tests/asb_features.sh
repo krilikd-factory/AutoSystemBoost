@@ -22791,6 +22791,23 @@ case "$o" in *ABOVE*) fail "stricter called above: $o" ;; esac
 echo "PASS asbdiag cap above: a ceiling above the request is reported for either slot, stricter and equal unchanged"
 )
 
+t_asbdiag_app_anr_rows_owner_1312() (
+# Owner OP15 13.12: "dropbox system_app_anr : 2" a minute after boot and no word on which app
+# hung. The REAL row parser runs on two dropbox entries: one with a Subject, one without.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL asbdiag app anr rows: $*" >&2; exit 1; }
+eval "$(sed -n '/^_asb_app_anr_rows() {/,/^}/p' "$ROOT/tools/asb_diag.sh")"
+grep -q '_asb_app_anr_rows | tail -n 3' "$ROOT/tools/asb_diag.sh" || fail "the rows are not printed"
+out="$(printf '%s\n' '========' '2026-12-13 10:00:41 system_app_anr (text, 900 bytes)' 'Process: com.android.systemui' 'PID: 1' \
+  'Subject: Input dispatching timed out (Waiting to send key event)' '' 'body' 'Subject: not this one' \
+  '========' '2026-12-13 10:00:43 system_app_anr (compressed text, 9 bytes)' 'Process: com.oplus.x' '' | _asb_app_anr_rows)"
+[ "$(printf '%s\n' "$out" | sed -n 1p)" = '2026-12-13 10:00:41  com.android.systemui  Input dispatching timed out (Waiting to send key event)' ] || fail "subject row: $out"
+[ "$(printf '%s\n' "$out" | sed -n 2p)" = '2026-12-13 10:00:43  com.oplus.x  ?' ] || fail "row without a subject: $out"
+[ "$(printf '%s\n' "$out" | wc -l)" = 2 ] || fail "extra rows: $out"
+echo "PASS asbdiag app anr rows: each system app ANR in the dropbox names its process and reason"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
