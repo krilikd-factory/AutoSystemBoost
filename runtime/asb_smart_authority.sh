@@ -21,7 +21,7 @@
 # reads the trusted next apps into the file cache on screen-on or on the charger once granted; the
 # measured effect is asb_morning_prefetch.sh effect).
 # Class "quiet_charge_night" (B6 by Smart): the grant file smart_auth/quiet_charge (start/end HHMM,
-# learned sleep to the charge-to-wake end or wake - lead - 60 min) makes asb_charge_extra.sh lower the
+# learned night to the charge-to-wake end or wake - lead - 60 min) makes asb_charge_extra.sh lower the
 # charge current inside it while night_quiet_charge is off; no B6 node or a failed live test hides it.
 #
 #   status | tick | accept <id> | decline <id> | undo <seq> | notouch <pkg> on|off | verify | restore-all

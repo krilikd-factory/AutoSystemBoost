@@ -57,9 +57,16 @@ _probe() {
   # tweak Enabled. Its owner sees no change and concludes the module does not work - fairly,
   # since the switch says it is on. Recording the capability lets the UI say "unavailable on
   # this device" instead of promising what the hardware cannot do.
+  # What the writer (service.sh asb_bg_trim_apply_memcg) can reach: per-app v2 groups at the
+  # root or, on Android 15+, under apps/. v1 directories alone give it nothing to write.
+  # This runs from post-fs-data, before zygote creates uid_*; init has already enabled the
+  # controller for child groups, so subtree_control is the boot-time answer.
   _memcg=0
-  for _m in /dev/memcg /sys/fs/cgroup/memory /sys/fs/cgroup/memcg; do
-    [ -d "$_m" ] && { _memcg=1; break; }
+  for _m in /sys/fs/cgroup/cgroup.subtree_control /sys/fs/cgroup/apps/cgroup.subtree_control; do
+    grep -qw memory "$_m" 2>/dev/null && { _memcg=1; break; }
+  done
+  for _m in /sys/fs/cgroup/uid_*/memory.low /sys/fs/cgroup/apps/uid_*/memory.low; do
+    [ -e "$_m" ] && { _memcg=1; break; }
   done
   # msm_performance is how the governor registers its caps; without it cap ownership can
   # never read as ours - a fortnight of misdiagnosis on its own.

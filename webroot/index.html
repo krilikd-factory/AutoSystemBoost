@@ -28556,7 +28556,7 @@ function asbPageJumpFit(nav) {
       let w0 = -1;
       nav._asbFitRO = new ResizeObserver(function () {
         const w = nav.clientWidth;
-        if (w && w !== w0) { w0 = w; asbPageJumpFit(nav); }
+        if (w && w !== w0) { w0 = w; setTimeout(function () { asbPageJumpFit(nav); }, 0); }
       });
       nav._asbFitRO.observe(nav);
     }

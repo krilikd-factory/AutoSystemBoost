@@ -13557,6 +13557,35 @@ echo "PASS fix319 detail sheets/services: current-data popups, keyboard activati
 )
 
 
+t_webui_page_jump_fit_ro_deferred() (
+# 14.12 diag: "ResizeObserver loop completed with undelivered notifications" on the config page.
+# The observer callback refit the dock synchronously, resizing what it observes in the same
+# frame. The refit now runs as its own task after the frame (a requestAnimationFrame refit
+# forced the layout of a half-built report inside the frame: a 60 ms task in the report-slices
+# test), and the width guard still stops repeats.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v node >/dev/null 2>&1 || { echo 'SKIP webui page-jump RO: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+cat > "$T/t.js" <<'JS'
+const h=require('fs').readFileSync(process.argv[2],'utf8');
+const m=h.match(/function asbPageJumpFit\(nav\) \{[\s\S]*?\n\}/);if(!m)throw Error('asbPageJumpFit missing');
+const raf=[];global.setTimeout=f=>raf.push(f);global.requestAnimationFrame=()=>{throw Error('refit in a frame')};let cb=null;
+global.ResizeObserver=function(f){cb=f;this.observe=()=>{}};
+eval(m[0].replace('function asbPageJumpFit','global.asbPageJumpFit=function'));
+const nav={clientWidth:300,_asbJumpButtons:[]};asbPageJumpFit(nav);
+let calls=0;const real=asbPageJumpFit;global.asbPageJumpFit=n=>{calls++;};
+cb();if(calls!==0)throw Error('refit ran inside the observer callback');
+if(raf.length!==1)throw Error('refit not deferred to its own task');raf.shift()();if(calls!==1)throw Error('deferred refit did not run');
+cb();if(raf.length)throw Error('same width refit again');
+nav.clientWidth=320;cb();raf.shift()();if(calls!==2)throw Error('width change not refit');
+console.log('ok');
+JS
+out="$(node "$T/t.js" "$ROOT/webroot/index.html" 2>&1)" || { echo "FAIL webui page-jump RO: $out" >&2; exit 1; }
+[ "$out" = ok ] || { echo "FAIL webui page-jump RO: $out" >&2; exit 1; }
+echo 'PASS webui page-jump RO: dock refit deferred to its own task, width guard kept'
+)
+
 t_webui_fix331_navigation_toolbar_runtime() (
 # fix331: nine real category maps, modern Device navigation and one coloured SVG toolbar.
 set -eu

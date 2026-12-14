@@ -12,6 +12,8 @@
 # Each line is now judged by what init's namespace actually reads back after the bind:
 #   ok        - content matches the payload
 #   already   - it matched before we did anything
+#   pinned    - camera file matched through a layer with no mount (NoMount); our own bind now holds it
+#   redirected- as pinned, but the bind did not land on the path, so it was undone (nothing stacks)
 #   retry_ok  - the first bind did not show; stale binds on that path were peeled and a
 #               fresh one shows
 #   hidden    - mount returned success but the path still reads something else
@@ -147,7 +149,18 @@ _sync_payload() {   # $1 target $2 payload
 
 _one() {   # $1 target $2 payload -> prints the verdict
   if ! _ns test -f "$1" 2>/dev/null || [ ! -f "$2" ]; then echo missing; return; fi
-  if _ns cmp -s "$2" "$1" 2>/dev/null; then echo already; return; fi
+  if _ns cmp -s "$2" "$1" 2>/dev/null; then
+    # A camera match with no mount of ours is served by a layer ASB does not own (NoMount) and can
+    # vanish later in the boot: pin our own bind, but keep it only if it really sits on this path.
+    case "$1" in */odm/etc/camera/*)
+      if ! _mounted "$1" && _bind "$2" "$1"; then
+        _mounted "$1" && { echo pinned; return; }
+        _ns umount "$1" 2>/dev/null || umount "$1" 2>/dev/null
+        echo redirected; return
+      fi ;;
+    esac
+    echo already; return
+  fi
   if ! _bind "$2" "$1"; then echo failed; return; fi
   if _ns cmp -s "$2" "$1" 2>/dev/null; then echo ok; return; fi
   # Something in front of the new bind, or an older bind of a stale payload stacked

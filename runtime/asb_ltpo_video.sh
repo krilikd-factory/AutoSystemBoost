@@ -103,15 +103,23 @@ _screen_on() {
 
 # Kernel PCM state: a file read, no binder call. dumpsys audio only where this kernel
 # exposes no PCM status files at all.
+# The state is the status file's first line, so the read builtin answers without a fork.
 _audio_live() {
   _any=0
   for _f in "$ASOUND"/card*/pcm*p/sub*/status; do
     [ -r "$_f" ] || continue
     _any=1
-    grep -q RUNNING "$_f" 2>/dev/null && return 0
+    _l=""; IFS= read -r _l < "$_f" 2>/dev/null
+    case "$_l" in *RUNNING*) return 0 ;; esac
   done
   [ "$_any" = 1 ] && return 1
-  dumpsys audio 2>/dev/null | grep -qE 'AudioPlaybackConfiguration .*state:started'
+  # No PCM status: dumpsys is a binder call into audioserver, so its answer is reused for 30 s.
+  _ad_now="$(_now)"
+  if [ $(( _ad_now - ${_ad_ts:-0} )) -ge 30 ] || [ "$_ad_now" -lt "${_ad_ts:-0}" ]; then
+    _ad_ts="$_ad_now"; _ad_live=1
+    dumpsys audio 2>/dev/null | grep -qE 'AudioPlaybackConfiguration .*state:started' && _ad_live=0
+  fi
+  return "$_ad_live"
 }
 
 _gaming() { [ "$(sed -n 's/^state=//p' "$RSTATE" 2>/dev/null | head -1)" = GAMING ]; }
