@@ -21,6 +21,7 @@
 #
 #   apply  [camera]   bind every line (or only the camera ones), verify, log
 #   status            one line per target: state and what init's namespace reads
+#   yield             park/restore ASB camera files another enabled module ships (post-fs-data)
 # Env overrides (tests): ASB_ODM_MAN, ASB_ODM_LOG, ASB_ODM_MOUNTINFO, ASB_ODM_NS ("none" = run
 # commands in this namespace instead of nsenter into init's).
 
@@ -51,6 +52,44 @@ _bind() {   # $1 payload $2 target
 }
 
 MD="${ASB_ODM_MODDIR:-${MODDIR:-/data/adb/modules/AutoSystemBoost}}"
+MODS="${ASB_ODM_MODS:-/data/adb/modules}"
+YD="$MD/.camera_yield"
+
+# 14.12 (group, Ace 5 camera fix module): a camera file another enabled module ships is
+# that module's to deliver - ASB neither binds over it nor peels its mount.
+_other() {   # $1 path containing /odm/etc/camera/ -> 0 and _ON=module id when another ships it
+  case "$1" in */odm/etc/camera/*) _or="${1#*/odm/etc/camera/}" ;; *) return 1 ;; esac
+  for _od in "$MODS"/*; do
+    [ -d "$_od" ] || continue
+    [ "${_od%/}" = "${MD%/}" ] && continue
+    { [ -e "$_od/disable" ] || [ -e "$_od/remove" ]; } && continue
+    for _of in odm system/odm system/vendor/odm vendor/odm; do
+      [ -f "$_od/$_of/etc/camera/$_or" ] && { _ON="${_od##*/}"; return 0; }
+    done
+  done
+  return 1
+}
+
+# Before the root manager mounts modules: park ASB's copy of such a file out of the mounted
+# tree, and put it back once the other module is gone.
+do_yield() {
+  for _yf in "$MD"/odm/etc/camera/* "$MD"/odm/etc/camera/*/* "$MD"/system/odm/etc/camera/* \
+             "$MD"/system/odm/etc/camera/*/* "$MD"/system/vendor/odm/etc/camera/* "$MD"/system/vendor/odm/etc/camera/*/*; do
+    [ -f "$_yf" ] || continue
+    _other "$_yf" || continue
+    _yr="${_yf#"$MD"/}"; mkdir -p "$YD/${_yr%/*}" 2>/dev/null
+    mv -f "$_yf" "$YD/$_yr" 2>/dev/null && _log "action=camera_yield file=$_yr module=$_ON result=parked"
+  done
+  [ -d "$YD" ] || return 0
+  find "$YD" -type f 2>/dev/null | while IFS= read -r _yf; do
+    _yr="${_yf#"$YD"/}"
+    _other "/$_yr" && continue
+    mkdir -p "$MD/${_yr%/*}" 2>/dev/null
+    mv -f "$_yf" "$MD/$_yr" 2>/dev/null && _log "action=camera_yield file=$_yr result=restored"
+  done
+  find "$YD" -depth -type d -empty -exec rmdir {} \; 2>/dev/null
+  return 0
+}
 
 # Camera payloads follow the module's own copy.
 #
@@ -130,6 +169,7 @@ do_apply() {
     case "$_t" in ''|'#'*) continue ;; esac
     case "$_t" in */camera/*) _is_cam=1 ;; *) _is_cam=0 ;; esac
     [ "${1:-}" = camera ] && [ "$_is_cam" = 0 ] && continue
+    if [ "$_is_cam" = 1 ] && _other "$_t"; then _log "action=odm_bind_target target=$_t result=other_module module=$_ON"; continue; fi
     if [ "${1:-}" = effects ]; then
       case "$_t" in */audio_effects.xml|*/audio_effects_config.xml) : ;; *) continue ;; esac
     fi
@@ -279,5 +319,6 @@ case "${1:-apply}" in
   apply)  do_apply "${2:-}" ;;
   status) do_status ;;
   effects-guard) do_effects_guard ;;
-  *) echo "usage: $0 apply [camera] | status | effects-guard" >&2; exit 2 ;;
+  yield) do_yield ;;
+  *) echo "usage: $0 apply [camera] | status | effects-guard | yield" >&2; exit 2 ;;
 esac

@@ -98,6 +98,7 @@
 #define ASB_TH_ENV_HOT_ABS_DC 380
 #define ASB_TH_ENV_COOL_DC    30
 #define ASB_TH_ENV_HEAT_S     1200
+#define ASB_TH_ENV_COOLING_DC 10     /* 1 C lower over the window: the phone's own heat leaving, not the room */
 #define ASB_TH_READ_S         60
 #define ASB_TH_SAVE_S         1800
 #define ASB_TH_HOLD_S         (14L * 86400)
@@ -177,6 +178,7 @@ static int  g_th_cfg = 3;
 /* the environment (A7) */
 static int  g_th_env = TH_ENV_UNKNOWN, g_th_heat_today = 0, g_th_norm_dc = -1;
 static long g_th_rest_since = 0, g_th_hot_since = 0;
+static int  g_th_hot_dc0 = 0;
 /* the thermal budget (A7) */
 static int  g_th_tring[ASB_TH_SLOPE_N];
 static int  g_th_tn = 0, g_th_tskin = -1, g_th_slope_x10 = 0, g_th_budget = -2, g_th_left = -1, g_th_short = 0;
@@ -544,8 +546,12 @@ static void asb_th_env_tick(const asb_th_in_t *in, long dt) {
     uint32_t day = asb_th_day(wall);
     if (day != g_th.heat_day) { g_th.heat_day = day; g_th_heat_today = 0; g_th_hot_since = 0; g_th_dirty = 1; }
     if (env == TH_ENV_HOT) {
-        if (!g_th_hot_since) g_th_hot_since = wall;
-        if (!g_th_heat_today && wall - g_th_hot_since >= ASB_TH_ENV_HEAT_S) {
+        if (!g_th_hot_since) { g_th_hot_since = wall; g_th_hot_dc0 = in->bat_dc; }
+        /* 14.12 (owner log): a battery still warm from use or charging read as a hot room and held
+         * every experiment for the whole day; a room keeps the battery level, its own heat falls. */
+        if (!g_th_heat_today && wall - g_th_hot_since >= ASB_TH_ENV_HEAT_S && in->bat_dc + ASB_TH_ENV_COOLING_DC <= g_th_hot_dc0) {
+            g_th_hot_since = wall; g_th_hot_dc0 = in->bat_dc;
+        } else if (!g_th_heat_today && wall - g_th_hot_since >= ASB_TH_ENV_HEAT_S) {
             g_th_heat_today = 1; g_th.heat_days++; g_th_dirty = 1; g_th_sum_dirty = 1;
             snprintf(g_th_event, sizeof(g_th_event), "smart environment: hot for 20 minutes (resting battery %d dC) - "
                      "today is unusual, no experiment counts", (int)(g_th.env_dc + 0.5f));

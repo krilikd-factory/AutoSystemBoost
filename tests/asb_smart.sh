@@ -13560,6 +13560,13 @@ printf '%s\n' "$s" | grep -q "^w|unusual|$TODAY|1|cpu_hog,hot|" || fail "$SH: no
 [ -s "$T/desk/granted" ] && fail "$SH: a grant in the report period"
 printf '%s\n' "$s" | grep -q '^proof|state=collecting' || fail "$SH: the status lacks the stage 5 lines"
 printf '%s\n' "$s" | grep -q '^want|' && fail "$SH: the status leaked the raw want line"
+# ---- full trust (owner, 14.12): no report days, limit 10; radio stays report only ----
+echo smart_trust=1 >> "$T/mod/config/governor.conf"; s="$(st)"
+printf '%s\n' "$s" | grep -qx 'class|unusual|2|2|1|14|1' || fail "$SH: full trust kept the report days: $(printf '%s\n' "$s" | grep '^class|unusual')"
+printf '%s\n' "$s" | grep -qx 'daily_limit=10' && printf '%s\n' "$s" | grep -qx 'trust=1' || fail "$SH: full trust did not lift the limit"
+printf '%s\n' "$s" | grep -qx 'class|radio|0|0|0|14|0' || fail "$SH: radio under full trust: $(printf '%s\n' "$s" | grep '^class|radio')"
+sed -i '/^smart_trust=/d' "$T/mod/config/governor.conf"
+st | grep -qx 'trust=0' || fail "$SH: trust off"
 # ---- after 14 days it asks ----
 ladder 14
 run tick
@@ -13873,6 +13880,13 @@ static void t_env(void) {
     CHK(g_th_env == TH_ENV_HOT && g_smart_env_shift_c == 4 && !g_th_heat_today, "42 C at rest against 30: hot, the band 4 C earlier");
     rest_ticks(21, 420, 300);
     CHK(g_th_heat_today == 1 && g_th.heat_days == hd + 1, "hot for 20 minutes: a hot day");
+    /* 14.12 (owner log): a battery cooling down from use is not a hot room */
+    W += 24 * 3600L; g_th.env_ts = 0; g_th_heat_today = 0; g_th_hot_since = 0; hd = g_th.heat_days;
+    for (int m = 0; m < 40; m++) rest_ticks(1, 340 - m, 240);
+    CHK(g_th_env == TH_ENV_HOT && !g_th_heat_today && g_th.heat_days == hd, "cooling from 34 C at rest: hot reading, no hot day");
+    W += 24 * 3600L; g_th.env_ts = 0; g_th_hot_since = 0;
+    rest_ticks(32, 420, 300);
+    CHK(g_th_heat_today == 1 && g_th.heat_days == hd + 1, "a level 42 C still makes a hot day");
     char b[64]; asb_un_why(b, sizeof(b), UNW_HEAT | UNW_HOG);
     CHK(!strcmp(b, "cpu_hog,hot_env"), "unusual_why names hot_env");
     /* the soft pre-lean band starts earlier, the veto line does not move */
@@ -14561,6 +14575,34 @@ X
 out="$("$T/t")" || fail "$out"
 [ "$out" = ok ] || fail "$out"
 echo "PASS thermal game slots purge: root managers, app stores and light apps leave the stage-6 game table at load and never re-enter it from GAMING; real games, unknown apps and applied points stay"
+)
+
+t_odm_camera_yield_runtime() (
+# 14.12 (group): a camera fix module's files were replaced by ASB's late bind. Another enabled
+# module's camera file is never bound over; ASB parks its own copy before the mount and puts
+# it back once that module is disabled.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL odm camera yield: $*" >&2; exit 1; }
+M="$T/mods"; A="$M/AutoSystemBoost"; F="$M/camfix"
+mkdir -p "$A/odm/etc/camera/config" "$F/odm/etc/camera" "$T/bin" "$T/live/odm/etc/camera"
+echo asb > "$A/odm/etc/camera/conf_tuning_params.json"; echo asb > "$A/odm/etc/camera/config/video_beauty_default_config"
+echo fix > "$F/odm/etc/camera/conf_tuning_params.json"
+printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$T" > "$T/bin/mount"; chmod +x "$T/bin/mount"
+export PATH="$T/bin:$PATH" ASB_ODM_NS=none ASB_ODM_MODDIR="$A" ASB_ODM_MODS="$M" ASB_ODM_LOG="$T/log" ASB_ODM_MAN="$T/man" ASB_ODM_MOUNTINFO="$T/mi"
+true > "$T/mi"
+sh "$ROOT/runtime/asb_odm_rebind.sh" yield
+[ ! -e "$A/odm/etc/camera/conf_tuning_params.json" ] && [ -f "$A/.camera_yield/odm/etc/camera/conf_tuning_params.json" ] || fail "not parked"
+[ -f "$A/odm/etc/camera/config/video_beauty_default_config" ] || fail "a file nobody else ships was parked"
+echo fixlive > "$T/live/odm/etc/camera/conf_tuning_params.json"; echo payload > "$T/p"
+echo "$T/live/odm/etc/camera/conf_tuning_params.json|$T/p" > "$T/man"
+sh "$ROOT/runtime/asb_odm_rebind.sh" apply camera
+[ ! -s "$T/calls" ] || fail "bound over the other module: $(cat "$T/calls")"
+grep -q 'result=other_module module=camfix' "$T/log" || fail "no log: $(cat "$T/log")"
+touch "$F/disable"; sh "$ROOT/runtime/asb_odm_rebind.sh" yield
+[ "$(cat "$A/odm/etc/camera/conf_tuning_params.json" 2>/dev/null)" = asb ] && [ ! -d "$A/.camera_yield" ] || fail "not restored"
+echo "PASS odm camera yield: another module's camera file is not bound over; parked and restored"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
