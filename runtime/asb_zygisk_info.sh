@@ -111,6 +111,38 @@ _asb_krz_runtime() {
   else
     _emit zygisk_provider krizygisk_config_watcher 'not reported'
   fi
+  # KriZygisk v4.1. Exec gate verdict only on a KRILIKD kernel (caps file, read as asbdiag does):
+  # why a gate the kernel offers is not used (monitor_gate_fallback absent = turned off in config).
+  _kz_caps="${ASB_KRILIKD_CAPS:-/sys/kernel/krilikd/caps}"; _kz_g=''
+  if [ "$_kz_fresh" = current ] && [ -r "$_kz_caps" ]; then
+    if [ "$_kz_mm" = exec_gate ]; then _kz_g=gate_ok
+    else case " $(sed -n 's/^tokens=//p' "$_kz_caps" 2>/dev/null | head -n 1 | tr -cd 'A-Z0-9_ ') " in *' EXECGATE '*)
+      _kz_fb=config_off
+      if grep -q '^monitor_gate_fallback=' "$_kz_prop" 2>/dev/null; then
+        _kz_fb="$(_krz_val "$_kz_prop" monitor_gate_fallback)"
+        case "$_kz_fb" in open|protocol|refused|no_node) ;; *) _kz_fb=unknown ;; esac
+      fi
+      case "$_kz_mm" in ptrace_init_after_gate_safemode) _kz_g=gate_safemode ;; ptrace_init*) _kz_g="gate_unused_$_kz_fb" ;; esac ;;
+    esac; fi
+  fi
+  [ -n "$_kz_g" ] && _emit zygisk_provider krizygisk_gate "$_kz_g"
+  # launch.status: KriZygisk's own cost per app start; only a file written this boot counts.
+  _kz_l="$_kz_dir/launch.status"; _kz_lm="$(stat -c %Y "$_kz_l" 2>/dev/null)"
+  if [ "$_kz_fresh" != unknown ] && [ -n "$_kz_lm" ] && [ "$_kz_lm" -ge $((_kz_now - _kz_up - 5)) ] 2>/dev/null; then
+    _kz_n="$(_krz_val "$_kz_l" samples | tr -cd '0-9')"; _kz_md="$(_krz_val "$_kz_l" median_us | tr -cd '0-9')"; _kz_p9="$(_krz_val "$_kz_l" p90_us | tr -cd '0-9')"
+    [ "${_kz_n:-0}" -gt 0 ] 2>/dev/null && [ -n "$_kz_md" ] && [ -n "$_kz_p9" ] && \
+      _emit zygisk_provider krizygisk_launch "median $_kz_md us, p90 $_kz_p9 us ($_kz_n samples, 1 in 4 launches)"
+  fi
+  # Contract C-A: zygisk/dormant (asb_zygisk.sh) asks KriZygisk not to load ASB's library into apps;
+  # modules.status confirms it when it names this module.
+  if [ -d "$MODDIR/zygisk" ]; then
+    _kz_d=loaded
+    if [ -e "$MODDIR/zygisk/dormant" ]; then
+      _kz_d=sleeping
+      [ -r "$_kz_dir/modules.status" ] && ! grep -qxF "dormant.${MODDIR##*/}=1" "$_kz_dir/modules.status" 2>/dev/null && _kz_d=requested
+    fi
+    _emit zygisk_provider krizygisk_dormant "$_kz_d"
+  fi
   _kz_s="$_kz_dir/safe-resetprop.status"
   if [ -r "$_kz_s" ]; then _emit zygisk_provider krizygisk_safe_resetprop "$(_krz_val "$_kz_s" state | sed 's/^$/unknown/')"
   else _emit zygisk_provider krizygisk_safe_resetprop 'not run'; fi

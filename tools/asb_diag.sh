@@ -7177,6 +7177,10 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
       [ "$_zd_kg" = rival ] && P "  [WARN] KriZygisk did not start this boot: another Zygisk is enabled ($(_zd_pfield krizygisk_rival)). Keep one and reboot; nothing was disabled."
     fi
     if [ "$(_zd_pfield provider_kind)" = krizygisk ]; then
+      # KriZygisk v4.1: ASB's library asleep (zygisk/dormant), exec gate verdict, launch cost.
+      _zd_kv="$(_zd_pfield krizygisk_dormant)"; [ "$_zd_kv" = unknown ] || P "     kz asb lib : $_zd_kv (sleeping = KriZygisk does not load ASB's library into apps while no ASB Zygisk feature is on)"
+      _zd_kv="$(_zd_pfield krizygisk_gate)"; [ "$_zd_kv" = unknown ] || P "     kz gate    : $_zd_kv"
+      _zd_kv="$(_zd_pfield krizygisk_launch)"; [ "$_zd_kv" = unknown ] || P "     kz launch  : $_zd_kv"
       _kj_log="${TMPDIR:-/data/local/tmp}/asbdiag_kzjni.$$"
       logcat -d -b main -v epoch -s zygisk-core64 zygisk-core32 > "$_kj_log" 2>/dev/null
       _kj_old="$(logcat -d -b main -v epoch 2>/dev/null | awk '$1 ~ /^[0-9]+\.[0-9]+$/ { sub(/\..*/, "", $1); print $1; exit }')"
