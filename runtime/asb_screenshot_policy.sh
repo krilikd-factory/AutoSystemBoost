@@ -60,15 +60,13 @@ lock() {
 }
 publish() {
   valid_policy "$STATE" || { rm -f -- "$LIVE" 2>/dev/null; echo 'error=invalid_saved_policy'; return 1; }
-  if ! enabled; then
+  # zygisk/dormant (contract C-A, see asb_zygisk.sh): set when nothing is live, removed before a write.
+  if ! enabled || [ "$(tail -n 1 "$STATE" 2>/dev/null)" = 'END=0' ]; then
     rm -f -- "$LIVE" 2>/dev/null || { echo 'error=publish_failed'; return 1; }
+    [ -s "$ZDIR/policy" ] || [ -e "$ZDIR/dormant" ] || true 2>/dev/null > "$ZDIR/dormant"
     return 0
   fi
-  # An empty selection needs no live policy and no per-process parsing.
-  if [ "$(tail -n 1 "$STATE" 2>/dev/null)" = 'END=0' ]; then
-    rm -f -- "$LIVE" 2>/dev/null || { echo 'error=publish_failed'; return 1; }
-    return 0
-  fi
+  rm -f -- "$ZDIR/dormant" 2>/dev/null
   if [ -f "$LIVE" ] && [ ! -L "$LIVE" ] && cmp -s "$STATE" "$LIVE"; then
     [ "$(stat -c %a "$LIVE" 2>/dev/null)" = 600 ] && return 0
     chmod 0600 "$LIVE" 2>/dev/null && return 0

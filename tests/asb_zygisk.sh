@@ -1208,6 +1208,52 @@ SH
   echo 'PASS observer policy sync: atomic generation, absent when off/safe/empty, native parser agrees, boot and WebUI regenerate'
 )
 
+t_zygisk_dormant_marker_runtime() (
+  # Contract C-A: with no ASB Zygisk policy and no screenshot selection, ASB's own zygisk/dormant
+  # asks KriZygisk v4.1 not to load the library into apps. Every active write removes it first.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk dormant marker: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  mkdir -p "$T/mod/config" "$T/mod/zygisk" "$T/mod/runtime" "$T/state" "$T/other/zygisk"
+  cp "$ROOT/runtime/asb_screenshot_policy.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+  printf 'zygisk_enabled=0\nzygisk_mode=observer\nzygisk_hints=0\nzygisk_launch=0\nzygisk_ledger=0\n' > "$T/mod/config/governor.conf"
+  export ASB_SCREENSHOT_STATE_DIR="$T/shot" ASB_SCREENSHOT_SAFE_MODE="$T/safe" ASB_SCREENSHOT_ZYGISK_DISABLE="$T/state/disable"
+  run() { ASB_ZYGISK_MODDIR="$T/mod" ASB_ZYGISK_DIR="$T/state" ASB_ZYGISK_RUN_DIR="$T/run" sh "$ROOT/runtime/asb_zygisk.sh" "$@"; }
+  Z="$T/mod/zygisk"; D="$Z/dormant"
+  run sync | grep -qx 'policy=absent' || fail 'default sync'
+  [ -f "$D" ] && [ ! -s "$D" ] || fail 'no empty marker while nothing is selected'
+  [ ! -e "$T/other/zygisk/dormant" ] || fail 'touched another module'
+  run enable; [ -f "$D" ] || fail 'enable with nothing selected woke the library'
+  # Removed before the active write: even a failed write leaves the library awake.
+  sed -i 's/^zygisk_launch=0/zygisk_launch=1/' "$T/mod/config/governor.conf"
+  mkdir "$Z/policy.tmp"
+  run sync 2>/dev/null | grep -qx 'policy=write_failed' || fail 'blocked policy write was not reported'
+  [ ! -e "$D" ] || fail 'marker survived an attempted activation'
+  rmdir "$Z/policy.tmp"; run sync >/dev/null; [ -s "$Z/policy" ] && [ ! -e "$D" ] || fail 'active policy with marker'
+  true > "$D"; run sync | grep -q '^policy=unchanged' || fail 'unchanged sync'
+  [ ! -e "$D" ] || fail 'unchanged active policy kept a stale marker'
+  run disable; [ ! -e "$Z/policy" ] && [ -f "$D" ] || fail 'disable did not put the library to sleep'
+  run enable; run safe-mode on; [ -f "$D" ] || fail 'safe mode'
+  run safe-mode off; [ -f "$D" ] || fail 'safe mode off'; run enable
+  # Screenshot selection: its live file keeps the library awake although the policy is absent.
+  sed -i 's/^zygisk_launch=1/zygisk_launch=0/' "$T/mod/config/governor.conf"
+  run sync >/dev/null; [ -f "$D" ] || fail 'launch off'
+  mkdir -p "$T/shot"; printf 'ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n' > "$T/shot/selection.policy"
+  run sync | grep -qx 'policy=absent' || fail 'screenshot sync'
+  [ -s "$Z/screenshot.policy" ] && [ ! -e "$D" ] || fail 'screenshot selection left the library asleep'
+  S() { MODDIR="$T/mod" ASB_SCREENSHOT_CONF="$T/mod/config/governor.conf" sh "$T/mod/runtime/asb_screenshot_policy.sh" "$@"; }
+  printf 'ASB_SCREENSHOT_V1\nEND=0\n' > "$T/shot/selection.policy"; S publish >/dev/null
+  [ ! -e "$Z/screenshot.policy" ] && [ -f "$D" ] || fail 'empty screenshot selection did not sleep'
+  printf 'ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n' > "$T/shot/selection.policy"; S publish >/dev/null
+  [ -s "$Z/screenshot.policy" ] && [ ! -e "$D" ] || fail 'screenshot publish did not wake first'
+  # The screenshot helper never sleeps the library under an active observer policy.
+  sed -i 's/^zygisk_launch=0/zygisk_launch=1/' "$T/mod/config/governor.conf"; run sync >/dev/null
+  printf 'ASB_SCREENSHOT_V1\nEND=0\n' > "$T/shot/selection.policy"; S publish >/dev/null
+  [ -s "$Z/policy" ] && [ ! -e "$D" ] || fail 'screenshot helper slept an active policy'
+  echo 'PASS zygisk dormant marker: created only with no policy and no screenshot selection, removed before every activation, own module only'
+)
+
 t_pressure_score_runtime() (
   set -eu
   ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
