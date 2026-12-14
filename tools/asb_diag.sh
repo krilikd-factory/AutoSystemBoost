@@ -2751,7 +2751,7 @@ case "$_dsp_ring_st" in
         # stage=-19 on a phone whose primary output runs a fast mixer (OnePlus 15, test43 field)
         # is Android's rule: only hardware effects on that output stage, whatever the library.
         [ -n "$_drs_stage" ] && [ "$_drs_stage" != 0 ] && _drs_step="$_drs_step; the output stage refused too (stage=$_drs_stage: on a primary output with a fast mixer Android lets only hardware effects onto the output stage)"
-        [ -n "$_drs_ses" ] && [ "$_drs_ses" != 0 ] && _drs_step="$_drs_step; the ringtone registration was refused (session=$_drs_ses: DSP library from before test44, or the reboot after the update is pending)"
+        [ -n "$_drs_ses" ] && [ "$_drs_ses" != 0 ] && _drs_step="$_drs_step; the ringtone registration was refused (session=$_drs_ses: the DSP library has no ringtone entry - AIDL before test44, legacy before test61 - or the reboot after the update is pending)"
       elif [ "${_drs_init:-0}" != 0 ]; then _drs_step="initCheck"
       elif [ "${_drs_en:-0}" != 0 ]; then _drs_step="setEnabled"
       elif [ -z "$_drs_en" ]; then _drs_step="setEnabled (its code is not reported by this attacher)"
@@ -2759,8 +2759,9 @@ case "$_dsp_ring_st" in
       NOTE "  ringtone: create step codes ${_drs_ses:+session=$_drs_ses }${_drs_stage:+stage=$_drs_stage }set=${_drs_set:-?} init=${_drs_init:-?} en=${_drs_en:--}${_drs_step:+ - refused at $_drs_step}"
     fi
     # test37 field: the ringtone option was on, the instance never attached, and the verdict
-    # still read "everything in effect". A chosen option that is not running is held in part.
-    if [ "$(cfg dsp_ring)" = 3 ] || [ "$(cfg dsp_ring)" = 6 ]; then
+    # still read "everything in effect". A chosen option that is not running is held in part
+    # (test61: eq and full too - a 13R with dsp_ring=full read "everything in effect").
+    if [ "$(cfg dsp_ring)" != off ] && [ -n "$(cfg dsp_ring)" ]; then
       DEG "DSP ringtone gain (dsp_ring=$(cfg dsp_ring))" "ringtone instance on the primary output" "AudioFlinger refused it: ${_dsp_ring_st#state=}" "dsp_ring"
     else
       NOTE "  ringtone: AudioFlinger refused the instance on the primary output (see the attacher log with debug on)"
@@ -4727,7 +4728,13 @@ case "${_csx:--1}" in
   ''|-1|*[!0-9]*) NOTE "battery current gauge: scale not measured yet (needs 5% of screen-on discharge)" ;;
   *) NOTE "battery current gauge: current_now integrates to x$((_csx / 100)).$(printf '%02d' $((_csx % 100))) of the SOC-derived drain (${_csn:-0} window(s), screen-on)"
      if [ "$_csx" -lt 80 ] || [ "$_csx" -gt 125 ]; then
-       NOTE "-> discrepancy needs validation: sampling, gauge scale, capacity and SOC rounding can affect this ratio"
+       # owner log 14.12: this line said "needs validation" while Smart energy (5a2) already
+       # measured the same ratio with high confidence and corrected its figures by it.
+       if grep -q '^meter|gauge_x100=[0-9].*|confidence=high' /dev/.asb/smart_energy.txt 2>/dev/null; then
+         NOTE "-> a gauge that reads off scale on this phone; Smart measured the ratio and corrects its power figures by it (Smart energy, section 5a2)"
+       else
+         NOTE "-> discrepancy needs validation: sampling, gauge scale, capacity and SOC rounding can affect this ratio"
+       fi
      fi ;;
 esac
 NOTE "cool_gaming = $(cfg cool_gaming)  ·  suppress_gaming_on_battery = $(cfg bat_suppress_gaming)"

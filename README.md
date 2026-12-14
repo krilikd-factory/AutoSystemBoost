@@ -59,7 +59,7 @@ While the phone is idle, ASB tries to avoid unnecessary energy use. During games
 | 🌡 **Thermal awareness** | Adaptive performance budgets, cooler sustained operation and explicit priority for the phone's own thermal protection. |
 | 🔋 **Battery & sleep** | Automatic low-battery switching, charging-aware behaviour, Doze, wakelock, background GPS, memory and night-time controls. |
 | 🎮 **Games & heavy work** | Responsive performance under real load, optional cool gaming, bounded prime-core boosts and camera performance hold. |
-| 🎧 **Built-in DSP** | Loudness, bass, voice tone, clarity, stereo width, sub-bass filtering, compression, limiting and selectable output routes. |
+| 🎵 **Built-in DSP** | Loudness, bass, voice tone, clarity, stereo width, sub-bass filtering, compression, limiting and selectable output routes. |
 | 🎵 **Playback & Bluetooth** | Audio profiles, Hi-Fi path, media loudness and volume steps, resampling, Bluetooth volume, link stability and audio offload. |
 | 📷 **Camera** | Image grade, contrast and colour depth, natural grain, portrait processing, macro/low-light sharpening and capture responsiveness. |
 | 🌐 **Network & Wi-Fi** | Per-route TCP and packet queues, buffers, transmit queues, packet distribution, Wi-Fi scans, power saving and bad-network fallback. |
@@ -170,7 +170,7 @@ Smart manages its performance/efficiency policy and related runtime decisions. I
 
 These are tools for specific behaviour, not a list of switches everyone should enable. Start with defaults and change one group at a time.
 
-## 🎧 Audio and the built-in DSP
+## 🎵 Audio and the built-in DSP
 
 ASB includes its own audio engine as well as system playback controls.
 

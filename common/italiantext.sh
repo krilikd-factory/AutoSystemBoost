@@ -10,7 +10,7 @@ ASB_TIMEOUT="! Tempo scaduto (10 secondi). Installazione annullata."
 ASB_HELP="VOL+ = attiva  |  VOL- = salta  |  timeout 10s = annulla"
 
 # fix330: presentation only. Numeric IDs and installation behavior stay unchanged.
-ASB_MENU_AUDIO=" 1) 🎧 Audio — HAL, codec, effetti, mixer"
+ASB_MENU_AUDIO=" 1) 🎵 Audio — HAL, codec, effetti, mixer"
 ASB_MENU_BT=" 2) 🔗 Bluetooth — A2DP, LE Audio, codec"
 ASB_MENU_CAMERA=" 3) 📷 Fotocamera — regolazione di foto e video"
 ASB_MENU_CPU=" 4) ⚙️ CPU — scheduler e frequenze"

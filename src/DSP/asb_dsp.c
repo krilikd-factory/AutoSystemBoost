@@ -87,6 +87,23 @@ static const effect_descriptor_t g_asb_descriptor = {
     .implementor = ASB_DSP_IMPLEMENTOR
 };
 
+/* The ringtone registration (test44 for AIDL, here since test61: a 13R on the legacy HAL had
+ * addStreamDefaultEffect refused with NAME_NOT_FOUND because this library had no ring uuid, so
+ * the ringtone fell back to the output stage and session 0, both refused). INSERT: the audio
+ * policy takes only insert effects as stream defaults. No volume control: the ringtone track
+ * keeps its own volume. The installer registers it once it finds this name in the binary. */
+static const effect_descriptor_t g_asb_ring_descriptor = {
+    .type = { 0xfe3199be, 0xaed0, 0x413f, 0x87bb, { 0x11, 0x26, 0x0e, 0xb6, 0x3c, 0xf1 } },
+    .uuid = { 0xa5b10001, 0x7e55, 0x4c60, 0x9f21, { 0x41, 0x53, 0x42, 0x44, 0x53, 0x52 } },
+    .apiVersion = EFFECT_CONTROL_API_VERSION,
+    .flags = EFFECT_FLAG_TYPE_INSERT | EFFECT_FLAG_INSERT_FIRST
+             | EFFECT_FLAG_DEVICE_IND | EFFECT_FLAG_AUDIO_MODE_IND,
+    .cpuLoad = 3,
+    .memoryUsage = 80,
+    .name = ASB_DSP_NAME " ring",
+    .implementor = ASB_DSP_IMPLEMENTOR
+};
+
 typedef struct {
     const struct effect_interface_s *iface;  /* MUST stay first (effect_handle_t casts to it) */
 
@@ -95,6 +112,7 @@ typedef struct {
     int      enabled;
     int      gain_override_mb;  /* >= 0: pushed by the attach daemon, wins over properties */
     int      ring_role;         /* the pushed value was a ringtone tag (asb_dsp_core.h) */
+    int      ring_desc;         /* created by the ring uuid: the role comes from the properties */
     uint32_t devices;           /* EFFECT_CMD_SET_DEVICE, 0 = not told */
     int      mode;              /* EFFECT_CMD_SET_AUDIO_MODE, -1 = not told */
 
@@ -130,6 +148,15 @@ static int asb_channel_count(uint32_t mask) {
 
 /* Recompute everything process() depends on. Called from command() only. */
 static void asb_refresh(asb_ctx_t *c) {
+    /* A ring-uuid instance is made by the audio policy on a ringtone track and nobody pushes it
+     * anything: it takes the role from enable, ring_gain_mb and ring_eq, as asb_effect_aidl.cpp. */
+    int ring_off = 0;
+    if (c->ring_desc) {
+        int extra = asb_core_clamp(asb_dsp_prop("ring_gain_mb", 0), 0, ASB_RING_EXTRA_MAX_MB);
+        ring_off = !(asb_dsp_prop("enable", 0) == 1 && (extra > 0 || asb_dsp_prop("ring_eq", 0) == 1));
+        c->gain_override_mb = asb_ring_tag(ring_off ? 0 : extra);
+        c->ring_role = 1;
+    }
     int enable = asb_dsp_prop("enable", 0);
     int gain   = asb_dsp_prop("gain_mb", 0);
     if (c->gain_override_mb >= 0) {
@@ -146,6 +173,7 @@ static void asb_refresh(asb_ctx_t *c) {
     int ring_extra = 0;
     if (c->ring_role && asb_ring_untag(c->gain_override_mb, &ring_extra)) {
         asb_ring_configure(&c->core, asb_dsp_prop, ring_extra, ch, rate, fmt_ok);
+        if (ring_off) c->core.bypass = 1;
         return;
     }
 
@@ -296,7 +324,7 @@ static int32_t asb_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdS
         int32_t g;
         if (asb_param_gain(cmdSize, pCmdData, &g)) {
             c->gain_override_mb = asb_core_clamp(g, 0, ASB_GAIN_MB_MAX);
-            c->ring_role = asb_ring_untag(c->gain_override_mb, NULL);
+            c->ring_role = c->ring_desc || asb_ring_untag(c->gain_override_mb, NULL);
             asb_refresh(c);
         }
         *(int *)pReplyData = 0;
@@ -343,7 +371,7 @@ static int32_t asb_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdS
 
 static int32_t asb_get_descriptor(effect_handle_t self, effect_descriptor_t *pDescriptor) {
     if (self == NULL || pDescriptor == NULL) return -EINVAL;
-    *pDescriptor = g_asb_descriptor;
+    *pDescriptor = ((asb_ctx_t *)self)->ring_desc ? g_asb_ring_descriptor : g_asb_descriptor;
     return 0;
 }
 
@@ -360,13 +388,15 @@ static int32_t asb_lib_create(const effect_uuid_t *uuid, int32_t sessionId, int3
                               effect_handle_t *pHandle) {
     (void)sessionId; (void)ioId;
     if (uuid == NULL || pHandle == NULL) return -EINVAL;
-    if (memcmp(uuid, &g_asb_descriptor.uuid, sizeof(effect_uuid_t)) != 0) return -ENOENT;
+    int ring = memcmp(uuid, &g_asb_ring_descriptor.uuid, sizeof(effect_uuid_t)) == 0;
+    if (!ring && memcmp(uuid, &g_asb_descriptor.uuid, sizeof(effect_uuid_t)) != 0) return -ENOENT;
 
     asb_ctx_t *c = (asb_ctx_t *)calloc(1, sizeof(asb_ctx_t));
     if (c == NULL) return -ENOMEM;
 
     c->iface = &g_asb_interface;
     c->gain_override_mb = -1;
+    c->ring_desc = ring;
     c->mode = -1;
     c->core.gain = 1.0f;
     c->core.ceiling = 0.891f;
@@ -387,6 +417,10 @@ static int32_t asb_lib_release(effect_handle_t handle) {
 
 static int32_t asb_lib_get_descriptor(const effect_uuid_t *uuid, effect_descriptor_t *pDescriptor) {
     if (uuid == NULL || pDescriptor == NULL) return -EINVAL;
+    if (memcmp(uuid, &g_asb_ring_descriptor.uuid, sizeof(effect_uuid_t)) == 0) {
+        *pDescriptor = g_asb_ring_descriptor;
+        return 0;
+    }
     if (memcmp(uuid, &g_asb_descriptor.uuid, sizeof(effect_uuid_t)) != 0) return -ENOENT;
     *pDescriptor = g_asb_descriptor;
     return 0;

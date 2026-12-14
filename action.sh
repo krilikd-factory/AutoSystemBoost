@@ -1023,6 +1023,7 @@ T_N_LTE_ALLOWED="LTE while screen off: on · 5G allowed (screen is on)"
 T_N_LTE_LIGHT_LTE="5G only when needed: on · LTE now (light traffic), 5G returns on a heavy download"
 T_N_LTE_LIGHT_5G="5G only when needed: on · 5G in use, watching the traffic"
 T_N_LTE_LIGHT_IDLE="5G only when needed: on · the traffic watcher is not running - it starts at the next screen-on"
+T_N_LTE_LIGHT_NONR="5G only when needed: on · no 5G on this SIM or here - nothing to switch, the watcher rests (it looks again after a week or when 5G is allowed)"
 T_N_LTE_LIGHT_HINT="5G only when needed: off · on mobile data, light traffic (music, feeds) costs less over LTE - WebUI → Mobile Network"
 T_N_LTE_NO5G="LTE while screen off: on · 5G is NOT allowed right now - if you did not turn it off, turn it on in the SIM settings"
 T_N_ROUTE="route via %s"
@@ -2612,6 +2613,7 @@ if [ "$(_cfg net_lte_light)" = "1" ]; then
     *reason=light*) _f "       $T_N_LTE_LIGHT_LTE" ;;
     *unsupported=1*) [ "$(_cfg net_screen_off_lte)" = "1" ] || _f "       $T_N_LTE_STOP" "$(printf '%s\n' "$_llst" | sed -n 's/^last=//p' | cut -c1-90)" ;;
     *light_watch=1*) _f "       $T_N_LTE_LIGHT_5G" ;;
+    *nonr=mask*|*nonr=never*) _f "       $T_N_LTE_LIGHT_NONR" ;;
     *)              _f "       $T_N_LTE_LIGHT_IDLE" ;;
   esac
 else
@@ -3357,6 +3359,7 @@ for _lck in net_lte_light net_screen_off_lte; do
   [ "$(_cfg "$_lck")" = 1 ] || continue
   if [ -f /data/adb/asb/lte_screenoff.unsupported ]; then _lc net nosup "$_lck"
   elif [ "$_lck" = net_screen_off_lte ]; then _lc net ok
+  elif [ -f /data/adb/asb/lte_light.nonr ]; then _lc net nosup "$_lck"
   elif [ -f /data/adb/asb/lte_light.pid ] && kill -0 "$(cat /data/adb/asb/lte_light.pid 2>/dev/null)" 2>/dev/null; then _lc net ok
   else _lc net bad "$(_s "$T_LC_OFF" "$_lck")"; fi
 done

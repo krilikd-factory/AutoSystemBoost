@@ -4458,7 +4458,7 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
   background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.012)); }
 .inf-hero-emblem { flex: 0 0 auto; width: 78px; height: 100px; display: grid; place-items: center; border-radius: 20px; border: 2px solid rgba(96,242,178,.6);
   background: radial-gradient(circle at 50% 45%, rgba(110,255,190,.22), rgba(110,255,190,0) 70%); box-shadow: 0 0 22px -8px #2ed68c, inset 0 0 18px -10px #2ed68c; }
-.inf-hero-emblem svg { width: 40px; height: 40px; filter: drop-shadow(0 0 7px rgba(70,240,160,.65)); }
+.inf-hero-emblem svg { width: 58px; height: 58px; filter: drop-shadow(0 0 7px rgba(70,240,160,.65)); }
 .inf-hero-text { min-width: 0; }
 .inf-hero-big { font: 800 44px/1 var(--sans); background: linear-gradient(135deg, #d8ff6a, #45eea6); -webkit-background-clip: text; background-clip: text; color: transparent; font-variant-numeric: tabular-nums; }
 .inf-hero-top { display: flex; align-items: center; gap: 10px; }
@@ -6565,21 +6565,21 @@ html:root[data-asb-glass="1"] {
    * black, as on the ColorOS 17 surfaces, so the 22px backdrop blur has real texture
    * to work with instead of blurring a flat void into flat grey. */
   --glass-canvas-image:#000;
-  --glass-surface:rgba(12,18,15,.52);
-  --glass-surface-quiet:rgba(8,13,10,.42);
+  --glass-surface:rgba(7,11,9,.64);
+  --glass-surface-quiet:rgba(5,8,6,.54);
   --glass-surface-strong:rgba(10,15,13,.90);
   /* Navigation is seen against black and scrolling cards, so the shared floating wash
    * made it look lighter than the header capsules. Keep its geometry and blur intact,
    * but give only the navigation docks a quieter highlight and a darker base. */
   --glass-nav-surface:rgba(6,10,8,.84);
   --glass-nav-wash:linear-gradient(135deg,rgba(255,255,255,.045),rgba(255,255,255,.008) 48%,rgba(255,255,255,.018));
-  --glass-control:rgba(20,27,24,.44);
+  --glass-control:rgba(13,18,16,.56);
   --glass-edge:rgba(255,255,255,.16);
   --glass-highlight:rgba(255,255,255,.20);
   /* fix351: the lower inner edge carries its own faint light, the ColorOS "light leak"
    * that makes a glass pill read as a thick translucent slab rather than a flat card. */
   --glass-underlight:rgba(255,255,255,.055);
-  --glass-wash:linear-gradient(135deg,rgba(255,255,255,.115),rgba(255,255,255,.024) 46%,rgba(196,214,255,.05));
+  --glass-wash:linear-gradient(135deg,rgba(255,255,255,.075),rgba(255,255,255,.016) 46%,rgba(196,214,255,.035));
   --glass-shadow:0 12px 30px rgba(0,0,0,.25);
   --glass-blur:blur(22px) saturate(1.28);
   --glass-scrim:#000;
@@ -8838,17 +8838,15 @@ const TECH_ICON_PATHS = {
   sched_stats: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h4M7 16v-3M11 16V9M15 16v-5M19 16v-2"/>',
   sched_autogroup: '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="5" height="5" rx="1"/><rect x="16" y="16" width="5" height="5" rx="1"/><path d="M12 8v4M5.5 16v-2a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2M12 12v4"/>',
   sched_child_first: '<rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/><path d="M10 7h4a3 3 0 0 1 3 3v4M14 11l3 3 3-3M6.5 13v4a3 3 0 0 0 3 3H14"/>',
-  /* Completed ASB vector system: centred silhouettes, 4–20px optical frame and one coherent rounded-line language. */
-  /* Smart: a bespoke top-down brain with two rounded hemispheres, a central processor
-     and four circuit terminals. The open centre split and mirrored gyri keep the brain
-     silhouette readable at 19–26px; no lettering or third-party branding is embedded. */
+  /* Smart: a top-down brain, two hemispheres around a solid processor die with four
+     terminals. The gyri stay clear of the die's pins so it reads cleanly at 19–26px. */
   smart: '<g stroke-width="1.35">'
-         + '<path d="M10.9 8.2V6.2C10.9 4.3 9.7 3.1 8.1 3.2C6.8 2.4 5.2 3.1 4.7 4.5C3.6 4.9 3.1 6.2 3.6 7.4C2.5 8.3 2.5 10 3.5 10.9C2.6 12.1 2.9 13.8 4.1 14.5C3.8 16 4.9 17.4 6.4 17.5C7 19.2 8.8 19.8 10.1 18.8C10.7 18.3 10.9 17.5 10.9 16.6"/>'
-         + '<path d="M13.1 8.2V6.2C13.1 4.3 14.3 3.1 15.9 3.2C17.2 2.4 18.8 3.1 19.3 4.5C20.4 4.9 20.9 6.2 20.4 7.4C21.5 8.3 21.5 10 20.5 10.9C21.4 12.1 21.1 13.8 19.9 14.5C20.2 16 19.1 17.4 17.6 17.5C17 19.2 15.2 19.8 13.9 18.8C13.3 18.3 13.1 17.5 13.1 16.6"/>'
-         + '<path d="M4.8 6.5C5.6 5.6 6.9 5.6 7.6 6.4C8.4 5.9 9.4 6.2 9.8 7M3.9 10.4C4.8 9.6 6 9.8 6.5 10.8C5.8 11.7 6 12.8 6.9 13.3M4.9 14.8C5.9 14.2 7.1 14.6 7.5 15.6"/>'
-         + '<path d="M19.2 6.5C18.4 5.6 17.1 5.6 16.4 6.4C15.6 5.9 14.6 6.2 14.2 7M20.1 10.4C19.2 9.6 18 9.8 17.5 10.8C18.2 11.7 18 12.8 17.1 13.3M19.1 14.8C18.1 14.2 16.9 14.6 16.5 15.6"/>'
-         + '<rect x="8.2" y="8.2" width="7.6" height="7.6" rx="1.35"/>'
-         + '<path d="M10.2 10.2h3.6v3.6h-3.6zM10 6.4v1.8M14 6.4v1.8M10 15.8v1.8M14 15.8v1.8M6.4 10h1.8M6.4 14h1.8M15.8 10h1.8M15.8 14h1.8"/>'
+         + '<path d="M10.9 8.2V6.2C10.9 4.4 9.7 3.2 8.1 3.3C6.8 2.5 5.2 3.1 4.7 4.5C3.6 4.9 3.1 6.2 3.6 7.4C2.5 8.3 2.5 10 3.5 10.9C2.6 12.1 2.9 13.8 4.1 14.5C3.8 16 4.9 17.4 6.4 17.5C7 19.2 8.8 19.8 10.1 18.9C10.7 18.4 10.9 17.6 10.9 16.6"/>'
+         + '<path d="M13.1 8.2V6.2C13.1 4.4 14.3 3.2 15.9 3.3C17.2 2.5 18.8 3.1 19.3 4.5C20.4 4.9 20.9 6.2 20.4 7.4C21.5 8.3 21.5 10 20.5 10.9C21.4 12.1 21.1 13.8 19.9 14.5C20.2 16 19.1 17.4 17.6 17.5C17 19.2 15.2 19.8 13.9 18.9C13.3 18.4 13.1 17.6 13.1 16.6"/>'
+         + '<path d="M4.8 6.5C5.6 5.6 6.9 5.6 7.6 6.4C8.4 5.9 9.4 6.2 9.8 7M3.9 12.1C4.6 11.5 5.4 11.6 5.8 12.2M5.5 16.1C6.3 15.6 7.3 15.8 7.8 16.6"/>'
+         + '<path d="M19.2 6.5C18.4 5.6 17.1 5.6 16.4 6.4C15.6 5.9 14.6 6.2 14.2 7M20.1 12.1C19.4 11.5 18.6 11.6 18.2 12.2M18.5 16.1C17.7 15.6 16.7 15.8 16.2 16.6"/>'
+         + '<rect x="8.2" y="8.2" width="7.6" height="7.6" rx="1.6"/>'
+         + '<path fill="currentColor" d="M10.5 10.5h3v3h-3zM10 6.4v1.8M14 6.4v1.8M10 15.8v1.8M14 15.8v1.8M6.4 10h1.8M6.4 14h1.8M15.8 10h1.8M15.8 14h1.8"/>'
          + '<path d="M3.6 7.4H2.4M4.1 14.5H2.4M20.4 7.4h1.2M19.9 14.5h1.2"/>'
          + '<circle cx="1.6" cy="7.4" r=".8"/><circle cx="1.6" cy="14.5" r=".8"/><circle cx="22.4" cy="7.4" r=".8"/><circle cx="22.4" cy="14.5" r=".8"/>'
          + '</g>',
@@ -8859,6 +8857,7 @@ const TECH_ICON_PATHS = {
   battery_cell: '<rect x="2.6" y="8" width="15.8" height="9" rx="2.6"/><path d="M20.9 11.2v2.6"/><path d="M11.6 9.7 9.9 12.7h3l-1.7 3.1"/>',
   stock: '<path d="M4 8.3 12 4l8 4.3v7.4L12 20l-8-4.3z"/><path d="M4 8.3 12 12.6l8-4.3M12 12.6V20"/><path d="M8 6.2l8 4.3"/>',
   telegram: '<path d="M21 4.5 3.5 11.3l5.8 2M21 4.5 17.8 19l-6.5-5.7M21 4.5 9.3 13.3v5l3-3.1"/>',
+  audio: '<path d="M9 17V6.6l11-2.6v10.5M9 9.6l11-2.6"/><circle cx="6.4" cy="17" r="2.6"/><circle cx="17.4" cy="14.5" r="2.6"/>',
   headphones: '<path d="M4.5 14.5v-2.5a7.5 7.5 0 0 1 15 0v2.5"/><rect x="3.2" y="13.6" width="3.9" height="6.4" rx="1.7"/><rect x="16.9" y="13.6" width="3.9" height="6.4" rx="1.7"/><path d="M7.1 16.8h.01M16.9 16.8h.01"/>',
   camera: '<rect x="3" y="7.2" width="18" height="12.8" rx="2.6"/><path d="M8.6 7.2 10 4.5h4l1.4 2.7"/><circle cx="12" cy="13.4" r="3.3"/><circle cx="17.6" cy="10" r=".7" fill="currentColor" stroke="none"/>',
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/><circle cx="6.3" cy="6.7" r=".55" fill="currentColor" stroke="none"/><path d="M7 12.5h6M7 15.8h8.5"/>',
@@ -9033,7 +9032,6 @@ const TECH_ICON_PATHS = {
   /* fix272: a launch arrow leaving a process ring; and a counted list of process starts. */
   zygisk_launch: '<circle cx="8" cy="16" r="4"/><path d="M11 13 19.5 4.5M14 4.5h5.5V10"/><path d="M8 14.2v1.8l1.2 1.2"/>',
   zygisk_ledger: '<rect x="4" y="3.5" width="16" height="17" rx="2.4"/><path d="M8 8.5h5M8 12h5M8 15.5h5"/><path d="M16 8.5h.01M16 12h.01M16 15.5h.01"/>',
-  /* Dedicated-page section glyphs: setup, live activity, the shared engine, guard and apps. */
   zygisk_auto: '<path d="M12 3 19 7v10l-7 4-7-4V7z"/><path d="m8.2 12 2.3 2.3 5.2-5.2"/><path d="M18.5 2.5v3M17 4h3"/>',
   /* Mode-only glyphs: Auto is a closed adaptation loop around a sparkle; Performance is
    * a legible speedometer. Cold-start keeps its launch arrow; ART has its own code glyph. */
@@ -14308,7 +14306,7 @@ const X1_SETS = {
     ['mglru_mode','on'], ['kernel_mglru_min_ttl','1000'], ['ltpo_force','1'], ['ltpo_peak_force','1'], ['smart_media_guard','0']] },
   games: { icon:'thermal_point', v:[['cool_gaming','0'], ['bat_suppress_gaming','0'], ['perf_ceiling_pct','100'], ['sustained_temp_mode','smart'],
     ['heavy_prime_escape','1'], ['smart_goal','-50'], ['wifi_powersave',['live','off']], ['charge_pause','game']] },
-  sound: { icon:'headphones', v:[['bt_ldac_quality','max'], ['bt_ldac_rate','max'], ['audio_resampler','high'], ['dsp_true_peak','1'], ['dsp_dc_protect','1']] },
+  sound: { icon:'audio', v:[['bt_ldac_quality','max'], ['bt_ldac_rate','max'], ['audio_resampler','high'], ['dsp_true_peak','1'], ['dsp_dc_protect','1']] },
   night: { icon:'quiet_moon', v:[['doze_level','night'], ['night_quiet_enable','1'], ['night_quiet_charge','1'], ['net_screen_off_lte','1'],
     ['wifi_powersave','screen_off'], ['gnss_trim','1']] },
   care: { icon:'charge_night', v:[['night_charge_enable','1'], ['charge_limit_mode','night'], ['charge_limit_pct','80'], ['night_quiet_charge','1'], ['charge_pause','heat']] },
@@ -15634,7 +15632,7 @@ const CFG_GROUPS = [
   { id:'feel',    icon:'haptic_touch',   name:'Display & Haptics', ru:'\u042D\u043A\u0440\u0430\u043D \u0438 \u043E\u0442\u043A\u043B\u0438\u043A' },
   { id:'net',     icon:'network',        name:'Network',           ru:'\u0421\u0435\u0442\u044C' },
   { id:'camera',  icon:'camera',         name:'Camera',            ru:'\u041A\u0430\u043C\u0435\u0440\u0430' },
-  { id:'audio',   icon:'headphones',     name:'Audio',             ru:'\u0410\u0443\u0434\u0438\u043E' },
+  { id:'audio',   icon:'audio',          name:'Audio',             ru:'\u0410\u0443\u0434\u0438\u043E' },
   { id:'battery', icon:'battery_cell',   name:'Battery',           ru:'\u0411\u0430\u0442\u0430\u0440\u0435\u044F' },
   { id:'kernel',  icon:'kernel',         name:'Kernel',            ru:'\u042F\u0434\u0440\u043E' },
   { id:'zygisk',  icon:'zygisk_observer',name:'Zygisk',            ru:'Zygisk' },
@@ -31814,7 +31812,7 @@ function deviceZygiskEditor(d, onDone) {
   };
   actions.appendChild(save); actions.appendChild(safe);
   const note = logReportNote(automatic
-    ? T('zy_auto_managed_note', 'This list is managed by Automatic setup. It refreshes after package changes on existing service passes or from the button above. Turn off Automatic setup before editing it manually. Safe mode remains available here.')
+    ? T('zy_auto_managed_note', 'Automatic setup manages this list. It refreshes when apps are added or removed, or with "Refresh automatic app selection" at the top. To edit it by hand, turn off Automatic setup. Safe mode stays here.')
     : T('dev_zygisk_editor_note', 'An empty list observes nothing. Protected processes are rejected again by the native module. Enable the separate Zygisk Process Observer setting; saving this list does not enable it. Changes affect newly started processes only.'));
   note.classList.add('dev-evidence');
   wrap.appendChild(label); wrap.appendChild(input); wrap.appendChild(actions); wrap.appendChild(note);
@@ -35504,9 +35502,9 @@ function logReportFinalizeLayout(body, data) {
     const t = btc.children[0];
     if (bt) { Array.prototype.slice.call(btc.children).slice(1).forEach(function (c) { bt.appendChild(c); }); body.removeChild(btc); }
     else { btc.id = 'lgr-bt'; }
-    if (t && !bt) t.textContent = T('lr_sec_sound', '🎧 Sound');
+    if (t && !bt) t.textContent = T('lr_sec_sound', '🎵 Sound');
   }
-  if (bt && bt.children[0]) bt.children[0].textContent = T('lr_sec_sound', '🎧 Sound');
+  if (bt && bt.children[0]) bt.children[0].textContent = T('lr_sec_sound', '🎵 Sound');
   /* V3 */
   const zs = logReportZygiskSum(d);
   if (zs) body.appendChild(zs);
