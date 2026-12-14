@@ -6489,5 +6489,22 @@
   "lr_kpi_norm": "usual for this model {r}",
   "log_menu_iid": "Anonymous install number {id} · reset",
   "log_menu_iid_confirm": "Tap again for a new anonymous number",
-  "log_menu_iid_new": "New anonymous number: {id}"
+  "log_menu_iid_new": "New anonymous number: {id}",
+  "lr_dx_net_bulk": "{mib} of it came in one transfer of {min} from {at} - a system update or a large download, not background traffic.",
+  "lr_ks_why": "What called sleep off",
+  "lr_ks_why_modem": "Packets from the mobile network kept arriving as the phone tried to sleep. No setting can silence the modem itself; fewer background transfers with the screen off (chatty apps, auto-downloads) mean fewer of these.",
+  "lr_ws_modem": "mobile data (modem)",
+  "lr_ws_alarm": "alarms due",
+  "lr_ws_wifi": "Wi-Fi",
+  "lr_ws_bt": "Bluetooth",
+  "lr_ws_other": "other",
+  "lr_btc_low_auto": "The sample rate is left to Android (System), so a rate below the link maximum is expected. To hold the highest rate, pick Max in the setting.",
+  "lr_rec_outcome": "{set}: {from} → {to} ({at}). {what}: {was} → {now} %/h.",
+  "lr_rec_worse": "Worse than before - it may not suit this phone; you can put the old value back.",
+  "lr_rec_night": "Night",
+  "lr_rec_off": "Screen off",
+  "lr_rec_on": "Screen on",
+  "inf_advice_outcome": "After earlier changes",
+  "inf_fix_back": "Put the old value back",
+  "lr_ks_gate_none": "The night modem gate ran but this kernel exposes no modem wake-up switch, so it had nothing to hold back."
 }

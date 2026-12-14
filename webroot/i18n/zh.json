@@ -6678,5 +6678,22 @@
   "lr_kpi_norm": "此机型的常见范围 {r}",
   "log_menu_iid": "匿名安装编号 {id} · 重置",
   "log_menu_iid_confirm": "再点一次生成新的匿名编号",
-  "log_menu_iid_new": "新的匿名编号：{id}"
+  "log_menu_iid_new": "新的匿名编号：{id}",
+  "lr_dx_net_bulk": "其中 {mib} 来自 {at} 起持续 {min} 的一次传输——系统更新或大文件下载，而非后台流量。",
+  "lr_ks_why": "是什么取消了休眠",
+  "lr_ks_why_modem": "手机尝试休眠时，移动网络的数据包不断到达。任何设置都无法让调制解调器本身静默；息屏时减少后台传输（频繁联网的应用、自动下载）就能减少此类中断。",
+  "lr_ws_modem": "移动数据（调制解调器）",
+  "lr_ws_alarm": "到点的闹钟",
+  "lr_ws_wifi": "Wi-Fi",
+  "lr_ws_bt": "蓝牙",
+  "lr_ws_other": "其他",
+  "lr_btc_low_auto": "采样率交由 Android（系统）决定，因此低于链路上限是正常的。要保持最高采样率，请在设置中选择“最高”。",
+  "lr_rec_outcome": "{set}：{from} → {to}（{at}）。{what}：{was} → {now} %/小时。",
+  "lr_rec_worse": "比之前更差——可能不适合这部手机；可以恢复原来的值。",
+  "lr_rec_night": "夜间",
+  "lr_rec_off": "息屏",
+  "lr_rec_on": "亮屏",
+  "inf_advice_outcome": "此前更改的效果",
+  "inf_fix_back": "恢复原来的值",
+  "lr_ks_gate_none": "夜间调制解调器门控已运行，但此内核没有提供调制解调器唤醒开关，因此没有可拦截的对象。"
 }

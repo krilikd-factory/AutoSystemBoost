@@ -6678,5 +6678,22 @@
   "lr_kpi_norm": "tipico per questo modello {r}",
   "log_menu_iid": "Numero di installazione anonimo {id} · reimposta",
   "log_menu_iid_confirm": "Tocca di nuovo per un nuovo numero anonimo",
-  "log_menu_iid_new": "Nuovo numero anonimo: {id}"
+  "log_menu_iid_new": "Nuovo numero anonimo: {id}",
+  "lr_dx_net_bulk": "Di questi, {mib} sono arrivati in un unico trasferimento di {min} da {at}: un aggiornamento di sistema o un grosso download, non traffico in background.",
+  "lr_ks_why": "Cosa ha annullato il sonno",
+  "lr_ks_why_modem": "Arrivavano pacchetti dalla rete mobile mentre il telefono cercava di dormire. Nessuna impostazione può zittire il modem; meno trasferimenti in background a schermo spento (app chiacchierone, download automatici) significano meno annullamenti.",
+  "lr_ws_modem": "dati mobili (modem)",
+  "lr_ws_alarm": "sveglie in scadenza",
+  "lr_ws_wifi": "Wi-Fi",
+  "lr_ws_bt": "Bluetooth",
+  "lr_ws_other": "altro",
+  "lr_btc_low_auto": "La frequenza è lasciata ad Android (Sistema), quindi una frequenza sotto il massimo del collegamento è normale. Per tenere la più alta, scegliete Max nell'impostazione.",
+  "lr_rec_outcome": "{set}: {from} → {to} ({at}). {what}: {was} → {now} %/h.",
+  "lr_rec_worse": "Peggio di prima: forse non è adatto a questo telefono; potete ripristinare il valore precedente.",
+  "lr_rec_night": "Notte",
+  "lr_rec_off": "Schermo spento",
+  "lr_rec_on": "Schermo acceso",
+  "inf_advice_outcome": "Dopo le modifiche precedenti",
+  "inf_fix_back": "Ripristina il valore precedente",
+  "lr_ks_gate_none": "Il filtro notturno del modem è stato eseguito, ma questo kernel non espone un interruttore di risveglio del modem, quindi non c'era nulla da trattenere."
 }

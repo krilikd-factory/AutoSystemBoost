@@ -200,13 +200,7 @@ body::before, body::after {
   z-index: 1;
   width: 100%;
   max-width: 420px;
-  /* Subtract the tab bar too, or the page is always taller than the room it has.
-   *
-   * body reserves space for the floating bar with padding-bottom: tabbar-space + the
-   * bottom inset, and with border-box that padding comes out of the same 100% height. The
-   * page then asked for 100vh minus the insets - exactly tabbar-space MORE than body can
-   * give it. A fixed 78px (now 82px, the fix187 bar is 4px taller) of overflow on every screen, with or without enough content:
-   * draggable, springing back. That is the jelly effect users reported. */
+  /* Subtract the tab bar too, or the page is always taller than the room it has. */
   min-height: calc(100vh - var(--window-inset-top) - var(--window-inset-bottom)
                    - var(--tabbar-space, 82px));
   padding: var(--page-top) 20px 22px;
@@ -3746,16 +3740,7 @@ html[dir="rtl"] .cfg-row.desc-open .cfg-caret.cfg-caret-lead::before { content:'
 .cfg-lang-sel { min-width: 0; width: auto; padding: 9px 28px 9px 11px; font-size: 12px; }
 #cfgBackupWrap { display: flex; gap: 8px; flex: 1 1 auto; }
 .cfg-backup {
-  /* Size from the text, not from an equal share of the row.
-   *
-   * flex: 1 1 0 gives every button the same width regardless of what is written on it,
-   * and min-width: 0 lets that width fall below the label - so "\u2191 Import" clipped to
-   * "\u2191 Imp..." while the row still had space. flex-basis: auto starts from the
-   * content and only then shares what is left over.
-   *
-   * The ellipsis stays as the last resort for a language whose word is genuinely too
-   * long for a narrow screen - but it should not be reached by a seven-character
-   * English word on a phone that is 400px wide. */
+  /* Size from the text, not from an equal share of the row. */
   flex: 1 1 auto;
   min-width: fit-content;
   padding: 9px 10px;
@@ -4285,13 +4270,7 @@ html[data-asb-theme="light"] { --evolution-accent: #1d4fd7; --evolution-glow: rg
 .cfg-configs-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: normal; overflow-wrap: break-word; line-height: 1.12; text-align: center; }
 .cfg-configs-caret { flex: 0 0 auto; font-size: 10px; opacity: .7; transition: transform .2s ease; }
 #cfgConfigsBtn[aria-expanded="true"] .cfg-configs-caret { transform: rotate(180deg); }
-/* 03.12 (owner): the Configs menu is a sheet over the tweak category cards, not a small popover
- * hanging off the button. cfgConfigsMenuToggle() gives it the actions row's left edge and width
- * and places it just under the row, so it lies over the cards in their own column and radius;
- * the scrim under it dims the cards (one tap on it closes the menu). It is moved to <body>, so
- * no card clips it, and must sit ABOVE the Settings page (#configPage, z-index 120): at the
- * shared .cfg-lang-pop z-index 40 it was drawn under that page and every tap went to the page.
- * Opaque, like the other menus. */
+/* 03.12 (owner): */
 .cfg-lang-pop.cfg-configs-pop { z-index: 1200; opacity: 1; background: #0b0e12; min-width: 0; max-width: none !important; padding: 6px; box-sizing: border-box;
   border-radius: 18px; border-color: rgba(255,255,255,.13);
   box-shadow: 0 22px 54px rgba(0,0,0,.62), 0 2px 0 rgba(255,255,255,.04) inset;
@@ -5778,14 +5757,7 @@ html[data-asb-theme="light"] .tg-link-sub { color:var(--text-secondary) !importa
 .asb-tab.is-active .asb-tab-ico .f { fill-opacity: .24; }
 .asb-tab.is-active .asb-tab-label { font-weight: 650; }
 
-/* The active-tab marker (fix187): a tonal pill behind the icon that slides to the tab
- * chosen, in place of the short line that sat on the bar's top edge. The pill, the filled
- * icon and the heavier label each mark the tab without relying on colour.
- *
- * One element for the whole bar, moved with a transform to the active tab's own box
- * (measured in asbNavIndicator, so right-to-left layouts and any tab width are right). The
- * slide is switched on only after the first placement, so the page does not open with the
- * pill gliding in from the first tab. */
+/* The active-tab marker (fix187): */
 .asb-tab-ind {
   position: absolute; left: 0; top: 0; bottom: 0;
   width: var(--ind-w, 33.333%);
@@ -6028,21 +6000,7 @@ html[data-asb-theme="light"] .log-menu-item.is-stopping .log-menu-ico::after { b
 
 
 
-/* ── Density scaling ───────────────────────────────────────────────────────────────
-   This layout was built and tested on a phone with an override density of 476, which
-   gives a 1440-wide panel about 484 CSS pixels of room. At the stock 560 the same panel
-   reports 411 - fifteen percent less - and every fixed px in this stylesheet suddenly
-   asks for more space than exists. Cards overflow, the Monitor page runs off the bottom,
-   and users describe it exactly as "everything is too big".
-
-   The honest fix is proportional: the design has a known reference width, so scale the
-   whole surface by however much of that width the device actually gives. Nothing is
-   re-laid-out, so no card can break in a way it does not break today - it is the same
-   pixels, drawn smaller.
-
-   Applied as a custom property rather than hard-coded so the value can be read back and
-   shown in diagnostics, and so a device that has MORE room than the reference is left
-   alone (the scale is capped at 1 - blowing the UI up would be its own bug). */
+/* ── Density scaling ─────────────────────────────────────────────────────────────── */
 :root { --asb-ui-scale: 1; }
 
 body.asb-scaled {
@@ -16885,7 +16843,7 @@ function evoxProgress(sec, kv) {
   for (let i = 0; i < n; i++) bar.appendChild(evoxEl('i', i < kept ? 'on' : (i === kept && evoxMeasuring(kv) ? 'cur' : '')));
   box.appendChild(bar);
   sec.appendChild(box);
-  const pairs = evoxNum(kv.x_prog_pairs, 0, 64), need = kv.x_exp_kind === 'aa' ? 3 : kv.x_exp_kind === 'holdout' ? 2 : 3;
+  const pairs = evoxNum(kv.x_prog_pairs, 0, 64), need = Math.max(1, Math.floor(n / 2)); /* 14.12 (group): an A/A of 8 windows showed "3 / 3" at 6 of 8 and looked stuck */
   if (pairs !== null) evoxRow(sec, T('evox_prog_pairs', 'Pairs measured'), pairs + ' / ' + need);
   const rej = evoxNum(kv.x_prog_rejected, 0, 1000);
   if (rej) {
@@ -18214,7 +18172,7 @@ function infFixFor(tip) {
 }
 function infFixLabel(a) {
   switch (a.kind) {
-    case 'cfg': return T('inf_fix_apply', 'Apply');
+    case 'cfg': return a.back ? T('inf_fix_back', 'Put the old value back') : T('inf_fix_apply', 'Apply');
     case 'open': return T('inf_fix_setting', 'Open the setting');
     case 'screen': return T('inf_fix_screen', 'Open in Android');
     case 'app': return T('inf_fix_app', 'App settings');
@@ -18289,7 +18247,8 @@ async function infFixRun(id, a, undo) {
   let state = 'fail', extra = null;
   try {
     if (a.kind === 'cfg') {
-      const okVal = Object.prototype.hasOwnProperty.call(LOG_REPORT_APPLY_WHITELIST, a.key) && LOG_REPORT_APPLY_WHITELIST[a.key].indexOf(String(a.value)) >= 0;
+      const okVal = (Object.prototype.hasOwnProperty.call(LOG_REPORT_APPLY_WHITELIST, a.key) && LOG_REPORT_APPLY_WHITELIST[a.key].indexOf(String(a.value)) >= 0) ||
+        (a.back && infBackOk(a.key, String(a.value)));
       const before = okVal ? await infAdviceReadConfig() : null;
       if (before) {
         _cfgVals = before;
@@ -18297,6 +18256,7 @@ async function infFixRun(id, a, undo) {
         const after = await infAdviceReadConfig();
         state = after && infAdviceValue(after, a.key) === a.value ? 'on' : 'fail';
         if (a.rec) _infAdviceResults.push({ key: a.key, target: a.value, state: state === 'on' ? 'applied' : 'failed' });
+        if (a.rec && state === 'on') infRecJournal(a.key, infAdviceValue(before, a.key), a.value);
       }
     } else if (a.kind === 'profile') {
       if (typeof go === 'function') { try { await go(a.p); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); } }
@@ -18371,6 +18331,42 @@ function infAdviceRowEl(id, ic, text, actions) {
   }
   return row;
 }
+/* 14.12: every recommendation applied from a report is written down with the rates it was based on,
+ * so the next capture can say whether it helped (asb_fullday_digest.sh hands the lines back as recj). */
+function infRecJournal(key, from, to) {
+  if (!Object.prototype.hasOwnProperty.call(LOG_REPORT_APPLY_WHITELIST, key) || LOG_REPORT_APPLY_WHITELIST[key].indexOf(String(to)) < 0) return;
+  const f = /^[A-Za-z0-9_.+-]{0,24}$/.test(String(from || '')) ? String(from || '') : '';
+  const S = (_infAdviceData && _infAdviceData.sections) || {}, n1 = function (x) { const v = +x; return isFinite(v) && v >= 0 ? v.toFixed(1) : '0'; };
+  const line = [key, f, String(to), n1(S.night && S.night.pctph), n1(S.scr && S.scr.on_pctph), n1(S.scr && S.scr.off_pctph)].join('\t');
+  const j = '/data/adb/asb/rec_journal.tsv';
+  run('printf "%s\\t%s\\n" "$(date +%s)" ' + shQuote(line) + ' >> ' + j + ' && tail -n 40 ' + j + ' > ' + j + '.t && mv -f ' + j + '.t ' + j).catch(function () {});
+}
+/* Undo of a journaled change: only a whitelisted key, and only to a value its own setting offers. */
+function infBackOk(key, v) {
+  if (!Object.prototype.hasOwnProperty.call(LOG_REPORT_APPLY_WHITELIST, key)) return false;
+  const it = CFG_ITEMS.filter(function (x) { return x.key === key; })[0];
+  if (!it) return false;
+  if (it.type === 'bool') return v === '0' || v === '1';
+  if (it.opts) return it.opts.indexOf(v) >= 0;
+  if (it.type === 'range') return /^-?\d+$/.test(v) && +v >= +it.min && +v <= +it.max;
+  return false;
+}
+/* The latest entry per setting from before this capture began, and the same rates now. */
+function logReportRecOutcomes(d) {
+  const S = (d && d.sections) || {}, start = +((S.epochcur || {}).start) || 0, last = {};
+  (d && d.recj || []).forEach(function (r) { if (!start || r.at < start) last[r.key] = r; });
+  const out = [];
+  Object.keys(last).forEach(function (k) {
+    const r = last[k], pairs = [];
+    if (r.night > 0 && S.night && +S.night.pctph > 0 && (+S.night.dur_min || 0) >= 120) pairs.push(['lr_rec_night', r.night, +S.night.pctph]);
+    if (r.off > 0 && S.scr && +S.scr.off_pctph > 0) pairs.push(['lr_rec_off', r.off, +S.scr.off_pctph]);
+    if (r.on > 0 && S.scr && +S.scr.on_pctph > 0) pairs.push(['lr_rec_on', r.on, +S.scr.on_pctph]);
+    if (!pairs.length) return;
+    const p = pairs[0], worse = p[2] > p[1] * 1.25 && p[2] - p[1] >= 0.3;
+    out.push({ key: k, from: r.from, to: r.to, at: r.at, what: p[0], was: p[1], now: p[2], worse: worse });
+  });
+  return out;
+}
 /* A writer's optimistic in-memory update is not read-back evidence. This bounded read is
  * used at the preview boundary and after the last write; errno must say that governor.conf
  * itself was read before any result can be called applied. */
@@ -18404,7 +18400,7 @@ function infAdvicePaint() {
   } else {
     recs.forEach(function (rec) {
       const id = 'rec:' + rec.key;
-      host.appendChild(infAdviceRowEl(id, rec.tip && rec.tip.ic, Tcfg(rec.key, 'name', rec.key) + ': ' + cfgValLabel(rec.from, rec.key) + ' → ' + cfgValLabel(rec.value, rec.key) +
+      host.appendChild(infAdviceRowEl(id, rec.tip && rec.tip.ic, logReportRecMark(rec.dir) + Tcfg(rec.key, 'name', rec.key) + ': ' + cfgValLabel(rec.from, rec.key) + ' → ' + cfgValLabel(rec.value, rec.key) +
         (_infAdviceOpen[id] ? '\n' + logReportTipText(rec.tip) : ''), [{ kind: 'cfg', key: rec.key, value: rec.value, rec: true }]));
     });
     if (chip) { chip.className = 'bfx-chip is-ready'; chip.textContent = bfxT('inf_advice_count', '{n} change(s)', { n: recs.length }); }
@@ -18420,6 +18416,18 @@ function infAdvicePaint() {
       host.appendChild(infAdviceRowEl(infFixId(tip), tip.ic, logReportTipText(tip), acts));
     });
     if (!recs.length && chip) { chip.className = 'bfx-chip is-ready'; chip.textContent = bfxT('inf_advice_tips', '{n} tip(s)', { n: manual.length }); }
+  }
+  const outs = !_infAdviceLoading && _infAdviceData ? logReportRecOutcomes(_infAdviceData) : [];
+  if (outs.length) {
+    host.appendChild(bfxEl('div', 'inf-advice-sub', T('inf_advice_outcome', 'After earlier changes')));
+    outs.forEach(function (o) {
+      const txt = logReportT('lr_rec_outcome', '{set}: {from} → {to} ({at}). {what}: {was} → {now} %/h.', { set: Tcfg(o.key, 'name', o.key),
+        from: cfgValLabel(o.from, o.key), to: cfgValLabel(o.to, o.key), at: logReportEpochWhen(o.at), what: T(o.what, o.what),
+        was: o.was.toFixed(1), now: o.now.toFixed(1) }) + (o.worse ? ' ' + T('lr_rec_worse', 'Worse than before - it may not suit this phone; you can put the old value back.') : '');
+      const back = o.worse && /^[A-Za-z0-9_.+-]{1,24}$/.test(o.from) && CFG_ITEMS.some(function (x) { return x.key === o.key; }) && infAdviceCurrent(o.key) === o.to
+        ? [{ kind: 'cfg', key: o.key, value: o.from, back: true }] : [];
+      host.appendChild(infAdviceRowEl('out:' + o.key, o.worse ? 'warn' : 'info', txt, back.length ? back : [{ kind: 'open', key: o.key }]));
+    });
   }
   _infAdviceResults.forEach(function (res) {
     const text = Tcfg(res.key, 'name', res.key) + ' · ' + T('inf_advice_result_' + res.state, res.state);
@@ -18488,6 +18496,7 @@ async function infAdviceApply() {
   _infAdviceResults.forEach(function (res) {
     if (res.state === 'changed') return;
     res.state = after && infAdviceValue(after, res.key) === res.target ? 'applied' : 'failed';
+    if (res.state === 'applied') infRecJournal(res.key, infAdviceValue(before, res.key), res.target);
   });
   try { await cfgLoad(true); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _infAdviceBusy = false;
@@ -21003,15 +21012,7 @@ function cfgToastType(key){ return cfgCatClass(key); }
  *
  * The UI said "not applied", which reads as failure. It is not a failure; it is a pending
  * reboot, and saying so is the difference between a user waiting and a user filing a bug. */
-/* Applied camera grade, read from the marker the grader leaves behind.
- *
- * asb_camera_grade.sh records the values it actually baked into the tone tables:
- *   <mark>=<srchash>:<level>:<grain>:<contrast>:<portrait>:<lowlight>
- *
- * Comparing the saved config against that marker is what separates "changed, waiting for a
- * reboot" from "already live". Without it the badge said "applies after reboot" forever,
- * including right after a reboot - which is its own kind of wrong answer, and the one the
- * user is looking at now. */
+/* Applied camera grade, read from the marker the grader leaves behind. */
 let ASB_GRADE = null;
 async function cfgLoadGrade() {
   try {
@@ -22418,15 +22419,7 @@ function cfgRenderRow(list, it, showCat) {
     const badge = document.createElement('div');
     badge.className = 'cfg-status ' + st.cls;
     badge.textContent = st.text;
-    /* Say when the hardware cannot do this, instead of showing it as Enabled.
-     *
-     * A CPH2769 has no memory cgroups, so BG_TRIM does nothing there - yet the switch read
-     * Enabled and its owner reasonably concluded the module was broken. Roughly half the
-     * checks on that device come back N/A: no memcg, no DSP library, no camera tone files.
-     * A switch that promises what the phone cannot deliver is worse than one that is
-     * honestly greyed out - the user stops trusting every other switch too.
-     *
-     * The capability manifest already knows all of this; it simply never reached the UI. */
+    /* Say when the hardware cannot do this, instead of showing it as Enabled. */
     if (ASB_NEEDS_REBOOT[it.key] && st.cls !== 'off' && cfgCameraPending(it.key, cur)) {
   /* Saved and correct, but the graded file is only rebuilt at install/boot. */
   badge.className = 'cfg-status na';
@@ -22662,14 +22655,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
     } else {
         const _opts = cfgOptsFor(it);
         if (_opts.length >= 4) {
-          /* Four or more choices become a menu instead of a row of buttons.
-           *
-           * A row works while the labels are short and few. DSP Outputs has seven, and
-           * "speaker+wired" does not survive a seventh of the width - on a denser screen the
-           * buttons ran into the card title. Shrinking the font only moves where it breaks.
-           *
-           * A menu shows the current value in full, costs one tap, and stops caring how many
-           * choices there are. Three or fewer stay buttons: they fit, and one tap beats two. */
+          /* Four or more choices become a menu instead of a row of buttons. */
           /* Our own popup, matching the language picker and the rest of the page.
            *
            * A native <select> draws its list with the OS: a light sheet over a dark UI,
@@ -23088,15 +23074,7 @@ function cfgRenderMatches(list) {
   });
 }
 
-/* Single place that decides whether the tab bar is on screen.
- *
- * A settings CATEGORY hides it - the page is a long list of controls and a floating bar
- * over the last of them is in the way, while the back gesture is how you leave anyway.
- * Every other screen shows it, including the settings hub itself.
- *
- * Called from cfgRender and from each page switch, because leaving a category by tapping
- * another tab does not go through cfgRender - without that the bar would stay hidden on
- * Monitor until settings was reopened. */
+/* Single place that decides whether the tab bar is on screen. */
 function asbTabbarVisibility() {
   const inCategory = (typeof _cfgGroup !== 'undefined' && _cfgGroup) &&
                      document.body.classList.contains('config-active') &&
@@ -23165,16 +23143,7 @@ function cfgRender() {
   list.innerHTML = '';
   _cfgHubSig = '';
   cfgSyncChrome();
-  /* Search across every setting, whichever category it lives in.
-   *
-   * Forty-nine settings in six categories means knowing which category a setting is in
-   * before you can reach it - and the honest answer for "background trim" or "throttling"
-   * is that a reasonable person could look in two of them. Typing beats guessing.
-   *
-   * The box is drawn on the hub AND inside a category, so it works whether the user
-   * arrived by browsing or came back to look for something specific. Matching runs over
-   * the translated name and description, not the key: nobody searches for
-   * "sustained_temp_mode". */
+  /* Search across every setting, whichever category it lives in. */
   cfgRenderSearch(list);
   /* Staggered entrance only for hub/category paints. Search rebuilds on every keystroke;
    * animating that flickers the whole list under the user's finger. */
@@ -24202,15 +24171,7 @@ function cfgToggleLangPop(e) {
   pop.hidden = !pop.hidden;
   if (pop.hidden) return;
 
-  /* Place it from JS, measured, instead of trusting a CSS anchor.
-   *
-   * The stylesheet says right: 0 so the list should hang under the globe and grow inward.
-   * It kept opening rightwards off the screen anyway - the popup is absolute, so it
-   * depends on an ancestor being positioned, and this file has four #cfgLangWrap rules
-   * that have each overwritten that at some point. Rather than hunt the winning one,
-   * measure the button and the viewport and set the offset outright: fixed positioning
-   * answers to the screen and nothing else can quietly reset it.
-   */
+  /* Place it from JS, measured, instead of trusting a CSS anchor. */
   const btn = _el('cfgLangBtn');
   if (!btn || !btn.getBoundingClientRect) return;
   const r = btn.getBoundingClientRect();
@@ -26543,17 +26504,7 @@ async function cfgRestartSysUI() {
 }
 
 /* Bottom-bar navigation. */
-/* Log menu on the profile island.
- *
- * A thin opener over asbDebugAction, which already owns the capture logic, its status
- * reporting and its guards. Nothing here duplicates that - picking an item closes the menu
- * and hands straight over, so the two footers' worth of buttons this replaces behave
- * exactly as they did.
- *
- * Positioned in JS rather than CSS: the island is a flex row that can wrap on narrow
- * screens, so the button's left edge is not knowable from the stylesheet. Same lesson as
- * the language popup - anchor to the measured rect, not to an assumed layout.
- */
+/* Log menu on the profile island. */
 function asbCloseLogMenu() {
   const m = document.getElementById('logMenu');
   if (m) m.hidden = true;
@@ -26578,13 +26529,7 @@ function asbToggleLogMenu(ev) {
 
   m.hidden = false;
   asbLogMenuSync();
-  /* A sheet over the page, like the Configs one: the header pill's left edge and width (the
-   * cards' own column), just under the pill; the scrim from the pill down dims what it covers.
-   *
-   * getBoundingClientRect returns real viewport pixels, but the menu is a child of the zoomed
-   * body, so the left/top/width it is given are multiplied by that zoom on the way to the
-   * screen: divide by it. The rect is already viewport-relative and the menu is
-   * position:fixed, so scroll offsets must NOT be added. */
+  /* A sheet over the page, like the Configs one: */
   const z = window._asbUiScale || parseFloat(getComputedStyle(document.documentElement)
               .getPropertyValue('--asb-ui-scale')) || 1;
   const vw = document.documentElement.clientWidth || window.innerWidth || 360, vh = window.innerHeight || 640;
@@ -26646,6 +26591,10 @@ function parseLogReport(txt) {
     } else if (tag === 'wla') {
       /* fix210: top alarm/wakeup sources by occurrence - who scheduled the wakeups. */
       if (kv.tag) d.wla.push({ tag: kv.tag, n: +kv.n || 0 });
+    } else if (tag === 'recj') {
+      /* 14.12: a recommendation applied from an earlier report, with that report's rates. */
+      if (kv.key && +kv.at > 0) (d.recj = d.recj || []).push({ at: +kv.at, key: kv.key, from: kv.from || '', to: kv.to || '',
+        night: +kv.night || 0, on: +kv.on || 0, off: +kv.off || 0 });
     } else if (tag === 'prof') {
       /* fix206: per-profile drain attribution for the day spent switching profiles. */
       if (kv.name) d.profs.push({ name: kv.name, onMin: +kv.on_min || 0, offMin: +kv.off_min || 0,
@@ -27087,7 +27036,10 @@ function logReportTips(d, all) {
   const offLte = s.lte || null;
   if (sradio && (+sradio.mib || 0) >= 256 && s.scr && (+s.scr.off_min || 0) >= 60 &&
       offLte && offLte.unsup === '0' && offLte.en === '1' && (+offLte.snaps || 0) >= 3 &&
-      (+offLte.applies || 0) > 0 && cfg.net_screen_off_lte === '1' && !logReportRecorderGap(d)) {
+      (+offLte.applies || 0) > 0 && cfg.net_screen_off_lte === '1' && !logReportRecorderGap(d) &&
+      /* 14.12 (OP15): 958 MiB with the screen off was YouTube audio - a stream LTE carries fine - and
+         the night ran above the norm; a speed trade-off there worked against the battery. */
+      !((+s.scr.music_min || 0) >= 30) && !(night && (+night.pctph || 0) > 0.6)) {
     // Volume and applied mode are separate capture facts, not a speed measurement or
     // proof that they overlapped. Offer a user-controlled speed/battery trade-off only.
     tips.push({ ic:'info', key:'lr_tip_sradio_speed', vars:{ mib:logReportMiB(sradio.mib),
@@ -27213,7 +27165,17 @@ const LOG_REPORT_APPLY_WHITELIST = {
   sustained_temp_mode: ['smart'], sustained_temp_enter: ['65'], perf_ceiling_pct: ['100'],
   doze_trim_whitelist: ['1'], wakelock_action: ['1'], ltpo_video: ['1'], ltpo_force: ['1'], ltpo_idle_speed: ['fast'], cpu_vendor_unlock: ['perf']
 };
-/* test49: findings acted on by hand (an app's setting, AOD, a sync), shown under the setting changes. */
+const LOG_REPORT_TIP_WEIGHTS = {
+  lr_tip_crash: 100, lr_tip_cost_hi: 96, lr_tip_heat_warm_set: 92, lr_tip_heat_warm: 92, lr_tip_heat_manual_set: 92, lr_tip_heat_vendor: 92,
+  lr_tip_crashes: 88, lr_tip_awake_aod: 86, lr_tip_awake_who: 84, lr_tip_awake_alarm: 84,
+  lr_tip_awake_sync: 87, lr_tip_awake_worker: 84, lr_tip_sync_loop: 80, lr_tip_worker: 60,
+  lr_tip_awake_hold: 84, lr_tip_awake: 80, lr_tip_sradio: 82, lr_tip_sradio_speed: 78, lr_tip_night_modem: 78, lr_tip_night_doze: 77,
+  lr_tip_night: 76, lr_tip_jank_bad: 72, lr_tip_jank_bad_game: 72, lr_tip_jank_bad_bat: 72, lr_tip_jank_bad_man: 72, lr_tip_jank_bad_pace: 72, lr_tip_jank_bad_evidence: 72, lr_tip_jank_cap_set: 73, lr_tip_jank_wake: 70, lr_tip_jank_wake_wh: 70,
+  lr_tip_sysui_netspeed: 68, lr_tip_sysui_clocksec: 68, lr_tip_sysui_livewp: 66, lr_tip_sysui_hooks: 50, lr_tip_sysui_other: 30,
+  lr_tip_sysui_inj: 90,
+  lr_tip_wl_enable: 64, lr_tip_app: 62, lr_tip_audio: 45, lr_tip_ltpo: 15,
+  lr_tip_lte_idle: 94, lr_tip_net_heavy: 74
+};/* test49: findings acted on by hand (an app's setting, AOD, a sync), shown under the setting changes. */
 function logReportManualTips(d) {
   const quiet = { lr_tip_ok: 1, lr_tip_wait: 1, lr_tip_cost_ok: 1, lr_tip_heat_scattered: 1, lr_tip_jank_ok: 1, lr_tip_heat_calm: 1, lr_tip_smart_help: 1, lr_tip_smart_help_manual: 1, lr_tip_prof_save: 1, lr_tip_hz_high: 1 };
   if (!d || !d.ok) return [];
@@ -27222,10 +27184,28 @@ function logReportManualTips(d) {
 function logReportSystemPkg(pkg) {
   return /^(android|system|com\.android\.|com\.google\.android\.(gms|gsf)|com\.oplus\.|com\.coloros\.|com\.heytap\.|com\.oneplus\.|com\.qualcomm\.|com\.qti\.|vendor\.|org\.codeaurora\.)/.test(String(pkg || ''));
 }
+/* 14.12 (OP15): which way each whitelisted change moves the phone. The capture's first change was
+ * "LTE with the screen off: On -> Off", a speed trade-off, on a night that ran above the norm. */
+const LOG_REPORT_REC_DIR = {
+  'net_screen_off_lte=1': 'save', 'net_screen_off_lte=0': 'speed', 'night_modem_idle=1': 'save', 'doze_level=night': 'save',
+  'doze_trim_whitelist=1': 'save', 'wakelock_action=1': 'save', 'ltpo_video=1': 'save', 'ltpo_force=1': 'save', 'ltpo_idle_speed=fast': 'save',
+  'perf_ceiling_pct=100': 'speed', 'cpu_vendor_unlock=perf': 'speed', 'sustained_temp_mode=smart': 'heat', 'sustained_temp_enter=65': 'heat'
+};
+function logReportRecDir(key, value) { return LOG_REPORT_REC_DIR[key + '=' + value] || 'fix'; }
+function logReportRecMark(dir) { return dir === 'save' ? '🔋 ' : dir === 'speed' ? '⚡ ' : dir === 'heat' ? '🌡️ ' : ''; }
+/* A change that cannot work on this device is not offered: the capture says the LTE switch is unsupported. */
+function logReportRecSupported(d, key) {
+  const s = (d && d.sections) || {};
+  if (/^net_/.test(key) && s.lte && s.lte.unsup === '1') return false;
+  return true;
+}
 function logReportRecommendations(d) {
   const out = [], seen = {};
   if (!d || !d.ok) return out;
-  logReportTips(d, true).forEach(function (tip) {
+  /* Smart Goal below 0 leans to speed: then the battery-first order is dropped. */
+  const goal = +((d.cfg || {}).smart_goal || 0) || 0;
+  const order = { heat: 0, save: 1, fix: 2, speed: 3 };
+  logReportTips(d, true).forEach(function (tip, i) {
     const op = tip && tip.op;
     if (!op || seen[op.key] || !Object.prototype.hasOwnProperty.call(LOG_REPORT_APPLY_WHITELIST, op.key)) return;
     if (LOG_REPORT_APPLY_WHITELIST[op.key].indexOf(String(op.value)) < 0) return;
@@ -27233,9 +27213,12 @@ function logReportRecommendations(d) {
     if (!item) return;
     const current = d.cfg && d.cfg[op.key] !== undefined ? String(d.cfg[op.key]) : String(item.def);
     if (current === String(op.value)) return;
+    const dir = logReportRecDir(op.key, String(op.value));
+    if (!logReportRecSupported(d, op.key)) return;
     seen[op.key] = true;
-    out.push({ key: op.key, value: String(op.value), from: current, tip: tip });
+    out.push({ key: op.key, value: String(op.value), from: current, tip: tip, dir: dir, w: LOG_REPORT_TIP_WEIGHTS[tip.key] || 0, i: i });
   });
+  out.sort(function (a, b) { return (goal < 0 ? 0 : order[a.dir] - order[b.dir]) || b.w - a.w || a.i - b.i; });
   return out;
 }
 function logReportRecommendationLine(tip, d) {
@@ -27531,17 +27514,8 @@ function logReportAnalyze(d) {
     chain(95, 'fact', 'lr_chain_cost', { ms: String(cost.cpu_msh), wakes: String(cost.wakes_h || 0), per: msPerWake === null ? '—' : msPerWake.toFixed(1) });
   chains.sort(function (a, b) { return b.weight - a.weight; });
 
-  const weights = {
-    lr_tip_crash: 100, lr_tip_cost_hi: 96, lr_tip_heat_warm_set: 92, lr_tip_heat_warm: 92, lr_tip_heat_manual_set: 92, lr_tip_heat_vendor: 92,
-    lr_tip_crashes: 88, lr_tip_awake_aod: 86, lr_tip_awake_who: 84, lr_tip_awake_alarm: 84,
-    lr_tip_awake_sync: 87, lr_tip_awake_worker: 84, lr_tip_sync_loop: 80, lr_tip_worker: 60,
-    lr_tip_awake_hold: 84, lr_tip_awake: 80, lr_tip_sradio: 82, lr_tip_sradio_speed: 78, lr_tip_night_modem: 78, lr_tip_night_doze: 77,
-    lr_tip_night: 76, lr_tip_jank_bad: 72, lr_tip_jank_bad_game: 72, lr_tip_jank_bad_bat: 72, lr_tip_jank_bad_man: 72, lr_tip_jank_bad_pace: 72, lr_tip_jank_bad_evidence: 72, lr_tip_jank_cap_set: 73, lr_tip_jank_wake: 70, lr_tip_jank_wake_wh: 70,
-    lr_tip_sysui_netspeed: 68, lr_tip_sysui_clocksec: 68, lr_tip_sysui_livewp: 66, lr_tip_sysui_hooks: 50, lr_tip_sysui_other: 30,
-    lr_tip_sysui_inj: 90,
-    lr_tip_wl_enable: 64, lr_tip_app: 62, lr_tip_audio: 45, lr_tip_ltpo: 15,
-    lr_tip_lte_idle: 94, lr_tip_net_heavy: 74
-  };
+  const weights = LOG_REPORT_TIP_WEIGHTS;
+
   const actions = logReportTips(d, true).filter(function (t) {
     /* Keep measured traffic visible in observations, but never promote volume alone
        into the three priority actions. */
@@ -32068,12 +32042,7 @@ function deviceInfoLoading(body) {
     subKey:'dev_loading_sub', sub:'The page is already open. Nothing is being changed; each group appears after the read-only snapshot returns.',
     steps:[['dev_stage_system','System'],['dev_stage_kernel','Kernel'],['dev_stage_battery','Battery']] });
 }
-/* fix287: the Device page stayed blank for the whole collection on a phone: its loading card
- * was in the DOM, but the root call that followed blocked the page before a frame could show
- * it. The loading state is now painted first (asbPaintYield), and the last snapshot is kept for
- * the next visit (seven days at most, this viewer only): device, firmware and kernel rarely
- * change, so the page shows it at once, dimmed and marked with its time, and replaces it when
- * the fresh read returns. Save stays off until then, so a saved file is always fresh. */
+/* fix287: */
 const DEV_CACHE_KEY = 'asb_device_cache';
 const DEV_CACHE_MAX_MS = 7 * 86400000;
 function deviceInfoCacheGet() {
@@ -32776,6 +32745,7 @@ function logReportDxT(key, vars) {
     lr_dx_net_apps: "Most of it, by Android's per-app count since {since} ({tot}): {list}.",
     lr_dx_net_ma: "In screen-on stretches with data moving the battery current was about {pct}% higher than in quiet ones ({hi} against {lo} mA, a lower bound). An app that streams also computes, so this is a correlation, not a split.",
     lr_dx_lte_ran: "LTE was chosen {n} times in this capture, {min} on LTE in all.",
+    lr_dx_net_bulk: "{mib} of it came in one transfer of {min} from {at} - a system update or a large download, not background traffic.",
     lr_dx_net_try_light: "Try \"{set}\" in ASB settings: with light traffic the modem keeps to LTE, and 5G comes back for a big download.",
     lr_dx_also_fix: "Also: {txt}",
     lr_dx_fix_net_play: "Google Play used mobile data; the counters do not distinguish app updates from other downloads. If you do not want updates on mobile data: Play Store → Settings → Network preferences → Auto-update apps → Over Wi-Fi only.",
@@ -32935,9 +32905,12 @@ function logReportDiagnose(d) {
       const up = Math.round(((+nm.hi || 0) / (+nm.lo || 1) - 1) * 100);
       if (up >= 10) it.also.push({ key: 'lr_dx_net_ma', v: { pct: String(up), hi: String(nm.hi), lo: String(nm.lo) } });
     }
+    const blk = s.bulk || null;
+    if (blk && (+blk.mib || 0) >= 500)
+      it.also.unshift({ key: 'lr_dx_net_bulk', v: { mib: logReportMiB(blk.mib), min: logReportDur(+blk.min || 0), at: logReportEpochWhen(+blk.at || 0) } });
     const lte = s.lte || null;
     if (lte && ((+lte.applies || 0) > 0 || (+lte.lte_min || 0) > 0))
-      it.also.push({ key: 'lr_dx_lte_ran', v: { n: String(+lte.applies || 0), min: logReportDur(+lte.lte_min || 0) } });
+      it.also.push({ key: 'lr_dx_lte_ran', v: { n: String(+lte.applies || 0), min: logReportDur(Math.min(+lte.lte_min || 0, s.drain && +s.drain.hours > 0 ? Math.round(+s.drain.hours * 60) : Infinity)) } });
     if (!lte && rat && (+rat.nsa || 0) * 2 > (+rat.of || 0) && cfg.net_lte_light !== '1')
       it.also.push({ key: 'lr_dx_net_try_light', v: { set: Tcfg('net_lte_light', 'name', '5G Only When Needed') } });
     const seenFix = {}; seenFix[fix] = 1;
@@ -33784,7 +33757,7 @@ function logReportDashboard(d) {
       const it = document.createElement('div'); it.className = 'lgr-todo-i';
       const num = document.createElement('span'); num.textContent = String(++n); it.appendChild(num);
       const tx = document.createElement('div');
-      tx.appendChild(cfgKeyLink(r.key, Tcfg(r.key, 'name', r.key) + ': ' + cfgValLabel(r.from, r.key) + ' → ' + cfgValLabel(r.value, r.key), 'lgr-todo-link'));
+      tx.appendChild(cfgKeyLink(r.key, logReportRecMark(r.dir) + Tcfg(r.key, 'name', r.key) + ': ' + cfgValLabel(r.from, r.key) + ' → ' + cfgValLabel(r.value, r.key), 'lgr-todo-link'));
       tx.appendChild(document.createElement('br'));
       tx.appendChild(document.createTextNode(logReportTipText(r.tip)));
       it.appendChild(tx); list.appendChild(it);
@@ -33798,6 +33771,11 @@ function logReportDashboard(d) {
     wrap.appendChild(list);
     if (recs.length) wrap.appendChild(logReportNote(T('lr_dash_todo_note', 'Numbered switches can be applied in Infirmary → Infinite Log recommendations; nothing changes from this page.')));
   }
+  logReportRecOutcomes(d).forEach(function (o) {
+    wrap.appendChild(logReportNote(logReportT('lr_rec_outcome', '{set}: {from} → {to} ({at}). {what}: {was} → {now} %/h.', { set: Tcfg(o.key, 'name', o.key),
+      from: cfgValLabel(o.from, o.key), to: cfgValLabel(o.to, o.key), at: logReportEpochWhen(o.at), what: T(o.what, o.what),
+      was: o.was.toFixed(1), now: o.now.toFixed(1) }) + (o.worse ? ' ' + T('lr_rec_worse', 'Worse than before - it may not suit this phone; you can put the old value back.') : ''), o.worse));
+  });
   sec.appendChild(wrap);
   return sec;
 }
@@ -35037,7 +35015,11 @@ function* logReportRenderSteps(d, body) {
       String(btc.codec || '-') + ' \u00b7 ' + String(btc.rate || '-') + ' ' + T('lr_hz_unit', 'Hz') + ((+btc.caps || 0) > 0 ? ' (' + logReportT('lr_btc_max', 'link max {r}', { r: String(btc.caps) }) + ')' : '')));
     s.appendChild(logReportRow(T('lr_btc_play', 'Playback over Bluetooth'), mins(btc.bt_s)));
     s.appendChild(logReportRow(T('lr_btc_low', 'Below the link maximum'),
-      logReportT('lr_btc_low_fmt', '{t} in {n} sampled episode(s)', { t: mins(btc.low_s), n: String(+btc.low_eps || 0) }), (+btc.low_s || 0) >= 60));
+      logReportT('lr_btc_low_fmt', '{t} in {n} sampled episode(s)', { t: mins(btc.low_s), n: String(+btc.low_eps || 0) }),
+      /* 14.12: with System (auto) Android picks the rate - below the link maximum is the chosen state, not a fault. */
+      (+btc.low_s || 0) >= 60 && ((d.cfg || {}).bt_ldac_rate || 'auto') !== 'auto'));
+    if ((+btc.low_s || 0) >= 60 && ((d.cfg || {}).bt_ldac_rate || 'auto') === 'auto')
+      s.appendChild(logReportNote(T('lr_btc_low_auto', 'The sample rate is left to Android (System), so a rate below the link maximum is expected. To hold the highest rate, pick Max in the setting.')));
     s.appendChild(logReportRow(T('lr_btc_rearm', 'Forced renegotiations'),
       logReportT('lr_btc_rearm_fmt', '{ok} succeeded \u00b7 {wait} in progress \u00b7 {fail} failed', { ok: String(+btc.rearm_ok || 0), wait: String(+btc.rearm_wait || 0), fail: String(+btc.rearm_fail || 0) }), (+btc.rearm_fail || 0) > 0));
     if ((+btc.nowatch_s || 0) > 0)
@@ -35244,11 +35226,25 @@ function logReportKernelSleep(d) {
   }
   const sf = +ks.ss_fail || 0;
   s.appendChild(logReportRow(T('lr_ks_stats', 'suspend_stats: successful / failed'), String(+ks.ss_ok || 0) + ' / ' + String(sf), sf > 0));
-  if (sf > 0 && ks.last_dev && ks.last_dev !== '-')
+  /* 14.12 (OP15): the kernel's own abort reasons, by subsystem - modem data called off 1821 of
+     1911 sleeps while the last failed device read "alarmtimer". */
+  const ws = (d.sections || {}).wsub || null, abt = ws ? +ws.ab_total || 0 : 0;
+  if (sf > 0 && abt >= 20) {
+    const parts = [['ab_modem', 'lr_ws_modem', 'mobile data (modem)'], ['ab_alarm', 'lr_ws_alarm', 'alarms due'], ['ab_wifi', 'lr_ws_wifi', 'Wi-Fi'],
+      ['ab_bt', 'lr_ws_bt', 'Bluetooth'], ['ab_other', 'lr_ws_other', 'other']]
+      .filter(function (p) { return (+ws[p[0]] || 0) > 0; }).sort(function (a, b) { return (+ws[b[0]] || 0) - (+ws[a[0]] || 0); })
+      .map(function (p) { return T(p[1], p[2]) + ' ' + Math.round((+ws[p[0]] || 0) * 100 / abt) + '%'; });
+    s.appendChild(logReportRow(T('lr_ks_why', 'What called sleep off'), parts.join(' · '), (+ws.ab_modem || 0) * 2 > abt));
+    if ((+ws.ab_modem || 0) * 2 > abt)
+      s.appendChild(logReportNote(T('lr_ks_why_modem', 'Packets from the mobile network kept arriving as the phone tried to sleep. No setting can silence the modem itself; fewer background transfers with the screen off (chatty apps, auto-downloads) mean fewer of these.'), true));
+    const lg = (d.sections || {}).lpmg;
+    if ((+ws.ab_modem || 0) * 2 > abt && lg && +lg.nodes + +lg.ifaces === 0)
+      s.appendChild(logReportNote(T('lr_ks_gate_none', 'The night modem gate ran but this kernel exposes no modem wake-up switch, so it had nothing to hold back.')));
+  } else if (sf > 0 && ks.last_dev && ks.last_dev !== '-')
     s.appendChild(logReportNote(logReportT('lr_ks_lastdev', 'Last device that blocked a suspend: {dev}', { dev: String(ks.last_dev) }), true));
   /* Owner 12.12: alarmtimer is not a faulty driver - the kernel refuses to sleep when a set alarm
      is due within seconds, and the reader took it for the culprit. */
-  if (sf > 0 && /^alarmtimer/.test(String(ks.last_dev || '')))
+  if (sf > 0 && abt < 20 && /^alarmtimer/.test(String(ks.last_dev || '')))
     s.appendChild(logReportNote(T('lr_ks_alarmtimer', 'alarmtimer means an alarm was due within seconds, so the kernel itself called the sleep off. This is not a driver fault; frequent alarms from apps show under Wake-ups: tags and alarms.')));
   const off = +ks.off_s || 0, ns = +ks.nosusp_s || 0;
   if (off >= 600) s.appendChild(logReportRow(T('lr_ks_off', 'Screen off: suspends'),
@@ -35809,16 +35805,7 @@ document.addEventListener('keydown', function (e) {
 });
 
 /* Measure the room we actually have and scale to it. */
-/* 440 = the layout's own container (420px max-width) plus its side padding.
- *
- * The first attempt used 484 - the CSS width I calculated for a 1440 panel at density 476.
- * That was arithmetic, not measurement, and it was wrong: the reference device reported
- * less than 484, so it scaled itself down and the whole UI came out small on the one phone
- * that was already correct.
- *
- * The container is a fact in this stylesheet rather than a guess about a device: below
- * ~440 the 420px panel genuinely has no room for its margins, and above it there is
- * nothing to fix. Anything wider is left at 1. */
+/* 440 = the layout's own container (420px max-width) plus its side padding. */
 const ASB_UI_REFERENCE_W = 440;
 
 function asbApplyUiScale() {
@@ -36408,14 +36395,7 @@ function asbNavGo(target) {
          is exactly the state closeConfigPage(false) expects on the way back. */
       if (typeof openConfigPage === 'function') openConfigPage();
     } else {
-      /* The other direction is not symmetrical, and treating it as if it were is what
-         added the pause. Monitor sits UNDER Config, so opening it changes nothing on
-         screen - the user waits out the timer staring at Config, then it vanishes.
-         
-         Mount Monitor first so it is already in place, then dismiss Config in the same
-         frame: the single animation is Config sliding away to reveal a page that is
-         already there. No gap, because nothing is missing behind it, and no wait, because
-         the reveal IS the transition. */
+      /* The other direction is not symmetrical, and treating it as if it were is what */
       if (typeof openLivePage === 'function') openLivePage();
       if (typeof closeConfigPage === 'function') closeConfigPage(false);
     }
@@ -36497,14 +36477,7 @@ function openConfigPage() {
   _cfgOpen = true;
   asbNavAnimMark();
   _cfgAnimUntil = performance.now() + _pageAnimMs() + 32;   // + the two frames before the slide starts
-  /* Body classes stay synchronous, exactly as before. Navigation removes live-active just
-   * before calling this when coming from Monitor; re-adding it in a later frame would leave
-   * the body without it for one frame and flash the main page underneath. Only the page's
-   * own 'open' class - the thing that starts the slide - is deferred.
-   *
-   * Two frames, not one: a single rAF callback can run before the current frame is drawn,
-   * which would put the hub's layout and the start of the slide back into the same frame.
-   * The second callback guarantees one frame has rendered the laid-out hub first. */
+  /* Body classes stay synchronous, exactly as before. */
   document.body.classList.add('live-active');
   document.body.classList.add('config-active');
   asbTabbarVisibility();
@@ -37779,13 +37752,7 @@ async function pollLive(visible, prefetch) {
     const bma = bma_raw < 0 ? -bma_raw : bma_raw;
     const cap_full_mah = _batCapFullMah || 7300;
     let on_ma, eta_note;
-    /* One forecast for every screen (fix127): the governor's own - the budget Smart acts
-     * on - published with the rate it divided by and where that rate came from. The card
-     * used to divide by the live window rate and call it "average", under a tile also
-     * called "average drain" that showed this hour's history: an OP15 read "5 h 44 m ·
-     * average" beneath "Average drain 12.9 %/h" while action.sh said "5.7 h at an average
-     * drain of 9.4 %/h". The rate is now printed beside the time, with its own name. The
-     * older chain stays for a governor that publishes no forecast (another profile). */
+    /* One forecast for every screen (fix127): */
     let ewma_x10 = 0;
     let eta_basis = '';
     const _fPick = lvSlotToMeter(parseInt(kv.forecast_rate_x10 || '0', 10), String(kv.forecast_basis || ''));

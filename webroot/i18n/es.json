@@ -6678,5 +6678,22 @@
   "lr_kpi_norm": "habitual para este modelo {r}",
   "log_menu_iid": "Número de instalación anónimo {id} · restablecer",
   "log_menu_iid_confirm": "Toca otra vez para un número anónimo nuevo",
-  "log_menu_iid_new": "Nuevo número anónimo: {id}"
+  "log_menu_iid_new": "Nuevo número anónimo: {id}",
+  "lr_dx_net_bulk": "De ello, {mib} llegaron en una sola transferencia de {min} desde {at}: una actualización del sistema o una descarga grande, no tráfico en segundo plano.",
+  "lr_ks_why": "Qué canceló el reposo",
+  "lr_ks_why_modem": "Llegaban paquetes de la red móvil mientras el teléfono intentaba dormir. Ningún ajuste puede silenciar el módem; menos transferencias en segundo plano con la pantalla apagada (apps charlatanas, descargas automáticas) significan menos de estas.",
+  "lr_ws_modem": "datos móviles (módem)",
+  "lr_ws_alarm": "alarmas pendientes",
+  "lr_ws_wifi": "Wi-Fi",
+  "lr_ws_bt": "Bluetooth",
+  "lr_ws_other": "otros",
+  "lr_btc_low_auto": "La frecuencia la decide Android (Sistema), así que una frecuencia por debajo del máximo del enlace es normal. Para mantener la más alta, elija Máx en el ajuste.",
+  "lr_rec_outcome": "{set}: {from} → {to} ({at}). {what}: {was} → {now} %/h.",
+  "lr_rec_worse": "Peor que antes: puede que no convenga a este teléfono; puede restaurar el valor anterior.",
+  "lr_rec_night": "Noche",
+  "lr_rec_off": "Pantalla apagada",
+  "lr_rec_on": "Pantalla encendida",
+  "inf_advice_outcome": "Tras cambios anteriores",
+  "inf_fix_back": "Restaurar el valor anterior",
+  "lr_ks_gate_none": "La compuerta nocturna del módem se ejecutó, pero este kernel no ofrece un interruptor de activación del módem, así que no había nada que retener."
 }

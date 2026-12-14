@@ -6678,5 +6678,22 @@
   "lr_kpi_norm": "habituel pour ce modèle {r}",
   "log_menu_iid": "Numéro d'installation anonyme {id} · réinitialiser",
   "log_menu_iid_confirm": "Touchez encore pour un nouveau numéro anonyme",
-  "log_menu_iid_new": "Nouveau numéro anonyme : {id}"
+  "log_menu_iid_new": "Nouveau numéro anonyme : {id}",
+  "lr_dx_net_bulk": "Dont {mib} en un seul transfert de {min} à partir de {at} : une mise à jour système ou un gros téléchargement, pas du trafic de fond.",
+  "lr_ks_why": "Ce qui a annulé la veille",
+  "lr_ks_why_modem": "Des paquets du réseau mobile arrivaient pendant que le téléphone tentait de dormir. Aucun réglage ne peut faire taire le modem ; moins de transferts en arrière-plan écran éteint (applis bavardes, téléchargements auto) signifie moins d'annulations.",
+  "lr_ws_modem": "données mobiles (modem)",
+  "lr_ws_alarm": "alarmes dues",
+  "lr_ws_wifi": "Wi-Fi",
+  "lr_ws_bt": "Bluetooth",
+  "lr_ws_other": "autre",
+  "lr_btc_low_auto": "La fréquence est laissée à Android (Système), une fréquence inférieure au maximum du lien est donc normale. Pour garder la plus haute, choisissez Max dans le réglage.",
+  "lr_rec_outcome": "{set} : {from} → {to} ({at}). {what} : {was} → {now} %/h.",
+  "lr_rec_worse": "Pire qu'avant : cela ne convient peut-être pas à ce téléphone ; vous pouvez remettre l'ancienne valeur.",
+  "lr_rec_night": "Nuit",
+  "lr_rec_off": "Écran éteint",
+  "lr_rec_on": "Écran allumé",
+  "inf_advice_outcome": "Après les changements précédents",
+  "inf_fix_back": "Remettre l'ancienne valeur",
+  "lr_ks_gate_none": "Le filtre modem de nuit a tourné, mais ce noyau n'expose aucun interrupteur de réveil du modem : il n'y avait rien à retenir."
 }

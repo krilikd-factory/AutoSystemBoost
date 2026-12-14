@@ -14097,6 +14097,46 @@ sed -n '/^# Power Stats HAL/,/^# end evolution plan$/p' "$T/ep.sh" | grep -E '>[
 echo "PASS asbdiag evolution plan: per knob stage, pairs needed with noise or 'not measurable', median and share in favour during a test, screen-off block losses and why blocks did not begin (shares of ticks), why 0 pairs, the one mode (report/ask/auto, from the lab's flags when the line is missing) and measurement version, lab fallback, one 'no data' line for an older lab; Power Stats HAL presence read only"
 )
 
+t_digest_sleep_subsystems_gate_journal() (
+# 14.12 (OP15): kernel abort reasons by subsystem (wsub), the night modem gate's last pass (lpmg)
+# and recommendations applied from an earlier report (recj, bad lines dropped).
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL digest sleep/gate/journal: $*" >&2; exit 1; }
+mkdir -p "$T/cap"
+printf '%s\n' '  -- kernel wake_reason (what resumed the SoC) --' \
+  '  x90   "Abort: Pending Wakeup Sources: IPA_CLIENT_APPS_WAN_LOW_LAT_CONS rmnet_ctl"' \
+  '  x10   "Abort: Last active Wakeup Source: alarmtimer"' '  x40   "25 pm8xxx_rtc_alarm"' '' > "$T/cap/_wakelock_report.txt"
+printf 'ts=1797200000 action=disabled wakeup_nodes=0 net_ifaces=0\n' > "$T/cap/lpm_gate_result"
+printf '1797100000\tnet_lte_light\t0\t1\t2.5\t9.0\t1.2\n1797100001\tbad key\t0\t1\t1\t1\t1\n' > "$T/cap/rec_journal.tsv"
+O="$(ASB_REC_JOURNAL=/nonexistent ASB_LPM_GATE_RESULT=/nonexistent sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$T/cap" 2>/dev/null)"
+printf '%s\n' "$O" | grep -q "^wsub	ab_total=100	ab_modem=90	ab_alarm=10	" || fail "wsub: $(printf '%s\n' "$O" | grep '^wsub')"
+printf '%s\n' "$O" | grep -q "^lpmg	action=disabled	nodes=0	ifaces=0	at=1797200000$" || fail "lpmg"
+[ "$(printf '%s\n' "$O" | grep -c '^recj	')" = 1 ] || fail "recj count"
+printf '%s\n' "$O" | grep -q "^recj	at=1797100000	key=net_lte_light	from=0	to=1	night=2.5	on=9.0	off=1.2$" || fail "recj row"
+grep -q "lr_ks_gate_none" "$ROOT/webroot/index.html" && grep -q '"lr_ks_gate_none"' "$ROOT/webroot/i18n/ru.json" || fail "gate note wiring"
+echo "PASS digest: wsub subsystems, lpmg gate pass, recj journal with bad line dropped"
+)
+
+t_probe_boot_rechecks_transient_audio() (
+# 14.12 (group log L-ab6602): ring_eq probed before the DSP library was mounted stayed
+# "absent|no_dsp_library" while the library was installed. Boot re-checks only those reasons.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL probe boot recheck: $*" >&2; exit 1; }
+printf 'asb_role_v1=ring_speaker_eq\n' > "$T/lib.so"; printf 'persist.asb.dsp.ring_eq\n' > "$T/att"
+printf '%s\n' 'ring_eq|dsp_ring=eq|audio|cmd:asb_audio_apply.sh probe-ring-eq|r|t' 'other|x=1|audio|cmd:asb_audio_apply.sh probe-ring-eq|r|t' > "$T/pp"
+SUM="$( { cat "$T/pp"; grep -E '^version(Code)?=' "$ROOT/module.prop"; } | cksum | awk '{print $1}')"
+printf '#fp=fpx|passport=%s|time=1\nring_eq|absent|no_dsp_library|1\nother|absent|key_absent|1\n' "$SUM" > "$T/st"
+MODDIR="$ROOT" ASB_PROBE_FP=fpx ASB_PROBE_PASSPORT="$T/pp" ASB_PROBE_STATE="$T/st" ASB_DSP_LIB="$T/lib.so" ASB_DSP_ATTACH_BIN="$T/att" \
+  sh "$ROOT/runtime/asb_probe.sh" boot
+grep -q '^ring_eq|ok|ring_role|' "$T/st" || fail "ring_eq not re-checked: $(cat "$T/st")"
+grep -qx 'other|absent|key_absent|1' "$T/st" || fail "a settled verdict was re-run"
+echo "PASS probe boot: transient audio absences re-checked, settled verdicts kept"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

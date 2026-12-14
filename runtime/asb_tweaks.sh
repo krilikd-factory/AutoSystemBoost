@@ -458,7 +458,7 @@ asb_tw_camera_tuning() {
       mkdir -p "$ASB_TWEAK_BASE_DIR" 2>/dev/null
       cp -f "$_cam_rescue" "$_cam_rb" 2>/dev/null \
         && asb_tw_base_rom_stamp "$_cam_rb" \
-        && asb_log "camera: captured stock baseline from $_cam_rescue (installer had skipped it)"
+        && { command -v asb_log >/dev/null 2>&1 && asb_log "camera: captured stock baseline from $_cam_rescue (installer had skipped it)"; }
       break
     done
     # test38: a stock baseline without a module copy graded nothing, every pass ended "applied
@@ -482,7 +482,7 @@ asb_tw_camera_tuning() {
         esac
         mkdir -p "${_cam_mc%/*}" 2>/dev/null
         cp -f "$_cam_rb" "$_cam_mc" 2>/dev/null \
-          && asb_log "camera: module copy restored from the stock baseline ($_cam_mc)"
+          && { command -v asb_log >/dev/null 2>&1 && asb_log "camera: module copy restored from the stock baseline ($_cam_mc)"; }
         break
       done
     fi

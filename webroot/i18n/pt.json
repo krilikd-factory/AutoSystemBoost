@@ -6678,5 +6678,22 @@
   "lr_kpi_norm": "habitual para este modelo {r}",
   "log_menu_iid": "Número de instalação anónimo {id} · repor",
   "log_menu_iid_confirm": "Toque de novo para um novo número anónimo",
-  "log_menu_iid_new": "Novo número anónimo: {id}"
+  "log_menu_iid_new": "Novo número anónimo: {id}",
+  "lr_dx_net_bulk": "Destes, {mib} vieram numa única transferência de {min} a partir de {at} — uma atualização do sistema ou um download grande, não tráfego em segundo plano.",
+  "lr_ks_why": "O que cancelou o repouso",
+  "lr_ks_why_modem": "Chegavam pacotes da rede móvel enquanto o telefone tentava dormir. Nenhuma configuração silencia o modem; menos transferências em segundo plano com a tela desligada (apps tagarelas, downloads automáticos) significam menos cancelamentos.",
+  "lr_ws_modem": "dados móveis (modem)",
+  "lr_ws_alarm": "alarmes a disparar",
+  "lr_ws_wifi": "Wi-Fi",
+  "lr_ws_bt": "Bluetooth",
+  "lr_ws_other": "outros",
+  "lr_btc_low_auto": "A taxa fica a cargo do Android (Sistema), então uma taxa abaixo do máximo da ligação é esperada. Para manter a mais alta, escolha Máx na configuração.",
+  "lr_rec_outcome": "{set}: {from} → {to} ({at}). {what}: {was} → {now} %/h.",
+  "lr_rec_worse": "Pior do que antes — talvez não sirva para este telefone; pode restaurar o valor anterior.",
+  "lr_rec_night": "Noite",
+  "lr_rec_off": "Tela desligada",
+  "lr_rec_on": "Tela ligada",
+  "inf_advice_outcome": "Depois de alterações anteriores",
+  "inf_fix_back": "Restaurar o valor anterior",
+  "lr_ks_gate_none": "O bloqueio noturno do modem foi executado, mas este kernel não expõe um interruptor de despertar do modem, então não havia nada a segurar."
 }
