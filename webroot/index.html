@@ -29144,6 +29144,7 @@ function deviceDisplayValue(sec, key, value, d) {
     // zygote_32_status=unsupported: information only, never a partial runtime.
     if (key === 'krizygisk_zygote32' && /^unsupported/.test(value))
       return T('dev_zygisk_provider_kz32_unsupported', value);
+    if (key === 'krizygisk_gate' || key === 'krizygisk_dormant') return T('dev_zygisk_provider_kz_' + value, deviceFallbackLabel(value));
   }
   if (sec === 'zygisk_observer') {
     if (key === 'enabled' || key === 'lifecycle_hints' || key === 'launch_hints' || key === 'spawn_ledger' || key === 'auto_mode')
@@ -30118,6 +30119,11 @@ function zygiskPageRender(d, state) {
   const st = logReportSec(zyOn ? T('zy_sec_link_controls', 'Connection and controls') : T('zy_sec_status', 'Connection'), 'zygisk_observer');
   st.id = 'zy-status'; st.classList.add('zy-status-card');
   st.appendChild(zygiskHero(d));
+  /* KriZygisk v4.1 facts (asb_zygisk_info.sh), shown whether ASB's Zygisk features are on or off. */
+  ['krizygisk_dormant', 'krizygisk_gate', 'krizygisk_launch'].forEach(function (k) {
+    const raw = deviceVal(d, 'zygisk_provider', k);
+    if (raw && raw !== '\u2014') st.appendChild(logReportRow(deviceLabel('zygisk_provider', k), deviceDisplayValue('zygisk_provider', k, raw, d), false));
+  });
   if (zyOn) {
     const controls = zygiskControlsCard(d, true); controls.id = 'zy-controls';
     st.classList.add('zy-status-merged'); st.appendChild(controls);

@@ -3244,6 +3244,83 @@ t_zygisk_krizygisk_monitor_mode_runtime() (
   echo 'PASS zygisk KriZygisk monitor_mode: exec_gate shown instead of tracing, ptrace modes named, zygote_32_status=unsupported is an information line and not partial, missing/hostile file inert, 13 locales'
 )
 
+t_zygisk_krizygisk_v41_runtime() (
+  # KriZygisk v4.1 facts: exec gate verdict (KRILIKD caps x monitor_mode x monitor_gate_fallback),
+  # launch.status only from this boot, and ASB's library asleep by zygisk/dormant (contract C-A).
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk krizygisk v4.1: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  M="$T/modules"; A="$M/AutoSystemBoost"; R="$ROOT/runtime/asb_zygisk_providers.sh"; K="$T/krz"; C="$T/caps"
+  mkdir -p "$A/zygisk" "$T/adb/ksu" "$K" "$T/proc" "$M/zygisksu"; true > "$A/zygisk/arm64-v8a.so"
+  printf '\177ELF KernelSU Next ksud\n' > "$T/adb/ksud"
+  printf 'id=zygisksu\nname=KriZygisk\nversion=v4.1\nversionCode=700\n' > "$M/zygisksu/module.prop"
+  awk 'BEGIN { print 3600 ".00 1.00" }' > "$T/proc/uptime"
+  dev() { for sh in sh dash; do command -v "$sh" >/dev/null 2>&1 || continue
+      DATA="$T/x" MODDIR="$A" PROC="$T/proc" ASB_KRZ_DIR="$K" ASB_KRILIKD_CAPS="$C" ASB_ZYGISK_MODULES_DIR="$M" ASB_ZYGISK_ADB_DIR="$T/adb" ASB_ZP_REGISTRY="$R" "$sh" -c '
+      _emit() { printf "%s|%s=%s\n" "$1" "$2" "$3"; }; _read() { cat "$1" 2>/dev/null; }; . "$1"; _asb_zygisk_provider_info' x "$ROOT/runtime/asb_zygisk_info.sh" > "$T/out.$sh"
+    done; cat "$T/out.sh"; [ ! -f "$T/out.dash" ] || cmp -s "$T/out.sh" "$T/out.dash" || fail "sh and dash differ"; }
+  line() { printf '%s\n' "$1" | sed -n "s/^zygisk_provider|$2=//p"; }
+  prop() {  # fallback: none = key absent
+    printf 'name=KriZygisk\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$K/module.prop"
+    case "$1" in none) ;; garbage) printf 'monitor_gate_fallback=$(id)<x>\n' >> "$K/module.prop" ;; *) printf 'monitor_gate_fallback=%s\n' "$1" >> "$K/module.prop" ;; esac
+  }
+  for caps in absent plain execgate; do
+    case "$caps" in absent) rm -f "$C" ;; plain) printf 'contract=1\ntokens=BORE SUSFS\n' > "$C" ;; execgate) printf 'contract=1\ntokens=BORE EXECGATE SUSFS\n' > "$C" ;; esac
+    for mode in exec_gate ptrace_init ptrace_init_after_gate_safemode; do
+      echo "$mode" > "$K/monitor_mode"
+      for fb in none protocol no_node garbage; do
+        prop "$fb"
+        if [ "$caps" = absent ]; then want=''
+        elif [ "$mode" = exec_gate ]; then want=gate_ok
+        elif [ "$caps" = plain ]; then want=''
+        elif [ "$mode" = ptrace_init_after_gate_safemode ]; then want=gate_safemode
+        else case "$fb" in none) want=gate_unused_config_off ;; garbage) want=gate_unused_unknown ;; *) want="gate_unused_$fb" ;; esac; fi
+        got="$(line "$(dev)" krizygisk_gate)"
+        [ "$got" = "$want" ] || fail "caps=$caps mode=$mode fallback=$fb: gate [$got], want [$want]"
+      done
+    done
+  done
+  # The other two fallback codes; a stale module.prop gives no verdict.
+  printf 'contract=1\ntokens=EXECGATE\n' > "$C"; echo ptrace_init_detached > "$K/monitor_mode"
+  for fb in open refused; do prop "$fb"; [ "$(line "$(dev)" krizygisk_gate)" = "gate_unused_$fb" ] || fail "fallback $fb"; done
+  touch -d '3 hours ago' "$K/module.prop"; [ -z "$(line "$(dev)" krizygisk_gate)" ] || fail 'stale module.prop gave a gate verdict'
+  prop none
+  # launch.status: present only when written this boot; old files without the v4.1 keys still work.
+  L="$K/launch.status"
+  [ -z "$(line "$(dev)" krizygisk_launch)" ] || fail 'launch line without launch.status'
+  printf 'schema=1\nsamples=9\nwindow=9\nmedian_us=800\np90_us=2100\nmax_us=2500\n' > "$L"
+  [ "$(line "$(dev)" krizygisk_launch)" = 'median 800 us, p90 2100 us (9 samples, 1 in 4 launches)' ] || fail "old-format launch line: $(dev)"
+  printf 'schema=1\nsamples=40\nwindow=40\nmedian_us=700\np90_us=1900\nmax_us=2600\nipc_total=512\nstatus_writes=7\n' > "$L"
+  [ "$(line "$(dev)" krizygisk_launch)" = 'median 700 us, p90 1900 us (40 samples, 1 in 4 launches)' ] || fail 'v4.1 launch line'
+  line "$(dev)" krizygisk_launch | grep -q '%' && fail 'launch line shows a percentage'
+  touch -d '2 hours ago' "$L"; [ -z "$(line "$(dev)" krizygisk_launch)" ] || fail 'launch.status from a previous boot shown'
+  printf 'schema=1\nsamples=0\nwindow=0\nmedian_us=0\np90_us=0\nmax_us=0\n' > "$L"
+  [ -z "$(line "$(dev)" krizygisk_launch)" ] || fail 'empty launch.status shown'
+  printf 'samples=99999999999999999999999\nmedian_us=1\np90_us=2\n' > "$L"; dev >/dev/null
+  # ASB's library: marker plus KriZygisk's own confirmation when its modules.status says so.
+  [ "$(line "$(dev)" krizygisk_dormant)" = loaded ] || fail 'no marker: loaded'
+  true > "$A/zygisk/dormant"
+  [ "$(line "$(dev)" krizygisk_dormant)" = sleeping ] || fail 'marker without modules.status: sleeping'
+  printf 'reporter=daemon\nmodule=AutoSystemBoost|ok\n' > "$K/modules.status"
+  [ "$(line "$(dev)" krizygisk_dormant)" = requested ] || fail 'marker not confirmed: requested'
+  printf 'dormant.AutoSystemBoost=1\n' >> "$K/modules.status"
+  [ "$(line "$(dev)" krizygisk_dormant)" = sleeping ] || fail 'confirmed: sleeping'
+  rm -f "$A/zygisk/dormant"; [ "$(line "$(dev)" krizygisk_dormant)" = loaded ] || fail 'marker removed: loaded'
+  # Device page, Zygisk page, 13 locales, asbdiag.
+  H="$ROOT/webroot/index.html"
+  grep -q "T('dev_zygisk_provider_kz_' + value" "$H" && grep -q "\['krizygisk_dormant', 'krizygisk_gate', 'krizygisk_launch'\]" "$H" || fail 'WebUI rows'
+  for f in "$ROOT"/webroot/i18n/*.json; do
+    for k in krizygisk_dormant krizygisk_gate krizygisk_launch kz_sleeping kz_requested kz_loaded kz_gate_ok kz_gate_safemode \
+             kz_gate_unused_open kz_gate_unused_protocol kz_gate_unused_refused kz_gate_unused_no_node kz_gate_unused_config_off kz_gate_unused_unknown; do
+      grep -q "\"dev_zygisk_provider_$k\"" "$f" || fail "${f##*/} missing dev_zygisk_provider_$k"
+    done
+  done
+  for k in krizygisk_dormant krizygisk_gate krizygisk_launch; do grep -q "_zd_pfield $k)" "$ROOT/tools/asb_diag.sh" || fail "asbdiag $k"; done
+  cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+  echo 'PASS zygisk KriZygisk v4.1: gate verdict matrix (caps x mode x fallback), launch.status only this boot (old format ok), ASB library sleeping/requested/loaded, 13 locales, asbdiag'
+)
+
 t_zygisk_krizygisk_events_asbdiag_runtime() (
 # KriZygisk idea 8: asbdiag shows the last lines of KriZygisk's events.log in the Zygisk section:
 # age and text, package-like tokens masked, module ids kept, control bytes dropped, junk skipped.
