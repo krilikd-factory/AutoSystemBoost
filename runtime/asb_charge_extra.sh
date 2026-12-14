@@ -21,6 +21,10 @@
 #   tick                         from the two-minute pass: hold or release per the settings
 #   restore                      give back every value ASB still owns (Off, uninstall)
 #   status                       what is held now and the recorded tests
+#   quiet-check                  B6 node, live test and hold, read only (Smart class quiet_charge_night)
+#
+# Smart class quiet_charge_night: while night_quiet_charge is off, the desk's grant file
+# smart_auth/quiet_charge (start=HHMM, end=HHMM from the learned night) is the quiet window.
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="${ASB_CX_CONF:-$MODDIR/config/governor.conf}"
 PSY="${ASB_CX_PSY:-/sys/class/power_supply/battery}"
@@ -32,6 +36,7 @@ COOL="${ASB_CX_COOL:-380}"
 PL="$STATE/charge_pause.ledger"
 QL="$STATE/charge_quiet.ledger"
 TESTS="$STATE/charge_extra.tests"
+SQ="${ASB_CX_SMART:-$STATE/smart_auth/quiet_charge}"
 BN="$PSY/charge_behaviour"
 QN="$PSY/constant_charge_current"
 
@@ -185,7 +190,18 @@ _probe_quiet() {
   case "$_r" in ''|restore_failed) _test_quiet; return $? ;; esac
   echo "rejected|$_r"; return 1
 }
+_hm2m() { echo $(( 1${1%??} % 100 * 60 + 1${1#??} % 100 )); }
+_smart_q() { [ "$(_cfg night_quiet_charge)" != 1 ] && [ -f "$SQ" ]; }
 _in_night() {
+  if _smart_q; then
+    _qs="$(sed -n 's/^start=//p' "$SQ" | head -n 1)"; _qe="$(sed -n 's/^end=//p' "$SQ" | head -n 1)"
+    _qn="${ASB_CX_HHMM:-$(date +%H%M 2>/dev/null)}"
+    case "$_qs:$_qe:$_qn" in [0-2][0-9][0-5][0-9]:[0-2][0-9][0-5][0-9]:[0-2][0-9][0-5][0-9]) ;; *) return 1 ;; esac
+    _qs="$(_hm2m "$_qs")"; _qe="$(_hm2m "$_qe")"; _qn="$(_hm2m "$_qn")"
+    if [ "$_qs" -le "$_qe" ]; then [ "$_qn" -ge "$_qs" ] && [ "$_qn" -lt "$_qe" ]
+    else [ "$_qn" -ge "$_qs" ] || [ "$_qn" -lt "$_qe" ]; fi
+    return
+  fi
   _qs="$(_cfg night_quiet_hour_start)"; _qe="$(_cfg night_quiet_hour_end)"
   _num "$_qs" || _qs=23; _num "$_qe" || _qe=6
   _hr="${ASB_CX_HOUR:-$(date +%H 2>/dev/null)}"; _hr="${_hr#0}"; _num "$_hr" || _hr=0
@@ -205,7 +221,7 @@ _quiet_release() {
   rm -f "$QL"; echo 'quiet|released|changed_elsewhere'
 }
 _quiet_tick() {
-  if [ "$(_cfg night_quiet_charge)" = 1 ] && _plugged && _in_night && _test_ok quiet; then
+  if { [ "$(_cfg night_quiet_charge)" = 1 ] || _smart_q; } && _plugged && _in_night && _test_ok quiet; then
     [ -f "$QL" ] && { echo 'quiet|held|night'; return 0; }
     _quiet_node_ok >/dev/null || { echo 'quiet|idle|no_node'; return 0; }
     _qo="$(_rd "$QN")"; _qw="$(_quiet_target)" || { echo 'quiet|idle|already_low'; return 0; }
@@ -223,6 +239,12 @@ case "${1:-status}" in
   probe-quiet) _probe_quiet ;;
   test-pause) _test_pause ;;
   test-quiet) _test_quiet ;;
+  quiet-check)
+    _qk="$(_quiet_node_ok)" && _qk=ok
+    _qt="$(awk -F'|' -v fp="$(_fp)" '$1=="quiet" && $4==fp {print $2}' "$TESTS" 2>/dev/null)"
+    _ql="-"; [ -f "$QL" ] && _ql="$(cut -d'|' -f2 "$QL")"
+    echo "node=${_qk%%|*}|test=${_qt:-none}|held=$([ -f "$QL" ] && echo 1 || echo 0)|limit=$_ql|readback=$(_rd "$QN")"
+    exit 0 ;;
   tick)
     [ -f "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ] && { _pause_release; _quiet_release; exit 0; }
     _pause_tick; _quiet_tick ;;
@@ -230,7 +252,8 @@ case "${1:-status}" in
   status)
     echo "cx|pause|$(_cfg charge_pause)|$( [ -f "$PL" ] && cut -d'|' -f3 "$PL" || echo -)"
     echo "cx|quiet|$(_cfg night_quiet_charge)|$( [ -f "$QL" ] && echo held || echo -)"
+    [ -f "$SQ" ] && echo "cx|quiet_smart|$(tr '\n' '|' < "$SQ")"
     [ -r "$TESTS" ] && sed 's/^/cx|test|/' "$TESTS" | cut -d'|' -f1-5
     exit 0 ;;
-  *) echo 'usage: asb_charge_extra.sh probe-pause|probe-quiet|test-pause|test-quiet|tick|restore|status' >&2; exit 2 ;;
+  *) echo 'usage: asb_charge_extra.sh probe-pause|probe-quiet|test-pause|test-quiet|tick|restore|status|quiet-check' >&2; exit 2 ;;
 esac

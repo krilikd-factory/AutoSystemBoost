@@ -11600,7 +11600,7 @@ t_smart_v8_lever_contract() (
   # every lab knob, the records, the lifts, the frame boost and the predictor, plus placeholders
   for l in radio wake_lift membus_on membus_off membus_music app1 app2 app3 records_off records_on unlock_lift \
            cold_lift_length glance_lift frame_boost next_app refresh_rate gpu_per_app background_apps doze_night \
-           memory_policy working_set prefetch wifi_radio charge_to_wake thermal_point thermal_env zram_recomp cached_procs; do
+           memory_policy working_set prefetch wifi_radio charge_to_wake thermal_point thermal_env zram_recomp cached_procs quiet_charge_night; do
     grep -q "^$l|" "$F" || fail "no contract for $l"
   done
   # the lab's own knob names all have a line
@@ -11620,6 +11620,7 @@ t_smart_v8_lever_contract() (
   grep -q '^thermal_point|ceilings|autopilot|.*|report$' "$F" || fail "thermal_point is not a report-first ceilings lever"
   for l in zram_recomp cached_procs; do grep -q "^$l|memory|ask|.*|report$" "$F" || fail "$l is not ask + report-first"; done
   grep -q '^prefetch|prefetch|autopilot|.*|report$' "$F" || fail "prefetch (warm start) is not report-first"
+  grep -q '^quiet_charge_night|charging|ask|.*|asb_charge_extra.sh(smart_auth/quiet_charge.*|report$' "$F" || fail "quiet_charge_night is not an ask + report-first charging lever owned by asb_charge_extra.sh"
   # a synthetic missing field is caught
   printf 'x|lift|autopilot|b|o||rb|be|g|active\n' > "${TMPDIR:-/tmp}/asb_lc_$$.tsv"
   n="$(awk -F'|' '!/^#/ && NF { for (i = 1; i <= 10; i++) if ($i == "") print }' "${TMPDIR:-/tmp}/asb_lc_$$.tsv" | wc -l)"
@@ -14632,6 +14633,119 @@ grep -q 'result=other_module module=camfix' "$T/log" || fail "no log: $(cat "$T/
 touch "$F/disable"; sh "$ROOT/runtime/asb_odm_rebind.sh" yield
 [ "$(cat "$A/odm/etc/camera/conf_tuning_params.json" 2>/dev/null)" = asb ] && [ ! -d "$A/.camera_yield" ] || fail "not restored"
 echo "PASS odm camera yield: another module's camera file is not bound over; parked and restored"
+)
+
+t_smart_v8_quiet_charge_night_runtime() (
+# Smart class quiet_charge_night on the REAL desk and the REAL B6 owner (asb_charge_extra.sh) over a
+# fake battery: the window (learned sleep to the charge-to-wake end, else wake - lead - 60 min), the
+# grant file written on grant and removed on revoke, report-only first, night_quiet_charge=1 wins,
+# a missing or read-only B6 node makes the class unsupported, and the verdict reports only the limit
+# and its readback.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+DK="$ROOT/runtime/asb_smart_authority.sh"; CX="$ROOT/runtime/asb_charge_extra.sh"
+fail() { echo "FAIL smart quiet charge night: $*" >&2; exit 1; }
+T0="$(mktemp -d)"; trap 'rm -rf "$T0"' EXIT
+grep -q 'smart_auth/quiet_charge' "$ROOT/service.sh" || fail "service.sh does not tick the owner for the grant file"
+for s in sh dash mksh "busybox sh"; do
+set -- $s; command -v "$1" >/dev/null 2>&1 || continue
+[ "$1" = busybox ] && { busybox sh -c 'exit 0' 2>/dev/null || continue; }
+$s -n "$DK" && $s -n "$CX" || fail "syntax under $s"
+T="$T0/$(printf '%s' "$s" | tr -c 'a-z' '_')"; rm -rf "$T"; mkdir -p "$T/mod/config" "$T/psy" "$T/psyroot/usb" "$T/net" "$T/logs" "$T/bin"
+printf 'smart_refresh=0\nsmart_bg_apps=0\nsmart_doze=0\nsmart_radio=0\nsmart_charge_wake=0\nsmart_quiet_night=0\nsmart_unusual=0\nsmart_morning=0\nsmart_thermal_point=0\nsmart_zram_recomp=0\nsmart_cached_procs=0\nsmart_warm_start=0\nsmart_quiet_charge=3\nsmart_trust=0\nsmart_daily_changes=2\nnight_quiet_charge=0\n' > "$T/mod/config/governor.conf"
+printf 'night_auto_ready=1\nnight_sleep_min=1380\nnight_wake_min=420\nscreen=0\n' > "$T/state"
+for b in pm dumpsys settings am cmd; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$b"; done; chmod +x "$T/bin/"*
+echo 60 > "$T/psy/capacity"; echo Charging > "$T/psy/status"; echo 1 > "$T/psyroot/usb/online"; echo 300 > "$T/psy/temp"
+echo 5000000 > "$T/psy/constant_charge_current"; echo 6000000 > "$T/psy/constant_charge_current_max"; echo -2000000 > "$T/psy/current_now"
+fp="$(PATH="$T/bin:$PATH" getprop ro.build.fingerprint 2>/dev/null | cksum | awk '{print $1}')"
+NOW=1800000000; MIN=60; HHMM=0100; TODAY=20833
+run() {
+  PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_AU_DIR="$T/desk" ASB_AU_CONF="$T/mod/config/governor.conf" ASB_AU_STATE="$T/state" \
+  ASB_AU_SUM="$T/sum" ASB_AU_T11="$T/t11" ASB_AU_WS="$T/ws" ASB_AU_PSY="$T/psy" ASB_AU_PSYROOT="$T/psyroot" ASB_AU_KE="$T/energy" \
+  ASB_AU_NET="$T/net" ASB_AU_EVO="$ROOT/runtime/asb_evolution.sh" ASB_AU_DOZE="$T/nodoze" ASB_AU_NC="$T/nonc" ASB_AU_SAFE="$T/safe" \
+  ASB_AU_LOGS="$T/logs" ASB_AU_LOGLOCK="$T/nolock" ASB_AU_S5="$T/goal" ASB_AU_S6="$T/heat" ASB_AU_CX="$CX" \
+  ASB_STATE_FILE="$T/state" ASB_SAFE_MODE_FILE="$T/safe" ASB_CX_HHMM="$HHMM" ASB_CX_HOUR=01 ASB_AU_NOW="$NOW" ASB_AU_MIN="$MIN" $s "$DK" "$@"
+}
+st() { run status; }
+qn() { cat "$T/psy/constant_charge_current"; }
+# no live test recorded yet: supported (the owner waits for the test), report only for 14 days
+run tick
+st | grep -qx 'class|quiet_charge_night|3|1|1|14|1' || fail "$s: report period: $(st | grep '^class|quiet_charge_night')"
+st | grep -qx 'quiet_charge_supported=1' || fail "$s: a writable B6 node is not supported"
+[ -f "$T/desk/quiet_charge" ] || [ -s "$T/desk/granted" ] && fail "$s: granted in the report period"
+# after 14 days, autopilot: grant, window = sleep 23:00 to wake 07:00 - lead 60 - 60
+printf 'quiet_charge_night|14|%s\n' $((TODAY - 1)) > "$T/desk/ladder"
+NOW=$((NOW + 300)); run tick
+grep -q '^quiet_charge_night|night|quiet|smart|' "$T/desk/granted" || fail "$s: no autopilot grant: $(cat "$T/desk/granted" 2>/dev/null)"
+[ "$(cat "$T/desk/quiet_charge")" = "$(printf 'start=2300\nend=0500')" ] || fail "$s: window without charge_wake: $(cat "$T/desk/quiet_charge")"
+[ "$(qn)" = 5000000 ] || fail "$s: lowered before the live test passed"
+grep -q 'class=quiet_charge_night;target=night;result=' "$T/desk/journal" && fail "$s: a verdict without a hold"
+# the live test passed: the owner lowers inside the window, the verdict reports limit and readback once a night
+printf 'quiet|holds|%s|%s\n' "$NOW" "$fp" > "$T/charge_extra.tests"
+NOW=$((NOW + 300)); run tick
+[ "$(qn)" = 3000000 ] || fail "$s: not lowered inside the window: $(qn)"
+grep -q 'note:verdict|.*class=quiet_charge_night;target=night;result=applied;window=2300-0500;node=ok;test=holds;held=1;limit=3000000;readback=3000000' "$T/desk/journal" || fail "$s: verdict: $(grep quiet_charge_night "$T/desk/journal")"
+grep -Eq 'quiet_charge_night.*(temp|full_h)' "$T/desk/journal" && fail "$s: the verdict claims an unmeasured figure"
+NOW=$((NOW + 300)); run tick
+[ "$(grep -c 'class=quiet_charge_night;target=night;result=' "$T/desk/journal")" = 1 ] || fail "$s: more than one verdict a night"
+st | grep -qx 'quiet_charge_window=2300-0500' || fail "$s: status window"
+# the charge-to-wake end wins, then the learned lead
+sed -i 's/^smart_charge_wake=0/smart_charge_wake=2/' "$T/mod/config/governor.conf"
+printf 'charging|wake|80|user|%s|0\n' "$NOW" >> "$T/desk/granted"
+printf 'alarm|%s\n' $((NOW + 300 + 15000)) >> "$T/desk/last"
+NOW=$((NOW + 300)); run tick
+[ "$(sed -n 's/^end=//p' "$T/desk/charge_wake")" = 235 ] && [ "$(sed -n 's/^end=//p' "$T/desk/quiet_charge")" = 0355 ] || fail "$s: charge_wake end not used: $(cat "$T/desk/charge_wake" "$T/desk/quiet_charge")"
+sed -i 's/^smart_charge_wake=2/smart_charge_wake=0/' "$T/mod/config/governor.conf"; sed -i '/^alarm|/d' "$T/desk/last"; printf 'lead|90\n' >> "$T/desk/last"
+NOW=$((NOW + 300)); run tick
+[ "$(sed -n 's/^end=//p' "$T/desk/quiet_charge")" = 0430 ] || fail "$s: lead not used: $(cat "$T/desk/quiet_charge")"
+# a night shorter than lead + 60 (04:00 to 07:00, lead 150) gets no window, not a near-24h one
+sed -i 's/^night_sleep_min=1380/night_sleep_min=240/' "$T/state"; sed -i 's/^lead|90$/lead|150/' "$T/desk/last"
+NOW=$((NOW + 300)); run tick
+[ -f "$T/desk/quiet_charge" ] && fail "$s: an inverted window on a short night: $(cat "$T/desk/quiet_charge")"
+sed -i 's/^night_sleep_min=240/night_sleep_min=1380/' "$T/state"; sed -i 's/^lead|150$/lead|90/' "$T/desk/last"
+NOW=$((NOW + 300)); run tick
+[ "$(sed -n 's/^end=//p' "$T/desk/quiet_charge")" = 0430 ] || fail "$s: window not back after a normal night: $(cat "$T/desk/quiet_charge" 2>/dev/null)"
+# outside the window the owner gives the current back
+HHMM=0600; NOW=$((NOW + 300)); run tick
+[ "$(qn)" = 5000000 ] || fail "$s: not restored after the window: $(qn)"
+HHMM=0100; NOW=$((NOW + 300)); run tick; [ "$(qn)" = 3000000 ] || fail "$s: not lowered again"
+# the user's night_quiet_charge=1 wins: the grant goes, the user's hours rule the owner
+sed -i 's/^night_quiet_charge=0/night_quiet_charge=1\nnight_quiet_hour_start=2\nnight_quiet_hour_end=6/' "$T/mod/config/governor.conf"
+NOW=$((NOW + 300)); run tick
+grep -q '^quiet_charge_night|' "$T/desk/granted" && fail "$s: the grant survived night_quiet_charge=1"
+[ -f "$T/desk/quiet_charge" ] && fail "$s: the grant file survived the revoke"
+grep -q 'note:restore|.*class=quiet_charge_night;target=night;.*why=user_setting' "$T/desk/journal" || fail "$s: user_setting revoke not journaled"
+[ "$(qn)" = 5000000 ] || fail "$s: the user's hours (02-06) were not followed at 01:00: $(qn)"
+cxr() { PATH="$T/bin:$PATH" ASB_CX_CONF="$T/mod/config/governor.conf" ASB_CX_PSY="$T/psy" ASB_CX_STATE="$T" ASB_CX_SMART="$T/sq" ASB_STATE_FILE="$T/state" ASB_SAFE_MODE_FILE="$T/safe" $s "$CX" "$@"; }
+printf 'start=0000\nend=0001\n' > "$T/sq"
+[ "$(ASB_CX_HOUR=03 ASB_CX_HHMM=0300 cxr tick | tail -n 1)" = 'quiet|held|night' ] || fail "$s: the Smart window overrode the user's hours"
+sed -i '/^night_quiet_charge=/d; /^night_quiet_hour/d' "$T/mod/config/governor.conf"; echo 'night_quiet_charge=0' >> "$T/mod/config/governor.conf"
+printf 'start=0200\nend=0230\n' > "$T/sq"
+[ "$(ASB_CX_HOUR=03 ASB_CX_HHMM=0300 cxr tick | tail -n 1)" = 'quiet|released|restored' ] || fail "$s: held outside the Smart window"
+[ "$(ASB_CX_HOUR=03 ASB_CX_HHMM=0215 cxr tick | tail -n 1)" = 'quiet|held|night' ] || fail "$s: the Smart window is not used while night_quiet_charge=0"
+printf 'start=25xx\nend=0500\n' > "$T/sq"
+[ "$(ASB_CX_HHMM=0215 cxr tick | tail -n 1)" = 'quiet|released|restored' ] || fail "$s: a malformed window was used"
+cxr status | grep -q '^cx|quiet_smart|start=25xx|end=0500|$' || fail "$s: owner status lacks the Smart window"
+# unsupported: a read-only node, then no node - never offered, a grant is withdrawn
+printf 'quiet_charge_night|night|quiet|smart|%s|0\n' "$NOW" > "$T/desk/granted"
+chmod 444 "$T/psy/constant_charge_current"
+if [ ! -w "$T/psy/constant_charge_current" ]; then
+  NOW=$((NOW + 300)); run tick
+  st | grep -qx 'quiet_charge_supported=0' || fail "$s: a read-only node is supported"
+  grep -q '^quiet_charge_night|' "$T/desk/granted" && fail "$s: a read-only node kept the grant"
+  grep -q 'note:restore|.*class=quiet_charge_night;target=night;.*why=unsupported' "$T/desk/journal" || fail "$s: unsupported revoke not journaled"
+fi
+chmod 644 "$T/psy/constant_charge_current"; rm -f "$T/psy/constant_charge_current"; rm -f "$T/desk/proposals"
+sed -i 's/^smart_quiet_charge=3/smart_quiet_charge=2/' "$T/mod/config/governor.conf"
+NOW=$((NOW + 86400)); run tick
+st | grep -qx 'quiet_charge_supported=0' || fail "$s: no node is supported"
+[ -s "$T/desk/proposals" ] && fail "$s: an unsupported class asked: $(cat "$T/desk/proposals")"
+[ -f "$T/desk/quiet_charge" ] && fail "$s: an unsupported class has a grant file"
+run verify | grep -qx 'journal=ok' || fail "$s: the journal does not verify"
+done
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+grep -q 'quiet night charge   : supported $(_auv quiet_charge_supported)' "$ROOT/tools/asb_diag.sh" || fail "asbdiag has no quiet night charge line"
+echo "PASS smart quiet charge night: window from the learned sleep to the charge-to-wake end (else wake - lead - 60), report first, grant file on grant and gone on revoke, the owner lowers only after the live test, night_quiet_charge=1 wins, read-only or missing B6 node is unsupported, verdict = limit vs readback once a night"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

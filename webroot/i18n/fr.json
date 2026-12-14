@@ -6023,6 +6023,7 @@
   "sl_c_cached": "Processus en cache selon la RAM",
   "sl_c_thermal": "Point soutenable par jeu",
   "sl_c_warm": "Démarrage tiède",
+  "sl_c_quiet_charge_night": "Charge douce la nuit",
   "sl_c_zram": "Recompression zram de nuit",
   "sl_m_cached": "vérifié %1 fois, remis par le système %2 fois",
   "sl_m_cached_hidden": "le système n’a pas gardé la valeur : l’originale est revenue et le levier est masqué",

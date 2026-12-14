@@ -21524,7 +21524,7 @@ for d, pre in (('S6_ENV', 's6_env_'), ('S6_VERDICT', 's6_v_')):
     a = src.index('const ' + d + ' = {'); b = src.index('};', a)
     keys |= {pre + k for k in re.findall(r"([a-z_]+): '", src[a:b])}
 keys |= {'s6_warm_' + k for k in ('faster', 'slower', 'no_difference')}
-keys |= {'sl_c_' + k for k in ('thermal', 'zram', 'cached', 'warm')}
+keys |= {'sl_c_' + k for k in ('thermal', 'zram', 'cached', 'warm', 'quiet_charge_night')}
 assert len(keys) >= 36, sorted(keys)
 en = json.load(open(os.path.join(web, 'i18n', 'en.json'), encoding='utf-8'))
 for lang in 'ar de en es fr hy id it pt ru tr uk zh'.split():
@@ -21537,11 +21537,13 @@ for lang in 'ar de en es fr hy id it pt ru tr uk zh'.split():
         if lang != 'en' and len(en[k]) > 12:
             assert d[k] != en[k], ('untranslated', lang, k)
 PY
-for k in thermal:smart_thermal_point zram:smart_zram_recomp cached:smart_cached_procs warm:smart_warm_start; do
+for k in thermal:smart_thermal_point zram:smart_zram_recomp cached:smart_cached_procs warm:smart_warm_start quiet_charge_night:smart_quiet_charge; do
   grep -q "\['${k%%:*}', '${k#*:}', 'sl_c_${k%%:*}'" "$H" || fail "class ${k%%:*} is not on the page"
 done
 awk '/^const S6_ENV = /,/^\/\* An actual entry/' "$H" | grep -Eq 'innerHTML|setInterval|setTimeout' && fail "the heat section uses innerHTML or a timer"
 grep -q '^  slHeatSection(root, g);$' "$H" || fail "the page does not paint the heat section"
+grep -q "c\[0\] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') return;" "$H" || fail "quiet_charge_night is shown without a B6 node"
+grep -q "'smart_quiet_charge','smart_trust'\]" "$H" || fail "smart_quiet_charge is not live"
 command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui smart heat (DOM part): no node/playwright'; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 _ui_realpage_js > "$T/rp.js"
