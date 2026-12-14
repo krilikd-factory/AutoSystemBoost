@@ -2238,7 +2238,9 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
         if (sd2 > 0.0) { sd = sd2; for (int i = 0; i < 40; i++) sd = 0.5 * (sd + sd2 / sd); }
         double tc = 0.0, tc2 = asb_lab_tcrit2(kn->pairs > 1 ? kn->pairs : 2);
         if (tc2 > 0.0) { tc = tc2; for (int i = 0; i < 40; i++) tc = 0.5 * (tc + tc2 / tc); }
-        const char *st = kn->challenger == kn->champion ? "idle" :
+        /* A knob the lab cannot steer ("off": no 5G watcher, no bus voter) tests nothing: 14.12 Bugs,
+         * a radio trial left open with "5G only when needed" off read as an experiment for days. */
+        const char *st = kn->challenger == kn->champion || !strcmp(asb_lab_state_name(k, in), "off") ? "idle" :
                          x->await == 1 ? "await_engine" : x->await == 2 ? "await_user" :
                          x->watch == 1 ? "canary" : x->watch == 2 ? "recheck" : x->stage ? "holdout" : "trial";
         long wait = (x->await && in) ? in->wall - (long)x->await_ts : -1;
