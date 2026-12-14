@@ -5834,6 +5834,7 @@
   "sl_c_cached": "Cached processes by RAM",
   "sl_c_thermal": "Sustainable point per game",
   "sl_c_warm": "Warm start",
+  "sl_c_quiet_charge_night": "Quiet night charging",
   "sl_c_zram": "Night zram recompression",
   "sl_m_cached": "checked %1 times, put back by the system %2 times",
   "sl_m_cached_hidden": "the system did not keep the value: the original is back and the lever is hidden",

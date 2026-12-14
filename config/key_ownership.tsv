@@ -217,6 +217,7 @@ smart_thermal_point|internal|engine_or_derived|both
 smart_zram_recomp|internal|engine_or_derived|both
 smart_cached_procs|internal|engine_or_derived|both
 smart_warm_start|internal|engine_or_derived|both
+smart_quiet_charge|internal|engine_or_derived|both
 smart_ws_pins|internal|engine_or_derived|native
 smart_microwake|internal|engine_or_derived|native
 smart_smooth|internal|engine_or_derived|native

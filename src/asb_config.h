@@ -269,6 +269,7 @@ typedef struct {
     int   smart_zram_recomp;          /* T6: night zram recompression, KRILIKD only (3) */
     int   smart_cached_procs;         /* T7: cached processes by RAM size (3) */
     int   smart_warm_start;           /* T10: warm start by the next-app prediction (3) */
+    int   smart_quiet_charge;         /* B6 by Smart: lower charge current in the learned night (3) */
     int   last_until_min;             /* ... in minutes of the day, -1 off (internal) */
     int   smart_debug_log;            /* extra logging for alpha, default 0 */
     /* Zygisk lifecycle events may only ask this governor to re-evaluate its current
@@ -493,6 +494,7 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->smart_zram_recomp            = 3;
     c->smart_cached_procs           = 3;
     c->smart_warm_start             = 3;
+    c->smart_quiet_charge           = 3;
     c->smart_debug_log              = 0;
     c->zygisk_enabled               = 0;
     c->zygisk_hints                 = 0;
@@ -797,6 +799,7 @@ static inline void asb_cfg_apply_kv(asb_runtime_config_t *c, const char *k, cons
     else if (!strcmp(k, "smart_zram_recomp"))       { int l = atoi(v); c->smart_zram_recomp = l < 0 ? 0 : (l > 3 ? 3 : l); }
     else if (!strcmp(k, "smart_cached_procs"))      { int l = atoi(v); c->smart_cached_procs = l < 0 ? 0 : (l > 3 ? 3 : l); }
     else if (!strcmp(k, "smart_warm_start"))        { int l = atoi(v); c->smart_warm_start = l < 0 ? 0 : (l > 3 ? 3 : l); }
+    else if (!strcmp(k, "smart_quiet_charge"))      { int l = atoi(v); c->smart_quiet_charge = l < 0 ? 0 : (l > 3 ? 3 : l); }
     else if (!strcmp(k, "smart_last_until")) {
         int h = -1, m = -1;
         c->last_until_min = -1;

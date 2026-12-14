@@ -6023,6 +6023,7 @@
   "sl_c_cached": "Procesos en caché según la RAM",
   "sl_c_thermal": "Punto sostenible por juego",
   "sl_c_warm": "Arranque templado",
+  "sl_c_quiet_charge_night": "Carga silenciosa nocturna",
   "sl_c_zram": "Recompresión nocturna de zram",
   "sl_m_cached": "comprobado %1 veces, el sistema lo cambió %2 veces",
   "sl_m_cached_hidden": "el sistema no mantuvo el valor: se restauró el original y la palanca está oculta",

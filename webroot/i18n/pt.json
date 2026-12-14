@@ -6023,6 +6023,7 @@
   "sl_c_cached": "Processos em cache pela RAM",
   "sl_c_thermal": "Ponto sustentável por jogo",
   "sl_c_warm": "Início morno",
+  "sl_c_quiet_charge_night": "Carregamento silencioso à noite",
   "sl_c_zram": "Recompressão noturna do zram",
   "sl_m_cached": "verificado %1 vezes, o sistema repôs o seu %2 vezes",
   "sl_m_cached_hidden": "o sistema não manteve o valor: o original voltou e a alavanca está oculta",
