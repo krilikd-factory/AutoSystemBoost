@@ -14,7 +14,7 @@ ASB_TIMEOUT="! Час вийшов (10 секунд). Встановлення �
 ASB_HELP="VOL+ = увімкнути  |  VOL- = пропустити  |  таймаут 10с = скасування"
 
 # fix330: presentation only. Numeric IDs and installation behavior stay unchanged.
-ASB_MENU_AUDIO=" 1) 🎧 Аудіо — HAL, кодеки, ефекти, мікшери"
+ASB_MENU_AUDIO=" 1) 🎵 Аудіо — HAL, кодеки, ефекти, мікшери"
 ASB_MENU_BT=" 2) 🔗 Bluetooth — A2DP, LE Audio, кодеки"
 ASB_MENU_CAMERA=" 3) 📷 Камера — налаштування фото та відео"
 ASB_MENU_CPU=" 4) ⚙️ CPU — планувальник і частоти"

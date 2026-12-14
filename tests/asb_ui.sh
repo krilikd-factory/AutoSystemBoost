@@ -11720,15 +11720,15 @@ assert s.count(marker) == 1
 b = s[s.index(marker):s.index('</style>', s.index(marker))]
 assert b.count('html:root[data-asb-glass="1"]') >= 20
 for token in (
-    '--glass-surface:rgba(12,18,15,.52)',
-    '--glass-surface-quiet:rgba(8,13,10,.42)',
+    '--glass-surface:rgba(7,11,9,.64)',
+    '--glass-surface-quiet:rgba(5,8,6,.54)',
     '--glass-surface-strong:rgba(10,15,13,.90)',
     '--glass-nav-surface:rgba(6,10,8,.84)',
     '--glass-nav-wash:linear-gradient(135deg,rgba(255,255,255,.045),rgba(255,255,255,.008) 48%,rgba(255,255,255,.018))',
-    '--glass-control:rgba(20,27,24,.44)',
+    '--glass-control:rgba(13,18,16,.56)',
     '--glass-edge:rgba(255,255,255,.16)',
     '--glass-underlight:rgba(255,255,255,.055)',
-    '--glass-wash:linear-gradient(135deg,rgba(255,255,255,.115),rgba(255,255,255,.024) 46%,rgba(196,214,255,.05))',
+    '--glass-wash:linear-gradient(135deg,rgba(255,255,255,.075),rgba(255,255,255,.016) 46%,rgba(196,214,255,.035))',
     '--glass-blur:blur(22px) saturate(1.28)',
     '--glass-surface:rgba(255,255,255,.42)',
     '--glass-surface-quiet:rgba(255,255,255,.32)',

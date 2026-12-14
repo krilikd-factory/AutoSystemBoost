@@ -10,7 +10,7 @@ ASB_TIMEOUT="! 已超时（10 秒）。安装已取消。"
 ASB_HELP="音量+ = 启用  |  音量- = 跳过  |  10 秒超时 = 取消"
 
 # fix330: presentation only. Numeric IDs and installation behavior stay unchanged.
-ASB_MENU_AUDIO=" 1) 🎧 音频 — HAL、编解码器、效果、混音器"
+ASB_MENU_AUDIO=" 1) 🎵 音频 — HAL、编解码器、效果、混音器"
 ASB_MENU_BT=" 2) 🔗 蓝牙 — A2DP、LE Audio、编解码器"
 ASB_MENU_CAMERA=" 3) 📷 相机 — 照片和视频调校"
 ASB_MENU_CPU=" 4) ⚙️ CPU — 调度器和频率"

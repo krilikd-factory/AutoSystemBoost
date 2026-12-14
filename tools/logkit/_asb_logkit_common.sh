@@ -4,7 +4,7 @@ MODID="${MODID:-AutoSystemBoost}"
 
 lk_resolve_moddir() {
   for d in \
-    "$MODDIR" \
+    "${MODDIR:-}" \
     "/data/adb/modules/$MODID" \
     "/data/adb/modules_update/$MODID" \
     "/data/adb/ksu/modules/$MODID" \
@@ -4566,6 +4566,9 @@ lk_bt_reconnect_snapshot() {
 lk_bt_reconnect_stop() {
   [ "$LK_BT_RECONNECT_ENABLED" = "1" ] || return 0
   if [ -n "$LK_BT_RECONNECT_PID" ]; then
+    # mksh keeps a killed subshell until its pipeline ends and logcat never ends: the wait below
+    # held every finalize until the 240 s forced stop (14.12 capture 8366). Stop logcat first.
+    pkill -TERM -P "$LK_BT_RECONNECT_PID" 2>/dev/null
     kill "$LK_BT_RECONNECT_PID" 2>/dev/null || true
     wait "$LK_BT_RECONNECT_PID" 2>/dev/null || true
   fi

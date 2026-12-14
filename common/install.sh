@@ -3574,6 +3574,17 @@ region_allow_locale disable_blur ui_effects_level haptic_strength net_congestion
       continue
     fi
 
+    # Schema 6 (owner, 14.12): Smart runs on autopilot with full trust out of the box. The
+    # former default Ask (2) of a class becomes Autopilot (3) and the former default trust 0
+    # becomes 1; Off, Report only and a trust already on are kept.
+    if [ "${_asb_anim_schema:-1}" -lt 6 ] 2>/dev/null; then
+      case "$_k:$_oldval" in
+        smart_bg_apps:2|smart_doze:2|smart_charge_wake:2|smart_quiet_night:2|smart_unusual:2|smart_morning:2|smart_zram_recomp:2|smart_cached_procs:2)
+          _oldval=3 ;;
+        smart_trust:0) _oldval=1 ;;
+      esac
+    fi
+
     if grep -qE "^[[:space:]]*$_k=" "$_new_conf" 2>/dev/null; then
       _esc="$(printf '%s' "$_oldval" | sed 's/[&/\|]/\\&/g')"
       sed -i "s|^\\([[:space:]]*$_k=\\).*|\\1$_esc|" "$_new_conf" 2>/dev/null \
@@ -3605,7 +3616,7 @@ region_allow_locale disable_blur ui_effects_level haptic_strength net_congestion
   # Stamp the schema regardless of what was migrated. This is the line whose absence made
   # the first attempt defer the bug by one update instead of fixing it.
   mkdir -p /data/adb/asb 2>/dev/null
-  echo 5 > /data/adb/asb/config_schema 2>/dev/null
+  echo 6 > /data/adb/asb/config_schema 2>/dev/null
 }
 
 asb_snapshot_user_config() {

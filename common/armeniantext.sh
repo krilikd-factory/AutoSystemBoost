@@ -10,7 +10,7 @@ ASB_TIMEOUT="! Ժամանակը սպառվեց (10 վայրկյան)։ Տեղա�
 ASB_HELP="VOL+ = միացնել  |  VOL- = բաց թողնել  |  10 վրկ սպասում = չեղարկում"
 
 # fix330: presentation only. Numeric IDs and installation behavior stay unchanged.
-ASB_MENU_AUDIO=" 1) 🎧 Աուդիո — HAL, կոդեկներ, էֆեկտներ, միքշերներ"
+ASB_MENU_AUDIO=" 1) 🎵 Աուդիո — HAL, կոդեկներ, էֆեկտներ, միքշերներ"
 ASB_MENU_BT=" 2) 🔗 Bluetooth — A2DP, LE Audio, կոդեկներ"
 ASB_MENU_CAMERA=" 3) 📷 Տեսախցիկ — լուսանկարի և տեսանյութի կարգավորում"
 ASB_MENU_CPU=" 4) ⚙️ CPU — պլանավորող և հաճախականություններ"

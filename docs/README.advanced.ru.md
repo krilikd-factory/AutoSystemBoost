@@ -611,7 +611,7 @@ Budget не заменяет vendor thermal engine. Если платформа 
 
 `auto` там, где это определено, является намеренным non-write/hand-back выбором, а не скрытым обещанием, что ASB выбрал самый быстрый алгоритм. Поддержку BBR, `cake` или другого варианта ядром нужно устанавливать по live-доказательству.
 
-### 🎧 10.3. Аудио
+### 🎵 10.3. Аудио
 
 | Ключ | Название в WebUI | По умолчанию | Поведение / фокус тестирования |
 |:---|:---|:---:|:---|
@@ -1589,7 +1589,7 @@ WebUI validation должна охватывать реальные controls и 
 
 Для Auto Battery пересеките low-charge условие, снова подключите зарядку и проверьте восстановление прежнего профиля без profile-switch loop. Для Charge-Aware повторите тест на тёплом устройстве, чтобы thermal gate по-прежнему побеждал.
 
-### 🎧 18.5. DSP и аудиомаршруты
+### 🎵 18.5. DSP и аудиомаршруты
 
 Тестируйте speaker, wired и Bluetooth независимо. Для каждого route записывайте `audio_profile`, `dsp_outputs`, loudness, tone settings, compressor/headroom, offload state и attach/ABI evidence.
 

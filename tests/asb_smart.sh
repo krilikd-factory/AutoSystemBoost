@@ -13043,8 +13043,8 @@ static void put(const char *path, const char *s) { FILE *f = fopen(path, "w"); f
 static void t_config(void) {
     asb_runtime_config_t c;
     asb_config_defaults(&c);
-    CHK(c.smart_goal == 0 && c.smart_battery_bias == 0 && c.smart_proof == 1 && c.smart_unusual == 2 && c.smart_morning == 2 &&
-        c.last_until_min == -1, "defaults: neutral goal, proof on, unusual/morning ask, no time");
+    CHK(c.smart_goal == 0 && c.smart_battery_bias == 0 && c.smart_proof == 1 && c.smart_unusual == 3 && c.smart_morning == 3 &&
+        c.last_until_min == -1, "defaults: neutral goal, proof on, unusual/morning autopilot (owner 14.12), no time");
     put(TD "/c1.conf", "smart_battery_bias=600\n");
     asb_config_defaults(&c); CHK(asb_config_load_file(TD "/c1.conf", &c) == 0, "old config loads");
     CHK(c.smart_goal == 100 && c.smart_battery_bias == 600, "old smart_battery_bias=600 is the autonomy end (100), the same lean");
@@ -13341,6 +13341,17 @@ static void t_unusual(void) {
     CHK(!(g_un.why & UNW_HOT), "19 min hot is not yet");
     for (int m = 0; m < 3; m++) { UW += 60; un_tick(0, 0, 90, 410, NULL); }
     CHK(g_un_today && (g_un.why & UNW_HOT), "41 C at rest for 20 min: unusual (hot)");
+    /* 14.12 (owner log): hot_env follows A7 - a saved bit from before a reboot (A7 forgot its heat
+     * day) or from a false reading is dropped; the day's own reasons stay */
+    g_un.why |= UNW_HEAT; g_un_ext_why = 0;
+    UW += 60; un_tick(0, 0, 90, 300, NULL);
+    CHK(!(g_un.why & UNW_HEAT) && (g_un.why & UNW_HOT) && g_un_today, "hot_env without A7's heat day is dropped, hot at rest stays");
+    UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL);
+    g_un.why |= UNW_HEAT; UW += 60; un_tick(0, 0, 90, 300, NULL);
+    CHK(!g_un_today, "a day unusual only by a stale hot_env is usual again");
+    g_un_ext_why = UNW_HEAT; UW += 60; un_tick(0, 0, 90, 300, NULL);
+    CHK(g_un_today && (g_un.why & UNW_HEAT), "A7's heat day still makes it unusual");
+    g_un_ext_why = 0;
     /* off: nothing */
     { asb_un_in_t in; memset(&in, 0, sizeof(in)); in.cfg = 0; in.wall = UW + 60; asb_un_tick(&in); }
     CHK(!g_un_today && asb_un_lean() == 0, "smart_unusual=0: nothing");
@@ -13392,7 +13403,7 @@ X
   grep -q 'Smart goal and proof (stage 5)' "$ROOT/tools/asb_diag.sh" && grep -q 'learned gives \$_pfn % ± \$_pfm a day' "$ROOT/tools/asb_diag.sh" || fail "asbdiag says nothing about stage 5"
   cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag is not tools/asb_diag.sh"
   for c in config/governor.conf config/governor.conf.shipped; do
-    for k in smart_goal=0 smart_proof=1 smart_unusual=2 smart_morning=2 smart_last_until=off; do grep -qx "$k" "$ROOT/$c" || fail "$c lacks $k"; done
+    for k in smart_goal=0 smart_proof=1 smart_unusual=3 smart_morning=3 smart_last_until=off; do grep -qx "$k" "$ROOT/$c" || fail "$c lacks $k"; done
     grep -q '^smart_battery_bias=' "$ROOT/$c" && fail "$c still ships smart_battery_bias"
   done
   echo "PASS smart v8 goal and proof: config migration 600->100, goal score wins only on new verdicts (neutral 1 %, responsiveness 2 %, autonomy = power only) through the second check; fleet reorders only; proof holdouts 1 in 20, paired, saves/no difference/needs data, thermal abort, none on an unusual day; habits shadow->trusted, heavy-ahead, commute G6, long day, morning; unusual day hog/offdrain/hot, desk lean, G3 guard; summary and state"
@@ -13747,8 +13758,8 @@ static void summary(void) { CHK(asb_s6_summary_write(W, 1) == 1, "the summary wa
 static void t_config(void) {
     asb_runtime_config_t c;
     asb_config_defaults(&c);
-    CHK(c.smart_thermal_point == 3 && c.smart_zram_recomp == 2 && c.smart_cached_procs == 2 && c.smart_warm_start == 3,
-        "defaults: thermal 3 (report 14 days, then autopilot), zram 2, cached 2, warm 3");
+    CHK(c.smart_thermal_point == 3 && c.smart_zram_recomp == 3 && c.smart_cached_procs == 3 && c.smart_warm_start == 3,
+        "defaults: thermal 3 (report 14 days, then autopilot), zram 3, cached 3, warm 3");
     put(TD "/c.conf", "smart_thermal_point=9\nsmart_zram_recomp=-1\nsmart_cached_procs=1\nsmart_warm_start=0\n");
     asb_config_defaults(&c); asb_config_load_file(TD "/c.conf", &c);
     CHK(c.smart_thermal_point == 3 && c.smart_zram_recomp == 0 && c.smart_cached_procs == 1 && c.smart_warm_start == 0, "levels clamp to 0..3");
@@ -14086,7 +14097,7 @@ X
   grep -q '^thermal_point|.*ceilings' "$F" || fail "thermal_point is not a ceilings lever in the contract"
   for l in thermal_env zram_recomp cached_procs prefetch; do grep -q "^$l|" "$F" || fail "no contract for $l"; done
   for c in config/governor.conf config/governor.conf.shipped; do
-    for k in smart_thermal_point=3 smart_zram_recomp=2 smart_cached_procs=2 smart_warm_start=3; do grep -qx "$k" "$ROOT/$c" || fail "$c lacks $k"; done
+    for k in smart_thermal_point=3 smart_zram_recomp=3 smart_cached_procs=3 smart_warm_start=3; do grep -qx "$k" "$ROOT/$c" || fail "$c lacks $k"; done
   done
   for k in smart_thermal_point smart_zram_recomp smart_cached_procs smart_warm_start; do
     grep -q "^$k|" "$ROOT/config/key_ownership.tsv" || fail "$k has no owner row"

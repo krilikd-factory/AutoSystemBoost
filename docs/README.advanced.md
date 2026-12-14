@@ -611,7 +611,7 @@ A valid network test identifies the exact route and interface. Wi-Fi results mus
 
 `auto` is a deliberate non-write/hand-back choice where defined, not a hidden promise that ASB selected the fastest algorithm. Kernel support for BBR, `cake` or another option must be established from live evidence.
 
-### 🎧 10.3. Audio
+### 🎵 10.3. Audio
 
 | Key | WebUI name | Default | Advanced behaviour / test focus |
 |:---|:---|:---:|:---|
@@ -1590,7 +1590,7 @@ Enable one aggressive control at a time. Test notifications, fitness tracking, b
 
 For Auto Battery, cross the low-charge condition, charge again and verify previous-profile restoration without creating a profile-switch loop. For Charge-Aware, repeat while warm to ensure the thermal gate still wins.
 
-### 🎧 18.5. DSP and audio routes
+### 🎵 18.5. DSP and audio routes
 
 Test speaker, wired and Bluetooth independently. For each route, record `audio_profile`, `dsp_outputs`, loudness, tone settings, compressor/headroom, offload state and attach/ABI evidence.
 
