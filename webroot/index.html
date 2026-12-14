@@ -16778,7 +16778,8 @@ const SL_CLASSES = [
   ['thermal', 'smart_thermal_point', 'sl_c_thermal', 'Sustainable point per game', 's6'],
   ['zram', 'smart_zram_recomp', 'sl_c_zram', 'Night zram recompression', 's6'],
   ['cached', 'smart_cached_procs', 'sl_c_cached', 'Cached processes by RAM', 's6'],
-  ['warm', 'smart_warm_start', 'sl_c_warm', 'Warm start', 's6']
+  ['warm', 'smart_warm_start', 'sl_c_warm', 'Warm start', 's6'],
+  ['quiet_charge_night', 'smart_quiet_charge', 'sl_c_quiet_charge_night', 'Quiet night charging']
 ];
 const SL_LEVELS = [['sl_l0', 'Off'], ['sl_l1', 'Report only'], ['sl_l2', 'Ask'], ['sl_l3', 'Autopilot']];
 const SL_KINDS = { apply: 'Changed', restore: 'Undone', rollback: 'Rolled back', verdict: 'Measured', proposal: 'Proposed', consent: 'Your answer', window: 'Night recipe' };
@@ -16830,7 +16831,7 @@ function slParse(out) {
 /* The lever hero, also atop the Smart profile sheet: counts only the levers shown on the page (zram where the kernel can, no hidden cached). */
 function slHero(root, g) {
   const hero = evoxEl('div', 'inf-hero is-cat'), em = evoxEl('div', 'inf-hero-emblem'), tx = evoxEl('div', 'inf-hero-text'), top = evoxEl('div', 'inf-hero-top'), lg = evoxEl('div', 'inf-hero-legend'), cnt = [0, 0, 0, 0];
-  SL_CLASSES.forEach(function (c) { if (!(c[4] === 's6' && !g.cls[c[0]]) && !(c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') && !(c[0] === 'cached' && g.kv.cached_hidden)) cnt[Math.max(0, Math.min(3, (g.cls[c[0]] || {}).eff || 0))]++; });
+  SL_CLASSES.forEach(function (c) { if (!(c[4] === 's6' && !g.cls[c[0]]) && !(c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') && !(c[0] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') && !(c[0] === 'cached' && g.kv.cached_hidden)) cnt[Math.max(0, Math.min(3, (g.cls[c[0]] || {}).eff || 0))]++; });
   const nl = cnt[0] + cnt[1] + cnt[2] + cnt[3];
   zygiskButtonIcon(em, 'smart'); top.appendChild(evoxEl('div', 'inf-hero-big', nl)); top.appendChild(evoxEl('div', 'inf-hero-title', Tn('sl_levers', 'Smart levers', nl))); tx.appendChild(top); tx.appendChild(lg);
   ['off', 'wait', 'run', 'ok'].forEach(function (k, i) { if (cnt[i]) lg.appendChild(evoxEl('span', 'inf-lg is-' + k, T(SL_LEVELS[i][0], SL_LEVELS[i][1]) + ': ' + cnt[i])); });
@@ -16990,6 +16991,7 @@ function smartLogPaint() {
   SL_CLASSES.forEach(function (c) {
     if (c[4] === 's6' && !g.cls[c[0]]) return;
     if (c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') return;
+    if (c[0] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') return;
     if (c[0] === 'cached' && g.kv.cached_hidden) { evoxRow(au, T(c[2], c[3]), T('s6_cached_hidden', 'hidden: the system did not keep the value, the original is back')).setAttribute('data-sl-class', c[0]); return; }
     const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 }, e = Math.max(0, Math.min(3, st.eff)), m = [];
     if (st.eff !== st.cfg) m.push(T(SL_LEVELS[e][0], SL_LEVELS[e][1]));
@@ -21896,7 +21898,7 @@ const APPLY_MODE = {
   phantom_procs:APPLY_NEXT
 };
 /* 14.12 (owner): Smart's levers are read by its desk on every pass - no reboot. */
-['smart_refresh','smart_bg_apps','smart_doze','smart_radio','smart_charge_wake','smart_quiet_night','smart_unusual','smart_morning','smart_thermal_point','smart_zram_recomp','smart_cached_procs','smart_warm_start','smart_trust'].forEach(function (k) { APPLY_MODE[k] = APPLY_LIVE; });
+['smart_refresh','smart_bg_apps','smart_doze','smart_radio','smart_charge_wake','smart_quiet_night','smart_unusual','smart_morning','smart_thermal_point','smart_zram_recomp','smart_cached_procs','smart_warm_start','smart_quiet_charge','smart_trust'].forEach(function (k) { APPLY_MODE[k] = APPLY_LIVE; });
 
 /* Camera grade keys are live while the camera tools report the live route (plan K2). */
 function applyModeOf(key) { return (typeof camxApplyMode === 'function' && camxApplyMode(key)) || APPLY_MODE[key] || (key.indexOf('dsp_eq_') === 0 ? APPLY_LIVE : APPLY_REBOOT); }

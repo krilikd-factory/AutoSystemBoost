@@ -20,6 +20,9 @@
 # every pass and given up for good when the system overrides it) and "warm" (T10 - the governor
 # reads the trusted next apps into the file cache on screen-on or on the charger once granted; the
 # measured effect is asb_morning_prefetch.sh effect).
+# Class "quiet_charge_night" (B6 by Smart): the grant file smart_auth/quiet_charge (start/end HHMM,
+# learned sleep to the charge-to-wake end or wake - lead - 60 min) makes asb_charge_extra.sh lower the
+# charge current inside it while night_quiet_charge is off; no B6 node or a failed live test hides it.
 #
 #   status | tick | accept <id> | decline <id> | undo <seq> | notouch <pkg> on|off | verify | restore-all
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
@@ -48,10 +51,11 @@ PREFETCH="${ASB_AU_PREFETCH:-$MODDIR/runtime/asb_morning_prefetch.sh}"
 S6="${ASB_AU_S6:-/dev/.asb/smart_heat.txt}"
 ZRS="${ASB_AU_ZRAM:-$MODDIR/runtime/asb_zram_recomp.sh}"
 CPS="${ASB_AU_CACHED:-$MODDIR/runtime/asb_cached_procs.sh}"
+CXS="${ASB_AU_CX:-$MODDIR/runtime/asb_charge_extra.sh}"
 REPORT_DAYS=14
 [ -f "$MODDIR/runtime/asb_settings.sh" ] && . "$MODDIR/runtime/asb_settings.sh"
 command -v asb_set_get >/dev/null 2>&1 || asb_set_get() { settings get "$1" "$2" 2>/dev/null; }
-CLASSES='refresh background doze radio charging quiet_night unusual morning thermal zram cached warm'
+CLASSES='refresh background doze radio charging quiet_night unusual morning thermal zram cached warm quiet_charge_night'
 
 _now() { case "${ASB_AU_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_AU_NOW" ;; esac; }
 _mod() {
@@ -76,6 +80,7 @@ _key() {
     radio) echo smart_radio ;; charging) echo smart_charge_wake ;; quiet_night) echo smart_quiet_night ;;
     unusual) echo smart_unusual ;; morning) echo smart_morning ;;
     thermal) echo smart_thermal_point ;; zram) echo smart_zram_recomp ;; cached) echo smart_cached_procs ;; warm) echo smart_warm_start ;;
+    quiet_charge_night) echo smart_quiet_charge ;;
   esac
 }
 _def() { case "$1" in refresh|thermal|warm) echo 3 ;; radio) echo 1 ;; *) echo 2 ;; esac; }
@@ -237,7 +242,7 @@ _grant() {
       _so="$(MODDIR="$MODDIR" sh "$S7" apply budget "$_gt" smart 2>/dev/null)"
       _gv="$(printf '%s\n' "$_so" | sed -n 's/^id=//p' | head -n 1)"
       _num "$_gv" || return 1 ;;
-    refresh|doze|charging|quiet_night|unusual|morning|thermal|zram|warm) ;;
+    refresh|doze|charging|quiet_night|unusual|morning|thermal|zram|warm|quiet_charge_night) ;;
     cached)
       _co="$(ASB_CP_DIR="$D" sh "$CPS" apply "$_gv" 2>/dev/null | tail -n 1)"
       case "$_co" in result=ok*) ;; *) _journal verdict "class=cached;target=$_gt;value=$_gv;result=failed;$(printf '%s' "$_co" | tr '|' ';')" || true; return 1 ;; esac ;;
@@ -249,6 +254,7 @@ _grant() {
   case "$_gc" in
     doze|quiet_night) _doze_sync ;;
     charging) _charge_sync ;;
+    quiet_charge_night) _qc_sync ;;
   esac
   return 0
 }
@@ -265,6 +271,7 @@ _revoke() {
     doze) _doze_sync ;;
     quiet_night) _qn_release; _doze_sync ;;
     charging) _charge_sync ;;
+    quiet_charge_night) _qc_sync ;;
     cached) ASB_CP_DIR="$D" sh "$CPS" restore 2>/dev/null | grep -q 'result=restored' || _rr=nothing_to_restore ;;
   esac
   _journal "$_rk" "ref=$_rs;class=$_rc;target=$_rt;value=$_rv;why=$_rw;by=$_rb;result=$_rr" || true
@@ -316,6 +323,36 @@ lead=$_lead"
   fi
   [ -f "$NCH" ] && MODDIR="$MODDIR" sh "$NCH" tick >/dev/null 2>&1
   return 0
+}
+
+_cx() { MODDIR="$MODDIR" ASB_CX_CONF="$CONF" ASB_CX_PSY="$PSY" ASB_CX_STATE="${D%/*}" ASB_CX_SMART="$D/quiet_charge" sh "$CXS" "$@" 2>/dev/null; }
+_hhmm() { printf '%02d%02d' $(( ($1 + 1440) % 1440 / 60 )) $(( ($1 + 1440) % 60 )); }
+_qc_sync() {
+  _night
+  if [ "$(_cfg night_quiet_charge 0)" != 1 ] && _granted quiet_charge_night night | grep -q . && [ "$NREADY" = 1 ]; then
+    _qce="$(sed -n 's/^end=//p' "$D/charge_wake" 2>/dev/null | head -n 1)"
+    if ! _num "$_qce"; then _lead="$(_get_line lead)"; _num "$_lead" || _lead=60; _qce=$((NWAKE - _lead - 60)); fi
+    _qcl=$(( (_qce - NSLEEP + 2880) % 1440 ))
+    # a short night can put the end before NSLEEP, which _in_night would read as a near-24h window
+    if [ "$_qcl" -gt 0 ] && [ "$_qcl" -lt $(( (NWAKE - NSLEEP + 1440) % 1440 )) ]; then
+      _new="start=$(_hhmm "$NSLEEP")
+end=$(_hhmm "$_qce")"
+      [ "$(cat "$D/quiet_charge" 2>/dev/null)" = "$_new" ] || printf '%s\n' "$_new" > "$D/quiet_charge"
+    else
+      rm -f "$D/quiet_charge"
+    fi
+  else
+    [ -f "$D/quiet_charge" ] || return 0
+    rm -f "$D/quiet_charge"
+  fi
+  [ -f "$CXS" ] && _cx tick >/dev/null
+  return 0
+}
+_qc_sup() {
+  [ -w "$PSY/constant_charge_current" ] || return 1
+  _qck="$(_cx quiet-check)"
+  case "$_qck" in node=ok\|test=holds\|*|node=ok\|test=none\|*) return 0 ;; esac
+  return 1
 }
 
 _r5_cands() {
@@ -511,6 +548,29 @@ _tick_thermal() {
     [ "$AUTO_DONE" = 1 ] && break
   done < "$D/.t6"
   rm -f "$D/.t6"
+}
+_tick_qcn() {
+  [ "$(_level quiet_charge_night)" -ge 1 ] || return 0
+  if ! _qc_sup; then
+    _granted quiet_charge_night night | grep -q . && _revoke quiet_charge_night night restore unsupported smart
+    return 0
+  fi
+  if [ "$(_cfg night_quiet_charge 0)" = 1 ]; then
+    _granted quiet_charge_night night | grep -q . && _revoke quiet_charge_night night restore user_setting user
+    return 0
+  fi
+  _night
+  [ "$NREADY" = 1 ] || return 0
+  _offer quiet_charge_night night quiet learned_sleep_window
+  _qc_sync
+  [ -f "$D/quiet_charge" ] || return 0
+  case "$(_cx quiet-check)" in *'|held=1|'*) ;; *) return 0 ;; esac
+  _qcn="$(_zram_night)"
+  [ "$(_get_line qcn_night)" = "$_qcn" ] && return 0
+  _put_last qcn_night "$_qcn"
+  _qck="$(_cx quiet-check)"; _qr=applied
+  [ "$(printf '%s' "$_qck" | tr '|' '\n' | sed -n 's/^limit=//p')" = "$(printf '%s' "$_qck" | tr '|' '\n' | sed -n 's/^readback=//p')" ] || _qr=readback_mismatch
+  _journal verdict "class=quiet_charge_night;target=night;result=$_qr;window=$(tr '\n' '-' < "$D/quiet_charge" | sed 's/start=//; s/end=//; s/-$//');$(printf '%s' "$_qck" | tr '|' ';')" || true
 }
 _zram_night() { echo $(( ( $(_now) - 43200 ) / 86400 )); }
 _tick_zram() {
@@ -725,6 +785,7 @@ _tick() {
   _tick_r1
   _tick_r5
   _tick_night
+  _tick_qcn
   _tick_unusual
   _tick_morning
   _tick_thermal
@@ -779,6 +840,9 @@ _status() {
   [ -f "$D/cached_hidden" ] && echo "cached_hidden=$(head -n 1 "$D/cached_hidden" | cut -d'|' -f1)"
   [ -s "$D/zram_hist" ] && tail -n 1 "$D/zram_hist" | sed 's/^/zram_last|/'
   [ -s "$D/cached_state" ] && head -n 1 "$D/cached_state" | sed 's/^/cached_state|/'
+  _qc_sup && echo 'quiet_charge_supported=1' || echo 'quiet_charge_supported=0'
+  echo "quiet_charge_check=$(printf '%s' "$_qck" | tr '|' ';')"
+  [ -f "$D/quiet_charge" ] && echo "quiet_charge_window=$(tr '\n' '-' < "$D/quiet_charge" | sed 's/start=//; s/end=//; s/-$//')"
   return 0
 }
 
@@ -837,7 +901,7 @@ case "${1:-status}" in
     [ -s "$D/granted" ] && for _gl in $(cut -d'|' -f1,2 "$D/granted"); do _revoke "${_gl%%\|*}" "${_gl#*\|}" restore uninstall user; done
     _qn_release
     ASB_CP_DIR="$D" sh "$CPS" restore >/dev/null 2>&1
-    rm -f "$D/doze_night" "$D/charge_wake" /dev/.asb/smart_refresh_choice 2>/dev/null
+    rm -f "$D/doze_night" "$D/charge_wake" "$D/quiet_charge" /dev/.asb/smart_refresh_choice 2>/dev/null
     echo 'result=ok' ;;
   *) echo 'result=bad_request'; exit 2 ;;
 esac

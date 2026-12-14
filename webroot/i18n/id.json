@@ -6023,6 +6023,7 @@
   "sl_c_cached": "Proses cache menurut RAM",
   "sl_c_thermal": "Titik berkelanjutan per game",
   "sl_c_warm": "Mulai hangat",
+  "sl_c_quiet_charge_night": "Pengisian senyap malam",
   "sl_c_zram": "Kompresi ulang zram malam",
   "sl_m_cached": "diperiksa %1 kali, dikembalikan sistem %2 kali",
   "sl_m_cached_hidden": "sistem tidak mempertahankan nilainya: nilai asli kembali dan tuas disembunyikan",

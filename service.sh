@@ -4657,7 +4657,7 @@ esac
       # Plan B2/B6: charging pause (game, heat) and quiet night charging, each only after its
       # live test passed on this phone; the helper releases what it holds when the reason ends.
       if [ -f "$MODDIR/runtime/asb_charge_extra.sh" ] && { grep -qE '^[[:space:]]*(charge_pause=(game|heat|both)|night_quiet_charge=1)' "$MODDIR/config/governor.conf" 2>/dev/null \
-           || [ -f /data/adb/asb/charge_pause.ledger ] || [ -f /data/adb/asb/charge_quiet.ledger ]; }; then
+           || [ -f /data/adb/asb/charge_pause.ledger ] || [ -f /data/adb/asb/charge_quiet.ledger ] || [ -f /data/adb/asb/smart_auth/quiet_charge ]; }; then
         MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_charge_extra.sh" tick >/dev/null 2>&1
       fi
       # Plan E4: Extra dim during the quiet night hours, and off again in the morning.

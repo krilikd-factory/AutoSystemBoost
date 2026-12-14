@@ -6023,6 +6023,7 @@
   "sl_c_cached": "按内存设置缓存进程数",
   "sl_c_thermal": "每个游戏的稳定点",
   "sl_c_warm": "温启动",
+  "sl_c_quiet_charge_night": "夜间安静充电",
   "sl_c_zram": "夜间 zram 再压缩",
   "sl_m_cached": "已检查 %1 次，系统改回 %2 次",
   "sl_m_cached_hidden": "系统没有保持该值：已恢复原值，该选项已隐藏",

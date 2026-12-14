@@ -4557,6 +4557,8 @@ if [ -n "$_aus" ]; then
   P "  charge to wake (R9)  : night_charge_enable=$(_auv night_charge_enable) · hold ends $_auce · lead $(_auv lead) min · early unplugs $(_auv shorts)"
   _aua8="$(_aul a8)"
   [ -n "$_aua8" ] && P "    hours at full charge per week (A8): before $(_auf "$_aua8" full_h_week_before) ($(_auf "$_aua8" days_before) d) · with R9 $(_auf "$_aua8" full_h_week_after) ($(_auf "$_aua8" days_after) d) · night battery $(_auf "$_aua8" night_temp_before)/$(_auf "$_aua8" night_temp_after) C"
+  P "  quiet night charge   : supported $(_auv quiet_charge_supported) · window $(_auv quiet_charge_window | grep . || echo none) · $(_auv quiet_charge_check)"
+  NOTE "Smart lowers the charge current only inside the learned night until the charge-to-wake top-up, after the live test, while night_quiet_charge is off; the journal shows the written limit against its readback, night temperature is not measured"
   _aur8="$(_aul r8)"
   [ -n "$_aur8" ] && P "  wi-fi / radio (R8)   : report only · $(_auf "$_aur8" screen_off_wifi_passes) screen-off pass(es) on Wi-Fi in $(_auf "$_aur8" days) day(s): power save would apply $(_auf "$_aur8" would_wifi_powersave), LTE $(_auf "$_aur8" would_lte); held by call $(_auf "$_aur8" blocked_call), tethering $(_auf "$_aur8" blocked_tethering); weak signal unmeasured"
   printf '%s\n' "$_aus" | grep '^j|' | tail -n 8 | while IFS='|' read -r _j _js _jt _jk _jp; do P "    journal #$_js $_jk $_jp"; done
