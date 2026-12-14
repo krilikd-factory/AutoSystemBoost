@@ -14,7 +14,7 @@ ASB_TIMEOUT="! Waktu habis (10 detik). Pemasangan dibatalkan."
 ASB_HELP="VOL+ = aktifkan  |  VOL- = lewati  |  batas 10 detik = batal"
 
 # fix330: presentation only. Numeric IDs and installation behavior stay unchanged.
-ASB_MENU_AUDIO=" 1) 🎧 Audio — HAL, codec, efek, mixer"
+ASB_MENU_AUDIO=" 1) 🎵 Audio — HAL, codec, efek, mixer"
 ASB_MENU_BT=" 2) 🔗 Bluetooth — A2DP, LE Audio, codec"
 ASB_MENU_CAMERA=" 3) 📷 Kamera — penyetelan foto dan video"
 ASB_MENU_CPU=" 4) ⚙️ CPU — penjadwal dan frekuensi"

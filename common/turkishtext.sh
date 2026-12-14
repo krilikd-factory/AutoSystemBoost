@@ -14,7 +14,7 @@ ASB_TIMEOUT="! Süre doldu (10 saniye). Kurulum iptal edildi."
 ASB_HELP="VOL+ = etkinleştir  |  VOL- = atla  |  10sn zaman aşımı = iptal"
 
 # fix330: presentation only. Numeric IDs and installation behavior stay unchanged.
-ASB_MENU_AUDIO=" 1) 🎧 Ses — HAL, codec’ler, efektler, mikserler"
+ASB_MENU_AUDIO=" 1) 🎵 Ses — HAL, codec’ler, efektler, mikserler"
 ASB_MENU_BT=" 2) 🔗 Bluetooth — A2DP, LE Audio, codec’ler"
 ASB_MENU_CAMERA=" 3) 📷 Kamera — fotoğraf ve video ayarı"
 ASB_MENU_CPU=" 4) ⚙️ CPU — zamanlayıcı ve frekanslar"

@@ -2243,8 +2243,9 @@ static int cmd(uint32_t code, uint32_t sz, void *data) {
     if (r != 0) return r;
     return reply;
 }
+static const effect_uuid_t *g_mk_uuid;
 static void make(int ch, uint8_t fmt, uint8_t access) {
-    const effect_uuid_t u = g_asb_descriptor.uuid;
+    const effect_uuid_t u = g_mk_uuid ? *g_mk_uuid : g_asb_descriptor.uuid;
     if (AELI.create_effect(&u, 0, 0, &h) != 0) { puts("create"); exit(1); }
     effect_config_t cfg; memset(&cfg, 0, sizeof(cfg));
     cfg.inputCfg.samplingRate = cfg.outputCfg.samplingRate = 48000;
@@ -2340,6 +2341,34 @@ int main(void) {
     make(10, AUDIO_FORMAT_PCM_FLOAT, EFFECT_BUFFER_ACCESS_WRITE); sig_f(10, 0.2f);
     run_f(10); if (!bitexact(10)) { puts("FAIL 10-channel stream was processed"); return 1; }
     AELI.release_effect(h);
+
+    /* 9. test61 (13R field, legacy HAL: addStreamDefaultEffect refused with NAME_NOT_FOUND):
+     * the ring uuid exists, is INSERT, and its instance takes the ringtone role from the
+     * properties - the loudspeaker only, pass-through elsewhere and with the DSP off. */
+    {
+        effect_descriptor_t rd;
+        if (AELI.get_descriptor(&g_asb_ring_descriptor.uuid, &rd) != 0) { puts("FAIL ring uuid unknown"); return 1; }
+        if ((rd.flags & EFFECT_FLAG_TYPE_MASK) != EFFECT_FLAG_TYPE_INSERT) { puts("FAIL ring descriptor not INSERT"); return 1; }
+        if (strcmp(rd.name, "ASB Loudness ring")) { puts("FAIL ring descriptor name"); return 1; }
+        tp_clear();
+        tp_set("persist.vendor.asb.dsp.enable", "1"); tp_set("persist.vendor.asb.dsp.ring_gain_mb", "600");
+        g_mk_uuid = &g_asb_ring_descriptor.uuid;
+        make(2, AUDIO_FORMAT_PCM_FLOAT, EFFECT_BUFFER_ACCESS_WRITE); sig_f(2, 0.05f);
+        effect_descriptor_t id;
+        (*h)->get_descriptor(h, &id);
+        if (memcmp(&id.uuid, &g_asb_ring_descriptor.uuid, sizeof(id.uuid))) { puts("FAIL ring instance answers the music descriptor"); return 1; }
+        run_f(2); if (!bitexact(2)) { puts("FAIL ring instance processed before the device was known"); return 1; }
+        uint32_t spk = 0x2, mode = 0;
+        cmd(EFFECT_CMD_SET_DEVICE, sizeof(spk), &spk); cmd(EFFECT_CMD_SET_AUDIO_MODE, sizeof(mode), &mode);
+        d = settled_f(2); if (d < 3.0f) { printf("FAIL ring +6 dB on the speaker delivered %.2f dB\n", d); return 1; }
+        AELI.release_effect(h);
+        tp_set("persist.vendor.asb.dsp.enable", "0");
+        make(2, AUDIO_FORMAT_PCM_FLOAT, EFFECT_BUFFER_ACCESS_WRITE);
+        cmd(EFFECT_CMD_SET_DEVICE, sizeof(spk), &spk); cmd(EFFECT_CMD_SET_AUDIO_MODE, sizeof(mode), &mode);
+        run_f(2); if (!bitexact(2)) { puts("FAIL ring instance processed with the DSP off"); return 1; }
+        AELI.release_effect(h);
+        g_mk_uuid = NULL;
+    }
 
     puts("ok");
     return 0;
@@ -22811,6 +22840,128 @@ out="$(printf '%s\n' '========' '2026-12-13 10:00:41 system_app_anr (text, 900 b
 [ "$(printf '%s\n' "$out" | wc -l)" = 3 ] || fail "extra rows: $out"
 grep -qF '${_ss_drv:+ (driver $_ss_drv)}' "$ROOT/tools/asb_diag.sh" || fail "a failed suspend names a slot, not its driver"
 echo "PASS asbdiag app anr rows: each system app ANR in the dropbox names its process and reason"
+)
+
+t_logkit_bt_watch_stop_no_wait_1412() (
+# Owner OP15 14.12 capture 8366: every stop of the eternal log ended "stop=forced" after 240 s and
+# the archive kept the interim report - the finalize sat in lk_bt_reconnect_stop's wait, because
+# mksh keeps a killed subshell until its logcat pipeline ends. The REAL stop runs on a watcher
+# whose "logcat" never ends, under every shell present; it has to return at once and leave no
+# reader behind.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL logkit bt watch stop: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'pkill -f "sleep 8631" 2>/dev/null || true; rm -rf "$T"' EXIT
+command -v pkill >/dev/null 2>&1 || { echo "SKIP logkit bt watch stop: no pkill"; exit 0; }
+grep -q 'pkill -TERM -P "$LK_BT_RECONNECT_PID"' "$ROOT/tools/logkit/_asb_logkit_common.sh" || fail "the stop no longer ends the watcher's logcat first"
+eval "$(sed -n '/^lk_bt_reconnect_stop() {/,/^}/p' "$ROOT/tools/logkit/_asb_logkit_common.sh")"
+printf '%s\n' "$(declare -f lk_bt_reconnect_stop)" > "$T/stop.sh"
+cat > "$T/run.sh" <<SH
+. "$T/stop.sh"
+LK_BT_RECONNECT_ENABLED=1 LK_BT_RECONNECT_MAX_EVENTS=5 LK_BT_RECONNECT_EVENTS="$T/ev.tsv"
+( sleep 8631 2>/dev/null | while IFS= read -r l; do :; done ) &
+LK_BT_RECONNECT_PID=\$!
+sleep 1
+t0=\$(date +%s); lk_bt_reconnect_stop; echo "took=\$(( \$(date +%s) - t0 ))"
+SH
+n=0
+for sh in mksh bash "busybox sh" sh; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  out="$(timeout 30 $sh "$T/run.sh" 2>&1)" || fail "$sh: the stop did not return ($out)"
+  case "$out" in *took=0*|*took=1*) ;; *) fail "$sh: the stop waited for the watcher's logcat ($out)" ;; esac
+  sleep 1
+  ! pgrep -f 'sleep 8631' >/dev/null 2>&1 || fail "$sh: the watcher's reader was left running"
+  grep -q '^# recorder_stopped_epoch=' "$T/ev.tsv" || fail "$sh: the stop line is missing"
+  n=$((n + 1))
+done
+[ "$n" -gt 0 ] || fail "no shell to run"
+echo "PASS logkit bt watch stop (owner 14.12): the Bluetooth watcher stops at once under $n shell(s), logcat first, no reader left - the finalize reaches its report instead of the 240 s forced stop"
+)
+
+t_lte_light_no_5g_1412() (
+# Bugs 14.12: a region without 5G (no 5G item in the phone's settings). The light watcher ran
+# with nothing to switch, so Smart's lab kept its "5G only when needed" trial open with two
+# identical arms forever. With the REAL script: a SIM that does not allow 5G, or 5G allowed but
+# never an NR cell after N looks, stops the watcher (pid gone -> the lab sees the knob off);
+# 5G allowed again, or a week later, starts it again; a record held by us is never read as "no 5G".
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"
+fail=0; f() { echo "FAIL lte no 5g: $*" >&2; fail=1; }
+cleanup() { p="$(cat "$T/st/lte_light.pid" 2>/dev/null)"; [ -n "$p" ] && kill "$p" 2>/dev/null; rm -rf "$T"; }
+trap cleanup EXIT
+mkdir -p "$T/bin" "$T/st" "$T/mod/config" "$T/net/rmnet_data2/statistics"
+cat > "$T/bin/cmd" <<'S'
+#!/bin/sh
+case "$2" in
+  get-allowed-network-types-for-users) cat "$MASK" ;;
+  set-allowed-network-types-for-users) shift 2; [ "$1" = -s ] && shift 2; echo "$1" > "$MASK" ;;
+esac
+S
+printf '#!/bin/sh\necho 1\n' > "$T/bin/settings"
+printf '#!/bin/sh\necho "id=1 simSlotIndex=0"\necho "mCallState=0"\ncat "$NRDUMP" 2>/dev/null\n' > "$T/bin/dumpsys"
+printf '#!/bin/sh\necho "1.1.1.1 via 10.0.0.1 dev rmnet_data2 src 10.0.0.2 uid 0"\n' > "$T/bin/ip"
+printf '#!/bin/sh\necho 1\n' > "$T/bin/getprop"
+chmod +x "$T/bin/"*
+echo 0 > "$T/net/rmnet_data2/statistics/rx_bytes"; echo 0 > "$T/net/rmnet_data2/statistics/tx_bytes"
+export PATH="$T/bin:$PATH" MASK="$T/mask" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" NRDUMP="$T/nrdump" \
+       ASB_STATE_FILE="$T/state" ASB_NET_SYS="$T/net" ASB_LTE_SETTLE_S=0 ASB_LTE_NONR_CHECKS=3
+L="$ROOT/runtime/asb_lte_screenoff.sh"
+NR_ON=11011111110000000001; NR_OFF=1011111110000000001
+NONR="$T/st/lte_light.nonr"; NRF="$T/st/lte_light.nr"; LP="$T/st/lte_light.pid"
+printf 'net_screen_off_lte=0\nnet_lte_light=1\n' > "$T/mod/config/governor.conf"
+printf 'screen=1\n' > "$T/state"
+sed '/^case "\$1" in$/,$d' "$L" > "$T/hdr.sh"
+absent() { sh -c '. "$1/hdr.sh"; _nr_absent' _ "$T"; }
+reset() { rm -f "$NONR" "$NRF" "$T/st/lte_screenoff.saved" "$NRDUMP"; }
+stopw() { p="$(cat "$LP" 2>/dev/null)"; [ -n "$p" ] && kill "$p" 2>/dev/null; rm -f "$LP"; }
+
+reset; echo "$NR_OFF" > "$MASK"
+absent || f "a SIM without 5G allowed was not read as no 5G"
+[ "$(cat "$NONR" 2>/dev/null)" = mask ] || f "no-5G reason: $(cat "$NONR" 2>/dev/null) (want mask)"
+sh "$L" screen_on; [ -f "$LP" ] && f "the watcher started on a SIM without 5G"
+[ "$(sh "$L" status | sed -n 's/^nonr=//p')" = mask ] || f "status does not say nonr=mask"
+echo "$NR_ON" > "$MASK"; export ASB_LTE_LIGHT_TICK_S=30
+sh "$L" screen_on; [ -f "$LP" ] || f "5G allowed again but the watcher stayed off"
+[ -f "$NONR" ] && f "the no-5G mark outlived 5G being allowed"
+stopw
+
+reset; echo "$NR_ON" > "$MASK"
+absent && f "first look without NR already said no 5G"
+absent && f "second look without NR already said no 5G"
+absent || f "three looks without NR did not say no 5G"
+case "$(cat "$NONR" 2>/dev/null)" in "never "[0-9]*) : ;; *) f "no-5G mark: $(cat "$NONR" 2>/dev/null)" ;; esac
+sh "$L" screen_on; [ -f "$LP" ] && f "the watcher started inside the week after no 5G was seen"
+echo "never 1000" > "$NONR"
+sh "$L" screen_on; [ -f "$LP" ] || f "a week later the watcher did not look again"
+stopw
+
+reset; echo "$NR_ON" > "$MASK"; echo "  mServiceState=... nrState=NOT_RESTRICTED ..." > "$NRDUMP"
+absent && f "an NR cell nearby read as no 5G"
+[ "$(cat "$NRF")" = seen ] || f "an NR cell was not remembered"
+rm -f "$NRDUMP"; absent; absent; absent && f "looks after 5G was once seen counted toward no 5G"
+
+reset; echo "$NR_OFF" > "$MASK"; echo "1|916481|light" > "$T/st/lte_screenoff.saved"
+absent && f "LTE held by our own record read as no 5G"
+[ -f "$NONR" ] && f "our own record wrote a no-5G mark"
+
+# End to end: the loop looks on its first mobile tick and stops itself.
+reset; echo "$NR_ON" > "$MASK"
+export ASB_LTE_LIGHT_TICK_S=1 ASB_LTE_NONR_CHECKS=1 ASB_LTE_NR_CHECK_TICKS=1
+sh "$L" screen_on; [ -f "$LP" ] || f "the watcher did not start with 5G allowed"
+i=0; while [ -f "$LP" ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i+1)); done
+[ -f "$LP" ] && f "the watcher kept running in a place without 5G"
+grep -q 'light: no 5G here (never)' "$T/st/lte_screenoff.log" 2>/dev/null || f "no log line for the stop: $(tail -n 2 "$T/st/lte_screenoff.log" 2>/dev/null)"
+[ "$(cat "$MASK")" = "$NR_ON" ] || f "the stop changed the network mask"
+
+# Action reads the mark in the status block and the life check.
+grep -q '\*nonr=mask\*|\*nonr=never\*) _f "       \$T_N_LTE_LIGHT_NONR"' "$ROOT/action.sh" || f "action status lost the no-5G line"
+grep -q 'lte_light.nonr \]; then _lc net nosup' "$ROOT/action.sh" || f "action life check counts no 5G as broken"
+for l in ar de es fr hy id it pt ru tr uk zh; do
+  grep -q '^T_N_LTE_LIGHT_NONR="' "$ROOT/runtime/i18n/action_$l.sh" || f "T_N_LTE_LIGHT_NONR missing: $l"
+done
+[ "$fail" = 0 ] && echo "PASS lte no 5g: a SIM or region without 5G stops the light watcher (Smart skips its 5G trial); 5G allowed again or a week later starts it"
+exit "$fail"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

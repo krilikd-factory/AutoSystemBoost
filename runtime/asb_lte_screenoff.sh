@@ -93,6 +93,15 @@ LIGHT_TICK_S="${ASB_LTE_LIGHT_TICK_S:-30}"
 # seconds, not minutes. Never slower than the normal tick (tests shorten that one).
 LIGHT_TICK_LTE_S="${ASB_LTE_LIGHT_TICK_LTE_S:-10}"
 [ "$LIGHT_TICK_LTE_S" -gt "$LIGHT_TICK_S" ] 2>/dev/null && LIGHT_TICK_LTE_S="$LIGHT_TICK_S"
+# No 5G here (14.12 Bugs: a region without 5G, no 5G item in the phone's settings): the watcher
+# had nothing to switch, yet Smart's lab kept testing "5G only when needed" with two identical
+# arms and never finished. NONR stops the watcher: "mask" when the SIM does not allow 5G,
+# "never <epoch>" after NONR_CHECKS looks with 5G allowed on mobile data never saw an NR cell.
+NONR="$STATE_DIR/lte_light.nonr"
+NRF="$STATE_DIR/lte_light.nr"                     # "seen", or the number of looks without NR
+NONR_CHECKS="${ASB_LTE_NONR_CHECKS:-12}"
+NR_CHECK_TICKS="${ASB_LTE_NR_CHECK_TICKS:-40}"      # one look per ~20 min of screen-on mobile data
+NONR_RETRY_S="${ASB_LTE_NONR_RETRY_S:-604800}"      # "never" is looked at again after a week
 LIGHT_LOW_TICKS="${ASB_LTE_LIGHT_LOW_TICKS:-6}"
 LIGHT_HOLD_S="${ASB_LTE_LIGHT_HOLD_S:-600}"
 LIGHT_HOLD_MAX_S="${ASB_LTE_LIGHT_HOLD_MAX_S:-2400}"
@@ -658,8 +667,24 @@ _light_bursts_note() {
   _lbursts=0
 }
 
+# 0 = no 5G here (NONR written). Looks only with 5G allowed by us (no record): while LTE is held
+# the modem shows no NR whatever the cell.
+_nr_absent() {
+  [ "$(cat "$NRF" 2>/dev/null)" = seen ] && return 1
+  [ -f "$SAVE" ] && return 1
+  _ns="$(_data_slot)" || _ns=d
+  _nm="$(_get_mask "$_ns")" && [ $(( _nm & NR_BIT )) -eq 0 ] && { echo mask > "$NONR"; return 0; }
+  if dumpsys telephony.registry 2>/dev/null | grep -qE 'nrState=(NOT_RESTRICTED|CONNECTED)|accessNetworkTechnology=NR|mDataNetworkType=20'; then
+    echo seen > "$NRF"; return 1
+  fi
+  _nc="$(cat "$NRF" 2>/dev/null)"; case "$_nc" in ''|*[!0-9]*) _nc=0 ;; esac
+  _nc=$(( _nc + 1 )); echo "$_nc" > "$NRF"
+  [ "$_nc" -ge "$NONR_CHECKS" ] || return 1
+  echo "never $(date +%s)" > "$NONR"; return 0
+}
+
 do_light_loop() {
-  _prev="$(_rmnet_kib)"; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0
+  _prev="$(_rmnet_kib)"; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0; _nrT=0
   while :; do
     _tk="$LIGHT_TICK_S"
     [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ] && _tk="$LIGHT_TICK_LTE_S"
@@ -677,6 +702,14 @@ do_light_loop() {
     _d=$(( _cur - _prev )); _prev="$_cur"
     [ "$_d" -lt 0 ] && _d=0           # an interface went away and its counters with it
     if ! _on_mobile; then _lowN=0; _busyN=0; _bhist=""; _highN=0; continue; fi
+    if [ "$_nrT" -le 0 ]; then
+      _nrT="$NR_CHECK_TICKS"
+      if _nr_absent; then
+        _log "light: no 5G here ($(cut -d' ' -f1 "$NONR" 2>/dev/null)) - watcher off, Smart skips its 5G trial"
+        break
+      fi
+    fi
+    _nrT=$(( _nrT - 1 ))
     if [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ] && [ "$(cat "$LABF" 2>/dev/null)" = nr ]; then
       do_restore
       _log "light: Smart lab block with 5G allowed - 5G back"
@@ -693,6 +726,16 @@ do_light_loop() {
 do_light_start() {
   [ "$(_cfg net_lte_light)" = "1" ] || return 0
   [ -f "$UNSUP" ] && return 0
+  if [ -f "$NONR" ]; then
+    _nw="$(cat "$NONR" 2>/dev/null)"
+    case "$_nw" in
+      mask) _ns="$(_data_slot)" || _ns=d
+            _nm="$(_get_mask "$_ns")" && [ $(( _nm & NR_BIT )) -ne 0 ] || return 0 ;;
+      *) _ne="${_nw#never }"; case "$_ne" in ''|*[!0-9]*) _ne=0 ;; esac
+         [ $(( $(date +%s) - _ne )) -ge "$NONR_RETRY_S" ] || return 0 ;;
+    esac
+    rm -f "$NONR" "$NRF" 2>/dev/null
+  fi
   if [ -f "$LPIDF" ]; then
     _lp="$(cat "$LPIDF" 2>/dev/null)"
     [ -n "$_lp" ] && kill -0 "$_lp" 2>/dev/null && return 0
@@ -756,6 +799,7 @@ case "$1" in
     printf 'light_watch=%s\n' "$([ -f "$LPIDF" ] && kill -0 "$(cat "$LPIDF" 2>/dev/null)" 2>/dev/null && echo 1 || echo 0)"
     printf 'pending=%s\n' "$([ -f "$PIDF" ] && echo 1 || echo 0)"
     printf 'unsupported=%s\n' "$([ -f "$UNSUP" ] && echo 1 || echo 0)"
+    printf 'nonr=%s\n' "$(cut -d' ' -f1 "$NONR" 2>/dev/null || echo 0)"
     printf 'last=%s\n' "$(tail -n 1 "$LOGF" 2>/dev/null | cut -d' ' -f3-)"
     _sa=0; _sr=0; _ss=0
     [ -f "$STATS" ] && IFS='|' read -r _sa _sr _ss < "$STATS"

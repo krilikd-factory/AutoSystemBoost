@@ -266,7 +266,10 @@ static void asb_un_tick(const asb_un_in_t *in) {
         if (in->bat_temp_dc > -300 && in->bat_temp_dc < 800) { g_un.rest_s += (float)dt; g_un.rest_dc_sum += (float)dt * (float)in->bat_temp_dc; }
     }
     g_un_prev_soc = (in->soc > 0 && !in->charging) ? in->soc : -1;
-    uint32_t why = g_un.why | g_un_ext_why;
+    /* UNW_HEAT follows A7's verdict instead of latching: A7 keeps its heat day only until a reboot,
+     * and a latched bit outlived it (owner log 14.12: a false hot day from before the test60 fix
+     * held every experiment until midnight while A7 already said "hot day 0"). */
+    uint32_t why = (g_un.why & ~(uint32_t)UNW_HEAT) | g_un_ext_why;
     if (g_un.norm_days >= ASB_UN_NORM_DAYS && g_un.norm_offdrain_x100 > 0.0f && g_un.off_s >= ASB_UN_OFF_MIN_S &&
         g_un.off_pts >= ASB_UN_OFF_MIN_PTS && g_un.off_pts * 3600.0f * 100.0f / g_un.off_s >= ASB_UN_X_NORM * g_un.norm_offdrain_x100)
         why |= UNW_OFFDRAIN;

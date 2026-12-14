@@ -14,7 +14,7 @@ ASB_TIMEOUT="! انتهى الوقت (10 ثوانٍ). تم إلغاء التثب
 ASB_HELP="VOL+ = تفعيل  |  VOL- = تخطي  |  مهلة 10 ثوانٍ = إلغاء"
 
 # fix330: presentation only. Numeric IDs and installation behavior stay unchanged.
-ASB_MENU_AUDIO=" 1) 🎧 الصوت — HAL، برامج الترميز، المؤثرات، المزج"
+ASB_MENU_AUDIO=" 1) 🎵 الصوت — HAL، برامج الترميز، المؤثرات، المزج"
 ASB_MENU_BT=" 2) 🔗 Bluetooth — A2DP وLE Audio وبرامج الترميز"
 ASB_MENU_CAMERA=" 3) 📷 الكاميرا — ضبط الصور والفيديو"
 ASB_MENU_CPU=" 4) ⚙️ CPU — المجدول والترددات"

@@ -846,7 +846,7 @@ grep -Fqx "# CONFIG_SHAPE=$shape" "$CONF" || fail 'governor.conf shape is stale'
 grep -Fqx "# CONFIG_SHAPE=$shape" "$SHIPPED" || fail 'shipped config shape is stale'
 schema="$(grep -m1 'echo [0-9]* > /data/adb/asb/config_schema' "$ROOT/common/install.sh" \
   | grep -oE 'echo [0-9]+' | grep -oE '[0-9]+')"
-[ "$schema" = 5 ] || fail "config schema changed unexpectedly: $schema"
+[ "$schema" = 6 ] || fail "config schema changed unexpectedly: $schema"
 
 mkdir "$TMP/stale"
 cp -R "$ROOT/." "$TMP/stale/"
@@ -893,9 +893,9 @@ cp "$REG" "$TMP/stale/config/key_ownership.tsv"
   cat "$TMP/after.log" >&2
   fail 'three coherent metadata files did not repair the stale fixture'
 }
-need "$TMP/after.log" 'config shape matches the recorded fingerprint (schema 5)' 'schema 5 coherence was not reported'
+need "$TMP/after.log" 'config shape matches the recorded fingerprint (schema 6)' 'schema 6 coherence was not reported'
 need "$TMP/after.log" 'Lint: ❌ 0 errors  ⚠️  0 warnings' 'corrected fixture is not lint-clean'
-echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 331-key configs, shape 936b1b152739/schema 5, exact stale-CI failure and three-file repair'
+echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 331-key configs, shape 936b1b152739/schema 6, exact stale-CI failure and three-file repair'
 )
 
 t_config_restore_outcome_runtime() (
@@ -7469,6 +7469,9 @@ net_wifi_leave=1
 audio_profile=eq_friendly
 sustained_temp_enter=63
 smart_battery_bias=600
+smart_bg_apps=2
+smart_doze=0
+smart_trust=0
 EOF
 printf 'smart\n' > "$STATE/current_profile.bak"
 printf 'smart-session-payload\n' > "$STATE/config_profiles/user.smart/manifest"
@@ -7506,7 +7509,11 @@ need_line "$MODPATH/config/governor.conf" 'sustained_temp_enter=63'
 # Smart V8 stage 5 (schema 5): the old manual lean moves onto the goal slider - 600 is the autonomy end
 need_line "$MODPATH/config/governor.conf" 'smart_goal=100'
 ! grep -q '^smart_battery_bias=' "$MODPATH/config/governor.conf" || fail 'the old smart_battery_bias key was carried over'
-need_line "$STATE/config_schema" '5'
+# Schema 6 (owner 14.12): the former default Ask becomes Autopilot and trust turns on; Off stays Off.
+need_line "$MODPATH/config/governor.conf" 'smart_bg_apps=3'
+need_line "$MODPATH/config/governor.conf" 'smart_doze=0'
+need_line "$MODPATH/config/governor.conf" 'smart_trust=1'
+need_line "$STATE/config_schema" '6'
 need_line "$MODPATH/current_profile" 'smart'
 need_line "$MODPATH/module.prop" 'description=[Smart Mode 🤖 active ✅]'
 # Exercise the exact installer description writer for every preserved profile. This is

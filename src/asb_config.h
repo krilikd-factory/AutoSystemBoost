@@ -222,13 +222,13 @@ typedef struct {
     /* Smart V8 stage 4: authority per lever class, 0 off, 1 report, 2 ask, 3 autopilot. A new class
      * reports for its first 14 days whatever the level (runtime/asb_smart_authority.sh keeps the count). */
     int   smart_refresh;             /* R1: refresh ceiling per app and kind of use (default 3, autopilot) */
-    int   smart_bg_apps;             /* R5: restricting background apps (default 2, ask) */
-    int   smart_doze;                /* R6: Doze by the learned night (default 2, ask) */
+    int   smart_bg_apps;             /* R5: restricting background apps (default 3, autopilot) */
+    int   smart_doze;                /* R6: Doze by the learned night (default 3, autopilot) */
     int   smart_radio;               /* R8: Wi-Fi and radio by situation (report only in this stage: 0..1) */
-    int   smart_charge_wake;         /* R9: charge to the learned wake time (default 2, ask) */
-    int   smart_quiet_night;         /* A4: the quiet night recipe (default 2, ask) */
+    int   smart_charge_wake;         /* R9: charge to the learned wake time (default 3, autopilot) */
+    int   smart_quiet_night;         /* A4: the quiet night recipe (default 3, autopilot) */
     int   smart_daily_changes;       /* G4: automatic changes per 24 h (default 2, 0..10) */
-    int   smart_trust;               /* full trust: read by the shell desk only (default 0) */
+    int   smart_trust;               /* full trust: read by the shell desk only (default 1) */
     int   smart_microwake;           /* 1=Smart learns short night wakes and keeps the night radio mode through them */
     int   smart_smooth;              /* 1=Smart reads per-app janky frames and tests more headroom where they pile up */
     int   smart_cold_guard;          /* 1=Smart leans to lower peaks with a cold pack (<5 C) under 40 % */
@@ -266,8 +266,8 @@ typedef struct {
     char  smart_last_until[8];        /* A3: the user's goal "last until HH:MM", "off" */
     /* Smart V8 stage 6: lever classes of the authority desk, 0 off, 1 report, 2 ask, 3 autopilot */
     int   smart_thermal_point;        /* A6/R10: the sustainable point per game (3: report 14 days, then autopilot) */
-    int   smart_zram_recomp;          /* T6: night zram recompression, KRILIKD only (2) */
-    int   smart_cached_procs;         /* T7: cached processes by RAM size (2) */
+    int   smart_zram_recomp;          /* T6: night zram recompression, KRILIKD only (3) */
+    int   smart_cached_procs;         /* T7: cached processes by RAM size (3) */
     int   smart_warm_start;           /* T10: warm start by the next-app prediction (3) */
     int   last_until_min;             /* ... in minutes of the day, -1 off (internal) */
     int   smart_debug_log;            /* extra logging for alpha, default 0 */
@@ -451,13 +451,13 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->smart_background             = 1;
     snprintf(c->smart_ws_pins, sizeof(c->smart_ws_pins), "%s", "none");
     c->smart_refresh                = 3;
-    c->smart_bg_apps                = 2;
-    c->smart_doze                   = 2;
+    c->smart_bg_apps                = 3;
+    c->smart_doze                   = 3;
     c->smart_radio                  = 1;
-    c->smart_charge_wake            = 2;
-    c->smart_quiet_night            = 2;
+    c->smart_charge_wake            = 3;
+    c->smart_quiet_night            = 3;
     c->smart_daily_changes          = 2;
-    c->smart_trust                  = 0;
+    c->smart_trust                  = 1;
     c->smart_microwake              = 1;
     c->smart_smooth                 = 1;
     c->smart_cold_guard             = 1;
@@ -485,13 +485,13 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->goal_key_seen                = 0;
     c->legacy_bias                  = -1;
     c->smart_proof                  = 1;
-    c->smart_unusual                = 2;
-    c->smart_morning                = 2;
+    c->smart_unusual                = 3;
+    c->smart_morning                = 3;
     snprintf(c->smart_last_until, sizeof(c->smart_last_until), "%s", "off");
     c->last_until_min               = -1;
     c->smart_thermal_point          = 3;
-    c->smart_zram_recomp            = 2;
-    c->smart_cached_procs           = 2;
+    c->smart_zram_recomp            = 3;
+    c->smart_cached_procs           = 3;
     c->smart_warm_start             = 3;
     c->smart_debug_log              = 0;
     c->zygisk_enabled               = 0;
