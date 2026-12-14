@@ -6111,8 +6111,6 @@
   "pd_heat_1": "leichte Drosselung",
   "pd_heat_2": "mittlere Drosselung",
   "pd_heat_3": "starke Drosselung",
-  "pd_levers": "Hebel von Smart",
-  "pd_levers_line": "{report} nur Bericht · {ask} fragen zuerst · {auto} Autopilot",
   "pd_pending": "Warten auf deine Antwort",
   "pd_open_smartlog": "Was Smart geändert hat",
   "pd_more": "Mehr",

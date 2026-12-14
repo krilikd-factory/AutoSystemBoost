@@ -6111,8 +6111,6 @@
   "pd_heat_1": "轻度降频",
   "pd_heat_2": "中度降频",
   "pd_heat_3": "强度降频",
-  "pd_levers": "Smart 的调节项",
-  "pd_levers_line": "{report} 仅报告 · {ask} 先询问 · {auto} 自动执行",
   "pd_pending": "等待你的答复",
   "pd_open_smartlog": "Smart 改了什么",
   "pd_more": "更多",

@@ -6111,8 +6111,6 @@
   "pd_heat_1": "hafif kısma",
   "pd_heat_2": "orta kısma",
   "pd_heat_3": "güçlü kısma",
-  "pd_levers": "Smart'ın kolları",
-  "pd_levers_line": "{report} yalnızca rapor · {ask} önce sorar · {auto} otomatik pilotta",
   "pd_pending": "Yanıtınızı bekliyor",
   "pd_open_smartlog": "Smart neyi değiştirdi",
   "pd_more": "Daha fazla",
