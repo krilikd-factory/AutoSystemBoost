@@ -131,6 +131,15 @@ _zygisk_sync_done() {
   rm -f "$POLICY.rollback.tmp" "$CLASSES.rollback.tmp" 2>/dev/null
 }
 
+# Contract C-A (KriZygisk v4.1): while ASB's own zygisk/dormant exists, KriZygisk does not load
+# ASB's library into apps; other providers ignore the file. Only with no policy and no
+# screenshot selection; every active write removes it first, so a feature never stays asleep.
+_zygisk_dormant() {
+  if [ "$1" = 0 ]; then rm -f "$ZMOD/dormant" 2>/dev/null
+  elif [ -d "$ZMOD" ] && [ ! -e "$ZMOD/screenshot.policy" ] && [ ! -e "$ZMOD/dormant" ]; then true 2>/dev/null > "$ZMOD/dormant"; fi
+  return 0
+}
+
 _zygisk_sync() {
   _s_en="$(_zygisk_cfg zygisk_enabled)"
   # Republish only an existing screenshot selection. Its helper withdraws the
@@ -162,10 +171,12 @@ _zygisk_sync() {
       return 1
     fi
     _zygisk_sync_done
+    _zygisk_dormant 1
     echo 'policy=absent'
     return 0
   fi
   [ -d "${POLICY%/*}" ] || { _zygisk_sync_done; echo 'policy=unavailable'; return 1; }
+  _zygisk_dormant 0
   _s_gen="$(date +%s 2>/dev/null)"
   case "$_s_gen" in ''|*[!0-9]*) _s_gen=1 ;; esac
   # test39: before the clock is set (post-fs-data) date reads January 1970 - an owner's policy
