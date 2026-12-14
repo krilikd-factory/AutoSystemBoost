@@ -243,7 +243,7 @@ case "${1:-status}" in
     _qk="$(_quiet_node_ok)" && _qk=ok
     _qt="$(awk -F'|' -v fp="$(_fp)" '$1=="quiet" && $4==fp {print $2}' "$TESTS" 2>/dev/null)"
     _ql="-"; [ -f "$QL" ] && _ql="$(cut -d'|' -f2 "$QL")"
-    echo "node=${_qk%%|*}|test=${_qt:-none}|held=$([ -f "$QL" ] && echo 1 || echo 0)|limit=$_ql|readback=$(_rd "$QN")"
+    echo "node=${_qk%%"|"*}|test=${_qt:-none}|held=$([ -f "$QL" ] && echo 1 || echo 0)|limit=$_ql|readback=$(_rd "$QN")"
     exit 0 ;;
   tick)
     [ -f "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ] && { _pause_release; _quiet_release; exit 0; }

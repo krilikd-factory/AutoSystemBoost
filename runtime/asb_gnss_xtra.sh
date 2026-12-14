@@ -164,6 +164,8 @@ _boot() {
     _log "boot: the last boot with the bind did not complete; skipped (fused)"
     return 0
   fi
+  # The fuse skips one boot only; left in place, status said "fused" while this boot bound again.
+  rm -f "$D/fused"
   [ -f "$_t" ] || { true > "$D/stale"; _log "boot: $_t missing; skipped"; return 0; }
   _cur="$(_xval "$_t")"
   [ "$_cur" = "$_n" ] && { _log "boot: $_t already says $_n"; return 0; }
@@ -188,7 +190,18 @@ case "${1:-status}" in
   apply) _apply ;;
   undo) _undo ;;
   boot) _boot ;;
-  booted) rm -f "$PEND" 2>/dev/null ;;
+  booted)
+    # PEND survives only a bind that showed; with no bind this boot, stock is the honest read.
+    _bd=0; [ -f "$PEND" ] && _bd=1
+    rm -f "$PEND" 2>/dev/null
+    # A later mount layer (metamodule, KernelSU module mounts) can cover the post-fs-data bind;
+    # read the file the way the GNSS HAL sees it (init's namespace) so the log says so.
+    _t="$(_sv target)"
+    if [ "$_bd" = 1 ] && [ "$(_sv on)" = 1 ] && [ -f "$_t" ]; then
+      _v="$( { [ -z "$R" ] && nsenter -t 1 -m -- cat "$_t" 2>/dev/null || cat "$_t" 2>/dev/null; } \
+        | sed -n 's/^[[:space:]]*XTRA_CA_PATH[[:space:]]*=[[:space:]]*//p' | head -n 1 | _clean)"
+      [ "$_v" = "$(_sv new)" ] || _log "booted: bind over $_t not in front after boot (another mount layer covers it); the GNSS stack reads XTRA_CA_PATH=${_v:-nothing}"
+    fi ;;
   fixfile)
     [ -n "${2:-}" ] && [ -f "$STATE" ] || exit 0
     if [ "$(_sv on)" = 1 ]; then _swap "$2" "$(_sv orig)" "$(_sv new)"; else _swap "$2" "$(_sv new)" "$(_sv orig)"; fi ;;

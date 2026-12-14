@@ -2198,27 +2198,40 @@ asb_bg_bucket_demote_idle() {   # <pkg> <bucket>
 }
 
 asb_bg_trim_apply_memcg() {
-  [ -d /sys/fs/cgroup ] || return 0
+  local _cg="${ASB_CGROUP_ROOT:-/sys/fs/cgroup}"
+  [ -d "$_cg" ] || return 0
   command -v asb_pkg_uid >/dev/null 2>&1 || . "$MODDIR/runtime/asb_procstate.sh" 2>/dev/null || return 0
-  [ -e /sys/fs/cgroup/cgroup.controllers ] || return 0
+  [ -e "$_cg/cgroup.controllers" ] || return 0
 
-  local _pkg _uid _path
+  # Android 15+ memcg v2 keeps per-app groups under apps/ (apps/uid_N/pid_M), not at the root.
+  local _pkg _uid _path _r _n=0
   for _pkg in $_BG_TRIM_NEVER $_BG_TRIM_MESSENGER; do
     _uid=$(asb_pkg_uid "$_pkg")
     case "$_uid" in ''|*[!0-9]*) continue ;; esac
-    _path=/sys/fs/cgroup/uid_${_uid}
-    [ -d "$_path" ] || continue
-    [ -w "$_path/memory.low" ] && echo 67108864 > "$_path/memory.low" 2>/dev/null
+    _path=""
+    for _r in "$_cg" "$_cg/apps"; do
+      [ -e "$_r/uid_${_uid}/memory.low" ] && { _path=$_r/uid_${_uid}; break; }
+    done
+    [ -n "$_path" ] || continue
+    [ -w "$_path/memory.low" ] && echo 67108864 > "$_path/memory.low" 2>/dev/null \
+      && [ "$_path" = "$_cg/apps/uid_${_uid}" ] && _n=$((_n + 1))
   done
+  # A child's memory.low is capped by its parent's protection, and apps/ ships 0: without
+  # this the children's 64 MB protect nothing. A value someone else set is left alone.
+  if [ "$_n" -gt 0 ] && [ -w "$_cg/apps/memory.low" ] && [ "$(cat "$_cg/apps/memory.low" 2>/dev/null)" = 0 ]; then
+    echo $((_n * 67108864)) > "$_cg/apps/memory.low" 2>/dev/null
+  fi
 
   # The 256 MB ceiling caps the app whether or not it is on screen - a reel feed held
   # under it reclaims constantly while the user scrolls. Aggressive only; safe keeps the
   # memory.low protection above and nothing else.
+  # The apps/ tree never had this cap; reaching it now would switch it on for every aggressive
+  # user at once, so it stays on the old root until it is its own opt-in.
   [ "${_bg_level:-safe}" = aggressive ] || return 0
   for _pkg in $_BG_TRIM_HEAVY; do
     _uid=$(asb_pkg_uid "$_pkg")
     case "$_uid" in ''|*[!0-9]*) continue ;; esac
-    _path=/sys/fs/cgroup/uid_${_uid}
+    _path=$_cg/uid_${_uid}
     [ -d "$_path" ] || continue
     [ -w "$_path/memory.high" ] && echo 268435456 > "$_path/memory.high" 2>/dev/null
   done

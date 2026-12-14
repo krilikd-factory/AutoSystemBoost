@@ -8012,8 +8012,11 @@ static void asb_fg_classify_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
         }
         /* The heat inference, one-to-one with Smart's: an unlisted game looks like a
          * hot die plus a busy GPU. The camera is not a game (fix120), a media app is
-         * not either, and the boot grace keeps early boot storms out. */
-        if (g_smart_rt.app_hint < ASB_APP_GAMING && fsm && m->misc.screen_on) {
+         * not either, and the boot grace keeps early boot storms out. A package the table
+         * already names as not-a-game (LIGHT, root UI, app store) never infers GAMING: the
+         * inferred hint bypassed the thermal game table's never_game guard (14.12 diag). */
+        if (g_smart_rt.app_hint < ASB_APP_GAMING && fsm && m->misc.screen_on &&
+            !asb_th_never_game(g_smart_rt.app_pkg_cached)) {
             int fresh_pkg = (pst == ASB_PKG_OK);
             int boot_grace = (g_gov_start_ts > 0 &&
                               (long)(now - g_gov_start_ts) < 180);
@@ -8190,7 +8193,8 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
                 else g_smart_rt.app_hint = ASB_APP_LIGHT;
             }
             if (g_smart_rt.app_hint < ASB_APP_GAMING &&
-                m->misc.screen_on && fsm) {
+                m->misc.screen_on && fsm &&
+                !asb_th_never_game(g_smart_rt.app_pkg_cached)) {   /* see the twin above */
                 int fresh_pkg = (pst == ASB_PKG_OK);
                 /*
                  * Boot grace.

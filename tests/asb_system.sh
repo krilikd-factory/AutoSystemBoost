@@ -8715,6 +8715,11 @@ grep -q '^BALANCED_CPU_MIN_LITTLE=600000$' "$T/synthesized.env" || fail "MIN did
 for _p in BATTERY BALANCED PERFORMANCE; do
   for _s in LITTLE BIG; do range_ok "$_p" "$_s" || fail "OPP-snapped $_p/$_s range is inverted"; done
 done
+# The floored x10000 ratio (4603) lands 64 kHz under the OP15 step it was taken from.
+printf '%s\n' 3628800 1670400 1555200 787200 > "$T/cpufreq/policy0/scaling_available_frequencies"
+sed -i 's/^cpu_policy0_hwmax=.*/cpu_policy0_hwmax=3628800/' "$T/device_caps.env"
+ASB_CPUFREQ_ROOT="$T/cpufreq" sh "$T/synthesize.sh" >/dev/null
+grep -q '^BATTERY_CPU_MAX_LITTLE=1670400$' "$T/synthesized.env" || fail "floored ratio dropped the reference OPP step"
 cat > "$T/device_caps.env" <<'X'
 cpu_policy_count=1
 cpu_policy_list=0
@@ -13957,6 +13962,70 @@ grep -qx 'pkg=com.app.gamma' "$Z/mod/zygisk/policy" && [ "$(sed -n 's/^gen=//p' 
 echo "PASS asbdiag zygisk ack / lsposed honest: a policy rewritten after the companion's last report, or loaded with no start since, is not 'pending'; a companion that reported later and kept an old policy still is; a reorder of the automatic allowlist keeps the policy and its generation while a new app still reaches it; LSPosed changes whose scope came back are not called active"
 )
 
+t_asbdiag_net_readback_runtime() (
+# Runtime (OP15 test59 diag, 14.12): an "ok" network verdict printed the wanted value as live
+# (net_congestion_wifi "live cubic" with Wi-Fi off, wifi_country never read), and net_rps
+# credited the modem's own rmnet masks to ASB. The REAL blocks run on fixtures.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# /tmp/x/net/<if> keeps the interface at the cut -d/ -f5 field the diag reads.
+T="$(mktemp -d /tmp/asbnr.XXXXXX)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL asbdiag net readback: $*" >&2; exit 1; }
+D="$ROOT/tools/asb_diag.sh"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
+{ cat <<'STUB'
+P() { printf "%s\n" "$1"; }; NOTE() { P "  (i) $1"; }; OFF() { P "  [OFF] $1"; }
+V() { [ "$3" = "$2" ] && P "  [PASS] $1 want=$2 live=$3" || P "  [FAIL] $1 want=$2 live=$3"; }
+cfg() { sed -n "s/^$1=//p" "$T/conf" | tail -1; }
+ip() { cat "$T/routes"; }
+tc() { cat "$T/tc_$4" 2>/dev/null; }
+cmd() { cat "$T/cc_code" 2>/dev/null; }
+CONF="$T/conf"
+STUB
+  sed -n '/^_rps_want=/,/^if \[ -n "\$_txq_want" \]/p' "$D" | sed '$d'
+  sed -n '/^_nvf="\/data\/adb\/asb\/net_apply_result"$/,/^fi$/p' "$D"
+} | sed -e "s#/data/adb/asb/#\$T/#g" -e "s#/proc/sys/net/ipv4/tcp_congestion_control#\$T/gcc#g" \
+        -e "s#/proc/sys/net/core/default_qdisc#\$T/gdq#g" -e "s#/sys/class/net#\$T/net#g" -e "s#/system/bin/ip#\$T/none#g" > "$T/nr.sh"
+grep -q 'mobile links left to the platform:\$_rps_mob' "$T/nr.sh" && tail -1 "$T/nr.sh" | grep -qx fi || fail "extraction"
+run() { _o=""; for sh in bash dash "busybox sh"; do command -v ${sh%% *} >/dev/null 2>&1 || continue
+  _r="$(T="$T" $sh "$T/nr.sh" 2>&1)"; [ -z "$_o" ] || [ "$_o" = "$_r" ] || fail "$sh differs: $_r"; _o="$_r"; done; printf '%s\n' "$_o"; }
+printf 'net_rps=little\nnet_congestion=bbr\nnet_qdisc=fq_codel\nnet_congestion_wifi=cubic\nnet_congestion_mobile=bbr\nnet_qdisc_wifi=fq_codel\nnet_qdisc_mobile=fq_codel\nwifi_country=CR\nnet_mtu_probing=1\n' > "$T/conf"
+printf 'net_congestion=ok\nnet_qdisc=ok\nnet_congestion_wifi=ok\nnet_congestion_mobile=ok\nnet_qdisc_wifi=ok\nnet_qdisc_mobile=ok\nwifi_country=ok\nnet_mtu_probing=ok\n' > "$T/net_apply_result"
+echo bbr > "$T/gcc"; echo fq_codel > "$T/gdq"
+for i in rmnet_data0 rmnet_ipa0 wlan0 lo; do mkdir -p "$T/net/$i/queues/rx-0"; echo 0f > "$T/net/$i/queues/rx-0/rps_cpus"; done
+# 1. Mobile only, no Wi-Fi route, the driver silent: nothing Wi-Fi is PASS, mobile is read back.
+printf 'default via 10.0.0.1 dev rmnet_data2 table 1012 proto static mtu 1500 congctl bbr\n' > "$T/routes"
+printf 'qdisc mq 0: root\nqdisc fq_codel 0: parent :1 limit 10240p\n' > "$T/tc_rmnet_data2"
+o="$(run)"
+printf '%s\n' "$o" | grep -qx '  (i) net_rps=little - live on: wlan0' || fail "rps credits the modem: $o"
+printf '%s\n' "$o" | grep -qx '  (i)   mobile links left to the platform: rmnet_data0 rmnet_ipa0' || fail "rps mobile line: $o"
+printf '%s\n' "$o" | grep -qx '  \[PASS\]   net_congestion want=bbr live=bbr' || fail "global congestion: $o"
+printf '%s\n' "$o" | grep -qx '  \[PASS\]   net_qdisc want=fq_codel live=fq_codel' || fail "global qdisc: $o"
+printf '%s\n' "$o" | grep -qx '  (i) net_congestion_wifi = cubic - applied on the last link; no Wi-Fi route now to read back' || fail "wifi congestion without a route: $o"
+printf '%s\n' "$o" | grep -qx '  (i) net_qdisc_wifi = fq_codel - applied on the last link; no Wi-Fi route now to read back' || fail "wifi qdisc without a route: $o"
+printf '%s\n' "$o" | grep -qx '  \[PASS\]   net_congestion_mobile want=bbr live=bbr' || fail "mobile congestion: $o"
+printf '%s\n' "$o" | grep -qx '  \[PASS\]   net_qdisc_mobile want=fq_codel live=fq_codel' || fail "mobile qdisc under mq: $o"
+printf '%s\n' "$o" | grep -qx '  (i) wifi_country = CR - applied on the last link; the Wi-Fi driver did not answer to read back' || fail "country unread: $o"
+printf '%s\n' "$o" | grep -q 'PASS.*wifi' && fail "a Wi-Fi key PASSed with no Wi-Fi: $o"
+printf '%s\n' "$o" | grep -qx '  \[PASS\]   net_mtu_probing want=1 live=1' || fail "a global key without a readback lost its PASS: $o"
+# 2. Wi-Fi up: a route without congctl runs the global algorithm; a reset country is a FAIL.
+printf 'default via 192.168.1.1 dev wlan0 table 1030 proto static\n' > "$T/routes"
+printf 'qdisc fq 0: root refcnt 2\n' > "$T/tc_wlan0"; echo US > "$T/cc_code"
+o="$(run)"
+printf '%s\n' "$o" | grep -qx '  \[FAIL\]   net_congestion_wifi want=cubic live=bbr' || fail "wifi congestion read back: $o"
+printf '%s\n' "$o" | grep -qx '  (i) net_qdisc_wifi = fq_codel - live fq on wlan0: the apply.s fallback (the kernel refused fq_codel)' || fail "fq fallback: $o"
+printf '%s\n' "$o" | grep -qx '  \[FAIL\]   wifi_country want=CR live=US' || fail "country read back: $o"
+# 3. No cellular RPS: the verdict looks at non-cellular links only.
+echo 0 > "$T/net/wlan0/queues/rx-0/rps_cpus"
+run | grep -qx '  (i) net_rps=little - requested but NO interface has a non-zero rps_cpus' || fail "rps verdict counted the modem: $(run)"
+# 4. No per-route congctl, Wi-Fi active: the global switch serves Wi-Fi; mobile differing is a NOTE, not a FAIL.
+printf 'default via 192.168.1.1 dev wlan0 table 1030 proto static\ndefault via 10.0.0.1 dev rmnet_data2 table 1012 proto static\n' > "$T/routes"
+echo cubic > "$T/gcc"; o="$(run)"
+printf '%s\n' "$o" | grep -qx '  \[PASS\]   net_congestion_wifi want=cubic live=cubic' || fail "active link via global: $o"
+printf '%s\n' "$o" | grep -qx '  (i) net_congestion_mobile = bbr - global cubic on rmnet_data2, not the active link (no per-route congctl; the global switch follows the active link)' || fail "inactive link without congctl: $o"
+echo "PASS asbdiag net readback: ok verdicts read the live value back (NOTE with no link), cellular RPS masks left to the platform"
+)
+
 t_asbdiag_layout_and_reasons_runtime() (
 # Runtime (OP15 test58): section 8a printed the notification-fix helper raw (version=,
 # findings=, selected=, row|...) under an 11-name header for 12-field rows; section 6 printed
@@ -14017,6 +14086,9 @@ st 3648000 1 0; each pc.sh | grep -q 'lifted by the unlock lift in force now (79
 st 4608000 0 1; each pc.sh | grep -q 'lifted by the HEAVY prime escape burst in force now (100% of hardware max)' || fail "0b: escape: $(each pc.sh)"
 st 1843200 0 0; each pc.sh | grep -q 'prime ceiling: 1843200 kHz written - profile asked 1497600, lifted to the race-to-idle floor (40% of hardware max); profile 1497600$' || fail "0b: floor: $(each pc.sh)"
 st 1497600 0 0; each pc.sh | grep -q 'prime ceiling: 1497600 kHz (profile 1497600) - set by profile$' || fail "0b: unlifted: $(each pc.sh)"
+# OP15 prime has no 1843200 step: the writer snaps the 40 % floor up to 1862400.
+echo '1036800 1497600 1747200 1862400 2342400 3014400 3648000 4608000' > "$T/cpufreq/policy7/scaling_available_frequencies"
+st 1862400 0 0; each pc.sh | grep -q 'prime ceiling: 1862400 kHz written - profile asked 1497600, lifted to the race-to-idle floor (40% of hardware max)' || fail "0b: floor between steps: $(each pc.sh)"
 # --- 5a2: a session with nothing the governor banks is not "expected by now".
 awk '/^  # The last banked session beside the bucket average\./ { f = 1 } f { print } f && /NOTE "last banked session: max/ { g = 1; next } g && /^  fi$/ { exit }' "$D" \
   | sed -e "s#/dev/.asb/state#\$T/state#g" > "$T/bk.sh"
@@ -14030,7 +14102,14 @@ printf 'ses_last_temp=0\ngovernor_uptime_s=1792\n' > "$T/state"
 each bk.sh | grep -q 'expected one by now' || fail "5a2: an older governor without the counters was excused: $(each bk.sh)"
 printf 'ses_last_temp=0\ngovernor_uptime_s=600\nses_t_heavy=0\nses_sustained=0\nbat_deep_idle=0\n' > "$T/state"
 each bk.sh | grep -q 'none yet (governor up 600s; first bank needs ~20 min)$' || fail "5a2: early: $(each bk.sh)"
-echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank"
+# --- resident memory: toybox ps prints the governor's ARGS as a bare "asb".
+{ printf '%s\n' '_gov_pid=4242' 'ps() { printf "%s\n" "PID PPID ARGS" "4242 1 asb" "4300 1 sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_video.sh watch" "4400 1 asb_other_tool"; }'
+  awk '/^# What ASB itself costs in memory/ { f = 1 } f { print } f && /no resident ASB process found"$/ { g = 1; next } g && /^fi$/ { exit }' "$D"; } > "$T/rm.sh"
+tail -1 "$T/rm.sh" | grep -qx fi || fail "extraction (resident memory)"
+o="$(each rm.sh)"
+printf '%s\n' "$o" | grep -q 'ASB resident memory: 2 processes, PSS 0.0 MB:.* governor 0.0 MB' && printf '%s\n' "$o" | grep -q 'asb_ltpo_video.sh 0.0 MB' \
+  || fail "resident memory: governor missing: $o"
+echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"
 )
 
 t_asbdiag_evolution_plan_runtime() (
