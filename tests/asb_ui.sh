@@ -930,7 +930,10 @@ async function load(p, o, drop) { await p.evaluate(v => { window.__bt = v; retur
   // A request while the read is out: one trailing read, not a queue.
   await p.evaluate(() => { btCodecLiveLoad(0); btCodecLiveLoad(0); btCodecLiveLoad(0); });
   chk(await reads(p) === 1, 'parallel requests started more reads');
-  await p.evaluate(f => { window.__bt = f; window.__btq.shift()(0, f); }, kv(F)); await p.waitForTimeout(80);
+  await p.evaluate(f => { window.__bt = f; window.__btq.shift()(0, f); }, kv(F));
+  // Poll, not a fixed 80 ms: a slow CI runner started the trailing read later (test61 run).
+  await p.waitForFunction(() => __cmds.filter(c => /asb_bt_codec\.sh status/.test(c)).length >= 2, null, { timeout: 3000 }).catch(() => {});
+  await p.waitForTimeout(80);
   chk(await reads(p) === 2, 'no single trailing read: ' + await reads(p));
   await p.evaluate(f => { window.__btDefer = false; while (window.__btq.length) window.__btq.shift()(0, f); }, kv(F)); await p.waitForTimeout(80);
   chk(await reads(p) === 2, 'the trailing read repeated');
