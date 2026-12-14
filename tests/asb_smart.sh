@@ -4143,6 +4143,7 @@ cat > "$T/bin/mount" <<'X'
 [ "$1" = --bind ] || exit 1
 p="$2"; t="$3"
 echo "$t" >> "$CALLS"
+[ -f "$t.nomi" ] && exit 0
 [ -f "$t.stuck" ] && { echo "1 1 0:1 / $t rw - overlay KSU rw" >> "$MI"; exit 0; }
 if [ -f "$t.shadow" ]; then echo "1 1 0:1 / $t rw - overlay KSU rw" >> "$MI"; exit 0; fi
 cp "$t" "$t.under.$(grep -c " $t " "$MI")"
@@ -4264,6 +4265,25 @@ grep -q "target=$T/odm/camera/vb result=missing" "$T/log" || f "missing payload 
 st="$(sh "$S" status)"
 echo "$st" | grep "$T/odm/camera/vb state=live" >/dev/null || f "status: vb should be live: $st"
 echo "$st" | grep "$T/odm/camera/zz state=NOT_LIVE mounted=yes" >/dev/null || f "status: zz should be NOT_LIVE: $st"
+
+# 14.12 (NoMount): a camera file that already reads the payload with no mount of ours is pinned
+# by our own bind, without a camera restart; a bind that does not land on the path is undone.
+echo '{ "a": 2 }' > "$T/odm/etc/camera/pin"; cp "$T/odm/etc/camera/pin" "$T/p/odm/etc/camera/pin"
+echo "$T/odm/etc/camera/pin|$T/p/odm/etc/camera/pin" > "$T/man"
+true > "$T/calls"; true > "$T/props"; true > "$T/log"
+ASB_ODM_MODDIR="$T/none" ASB_ODM_RESTART_CAM=1 sh "$S" apply camera
+grep -q "target=$T/odm/etc/camera/pin result=pinned" "$T/log" || f "unmounted camera match not pinned: $(cat "$T/log")"
+[ "$(grep -c "$T/odm/etc/camera/pin" "$T/calls")" = 1 ] || f "pin did not bind exactly once: $(cat "$T/calls")"
+[ -s "$T/props" ] && f "pinning identical bytes restarted the camera stack"
+true > "$T/calls"; ASB_ODM_MODDIR="$T/none" sh "$S" apply camera
+[ -s "$T/calls" ] && f "pinned file bound again"
+grep -v " $T/odm/etc/camera/pin " "$T/mi" > "$T/mi.n"; mv "$T/mi.n" "$T/mi"; touch "$T/odm/etc/camera/pin.nomi"; true > "$T/log"
+ASB_ODM_MODDIR="$T/none" sh "$S" apply camera
+grep -q "target=$T/odm/etc/camera/pin result=redirected" "$T/log" || f "bind that did not land not reported: $(cat "$T/log")"
+grep -q " $T/odm/etc/camera/pin " "$T/mi" && f "redirected bind left a layer"
+echo "$T/odm/audio/fx|$T/p/fx" > "$T/man"; true > "$T/calls"; true > "$T/log"
+sh "$S" apply
+grep -q "target=$T/odm/audio/fx result=already" "$T/log" && [ ! -s "$T/calls" ] || f "audio match without a mount was bound"
 
 # Wiring: boot uses it (with a later camera pass), action self-heals, install queues always.
 grep -q 'asb_odm_rebind.sh" apply' "$ROOT/service.sh" || f "service.sh does not use the checked rebind"
@@ -7639,6 +7659,8 @@ static asb_pkg_status_t asb_smart_detect_foreground_pkg(
     return g_det_status;
 }
 static int asb_smart_pkg_is_media_candidate(const char *pkg) { (void)pkg; return g_det_media; }
+/* The table's not-a-game verdict (asb_thermal.h): here, a LIGHT messenger. */
+static int asb_th_never_game(const char *pkg) { return pkg && !strcmp(pkg, "org.telegram.messenger"); }
 #include "f.c"
 static asb_metrics_t M; static asb_fsm_t F;
 static void det(const char *pkg, int hint, asb_pkg_status_t st, int media) {
@@ -7674,6 +7696,14 @@ int main(void) {
     asb_fg_classify_tick(&M, &F);
     if (g_smart_rt.app_hint != ASB_APP_GAMING) { puts("a hot GPU-busy unknown was not inferred as a game"); bad = 1; }
     if (g_smart_rt.app_hint_inferred != 1) { puts("heat/GPU inference lost its provenance"); bad = 1; }
+    /* 14.12: a package the table names as not-a-game never infers GAMING, in either branch. */
+    det("org.telegram.messenger", ASB_APP_LIGHT, ASB_PKG_OK, 0);
+    asb_fg_classify_tick(&M, &F);
+    if (g_smart_rt.app_hint == ASB_APP_GAMING || g_smart_rt.app_hint_inferred) { puts("a LIGHT table app was inferred as a game"); bad = 1; }
+    F.state = ASB_STATE_GAMING;
+    asb_fg_classify_tick(&M, &F);
+    if (g_smart_rt.app_hint == ASB_APP_GAMING) { puts("GAMING state re-inferred a LIGHT table app as a game"); bad = 1; }
+    F.state = ASB_STATE_SUSTAINED;
     /* ... but the camera is not a game, whatever the heat. */
     det("com.newgame.unlisted", ASB_APP_MEDIUM, ASB_PKG_OK, 0);
     M.misc.camera_active = 1;
@@ -7723,6 +7753,7 @@ S="$T/smart_block.c"
 sed -n '/^static int asb_smart_tick/,/^static void asb_smart_persist_check/p' "$G" > "$S"
 [ "$(grep -c 'g_smart_rt.app_hint_inferred = 0;' "$S")" -eq 1 ] || fail 'Smart does not reset provenance on reclassification'
 [ "$(grep -c 'g_smart_rt.app_hint_inferred = 1;' "$S")" -eq 3 ] || fail 'Smart heat/FSM inference branches do not all publish provenance'
+grep -q '!asb_th_never_game(g_smart_rt.app_pkg_cached)) {   /\* see the twin above \*/' "$S" || fail 'Smart infers GAMING for a package the table names as not-a-game'
 grep -Fq 'smart_app_hint_inferred=%d' "$G" || fail 'Smart state has no inference provenance'
 grep -Fq 'app_hint_inferred=%d' "$G" || fail 'general app telemetry has no inference provenance'
 echo "PASS app-class provenance: package games confirmed, heat/GPU guesses marked, camera/media/screen-off reset it, Smart publishes all three inference paths"

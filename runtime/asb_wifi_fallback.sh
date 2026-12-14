@@ -588,6 +588,8 @@ _watch() {
         [ "$_armed" = "1" ] && _log 'fallback disarmed (Wi-Fi link gone)'
         _armed=0; _arm_good=0
         rm -f "$GW_OK" "$DEAD" 2>/dev/null
+        # No Wi-Fi route: nothing can arm or act, so idle like screen off (mobile data, Wi-Fi off).
+        _fast=0; sleep "$IDLE_INTERVAL_S"; continue
       elif [ "$_armed" = "0" ]; then
         if ! _uses_validation; then
           # weak acts on signal alone: nothing to prove first (fix134).

@@ -1593,8 +1593,13 @@ if [ -r "$_state" ]; then
           case "$_cplb" in ''|*[!0-9]*) ;; *) [ "$_cplb" -gt 0 ] && [ "$_cplb" -lt "$_cplp" ] && _cplp="$_cplb" ;; esac
           _cpwhy=""
           if [ "${_cphw:-0}" -gt 0 ] 2>/dev/null; then
-            _cpfl="$(_snapf $(( _cphw * 40 / 100 )))"
-            if [ "$_rqx" -le "$_cpfl" ] 2>/dev/null; then
+            # The writer's cpu_floor_ceiling snaps the floor UP to the next step (OP15 prime:
+            # 40% is 1843200, written as 1862400), so _snapf's round-down would miss it.
+            _cpfw=$(( _cphw * 40 / 100 )); _cpfl=""
+            for _sf in $(cat "/sys/devices/system/cpu/cpufreq/policy${_sp_top}/scaling_available_frequencies" 2>/dev/null); do
+              [ "$_sf" -ge "$_cpfw" ] 2>/dev/null && { [ -z "$_cpfl" ] || [ "$_sf" -lt "$_cpfl" ]; } && _cpfl="$_sf"
+            done
+            if [ "$_rqx" -le "${_cpfl:-$_cpfw}" ] 2>/dev/null; then
               _cpwhy="lifted to the race-to-idle floor (40% of hardware max)"
             elif [ "$(_rget unlock_lift /dev/.asb/state 2>/dev/null)" = 1 ]; then
               _cpwhy="lifted by the unlock lift in force now ($(( _rqx * 100 / _cphw ))% of hardware max)"
@@ -2006,7 +2011,7 @@ else
 fi
 
 # =====================================================================
-SEC "0a2. DEVICE-ADAPTIVE BOUNDS  (OP15-ratio synthesis — device_bounds.env)"
+SEC "0a6. DEVICE-ADAPTIVE BOUNDS  (OP15-ratio synthesis — device_bounds.env)"
 _dbounds="/data/adb/asb/device_bounds.env"
 _ovr_flag="$(cfg device_bounds_override)"
 P "  override active       : ${_ovr_flag:-0}  (governor consumes device_bounds.env only when =1)"
@@ -2053,7 +2058,7 @@ else
   P "  (device_bounds.env not present yet — writes at install or next boot)"
 fi
 
-SEC "0a3. AUTO-DEGRADE TIMING  (effective built-in gates)"
+SEC "0a7. AUTO-DEGRADE TIMING  (effective built-in gates)"
 P "  auto_degrade_time_gate=builtin: thermal share requires 120s of classified load; gap/ratio and hard-gap gates are event-driven"
 P "  There is no hidden single timer and no public config key to drift between releases."
 
@@ -2082,12 +2087,13 @@ else
 fi
 # What ASB itself costs in memory (stack plan 4.1): every resident ASB process and its PSS,
 # read once from smaps_rollup here; nothing samples it in the background. asbdiag and the
-# helpers it starts are not counted.
-_asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" 'NR > 1 && $1 != me && $2 != me && $3 !~ /(^|\/)(awk|ps)$/ &&
-    /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach/ && !/asb_diag|asbdiag/ {
+# helpers it starts are not counted. Toybox ps strips argv[0]'s path, so the governor's ARGS
+# is a bare "asb": match it by the PID found above.
+_asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" -v gov="${_gov_pid:-x}" 'NR > 1 && $1 != me && $2 != me && $3 !~ /(^|\/)(awk|ps)$/ &&
+    ($1 == gov || /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach/) && !/asb_diag|asbdiag/ {
   n = "";
   for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/ || $i ~ /asb_dsp_attach$/) { n = $i; break }
-  if (n == "") n = ($3 ~ /\/asb$/) ? "governor" : $3;
+  if (n == "") n = ($1 == gov || $3 ~ /\/asb$/) ? "governor" : $3;
   sub(/.*\//, "", n); print $1, n }')"
 if [ -n "$_asb_mem" ]; then
   _asb_mem="$(printf '%s\n' "$_asb_mem" | while read -r _mp _mn; do
@@ -2155,7 +2161,12 @@ if [ -n "$MIX" ]; then
   else
     V "IIR0 EQ bands flattened (engaged=0)" "0" "$_iir" eq
   fi
-  V "Class-H headphone DAC armed (RDAC=1 present)" "1" "$_rdac" ge
+  # RDAC=1 ships in the same overlay patch as the IIR flatten, so it is ASB's only under the same gate.
+  if [ "$(cfg audio_profile)" = "stock" ] || [ "${_iir_vov:-0}" != "1" ]; then
+    NOTE "HPH RDAC switches on in the vendor mixer: $_rdac (vendor-owned, not an ASB change)"
+  else
+    V "Class-H headphone DAC armed (RDAC=1 present)" "1" "$_rdac" ge
+  fi
   # aggressive (toggle)
   _aud_aggr="$(cfg audio_dac_hifi)"
   [ -n "$_aud_aggr" ] || _aud_aggr="$(cfg AUDIO_AGGRESSIVE)"
@@ -2279,7 +2290,9 @@ case "$(cfg media_loudness)" in
   ''|stock|off|0)
     OFF "volume curves rebuilt by ASB - media_loudness=stock, curves are left alone" "media_loudness" ;;
   *)
-    if [ -n "$_vt" ]; then
+    if [ -n "$_vt" ] && ! grep -q 'ASB:VOLCURVE' "$_vt" 2>/dev/null && grep -q 'ASB:VOLCURVE' "$MODDIR/system${_vt}" 2>/dev/null; then
+      NOTE "volume curves built (module copy marked); this shell sees the stock $_vt - the root manager serves module files without a mount here"
+    elif [ -n "$_vt" ]; then
       V "  volume curves rebuilt by ASB" "present" "$(grep -m1 -o 'ASB:VOLCURVE' "$_vt" 2>/dev/null)" present
     fi ;;
 esac
@@ -2551,6 +2564,13 @@ SEC "1b. DSP ENGINE  (what the effect is actually doing)"
 # on the subsystem most likely to be silently doing nothing. Config against live property
 # is the only way to tell "configured" from "in force": the library reads the properties,
 # not governor.conf.
+# Marker probes are content checks: under a mountless metamodule this shell may not see the
+# /vendor copy the audio HAL maps, so the module copy (same bytes) stands in, and says so.
+_dsp_lib=""; _dsp_lib_src=live
+for _dlc in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; break; }; done
+if [ -z "$_dsp_lib" ]; then
+  for _dlc in "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" "$MODDIR/system/vendor/lib/soundfx/libasbdsp.so"; do [ -f "$_dlc" ] && { _dsp_lib="$_dlc"; _dsp_lib_src=module; break; }; done
+fi
 _dsp_g="$(cfg dsp_loudness)"
 [ "$(cfg audio_profile)" = "eq_compat" ] && _dsp_g=eq_compat
 [ "$(cfg dsp_outputs)" = "off" ] && _dsp_g=outputs_off
@@ -2607,7 +2627,7 @@ case "$_dsp_g" in ''|0|off) NOTE "dsp_loudness = off - the effect is released fr
     fi
     if [ "$_dsp_requested_mb" -gt 2500 ] 2>/dev/null; then
       _dsp_cap_lib=""
-      for _dsp_cap_c in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+      for _dsp_cap_c in $_dsp_lib; do
         [ -f "$_dsp_cap_c" ] && { _dsp_cap_lib="$_dsp_cap_c"; break; }
       done
       if [ -z "$_dsp_cap_lib" ]; then
@@ -2622,7 +2642,7 @@ case "$_dsp_g" in ''|0|off) NOTE "dsp_loudness = off - the effect is released fr
 esac
 # DSP plan D7: does the loaded library fade its processing in (and glide on a gain change), or
 # does it still jump to the full gain when it lands mid-song? Its marker says which.
-for _dsp_rl in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+for _dsp_rl in $_dsp_lib; do
   [ -f "$_dsp_rl" ] || continue
   _dsp_rm="$(grep -ao 'dsp_gain_ramp_ms=[0-9]*' "$_dsp_rl" 2>/dev/null | head -n 1)"
   if [ -n "$_dsp_rm" ]; then
@@ -2640,7 +2660,7 @@ case "$(cfg dsp_voice)" in
   ''|0|off) : ;;
   *)
     _vt_lib=""
-    for _vt_c in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+    for _vt_c in $_dsp_lib; do
       [ -f "$_vt_c" ] && { _vt_lib="$_vt_c"; break; }
     done
     if [ -n "$_vt_lib" ]; then
@@ -2658,7 +2678,7 @@ case "$(cfg dsp_width)" in
   ''|0|off) : ;;
   *)
     _sw_lib=""
-    for _sw_c in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+    for _sw_c in $_dsp_lib; do
       [ -f "$_sw_c" ] && { _sw_lib="$_sw_c"; break; }
     done
     if [ -n "$_sw_lib" ]; then
@@ -2684,7 +2704,7 @@ NOTE "  ringtone EQ: ring_eq=$(gp persist.asb.dsp.ring_eq)  ·  requested mB: $(
 # must carry asb_ring_body_v1 (asb_dsp_core.h), an older one ignores it and keeps the speaker EQ.
 if [ "$(cfg dsp_ring)" = full ]; then
   _drb_lib=""
-  for _drb_c in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+  for _drb_c in $_dsp_lib; do
     [ -f "$_drb_c" ] && { _drb_lib="$_drb_c"; break; }
   done
   if [ -n "$_drb_lib" ] && grep -aq 'asb_ring_body_v1=' "$_drb_lib" 2>/dev/null; then
@@ -2776,7 +2796,7 @@ fi
 # Binary markers are read-only evidence. Absence of a marker is not proof that a device
 # lacks DSP support: it only means this shipped binary was not runtime-discoverable as current.
 _tf_lib=""
-for _tf_c in /vendor/lib64/soundfx/libasbdsp.so /vendor/lib/soundfx/libasbdsp.so; do
+for _tf_c in $_dsp_lib; do
   [ -f "$_tf_c" ] && { _tf_lib="$_tf_c"; break; }
 done
 if [ -n "$_tf_lib" ]; then
@@ -2864,8 +2884,12 @@ if [ "$(gp persist.asb.dsp.enable)" = "1" ]; then
     '') NOTE "outputs property unset - library may predate per-output routing (rebuild libasbdsp)" ;;
   esac
 fi
-_sfx64="$(ls -l /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null | awk '{print $5}')"
-NOTE "installed library: ${_sfx64:-<absent>} bytes 64-bit  ·  ABI $(cat /data/adb/modules/AutoSystemBoost/dsp_abi_installed 2>/dev/null)"
+_sfx64="$(ls -l /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null | awk '{print $5}')"; _sfx_src=""
+if [ -z "$_sfx64" ] && [ "$_dsp_lib_src" = module ]; then
+  _sfx64="$(ls -l "$MODDIR/system/vendor/lib64/soundfx/libasbdsp.so" 2>/dev/null | awk '{print $5}')"
+  [ -n "$_sfx64" ] && _sfx_src=" (module copy - not visible from this shell)"
+fi
+NOTE "installed library: ${_sfx64:-<absent>} bytes 64-bit${_sfx_src}  ·  ABI $(cat /data/adb/modules/AutoSystemBoost/dsp_abi_installed 2>/dev/null)"
 # V66 test35: on a phone with no 32-bit ABI the installer leaves the 32-bit libraries out
 # (marker abi32_not_installed). Say so, so the missing /vendor/lib copy does not read as a
 # broken install - and if the phone reports a 32-bit ABI after all, nothing loads a 32-bit
@@ -2883,9 +2907,9 @@ fi
 # answer with the byte size.
 case "$(cat /data/adb/modules/AutoSystemBoost/dsp_abi_installed 2>/dev/null)" in
   aidl*)
-    if grep -aq 'ASB reconfigure' /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null; then
+    if [ -n "$_dsp_lib" ] && grep -aq 'ASB reconfigure' "$_dsp_lib" 2>/dev/null; then
       NOTE "  AIDL library: fix139 build - re-tunes bass, voice and timing when the output's sample rate or channels change"
-    elif [ -f /vendor/lib64/soundfx/libasbdsp.so ]; then
+    elif [ -n "$_dsp_lib" ]; then
       NOTE "  AIDL library: built before fix139 - keeps the stream format it was created with (rebuild with build-dsp-aidl)"
     fi ;;
 esac
@@ -3020,8 +3044,8 @@ elif [ "$_dsp_on" = "1" ]; then
       case "$_dsp_lv" in
         *rate=48000*|*rate=\?*|found=0*) : ;;
         *rate=*)
-          if grep -aq 'ASB createEffect' /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null \
-             && ! grep -aq 'ASB reconfigure' /vendor/lib64/soundfx/libasbdsp.so 2>/dev/null; then
+          if [ -n "$_dsp_lib" ] && grep -aq 'ASB createEffect' "$_dsp_lib" 2>/dev/null \
+             && ! grep -aq 'ASB reconfigure' "$_dsp_lib" 2>/dev/null; then
             NOTE "    -> this output is not 48 kHz and the AIDL library predates fix139: if the effect moved here from another output, bass and voice run tuned for the old rate until the library is rebuilt"
           fi ;;
       esac
@@ -3596,19 +3620,25 @@ NOTE "tc binary: $(command -v tc 2>/dev/null || echo none) ($(tc -V 2>&1 | head 
 _rps_want="$(grep -m1 '^net_rps=' "$CONF" 2>/dev/null | cut -d= -f2)"
 _txq_want="$(grep -m1 '^net_txqueue=' "$CONF" 2>/dev/null | cut -d= -f2)"
 if [ -n "$_rps_want" ] && [ "$_rps_want" != "stock" ]; then
-  _rps_seen=""
+  _rps_seen=""; _rps_mob=""
   for _rd in /sys/class/net/*/queues/rx-0/rps_cpus; do
     [ -r "$_rd" ] || continue
     _rn="$(echo "$_rd" | cut -d/ -f5)"
     case "$_rn" in lo|dummy*) continue ;; esac
     _rv="$(cat "$_rd" 2>/dev/null | tr -d ' ,0')"
-    [ -n "$_rv" ] && _rps_seen="$_rps_seen $_rn"
+    [ -n "$_rv" ] || continue
+    # The apply skips cellular links (asb_net_offload.sh _is_cellular): their masks are the platform's.
+    case "$_rn" in
+      rmnet*|r_rmnet*|rev_rmnet*|ccmni*) _rps_mob="$_rps_mob $_rn" ;;
+      *) _rps_seen="$_rps_seen $_rn" ;;
+    esac
   done
   if [ -n "$_rps_seen" ]; then
     NOTE "net_rps=$_rps_want - live on:$_rps_seen"
   else
     NOTE "net_rps=$_rps_want - requested but NO interface has a non-zero rps_cpus"
   fi
+  [ -n "$_rps_mob" ] && NOTE "  mobile links left to the platform:$_rps_mob"
 fi
 if [ -n "$_txq_want" ] && [ "$_txq_want" != "stock" ]; then
   # Report every real interface, not one hardcoded name.
@@ -3668,7 +3698,52 @@ if [ -f "$_nvf" ]; then
     case "$_nw" in ''|auto) _net_auto="${_net_auto:+$_net_auto }$_nk"; continue ;; esac
     _nv="$(grep -E "^$_nk=" "$_nvf" 2>/dev/null | head -1 | sed 's/.*=//')"
     case "$_nv" in
-      ok)          V "  $_nk" "$_nw" "$_nw" eq ;;
+      ok)
+        # "ok" only says the last apply succeeded: read the live value back, and when there is
+        # nothing to read (link gone), say so instead of echoing the wish as live.
+        _nl=""; _nn="nothing readable"; _nx=""
+        case "$_nk" in
+          net_mtu_probing|wifi_scan_throttle) _nl="$_nw" ;;
+          net_congestion) _nl="$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null)" ;;
+          net_qdisc)      _nl="$(cat /proc/sys/net/core/default_qdisc 2>/dev/null)" ;;
+          wifi_country)   _nl="$(cmd -w wifi get-country-code 2>/dev/null | grep -oE '[A-Z]{2}' | head -n 1)"; _nn="the Wi-Fi driver did not answer" ;;
+          *_wifi|*_mobile)
+            case "$_nk" in
+              *_wifi) _nre='(wlan|p2p|ap)'; _nn="no Wi-Fi route now" ;;
+              *)      _nre='(rmnet|ccmni|wwan|ppp|v4-rmnet|v4-ccmni)'; _nn="no mobile route now" ;;
+            esac
+            _dipx=ip; [ -x /system/bin/ip ] && _dipx=/system/bin/ip
+            _nr="$("$_dipx" route show table all 2>/dev/null | grep '^default' | grep -E " dev ${_nre}[^ ]*( |$)" | head -n 1)"
+            _ni="$(printf '%s' "$_nr" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+            if [ -n "$_ni" ]; then
+              _nn="nothing readable on $_ni"
+              case "$_nk" in
+                net_congestion_*)
+                  # A route without congctl runs the global algorithm, which the apply sets for
+                  # the active link only: a mismatch on the other link is expected, not a failure.
+                  _nl="$(printf '%s' "$_nr" | grep -oE 'congctl [a-z0-9_]+' | cut -d' ' -f2)"
+                  if [ -z "$_nl" ]; then
+                    _nl="$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null)"
+                    _na="$("$_dipx" route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)"
+                    [ "$_nl" = "$_nw" ] || [ "$_na" = "$_ni" ] || { _nx="global ${_nl:-unknown} on $_ni, not the active link (no per-route congctl; the global switch follows the active link)"; _nl=""; }
+                  fi ;;
+                *)
+                  # Same test as the apply: a multiqueue root (mq) with the wanted children counts.
+                  _nq="$(tc qdisc show dev "$_ni" 2>/dev/null)"
+                  if printf '%s\n' "$_nq" | grep -q "qdisc $_nw "; then _nl="$_nw"
+                  else _nl="$(printf '%s\n' "$_nq" | head -n 1 | awk '{print $2}')"; fi ;;
+              esac
+            fi ;;
+        esac
+        if [ -n "$_nx" ]; then
+          NOTE "$_nk = $_nw - $_nx"
+        elif [ -z "$_nl" ]; then
+          NOTE "$_nk = $_nw - applied on the last link; $_nn to read back"
+        elif [ "$_nl" = fq ] && [ "$_nw" != fq ] && [ "${_nk#net_qdisc_}" != "$_nk" ]; then
+          NOTE "$_nk = $_nw - live fq on $_ni: the apply's fallback (the kernel refused $_nw)"
+        else
+          V "  $_nk" "$_nw" "$_nl" eq
+        fi ;;
       off)         OFF "  $_nk=stock (live tcp_mtu_probing=$(cat /proc/sys/net/ipv4/tcp_mtu_probing 2>/dev/null || echo unknown); original restored)" "net:mtu-stock" ;;
       unavailable)
         # "unavailable" for a qdisc key now also means "no working tc binary anywhere"
@@ -5023,7 +5098,7 @@ if [ "$_sf_bad" = 1 ]; then
       # timer watched through epoll with EPOLLWAKEUP (Android's alarm service and some daemons);
       # when it leads, the scheduled wake-ups are the story, not the radio.
       '[timerfd]'*)
-        NOTE "  -> timers: [timerfd] is a wake-up timer watched by a system service (Android's alarm service is the usual one) - scheduled wake-ups, not the radio; the wake-up alarms list in the report names the apps behind them" ;;
+        NOTE "  -> timers: [timerfd] is a wake-up timer watched by a system service (Android's alarm service is the usual one) - scheduled wake-ups, not the radio; asbdiag cannot name the app behind a [timerfd] wake-up yet (Android's alarm service owns that record)" ;;
       *bluetooth*|*qup_uart*|*hci*|*btpower*)
         NOTE "  -> Bluetooth: a connected device (watch, band, earbuds) keeps the BT link and its UART busy; check it with that device disconnected for a night" ;;
       # L-19c342 (Ace 6): "IPA_WS (1464x), qrtr_ws_srv (1325x), rmnet_ctl (1037x)" - packets led and
@@ -5283,6 +5358,7 @@ if [ -s /data/adb/asb/wakelock_top ]; then
     # produced. One unparsed field silently truncated the entire diagnostic.
     # No count (Wi-Fi multicast has none in batterystats): no "0x" that reads as never taken.
     _wcs="  ·  ${_wc}x"; [ -n "${_wc:-}" ] || _wcs=""
+    case "$_wn" in asb_logkit_*) _wcs="$_wcs  (ASB log recorder - held only while a capture runs)" ;; esac
     case "${_wa:-}" in
       ''|*[!0-9]*) P "    $_wn  ·  ${_wa:-?}$_wcs" ;;
       *)           P "    $_wn  ·  $(( _wa / 1000 ))s$_wcs" ;;
@@ -5313,7 +5389,8 @@ if [ "${_wlt_stale:-1}" = 1 ]; then
     NOTE "read now from the kernel, held since this boot (name | held | times taken):"
     printf '%s\n' "$_wls" | while IFS='|' read -r _wn _wa _wc; do
       case "$_wa" in ''|*[!0-9]*) continue ;; esac
-      P "    $_wn  ·  $(( _wa / 1000 ))s${_wc:+  ·  ${_wc}x}"
+      _wt=""; case "$_wn" in asb_logkit_*) _wt="  (ASB log recorder - held only while a capture runs)" ;; esac
+      P "    $_wn  ·  $(( _wa / 1000 ))s${_wc:+  ·  ${_wc}x}$_wt"
     done
   else
     NOTE "kernel wakeup sources not readable now (neither debugfs nor /sys/class/wakeup)"
@@ -5646,12 +5723,19 @@ else
       # grader runs. Present grade + stock live file = a mount problem, and the report
       # should say so instead of blaming the tweak.
       _cam_graded="$(cat /data/adb/asb/grade_marks/*.mark 2>/dev/null | head -1)"
-      if [ -n "$_cam_graded" ] && ! grep -q "org.telegram.messenger" "$VB" 2>/dev/null; then
+      # Judge what init's namespace (the camera HAL) reads; the note only fits when that copy is graded
+      # or cannot be read from here.
+      _vb_n=""; _vb_tg=""
+      if _ns_enter; then
+        _vb_n="$(nsenter -t 1 -m -- grep -c packageName "$VB" 2>/dev/null)"
+        _vb_tg="$(nsenter -t 1 -m -- grep -c org.telegram.messenger "$VB" 2>/dev/null)"
+      fi
+      if [ -n "$_cam_graded" ] && ! grep -q "org.telegram.messenger" "$VB" 2>/dev/null && { [ -z "$_vb_tg" ] || [ "$_vb_tg" -gt 0 ] 2>/dev/null; }; then
         NOTE "camera overlay not visible from here - graded file exists but $VB is stock"
-        NOTE "  (private-namespace mount: the camera reads the same stock file; not a tweak failure)"
+        NOTE "  (private-namespace mount${_vb_tg:+: the init namespace reads the graded file}; not a tweak failure)"
       else
-        V "  retouch app count >= 7" "7" "$(grep -c packageName "$VB" 2>/dev/null)" ge
-        V "  Telegram present" "1" "$(grep -c org.telegram.messenger "$VB" 2>/dev/null)" ge
+        V "  retouch app count >= 7" "7" "${_vb_n:-$(grep -c packageName "$VB" 2>/dev/null)}" ge
+        V "  Telegram present" "1" "${_vb_tg:-$(grep -c org.telegram.messenger "$VB" 2>/dev/null)}" ge
       fi
     else
       NA=$((NA+2))
@@ -5702,7 +5786,9 @@ else
       # Checking "does it differ from the stock file" is the honest test, and it is also the
       # one that would have caught the two ways this silently did nothing: rules that matched
       # no value, and a hook that graded a file something else overwrote.
-      _cam_stock_bw="0.35, 0.5, 0.7"
+      # The device's own saved stock copy first: the literal is OP15's and passes on other models' stock tables.
+      _cam_stock_bw="$(grep -m1 -o '"BlendWeight"[^]]*]' /data/adb/asb/tweak_base/odm_etc_camera_conf_tuning_params.json.asbbase 2>/dev/null | sed 's/.*\[//;s/\]//')"
+      _cam_stock_bw="${_cam_stock_bw:-0.35, 0.5, 0.7}"
       _cam_live_bw="$(grep -m1 -o '"BlendWeight"[^]]*]' "$CT" 2>/dev/null | sed 's/.*\[//;s/\]//')"
       V "  grade(lvl$_clvl) live file differs from stock" "not [$_cam_stock_bw]" \
         "$(if [ "$_cam_live_bw" = "$_cam_stock_bw" ]; then printf '[%s]' "$_cam_live_bw"; \
@@ -5727,7 +5813,10 @@ else
                      | sed 's/.*\[//;s/\]//' \
                      | awk -F, '{ for (i=1;i<=NF;i++) { gsub(/ /,"",$i); if ($i+0 != 0) { print; break } } }' \
                      | head -1)"
-        V "  portrait AI weights are non-zero" "present" "${_cam_skin:-0, 0, 0}" present
+        _cam_pb="$(sed -n '/EnhanceNet[A-Za-z]*PortraitParams/,/}/p' "$CT" 2>/dev/null | grep -c '"FaceBlendWeight"')"
+        if [ -n "$_cam_skin" ]; then V "  portrait AI weights are non-zero" "present" "$_cam_skin" present
+        elif [ "${_cam_pb:-0}" -gt 0 ] 2>/dev/null; then V "  portrait AI weights are non-zero" "non-zero" "0, 0, 0" eq
+        else V "  portrait AI weights are non-zero" "present" "" present; fi
       fi
       _row="$_clvl"
       case "$_cam_soc" in sun|sm8750*) _row=$((_clvl - 1)); [ "$_row" -lt 1 ] && _row=1 ;; esac
@@ -6016,7 +6105,8 @@ for _vm in swappiness vfs_cache_pressure watermark_scale_factor; do
   [ -r "/proc/sys/vm/$_vm" ] && P "    vm.$_vm = $(cat /proc/sys/vm/$_vm 2>/dev/null)"
 done
 # memory cgroup presence (ASB BG_TRIM depends on memcg)
-_memcg="$(firstf '/dev/memcg' '/sys/fs/cgroup/memory')"
+# The groups the BG_TRIM writer targets: per-app v2 groups at the root, or under apps/ (Android 15+).
+_memcg="$(firstf '/sys/fs/cgroup/uid_*/memory.low' '/sys/fs/cgroup/apps/uid_*/memory.low')"; _memcg="${_memcg%/uid_*}"
 # Say which half is missing, not that the whole tweak is limited.
 #
 # BG_TRIM has two mechanisms: memory cgroups, and standby buckets via am set-standby-bucket.
@@ -6301,6 +6391,7 @@ fi
 if [ -f /data/adb/modules/AutoSystemBoost/runtime/asb_kernel_controls.sh ]; then
   while IFS='|' read -r _kc_k _kc_s _kc_m _kc_l _kc_b; do
     [ -n "$_kc_k" ] || continue
+    [ "$_kc_k" = io_scheduler_options ] && { NOTE "io scheduler options on this kernel: ${_kc_s:-none}"; continue; }
     case "$_kc_s" in
       covered_by_timer_migration)
         NOTE "kernel_control: $_kc_k = $_kc_m  ·  no separate node on this kernel - the timer migration control above is the one mechanism and the one write (kernel: ${_kc_l:-unknown})" ;;
@@ -6872,7 +6963,7 @@ fi
 P ""
 case "${_ovr_flag:-0}:${_dba:-0}" in
   1:[1-9]*)
-    NOTE "not in force on this phone: the governor loaded ${_dba} device-adaptive value(s) at start (section 0a2 lists them); the rails above are only the fallback if that synthesis is rejected"
+    NOTE "not in force on this phone: the governor loaded ${_dba} device-adaptive value(s) at start (section 0a6 lists them); the rails above are only the fallback if that synthesis is rejected"
     ;;
   *)
     P "  >>> TUNING HINT: compare BATTERY_CPU_MAX_* above with each cluster's real"

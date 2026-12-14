@@ -5835,6 +5835,23 @@ sleep 3
 [ "$(cut -d'|' -f1 "$T/d/ltpo_video.stats" 2>/dev/null)" = "$_lowers0" ] || f "a no-op lower was counted"
 grep -q 'lowered peak 60.0 -> 60 Hz' "$T/d/ltpo_video.log" 2>/dev/null && f "a no-op lower was logged"
 
+# test59 diag: the playback probe ran every 5 s with the screen on. PCM status is read with the
+# read builtin (state on line one), and with no PCM status the dumpsys answer is reused for 30 s.
+{ sed -n '/^_now() {/p' "$ROOT/runtime/asb_ltpo_video.sh"; sed -n '/^_audio_live() {/,/^}/p' "$ROOT/runtime/asb_ltpo_video.sh"; } > "$T/al.sh"
+grep -q '^_audio_live() {' "$T/al.sh" || f "_audio_live not extracted"
+grep -q 'grep -q RUNNING' "$T/al.sh" && f "PCM status still read with a grep per substream"
+mkdir -p "$T/al/card0/pcm0p/sub0" "$T/al/card0/pcm1p/sub0" "$T/alnone"
+printf 'state: SETUP\n' > "$T/al/card0/pcm0p/sub0/status"
+for sh in sh bash; do
+  printf 'state: RUNNING\nowner_pid   : 1234\n' > "$T/al/card0/pcm1p/sub0/status"
+  _ar="$(T="$T" $sh -c '. "$T/al.sh"; dumpsys() { echo x >> "$T/dumps"; echo "AudioPlaybackConfiguration piid:9 state:started"; }
+    ASOUND="$T/al"; _audio_live && printf L || printf Q
+    echo "state: SETUP" > "$ASOUND/card0/pcm1p/sub0/status"; _audio_live && printf L || printf Q
+    ASOUND="$T/alnone"; for n in 1 2 3; do _audio_live && printf + || printf -; done')"
+  [ "$_ar" = "LQ+++" ] || f "$sh: _audio_live answers: $_ar"
+done
+[ "$(wc -l < "$T/dumps" 2>/dev/null | tr -d ' ')" = 2 ] || f "dumpsys audio not reused for 30 s (calls: $(cat "$T/dumps" 2>/dev/null | wc -l))"
+
 grep -q 'asb_ltpo_video.sh" stop' "$ROOT/uninstall.sh" || f "uninstall does not stop the watcher"
 grep -q 'asb_ltpo_video.sh" reconcile' "$ROOT/service.sh" || f "boot does not reconcile the watcher"
 
@@ -8643,7 +8660,7 @@ body="$(sed -n '/^_wlt_stale=1$/,/^# Apps, resolved by uid/p' "$D2" | sed "s#/da
 [ -n "$body" ] || f "snapshot block not found"
 grep -q 'taken every 15 min' "$D2" && f "asbdiag still says the snapshot is taken every 15 min"
 run() { ( P() { printf '%s\n' "$*"; }; NOTE() { printf 'NOTE %s\n' "$*"; }; eval "$body" ); }
-printf 'qup_uart|5000|7\n' > "$T/wakelock_top"
+printf 'qup_uart|5000|7\nasb_logkit_123|410000|103\n' > "$T/wakelock_top"
 mkdir -p "$T/cls/wakeup0" "$T/cls/wakeup1" "$T/cls/wakeup2"
 printf 'alarmtimer\n' > "$T/cls/wakeup0/name"; printf '61000\n' > "$T/cls/wakeup0/total_time_ms"; printf '40\n' > "$T/cls/wakeup0/active_count"
 printf 'hal_bluetooth_lock\n' > "$T/cls/wakeup1/name"; printf '125000\n' > "$T/cls/wakeup1/total_time_ms"; printf '1013\n' > "$T/cls/wakeup1/active_count"
@@ -8651,11 +8668,13 @@ printf 'never\n' > "$T/cls/wakeup2/name"; printf '0\n' > "$T/cls/wakeup2/total_t
 printf 'name\t\tactive_count\tevent_count\twakeup_count\texpire_count\tactive_since\ttotal_time\tmax_time\n' > "$T/ws"
 printf 'qup_uart\t\t994\t994\t0\t0\t0\t42000\t100\n' >> "$T/ws"
 printf 'wlan\t\t12\t12\t0\t0\t0\t9000\t10\n' >> "$T/ws"
+printf 'asb_logkit_9\t\t3\t3\t0\t0\t0\t2000\t10\n' >> "$T/ws"
 export ASB_WAKEUP_SOURCES="$T/nodebugfs" ASB_WAKEUP_CLASS="$T/cls"
 # 1. Fresh snapshot: its age, no live read.
 out="$(run)"
 printf '%s\n' "$out" | grep -q '^NOTE top sources holding the CPU (name | ms held | times taken) - taken 0 min ago:$' || f "fresh: $out"
 printf '%s\n' "$out" | grep -q 'read now from the kernel' && f "fresh snapshot still read live: $out"
+printf '%s\n' "$out" | grep -qxF '    asb_logkit_123  ·  410s  ·  103x  (ASB log recorder - held only while a capture runs)' || f "logkit row not labelled: $out"
 # 2. From before this boot: marked, and the kernel is read now (class fallback, largest first).
 boot=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
 touch -d "@$(( boot - 600 ))" "$T/wakelock_top"
@@ -8670,12 +8689,13 @@ rm -f "$T/wakelock_top"; export ASB_WAKEUP_SOURCES="$T/ws"
 out="$(run)"
 printf '%s\n' "$out" | grep -q 'no snapshot yet - ASB refreshes it at most once an hour, only while the screen is off' || f "no-snapshot text: $out"
 printf '%s\n' "$out" | grep -qx '    qup_uart  ·  42s  ·  994x' || f "debugfs read: $out"
+printf '%s\n' "$out" | grep -qxF '    asb_logkit_9  ·  2s  ·  3x  (ASB log recorder - held only while a capture runs)' || f "live logkit row not labelled: $out"
 # 4. Nothing readable: said so, nothing invented.
 export ASB_WAKEUP_SOURCES="$T/none" ASB_WAKEUP_CLASS="$T/none"
 out="$(run)"
 printf '%s\n' "$out" | grep -q 'kernel wakeup sources not readable now' || f "unreadable: $out"
 cmp -s "$D2" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
-[ "$fail" = 0 ] && echo "PASS wakelock snapshot age: age shown, a pre-boot snapshot marked and replaced by one live read of the kernel's wakeup sources"
+[ "$fail" = 0 ] && echo "PASS wakelock snapshot age: age shown, a pre-boot snapshot marked and replaced by one live read of the kernel's wakeup sources, ASB's own logkit lock labelled"
 exit "$fail"
 )
 
@@ -9903,7 +9923,9 @@ esac
 EOF
 cat > "$TMP/bin/ip" <<'EOF'
 #!/bin/sh
-[ "$1" = route ] && [ "$2" = get ] && printf '%s\n' '1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.9'
+printf '%s\n' "$*" >> "$ASB_IP_LOG"
+[ "$1" = route ] && [ "$2" = get ] && { cat "$ASB_IP_ROUTE" 2>/dev/null || printf '%s\n' '1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.9'; }
+exit 0
 EOF
 cat > "$TMP/bin/svc" <<'EOF'
 #!/bin/sh
@@ -9911,10 +9933,10 @@ printf '%s\n' "$*" >> "$ASB_SVC_LOG"
 EOF
 chmod 0755 "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH" ASB_WIFI_DUMP="$TMP/wifi.dump" ASB_SVC_LOG="$TMP/svc.log"
-export ASB_WIFI_FALLBACK_STATE_DIR="$TMP/state" ASB_GOV_STATE="$TMP/gov_state"
+export ASB_WIFI_FALLBACK_STATE_DIR="$TMP/state" ASB_GOV_STATE="$TMP/gov_state" ASB_IP_LOG="$TMP/ip.log" ASB_IP_ROUTE="$TMP/route"
 run() {
   MODDIR="$TMP/mod" ASB_WIFI_FALLBACK_INTERVAL_S=1 ASB_WIFI_FALLBACK_RELEASE_S=2 \
-    ASB_WIFI_FALLBACK_COOLDOWN_S=2 ASB_WIFI_FALLBACK_IDLE_INTERVAL_S=1 \
+    ASB_WIFI_FALLBACK_COOLDOWN_S=2 ASB_WIFI_FALLBACK_IDLE_INTERVAL_S="${IDLE:-1}" \
     sh "$TMP/mod/runtime/asb_wifi_fallback.sh" "$@"
 }
 count() { local c; c="$(grep -cx "$1" "$TMP/svc.log" 2>/dev/null || true)"; echo "${c:-0}"; }
@@ -9977,13 +9999,28 @@ wait_count 'wifi disable' 1 200 || fail "unusable rung did not release an unvali
 n=0; while ! grep -q 'released unvalidated Wi-Fi default route' "$TMP/state/wifi_fallback.log" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
 grep -q 'released unvalidated Wi-Fi default route' "$TMP/state/wifi_fallback.log" || fail "validation release not logged"
 
+# 6b. Screen on, no Wi-Fi route (mobile data, test59 diag): nothing can arm or act, so the
+# watcher waits at the idle cadence instead of polling every interval.
+run stop
+printf 'radio_policy_enable=0\nnet_wifi_leave=weak\nnet_wifi_leave_dbm=-80\n' > "$TMP/mod/config/governor.conf"
+rm -f "$TMP/svc.log" "$TMP/state/wifi_fallback.log" "$TMP/ip.log"
+printf '%s\n' '1.1.1.1 via 10.0.0.1 dev rmnet_data2 src 10.0.0.2' > "$TMP/route"
+screen 1; dump -85 true
+IDLE=30 run reconcile
+sleep 3
+[ "$(grep -c '^route get' "$TMP/ip.log" 2>/dev/null || true)" = 1 ] || fail "no Wi-Fi route still polled at the active interval: $(cat "$TMP/ip.log" 2>/dev/null)"
+grep -q 'fallback armed' "$TMP/state/wifi_fallback.log" 2>/dev/null && fail "armed without a Wi-Fi route"
+[ ! -s "$TMP/svc.log" ] || fail "acted without a Wi-Fi route"
+run stop
+rm -f "$TMP/route"
+
 # 7. off stops the watcher.
 printf 'radio_policy_enable=0\nnet_wifi_leave=off\n' > "$TMP/mod/config/governor.conf"
 run reconcile
 n=0; while [ -e "$TMP/state/wifi_fallback.pid" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
 [ ! -e "$TMP/state/wifi_fallback.pid" ] || fail "off did not stop the watcher"
 [ "$(run status)" = off ] || fail "status after off: $(run status)"
-echo "PASS wifi leave rungs: weak/unusable work without the cellular master, windows escalate, threshold is live"
+echo "PASS wifi leave rungs: weak/unusable work without the cellular master, windows escalate, threshold is live, no Wi-Fi route waits at the idle cadence"
 )
 
 t_wifi_scan_rungs_contract() (
@@ -14710,6 +14747,119 @@ printf '2000\n' > "$T/ttl"; rm -f "$P" "$P.kid"; out="$(MODDIR="$T/mod" ASB_KERN
 echo 'PASS kernel-bound baseline: kernel id sidecar, re-capture after a kernel change, no foreign restore, legacy baseline adopted, status hides a foreign value'
 )
 
+t_diag_report_truth_dev60_runtime() (
+# 14.12 diag: verdicts must judge what the system reads. Class-H RDAC is ASB's only under the
+# overlay gate; the portrait check FAILs on all-zero rows (N/A without a portrait block); the
+# grade compares against the device's saved stock copy; the retouch note needs init's view to be
+# graded; DSP marker probes and volume curves fall back to the module copy and say so.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL diag report truth: $*" >&2; exit 1; }
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+{
+  sed -n '/^P()  {/p; /^_ns_enter() {/p; /^NOTE(){/p' "$D"
+  sed -n '/^V() {$/,/^}$/p' "$D"
+  printf '%s\n' 'PASS=0; FAIL=0; NA=0; INFO=0; CHK_LIST=""' 'cfg() { sed -n "s/^$1=//p" "$T/cfg"; }'
+} > "$T/lib.sh"
+grep -q '^V() {' "$T/lib.sh" && grep -q '^_ns_enter()' "$T/lib.sh" || fail 'helpers not found'
+# RDAC
+awk '/^  # RDAC=1 ships in the same overlay patch/ { on = 1 } on { print } on && /^  fi$/ { exit }' "$D" > "$T/rdac.sh"
+[ -s "$T/rdac.sh" ] || fail 'RDAC block not found'
+printf 'audio_profile=hifi\n' > "$T/cfg"
+o="$(T="$T" _rdac=5 _iir_vov=0 sh -c ". '$T/lib.sh'; . '$T/rdac.sh'")"
+printf '%s\n' "$o" | grep -q 'HPH RDAC switches on in the vendor mixer: 5 (vendor-owned' || fail "no-overlay RDAC is a verdict: $o"
+! printf '%s\n' "$o" | grep -q 'PASS' || fail "vendor RDAC credited to ASB: $o"
+o="$(T="$T" _rdac=2 _iir_vov=1 sh -c ". '$T/lib.sh'; . '$T/rdac.sh'")"
+printf '%s\n' "$o" | grep -q '\[PASS\] Class-H headphone DAC armed' || fail "overlay RDAC lost its verdict: $o"
+# Portrait weights and stock reference
+awk '/^      # The device.s own saved stock copy first/ { on = 1 } on { print } on && /_cam_stock_bw:-/ { exit }' "$D" \
+  | sed "s#/data/adb/asb/tweak_base#$T/base#" > "$T/stock.sh"
+mkdir -p "$T/base"; printf '{"BlendWeight": [0.4, 0.6, 0.8]}\n' > "$T/base/odm_etc_camera_conf_tuning_params.json.asbbase"
+[ "$(sh -c ". '$T/stock.sh'; printf '%s' \"\$_cam_stock_bw\"")" = '0.4, 0.6, 0.8' ] || fail 'stock BlendWeight not read from the saved stock copy'
+rm -f "$T/base/"*; [ "$(sh -c ". '$T/stock.sh'; printf '%s' \"\$_cam_stock_bw\"")" = '0.35, 0.5, 0.7' ] || fail 'stock fallback lost'
+awk '/^        _cam_skin="\$\(sed -n/ { on = 1 } on { print } on && /present" "" present; fi$/ { exit }' "$D" > "$T/portrait.sh"
+grep -q 'non-zero" "0, 0, 0" eq' "$T/portrait.sh" || fail 'portrait block not found'
+pr() { printf '%s\n' "$1" > "$T/ct.json"; T="$T" CT="$T/ct.json" sh -c ". '$T/lib.sh'; . '$T/portrait.sh'"; }
+pr '"EnhanceNetSkinPortraitParams": { "FaceBlendWeight": [0, 0, 0] }' | grep -q '\[FAIL\] *portrait AI weights' || fail 'all-zero portrait weights do not FAIL'
+pr '"EnhanceNetSkinPortraitParams": { "FaceBlendWeight": [0, 0.3, 0] }' | grep -q '\[PASS\] *portrait AI weights' || fail 'non-zero portrait weights do not PASS'
+pr '"Other": { "FaceBlendWeight": [0, 0, 0] }' | grep -q '\[N/A \] *portrait AI weights' || fail 'no portrait block is not N/A'
+# Retouch list: init's namespace stock -> verdicts, init's namespace graded -> the note
+awk '/^      _cam_graded="\$\(cat/ { on = 1 } on { print } on && /^      fi$/ && n++ { exit }' "$D" | sed "s#/data/adb/asb/grade_marks#$T/marks#" > "$T/vb.sh"
+mkdir -p "$T/marks" "$T/bin" "$T/ns"; printf 'lvl=2\n' > "$T/marks/c.mark"
+printf '"packageName": "a"\n"packageName": "b"\n' > "$T/vb"
+cat > "$T/bin/nsenter" <<'SH'
+#!/bin/sh
+shift 4
+[ "$1" = true ] && exit 0
+eval "_l=\${$#}"; _n=$(($# - 1)); _a=""; _i=0
+for _x in "$@"; do _i=$((_i + 1)); [ "$_i" -le "$_n" ] && _a="$_a '$_x'"; done
+eval "exec $_a '$NSROOT$_l'"
+SH
+chmod +x "$T/bin/nsenter"
+vb() { PATH="$T/bin:$PATH" NSROOT="$T/ns" T="$T" VB="$T/vb" sh -c ". '$T/lib.sh'; . '$T/vb.sh'"; }
+mkdir -p "$T/ns$T"; cp "$T/vb" "$T/ns$T/vb"
+o="$(vb)"; printf '%s\n' "$o" | grep -q '\[FAIL\]   Telegram present' || fail "stock retouch list in init's namespace excused: $o"
+! printf '%s\n' "$o" | grep -q 'private-namespace' || fail "private-namespace note on a stock init view: $o"
+printf '"packageName": "org.telegram.messenger"\n' >> "$T/ns$T/vb"
+o="$(vb)"; printf '%s\n' "$o" | grep -q "private-namespace mount: the init namespace reads the graded file" || fail "graded init view lost the note: $o"
+# DSP library and volume curves through the module copy
+awk '/^_dsp_lib=""; _dsp_lib_src=live$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$D" > "$T/dsp.sh"
+mkdir -p "$T/mod/system/vendor/lib64/soundfx"; printf 'gain_cap_mb=3000\n' > "$T/mod/system/vendor/lib64/soundfx/libasbdsp.so"
+if [ ! -e /vendor/lib64/soundfx/libasbdsp.so ] && [ ! -e /vendor/lib/soundfx/libasbdsp.so ]; then
+  [ "$(MODDIR="$T/mod" sh -c ". '$T/dsp.sh'; printf '%s %s' \"\$_dsp_lib_src\" \"\$_dsp_lib\"")" = "module $T/mod/system/vendor/lib64/soundfx/libasbdsp.so" ] \
+    || fail 'DSP marker probes do not fall back to the module copy'
+fi
+grep -Fq 'for _dsp_cap_c in $_dsp_lib; do' "$D" && grep -Fq 'for _tf_c in $_dsp_lib; do' "$D" || fail 'marker probes still read only /vendor'
+grep -Fq '(module copy - not visible from this shell)' "$D" || fail 'module-copy size not labelled'
+awk '/^case "\$\(cfg media_loudness\)" in$/ { on = 1 } on { print } on && /^esac$/ { exit }' "$D" > "$T/vol.sh"
+mkdir -p "$T/v" "$T/mod/system$T/v"; printf '<volumes/>\n' > "$T/v/t.xml"; printf '<!-- ASB:VOLCURVE -->\n' > "$T/mod/system$T/v/t.xml"
+printf 'media_loudness=max\n' > "$T/cfg"
+o="$(T="$T" MODDIR="$T/mod" _vt="$T/v/t.xml" sh -c ". '$T/lib.sh'; . '$T/vol.sh'")"
+printf '%s\n' "$o" | grep -q 'volume curves built (module copy marked)' || fail "marked module curves read as N/A: $o"
+rm -f "$T/mod/system$T/v/t.xml"
+o="$(T="$T" MODDIR="$T/mod" _vt="$T/v/t.xml" sh -c ". '$T/lib.sh'; . '$T/vol.sh'")"
+printf '%s\n' "$o" | grep -q '\[N/A \]   volume curves rebuilt by ASB' || fail "unmarked curves changed verdict: $o"
+echo "PASS diag report truth: RDAC gated like IIR, portrait FAIL/N/A honest, stock BlendWeight from the device, retouch judged in init's namespace, DSP/curves via module copy"
+)
+
+t_bg_trim_memcg_v2_apps_runtime() (
+# 14.12 diag: BG_TRIM memory.low never applied on Android 15+ memcg v2, where per-app groups
+# live under /sys/fs/cgroup/apps/uid_N. The writer now finds either root, raises the apps/
+# parent from 0 (a child's protection is capped by its parent's), leaves a parent value someone
+# else set, and keeps the aggressive memory.high cap off the apps/ tree.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL bg_trim memcg v2: $*" >&2; exit 1; }
+sed -n '/^asb_bg_trim_apply_memcg() {$/,/^}$/p' "$ROOT/service.sh" > "$T/f.sh"
+grep -q 'ASB_CGROUP_ROOT' "$T/f.sh" || fail 'writer not found'
+cg="$T/cg"; mkdir -p "$cg/apps/uid_10101" "$cg/apps/uid_10102" "$cg/apps/uid_10200" "$cg/uid_10300"
+true > "$cg/cgroup.controllers"
+for f in "$cg/apps/memory.low" "$cg/apps/uid_10101/memory.low" "$cg/apps/uid_10102/memory.low" "$cg/apps/uid_10200/memory.low" "$cg/uid_10300/memory.low"; do echo 0 > "$f"; done
+echo max > "$cg/apps/uid_10200/memory.high"; echo max > "$cg/uid_10300/memory.high"
+run() {
+  ASB_CGROUP_ROOT="$cg" sh -c '
+    asb_pkg_uid() { case "$1" in a.msg) echo 10101 ;; b.msg) echo 10102 ;; c.heavy) echo 10200 ;; d.heavy) echo 10300 ;; e.root) echo 10300 ;; *) echo "" ;; esac; }
+    _BG_TRIM_NEVER="a.msg gone.app"; _BG_TRIM_MESSENGER="b.msg"; _BG_TRIM_HEAVY="c.heavy d.heavy"; _bg_level=aggressive
+    . "$1"; asb_bg_trim_apply_memcg' _ "$T/f.sh"
+}
+run
+[ "$(cat "$cg/apps/uid_10101/memory.low")" = 67108864 ] && [ "$(cat "$cg/apps/uid_10102/memory.low")" = 67108864 ] || fail 'apps/uid_N memory.low not written'
+[ "$(cat "$cg/apps/memory.low")" = 134217728 ] || fail "apps/ parent not raised to cover its protected children: $(cat "$cg/apps/memory.low")"
+[ "$(cat "$cg/apps/uid_10200/memory.high")" = max ] || fail 'aggressive memory.high reached the apps/ tree'
+[ "$(cat "$cg/uid_10300/memory.high")" = 268435456 ] || fail 'old-root memory.high lost'
+echo 999 > "$cg/apps/memory.low"; run
+[ "$(cat "$cg/apps/memory.low")" = 999 ] || fail 'a parent value someone else set was overwritten'
+grep -Fq '/sys/fs/cgroup/apps/uid_*/memory.low' "$ROOT/runtime/asb_capabilities.sh" || fail 'capability probe ignores the apps/ root'
+grep -Fq '/sys/fs/cgroup/apps/cgroup.subtree_control' "$ROOT/runtime/asb_capabilities.sh" || fail 'capability probe needs uid_* groups that do not exist yet at post-fs-data'
+grep -Fq "/sys/fs/cgroup/apps/uid_*/memory.low" "$ROOT/tools/asb_diag.sh" || fail 'asbdiag ignores the apps/ root'
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
+grep -Fq '/sys/fs/cgroup/apps/uid_*/cgroup.procs' "$ROOT/tools/logkit/_asb_logkit_common.sh" || fail 'logkit memcg state ignores the apps/ root'
+echo 'PASS bg_trim memcg v2: apps/uid_N protected, parent raised from 0 only, memory.high kept off apps/, probes see both roots'
+)
+
 t_diag_kernel_controls_readable_runtime() (
 # dev48 (audit F1): asbdiag printed the helper's raw pipe records, so the hrtimer row ("covered
 # by timer migration") read like a second, separate control. Each control is one readable line
@@ -14725,7 +14875,7 @@ cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
   printf '%s\n' 'NOTE() { printf "%s\n" "$*"; }'
   sed -n "/^  while IFS='|' read -r _kc_k _kc_s _kc_m _kc_l _kc_b; do\$/,/^  done <<EOF_KC_DIAG\$/p" "$D" | sed '$d'
   printf '%s\n' '  done <<EOF_KC_DIAG' 'mglru_mode|writable|smart|0x0003|0x0003' 'kernel_hrtimer_migration|covered_by_timer_migration|auto|0|none' \
-    'kernel_sched_nr_migrate|not_exposed|4|unknown|none' 'kernel_usb_autosuspend|readback_mismatch|on|5|2' 'EOF_KC_DIAG'
+    'kernel_sched_nr_migrate|not_exposed|4|unknown|none' 'kernel_usb_autosuspend|readback_mismatch|on|5|2' 'io_scheduler_options|bfq kyber mq-deadline none' 'EOF_KC_DIAG'
 } > "$T/kc.sh"
 [ "$(grep -c 'kernel_control' "$T/kc.sh")" -ge 4 ] || fail 'diagnostic block not found'
 OUT="$(sh "$T/kc.sh")"
@@ -14733,8 +14883,10 @@ printf '%s\n' "$OUT" | grep -x 'kernel_control: mglru_mode = smart  ·  kernel: 
 printf '%s\n' "$OUT" | grep '^kernel_control: kernel_hrtimer_migration = auto  ·  no separate node on this kernel - the timer migration control above is the one mechanism and the one write' >/dev/null || fail "covered line: $OUT"
 printf '%s\n' "$OUT" | grep -x 'kernel_control: kernel_sched_nr_migrate = 4  ·  interface not exposed by this kernel - nothing written' >/dev/null || fail "not exposed line: $OUT"
 printf '%s\n' "$OUT" | grep -x 'kernel_control: kernel_usb_autosuspend = on  ·  readback_mismatch  ·  kernel: 5  ·  ASB baseline: 2' >/dev/null || fail "other state line: $OUT"
+printf '%s\n' "$OUT" | grep -x 'io scheduler options on this kernel: bfq kyber mq-deadline none' >/dev/null || fail "io scheduler options line: $OUT"
 ! printf '%s\n' "$OUT" | grep '|' >/dev/null || fail "raw pipe records still printed: $OUT"
 grep -Fq 'not in force on this phone: the governor loaded ${_dba} device-adaptive value(s) at start' "$D" || fail 'shipped rails are still presented as the live caps'
+[ -z "$(grep -o '^SEC "0a[0-9]\.' "$D" | sort | uniq -d)" ] || fail 'duplicate 0a section numbers'
 echo "PASS diag kernel controls: one readable line per control, hrtimer explained as the same mechanism, shipped rails marked as fallback when device bounds are live"
 )
 
@@ -16773,12 +16925,24 @@ run status | grep -qx 'state=active' || fail 'state active'
 printf '  Number of TTFF reports: 4\n  TTFF mean (sec): 7.5\n' > "$T/loc"
 run status | grep -qx 'now_mean=7.5 now_samples=4 now_fail=unknown' || fail 'after numbers'
 run booted; [ ! -f "$T/d/pending" ] || fail 'fuse not cleared'
+grep -q 'not in front' "$T/d/log" && fail 'a bind in front reported as covered'
 
 # Fuse: a boot with the bind that never completed skips the next one.
 printf 'DEBUG_LEVEL = 0\nXTRA_CA_PATH=/usr/lib/ssl/certs\nXTRA_SERVER_1=https://x.invalid/a\n' > "$T/odm/gps.conf"
 : > "$T/d/pending"; run boot
 grep -qx 'XTRA_CA_PATH=/usr/lib/ssl/certs' "$T/odm/gps.conf" || fail 'bound despite the fuse'
 run status | grep -qx 'state=fused' || fail 'state fused'
+run booted; grep -q 'not in front' "$T/d/log" && fail 'a fused boot (no bind) reported as covered'
+# test59 diag: the fuse skips one boot only - the next boot binds and status follows it.
+run boot
+grep -qx 'XTRA_CA_PATH=/system/etc/security/cacerts' "$T/odm/gps.conf" || fail 'the boot after a fused one did not bind'
+[ ! -f "$T/d/fused" ] && run status | grep -qx 'state=active' || fail "state stuck at fused after a bound boot: $(run status | grep state=)"
+# A later mount layer covers the bind (the file reads stock after boot): booted says so.
+printf 'DEBUG_LEVEL = 0\nXTRA_CA_PATH=/usr/lib/ssl/certs\nXTRA_SERVER_1=https://x.invalid/a\n' > "$T/odm/gps.conf"
+run booted
+tail -n 1 "$T/d/log" | grep -q 'booted: bind over .*/odm/gps.conf not in front after boot (another mount layer covers it); the GNSS stack reads XTRA_CA_PATH=/usr/lib/ssl/certs$' \
+  || fail "covered bind not logged: $(tail -n 1 "$T/d/log")"
+[ ! -f "$T/d/pending" ] || fail 'booted left the fuse armed'
 # Boot protection blocked vendor overlays: no bind, reported as skipped.
 rm -f "$T/d/fused"; : > "$T/blocked"
 ASB_GX_BLOCK="$T/blocked" run boot

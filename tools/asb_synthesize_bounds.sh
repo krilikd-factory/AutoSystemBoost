@@ -128,12 +128,14 @@ _snap_target() {
   _target="$1"; _pid="$2"
   _avail="$CPUFREQ_ROOT/policy${_pid}/scaling_available_frequencies"
   _best=0; _lowest=0
+  # the x10000 ratios are floored, so allow up to 0.1% to land on the step they were taken from
+  _lim=$(( _target + _target / 1000 ))
   if [ -r "$_avail" ]; then
     for _fr in $(cat "$_avail" 2>/dev/null); do
       case "$_fr" in ''|*[!0-9]*) continue ;; esac
       [ "$_fr" -gt 0 ] 2>/dev/null || continue
       if [ "$_lowest" -eq 0 ] || [ "$_fr" -lt "$_lowest" ]; then _lowest="$_fr"; fi
-      if [ "$_fr" -le "$_target" ] && [ "$_fr" -gt "$_best" ]; then _best="$_fr"; fi
+      if [ "$_fr" -le "$_lim" ] && [ "$_fr" -gt "$_best" ]; then _best="$_fr"; fi
     done
   fi
   if [ "$_best" -gt 0 ]; then echo "$_best"

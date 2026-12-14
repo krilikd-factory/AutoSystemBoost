@@ -525,14 +525,14 @@ lk_snapshot_state() {
     echo "--- memcg v2 state ---"
     if [ -d /sys/fs/cgroup ]; then
       [ -r /sys/fs/cgroup/cgroup.controllers ] && echo "  controllers: $(cat /sys/fs/cgroup/cgroup.controllers 2>/dev/null)"
-      for _grp in /sys/fs/cgroup/uid_*/cgroup.procs; do
+      for _grp in /sys/fs/cgroup/uid_*/cgroup.procs /sys/fs/cgroup/apps/uid_*/cgroup.procs; do
         [ -f "$_grp" ] || continue
         _d=$(dirname "$_grp")
         _ml=$(cat "$_d/memory.low" 2>/dev/null)
         _mh=$(cat "$_d/memory.high" 2>/dev/null)
         _mm=$(cat "$_d/memory.max" 2>/dev/null)
         [ "$_ml" = "0" ] && [ "$_mh" = "max" ] && [ "$_mm" = "max" ] && continue
-        echo "  $(basename "$_d") : low=$_ml high=$_mh max=$_mm"
+        echo "  ${_d#/sys/fs/cgroup/} : low=$_ml high=$_mh max=$_mm"
       done | head -20
     fi
     echo ""
