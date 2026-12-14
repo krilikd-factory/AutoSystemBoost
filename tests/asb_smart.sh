@@ -8095,6 +8095,21 @@ int main(int argc, char **argv) {
                a->challenger, a->converged, f->challenger, f->converged, w->challenger, w->converged);
         return 0;
     }
+    if (!strcmp(mode, "kx_off")) {
+        /* A radio trial left open (challenger != champion) with the watcher gone: idle, not trial. */
+        g_lab.k[LAB_RADIO].challenger = !g_lab.k[LAB_RADIO].champion;
+        asb_lab_in_t in = base(); char ln[256]; int st[2] = { -1, -1 };
+        for (int w = 0; w < 2; w++) {
+            in.radio_watch = w; in.radio_ok = w;
+            asb_lab_summary_write(&in);
+            FILE *sf = fopen(ASB_LAB_SUMMARY, "r");
+            while (sf && fgets(ln, sizeof(ln), sf))
+                if (!strncmp(ln, "kx|radio|", 9)) st[w] = !strncmp(ln + 9, "idle|", 5) ? 0 : !strncmp(ln + 9, "trial|", 6) ? 1 : 2;
+            if (sf) fclose(sf);
+        }
+        printf("kx_off watcher_off=%s watcher_on=%s\n", st[0] == 0 ? "idle" : "busy", st[1] == 1 ? "trial" : "other");
+        return 0;
+    }
     if (!strcmp(mode, "migrate")) {
         printf("migrate radio=%d wins=%u memoff_pairs=%u memoff_blocks=%u version=%u dirty=%d\n", g_lab.k[LAB_RADIO].champion,
                g_lab.k[LAB_RADIO].wins, g_lab.k[LAB_MEM_OFF].pairs, g_lab.k[LAB_MEM_OFF].blocks, g_lab.version, g_lab_dirty);
@@ -8378,6 +8393,9 @@ rm -f "$T/lab.bin" "$T/lab.bin.tmp"
 out="$("$T/lab" pairable)" || fail "pairable run failed: $out"
 echo "$out" | grep 'pairable off_far=0 off_near=1 radio_low=1 off_mid=0 off_unknown=1' >/dev/null || fail "traffic-matched pairing wrong: $out"
 echo "$out" | grep -x 'pairrej temp=2 soc=1 other=2 edge_ok=1 summary=1' >/dev/null || fail "pair rejection reasons not counted or not published: $out"
+rm -f "$T/lab.bin" "$T/lab.bin.tmp"
+out="$("$T/lab" kx_off)" || fail "kx_off run failed: $out"
+echo "$out" | grep -x 'kx_off watcher_off=idle watcher_on=trial' >/dev/null || fail "a radio trial with no 5G watcher still reads as an experiment (14.12 Bugs): $out"
 grep -q "sed -n 's/^pairx|//p' \"\$_slf\"" "$ROOT/tools/asb_diag.sh" && grep -q 'pairs not made: temperature apart' "$ROOT/tools/asb_diag.sh" || fail "asbdiag does not show the pair rejection reasons"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
 rm -f "$T/lab.bin" "$T/lab.bin.tmp"
