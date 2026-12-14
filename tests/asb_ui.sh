@@ -22763,7 +22763,8 @@ const det = (profile, epoch, at, attention) => ({ schema: 1, profile, intent_bas
 const eff = owner => ({ profile: { cap_owner: owner }, cpu_min_policy: { strategy: owner === 'governor_fsm' ? 'hardware_lowest_opp' : 'profile_floor', fsm_state: owner === 'governor_fsm' ? 'GAMING' : 'not_applicable' },
   thermal: { runtime_floor: '44' }, energy_policy: { thermal_budget_stage: 1, thermal_budget_reason: 'battery 41 C' }, writer_health: { applied: 7, failures: 0 }, config_health: 'ok', network: { congestion_live: 'bbr', qdisc_live: 'fq' } });
 const STATE = 'state=GAMING\nrcp_kind=game\nrcp_level=app\nrcp_cond=charging=1,battery=mid,net=wifi,thermal=warm\nsmart_pkg=com.example.game\ncharging=1\nthermal_budget_stage=2\n';
-const AUTH = 'version=1\nclass|cpu|3|3|20|14|0\nclass|gpu|2|2|20|14|0\nclass|mem|1|1|3|14|0\nclass|net|0|0|0|14|0\np|7|gpu|max|600|why|1764990000|pending\np|8|mem|swap|60|why|1764990000|done\n';
+/* Real lever ids: zram without a supported line and a hidden cached are not counted (the page rule), warm is absent: 9 levers, not 11. */
+const AUTH = 'version=1\ncached_hidden=1\nclass|refresh|3|3|20|14|0\nclass|background|2|2|20|14|0\nclass|radio|1|1|3|14|0\nclass|doze|3|3|20|14|0\nclass|charging|3|3|20|14|0\nclass|quiet_night|3|3|20|14|0\nclass|unusual|3|3|20|14|0\nclass|morning|3|3|20|14|0\nclass|thermal|3|3|20|14|0\nclass|zram|3|3|20|14|0\nclass|cached|3|3|20|14|0\np|7|gpu|max|600|why|1764990000|pending\np|8|mem|swap|60|why|1764990000|done\n';
 /* A tap the way a finger makes it: the target is brought into view first and the page given
  * time, because a click right after a scroll is dropped as a scroll (asbScrollRecent). */
 const tap = async (p, sel) => { await p.$eval(sel, e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(400); await p.click(sel); await p.waitForTimeout(850); };
@@ -22778,7 +22779,8 @@ const view = p => p.evaluate(() => {
     link: !!b.querySelector('.profile-details-link'), warnPending: q('.profile-details-now-row.warn').length, text: b.textContent,
     note: note ? { clamped: !note.classList.contains('open'), h: note.clientHeight, sh: note.scrollHeight } : null, more: more ? { hidden: more.hidden, text: more.textContent, exp: more.getAttribute('aria-expanded') } : null,
     open: q('details').filter(d => d.open).map(d => d.id), filter: (b.querySelector('.profile-details-filter.on') || {}).textContent || '', entries: q('.profile-details-entry').length,
-    dir: getComputedStyle(b).direction, over, hidden: m.hidden };
+    dir: getComputedStyle(b).direction, over, hidden: m.hidden,
+    hero: b.firstElementChild && b.firstElementChild.classList.contains('inf-hero') ? { big: b.querySelector('.inf-hero-big').textContent, lg: q('.inf-lg').map(n => n.textContent) } : null, heroes: q('.inf-hero').length };
 });
 (async () => {
   const cases = [{ lang: 'ru', width: 360, theme: 'dark' }, { lang: 'ar', width: 412, theme: 'light' }, { lang: 'ru', width: 412, theme: 'glass' }];
@@ -22799,7 +22801,7 @@ const view = p => p.evaluate(() => {
     chk(cmds.length === 1 && cmds[0].includes('__ASB_SMART_STATE__') && cmds[0].includes("asb_smart_authority.sh' status") && cmds[0].includes('asb_effective_policy.sh'), tag + 'Smart read is not one shell with state and authority: ' + cmds);
     chk(v.now.includes(R.pd_now_smart) && v.now.includes(R.pd_kind_game) && v.now.includes('com.example.game') && v.now.includes(R.pd_cond_charging) && v.now.includes(R.pd_cond_net_wifi) && v.now.includes(R.pd_cond_thermal_warm), tag + 'situation words: ' + v.now);
     chk(v.now.includes(R.pd_rcp_app) && v.now.includes(R.pd_fsm_GAMING) && v.now.includes(R.pd_heat_2) && v.now.includes(R.pd_yes), tag + 'recipe/phone/heat/charging: ' + v.nowRows.join(' | '));
-    chk(v.now.includes(R.pd_levers_line.replace('{report}', '1').replace('{ask}', '1').replace('{auto}', '1')), tag + 'lever counts: ' + v.nowRows.join(' | '));
+    chk(v.hero && v.heroes === 1 && v.hero.big === '9' && v.hero.lg.join() === [R.sl_l1 + ': 1', R.sl_l2 + ': 1', R.sl_l3 + ': 7'].join(), tag + 'Smart hero first with the page count: ' + JSON.stringify(v.hero));
     chk(v.nowRows.some(r => r.includes(R.pd_pending) && /1$/.test(r)) && v.warnPending === 1 && v.link, tag + 'pending count / link: ' + v.nowRows.join(' | '));
     chk(v.pill.length === 1 && v.pill[0] === R.pd_epoch_n.replace('{n}', '410'), tag + 'epoch pill: ' + v.pill);
     chk(v.stats.length === 4 && v.stats.every(x => x.tag === 'BUTTON') && v.stats.map(x => x.j).join() === 'good,written,attention,intent' && v.stats.map(x => x.n).join() === '2,1,1,3', tag + 'counters: ' + JSON.stringify(v.stats));
@@ -22838,6 +22840,7 @@ const view = p => p.evaluate(() => {
     const when = R.pd_applied_at.split('{when}')[0];
     chk(v.pill.length === 1 && v.pill[0].startsWith(when) && v.pill[0].length > when.length + 4, tag + 'applied pill: ' + v.pill);
     chk(v.stats.filter(x => x.bad).length === 0 && v.stats.find(x => x.j === 'attention').n === '0', tag + 'red with zero attention: ' + JSON.stringify(v.stats));
+    chk(v.heroes === 0, tag + 'Smart hero on another profile');
     chk((await p.evaluate(() => window.__pdCmds[window.__pdCmds.length - 1])).indexOf('__ASB_SMART_STATE__') < 0, tag + 'Balanced read the Smart state');
     /* PD5: no epoch and no time: no pill. */
     await p.evaluate(() => { profileDetailsClose(); profileDetailsOpen('battery'); }); await p.waitForTimeout(700);

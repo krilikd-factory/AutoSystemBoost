@@ -6111,8 +6111,6 @@
   "pd_heat_1": "riduzione leggera",
   "pd_heat_2": "riduzione moderata",
   "pd_heat_3": "riduzione forte",
-  "pd_levers": "Leve di Smart",
-  "pd_levers_line": "{report} solo resoconto · {ask} chiedono prima · {auto} in pilota automatico",
   "pd_pending": "In attesa della tua risposta",
   "pd_open_smartlog": "Cosa ha cambiato Smart",
   "pd_more": "Altro",

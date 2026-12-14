@@ -5922,8 +5922,6 @@
   "pd_heat_1": "light saving",
   "pd_heat_2": "moderate saving",
   "pd_heat_3": "strong saving",
-  "pd_levers": "Smart's levers",
-  "pd_levers_line": "{report} report only · {ask} ask first · {auto} on autopilot",
   "pd_pending": "Waiting for your answer",
   "pd_open_smartlog": "What Smart changed",
   "pd_more": "More",

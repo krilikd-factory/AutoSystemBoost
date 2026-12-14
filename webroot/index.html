@@ -2687,7 +2687,6 @@ html[data-asb-effects="reduced"] .cfg-row.cfg-row-found { animation: none; box-s
 .lgr-ic { flex: 0 0 auto; font-size: 13px; line-height: 1.45; }
 .lgr-empty { text-align: center; padding: 26px 16px; }
 .lgr-empty-emo { display: block; font-size: 34px; line-height: 1; margin-bottom: 10px; }
-.lgr-empty-t { font-size: 15px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
 /* Long drill-ins keep their section switcher in the thumb zone.  The page itself
  * is the scroll container, so this fixed dock stays reachable after any amount of
  * scrolling; its opaque material and 44 px targets remain usable over content. */
@@ -2977,7 +2976,6 @@ html[data-asb-theme="light"] .lgr-hero { background: #f7f9fa; }
 .live-page .smart-banner-row:not(.tags) { gap: 16px 8px; }
 .live-page .smart-banner-label { line-height: 1.2; }
 .live-page .smart-banner-value { font-size: 13px; }
-.smart-banner-sub { margin-left: 4px; font: 500 9.5px/1 var(--sans); color: var(--text-tertiary); }
 .smart-banner-pill {
   display: inline-block; margin-left: 6px; padding: 3px 6px 2px; border-radius: 6px;
   font: 700 8.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
@@ -3318,28 +3316,6 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
 .cfg-row.is-on {
   border-color: rgba(0,225,200,0.28);
   background: linear-gradient(160deg, rgba(0,225,200,0.06), rgba(255,255,255,0.015));
-}
-.cfg-sub {
-  margin-top: 11px;
-  padding-top: 11px;
-  border-top: 1px dashed rgba(255,255,255,0.08);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.cfg-sub.disabled { opacity: 0.45; }
-.cfg-sub-label {
-  font-size: 11px;
-  line-height: 1.35;
-  text-align: left;
-  color: rgba(255,255,255,0.72);
-}
-.cfg-sub-hint {
-  display: block;
-  margin-top: 3px;
-  font-size: 10px;
-  color: rgba(255,255,255,0.42);
 }
 .cfg-seg.small { border-radius: 12px; padding: 2px; }
 .cfg-seg.small button {
@@ -3737,7 +3713,6 @@ html[dir="rtl"] .cfg-row.desc-open .cfg-caret.cfg-caret-lead::before { content:'
 #cfgToolsRow { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; align-items: stretch; }
 #cfgBackupWrap { min-width: 0; }
 #cfgLangWrap { flex: 0 0 auto; display: flex; }
-.cfg-lang-sel { min-width: 0; width: auto; padding: 9px 28px 9px 11px; font-size: 12px; }
 #cfgBackupWrap { display: flex; gap: 8px; flex: 1 1 auto; }
 .cfg-backup {
   /* Size from the text, not from an equal share of the row. */
@@ -3855,7 +3830,6 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
  * The row sat flush against the first category card, so the toolbar read as part of the
  * grid rather than as something above it. */
 #cfgToolsRow { margin-bottom: 16px; }
-#cfgRebootWrap { margin-top: 18px; }
 .cfg-hub { margin-top: 2px; }
 .cfg-search {
   width: 116px;
@@ -4150,34 +4124,6 @@ html:not([data-asb-theme="light"]) .kernel-card.cat-kernel .bfx-secondary:not(.k
 }
 html[data-asb-theme="light"] .kernel-card.cat-kernel .bfx-primary:not(.kernel-clear):not(:disabled) { color:#fff; }
 html[data-asb-theme="light"] .kernel-card.cat-kernel .kernel-clear:not(:disabled) { color:#b3261e; }
-.cfg-reboot {
-  width: 100%;
-  margin-top: 14px;
-  padding: 11px 0;
-  border-radius: 14px;
-  border: 1px solid rgba(255,26,26,0.35);
-  background: rgba(255,26,26,0.08);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-/*
- * Three reboot actions, ordered by how much they cost you and coloured to match.
- */
-.cfg-reboot.soft {
-  margin-top: 8px;
-  border-color: rgba(255,149,0,0.35);
-  background: rgba(255,149,0,0.08);
-}
-.cfg-reboot.sysui {
-  margin-top: 8px;
-  border-color: rgba(255,214,10,0.35);
-  background: rgba(255,214,10,0.08);
-}
-
 /* --- layout of the two toolbar rows -------------------------------------------------
    Appended rather than edited into the rules above: rewriting existing blocks with a
    pattern is how the tile styling got mangled a moment ago. These override by coming
@@ -4668,7 +4614,6 @@ html[dir="rtl"] .bfx-bar > i { transform-origin: right center; }
 .screenshot-fix-more .bfx-desc { margin:6px 0; }
 .screenshot-fix-search { width:100%; min-width:0; box-sizing:border-box; margin:0; padding:9px 12px; border:1px solid var(--border, rgba(255,255,255,.13)); border-radius:13px; background:rgba(0,0,0,.12); color:inherit; font:inherit; outline:none; }
 .screenshot-fix-search:focus { border-color:var(--accent, #00d5a5); }
-.screenshot-fix-selected-title { margin:16px 2px 7px; font-size:12px; font-weight:700; opacity:.75; }
 .screenshot-fix-card .screenshot-fix-selected { gap:5px; margin-top:8px; }
 .screenshot-fix-row { padding:3px 4px 3px 10px; border:1px solid rgba(128,160,150,.18); border-radius:12px; background:rgba(128,160,150,.06); }
 .screenshot-fix-no-matches { margin:0 2px 10px; font-size:12px; opacity:.72; }
@@ -4776,11 +4721,6 @@ html[data-asb-theme="light"] .bfx-card.cfg-row[class*="cat-"] .bfx-primary:not(:
 .kernel-state.good { color:#7dffc4; border-color:rgba(96,242,178,.38); background:rgba(46,214,140,.10); }
 .kernel-state.warn { color:#ffd27a; border-color:rgba(255,200,90,.34); background:rgba(255,180,40,.08); }
 .kernel-state.bad { color:#ff9b9b; border-color:rgba(255,107,107,.34); background:rgba(255,80,80,.08); }
-.kernel-evidence { margin-top:11px; display:grid; gap:6px; }
-.kernel-evidence-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:30px;
-  padding:7px 9px; border-radius:10px; background:var(--surface); }
-.kernel-evidence-name { min-width:0; color:var(--text); font-size:12px; overflow-wrap:anywhere; }
-.kernel-evidence-value { flex:0 0 auto; max-width:55%; color:var(--text-secondary); font:600 11px/1.35 var(--sans); text-align:right; overflow-wrap:anywhere; }
 .kernel-editor { margin-top:12px; padding:12px; border:1px solid var(--border); border-radius:13px; background:var(--surface); }
 .kernel-input-row { display:grid; grid-template-columns:minmax(0,1fr); gap:9px; }
 .kernel-input { width:100%; min-width:0; min-height:42px; box-sizing:border-box; padding:10px 12px;
@@ -4805,7 +4745,6 @@ html[data-asb-theme="light"] .bfx-card.cfg-row[class*="cat-"] .bfx-primary:not(:
 .kernel-observe { margin-top:12px; padding-top:11px; border-top:1px dashed var(--border); }
 .kernel-observe-title { color:var(--text); font-size:12px; font-weight:700; }
 .kernel-observe-meta { margin-top:5px; color:var(--text-secondary); font-size:11px; line-height:1.45; }
-.kernel-observe-list { display:grid; gap:7px; margin-top:9px; }
 .kernel-source { display:flex; align-items:center; gap:9px; min-width:0; padding:8px 9px; border:1px solid var(--border); border-radius:11px; background:var(--surface); }
 .kernel-source-main { min-width:0; flex:1 1 auto; }
 .kernel-source-name { color:var(--text); font:600 11px/1.35 var(--mono); overflow-wrap:anywhere; }
@@ -4855,7 +4794,6 @@ html[data-asb-theme="light"] .bfx-card.cfg-row[class*="cat-"] .bfx-primary:not(:
 html[data-asb-theme="light"] .kernel-state.good { color:#06704f; }
 html[data-asb-theme="light"] .kernel-state.warn { color:#8a5a00; }
 html[data-asb-theme="light"] .kernel-state.bad { color:#b3261e; }
-@media (max-width:350px) { .kernel-evidence-value { max-width:50%; } }
 @media (forced-colors:active) { .kernel-state,.kernel-chip,.kernel-input { border-color:ButtonText; } }
 #cfgActionsRow .cfg-backup { min-width: 0; min-height: 40px; padding: 8px 5px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Named-profile manager: an in-page sheet avoids the opaque KernelSU browser prompt and lets
@@ -5069,12 +5007,6 @@ html[data-asb-theme="light"] .cfg-profile-folder { color:var(--text) !important;
 .cfg-reset-choice.armed { color:#201300; border-color:rgba(255,190,54,.88); background:linear-gradient(135deg,#ffd166,#f6a623); }
 .cfg-reset-choice.armed .cfg-reset-choice-copy { color:rgba(32,19,0,.72); }
 
-/* --- vertical rhythm ------------------------------------------------------------------
-   The gap between the tiles and the reboot buttons was ~105px: #cfgRebootWrap adds 18px
-   and every .cfg-reboot adds another 14px of its own, which stack. That surplus is most
-   of why this page runs past the bottom of the screen while the other two do not, and
-   why its Telegram link sits lower than theirs. One value, applied once. */
-#cfgRebootWrap { width: 100%; align-self: stretch; margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 /* Language popup: anchored to the RIGHT edge of the globe.
  *
  * The base rule says left: 0, which opens the list rightwards - and the globe is the last
@@ -5092,22 +5024,6 @@ html[data-asb-theme="light"] .cfg-profile-folder { color:var(--text) !important;
   min-width: 150px;
 }
 
-#cfgRebootWrap {
-  /* Restored: this rule was lost in an earlier edit, leaving only the per-button one, so
-     the wrapper fell back to the 18px further up while every other gap on the page is 14.
-     width and align-self are what keep the buttons full width - the parent centres its
-     children, and without them the block shrinks to its content. */
-  width: 100%;
-  align-self: stretch;
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-#cfgRebootWrap .cfg-reboot { margin-top: 0; padding: 10px 0; }
-/* Restarts as three small tiles in one row (fix161): three full-width bars under the six
- * category tiles read heavier than the categories themselves. */
-#cfgRebootWrap.cfg-reboot-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .cfg-reboot-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   min-height: 74px; padding: 10px 6px; border-radius: 16px; text-align: center;
@@ -5131,7 +5047,6 @@ html[data-asb-theme="light"] .cfg-profile-folder { color:var(--text) !important;
   background: color-mix(in srgb, var(--rb) 12%, transparent); color: var(--rb);
 }
 .cfg-reboot-ico .tech-icon { width: 17px; height: 17px; }
-.cfg-reboot-lbl { font-size: 11px; font-weight: 600; line-height: 1.2; color: var(--text-secondary); }
 /* The gap above the tiles is owned by the actions row alone.
    #cfgActionsRow already ends with 14px, and this added 14px of its own on top - the two
    stacked into 28px, which is both wider than every other gap on the page and the last
@@ -7341,10 +7256,11 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color:
 .profile-details-close,.profile-details-refresh { width:38px; height:38px; flex:0 0 auto; border:1px solid var(--border); border-radius:13px; background:var(--surface); color:var(--text); font:700 20px/1 var(--sans); }
 .profile-details-refresh { font-size:17px; }
 .profile-details-hero { position:relative; overflow:hidden; margin-top:14px; padding:16px; border:1px solid rgba(64,230,165,.28); border-radius:20px; background:radial-gradient(circle at 90% 0,rgba(56,225,170,.18),transparent 48%),linear-gradient(145deg,rgba(31,155,111,.18),rgba(9,19,19,.88)); }
+.profile-details-sheet .inf-hero { margin-top:14px; --cat:#00e1c8; }
+html[data-asb-theme="light"] .profile-details-sheet .inf-hero { --cat:#007c63; }
 .profile-details-hero-name { color:#78efbf; font:850 24px/1.15 var(--sans); }
 .profile-details-hero > :first-child { margin-top:0; }
 .profile-details-hero-sub { margin-top:7px; color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
-.package-fix-card .bfx-fix-kicker { margin:0 0 8px; color:var(--cat-ink,var(--accent)); font:700 10px/1.2 var(--mono); letter-spacing:.09em; }
 .zy-merged-subsection { margin-top:12px; padding-top:11px; }
 .zy-merged-title { margin:0 0 9px; color:var(--text); font:700 12px/1.3 var(--sans); }
 #zy-status .zy-merged-subsection .zy-auto-badge { margin-top:0; }
@@ -7383,7 +7299,6 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color:
 .profile-details-reason { margin-top:7px; color:var(--text-tertiary); font:500 10.5px/1.45 var(--sans); }
 .profile-details-note { margin:11px 2px; color:var(--text-secondary); font:500 11px/1.55 var(--sans); }
 .profile-details-empty { padding:20px 10px; text-align:center; color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
-.profile-details-loading { padding:52px 18px; text-align:center; color:#82e9bf; font:650 13px/1.5 var(--sans); }
 /* PD1-PD6 (owner, 06.12.2026): the explanation shows two lines with More; the "now" card; the
  * counters are buttons; red only for a count of things needing attention. */
 .profile-details-clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; }
@@ -7540,7 +7455,6 @@ html:root .cfg-profile-sheet.live-info-sheet .live-drain-done { margin-top:16px;
 .dsp-console-mark { flex:0 0 auto; padding:4px 8px; border-radius:999px; color:var(--text-tertiary);
   background:color-mix(in srgb,var(--text) 6%,transparent); font:700 9px/1 var(--mono); letter-spacing:.08em; }
 .dsp-console-mark.on { color:var(--accent); background:color-mix(in srgb,var(--accent) 13%,transparent); }
-.dsp-console-label { margin:13px 2px 6px; color:var(--text-tertiary); font:700 9.5px/1.2 var(--mono); letter-spacing:.09em; text-transform:uppercase; }
 .dsp-console-panel { position:relative; min-width:0; padding:2px 12px; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
 html .dsp-console .dsp-console-panel .cfg-row.cfg-row.is-on,
 html .dsp-console .dsp-console-panel .cfg-row.cfg-row:not(.is-on),
@@ -7570,8 +7484,6 @@ html:root[data-asb-glass="1"] .dsp-console .dsp-console-panel .cfg-row.cfg-row +
 .dsp-console-head { min-height:28px; }
 .dsp-console-mark.on { color:var(--cat-ink,var(--cat,var(--accent))); background:color-mix(in srgb,var(--cat-ink,var(--cat,var(--accent))) 14%,transparent);
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cat-ink,var(--cat,var(--accent))) 30%,transparent); }
-.dsp-console-label { display:flex; align-items:center; gap:7px; margin:14px 4px 7px; color:color-mix(in srgb,var(--cat-ink,var(--text-tertiary)) 75%,var(--text-tertiary)); }
-.dsp-console-label::before { content:''; width:5px; height:5px; border-radius:50%; background:var(--cat-ink,var(--accent)); opacity:.85; }
 .dsp-console-panel { border-radius:14px; background:color-mix(in srgb,var(--surface) 82%,transparent); }
 .dsp-console-panel .cfg-row-top { min-height:42px; }
 .dsp-console-panel .cfg-name { font-size:12px; overflow-wrap:normal; word-break:normal; hyphens:manual; }
@@ -10834,10 +10746,6 @@ function profileDetailsSmartNow(box, e) {
   /* PD2: the lever powers and the open proposals, with the way to "What Smart changed". */
   const a = _profileDetails.auth;
   if (a && a.ok) {
-    const n = [0, 0, 0, 0];
-    Object.keys(a.cls).forEach(function (c) { const l = a.cls[c].eff; if (l >= 0 && l <= 3) n[l]++; });
-    profileDetailsNowRow(box, T('pd_levers', 'Smart\'s levers'), T('pd_levers_line', '{report} report only · {ask} ask first · {auto} on autopilot')
-      .replace('{report}', String(n[1])).replace('{ask}', String(n[2])).replace('{auto}', String(n[3])));
     const pend = a.p.filter(function (x) { return x.state === 'pending'; }).length;
     const pr = profileDetailsNowRow(box, T('pd_pending', 'Waiting for your answer'), String(pend));
     if (pend > 0) pr.classList.add('warn');
@@ -10867,6 +10775,7 @@ function profileDetailsJump(target) {
 function profileDetailsPaint() {
   const d = _profileDetails.data || {}, e = _profileDetails.effective || {};
   const p = _profileDetails.profile, body = _el('profileDetailsBody'); body.replaceChildren();
+  if (p === 'smart' && _profileDetails.auth) slHero(body, _profileDetails.auth);   /* the Smart hero first, as on What Smart changed */
   const ledger = d.ledger || {entries:[],summary:{}};
   const hero = profileDetailsNode('div', 'profile-details-hero');
   /* PD3: the explanation is not folded away: two lines at once, "More" shows the rest. */
@@ -16918,6 +16827,15 @@ function slParse(out) {
   g.ok = g.kv.version === '1';
   return g;
 }
+/* The lever hero, also atop the Smart profile sheet: counts only the levers shown on the page (zram where the kernel can, no hidden cached). */
+function slHero(root, g) {
+  const hero = evoxEl('div', 'inf-hero is-cat'), em = evoxEl('div', 'inf-hero-emblem'), tx = evoxEl('div', 'inf-hero-text'), top = evoxEl('div', 'inf-hero-top'), lg = evoxEl('div', 'inf-hero-legend'), cnt = [0, 0, 0, 0];
+  SL_CLASSES.forEach(function (c) { if (!(c[4] === 's6' && !g.cls[c[0]]) && !(c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') && !(c[0] === 'cached' && g.kv.cached_hidden)) cnt[Math.max(0, Math.min(3, (g.cls[c[0]] || {}).eff || 0))]++; });
+  const nl = cnt[0] + cnt[1] + cnt[2] + cnt[3];
+  zygiskButtonIcon(em, 'smart'); top.appendChild(evoxEl('div', 'inf-hero-big', nl)); top.appendChild(evoxEl('div', 'inf-hero-title', Tn('sl_levers', 'Smart levers', nl))); tx.appendChild(top); tx.appendChild(lg);
+  ['off', 'wait', 'run', 'ok'].forEach(function (k, i) { if (cnt[i]) lg.appendChild(evoxEl('span', 'inf-lg is-' + k, T(SL_LEVELS[i][0], SL_LEVELS[i][1]) + ': ' + cnt[i])); });
+  hero.appendChild(em); hero.appendChild(tx); root.appendChild(hero);
+}
 function slClassName(id) { const c = SL_CLASSES.filter(function (x) { return x[0] === id; })[0]; return c ? T(c[2], c[3]) : String(id || '?'); }
 function slWhy(w) {
   const s = String(w || '');
@@ -17066,19 +16984,14 @@ function smartLogPaint() {
   root.appendChild(meta);
   /* 1. Authority per class */
   const au = evoxSec(root, T('sl_h_auth', 'How far Smart may go'), 'evo-hero sl-auth');
-  /* 13.12: the Infirmary hero (levers and how many sit on each level), then one card per lever
-   * with its levels as one segment, the chosen one lit. */
-  const hero = evoxEl('div', 'inf-hero is-cat'), em = evoxEl('div', 'inf-hero-emblem'), tx = evoxEl('div', 'inf-hero-text'), top = evoxEl('div', 'inf-hero-top');
-  const big = evoxEl('div', 'inf-hero-big'), ttl = evoxEl('div', 'inf-hero-title'), lg = evoxEl('div', 'inf-hero-legend'), cnt = [0, 0, 0, 0];
-  zygiskButtonIcon(em, 'smart'); top.appendChild(big); top.appendChild(ttl); tx.appendChild(top); tx.appendChild(lg);
-  hero.appendChild(em); hero.appendChild(tx); au.appendChild(hero);
+  /* 13.12: the lever hero, then one card per lever with its levels as one segment, the chosen one lit. */
+  slHero(au, g);
   evoxNote(au, T('sl_auth_note', 'Report only shows what Smart would change. Ask waits for your yes below. Autopilot changes by itself within the daily limit. A class reports for its first 14 days whatever you choose; your own settings always win.'));
   SL_CLASSES.forEach(function (c) {
     if (c[4] === 's6' && !g.cls[c[0]]) return;
     if (c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') return;
     if (c[0] === 'cached' && g.kv.cached_hidden) { evoxRow(au, T(c[2], c[3]), T('s6_cached_hidden', 'hidden: the system did not keep the value, the original is back')).setAttribute('data-sl-class', c[0]); return; }
     const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 }, e = Math.max(0, Math.min(3, st.eff)), m = [];
-    cnt[e]++;
     if (st.eff !== st.cfg) m.push(T(SL_LEVELS[e][0], SL_LEVELS[e][1]));
     if (st.cfg >= 2 && st.eff < 2) m.push(T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need)));
     if (c[0] === 'radio') m.push(T('sl_radio_only', 'watches only: nothing to switch yet'));
@@ -17095,9 +17008,6 @@ function smartLogPaint() {
     }
     card.appendChild(hd); card.appendChild(chips); au.appendChild(card);
   });
-  const nl = cnt[0] + cnt[1] + cnt[2] + cnt[3];
-  big.textContent = nl; ttl.textContent = Tn('sl_levers', 'Smart levers', nl);
-  ['off', 'wait', 'run', 'ok'].forEach(function (k, i) { if (cnt[i]) lg.appendChild(evoxEl('span', 'inf-lg is-' + k, T(SL_LEVELS[i][0], SL_LEVELS[i][1]) + ': ' + cnt[i])); });
   const trc = evoxEl('div', 'sl-lv'), trh = evoxEl('div', 'sl-lv-h'), trs = evoxEl('div', 'cfg-seg sl-levels'), tr = g.kv.trust === '1' ? 1 : 0;
   trc.setAttribute('data-sl-trust', String(tr));
   trh.appendChild(evoxEl('b', '', T('sl_trust', 'Full trust'))); trh.appendChild(evoxEl('span', '', T('sl_trust_note', 'no 14 report days, up to 10 changes a day; your own settings still win')));

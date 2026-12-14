@@ -6111,8 +6111,6 @@
   "pd_heat_1": "pengurangan ringan",
   "pd_heat_2": "pengurangan sedang",
   "pd_heat_3": "pengurangan kuat",
-  "pd_levers": "Tuas Smart",
-  "pd_levers_line": "{report} hanya laporan · {ask} bertanya dulu · {auto} autopilot",
   "pd_pending": "Menunggu jawaban Anda",
   "pd_open_smartlog": "Apa yang diubah Smart",
   "pd_more": "Selengkapnya",
