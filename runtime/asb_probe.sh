@@ -174,7 +174,13 @@ _probe_check() {
 case "${1:-status}" in
   status) _probe_status ;;
   run) shift; _probe_run "$@" ;;
-  boot) _probe_fresh >/dev/null 2>&1 || _probe_run >/dev/null 2>&1 ;;
+  boot)
+    _probe_fresh >/dev/null 2>&1 || { _probe_run >/dev/null 2>&1; exit 0; }
+    # 14.12 (L-ab6602 group log): a read-only audio probe that ran before the DSP library was
+    # mounted (hot install) kept "no_dsp_library" until the next update. Re-check those at boot.
+    _pb_ids="$(awk -F'|' '$2=="absent" && $3 ~ /^(no_dsp_library|library_predates_ring_eq|attacher_predates_ring_eq|no_maker_effect|attacher_predates_ring_vendor)$/ {printf "%s ", $1}' "$STATE" 2>/dev/null)"
+    [ -n "$_pb_ids" ] && _probe_run $_pb_ids >/dev/null 2>&1
+    ;;
   check) _probe_check "${2:-}" ;;
   spec) asb_probe_spec "${2:-}" ;;
   lib) : ;;

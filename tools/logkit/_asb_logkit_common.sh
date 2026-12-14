@@ -2655,7 +2655,7 @@ lk_wakelock_emit_report() {
     grep -oE 'wake_reason=[0-9]*:"[^"]+"' "$_raw" 2>/dev/null | sed 's/wake_reason=[0-9]*://' \
       | awk '
           /hs_uart|bt_host_wake|bluetooth|btfmslim/ { s["Bluetooth chip (watch / headset / BLE traffic)"]++; next }
-          /IPA_|rmnet|smp2p-modem|modem|mpss/        { s["modem / mobile data"]++; next }
+          /IPA_|[0-9] ipa"?$|qrtr|rmnet|smp2p-modem|modem|mpss/ { s["modem / mobile data"]++; next }
           /wlan|cnss|WLAN|wcnss/                      { s["Wi-Fi chip"]++; next }
           /alarmtimer|rtc/                            { s["RTC alarm"]++; next }
           /pwrkey|gpio_keys|touch|fts_|goodix/        { s["button / touch"]++; next }
@@ -4001,6 +4001,8 @@ lk_snapshot_audio() {
     echo "  asb.dsp.gain_requested_mb = $(lk_get_prop persist.asb.dsp.gain_requested_mb)"
     echo "  asb.dsp.gain_applied_mb = $(lk_get_prop persist.asb.dsp.gain_applied_mb)"
     echo "  asb.dsp.gain_live_mb = $(lk_get_prop persist.asb.dsp.gain_mb)"
+    # 14.12 (group log L-ab6602): "the ringtone DSP did not apply" had no evidence in the day log.
+    echo "  asb.dsp.ring = requested_mb=$(lk_get_prop persist.asb.dsp.ring_requested_mb) live_mb=$(lk_get_prop persist.asb.dsp.ring_gain_mb) eq=$(lk_get_prop persist.asb.dsp.ring_eq) attacher=$(head -n 1 "${ASB_DSP_RING_STATE:-/dev/.asb/dsp_ring}" 2>/dev/null)"
     # fix135: why the gain is what it is (heat back-off decision), and what AudioFlinger does
     # with the effect - processing, idle, released, or SUSPENDED because an app enabled its
     # own effect on that output. One line each, so a capture can line them up with phases.

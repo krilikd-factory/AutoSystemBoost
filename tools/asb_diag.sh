@@ -4293,7 +4293,7 @@ if [ -r "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
     # that measured windows but finished no run still shows what was counted and why not.
     printf '%s\n' "$_evx" | awk -F= '$1 ~ /^x_prog_/ { v[substr($1, 8)] = $2 }
       END { if (v["n"] == "") exit
-        printf "    progress: %s window(s) measured, %s kept, %s short, %s not counted%s, %s pair(s)\n", v["n"], v["kept"], v["short"], v["rejected"], (v["reasons"] != "" ? " (" v["reasons"] ")" : ""), v["pairs"]
+        printf "    progress: %s of %s planned window(s) kept, %s short, %s not counted%s, %s of %d pair(s)\n", v["kept"], v["n"], v["short"], v["rejected"], (v["reasons"] != "" ? " (" v["reasons"] ")" : ""), v["pairs"], int(v["n"] / 2)
         if (v["last"] != "") printf "    last window: %s\n", v["last"] }' \
       | while IFS= read -r _evl; do P "$_evl"; done
     NOTE "evolution executor: experiments run only after an explicit user action, one knob (screen-off memory bus) through its owner; field A/A, holdout and restore proof come from the phone, not from this report"

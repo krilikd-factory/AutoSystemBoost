@@ -6678,5 +6678,22 @@
   "lr_kpi_norm": "biasa untuk model ini {r}",
   "log_menu_iid": "Nomor instalasi anonim {id} · atur ulang",
   "log_menu_iid_confirm": "Ketuk lagi untuk nomor anonim baru",
-  "log_menu_iid_new": "Nomor anonim baru: {id}"
+  "log_menu_iid_new": "Nomor anonim baru: {id}",
+  "lr_dx_net_bulk": "Dari jumlah itu, {mib} datang dalam satu transfer selama {min} sejak {at} — pembaruan sistem atau unduhan besar, bukan lalu lintas latar.",
+  "lr_ks_why": "Apa yang membatalkan tidur",
+  "lr_ks_why_modem": "Paket dari jaringan seluler terus datang saat ponsel mencoba tidur. Tidak ada pengaturan yang bisa membungkam modem; lebih sedikit transfer latar saat layar mati (aplikasi cerewet, unduhan otomatis) berarti lebih sedikit pembatalan.",
+  "lr_ws_modem": "data seluler (modem)",
+  "lr_ws_alarm": "alarm jatuh tempo",
+  "lr_ws_wifi": "Wi-Fi",
+  "lr_ws_bt": "Bluetooth",
+  "lr_ws_other": "lainnya",
+  "lr_btc_low_auto": "Laju sampel diserahkan ke Android (Sistem), jadi laju di bawah maksimum tautan itu wajar. Untuk menahan laju tertinggi, pilih Maks di pengaturan.",
+  "lr_rec_outcome": "{set}: {from} → {to} ({at}). {what}: {was} → {now} %/jam.",
+  "lr_rec_worse": "Lebih buruk dari sebelumnya — mungkin tidak cocok untuk ponsel ini; Anda bisa mengembalikan nilai lama.",
+  "lr_rec_night": "Malam",
+  "lr_rec_off": "Layar mati",
+  "lr_rec_on": "Layar menyala",
+  "inf_advice_outcome": "Setelah perubahan sebelumnya",
+  "inf_fix_back": "Kembalikan nilai lama",
+  "lr_ks_gate_none": "Gerbang modem malam berjalan, tetapi kernel ini tidak menyediakan sakelar bangun modem, jadi tidak ada yang ditahan."
 }

@@ -7162,8 +7162,9 @@ const CFG_ITEMS = [
 ];
 EOF
   sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
+  sed -n '/^const LOG_REPORT_TIP_WEIGHTS = {/,/^};/p; /^const LOG_REPORT_REC_DIR = {/,/^};/p' "$H"
   sed -n '/^const INF_MSG_RE = /p' "$H"
-  for fn in Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
+  for fn in logReportRecDir logReportRecMark logReportRecSupported logReportRecOutcomes Tcfg Topt cfgValLabel cfgDefOf logReportRecommendations logReportRecommendationLine parseLogReport logReportT logReportDur logReportDurSec logReportAuthority logReportHolderWhat logReportIdleAwake logReportWliveThin logReportHolderName logReportIdleIsPlayback logReportHeatEvidence logReportWorkerCtx logReportPackageRow logReportScreenOffStarts logReportRestartLoops dozePkgOk logReportTips \
     logReportSysuiSteady logReportWakeBad logReportVendorHeld logReportJwhyShare logReportJwhyCause logReportJwhyTop logReportMiB logReportNetFix logReportLteIdle logReportFullCharge logReportScreenOnDrainState logReportOnDrainProblem logReportRecorderGap logReportAnalyze logReportHighRefresh logReportHistoryComparable logReportMachineDigest logReportAnalysisT \
     logReportTipText logReportSystemPkg logReportManualTips logReportKpi logReportPkgShort logReportKpiDetail logReportKpiPanel logReportKpiToggle logReportBarBlock logReportDashboard cfgKeyLink cfgOpenKey logReportLiveCfg logReportRow logReportSec logReportNote logReportHero logReportTable logReportTweakEvidence logReportZygiskGovernor logReportZygisk \
     deviceVal deviceFill deviceZygiskLinkState deviceZygiskLinkVerdict deviceZygiskLink \
@@ -10060,7 +10061,8 @@ async function run(cmd) {
 EOF
   sed -n '/^const BATTERY_FIX_SCRIPT = MD/,/^function cfgOpenInfirmary() {/p' "$H" | sed '/^function cfgOpenInfirmary() {/d'
   sed -n '/^const INF_PKG_RE = /,/^let _infAdviceOpen = /p' "$H"
-  for fn in cfgValLabel infAdviceValue infAdviceCurrent infAdviceRecommendations infAdviceReadConfig infAdvicePaint infAdviceApply infFixPkg infFixId infFixFor infFixLabel infFixNeedsConfirm infFixSh infFixOpenCmd infFixCmd infFixParse infFixProbe infFixRun infAdviceRowEl; do
+  sed -n '/^const LOG_REPORT_APPLY_WHITELIST = {/,/^};/p' "$H"
+  for fn in logReportRecMark logReportRecOutcomes infRecJournal infBackOk cfgValLabel infAdviceValue infAdviceCurrent infAdviceRecommendations infAdviceReadConfig infAdvicePaint infAdviceApply infFixPkg infFixId infFixFor infFixLabel infFixNeedsConfirm infFixSh infFixOpenCmd infFixCmd infFixParse infFixProbe infFixRun infAdviceRowEl; do
     sed -n "/^async function $fn(/,/^}/p; /^function $fn(/,/^}/p" "$H"
   done
   cat <<'EOF'
