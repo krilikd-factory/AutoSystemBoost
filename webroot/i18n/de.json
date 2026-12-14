@@ -6678,5 +6678,22 @@
   "lr_kpi_norm": "üblich für dieses Modell {r}",
   "log_menu_iid": "Anonyme Installationsnummer {id} · zurücksetzen",
   "log_menu_iid_confirm": "Erneut tippen für eine neue anonyme Nummer",
-  "log_menu_iid_new": "Neue anonyme Nummer: {id}"
+  "log_menu_iid_new": "Neue anonyme Nummer: {id}",
+  "lr_dx_net_bulk": "Davon kamen {mib} in einer Übertragung von {min} ab {at} - ein Systemupdate oder ein großer Download, kein Hintergrundverkehr.",
+  "lr_ks_why": "Was den Schlaf abbrach",
+  "lr_ks_why_modem": "Pakete aus dem Mobilfunknetz kamen an, während das Telefon einschlafen wollte. Das Modem selbst lässt sich nicht abschalten; weniger Hintergrundübertragungen bei ausgeschaltetem Bildschirm (gesprächige Apps, Auto-Downloads) bedeuten weniger davon.",
+  "lr_ws_modem": "Mobile Daten (Modem)",
+  "lr_ws_alarm": "fällige Alarme",
+  "lr_ws_wifi": "WLAN",
+  "lr_ws_bt": "Bluetooth",
+  "lr_ws_other": "Sonstiges",
+  "lr_btc_low_auto": "Die Abtastrate wählt Android (System), daher ist eine Rate unter dem Verbindungsmaximum zu erwarten. Für die höchste Rate wählen Sie in der Einstellung Max.",
+  "lr_rec_outcome": "{set}: {from} → {to} ({at}). {what}: {was} → {now} %/h.",
+  "lr_rec_worse": "Schlechter als vorher - passt eventuell nicht zu diesem Telefon; Sie können den alten Wert zurücksetzen.",
+  "lr_rec_night": "Nacht",
+  "lr_rec_off": "Bildschirm aus",
+  "lr_rec_on": "Bildschirm an",
+  "inf_advice_outcome": "Nach früheren Änderungen",
+  "inf_fix_back": "Alten Wert zurücksetzen",
+  "lr_ks_gate_none": "Das nächtliche Modem-Gate lief, aber dieser Kernel bietet keinen Weck-Schalter für das Modem, es gab also nichts zurückzuhalten."
 }

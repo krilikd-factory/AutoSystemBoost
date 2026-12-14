@@ -2753,6 +2753,9 @@ lk_finalize() {
   lk_wakelock_kernel_delta
   lk_wakelock_batterystats_dump
   lk_wifi_leave_collect
+  # Recommendations applied from earlier reports travel with the archive, so its report can judge them.
+  [ -s "${ASB_REC_JOURNAL:-/data/adb/asb/rec_journal.tsv}" ] && tail -n 12 "${ASB_REC_JOURNAL:-/data/adb/asb/rec_journal.tsv}" > "$LK_OUT_DIR/rec_journal.tsv" 2>/dev/null
+  [ -s "${ASB_LPM_GATE_RESULT:-/data/adb/asb/lpm_gate_result}" ] && head -n 1 "${ASB_LPM_GATE_RESULT:-/data/adb/asb/lpm_gate_result}" > "$LK_OUT_DIR/lpm_gate_result" 2>/dev/null
   lk_finalize_mark wakelocks_done
   wait "$_lf_stack" 2>/dev/null
   lk_bt_reconnect_stop

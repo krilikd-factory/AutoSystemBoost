@@ -869,11 +869,23 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
   _cat_ledger | awk -F'\t' '
     /^#/ { next }
     { rx += $14 + 0; tx += $15 + 0
-      if ($1 == "idle" || $1 == "sleep") { irx += $14 + 0; itx += $15 + 0 }
-      if ($1 ~ /_scr$/ || $1 == "active" || $1 == "post_wake" || $1 == "gaming") { orx += $14 + 0; otx += $15 + 0 } }
+      off = ($1 == "idle" || $1 == "sleep")
+      if (off) { irx += $14 + 0; itx += $15 + 0 }
+      if ($1 ~ /_scr$/ || $1 == "active" || $1 == "post_wake" || $1 == "gaming") { orx += $14 + 0; otx += $15 + 0 }
+      # 14.12 (OP15): ~9 GiB in 30 min (a system update over 5G) was read as a day of traffic.
+      # A run of rows at >= 50 MiB/min is one transfer; the largest run over 500 MiB is reported
+      # on its own and kept out of the screen-off background figure.
+      r = ($14 + $15) / 1048576; d = $3 - $2
+      if (r >= 20 && (d <= 0 ? r >= 100 : r * 60 / d >= 50)) {
+        if (!(cur > 0) || $2 > ce + 120) { cur = 0; coff = 0; cs = $2 }
+        cur += r; ce = $3; if (off) coff += r
+        if (cur > bm) { bm = cur; bs = cs; be = ce; boff = coff }
+      } else if ($2 > ce + 120) cur = 0 }
     END {
+      if (bm < 500) { bm = 0; boff = 0 }
       m = (rx + tx) / 1048576; if (m >= 0.1) printf "radio\tmib=%.1f\ton=%.1f\n", m, (orx + otx) / 1048576
-      im = (irx + itx) / 1048576; if (im >= 0.1) printf "sradio\tmib=%.1f\n", im
+      im = (irx + itx) / 1048576 - boff; if (im >= 0.1) printf "sradio\tmib=%.1f\n", im
+      if (bm > 0) printf "bulk\tmib=%.0f\tmin=%d\tat=%d\toff_mib=%.0f\n", bm, int((be - bs + 59) / 60), bs, boff
     }' 2>/dev/null
 fi
 
@@ -1005,10 +1017,14 @@ if [ -n "$_lte_snaps" ]; then
     awk '/^  lte_screenoff status:/ { t = 1; next }
          t && /^    [a-z_]+=/ { l = $0; sub(/^ +/, "", l); k = l; sub(/=.*/, "", k); v = l; sub(/^[^=]*=/, "", v); V[k] = v; next }
          t { exit }
-         END { if ("enabled" in V) printf "%s %s %s %s %s %s %s\n", V["enabled"], V["light"], V["applies"] + 0, V["lte_minutes"] + 0, V["light_watch"] + 0, V["unsupported"] + 0, V["quiet_windows"] + 0 }' "$_sf" 2>/dev/null
+         END { if ("enabled" in V) printf "%s %s %s %s %s %s %s %s\n", V["enabled"], V["light"], V["applies"] + 0, V["lte_minutes"] + 0, V["light_watch"] + 0, V["unsupported"] + 0, V["quiet_windows"] + 0, V["stamp"] + 0 }' "$_sf" 2>/dev/null
   done | awk '
-    NF >= 7 { n++; if (n == 1) { a0 = $3; m0 = $4; q0 = $7 } en = $1; li = $2; a1 = $3; m1 = $4; q1 = $7; if ($5 == 1) w++; if ($6 == 1) us = 1 }
-    END { if (n >= 2 && (en == 1 || li == 1)) printf "lte\ten=%d\tlight=%d\tapplies=%d\tlte_min=%d\twatch=%d\tsnaps=%d\tunsup=%d\tquiet=%d\n", en, li, a1 - a0, m1 - m0, w, n, us, q1 - q0 }'
+    NF >= 7 { n++; if (n == 1) { a0 = $3; m0 = $4; q0 = $7; s0 = $8 + 0 } en = $1; li = $2; a1 = $3; m1 = $4; q1 = $7; s1 = $8 + 0; if ($5 == 1) w++; if ($6 == 1) us = 1 }
+    END { if (n >= 2 && (en == 1 || li == 1)) {
+            lm = m1 - m0; if (lm < 0) lm = 0
+            # A restore closes a stretch that may have begun before the first snapshot: never more than the log itself.
+            if (s0 > 0 && s1 > s0 && lm > int((s1 - s0) / 60)) lm = int((s1 - s0) / 60)
+            printf "lte\ten=%d\tlight=%d\tapplies=%d\tlte_min=%d\twatch=%d\tsnaps=%d\tunsup=%d\tquiet=%d\n", en, li, a1 - a0, lm, w, n, us, q1 - q0 } }'
 fi
 
 # Recent scroll-hold verdicts are already event-driven governor output.  Republish
@@ -1161,7 +1177,42 @@ if [ -f "$_DIR/_wakelock_report.txt" ]; then
            c++; if (c >= 4) exit
          }
        }' "$_DIR/_wakelock_report.txt" 2>/dev/null
+  # 14.12 (OP15): 2973 failed suspends were read as "alarmtimer" (the last failed device), while
+  # the kernel's own abort reasons named modem data 1993 times. ab_* = sleeps called off, wk_* = resumes.
+  awk '/-- kernel wake_reason/ { t = 1; next }
+       t && !/^  x[0-9]+ +"/ { if (seen) exit; next }
+       t {
+         seen = 1; n = $1; sub(/^x/, "", n); l = $0; sub(/^[^"]*"/, "", l); sub(/"[^"]*$/, "", l)
+         c = "other"
+         if (l ~ /hs_uart|bt_host_wake|bluetooth|btfmslim/) c = "bt"
+         else if (l ~ /IPA_|[0-9] ipa$|qrtr|rmnet|smp2p-modem|modem|mpss/) c = "modem"
+         else if (l ~ /wlan|cnss|WLAN|wcnss/) c = "wifi"
+         else if (l ~ /alarmtimer|rtc/) c = "alarm"
+         else if (l ~ /pwrkey|gpio_keys|touch|fts_|goodix/) c = "input"
+         if (l ~ /^Abort:/) { ab[c] += n; at += n } else { wk[c] += n; wt += n }
+       }
+       END { if (at + wt > 0) printf "wsub\tab_total=%d\tab_modem=%d\tab_alarm=%d\tab_wifi=%d\tab_bt=%d\tab_other=%d\twk_total=%d\twk_modem=%d\twk_alarm=%d\twk_wifi=%d\twk_bt=%d\n", at, ab["modem"], ab["alarm"], ab["wifi"], ab["bt"], ab["other"] + ab["input"], wt, wk["modem"], wk["alarm"], wk["wifi"], wk["bt"] }' "$_DIR/_wakelock_report.txt" 2>/dev/null
 fi
+
+# 14.12: recommendations applied from an earlier report (the WebUI writes them with the rates they
+# were based on); the report compares those rates with this capture's.
+for _rj in "$_DIR/rec_journal.tsv" "${ASB_REC_JOURNAL:-/data/adb/asb/rec_journal.tsv}"; do
+  [ -s "$_rj" ] || continue
+  tail -n 12 "$_rj" 2>/dev/null | awk -F'\t' 'NF >= 7 && $1 ~ /^[0-9]+$/ && $2 ~ /^[a-z0-9_]+$/ && $3 ~ /^[A-Za-z0-9_.+-]*$/ && $4 ~ /^[A-Za-z0-9_.+-]+$/ {
+    printf "recj\tat=%s\tkey=%s\tfrom=%s\tto=%s\tnight=%.1f\ton=%.1f\toff=%.1f\n", $1, $2, $3, $4, $5 + 0, $6 + 0, $7 + 0 }'
+  break
+done
+
+# 14.12: what the night modem wakeup gate matched on its last pass (0/0 = nothing gateable here).
+for _lg in "$_DIR/lpm_gate_result" "${ASB_LPM_GATE_RESULT:-/data/adb/asb/lpm_gate_result}"; do
+  [ -s "$_lg" ] || continue
+  head -n 1 "$_lg" 2>/dev/null | awk '{ a = ""; n = ""; f = ""; t = ""
+    for (i = 1; i <= NF; i++) { split($i, kv, "=")
+      if (kv[1] == "action" && kv[2] ~ /^[a-z]+$/) a = kv[2]; else if (kv[1] == "wakeup_nodes" && kv[2] ~ /^[0-9]+$/) n = kv[2]
+      else if (kv[1] == "net_ifaces" && kv[2] ~ /^[0-9]+$/) f = kv[2]; else if (kv[1] == "ts" && kv[2] ~ /^[0-9]+$/) t = kv[2] }
+    if (a != "" && n != "" && f != "") printf "lpmg\taction=%s\tnodes=%s\tifaces=%s\tat=%s\n", a, n, f, t }'
+  break
+done
 
 # ----- per-profile drain attribution (fix206) -----------------------------------
 # battery_trace field 4 is the active profile at every sample, so a day spent switching

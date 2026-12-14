@@ -6678,5 +6678,22 @@
   "lr_kpi_norm": "bu model için olağan {r}",
   "log_menu_iid": "Anonim kurulum numarası {id} · sıfırla",
   "log_menu_iid_confirm": "Yeni anonim numara için tekrar dokunun",
-  "log_menu_iid_new": "Yeni anonim numara: {id}"
+  "log_menu_iid_new": "Yeni anonim numara: {id}",
+  "lr_dx_net_bulk": "Bunun {mib} kadarı {at} itibarıyla {min} süren tek bir aktarımla geldi — sistem güncellemesi ya da büyük bir indirme, arka plan trafiği değil.",
+  "lr_ks_why": "Uykuyu ne iptal etti",
+  "lr_ks_why_modem": "Telefon uyumaya çalışırken mobil ağdan paketler geldi. Hiçbir ayar modemin kendisini susturamaz; ekran kapalıyken daha az arka plan aktarımı (konuşkan uygulamalar, otomatik indirmeler) bunları azaltır.",
+  "lr_ws_modem": "mobil veri (modem)",
+  "lr_ws_alarm": "zamanı gelen alarmlar",
+  "lr_ws_wifi": "Wi-Fi",
+  "lr_ws_bt": "Bluetooth",
+  "lr_ws_other": "diğer",
+  "lr_btc_low_auto": "Örnekleme hızını Android (Sistem) seçiyor, bu yüzden bağlantı azamisinin altında bir hız beklenir. En yüksek hızı tutmak için ayarda Maks seçin.",
+  "lr_rec_outcome": "{set}: {from} → {to} ({at}). {what}: {was} → {now} %/sa.",
+  "lr_rec_worse": "Öncekinden kötü — bu telefona uymayabilir; eski değeri geri koyabilirsiniz.",
+  "lr_rec_night": "Gece",
+  "lr_rec_off": "Ekran kapalı",
+  "lr_rec_on": "Ekran açık",
+  "inf_advice_outcome": "Önceki değişikliklerden sonra",
+  "inf_fix_back": "Eski değeri geri koy",
+  "lr_ks_gate_none": "Gece modem kapısı çalıştı ama bu çekirdek modem uyandırma anahtarı sunmuyor, tutulacak bir şey yoktu."
 }
