@@ -228,6 +228,7 @@ typedef struct {
     int   smart_charge_wake;         /* R9: charge to the learned wake time (default 2, ask) */
     int   smart_quiet_night;         /* A4: the quiet night recipe (default 2, ask) */
     int   smart_daily_changes;       /* G4: automatic changes per 24 h (default 2, 0..10) */
+    int   smart_trust;               /* full trust: read by the shell desk only (default 0) */
     int   smart_microwake;           /* 1=Smart learns short night wakes and keeps the night radio mode through them */
     int   smart_smooth;              /* 1=Smart reads per-app janky frames and tests more headroom where they pile up */
     int   smart_cold_guard;          /* 1=Smart leans to lower peaks with a cold pack (<5 C) under 40 % */
@@ -456,6 +457,7 @@ static inline void asb_config_defaults(asb_runtime_config_t *c) {
     c->smart_charge_wake            = 2;
     c->smart_quiet_night            = 2;
     c->smart_daily_changes          = 2;
+    c->smart_trust                  = 0;
     c->smart_microwake              = 1;
     c->smart_smooth                 = 1;
     c->smart_cold_guard             = 1;
@@ -731,6 +733,7 @@ static inline void asb_cfg_apply_kv(asb_runtime_config_t *c, const char *k, cons
     else if (!strcmp(k, "smart_charge_wake"))       { int _m = atoi(v); c->smart_charge_wake = _m < 0 ? 0 : (_m > 3 ? 3 : _m); }
     else if (!strcmp(k, "smart_quiet_night"))       { int _m = atoi(v); c->smart_quiet_night = _m < 0 ? 0 : (_m > 3 ? 3 : _m); }
     else if (!strcmp(k, "smart_daily_changes"))     { int _m = atoi(v); c->smart_daily_changes = _m < 0 ? 0 : (_m > 10 ? 10 : _m); }
+    else if (!strcmp(k, "smart_trust"))             c->smart_trust = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "smart_microwake"))         c->smart_microwake         = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "battery_jank_guard"))       c->battery_jank_guard       = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "battery_hold_learn"))       c->battery_hold_learn       = atoi(v) ? 1 : 0;

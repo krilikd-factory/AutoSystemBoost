@@ -113,6 +113,7 @@ ASB_D_CAM_TONE="տեսախցիկի երանգ՝ device-stock-ը պատճենվա
 ASB_D_CAM_AGGR_INJ="տեսախցիկի ագրեսիվ երանգը կիրառված է (ներառյալ ավելացված բանալիները)"
 ASB_D_CAM_AGGR_EXIST="տեսախցիկի ագրեսիվ երանգը կիրառված է (միայն առկա բանալիները)"
 ASB_D_CAM_STOCK="տեսախցիկը թողնված է գործարանային (կարգավորման շարժիչը բաց է թողնված)"
+ASB_D_CAM_GIULIA="camera files kept stock on 13R / Ace 5"
 ASB_D_RETOUCH="ռետուշի հավելվածներ"
 ASB_D_MEDIA_LIFT="տեսանյութի բիթրեյթը բարձրացված է՝"
 ASB_D_MEDIA_TAIL="device-native ֆայլում"

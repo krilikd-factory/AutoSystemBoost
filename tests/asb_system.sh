@@ -737,8 +737,8 @@ awk -F'|' '
   {print $1}
   END {exit bad}
 ' "$REG" | sort > "$TMP/registry" || fail 'registry row format/class vocabulary'
-[ "$(wc -l < "$TMP/conf")" = "330" ] || fail "expected 330 config keys, got $(wc -l < "$TMP/conf")"
-[ "$(wc -l < "$TMP/registry")" = "330" ] || fail "expected 330 registry keys, got $(wc -l < "$TMP/registry")"
+[ "$(wc -l < "$TMP/conf")" = "331" ] || fail "expected 331 config keys, got $(wc -l < "$TMP/conf")"
+[ "$(wc -l < "$TMP/registry")" = "331" ] || fail "expected 331 registry keys, got $(wc -l < "$TMP/registry")"
 [ "$(uniq -d "$TMP/registry" | wc -l)" = "0" ] || fail "duplicate registry keys: $(uniq -d "$TMP/registry" | tr '\n' ' ')"
 diff -u "$TMP/conf" "$TMP/registry" >/dev/null || fail 'registry key set differs from governor.conf'
 grep -qx 'kernel_sched_stats|advanced|webui_sensitive|shell' "$REG" || fail 'kernel_sched_stats consumer is not pinned to shell'
@@ -814,7 +814,7 @@ for _c in $(grep -oE "\{ key:'[A-Za-z_][A-Za-z_0-9]*'" "$ROOT/webroot/index.html
 done
 [ -z "$_missing" ] || fail "cards missing from the install.sh settings snapshot:$_missing"
 
-echo 'PASS config ownership registry contract (330 keys; 64 user, 118 advanced, 148 internal)'
+echo 'PASS config ownership registry contract (331 keys; 64 user, 118 advanced, 149 internal)'
 )
 
 t_config_metadata_coherence_buildfix1() (
@@ -895,7 +895,7 @@ cp "$REG" "$TMP/stale/config/key_ownership.tsv"
 }
 need "$TMP/after.log" 'config shape matches the recorded fingerprint (schema 5)' 'schema 5 coherence was not reported'
 need "$TMP/after.log" 'Lint: ❌ 0 errors  ⚠️  0 warnings' 'corrected fixture is not lint-clean'
-echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 330-key configs, shape 936b1b152739/schema 5, exact stale-CI failure and three-file repair'
+echo 'PASS config metadata coherence buildfix1: eight public dev64 cards, synchronized 331-key configs, shape 936b1b152739/schema 5, exact stale-CI failure and three-file repair'
 )
 
 t_config_restore_outcome_runtime() (
@@ -14135,6 +14135,31 @@ MODDIR="$ROOT" ASB_PROBE_FP=fpx ASB_PROBE_PASSPORT="$T/pp" ASB_PROBE_STATE="$T/s
 grep -q '^ring_eq|ok|ring_role|' "$T/st" || fail "ring_eq not re-checked: $(cat "$T/st")"
 grep -qx 'other|absent|key_absent|1' "$T/st" || fail "a settled verdict was re-run"
 echo "PASS probe boot: transient audio absences re-checked, settled verdicts kept"
+)
+
+t_identify_giulia_model_code_and_camera() (
+# 14.12 (group): a 13R (CPH2645) showed market name "OnePlus Ace 5"; the model code wins, and
+# the OP12-platform camera mirror stays off on giulia.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL identify giulia: $*" >&2; exit 1; }
+awk '/^asb_identify_device\(\) \{/,/^}/' "$ROOT/common/install.sh" > "$T/f.sh"
+[ -s "$T/f.sh" ] || fail "function not found"
+run() {
+  MODPATH="$ROOT" M="$1" CAM="$2" sh -c '
+    asb_prop_first() { [ "$1" = ro.vendor.oplus.market.enname ] && echo "OnePlus Ace 5"; true; }
+    asb_detail() { :; }; ui_print() { echo "UI $*"; }
+    ASB_MODEL_RAW="$M"; ASB_CAMERA="$CAM"; ASB_MANUFACTURER_RAW=OnePlus
+    . "$0"; asb_identify_device; echo "name=$ASB_DEVICE_NAME cam=$ASB_CAMERA"' "$T/f.sh"
+}
+o="$(run CPH2645 true)"
+printf '%s\n' "$o" | grep -qx 'name=OnePlus 13R cam=false' || fail "13R: $o"
+printf '%s\n' "$o" | grep -q '^UI .*13R / Ace 5' || fail "no installer line: $o"
+o="$(run CPH2581 true)"
+printf '%s\n' "$o" | grep -q 'cam=true' || fail "camera off outside giulia: $o"
+for f in "$ROOT"/common/*text.sh; do grep -q '^ASB_D_CAM_GIULIA=' "$f" || fail "no ASB_D_CAM_GIULIA in $f"; done
+echo "PASS identify: model code wins over the market name, giulia keeps camera files stock"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
