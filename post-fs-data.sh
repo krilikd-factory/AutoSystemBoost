@@ -432,6 +432,9 @@ if [ -f /data/adb/asb/camera_tools/webcam ] && [ -f "$MODDIR/runtime/asb_camera_
   sh "$MODDIR/runtime/asb_camera_tools.sh" webcam prop >/dev/null 2>&1
 fi
 
+# 14.12 (group): another module's camera files win over ASB's copy (asb_odm_rebind.sh yield).
+[ -f "$MODDIR/runtime/asb_odm_rebind.sh" ] && ASB_ODM_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_odm_rebind.sh" yield >/dev/null 2>&1
+
 [ -f "$MODDIR/runtime/asb_boot_timeline.sh" ] && \
   ASB_BOOT_TIMELINE_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_boot_timeline.sh" mark postfs_complete >/dev/null 2>&1 || true
 exit 0

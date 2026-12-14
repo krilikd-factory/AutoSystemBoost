@@ -4526,7 +4526,7 @@ if [ -n "$_aus" ]; then
   _auv() { printf '%s\n' "$_aus" | sed -n "s/^$1=//p" | head -1; }
   _aul() { printf '%s\n' "$_aus" | grep "^$1|" | head -1; }
   _auf() { printf '%s' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -1; }
-  P "  Smart authority (stage 4): automatic changes in 24 h $(_auv daily_used) of $(_auv daily_limit) (smart_daily_changes) · safe mode $(_auv safe) · learned night $([ "$(_auv night_ready)" = 1 ] && _auv night || echo 'not ready')"
+  P "  Smart authority (stage 4): automatic changes in 24 h $(_auv daily_used) of $(_auv daily_limit) (smart_daily_changes, full trust $(_auv trust)) · safe mode $(_auv safe) · learned night $([ "$(_auv night_ready)" = 1 ] && _auv night || echo 'not ready')"
   printf '%s\n' "$_aus" | awk -F'|' '$1 == "class" {
       split("off report ask autopilot", L, " ")
       printf "    %-12s set %-9s now %-9s report day %s of %s, would have changed %s time(s)\n", $2, L[$3 + 1], L[$4 + 1], $5, $6, $7 }' | while IFS= read -r _ml; do P "$_ml"; done

@@ -208,6 +208,7 @@ smart_radio|internal|engine_or_derived|both
 smart_charge_wake|internal|engine_or_derived|both
 smart_quiet_night|internal|engine_or_derived|both
 smart_daily_changes|internal|engine_or_derived|both
+smart_trust|internal|engine_or_derived|both
 smart_proof|internal|engine_or_derived|native
 smart_unusual|internal|engine_or_derived|both
 smart_morning|internal|engine_or_derived|both

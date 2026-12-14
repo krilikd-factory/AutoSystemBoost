@@ -1199,7 +1199,9 @@ for kind in ('save', 'open', 'reset'):
 assert "cfgConfigsMenuAction(event,'diff')" in row
 # Plan X1 (stage 5) adds a fifth: the goal presets.
 assert "cfgConfigsMenuAction(event,'goals')" in row
-assert row.count('role="menuitem"') == 5 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
+# 14.12 (owner): a sixth opens the Smart page, so it is reachable without the header profile.
+assert "cfgConfigsMenuAction(event,'smartlog')" in row
+assert row.count('role="menuitem"') == 6 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
 evo = row[row.index('id="cfgEvolutionBtn"'):row.index('id="cfgInfirmaryBtn"')]
 assert '<svg' in evo and evo.count('<ellipse') == 3 and 'onclick="cfgOpenEvolution()"' in evo and 'data-i18n="evo_btn"' in evo, 'atom button'
 fn = h[h.index('function cfgConfigsMenuAction('):]; fn = fn[:fn.index('\n}\n')]

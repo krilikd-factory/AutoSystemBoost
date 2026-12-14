@@ -4469,6 +4469,8 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .inf-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .inf-grid:empty { display: none; }
 .profile-details-summary .inf-t{flex-basis:40%}
+.sl-pg{--cat:#00e1c8;--evolution-accent:var(--cat);--evolution-rim:rgba(0,225,200,.32);--evolution-tint:rgba(0,225,200,.08);--evolution-tint-strong:rgba(0,225,200,.17);--sl-i:#9ef2e4;--evolution-ink:var(--sl-i);--evolution-glow:rgba(0,225,200,.14);--evolution-emblem:var(--sl-i)}
+html[data-asb-theme="light"] .sl-pg{--cat:#007c63;--evolution-accent:var(--cat);--evolution-rim:rgba(0,124,99,.42);--evolution-tint:#e6f6f1;--evolution-tint-strong:#d5efe7;--sl-i:#00513f;--evolution-ink:var(--sl-i);--evolution-emblem:var(--cat)}
 .sl-lv{margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:16px;background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.01))}
 .sl-lv-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin:0 2px 8px;font-size:11.5px;color:var(--text-tertiary)}
 .sl-lv-h b{font-size:13.5px;color:var(--text)}
@@ -8317,6 +8319,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
           <button class="open" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'open')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_profile_load_short">Open</span><span class="cm-h" data-i18n="cfg_cm_open_h">Load settings from a saved file</span></span></button>
           <button class="diff" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'diff')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 6h14M5 12h9M5 18h6M17 15l2 2 3-4"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="x3_menu">Changed</span><span class="cm-h" data-i18n="x3_menu_h">Every setting that differs from stock</span></span></button>
           <button class="goals" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'goals')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M20 12a8 8 0 1 1-8-8M16 12a4 4 0 1 1-4-4M12 12l7-7M16 5h3v3"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="x1_menu">Goal presets</span><span class="cm-h" data-i18n="x1_menu_h">Battery, smoothness, sound, games or stock</span></span></button>
+          <button class="smartlog" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'smartlog')"><span class="cm-ico" aria-hidden="true" data-tech-icon="smart"></span><span data-i18n="sl_title">What Smart changed</span></button>
           <div class="cm-sep" role="separator"></div>
           <button class="reset" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'reset')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.2h3.2"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_smart_reset">Reset</span><span class="cm-h" data-i18n="cfg_cm_reset_h">Return all tweaks to defaults · asks first</span></span></button>
         </div>
@@ -9528,17 +9531,7 @@ function cfgValLabel(v, key) {
 }
 function Topt(o, key) {
   var L = I18N[ASB_LANG];
-  // A card can override a shared label. "stock" reads fine on an audio profile and badly
-  // on an animation setting, where the honest words are "normal" and "simplified" - and
-  // a value the user has to ask about ("what does flat do?") is a label that failed.
-  //
-  // The fallback chain used to end in I18N.ru.optFor / I18N.ru.opt. Only ONE locale file
-  // is ever loaded (loadI18N reads en + the device language), so on a German, Spanish,
-  // Turkish, Chinese ... device I18N.ru is undefined and every one of those lines threw
-  // a TypeError. Topt is called from cfgRender for each option button, so the whole
-  // Config screen died before it painted - for nine of the eleven shipped languages.
-  // English is the correct fallback here anyway: it is loaded whenever the chosen locale is
-  // missing, and a complete locale never reaches this line.
+  // Per-card label first, then shared; fall back to English (only en + the device locale load).
   if (key && L && L.optFor && L.optFor[key] && L.optFor[key][o] != null) return L.optFor[key][o];
   if (L && L.opt && L.opt[o] != null) return L.opt[o];
   var E = I18N.en;
@@ -9549,11 +9542,7 @@ function Topt(o, key) {
 function applyStaticI18n() {
   asbNavIndicator._geo = null;
   if (ASB_LANG === 'en') return;
-  // Was I18N.ru[k] for EVERY language. On a Russian device it worked by accident; on any
-  // other it threw on the first node (I18N.ru is not loaded there) and the throw was
-  // swallowed by the try/catch at the call site - so German, Italian, Chinese ... users
-  // saw a fully English UI while their own .json file sat on disk with 28 translated
-  // strings in it. Read the active locale, fall back to English per string (T does that).
+  // Active locale, English per string (T does that); I18N.ru is not loaded on other devices.
   var L = I18N[ASB_LANG];
   if (!L) return;
   var nodes = document.querySelectorAll('[data-i18n]');
@@ -15660,7 +15649,7 @@ const CFG_EXTRA_GROUPS = {
   infirmary: { id:'infirmary', icon:'pharmacy', name:'Infirmary', ru:'\u041B\u0435\u0447\u0435\u0431\u043D\u0438\u0446\u0430' },
   evolution: { id:'evolution', icon:'atom', name:'Evolution Engine', ru:'\u0414\u0432\u0438\u0436\u043E\u043A \u042D\u0432\u043E\u043B\u044E\u0446\u0438\u0438' },
   /* Smart V8 stage 4 (G5): reached from the Evolution page and from Smart's records sheet. */
-  smartlog: { id:'smartlog', icon:'atom', name:'What Smart changed', ru:'\u0427\u0442\u043E \u0421\u043C\u0430\u0440\u0442 \u0438\u0437\u043C\u0435\u043D\u0438\u043B' },
+  smartlog: { id:'smartlog', icon:'smart', name:'What Smart changed', ru:'\u0427\u0442\u043E \u0421\u043C\u0430\u0440\u0442 \u0438\u0437\u043C\u0435\u043D\u0438\u043B' },
   /* Plan X3: every setting that differs from stock, reached from the Configs menu. */
   diff: { id:'diff', icon:'switches', name:'Changed from stock', ru:'\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u043E' },
   /* Plan X1: the five goal presets, reached from the Configs menu. */
@@ -16700,6 +16689,7 @@ function cfgConfigsMenuAction(e, kind) {
   else if (kind === 'reset') cfgResetDialogOpen();
   else if (kind === 'diff') { uiSound('nav'); cfgShowGroup('diff'); }
   else if (kind === 'goals') { uiSound('nav'); _x1.open = ''; cfgShowGroup('goals'); }
+  else if (kind === 'smartlog') cfgOpenSmartLog();
 }
 
 /* V66 test30: the Evolution Engine page - a screen of its own, like the Infirmary. One read of
@@ -17080,9 +17070,9 @@ function smartLogPaint() {
   const au = evoxSec(root, T('sl_h_auth', 'How far Smart may go'), 'evo-hero sl-auth');
   /* 13.12: the Infirmary hero (levers and how many sit on each level), then one card per lever
    * with its levels as one segment, the chosen one lit. */
-  const hero = evoxEl('div', 'inf-hero'), em = evoxEl('div', 'inf-hero-emblem'), tx = evoxEl('div', 'inf-hero-text'), top = evoxEl('div', 'inf-hero-top');
+  const hero = evoxEl('div', 'inf-hero is-cat'), em = evoxEl('div', 'inf-hero-emblem'), tx = evoxEl('div', 'inf-hero-text'), top = evoxEl('div', 'inf-hero-top');
   const big = evoxEl('div', 'inf-hero-big'), ttl = evoxEl('div', 'inf-hero-title'), lg = evoxEl('div', 'inf-hero-legend'), cnt = [0, 0, 0, 0];
-  zygiskButtonIcon(em, 'atom'); top.appendChild(big); top.appendChild(ttl); tx.appendChild(top); tx.appendChild(lg);
+  zygiskButtonIcon(em, 'smart'); top.appendChild(big); top.appendChild(ttl); tx.appendChild(top); tx.appendChild(lg);
   hero.appendChild(em); hero.appendChild(tx); au.appendChild(hero);
   evoxNote(au, T('sl_auth_note', 'Report only shows what Smart would change. Ask waits for your yes below. Autopilot changes by itself within the daily limit. A class reports for its first 14 days whatever you choose; your own settings always win.'));
   SL_CLASSES.forEach(function (c) {
@@ -17093,6 +17083,7 @@ function smartLogPaint() {
     cnt[e]++;
     if (st.eff !== st.cfg) m.push(T(SL_LEVELS[e][0], SL_LEVELS[e][1]));
     if (st.cfg >= 2 && st.eff < 2) m.push(T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need)));
+    if (c[0] === 'radio') m.push(T('sl_radio_only', 'watches only: nothing to switch yet'));
     if (st.would > 0) m.push(Tn('sl_would', 'would have changed %s time(s)', st.would).replace('%s', String(st.would)));
     const card = evoxEl('div', 'sl-lv'), hd = evoxEl('div', 'sl-lv-h'); card.setAttribute('data-sl-class', c[0]);
     hd.appendChild(evoxEl('b', '', T(c[2], c[3]))); if (m.length) hd.appendChild(evoxEl('span', '', m.join(' · ')));
@@ -17109,6 +17100,16 @@ function smartLogPaint() {
   const nl = cnt[0] + cnt[1] + cnt[2] + cnt[3];
   big.textContent = nl; ttl.textContent = Tn('sl_levers', 'Smart levers', nl);
   ['off', 'wait', 'run', 'ok'].forEach(function (k, i) { if (cnt[i]) lg.appendChild(evoxEl('span', 'inf-lg is-' + k, T(SL_LEVELS[i][0], SL_LEVELS[i][1]) + ': ' + cnt[i])); });
+  const trc = evoxEl('div', 'sl-lv'), trh = evoxEl('div', 'sl-lv-h'), trs = evoxEl('div', 'cfg-seg sl-levels'), tr = g.kv.trust === '1' ? 1 : 0;
+  trc.setAttribute('data-sl-trust', String(tr));
+  trh.appendChild(evoxEl('b', '', T('sl_trust', 'Full trust'))); trh.appendChild(evoxEl('span', '', T('sl_trust_note', 'no 14 report days, up to 10 changes a day; your own settings still win')));
+  [0, 1].forEach(function (v) {
+    const b = evoxEl('button', tr === v ? 'on' : '', v ? T('sl_trust', 'Full trust') : T(SL_LEVELS[0][0], SL_LEVELS[0][1])); b.type = 'button';
+    b.setAttribute('aria-pressed', tr === v ? 'true' : 'false');
+    b.onclick = async function () { if (typeof cfgSet === 'function' && await cfgSet('smart_trust', String(v), b) !== false) smartLogLoad(); };
+    trs.appendChild(b);
+  });
+  trc.appendChild(trh); trc.appendChild(trs); au.appendChild(trc);
   evoxRow(au, T('sl_daily', 'Automatic changes in 24 h'), (g.kv.daily_used || '0') + ' / ' + (g.kv.daily_limit || '0'));
   /* Smart V8 stage 5: the goal and the proof (U9/U10), the battery's goal (A3), habits (U4),
    * the unusual day (U12), the morning (A10), the fleet's order (U11). One read, no timer. */
@@ -21986,6 +21987,8 @@ const APPLY_MODE = {
   dsp_outputs:APPLY_LIVE,
   phantom_procs:APPLY_NEXT
 };
+/* 14.12 (owner): Smart's levers are read by its desk on every pass - no reboot. */
+['smart_refresh','smart_bg_apps','smart_doze','smart_radio','smart_charge_wake','smart_quiet_night','smart_unusual','smart_morning','smart_thermal_point','smart_zram_recomp','smart_cached_procs','smart_warm_start','smart_trust'].forEach(function (k) { APPLY_MODE[k] = APPLY_LIVE; });
 
 /* Camera grade keys are live while the camera tools report the live route (plan K2). */
 function applyModeOf(key) { return (typeof camxApplyMode === 'function' && camxApplyMode(key)) || APPLY_MODE[key] || (key.indexOf('dsp_eq_') === 0 ? APPLY_LIVE : APPLY_REBOOT); }
@@ -23427,12 +23430,9 @@ async function cfgSet(key, val, ctl) {
     // into the mounted overlay and only read at boot - a restart cannot pick them up, so
     // be honest and say reboot.
     var AUDIO_OVERLAY_KEYS = ['media_loudness','audio_dac_hifi'];
-    // media_loudness needs its overlay file REBUILT before that reboot means anything.
-    // Saying "reboot to apply" while nothing rebuilt the table is how a device ended up
-    // reporting "volume table not reshaped" after two reboots.
+    // media_loudness needs its overlay REBUILT first, or the reboot changes nothing.
     var AUDIO_REBUILD_KEYS = ['media_loudness','audio_dac_hifi'];
-    // disable_blur is the same shape: the system.prop block was only ever written by the
-    // installer, so the toggle promised a reboot and rebuilt nothing.
+    // disable_blur: same, its system.prop block must be rebuilt.
     var BLUR_KEYS = ['disable_blur','ui_effects_level'];
     // Read by the governor from governor.conf, so a reload is all they need.
     var ANIM_KEYS = ['anim_speed','anim_window','anim_transition','anim_animator'];
@@ -23979,6 +23979,10 @@ async function cfgSet(key, val, ctl) {
           (ds === 'restore_failed' ? T('t_cfg_restore_failed', 'original value could not be restored') :
            T('t_cfg_write_rejected', 'the ROM did not confirm the setting')), 'err');
       }
+    } else if (/^smart_/.test(key) && applyModeOf(key) === APPLY_LIVE && typeof SL_CLASSES !== 'undefined') {
+      /* 14.12: no reboot, no DSP label for value 3 */
+      const c = SL_CLASSES.filter(function (x) { return x[1] === key; })[0], lv = SL_LEVELS[Number(val)];
+      toast('\u2713 ' + (c ? T(c[2], c[3]) + ': ' + (lv ? T(lv[0], lv[1]) : val) : T('sl_trust', 'Full trust') + ': ' + (val === '1' ? T('cfg_sw_on', 'On') : T('cfg_sw_off', 'Off'))) + T('t_cfg_live', ' \u00b7 applied'), 'good');
     } else if (BLUR_KEYS.indexOf(key) >= 0) {
       try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_blur_apply.sh >/dev/null 2>&1'); } catch(e) {}
       toast('\u2713 ' + key + ' = ' + val + T('t_cfg_blur', ' \u00b7 shade now, rest after reboot'), cfgToastType(key));

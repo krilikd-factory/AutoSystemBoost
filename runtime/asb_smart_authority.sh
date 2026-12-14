@@ -87,13 +87,15 @@ _level() {
   echo "$_lv"
 }
 _days() { awk -F'|' -v c="$1" '$1 == c { print $2 + 0; f = 1 } END { if (!f) print 0 }' "$D/ladder" 2>/dev/null; }
+_trust() { [ "$(_cfg smart_trust 0)" = 1 ]; }
 _eff() {
   _el="$(_level "$1")"
   [ "$_el" -le 1 ] && { echo "$_el"; return 0; }
+  _trust && { echo "$_el"; return 0; }
   _ed="$(_days "$1")"; _num "$_ed" || _ed=0
   [ "$_ed" -ge "$REPORT_DAYS" ] && echo "$_el" || echo 1
 }
-_limit() { _dl="$(_cfg smart_daily_changes 2)"; _num "$_dl" || _dl=2; [ "$_dl" -gt 10 ] && _dl=10; echo "$_dl"; }
+_limit() { _trust && { echo 10; return 0; }; _dl="$(_cfg smart_daily_changes 2)"; _num "$_dl" || _dl=2; [ "$_dl" -gt 10 ] && _dl=10; echo "$_dl"; }
 
 _journal() {
   JSEQ=0
@@ -738,6 +740,7 @@ _status() {
   echo 'version=1'
   [ -f "$SAFE" ] && echo 'safe=1' || echo 'safe=0'
   echo "daily_limit=$(_limit)"
+  _trust && echo "trust=1" || echo "trust=0"
   echo "daily_used=$(_used)"
   _night
   echo "night_ready=$NREADY"
