@@ -3275,12 +3275,19 @@ t_zygisk_krizygisk_v41_runtime() (
         elif [ "$mode" = exec_gate ]; then want=gate_ok
         elif [ "$caps" = plain ]; then want=''
         elif [ "$mode" = ptrace_init_after_gate_safemode ]; then want=gate_safemode
-        else case "$fb" in none) want=gate_unused_config_off ;; garbage) want=gate_unused_unknown ;; *) want="gate_unused_$fb" ;; esac; fi
+        else case "$fb" in none|garbage) want=gate_unused_unknown ;; *) want="gate_unused_$fb" ;; esac; fi
         got="$(line "$(dev)" krizygisk_gate)"
         [ "$got" = "$want" ] || fail "caps=$caps mode=$mode fallback=$fb: gate [$got], want [$want]"
       done
     done
   done
+  # No key is "turned off" only when config.prop says so (a pre-C-B build writes none for a missing node).
+  printf 'contract=1\ntokens=EXECGATE\n' > "$C"; echo ptrace_init > "$K/monitor_mode"; prop none
+  for v in off 0; do printf 'x=1\nexec_gate=%s\n' "$v" > "$K/config.prop"
+    [ "$(line "$(dev)" krizygisk_gate)" = gate_unused_config_off ] || fail "exec_gate=$v in config.prop"; done
+  printf 'exec_gate=on\n' > "$K/config.prop"; [ "$(line "$(dev)" krizygisk_gate)" = gate_unused_unknown ] || fail 'exec_gate=on read as off'
+  prop no_node; printf 'exec_gate=off\n' > "$K/config.prop"; [ "$(line "$(dev)" krizygisk_gate)" = gate_unused_no_node ] || fail 'the reported fallback wins over config'
+  rm -f "$K/config.prop"
   # The other two fallback codes; a stale module.prop gives no verdict.
   printf 'contract=1\ntokens=EXECGATE\n' > "$C"; echo ptrace_init_detached > "$K/monitor_mode"
   for fb in open refused; do prop "$fb"; [ "$(line "$(dev)" krizygisk_gate)" = "gate_unused_$fb" ] || fail "fallback $fb"; done
@@ -3301,11 +3308,17 @@ t_zygisk_krizygisk_v41_runtime() (
   # ASB's library: marker plus KriZygisk's own confirmation when its modules.status says so.
   [ "$(line "$(dev)" krizygisk_dormant)" = loaded ] || fail 'no marker: loaded'
   true > "$A/zygisk/dormant"
-  [ "$(line "$(dev)" krizygisk_dormant)" = sleeping ] || fail 'marker without modules.status: sleeping'
+  [ "$(line "$(dev)" krizygisk_dormant)" = requested ] || fail 'marker without modules.status: requested'
   printf 'reporter=daemon\nmodule=AutoSystemBoost|ok\n' > "$K/modules.status"
   [ "$(line "$(dev)" krizygisk_dormant)" = requested ] || fail 'marker not confirmed: requested'
   printf 'dormant.AutoSystemBoost=1\n' >> "$K/modules.status"
   [ "$(line "$(dev)" krizygisk_dormant)" = sleeping ] || fail 'confirmed: sleeping'
+  # Only KriZygisk's word from this boot counts: a previous boot's modules.status, or KriZygisk not
+  # current (another Zygisk took over and ignores the marker), leaves it at "requested".
+  touch -d '2 hours ago' "$K/modules.status"; [ "$(line "$(dev)" krizygisk_dormant)" = requested ] || fail 'stale modules.status: requested'
+  touch "$K/modules.status"; touch -d '3 hours ago' "$K/module.prop"
+  [ "$(line "$(dev)" krizygisk_dormant)" = requested ] || fail 'KriZygisk not current: requested'
+  prop none
   rm -f "$A/zygisk/dormant"; [ "$(line "$(dev)" krizygisk_dormant)" = loaded ] || fail 'marker removed: loaded'
   # Device page, Zygisk page, 13 locales, asbdiag.
   H="$ROOT/webroot/index.html"
@@ -3318,7 +3331,7 @@ t_zygisk_krizygisk_v41_runtime() (
   done
   for k in krizygisk_dormant krizygisk_gate krizygisk_launch; do grep -q "_zd_pfield $k)" "$ROOT/tools/asb_diag.sh" || fail "asbdiag $k"; done
   cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copies differ'
-  echo 'PASS zygisk KriZygisk v4.1: gate verdict matrix (caps x mode x fallback), launch.status only this boot (old format ok), ASB library sleeping/requested/loaded, 13 locales, asbdiag'
+  echo 'PASS zygisk KriZygisk v4.1: gate verdict matrix (caps x mode x fallback), launch.status only this boot (old format ok), ASB library sleeping only with KriZygisk confirming it this boot (else requested/loaded), config_off only from config.prop, 13 locales, asbdiag'
 )
 
 t_zygisk_krizygisk_events_asbdiag_runtime() (

@@ -133,10 +133,15 @@ _zygisk_sync_done() {
 
 # Contract C-A (KriZygisk v4.1): while ASB's own zygisk/dormant exists, KriZygisk does not load
 # ASB's library into apps; other providers ignore the file. Only with no policy and no
-# screenshot selection; every active write removes it first, so a feature never stays asleep.
+# screenshot selection; every active write removes it before and after, so a feature never stays asleep.
+# No shared lock with the screenshot helper (it runs under its own): the sleeper re-checks after
+# creating and the writer removes again after its write, so either order of the two ends awake.
 _zygisk_dormant() {
   if [ "$1" = 0 ]; then rm -f "$ZMOD/dormant" 2>/dev/null
-  elif [ -d "$ZMOD" ] && [ ! -e "$ZMOD/screenshot.policy" ] && [ ! -e "$ZMOD/dormant" ]; then true 2>/dev/null > "$ZMOD/dormant"; fi
+  elif [ -d "$ZMOD" ] && [ ! -e "$ZMOD/screenshot.policy" ] && [ ! -e "$ZMOD/dormant" ]; then
+    true 2>/dev/null > "$ZMOD/dormant"
+    [ -e "$ZMOD/screenshot.policy" ] && rm -f "$ZMOD/dormant" 2>/dev/null
+  fi
   return 0
 }
 
@@ -228,6 +233,7 @@ _zygisk_sync() {
   chmod 600 "$POLICY.tmp" 2>/dev/null || true
   chcon u:object_r:system_file:s0 "$POLICY.tmp" 2>/dev/null || true
   mv -f "$POLICY.tmp" "$POLICY" 2>/dev/null || { rm -f "$POLICY.tmp" 2>/dev/null; _zygisk_sync_done; echo 'policy=write_failed'; return 1; }
+  _zygisk_dormant 0
   if ! _zygisk_classes; then
     _zygisk_sync_restore
     echo 'policy=rolled_back reason=classes_write_failed'
