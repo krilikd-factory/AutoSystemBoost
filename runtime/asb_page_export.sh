@@ -14,6 +14,7 @@ case "$KIND" in
   report_html) PREFIX='asb_report_'; EXT='html' ;;   # eternal log plan P3: the page as one HTML file
   device) PREFIX='asb_device_' ;;
   zygisk) PREFIX='asb_zygisk_' ;;
+  smart) PREFIX='asb_smart_' ;;
   *) echo 'error=bad_kind'; exit 2 ;;
 esac
 case "$STAMP" in

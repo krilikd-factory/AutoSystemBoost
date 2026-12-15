@@ -812,8 +812,10 @@ T_ST_BATT="battery: %s%% of design capacity (charge controller estimate) · %s c
 T_ST_BATT_NC="battery: %s%% of design capacity (charge controller estimate)"
 T_ZY_EVIDENCE="Evidence: %s · live processes %s · events %s · spawn %s"
 T_ZY_FEATURES="Options: observer %s · hints %s · cold start %s · ledger %s · allowlist %s"
-T_ZY_POLICY="Policy: generation %s / acknowledged %s · installed ABI %s"
-T_ZY_COST="Observer IPC: %s ms CPU · %s wakeups · observed-app RSS %s KB (not pure ASB cost)"
+T_ZY_POLICY="Policy: %s · installed ABI %s"
+T_ZY_POL_OK="applied by the observer"
+T_ZY_POL_WAIT="waiting for the observer to confirm"
+T_ZY_COST="Observer IPC: %s ms CPU · %s wakeups · observed-app RSS %s MB (not pure ASB cost)"
 T_ZY_ON="on"
 T_ZY_OFF="off"
 T_ZY_CONNECTED="Connected"
@@ -979,6 +981,8 @@ T_M_BG_ASSAFE="(smart: idle apps only, no hard steps)"
 T_M_SWAP="swappiness %s"
 T_M_FREE="%s MB free"
 T_M_ZRAM="zram %s MB used"
+T_M_ZRATIO="compressed %s×"
+T_M_PSI="apps waited for memory %s%% of the last minute"
 T_M_MGLRU="apps kept in memory"
 T_M_MGLRU_AGGR="apps kept in memory (aggressive)"
 T_N_RX="rx budget %s"
@@ -1082,6 +1086,7 @@ T_S_GNSS="background GPS trimmed"
 T_S_DOZE_WL="Doze exemptions trimmed"
 T_S_NIGHT_MODEM="quiet radio at night"
 T_S_WL_APP="keeps the CPU awake: %s · %s min since unplug (%s)"
+T_S_NIGHT_WIN="sleep window learned: %s–%s · %s nights"
 T_WLV_RESTRICTED="restricted by ASB"
 T_WLV_PROTECTED="protected - your call in Settings"
 T_WLV_INUSE="in use - left alone"
@@ -1948,7 +1953,8 @@ if [ -n "${_l_sess}${_l_pkg}" ]; then
     # shellcheck disable=SC2059
     echo "       ${M_DRAIN_NOW}: $(printf "${M_DRAIN_WAIT:-measuring - %s of 10 min with the screen on}" "$_l_drain_wait")"
   fi
-  [ -n "$_l_pkg" ] && echo "       ${M_FOREGROUND}: ${_l_pkg}"
+  # test64 (owner log): Action runs from the root manager, so it is always "foreground" here.
+  case "$_l_pkg" in ''|*magisk*|*ksu*|*kernelsu*|*apatch*|*sukisu*|*mmrl*) ;; *) echo "       ${M_FOREGROUND}: ${_l_pkg}" ;; esac
 
   # Full picture, only while Smart is the profile actually steering.
   #
@@ -2455,7 +2461,12 @@ _zram="$(awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{if(t>0) print int((t-f)/102
 _ml=""
 [ -n "$_mfree" ] && _ml="$(_join "$_ml" "$(_s "$T_M_FREE" "$_mfree")")"
 [ -n "$_zram" ] && _ml="$(_join "$_ml" "$(_s "$T_M_ZRAM" "$_zram")")"
+# test64 (owner): how well zram packs and whether apps actually stall on memory, not only sizes.
+_zr="$(awk 'NR == 1 && $2 > 0 { printf "%.1f", $1 / $2 }' /sys/block/zram0/mm_stat 2>/dev/null)"
+[ -n "$_zram" ] && [ -n "$_zr" ] && _ml="$(_join "$_ml" "$(_s "$T_M_ZRATIO" "$_zr")")"
 [ -n "$_ml" ] && echo "       ${_ml}"
+_psi="$(awk '$1 == "some" { for (i = 2; i <= NF; i++) if ($i ~ /^avg60=[0-9.]+$/) { sub(/^avg60=/, "", $i); printf "%.1f", $i } }' /proc/pressure/memory 2>/dev/null)"
+[ -n "$_psi" ] && _f "       $T_M_PSI" "$_psi"
 case "$(_cfg mglru_hold)" in
   hold)       _f "       $T_M_MGLRU" ;;
   aggressive) _f "       $T_M_MGLRU_AGGR" ;;
@@ -2825,6 +2836,11 @@ echo "  🌙  ${H_SLEEP}"
     echo "       ${M_AWAKE}: ${_aw}% (${_awm:-0} ${M_MIN})"
     [ "$_aw" -gt 15 ] 2>/dev/null && echo "       ${M_AWAKE_BAD}"
   fi
+  # test64 (owner): the learned night window was used for scheduling but never shown.
+  _nsl="$(_st night_sleep_min)"; _nwk="$(_st night_wake_min)"; _nsn="$(_st night_samples)"
+  if [ "$(_st night_auto_ready)" = 1 ] && [ "$_nsl" -ge 0 ] 2>/dev/null && [ "$_nsl" -lt 1440 ] && [ "$_nwk" -ge 0 ] 2>/dev/null && [ "$_nwk" -lt 1440 ]; then
+    _f "       $T_S_NIGHT_WIN" "$(printf '%02d:%02d' $((_nsl / 60)) $((_nsl % 60)))" "$(printf '%02d:%02d' $((_nwk / 60)) $((_nwk % 60)))" "${_nsn:-?}"
+  fi
   # Who did it, by package. Two rows at most: the action report is a summary, asbdiag
   # has the full list. Named whether or not ASB may act on it - a holder the user can
   # see is one they can deal with.
@@ -2941,8 +2957,11 @@ _zy_onoff() { [ "$1" = 1 ] && printf '%s' "$T_ZY_ON" || printf '%s' "$T_ZY_OFF";
 _f "  🧩  $T_ZY_HEAD" "$_zy_label"
 _f "       $T_ZY_EVIDENCE" "$(_zygisk_field state_freshness)" "$(_zygisk_field loaded_processes)" "$(_zygisk_field events_total)" "$(_zygisk_field spawn_events)"
 _f "       $T_ZY_FEATURES" "$(_zy_onoff "$(_zygisk_field enabled)")" "$(_zy_onoff "$(_zygisk_field lifecycle_hints)")" "$(_zy_onoff "$(_zygisk_field launch_hints)")" "$(_zy_onoff "$(_zygisk_field spawn_ledger)")" "$(_zygisk_field enabled_packages)"
-_f "       $T_ZY_POLICY" "$(_zygisk_field policy_generation)" "$(_zygisk_field policy_seen_generation)" "$(_zygisk_field installed_abis)"
-_f "       $T_ZY_COST" "$(_zygisk_field ipc_cpu_ms)" "$(_zygisk_field ipc_wakeups)" "$(_zygisk_field memory_kb)"
+# test64 (owner log): raw generation numbers and KB told the user nothing.
+_zy_pol="$(_zygisk_field policy_generation)"
+case "$_zy_pol" in ''|*[!0-9]*) _zy_pol='?' ;; *) [ "$_zy_pol" = "$(_zygisk_field policy_seen_generation)" ] && _zy_pol="$T_ZY_POL_OK" || _zy_pol="$T_ZY_POL_WAIT" ;; esac
+_f "       $T_ZY_POLICY" "$_zy_pol" "$(_zygisk_field installed_abis)"
+_f "       $T_ZY_COST" "$(_zygisk_field ipc_cpu_ms)" "$(_zygisk_field ipc_wakeups)" "$(_zygisk_field memory_kb | awk '/^[0-9]+$/ { printf "%.0f", $1 / 1024; next } { print }')"
 _zy_inv="$(_zygisk_field events_dropped_invalid)"
 case "$_zy_inv" in ''|*[!0-9]*|0) : ;; *)
   _f "       $T_ZY_REFUSED" "$_zy_inv" "$(_zygisk_field invalid_reasons | tr -cd 'a-z0-9_=,')" "$(_zygisk_field auth_by_credentials)" "$(_zygisk_field auth_by_peercred)" ;;
@@ -3108,7 +3127,9 @@ _st_l="$(_s "$T_ST_ROOT" "${_st_r:-?}")"
 for _st_m in zygisksu rezygisk onyxzygisk yukizygisk; do
   _st_p="$_st_adb/modules/$_st_m/module.prop"
   [ -r "$_st_p" ] && [ ! -e "$_st_adb/modules/$_st_m/disable" ] || continue
-  _st_l="$(_join "$_st_l" "$(_s "$T_ST_ZYG" "$(sed -n 's/^name=//p' "$_st_p" | head -n 1 | tr -cd 'A-Za-z0-9 ._-' | cut -c1-24)" "$(sed -n 's/^version=//p' "$_st_p" | head -n 1 | tr -cd 'A-Za-z0-9._-' | cut -c1-16)")")"
+  # test64 (owner log): KriZygisk's bold-letter name stripped down to "-"; read it as plain letters.
+  _st_nm="$(sed -n 's/^name=//p' "$_st_p" | head -n 1 | (_z="$MODDIR/runtime/asb_zygisk_providers.sh"; [ -r "$_z" ] && . "$_z" && _zp_unbold || cat) | tr -cd 'A-Za-z0-9 ._-' | sed 's/^[ ._-]*//' | cut -c1-24)"
+  _st_l="$(_join "$_st_l" "$(_s "$T_ST_ZYG" "${_st_nm:-$_st_m}" "$(sed -n 's/^version=//p' "$_st_p" | head -n 1 | tr -cd 'A-Za-z0-9._-' | cut -c1-16)")")"
   break
 done
 printf '       %s\n' "$_st_l"

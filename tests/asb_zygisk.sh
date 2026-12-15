@@ -1464,7 +1464,8 @@ EOF
     sh "$T/action.zy.sh" > "$T/action.out" || fail 'Actions Zygisk block failed'
   grep -q 'Zygisk · ASB link: Connected' "$T/action.out" || fail "Actions verdict absent: $(cat "$T/action.out")"
   grep -q 'live processes 1 · events 10 · spawn 30' "$T/action.out" || fail 'Actions evidence counters absent'
-  grep -q 'generation 42 / acknowledged 42' "$T/action.out" || fail 'Actions policy acknowledgement absent'
+  grep -q 'Policy: applied by the observer' "$T/action.out" || fail 'Actions policy acknowledgement absent'
+  grep -q 'generation 42' "$T/action.out" && fail 'Actions still prints raw policy generations'
   grep -q 'not pure ASB cost' "$T/action.out" || fail 'Actions RSS basis is not honest'
   awk '/^echo "  🌙  \${H_SLEEP}"/ { s=NR } /T_ZY_HEAD.*_zy_label/ { z=NR } /^echo "  ⚙️  \${H_SYSTEM}"/ { y=NR } END { if (!(s && z && y && s < z && z < y)) exit 1 }' "$ROOT/action.sh" || fail 'Actions Zygisk block is not between Sleep and System'
   {

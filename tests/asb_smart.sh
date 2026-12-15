@@ -14779,6 +14779,23 @@ grep -q 'quiet night charge   : supported $(_auv quiet_charge_supported)' "$ROOT
 echo "PASS smart quiet charge night: window from the learned sleep to the charge-to-wake end (else wake - lead - 60), report first, grant file on grant and gone on revoke, the owner lowers only after the live test, night_quiet_charge=1 wins, read-only or missing B6 node is unsupported, verdict = limit vs readback once a night"
 )
 
+t_smart_prot_players_test64() (
+# test64 (owner log 15.12): the quiet night and the background lever restricted a music player that
+# held a wakelock for playback. _prot() must keep players and audio apps out, and still let a plain
+# app through.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL smart prot players: $*" >&2; exit 1; }
+F="$(awk '/^_prot\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$ROOT/runtime/asb_smart_authority.sh")"
+[ -n "$F" ] || fail "_prot not found"
+KEEP=/nonexistent; NFL=/nonexistent; eval "$F"
+for p in com.example.audioplayer com.example.music org.example.vlc com.example.radio com.example.podcast; do
+  _prot "$p" || fail "player $p is not protected"
+done
+_prot com.example.shop && fail "a plain app is protected"
+echo "ok smart prot players"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;

@@ -4959,6 +4959,10 @@ case "${_awk_pct:--1}" in
     # (sync, Doze not yet entered), and 10 minutes of them read as a phone that cannot sleep.
     if ! [ "${_awk_win:-0}" -ge 60 ] 2>/dev/null; then
       NOTE "-> too short for a verdict (needs 60 min of screen-off)."
+    elif [ "${_awk_pct:-0}" -gt 15 ] 2>/dev/null && _aw_odx="$(grep -m1 '^offdrain_pctph_x100=' /dev/.asb/state 2>/dev/null | cut -d= -f2)" \
+      && [ "${_aw_odx:-0}" -gt 0 ] 2>/dev/null && [ "$_aw_odx" -lt 100 ] 2>/dev/null; then
+      # test64 (owner log 15.12): 81% awake beside a measured 0.63%/h night - the drain is the truth.
+      NOTE "-> does not match the measured screen-off drain ($((_aw_odx / 100)).$(printf '%02d' $((_aw_odx % 100)))%/h, normal): the window likely mixes screen-on time; no verdict."
     elif [ "${_awk_pct:-0}" -gt 15 ] 2>/dev/null; then
       NOTE "-> the phone is NOT suspending properly. This costs more than any tuning here can save."
       NOTE "   Something holds a wakelock: check 'dumpsys batterystats' for the holder,"

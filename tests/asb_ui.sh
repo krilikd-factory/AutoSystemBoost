@@ -488,7 +488,7 @@ class El { constructor(t) { this.tag = t; this.children = []; this.className = '
 const document = { createElement: t => { if (t === 'button' || t === 'input') throw Error('a control in the evolution card'); return new El(t); } };
 const techIcon = () => '<svg/>';
 JS
-  for fn in logReportSec logReportRow logReportNote zyHowFold zyItemPanel evolutionParse evolutionKnobName evoFix evolutionCard; do
+  for fn in logReportSec logReportRow logReportNote zyHowFold zyItemPanel evolutionParse evolutionKnobName evoFix smart7LabArm evolutionCard; do
     sed -n "/^function $fn(/,/^}/p" "$H"
   done
   sed -n '/^function evoNum(/p; /^function evoInt(/p' "$H"
@@ -1202,9 +1202,9 @@ for kind in ('save', 'open', 'reset'):
 assert "cfgConfigsMenuAction(event,'diff')" in row
 # Plan X1 (stage 5) adds a fifth: the goal presets.
 assert "cfgConfigsMenuAction(event,'goals')" in row
-# 14.12 (owner): a sixth opens the Smart page, so it is reachable without the header profile.
-assert "cfgConfigsMenuAction(event,'smartlog')" in row
-assert row.count('role="menuitem"') == 6 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
+# test64 (owner): "What Smart changed" left Configs; it opens from the Smart sheet and the Evolution page.
+assert "cfgConfigsMenuAction(event,'smartlog')" not in row
+assert row.count('role="menuitem"') == 5 and 'aria-haspopup="menu"' in row and 'aria-controls="cfgConfigsPop"' in row
 evo = row[row.index('id="cfgEvolutionBtn"'):row.index('id="cfgInfirmaryBtn"')]
 assert '<svg' in evo and evo.count('<ellipse') == 3 and 'onclick="cfgOpenEvolution()"' in evo and 'data-i18n="evo_btn"' in evo, 'atom button'
 fn = h[h.index('function cfgConfigsMenuAction('):]; fn = fn[:fn.index('\n}\n')]
@@ -1798,7 +1798,7 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     chk((en ? /^ModeAsk before each change$/ : /^РежимСпрашивать перед каждым изменением$/).test(v.mode) && !/Автопилот|Autopilot/.test(v.mode) && v.modes === 'report:false:on,ask:true:on,auto:false:on', lang + ' B mode: ' + v.mode + ' ' + v.modes);
     chk(en ? /App 1: waiting for your confirmation · waiting 2 h/.test(v.now) && /\+1 more in progress/.test(v.now) : /ждёт вашего подтверждения · ждёт 2 ч/.test(v.now), lang + ' B now: ' + v.now);
     chk(en ? /your answer: Apply or Decline below/.test(v.miss) : /«Применить» или «Отклонить»/.test(v.miss), lang + ' B missing: ' + v.miss);
-    chk(en ? /new: lean \+0\.1 · now: lean as situation/.test(v.sumTxt) && /App 1: worth a repeat check/.test(v.last) : true, lang + ' B values/last: ' + v.last);
+    chk(en ? /new: lean 0\.1 toward economy · now: the situation's lean/.test(v.sumTxt) && /App 1: worth a repeat check/.test(v.last) : true, lang + ' B values/last: ' + v.last);
     await p.evaluate(() => { __ev.length = 0; document.querySelector('#evoPageRoot [data-evo-confirm="app1:allow"]').click(); }); await p.waitForTimeout(120);
     chk((await p.evaluate(() => __ev.length)) === 0 && (en ? /Tap again to confirm/ : /Нажмите ещё раз/).test((await look()).sumTxt), lang + ' the first Apply tap ran the command');
     await p.evaluate(() => { window.__fx = window.__fx.replace('kx|app1|await_user|20|15|25|-35|80|40|250|0|7200', 'kx|app1|canary|20|15|25|-35|80|40|250|0|-1');
@@ -1816,7 +1816,7 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     v = await show(R);
     chk(v.asks === '' && v.confirm === '' && v.found === 'app1' && (en ? /App 1: a better value was found, not applied \(reports only\)/ : /найдено значение лучше, не применено/).test(v.now)
       && (en ? /in reports only a finding is not applied/ : /«Только отчёты» находка не применяется/).test(v.miss)
-      && (en ? /new: lean \+0\.1 · now: lean as situation/.test(v.sumTxt) && /choose "Ask before each change"/.test(v.sumTxt) : /выберите «Спрашивать перед каждым изменением»/.test(v.sumTxt)), lang + ' R: ' + JSON.stringify([v.asks, v.confirm, v.found, v.now, v.miss]));
+      && (en ? /new: lean 0\.1 toward economy · now: the situation's lean/.test(v.sumTxt) && /choose "Ask before each change"/.test(v.sumTxt) : /выберите «Спрашивать перед каждым изменением»/.test(v.sumTxt)), lang + ' R: ' + JSON.stringify([v.asks, v.confirm, v.found, v.now, v.miss]));
     /* C: waiting for the engine is not a question to the user. */
     v = await show(C);
     chk(v.asks === '' && v.confirm === '' && (en ? /App 2: waiting for the Evolution check's answer · waiting 1 min/ : /ждёт ответа Проверяющего/).test(v.now), lang + ' C: ' + v.now + ' ' + v.confirm);
@@ -4833,6 +4833,8 @@ grep -q "(_cfgGroup || 'hub') === _cfgShownScreen && performance.now() < _cfgEnt
   || fail "a repaint during the entrance restarts it"
 _n="$(grep -c "list.classList.add('cfg-stagger');" "$W")"
 [ "$_n" = 1 ] || fail "cfg-stagger added in $_n places (want exactly the screen-change one)"
+# test64: a frozen entrance (back gesture in WebView) left the hub at opacity 0; the class goes when it should have ended.
+grep -q "if (performance.now() >= _cfgEnterUntil) list.classList.remove('cfg-stagger'); }, 420);" "$W" || fail "a frozen entrance can hide the hub"
 echo "PASS webui quiet ui: cues switchable and quiet over other audio, entrance only on a change of screen"
 )
 
@@ -7192,6 +7194,7 @@ EOF
   sed -n '/^async function asbSavePage(/,/^}/p' "$H"
   cat <<'EOF'
 let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+chk(asbPageTxt({ tag:'div', childNodes:[{ nodeType:3, nodeValue:'Night drain ' }, { nodeType:1, tag:'b', children:[], textContent:'0.6' }, { nodeType:8, textContent:'x' }] }) === 'Night drain 0.6', 'test64: text beside child elements stays in the saved page');
 const txt = [
   'meta\telapsed_min=720\ttarget_h=24\trunning=1\tstarted=2026-10-21 09:40\tprofile=smart',
   'meta2\tmodel=CPH2745\tdevice=OP611FL1\tsoc=SM8850\trom=TESTBUILD\tmod=V65-test',
@@ -8484,7 +8487,7 @@ KEYS += ['lr_sec_dx','lr_dx_fix_label','lr_dx_send','lr_dx_send_btn','lr_dx_area
          'lr_dx_idle_short','lr_dx_idle_good','lr_dx_idle_sync','lr_dx_idle_aod','lr_dx_idle_worker','lr_dx_idle_holder','lr_dx_idle_radio',
          'lr_dx_idle_asleep','lr_dx_idle_alarm','lr_dx_idle_unknown','lr_dx_fix_sync','lr_dx_fix_aod','lr_dx_fix_bg','lr_dx_fix_wl',
          'lr_dx_fix_lte','lr_dx_fix_radio','lr_dx_fix_asleep','lr_dx_fix_alarm','lr_dx_fix_send','lr_dx_also_holder','lr_dx_bgheat',
-         'lr_dx_fix_bgheat','lr_dx_screen_ok','lr_dx_screen_heavy','lr_dx_fix_screen_heavy','lr_dx_screen_perf','lr_dx_fix_screen_perf',
+         'lr_dx_fix_bgheat','lr_dx_screen_ok','lr_dx_screen_over','lr_dx_screen_heavy','lr_dx_fix_screen_heavy','lr_dx_screen_perf','lr_dx_fix_screen_perf',
          'lr_dx_screen_hz','lr_dx_fix_screen_hz','lr_dx_also_hz','lr_dx_sysui_set','lr_dx_screen_unknown','lr_dx_smooth_sysui','lr_dx_src_netspeed','lr_dx_src_clocksec',
          'lr_dx_src_livewp','lr_dx_src_hooks','lr_dx_src_other','lr_dx_fix_netspeed','lr_dx_fix_clocksec','lr_dx_fix_livewp',
          'lr_dx_fix_hooks','lr_dx_fix_sysui','lr_dx_smooth_app','lr_dx_fix_smooth_app','lr_dx_smooth_ok','lr_dx_smooth_unknown',
@@ -8497,7 +8500,7 @@ PH.update({'lr_dx_idle_short':['{min}'], 'lr_dx_idle_good':['{pct}','{deep}'], '
       'lr_dx_idle_holder':['{pct}','{awake}','{who}','{hpct}'], 'lr_dx_idle_radio':['{pct}','{awake}','{mib}'], 'lr_dx_idle_asleep':['{pct}','{deep}'],
       'lr_dx_idle_alarm':['{pct}','{awake}','{who}','{n}'], 'lr_dx_idle_unknown':['{pct}','{awake}'], 'lr_dx_fix_sync':['{app}','{what}'],
       'lr_dx_fix_bg':['{app}'], 'lr_dx_fix_wl':['{set}'], 'lr_dx_fix_lte':['{set}'], 'lr_dx_also_holder':['{who}','{hpct}'], 'lr_dx_bgheat':['{cpu}'],
-      'lr_dx_screen_ok':['{pct}','{est}'], 'lr_dx_screen_heavy':['{pct}','{min}'], 'lr_dx_screen_perf':['{pct}','{prof}'],
+      'lr_dx_screen_ok':['{pct}','{est}'], 'lr_dx_screen_over':['{pct}','{est}'], 'lr_dx_screen_heavy':['{pct}','{min}'], 'lr_dx_screen_perf':['{pct}','{prof}'],
       'lr_dx_screen_hz':['{pct}','{share}'], 'lr_dx_also_hz':['{share}','{hz}','{ms}'], 'lr_dx_sysui_set':['{n}','{m}'], 'lr_dx_screen_unknown':['{pct}'], 'lr_dx_smooth_sysui':['{pct}','{n}','{of}','{spct}','{src}'],
       'lr_dx_src_hooks':['{hooks}'], 'lr_dx_smooth_app':['{pct}','{app}','{apct}'], 'lr_dx_smooth_ok':['{pct}'], 'lr_dx_smooth_unknown':['{pct}'],
       'lr_dx_smooth_cap':['{cl}','{yes}','{no}'], 'lr_dx_smooth_cap_bat':['{cl}','{yes}','{no}','{prof}'], 'lr_dx_smooth_wake':['{pct}','{ord}'],
@@ -19554,8 +19557,6 @@ for target in ('logReportLead','logReportDiagSection'): assert target in report,
 assert 'asbPageJump(' not in report
 final=fn('function logReportFinalizeLayout(body, data) {')
 for target in ('lgr-drain','lgr-smooth','lgr-thermal','lgr-observations','lgr-dev'): assert target in final,target
-profile=fn('function profileDetailsPaint() {')
-assert "p === 'smart'" in profile and 'profile-details-smart-policy' in profile
 on=fn('function lvOnFigure(profile) {')
 # buildfix43: a mature since-boot figure wins; before that the profile's sample still does.
 # R2 audit: the no-own-figure fallback is gated by the same maturity (webui_rate_evidence_runtime).
@@ -21737,7 +21738,8 @@ const read = () => {
     await p.evaluate(out => { __out = out; smartLogLoad(); }, STOCK); await p.waitForTimeout(300);
     const w = await p.evaluate(read);
     chk(w.cls.indexOf('zram') < 0 && !w.lv.some(x => /^zram:/.test(x)) && w.zram === null, lang + ': zram not hidden on the stock kernel ' + w.cls);
-    chk(w.cls.indexOf('cached') >= 0 && !w.lv.some(x => /^cached:/.test(x)) && !!w.cached, lang + ': cached not hidden ' + w.lv);
+    /* test64: the hidden value is said once, in the heat section; the authority list no longer repeats it */
+    chk(w.cls.indexOf('cached') < 0 && !w.lv.some(x => /^cached:/.test(x)) && !!w.cached, lang + ': cached not hidden ' + w.lv);
     if (lang === 'en') {
       chk(/hidden: the system did not keep the value/.test(w.cached) && /temperature is not rising/.test(w.budget) && /usual/.test(w.env), 'en: stock ' + w.cached + ' / ' + w.budget);
       chk(/not trusted yet/.test(w.warm) && /needs launch data \(1 of 5 cold starts after a warm start, 2 of 5 others\)/.test(w.warm), 'en: warm wait ' + w.warm);
@@ -22848,7 +22850,8 @@ t_webui_profile_details_pd_runtime() (
 # count above zero is red (PD4); the pill names the application number only when there is one,
 # else when the profile was last applied, else nothing (PD5); Balanced gets the same frame with
 # "What this profile is doing now" (PD6). Nothing the window showed before is lost (live rows,
-# settings, log entries). ru and ar (RTL), dark/light/glass, 360/412 px: no overflow, no page
+# settings, log entries). test64: compact, the closed Smart sheet fits without scrolling and
+# "What Smart changed" sits in the card's title row. ru and ar (RTL), dark/light/glass, 360/412 px: no overflow, no page
 # errors (taps 850 ms apart: the page ignores a second tap sooner). Host Chromium, not ColorOS WebView.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -22886,7 +22889,7 @@ const view = p => p.evaluate(() => {
   const note = _el('profileDetailsNote'), more = b.querySelector('.profile-details-more');
   return { now: (b.querySelector('.profile-details-now') || {}).textContent || '', nowRows: q('.profile-details-now-row').map(r => r.textContent),
     pill: q('.profile-details-epoch').map(n => n.textContent), stats: q('.profile-details-stat').map(n => ({ j: n.getAttribute('data-pd-jump'), n: n.querySelector('b').textContent, bad: n.classList.contains('bad'), tag: n.tagName })),
-    link: !!b.querySelector('.profile-details-link'), warnPending: q('.profile-details-now-row.warn').length, text: b.textContent,
+    link: !!b.querySelector('.profile-details-now-t .profile-details-link'), fit: (s => s.scrollHeight - s.clientHeight)(m.querySelector('.profile-details-scroll')), warnPending: q('.profile-details-now-row.warn').length, text: b.textContent,
     note: note ? { clamped: !note.classList.contains('open'), h: note.clientHeight, sh: note.scrollHeight } : null, more: more ? { hidden: more.hidden, text: more.textContent, exp: more.getAttribute('aria-expanded') } : null,
     open: q('details').filter(d => d.open).map(d => d.id), filter: (b.querySelector('.profile-details-filter.on') || {}).textContent || '', entries: q('.profile-details-entry').length,
     dir: getComputedStyle(b).direction, over, hidden: m.hidden,
@@ -22896,7 +22899,7 @@ const view = p => p.evaluate(() => {
   const cases = [{ lang: 'ru', width: 360, theme: 'dark' }, { lang: 'ar', width: 412, theme: 'light' }, { lang: 'ru', width: 412, theme: 'glass' }];
   for (const c of cases) {
     const R = L[c.lang];
-    const s = await rp.open(WEB, { lang: c.lang, width: c.width, height: 800, init: "localStorage.setItem('asb_theme', " + JSON.stringify(c.theme) + ");" }); const p = s.p;
+    const s = await rp.open(WEB, { lang: c.lang, width: c.width, height: 870,   /* test64: about the owner's ~800 px sheet */ init: "localStorage.setItem('asb_theme', " + JSON.stringify(c.theme) + ");" }); const p = s.p;
     await p.evaluate(o => { window.__pd = o; window.__pdCmds = []; window.__slog = 0;
       window.asbRunDetached = async (tag, cmd) => { window.__pdCmds.push(cmd); const m = /asb_profile_details\.sh' (\w+)/.exec(cmd); return { errno: 0, stdout: window.__pd[m[1]], stderr: '' }; };
       window.cfgOpenSmartLog = () => { window.__slog++; }; }, {
@@ -22914,6 +22917,8 @@ const view = p => p.evaluate(() => {
     chk(v.hero && v.heroes === 1 && v.hero.big === '9' && v.hero.lg.join() === [R.sl_l1 + ': 1', R.sl_l2 + ': 1', R.sl_l3 + ': 7'].join(), tag + 'Smart hero first with the page count: ' + JSON.stringify(v.hero));
     chk(v.nowRows.some(r => r.includes(R.pd_pending) && /1$/.test(r)) && v.warnPending === 1 && v.link, tag + 'pending count / link: ' + v.nowRows.join(' | '));
     chk(v.pill.length === 1 && v.pill[0] === R.pd_epoch_n.replace('{n}', '410'), tag + 'epoch pill: ' + v.pill);
+    /* test64 (owner): compact - with the folds closed the whole Smart sheet fits without scrolling. */
+    chk(v.fit <= 1, tag + 'test64: the closed Smart sheet still scrolls by ' + v.fit + ' px');
     chk(v.stats.length === 4 && v.stats.every(x => x.tag === 'BUTTON') && v.stats.map(x => x.j).join() === 'good,written,attention,intent' && v.stats.map(x => x.n).join() === '2,1,1,3', tag + 'counters: ' + JSON.stringify(v.stats));
     chk(v.stats.filter(x => x.bad).map(x => x.j).join() === 'attention', tag + 'red not only on attention>0: ' + JSON.stringify(v.stats));
     /* PD3: two lines, More / Less */
@@ -22963,7 +22968,7 @@ const view = p => p.evaluate(() => {
 })().catch(e => { console.error(e); process.exit(1); });
 JS
 node "$T/pd.js" "$T/rp.js" "$WEB" || fail 'see above'
-echo 'PASS webui profile details PD: Smart right now in plain words with lever powers and open proposals in one read, two-line explanation with More/Less, counters open the matching log view and only a count above zero is red, application/applied-time/no pill, the same frame for the other profiles; ru/ar RTL, dark/light/glass, 360/412 px, no overflow, no page errors'
+echo 'PASS webui profile details PD: Smart right now in plain words with lever powers and open proposals in one read, one-line explanation with More/Less, the closed Smart sheet fits 870 px tall without scrolling, counters open the matching log view and only a count above zero is red, application/applied-time/no pill, the same frame for the other profiles; ru/ar RTL, dark/light/glass, 360/412 px, no overflow, no page errors'
 )
 
 t_webui_perf_home_snapshot_runtime() (
@@ -23765,21 +23770,25 @@ const document = { hidden: false, documentElement: { classList: { add: c => cls.
 const window = { addEventListener: (t, f) => { listeners[t] = f; } };
 const ctx = { document, window, setTimeout, clearTimeout, Date: { now: () => now }, asbCaught: () => {} };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\n;this.poke = asbRestPoke;', ctx);
+const src = fs.readFileSync(process.argv[2], 'utf8'), R = +/ASB_REST_MS = (\d+)/.exec(src)[1];
+vm.runInContext(src + '\n;this.poke = asbRestPoke;', ctx);
 let bad = 0; const ok = (c, m) => { if (!c) { bad = 1; console.error('FAIL ' + m); } };
 // Idle page: rest after a minute, as before.
-advance(60001); ok(cls.has('asb-rest'), 'idle page did not rest');
+advance(R + 1); ok(cls.has('asb-rest'), 'idle page did not rest');
 // Tap, splash opens, a 100 s collection without a touch: never at rest.
 listeners.pointerdown(); splash.hidden = false; ctx.poke();
 ok(!cls.has('asb-rest'), 'tap did not wake');
 for (let t = 0; t < 100; t += 5) { advance(5000); ok(!cls.has('asb-rest'), 'rested during the collection at ' + (t + 5) + ' s'); }
 // Splash closes: a fresh minute, then rest.
-splash.hidden = true; advance(30000); ok(!cls.has('asb-rest'), 'rested 30 s after the splash closed');
-advance(40000); ok(cls.has('asb-rest'), 'no rest a minute after the splash closed');
+splash.hidden = true; advance(R / 2); ok(!cls.has('asb-rest'), 'rested half the delay after the splash closed');
+advance(R); ok(cls.has('asb-rest'), 'no rest a minute after the splash closed');
 // A visible loading scene holds rest; a scene off layout does not; a stuck one ends after the cap.
 listeners.pointerdown(); scenes = [{ offsetParent: {} }]; advance(120000); ok(!cls.has('asb-rest'), 'rested under a visible loading scene');
 advance(270000); ok(cls.has('asb-rest'), 'a stuck loading scene held rest past the cap');
-listeners.pointerdown(); scenes = [{ offsetParent: null }]; advance(61000); ok(cls.has('asb-rest'), 'a scene on a closed page held rest');
+listeners.pointerdown(); scenes = [{ offsetParent: null }]; advance(R + 1000); ok(cls.has('asb-rest'), 'a scene on a closed page held rest');
+// test64: scrolling stands the loops still at once and wakes them shortly after it stops.
+listeners.pointerdown(); listeners.scroll(); ok(cls.has('asb-rest'), 'loops kept running while scrolling');
+advance(500); ok(!cls.has('asb-rest'), 'loops did not resume after the scroll');
 // Background: rest at once even with the splash up.
 listeners.pointerdown(); splash.hidden = false; document.hidden = true; listeners['doc:visibilitychange']();
 ok(cls.has('asb-rest'), 'a backgrounded manager kept animating');
