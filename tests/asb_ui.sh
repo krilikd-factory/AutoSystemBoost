@@ -13647,6 +13647,7 @@ global.ASB_KERNEL_STATUS_KEYS=['mglru_mode','kernel_mglru_min_ttl','kernel_timer
 global.cfgRenderWakeupBlockerCard=list=>list.appendChild(E('section','kernel-card'));
 global.cfgRenderKernelControlsHelp=list=>list.appendChild(E('section','kernel-card'));
 global.cfgRenderCameraToolsCards=list=>list.appendChild(E('section','camtools-card'));
+ global.zbCard=list=>list.appendChild(E('section','camtools-card'));  /* Zygisk provider tester */
 global.cfgRenderCatHero=()=>{};global.cfgRenderWebUiFxCard=list=>list.appendChild(E('section','asb-fx-card'));  /* webui-perf P6: the look switch section */
 eval(between('const CFG_GROUP_OF = {','function cfgGroupOf').replace(/^const /gm,'var '));
 eval(grab('cfgGroupOf'));eval(between('const CFG_ITEMS = [','// Icon + status hints').replace(/^const /gm,'var '));
@@ -13659,7 +13660,7 @@ global._cfgVals={};global.cfgIsActive=()=>false;eval(between('const CAM_CONSOLE_
 eval(grab('cfgGroupCatClass'));eval(grab('cfgCatClass'));eval(grab('cfgRenderSection'));eval(grab('cfgRenderGroup'));
 for(const n of ['asbPageJumpIsDock','asbPageJumpIndicator','asbPageJumpActive','asbPageJumpClear','asbPageJumpWatch','asbPageJumpIcon','asbPageJumpFit','asbPageJump'])eval(grab(n));
 function find(n,id){if(n.id===id)return n;for(const c of n.children){const x=find(c,id);if(x)return x}return null;}
-const expected={audio:['dsp','playback','safety'],camera:['tools','processing','perf'],iface:['speed','effects'],net:['cellular','wifi','dns','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk'],ui:['services','diag','routine','webui']};
+const expected={audio:['dsp','playback','safety'],camera:['tools','processing','perf'],iface:['speed','effects'],net:['cellular','wifi','dns','speed','stack'],battery:['smart','charging','standby','thermal','memory'],kernel:['controls'],feel:['feel'],zygisk:['zygisk','bench'],ui:['services','diag','routine','webui']};
 function countMatching(n,p){return (p(n)?1:0)+n.children.reduce((v,c)=>v+countMatching(c,p),0)}
 for(const [group,sections] of Object.entries(expected)){
  const page=E('div','live-page config-page');page.id='configPage';page.clientHeight=600;page.scrollHeight=2400;page.scrollTop=0;page.scrollCalls=[];
@@ -16493,6 +16494,84 @@ PY
 echo 'PASS WebUI BORE dev63: Stock/Auto/off/on card, status allowlist, fixed-value map, live apply path, diagnostics and 13-locale schema'
 )
 
+
+t_webui_zygisk_bench() (
+# Zygisk provider tester card: a section of the Zygisk category with its own card, run through
+# asbRunDetached (no timer, no innerHTML), 24 zb_* keys in all 13 locales with the same
+# placeholders, and the painter turns the script's key=value output into measured rows only:
+# "no visible difference" in Russian when the script says same, a signed delta otherwise.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL WebUI Zygisk bench: $*" >&2; exit 1; }
+python3 - "$ROOT" <<'PYTEST' || fail 'contract'
+import json,pathlib,re,sys
+R=pathlib.Path(sys.argv[1]); h=(R/'webroot/index.html').read_text()
+sec=h[h.index('  zygisk: ['):h.index('  feel: [')]
+assert "card:'zybench'" in sec and "titleKey:'zb_title'" in sec
+assert "else if (section.card === 'zybench') zbCard(list);" in h
+zb=h[h.index('function zbCard('):h.index('\n}\n',h.index('async function zbLoad('))]
+assert "asbRunDetached('zybench', 'sh ' + shQuote(MD + '/runtime/asb_zygisk_bench.sh')" in zb
+for bad in ('innerHTML','setInterval','setTimeout','%'): assert bad not in zb,bad
+en=json.loads((R/'webroot/i18n/en.json').read_text())
+keys=sorted(k for k in en if k.startswith('zb_')); assert len(keys)==24,keys
+ph=lambda s: sorted(re.findall(r'\{[a-z_]+\}',s))
+for p in sorted((R/'webroot/i18n').glob('*.json')):
+ d=json.loads(p.read_text())
+ for k in keys: assert d.get(k) and ph(d[k])==ph(en[k]),(p.name,k)
+ if p.name!='en.json': assert d['zb_summary']!=en['zb_summary'] and d['zb_same']!=en['zb_same'],p.name
+assert json.loads((R/'webroot/i18n/ru.json').read_text())['zb_same'].startswith('разницы не видно')
+PYTEST
+command -v node >/dev/null 2>&1 || { echo 'SKIP WebUI Zygisk bench node: no node'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+{
+ echo "const L=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8')); const T=k=>L[k]; const MD='/m'; const shQuote=s=>\"'\"+s+\"'\";"
+ echo "const E={}; const _el=id=>E[id]||(E[id]={id,textContent:'',rows:[]}); const rows=[]; let hero=[], toasts=[], OUT='';"
+ echo "function soterRow(h,l,v){rows.push(l+' = '+v);} function ctHero(id,b,s){hero=[b,s];} function toast(m,t){toasts.push(t+':'+m);}"
+ echo "let SWAP=0; async function asbRunDetached(tag,cmd){ if (SWAP) { delete E.zbRun; delete E.zbRows; delete E.zbChip; _el('zbRun').disabled=1; } return {stdout: / run [0-9]+$/.test(cmd) ? RUN : OUT}; } let RUN='';"
+ sed -n '/^function bfxT(/,/^}/p; /^function ctSafe(/p; /^var _zbBusy/p; /^async function zbLoad(/,/^}/p' "$H"
+ cat <<'JS'
+const base='schema=1\nstate=done\nreason=none\nprovider_kind=krizygisk\nprovider_display=KriZygisk\nprovider_version=4.1\nprovider_scope=module\nprofile=smart\nthermal_status=0\nbat_temp_dc=305\ncharging=0\nuptime_s=3600\nprov_n=2\nprov_pdirty_kb=950\nprov_swap_kb=100\nprov_cpu_test_ticks=0\nprov_cpu_test_ms=0\nzy_pdirty_kb=30000\nzy_swap_kb=2000\nzy_threads=20\ncold_n=8\ncold_med_ms=355\ncold_max_ms=390\ncold_iqr_ms=40\n';
+(async () => {
+  const a = require('assert');
+  _el('zbRun'); _el('zbRows'); _el('zbChip');
+  OUT = base + 'cmp_verdict=same\ncmp_provider=NeoZygisk\ncmp_provider_version=2.3\ncmp_cold_med_ms=335\ncmp_delta_ms=20\nhist=NeoZygisk|2.3|335|40|1700000000\n';
+  await zbLoad(0);
+  a.strictEqual(hero[0], '355 мс'); a.ok(hero[1].includes('медиана из 8') && hero[1].includes('40 мс') && hero[1].includes('390 мс'), hero[1]);
+  a.strictEqual(E.zbChip.textContent, 'KriZygisk 4.1'); a.strictEqual(E.zbChip.hidden, false);
+  const all = rows.join('\n');
+  a.ok(all.includes('разницы не видно (NeoZygisk 2.3: 335 мс)'), all);
+  a.ok(all.includes('2 · 1.0 МБ приватно + swap · CPU за тест <10 мс'), all);
+  a.ok(all.includes('Zygote = 31.3 МБ приватно + swap · потоков: 20'), all); a.ok(all.includes('батарея 30.5 °C') && all.includes('60 мин'), all);
+  a.ok(/NeoZygisk 2\.3 · .* = 335 мс \(разброс 40\)/.test(all), all);
+  a.ok(!/%|undefined|NaN|\{/.test(all + hero.join('')), all);
+  rows.length = 0;
+  OUT = base + 'cmp_verdict=diff\ncmp_provider=NeoZygisk\ncmp_provider_version=2.3\ncmp_cold_med_ms=255\ncmp_delta_ms=100\n';
+  await zbLoad(0);
+  a.ok(rows.join('\n').includes('+100 мс (NeoZygisk 2.3: 255 мс)'), rows.join('\n'));
+  rows.length = 0;
+  OUT = base.replace('provider_kind=krizygisk', 'provider_kind=none').replace('KriZygisk', 'none').replace('provider_scope=module', 'provider_scope=none').replace('prov_n=2', 'prov_n=-') + 'cmp_verdict=none\n';
+  await zbLoad(0);
+  a.ok(rows.join('\n').includes('без провайдера (база)') && !rows.join('\n').includes('Процессы провайдера'), rows.join('\n'));
+  // A refused run: a toast with the reason, then the last stored result is drawn again.
+  rows.length = 0; RUN = 'schema=1\nstate=refused\nreason=screen_off\n';
+  await zbLoad(1);
+  a.ok(toasts.pop().startsWith('err:Не запущено (screen_off)'), 'refusal toast');
+  a.ok(rows.length > 0 && E.zbRun.disabled === 0, 'last result redrawn, button enabled');
+  // The category was reopened during the run: the new card's button is the one re-enabled.
+  const old = E.zbRun; SWAP = 1; RUN = base; await zbLoad(1); SWAP = 0;
+  a.ok(E.zbRun !== old && E.zbRun.disabled === 0 && E.zbChip.textContent === 'KriZygisk 4.1', 'new card after reopen');
+  // Nothing stored yet: no rows, the hero says not measured, the chip is hidden.
+  rows.length = 0; OUT = 'schema=1\nstate=none\nreason=none\n';
+  await zbLoad(0);
+  a.strictEqual(rows.length, 0); a.strictEqual(E.zbChip.hidden, true); a.strictEqual(hero[0], L.camx_la_hero_none);
+  console.log('ok');
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+} > "$T/zb.js"
+[ "$(node "$T/zb.js" "$ROOT/webroot/i18n/ru.json")" = ok ] || fail 'painter'
+echo 'PASS WebUI Zygisk bench: Zygisk section card through asbRunDetached, no timer/innerHTML/percent, 24 keys x 13 locales with equal placeholders, measured rows (median/spread/max, private+swap, <10 ms for 0 ticks), "no visible difference" vs signed delta, baseline without provider, refusal toast then last result, per-tap run token, reopened card redrawn, empty state'
+)
 
 t_webui_zygisk_provider_dev63() (
 set -eu

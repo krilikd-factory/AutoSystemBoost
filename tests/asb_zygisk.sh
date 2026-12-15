@@ -3401,6 +3401,164 @@ cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from too
 exit "$fail"
 )
 
+t_zygisk_bench_runtime() (
+  # Zygisk provider tester (runtime/asb_zygisk_bench.sh): provider processes by executable path
+  # under the registry's module directory, Zygote, 1 warmup + 8 cold starts of Settings with
+  # median/IQR/max, refusals before anything starts, the lock, history kept to 30 rows and the
+  # comparison with the newest comparable row ("same" while |delta| <= IQR). All of /proc, am,
+  # dumpsys, getprop, pm, cmd, pidof and settings are fixtures; modules are never touched.
+  set -eu
+  ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+  fail() { echo "FAIL zygisk bench: $*" >&2; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  M="$T/modules"; A="$M/AutoSystemBoost"; P="$T/proc"; B="$T/bin"
+  mkdir -p "$A/runtime" "$A/zygisk" "$T/adb" "$T/state" "$T/run" "$T/batt" "$B" "$P/sys/kernel/random"
+  cp "$ROOT/runtime/asb_zygisk_providers.sh" "$ROOT/runtime/asb_settings.sh" "$A/runtime/"
+  printf 'id=AutoSystemBoost\nversion=V66\n' > "$A/module.prop"; echo smart > "$A/current_profile"
+  prov() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=%s\n' "$2" "$3" "${4:-1.0}" > "$M/$1/module.prop"; }
+  prov zygisksu zygisksu KriZygisk 4.1; prov zygisksu2 other Other; mkdir -p "$M/lsp/zygisk"; prov lsp zygisk_lsposed LSPosed
+  echo '1000.50 3000.00' > "$P/uptime"; echo 'MemAvailable:  4000000 kB' > "$P/meminfo"; echo 'b00t-1d' > "$P/sys/kernel/random/boot_id"
+  proc() {  # pid exe-target pss private_dirty swap threads utime
+    mkdir -p "$P/$1"; ln -s "$2" "$P/$1/exe"
+    printf 'Rss: %s kB\nPss: %s kB\nPss_Anon: 999 kB\nPrivate_Dirty: %s kB\nSwap: %s kB\n' $(($3 * 2)) "$3" "$4" "$5" > "$P/$1/smaps_rollup"
+    printf 'Name:\tx\nThreads:\t%s\n' "$6" > "$P/$1/status"
+    echo "$1 (my proc) S 1 1 0 0 -1 0 0 0 0 0 $7 3 0 0 20 0 1 0 500" > "$P/$1/stat"
+  }
+  proc 100 "$M/zygisksu/bin/zygiskd64" 1000 800 100 4 10
+  proc 101 "$M/zygisksu/bin/zygisk-ptrace64 (deleted)" 200 150 0 2 5
+  proc 200 "$M/zygisksu2/bin/zygiskd64" 7777 7777 7777 9 99
+  proc 300 /system/bin/app_process64 50000 30000 2000 20 7
+  echo 300 > "$T/batt/temp"; echo 80 > "$T/batt/capacity"; echo Discharging > "$T/batt/status"
+  echo Awake > "$T/wake"; echo 0 > "$T/therm"; echo 0 > "$T/lowp"; : > "$T/window"; echo com.android.settings > "$T/top"
+  cat > "$B/am" <<'S'
+#!/bin/sh
+echo "$*" >> "$ZT/am.log"
+[ "$1" = start ] || exit 0
+n="$(cat "$ZT/am.n" 2>/dev/null || echo 0)"; n=$((n + 1)); echo "$n" > "$ZT/am.n"
+u="$(cut -d' ' -f15 "$ZT/proc/100/stat")"; sed -i "s/^\(100 (my proc) S 1 1 0 0 -1 0 0 0 0 0\) $u /\1 $((u + 1)) /" "$ZT/proc/100/stat"
+t="$(sed -n "${n}p" "$ZT/times")"; printf 'Starting: Intent\nStatus: ok\nLaunchState: COLD\nActivity: x\nTotalTime: %s\nWaitTime: %s\nComplete\n' "${t:-300}" $((${t:-300} + 5))
+S
+  cat > "$B/dumpsys" <<'S'
+#!/bin/sh
+case "$1" in
+  power) echo "  mWakefulness=$(cat "$ZT/wake")" ;;
+  window) cat "$ZT/window" ;;
+  thermalservice) echo "Thermal Status: $(cat "$ZT/therm")" ;;
+  activity) echo "  topResumedActivity=ActivityRecord{1 u0 $(cat "$ZT/top")/.Settings t9}" ;;
+esac
+S
+  printf '#!/bin/sh\ncase "$1" in ro.build.fingerprint) cat "$ZT/fp" 2>/dev/null || echo OnePlus/x/y:15 ;; persist.device_config.runtime_native.usap_pool_enabled) echo false ;; esac\n' > "$B/getprop"
+  printf '#!/bin/sh\n[ "$2" = com.android.settings ] && echo package:/system/priv-app/Settings/Settings.apk\n' > "$B/pm"
+  printf '#!/bin/sh\necho "priority=0 preferredOrder=0"\necho com.android.settings/.Settings\n' > "$B/cmd"
+  printf '#!/bin/sh\n[ "$1" = zygote64 ] && echo 300\n' > "$B/pidof"
+  printf '#!/bin/sh\n[ "$1 $2 $3" = "get global low_power" ] && cat "$ZT/lowp"\n' > "$B/settings"
+  printf '#!/bin/sh\necho 100\n' > "$B/getconf"; printf '#!/bin/sh\nexit 0\n' > "$B/sleep"
+  chmod 755 "$B"/*
+  zb() { env -u KSU -u APATCH -u ZYGISK_ENABLED ZT="$T" PATH="$B:/usr/bin:/bin" MODDIR="$A" ASB_ZB_MODULES="$M" ASB_ZB_ADB="$T/adb" \
+           ASB_ZB_PROC="$P" ASB_ZB_STATE="$T/state" ASB_ZB_RUN="$T/run" ASB_ZB_BATT="$T/batt" sh "$ROOT/runtime/asb_zygisk_bench.sh" "$@"; }
+  kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
+  times() { : > "$T/times"; for x in "$@"; do echo "$x" >> "$T/times"; done; rm -f "$T/am.n"; : > "$T/am.log"; }
+  starts() { grep -c '^start -W -S -n com.android.settings/.Settings$' "$T/am.log" || true; }
+  snap() { (cd "$M" && find . -print | LC_ALL=C sort; cat "$M"/*/module.prop) | sha256sum; }
+  before="$(snap)"
+  [ "$(zb last | head -n 2 | tr '\n' ' ')" = 'schema=1 state=none ' ] || fail 'last before any run'
+
+  times 900 340 300 370 310 360 320 350 330; o="$(zb run)"
+  [ "$(printf '%s\n' "$o" | head -n 2 | tr '\n' ' ')" = 'schema=1 state=done ' ] || fail "first run: $o"
+  for e in provider_kind=krizygisk provider_display=KriZygisk provider_version=4.1 provider_scope=module prov_n=2 prov_pss_kb=1200 \
+           prov_pdirty_kb=950 prov_swap_kb=100 prov_threads=6 prov_cpu_test_ticks=9 prov_cpu_test_ms=90 zy_pss_kb=50000 zy_pdirty_kb=30000 \
+           zy_threads=20 cold_n=8 cold_discarded=0 cold_med_ms=335 cold_min_ms=300 cold_max_ms=370 cold_iqr_ms=40 wait_med_ms=340 \
+           zmods=1 asb_zlib=loaded profile=smart charging=0 level=80 bat_temp_dc=300 uptime_s=1000 cmp_verdict=none; do
+    printf '%s\n' "$o" | grep -qx "$e" || fail "first run lacks $e: $o"
+  done
+  [ "$(starts)" = 9 ] && grep -qx 'force-stop com.android.settings' "$T/am.log" || fail "1 warmup + 8 starts, then force-stop: $(cat "$T/am.log")"
+  [ "$(grep -vc '^#' "$T/state/zygisk_bench.tsv")" = 1 ] && head -n 1 "$T/state/zygisk_bench.tsv" | grep -q '^#ts	boot_id	' || fail 'history row/header'
+  [ "$(zb last)" = "$o" ] || fail 'last differs from the run output'
+  zb history | grep -q "	KriZygisk	4.1	module	" || fail 'history verb'
+  [ ! -e "$T/run/zbench.lock" ] || fail 'lock left behind'
+
+  # Same conditions, +20 ms with the same spread: within the IQR -> no visible difference.
+  times 900 360 320 390 330 380 340 370 350; o="$(zb run)"
+  [ "$(kv "$o" cmp_verdict)" = same ] && [ "$(kv "$o" cmp_delta_ms)" = 20 ] && [ "$(kv "$o" cmp_cold_med_ms)" = 335 ] \
+    && [ "$(kv "$o" cmp_provider)" = KriZygisk ] && [ "$(kv "$o" cmp_prov_mem_delta_kb)" = 0 ] || fail "within IQR: $o"
+  printf '%s\n' "$o" | grep -q '^hist=KriZygisk|4.1|335|40|' || fail "earlier runs: $o"
+  # +100 ms: a measured difference against the newest comparable row (355 ms).
+  times 900 460 420 490 430 480 440 470 450; o="$(zb run)"
+  [ "$(kv "$o" cmp_verdict)" = diff ] && [ "$(kv "$o" cmp_delta_ms)" = 100 ] && [ "$(kv "$o" cmp_cold_med_ms)" = 355 ] || fail "beyond IQR: $o"
+  printf '%s\n' "$o" | grep -q '%' && fail "a percentage in the output: $o"
+  # Charging is part of the comparison key: no comparable row.
+  echo Charging > "$T/batt/status"; times; o="$(zb run)"
+  [ "$(kv "$o" charging)" = 1 ] && [ "$(kv "$o" cmp_verdict)" = none ] || fail "charging compared with battery runs: $o"
+  echo Discharging > "$T/batt/status"
+
+  # Refusals: nothing starts and no row is written.
+  rows="$(grep -vc '^#' "$T/state/zygisk_bench.tsv")"
+  refuse() {  # reason setup undo
+    eval "$2"; times; o="$(zb run)"; eval "$3"
+    [ "$(kv "$o" state)" = refused ] && [ "$(kv "$o" reason)" = "$1" ] || fail "$1 not refused: $o"
+    [ ! -s "$T/am.log" ] || fail "$1: am was called: $(cat "$T/am.log")"
+    [ "$(grep -vc '^#' "$T/state/zygisk_bench.tsv")" = "$rows" ] || fail "$1 wrote a history row"
+  }
+  refuse screen_off 'echo Asleep > "$T/wake"' 'echo Awake > "$T/wake"'
+  refuse locked 'echo "    mShowingDream=false mDreamingLockscreen=true" > "$T/window"' ': > "$T/window"'
+  refuse hot 'echo 2 > "$T/therm"' 'echo 0 > "$T/therm"'
+  refuse hot 'echo 425 > "$T/batt/temp"' 'echo 300 > "$T/batt/temp"'
+  refuse battery_saver 'echo 1 > "$T/lowp"' 'echo 0 > "$T/lowp"'
+  refuse battery_saver 'echo 12 > "$T/batt/capacity"' 'echo 80 > "$T/batt/capacity"'
+  refuse boot_settling 'echo "120.00 200.00" > "$P/uptime"' 'echo "1000.50 3000.00" > "$P/uptime"'
+  refuse provider_ambiguous 'prov rz rezygisk ReZygisk' 'rm -rf "$M/rz"'
+
+  # The lock: a fresh one answers busy without starting anything; a stale one is taken over.
+  mkdir "$T/run/zbench.lock"; times; o="$(zb run)"
+  [ "$(kv "$o" state)" = busy ] && [ ! -s "$T/am.log" ] && [ -d "$T/run/zbench.lock" ] || fail "busy: $o"
+  touch -d '2020-01-01 00:00:00' "$T/run/zbench.lock"; times; o="$(zb run)"
+  [ "$(kv "$o" state)" = done ] && [ ! -e "$T/run/zbench.lock" ] || fail "stale lock: $o"
+
+  # Another window on top twice in a row: failed, Settings still force-stopped, no row.
+  rows="$(grep -vc '^#' "$T/state/zygisk_bench.tsv")"; echo com.other.app > "$T/top"; times; o="$(zb run)"; echo com.android.settings > "$T/top"
+  [ "$(kv "$o" state)" = failed ] && [ "$(kv "$o" reason)" = launch_invalid ] && grep -qx 'force-stop com.android.settings' "$T/am.log" \
+    && [ "$(grep -vc '^#' "$T/state/zygisk_bench.tsv")" = "$rows" ] || fail "launch_invalid: $o"
+  [ "$(kv "$o" cold_n)" = 0 ] || fail "no valid launch counted as one: $o"
+
+  # A per-tap token: the same tap asked again never measures twice.
+  times; o="$(zb run tap-1)"
+  [ "$(kv "$o" state)" = done ] && [ "$(kv "$o" run_id)" = tap-1 ] || fail "token run: $o"
+  times; [ "$(zb run tap-1)" = "$o" ] && [ ! -s "$T/am.log" ] || fail 'repeat of a finished tap measured again'
+  mkdir "$T/run/zbench.lock"; times; o="$(zb run tap-1)"; rmdir "$T/run/zbench.lock"
+  [ "$(kv "$o" state)" = busy ] && [ ! -s "$T/am.log" ] || fail "repeat while the lock is held: $o"
+  echo tap-2 > "$T/run/zbench.id"; times; o="$(zb run tap-2)"
+  [ "$(kv "$o" state)" = failed ] && [ "$(kv "$o" reason)" = interrupted ] && [ ! -s "$T/am.log" ] || fail "repeat of an interrupted tap: $o"
+
+  # A provider module without a running process is not measured as zero.
+  mv "$P/100" "$T/p100"; mv "$P/101" "$T/p101"; times; o="$(zb run)"; mv "$T/p100" "$P/100"; mv "$T/p101" "$P/101"
+  [ "$(kv "$o" state)" = done ] && [ "$(kv "$o" provider_scope)" = not_running ] && [ "$(kv "$o" prov_n)" = - ] \
+    && ! printf '%s\n' "$o" | grep -q '^prov_pdirty_kb=' && ! printf '%s\n' "$o" | grep -q '^cmp_prov_mem_delta_kb=' || fail "provider not running: $o"
+
+  # A built-in provider is not measured as zero; no provider at all is the baseline.
+  mkdir -p "$T/adb/ksu/lib/yukizygisk"; printf 'ksud ensure_yukizygisk\n' > "$T/adb/ksud"; mv "$M/zygisksu" "$T/zs"; times; o="$(zb run)"
+  [ "$(kv "$o" provider_scope)" = builtin_not_separable ] && [ "$(kv "$o" prov_n)" = - ] || fail "Yuki built-in: $o"
+  rm -rf "$T/adb/ksu" "$T/adb/ksud"; times; o="$(zb run)"
+  [ "$(kv "$o" state)" = done ] && [ "$(kv "$o" provider_scope)" = none ] && [ "$(kv "$o" zmods)" = 1 ] && [ "$(kv "$o" prov_n)" = - ] || fail "Zygisk module without a provider: $o"
+  mv "$M/lsp" "$T/lsp"; times; o="$(zb run)"
+  [ "$(kv "$o" state)" = done ] && [ "$(kv "$o" provider_kind)" = none ] && [ "$(kv "$o" provider_scope)" = none ] && [ "$(kv "$o" zmods)" = 0 ] || fail "baseline: $o"
+  mv "$T/zs" "$M/zygisksu"; mv "$T/lsp" "$M/lsp"
+
+  # History keeps the last 30 rows under its header.
+  r="$(grep -v '^#' "$T/state/zygisk_bench.tsv" | tail -n 1)"
+  i=0; while [ $i -lt 40 ]; do printf '%s\n' "$r" >> "$T/state/zygisk_bench.tsv"; i=$((i + 1)); done
+  times; zb run > /dev/null
+  [ "$(grep -vc '^#' "$T/state/zygisk_bench.tsv")" = 30 ] && [ "$(grep -c '^#' "$T/state/zygisk_bench.tsv")" = 1 ] || fail 'history not trimmed to 30'
+
+  [ "$(snap)" = "$before" ] || fail 'the module tree changed'
+  S="$ROOT/runtime/asb_zygisk_bench.sh"
+  ! grep -Eq 'setprop|resetprop|curl|wget|/dev/tcm0|settings put|svc |> *"\$MODS' "$S" || fail 'the tester writes system state, modules or the network'
+  ! grep -nE '(^|[;&|{(]|[[:space:]]):[[:space:]]*>' "$S" || fail 'special-builtin redirect'
+  for wf in build-test.yml build-release.yml; do
+    [ "$(grep -c 'runtime/asb_zygisk_bench.sh' "$ROOT/.github/workflows/$wf")" -ge 2 ] || fail "$wf does not ship the script"
+  done
+  echo 'PASS zygisk bench: provider processes by exe path (deleted binary counted, look-alike module not), Zygote, 1 warmup + 8 cold starts with median/IQR/max, CPU ticks during the test; same/diff/none comparison against the newest comparable row; screen off, locked, hot, battery saver, boot settling and ambiguous refused before any launch; lock busy and stale; launch_invalid force-stops with cold_n=0; per-tap token never measures twice; provider not running and built-in not zero; baseline without provider; 30-row history; modules untouched'
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
