@@ -413,11 +413,26 @@ asb_apply_uclamp() {
   [ "$_cam_guard" = 1 ] || asb_profile_group_finish
 }
 
+asb_profile_gov_alive() {
+  if command -v asb_governor_running >/dev/null 2>&1 && [ -z "${ASB_GOV_PIDFILE:-}" ]; then
+    asb_governor_running; return
+  fi
+  local _gp=""
+  read -r _gp 2>/dev/null < "${ASB_GOV_PIDFILE:-/dev/.asb/governor.pid}"
+  case "$_gp" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$_gp" 2>/dev/null
+}
+
 asb_apply_walt() {
   asb_feature_enabled CPU || return 0
   [ -d /proc/sys/walt ] || return 0
+  # A live native governor owns the window and idle_enough (asb_writer.h): the shell writing
+  # its profile value in between is a write war. These writes stay the no-governor fallback.
+  if ! asb_profile_gov_alive; then
   [ -e /proc/sys/walt/sched_ravg_window_nr_ticks ] && [ ! -e /dev/.asb/walt_ravg_rom ] && writef_retry /proc/sys/walt/sched_ravg_window_nr_ticks "$RAVG_TICKS" 2 0.06 || true
   [ -e /proc/sys/walt/sched_idle_enough ] && writef_retry /proc/sys/walt/sched_idle_enough "$WALT_IDLE" 2 0.06 || true
+  fi
+  # The governor never writes the per-cluster idle_enough, so a profile switch still sets it.
   [ -e /proc/sys/walt/sched_idle_enough_clust ] && writef_retry /proc/sys/walt/sched_idle_enough_clust "$WALT_IDLE_CLUST" 2 0.06 || true
   [ -e /proc/sys/walt/sched_cluster_util_thres_pct ] && writef_retry /proc/sys/walt/sched_cluster_util_thres_pct "$WALT_CLUSTER" 2 0.06 || true
   [ -e /proc/sys/walt/sched_cluster_util_thres_pct_clust ] && writef_retry /proc/sys/walt/sched_cluster_util_thres_pct_clust "$WALT_CLUSTER_CLUST" 2 0.06 || true
@@ -473,8 +488,122 @@ asb_apply_vm() {
   sysctlw vm.vfs_cache_pressure "$VM_VFS" || true
   [ -e /proc/sys/vm/stat_interval ] && sysctlw vm.stat_interval "$VM_STAT_INTERVAL" || true
   [ -e /proc/sys/vm/page-cluster ] && writef_retry /proc/sys/vm/page-cluster "$VM_PAGE_CLUSTER" 2 0.06 || true
-  [ -e /proc/sys/vm/watermark_scale_factor ] && sysctlw vm.watermark_scale_factor "$VM_WMARK" || true
+  # Smart screen-off: the tuner holds the sleep watermark and keeps the screen-on value in
+  # wmark_restore. A re-apply now updates that saved value instead of undoing the sleep hold.
+  if [ "${ASB_PROFILE:-}" = smart ] && [ -f "${ASB_WMARK_RESTORE:-/data/adb/asb/wmark_restore}" ]; then
+    [ -n "$VM_WMARK" ] && echo "$VM_WMARK" > "${ASB_WMARK_RESTORE:-/data/adb/asb/wmark_restore}" 2>/dev/null
+  else
+    [ -e /proc/sys/vm/watermark_scale_factor ] && sysctlw vm.watermark_scale_factor "$VM_WMARK" || true
+  fi
   [ -e /proc/sys/vm/min_free_kbytes ] && sysctlw vm.min_free_kbytes "$VM_MINFREE" || true
+  asb_apply_io_vm
+}
+
+# Per-profile writeback, compaction, laptop_mode and block queue depth/readahead. One owner
+# for boot (service.sh apply_vm / tune_io_queues) and for a manual switch, which used to keep
+# the previous profile's values until the next boot. Part: vm, io, or both when empty.
+asb_apply_io_vm() {
+  [ "${ASB_STOCK_PROFILE:-0}" = "1" ] && return 0
+  local _part="${1:-all}" _b
+  if [ "$_part" != io ] && [ -e /proc/sys/vm/compaction_proactiveness ]; then
+    case "$ASB_PROFILE" in
+      performance) sysctlw vm.compaction_proactiveness 0 ;;
+      battery)     sysctlw vm.compaction_proactiveness 20 ;;
+      *)           sysctlw vm.compaction_proactiveness 10 ;;
+    esac
+  fi
+  # Smart's tuner (smart_dynamic_tune.sh) owns writeback, laptop_mode and the queues and
+  # re-runs at its first tick; it never sets compaction, so that stays above.
+  [ "${ASB_PROFILE:-}" = smart ] && return 0
+  if [ "$_part" != io ]; then
+    if [ ! -f /dev/.asb/camera_guard ]; then
+      if [ -e /proc/sys/vm/dirty_bytes ] && [ -e /proc/sys/vm/dirty_background_bytes ]; then
+        sysctlw vm.dirty_ratio 0
+        sysctlw vm.dirty_background_ratio 0
+        case "$ASB_PROFILE" in
+          performance)
+            sysctlw vm.dirty_bytes 33554432
+            sysctlw vm.dirty_background_bytes 8388608 ;;
+          battery)
+            sysctlw vm.dirty_bytes 134217728
+            sysctlw vm.dirty_background_bytes 33554432 ;;
+          *)
+            sysctlw vm.dirty_bytes 67108864
+            sysctlw vm.dirty_background_bytes 16777216 ;;
+        esac
+      else
+        case "$ASB_PROFILE" in
+          performance) sysctlw vm.dirty_ratio 5; sysctlw vm.dirty_background_ratio 2 ;;
+          battery) sysctlw vm.dirty_ratio 40; sysctlw vm.dirty_background_ratio 10 ;;
+          *) sysctlw vm.dirty_ratio 20; sysctlw vm.dirty_background_ratio 5 ;;
+        esac
+      fi
+    fi
+    # One writer, one value: battery's 5 (apply_kernel's value, which won at boot).
+    if [ "$ASB_PROFILE" = "battery" ]; then
+      [ -e /proc/sys/vm/laptop_mode ] && sysctlw vm.laptop_mode 5 || true
+      [ -e /proc/sys/vm/block_dump ] && writef_retry /proc/sys/vm/block_dump 0 1 0 || true
+    else
+      [ -e /proc/sys/vm/laptop_mode ] && sysctlw vm.laptop_mode 0 || true
+    fi
+  fi
+  [ "$_part" = vm ] && return 0
+  for _b in "${ASB_SYS_BLOCK:-/sys/block}"/sd* "${ASB_SYS_BLOCK:-/sys/block}"/mmcblk* "${ASB_SYS_BLOCK:-/sys/block}"/dm-*; do
+    [ -d "$_b/queue" ] || continue
+    [ -r "$_b/queue/rotational" ] && [ "$(cat "$_b/queue/rotational" 2>/dev/null)" = "1" ] && continue
+    case "$ASB_PROFILE" in
+      performance)
+        writef_retry "$_b/queue/read_ahead_kb" 512 1 0
+        [ -w "$_b/queue/nr_requests" ] && writef_retry "$_b/queue/nr_requests" 256 1 0 || true ;;
+      battery)
+        writef_retry "$_b/queue/read_ahead_kb" 64 1 0
+        [ -w "$_b/queue/nr_requests" ] && writef_retry "$_b/queue/nr_requests" 64 1 0 || true ;;
+      *)
+        writef_retry "$_b/queue/read_ahead_kb" 128 1 0
+        [ -w "$_b/queue/nr_requests" ] && writef_retry "$_b/queue/nr_requests" 128 1 0 || true ;;
+    esac
+  done
+  return 0
+}
+
+# EAS, conservative placement and region-2 suppression follow every profile switch, not only
+# the boot pass (service.sh apply_kernel). Battery 1/1/1, performance 0/0/0, the rest 1/0/0.
+asb_apply_kernel_sched() {
+  [ "${ASB_STOCK_PROFILE:-0}" = "1" ] && return 0
+  case "${ASB_PROFILE:-}" in ''|stock|none) return 0 ;; esac
+  asb_feature_enabled KERNEL || return 0
+  [ -f /dev/.asb/camera_guard ] && return 0
+  local _eas=1 _cpl=0 _sr2=0
+  case "$ASB_PROFILE" in
+    battery) _cpl=1; _sr2=1 ;;
+    performance) _eas=0 ;;
+  esac
+  [ -e /proc/sys/kernel/sched_energy_aware ] && sysctlw kernel.sched_energy_aware "$_eas" || true
+  [ -e /proc/sys/walt/sched_conservative_pl ] && writef_retry /proc/sys/walt/sched_conservative_pl "$_cpl" 1 0 || true
+  [ -e /proc/sys/walt/sched_suppress_region2_cpus ] && writef_retry /proc/sys/walt/sched_suppress_region2_cpus "$_sr2" 1 0 || true
+  return 0
+}
+
+# network_stats_poll_interval per profile (service.sh apply_network_stats_poll calls this too).
+asb_apply_netstats_poll() {
+  [ "${ASB_STOCK_PROFILE:-0}" = "1" ] && return 0
+  has settings || return 0
+  asb_feature_enabled LOG || return 0
+  local _eff_batt=0 _alpha
+  if [ "$ASB_PROFILE" = "battery" ]; then
+    _eff_batt=1
+  elif [ "$ASB_PROFILE" = "smart" ]; then
+    _alpha="$(grep -m1 '^smart_alpha_battery=' "${ASB_GOV_STATE:-/dev/.asb/state}" 2>/dev/null | sed 's/^smart_alpha_battery=//')"
+    case "$_alpha" in
+      ''|*[!0-9]*) : ;;                                  # no/!num reading -> leave default
+      *) [ "$_alpha" -ge 800 ] 2>/dev/null && _eff_batt=1 ;;
+    esac
+  fi
+  if [ "$_eff_batt" = "1" ]; then
+    asb_settings_put global network_stats_poll_interval 7200000
+  else
+    asb_settings_put global network_stats_poll_interval 1800000
+  fi
 }
 
 asb_apply_net() {
@@ -492,7 +621,12 @@ asb_apply_net() {
   sysctlw net.core.dev_weight "$NET_DEV_WEIGHT" || true
   sysctlw net.ipv4.tcp_fastopen "$NET_TCP_FASTOPEN" || true
   [ -e /proc/sys/net/ipv4/tcp_notsent_lowat ] && sysctlw net.ipv4.tcp_notsent_lowat "$NET_TCP_NOTSENT" || true
-  sysctlw net.ipv4.tcp_keepalive_time "$NET_TCP_KEEPIDLE" || true
+  # LPM night/save/fast own the keepalive until their next transition (normal writes ours).
+  _lpm=""; IFS='|' read -r _lpm _x 2>/dev/null < "${ASB_LPM_MODE_FILE:-/dev/.asb/lpm_mode}"
+  case "$_lpm" in
+    night|save|fast) : ;;
+    *) sysctlw net.ipv4.tcp_keepalive_time "$NET_TCP_KEEPIDLE" || true ;;
+  esac
   sysctlw net.ipv4.tcp_fin_timeout "$NET_TCP_FIN" || true
   [ -n "$NET_TCP_MTU_PROBING" ] && sysctlw net.ipv4.tcp_mtu_probing "$NET_TCP_MTU_PROBING" || true
   [ -n "$NET_UDP_MEM" ] && [ -e /proc/sys/net/ipv4/udp_mem ] && sysctlw net.ipv4.udp_mem "$NET_UDP_MEM" || true
@@ -872,6 +1006,7 @@ asb_apply_profile_once() {
   asb_cpu_cluster_init
   asb_update_desc
   asb_apply_walt
+  asb_apply_kernel_sched
   asb_apply_cpu
   asb_apply_gpu
   asb_apply_vm

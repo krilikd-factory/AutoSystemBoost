@@ -3379,7 +3379,7 @@ grep -q '^    asb_gov_liveness$' "$ROOT/service.sh" || f "housekeeping loop does
 sleep 0 & DEAD=$!; wait "$DEAD" 2>/dev/null
 mkdir -p "$T/mod"; echo smart > "$T/mod/current_profile"
 
-out="$(MODDIR="$T/mod" ASB_GOV_PIDFILE="$T/gov.pid" ASB_SAFE_MODE_FILE="$T/safe" ASB_WD_RESIDENT_FILE="$T/wdres" T="$T" DEAD="$DEAD" sh -c '
+out="$(MODDIR="$T/mod" ASB_GOV_PIDFILE="$T/gov.pid" ASB_SAFE_MODE_FILE="$T/safe" ASB_WD_RESIDENT_FILE="$T/wdres" ASB_GOV_STARTFAIL_FILE="$T/sfail" T="$T" DEAD="$DEAD" sh -c '
   . "$T/fn.sh"
   asb_feature_enabled() { [ "$(cat "$T/cpu" 2>/dev/null)" != 0 ]; }
   asb_log() { echo "LOG $*"; }
@@ -3399,8 +3399,11 @@ out="$(MODDIR="$T/mod" ASB_GOV_PIDFILE="$T/gov.pid" ASB_SAFE_MODE_FILE="$T/safe"
   _gl_w0=$(( _gl_w0 - 1900 )); echo "$DEAD" > "$ASB_GOV_PIDFILE"
   echo "-- window"; asb_gov_liveness
   echo 0 > "$T/cpu"; echo "$DEAD" > "$ASB_GOV_PIDFILE"
-  echo "-- nocpu"; asb_gov_liveness; [ -e "$ASB_GOV_PIDFILE" ] && echo "PIDFILE KEPT"
-  rm -f "$T/cpu"; echo "$DEAD" > "$ASB_GOV_PIDFILE"; : > "$T/wdres"
+  echo "-- nocpu"; asb_gov_liveness
+  rm -f "$T/cpu"; rm -f "$ASB_GOV_PIDFILE"; _gl_w0=$(( _gl_w0 - 1900 )); touch "$T/sfail"
+  echo "-- sfail"; asb_gov_liveness; [ -e "$T/sfail" ] && echo "SFAIL KEPT"
+  touch "$T/sfail"; echo "-- sfail_alive"; asb_gov_liveness; [ -e "$T/sfail" ] && echo "SFAIL KEPT"
+  echo "$DEAD" > "$ASB_GOV_PIDFILE"; : > "$T/wdres"
   echo "-- wdres"; asb_gov_liveness
 ' 2>&1)"
 sec() { printf '%s\n' "$out" | awk -v s="-- $1" '$0 == s { f = 1; next } /^-- / { f = 0 } f'; }
@@ -3418,12 +3421,21 @@ sec loop4 | grep '^START$' >/dev/null && f "a fourth restart inside 30 min (cras
 sec loop4 | grep 'died again after 3 restarts in 30 min' >/dev/null || f "crash loop not logged: $out"
 [ -z "$(sec loop5)" ] || f "crash-loop line repeated: $(sec loop5)"
 sec window | grep 'restarted (1 in 30 min)' >/dev/null || f "no restart once the window passed: $out"
-[ -z "$(sec nocpu)" ] || f "restarted with the CPU feature off: $(sec nocpu)"
+# test65: post_boot starts the governor whatever CPU says (it also runs Doze night, LTPO, Smart),
+# so a crash is recovered the same way.
+sec nocpu | grep '^START$' >/dev/null || f "crashed governor left dead with CPU=0: $(sec nocpu)"
 # A resident watchdog loop (the no-governor fallback in service.sh) owns recovery; liveness
 # must defer to its marker instead of racing a second restart path.
 [ -z "$(sec wdres)" ] || f "acted while the resident watchdog owns recovery: $(sec wdres)"
-grep -q 'touch "${ASB_WD_RESIDENT_FILE:-/dev/.asb/watchdog_resident}"' "$ROOT/service.sh" \
-  || f "watchdog fallback does not mark resident ownership"
+# A boot start that failed with no pid file is retried on the same tick, then forgotten.
+sec sfail | grep '^START$' >/dev/null || f "failed boot start not retried: $(sec sfail)"
+sec sfail | grep '^LOG governor: the boot start had failed - restarted' >/dev/null || f "boot-start retry not logged: $(sec sfail)"
+sec sfail | grep 'SFAIL KEPT' >/dev/null && f "start-failed marker kept after a good start"
+[ "$(sec sfail_alive)" = "SFAIL KEPT" ] && f "marker kept beside a live governor"
+sec sfail_alive | grep '^START$' >/dev/null && f "started again beside a live governor"
+# test65: the 95 s fallback that touched the marker ran a watchdog that exits at once, so its
+# only effect was to switch liveness off for the whole boot; nothing may touch it now.
+grep 'watchdog_resident' "$ROOT/service.sh" | grep -q touch && f "service.sh still touches watchdog_resident (disables liveness)"
 grep -q '\[ -f "${ASB_WD_RESIDENT_FILE:-/dev/.asb/watchdog_resident}" \] && return 0' "$ROOT/service.sh" \
   || f "liveness does not defer to a resident watchdog"
 
@@ -9638,11 +9650,30 @@ rm -f "$T/dev/pin" "$T/dev/out"; idle
 r="$(NOW=$((W + 1103000)) x recover)"
 [ "$r" = result=aa_running ] && [ "$(pinexp)" = "$E9" ] && grep -q "|until=$((W + 1100000 + 36 * 3600))|idx0=1\$" "$T/dev/pin" || fail "a rebooted A/A was not resumed from its next window: $r $(cat "$T/dev/pin" 2>/dev/null)"
 grep -q "|note:recover|exp=$E9;why=reboot;resumed=1;idx0=1" "$T/d/journal" || fail "the resume is not journaled"
-# At most three resumes; then a reboot ends the run as before.
+# V66 test65 (field: OnePlus 15R, 3-5 reboots a day, the A/A at 0 windows for days): the owner's
+# account survives the reboot (it is on /data), so windows kept overnight and never read before
+# the morning reboot count; right after boot (no lab summary, a silent governor) the run waits for
+# the boot waiter's next try instead of being dropped, and a status in between leaves it alone;
+# the old governor's stop at shutdown is not the run's end; the free-champion A/A has no resume cap.
+for i in 1 2; do echo "win|$E9|$i|A|0|kept|2400|60.$i|4000000|3990000|60|60|300|300|301|-1.00|0|1|none|$((W + 1105000 + i * 2500))" >> "$T/dev/out"; done
+echo "win|$E9|3|A|0|short|700|0.0|4000000|3999000|60|60|300|300|301|-1.00|0|1|none|$((W + 1112000))" >> "$T/dev/out"
+echo "rel|$E9|governor_stop|$((W + 1112100))" >> "$T/dev/out"
 sed -i 's/^exp_resumes=.*/exp_resumes=3/' "$T/d/exp/state"
-rm -f "$T/dev/pin" "$T/dev/out"; idle
-r="$(NOW=$((W + 1100100)) x recover)"; [ "$r" = result=rolled_back ] || fail "reboot recovery: $r"
-out="$(NOW=$((W + 1100200)) x status)"; [ "$(kv "$out" x_restore_src)" = owner_state_after_restart ] || fail "reboot restore proof: $(kv "$out" x_restore_src)"
+rm -f "$T/dev/pin"; idle; mv "$T/lab" "$T/lab.off"; touch "$T/owner_down"
+r="$(NOW=$((W + 1120000)) x recover)"
+printf '%s\n' "$r" | grep -qx 'reason=owner_not_ready' && printf '%s\n' "$r" | grep -qx 'result=aa_running' && [ ! -e "$T/dev/pin" ] || fail "an A/A recovered before the lab was up was dropped: $r"
+out="$(NOW=$((W + 1120050)) x status)"; [ "$(kv "$out" x_state)" = aa_running ] || fail "a status between the boot tries ended the run: $(kv "$out" x_state)"
+mv "$T/lab.off" "$T/lab"; rm -f "$T/owner_down"
+r="$(NOW=$((W + 1120100)) x recover)"
+[ "$r" = result=aa_running ] && [ "$(pinexp)" = "$E9" ] && grep -q "|idx0=3\$" "$T/dev/pin" || fail "windows kept before the reboot were lost: $r $(cat "$T/dev/pin" 2>/dev/null)"
+grep -q "|note:recover|exp=$E9;why=reboot;resumed=4;idx0=3" "$T/d/journal" || fail "the fourth resume is not journaled"
+grep -q "^was_rel|$E9|governor_stop|" "$T/d/exp/windows" && ! grep -q "^rel|$E9|" "$T/d/exp/windows" || fail "the shutdown stop was read as the run's end"
+out="$(NOW=$((W + 1120150)) x status)"; [ "$(kv "$out" x_prog_kept)" = 3 ] && [ "$(kv "$out" x_prog_short)" = 1 ] && [ "$(kv "$out" x_prog_last_dur)" = 700 ] || fail "progress after the reboot: $(kv "$out" x_prog_kept) kept, $(kv "$out" x_prog_short) short"
+# Past its deadline a rebooted A/A ends as before; the final try decides even without the lab.
+sed -i "s/^exp_started=.*/exp_started=$((W + 1120200 - 36 * 3600 + 1000))/" "$T/d/exp/state"
+rm -f "$T/dev/pin"; idle; mv "$T/lab" "$T/lab.off"
+r="$(NOW=$((W + 1120200)) x recover final)"; mv "$T/lab.off" "$T/lab"; [ "$r" = result=rolled_back ] || fail "reboot recovery: $r"
+out="$(NOW=$((W + 1120300)) x status)"; [ "$(kv "$out" x_restore_src)" = owner_state_after_restart ] || fail "reboot restore proof: $(kv "$out" x_restore_src)"
 reset_x
 NOW=$((W + 1200000)) x start-aa >/dev/null; e="$(pinexp)"; echo "beg|$e|0|A|0|1|300|60|1" >> "$T/dev/out"; echo "ref|$e|stale_pin|2" >> "$T/dev/out"; idle
 out="$(NOW=$((W + 1200100)) x status)"; [ "$(kv "$out" x_state)" = rolled_back ] && [ ! -e "$T/dev/pin" ] || fail "a restart left the run: $(kv "$out" x_state)"
@@ -9683,6 +9714,11 @@ grep -nE '> *"?/(sys|proc)|resetprop|setprop|settings (put|delete)|appops|while 
 [ "$(grep -c 'sleep 1' "$S")" = 1 ] && grep -q '_max="${ASB_EXEC_WAIT_S:-12}"' "$S" || fail "the only wait is not the bounded owner answer"
 grep -q 'asb_evolution_exec.sh" recover' "$ROOT/service.sh" || fail "no boot recovery"
 grep -q 'evo_pin' "$ROOT/uninstall.sh" || fail "uninstall leaves the request"
+# V66 test65: the owner's account and the Executor's reading of it are on /data, the same file;
+# the boot waiter asks again for a run it could not judge yet; a short window says why.
+grep -q '^#define ASB_LAB_EVO_OUT     "/data/adb/asb/evolution/evo_lab.txt"$' "$ROOT/src/asb_lab.h" && grep -q '^OWNER_OUT="${ASB_EXEC_OWNER_OUT:-$D/evo_lab.txt}"$' "$S" \
+  && grep -q '^D="${ASB_EVO_DIR:-/data/adb/asb/evolution}"$' "$S" || fail "the owner's account is not on /data"
+grep -q "reason=owner_not_ready" "$ROOT/service.sh" && grep -q 'v\["last_dur"\]' "$ROOT/tools/asb_diag.sh" || fail "no second boot try or no short-window reason"
 echo "PASS evolution executor: fails closed on owner/identity/capability/policy, takes no knob/value/path/command, one budgeted request at a time, failed A/A and mixed context block positive verdicts, holdout never selects, generation-scoped champions, confirmed promotion through the owner, canary locked against fixtures, stop/restore proofs, restore failure and unproven restore never success, reboot/restart/Safe mode/journal/generation recovery, history kept, sanitized export"
 )
 
@@ -14794,6 +14830,74 @@ for p in com.example.audioplayer com.example.music org.example.vlc com.example.r
 done
 _prot com.example.shop && fail "a plain app is protected"
 echo "ok smart prot players"
+)
+
+t_smart_store_save_only_when_dirty() (
+# test65 NATIVE-2: buckets.bin was rewritten every 5 minutes whether or not a session had been
+# banked. It is saved only with a banked session pending; the app-heat table keeps its own
+# cadence (outside that condition), the exit save and the weekly backup are unchanged.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+G="$ROOT/src/asb_governor.c"
+fail() { echo "FAIL smart store dirty save: $*" >&2; exit 1; }
+F="$(awk '/^static void asb_smart_persist_check\(void\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$G")"
+[ -n "$F" ] || fail "asb_smart_persist_check not found"
+# Brace depth of each line of interest inside the function.
+_d() { printf '%s\n' "$F" | awk -v pat="$1" '{ if (index($0, pat) && !seen) { print d; seen = 1 } n = gsub(/\{/, "{"); m = gsub(/\}/, "}"); d += n - m }'; }
+_dirty="$(_d 'if (g_smart_sessions_since_save > 0) {')"
+_save="$(_d 'asb_smart_store_save_atomic(&g_smart_store, ASB_SMART_STORE_FILE)')"
+_heat="$(_d 'asb_smart_appheat_save();')"
+[ -n "$_dirty" ] || fail "no dirty gate before the store save"
+[ -n "$_save" ] && [ "$_save" -gt "$_dirty" ] || fail "store save not inside the dirty gate (depth $_save vs $_dirty)"
+[ -n "$_heat" ] && [ "$_heat" -le "$_dirty" ] || fail "app-heat save moved inside the dirty gate (depth $_heat vs $_dirty)"
+printf '%s\n' "$F" | grep -q '} else {' || fail "clean pass does not advance the save clock"
+printf '%s\n' "$F" | awk '/\} else \{/ { f = 1; next } f { print; exit }' | grep -q 'g_smart_last_save_ts = now;' || fail "clean pass does not advance the save clock"
+grep -q 'asb_smart_store_save_atomic(&g_smart_store, ASB_SMART_STORE_FILE)' "$G" || fail "store save gone"
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+if [ -n "$CC" ]; then "$CC" -std=gnu11 -fsyntax-only -I"$ROOT/src" "$G" || fail "governor does not compile"; fi
+echo "PASS smart store dirty save: buckets.bin written only with a banked session pending, app heat on its own cadence"
+)
+
+t_smart_authority_set_line_noop() (
+# test65 ENERGY-07: every authority tick rewrote unchanged "key|value" lines (a temp file and
+# a rename per call). An identical line is left alone now; an empty value still removes the
+# key. The tick reads governor.conf and the governor state once and parses from the copies.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+A="$ROOT/runtime/asb_smart_authority.sh"
+fail() { echo "FAIL smart authority set_line: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+awk '/^_set_line\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$A" > "$T/sl.sh"
+grep -q '^_set_line() {' "$T/sl.sh" || fail "_set_line not extracted"
+for sh in sh bash; do
+  printf 'screen|1\nnight|0\n' > "$T/f"
+  T="$T" $sh -c '. "$T/sl.sh"; _set_line "$T/f" screen "screen|1"'
+  i0="$(stat -c %i "$T/f")"; m0="$(stat -c %Y "$T/f")"
+  touch -d '@1000000000' "$T/f" 2>/dev/null || touch -t 200109090146 "$T/f"; m0="$(stat -c %Y "$T/f")"
+  T="$T" $sh -c '. "$T/sl.sh"; _set_line "$T/f" screen "screen|1"'
+  [ "$(stat -c %i "$T/f")" = "$i0" ] && [ "$(stat -c %Y "$T/f")" = "$m0" ] || fail "$sh: unchanged line rewrote the file"
+  T="$T" $sh -c '. "$T/sl.sh"; _set_line "$T/f" screen "screen|0"'
+  grep -qx 'screen|0' "$T/f" && ! grep -qx 'screen|1' "$T/f" || fail "$sh: changed value not written: $(cat "$T/f")"
+  T="$T" $sh -c '. "$T/sl.sh"; _set_line "$T/f" screen ""'
+  grep -q '^screen|' "$T/f" && fail "$sh: empty value did not remove the key: $(cat "$T/f")"
+  grep -qx 'night|0' "$T/f" || fail "$sh: other keys lost"
+done
+# Tick snapshot: _cfg/_st parse from the copies with the same default and leading-space match.
+{ sed -n '/^_cfg() {/,/^}/p' "$A"; sed -n '/^_st() {/,/^}/p' "$A"; } > "$T/cs.sh"
+for sh in sh bash; do
+  printf '  smart_doze=2\nsmart_radio = x\n' > "$T/conf"; printf 'state=IDLE\nscreen=1\n' > "$T/st"
+  _r="$(T="$T" CONF="$T/conf" RSTATE="$T/st" $sh -c '. "$T/cs.sh"
+    a="$(_cfg smart_doze 9)|$(_cfg missing 9)|$(_st state)|$(_st none)"
+    _au_cfg_snap="$(cat "$CONF")"; _au_st_snap="$(cat "$RSTATE")"; _AU_SNAP=1
+    echo smart_doze=0 > "$CONF"; : > "$RSTATE"
+    b="$(_cfg smart_doze 9)|$(_cfg missing 9)|$(_st state)|$(_st none)"
+    _AU_SNAP=0; c="$(_cfg smart_doze 9)"
+    printf "%s / %s / %s" "$a" "$b" "$c"')"
+  [ "$_r" = "2|9|IDLE| / 2|9|IDLE| / 0" ] || fail "$sh: snapshot answers: $_r"
+done
+grep -q '_au_cfg_snap="$(cat "$CONF" 2>/dev/null)"; _au_st_snap="$(cat "$RSTATE" 2>/dev/null)"; _AU_SNAP=1' "$A" || fail "tick takes no snapshot"
+grep -q '_AU_SNAP=0; _au_cfg_snap=""; _au_st_snap=""' "$A" || fail "tick does not clear the snapshot"
+echo "PASS smart authority set_line: an unchanged line is not rewritten, an empty value removes the key; one config/state read per tick"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

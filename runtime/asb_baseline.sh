@@ -176,8 +176,11 @@ asb_pm_disable() {
   [ -z "$_pkg" ] && return 1
   asb_baseline_init
   if ! grep -qE "^pm\|${_pkg}\|" "$ASB_BASELINE" 2>/dev/null; then
-    local _state="disabled"
-    pm list packages -e 2>/dev/null | grep -qE "^package:${_pkg}$" && _state="enabled"
+    local _state="disabled" _list
+    _list="$(pm list packages -e 2>/dev/null)"
+    # pm not answering is not "disabled": that baseline would keep the package off after uninstall.
+    [ -n "$_list" ] || return 1
+    printf '%s\n' "$_list" | grep -qE "^package:${_pkg}$" && _state="enabled"
     printf 'pm|%s|%s\n' "$_pkg" "$_state" >> "$ASB_BASELINE" 2>/dev/null
   fi
   pm disable-user --user 0 "$_pkg" >/dev/null 2>&1 || true

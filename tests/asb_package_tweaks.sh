@@ -522,8 +522,8 @@ EOF
   echo 0 > "$BOOT_FILE"
   {
     sed -n '/^_ASB_FWQ=/,/^}$/p' "$U"
-    sed -n '/^if \[ "$(getprop sys.boot_completed)" = "1" \]; then$/,/^rm -rf \/data\/adb\/asb 2>\/dev\/null$/p' "$U" \
-      | sed '/^rm -rf \/data\/adb\/asb 2>\/dev\/null$/d'
+    sed -n '/^if \[ "$(getprop sys.boot_completed)" = "1" \]; then$/,/rm -rf \/data\/adb\/asb 2>\/dev\/null$/p' "$U" \
+      | sed '/rm -rf \/data\/adb\/asb 2>\/dev\/null$/d'
     sed -n '/^if \[ -f \/data\/adb\/asb\/multicast_restricted \]/,/^fi$/p' "$U"
     echo 'rm -rf /data/adb/asb 2>/dev/null'
     echo '_fw settings put global network_avoid_bad_wifi 0 >/dev/null 2>&1 || true'

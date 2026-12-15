@@ -70,12 +70,14 @@
 #define ASB_MEM_DEVFREQ     "/sys/class/devfreq"
 #endif
 /* Evolution Engine, stage 4: the one request file asb_evolution_exec.sh may write (tmpfs: gone
- * at reboot), the owner's account of what it did with it, and the Safe-mode marker. */
+ * at reboot), the owner's account of what it did with it, and the Safe-mode marker. V66 test65:
+ * the account is on /data, so windows kept before a reboot reach the resumed run (field: an A/A
+ * lost its night to every morning reboot while the account lived on tmpfs). */
 #ifndef ASB_LAB_EVO_PIN
 #define ASB_LAB_EVO_PIN     "/dev/.asb/evo_pin"
 #endif
 #ifndef ASB_LAB_EVO_OUT
-#define ASB_LAB_EVO_OUT     "/dev/.asb/evo_lab.txt"
+#define ASB_LAB_EVO_OUT     "/data/adb/asb/evolution/evo_lab.txt"
 #endif
 #ifndef ASB_LAB_EVO_SAFE
 #define ASB_LAB_EVO_SAFE    "/dev/.asb/safe_mode"

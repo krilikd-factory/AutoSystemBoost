@@ -8958,29 +8958,11 @@ function asbFirstFrameMark() {
   try { requestAnimationFrame(function () { setTimeout(_asbFirstFrameDone, 0); }); } catch (e) { _asbFirstFrameDone(); }
 }
 let _asbInputAt = -1e9;
-/* V66 dev6/dev66 buildfix3: only the Smart glow calms ten seconds after the last touch.
- * Visible header animations never enter calm. One timer is re-armed only after it has fired,
- * so a scroll does not set a timer per event. CSS alone owns animation play state. */
-const ASB_CALM_MS = 10000;
-let _asbCalmTimer = 0;
-function asbCalmArm() {
-  if (_asbCalmTimer) return;
-  _asbCalmTimer = setTimeout(function calmCheck() {
-    const idle = performance.now() - _asbInputAt;
-    if (idle < ASB_CALM_MS) { _asbCalmTimer = setTimeout(calmCheck, ASB_CALM_MS - idle + 50); return; }
-    _asbCalmTimer = 0;
-    try { document.documentElement.classList.add('asb-calm'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-  }, ASB_CALM_MS);
-}
-function asbCalmWake() {
-  _asbInputAt = performance.now();
-  try { document.documentElement.classList.remove('asb-calm'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-  asbCalmArm();
-}
+/* test65: the calm class had no CSS consumer; html.asb-rest owns the pause. Input time only. */
+function asbCalmWake() { _asbInputAt = performance.now(); }
 ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (t) {
   try { window.addEventListener(t, asbCalmWake, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 });
-asbCalmArm();
 /* dev4: a job never runs while another page is open or opening. In dev2 the Live pass and the
  * Zygisk header waited for gaps that ended right when the user tapped MONITOR or SETTINGS, and
  * the page's own reads then queued behind them. Jobs above priority 0 wait for the home screen;
@@ -11049,6 +11031,8 @@ function asbJankKick(force) {
   /* P6: only the Auto look listens to the detector. */
   if (j.on || document.hidden || _asbEffectsMotion || (typeof _asbFxChoice !== 'undefined' && _asbFxChoice !== 'auto')) return;
   if (!force && asbJankNow() - j.endAt < j.GAP_MS) return;
+  /* test65: paused loops cost no frames; nothing to measure. */
+  if (!force && document.documentElement.classList.contains('asb-rest')) return;
   j.on = true; j.frames = 0; j.seen = 0; j.slow = 0; j.last = 0; j.epoch = -1;
   try { requestAnimationFrame(asbJankFrame); } catch (e) { j.on = false; }
 }
@@ -11110,7 +11094,7 @@ function asbJankRecheckArm() {
 
 let _liveTimer = null;
 let _liveBgTimer = null;
-let _liveOpen = false;
+let _liveOpen = false, _liveCovered = false;
 /* A visible Monitor request may join a visible pass already in flight, but must not mistake a
  * background Home prime for its own fresh page collection. At most one visible follow-up is
  * queued; background/background and visible/visible overlaps share the active pass. */
@@ -11150,6 +11134,12 @@ function liveMonitorSchedule(delay) {
     if (navWait > 0) { liveMonitorSchedule(navWait); return; }
     const touchWait = asbTouchReadDelay(ASB_POLL_TOUCH_GAP_MS);
     if (touchWait > 0) { liveMonitorSchedule(touchWait); return; }
+    /* test65: Monitor under another page: home cadence until it is on top. */
+    if (asbNavCurrent() !== 'live') {
+      _liveCovered = true; lvStreamStop();
+      const r = function () { if (_liveCovered) liveMonitorSchedule(30000); };
+      Promise.resolve(pollLive(false)).then(r, r); return;
+    }
     /* webui-perf P2: while the stream brings frames, this timer only watches it. A stream
      * silent for too long is given up for the session and the timed reads take over. */
     if (typeof _lvStream !== 'undefined' && _lvStream.on) {
@@ -11235,7 +11225,7 @@ function lvStreamCmd(token, flag, profile, firstS) {
     'rm -f "$F"';
 }
 function lvStreamUsable() {
-  return !_lvStream.off && _liveOpen && !document.hidden && _selectedProfile !== 'stock' &&
+  return !_lvStream.off && _liveOpen && !document.hidden && _selectedProfile !== 'stock' && asbNavCurrent() === 'live' &&
     typeof asbSpawnUsable === 'function' && asbSpawnUsable();
 }
 function lvStreamStart() {
@@ -11375,7 +11365,7 @@ function closeLivePage() {
   document.body.classList.remove('live-active');
   asbTabbarVisibility();
   p.setAttribute('aria-hidden', 'true');
-  _liveOpen = false;
+  _liveOpen = _liveCovered = false;
   _livePageSeq++;
   if (_liveTimer) { clearTimeout(_liveTimer); _liveTimer = null; }
   if (typeof lvStreamStop === 'function') lvStreamStop();
@@ -16381,7 +16371,7 @@ async function batteryFixPaint() {
   const mode = bfxPaintFrom(bfxParse(txt));
   const card = _el('bfxCard');
   const onScreen = !!(card && (typeof document === 'undefined' || !document.body || !document.body.contains || document.body.contains(card)));
-  if (onScreen && _cfgOpen && _cfgGroup === 'infirmary' && !document.hidden) _bfxTimer = setTimeout(batteryFixPaint, mode === 'running' ? 2000 : 15000);
+  if (onScreen && _cfgOpen && _cfgGroup === 'infirmary' && !document.hidden) _bfxTimer = setTimeout(batteryFixPaint, mode === 'running' ? 2000 : 60000);
 }
 async function batteryFixRun() {
   const runBtn = _el('bfxRun');
@@ -16620,7 +16610,7 @@ const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "j
   "within_noise": "difference within the noise", "cheaper_significant": "cheaper, beyond the noise", "replicated": "the repeat check confirmed it",
   "no_systematic_difference": "no systematic difference", "interrupted": "interrupted by a restart", "interrupted_by_reboot": "interrupted by a reboot",
   "pin_removed": "request withdrawn", "expired": "the request expired", "requested": "started by you", "field_AA_running": "accuracy check running",
-  "recorder_overhead_limited": "the recorder's own cost limits the reading", "thermal_critical": "the governor reports a thermal cap", "restore_unverified": "restore not provable: reboot to reset the bus", "no_challenger_applied": "nothing of the run was applied", "owner_holds_no_cap": "the owner holds no cap", "owner_holds_cap": "the owner still holds a bus cap", "crash_in_challenger_window": "the governor stopped inside a challenger window", "journal_unwritable": "the journal could not be written", "owner_not_answered_yet": "the owner has not answered yet", "executor_busy": "another Executor step is running: nothing was changed", "request_unwritable": "the request could not be written", "owner_restore_pending": "the owner is still restoring the champion", "owner_build_unknown": "the governor build is unknown: every verdict is held", "owner_build_invalid": "the governor build identity is invalid: every verdict is held", "no_owner_readback_review": "re-checked only: no owner readback review"};
+  "recorder_overhead_limited": "the recorder's own cost limits the reading", "thermal_critical": "the governor reports a thermal cap", "restore_unverified": "restore not provable: reboot to reset the bus", "no_challenger_applied": "nothing of the run was applied", "owner_holds_no_cap": "the owner holds no cap", "owner_holds_cap": "the owner still holds a bus cap", "crash_in_challenger_window": "the governor stopped inside a challenger window", "journal_unwritable": "the journal could not be written", "owner_not_answered_yet": "the owner has not answered yet", "owner_not_ready": "the Smart lab is still starting", "executor_busy": "another Executor step is running: nothing was changed", "request_unwritable": "the request could not be written", "owner_restore_pending": "the owner is still restoring the champion", "owner_build_unknown": "the governor build is unknown: every verdict is held", "owner_build_invalid": "the governor build identity is invalid: every verdict is held", "no_owner_readback_review": "re-checked only: no owner readback review"};
 const EVOX_ACT = {"start_aa": ["evox_act_aa", "Start the accuracy check", "start-aa", 0], "start_aba": ["evox_act_aba", "Start the comparison", "start-aba confirm", 1],
   "continue_holdout": ["evox_act_holdout", "Run the repeat check", "continue-holdout confirm", 1], "stop": ["evox_act_stop", "Stop and restore the champion", "stop", 0],
   "promote": ["evox_act_promote", "Make it the champion", "promote", 1], "rollback": ["evox_act_rollback", "Roll back the champion", "rollback", 1],
@@ -16768,6 +16758,7 @@ const SL_CLASSES = [
   ['warm', 'smart_warm_start', 'sl_c_warm', 'Warm start', 's6'],
   ['quiet_charge_night', 'smart_quiet_charge', 'sl_c_quiet_charge_night', 'Quiet night charging']
 ];
+SL_CLASSES.forEach(function (c) { SNAP_KEYS.push(c[1]); }); SNAP_KEYS.push('smart_trust');
 const SL_LEVELS = [['sl_l0', 'Off'], ['sl_l1', 'Report only'], ['sl_l2', 'Ask'], ['sl_l3', 'Autopilot']];
 const SL_KINDS = { apply: 'Changed', restore: 'Undone', rollback: 'Rolled back', verdict: 'Measured', proposal: 'Proposed', consent: 'Your answer', window: 'Night recipe' };
 const SL_WHY = {
@@ -21493,13 +21484,12 @@ function cfgStatus(it, cur) {
   // of the display, not merely that the toggle is stored. On means on only when the apply
   // script sees its own bind; pending means the bind waits for the reboot the display
   // stack needs to re-read the config; absent means this device had nothing to patch.
-  // ltpo_video: the badge reports the watcher, not the toggle - "on" with no watcher
-  // running would be the same lie the LTPO card was fixed for.
+  // ltpo_video: the badge reports the watcher, not the toggle; covered = touch idle lowers.
   if (it.key === 'ltpo_video') {
     if (cur !== '1') return { cls:'neutral', text:T('st_off', 'Disabled') };
     if (_ltpoVideoStatus.indexOf('lowered:') === 0)
       return { cls:'good', text:T('st_ltpo_vid_low', 'now') + ' ' + _ltpoVideoStatus.split(':')[1] + ' Hz' };
-    if (_ltpoVideoStatus === 'watching') return { cls:'neutral', text:T('st_ltpo_vid_watch', 'watching · not lowered now') };
+    if (/^(watching|covered)$/.test(_ltpoVideoStatus)) return { cls:'neutral', text:T('st_ltpo_vid_watch', 'watching · not lowered now') };
     if (_ltpoVideoStatus === 'not_running') return { cls:'warn', text:T('st_not_running', 'not running') };
     return { cls:'warn', text:T('st_pending', 'pending') };
   }
@@ -36130,6 +36120,7 @@ function asbTopPageEl(at) {
 }
 function asbTopPageSync(at) {
   const top = asbTopPageEl(at);
+  if (at === 'live' && _liveOpen && _liveCovered) { _liveCovered = false; liveMonitorSchedule(liveOpenRefreshDelay()); }
   document.querySelectorAll('.page').forEach(function (p) {
     if ((p === top) !== p.classList.contains('asb-top')) p.classList.toggle('asb-top', p === top);
   });
@@ -36168,7 +36159,7 @@ function asbSheenPass() {
   if (document.hidden) return;
   try {
     const name = asbSheenTarget();
-    if (name && !asbSheenMotionOff() && typeof name.animate === 'function') {
+    if (name && !asbSheenMotionOff() && !document.documentElement.classList.contains('asb-rest') && _asbFxChoice !== 'reduced' && typeof name.animate === 'function') {
       const w = asbSheenBuild(name), t = w.firstChild;
       /* A pass still running (a page shown again early) is ended first: two animations on one
        * element would not be composited together. */
@@ -36187,8 +36178,9 @@ function asbSheenArm(ms) {
 }
 document.addEventListener('visibilitychange', function () {
   try { document.documentElement.classList.toggle('asb-hidden', !!document.hidden); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-  if (document.hidden) { clearTimeout(_asbSheenTimer); _asbSheenTimer = 0; }
-  else asbSheenArm(1200);
+  if (document.hidden) { clearTimeout(_asbSheenTimer); _asbSheenTimer = 0; return; }
+  asbSheenArm(1200);
+  if (_cfgOpen && _cfgGroup === 'infirmary' && typeof batteryFixPaint === 'function') batteryFixPaint();
 });
 asbSheenArm(1200);
 
@@ -36196,10 +36188,7 @@ asbSheenArm(1200);
  * (inside a settings category) measures zero and is left alone; asbTabbarVisibility calls
  * this again when the bar comes back. The slide is enabled two frames after the first
  * placement, so the first paint puts the pill in place instead of animating it there. */
-/* fix278: the tab boxes are measured once and reused. offsetLeft/offsetWidth force a layout,
- * and this ran on every body-class change of a switch - inside the frames the slide starts
- * in. The boxes only move when the width, the scale, the language or the fit tier changes;
- * each of those clears the cache. */
+/* fix278: tab boxes measured once (each read forces a layout); width/scale/language/fit tier clear the cache. */
 function asbNavIndicator() {
   const bar = document.getElementById('asbTabbar');
   const on = bar && bar.querySelector('.asb-tab.is-active');

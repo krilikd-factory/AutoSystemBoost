@@ -5385,6 +5385,7 @@
   "evox_r_requested": "запущено вами",
   "evox_r_journal_unwritable": "журнал не вдалося записати",
   "evox_r_owner_not_answered_yet": "власник ще не відповів",
+  "evox_r_owner_not_ready": "Smart-лабораторія ще запускається",
   "evox_res_busy": "зайнято: нічого не змінено",
   "evox_r_executor_busy": "виконується інший крок Executor: нічого не змінено",
   "evox_r_request_unwritable": "запит не вдалося записати",

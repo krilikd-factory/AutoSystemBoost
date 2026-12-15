@@ -5385,6 +5385,7 @@
   "evox_r_requested": "von dir gestartet",
   "evox_r_journal_unwritable": "das Journal konnte nicht geschrieben werden",
   "evox_r_owner_not_answered_yet": "der Eigentümer hat noch nicht geantwortet",
+  "evox_r_owner_not_ready": "das Smart-Labor startet noch",
   "evox_res_busy": "beschäftigt: nichts wurde geändert",
   "evox_r_executor_busy": "ein anderer Executor-Schritt läuft: nichts wurde geändert",
   "evox_r_request_unwritable": "die Anfrage konnte nicht geschrieben werden",

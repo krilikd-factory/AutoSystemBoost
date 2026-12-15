@@ -37,16 +37,33 @@ _log() {
   [ "$(wc -l < "$LOGF" 2>/dev/null)" -gt 200 ] 2>/dev/null && { tail -n 100 "$LOGF" > "$LOGF.t" && mv -f "$LOGF.t" "$LOGF"; }
 }
 _num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; return 0; }
-_subs() { _j subs | sed -n 's/^sub=\([0-9][0-9]*\) slot=\(-\{0,1\}[0-9][0-9]*\)$/\1 \2/p'; }
+# One helper call per pass, with its exit status: a failed or silent helper is reported as an
+# error, never as "no SIM" (the helper prints nothing and exits 0 only when no SIM is active).
+_subs_read() {
+  _raw="$(CLASSPATH="$DEX" "$(_ap)" /system/bin asb.Net2g subs 2>/dev/null; echo "rc=$?")"
+  _raw="$(printf '%s\n' "$_raw" | tr -d '\r')"
+  _SUBS="$(printf '%s\n' "$_raw" | sed -n 's/^sub=\([0-9][0-9]*\) slot=\(-\{0,1\}[0-9][0-9]*\)$/\1:\2/p')"
+  _SERR=""
+  case "$_raw" in
+    *result=error*)
+      _SERR="$(printf '%s\n' "$_raw" | sed -n 's/^result=error reason=\([A-Za-z0-9_.$]*\).*/\1/p' | head -n 1)"
+      [ -n "$_SERR" ] || _SERR=unknown ;;
+  esac
+  if [ -z "$_SERR" ] && [ -z "$_SUBS" ] && [ "$_raw" != "rc=0" ]; then
+    if [ -z "$(printf '%s\n' "$_raw" | grep -v '^rc=')" ]; then _SERR=no_output; else _SERR=bad_output; fi
+  fi
+}
 _mask() { _j get "$1" | sed -n 's/^mask=\([0-9][0-9]*\)$/\1/p'; }
 _saved() { awk -F'|' -v s="$1" '$1 == s { print $2; exit }' "$SAVE" 2>/dev/null; }
 
 _status() {
   echo "enabled=$([ "$(_cfg net_calls_2g)" = 1 ] && echo 1 || echo 0)"
   _ready || { echo "helper=missing"; return 0; }
+  _subs_read
+  if [ -n "$_SERR" ]; then echo "helper=error reason=$_SERR"; _log "status: helper error ($_SERR)"; return 0; fi
   echo "helper=ok"
   _n=0
-  for _l in $(_subs | tr ' ' ':'); do
+  for _l in $_SUBS; do
     _s="${_l%%:*}"; _sl="${_l#*:}"
     _m="$(_mask "$_s")"
     if _num "$_m"; then
@@ -63,8 +80,10 @@ _apply() {
   [ "$(_cfg net_calls_2g)" = 1 ] || { echo "result=off"; return 0; }
   _ready || { echo "result=unavailable"; _log "apply: helper missing"; return 1; }
   mkdir -p "$D" 2>/dev/null
+  _subs_read
+  if [ -n "$_SERR" ]; then echo "result=helper_error"; _log "apply: helper error ($_SERR)"; return 1; fi
   _res=ok; _n=0
-  for _l in $(_subs | tr ' ' ':'); do
+  for _l in $_SUBS; do
     _s="${_l%%:*}"; _sl="${_l#*:}"; _n=$((_n + 1))
     _m="$(_mask "$_s")"
     _num "$_m" || { _log "apply: slot $_sl unreadable"; _res=partial; continue; }
