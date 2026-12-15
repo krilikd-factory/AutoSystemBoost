@@ -78,7 +78,7 @@ LAYERS = [
         'TCP · qdisc per network', 'Evolution: measured tuning']),
     ('icon_krizygisk.png', 'KriZygisk', 'ZYGOTE RUNTIME', 'kz', '.8s', [
         'Zygisk API v5 + ZN API v4', '3 PLT engines: YukiPLT · LSPlt · ByteHook',
-        'crash + boot-loop guard', 'SUSFS-aware hiding', 'KernelSU · APatch · Magisk', '< 600 KB']),
+        'crash + boot-loop guard', 'modules by app', 'KernelSU · APatch · Magisk', '≈605 KB']),
     ('icon_kernel.png', 'KRILIKD Kernel', 'KERNEL SPACE', 'kernel', '0s', [
         'KernelSU-Next + SUSFS', 'BORE scheduler', 'ADIOS I/O', 'Re-Kernel',
         'exec gate', 'wakeup blocker']),

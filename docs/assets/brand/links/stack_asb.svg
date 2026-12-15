@@ -80,12 +80,12 @@
     <text class="t c" x="478.7" y="372.5" text-anchor="middle" style="fill:#fdeccb">3 PLT engines: YukiPLT · LSPlt · ByteHook</text>
     <rect x="629.4" y="356" width="168.0" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
     <text class="t c" x="713.4" y="372.5" text-anchor="middle" style="fill:#fdeccb">crash + boot-loop guard</text>
-    <rect x="148.0" y="388" width="147.6" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
-    <text class="t c" x="221.8" y="404.5" text-anchor="middle" style="fill:#fdeccb">SUSFS-aware hiding</text>
-    <rect x="305.6" y="388" width="185.5" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
-    <text class="t c" x="398.4" y="404.5" text-anchor="middle" style="fill:#fdeccb">KernelSU · APatch · Magisk</text>
-    <rect x="501.1" y="388" width="77.6" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
-    <text class="t c" x="539.9" y="404.5" text-anchor="middle" style="fill:#fdeccb">&lt; 600 KB</text>
+    <rect x="148.0" y="388" width="111.5" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="203.8" y="404.5" text-anchor="middle" style="fill:#fdeccb">modules by app</text>
+    <rect x="269.5" y="388" width="185.5" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="362.2" y="404.5" text-anchor="middle" style="fill:#fdeccb">KernelSU · APatch · Magisk</text>
+    <rect x="465.0" y="388" width="74.1" height="24" rx="12" fill="#f5b544" fill-opacity=".10" stroke="#f5b544" stroke-opacity=".40"/>
+    <text class="t c" x="502.1" y="404.5" text-anchor="middle" style="fill:#fdeccb">≈605 KB</text>
   </g>
 
   <g>
