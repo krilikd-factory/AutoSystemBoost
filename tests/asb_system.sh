@@ -12657,6 +12657,14 @@ for SH in sh bash mksh; do
   case "$(c)" in *"class=reboot"*) ;; *) fail "$SH system/bin/asb wrapper is mounted, not live: $(c)" ;; esac
   echo wrap > "$T/new/system/bin/asb"
   case "$(c)" in *"class=live "*) ;; *) fail "$SH back to live: $(c)" ;; esac
+  # Runtime-written Zygisk state (asb_zygisk.sh, screenshot helper) lives only in the old dir.
+  for f in dormant policy classes screenshot.policy policy.tmp classes.rollback.tmp .screenshot-policy.Ab12; do echo x > "$T/old/zygisk/$f"; done
+  case "$(c)" in *"class=live "*) ;; *) fail "$SH runtime zygisk state forced a reboot: $(c)" ;; esac
+  echo x > "$T/new/zygisk/policy2"
+  case "$(c)" in *"class=reboot reason=zygisk_or_init_changed detail=zygisk/policy2 "*) ;; *) fail "$SH runtime filter matched a shipped name: $(c)" ;; esac
+  rm -f "$T/new/zygisk/policy2"; echo zy2 > "$T/new/zygisk/arm64-v8a.so"
+  case "$(c)" in *"class=reboot reason=zygisk_or_init_changed detail=zygisk/arm64-v8a.so "*) ;; *) fail "$SH library change hidden by the runtime filter: $(c)" ;; esac
+  echo zy > "$T/new/zygisk/arm64-v8a.so"
   if [ "$(id -u)" != 0 ]; then
     chmod 000 "$T/new/system/vendor/etc/audio/mixer_paths.xml"
     case "$(c)" in *"class=reboot reason=digest_failed"*) ;; *) fail "$SH unreadable file did not fail closed: $(c)" ;; esac
@@ -12814,6 +12822,8 @@ CC=""; for c in ${HOST_CC:-} gcc clang cc; do command -v "$c" >/dev/null 2>&1 &&
 M="$T/modules/AutoSystemBoost"; TRASH="$T/trash"; S="$T/state"
 mkdir -p "$S" "$TRASH"; printf 'boot-1\n' > "$T/boot_id"
 _live_update_fixture "$M" "$ROOT"
+# The new dir has no Zygisk runtime state (the classifier ignores it); the hot path writes it.
+cp "$ROOT/runtime/asb_zygisk.sh" "$ROOT/runtime/asb_screenshot_policy.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$M/runtime/"; mkdir -p "$M/zygisk"
 bash "$0" --source live_update_governor_stub > "$T/gov.c"; "$CC" -O0 -o "$M/bin/asb" "$T/gov.c" || fail 'stub governor'
 export ASB_GOV_PIDFILE="$T/governor.pid" ASB_LC_ATTACH="$T/asb_dsp_attach" ASB_UPD_STATE_DIR="$S" \
        ASB_UPD_TRASH_DIR="$TRASH" ASB_UPD_BOOT_ID_FILE="$T/boot_id" ASB_UPD_STAGED="$T/staged" \
@@ -12857,6 +12867,7 @@ diff <(grep -v '^BG_TRIM_LEVEL=' "$T/new_conf_before") <(grep -v '^BG_TRIM_LEVEL
 [ "$(st carried_keys)" = 1 ] || fail "carried_keys=$(st carried_keys)"
 grep -qx "BG_TRIM_LEVEL=$_want" "$S/governor.conf.snapshot" || fail 'durable snapshot not updated'
 [ "$(cat "$M/current_profile")" = balanced ] || fail 'profile changed without a change in the old dir'
+[ -f "$M/zygisk/dormant" ] && [ ! -e "$M/zygisk/policy" ] || fail 'hot path did not write the Zygisk runtime state (dormant with every feature off)'
 view="$(sh "$M/runtime/asb_update_apply.sh" status | sed -n 's/^view=//p')"; [ "$view" = live_active ] || fail "view $view"
 sh "$M/runtime/asb_update_apply.sh" status --line | grep -q 'applied live, no restart' || fail 'asbdiag line'
 # 3) No in-window change: governor.conf is left byte-identical.
