@@ -41,9 +41,7 @@
 
 ## ⚡ What is ASB?
 
-**AutoSystemBoost is not a pack of random “speed” tweaks.** It is a root module that watches workload, temperature, battery level, charging and screen state, then applies behaviour appropriate to the moment.
-
-Think of ASB as the **adaptive control layer at the heart of your OnePlus**: it connects profiles, the native governor, thermal policy, audio, camera, network, battery tools, the WebUI and diagnostics into one coordinated system instead of leaving you with a drawer of unrelated switches.
+**AutoSystemBoost is not a pack of random “speed” tweaks.** It is a root module that watches workload, temperature, battery level, charging and screen state, then applies behaviour appropriate to the moment. Think of it as the **adaptive control layer at the heart of your OnePlus**: profiles, the native governor, thermal policy, audio, camera, network, battery tools, repairs, the WebUI and diagnostics work as one coordinated system instead of a drawer of unrelated switches.
 
 While the phone is idle, ASB tries to avoid unnecessary energy use. During games, camera work and demanding tasks, it keeps useful performance available. When the device becomes hot or the firmware does not expose a setting, ASB acts conservatively and reports the limitation instead of pretending that everything worked.
 
@@ -53,22 +51,23 @@ While the phone is idle, ASB tries to avoid unnecessary energy use. During games
 
 | Area | What ASB gives you |
 |:---|:---|
-| 🧠 **Smart adaptation** | Learns from validated usage scenarios, smoothness, time, charge and temperature; rechecks conclusions instead of trusting one lucky result. |
-| 🎯 **Five profiles** | Smart, Performance, Balanced, Battery and Stock — from automatic adaptation to a clean firmware-controlled baseline. |
-| ⚙️ **Native governor** | Six workload states, smooth transitions and device-specific CPU bounds rather than one fixed frequency table for every phone. |
+| 🧠 **Smart** | Learns your scenarios from time, workload, charge and temperature, tests settings one at a time and keeps only what measured better on this phone. |
+| 🎯 **Five profiles** | Smart, Performance, Balanced, Battery and Stock — from automatic adaptation to a clean firmware baseline. |
+| ⚙️ **Native governor & kernel** | Six workload states, CPU bounds built from this device's own frequency tables, plus BORE, I/O scheduler, MGLRU and other kernel controls where the kernel exposes them. |
 | 🌡 **Thermal awareness** | Adaptive performance budgets, cooler sustained operation and explicit priority for the phone's own thermal protection. |
-| 🔋 **Battery & sleep** | Automatic low-battery switching, charging-aware behaviour, Doze, wakelock, background GPS, memory and night-time controls. |
-| 🎮 **Games & heavy work** | Responsive performance under real load, optional cool gaming, bounded prime-core boosts and camera performance hold. |
-| 🎵 **Built-in DSP** | Loudness, bass, voice tone, clarity, stereo width, sub-bass filtering, compression, limiting and selectable output routes. |
-| 🎵 **Playback & Bluetooth** | Audio profiles, Hi-Fi path, media loudness and volume steps, resampling, Bluetooth volume, link stability and audio offload. |
-| 📷 **Camera** | Image grade, contrast and colour depth, natural grain, portrait processing, macro/low-light sharpening and capture responsiveness. |
-| 🌐 **Network & Wi-Fi** | Per-route TCP and packet queues, buffers, transmit queues, packet distribution, Wi-Fi scans, power saving and bad-network fallback. |
-| ✨ **Interface & haptics** | Animation speed, visual effects, blur, LTPO behaviour, vibration strength and touch feedback. |
-| 🧩 **System controls** | Optional vendor-service, process-limit, scheduler-accounting, telemetry and diagnostic-log controls. |
-| 📊 **Monitoring & reports** | Live state, effective limits, smoothness, drain, heat, night activity and extended on-demand reports. |
-| 💾 **Configurations** | Named setups, backup, export, reset and separate management of Smart learning. |
-| 🎨 **Polished WebUI** | Dark and light themes, Liquid Glass, 13 languages and phone-friendly layouts. |
-| 🛡 **Safety & privacy** | Reversible changes, read-only on-demand device discovery and no serial number, IMEI, account or network identifiers in reports. |
+| 🔋 **Battery, sleep & charging** | Low-battery switching, Doze levels, wakelock and background-GPS tools, memory controls, Night Charge Limit, Pause Charging and Gentle Night Charging. |
+| 🎮 **Games & heavy work** | Responsive performance under real load, optional cool gaming, bounded prime-core boosts and a sustainable point per game. |
+| 🎵 **DSP & EQ** | Loudness, bass, voice, clarity, width, compression, optional true-peak limiting and a parametric EQ per output, also for ringtones and notifications. |
+| 🎧 **Playback & Bluetooth** | Audio profiles, Hi-Fi path, media volume curve and steps, resampler, LDAC/LHDC rate and quality that stay after reconnects, link stability and offload. |
+| 📷 **Camera & Camera Tools** | Grade, contrast, grain, portrait and sharpening, preview noise reduction, the phone as a USB webcam and a fast camera start. |
+| 🌐 **Network & Wi-Fi** | Download algorithm and packet queue per network, Best Setting Per Network, Private DNS, Wi-Fi power and scans, 5G only when needed, calls without 3G. |
+| ✨ **Display, haptics & interface** | LTPO and touch refresh, touch report rate (experimental), DC dimming, Extra Dim at Night, screen size and text, animations, blur, gestures and status bar. |
+| 🩹 **Infirmary** | One-tap repairs: junk cleanup, battery-statistics reset, SOTER, screenshot and file-picker fixes, HeyTap push, exact Activity/Service limits with restore. |
+| 🧬 **Evolution Engine** | An independent check of what Smart's experiments really support, plus a guarded side-by-side test of one setting on request. |
+| 🧾 **Infinite Log & diagnostics** | A recording that survives reboots, with facts, hypotheses and recommendations, plus `asbdiag` and one-tap log sending. |
+| 🧩 **Zygisk (optional)** | App start/exit observer, evidence-gated background guard, LSPosed module costs and a provider tester. |
+| 💾 **WebUI & configs** | Goal presets, “Changed from stock”, named configs, export and reset; 13 languages, themes and Liquid Glass. |
+| 🛡 **Safety & privacy** | Reversible changes, results checked instead of assumed, read-only device discovery and no serial number, IMEI, account or network identifiers in reports. |
 
 ## 🎯 Five clear profiles
 
@@ -80,126 +79,77 @@ While the phone is idle, ASB tries to avoid unnecessary energy use. During games
 | 🔋 **Battery** | Battery life and lower heat are the priority. | Unnecessary performance peaks are restrained. Heavy tasks can take longer; Battery keeps its own policy rather than becoming another Smart mode. |
 | 📱 **Stock** | You want a firmware baseline or a fair comparison. | ASB profile policy is withdrawn and the ROM's own behaviour is used. Explicit unrelated tweaks should be reviewed separately. |
 
-**A good starting point:** choose **Balanced** for predictable behaviour or **Smart** for automatic adaptation. Use **Battery** when endurance matters more than speed.
-
 ## 🧠 Smart: the adaptive brain of ASB
 
-Smart is not a timer that alternates between “fast” and “slow”. It is a layered decision system: it recognises the current situation, compares it with relevant history, estimates how much that history can be trusted, blends performance with efficiency and then lets live thermal and safety checks approve or overrule the result.
+Smart is not a timer that alternates between “fast” and “slow”. It recognises the current situation, compares it with relevant history, estimates how much that history can be trusted, blends performance with efficiency and then lets live thermal and safety checks approve or overrule the result.
 
-> **Smart does not merely select a profile name.** It can continuously shape the policy between Battery-like restraint and Balanced-like headroom, add a separate interactive allowance when it is justified, and withdraw that allowance as conditions change.
+> **Smart does not merely select a profile name.** It continuously shapes the policy between Battery-like restraint and Balanced-like headroom, adds a separate interactive allowance when it is justified, and withdraws it as conditions change.
 
-### 🛰 What Smart notices
-
-| Signal or context | How Smart uses it |
+| Smart reads | What it may change |
 |:---|:---|
-| 🕐 **Six parts of the day** | Sleep, wake-up, morning, daytime, evening and late-night use can have genuinely different needs. |
-| 📅 **Weekday or weekend** | The same hour on a workday and on a weekend is not automatically treated as the same scenario. |
-| 🧭 **Workload and app context** | Idle, interaction, sustained work, games, camera and media receive different treatment; hints are checked against real activity. |
-| 📱 **Screen state and off-time** | A brief screen-off pause, a longer inactive period and an extended idle stretch are different decisions, not one generic “screen off” action. |
-| 🎞 **Smoothness evidence** | Fresh, relevant frame evidence can open a controlled A/B investigation instead of causing an immediate settings rewrite. |
-| 🔋 **Battery level and drain history** | Low charge and repeatedly high drain can shift the balance towards efficiency, with hysteresis to avoid flapping. |
-| 🔌 **Charging state and power class** | Charging can change the performance decision, but the type of charging and the current temperatures still matter. |
-| 🌡 **Battery, SoC and surface temperatures** | Current heat can reduce or veto extra performance even when a learned scenario previously favoured it. |
-| 📈 **Heating trend** | Rapid warming matters before a final temperature limit is reached; Smart can lean cooler early rather than waiting for an emergency. |
-| 🧬 **The device's own thermal norm** | “Warm” and “cool” are judged relative to this device's sufficiently populated history, not one absolute temperature copied to every OnePlus. |
-| 🔥 **Per-app heat and drain memory** | Repeatedly demanding app behaviour can inform bounded future decisions; old influence decays instead of becoming a permanent accusation. |
-| 🧱 **Vendor clamps and previous sessions** | Platform limits, thermal debt and earlier sustained/clamped work can make the next decision more conservative. |
-| ✅ **Confidence and freshness** | Smart asks not only “what happened?” but also “how often, how recently and how comparable was it?”. |
+| 🕐 **Six parts of the day, weekday or weekend** | Which learned scenario applies. With too little data it falls back to broader history and finally a neutral baseline. |
+| 🧭 **Workload, app and screen state** | The blend between restraint and headroom, plus a bounded allowance for scrolling and launches that does not raise idle performance. |
+| 🌡 **Battery, SoC and surface temperature, heating speed, this phone's thermal norm** | How much extra performance is allowed. Heat can cut or veto it before a hard limit is reached. |
+| 🔋 **Charge level, drain history, charging state** | A shift towards endurance with hysteresis, or charging-aware headroom when temperatures agree. |
+| 🎞 **Frames, warming and energy per session** | **Smart Lab** tests one setting at a time next to the best so far and keeps it only when it measured cheaper without more janky frames, more time at the ceiling or faster warming. |
+| 🌙 **Learned sleep and wake times, app habits** | Night Doze, charging to the wake time, background apps that keep starting, a game's sustainable point and warm starts — within the limits below. |
 
-### 🎛 What Smart actually decides
+### 🎚 How far Smart may go
 
-| Decision layer | What can change |
-|:---|:---|
-| ⚖️ **Performance–efficiency blend** | Smart blends Battery-like and Balanced-like bounds instead of making a crude two-position jump. |
-| 👆 **Interactive headroom** | Scrolling, launches and other interactive work can receive a separate bounded allowance without raising idle performance. |
-| 😴 **Idle and sleep policy** | Idle bias and sleep bias help distinguish useful background work from unnecessary activity. |
-| 🌐 **Network conservatism** | The learned efficiency preference can make related runtime policy more restrained when the scenario supports it. |
-| 🏋 **Sustained pace** | Long workloads can favour a level the phone can maintain rather than repeated short bursts followed by harsh thermal correction. |
-| 🚀 **Bounded prime-core escape** | A justified responsiveness escape can remain available within its gates; it is not an unlimited maximum-frequency mode. |
-| 🛡 **Safety overrides** | Night, low-battery, hot-charging, plugged screen-off cooling, thermal-veto and recovery layers can narrow or cancel the performance request. |
+Levers beyond the governor are grouped in classes: refresh ceiling per app, background apps, Doze by the learned night, charge to the wake time, quiet night and quiet night charging, sustainable point per game, cached processes, night zram recompression, warm start, unusual day, morning prep, and Wi-Fi and radio. Each class is **Off**, **Report only**, **Ask** or **Autopilot**.
 
-### 🗂 How Smart learns without becoming superstitious
+- **Shipped default:** Autopilot in every class except Wi-Fi and radio (report only), with **Full trust** on: no 14-day report period and up to 10 automatic changes a day. An update keeps a class you set to Off or Report only yourself. The separate memory and background-window levers still start as report only.
+- **What Smart changed** (opened from the Evolution Engine page or the Smart profile's details) lists every change with **Undo**, the Ask proposals with Accept/Decline, and **Don't touch this app**.
+- **Your own setting always wins.** A Doze level, Night Charge Limit or refresh rate you pick by hand removes Smart's change; setting a class to Report only or Off withdraws its changes.
 
-Smart keeps **12 scenario buckets**: six dayparts multiplied by weekday/weekend. Each bucket can remember effective observations and bounded tendencies for efficiency, interaction, idle, sleep and network conservatism, together with idle quality, wake activity, drain and maximum-temperature history.
+**Smart Goal** is one slider from −100 (responsiveness) through 0 (neutral) to +100 (autonomy); it replaced the old Battery Bias. **Performance Ceiling** lowers the selected profile's upper limit without leaving the profile. **Proof of benefit** now and then runs a session on the default recipes and compares it with learned sessions of the same kind; until it has enough pairs it says “needs device data”. **Balanced Uses Smart's Findings** lets Balanced use a cheaper screen-off ceiling Smart measured, and **Profiles by Kind of Use** fits Performance and Battery to light apps and games.
 
-An exact matching bucket is preferred. If it is not reliable enough, Smart deliberately falls back through broader context — daypart, weekday/weekend class, global history and finally a safe neutral baseline. It does not force a precise answer from insufficient data.
+**Why it does not overreact.** Hysteresis, dwell time, cooldowns, confidence and freshness checks and evidence deduplication keep decisions stable; sometimes the honest answer is **unknown**. Safety always outranks learning, and Smart does not rewrite your explicit DSP, camera or other settings. Details: [advanced guide §8](docs/README.advanced.md#-8-smart-learning-decision-layers-and-evidence-gates).
 
-| Learning safeguard | Why it matters |
-|:---|:---|
-| 🧮 **Effective observations** | Repeated useful evidence carries more weight than a single encounter. |
-| ⏳ **Freshness and decay** | Old behaviour gradually loses influence; a habit from weeks ago does not rule today's phone indefinitely. |
-| 🌡 **Device-relative comparison** | Thermal history is compared with the same device's normal behaviour, reducing false conclusions from another model's “normal”. |
-| 🧊 **Bounded influence** | Learned values move a decision within defined limits; they cannot erase hard thermal or vendor constraints. |
-| 🔁 **Continuous revalidation** | A learned preference is a starting hypothesis for a similar scenario, not an unquestionable permanent rule. |
+## 🧬 Evolution Engine
 
-### 🎬 What this looks like in real life
+The **Evolution Engine** (a button in Config) is an independent check of the Smart Lab. Its evaluator is read-only: it recomputes each lab result from the measured pairs under fixed rules shipped with ASB — side effects first (cores at their ceiling, janky frames, warming), then energy — and keeps a hash-chained journal. It checks itself on known examples first; if that self-check fails or the journal is damaged, every verdict is held.
 
-| Situation | Smart's reasoning |
-|:---|:---|
-| ⏸ **Screen turns off briefly** | Avoid treating a short pause as proof of deep sleep; preserve a sensible return to interaction. |
-| 🌙 **Long unplugged night idle** | When night context, screen-off state, battery level and absence of heavy work agree, favour a safer efficiency-oriented policy. |
-| 🔻 **Battery becomes low** | Shift towards endurance with hysteresis, rather than switching back and forth around one percentage. |
-| ❄️ **Cool device on a charger** | Charging-aware headroom may be allowed when the charging and thermal gates agree. |
-| 🔥 **Phone gets hot while charging** | Hot-charge and plugged screen-off guards can remove extra headroom; charge assist never overrides safety floors. |
-| 🎮 **Game starts heating rapidly** | Consider both current temperature and heating speed, then favour a sustainable rail before harsher correction is needed. |
-| 🌆 **Similar evening usage repeats** | Relevant history can provide a better starting point, but only at the confidence and freshness the evidence deserves. |
-| 🎞 **One isolated jank appears** | Deduplicate and qualify the hint; do not immediately rewrite policy or count the same observation repeatedly. |
+On request the same page runs a guarded test in screen-off windows: first a check of the measurement itself (nothing is changed, and it continues after a reboot), then the current setting against one variant, restored after each window. A variant becomes permanent only after a repeat check and your confirmation, and rollback stays available. No saving is claimed before the repeat check.
 
-### 🧘 Why Smart does not overreact
-
-Smart combines **hysteresis, dwell time, cooldowns, confidence thresholds, freshness checks, evidence deduplication, scenario matching and plateau detection**. This is intentional intelligence: sometimes the smartest action is to hold a stable decision, wait for corroboration or admit that the answer is **unknown**.
-
-Safety always outranks learning. Camera work and active games are not ordinary idle time; music, charging, navigation and VPN activity are not called deep sleep merely because the screen is off. Missing evidence produces **unknown**, **not exposed** or **not runtime-discoverable**, never an invented success.
-
-Smart manages its performance/efficiency policy and related runtime decisions. It does **not** randomly rewrite your explicit DSP, camera or other user settings. You can also set a manual **Performance Ceiling** to lower the selected profile's upper limit without abandoning that profile.
-
-## 🔋 Battery, sleep and background apps
+## 🔋 Battery, sleep and charging
 
 | Tool | What it does | What to watch |
 |:---|:---|:---|
 | 🔻 **Auto Battery Profile** | Switches to Battery at low charge and can restore the previous profile after charging. | A profile switch changes performance behaviour, not only a menu label. |
-| 🧭 **Smart Battery Bias** | Lets you ask Smart for a stronger efficiency preference. | More restraint can reduce peak responsiveness. |
 | 🔌 **Charge-Aware Mode** | Allows more headroom while charging when thermal conditions permit. | Heat still limits behaviour. |
-| 😴 **Deep Sleep / Doze** | Offers stock, night, moderate and aggressive idle timing. | Aggressive Doze can delay background work and notifications. |
-| ✅ **Doze exemptions** | Can trim exemptions for eligible user apps. | Messaging, health and automation apps may need their exemptions. |
-| ⏱ **Wakelocks & fitness** | Observes wake activity and offers optional action, with separate fitness-app handling. | Limiting the wrong app can break tracking, media or background tasks. |
+| 🌙 **Night Charge Limit** | Holds the charge at a limit inside a night window through the standard charge-control node. | An external change wins; ASB hands back only a value it still owns. |
+| ⏸ **Pause Charging** | On the charger, the charger powers the phone directly during a game, when the battery is hot, or both. | Used only after a short test on this phone showed the battery holds. |
+| 🌜 **Gentle Night Charging** | Lowers the charge current during the quiet night hours; the last hour charges at normal speed. | Needs the standard charge-current control. |
+| 😴 **Deep Sleep / Doze** | Stock, night, moderate, aggressive and an experimental extreme level. | Stronger Doze can delay background work and notifications. |
+| ✅ **Doze exemptions** | Can trim exemptions for eligible user apps; a keep list protects the ones you choose. | Messaging, health and automation apps may need their exemptions. |
+| 🔔 **Notification fix** | For apps whose notifications arrive late: exempts them from sleep and background limits and shows what else holds push back. | Applies only to the apps you tick. |
+| ⏱ **Wakelocks & fitness** | Observes wake activity and offers optional action, with separate fitness-app handling and exact Activity/Service limits that can be restored. | Limiting the wrong app can break tracking, media or background tasks. |
 | 📍 **Background GPS** | Can reduce unnecessary background location access. | Navigation and fitness apps need location when genuinely in use. |
-| 🌙 **Quiet Night** | Reduces ASB's own optional work during the night window. | It does not mean disabling the phone's essential connectivity. |
-| 📻 **Quiet Radio at Night** | Optional cellular/radio restraint during the configured night behaviour. | Connectivity and message delivery may change. |
-| 🧹 **Memory & Google Services** | Controls cached-app retention, background trimming and selected Google components. | Stronger cleanup can cause reloads or delayed Google-app functions. |
+| 🌙 **Quiet Night & Quiet Radio** | Reduce ASB's own optional work and, if you opt in, radio activity in the night window. | Connectivity and message delivery may change. |
+| 🧹 **Memory** | Keep Apps In Memory, MGLRU mode, a memory profile, cached-app retention, an experimental app freezer and selected Google components. | Stronger cleanup can cause reloads or delayed Google-app functions. |
 
 These are tools for specific behaviour, not a list of switches everyone should enable. Start with defaults and change one group at a time.
 
-## 🎵 Audio and the built-in DSP
-
-ASB includes its own audio engine as well as system playback controls.
+## 🎵 Audio, DSP and Bluetooth
 
 | Control group | Available options |
 |:---|:---|
-| 🔊 **Loudness & dynamics** | DSP loudness, compressor, peak limiting and adjustable output headroom. |
-| 🎚 **Tone** | Bass boost, voice tone, clarity and an optional sub-bass filter. |
-| 🎧 **Space** | Stereo-width processing for stereo content. |
+| 🔊 **Loudness & dynamics** | DSP loudness, compressor, peak limiting, adjustable headroom; optional true-peak limiter, look-ahead and DC/infrasonic protection. |
+| 🎚 **Tone & EQ** | Bass, voice tone, clarity, sub-bass filter, stereo width and a three-band parametric EQ for speaker, wired and Bluetooth. |
+| 🔔 **Ringtones & notifications** | DSP for ringtones, notifications and system sounds on the loudspeaker, with the speaker's own EQ or extra gain. |
 | 🔀 **DSP Outputs** | Off, all, speaker, wired, Bluetooth or selected combinations — other tone settings are preserved when outputs are off. |
-| 🎼 **Audio path** | Stock, external-EQ-compatible and Hi-Fi profiles, plus a separate Hi-Fi DAC mixer option where supported. |
-| 🔉 **System volume** | Media loudness curves and media-volume step count. |
-| 🎛 **Conversion quality** | Stock, high and maximum resampler settings for material that needs sample-rate conversion. |
-| 🔗 **Bluetooth** | Shared or independent volume behaviour, link stability and automatic, hardware-offloaded or CPU audio encoding. |
+| 🎼 **Audio path & volume** | Stock, external-EQ-compatible and Hi-Fi profiles, a Hi-Fi DAC mixer where supported, media loudness curves, volume steps and the resampler. |
+| 🔗 **Bluetooth** | Shared or independent volume, link stability, offloaded or CPU encoding, and LDAC/LHDC sample rate and quality that stay after every reconnect and reboot. |
 | 🦻 **Listening safety** | The system headphone-volume limit remains untouched unless you explicitly change its separate setting. |
 
-Compression and peak limiting help control extra gain. More bass still consumes headroom, and a sample-peak ceiling is not the same thing as an oversampled true-peak meter. DSP availability depends on the firmware, audio interface and current route: ASB checks the result rather than declaring an effect active from a configuration value alone.
+Compression and limiting help control extra gain, but more bass still consumes headroom. The true-peak limiter (4× oversampled), look-ahead and DC protection need the rebuilt advanced-v1 DSP library. DSP availability depends on the firmware, audio interface and current route: ASB checks the result rather than declaring an effect active from a configuration value alone.
 
 > **A sensible start:** select only the output you use, then try moderate loudness and bass. Bluetooth processing can keep the CPU awake during screen-off playback. Sustained loud listening can permanently damage hearing.
 
 ## 📷 Camera
 
-Camera grading starts from the phone's own stock files rather than values copied from another model.
-
-- **Camera Grade** controls the overall processing strength.
-- **Contrast & Colour Depth** changes the image's tonal character.
-- **Film Grain** can restore some natural texture after heavy denoising.
-- **Portrait AI** adjusts portrait-oriented processing.
-- **Macro & Low-light Sharpening** is controlled separately from the general look.
-- **Hold Performance While Camera Runs** helps preserve responsiveness during bursts and video.
+Camera grading starts from the phone's own stock files rather than values copied from another model: **Camera Grade**, **Contrast & Colour Depth**, **Film Grain**, **Portrait AI**, **Macro & Low-light Sharpening**, **Preview Noise Reduction** and **Hold Performance While Camera Runs**. **Camera Tools** turn the phone into a standard USB webcam through Android's own webcam service (where the ROM includes it) and offer a **Fast Camera Start** that compiles the camera app ahead of time and measures launch times. When another module ships the same camera file, ASB's copy steps aside.
 
 Strong processing can reveal halos, banding, harsh edges or unnatural colour. Change settings gradually and compare the same scenes. Camera-file changes can require a reboot because mounted files cannot always be replaced live.
 
@@ -207,50 +157,48 @@ Strong processing can reveal halos, banding, harsh edges or unnatural colour. Ch
 
 | Area | What you can adjust |
 |:---|:---|
-| 🚀 **Download ramp** | Automatic, BBR or CUBIC TCP congestion control for Wi-Fi, mobile and other links when the kernel supports it. |
-| 📦 **Packet queues** | Automatic, `fq`, `fq_codel` or `cake` queue selection per network type where available. |
-| 🧠 **Network work** | Receive-packet distribution across CPU cores and transmit-queue length. |
-| 🗄 **Buffers & recovery** | Conservative or aggressive network buffers and optional TCP MTU recovery. |
-| 📶 **Wi-Fi** | Scan-rate restraint, power saving, region selection and optional fallback away from weak or unusable Wi-Fi. |
-| 📱 **Mobile network** | Explicit radio controls, screen-off LTE behaviour, need-based 5G policy and quiet night operation. |
+| 🚀 **Download & queues** | Download algorithm (BBR, CUBIC or automatic) and packet queue per network type where the kernel supports it; **Best Setting Per Network** uses what measured best on each Wi-Fi and operator. |
+| 🗄 **Buffers & recovery** | Conservative or aggressive buffers, packet distribution across cores and optional TCP MTU recovery. |
+| 🔒 **Private DNS** | Your own Private DNS rule, with plain DNS kept on Wi-Fi networks you choose. |
+| 📶 **Wi-Fi** | Scan-rate restraint, power saving, region selection and optional fallback away from weak Wi-Fi. |
+| 📱 **Mobile network** | 5G only when needed, screen-off LTE only while data moves, quiet night radio and **Calls Without 3G** for SIMs where a call cannot fall back. |
 
-Automatic modes leave the decision to the firmware. ASB checks for a real interface and a supported value before changing it; submitting a command is not treated as proof of success. Network results still depend on the kernel, carrier, signal, router and remote server.
+Automatic modes leave the decision to the firmware. ASB checks for a real interface and a supported value before changing it; submitting a command is not treated as proof of success. Results still depend on the kernel, carrier, signal, router and remote server.
 
-## ✨ Interface, haptics and system options
+## ✨ Display, interface and kernel
 
-The **Interface** and **System** sections cover details that are easy to overlook:
+Config has nine categories: Interface, Display & Haptics, Network, Camera, Audio, Battery, Kernel, Zygisk and System.
 
-- animation speed and touch timings, with an optional animation restart;
-- blur and system animation effects;
-- LTPO refresh behaviour and a low-refresh video option;
-- vibration and touch-feedback strength;
-- optional management of supported OEM RAM, battery and heat toggles;
-- Athena background-killer behaviour, background process limits and multimedia telemetry;
-- optional HeyTap MCS / OPPO Push disable, with notification risk and one ART compilation after the next reboot;
-- a separate one-time DocumentsUI / DSU picker repair; ColorOS File Manager returns when the fix is turned off;
-- scheduler debug accounting, ASB log detail and LSPosed verbose logging.
+- **Display & Haptics:** Force LTPO Refresh, Panel Maximum on Touch, low-refresh video, Touch Report Rate (experimental, through the touch HAL), DC dimming, Extra Dim at Night, vibration and touch feedback.
+- **Interface:** animation speed, blur and effects, back-gesture areas, a quieter status bar, Recents options and **Screen size & text**.
+- **Kernel:** BORE scheduler, I/O scheduler (Auto follows Smart), MGLRU, LPM prediction, timer migration and RT boost. **Vendor CPU Ceiling** (under Battery) lifts the ROM's second CPU cap: off, in Performance or always.
+- **System:** Athena background killer, process limits, multimedia telemetry and ASB log detail.
 
-Availability depends on the device. A visible setting is a request, while diagnostics and effective values show what the system actually accepted.
+Availability depends on the device. A visible setting is a request; diagnostics and effective values show what the system actually accepted.
 
-## 🧩 Zygisk observer (optional)
+## 🩹 Infirmary
 
-ASB works fully without Zygisk. With Magisk's built-in Zygisk or a standalone Zygisk provider, the **Zygisk** page adds an optional observer for app starts and exits.
+One-tap repairs live in **Infirmary** (a button in Config), not among everyday settings:
 
-- **Off by default.** The app list is empty until you choose apps. Only newly started processes are affected; running apps are never killed or restarted. System, root-manager, LSPosed-manager and vendor processes are always excluded.
-- **One-tap setup.** Pick **Observe** (start ledger only), **Launch** (cold-start assist) or **Battery** (adds the background guard). ASB selects up to 64 of your most-used apps. Turning it off restores your previous settings.
-- **Lifecycle refresh.** An accepted start or exit can ask the existing governor to re-evaluate while the screen is on: at least 2 seconds apart and at most 8 times a minute. No package name or frequency target is sent, and thermal and vendor gates still decide.
-- **Background guard.** It first writes a dry-run proposal. It acts only after matching evidence in two separate screen sessions and your confirmation for each app.
-- **ART compilation** stays a separate manual choice. Automatic setup never turns it on.
-- **Boundaries.** The observer installs no JNI or PLT hooks and never hides, freezes or throttles LSPosed or modules.
+- **My Android tweaks** — your own values for Android settings keys, with the original saved and put back;
+- **Junk Cleanup** — crash reports, traces, diagnostic caches and trash; screenshots and working files stay;
+- **Battery Fix** — resets Android's battery statistics at the next reboot (a record fix, not extra capacity);
+- **SOTER Repair** — for fingerprint payments that fail a device check;
+- **Activities & Services** — review and restore exact component limits;
+- **Screenshot fix** (experimental) — screenshots in apps you select; protected media stays protected;
+- **System Fixes** — HeyTap MCS / OPPO Push disable and the DocumentsUI / DSU picker repair;
+- guided fixes for **calls without 3G**, **wireless Android Auto**, **Google features on the Chinese ROM**, **GPS assistance certificates** (experiment) and **Infinite Log recommendations**.
 
-On the reference OnePlus 15, the companion used 184 ms of CPU in about 13 hours with 145 watched starts (one V65 capture, see the [release notes](CHANGELOG.md)).
+## 🧩 Zygisk (optional)
 
-```bash
-su -c 'sh /data/adb/modules/AutoSystemBoost/runtime/asb_zygisk.sh status'
-su -c 'sh /data/adb/modules/AutoSystemBoost/runtime/asb_zygisk.sh safe-mode on'
-```
+ASB works fully without Zygisk. With **KriZygisk**, Magisk's built-in Zygisk or another provider, the **Zygisk** page adds an observer for app starts and exits. On KriZygisk, ASB's Zygisk library stays dormant while no ASB Zygisk feature is on.
 
-**Device → System Pressure** shows a 0–100 load score from load average, memory, CPU and GPU busy, with its coverage and formula. It is a single-snapshot heuristic, not a health score. The formula and weights are in the [advanced guide](docs/README.advanced.md#-12-device-information-privacy-and-evidence-quality).
+- **Off by default.** Only apps you choose (up to 64) and newly started processes are affected; running apps are never killed. System, root-manager, LSPosed-manager and vendor processes are always excluded.
+- **Mode:** **Auto** (cold-start assist, lifecycle hints and the guard), **Battery** (observer and guard, no start requests) or **Performance** (cold-start assist, no guard). A manual change shows as Custom; ART compilation stays a separate manual choice.
+- **Background guard.** A dry-run proposal first; it acts only after matching evidence in two screen sessions and your confirmation for each app. Lifecycle requests are rate-limited and send no package name or frequency target.
+- **LSPosed card.** Shows each module's reach and cost; **Lighten** takes its scope off listed apps, **Switch off** disables it (second tap needed), with **Undo** and an opt-in daily automatic mode. Uninstalling ASB undoes every change.
+- **Provider tester** measures the provider's memory and CPU and a cold Settings start, one run per tap.
+- **Boundaries.** The observer installs no hooks. Only the opt-in Screenshot fix hooks framework methods, and only in apps you select.
 
 ## 📊 WebUI: your control centre
 
@@ -258,52 +206,46 @@ su -c 'sh /data/adb/modules/AutoSystemBoost/runtime/asb_zygisk.sh safe-mode on'
 |:---|:---|
 | 🏠 **Profiles** | Profile selection, current state and quick access to the main behaviour. |
 | 📈 **Monitor** | Workload, clocks, temperature, battery, Smart state, smoothness and the source of an effective limit. |
-| ⚙️ **Config** | Audio, camera, interface, network, battery and system settings, grouped into readable sections. |
-| 📱 **Device** | Processor, memory, root, kernel and capability information gathered read-only when requested. |
-| 🧾 **Reports** | Diagnostic output and extended capture tools with facts, hypotheses and recommendations kept separate. |
+| ⚙️ **Config** | Nine categories, the **Infirmary** and **Evolution Engine** buttons, and the Configs menu: save, open, **Changed from stock**, **Goal presets** and reset. |
+| 📱 **Device** | From the SoC badge: processor, memory, root, kernel, capabilities and System Pressure, read only when requested. |
+| 🧩 **Zygisk** | From the header pill: connection, Mode, apps, guard, LSPosed card and provider tester. |
+| 🧾 **Logs** | From the header: `asbdiag`, Infinite Log, the saved report and **Send logs**. |
 
-The interface includes **13 languages**, dark and light themes, and **Liquid Glass**. Layouts are designed for narrow phones as well as larger screens. Metric colours indicate meaning, not decoration: unknown or warming-up data stays neutral instead of being painted as a success or failure.
+**Goal presets** (Battery life, Smoothness, Sound, Games, Night, Video, Stock and more) set several existing settings at once, show every change first and can be given back with one button. **Changed from stock** lists every setting that differs from stock, with a way back per row. Pages open from their last reading, then refresh. The interface has **13 languages**, dark and light themes and **Liquid Glass**; unknown or warming-up data stays neutral instead of being painted as success or failure.
 
-Monitor and an existing infinite-log report reopen from their last complete local snapshot, visibly dimmed and timestamped until fresh data arrives. A first report shows an animated loading card instead of a blank wait. These snapshots never become new measurements and do not require a background collection worker.
+## 🧾 Infinite Log: reports that do not jump to conclusions
 
-Named configurations, backups, export to **Downloads** or **Documents**, and separate resets for settings and Smart learning are built in.
-
-## 🧾 Reports that do not jump to conclusions
-
-On demand, you can record an extended session and inspect smoothness, drain, night activity, heat and ASB's own cost. The report distinguishes:
+On demand, the **Infinite Log** records smoothness, drain, wakeups, night activity, heat, Bluetooth, mobile data and ASB's own cost. It survives reboots and stops from its own menu. The report distinguishes:
 
 1. **Facts** — values and events actually observed.
 2. **Hypotheses** — possible explanations that still need confirmation.
-3. **Recommendations** — next steps, not guaranteed fixes.
+3. **Recommendations** — next steps, not guaranteed fixes. Only log-backed recommendations are offered; applying one reads the saved value back.
 
-ASB does not blame an app because of one coincidence or promise a battery-saving percentage without comparable field measurements. Detailed collection is user-triggered; there is no permanent extended-capture process running in the background. For controlled on-device measurements, see the [profile trial protocol](docs/field_baseline/profile-trials.md).
+Reports save as text or HTML, and **No app names** replaces app names with “App 1”, “App 2”… for sharing. ASB does not blame an app because of one coincidence or promise a battery-saving percentage without comparable field measurements. For controlled measurements, see the [profile trial protocol](docs/field_baseline/profile-trials.md).
 
 ## 🛡 Safety and privacy
 
-- **The platform stays in charge.** Stock thermal protection and platform limits are not disabled.
-- **Changes are reversible.** ASB stores baselines and restores its owned settings when uninstalled.
-- **No system-partition writes.** Work uses root-module mechanisms and exposed system interfaces.
-- **No borrowed frequency tables.** Capabilities and bounds are derived from the current device and validated before use.
-- **No false success.** Requested, effective, unavailable and unknown states are different things.
-- **Updates preserve choices.** Compatible configurations migrate with a backup.
-- **Device discovery is read-only and on demand.** It does not create a persistent device-inventory collector.
-- **Unnecessary identifiers stay out.** Serial numbers, IMEI, account data and network identifiers are not read for reports.
+- **The platform stays in charge.** Stock thermal protection and platform limits are not disabled, and no system partition is written.
+- **Changes are reversible.** ASB stores baselines, restores what it owns on uninstall and migrates compatible configs with a backup.
+- **No borrowed tables, no false success.** Bounds come from the current device; requested, effective, unavailable and unknown states stay different.
+- **Discovery is read-only and on demand.** No persistent device-inventory collector runs.
+- **Unnecessary identifiers stay out.** Serial numbers, IMEI, account data and network identifiers are not read for reports; see [log privacy](docs/LOG_PRIVACY.md).
 
 ## 📱 Requirements and compatibility
 
 | | |
 |:---|:---|
-| 📱 **Devices** | OnePlus, including Ace models. Device bounds cover Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite and 8 Elite Gen 5 platforms (SM8550, SM8650, SM8750, SM8850). |
+| 📱 **Devices** | OnePlus, including Ace models. Device bounds cover Snapdragon 8 Gen 2 to 8 Elite Gen 5 (SM8550–SM8850); other OnePlus models, MediaTek included, are recognised by model code. What works depends on firmware and kernel. |
 | 🧪 **Reference device** | OnePlus 15 (SM8850) on ColorOS 17 / Android 17: development, measurements and diagnostics are done here first. |
 | 👑 **Root** | Magisk, KernelSU, KernelSU-Next, APatch and compatible derivatives. |
 | 🐧 **Kernel** | Stock or custom. Kernel controls appear only when the running kernel exposes the interface. |
-| 🧩 **Zygisk** | Optional. Needed only for the Zygisk page. |
+| 🧩 **Zygisk** | Optional. Needed only for the Zygisk page and the Screenshot fix. |
 
-On other models, feature availability depends on firmware, kernel, exposed interfaces and the current route or service. If evidence is not exposed, ASB says **unknown**, **not exposed** or **not runtime-discoverable**. That is not proof that the hardware is unsupported.
+If evidence is not exposed, ASB says **unknown**, **not exposed** or **not runtime-discoverable**. That is not proof that the hardware is unsupported.
 
 ### 🐧 With the KRILIKD kernel
 
-[KRILIKD](https://github.com/krilikd-factory/KRILIKD-KERNEL) is a companion GKI kernel for the OnePlus 15. ASB discovers its extra standard Linux controls at runtime, captures the stock value first, reads every write back and restores the baseline in Stock mode or on uninstall. On a stock kernel the same cards stay hidden or report the control as not exposed.
+[KRILIKD](https://github.com/krilikd-factory/KRILIKD-KERNEL) is a companion GKI kernel for several OnePlus models. ASB discovers its extra standard Linux controls at runtime, captures the stock value first, reads every write back and restores the baseline in Stock mode or on uninstall. On a stock kernel the same cards stay hidden or report the control as not exposed.
 
 ### 🗺 Project status
 
@@ -317,9 +259,9 @@ On other models, feature availability depends on firmware, kernel, exposed inter
 1. Download the regular **Release ZIP** from the releases page.
 2. Install it in your module manager and reboot.
 3. Open the module's **WebUI**.
-4. Choose **Balanced** or **Smart**.
+4. Choose **Balanced** for predictable behaviour or **Smart** for automatic adaptation (**Battery** when endurance matters more), or start from a **Goal preset**.
 5. Keep optional settings at their defaults and observe the phone first.
-6. Change one group at a time and check **Monitor**, **Action** or an extended report.
+6. Change one group at a time and check **Monitor**, **Action** or the **Infinite Log**.
 7. Save a named configuration once you have a setup worth keeping.
 
 <p align="center">
@@ -332,7 +274,7 @@ On other models, feature availability depends on firmware, kernel, exposed inter
 
 ## 🩺 If something goes wrong
 
-Open **Action** on the module card to see live status and settings that were not applied. For a detailed diagnostic report, use **Reports** in the WebUI or `asbdiag`.
+Open **Action** on the module card to see live status and settings that were not applied. For a detailed report, use **Logs** in the WebUI or `asbdiag`.
 
 ```bash
 su -c 'asb status'
@@ -340,30 +282,22 @@ su -c 'asb reload'
 su -c 'asbdiag'
 ```
 
-If a result looks wrong, check whether it is **requested**, **effective**, **temporarily vendor-limited**, **not exposed** or **unknown**.
-
-**Where to send it.** In the WebUI open **Logs → Send logs**: ASB packs the diagnostic report and the eternal log into one archive. Send that file privately to [@KRILIKD_AI](https://t.me/KRILIKD_AI) or to the [Bugs topic](https://t.me/KRILIKD/3); the bot answers with a log number. Then open a [bug report](https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose) with the phone model, firmware, root manager, a reproducible description and that number. Never attach the log to a public issue; see [Support](#-support) and [log privacy](docs/LOG_PRIVACY.md).
+If a result looks wrong, check whether it is **requested**, **effective**, **temporarily vendor-limited**, **not exposed** or **unknown**. To report it, use **Logs → Send logs** and follow the **Bug** row under [Support](#-support).
 
 ## 🧑‍💻 Want the technical details?
 
-Open the advanced guide for the governor states, Smart decision layers and evidence gates, device-bounds schema, thermal and writer ownership, the complete setting index, DSP architecture, diagnostics, source layout and regression workflow.
+The advanced guide covers the governor states, Smart decision layers and evidence gates, device bounds, thermal and writer ownership, the complete setting index, DSP architecture, diagnostics, source layout and regression workflow (`bash tools/asb_source_regression.sh`).
 
 <p align="center">
   <a href="docs/README.advanced.md"><img src="https://img.shields.io/badge/🧠_Open_the_Advanced_Guide-0f766e?style=for-the-badge&logo=github&logoColor=white" alt="Open the advanced guide"></a>
 </p>
-
-For source archives, the main validation entry point is:
-
-```sh
-bash tools/asb_source_regression.sh
-```
 
 ## 💬 Support
 
 | | Where to go |
 |:---|:---|
 | ❓ **Question** | Mention [@KRILIKD_AI](https://t.me/KRILIKD_AI) in the [KRILIKD FACTORY group](https://t.me/KRILIKD) or write to it in a private chat. |
-| 🐞 **Bug** | Collect the log in the ASB WebUI (**Logs → Send logs**), or attach it in the bot's private chat or the [Bugs topic](https://t.me/KRILIKD/3); the bot answers with a log number. Then describe the bug in the GitHub Issues of the right project ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/issues/new/choose) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/issues/new/choose)) and give that number. Never attach logs to a public issue. |
+| 🐞 **Bug** | Collect the log in the ASB WebUI (**Logs → Send logs** packs the diagnostic report and the Infinite Log into one archive), or attach it in the bot's private chat or the [Bugs topic](https://t.me/KRILIKD/3); the bot answers with a log number. Then describe the bug — phone model, firmware, root manager, steps to reproduce and that number — in the GitHub Issues of the right project ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/issues/new/choose) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/issues/new/choose)). Never attach logs to a public issue. |
 | 💡 **Idea** | The [Offers topic](https://t.me/KRILIKD/51) of the group. |
 | 🔒 **Vulnerability** | Privately: **Report a vulnerability** on the Security tab of the affected repository ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/security) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security)). Never in public. Details: [SECURITY.md](.github/SECURITY.md). |
 
