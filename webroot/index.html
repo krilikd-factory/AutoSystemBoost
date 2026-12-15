@@ -15663,7 +15663,8 @@ const CFG_GROUP_SECTIONS = {
   zygisk: [
     { id:'zygisk', icon:'zygisk_observer', titleKey:'cfg_ui_section_zygisk',
       title:'Zygisk',
-      keys:ZYGISK_CONTROL_KEYS }
+      keys:ZYGISK_CONTROL_KEYS },
+    { id:'bench', icon:'zygisk_observer', titleKey:'zb_title', title:'Provider tester', keys:[], card:'zybench' }
   ],
   feel: [
     { id:'feel', icon:'haptic_touch', titleKey:'cfg_ui_section_feel',
@@ -19250,6 +19251,7 @@ function cfgRenderGroup(list, groupId) {
     else if (section.card === 'owntweaks') otCard(list);
     else if (section.card === 'webuifx') cfgRenderWebUiFxCard(list);
     else if (section.card === 'camtools') cfgRenderCameraToolsCards(list);
+    else if (section.card === 'zybench') zbCard(list);
     else if (section.card === 'dspeq') {
       if (typeof cfgRenderDspConsole === 'function') cfgRenderDspConsole(list, sectionItems);
       else sectionItems.forEach(it => cfgRenderRow(list, it, false));
@@ -20063,6 +20065,48 @@ function cfgRenderCameraToolsCards(list) {
   /* Draw both cards and their disabled/unknown controls first. The status shell starts only
    * after the category entrance, so opening Camera never waits for USB/ART evidence. */
   cfgAfterEnter(function () { if (_el('ctWcCard')) ctLoad(false); });
+}
+/* Zygisk provider tester (runtime/asb_zygisk_bench.sh): one run per tap. */
+var _zbBusy = 0;
+function zbCard(list) {
+  const c = ctCard('zbCard', 'zygisk_observer', T('zb_title'), T('zb_summary'), T('zb_desc'), 'zbChip', 'zbRows'), a = bfxEl('div', 'bfx-actions');
+  c.classList.replace('cat-camera', 'cat-zygisk');
+  ctButton(a, 'zbRun', 'bfx-primary', T('zb_run'), function () { zbLoad(1); });
+  c.appendChild(a); list.appendChild(c);
+  cfgAfterEnter(function () { if (_el('zbCard')) zbLoad(0); });
+}
+async function zbLoad(go) {
+  const b = _el('zbRun'), f = {}, h = [], X = function (k, v) { return bfxT(k, '', v || f); },
+    R = function (k, v) { soterRow(o, T(k), v); }, mb = function (a, b) { return ((+a + +b) / 1024).toFixed(1); },
+    pv = function (d, v) { return d === 'none' ? T('zb_baseline') : d + ' ' + v; };
+  if (_zbBusy || !b) return;
+  _zbBusy = b.disabled = 1;
+  if (go) ctHero('zbCard', T('zb_running'), T('zb_none'));
+  let r = null;
+  try { r = await asbRunDetached('zybench', 'sh ' + shQuote(MD + '/runtime/asb_zygisk_bench.sh') + (go ? ' run ' + Date.now() : ' last'), 120000); } catch (e) { r = null; }
+  /* The category may have been left and reopened during the run: draw into the card now shown. */
+  const n = _el('zbRun'), c = _el('zbChip'), o = _el('zbRows');
+  _zbBusy = 0; if (n) n.disabled = 0;
+  String(r && r.stdout || '').split('\n').forEach(function (l) {
+    const i = l.indexOf('='), v = l.slice(i + 1);
+    if (i > 0) l[0] === 'h' ? h.push(v.split('|').map(function (x) { return ctSafe(x, 24); })) : f[l.slice(0, i)] = ctSafe(v);
+  });
+  const ok = f.state === 'done', msg = ok ? X('zb_hero_sub') : T('zb_' + (/^[rbf]/.test(f.state) ? f.state : 'none')).replace('{r}', f.reason);
+  if (go) { toast(msg, ok ? 'good' : 'err'); if (!ok) return zbLoad(0); }
+  if (!o) return;
+  o.textContent = '';
+  c.hidden = !ok; c.className = 'bfx-chip is-ok'; c.textContent = f.pp = pv(f.provider_display, f.provider_version);
+  f.ms = f.cold_med_ms; f.mb = mb(f.prov_pdirty_kb, f.prov_swap_kb); f.zm = mb(f.zy_pdirty_kb, f.zy_swap_kb);
+  f.cpu = f.prov_cpu_test_ticks > 0 ? f.prov_cpu_test_ms : '<10'; f.t = f.bat_temp_dc / 10; f.up = Math.round(f.uptime_s / 60);
+  f.p = pv(f.cmp_provider, f.cmp_provider_version); f.d = (f.cmp_delta_ms > 0 ? '+' : '') + f.cmp_delta_ms;
+  ctHero('zbCard', ok ? X('camx_la_hero_last') : T('camx_la_hero_none'), msg);
+  if (!ok) return;
+  R('zb_row_provider', f.pp + (/^[sb]/.test(f.provider_scope) ? ' · ' + T('zb_builtin') : ''));
+  if (f.prov_n !== '-') R('zb_row_mem', X('zb_mem_v'));
+  soterRow(o, 'Zygote', X('zb_zy_v'));
+  R('zb_row_cmp', f.cmp_verdict === 'none' ? T('zb_cmp_none') : X('zb_' + f.cmp_verdict));
+  R('zb_row_cond', X('zb_cond_v') + (f.charging > 0 ? ' · ' + T('zb_charging') : ''));
+  h.forEach(function (p) { soterRow(o, pv(p[0], p[1]) + ' · ' + new Date(p[4] * 1000).toLocaleString(), X('zb_hist_v', { ms: p[2], iqr: p[3] })); });
 }
 
 // null = the hub is showing; a group id = that group's screen is.
