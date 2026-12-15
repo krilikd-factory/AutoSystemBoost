@@ -68,11 +68,23 @@ _pkgok() {
   case "$1" in ''|*[!A-Za-z0-9_.]*|.*|*..*|*.) return 1 ;; *.*) return 0 ;; esac
   return 1
 }
+# test65: a tick reads governor.conf and the governor state once (_AU_SNAP=1) and parses the
+# keys from those copies; outside a tick every call reads the file as before.
 _cfg() {
-  _cv="$(grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -n 1 | sed 's/^[^=]*=//' | tr -d ' \r')"
+  if [ "${_AU_SNAP:-0}" = 1 ]; then
+    _cv="$(printf '%s\n' "$_au_cfg_snap" | awk -v k="$1" '{ l = $0; sub(/^[ \t]+/, "", l) } index(l, k "=") == 1 { v = substr(l, length(k) + 2); gsub(/[ \r]/, "", v); print v; exit }')"
+  else
+    _cv="$(grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -n 1 | sed 's/^[^=]*=//' | tr -d ' \r')"
+  fi
   printf '%s\n' "${_cv:-$2}"
 }
-_st() { sed -n "s/^$1=//p" "$RSTATE" 2>/dev/null | head -n 1 | tr -d ' \r'; }
+_st() {
+  if [ "${_AU_SNAP:-0}" = 1 ]; then
+    printf '%s\n' "$_au_st_snap" | awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2); gsub(/[ \r]/, "", v); print v; exit }'
+    return 0
+  fi
+  sed -n "s/^$1=//p" "$RSTATE" 2>/dev/null | head -n 1 | tr -d ' \r'
+}
 _rd() { _rv=""; [ -r "$1" ] && read -r _rv < "$1" 2>/dev/null; printf '%s\n' "$_rv" | tr -d ' \r'; }
 _key() {
   case "$1" in
@@ -134,7 +146,9 @@ _userapp() {
 }
 _set_line() {
   _sf="$1"; _sk="$2"; _sl="$3"
-  { [ -f "$_sf" ] && awk -F'|' -v k="$_sk" '$1 != k' "$_sf"; [ -n "$_sl" ] && printf '%s\n' "$_sl"; } > "$_sf.t" 2>/dev/null && mv -f "$_sf.t" "$_sf"
+  # test65: an unchanged line is not rewritten (a tick re-stored "screen|1" every pass).
+  [ -n "$_sl" ] && [ -f "$_sf" ] && grep -qxF -- "$_sl" "$_sf" && return 0
+  { [ -f "$_sf" ] && awk -F'|' -v k="$_sk" '$1 != k' "$_sf"; [ -z "$_sl" ] || printf '%s\n' "$_sl"; } > "$_sf.t" 2>/dev/null && mv -f "$_sf.t" "$_sf"
 }
 _get_line() { awk -F'|' -v k="$1" '$1 == k { print; exit }' "$D/last" 2>/dev/null | cut -d'|' -f2; }
 _put_last() { _set_line "$D/last" "$1" "$1|$2"; }
@@ -773,6 +787,7 @@ _tick() {
     [ -n "$(find "$D/.tick" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 0
   fi
   AUTO_DONE=0
+  _au_cfg_snap="$(cat "$CONF" 2>/dev/null)"; _au_st_snap="$(cat "$RSTATE" 2>/dev/null)"; _AU_SNAP=1
   _ladder
   _expire
   _tick_levels
@@ -793,6 +808,7 @@ _tick() {
   _tick_cached
   _tick_warm
   _meter
+  _AU_SNAP=0; _au_cfg_snap=""; _au_st_snap=""
   rmdir "$D/.tick" 2>/dev/null
   return 0
 }

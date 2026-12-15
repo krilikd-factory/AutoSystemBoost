@@ -1839,7 +1839,7 @@ fi
 # The windows the Smart lab measured for an explicit experiment: from the capture's copy, else
 # the live file. Counts and reasons only; the report shows how far the experiment got.
 # in= counts the windows inside this capture (report plan M13: such a night is not compared).
-_evf="$_DIR/evo_lab.txt"; [ -r "$_evf" ] || _evf="${ASB_EVO_LAB_FILE:-/dev/.asb/evo_lab.txt}"
+_evf="$_DIR/evo_lab.txt"; [ -r "$_evf" ] || _evf="${ASB_EVO_LAB_FILE:-/data/adb/asb/evolution/evo_lab.txt}"
 if [ -r "$_evf" ]; then
   awk -F'|' -v t0="${_fs0:-0}" '$1 == "win" && NF >= 20 { n++; if ($20 + 0 >= t0 + 0) w++; if ($6 == "kept") k++; else if ($6 == "short") sh++; else { rj++; r[$6]++ }; last = $6 }
     END { if (!n) exit; rs = ""; for (q in r) rs = rs (rs == "" ? "" : ",") q ":" r[q]

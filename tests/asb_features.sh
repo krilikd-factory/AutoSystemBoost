@@ -3330,6 +3330,14 @@ st() { sed -n "s#^$G/$1|##p" "$T/state"; }
 [ "$(st .analytics.AnalyticsReceiver)" = default ] || f "the hidden system package's list was read"
 grep -q "disable --user 0 $G/.stats.service.DropBoxEntryAddedService" "$T/pm.log" && f "an already disabled component was disabled again"
 grep -q "disable --user 0 $G/.clearcut.service.ClearcutLoggerService" "$T/pm.log" || f "safe did not freeze: $out"
+# test65: the next boot finds the component still off - no second pm (JVM) call; one turned back on is frozen again.
+cp "$T/dump" "$T/dump0"
+sed -i "s#^        $G.stats.service.DropBoxEntryAddedService\$#&\n        $G.clearcut.service.ClearcutLoggerService#" "$T/dump"
+run safe >/dev/null
+grep -q "ClearcutLoggerService" "$T/pm.log" && f "a recorded component that is still off was disabled again at the next run"
+cp "$T/dump0" "$T/dump"
+run safe >/dev/null
+grep -q "disable --user 0 $G/.clearcut.service.ClearcutLoggerService" "$T/pm.log" || f "a recorded component turned back on was not frozen again"
 # more -> safe: the components of the higher tier go back as they were found.
 run more >/dev/null
 out="$(run safe)"
@@ -3370,8 +3378,8 @@ cat > "$T/bin/dumpsys" <<'S'
 W="$WLFILE"
 case "$3" in
   '') cat "$W" 2>/dev/null ;;
-  -*) grep -v ",${3#-}," "$W" > "$W.n"; mv "$W.n" "$W" ;;
-  +*) echo "system,${3#+},10147" >> "$W" ;;
+  -*) grep -v "^user,${3#-}," "$W" > "$W.n"; mv "$W.n" "$W" ;;
+  +*) echo "user,${3#+},10147" >> "$W" ;;
 esac
 S
 cat > "$T/bin/cmd" <<'S'
@@ -3394,7 +3402,7 @@ run() {
   WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" \
     sh "$ROOT/runtime/asb_gms_trim.sh" >/dev/null 2>&1
 }
-echo "system,com.google.android.gms,10147" > "$T/wl"
+echo "user,com.google.android.gms,10147" > "$T/wl"
 run strict
 grep -q 'com.google.android.gms' "$T/wl" && f "strict did not remove GMS from the exemption list"
 [ -f "$T/mark" ] || f "strict did not mark the removal"
@@ -3418,6 +3426,17 @@ grep -q ',com.google.android.gms,' "$T/wl" || f "strict removed GMS despite the 
 grep -q 'com.google.android.gms RUN_ANY_IN_BACKGROUND ignore' "$T/ops" && f "strict restricted GMS despite the push fix"
 grep -q 'PSEUDO_LOCATION_REPORTING ignore' "$T/ops" || f "lite savings dropped under the push fix"
 case "$o" in *"push fix on"*) : ;; *) f "strict did not say why GMS stays exempt: $o" ;; esac
+# test65 SUBSYS-4: a ROM that exempts GMS as a system app cannot have it removed; strict
+# says so and claims nothing (no marker, no strict extras).
+echo "system,com.google.android.gms,10147" > "$T/wl"; rm -f "$T/mark" "$T/push"; true > "$T/ops"
+o="$(WLFILE="$T/wl" OPLOG="$T/ops" PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_GMS_MARK="$T/mark" ASB_NF_PUSHF="$T/push" \
+  sh "$ROOT/runtime/asb_gms_trim.sh" 2>/dev/null)"
+[ -f "$T/mark" ] && f "system-exempt GMS marked as removed"
+grep -q '^system,com.google.android.gms,' "$T/wl" || f "system entry touched"
+case "$o" in *"system-exempt on this ROM, Doze removal not possible; lite restrictions only"*) : ;; *) f "strict not honest about a system exemption: $o" ;; esac
+grep -q 'com.google.android.gms RUN_ANY_IN_BACKGROUND ignore' "$T/ops" && f "strict extras applied to a system-exempt GMS"
+grep -q 'PSEUDO_LOCATION_REPORTING ignore' "$T/ops" || f "lite savings dropped for a system-exempt GMS"
+grep -q 'sys-whitelist' "$ROOT/runtime/asb_gms_trim.sh" && f "uses sys-whitelist"
 [ "$fail" = 0 ] && echo "PASS gms trim levels"
 exit "$fail"
 )
@@ -4450,7 +4469,7 @@ run apply; [ "$(cat "$T/mask")" = "$ORIG" ] || fail "acted during a call on SIM 
 # there - and must defer the restore when telephony is not up yet.
 U="$ROOT/uninstall.sh"
 _l_rest="$(grep -n 'asb_lte_screenoff.sh" restore' "$U" | head -1 | cut -d: -f1)"
-_l_rm="$(grep -n '^rm -rf /data/adb/asb 2>/dev/null' "$U" | head -1 | cut -d: -f1)"
+_l_rm="$(grep -n '^\[ "$_ASB_DEFER" = "1" \] || rm -rf /data/adb/asb 2>/dev/null$' "$U" | head -1 | cut -d: -f1)"
 [ -n "$_l_rest" ] && [ -n "$_l_rm" ] && [ "$_l_rest" -lt "$_l_rm" ] \
   || fail "uninstall restores 5G after removing the saved mask"
 grep -q 'ASB_LTE_STATE_DIR=' "$U" || fail "uninstall has no deferred restore"
@@ -10096,7 +10115,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 G="$ROOT/src/asb_governor.c"
 fail() { echo "FAIL thermal keepalive: $*" >&2; exit 1; }
 awk '/asb_therm_keepalive_due\(time\(NULL\), g_last_thermal_read_ts, fsm.thermal_cooldown\)/{k=NR}
-     /if \(fsm.plan.thermal_div > 1\) \{/{d=NR} /int deep_idle_economy = /{e=NR}
+     /if \(fsm.plan.thermal_div > 1 && \(g_last_cpu_max_c <= 0 \|\| _trip <= 0\)\) \{/{d=NR} /int deep_idle_economy = /{e=NR}
      /if \(g_quiet_wake_ramp >= 3\) \{ need_hr = 0; need_thermal = 0; \}/{r=NR}
      /metrics_read_all\(&metrics, need_hr, need_thermal\);/{m=NR}
      /metrics.therm.temp_age_s = \(int\)\(time\(NULL\) - g_last_thermal_read_ts\);/{a=NR}
@@ -12360,7 +12379,7 @@ H="$ROOT/runtime/asb_night_charge.sh"
 mkdir -p "$T/nc/mod/config" "$T/nc/psy" "$T/nc/state/smart_auth"
 printf 'night_charge_enable=0\n' > "$T/nc/mod/config/governor.conf"
 printf 'boot-a\n' > "$T/nc/boot"; printf '75\n' > "$T/nc/psy/capacity"; printf 'Charging\n' > "$T/nc/psy/status"
-printf '100\n' > "$T/nc/psy/charge_control_limit_max"; printf '100\n' > "$T/nc/psy/charge_control_limit"
+printf '100\n' > "$T/nc/psy/charge_control_end_threshold"
 nc() {
   MODDIR="$T/nc/mod" ASB_NC_PSY="$T/nc/psy" ASB_NC_STATE="$T/nc/state" ASB_NC_OPLUS="$T/nc/oplus" \
     ASB_NC_BOOTID="$T/nc/boot" ASB_NC_NOW_MIN="$1" ASB_NC_SMART="$T/nc/state/smart_auth/charge_wake" sh "$H" "${2:-tick}"
@@ -12368,10 +12387,10 @@ nc() {
 out="$(nc 1400)"; printf '%s\n' "$out" | grep -qx 'state=holding' && fail "held without the user's switch or a grant: $out"
 printf 'start=1380\nend=360\nlead=60\n' > "$T/nc/state/smart_auth/charge_wake"
 out="$(nc 1400)"; printf '%s\n' "$out" | grep -qx 'state=holding' || fail "the grant did not hold: $out"
-[ "$(cat "$T/nc/psy/charge_control_limit")" = 80 ] || fail "the limit is not 80 under the grant"
+[ "$(cat "$T/nc/psy/charge_control_end_threshold")" = 80 ] || fail "the limit is not 80 under the grant"
 out="$(nc 1400 status)"; printf '%s\n' "$out" | grep -qx 'source=smart' && printf '%s\n' "$out" | grep -qx 'window=23:00-06:00' || fail "status: $out"
 out="$(nc 360)"; printf '%s\n' "$out" | grep -qx 'state=released' || fail "not released at the computed end: $out"
-[ "$(cat "$T/nc/psy/charge_control_limit")" = 100 ] || fail "the limit was not given back"
+[ "$(cat "$T/nc/psy/charge_control_end_threshold")" = 100 ] || fail "the limit was not given back"
 printf 'night_charge_enable=1\nnight_charge_start=22:00\nnight_charge_end=07:00\n' > "$T/nc/mod/config/governor.conf"
 out="$(nc 1400 status)"; printf '%s\n' "$out" | grep -qx 'source=user' || fail "the user's switch did not win: $out"
 printf 'start=bad\nend=360\n' > "$T/nc/state/smart_auth/charge_wake"; printf 'night_charge_enable=0\n' > "$T/nc/mod/config/governor.conf"
@@ -20139,6 +20158,12 @@ printf '%s\n' "$out" | grep -q '^vendor_modules|failed|1 of 2 not loaded: c, 1 s
 out="$(run)"
 [ "$(state "$out" vendor_modules)" = partial ] || f "a missing module without symbol errors is not partial: $out"
 printf '%s\n' "$out" | grep -q '^vendor_modules|partial|1 of 2 not loaded: c, 0 symbol errors in dmesg$' || f "partial reason: $out"
+# test65: each module named as not loaded gets up to two error-like dmesg lines naming it as a
+# whole word, from section 10b's one dmesg read (_ke_dmesg) when that is set.
+ml="$(PATH="$B:$PATH" FX_DMESG='[1.0] c: Unknown symbol x (err -2)\n[1.1] abc: failed\n[1.2] init: Failed to insmod /v/c.ko\n[1.3] c: failed again\n' sh -c '. "$1"; krk_ev_modlines "2 of 3 not loaded: c d_e, 0 symbol errors in dmesg"' sh "$T/fn.sh")"
+[ "$ml" = "$(printf '      c: [1.0] c: Unknown symbol x (err -2)\n      c: [1.2] init: Failed to insmod /v/c.ko\n      d_e: no dmesg error line names it (the log may have rotated)')" ] || f "module dmesg lines: $ml"
+ml="$(PATH="$B:$PATH" FX_DMESG='c: failed\n' sh -c '_ke_dmesg="init: d-e.ko load failed"; . "$1"; krk_ev_modlines "1 of 2 not loaded: d_e, 0"' sh "$T/fn.sh")"
+[ "$ml" = '      d_e: init: d-e.ko load failed' ] || f "module dmesg lines do not reuse the section's dmesg read or miss the hyphen name: $ml"
 printf 'kernel/drivers/a-b.ko\nc.ko\nipclite_test.ko\nqca_cld3_kiwi_v2.ko\nicnss2.ko\n' > "$R/vendor_dlkm/lib/modules/modules.load"
 printf 'a_b 123 0 - Live 0x0\nc 1 0 - Live 0x0\n' > "$R/proc/modules"
 out="$(run)"
@@ -20944,20 +20969,20 @@ setup() {
   printf 'boot-a\n' > "$T/c/boot"; printf '75\n' > "$T/c/psy/battery/capacity"; printf 'Charging\n' > "$T/c/psy/battery/status"
   printf '1\n' > "$T/c/psy/usb/online"
 }
-limit() { printf '100\n' > "$T/c/psy/battery/charge_control_limit_max"; printf '100\n' > "$T/c/psy/battery/charge_control_limit"; }
+limit() { printf '100\n' > "$T/c/psy/battery/charge_control_end_threshold"; }
 nc() { MODDIR="$T/c/mod" ASB_NC_PSY="$T/c/psy/battery" ASB_NC_STATE="$T/c/state" ASB_NC_OPLUS="$T/c/oplus" \
   ASB_NC_BOOTID="$T/c/boot" ASB_NC_NOW_MIN="${NOW:-720}" sh "$H" "$@"; }
 setup night 85; limit
 NOW=720; o="$(nc apply)"; [ "$(st "$o" state)" = released ] || fail "night mode at noon: $o"
-[ "$(cat "$T/c/psy/battery/charge_control_limit")" = 100 ] || fail 'night mode held at noon'
+[ "$(cat "$T/c/psy/battery/charge_control_end_threshold")" = 100 ] || fail 'night mode held at noon'
 setup always 85; limit
 NOW=720; o="$(nc apply)"; [ "$(st "$o" state)" = holding ] || fail "always mode at noon: $o"
-[ "$(cat "$T/c/psy/battery/charge_control_limit")" = 85 ] || fail 'always mode did not hold at 85'
+[ "$(cat "$T/c/psy/battery/charge_control_end_threshold")" = 85 ] || fail 'always mode did not hold at 85'
 o="$(nc status)"; [ "$(st "$o" mode)" = always ] && [ "$(st "$o" target)" = 85 ] || fail "status: $o"
 o="$(nc full-once)"; [ "$o" = 'result=full_once' ] || fail "full once: $o"
-[ "$(cat "$T/c/psy/battery/charge_control_limit")" = 100 ] || fail 'full once did not lift the limit'
+[ "$(cat "$T/c/psy/battery/charge_control_end_threshold")" = 100 ] || fail 'full once did not lift the limit'
 [ "$(st "$(nc status)" full_once)" = 1 ] || fail 'status full_once'
-nc apply >/dev/null; [ "$(cat "$T/c/psy/battery/charge_control_limit")" = 100 ] || fail 'full once ended while plugged'
+nc apply >/dev/null; [ "$(cat "$T/c/psy/battery/charge_control_end_threshold")" = 100 ] || fail 'full once ended while plugged'
 printf '0\n' > "$T/c/psy/usb/online"; printf 'Discharging\n' > "$T/c/psy/battery/status"
 nc apply >/dev/null
 [ ! -e "$T/c/state/night_charge.full_once" ] || fail 'full once kept after unplug'
@@ -20966,7 +20991,7 @@ nc apply >/dev/null
 sed -i 's/^night_charge_enable=1/night_charge_enable=0/' "$T/c/mod/config/governor.conf"
 printf '1\n' > "$T/c/psy/usb/online"; printf 'Charging\n' > "$T/c/psy/battery/status"
 nc apply >/dev/null
-[ "$(cat "$T/c/psy/battery/charge_control_limit")" = 100 ] || fail 'off did not hand the node back'
+[ "$(cat "$T/c/psy/battery/charge_control_end_threshold")" = 100 ] || fail 'off did not hand the node back'
 # A switch interface: hold at or above the target, resume 3 points below it in "always".
 setup always 80
 printf '1\n' > "$T/c/psy/battery/charging_enabled"
@@ -23100,6 +23125,8 @@ absent || f "a SIM without 5G allowed was not read as no 5G"
 sh "$L" screen_on; [ -f "$LP" ] && f "the watcher started on a SIM without 5G"
 [ "$(sh "$L" status | sed -n 's/^nonr=//p')" = mask ] || f "status does not say nonr=mask"
 echo "$NR_ON" > "$MASK"; export ASB_LTE_LIGHT_TICK_S=30
+# test65 SUBSYS-12: the mask is asked again at most every 10 min; age the stamp past that.
+echo 1000 > "$NONR.chk"
 sh "$L" screen_on; [ -f "$LP" ] || f "5G allowed again but the watcher stayed off"
 [ -f "$NONR" ] && f "the no-5G mark outlived 5G being allowed"
 stopw
@@ -23139,6 +23166,849 @@ for l in ar de es fr hy id it pt ru tr uk zh; do
   grep -q '^T_N_LTE_LIGHT_NONR="' "$ROOT/runtime/i18n/action_$l.sh" || f "T_N_LTE_LIGHT_NONR missing: $l"
 done
 [ "$fail" = 0 ] && echo "PASS lte no 5g: a SIM or region without 5G stops the light watcher (Smart skips its 5G trial); 5G allowed again or a week later starts it"
+exit "$fail"
+)
+
+
+t_uninstall_defers_fw_restores_before_boot() (
+# test65 LIFECYCLE-01: the module manager runs uninstall.sh in post-fs-data of the next boot.
+# The framework helpers (settings/pm/appops) must not run then - they would fail and their
+# ledgers would go with /data/adb/asb. The REAL script runs against a sandbox: the helpers
+# wait in a staged runtime copy, run after boot_completed, and the state directory goes only
+# when no module dir (installed or queued) is left.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'touch "$T/gate"; rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL uninstall defer: $*" >&2; fail=1; }
+HELPERS="asb_battery_saver asb_ui_scale asb_private_dns asb_own_tweaks asb_charge_extra asb_display_ui_apply asb_wifi_ps asb_app_card asb_vendor_cap asb_zygisk_guard asb_zygisk_aot asb_lsposed_lite asb_smart_authority asb_smart7 asb_notif_fix asb_touch_rate asb_calls_2g asb_aa_wifi"
+grep -q '^_asb_fw_helpers() {' "$ROOT/uninstall.sh" || f "no single helper list"
+[ "$(grep -c '^ *_asb_fw_helpers$' "$ROOT/uninstall.sh")" -ge 2 ] || f "both paths must call the one helper list"
+grep -q ': >' "$ROOT/uninstall.sh" && f "uses ': >'"
+scenario() {
+  S="$T/$1"; mkdir -p "$S/mod/runtime" "$S/bin" "$S/data/adb/asb/app_card" "$S/tmp" "$S/dev"
+  for h in $HELPERS asb_kernel_controls asb_bt_codec asb_wakeup_blocker; do
+    printf '#!/bin/sh\necho "%s $* $MODDIR" >> "%s/calls"\n' "$h" "$S" > "$S/mod/runtime/$h.sh"
+  done
+  # Helpers that need files outside runtime/ fail like the real ones when those are not staged.
+  printf '#!/bin/sh\n[ -f "$MODDIR/bin/asb" ] || exit 1\necho "asb_lsposed_lite $* $MODDIR" >> "%s/calls"\n' "$S" > "$S/mod/runtime/asb_lsposed_lite.sh"
+  printf '#!/bin/sh\n[ -f "$MODDIR/bin/asb_btcodec.dex" ] && [ -f "$MODDIR/config/governor.conf" ] || exit 1\necho "asb_calls_2g $* $MODDIR" >> "%s/calls"\n' "$S" > "$S/mod/runtime/asb_calls_2g.sh"
+  mkdir -p "$S/mod/bin" "$S/mod/config"; echo x > "$S/mod/bin/asb"; echo x > "$S/mod/bin/asb_btcodec.dex"
+  echo x > "$S/mod/config/governor.conf"; echo smart > "$S/mod/current_profile"
+  echo 1 > "$S/data/adb/asb/battery_saver.ledger"; echo 420 > "$S/data/adb/asb/ui_scale.orig"
+  echo x > "$S/data/adb/asb/app_card/com.example.sleep"; echo 1 > "$S/data/adb/asb/notif_fix"
+  echo 1 > "$S/data/adb/asb/calls_2g.save"; echo 1 > "$S/data/adb/asb/touch_rate.save"
+  mkdir -p "$S/data/adb/asb/smart_auth" "$S/data/adb/asb/aa_wifi"
+  echo 0 > "$S/boot"
+  printf '#!/bin/sh\n[ "$1" = sys.boot_completed ] && cat "%s/boot"\nexit 0\n' "$S" > "$S/bin/getprop"
+  printf '#!/bin/sh\nwhile [ ! -f "%s/gate" ]; do /bin/sleep 0.05; done\n' "$T" > "$S/bin/sleep"
+  for b in pkill resetprop setprop; do printf '#!/bin/sh\nexit 0\n' > "$S/bin/$b"; done
+  chmod +x "$S/bin/"*
+  sed -e "s#/data/adb#$S/data/adb#g" -e "s#/data/local/tmp#$S/tmp#g" -e "s#/dev/\.asb#$S/dev/.asb#g" \
+    "$ROOT/uninstall.sh" > "$S/mod/uninstall.sh"
+  PATH="$S/bin:$PATH" sh "$S/mod/uninstall.sh" >/dev/null 2>&1
+}
+scenario a
+S="$T/a"
+for h in asb_battery_saver asb_ui_scale asb_app_card asb_smart_authority asb_smart7 asb_notif_fix asb_calls_2g asb_aa_wifi; do
+  grep -q "^$h " "$S/calls" 2>/dev/null && f "$h ran in post-fs-data"
+done
+grep -q '^asb_kernel_controls restore' "$S/calls" || f "the sysfs restore must stay synchronous"
+[ -f "$S/data/adb/asb/battery_saver.ledger" ] || f "battery saver ledger deleted before its restore"
+[ -f "$S/data/adb/asb/ui_scale.orig" ] || f "ui_scale record deleted before its restore"
+[ -f "$S/data/adb/asb/app_card/com.example.sleep" ] || f "app_card records deleted before their restore"
+[ -d "$S/data/adb/asb/smart_auth" ] || f "smart_auth state deleted before its restore"
+[ -f "$S/tmp/asb_uninstall_rt/runtime/asb_battery_saver.sh" ] || f "runtime not staged"
+[ -f "$S/tmp/asb_uninstall_rt/bin/asb" ] && [ -f "$S/tmp/asb_uninstall_rt/config/governor.conf" ] \
+  && [ -f "$S/tmp/asb_uninstall_rt/current_profile" ] || f "bin/, config/ or current_profile not staged"
+scenario b
+mkdir -p "$T/b/data/adb/modules_update/AutoSystemBoost"
+echo 1 > "$T/a/boot"; echo 1 > "$T/b/boot"; touch "$T/gate"
+_i=0
+while { [ -e "$T/a/tmp/asb_uninstall_rt" ] || [ -e "$T/b/tmp/asb_uninstall_rt" ]; } && [ "$_i" -lt 200 ]; do
+  /bin/sleep 0.05; _i=$((_i + 1))
+done
+for h in $HELPERS; do
+  grep -q "^$h .* $T/a/tmp/asb_uninstall_rt\$" "$T/a/calls" || f "waiter did not run $h from the staged runtime"
+done
+[ "$(grep -n '^asb_smart_authority ' "$T/a/calls" | cut -d: -f1)" -lt "$(grep -n '^asb_smart7 ' "$T/a/calls" | cut -d: -f1)" ] \
+  || f "authority desk must restore before smart7"
+[ -e "$T/a/data/adb/asb" ] && f "state dir kept although no module dir is left"
+[ -e "$T/a/tmp/asb_uninstall_rt" ] && f "staging dir left behind"
+[ -d "$T/b/data/adb/asb" ] || f "state dir removed although a reinstall is queued"
+[ "$fail" = 0 ] && echo "PASS uninstall defer: framework restores wait for boot_completed from a staged runtime, ledgers survive post-fs-data, state dir goes only with no module left"
+exit "$fail"
+)
+
+t_vendor_boot_counter_reset_ungated() (
+# test65 LIFECYCLE-02: the overlay boot fuse counts failed boots. Its reset sat inside the
+# AUDIO||CAMERA branch, so a VENDOR_OVERLAY-only setup never reset it and the fuse tore the
+# overlay out after a few GOOD boots. Reset on every finished boot, in both waiters.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail=0; f() { echo "FAIL boot counter: $*" >&2; fail=1; }
+S="$ROOT/service.sh"
+_r="$(grep -n 'echo 0 > /data/adb/asb/vendor_boot_counter' "$S" | head -1 | cut -d: -f1)"
+_g="$(grep -n 'if asb_feature_enabled AUDIO || asb_feature_enabled CAMERA; then' "$S" | head -1 | cut -d: -f1)"
+[ -n "$_r" ] && [ -n "$_g" ] || f "reset or AUDIO/CAMERA branch not found"
+[ "${_r:-0}" -lt "${_g:-0}" ] || f "reset still inside or after the AUDIO/CAMERA branch"
+[ "$(sed -n "$((_r + 1))p" "$S" | sed 's/^ *//')" = 'if asb_feature_enabled AUDIO || asb_feature_enabled CAMERA; then' ] \
+  || f "reset is not directly before the feature branch"
+grep -B1 'asb_timeline_mark post_boot_tweaks_begin' "$S" | grep -q 'echo 0 > /data/adb/asb/vendor_boot_counter' \
+  || f "post_boot does not reset the counter (the 180 s waiter gives up on slow boots)"
+grep -q '_bootctr="/data/adb/asb/vendor_boot_counter"' "$ROOT/post-fs-data.sh" || f "fuse no longer reads the counter"
+[ "$fail" = 0 ] && echo "PASS boot counter: reset on every finished boot whatever AUDIO/CAMERA say"
+exit "$fail"
+)
+
+t_fallback_loops_wait_boot_and_yield() (
+# test65 LIFECYCLE-03: the shell reconcile fallback counted its 90 s from service start, not
+# from boot_completed (the governor only starts then), and its governor branch tested
+# ASB_GOV_ENABLED, which is never 1 in that subshell - so it kept waking beside a live governor.
+# The resident watchdog fallback exited at once for the same reason and is gone.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL fallback loops: $*" >&2; fail=1; }
+S="$ROOT/service.sh"; R="$ROOT/runtime/asb_reconcile.sh"
+grep -q 'ASB_GOV_ENABLED' "$R" && f "reconcile still gated on ASB_GOV_ENABLED"
+grep 'watchdog_resident' "$S" | grep -q touch && f "service.sh still starts the resident watchdog fallback"
+_w="$(grep -n '_rc_w" -lt 600' "$S" | cut -d: -f1)"
+_s="$(grep -n 'governor not running after 90s' "$S" | cut -d: -f1)"
+[ -n "$_w" ] && [ -n "$_s" ] && [ "$_w" -lt "$_s" ] || f "reconcile fallback does not wait for boot_completed first"
+sed -n "${_w:-1},${_s:-1}p" "$S" | grep -q '^  sleep 90$' || f "the 90 s no longer follows the boot wait"
+mkdir -p "$T/m"; echo balanced > "$T/m/current_profile"
+_o="$(MODDIR="$T/m" timeout 10 sh -c '
+  asb_governor_running() { return 0; }
+  sleep() { echo SLEPT; }
+  . "$1"; echo DONE' x "$R" 2>&1)"
+printf '%s\n' "$_o" | grep -q '^DONE$' || f "loop did not end with a live governor: $_o"
+printf '%s\n' "$_o" | grep -q SLEPT && f "loop slept beside a live governor"
+_o="$(MODDIR="$T/m" timeout 10 sh -c '
+  asb_governor_running() { return 1; }
+  sleep() { echo SLEPT; }
+  R="$1"; set -- --once; . "$R"; echo DONE' x "$R" 2>&1)"
+printf '%s\n' "$_o" | grep -q '^DONE$' || f "--once without a governor did not return: $_o"
+[ "$fail" = 0 ] && echo "PASS fallback loops: reconcile waits for boot_completed and ends once the governor is up"
+exit "$fail"
+)
+
+t_stale_locks_cleared_at_boot() (
+# test65 LIFECYCLE-05: mkdir locks of jobs killed by a reboot survived in /data and made every
+# later run report "busy" forever. post-fs-data clears them; nothing can hold them that early.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fail=0; f() { echo "FAIL stale locks: $*" >&2; fail=1; }
+P="$ROOT/post-fs-data.sh"
+L="$(grep '^rmdir /data/adb/asb/junk_cleanup/run.lock' "$P")"
+[ -n "$L" ] || f "no boot-time lock cleanup"
+for l in junk_cleanup/run.lock soter_fix/run.lock maintenance.lock tweak_probe.tsv.lock night_charge.lock; do
+  printf '%s\n' "$L" | grep -q "/data/adb/asb/$l" || f "$l not cleared"
+done
+grep -q 'LOCK="$STATE/run.lock"' "$ROOT/runtime/asb_junk_cleanup.sh" || f "junk_cleanup lock moved"
+grep -q 'LOCK="$STATE/run.lock"' "$ROOT/runtime/asb_soter_fix.sh" || f "soter_fix lock moved"
+grep -q 'LOCK="$STATE/maintenance.lock"' "$ROOT/runtime/asb_maintenance.sh" || f "maintenance lock moved"
+grep -q 'LOCK="$STATE.lock"' "$ROOT/runtime/asb_probe.sh" || f "probe lock moved"
+grep -q 'LOCK="$STATE/night_charge.lock"' "$ROOT/runtime/asb_night_charge.sh" || f "night_charge lock moved"
+printf '%s\n' "$L" | grep -q 'rm -rf' && f "lock cleanup must be rmdir, never rm -rf"
+# Run the line in a sandbox: every empty lock goes, a lock dir with content stays.
+T="$(mktemp -d)"
+for l in junk_cleanup/run.lock soter_fix/run.lock maintenance.lock tweak_probe.tsv.lock night_charge.lock; do mkdir -p "$T/$l"; done
+true > "$T/maintenance.lock/keep"
+sh -c "$(printf '%s\n' "$L" | sed "s#/data/adb/asb#$T#g")"
+for l in junk_cleanup/run.lock soter_fix/run.lock tweak_probe.tsv.lock night_charge.lock; do [ ! -d "$T/$l" ] || f "$l left after the boot line"; done
+[ -f "$T/maintenance.lock/keep" ] || f "non-empty lock dir removed"
+[ -d "$T/junk_cleanup" ] || f "state dir removed with its lock"
+rm -rf "$T"
+[ "$fail" = 0 ] && echo "PASS stale locks: reboot-orphaned mkdir locks are cleared in post-fs-data"
+exit "$fail"
+)
+
+t_traceur_disable_post_boot() (
+# test65 LIFECYCLE-06: com.android.traceur was disabled in service init, before pm answers.
+# An empty `pm list packages -e` read as "disabled", so the baseline kept Traceur off after
+# uninstall. Now it runs in post_boot, and no answer from pm records nothing.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL traceur: $*" >&2; fail=1; }
+S="$ROOT/service.sh"
+[ "$(grep -c 'asb_pm_disable com.android.traceur' "$S")" = 1 ] || f "expected one traceur disable"
+_t="$(grep -n 'asb_pm_disable com.android.traceur' "$S" | cut -d: -f1)"
+_b="$(grep -n 'asb_timeline_mark post_boot_tweaks_begin' "$S" | cut -d: -f1)"
+[ "${_t:-0}" -gt "${_b:-0}" ] || f "traceur disable runs before post_boot"
+mkdir -p "$T/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/pm.calls"\ncase "$1" in list) cat "%s/pm.list" 2>/dev/null ;; esac\nexit 0\n' "$T" "$T" > "$T/bin/pm"
+chmod +x "$T/bin/pm"
+run() { PATH="$T/bin:$PATH" ASB_BASELINE="$T/baseline.txt" ASB_PROFILE_BASELINE="$T/pb" MODDIR="$T" \
+  sh -c '. "$1"; asb_pm_disable com.android.traceur; echo "rc=$?"' x "$ROOT/runtime/asb_baseline.sh" 2>/dev/null; }
+true > "$T/pm.list"
+r="$(run)"
+[ "$r" = rc=1 ] || f "silent pm reported success: $r"
+grep -q traceur "$T/baseline.txt" 2>/dev/null && f "silent pm recorded a baseline: $(cat "$T/baseline.txt")"
+grep -q disable-user "$T/pm.calls" 2>/dev/null && f "disabled without a baseline"
+printf 'package:com.android.settings\npackage:com.android.traceur\n' > "$T/pm.list"
+run >/dev/null
+grep -qx 'pm|com.android.traceur|enabled' "$T/baseline.txt" || f "enabled package not recorded as enabled: $(cat "$T/baseline.txt" 2>/dev/null)"
+grep -q 'disable-user --user 0 com.android.traceur' "$T/pm.calls" || f "package not disabled"
+rm -f "$T/baseline.txt"; printf 'package:com.android.settings\n' > "$T/pm.list"
+run >/dev/null
+grep -qx 'pm|com.android.traceur|disabled' "$T/baseline.txt" || f "absent package not recorded as disabled"
+[ "$fail" = 0 ] && echo "PASS traceur: disabled in post_boot, a silent pm records no baseline"
+exit "$fail"
+)
+
+t_kernel_sched_follows_profile() (
+# test65 CONFLICTS-01: EAS / conservative_pl / suppress_region2 were written only by the boot
+# pass, so a manual switch kept the previous profile's placement until the next boot.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL kernel sched: $*" >&2; fail=1; }
+mkdir -p "$T/proc/sys/kernel" "$T/proc/sys/walt" "$T/dev/.asb"
+touch "$T/proc/sys/kernel/sched_energy_aware" "$T/proc/sys/walt/sched_conservative_pl" "$T/proc/sys/walt/sched_suppress_region2_cpus"
+sed -n '/^asb_apply_kernel_sched() {/,/^}/p' "$ROOT/runtime/profile_core.sh" \
+  | sed -e "s#/proc/sys#$T/proc/sys#g" -e "s#/dev/\.asb#$T/dev/.asb#g" > "$T/fn.sh"
+run() { ASB_PROFILE="$1" ASB_STOCK_PROFILE="${2:-0}" sh -c '
+  sysctlw() { echo "$1=$2"; }
+  writef_retry() { echo "${1##*/}=$2"; }
+  asb_feature_enabled() { return 0; }
+  . "$1"; asb_apply_kernel_sched' x "$T/fn.sh" | tr '\n' ' '; }
+[ "$(run battery)" = "kernel.sched_energy_aware=1 sched_conservative_pl=1 sched_suppress_region2_cpus=1 " ] || f "battery: $(run battery)"
+[ "$(run performance)" = "kernel.sched_energy_aware=0 sched_conservative_pl=0 sched_suppress_region2_cpus=0 " ] || f "performance: $(run performance)"
+[ "$(run balanced)" = "kernel.sched_energy_aware=1 sched_conservative_pl=0 sched_suppress_region2_cpus=0 " ] || f "balanced: $(run balanced)"
+[ -z "$(run stock)" ] || f "stock written: $(run stock)"
+[ -z "$(run balanced 1)" ] || f "stock flag ignored"
+touch "$T/dev/.asb/camera_guard"
+[ -z "$(run battery)" ] || f "written under the camera guard"
+sed -n '/^asb_apply_profile_once() {/,/^}/p' "$ROOT/runtime/profile_core.sh" | grep -q '^  asb_apply_kernel_sched$' \
+  || f "a profile switch does not apply the placement"
+A="$(sed -n '/^apply_kernel() {/,/^}/p' "$ROOT/service.sh")"
+printf '%s\n' "$A" | grep -q '^  asb_apply_kernel_sched$' || f "boot pass lost its single owner call"
+printf '%s\n' "$A" | grep -q 'sched_energy_aware\|sched_conservative_pl\|sched_suppress_region2' && f "apply_kernel still writes the placement itself"
+printf '%s\n' "$A" | grep -q 'laptop_mode' && f "apply_kernel still writes laptop_mode (second writer)"
+[ "$fail" = 0 ] && echo "PASS kernel sched: placement follows every profile switch from one owner"
+exit "$fail"
+)
+
+t_io_vm_follows_manual_profile() (
+# test65 CONFLICTS-02: writeback, compaction, laptop_mode and block queue depth were boot-only
+# (service.sh), so a manual switch kept the old profile's values; laptop_mode had two writers
+# with different values. One owner now, shared with the switch; Smart's tuner keeps its own.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL io/vm: $*" >&2; fail=1; }
+mkdir -p "$T/proc/sys/vm" "$T/dev/.asb" "$T/blk/sda/queue" "$T/blk/sdb/queue" "$T/blk/mmcblk0/queue"
+for n in dirty_bytes dirty_background_bytes compaction_proactiveness laptop_mode block_dump; do touch "$T/proc/sys/vm/$n"; done
+echo 0 > "$T/blk/sda/queue/rotational"; echo 1 > "$T/blk/sdb/queue/rotational"
+touch "$T/blk/sda/queue/nr_requests" "$T/blk/mmcblk0/queue/read_ahead_kb"
+sed -n '/^asb_apply_io_vm() {/,/^}/p' "$ROOT/runtime/profile_core.sh" \
+  | sed -e "s#/proc/sys#$T/proc/sys#g" -e "s#/dev/\.asb#$T/dev/.asb#g" > "$T/fn.sh"
+run() { ASB_PROFILE="$1" ASB_STOCK_PROFILE="${3:-0}" ASB_SYS_BLOCK="$T/blk" sh -c '
+  sysctlw() { echo "$1=$2"; }
+  writef_retry() { case "$1" in "$T"/blk/*) echo "${1#$T/blk/}=$2" ;; *) echo "${1##*/}=$2" ;; esac; }
+  . "$1"; asb_apply_io_vm $2' x "$T/fn.sh" "${2:-}" | tr '\n' ' '; }
+export T
+o="$(run battery)"
+for w in vm.dirty_bytes=134217728 vm.dirty_background_bytes=33554432 vm.compaction_proactiveness=20 vm.laptop_mode=5 \
+         block_dump=0 sda/queue/read_ahead_kb=64 sda/queue/nr_requests=64 mmcblk0/queue/read_ahead_kb=64; do
+  case " $o" in *" $w "*) ;; *) f "battery missing $w: $o" ;; esac
+done
+case "$o" in *sdb/*) f "rotational disk tuned: $o" ;; esac
+o="$(run performance)"
+for w in vm.dirty_bytes=33554432 vm.compaction_proactiveness=0 vm.laptop_mode=0 sda/queue/read_ahead_kb=512 sda/queue/nr_requests=256; do
+  case " $o" in *" $w "*) ;; *) f "performance missing $w: $o" ;; esac
+done
+o="$(run balanced)"
+for w in vm.dirty_bytes=67108864 vm.compaction_proactiveness=10 vm.laptop_mode=0 sda/queue/read_ahead_kb=128; do
+  case " $o" in *" $w "*) ;; *) f "balanced missing $w: $o" ;; esac
+done
+[ "$(run smart)" = "vm.compaction_proactiveness=10 " ] || f "smart: only compaction (the tuner owns the rest, never compaction): $(run smart)"
+[ -z "$(run smart io)" ] || f "smart queues written (the tuner owns them): $(run smart io)"
+[ -z "$(run balanced '' 1)" ] || f "stock written"
+case "$(run battery io)" in *vm.*) f "io part wrote vm keys" ;; esac
+case "$(run battery vm)" in *queue/*) f "vm part wrote queues" ;; esac
+touch "$T/dev/.asb/camera_guard"
+o="$(run battery)"
+case "$o" in *dirty*) f "dirty limits written under the camera guard: $o" ;; esac
+case "$o" in *compaction*) ;; *) f "camera guard blocked more than writeback: $o" ;; esac
+S="$ROOT/service.sh"
+sed -n '/^apply_vm() {/,/^}/p' "$S" | grep -q '^  asb_apply_io_vm vm$' || f "boot apply_vm does not use the owner"
+sed -n '/^apply_vm() {/,/^}/p' "$S" | grep -v '^ *#' | grep -q 'dirty_bytes\|compaction_proactiveness\|laptop_mode' && f "apply_vm still writes them itself"
+sed -n '/^tune_io_queues() {/,/^}/p' "$S" | grep -q '^  asb_apply_io_vm io$' || f "tune_io_queues does not use the owner"
+sed -n '/^tune_io_queues() {/,/^}/p' "$S" | grep -v '^ *#' | grep -q 'read_ahead_kb\|nr_requests' && f "tune_io_queues still writes queue depth itself"
+sed -n '/^asb_apply_vm() {/,/^}/p' "$ROOT/runtime/profile_core.sh" | grep -q '^  asb_apply_io_vm$' || f "a switch does not apply io/vm"
+[ "$fail" = 0 ] && echo "PASS io/vm: writeback, compaction, laptop_mode and queues follow manual switches from one owner"
+exit "$fail"
+)
+
+t_smart_wmark_respects_sleep_hold() (
+# test65 CONFLICTS-03: the Smart tuner holds the sleep watermark with the screen off and keeps
+# the screen-on value in wmark_restore; a profile re-apply wrote the profile value over the hold.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL wmark hold: $*" >&2; fail=1; }
+mkdir -p "$T/proc/sys/vm" "$T/dev/.asb"; touch "$T/proc/sys/vm/watermark_scale_factor"
+sed -n '/^asb_apply_vm() {/,/^}/p' "$ROOT/runtime/profile_core.sh" \
+  | sed -e "s#/proc/sys#$T/proc/sys#g" -e "s#/dev/\.asb#$T/dev/.asb#g" > "$T/fn.sh"
+run() { ASB_PROFILE="$1" ASB_WMARK_RESTORE="$T/wmark_restore" VM_WMARK=30 sh -c '
+  sysctlw() { echo "$1=$2"; }
+  writef_retry() { :; }
+  asb_feature_enabled() { return 0; }
+  asb_apply_io_vm() { :; }
+  . "$1"; asb_apply_vm' x "$T/fn.sh"; }
+echo 50 > "$T/wmark_restore"
+run smart | grep -q watermark_scale_factor && f "smart re-apply broke the sleep hold"
+[ "$(cat "$T/wmark_restore")" = 30 ] || f "screen-on value not updated in wmark_restore"
+echo 50 > "$T/wmark_restore"
+run balanced | grep -q '^vm.watermark_scale_factor=30$' || f "manual profile lost its watermark"
+[ "$(cat "$T/wmark_restore")" = 50 ] || f "manual profile touched the Smart restore file"
+rm -f "$T/wmark_restore"
+run smart | grep -q '^vm.watermark_scale_factor=30$' || f "smart without a hold lost its watermark"
+[ "$fail" = 0 ] && echo "PASS wmark hold: Smart re-apply updates the saved value instead of undoing the sleep hold"
+exit "$fail"
+)
+
+t_lpm_keepalive_not_overwritten() (
+# test65 CONFLICTS-04: LPM night/save/fast stretch tcp_keepalive_time until their next
+# transition; a profile apply wrote the profile value straight over it.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL lpm keepalive: $*" >&2; fail=1; }
+sed -n '/^asb_apply_net() {/,/^}/p' "$ROOT/runtime/profile_core.sh" > "$T/fn.sh"
+run() { ASB_LPM_MODE_FILE="$T/lpm_mode" NET_TCP_KEEPIDLE=600 sh -c '
+  sysctlw() { echo "$1=$2"; }
+  asb_feature_enabled() { return 0; }
+  . "$1"; asb_apply_net' x "$T/fn.sh" 2>&1; }
+for m in night save fast; do
+  echo "$m|handover=0|active=0" > "$T/lpm_mode"
+  run | grep -q tcp_keepalive_time && f "$m keepalive overwritten"
+done
+echo "normal|handover=0|active=0" > "$T/lpm_mode"
+run | grep -q '^net.ipv4.tcp_keepalive_time=600$' || f "normal mode lost the profile keepalive"
+rm -f "$T/lpm_mode"
+run | grep -q '^net.ipv4.tcp_keepalive_time=600$' || f "no LPM state lost the profile keepalive"
+grep -q 'night|save|fast) : ;; \*) sysctlw net.ipv4.tcp_keepalive_time' "$ROOT/service.sh" || f "service.sh apply_net still overwrites the LPM keepalive"
+grep -q 'net.ipv4.tcp_keepalive_time "$_kan"' "$ROOT/runtime/asb_lpm.sh" || f "LPM no longer owns the night keepalive"
+[ "$fail" = 0 ] && echo "PASS lpm keepalive: profile applies leave the LPM keepalive alone"
+exit "$fail"
+)
+
+t_bt_stable_wins_over_scan_rung4() (
+# test65 CONFLICTS-05: bt_link_stability=stable switches Wi-Fi scan throttling on; rung 4 then
+# switched it off again in the same run. The more specific request wins.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL bt vs rung4: $*" >&2; fail=1; }
+mkdir -p "$T/m/config" "$T/bin" "$T/s"
+cp "$ROOT/runtime/asb_net_apply.sh" "$T/m/"
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+case "$1" in get) cat "$FAKE/s/$2.$3" 2>/dev/null || echo null ;; put) printf '%s\n' "$4" > "$FAKE/s/$2.$3" ;; esac
+X
+chmod +x "$T/bin/settings"
+run() { printf 'bt_link_stability=%s\nwifi_scan_throttle=4\n' "$1" > "$T/m/config/governor.conf"; rm -f "$T/s/"*
+  PATH="$T/bin:$PATH" FAKE="$T" MODDIR="$T/m" ASB_NET_RESULT="$T/res" ASB_AA_DIR="$T/aa" sh "$T/m/asb_net_apply.sh" >/dev/null 2>&1
+  cat "$T/s/global.wifi_scan_throttle_enabled" 2>/dev/null; }
+[ "$(run stable)" = 1 ] || f "stable + rung 4 ended unthrottled"
+[ "$(cat "$T/s/global.wifi_scan_interval_ms" 2>/dev/null)" = 300000 ] || f "stable + rung 4 interval not 5 min"
+[ "$(run off)" = 0 ] || f "rung 4 without stable is not unthrottled"
+[ "$fail" = 0 ] && echo "PASS bt vs rung4: bt_link_stability=stable keeps scan throttling on over rung 4"
+exit "$fail"
+)
+
+t_walt_ravg_shell_yields_to_governor() (
+# test65 CONFLICTS-06: with the native governor alive it owns the WALT window and idle_enough
+# (asb_writer.h); the profile pass wrote its own value in between - a write war.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+_pid=""; T="$(mktemp -d)"; trap 'kill "$_pid" 2>/dev/null; rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL walt yield: $*" >&2; fail=1; }
+mkdir -p "$T/proc/sys/walt" "$T/dev/.asb"
+for n in sched_ravg_window_nr_ticks sched_idle_enough sched_idle_enough_clust sched_cluster_util_thres_pct; do touch "$T/proc/sys/walt/$n"; done
+{ sed -n '/^asb_profile_gov_alive() {/,/^}/p' "$ROOT/runtime/profile_core.sh"
+  sed -n '/^asb_apply_walt() {/,/^}/p' "$ROOT/runtime/profile_core.sh"; } \
+  | sed -e "s#/proc/sys#$T/proc/sys#g" -e "s#/dev/\.asb#$T/dev/.asb#g" > "$T/fn.sh"
+/bin/sleep 30 & _pid=$!
+run() { ASB_GOV_PIDFILE="$T/gov.pid" RAVG_TICKS=2 WALT_IDLE=30 WALT_IDLE_CLUST=30 WALT_CLUSTER=40 sh -c '
+  writef_retry() { echo "${1##*/}=$2"; }
+  asb_feature_enabled() { return 0; }
+  . "$1"; asb_apply_walt' x "$T/fn.sh" | tr '\n' ' '; }
+echo "$_pid" > "$T/gov.pid"
+o="$(run)"
+case " $o" in *ravg*|*" sched_idle_enough="*) f "shell wrote governor-owned nodes beside a live governor: $o" ;; esac
+case " $o" in *" sched_idle_enough_clust=30 "*) ;; *) f "clust idle_enough (not governor-owned) skipped beside a live governor: $o" ;; esac
+case "$o" in *sched_cluster_util_thres_pct=40*) ;; *) f "other WALT knobs lost: $o" ;; esac
+kill "$_pid" 2>/dev/null; wait "$_pid" 2>/dev/null
+o="$(run)"
+for w in sched_ravg_window_nr_ticks=2 sched_idle_enough=30 sched_idle_enough_clust=30; do
+  case " $o" in *" $w "*) ;; *) f "no-governor fallback missing $w: $o" ;; esac
+done
+rm -f "$T/gov.pid"
+case "$(run)" in *sched_ravg_window_nr_ticks=2*) ;; *) f "no pidfile did not fall back" ;; esac
+[ "$fail" = 0 ] && echo "PASS walt yield: profile pass leaves the WALT window to a live governor"
+exit "$fail"
+)
+
+t_netstats_poll_follows_profile() (
+# test65 CONFLICTS-07: network_stats_poll_interval was written once at boot; a manual switch
+# into or out of Battery kept the old interval until the next boot.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL netstats poll: $*" >&2; fail=1; }
+sed -n '/^asb_apply_netstats_poll() {/,/^}/p' "$ROOT/runtime/profile_core.sh" > "$T/fn.sh"
+run() { ASB_PROFILE="$1" ASB_STOCK_PROFILE="${2:-0}" ASB_GOV_STATE="$T/state" sh -c '
+  has() { return 0; }
+  asb_feature_enabled() { return 0; }
+  asb_settings_put() { echo "$*"; }
+  . "$1"; asb_apply_netstats_poll' x "$T/fn.sh"; }
+[ "$(run battery)" = 'global network_stats_poll_interval 7200000' ] || f "battery: $(run battery)"
+[ "$(run balanced)" = 'global network_stats_poll_interval 1800000' ] || f "balanced: $(run balanced)"
+echo smart_alpha_battery=850 > "$T/state"
+[ "$(run smart)" = 'global network_stats_poll_interval 7200000' ] || f "smart battery-leaning: $(run smart)"
+echo smart_alpha_battery=400 > "$T/state"
+[ "$(run smart)" = 'global network_stats_poll_interval 1800000' ] || f "smart neutral: $(run smart)"
+[ -z "$(run battery 1)" ] || f "stock written"
+grep -q 'command -v asb_apply_netstats_poll >/dev/null 2>&1 && asb_feature_enabled VM && asb_apply_netstats_poll' "$ROOT/apply_profile.sh" \
+  || f "profile worker does not re-apply the poll interval"
+sed -n '/^apply_network_stats_poll() {/,/^}/p' "$ROOT/service.sh" | grep -q '^  asb_apply_netstats_poll$' || f "boot path lost the shared owner"
+[ "$fail" = 0 ] && echo "PASS netstats poll: interval follows every profile switch"
+exit "$fail"
+)
+
+t_wifi_scan_interval_info_verdict() (
+# test65 SUBSYS-8: the scan verdict read back the interval key too, but no framework consumer
+# of wifi_scan_interval_ms is confirmed. The boolean is the verdict; the interval is INFO.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL scan interval verdict: $*" >&2; fail=1; }
+mkdir -p "$T/m/config" "$T/bin" "$T/s"
+cp "$ROOT/runtime/asb_net_apply.sh" "$T/m/"
+printf 'wifi_scan_throttle=5\n' > "$T/m/config/governor.conf"
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+case "$1" in
+  get) cat "$FAKE/s/$2.$3" 2>/dev/null || echo null ;;
+  put) [ -f "$FAKE/refuse" ] && exit 0; printf '%s\n' "$4" > "$FAKE/s/$2.$3" ;;
+esac
+X
+chmod +x "$T/bin/settings"
+run() { PATH="$T/bin:$PATH" FAKE="$T" MODDIR="$T/m" ASB_NET_RESULT="$T/res" ASB_AA_DIR="$T/aa" sh "$T/m/asb_net_apply.sh" 2>/dev/null; }
+run >/dev/null
+grep -qx 'wifi_scan_throttle=ok' "$T/res" || f "boolean written but verdict not ok: $(cat "$T/res")"
+grep -qx 'wifi_scan_interval=info' "$T/res" || f "interval not reported as info: $(cat "$T/res")"
+rm -f "$T/res" "$T/s/"*; touch "$T/refuse"
+run >/dev/null
+grep -qx 'wifi_scan_throttle=failed' "$T/res" || f "refused boolean not failed: $(cat "$T/res")"
+grep -q 'wifi_scan_interval' "$T/res" && f "interval info claimed for a failed write"
+grep -q 'wifi_scan_interval_ms - interval key written; framework consumer not confirmed' "$ROOT/tools/asb_diag.sh" || f "asbdiag has no interval note"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "asbdiag copies differ"
+[ "$fail" = 0 ] && echo "PASS scan interval verdict: boolean is the verdict, interval reported as info"
+exit "$fail"
+)
+
+t_calls_2g_helper_error_reported() (
+# SUBSYS-5: one subs call per pass. A helper that answers result=error, dies silently or
+# prints garbage is reported (helper=error reason=..., result=helper_error) and logged;
+# sims=none / no_sim stay for the clean answer (no lines, exit 0) and nothing is written.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_calls_2g.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL calls 2g helper error: $*" >&2; exit 1; }
+mkdir -p "$T/d" "$T/mod/config" "$T/mod/bin"
+true > "$T/mod/bin/asb_btcodec.dex"
+printf 'net_calls_2g=1\n' > "$T/mod/config/governor.conf"
+cat > "$T/ap" <<'X'
+#!/bin/sh
+echo "$3" >> "$C2_CALLS"
+[ "$3" = subs ] || { echo "result=ok mask=0"; exit 0; }
+case "$C2_MODE" in
+  error) echo "result=error reason=SecurityException"; exit 1 ;;
+  silent) exit 134 ;;
+  garbage) echo "Aborted"; exit 1 ;;
+  clean) exit 0 ;;
+esac
+X
+chmod +x "$T/ap"
+run() { C2_MODE="$1" C2_CALLS="$T/calls" MODDIR="$T/mod" ASB_C2G_DIR="$T/d" ASB_C2G_APP_PROCESS="$T/ap" sh "$S" "$2"; }
+
+o="$(run error status)"
+printf '%s\n' "$o" | grep -qx 'helper=error reason=SecurityException' || fail "status error: $o"
+printf '%s\n' "$o" | grep -q 'sims=none\|helper=ok' && fail "error shown as ok/no SIM: $o"
+grep -q 'status: helper error (SecurityException)' "$T/d/calls_2g.log" || fail 'status error not logged'
+true > "$T/calls"
+[ "$(run error apply)" = "result=helper_error" ] || fail 'apply error result'
+[ "$(cat "$T/calls")" = subs ] || fail "apply went past a failed subs call: $(cat "$T/calls")"
+grep -q 'apply: helper error (SecurityException)' "$T/d/calls_2g.log" || fail 'apply error not logged'
+[ ! -e "$T/d/calls_2g.save" ] || fail 'save written after a helper error'
+
+run silent status | grep -qx 'helper=error reason=no_output' || fail 'silent helper status'
+[ "$(run silent apply)" = "result=helper_error" ] || fail 'silent helper apply'
+run garbage status | grep -qx 'helper=error reason=bad_output' || fail 'garbage helper status'
+
+o="$(run clean status)"
+printf '%s\n' "$o" | grep -qx 'helper=ok' || fail "clean status helper: $o"
+printf '%s\n' "$o" | grep -qx 'sims=none' || fail "clean status sims: $o"
+[ "$(run clean apply)" = "result=no_sim" ] || fail 'clean apply'
+true > "$T/calls"; run clean status >/dev/null
+[ "$(grep -c '^subs$' "$T/calls")" = 1 ] || fail 'status called subs more than once'
+echo "PASS calls 2g helper error: result=error / silent / garbage helper reported and logged, never shown as no SIM; clean empty answer still no_sim"
+)
+
+t_action_lte_light_not_parked() (
+# SUBSYS-9: with both LTE switches on, a hold owned by "5G only when needed" (reason=light)
+# is not reported by the screen-off line as "5G parked" or "5G NOT allowed"; a real
+# screen-off park still is.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL action lte light: $*" >&2; exit 1; }
+mkdir -p "$T/mod/runtime"
+awk '/^if \[ "\$\(_cfg net_screen_off_lte\)" = "1" \]; then$/ { on = 1 } on { print } on && /^fi$/ { exit }' "$ROOT/action.sh" > "$T/block.sh"
+grep -q 'T_N_LTE_PARKED' "$T/block.sh" || fail 'screen-off LTE block not found in action.sh'
+cat > "$T/mod/runtime/asb_lte_screenoff.sh" <<'X'
+#!/bin/sh
+case "$1" in
+  status) cat "$LTE_ST" ;;
+  nr) echo no ;;
+esac
+X
+run() {
+  printf '%s\n' "$1" > "$T/st"
+  LTE_ST="$T/st" MODDIR="$T/mod" sh -c '
+    _cfg() { echo 1; }
+    _f() { printf "$@"; echo; }
+    T_N_LTE_STOP=STOP T_N_LTE_PARKED=PARKED T_N_LTE_TIMER=TIMER T_N_LTE_NO5G=NO5G T_N_LTE_ALLOWED=ALLOWED
+    . "$1"' sh "$T/block.sh"
+}
+o="$(run 'applied=1
+reason=light')"
+printf '%s' "$o" | grep -q 'PARKED\|NO5G' && fail "light hold reported by the screen-off line: $o"
+o="$(run 'reason=light')"
+printf '%s' "$o" | grep -q 'PARKED\|NO5G' && fail "light hold without applied reported: $o"
+run 'applied=1
+reason=off' | grep -q PARKED || fail 'screen-off park no longer reported'
+run 'reason=none' | grep -q NO5G || fail 'no-5G check lost'
+echo "PASS action lte light: a light-mode LTE hold is not reported as a screen-off park"
+)
+
+t_boot_discover_runs_once() (
+# test65 LIFECYCLE-07: service.sh ran asb_discover / asb_synthesize_bounds / the envelope
+# synchronously before the governor and then again in a background subshell - the same
+# read-only probes twice per boot. One call site each; the retired prime-ceiling sed stays.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/service.sh"
+fail=0; f() { echo "FAIL boot discover once: $*" >&2; fail=1; }
+# Call sites outside function bodies (a function body starts at "name() {" and ends at "}").
+_sites() { awk -v pat="$1" '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = 1 } fn && /^}/ { fn = 0; next } !fn && !/^[[:space:]]*#/ && index($0, pat) { n++ } END { print n + 0 }' "$S"; }
+[ "$(_sites 'sh "$MODDIR/tools/asb_discover.sh"')" = 1 ] || f "asb_discover runs $(_sites 'sh "$MODDIR/tools/asb_discover.sh"') times"
+[ "$(_sites 'sh "$MODDIR/tools/asb_synthesize_bounds.sh"')" = 1 ] || f "asb_synthesize_bounds runs more than once"
+[ "$(_sites 'sh "$MODDIR/runtime/asb_active_efficiency_envelope.sh"')" = 1 ] || f "the envelope runs more than once"
+_dl="$(grep -n 'sh "$MODDIR/tools/asb_discover.sh"' "$S" | head -1 | cut -d: -f1)"
+_gl="$(grep -n '^ASB_DEFER_GOVERNOR_START=1' "$S" | head -1 | cut -d: -f1)"
+[ -n "$_dl" ] && [ -n "$_gl" ] && [ "$_dl" -lt "$_gl" ] || f "the remaining run is not the synchronous one before the governor"
+grep -q "sed -i '/^BALANCED_CPU_MAX_PRIME=/d; /^PERFORMANCE_CPU_MAX_PRIME=/d'" "$S" || f "retired prime ceilings no longer dropped"
+[ "$fail" = 0 ] && echo "PASS boot discover once: discover, bounds and envelope run once, before the governor; the prime-ceiling retirement stays"
+exit "$fail"
+)
+
+t_dsp_route_loop_audio_gated() (
+# test65 LIFECYCLE-08: the DSP route loop (dumpsys audio fallback once a minute) started with
+# the AUDIO feature off. Its first command is the AUDIO gate now; a DSP switched off at
+# runtime keeps the loop (the WebUI toggle relies on it), so no DSP or library gate is added.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/service.sh"
+fail=0; f() { echo "FAIL dsp route loop gate: $*" >&2; fail=1; }
+_first="$(awk '/^\($/ { open = NR; first = ""; next } open && first == "" && $0 !~ /^[[:space:]]*(#|$)/ { first = $0 } /^  _prev_route=""$/ && open { print first; exit }' "$S")"
+[ "$_first" = '  asb_feature_enabled AUDIO || exit 0' ] || f "first command of the route loop: '$_first'"
+_body="$(awk '/^\($/ { buf = ""; open = 1 } open { buf = buf $0 "\n" } /^\)/ && open { if (buf ~ /_prev_route=""/) { printf "%s", buf; exit } open = 0 }' "$S")"
+[ -n "$_body" ] || f "route loop not found"
+printf '%s\n' "$_body" | grep -q 'dsp_enable.*exit 0\|libasbdsp.*exit 0' && f "the loop exits on a runtime DSP switch or a library check"
+[ "$fail" = 0 ] && echo "PASS dsp route loop gate: no AUDIO feature, no route loop; the runtime DSP switch keeps it"
+exit "$fail"
+)
+
+t_lte_light_loop_wifi_slow_tick() (
+# test65 ENERGY-01: the "5G only when needed" watcher ticked every 10 s with a light record
+# even on Wi-Fi and read the rmnet counters every tick. On Wi-Fi it keeps the 30 s tick and
+# reads nothing; the first tick back on mobile only takes the baseline, then 10 s again.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL lte light wifi tick: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/st" "$T/mod/config"
+cat > "$T/bin/ip" <<'S'
+#!/bin/sh
+echo "1.1.1.1 via 10.0.0.1 dev $(cat "$ROUTEF") src 10.0.0.2 uid 0"
+S
+chmod +x "$T/bin/ip"
+printf 'net_lte_light=1\n' > "$T/mod/config/governor.conf"
+sed '/^case "\$1" in$/,$d' "$ROOT/runtime/asb_lte_screenoff.sh" > "$T/hdr.sh"
+for sh in sh bash; do
+  rm -f "$T/sleeps" "$T/reads"; echo wlan0 > "$T/route"
+  printf 'screen=1\n' > "$T/state"
+  printf '1|916481|light\n' > "$T/st/lte_screenoff.saved"
+  PATH="$T/bin:$PATH" T="$T" ROUTEF="$T/route" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_STATE_FILE="$T/state" \
+    ASB_EVN_CFG="$T/none" timeout 20 $sh -c '. "$T/hdr.sh"
+    _rmnet_kib() { echo "$(cat "$T/sleeps" 2>/dev/null | wc -l | tr -d " ")" >> "$T/reads"; echo 0; }
+    _light_tick() { echo tick >> "$T/reads"; }
+    sleep() { echo "$1" >> "$T/sleeps"; _n="$(wc -l < "$T/sleeps" | tr -d " ")"
+      case "$_n" in 2) echo rmnet_data0 > "$T/route" ;; 3) printf "screen=0\n" > "$T/state" ;; esac; }
+    do_light_loop' || f "$sh: loop did not end"
+  [ "$(tr '\n' ' ' < "$T/sleeps" 2>/dev/null)" = "30 30 10 " ] || f "$sh: ticks $(tr '\n' ' ' < "$T/sleeps" 2>/dev/null) (want Wi-Fi 30 30, then 10 once mobile was seen)"
+  [ "$(tr '\n' ' ' < "$T/reads" 2>/dev/null)" = "2 " ] || f "$sh: rmnet reads/ticks: $(tr '\n' ' ' < "$T/reads" 2>/dev/null) (want one baseline read after the switch, no tick)"
+done
+grep -q '^  _prev=0; _mob=0; _lowN=0' "$ROOT/runtime/asb_lte_screenoff.sh" || f "_mob not initialised before the loop"
+[ "$fail" = 0 ] && echo "PASS lte light wifi tick: Wi-Fi keeps the 30 s tick without rmnet reads; back on mobile one tick re-baselines, then 10 s"
+exit "$fail"
+)
+
+t_lte_nonr_mask_recheck_throttled() (
+# test65 SUBSYS-12: with "no 5G here" recorded as a SIM mask without NR, every screen-on asked
+# the modem again (settings + dumpsys isub + cmd phone). At most one recheck per 10 min now.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL lte nonr recheck: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/st" "$T/mod/config"
+for c in cmd dumpsys settings; do
+  printf '#!/bin/sh\necho "%s $*" >> "$CALLS"\n' "$c" > "$T/bin/$c"
+done
+printf 'case "$2" in get-allowed-network-types-for-users) echo 1011111110000000001 ;; esac\n' >> "$T/bin/cmd"
+printf 'echo 1\n' >> "$T/bin/settings"
+printf 'echo "id=1 simSlotIndex=0"\n' >> "$T/bin/dumpsys"
+chmod +x "$T/bin/"*
+printf 'net_lte_light=1\n' > "$T/mod/config/governor.conf"
+sed '/^case "\$1" in$/,$d' "$ROOT/runtime/asb_lte_screenoff.sh" > "$T/hdr.sh"
+run() { PATH="$T/bin:$PATH" T="$T" CALLS="$T/calls" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_EVN_CFG="$T/none" \
+  sh -c '. "$T/hdr.sh"; do_light_start'; }
+echo mask > "$T/st/lte_light.nonr"
+date +%s > "$T/st/lte_light.nonr.chk"
+run
+[ ! -s "$T/calls" ] || f "a fresh stamp still asked the modem: $(cat "$T/calls")"
+echo $(( $(date +%s) - 601 )) > "$T/st/lte_light.nonr.chk"
+run
+grep -q '^cmd phone get-allowed-network-types-for-users' "$T/calls" || f "a stale stamp did not recheck the mask"
+[ "$(grep -c '^cmd ' "$T/calls")" = 1 ] || f "more than one mask read: $(cat "$T/calls")"
+[ $(( $(date +%s) - $(cat "$T/st/lte_light.nonr.chk") )) -le 2 ] || f "stamp not renewed after the recheck"
+[ "$(cat "$T/st/lte_light.nonr")" = mask ] || f "the no-NR record went although the mask still has no NR"
+[ -f "$T/st/lte_light.pid" ] && f "the watcher started without NR"
+: > "$T/calls"; run
+[ ! -s "$T/calls" ] || f "the next screen-on rechecked again: $(cat "$T/calls")"
+grep -q 'rm -f "$NONR" "$NONR.chk" "$NRF"' "$ROOT/runtime/asb_lte_screenoff.sh" || f "stamp not removed with the record"
+[ "$fail" = 0 ] && echo "PASS lte nonr recheck: the no-5G mask is asked again at most every 10 min, a fresh stamp makes no binder call"
+exit "$fail"
+)
+
+t_wifi_fallback_slow_when_strong() (
+# test65 ENERGY-02: the weak-Wi-Fi watcher read governor.conf through grep pipelines several
+# times a pass, asked settings twice a pass and looked every 8 s even at a strong signal.
+# Config is a snapshot refreshed when the file changes, the settings answer lasts 60 s, the
+# screen answer one pass, and a link 15 dB above the leave level is looked at every 24 s.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL wifi slow when strong: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/mod/config" "$T/st" "$T/proc/net"
+printf '#!/bin/sh\necho "$*" >> "$CALLS"\ncase "$3" in airplane_mode_on) echo 0 ;; mobile_data) echo 1 ;; *) echo null ;; esac\n' > "$T/bin/settings"
+printf '#!/bin/sh\n[ "$1" = route ] && echo "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.9"\nexit 0\n' > "$T/bin/ip"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/svc"
+printf '#!/bin/sh\necho "dumpsys $*" >> "$CALLS"\n' > "$T/bin/dumpsys"
+chmod +x "$T/bin/"*
+printf 'radio_policy_enable=0\nnet_wifi_leave=weak\nnet_wifi_leave_dbm=-80\n' > "$T/mod/config/governor.conf"
+sed '/^case "\${1:-reconcile}" in/,$d' "$ROOT/runtime/asb_wifi_fallback.sh" > "$T/lib.sh"
+wl() { printf 'Inter-| sta-|   Quality        |   Discarded packets\n face | tus | link level noise |  nwid  crypt\n wlan0: 0000   50.  %s.  -256        0      0\n' "$1" > "$T/proc/net/wireless"; }
+pass() {   # one watch pass; prints the sleep it chose
+  rm -f "$T/sl"
+  printf 'state=MODERATE\nscreen=%s\n' "$1" > "$T/gov"
+  PATH="$T/bin:$PATH" T="$T" CALLS="$T/calls" MODDIR="$T/mod" ASB_WIFI_FALLBACK_STATE_DIR="$T/st" \
+    ASB_WIFI_FALLBACK_PROC_ROOT="$T/proc" ASB_GOV_STATE="$T/gov" ${2:-} sh -c '. "$T/lib.sh"
+    sleep() { echo "$1" > "$T/sl"; exit 0; }
+    _watch' >/dev/null 2>&1
+  cat "$T/sl" 2>/dev/null
+}
+wl -59; [ "$(pass 1)" = 24 ] || f "strong link (-59, leave -80): sleep $(cat "$T/sl" 2>/dev/null), want 24"
+wl -70; [ "$(pass 1)" = 8 ] || f "medium link (-70): sleep $(cat "$T/sl" 2>/dev/null), want 8"
+wl -59; [ "$(pass 1 'env ASB_WIFI_FALLBACK_INTERVAL_S=2')" = 2 ] || f "the interval override does not set the slow tick too"
+wl -59; [ "$(pass 0)" = 60 ] || f "screen off: sleep $(cat "$T/sl" 2>/dev/null), want 60"
+# One pass, two settings reads at most (airplane + mobile data); the screen answer is reused.
+: > "$T/calls"; wl -70; pass 1 >/dev/null
+[ "$(grep -c 'get global' "$T/calls")" -le 2 ] || f "settings asked more than twice in one pass: $(cat "$T/calls")"
+grep -q '^dumpsys power' "$T/calls" && f "the screen was asked through dumpsys although the governor state answers"
+# Snapshot: the cached answer for the three keys, the pipeline for any other key.
+_r="$(MODDIR="$T/mod" ASB_WIFI_FALLBACK_STATE_DIR="$T/st" T="$T" sh -c '. "$T/lib.sh"; _cfg_stamp="$T/st/stamp"; _cfg_refresh
+  printf "%s|%s|%s|" "$(_cfg net_wifi_leave)" "$(_cfg net_wifi_leave_dbm)" "$(_cfg radio_policy_enable)"
+  echo "  net_wifi_leave=unusable" > "$MODDIR/config/governor.conf"; echo other=7 >> "$MODDIR/config/governor.conf"
+  _cfg_refresh; printf "%s|%s|%s" "$(_cfg net_wifi_leave)" "$(_cfg net_wifi_leave_dbm)" "$(_cfg other)"')"
+[ "$_r" = "weak|-80|0|unusable||7" ] || f "snapshot answers: $_r"
+_r="$(MODDIR="$T/mod" ASB_WIFI_FALLBACK_STATE_DIR="$T/st" T="$T" sh -c '. "$T/lib.sh"
+  settings() { echo 1; }; _now() { echo 1000; }
+  _ma_rc=0; _ma_at=990; _mobile_allowed && printf stale || printf fresh
+  settings() { echo 5; }; _mobile_allowed && printf ",requeried" || printf ",kept"')"
+[ "$_r" = "fresh,kept" ] || f "mobile-data answer cache (only a no may be reused): $_r"
+grep -q '^_mobile_allowed || return 0$' "$ROOT/runtime/asb_wifi_fallback.sh" || grep -q '^  _mobile_allowed || return 0$' "$ROOT/runtime/asb_wifi_fallback.sh" || f "_try_release mobile guard changed"
+grep -q '^  _screen_on || return 0$' "$ROOT/runtime/asb_wifi_fallback.sh" || f "_try_release screen guard changed"
+[ "$fail" = 0 ] && echo "PASS wifi slow when strong: 24 s at 15 dB above the leave level, 8 s below, 60 s screen off; config snapshot, settings and screen answers reused"
+exit "$fail"
+)
+
+t_ltpo_video_audio_threads_probe() (
+# test65 ENERGY-03: on phones without readable PCM status, ltpo_video asked dumpsys audio (a
+# binder call into audioserver). The AudioOut-thread probe answers first; dumpsys stays the
+# fallback when the probe has no answer (_aa_mode empty).
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL ltpo video threads probe: $*" >&2; fail=1; }
+mkdir -p "$T/none"
+{ sed -n '/^_now() {/p' "$ROOT/runtime/asb_ltpo_video.sh"; sed -n '/^_audio_live() {/,/^}/p' "$ROOT/runtime/asb_ltpo_video.sh"; } > "$T/al.sh"
+for sh in sh bash; do
+  : > "$T/dumps"
+  _r="$(T="$T" $sh -c '. "$T/al.sh"; ASOUND="$T/none"
+    dumpsys() { echo x >> "$T/dumps"; echo "AudioPlaybackConfiguration piid:9 state:started"; }
+    asb_audio_sig() { [ "$ASB_AUDIO_ASOUND" = "$ASOUND" ] || echo BADROOT; _aa_mode=threads; _aa_sig="$NEXT"; }
+    NEXT=x; _audio_live && printf L || printf Q
+    NEXT=; _audio_live && printf L || printf Q
+    asb_audio_sig() { _aa_mode=; _aa_sig=; }
+    _audio_live && printf L || printf Q')"
+  [ "$_r" = LQL ] || f "$sh: answers $_r (want threads live, threads quiet, dumpsys fallback live)"
+  [ "$(wc -l < "$T/dumps" | tr -d ' ')" = 1 ] || f "$sh: dumpsys calls $(wc -l < "$T/dumps" | tr -d ' ') (want only the fallback one)"
+done
+grep -q '^\[ -r "$MODDIR/runtime/asb_audio_activity.sh" \] && \. "$MODDIR/runtime/asb_audio_activity.sh"$' "$ROOT/runtime/asb_ltpo_video.sh" || f "probe library not sourced"
+grep -q 'ASB_AUDIO_ASOUND="$ASOUND" asb_audio_sig' "$ROOT/runtime/asb_ltpo_video.sh" && f "VAR=value func form (mksh keeps it)"
+[ "$fail" = 0 ] && echo "PASS ltpo video threads probe: AudioOut threads answer without dumpsys; no answer falls back to dumpsys audio"
+exit "$fail"
+)
+
+t_ltpo_video_sf_backoff() (
+# test65 ENERGY-04: audio-only playback with the screen on dumped SurfaceFlinger every 30 s.
+# The interval doubles up to 240 s with no video; a touch brings it back to 30 s at most.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+V="$ROOT/runtime/asb_ltpo_video.sh"
+fail=0; f() { echo "FAIL ltpo video sf backoff: $*" >&2; fail=1; }
+grep -q 'if \[ -z "$_sf_pick" \]; then _nov=$((_nov \* 2)); \[ "$_nov" -gt 240 \] && _nov=240; else _nov=10; fi' "$V" || f "no doubling back-off capped at 240 s"
+grep -q '^      1) \[ "$_nov" -gt 30 \] && _nov=30; sleep 1; continue ;;$' "$V" || f "touch branch does not clamp to 30 s"
+grep -q '_audio_live || { _sf_ts=0; _nov=10; sleep 5; continue; }' "$V" || f "audio stop no longer resets the interval"
+_s="$(sh -c '_nov=10; for i in 1 2 3 4 5 6 7; do _sf_pick=""; if [ -z "$_sf_pick" ]; then _nov=$((_nov * 2)); [ "$_nov" -gt 240 ] && _nov=240; else _nov=10; fi; printf "%s " "$_nov"; done')"
+[ "$_s" = "20 40 80 160 240 240 240 " ] || f "back-off sequence: $_s"
+[ "$fail" = 0 ] && echo "PASS ltpo video sf backoff: SurfaceFlinger looks back off 20..240 s under audio only, a touch clamps to 30 s"
+exit "$fail"
+)
+
+t_ltpo_touch_step_half_second() (
+# test65 ENERGY-05: the touch controller looked every 0.2 s during a continuous touch (five
+# getevent starts a second). 0.5 s now, getevent quiet (-q), still under timeout everywhere.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+L="$ROOT/runtime/asb_ltpo_touch.sh"
+fail=0; f() { echo "FAIL ltpo touch step: $*" >&2; fail=1; }
+grep -q '^SLEEP_STEP=0.5$' "$L" || f "SLEEP_STEP is not 0.5"
+grep -q '^sleep 0.01 2>/dev/null || SLEEP_STEP=1$' "$L" || f "integer sleep fallback lost"
+grep -q 'timeout "$1" getevent -qc 1 "$DEV"' "$L" || f "timed wait no longer quiet/timed"
+grep -q 'getevent -c 1' "$L" && f "a non-quiet getevent remains"
+_w="$(awk '/^_wait_event\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$L")"
+printf '%s\n' "$_w" | grep -q 'timeout "$1" getevent' || f "_wait_event lost its timeout"
+# Every caller with a bounded wait passes the bound.
+grep -E '_wait_event( |$)' "$L" | grep -v '^_wait_event()' | grep -qv '_wait_event "' && f "a _wait_event call without a timeout: $(grep -E '_wait_event( |$)' "$L" | grep -v '^_wait_event()' | grep -v '_wait_event "')"
+[ "$fail" = 0 ] && echo "PASS ltpo touch step: 0.5 s between looks, quiet getevent under timeout, integer fallback kept"
+exit "$fail"
+)
+
+t_watchers_screen_off_60s() (
+# test65 ENERGY-06: with the screen off ltpo_video looked every 10 s and wifi_fallback every
+# 30 s although neither can act then. A minute now; the release window path is unchanged.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+V="$ROOT/runtime/asb_ltpo_video.sh"; W="$ROOT/runtime/asb_wifi_fallback.sh"
+fail=0; f() { echo "FAIL watchers screen off: $*" >&2; fail=1; }
+grep -q '^    _screen_on || { sleep 60; continue; }$' "$V" || f "ltpo_video screen-off sleep is not 60 s"
+grep -q '^OFF_INTERVAL_S=60$' "$W" || f "no OFF_INTERVAL_S=60"
+grep -q '^IDLE_INTERVAL_S=30$' "$W" || f "IDLE_INTERVAL_S changed"
+grep -q '^_valid_seconds "$_raw_idle" 1 300 && OFF_INTERVAL_S="$_raw_idle"$' "$W" || f "idle override does not cover the screen-off interval"
+awk '/if \[ ! -f "\$ACTION" \] && ! _screen_on; then/ { f = 1; next } f { print; exit }' "$W" | grep -q 'sleep "$OFF_INTERVAL_S"' || f "screen-off branch does not sleep OFF_INTERVAL_S"
+[ "$(grep -c 'OFF_INTERVAL_S' "$W")" = 3 ] || f "OFF_INTERVAL_S used outside the screen-off branch"
+[ "$fail" = 0 ] && echo "PASS watchers screen off: ltpo_video and wifi_fallback look once a minute with the screen off"
+exit "$fail"
+)
+
+t_ltpo_video_covered_by_touch_idle() (
+# test65 SUBSYS-3: with touch idle on (ltpo_force=1, its watcher alive) and no panel mode
+# below ltpo_idle_rate, ltpo_video could never lower further - it is not started then. The
+# watcher reads the panel modes once per run (one dumpsys display).
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"
+fail=0; f() { echo "FAIL ltpo video covered: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/d" "$T/snd/card0/pcm0p/sub0" "$T/bl/panel0"
+cp "$ROOT/runtime/asb_ltpo_video.sh" "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+echo 900 > "$T/bl/panel0/brightness"
+echo "state: RUNNING" > "$T/snd/card0/pcm0p/sub0/status"
+printf 'screen=1\nstate=MODERATE\n' > "$T/rstate"
+echo 120.0 > "$T/peak"
+modes() { : > "$T/disp"; for m in "$@"; do echo "      DisplayMode{id=$m, width=1, height=1, peakRefreshRate=$m.0, vsyncRate=$m.0, group=0}" >> "$T/disp"; done; }
+cat > "$T/bin/dumpsys" <<'S'
+#!/bin/sh
+echo "$1" >> "$CALLS"
+case "$1" in
+  display) cat "$DISP" ;;
+  SurfaceFlinger) echo ' x#1 requestedFrameRate: {30.00 Hz FrameRateCompatibility::ExactOrMultiple FrameRateCategory::Default} pid=1 uid=1 z=0' ;;
+esac
+S
+cat > "$T/bin/settings" <<'S'
+#!/bin/sh
+case "$1" in get) cat "$PEAK" ;; put) echo "$4" > "$PEAK" ;; delete) rm -f "$PEAK" ;; esac
+S
+cat > "$T/bin/getevent" <<'S'
+#!/bin/sh
+if [ "$1" = -pl ]; then echo "add device 1: /dev/input/event9"; echo "    ABS (0003): ABS_MT_POSITION_X : value 0"; exit 0; fi
+while [ ! -f "$TOUCH" ]; do sleep 0.1; done
+exit 0
+S
+printf '#!/bin/sh\necho 1\n' > "$T/bin/getprop"
+chmod +x "$T/bin/"*
+sleep 60 & _tp=$!
+echo "$_tp" > "$T/d/ltpo_touch.pid"
+export PATH="$T/bin:$PATH" PEAK="$T/peak" TOUCH="$T/touch" MODDIR="$T/mod" CALLS="$T/calls" DISP="$T/disp" \
+  ASB_LTPO_STATE_DIR="$T/d" ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_ASOUND="$T/snd" ASB_LTPO_BACKLIGHT="$T/bl" ASB_LTPO_QUIET_S=1
+V="$T/mod/runtime/asb_ltpo_video.sh"
+cleanup() { echo ltpo_video=0 > "$T/mod/config/governor.conf"; sh "$V" stop >/dev/null 2>&1; touch "$T/touch"; kill "$_tp" 2>/dev/null; sleep 0.3; rm -rf "$T"; }
+trap cleanup EXIT
+printf 'ltpo_video=1\nltpo_force=1\nltpo_idle_rate=60\n' > "$T/mod/config/governor.conf"
+modes 60 90 120
+sh "$V" reconcile; sleep 0.5
+[ -f "$T/d/ltpo_video.pid" ] && f "watcher started although touch idle covers it (modes 60/90/120, idle 60)"
+[ -f "$T/d/ltpo_video.covered" ] || f "covered state not recorded"
+grep -q 'covered by touch idle - watcher not started' "$T/d/ltpo_video.log" 2>/dev/null || f "not logged"
+sh "$V" status | grep -q '^state=covered ' || f "status: $(sh "$V" status)"
+# Touch idle not running: the watcher starts.
+kill "$_tp" 2>/dev/null; wait "$_tp" 2>/dev/null
+sh "$V" reconcile; sleep 0.5
+[ -f "$T/d/ltpo_video.pid" ] || f "watcher not started with touch idle down"
+echo ltpo_video=0 > "$T/mod/config/governor.conf"; sh "$V" reconcile; sleep 0.5
+# A mode below the idle rate (24 Hz): touch idle cannot reach it, the watcher runs.
+sleep 60 & _tp=$!; echo "$_tp" > "$T/d/ltpo_touch.pid"
+printf 'ltpo_video=1\nltpo_force=1\nltpo_idle_rate=60\n' > "$T/mod/config/governor.conf"
+modes 24 60 120
+: > "$T/calls"
+sh "$V" reconcile
+_w=0; while [ ! -f "$T/d/ltpo_video.lowered" ] && [ "$_w" -lt 60 ]; do sleep 0.1; _w=$((_w + 1)); done
+[ -f "$T/d/ltpo_video.pid" ] || f "watcher not started with a 24 Hz mode"
+[ -f "$T/d/ltpo_video.covered" ] && f "covered state kept after the watcher started"
+sleep 2
+echo ltpo_video=0 > "$T/mod/config/governor.conf"; sh "$V" reconcile
+# reconcile's own coverage look + the watcher's one read per run.
+[ "$(grep -c '^display$' "$T/calls")" = 2 ] || f "dumpsys display calls: $(grep -c '^display$' "$T/calls") (want 1 reconcile + 1 watcher)"
+grep -q '^      \[ -n "$_mc" \] || _mc="$(_modes)"$' "$ROOT/runtime/asb_ltpo_video.sh" || f "an empty first panel-mode read is never retried"
+[ "$fail" = 0 ] && echo "PASS ltpo video covered: touch idle with no mode below its rate keeps the watcher out; a lower mode or no touch idle starts it; one dumpsys display per run"
 exit "$fail"
 )
 

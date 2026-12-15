@@ -38,7 +38,7 @@ X="$D/exp"
 LAB="${ASB_EVO_LAB:-/dev/.asb/smart_lab.txt}"
 SAFE="${ASB_EVO_SAFE:-/dev/.asb/safe_mode}"
 PIN="${ASB_EXEC_PIN:-/dev/.asb/evo_pin}"
-OWNER_OUT="${ASB_EXEC_OWNER_OUT:-/dev/.asb/evo_lab.txt}"
+OWNER_OUT="${ASB_EXEC_OWNER_OUT:-$D/evo_lab.txt}"
 ASB_BIN="${ASB_EXEC_BIN:-$MODDIR/bin/asb}"
 XPOL="${ASB_EXEC_POLICY:-$MODDIR/runtime/asb_evolution_exec.policy}"
 EVAL="${ASB_EXEC_EVAL:-$MODDIR/runtime/asb_evolution.sh}"
@@ -584,7 +584,7 @@ _sync() {
     _set restore_state unverified restore_src crash_in_challenger_window exp_state held last_reason restore_unverified
     _note verdict "exp=$_e;verdict=restore_unverified;why=crash_in_challenger_window;advice=reboot" >/dev/null; return 0
   elif [ -n "$OWNER" ] && [ "$(_ow active)" = 0 ] && [ "$(_ow rp_pending)" = 0 ] && [ "$(_ow exp)" = - ] && \
-       { [ "$_rel" = interrupted_by_reboot ] || case "$_rel" in interrupted:*) true ;; *) false ;; esac; }; then
+       { [ "$_rel" = interrupted_by_reboot ] || [ "${_REBOOT:-0}" = 1 ] || case "$_rel" in interrupted:*) true ;; *) false ;; esac; }; then
     # After a restart or a reboot the owner that ran it is gone; the new one holds no
     # experiment (its own statement), so no challenger of this run is in force. Bus caps it
     # holds now are the lab's own knobs, not this run's.
@@ -671,32 +671,31 @@ _finish_kind() {  # how why
 
 # Evolution plan E14: an A/A a reboot cut short goes on where it stopped instead of being judged
 # "inconclusive" on the windows it had - it changes nothing (the champion against itself), so
-# continuing it is safe. The same run (same id, same deadline), from its next window, at most
-# three times, only when the governor answers, is idle and is on the run's own generation. A
-# run with a challenger is never resumed: its restore proof comes first.
+# continuing it is safe. The same run (same id, same deadline), from its next window, only when
+# the governor answers, is idle and is on the run's own generation. A run with a challenger is
+# never resumed: its restore proof comes first. V66 test65 (field: 3-5 reboots a day, mostly
+# updates, and a hot phone right after boot): an A/A of the free champion writes nothing to the
+# bus, so it has no resume cap and no thermal refusal - the owner itself opens no window while
+# hot. Any other A/A keeps both. A run the owner ended for good before the reboot is not resumed.
 _resumable() {
   [ "$(_get exp_kind)" = aa ] && [ "$(_get exp_state)" = aa_running ] || return 1
   [ ! -e "$SAFE" ] && [ "$GEN_OK" = 1 ] && [ "$(_get exp_gen)" = "$GEN" ] || return 1
   [ "${XP_OK:-0}" = 1 ] || return 1
-  [ "$(_get exp_resumes | tr -cd '0-9')" -ge 3 ] 2>/dev/null && return 1
+  grep -q "^rel[|]$(_get exp_id)[|]" "$WIN" 2>/dev/null && return 1
+  _free=0; [ "$(_get exp_champ)" = 0 ] && [ "$(_get exp_arm)" = 0 ] && _free=1
+  [ "$_free" = 0 ] && [ "$(_get exp_resumes | tr -cd '0-9')" -ge 3 ] 2>/dev/null && return 1
   _st="$(_get exp_started | tr -cd '0-9')"; [ -n "$_st" ] || return 1
   [ $(( _st + ${XP_ttl_h:-36} * 3600 - $(_now) )) -gt 2400 ] || return 1
   [ -n "$OWNER" ] && [ "$(_ow active)" = 0 ] && [ "$(_ow exp)" = - ] || return 1
-  [ "$(sed -n 's/^thermal=//p' "$GSTATE" 2>/dev/null | head -n 1)" = 1 ] && return 1
+  [ "$_free" = 0 ] && [ "$(sed -n 's/^thermal=//p' "$GSTATE" 2>/dev/null | head -n 1)" = 1 ] && return 1
   return 0
 }
 _resume() {
   _e="$(_get exp_id)"; _r=$(( $(_get exp_resumes | tr -cd '0-9' | grep . || echo 0) + 1 ))
   _st="$(_get exp_started | tr -cd '0-9')"
   _i0="$(awk -F'|' -v x="$_e" '$1 == "win" && $2 == x && $6 == "kept" && $3 + 1 > m { m = $3 + 1 } END { print m + 0 }' "$WIN" 2>/dev/null)"
-  # The old governor's account of its release is history now: kept, renamed, never read as
-  # this run's end.
-  if [ -s "$WIN" ]; then
-    awk -F'|' -v x="$_e" 'BEGIN { OFS = "|" } $2 == x && ($1 == "rel" || $1 == "ref" || $1 == "rp" || $1 == "done") { $1 = "was_" $1 } { print }' "$WIN" > "$WIN.t" 2>/dev/null \
-      && mv -f "$WIN.t" "$WIN"
-  fi
   if ! _write_pin "$_e" run "$(_get exp_plan)" "$(_get exp_arm)" "$(_get exp_champ)" $(( _st + ${XP_ttl_h:-36} * 3600 )) "$_i0"; then
-    _note recover "exp=$_e;why=reboot" >/dev/null; _sync; return 0
+    rm -f "$OWNER_OUT" 2>/dev/null; _note recover "exp=$_e;why=reboot" >/dev/null; _sync; return 0
   fi
   _set exp_resumes "$_r" last_reason resumed_after_reboot
   _note recover "exp=$_e;why=reboot;resumed=$_r;idx0=$_i0" >/dev/null
@@ -758,7 +757,7 @@ _progress() {
   awk -F'|' -v x="$_pe" -v n="${#_pp_plan}" '
     $1 == "acc" && $2 == x { st = $8 }
     $1 == "win" && $2 == x {
-      w++; last = $6; lts = $20
+      w++; last = $6; lts = $20; ldur = $7
       if ($6 == "kept") { k++; if ($4 == "A" || $4 == "a") ka++; else kb++ }
       else if ($6 == "short") sh++
       else { rj++; r[$6]++ }
@@ -766,8 +765,8 @@ _progress() {
     END {
       rs = ""; for (q in r) rs = rs (rs == "" ? "" : ",") q ":" r[q]
       pr = (ka < kb ? ka : kb); if (kb == 0) pr = int(ka / 2)
-      printf "x_prog_n=%d\nx_prog_kept=%d\nx_prog_short=%d\nx_prog_rejected=%d\nx_prog_reasons=%s\nx_prog_pairs=%d\nx_prog_last=%s\nx_prog_last_ts=%s\nx_prog_started=%s\n",
-        n, k, sh, rj, (rs == "" ? "-" : rs), pr, (last == "" ? "-" : last), (lts == "" ? "-" : lts), (st == "" ? "-" : st)
+      printf "x_prog_n=%d\nx_prog_kept=%d\nx_prog_short=%d\nx_prog_rejected=%d\nx_prog_reasons=%s\nx_prog_pairs=%d\nx_prog_last=%s\nx_prog_last_ts=%s\nx_prog_started=%s\nx_prog_last_dur=%s\n",
+        n, k, sh, rj, (rs == "" ? "-" : rs), pr, (last == "" ? "-" : last), (lts == "" ? "-" : lts), (st == "" ? "-" : st), (ldur == "" ? "-" : ldur)
     }' "$WIN" 2>/dev/null
 }
 _live_pairs() {  # kind: live pairs of the running experiment of this kind, else nothing
@@ -1012,14 +1011,26 @@ case "${1:-status}" in
     _action_prelude
     _gate canary; echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1 ;;
   recover)
-    # From the boot waiter: a request from before this boot is gone (tmpfs) or stale; a run
-    # that was in progress is recorded as interrupted, never resumed.
+    # From the boot waiter: a request from before this boot is gone (tmpfs) or stale; an A/A
+    # that was in progress goes on (E14), any other run is recorded as interrupted.
     _xlock recover || _busy; _snap_drop
     _xpolicy; _evaluator; _owner; _passport; _gen
     rm -f "$PIN" "$PIN.t" 2>/dev/null
     case "$(_get exp_state)" in aa_running|experiment_A|experiment_B|holdout_running|restoring)
+      _e="$(_get exp_id)"; _REBOOT=1
+      # V66 test65: the old governor's account (on /data now) comes in first, so windows kept
+      # before the reboot count; this boot's owner starts its own. Its stop at shutdown (or no
+      # end at all) is not this run's end: kept, renamed, never read as one.
+      if [ -s "$OWNER_OUT" ]; then _import "$_e"; true > "$OWNER_OUT"; fi
+      case "$(grep -m1 "^rel|$_e|" "$WIN" 2>/dev/null | cut -d'|' -f3)" in ''|governor_stop)
+        [ -s "$WIN" ] && awk -F'|' -v x="$_e" 'BEGIN { OFS = "|" } $2 == x && ($1 == "rel" || $1 == "ref" || $1 == "rp" || $1 == "done") { $1 = "was_" $1 } { print }' "$WIN" > "$WIN.t" 2>/dev/null \
+          && mv -f "$WIN.t" "$WIN" ;; esac
       if _resumable; then _resume
-      else _note recover "exp=$(_get exp_id);why=reboot" >/dev/null; _sync; fi ;; esac
+      elif [ "${2:-}" != final ] && [ ! -e "$SAFE" ] && [ "$(_get exp_kind)" = aa ] && [ "$(_get exp_state)" = aa_running ] && { [ "$GEN_OK" != 1 ] || [ -z "$OWNER" ]; }; then
+        # Right after boot the lab, its bus probe or the governor may not be up yet: the boot
+        # waiter asks again (the run stays as it is, the account stays readable); "final" decides.
+        echo 'reason=owner_not_ready'
+      else rm -f "$OWNER_OUT" 2>/dev/null; _note recover "exp=$_e;why=reboot" >/dev/null; _sync; fi ;; esac
     echo "result=$(_get exp_state)" ;;
   export)
     # Sanitized: states, reasons, receipts, debt, generations and history - no package names,

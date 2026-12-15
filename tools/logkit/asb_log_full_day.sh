@@ -1656,7 +1656,7 @@ lk_emit_smart_records() {
   fi
   # Evolution windows the lab measured for an explicit experiment (evo_pin): copied so a night that
   # counted no pair still shows each window's result (kept, busy, climate, traffic, ...).
-  _elf="${ASB_LK_EVO_LAB_FILE:-/dev/.asb/evo_lab.txt}"
+  _elf="${ASB_LK_EVO_LAB_FILE:-/data/adb/asb/evolution/evo_lab.txt}"
   if [ -r "$_elf" ]; then
     cp "$_elf" "$LK_OUT_DIR/evo_lab.txt" 2>/dev/null
     awk -F'|' '$1 == "win" && NF >= 20 { n++; r[$6]++; last = sprintf("#%s %s %s %d min%s", $3, $4, $6, $7 / 60, ($8 + 0 > 0 ? sprintf(", %d mW", $8) : "")) }

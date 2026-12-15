@@ -82,8 +82,8 @@ _find_touch() {
   return 1
 }
 _wait_event() {
-  if [ -n "${1:-}" ]; then timeout "$1" getevent -c 1 "$DEV" >/dev/null 2>&1 &
-  else getevent -c 1 "$DEV" >/dev/null 2>&1 & fi
+  if [ -n "${1:-}" ]; then timeout "$1" getevent -qc 1 "$DEV" >/dev/null 2>&1 &
+  else getevent -qc 1 "$DEV" >/dev/null 2>&1 & fi
   CHILD=$!
   wait "$CHILD" 2>/dev/null
   _rc=$?
@@ -193,7 +193,9 @@ printf '%s\n' "$$" > "$PIDFILE" 2>/dev/null || exit 1
 # stale-PID restart timer: a healthy idle watcher may block in getevent indefinitely.
 touch "$HEARTBEAT" 2>/dev/null || true
 # Probe once: toybox supports fractional delays, some older sleep applets do not.
-SLEEP_STEP=0.2
+# test65: 0.5 s between looks during a continuous touch (was 0.2 s): two getevent starts a
+# second instead of five; the finger-lift timeout below is unchanged.
+SLEEP_STEP=0.5
 sleep 0.01 2>/dev/null || SLEEP_STEP=1
 IDLE="$(_cfg ltpo_idle_rate)"; [ -n "$IDLE" ] || IDLE=60
 case "$IDLE" in ''|*[!0-9]*) IDLE=60 ;; esac

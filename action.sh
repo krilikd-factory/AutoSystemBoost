@@ -2640,6 +2640,8 @@ if [ "$(_cfg net_screen_off_lte)" = "1" ]; then
   _lte_st="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lte_screenoff.sh" status 2>/dev/null)"
   case "$_lte_st" in
     *unsupported=1*) _f "       $T_N_LTE_STOP" "$(printf '%s\n' "$_lte_st" | sed -n 's/^last=//p' | cut -c1-90)" ;;
+    # 5G only when needed holds LTE (its line above says so): not a screen-off park.
+    *reason=light*)  : ;;
     *applied=1*)     _f "       $T_N_LTE_PARKED" ;;
     *pending=1*)     _f "       $T_N_LTE_TIMER" ;;
     *)
@@ -3352,6 +3354,7 @@ if [ "$(_cfg ltpo_force)" = 1 ]; then
 fi
 if [ "$(_cfg ltpo_video)" = 1 ]; then
   if pgrep -f 'asb_ltpo_video.sh watch' >/dev/null 2>&1; then _lc feel ok
+  elif [ -f /data/adb/asb/ltpo_video.covered ] && [ "$(_cfg ltpo_force)" = 1 ]; then _lc feel ok
   else _lc feel bad "$(_s "$T_LC_OFF" ltpo_video)"; fi
 fi
 

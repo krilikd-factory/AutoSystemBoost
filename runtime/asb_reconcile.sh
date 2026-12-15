@@ -44,23 +44,10 @@
       [ -z "$_d" ] || [ "$_d" = "0" ] && _d=2
       { [ "${ASB_REC_ONCE:-0}" = "1" ] && break; }; sleep "$_d"
       _lease_remaining=$((_lease_remaining - 1))
-    elif [ "$ASB_GOV_ENABLED" = "1" ] && asb_governor_running; then
-      _rec_scr=0
-      for _rsp in /sys/kernel/oplus_display/panel_power_status                   /sys/class/backlight/panel0-backlight/brightness; do
-        [ -r "$_rsp" ] || continue
-        _rspv="$(cat "$_rsp" 2>/dev/null)"
-        case "$_rspv" in 0|"") ;; *) _rec_scr=1 ;; esac
-        break
-      done
-      [ "$ASB_REC_ONCE" = "1" ] && break
-      [ "$_rec_scr" -eq 1 ] && sleep 120 || {
-        _rec_prof="$(cat "$MODDIR/current_profile" 2>/dev/null)"
-        if [ "$_rec_prof" = "battery" ]; then
-          { [ "${ASB_REC_ONCE:-0}" = "1" ] && break; }; sleep 600
-        else
-          { [ "${ASB_REC_ONCE:-0}" = "1" ] && break; }; sleep 180
-        fi
-      }
+    elif asb_governor_running; then
+      # The governor is up (started late or restarted): asb_gov_liveness owns recovery from
+      # here, so this fallback loop ends instead of waking every few minutes beside it.
+      break
     elif [ "$_reconcile_fast" -gt 0 ]; then
       { [ "${ASB_REC_ONCE:-0}" = "1" ] && break; }; sleep 45
       _reconcile_fast=$((_reconcile_fast - 1))
@@ -164,7 +151,7 @@
         printf '%s\n%s\n%s\n' "$_window_start" "$_p0_count" "$_p6_count" > "$_drift_state" 2>/dev/null
       fi
       if [ $_need -eq 0 ] && asb_feature_enabled CPU; then
-        if [ "$ASB_GOV_ENABLED" != "1" ] || ! asb_governor_running; then
+        if ! asb_governor_running; then
           _cur_topw="$(cat /proc/sys/walt/sched_topapp_weight_pct 2>/dev/null)"
           [ -n "$_cur_topw" ] && [ "$_cur_topw" != "$WALT_TOPAPP_WEIGHT" ] && { _need=1; _reason="walt-topapp"; }
           _cur_edb="$(cat /proc/sys/walt/sched_ed_boost 2>/dev/null)"
@@ -296,7 +283,7 @@
           fi ;;
       esac
       _drift_saw=""; _drift_want=""
-      if [ "$ASB_GOV_ENABLED" = "1" ] && asb_governor_running; then
+      if asb_governor_running; then
         if [ "$_reason" = "profile-change" ]; then
           asb_governor_set_profile
           # fix183: a manual profile's CPU ceilings are the shell's, and this branch never

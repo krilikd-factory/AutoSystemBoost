@@ -195,7 +195,7 @@ krk_ev_checks() {
       _ke_mc=$((_ke_mc+1)); [ "$_ke_mc" -le 5 ] && _ke_miss="$_ke_miss $_ke_m"
     done
     _ke_n="$(printf '%s\n' $_ke_want | sort -u | grep -c .)"
-    _ke_sym="$(dmesg 2>/dev/null | grep -cE 'disagrees about version of symbol|Unknown symbol|version magic')"
+    _ke_sym="$(printf '%s\n' "${_ke_dmesg-$(dmesg 2>/dev/null)}" | grep -cE 'disagrees about version of symbol|Unknown symbol|version magic')"
     _ke_sk=""; [ "$_ke_skip" -gt 0 ] && _ke_sk=", $_ke_skip test/WLAN not needed"
     if [ "$_ke_mc" -eq 0 ] && [ "${_ke_sym:-0}" -eq 0 ]; then
       echo "vendor_modules|passed|$((_ke_n - _ke_skip)) of $_ke_n loaded$_ke_sk"
@@ -271,6 +271,27 @@ krk_ev_checks() {
   else
     echo "asb|failed|governor not running"
   fi
+}
+# test65: why each vendor module named in the vendor_modules reason ($1, at most five) is not
+# loaded - up to two error-like dmesg lines that name it, from section 10b's one dmesg read.
+krk_ev_modlines() {
+  _kml="${1#*not loaded:}"; _kml="${_kml%%,*}"
+  printf '%s\n' "${_ke_dmesg-$(dmesg 2>/dev/null)}" | awk -v mods="$_kml" '
+    function hit(s, f,  p, a, b) {
+      while ((p = index(s, f)) > 0) {
+        a = (p > 1) ? substr(s, p - 1, 1) : ""; b = substr(s, p + length(f), 1)
+        if (a !~ /[A-Za-z0-9_-]/ && b !~ /[A-Za-z0-9_-]/) return 1
+        s = substr(s, p + 1)
+      }
+      return 0
+    }
+    BEGIN { n = split(mods, m, " "); for (i = 1; i <= n; i++) { h[i] = m[i]; gsub(/_/, "-", h[i]) } }
+    tolower($0) ~ /symbol|version|fail|error|err -|unable|not found|invalid|denied/ {
+      for (i = 1; i <= n; i++) if (c[i] < 2 && (hit($0, m[i]) || hit($0, h[i]))) { c[i]++; o[i, c[i]] = substr($0, 1, 160) }
+    }
+    END { for (i = 1; i <= n; i++) {
+      if (!c[i]) printf "      %s: no dmesg error line names it (the log may have rotated)\n", m[i]
+      for (j = 1; j <= c[i]; j++) printf "      %s: %s\n", m[i], o[i, j] } }'
 }
 # One-line JSON for KRILIKD's "Mark build as known-good" (device_validation input, schema 2).
 # $1 = output of krk_ev_checks, $2 = stack_id from the caps file.
@@ -2096,13 +2117,22 @@ _asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" -v gov="${_gov_p
   if (n == "") n = ($1 == gov || $3 ~ /\/asb$/) ? "governor" : $3;
   sub(/.*\//, "", n); print $1, n }')"
 if [ -n "$_asb_mem" ]; then
-  _asb_mem="$(printf '%s\n' "$_asb_mem" | while read -r _mp _mn; do
+  # test65: /proc/PID/stat beside the PSS - fields after the last ") ": 12-15 utime, stime,
+  # cutime, cstime and 20 starttime, in clock ticks (USER_HZ 100).
+  _asb_rows="$(printf '%s\n' "$_asb_mem" | while read -r _mp _mn; do
     _mk="$(awk '/^Pss:/ { print $2; exit }' "/proc/$_mp/smaps_rollup" 2>/dev/null)"
-    printf '%s %s\n' "$_mn" "${_mk:-0}"
-  done | awk '{ k[$1] += $2; c[$1]++; t += $2; n++ }
+    _ms="$(sed 's/.*) //' "/proc/$_mp/stat" 2>/dev/null)"
+    printf '%s %s %s\n' "$_mn" "${_mk:-0}" "$_ms"
+  done)"
+  _asb_mem="$(printf '%s\n' "$_asb_rows" | awk '{ k[$1] += $2; c[$1]++; t += $2; n++ }
     END { printf "%d processes, PSS %.1f MB:", n, t / 1024
           for (x in k) printf " %s %.1f MB%s;", x, k[x] / 1024, (c[x] > 1 ? " (" c[x] ")" : "") }')"
   NOTE "ASB resident memory: ${_asb_mem%;}"
+  _asb_cpu="$(printf '%s\n' "$_asb_rows" | awk -v up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" '
+    NF >= 22 { age = up - $22 / 100; if (age <= 0) next
+      r[$1] += ($14 + $15 + $16 + $17) * 10 * 3600 / age; s[$1] = 1 }
+    END { for (x in s) printf " %s=%d", x, r[x] + 0.5 }')"
+  [ -n "$_asb_cpu" ] && NOTE "ASB CPU per script (ms/h incl. children):$_asb_cpu"
 else
   NOTE "ASB resident memory: no resident ASB process found"
 fi
@@ -3743,7 +3773,8 @@ if [ -f "$_nvf" ]; then
           NOTE "$_nk = $_nw - live fq on $_ni: the apply's fallback (the kernel refused $_nw)"
         else
           V "  $_nk" "$_nw" "$_nl" eq
-        fi ;;
+        fi
+        [ "$_nk" = wifi_scan_throttle ] && NOTE "wifi_scan_interval_ms - interval key written; framework consumer not confirmed" ;;
       off)         OFF "  $_nk=stock (live tcp_mtu_probing=$(cat /proc/sys/net/ipv4/tcp_mtu_probing 2>/dev/null || echo unknown); original restored)" "net:mtu-stock" ;;
       unavailable)
         # "unavailable" for a qdisc key now also means "no working tc binary anywhere"
@@ -4370,7 +4401,8 @@ if [ -r "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
     printf '%s\n' "$_evx" | awk -F= '$1 ~ /^x_prog_/ { v[substr($1, 8)] = $2 }
       END { if (v["n"] == "") exit
         printf "    progress: %s of %s planned window(s) kept, %s short, %s not counted%s, %s of %d pair(s)\n", v["kept"], v["n"], v["short"], v["rejected"], (v["reasons"] != "" ? " (" v["reasons"] ")" : ""), v["pairs"], int(v["n"] / 2)
-        if (v["last"] != "") printf "    last window: %s\n", v["last"] }' \
+        if (v["last"] == "short" && v["last_dur"] ~ /^[0-9]+$/) printf "    last window: short - ended after %d min (screen on, charger or heat); a window needs 20 min with the screen off, off the charger and not hot, from 20 min after unplugging\n", v["last_dur"] / 60
+        else if (v["last"] != "") printf "    last window: %s\n", v["last"] }' \
       | while IFS= read -r _evl; do P "$_evl"; done
     NOTE "evolution executor: experiments run only after an explicit user action, one knob (screen-off memory bus) through its owner; field A/A, holdout and restore proof come from the phone, not from this report"
   else
@@ -4838,8 +4870,9 @@ fi
 if [ "$(cfg night_charge_enable)" = 1 ] || [ -f /data/adb/asb/night_charge.status ]; then
   _ncs=""
   [ -n "$MODDIR" ] && [ -f "$MODDIR/runtime/asb_night_charge.sh" ] && _ncs="$(MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_night_charge.sh" status 2>/dev/null)"
-  NOTE "night charge: enabled=$(cfg night_charge_enable) state=$(printf '%s\n' "$_ncs" | sed -n 's/^state=//p' | head -n 1) interface=$(printf '%s\n' "$_ncs" | sed -n 's/^interface=//p' | head -n 1) window=$(printf '%s\n' "$_ncs" | sed -n 's/^window=//p' | head -n 1)"
-  for _ncn in /sys/class/power_supply/battery/charge_control_limit /sys/class/power_supply/battery/charge_control_limit_max \
+  # Effective enabled/source from the script: Smart can enable it while the config key says 0.
+  NOTE "night charge: enabled=$(printf '%s\n' "$_ncs" | sed -n 's/^enabled=//p' | head -n 1) source=$(printf '%s\n' "$_ncs" | sed -n 's/^source=//p' | head -n 1) (config night_charge_enable=$(cfg night_charge_enable)) state=$(printf '%s\n' "$_ncs" | sed -n 's/^state=//p' | head -n 1) interface=$(printf '%s\n' "$_ncs" | sed -n 's/^interface=//p' | head -n 1) window=$(printf '%s\n' "$_ncs" | sed -n 's/^window=//p' | head -n 1)"
+  for _ncn in /sys/class/power_supply/battery/charge_control_end_threshold \
               /sys/class/power_supply/battery/charging_enabled /sys/class/oplus_chg/battery/mmi_charging_enable \
               /sys/class/power_supply/battery/mmi_charging_enable; do
     if [ -e "$_ncn" ]; then
@@ -6484,7 +6517,7 @@ NOTE "DC dimming (E5): mode=$(cfg feel_dc_dimming) below=$(cfg feel_dc_auto_belo
 NOTE "private DNS (N3): $(_s3h asb_private_dns.sh status)"
 NOTE "Wi-Fi leave level (N5): $(cfg net_wifi_leave_dbm) dBm · $(_s3h asb_wifi_fallback.sh rssi)"
 _s3nc="$(_s3h asb_night_charge.sh status)"
-NOTE "charge limit (B1): enabled=$(cfg night_charge_enable) mode=$(cfg charge_limit_mode) target=$(cfg charge_limit_pct)% · $(printf '%s' "$_s3nc" | tr ' ' '\n' | grep -E '^(state|interface|full_once)=' | tr '\n' ' ')"
+NOTE "charge limit (B1): enabled=$(printf '%s' "$_s3nc" | tr ' ' '\n' | sed -n 's/^enabled=//p' | head -n 1) source=$(printf '%s' "$_s3nc" | tr ' ' '\n' | sed -n 's/^source=//p' | head -n 1) (config night_charge_enable=$(cfg night_charge_enable)) mode=$(cfg charge_limit_mode) target=$(cfg charge_limit_pct)% · $(printf '%s' "$_s3nc" | tr ' ' '\n' | grep -E '^(state|interface|full_once)=' | tr '\n' ' ')"
 NOTE "auto battery (B4/B5): on at $(cfg auto_battery_low_pct)%, back at $(cfg auto_battery_high_pct)% · quiet night $(cfg night_quiet_hour_start)-$(cfg night_quiet_hour_end) h · saver: $(_s3h asb_battery_saver.sh status)"
 NOTE "night maintenance (S3): $(_s3h asb_maintenance.sh status)"
 NOTE "Action button (S5): $(cfg action_button)"
@@ -6980,6 +7013,7 @@ esac
 if [ -r "$_kcaps" ]; then
   SEC "10b. KRILIKD DEVICE EVIDENCE  (kernel plan N1: the ten checks a build needs to be marked known-good)"
   _ke_sid="$(sed -n 's/^stack_id=//p' "$_kcaps" | head -n 1 | tr -cd 'a-z0-9-' | cut -c1-20)"
+  _ke_dmesg="$(dmesg 2>/dev/null)"
   _ke_res="$(krk_ev_checks)"
   _ke_bad=""; _ke_part=""
   _ke_ifs="$IFS"; IFS='
@@ -6989,6 +7023,7 @@ if [ -r "$_kcaps" ]; then
 $_ke_l
 EOF_KE
     P "  $(printf '%-15s %-8s %s' "$_ke_n" "$_ke_s" "$_ke_d")"
+    case "$_ke_n|$_ke_d" in vendor_modules\|*'not loaded:'*) _ke_ml="$(krk_ev_modlines "$_ke_d")"; [ -z "$_ke_ml" ] || P "$_ke_ml" ;; esac
     case "$_ke_s" in
       passed) ;;
       partial) _ke_part="${_ke_part:+$_ke_part, }$_ke_n" ;;
@@ -6996,13 +7031,14 @@ EOF_KE
     esac
   done
   IFS="$_ke_ifs"
-  [ -n "$_ke_part" ] && NOTE "Partly passed: $_ke_part. Some vendor modules of this firmware are not loaded, with no symbol or version-magic error in dmesg - usual on a stock-like kernel that does not need them; not a failure. KRILIKD still counts it as not passed for known-good."
+  [ -n "$_ke_part" ] && NOTE "Partly passed: $_ke_part. Some vendor modules of this firmware are not loaded, with no symbol or version-magic error in dmesg. KRILIKD for OnePlus 15 is built from Google GKI (AOSP) sources, not OnePlus sources, so some OnePlus vendor modules (for example ones that need OnePlus-only kernel symbols) may not load on it; the dmesg reason for each is shown under vendor_modules. KRILIKD still counts it as not passed for known-good."
   if [ -z "$_ke_bad" ] && [ -z "$_ke_part" ]; then
     NOTE "All ten passed on stack $_ke_sid. To mark this build known-good, paste the evidence_json line into KRILIKD's 'Mark build as known-good' (device_validation); it is matched to the build by stack_id."
   elif [ -n "$_ke_bad" ]; then
     NOTE "Not passed: $_ke_bad. The build stays boot-only until every check passes (a not_run check needs its condition, e.g. a SIM, then a new report)."
   fi
   P "  evidence_json: $(krk_ev_json "$_ke_res" "$_ke_sid")"
+  unset _ke_dmesg _ke_ml
 fi
 
 _kvs_fw="$(getprop ro.build.display.id 2>/dev/null | tr -cd 'A-Za-z0-9._()-' | cut -c1-80)"

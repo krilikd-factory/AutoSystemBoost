@@ -5385,6 +5385,7 @@
   "evox_r_requested": "由你启动",
   "evox_r_journal_unwritable": "无法写入日志",
   "evox_r_owner_not_answered_yet": "所有者尚未响应",
+  "evox_r_owner_not_ready": "Smart 实验室仍在启动",
   "evox_res_busy": "忙碌：未做任何更改",
   "evox_r_executor_busy": "另一个 Executor 步骤正在运行：未做任何更改",
   "evox_r_request_unwritable": "无法写入请求",

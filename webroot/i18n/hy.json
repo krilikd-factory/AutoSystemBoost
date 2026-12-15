@@ -5385,6 +5385,7 @@
   "evox_r_requested": "սկսված է ձեր կողմից",
   "evox_r_journal_unwritable": "մատյանը չհաջողվեց գրել",
   "evox_r_owner_not_answered_yet": "տերը դեռ չի պատասխանել",
+  "evox_r_owner_not_ready": "Smart լաբորատորիան դեռ մեկնարկում է",
   "evox_res_busy": "զբաղված է․ ոչինչ չի փոխվել",
   "evox_r_executor_busy": "Executor-ի մեկ այլ քայլ է ընթանում․ ոչինչ չի փոխվել",
   "evox_r_request_unwritable": "հարցումը չհաջողվեց գրել",
