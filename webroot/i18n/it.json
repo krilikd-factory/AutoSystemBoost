@@ -5385,6 +5385,7 @@
   "evox_r_requested": "avviato da te",
   "evox_r_journal_unwritable": "impossibile scrivere il registro",
   "evox_r_owner_not_answered_yet": "il proprietario non ha ancora risposto",
+  "evox_r_owner_not_ready": "il laboratorio Smart si sta ancora avviando",
   "evox_res_busy": "occupato: nulla è stato modificato",
   "evox_r_executor_busy": "è in corso un altro passo dell’Executor: nulla è stato modificato",
   "evox_r_request_unwritable": "impossibile scrivere la richiesta",

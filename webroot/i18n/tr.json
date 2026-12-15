@@ -5385,6 +5385,7 @@
   "evox_r_requested": "sizin başlattığınız",
   "evox_r_journal_unwritable": "günlük yazılamadı",
   "evox_r_owner_not_answered_yet": "sahip henüz yanıt vermedi",
+  "evox_r_owner_not_ready": "Smart laboratuvarı hâlâ başlıyor",
   "evox_res_busy": "meşgul: hiçbir şey değiştirilmedi",
   "evox_r_executor_busy": "başka bir Executor adımı çalışıyor: hiçbir şey değiştirilmedi",
   "evox_r_request_unwritable": "istek yazılamadı",

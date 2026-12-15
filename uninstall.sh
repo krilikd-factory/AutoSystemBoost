@@ -18,34 +18,75 @@ fi
 if [ -f "$MODDIR/runtime/asb_wakeup_blocker.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wakeup_blocker.sh" clear >/dev/null 2>&1 || true
 fi
-# Plan stage 3: a battery saver ASB switched on, a screen size or text size ASB set, and the
-# private DNS mode ASB chose go back to what the phone had before.
-if [ -f "$MODDIR/runtime/asb_battery_saver.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_battery_saver.sh" leave >/dev/null 2>&1 || true
-fi
-if [ -f "$MODDIR/runtime/asb_ui_scale.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_ui_scale.sh" stock >/dev/null 2>&1 || true
-fi
-if [ -f "$MODDIR/runtime/asb_private_dns.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_private_dns.sh" stock >/dev/null 2>&1 || true
-fi
-# Plan stage 5: own Settings tweaks, a charging pause or quiet charge current, Extra dim,
-# Live Wi-Fi power save and apps put to sleep from their card go back to what they were.
-if [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_own_tweaks.sh" restore >/dev/null 2>&1 || true
-fi
-if [ -f "$MODDIR/runtime/asb_charge_extra.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_charge_extra.sh" restore >/dev/null 2>&1 || true
-fi
-if [ -f "$MODDIR/runtime/asb_display_ui_apply.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_display_ui_apply.sh" dim-release >/dev/null 2>&1 || true
-fi
-if [ -f "$MODDIR/runtime/asb_wifi_ps.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wifi_ps.sh" restore >/dev/null 2>&1 || true
-fi
-if [ -f "$MODDIR/runtime/asb_app_card.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_app_card.sh" undo-all >/dev/null 2>&1 || true
-fi
+# Restores that need the Android framework (settings, pm, appops, cmd), kept in one list for
+# both paths: run here on a live uninstall, or from the boot_completed waiter further down when
+# the module manager runs this script in post-fs-data, where each of them would fail and its
+# ledger would then go with /data/adb/asb.
+_asb_fw_helpers() {
+  # Plan stage 3: a battery saver ASB switched on, a screen size or text size ASB set, and the
+  # private DNS mode ASB chose go back to what the phone had before.
+  if [ -f "$MODDIR/runtime/asb_battery_saver.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_battery_saver.sh" leave >/dev/null 2>&1 || true
+  fi
+  if [ -f "$MODDIR/runtime/asb_ui_scale.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_ui_scale.sh" stock >/dev/null 2>&1 || true
+  fi
+  if [ -f "$MODDIR/runtime/asb_private_dns.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_private_dns.sh" stock >/dev/null 2>&1 || true
+  fi
+  # Plan stage 5: own Settings tweaks, a charging pause or quiet charge current, Extra dim,
+  # Live Wi-Fi power save and apps put to sleep from their card go back to what they were.
+  if [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_own_tweaks.sh" restore >/dev/null 2>&1 || true
+  fi
+  if [ -f "$MODDIR/runtime/asb_charge_extra.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_charge_extra.sh" restore >/dev/null 2>&1 || true
+  fi
+  if [ -f "$MODDIR/runtime/asb_display_ui_apply.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_display_ui_apply.sh" dim-release >/dev/null 2>&1 || true
+  fi
+  if [ -f "$MODDIR/runtime/asb_wifi_ps.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_wifi_ps.sh" restore >/dev/null 2>&1 || true
+  fi
+  if [ -f "$MODDIR/runtime/asb_app_card.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_app_card.sh" undo-all >/dev/null 2>&1 || true
+  fi
+  # fix276: restore the explicit per-app WAKE_LOCK list, including the original uid override.
+  # Never blanket-allow: the ledger carries the exact package and uid modes from before ASB.
+  if [ -f "$MODDIR/runtime/asb_vendor_cap.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_vendor_cap.sh" restore >/dev/null 2>&1
+  fi
+  if [ -f "$MODDIR/runtime/asb_zygisk_guard.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_guard.sh" restore-all >/dev/null 2>&1
+  fi
+  if [ -f "$MODDIR/runtime/asb_zygisk_aot.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_aot.sh" restore-all >/dev/null 2>&1
+  fi
+  if [ -f "$MODDIR/runtime/asb_lsposed_lite.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lsposed_lite.sh" restore-all >/dev/null 2>&1
+  fi
+  # Smart V8 stage 4: every grant of the authority desk back first (it undoes its own background
+  # restrictions through asb_smart7.sh, which still has its journal here).
+  if [ -f "$MODDIR/runtime/asb_smart_authority.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart_authority.sh" restore-all >/dev/null 2>&1
+  fi
+  if [ -f "$MODDIR/runtime/asb_smart7.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart7.sh" restore-all >/dev/null 2>&1
+  fi
+  if { [ -f /data/adb/asb/notif_fix ] || [ -f /data/adb/asb/notif_push_fix ]; } && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
+    MODDIR="$MODDIR" ASB_NF_UNINSTALL=1 sh "$MODDIR/runtime/asb_notif_fix.sh" restore-all >/dev/null 2>&1
+  fi
+  if [ -s /data/adb/asb/touch_rate.save ] && [ -f "$MODDIR/runtime/asb_touch_rate.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_touch_rate.sh" restore >/dev/null 2>&1
+  fi
+  if [ -s /data/adb/asb/calls_2g.save ] && [ -f "$MODDIR/runtime/asb_calls_2g.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_calls_2g.sh" restore >/dev/null 2>&1
+  fi
+  if [ -d /data/adb/asb/aa_wifi ] && [ -f "$MODDIR/runtime/asb_aa_wifi.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_aa_wifi.sh" uninstall >/dev/null 2>&1
+  fi
+  return 0
+}
 
 _ASB_FWQ=/data/local/tmp/asb_uninstall_fw.sh
 rm -f "$_ASB_FWQ" 2>/dev/null
@@ -347,60 +388,61 @@ if [ -f /data/adb/asb/wakelock_fitness_uidmode ] && command -v appops >/dev/null
   rm -f /data/adb/asb/wakelock_fitness_uidmode 2>/dev/null
 fi
 
-# fix276: restore the explicit per-app WAKE_LOCK list, including the original uid override.
-# Never blanket-allow: the ledger carries the exact package and uid modes from before ASB.
-if [ -f "$MODDIR/runtime/asb_vendor_cap.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_vendor_cap.sh" restore >/dev/null 2>&1
+_ASB_DEFER=0
+if [ "$_ASB_FW_LIVE" = "1" ]; then
+  _asb_fw_helpers
+else
+  # post-fs-data: stage the helpers outside the module tree (the manager deletes it right after
+  # this script) and run them once the framework is up, reading their ledgers from /data/adb/asb.
+  _rt_stage=/data/local/tmp/asb_uninstall_rt
+  rm -rf "$_rt_stage" 2>/dev/null
+  # bin/ (LSPosed DB editor, the 2G and touch-rate dex), config/ and current_profile are read
+  # by the helpers too; without them their restores fail and the ledgers go with /data/adb/asb.
+  if mkdir -p "$_rt_stage" 2>/dev/null && cp -a "$MODDIR/runtime" "$_rt_stage/runtime" 2>/dev/null \
+    && { [ ! -d "$MODDIR/bin" ] || cp -a "$MODDIR/bin" "$_rt_stage/bin" 2>/dev/null; } \
+    && { [ ! -d "$MODDIR/config" ] || cp -a "$MODDIR/config" "$_rt_stage/config" 2>/dev/null; } \
+    && { [ ! -f "$MODDIR/current_profile" ] || cp -a "$MODDIR/current_profile" "$_rt_stage/current_profile" 2>/dev/null; }; then
+    _ASB_DEFER=1
+    (
+      exec </dev/null >/dev/null 2>&1
+      _w=0
+      until [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] || [ "$_w" -ge 600 ]; do
+        sleep 5; _w=$((_w + 5))
+      done
+      sleep 20
+      MODDIR="$_rt_stage"
+      _asb_fw_helpers
+      # A reinstall queued meanwhile keeps the state directory, as a live uninstall would.
+      [ -d /data/adb/modules/AutoSystemBoost ] || [ -d /data/adb/modules_update/AutoSystemBoost ] || rm -rf /data/adb/asb
+      rm -rf "$_rt_stage"
+    ) &
+  else
+    rm -rf "$_rt_stage" 2>/dev/null
+    _asb_fw_helpers
+  fi
 fi
-rm -f /data/adb/asb/vendor_cap /data/adb/asb/vendor_cap.tmp /data/adb/asb/vendor_cap.log /data/adb/asb/vendor_cap.log.tmp 2>/dev/null
-if [ -f "$MODDIR/runtime/asb_zygisk_guard.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_guard.sh" restore-all >/dev/null 2>&1
-fi
-rm -f /data/adb/asb/zygisk_guard /data/adb/asb/zygisk_guard_active /data/adb/asb/zygisk_guard_log /data/adb/asb/zygisk_guard_night /data/adb/asb/zygisk_guard_hist /data/adb/asb/zygisk_guard_ghost /data/adb/asb/zygisk_guard_ghost_cand 2>/dev/null
-if [ -f "$MODDIR/runtime/asb_zygisk_aot.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_aot.sh" restore-all >/dev/null 2>&1
-fi
-if [ -f "$MODDIR/runtime/asb_lsposed_lite.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_lsposed_lite.sh" restore-all >/dev/null 2>&1
-fi
-rm -rf /data/adb/asb/lsp_lite 2>/dev/null
-# Smart V8 stage 4: every grant of the authority desk back first (it undoes its own background
-# restrictions through asb_smart7.sh, which still has its journal here).
-if [ -f "$MODDIR/runtime/asb_smart_authority.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart_authority.sh" restore-all >/dev/null 2>&1
-fi
-rm -rf /data/adb/asb/smart_auth /data/adb/asb/smart_authority.bin 2>/dev/null
-if [ -f "$MODDIR/runtime/asb_smart7.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_smart7.sh" restore-all >/dev/null 2>&1
-fi
-rm -rf /data/adb/asb/smart7 2>/dev/null
-rm -rf /data/adb/asb/evolution 2>/dev/null
-# Plan N7: the best-chain search state (the settings it kept go with the module config).
-rm -rf /data/adb/asb/net_tune 2>/dev/null
-# Evolution Executor: a request and the owner's account on tmpfs (normally gone after a reboot).
-rm -f /dev/.asb/evo_pin /dev/.asb/evo_pin.t /dev/.asb/evo_lab.txt 2>/dev/null
-rm -rf /data/adb/asb/zygisk_aot /data/adb/asb/zygisk_aot_apps /data/adb/asb/zygisk_aot_count /data/adb/asb/zygisk_aot_launch /data/adb/asb/zygisk_aot_scan /data/adb/asb/zygisk_aot_log /data/adb/asb/zygisk_aot_exclude /data/adb/asb/zygisk_aot.lock 2>/dev/null
 if [ -f "$MODDIR/runtime/asb_zygisk_link.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_zygisk_link.sh" restore-all >/dev/null 2>&1
 fi
-rm -f /data/adb/asb/zygisk_lsposed_modules /data/adb/asb/zygisk_lsposed_modules.tmp /data/adb/asb/zygisk_link.ev /data/adb/asb/zygisk_link.hooks /data/adb/asb/zygisk_provider_seen 2>/dev/null
-rm -f /data/adb/asb/zygisk_observer/auto /data/adb/asb/zygisk_observer/auto.tmp /data/adb/asb/zygisk_observer/auto.before /data/adb/asb/zygisk_observer/auto.before.tmp /data/adb/asb/zygisk_observer/packages.before_auto /data/adb/asb/zygisk_observer/packages.auto.tmp /data/adb/asb/zygisk_observer/auto-usage.tmp 2>/dev/null
-if { [ -f /data/adb/asb/notif_fix ] || [ -f /data/adb/asb/notif_push_fix ]; } && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
-  MODDIR="$MODDIR" ASB_NF_UNINSTALL=1 sh "$MODDIR/runtime/asb_notif_fix.sh" restore-all >/dev/null 2>&1
+if [ "$_ASB_DEFER" != "1" ]; then
+  rm -f /data/adb/asb/vendor_cap /data/adb/asb/vendor_cap.tmp /data/adb/asb/vendor_cap.log /data/adb/asb/vendor_cap.log.tmp 2>/dev/null
+  rm -f /data/adb/asb/zygisk_guard /data/adb/asb/zygisk_guard_active /data/adb/asb/zygisk_guard_log /data/adb/asb/zygisk_guard_night /data/adb/asb/zygisk_guard_hist /data/adb/asb/zygisk_guard_ghost /data/adb/asb/zygisk_guard_ghost_cand 2>/dev/null
+  rm -rf /data/adb/asb/lsp_lite 2>/dev/null
+  rm -rf /data/adb/asb/smart_auth /data/adb/asb/smart_authority.bin 2>/dev/null
+  rm -rf /data/adb/asb/smart7 2>/dev/null
+  rm -rf /data/adb/asb/evolution 2>/dev/null
+  # Plan N7: the best-chain search state (the settings it kept go with the module config).
+  rm -rf /data/adb/asb/net_tune 2>/dev/null
+  rm -rf /data/adb/asb/zygisk_aot /data/adb/asb/zygisk_aot_apps /data/adb/asb/zygisk_aot_count /data/adb/asb/zygisk_aot_launch /data/adb/asb/zygisk_aot_scan /data/adb/asb/zygisk_aot_log /data/adb/asb/zygisk_aot_exclude /data/adb/asb/zygisk_aot.lock 2>/dev/null
+  rm -f /data/adb/asb/zygisk_lsposed_modules /data/adb/asb/zygisk_lsposed_modules.tmp /data/adb/asb/zygisk_link.ev /data/adb/asb/zygisk_link.hooks /data/adb/asb/zygisk_provider_seen 2>/dev/null
+  rm -f /data/adb/asb/zygisk_observer/auto /data/adb/asb/zygisk_observer/auto.tmp /data/adb/asb/zygisk_observer/auto.before /data/adb/asb/zygisk_observer/auto.before.tmp /data/adb/asb/zygisk_observer/packages.before_auto /data/adb/asb/zygisk_observer/packages.auto.tmp /data/adb/asb/zygisk_observer/auto-usage.tmp 2>/dev/null
+  rm -f /data/adb/asb/notif_fix /data/adb/asb/notif_fix.tmp 2>/dev/null
+  rm -rf /data/adb/asb/gnss_xtra /data/adb/asb/cn_gms 2>/dev/null
+  rm -rf /data/adb/asb/aa_wifi 2>/dev/null
+  rm -f /data/adb/asb/calls_2g.save /data/adb/asb/calls_2g.log /data/adb/asb/calls_2g.log.t 2>/dev/null
 fi
-rm -f /data/adb/asb/notif_fix /data/adb/asb/notif_fix.tmp 2>/dev/null
-if [ -s /data/adb/asb/touch_rate.save ] && [ -f "$MODDIR/runtime/asb_touch_rate.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_touch_rate.sh" restore >/dev/null 2>&1
-fi
-if [ -s /data/adb/asb/calls_2g.save ] && [ -f "$MODDIR/runtime/asb_calls_2g.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_calls_2g.sh" restore >/dev/null 2>&1
-fi
-rm -rf /data/adb/asb/gnss_xtra /data/adb/asb/cn_gms 2>/dev/null
-if [ -d /data/adb/asb/aa_wifi ] && [ -f "$MODDIR/runtime/asb_aa_wifi.sh" ]; then
-  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_aa_wifi.sh" uninstall >/dev/null 2>&1
-fi
-rm -rf /data/adb/asb/aa_wifi 2>/dev/null
-rm -f /data/adb/asb/calls_2g.save /data/adb/asb/calls_2g.log /data/adb/asb/calls_2g.log.t 2>/dev/null
+# Evolution Executor: a request and the owner's account on tmpfs (normally gone after a reboot).
+rm -f /dev/.asb/evo_pin /dev/.asb/evo_pin.t /dev/.asb/evo_lab.txt 2>/dev/null
 if [ -f /data/adb/asb/wakelock_manual ] && command -v appops >/dev/null 2>&1; then
   while IFS='|' read -r _mp _mo _mu; do
     case "$_mp" in ''|*[!A-Za-z0-9_.]*) continue ;; esac
@@ -825,7 +867,7 @@ fi
 [ -f /data/adb/asb/camera_tools/webcam.app_enabled_by_asb ] && _fw pm disable-user --user 0 com.android.DeviceAsWebcam
 _ctp="$(tr -cd 'A-Za-z0-9_.' < /data/adb/asb/camera_tools/launch.pkg 2>/dev/null)"
 [ -n "$_ctp" ] && _fw cmd package compile --reset "$_ctp"
-rm -rf /data/adb/asb 2>/dev/null
+[ "$_ASB_DEFER" = "1" ] || rm -rf /data/adb/asb 2>/dev/null
 
 # Remove the module's own persistent properties.
 #

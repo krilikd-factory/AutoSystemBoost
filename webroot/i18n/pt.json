@@ -5385,6 +5385,7 @@
   "evox_r_requested": "iniciado por você",
   "evox_r_journal_unwritable": "não foi possível escrever o diário",
   "evox_r_owner_not_answered_yet": "o proprietário ainda não respondeu",
+  "evox_r_owner_not_ready": "o laboratório Smart ainda está iniciando",
   "evox_res_busy": "ocupado: nada foi alterado",
   "evox_r_executor_busy": "outro passo do Executor está em curso: nada foi alterado",
   "evox_r_request_unwritable": "não foi possível escrever o pedido",

@@ -684,10 +684,12 @@ _nr_absent() {
 }
 
 do_light_loop() {
-  _prev="$(_rmnet_kib)"; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0; _nrT=0
+  # test65: _mob=1 once a tick has seen mobile data and taken the rmnet baseline. On Wi-Fi the
+  # watcher keeps the slow tick and reads no rmnet counters; back on mobile, one tick re-baselines.
+  _prev=0; _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; _lbursts=0; _nrT=0
   while :; do
     _tk="$LIGHT_TICK_S"
-    [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ] && _tk="$LIGHT_TICK_LTE_S"
+    if [ "$_mob" = 1 ] && [ -f "$SAVE" ] && [ "$(_saved_reason)" = "light" ]; then _tk="$LIGHT_TICK_LTE_S"; fi
     sleep "$_tk" & _sp=$!
     wait "$_sp"
     [ "$(_cfg net_lte_light)" = "1" ] || {
@@ -697,11 +699,12 @@ do_light_loop() {
     # Screen off: the record (if any) simply stays; the tuner's "arm" stops this loop too.
     # The state file only - no dumpsys power every 30 s with the screen on.
     [ "$(grep -m1 '^screen=' "${ASB_STATE_FILE:-/dev/.asb/state}" 2>/dev/null | cut -d= -f2)" = "0" ] && break
+    if ! _on_mobile; then _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; continue; fi
+    if [ "$_mob" != 1 ]; then _mob=1; _prev="$(_rmnet_kib)"; continue; fi
     _cur="$(_rmnet_kib)"
     case "$_cur" in ''|*[!0-9]*) _cur="$_prev" ;; esac
     _d=$(( _cur - _prev )); _prev="$_cur"
     [ "$_d" -lt 0 ] && _d=0           # an interface went away and its counters with it
-    if ! _on_mobile; then _lowN=0; _busyN=0; _bhist=""; _highN=0; continue; fi
     if [ "$_nrT" -le 0 ]; then
       _nrT="$NR_CHECK_TICKS"
       if _nr_absent; then
@@ -729,12 +732,18 @@ do_light_start() {
   if [ -f "$NONR" ]; then
     _nw="$(cat "$NONR" 2>/dev/null)"
     case "$_nw" in
-      mask) _ns="$(_data_slot)" || _ns=d
+      # test65: the SIM's mask is asked again at most every 10 min, not on every screen-on.
+      mask) _nck=""; [ -r "$NONR.chk" ] && read -r _nck < "$NONR.chk" 2>/dev/null
+            case "$_nck" in ''|*[!0-9]*) _nck=0 ;; esac
+            _nnow="$(date +%s)"
+            [ $(( _nnow - _nck )) -ge 600 ] || [ "$_nnow" -lt "$_nck" ] || return 0
+            echo "$_nnow" > "$NONR.chk" 2>/dev/null
+            _ns="$(_data_slot)" || _ns=d
             _nm="$(_get_mask "$_ns")" && [ $(( _nm & NR_BIT )) -ne 0 ] || return 0 ;;
       *) _ne="${_nw#never }"; case "$_ne" in ''|*[!0-9]*) _ne=0 ;; esac
          [ $(( $(date +%s) - _ne )) -ge "$NONR_RETRY_S" ] || return 0 ;;
     esac
-    rm -f "$NONR" "$NRF" 2>/dev/null
+    rm -f "$NONR" "$NONR.chk" "$NRF" 2>/dev/null
   fi
   if [ -f "$LPIDF" ]; then
     _lp="$(cat "$LPIDF" 2>/dev/null)"

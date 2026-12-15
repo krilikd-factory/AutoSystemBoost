@@ -5385,6 +5385,7 @@
   "evox_r_requested": "بدأتها أنت",
   "evox_r_journal_unwritable": "تعذّرت كتابة السجل",
   "evox_r_owner_not_answered_yet": "لم يُجب المالك بعد",
+  "evox_r_owner_not_ready": "مختبر Smart لا يزال يبدأ",
   "evox_res_busy": "مشغول: لم يُغيَّر شيء",
   "evox_r_executor_busy": "خطوة أخرى من Executor قيد التشغيل: لم يُغيَّر شيء",
   "evox_r_request_unwritable": "تعذّرت كتابة الطلب",

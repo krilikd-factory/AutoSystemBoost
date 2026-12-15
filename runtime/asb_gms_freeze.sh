@@ -113,13 +113,19 @@ _gms_states() {
 _CSTATE=""
 _freeze_one() {
   _c="$1"
+  _cls="${GMS}${_c#*/}"
+  # test65: pm disable persists across reboots; re-running it for each already-off component cost a JVM start each at every boot (20 s of the owner's boot).
+  case "
+$_CSTATE
+" in *"
+d $_cls
+"*) grep -qE "^${_c}\|" "$STATE" 2>/dev/null && return 0 ;; esac
   # Record the state we found it in, once (issue #29: the exact component, not a guess).
   # default  - in neither list: given back with pm default-state
   # enabled  - enabled through pm by someone: given back with pm enable (older records
   #            say "enabled" too, and were always given back that way)
   # disabled - already off before ASB: left off on restore, and not touched now
   if ! grep -qE "^${_c}\|" "$STATE" 2>/dev/null; then
-    _cls="${GMS}${_c#*/}"
     case "
 $_CSTATE
 " in

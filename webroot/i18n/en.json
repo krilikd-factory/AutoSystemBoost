@@ -5196,6 +5196,7 @@
   "evox_r_requested": "started by you",
   "evox_r_journal_unwritable": "the journal could not be written",
   "evox_r_owner_not_answered_yet": "the owner has not answered yet",
+  "evox_r_owner_not_ready": "the Smart lab is still starting",
   "evox_res_busy": "busy: nothing was changed",
   "evox_r_executor_busy": "another Executor step is running: nothing was changed",
   "evox_r_request_unwritable": "the request could not be written",

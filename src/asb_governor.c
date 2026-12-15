@@ -746,6 +746,7 @@ static int g_last_perf_was_clamped = 0;
 
 static int g_storm_shield_active = 0;
 static int g_shield_calm_ticks = 0;
+static time_t g_shield_calm_since = 0;  /* wall time the calm run began */
 static int g_shield_last_wakes = -1;
 static int g_shield_exit_wakes = 0;      /* wake count at last smart exit */
 static time_t g_shield_rearm_until = 0;  /* cooldown after smart exit */
@@ -753,6 +754,7 @@ static time_t g_shield_rearm_until = 0;  /* cooldown after smart exit */
 static void storm_shield_reset(void) {
     g_storm_shield_active = 0;
     g_shield_calm_ticks = 0;
+    g_shield_calm_since = 0;
     g_shield_last_wakes = -1;
     g_shield_exit_wakes = 0;
     g_shield_rearm_until = 0;
@@ -8914,11 +8916,17 @@ static void asb_smart_persist_check(void) {
      * Two sessions is a cheap threshold: the store is a few KB and the write is atomic.
      */
     if (now - g_smart_last_save_ts >= 300 || g_smart_sessions_since_save >= 2) {
-        g_smart_store.last_update_ts = (uint32_t)now;
-        int rc = asb_smart_store_save_atomic(&g_smart_store, ASB_SMART_STORE_FILE);
-        if (rc == 0) {
+        /* test65: buckets change only when a session is banked, so an unchanged store is
+         * not rewritten every 5 minutes. The app-heat table keeps its own cadence. */
+        if (g_smart_sessions_since_save > 0) {
+            g_smart_store.last_update_ts = (uint32_t)now;
+            int rc = asb_smart_store_save_atomic(&g_smart_store, ASB_SMART_STORE_FILE);
+            if (rc == 0) {
+                g_smart_last_save_ts = now;
+                g_smart_sessions_since_save = 0;
+            }
+        } else {
             g_smart_last_save_ts = now;
-            g_smart_sessions_since_save = 0;
         }
         asb_smart_appheat_save();
     }
@@ -9486,7 +9494,8 @@ int main(int argc, char **argv) {
     {
         /* Track suspend before anything else this tick: the numbers come from the
          * clocks, not from the metrics, so they are valid even when a probe failed. */
-        asb_awake_track(metrics.misc.screen_on);
+        /* Charger time is not screen-off drain: it ends the window like a screen-on. */
+        asb_awake_track(metrics.misc.screen_on || metrics.bat.charging);
         asb_offdrain_track(metrics.misc.screen_on, metrics.bat.capacity_pct, metrics.bat.charging, fsm.profile_idx);
         asb_curscale_track(metrics.misc.screen_on, metrics.bat.capacity_pct, metrics.bat.charging, metrics.bat.current_ma);
         int _smart_updated = asb_smart_tick(&metrics, &fsm);
@@ -9867,7 +9876,7 @@ int main(int argc, char **argv) {
                      * single snapshot. Two features silently inert because their input
                      * was computed in the wrong place.
                      */
-                    asb_awake_track(metrics.misc.screen_on);
+                    asb_awake_track(metrics.misc.screen_on || metrics.bat.charging);
                     asb_offdrain_track(metrics.misc.screen_on, metrics.bat.capacity_pct, metrics.bat.charging, fsm.profile_idx);
                     asb_curscale_track(metrics.misc.screen_on, metrics.bat.capacity_pct, metrics.bat.charging, metrics.bat.current_ma);
                     int _smart_updated = asb_smart_tick(&metrics, &fsm);
@@ -10795,11 +10804,17 @@ int main(int argc, char **argv) {
                 g_virtual_ceiling_p1 = 0;
             }
 
-            if (fsm.plan.thermal_div > 1) {
-                g_sensor_skip++;
-                if (g_sensor_skip % fsm.plan.thermal_div != 0) need_thermal = 0;
-            } else {
-                g_sensor_skip = 0;
+            /* Plain plan cadence only when the distance rule above cannot judge (no reading
+             * yet, or no trip): applied on top of it, it skipped reads within 12 C of the
+             * trip too - the very ticks that rule keeps. */
+            {
+                int _trip = asb_config_profile_sustained_temp_enter(&g_asb_cfg, 1);
+                if (fsm.plan.thermal_div > 1 && (g_last_cpu_max_c <= 0 || _trip <= 0)) {
+                    g_sensor_skip++;
+                    if (g_sensor_skip % fsm.plan.thermal_div != 0) need_thermal = 0;
+                } else {
+                    g_sensor_skip = 0;
+                }
             }
             /* sensor budget -- downgrade to reduced when budget exhausted */
             if (need_hr && fsm.plan.sensor_budget > 0) {
@@ -12979,15 +12994,17 @@ int main(int argc, char **argv) {
                             fsm.bat_wake_cycles, ses_age, fsm.ses_intent);
                 }
             }
-            /* storm shield smart exit -- if noise calmed down for ~10min,
-             * exit shield and resume normal battery behavior */
+            /* storm shield smart exit -- if noise calmed down for 10 min of wall time,
+             * exit shield and resume normal battery behavior. Counted in ticks it took
+             * 60 ticks, which the shield's own longer ticks stretched far past 10 min. */
             if (g_storm_shield_active && fsm_profile_is_battery
                 && !metrics.misc.screen_on) {
                 if (g_shield_last_wakes < 0)
                     g_shield_last_wakes = fsm.bat_wake_cycles;
                 if (fsm.bat_wake_cycles == g_shield_last_wakes) {
+                    if (!g_shield_calm_since) g_shield_calm_since = time(NULL);
                     g_shield_calm_ticks++;
-                    if (g_shield_calm_ticks >= 60) {  /* ~10min at 10s deep ticks */
+                    if (time(NULL) - g_shield_calm_since >= 600 && g_shield_calm_ticks >= 3) {
                         int exit_wakes = fsm.bat_wake_cycles;
                         storm_shield_reset();
                         /* re-arm hysteresis -- remember exit point */
@@ -13000,6 +13017,7 @@ int main(int argc, char **argv) {
                 } else {
                     g_shield_last_wakes = fsm.bat_wake_cycles;
                     g_shield_calm_ticks = 0;
+                    g_shield_calm_since = 0;
                 }
             }
 
@@ -13069,16 +13087,21 @@ int main(int argc, char **argv) {
             }
             {
                 static int g_idle_interval = TIMER_IDLE_S;
-                int want = fsm.plan.deep_sleep ? TIMER_DEEP_S
+                /* test65: the idle tick is a screen-off timer. With the screen on the active
+                 * tick already drives every pass, so the idle one is disarmed (0) instead of
+                 * adding a second wakeup; the pass that sees the screen go off re-arms it. */
+                int want = metrics.misc.screen_on ? 0
+                         : g_quiet_night_active ? g_asb_cfg.quiet_tick_s
+                         : fsm.plan.deep_sleep ? TIMER_DEEP_S
                          : fsm.plan.idle_noisy_slow ? TIMER_IDLE_NOISY_S
                          : TIMER_IDLE_S;
-                /* Quiet Night Baseline -- even longer ticks in ultra-quiet */
-                if (g_quiet_night_active) want = g_asb_cfg.quiet_tick_s;
                 if (want != g_idle_interval) {
                     int old = g_idle_interval;
-                    arm_timerfd(tfd_idle, want);
+                    if (want) arm_timerfd(tfd_idle, want);
+                    else disarm_timerfd(tfd_idle);
                     g_idle_interval = want;
-                    if (g_asb_cfg.log_level >= 1)
+                    /* On/off flips happen at every screen change: debug level only. */
+                    if (g_asb_cfg.log_level >= ((old == 0 || want == 0) ? 3 : 1))
                         asb_log("adaptive_tick: idle interval %ds->%ds", old, want);
                 }
             }

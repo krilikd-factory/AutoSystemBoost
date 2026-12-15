@@ -1535,6 +1535,8 @@ _wl_may_act() {
     1|on|true) : ;;
     *) return 1 ;;
   esac
+  # On the charger a held lock costs no battery: never restrict an app for it.
+  [ "$(grep -m1 '^charging=' "$RSTATE" 2>/dev/null | cut -d= -f2)" = 1 ] && return 1
   # Screen must have been off a while. A partial wakelock during active use is normal and
   # none of our business; the same lock two hours into the night is the reported problem.
   _awake="$(grep -m1 '^awake_pct_screenoff=' "$RSTATE" 2>/dev/null | cut -d= -f2)"

@@ -159,11 +159,12 @@ _nc_probe_battery() {
 }
 _nc_discover() {
   NC_KIND=none; NC_NODE=""
-  _lim="$PSY/charge_control_limit"
-  _max="$(_nc_read "$PSY/charge_control_limit_max")"
+  # A percent stop threshold. charge_control_limit is a current-throttle level (its max is in
+  # driver units, e.g. 3000000), so writing a percentage there throttled charging instead.
+  _lim="$PSY/charge_control_end_threshold"
   _cur="$(_nc_read "$_lim")"
-  if [ -f "$_lim" ] && [ -w "$_lim" ] && _nc_num "$_max" && _nc_num "$_cur" \
-     && [ "$_max" -ge "$TARGET" ] 2>/dev/null; then
+  if [ -f "$_lim" ] && [ -w "$_lim" ] && _nc_num "$_cur" && [ "$_cur" -ge 1 ] 2>/dev/null \
+     && [ "$_cur" -le 100 ] && [ "$TARGET" -le 100 ]; then
     NC_KIND=limit; NC_NODE="$_lim"; return 0
   fi
   for _sk in switch mmi mmi_psy; do
@@ -177,7 +178,7 @@ _nc_discover() {
 }
 _nc_node_for() {
   case "$1" in
-    limit) printf '%s\n' "$PSY/charge_control_limit" ;;
+    limit) printf '%s\n' "$PSY/charge_control_end_threshold" ;;
     switch) printf '%s\n' "$PSY/charging_enabled" ;;
     mmi) printf '%s\n' "$OPLUS/mmi_charging_enable" ;;
     mmi_psy) printf '%s\n' "$PSY/mmi_charging_enable" ;;
@@ -261,6 +262,17 @@ _nc_release() {
   _nc_ledger_load || { echo none; return 0; }
   _node="$(_nc_node_for "$L_KIND")" || { echo invalid; return 0; }
   [ "$L_OWNED" = 1 ] || { rm -f "$LEDGER" 2>/dev/null; echo external; return 0; }
+  # An older build's "limit" ledger held a charge_control_limit value, not a percent: that
+  # node goes back too (a hot install keeps the boot) while it still reads ASB's value.
+  if [ "$L_KIND" = limit ] && { [ "$L_ORIG" -lt 1 ] || [ "$L_ORIG" -gt 100 ]; } 2>/dev/null; then
+    _old="$PSY/charge_control_limit"
+    if [ -w "$_old" ] && [ "$(_nc_read "$_old")" = "$L_APPLIED" ]; then
+      printf '%s\n' "$L_ORIG" > "$_old" 2>/dev/null
+      [ "$(_nc_read "$_old")" = "$L_ORIG" ] || { echo failed; return 0; }
+      rm -f "$LEDGER" 2>/dev/null; echo restored; return 0
+    fi
+    rm -f "$LEDGER" 2>/dev/null; echo external; return 0
+  fi
   [ -n "$_node" ] && [ -f "$_node" ] && [ -w "$_node" ] || { echo failed; return 0; }
   _cur="$(_nc_read "$_node")"
   if [ "$_cur" != "$L_APPLIED" ]; then

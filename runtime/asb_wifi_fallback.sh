@@ -60,8 +60,14 @@ _raw_cooldown="${ASB_WIFI_FALLBACK_COOLDOWN_S:-}"
 _valid_seconds "$_raw_interval" 1 120 && INTERVAL_S="$_raw_interval"
 _valid_seconds "$_raw_release" 1 120 && RELEASE_S="$_raw_release"
 _valid_seconds "$_raw_cooldown" 1 3600 && COOLDOWN_S="$_raw_cooldown"
+# test65: screen off the loop only keeps a release window honest - a minute is enough there.
+# A strong link (15 dB above the leave level, no streak pending) is looked at every 24 s.
+OFF_INTERVAL_S=60
+SLOW_S=24
+_valid_seconds "$_raw_interval" 1 120 && SLOW_S="$INTERVAL_S"
 _raw_idle="${ASB_WIFI_FALLBACK_IDLE_INTERVAL_S:-}"
 _valid_seconds "$_raw_idle" 1 300 && IDLE_INTERVAL_S="$_raw_idle"
+_valid_seconds "$_raw_idle" 1 300 && OFF_INTERVAL_S="$_raw_idle"
 CONFIRM_INTERVAL_S=3
 _raw_confirm="${ASB_WIFI_FALLBACK_CONFIRM_INTERVAL_S:-}"
 _valid_seconds "$_raw_confirm" 1 30 && CONFIRM_INTERVAL_S="$_raw_confirm"
@@ -72,7 +78,28 @@ GW_OK="$STATE_DIR/wifi_fallback.gw"
 DEAD="$STATE_DIR/wifi_fallback.dead"
 
 _cfg() {
+  # test65: inside the watch loop the three keys it reads come from a snapshot taken when
+  # governor.conf changes (_cfg_refresh), not from a grep pipeline per call.
+  if [ -n "${_cfg_snap+x}" ]; then
+    case "$1" in
+      net_wifi_leave) printf '%s' "$_cs_leave"; return 0 ;;
+      net_wifi_leave_dbm) printf '%s' "$_cs_dbm"; return 0 ;;
+      radio_policy_enable) printf '%s' "$_cs_rp"; return 0 ;;
+    esac
+  fi
   grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r'
+}
+_cfg_pick() { printf '%s\n' "$_cfg_snap" | grep -E "^[[:space:]]*$1=" | head -1 | sed 's/.*=//' | tr -d ' \r'; }
+# Re-read only when governor.conf is not older than the stamp (same second counts as newer).
+_cfg_refresh() {
+  if [ -z "${_cfg_snap+x}" ] || ! [ "$_cfg_stamp" -nt "$CONF" ]; then
+    _cfg_snap="$(grep -E '^[[:space:]]*(net_wifi_leave|net_wifi_leave_dbm|radio_policy_enable)=' "$CONF" 2>/dev/null)"
+    _cs_leave="$(_cfg_pick net_wifi_leave)"
+    _cs_dbm="$(_cfg_pick net_wifi_leave_dbm)"
+    _cs_rp="$(_cfg_pick radio_policy_enable)"
+    touch "$_cfg_stamp" 2>/dev/null
+  fi
+  return 0
 }
 _radio_policy_enabled() { [ "$(_cfg radio_policy_enable)" = 1 ]; }
 # Every rung of net_wifi_leave runs the watcher (fix134); see the header.
@@ -84,6 +111,8 @@ _now() { date +%s 2>/dev/null || echo 0; }
 _log() { mkdir -p "$STATE_DIR" 2>/dev/null; printf '%s wifi_fallback: %s\n' "$(date '+%F %T' 2>/dev/null || echo now)" "$*" >> "$LOG" 2>/dev/null; tail -n 80 "$LOG" > "$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG" 2>/dev/null || true; }
 
 _screen_on() {
+  # test65: one answer per watch pass (_scr_memo, set by the loop) instead of a second look.
+  case "${_scr_memo:-}" in 1) return 0 ;; 0) return 1 ;; esac
   # The governor's own verdict first (Android's display state, published in its state file):
   # a file read instead of a dumpsys every 8 s (fix134). A state file older than five minutes
   # means no governor to trust, and the old dumpsys path answers.
@@ -102,10 +131,19 @@ _screen_on() {
   printf '%s' "$_p" | grep -Eqi 'mWakefulness=Awake|mInteractive=true|Display Power: state=ON'
 }
 _mobile_allowed() {
+  # test65: two settings calls per answer; only a "no" is kept for 60 s - a stale "yes"
+  # could release Wi-Fi after airplane mode or mobile data was switched off.
+  _ma_now="$(_now)"
+  case "${_ma_at:-}" in ''|*[!0-9]*) _ma_at=0 ;; esac
+  if [ "${_ma_rc:-}" = 1 ] && [ "$_ma_at" != 0 ] && [ $(( _ma_now - _ma_at )) -lt 60 ] 2>/dev/null; then
+    return "$_ma_rc"
+  fi
+  _ma_at="$_ma_now"; _ma_rc=1
   [ "$(settings get global airplane_mode_on 2>/dev/null | tr -d ' \r')" != 1 ] || return 1
   # Explicit Android mobile-data off is authoritative. An absent legacy setting is not treated
   # as off because modern multi-SIM ROMs can expose data state only through telephony.
-  [ "$(settings get global mobile_data 2>/dev/null | tr -d ' \r')" != 0 ]
+  [ "$(settings get global mobile_data 2>/dev/null | tr -d ' \r')" != 0 ] || return 1
+  _ma_rc=0
 }
 _wifi_default() {
   _wd_rt="$(ip route get 1.1.1.1 2>/dev/null)"
@@ -575,14 +613,17 @@ _watch() {
   # prove itself too.
   _armed=0
   _arm_good=0
-  while _enabled; do
+  _cfg_stamp="$STATE_DIR/wifi_fallback.cfg_stamp"
+  while _cfg_refresh && _enabled; do
     _reconcile_action
+    _scr_memo=""; _rs_now=""
     # Screen off: nothing is decided, so do not pay for the route and Wi-Fi reads (fix134).
     # The release window above still ends on time.
     if [ ! -f "$ACTION" ] && ! _screen_on; then
-      sleep "$IDLE_INTERVAL_S"
+      sleep "$OFF_INTERVAL_S"
       continue
     fi
+    [ -f "$ACTION" ] || _scr_memo=1
     if [ ! -f "$ACTION" ]; then
       if ! _wifi_default; then
         [ "$_armed" = "1" ] && _log 'fallback disarmed (Wi-Fi link gone)'
@@ -608,7 +649,10 @@ _watch() {
       _fast=0
       [ "$_armed" = "1" ] && _try_release
     fi
-    if [ "${_fast:-0}" = 1 ]; then sleep "$CONFIRM_INTERVAL_S"; else sleep "$INTERVAL_S"; fi
+    if [ "${_fast:-0}" = 1 ]; then sleep "$CONFIRM_INTERVAL_S"
+    elif [ ! -f "$ACTION" ] && [ ! -f "$CONFIRM" ] && [ -n "${_rs_now:-}" ] && [ -n "${_leave_rssi:-}" ] \
+      && [ "$_rs_now" -ge $(( _leave_rssi + 15 )) ] 2>/dev/null; then sleep "$SLOW_S"
+    else sleep "$INTERVAL_S"; fi
   done
   _watch_cleanup
   rm -f "$COOLDOWN" 2>/dev/null

@@ -480,13 +480,9 @@ asb_migrate_perf_thermal() {
 }
 asb_migrate_perf_thermal
 
-# Refresh device facts at boot (read-only; rewrites /data/adb/asb/device_caps.env so it tracks
-# kernel/topology changes between installs).
+# Device facts, bounds and envelope were already refreshed synchronously above (test65: the
+# second background run was a duplicate).
 (
-  [ -f "$MODDIR/tools/asb_discover.sh" ] && sh "$MODDIR/tools/asb_discover.sh" >/dev/null 2>&1
-  [ -f "$MODDIR/tools/asb_synthesize_bounds.sh" ] && sh "$MODDIR/tools/asb_synthesize_bounds.sh" >/dev/null 2>&1
-  [ -f "$MODDIR/runtime/asb_active_efficiency_envelope.sh" ] && \
-    sh "$MODDIR/runtime/asb_active_efficiency_envelope.sh" >/dev/null 2>&1
   # Retire the interactive prime ceilings from any bounds file written by an earlier build.
   if [ -f /data/adb/asb/device_bounds.env ] && \
      grep -qE '^(BALANCED|PERFORMANCE)_CPU_MAX_PRIME=' /data/adb/asb/device_bounds.env 2>/dev/null; then
@@ -607,8 +603,10 @@ asb_migrate_perf_thermal
     # shadowed by the root manager's own /odm overlay mount that lands after post-fs-data.
     # Plan S1: this boot finished, so the own-tweaks boot fuse starts counting from zero again.
     [ -f "$MODDIR/runtime/asb_own_tweaks.sh" ] && sh "$MODDIR/runtime/asb_own_tweaks.sh" booted >/dev/null 2>&1
-    if asb_feature_enabled AUDIO || asb_feature_enabled CAMERA; then
+    # The boot finished, so the overlay boot fuse starts from zero whatever AUDIO/CAMERA say:
+    # a stale count would tear out a VENDOR_OVERLAY-only overlay after good boots.
     echo 0 > /data/adb/asb/vendor_boot_counter 2>/dev/null
+    if asb_feature_enabled AUDIO || asb_feature_enabled CAMERA; then
     # Re-apply the /odm runtime binds.
     # post-fs-data already tries this, but KernelSU mounts its own module overlay on /odm AFTER
     # post-fs-data runs, so that early bind gets shadowed and the framework still reads the
@@ -1024,9 +1022,10 @@ BIG_POLICY="/sys/devices/system/cpu/cpufreq/policy${_big_start}"
 # exactly what it found when the camera closes.
 # Every runtime re-apply below has to stay off those knobs while it holds them - otherwise a
 # profile switch mid recording writes the ceilings straight back down
-# (apply_runtime_profile_now runs on EVERY switch, and again 10 s later in a background
-# subshell), and worse, the guard then restores its pre-switch snapshot over the new profile's
-# values and leaves the device on stale caps until the next switch.
+# (apply_runtime_profile_now runs on the boot pass and the fallback reconcile path, and the
+# profile worker re-applies the profile_core passes on a switch), and worse, the guard then
+# restores its pre-switch snapshot over the new profile's values and leaves the device on
+# stale caps until the next switch.
 asb_cam_guard_active() { [ -f /dev/.asb/camera_guard ]; }
 
 apply_cpuset_groups() {
@@ -1165,49 +1164,15 @@ apply_cpugov_hints() {
 asb_feature_enabled CPU && asb_log "boot: CPU governor hints deferred until boot_completed"
 asb_timeline_mark service_cpu_deferred
 # ASB:CPU:END
-if has pm; then
-  if command -v asb_pm_disable >/dev/null 2>&1; then
-    asb_pm_disable com.android.traceur
-  else
-    asb_pm_disable com.android.traceur
-  fi
-fi
 # ASB:VM:BEGIN
 apply_vm() {
   [ "${ASB_STOCK_PROFILE:-0}" = "1" ] && return 0
   asb_cam_guard_active || sysctlw vm.swappiness $_P_SWAP
-  if [ -e /proc/sys/vm/dirty_bytes ] && [ -e /proc/sys/vm/dirty_background_bytes ]; then
-    sysctlw vm.dirty_ratio 0
-    sysctlw vm.dirty_background_ratio 0
-    case "$ASB_PROFILE" in
-      performance)
-        sysctlw vm.dirty_bytes 33554432
-        sysctlw vm.dirty_background_bytes 8388608 ;;
-      battery)
-        sysctlw vm.dirty_bytes 134217728
-        sysctlw vm.dirty_background_bytes 33554432 ;;
-      *)
-        sysctlw vm.dirty_bytes 67108864
-        sysctlw vm.dirty_background_bytes 16777216 ;;
-    esac
-  else
-    case "$ASB_PROFILE" in
-      performance) sysctlw vm.dirty_ratio 5; sysctlw vm.dirty_background_ratio 2 ;;
-      battery) sysctlw vm.dirty_ratio 40; sysctlw vm.dirty_background_ratio 10 ;;
-      *) sysctlw vm.dirty_ratio 20; sysctlw vm.dirty_background_ratio 5 ;;
-    esac
-  fi
+  # Writeback, compaction and laptop_mode per profile: profile_core.sh, shared with a switch.
+  asb_apply_io_vm vm
   sysctlw vm.dirty_expire_centisecs $_P_DEXP
   sysctlw vm.dirty_writeback_centisecs $_P_DWB
   sysctlw vm.vfs_cache_pressure $_P_VFS
-
-  if [ -e /proc/sys/vm/compaction_proactiveness ]; then
-    case "$ASB_PROFILE" in
-      performance) sysctlw vm.compaction_proactiveness 0 ;;
-      battery)     sysctlw vm.compaction_proactiveness 20 ;;
-      *)           sysctlw vm.compaction_proactiveness 10 ;;
-    esac
-  fi
 
   if [ -f "$MODDIR/runtime/asb_kernel_controls.sh" ]; then
     _vm_lgm="$(grep -E '^[[:space:]]*mglru_mode=' "$MODDIR/config/governor.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')"
@@ -1227,14 +1192,7 @@ apply_vm() {
   esac
   sysctlw vm.watermark_scale_factor $_P_WMARK
   sysctlw vm.min_free_kbytes $_P_MINFREE
-  # Do not set vm.oom_kill_allocating_task=1 (see boot-time reset above): it
-  if [ "$ASB_PROFILE" = "battery" ]; then
-    [ -e /proc/sys/vm/drop_caches ] || true
-    [ -e /proc/sys/vm/laptop_mode ] && sysctlw vm.laptop_mode 1 || true
-    [ -e /proc/sys/vm/block_dump ] && writef_retry /proc/sys/vm/block_dump 0 1 0 || true
-  else
-    [ -e /proc/sys/vm/laptop_mode ] && sysctlw vm.laptop_mode 0 || true
-  fi
+  # Do not set vm.oom_kill_allocating_task=1 (see boot-time reset above).
 }
 asb_feature_enabled VM && asb_log "boot: VM policy deferred until boot_completed"
 asb_timeline_mark service_vm_deferred
@@ -1660,7 +1618,9 @@ apply_net() {
   # optional key, not a portable network profile control. Recent ColorOS builds reject
   # it or expose no key; leaving DNS Happy Eyeballs to the ROM avoids repeated refused
   # writes and does not claim an unapplied value as active.
-  sysctlw net.ipv4.tcp_keepalive_time   $_P_TCP_KEEPIDLE
+  # LPM night/save/fast own the keepalive until their next transition (profile_core asb_apply_net).
+  _lpm=""; IFS='|' read -r _lpm _x 2>/dev/null < "${ASB_LPM_MODE_FILE:-/dev/.asb/lpm_mode}"
+  case "$_lpm" in night|save|fast) : ;; *) sysctlw net.ipv4.tcp_keepalive_time $_P_TCP_KEEPIDLE ;; esac
   sysctlw net.ipv4.tcp_keepalive_intvl  75
   sysctlw net.ipv4.tcp_keepalive_probes 9
   sysctlw net.ipv4.tcp_fin_timeout          $_P_TCP_FIN
@@ -2592,18 +2552,9 @@ tune_io_queues() {
     writef "$_b/queue/iostats" 0
     writef "$_b/queue/add_random" 0
     writef "$_b/queue/rq_affinity" 2
-    case "$ASB_PROFILE" in
-      performance)
-        writef "$_b/queue/read_ahead_kb" 512
-        [ -w "$_b/queue/nr_requests" ] && writef "$_b/queue/nr_requests" 256 || true ;;
-      battery)
-        writef "$_b/queue/read_ahead_kb" 64
-        [ -w "$_b/queue/nr_requests" ] && writef "$_b/queue/nr_requests" 64 || true ;;
-      *)
-        writef "$_b/queue/read_ahead_kb" 128
-        [ -w "$_b/queue/nr_requests" ] && writef "$_b/queue/nr_requests" 128 || true ;;
-    esac
   done
+  # read_ahead_kb / nr_requests per profile: profile_core.sh, shared with a manual switch.
+  asb_apply_io_vm io
 }
 # ASB:KERNEL:BEGIN
 apply_kernel() {
@@ -2651,26 +2602,14 @@ apply_kernel() {
   [ -e /proc/sys/walt/sched_ed_boost ] && writef_retry /proc/sys/walt/sched_ed_boost $_P_EDB 1 0 || true
   [ -e /proc/sys/walt/sched_topapp_weight_pct ] && writef_retry /proc/sys/walt/sched_topapp_weight_pct $_P_TOPW 1 0 || true
   [ -e /proc/sys/walt/sched_min_task_util_for_boost ] && writef_retry /proc/sys/walt/sched_min_task_util_for_boost $_P_MINTB 1 0 || true
-  case "$ASB_PROFILE" in
-    battery)
-      [ -e /proc/sys/kernel/sched_energy_aware ] && sysctlw kernel.sched_energy_aware 1 || true
-      [ -e /proc/sys/walt/sched_conservative_pl ] && writef_retry /proc/sys/walt/sched_conservative_pl 1 1 0 || true
-      [ -e /proc/sys/walt/sched_suppress_region2_cpus ] && writef_retry /proc/sys/walt/sched_suppress_region2_cpus 1 1 0 || true
+  # EAS / conservative_pl / suppress_region2: one owner in profile_core.sh, also run on switches.
+  asb_apply_kernel_sched
+  if [ "$ASB_PROFILE" = battery ]; then
       writef /sys/module/lpm_levels/parameters/sleep_disabled 0 || true
       [ -e /sys/module/printk/parameters/console_suspend ] && writef /sys/module/printk/parameters/console_suspend Y || true
       [ -e /proc/sys/kernel/printk_devkmsg ] && writef /proc/sys/kernel/printk_devkmsg ratelimit || true
-      [ -e /proc/sys/vm/laptop_mode ] && writef /proc/sys/vm/laptop_mode 5 || true
       [ -e /sys/module/wakelock/parameters/debug ] && writef /sys/module/wakelock/parameters/debug 0 || true
-      ;;
-    performance)
-      [ -e /proc/sys/kernel/sched_energy_aware ] && sysctlw kernel.sched_energy_aware 0 || true
-      [ -e /proc/sys/walt/sched_conservative_pl ] && writef_retry /proc/sys/walt/sched_conservative_pl 0 1 0 || true
-      [ -e /proc/sys/walt/sched_suppress_region2_cpus ] && writef_retry /proc/sys/walt/sched_suppress_region2_cpus 0 1 0 || true
-      ;;
-    *)
-      [ -e /proc/sys/kernel/sched_energy_aware ] && sysctlw kernel.sched_energy_aware 1 || true
-      ;;
-  esac
+  fi
   if [ -f "$MODDIR/runtime/asb_kernel_controls.sh" ]; then
     sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_mglru_min_ttl >/dev/null 2>&1 || true
     sh "$MODDIR/runtime/asb_kernel_controls.sh" apply kernel_timer_migration "" "$ASB_PROFILE" >/dev/null 2>&1 || true
@@ -3632,24 +3571,7 @@ apply_doze() {
 # DeviceIdle framework write is deferred to post-boot.
 # network_stats_poll_interval: how often the framework polls per-app network
 apply_network_stats_poll() {
-  [ "${ASB_STOCK_PROFILE:-0}" = "1" ] && return 0
-  has settings || return 0
-  asb_feature_enabled LOG || return 0
-  _eff_batt=0
-  if [ "$ASB_PROFILE" = "battery" ]; then
-    _eff_batt=1
-  elif [ "$ASB_PROFILE" = "smart" ]; then
-    _alpha="$(grep -m1 '^smart_alpha_battery=' /dev/.asb/state 2>/dev/null | sed 's/^smart_alpha_battery=//')"
-    case "$_alpha" in
-      ''|*[!0-9]*) : ;;                                  # no/!num reading -> leave default
-      *) [ "$_alpha" -ge 800 ] 2>/dev/null && _eff_batt=1 ;;
-    esac
-  fi
-  if [ "$_eff_batt" = "1" ]; then
-    asb_settings_put global network_stats_poll_interval 7200000
-  else
-    asb_settings_put global network_stats_poll_interval 1800000
-  fi
+  asb_apply_netstats_poll
 }
 # NetworkStats Settings write is deferred to post-boot.
 apply_extra_settings() {
@@ -3755,7 +3677,9 @@ fi
 # cheap local read; every 20 seconds created a permanent polling load even when no route was
 # changing.  A 60-second fallback is sufficient because settings changes still signal the
 # attacher immediately, while ordinary unplug/connect transitions remain corrected promptly.
+# test65: no AUDIO feature, no loop. A DSP switched off at runtime keeps it (the WebUI toggle).
 (
+  asb_feature_enabled AUDIO || exit 0
   _prev_route=""
   # The DSP gain's heat back-off is re-checked here once a minute (fix135): battery
   # temperature with hysteresis, loudspeaker only. It used to be decided from the CPU's
@@ -4205,26 +4129,31 @@ fi
 # asb_gov_liveness_begin
 asb_gov_liveness() {
   _glf="${ASB_GOV_PIDFILE:-/dev/.asb/governor.pid}"
-  [ -f "$_glf" ] && [ ! -f "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ] || return 0
+  # post_boot leaves this when its start failed with no pid file: that counts as a death too.
+  _glsf="${ASB_GOV_STARTFAIL_FILE:-/dev/.asb/gov_start_failed}"
+  { [ -f "$_glf" ] || [ -f "$_glsf" ]; } && [ ! -f "${ASB_SAFE_MODE_FILE:-/dev/.asb/safe_mode}" ] || return 0
   # When the no-governor fallback below started the resident watchdog loop, recovery
   # belongs to it: it keeps the recovery ledger, the L2/L3 escalation and the lock.
   # Two restart paths for one governor would race - the watchdog wins because it knows more.
   [ -f "${ASB_WD_RESIDENT_FILE:-/dev/.asb/watchdog_resident}" ] && return 0
   _gl_pid=""; read -r _gl_pid < "$_glf" 2>/dev/null
   case "$_gl_pid" in ''|*[!0-9]*) _gl_pid=0 ;; esac
-  [ "$_gl_pid" -gt 1 ] && ! kill -0 "$_gl_pid" 2>/dev/null || return 0
+  if [ "$_gl_pid" -gt 1 ] && kill -0 "$_gl_pid" 2>/dev/null; then rm -f "$_glsf" 2>/dev/null; return 0; fi
+  [ "$_gl_pid" -gt 1 ] || [ -f "$_glsf" ] || return 0
+  _gl_who="pid $_gl_pid had died without a clean stop"; [ "$_gl_pid" -gt 1 ] || _gl_who="the boot start had failed"
   _gl_prof=""; read -r _gl_prof < "$MODDIR/current_profile" 2>/dev/null
   _gl_t="$(date +%s 2>/dev/null || echo 0)"
   [ $(( _gl_t - ${_gl_w0:-0} )) -ge 1800 ] 2>/dev/null && { _gl_w0="$_gl_t"; _gl_n=0; }
-  if [ "$_gl_prof" = stock ] || ! asb_feature_enabled CPU; then
-    rm -f "$_glf" 2>/dev/null
+  if [ "$_gl_prof" = stock ]; then
+    rm -f "$_glf" "$_glsf" 2>/dev/null
   elif [ "${_gl_n:-0}" -lt 3 ]; then
     _gl_n=$(( ${_gl_n:-0} + 1 ))
     rm -f "$_glf" 2>/dev/null
     if asb_governor_start; then
-      asb_log "governor: pid $_gl_pid had died without a clean stop - restarted ($_gl_n in 30 min)"
+      rm -f "$_glsf" 2>/dev/null
+      asb_log "governor: $_gl_who - restarted ($_gl_n in 30 min)"
     else
-      asb_log "governor: pid $_gl_pid had died without a clean stop - restart failed"
+      asb_log "governor: $_gl_who - restart failed"
     fi
   elif [ "${_gl_n:-0}" -eq 3 ]; then
     _gl_n=4
@@ -4499,6 +4428,8 @@ esac
   # two seconds does that: boot_completed is itself the signal that the system is up,
   # so this is a courtesy margin rather than a real dependency.
   sleep 1
+  # Also here: the 180 s waiter above gives up on a slower boot.
+  echo 0 > /data/adb/asb/vendor_boot_counter 2>/dev/null
   asb_timeline_mark post_boot_tweaks_begin
   asb_log "post_boot_tweaks: begin"
   # Start the native Smart/profile governor only after Android's framework reports ready.
@@ -4508,12 +4439,14 @@ esac
   if [ "${ASB_STOCK_PROFILE:-0}" != "1" ]; then
     asb_timeline_mark post_boot_governor_start_begin
     if command -v asb_governor_start >/dev/null 2>&1; then
-      asb_governor_start || asb_log "post_boot: governor start deferred to watchdog"
+      asb_governor_start || { [ ! -x "$ASB_GOV" ] || touch /dev/.asb/gov_start_failed 2>/dev/null; asb_log "post_boot: governor start failed - the 5-minute pass retries it"; }
     fi
     asb_timeline_mark post_boot_governor_start_complete
   else
     asb_timeline_mark post_boot_governor_stock_off
   fi
+  # Traceur off once pm answers (in service init pm is not up yet and the baseline came out wrong).
+  has pm && command -v asb_pm_disable >/dev/null 2>&1 && asb_pm_disable com.android.traceur
 
   # Fast boot counterpart to the existing deferred BG_TRIM/connectivity stages.
   # Do all optional profile CPU/VM/kernel/DSP/ZRAM work after Android reports completion.
@@ -4879,6 +4812,12 @@ fi
 # Starting them here as well would mean two schedulers for the same job, and the resident shell
 # loop is the more expensive of the two - it exists only to hold a sleep.
 (
+  # Count the 90 s from boot_completed: the governor itself starts only then (post_boot), so a
+  # slow boot used to start this loop beside a governor that was about to come up.
+  _rc_w=0
+  while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$_rc_w" -lt 600 ]; do
+    sleep 5; _rc_w=$((_rc_w + 5))
+  done
   sleep 90
   if ! pgrep -f '/bin/asb$' >/dev/null 2>&1 && [ "${ASB_STOCK_PROFILE:-0}" != "1" ]; then
     asb_log "governor not running after 90s - starting reconcile/watchdog loops as fallback"
@@ -4963,18 +4902,6 @@ fi
   fi
 ) >/dev/null 2>&1 &
 
-(
-  sleep 95
-  if ! pgrep -f '/bin/asb$' >/dev/null 2>&1 && [ "${ASB_STOCK_PROFILE:-0}" != "1" ]; then
-    if [ -r "$MODDIR/runtime/asb_watchdog.sh" ]; then
-      # The resident watchdog owns governor recovery from here on; asb_gov_liveness defers
-      # to this marker instead of racing a second restart path (see the check there).
-      # touch, not ": >": a failed redirect on the special builtin would abort the script.
-      touch "${ASB_WD_RESIDENT_FILE:-/dev/.asb/watchdog_resident}" 2>/dev/null
-      . "$MODDIR/runtime/asb_watchdog.sh"
-    fi
-  fi
-) >/dev/null 2>&1 &
 
 if [ -f /data/adb/asb/logkit/full_day_resume ] && [ -f "$MODDIR/runtime/asb_debug_support.sh" ]; then
   ASB_DEBUG_SUPPORT_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_debug_support.sh" full-day-resume >/dev/null 2>&1
@@ -5003,15 +4930,24 @@ asb_timeline_mark boot_wait_begin
   # Evolution Engine: one record soon after boot marks where this build generation's pairs
   # start, so pairs measured before anyone opens the WebUI are not lost to "unproven". Bounded
   # (at most 20 checks, 30 s apart, for the lab's first summary), then this waiter ends.
-  # Evolution Executor: a run that was in progress before this boot is recorded as interrupted
-  # and never resumed (its request lived on tmpfs and is gone). Runs in Safe mode too: it only
-  # records and removes, it never starts anything.
+  # Evolution Executor: an A/A that was in progress before this boot goes on from its next
+  # window; any other run is recorded as interrupted (its request lived on tmpfs and is gone).
+  # Runs in Safe mode too: there it only records and removes, it never starts anything.
+  _er=''
   if [ -f "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
-    MODDIR="$MODDIR" ASB_EXEC_WAIT_S=0 sh "$MODDIR/runtime/asb_evolution_exec.sh" recover >/dev/null 2>&1
+    _er="$(MODDIR="$MODDIR" ASB_EXEC_WAIT_S=0 sh "$MODDIR/runtime/asb_evolution_exec.sh" recover 2>/dev/null)"
   fi
   if [ ! -f /dev/.asb/safe_mode ] && [ -f "$MODDIR/runtime/asb_evolution.sh" ]; then
     _ew=0
     while [ ! -s /dev/.asb/smart_lab.txt ] && [ "$_ew" -lt 20 ]; do sleep 30; _ew=$((_ew + 1)); done
+    # V66 test65: at boot_completed the lab, its bus probe or the governor are often not up yet,
+    # and the A/A was dropped on every reboot. Asked again once they are, a minute apart; the
+    # eleventh answer is final.
+    _er_n=0
+    while printf '%s\n' "$_er" | grep -qx 'reason=owner_not_ready'; do
+      _er_n=$((_er_n + 1)); [ "$_er_n" -gt 1 ] && sleep 60
+      _er="$(MODDIR="$MODDIR" ASB_EXEC_WAIT_S=0 sh "$MODDIR/runtime/asb_evolution_exec.sh" recover $([ "$_er_n" -ge 11 ] && echo final) 2>/dev/null)"
+    done
     [ -s /dev/.asb/smart_lab.txt ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_evolution.sh" record >/dev/null 2>&1
     # D12: the autopilot's own accuracy check for a new generation (skipped without autopilot).
     # Bounded: while the lab's bus probe is still pending, at most 10 more tries a minute apart.

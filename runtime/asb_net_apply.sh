@@ -650,9 +650,10 @@ _wt_write() {
   fi
   _asb_setting_put global wifi_scan_throttle_enabled "$1" || true
   _asb_setting_put global wifi_scan_interval_ms "$2" || true
-  if [ "$(settings get global wifi_scan_throttle_enabled 2>/dev/null)" = "$1" ] \
-     && [ "$(settings get global wifi_scan_interval_ms 2>/dev/null)" = "$2" ]; then
-    _out="$_out scan_throttle=$_wt"
+  # The verdict is the boolean the framework reads. wifi_scan_interval_ms is written too, but
+  # no framework consumer of it is confirmed, so it is reported as INFO, never as a PASS.
+  if [ "$(settings get global wifi_scan_throttle_enabled 2>/dev/null)" = "$1" ]; then
+    _out="$_out scan_throttle=$_wt scan_interval=info"
   else
     _out="$_out scan_throttle=FAILED"
   fi
@@ -662,7 +663,9 @@ case "$_wt" in
   1) _wt_write 1 600000 ;;     # every 10 minutes
   2) _wt_write 1 300000 ;;     # every 5 minutes - framework default
   3) _wt_write 1 120000 ;;     # every 2 minutes
-  4) _wt_write 0 300000 ;;     # unthrottled; interval reset so re-enabling is sane
+  # unthrottled; interval reset so re-enabling is sane. bt_link_stability=stable (above) asked
+  # for throttling on, and the more specific request wins here too.
+  4) if [ "$_btls" = stable ]; then _wt_write 1 300000; else _wt_write 0 300000; fi ;;
   5) _wt_write 1 1800000 ;;    # every 30 minutes - explicit battery rung
   # auto (and anything unrecognised) leaves both keys alone, as the config contract says:
   # writing an unrecognised token into a boolean key is exactly the bug fixed above.
@@ -795,6 +798,7 @@ mkdir -p /data/adb/asb 2>/dev/null
       qdisc\[mobile*)               printf 'net_qdisc_mobile=ok\n' ;;
       wifi_country=FAILED)          printf 'wifi_country=failed\n' ;;
       wifi_country=*)               printf 'wifi_country=ok\n' ;;
+      scan_interval=*)              printf 'wifi_scan_interval=info\n' ;;
       scan_throttle=FAILED)         printf 'wifi_scan_throttle=failed\n' ;;
       scan_throttle=*)              printf 'wifi_scan_throttle=ok\n' ;;
       route_tune=FAILED)          printf 'net_route_tune=failed\n' ;;

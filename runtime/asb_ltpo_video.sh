@@ -49,6 +49,10 @@ LOG="$STATE_DIR/ltpo_video.log"
 TOUCHDEV="$STATE_DIR/ltpo_video.touchdev"
 TOUCH_AT="$STATE_DIR/ltpo_video.touch_at"
 . "$MODDIR/runtime/asb_ltpo_lock.sh"
+# test65: the binder-free playback probe (audioserver's AudioOut threads) for phones without
+# readable PCM status; dumpsys audio stays the fallback when it has no answer.
+[ -r "$MODDIR/runtime/asb_audio_activity.sh" ] && . "$MODDIR/runtime/asb_audio_activity.sh"
+COVERED="$STATE_DIR/ltpo_video.covered"
 QUIET_S="${ASB_LTPO_QUIET_S:-3}"
 # Right after a touch gave the rate back, the next lower waits for a longer quiet (fix136).
 # Reading comments under a playing video touched, went quiet for 3 s, touched again: every
@@ -113,6 +117,11 @@ _audio_live() {
     case "$_l" in *RUNNING*) return 0 ;; esac
   done
   [ "$_any" = 1 ] && return 1
+  if command -v asb_audio_sig >/dev/null 2>&1; then
+    ASB_AUDIO_ASOUND="$ASOUND"
+    asb_audio_sig
+    if [ "$_aa_mode" = threads ]; then [ -n "$_aa_sig" ] && return 0; return 1; fi
+  fi
   # No PCM status: dumpsys is a binder call into audioserver, so its answer is reused for 30 s.
   _ad_now="$(_now)"
   if [ $(( _ad_now - ${_ad_ts:-0} )) -ge 30 ] || [ "$_ad_now" -lt "${_ad_ts:-0}" ]; then
@@ -120,6 +129,21 @@ _audio_live() {
     dumpsys audio 2>/dev/null | grep -qE 'AudioPlaybackConfiguration .*state:started' && _ad_live=0
   fi
   return "$_ad_live"
+}
+
+# test65 (SUBSYS-3): touch idle (ltpo_force, its watcher alive) already drops the panel to
+# ltpo_idle_rate once the screen is left alone. With no panel mode below that rate this
+# watcher could never go lower, so it stays out. $1 = the mode list when already known.
+_covered() {
+  [ "$(_cfg ltpo_force)" = 1 ] || return 1
+  _cvp="$(cat "$STATE_DIR/ltpo_touch.pid" 2>/dev/null | tr -dc '0-9')"
+  [ -n "$_cvp" ] && kill -0 "$_cvp" 2>/dev/null || return 1
+  _cvi="$(_cfg ltpo_idle_rate)"
+  case "$_cvi" in ''|*[!0-9]*) _cvi=60 ;; esac
+  _cvm="${1:-$(_modes)}"
+  [ -n "$_cvm" ] || return 1
+  for _cv in $_cvm; do [ "$_cv" -lt "$_cvi" ] 2>/dev/null && return 1; done
+  return 0
 }
 
 _gaming() { [ "$(sed -n 's/^state=//p' "$RSTATE" 2>/dev/null | head -1)" = GAMING ]; }
@@ -309,7 +333,9 @@ _watch() {
     rm -f "$PIDF" 2>/dev/null
     return 0
   fi
-  _sf_ts=0; _sf_pick=""; _sf_rates=""; _nov=10; _err_logged=0; _lt=0; _cur=""; _cur_ts=0
+  _sf_ts=0; _sf_pick=""; _sf_rates=""; _nov=10; _err_logged=0; _lt=0; _cur=""; _cur_ts=0; _cov_ts=0
+  # Panel modes do not change while the watcher runs: one dumpsys display per run.
+  _mc="$(_modes)"
   while _enabled; do
     _tnow="$(_now)"
     if [ -f "$LOWERED" ]; then
@@ -319,7 +345,7 @@ _watch() {
       elif [ $(( _tnow - _lt )) -ge "$LOWERED_RECHECK_S" ]; then
         _lt="$_tnow"
         _r="$(_video_rates)"
-        _m="$(_modes | _pick "$_r")"
+        _m="$(printf '%s\n' "$_mc" | _pick "$_r")"
         _s="$(sed -n 's/^set=//p' "$LOWERED" 2>/dev/null | head -1)"
         if [ "$_r" = HIGH ] || [ -z "$_m" ]; then _restore video_gone
         elif [ "$(_int "$_m")" != "$(_int "$_s")" ]; then _restore content_changed
@@ -336,7 +362,20 @@ _watch() {
       sleep 2
       continue
     fi
-    _screen_on || { sleep 10; continue; }
+    # Screen off: nothing can be lowered, so a minute between looks (test65, was 10 s).
+    _screen_on || { sleep 60; continue; }
+    if [ $(( _tnow - _cov_ts )) -ge 60 ] || [ "$_tnow" -lt "$_cov_ts" ]; then
+      _cov_ts="$_tnow"
+      # An empty first read (display service not up yet) is retried here, once a minute.
+      [ -n "$_mc" ] || _mc="$(_modes)"
+      if _covered "$_mc"; then
+        _log "covered by touch idle - watcher stops"
+        _restore covered
+        true > "$COVERED" 2>/dev/null
+        rm -f "$PIDF" 2>/dev/null
+        return 0
+      fi
+    fi
     _audio_live || { _sf_ts=0; _nov=10; sleep 5; continue; }
     _gaming && { sleep 10; continue; }
     # Nothing to gain when the ceiling is already at or below the lowest rate this ever
@@ -364,7 +403,7 @@ _watch() {
     _quiet "$_dev" "$_qs"
     case $? in
       0) : ;;
-      1) sleep 1; continue ;;
+      1) [ "$_nov" -gt 30 ] && _nov=30; sleep 1; continue ;;
       *) [ "$_err_logged" = 1 ] || _log "cannot watch the touchscreen (timeout/getevent) - not lowering"
          _err_logged=1; sleep 30; continue ;;
     esac
@@ -376,9 +415,11 @@ _watch() {
     if [ $(( _tnow - _sf_ts )) -ge "$_nov" ] || { [ -n "$_sf_pick" ] && [ "$_sf_ts" -lt "$_qt0" ]; }; then
       _sf_ts="$_tnow"
       _sf_rates="$(_video_rates)"
-      if [ "$_sf_rates" = HIGH ]; then _sf_pick=""; else _sf_pick="$(_modes | _pick "$_sf_rates")"; fi
-      # No video under this audio (music, a call): look less often while it lasts.
-      if [ -z "$_sf_pick" ]; then _nov=30; else _nov=10; fi
+      if [ "$_sf_rates" = HIGH ] || [ -z "$_sf_rates" ]; then _sf_pick=""
+      else _sf_pick="$(printf '%s\n' "$_mc" | _pick "$_sf_rates")"; fi
+      # No video under this audio (music, a call): back off, doubling up to 4 min (test65);
+      # a touch brings it back to 30 s at most.
+      if [ -z "$_sf_pick" ]; then _nov=$((_nov * 2)); [ "$_nov" -gt 240 ] && _nov=240; else _nov=10; fi
     fi
     [ -n "$_sf_pick" ] || { sleep 5; continue; }
     [ "$_ci" -gt "$_sf_pick" ] 2>/dev/null || { sleep 10; continue; }
@@ -417,7 +458,11 @@ case "${1:-reconcile}" in
         _restore recovered
       fi
       rm -f "$PIDF" 2>/dev/null
-      if _enabled; then
+      if _enabled && _covered; then
+        [ -f "$COVERED" ] || _log "covered by touch idle - watcher not started"
+        true > "$COVERED" 2>/dev/null
+      elif _enabled; then
+        rm -f "$COVERED" 2>/dev/null
         # Out of the WebUI's app cgroups before the watcher is forked (fix141).
         [ -f "$MODDIR/runtime/asb_cgroup.sh" ] && . "$MODDIR/runtime/asb_cgroup.sh" && asb_cgroup_detach $$ >/dev/null 2>&1
         ( MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_ltpo_video.sh" watch </dev/null >/dev/null 2>&1 & )
@@ -437,6 +482,7 @@ case "${1:-reconcile}" in
     if ! _enabled; then _st=off
     elif [ -f "$LOWERED" ]; then _st="lowered:$(sed -n 's/^set=//p' "$LOWERED" | head -1)"
     elif _alive; then _st=watching
+    elif [ -f "$COVERED" ]; then _st=covered
     else _st=not_running; fi
     printf 'state=%s lowers=%s touch_restores=%s lowered_s=%s touch_dev=%s\n' \
       "$_st" "${_l:-0}" "${_t:-0}" "${_s:-0}" "$(cat "$TOUCHDEV" 2>/dev/null || echo -)"

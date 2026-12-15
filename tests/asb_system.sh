@@ -6971,7 +6971,7 @@ need "$UTILS" 'ASB_DEFER_GOVERNOR_START'
 need "$SERVICE" 'ASB_DEFER_GOVERNOR_START=1'
 need "$SERVICE" 'post_boot_governor_start_begin'
 need "$SERVICE" 'post_boot_governor_stock_off'
-need "$SERVICE" 'asb_governor_start || asb_log "post_boot: governor start deferred to watchdog"'
+need "$SERVICE" 'asb_governor_start || { [ ! -x "$ASB_GOV" ] || touch /dev/.asb/gov_start_failed 2>/dev/null; asb_log "post_boot: governor start failed - the 5-minute pass retries it"; }'
 need "$SERVICE" 'stock|battery|balanced|performance|smart)'
 need "$SERVICE" 'asb_stock_enter'
 need "$SERVICE" '[ "${ASB_STOCK_PROFILE:-0}" = "1" ] && return 0'
@@ -9424,8 +9424,7 @@ run_nc() {
     ASB_NC_BOOTID="$T/case/boot" ASB_NC_NOW_MIN="$NOW" sh "$H" "${1:-apply}"
 }
 make_limit() {
-  printf '100\n' > "$T/case/psy/charge_control_limit_max"
-  printf '100\n' > "$T/case/psy/charge_control_limit"
+  printf '100\n' > "$T/case/psy/charge_control_end_threshold"
 }
 make_switch() { printf '1\n' > "$T/case/psy/charging_enabled"; }
 
@@ -9437,20 +9436,20 @@ chmod +x "$T/case/bin/date"
 out="$(MODDIR="$T/case/mod" ASB_NC_PSY="$T/case/psy" ASB_NC_STATE="$T/case/state" \
   ASB_NC_BOOTID="$T/case/boot" PATH="$T/case/bin:$PATH" sh "$H" apply)"
 [ "$(state "$out")" = holding ] || fail "22:00 real-clock arithmetic: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 80 ] || fail '22:00 did not set the limit'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 80 ] || fail '22:00 did not set the limit'
 
 # Limit interface: before the window, across midnight, and exact handback at 06:00.
 setup_case; make_limit
 NOW=1319; out="$(run_nc apply)"; [ "$(state "$out")" = released ] || fail "21:59: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 100 ] || fail '21:59 changed the node'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 100 ] || fail '21:59 changed the node'
 [ ! -e "$T/case/state/night_charge.ledger" ] || fail '21:59 created ownership'
 NOW=1320; out="$(run_nc apply)"; [ "$(state "$out")" = holding ] || fail "22:00: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 80 ] || fail 'limit is not 80'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 80 ] || fail 'limit is not 80'
 grep -qx 'original=100' "$T/case/state/night_charge.ledger" || fail 'original limit not saved'
 NOW=0; out="$(run_nc tick)"; [ "$(state "$out")" = holding ] || fail "00:00: $out"
 NOW=359; out="$(run_nc tick)"; [ "$(state "$out")" = holding ] || fail "05:59: $out"
 NOW=360; out="$(run_nc tick)"; [ "$(state "$out")" = released ] || fail "06:00: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 100 ] || fail '06:00 did not restore 100'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 100 ] || fail '06:00 did not restore 100'
 [ ! -e "$T/case/state/night_charge.ledger" ] || fail '06:00 retained ownership'
 
 # Custom same-day interval: minute precision, inclusive start and exclusive end.
@@ -9463,21 +9462,21 @@ NOW=495; out="$(run_nc apply)"; [ "$(state "$out")" = holding ] || { cat "$T/cas
 printf '%s\n' "$out" | grep -x 'window=08:15-17:45' >/dev/null || fail "custom status window: $out"
 NOW=1064; out="$(run_nc tick)"; [ "$(state "$out")" = holding ] || fail "17:44 custom same-day: $out"
 NOW=1065; out="$(run_nc tick)"; [ "$(state "$out")" = released ] || fail "17:45 custom end: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 100 ] || fail 'custom end did not restore the original'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 100 ] || fail 'custom end did not restore the original'
 
 # A boundary edit while holding must release immediately; malformed/equal manual values
 # fail closed and still hand back the old hold instead of stranding it.
 sed -i 's/^night_charge_start=.*/night_charge_start=23:17/;s/^night_charge_end=.*/night_charge_end=04:19/' "$T/case/mod/config/governor.conf"
 NOW=1397; out="$(run_nc apply)"; [ "$(state "$out")" = holding ] || fail "23:17 custom overnight: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 80 ] || fail 'custom overnight did not hold'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 80 ] || fail 'custom overnight did not hold'
 # The config writer keeps one key per setting; emulate its atomic result, not a duplicate.
 sed -i 's/^night_charge_start=.*/night_charge_start=22:00/;s/^night_charge_end=.*/night_charge_end=23:00/' "$T/case/mod/config/governor.conf"
 NOW=1397; out="$(run_nc apply)"; [ "$(state "$out")" = released ] || fail "active window edit handback: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 100 ] || fail 'active window edit left the old hold'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 100 ] || fail 'active window edit left the old hold'
 NOW=1320; out="$(run_nc apply)"; [ "$(state "$out")" = holding ] || fail "edited overnight start: $out"
 sed -i 's/^night_charge_end=.*/night_charge_end=22:00/' "$T/case/mod/config/governor.conf"
 out="$(run_nc apply)"; [ "$(state "$out")" = invalid_window ] || fail "equal endpoints: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 100 ] || fail 'equal endpoints stranded a hold'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 100 ] || fail 'equal endpoints stranded a hold'
 sed -i 's/^night_charge_end=.*/night_charge_end=24:00/' "$T/case/mod/config/governor.conf"
 out="$(run_nc status)"; [ "$(state "$out")" = invalid_window ] || fail "invalid HH:MM status: $out"
 
@@ -9487,7 +9486,7 @@ out="$(run_nc apply)"; [ "$(state "$out")" = holding ] || fail "above 80: $out"
 [ "$(cat "$T/case/psy/capacity")" = 91 ] || fail 'helper discharged the fixture battery'
 printf 'night_charge_enable=0\n' > "$T/case/mod/config/governor.conf"
 out="$(run_nc apply)"; [ "$(state "$out")" = off ] || fail "disable: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 100 ] || fail 'disable did not restore the original'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 100 ] || fail 'disable did not restore the original'
 
 # Binary switch: wait below 80, hold at 80, and do not mistake Not charging for unplug.
 setup_case; make_switch; printf '79\n' > "$T/case/psy/capacity"
@@ -9518,12 +9517,12 @@ out="$(run_nc tick)"; [ "$(state "$out")" = waiting ] || fail "an unreadable cha
 setup_case
 out="$(run_nc apply)"; [ "$(state "$out")" = not_exposed ] || fail "unsupported state: $out"
 setup_case; make_limit; out="$(run_nc apply)"
-printf '100\n' > "$T/case/psy/charge_control_limit"
+printf '100\n' > "$T/case/psy/charge_control_end_threshold"
 out="$(run_nc tick)"; [ "$(state "$out")" = external_change ] || fail "external change: $out"
 grep -qx 'owned=0' "$T/case/state/night_charge.ledger" || fail 'external ownership not yielded'
 printf 'night_charge_enable=0\n' > "$T/case/mod/config/governor.conf"
 out="$(run_nc apply)"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 100 ] || fail 'disable overwrote the external value'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 100 ] || fail 'disable overwrote the external value'
 
 # dev49: a user's OnePlus (stock 6.12, OPlus charger) has neither standard node and showed
 # "not exposed". The OPlus charge switch mmi_charging_enable (1 = charge, 0 = stop) is used
@@ -9558,7 +9557,7 @@ grep -q '/sys/class/oplus_chg/battery/mmi_charging_enable' "$ROOT/tools/asb_diag
 # Uninstall calls the same restore command and hands back an ASB-owned value.
 setup_case; make_limit; out="$(run_nc apply)"
 out="$(run_nc restore)"; [ "$(state "$out")" = off ] || fail "restore command: $out"
-[ "$(cat "$T/case/psy/charge_control_limit")" = 100 ] || fail 'restore command left 80'
+[ "$(cat "$T/case/psy/charge_control_end_threshold")" = 100 ] || fail 'restore command left 80'
 grep -Fq 'asb_night_charge.sh restore' "$ROOT/uninstall.sh" || fail 'uninstall does not invoke restore'
 
 echo 'PASS night charge sysfs: default/custom same-day/overnight windows, exact handback, invalid fail-safe, limit/switch/OPlus mmi, plug-aware unplug and uninstall'
@@ -9579,7 +9578,7 @@ fail() { echo "FAIL night charge learn: $*" >&2; exit 1; }
 mkdir -p "$T/mod/config" "$T/psy/battery" "$T/psy/usb" "$T/state"
 printf 'night_charge_enable=1\n' > "$T/mod/config/governor.conf"
 printf 'boot-a\n' > "$T/boot"; printf '80\n' > "$T/psy/battery/capacity"; printf 'Not charging\n' > "$T/psy/battery/status"
-printf '100\n' > "$T/psy/battery/charge_control_limit_max"; printf '100\n' > "$T/psy/battery/charge_control_limit"
+printf '100\n' > "$T/psy/battery/charge_control_end_threshold"
 run() { MODDIR="$T/mod" ASB_NC_PSY="$T/psy/battery" ASB_NC_STATE="$T/state" ASB_NC_BOOTID="$T/boot" ASB_NC_NOW_MIN="$NOW" ASB_NC_NOW_WK="$WK" sh "$H" "$@"; }
 kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -1; }
 NOW=420; WK=2
@@ -9595,10 +9594,10 @@ echo 1 > "$T/psy/usb/online"; NOW=840; run tick >/dev/null; echo 0 > "$T/psy/usb
 touch -d '2001-01-01 00:00:00' "$T/state/night_charge.plug"; NOW=845; run tick >/dev/null
 [ "$(stat -c %Y "$T/state/night_charge.plug")" = "$(date -d '2001-01-01 00:00:00' +%s)" ] || fail "the plug state was rewritten on a tick with no change"
 echo 1 > "$T/psy/usb/online"; echo 'Charging' > "$T/psy/battery/status"; NOW=1380; run tick >/dev/null
-[ "$(cat "$T/psy/battery/charge_control_limit")" = 80 ] || fail "the limit did not hold at 23:00"
+[ "$(cat "$T/psy/battery/charge_control_end_threshold")" = 80 ] || fail "the limit did not hold at 23:00"
 NOW=200; out="$(run status)"; [ "$(kv "$out" learned_end)" = 06:02 ] && [ "$(kv "$out" window)" = 22:00-06:02 ] || fail "learned end (median 07:32 - 90 min): $out"
-NOW=361; run tick >/dev/null; [ "$(cat "$T/psy/battery/charge_control_limit")" = 80 ] || fail "released before the learned end"
-NOW=362; run tick >/dev/null; [ "$(cat "$T/psy/battery/charge_control_limit")" = 100 ] || fail "not released at the learned end to finish charging"
+NOW=361; run tick >/dev/null; [ "$(cat "$T/psy/battery/charge_control_end_threshold")" = 80 ] || fail "released before the learned end"
+NOW=362; run tick >/dev/null; [ "$(cat "$T/psy/battery/charge_control_end_threshold")" = 100 ] || fail "not released at the learned end to finish charging"
 WK=7; NOW=200; out="$(run status)"; [ "$(kv "$out" learned_end)" = none ] && [ "$(kv "$out" window)" = 22:00-06:00 ] || fail "weekend used weekday unplugs: $out"
 WK=2; [ "$(run learn off)" = result=off ] || fail "learn off"
 NOW=200; out="$(run status)"; [ "$(kv "$out" window)" = 22:00-06:00 ] || fail "learn off kept the learned end: $out"
@@ -9618,8 +9617,7 @@ printf 'night_charge_enable=1\n' > "$T/mod/config/governor.conf"
 printf 'boot-a\n' > "$T/boot"
 printf '75\nCharging\n' > "$T/psy/capacity"
 printf 'Charging\n' > "$T/psy/status"
-printf '100\n' > "$T/psy/charge_control_limit_max"
-printf '100\n' > "$T/psy/charge_control_limit"
+printf '100\n' > "$T/psy/charge_control_end_threshold"
 run_nc() {
   MODDIR="$T/mod" ASB_NC_PSY="$T/psy" ASB_NC_STATE="$T/state" ASB_NC_BOOTID="$T/boot" \
     ASB_NC_NOW_MIN=1320 sh "$H" "${1:-apply}"
@@ -9627,7 +9625,7 @@ run_nc() {
 # A ledger path occupied by a directory must fail closed and roll the sysfs write back.
 mkdir "$T/state/night_charge.ledger"
 out="$(run_nc apply)"; [ "$(state "$out")" = write_failed ] || fail "ledger failure: $out"
-[ "$(cat "$T/psy/charge_control_limit")" = 100 ] || fail 'ledger failure did not roll back sysfs'
+[ "$(cat "$T/psy/charge_control_end_threshold")" = 100 ] || fail 'ledger failure did not roll back sysfs'
 rmdir "$T/state/night_charge.ledger"
 
 # A read-back mismatch follows the same rollback path. Extract the production functions,
@@ -9636,26 +9634,26 @@ sed '/^case "${1:-apply}" in$/,$d' "$H" > "$T/functions.sh"
 cat > "$T/readback.sh" <<'EOF_READBACK'
 . "$1"
 STATE="$2/state"; LEDGER="$STATE/night_charge.ledger"; STATUS="$STATE/night_charge.status"
-NC_KIND=limit; NC_NODE="$2/psy/charge_control_limit"; NC_ENABLED=1; NC_CAPACITY=75; NC_CHARGING=1; NC_BOOT=boot-a
+NC_KIND=limit; NC_NODE="$2/psy/charge_control_end_threshold"; NC_ENABLED=1; NC_CAPACITY=75; NC_CHARGING=1; NC_BOOT=boot-a
 _nc_read() { printf '100\n'; }
 _nc_apply_new limit "$NC_NODE" 80
 EOF_READBACK
 out="$(sh "$T/readback.sh" "$T/functions.sh" "$T")"
 [ "$(state "$out")" = write_failed ] || fail "read-back mismatch: $out"
-[ "$(cat "$T/psy/charge_control_limit")" = 100 ] || fail 'read-back mismatch was not rolled back'
+[ "$(cat "$T/psy/charge_control_end_threshold")" = 100 ] || fail 'read-back mismatch was not rolled back'
 [ ! -e "$T/state/night_charge.ledger" ] || fail 'failed read-back created ownership'
 
 # Restore failure remains visible in the read-only status command even after disabling.
 rm -f "$T/state/night_charge.ledger" "$T/state/night_charge.status"
 out="$(run_nc apply)"; [ "$(state "$out")" = holding ] || fail "setup for restore failure: $out"
 printf 'night_charge_enable=0\n' > "$T/mod/config/governor.conf"
-chmod 0444 "$T/psy/charge_control_limit"
+chmod 0444 "$T/psy/charge_control_end_threshold"
 out="$(run_nc apply)"; [ "$(state "$out")" = restore_failed ] || fail "restore failure: $out"
 out="$(run_nc status)"; [ "$(state "$out")" = restore_failed ] || fail "status hid restore failure: $out"
 printf 'night_charge_enable=1\nnight_charge_start=22:00\nnight_charge_end=22:00\n' > "$T/mod/config/governor.conf"
 out="$(run_nc status)"; [ "$(state "$out")" = restore_failed ] || fail "invalid window hid restore failure: $out"
-[ "$(cat "$T/psy/charge_control_limit")" = 80 ] || fail 'restore failure fixture changed unexpectedly'
-chmod 0644 "$T/psy/charge_control_limit"
+[ "$(cat "$T/psy/charge_control_end_threshold")" = 80 ] || fail 'restore failure fixture changed unexpectedly'
+chmod 0644 "$T/psy/charge_control_end_threshold"
 
 # Ownership never crosses a boot ID; a stale ledger is discarded instead of replayed.
 printf 'night_charge_enable=1\n' > "$T/mod/config/governor.conf"
@@ -14136,6 +14134,20 @@ tail -1 "$T/rm.sh" | grep -qx fi || fail "extraction (resident memory)"
 o="$(each rm.sh)"
 printf '%s\n' "$o" | grep -q 'ASB resident memory: 2 processes, PSS 0.0 MB:.* governor 0.0 MB' && printf '%s\n' "$o" | grep -q 'asb_ltpo_video.sh 0.0 MB' \
   || fail "resident memory: governor missing: $o"
+# test65 ENERGY-09: CPU per resident script from /proc/PID/stat (utime+stime+cutime+cstime,
+# ticks of 10 ms) over its age (uptime - starttime/100), as ms per hour. A comm with ") " in it
+# must not shift the fields.
+sed "s#/proc/#\$T/proc/#g" "$T/rm.sh" > "$T/rmc.sh"
+mkdir -p "$T/proc/4242" "$T/proc/4300"
+echo '7200.00 1000.00' > "$T/proc/uptime"
+echo '4242 (asb) S 1 4242 4242 0 -1 4194560 10 0 0 0 100 50 0 0 20 0 1 0 360000 1000 50' > "$T/proc/4242/stat"
+echo '4300 (sh) x) S 1 4300 4300 0 -1 4194560 10 0 0 0 30 10 5 5 20 0 1 0 0 1000 50' > "$T/proc/4300/stat"
+printf 'Pss:  2048 kB\n' > "$T/proc/4242/smaps_rollup"
+o="$(each rmc.sh)"
+printf '%s\n' "$o" | grep -q 'ASB resident memory: 2 processes, PSS 2.0 MB:.* governor 2.0 MB' || fail "resident memory line changed: $o"
+_cl="$(printf '%s\n' "$o" | grep 'ASB CPU per script (ms/h incl. children):')"
+printf '%s\n' "$_cl" | grep -q ' governor=1500\( \|$\)' && printf '%s\n' "$_cl" | grep -q ' asb_ltpo_video.sh=250\( \|$\)' \
+  || fail "CPU per script: $o"
 echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"
 )
 
@@ -14273,6 +14285,159 @@ o="$(run CPH2581 true)"
 printf '%s\n' "$o" | grep -q 'cam=true' || fail "camera off outside giulia: $o"
 for f in "$ROOT"/common/*text.sh; do grep -q '^ASB_D_CAM_GIULIA=' "$f" || fail "no ASB_D_CAM_GIULIA in $f"; done
 echo "PASS identify: model code wins over the market name, giulia keeps camera files stock"
+)
+
+t_thermal_skip_single_owner() (
+# test65 NATIVE-3: the plan cadence (g_sensor_skip) also skipped thermal reads within 12 C of
+# the trip, where the distance rule reads every tick. It now applies only when that rule
+# cannot judge (no reading yet, or no trip).
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+G="$ROOT/src/asb_governor.c"
+fail=0; f() { echo "FAIL thermal skip: $*" >&2; fail=1; }
+B="$(grep -n 'g_sensor_skip++;' "$G" | cut -d: -f1)"
+[ "$(grep -c 'g_sensor_skip++;' "$G")" = 1 ] || f "expected one plan-cadence counter"
+sed -n "$((B - 1))p" "$G" | grep -q 'if (fsm.plan.thermal_div > 1 && (g_last_cpu_max_c <= 0 || _trip <= 0)) {' \
+  || f "plan cadence still applies when the distance rule can judge"
+grep -q 'if (trip > 0 && g_last_cpu_max_c <= trip - 12) {' "$G" || f "distance rule lost"
+CC_BIN="$(command -v cc || command -v gcc || command -v clang || true)"
+if [ -n "$CC_BIN" ]; then
+  T="$(mktemp -d)"
+  "$CC_BIN" -std=gnu11 -O0 -w -I"$ROOT/src" -c "$G" -o "$T/g.o" 2>"$T/err" || f "governor does not compile: $(head -5 "$T/err")"
+  rm -rf "$T"
+else
+  echo "SKIP thermal skip: no C compiler"
+fi
+[ "$fail" = 0 ] && echo "PASS thermal skip: the distance rule alone sets the cadence near the trip"
+exit "$fail"
+)
+
+t_storm_shield_calm_wall_time() (
+# test65 NATIVE-4: the storm shield's calm exit counted 60 ticks for "10 minutes", but the
+# shield's own longer ticks stretched that far past 10 min. Now 10 min of wall time.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+G="$ROOT/src/asb_governor.c"
+fail=0; f() { echo "FAIL storm shield calm: $*" >&2; fail=1; }
+grep -q '^static time_t g_shield_calm_since = 0;' "$G" || f "no calm start time"
+grep -q 'g_shield_calm_ticks >= 60' "$G" && f "tick-count exit still present"
+grep -q 'if (time(NULL) - g_shield_calm_since >= 600 && g_shield_calm_ticks >= 3) {' "$G" || f "no wall-time exit"
+grep -q 'if (!g_shield_calm_since) g_shield_calm_since = time(NULL);' "$G" || f "calm start not stamped"
+sed -n '/^static void storm_shield_reset(void) {/,/^}/p' "$G" | grep -q 'g_shield_calm_since = 0;' || f "reset keeps the calm start"
+[ "$(grep -c 'g_shield_calm_since = 0;' "$G")" -ge 2 ] || f "a new wake does not restart the calm window"
+[ "$fail" = 0 ] && echo "PASS storm shield calm: exit after 10 min of wall-clock calm"
+exit "$fail"
+)
+
+t_wakelock_action_skips_charging() (
+# test65 ENERGY-08: a wakelock held on the charger costs no battery, yet the screen-off
+# tracker counted charger time and the watcher could restrict an app for it.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL wakelock charging: $*" >&2; fail=1; }
+G="$ROOT/src/asb_governor.c"
+[ "$(grep -c 'asb_awake_track(metrics.misc.screen_on || metrics.bat.charging);' "$G")" = 2 ] || f "an awake-tracker call site still counts charger time"
+grep -q 'asb_awake_track(metrics.misc.screen_on);' "$G" && f "screen-only awake tracking left"
+sed -n '/^_wl_may_act() {/,/^}/p' "$ROOT/runtime/asb_wakelock_watch.sh" > "$T/f.sh"
+mkdir -p "$T/bin"; printf '#!/bin/sh\necho "mScreenOn=false"\n' > "$T/bin/dumpsys"; chmod +x "$T/bin/dumpsys"
+run() { PATH="$T/bin:$PATH" RSTATE="$T/state" sh -c '_cfg() { echo 1; }; . "$1"; _wl_may_act; echo "rc=$?"' x "$T/f.sh"; }
+printf 'charging=1\nawake_pct_screenoff=80\nawake_window_min=60\n' > "$T/state"
+[ "$(run)" = rc=1 ] || f "acted on the charger"
+printf 'charging=0\nawake_pct_screenoff=80\nawake_window_min=60\n' > "$T/state"
+[ "$(run)" = rc=0 ] || f "no longer acts on battery: $(run)"
+[ "$fail" = 0 ] && echo "PASS wakelock charging: charger time neither counts as awake drain nor triggers an action"
+exit "$fail"
+)
+
+t_night_charge_ignores_current_limit_node() (
+# test65 SUBSYS-1: the "limit" interface wrote the target percent into charge_control_limit,
+# which is a current-throttle level (its max is in driver units, e.g. 3000000): charging got
+# throttled instead of stopped at 80 %. Only charge_control_end_threshold (percent) is used now.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/runtime/asb_night_charge.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL night charge node: $*" >&2; exit 1; }
+mkdir -p "$T/mod/config" "$T/psy" "$T/state"
+printf 'night_charge_enable=1\n' > "$T/mod/config/governor.conf"
+printf 'boot-a\n' > "$T/boot"; printf '75\n' > "$T/psy/capacity"; printf 'Charging\n' > "$T/psy/status"
+printf '3000000\n' > "$T/psy/charge_control_limit_max"; printf '0\n' > "$T/psy/charge_control_limit"
+run() { MODDIR="$T/mod" ASB_NC_PSY="$T/psy" ASB_NC_STATE="$T/state" ASB_NC_OPLUS="$T/oplus" \
+  ASB_NC_BOOTID="$T/boot" ASB_NC_NOW_MIN=1320 sh "$H" "$@"; }
+out="$(run apply)"
+[ "$(cat "$T/psy/charge_control_limit")" = 0 ] || fail "current-limit node written: $(cat "$T/psy/charge_control_limit")"
+printf '%s\n' "$out" | grep -q '^interface=limit$' && fail "current-limit node taken as the limit interface: $out"
+out="$(run probe 2>&1 || true)"
+printf '%s\n' "$out" | grep -q 'absent|no_standard_charge_node' || fail "probe found a node: $out"
+printf '250\n' > "$T/psy/charge_control_end_threshold"
+run probe >/dev/null 2>&1 && fail "out-of-range threshold accepted"
+printf '100\n' > "$T/psy/charge_control_end_threshold"
+out="$(run apply)"
+[ "$(cat "$T/psy/charge_control_end_threshold")" = 80 ] || fail "percent threshold not held at 80: $out"
+grep -q 'charge_control_limit' "$ROOT/tools/asb_diag.sh" && fail "asbdiag still lists the current-limit node"
+cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+# Hot install over a holding test64: its ledger names the current-limit node; that goes back.
+rm -f "$T/psy/charge_control_end_threshold"; printf '80\n' > "$T/psy/charge_control_limit"
+printf 'version=1\nkind=limit\noriginal=0\napplied=80\nowned=1\nboot=boot-a\n' > "$T/state/night_charge.ledger"
+run restore >/dev/null 2>&1 || true
+[ "$(cat "$T/psy/charge_control_limit")" = 0 ] || fail "older build's current-limit hold not given back: $(cat "$T/psy/charge_control_limit")"
+[ -e "$T/state/night_charge.ledger" ] && fail "older build's ledger kept after its restore"
+printf '50\n' > "$T/psy/charge_control_limit"
+printf 'version=1\nkind=limit\noriginal=0\napplied=80\nowned=1\nboot=boot-a\n' > "$T/state/night_charge.ledger"
+run restore >/dev/null 2>&1 || true
+[ "$(cat "$T/psy/charge_control_limit")" = 50 ] || fail "a value set outside ASB was overwritten"
+echo "PASS night charge node: only the percent end threshold is used as the limit interface; an older build's current-limit hold is given back"
+)
+
+t_diag_night_charge_effective_source() (
+# test65 SUBSYS-10: Smart can enable night charge while night_charge_enable=0, and asbdiag
+# printed only the config key ("enabled=0") next to a live hold. It now prints the script's
+# effective enabled/source and the config value beside them.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/asb_diag.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL diag night charge source: $*" >&2; exit 1; }
+{ printf '%s\n' 'cfg() { case "$1" in night_charge_enable) echo 0 ;; charge_limit_mode) echo night ;; charge_limit_pct) echo 80 ;; esac; }' \
+    'NOTE() { printf "%s\n" "$*"; }' \
+    '_ncs="$(printf "version=1\nenabled=1\nstate=holding\ninterface=limit\nwindow=22:00-06:00\nsource=smart\n")"' \
+    '_s3h() { printf "version=1 enabled=1 state=holding interface=limit source=smart full_once=0 "; }'
+  grep -m1 '^  NOTE "night charge: enabled=' "$D"
+  grep -m1 '^_s3nc="$(_s3h asb_night_charge.sh status)"$' "$D"
+  grep -m1 '^NOTE "charge limit (B1): ' "$D"; } > "$T/s.sh"
+out="$(sh "$T/s.sh")"
+printf '%s\n' "$out" | grep -q '^night charge: enabled=1 source=smart (config night_charge_enable=0) state=holding interface=limit' \
+  || fail "section 1 line: $out"
+printf '%s\n' "$out" | grep -q '^charge limit (B1): enabled=1 source=smart (config night_charge_enable=0) mode=night target=80%' \
+  || fail "B1 line: $out"
+cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
+echo "PASS diag night charge source: effective enabled/source shown beside the config key"
+)
+
+t_idle_timer_disarmed_screen_on() (
+# test65 NATIVE-1: the idle timer kept its 10 s+ period with the screen on, a second wakeup
+# source beside the active timer that already drives every screen-on pass. It is disarmed
+# (want 0) while the screen is on; the metrics pass of every screen-off transition re-arms it.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+G="$ROOT/src/asb_governor.c"
+fail=0; f() { echo "FAIL idle timer screen on: $*" >&2; fail=1; }
+B="$(awk '/static int g_idle_interval = TIMER_IDLE_S;/ { f = 1 } f { print; n++ } f && n > 30 { exit }' "$G")"
+[ -n "$B" ] || f "idle block not found"
+printf '%s\n' "$B" | grep -q 'int want = metrics.misc.screen_on ? 0$' || f "screen-on want is not 0"
+printf '%s\n' "$B" | grep -q 'if (want) arm_timerfd(tfd_idle, want);' || f "idle timer armed with want 0"
+printf '%s\n' "$B" | grep -q 'else disarm_timerfd(tfd_idle);' || f "idle timer not disarmed"
+printf '%s\n' "$B" | grep -q 'g_quiet_night_active ? g_asb_cfg.quiet_tick_s' || f "quiet-night tick lost"
+printf '%s\n' "$B" | grep -q 'log_level >= ((old == 0 || want == 0) ? 3 : 1)' || f "on/off flips not at debug level"
+grep -q '^static void disarm_timerfd(int fd) {' "$G" || f "disarm_timerfd missing"
+# The screen-off transitions that must reach this block all ask for a metrics pass.
+grep -q 'if (metrics.misc.screen_on) need_metrics = 1;' "$G" || f "display-off event no longer runs a metrics pass"
+awk '/confirmed \? "ON" : "OFF", drained\);/ { f = 1 } f && /need_metrics = 1;/ { ok = 1; exit } END { exit !ok }' "$G" || f "uevent screen-off no longer runs a metrics pass"
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+if [ -n "$CC" ]; then "$CC" -std=gnu11 -fsyntax-only -I"$ROOT/src" "$G" || f "governor does not compile"; fi
+[ "$fail" = 0 ] && echo "PASS idle timer screen on: the idle timer is disarmed while the screen is on and re-armed by the screen-off pass"
+exit "$fail"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

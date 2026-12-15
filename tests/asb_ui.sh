@@ -4574,22 +4574,19 @@ function advance(ms) {
   now = end;
 }
 const live = () => timers.filter(t => t.live).length;
-eval(code);
+eval(code + '\nglobalThis.inAt = () => _asbInputAt;');
 let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
 chk(['pointerdown', 'touchstart', 'keydown', 'wheel'].every(t => typeof listeners[t] === 'function'), 'input listeners');
-chk(!cls.has('asb-calm') && live() === 1, 'one calm timer at load');
-advance(9900); chk(!cls.has('asb-calm'), 'calm before ten seconds');
-advance(200); chk(cls.has('asb-calm'), 'not calm after ten seconds');
-chk(live() === 0, 'a timer kept running on a calm page');
-listeners.touchstart(); chk(!cls.has('asb-calm') && live() === 1, 'a touch did not wake the decoration');
+/* test65: the asb-calm class had no CSS consumer; only the input time is kept, with no timer. */
+chk(live() === 0 && !cls.size, 'a calm timer or class at load');
+advance(20000); chk(live() === 0 && !cls.size, 'idle armed a timer or set a class');
+now = 1234; listeners.pointerdown(); chk(inAt() === 1234 && live() === 0, 'pointerdown did not record the input time');
 for (let i = 0; i < 50; i++) { advance(100); listeners.wheel(); }
-chk(live() === 1, 'a scroll armed a timer per event: ' + live());
-advance(9000); chk(!cls.has('asb-calm'), 'calm nine seconds after the last scroll');
-advance(1200); chk(cls.has('asb-calm'), 'not calm ten seconds after the last scroll');
+chk(live() === 0 && inAt() === now, 'a scroll armed a timer or lost the input time');
 process.exit(bad ? 1 : 0);
 JS
-node "$T/t.js" "$H" || fail 'calm timer'
-echo "PASS webui v66 calm decor: every visible header loop survives ten-second calm and automatic ui-jank, OS reduced-motion remains authoritative, closed-page ownership and one bounded timer remain intact"
+node "$T/t.js" "$H" || fail 'input time'
+echo "PASS webui v66 calm decor: every visible header loop survives automatic ui-jank, OS reduced-motion remains authoritative, closed-page ownership intact, input time recorded with no calm timer"
 )
 
 t_webui_v66_startup_queue_runtime() (
@@ -10133,7 +10130,7 @@ async function paint(st) { scripted.status = st; await batteryFixPaint(); }
   chk(step('bfxStepCond').cls === 'bfx-step is-off' && step('bfxStepCond').text === '57% · not on charge', 'condition not shown: ' + step('bfxStepCond').text);
   chk(reg.bfxChip.className === 'bfx-chip is-off' && reg.bfxNote.textContent !== '', 'unavailable state not explained');
   chk(step('bfxStepArt').text === 'Not run yet' && reg.bfxBarWrap.hidden, 'idle compile state wrong');
-  chk(reg.bfxCancel.hidden && lastTimer() === 15000, 'idle poll should be slow');
+  chk(reg.bfxCancel.hidden && lastTimer() === 60000, 'idle poll should be slow');
 
   await paint(B + idle + tail);
   chk(!reg.bfxRun.disabled && reg.bfxChip.className === 'bfx-chip is-ready' && step('bfxStepCond').cls === 'bfx-step is-ok', 'full on charge not ready');
@@ -10167,7 +10164,7 @@ async function paint(st) { scripted.status = st; await batteryFixPaint(); }
   await paint(B + 'reset=pending compile=done phase=done total=300 done=300 ok=297 fail=3 cur=- started=1000 finished=1600' + tail);
   chk(step('bfxStepArt').cls === 'bfx-step is-ok' && step('bfxStepArt').text === 'Done: 297 succeeded, failed: 3 · 10 min', 'compile result wrong: ' + step('bfxStepArt').text);
   chk(reg.bfxChip.className === 'bfx-chip is-wait' && reg.bfxRun.dataset.mode === 'reboot' && !reg.bfxCancel.hidden, 'pending state does not ask for a reboot');
-  chk(reg.bfxArtNow.textContent === '' && lastTimer() === 15000, 'stale current app or fast poll after compile');
+  chk(reg.bfxArtNow.textContent === '' && lastTimer() === 60000, 'stale current app or fast poll after compile');
   const rb = cmds.length;
   await batteryFixRun();
   chk(cmds.slice(rb).some(function (c) { return /reboot/.test(c); }), 'reboot mode did not reboot');
@@ -16281,10 +16278,8 @@ const slice = (a, b) => { const i = h.indexOf(a); const j = h.indexOf(b, i); if 
   }
   const live = () => timers.filter(t => t.live).length;
   eval(slice('let _asbInputAt = -1e9;', '\n/* dev4: a job never runs while another page is open or opening.'));
-  chk(live() === 1 && !cls.has('asb-calm'), 'one calm timer at startup');
-  advance(10100); chk(cls.has('asb-calm') && live() === 0, 'calm left an ambient worker running');
-  listeners.touchstart(); chk(!cls.has('asb-calm') && live() === 1, 'wake did not restore the single calm timer');
-  advance(10100); chk(cls.has('asb-calm') && live() === 0, 'second calm cycle left a worker');
+  chk(live() === 0 && !cls.size, 'an ambient timer at startup');
+  listeners.touchstart(); advance(10100); chk(live() === 0 && !cls.size, 'a touch started an ambient worker');
 })();
 /* 1b. a clamp or thermal overlay on either cluster outranks a boost on the other */
 (function () {
@@ -16706,7 +16701,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
   let frames=[],now=0,attrs={},listeners={},tq=[];
   const realTimeout=global.setTimeout;global.setTimeout=(f,ms)=>{tq.push({f,ms});return tq.length;};
   global._asbBridge={epoch:0};
-  global.document={hidden:false,documentElement:{setAttribute:(k,v)=>attrs[k]=v},addEventListener:(k,f)=>listeners[k]=f};
+  global.document={hidden:false,documentElement:{setAttribute:(k,v)=>attrs[k]=v,classList:{contains:()=>false}},addEventListener:(k,f)=>listeners[k]=f};
   global.window={matchMedia:()=>({matches:false,addEventListener:()=>{}})};
   global.performance={now:()=>now};global.requestAnimationFrame=f=>frames.push(f);
   eval(slice('let _asbEffectsMode','let _liveTimer = null;')+';globalThis.frame=asbUiFrame;globalThis.jank=asbJank;');
@@ -16939,7 +16934,7 @@ const find=(e,cls)=>e.className===cls?e:(e.children||[]).map(c=>find(c,cls)).fin
  const clearTimeout=id=>{const t=timers.find(x=>x.id===id);if(t)t.live=false};
  let _liveTimer=null,_liveBgTimer=null,_liveOpen=true,_asbNavAnimUntil=360;
  const _livePollMeta={nextDelay:3000},_selectedProfile='smart';
- const pollLive=()=>{polls++;return new Promise(()=>{})},pollStockTelemetry=()=>{stock++},lviSample=()=>{};
+ const pollLive=()=>{polls++;return new Promise(()=>{})},pollStockTelemetry=()=>{stock++},lviSample=()=>{},asbNavCurrent=()=>'live';
  eval(slice('function asbNavReadDelay() {','function livePollTrack('));
  liveMonitorSchedule(0);chk(timers[0].at===392,'opening read not moved past transition: '+timers[0].at);
  const advance=ms=>{now+=ms;const due=timers.filter(t=>t.live&&t.at<=now);due.forEach(t=>{t.live=false;t.f()})};
@@ -22120,7 +22115,7 @@ const look = p => p.evaluate(sel => {
   const idle = a1.RecalcStyleCount - a0.RecalcStyleCount;
   const n0 = await p.evaluate(() => _asbSheenPasses);
   a0 = await m();
-  const pass = await p.evaluate(() => { asbSheenPass(); const an = document.getAnimations().filter(a => !(a instanceof CSSAnimation) && a.playState === 'running' && a.effect && a.effect.target.closest('.asb-sheen'));
+  const pass = await p.evaluate(() => { if (asbRestPoke) asbRestPoke(); asbSheenPass(); const an = document.getAnimations().filter(a => !(a instanceof CSSAnimation) && a.playState === 'running' && a.effect && a.effect.target.closest('.asb-sheen'));
     return { n: an.length, props: [...new Set(an.flatMap(a => a.effect.getKeyframes().flatMap(k => Object.keys(k).filter(x => !['offset', 'easing', 'composite', 'computedOffset'].includes(x)))))].sort().join(),
       front: an.every(a => a.effect.target.closest('.page') === asbTopPageEl()), dur: an.map(a => a.effect.getTiming().duration), armed: !!_asbSheenTimer }; });
   await p.waitForTimeout(2800); a1 = await m();
@@ -22458,7 +22453,7 @@ ctx.window = ctx;
 vm.createContext(ctx);
 vm.runInContext("var MD = '" + TMP + "/mod', LV_GPU_KGSL = '" + TMP + "/kgsl', STOCK_TELEMETRY_MIN_INTERVAL_MS = 10000, ASB_POLL_TOUCH_GAP_MS = 900;" +
   "var _lvMeter = { at: 0 }, _stockTelemetryLastMs = 0, _stockSettingsAtMs = 0, _selectedProfile = 'balanced', _liveOpen = true, _livePollRun = null;" +
-  "var _livePollMeta = { nextDelay: 5000 }; function asbNavReadDelay() { return 0; } function asbTouchReadDelay() { return 0; }", ctx);
+  "var _livePollMeta = { nextDelay: 5000 }; function asbNavReadDelay() { return 0; } function asbTouchReadDelay() { return 0; } var _navAt = 'live'; function asbNavCurrent() { return _navAt; }", ctx);
 vm.runInContext(code, ctx);
 ctx.pollLive = (v, p, lb) => { polled.push({ v, p, lb, on: ctx.eval('_lvStream.on'), ends: ctx.eval('_lvStream.ends') }); return Promise.resolve(); };
 ctx.eval = s => vm.runInContext(s, ctx);
@@ -22511,6 +22506,7 @@ chk(r.status === 0 && r.stdout === '', 'an unwritable flag still ran the loop: '
   vm.runInContext("_stockTelemetryLastMs = 0; _stockSettingsAtMs = 0; _lvMeter.at = 0;", ctx);
   setState('state=MODERATE');
   chk(ctx.lvStreamUsable(), 'stream not usable with spawn and an open Monitor');
+  vm.runInContext("_navAt = 'config'", ctx); chk(!ctx.lvStreamUsable(), 'test65: usable under another page'); vm.runInContext("_navAt = 'live'", ctx);
   ctx.lvStreamStart(); ctx.lvStreamStart();
   chk(G('_lvStream').starts === 1 && spawned.length === 1, 'a second start while running');
   await until(() => polled.length >= 2);
@@ -23883,6 +23879,205 @@ const PROPS = ['display', 'background-color', 'background-image', 'color', 'font
 JS
 node "$T/h.js" "$WEB" "$ROOT/tests/fixtures/logkit/report_20261205_night.digest" || fail "see above"
 echo "PASS report html export: whole page drawn and scrollable (no lazy sections), first card is glass in Liquid Glass; the saved HTML computes the page's styles, keeps @supports and the head"
+)
+
+t_snap_keys_include_smart_levers() (
+# test65 WEBUI-3: saved configurations and Reset pass SNAP_KEYS to the writer, and the Smart
+# lever levels (smart_doze, smart_radio, ...) and smart_trust were not in it: a restored
+# configuration kept whatever lever levels the phone had.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# Source-text checks: they read the readable page, not the minified build.
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL snap keys: $*" >&2; exit 1; }
+grep -q "^SL_CLASSES.forEach(function (c) { SNAP_KEYS.push(c\[1\]); }); SNAP_KEYS.push('smart_trust');$" "$H" || fail "SL_CLASSES keys not added to SNAP_KEYS"
+command -v node >/dev/null 2>&1 || { echo "SKIP snap keys: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{ sed -n '/^const SNAP_KEYS = \[/,/\];$/p' "$H"
+  sed -n '/^const SL_CLASSES = \[/,/^SL_CLASSES.forEach/p' "$H"
+  cat <<'EOF'
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+['smart_doze', 'smart_radio', 'smart_trust', 'smart_goal'].forEach(k => chk(SNAP_KEYS.includes(k), k + ' missing'));
+SL_CLASSES.forEach(c => chk(SNAP_KEYS.includes(c[1]), c[1] + ' missing'));
+chk(new Set(SNAP_KEYS).size === SNAP_KEYS.length, 'duplicate keys: ' + SNAP_KEYS.filter((k, i) => SNAP_KEYS.indexOf(k) !== i));
+process.exit(bad ? 1 : 0);
+EOF
+} > "$T/t.js"
+node "$T/t.js" || fail "runtime check failed"
+grep -q '^smart_trust=' "$ROOT/config/governor.conf.shipped" || fail "smart_trust not in the shipped config (Reset would have no value)"
+echo "PASS snap keys: Smart lever levels and smart_trust are saved, restored and reset"
+)
+
+t_battery_fix_repaints_on_visible() (
+# test65 WEBUI-4: the Infirmary Battery Fix card stops polling while the page is hidden and
+# never repainted when it came back, so it showed a stale state until the next poll; the
+# idle poll ran every 15 s with nothing to show. Visible again -> repaint; idle -> 60 s.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# Source-text checks: they read the readable page, not the minified build.
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL battery fix visible: $*" >&2; exit 1; }
+grep -q "_bfxTimer = setTimeout(batteryFixPaint, mode === 'running' ? 2000 : 60000);" "$H" || fail "idle poll not 60 s"
+command -v node >/dev/null 2>&1 || { echo "SKIP battery fix visible: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{ cat <<'EOF'
+let painted = 0, armed = 0, handler = null, _asbSheenTimer = 0;
+let _cfgOpen = true, _cfgGroup = 'infirmary';
+function batteryFixPaint() { painted++; }
+function asbSheenArm() { armed++; }
+const document = { hidden: false, documentElement: { classList: { toggle() {} } },
+  addEventListener(t, f) { if (t === 'visibilitychange') handler = f; } };
+EOF
+  awk '/^document.addEventListener\(.visibilitychange., function \(\) \{$/{h=$0; next} h!=""{ if (index($0, "asb-hidden")) { on=1; print h } h="" } on{print} on&&/^}\);$/{exit}' "$H"
+  cat <<'EOF'
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+chk(typeof handler === 'function', 'handler not registered');
+document.hidden = true; handler(); chk(painted === 0, 'painted while hidden');
+document.hidden = false; handler(); chk(painted === 1 && armed === 1, 'no repaint when visible again');
+_cfgGroup = 'cpu'; handler(); chk(painted === 1, 'repainted outside the Infirmary');
+_cfgGroup = 'infirmary'; _cfgOpen = false; handler(); chk(painted === 1, 'repainted with Settings closed');
+process.exit(bad ? 1 : 0);
+EOF
+} > "$T/t.js"
+node "$T/t.js" || fail "runtime check failed"
+echo "PASS battery fix visible: repaints when the page comes back, idle poll every 60 s"
+)
+
+t_live_covered_slows_to_home() (
+# test65 WEBUI-1: a page opened over the Monitor (Settings, Report...) left the Monitor timer
+# and its spawn stream running at Monitor cadence underneath. While covered it drops to the
+# 30 s Home cadence with no stream; back on top it re-reads at once.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# Source-text checks: they read the readable page, not the minified build.
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL live covered: $*" >&2; exit 1; }
+grep -q "^let _liveOpen = false, _liveCovered = false;$" "$H" || fail "_liveCovered not declared"
+grep -q "_selectedProfile !== 'stock' && asbNavCurrent() === 'live' &&" "$H" || fail "stream usable under another page"
+grep -q "^  _liveOpen = _liveCovered = false;$" "$H" || fail "closeLivePage does not clear the covered flag"
+command -v node >/dev/null 2>&1 || { echo "SKIP live covered: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const h = require('fs').readFileSync(process.argv[2], 'utf8');
+const fn = n => { const i = h.indexOf('function ' + n + '('); const j = h.indexOf('\n}\n', i); if (i < 0 || j < 0) throw new Error(n); return h.slice(i, j + 2); };
+let timers = [], tid = 0, nav = 'live', stops = 0, polls = [], pages = [];
+global.setTimeout = (f, ms) => { timers.push({ id: ++tid, f, ms, live: true }); return tid; };
+global.clearTimeout = id => { const t = timers.find(x => x.id === id); if (t) t.live = false; };
+global.document = { hidden: false, querySelectorAll: () => pages };
+const pre = "var _liveTimer = null, _liveOpen = true, _liveCovered = false, _selectedProfile = 'balanced', ASB_POLL_TOUCH_GAP_MS = 900;" +
+  "var _livePollMeta = { nextDelay: 5000 }, _lvStream = { on: false };" +
+  "function asbNavReadDelay() { return 0; } function asbTouchReadDelay() { return 0; } function asbNavCurrent() { return nav; }" +
+  "function lvStreamStop() { stops++; } function lvStreamStart() {} function lviSample() {} function pollStockTelemetry() {}" +
+  "function pollLive(v) { polls.push(v); return globalThis.pend || Promise.resolve(); } function liveOpenRefreshDelay() { return 350; } function asbTopPageEl() { return null; }";
+eval(pre + fn('liveMonitorSchedule') + fn('asbTopPageSync') + ';globalThis.sched = liveMonitorSchedule; globalThis.top = asbTopPageSync; globalThis.G = () => ({ _liveCovered, _liveOpen });');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+const fire = async () => { const t = timers.filter(x => x.live).pop(); t.live = false; t.f(); await new Promise(r => setImmediate(r)); return t; };
+(async () => {
+  sched(5000); await fire();
+  chk(polls.pop() === true && stops === 0, 'Monitor on top: not a visible poll');
+  nav = 'config';
+  await fire();
+  chk(stops === 1 && G()._liveCovered === true, 'covered Monitor kept its stream');
+  chk(polls.pop() === false, 'covered Monitor did a visible (Monitor) poll');
+  let next = timers.filter(x => x.live);
+  chk(next.length === 1 && next[0].ms === 30000, 'covered cadence is not 30 s: ' + next.map(x => x.ms));
+  await fire();
+  next = timers.filter(x => x.live);
+  chk(next.length === 1 && next[0].ms === 30000 && polls.pop() === false, 'covered cadence did not stay at 30 s');
+  nav = 'live'; top('live');
+  next = timers.filter(x => x.live);
+  chk(G()._liveCovered === false && next.length === 1 && next[0].ms === 350, 'back on top: no immediate re-read: ' + next.map(x => x.ms));
+  top('live');
+  chk(timers.filter(x => x.live).length === 1 && timers.filter(x => x.live)[0].ms === 350, 'a second sync rescheduled again');
+  top('config');
+  chk(G()._liveCovered === false, 'sync to another page set the flag');
+  /* A covered read still in flight when the Monitor comes back must not push it to 30 s. */
+  let rel; globalThis.pend = new Promise(r => { rel = r; });
+  nav = 'config'; await fire();
+  nav = 'live'; top('live'); globalThis.pend = null; rel(); await new Promise(r => setImmediate(r));
+  next = timers.filter(x => x.live);
+  chk(next.length === 1 && next[0].ms === 350, 'late covered read overrode the on-top refresh: ' + next.map(x => x.ms));
+  process.exit(bad ? 1 : 0);
+})();
+JS
+node "$T/t.js" "$H" || fail "runtime check failed"
+echo "PASS live covered: under another page the Monitor polls like Home every 30 s without its stream; on top again it re-reads at once"
+)
+
+t_sheen_skips_rest_and_reduced() (
+# test65 WEBUI-2: the wordmark sheen ran its 10 s pass under html.asb-rest and with the manual
+# Simplified look. It skips both now (the re-arm stays); the dead asb-calm timer is gone and
+# only the input time is kept for the read gates.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# Source-text checks: they read the readable page, not the minified build.
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL sheen rest/reduced: $*" >&2; exit 1; }
+grep -q 'ASB_CALM_MS\|_asbCalmTimer\|function asbCalmArm\|asb-calm' "$H" && fail "asb-calm machinery left: $(grep -o 'ASB_CALM_MS\|_asbCalmTimer\|asbCalmArm\|asb-calm' "$H" | sort -u | tr '\n' ' ')"
+grep -q '^function asbCalmWake() { _asbInputAt = performance.now(); }$' "$H" || fail "input time listener changed"
+command -v node >/dev/null 2>&1 || { echo "SKIP sheen rest/reduced: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const h = require('fs').readFileSync(process.argv[2], 'utf8');
+const fn = n => { const i = h.indexOf('function ' + n + '('); const j = h.indexOf('\n}\n', i); if (i < 0 || j < 0) throw new Error(n); return h.slice(i, j + 2); };
+const cls = new Set(); let anims = 0, armed = [];
+global.document = { hidden: false, documentElement: { classList: { contains: c => cls.has(c) } } };
+const el = { firstChild: { animate() { anims++; }, getAnimations: () => [] }, animate() { anims++; }, getAnimations: () => [] };
+const pre = "var _asbSheenTimer = 0, _asbSheenPasses = 0, _asbFxChoice = 'auto', ASB_SHEEN_PASS_MS = 900, ASB_SHEEN_EVERY_MS = 10000;" +
+  "function asbSheenTarget() { return { animate() {} }; } function asbSheenBuild() { return el; } function asbSheenMotionOff() { return false; }" +
+  "function asbSheenArm(ms) { armed.push(ms); }";
+eval(pre + fn('asbSheenPass') + ';globalThis.pass = asbSheenPass; globalThis.fx = v => { _asbFxChoice = v; }; globalThis.n = () => _asbSheenPasses;');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+pass(); chk(anims === 2 && n() === 1, 'no pass in the normal state');
+cls.add('asb-rest'); pass(); chk(anims === 2 && n() === 1, 'a pass under asb-rest');
+cls.delete('asb-rest'); fx('reduced'); pass(); chk(anims === 2 && n() === 1, 'a pass with the Simplified look');
+fx('full'); pass(); chk(anims === 4 && n() === 2, 'no pass with the Full look');
+chk(armed.length === 4 && armed.every(x => x === 10000), 'skipped passes did not re-arm: ' + armed);
+process.exit(bad ? 1 : 0);
+JS
+node "$T/t.js" "$H" || fail "runtime check failed"
+echo "PASS sheen rest/reduced: no sheen pass under asb-rest or the Simplified look, the 10 s re-arm stays; asb-calm machinery removed"
+)
+
+t_jank_kick_skips_rest() (
+# test65 WEBUI-5: the jank sampler started a 30-frame rAF loop under html.asb-rest, where the
+# paused decoration costs no frames. It stays off there unless forced.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# Source-text checks: they read the readable page, not the minified build.
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL jank kick rest: $*" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo "SKIP jank kick rest: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const h = require('fs').readFileSync(process.argv[2], 'utf8');
+const fn = n => { const i = h.indexOf('function ' + n + '('); const j = h.indexOf('\n}\n', i); if (i < 0 || j < 0) throw new Error(n); return h.slice(i, j + 2); };
+const cls = new Set(['asb-rest']); let raf = 0;
+global.document = { hidden: false, documentElement: { classList: { contains: c => cls.has(c) } } };
+global.requestAnimationFrame = () => { raf++; return 1; };
+const pre = "var _asbEffectsMotion = false, _asbFxChoice = 'auto', asbJank = { GAP_MS: 1500, on: false, endAt: -1e9 };" +
+  "function asbJankNow() { return 1e6; } function asbJankFrame() {}";
+eval(pre + fn('asbJankKick') + ';globalThis.kick = asbJankKick; globalThis.J = () => asbJank;');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+kick(); chk(raf === 0 && !J().on, 'sampler started under asb-rest');
+kick(true); chk(raf === 1 && J().on, 'a forced kick did not start under asb-rest');
+J().on = false; cls.delete('asb-rest'); kick(); chk(raf === 2, 'sampler did not start without asb-rest');
+process.exit(bad ? 1 : 0);
+JS
+node "$T/t.js" "$H" || fail "runtime check failed"
+echo "PASS jank kick rest: no jank sampling under asb-rest unless forced"
+)
+
+t_ltpo_video_covered_badge() (
+# test65: ltpo_video reports state=covered when touch idle already lowers; the badge must not
+# fall through to the amber "pending" that Action never shows for it.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# Source-text checks: they read the readable page, not the minified build.
+H="$ROOT/webroot/index.html"
+grep -qF "if (/^(watching|covered)\$/.test(_ltpoVideoStatus)) return { cls:'neutral', text:T('st_ltpo_vid_watch'" "$H" \
+  || { echo "FAIL ltpo video covered badge: covered is not mapped to the neutral watching badge" >&2; exit 1; }
+echo "PASS ltpo video covered badge: covered shows the neutral watching badge"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

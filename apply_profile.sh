@@ -434,6 +434,8 @@ run_worker() {
   if [ "$PROFILE" != "stock" ] && profile_epoch_current; then
     [ -f "$MODDIR/runtime/asb_net_offload.sh" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_offload.sh" >/dev/null 2>&1
     [ -f "$MODDIR/runtime/asb_net_apply.sh" ] && MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_net_apply.sh" >/dev/null 2>&1
+    # Once per switch, not per pass: a framework Settings write (the boot pass wrote it only once).
+    command -v asb_apply_netstats_poll >/dev/null 2>&1 && asb_feature_enabled VM && asb_apply_netstats_poll
     asb_log "profile=$PROFILE: network settings from the WebUI re-asserted over the profile rails"
   fi
   if [ "$PROFILE" != "stock" ] && profile_epoch_current && [ -f "$MODDIR/runtime/asb_kernel_controls.sh" ] && asb_feature_enabled KERNEL; then
