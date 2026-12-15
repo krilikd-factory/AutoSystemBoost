@@ -201,7 +201,7 @@ _assess() {
         if (fw[m]) rs = rs ",framework"
         if (su[m]) rs = rs ",systemui"
         if (apps[m] >= wide) rs = rs ",wide"
-        if (bgt[m] >= bgh) rs = rs ",bgheavy"
+        if (bgt[m] >= bgh && up >= 86400) rs = rs ",bgheavy"
         if (uc[m] > 0) rs = rs ",unused"
         if (abm == m && abr == "worse") rs = rs ",ab_worse"
         if (abm == m && abr == "neutral") rs = rs ",ab_neutral"

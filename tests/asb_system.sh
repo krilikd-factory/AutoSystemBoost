@@ -2411,6 +2411,8 @@ for f in files:
     if f == 'runtime/asb_pressure_snapshot.sh': d=d|alld.get('runtime/asb_pressure.sh',set())
     # link-status sources the read-only collector and calls its defined entry point.
     if f == 'runtime/asb_zygisk.sh': d=d|alld.get('runtime/asb_zygisk_info.sh',set())
+    # test64: the stack line sources the provider registry for its bold-name reader.
+    if f == 'action.sh': d=d|{'_zp_unbold'}
     for i,line in enumerate(open(f).read().split('\n'),1):
         t=line.strip()
         if t.startswith('#'): continue
@@ -6088,7 +6090,9 @@ need "$UI" 'function cfgProfileNameOK(name)'
 need "$UI" 'id="cfgProfileModal"'
 need "$UI" 'function cfgProfileOpen(mode)'
 need "$UI" 'function cfgProfileSuggestedName()'
-need "$UI" "return 'asb-' + (p || 'settings');"
+need "$UI" "return base + '-' + (n + 1);"
+need "$UI" 'html:root:root:root .cfg-profile-actions button.danger'
+need "$UI" '.header .hdr-cap > .badge, .header .hdr-cap > .hdr-vitals { font: 750 9.5px/1 var(--sans)'
 need "$UI" 'function cfgProfileSelect(name)'
 need "$UI" 'cfg-profile-row'
 need "$UI" "'list-external '"
@@ -9988,7 +9992,9 @@ last=stack"
 done
 # Stack block, cut out of action.sh and run against a fake /data/adb, caps file and battery.
 mkdir -p "$T/adb/ksu" "$T/adb/modules/zygisksu" "$T/ps" "$T/mod/config"
-printf 'id=zygisksu\nname=KriZygisk\nversion=v3.1-kri\n' > "$T/adb/modules/zygisksu/module.prop"
+# test64 (owner log): the real card name is Unicode bold and used to print as "Zygisk: -".
+printf 'id=zygisksu\nname=-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸\nversion=v3.1-kri\n' > "$T/adb/modules/zygisksu/module.prop"
+mkdir -p "$T/mod/runtime"; cp "$ROOT/runtime/asb_zygisk_providers.sh" "$T/mod/runtime/"
 printf 'contract=1\ntokens=BORE EXEC_GATE ENERGY SUSFS_SKIP NIGHT CAPS2 EXTRA\n' > "$T/caps"
 printf '4200000\n' > "$T/ps/charge_full"; printf '5000000\n' > "$T/ps/charge_full_design"; printf '212\n' > "$T/ps/cycle_count"
 printf 'a=1\nb=2\nc=x\nc=y\n' > "$T/mod/config/governor.conf.shipped"
@@ -10027,6 +10033,15 @@ done
 # The Zygisk block uses the same indent as every other section.
 grep -q '^_f "     \$T_ZY_' "$A" && fail 'Zygisk lines are indented differently from the other sections'
 grep -q '^T_ZY_POLICY="Policy' "$ROOT/runtime/i18n/action_ru.sh" && fail 'Russian Zygisk policy line is still English'
+for l in "$ROOT"/runtime/i18n/action_*.sh; do
+  for k in T_ZY_POLICY T_ZY_POL_OK T_ZY_POL_WAIT T_ZY_COST T_M_ZRATIO T_M_PSI T_S_NIGHT_WIN; do
+    grep -q "^$k=\"" "$l" || fail "${l##*/}: no $k"
+    e="$(sed -n "s/^$k=//p" "$A" | grep -o '%s' | wc -l)"; g="$(sed -n "s/^$k=//p" "$l" | grep -o '%s' | wc -l)"
+    [ "$e" = "$g" ] || fail "${l##*/} $k: $g values, want $e"
+  done
+done
+grep -E '^T_ZY_(POLICY|COST)=' "$ROOT/runtime/i18n/action_ru.sh" "$A" | grep -q 'KB\|КБ\|generation\|поколение' && fail 'Zygisk lines still show raw KB or generation numbers'
+grep -q '\*magisk\*|\*ksu\*|\*kernelsu\*|\*apatch\*' "$A" || fail 'the root manager is still reported as the foreground app'
 echo 'PASS action section order: stack overview first (kernel/root/Zygisk/changes/experiments/battery, 13 locales), sections buffered and printed in WebUI order (bash/dash/busybox), run-order fallback without a temp dir, no buffers left, Zygisk indent matches'
 )
 
@@ -13699,6 +13714,7 @@ r="$("$T/t" s)"; [ "$r" = "3 420" ] || fail "today's night was replaced by a sho
 # asbdiag: the verdict needs an hour; a shorter stretch shows its number without one.
 D="$ROOT/tools/asb_diag.sh"
 grep -q 'too short for a verdict' "$D" || fail "asbdiag gives a verdict on any length"
+grep -q 'does not match the measured screen-off drain' "$D" || fail "test64: a normal measured night still reads as NOT suspending"
 grep -q '_awk_win:-0}" -ge 60' "$D" || fail "asbdiag has no 60-minute gate"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "system/bin/asbdiag differs from tools/asb_diag.sh"
 echo "PASS awake night stretch: the suspended tail up to the screen-on is counted, the longest stretch of a night is kept over a later short one, a nine-hour tick-free gap counts, a night from an earlier day is replaced, the verdict waits for 60 min"
