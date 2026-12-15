@@ -60,10 +60,14 @@ lock() {
 }
 publish() {
   valid_policy "$STATE" || { rm -f -- "$LIVE" 2>/dev/null; echo 'error=invalid_saved_policy'; return 1; }
-  # zygisk/dormant (contract C-A, see asb_zygisk.sh): set when nothing is live, removed before a write.
+  # zygisk/dormant (contract C-A, see asb_zygisk.sh): set when nothing is live (re-checked after),
+  # removed before and after a write.
   if ! enabled || [ "$(tail -n 1 "$STATE" 2>/dev/null)" = 'END=0' ]; then
     rm -f -- "$LIVE" 2>/dev/null || { echo 'error=publish_failed'; return 1; }
-    [ -s "$ZDIR/policy" ] || [ -e "$ZDIR/dormant" ] || true 2>/dev/null > "$ZDIR/dormant"
+    if [ ! -s "$ZDIR/policy" ] && [ ! -e "$ZDIR/dormant" ]; then
+      true 2>/dev/null > "$ZDIR/dormant"
+      [ -s "$ZDIR/policy" ] && rm -f -- "$ZDIR/dormant" 2>/dev/null
+    fi
     return 0
   fi
   rm -f -- "$ZDIR/dormant" 2>/dev/null
@@ -81,6 +85,7 @@ publish() {
     echo 'error=publish_failed'; return 1
   fi
   _live_tmp=''
+  rm -f -- "$ZDIR/dormant" 2>/dev/null
 }
 
 case "${1:-}" in

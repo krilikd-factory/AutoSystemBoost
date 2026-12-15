@@ -10,11 +10,12 @@
 #             sepolicy.rule, features.conf, skip_mount. Read once at the start of a boot;
 #             a KernelSU quick restart (ksud soft-reboot) runs that stage again.
 #   mounted   everything under system/ (and vendor/, odm/, ... at the module root, which the
-#             root manager moves there), deferred_overlay/, zygisk/, initrc/, preinit/. The
-#             mounted copy keeps the old file until a full reboot; the audio HAL keeps the
-#             old DSP library loaded until it restarts, and a quick restart does not
-#             restart vendor HALs. Bind payloads under /data/adb/asb (odm/LTPO/multimedia/
-#             call-recording binds) are the same class.
+#             root manager moves there), deferred_overlay/, zygisk/ (not its runtime-written
+#             policy/classes/screenshot.policy/dormant), initrc/, preinit/. The mounted copy
+#             keeps the old file until a full reboot; the audio HAL keeps the old DSP library
+#             loaded until it restarts, and a quick restart does not restart vendor HALs.
+#             Bind payloads under /data/adb/asb (odm/LTPO/multimedia/call-recording binds)
+#             are the same class.
 #
 # Decision, made at the end of the install (customize.sh -> "prepare"):
 #   only runtime files changed, a KernelSU-family manager with hot install (KSU_HAS_HOT_INSTALL),
@@ -139,6 +140,9 @@ _upd_list() {
       done
     fi
   } | awk '
+    # Written at runtime by asb_zygisk.sh/asb_screenshot_policy.sh, never shipped; the hot path
+    # regenerates them with a sync, so they are state, not a Zygisk change that needs a reboot.
+    $2 ~ /^zygisk\/(dormant|policy|classes|screenshot\.policy|\.screenshot-policy)(\.|$)/ { next }
     function cat(p) {
       if (p ~ /^(zygisk|initrc|preinit)\//) return "restart"
       if (p ~ /^(system|vendor|odm|product|system_ext|my_product|mi_ext|deferred_overlay)(\/|$)/) {
@@ -491,6 +495,10 @@ EOF
     mkdir -p "$STATE_DIR" 2>/dev/null
     $_ht_to_cmd sh "$MODDIR/runtime/asb_capabilities.sh" probe > "$STATE_DIR/capabilities.last" 2>&1
   fi
+  # The new dir ships no Zygisk runtime files (policy, classes, screenshot.policy, dormant);
+  # post-fs-data's sync writes them at boot, so write them here from the carried settings.
+  [ -r "$MODDIR/runtime/asb_zygisk.sh" ] && ASB_ZYGISK_MODDIR="$MODDIR" ASB_ZYGISK_DIR="$STATE_DIR/zygisk_observer" \
+    ASB_SCREENSHOT_STATE_DIR="$STATE_DIR/screenshot_fix" $_ht_to_cmd sh "$MODDIR/runtime/asb_zygisk.sh" sync >/dev/null 2>&1
   _ht_start="$(ASB_LC_MODDIR="$MODDIR" sh "$LIFECYCLE" start 2>&1)"
   if ! printf '%s\n' "$_ht_start" | grep -q '^started_pid='; then
     _upd_state_set "status=live_failed" "fail_reason=service_not_started" "fail_detail=$(printf '%s' "$_ht_start" | head -n 1)"
