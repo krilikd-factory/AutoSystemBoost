@@ -44,14 +44,6 @@ html[data-asb-theme="light"],html[data-asb-theme="light"] body{background:#f2f4f
 <style>
 :root {
   --window-inset-top: env(safe-area-inset-top, 0px);
-  /* One source for the top gap, so every page starts at the same height.
-   *
-   * .page and .live-page each carried their own 64px, plus a third copy in the landscape
-   * media query. Three numbers that have to agree by hand is how pages drift apart.
-   *
-   * Scales with the viewport rather than being a fixed count of CSS pixels: on a short
-   * screen 76px of empty space is a quarter of the visible list, on a tall one it is
-   * barely noticeable. clamp keeps it between 56 and 84. */
   --page-top: clamp(56px, 9vh, 84px);
   --window-inset-bottom: env(safe-area-inset-bottom, 0px);
   /* Some ColorOS WebViews report a zero top inset while the system status bar still
@@ -3895,13 +3887,6 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
   transform: translateY(-50%); font-size: 10px; opacity: .75;
   color: var(--accent, #22d3ee);
 }
-/* Opaque on purpose, and stated three ways.
- *
- * The list is drawn over cards that carry their own translucent washes and blurs, so
- * anything less than a solid fill picks them up and the text sits on a moving background. A
- * report of the menu looking see-through came from a build where this rule was already
- * #12161a - so the colour alone was not enough: isolation stops it joining the parent's
- * blend, and opacity:1 overrides any inherited fade from the card or its animation. */
 /* A row whose option list is open paints above the rows after it. */
 .cfg-row.sel-open { position: relative; z-index: 60; }
 .dsp-console-panel.sel-open { z-index: 61; }
@@ -3942,12 +3927,6 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
   display: inline-flex;
   flex: 1 1 auto;
   max-width: 100%;
-  /* The bar's own material (fix197). The segment was a plain bordered box around flat
-   * buttons; it is a small floating capsule now - the same wash over an opaque base, the
-   * same thin teal edge and lit top line as the navigation bar and the header capsules -
-   * with the selected option's tonal pill floating inside it the way the bar's sliding
-   * tab indicator does. The padding is what floats the pill: without it the pill paints
-   * edge to edge and the control looks like a filled box again. */
   background: var(--cap-wash), var(--tabbar-bg, #000000);
   border: 1px solid var(--cap-edge);
   border-radius: 14px;
@@ -4414,13 +4393,13 @@ html[data-asb-theme="light"] .evo-pg-btn.evo-ask-yes { background: var(--evoluti
 .inf-lg { padding: 2px 9px; border-radius: 99px; font: 700 11px/1.4 var(--sans); color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
 .inf-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .inf-grid:empty { display: none; }
-.profile-details-summary .inf-t{flex-basis:40%}
+.profile-details-summary{gap:6px;margin:0 0 6px}.profile-details-summary .inf-t{flex-basis:40%;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 7px;padding:7px 10px;border-radius:13px}.profile-details-summary .inf-t b{grid-area:1/1;margin:0;font-size:16px}.profile-details-summary i{grid-column:1/-1;height:3px}
 .sl-pg{--cat:#00e1c8;--evolution-accent:var(--cat);--evolution-rim:rgba(0,225,200,.32);--evolution-tint:rgba(0,225,200,.08);--evolution-tint-strong:rgba(0,225,200,.17);--sl-i:#9ef2e4;--evolution-ink:var(--sl-i);--evolution-glow:rgba(0,225,200,.14);--evolution-emblem:var(--sl-i)}
 html[data-asb-theme="light"] .sl-pg{--cat:#007c63;--evolution-accent:var(--cat);--evolution-rim:rgba(0,124,99,.42);--evolution-tint:#e6f6f1;--evolution-tint-strong:#d5efe7;--sl-i:#00513f;--evolution-ink:var(--sl-i);--evolution-emblem:var(--cat)}
-.sl-lv{margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:16px;background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.01))}
-.sl-lv-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin:0 2px 8px;font-size:11.5px;color:var(--text-tertiary)}
-.sl-lv-h b{font-size:13.5px;color:var(--text)}
-.sl-lv .cfg-seg{display:flex}.sl-lv .cfg-seg button{padding:8px 4px}
+.sl-lv{margin-top:6px;padding:7px 8px;border:1px solid var(--border);border-radius:14px;background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.01))}
+.sl-lv-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px;margin:0 2px 5px;font-size:11px;color:var(--text-tertiary)}
+.sl-lv-h b{font-size:13px;color:var(--text)}
+.sl-lv .cfg-seg{display:flex;min-height:0}.sl-lv .cfg-seg button{padding:5px 4px;min-height:30px;font-size:12px}
 .inf-t { display: flex; flex: 1 1 112px; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 11px; border-radius: 16px; border: 1px solid var(--border); text-align: start;
   background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.015)); color: var(--text-secondary); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .12s ease; }
 .inf-t:active { transform: scale(.97); }
@@ -5007,14 +4986,6 @@ html[data-asb-theme="light"] .cfg-profile-folder { color:var(--text) !important;
 .cfg-reset-choice.armed { color:#201300; border-color:rgba(255,190,54,.88); background:linear-gradient(135deg,#ffd166,#f6a623); }
 .cfg-reset-choice.armed .cfg-reset-choice-copy { color:rgba(32,19,0,.72); }
 
-/* Language popup: anchored to the RIGHT edge of the globe.
- *
- * The base rule says left: 0, which opens the list rightwards - and the globe is the last
- * item in the row, so the list ran straight off the screen and the names were cut in half.
- * right: 0 hangs it under the button instead, growing inward where there is room.
- *
- * position: relative had also been lost: a later #cfgLangWrap rule replaced it without it,
- * so the popup was positioning against the page rather than the button. */
 #cfgLangWrap { position: relative; flex: 0 0 auto; display: flex; }
 .cfg-lang-pop {
   left: auto;
@@ -5064,13 +5035,6 @@ html[data-asb-theme="light"] .cfg-profile-folder { color:var(--text) !important;
 #cfgActionsRow .cfg-backup { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 
-/* No page-specific rules for the link at all.
- *
- * Sticky and the extra padding-bottom were both mine, and both moved it: the padding
- * lifted it 6px above where the other pages put theirs, which is the offset that was still
- * visible. The page fits the screen now that the rows and gaps are fixed, so the base
- * margin-top: auto lands it in exactly the same place as the monitor page - the two share
- * the same fixed-height container, so identical rules give identical positions. */
 
 /* Marker so a screenshot can prove which build is installed: if the search row is still
    narrow AND this rule is present, the cause is CSS; if the rule is absent, the phone is
@@ -5449,13 +5413,6 @@ html[data-asb-theme="light"] .debug-action-wait-copy { color:var(--text-secondar
 html[data-asb-theme="light"] .daw-track { background:rgba(11,56,47,.12); }
 html[data-asb-theme="light"] .cfg-profile-close,
 html[data-asb-theme="light"] .cfg-reset-close { color:var(--text-secondary) !important; background:#fff !important; border-color:var(--border) !important; }
-/* Light theme harmony pass (fix159).
- *
- * The light theme had drifted into green: green-grey text tokens, every Monitor value and
- * category counter painted in the accent, the wordmark glowing cyan on a pale page and every
- * category title in the same red. The dark theme keeps its values white and lets colour mean
- * something - the same rule here. Text is neutral ink, the accent marks what is selected, on
- * or Smart's own card, and each category keeps its own hue, deepened for a light page. */
 html[data-asb-theme="light"] {
   --bg:#f2f4f6; --surface-hover:#e8ecef;
   --text:#15191e; --text-secondary:#4a5561; --text-tertiary:#6b7581;
@@ -5730,6 +5687,10 @@ body { padding-bottom: calc(var(--tabbar-space, 82px) + env(safe-area-inset-bott
 .live-page .cfg-scroll {
   padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
 }
+/* test64 (owner): no bar means no 86 px end room, and no dock means no dock room - both were empty scroll. */
+html.asb-bar-hidden .live-page > .footer:last-child { padding-bottom: 12px; }
+:is(body.report-active:not(:has(> .report-nav)) #reportPage, body.zygisk-active:not(:has(> .zy-page-nav)) #zygiskPage, body.device-active:not(:has(> .dev-page-nav)) #devicePage) .lgr-body,
+body.config-category-active:not(:has(> .cfg-page-nav)) #configPage .cfg-list { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 /* Modals must clear the bar as well: a sheet that stops above it looks broken, and one
    that ends under it hides its own confirm button. */
 .cfg-profile-modal, .cfg-reset-modal { padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -5774,12 +5735,6 @@ body { padding-bottom: calc(var(--tabbar-space, 82px) + env(safe-area-inset-bott
 .status-row:is(.has-back,.is-tight) .island-btn { padding: 0 8px; }
 html[dir="rtl"] .status-row #cfgBackChip { padding: 0 8px 0 12px; }
 html[dir="rtl"] .status-row #cfgBackChip .live-chip-ico { transform: scaleX(-1); }
-/* test49: the header in the cards' geometry. The capsules were full pills of their own widths
- * (about 300 and 330 px) over full-width cards with 20 px corners, so the head read as a separate
- * piece. Both rows now span the card column, corners step down from the cards (20) to the
- * capsules (16/12) and the pills inside them (10), and the profile value uses the cards' own
- * typeface. Heights are unchanged (30 px meta row, 40 px island): the Settings hub is sized to
- * one screen. */
 .header .badges { width: calc(100% + 40px); flex-wrap: nowrap; margin-bottom: 10px; }
 .header .hdr-cap { flex: 1 1 auto; min-width: 0; justify-content: center; border-radius: 12px; }
 .header .theme-toggle { flex: 0 0 auto; border-radius: 12px; }
@@ -5821,6 +5776,18 @@ html[data-asb-theme="light"] .header .status-row .island-btn { background: rgba(
 .header .status-val { border-radius: 10px; font-family: var(--sans); font-weight: 800; letter-spacing: .5px; }
 .header .island-btn, .header .status-row #cfgBackChip { border-radius: 10px; }
 .header .device-line { letter-spacing: .3px; opacity: .9; }
+/* test64 (owner): chip, version and temperature speak the ZYGISK wordmark's voice - bold wide caps, a soft glow in their own colour. */
+.header .hdr-cap > .badge, .header .hdr-cap > .hdr-vitals { font: 750 9.5px/1 var(--sans); letter-spacing: .15em; font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+.header .hdr-cap > .badge:first-child { color: color-mix(in srgb, var(--text) 78%, transparent); }
+.header .hdr-cap > .badge-a + .badge-a, .header .hdr-cap > .hdr-vitals.is-mid, .header .hdr-cap > .hdr-vitals.is-bad { text-shadow: 0 0 10px color-mix(in srgb, currentColor 45%, transparent); }
+.header .hdr-cap > .hdr-vitals { gap: 4px; letter-spacing: .06em; }
+html[data-asb-theme="light"] .header .hdr-cap > * { text-shadow: none !important; }
+.header .hdr-cap > .hdr-vitals .hdr-vt-ico { width: 12px; height: 12px; }
+/* test64 (owner): caps sat ~2px above the capsule's middle, so ZYGISK looked lower; trim to cap height and center. */
+@supports (text-box: trim-both cap alphabetic) {
+  .header .hdr-cap > .badge { display: block; align-self: center; padding-block: 7px; text-box: trim-both cap alphabetic; }
+  .header .hdr-cap > .hdr-vitals .hdr-vt-t { text-box: trim-both cap alphabetic; }
+}
 
 
 .log-menu {
@@ -6676,6 +6643,22 @@ html:root[data-asb-glass="1"] .dev-loading-step:not(asb-spec-pad) {
   box-shadow:inset 0 1px 0 var(--glass-highlight) !important;
   -webkit-backdrop-filter:none; backdrop-filter:none;
 }
+/* test64 (owner): the save/apply sheet read as one grey mass; the chosen store, the chosen row and the two actions now look like what they are. */
+html:root:root:root .cfg-profile-label { display:flex; align-items:center; gap:7px; margin-top:16px; }
+html:root:root:root .cfg-profile-label::before { content:""; width:3px; height:11px; border-radius:2px; background:var(--accent); }
+html:root:root:root .cfg-profile-dest button.active, html:root:root:root .cfg-profile-check.on { color:var(--accent) !important; font-weight:700; border-color:var(--accent) !important; background:color-mix(in srgb,var(--accent) 13%,transparent) !important; box-shadow:inset 0 0 0 1px var(--accent) !important; }
+html:root:root:root .cfg-profile-check.on .cfg-profile-check-title,
+html:root:root:root .cfg-profile-check.on .cfg-profile-check-sub { color:var(--text,#f5f7f7); font-weight:400; }
+html:root:root:root .cfg-profile-check.on .cfg-profile-check-title { font-weight:700; }
+html:root:root:root .cfg-profile-check.on .cfg-profile-check-sub { opacity:.62; }
+html:root:root:root[data-asb-theme="light"] .cfg-profile-label { color:var(--text-secondary); }
+html:root:root:root[data-asb-theme="light"] .cfg-profile-actions button.danger { color:#c62828 !important; border-color:rgba(198,40,40,.45) !important; }
+html:root:root:root .cfg-profile-dest button.active::before { content:"\2713\00a0"; }
+html:root:root:root .cfg-profile-row.selected { border-color:var(--accent) !important; background:color-mix(in srgb,var(--accent) 11%,transparent) !important; box-shadow:inset 4px 0 0 var(--accent) !important; padding-left:16px; }
+html:root:root:root .cfg-profile-row.selected .cfg-profile-row-name { color:var(--accent); }
+html:root:root:root .cfg-profile-actions button.cfg-profile-apply, html:root:root:root .cfg-profile-primary { color:var(--accent) !important; border:1.5px solid var(--accent) !important; background:color-mix(in srgb,var(--accent) 20%,transparent) !important; }
+html:root:root:root .cfg-profile-actions button.danger { color:#f87171 !important; border-color:rgba(248,113,113,.55) !important; background:rgba(248,113,113,.10) !important; }
+html:root:root:root .cfg-profile-actions button:disabled:not(.is-running) { filter:saturate(.4); }
 html:root[data-asb-glass="1"] .lgr-chip,
 html:root[data-asb-glass="1"] .pmeta-chip,
 html:root[data-asb-glass="1"] .cfg-icon,
@@ -7248,19 +7231,22 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color:
 .profile-evidence-link:disabled { cursor:default; opacity:.72; }
 .profile-evidence-link:not(:disabled):active { transform:scale(.97); }
 .profile-details-sheet { width:min(100%,560px); max-height:92vh; max-height:92dvh; overflow:hidden; padding:0 !important; }
-.profile-details-scroll { max-height:92vh; max-height:92dvh; overflow-y:auto; overscroll-behavior:contain; padding:0 16px calc(18px + env(safe-area-inset-bottom,0px)); -webkit-overflow-scrolling:touch; }
-.profile-details-head { position:sticky; top:0; z-index:4; display:flex; align-items:center; gap:10px; margin:0 -16px; padding:15px 16px 12px; background:rgba(8,15,17,.96); border-bottom:1px solid rgba(95,240,190,.12); backdrop-filter:none; }
+.profile-details-scroll { max-height:92vh; max-height:92dvh; overflow-y:auto; overscroll-behavior:contain; padding:0 16px calc(10px + env(safe-area-inset-bottom,0px)); -webkit-overflow-scrolling:touch; }
+.profile-details-head { position:sticky; top:0; z-index:4; display:flex; align-items:center; gap:10px; margin:0 -16px; padding:11px 16px 9px; background:rgba(8,15,17,.96); border-bottom:1px solid rgba(95,240,190,.12); backdrop-filter:none; }
 .profile-details-headtext { flex:1; min-width:0; }
 .profile-details-kicker { color:#72e8bd; font:750 10px/1.3 var(--sans); letter-spacing:.12em; text-transform:uppercase; }
-.profile-details-title { margin-top:2px; color:var(--text); font:800 21px/1.2 var(--sans); }
-.profile-details-close,.profile-details-refresh { width:38px; height:38px; flex:0 0 auto; border:1px solid var(--border); border-radius:13px; background:var(--surface); color:var(--text); font:700 20px/1 var(--sans); }
+.profile-details-title { margin-top:2px; color:var(--text); font:800 20px/1.2 var(--sans); }
+.profile-details-close,.profile-details-refresh { width:34px; height:34px; flex:0 0 auto; border:1px solid var(--border); border-radius:13px; background:var(--surface); color:var(--text); font:700 20px/1 var(--sans); }
 .profile-details-refresh { font-size:17px; }
-.profile-details-hero { position:relative; overflow:hidden; margin-top:14px; padding:16px; border:1px solid rgba(64,230,165,.28); border-radius:20px; background:radial-gradient(circle at 90% 0,rgba(56,225,170,.18),transparent 48%),linear-gradient(145deg,rgba(31,155,111,.18),rgba(9,19,19,.88)); }
-.profile-details-sheet .inf-hero { margin-top:14px; --cat:#00e1c8; }
+.profile-details-hero { position:relative; overflow:hidden; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 10px; margin-top:8px; padding:8px 12px; border:1px solid rgba(64,230,165,.28); border-radius:20px; background:radial-gradient(circle at 90% 0,rgba(56,225,170,.18),transparent 48%),linear-gradient(145deg,rgba(31,155,111,.18),rgba(9,19,19,.88)); }
+.profile-details-sheet .inf-hero { margin:10px 0 0; padding:9px 12px; gap:12px; --cat:#00e1c8; }
+.profile-details-sheet .inf-hero-emblem { width:52px; height:52px; border-radius:15px; }
+.profile-details-sheet .inf-hero-emblem svg { width:38px; height:38px; }
+.profile-details-sheet .inf-hero-big { font-size:32px; }
+.profile-details-sheet .inf-hero-legend { margin-top:5px; }
 html[data-asb-theme="light"] .profile-details-sheet .inf-hero { --cat:#007c63; }
 .profile-details-hero-name { color:#78efbf; font:850 24px/1.15 var(--sans); }
-.profile-details-hero > :first-child { margin-top:0; }
-.profile-details-hero-sub { margin-top:7px; color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
+.profile-details-hero-sub { flex:1 1 70%; min-width:0; color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
 .zy-merged-subsection { margin-top:12px; padding-top:11px; }
 .zy-merged-title { margin:0 0 9px; color:var(--text); font:700 12px/1.3 var(--sans); }
 #zy-status .zy-merged-subsection .zy-auto-badge { margin-top:0; }
@@ -7273,11 +7259,11 @@ html[data-asb-theme="light"] .profile-details-sheet .inf-hero { --cat:#007c63; }
 .kernel-wakeup-card .kernel-rule-section { margin-top:9px; padding-top:8px; }
 .kernel-wakeup-card .kernel-meta { margin-top:8px; gap:4px 12px; }
 .kernel-wakeup-card .kernel-policy-actions { margin-top:9px; }
-.profile-details-epoch { display:inline-flex; margin-top:11px; padding:5px 9px; border:1px solid rgba(100,238,189,.22); border-radius:999px; color:#9af2cf; background:rgba(30,180,125,.08); font:700 10px/1 var(--mono); }
-.profile-details-section { margin:11px 0; border:1px solid var(--border); border-radius:18px; background:var(--surface); overflow:hidden; }
-.profile-details-section > summary { padding:14px; cursor:pointer; color:var(--text); font:750 13px/1.35 var(--sans); list-style:none; }
+.profile-details-epoch { display:inline-flex; margin:2px 0 1px; padding:5px 9px; border:1px solid rgba(100,238,189,.22); border-radius:999px; color:#9af2cf; background:rgba(30,180,125,.08); font:700 10px/1 var(--mono); }
+.profile-details-section { margin:6px 0; border:1px solid var(--border); border-radius:14px; background:var(--surface); overflow:hidden; }
+.profile-details-section > summary { padding:10px 12px; cursor:pointer; color:var(--text); font:750 13px/1.35 var(--sans); list-style:none; }
 .profile-details-section > summary::-webkit-details-marker { display:none; }
-.profile-details-section > summary::after { content:'+'; float:right; color:#67dbae; font-size:18px; }
+.profile-details-section > summary::after { content:'+'; float:inline-end; color:#67dbae; font-size:18px; line-height:1; }
 .profile-details-section[open] > summary::after { content:'−'; }
 .profile-details-section-body { padding:0 12px 12px; }
 .profile-details-row { display:grid; grid-template-columns:minmax(112px,.85fr) minmax(0,1.15fr); gap:10px; padding:9px 2px; border-top:1px solid rgba(150,180,170,.08); content-visibility:auto; contain-intrinsic-height:auto 45px; }
@@ -7299,22 +7285,21 @@ html[data-asb-theme="light"] .profile-details-sheet .inf-hero { --cat:#007c63; }
 .profile-details-reason { margin-top:7px; color:var(--text-tertiary); font:500 10.5px/1.45 var(--sans); }
 .profile-details-note { margin:11px 2px; color:var(--text-secondary); font:500 11px/1.55 var(--sans); }
 .profile-details-empty { padding:20px 10px; text-align:center; color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
-/* PD1-PD6 (owner, 06.12.2026): the explanation shows two lines with More; the "now" card; the
+/* PD1-PD6 (owner, 06.12.2026): the explanation shows one line with More; the "now" card; the
  * counters are buttons; red only for a count of things needing attention. */
-.profile-details-clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; }
+.profile-details-clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1; line-clamp:1; overflow:hidden; }
 .profile-details-clamp.open { display:block; -webkit-line-clamp:unset; line-clamp:none; overflow:visible; }
-.profile-details-more { appearance:none; -webkit-appearance:none; border:0; background:none; margin:0; padding:6px 0 0; color:#72e8bd; font:700 11px/1.3 var(--sans); cursor:pointer; }
+.profile-details-more { appearance:none; -webkit-appearance:none; border:0; background:none; margin:-6px 0; padding:6px 0; color:#72e8bd; font:700 11px/1.3 var(--sans); cursor:pointer; }
 .profile-details-more[hidden] { display:none; }
-.profile-details-now { margin:12px 0; padding:12px 14px 10px; border:1px solid var(--border); border-radius:18px; background:var(--surface); }
-.profile-details-now-t { margin-bottom:3px; color:var(--text); font:750 13px/1.35 var(--sans); }
-.profile-details-now-row { display:grid; grid-template-columns:minmax(96px,.8fr) minmax(0,1.2fr); gap:10px; padding:7px 0; border-top:1px solid rgba(150,180,170,.08); }
-.profile-details-now-k { color:var(--text-secondary); font:600 11px/1.45 var(--sans); }
-.profile-details-now-v { color:var(--text); font:650 12px/1.45 var(--sans); overflow-wrap:anywhere; }
+.profile-details-now { margin:8px 0; padding:8px 12px 5px; border:1px solid var(--border); border-radius:18px; background:var(--surface); }
+.profile-details-now-t { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 8px; margin-bottom:4px; color:var(--text); font:750 13px/1.35 var(--sans); }
+.profile-details-now-row { display:grid; grid-template-columns:minmax(96px,.8fr) minmax(0,1.2fr); gap:8px; padding:4px 0; border-top:1px solid rgba(150,180,170,.08); }
+.profile-details-now-k { color:var(--text-secondary); font:600 11px/1.35 var(--sans); }
+.profile-details-now-v { color:var(--text); font:650 12px/1.35 var(--sans); overflow-wrap:anywhere; }
 .profile-details-now-row.warn .profile-details-now-v { color:#f4bd61; }
-.profile-details-link { appearance:none; -webkit-appearance:none; display:block; width:100%; min-height:38px; margin-top:8px; padding:8px 10px; border:1px solid rgba(70,220,160,.42); border-radius:12px; background:rgba(40,190,130,.09); color:#72e8bd; font:700 12px/1.25 var(--sans); cursor:pointer; }
+.profile-details-link { appearance:none; -webkit-appearance:none; min-height:30px; padding:5px 10px; border:1px solid rgba(70,220,160,.42); border-radius:10px; background:rgba(40,190,130,.09); color:#72e8bd; font:700 11px/1.2 var(--sans); cursor:pointer; }
 .profile-details-link::after { content:' \203A'; }
 html[dir="rtl"] .profile-details-link::after { content:' \2039'; }
-/* test38: the figure sits at the same height in every tile, whether its label takes one line or two. */
 html[dir="rtl"] .profile-details-row-v { text-align:left; }
 html[data-asb-theme="light"] .profile-details-more,
 html[data-asb-theme="light"] .profile-details-link { color:#087a4d; }
@@ -7423,12 +7408,6 @@ html:root .cfg-profile-sheet.live-info-sheet .live-info-disclosure.is-plain { ma
 html:root .cfg-profile-sheet.live-info-sheet .live-info-disclosure.is-plain .live-info-text { padding:0 2px; }
 html:root .cfg-profile-sheet.live-info-sheet .live-drain-done { margin-top:16px; }
 .live-drain-basis, .live-drain-note { margin-top:8px; padding:0; border:0; background:transparent; }
-.profile-details-smart-policy { margin-top:10px; padding:0; border:0; border-radius:12px; background:rgba(120,239,191,.08); overflow:hidden; }
-.profile-details-smart-policy summary { padding:9px 11px; color:#78efbf; font:750 11px/1.3 var(--sans); }
-.profile-details-smart-policy .profile-details-hero-sub { margin:0; padding:0 11px 11px; }
-/* test38: the hero note itself carries this class now - the old box (tint, rounded clip, no
-   padding) cut the first letter of every line. The hero is already tinted. */
-.profile-details-hero-sub.profile-details-smart-policy { margin-top:0; padding:0; border-radius:0; background:none; }
 .zy-auto-card { padding:2px 0 0; }
 .zy-auto-badge { border:1px solid color-mix(in srgb,var(--accent) 24%,transparent); }
 .zy-auto-desc { color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
@@ -8231,7 +8210,6 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
           <button class="open" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'open')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_profile_load_short">Open</span><span class="cm-h" data-i18n="cfg_cm_open_h">Load settings from a saved file</span></span></button>
           <button class="diff" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'diff')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 6h14M5 12h9M5 18h6M17 15l2 2 3-4"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="x3_menu">Changed</span><span class="cm-h" data-i18n="x3_menu_h">Every setting that differs from stock</span></span></button>
           <button class="goals" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'goals')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M20 12a8 8 0 1 1-8-8M16 12a4 4 0 1 1-4-4M12 12l7-7M16 5h3v3"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="x1_menu">Goal presets</span><span class="cm-h" data-i18n="x1_menu_h">Battery, smoothness, sound, games or stock</span></span></button>
-          <button class="smartlog" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'smartlog')"><span class="cm-ico" aria-hidden="true" data-tech-icon="smart"></span><span data-i18n="sl_title">What Smart changed</span></button>
           <div class="cm-sep" role="separator"></div>
           <button class="reset" type="button" role="menuitem" onclick="cfgConfigsMenuAction(event,'reset')"><span class="cm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v3.2h3.2"/></svg></span><span class="cm-txt"><span class="cm-t" data-i18n="cfg_smart_reset">Reset</span><span class="cm-h" data-i18n="cfg_cm_reset_h">Return all tweaks to defaults · asks first</span></span></button>
         </div>
@@ -9017,7 +8995,7 @@ function asbPageBusy() {
   try { return !!(_liveOpen || _cfgOpen || _rpOpen || _deviceOpen || _zygiskOpen); } catch (e) { return false; }
 }
 /* A calm page stops its looping decorations. */
-const ASB_REST_MS = 60000;
+const ASB_REST_MS = 15000;
 /* test42: a visible progress scene holds rest off, 5 min at most (asbdiag ring/bar/UFO froze). */
 const ASB_REST_HOLD_POLL_MS = 3000;
 const ASB_REST_HOLD_MAX_MS = 300000;
@@ -9050,8 +9028,10 @@ let asbRestPoke = null;
     clearTimeout(timer); held = 0; timer = setTimeout(calm, ASB_REST_MS);
   }
   asbRestPoke = wake;
+  /* test64 (owner log: WebUI 30% of frames, GPU-bound): loops stand still while the page scrolls. */
+  function still() { if (root) root.classList.add('asb-rest'); clearTimeout(timer); timer = setTimeout(wake, 400); }
   ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll'].forEach(function (t) {
-    try { window.addEventListener(t, wake, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+    try { window.addEventListener(t, t === 'wheel' || t === 'scroll' ? still : wake, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   });
   try { document.addEventListener('visibilitychange', function () { if (document.hidden) calm(); else wake(); }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   wake();
@@ -10752,7 +10732,7 @@ function profileDetailsSmartNow(box, e) {
     const link = profileDetailsNode('button', 'profile-details-link', T('pd_open_smartlog', 'What Smart changed'));
     link.type = 'button';
     link.onclick = function () { profileDetailsClose(); openConfigPage(); cfgOpenSmartLog(); };
-    box.appendChild(link);
+    box.firstChild.appendChild(link);
   }
 }
 function profileDetailsProfileNow(box, e) {
@@ -10778,10 +10758,10 @@ function profileDetailsPaint() {
   if (p === 'smart' && _profileDetails.auth) slHero(body, _profileDetails.auth);   /* the Smart hero first, as on What Smart changed */
   const ledger = d.ledger || {entries:[],summary:{}};
   const hero = profileDetailsNode('div', 'profile-details-hero');
-  /* PD3: the explanation is not folded away: two lines at once, "More" shows the rest. */
+  /* PD3: the explanation is not folded away: one line at once, "More" shows the rest. */
   const heroNote = T('pd_' + p + '_note', '');
   if (heroNote) {
-    const note = profileDetailsNode('div', 'profile-details-hero-sub profile-details-clamp' + (p === 'smart' ? ' profile-details-smart-policy' : ''), heroNote);
+    const note = profileDetailsNode('div', 'profile-details-hero-sub profile-details-clamp' , heroNote);
     note.id = 'profileDetailsNote';
     const more = profileDetailsNode('button', 'profile-details-more', T('pd_more', 'More')); more.type = 'button';
     more.setAttribute('aria-controls', 'profileDetailsNote');
@@ -10793,7 +10773,7 @@ function profileDetailsPaint() {
     more.onclick = function () { show(!note.classList.contains('open')); };
     show(!!_profileDetails.noteOpen);
     hero.appendChild(note); hero.appendChild(more);
-    /* A note that fits in two lines needs no button. */
+    /* A note that fits in its line needs no button. */
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () {
       if (!note.classList.contains('open') && note.scrollHeight <= note.clientHeight + 1) more.hidden = true;
     });
@@ -10886,6 +10866,8 @@ function profileDetailsPaint() {
 
 async function go(p) {
   const btn = document.querySelector('[data-p="' + p + '"]');
+  /* test64 (owner): the active Smart card opens Smart's sheet, like the SMART pill in the header. */
+  if (!switching && btn && p === 'smart' && btn.classList.contains('on') && _selectedProfile === 'smart') { profileDetailsOpen('smart'); return; }
   if (switching || !btn || btn.classList.contains('on')) return;
   if (typeof homeSnapBlocked === 'function' && homeSnapBlocked()) return;   /* S4: the saved snapshot is on screen, not fresh data */
 
@@ -13841,6 +13823,7 @@ function cfgRangeLabelX4(key, v) {
   }
   if (key === 'feel_dc_auto_below' || key === 'auto_battery_low_pct' || key === 'auto_battery_high_pct') return v + '%';
   if (key === 'net_wifi_leave_dbm') return v + ' dBm';
+  if (key === 'wifi_scan_throttle' && typeof cfgScanLabel === 'function') return cfgScanLabel(v);
   if (key === 'night_quiet_hour_start' || key === 'night_quiet_hour_end') return (v < 10 ? '0' : '') + v + ':00';
   return null;
 }
@@ -14267,6 +14250,18 @@ function x1Fits(it, v) {
   if (it.opts) return it.opts.map(String).indexOf(String(v)) >= 0;
   return false;
 }
+/* test64 (owner): a goal never weakens what is already further its way. Ranks run toward more
+ * saving (s) or better sound (q); battery, night and care push saving up, the other goals down. */
+const X1_RANK = { s:{ doze_level:['stock','night','moderate','aggressive','extreme'], gms_trim:['stock','lite','strict'],
+  wifi_scan_throttle:['4','3','2','1','5','0'], wifi_powersave:['off','screen_off','live','always'], cpu_vendor_unlock:['always','perf','off'],
+  charge_limit_pct:['90','85','80','70'], smart_goal:1, perf_ceiling_pct:-1 }, q:{ audio_resampler:['stock','high','max'] } };
+function x1Further(id, key, cur, to) {
+  const ax = key in X1_RANK.s ? 's' : key in X1_RANK.q ? 'q' : '';
+  if (!ax || !X1_SETS[id] || !X1_SETS[id].v) return false;
+  const r = X1_RANK[ax][key], d = ax === 'q' || ['battery', 'night', 'care'].indexOf(id) >= 0 ? 1 : -1;
+  const arr = Array.isArray(r), a = arr ? r.indexOf(cur) : +cur * r, b = arr ? r.indexOf(to) : +to * r;
+  return (arr ? a >= 0 && b >= 0 : isFinite(a) && isFinite(b)) && (a - b) * d > 0;
+}
 /* The rows a preset would change now. manual: the user set this value (it is not ASB's default
  * and no preset set it). hidden: not available on this phone, shown and never written. */
 function x1Rows(set, id) {
@@ -14280,7 +14275,7 @@ function x1Rows(set, id) {
     const to = want.filter(function (v) { return x1Fits(it, v) && !x1Hidden(it.key, v); })[0];
     if (to === undefined) { out.push({ key:it.key, it:it, hidden:true }); return; }
     const cur = x1Cur(it);
-    if (cur === to) return;
+    if (cur === to || set === 'goals' && x1Further(id, it.key, cur, to)) return;
     out.push({ key:it.key, it:it, from:cur, to:to, manual:cur !== String(it.def) && !(lr[it.key] && lr[it.key].to === cur) });
   });
   return out;
@@ -15765,14 +15760,6 @@ function cfgRenderSection(list, section, catKey, groupId) {
       function () { ASB_GRADE = null; });
   }
   const head = document.createElement('div');
-  /* The section header takes the colour of the cards under it.
-   *
-   * The title was a hard-coded red - the Audio accent - so every subsection in every
-   * category looked like an audio heading. The per-category palette already existed for
-   * the tiles and the toasts; the heading simply never asked for one.
-   *
-   * The category comes from the section's own first card, so a heading is always the
-   * colour of what it introduces and there is no second table to keep in step. */
   head.className = 'cfg-section' + (groupId ? ' ' + cfgGroupCatClass(groupId) : (catKey ? ' ' + cfgCatClass(catKey) : ''));
   if (groupId) head.id = 'cfg-sec-' + groupId + '-' + section.id;
   const ico = document.createElement('span');
@@ -16597,7 +16584,6 @@ function cfgConfigsMenuAction(e, kind) {
   else if (kind === 'reset') cfgResetDialogOpen();
   else if (kind === 'diff') { uiSound('nav'); cfgShowGroup('diff'); }
   else if (kind === 'goals') { uiSound('nav'); _x1.open = ''; cfgShowGroup('goals'); }
-  else if (kind === 'smartlog') cfgOpenSmartLog();
 }
 
 /* V66 test30: the Evolution Engine page - a screen of its own, like the Infirmary. One read of
@@ -16838,7 +16824,7 @@ function slHero(root, g) {
   ['off', 'wait', 'run', 'ok'].forEach(function (k, i) { if (cnt[i]) lg.appendChild(evoxEl('span', 'inf-lg is-' + k, T(SL_LEVELS[i][0], SL_LEVELS[i][1]) + ': ' + cnt[i])); });
   hero.appendChild(em); hero.appendChild(tx); root.appendChild(hero);
 }
-function slClassName(id) { const c = SL_CLASSES.filter(function (x) { return x[0] === id; })[0]; return c ? T(c[2], c[3]) : String(id || '?'); }
+function slClassName(id) { const c = SL_CLASSES.filter(function (x) { return x[0] === id; })[0]; return c ? T(c[2], c[3]) : id === 'night' ? T('sl_night', 'Night drain') : String(id || '?'); }
 function slWhy(w) {
   const s = String(w || '');
   let m = /^t11:(\d+)$/.exec(s); if (m) return T('sl_why_t11', 'starts in the background %s times').replace('%s', m[1]);
@@ -16858,7 +16844,7 @@ function slTarget(t) {
   if (t === 'apps') return T('sl_t_apps', 'the predicted apps');
   /* the unusual day's target is the governor's local day number: shown as that day's date */
   if (/^[0-9]{4,6}$/.test(String(t || ''))) return new Date(+t * 86400000).toLocaleDateString([], { day: '2-digit', month: '2-digit' });
-  return String(t || '');
+  return slPkg(t) ? slApp(t) : String(t || '');
 }
 /* Smart V8 stage 5 (U10): the proof line, only from what the governor measured - a saving with its
  * interval, "no difference from zero", or "needs device data". Never a promised figure. */
@@ -16942,9 +16928,15 @@ async function smartLogLoad() {
   if (seq !== _slPg.seq) return;
   _slPg.busy = '';
   const g = r && r.errno === 0 ? slParse(r.stdout) : null;
-  if (g && g.ok) { _slPg.data = g; _slPg.err = ''; _slPg.at = Date.now(); } else _slPg.err = 'unreadable';
+  if (g && g.ok) {
+    const pk = g.n.concat(g.games.map(function (x) { return x.pkg; }), g.j.map(function (e) { return e.f.target; }), g.p.map(function (p) { return p.target; })).filter(slPkg);
+    g.lb = dozeKeepLabels(pk.filter(function (p, i) { return pk.indexOf(p) === i; }));
+    _slPg.data = g; _slPg.raw = r.stdout; _slPg.err = ''; _slPg.at = Date.now();
+  } else _slPg.err = 'unreadable';
   smartLogPaint();
 }
+/* test64: app names instead of package ids where the manager can read them. */
+function slApp(p) { return ((_slPg.data || {}).lb || {})[p] || p; }
 async function smartLogAct(args) {
   if (_slPg.busy) return;
   if (['accept', 'decline', 'undo', 'notouch'].indexOf(args[0]) < 0) return;
@@ -16979,10 +16971,12 @@ function smartLogPaint() {
   const meta = evoxEl('div', 'rpt-meta-row');
   const stt = evoxEl('span', 'lgr-status', _slPg.busy === 'read' ? T('evox_updating', 'Updating… (previous data)')
     : (_slPg.msg ? _slPg.msg + ' · ' : '') + T('evox_read_at', 'Read at %s').replace('%s', btLiveTime(_slPg.at || Date.now())));
-  stt.setAttribute('role', 'status'); stt.setAttribute('aria-live', 'polite');
+  stt.setAttribute('role', 'status'); stt.setAttribute('aria-live', 'polite'); stt.id = 'slStatus';
   meta.appendChild(stt);
   const ra = evoxEl('div', 'rpt-actions'); const rb = evoxEl('button', 'live-chip rpt-refresh', T('evox_refresh', 'Read again')); rb.type = 'button';
-  rb.disabled = !!_slPg.busy; rb.onclick = smartLogLoad; ra.appendChild(rb); meta.appendChild(ra);
+  rb.disabled = !!_slPg.busy; rb.onclick = smartLogLoad; ra.appendChild(rb);
+  const sv = evoxEl('button', 'live-chip', T('page_save', 'Save')); sv.type = 'button'; sv.id = 'slSave';
+  sv.disabled = !!_slPg.busy; sv.onclick = function () { asbSavePage('smart'); }; ra.appendChild(sv); meta.appendChild(ra);
   root.appendChild(meta);
   /* 1. Authority per class */
   const au = evoxSec(root, T('sl_h_auth', 'How far Smart may go'), 'evo-hero sl-auth');
@@ -16993,7 +16987,7 @@ function smartLogPaint() {
     if (c[4] === 's6' && !g.cls[c[0]]) return;
     if (c[0] === 'zram' && (g.s6.zram || {}).supported !== '1') return;
     if (c[0] === 'quiet_charge_night' && g.kv.quiet_charge_supported !== '1') return;
-    if (c[0] === 'cached' && g.kv.cached_hidden) { evoxRow(au, T(c[2], c[3]), T('s6_cached_hidden', 'hidden: the system did not keep the value, the original is back')).setAttribute('data-sl-class', c[0]); return; }
+    if (c[0] === 'cached' && g.kv.cached_hidden) return;
     const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 }, e = Math.max(0, Math.min(3, st.eff)), m = [];
     if (st.eff !== st.cfg) m.push(T(SL_LEVELS[e][0], SL_LEVELS[e][1]));
     if (st.cfg >= 2 && st.eff < 2) m.push(T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need)));
@@ -17043,11 +17037,16 @@ function smartLogPaint() {
   const log = evoxSec(root, T('sl_h_log', 'Changes'), 'sl-log');
   const shown = g.j.filter(function (e) { return ['apply', 'restore', 'rollback', 'verdict', 'window'].indexOf(e.kind) >= 0; }).slice(-30).reverse();
   if (!shown.length) evoxNote(log, T('sl_none_log', 'Smart has changed nothing yet.'));
+  /* test64: one row for the nights (the latest, counted of all), each with its drain or why it was left out */
+  const nights = shown.filter(function (e) { return e.f.class === 'night'; }), nOk = nights.filter(function (e) { return e.f.result !== 'skipped'; }).length;
   shown.forEach(function (e) {
     const f = e.f, cls = f.class || '', tgt = f.target || '';
+    if (cls === 'night' && e !== nights[0]) return;
     const what = T('sl_k_' + e.kind, SL_KINDS[e.kind] || e.kind) + ': ' + slClassName(cls) + (tgt ? ' · ' + slTarget(tgt) : '');
     const by = f.by === 'smart' ? T('sl_by_smart', 'by Smart') : f.by === 'user' ? T('sl_by_user', 'by you') : '';
-    const why = f.why ? slWhy(f.why) : (f.result ? slWhy(f.result) : '');
+    let why = f.why ? slWhy(f.why) : (f.result ? slWhy(f.result) : '');
+    if (cls === 'night') why = (f.result === 'skipped' ? T('sl_night_skip', 'not counted: screen on %s min').replace('%s', String(Math.round((+f.screen_on_s || 0) / 60)))
+      : slMah(f.uah_per_h) + ' ' + T('sl_mah_h', 'mAh/h') + (f.mode === 'smart' ? ' · ' + T('sl_by_smart', 'by Smart') : '')) + ' · ' + T('sl_nights_ok', '%1 of %2 nights counted').replace('%1', String(nOk)).replace('%2', String(nights.length));
     const r = evoxRow(log, what, [slWhen(e.ts), by, why].filter(Boolean).join(' · '), e.kind === 'rollback');
     r.setAttribute('data-sl-seq', e.seq);
     if (e.kind === 'apply') {
@@ -17066,7 +17065,7 @@ function smartLogPaint() {
   if (g.n.length) {
     const nt = evoxSec(root, T('sl_h_notouch', 'Apps Smart leaves alone'), 'sl-nt');
     g.n.forEach(function (p) {
-      evoxRow(nt, p, '');
+      evoxRow(nt, slApp(p), '');
       const a = evoxEl('div', 'rpt-actions'); a.appendChild(slBtn(T('sl_notouch_off', 'Allow changes again'), ['notouch', p, 'off'], 'sl-notouch')); nt.appendChild(a);
     });
   }
@@ -17155,7 +17154,8 @@ function s6WarmEffect(w) {
   if (['faster', 'slower', 'no_difference'].indexOf(w.verdict) >= 0)
     return T('s6_warm_eff', 'cold starts after a warm start %1 ms (%2), others %3 ms (%4)').replace('%1', w.after_ms || '-').replace('%2', w.after_n || '0')
       .replace('%3', w.other_ms || '-').replace('%4', w.other_n || '0') + ' · ' + T('s6_warm_' + w.verdict, w.verdict === 'faster' ? 'faster' : w.verdict === 'slower' ? 'slower' : 'no difference');
-  return T('s6_warm_wait', 'needs launch data (%1 of 5 cold starts after a warm start, %2 of 5 others)').replace('%1', w.after_n || '0').replace('%2', w.other_n || '0');
+  const n0 = function (v) { return String(Math.max(0, parseInt(v, 10) || 0)); };
+  return T('s6_warm_wait', 'needs launch data (%1 of 5 cold starts after a warm start, %2 of 5 others)').replace('%1', n0(w.after_n)).replace('%2', n0(w.other_n));
 }
 function slHeatSection(root, g) {
   const s6 = g.s6 || {}, th = s6.thermal;
@@ -17181,7 +17181,7 @@ function slHeatSection(root, g) {
     v += ' · ' + (S6_VERDICT[x.verdict] ? T('s6_v_' + x.verdict, S6_VERDICT[x.verdict]) : T('sl_m_wait', 'needs more data'));
     v += ' · ' + T('s6_sessions', '%s session(s)').replace('%s', /^[0-9]+$/.test(x.sessions || '') ? x.sessions : '0');
     if (x.guard && x.guard !== '-') v += ' · ' + T('sl_why_guard', 'a guard fired');
-    evoxRow(sec, x.pkg, v, x.guard && x.guard !== '-').setAttribute('data-s6-game', x.pkg);
+    evoxRow(sec, slApp(x.pkg), v, x.guard && x.guard !== '-').setAttribute('data-s6-game', x.pkg);
   });
   /* T6: only where the kernel can recompress (KRILIKD with a secondary algorithm) */
   const z = s6.zram || {};
@@ -17196,7 +17196,7 @@ function slHeatSection(root, g) {
   if (g.kv.cached_hidden) cv = T('s6_cached_hidden', 'hidden: the system did not keep the value, the original is back');
   else if (+ca.choice > 0) cv = T('s6_cached_val', '%1 for this RAM (%2)').replace('%1', String(+ca.choice)).replace('%2', slWhy(ca.why));
   else cv = slWhy(ca.why || 'ram_unknown');
-  evoxRow(sec, T('sl_c_cached', 'Cached processes by RAM'), cv, !!g.kv.cached_hidden).setAttribute('data-s6', 'cached');
+  evoxRow(sec, T('sl_c_cached', 'Cached processes by RAM'), cv).setAttribute('data-s6', 'cached');
   /* T10: never starts an app */
   const w = s6.warm || {};
   let wv = T('s6_warm_runs', '%1 warm starts, %2 more in report').replace('%1', /^[0-9]+$/.test(w.runs || '') ? w.runs : '0').replace('%2', /^[0-9]+$/.test(w.would || '') ? w.would : '0');
@@ -17495,7 +17495,7 @@ function evokSummary(root, g, fresh) {
     ask.appendChild(evoxEl('div', 'evo-ask-t', (mode === 'report' ? T('evok_found', '%s: a better value was found') : T('evok_ask', '%s: apply the new value?'))
       .replace('%s', evolutionKnobName(k.knob))));
     const e = g.ev.filter(function (v) { return v.knob === k.knob; })[0];
-    if (e && e.trying && e.best) ask.appendChild(evoxEl('div', 'evo-ask-v', T('evok_ask_val', 'new: %1 · now: %2').replace('%1', e.trying).replace('%2', e.best)));
+    if (e && e.trying && e.best) ask.appendChild(evoxEl('div', 'evo-ask-v', T('evok_ask_val', 'new: %1 · now: %2').replace('%1', smart7LabArm(e.trying)).replace('%2', smart7LabArm(e.best))));
     if (mode === 'report') {
       ask.appendChild(evoxEl('div', 'evo-ask-v', T('evok_found_hint', 'Not applied. To apply it, choose "Ask before each change".')));
       sec.appendChild(ask); return;
@@ -21435,12 +21435,6 @@ function cfgScanLabel(v) {
   const m = { 1: 10, 2: 5, 3: 2, 5: 30 }[v];
   return m ? T('wst_every', 'every %s min').replace('%s', m) : String(v);
 }
-/* Smart ownership is deliberately narrower than "a setting Smart reads". Policy switches,
- * limits and guards remain user-controlled. This badge appears only where the running Smart
- * runtime actually changes a live value after the user's selection: dynamic MGLRU, the
- * opted-in Wi-Fi/LTE screen state transitions. Fixed user limits are marked separately.
- * It is separate from
- * cfgStatus/kernel evidence, so an apply failure can never be hidden by a green Smart tag. */
 function cfgSmartOwner(it, cur) {
   if (_selectedProfile !== 'smart' || !it) return null;
   const v = String(cur == null ? '' : cur);
@@ -22527,12 +22521,6 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       // A real drag produces pointer movement between down and up. Requiring a few pixels
       // of travel keeps dragging exactly as it was, ignores taps and grazes, and leaves
       // keyboard use working because those events carry no pointer at all.
-      /* A slider moves only for a deliberate sideways drag. The finger's first 8 px decide:
-       * mostly vertical is a scroll (the thumb goes back at once and nothing is saved),
-       * mostly sideways is a drag. A press while the page is still gliding from a fling is
-       * never a drag - that touch was meant to stop the scroll. A cancelled pointer (the page
-       * took the gesture over) always puts the value back. Keyboard changes carry no pointer
-       * and still save. */
       let _rngAxis = '', _rngStartX = null, _rngStartY = 0, _rngPointer = false, _rngBefore, _rngBlocked = false, _rngPending = false;
       const _rngRevert = () => {
         if (_rngBefore === undefined || rng.value === _rngBefore) return;
@@ -22641,12 +22629,6 @@ const _unav = ASB_CAP_REQUIRES[it.key];
             pop.hidden = !pop.hidden;
             /* Lift the whole row while its list is open. */
             document.querySelectorAll('.sel-open').forEach(r => r.classList.remove('sel-open'));
-            /* Inside a console card (Per-link transport, Photo grading, Screen & touch) the row
-             * sits in a panel, and the panel in the card: each of them is its own stacking
-             * context under the glass theme, so lifting only the row left the menu under the
-             * next panel (its values showed through the list) and under the next section
-             * (the list was cut off at the card edge). Every box between the list and the
-             * page is lifted while it is open. */
             if (!pop.hidden) {
               for (let _a = selWrap.parentNode; _a && _a.classList; _a = _a.parentNode) {
                 if (_a.id === 'cfgList') break;
@@ -22891,13 +22873,6 @@ function cfgSearchMatches() {
 }
 
 function cfgRenderSearch(list) {
-  /* Render the search box INTO the static tools row, not the other way round.
-   *
-   * The first version moved #cfgToolsRow into a wrapper appended to #cfgList - and
-   * cfgRender starts with list.innerHTML = '', so the very next re-render deleted the row
-   * outright. Language, export and import vanished after one keystroke and never came
-   * back, because _el('cfgToolsRow') returned null from then on. Static markup must stay
-   * static; only the generated part goes into the list. */
   const tools = _el('cfgToolsRow');
   if (!tools) return;
   let wrap = tools.querySelector('.cfg-search-wrap');
@@ -23074,14 +23049,6 @@ function cfgShortCategoryFit() {
 function cfgRender() {
   const cfgPage = _el('configPage');
   if (cfgPage) cfgPage.classList.remove('cfg-short-fit');
-  /* Hide the tab bar while a settings category is open.
-   *
-   * The hub lists six categories and the bar belongs there - it is a top-level screen.
-   * Inside a category the page is a long list of controls, and a floating bar sitting
-   * over the last of them is in the way: the back gesture is how you leave, not the tabs.
-   *
-   * Driven by _cfgGroup, which is null on the hub and set to the category id inside one,
-   * so this follows the same state the rest of the screen already uses. */
   asbTabbarVisibility();
 
   const list = _el('cfgList');
@@ -23116,6 +23083,8 @@ function cfgRender() {
     list.classList.add('cfg-stagger');
     // .22 s per row, the last delayed .12 s (the .cfg-stagger rules) - and a little slack.
     _cfgEnterUntil = performance.now() + 400;
+    /* test64: WebView could leave the entrance frozen at opacity 0 after a back gesture - an empty hub. */
+    setTimeout(function () { if (performance.now() >= _cfgEnterUntil) list.classList.remove('cfg-stagger'); }, 420);
   }
   _cfgShownScreen = _screen;
   if (!_cfgGroup) { cfgRenderHub(list); _cfgHubSig = cfgHubSig(); return; }
@@ -25881,7 +25850,11 @@ function cfgProfileSuggestedName() {
   let p = '';
   try { p = (_el('cfgCurProfile').textContent || '').toLowerCase(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   p = p.replace(/[^a-z0-9_-]/g, '');
-  return 'asb-' + (p || 'settings');
+  /* test64 (owner): every new save gets its own number instead of reusing asb-smart. */
+  const base = 'asb-' + (p || 'settings').slice(0, 20);
+  let n = 0;
+  _cfgProfile.rows.forEach(function (r) { const m = String(r.name).slice(base.length).match(/^-(\d+)$/); if (r.name.indexOf(base) === 0 && m) n = Math.max(n, +m[1]); });
+  return base + '-' + (n + 1);
 }
 function cfgProfileParse(raw, external) {
   return String(raw || '').split(/\r?\n/).filter(Boolean).map(function(line) {
@@ -27786,7 +27759,8 @@ function logReportAdviceCheck(d, analysis) {
     }
   }
   logReportTipRepeats(d, analysis).forEach(function (r) {
-    const txt = String(logReportTipText(r.tip) || '').split(/[.:!]\s/)[0].slice(0, 70);
+    let txt = String(logReportTipText(r.tip) || '').split(/[.:!]\s/)[0];
+    if (txt.length > 70) txt = txt.slice(0, 70).replace(/\s+\S*$/, '') + '…';
     s.appendChild(logReportNote(logReportT('lr_adv_repeat', '{tip}: shown {n} recordings in a row', { tip: txt, n: String(r.n) })));
     rows++;
   });
@@ -27826,8 +27800,9 @@ function asbPageHas(e, c) { return asbPageClasses(e).indexOf(c) >= 0; }
 function asbPageKids(e) { return e && e.children ? Array.prototype.slice.call(e.children) : []; }
 function asbPageTxt(e) {
   if (!e || (String(e.tagName || e.tag || '').toLowerCase() === 'button' && !asbPageHas(e, 'lgr-package-action') && !asbPageHas(e, 'cfg-key-link'))) return '';
-  const k = asbPageKids(e);
-  const t = k.length ? k.map(asbPageTxt).filter(function (x) { return x; }).join(' ') : String(e.textContent || '');
+  /* test64 (owner log): text beside child elements was dropped from the saved page. */
+  const k = e.childNodes ? Array.prototype.slice.call(e.childNodes) : asbPageKids(e);
+  const t = k.length ? k.map(function (x) { return x.nodeType === 3 ? x.nodeValue : x.nodeType > 1 ? '' : asbPageTxt(x); }).filter(function (x) { return x && x.trim(); }).join(' ') : String(e.textContent || '');
   return t.replace(/\u2060/g, '').replace(/[\u00a0\u2011]/g, function (m) { return m === '\u00a0' ? ' ' : '-'; })
     .replace(/\s+/g, ' ').trim();
 }
@@ -28126,7 +28101,9 @@ const ASB_SAVE_PAGES = {
   report: { body: 'reportBody', status: 'reportStatus', btn: 'rpSave', prefix: 'asb_report_', title: ['lr_menu', 'Infinite log report'],
     data: function () { return window._asbLogReportData; }, raw: function () { return logReportRawPlus(window._asbLogReportRaw, window._asbLogReportData); }, always: true },
   zygisk: { body: 'zygiskBody', status: 'zygiskStatus', btn: 'zySave', prefix: 'asb_zygisk_', title: ['zy_title', 'Zygisk'],
-    data: function () { return window._asbZygiskLinkData; }, raw: function () { return window._asbZygiskRaw; } }
+    data: function () { return window._asbZygiskLinkData; }, raw: function () { return window._asbZygiskRaw; } },
+  smart: { body: 'slPageRoot', status: 'slStatus', btn: 'slSave', title: ['sl_title', 'What Smart changed'],
+    data: function () { return _slPg.data; }, raw: function () { return _slPg.raw; } }
 };
 function asbSaveExpand(root) {
   const walk = function (e) {
@@ -31065,7 +31042,7 @@ function lspLiteCard() {
       const what = j.action === 'scope_del' ? T('lsp_j_scope', '%m no longer in %a').replace('%a', nm(j.app))
         : j.action === 'module_off' ? T('lsp_j_off', '%m switched off') : T('lsp_j_on', '%m switched on');
       const by = T('lsp_by_' + j.kind, ({ user: 'by you', auto: 'automatic', ab: 'A/B test' })[j.kind]);
-      const label = zygiskGuardClock(j.at) + ' · ' + by;
+      const label = (j.at > 0 ? zygiskGuardDay(j.at) + ' ' : '') + zygiskGuardClock(j.at) + ' · ' + by;
       const value = what.replace('%m', nm(j.mod)) + (j.active ? '' : ' · ' + (j.cameBack ? T('lsp_j_back', 'came back') : T('lsp_undone', 'undone')));
       if (j.active && j.kind !== 'ab') det.appendChild(zygiskGuardActionRow(label, value, T('lsp_undo', 'Undo'), function () { lspLiteAct('undo', j.id); }));
       else det.appendChild(logReportRow(label, value, false));
@@ -31318,7 +31295,8 @@ function smart7LabRows(g, nm) {
   g.lab.forEach(function (k) {
     if (k.state === 'free') return;
     let v;
-    if (k.state === 'off') v = k.name === 'radio' ? T('s7l_lab_off_radio', 'waits for the "5G Only When Needed" switch')
+    if (k.state === 'off') v = k.name === 'radio' ? (typeof cfgCurVal === 'function' && cfgCurVal('net_lte_light') === '1'
+      ? T('s7l_lab_off_radio_idle', 'switch is on; nothing to test now (no 5G or mobile data)') : T('s7l_lab_off_radio', 'waits for the "5G Only When Needed" switch'))
       : T('s7l_lab_off_mem', 'no memory-bus voter this kernel lets ASB write');
     else if (k.state === 'testing') v = T('s7l_lab_st_testing', 'testing %1 against %2: %3 pair(s), %4 % so far')
       .replace('%1', smart7LabArm(k.trying)).replace('%2', smart7LabArm(k.best)).replace('%3', String(k.pairs)).replace('%4', (k.diff > 0 ? '+' : '') + pct(k.diff));
@@ -31370,7 +31348,7 @@ function smart7Card() {
     det.appendChild(sm);
     g.journal.slice().reverse().forEach(function (j) {
       const what = (j.engine === 'budget' ? T('s7_j_budget', '%a: rare bucket') : T('s7_j_data', '%a: no background data')).replace('%a', nm(j.pkg));
-      const label = zygiskGuardClock(j.at) + ' · ' + (j.kind === 'auto' ? T('lsp_by_auto', 'automatic') : T('lsp_by_user', 'by you'));
+      const label = (j.at > 0 ? zygiskGuardDay(j.at) + ' ' : '') + zygiskGuardClock(j.at) + ' · ' + (j.kind === 'auto' ? T('lsp_by_auto', 'automatic') : T('lsp_by_user', 'by you'));
       if (j.active) det.appendChild(zygiskGuardActionRow(label, what, T('lsp_undo', 'Undo'), function () { smart7Act('undo', j.id); }));
       else det.appendChild(logReportRow(label, what + ' · ' + (j.external ? T('s7_external', 'already changed by another component - left as it is') : T('lsp_undone', 'undone')), false));
     });
@@ -31593,8 +31571,8 @@ function evolutionCard() {
   if (kv.lab !== 'present') card.appendChild(logReportNote(T('evo_no_lab', 'The Smart lab has written no summary yet (it runs on the Smart profile).')));
   const tone = { eligible_for_holdout: 'light', rejected: 'heavy', inconclusive: 'off', held: 'watch', blocked: 'watch' };
   g.ev.forEach(function (e) {
-    const chips = [T('evo_champion', 'champion: %s').replace('%s', e.best)];
-    if (e.trying) chips.push(T('evo_challenger', 'challenger: %s').replace('%s', e.trying));
+    const chips = [T('evo_champion', 'champion: %s').replace('%s', smart7LabArm(e.best))];
+    if (e.trying) chips.push(T('evo_challenger', 'challenger: %s').replace('%s', smart7LabArm(e.trying)));
     /* Evidence debt before any number. */
     if (e.trying) chips.push([T('evo_pairs_debt', 'pairs on this build: %1/%2').replace('%1', e.nb === null ? '?' : String(e.nb)).replace('%2', String(minPairs)),
       e.nb === null || e.nb < minPairs ? 'zy-lsp-chip-warn' : '']);
@@ -32646,6 +32624,7 @@ function logReportDxT(key, vars) {
     lr_dx_bgheat: "With the screen off the CPU reached {cpu}° at times. This is thermal context, not proof of heavy background work or a particular app.",
     lr_dx_fix_bgheat: "Check Settings → Battery and the capture timeline for the same period. If an app's power use coincides, consider moving its backups and auto-downloads to Wi-Fi and charging.",
     lr_dx_screen_ok: "With the screen on: {pct}%/h - normal for this kind of use (about {est} of screen time from a full charge).",
+    lr_dx_screen_over: "With the screen on: {pct}%/h - above the 8%/h goal (about {est} of screen time from a full charge).",
     lr_dx_screen_heavy: "With the screen on: {pct}%/h - heavy load ran for {min} (games or a hot phone), and it costs this much.",
     lr_dx_fix_screen_heavy: "Expected for games. For long sessions, Balanced or lower graphics settings keep it cooler and cheaper.",
     lr_dx_screen_perf: "With the screen on: {pct}%/h on the {prof} profile, which keeps the frequencies high on purpose.",
@@ -32820,7 +32799,7 @@ function logReportDiagnose(d) {
     const onHours = Math.max(0.5, (+scr.on_min || 0) / 60);
     const dataHeavy = radioOn >= 200 && radioOn / onHours >= 150;
     let sit;
-    if (st !== 'problem') sit = item('screen', st, 'lr_dx_screen_ok', { pct: String(r), est: logReportFullCharge(r) });
+    if (st !== 'problem') sit = item('screen', st, st === 'good' || gamingMin >= 30 ? 'lr_dx_screen_ok' : 'lr_dx_screen_over', { pct: String(r), est: logReportFullCharge(r) });
     else if (gamingMin >= 30 || logReportHeatEvidence(s).longest >= 20)
       sit = item('screen', st, 'lr_dx_screen_heavy', { pct: String(r), min: logReportDur(Math.max(gamingMin, wm)) }, 'load', 'lr_dx_fix_screen_heavy');
     else if (prof === 'performance')
@@ -34838,12 +34817,6 @@ function* logReportRenderSteps(d, body) {
         s.appendChild(logReportNote(T('lr_sm_fresh', 'Smart is still collecting its first days - verdicts appear as the evidence accumulates.')));
       s.appendChild(logReportNote(T('lr_sm_scope', 'Stored governor-session snapshot: counters can include earlier work. Tracked situations include tests still running.')));
     }
-    /* fix206: the usage records behind the verdicts only meter while Smart is the active
-       profile (asb_governor.c gates the meter on PROFILE_SMART). On a day spent in
-       Balanced the counters stand still - say so, or "0 verdicts" reads as broken.
-       fix222: but a capture that merely STARTED elsewhere and then ran Smart for two
-       hours (the owner's debug13: started on Battery, switched to Smart mid-day) is not
-       "a capture under a different profile" - say it only when Smart never really ran. */
     body.appendChild(s);
     yield;
   }
@@ -36593,12 +36566,6 @@ function closeConfigPage(toMain) {
         if (typeof _cfgGroup !== 'undefined' && _cfgGroup) {
           if (typeof cfgBack === 'function') cfgBack();
         } else if (_liveOpen) {
-          /* Every other swipe path sounds through the page function it calls
-           * (openLivePage/openConfigPage/closeLivePage/cfgBack all uiSound('nav')). Only
-           * closeConfigPage has no cue of its own - asbNavGo's lateral move pairs it with
-           * openLivePage, which sounds for both - so a Config->Monitor swipe was the one
-           * silent navigation in the UI. Sound it here, at the gesture, not inside
-           * closeConfigPage: inside would double the lateral tap path. */
           uiSound('nav');
           closeConfigPage(false);
         } else { uiSound('nav'); closeConfigPage(true); }
@@ -38041,14 +38008,6 @@ async function pollLive(visible, prefetch) {
               ? fmt('cap_period_minutes', '{n} min', {n: mins})
               : fmt('cap_period_hours_minutes', '{h} h {m} min', {h: Math.floor(mins / 60), m: mins % 60}));
           clampEl.className = 'live-cell-value';
-          /* Count the clamps, not the length of the current one.
-           *
-           * A duration answers "how long has this one been held", which is one event -
-           * and if none is held right now the row reads "no active vendor cap" and says
-           * nothing at all. What matters for judging pressure is how OFTEN the vendor
-           * intervenes, which is what the counters already track.
-           *
-           * Both numbers: the hour is the live picture, the total is the session. */
           const c1h = parseInt(kv.vendor_clamp_1h || '0', 10);
           const cTot = parseInt(kv.vendor_clamp_total || '0', 10);
           if (clampLabel) clampLabel.textContent = T('lv_vendor_clamps', 'Vendor clamps');

@@ -11238,6 +11238,8 @@ grep -q 'com.app.one|' "$T/ll/evidence" | grep '^c|' >/dev/null && fail "a crash
 st="$(run status)"
 printf '%s\n' "$st" | grep '^mod|com.mod.alpha|1|7|framework|watch|framework,systemui,unused|' >/dev/null || fail "alpha row: $(printf '%s\n' "$st" | grep '^mod|com.mod.alpha')"
 printf '%s\n' "$st" | grep '^mod|com.mod.beta|1|2|apps|heavy|crash|' >/dev/null || fail "beta row: $(printf '%s\n' "$st" | grep '^mod|com.mod.beta')"
+# test64 (owner log 15.12): starts since boot over a few hours read as a day rate; no "starts often" before a day of uptime.
+grep -Fq 'if (bgt[m] >= bgh && up >= 86400) rs = rs ",bgheavy"' "$S" || fail "bgheavy is judged before a day of uptime"
 printf '%s\n' "$st" | grep '^mod|com.mod.off|0|1|apps|off|' >/dev/null || fail "off row: $st"
 [ "$(sort "$T/run/heavy" | tr '\n' ' ')" = 'com.app.crash com.app.one ' ] || fail "Smart's list of apps hooked by a costly module: $(cat "$T/run/heavy" 2>/dev/null)"
 printf '%s\n' "$st" | grep -x 'heavy_apps=2' >/dev/null || fail "status does not count the hooked apps: $(printf '%s\n' "$st" | grep heavy_apps)"
@@ -22698,7 +22700,7 @@ const f = new Function(...Object.keys(I), blk + '\nreturn { x1Rows, x1Parse, _x1
 const api = f(...Object.values(I));
 const rows = (set, id) => api.x1Rows(set, id);
 let r = rows('goals', 'games');
-ok(r.find(x => x.key === 'wifi_powersave').to === 'live', 'Live where offered');
+ok(!r.find(x => x.key === 'wifi_powersave'), 'test64: Wi-Fi already awake (Off) is not dozed toward Live by Games');
 ok(r.find(x => x.key === 'charge_pause').to === 'game', 'charging pause where offered');
 ok(!r.find(x => x.key === 'heavy_prime_escape') && !r.find(x => x.key === 'perf_ceiling_pct'), 'values already in place are not listed');
 ok(!r.some(x => x.manual), 'ASB defaults are not the user own values');
@@ -22721,6 +22723,18 @@ api._x1.led.goals = null; for (const k in I._cfgVals) delete I._cfgVals[k]; I._c
 r = rows('goals', 'balance');
 ok(r.map(x => x.key + '=' + x.to).sort().join() === 'smart_goal=0,wifi_powersave=off', 'Balance brings every key the presets touch back to the ASB default: ' + r.map(x => x.key + '=' + x.to).join());
 ok(rows('goals', 'online').find(x => x.key === 'wifi_powersave') === undefined, 'a value already in place is skipped');
+CFG_ITEMS.push({ key:'doze_level', type:'seg', def:'stock', stock:'stock', opts:['stock','night','moderate','aggressive','extreme'] },
+  { key:'audio_resampler', type:'seg', def:'stock', stock:'stock', opts:['stock','high','max'] });
+for (const k in I._cfgVals) delete I._cfgVals[k];
+Object.assign(I._cfgVals, { smart_goal:'100', doze_level:'aggressive', wifi_powersave:'always', audio_resampler:'max' });
+r = rows('goals', 'battery');
+ok(!['smart_goal', 'doze_level', 'wifi_powersave'].some(k => r.find(x => x.key === k)), 'test64: Battery never weakens a stronger saving: ' + r.map(x => x.key).join());
+ok(!rows('goals', 'sound').find(x => x.key === 'audio_resampler'), 'test64: Sound never lowers the resampler');
+ok(rows('goals', 'smooth').find(x => x.key === 'smart_goal').to === '-50', 'test64: a goal the other way still changes it');
+ok(rows('goals', 'balance').find(x => x.key === 'smart_goal').to === '0', 'test64: Balance still resets');
+Object.assign(I._cfgVals, { smart_goal:'-30', doze_level:'stock', wifi_powersave:'off', audio_resampler:'stock' });
+r = rows('goals', 'battery');
+ok(['smart_goal', 'doze_level', 'wifi_powersave'].every(k => r.find(x => x.key === k)), 'test64: a weaker value is still raised');
 process.exit(bad ? 1 : 0);
 JS
 node "$T/run.js" "$T/blk.js" || fail 'preset logic'
