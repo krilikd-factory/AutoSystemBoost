@@ -4446,6 +4446,7 @@ if printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]'; then
         for (i = 1; i <= 6; i++) if (V["offw", W[i]] > 0) los = los (los ? ", " : "") W[i] " " V["offw", W[i]]
         printf "    screen-off blocks: %d begun, %d kept%s", b, k, (los != "" ? "; lost: " los : "")
         if (V["offw", "bg_n"] > 0 || V["offw", "bg_adjusted"] > 0) printf " · background drift from %d window(s), %d block(s) adjusted", V["offw", "bg_n"], V["offw", "bg_adjusted"]
+        if (V["offw", "evo"] > 0) printf " · %d window(s) went to the Evolution check", V["offw", "evo"]
         printf "\n"
       }
       if (S["offg"]) {
@@ -4456,7 +4457,8 @@ if printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]'; then
         else printf "    screen-off ticks a block could start on: none counted yet\n"
       }
       if (S["offw"] && V["offw", "kept"] == 0) {
-        if (V["offw", "begun"] == 0) r = (why != "" ? "no screen-off block began (" why ")" : "no screen-off block began yet")
+        if (V["offw", "begun"] == 0 && V["offw", "evo"] > 0) r = "the screen-off time went to the Evolution check (" V["offw", "evo"] " window(s)); see its progress above"
+        else if (V["offw", "begun"] == 0) r = (why != "" ? "no screen-off block began (" why ")" : "no screen-off block began yet")
         else r = (los != "" ? "every block that began was lost (" los ")" : "no block was kept yet")
         print "    why 0 pairs off screen: " r
       }

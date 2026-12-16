@@ -14208,6 +14208,10 @@ printf '%s\n' "$o" | grep -q '^  Power Stats HAL      : not found (no VINTF decl
 # Blocks that began and were all lost name the losses.
 sed -i 's/^offw|.*/offw|begun=9|kept=0|short=6|climate=1|no_charge_counter=0|busy=2|traffic=0|out_of_range=0|bg_n=3|bg_adjusted=1/' "$T/evo"
 each | grep -q '^    why 0 pairs off screen: every block that began was lost (short 6, climate 1, busy 2)$' || fail "losses: $(each)"
+# Screen-off time the Evolution check used is named, not blamed on the gate.
+sed -i 's/^offw|.*/offw|begun=0|kept=0|short=0|climate=0|no_charge_counter=0|busy=0|traffic=0|out_of_range=0|bg_n=17|bg_adjusted=0|evo=12/' "$T/evo"
+each | grep -q '^    screen-off blocks: 0 begun, 0 kept · background drift from 17 window(s), 0 block(s) adjusted · 12 window(s) went to the Evolution check$' || fail "evo windows: $(each)"
+each | grep -q '^    why 0 pairs off screen: the screen-off time went to the Evolution check (12 window(s)); see its progress above$' || fail "evo why: $(each)"
 # An older Evolution check: the lab summary itself is read.
 grep -E '^(kx|offw|offg|kmode)[|]' "$T/evo" > "$T/lab"; printf 'policy=ok\n' > "$T/evo"
 o="$(each)"

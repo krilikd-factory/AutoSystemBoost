@@ -17363,6 +17363,7 @@ function evokTop(o, keys, label) {
 /* E23: why there are no pairs, in words - blocks begun and lost (offw), or never begun (offg). */
 function evokSleep(g) {
   const w = g.offw, gt = g.offg;
+  if (w && !w.begun && w.evo > 0) return { text: T('evok_sleep_evo', '').replace('%s', String(w.evo)), busy: false };
   if (w && w.begun !== null && w.begun > 0) {
     const lost = evokTop(w, EVOK_OFFW, function (c) { return T('evox_win_' + c, EVOX_WIN_WHY[c]); });
     if (!lost.length) return null;
@@ -17372,9 +17373,9 @@ function evokSleep(g) {
   }
   if (gt && gt.ticks !== null && gt.ticks > 0) {
     const why = evokTop(gt, Object.keys(EVOK_GATE_TEXT), function (c) { return T('evok_g_' + c, EVOK_GATE_TEXT[c]); });
-    return why.length ? { text: T('evok_sleep_gate', 'no sleep block began: %s').replace('%s', why.join(' · ')), busy: false } : null;
+    return why.length ? { text: T('evok_sleep_gate', '').replace('%s', why.join(' · ')), busy: false } : null;
   }
-  if (gt && gt.ticks === 0) return { text: T('evok_sleep_none', 'the screen has not been off for long since the start: no sleep blocks yet'), busy: false };
+  if (gt && gt.ticks === 0) return { text: T('evok_sleep_none', ''), busy: false };
   return null;
 }
 function evokNeed(x, have) {

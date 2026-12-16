@@ -5706,6 +5706,7 @@
   "evok_miss_none": "nada: ningún experimento espera datos",
   "evok_sleep_lost": "bloques de reposo: %1 iniciados, %2 contados; perdidos: %3",
   "evok_sleep_gate": "no empezó ningún bloque de reposo: %s",
+  "evok_sleep_evo": "el tiempo de reposo se usó en la comprobación de Evolución: %s ventana(s), su progreso está arriba",
   "evok_sleep_none": "desde el inicio la pantalla no ha estado apagada mucho tiempo: aún no hay bloques de reposo",
   "evok_g_charging": "en el cargador",
   "evok_g_bus_off": "bus de memoria no confirmado",
