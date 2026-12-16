@@ -20565,16 +20565,27 @@ function kernelWakeupRisk(name, shared) {
 function kernelWakeupInfo(name) {
   const n = String(name || '');
   if (/^asb_logkit_[0-9]+$/.test(n)) return { risk:'asb', key:'asb_logkit' };
-  if (/^(eventpoll|eventfd)$/.test(n)) return { risk:'high', key:'event' };
+  if (/^(eventpoll|eventfd|inotify)$/.test(n)) return { risk:'high', key:'event' };
+  if (/^(userspace-abort|error)$/.test(n)) return { risk:'unknown', key:'abort' };
+  if (/prox|pocket/i.test(n)) return { risk:'high', key:'prox' };
+  if (/hbp|tcm|touch|^event[0-9]+$/i.test(n)) return { risk:'critical', key:'touch' };
   if (/thermal|watchdog|wdog/i.test(n)) return { risk:'critical', key:'safety' };
-  if (/alarmtimer|PowerManagerService|alarm|rtc/i.test(n)) return { risk:'critical', key:'timing' };
-  if (/battery|charg|usb|pwrkey|power_?key|gpio.?keys?|input|touch|finger/i.test(n)) return { risk:'critical', key:'power_input' };
-  if (/^IPA_|ipa[_-]|modem|msm.*ipc|qmi|rmnet/i.test(n)) return { risk:'high', key:'mobile' };
-  if (/wlan|wifi|qca|cnss|wcnss/i.test(n)) return { risk:'high', key:'wifi' };
+  if (/alarmtimer|PowerManagerService|alarm|rtc|timerfd/i.test(n)) return { risk:'critical', key:'timing' };
+  if (/vooc|ufcs|gauge|wls|wireless|wired|^plc$|battery|charg|usb/i.test(n)) return { risk:'critical', key:'charging' };
+  if (/pwrkey|power_?key|gpio.?keys?|input|finger/i.test(n)) return { risk:'critical', key:'power_input' };
+  if (/rpmb|qsee|keymaster|gatekeeper|trusty/i.test(n)) return { risk:'critical', key:'secure' };
+  if (/bluetooth|qup_uart|hci|^bt_/i.test(n)) return { risk:'high', key:'bt' };
+  if (/sensor|shak|pedometer|lux_|sscrp|sleepstate/i.test(n)) return { risk:'medium', key:'sensors' };
+  if (/gnss|gps/i.test(n)) return { risk:'medium', key:'gnss' };
+  if (/camera|cam_/i.test(n)) return { risk:'medium', key:'camera' };
+  if (/^IPA_|ipa[_-]|modem|msm.*ipc|qmi|rmnet|rmt_storage|tftp_server|qwesd|mhi/i.test(n)) return { risk:'high', key:'mobile' };
+  if (/wlan|wifi|qca|cnss|wcnss|vdev/i.test(n)) return { risk:'high', key:'wifi' };
+  if (/^NETLINK$/.test(n)) return { risk:'high', key:'net' };
   if (/mmc|sdhc|ufs|scsi|block/i.test(n)) return { risk:'high', key:'storage' };
-  if (/glink|rpmsg|smem|ipc_router|ipc/i.test(n)) return { risk:'high', key:'ipc' };
+  if (/glink|rpmsg|smem|ipc_router|ipc|qrtr|pcie/i.test(n)) return { risk:'high', key:'ipc' };
   if (/dsi|drm|display|mdss|mipi/i.test(n)) return { risk:'high', key:'display' };
-  if (/adsp|cdsp|slpi|audio|sound/i.test(n)) return { risk:'medium', key:'dsp' };
+  if (/adsp|cdsp|slpi|audio|sound|fastrpc|swr/i.test(n)) return { risk:'medium', key:'dsp' };
+  if (/^[0-9]+-00[0-9a-f]{2}$/.test(n)) return { risk:'high', key:'i2c' };
   if (/kgsl|gpu|gfx/i.test(n)) return { risk:'medium', key:'gpu' };
   return { risk:'unknown', key:'unknown' };
 }
