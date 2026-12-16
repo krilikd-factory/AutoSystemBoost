@@ -22882,8 +22882,9 @@ const STATE = 'state=GAMING\nrcp_kind=game\nrcp_level=app\nrcp_cond=charging=1,b
 /* Real lever ids: zram without a supported line and a hidden cached are not counted (the page rule), warm is absent: 9 levers, not 11. */
 const AUTH = 'version=1\ncached_hidden=1\nclass|refresh|3|3|20|14|0\nclass|background|2|2|20|14|0\nclass|radio|1|1|3|14|0\nclass|doze|3|3|20|14|0\nclass|charging|3|3|20|14|0\nclass|quiet_night|3|3|20|14|0\nclass|unusual|3|3|20|14|0\nclass|morning|3|3|20|14|0\nclass|thermal|3|3|20|14|0\nclass|zram|3|3|20|14|0\nclass|cached|3|3|20|14|0\np|7|gpu|max|600|why|1764990000|pending\np|8|mem|swap|60|why|1764990000|done\n';
 /* A tap the way a finger makes it: the target is brought into view first and the page given
- * time, because a click right after a scroll is dropped as a scroll (asbScrollRecent). */
-const tap = async (p, sel) => { await p.$eval(sel, e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(400); await p.click(sel); await p.waitForTimeout(850); };
+ * time, because a click right after a scroll is dropped as a scroll (asbScrollRecent); a slow
+ * runner can still be scrolling after 400 ms, so wait for the scroll to settle. */
+const tap = async (p, sel) => { await p.$eval(sel, e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(400); await p.waitForFunction(() => !asbScrollRecent(), null, { timeout: 5000 }); await p.click(sel); await p.waitForTimeout(850); };
 const out = (p, d, e) => JSON.stringify(d) + '\n__ASB_EFFECTIVE_POLICY__\n' + JSON.stringify(e) + (p === 'smart' ? '\n__ASB_SMART_STATE__\n' + STATE + '\n__ASB_SMART_AUTHORITY__\n' + AUTH : '');
 const view = p => p.evaluate(() => {
   const b = _el('profileDetailsBody'), m = _el('profileDetailsModal'), q = s => Array.from(b.querySelectorAll(s));
