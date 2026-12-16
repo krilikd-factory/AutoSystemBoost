@@ -266,7 +266,7 @@ if [ -n "$DSP_SRC" ]; then
     #   "released (route not selected)" (fix77): release the effect off the selected outputs
     #   "audio events: port callback" (DSP plan D3): wake on the audio service's own events
     #   "persist.asb.dsp.ring_eq" (issue #29): the ringtone role (speaker EQ for ringtones)
-    for _lit in "released (route not selected)" "persist.asb.dsp.width" "audio events: port callback" "persist.asb.dsp.ring_eq"; do
+    for _lit in "released (route not selected)" "persist.asb.dsp.width" "audio events: port callback" "persist.asb.dsp.ring_eq" "music output lookup"; do
       grep -q "$_lit" "$_src_att" 2>/dev/null || continue
       grep -aq "$_lit" "$_att_pre" 2>/dev/null && continue
       echo "[ASB] WARNING: prebuilt asb_dsp_attach lacks \"$_lit\" - rebuild it for that behaviour."
