@@ -5706,6 +5706,7 @@
   "evok_miss_none": "nada: nenhum experimento aguarda dados",
   "evok_sleep_lost": "blocos de repouso: %1 iniciados, %2 contados; perdidos: %3",
   "evok_sleep_gate": "nenhum bloco de repouso começou: %s",
+  "evok_sleep_evo": "o tempo de repouso foi para a verificação da Evolução: %s janela(s), o progresso está acima",
   "evok_sleep_none": "desde o início a tela ainda não ficou desligada por muito tempo: ainda sem blocos de repouso",
   "evok_g_charging": "no carregador",
   "evok_g_bus_off": "barramento de memória não confirmado",

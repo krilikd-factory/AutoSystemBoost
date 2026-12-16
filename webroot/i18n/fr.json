@@ -5706,6 +5706,7 @@
   "evok_miss_none": "rien : aucune expérience n’attend de données",
   "evok_sleep_lost": "blocs de veille : %1 commencés, %2 comptés ; perdus : %3",
   "evok_sleep_gate": "aucun bloc de veille n’a commencé : %s",
+  "evok_sleep_evo": "le temps de veille est allé au contrôle d'Évolution : %s fenêtre(s), sa progression est plus haut",
   "evok_sleep_none": "l’écran n’a encore jamais été éteint longtemps depuis le démarrage : pas encore de blocs de veille",
   "evok_g_charging": "sur le chargeur",
   "evok_g_bus_off": "bus mémoire non confirmé",

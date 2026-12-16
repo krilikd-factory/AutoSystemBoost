@@ -5706,6 +5706,7 @@
   "evok_miss_none": "无：没有实验在等待数据",
   "evok_sleep_lost": "休眠区块：开始 %1 个，计入 %2 个；丢失：%3",
   "evok_sleep_gate": "没有休眠区块开始：%s",
+  "evok_sleep_evo": "休眠时间用于进化检查：%s 个窗口，进度见上方",
   "evok_sleep_none": "自启动以来屏幕尚未长时间关闭：还没有休眠区块",
   "evok_g_charging": "正在充电",
   "evok_g_bus_off": "内存总线未确认",

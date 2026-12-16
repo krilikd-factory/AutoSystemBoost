@@ -438,6 +438,7 @@ enum { OFFW_BEGUN = 0, OFFW_KEPT, OFFW_SHORT, OFFW_CLIMATE, OFFW_CC, OFFW_BUSY, 
 static unsigned long g_lab_off_why[OFFW_N];
 enum { OFFG_TICKS = 0, OFFG_OK, OFFG_CHARGING, OFFG_MEM, OFFG_RECORDS, OFFG_THERMAL, OFFG_SOC, OFFG_SETTLE, OFFG_VOTER, OFFG_N };
 static unsigned long g_lab_off_gate[OFFG_N];
+static unsigned long g_lab_off_evo;   /* screen-off windows the Evolution check used */
 
 static void asb_labx_init(uint32_t build) {
     memset(&g_labx, 0, sizeof(g_labx));
@@ -1314,7 +1315,7 @@ static void asb_lab_blk_end(asb_lab_blk_t *b, const asb_lab_in_t *in) {
     b->active = 0;
     int k = b->knob;
     long dur = asb_lab_blk_active_s(b, in->now_ms);
-    if (b->evo) { asb_lab_evo_end(b, in, dur, 0); return; }
+    if (b->evo) { g_lab_off_evo++; asb_lab_evo_end(b, in, dur, 0); return; }
     long min_s = (k == LAB_MEM_OFF) ? ASB_LAB_OFF_MIN_S : (k == LAB_MEM_MUS) ? ASB_LAB_MUS_MIN_S :
                  (asb_lab_is_app(k) ? ASB_LAB_APP_MIN_S : (k == LAB_RADIO ? ASB_LAB_RADIO_MIN_S : ASB_LAB_ON_MIN_S));
     if (k == LAB_MEM_OFF) g_lab_off_why[OFFW_BEGUN]++;
@@ -2257,10 +2258,10 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
                 asb_lab_launch_med(k, 0), g_lab_launch_n[sl][0], asb_lab_launch_med(k, 1), g_lab_launch_n[sl][1],
                 asb_lab_launch_med(k, 2), g_lab_launch_n[sl][2], g_lab_launch_seen, g_lab_launch_answers);
     }
-    fprintf(f, "offw|begun=%lu|kept=%lu|short=%lu|climate=%lu|no_charge_counter=%lu|busy=%lu|traffic=%lu|out_of_range=%lu|bg_n=%.0f|bg_adjusted=%lu\n",
+    fprintf(f, "offw|begun=%lu|kept=%lu|short=%lu|climate=%lu|no_charge_counter=%lu|busy=%lu|traffic=%lu|out_of_range=%lu|bg_n=%.0f|bg_adjusted=%lu|evo=%lu\n",
             g_lab_off_why[OFFW_BEGUN], g_lab_off_why[OFFW_KEPT], g_lab_off_why[OFFW_SHORT], g_lab_off_why[OFFW_CLIMATE],
             g_lab_off_why[OFFW_CC], g_lab_off_why[OFFW_BUSY], g_lab_off_why[OFFW_TRAFFIC], g_lab_off_why[OFFW_RANGE],
-            g_labx.bg.n, g_lab_bg_adjusted);
+            g_labx.bg.n, g_lab_bg_adjusted, g_lab_off_evo);
     fprintf(f, "offg|ticks=%lu|ok=%lu|charging=%lu|bus_off=%lu|records_busy=%lu|thermal=%lu|low_battery=%lu|settling=%lu|no_voter=%lu\n",
             g_lab_off_gate[OFFG_TICKS], g_lab_off_gate[OFFG_OK], g_lab_off_gate[OFFG_CHARGING], g_lab_off_gate[OFFG_MEM],
             g_lab_off_gate[OFFG_RECORDS], g_lab_off_gate[OFFG_THERMAL], g_lab_off_gate[OFFG_SOC], g_lab_off_gate[OFFG_SETTLE],

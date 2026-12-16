@@ -5517,6 +5517,7 @@
   "evok_miss_none": "nothing: no experiment is waiting for data",
   "evok_sleep_lost": "sleep blocks: %1 begun, %2 counted; lost: %3",
   "evok_sleep_gate": "no sleep block began: %s",
+  "evok_sleep_evo": "the sleep time went to the Evolution check: %s window(s), see its progress above",
   "evok_sleep_none": "the screen has not been off for long since the start: no sleep blocks yet",
   "evok_g_charging": "on the charger",
   "evok_g_bus_off": "memory bus not confirmed",
