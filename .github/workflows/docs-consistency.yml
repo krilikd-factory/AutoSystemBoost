@@ -1,0 +1,15 @@
+name: README status vs update.json
+# Fails when the README status tables do not name the version update.json ships as stable.
+on:
+  push:
+    branches: ['**']
+    paths: [update.json, README.md, docs/README.ru.md, tools/check_release_docs.sh, .github/workflows/docs-consistency.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tools/check_release_docs.sh
