@@ -958,7 +958,8 @@ asb_identify_device() {
   ASB_DEVICE_CODENAME=""; ASB_DEVICE_FORM=""; ASB_SOC_NAME=""; ASB_SOC_CLASS=""
   if [ -r "$MODPATH/runtime/asb_device_db.sh" ]; then
     . "$MODPATH/runtime/asb_device_db.sh"
-    if asb_db_model "$ASB_MODEL_RAW"; then
+    # 16.12 (group): a 13R build.prop says model=ossi; the live property has the retail code.
+    if asb_db_model "$ASB_MODEL_RAW" || asb_db_model "$(asb_prop_first ro.product.model ro.product.vendor.model)"; then
       # 14.12 (group): a 13R build (CPH2645) reported market name "OnePlus Ace 5" (shared
       # giulia hardware); the firmware's own model code is what the rest of the install keys on.
       ASB_DEVICE_NAME="$_dbn"

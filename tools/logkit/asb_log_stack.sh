@@ -334,7 +334,7 @@ lks_stack_extra() {  # tag
   [ -r "$LKS_SYSCTL/net/ipv4/tcp_congestion_control" ] && echo "tcp_congestion=$(head -c 32 "$LKS_SYSCTL/net/ipv4/tcp_congestion_control" | tr -cd 'a-z0-9_')"
   if [ -r "$LKS_KZ_DIAGSH" ]; then
     echo "krizygisk_diag:"
-    sh "$LKS_KZ_DIAGSH" status 2>/dev/null | grep -E '^[[:space:]]*[+-][[:space:]]|Result' | head -n 40 | cut -c1-160 | sed 's/^[[:space:]]*/  /'
+    sh "$LKS_KZ_DIAGSH" status 2>/dev/null | grep -E '^[[:space:]]*[-+x!?][[:space:]]|Result' | head -n 40 | cut -c1-160 | sed 's/^[[:space:]]*/  /'
   fi
   case "$1" in start|boot|end|restart)
     echo "module_load_errors=$(dmesg 2>/dev/null | grep -cE 'Unknown symbol|disagrees about version|module verification failed')" ;;
@@ -558,7 +558,7 @@ lks_digest() {  # capture dir
       /^zram\./ { v = $0; sub(/^[^=]*=algo=/, "", v); sub(/ .*/, "", v); if (v != "") zr = v }
       /^tcp_congestion=/ { tcp = substr($0, 16) }
       /^krizygisk_diag:/ { indg = 1; dok = 0; dbad = 0; next }
-      indg && /^  / { l = substr($0, 3); if (l ~ /^\+/) dok++; else if (l ~ /^-/) dbad++; if (l ~ /Result/) { res = l; sub(/.*Result[^A-Za-z0-9]*/, "", res); gsub(/[^A-Za-z0-9 ._\/()-]/, "", res); res = substr(res, 1, 40) } next }
+      indg && /^  / { l = substr($0, 3); if (l ~ /^\+/) dok++; else if (l ~ /^[x!]/) dbad++; if (l ~ /Result/) { res = l; sub(/.*Result[^A-Za-z0-9]*/, "", res); gsub(/[^A-Za-z0-9 ._\/()-]/, "", res); res = substr(res, 1, 40) } next }
       { indg = 0 }
       /^module_load_errors=/ { v = substr($0, 20) + 0; if (m0 == "") m0 = v; m1 = v }
       END { if (!n) exit; nb = 0; for (x in b) nb++

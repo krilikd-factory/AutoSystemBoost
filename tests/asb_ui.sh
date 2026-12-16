@@ -6760,7 +6760,7 @@ printf '%s\n' "$out" | grep '^nightd	ma=36	radio_mib=1.1	cpu_t=31	skin_t=29	wake
 printf '%s\n' "$out" | grep '^idlemax	awake=25	phase=sleep	dur_min=60$'  >/dev/null || fail "idlemax"
 printf '%s\n' "$out" | grep '^wl	pkg=com.instagram.android	sec=3661$'  >/dev/null || fail "top wakelock app"
 printf '%s\n' "$out" | grep -E '^crash	count=3	asb=1	latest=/vendor/bin/hw/foo	ltime=[0-9]{2}:[0-9]{2}$' >/dev/null || fail "crash window, backtrace-only ASB attribution or the crash time"
-printf '%s\n' "$out" | grep '^sysui	count=2$'  >/dev/null || fail "sysui restarts"
+printf '%s\n' "$out" | grep '^sysui	count=2	crash=[0-9]*$'  >/dev/null || fail "sysui restarts"
 printf '%s\n' "$out" | grep '^sysuiinj'  >/dev/null && fail "restarts without injected code named a module"
 printf '%s\n' "$out" | grep '^thermal	cpu=41	surf=35$'  >/dev/null || fail "thermal peaks"
 # fix213: device context, heat durations and night habits ride the same digest.
@@ -6957,12 +6957,12 @@ verdict: crash reported by the system, no crash record kept
 10-28 20:15:08.344  8608 15441 I BootMonitorClient: report target=2 pkg=com.android.systemui pid=16619 type=crash
 EOF
 sout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state7" sh "$D" "$SUI")" || fail "sysui fixture digest exit"
-printf '%s\n' "$sout" | grep '^sysui	count=4$'  >/dev/null || fail "sysui fixture count: $(printf '%s\n' "$sout" | grep '^sysui')"
+printf '%s\n' "$sout" | grep '^sysui	count=4	crash=2$'  >/dev/null || fail "sysui fixture count: $(printf '%s\n' "$sout" | grep '^sysui')"
 printf '%s\n' "$sout" | grep '^sysuiinj	pkg=com.example.hooker	n=2	hooks=HookOne, Hook Two$'  >/dev/null || fail "injected-code line: $(printf '%s\n' "$sout" | grep '^sysuiinj')"
 printf '%s\n' "$sout" | grep '^sysuiset'  >/dev/null && fail "restarts without settings writes were attributed to them"
 printf '===== SYSTEMUI RESTART 2026-10-28 22:00:00 pid 5000 -> 6000 phase=active fsm=ACTIVE =====\nverdict: no SystemUI crash - restarted after 20 SystemUI setting(s) were written from a shell just before (first: oost_systemui_x), the way a customization tool applies its options\n' >> "$SUI/sysui_restarts.txt"
 sout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state7" sh "$D" "$SUI")" || fail "sysui fixture digest exit"
-printf '%s\n' "$sout" | grep '^sysui	count=5$'  >/dev/null && printf '%s\n' "$sout" | grep '^sysuiset	n=1$'  >/dev/null || fail "settings-write restarts: $(printf '%s\n' "$sout" | grep '^sysui')"
+printf '%s\n' "$sout" | grep '^sysui	count=5	crash=2$'  >/dev/null && printf '%s\n' "$sout" | grep '^sysuiset	n=1$'  >/dev/null || fail "settings-write restarts: $(printf '%s\n' "$sout" | grep '^sysui')"
 THR="$T/asb_log_full_day_thr"; mkdir -p "$THR"
 cat > "$THR/throttle_trace.txt" <<EOF
 $((NOW-10000))|active|cap_owner=vendor|x
