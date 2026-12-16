@@ -15689,6 +15689,10 @@ chk(/epoll\/eventfd/.test(byClass('kernel-source-details')[0].children[1].textCo
 chk(/exact owner/.test(byClass('kernel-source-details')[1].children[1].textContent) && /risk: unknown/.test(byClass('kernel-source-risk')[1].textContent), 'unknown source was presented as known or safe');
 chk(kernelWakeupInfo('asb_logkit_13805').key === 'asb_logkit' && /ASB Infinite Log/.test(EN.kernel_wb_short_asb_logkit), 'ASB logkit classified as unknown');
 chk(kernelWakeupInfo('IPA_WS').key === 'mobile' && kernelWakeupInfo('IPA_CLIENT_APPS_WAN_LOW_LAT_CONS').key === 'mobile', 'Qualcomm IPA source not explained');
+for (const [n, k] of [['hbp_ws','touch'],['event7','touch'],['prox_lock','prox'],['vooc','charging'],['userspace-abort','abort'],['3-000e','i2c'],['qrtr_ws_srv[229:1]','ipc'],['hal_bluetooth_lock','bt'],['qup_uart','bt'],['rmnet_ipa%d','mobile'],['[timerfd]','timing'],['pwrkey','power_input'],['NETLINK','net'],['sscrp','sensors'],['totally_new_x','unknown']]) {
+  const i = kernelWakeupInfo(n); chk(i.key === k, n + ' -> ' + i.key);
+  if (k !== 'unknown') for (const f of fs.readdirSync(require('path').join(process.argv[2], '../i18n'))) { const L = JSON.parse(fs.readFileSync(require('path').join(process.argv[2], '../i18n', f), 'utf8')); chk(L['kernel_wb_short_' + k] && L['kernel_wb_info_' + k] && L['kernel_wb_risk_' + i.risk], f + ' ' + k); }
+}
 chk(byClass('kernel-source-confirm').length === 0, 'confirm shown before Block');
 blockBtn('eventpoll').onclick();
 chk(blockedCalls.length === 0, 'Block wrote before confirmation');
