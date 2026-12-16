@@ -21422,7 +21422,7 @@ const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_read
     chk(v.undo.slice().sort().join() === 'undo:3,undo:5', lang + ': undo only for changes in force: ' + v.undo);
     chk(v.nt.indexOf('notouch:com.reader.app:on') >= 0 && v.nt.indexOf('notouch:com.left.alone:off') >= 0 && !v.nt.some(x => /img/.test(x)), lang + ': notouch ' + v.nt);
     chk(v.img === 0 && /<img src=x onerror=alert\(1\)>/.test(v.txt), lang + ': hostile text not inert');
-    chk(v.lv.filter(x => /^radio:/.test(x)).join() === 'radio:0,radio:1' && v.lv.filter(x => /^refresh:/.test(x)).length === 4, lang + ': level chips ' + v.lv);
+    chk(v.lv.filter(x => /^radio:/.test(x)).join() === 'radio:0,radio:1,radio:2,radio:3' && v.lv.filter(x => /^refresh:/.test(x)).length === 4, lang + ': level chips ' + v.lv);
     chk(v.pressed.join() === 'refresh:3,background:2,doze:2,charging:2,quiet_night:0,radio:1,unusual:2,morning:3', lang + ': pressed ' + v.pressed);
     chk(!/%[1-5s]/.test(v.txt) && !/\bsl_[a-z_]+/.test(v.txt), lang + ': raw key or placeholder: ' + v.txt.slice(0, 300));
     if (lang === 'en') {
@@ -21459,7 +21459,7 @@ const OUT = ['version=1', 'safe=0', 'daily_limit=2', 'daily_used=1', 'night_read
 })().catch(e => { console.log('FAIL ' + (e && e.stack || e)); process.exit(1); });
 JS
 node "$T/sl.js" "$T/rp.js" "$WEB" || fail 'see above'
-echo 'PASS webui smart log: one read per entry, authority chips through cfgSet (radio report at most), proposals Accept/Decline, journal what/when/why with measured-after, Undo only in force, dont-touch toggle, quoted desk commands, unsafe args refused, hostile text inert, A8/AOD/R8 rows, EN/RU, sl_ keys in 13 locales'
+echo 'PASS webui smart log: one read per entry, authority chips through cfgSet (radio up to autopilot), proposals Accept/Decline, journal what/when/why with measured-after, Undo only in force, dont-touch toggle, quoted desk commands, unsafe args refused, hostile text inert, A8/AOD/R8 rows, EN/RU, sl_ keys in 13 locales'
 )
 
 t_webui_smart_goal_proof_runtime() (

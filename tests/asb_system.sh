@@ -9249,6 +9249,16 @@ PATH="$T/bin:$PATH" sh "$T/tune.sh" 0 0 0
 [ "$(cat "$T/vm/laptop_mode")" = 1 ] || fail 'Smart screen-off no longer writes its memory nodes'
 [ "$(cat "$T/vm/watermark_scale_factor")" = 10 ] || fail 'Smart screen-off no longer relaxes the watermark'
 grep -qx 'lte arm' "$T/calls" || fail 'Smart screen-off no longer arms LTE'
+# 16.12: a Smart "radio" grant turns the user's wifi_powersave=off into screen_off, and only then
+printf 'wifi_powersave=off\n' > "$T/mod/config/governor.conf"; rm -f "$T/asb/wifipm_restore"; echo off > "$T/pm"; : > "$T/calls"
+PATH="$T/bin:$PATH" sh "$T/tune.sh" 0 0 0
+grep -qx 'iw on' "$T/calls" && fail 'Wi-Fi power save turned on with the setting off and no Smart grant'
+mkdir -p "$T/asb/smart_auth"; echo since=1 > "$T/asb/smart_auth/radio_wifi"
+PATH="$T/bin:$PATH" sh "$T/tune.sh" 0 0 0
+grep -qx 'iw on' "$T/calls" || fail 'the Smart radio grant did not turn Wi-Fi power save on with the screen off'
+: > "$T/calls"; PATH="$T/bin:$PATH" sh "$T/tune.sh" 2 0 1
+grep -qx 'iw off' "$T/calls" || fail 'screen-on did not give Wi-Fi power save back after a Smart grant'
+rm -f "$T/asb/smart_auth/radio_wifi"
 A="$ROOT/action.sh"
 sed -n '/^if \[ "$(_cfg net_lte_light)" = "1" \]; then$/,/^else$/p' "$A" | sed '$d' > "$T/a.sh"; echo fi >> "$T/a.sh"
 grep -q 'T_N_LTE_LIGHT_IDLE' "$T/a.sh" || fail 'action block extraction failed'

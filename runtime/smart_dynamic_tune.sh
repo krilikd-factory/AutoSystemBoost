@@ -23,6 +23,12 @@ _cfg() {
   grep -E "^[[:space:]]*$1=" "${ASB_CONF:-/data/adb/modules/AutoSystemBoost/config/governor.conf}" 2>/dev/null \
     | head -1 | sed 's/.*=//' | tr -d ' \r'
 }
+# 16.12: a Smart "radio" grant (asb_smart_authority.sh) turns the user's off into screen_off.
+_wps_mode() {
+  _wm="$(_cfg wifi_powersave)"
+  [ "${_wm:-off}" = off ] && [ -f "${ASB_RADIO_GRANT:-/data/adb/asb/smart_auth/radio_wifi}" ] && _wm=screen_off
+  printf '%s\n' "$_wm"
+}
 
 HINT="${1:-2}"
 THERM="${2:-0}"
@@ -246,7 +252,7 @@ if [ "$_cam_guard" = "0" ]; then
     # Default off because this is the user's radio: on a phone that streams or casts with
     # the screen off, the extra beacon latency is real, and nobody should discover a new
     # behaviour they did not ask for.
-    _wpm="$(_cfg wifi_powersave)"
+    _wpm="$(_wps_mode)"
     #   live       - plan N4: as screen_off while the display is off; with it on, power save
     #                stays on except during a game, a phone call or a voice/video call
     #                (runtime/asb_wifi_ps.sh decides, below in the screen-on branch)
@@ -312,7 +318,7 @@ if [ "$_cam_guard" = "0" ]; then
   #
   # The baseline recorded at first run says what the ROM shipped. If the ROM had it off
   # and it is on now with the tweak off, it is ours, marker or not.
-  _wpm="$(_cfg wifi_powersave)"
+  _wpm="$(_wps_mode)"
   if [ "$MODE" != manual ] && [ "$_wpm" = "off" ] && [ ! -f /data/adb/asb/wifipm_restore ] \
      && [ "$(cat /data/adb/asb/wifipm_baseline 2>/dev/null)" = "off" ] \
      && command -v iw >/dev/null 2>&1; then

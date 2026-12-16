@@ -12073,7 +12073,7 @@ printf '# x\nau|version=1|refresh_cfg=3|owner=live\nwant|refresh|com.reader.app|
 run tick; run tick
 s="$(st)"
 printf '%s\n' "$s" | grep -qx 'class|refresh|3|1|1|14|1' || fail "$SH: refresh is not report-only on day 1: $(printf '%s\n' "$s" | grep '^class')"
-printf '%s\n' "$s" | grep -qx 'class|radio|1|1|1|14|0' || fail "$SH: radio is not capped at report: $(printf '%s\n' "$s" | grep '^class|radio')"
+printf '%s\n' "$s" | grep -qx 'class|radio|3|1|1|14|0' || fail "$SH: radio is not report-only on day 1: $(printf '%s\n' "$s" | grep '^class|radio')"
 printf '%s\n' "$s" | grep -q '^class|background|2|1|1|14|3$' || fail "$SH: background would: $(printf '%s\n' "$s" | grep '^class|background')"
 [ ! -s "$T/desk/proposals" ] && [ ! -s "$T/desk/granted" ] || fail "$SH: the report period proposed or granted"
 grep -qx 'com.bg.one 10' "$T/buckets" || fail "$SH: the report period restricted an app"
@@ -12089,7 +12089,7 @@ for pc in background:com.bg.one background:com.bg.two background:com.bg.three do
   [ -n "$(pid_of "${pc%%:*}" "${pc#*:}")" ] || fail "$SH: no proposal for $pc: $(cat "$T/desk/proposals")"
 done
 grep -q '|com.android.vending|\||org.telegram.messenger|\||com.ws.app|\||com.bg.small|' "$T/desk/proposals" && fail "$SH: a system, protected, working-set or small app was proposed"
-grep -q '^radio|' "$T/desk/granted" "$T/desk/proposals" && fail "$SH: radio acted"
+grep -q '^radio|' "$T/desk/granted" "$T/desk/proposals" && fail "$SH: radio acted with the screen on"
 grep -q 'note:apply|.*class=refresh;target=com.reader.app;value=90;why=reading_ceiling_test;by=smart' "$T/desk/journal" || fail "$SH: the apply is not journaled"
 # ---- G4: the daily limit and one change per pass ----
 setc smart_bg_apps 3; setc smart_daily_changes 1; NOW=$((NOW + 600)); run tick
@@ -12218,7 +12218,18 @@ awk -F'|' -v d=$((NOW / 86400)) '$1 == d && $2 == 1500' "$T/desk/a8" | grep -q .
 printf '%s\n' "$(st)" | grep -q '^a8|days_before=' || fail "$SH: no A8 line"
 setst no_experiment call; NOW=$((NOW + 600)); run tick
 printf '%s\n' "$(st)" | grep -q '^r8|days=[0-9]*|screen_off_wifi_passes=[1-9][0-9]*|.*blocked_call=[1-9]' || fail "$SH: the R8 report: $(printf '%s\n' "$(st)" | grep '^r8')"
-grep -q '^radio|' "$T/desk/granted" && fail "$SH: R8 wrote something"
+[ ! -f "$T/desk/radio_wifi" ] || fail "$SH: Wi-Fi power save granted during a call"
+# 16.12: radio may act - screen off on Wi-Fi with the user's power save off grants it (autopilot)
+setst no_experiment none; : > "$T/desk/held"; sed -i '/^radio|/d' "$T/desk/granted"; NOW=$((NOW + 86400 * 2)); run tick
+grep -q '^radio|screen_off|wifi_ps|smart|' "$T/desk/granted" || fail "$SH: radio did not act: $(cat "$T/desk/granted")"
+[ -f "$T/desk/radio_wifi" ] || fail "$SH: no radio grant file"
+setst no_experiment tethering; NOW=$((NOW + 600)); run tick
+[ ! -f "$T/desk/radio_wifi" ] || fail "$SH: Wi-Fi power save kept while tethering"
+setst no_experiment none; setc wifi_powersave screen_off; NOW=$((NOW + 600)); run tick
+grep -q '^radio|' "$T/desk/granted" && fail "$SH: the user's Wi-Fi power save did not win"
+grep -q 'note:restore|.*class=radio;target=screen_off;.*why=user_setting' "$T/desk/journal" || fail "$SH: radio user_setting not journaled"
+[ ! -f "$T/desk/radio_wifi" ] || fail "$SH: the radio grant file outlived the grant"
+setc wifi_powersave off
 # ---- safe mode does nothing; the journal verifies; restore-all ----
 : > "$T/safe"; cp "$T/desk/ladder" "$T/ladder.b"; NOW=$((NOW + 86400 * 3)); run tick
 cmp -s "$T/desk/ladder" "$T/ladder.b" || fail "$SH: safe mode ticked"
@@ -12244,7 +12255,7 @@ grep -q 'runtime/asb_smart_authority.sh" tick' "$ROOT/service.sh" || fail "servi
 grep -q 'asb_smart_authority.sh" restore-all' "$ROOT/uninstall.sh" || fail "uninstall does not give grants back"
 for w in build-test build-release; do grep -q 'runtime/asb_smart_authority.sh' "$ROOT/.github/workflows/$w.yml" || fail "$w.yml lacks the desk"; done
 grep -q 'smart_auth/doze_night' "$ROOT/runtime/asb_doze_apply.sh" && grep -q 'smart_auth/charge_wake' "$ROOT/runtime/asb_night_charge.sh" || fail "the owners do not read the grants"
-echo "PASS smart authority desk ($n shells): 14 report days then autopilot/ask, daily limit and one change per pass, accept/decline, undo by seq, don't touch, R5 candidates and rollback on open with budget halved and 14-day hold, Doze night in the window with the alarm read only at screen-off, quiet night held and released, charge window ends before an earlier alarm and rolls back on an early unplug, user settings win, KRILIKD night meter and AOD cost, A8, R8 report only, safe mode, journal verify, restore-all"
+echo "PASS smart authority desk ($n shells): 14 report days then autopilot/ask, daily limit and one change per pass, accept/decline, undo by seq, don't touch, R5 candidates and rollback on open with budget halved and 14-day hold, Doze night in the window with the alarm read only at screen-off, quiet night held and released, charge window ends before an earlier alarm and rolls back on an early unplug, user settings win, KRILIKD night meter and AOD cost, A8, R8 report and the radio grant (never in a call or tethering, the user's Wi-Fi power save wins), safe mode, journal verify, restore-all"
 )
 
 t_doze_constants_owner_runtime() (
