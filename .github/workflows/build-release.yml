@@ -2,6 +2,12 @@ name: ASB · Build Release
 
 on:
   workflow_dispatch:
+    inputs:
+      telegram_private:
+        description: 'Send the release ZIP to the owner''s private chat for approval (nothing is published)'
+        required: false
+        default: false
+        type: boolean
   push:
     tags:
       - 'v*'
@@ -987,6 +993,45 @@ jobs:
           name: ASB-${{ env.ASB_VER }}
           path: pkg-release/
           retention-days: 30
+
+      # Owner approval before publishing (owner request 16.12): the same ZIP a release would
+      # attach, sent once to the private chat of the test builds (its ID lives in build-test.yml).
+      - name: Send release build privately (approval)
+        if: github.event_name == 'workflow_dispatch' && inputs.telegram_private
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PYPRIVATE'
+          import json, os, re, subprocess, sys
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("post", ".github/scripts/telegram_post.py")
+          post = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(post)
+          m = re.search(r"telegram_private_chat:.*?default: '([0-9]+)'", open(".github/workflows/build-test.yml").read(), re.S)
+          token, chat = os.environ["TG_TOKEN"], m.group(1) if m else ""
+          if not token or not chat.isdecimal() or int(chat) <= 0:
+              sys.exit("Missing bot token or private chat ID")
+          text = ("🛸 <b>AutoSystemBoost " + os.environ["ASB_VER"] + "</b>\n"
+              "🔒 Релизная сборка на утверждение\n\n"
+              "Ничего не опубликовано: релиз на GitHub и пост в группе - после вашего решения."
+              + ("\n" + post.identity_line() if post.identity_line() else ""))
+          result = subprocess.run(["curl", "--silent", "--show-error",
+              "--form-string", "chat_id=" + chat, "--form-string", "parse_mode=HTML",
+              "--form-string", "caption=" + text,
+              "--form-string", "reply_markup=" + post.buttons("private", os.environ["RUN_URL"]),
+              "-F", "document=@" + os.environ["ZIP_REL"],
+              "https://api.telegram.org/bot" + token + "/sendDocument"], capture_output=True, text=True)
+          try:
+              response = json.loads(result.stdout)
+          except ValueError:
+              sys.exit("Telegram returned an unreadable response")
+          if result.returncode or not response.get("ok"):
+              sys.exit("Telegram delivery failed: " + str(response.get("description", "request error")))
+          if response.get("result", {}).get("chat", {}).get("type") != "private":
+              sys.exit("Telegram returned an unexpected chat type")
+          print("Private Telegram delivery confirmed")
+          PYPRIVATE
 
       - name: Attach to GitHub release
         if: github.event_name == 'release'
