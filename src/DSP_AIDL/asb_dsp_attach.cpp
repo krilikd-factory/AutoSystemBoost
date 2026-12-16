@@ -108,12 +108,24 @@ static void logline(const char* fmt, ...) {
 // This daemon CAN read the properties. So it resolves the filter against the live route
 // and pushes gain 0 when the current output is not selected - which the effect already
 // understands as "pass through untouched", no new plumbing and nothing to keep in sync.
+//
+// V66: the route is asked of the audio policy at the audio event itself (live_route_look,
+// below) and that answer wins over the property. The property comes from service.sh's
+// screen-on look every 5 s plus a dump of the audio service, so with dsp_outputs=bt a
+// Bluetooth start after the route had gone to the speaker played dry for up to 6 s (the
+// 16.12 latency journal: within=5 landed=6). The policy's own answer arrives with the
+// callback that already woke the daemon - no timer, no process, one binder call per event.
+static char g_live_route[8] = "";   // "" = no answer from the policy, use the property
+static int g_route_stale = 0;       // an event or a signal since the last answer
+static void live_route_look(void);
 static int route_allows_dsp(void) {
     char filter[64] = {0};
     if (__system_property_get("persist.asb.dsp.outputs", filter) <= 0 || !filter[0])
         return 1;                       // unset
     if (strcmp(filter, "all") == 0) return 1;
 
+    if (g_route_stale) { g_route_stale = 0; live_route_look(); }
+    if (g_live_route[0]) return strstr(filter, g_live_route) != NULL ? 1 : 0;
     char route[32] = {0};
     if (__system_property_get("persist.asb.dsp.route", route) <= 0 || !route[0]) {
         // Route unknown: process only if the filter names every output, i.e. behave as
@@ -285,6 +297,14 @@ typedef status_t (*rm_sdef_fn)(audio_unique_id_t);
 // looks and SIGUSR1, i.e. exactly the daemon from before D3.
 typedef status_t (*port_cb_fn)(const sp<android::AudioSystem::AudioPortCallback>&);
 typedef uintptr_t (*err_cb_fn)(void (*)(status_t));
+// V66: where MEDIA plays, by the policy (getDevicesForAttributes, Android 13 to 16 with the
+// forVolume flag). Looked up like the rest: a release without it keeps the property route.
+typedef status_t (*devs_fn)(const audio_attributes_t&, android::AudioDeviceTypeAddrVector*, bool);
+#ifndef ASB_DEVS_FOR_ATTR_SYM   // the host test passes its own C++ library's name
+#define ASB_DEVS_FOR_ATTR_SYM "_ZN7android11AudioSystem23getDevicesForAttributesERK18audio_attributes_t" \
+    "PNSt3__16vectorINS_19AudioDeviceTypeAddrENS4_9allocatorIS6_EEEEb"
+#endif
+static devs_fn g_devs_for_attr = nullptr;
 static ports_ptr_fn g_ports_ptr = nullptr;
 static ports_vec_fn g_ports_vec = nullptr;
 static out_for_fx_fn g_out_for_fx = nullptr;
@@ -323,9 +343,46 @@ static void policy_syms(void) {
     g_rm_sdef = reinterpret_cast<rm_sdef_fn>(dlsym(h,
         "_ZN7android11AudioEffect25removeStreamDefaultEffectEi"));
     logline("ringtone: stream default effect %s", (g_add_sdef && g_rm_sdef) ? "found" : "missing");
+    g_devs_for_attr = reinterpret_cast<devs_fn>(dlsym(h, ASB_DEVS_FOR_ATTR_SYM));
+    logline("music output lookup %s", g_devs_for_attr ? "found" : "missing");
     logline("audio events: port callback %s, death callback %s",
             (g_add_port_cb && g_rm_port_cb) ? "found" : "missing",
             g_add_err_cb ? "found" : "missing");
+}
+
+// The device type -> the route names service.sh's _route_of publishes, in its order: the
+// call link, then Bluetooth (A2DP, LE Audio, hearing aid), wired/USB, the speaker. Values
+// rather than enum names: the names moved between platform trees, the values did not.
+static const char* const kAsbRoutes[] = {"call", "bt", "wired", "speaker"};
+static int route_of_dev(uint32_t t) {   // index into kAsbRoutes, -1 = not a media output
+    switch (t) {
+        case 0x10: case 0x20: case 0x40: return 0;
+        case 0x80: case 0x100: case 0x200: case 0x8000000:
+        case 0x20000000: case 0x20000001: case 0x20000002: return 1;
+        case 0x4: case 0x8: case 0x2000: case 0x4000: case 0x20000: case 0x4000000: return 2;
+        case 0x2: case 0x400000: return 3;
+    }
+    return -1;
+}
+static void live_route_look(void) {
+    policy_syms();
+    if (g_devs_for_attr == nullptr) return;
+    audio_attributes_t aa;
+    memset(&aa, 0, sizeof(aa));
+    aa.usage = static_cast<audio_usage_t>(1);                 // AUDIO_USAGE_MEDIA
+    aa.content_type = static_cast<audio_content_type_t>(2);   // AUDIO_CONTENT_TYPE_MUSIC
+    android::AudioDeviceTypeAddrVector devs;
+    int best = 4;
+    if (g_devs_for_attr(aa, &devs, false) == OK) {
+        for (const auto& d : devs) {
+            int r = route_of_dev(static_cast<uint32_t>(d.mType));
+            if (r >= 0 && r < best) best = r;
+        }
+    }
+    const char* now = best < 4 ? kAsbRoutes[best] : "";
+    if (strcmp(now, g_live_route) == 0) return;
+    snprintf(g_live_route, sizeof(g_live_route), "%s", now);
+    logline("music output (policy): %s", now[0] ? now : "unknown - the published route decides");
 }
 
 // DSP plan D3: news from the audio service, instead of the next timed look.
@@ -872,6 +929,9 @@ int main(int /*argc*/, char** /*argv*/) {
             strftime(g_ev_last, sizeof(g_ev_last), "%H:%M:%S", &tmv);
         }
         got = 0;
+        // V66: ask the policy where music goes before the route is judged below. Not after
+        // audioserver's death: the policy is not back yet and the call would wait.
+        if ((woke || (evt & ASB_WAKE_EVENT)) && !(evt & ASB_WAKE_DEATH)) g_route_stale = 1;
         // D6: a settings change starts the failure count over - it may be the fix.
         if (woke) { asb_backoff_clear(&bo); fails = 0; }
         // The ringtone instance is looked at AFTER the music instance in every branch below
@@ -907,13 +967,17 @@ int main(int /*argc*/, char** /*argv*/) {
         // whole listening session at 90-100% awake for no processing at all. Released,
         // the output can go back to offload; service.sh sends SIGUSR1 on every route
         // change, so the effect is back the moment a selected output is in use.
+        // V66: with the policy lookup the callback stays on here: its next update (Bluetooth
+        // connecting, music moving) is answered at once instead of at service.sh's next look.
         int route_ok = route_allows_dsp();
         if (want_on && !route_ok) {
             if (fx != nullptr) {
                 logline("released (route not selected)");
                 fx.clear(); attached = 0; pushed_gain = -1; pushed_sig[0] = 0;
             }
-            events_off();
+            policy_syms();
+            if (g_devs_for_attr != nullptr) events_on();
+            else events_off();
             g_fx_io = 0;
             ring_tick(attributionSource, woke, evt);
             events_publish(0);

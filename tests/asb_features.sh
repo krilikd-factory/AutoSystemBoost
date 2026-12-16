@@ -18613,6 +18613,7 @@ cat > "$H/fake_android.h" <<'X'
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 extern "C" int __system_property_get(const char* name, char* value);
 #define PROP_VALUE_MAX 92
 namespace android {
@@ -18658,7 +18659,14 @@ struct AttributionSourceState { std::string packageName; int32_t uid = 0; int32_
 typedef int audio_io_handle_t;
 #define AUDIO_IO_HANDLE_NONE 0
 typedef enum { AUDIO_SESSION_OUTPUT_STAGE = -1, AUDIO_SESSION_OUTPUT_MIX = 0 } audio_session_t;
-typedef enum { AUDIO_USAGE_UNKNOWN = 0, AUDIO_USAGE_NOTIFICATION = 5, AUDIO_USAGE_NOTIFICATION_RINGTONE = 6 } audio_usage_t;
+typedef enum { AUDIO_USAGE_UNKNOWN = 0, AUDIO_USAGE_MEDIA = 1, AUDIO_USAGE_NOTIFICATION = 5, AUDIO_USAGE_NOTIFICATION_RINGTONE = 6 } audio_usage_t;
+typedef enum { AUDIO_CONTENT_TYPE_UNKNOWN = 0, AUDIO_CONTENT_TYPE_MUSIC = 2 } audio_content_type_t;
+typedef uint32_t audio_devices_t;
+typedef struct { audio_content_type_t content_type; audio_usage_t usage; int source; uint32_t flags; char tags[256]; } audio_attributes_t;
+namespace android {
+struct AudioDeviceTypeAddr { virtual ~AudioDeviceTypeAddr() {} audio_devices_t mType = 0; std::string mAddress; };
+using AudioDeviceTypeAddrVector = std::vector<AudioDeviceTypeAddr>;
+}
 typedef int audio_unique_id_t;
 #define AUDIO_UNIQUE_ID_ALLOCATE 0
 typedef enum { AUDIO_PORT_ROLE_SOURCE = 1 } audio_port_role_t;
@@ -18708,6 +18716,8 @@ class AudioSystem {
     static audio_io_handle_t getOutputForEffect(const effect_descriptor_t* d);
     static status_t listAudioPorts(audio_port_role_t role, audio_port_type_t type, unsigned int* num,
                                    struct audio_port_v7* ports, unsigned int* gen);
+    static status_t getDevicesForAttributes(const audio_attributes_t& aa, AudioDeviceTypeAddrVector* devices,
+                                            bool forVolume);
 #endif
 };
 }
@@ -18819,6 +18829,18 @@ status_t AudioEffect::addStreamDefaultEffect(const char* type, const String16& p
 }
 status_t AudioEffect::removeStreamDefaultEffect(audio_unique_id_t id) { jr("sdef remove %d", (int)id); return OK; }
 status_t AudioEffect::setParameter(effect_param_t* p) { int32_t v; memcpy(&v, p->data + sizeof(int32_t), sizeof(v)); jr("param %d", v); return OK; }
+/* V66: where MEDIA plays - $ASB_FAKE/music_dev (decimal device types, one per line); no file =
+ * the policy refuses (-38). The journal names the usage and the first device. */
+status_t AudioSystem::getDevicesForAttributes(const audio_attributes_t& aa, AudioDeviceTypeAddrVector* devices, bool) {
+    char path[512], b[32];
+    snprintf(path, sizeof(path), "%s/music_dev", dir());
+    FILE* f = fopen(path, "r");
+    if (!f) { jr("devs -38 usage %d", (int)aa.usage); return INVALID_OPERATION; }
+    while (fgets(b, sizeof(b), f)) { AudioDeviceTypeAddr d; d.mType = (audio_devices_t)strtoul(b, nullptr, 10); devices->push_back(d); }
+    fclose(f);
+    jr("devs %u usage %d", devices->empty() ? 0u : (unsigned)(*devices)[0].mType, (int)aa.usage);
+    return OK;
+}
 audio_io_handle_t AudioSystem::getOutputForEffect(const effect_descriptor_t*) { std::lock_guard<std::mutex> l(g_mu); jr("out_for_fx %d", g_io); return g_io; }
 #ifndef FAKE_NO_EVENTS
 status_t AudioSystem::addAudioPortCallback(const sp<AudioPortCallback>& cb) { std::lock_guard<std::mutex> l(g_mu); g_cb = cb; jr("port_cb add"); return OK; }
@@ -18857,7 +18879,12 @@ CXF="-std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -I$H"
 # shellcheck disable=SC2086
 "$CXX" $CXF -fPIC -shared -Wl,-soname,libaudioclient.so -o "$T/lib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
   && "$CXX" $CXF -fPIC -shared -DFAKE_NO_EVENTS -Wl,-soname,libaudioclient.so -o "$T/nolib/libaudioclient.so" "$T/fake_audioclient.cpp" -lpthread \
-  && "$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_DSP_RING_FILE='"dsp_ring"' -DASB_DSP_RING_DEF_FILE='"dsp_ring_def"' -DASB_DSP_VFX_FILE='"dsp_ring_vendor"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
+  || { echo "FAIL dsp attach events: the fake libaudioclient does not build" >&2; exit 1; }
+# The host C++ library mangles std::vector its own way (libstdc++ here, libc++ on the phone).
+DEVS_SYM="$(nm -D --defined-only "$T/lib/libaudioclient.so" 2>/dev/null | awk '/getDevicesForAttributes/ { print $3; exit }')"
+[ -n "$DEVS_SYM" ] || { echo "FAIL dsp attach events: no getDevicesForAttributes in the fake library (nm?)" >&2; exit 1; }
+# shellcheck disable=SC2086
+"$CXX" $CXF -I"$ROOT/src/DSP_AIDL" -DASB_DEVS_FOR_ATTR_SYM="\"$DEVS_SYM\"" -DASB_DSP_EVENTS_FILE='"dsp_events"' -DASB_DSP_RING_FILE='"dsp_ring"' -DASB_DSP_RING_DEF_FILE='"dsp_ring_def"' -DASB_DSP_VFX_FILE='"dsp_ring_vendor"' -DASB_BACKOFF_AFTER_MS=3000 -o "$T/att" "$A" -L"$T/lib" -laudioclient -ldl -lpthread \
   || { echo "FAIL dsp attach events: the daemon does not build on the host" >&2; exit 1; }
 # start NAME LIBDIR [SET_STATUS] - DSP on, +6 dB, all outputs
 start() {
@@ -18924,6 +18951,30 @@ sleep 1.5; [ "$(cnt '^[0-9]* set ')" = "$n" ] || f 'C: retried during the back-o
 echo 0 > "$R/set_status"; cmd port; sleep 1
 l="$(lag '^[0-9]* set 0' 'fire port')"
 [ -n "$l" ] && [ "$l" -le 1000 ] || f "C: the audio event did not end the back-off (${l:-never} ms; it used to be 5 min)"
+stop
+# -- E. V66: dsp_outputs=bt, the published route still says speaker (service.sh's 5 s look has not
+#    run yet). Bluetooth connecting is answered by the policy lookup at the event itself, not at
+#    the next look (the 16.12 journal: landed 6 s after the start); the property is left alone.
+mkdir -p "$T/route/props"; echo bt > "$T/route/props/persist.asb.dsp.outputs"; echo speaker > "$T/route/props/persist.asb.dsp.route"
+start route "$T/lib"
+until_j 'port_cb add' || f "E: the callback is not kept while the route is not selected: $(tr '\n' ';' < "$R/journal")"
+sleep 0.5
+[ "$(cnt '^[0-9]* set ')" = 0 ] || f 'E: attached on the speaker with outputs=bt'
+echo 128 > "$R/music_dev"; cmd port; sleep 1
+le="$(lag '^[0-9]* set 0' 'fire port')"
+[ -n "$le" ] && [ "$le" -le 1000 ] || f "E: Bluetooth answered after ${le:-never} ms (budget 1000; it waited for service.sh's look)"
+grep -q 'devs 128 usage 1' "$R/journal" || f 'E: the policy was not asked about MEDIA'
+grep -q 'music output (policy): bt' "$R/log" || f 'E: the live route is not logged'
+[ "$(cat "$R/props/persist.asb.dsp.route")" = speaker ] || f 'E: the daemon wrote the route property'
+printf '2\n128\n' > "$R/music_dev"; cmd patch; sleep 1
+[ "$(cnt '^[0-9]* set ')" = 1 ] || f 'E: speaker+bt (a sound on both) did not keep Bluetooth'
+echo 2 > "$R/music_dev"; cmd patch; sleep 1
+grep -q 'released (route not selected)' "$R/log" || f "E: music back on the speaker did not release: $(tr '\n' ';' < "$R/log")"
+rm -f "$R/music_dev"; cmd port; sleep 1
+grep -q 'unknown - the published route decides' "$R/log" || f 'E: a refused lookup does not fall back to the property'
+[ "$(cnt '^[0-9]* set ')" = 1 ] || f 'E: a refused lookup attached on the published speaker route'
+n0="$(cnt devs)"; i=0; while [ "$i" -lt 20 ]; do cmd patch; i=$((i + 1)); done; sleep 1
+[ $(( $(cnt devs) - n0 )) -le 2 ] || f "E: a burst of 20 updates cost $(( $(cnt devs) - n0 )) policy lookups"
 stop
 # -- D. issue #29: the ringtone instance on the primary output (37), music on 13. A library that
 #    names the ringtone role gets the tag (2950 + dB), an older one the plain gain; the EQ-only
@@ -19070,7 +19121,7 @@ grep -q 'sdef remove 0$' "$R/journal" && f 'F: an empty id was removed'
 stop
 kill "$_asp" 2>/dev/null; wait "$_asp" 2>/dev/null
 if [ "$fail" = 0 ]; then
-  echo "PASS dsp attach events: the wait ends within 1 s of an event, a death or SIGUSR1 (any thread), folds bursts, spaces storms, backs off by time ($(printf '%s' "$o" | tr '\n' ' ')); the real daemon answers an output change in ${la} ms with a policy look only, re-creates ${ld} ms after audioserver's death, removes its callback with the DSP off, ends a back-off on the next event (${l} ms), and is the old daemon where libaudioclient lacks the callbacks"
+  echo "PASS dsp attach events: the wait ends within 1 s of an event, a death or SIGUSR1 (any thread), folds bursts, spaces storms, backs off by time ($(printf '%s' "$o" | tr '\n' ' ')); the real daemon answers an output change in ${la} ms with a policy look only, re-creates ${ld} ms after audioserver's death, removes its callback with the DSP off, ends a back-off on the next event (${l} ms), attaches ${le} ms after Bluetooth comes with outputs=bt and a stale speaker route, and is the old daemon where libaudioclient lacks the callbacks"
 fi
 exit "$fail"
 )
@@ -19593,7 +19644,8 @@ grep -q 'int value = (plan == ASB_RING_TAGGED) ? asb_ring_tag(gain) : gain;' "$S
 grep -q 'ring_publish("eq_needs_rebuild"' "$S" || f "attacher does not report an EQ-only choice on an older library"
 B="$ROOT/src/build_ndk_release.sh"
 grep -q 'for _lit in " voice=".*"ASB ring role"; do' "$B" || f "build gate does not warn about a library without the role"
-grep -q 'for _lit in "released (route not selected)".*"persist.asb.dsp.ring_eq"; do' "$B" || f "build gate does not warn about an attacher without the role"
+grep -q 'for _lit in "released (route not selected)".*"persist.asb.dsp.ring_eq".*; do' "$B" || f "build gate does not warn about an attacher without the role"
+grep -q 'for _lit in "released (route not selected)".*"music output lookup"; do' "$B" || f "build gate does not warn about an attacher without the music output lookup"
 grep -q 'for _lit in "ASB queryEffect".*ring' "$B" && f "the role is a hard stop in the library gate"
 grep -q 'for _lit in "pushed gain_mb".*ring' "$B" && f "the role is a hard stop in the attacher gate"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"

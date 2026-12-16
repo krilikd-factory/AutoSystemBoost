@@ -898,6 +898,14 @@ jobs:
           else
             echo "::warning::asb_dsp_attach not found - the effect will register but never attach"
           fi
+          # V66: the attacher finds the music output lookup by its mangled name at run time; say
+          # whether this tree's libaudioclient exports that name (missing = the published route only).
+          LAC="$(find out -name libaudioclient.so -path '*arm64*' ! -path '*/unstripped/*' | head -1)"
+          if [ -n "$LAC" ] && grep -aqF '_ZN7android11AudioSystem23getDevicesForAttributesERK18audio_attributes_tPNSt3__16vectorINS_19AudioDeviceTypeAddrENS4_9allocatorIS6_EEEEb' "$LAC"; then
+            echo "music output lookup: exported by $LAC"
+          else
+            echo "::warning::music output lookup not exported by ${LAC:-<no libaudioclient>} - the attacher keeps the published route"
+          fi
           OUT64="$(find out -path '*android_vendor_arm64_*' -name libasbdsp_aidl.so \
                      ! -path '*/unstripped/*' | head -1)"
           [ -n "$OUT64" ] || OUT64="$(find out -path '*arm64*' -name libasbdsp_aidl.so | head -1)"
