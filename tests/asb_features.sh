@@ -16464,7 +16464,9 @@ echo "KriZygisk diagnostics"
 echo "serial: R5XXXXXXXX"
 echo "  + exec gate reachable"
 echo "  + zygote injected"
-echo "  - susfs mount hidden"
+echo "  x susfs mount hidden"
+echo "  - Boot             post-fs-data 10 ms"
+echo "  ? Unmounting       unknown"
 echo "packages: com.example.one com.example.two"
 echo "Result: 2/3 checks passed"
 SH
@@ -16481,7 +16483,7 @@ printf 'Cmdline: old_proc --flag\nsignal 6 (SIGABRT)\n' > "$T/tomb/tombstone_00"
 lk_stack_snapshot start
 ST="$T/out/stack_timeline.txt"
 for want in 'sched_bore=1' 'sched_burst_penalty_offset=24' 'io_scheduler.sda=adios' 'io_scheduler.sdb=adios' 'zram.zram0=algo=lz4 mm_stat=4096000 1024000 1200000' \
-  'tcp_congestion=bbr' '  + exec gate reachable' '  - susfs mount hidden' '  Result: 2/3 checks passed' 'module_load_errors=2' 'exec_gate_node=present' 'krilikd_tokens=BORE ADIOS EXECGATE ENERGY'; do
+  'tcp_congestion=bbr' '  + exec gate reachable' '  x susfs mount hidden' '  - Boot             post-fs-data 10 ms' '  ? Unmounting       unknown' '  Result: 2/3 checks passed' 'module_load_errors=2' 'exec_gate_node=present' 'krilikd_tokens=BORE ADIOS EXECGATE ENERGY'; do
   grep -qxF "$want" "$ST" || f "snapshot lacks '$want': $(cat "$ST")"
 done
 grep -q 'R5X\|com\.example\|KriZygisk diagnostics' "$ST" && f "the diagnostics copied more than +/- lines and Result: $(grep 'R5X\|com\.example' "$ST")"

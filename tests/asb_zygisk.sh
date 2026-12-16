@@ -1893,7 +1893,7 @@ t_zygisk_link_runtime() (
   sh -n "$S" || fail syntax
   T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/mod/config" "$T/mod/zygisk" "$T/mod/runtime" "$T/asb/zygisk_observer" "$T/run" "$T/lspd/config" "$T/bin" "$T/tmp" \
-    "$T/mods/zygisk_lsposed/zygisk" "$T/mods/other_x/zygisk" "$T/mods/plain" "$T/mods/AutoSystemBoost/zygisk"
+    "$T/mods/zygisk_lsposed/zygisk" "$T/mods/other_x/zygisk" "$T/mods/sym_only/zygisk" "$T/mods/plain" "$T/mods/AutoSystemBoost/zygisk"
   cp "$ROOT/runtime/asb_zygisk_aot.sh" "$T/mod/runtime/"
   printf 'zygisk_enabled=1\nzygisk_launch=1\nzygisk_ledger=1\n' > "$T/mod/config/governor.conf"
   : > "$T/lspd/config/modules_config.db"
@@ -1944,6 +1944,7 @@ E
   printf 'com.example.fastapp|4|verify|install|%s|0|-|0|-\n' "$now" > "$T/asb/zygisk_aot_apps"
   printf 'com.example.midapp|1|2\n' > "$T/asb/notif_fix"
   printf 'name=Zygisk - LSPosed\n' > "$T/mods/zygisk_lsposed/module.prop"; : > "$T/mods/zygisk_lsposed/zygisk/arm64-v8a.so"
+  printf 'name=★ . ★\n' > "$T/mods/sym_only/module.prop"; : > "$T/mods/sym_only/zygisk/arm64-v8a.so"
   printf 'name=Other `x`;$(id)\n' > "$T/mods/other_x/module.prop"; : > "$T/mods/other_x/zygisk/arm64-v8a.so"; : > "$T/mods/other_x/disable"
   : > "$T/mods/AutoSystemBoost/zygisk/arm64-v8a.so"
   printf 'zygisk_launch_long=4\nzygisk_launch_short=2\nunlock_cold_long=3\nunlock_cold_trims=1\nzygisk_launch_accepted=20\n' > "$T/gstate"
@@ -1982,7 +1983,7 @@ CPP
   st="$(run status)"
   for want in version=1 classes=on classes_slow=1 classes_fast=2 comp_state=1 comp_supported=1 comp_long=5 comp_short=3 comp_classes_loaded=1 \
       denylist_spawns=7 gov_launch=20 gov_long=4 gov_short=2 gov_cold_long=3 gov_trims=1 lsposed=1 lsposed_modules=2 lsposed_apps=5 lsposed_system=1 lsposed_sysui=2 \
-      'zmod|other_x|0|Other x(id)' 'zmod|zygisk_lsposed|1|Zygisk - LSPosed' 'cmp|575|2|700|5'; do
+      'zmod|other_x|0|Other x(id)' 'zmod|sym_only|1|sym_only' 'zmod|zygisk_lsposed|1|Zygisk - LSPosed' 'cmp|575|2|700|5'; do
     printf '%s\n' "$st" | grep -xF "$want" >/dev/null || fail "status lacks '$want': $st"
   done
   printf '%s\n' "$st" | grep 'AutoSystemBoost' >/dev/null && fail 'ASB listed itself among other Zygisk modules'

@@ -150,6 +150,7 @@ _zmods() {
     _zon=1
     [ -e "$_zm/disable" ] || [ -e "$_zm/remove" ] && _zon=0
     _znm="$(sed -n 's/^name=//p' "$_zm/module.prop" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9 ._()+-' | cut -c1-48)"
+    case "$_znm" in *[A-Za-z0-9]*) ;; *) _znm="" ;; esac
     printf 'zmod|%s|%s|%s\n' "$_zid" "$_zon" "${_znm:-$_zid}"
     _zn=$((_zn + 1))
   done

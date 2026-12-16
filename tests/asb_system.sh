@@ -14272,8 +14272,8 @@ fail() { echo "FAIL identify giulia: $*" >&2; exit 1; }
 awk '/^asb_identify_device\(\) \{/,/^}/' "$ROOT/common/install.sh" > "$T/f.sh"
 [ -s "$T/f.sh" ] || fail "function not found"
 run() {
-  MODPATH="$ROOT" M="$1" CAM="$2" sh -c '
-    asb_prop_first() { [ "$1" = ro.vendor.oplus.market.enname ] && echo "OnePlus Ace 5"; true; }
+  MODPATH="$ROOT" M="$1" CAM="$2" LIVE="${3:-}" sh -c '
+    asb_prop_first() { [ "$1" = ro.vendor.oplus.market.enname ] && echo "OnePlus Ace 5"; [ "$1" = ro.product.model ] && [ -n "${LIVE:-}" ] && echo "$LIVE"; true; }
     asb_detail() { :; }; ui_print() { echo "UI $*"; }
     ASB_MODEL_RAW="$M"; ASB_CAMERA="$CAM"; ASB_MANUFACTURER_RAW=OnePlus
     . "$0"; asb_identify_device; echo "name=$ASB_DEVICE_NAME cam=$ASB_CAMERA"' "$T/f.sh"
@@ -14281,6 +14281,8 @@ run() {
 o="$(run CPH2645 true)"
 printf '%s\n' "$o" | grep -qx 'name=OnePlus 13R cam=false' || fail "13R: $o"
 printf '%s\n' "$o" | grep -q '^UI .*13R / Ace 5' || fail "no installer line: $o"
+o="$(run ossi true CPH2691)"
+printf '%s\n' "$o" | grep -qx 'name=OnePlus 13R cam=false' || fail "build.prop model=ossi, live CPH2691: $o"
 o="$(run CPH2581 true)"
 printf '%s\n' "$o" | grep -q 'cam=true' || fail "camera off outside giulia: $o"
 for f in "$ROOT"/common/*text.sh; do grep -q '^ASB_D_CAM_GIULIA=' "$f" || fail "no ASB_D_CAM_GIULIA in $f"; done

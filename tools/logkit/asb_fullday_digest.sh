@@ -57,7 +57,7 @@
 #   ltpo     n=<n>  min=<n>
 #   aod      lit=<n>  of=<n>
 #   crash    count=<n>  asb=<n>  latest=<cmdline|none>  ltime=<HH:MM>
-#   sysui    count=<n>
+#   sysui    count=<n>  crash=<n>  (crash: restarts with a crash verdict)
 #   thermal  cpu=<n>  surf=<n>
 #   heat     peak_phase=<name>  peak_c=<n>  warm_min=<n>  skin_min=<n>
 #            warm_episodes=<n>  warm_run_min=<n>  (episode count and longest continuous run)
@@ -158,7 +158,7 @@ _digest_post() {
   $1 == "throttle" { thc = g("clamps"); tby = "," g("by") ","; ta = tby; if (sub(/.*,asb:/, "", ta)) { sub(/,.*/, "", ta); if (num(thc) && num(ta)) thc = thc - ta } }
   $1 == "asbcost" { acpu = g("cpu_msh"); awk_h = g("wakes_h") }
   $1 == "crash" { cra = g("count") }
-  $1 == "sysui" { sui = g("count") }
+  $1 == "sysui" { sui = g("crash"); if (sui == "") sui = g("count") }
   $1 == "btdrop" { if (g("who") != "phone") btd++ }   # L12: a disconnect asked for on the phone is no drop
   $1 == "chg" { chs = g("sess") }
   $1 == "jank" { jpct = g("pct") }
@@ -221,7 +221,7 @@ _digest_post() {
     if (num(dh) && num(el) && el + 0 > 0) { nr++; if (dh * 60 > el * 1.05 + 5) phys("drain_window", int(dh * 60), el) }
     if (num(con) && num(coff) && num(el) && el + 0 > 0) { nr++; if (con + coff > el * 1.05 + 5) phys("cover_sum", con + coff, el) }
     # scr leaves the charger out, so its screen-on and screen-off minutes can only be smaller.
-    if (num(con) && num(son)) { nr++; if (son > con * 1.1 + 15) phys("screen_counters", son, con); else if (num(soff) && num(coff) && soff > coff * 1.1 + 15) phys("screen_counters", soff, coff) }
+    if (num(con) && num(son)) { nr++; if (son + 0 > con * 1.1 + 15) phys("screen_counters", son, con); else if (num(soff) && num(coff) && soff + 0 > coff * 1.1 + 15) phys("screen_counters", soff, coff) }
     if (num(ksl) && num(coff)) { nr++; if (ksl / 60 > coff * 1.05 + 5) phys("sleep_gt_off", int(ksl / 60), coff) }
     else if (num(ksl) && num(soff)) { nr++; if (ksl / 60 > soff * 1.05 + 5) phys("sleep_gt_off", int(ksl / 60), soff) }
     if (ptot > 0 && num(el) && el + 0 > 0) { nr++; if (ptot > el * 1.05 + 5) phys("phase_sum", ptot, el) }
@@ -1408,7 +1408,10 @@ if [ -f "$_DIR/sysui_restarts.txt" ]; then
   _sn="$(grep -c '^===== SYSTEMUI RESTART' "$_DIR/sysui_restarts.txt" 2>/dev/null)"
 fi
 case "$_sn" in ''|*[!0-9]*) _sn=0 ;; esac
-printf 'sysui\tcount=%d\n' "$_sn"
+# Only a restart with a crash verdict counts toward stability; a system kill or theme change is no crash.
+_sx="$(grep '^verdict: ' "$_DIR/sysui_restarts.txt" 2>/dev/null | grep -vc '^verdict: no SystemUI crash')"
+case "$_sx" in ''|*[!0-9]*) _sx=0 ;; esac
+printf 'sysui\tcount=%d\tcrash=%d\n' "$_sn" "$_sx"
 if [ "$_sn" -gt 0 ] 2>/dev/null; then
   _ss="$(grep -c '^verdict: no SystemUI crash - restarted after .* written from a shell' "$_DIR/sysui_restarts.txt" 2>/dev/null)"
   case "$_ss" in ''|*[!0-9]*) _ss=0 ;; esac
