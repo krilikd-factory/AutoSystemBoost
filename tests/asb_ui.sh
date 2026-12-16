@@ -23550,8 +23550,7 @@ import re, sys
 h = open(sys.argv[1], encoding='utf-8').read()
 css = re.sub(r'/\*.*?\*/', '', h, flags=re.S)
 assert 'html.asb-rest :not(.asb-cosmic-loading):not(.asb-cosmic-loading *)::after { animation-play-state: paused !important; }' in css, 'the rest pause rule is gone'
-m = re.search(r'const ASB_REST_MS = (\d+);', h)
-assert m and int(m.group(1)) <= 60000, 'rest delay'
+assert 'ASB_REST_MS' not in h, '16.12: no idle timer may pause the loops'
 running = [sel for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css) if re.search(r'animation-play-state:\s*running\s*!important', body)]
 assert running, 'no running override found (the test would pass vacuously)'
 for sel in running:
@@ -23730,23 +23729,22 @@ echo 'PASS webui net tune N7: one button in Download speed, Wi-Fi runs with a de
 )
 
 t_webui_rest_held_during_diag_test42() (
-# test42: the owner saw the asbdiag splash ring, its progress bar and the header UFO freeze
-# "sometimes" during the collection. The rest watcher (html.asb-rest after ASB_REST_MS without a
-# touch) paused every animation outside .asb-cosmic-loading, and a collection that ran past a
-# minute after the last tap - the wait is spent without touching - crossed it. The REAL
-# asbRestHeld/asbRestWatch run here under fake timers: no rest while the splash is up, a full
-# minute after it closes, rest as before on an idle page, and a stuck scene cannot hold it for good.
+# test42 / 16.12 (owner): animations froze on an untouched page (html.asb-rest after a 15 s idle
+# timer; earlier the asbdiag splash ring/bar/UFO too). The idle timer is gone: the REAL
+# asbRestWatch runs here under fake timers - an untouched page never rests, scrolling stands the
+# loops still and wakes them 0.4 s later, a backgrounded manager rests at once and wakes on return.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL webui rest held during diag: $*" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo 'SKIP webui rest held during diag: no node'; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 python3 - "$ROOT/webroot/index.html" "$T/rest.js" <<'PY' || fail 'extract'
-import re, sys
+import sys
 h = open(sys.argv[1], encoding='utf-8').read()
-a = h.index('const ASB_REST_MS = ')
+a = h.index('let asbRestPoke = null;')
 b = h.index('function asbStartupLater(', a)
 open(sys.argv[2], 'w', encoding='utf-8').write(h[a:b])
+assert 'ASB_REST_MS' not in h and 'asbRestHeld' not in h, 'an idle timer is back'
 o = h.index('function debugActionWaitOpen(')
 assert "asbRestPoke()" in h[o:h.index('function debugActionWaitClose(', o)], 'opening the splash does not wake the page'
 PY
@@ -23757,41 +23755,25 @@ const setTimeout = (fn, ms) => { const id = ++seq; timers.push({ id, at: now + m
 const clearTimeout = id => { timers = timers.filter(t => t.id !== id); };
 function advance(ms) { const end = now + ms; for (;;) { timers.sort((a, b) => a.at - b.at); const t = timers[0]; if (!t || t.at > end) break; timers.shift(); now = t.at; t.fn(); } now = end; }
 const cls = new Set();
-const splash = { hidden: true };
-let scenes = [];
 const listeners = {};
 const document = { hidden: false, documentElement: { classList: { add: c => cls.add(c), remove: c => cls.delete(c), contains: c => cls.has(c) } },
-  getElementById: id => id === 'debugActionWait' ? splash : null,
-  querySelectorAll: () => scenes, addEventListener: (t, f) => { listeners['doc:' + t] = f; } };
+  addEventListener: (t, f) => { listeners['doc:' + t] = f; } };
 const window = { addEventListener: (t, f) => { listeners[t] = f; } };
-const ctx = { document, window, setTimeout, clearTimeout, Date: { now: () => now }, asbCaught: () => {} };
+const ctx = { document, window, setTimeout, clearTimeout, asbCaught: () => {} };
 vm.createContext(ctx);
-const src = fs.readFileSync(process.argv[2], 'utf8'), R = +/ASB_REST_MS = (\d+)/.exec(src)[1];
-vm.runInContext(src + '\n;this.poke = asbRestPoke;', ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\n;this.poke = asbRestPoke;', ctx);
 let bad = 0; const ok = (c, m) => { if (!c) { bad = 1; console.error('FAIL ' + m); } };
-// Idle page: rest after a minute, as before.
-advance(R + 1); ok(cls.has('asb-rest'), 'idle page did not rest');
-// Tap, splash opens, a 100 s collection without a touch: never at rest.
-listeners.pointerdown(); splash.hidden = false; ctx.poke();
-ok(!cls.has('asb-rest'), 'tap did not wake');
-for (let t = 0; t < 100; t += 5) { advance(5000); ok(!cls.has('asb-rest'), 'rested during the collection at ' + (t + 5) + ' s'); }
-// Splash closes: a fresh minute, then rest.
-splash.hidden = true; advance(R / 2); ok(!cls.has('asb-rest'), 'rested half the delay after the splash closed');
-advance(R); ok(cls.has('asb-rest'), 'no rest a minute after the splash closed');
-// A visible loading scene holds rest; a scene off layout does not; a stuck one ends after the cap.
-listeners.pointerdown(); scenes = [{ offsetParent: {} }]; advance(120000); ok(!cls.has('asb-rest'), 'rested under a visible loading scene');
-advance(270000); ok(cls.has('asb-rest'), 'a stuck loading scene held rest past the cap');
-listeners.pointerdown(); scenes = [{ offsetParent: null }]; advance(R + 1000); ok(cls.has('asb-rest'), 'a scene on a closed page held rest');
-// test64: scrolling stands the loops still at once and wakes them shortly after it stops.
-listeners.pointerdown(); listeners.scroll(); ok(cls.has('asb-rest'), 'loops kept running while scrolling');
+for (let t = 0; t < 600; t += 30) { advance(30000); ok(!cls.has('asb-rest'), 'an untouched page rested at ' + (t + 30) + ' s'); }
+ok(!timers.length, 'a timer is pending on an untouched page');
+listeners.scroll(); ok(cls.has('asb-rest'), 'loops kept running while scrolling');
 advance(500); ok(!cls.has('asb-rest'), 'loops did not resume after the scroll');
-// Background: rest at once even with the splash up.
-listeners.pointerdown(); splash.hidden = false; document.hidden = true; listeners['doc:visibilitychange']();
-ok(cls.has('asb-rest'), 'a backgrounded manager kept animating');
+document.hidden = true; listeners['doc:visibilitychange'](); ok(cls.has('asb-rest'), 'a backgrounded manager kept animating');
+document.hidden = false; listeners['doc:visibilitychange'](); ok(!cls.has('asb-rest'), 'loops did not resume on return');
+advance(600000); ok(!cls.has('asb-rest'), 'rested after returning');
 process.exit(bad);
 JS
 node "$T/run.js" "$T/rest.js" || fail 'behaviour'
-echo "PASS webui rest held during diag: the asbdiag splash and loading scenes keep the page (splash, header) moving past a minute without a touch; a fresh minute after they end; capped at 5 min; background still rests"
+echo "PASS webui rest held during diag: no idle timer - an untouched page keeps animating; scrolling pauses for 0.4 s; background rests and wakes on return"
 )
 
 t_report_html_export_full_test42() (

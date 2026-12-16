@@ -8976,44 +8976,22 @@ let _asbLater = [], _asbLaterBusy = false, _asbLaterSeq = 0;
 function asbPageBusy() {
   try { return !!(_liveOpen || _cfgOpen || _rpOpen || _deviceOpen || _zygiskOpen); } catch (e) { return false; }
 }
-/* A calm page stops its looping decorations. */
-const ASB_REST_MS = 15000;
-/* test42: a visible progress scene holds rest off, 5 min at most (asbdiag ring/bar/UFO froze). */
-const ASB_REST_HOLD_POLL_MS = 3000;
-const ASB_REST_HOLD_MAX_MS = 300000;
-function asbRestHeld() {
-  try {
-    const w = document.getElementById('debugActionWait');
-    if (w && !w.hidden) return true;
-    const c = document.querySelectorAll('.asb-cosmic-loading');
-    for (let i = 0; i < c.length; i++) if (c[i].offsetParent !== null) return true;
-    return false;
-  } catch (e) { return false; }
-}
+/* 16.12 (owner): no idle timer - loops run while the page is visible. Rest only while scrolling
+ * (test64, GPU-bound frames) and while the manager is in the background. */
 let asbRestPoke = null;
 (function asbRestWatch() {
   if (typeof document === 'undefined' || typeof window === 'undefined' || !window.addEventListener) return;
-  let timer = 0, held = 0;
+  let timer = 0;
   const root = document.documentElement;
-  function calm() {
-    timer = 0;
-    if (!document.hidden && asbRestHeld() && (!held || Date.now() - held < ASB_REST_HOLD_MAX_MS)) {
-      if (!held) held = Date.now();
-      timer = setTimeout(calm, ASB_REST_HOLD_POLL_MS); return;
-    }
-    if (held && !document.hidden && !asbRestHeld()) { held = 0; timer = setTimeout(calm, ASB_REST_MS); return; }
-    held = 0;
-    if (root) root.classList.add('asb-rest');
-  }
+  function calm() { clearTimeout(timer); timer = 0; if (root) root.classList.add('asb-rest'); }
   function wake() {
+    clearTimeout(timer); timer = 0;
     if (root && root.classList.contains('asb-rest')) root.classList.remove('asb-rest');
-    clearTimeout(timer); held = 0; timer = setTimeout(calm, ASB_REST_MS);
   }
   asbRestPoke = wake;
-  /* test64 (owner log: WebUI 30% of frames, GPU-bound): loops stand still while the page scrolls. */
   function still() { if (root) root.classList.add('asb-rest'); clearTimeout(timer); timer = setTimeout(wake, 400); }
-  ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll'].forEach(function (t) {
-    try { window.addEventListener(t, t === 'wheel' || t === 'scroll' ? still : wake, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  ['wheel', 'scroll'].forEach(function (t) {
+    try { window.addEventListener(t, still, { passive: true, capture: true }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   });
   try { document.addEventListener('visibilitychange', function () { if (document.hidden) calm(); else wake(); }); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   wake();
