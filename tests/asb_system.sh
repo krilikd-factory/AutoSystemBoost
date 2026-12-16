@@ -14158,6 +14158,15 @@ printf '%s\n' "$o" | grep -q 'ASB resident memory: 2 processes, PSS 2.0 MB:.* go
 _cl="$(printf '%s\n' "$o" | grep 'ASB CPU per script (ms/h incl. children):')"
 printf '%s\n' "$_cl" | grep -q ' governor=1500\( \|$\)' && printf '%s\n' "$_cl" | grep -q ' asb_ltpo_video.sh=250\( \|$\)' \
   || fail "CPU per script: $o"
+printf '%s\n' "$_cl" | grep -q 'uptime' && fail "CPU per script: boot note after 2 h: $_cl"
+# V66 owner log: a subshell of the same script forked a second ago (10 ticks) must not count
+# as 36 s per hour - the script's processes share the oldest one's age.
+sed -i 's/"4400 1 asb_other_tool"/"4301 4300 sh \/data\/adb\/modules\/AutoSystemBoost\/runtime\/asb_ltpo_video.sh watch"/' "$T/rmc.sh"
+mkdir -p "$T/proc/4301"; echo '4301 (sh) S 4300 4300 4300 0 -1 4194560 10 0 0 0 10 0 0 0 20 0 1 0 719900 1000 50' > "$T/proc/4301/stat"
+_cl="$(each rmc.sh | grep 'ASB CPU per script')"
+printf '%s\n' "$_cl" | grep -q ' asb_ltpo_video.sh=300\( \|$\)' || fail "CPU per script: a fresh subshell extrapolated: $_cl"
+echo '120.00 10.00' > "$T/proc/uptime"; echo '4242 (asb) S 1 4242 4242 0 -1 4194560 10 0 0 0 100 50 0 0 20 0 1 0 0 1000 50' > "$T/proc/4242/stat"
+each rmc.sh | grep -q 'ASB CPU per script.* (uptime 120 s: boot work' || fail "CPU per script: no boot note: $(each rmc.sh)"
 echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"
 )
 
