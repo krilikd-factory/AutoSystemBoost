@@ -8,6 +8,8 @@ on:
     - cron: '17 5 * * *'
   workflow_dispatch:
   push:
+    # Branches only: a tag push (a release) skips the paths filter and started a full build.
+    branches: ['**']
     paths:
       - 'tests/fixtures/krilikd/**'
       - 'src/asb_evonight.h'

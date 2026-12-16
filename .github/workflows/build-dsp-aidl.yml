@@ -37,6 +37,8 @@ on:
   # asb_dsp_attach.cpp is excluded too - separate daemon, separate workflow, and nothing
   # in it can affect whether libasbdsp compiles.
   push:
+    # Branches only: a tag push (a release) skips the paths filter and started a full build.
+    branches: ['**']
     paths:
       - 'src/DSP_AIDL/**'
       - '.github/workflows/build-dsp-aidl.yml'
