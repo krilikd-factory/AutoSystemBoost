@@ -2128,10 +2128,13 @@ if [ -n "$_asb_mem" ]; then
     END { printf "%d processes, PSS %.1f MB:", n, t / 1024
           for (x in k) printf " %s %.1f MB%s;", x, k[x] / 1024, (c[x] > 1 ? " (" c[x] ")" : "") }')"
   NOTE "ASB resident memory: ${_asb_mem%;}"
+  # One script's processes share its oldest one's age: a subshell forked a second ago would
+  # turn a few ticks into seconds per hour (V66 owner log: io_scheduler 3.3 M ms/h).
   _asb_cpu="$(printf '%s\n' "$_asb_rows" | awk -v up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" '
     NF >= 22 { age = up - $22 / 100; if (age <= 0) next
-      r[$1] += ($14 + $15 + $16 + $17) * 10 * 3600 / age; s[$1] = 1 }
-    END { for (x in s) printf " %s=%d", x, r[x] + 0.5 }')"
+      t[$1] += ($14 + $15 + $16 + $17) * 10; if (age > a[$1]) a[$1] = age }
+    END { for (x in a) printf " %s=%d", x, t[x] * 3600 / a[x] + 0.5
+          if (up + 0 < 900) printf " (uptime %d s: boot work counted over a few minutes, read it again later)", up }')"
   [ -n "$_asb_cpu" ] && NOTE "ASB CPU per script (ms/h incl. children):$_asb_cpu"
 else
   NOTE "ASB resident memory: no resident ASB process found"
