@@ -251,8 +251,8 @@ If evidence is not exposed, ASB says **unknown**, **not exposed** or **not runti
 
 | Channel | Version | Where |
 |:---|:---|:---|
-| ✅ **Stable** | V65 | [Releases](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest), and in-app updates through your root manager |
-| 🧪 **Testing** | V66 | Test builds in the [Test topic](https://t.me/KRILIKD/4) of the Telegram group |
+| ✅ **Stable** | V66 | [Releases](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest), and in-app updates through your root manager |
+| 🧪 **Testing** | — | The next test builds will appear in the [Test topic](https://t.me/KRILIKD/4) of the Telegram group |
 
 ## 📦 Installation and first steps
 

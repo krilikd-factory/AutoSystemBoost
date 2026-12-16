@@ -251,8 +251,8 @@ ASB полностью работает без Zygisk. С **KriZygisk**, вст�
 
 | Канал | Версия | Где |
 |:---|:---|:---|
-| ✅ **Стабильный** | V65 | [Releases](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest) и обновление через менеджер root |
-| 🧪 **Тестовый** | V66 | Тестовые сборки в теме [Test](https://t.me/KRILIKD/4) группы Telegram |
+| ✅ **Стабильный** | V66 | [Releases](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest) и обновление через менеджер root |
+| 🧪 **Тестовый** | — | Следующие тестовые сборки появятся в теме [Test](https://t.me/KRILIKD/4) группы Telegram |
 
 ## 📦 Установка и начало работы
 
