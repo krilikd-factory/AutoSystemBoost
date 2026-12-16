@@ -16749,7 +16749,8 @@ const SL_WHY = {
   budget_short: 'the heat budget is shorter than the usual session', cool_sessions: 'sessions stayed cool: one step back up',
   lower_average: 'lower average frame rate: one step back', granted: 'you allowed it', revoked: 'withdrawn',
   trusted_next_app: 'trusted next-app prediction', does_not_hold: 'the system did not keep the value', overridden: 'the system put its own value back',
-  hidden: 'not available on this phone', marked: 'pages marked idle', recompressed: 'cold pages recompressed', ram_under_6gb: 'under 6 GB of RAM', ram_unknown: 'RAM size not read yet'
+  hidden: 'not available on this phone', marked: 'pages marked idle', recompressed: 'cold pages recompressed', ram_under_6gb: 'under 6 GB of RAM', ram_unknown: 'RAM size not read yet',
+  screen_off_wifi: 'Wi-Fi stayed fully awake with the screen off'
 };
 function SL_CMD(args) { return 'sh ' + shQuote(MD + '/runtime/asb_smart_authority.sh') + args.map(function (a) { return ' ' + shQuote(String(a)); }).join(''); }
 function cfgOpenSmartLog() { uiSound('nav'); _slPg.entry++; cfgShowGroup('smartlog'); }
@@ -16811,6 +16812,7 @@ function slTarget(t) {
   if (t === 'day') return T('sl_t_morning', 'this morning');
   if (t === 'procs') return T('sl_t_procs', 'cached processes');
   if (t === 'apps') return T('sl_t_apps', 'the predicted apps');
+  if (t === 'screen_off') return T('sl_t_screen_off', 'screen off');
   /* the unusual day's target is the governor's local day number: shown as that day's date */
   if (/^[0-9]{4,6}$/.test(String(t || ''))) return new Date(+t * 86400000).toLocaleDateString([], { day: '2-digit', month: '2-digit' });
   return slPkg(t) ? slApp(t) : String(t || '');
@@ -16960,13 +16962,12 @@ function smartLogPaint() {
     const st = g.cls[c[0]] || { cfg: 0, eff: 0, days: 0, need: 14, would: 0 }, e = Math.max(0, Math.min(3, st.eff)), m = [];
     if (st.eff !== st.cfg) m.push(T(SL_LEVELS[e][0], SL_LEVELS[e][1]));
     if (st.cfg >= 2 && st.eff < 2) m.push(T('sl_report_day', 'report day %1 of %2').replace('%1', String(st.days)).replace('%2', String(st.need)));
-    if (c[0] === 'radio') m.push(T('sl_radio_only', 'watches only: nothing to switch yet'));
+    if (c[0] === 'radio') m.push(T('sl_radio_only', 'screen off: Wi-Fi power save, never during a call or tethering'));
     if (st.would > 0) m.push(Tn('sl_would', 'would have changed %s time(s)', st.would).replace('%s', String(st.would)));
     const card = evoxEl('div', 'sl-lv'), hd = evoxEl('div', 'sl-lv-h'); card.setAttribute('data-sl-class', c[0]);
     hd.appendChild(evoxEl('b', '', T(c[2], c[3]))); if (m.length) hd.appendChild(evoxEl('span', '', m.join(' · ')));
     const chips = evoxEl('div', 'cfg-seg sl-levels');
-    const max = c[0] === 'radio' ? 1 : 3;
-    for (let l = 0; l <= max; l++) {
+    for (let l = 0; l <= 3; l++) {
       const b = evoxEl('button', st.cfg === l ? 'on' : '', T(SL_LEVELS[l][0], SL_LEVELS[l][1])); b.type = 'button';
       b.setAttribute('data-sl-level', c[0] + ':' + l); b.setAttribute('aria-pressed', st.cfg === l ? 'true' : 'false');
       b.onclick = async function () { if (typeof cfgSet === 'function' && await cfgSet(c[1], String(l), b) !== false) smartLogLoad(); };
@@ -32503,7 +32504,7 @@ function logReportBrief(d, analysis, pick) {
     else add('lr_brief_cause_none', { awake: String(awk), dur: awkDur }, true);
   }
   if (nightd && quiet >= 60 && (+nightd.cpu_t || 0) >= 50)
-    add('lr_brief_night_hot', { cpu: String(nightd.cpu_t) }, true);
+    add('lr_brief_night_hot', { cpu: String(nightd.cpu_t) }, offRate > 1.5);
   if (jank && (+jank.frames || 0) >= 20000) {
     const jp = +jank.pct || 0;
     add(jp <= 2 ? 'lr_brief_smooth_ok' : jp < 6 ? 'lr_brief_smooth_mid' : 'lr_brief_smooth_bad', { pct: String(jank.pct) }, jp >= 6);
@@ -32752,7 +32753,7 @@ function logReportDiagnose(d) {
       });
     }
     if (nightd && quiet >= 60 && (+nightd.cpu_t || 0) >= 50)
-      item('bgheat', 'normal', 'lr_dx_bgheat', { cpu: String(nightd.cpu_t) }, 'app', 'lr_dx_fix_bgheat');
+      item('bgheat', 'normal', 'lr_dx_bgheat', { cpu: String(nightd.cpu_t) }, 'unknown', 'lr_dx_fix_bgheat');
   }
 
   if (scr && (+scr.on_min || 0) >= 20 && (+scr.on_pctph || 0) > 0) {
