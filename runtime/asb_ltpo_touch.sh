@@ -105,6 +105,53 @@ _wait_event() {
     *) return 2 ;;
   esac
 }
+# V67: the active state without a process per look. One getevent stays parked on the panel and
+# a 0.5 s look is a read timeout on our own FIFO (a shell builtin), so a continuous touch costs
+# one getevent per look instead of timeout + getevent + sleep, and the quiet countdown costs
+# none. Every asbdiag showed this watcher at 90-300 s of CPU per hour. Used only when the shell
+# passes the FIFO read probe below; otherwise the timeout/sleep loop stays.
+NAP=""
+NAPFIFO="$STATE_DIR/ltpo_touch.nap"
+_nap_init() {
+  rm -f "$NAPFIFO" 2>/dev/null
+  mkfifo "$NAPFIFO" 2>/dev/null || return 1
+  exec 3<>"$NAPFIFO" || { rm -f "$NAPFIFO"; return 1; }
+  # The probe line is there, so a shell that knows fractional `read -t` returns it at once;
+  # one that does not fails with a usage error instead of blocking.
+  printf 'x\n' >&3
+  _np=""; read -r -t 0.5 _np <&3 2>/dev/null || _np=""
+  [ "$_np" = x ] || { exec 3>&-; rm -f "$NAPFIFO"; return 1; }
+  NAP=read
+}
+# 0 = the parked getevent finished, 1 = still waiting, 2 = it ended with an error.
+_child_done() {
+  _cst=""
+  { read -r _cst < "/proc/$CHILD/stat"; } 2>/dev/null
+  set -- $_cst
+  [ -n "$_cst" ] && [ "${3:-}" != Z ] && return 1
+  wait "$CHILD" 2>/dev/null; _crc=$?; CHILD=""
+  [ "$_crc" = 0 ] && return 0
+  return 2
+}
+_active_window() {
+  _q=0
+  while :; do
+    if [ -z "$CHILD" ]; then getevent -qc 1 "$DEV" >/dev/null 2>&1 & CHILD=$!; fi
+    read -r -t 0.5 _nap <&3 2>/dev/null; _rr=$?
+    [ ! -f "$STOPFILE" ] || return 1
+    _child_done; _cd=$?
+    # mksh ends a timed read early with status 2 when a child exits (EINTR); busybox ash and
+    # bash keep waiting. Finish the look with no child left to interrupt it.
+    [ "$_cd" = 0 ] && [ "$_rr" = 2 ] && read -r -t 0.5 _nap <&3 2>/dev/null
+    [ "$_cd" = 0 ] && return 0
+    [ "$_cd" = 2 ] && return 2
+    _q=$((_q + 1))
+    if [ "$_q" -ge $((TIMEOUT * 2)) ]; then
+      kill "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; CHILD=""
+      return 1
+    fi
+  done
+}
 SFSTATE="$STATE_DIR/ltpo_peak_force.state"
 SFUNSUP="$STATE_DIR/ltpo_peak_force.unsupported"
 PEAK_FORCE=0
@@ -184,7 +231,7 @@ _cleanup() {
   _clean_rc="${1:-0}"
   [ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null || true
   _sf_release
-  rm -f "$PIDFILE" "$STOPFILE" "$HEARTBEAT" "$MODES_FILE" 2>/dev/null
+  rm -f "$PIDFILE" "$STOPFILE" "$HEARTBEAT" "$MODES_FILE" "$NAPFIFO" 2>/dev/null
   exit "$_clean_rc"
 }
 trap _cleanup TERM INT HUP
@@ -243,6 +290,7 @@ elif [ "$(_cfg ltpo_peak_force)" != 1 ]; then
 fi
 _sf_probe="$(command settings get system peak_refresh_rate 2>/dev/null)"
 case "$_sf_probe" in *'Failure calling service'*|*'Exception occurred'*|*'Error:'*|*"Can't find service"*) ;; *) [ -n "$_sf_probe" ] && SETFAST=1 ;; esac
+_nap_init || NAP=""
 state=active
 step=0
 _active
@@ -252,6 +300,9 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
     _event_rc=$?
   elif [ "$state" = settling ]; then
     _wait_event "$STEP_TIMEOUT"
+    _event_rc=$?
+  elif [ "$NAP" = read ]; then
+    _active_window
     _event_rc=$?
   else
     _wait_event "$TIMEOUT"
@@ -268,7 +319,8 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
       _cap_read
       [ "$_was" = active ] && [ "$LASTW" = "$ACT.0" ] || _active
       # Consume a complete gesture at a bounded rate; this is an event wait, not a timer.
-      sleep "$SLEEP_STEP"
+      # (The FIFO window already paces itself.)
+      [ "$NAP" = read ] || sleep "$SLEEP_STEP"
       ;;
     1)
       # Camera and games can animate without touch. The governor state is read only at
