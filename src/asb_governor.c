@@ -11400,7 +11400,12 @@ int main(int argc, char **argv) {
                     !metrics.misc.screen_on                 ? "save" :
                     (fsm.profile_idx == PROFILE_BATTERY)    ? "save" :
                     (fsm.state == ASB_STATE_GAMING ||
-                     (fsm.state == ASB_STATE_HEAVY && !smart_battery_lean))
+                     /* V67: HEAVY alone is a feed, a video or a page animating - an active
+                      * session, so a hot data call and keepalives at a quarter buy it nothing.
+                      * The owner's 17.12 capture spent 12.5% of its time in "fast" with no
+                      * game in front. A game still being confirmed and the camera keep it. */
+                     (fsm.state == ASB_STATE_HEAVY && !smart_battery_lean &&
+                      (metrics.misc.camera_active || g_smart_rt.app_hint >= ASB_APP_GAMING)))
                                                         ? "fast" : "normal";
                 static const char *g_lpm_last = NULL;
                 static time_t g_lpm_last_ts = 0;
