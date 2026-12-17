@@ -226,7 +226,11 @@ _gain_fast() {
   [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = 1 ] || return 1
   [ "$(getprop persist.vendor.asb.dsp.enable 2>/dev/null)" = 1 ] || return 1
   [ -f /vendor/lib64/soundfx/libasbdsp.so ] || [ -f /vendor/lib/soundfx/libasbdsp.so ] || return 1
-  [ "$(_cfg audio_profile)" != eq_compat ] && [ "$(_cfg dsp_outputs)" != off ] || return 1
+  # One awk instead of two five-process _cfg pipelines (V67: this runs while the slider moves).
+  _gf_off="$(awk '{ k = $0; sub(/^[[:space:]]*/, "", k); sub(/=.*/, "", k) }
+    (k == "audio_profile" || k == "dsp_outputs") && !(k in s) { v = $0; sub(/.*=/, "", v); gsub(/[ \r]/, "", v); s[k] = tolower(v) }
+    END { print (s["audio_profile"] == "eq_compat" || s["dsp_outputs"] == "off") ? 1 : 0 }' "$CONF" 2>/dev/null)"
+  [ "$_gf_off" = 0 ] || return 1
   _gf_route="$(getprop persist.asb.dsp.route 2>/dev/null)"
   case "$_gf_route" in speaker|wired|bt|call) : ;; *) _gf_route=speaker ;; esac
   _gf_req=$(($1 * 100)); _gf_app="$_gf_req"; [ "$_gf_app" -gt 3000 ] && _gf_app=3000
@@ -241,6 +245,27 @@ _gain_fast() {
   pkill -USR1 -f asb_dsp_attach 2>/dev/null || killall -USR1 asb_dsp_attach 2>/dev/null || true
   return 0
 }
+# V67: the tone sliders land while the finger moves, like the gain: that one value pair and the
+# signal, nothing else. The full "dsp" pass after the release writes and checks everything again.
+_tune_fast() {
+  case "$1" in
+    dsp_bass) _tf_p=bass_db; _tf_max=10 ;; dsp_voice) _tf_p=voice; _tf_max=10 ;;
+    dsp_width) _tf_p=width; _tf_max=10 ;; dsp_clarity) _tf_p=clarity; _tf_max=8 ;;
+    *) return 1 ;;
+  esac
+  case "$2" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$2" -le "$_tf_max" ] 2>/dev/null || return 1
+  [ "$(getprop persist.asb.dsp.enable 2>/dev/null)" = 1 ] || return 1
+  _dspp "$_tf_p" "$2"
+  pkill -USR1 -f asb_dsp_attach 2>/dev/null || killall -USR1 asb_dsp_attach 2>/dev/null || true
+  return 0
+}
+# "live <key> <value>": the WebUI while a DSP slider is dragged, before the setting is written.
+if [ "$_mode" = live ]; then
+  case "${2:-}" in dsp_loudness) _gain_fast "${3:-}" ;; *) _tune_fast "${2:-}" "${3:-}" ;; esac \
+    && echo "applied: ${2}=${3} (live)"
+  exit 0
+fi
 if [ "$_mode" = gain ]; then
   _gain_fast "${2:-}" && echo "applied: gain=${2} (live, gain only)"
   exit 0

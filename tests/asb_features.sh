@@ -2563,6 +2563,26 @@ sed -i 's/^audio_profile=.*/audio_profile=eq_compat/' "$MOD/config/governor.conf
 sed -i 's/^audio_profile=.*/audio_profile=hifi/; s/^dsp_outputs=.*/dsp_outputs=off/' "$MOD/config/governor.conf"; ap gain 12 >/dev/null
 [ "$(prop persist.vendor.asb.dsp.gain_mb)" = 3000 ] || fail 'outputs off took a gain'
 sed -i 's/^dsp_outputs=.*/dsp_outputs=all/' "$MOD/config/governor.conf"
+# V67 "live <key> <value>" (the WebUI while a slider is dragged): the gain as above, a tone value
+# as its one property pair plus the signal; out of range, unknown keys or the DSP off move nothing.
+o="$(ap live dsp_loudness 15)"; [ "$(prop persist.vendor.asb.dsp.gain_mb)" = 1500 ] || fail "live gain not taken: $o"
+: > "$CALLS"; o="$(ap live dsp_bass 4)"
+[ "$(prop persist.asb.dsp.bass_db)" = 4 ] && [ "$(prop persist.vendor.asb.dsp.bass_db)" = 4 ] || fail "live bass not taken: $o"
+grep -q '^pkill -USR1 -f asb_dsp_attach' "$CALLS" || fail 'live bass did not wake the daemon'
+grep -q '^dumpsys\|^settings' "$CALLS" && fail "live ran the slow part: $(cat "$CALLS")"
+printf '%s\n' "$o" | grep -q '^applied: dsp_bass=4 (live)$' || fail "no live line: $o"
+ap live dsp_clarity 6 >/dev/null; ap live dsp_width 3 >/dev/null; ap live dsp_voice 2 >/dev/null
+[ "$(prop persist.vendor.asb.dsp.clarity)/$(prop persist.vendor.asb.dsp.width)/$(prop persist.vendor.asb.dsp.voice)" = 6/3/2 ] || fail 'live clarity/width/voice not taken'
+ap live dsp_bass 11 >/dev/null; ap live dsp_clarity 9 >/dev/null; ap live dsp_bass x >/dev/null
+[ "$(prop persist.vendor.asb.dsp.bass_db)/$(prop persist.vendor.asb.dsp.clarity)" = 4/6 ] || fail 'an out-of-range live value was taken'
+: > "$CALLS"; ap live dsp_compressor 0 >/dev/null; ap live 'dsp_bass;x' 1 >/dev/null; [ -s "$CALLS" ] && fail 'an unknown live key did something'
+resetprop -n persist.asb.dsp.enable 0; ap live dsp_bass 2 >/dev/null; resetprop -n persist.asb.dsp.enable 1
+[ "$(prop persist.vendor.asb.dsp.bass_db)" = 4 ] || fail 'the DSP off took a live tone value'
+grep -q "const _lv = /^dsp_(loudness|bass|voice|width|clarity)\$/.test(it.key);" "$ROOT/webroot/index.html" \
+  && grep -q "if (_lv && _rngPointer && _rngAxis === 'x' && !_rngBlocked) _lvPush(rng.value);" "$ROOT/webroot/index.html" \
+  && grep -q "asb_audio_apply.sh live ' + it.key + ' ' + shQuote(w)" "$ROOT/webroot/index.html" \
+  && grep -q "if (_lvSent !== null) _lvPush(rng.value);" "$ROOT/webroot/index.html" \
+  || fail 'the WebUI does not send DSP slider values while dragging (or does not take them back on revert)'
 # "dsp" wakes the daemon with the new gain before its first dumpsys
 sed -i 's/^dsp_loudness=.*/dsp_loudness=8/' "$MOD/config/governor.conf"; : > "$CALLS"
 ap dsp >/dev/null
@@ -2570,7 +2590,7 @@ ap dsp >/dev/null
 [ "$(sed -n '1p' "$CALLS" | cut -d' ' -f1-2)" = 'pkill -USR1' ] || fail "the dsp pass did not wake the daemon first: $(head -n 3 "$CALLS" | tr '\n' ' ')"
 grep -q "if (key=='dsp_loudness'&&!_fix.length) run('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)" "$ROOT/webroot/index.html" \
   || fail 'the WebUI does not send the gain before the write'
-echo "PASS dsp gain fast: gain N and the start of dsp publish the gain and wake the daemon before any dumpsys/settings; unchanged = no signal; off/eq_compat/outputs off/bad values move nothing"
+echo "PASS dsp gain fast: live and gain N and the start of dsp publish the gain and wake the daemon before any dumpsys/settings; unchanged = no signal; off/eq_compat/outputs off/bad values move nothing"
 )
 
 t_dsp_outputs_off_runtime() (
@@ -12549,7 +12569,7 @@ printf '0\n' > "$T/count"
 # loaded runner. Four hundred competing critical sections exercise the complete lock;
 # ownership must be present atomically when the slot first appears.
 grep -Fq 'ln -s "$$" "$ASB_LTPO_LOCK_DIR"' "$L" || fail 'acquisition does not publish its owner atomically'
-grep -Fq 'mv "$ASB_LTPO_LOCK_DIR" "$_al_release"' "$L" || fail 'release is not an atomic whole-lock rename'
+grep -Fq 'rm -f "$ASB_LTPO_LOCK_DIR"' "$L" || fail 'release is not one atomic unlink of the owned symlink'
 # Delay the first competing acquisition after the real mkdir/ln has succeeded but before
 # the command returns. The legacy directory format is reclaimed here and loses mutual
 # exclusion; an atomic owner symlink remains live and attributable throughout the delay.
@@ -23984,7 +24004,13 @@ _w="$(awk '/^_wait_event\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$L")
 printf '%s\n' "$_w" | grep -q 'timeout "$1" getevent' || f "_wait_event lost its timeout"
 # Every caller with a bounded wait passes the bound.
 grep -E '_wait_event( |$)' "$L" | grep -v '^_wait_event()' | grep -qv '_wait_event "' && f "a _wait_event call without a timeout: $(grep -E '_wait_event( |$)' "$L" | grep -v '^_wait_event()' | grep -v '_wait_event "')"
-[ "$fail" = 0 ] && echo "PASS ltpo touch step: 0.5 s between looks, quiet getevent under timeout, integer fallback kept"
+# V67: one display dump per start, no Settings read per step without Smart's ceiling, one
+# `settings put` once Settings answered, the next step chosen in the shell.
+[ "$(grep -c '_display_modes)' "$L")" = 1 ] || f "the display dump is read more than once at start"
+grep -q '\[ "$CAPON" = 1 \] && _pw_cur="$(_get peak_refresh_rate)"' "$L" || f "the live rate is read without the ceiling"
+grep -q 'command settings put system "$1" "$2"' "$L" || f "no single-call write path"
+grep -q "awk -v a=\"\$ACT\"" "$L" && f "the next step still forks awk"
+[ "$fail" = 0 ] && echo "PASS ltpo touch step: 0.5 s between looks, quiet getevent under timeout, integer fallback kept, one display dump, lean writes"
 exit "$fail"
 )
 

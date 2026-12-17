@@ -2126,9 +2126,10 @@ while [ "${_asb_p:-0}" -gt 1 ] && [ "$_asb_i" -lt 8 ]; do
   _asb_p="$(sed 's/.*) //' "/proc/$_asb_p/stat" 2>/dev/null | cut -d' ' -f2)"
 done
 _asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" -v anc="$_asb_anc" -v gov="${_gov_pid:-x}" 'NR > 1 && $1 != me && $2 != me && !index(anc, " " $1 " ") && $3 !~ /(^|\/)(awk|ps)$/ &&
-    ($1 == gov || /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach/) && !/asb_diag|asbdiag/ {
+    ($1 == gov || /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach|asb_btcodec/) && !/asb_diag|asbdiag/ {
   n = "";
-  for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/ || $i ~ /asb_dsp_attach$/) { n = $i; break }
+  # V67: the resident codec helper (app_process --nice-name=asb_btcodec) counts too.
+  for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/ || $i ~ /asb_dsp_attach$/ || $i ~ /^asb_btcodec$/) { n = $i; break }
   if (n == "") n = ($1 == gov || $3 ~ /\/asb$/) ? "governor" : $3;
   sub(/.*\//, "", n); print $1, n }')"
 if [ -n "$_asb_mem" ]; then

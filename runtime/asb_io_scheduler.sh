@@ -177,9 +177,12 @@ _ios_choose() {
   # absent from every automatic order: it remains available only as an explicit user choice.
   if [ "$_iosch_profile" = smart ]; then
     if [ "$_iosch_screen" = 0 ]; then
-      # With no interactive reader, try the minimal FIFO path first. This is a
-      # workload policy, not a claim of measured power savings on every UFS queue.
-      _iosch_order='none mq-deadline kyber adios'
+      # V67: screen off keeps the scheduler the queue runs now. Switching to none and back
+      # froze and drained every queue twice per screen cycle (once right at unlock) for a
+      # power saving nobody measured. BFQ (manual only) or nothing readable: the old order.
+      _iosch_live="$(_ios_active "$_iosch_node" 2>/dev/null)"
+      case "$_iosch_live" in ''|bfq) _iosch_live='' ;; esac
+      _iosch_order="$_iosch_live none mq-deadline kyber adios"
     elif [ "$_iosch_hint" = 0 ]; then
       _iosch_order='mq-deadline none kyber adios'
     else

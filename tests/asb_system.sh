@@ -11042,7 +11042,10 @@ expect_smart 3 1 adios
 expect_smart 2 1 kyber
 expect_smart 1 1 kyber
 expect_smart 0 1 mq-deadline
-expect_smart 4 0 none
+expect_smart 4 0 mq-deadline
+expect_smart 0 0 mq-deadline
+printf 'none mq-deadline kyber adios [bfq]\n' > "$T/block/sda/queue/scheduler"
+printf 'none mq-deadline kyber adios [bfq]\n' > "$T/block/mmcblk0/queue/scheduler"
 expect_smart 0 0 none
 expect_smart 4 1 adios
 out="$(run_io apply)" || fail "generic Smart apply after gaming plan failed: $out"
@@ -11121,11 +11124,11 @@ expect_both none
 new_fixture
 printf 'mq-deadline [kyber] adios bfq\n' > "$T/block/sda/queue/scheduler"
 printf 'mq-deadline [kyber] adios bfq\n' > "$T/block/mmcblk0/queue/scheduler"
-expect_smart 4 0 mq-deadline
+expect_smart 4 0 kyber
 printf '[adios] bfq\n' > "$T/block/sda/queue/scheduler"
 printf '[adios] bfq\n' > "$T/block/mmcblk0/queue/scheduler"
 expect_smart 4 0 adios
-echo 'PASS Smart I/O scheduler scenarios: gaming/heavy ADIOS, daily Kyber, idle mq-deadline, screen-off none with discovered fallbacks, Battery none, Balanced mq-deadline, manual-only BFQ and exact Stock restore'
+echo 'PASS Smart I/O scheduler scenarios: gaming/heavy ADIOS, daily Kyber, idle mq-deadline, screen-off keeps the live scheduler with discovered fallbacks, Battery none, Balanced mq-deadline, manual-only BFQ and exact Stock restore'
 )
 
 

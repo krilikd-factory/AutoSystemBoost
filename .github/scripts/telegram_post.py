@@ -234,7 +234,7 @@ def main():
                             'photo', banner)
         if code == '200' and body.get('ok'):
             posted_id = str((body.get('result') or {}).get('message_id', ''))
-            note = ('📦 <b>' + html.escape(os.path.basename(zip_path)) + '</b>\n'
+            note = ('📦 <code>' + html.escape(os.path.basename(zip_path)) + '</code>\n'
                     'Установка: менеджер root → Модули → Установить из хранилища.')
             fields = dict(base, caption=note,
                           reply_markup=keyboard([[button('🚀 Релиз на GitHub', release_url
