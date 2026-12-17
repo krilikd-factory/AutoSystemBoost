@@ -2787,7 +2787,10 @@ lk_finalize() {
 lk_on_signal() {
   [ -n "${LK_SLEEP_PID:-}" ] && kill "$LK_SLEEP_PID" 2>/dev/null
   LK_SLEEP_PID=""
-  if lk_resume_owned && [ -n "${ASB_LK_SHUTDOWN:-$(getprop sys.shutdown.requested 2>/dev/null)}" ]; then
+  # The WebUI stop removes the resume marker before it signals, so a marker still owned here
+  # means the phone is going down (the shutdown property is not always set yet when TERM
+  # arrives): keep the marker and the capture continues after boot instead of starting anew.
+  if lk_resume_owned; then
     echo "$(date +%s)|$(date '+%Y-%m-%d %H:%M:%S')|${_phase:-unknown}|shutdown" >> "$LK_OUT_DIR/phase_timeline.txt" 2>/dev/null
     lk_wl_release
     lk_bt_reconnect_stop
