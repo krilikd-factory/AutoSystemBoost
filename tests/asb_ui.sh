@@ -18556,9 +18556,15 @@ L="$(grep -v '^#' "$O/reboots.txt")"
 _down="$(printf '%s\n' "$L" | cut -d'|' -f3)"
 [ "$(printf '%s\n' "$L" | cut -d'|' -f4)" = V65-test16 ] || fail "reboot row has no module build: $L"
 [ "$_down" -ge 599 ] 2>/dev/null && [ "$_down" -le 700 ] 2>/dev/null || fail "time off is measured from the last sample: $L"
-r 'ASB_LK_SHUTDOWN= lk_on_signal'
-[ -e "$O/finalized" ] || fail "a TERM outside a shutdown did not finalise"
-[ -e "$T/full_day_resume" ] && fail "a TERM outside a shutdown kept the resume marker"
+# V67: the shutdown property is not always set when TERM arrives on a reboot; a marker still
+# owned means "not a WebUI stop", so the capture must survive it.
+r 'lk_resume_mark; ASB_LK_SHUTDOWN= lk_on_signal'
+[ -e "$O/finalized" ] && fail "a TERM with the resume marker still owned (reboot) ran the finalisation"
+[ -s "$T/full_day_resume" ] || fail "a TERM before the shutdown property dropped the resume marker"
+# The WebUI stop removes the marker first, then signals: that one finalises.
+r 'rm -f "$LK_RESUME_FILE"; ASB_LK_SHUTDOWN= lk_on_signal'
+[ -e "$O/finalized" ] || fail "a WebUI stop did not finalise"
+[ -e "$T/full_day_resume" ] && fail "a WebUI stop left a resume marker"
 r 'LK_RESUME=1; lk_fresh phase_ledger.tsv' && fail "a resumed capture would rewrite its ledger header"
 r 'LK_RESUME=0; lk_fresh phase_ledger.tsv' || fail "a fresh capture skipped its header"
 r 'LK_RESUME=1; lk_fresh no_such_file.txt' || fail "a resumed capture missing a trace file did not create it"
