@@ -1097,6 +1097,19 @@ if [ -s "$_wh" ]; then
 else
   NOTE "no WebUI health file yet - start asbdiag from the WebUI (asbdiag button) to include it"
 fi
+# Owner 17.12: the eternal-log report page said "could not read the log data" on a live capture.
+# The same read the page makes, here: lines, whether the head row came, time, first line, first stray line.
+_lr_dg="$MODDIR/tools/logkit/asb_fullday_digest.sh"
+if [ -f "$_lr_dg" ] && [ -s "${ASB_DIAG_LK_LOCK:-/data/adb/asb/logkit/full_day_webui.lock}/output_dir" ]; then
+  _lr_t0="$(date +%s)"
+  _lr_o="$(timeout 90 sh "$_lr_dg" 2>&1 | head -n 4000)"
+  _lr_s=$(( $(date +%s) - _lr_t0 ))
+  _lr_n="$(printf '%s\n' "$_lr_o" | grep -c .)"
+  _lr_m=no; printf '%s\n' "$_lr_o" | grep -q "^meta	" && _lr_m=yes
+  P "  eternal log report read: $_lr_n line(s), head row $_lr_m, ${_lr_s} s, first: $(printf '%s\n' "$_lr_o" | head -n 1 | cut -c1-80 | tr '\t' ' ' | LC_ALL=C sed 's/[^ -~]//g')"
+  _lr_x="$(printf '%s\n' "$_lr_o" | grep -v '^[a-z][a-z0-9_]*	' | grep . | head -n 1 | cut -c1-160 | tr '\t' ' ' | LC_ALL=C sed 's/[^ -~]//g')"
+  [ -n "$_lr_x" ] && NOTE "eternal log report: stray line (an error from the read): $_lr_x"
+fi
 
 SEC "0b. CAMERA GRADE  (is the live tone table actually the graded one?)"
 # Compare the marker against the file the camera really reads.
