@@ -9275,7 +9275,7 @@ t_webui_fix290_instant_runtime() (
   T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
   {
     cat <<'JS_FIX290'
-const window=globalThis, ASB_LANG='en', MD='/data/adb/modules/AutoSystemBoost';
+const window=globalThis, ASB_LANG='en', MD='/data/adb/modules/AutoSystemBoost', ASB_BRIDGE_DEADLINE_MS={devinfo:90000};
 let _selectedProfile='balanced', _rpOpen=true;
 const store={};const localStorage={getItem:k=>store[k]||null,setItem:(k,v)=>store[k]=String(v),removeItem:k=>delete store[k]};
 function mk(tag='div'){const e={tagName:tag,children:[],dataset:{},style:{},className:'',title:'',textContent:'',disabled:false,classList:{set:new Set(),add(x){this.set.add(x)},remove(x){this.set.delete(x)},toggle(x,on){on?this.set.add(x):this.set.delete(x)},contains(x){return this.set.has(x)}},setAttribute(){},appendChild(c){e.children.push(c);return c;},insertBefore(c){e.children.unshift(c);return c;},querySelector(sel){return sel==='.live-cell-label'?e.label:sel==='.smart-banner-pill'?(e.pill||null):null;}};return e;}
