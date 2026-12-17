@@ -28348,6 +28348,12 @@ function zygiskButtonIcon(btn, kind) {
   btn.classList.add('zy-icon-btn'); btn.insertBefore(glyph, btn.firstChild);
   return btn;
 }
+/* What a failed read returned, for a screenshot: exit code, size, error tag, first line. */
+function logReportWhy(rr, out, d) {
+  const s = String(out || ''), l1 = s.split('\n')[0].replace(/[^\x20-\x7e\t]/g, '?').slice(0, 60);
+  return '(rc=' + (rr ? rr.errno : '-') + ' · ' + s.length + ' B' + (d && d.error ? ' · ' + d.error : '') +
+    (rr && rr.stderr && !s ? ' · ' + String(rr.stderr).slice(0, 40) : '') + (l1 ? ' · ' + l1 : '') + ')';
+}
 function logReportNote(txt, warn) {
   const p = document.createElement('div');
   p.className = 'lgr-note' + (warn ? ' lgr-warn' : '');
@@ -32251,9 +32257,14 @@ async function asbLogReportLoad() {
     await asbPaintYield();
     let out = '', rr = null;
     /* webui-perf P4: ksu.spawn where present, so the page answers while awk works */
-    try { rr = await runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest', deadline: ASB_BRIDGE_DEADLINE_MS.devinfo }); out = runText(rr); }
+    const dgCmd = 'sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null';
+    try { rr = await runAsync(dgCmd, { kind: 'diag', tag: 'digest', deadline: ASB_BRIDGE_DEADLINE_MS.devinfo }); out = runText(rr); }
     catch (e) { out = ''; }
-    const d = parseLogReport(out);
+    let d = parseLogReport(out);
+    /* Owner 17.12: a live capture's read came back unusable through ksu.spawn; one plain ksu.exec read before giving up. */
+    if (!d.ok && d.error !== 'no_capture' && !(rr && rr.stderr === 'bridge deadline') && typeof ksu !== 'undefined') {
+      try { const r2 = await run(dgCmd, 'digest'); const d2 = parseLogReport(runText(r2)); if (d2.ok || d2.error === 'no_capture' || !out) { rr = r2; out = runText(r2); d = d2; } } catch (e) { /* keep the first answer */ }
+    }
     if (d.ok) logReportCacheSet(out);
     else if (d.error === 'no_capture') logReportCacheClear();
     if (!_rpOpen) return; // cache a finished read, but never repaint a page the user left
@@ -32272,7 +32283,7 @@ async function asbLogReportLoad() {
     }
     if (!d.ok) {
       if (cached) status.textContent = T('lr_cached_failed', 'Could not refresh · the snapshot from %s is shown').replace('%s', deviceInfoStamp(cache.t));
-      else { status.textContent = ''; body.textContent = ''; body.appendChild(logReportNote(T('lr_failed', 'Could not read the log data.'), true)); }
+      else { status.textContent = ''; body.textContent = ''; body.appendChild(logReportNote(T('lr_failed', 'Could not read the log data.'), true)); body.appendChild(logReportNote(logReportWhy(rr, out, d))); }
       asbUiFrame.request(asbFitPages); return;
     }
     await logReportRender(d, { progressive: true });
@@ -34072,7 +34083,8 @@ async function logReportEpochOpen(id) {
     let d = await rd('ASB_LK_DIGEST_NO_HISTORY=1 sh ' + MD + "/tools/logkit/asb_fullday_digest.sh '" + dir + "' 2>/dev/null", { kind: 'diag', tag: 'digest', deadline: ASB_BRIDGE_DEADLINE_MS.devinfo });
     if (!d.ok) d = await rd("cat '" + dir + "/epoch_digest.tsv'", { tag: 'digest' });
     if (!_rpOpen || _logReportEpoch !== id) return;
-    if (!d.ok) { _lrRenderSeq++; status.textContent = ''; body.textContent = ''; body.appendChild(logReportNote(T('lr_failed', 'Could not read the log data.'), true)); return; }
+    /* An unreadable epoch falls back to the live view instead of an empty error page. */
+    if (!d.ok) { _lrRenderSeq++; _logReportEpoch = 0; _logReportEpochAuto = false; setTimeout(asbLogReportLoad, 0); return; }
     d.epochView = e;
     await logReportRender(d, { progressive: true });
     status.textContent = logReportT('lr_epoch_status', 'epoch {n} · {from} – {to} · ASB {build}', { n: String(id),

@@ -8609,7 +8609,7 @@ assert h.count('data-i18n="lr_menu"') == 2, 'menu item and page section label ca
 P
 grep -Fq 'onclick="asbLogMenuPick('"'"'report'"'"')"' "$H" || fail "the menu item does not pick report"
 grep -Fq "if (action === 'report') { openReportPage(); return; }" "$H" || fail "the report branch is gone from asbLogMenuPick"
-grep -Fq "runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest', deadline: ASB_BRIDGE_DEADLINE_MS.devinfo })" "$H" || fail "the digest invocation changed"
+grep -Fq "const dgCmd = 'sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null';" "$H" && grep -Fq "runAsync(dgCmd, { kind: 'diag', tag: 'digest', deadline: ASB_BRIDGE_DEADLINE_MS.devinfo })" "$H" || fail "the digest invocation changed"
 grep -Fq 'iclassName' "$H" && fail "typo"
 grep -Fq '#reportPage { z-index: 130;' "$H" || fail "the report page is not a page layer above Config"
 grep -Fq 'id="reportPage"' "$H" || fail "report page markup missing"
@@ -23269,6 +23269,14 @@ for fn in logReportKpiSec logReportBlindNote logReportSettingsSec logReportEpoch
 done
 grep -qF "'ASB_LK_DIGEST_NO_HISTORY=1 sh ' + MD + \"/tools/logkit/asb_fullday_digest.sh '\"" "$H" || fail "a closed epoch is not recounted with the current digest"
 grep -qF "if (!d.ok) d = await rd(\"cat '\" + dir + \"/epoch_digest.tsv'\"" "$H" || fail "a failed recount does not fall back to the digest kept at epoch close (17.12)"
+# Owner 17.12 (live capture, "Could not read the log data"): one ksu.exec re-read, the reason under the
+# error, and an unreadable epoch falls back to the live view.
+grep -qF "const r2 = await run(dgCmd, 'digest')" "$H" || fail "a failed spawn read is not read again through ksu.exec"
+grep -qF "body.appendChild(logReportNote(logReportWhy(rr, out, d)))" "$H" || fail "the failed read does not say what came back"
+grep -qF "_logReportEpoch = 0; _logReportEpochAuto = false; setTimeout(asbLogReportLoad, 0); return;" "$H" || fail "an unreadable epoch does not fall back to the live view"
+node -e "eval(require('fs').readFileSync('$H','utf8').match(/function logReportWhy\([\s\S]*?\n}/)[0]);
+const w=logReportWhy({errno:0,stdout:'',stderr:''},'',{error:'empty'}); if(w!=='(rc=0 · 0 B · empty)')throw Error(w);
+const x=logReportWhy({errno:1,stdout:'',stderr:'bridge error'},'zzz\tq',{error:''}); if(x!=='(rc=1 · 5 B · zzz\tq)')throw Error(x);" || fail "logReportWhy"
 grep -qF "runtime/asb_debug_support.sh goal ' + g" "$H" || fail "the goal buttons do not call the goal action"
 for l in ar de en es fr hy id it pt ru tr uk zh; do
   for k in lr_sec_kpi lr_kpin_night lr_kpin_bt lr_kpi_u_pctph lr_kpi_q_short lr_blind lr_sec_settings lr_epoch_n lr_goal lr_next_night lr_sec_tev lr_sec_timeline lr_summary_copy lr_kpi_now lr_reccost lr_phys_warn; do
