@@ -16721,7 +16721,7 @@ rm -f "$T/idle" "$T/siminfo" "$T/phone" "$T/location" "$T/gps.conf"
 out="$(sh "$ROOT/runtime/asb_infirmary_probe.sh" show)"
 [ "$(v push_symptom)" = unknown ] && [ "$(v calls_symptom)" = unknown ] && [ "$(v gnss_symptom)" = unknown ] && [ "$(v gnss_xtra_ca_path)" = unset ] || fail "unreadable: $out"
 grep -qE '(^|[^_])(settings put|cmd phone set|deviceidle (whitelist|sys-whitelist) \+|setprop|resetprop)' "$ROOT/runtime/asb_infirmary_probe.sh" && fail 'the probe writes'
-grep -q 'SEC "3a. ONEPLUS SYMPTOMS' "$ROOT/tools/asb_diag.sh" && grep -q 'runtime/asb_infirmary_probe.sh" show' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag section 3a missing'
+grep -q 'SEC "3a. DEVICE SYMPTOMS' "$ROOT/tools/asb_diag.sh" && grep -q 'runtime/asb_infirmary_probe.sh" show' "$ROOT/tools/asb_diag.sh" || fail 'asbdiag section 3a missing'
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail 'asbdiag copy differs'
 echo 'PASS infirmary probe (plan 4 stage 1): push Doze class + bucket + FCMFix, 2G per inserted slot + IMS, XTRA CA path + PSDS + TTFF; unknown when unreadable; no identifiers or positions; read-only; asbdiag section 3a'
 )
@@ -24101,6 +24101,48 @@ echo ltpo_video=0 > "$T/mod/config/governor.conf"; sh "$V" reconcile
 grep -q '^      \[ -n "$_mc" \] || _mc="$(_modes)"$' "$ROOT/runtime/asb_ltpo_video.sh" || f "an empty first panel-mode read is never retried"
 [ "$fail" = 0 ] && echo "PASS ltpo video covered: touch idle with no mode below its rate keeps the watcher out; a lower mode or no touch idle starts it; one dumpsys display per run"
 exit "$fail"
+)
+
+t_capabilities_telephony() (
+# Multi-device: a Wi-Fi-only tablet (no telephony feature file, or ro.radio.noril) hides the
+# mobile-network settings through the passport; a phone keeps them; the manifest names form/ROM.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/asb_tel.XXXXXX")"
+trap 'rm -rf "$T"' EXIT HUP INT TERM
+fail() { echo "FAIL capabilities telephony: $*" >&2; exit 1; }
+mkdir -p "$T/bin" "$T/phone/vendor/etc/permissions" "$T/tab/vendor/etc/permissions" "$T/st"
+true > "$T/phone/vendor/etc/permissions/android.hardware.telephony.gsm.xml"
+true > "$T/tab/vendor/etc/permissions/android.hardware.wifi.xml"
+cat > "$T/bin/getprop" <<'SH'
+#!/bin/sh
+case "$1" in
+  ro.radio.noril) echo "${FAKE_NORIL:-}" ;;
+  ro.build.characteristics) echo "${FAKE_CHAR:-default}" ;;
+  ro.build.version.oplusrom) echo "${FAKE_OPLUS:-}" ;;
+  ro.product.manufacturer) echo "${FAKE_MAN:-}" ;;
+esac
+SH
+chmod +x "$T/bin/getprop"
+C="$ROOT/runtime/asb_capabilities.sh"
+r="$(PATH="$T/bin:$PATH" ASB_CAP_ROOT="$T/phone" sh "$C" telephony)"; [ "$r" = 'ok|modem' ] || fail "phone: $r"
+r="$(PATH="$T/bin:$PATH" ASB_CAP_ROOT="$T/tab" sh "$C" telephony)"; [ "$r" = 'absent|no_modem' ] || fail "tablet: $r"
+r="$(PATH="$T/bin:$PATH" FAKE_NORIL=yes ASB_CAP_ROOT="$T/phone" sh "$C" telephony)"; [ "$r" = 'absent|no_modem' ] || fail "noril: $r"
+PATH="$T/bin:$PATH" FAKE_CHAR=tablet FAKE_MAN=Google ASB_CAP_ROOT="$T/tab" ASB_CAP_STATE="$T/st" sh "$C" probe >/dev/null
+grep -qx 'telephony=0' "$T/st/capabilities.env" || fail 'manifest telephony'
+grep -qx 'form_factor=tablet' "$T/st/capabilities.env" || fail 'manifest form'
+grep -qx 'rom_family=pixel' "$T/st/capabilities.env" || fail 'manifest pixel'
+PATH="$T/bin:$PATH" FAKE_OPLUS=V17 FAKE_MAN=realme ASB_CAP_ROOT="$T/phone" ASB_CAP_STATE="$T/st" sh "$C" probe >/dev/null
+grep -qx 'rom_family=oplus' "$T/st/capabilities.env" || fail 'manifest oplus'
+grep -qx 'form_factor=phone' "$T/st/capabilities.env" || fail 'manifest phone'
+grep -q '^telephony|radio_policy_enable,.*net_calls_2g,.*|net|cmd:asb_capabilities.sh telephony|' "$ROOT/runtime/asb_tweak_passport.tsv" || fail 'passport row'
+grep -q "telephony: { g:'net', k:\['radio_policy_enable'" "$ROOT/webroot/index.html" || fail 'WebUI TWEAK_PROBE'
+# ColorOS-only keys: OxygenOS without the oplusrom prop still counts by maker; a Pixel does not.
+r="$(PATH="$T/bin:$PATH" FAKE_MAN=OnePlus sh "$C" oplus)"; [ "$r" = 'ok|coloros' ] || fail "oneplus: $r"
+r="$(PATH="$T/bin:$PATH" FAKE_OPLUS=V17 FAKE_MAN=OPPO sh "$C" oplus)"; [ "$r" = 'ok|coloros' ] || fail "oppo: $r"
+r="$(PATH="$T/bin:$PATH" FAKE_MAN=Google sh "$C" oplus)"; [ "$r" = 'absent|not_coloros' ] || fail "pixel: $r"
+grep -q '^coloros_feel|feel_gesture_mistouch,feel_game_memc,feel_dc_dimming|feel|cmd:asb_capabilities.sh oplus|' "$ROOT/runtime/asb_tweak_passport.tsv" || fail 'coloros passport row'
+echo "PASS capabilities telephony: modem from telephony feature files (noril wins), tablet hides mobile settings via the passport, manifest names form factor and ROM family, ColorOS-only cards hidden off ColorOS"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

@@ -6122,7 +6122,7 @@
   "camx_la_ba_none": "measure once before and once after compiling",
   "camx_t_applying": " · applying to the camera…",
   "uis_title": "Screen size & text",
-  "x4_reason_absent": "this phone does not have it",
+  "x4_reason_absent": "this device does not have it",
   "x4_reason_rejected": "the phone did not keep a test value",
   "x4_reason_restore_failed": "the test value could not be removed again",
   "x4_reason_error": "the check could not run",

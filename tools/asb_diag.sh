@@ -3420,7 +3420,7 @@ done
 # Plan 4 stage 1 (owner 04.12): the symptoms behind three candidate Infirmary fixes, read-only,
 # so field logs show who has which before anything is changed. No identifiers: Doze classes,
 # 2G allowance per inserted slot, IMS yes/no, XTRA CA path and the TTFF numbers only.
-SEC "3a. ONEPLUS SYMPTOMS  (push delivery, calls without 3G, GPS fix - diagnosis only)"
+SEC "3a. DEVICE SYMPTOMS  (push delivery, calls without 3G, GPS fix - diagnosis only)"
 _ip="$(sh "$MODDIR/runtime/asb_infirmary_probe.sh" show 2>/dev/null)"
 _iv() { printf '%s\n' "$_ip" | sed -n "s/^$1=//p" | head -n 1; }
 if [ -z "$_ip" ]; then
