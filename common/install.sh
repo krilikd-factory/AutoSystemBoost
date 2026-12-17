@@ -427,7 +427,7 @@ asb_end_banner() {
   _asb_sv="$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -1)"
   _asb_sp="$(cat "$MODPATH/current_profile" 2>/dev/null)"
   case "$_asb_sp" in none|'') _asb_sp="" ;; esac
-  ui_print "      ${ASB_DEVICE_NAME:-OnePlus}${_asb_sv:+  ·  ${_asb_sv}}${_asb_sp:+  ·  ${ASB_SUM_PROFILE:-profile}: ${_asb_sp}}"
+  ui_print "      ${ASB_DEVICE_NAME:-${ASB_BRAND:-Android}}${_asb_sv:+  ·  ${_asb_sv}}${_asb_sp:+  ·  ${ASB_SUM_PROFILE:-profile}: ${_asb_sp}}"
   # Install time, measured from the first line of customize.sh (whole seconds, rounded).
   if [ -n "${ASB_INSTALL_T0:-}" ] && asb_uptime_cs; then
     _asb_el=$(((_asb_up_cs - ASB_INSTALL_T0 + 50) / 100))
@@ -779,6 +779,16 @@ asb_detect_compat() {
   ASB_IS_OP12=false
 
   echo "$ASB_MANUFACTURER_L $ASB_MODEL_L $ASB_DEVICE_L $ASB_FP_L" | grep -Eqi '(oneplus|oplus)' && ASB_IS_ONEPLUS=true
+  # OPPO and realme run the same ColorOS / realme UI stack (ro.build.version.oplusrom) and get the
+  # same device-native overlay path, behind the same 1-strike boot fuse as a non-reference OnePlus.
+  ASB_IS_OPLUS="$ASB_IS_ONEPLUS"
+  if [ -n "$(asb_prop_first ro.build.version.oplusrom)" ] || echo "$ASB_MANUFACTURER_L" | grep -Eqi '^(oppo|realme)'; then
+    ASB_IS_OPLUS=true
+  fi
+  case "$ASB_MANUFACTURER_L" in
+    oneplus*) ASB_BRAND=OnePlus ;; oppo*) ASB_BRAND=OPPO ;; realme*) ASB_BRAND=realme ;; google*) ASB_BRAND=Google ;;
+    *) ASB_BRAND="${ASB_MANUFACTURER_RAW:-}"; [ "$ASB_IS_ONEPLUS" = true ] && ASB_BRAND=OnePlus ;;
+  esac
 
 # Feature flags, at verified top level - every device, no exceptions.
 #
@@ -969,12 +979,12 @@ asb_identify_device() {
       ASB_SOC_NAME="$_dsn ($_dsm)"; ASB_SOC_CLASS="$_dsk"
     fi
   fi
-  # 3) Generic OnePlus by SoC, then bare model code, then a safe default.
+  # 3) Brand by SoC, then bare model code, then a safe default.
   if [ -z "$ASB_DEVICE_NAME" ] && [ -n "$ASB_SOC_NAME" ]; then
-    ASB_DEVICE_NAME="OnePlus (${ASB_SOC_NAME})"
+    ASB_DEVICE_NAME="${ASB_BRAND:-Android} (${ASB_SOC_NAME})"
   fi
   [ -z "$ASB_DEVICE_NAME" ] && [ -n "$ASB_MODEL_RAW" ] && ASB_DEVICE_NAME="$ASB_MANUFACTURER_RAW $ASB_MODEL_RAW"
-  [ -z "$ASB_DEVICE_NAME" ] && ASB_DEVICE_NAME="OnePlus device"
+  [ -z "$ASB_DEVICE_NAME" ] && ASB_DEVICE_NAME="${ASB_BRAND:-Android} device"
   asb_detail "device: ${ASB_DEVICE_NAME}${ASB_MODEL_RAW:+ (${ASB_MODEL_RAW})}${ASB_DEVICE_CODENAME:+, codename ${ASB_DEVICE_CODENAME}}${ASB_DEVICE_FORM:+, ${ASB_DEVICE_FORM}}"
   [ -n "$ASB_SOC_NAME" ] && asb_detail "chip: ${ASB_SOC_NAME}, class ${ASB_SOC_CLASS:-unknown}"
   # 14.12 (group): camera crashes on a 13R across four builds; the OP12-platform camera mirror
@@ -2549,7 +2559,7 @@ asb_prune_non_op15_vendor_overlays() {
   ui_print " "
   ui_print "${SEPARATOR}"
   ui_print "[*] Compatibility mode enabled"
-  ui_print "[*] ${ASB_DEVICE_NAME} — not the OP15 reference model"
+  ui_print "[*] ${ASB_DEVICE_NAME} — tuned from this device's own stock files"
   ui_print "[*] Keeping script/prop tweaks, pruning reference (OP15) vendor overlays that do not fit this model"
 
   # Start conservative on hardware nobody has measured.
@@ -3868,11 +3878,11 @@ elif [ "$ASB_IS_OP12" = "true" ]; then
   asb_apply_device_native_tuning "${ASB_DEVICE_NAME:-OnePlus} (pineapple / cliffs)" "OnePlus12"
 else
   asb_prune_non_op15_vendor_overlays
-  if [ "$ASB_IS_ONEPLUS" = "true" ]; then
+  if [ "$ASB_IS_OPLUS" = "true" ]; then
     if [ -f /data/adb/asb/vendor_overlay_blocked ] && [ ! -f /data/adb/asb/vendor_overlay_retry_done ]; then
       rm -f /data/adb/asb/vendor_overlay_blocked 2>/dev/null
       true > /data/adb/asb/vendor_overlay_retry_done 2>/dev/null
-      ui_print "[*] Non-reference OnePlus: retrying the device overlay once with the odm-safe generator"
+      ui_print "[*] ${ASB_BRAND:-ColorOS}: retrying the device overlay once with the odm-safe generator"
     fi
     if [ -f /data/adb/asb/vendor_overlay_blocked ]; then
       ui_print "      • ${ASB_I_OVERLAY_FUSED:-a previous device overlay did not boot on this phone - staying with the governor only}"
@@ -3889,11 +3899,11 @@ else
       echo generic > "$MODPATH/overlay_device_class" 2>/dev/null
       # Before the audio stage, which queues the effects-config bind (fix146).
       asb_reset_odm_binds
-      asb_apply_device_native_tuning "$ASB_DEVICE_NAME" "OnePlus"
+      asb_apply_device_native_tuning "$ASB_DEVICE_NAME" "${ASB_BRAND:-OnePlus}"
       rm -rf "$MODPATH/system/odm" "$MODPATH/system/my_product" 2>/dev/null || true
       asb_detail "preparing odm runtime binds"
       asb_generate_odm_binds
-      ui_print "[*] Non-reference OnePlus: device-native patched overlay, guarded by a 1-strike boot fuse"
+      ui_print "[*] ${ASB_BRAND:-ColorOS}: device-native patched overlay, guarded by a 1-strike boot fuse"
     fi
   fi
 fi
@@ -4437,7 +4447,7 @@ if [ "$_asb_audio_ref" != "1" ]; then
   if [ -n "$_asb_ref_skus" ]; then
     asb_sec_line audio "      • Reference match without native audio stock (platform sibling) - structural audio/BT XML patches skipped; mixer/codec/GPS/Wi-Fi tuning stays on"
   else
-    asb_sec_line audio "      • Non-reference OnePlus: structural audio/BT XML patches skipped; mixer/codec/GPS/Wi-Fi tuning stays on"
+    asb_sec_line audio "      • ${ASB_BRAND:-ColorOS} (non-reference): structural audio/BT XML patches skipped; mixer/codec/GPS/Wi-Fi tuning stays on"
   fi
 fi
 
@@ -5154,7 +5164,9 @@ EOF
 {
   "model_code": "$ASB_WEB_MODEL_CODE",
   "name_code": "$ASB_WEB_NAME_CODE",
-  "soc_code": "$ASB_WEB_SOC_CODE"
+  "soc_code": "$ASB_WEB_SOC_CODE",
+  "name": "$(printf '%s' "${ASB_DEVICE_NAME:-}" | tr -d '"\\' | cut -c1-79)",
+  "soc_name": "$(printf '%s' "${ASB_SOC_NAME:-}" | tr -d '"\\' | cut -c1-79)"
 }
 EOF
 

@@ -4126,7 +4126,7 @@ boot_v; run FP1
 queued /odm/etc/mixer_paths.xml || f "/odm as a link: the bind in front was not recognised and the mixer was dropped"
 
 # 6. Wiring: the reset runs before the audio stage of the non-reference path.
-awk '/asb_reset_odm_binds$/ { r = NR } /asb_apply_device_native_tuning "\$ASB_DEVICE_NAME" "OnePlus"/ { if (!a) a = NR } END { exit !(r && a && r < a) }' "$I" \
+awk '/asb_reset_odm_binds$/ { r = NR } /asb_apply_device_native_tuning "\$ASB_DEVICE_NAME" "\$\{ASB_BRAND:-OnePlus\}"/ { if (!a) a = NR } END { exit !(r && a && r < a) }' "$I" \
   || f "asb_reset_odm_binds is not called before the non-reference audio stage"
 sed -n '/^asb_generate_odm_binds() {/,/^}/p' "$I" | grep 'rm -rf "\$_ob_root"' >/dev/null && f "the generator still wipes the payload directory"
 sed -n '/^asb_generate_odm_binds() {/,/^}/p' "$I" | grep '/odm/etc/audio_effects_config.xml \\' >/dev/null && f "the generator still writes the effects config"

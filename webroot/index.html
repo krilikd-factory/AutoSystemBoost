@@ -7736,7 +7736,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="logo-inner"><span class="logo-glyph" aria-hidden="true"><svg class="asb-ufo-art" viewBox="0 0 96 72" focusable="false"><use href="#asbUfoArt"></use></svg></span></div>
     </div>
     <div class="app-name">AutoSystemBoost</div>
-    <div class="device-line" id="deviceLine">OnePlus · —</div>
+    <div class="device-line" id="deviceLine">—</div>
     <div class="badges">
       <div class="hdr-cap hdr-info">
       <button class="badge badge-a" id="socBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
@@ -7907,7 +7907,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="logo-inner"><span class="logo-glyph" aria-hidden="true"><svg class="asb-ufo-art" viewBox="0 0 96 72" focusable="false"><use href="#asbUfoArt"></use></svg></span></div>
     </div>
     <div class="app-name">AutoSystemBoost</div>
-    <div class="device-line" id="liveDeviceLine">OnePlus Device · Qualcomm Snapdragon</div>
+    <div class="device-line" id="liveDeviceLine">—</div>
     <div class="badges">
       <div class="hdr-cap hdr-info">
       <button class="badge badge-a" id="liveSocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
@@ -8115,7 +8115,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="logo-inner"><span class="logo-glyph" aria-hidden="true"><svg class="asb-ufo-art" viewBox="0 0 96 72" focusable="false"><use href="#asbUfoArt"></use></svg></span></div>
     </div>
     <div class="app-name">AutoSystemBoost</div>
-    <div class="device-line" id="cfgDeviceLine">OnePlus Device &middot; Qualcomm Snapdragon</div>
+    <div class="device-line" id="cfgDeviceLine">—</div>
     <div class="badges">
       <div class="hdr-cap hdr-info">
       <button class="badge badge-a" id="cfgSocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
@@ -8265,7 +8265,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="logo-inner"><span class="logo-glyph" aria-hidden="true"><svg class="asb-ufo-art" viewBox="0 0 96 72" focusable="false"><use href="#asbUfoArt"></use></svg></span></div>
     </div>
     <div class="app-name">AutoSystemBoost</div>
-    <div class="device-line" id="rpDeviceLine">OnePlus Device &middot; Qualcomm Snapdragon</div>
+    <div class="device-line" id="rpDeviceLine">—</div>
     <div class="badges">
       <div class="hdr-cap hdr-info">
       <button class="badge badge-a" id="rpSocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
@@ -8355,7 +8355,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
         <div class="logo-inner"><span class="logo-glyph" aria-hidden="true"><svg class="asb-ufo-art" viewBox="0 0 96 72" focusable="false"><use href="#asbUfoArt"></use></svg></span></div>
       </div>
       <div class="app-name">AutoSystemBoost</div>
-      <div class="device-line" id="devDeviceLine">OnePlus Device &middot; Qualcomm Snapdragon</div>
+      <div class="device-line" id="devDeviceLine">—</div>
       <div class="badges">
         <div class="hdr-cap hdr-info">
           <button class="badge badge-a" id="devSocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
@@ -8416,7 +8416,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
         <div class="logo-inner"><span class="logo-glyph" aria-hidden="true"><svg class="asb-ufo-art" viewBox="0 0 96 72" focusable="false"><use href="#asbUfoArt"></use></svg></span></div>
       </div>
       <div class="app-name">AutoSystemBoost</div>
-      <div class="device-line" id="zyDeviceLine">OnePlus Device &middot; Qualcomm Snapdragon</div>
+      <div class="device-line" id="zyDeviceLine">—</div>
       <div class="badges">
         <div class="hdr-cap hdr-info">
           <button class="badge badge-a" id="zySocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
@@ -9474,7 +9474,7 @@ const SOC_MAP = {
   "SM7550":"Snapdragon 7 Gen 3","SM7435":"Snapdragon 7s Gen 3"
 };
 
-function prettyModel(code, alias) {
+function prettyModel(code, alias, name) {
   const c = (code||'').trim().toUpperCase();
   const a = (alias||'').trim().toUpperCase();
   if (MODEL_MAP[c]) return MODEL_MAP[c];
@@ -9498,12 +9498,15 @@ function prettyModel(code, alias) {
   if (/OPEN/.test(s))                  return 'OnePlus Open';
   if (/NORD\s*4/.test(s))              return 'OnePlus Nord 4';
   if (/NORD\s*3/.test(s))              return 'OnePlus Nord 3';
-  return c || a || 'OnePlus Device';
+  /* Other brands (OPPO, realme, Pixel): the installer's resolved retail name. */
+  const n = typeof name === 'string' && name.length < 80 ? name.trim() : '';
+  return n || c || a || 'Android device';
 }
 
-function prettySoc(code) {
+function prettySoc(code, name) {
   const c = (code||'').trim().toUpperCase();
-  return SOC_MAP[c] || c || 'Qualcomm Snapdragon';
+  const n = typeof name === 'string' && name.length < 80 ? name.trim() : '';
+  return SOC_MAP[c] || n || c || 'SoC';
 }
 
 /* fix328/fix350: the static header contains no pretend model while the local JSON is in flight.
@@ -9544,8 +9547,8 @@ async function loadDeviceInfo() {
       const r = await fetch('device_info.json?ts=' + Date.now());
       if (!r.ok) return;
       const d = await r.json();
-      const model = prettyModel(d.model_code||'', d.name_code||'');
-      const soc   = prettySoc(d.soc_code||'');
+      const model = prettyModel(d.model_code||'', d.name_code||'', d.name);
+      const soc   = prettySoc(d.soc_code||'', d.soc_name);
       const chip  = (d.soc_code||'').trim().toUpperCase() || 'DEVICE';
       deviceHeaderPaint(model, soc, chip);
       try { localStorage.setItem(DEVICE_HEADER_CACHE_KEY, JSON.stringify({ t:Date.now(), model:model, soc:soc, chip:chip })); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
@@ -12530,7 +12533,7 @@ const LVI_TEXT = {
   fsm: ['lvi_fsm', 'What ASB thinks the phone is doing: DEEP_IDLE - asleep with the screen off, LIGHT_IDLE - screen on with nothing to do, MODERATE - ordinary use, HEAVY - an app launch or a heavy page, SUSTAINED - long heavy work with heat, GAMING - a game. Each state has its own frequency ceilings.'],
   gpu: ['lvi_gpu', 'How busy the graphics processor is, as a share of time. Scrolling and video sit around 5-30%, games at 50-100%. A game state is entered only when the load stays high, not on a single spike. The small figure is the clock: a high share at the lowest clock - this page drawing itself, for example - is light work, and the colour follows busy share × clock.'],
   headroom: ['lvi_headroom', 'How much of the CPU hardware maximum the current ceilings allow, on the most limited cluster. 100% means nothing holds the CPU back. A low figure on a cool phone is a profile or vendor limit, not heat.'],
-  capsrc: ['lvi_capsrc', 'Who set the CPU frequency ceiling right now: “ASB” - the profile and Smart; “Vendor” - the OnePlus thermal or performance service; “Thermal” - a thermal overlay; “Shell” - the profile script, for a few seconds after a switch until the governor takes over again. When the vendor holds a lower ceiling ASB leaves it alone rather than fighting it. “Vendor ↑” - the vendor briefly raised the ceiling above ASB’s (a launch or touch boost); that is not a limit and is not counted as one.'],
+  capsrc: ['lvi_capsrc', 'Who set the CPU frequency ceiling right now: “ASB” - the profile and Smart; “Vendor” - the vendor thermal or performance service; “Thermal” - a thermal overlay; “Shell” - the profile script, for a few seconds after a switch until the governor takes over again. When the vendor holds a lower ceiling ASB leaves it alone rather than fighting it. “Vendor ↑” - the vendor briefly raised the ceiling above ASB’s (a launch or touch boost); that is not a limit and is not counted as one.'],
   clamps: ['lvi_clamps', 'How often the vendor service pushed the ceiling below what ASB asked for: in the last hour, and since ASB started. A few an hour is normal; dozens mean a hot phone or an aggressive vendor mode.'],
   learner: ['lvi_learner', 'How many stretches of use (“{ses}” on the tile) Smart has learned from, across all twelve slots. Every 20 minutes of use and every night adds one. The more there are, the more Smart decides from measurements of your phone instead of defaults.'],
   /* fix189: the same tile on Battery, Balanced and Performance counts that profile's own
@@ -12544,7 +12547,7 @@ const LVI_TEXT = {
   slotheat: ['lvi_slotheat', 'Not the temperature now - how warm this slot usually runs. Smart remembers the CPU peak of every stretch of use in each slot and compares this slot with the phone’s own norm, the middle of all its slots: “{hcool}”, “{hnorm}” or “{hwarm}”. A slot that usually runs warm gets slightly gentler ceilings in advance, before the phone heats up; one that runs cool gets a little headroom back.'],
   trend: ['lvi_trend', 'Where the phone’s temperature is heading: “{up}”, “{fl}” or “{dn}”. A warming trend makes Smart back off before a hard thermal limit is reached; cooling gives the headroom back. Right after a profile switch the trend stays muted for two minutes, so a stale reading cannot steer the new profile.'],
   lpm: ['lvi_lpm', 'The modem’s power mode, read from the governor’s own state file: “{lnormal}” follows the profile; “{lsave}” lets the radio idle with stretched keepalives (screen off or the {bat} profile); “{lfast}” keeps latency low for games and downloads; “{lnight}” stretches idling further inside the night window Smart learned from your routine.'],
-  cpuceil: ['lvi_cpuceil', 'How much of the hardware maximum the ROM lets the CPU reach right now, on the most limited cluster. In Stock ASB sets no ceilings, so anything under 100% here comes from the OnePlus thermal or performance service.'],
+  cpuceil: ['lvi_cpuceil', 'How much of the hardware maximum the ROM lets the CPU reach right now, on the most limited cluster. In Stock ASB sets no ceilings, so anything under 100% here comes from the vendor thermal or performance service.'],
   gpuclk: ['lvi_gpuclk', 'The graphics clock at this moment. It drops to the minimum when nothing is drawn and climbs with load; in Stock ASB does not touch it.'],
   battemp: ['lvi_battemp', 'Battery temperature. Above about 40 °C charging slows down and the battery ages faster; above about 45 °C the system limits performance to protect it.'],
   zram: ['lvi_zram', 'Compressed memory (zRAM) in use. Android packs apps you have not used for a while here instead of closing them. Several GB is normal with many apps open; it costs CPU time only when an app is unpacked again.'],
@@ -13672,7 +13675,11 @@ const TWEAK_PROBE = {
   statusbar_icons: { g:'iface', k:['ui_statusbar_icons'] },
   own_tweaks: { g:'infirmary', k:[] },
   app_card: { g:'zygisk', k:[] },
-  mem_profile: { g:'ui', k:[] }
+  mem_profile: { g:'ui', k:[] },
+  telephony: { g:'net', k:['radio_policy_enable', 'night_modem_idle', 'net_screen_off_lte', 'net_lte_light', 'net_calls_2g', 'net_congestion_mobile', 'net_qdisc_mobile'] },
+  coloros_feel: { g:'feel', k:['feel_gesture_mistouch','feel_game_memc','feel_dc_dimming'] },
+  coloros_athena: { g:'ui', k:['athena_service'] },
+  coloros_push: { g:'infirmary', k:['heytap_mcs'] }
 };
 const TWEAK_TITLE = { ui_scale:'uis_title', refresh_rate:'rr_title', line_check:'lc_title', conn_passport:'cp_title', battery_passport:'bp_title', own_tweaks:'ot_title', app_card:'ac_title', mem_profile:'mp_title' };
 const ANIM_SPLIT_KEYS = ['anim_window', 'anim_transition', 'anim_animator'];
@@ -13732,7 +13739,7 @@ function tweakName(id) {
 function tweakReasonText(id) {
   const r = _tweakProbe.rows[id] || { state:'unprobed', reason:'' };
   const s = r.state;
-  const t = s === 'absent' ? T('x4_reason_absent', 'this phone does not have it')
+  const t = s === 'absent' ? T('x4_reason_absent', 'this device does not have it')
     : (s === 'rejected' || s === 'mismatch') ? T('x4_reason_rejected', 'the phone did not keep a test value')
     : s === 'restore_failed' ? T('x4_reason_restore_failed', 'the test value could not be removed again')
     : s === 'error' ? T('x4_reason_error', 'the check could not run')

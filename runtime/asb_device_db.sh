@@ -159,6 +159,13 @@ asb_db_soc() {
     mt6899*|mt6897*|mt6896*|mt6895*) _dsk=upper_mid ;;
     mt6886*|mt6878*|mt6877*) _dsk=mid ;;
     mt6855*|mt6835*|mt6833*) _dsk=entry ;;
+    # Tensor: names only. Class stays unknown so a Pixel keeps the conservative generic tier until a Pixel log shows the limits fit.
+    gs101*) _dsn="Google Tensor"; _dsk=unknown ;;
+    gs201*) _dsn="Google Tensor G2"; _dsk=unknown ;;
+    zumapro*) _dsn="Google Tensor G4"; _dsk=unknown ;;
+    zuma*) _dsn="Google Tensor G3"; _dsk=unknown ;;
+    laguna*) _dsn="Google Tensor G5"; _dsk=unknown ;;
+    tensor*) _dsn="Google Tensor$(printf '%s' "${_dsi#tensor}" | tr 'g' 'G')"; _dsk=unknown ;;
     sm[0-9]*|sdm[0-9]*) _dsk=unknown ;;
     mt[0-9]*) _dsk=unknown ;;
     *) return 1 ;;
@@ -166,6 +173,7 @@ asb_db_soc() {
   _dsm="$(printf '%s' "$_dsi" | tr 'a-z' 'A-Z')"
   case "$_dsi" in
     mt*) _dsv=MediaTek ;;
+    gs*|zuma*|laguna*|tensor*) _dsv=Google ;;
     *) _dsv=Qualcomm ;;
   esac
   [ -n "$_dsn" ] || _dsn="$_dsv $_dsm"

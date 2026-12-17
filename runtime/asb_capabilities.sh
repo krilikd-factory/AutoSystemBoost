@@ -13,6 +13,22 @@ OUT="${ASB_CAP_MANIFEST:-$STATE/capabilities.env}"
 _die() { echo "asb_capabilities: $*" >&2; exit 1; }
 _num_or_zero() { case "$1" in ''|*[!0-9-]*) echo 0 ;; *) echo "$1" ;; esac; }
 
+# A modem is declared by a telephony feature file; Wi-Fi-only tablets (OnePlus Pad, OPPO Pad,
+# Pixel Tablet) ship none. Readable from post-fs-data, unlike pm.
+# ColorOS / OxygenOS / realme UI: their own Settings keys and packages exist only there.
+_oplus() {
+  [ -n "$(getprop ro.build.version.oplusrom 2>/dev/null)" ] && { echo 1; return; }
+  case "$(getprop ro.product.manufacturer 2>/dev/null | tr 'A-Z' 'a-z')" in oneplus*|oppo*|realme*) echo 1 ;; *) echo 0 ;; esac
+}
+
+_telephony() {
+  case "$(getprop ro.radio.noril 2>/dev/null)" in yes|true|1) echo 0; return ;; esac
+  for _t in vendor odm system product system_ext my_product; do
+    for _f in "${ASB_CAP_ROOT:-}/$_t/etc/permissions"/android.hardware.telephony*.xml; do [ -f "$_f" ] && { echo 1; return; }; done
+  done
+  echo 0
+}
+
 _probe() {
   mkdir -p "$STATE" 2>/dev/null || _die "cannot create state directory"
   _tmp="$OUT.tmp.$$"
@@ -138,6 +154,10 @@ _probe() {
     echo "dsp_soundfx=$_dsp"
     echo "audio_sku_dir=${_audio_sku:-none}"
     echo "board_platform=${_plat:-unknown}"
+    echo "telephony=$(_telephony)"
+    case "$(getprop ro.build.characteristics 2>/dev/null)" in *tablet*) echo "form_factor=tablet" ;; *) echo "form_factor=phone" ;; esac
+    if [ "$(_oplus)" = 1 ]; then echo "rom_family=oplus"
+    else case "$(getprop ro.product.manufacturer 2>/dev/null | tr 'A-Z' 'a-z')" in google) echo "rom_family=pixel" ;; *) echo "rom_family=other" ;; esac; fi
   } > "$_tmp" || { rm -f "$_tmp"; _die "cannot write manifest"; }
   chmod 0644 "$_tmp" 2>/dev/null || true
   mv -f "$_tmp" "$OUT" || _die "cannot replace manifest"
@@ -146,6 +166,8 @@ _probe() {
 
 case "${1:-probe}" in
   probe) _probe ;;
+  telephony) [ "$(_telephony)" = 1 ] && echo 'ok|modem' || echo 'absent|no_modem' ;;
+  oplus) [ "$(_oplus)" = 1 ] && echo 'ok|coloros' || echo 'absent|not_coloros' ;;
   show) [ -r "$OUT" ] || _die "manifest unavailable; run probe"; cat "$OUT" ;;
-  *) _die "usage: $0 [probe|show]" ;;
+  *) _die "usage: $0 [probe|show|telephony|oplus]" ;;
 esac
