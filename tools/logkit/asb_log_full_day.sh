@@ -1294,6 +1294,9 @@ lk_emit_mobile_traffic_context() {
   if [ -s "$_ns_file" ] && [ -s "$LK_OUT_DIR/phase_ledger.tsv" ]; then
     echo "===== SCREEN-OFF TRAFFIC BY APP ====="
     echo "per screen-off phase >=10 min; the measured figure is exact, the per-app list comes from 2h buckets"
+    # 17.12: heavy collectors skip screen-off, so a morning report can come before the first
+    # hourly dump - the start one has no night buckets and the section printed nothing.
+    [ "$_ns_file" = "$LK_OUT_DIR/netstats_uid_start.txt" ] && echo "per-app list: only the start dump so far - it appears after the next hourly snapshot (screen on)"
     # 10 minutes, not 30.
     #
     # The 30-minute floor was picked to keep the section quiet, and it went too far: a
@@ -2162,8 +2165,12 @@ lk_emit_full_day_report() {
   # a few seconds of uptime - a capture came back with governor_uptime_s=21, which divides
   # every counter to zero and drops the whole block. The counters reset with the daemon
   # too, so the longest-running snapshot is the one whose numbers are worth reporting.
-  _up=0
-  for _snap in "$LK_OUT_DIR"/snapshot_*.txt "$LK_OUT_DIR/before.txt"; do
+  # 17.12: a report made before the first snapshot took before.txt (82 s of governor uptime) and
+  # printed 133 ms/h for ~1080: the live state joins when it is still this capture's boot.
+  _up=0; _live=""
+  _hb_b="$(grep -m1 '^boot_id=' "$LK_OUT_DIR/recorder_heartbeat.env" 2>/dev/null | cut -d= -f2)"
+  [ -n "$_hb_b" ] && [ "$_hb_b" = "$(tr -d ' \r\n' < "${ASB_LK_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)" ] && _live=/dev/.asb/state
+  for _snap in "$LK_OUT_DIR"/snapshot_*.txt "$LK_OUT_DIR/before.txt" $_live; do
     [ -r "$_snap" ] || continue
     _u="$(grep -m1 '^governor_uptime_s=' "$_snap" 2>/dev/null | cut -d= -f2 | tr -dc '0-9')"
     case "$_u" in ''|*[!0-9]*) continue ;; esac

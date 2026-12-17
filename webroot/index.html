@@ -78,7 +78,7 @@ html[data-asb-theme="light"],html[data-asb-theme="light"] body{background:#f2f4f
   --bg: #000000;
   --surface: rgba(255,255,255,0.04);
   --surface-hover: rgba(255,255,255,0.06);
-  
+
   --accent: #00f0b4;
   --accent-glow: rgba(0,240,180,0.35);
   --accent2: #00d4ff;
@@ -104,21 +104,21 @@ html[data-asb-theme="light"],html[data-asb-theme="light"] body{background:#f2f4f
   --m-charge-a: #2ed573;
   --m-charge-b: #00d4ff;
   --m-charge-hi: #e9fff7;
-  
+
   --perf: #ff1a1a;
   --perf-glow: rgba(255,26,26,0.4);
   --bal: #ffa502;
   --bal-glow: rgba(255,165,2,0.4);
   --bat: #2ed573;
   --bat-glow: rgba(46,213,115,0.4);
-  
+
   --text: #ffffff;
   --text-secondary: rgba(255,255,255,0.55);
   --text-tertiary: rgba(255,255,255,0.3);
-  
+
   --border: rgba(255,255,255,0.07);
   --border-active: rgba(255,255,255,0.15);
-  
+
   --mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
   /* Emoji fonts close the stack so glyphs like the report-section marks always resolve to
    * the colour emoji face instead of tofu - some WebView builds skip fontconfig-style
@@ -694,9 +694,9 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
   50% { transform: scale(1.5); opacity: 0; }
 }
 
-.status-label { 
-  font-size: 12px; 
-  color: var(--text-secondary); 
+.status-label {
+  font-size: 12px;
+  color: var(--text-secondary);
   font-weight: 500;
 }
 
@@ -793,8 +793,8 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
   opacity: 0.5;
 }
 
-.pbtn:active { 
-  transform: scale(0.97); 
+.pbtn:active {
+  transform: scale(0.97);
   transition-duration: 0.1s;
 }
 
@@ -963,7 +963,7 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
 .pbtn.on {
   border-color: var(--c) !important;
   background: linear-gradient(135deg, var(--cg), rgba(20,20,20,0.9)) !important;
-  box-shadow: 
+  box-shadow:
     0 0 0 1px var(--c),
     0 0 25px var(--cg),
     inset 0 1px 1px rgba(255,255,255,0.08);
@@ -998,11 +998,11 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
   transform: scale(1.05);
 }
 
-.pinfo { 
-  flex: 1; 
-  min-width: 0; 
-  position: relative; 
-  z-index: 1; 
+.pinfo {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
 }
@@ -1016,25 +1016,25 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
   line-height: 1;
 }
 
-.pbtn.on .pname { 
-  color: var(--c); 
+.pbtn.on .pname {
+  color: var(--c);
   text-shadow: 0 0 20px var(--cg-strong);
   font-weight: 800;
   letter-spacing: 0.5px;
 }
 
 .pchk {
-  width: 24px; 
-  height: 24px; 
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 2px solid rgba(255,255,255,0.1);
-  display: flex; 
-  align-items: center; 
+  display: flex;
+  align-items: center;
   justify-content: center;
   transition: transform .18s cubic-bezier(.2,.7,.25,1), border-color .18s ease,
               background .18s ease, box-shadow .18s ease;
   flex-shrink: 0;
-  position: relative; 
+  position: relative;
   z-index: 1;
 }
 
@@ -1045,30 +1045,30 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
   transform: scale(1.1);
 }
 
-.pchk svg { 
-  width: 12px; 
-  height: 12px; 
-  fill: #000; 
-  opacity: 0; 
+.pchk svg {
+  width: 12px;
+  height: 12px;
+  fill: #000;
+  opacity: 0;
   transition: transform .16s cubic-bezier(.2,.7,.25,1), opacity .16s ease;
   transform: scale(0.5);
 }
 
-.pbtn.on .pchk svg { 
-  opacity: 1; 
+.pbtn.on .pchk svg {
+  opacity: 1;
   transform: scale(1);
 }
 
 .pload {
-  display: none; 
-  width: 20px; 
+  display: none;
+  width: 20px;
   height: 20px;
   border: 2.5px solid rgba(255,255,255,0.08);
   border-top-color: var(--c);
-  border-radius: 50%; 
+  border-radius: 50%;
   animation: spin 0.6s linear infinite;
-  flex-shrink: 0; 
-  position: relative; 
+  flex-shrink: 0;
+  position: relative;
   z-index: 1;
 }
 
@@ -1085,8 +1085,8 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
   50% { box-shadow: 0 0 22px var(--cg-strong), 0 0 0 5px rgba(200,218,232,.10); }
 }
 
-@keyframes spin { 
-  to { transform: rotate(360deg); } 
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 .tg-link-wrap {
@@ -1242,8 +1242,8 @@ html[data-asb-theme="light"] .daw-eta-note { color:var(--text-tertiary); }
   opacity: 1;
 }
 
-.tg-link:active { 
-  transform: scale(0.96); 
+.tg-link:active {
+  transform: scale(0.96);
   border-color: rgba(0,240,180,0.3);
 }
 
@@ -1299,25 +1299,25 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
 }
 
 .toast {
-  position: fixed; 
+  position: fixed;
   bottom: calc(24px + var(--window-inset-bottom));
-  left: 50%; 
+  left: 50%;
   transform: translateX(-50%) translateY(80px) scale(0.9);
-  padding: 12px 24px; 
+  padding: 12px 24px;
   border-radius: 16px;
   font-family: var(--mono);
-  font-size: 13px; 
+  font-size: 13px;
   font-weight: 600;
-  opacity: 0; 
+  opacity: 0;
   transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
   /*
    * Above every page (Main z1, Live z100, Config z120) so the confirmation popup is never
    * hidden underneath the screen that triggered it — the bug was a config-value change on the
    * Config page firing a toast at z100, below the z120 page.
    */
-  z-index: 1000; 
+  z-index: 1000;
   pointer-events: none;
-  border: 1px solid; 
+  border: 1px solid;
   /*
    * Wrap instead of running off the screen.
    */
@@ -1339,9 +1339,9 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
   border-color: rgba(255,255,255,0.14);
 }
 
-.toast.show { 
-  opacity: 1; 
-  transform: translateX(-50%) translateY(0) scale(1); 
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
 }
 /* The Stock restore notice is persistent only for the guarded root transaction. Unlike a
    normal toast it must not time out while profile-owned baseline nodes are still returning. */
@@ -1358,24 +1358,24 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
   box-shadow: 0 0 25px rgba(255,165,2,0.15), 0 8px 32px rgba(0,0,0,0.4); }
 .toast.t-bad, .toast.t-error { background: rgba(40,10,10,0.95); color: #ff6b6b; border-color: rgba(255,26,26,0.35);
   box-shadow: 0 0 25px rgba(255,26,26,0.15), 0 8px 32px rgba(0,0,0,0.4); }
-.toast.t-performance { 
-  background: rgba(40,10,10,0.95); 
-  color: #ff4d4d; 
-  border-color: rgba(255,26,26,0.35); 
+.toast.t-performance {
+  background: rgba(40,10,10,0.95);
+  color: #ff4d4d;
+  border-color: rgba(255,26,26,0.35);
   box-shadow: 0 0 25px rgba(255,26,26,0.15), 0 8px 32px rgba(0,0,0,0.4);
 }
 
-.toast.t-balanced { 
-  background: rgba(35,25,5,0.95); 
-  color: #ffc048; 
-  border-color: rgba(255,165,2,0.35); 
+.toast.t-balanced {
+  background: rgba(35,25,5,0.95);
+  color: #ffc048;
+  border-color: rgba(255,165,2,0.35);
   box-shadow: 0 0 25px rgba(255,165,2,0.15), 0 8px 32px rgba(0,0,0,0.4);
 }
 
-.toast.t-battery { 
-  background: rgba(10,30,15,0.95); 
-  color: #7bed9f; 
-  border-color: rgba(46,213,115,0.35); 
+.toast.t-battery {
+  background: rgba(10,30,15,0.95);
+  color: #7bed9f;
+  border-color: rgba(46,213,115,0.35);
   box-shadow: 0 0 25px rgba(46,213,115,0.15), 0 8px 32px rgba(0,0,0,0.4);
 }
 
@@ -1413,11 +1413,11 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
   box-shadow: 0 0 25px rgba(255,214,10,0.15), 0 8px 32px rgba(0,0,0,0.4);
 }
 
-.toast.t-err { 
-  background: rgba(40,10,10,0.95);  
-  color: #ff4d4d;    
-  border-color: rgba(255,26,26,0.3);  
-  box-shadow: 0 0 20px rgba(255,26,26,0.1); 
+.toast.t-err {
+  background: rgba(40,10,10,0.95);
+  color: #ff4d4d;
+  border-color: rgba(255,26,26,0.3);
+  box-shadow: 0 0 20px rgba(255,26,26,0.1);
 }
 
 /*
@@ -1570,9 +1570,9 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
 .page:not(.live-page) > *:nth-child(4) { animation-delay: 0.2s; }
 .page:not(.live-page) > *:nth-child(5) { animation-delay: 0.25s; }
 
-@keyframes fadeSlideUp { 
-  from { opacity: 0; transform: translateY(20px); } 
-  to { opacity: 1; transform: translateY(0); } 
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .profiles .pbtn:nth-child(1) { animation-delay: 0.3s; }
@@ -7740,7 +7740,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
     <div class="badges">
       <div class="hdr-cap hdr-info">
       <button class="badge badge-a" id="socBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
-      <div class="badge badge-a" id="verBadge">V66</div>
+      <div class="badge badge-a" id="verBadge">V67</div>
       </div>
       <div class="theme-toggle" role="group" data-theme-toggle="verBadge"><button class="theme-choice" type="button" data-theme-choice="dark" onclick="asbSetTheme('dark')" aria-label="Dark theme"><span data-tech-icon="theme_moon"></span></button><button class="theme-choice" type="button" data-theme-choice="light" onclick="asbSetTheme('light')" aria-label="Light theme"><span data-tech-icon="sun"></span></button><button class="theme-choice" type="button" data-theme-choice="glass" onclick="asbSetTheme('glass')" aria-label="Liquid Glass theme"><span data-tech-icon="theme_glass"></span></button></div>
     </div>
@@ -7911,7 +7911,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
     <div class="badges">
       <div class="hdr-cap hdr-info">
       <button class="badge badge-a" id="liveSocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
-      <div class="badge badge-a" id="liveVerBadge">V66</div>
+      <div class="badge badge-a" id="liveVerBadge">V67</div>
       </div>
       <div class="theme-toggle" role="group" data-theme-toggle="liveVerBadge"><button class="theme-choice" type="button" data-theme-choice="dark" onclick="asbSetTheme('dark')" aria-label="Dark theme"><span data-tech-icon="theme_moon"></span></button><button class="theme-choice" type="button" data-theme-choice="light" onclick="asbSetTheme('light')" aria-label="Light theme"><span data-tech-icon="sun"></span></button><button class="theme-choice" type="button" data-theme-choice="glass" onclick="asbSetTheme('glass')" aria-label="Liquid Glass theme"><span data-tech-icon="theme_glass"></span></button></div>
     </div>
@@ -8119,7 +8119,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
     <div class="badges">
       <div class="hdr-cap hdr-info">
       <button class="badge badge-a" id="cfgSocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
-      <div class="badge badge-a" id="cfgVerBadge">V66</div>
+      <div class="badge badge-a" id="cfgVerBadge">V67</div>
       </div>
       <div class="theme-toggle" role="group" data-theme-toggle="cfgVerBadge"><button class="theme-choice" type="button" data-theme-choice="dark" onclick="asbSetTheme('dark')" aria-label="Dark theme"><span data-tech-icon="theme_moon"></span></button><button class="theme-choice" type="button" data-theme-choice="light" onclick="asbSetTheme('light')" aria-label="Light theme"><span data-tech-icon="sun"></span></button><button class="theme-choice" type="button" data-theme-choice="glass" onclick="asbSetTheme('glass')" aria-label="Liquid Glass theme"><span data-tech-icon="theme_glass"></span></button></div>
     </div>
@@ -8269,7 +8269,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
     <div class="badges">
       <div class="hdr-cap hdr-info">
       <button class="badge badge-a" id="rpSocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
-      <div class="badge badge-a" id="rpVerBadge">V66</div>
+      <div class="badge badge-a" id="rpVerBadge">V67</div>
       </div>
       <div class="theme-toggle" role="group" data-theme-toggle="rpVerBadge"><button class="theme-choice" type="button" data-theme-choice="dark" onclick="asbSetTheme('dark')" aria-label="Dark theme"><span data-tech-icon="theme_moon"></span></button><button class="theme-choice" type="button" data-theme-choice="light" onclick="asbSetTheme('light')" aria-label="Light theme"><span data-tech-icon="sun"></span></button><button class="theme-choice" type="button" data-theme-choice="glass" onclick="asbSetTheme('glass')" aria-label="Liquid Glass theme"><span data-tech-icon="theme_glass"></span></button></div>
     </div>
@@ -8359,7 +8359,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="badges">
         <div class="hdr-cap hdr-info">
           <button class="badge badge-a" id="devSocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
-          <div class="badge badge-a" id="devVerBadge">V66</div>
+          <div class="badge badge-a" id="devVerBadge">V67</div>
         </div>
         <div class="theme-toggle" role="group" data-theme-toggle="devVerBadge"><button class="theme-choice" type="button" data-theme-choice="dark" onclick="asbSetTheme('dark')" aria-label="Dark theme"><span data-tech-icon="theme_moon"></span></button><button class="theme-choice" type="button" data-theme-choice="light" onclick="asbSetTheme('light')" aria-label="Light theme"><span data-tech-icon="sun"></span></button><button class="theme-choice" type="button" data-theme-choice="glass" onclick="asbSetTheme('glass')" aria-label="Liquid Glass theme"><span data-tech-icon="theme_glass"></span></button></div>
       </div>
@@ -8420,7 +8420,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="badges">
         <div class="hdr-cap hdr-info">
           <button class="badge badge-a" id="zySocBadge" type="button" onclick="openDevicePage()" aria-label="Open device diagnostics" title="Device diagnostics">DEVICE</button>
-          <div class="badge badge-a" id="zyVerBadge">V66</div>
+          <div class="badge badge-a" id="zyVerBadge">V67</div>
         </div>
         <div class="theme-toggle" role="group" data-theme-toggle="zyVerBadge"><button class="theme-choice" type="button" data-theme-choice="dark" onclick="asbSetTheme('dark')" aria-label="Dark theme"><span data-tech-icon="theme_moon"></span></button><button class="theme-choice" type="button" data-theme-choice="light" onclick="asbSetTheme('light')" aria-label="Light theme"><span data-tech-icon="sun"></span></button><button class="theme-choice" type="button" data-theme-choice="glass" onclick="asbSetTheme('glass')" aria-label="Liquid Glass theme"><span data-tech-icon="theme_glass"></span></button></div>
       </div>
@@ -9646,8 +9646,7 @@ function asbBridgeNote(kind, cmd, ms) {
  * once; a late read resolves failed ('bridge deadline') and its answer is dropped. */
 const ASB_SPAWN_MAX = 3;
 const ASB_BRIDGE_DEADLINE_MS = { fast: 5000, diag: 30000 };
-/* test38: the Device read runs the whole collector, whose quiet kernel steps can pass 30 s on a
- * loaded phone; it gets its own, longer limit (still a limit). */
+/* Device read (test38) and log digest (17.12): quiet steps can pass 30 s on a loaded phone */
 ASB_BRIDGE_DEADLINE_MS.devinfo = 90000;
 const ASB_SPAWN_RC = '@@asb-rc:';
 let _asbSpawnSeq = 0, _asbSpawnActive = 0;
@@ -32238,12 +32237,11 @@ async function asbLogReportLoad() {
   status.classList.add('dev-status-busy');
   if (!cached) { body.classList.remove('lv-stale'); logReportLoading(body); }
   try {
-    /* Do not enter the synchronous root bridge until the cached report/loading card painted. */
+    /* paint first, then the root bridge */
     await asbPaintYield();
     let out = '', rr = null;
-    /* webui-perf P4: the digest goes through ksu.spawn where the manager has it - the page,
-     * Back and the tab bar answer while awk works; ksu.exec remains the path elsewhere. */
-    try { rr = await runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest' }); out = runText(rr); }
+    /* webui-perf P4: ksu.spawn where present, so the page answers while awk works */
+    try { rr = await runAsync('sh ' + MD + '/tools/logkit/asb_fullday_digest.sh 2>/dev/null', { kind: 'diag', tag: 'digest', deadline: ASB_BRIDGE_DEADLINE_MS.devinfo }); out = runText(rr); }
     catch (e) { out = ''; }
     const d = parseLogReport(out);
     if (d.ok) logReportCacheSet(out);
@@ -34014,9 +34012,9 @@ function logReportEpochWhen(sec) {
   const t = new Date(sec * 1000), p = function (n) { return (n < 10 ? '0' : '') + n; };
   return p(t.getDate()) + '.' + p(t.getMonth() + 1) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes());
 }
-/* R2: the epochs of this capture. A new module build closes an epoch; its numbers stay in
- * epochs/epoch-NNN and are recounted with the current digest when opened (L1). When the
- * current epoch is younger than 30 minutes, the last closed one opens by itself, once. */
+/* R2: a new build closes an epoch (epochs/epoch-NNN), recounted with the current digest when
+ * opened (L1); if that fails (17.12: a night passed 30 s), the digest kept at its close. When
+ * the current epoch is younger than 30 minutes, the last closed one opens by itself, once. */
 function logReportEpochBar(d) {
   let info = window._asbLogReportEpochs || null;
   if (!_logReportEpoch) {
@@ -34059,15 +34057,12 @@ async function logReportEpochOpen(id) {
   status.classList.add('dev-status-busy'); logReportLoading(body);
   try {
     await asbPaintYield();
-    let out = '';
-    try {
-      const rr = await runAsync('ASB_LK_DIGEST_NO_HISTORY=1 sh ' + MD + "/tools/logkit/asb_fullday_digest.sh '" + info.cap + '/' + e.dir + "' 2>/dev/null",
-        { kind: 'diag', tag: 'digest' });
-      out = runText(rr);
-    } catch (err) { out = ''; }
+    const dir = info.cap + '/' + e.dir;
+    const rd = async function (c, o) { try { return parseLogReport(runText(await runAsync(c, o))); } catch (err) { return parseLogReport(''); } };
+    let d = await rd('ASB_LK_DIGEST_NO_HISTORY=1 sh ' + MD + "/tools/logkit/asb_fullday_digest.sh '" + dir + "' 2>/dev/null", { kind: 'diag', tag: 'digest', deadline: ASB_BRIDGE_DEADLINE_MS.devinfo });
+    if (!d.ok) d = await rd("cat '" + dir + "/epoch_digest.tsv'", { tag: 'digest' });
     if (!_rpOpen || _logReportEpoch !== id) return;
-    const d = parseLogReport(out);
-    if (!d.ok) { body.textContent = ''; body.appendChild(logReportNote(T('lr_failed', 'Could not read the log data.'), true)); return; }
+    if (!d.ok) { _lrRenderSeq++; status.textContent = ''; body.textContent = ''; body.appendChild(logReportNote(T('lr_failed', 'Could not read the log data.'), true)); return; }
     d.epochView = e;
     await logReportRender(d, { progressive: true });
     status.textContent = logReportT('lr_epoch_status', 'epoch {n} · {from} – {to} · ASB {build}', { n: String(id),

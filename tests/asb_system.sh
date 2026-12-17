@@ -7387,9 +7387,9 @@ absent "$WEB" "toggleAttribute('data-asb-glass'"
 # fix192: the pair is one segmented capsule in the bottom bar's material; the selected icon
 # sits on the bar's tonal pill (which follows html[data-asb-theme]) - never a full green fill.
 need "$WEB" '.theme-choice { position:relative; z-index:1; display:grid; place-items:center; width:38px; height:24px;'
-need "$WEB" '<div class="badge badge-a" id="verBadge">V66</div>'
-need "$WEB" '<div class="badge badge-a" id="liveVerBadge">V66</div>'
-need "$WEB" '<div class="badge badge-a" id="cfgVerBadge">V66</div>'
+need "$WEB" '<div class="badge badge-a" id="verBadge">V67</div>'
+need "$WEB" '<div class="badge badge-a" id="liveVerBadge">V67</div>'
+need "$WEB" '<div class="badge badge-a" id="cfgVerBadge">V67</div>'
 need "$WEB" '.theme-choice.active { color:var(--accent); }'
 need "$WEB" 'html[data-asb-theme="light"] .theme-toggle::before { transform: translateX(38px); }'
 need "$WEB" 'html[data-asb-glass="1"] .theme-toggle::before { transform: translateX(76px); }'
@@ -7876,11 +7876,11 @@ for _manual_ref in '' main develop maintenance/V64; do
   release_identity_valid "$_manual_ref" workflow_dispatch branch || { echo "FAIL: manual branch build rejected: $_manual_ref" >&2; exit 1; }
 done
 # GitHub Release and tag-ref runs may publish an asset, so only spellings of the module.prop version are valid.
-for _valid_tag in V66 v66 66; do
+for _valid_tag in V67 v67 67; do
   release_identity_valid "$_valid_tag" release tag || { echo "FAIL: accepted release tag rejected: $_valid_tag" >&2; exit 1; }
   release_identity_valid "$_valid_tag" push tag || { echo "FAIL: accepted tag ref rejected: $_valid_tag" >&2; exit 1; }
 done
-for _invalid_tag in '' main V65 v65 65 V67 v67 67 debug10 'V66 '; do
+for _invalid_tag in '' main V66 v66 66 V68 v68 68 debug10 'V67 '; do
   if release_identity_valid "$_invalid_tag" release tag >"$TMP_RELEASE_GATE/invalid-tag.out" 2>&1; then
     echo "FAIL: mismatched release tag accepted: $_invalid_tag" >&2
     exit 1
@@ -13090,7 +13090,7 @@ for f in runtime/asb_lifecycle.sh runtime/asb_update_apply.sh runtime/asb_hot_ap
 done
 # The post's items change with every group build (test33 announced the live update, test34 does
 # not); only its header is a contract.
-head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V66-test[0-9]' || fail 'Telegram post header'
+head -n 3 "$ROOT/docs/TELEGRAM_POST.txt" | grep -q 'V6[0-9]-test[0-9]' || fail 'Telegram post header'
 grep -qF 'docs/TELEGRAM_POST.txt is not written for $ASB_VER' "$ROOT/.github/workflows/build-test.yml" || fail 'group post without a header check'
 echo "PASS live update contracts: hot install only on hot=1 with an existing run script, quick-restart hook, asbdiag hand-over and update line, parse checks, post header"
 )

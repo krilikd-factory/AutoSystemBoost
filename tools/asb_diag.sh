@@ -195,7 +195,7 @@ krk_ev_checks() {
       _ke_mc=$((_ke_mc+1)); [ "$_ke_mc" -le 5 ] && _ke_miss="$_ke_miss $_ke_m"
     done
     _ke_n="$(printf '%s\n' $_ke_want | sort -u | grep -c .)"
-    _ke_sym="$(printf '%s\n' "${_ke_dmesg-$(dmesg 2>/dev/null)}" | grep -cE 'disagrees about version of symbol|Unknown symbol|version magic')"
+    _ke_sym="$(krk_ev_dmesg | grep -cE 'disagrees about version of symbol|Unknown symbol|version magic')"
     _ke_sk=""; [ "$_ke_skip" -gt 0 ] && _ke_sk=", $_ke_skip test/WLAN not needed"
     if [ "$_ke_mc" -eq 0 ] && [ "${_ke_sym:-0}" -eq 0 ]; then
       echo "vendor_modules|passed|$((_ke_n - _ke_skip)) of $_ke_n loaded$_ke_sk"
@@ -272,11 +272,20 @@ krk_ev_checks() {
     echo "asb|failed|governor not running"
   fi
 }
+# Section 10b's one dmesg read, through a heredoc: the phone's printf is /system/bin/printf, and a
+# whole dmesg as one argument fails with "Argument list too long" (17.12: every check read nothing).
+krk_ev_dmesg() {
+  if [ -n "${_ke_dmesg+x}" ]; then
+    cat <<KRKDMESG
+$_ke_dmesg
+KRKDMESG
+  else dmesg 2>/dev/null; fi
+}
 # test65: why each vendor module named in the vendor_modules reason ($1, at most five) is not
 # loaded - up to two error-like dmesg lines that name it, from section 10b's one dmesg read.
 krk_ev_modlines() {
   _kml="${1#*not loaded:}"; _kml="${_kml%%,*}"
-  printf '%s\n' "${_ke_dmesg-$(dmesg 2>/dev/null)}" | awk -v mods="$_kml" '
+  krk_ev_dmesg | awk -v mods="$_kml" '
     function hit(s, f,  p, a, b) {
       while ((p = index(s, f)) > 0) {
         a = (p > 1) ? substr(s, p - 1, 1) : ""; b = substr(s, p + length(f), 1)
@@ -2110,7 +2119,13 @@ fi
 # read once from smaps_rollup here; nothing samples it in the background. asbdiag and the
 # helpers it starts are not counted. Toybox ps strips argv[0]'s path, so the governor's ARGS
 # is a bare "asb": match it by the PID found above.
-_asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" -v gov="${_gov_pid:-x}" 'NR > 1 && $1 != me && $2 != me && $3 !~ /(^|\/)(awk|ps)$/ &&
+# 17.12: nor are the shells that started asbdiag (the WebUI worker counted as asb_debug_support.sh).
+_asb_anc=" "; _asb_p="$PPID"; _asb_i=0
+while [ "${_asb_p:-0}" -gt 1 ] && [ "$_asb_i" -lt 8 ]; do
+  _asb_anc="$_asb_anc$_asb_p "; _asb_i=$((_asb_i + 1))
+  _asb_p="$(sed 's/.*) //' "/proc/$_asb_p/stat" 2>/dev/null | cut -d' ' -f2)"
+done
+_asb_mem="$(ps -A -o PID,PPID,ARGS 2>/dev/null | awk -v me="$$" -v anc="$_asb_anc" -v gov="${_gov_pid:-x}" 'NR > 1 && $1 != me && $2 != me && !index(anc, " " $1 " ") && $3 !~ /(^|\/)(awk|ps)$/ &&
     ($1 == gov || /AutoSystemBoost|\/bin\/asb( |$)|asb_[a-z0-9_]+\.sh|asb_dsp_attach/) && !/asb_diag|asbdiag/ {
   n = "";
   for (i = 3; i <= NF; i++) if ($i ~ /\.sh$/ || $i ~ /asb_dsp_attach$/) { n = $i; break }

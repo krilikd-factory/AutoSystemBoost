@@ -3981,7 +3981,11 @@ fi
         sleep "$_all_iv"; continue ;;
     esac
     _dsp_on || { _dsp_offload_release; sleep 60; continue; }
-    case "$(asb_screen_state)" in
+    # 17.12: the governor's screen= first (shell builtins); the forking probe every 5 s was most of
+    # service.sh's 6.8 s/h of CPU with a Bluetooth-only filter.
+    _dsp_ss=""; command -v asb_audio_screen >/dev/null 2>&1 && asb_audio_screen
+    case "${_aa_s:-}" in 0) _dsp_ss=false ;; 1) _dsp_ss=true ;; *) _dsp_ss="$(asb_screen_state)" ;; esac
+    case "$_dsp_ss" in
       false|Asleep)
         # Screen off: no timed dumps, but a playback stream that opened, closed or moved
         # still gets one pass. Bluetooth connecting with the screen off moves music to a
