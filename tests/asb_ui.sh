@@ -24079,6 +24079,25 @@ grep -qF "if (/^(watching|covered)\$/.test(_ltpoVideoStatus)) return { cls:'neut
 echo "PASS ltpo video covered badge: covered shows the neutral watching badge"
 )
 
+t_dsp_slider_no_jump() (
+# V67: releasing a DSP slider repainted the whole Configs list: the page jumped to the top and
+# the UI lagged behind the sound. Sliders keep the row; same-screen repaints keep the scroll.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+fail() { echo "FAIL dsp slider jump: $*" >&2; exit 1; }
+grep -qF "const _keepY = (cfgPage && !_cfgSearch && (_cfgGroup || 'hub') === _cfgShownScreen) ? cfgPage.scrollTop : -1;" "$H" || fail "cfgRender does not keep the scroll"
+grep -qF "  if (_keepY > 0) cfgPage.scrollTop = _keepY;" "$H" || fail "cfgRender does not restore the scroll"
+grep -qF "(/^dsp_eq_\w+_b\d_[fqg]\$/.test(key) || (CFG_ITEMS.find(function (x) { return x.key === key; }) || {}).type === 'range') &&" "$H" || fail "DSP slider still repaints the list"
+grep -qF "!(key === 'dsp_loudness' && (Number(_prevVal) > 0) !== (Number(val) > 0))) return;" "$H" || fail "loudness crossing 0 no longer repaints"
+command -v node >/dev/null 2>&1 || { echo "SKIP dsp slider jump: no node (source checks passed)"; exit 0; }
+node -e '
+const re = /^dsp_eq_\w+_b\d_[fqg]$/;
+const ok = ["dsp_eq_bt_b0_g","dsp_eq_speaker_b2_f","dsp_eq_wired_b1_q"].every(k => re.test(k)) && !re.test("dsp_eq_target");
+process.exit(ok ? 0 : 1);' || fail "EQ key pattern"
+echo "PASS dsp slider jump: sliders keep the row, repaints keep the scroll"
+)
+
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
 case "${1:-}" in
   --list) _asb_tests ;;
