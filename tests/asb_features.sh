@@ -6735,7 +6735,9 @@ need "$GOV" 'g_asb_cfg.smart_battery_bias >= 400'
 need "$GOV" '!metrics.misc.camera_active && !metrics.bat.charging'
 need "$GOV" 'g_smart_rt.app_hint < ASB_APP_GAMING'
 need "$GOV" 'fsm.state == ASB_STATE_GAMING ||'
-need "$GOV" '(fsm.state == ASB_STATE_HEAVY && !smart_battery_lean)'
+need "$GOV" '(fsm.state == ASB_STATE_HEAVY && !smart_battery_lean &&'
+# V67: a HEAVY feed or video without a game or the camera stays on the normal radio policy.
+need "$GOV" '(metrics.misc.camera_active || g_smart_rt.app_hint >= ASB_APP_GAMING)))'
 need "$GOV" 'honours net_handover_fast inside asb_lpm.sh'
 
 # No second helper may write mobile_data_always_on. The only intended owner is LPM; normal/fast/
