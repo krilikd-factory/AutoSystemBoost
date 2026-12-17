@@ -23053,6 +23053,9 @@ function cfgRender() {
     }, Math.max(0, _cfgEnterUntil - performance.now()) + 16);
     return;
   }
+  /* A repaint of the screen already showing keeps its scroll: emptying the list collapsed
+   * the page and threw a DSP slider move back to the top. */
+  const _keepY = (cfgPage && !_cfgSearch && (_cfgGroup || 'hub') === _cfgShownScreen) ? cfgPage.scrollTop : -1;
   asbPageJumpClear(_el('configPage'));
   list.innerHTML = '';
   _cfgHubSig = '';
@@ -23077,9 +23080,9 @@ function cfgRender() {
     setTimeout(function () { if (performance.now() >= _cfgEnterUntil) list.classList.remove('cfg-stagger'); }, 420);
   }
   _cfgShownScreen = _screen;
-  if (!_cfgGroup) { cfgRenderHub(list); _cfgHubSig = cfgHubSig(); return; }
-  cfgRenderGroup(list, _cfgGroup);
-  cfgShortCategoryFit();
+  if (!_cfgGroup) { cfgRenderHub(list); _cfgHubSig = cfgHubSig(); }
+  else { cfgRenderGroup(list, _cfgGroup); cfgShortCategoryFit(); }
+  if (_keepY > 0) cfgPage.scrollTop = _keepY;
 }
 // The screen the list last showed ('hub' or a category id); null before the first paint.
 var _cfgShownScreen = null;
@@ -23926,6 +23929,12 @@ async function cfgSet(key, val, ctl) {
     uiSound('error');
     toast(T('t_cfg_err', '\u2717 Failed to write config') + (_why ? ': ' + _why : ''), 'err');
   }
+  /* A DSP slider already has its row and console synced above; a full repaint only
+   * made the page lag behind the sound. Loudness crossing 0 still repaints, the other DSP
+   * rows depend on it. */
+  if (r.errno === 0 && !_fix.length && key.indexOf('dsp_') === 0 &&
+      (/^dsp_eq_\w+_b\d_[fqg]$/.test(key) || (CFG_ITEMS.find(function (x) { return x.key === key; }) || {}).type === 'range') &&
+      !(key === 'dsp_loudness' && (Number(_prevVal) > 0) !== (Number(val) > 0))) return;
   cfgRender();
 }
 
