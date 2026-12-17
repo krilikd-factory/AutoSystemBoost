@@ -1381,7 +1381,7 @@ jobs:
                   print("::warning::banner refused: " + str(resp.get("description", ""))[:160] + " - posting the ZIP alone")
           if not rc and resp.get("ok"):
               head = resp.get("result") or {}
-              note = "📦 <b>" + html.escape(os.path.basename(os.environ["KZ_ZIP"])) + "</b>\nУстановка: менеджер root → Модули → Установить из хранилища."
+              note = "📦 <code>" + html.escape(os.path.basename(os.environ["KZ_ZIP"])) + "</code>\nУстановка: менеджер root → Модули → Установить из хранилища."
               rc2, resp2 = send("sendDocument", {"caption": note, "reply_parameters": json.dumps({"message_id": head.get("message_id")}),
                                                  "reply_markup": post.keyboard([[post.button("🚀 " + home_text, home)]])},
                                 "document", os.environ["KZ_ZIP"])

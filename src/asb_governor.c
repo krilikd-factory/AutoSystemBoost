@@ -11586,7 +11586,12 @@ int main(int argc, char **argv) {
                 /* L12: ASB's own cooling refuses a lift as the vendor cap does. In SUSTAINED
                  * (entered on heat) the OP15 still lifted both clusters to their ceilings at a
                  * 70 C die; the frame boost below already stood down here. */
-                int _ul_hot = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active ||
+                /* V67: the cooldown flag counts with the screen off only. fsm_update clears it on
+                 * screen-on, but below this point, so the wake tick (the one tick a wake lift is
+                 * armed on) still saw the last dark value and refused the lift: 4 of 4 wakes
+                 * "thermal cap" in the 17.12 boot log with the cooldown idle and the body at 24 C. */
+                int _ul_cool = g_fsm_cooldown_active && !metrics.misc.screen_on;
+                int _ul_hot = fsm.thermal_cap || g_smart_rt.thermal_veto || _ul_cool ||
                               fsm.state == ASB_STATE_SUSTAINED;
                 int _ul = asb_unlock_lift_update(metrics.misc.screen_on, g_touch_kick,
                                                  _touch_active, g_lock_key_kick, _launch_kick,
@@ -11596,7 +11601,7 @@ int main(int argc, char **argv) {
                  * SystemUI and the launcher on a wake, the app on a switch or cold start. Given
                  * back when the window ends, off Smart, under a thermal cap/veto/cooldown. */
                 asb_fb_tick(_ul, g_unlock_armed_ms, g_unlock_arm_why, fsm.profile_idx == PROFILE_SMART,
-                            fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active,
+                            fsm.thermal_cap || g_smart_rt.thermal_veto || _ul_cool,
                             g_asb_cfg.smart_frame_boost,
                             (metrics.misc.screen_on && g_pkg_detect_status == ASB_PKG_OK) ? g_smart_rt.app_pkg_cached : NULL,
                             (long)time(NULL));
@@ -11776,6 +11781,9 @@ int main(int argc, char **argv) {
                     _nxi.soc = metrics.bat.capacity_pct;
                     _nxi.thermal = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active;
                     _nxi.nav_bg = g_cp_nav;                       /* Smart V8 (T8) */
+                    /* V67: lab blocks were still recorded while the full-day capture ran at ~33x the
+                     * governor's own CPU (07:58 log) - that load is ASB's, not the user's. */
+                    _nxi.capture = asb_bjank_capture_live(_ri.wall);
                     _nxi.wall = _ri.wall;
                     /* Smart V8 stage 5: the unusual day (U12) and the commute habit (U4) close the gate
                      * too, and a holdout session of the proof (U10) runs no experiment. */

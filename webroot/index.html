@@ -22422,8 +22422,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       top.appendChild(sw);
     } else if (it.type === 'range') {
       var _hapticLast = -1;
-      // Slider control. Live value shows next to the handle; commit on release
-      // (change) so we don't spam config writes while dragging.
+      // Slider: live label; the config is written on release only.
       const wrap = document.createElement('div');
       wrap.className = 'cfg-range';
       wrap.onclick = (e) => e.stopPropagation();
@@ -22466,23 +22465,17 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       val.textContent = _rngLabel(rng.value);
       rng.oninput = () => {
         val.textContent = _rngLabel(rng.value);
-        // Buzz at the level under the finger.
-        // A vibration strength setting you cannot feel until you leave the screen is a setting
-        // you have to guess at, and the whole reason someone opens this page is that they
-        // cannot feel their phone.
+        if (_lv && _rngPointer && _rngAxis === 'x' && !_rngBlocked) _lvPush(rng.value);
+        // Buzz at the level under the finger: a strength you cannot feel while choosing is a guess.
         if (it.key === 'haptic_strength' || it.key === 'haptic_touch_strength' || /^haptic_(ring|notif|alarm)_strength$/.test(it.key)) {
           var _hv = parseInt(rng.value, 10);
           if (_hv !== _hapticLast) {
             _hapticLast = _hv;
-            // Through the shell, not navigator.vibrate.
-            // Reported as "при переключении ползунка не отдаёт вибро откликом", and that is
-            // exactly right.
+            // Through the shell, not navigator.vibrate (which gave no buzz here).
             try {
               if (_hv > 0) {
                 var _amp = Math.round(25 + (_hv / 10) * 230);
-                // The service is registered as vibrator_manager here, not vibrator - `cmd
-                // vibrator` answers "Can't find service", so the preview I added was silently
-                // doing nothing.
+                // vibrator_manager first: `cmd vibrator` answers "Can't find service" here.
                 run('cmd vibrator_manager synced oneshot 120 ' + _amp + ' 2>/dev/null' +
                     ' || cmd vibrator_manager vibrate 120 2>/dev/null' +
                     ' || cmd vibrator vibrate -f 120 -a ' + _amp + ' 2>/dev/null' +
@@ -22494,20 +22487,30 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       };
       // Commit on drag only - a tap on the track must not change the value.
       //
-      // A range input fires 'change' for a plain tap anywhere on its track, so scrolling
-      // the tweak list with a finger that grazes a slider silently rewrote a setting. The
-      // user reported exactly that, and on a long list it is easy to not notice.
-      //
-      // A real drag produces pointer movement between down and up. Requiring a few pixels
-      // of travel keeps dragging exactly as it was, ignores taps and grazes, and leaves
-      // keyboard use working because those events carry no pointer at all.
+      // A tap or a scroll that grazes the track fires 'change' too and silently rewrote a
+      // setting; a few pixels of horizontal travel are required (keyboard: no pointer, kept).
       let _rngAxis = '', _rngStartX = null, _rngStartY = 0, _rngPointer = false, _rngBefore, _rngBlocked = false, _rngPending = false;
       const _rngRevert = () => {
         if (_rngBefore === undefined || rng.value === _rngBefore) return;
         rng.value = _rngBefore;
+        if (_lvSent !== null) _lvPush(rng.value);
         try { rng.dispatchEvent(new Event('input')); } catch (e) { val.textContent = _rngLabel(rng.value); }
       };
       let _rngLast = rng.value;
+      // V67: DSP sliders sound while moving, one live request at a time; release commits.
+      const _lv = /^dsp_(loudness|bass|voice|width|clarity)$/.test(it.key);
+      let _lvBusy = false, _lvWant = null, _lvSent = null;
+      const _lvPush = (v) => {
+        _lvWant = v;
+        if (_lvBusy) return;
+        const go = () => {
+          const w = _lvWant; _lvWant = null;
+          if (w === null || w === _lvSent) { _lvBusy = false; return; }
+          _lvBusy = true; _lvSent = w;
+          run('sh ' + MD + '/runtime/asb_audio_apply.sh live ' + it.key + ' ' + shQuote(w) + ' >/dev/null 2>&1').then(go);
+        };
+        go();
+      };
       const _rngCommit = () => {
         if (rng.value === _rngLast) return;
         _rngLast = rng.value;
@@ -22520,7 +22523,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
         _rngCommit();
       };
       rng.addEventListener('pointerdown', (e) => {
-        _rngPointer = true; _rngPending = false; _rngAxis = ''; _rngStartX = e.clientX; _rngStartY = e.clientY;
+        _rngPointer = true; _rngPending = false; _lvSent = null; _rngAxis = ''; _rngStartX = e.clientX; _rngStartY = e.clientY;
         _rngBefore = rng.value;
         _rngBlocked = typeof asbScrollRecent === 'function' && asbScrollRecent();
       });

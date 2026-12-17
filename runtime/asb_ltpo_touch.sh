@@ -31,16 +31,23 @@ _display_modes() {
   else dumpsys display 2>/dev/null; fi \
     | sed -n 's/.*DisplayMode{id=[0-9]*,.*peakRefreshRate=\([0-9.]*\).*/\1/p'
 }
+# V67: the mode list is read once at start (it was three `dumpsys display` runs in a row).
 _max_mode() {
-  _display_modes | awk '{ v=int($1+0.5); if(v>m)m=v } END { if(m>=30 && m<=480) print m }'
+  printf '%s\n' "$MODES_RAW" | awk '{ v=int($1+0.5); if(v>m)m=v } END { if(m>=30 && m<=480) print m }'
 }
 _idle_modes() {
-  _display_modes | awk -v max="$MAX" -v idle="$IDLE" '
+  printf '%s\n' "$MODES_RAW" | awk -v max="$MAX" -v idle="$IDLE" '
     { v=int($1+0.5); if(v>=30 && v<=480 && v<max && v>idle && !seen[v]++) print v }
   ' | sort -rn
 }
 _get() { command -v asb_set_get >/dev/null 2>&1 && asb_set_get system "$1" || settings get system "$1" 2>/dev/null | sed 's/^null$//'; }
-_put() { command -v asb_set_put >/dev/null 2>&1 && asb_set_put system "$1" "$2" || settings put system "$1" "$2" >/dev/null 2>&1; }
+# V67: once Settings answered cleanly at start, a touch write is one `settings put`; the checked
+# asb_set_put (put, read back, provider fallback) stays for devices where the cmd bridge fails.
+_put() {
+  if [ "$SETFAST" = 1 ]; then command settings put system "$1" "$2" >/dev/null 2>&1; return; fi
+  command -v asb_set_put >/dev/null 2>&1 && asb_set_put system "$1" "$2" || settings put system "$1" "$2" >/dev/null 2>&1
+}
+SETFAST=0
 _peak_write() {
   _pw="$1"
   # The existence check, ownership-record edit and Settings write are one contract.
@@ -54,7 +61,11 @@ _peak_write() {
     _pw_rc=$?
     LASTW="$_pw"
   else
-    _pw_cur="$(_get peak_refresh_rate)"
+    # V67: the live value is read only while Smart's ceiling is in force (the hand-set guard
+    # below needs it); otherwise our own last write is the reference - one Settings call less
+    # per step of every touch.
+    _pw_cur="$LASTW"
+    [ "$CAPON" = 1 ] && _pw_cur="$(_get peak_refresh_rate)"
     # A value nobody here wrote while Smart's ceiling is in force is the user's own choice:
     # counted for Smart's refresh guard (it ends the ceiling), then applied over as before.
     if [ "$CAPON" = 1 ] && [ -n "$LASTW" ] && [ -n "$_pw_cur" ] && [ "$_pw_cur" != "$LASTW" ]; then
@@ -186,6 +197,7 @@ rm -f "$STOPFILE" 2>/dev/null
 # writer running instead of pausing it and then silently losing touch switching.
 DEV="$(_find_touch)" || exit 1
 command -v timeout >/dev/null 2>&1 || exit 1
+MODES_RAW="$(_display_modes)"
 MAX="$(_max_mode)"
 case "$MAX" in ''|*[!0-9]*) exit 1 ;; esac
 printf '%s\n' "$$" > "$PIDFILE" 2>/dev/null || exit 1
@@ -219,7 +231,7 @@ case "$(_cfg ltpo_idle_speed)" in
   *) TIMEOUT=2; STEP_TIMEOUT=1 ;;
 esac
 STEPS="$(_idle_modes)"
-ALLMODES="$(_display_modes | awk '{ v=int($1+0.5); if(v>=30 && v<=480 && !seen[v]++) print v }' | sort -rn | tr '\n' ' ')"
+ALLMODES="$(printf '%s\n' "$MODES_RAW" | awk '{ v=int($1+0.5); if(v>=30 && v<=480 && !seen[v]++) print v }' | sort -rn | tr '\n' ' ')"
 printf 'max=%s\nmodes=%s\n' "$MAX" "$ALLMODES" > "$MODES_FILE" 2>/dev/null || true
 
 if [ "$(_cfg ltpo_peak_force)" = 1 ] && [ ! -f "$SFUNSUP" ] && command -v service >/dev/null 2>&1; then
@@ -229,6 +241,8 @@ if [ "$(_cfg ltpo_peak_force)" = 1 ] && [ ! -f "$SFUNSUP" ] && command -v servic
 elif [ "$(_cfg ltpo_peak_force)" != 1 ]; then
   rm -f "$SFSTATE" "$SFUNSUP" 2>/dev/null
 fi
+_sf_probe="$(command settings get system peak_refresh_rate 2>/dev/null)"
+case "$_sf_probe" in *'Failure calling service'*|*'Exception occurred'*|*'Error:'*|*"Can't find service"*) ;; *) [ -n "$_sf_probe" ] && SETFAST=1 ;; esac
 state=active
 step=0
 _active
@@ -264,7 +278,12 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
         continue
       fi
       if [ "$state" = active ]; then step=1; else step=$((step + 1)); fi
-      _next="$(printf '%s\n' "$STEPS" | awk -v a="$ACT" '$1 + 0 > 0 && $1 + 0 < a + 0' | sed -n "${step}p")"
+      # The step-th advertised mode under the active rate, in the shell (was printf|awk|sed).
+      _next=""; _ni=0
+      for _sv in $STEPS; do
+        [ "$_sv" -gt 0 ] 2>/dev/null && [ "$_sv" -lt "$ACT" ] 2>/dev/null || continue
+        _ni=$((_ni + 1)); [ "$_ni" = "$step" ] && { _next="$_sv"; break; }
+      done
       if [ -n "$_next" ]; then
         state=settling
         _idle_rate "$_next"

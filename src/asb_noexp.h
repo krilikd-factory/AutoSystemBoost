@@ -54,16 +54,17 @@
 #define ASB_NOEXP_MIC_STUCK_S (3L * 3600)
 
 enum { NOEXP_NONE = 0, NOEXP_CALL, NOEXP_MIC, NOEXP_NAV, NOEXP_CAMERA, NOEXP_SCREENREC, NOEXP_TETHER,
-       NOEXP_LOWBAT, NOEXP_THERMAL, NOEXP_UNUSUAL, NOEXP_FIRMWARE, NOEXP_COMMUTE, NOEXP_N };
+       NOEXP_LOWBAT, NOEXP_THERMAL, NOEXP_UNUSUAL, NOEXP_FIRMWARE, NOEXP_COMMUTE, NOEXP_CAPTURE, NOEXP_N };
 static const char *const g_noexp_names[NOEXP_N] = {
     "-", "call", "microphone", "navigation", "camera", "screen_recording", "tethering",
-    "battery_low", "thermal", "unusual_day", "new_firmware", "commute"
+    "battery_low", "thermal", "unusual_day", "new_firmware", "commute", "capture"
 };
 
 typedef struct {
     const char *pkg;     /* the app in front, NULL / "" none */
     int  screen_on, camera, charging, soc, thermal;
     int  nav_bg;         /* Smart V8 (T8): a navigation app on screen next to another one */
+    int  capture;        /* V67: ASB's own full-day debug capture runs (its load is not the user's) */
     long wall;
 } asb_noexp_in_t;
 
@@ -222,6 +223,7 @@ static int asb_noexp_reason(const asb_noexp_in_t *in) {
     else if (in->camera) r = NOEXP_CAMERA;
     else if (in->screen_on && (g_noexp_rec_fn ? g_noexp_rec_fn : asb_noexp_rec_impl)(in->wall)) r = NOEXP_SCREENREC;
     else if (g_noexp_tether) r = NOEXP_TETHER;
+    else if (in->capture) r = NOEXP_CAPTURE;
     else if (!in->charging && in->soc > 0 && in->soc < ASB_NOEXP_SOC_MIN) r = NOEXP_LOWBAT;
     else if (in->thermal) r = NOEXP_THERMAL;
     else if (g_noexp_unusual) r = NOEXP_UNUSUAL;

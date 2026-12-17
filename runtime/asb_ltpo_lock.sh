@@ -51,11 +51,9 @@ asb_ltpo_unlock() {
   # Never remove a lock now owned by another writer. The normal release is one atomic
   # rename of the already-owned symlink, with no uninitialized interval.
   [ -n "$_al_owner" ] && [ "$_al_owner" = "$$" ] || return 0
-  _al_release="$ASB_LTPO_LOCK_DIR.release.$$"
-  rm -rf "$_al_release" 2>/dev/null
-  if mv "$ASB_LTPO_LOCK_DIR" "$_al_release" 2>/dev/null; then
-    rm -rf "$_al_release" 2>/dev/null
-  fi
+  # Unlinking the owned symlink is as atomic as renaming it, and one process instead of three
+  # (V67: this runs on every LTPO step of every touch).
+  rm -f "$ASB_LTPO_LOCK_DIR" 2>/dev/null
 }
 
 # Replace only the restore target, preserving every other ownership field. The

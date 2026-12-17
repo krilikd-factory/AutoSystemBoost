@@ -5374,7 +5374,8 @@ grep -qF 'unlock_smart_lean=%d' "$G" || fail "L12: the lean state is not exporte
 grep -q '_ul_hot, _ul_die);' "$G" || fail "test44: the cool-body die does not reach the update"
 # L12: ASB's own cooling (SUSTAINED, cooldown, Smart veto) refuses lifts; the dark die judges the
 # wake only; a warm die stops a cold-start carry-over.
-grep -qF 'int _ul_hot = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active ||' "$G" &&
+grep -qF 'int _ul_hot = fsm.thermal_cap || g_smart_rt.thermal_veto || _ul_cool ||' "$G" &&
+  grep -qF 'int _ul_cool = g_fsm_cooldown_active && !metrics.misc.screen_on;' "$G" &&
   grep -qF 'fsm.state == ASB_STATE_SUSTAINED;' "$G" || fail "L12: a lift still fires in SUSTAINED or cooldown"
 grep -qF 'int _ul_die = (_ul_on_ts > 0 && _ul_now - _ul_on_ts <= ASB_UNLOCK_DARK_WAKE_S)' "$G" || fail "L12: the pre-unlock die still judges a whole session"
 grep -qF '!(die_c > 0 && g_asb_cfg.bat_comfort_temp > 0 && die_c >= g_asb_cfg.bat_comfort_temp)) {' "$G" || fail "L12: a cold start carries the lift over on a warm die"
@@ -11616,6 +11617,7 @@ int main(void) {
     REC = 1; CHK(R(NOEXP_SCREENREC), "screen recording");
     in.screen_on = 0; CHK(R(NOEXP_NONE), "recording counted with the screen off"); in.screen_on = 1; REC = 0;
     TET = 1; CHK(R(NOEXP_TETHER), "tethering"); TET = 0;
+    in.capture = 1; CHK(R(NOEXP_CAPTURE) && !strcmp(g_noexp_names[NOEXP_CAPTURE], "capture"), "ASB's full-day capture (V67)"); in.capture = 0;
     in.soc = 8; CHK(R(NOEXP_LOWBAT), "battery under 10 %"); in.charging = 1; CHK(R(NOEXP_NONE), "low battery on the charger"); in.charging = 0; in.soc = 60;
     in.thermal = 1; CHK(R(NOEXP_THERMAL), "thermal"); in.thermal = 0;
     g_noexp_unusual = 1; CHK(R(NOEXP_UNUSUAL), "unusual day"); g_noexp_unusual = 0;
