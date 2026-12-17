@@ -11912,6 +11912,63 @@ ASB_TEST_MODE=normal ASB_TEST_COUNT="$T/count" ASB_TEST_CURRENT="$T/current" \
 echo "PASS LTPO touch runtime: advertised steps, instant touch restore, guards, ownership and fatal-input handling"
 )
 
+t_ltpo_touch_fifo_window_runtime() (
+# V67: on a shell with fractional `read -t` (mksh, busybox ash, bash) the active state keeps one
+# getevent parked and looks every 0.5 s through a FIFO read: a continuous touch spawns about two
+# getevents a second (was timeout + getevent + sleep twice a second), the quiet countdown none,
+# and the idle drop still comes ltpo_idle_s after the finger lifts. dash keeps the old loop.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+W="$ROOT/runtime/asb_ltpo_touch.sh"
+fail() { echo "FAIL LTPO FIFO window: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime"
+cp "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+: > "$T/event0"
+printf 'ltpo_force=1\nltpo_idle_speed=fast\nltpo_idle_rate=60\n' > "$T/mod/config/governor.conf"
+printf 'mDisplayState=ON DisplayMode{id=1, width=1440, peakRefreshRate=165.0}\n' > "$T/display"
+cat > "$T/bin/getevent" <<'X'
+#!/bin/sh
+if [ "$1" = "-pl" ]; then echo 'ABS_MT_POSITION_X'; exit 0; fi
+echo x >> "$ASB_TEST_SPAWNS"
+if [ -f "$ASB_TEST_TOUCH" ]; then sleep 0.05; exit 0; fi
+exec sleep 30
+X
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+if [ "$1" = get ]; then cat "$ASB_TEST_CURRENT" 2>/dev/null || echo null; exit 0; fi
+if [ "$1" = put ]; then printf '%s\n' "$4" > "$ASB_TEST_CURRENT"; printf '%s\n' "$4" >> "$ASB_TEST_WRITES"; fi
+X
+chmod +x "$T/bin/"*
+ran=0
+for shl in bash mksh "busybox sh"; do
+  command -v ${shl%% *} >/dev/null 2>&1 || continue
+  ran=$((ran + 1))
+  rm -rf "$T/state"; mkdir -p "$T/state"; : > "$T/current"; : > "$T/writes"; : > "$T/spawns"; : > "$T/touch"
+  ASB_TEST_SPAWNS="$T/spawns" ASB_TEST_TOUCH="$T/touch" ASB_TEST_CURRENT="$T/current" \
+    ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
+    ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" \
+    $shl "$W" & P=$!
+  sleep 2.2
+  [ -p "$T/state/ltpo_touch.nap" ] || { kill $P; fail "$shl: FIFO window not used"; }
+  n="$(wc -l < "$T/spawns")"
+  [ "$n" -ge 2 ] && [ "$n" -le 7 ] || { kill $P; fail "$shl: $n getevent starts in 2.2 s of touch (want about 4)"; }
+  grep -qx '60.0' "$T/writes" && { kill $P; fail "$shl: dropped to idle while the finger moved"; }
+  rm -f "$T/touch"; sleep 0.6; m="$(wc -l < "$T/spawns")"
+  sleep 1.6
+  grep -qx '60.0' "$T/writes" || { kill $P; fail "$shl: no idle drop after the finger lifted"; }
+  [ "$(wc -l < "$T/spawns")" -le $((m + 2)) ] || { kill $P; fail "$shl: quiet countdown spawned processes"; }
+  kill -TERM $P; wait $P 2>/dev/null || true
+  [ ! -e "$T/state/ltpo_touch.nap" ] && [ ! -e "$T/state/ltpo_touch.pid" ] || fail "$shl: cleanup left the FIFO or PID"
+done
+[ "$ran" -ge 1 ] || fail 'no shell with read -t available'
+# dash has no `read -t`: the probe must fail fast and keep the old loop (no FIFO left).
+if command -v dash >/dev/null 2>&1; then
+  grep -q 'read -r -t 0.5 _np <&3 2>/dev/null || _np=""' "$W" || fail 'FIFO probe changed'
+fi
+echo "PASS LTPO FIFO window: $ran shell(s): ~2 getevent/s while touching, none while counting down, idle drop after lift, clean exit"
+)
+
 t_ltpo_touch_smart_ceiling_runtime() (
 # Smart V8 stage 4 (R1): the touch controller is the one owner of the refresh rate. It publishes
 # the panel's modes for the governor, applies Smart's CHOICE (/dev/.asb/smart_refresh_choice) as
