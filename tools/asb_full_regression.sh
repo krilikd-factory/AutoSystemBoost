@@ -59,6 +59,7 @@ _regression_long_test() {
     'system: config_writer'|'system: field_fixes_contract'|\
     'system: named_config_profiles'|'ui: debug_support_contract'|\
     'ui: device_info_runtime'|'ui: webui_log_report_runtime'|\
+    'ui: webui_build_minified_runtime'|\
     'zygisk: zygisk_auto_setup_runtime'|'zygisk: zygisk_hot_path_runtime') return 0 ;;
     *) return 1 ;;
   esac
@@ -86,10 +87,12 @@ run_queue() {
   done
   for i in "${order[@]}"; do
     ( set +e
-      timeout --signal=USR1 --kill-after=5 "$limit" bash tools/asb_regression_worker.sh bash -c "${_Q_CMD[$i]}" >"$out/$i.log" 2>&1
+      # Long tests (28 browser runs on the built page took 7m45s locally) get twice the bound.
+      t="$limit"; _regression_long_test "${_Q_TITLE[$i]}" && t=$((limit * 2))
+      timeout --signal=USR1 --kill-after=5 "$t" bash tools/asb_regression_worker.sh bash -c "${_Q_CMD[$i]}" >"$out/$i.log" 2>&1
       rc=$?
       if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
-        printf '\nTIMEOUT after %s seconds: %s\n' "$limit" "${_Q_TITLE[$i]}" >>"$out/$i.log"
+        printf '\nTIMEOUT after %s seconds: %s\n' "$t" "${_Q_TITLE[$i]}" >>"$out/$i.log"
       fi
       echo "$rc" >"$out/$i.rc"
     ) &
