@@ -14142,7 +14142,9 @@ printf 'ses_last_temp=0\ngovernor_uptime_s=600\nses_t_heavy=0\nses_sustained=0\n
 each bk.sh | grep -q 'none yet (governor up 600s; first bank needs ~20 min)$' || fail "5a2: early: $(each bk.sh)"
 # --- resident memory: toybox ps prints the governor's ARGS as a bare "asb".
 { printf '%s\n' '_gov_pid=4242' 'ps() { printf "%s\n" "PID PPID ARGS" "4242 1 asb" "4300 1 sh /data/adb/modules/AutoSystemBoost/runtime/asb_ltpo_video.sh watch" "4400 1 asb_other_tool"; }'
-  awk '/^# What ASB itself costs in memory/ { f = 1 } f { print } f && /no resident ASB process found"$/ { g = 1; next } g && /^fi$/ { exit }' "$D"; } > "$T/rm.sh"
+  awk '/^# What ASB itself costs in memory/ { f = 1 } f { print } f && /no resident ASB process found"$/ { g = 1; next } g && /^fi$/ { exit }' "$D"; } \
+  | sed 's#/proc/#$T/proc/#g' > "$T/rm.sh"
+# The fake PIDs can be live processes on the CI host: read an empty proc tree, not the real one.
 tail -1 "$T/rm.sh" | grep -qx fi || fail "extraction (resident memory)"
 o="$(each rm.sh)"
 printf '%s\n' "$o" | grep -q 'ASB resident memory: 2 processes, PSS 0.0 MB:.* governor 0.0 MB' && printf '%s\n' "$o" | grep -q 'asb_ltpo_video.sh 0.0 MB' \
@@ -14150,7 +14152,7 @@ printf '%s\n' "$o" | grep -q 'ASB resident memory: 2 processes, PSS 0.0 MB:.* go
 # test65 ENERGY-09: CPU per resident script from /proc/PID/stat (utime+stime+cutime+cstime,
 # ticks of 10 ms) over its age (uptime - starttime/100), as ms per hour. A comm with ") " in it
 # must not shift the fields.
-sed "s#/proc/#\$T/proc/#g" "$T/rm.sh" > "$T/rmc.sh"
+cp "$T/rm.sh" "$T/rmc.sh"
 mkdir -p "$T/proc/4242" "$T/proc/4300"
 echo '7200.00 1000.00' > "$T/proc/uptime"
 echo '4242 (asb) S 1 4242 4242 0 -1 4194560 10 0 0 0 100 50 0 0 20 0 1 0 360000 1000 50' > "$T/proc/4242/stat"
