@@ -3801,6 +3801,8 @@ if [ -f "$_nvf" ]; then
           NOTE "$_nk = $_nw - $_nx"
         elif [ -z "$_nl" ]; then
           NOTE "$_nk = $_nw - applied on the last link; $_nn to read back"
+        elif [ "$_nl" = htb ] && [ "${_nk#net_qdisc_}" != "$_nk" ]; then
+          NOTE "$_nk = $_nw - live htb on $_ni: the system rebuilt its own traffic tree after the last apply; ASB puts $_nw into its leaves on the next network change"
         elif [ "$_nl" = fq ] && [ "$_nw" != fq ] && [ "${_nk#net_qdisc_}" != "$_nk" ]; then
           NOTE "$_nk = $_nw - live fq on $_ni: the apply's fallback (the kernel refused $_nw)"
         else
@@ -3879,7 +3881,7 @@ if [ -f "$_nvf" ]; then
             else
               P "  [N/A ] $_nk (no per-route congctl on this kernel - links share the global algorithm)"
             fi ;;
-          *)                P "  [N/A ] $_nk (link has no queue - the driver owns this interface)" ;;
+          *)                P "  [N/A ] $_nk (link has no queue, or the system's own htb tree has no plain leaf for it - left as the system set it)" ;;
         esac ;;
       pending)
         case "$_nk" in

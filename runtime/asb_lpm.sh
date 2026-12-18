@@ -123,7 +123,8 @@ _lpm_wakeup_gate() {
     [ -d "$_wsdir" ] || continue
     _wsname="$(cat "$_wsdir/name" 2>/dev/null)"
     case "$_wsname" in
-      *IPA_CLIENT*|*ipa*|*rmnet_ctl*) : ;;
+      # Ace 6 diag 18.12: the top aborter is "IPA_WS" (407x), which *ipa* never matched (case).
+      *IPA_CLIENT*|*IPA_WS*|*ipa*|*rmnet_ctl*) : ;;
       *) continue ;;
     esac
     # The wakeup class entry is a symlink into the device; its power/wakeup is what the

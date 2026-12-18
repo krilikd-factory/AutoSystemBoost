@@ -3778,13 +3778,16 @@ grep -q '_lpm_wakeup_gate()' "$TMP/lpm.sh" || fail 'gate function not extracted'
 grep -q '_lpm_wakeup_restore()' "$TMP/lpm.sh" || fail 'restore function not extracted'
 
 SYS="$TMP/sys/class"
-mkdir -p "$SYS/wakeup/wakeup0/device/power" "$SYS/wakeup/wakeup1/device/power" \
+mkdir -p "$SYS/wakeup/wakeup0/device/power" "$SYS/wakeup/wakeup1/device/power" "$SYS/wakeup/wakeup2/device/power" \
          "$SYS/net/rmnet_data3/device/power" "$SYS/net/wlan0/device/power" \
          "$SYS/net/lo/device/power" "$TMP/asb"
 printf 'IPA_CLIENT_APPS_WAN_LOW_LAT_CONS\n' > "$SYS/wakeup/wakeup0/name"
 printf 'enabled\n' > "$SYS/wakeup/wakeup0/device/power/wakeup"
 printf 'pm8xxx_rtc_alarm\n' > "$SYS/wakeup/wakeup1/name"
 printf 'enabled\n' > "$SYS/wakeup/wakeup1/device/power/wakeup"
+# Ace 6 diag 18.12: the top aborter is "IPA_WS" (407x) - upper case, which *ipa* never matched.
+printf 'IPA_WS\n' > "$SYS/wakeup/wakeup2/name"
+printf 'enabled\n' > "$SYS/wakeup/wakeup2/device/power/wakeup"
 printf 'enabled\n' > "$SYS/net/rmnet_data3/device/power/wakeup"
 printf 'enabled\n' > "$SYS/net/wlan0/device/power/wakeup"
 printf 'enabled\n' > "$SYS/net/lo/device/power/wakeup"
@@ -3796,13 +3799,14 @@ export ASB_LPM_SYSCLASS="$SYS"
 _lpm_wakeup_gate disabled
 [ "$(cat "$SYS/wakeup/wakeup0/device/power/wakeup")" = 'disabled' ] || fail 'IPA wakeup source not gated'
 [ "$(cat "$SYS/wakeup/wakeup1/device/power/wakeup")" = 'enabled' ] || fail 'non-radio wakeup source was touched'
+[ "$(cat "$SYS/wakeup/wakeup2/device/power/wakeup")" = 'disabled' ] || fail 'IPA_WS wakeup source not gated'
 [ "$(cat "$SYS/net/rmnet_data3/device/power/wakeup")" = 'disabled' ] || fail 'rmnet interface not gated'
 [ "$(cat "$SYS/net/wlan0/device/power/wakeup")" = 'disabled' ] || fail 'wlan interface not gated'
 [ "$(cat "$SYS/net/lo/device/power/wakeup")" = 'enabled' ] || fail 'lo was touched'
 
 ST="$TMP/asb/lpm_wakeup_prev"
 [ -f "$ST" ] || fail 'wakeup state file not written'
-[ "$(wc -l < "$ST" | tr -d ' ')" = '3' ] || fail 'state file must hold all 3 gated nodes'
+[ "$(wc -l < "$ST" | tr -d ' ')" = '4' ] || fail 'state file must hold all 4 gated nodes'
 grep -q '^rmnet_data3=enabled$' "$ST" || fail 'rmnet baseline not recorded'
 grep -q '^wlan0=enabled$' "$ST" || fail 'wlan baseline not recorded'
 grep -q '^/.*wakeup0.*/power/wakeup=enabled$' "$ST" || fail 'IPA device baseline not recorded as a path'
@@ -3810,17 +3814,18 @@ grep -q '^/.*wakeup0.*/power/wakeup=enabled$' "$ST" || fail 'IPA device baseline
 GR="$TMP/asb/lpm_gate_result"
 [ -f "$GR" ] || fail 'gate result file not written'
 grep -q 'action=disabled' "$GR" || fail 'result action wrong'
-grep -q 'wakeup_nodes=1' "$GR" || fail 'result must count 1 wakeup-class node'
+grep -q 'wakeup_nodes=2' "$GR" || fail 'result must count 2 wakeup-class nodes'
 grep -q 'net_ifaces=2' "$GR" || fail 'result must count 2 interfaces'
 
 # A second pass must not overwrite the real baselines with self-written values.
 _lpm_wakeup_gate disabled
 grep -q '^rmnet_data3=enabled$' "$ST" || fail 'second pass clobbered the rmnet baseline'
-[ "$(wc -l < "$ST" | tr -d ' ')" = '3' ] || fail 'second pass duplicated state entries'
+[ "$(wc -l < "$ST" | tr -d ' ')" = '4' ] || fail 'second pass duplicated state entries'
 
 # Restore: everything back, state file gone.
 _lpm_wakeup_restore
 [ "$(cat "$SYS/wakeup/wakeup0/device/power/wakeup")" = 'enabled' ] || fail 'IPA wakeup source not restored'
+[ "$(cat "$SYS/wakeup/wakeup2/device/power/wakeup")" = 'enabled' ] || fail 'IPA_WS wakeup source not restored'
 [ "$(cat "$SYS/net/rmnet_data3/device/power/wakeup")" = 'enabled' ] || fail 'rmnet not restored'
 [ "$(cat "$SYS/net/wlan0/device/power/wakeup")" = 'enabled' ] || fail 'wlan not restored'
 [ ! -f "$ST" ] || fail 'state file not removed after restore'
@@ -23136,14 +23141,17 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 awk '/_mc="\$\(ls -1t "\$LK_OUT_DIR"\/snapshot_\*\.txt/ { on = 1 } on { print } on && /governor cpu .*ms total/ { n++ } on && n == 2 && /^        fi$/ { exit }' "$F" > "$T/blk.sh"
 echo fi >> "$T/blk.sh"
 grep -q 'this capture' "$T/blk.sh" || fail "cost block not found"
-run() { mkdir -p "$T/o$1"; printf 'governor_cpu_ms=500\ngovernor_uptime_s=1000\n' > "$T/o$1/snapshot_1.txt"
-  printf 'governor_cpu_ms=1000\ngovernor_uptime_s=8200\n' > "$T/o$1/snapshot_2.txt"
+run() { mkdir -p "$T/o$1"; printf 'governor_cpu_ms=500\ngovernor_uptime_s=1000\ngovernor_timer_wakeups=100\n' > "$T/o$1/snapshot_1.txt"
+  printf 'governor_cpu_ms=1000\ngovernor_uptime_s=8200\ngovernor_timer_wakeups=1540\n' > "$T/o$1/snapshot_2.txt"
   touch -d @1700000000 "$T/o$1/snapshot_1.txt"; touch -d @"$2" "$T/o$1/snapshot_2.txt"
-  ( LK_OUT_DIR="$T/o$1"; . "$T/blk.sh" ); }
+  ( LK_OUT_DIR="$T/o$1"; . "$T/blk.sh"; echo "tr=$_tr" ); }
 o="$(run a 1700007200)"
 case "$o" in *'governor cpu             : 250 ms/h (this capture; 439 ms/h since governor start, 1000 ms total)'*) ;; *) fail "same run: $o" ;; esac
+# Owner OP15 18.12: the wakeup rate takes the same window as the cpu rate (1440 in 2 h = 720/h).
+case "$o" in *'tr=720'*) ;; *) fail "the timer wakeups did not take the capture window: $o" ;; esac
 o="$(run b 1700030000)"
 case "$o" in *'governor cpu             : 439 ms/h (1000 ms total)'*) ;; *) fail "restart fallback: $o" ;; esac
+case "$o" in *'tr='[0-9]*) fail "a restart still took a capture wakeup rate: $o" ;; esac
 echo "PASS governor cpu capture delta: one governor run reports the capture's own rate, a restart keeps the average"
 )
 
@@ -23206,7 +23214,7 @@ printf '%s\n' "$(declare -f lk_bt_reconnect_stop)" > "$T/stop.sh"
 cat > "$T/run.sh" <<SH
 . "$T/stop.sh"
 LK_BT_RECONNECT_ENABLED=1 LK_BT_RECONNECT_MAX_EVENTS=5 LK_BT_RECONNECT_EVENTS="$T/ev.tsv"
-( sleep 8631 2>/dev/null | while IFS= read -r l; do :; done ) &
+( (sleep 8631 2>/dev/null; :) | while IFS= read -r l; do :; done ) &
 LK_BT_RECONNECT_PID=\$!
 sleep 1
 t0=\$(date +%s); lk_bt_reconnect_stop; echo "took=\$(( \$(date +%s) - t0 ))"
@@ -23223,6 +23231,56 @@ for sh in mksh bash "busybox sh" sh; do
 done
 [ "$n" -gt 0 ] || fail "no shell to run"
 echo "PASS logkit bt watch stop (owner 14.12): the Bluetooth watcher stops at once under $n shell(s), logcat first, no reader left - the finalize reaches its report instead of the 240 s forced stop"
+)
+
+t_net_qdisc_vendor_htb_1218() (
+# Owner OP15 and Ace 6 diags 18.12: "net_qdisc_mobile want fq_codel, live htb" - ColorOS keeps its
+# own htb tree on the active link and puts it back after a root replace. The tree stays; its leaf
+# classes on the kernel's default queue take fq_codel, a leaf the vendor chose is not touched, and
+# a tree with no such leaf is N/A, not FAIL.
+set -euo pipefail
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+SRC="$ROOT/runtime/asb_net_apply.sh"
+fail() { echo "FAIL vendor htb qdisc: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+sed -n '/^_qd_htb_leaves() {$/,/^}$/p' "$SRC" > "$T/f.sh"
+[ -s "$T/f.sh" ] || fail '_qd_htb_leaves not found'
+cat > "$T/tc" <<'S'
+#!/bin/sh
+case "$1 $2" in
+  'class show') cat "$TCD/classes" ;;
+  'qdisc replace') echo "$*" >> "$TCD/log" ;;
+esac
+S
+chmod +x "$T/tc"
+cat > "$T/classes" <<'S'
+class htb 1:1 root rate 1Gbit ceil 1Gbit burst 1375b cburst 1375b
+class htb 1:10 parent 1:1 leaf 10: prio 0 rate 900Mbit ceil 1Gbit burst 1237b cburst 1375b
+class htb 1:20 parent 1:1 leaf 20: prio 0 rate 100Mbit ceil 1Gbit burst 1600b cburst 1375b
+class htb 1:30 parent 1:1 leaf 30: prio 0 rate 10Mbit ceil 1Gbit burst 1600b cburst 1375b
+S
+QS='qdisc htb 1: root refcnt 2 r2q 10 default 0x10 direct_packets_stat 0
+qdisc sfq 30: parent 1:30 limit 127p quantum 1514b
+qdisc fq_codel 20: parent 1:20 limit 10240p flows 1024'
+n="$(TCD="$T" sh -c ". '$T/f.sh'; _ASB_TC='$T/tc'; _qd_htb_leaves rmnet_data3 fq_codel \"\$0\"" "$QS")"
+[ "$n" = 2 ] || fail "leaves taken: $n (want 2: the default one written, the fq_codel one counted)"
+grep -q 'parent 1:10 fq_codel target 5ms interval 100ms ecn' "$T/log" || fail 'default leaf not given fq_codel'
+grep -q 'parent 1:30' "$T/log" && fail 'the vendor sfq leaf was replaced'
+grep -q 'parent 1:20' "$T/log" && fail 'a leaf already on fq_codel was written again'
+grep -q ' root ' "$T/log" && fail 'the htb root was replaced'
+# Only the vendor's own leaf: nothing to take, nothing written.
+: > "$T/log"; grep -v '1:10\|1:20' "$T/classes" > "$T/c2"; mv "$T/c2" "$T/classes"
+n="$(TCD="$T" sh -c ". '$T/f.sh'; _ASB_TC='$T/tc'; _qd_htb_leaves wlan0 fq_codel \"\$0\"" "$QS")"
+[ "$n" = 0 ] || fail "vendor-only tree counted $n"
+[ -s "$T/log" ] && fail 'vendor-only tree written'
+# The apply files it: in-htb is ok, vendor-htb is unsupported (N/A), never failed.
+grep -qF '"qdisc htb "*)' "$SRC" || fail 'htb root not routed to the leaf pass'
+sed -n '/^  for _tok in \$_out; do$/,/^  done$/p' "$SRC" > "$T/map.sh"
+v="$( _out='qdisc[mobile:rmnet_data3]=fq_codel-in-htb:2 qdisc[wifi:wlan0]=fq_codel-vendor-htb-unsupported'; . "$T/map.sh" )"
+grep -qx 'net_qdisc_mobile=ok' <<<"$v" || fail "in-htb not ok: $v"
+grep -qx 'net_qdisc_wifi=unsupported' <<<"$v" || fail "vendor-htb not unsupported: $v"
+grep -qF 'live htb on $_ni: the system rebuilt its own traffic tree' "$ROOT/system/bin/asbdiag" || fail 'diag still files a rebuilt htb as FAIL'
+echo PASS net_qdisc_vendor_htb_1218
 )
 
 t_lte_light_no_5g_1412() (
