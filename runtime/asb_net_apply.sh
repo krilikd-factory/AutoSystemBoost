@@ -334,6 +334,26 @@ if [ -z "$_ASB_TC" ]; then
     "$_tcc" qdisc show dev lo 2>/dev/null | grep -q qdisc && { _ASB_TC="$_tcc"; break; }
   done
 fi
+# ColorOS keeps its own htb tree on the active link (per-app limits) and puts it back after a root
+# replace, so a root fq_codel never stayed there (owner OP15 and Ace 6 diags 18.12: live htb, FAIL).
+# Keep the tree and give its leaf classes the queue instead: a leaf still on the kernel's default
+# pfifo (or already on one of ours) gets it, a leaf the vendor chose is left alone. Prints the count.
+_qd_htb_leaves() {
+  _hl_n=0
+  for _hl_c in $("$_ASB_TC" class show dev "$1" 2>/dev/null | awk '$1 == "class" && $2 == "htb" && / leaf / { print $3 }'); do
+    case "$_hl_c" in *[!0-9a-f:]*|'') continue ;; esac
+    _hl_k="$(printf '%s\n' "$3" | awk -v p="$_hl_c" '$1 == "qdisc" && index($0, " parent " p " ") { print $2; exit }')"
+    case "$_hl_k" in ''|pfifo|bfifo|pfifo_fast|fq|fq_codel|cake) : ;; *) continue ;; esac
+    [ "$_hl_k" = "$2" ] && { _hl_n=$((_hl_n + 1)); continue; }
+    case "$2" in
+      fq)       "$_ASB_TC" qdisc replace dev "$1" parent "$_hl_c" fq pacing >/dev/null 2>&1 ;;
+      fq_codel) "$_ASB_TC" qdisc replace dev "$1" parent "$_hl_c" fq_codel target 5ms interval 100ms ecn >/dev/null 2>&1 ;;
+      cake)     "$_ASB_TC" qdisc replace dev "$1" parent "$_hl_c" cake besteffort triple-isolate >/dev/null 2>&1 ;;
+      *)        false ;;
+    esac && _hl_n=$((_hl_n + 1))
+  done
+  echo "$_hl_n"
+}
 #
 # net.core.default_qdisc accepts any name - it is just stored for interfaces that come up later
 # - so writing "cake" on a kernel with no cake module succeeds and means nothing.
@@ -395,6 +415,20 @@ if [ -n "$_ASB_TC" ]; then
     # outcome by the write instead of by the state. Read, and skip when there is nothing to
     # do - it removes the write, the retry and the false FAIL together.
     _qd_show="$("$_ASB_TC" qdisc show dev "$_if" 2>/dev/null)"
+    # A vendor htb root: never replaced (see _qd_htb_leaves), its leaves take the queue.
+    case "$_qd_show" in
+      "qdisc htb "*)
+        _qd_hl="$(_qd_htb_leaves "$_if" "$_want" "$_qd_show")"
+        if [ "${_qd_hl:-0}" -gt 0 ] 2>/dev/null; then
+          _qd_tried=$(( _qd_tried + 1 ))
+          _qd_ok=$(( _qd_ok + 1 ))
+          _out="$_out qdisc[$_kind:$_if]=$_want-in-htb:$_qd_hl"
+        else
+          _qd_noqueue=$(( _qd_noqueue + 1 ))
+          _out="$_out qdisc[$_kind:$_if]=$_want-vendor-htb-unsupported"
+        fi
+        continue ;;
+    esac
     if printf '%s\n' "$_qd_show" | grep -q "qdisc $_want "; then
       _qd_tried=$(( _qd_tried + 1 ))
       _qd_ok=$(( _qd_ok + 1 ))
@@ -788,11 +822,11 @@ mkdir -p /data/adb/asb 2>/dev/null
       qdisc=*-not-applied)          printf 'net_qdisc=failed\n' ;;
       qdisc=FAILED)                 printf 'net_qdisc=failed\n' ;;
       qdisc=*)                      printf 'net_qdisc=ok\n' ;;
-      qdisc\[wifi*noqueue-unsupported*)   printf 'net_qdisc_wifi=unsupported\n' ;;
+      qdisc\[wifi*-unsupported*)           printf 'net_qdisc_wifi=unsupported\n' ;;
       qdisc\[wifi*-pending*)        printf 'net_qdisc_wifi=pending\n' ;;
       qdisc\[wifi*not-applied*)     printf 'net_qdisc_wifi=failed\n' ;;
       qdisc\[wifi*)                 printf 'net_qdisc_wifi=ok\n' ;;
-      qdisc\[mobile*noqueue-unsupported*) printf 'net_qdisc_mobile=unsupported\n' ;;
+      qdisc\[mobile*-unsupported*)         printf 'net_qdisc_mobile=unsupported\n' ;;
       qdisc\[mobile*-pending*)      printf 'net_qdisc_mobile=pending\n' ;;
       qdisc\[mobile*not-applied*)   printf 'net_qdisc_mobile=failed\n' ;;
       qdisc\[mobile*)               printf 'net_qdisc_mobile=ok\n' ;;

@@ -7461,6 +7461,15 @@ daod.sections.aod.lit = '3';
 daod.sections.idlemax.dur_min = '45';
 daod.wlive = [{ tag: 'AODDisplayUtil', pct: 20, min: 0, pkg: 'com.android.systemui' }];
 chk(logReportTips(daod).some(function (t) { return t.key === 'lr_tip_awake_who'; }), 'SystemUI without the AOD pattern is still blamed by name');
+/* Group log Ace 6 18.12: the screen-off gesture sensor held a 226-min night awake while the
+   longest idle stretch was 8 min - the tip is named from the night and the setting shown. */
+const dgs = JSON.parse(JSON.stringify(daod));
+dgs.sections = { night: { dur_min: '226', pctph: '1.3', awake: '100', drop: '5' }, idlemax: { awake: '100', phase: 'idle', dur_min: '8' } };
+dgs.wlive = [{ tag: 'OplusBlackScreenGestureControllExImpl: sensorWakeLock', pct: 75, min: 225, pkg: 'com.android.systemui', kind: 'lock' }];
+const kgs = logReportTips(dgs).map(function (t) { return t.key; });
+chk(kgs.indexOf('lr_tip_awake_gesture') >= 0 && kgs.indexOf('lr_tip_awake_who') < 0, 'the screen-off gesture sensor is named: ' + kgs.join(','));
+dgs.wlive[0].pct = 10;
+chk(!logReportTips(dgs).some(function (t) { return t.key === 'lr_tip_awake_gesture'; }), 'a gesture lock seen in 10 % of checks draws no tip');
 /* fix222: the background-traffic advice - over 50 MiB with the screen off, the switch
    named while it is off; quiet when it is already on or the traffic is modest. */
 const dsr = JSON.parse(JSON.stringify(d));
@@ -7649,6 +7658,10 @@ chk(lowHkA.actions.some(t => t.key === 'lr_tip_sysui_hooks') && lowHkV && lowHkV
 if (typeof logReportWatch === 'function') chk(!logReportWatch(lowHk, lowHkA).some(w => w.rule === 'good_vs_action'), 'the watchdog finds no good_vs_action');
 const lowOk = JSON.parse(JSON.stringify(lowHk)); lowOk.sections.sysuidraw.intv = '40';
 chk(logReportAnalyze(lowOk).verdicts.find(v => v.domain === 'smoothness').state === 'good', 'without the steady redraw a low stutter stays good');
+/* Owner OP15 18.12: a domain judged good keeps its tips out of the three actions. */
+const lowOkA = logReportAnalyze(lowOk);
+chk(!lowOkA.actions.some(t => logReportTipDomain(t.key) === 'smoothness'), 'a good smooth verdict ranks no smooth action: ' + lowOkA.actions.map(t => t.key).join(','));
+if (typeof logReportWatch === 'function') chk(!logReportWatch(lowOk, lowOkA).some(w => w.rule === 'good_vs_action'), 'a good verdict draws no good_vs_action');
 mixHk.sections.sysuidraw.hooks = '';
 chk(logReportTips(mixHk, true).some(t => t.key === 'lr_tip_sysui_other'), 'without hook evidence the generic advice stays');
 mixSd.sections.sysuidraw.intv = '40';
@@ -24094,14 +24107,47 @@ H="$ROOT/webroot/index.html"
 fail() { echo "FAIL dsp slider jump: $*" >&2; exit 1; }
 grep -qF "const _keepY = (cfgPage && !_cfgSearch && (_cfgGroup || 'hub') === _cfgShownScreen) ? cfgPage.scrollTop : -1;" "$H" || fail "cfgRender does not keep the scroll"
 grep -qF "  if (_keepY > 0) cfgPage.scrollTop = _keepY;" "$H" || fail "cfgRender does not restore the scroll"
-grep -qF "(/^dsp_eq_\w+_b\d_[fqg]\$/.test(key) || (CFG_ITEMS.find(function (x) { return x.key === key; }) || {}).type === 'range') &&" "$H" || fail "DSP slider still repaints the list"
-grep -qF "!(key === 'dsp_loudness' && (Number(_prevVal) > 0) !== (Number(val) > 0))) return;" "$H" || fail "loudness crossing 0 no longer repaints"
+grep -qF "(/^dsp_eq_\w+_b\d_[fqg]\$/.test(key) || (CFG_ITEMS.find(function (x) { return x.key === key; }) || {}).type === 'range')) {" "$H" || fail "DSP slider still repaints the list"
+# V67-test4: loudness crossing 0 (DSP on/off) refreshed the page with a full cfgRender - the
+# WebUI jerked. Now the DSP rows follow in place and the function returns before cfgRender.
+grep -qF "    if (key === 'dsp_loudness' && (Number(_prevVal) > 0) !== (Number(val) > 0)) {
+      try { cfgDspRowsRefresh(); }" "$H" || fail "loudness crossing 0 does not refresh the DSP rows in place"
+grep -qF "!(key === 'dsp_loudness' && (Number(_prevVal) > 0) !== (Number(val) > 0))) return;" "$H" && fail "loudness crossing 0 still falls through to cfgRender"
+grep -qF "/^haptic_\w*strength\$/.test(key)" "$H" || fail "vibration sliders still repaint the list"
+grep -qF ".cfg-range.cfg-live.busy { opacity: 1; }" "$H" || fail "live DSP slider still flashes grey on release"
+grep -qF "if (_lv) wrap.classList.add('cfg-live');" "$H" || fail "live DSP slider not marked"
+grep -qF "toast(cfgToastText(key, val) + T('t_cfg_audio_live'" "$H" || fail "audio toast prints the raw key"
 command -v node >/dev/null 2>&1 || { echo "SKIP dsp slider jump: no node (source checks passed)"; exit 0; }
 node -e '
-const re = /^dsp_eq_\w+_b\d_[fqg]$/;
-const ok = ["dsp_eq_bt_b0_g","dsp_eq_speaker_b2_f","dsp_eq_wired_b1_q"].every(k => re.test(k)) && !re.test("dsp_eq_target");
-process.exit(ok ? 0 : 1);' || fail "EQ key pattern"
-echo "PASS dsp slider jump: sliders keep the row, repaints keep the scroll"
+const re = /^dsp_eq_\w+_b\d_[fqg]$/, hr = /^haptic_\w*strength$/;
+const ok = ["dsp_eq_bt_b0_g","dsp_eq_speaker_b2_f","dsp_eq_wired_b1_q"].every(k => re.test(k)) && !re.test("dsp_eq_target") &&
+  ["haptic_strength","haptic_touch_strength","haptic_alarm_strength"].every(k => hr.test(k)) && !hr.test("haptic_mode");
+process.exit(ok ? 0 : 1);' || fail "EQ/haptic key pattern"
+# The in-place refresh itself: a stub DOM with a DSP row, a non-DSP row and a capability-locked row.
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+awk '/^function cfgDspRowsRefresh\(\) \{/,/^}/' "$H" > "$T/f.js"
+[ -s "$T/f.js" ] || fail "cfgDspRowsRefresh not found"
+cat >> "$T/f.js" <<'JS'
+function cls() { const s = new Set(); return { add: (c) => s.add(c), remove: (c) => s.delete(c), has: (c) => s.has(c) }; }
+function row(key, card) { const b = { className: 'cfg-status good', textContent: 'old' };
+  return { key, classList: cls(), badge: b, getAttribute: () => key, querySelector: () => b, closest: () => card }; }
+const card = { n: 0 }, rows = [row('dsp_bass', card), row('haptic_strength', null), row('dsp_width', card)];
+global.document = { getElementById: () => ({ querySelectorAll: () => rows }) };
+global.DSP_CFG_KEYS = ['dsp_bass', 'dsp_width']; global.CFG_ITEMS = [{ key: 'dsp_bass' }, { key: 'dsp_width' }, { key: 'haptic_strength' }];
+global.ASB_CAP_REQUIRES = { dsp_width: 'dsp_lib' }; global.ASB_CAPS = { dsp_lib: '0' };
+global.cfgCurVal = () => '3'; let active = false;
+global.cfgIsActive = () => active; global.cfgStatus = () => active ? { cls: 'good', text: 'on' } : { cls: 'neutral', text: 'DSP off' };
+let recount = 0; global.cfgConsoleRecount = (c) => { if (c === card) recount++; };
+rows[0].classList.add('is-on'); cfgDspRowsRefresh();
+if (rows[0].classList.has('is-on') || rows[0].badge.textContent !== 'DSP off' || rows[0].badge.className !== 'cfg-status neutral') { console.error('off not applied'); process.exit(1); }
+if (rows[1].badge.textContent !== 'old') { console.error('non-DSP row touched'); process.exit(1); }
+if (rows[2].badge.textContent !== 'old') { console.error('capability-locked badge overwritten'); process.exit(1); }
+if (recount !== 1) { console.error('console recount ' + recount); process.exit(1); }
+active = true; cfgDspRowsRefresh();
+if (!rows[0].classList.has('is-on') || rows[0].badge.textContent !== 'on') { console.error('on not applied'); process.exit(1); }
+JS
+node "$T/f.js" || fail "in-place DSP refresh"
+echo "PASS dsp slider jump: sliders keep the row, loudness on/off refreshes the DSP rows in place, repaints keep the scroll"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

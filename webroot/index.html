@@ -4015,6 +4015,7 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
   border: 0;
 }
 .cfg-range.busy { opacity: 0.45; pointer-events: none; }
+.cfg-range.cfg-live.busy { opacity: 1; }
 .cfg-range-val {
   min-width: 30px;
   font-size: 12px;
@@ -18032,7 +18033,7 @@ function infFixFor(tip) {
     case 'lr_tip_jank_bad_pace': return pkg ? [{ kind: 'report' }, { kind: 'app', pkg: pkg }] : [{ kind: 'report' }];
     /* 13.12.2026: Android resets its battery usage at a full charge, so after a morning charge
        its page is empty and holds nothing of the night the tip is about; the report has it. */
-    case 'lr_tip_night': case 'lr_tip_awake': case 'lr_tip_awake_who': case 'lr_tip_awake_alarm': case 'lr_tip_awake_hold':
+    case 'lr_tip_night': case 'lr_tip_awake': case 'lr_tip_awake_who': case 'lr_tip_awake_gesture': case 'lr_tip_awake_alarm': case 'lr_tip_awake_hold':
       return [{ kind: 'report' }, { kind: 'screen', screen: 'battery' }];
     case 'lr_tip_awake_aod': case 'lr_tip_aod_lit': case 'lr_tip_aod_lit_na': case 'lr_tip_hz_high':
       return [{ kind: 'screen', screen: 'display' }];
@@ -19018,6 +19019,30 @@ function cfgConsoleRecount(card) {
 function cfgConsoleRefreshFrom(el) {
   const card = el && el.closest ? el.closest('.asb-console') : null;
   if (card) cfgConsoleRecount(card);
+}
+/* V67-test4: Loudness crossing 0 switches the whole DSP on or off. The other DSP rows follow in
+ * place (status pill, highlight, console marks): the full cfgRender it used to run rebuilt the
+ * list under the finger and the WebUI jerked on every on/off move. */
+function cfgDspRowsRefresh() {
+  const pg = document.getElementById('configPage');
+  if (!pg || !pg.querySelectorAll) return;
+  const cards = [];
+  Array.prototype.forEach.call(pg.querySelectorAll('.cfg-row[data-key]'), function (row) {
+    const k = row.getAttribute('data-key') || '';
+    if (DSP_CFG_KEYS.indexOf(k) < 0 && k.indexOf('dsp_eq_') !== 0) return;
+    const it = CFG_ITEMS.filter(function (x) { return x.key === k; })[0];
+    if (!it) return;
+    const cur = cfgCurVal(k);
+    row.classList[cfgIsActive(it, cur) ? 'add' : 'remove']('is-on');
+    const b = row.querySelector('.cfg-status'), cap = ASB_CAP_REQUIRES[k];
+    if (b && !(cap && ASB_CAPS && ASB_CAPS[cap] === '0')) {
+      const st = cfgStatus(it, cur);
+      b.className = 'cfg-status ' + st.cls; b.textContent = st.text;
+    }
+    const card = row.closest ? row.closest('.asb-console') : null;
+    if (card && cards.indexOf(card) < 0) cards.push(card);
+  });
+  cards.forEach(cfgConsoleRecount);
 }
 /* A console row is two columns: name, control. A segment row whose labels are long
  * ("Off · Performance profile · Always") does not fit the control column: it spilled over the
@@ -22506,6 +22531,8 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       let _rngLast = rng.value;
       // V67: DSP sliders sound while moving, one live request at a time; release commits.
       const _lv = /^dsp_(loudness|bass|voice|width|clarity)$/.test(it.key);
+      /* The sound already follows the finger: no grey flash on release (busy still blocks a second drag). */
+      if (_lv) wrap.classList.add('cfg-live');
       let _lvBusy = false, _lvWant = null, _lvSent = null;
       const _lvPush = (v) => {
         _lvWant = v;
@@ -23798,7 +23825,7 @@ async function cfgSet(key, val, ctl) {
        * question, and the wrong one is the one the user sees after tapping. */'bt_link_stability'];
     var HAPTIC_KEYS = ['haptic_strength','haptic_touch_strength','haptic_ring_strength','haptic_notif_strength','haptic_alarm_strength'];
     if (AUDIO_LIVE_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) {
-      toast('\u2713 ' + key + ' = ' + val + T('t_cfg_audio_live', ' \u00b7 applying\u2026'), cfgToastType(key));
+      toast(cfgToastText(key, val) + T('t_cfg_audio_live', ' \u00b7 applying\u2026'), cfgToastType(key));
       /* A resolved audio_profile conflict needs the full pass. */
       var _m = ((AUDIO_DSP_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) && !_fix.length) ? ' dsp' : '';
       try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_audio_apply.sh' + _m + ' >/dev/null 2>&1 &'); } catch(e) {}
@@ -23930,11 +23957,16 @@ async function cfgSet(key, val, ctl) {
     toast(T('t_cfg_err', '\u2717 Failed to write config') + (_why ? ': ' + _why : ''), 'err');
   }
   /* A DSP slider already has its row and console synced above; a full repaint only
-   * made the page lag behind the sound. Loudness crossing 0 still repaints, the other DSP
-   * rows depend on it. */
-  if (r.errno === 0 && !_fix.length && key.indexOf('dsp_') === 0 &&
-      (/^dsp_eq_\w+_b\d_[fqg]$/.test(key) || (CFG_ITEMS.find(function (x) { return x.key === key; }) || {}).type === 'range') &&
-      !(key === 'dsp_loudness' && (Number(_prevVal) > 0) !== (Number(val) > 0))) return;
+   * made the page lag behind the sound (the vibration sliders too: nothing else depends on
+   * them). Loudness crossing 0 refreshes the other DSP rows in
+   * place - they depend on it - without rebuilding the list. */
+  if (r.errno === 0 && !_fix.length && (key.indexOf('dsp_') === 0 || /^haptic_\w*strength$/.test(key)) &&
+      (/^dsp_eq_\w+_b\d_[fqg]$/.test(key) || (CFG_ITEMS.find(function (x) { return x.key === key; }) || {}).type === 'range')) {
+    if (key === 'dsp_loudness' && (Number(_prevVal) > 0) !== (Number(val) > 0)) {
+      try { cfgDspRowsRefresh(); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+    }
+    return;
+  }
   cfgRender();
 }
 
@@ -26779,7 +26811,13 @@ function logReportTips(d, all) {
      put "awake 3%" (the night) over a gate on its worst 39-minute stretch (34% awake) at the
      top of the priority list, beside a 0.5 %/h night with 97% deep sleep. */
   const _sleptWell = !!(s.night && (+s.night.dur_min || 0) >= 60 && (+s.night.awake || 0) <= 5 && (+s.night.pctph || 0) <= 1);
-  if (idle && !_sleptWell && !logReportIdleIsPlayback(s, d) && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20) {
+  /* Group log Ace 6 18.12: SystemUI's screen-off gesture sensor lock held 75 % of the night
+     (longest 225 min) - a 1.3 %/h night, awake throughout, while the longest idle stretch was
+     8 min, so the idle branch below never spoke. Name the setting from the night itself. */
+  const _gest = d.wlive.length && /BlackScreenGesture/i.test(String(d.wlive[0].tag || '')) && (+d.wlive[0].pct || 0) >= 15 &&
+    !_sleptWell && logReportIdleAwake(s) > 15 && logReportIdleWindow(s) >= 20;
+  if (_gest) tips.push({ ic: 'warn', key: 'lr_tip_awake_gesture', vars: { awake: String(logReportIdleAwake(s)), dur: logReportDur(logReportIdleWindow(s)), pct: String(d.wlive[0].pct) } });
+  else if (idle && !_sleptWell && !logReportIdleIsPlayback(s, d) && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20) {
     /* fix206: name the culprit when the power-manager samples caught one - "something
        prevents deep sleep" next to a named holder is a finding, without it a shrug.
        fix210: and when even the samples are empty, the occurrence counts still know who
@@ -27097,7 +27135,7 @@ const LOG_REPORT_APPLY_WHITELIST = {
 };
 const LOG_REPORT_TIP_WEIGHTS = {
   lr_tip_crash: 100, lr_tip_cost_hi: 96, lr_tip_heat_warm_set: 92, lr_tip_heat_warm: 92, lr_tip_heat_manual_set: 92, lr_tip_heat_vendor: 92,
-  lr_tip_crashes: 88, lr_tip_awake_aod: 86, lr_tip_awake_who: 84, lr_tip_awake_alarm: 84,
+  lr_tip_crashes: 88, lr_tip_awake_aod: 86, lr_tip_awake_gesture: 86, lr_tip_awake_who: 84, lr_tip_awake_alarm: 84,
   lr_tip_awake_sync: 87, lr_tip_awake_worker: 84, lr_tip_sync_loop: 80, lr_tip_worker: 60,
   lr_tip_awake_hold: 84, lr_tip_awake: 80, lr_tip_sradio: 82, lr_tip_sradio_speed: 78, lr_tip_night_modem: 78, lr_tip_night_doze: 77,
   lr_tip_night: 76, lr_tip_jank_bad: 72, lr_tip_jank_bad_game: 72, lr_tip_jank_bad_bat: 72, lr_tip_jank_bad_man: 72, lr_tip_jank_bad_pace: 72, lr_tip_jank_bad_evidence: 72, lr_tip_jank_cap_set: 73, lr_tip_jank_wake: 70, lr_tip_jank_wake_wh: 70,
@@ -27446,10 +27484,15 @@ function logReportAnalyze(d) {
 
   const weights = LOG_REPORT_TIP_WEIGHTS;
 
+  /* Owner OP15 18.12: night verdict "good" (94 % deep sleep) yet two sleep tips sat in the
+     three actions - the watchdog flagged good_vs_action. A domain judged good keeps its tips
+     as observations only. */
+  const goodDomain = {};
+  verdicts.forEach(function (v) { if (v.state === 'good') goodDomain[v.domain] = true; });
   const actions = logReportTips(d, true).filter(function (t) {
     /* Keep measured traffic visible in observations, but never promote volume alone
        into the three priority actions. */
-    return t.ic !== 'ok' && t.key !== 'lr_tip_net_heavy' && weights[t.key];
+    return t.ic !== 'ok' && t.key !== 'lr_tip_net_heavy' && weights[t.key] && !goodDomain[logReportTipDomain(t.key)];
   })
     .map(function (t, i) { return { tip: t, weight: weights[t.key] || 0, order: i }; })
     .sort(function (a, b) { return b.weight - a.weight || a.order - b.order; }).slice(0, 3)
@@ -32420,6 +32463,7 @@ function logReportTipText(tip) {
     lr_tip_wait: 'The capture has no stable evidence yet - keep recording before changing settings.',
     lr_tip_night: 'Overnight the phone lost ~{pct}%/h - check background apps.',
     lr_tip_awake: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - something prevents deep sleep.',
+    lr_tip_awake_gesture: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - the screen-off gestures sensor (SystemUI) held it in {pct}% of the checks. If you do not draw gestures on the dark screen, turn them off: Settings → Accessibility & convenience → Gestures & motions → Screen-off gestures.',
     lr_tip_awake_who: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - {who} is the main holder.',
     lr_tip_awake_alarm: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - the most frequent wakeup: {who}.',
     lr_tip_awake_hold: 'In the worst idle stretch ({dur}) the phone stayed awake {awake}% of the time - the most frequent holder: {who}.',

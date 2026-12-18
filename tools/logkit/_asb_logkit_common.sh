@@ -4568,8 +4568,15 @@ lk_bt_reconnect_stop() {
   if [ -n "$LK_BT_RECONNECT_PID" ]; then
     # mksh keeps a killed subshell until its pipeline ends and logcat never ends: the wait below
     # held every finalize until the 240 s forced stop (14.12 capture 8366). Stop logcat first.
+    # Owner OP15 18.12: the wait still held the finalize 3.5 min and the stop ended forced - the
+    # reader can sit one process deeper than a direct child. Stop the whole tree, wait 2 s at most.
+    _bt_tree="$(pgrep -P "$LK_BT_RECONNECT_PID" 2>/dev/null | tr '\n' ' ')"
+    for _bt_k in $_bt_tree; do _bt_tree="$_bt_tree $(pgrep -P "$_bt_k" 2>/dev/null | tr '\n' ' ')"; done
     pkill -TERM -P "$LK_BT_RECONNECT_PID" 2>/dev/null
-    kill "$LK_BT_RECONNECT_PID" 2>/dev/null || true
+    kill $_bt_tree "$LK_BT_RECONNECT_PID" 2>/dev/null || true
+    _bt_w=0
+    while kill -0 "$LK_BT_RECONNECT_PID" 2>/dev/null && [ "$_bt_w" -lt 20 ]; do sleep 0.1; _bt_w=$((_bt_w + 1)); done
+    kill -KILL $_bt_tree "$LK_BT_RECONNECT_PID" 2>/dev/null || true
     wait "$LK_BT_RECONNECT_PID" 2>/dev/null || true
   fi
   _bt_saved=$(awk '!/^#/ && NF>=4 {n++} END{print n+0}' "$LK_BT_RECONNECT_EVENTS" 2>/dev/null)

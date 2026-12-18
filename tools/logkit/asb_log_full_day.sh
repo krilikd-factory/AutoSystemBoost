@@ -2202,12 +2202,19 @@ lk_emit_full_day_report() {
           [ -n "$_u" ] || continue
           { [ -z "$_u0" ] || [ "$_u" -lt "$_u0" ]; } && { _u0="$_u"; _s0="$_snap"; }
         done
-        _cr=""
+        _cr=""; _tr=""
         if [ -n "$_s0" ] && [ "$_s0" != "$_mc" ] && [ $(( _up - _u0 )) -ge 600 ] 2>/dev/null; then
           _c0="$(grep -m1 '^governor_cpu_ms=' "$_s0" 2>/dev/null | cut -d= -f2 | tr -dc '0-9')"
           _ag=$(( $(stat -c %Y "$_mc" 2>/dev/null || echo 0) - $(stat -c %Y "$_s0" 2>/dev/null || echo 0) - (_up - _u0) ))
           [ -n "$_c0" ] && [ -n "$_c1" ] && [ "$_c1" -ge "$_c0" ] && [ "$_ag" -ge -120 ] && [ "$_ag" -le 120 ] \
             && _cr="$(( (_c1 - _c0) * 3600 / (_up - _u0) ))"
+          # Owner OP15 18.12: the cpu line used this capture's delta but the wakeup line the
+          # boot average - 4963 ms/h over 268/h read "18.5 ms a wake"; the same hour had
+          # 1513/h, 3.1 ms. Both lines take the same window.
+          _t0="$(grep -m1 '^governor_timer_wakeups=' "$_s0" 2>/dev/null | cut -d= -f2 | tr -dc '0-9')"
+          _t1="$(_mc_get governor_timer_wakeups)"
+          [ -n "$_cr" ] && [ -n "$_t0" ] && [ -n "$_t1" ] && [ "$_t1" -ge "$_t0" ] \
+            && _tr="$(( (_t1 - _t0) * 3600 / (_up - _u0) ))"
         fi
         if [ -n "$_cr" ]; then
           printf "  governor cpu             : %s ms/h (this capture; %s ms/h since governor start, %s ms total)\n" "$_cr" "$(_ph "$_c1")" "$_c1"
@@ -2222,7 +2229,11 @@ lk_emit_full_day_report() {
         _mcp="$(_mc_get governor_precheck_reads)"; _mcr="$(_mc_get governor_readbacks)"
         [ -n "$_mcp" ] && printf "  writer reads             : %s/h precheck + %s/h confirmation\n" "$(_ph "$_mcp")" "$(_ph "${_mcr:-0}")"
         printf "  fsm transitions          : %s/h\n" "$(_ph "$(_mc_get governor_transitions)")"
-        printf "  timer wakeups            : %s/h\n" "$(_ph "$(_mc_get governor_timer_wakeups)")"
+        if [ -n "$_tr" ]; then
+          printf "  timer wakeups            : %s/h (this capture; %s/h since governor start)\n" "$_tr" "$(_ph "$(_mc_get governor_timer_wakeups)")"
+        else
+          printf "  timer wakeups            : %s/h\n" "$(_ph "$(_mc_get governor_timer_wakeups)")"
+        fi
         # Where the ticks were and what they cost (fix133). An audit read 578/h as 578
         # wake-ups of a sleeping phone and asked for 100-250/h. The governor's timers are
         # CLOCK_MONOTONIC / plain CLOCK_BOOTTIME, never an _ALARM clock: they fire only while
