@@ -1089,6 +1089,29 @@ need_line "$MOD/config/governor.conf" "sustained_temp_mode=manual"
 need_line "$SNAP" "sustained_temp_enter=62"
 need_line "$SNAP" "sustained_temp_mode=manual"
 
+# ASB config self-heal: a force-stop mid-write (or a truncated restore) can leave required
+# scalars empty or gone, which made _validate die on the first one and blocked EVERY unrelated
+# WebUI write - zygisk_enabled included - with "missing or non-numeric sustained_temp_enter".
+# The writer must backfill the missing required keys from the shipped copy, record that it did
+# so, and still apply the unrelated edit, so the user is never locked out of their own settings.
+cp "$MOD/config/governor.conf.shipped" "$MOD/config/governor.conf"
+sed -i 's/^sustained_temp_enter=.*/sustained_temp_enter=/' "$MOD/config/governor.conf"
+sed -i '/^thermal_throttle_temp=/d' "$MOD/config/governor.conf"
+exp_enter="$(sed -n 's/^sustained_temp_enter=//p' "$MOD/config/governor.conf.shipped" | head -n1)"
+exp_tt="$(sed -n 's/^thermal_throttle_temp=//p' "$MOD/config/governor.conf.shipped" | head -n1)"
+run_writer set gnss_trim 1 >/dev/null || fail "corrupt config blocked an unrelated write"
+need_line "$MOD/config/governor.conf" "gnss_trim=1"
+need_line "$MOD/config/governor.conf" "sustained_temp_enter=$exp_enter"
+need_line "$MOD/config/governor.conf" "thermal_throttle_temp=$exp_tt"
+grep -q '^recovery=.*shipped_backfill' "$STATE/config_last_txn" || fail "self-heal was not recorded"
+# Gate: a config that merely predates an OPTIONAL key is not corrupt. The writer must NOT
+# resurrect other absent optional keys behind the user's back on an unrelated write.
+cp "$MOD/config/governor.conf.shipped" "$MOD/config/governor.conf"
+sed -i '/^gnss_trim=/d; /^night_modem_idle=/d' "$MOD/config/governor.conf"
+run_writer set gnss_trim 1 >/dev/null
+grep -q '^night_modem_idle=' "$MOD/config/governor.conf" && fail "optional key resurrected without a wipe"
+grep -q '^recovery=.*shipped_backfill' "$STATE/config_last_txn" && fail "self-heal fired on a non-corrupt config"
+
 echo "PASS config writer"
 )
 
