@@ -56,8 +56,20 @@ asb_zygisk_link_decide() {
 _krz_val() {  # file key -> sanitized first value
   sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1 | tr -d '\r' | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9_' | cut -c1-32
 }
+# KriZygisk's work directory. It moved from the inherited name /data/system_de/nyazygisk to
+# /data/system_de/kzd in KriZygisk v4.5 (the status interface lives inside it). ASB must not
+# hard-code either: when ASB_KRZ_DIR is set we honour it verbatim; otherwise probe the known
+# names in order (current first), choosing the first that holds a readable module.prop, and
+# fall back to the current name so a not-yet-created dir is still reported as such downstream.
+_asb_krz_dir() {
+  if [ -n "${ASB_KRZ_DIR:-}" ]; then printf '%s\n' "$ASB_KRZ_DIR"; return 0; fi
+  for _d in /data/system_de/kzd /data/system_de/nyazygisk /data/system_de/neozygisk; do
+    [ -r "$_d/module.prop" ] && { printf '%s\n' "$_d"; return 0; }
+  done
+  printf '%s\n' /data/system_de/kzd
+}
 _asb_krz_runtime() {
-  _kz_dir="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}"
+  _kz_dir="$(_asb_krz_dir)"
   _kz_prop="$_kz_dir/module.prop"
   if [ ! -r "$_kz_prop" ] || ! sed -n 's/^name=//p' "$_kz_prop" 2>/dev/null | head -n 1 | grep -q '^KriZygisk'; then
     _emit zygisk_provider runtime_state 'not reported (KriZygisk status file missing)'
@@ -158,7 +170,7 @@ _asb_krz_runtime() {
 #   /data/adb/krizygisk/leftovers: files a removed implementation left, as its installer listed
 #   them and the user kept them. Only names that still exist are counted, with their folder name.
 _asb_krz_guard() {
-  _kg_dir="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}"
+  _kg_dir="$(_asb_krz_dir)"
   sed -n 's/^name=//p' "$_kg_dir/module.prop" 2>/dev/null | head -n 1 | grep -q '^KriZygisk' || return 0
   _kg_f="$_kg_dir/boot_guard.status"
   if [ -r "$_kg_f" ]; then

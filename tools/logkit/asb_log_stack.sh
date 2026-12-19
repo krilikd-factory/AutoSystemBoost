@@ -29,7 +29,15 @@
 
 LKS_BT_STATE="${ASB_LKS_BT_STATE:-/data/adb/asb/bt_ldac.state}"
 LKS_BT_PID="${ASB_LKS_BT_PID:-/data/adb/asb/bt_ldac.pid}"
-LKS_KZ_WORK="${ASB_LKS_KZ_WORK:-/data/system_de/nyazygisk}"
+if [ -n "${ASB_LKS_KZ_WORK:-}" ]; then
+  LKS_KZ_WORK="$ASB_LKS_KZ_WORK"
+else
+  # KriZygisk's work dir moved nyazygisk -> kzd in v4.5; probe known names (builtins only).
+  LKS_KZ_WORK=/data/system_de/kzd
+  for _kzc in /data/system_de/kzd /data/system_de/nyazygisk /data/system_de/neozygisk; do
+    [ -r "$_kzc/module.prop" ] && { LKS_KZ_WORK="$_kzc"; break; }
+  done
+fi
 LKS_KZ_DIAG="${ASB_LKS_KZ_DIAG:-/data/adb/krizygisk}"
 LKS_KZ_MOD="${ASB_LKS_KZ_MOD:-/data/adb/modules/zygisksu}"
 LKS_GATE="${ASB_LKS_GATE:-/dev/krilikd_exec_gate}"

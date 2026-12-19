@@ -7274,7 +7274,11 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
         no_vm) P "  [WARN] KriZygisk could not reach the Zygote VM (JNI_GetCreatedJavaVMs not found): no Zygote method was hooked this boot ($_kj_b)." ;;
         *) P "     zygote jni : not known - the log no longer reaches back to zygote's start; a mismatch shows here in a report taken soon after a reboot ($_kj_b)" ;;
       esac
-      _kz_ev="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}/events.log"
+      _kz_dir="${ASB_KRZ_DIR:-}"
+      [ -n "$_kz_dir" ] || for _kzc in /data/system_de/kzd /data/system_de/nyazygisk /data/system_de/neozygisk; do
+        [ -r "$_kzc/module.prop" ] && { _kz_dir="$_kzc"; break; }
+      done
+      _kz_ev="${_kz_dir:-/data/system_de/kzd}/events.log"
       if [ -s "$_kz_ev" ]; then
         P "     kz events  : $(grep -c '^[0-9]' "$_kz_ev" 2>/dev/null) in KriZygisk's events.log, last 10:"
         tail -n 10 "$_kz_ev" 2>/dev/null | kz_events_fmt "$(date +%s)" | while IFS= read -r _kz_l; do P "       $_kz_l"; done

@@ -3355,7 +3355,8 @@ o="$(printf '%s\n' '1000000 module zygisk_lsposed did not load in app: dlopen_fa
 printf '%s\n' "$o" | grep -q 'com\.example' && f "package name leaked: $o"
 printf '%s\n' "$o" | grep -q "$(printf '\033')" && f "control byte kept: $o"
 D="$ROOT/tools/asb_diag.sh"
-grep -q '_kz_ev="${ASB_KRZ_DIR:-/data/system_de/nyazygisk}/events.log"' "$D" || f "asbdiag does not read events.log"
+grep -q '_kz_ev="${_kz_dir:-/data/system_de/kzd}/events.log"' "$D" || f "asbdiag does not read events.log"
+grep -q '/data/system_de/kzd /data/system_de/nyazygisk /data/system_de/neozygisk' "$D" || f "asbdiag does not probe KriZygisk work dir"
 grep -q 'tail -n 10 "$_kz_ev" 2>/dev/null | kz_events_fmt' "$D" || f "asbdiag does not show the last 10 events"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
 [ "$fail" = 0 ] && echo 'PASS kz events: asbdiag shows KriZygisk events.log tail with packages masked'

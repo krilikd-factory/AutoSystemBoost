@@ -401,6 +401,81 @@ _update_one() {
   ' "$_src" > "$_dst"
 }
 
+# A config can drift far wider than one legacy pair: a force-stop mid-write, a
+# truncated restore or a botched migration can leave required keys empty or gone
+# entirely. _validate then dies on the first such key (for example
+# "missing or non-numeric sustained_temp_enter"), which blocks every unrelated
+# WebUI write - zygisk_enabled included - until the user hand-repairs the file.
+# The shipped copy is the pristine reference, so before validation, and only once a
+# required scalar is found missing or blank (so an older config that merely predates
+# optional keys is left alone), we backfill every shipped key the staged file is
+# missing or left blank. Keys the user still holds a value for, and keys this
+# transaction just set, are already non-empty in the staged file and are never
+# overwritten. A total wipe converges on the shipped config; a few lost keys are
+# filled in isolation.
+#
+# Keys _validate() demands through _require_num / _require_float. If ANY of these
+# is missing or blank, the config is corrupt (not merely old) and _validate would
+# die on the first one, blocking every unrelated write. This list must track those
+# calls in _validate(); optional keys validated as ''-allowed are deliberately absent.
+_REQUIRED_SCALAR_KEYS="sustained_temp_enter sustained_temp_exit sustained_temp_ceiling \
+sustained_temp_user_override quiet_tick_s night_quiet_hour_start night_quiet_hour_end \
+auto_battery_low_pct auto_battery_high_pct thermal_overlay_pct thermal_skin_gate \
+thermal_skin_c thermal_junction_hard_c thermal_budget_enable thermal_budget_light_headroom_pct \
+thermal_budget_moderate_headroom_pct thermal_budget_severe_headroom_pct thermal_budget_light_trim_pct \
+thermal_budget_moderate_trim_pct thermal_budget_severe_trim_pct thermal_budget_dwell_s shadow_mode \
+gaming_cpu_max_ceiling_khz camera_hold_enable CAMERA_LEVEL CAMERA_GRAIN CAMERA_CONTRAST \
+CAMERA_PORTRAIT CAMERA_LOWLIGHT camera_busy_pct camera_hold_grace_s camera_hold_max_s \
+perf_ceiling_pct smart_conf_low smart_conf_high smart_eff_obs_full heavy_load_enter \
+gaming_confirm_ticks gpu_idle_trim_pct gpu_video_max_pct smart_media_guard thermal_throttle_temp \
+device_bounds_override"
+
+_cfg_val() {  # key file -> raw sanitized value ('' when missing or blank)
+  awk -F= -v k="$1" '$1 ~ "^[[:space:]]*" k "[[:space:]]*$" {v=$2; sub(/#.*/,"",v); gsub(/^[[:space:]]+|[[:space:]]+$/,"",v); print v; exit}' "$2"
+}
+
+_heal_from_shipped() {
+  _hf="$1"
+  _hs="${ASB_SHIPPED_CONF:-$SHIPPED}"
+  [ -r "$_hs" ] || return 0
+  # Only intervene when the staged config is genuinely corrupt - a required scalar
+  # is missing or blank. A config that merely predates optional schema keys has every
+  # required scalar and is left untouched, so those optional keys stay appendable by
+  # the WebUI rather than being silently resurrected on an unrelated write.
+  _corrupt=0
+  for _rk in $_REQUIRED_SCALAR_KEYS; do
+    [ -n "$(_cfg_val "$_rk" "$_hf")" ] || { _corrupt=1; break; }
+  done
+  [ "$_corrupt" = 1 ] || return 0
+  # Corrupt: restore every shipped key the staged file is missing or left blank, from
+  # the shipped default. A present, non-empty value (the user's, or one this
+  # transaction just set) always wins and is never overwritten. A total wipe
+  # converges on the shipped config; a few lost keys are filled in isolation.
+  _healed_n=0
+  while IFS= read -r _hl || [ -n "$_hl" ]; do
+    _hl="$(printf '%s' "$_hl" | tr -d '\r')"
+    case "$_hl" in ''|'#'*) continue ;; esac
+    case "$_hl" in *=*) ;; *) continue ;; esac
+    _hk="${_hl%%=*}"
+    _hk="$(printf '%s' "$_hk" | tr -d '[:space:]')"
+    case "$_hk" in ''|*[!A-Za-z0-9_]*) continue ;; esac
+    [ -n "$(_cfg_val "$_hk" "$_hf")" ] && continue
+    _hsv="$(_cfg_val "$_hk" "$_hs")"
+    _value_safe "$_hsv" || continue
+    _hn="$_hf.heal.$$"
+    _update_one "$_hf" "$_hn" "$_hk" "$_hsv" || { rm -f "$_hn"; continue; }
+    mv -f "$_hn" "$_hf" || { rm -f "$_hn"; continue; }
+    _healed_n=$((_healed_n + 1))
+  done < "$_hs"
+  if [ "$_healed_n" -gt 0 ]; then
+    case "${_STAGED_TXN_RECOVERY:-}" in
+      '') _STAGED_TXN_RECOVERY="shipped_backfill:$_healed_n" ;;
+      *) _STAGED_TXN_RECOVERY="$_STAGED_TXN_RECOVERY,shipped_backfill:$_healed_n" ;;
+    esac
+  fi
+  return 0
+}
+
 # Older WebUI builds could persist sustained_temp_enter while leaving the former
 # Smart ceiling behind. That makes the whole config semantically invalid and then
 # blocks unrelated settings (for example GNSS/radio toggles) because every write
@@ -459,6 +534,7 @@ _apply_pairs_locked() {
     _changed="$_changed $1"
     shift 2
   done
+  _heal_from_shipped "$_tmp"
   _recover_legacy_thermal_pair "$_tmp"
   _validate "$_tmp" || { rm -f "$_tmp"; exit 1; }
 
