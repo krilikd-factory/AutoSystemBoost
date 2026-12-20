@@ -127,11 +127,12 @@ _ltpo_external_bind() {
 _SUS=""
 _sus_cli() {
   [ -n "$_SUS" ] && { [ "$_SUS" = off ] && return 1; return 0; }
-  if [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; then
-    for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
-      [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; return 0; }
-    done
-  fi
+  # SUSFS presence is detected by the CLI itself (ksu_susfs is installed only on a SUSFS setup);
+  # an older /sys/kernel/susfs gate silently disabled every hider on newer SUSFS kernels (NoMount
+  # v2.4.0) that expose no such node while the CLI works. Non-SUSFS kernel: the call no-ops.
+  for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
+    [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; return 0; }
+  done
   _SUS=off
   return 1
 }

@@ -21,8 +21,8 @@
 # therefore registers its own mount at bind time (asb_odm_rebind.sh, asb_ltpo_apply.sh,
 # asb_mmfeed_apply.sh _sus_hide); this pass just catches anything bound before it ran.
 #
-# Env overrides (tests): ASB_SUSFS_MOUNTINFO, ASB_SUSFS_LOG, ASB_ADB_DIR, ASB_KSU_SUSFS,
-# ASB_SUSFS_FORCE (1 = skip the /sys/kernel/susfs presence gate).
+# Env overrides (tests): ASB_SUSFS_MOUNTINFO, ASB_SUSFS_LOG, ASB_ADB_DIR, ASB_KSU_SUSFS
+# (SUSFS presence is the CLI itself; there is no /sys/kernel/susfs gate any more).
 
 MI="${ASB_SUSFS_MOUNTINFO:-/proc/1/mountinfo}"
 LOG="${ASB_SUSFS_LOG:-/data/adb/asb/vendor_mounts.log}"
@@ -38,7 +38,10 @@ if [ -z "$SUSFS" ]; then
   done
 fi
 [ -n "$SUSFS" ] || { _log "action=susfs_hide result=no_cli"; exit 0; }
-{ [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; } || { _log "action=susfs_hide result=no_kernel"; exit 0; }
+# SUSFS presence is the CLI itself (installed only on a SUSFS setup). The old /sys/kernel/susfs
+# gate silently exited here on newer SUSFS kernels (NoMount v2.4.0, OnePlus 15) that expose no
+# such node while the CLI and its ioctls work. A call on a non-SUSFS kernel just fails and is
+# logged as failed, so resolving the CLI is a safe gate.
 [ -r "$MI" ] || { _log "action=susfs_hide result=no_mountinfo"; exit 0; }
 
 # Field 4 is the mount's root inside its filesystem; ASB's payloads live under /data/adb/asb,

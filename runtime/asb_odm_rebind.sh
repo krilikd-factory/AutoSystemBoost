@@ -57,16 +57,17 @@ _log() { echo "ts=$(date +%s) $*" >> "$LOG" 2>/dev/null; }
 # gap. No-op where SUSFS or its CLI is absent; idempotent; never changes the bind's result.
 #
 # One lazy resolver for the ksu_susfs CLI, shared by the mount- and kstat-hiders below.
-# Returns 0 and sets _SUS to the CLI path when usable, 1 otherwise. Gated by /sys/kernel/susfs
-# (or ASB_SUSFS_FORCE for tests); honours ASB_KSU_SUSFS / ASB_ADB_DIR.
+# Returns 0 and sets _SUS to the CLI path when usable, 1 otherwise. Honours ASB_KSU_SUSFS /
+# ASB_ADB_DIR. SUSFS presence is detected by the CLI itself (ksu_susfs is installed only on a
+# SUSFS setup): an older /sys/kernel/susfs gate silently disabled every hider on newer SUSFS
+# kernels (NoMount v2.4.0, OnePlus 15) that expose no such node while the CLI and its ioctls
+# work. A call on a non-SUSFS kernel just fails and no-ops (hiders log on success only).
 _SUS=""
 _sus_cli() {
   [ -n "$_SUS" ] && { [ "$_SUS" = off ] && return 1; return 0; }
-  if [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; then
-    for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
-      [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; return 0; }
-    done
-  fi
+  for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
+    [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; return 0; }
+  done
   _SUS=off
   return 1
 }
