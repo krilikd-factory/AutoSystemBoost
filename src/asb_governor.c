@@ -9191,6 +9191,24 @@ int main(int argc, char **argv) {
                              ASB_DEVICE_BOUNDS_FILE);
         g_device_bounds_applied = _ovr;
     }
+    /* Per-model sustained-trip calibration from the shipped norms table (asb_config.h has
+     * the field data and the bounds). Loaded once: the table only changes with the module. */
+    {
+        char _nm_model[96] = "?";
+#if !defined(ASB_DEVICE_BOUNDS_PROPERTY_GET) && defined(__ANDROID__)
+        if (asb_device_bounds_property_read("ro.product.model", _nm_model, sizeof(_nm_model)) <= 0)
+            snprintf(_nm_model, sizeof(_nm_model), "?");
+#endif
+        char _nm_path[320];
+        snprintf(_nm_path, sizeof(_nm_path), "%s/config/asb_model_norms.tsv", asb_moddir());
+        if (asb_config_heat_shift_load(_nm_path, _nm_model) > 0)
+            asb_log("model norms: %s usually reads %d C (anchor %d) - sustained trips shifted +%d, enter now %d/%d (smart/global), exit %d%s",
+                    _nm_model, g_asb_heat_norm_median, ASB_HEAT_NORM_ANCHOR_C, g_asb_heat_shift,
+                    asb_config_profile_sustained_temp_enter(&g_asb_cfg, PROFILE_SMART),
+                    asb_config_profile_sustained_temp_enter(&g_asb_cfg, 0),
+                    asb_config_profile_sustained_temp_exit(&g_asb_cfg, PROFILE_SMART),
+                    g_asb_cfg.sustained_temp_user_override ? " (user trip set: enter untouched)" : "");
+    }
     asb_active_efficiency_load();
     asb_night_window_load();
     {

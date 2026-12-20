@@ -6080,6 +6080,103 @@ X
 echo "PASS writer hold bypass/accounting: held-request backoff, changed-request bypass, and attempts/no-op/physical reads counted separately"
 )
 
+t_writer_uclamp_foreign_holddown_runtime() (
+# A uclamp tier owned by the vendor's policy daemon is not refought every minute.
+#
+# Field (19-20.12 captures): a CPH2769 shows uclamp_bg requested=32 observed=0 twice 15 h
+# apart, a CPH2691 requested=27 observed=34 - ColorOS rewrites cpu.uclamp.max behind every
+# write. uclamp nodes were outside external_policy_holddown (CPU only), so the mismatch sat
+# on the transient 10/20/40/60 s schedule forever: a write a minute for the session, each
+# one poking the vendor daemon awake. The REAL writer function is cut from asb_writer.h and
+# run against a node whose readback is always the vendor's number: three readbacks of the
+# SAME foreign value engage a half-hour holddown; a readback that keeps changing stays
+# transient; a clean apply resets the run; the persistent-zero day rule still wins.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+W="$ROOT/src/asb_writer.h"
+fail() { echo "FAIL writer uclamp foreign holddown: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP writer uclamp foreign holddown: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+sed -n '/^typedef enum {$/,/^static void writer_write_health_dump(FILE \*f) {$/p' "$W" | sed '$d' > "$T/w.c"
+grep -q 'foreign_owner_holddown' "$T/w.c" || fail "foreign holddown branch not found in the cut"
+cat > "$T/t.c" <<'X'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include <time.h>
+#include <unistd.h>
+/* The vendor daemon's view: every read answers its value, every write "succeeds". */
+static const char *g_vendor = "34.00";
+static int g_writes = 0;
+static int sysfs_read_int(const char *p, int d) { (void)p; return d; }
+static int sysfs_write_int(const char *p, int v) { (void)p; (void)v; g_writes++; return 0; }
+static int sysfs_read_str(const char *p, char *b, size_t n) {
+    (void)p;
+    snprintf(b, n, "%s", g_vendor);
+    return (int)strlen(b);
+}
+#include "w.c"
+static const char *NB, *NT, *NZ;
+static int put(int v) { return writer_write_int_confirmed(ASB_WRITE_UCL_BG, NB, v); }
+int main(int argc, char **argv) {
+    int bad = 0;
+    NB = argc > 1 ? argv[1] : "/dev/null";
+    NT = argc > 2 ? argv[2] : "/dev/null";
+    NZ = argc > 3 ? argv[3] : "/dev/null";
+    asb_write_health_t *h = &g_write_health[ASB_WRITE_UCL_BG];
+
+    /* Three readbacks of the vendor's 34 against our 27: policy, half-hour holddown. */
+    for (int i = 0; i < 3; i++) { put(27); h->retry_at = i < 2 ? 0 : h->retry_at; }
+    if (strcmp(h->status, "foreign_owner_holddown") != 0)
+        { printf("status %s, want foreign_owner_holddown\n", h->status); bad = 1; }
+    if (h->retry_at < time(NULL) + 1500) { printf("holddown shorter than advertised\n"); bad = 1; }
+    int w0 = g_writes;
+    if (put(27) != 1 || g_writes != w0) { printf("held node still written\n"); bad = 1; }
+
+    /* The vendor lets go: a clean apply resets the run - one later mismatch is transient. */
+    h->retry_at = 0;
+    g_vendor = "27.00";
+    if (put(27) != 0 || strcmp(h->status, "already_set") != 0)
+        { printf("clean apply not recognised (%s)\n", h->status); bad = 1; }
+    if (h->foreign_runs != 0) { printf("foreign run survived the clean apply\n"); bad = 1; }
+    g_vendor = "41.00";
+    put(27);
+    if (strcmp(h->status, "foreign_owner_holddown") == 0)
+        { printf("one mismatch after a clean apply engaged the holddown\n"); bad = 1; }
+
+    /* A readback that keeps changing is not a standing policy: stays transient. */
+    asb_write_health_t *t = &g_write_health[ASB_WRITE_UCL_TOP];
+    const char *vals[] = { "10.00", "20.00", "30.00", "40.00" };
+    for (int i = 0; i < 4; i++) {
+        g_vendor = vals[i];
+        writer_write_int_confirmed(ASB_WRITE_UCL_TOP, NT, 55);
+        t->retry_at = 0;
+    }
+    if (strcmp(t->status, "foreign_owner_holddown") == 0)
+        { printf("a wandering readback was called a standing policy\n"); bad = 1; }
+
+    /* A stable ZERO is the capability case: the stricter day rule still wins. */
+    asb_write_health_t *z = &g_write_health[ASB_WRITE_UCL_SYBG];
+    g_vendor = "0.00";
+    for (int i = 0; i < 3; i++) {
+        writer_write_int_confirmed(ASB_WRITE_UCL_SYBG, NZ, 50);
+        if (i < 2) z->retry_at = 0;
+    }
+    if (strcmp(z->status, "unsupported_readback") != 0)
+        { printf("persistent zero got %s, want unsupported_readback\n", z->status); bad = 1; }
+    if (z->retry_at < time(NULL) + 80000) { printf("zero rule lost its day backoff\n"); bad = 1; }
+
+    return bad;
+}
+X
+"$CC" -O1 -Wall -Wno-unused-function -I"$T" -o "$T/t" "$T/t.c" 2>"$T/cc.log" || { cat "$T/cc.log" >&2; fail "harness did not compile"; }
+: > "$T/nb"; : > "$T/nt"; : > "$T/nz"
+"$T/t" "$T/nb" "$T/nt" "$T/nz" || fail "foreign holddown wrong"
+echo "PASS writer uclamp foreign holddown: a stable foreign value backs off half an hour, a wandering one stays transient, a clean apply resets, persistent zero keeps its day"
+)
+
 t_night_window_chain_runtime() (
 # Runtime (fix166): one night is one dark chain.
 #
@@ -14900,6 +14997,260 @@ done
 grep -q '_au_cfg_snap="$(cat "$CONF" 2>/dev/null)"; _au_st_snap="$(cat "$RSTATE" 2>/dev/null)"; _AU_SNAP=1' "$A" || fail "tick takes no snapshot"
 grep -q '_AU_SNAP=0; _au_cfg_snap=""; _au_st_snap=""' "$A" || fail "tick does not clear the snapshot"
 echo "PASS smart authority set_line: an unchanged line is not rewritten, an empty value removes the key; one config/state read per tick"
+)
+
+t_lab_fleet_loser_recheck_runtime() (
+# A converged knob the fleet saw win nowhere rechecks at half the cadence.
+#
+# Hints on 20.12: membus_on 0 wins / 15 losses (48 reports), membus_off 0 / 13, radio 0 / 3;
+# wake_lift the one winner. Every recheck of a fleet-wide loser runs real pairs at the losing
+# setting before reconverging. The REAL governor TU is compiled: with rank -1 a knob stays
+# converged past the normal 21-day recheck and reopens after the doubled one; with no fleet
+# line the normal cadence stands; a winner's cadence is untouched.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL lab fleet loser recheck: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP lab fleet loser recheck: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+static void converge_at(int k, long wall, long age_s) {
+    memset(&g_lab.k[k], 0, sizeof(g_lab.k[k]));
+    memset(&g_labx.k[k], 0, sizeof(g_labx.k[k]));
+    g_lab.k[k].converged = 1;
+    g_lab.k[k].conv_ts = (uint32_t)(wall - age_s);
+}
+static void set_rank(const char *knob, int rank) {
+    asb_fleet_k_t *s = asb_fleet_slot(knob);
+    if (s) s->rank = rank;
+    g_fleet_loaded = 1;
+}
+int main(void) {
+    long wall = time(NULL);
+    asb_config_defaults(&g_asb_cfg);
+    asb_lab_init();
+    asb_labx_init(0);
+
+    /* No fleet line: the normal 21-day cadence stands. */
+    converge_at(LAB_MEM_ON, wall, ASB_LAB_RECHECK_S + 86400);
+    asb_lab_setup(LAB_MEM_ON, 0, wall);
+    CHECK(!g_lab.k[LAB_MEM_ON].converged, "no hint: 22 days did not reopen");
+
+    /* Fleet says membus_on won nowhere: 22 days is too soon now... */
+    set_rank("membus_on", -1);
+    converge_at(LAB_MEM_ON, wall, ASB_LAB_RECHECK_S + 86400);
+    asb_lab_setup(LAB_MEM_ON, 0, wall);
+    CHECK(g_lab.k[LAB_MEM_ON].converged, "rank -1: reopened on the normal cadence");
+
+    /* ...and the doubled interval still rechecks: nothing is retired for good. */
+    converge_at(LAB_MEM_ON, wall, 2 * ASB_LAB_RECHECK_S + 86400);
+    asb_lab_setup(LAB_MEM_ON, 0, wall);
+    CHECK(!g_lab.k[LAB_MEM_ON].converged, "rank -1: 43 days did not reopen");
+    CHECK(g_lab.k[LAB_MEM_ON].last_verdict == LAB_V_RETEST_AGE, "reopen verdict wrong");
+
+    /* A fleet winner keeps the normal cadence. */
+    set_rank("wake_lift", 1);
+    converge_at(LAB_LIFT, wall, ASB_LAB_RECHECK_S + 86400);
+    asb_lab_setup(LAB_LIFT, 0, wall);
+    CHECK(!g_lab.k[LAB_LIFT].converged, "winner: 22 days did not reopen");
+
+    if (!bad) printf("OK\n");
+    return bad ? 1 : 0;
+}
+X
+"$CC" -O1 -I"$ROOT/src" -o "$T/t" "$T/t.c" -lm 2> "$T/cc.err" || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+printf '%s\n' "$out" | grep -q '^OK$' || fail "$out"
+echo "PASS lab fleet loser recheck: rank -1 doubles the recheck, winners and unknown knobs keep 21 days, nothing is retired"
+)
+
+t_media_on_screen_hold_runtime() (
+# On-screen playback hold (V67 field: CPH2769, three captures 19-20.12).
+#
+# A fullscreen video with no touch reads as a lit idle screen - quiet CPU, GPU only
+# compositing - so the quiet-floor gates answered LIGHT_IDLE while the app drew 60 fps:
+# YouTube at 11.3 % late frames there against 3.6-4.1 % in MODERATE, the lateness CPU-side.
+# The REAL governor TU is compiled with ASOUND_BASE pointing at a fixture: while a playback
+# substream reports RUNNING and the GPU holds the video band, the floor is MODERATE; music
+# with a static screen (GPU under the band) keeps LIGHT_IDLE; the engaged hold survives the
+# busy% drop that MODERATE's own ceilings cause (hysteresis), releases when the compositing
+# falls away or the audio stops.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL media on-screen hold: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP media on-screen hold: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/asound/card0/pcm0p/sub0"
+printf 'state: RUNNING\nowner_pid: 123\n' > "$T/asound/card0/pcm0p/sub0/status"
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+static asb_metrics_t video_screen(int gpu_pct) {
+    asb_metrics_t m;
+    memset(&m, 0, sizeof(m));
+    m.misc.screen_on = 1;
+    m.cpu.load1 = 7.0f;            /* the OP15 family's screen-on resting level */
+    m.cpu.awake_tick_pct = 100;
+    m.gpu.load_valid = 1;
+    m.gpu.load_pct = gpu_pct;
+    m.therm.cpu_max_c = 40;
+    m.therm.source_confidence = 2;
+    m.bat.current_ma = 100;
+    return m;
+}
+int main(void) {
+    asb_config_defaults(&g_asb_cfg);
+    fsm_profile_is_battery = 0;
+    g_ui_quiet_floor = 6.8f;       /* learned: load1 7.0 is this phone's lit idle */
+
+    asb_metrics_t m;
+
+    /* Music with a static screen: GPU under the video band - LIGHT_IDLE is the point. */
+    m = video_screen(15);
+    CHECK(fsm_desired_base(&m) == ASB_STATE_LIGHT_IDLE,
+          "music/static screen left LIGHT_IDLE (got %d)", fsm_desired_base(&m));
+    CHECK(g_media_scr_hold == 0, "music engaged the hold");
+
+    /* A playing video: audio RUNNING + the GPU in the video band - MODERATE floor. */
+    m = video_screen(45);
+    CHECK(fsm_desired_base(&m) == ASB_STATE_MODERATE,
+          "video did not get the MODERATE floor (got %d)", fsm_desired_base(&m));
+    CHECK(g_media_scr_hold == 1 && g_media_scr_holds == 1, "hold not engaged exactly once");
+
+    /* MODERATE's ceilings lift busy%: the engaged hold survives down to the release mark. */
+    m = video_screen(30);
+    CHECK(fsm_desired_base(&m) == ASB_STATE_MODERATE,
+          "engaged hold dropped inside the hysteresis band (got %d)", fsm_desired_base(&m));
+
+    /* Compositing falls away (paused, static UI): release, back to LIGHT_IDLE. */
+    m = video_screen(20);
+    CHECK(fsm_desired_base(&m) == ASB_STATE_LIGHT_IDLE,
+          "hold kept below the release mark (got %d)", fsm_desired_base(&m));
+    CHECK(g_media_scr_hold == 0, "hold flag survived the release");
+
+    /* The GPU band alone is not media: with no RUNNING stream nothing engages. */
+    { FILE *f = fopen(SUB_STATUS, "w"); if (f) { fputs("state: PREPARED\n", f); fclose(f); } }
+    m = video_screen(45);
+    CHECK(fsm_desired_base(&m) == ASB_STATE_LIGHT_IDLE,
+          "silent GPU band engaged the hold (got %d)", fsm_desired_base(&m));
+    CHECK(g_media_scr_hold == 0, "hold engaged without audio");
+
+    if (!bad) printf("OK\n");
+    return bad ? 1 : 0;
+}
+X
+"$CC" -O1 -I"$ROOT/src" -DASOUND_BASE="\"$T/asound\"" -DSUB_STATUS="\"$T/asound/card0/pcm0p/sub0/status\"" \
+      -o "$T/t" "$T/t.c" -lm 2> "$T/cc.err" || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t")" || fail "$out"
+printf '%s\n' "$out" | grep -q '^OK$' || fail "$out"
+echo "PASS media on-screen hold"
+)
+
+t_heat_norm_shift_runtime() (
+# Per-model sustained-trip calibration (19-20.12 fleet logs).
+#
+# The sustained trips are degrees on cpu_max_c, and that sensor does not read the same
+# across SoCs: a CPH2769 day's median is 54 C where a CPH2691's is 67 (usual 61-71). On the
+# second phone the shipped trips sat below its everyday reading, so SUSTAINED was the
+# steady state: 7.8-8.3 % late frames in three consecutive captures, prime_escape never
+# eligible, the exit guard holding until screen-off. asb_config_heat_shift_load reads the
+# model's usual capture-median temperature from the shipped norms table and shifts every
+# sustained trip up by its excess over the anchor - bounded, never down, never past the
+# absolute cap, and never over a user's explicit WebUI trip.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL heat norm shift: $*" >&2; exit 1; }
+CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
+[ -n "$CC" ] || { echo "SKIP heat norm shift: no C compiler"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/norms.tsv" <<'N'
+# ASB eternal log plan U5: usual range of each key figure per model (25th-75th percentile).
+# model	figure	n	lo	median	hi
+HOTPHONE	heat	64	61	67	71
+HOTPHONE	smooth	51	2.5	3.1	3.8
+COOLPHONE	heat	26	50.2	54.5	60.5
+THINPHONE	heat	5	60	80	90
+LAVAPHONE	heat	30	70	95	99
+Hot_Phone	heat	30	61	67	71
+N
+cat > "$T/t.c" <<'X'
+#define main asb_governor_main_unused
+#include "asb_governor.c"
+#undef main
+static int bad = 0;
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL "); printf(__VA_ARGS__); printf("\n"); bad++; } } while (0)
+int main(int argc, char **argv) {
+    (void)argc;
+    const char *tbl = argv[1];
+    asb_runtime_config_t c;
+    asb_config_defaults(&c);
+    c.balanced_sustained_temp_enter = 54;   /* the shipped governor.conf values */
+    c.balanced_sustained_temp_exit  = 48;
+    c.sustained_temp_enter = 65; c.sustained_temp_enter_user = 65;
+    c.sustained_temp_exit  = 52;
+
+    int e0s = asb_config_profile_sustained_temp_enter(&c, PROFILE_SMART);
+    int x0s = asb_config_profile_sustained_temp_exit(&c, PROFILE_SMART);
+    CHECK(e0s == 54 && x0s == 48, "no table loaded: smart trips moved (%d/%d)", e0s, x0s);
+
+    /* The hot-reading model: median 67, anchor 60 - shift 7, every profile's trips rise. */
+    CHECK(asb_config_heat_shift_load(tbl, "HOTPHONE") == 7, "HOTPHONE shift != 7 (got %d)", g_asb_heat_shift);
+    CHECK(asb_config_profile_sustained_temp_enter(&c, PROFILE_SMART) == 61,
+          "HOTPHONE smart enter %d, want 61", asb_config_profile_sustained_temp_enter(&c, PROFILE_SMART));
+    CHECK(asb_config_profile_sustained_temp_exit(&c, PROFILE_SMART) == 55,
+          "HOTPHONE smart exit %d, want 55", asb_config_profile_sustained_temp_exit(&c, PROFILE_SMART));
+    CHECK(asb_config_profile_sustained_temp_enter(&c, 0) == 72,
+          "HOTPHONE global enter %d, want 72", asb_config_profile_sustained_temp_enter(&c, 0));
+
+    /* The exit keeps its distance under the shifted enter whatever the configs say. */
+    c.balanced_sustained_temp_exit = 53;
+    CHECK(asb_config_profile_sustained_temp_exit(&c, PROFILE_SMART) == 57,
+          "exit distance clamp: %d, want enter-4=57", asb_config_profile_sustained_temp_exit(&c, PROFILE_SMART));
+    c.balanced_sustained_temp_exit = 48;
+
+    /* A user's explicit WebUI trip is never shifted. The exit helper keeps its pre-existing
+     * override semantics (the balanced preset), only now also unshifted. */
+    c.sustained_temp_user_override = 1; c.sustained_temp_enter = 58; c.sustained_temp_exit = 50;
+    CHECK(asb_config_profile_sustained_temp_enter(&c, PROFILE_SMART) == 58 &&
+          asb_config_profile_sustained_temp_exit(&c, PROFILE_SMART) == 48,
+          "user override shifted (%d/%d, want 58/48)",
+          asb_config_profile_sustained_temp_enter(&c, PROFILE_SMART),
+          asb_config_profile_sustained_temp_exit(&c, PROFILE_SMART));
+    c.sustained_temp_user_override = 0; c.sustained_temp_enter = 65; c.sustained_temp_exit = 52;
+
+    /* A model whose sensor reads near the anchor: no shift. */
+    CHECK(asb_config_heat_shift_load(tbl, "COOLPHONE") == 0, "COOLPHONE shifted (%d)", g_asb_heat_shift);
+    /* Under 8 records the row is thin: no shift however hot it reads. */
+    CHECK(asb_config_heat_shift_load(tbl, "THINPHONE") == 0, "THINPHONE (n=5) shifted (%d)", g_asb_heat_shift);
+    /* An extreme median is bounded by the shift cap, and enter by the absolute cap. */
+    CHECK(asb_config_heat_shift_load(tbl, "LAVAPHONE") == ASB_HEAT_NORM_SHIFT_MAX,
+          "LAVAPHONE shift %d, want the cap %d", g_asb_heat_shift, ASB_HEAT_NORM_SHIFT_MAX);
+    CHECK(asb_config_profile_sustained_temp_enter(&c, 0) == ASB_HEAT_NORM_ENTER_CAP,
+          "LAVAPHONE global enter %d, want the cap %d",
+          asb_config_profile_sustained_temp_enter(&c, 0), ASB_HEAT_NORM_ENTER_CAP);
+    /* Spaces in ro.product.model match the table's underscores (the fleet stack's sanitize). */
+    CHECK(asb_config_heat_shift_load(tbl, "Hot Phone") == 7, "'Hot Phone' did not match Hot_Phone (%d)", g_asb_heat_shift);
+    /* Unknown model and unreadable table: clean zero. */
+    CHECK(asb_config_heat_shift_load(tbl, "NOPE999") == 0, "unknown model shifted (%d)", g_asb_heat_shift);
+    CHECK(asb_config_heat_shift_load("/nonexistent/norms.tsv", "HOTPHONE") == 0, "missing table shifted (%d)", g_asb_heat_shift);
+
+    if (!bad) printf("OK\n");
+    return bad ? 1 : 0;
+}
+X
+"$CC" -O1 -I"$ROOT/src" -o "$T/t" "$T/t.c" -lm 2> "$T/cc.err" || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
+out="$("$T/t" "$T/norms.tsv")" || fail "$out"
+printf '%s\n' "$out" | grep -q '^OK$' || fail "$out"
+echo "PASS heat norm shift"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }
