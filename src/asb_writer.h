@@ -79,6 +79,10 @@ typedef struct {
     unsigned long skipped_backoff;
     /* Changed requests sent through a vendor-hold back-off (fix133). */
     unsigned long hold_bypass;
+    /* The same foreign value read back repeatedly after our own write landed: someone
+     * else's standing policy on this node, not a transient. See the uclamp holddown. */
+    int           foreign_val;
+    unsigned long foreign_runs;
     time_t retry_at;
     int requested;
     int observed;
@@ -277,6 +281,7 @@ static int writer_write_int_confirmed(asb_write_node_t node, const char *path, i
         h->consecutive_failures = 0;
         h->floor_holds = 0;
         h->drift_rewrites = 0;
+        h->foreign_runs = 0;
         h->retry_at = 0;
         snprintf(h->status, sizeof(h->status), "%s", "already_set");
         return 0;
@@ -335,6 +340,7 @@ static int writer_write_int_confirmed(asb_write_node_t node, const char *path, i
                 h->applied++;
                 h->consecutive_failures = 0;
                 h->floor_holds = 0;
+                h->foreign_runs = 0;
                 h->retry_at = 0;
                 snprintf(h->status, sizeof(h->status), "%s", "applied");
                 return 0;
@@ -511,6 +517,32 @@ static int writer_write_int_confirmed(asb_write_node_t node, const char *path, i
         snprintf(h->status, sizeof(h->status), "%s", "external_policy_holddown");
         writer_write_failure_event(node, path, requested, observed, h->retry_at);
         return -1;
+    }
+    /* A uclamp tier that keeps coming back with someone else's number is OWNED elsewhere.
+     *
+     * Field (19-20.12 captures): a CPH2769 shows uclamp_bg requested=32 observed=0 twice
+     * 15 hours apart, a CPH2691 requested=27 observed=34 - ColorOS's own policy daemon
+     * rewrites cpu.uclamp.max behind every write. The external_policy_holddown above only
+     * covers CPU nodes, so a uclamp mismatch fell through to the transient backoff below:
+     * 10/20/40/60 s forever, a retry a minute for the life of the session, each one also
+     * poking the vendor daemon awake to write its value back. The CPH2691's governor cost
+     * (asb_cost ~3700 ms/h against 1700-1900 on its siblings) is partly this fight.
+     *
+     * Three consecutive readbacks of the SAME foreign value after our write landed is a
+     * standing policy, not a transient: back off half an hour, keep the FAIL evidence (it
+     * now appears twice an hour, not sixty times), and re-probe after - a user who tames
+     * the vendor daemon gets the tier back within the session. The persistent-zero
+     * capability rule above still runs first and is stricter (a day). A readback that
+     * KEEPS CHANGING is not a standing policy and stays on the transient schedule. */
+    if (rc == 0 && writer_node_is_uclamp(node) && h->observed != INT_MIN) {
+        if (h->observed == h->foreign_val) h->foreign_runs++;
+        else { h->foreign_val = h->observed; h->foreign_runs = 1; }
+        if (h->foreign_runs >= 3) {
+            h->retry_at = now + 1800;
+            snprintf(h->status, sizeof(h->status), "%s", "foreign_owner_holddown");
+            writer_write_failure_event(node, path, requested, h->observed, h->retry_at);
+            return -1;
+        }
     }
     /* 60, 120, 240, then cap at five minutes for ordinary transient errors. */
     /* 10, 20, 40, capped at 60 s - not 60, 120, 240, capped at 300.
