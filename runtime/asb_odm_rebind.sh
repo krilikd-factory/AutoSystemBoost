@@ -55,19 +55,26 @@ _log() { echo "ts=$(date +%s) $*" >> "$LOG" 2>/dev/null; }
 # camera), nor a mixer re-bind from a runtime audio/DAC toggle - those land as new, unhidden
 # mount structs and a mount scanner then lists them. Registering here, at the bind, closes that
 # gap. No-op where SUSFS or its CLI is absent; idempotent; never changes the bind's result.
+#
+# One lazy resolver for the ksu_susfs CLI, shared by the mount- and kstat-hiders below.
+# Returns 0 and sets _SUS to the CLI path when usable, 1 otherwise. Gated by /sys/kernel/susfs
+# (or ASB_SUSFS_FORCE for tests); honours ASB_KSU_SUSFS / ASB_ADB_DIR.
 _SUS=""
+_sus_cli() {
+  [ -n "$_SUS" ] && { [ "$_SUS" = off ] && return 1; return 0; }
+  if [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; then
+    for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
+      [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; return 0; }
+    done
+  fi
+  _SUS=off
+  return 1
+}
+
 _sus_hide() {   # $1 = mountpoint just bound
   [ -n "$1" ] || return 0
   [ "${ASB_ODM_SUSFS:-1}" = 0 ] && return 0
-  if [ -z "$_SUS" ]; then
-    if [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; then
-      for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
-        [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; break; }
-      done
-    fi
-    [ -n "$_SUS" ] || _SUS=off
-  fi
-  [ "$_SUS" = off ] && return 0
+  _sus_cli || return 0
   if "$_SUS" add_sus_mount "$1" >/dev/null 2>&1; then
     _log "action=odm_sus_hide target=$1 result=hidden"
   else
@@ -76,9 +83,43 @@ _sus_hide() {   # $1 = mountpoint just bound
   return 0
 }
 
+# st_dev/st_ino spoof for a bound file. add_sus_mount hides the mountinfo LINE, but a bind points
+# the path at a payload on /data (f2fs, dm-NN), so stat() still reports a device that differs from
+# the /odm partition its siblings sit on - a "mount detector" that compares st_dev of a file with
+# its neighbours flags exactly that, and it survives add_sus_mount (seen on device: /odm/etc/
+# audio_effects_config.xml and mixer_paths.xml listed by st_dev while their mountinfo was hidden).
+#   _sus_kstat_pre  runs BEFORE the first bind of this boot, while the path still resolves to the
+#                   original /odm inode, and snapshots its genuine dev+ino (add_sus_kstat).
+#   _sus_kstat_post runs AFTER each bind and re-applies that snapshot (update_sus_kstat): the path
+#                   keeps the /odm dev+ino while size/blocks follow the file now in front.
+# Non-su stat() on the bound path then reports the /odm device, same as its siblings. A re-bind
+# later in the boot only needs the post step - the snapshot persists for the path. No-op without
+# SUSFS/CLI or a kstat subcommand (older builds); idempotent; never changes the bind's result.
+# ASB_ODM_KSTAT=0 turns it off.
+_sus_kstat_pre() {   # $1 = target, while the path is still the original inode (not yet bound)
+  [ -n "$1" ] || return 0
+  [ "${ASB_ODM_SUSFS:-1}" = 0 ] && return 0
+  [ "${ASB_ODM_KSTAT:-1}" = 0 ] && return 0
+  _sus_cli || return 0
+  "$_SUS" add_sus_kstat "$1" >/dev/null 2>&1 && _log "action=odm_sus_kstat target=$1 result=snapshot"
+  return 0
+}
+_sus_kstat_post() {   # $1 = target, after a successful bind
+  [ -n "$1" ] || return 0
+  [ "${ASB_ODM_SUSFS:-1}" = 0 ] && return 0
+  [ "${ASB_ODM_KSTAT:-1}" = 0 ] && return 0
+  _sus_cli || return 0
+  "$_SUS" update_sus_kstat "$1" >/dev/null 2>&1 && _log "action=odm_sus_kstat target=$1 result=applied"
+  return 0
+}
+
 _bind() {   # $1 payload $2 target
-  if _ns mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; return 0; fi
-  if mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; return 0; fi
+  # Snapshot the genuine /odm kstat only while the path is still the original inode: if init's
+  # namespace has no bind on it yet, the live file is that original. A re-bind (path already
+  # mounted) reuses the snapshot taken on the first bind of this boot and only re-applies it.
+  _mounted "$2" || _sus_kstat_pre "$2"
+  if _ns mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; _sus_kstat_post "$2"; return 0; fi
+  if mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; _sus_kstat_post "$2"; return 0; fi
   return 1
 }
 

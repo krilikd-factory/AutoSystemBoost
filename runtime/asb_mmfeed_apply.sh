@@ -89,31 +89,58 @@ _is_bound() {
 # SUSFS: hide a freshly-created bind from non-su mountinfo at the moment it is made. The boot
 # pass (runtime/asb_susfs_hide.sh) runs once, so a runtime mmfeed re-bind that lands after it
 # must register its own mount. No-op without SUSFS/CLI; idempotent; never changes the bind.
+#
+# One lazy resolver for the ksu_susfs CLI, shared by the mount- and kstat-hiders.
 _SUS=""
+_sus_cli() {
+  [ -n "$_SUS" ] && { [ "$_SUS" = off ] && return 1; return 0; }
+  if [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; then
+    for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
+      [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; return 0; }
+    done
+  fi
+  _SUS=off
+  return 1
+}
 _sus_hide() {   # $1 = mountpoint just bound
   [ -n "$1" ] || return 0
   [ "${ASB_MMFEED_SUSFS:-1}" = 0 ] && return 0
-  if [ -z "$_SUS" ]; then
-    if [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; then
-      for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
-        [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; break; }
-      done
-    fi
-    [ -n "$_SUS" ] || _SUS=off
-  fi
-  [ "$_SUS" = off ] && return 0
+  _sus_cli || return 0
   "$_SUS" add_sus_mount "$1" >/dev/null 2>&1 || true
+  return 0
+}
+# st_dev/st_ino spoof: add_sus_mount hides the mountinfo line, but a bind leaves the path's
+# stat() reporting the /data (f2fs) device instead of the original partition - a mount scanner
+# comparing st_dev with sibling files flags that. Snapshot the original dev+ino before the bind
+# (add_sus_kstat) and re-apply it after (update_sus_kstat). No-op without SUSFS/CLI or a kstat
+# subcommand; ASB_MMFEED_KSTAT=0 disables; never changes the bind result.
+_sus_kstat_pre() {   # $1 = target, before the bind (path still original inode)
+  [ -n "$1" ] || return 0
+  [ "${ASB_MMFEED_SUSFS:-1}" = 0 ] && return 0
+  [ "${ASB_MMFEED_KSTAT:-1}" = 0 ] && return 0
+  _sus_cli || return 0
+  "$_SUS" add_sus_kstat "$1" >/dev/null 2>&1 || true
+  return 0
+}
+_sus_kstat_post() {   # $1 = target, after a successful bind
+  [ -n "$1" ] || return 0
+  [ "${ASB_MMFEED_SUSFS:-1}" = 0 ] && return 0
+  [ "${ASB_MMFEED_KSTAT:-1}" = 0 ] && return 0
+  _sus_cli || return 0
+  "$_SUS" update_sus_kstat "$1" >/dev/null 2>&1 || true
   return 0
 }
 
 _bind_one() {
   _b_t="$1"; _b_p="$2"
   _is_bound "$_b_t" && { cmp -s "$_b_t" "$_b_p" 2>/dev/null && return 0; }
+  # Snapshot the original kstat only while the path is not yet bound this boot.
+  _is_bound "$_b_t" || _sus_kstat_pre "$_b_t"
   if command -v nsenter >/dev/null 2>&1 \
      && nsenter -t 1 -m -- mount --bind "$_b_p" "$_b_t" 2>/dev/null; then
-    _sus_hide "$_b_t"; return 0
+    _sus_hide "$_b_t"; _sus_kstat_post "$_b_t"; return 0
   fi
-  if mount --bind "$_b_p" "$_b_t" 2>/dev/null; then _sus_hide "$_b_t"; return 0; fi
+  if mount --bind "$_b_p" "$_b_t" 2>/dev/null; then _sus_hide "$_b_t"; _sus_kstat_post "$_b_t"; return 0; fi
   return 1
 }
 
