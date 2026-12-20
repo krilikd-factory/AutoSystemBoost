@@ -13,8 +13,13 @@
 # mountpoint whose source lives under ASB's own staging dir, and registers each with SUSFS
 # add_sus_mount so non-su processes stop seeing the line. It changes nothing for root/system -
 # the bind stays live in init's namespace, so the tuning keeps working; it only removes the
-# entry from an app's mount view. Idempotent (add_sus_mount matches by path, survives re-binds),
-# and a no-op where SUSFS or its CLI is absent.
+# entry from an app's mount view. Idempotent, and a no-op where SUSFS or its CLI is absent.
+#
+# This is the boot-time BACKSTOP only. add_sus_mount flags one specific struct mount, so a
+# mount replaced after this pass runs (the backgrounded effect/camera re-applies, a runtime
+# audio/DAC/LTPO toggle) is a fresh, unflagged struct this pass never sees. Each bind owner
+# therefore registers its own mount at bind time (asb_odm_rebind.sh, asb_ltpo_apply.sh,
+# asb_mmfeed_apply.sh _sus_hide); this pass just catches anything bound before it ran.
 #
 # Env overrides (tests): ASB_SUSFS_MOUNTINFO, ASB_SUSFS_LOG, ASB_ADB_DIR, ASB_KSU_SUSFS,
 # ASB_SUSFS_FORCE (1 = skip the /sys/kernel/susfs presence gate).

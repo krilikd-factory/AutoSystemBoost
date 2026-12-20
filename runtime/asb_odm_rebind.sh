@@ -48,9 +48,38 @@ _mounted() { grep -qs " $1 " "$MI"; }
 
 _log() { echo "ts=$(date +%s) $*" >> "$LOG" 2>/dev/null; }
 
+# SUSFS: hide a freshly-created bind from non-su /proc/self/mountinfo the moment it is made.
+# ksu_susfs add_sus_mount flags one struct mount, so every (re-)bind has to register itself:
+# the one-shot boot pass (runtime/asb_susfs_hide.sh) runs once near end of boot and cannot see
+# the effect/camera re-binds this script makes a minute later (backgrounded apply effects/
+# camera), nor a mixer re-bind from a runtime audio/DAC toggle - those land as new, unhidden
+# mount structs and a mount scanner then lists them. Registering here, at the bind, closes that
+# gap. No-op where SUSFS or its CLI is absent; idempotent; never changes the bind's result.
+_SUS=""
+_sus_hide() {   # $1 = mountpoint just bound
+  [ -n "$1" ] || return 0
+  [ "${ASB_ODM_SUSFS:-1}" = 0 ] && return 0
+  if [ -z "$_SUS" ]; then
+    if [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; then
+      for _sc in "${ASB_KSU_SUSFS:-}" "${ASB_ADB_DIR:-/data/adb}/ksu/bin/ksu_susfs" ksu_susfs; do
+        [ -n "$_sc" ] && command -v "$_sc" >/dev/null 2>&1 && { _SUS="$_sc"; break; }
+      done
+    fi
+    [ -n "$_SUS" ] || _SUS=off
+  fi
+  [ "$_SUS" = off ] && return 0
+  if "$_SUS" add_sus_mount "$1" >/dev/null 2>&1; then
+    _log "action=odm_sus_hide target=$1 result=hidden"
+  else
+    _log "action=odm_sus_hide target=$1 result=failed"
+  fi
+  return 0
+}
+
 _bind() {   # $1 payload $2 target
-  _ns mount --bind "$1" "$2" 2>/dev/null && return 0
-  mount --bind "$1" "$2" 2>/dev/null
+  if _ns mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; return 0; fi
+  if mount --bind "$1" "$2" 2>/dev/null; then _sus_hide "$2"; return 0; fi
+  return 1
 }
 
 MD="${ASB_ODM_MODDIR:-${MODDIR:-/data/adb/modules/AutoSystemBoost}}"
