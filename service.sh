@@ -847,6 +847,14 @@ fi
 if [ -r "$MODDIR/runtime/asb_mmfeed_apply.sh" ]; then
   MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_mmfeed_apply.sh" apply >/dev/null 2>&1 || true
 fi
+# After the /odm, LTPO and mmfeed binds are in place: register them with SUSFS so non-su
+# apps no longer see ASB's bind mounts in /proc/self/mountinfo. ASB binds from /data/adb/asb
+# (not /data/adb/modules), so KernelSU's module auto-umount does not cover them; without this
+# a mount scanner lists them as anomalies. Root/system keep the live binds; only the app view
+# loses the lines. Idempotent and a no-op without SUSFS.
+if [ -r "$MODDIR/runtime/asb_susfs_hide.sh" ]; then
+  MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_susfs_hide.sh" >/dev/null 2>&1 || true
+fi
 
 asb_device_guard() {
   local _soc
