@@ -1,0 +1,51 @@
+#!/system/bin/sh
+# Hide ASB's own bind mounts from non-su processes via SUSFS.
+#
+# ASB stages patched OEM payloads under /data/adb/asb/* and binds them over their live paths
+# in init's mount namespace (asb_odm_rebind.sh, asb_ltpo_apply.sh, asb_mmfeed_apply.sh). Those
+# binds are NOT under /data/adb/modules, so KernelSU's module auto-umount never covers them,
+# and SUSFS's "hide suspicious mounts for non-su" only hides mounts it was told about - so
+# every untrusted app can read them in /proc/self/mountinfo. A mount scanner (a root/injection
+# detector) then lists them as anomalies, although the files they serve are ordinary OEM config
+# (gps.conf, audio/camera tuning, the LTPO VRR config).
+#
+# This pass runs once after the binds are applied: it reads the live mountinfo, finds every
+# mountpoint whose source lives under ASB's own staging dir, and registers each with SUSFS
+# add_sus_mount so non-su processes stop seeing the line. It changes nothing for root/system -
+# the bind stays live in init's namespace, so the tuning keeps working; it only removes the
+# entry from an app's mount view. Idempotent (add_sus_mount matches by path, survives re-binds),
+# and a no-op where SUSFS or its CLI is absent.
+#
+# Env overrides (tests): ASB_SUSFS_MOUNTINFO, ASB_SUSFS_LOG, ASB_ADB_DIR, ASB_KSU_SUSFS,
+# ASB_SUSFS_FORCE (1 = skip the /sys/kernel/susfs presence gate).
+
+MI="${ASB_SUSFS_MOUNTINFO:-/proc/1/mountinfo}"
+LOG="${ASB_SUSFS_LOG:-/data/adb/asb/vendor_mounts.log}"
+ADB="${ASB_ADB_DIR:-/data/adb}"
+
+_log() { echo "ts=$(date +%s) $*" >> "$LOG" 2>/dev/null; }
+
+# Locate the SUSFS CLI the same way action.sh's stack report does.
+SUSFS="${ASB_KSU_SUSFS:-}"
+if [ -z "$SUSFS" ]; then
+  for _c in "$ADB/ksu/bin/ksu_susfs" ksu_susfs; do
+    if command -v "$_c" >/dev/null 2>&1; then SUSFS="$_c"; break; fi
+  done
+fi
+[ -n "$SUSFS" ] || { _log "action=susfs_hide result=no_cli"; exit 0; }
+{ [ -e /sys/kernel/susfs ] || [ "${ASB_SUSFS_FORCE:-0}" = 1 ]; } || { _log "action=susfs_hide result=no_kernel"; exit 0; }
+[ -r "$MI" ] || { _log "action=susfs_hide result=no_mountinfo"; exit 0; }
+
+# Field 4 is the mount's root inside its filesystem; ASB's payloads live under /data/adb/asb,
+# shown as /adb/asb on the data fs. Field 5 is the live mountpoint to hide.
+awk '!/^[[:space:]]*#/ && $4 ~ /\/adb\/asb\// {print $5}' "$MI" 2>/dev/null | sort -u | while IFS= read -r _t; do
+  [ -n "$_t" ] || continue
+  if "$SUSFS" add_sus_mount "$_t" >/dev/null 2>&1; then
+    _log "action=susfs_hide target=$_t result=hidden"
+  else
+    _log "action=susfs_hide target=$_t result=failed"
+  fi
+done
+
+_log "action=susfs_hide result=done"
+exit 0
