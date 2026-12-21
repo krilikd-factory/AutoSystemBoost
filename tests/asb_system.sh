@@ -1104,6 +1104,13 @@ need_line "$MOD/config/governor.conf" "gnss_trim=1"
 need_line "$MOD/config/governor.conf" "sustained_temp_enter=$exp_enter"
 need_line "$MOD/config/governor.conf" "thermal_throttle_temp=$exp_tt"
 grep -q '^recovery=.*shipped_backfill' "$STATE/config_last_txn" || fail "self-heal was not recorded"
+# Both repairs in one transaction: the legacy thermal repair must append to the backfill
+# note, not replace it, so config_last_txn reports every recovery that was applied.
+cp "$MOD/config/governor.conf.shipped" "$MOD/config/governor.conf"
+sed -i 's/^sustained_temp_enter=.*/sustained_temp_enter=70/; /^thermal_throttle_temp=/d' "$MOD/config/governor.conf"
+run_writer set gnss_trim 1 >/dev/null || fail "corrupt legacy config blocked an unrelated write"
+need_line "$MOD/config/governor.conf" "sustained_temp_ceiling=70"
+grep -q '^recovery=shipped_backfill:[0-9]*,legacy_thermal_ceiling$' "$STATE/config_last_txn" || fail "legacy thermal repair dropped the backfill note"
 # Gate: a config that merely predates an OPTIONAL key is not corrupt. The writer must NOT
 # resurrect other absent optional keys behind the user's back on an unrelated write.
 cp "$MOD/config/governor.conf.shipped" "$MOD/config/governor.conf"
