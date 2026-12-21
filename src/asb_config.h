@@ -1005,24 +1005,101 @@ static inline void asb_config_apply_stable_override(asb_runtime_config_t *c) {
     c->sustained_reentry_cooldown_s = 25;
 }
 
+/* Per-model heat calibration from the shipped norms table (U5 fleet plan).
+ *
+ * The trip points below are degrees on m->therm.cpu_max_c, and that sensor does not read
+ * the same across SoCs: three days of fleet captures (19-20.12) put a CPH2769 day's median
+ * at 54 C and a CPH2691's at 67 C (usual range 61-71) under the same kind of use. On the
+ * second phone the shipped trips - enter 65 (Smart/Balanced reference 54), exit 52 - sit
+ * BELOW its everyday reading, so SUSTAINED was the steady state, not the exception: three
+ * CPH2691 captures show 206-272k frames drawn in the cooling state at 7.8-8.3 % late
+ * (MODERATE on the same days: 2.6 %), the proportional trim three steps deep, prime_escape
+ * never eligible (it wants cpu_max_c under the 52 C exit), and the exit guard holding the
+ * state until the screen went off.
+ *
+ * config/asb_model_norms.tsv ships with the module and carries each model's usual range of
+ * the capture-median temperature (lo/median/hi = p25/p50/p75 over at least 8 records). The
+ * shift below moves every sustained trip up by how far this model's median sits above the
+ * anchor - the capture median the shipped numbers behave well on (CPH2745 and PLQ110 read
+ * 60, the CPH2769 54) - so a hotter-reading sensor keeps SUSTAINED meaning "unusually hot
+ * for THIS phone". Bounded: never down, at most +8, enter never past 72 C absolute, exit
+ * dragged to keep its distance under the enter. A user's explicit WebUI trip
+ * (sustained_temp_user_override) is never shifted - they asked for that number. The
+ * vendor's own thermal engine and the skin/surface votes are untouched by all of this:
+ * ASB's cooling state stays a comfort layer under them, it only stops engaging on a
+ * reading that is this phone's normal. A model missing from the table shifts nothing. */
+#define ASB_HEAT_NORM_ANCHOR_C   60
+#define ASB_HEAT_NORM_SHIFT_MAX   8
+#define ASB_HEAT_NORM_ENTER_CAP  72
+static int g_asb_heat_shift __attribute__((unused)) = 0;
+static int g_asb_heat_norm_median __attribute__((unused)) = 0;
+
+/* Parse "<model>\theat\t<n>\t<lo>\t<median>\t<hi>" out of the shipped norms table and set
+ * the shift. Returns the shift (0 when the model or the table is absent). The model string
+ * is compared after the same space/sep sanitizing the fleet stack uses, so "Pixel 8"
+ * matches the table's "Pixel_8". */
+static inline int asb_config_heat_shift_load(const char *path, const char *model) {
+    g_asb_heat_shift = 0;
+    g_asb_heat_norm_median = 0;
+    if (!path || !model || !*model || !strcmp(model, "?")) return 0;
+    char want[96];
+    snprintf(want, sizeof(want), "%.95s", model);
+    for (char *c = want; *c; c++) if (*c == ' ' || *c == '/' || *c == '|' || *c == '\t') *c = '_';
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        if (line[0] == '#') continue;
+        char m[96], fig[32];
+        long n = 0;
+        float lo = 0, med = 0, hi = 0;
+        if (sscanf(line, "%95[^\t]\t%31[^\t]\t%ld\t%f\t%f\t%f", m, fig, &n, &lo, &med, &hi) != 6)
+            continue;
+        if (strcmp(m, want) != 0 || strcmp(fig, "heat") != 0) continue;
+        if (n < 8 || med <= 0.0f || med > 120.0f) break;   /* thin or absurd: no shift */
+        g_asb_heat_norm_median = (int)(med + 0.5f);
+        int s = g_asb_heat_norm_median - ASB_HEAT_NORM_ANCHOR_C;
+        if (s < 0) s = 0;
+        if (s > ASB_HEAT_NORM_SHIFT_MAX) s = ASB_HEAT_NORM_SHIFT_MAX;
+        g_asb_heat_shift = s;
+        break;
+    }
+    fclose(f);
+    return g_asb_heat_shift;
+}
+
 static inline int asb_config_profile_sustained_temp_enter(const asb_runtime_config_t *c, int profile_idx) {
     /*
-     * An explicit user setting outranks every profile preset.
+     * An explicit user setting outranks every profile preset - and the norms shift.
      */
     if (c->sustained_temp_user_override) return c->sustained_temp_enter;
-    if (profile_idx == 2 && c->perf_sustained_temp_enter > 0) return c->perf_sustained_temp_enter;
-    if (profile_idx == 1 && c->balanced_sustained_temp_enter > 0) return c->balanced_sustained_temp_enter;
+    int t;
+    if (profile_idx == 2 && c->perf_sustained_temp_enter > 0) t = c->perf_sustained_temp_enter;
+    else if (profile_idx == 1 && c->balanced_sustained_temp_enter > 0) t = c->balanced_sustained_temp_enter;
     /* PROFILE_SMART (3): use balanced thresholds — Smart must never run
      * with thermal envelope hotter than balanced. */
-    if (profile_idx == 3 && c->balanced_sustained_temp_enter > 0) return c->balanced_sustained_temp_enter;
-    return c->sustained_temp_enter;
+    else if (profile_idx == 3 && c->balanced_sustained_temp_enter > 0) t = c->balanced_sustained_temp_enter;
+    else t = c->sustained_temp_enter;
+    if (g_asb_heat_shift > 0 && t > 0) {
+        t += g_asb_heat_shift;
+        if (t > ASB_HEAT_NORM_ENTER_CAP) t = ASB_HEAT_NORM_ENTER_CAP;
+    }
+    return t;
 }
 
 static inline int asb_config_profile_sustained_temp_exit(const asb_runtime_config_t *c, int profile_idx) {
-    if (profile_idx == 2 && c->perf_sustained_temp_exit > 0) return c->perf_sustained_temp_exit;
-    if (profile_idx == 1 && c->balanced_sustained_temp_exit > 0) return c->balanced_sustained_temp_exit;
-    if (profile_idx == 3 && c->balanced_sustained_temp_exit > 0) return c->balanced_sustained_temp_exit;
-    return c->sustained_temp_exit;
+    int t;
+    if (profile_idx == 2 && c->perf_sustained_temp_exit > 0) t = c->perf_sustained_temp_exit;
+    else if (profile_idx == 1 && c->balanced_sustained_temp_exit > 0) t = c->balanced_sustained_temp_exit;
+    else if (profile_idx == 3 && c->balanced_sustained_temp_exit > 0) t = c->balanced_sustained_temp_exit;
+    else t = c->sustained_temp_exit;
+    if (g_asb_heat_shift > 0 && t > 0 && !c->sustained_temp_user_override) {
+        t += g_asb_heat_shift;
+        /* The exit must release under the shifted enter, whatever the two configs say. */
+        int enter = asb_config_profile_sustained_temp_enter(c, profile_idx);
+        if (enter > 0 && t > enter - 4) t = enter - 4;
+    }
+    return t;
 }
 
 static inline float asb_config_profile_sustained_level(const asb_runtime_config_t *c, int profile_idx) {
