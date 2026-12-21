@@ -72,10 +72,23 @@ _sus_cli() {
   return 1
 }
 
+# 0 when this ksu_susfs lists subcommand $1 in its usage text (read once per run).
+_SUS_SUBS=""
+_sus_can() {
+  _sus_cli || return 1
+  [ -n "$_SUS_SUBS" ] || _SUS_SUBS=" $("$_SUS" 2>&1 | sed -n 's/^    \([a-z_]*\).*/\1/p' | tr '\n' ' ') "
+  case "$_SUS_SUBS" in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
 _sus_hide() {   # $1 = mountpoint just bound
   [ -n "$1" ] || return 0
   [ "${ASB_ODM_SUSFS:-1}" = 0 ] && return 0
   _sus_cli || return 0
+  # SUSFS 2.x (v2.4.0 on the OnePlus 15) has no per-mount add_sus_mount: its CLI offers only
+  # the global hide_sus_mnts_for_non_su_procs, and the binds made from su showed SUSFS-range
+  # mount ids (2000007283) in init's mountinfo. Log that plainly instead of a "failed" per bind.
+  _sus_can add_sus_mount || { _log "action=odm_sus_hide target=$1 result=no_add_sus_mount"; return 0; }
   if "$_SUS" add_sus_mount "$1" >/dev/null 2>&1; then
     _log "action=odm_sus_hide target=$1 result=hidden"
   else
@@ -102,7 +115,8 @@ _sus_kstat_pre() {   # $1 = target, while the path is still the original inode (
   [ "${ASB_ODM_SUSFS:-1}" = 0 ] && return 0
   [ "${ASB_ODM_KSTAT:-1}" = 0 ] && return 0
   _sus_cli || return 0
-  "$_SUS" add_sus_kstat "$1" >/dev/null 2>&1 && _log "action=odm_sus_kstat target=$1 result=snapshot"
+  if "$_SUS" add_sus_kstat "$1" >/dev/null 2>&1; then _log "action=odm_sus_kstat target=$1 result=snapshot"
+  else _log "action=odm_sus_kstat target=$1 result=snapshot_failed"; fi
   return 0
 }
 _sus_kstat_post() {   # $1 = target, after a successful bind
@@ -110,7 +124,8 @@ _sus_kstat_post() {   # $1 = target, after a successful bind
   [ "${ASB_ODM_SUSFS:-1}" = 0 ] && return 0
   [ "${ASB_ODM_KSTAT:-1}" = 0 ] && return 0
   _sus_cli || return 0
-  "$_SUS" update_sus_kstat "$1" >/dev/null 2>&1 && _log "action=odm_sus_kstat target=$1 result=applied"
+  if "$_SUS" update_sus_kstat "$1" >/dev/null 2>&1; then _log "action=odm_sus_kstat target=$1 result=applied"
+  else _log "action=odm_sus_kstat target=$1 result=apply_failed"; fi
   return 0
 }
 

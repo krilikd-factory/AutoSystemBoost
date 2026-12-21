@@ -43,6 +43,9 @@ fi
 # such node while the CLI and its ioctls work. A call on a non-SUSFS kernel just fails and is
 # logged as failed, so resolving the CLI is a safe gate.
 [ -r "$MI" ] || { _log "action=susfs_hide result=no_mountinfo"; exit 0; }
+# SUSFS 2.x CLIs (v2.4.0) have no per-mount add_sus_mount, only the global
+# hide_sus_mnts_for_non_su_procs, which belongs to the user's SUSFS manager, not to ASB.
+"$SUSFS" 2>&1 | grep -q '^    add_sus_mount' || { _log "action=susfs_hide result=no_add_sus_mount"; exit 0; }
 
 # Field 4 is the mount's root inside its filesystem; ASB's payloads live under /data/adb/asb,
 # shown as /adb/asb on the data fs. Field 5 is the live mountpoint to hide.
