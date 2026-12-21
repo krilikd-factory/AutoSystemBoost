@@ -1558,6 +1558,52 @@ static int asb_esc_ceiling_foreign(const asb_metrics_t *m, int slot) {
     return (long)m->cpu.max_freq[slot] * 1000L + 1000L < (long)req;
 }
 
+/* On-screen playback hold (V67 field: CPH2769, three captures 19-20.12).
+ *
+ * A fullscreen video with nobody touching the glass reads exactly like a lit idle screen to
+ * every gate below: the decode is dedicated silicon, load1 sits at the device's quiet floor,
+ * and the GPU only composites - so the quiet-floor answer was LIGHT_IDLE while the app drew
+ * 60 frames a second. The captures show what that costs: YouTube in no-touch LIGHT_IDLE at
+ * 11.3 % late frames against 3.6-4.1 % in MODERATE, the lateness on the CPU side
+ * (RenderThread slow issuing draw commands in 97 % of the late frames - the light-idle CPU
+ * envelope, not the GPU ceiling, which was the same level 13 in both states), and 8.5-12.5 %
+ * janky across every LIGHT_IDLE second of the three days.
+ *
+ * What separates a playing video from the music-with-screen-on case that LIGHT_IDLE is FOR
+ * (album art is static; those sessions sit at 13-19 % GPU) is sustained compositing: the
+ * same GPU band the video-aware ceiling trim already keys on (gpu_video_busy_min, 40 %).
+ * While the screen is on, a playback stream reports RUNNING and the GPU holds that band,
+ * the floor is MODERATE. Hysteresis keeps it from flapping at the band's edge once the
+ * MODERATE ceilings lift busy%: engaged, it holds down to 25/40 of the band until the audio
+ * stops or the compositing falls away. The PCM probe (a handful of small /proc/asound
+ * reads) runs only on ticks already inside the GPU band, at most once a tick. Thermal
+ * exits, SUSTAINED and the camera paths all still decide downstream; this never raises
+ * anything above MODERATE. */
+static int           g_media_scr_hold = 0;
+static unsigned long g_media_scr_holds = 0;
+static int fsm_media_on_screen(const asb_metrics_t *m) {
+    if (!m->misc.screen_on || !m->gpu.load_valid || m->misc.camera_active) {
+        g_media_scr_hold = 0;
+        return 0;
+    }
+    int vid_gpu = g_asb_cfg.gpu_video_busy_min > 0 ? g_asb_cfg.gpu_video_busy_min : 40;
+    int gate = g_media_scr_hold ? vid_gpu * 25 / 40 : vid_gpu;
+    if (gate < 5) gate = 5;
+    if (m->gpu.load_pct < gate) {
+        g_media_scr_hold = 0;
+        return 0;
+    }
+    if (metrics_pcm_playing() != 1) {
+        g_media_scr_hold = 0;
+        return 0;
+    }
+    if (!g_media_scr_hold) {
+        g_media_scr_hold = 1;
+        g_media_scr_holds++;
+    }
+    return 1;
+}
+
 static asb_state_t fsm_desired_base(const asb_metrics_t *m) {
     /* Move the learned idle baseline exactly once per evaluation. */
     asb_ui_quiet_floor_update(m);
@@ -1778,8 +1824,13 @@ if (m->gpu.load_pct >= _gpu_gate) {
             return ASB_STATE_MODERATE;
         float qf_g = asb_ui_quiet_floor(m);
         if (qf_g > 0.0f &&
-            m->cpu.load1 < qf_g * (1.0f + (float)ASB_UI_BURST_MARGIN_PCT / 100.0f))
+            m->cpu.load1 < qf_g * (1.0f + (float)ASB_UI_BURST_MARGIN_PCT / 100.0f)) {
+            /* The CPU is at its quiet floor BECAUSE the work is a hardware decode being
+             * composited - a playing video, not a quiet compositor. See the hold above. */
+            if (fsm_media_on_screen(m))
+                return ASB_STATE_MODERATE;
             return ASB_STATE_LIGHT_IDLE;
+        }
         return ASB_STATE_MODERATE;
     }
 
@@ -1961,6 +2012,12 @@ if (m->gpu.load_pct >= _gpu_gate) {
         }
         if (_li_pin_until > 0 && _now >= _li_pin_until) { _li_pin_until = 0; _li_pin_cap = 0; _li_pin_slot = -1; }
     }
+
+    /* Everything above read this tick as a lit idle screen. A playing video reads exactly
+     * that way - quiet CPU, no touch - while the app still draws every frame; it gets the
+     * MODERATE envelope (see fsm_media_on_screen above the function). */
+    if (fsm_media_on_screen(m))
+        return ASB_STATE_MODERATE;
 
     return ASB_STATE_LIGHT_IDLE;
 }
