@@ -661,7 +661,20 @@ static void asb_lab_setup(int k, int explore, long wall) {
         else if (wall - (long)x->ask_ts >= ASB_LAB_AWAIT_ASK_S) { x->ask_ts = (uint32_t)wall; g_lab_gate_ask = 1; }
     }
     if (kn->converged) {
-        if (wall - (long)kn->conv_ts < ASB_LAB_RECHECK_S) return;
+        /* A knob the whole fleet saw win nowhere rechecks at half the cadence.
+         *
+         * The hints file on 20.12 reads: membus_on 0 wins / 15 losses over 48 reports,
+         * membus_off 0 / 13 over 31, radio (5G) 0 / 3 over 11 - against wake_lift, the one
+         * winner (5 wins, median gain 0.2). Every recheck of a fleet-wide loser runs real
+         * pairs at the losing setting on someone's battery before reconverging on "bus
+         * free" yet again. Rank -1 already means "no model and no stack anywhere reported a
+         * win, over enough reports" (asb_fleet.h); here it stretches the local recheck to
+         * twice ASB_LAB_RECHECK_S. It still rechecks - two phones of one model disagree,
+         * and a knob that starts winning somewhere in the fleet returns to the normal
+         * cadence with the next hints file. A hint still never applies a value. */
+        long recheck = ASB_LAB_RECHECK_S;
+        if (asb_fleet_rank(g_lab_names[k]) < 0) recheck *= 2;
+        if (wall - (long)kn->conv_ts < recheck) return;
         asb_lab_reopen(kn);
         kn->last_verdict = LAB_V_RETEST_AGE;
     }
