@@ -503,7 +503,10 @@ _recover_legacy_thermal_pair() {
     _die "cannot stage legacy sustained temperature repair"
   }
   _changed="$_changed sustained_temp_ceiling"
-  _STAGED_TXN_RECOVERY="legacy_thermal_ceiling"
+  case "${_STAGED_TXN_RECOVERY:-}" in
+    '') _STAGED_TXN_RECOVERY="legacy_thermal_ceiling" ;;
+    *) _STAGED_TXN_RECOVERY="$_STAGED_TXN_RECOVERY,legacy_thermal_ceiling" ;;
+  esac
 }
 
 _check_pairs() {
