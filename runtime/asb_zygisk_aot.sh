@@ -1,4 +1,5 @@
 #!/system/bin/sh
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 D="${ASB_ZA_DIR:-/data/adb/asb}"
 RUN="${ASB_ZYGISK_RUN_DIR:-/dev/.asb/zygisk}"
@@ -18,6 +19,8 @@ BOOTID="${ASB_ZA_BOOTID:-/proc/sys/kernel/random/boot_id}"
 TOP="${ASB_ZA_TOP:-8}"
 MAXRUN="${ASB_ZA_MAX:-4}"
 RETRY="${ASB_ZA_RETRY_S:-604800}"
+# V67-test6: an app installed or updated after its compile starts from scratch - a day, not a week.
+RETRY_UPD="${ASB_ZA_RETRY_UPD_S:-86400}"
 REFRESH="${ASB_ZA_REFRESH_S:-21600}"
 HOT="${ASB_ZA_HOT:-400}"
 CTIME="${ASB_ZA_TIMEOUT:-900}"
@@ -125,7 +128,12 @@ _launch_scan() {
   case "$_since" in ''|*[!0-9]*) _since=0 ;; esac
   mkdir -p "$D" 2>/dev/null
   _sf="$LAUNCH.scan.$$"
-  logcat -b events -d -v epoch -s wm_activity_launch_time:I am_proc_start:I 2>/dev/null | awk -v since="$_since" '
+  # V67-test6: with a known last event the log is asked for what came after it instead of the whole
+  # buffer every five minutes. An empty answer then means "nothing new", not "no events buffer".
+  _evn=0; _evt=""
+  if [ "$_since" -gt 0 ] && [ "$(sed -n 's/^ev=//p' "$SCAN" 2>/dev/null)" = 1 ]; then _evt="$_since.000"; fi
+  if [ -n "$_evt" ]; then logcat -b events -d -v epoch -T "$_evt" -s wm_activity_launch_time:I am_proc_start:I 2>/dev/null && echo 'ASB_LC_OK'
+  else logcat -b events -d -v epoch -s wm_activity_launch_time:I am_proc_start:I 2>/dev/null; fi | awk -v since="$_since" '
     {
       t = int($1 + 0); if (t <= since) next
       if (index($0, "am_proc_start: [")) {
@@ -144,6 +152,7 @@ _launch_scan() {
     }
     END { if (NR > 0) print "ASB_EV_END" }' > "$_sf" 2>/dev/null
   if grep -qx 'ASB_EV_END' "$_sf" 2>/dev/null; then
+    _evn=1
     grep -vx 'ASB_EV_END' "$_sf" > "$_sf.n" 2>/dev/null
     mv -f "$_sf.n" "$_sf" 2>/dev/null
   else
@@ -172,7 +181,7 @@ _launch_scan() {
   fi
   rm -f "$_sf" "$_sf.n" 2>/dev/null
   case "$_last" in ''|*[!0-9]*) _last="$_since" ;; esac
-  printf 'scan=%s\nat=%s\n' "${_last:-0}" "$(_now)" > "$SCAN" 2>/dev/null
+  printf 'scan=%s\nat=%s\nev=%s\n' "${_last:-0}" "$(_now)" "$_evn" > "$SCAN" 2>/dev/null
 }
 _filter() {
   _fx="$(dumpsys package "$1" 2>/dev/null | sed -n '/^Dexopt state:/,/^[^ ]/p')"
@@ -233,9 +242,15 @@ _due() {
 }
 _candidates() {
   _cn="$(_now)"
-  awk -F'|' -v now="$_cn" -v retry="$RETRY" -v xf="$EXCL" '
-    BEGIN { while ((getline ln < xf) > 0) x[ln] = 1 }
-    !($1 in x) && $3 ~ /^(verify|quicken|extract|assume-verified|run-from-apk|run-from-apk-fallback|run-from-vdex-fallback|space|space-profile|error)$/ && (now - $6 >= retry) { print $1 }' "$APPS" 2>/dev/null
+  awk -F'|' -v now="$_cn" -v retry="$RETRY" -v upd="$RETRY_UPD" -v lg="$LOG" -v xf="$EXCL" '
+    # The log also answers for an app that left the top list and came back: its row is new and says
+    # "never tried", and a field phone compiled the same system app on two nights in a row.
+    BEGIN {
+      while ((getline ln < xf) > 0) x[ln] = 1
+      while ((getline ln < lg) > 0) { n = split(ln, f, "|"); if (n >= 3 && f[3] ~ /^(compiled|no_profile|failed|timeout)$/) { lt[f[2]] = f[1] + 0; lr[f[2]] = f[3] } }
+    }
+    { t = $6 + 0; r = $7; if (lt[$1] > t) { t = lt[$1]; r = lr[$1] } }
+    !($1 in x) && $3 ~ /^(verify|quicken|extract|assume-verified|run-from-apk|run-from-apk-fallback|run-from-vdex-fallback|space|space-profile|error)$/ && (now - t >= retry || (r == "compiled" && $4 ~ /^install/ && now - t >= upd)) { print $1 }' "$APPS" 2>/dev/null
 }
 _set_row() {
   awk -F'|' -v OFS='|' -v p="$1" -v f="$2" -v r="$3" -v tr="$4" -v res="$5" -v ca="$6" -v bf="$7" -v ck="$(_now)" '

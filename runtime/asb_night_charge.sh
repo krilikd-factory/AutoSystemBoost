@@ -3,6 +3,7 @@
 # No vendor/SoC path is guessed. Every write is read back, and only a value still
 # owned by ASB is restored. The scheduler lives in the existing service loop.
 
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="$MODDIR/config/governor.conf"
 PSY="${ASB_NC_PSY:-/sys/class/power_supply/battery}"

@@ -3458,7 +3458,7 @@ grep -q 'lifted to the race-to-idle floor (40% of hardware max)' "$D" || fail "a
 grep -q "_s0n: ASB's own thermal-budget trim" "$D" || fail "asbdiag blames the vendor for ASB's own trim"
 grep -q 'screen-off noticed by:' "$D" || fail "asbdiag does not show screen-off sources"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
-grep -q '|main_by=${_mb}|prime_by=${_pb}|writer=${_cw:-asb}"' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "throttle rows carry no cause"
+grep -q '|main_by=${_mb}|prime_by=${_pb}|writer=${_cw:-asb}|req=${_d0:-0}/${_dp:-0}"' "$ROOT/tools/logkit/asb_log_full_day.sh" || fail "throttle rows carry no cause"
 echo "PASS: fix126 contract"
 ) || exit 1
 # ---- fix127 ---------------------------------------------------------------
@@ -4870,7 +4870,7 @@ fail() { echo "FAIL fix219: $*" >&2; exit 1; }
 # tests/asb_ui.sh:t_webui_log_report_runtime; here the structural pins.
 sh -n "$D" || fail "digest script has a syntax error"
 grep -qF 'cnt[o]++; last[o] = t' "$D" || fail "the digest no longer counts periods per owner"
-grep -qF 'printf "throttle\tclamps=%d\towner=%s\tby=%s\n"' "$D" || fail "the throttle line lost the per-owner split"
+grep -qF 'printf "throttle\tclamps=%d\towner=%s\tby=%s\ton_batt=%d\n"' "$D" || fail "the throttle line lost the per-owner split"
 grep -qF "const names = { asb: 'ASB', asb_governor: 'ASB', vendor: 'ROM', shell: 'profile', thermal: 'ROM thermal', unknown: '?' };" "$H" || fail "the sheet no longer names every throttle owner"
 grep -qF "by.indexOf(',') > 0" "$H" || fail "the sheet ignores the per-owner split"
 grep -qF 'by=asb_governor:1,thermal:1' "$T" || fail "the runtime fixture lost the per-owner split"

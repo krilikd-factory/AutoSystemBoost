@@ -11,6 +11,7 @@
 #   probe-mem | mem-status                              S4: apps kept in memory right now
 #   stage5                                              K4, K7, I3, E1, E6: what the phone has
 #   audio-path                                          A1: outputs playing now and their effects
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="${ASB_RO_CONF:-$MODDIR/config/governor.conf}"
 RO="${ASB_RO_DIR:-/data/adb/asb/readouts}"

@@ -9,6 +9,7 @@
 # cached_hidden) and asbdiag says so. It never kills or starts anything.
 #
 #   apply <n> | verify | restore | status
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 D="${ASB_CP_DIR:-/data/adb/asb/smart_auth}"
 NS=activity_manager
 KEY=max_cached_processes

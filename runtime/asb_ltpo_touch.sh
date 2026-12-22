@@ -43,7 +43,10 @@ _idle_modes() {
 _get() { command -v asb_set_get >/dev/null 2>&1 && asb_set_get system "$1" || settings get system "$1" 2>/dev/null | sed 's/^null$//'; }
 # V67: once Settings answered cleanly at start, a touch write is one `settings put`; the checked
 # asb_set_put (put, read back, provider fallback) stays for devices where the cmd bridge fails.
+# V67-test6: `settings` is a shell script around `cmd settings`; where `cmd` answers it is called
+# directly - one process per write instead of a shell and its child.
 _put() {
+  if [ "$SETFAST" = 2 ]; then cmd settings put system "$1" "$2" >/dev/null 2>&1; return; fi
   if [ "$SETFAST" = 1 ]; then command settings put system "$1" "$2" >/dev/null 2>&1; return; fi
   command -v asb_set_put >/dev/null 2>&1 && asb_set_put system "$1" "$2" || settings put system "$1" "$2" >/dev/null 2>&1
 }
@@ -93,7 +96,8 @@ _find_touch() {
   return 1
 }
 _wait_event() {
-  if [ -n "${1:-}" ]; then timeout "$1" getevent -qc 1 "$DEV" >/dev/null 2>&1 &
+  if [ -n "$CHILD" ] && [ -z "${1:-}" ]; then :   # the parked getevent of the FIFO window
+  elif [ -n "${1:-}" ]; then timeout "$1" getevent -qc 1 "$DEV" >/dev/null 2>&1 &
   else getevent -qc 1 "$DEV" >/dev/null 2>&1 & fi
   CHILD=$!
   wait "$CHILD" 2>/dev/null
@@ -133,8 +137,10 @@ _child_done() {
   [ "$_crc" = 0 ] && return 0
   return 2
 }
+# $1 = quiet seconds before the next step down. The parked getevent is kept over a step (test6):
+# the next window, and the idle wait, go on with the same one.
 _active_window() {
-  _q=0
+  _q=0; _aw=$(( ${1:-$TIMEOUT} * 2 ))
   while :; do
     if [ -z "$CHILD" ]; then getevent -qc 1 "$DEV" >/dev/null 2>&1 & CHILD=$!; fi
     read -r -t 0.5 _nap <&3 2>/dev/null; _rr=$?
@@ -146,10 +152,7 @@ _active_window() {
     [ "$_cd" = 0 ] && return 0
     [ "$_cd" = 2 ] && return 2
     _q=$((_q + 1))
-    if [ "$_q" -ge $((TIMEOUT * 2)) ]; then
-      kill "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; CHILD=""
-      return 1
-    fi
+    [ "$_q" -lt "$_aw" ] || return 1
   done
 }
 SFSTATE="$STATE_DIR/ltpo_peak_force.state"
@@ -219,13 +222,32 @@ _cap_read() {
 }
 _active() {
   _cap_read
-  _peak_write "$ACT.0" && touch "$HEARTBEAT" 2>/dev/null || true
+  _peak_write "$ACT.0" && { true > "$HEARTBEAT"; } 2>/dev/null || true
   [ "$PEAK_FORCE" = 1 ] && _sf_force
   return 0
 }
 _idle_rate() {
   _sf_release
-  _peak_write "$1.0" && touch "$HEARTBEAT" 2>/dev/null || true
+  _peak_write "$1.0" && { true > "$HEARTBEAT"; } 2>/dev/null || true
+}
+# The rate of quiet step $1 below the active one, empty = go to the idle rate.
+# V67-test6: a 165 Hz panel advertises 144, 120, 90 and 60, so every tap ended in four writes,
+# each a Settings change and a panel mode switch (23-120 s of CPU an hour in the field logs).
+# Fast and Balanced take one step - the highest mode up to 120 Hz, which still carries the end of
+# a fling - and then the idle rate. Gentle and a config without the preset walk every mode.
+_step_mode() {
+  _next=""; _ni=0; _first=""
+  for _sv in $STEPS; do
+    [ "$_sv" -gt 0 ] 2>/dev/null && [ "$_sv" -lt "$ACT" ] 2>/dev/null || continue
+    if [ "$LADDER" = full ]; then
+      _ni=$((_ni + 1)); [ "$_ni" = "$1" ] && { _next="$_sv"; return 0; }
+      continue
+    fi
+    [ "$1" = 1 ] || return 0
+    [ -n "$_first" ] || _first="$_sv"
+    [ "$_sv" -gt 120 ] || { _next="$_sv"; return 0; }
+  done
+  _next="$_first"
 }
 _cleanup() {
   _clean_rc="${1:-0}"
@@ -270,12 +292,13 @@ case "$STEP_TIMEOUT" in ''|*[!0-9]*) STEP_TIMEOUT=1 ;; esac
 [ "$STEP_TIMEOUT" -le 5 ] 2>/dev/null || STEP_TIMEOUT=5
 # A single user preset owns both delays. Missing key = legacy config: retain its internal
 # values. Unknown values fail back to the shipped balanced timing instead of disabling LTPO.
+LADDER=full
 case "$(_cfg ltpo_idle_speed)" in
-  fast) TIMEOUT=1; STEP_TIMEOUT=1 ;;
+  fast) TIMEOUT=1; STEP_TIMEOUT=1; LADDER=short ;;
   gentle) TIMEOUT=5; STEP_TIMEOUT=3 ;;
-  balanced) TIMEOUT=2; STEP_TIMEOUT=1 ;;
+  balanced) TIMEOUT=2; STEP_TIMEOUT=1; LADDER=short ;;
   '') : ;;
-  *) TIMEOUT=2; STEP_TIMEOUT=1 ;;
+  *) TIMEOUT=2; STEP_TIMEOUT=1; LADDER=short ;;
 esac
 STEPS="$(_idle_modes)"
 ALLMODES="$(printf '%s\n' "$MODES_RAW" | awk '{ v=int($1+0.5); if(v>=30 && v<=480 && !seen[v]++) print v }' | sort -rn | tr '\n' ' ')"
@@ -290,6 +313,8 @@ elif [ "$(_cfg ltpo_peak_force)" != 1 ]; then
 fi
 _sf_probe="$(command settings get system peak_refresh_rate 2>/dev/null)"
 case "$_sf_probe" in *'Failure calling service'*|*'Exception occurred'*|*'Error:'*|*"Can't find service"*) ;; *) [ -n "$_sf_probe" ] && SETFAST=1 ;; esac
+if [ "$SETFAST" = 1 ] && command -v cmd >/dev/null 2>&1 && \
+   [ "$(cmd settings get system peak_refresh_rate 2>/dev/null)" = "$_sf_probe" ]; then SETFAST=2; fi
 _nap_init || NAP=""
 state=active
 step=0
@@ -298,11 +323,11 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
   if [ "$state" = idle ]; then
     _wait_event ""
     _event_rc=$?
-  elif [ "$state" = settling ]; then
+  elif [ "$state" = settling ] && [ "$NAP" != read ]; then
     _wait_event "$STEP_TIMEOUT"
     _event_rc=$?
   elif [ "$NAP" = read ]; then
-    _active_window
+    if [ "$state" = settling ]; then _active_window "$STEP_TIMEOUT"; else _active_window "$TIMEOUT"; fi
     _event_rc=$?
   else
     _wait_event "$TIMEOUT"
@@ -330,12 +355,7 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
         continue
       fi
       if [ "$state" = active ]; then step=1; else step=$((step + 1)); fi
-      # The step-th advertised mode under the active rate, in the shell (was printf|awk|sed).
-      _next=""; _ni=0
-      for _sv in $STEPS; do
-        [ "$_sv" -gt 0 ] 2>/dev/null && [ "$_sv" -lt "$ACT" ] 2>/dev/null || continue
-        _ni=$((_ni + 1)); [ "$_ni" = "$step" ] && { _next="$_sv"; break; }
-      done
+      _step_mode "$step"
       if [ -n "$_next" ]; then
         state=settling
         _idle_rate "$_next"

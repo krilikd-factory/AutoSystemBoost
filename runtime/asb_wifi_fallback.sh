@@ -184,7 +184,21 @@ _gw_answers() {
   command -v ping >/dev/null 2>&1 || return 2
   ping -c 1 -W 1 -I "$1" "$2" >/dev/null 2>&1
 }
+# V67-test6: "dumpsys wifi" is megabytes of history, and one pass could ask for it three times
+# (clear the streak, judge the network, find the signal): a field phone spent 373 s of CPU an hour
+# here. "cmd wifi status" says the same about the current link in a few lines. It is read once per
+# pass and trusted for the good news only - a network it does not call VALIDATED is still judged on
+# the full dump, as before - and the verdict holds for the pass.
+_ws_read() { _ws="$(cmd wifi status 2>/dev/null)"; }
 _wifi_unvalidated() {
+  case "${_unv_memo:-}" in 0) return 0 ;; 1) return 1 ;; esac
+  [ -n "${_ws+x}" ] || _ws_read
+  _unv_memo=1
+  if printf '%s\n' "$_ws" | grep -Eq 'NetworkCapabilities:.*WIFI.*[ &:]VALIDATED([& ]|$)'; then return 1; fi
+  _wifi_unvalidated_dump || return 1
+  _unv_memo=0
+}
+_wifi_unvalidated_dump() {
   _w="$(dumpsys wifi 2>/dev/null)"
   # Require framework-owned validation evidence. RSSI alone is deliberately never enough:
   # a weak but still working local Wi-Fi link must remain Android's and the user's choice.
@@ -213,6 +227,9 @@ _wifi_rssi() {
     _r="$(awk 'NR>2 && $1 ~ /^wlan/ {gsub(/\./,"",$4); print $4; exit}' "$PROC_ROOT/net/wireless" 2>/dev/null)"
     case "$_r" in -[0-9]*) printf '%s' "$_r"; return 0 ;; *) _r="" ;; esac
   fi
+  [ -n "${_ws+x}" ] || _ws_read
+  _r="$(printf '%s\n' "$_ws" | sed -n 's/^[[:space:]]*WifiInfo:.*RSSI: \(-[0-9][0-9]*\),.*/\1/p' | head -n 1)"
+  case "$_r" in -[0-9]*) printf '%s' "$_r"; return 0 ;; esac
   _r="$(dumpsys wifi 2>/dev/null \
         | grep -m1 -E 'mWifiInfo|WifiInfo:|SSID:.*RSSI' \
         | sed -n 's/.*[Rr][Ss][Ss][Ii][=: ]*\(-[0-9][0-9]*\).*/\1/p' | head -1)"
@@ -616,7 +633,7 @@ _watch() {
   _cfg_stamp="$STATE_DIR/wifi_fallback.cfg_stamp"
   while _cfg_refresh && _enabled; do
     _reconcile_action
-    _scr_memo=""; _rs_now=""
+    _scr_memo=""; _rs_now=""; _unv_memo=""; unset _ws
     # Screen off: nothing is decided, so do not pay for the route and Wi-Fi reads (fix134).
     # The release window above still ends on time.
     if [ ! -f "$ACTION" ] && ! _screen_on; then
@@ -647,6 +664,9 @@ _watch() {
         fi
       fi
       _fast=0
+      # Read here, not inside a $( ), so the signal and the verdict share the one answer. A phone
+      # whose kernel lists the link itself needs it only for the verdict.
+      [ -n "${_ws+x}" ] || [ -r "$PROC_ROOT/net/wireless" ] || _ws_read
       [ "$_armed" = "1" ] && _try_release
     fi
     if [ "${_fast:-0}" = 1 ]; then sleep "$CONFIRM_INTERVAL_S"

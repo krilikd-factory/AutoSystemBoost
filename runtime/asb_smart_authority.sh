@@ -57,9 +57,15 @@ REPORT_DAYS=14
 command -v asb_set_get >/dev/null 2>&1 || asb_set_get() { settings get "$1" "$2" 2>/dev/null; }
 CLASSES='refresh background doze radio charging quiet_night unusual morning thermal zram cached warm quiet_charge_night'
 
-_now() { case "${ASB_AU_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_AU_NOW" ;; esac; }
+NL='
+'
+# V67-test6: this desk runs every five minutes and one pass started 335 processes (date, awk, cut,
+# grep, tr and - Android's shell having no printf - printf). Inside a pass the clock, the settings,
+# the state and the small ledgers are read by the shell itself.
+_now() { [ -z "${_au_now:-}" ] || { echo "$_au_now"; return 0; }; case "${ASB_AU_NOW:-}" in ''|*[!0-9]*) date +%s 2>/dev/null || echo 0 ;; *) echo "$ASB_AU_NOW" ;; esac; }
 _mod() {
   case "${ASB_AU_MIN:-}" in ''|*[!0-9]*) ;; *) echo "$ASB_AU_MIN"; return 0 ;; esac
+  [ -z "${_au_mod:-}" ] || { echo "$_au_mod"; return 0; }
   _mh="$(date +'%H %M' 2>/dev/null)"; _h="${_mh%% *}"; _m="${_mh##* }"
   case "$_h$_m" in ''|*[!0-9]*) echo 720 ;; *) echo $((1$_h * 60 + 1$_m - 6100)) ;; esac
 }
@@ -72,20 +78,31 @@ _pkgok() {
 # keys from those copies; outside a tick every call reads the file as before.
 _cfg() {
   if [ "${_AU_SNAP:-0}" = 1 ]; then
-    _cv="$(printf '%s\n' "$_au_cfg_snap" | awk -v k="$1" '{ l = $0; sub(/^[ \t]+/, "", l) } index(l, k "=") == 1 { v = substr(l, length(k) + 2); gsub(/[ \r]/, "", v); print v; exit }')"
+    # _au_cfg_snap: a newline, then key=value lines without blanks (_tick).
+    _cv=""
+    case "$_au_cfg_snap" in *"$NL$1="*) _cv="${_au_cfg_snap#*"$NL$1="}"; _cv="${_cv%%"$NL"*}" ;; esac
   else
     _cv="$(grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -n 1 | sed 's/^[^=]*=//' | tr -d ' \r')"
   fi
   printf '%s\n' "${_cv:-$2}"
 }
+# One pass reads each file once: key=value lines, blanks removed, a newline before every key.
+_snap() {
+  _au_cfg_snap="$NL$(awk '{ sub(/^[ \t]+/, "") } /^[A-Za-z0-9_]+=/ { i = index($0, "="); v = substr($0, i); gsub(/[ \r]/, "", v); print substr($0, 1, i - 1) v }' "$CONF" 2>/dev/null)"
+  _au_st_snap="$NL$(tr -d ' \r' < "$RSTATE" 2>/dev/null)"; _au_s6_snap="$NL$(cat "$S6" 2>/dev/null)"; _AU_SNAP=1
+}
 _st() {
   if [ "${_AU_SNAP:-0}" = 1 ]; then
-    printf '%s\n' "$_au_st_snap" | awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2); gsub(/[ \r]/, "", v); print v; exit }'
+    case "$_au_st_snap" in *"$NL$1="*) _cv="${_au_st_snap#*"$NL$1="}"; echo "${_cv%%"$NL"*}" ;; esac
     return 0
   fi
   sed -n "s/^$1=//p" "$RSTATE" 2>/dev/null | head -n 1 | tr -d ' \r'
 }
-_rd() { _rv=""; [ -r "$1" ] && read -r _rv < "$1" 2>/dev/null; printf '%s\n' "$_rv" | tr -d ' \r'; }
+_CR="$(printf '\r')"
+_rd() {
+  _rv=""; [ -r "$1" ] && read -r _rv < "$1" 2>/dev/null
+  case "$_rv" in *" "*|*"$_CR"*) printf '%s\n' "$_rv" | tr -d ' \r' ;; *) printf '%s\n' "$_rv" ;; esac
+}
 _key() {
   case "$1" in
     refresh) echo smart_refresh ;; background) echo smart_bg_apps ;; doze) echo smart_doze ;;
@@ -102,7 +119,16 @@ _level() {
   [ "$_lv" -gt 3 ] && _lv=3
   echo "$_lv"
 }
-_days() { awk -F'|' -v c="$1" '$1 == c { print $2 + 0; f = 1 } END { if (!f) print 0 }' "$D/ladder" 2>/dev/null; }
+# The line of a small "key|..." ledger whose first field is $2 (and the second $3, when given), into _ln.
+_line() {
+  _ln=""; [ -s "$1" ] || return 1
+  while IFS= read -r _lx || [ -n "$_lx" ]; do
+    case "$_lx" in "$2|$3"|"$2|$3|"*) _ln="$_lx"; return 0 ;; "$2|"*) [ $# -gt 2 ] || { _ln="$_lx"; return 0; } ;; esac
+  done < "$1"
+  return 1
+}
+_f2() { _fv="${1#*"|"}"; _fv="${_fv%%"|"*}"; }
+_days() { if _line "$D/ladder" "$1"; then _f2 "$_ln"; case "$_fv" in ''|*[!0-9]*) echo 0 ;; *) echo "$_fv" ;; esac; else echo 0; fi; }
 _trust() { [ "$(_cfg smart_trust 0)" = 1 ]; }
 _eff() {
   _el="$(_level "$1")"
@@ -126,7 +152,8 @@ _used() {
   [ -s "$D/journal" ] || { echo 0; return 0; }
   awk -F'|' -v now="$(_now)" '$3 == "note:apply" && $4 ~ /(^|;)by=smart(;|$)/ && now - $2 < 86400 && now >= $2 { n++ } END { print n + 0 }' "$D/journal"
 }
-_granted() { awk -F'|' -v c="$1" -v t="$2" '$1 == c && $2 == t { print; exit }' "$D/granted" 2>/dev/null; }
+_granted() { ! _line "$D/granted" "$1" "$2" || printf '%s\n' "$_ln"; }
+_is_granted() { _line "$D/granted" "$1" "$2"; }
 _notouch() { grep -qxF "$1" "$D/notouch" 2>/dev/null; }
 _ws() { grep -qxF "$1" "$WS" 2>/dev/null || grep -q "^$1|" "$WS" 2>/dev/null; }
 _prot() {
@@ -146,10 +173,10 @@ _userapp() {
 _set_line() {
   _sf="$1"; _sk="$2"; _sl="$3"
   # test65: an unchanged line is not rewritten (a tick re-stored "screen|1" every pass).
-  [ -n "$_sl" ] && [ -f "$_sf" ] && grep -qxF -- "$_sl" "$_sf" && return 0
+  if [ -n "$_sl" ] && _line "$_sf" "$_sk" && [ "$_ln" = "$_sl" ]; then return 0; fi
   { [ -f "$_sf" ] && awk -F'|' -v k="$_sk" '$1 != k' "$_sf"; [ -z "$_sl" ] || printf '%s\n' "$_sl"; } > "$_sf.t" 2>/dev/null && mv -f "$_sf.t" "$_sf"
 }
-_get_line() { awk -F'|' -v k="$1" '$1 == k { print; exit }' "$D/last" 2>/dev/null | cut -d'|' -f2; }
+_get_line() { _line "$D/last" "$1" || return 0; _f2 "$_ln"; echo "$_fv"; }
 _put_last() { _set_line "$D/last" "$1" "$1|$2"; }
 
 _night() {
@@ -237,7 +264,7 @@ _hold() {
 }
 _offer() {
   _oc="$1"; _ot="$2"; _ov="$3"; _ow="$4"
-  _granted "$_oc" "$_ot" | grep -q . && return 0
+  _is_granted "$_oc" "$_ot" && return 0
   _held "$_oc" "$_ot" && return 0
   case "$(_eff "$_oc")" in
     3) if _auto_ok "$_oc"; then _grant "$_oc" "$_ot" "$_ov" smart "$_ow" auto && AUTO_DONE=1; fi ;;
@@ -249,7 +276,7 @@ _offer() {
 
 _grant() {
   _gc="$1"; _gt="$2"; _gv="$3"; _gb="$4"; _gw="$5"; _gi="$6"
-  _granted "$_gc" "$_gt" | grep -q . && return 0
+  _is_granted "$_gc" "$_gt" && return 0
   case "$_gc" in
     background)
       _so="$(MODDIR="$MODDIR" sh "$S7" apply budget "$_gt" smart 2>/dev/null)"
@@ -299,7 +326,7 @@ _revoke() {
 
 _doze_want() {
   [ "$(_cfg doze_level stock)" = stock ] || return 1
-  { _granted doze night | grep -q .; } || { _granted quiet_night night | grep -q .; } || return 1
+  { _is_granted doze night; } || { _is_granted quiet_night night; } || return 1
   _in_win $((NSLEEP + 15)) $((NWAKE - 20)) || return 1
   _am="$(_alarm_min)"
   if [ "$_am" -ge 0 ] 2>/dev/null; then
@@ -319,7 +346,7 @@ _doze_sync() {
 }
 _charge_sync() {
   _night
-  if [ "$(_cfg night_charge_enable 0)" != 1 ] && _granted charging wake | grep -q . && [ "$NREADY" = 1 ]; then
+  if [ "$(_cfg night_charge_enable 0)" != 1 ] && _is_granted charging wake && [ "$NREADY" = 1 ]; then
     _lead="$(_get_line lead)"; _num "$_lead" || _lead=60
     _end=$(( (NWAKE - _lead + 1440) % 1440 ))
     _am="$(_alarm_min)"
@@ -344,7 +371,7 @@ _cx() { MODDIR="$MODDIR" ASB_CX_CONF="$CONF" ASB_CX_PSY="$PSY" ASB_CX_STATE="${D
 _hhmm() { printf '%02d%02d' $(( ($1 + 1440) % 1440 / 60 )) $(( ($1 + 1440) % 60 )); }
 _qc_sync() {
   _night
-  if [ "$(_cfg night_quiet_charge 0)" != 1 ] && _granted quiet_charge_night night | grep -q . && [ "$NREADY" = 1 ]; then
+  if [ "$(_cfg night_quiet_charge 0)" != 1 ] && _is_granted quiet_charge_night night && [ "$NREADY" = 1 ]; then
     _qce="$(sed -n 's/^end=//p' "$D/charge_wake" 2>/dev/null | head -n 1)"
     if ! _num "$_qce"; then _lead="$(_get_line lead)"; _num "$_lead" || _lead=60; _qce=$((NWAKE - _lead - 60)); fi
     _qcl=$(( (_qce - NSLEEP + 2880) % 1440 ))
@@ -385,7 +412,7 @@ _r5_cands() {
     _ws "$_cp" && continue
     _notouch "$_cp" && continue
     _prot "$_cp" && continue
-    _granted background "$_cp" | grep -q . && continue
+    _is_granted background "$_cp" && continue
     _userapp "$_cp" || continue
     printf '%s|%s\n' "$_cp" "$_cw"
   done | head -n 8
@@ -462,14 +489,14 @@ _tick_night() {
     _offer doze night fast learned_sleep_window
   fi
   if [ "$(_cfg doze_level stock)" != stock ]; then
-    _granted doze night | grep -q . && _revoke doze night restore user_setting user
+    _is_granted doze night && _revoke doze night restore user_setting user
   fi
-  if [ "$(_level charging)" -ge 1 ] && [ "$(_cfg night_charge_enable 0)" != 1 ] && ! _granted charging wake | grep -q .; then
+  if [ "$(_level charging)" -ge 1 ] && [ "$(_cfg night_charge_enable 0)" != 1 ] && ! _is_granted charging wake; then
     _ncif="$(MODDIR="$MODDIR" sh "$NCH" status 2>/dev/null | sed -n 's/^interface=//p' | head -n 1)"
     case "$_ncif" in limit|switch|mmi|mmi_psy) _offer charging wake 80 learned_wake ;; esac
   fi
   if [ "$(_cfg night_charge_enable 0)" = 1 ]; then
-    _granted charging wake | grep -q . && _revoke charging wake restore user_setting user
+    _is_granted charging wake && _revoke charging wake restore user_setting user
   fi
   if [ "$(_level quiet_night)" -ge 1 ]; then
     _offer quiet_night night on learned_sleep_window
@@ -477,7 +504,7 @@ _tick_night() {
   _doze_sync
   _charge_sync
   _qn_in=0; _in_win "$NSLEEP" "$NWAKE" && _qn_in=1
-  if [ "$_qn_in" = 1 ] && _granted quiet_night night | grep -q . && [ ! -f "$D/qn_active" ]; then
+  if [ "$_qn_in" = 1 ] && _is_granted quiet_night night && [ ! -f "$D/qn_active" ]; then
     true > "$D/qn_active"
     _r5_cands | head -n 3 | while IFS='|' read -r _p _w; do
       _so="$(MODDIR="$MODDIR" sh "$S7" apply budget "$_p" smart 2>/dev/null)"
@@ -497,7 +524,7 @@ _tick_unusual() {
   _ud="$(printf '%s' "$_uw" | cut -d'|' -f3)"; _uy="$(printf '%s' "$_uw" | cut -d'|' -f4)"
   _num "$_ud" || _ud=""
   _gu="$(grep '^guard|unusual|' "$S5" 2>/dev/null | head -n 1 | cut -d'|' -f3)"
-  if _num "$_gu" && _granted unusual "$_gu" | grep -q .; then _revoke unusual "$_gu" rollback guard smart; fi
+  if _num "$_gu" && _is_granted unusual "$_gu"; then _revoke unusual "$_gu" rollback guard smart; fi
   if [ -s "$D/granted" ]; then
     awk -F'|' '$1 == "unusual" { print $2 }' "$D/granted" > "$D/.un" 2>/dev/null
     while read -r _gd; do
@@ -525,7 +552,7 @@ _tick_morning() {
   _today=$(( $(_now) / 86400 ))
   [ "$(_get_line morning_day)" = "$_today" ] && return 0
   _offer morning day prefetch learned_wake
-  _granted morning day | grep -q . || return 0
+  _is_granted morning day || return 0
   _put_last morning_day "$_today"
   _apps="$(grep '^morning|' "$S5" 2>/dev/null | head -n 1 | tr '|' '\n' | sed -n 's/^apps=//p')"
   _po="$(MODDIR="$MODDIR" ASB_PF_APPS="${_apps:--}" sh "$PREFETCH" run 2>/dev/null | tail -n 1)"
@@ -533,7 +560,11 @@ _tick_morning() {
 }
 
 # ---- Smart V8 stage 6 ----
-_s6() { grep "^$1|" "$S6" 2>/dev/null; }
+_s6() {
+  # The heat report is written once per pass of its own; a class it does not mention costs nothing.
+  if [ "${_AU_SNAP:-0}" = 1 ]; then case "$_au_s6_snap" in *"$NL$1|"*) ;; *) return 1 ;; esac; fi
+  grep "^$1|" "$S6" 2>/dev/null
+}
 _seen() {
   grep -qxF "$1" "$D/seen6" 2>/dev/null && return 0
   { [ -f "$D/seen6" ] && tail -n 199 "$D/seen6"; printf '%s\n' "$1"; } > "$D/seen6.t" 2>/dev/null && mv -f "$D/seen6.t" "$D/seen6"
@@ -545,7 +576,7 @@ _tick_thermal() {
   _s6 'guard|thermal' > "$D/.t6"
   while IFS='|' read -r _x _c _p _gw; do
     _pkgok "$_p" || continue
-    _granted thermal "$_p" | grep -q . && _revoke thermal "$_p" rollback "guard;$_gw" smart
+    _is_granted thermal "$_p" && _revoke thermal "$_p" rollback "guard;$_gw" smart
   done < "$D/.t6"
   _s6 'point|thermal' > "$D/.t6"
   while IFS='|' read -r _x _c _p _l _pw _ts; do
@@ -567,11 +598,11 @@ _tick_thermal() {
 _tick_qcn() {
   [ "$(_level quiet_charge_night)" -ge 1 ] || return 0
   if ! _qc_sup; then
-    _granted quiet_charge_night night | grep -q . && _revoke quiet_charge_night night restore unsupported smart
+    _is_granted quiet_charge_night night && _revoke quiet_charge_night night restore unsupported smart
     return 0
   fi
   if [ "$(_cfg night_quiet_charge 0)" = 1 ]; then
-    _granted quiet_charge_night night | grep -q . && _revoke quiet_charge_night night restore user_setting user
+    _is_granted quiet_charge_night night && _revoke quiet_charge_night night restore user_setting user
     return 0
   fi
   _night
@@ -592,14 +623,14 @@ _tick_zram() {
   [ "$(_level zram)" -ge 1 ] || return 0
   [ -s "$S6" ] || return 0
   _zg="$(_s6 'guard|zram|night' | head -n 1 | cut -d'|' -f4)"
-  if [ -n "$_zg" ] && _granted zram night | grep -q .; then _revoke zram night rollback "guard;$_zg" smart; return 0; fi
+  if [ -n "$_zg" ] && _is_granted zram night; then _revoke zram night rollback "guard;$_zg" smart; return 0; fi
   _zw="$(_s6 'want|zram|night' | head -n 1)"
   if [ -z "$_zw" ]; then
-    _granted zram night | grep -q . && _revoke zram night restore hidden smart
+    _is_granted zram night && _revoke zram night restore hidden smart
     return 0
   fi
   _offer zram night recompress "$(printf '%s' "$_zw" | cut -d'|' -f5)"
-  _granted zram night | grep -q . || return 0
+  _is_granted zram night || return 0
   _night
   [ "$NREADY" = 1 ] || return 0
   _plugged || ! _screen_on || return 0
@@ -622,12 +653,12 @@ _tick_cached() {
   [ "$(_level cached)" -ge 1 ] || return 0
   [ -s "$S6" ] || return 0
   if [ -f "$D/cached_hidden" ]; then
-    _granted cached procs | grep -q . && _revoke cached procs restore does_not_hold smart
+    _is_granted cached procs && _revoke cached procs restore does_not_hold smart
     return 0
   fi
   _cg="$(_s6 'guard|cached|procs' | head -n 1 | cut -d'|' -f4)"
-  if [ -n "$_cg" ] && _granted cached procs | grep -q .; then _revoke cached procs rollback "guard;$_cg" smart; return 0; fi
-  if _granted cached procs | grep -q .; then
+  if [ -n "$_cg" ] && _is_granted cached procs; then _revoke cached procs rollback "guard;$_cg" smart; return 0; fi
+  if _is_granted cached procs; then
     _cv="$(ASB_CP_DIR="$D" sh "$CPS" verify 2>/dev/null | tail -n 1)"
     case "$_cv" in
       result=does_not_hold*)
@@ -646,7 +677,7 @@ _tick_warm() {
   [ "$(_level warm)" -ge 1 ] || return 0
   [ -s "$S6" ] || return 0
   _wg="$(_s6 'guard|warm|apps' | head -n 1 | cut -d'|' -f4)"
-  if [ -n "$_wg" ] && _granted warm apps | grep -q .; then _revoke warm apps rollback "guard;$_wg" smart; return 0; fi
+  if [ -n "$_wg" ] && _is_granted warm apps; then _revoke warm apps rollback "guard;$_wg" smart; return 0; fi
   _s6 'want|warm|apps' | grep -q . && _offer warm apps prefetch trusted_next_app
   _wl="${ASB_PF_WARM_LOG:-$D/warm_log}"
   [ -s "$_wl" ] || return 0
@@ -703,7 +734,7 @@ _a8() {
   _f8="$(_get_line a8_full)"
   _put_last a8_ts "$_n8"; _put_last a8_full "$_full"
   _dt=$((_n8 - _l8)); [ "$_dt" -gt 900 ] && _dt=900; [ "$_dt" -lt 0 ] && _dt=0
-  _day=$((_n8 / 86400)); _r9=0; _granted charging wake | grep -q . && _r9=1
+  _day=$((_n8 / 86400)); _r9=0; _is_granted charging wake && _r9=1
   _add=0; [ "$_full" = 1 ] && [ "$_f8" = 1 ] && _add="$_dt"
   _night; _t8=""; _plugged && _in_win "$NSLEEP" "$NWAKE" && _t8="$(_rd "$PSY/temp")"
   _num "$_t8" || _t8=""
@@ -730,7 +761,7 @@ _r9_guard() {
   if [ "$_pp" = 1 ] && [ "$_pn" = 0 ]; then
     _put_last rate_soc ""; _put_last rate_ts ""
     _cu="$(_rd "$PSY/capacity")"
-    if _granted charging wake | grep -q . && _num "$_cu" && [ "$_cu" -lt 97 ]; then
+    if _is_granted charging wake && _num "$_cu" && [ "$_cu" -lt 97 ]; then
       _mw=$(( ( $(_mod) - NWAKE + 1440 ) % 1440 ))
       if _in_win "$NSLEEP" "$NWAKE" || [ "$_mw" -le 120 ]; then
         _sh9="$(_get_line shorts)"; _num "$_sh9" || _sh9=0
@@ -746,14 +777,14 @@ _r9_guard() {
 # and the user's own wifi_powersave choice revokes it.
 _radio_sync() {
   _rq=0
-  if _granted radio screen_off | grep -q . && [ "$(_cfg wifi_powersave off)" = off ]; then
+  if _is_granted radio screen_off && [ "$(_cfg wifi_powersave off)" = off ]; then
     case "$(_st no_experiment)" in call|tethering) ;; *) _rq=1 ;; esac
   fi
   if [ "$_rq" = 1 ]; then [ -f "$D/radio_wifi" ] || echo "since=$(_now)" > "$D/radio_wifi"; else rm -f "$D/radio_wifi"; fi
   return 0
 }
 _r8() {
-  if [ "$(_cfg wifi_powersave off)" != off ] && _granted radio screen_off | grep -q .; then _revoke radio screen_off restore user_setting user; fi
+  if [ "$(_cfg wifi_powersave off)" != off ] && _is_granted radio screen_off; then _revoke radio screen_off restore user_setting user; fi
   _radio_sync
   [ "$(_level radio)" -ge 1 ] || return 0
   _screen_on && return 0
@@ -777,8 +808,8 @@ _ladder() {
   _today=$(( $(_now) / 86400 ))
   for _c in $CLASSES; do
     [ "$(_level "$_c")" -ge 1 ] || continue
-    _ll="$(awk -F'|' -v c="$_c" '$1 == c' "$D/ladder" 2>/dev/null)"
-    _ld="$(printf '%s' "$_ll" | cut -d'|' -f2)"; _lday="$(printf '%s' "$_ll" | cut -d'|' -f3)"
+    _ld=""; _lday=""
+    if _line "$D/ladder" "$_c"; then _f2 "$_ln"; _ld="$_fv"; _lday="${_ln#*"|"}"; _lday="${_lday#*"|"}"; _lday="${_lday%%"|"*}"; fi
     _num "$_ld" || _ld=0
     [ "$_lday" = "$_today" ] && continue
     _set_line "$D/ladder" "$_c" "$_c|$((_ld + 1))|$_today"
@@ -803,7 +834,8 @@ _tick() {
     [ -n "$(find "$D/.tick" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 0
   fi
   AUTO_DONE=0
-  _au_cfg_snap="$(cat "$CONF" 2>/dev/null)"; _au_st_snap="$(cat "$RSTATE" 2>/dev/null)"; _AU_SNAP=1
+  _au_now=""; _au_mod=""; _au_now="$(_now)"; _au_mod="$(_mod)"
+  _snap
   _ladder
   _expire
   _tick_levels
@@ -824,7 +856,7 @@ _tick() {
   _tick_cached
   _tick_warm
   _meter
-  _AU_SNAP=0; _au_cfg_snap=""; _au_st_snap=""
+  _AU_SNAP=0; _au_cfg_snap=""; _au_st_snap=""; _au_s6_snap=""; _au_now=""; _au_mod=""
   rmdir "$D/.tick" 2>/dev/null
   return 0
 }
@@ -918,7 +950,7 @@ case "${1:-status}" in
         grep -qxF "$2" "$D/notouch" 2>/dev/null || echo "$2" >> "$D/notouch"
         tail -n 32 "$D/notouch" > "$D/notouch.t" && mv -f "$D/notouch.t" "$D/notouch"
         _night
-        for _c in $CLASSES; do _granted "$_c" "$2" | grep -q . && _revoke "$_c" "$2" restore dont_touch user; done
+        for _c in $CLASSES; do _is_granted "$_c" "$2" && _revoke "$_c" "$2" restore dont_touch user; done
         [ -s "$D/proposals" ] && awk -F'|' -v OFS='|' -v t="$2" -v now="$(_now)" '$3 == t && $7 == "pending" { $7 = "declined"; $6 = now } { print }' "$D/proposals" > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
         _journal consent "what=notouch;target=$2;state=on" || true
         echo 'result=on' ;;

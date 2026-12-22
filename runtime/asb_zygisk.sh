@@ -3,6 +3,7 @@
 # Optional lifecycle hints are native, bounded refresh requests to the existing governor;
 # this helper never writes a hardware/policy node and is not a native trust boundary.
 
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${ASB_ZYGISK_MODDIR:-/data/adb/modules/AutoSystemBoost}"
 ZDIR="${ASB_ZYGISK_DIR:-/data/adb/asb/zygisk_observer}"
 CONF="$MODDIR/config/governor.conf"

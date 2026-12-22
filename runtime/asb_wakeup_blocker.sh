@@ -2,6 +2,7 @@
 # Bounded owner for the KRILIKD exact-name kernel wakeup blocker.
 # No polling, pattern matching, arbitrary paths or default block rules.
 
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 ASB_WB_MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 ASB_WB_NODE="${ASB_WAKEUP_BLOCKLIST_NODE:-/sys/kernel/asb_wakeup/blocklist}"
 ASB_WB_POLICY="${ASB_WAKEUP_POLICY:-$ASB_WB_MODDIR/config/wakeup_blocklist.conf}"

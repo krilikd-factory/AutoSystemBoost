@@ -17,6 +17,7 @@
 # degraded: something was accepted, yet refused frames are at least as many as accepted ones.
 #   Counters belong to one companion lifetime, so an old burst cannot outlive a restart.
 # Malformed numbers count as 0 and can only lower confidence, never raise it to connected.
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 asb_zygisk_link_decide() {
   _ld_en="$1"; _ld_safe="$2"; _ld_fr="$3"; shift 3
   _ld_n=''
@@ -144,7 +145,7 @@ _asb_krz_runtime() {
   if [ "$_kz_fresh" != unknown ] && [ -n "$_kz_lm" ] && [ "$_kz_lm" -ge $((_kz_now - _kz_up - 5)) ] 2>/dev/null; then
     _kz_n="$(_krz_val "$_kz_l" samples | tr -cd '0-9')"; _kz_md="$(_krz_val "$_kz_l" median_us | tr -cd '0-9')"; _kz_p9="$(_krz_val "$_kz_l" p90_us | tr -cd '0-9')"
     [ "${_kz_n:-0}" -gt 0 ] 2>/dev/null && [ -n "$_kz_md" ] && [ -n "$_kz_p9" ] && \
-      _emit zygisk_provider krizygisk_launch "median $_kz_md us, p90 $_kz_p9 us ($_kz_n samples, 1 in 4 launches)"
+      _emit zygisk_provider krizygisk_launch "median $_kz_md us, p90 $_kz_p9 us ($_kz_n sampled launches)"
   fi
   # Contract C-A: zygisk/dormant (asb_zygisk.sh) asks KriZygisk not to load ASB's library into apps.
   # "sleeping" only on KriZygisk's own word this boot: current status and a modules.status written

@@ -149,13 +149,15 @@ _digest_post() {
     else if (pn ~ /game|video/ || (pn ~ /^audio/ && pn ~ /_scr$/)) { mm += pm; md += pd }
     if (pn ~ /^audio_bt/) btm += pm }
   $1 == "ksusp" { kok = g("ss_ok"); kfail = g("ss_fail"); koff = g("off_s"); kook = g("ss_ok_off"); kofl = g("ss_fail_off"); ksl = g("sleep_s"); ksrc = g("src"); kmah = g("sleep_mah") }
-  $1 == "jactive" { jap = g("pct"); jaf = g("frames"); jai = g("intv") }
+  $1 == "jactive" { jap = g("pct"); jaf = g("frames"); jai = g("intv"); jout = g("out"); if (jout != "") { jap = g("rest_pct"); jaf = g("rest_frames") } }
   $1 == "jwake" { jwp = g("pct"); jwn = g("wakes") }
   $1 == "thermal" { tcpu = g("cpu") }
   $1 == "heat" { hwarm = g("warm_min"); hpk = g("peak_c") }
   # L12: the KPI is heat throttling. The ASB caps (screen-off ceilings, Battery) are policy,
   # not heat, and mostly fall outside the screen-on hours the rate is divided by.
-  $1 == "throttle" { thc = g("clamps"); tby = "," g("by") ","; ta = tby; if (sub(/.*,asb:/, "", ta)) { sub(/,.*/, "", ta); if (num(thc) && num(ta)) thc = thc - ta } }
+  $1 == "throttle" { thc = g("clamps"); tby = "," g("by") ","; ta = tby; if (sub(/.*,asb:/, "", ta)) { sub(/,.*/, "", ta); if (num(thc) && num(ta)) thc = thc - ta }
+    # V67-test6: the periods inside the hours the rate is divided by - screen on, off the charger.
+    if (g("on_batt") != "") thc = g("on_batt") }
   $1 == "asbcost" { acpu = g("cpu_msh"); awk_h = g("wakes_h") }
   $1 == "crash" { cra = g("count") }
   $1 == "sysui" { sui = g("crash"); if (sui == "") sui = g("count") }
@@ -196,7 +198,7 @@ _digest_post() {
     else if (num(kook) && num(kofl) && kook + kofl > 0) kpi("kernel_sleep", sprintf("%.1f", kofl * 100 / (kook + kofl)), "fail_pct", (num(koff) ? int(koff / 60) : ""), "ok", "", "", ksrc, kook + kofl)
     else kpi("kernel_sleep", sprintf("%.1f", kfail * 100 / (kok + kfail)), "fail_pct", "", "ok", "", "", ksrc, kok + kfail)
     if (jap == "") kpi("smooth", "", "late_pct", "", "none", "no_active_frames")
-    else kpi("smooth", jap, "late_pct", "", (jaf + 0 >= 20000 ? "ok" : "short"), (jaf + 0 >= 20000 ? "" : "few_frames"), "", "gfxinfo", jaf)
+    else kpi("smooth", jap, "late_pct", "", (jaf + 0 >= 20000 ? "ok" : "short"), (jaf + 0 >= 20000 ? (jout == "" ? "" : "one_app_left_out") : "few_frames"), "", "gfxinfo", jaf)
     if (jwp == "") kpi("smooth_wake", "", "late_pct", "", "none", "no_wakes")
     else kpi("smooth_wake", jwp, "late_pct", "", (jwn + 0 >= 5 ? "ok" : "short"), (jwn + 0 >= 5 ? "" : "few_wakes"), "", "gfxinfo", jwn)
     if (st["cpu_temp"] == "missing" || tcpu == "" || tcpu + 0 <= 0) kpi("heat", "", "c", "", "nosignal", (st["cpu_temp"] == "missing" ? "no_zone" : "no_temp_data"))
@@ -207,6 +209,9 @@ _digest_post() {
     else kpi("throttle", sprintf("%.1f", thc * 60 / hon), "per_h_screen", hon, "ok", "", "", "trace", thc)
     if (acpu == "") kpi("asb_cost", "", "ms_per_h", "", "none", "no_asbcost")
     else kpi("asb_cost", acpu, "ms_per_h", el, (el + 0 >= 120 ? "ok" : "short"), (el + 0 >= 120 ? "" : "capture_under_2h"), "", "proc", awk_h)
+    # The governor cost follows the screen (5-10 s of CPU per screen-on hour, next to nothing
+    # while the phone sleeps), so two days with different use compare by this figure only.
+    if (num(acpu) && acpu + 0 > 0 && num(el) && num(con) && con + 0 >= 30) printf "asbcoston\tcpu_ms_onh=%d\ton_min=%d\n", acpu * el / con, con
     if (el == "" || el + 0 < 60) kpi("stability", "", "per_day", el, "short", "capture_under_1h")
     else kpi("stability", sprintf("%.1f", (cra + sui) * 1440 / el), "per_day", el, "ok", "", "", "tombstones", cra + sui)
     if (btm < 10) kpi("bt", "", "drops_per_h", btm, "none", "no_bt_playback")
@@ -1409,9 +1414,22 @@ if [ -f "$_DIR/sysui_restarts.txt" ]; then
 fi
 case "$_sn" in ''|*[!0-9]*) _sn=0 ;; esac
 # Only a restart with a crash verdict counts toward stability; a system kill or theme change is no crash.
-_sx="$(grep '^verdict: ' "$_DIR/sysui_restarts.txt" 2>/dev/null | grep -vc '^verdict: no SystemUI crash')"
+# V67-test6: a restart of the whole framework is not a SystemUI crash either (its verdict says so,
+# and four of five in the field logs were soft restarts with no crash behind them). It counts only
+# with a system_server crash or watchdog in the dropbox within ten minutes of it.
+_sx="$(awk '
+  function mins(d, t,   a) { split(t, a, ":"); return d == "" ? -1 : a[1] * 60 + a[2] }
+  /^===== SYSTEMUI RESTART / { day = $4; at = mins($4, $5); ev = 0; vd = 0; next }
+  day != "" && $1 == day && $3 ~ /^system_server_(crash|native_crash|watchdog)$/ { m = mins($1, $2); if (m - at <= 10 && at - m <= 10) ev = 1 }
+  /^verdict: / && !vd { vd = 1
+    if ($0 ~ /^verdict: no SystemUI crash/) next
+    if ($0 ~ /^verdict: the whole Android framework restarted/ && !ev) next
+    n++ }
+  END { print n + 0 }' "$_DIR/sysui_restarts.txt" 2>/dev/null)"
 case "$_sx" in ''|*[!0-9]*) _sx=0 ;; esac
-printf 'sysui\tcount=%d\tcrash=%d\n' "$_sn" "$_sx"
+_sf="$(grep -c '^verdict: the whole Android framework restarted' "$_DIR/sysui_restarts.txt" 2>/dev/null)"
+case "$_sf" in ''|0|*[!0-9]*) _sf="" ;; *) _sf="$(printf '\tfw=%d' "$_sf")" ;; esac
+printf 'sysui\tcount=%d\tcrash=%d%s\n' "$_sn" "$_sx" "$_sf"
 if [ "$_sn" -gt 0 ] 2>/dev/null; then
   _ss="$(grep -c '^verdict: no SystemUI crash - restarted after .* written from a shell' "$_DIR/sysui_restarts.txt" 2>/dev/null)"
   case "$_ss" in ''|*[!0-9]*) _ss=0 ;; esac
@@ -1502,6 +1520,22 @@ if [ -s "$_DIR/throttle_trace.txt" ]; then
       if (o == "") o = "unknown"
       if (n == 0 || (t - pt) > 180 || o != po) { n++; cnt[o]++; last[o] = t }
       pt = t; po = o
+      # V67-test6: what the KPI counts. A field 13R read 13.4 an hour: most of its periods were on
+      # the charger while the hours are screen-on on battery, and most were the ROM one step under
+      # ASB (1939200 for 2035200, -5 %) - not heat a user could feel. Counted here: screen on, off
+      # the charger, not ASB, and - where the row says what was asked (req=) - 8 % or more under it.
+      if ($2 !~ /_scr$/ && $2 != "active" && $2 != "gaming" && $2 != "post_wake") next
+      if (o == "asb" || o == "asb_governor") next
+      deep = -1; split("", lv)
+      for (i = 3; i <= NF; i++) {
+        if ($i ~ /^p0_max=/) { v = substr($i, 8); sub(/\/.*/, "", v); lv[1] = v + 0 }
+        else if ($i ~ /^p6_max=/) { v = substr($i, 8); sub(/\/.*/, "", v); lv[2] = v + 0 }
+        else if ($i ~ /^req=/) { split(substr($i, 5), rq, "/"); deep = 0
+          for (k = 1; k <= 2; k++) if (rq[k] + 0 > 0 && lv[k] > 0 && lv[k] <= rq[k] * 0.92) deep = 1 }
+      }
+      if (deep == 0) next
+      if (!bn || (t - bt) > 180) bn++
+      bt = t
     } END {
       if (n > 0) {
         best = ""; bc = -1; bl = -1
@@ -1513,7 +1547,7 @@ if [ -s "$_DIR/throttle_trace.txt" ]; then
           if (bo == "") break
           done[bo] = 1; by = by (by == "" ? "" : ",") bo ":" bc2
         }
-        printf "throttle\tclamps=%d\towner=%s\tby=%s\n", n, best, by
+        printf "throttle\tclamps=%d\towner=%s\tby=%s\ton_batt=%d\n", n, best, by, bn
       }
     }' "$_DIR/throttle_trace.txt" 2>/dev/null)"
   [ -n "$_h_throttle_line" ] && printf '%s\n' "$_h_throttle_line"
@@ -1542,8 +1576,16 @@ if [ -f "$_RPT" ]; then
     awk -F'|' '
       /^#/ || NF < 17 || $18 == "wake" { next }
       $5 !~ /^[0-9]+$/ || $5 <= 0 || $9 !~ /^[0-9]+$/ || $9 <= 0 || $10 !~ /^[0-9]+$/ { next }
-      $9 * 1.0 / $5 >= 20 { n++; sec += $5; frames += $9; late += $10 }
-      END { if (n > 0 && frames > 0) printf "jactive\tintv=%d\tframes=%d\tpct=%.1f\tjps=%.2f\n", n, frames, 100.0 * late / frames, late / sec }
+      $9 * 1.0 / $5 >= 20 { n++; sec += $5; frames += $9; late += $10
+        k = split($17, jp, ","); for (i = 1; i <= k; i++) if (split(jp[i], q, ":") == 3) { al[q[1]] += q[2]; af[q[1]] += q[3] } }
+      # V67-test6: one app that misses its own deadlines is not the phone. A terminal drew 142000 of
+      # 240000 late frames of a 13R day and turned 4 % into 10.5 %. An app with 30 % or more of its
+      # own frames late that makes up over half of all late frames is named and left out of the KPI.
+      END { if (n > 0 && frames > 0) {
+        ex = ""
+        for (p in al) if (af[p] > 0 && al[p] / af[p] >= 0.3 && al[p] * 2 > late && frames > af[p] && late >= al[p]) {
+          ex = sprintf("\tout=%s\tout_pct=%.1f\trest_pct=%.1f\trest_frames=%d", p, 100.0 * al[p] / af[p], 100.0 * (late - al[p]) / (frames - af[p]), frames - af[p]); break }
+        printf "jactive\tintv=%d\tframes=%d\tpct=%.1f\tjps=%.2f%s\n", n, frames, 100.0 * late / frames, late / sec, ex } }
     ' "$_DIR/jank_trace.tsv" 2>/dev/null
   fi
   # Per-app jank, the "app in front" table: unindented rows of "pkg frames pct% jps",

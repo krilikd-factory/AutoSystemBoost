@@ -3379,12 +3379,12 @@ pkill -P "$ROOTP" 2>/dev/null; kill "$ROOTP" 2>/dev/null
 awk '/^stop_full_day\(\) \{/ { f = 1 } f && /asb_cgroup_detach \$\$/ && !d { d = NR } f && /_sk="\$\(pid_descendants "\$_sp"\)"/ { k = NR } f && /^}/ { exit } END { exit !(d && k && d < k) }' "$HELPER" \
   || fail "the stop helper scans /proc before leaving the app's cgroup"
 grep -q 'ASB_DEBUG_SUPPORT_STOP_WAIT_S:-240' "$HELPER" || fail "a reniced finalise gets the old 120 s before it is killed"
-grep -q '^  sleep "\$LK_POLL_S" &$' "$FD" && grep -q '^  wait "\$LK_SLEEP_PID" 2>/dev/null$' "$FD" || fail "the recorder still sleeps in the foreground"
+grep -q '^  sleep "\$LK_SLEEP_S" &$' "$FD" && grep -q '^  wait "\$LK_SLEEP_PID" 2>/dev/null$' "$FD" || fail "the recorder still sleeps in the foreground"
 grep -q '^  \[ -n "\${LK_SLEEP_PID:-}" \] && kill "\$LK_SLEEP_PID" 2>/dev/null$' "$FD" || fail "the signal handler leaves the sleep behind"
 grep -q '^renice -n 10 -p \$\$' "$FD" || fail "the recorder competes with the UI at normal priority"
-{ echo 'LK_POLL_S=60; trap "echo term > \"$1\"; exit 0" TERM'
+{ echo 'LK_SLEEP_S=60; trap "echo term > \"$1\"; exit 0" TERM'
   echo 'while :; do'
-  sed -n '/^  sleep "\$LK_POLL_S" &$/,/^  LK_SLEEP_PID=""$/p' "$FD"
+  sed -n '/^  sleep "\$LK_SLEEP_S" &$/,/^  LK_SLEEP_PID=""$/p' "$FD"
   echo 'done'; } > "$T/loop.sh"
 sh "$T/loop.sh" "$T/termed" & LP=$!
 sleep 0.5
@@ -6776,7 +6776,7 @@ printf 'microwake|learned=53|nights=0|per_night=0.0|typical_s=23|usual=19:30-20:
 mw0out="$(ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state0" ASB_CFG_FILE="$T/no-config" sh "$D" "$MW0")"
 printf '%s\n' "$mw0out" | grep '^mwake	n=53	nights=0	per_night=0.0	typical_s=23$'  >/dev/null || fail "an unconfirmed-night record must retain nights=0: $(printf '%s\n' "$mw0out" | grep '^mwake')"
 printf '%s\n' "$out" | grep '^cfg	key=sustained_temp_mode	value='  >/dev/null || fail "the thermal setting is not in the advice snapshot"
-printf '%s\n' "$out" | grep '^throttle	clamps=2	owner=asb_governor	by=asb_governor:1,thermal:1$'  >/dev/null || fail "throttle clamp periods: $(printf '%s\n' "$out" | grep '^throttle')"
+printf '%s\n' "$out" | grep '^throttle	clamps=2	owner=asb_governor	by=asb_governor:1,thermal:1	on_batt=[0-9]*$'  >/dev/null || fail "throttle clamp periods: $(printf '%s\n' "$out" | grep '^throttle')"
 printf '%s\n' "$out" | grep '^radio	mib=17.5	on=16.4$'  >/dev/null || fail "radio MiB with the screen-on share: $(printf '%s\n' "$out" | grep '^radio')"
 # fix200: the richer sections, mined from the interim report + smart_records + config.
 printf '%s\n' "$out" | grep '^jank	pct=5.1	jps=2.50	frames=366481$'  >/dev/null || fail "jank headline"
@@ -6973,7 +6973,7 @@ $((NOW-9900))|active|cap_owner=asb|x
 $((NOW-9800))|active|cap_owner=vendor|x
 EOF
 tout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/nolock" ASB_LK_STATE_DIR="$T/state5" sh "$D" "$THR")" || fail "throttle fixture digest exit"
-printf '%s\n' "$tout" | grep '^throttle	clamps=3	owner=vendor	by=vendor:2,asb:1$'  >/dev/null || fail "the owner must be the majority, not the last: $(printf '%s\n' "$tout" | grep '^throttle')"
+printf '%s\n' "$tout" | grep '^throttle	clamps=3	owner=vendor	by=vendor:2,asb:1	on_batt=2$'  >/dev/null || fail "the owner must be the majority, not the last: $(printf '%s\n' "$tout" | grep '^throttle')"
 grep -qF "const names = { asb: 'ASB', asb_governor: 'ASB', vendor: 'ROM', shell: 'profile', thermal: 'ROM thermal', unknown: '?' };" "$H" || fail "the sheet no longer names every throttle owner"
 [ "$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_STATE_DIR="$T/state1" sh "$D" "$T/no-such-dir")" = "error	no_capture" ] || fail "missing capture must say error no_capture"
 EMPTY="$T/empty"; mkdir -p "$EMPTY"
@@ -18065,9 +18065,18 @@ sed -n '/^lk_poll_for_phase() {/,/^}/p' "$LOGKIT" > "$TMP/cadence.sh"
 LK_POLL_FAST=15 LK_POLL_NORMAL=45 LK_POLL_SLOW=90 LK_POLL_CHARGING_IDLE=60
 . "$TMP/cadence.sh"
 [ "$(lk_poll_for_phase charging_idle)" = 60 ] || { echo 'FAIL logkit capture-quality: charging-idle cadence' >&2; exit 1; }
-[ "$(lk_poll_for_phase charging_active)" = 15 ] || { echo 'FAIL logkit capture-quality: visible charging cadence' >&2; exit 1; }
+[ "$(lk_poll_for_phase charging_active)" = 45 ] || { echo 'FAIL logkit capture-quality: visible charging cadence' >&2; exit 1; }
 [ "$(lk_poll_for_phase gaming)" = 15 ] || { echo 'FAIL logkit capture-quality: gaming cadence' >&2; exit 1; }
 [ "$(lk_poll_for_phase sleep)" = 90 ] || { echo 'FAIL logkit capture-quality: sleep cadence' >&2; exit 1; }
+# test6: the sleep follows the tick - about a tenth of the time for the recorder on any phone.
+sed -n '/^lk_sleep_for_tick() {/,/^}/p' "$LOGKIT" > "$TMP/duty.sh"
+LK_DUTY_REST=8 LK_POLL_S=45
+. "$TMP/duty.sh"
+duty() { LK_POLL_S="$3"; lk_sleep_for_tick "$1" "$2"; echo "$LK_SLEEP_S"; }
+[ "$(duty active 200 45) $(duty active 900 45) $(duty active 5100 45) $(duty gaming 400 15) $(duty gaming 900 15) $(duty idle 100 90) $(duty active -5 45)" = '45 72 90 32 45 90 45' ] ||
+  { echo "FAIL logkit capture-quality: duty cycle: $(duty active 200 45) $(duty active 900 45) $(duty active 5100 45) $(duty gaming 400 15) $(duty gaming 900 15) $(duty idle 100 90)" >&2; exit 1; }
+need "$LOGKIT" 'sleep "$LK_SLEEP_S" &'
+need "$LOGKIT" 'poll_s=${LK_SLEEP_S:-${LK_POLL_S:-45}}'
 
 # dev46: a GPU-bound native FSM state is not package-confirmed gameplay in the human report.
 need "$LOGKIT" 'lk_game_hint_confirmed()'
@@ -23213,6 +23222,92 @@ ASB_UI_WEBROOT="$W" bash "$ROOT/tests/asb_ui.sh" $list || fail "browser tests on
 echo "PASS webui build: app.js minified with defer and one tag in page/script/translations, registry rows and top-level functions kept, a broken source restored, mixed builds ask to reopen, $(printf '%s\n' "$list" | wc -l) browser tests pass on the built webroot"
 )
 
+t_wifi_fallback_status_first_runtime() (
+# V67-test6: one watcher pass asked for the whole Wi-Fi dump up to three times. The short status
+# answers first; the dump is read only when it does not call the network VALIDATED, once per pass.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+F="$ROOT/runtime/asb_wifi_fallback.sh"
+fail() { echo "FAIL wifi fallback status first: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+for f in _ws_read _wifi_unvalidated _wifi_rssi; do sed -n "/^$f() {/,/}\$/p" "$F" | awk '{ print } /^}/ { exit } NR == 1 && /}$/ { exit }'; done > "$T/f.sh"
+cat > "$T/run.sh" <<'EOF'
+PROC_ROOT="$T/none"
+cmd() { echo cmd >> "$T/calls"; cat "$T/status"; }
+dumpsys() { echo dump >> "$T/calls"; echo 'mWifiInfo SSID: "x", RSSI: -71, Link speed: 1Mbps'; }
+_wifi_unvalidated_dump() { dumpsys wifi >/dev/null; [ "$(cat "$T/bad")" = 1 ]; }
+. "$T/f.sh"
+_ws_read
+_wifi_unvalidated && a=bad || a=good
+_wifi_unvalidated && b=bad || b=good
+echo "$a $b $(_wifi_rssi) $(tr '\n' ' ' < "$T/calls")"
+EOF
+st() { printf 'Wifi is enabled\nWifiInfo: SSID: "x", BSSID: 02:00:00:00:00:00, RSSI: %s, Link speed: 1200Mbps\nNetworkCapabilities: [ Transports: WIFI Capabilities: %s LinkUpBandwidth>=1Kbps ]\n' "$1" "$2" > "$T/status"; }
+for shl in bash mksh dash; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  r() { : > "$T/calls"; echo "$1" > "$T/bad"; T="$T" "$shl" "$T/run.sh"; }
+  st -55 'INTERNET&NOT_VPN&VALIDATED&TRUSTED'
+  [ "$(r 1)" = 'good good -55 cmd ' ] || fail "$shl: a validated network still reads the dump: $(r 1)"
+  st -80 'INTERNET&NOT_VPN&TRUSTED'
+  [ "$(r 1)" = 'bad bad -80 cmd dump ' ] || fail "$shl: an unvalidated network: $(r 1)"
+  [ "$(r 0)" = 'good good -80 cmd dump ' ] || fail "$shl: the dump lost its say: $(r 0)"
+  : > "$T/status"
+  [ "$(r 0)" = 'good good -71 cmd dump dump ' ] || fail "$shl: no short status: $(r 0)"
+done
+grep -q '_unv_memo=""; unset _ws' "$F" || fail "the watcher keeps an old answer into the next pass"
+echo "PASS wifi fallback status first: the short status answers for a validated network, the dump judges the rest once per pass, the old readers still work without it"
+)
+
+t_digest_field_figures_test6_runtime() (
+# V67-test6: figures the field captures of 19-22.12 read wrong. One terminal app made 10.5 % late
+# frames out of a 3-4 % phone; throttle periods on the charger and one step under the request were
+# counted against the screen-on hours; soft framework restarts counted as SystemUI crashes; and the
+# governor's cost per clock hour hid that it follows the screen.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+D="$ROOT/tools/logkit/asb_fullday_digest.sh"
+fail() { echo "FAIL digest field figures: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+C="$T/cap"; mkdir -p "$C" "$T/st"
+run() { ASB_LK_DIGEST_NO_HISTORY=1 ASB_LK_STATE_DIR="$T/st" ASB_CFG_FILE="$T/none" ASB_TOMBSTONE_DIR="$T/tomb" "$1" "$D" "$C"; }
+echo ' capture: 0h target (until stopped), 894 min elapsed' > "$C/_full_day_report.txt"
+row() { echo "$1|t|active|MODERATE|100|0|0|0|$2|$3|$3|0|0|0|0|x|$4|"; } # frames, late, pkg:late:frames list
+for shl in sh mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  { row 1 10000 3000 'com.term:2800:5000,com.b:200:5000'; row 2 20000 600 'com.b:600:20000'; } > "$C/jank_trace.tsv"
+  o="$(run $shl)"
+  printf '%s\n' "$o" | grep -qx "jactive	intv=2	frames=30000	pct=12.0	jps=18.00	out=com.term	out_pct=56.0	rest_pct=3.2	rest_frames=25000" || fail "$shl: outlier app: $(printf '%s\n' "$o" | grep '^jactive')"
+  printf '%s\n' "$o" | grep -q '^kpi	id=smooth	v=3.2	.*why=one_app_left_out' || fail "$shl: smooth keeps the outlier: $(printf '%s\n' "$o" | grep 'id=smooth	')"
+  # The heaviest app is not left out while it draws like the rest.
+  { row 1 10000 900 'com.b:900:10000'; row 2 20000 600 'com.c:600:20000'; } > "$C/jank_trace.tsv"
+  run $shl | grep -qx 'jactive	intv=2	frames=30000	pct=5.0	jps=7.50' || fail "$shl: an ordinary app was left out"
+  t=1000000
+  { r() { echo "$t|$1|p0_max=$2/3000000|p6_max=$3/4000000|cap_owner=$4|writer=x|req=$5"; t=$((t+1000)); }
+    r active 1939200 4000000 vendor 2035200/4000000            # one step under: not counted
+    r active 1500000 4000000 vendor 2035200/4000000            # 26 % under: counted
+    r charging_active 1500000 4000000 vendor 2035200/4000000   # on the charger
+    r screen_off 1500000 4000000 vendor 2035200/4000000        # screen off
+    r gaming 2035200 2000000 thermal 2035200/4000000           # prime cluster: counted
+    r active 1500000 2000000 asb 2035200/4000000               # ASB's own
+  } > "$C/throttle_trace.txt"
+  run $shl | grep -qx 'throttle	clamps=6	owner=vendor	by=vendor:4,asb:1,thermal:1	on_batt=2' || fail "$shl: throttle window: $(run $shl | grep '^throttle')"
+  { echo '===== SYSTEMUI RESTART 2026-12-20 10:00:00 pid 1 -> 2 phase=active fsm=ACTIVE ====='
+    echo 'verdict: the whole Android framework restarted'
+    echo '===== SYSTEMUI RESTART 2026-12-20 12:00:00 pid 2 -> 3 phase=active fsm=ACTIVE ====='
+    echo '2026-12-20 11:58:10 system_server_watchdog (text, 100 bytes)'
+    echo 'verdict: the whole Android framework restarted'
+    echo '===== SYSTEMUI RESTART 2026-12-20 14:00:00 pid 3 -> 4 phase=active fsm=ACTIVE ====='
+    echo '2026-12-20 11:58:10 system_server_watchdog (text, 100 bytes)'
+    echo 'verdict: the whole Android framework restarted'
+    echo '===== SYSTEMUI RESTART 2026-12-20 15:00:00 pid 4 -> 5 phase=active fsm=ACTIVE ====='
+    echo 'verdict: native crash SIGABRT in libx.so'
+  } > "$C/sysui_restarts.txt"
+  run $shl | grep -qx 'sysui	count=4	crash=2	fw=3' || fail "$shl: framework restarts: $(run $shl | grep '^sysui')"
+done
+awk '/asbcoston/ && /con \+ 0 >= 30/ && /acpu \* el \/ con/ { f = 1 } END { exit !f }' "$D" || fail "no governor cost per screen-on hour"
+echo "PASS digest field figures: one late app named and left out of the smoothness figure, throttle counted on battery with the screen on and 8 % under the request, framework restarts without a crash not counted, cost per screen-on hour"
+)
+
 t_eternal_log_plan_runtime() (
 # Eternal log plan (07.12): the digest's second pass adds key figures (kpi) with a window and
 # a quality mark, the signal passport and blind spots, the settings snapshot, the closed
@@ -23239,7 +23334,7 @@ printf '# file\tkey\tvalue\tstock\n# schema=9\nprofile\tcurrent_profile\tsmart\t
 printf '# signal\tstate\tsource\tnote\ncpu_temp\tok\tzone7\t-\ngpu_load\tmissing\t-\tno_node\nfull_capacity\tok\tsysfs\tmah=5000,design_mah=5000\n' > "$CAP/signal_passport.tsv"
 printf 'goal=night\n' > "$CAP/capture_goal.txt"
 # L12: three ASB screen-off ceilings and one vendor clamp - the KPI counts only the vendor one.
-printf '%s|x|cap_owner=asb\n%s|x|cap_owner=asb\n%s|x|cap_owner=asb\n%s|x|cap_owner=vendor\n' "$((B + 100))" "$((B + 1000))" "$((B + 2000))" "$((B + 3000))" > "$CAP/throttle_trace.txt"
+printf '%s|active|cap_owner=asb\n%s|active|cap_owner=asb\n%s|active|cap_owner=asb\n%s|active|cap_owner=vendor\n' "$((B + 100))" "$((B + 1000))" "$((B + 2000))" "$((B + 3000))" > "$CAP/throttle_trace.txt"
 printf '%s\tdsp\tmusic_start_effect\t300\tok\n%s\tdsp\tmusic_start_effect\t500\tfail\n' "$((B + 100))" "$((B + 200))" > "$CAP/tweak_events.tsv"
 printf '# epoch\tstart\tend\treason\tidentity\treport\tfrom_build\tto_build\tsummary\n1\t%s\t%s\tidentity_change\tabc\tepochs/epoch-001/_full_day_report.txt\tV66-test35\tV66-test36\tmin=600\n' "$((B - 40000))" "$((B - 100))" > "$CAP/epoch_history.tsv"
 # L12: suspend_stats with the screen on (10 failures) and off (9 ok, 1 failed): the KPI window is
@@ -23258,7 +23353,7 @@ has '^offawk	awake=10	min=300$'
 has '^kpi	id=kernel_sleep	v=10\.0	unit=fail_pct	win_min=60	'
 for id in night idle screen_use screen_media kernel_sleep smooth smooth_wake heat throttle asb_cost stability bt; do has "^kpi	id=$id	"; done
 has '^kpi	id=idle	v=[0-9.]+	unit=pctph	win_min=[0-9]+	q=(ok|short)'
-has '^throttle	clamps=4	owner=asb	by=asb:3,vendor:1$'
+has '^throttle	clamps=4	owner=asb	by=asb:3,vendor:1	on_batt=[0-9]*$'
 has '^kpi	id=throttle	.*	n=1$'
 has '^sig	name=gpu_load	state=missing'
 has '^blind	sig=gpu_load	why=no_node'

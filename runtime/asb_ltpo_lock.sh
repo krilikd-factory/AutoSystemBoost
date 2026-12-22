@@ -42,10 +42,18 @@ asb_ltpo_lock() {
     # is slower only on those ROMs and preserves mutual exclusion.
     sleep 0.05 2>/dev/null || sleep 1
   done
+  ASB_LTPO_LOCK_MINE=1
   return 0
 }
 
 asb_ltpo_unlock() {
+  # V67-test6: a lock this shell just took is its own - a live owner is never displaced - so the
+  # normal release needs no readlink. Anything else goes through the ownership check below.
+  if [ "${ASB_LTPO_LOCK_MINE:-0}" = 1 ]; then
+    ASB_LTPO_LOCK_MINE=0
+    rm -f "$ASB_LTPO_LOCK_DIR" 2>/dev/null
+    return 0
+  fi
   [ -L "$ASB_LTPO_LOCK_DIR" ] || return 0
   _al_owner="$(readlink "$ASB_LTPO_LOCK_DIR" 2>/dev/null)"
   # Never remove a lock now owned by another writer. The normal release is one atomic

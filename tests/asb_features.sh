@@ -7857,7 +7857,7 @@ LK_OUT_DIR="$T/out" T="$T" ASB_LK_UPTIME_FILE="$T/uptime" ASB_LK_WAKE_LOCK="$T/w
   LK_WAKELOCK_NAME=asb_logkit_123; LK_HAVE_WAKELOCK=0; LK_WAKE_LOCK_NODE="$ASB_LK_WAKE_LOCK"; LK_WAKE_UNLOCK_NODE="$ASB_LK_WAKE_UNLOCK"
   LK_WL_T0=""; LK_WL_HELD_CS=0; LK_WL_OFF_HELD_CS=0; LK_WL_TICKS=0; LK_WL_OFF_TICKS=0; LK_WL_DEFERRED=0
   LK_START_EPOCH=$(date +%s); LK_MAX_SEC=0; LK_TICK_COUNT=0; LK_LAST_SCREEN=unknown
-  LK_WAKE_SNAP_S=99999; LK_REPORT_S=0; LK_SNAPSHOT_S=0; _phase=active
+  LK_WAKE_SNAP_S=99999; LK_REPORT_S=0; LK_SNAPSHOT_S=0; _phase=active LK_OEM_ROW_S=0; LK_POLL_S=0; LK_DUTY_REST=0; LK_POLL_SLOW=90
   _last_wakesnap=$(date +%s); _last_report=0; _last_snapshot=0
   . "$T/loop.sh"' > "$T/run.out" 2>&1 || f "the loop failed: $(cat "$T/run.out")"
 calls="$(cat "$T/calls")"
@@ -7951,7 +7951,7 @@ pw_run() {
     LK_WAKELOCK_NAME=asb_logkit_123; LK_HAVE_WAKELOCK=0; LK_WAKE_LOCK_NODE="$ASB_LK_WAKE_LOCK"; LK_WAKE_UNLOCK_NODE="$ASB_LK_WAKE_UNLOCK"
     LK_WL_T0=""; LK_WL_HELD_CS=0; LK_WL_OFF_HELD_CS=0; LK_WL_TICKS=0; LK_WL_OFF_TICKS=0; LK_WL_DEFERRED=0
     LK_START_EPOCH=$(date +%s); LK_MAX_SEC=0; LK_TICK_COUNT=0; LK_LAST_SCREEN=Asleep; LK_WOKE_AT=0
-    LK_WAKE_SNAP_S=99999; LK_REPORT_S=0; LK_SNAPSHOT_S=0; _phase=idle
+    LK_WAKE_SNAP_S=99999; LK_REPORT_S=0; LK_SNAPSHOT_S=0; _phase=idle LK_POLL_S=0; LK_DUTY_REST=0; LK_POLL_SLOW=90
     _last_wakesnap=$(date +%s); _last_report=0; _last_snapshot=0
     . "$T/loop.sh"' > "$T/run2.out" 2>&1 || f "post-wake loop failed: $(cat "$T/run2.out")"
 }
@@ -11965,6 +11965,8 @@ for shl in bash mksh "busybox sh"; do
   sleep 1.6
   grep -qx '60.0' "$T/writes" || { kill $P; fail "$shl: no idle drop after the finger lifted"; }
   [ "$(wc -l < "$T/spawns")" -le $((m + 2)) ] || { kill $P; fail "$shl: quiet countdown spawned processes"; }
+  # test6: the getevent parked for the countdown is the one the idle wait goes on with
+  [ "$(wc -l < "$T/spawns")" -le $((m + 1)) ] || { kill $P; fail "$shl: the idle wait started another getevent"; }
   kill -TERM $P; wait $P 2>/dev/null || true
   [ ! -e "$T/state/ltpo_touch.nap" ] && [ ! -e "$T/state/ltpo_touch.pid" ] || fail "$shl: cleanup left the FIFO or PID"
 done
@@ -12509,9 +12511,9 @@ cat > "$T/bin/getevent" <<'SH'
 n=0; [ ! -f "$ASB_TEST_COUNT" ] || n="$(cat "$ASB_TEST_COUNT")"
 n=$((n + 1)); printf '%s\n' "$n" > "$ASB_TEST_COUNT"
 case "${ASB_TEST_KIND:-flat}:$n" in
-  flat:1|touch:1|touch:3|steps:1|steps:2|steps:3) exit 42 ;;
+  flat:1|touch:1|touch:3|steps:1|steps:2|steps:3|short:1|short:2) exit 42 ;;
   touch:2) exit 0 ;;
-  flat:2|touch:4|steps:4) : > "$ASB_LTPO_STATE_DIR/ltpo_touch.stop"; exit 1 ;;
+  flat:2|touch:4|steps:4|short:3) : > "$ASB_LTPO_STATE_DIR/ltpo_touch.stop"; exit 1 ;;
 esac
 exit 1
 SH
@@ -12548,7 +12550,7 @@ run_case() {
       echo 'ltpo_idle_s=9'; echo 'ltpo_idle_step_s=4'; echo "ltpo_idle_speed=$preset"
     fi
   } > "$T/mod/config/governor.conf"
-  if [ "$kind" = steps ]; then
+  if [ "$kind" = steps ] || [ "$kind" = short ]; then
     cat > "$T/display" <<'MODES'
 DisplayMode{id=1, width=1440, peakRefreshRate=165.0}
 DisplayMode{id=2, width=1440, peakRefreshRate=120.0}
@@ -12582,6 +12584,21 @@ printf '5\n3\n3\n' > "$T/expect"
 cmp -s "$T/timeouts" "$T/expect" || { cat "$T/timeouts"; fail 'gentle step delays are wrong'; }
 printf 'peak_refresh_rate=165.0\npeak_refresh_rate=120.0\npeak_refresh_rate=90.0\npeak_refresh_rate=60.0\n' > "$T/expect"
 cmp -s "$T/writes" "$T/expect" || fail 'gentle used an unadvertised step'
+# test6: Fast and Balanced take one step (up to 120 Hz) and then the idle rate, on any ladder.
+for spec in 'fast 1 1' 'balanced 2 1' 'invalid 2 1'; do
+  set -- $spec
+  run_case short "$1" no || fail "short/$1 exited unsuccessfully"
+  printf '%s\n%s\n' "$2" "$3" > "$T/expect"
+  cmp -s "$T/timeouts" "$T/expect" || { cat "$T/timeouts"; fail "$1 step delays are wrong"; }
+  printf 'peak_refresh_rate=165.0\npeak_refresh_rate=120.0\npeak_refresh_rate=60.0\n' > "$T/expect"
+  cmp -s "$T/writes" "$T/expect" || { cat "$T/writes"; fail "$1 walks more than one step down"; }
+done
+sm() { ( eval "$(sed -n '/^_step_mode() {/,/^}/p' "$W")"; STEPS="$1"; ACT="$2"; LADDER="$3"; _step_mode "$4"; echo "${_next:-idle}" ); }
+[ "$(sm '144 120 90' 165 short 1)$(sm '144 120 90' 165 short 2)" = 120idle ] || fail '165 Hz ladder: want 120, then idle'
+[ "$(sm '90' 120 short 1)$(sm '90' 120 short 2)" = 90idle ] || fail '120 Hz ladder: want 90, then idle'
+[ "$(sm '144' 165 short 1)$(sm '' 165 short 1)" = 144idle ] || fail 'a ladder without a mode up to 120'
+[ "$(sm '144 120 90' 120 short 1)" = 90 ] || fail "a step at or over Smart's ceiling"
+[ "$(sm '144 120 90' 165 full 1)$(sm '144 120 90' 165 full 3)$(sm '144 120 90' 165 full 4)" = 14490idle ] || fail 'gentle no longer walks every mode'
 run_case touch fast no || fail 'touch restore failed'
 printf '1\n1\n' > "$T/expect"
 cmp -s "$T/timeouts" "$T/expect" || fail 'fast active delays are wrong'
@@ -14152,6 +14169,23 @@ n1="$(pmn)"; run tick; [ "$(pmn)" = "$n1" ] || fail "a no-profile app was retrie
 ASB_ZA_RETRY_S=0 run tick >/dev/null; [ "$(pmn)" = "$n1" ] || fail "a second package batch ran in the same charging session"
 echo Discharging > "$T/pw/status"; run tick
 echo Charging > "$T/pw/status"; ASB_ZA_RETRY_S=0 run tick >/dev/null; [ "$(pmn)" -gt "$n1" ] || fail "no retry in a new charging session after the retry window"
+# V67-test6: an app updated after its compile (state back to verify/install) is compiled again after a
+# day; one that lost its compile without an update, or left the list and came back, waits the week.
+n2="$(pmn)"; cp "$T/d/zygisk_aot_apps" "$T/apps.keep"; cp "$T/d/zygisk_aot_log" "$T/log.keep"
+_try() { # <age> <reason> <row result, - = a new row> -> was com.ig.app a candidate
+  printf 'com.ig.app|9|verify|%s|%s|%s|%s|0|verify\n' "$2" "$now" "$([ "$3" = - ] && echo 0 || echo $((now-$1)))" "$3" > "$T/d/zygisk_aot_apps"
+  printf '%s|com.ig.app|compiled|verify>speed-profile\n' "$((now-$1))" > "$T/d/zygisk_aot_log"
+  sed -i 's/^com.ig.app .*/com.ig.app verify '"$2"'/' "$T/dex"
+  echo Discharging > "$T/pw/status"; run tick; echo Charging > "$T/pw/status"
+  _n0="$(pmn)"; run tick >/dev/null; [ "$(pmn)" -gt "$_n0" ]
+}
+_try 90000 install compiled || fail "an updated app waited a week for its compile"
+_try 40000 install compiled && fail "an updated app was compiled twice within a day"
+_try 90000 vdex compiled && fail "an app that lost its compile without an update was compiled again within a week"
+_try 90000 vdex - && fail "an app back in the list forgot its last compile"
+_try 700000 vdex - || fail "no compile after the week"
+cp "$T/apps.keep" "$T/d/zygisk_aot_apps"; cp "$T/log.keep" "$T/d/zygisk_aot_log"
+sed -i 's/^com.ig.app .*/com.ig.app speed-profile cmdline/' "$T/dex"
 ca="$(row com.ig.app | cut -d'|' -f8)"
 printf '%s\n' "$((ca+5)).100  1000  1500 I am_proc_start: [0,4009,10201,com.ig.app,next-top-activity,{com.ig.app/com.ig.app.Main}]" \
   "$((ca+6)).100  1000  1500 I wm_activity_launch_time: [0,119,com.ig.app/.Main,600]" >> "$T/events"
@@ -24126,6 +24160,8 @@ grep -E '_wait_event( |$)' "$L" | grep -v '^_wait_event()' | grep -qv '_wait_eve
 [ "$(grep -c '_display_modes)' "$L")" = 1 ] || f "the display dump is read more than once at start"
 grep -q '\[ "$CAPON" = 1 \] && _pw_cur="$(_get peak_refresh_rate)"' "$L" || f "the live rate is read without the ceiling"
 grep -q 'command settings put system "$1" "$2"' "$L" || f "no single-call write path"
+grep -q 'cmd settings put system "$1" "$2"' "$L" || f "no direct cmd write path"
+grep -q 'touch "$HEARTBEAT" 2>/dev/null || true$' "$L" && [ "$(grep -c 'touch "$HEARTBEAT"' "$L")" -gt 1 ] && f "a process per heartbeat mark"
 grep -q "awk -v a=\"\$ACT\"" "$L" && f "the next step still forks awk"
 [ "$fail" = 0 ] && echo "PASS ltpo touch step: 0.5 s between looks, quiet getevent under timeout, integer fallback kept, one display dump, lean writes"
 exit "$fail"

@@ -316,6 +316,14 @@ public:
             AsbObserverFrame frame {};
             AsbSenderCred cred;
             const int result = read_frame(client, frame, &cred);
+            /* V67-test6: the app closes its socket right after the one SPAWN frame, so every start
+             * came back here a second time - policy copy, screen state, the whole state file
+             * rewritten - to record nothing. With no exit to book for this socket, just leave. */
+            if (result == 0 && spawned != SpawnTrack::none && owned_pid <= 0) {
+                std::lock_guard<std::mutex> lock(mutex_);
+                ++wakeups_;
+                break;
+            }
             const int64_t now = asb_observer_boottime_ms();
             AsbObserverPolicy policy;
             load_policy_cached(policy);

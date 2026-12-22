@@ -4888,7 +4888,7 @@ printf '%s\n' "$v" | grep 'no universal frequency raise is justified' >/dev/null
 
 # The recorder and the governor.
 grep -q 'lk_state_kv desired_cpu_max_prime' "$FD" || f "prime compared with slot 1, not the prime"
-grep -q '|main_by=${_mb}|prime_by=${_pb}|writer=${_cw:-asb}"' "$FD" || f "rows carry no per-cluster cause"
+grep -q '|main_by=${_mb}|prime_by=${_pb}|writer=${_cw:-asb}|req=' "$FD" || f "rows carry no per-cluster cause"
 grep -q 'lk_emit_cap_cause_split "$LK_OUT_DIR/throttle_trace.txt"' "$FD" || f "report does not print the split"
 grep -q 'requested_cpu_max0=%d\\nrequested_cpu_max_prime=%d' "$G" || f "governor does not publish what it wrote"
 grep -q 'g_fsm_slot_req_khz\[i\] = cmax\[i\];' "$ROOT/src/asb_writer.h" || f "writer does not record its kept request"
@@ -5371,6 +5371,9 @@ grep -q 'if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,' "$G" 
 grep -qF '!asb_unlock_smart_lean(fsm.profile_idx)) {' "$G" || fail "L12: a battery-goal Smart still lifts a warm die on a cool body"
 grep -qF 'if (asb_unlock_smart_lean(profile_idx)) return ASB_TOUCH_LIFT_GAP_MS;   /* L12 */' "$G" || fail "L12: a battery-goal Smart lost the 30 s gap"
 grep -qF 'unlock_smart_lean=%d' "$G" || fail "L12: the lean state is not exported"
+# V67-test6: the cool body excuses a warm die only below the profile's sustained-heat mark.
+grep -qF '_ul_over ||' "$G" && grep -qF '!_ul_over &&' "$G" && grep -q 'unlock_hot_die=%lu' "$G" ||
+  fail "V67-test6: a die at the sustained-heat mark still lifts on a cool skin"
 grep -q '_ul_hot, _ul_die);' "$G" || fail "test44: the cool-body die does not reach the update"
 # L12: ASB's own cooling (SUSTAINED, cooldown, Smart veto) refuses lifts; the dark die judges the
 # wake only; a warm die stops a cold-start carry-over.
@@ -5463,6 +5466,8 @@ int main(void) {
     g_touch_arm_ms = -1000000; /* boottime starts far past 0 on a phone */
     CHK(up(1, 0, 1000) == 0, "governor start with the screen on is not a wake");
     CHK(up(0, 0, 2000) == 0, "screen off");
+    CHK(asb_unlock_die_over(65, 65) && asb_unlock_die_over(80, 65) && !asb_unlock_die_over(64, 65) &&
+        !asb_unlock_die_over(0, 65) && !asb_unlock_die_over(90, 0), "sustained-heat mark");
     CHK(up(1, 0, 10000) == 1 && g_unlock_lifts == 1, "a wake lifts");
     asb_profile_caps_t c = { { 1996800, 1862400, 0 }, { 0, 0, 0 }, 50, 32 };
     asb_unlock_lift_apply(&c);
@@ -14966,7 +14971,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 A="$ROOT/runtime/asb_smart_authority.sh"
 fail() { echo "FAIL smart authority set_line: $*" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-awk '/^_set_line\(\) \{/ { f = 1 } f { print } f && /^}/ { exit }' "$A" > "$T/sl.sh"
+awk '/^(_line|_set_line)\(\) \{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$A" > "$T/sl.sh"
 grep -q '^_set_line() {' "$T/sl.sh" || fail "_set_line not extracted"
 for sh in sh bash; do
   printf 'screen|1\nnight|0\n' > "$T/f"
@@ -14982,20 +14987,33 @@ for sh in sh bash; do
   grep -qx 'night|0' "$T/f" || fail "$sh: other keys lost"
 done
 # Tick snapshot: _cfg/_st parse from the copies with the same default and leading-space match.
-{ sed -n '/^_cfg() {/,/^}/p' "$A"; sed -n '/^_st() {/,/^}/p' "$A"; } > "$T/cs.sh"
-for sh in sh bash; do
+{ sed -n "/^NL='/,/^'/p" "$A"; for f in _cfg _snap _st; do sed -n "/^$f() {/,/^}/p" "$A"; done; } > "$T/cs.sh"
+_mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
+for sh in sh bash $_mk; do
   printf '  smart_doze=2\nsmart_radio = x\n' > "$T/conf"; printf 'state=IDLE\nscreen=1\n' > "$T/st"
   _r="$(T="$T" CONF="$T/conf" RSTATE="$T/st" $sh -c '. "$T/cs.sh"
     a="$(_cfg smart_doze 9)|$(_cfg missing 9)|$(_st state)|$(_st none)"
-    _au_cfg_snap="$(cat "$CONF")"; _au_st_snap="$(cat "$RSTATE")"; _AU_SNAP=1
+    S6=/dev/null; _snap
     echo smart_doze=0 > "$CONF"; : > "$RSTATE"
     b="$(_cfg smart_doze 9)|$(_cfg missing 9)|$(_st state)|$(_st none)"
     _AU_SNAP=0; c="$(_cfg smart_doze 9)"
     printf "%s / %s / %s" "$a" "$b" "$c"')"
   [ "$_r" = "2|9|IDLE| / 2|9|IDLE| / 0" ] || fail "$sh: snapshot answers: $_r"
 done
-grep -q '_au_cfg_snap="$(cat "$CONF" 2>/dev/null)"; _au_st_snap="$(cat "$RSTATE" 2>/dev/null)"; _AU_SNAP=1' "$A" || fail "tick takes no snapshot"
+sed -n '/^_tick() {/,/^}/p' "$A" | grep -qx '  _snap' || fail "tick takes no snapshot"
 grep -q '_AU_SNAP=0; _au_cfg_snap=""; _au_st_snap=""' "$A" || fail "tick does not clear the snapshot"
+# V67-test6: in Android's mksh an unquoted | inside ${x#*|} is a pattern, not a character: the
+# field came back empty and every class looked as if it had no report days.
+grep -nE '\$\{[A-Za-z0-9_]+(##?|%%?)[^}"\\]*\|[^}]*\}' "$ROOT"/runtime/*.sh "$ROOT/service.sh" && fail "an unquoted | in a trim pattern: mksh reads it as an alternation"
+# A pass on an empty desk started 335 processes; it stays under 130.
+if command -v strace >/dev/null 2>&1 && [ -n "$_mk" ]; then
+  mkdir -p "$T/m/config" "$T/au"; cp -r "$ROOT/runtime" "$T/m/"; cp "$ROOT/config/governor.conf" "$T/m/config/"
+  printf 'screen=1\nnight_auto_ready=1\nnight_sleep_min=60\nnight_wake_min=480\n' > "$T/st"
+  if strace -f -qq -e trace=execve -o "$T/tr" env MODDIR="$T/m" ASB_AU_DIR="$T/au" ASB_AU_STATE="$T/st" mksh "$T/m/runtime/asb_smart_authority.sh" tick >/dev/null 2>&1; then
+    _n="$(grep -c 'execve.*= 0' "$T/tr")"; [ "$_n" -lt 130 ] || fail "one pass starts $_n processes"
+    grep -q '^refresh|1|' "$T/au/ladder" || fail "the pass did not count the day: $(cat "$T/au/ladder" 2>&1)"
+  fi
+fi
 echo "PASS smart authority set_line: an unchanged line is not rewritten, an empty value removes the key; one config/state read per tick"
 )
 

@@ -1,4 +1,5 @@
 #!/system/bin/sh
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 D="${ASB_LL_DIR:-/data/adb/asb/lsp_lite}"
 LSPD="${ASB_LSPD_DIR:-/data/adb/lspd}"

@@ -3895,7 +3895,15 @@ static int asb_unlock_touch_hold_ok(int profile_idx) {
 #define ASB_UNLOCK_DARK_WAKE_S 15     /* L12: only the wake burst itself */
 static int    g_unlock_dark_c  = 0;       /* last die reading taken with the screen off */
 static unsigned long g_unlock_cool_body = 0;  /* test44: warm-die lifts let through on a cool skin */
+static unsigned long g_unlock_hot_die = 0;    /* V67-test6: ticks the die was too hot for that */
 static time_t g_unlock_dark_ts = 0;
+/* V67-test6: a cool skin excuses a warm die, not one at the point where ASB itself starts cooling.
+ * The skin follows the die by minutes, so a 13R kept lifting: 46 of 125 samples at 62 C and more had
+ * a ceiling above ASB's own value, 9 of 19 at 70 C, most with the skin at 29-38 C. From the
+ * profile's sustained-heat mark on, no lift starts and a running one ends. */
+static int asb_unlock_die_over(int die_c, int enter_c) {
+    return die_c > 0 && enter_c > 0 && die_c >= enter_c;
+}
 static int asb_unlock_gate_die(int die_now, int dark_c, time_t dark_ts, time_t now) {
     if (die_now <= 0 || dark_c <= 0 || dark_ts <= 0 || now < dark_ts ||
         now - dark_ts > ASB_UNLOCK_DARK_MAX_AGE_S) return die_now;
@@ -5385,6 +5393,7 @@ static void write_state(const asb_fsm_t *fsm, const asb_metrics_t *m,
     fprintf(f, "unlock_lift=%d\nunlock_lifts=%lu\nunlock_lift_skips=%lu\nunlock_lift_skip_why=%s\n",
             g_unlock_applied, g_unlock_lifts, g_unlock_skips, g_unlock_skip_why);
     fprintf(f, "unlock_cool_body=%lu\n", g_unlock_cool_body);
+    fprintf(f, "unlock_hot_die=%lu\n", g_unlock_hot_die);
     fprintf(f, "unlock_smart_lean=%d\nunlock_lean_holds=%lu\n",
             asb_unlock_smart_lean(g_unlock_profile), g_unlock_lean_holds);
     fprintf(f, "unlock_touch_lifts=%lu\nunlock_touch_defers=%lu\n",
@@ -11597,10 +11606,14 @@ int main(int argc, char **argv) {
                     ? asb_unlock_gate_die(metrics.therm.cpu_max_c, g_unlock_dark_c,
                                           g_unlock_dark_ts, _ul_now)
                     : metrics.therm.cpu_max_c;
+                int _ul_over = asb_unlock_die_over(_ul_die,
+                    asb_config_profile_sustained_temp_enter(&g_asb_cfg, fsm.profile_idx));
+                if (_ul_over && metrics.misc.screen_on) g_unlock_hot_die++;
                 /* L12: not on a battery goal - there the warm die vetoes the lift again. */
                 if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,
                                                        metrics.therm.skin_temp_c,
                                                        g_asb_cfg.thermal_skin_c) &&
+                    !_ul_over &&
                     !asb_unlock_smart_lean(fsm.profile_idx)) {
                     if (g_asb_cfg.bat_comfort_temp > 0 && _ul_die >= g_asb_cfg.bat_comfort_temp)
                         g_unlock_cool_body++;
@@ -11615,6 +11628,7 @@ int main(int argc, char **argv) {
                  * "thermal cap" in the 17.12 boot log with the cooldown idle and the body at 24 C. */
                 int _ul_cool = g_fsm_cooldown_active && !metrics.misc.screen_on;
                 int _ul_hot = fsm.thermal_cap || g_smart_rt.thermal_veto || _ul_cool ||
+                              _ul_over ||
                               fsm.state == ASB_STATE_SUSTAINED;
                 int _ul = asb_unlock_lift_update(metrics.misc.screen_on, g_touch_kick,
                                                  _touch_active, g_lock_key_kick, _launch_kick,

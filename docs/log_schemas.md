@@ -675,6 +675,7 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 |---|---|---|
 | `units` | `cap_mah cap_src mv sign` | Capacity (`passport`, `charge_trace` or `none`) and voltage used for the mA/mW estimates. |
 | `kpi` | `id v unit win_min q why ma mw src n` | One key figure per line. `id`: night, idle, screen_use, screen_media, kernel_sleep, smooth, smooth_wake, heat, throttle, asb_cost, stability, bt. `q`: ok, short, nosignal, none. |
+| `asbcoston` | `cpu_ms_onh on_min` | V67-test6: the governor's CPU time per screen-on hour. The clock-hour figure (`asb_cost`) also falls when the phone simply sleeps longer. |
 | `reccost` | `held_msh off_held_msh ticks_h deferred` | The recorder's own wakelock, ms per hour (all / screen off), samples per hour. |
 | `phys`, `physsum` | `rule a b`; `n rules` | Consistency checks between counters: drain_window, cover_sum, screen_counters, sleep_gt_off, phase_sum, temp_zero, current_zero. |
 | `sig`, `blind` | `name state src note`; `sig why` | The signal passport; signals the phone does not give. |
@@ -685,6 +686,16 @@ Lines the digest's second pass adds (they combine several sections; the first pa
 | `tl` | `t on pct cpu chg ph` | 15-minute steps for the day strip (at most 400). |
 | `tev` | `tweak event n med max ok` | Tweak event journal aggregates. |
 | `setverdict` | `key kpi value before after nb na verdict` | R4, "did the setting help": for each report setting (`cfgrec`) and figure (`night`, `drain` in %/h, `jank` in %, `cpu` in °C), the median of earlier captures that ran with another value (`before`, `nb` captures) and with the current one (`after`, `na`, this capture included once finished). Source: `report_history.tsv` lines that carry the settings fingerprint; captures with an Evolution window are left out. Lower is better. `verdict`: `few` (fewer than 2 captures on a side), `same` (difference under 15 % of `before`, at least 0.1 / 0.3 / 0.5 / 2 for night / drain / jank / cpu), else `better` or `worse`. Emitted only when both sides have a capture. |
+
+Fields the first pass gained in V67-test6:
+
+| Tag | Field | Meaning |
+|---|---|---|
+| `jactive` | `out out_pct rest_pct rest_frames` | One app with 30 % or more of its own frames late that makes over half of all late frames. `kpi smooth` then uses `rest_pct` with `why=one_app_left_out`; `pct` still covers every app. |
+| `throttle` | `on_batt` | Capped periods with the screen on, off the charger, not ASB's own and at least 8 % under the request (rows without `req=` count whatever the depth). `kpi throttle` uses it. |
+| `sysui` | `fw` | Restarts of the whole framework. They enter `crash` only with a system_server crash or watchdog in the dropbox within ten minutes. |
+
+`throttle_trace.txt` rows end with `req=<main>/<prime>`: the ceilings the governor asked for, kHz, 0 when unknown.
 
 The first pass adds one line for it: `hcur  evo=<0|1>  final=<0|1>` (this capture ran an Evolution window; the recorder no longer runs).
 

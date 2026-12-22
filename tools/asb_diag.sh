@@ -1693,7 +1693,7 @@ if [ -r "$_state" ]; then
     case "$_ulw" in
       off) _ulwt="unlock_lift_s=0" ;;
       profile) _ulwt="not Smart - the shell owns the ceilings in this profile" ;;
-      thermal) _ulwt="thermal cap in force" ;;
+      thermal) _ulwt="thermal cap in force, or the die at the sustained-heat mark" ;;
       warm) _ulwt="die at or above bat_comfort_temp both before the wake and at it" ;;
       *) _ulwt="${_ulw:--}" ;;
     esac
@@ -1706,6 +1706,8 @@ if [ -r "$_state" ]; then
       [ -n "$_utl" ] && NOTE "  routine touches: ${_utl:-0} lift(s), ${_utd:-0} deferred · one new touch lift per 5 s on Smart and Balanced, per 30 s on Battery; a finger on the glass holds a running lift; app switches, cold starts, wakes and lock presses keep their own fast paths"
       _ucb="$(_rget unlock_cool_body /dev/.asb/state 2>/dev/null)"
       [ "${_ucb:-0}" -gt 0 ] 2>/dev/null && NOTE "  warm die on a cool body: ${_ucb} tick(s) without the warm veto (die at the comfort mark, skin more than 8 C under thermal_skin_c - a burst, not heat)"
+      _uhd="$(_rget unlock_hot_die /dev/.asb/state 2>/dev/null)"
+      [ "${_uhd:-0}" -gt 0 ] 2>/dev/null && NOTE "  die at the sustained-heat mark: ${_uhd} tick(s) with no lift allowed, however cool the skin"
       [ "$(_rget unlock_smart_lean /dev/.asb/state 2>/dev/null)" = 1 ] && NOTE "  battery goal (smart_goal $(cfg smart_goal) >= 67): Battery's lift rules on Smart - a lift reaches four fifths of the share, routine touches every 30 s, no finger hold ($(_rget unlock_lean_holds /dev/.asb/state 2>/dev/null || echo 0) hold(s) not given), the warm die vetoes again; wakes, first touches, app switches and cold starts still lift"
       [ "${_uls:-0}" -gt 0 ] 2>/dev/null && NOTE "  wakes not lifted: ${_uls} (last: ${_ulwt})"
       # Smart V8 (U2/A1): the glance predictor - shadow until its "glance" calls are right
@@ -4982,8 +4984,18 @@ if [ -f "$MODDIR/runtime/asb_config_guard.sh" ]; then
   _cg="$(ASB_GUARD_MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_config_guard.sh" status 2>/dev/null)"
   _cg_l="$(printf '%s\n' "$_cg" | sed -n 's/^last_action=//p')"
   NOTE "config guard: changed=$(printf '%s\n' "$_cg" | sed -n 's/^current_changed=//p') snapshot=$(printf '%s\n' "$_cg" | sed -n 's/^snapshot_changed=//p') backup=$(printf '%s\n' "$_cg" | sed -n 's/^backup_changed=//p') backups=$(printf '%s\n' "$_cg" | sed -n 's/^backups=//p') last=${_cg_l:-none}$( [ -n "$_cg_l" ] && printf ' count=%s why=%s' "$(printf '%s\n' "$_cg" | sed -n 's/^last_count=//p')" "$(printf '%s\n' "$_cg" | sed -n 's/^last_why=//p')")"
-  case "$_cg_l" in restored) P "  [WARN] settings had dropped to the defaults - the config guard restored $(printf '%s\n' "$_cg" | sed -n 's/^last_count=//p') of them at boot" ;; esac
-  unset _cg _cg_l
+  # V67-test6: a restore stays in the state file for good, so every later report warned about it.
+  # A warning for one from this boot; an older one is said with its date.
+  if [ "$_cg_l" = restored ]; then
+    _cg_t="$(printf '%s\n' "$_cg" | sed -n 's/^last_ts=//p')"; case "$_cg_t" in ''|*[!0-9]*) _cg_t=0 ;; esac
+    _cg_n="$(printf '%s\n' "$_cg" | sed -n 's/^last_count=//p')"
+    if [ "$_cg_t" -ge $(( $(date +%s) - $(cut -d. -f1 /proc/uptime) - 60 )) ] 2>/dev/null; then
+      P "  [WARN] settings had dropped to the defaults - the config guard restored $_cg_n of them at boot"
+    else
+      NOTE "  that restore was on $(date -d "@$_cg_t" '+%d.%m %H:%M' 2>/dev/null || echo "$_cg_t"): $_cg_n settings had dropped to the defaults and were put back; nothing was lost since"
+    fi
+  fi
+  unset _cg _cg_l _cg_t _cg_n
 fi
 # How the last update took effect (V66 test36, runtime/asb_update_apply.sh): live without a
 # restart, waiting for a quick userspace restart or a reboot, applied by one, or failed - and why.
@@ -5123,6 +5135,10 @@ if [ -d "$_swk" ]; then
       _n="$(cat "$_d/name" 2>/dev/null)"; _c="$(cat "$_d/wakeup_count" 2>/dev/null)"
       case "$_c" in ''|0|*[!0-9]*) continue ;; esac
       case "$_n" in ''|SuspendControl.*|PowerManagerService.*) continue ;; esac
+      # V67-test6: every completed sleep ends with one [timerfd] event, so on six phones its count
+      # was the number of successful suspends (2821 of 2845, 204 of 206). That is the wake-up
+      # itself, not something that stopped the phone from sleeping.
+      case "$_n" in *'[timerfd]'*) [ "$_sf_ok" -gt 0 ] && [ $(( _c * 10 )) -ge $(( _sf_ok * 8 )) ] && [ $(( _c * 10 )) -le $(( _sf_ok * 12 )) ] && continue ;; esac
       printf '%s %s\n' "$_c" "$_n"
     done | sort -rn | head -3 | awk '{ printf "%s%s (%sx)", (n++ ? ", " : ""), $2, $1 }')"
   [ -n "$_sf_who" ] && _sf_how="aborted suspends per source"

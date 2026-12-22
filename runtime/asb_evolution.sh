@@ -21,6 +21,7 @@
 #   sh asb_evolution.sh status | record | evaluate | selftest | advise | verify | export | note | clear
 # It stays the read-only Evaluator: the one bounded writer of a setting request is the separate
 # Executor (asb_evolution_exec.sh), which only adds its entries to this journal through "note".
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 D="${ASB_EVO_DIR:-/data/adb/asb/evolution}"
 LAB="${ASB_EVO_LAB:-/dev/.asb/smart_lab.txt}"

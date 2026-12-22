@@ -76,15 +76,16 @@ LK_SNAPSHOT_S=3600          # full state snapshot every hour
 # collected before the hour was up carried a report that ended an hour earlier: two
 # screen-off phases with 21 and 16 MiB had closed since, and the traffic section was empty
 # while the data for it sat in the same folder.
-LK_REPORT_S=900             # interim report every 15 minutes
+LK_REPORT_S=900             # the first interim report after 15 minutes, then every LK_REPORT_LATER_S
+LK_REPORT_LATER_S=1800      # test6: a report took 22 s of a 13R; two an hour instead of four
 LK_BSTATS_WINDOW_MIN=$(( LK_SNAPSHOT_S / 60 ))
 export LK_BSTATS_WINDOW_MIN
 LK_BSTATS_RESET="${ASB_LK_BSTATS_RESET:-0}"
 export LK_BSTATS_RESET
 
 # Phase-adaptive poll cadence (seconds)
-LK_POLL_FAST=15             # gaming / visible charging — catch user-visible transients
-LK_POLL_NORMAL=45           # active / post-wake
+LK_POLL_FAST=15             # gaming — catch user-visible transients
+LK_POLL_NORMAL=45           # active / post-wake / visible charging
 LK_POLL_SLOW=90             # uncharged sleep / idle — don't cost battery
 # A debug recorder must not repeatedly wake a plugged-in, screen-off phone every 15 seconds.
 # Charging-idle state has no interactive deadline, so 60 seconds preserves trend diagnostics
@@ -92,6 +93,13 @@ LK_POLL_SLOW=90             # uncharged sleep / idle — don't cost battery
 # changes the installed governor, charge current, radio policy or Android suspend rules.
 LK_POLL_CHARGING_IDLE=60
 LK_POLL_S=$LK_POLL_NORMAL
+# V67-test6: the recorder's own share of the phone. One screen-on tick takes 5-9 s on the
+# phones in the field logs, and asbdiag there showed the recorder at 250-700 s of CPU an hour,
+# 50-100 times the governor: the figures it records were partly its own load. The sleep after a
+# tick is now at least LK_DUTY_REST times as long as the tick itself, up to the slow cadence
+# (the normal one in a game), so the recorder stays near a tenth of the time on any phone.
+LK_DUTY_REST=8
+LK_SLEEP_S=$LK_POLL_S
 
 # Wakelock attribution snapshot cadence (kernel sources are cheap; app-side
 # batterystats is heavier, so only at phase boundaries + hourly).
@@ -462,9 +470,12 @@ lk_detect_phase() {
 # boot held the recorder's wakelock ~7.8 s of every 45 s screen-on tick there. Until uptime
 # reaches an hour, the ordinary phases use the slow cadence; games and visible charging keep
 # their fast one.
+# V67-test6: visible charging takes the ordinary cadence. At 15 s it was a tick of 9 s after every
+# 15 s of sleep on a 13R - most of that capture, on a phone already warm from the charger.
 lk_poll_for_phase() {
   case "$1" in
-    gaming|charging_active) echo "$LK_POLL_FAST" ;;
+    gaming)                 echo "$LK_POLL_FAST" ;;
+    charging_active)        echo "$LK_POLL_NORMAL" ;;
     charging_idle)          echo "$LK_POLL_CHARGING_IDLE" ;;
     sleep|idle)             echo "$LK_POLL_SLOW" ;;
     *)
@@ -473,6 +484,17 @@ lk_poll_for_phase() {
       case "$_lpu" in ''|*[!0-9]*) _lpu=99999 ;; esac
       if [ "$_lpu" -lt "${LK_EARLY_BOOT_S:-3600}" ]; then echo "$LK_POLL_SLOW"; else echo "$LK_POLL_NORMAL"; fi ;;
   esac
+}
+
+# The sleep after a tick that took $2 centiseconds in phase $1 (LK_DUTY_REST above).
+lk_sleep_for_tick() {
+  LK_SLEEP_S="$LK_POLL_S"
+  case "$2" in ''|*[!0-9]*) return 0 ;; esac
+  _lst=$(( $2 * LK_DUTY_REST / 100 )); _lsm="$LK_POLL_SLOW"
+  [ "$1" = gaming ] && _lsm="$LK_POLL_NORMAL"
+  [ "$_lst" -le "$_lsm" ] || _lst="$_lsm"
+  [ "$_lst" -le "$LK_SLEEP_S" ] || LK_SLEEP_S="$_lst"
+  return 0
 }
 
 # ── throttle detection ─────────────────────────────────────────────────────
@@ -549,7 +571,7 @@ lk_throttle_row() {
     [ "$_mb" = vendor ] && [ -n "$_pc0" ] && [ "$_p0" = "$_pc0" ] && _mb=asb_msm
     [ "$_pb" = vendor ] && [ -n "$_pc6" ] && [ "$_p6" = "$_pc6" ] && _pb=asb_msm
   fi
-  echo "${_e}|${_ph}|p0_max=${_p0}/${LK_P0_HWMAX}|p6_max=${_p6}/${LK_P6_HWMAX}|cpu_temp=${_temp}|surface=${_surf}|cap_owner=${_own}|main_by=${_mb}|prime_by=${_pb}|writer=${_cw:-asb}" >> "$LK_OUT_DIR/throttle_trace.txt"
+  echo "${_e}|${_ph}|p0_max=${_p0}/${LK_P0_HWMAX}|p6_max=${_p6}/${LK_P6_HWMAX}|cpu_temp=${_temp}|surface=${_surf}|cap_owner=${_own}|main_by=${_mb}|prime_by=${_pb}|writer=${_cw:-asb}|req=${_d0:-0}/${_dp:-0}" >> "$LK_OUT_DIR/throttle_trace.txt"
   # Count it for the summary as well as the trace.
   #
   # LK_PH_THROTTLE was declared, reset per phase and printed - and incremented nowhere.
@@ -617,7 +639,7 @@ lk_stage() {
   case "$_lhs_up" in ''|*[!0-9]*) _lhs_up=0 ;; esac
   {
     printf '%s\n' 'schema=1' "pid=$$" "epoch=$(date +%s 2>/dev/null || echo 0)" \
-      "mono=$_lhs_up" "tick=${LK_TICK_COUNT:-0}" "poll_s=${LK_POLL_S:-45}" \
+      "mono=$_lhs_up" "tick=${LK_TICK_COUNT:-0}" "poll_s=${LK_SLEEP_S:-${LK_POLL_S:-45}}" \
       "stage=${_lhs_stage:-unknown}" "boot_id=$LK_HB_BOOT_ID"
   } > "$_lhs_tmp" 2>/dev/null && mv -f "$_lhs_tmp" "$_lhs_file" 2>/dev/null || rm -f "$_lhs_tmp" 2>/dev/null || true
 }
@@ -2870,6 +2892,7 @@ while : ; do
   case "${LK_LAST_SCREEN:-}" in Asleep|Dozing) LK_TICK_OFF=1 ;; esac
   LK_WL_TICKS=$((LK_WL_TICKS + 1)); [ "$LK_TICK_OFF" = 1 ] && LK_WL_OFF_TICKS=$((LK_WL_OFF_TICKS + 1))
   _rows_done=0; _phase_changed=0
+  _tick_t0="$(lk_wl_now_cs)"
   lk_wl_acquire
   lk_epoch_runtime_guard
   _guard_rc=$?
@@ -2952,8 +2975,10 @@ while : ; do
   lk_capture_screenoff_class_row "$_phase"
   lk_capture_fsm_media_trace_row "$_phase"
   lk_wakelock_live_row
-  # Five `settings get` calls for switches only a hand on the screen can change: screen-on only.
-  if [ "$LK_TICK_OFF" = 1 ]; then LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1)); else lk_oem_toggle_row; fi
+  # Five `settings get` calls for switches only a hand on the screen can change: screen-on only,
+  # and every five minutes (test6: they ran on every tick).
+  if [ "$LK_TICK_OFF" = 1 ]; then LK_WL_DEFERRED=$((LK_WL_DEFERRED + 1))
+  elif [ $(( _now - ${LK_OEM_ROW_TS:-0} )) -ge "${LK_OEM_ROW_S:-300}" ]; then LK_OEM_ROW_TS=$_now; lk_oem_toggle_row; fi
   lk_sysui_watch_row
   lk_throttle_row "$_phase"
   # What the user changed, what the charger is doing, and which ASB features are
@@ -3000,7 +3025,7 @@ while : ; do
   # wait one tick; on that tick the report yields to it.
   _rep_ok=1
   [ "${LK_SNAP_YIELDED:-0}" = 1 ] && [ "$_heavy_ok" = 1 ] && [ "$_snap_ok" = 1 ] && _rep_ok=0
-  # every 15 min: keep the report current for a folder collected at any moment
+  # every 30 min (the first after 15): keep the report current for a folder collected at any moment
   if [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_rep_ok" = 0 ] && [ "$_heavy_ok" = 1 ]; then
     :
   elif [ $(( _now - _last_report )) -ge "$LK_REPORT_S" ] && [ "$_heavy_ok" = 0 ]; then
@@ -3014,6 +3039,7 @@ while : ; do
     lk_emit_full_day_report 2>/dev/null || true
     LK_REPORT_CS=$(( ${LK_REPORT_CS:-0} + $(lk_wl_now_cs) - _lkc0 )); LK_REPORT_N=$(( ${LK_REPORT_N:-0} + 1 ))
     _last_report=$_now
+    [ "$LK_REPORT_S" = 900 ] && LK_REPORT_S=$LK_REPORT_LATER_S
     [ $(( _now - _last_snapshot )) -ge "$LK_SNAPSHOT_S" ] && LK_SNAP_YIELDED=1
     _snap_ok=0
   fi
@@ -3058,8 +3084,9 @@ while : ; do
   lk_wl_release
   lk_tick_end
   lk_recorder_overhead_save
+  lk_sleep_for_tick "$_phase" $(( $(lk_wl_now_cs) - _tick_t0 ))
   lk_stage sleep
-  sleep "$LK_POLL_S" &
+  sleep "$LK_SLEEP_S" &
   LK_SLEEP_PID=$!
   wait "$LK_SLEEP_PID" 2>/dev/null
   LK_SLEEP_PID=""

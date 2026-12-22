@@ -12,6 +12,7 @@
 # KiB the pass saved (mem_used_total).
 #
 #   probe | mark | run | status
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 ZD="${ASB_ZR_DIR:-/sys/block/zram0}"
 KR="${ASB_ZR_KRILIKD:-/sys/kernel/krilikd/caps}"
 OUT="${ASB_ZR_OUT:-/dev/.asb/smart_zram_recomp.txt}"

@@ -23,6 +23,10 @@
 #             asb_set_del secure lockscreen.disabled
 #             asb_set_ok            # 0 if either mechanism works at all
 
+# V67-test6: Android's shell has no printf of its own - every printf '%s\n' started a toybox process,
+# 133 of them in one pass of the authority desk. Its built-in print writes the same text.
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac
+
 # A reply is only a value if it is not one of the framework's failure strings. Treating
 # "Failure calling service" as data is what let the breakage go unseen.
 # Every call to the real binary in this file goes through `command`, because the wrapper at

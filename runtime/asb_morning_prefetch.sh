@@ -18,6 +18,7 @@
 #   apps <a:b>  the warm start: read the files of these apps (at most 3), no launcher
 #   effect      the warm start's measured effect, per app and pooled (medians of cold starts)
 #   status      the last pass
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 OUT="${ASB_PF_OUT:-/dev/.asb/smart_morning_prefetch.txt}"
 LCACHE="${ASB_PF_LAUNCHER:-/data/adb/asb/smart_auth/launcher}"

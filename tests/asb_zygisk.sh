@@ -3299,9 +3299,9 @@ t_zygisk_krizygisk_v41_runtime() (
   L="$K/launch.status"
   [ -z "$(line "$(dev)" krizygisk_launch)" ] || fail 'launch line without launch.status'
   printf 'schema=1\nsamples=9\nwindow=9\nmedian_us=800\np90_us=2100\nmax_us=2500\n' > "$L"
-  [ "$(line "$(dev)" krizygisk_launch)" = 'median 800 us, p90 2100 us (9 samples, 1 in 4 launches)' ] || fail "old-format launch line: $(dev)"
+  [ "$(line "$(dev)" krizygisk_launch)" = 'median 800 us, p90 2100 us (9 sampled launches)' ] || fail "old-format launch line: $(dev)"
   printf 'schema=1\nsamples=40\nwindow=40\nmedian_us=700\np90_us=1900\nmax_us=2600\nipc_total=512\nstatus_writes=7\n' > "$L"
-  [ "$(line "$(dev)" krizygisk_launch)" = 'median 700 us, p90 1900 us (40 samples, 1 in 4 launches)' ] || fail 'v4.1 launch line'
+  [ "$(line "$(dev)" krizygisk_launch)" = 'median 700 us, p90 1900 us (40 sampled launches)' ] || fail 'v4.1 launch line'
   line "$(dev)" krizygisk_launch | grep -q '%' && fail 'launch line shows a percentage'
   touch -d '2 hours ago' "$L"; [ -z "$(line "$(dev)" krizygisk_launch)" ] || fail 'launch.status from a previous boot shown'
   printf 'schema=1\nsamples=0\nwindow=0\nmedian_us=0\np90_us=0\nmax_us=0\n' > "$L"

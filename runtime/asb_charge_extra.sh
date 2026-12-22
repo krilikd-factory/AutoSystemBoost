@@ -25,6 +25,7 @@
 #
 # Smart class quiet_charge_night: while night_quiet_charge is off, the desk's grant file
 # smart_auth/quiet_charge (start=HHMM, end=HHMM from the learned night) is the quiet window.
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 CONF="${ASB_CX_CONF:-$MODDIR/config/governor.conf}"
 PSY="${ASB_CX_PSY:-/sys/class/power_supply/battery}"

@@ -1,4 +1,5 @@
 DM_DIR="${ASB_DM_DIR:-/data/adb/asb}"
+case "${KSH_VERSION:-}" in *KSH*) printf() { case "$#:$1" in '2:%s\n') print -r -- "$2" ;; '2:%s') print -rn -- "$2" ;; *) command printf "$@" ;; esac; } ;; esac  # asb_settings.sh: no printf process
 DM_FILE="$DM_DIR/drain_meter"
 DM_LIVE="${ASB_DM_LIVE:-/dev/.asb_drain_meter}"
 DM_PSY="${ASB_DM_PSY:-/sys/class/power_supply}"
