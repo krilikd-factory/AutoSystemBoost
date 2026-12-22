@@ -341,7 +341,7 @@ _on_mobile() {
     # network's table (fix148) - the one the tunnel rides on. A Wi-Fi that is connected but
     # not the default (no internet, mobile preferred) keeps a default route in its own table,
     # which the table scan below took for "on Wi-Fi".
-    _sysdef="$("$_IPB" rule show 2>/dev/null | awk '/fwmark 0x0\/0xffff iif lo .*lookup / && !/uidrange/ {
+    _sysdef="$("$_IPB" rule show 2>/dev/null | awk '$0 ~ "fwmark 0x0/0xffff iif lo .*lookup " && !/uidrange/ {
       sub(/.* lookup /, ""); print $1; exit }')"
     case "$_sysdef" in
       rmnet*|ccmni*|v4-rmnet*|v4-ccmni*) return 0 ;;

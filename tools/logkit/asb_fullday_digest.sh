@@ -1191,13 +1191,31 @@ if [ -f "$_DIR/_wakelock_report.txt" ]; then
          c = "other"
          if (l ~ /hs_uart|bt_host_wake|bluetooth|btfmslim/) c = "bt"
          else if (l ~ /IPA_|[0-9] ipa$|qrtr|rmnet|smp2p-modem|modem|mpss/) c = "modem"
-         else if (l ~ /wlan|cnss|WLAN|wcnss/) c = "wifi"
+         else if (l ~ /wlan|cnss|WLAN|wcnss|qcom_rx_wakelock/) c = "wifi"
          else if (l ~ /alarmtimer|rtc/) c = "alarm"
          else if (l ~ /pwrkey|gpio_keys|touch|fts_|goodix/) c = "input"
          if (l ~ /^Abort:/) { ab[c] += n; at += n } else { wk[c] += n; wt += n }
        }
        END { if (at + wt > 0) printf "wsub\tab_total=%d\tab_modem=%d\tab_alarm=%d\tab_wifi=%d\tab_bt=%d\tab_other=%d\twk_total=%d\twk_modem=%d\twk_alarm=%d\twk_wifi=%d\twk_bt=%d\n", at, ab["modem"], ab["alarm"], ab["wifi"], ab["bt"], ab["other"] + ab["input"], wt, wk["modem"], wk["alarm"], wk["wifi"], wk["bt"] }' "$_DIR/_wakelock_report.txt" 2>/dev/null
 fi
+# V67-test7: what the Wi-Fi chip woke the phone for (network_trace.txt, one row a snapshot; none is
+# taken through the night, so the longest gap is the night). A counter that went down is a restart.
+[ -f "$_DIR/network_trace.txt" ] && awk '
+  /^===== NETWORK/ { t = $0; sub(/^.*T/, "", t); split(t, h, ":"); at = h[1] * 3600 + h[2] * 60 + h[3]; next }
+  /^  multicast_active: / { act = $0; sub(/^[^:]*: */, "", act); gsub(/[{} ]/, "", act); gsub(/=[0-9]+/, "", act); next }
+  /^  wifi_wake: / {
+    split("", v); for (i = 2; i < NF; i += 2) v[$i] = $(i + 1)
+    if (n++) {
+      g = at - pt; if (g < 0) g += 86400
+      r = 0; for (k in v) if (v[k] + 0 < p[k] + 0) r = 1
+      split("", d); for (k in v) { d[k] = r ? v[k] + 0 : v[k] - p[k]; s[k] += d[k] }
+      if (g > gm) { gm = g; split("", b); for (k in d) b[k] = d[k] }
+    }
+    split("", p); for (k in v) p[k] = v[k]; pt = at
+  }
+  END { if (n > 1) printf "wwake\tuni=%d\tmc=%d\tbc=%d\tfw=%d\tcmd=%d\tgap_min=%d\tgap_uni=%d\tgap_mc=%d\tgap_bc=%d\tgap_fw=%d\tact=%s\n",
+      s["rxUnicast"], s["rxMulticast"], s["rxBroadcast"], s["totalDriverFwLocalWake"], s["totalCmdEventWake"], gm / 60,
+      b["rxUnicast"], b["rxMulticast"], b["rxBroadcast"], b["totalDriverFwLocalWake"], act == "" ? "-" : act }' "$_DIR/network_trace.txt" 2>/dev/null
 
 # 14.12: recommendations applied from an earlier report (the WebUI writes them with the rates they
 # were based on); the report compares those rates with this capture's.

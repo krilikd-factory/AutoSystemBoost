@@ -3559,6 +3559,18 @@ _wfl="$({ cmd wifi status 2>/dev/null; dumpsys wifi 2>/dev/null; } | awk '
     if (w != "") printf ", %s", substr(w, 1, 12)
     print ""; exit }')"
 P "  live wifi link: ${_wfl:-not connected, or the ROM printed no link line}"
+# V67-test7: what the Wi-Fi chip woke the phone for since Wi-Fi started (the driver's own counters),
+# and whose multicast lock keeps the packet filter open now. A cached app's lock does not count.
+dumpsys wifi 2>/dev/null | awk '/^[ \t]*Wlan Wake Reasons:/ && !w { for (i = 1; i < NF; i++) v[$i] = $(i + 1); if (v["totalRxDataWake"] ~ /^[0-9]+$/) { w = 1
+      printf "W|%d|%d|%d|%d|%d\n", v["totalRxDataWake"], v["rxUnicast"], v["rxMulticast"], v["rxBroadcast"], v["totalDriverFwLocalWake"] + v["totalCmdEventWake"] } }
+    /^[ \t]*Active lock owners:/ && !m { m = 1; sub(/^[^:]*:/, ""); gsub(/[^0-9=,]/, ""); n = split($0, o, ","); for (i = 1; i <= n && i <= 6; i++) { sub(/=.*/, "", o[i]); if (o[i] != "") print "M|" o[i] } }' \
+  | while IFS='|' read -r _wk _w1 _w2 _w3 _w4 _w5; do
+    case "$_wk" in
+      W) NOTE "Wi-Fi chip woke the phone since Wi-Fi started: ${_w1}x for packets (to this phone ${_w2}, multicast ${_w3}, broadcast ${_w4}) and ${_w5}x for its own events" ;;
+      M) _wp=system; [ "$_w1" -ge 10000 ] && _wp="$(pm list packages -U 2>/dev/null | sed -n "s/^package:\([^ ]*\) uid:$_w1\$/\1/p" | head -n 1)"
+         NOTE "  multicast filter kept open now by: ${_wp:-uid $_w1}" ;;
+    esac
+  done
 case "$_wfl" in *"(2.4 GHz)"*) NOTE "Wi-Fi on 2.4 GHz shares the air with Bluetooth - with a headset that drops, a 5 GHz network is the first thing to try" ;; esac
 
 # =====================================================================

@@ -132,6 +132,20 @@ out="$(PATH="$T/bin:$PATH" DUMP=/dev/null CMDOUT="$T/wc" sh "$T/wf.sh")"
 printf 'mWifiInfo SSID: <unknown ssid>, RSSI: -127, Link speed: -1Mbps, Frequency: -1MHz\n' > "$T/wd"
 out="$(PATH="$T/bin:$PATH" DUMP="$T/wd" CMDOUT=/dev/null sh "$T/wf.sh")"
 [ "$out" = '  live wifi link: not connected, or the ROM printed no link line' ] || fail "disconnected link: $out"
+# V67-test7: the Wi-Fi driver's own wake counters and the uids whose multicast lock counts.
+cat > "$T/bin/pm" <<'B'
+#!/bin/sh
+echo 'package:com.example.holder uid:10137'
+B
+chmod +x "$T/bin/pm"
+printf '%s\n' 'Wlan Wake Reasons: totalCmdEventWake 3 totalDriverFwLocalWake 4 totalRxDataWake 60 rxUnicast 10 rxMulticast 30 rxBroadcast 20 icmp 1 icmp6 2 cmdEventWakeCntArray[0] 9' \
+  '  Active lock owners: {1000=1, 10137=2}' '  Inactive lock owners: {10200=1}' > "$T/wd"
+out="$(PATH="$T/bin:$PATH" DUMP="$T/wd" CMDOUT=/dev/null sh "$T/wf.sh")"
+printf '%s\n' "$out" | grep -qx 'NOTE Wi-Fi chip woke the phone since Wi-Fi started: 60x for packets (to this phone 10, multicast 30, broadcast 20) and 7x for its own events' \
+  && printf '%s\n' "$out" | grep -qx 'NOTE   multicast filter kept open now by: com.example.holder' && printf '%s\n' "$out" | grep -qx 'NOTE   multicast filter kept open now by: system' || fail "Wi-Fi wake reasons: $out"
+printf '%s\n' "$out" | grep -q 10200 && fail "an ignored (cached) multicast lock reported: $out"
+printf 'Wlan Wake Reasons:null\nActive lock owners: {}\n' > "$T/wd"
+PATH="$T/bin:$PATH" DUMP="$T/wd" CMDOUT=/dev/null sh "$T/wf.sh" | grep -q 'woke the phone\|filter kept' && fail "wake reasons printed without counters"
 # fix179: who held Wi-Fi multicast since the unplug, from batterystats' per-uid blocks.
 cat > "$T/bin/dumpsys" <<'B'
 #!/bin/sh

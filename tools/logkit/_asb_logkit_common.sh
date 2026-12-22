@@ -2657,7 +2657,8 @@ lk_wakelock_emit_report() {
       | awk '
           /hs_uart|bt_host_wake|bluetooth|btfmslim/ { s["Bluetooth chip (watch / headset / BLE traffic)"]++; next }
           /IPA_|[0-9] ipa"?$|qrtr|rmnet|smp2p-modem|modem|mpss/ { s["modem / mobile data"]++; next }
-          /wlan|cnss|WLAN|wcnss/                      { s["Wi-Fi chip"]++; next }
+          # qcom_rx_wakelock: the Qualcomm Wi-Fi driver (qcacld) holds it for a received packet.
+          /wlan|cnss|WLAN|wcnss|qcom_rx_wakelock/     { s["Wi-Fi chip"]++; next }
           /alarmtimer|rtc/                            { s["RTC alarm"]++; next }
           /pwrkey|gpio_keys|touch|fts_|goodix/        { s["button / touch"]++; next }
           /usb|charger|battery|pmic.*chg/             { s["USB / charger"]++; next }
@@ -4211,6 +4212,16 @@ lk_snapshot_kernel() {
   } >> "$_kf" 2>/dev/null || true
 }
 
+# V67-test7 (13R: up from sleep every 8 s, three resumes of four from the Wi-Fi chip): what the chip
+# woke the phone for. dumpsys wifi prints the driver's own counters since Wi-Fi started and the
+# uids whose multicast lock counts now (Android ignores the lock of a cached app).
+lk_wifi_wake() {   # $1 = file with dumpsys wifi
+  awk '/^[ \t]*Wlan Wake Reasons:/ && !w {
+      sub(/^[^:]*:[ \t]*/, ""); sub(/ *(cmdEventWakeCntArray|driverFWLocalWakeCntArray).*/, "")
+      if ($0 ~ /^[A-Za-z0-9 ]+[0-9]$/) { print "  wifi_wake: " $0; w = 1 } }
+    /^[ \t]*Active lock owners:/ && !m { sub(/^[^:]*:[ \t]*/, ""); if ($0 ~ /^[{}0-9=, ]*$/) { print "  multicast_active: " $0; m = 1 } }' "$1" 2>/dev/null
+}
+
 lk_snapshot_network() {
   _tag="$1"
   _nf="$LK_OUT_DIR/network_trace.txt"
@@ -4248,8 +4259,10 @@ lk_snapshot_network() {
     _wlf="$(lk_dumpsys_file wifi)"   # L12: a file, the wifi dump runs past 128 KB
     [ -n "$_wlf" ] && grep -m1 -oE 'Wi-Fi is [A-Za-z]+' "$_wlf" | sed 's/^/  /'
     _wll="$({ lk_cmd_wifi_status; [ -n "$_wlf" ] && cat "$_wlf"; } | lk_wifi_link)"
+    _wlw=""; [ -n "$_wlf" ] && _wlw="$(lk_wifi_wake "$_wlf")"
     [ -n "$_wlf" ] && rm -f "$_wlf" 2>/dev/null
     echo "  link: ${_wll:-not connected, or the ROM printed no link line}"
+    [ -n "$_wlw" ] && printf '%s\n' "$_wlw"
     echo "# tcp params (current, ASB may have tuned)"
     echo "  congestion: $(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null)"
     echo "  tcp_rmem: $(cat /proc/sys/net/ipv4/tcp_rmem 2>/dev/null)"

@@ -14303,6 +14303,15 @@ printf '%s\n' "$O" | grep -q "^lpmg	action=disabled	nodes=0	ifaces=0	at=17972000
 [ "$(printf '%s\n' "$O" | grep -c '^recj	')" = 1 ] || fail "recj count"
 printf '%s\n' "$O" | grep -q "^recj	at=1797100000	key=net_lte_light	from=0	to=1	night=2.5	on=9.0	off=1.2$" || fail "recj row"
 grep -q "lr_ks_gate_none" "$ROOT/webroot/index.html" && grep -q '"lr_ks_gate_none"' "$ROOT/webroot/i18n/ru.json" || fail "gate note wiring"
+# V67-test7: qcom_rx_wakelock is the Wi-Fi driver's receive lock; the driver's wake counters are read
+# between snapshots, the longest gap apart (the night), and a restart of the driver is not a minus.
+printf '%s\n' '  -- kernel wake_reason (what resumed the SoC) --' '  x7    "Abort: Pending Wakeup Sources: qcom_rx_wakelock"' '  x3    "Abort: Last active Wakeup Source: qrtr_ws_cmd:7[0:88]"' '' > "$T/cap/_wakelock_report.txt"
+awk '/^lk_wifi_wake\(\)/ { f = 1 } f { print } f && /^}/ { exit }' "$ROOT/tools/logkit/_asb_logkit_common.sh" > "$T/ww.sh"
+snap() { printf '===== NETWORK [hourly] %s =====\n' "$1"; printf 'Wlan Wake Reasons: totalCmdEventWake %s totalDriverFwLocalWake %s totalRxDataWake 0 rxUnicast %s rxMulticast %s rxBroadcast %s icmp 0 cmdEventWakeCntArray[0] 5\n  Active lock owners: {1000=1, 10137=2}\n' "$2" "$3" "$4" "$5" "$6" > "$T/wd"; sh -c '. "$1"; lk_wifi_wake "$2"' x "$T/ww.sh" "$T/wd"; }
+{ snap 2026-12-22T22:00:00Z 1 1 10 10 10; snap 2026-12-22T23:00:00Z 1 2 15 11 10; snap 2026-12-23T05:30:00Z 2 3 25 311 60; snap 2026-12-23T06:00:00Z 0 0 2 1 0; } > "$T/cap/network_trace.txt"
+O="$(ASB_REC_JOURNAL=/nonexistent ASB_LPM_GATE_RESULT=/nonexistent sh "$ROOT/tools/logkit/asb_fullday_digest.sh" "$T/cap" 2>/dev/null)"
+printf '%s\n' "$O" | grep -q "^wsub	ab_total=10	ab_modem=3	ab_alarm=0	ab_wifi=7	" || fail "wsub, Wi-Fi receive lock: $(printf '%s\n' "$O" | grep '^wsub')"
+printf '%s\n' "$O" | grep -qx "wwake	uni=17	mc=302	bc=50	fw=2	cmd=1	gap_min=390	gap_uni=10	gap_mc=300	gap_bc=50	gap_fw=1	act=1000,10137" || fail "wwake: $(printf '%s\n' "$O" | grep '^wwake')"
 echo "PASS digest: wsub subsystems, lpmg gate pass, recj journal with bad line dropped"
 )
 
