@@ -4716,8 +4716,6 @@
   "inf_advice_observations": "Observations from the capture",
   "inf_advice_observations_chip": "Observations",
   "lr_zy_zero_explain": "These counters measure optional lifecycle and cold-start requests, separately from process events. Zero can mean the feature is off or no qualifying request was recorded; check the feature states below.",
-  "screenshot_fix_runtime_unknown": "Hook status is unknown; selection alone does not confirm activation. Force-stop and reopen the app before testing.",
-  "screenshot_fix_policy_live": "Selection published",
   "screenshot_fix_policy_not_live": "Selection is not confirmed as published",
   "lr_tip_sradio_speed": "With the screen off, mobile traffic totalled {mib}; \"{set}\" was enabled and applied {n} times during the recording. If background download speed matters more, try turning it off. This does not prove a slowdown, and 5G may use more power.",
   "evo_title": "Evolution: an independent check of Smart experiments",

@@ -11,11 +11,11 @@ no physical result is inferred from them.
 | App that sets `FLAG_SECURE`, a `SECURE` or `SKIP_SCREENSHOT` layer, selected in ASB | Supported path: the hooks below clear exactly those bits. |
 | Ordinary unprotected video, app sets no restriction | Nothing to fix: the hooks forward byte-identical parcels and arguments. Owner field check (OnePlus, ColorOS, SDK 37, 01.12.2026): local unprotected video in a test app was captured. No failure was reproduced, so no fix for it is claimed. |
 | Protected playback (hardware Widevine: buffers with the protected usage bit) | **Unsupported.** Protected buffers, TEE, HDCP and `PROTECTED_APP` layers are not changed by ASB; such video stays black. A test app is not a solution for this case. |
-| A video app that only marks its player layer `SECURE` | Supported path, not yet confirmed on a phone. Field report 22.12.2026 (CPH2745, SDK 37, Netflix 9.96.1, V67-test6): the window was not secure, the `SurfaceView` layer was, the buffers were not protected, and no ASB library was mapped in the app. |
+| A video app that only marks its player layer `SECURE` | Supported path. Confirmed by the owner on V67-test7 (CPH2745, SDK 37) in Netflix and one more selected video app: a screenshot during playback is saved with the picture. Before the fix, field report 22.12.2026 (CPH2745, SDK 37, Netflix 9.96.1, V67-test6): the window was not secure, the `SurfaceView` layer was, the buffers were not protected, and no ASB library was mapped in the app. |
 | App UI outside the video player (e.g. Netflix menus) not captured | Not reproduced separately. If it is, it is an ordinary window-capture bug and is investigated on its own, not mixed with protected playback. |
 
-The WebUI "selection published" indicator shows only that the policy file was written. It
-cannot show whether a process installed any hook; that state stays unknown on the device.
+The WebUI card says something under the list only when the policy file was not written. A
+silent card cannot show whether a process installed any hook.
 
 ## What the hooks do (Android 15–17, 64-bit, selected package only)
 
