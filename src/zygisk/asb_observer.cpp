@@ -885,11 +885,15 @@ private:
             if (fd < 0) return false;
         }
         if (env_->ExceptionCheck()) { close(fd); return false; }
-        // An unreadable safety marker is unknown, not permission to hook. Check
-        // only after a live policy exists, so the disabled path is one failed open.
+        // Checked only after a live policy exists, so the disabled path is one failed open.
+        // EACCES is the normal answer on current KernelSU and KernelSU Next: they no longer
+        // let zygote search /data/adb, so the marker there can never be read from here and
+        // refusing on it kept the hooks out of every selected app. Whoever sets a marker also
+        // withdraws the policy (asb_screenshot_policy.sh publish), so the policy just opened
+        // answers for it. Any other error stays unknown, and unknown is not permission.
         for (const char *path : {ASB_SCREENSHOT_SAFE_MODE, ASB_SCREENSHOT_ZYGISK_DISABLE}) {
             errno = 0;
-            if (access(path, F_OK) == 0 || errno != ENOENT) { close(fd); return false; }
+            if (access(path, F_OK) == 0 || (errno != ENOENT && errno != EACCES)) { close(fd); return false; }
         }
         char buf[asb_screenshot::kMaxBytes + 1];
         const ssize_t n = read_small(fd, buf, sizeof(buf)); close(fd);

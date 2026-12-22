@@ -80,7 +80,13 @@ publish() {
     rm -f -- "$LIVE" 2>/dev/null
     echo 'error=publish_failed'; return 1
   }
-  if ! cat "$STATE" > "$_live_tmp" || ! cmp -s "$STATE" "$_live_tmp" || ! chmod 0600 "$_live_tmp" || ! mv -f "$_live_tmp" "$LIVE"; then
+  if ! cat "$STATE" > "$_live_tmp" || ! cmp -s "$STATE" "$_live_tmp" || ! chmod 0600 "$_live_tmp"; then
+    rm -f -- "$LIVE" 2>/dev/null
+    echo 'error=publish_failed'; return 1
+  fi
+  # Zygote reads this file: the same label as zygisk/policy, whatever the directory carries.
+  chcon u:object_r:system_file:s0 "$_live_tmp" 2>/dev/null || true
+  if ! mv -f "$_live_tmp" "$LIVE"; then
     rm -f -- "$LIVE" 2>/dev/null
     echo 'error=publish_failed'; return 1
   fi

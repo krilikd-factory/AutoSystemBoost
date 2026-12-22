@@ -20379,6 +20379,65 @@ JS
 echo 'PASS ART and LSPosed lazy list folding'
 )
 
+# A user, 22.12: "any switch throws the whole settings menu up". Rows off the screen stood in at 90 px
+# after a repaint, the list was a third of its height and the saved scroll was cut. The touched row
+# must stay where the finger left it, in every frame, down to the last row of a long category.
+t_webui_config_scroll_kept_runtime() (
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v node >/dev/null 2>&1 || { echo 'SKIP config scroll: no node'; exit 0; }
+PW_DIR=''
+for base in "${NODE_PATH:-}" "$(npm root -g 2>/dev/null || true)" /opt/node22/lib/node_modules /usr/lib/node_modules /usr/local/lib/node_modules; do
+  [ -n "$base" ] && [ -e "$base/playwright" ] && { PW_DIR="$base"; break; }
+done
+[ -n "$PW_DIR" ] || { echo 'SKIP config scroll: playwright unavailable'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/scroll.js" <<'JS'
+const rp = require('./rp.js');
+const web = process.argv[2];
+(async () => {
+  const fails = []; let total = 0;
+  await Promise.all(['audio', 'camera', 'kernel', 'iface'].map(async g => {
+    const h = await rp.open(web, { lang: 'ru', width: 400, height: 860 });
+    try {
+      await h.p.evaluate(() => { if (typeof asbNavGo === 'function') asbNavGo('config'); else openConfigPage(); });
+      await h.p.waitForTimeout(700);
+      await h.p.evaluate(g => cfgShowGroup(g), g);
+      await h.p.waitForTimeout(900);
+      const res = await h.p.evaluate(async () => {
+        const pg = document.getElementById('configPage'), out = [], sl = ms => new Promise(f => setTimeout(f, ms));
+        const row = k => pg.querySelector('#cfgList .cfg-row[data-key="' + k + '"]');
+        const press = el => { const sw = el.querySelector('.cfg-switch'), sg = el.querySelector('.cfg-seg button:not(.on)'); return sw || sg; };
+        const keys = [...pg.querySelectorAll('#cfgList .cfg-row[data-key]')].filter(x => x.offsetParent && press(x)).map(x => x.dataset.key);
+        for (const k of keys.slice(-6)) {
+          let el = row(k); if (!el || !el.offsetParent) continue;
+          pg.scrollTop += el.getBoundingClientRect().top - 420; await sl(60);
+          el = row(k); const y0 = pg.scrollTop, t0 = el.getBoundingClientRect().top, b = press(el);
+          if (y0 < 80 || !b || b.disabled) continue;
+          b.click();
+          let worst = 0; const end = performance.now() + 500;
+          while (performance.now() < end) {
+            await new Promise(f => requestAnimationFrame(f));
+            const e = row(k); if (e && e.offsetParent) worst = Math.max(worst, Math.abs(e.getBoundingClientRect().top - t0));
+          }
+          out.push([k, Math.round(y0), Math.round(pg.scrollTop), Math.round(worst)]);
+        }
+        return out;
+      });
+      total += res.length;
+      res.filter(x => x[3] > 4).forEach(x => fails.push(g + ': ' + x[0] + ' moved ' + x[3] + ' px (scroll ' + x[1] + ' -> ' + x[2] + ')'));
+      if (h.errs.length) fails.push(g + ' page error: ' + h.errs[0]);
+    } finally { await h.close(); }
+  }));
+  if (total < 12) fails.push('only ' + total + ' controls were pressed');
+  if (fails.length) { console.error('FAIL config scroll:\n  ' + fails.join('\n  ')); process.exit(1); }
+  console.log('PASS config scroll: ' + total + ' switches far down four categories, the touched row stays in place');
+})().catch(e => { console.error('FAIL config scroll: ' + e.stack); process.exit(1); });
+JS
+NODE_PATH="$PW_DIR" node "$T/scroll.js" "$ROOT/webroot"
+)
+
 t_webui_screenshot_fix_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

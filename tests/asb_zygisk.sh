@@ -2154,7 +2154,30 @@ std::string g_package, screen_path, safe_path, disable_path, observer_path;
 #define ASB_SCREENSHOT_SAFE_MODE (safe_path.c_str())
 #define ASB_SCREENSHOT_ZYGISK_DISABLE (disable_path.c_str())
 #define ASB_ZYGISK_POLICY_ABS (observer_path.c_str())
+// Tests run as root, which no file mode stops: paths under g_deny answer EACCES here.
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
+static std::string g_deny, g_moddir;
+static bool denied(const char *p){ if(g_deny.empty()||std::strncmp(p,g_deny.c_str(),g_deny.size())) return false; errno=EACCES; return true; }
+static int t_access(const char *p,int m){ return denied(p) ? -1 : access(p,m); }
+static int t_open(const char *p,int f,int m=0){ return denied(p) ? -1 : open(p,f,m); }
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/un.h>
+#include <atomic>
+#include <map>
+#include <mutex>
+#include <set>
+#include <thread>
+#include <vector>
+#define access t_access
+#define open t_open
 #include "asb_observer.cpp"
+#undef access
+#undef open
 #include <cassert>
 #include <fstream>
 static int unloads=0, installs=0; static bool install_ok=true;
@@ -2162,7 +2185,7 @@ bool asb_screenshot_install(zygisk::Api *,JNIEnv *) { ++installs; return install
 static zygisk::internal::module_abi *abi=nullptr;
 static bool reg(zygisk::internal::api_table *,zygisk::internal::module_abi *a){abi=a;return true;}
 static void option(void *,zygisk::Option o){ if(o==zygisk::DLCLOSE_MODULE_LIBRARY) ++unloads; }
-static int moddir(void *){return -1;}
+static int moddir(void *){return g_moddir.empty()?-1:open(g_moddir.c_str(),O_RDONLY|O_DIRECTORY);}
 int main(int argc,char **argv) {
   assert(argc==2); const std::string d=argv[1]; screen_path=d+"/screen"; safe_path=d+"/safe"; disable_path=d+"/disabled"; observer_path=d+"/observer";
   zygisk::internal::api_table host{};host.registerModule=reg;host.setOption=option;host.getModuleDir=moddir;
@@ -2189,11 +2212,20 @@ int main(int argc,char **argv) {
     const std::string keep=disable_path; {std::ofstream f(d+"/plainfile");f<<"x";} disable_path=d+"/plainfile/disable";
     pre();post();assert(installs==i && unloads==u+2); disable_path=keep; unloads=u;
     pre();post();assert(installs==i+1 && unloads==u); installs=i; /* re-enabled: installs again */ }
+  // Current KernelSU: zygote may not search /data/adb. The absolute policy and the marker both
+  // answer EACCES; the policy is read through the module directory and the hooks go in.
+  { const int u=unloads, i=installs; const std::string kp=screen_path, kd=disable_path;
+    g_deny=d+"/adb/"; screen_path=g_deny+"zygisk/screenshot.policy"; disable_path=g_deny+"disable"; g_moddir=d+"/mod";
+    pre();post();assert(installs==i+1 && unloads==u);
+    {std::ofstream f(safe_path);f<<"1";} pre();post();assert(installs==i+1 && unloads==u+1);unlink(safe_path.c_str());
+    unlink((g_moddir+"/zygisk/screenshot.policy").c_str()); pre();post();assert(installs==i+1 && unloads==u+2);
+    g_deny.clear(); g_moddir.clear(); screen_path=kp; disable_path=kd; unloads=u; installs=i; }
   {std::ofstream f(screen_path);f<<"ASB_SCREENSHOT_V1\n0|org.example.one\nEND=2\n";} pre();post();assert(unloads==5 && installs==2);
   {std::ofstream f(screen_path);f<<"ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n";}
   install_ok=false;pre();post();assert(unloads==6 && installs==3);
 }
 CPP
+mkdir -p "$T/mod/zygisk"; printf 'ASB_SCREENSHOT_V1\n0|org.example.one\nEND=1\n' > "$T/mod/zygisk/screenshot.policy"
 g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -pthread -I"$T/inc" -I"$ROOT/src/zygisk" "$T/test.cpp" -o "$T/test"
 "$T/test" "$T"
 echo 'PASS screenshot observer: opt-in app/user, safe mode, global disable switch (present or unreadable), malformed policy and failed hook'

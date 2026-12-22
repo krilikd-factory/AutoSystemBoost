@@ -16447,6 +16447,7 @@ function cfgRenderInfirmaryHero(list) {
       if (n[x[0]]) lg.appendChild(bfxEl('span', 'inf-lg is-' + x[0], T('inf_st_' + x[0], x[1]) + ': ' + n[x[0]]));
     });
   };
+  list._asbHeroPaint = paint;
   const mo = new MutationObserver(function () { if (!raf) raf = requestAnimationFrame(paint); });
   mo.observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
 }
@@ -16469,7 +16470,7 @@ if(r[1])b.style.setProperty('--w',Math.max(12,Math.round(r[2]*100/r[1]))+'%');
 b.appendChild(E('span','',asbShyLong(r[0])));b.appendChild(E('b','',!r[1]?T('cat_t_card','Open'):r[2]?tu+' '+r[2]+'/'+r[1]:st));b.appendChild(E('i',''));
 b.onclick=function(){rows[i][0].scrollIntoView({behavior:'smooth',block:'start'});};grid.appendChild(b);});
 big.textContent=all;ttl.textContent=Tn('cat_hero_title','Tweaks in this category',all);if(on)lg.appendChild(E('span','inf-lg is-ok',tu+': '+on));if(all-on)lg.appendChild(E('span','inf-lg is-off',st+': '+(all-on)));};
-const mo=new MutationObserver(function(){if(!raf)raf=requestAnimationFrame(paint);});
+list._asbHeroPaint=paint;const mo=new MutationObserver(function(){if(!raf)raf=requestAnimationFrame(paint);});
 mo.observe(list,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','hidden','style','aria-pressed']});}
 function asbPharmacyCross(gid) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1"><stop class="inf-stop-a" offset="0"/><stop class="inf-stop-b" offset="1"/></linearGradient></defs>'
@@ -23080,11 +23081,12 @@ function cfgRender() {
     }, Math.max(0, _cfgEnterUntil - performance.now()) + 16);
     return;
   }
-  /* A repaint of the screen already showing keeps its scroll: emptying the list collapsed
-   * the page and threw a DSP slider move back to the top. */
-  const _keepY = (cfgPage && !_cfgSearch && (_cfgGroup || 'hub') === _cfgShownScreen) ? cfgPage.scrollTop : -1;
+  /* A repaint of the screen already showing (or of the same search) keeps its scroll, its row
+   * heights and the open descriptions: see cfgKeepRead. */
+  const _keep = (cfgPage && (_cfgSearch ? _cfgSearch === _cfgShownQuery : (_cfgGroup || 'hub') === _cfgShownScreen)) ? cfgKeepRead(cfgPage, list) : null;
+  _cfgShownQuery = _cfgSearch;
   asbPageJumpClear(_el('configPage'));
-  list.innerHTML = '';
+  list.innerHTML = ''; list._asbHeroPaint = null;
   _cfgHubSig = '';
   cfgSyncChrome();
   /* Search across every setting, whichever category it lives in. */
@@ -23092,7 +23094,7 @@ function cfgRender() {
   /* Staggered entrance only for hub/category paints. Search rebuilds on every keystroke;
    * animating that flickers the whole list under the user's finger. */
   list.classList.remove('cfg-stagger');
-  if (_cfgSearch) { cfgRenderMatches(list); return; }
+  if (_cfgSearch) { cfgRenderMatches(list); cfgKeepPut(cfgPage, list, _keep); return; }
   /* And only when the SCREEN changes (fix145). Opening Settings painted the hub, slid the
    * page in, then painted it again with the loaded values - and the six category cards
    * vanished and rose a second time: "the cards twitch every time I open the page". Every
@@ -23109,8 +23111,74 @@ function cfgRender() {
   _cfgShownScreen = _screen;
   if (!_cfgGroup) { cfgRenderHub(list); _cfgHubSig = cfgHubSig(); }
   else { cfgRenderGroup(list, _cfgGroup); cfgShortCategoryFit(); }
-  if (_keepY > 0) cfgPage.scrollTop = _keepY;
+  cfgKeepPut(cfgPage, list, _keep);
 }
+/* Rows outside the screen are not laid out (content-visibility) and stand in at 90px until they
+ * are seen. A rebuilt list was therefore a third of its real height, the saved scroll did not fit
+ * and was cut: any switch far down a category threw the page up. The new rows start with the
+ * heights the old ones had, and the row that was touched (else the first one on screen) is put
+ * back where it was, whatever changed above it. */
+function cfgKeepId(el, i) {
+  return (el.getAttribute && el.getAttribute('data-key')) || el.id || (i + ':' + el.className.split(' ')[0]);
+}
+let _cfgTouchedKey = '', _cfgKeepSeq = 0;
+function cfgKeepRow(list, key) { return key ? list.querySelector('.cfg-row[data-key="' + key + '"]') : null; }
+function cfgKeepRead(page, list) {
+  const k = { y: page.scrollTop, h: Object.create(null), cls: Object.create(null), key: '', top: 0 };
+  if (!list.querySelectorAll || !page.getBoundingClientRect) return k;
+  const n = function (v) { return parseFloat(v) || 0; }, vh = window.innerHeight || 800;
+  const lc = getComputedStyle(list);
+  k.all = lc.boxSizing === 'border-box' ? list.offsetHeight : list.offsetHeight - n(lc.paddingTop) - n(lc.paddingBottom);
+  Array.prototype.forEach.call(list.children, function (el, i) {
+    if (!el.classList.contains('cfg-row') && !el.id) return;
+    const c = getComputedStyle(el), r = el.getBoundingClientRect();
+    /* Both heights below are of the content box: padding and border come on top of them. */
+    k.h[cfgKeepId(el, i)] = [Math.max(0, el.offsetHeight - n(c.paddingTop) - n(c.paddingBottom) - n(c.borderTopWidth) - n(c.borderBottomWidth)),
+      r.bottom > -vh / 2 && r.top < vh * 1.5, c.boxSizing === 'border-box' ? el.offsetHeight : 0];
+  });
+  /* An open description, and the wide layout measured a frame after the paint (cfgConsoleFitLater). */
+  Array.prototype.forEach.call(list.querySelectorAll('.cfg-row.desc-open[data-key],.cfg-row.asb-wide-ctl[data-key]'), function (el) {
+    k.cls[el.getAttribute('data-key')] = ['desc-open', 'asb-wide-ctl'].filter(function (c) { return el.classList.contains(c); });
+  });
+  const seen = function (el) { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 60 && r.top < vh; };
+  let row = cfgKeepRow(list, _cfgTouchedKey);
+  if (!row || !seen(row)) row = Array.prototype.filter.call(list.querySelectorAll('.cfg-row[data-key]'), function (el) { return el.getBoundingClientRect().top > 60 && seen(el); })[0];
+  if (row) { k.key = row.getAttribute('data-key'); k.top = row.getBoundingClientRect().top; }
+  return k;
+}
+function cfgKeepPut(page, list, k) {
+  const seq = ++_cfgKeepSeq;
+  if (!k) { list.style.minHeight = ''; return; }
+  const near = [], held = [list];
+  /* The section bar leaves for a frame and takes the space under the list with it. */
+  if (k.all > 0) list.style.minHeight = k.all + 'px';
+  if (list.querySelectorAll) {
+    Array.prototype.forEach.call(list.children, function (el, i) {
+      const h = k.h[cfgKeepId(el, i)];
+      if (!h || !h[0]) return;
+      el.style.containIntrinsicHeight = 'auto ' + h[0] + 'px';
+      if (h[1]) { el.style.contentVisibility = 'visible'; near.push(el); }
+      /* A card with an id (camera, Infirmary) reads its state after the paint: it keeps its height meanwhile. */
+      if (el.id) { el.style.minHeight = (h[2] || h[0]) + 'px'; held.push(el); }
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('.cfg-row[data-key]'), function (el) {
+      (k.cls[el.getAttribute('data-key')] || []).forEach(function (c) { el.classList.add(c); });
+    });
+  }
+  /* The tiles over the list are drawn a frame later; on a repaint that frame moved every row. */
+  if (list._asbHeroPaint) list._asbHeroPaint();
+  if (k.y > 0) page.scrollTop = k.y;
+  const row = list.querySelectorAll && k.key ? cfgKeepRow(list, k.key) : null;
+  if (row && k.y > 0) {
+    /* The body can be zoomed (density scaling): rects are on-screen pixels, scrollTop is not. */
+    const d = (row.getBoundingClientRect().top - k.top) / (page.offsetWidth ? page.getBoundingClientRect().width / page.offsetWidth : 1);
+    if (row.offsetParent && Math.abs(d) > 1) page.scrollTop += d;
+  }
+  if (near.length) setTimeout(function () { near.forEach(function (el) { el.style.contentVisibility = ''; }); }, 120);
+  if (k.all > 0) setTimeout(function () { if (_cfgKeepSeq === seq) held.forEach(function (el) { el.style.minHeight = ''; }); }, 1500);
+}
+// The search the list last showed; '' when it showed a category or the hub.
+var _cfgShownQuery = '';
 // The screen the list last showed ('hub' or a category id); null before the first paint.
 var _cfgShownScreen = null;
 /* fix278: what the hub tiles were drawn from. Reopening Settings with the same values,
@@ -23291,6 +23359,7 @@ async function cfgSet(key, val, ctl) {
     }
   }
   const _prevVal = String(cfgCurVal(key));
+  _cfgTouchedKey = /^\w+$/.test(key) ? key : '';
   /* Conflicts are settled before the write so the writer commits one coherent set. */
   const _fix = cfgConflictResolve(key, val, cfgCurVal);
   /* Combined EQ outputs are editing groups, not new DSP routes. The existing atomic writer

@@ -10,7 +10,8 @@ no physical result is inferred from them.
 |---|---|
 | App that sets `FLAG_SECURE`, a `SECURE` or `SKIP_SCREENSHOT` layer, selected in ASB | Supported path: the hooks below clear exactly those bits. |
 | Ordinary unprotected video, app sets no restriction | Nothing to fix: the hooks forward byte-identical parcels and arguments. Owner field check (OnePlus, ColorOS, SDK 37, 01.12.2026): local unprotected video in a test app was captured. No failure was reproduced, so no fix for it is claimed. |
-| Protected playback (Netflix and other Widevine/DRM content) | **Unsupported.** Protected buffers, TEE, HDCP and `PROTECTED_APP` layers are not changed by ASB; the same field check did not give the desired result in Netflix. A test app is not a solution for this case. |
+| Protected playback (hardware Widevine: buffers with the protected usage bit) | **Unsupported.** Protected buffers, TEE, HDCP and `PROTECTED_APP` layers are not changed by ASB; such video stays black. A test app is not a solution for this case. |
+| A video app that only marks its player layer `SECURE` | Supported path, not yet confirmed on a phone. Field report 22.12.2026 (CPH2745, SDK 37, Netflix 9.96.1, V67-test6): the window was not secure, the `SurfaceView` layer was, the buffers were not protected, and no ASB library was mapped in the app. |
 | App UI outside the video player (e.g. Netflix menus) not captured | Not reproduced separately. If it is, it is an ordinary window-capture bug and is investigated on its own, not mixed with protected playback. |
 
 The WebUI "selection published" indicator shows only that the policy file was written. It
@@ -24,6 +25,12 @@ cannot show whether a process installed any hook; that state stays unknown on th
 | Layer creation (`SurfaceControl.Builder`, `SurfaceView`) | `SurfaceControl.nativeCreate` | clears `SECURE` 0x80, `SKIP_SCREENSHOT` 0x40 | arguments identical |
 | `Transaction.setSecure/setSkipScreenshot` | `SurfaceControl.nativeSetFlags` | clears only masked capture bits | arguments identical |
 | Layer created with `PROTECTED_APP` 0x800 | — | untouched, also later `setFlags` on it | — |
+
+Until V67-test7 no hook could go in on current KernelSU and KernelSU Next. They no longer let
+zygote search `/data/adb` (`kernel/selinux/rules.c`), so the check for
+`/data/adb/asb/zygisk_observer/disable` answered EACCES, and an unreadable marker counted as
+set. Now EACCES is answered by the policy itself: `safe-mode`, the master switch and the
+watchdog's safe mode withdraw it.
 
 Signatures and transaction tables were checked against `android15-qpr2-release`,
 `android16-qpr2-release` and `android17-release`. Safe mode and the global Zygisk disable
