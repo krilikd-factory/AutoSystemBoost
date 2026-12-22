@@ -2579,9 +2579,9 @@ ap live dsp_bass 11 >/dev/null; ap live dsp_clarity 9 >/dev/null; ap live dsp_ba
 resetprop -n persist.asb.dsp.enable 0; ap live dsp_bass 2 >/dev/null; resetprop -n persist.asb.dsp.enable 1
 [ "$(prop persist.vendor.asb.dsp.bass_db)" = 4 ] || fail 'the DSP off took a live tone value'
 grep -q "const _lv = /^dsp_(loudness|bass|voice|width|clarity)\$/.test(it.key);" "$ROOT/webroot/index.html" \
-  && grep -q "if (_lv && _rngPointer && _rngAxis === 'x' && !_rngBlocked) _lvPush(rng.value);" "$ROOT/webroot/index.html" \
+  && grep -q "if (_lv && _drag && _drag.on) _lvPush(rng.value);" "$ROOT/webroot/index.html" \
   && grep -q "asb_audio_apply.sh live ' + it.key + ' ' + shQuote(w)" "$ROOT/webroot/index.html" \
-  && grep -q "if (_lvSent !== null) _lvPush(rng.value);" "$ROOT/webroot/index.html" \
+  && grep -q "if (_lvSent !== null) _lvPush(d.before);" "$ROOT/webroot/index.html" \
   || fail 'the WebUI does not send DSP slider values while dragging (or does not take them back on revert)'
 # "dsp" wakes the daemon with the new gain before its first dumpsys
 sed -i 's/^dsp_loudness=.*/dsp_loudness=8/' "$MOD/config/governor.conf"; : > "$CALLS"
