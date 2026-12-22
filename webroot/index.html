@@ -4001,11 +4001,17 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
   align-items: center;
   gap: 9px;
   flex: 0 0 auto;
+  position: relative;
+  align-self: stretch;
+  touch-action: pan-y;
+  -webkit-user-select: none; user-select: none;
 }
+/* The finger gets the whole row height, the look stays. */
+.cfg-range::before { content: ''; position: absolute; inset: -8px 0; }
 .cfg-range input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
-  touch-action: pan-y;
+  pointer-events: none;
   width: 116px;
   height: 4px;
   border-radius: 4px;
@@ -4030,8 +4036,10 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
   cursor: pointer;
   border: 0;
 }
-.cfg-range.busy { opacity: 0.45; pointer-events: none; }
+.cfg-range.busy .cfg-range-val { opacity: 0.55; }
 .cfg-range.cfg-live.busy { opacity: 1; }
+.cfg-range.cfg-live.busy .cfg-range-val { opacity: 1; }
+.cfg-range.is-drag input[type="range"]::-webkit-slider-thumb { box-shadow: 0 0 0 7px color-mix(in srgb, var(--cat, var(--accent)) 22%, transparent); }
 .cfg-range-val {
   min-width: 30px;
   font-size: 12px;
@@ -16151,7 +16159,7 @@ function cfgRenderKeystoreFixCard(list) {
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('keystore_fix'); head.appendChild(em);
   const titles = bfxEl('div', 'bfx-titles');
-  titles.appendChild(bfxEl('div', 'bfx-title', T('ksf_title', 'App refuses to open')));
+  titles.appendChild(bfxEl('div', 'bfx-title', T('ksf_title', 'Launch fix')));
   const chip = bfxEl('span', 'bfx-chip is-wait', T('screenshot_fix_checking', 'Checking…')); chip.id = 'ksfChip'; chip.setAttribute('aria-live', 'polite'); titles.appendChild(chip);
   head.appendChild(titles); card.appendChild(head);
   const picker = bfxEl('div', 'screenshot-fix-picker'); picker.id = 'ksfPicker'; picker.hidden = true;
@@ -22654,7 +22662,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       val.textContent = _rngLabel(rng.value);
       rng.oninput = () => {
         val.textContent = _rngLabel(rng.value);
-        if (_lv && _rngPointer && _rngAxis === 'x' && !_rngBlocked) _lvPush(rng.value);
+        if (_lv && _drag && _drag.on) _lvPush(rng.value);
         // Buzz at the level under the finger: a strength you cannot feel while choosing is a guess.
         if (it.key === 'haptic_strength' || it.key === 'haptic_touch_strength' || /^haptic_(ring|notif|alarm)_strength$/.test(it.key)) {
           var _hv = parseInt(rng.value, 10);
@@ -22674,17 +22682,6 @@ const _unav = ASB_CAP_REQUIRES[it.key];
           }
         }
       };
-      // Commit on drag only - a tap on the track must not change the value.
-      //
-      // A tap or a scroll that grazes the track fires 'change' too and silently rewrote a
-      // setting; a few pixels of horizontal travel are required (keyboard: no pointer, kept).
-      let _rngAxis = '', _rngStartX = null, _rngStartY = 0, _rngPointer = false, _rngBefore, _rngBlocked = false, _rngPending = false;
-      const _rngRevert = () => {
-        if (_rngBefore === undefined || rng.value === _rngBefore) return;
-        rng.value = _rngBefore;
-        if (_lvSent !== null) _lvPush(rng.value);
-        try { rng.dispatchEvent(new Event('input')); } catch (e) { val.textContent = _rngLabel(rng.value); }
-      };
       let _rngLast = rng.value;
       // V67: DSP sliders sound while moving, one live request at a time; release commits.
       const _lv = /^dsp_(loudness|bass|voice|width|clarity)$/.test(it.key);
@@ -22702,42 +22699,66 @@ const _unav = ASB_CAP_REQUIRES[it.key];
         };
         go();
       };
-      const _rngCommit = () => {
-        if (rng.value === _rngLast) return;
-        _rngLast = rng.value;
-        cfgSet(it.key, (it.stockAt !== undefined && parseInt(rng.value, 10) <= it.stockAt) ? it.stock : rng.value, wrap);
+      /* One write at a time; a value chosen while the last one is being saved follows it. */
+      let _rngSaving = false, _rngWant = null;
+      const _rngCommit = async () => {
+        if (rng.value === _rngLast && !_rngSaving) { cfgRangeRelease(); return; }
+        _rngWant = rng.value;
+        if (_rngSaving) return;
+        _rngSaving = true;
+        try {
+          while (_rngWant !== null && _rngWant !== _rngLast) {
+            const w = _rngLast = _rngWant; _rngWant = null;
+            await cfgSet(it.key, (it.stockAt !== undefined && parseInt(w, 10) <= it.stockAt) ? it.stock : w, wrap);
+          }
+        } finally { _rngSaving = false; _rngWant = null; cfgRangeRelease(); }
       };
-      const _rngSettle = () => {
-        const ok = _rngAxis === 'x' && !_rngBlocked;
-        _rngStartX = null;
-        if (!ok) { _rngRevert(); val.textContent = _rngLabel(rng.value); return; }
-        _rngCommit();
+      /* V67-test8: the row takes the finger, not the 4 px native track, which jumped to every touch,
+       * moved in whole steps and jumped back. Nothing moves until the finger goes sideways (a tap or
+       * a scroll changes nothing); then the thumb follows it from where it stands, or comes to it
+       * when grabbed far away. Keyboard and screen readers still use the input itself. */
+      const _rMin = Number(it.min), _rMax = Number(it.max), _rStep = Number(it.step) || 1;
+      let _drag = null;
+      const _rngPut = (v) => { rng.step = it.step; rng.value = v; };
+      const _rngMove = (x) => {
+        const f = Math.min(1, Math.max(0, (x + _drag.off - _drag.lo) / _drag.span)), raw = _rMin + (_drag.rtl ? 1 - f : f) * (_rMax - _rMin);
+        const v = String(Math.min(_rMax, _rMin + Math.round((raw - _rMin) / _rStep) * _rStep));
+        if (v !== _drag.v) { _drag.v = v; _rngPut(v); rng.dispatchEvent(new Event('input', { bubbles: true })); }
+        rng.step = 'any'; rng.value = raw;
       };
-      rng.addEventListener('pointerdown', (e) => {
-        _rngPointer = true; _rngPending = false; _lvSent = null; _rngAxis = ''; _rngStartX = e.clientX; _rngStartY = e.clientY;
-        _rngBefore = rng.value;
-        _rngBlocked = typeof asbScrollRecent === 'function' && asbScrollRecent();
-      });
-      rng.addEventListener('pointermove', (e) => {
-        if (!_rngPointer || _rngStartX === null || _rngAxis) return;
-        const dx = Math.abs(e.clientX - _rngStartX), dy = Math.abs(e.clientY - _rngStartY);
-        if (dy > 8 && dy >= dx) { _rngAxis = 'y'; _rngRevert(); }
-        else if (dx > 8 && dx > dy) _rngAxis = 'x';
-      });
-      rng.addEventListener('pointerup', () => {
-        _rngPointer = false;
-        if (_rngPending) { _rngPending = false; _rngSettle(); }
-        else if (_rngAxis !== 'x' || _rngBlocked) { _rngRevert(); _rngStartX = null; }
-      });
-      rng.addEventListener('pointercancel', () => {
-        _rngPointer = false; _rngPending = false; _rngAxis = 'y';
-        _rngRevert(); _rngStartX = null;
-      });
-      rng.onchange = () => {
-        if (_rngStartX === null) { _rngCommit(); return; }
-        if (_rngPointer) { _rngPending = true; return; }
-        _rngSettle();
+      const _rngDrop = (keep) => {
+        const d = _drag; _drag = null;
+        if (!d || !d.on) return;
+        wrap.classList.remove('is-drag'); _cfgRangeHeld = null;
+        _rngPut(keep ? d.v : d.before);
+        if (!keep && d.v !== d.before) { if (_lvSent !== null) _lvPush(d.before); rng.dispatchEvent(new Event('input', { bubbles: true })); }
+        if (keep) _rngCommit(); else cfgRangeRelease();
       };
+      wrap.addEventListener('pointerdown', (e) => {
+        if (_drag || e.isPrimary === false || e.button) return;
+        _drag = { id: e.pointerId, x: e.clientX, y: e.clientY, before: rng.value, v: rng.value, on: false,
+          far: typeof asbScrollRecent === 'function' && asbScrollRecent() };
+      });
+      wrap.addEventListener('pointermove', (e) => {
+        const d = _drag; if (!d || e.pointerId !== d.id) return;
+        if (!d.on) {
+          const dx = Math.abs(e.clientX - d.x), dy = Math.abs(e.clientY - d.y);
+          if (dy > 10 && dy > dx) { _drag = null; return; }
+          /* Right after a scroll only a clear sideways move counts. */
+          if (dx < (d.far ? 14 : 4) || dx <= dy * (d.far ? 2 : 1)) return;
+          const b = rng.getBoundingClientRect(), th = 16;
+          d.rtl = getComputedStyle(rng).direction === 'rtl';
+          d.lo = b.left + th / 2; d.span = Math.max(1, b.width - th);
+          const f = (Number(d.before) - _rMin) / ((_rMax - _rMin) || 1), at = d.lo + (d.rtl ? 1 - f : f) * d.span;
+          d.off = Math.abs(d.x - at) <= 28 ? at - e.clientX : 0;
+          d.on = true; _lvSent = null; _cfgRangeHeld = wrap; wrap.classList.add('is-drag');
+          try { wrap.setPointerCapture(d.id); } catch (err) { if (typeof asbCaught === 'function') asbCaught(err); }
+        }
+        _rngMove(e.clientX);
+      });
+      wrap.addEventListener('pointerup', (e) => { if (_drag && e.pointerId === _drag.id) _rngDrop(true); });
+      wrap.addEventListener('pointercancel', (e) => { if (_drag && e.pointerId === _drag.id) _rngDrop(false); });
+      rng.onchange = () => { if (!_drag) _rngCommit(); };
       wrap.appendChild(rng);
       wrap.appendChild(val);
       top.appendChild(wrap);
@@ -23085,7 +23106,7 @@ function cfgRenderSearch(list) {
 const CFG_SEARCH_CARDS = [
   { id:'componentManagerCard', group:'infirmary', title:['cmp_card_title', 'Activities & Services'], words:'activity activities service services component компонент активност сервис' },
   { id:'screenshotFixCard', group:'infirmary', title:['screenshot_fix_title', 'Screenshot fix'], words:'screenshot screen capture скриншот скрин экрана' },
-  { id:'keystoreFixCard', group:'infirmary', title:['ksf_title', 'App refuses to open'], words:'tricky store teesimulator keymint keybox bank certificate банк приложение не открывается сертификат' },
+  { id:'keystoreFixCard', group:'infirmary', title:['ksf_title', 'Launch fix'], words:'tricky store teesimulator keymint keybox bank certificate банк приложение не открывается сертификат' },
   { id:'bfxCard', group:'infirmary', title:['bfx_title', 'Battery Fix'], words:'battery fix батаре' },
   { id:'soterCard', group:'infirmary', title:['soter_title', 'SOTER Repair'], words:'soter fingerprint отпечат' },
   { id:'junkCard', group:'infirmary', title:['junk_title', 'Junk Cleanup'], words:'junk cache clean мусор шлак очист' }
@@ -23221,7 +23242,14 @@ function cfgShortCategoryFit() {
   }
 }
 
+/* A slider under the finger: repaints wait for its release and for its value to be saved. */
+let _cfgRangeHeld = null, _cfgRangeLater = false;
+function cfgRangeRelease() {
+  if (_cfgRangeHeld || !_cfgRangeLater) return;
+  _cfgRangeLater = false; cfgRender();
+}
 function cfgRender() {
+  if (_cfgRangeHeld && _cfgRangeHeld.isConnected) { _cfgRangeLater = true; return; }
   const cfgPage = _el('configPage');
   if (cfgPage) cfgPage.classList.remove('cfg-short-fit');
   asbTabbarVisibility();
@@ -23538,7 +23566,8 @@ async function cfgSet(key, val, ctl) {
       if (other !== key && String(_cfgVals[other]) !== String(val)) _fix.push({key:other,val:val});
     });
   }
-  const _notes = cfgRequireNotes(key, val, cfgCurVal);
+  /* Loudness 0 switches the DSP off: its rows say so themselves, one toast is enough. */
+  const _notes = key === 'dsp_loudness' ? [] : cfgRequireNotes(key, val, cfgCurVal);
   cfgMarkPending(key, val);
   _fix.forEach(function(c) { cfgMarkPending(c.key, c.val); });
   if (ctl) ctl.classList.add('busy');

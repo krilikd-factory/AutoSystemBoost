@@ -6439,7 +6439,7 @@ $_nfx_out
 _NFX_EOF
 fi
 
-# Infirmary "App refuses to open": which keystore module, which setting per app, is it live.
+# Infirmary "Launch fix": which keystore module, which setting per app, is it live.
 if [ -f "$MODDIR/runtime/asb_keystore_fix.sh" ]; then
   _ksx="${ASB_DIAG_KEYSTORE_DIR:-/data/adb/asb/keystore_fix}"
   if [ -s "$_ksx/apps" ] || [ -s "$_ksx/trial" ]; then

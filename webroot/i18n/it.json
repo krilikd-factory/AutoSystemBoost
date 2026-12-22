@@ -4906,7 +4906,7 @@
   "inf_advice_observations": "Osservazioni dal registro",
   "inf_advice_observations_chip": "Osservazioni",
   "lr_zy_zero_explain": "Questi contatori misurano richieste facoltative del ciclo di vita e di avvio a freddo, distinte dagli eventi dei processi. Zero può indicare che la funzione è disattivata o che non ci sono state richieste valide; controlla gli stati sotto.",
-  "ksf_title": "L’app non si apre",
+  "ksf_title": "Fix di avvio",
   "ksf_desc": "Per app bancarie e altre che si chiudono subito o mostrano un rifiuto a causa del certificato fornito da Tricky Store, TEESimulator, AlwaysStrong o OhMyKeymint. ASB apre l’app con ogni impostazione di quel modulo e mantiene quella che funziona, anche dopo il riavvio. Altre cause, come root visibile o keybox revocata, restano.",
   "ksf_tee": "Il modulo ritiene guasto l’archivio chiavi del telefono e dà a ogni app un nuovo certificato. Alcune app rifiutano proprio questo.",
   "ksf_note": "Dopo una modifica l’app può chiedere di accedere di nuovo.",

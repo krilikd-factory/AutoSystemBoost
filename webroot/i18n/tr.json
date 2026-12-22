@@ -4906,7 +4906,7 @@
   "inf_advice_observations": "Günlükten gözlemler",
   "inf_advice_observations_chip": "Gözlemler",
   "lr_zy_zero_explain": "Bu sayaçlar süreç olaylarından ayrı olarak isteğe bağlı yaşam döngüsü ve soğuk başlatma isteklerini ölçer. Sıfır, özelliğin kapalı olduğu veya uygun istek kaydedilmediği anlamına gelebilir; aşağıdaki durumları kontrol edin.",
-  "ksf_title": "Uygulama açılmıyor",
+  "ksf_title": "Açılış düzeltmesi",
   "ksf_desc": "Tricky Store, TEESimulator, AlwaysStrong veya OhMyKeymint’ten aldığı sertifika yüzünden hemen kapanan ya da ret ekranı gösteren banka uygulamaları ve benzerleri için. ASB uygulamayı bu modülün her ayarıyla açar ve çalışanı, yeniden başlatmadan sonra da korur. Görünür root veya iptal edilmiş keybox gibi diğer nedenler kalır.",
   "ksf_tee": "Modül telefonun kendi anahtar deposunu bozuk sayıyor ve her uygulamaya yeni sertifika veriyor. Bazı uygulamalar tam da bunu reddeder.",
   "ksf_note": "Değişiklikten sonra uygulama yeniden giriş isteyebilir.",

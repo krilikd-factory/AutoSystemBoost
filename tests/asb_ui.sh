@@ -20480,6 +20480,56 @@ NODE_PATH="$PW_DIR" node "$T/scroll.js" "$ROOT/webroot"
 )
 
 # The owner, 22.12: after a jump to a section far down a long page, one tap must return to its start.
+t_webui_slider_touch_runtime() (
+# V67-test8: sliders under real touches in Chromium. A second drag while the first value was being
+# saved did nothing, a drag right after a scroll jumped back on release, the thumb moved in jerks.
+# Loudness 0 raised a red list of every row the DSP carries: one confirmation is enough.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fail() { echo "FAIL slider touch: $*" >&2; exit 1; }
+grep -qF "const _notes = key === 'dsp_loudness' ? [] : cfgRequireNotes(" "$ROOT/webroot/index.html" || fail 'loudness 0 lists its dependants again'
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP slider touch: no node or playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/s.js" <<'JS'
+const rp = require(process.argv[2]);
+(async () => {
+  let bad = 0; const chk = (v, m) => { if (!v) { console.log('FAIL ' + m); bad++; } };
+  const h = await rp.open(process.argv[3], { lang: 'en', width: 400, height: 860, init: `(()=>{const e=window.ksu.exec;window.ksu.exec=(c,o,cb)=>{
+    if(/asb_config_safe/.test(c)){window.__cmds.push(c);setTimeout(()=>window[cb]&&window[cb](0,'',''),700);return}return e(c,o,cb)}})();` });
+  const p = h.p, c = await h.ctx.newCDPSession(p), K = 'dsp_bass';
+  await c.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await p.evaluate(() => { asbNavGo('config'); }); await p.waitForTimeout(500);
+  await p.evaluate(() => cfgShowGroup('audio')); await p.waitForSelector('.cfg-row[data-key="' + K + '"] input'); await p.waitForTimeout(900);
+  const T = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y, id: 1 }] });
+  const S = '.cfg-row[data-key="' + K + '"] .cfg-range';
+  const geo = () => p.evaluate(s => { const i = document.querySelector(s + ' input'); i.scrollIntoView({ block: 'center' }); const r = i.getBoundingClientRect(), f = (i.value - i.min) / (i.max - i.min); return { l: r.left, w: r.width, y: r.top + r.height / 2, tx: r.left + 8 + f * (r.width - 16) }; }, S);
+  const val = () => p.evaluate(s => document.querySelector(s + ' input').value, S), text = () => p.evaluate(s => document.querySelector(s + ' .cfg-range-val').textContent, S);
+  const writes = () => p.evaluate(() => window.__cmds.filter(x => /asb_config_safe.*dsp_bass/.test(x)).map(x => (/dsp_bass'? '?(\d+)/.exec(x) || [])[1]).join(','));
+  const drag = async (to, dy, x0) => { const g = await geo(), y = g.y + (dy || 0), x = x0 == null ? g.tx : g.l + x0 * g.w, seen = []; await T('touchStart', x, y);
+    for (let i = 1; i <= 12; i++) { await T('touchMove', x + to * g.w * i / 12, y); await p.waitForTimeout(16); seen.push(Number(await val())); } return seen; };
+  await geo(); await p.waitForTimeout(500);
+  let s = await drag(.6, 14); const label = await text();
+  chk(s.some(v => v % 1), 'the thumb moves in whole steps: ' + s); chk(/^\+\d dB$/.test(label), 'label while dragging: ' + label);
+  await p.evaluate(() => { window.__row = document.querySelector('.cfg-row[data-key="dsp_bass"]'); cfgRender(); });
+  chk(await p.evaluate(() => window.__row.isConnected), 'a repaint took the slider from under the finger');
+  await T('touchEnd'); const a = await val(); chk(/^\d+$/.test(a) && a > 3, 'released on a whole value: ' + a);
+  await p.waitForTimeout(60); await drag(.2); await T('touchEnd'); const b = await val();
+  chk(Number(b) > Number(a), 'second drag while the first is saved: ' + a + ' -> ' + b);
+  await p.waitForTimeout(1900); chk(await writes() === a + ',' + b, 'both values saved in order: ' + await writes()); chk(await val() === b, 'value kept after the save');
+  await p.evaluate(() => { _asbScrollAt = Date.now(); }); await drag(-.4); await T('touchEnd'); const d = await val();
+  chk(Number(d) < Number(b), 'a drag right after a scroll jumped back: ' + d); await p.waitForTimeout(1200);
+  const g = await geo(); await T('touchStart', g.l + 4, g.y); await T('touchEnd'); await p.waitForTimeout(80); chk(await val() === d, 'a tap changed the value');
+  await drag(-.3); await T('touchCancel'); chk(await val() === d && await text() === '+' + d + ' dB', 'a cancelled drag keeps the old value: ' + await val());
+  await p.focus(S + ' input'); await p.keyboard.press('ArrowRight'); chk(Number(await val()) === Number(d) + 1, 'keyboard'); await p.waitForTimeout(900);
+  chk((await writes()).split(',').pop() === String(Number(d) + 1), 'keyboard value saved: ' + await writes());
+  chk(!h.errs.length, 'page errors ' + h.errs); await h.close(); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+node "$T/s.js" "$T/rp.js" "$ROOT/webroot" || fail 'touch behaviour'
+echo 'PASS slider touch: smooth, nothing lost while saving or after a scroll, taps and cancels change nothing, keyboard works'
+)
+
 t_webui_back_to_top_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -20573,7 +20623,7 @@ echo 'PASS screenshot UI: capability gate, per-user selection and validated save
 )
 
 t_webui_keystore_fix_runtime() (
-# Infirmary "App refuses to open": the card against the script's own output - no module, a search,
+# Infirmary "Launch fix": the card against the script's own output - no module, a search,
 # the question, the kept setting.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

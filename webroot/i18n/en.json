@@ -4717,7 +4717,7 @@
   "inf_advice_observations": "Observations from the capture",
   "inf_advice_observations_chip": "Observations",
   "lr_zy_zero_explain": "These counters measure optional lifecycle and cold-start requests, separately from process events. Zero can mean the feature is off or no qualifying request was recorded; check the feature states below.",
-  "ksf_title": "App refuses to open",
+  "ksf_title": "Launch fix",
   "ksf_desc": "For banking and other apps that close at once or show a refusal because of the certificate they get from Tricky Store, TEESimulator, AlwaysStrong or OhMyKeymint. ASB opens the app with each setting of that module and keeps the one that works, also after a reboot. Other reasons for a refusal, such as visible root or a revoked keybox, stay.",
   "ksf_tee": "The module considers the phone’s own key storage broken and gives every app a new certificate. Some apps refuse exactly that.",
   "ksf_note": "After a change the app may ask you to sign in again.",

@@ -4906,7 +4906,7 @@
   "inf_advice_observations": "日志中的观察",
   "inf_advice_observations_chip": "观察",
   "lr_zy_zero_explain": "这些计数器统计可选的生命周期和冷启动请求，与进程事件分开。零可能表示功能已关闭或没有记录到符合条件的请求；请查看下方功能状态。",
-  "ksf_title": "应用无法打开",
+  "ksf_title": "启动修复",
   "ksf_desc": "适用于因 Tricky Store、TEESimulator、AlwaysStrong 或 OhMyKeymint 提供的证书而立即关闭或显示拒绝的银行等应用。ASB 会用该模块的每种设置打开应用，并保留有效的那一种，重启后依然有效。其他原因（如 root 可见或 keybox 被吊销）不受影响。",
   "ksf_tee": "模块认为手机自身的密钥存储已损坏，因此给每个应用新证书。有些应用拒绝的正是这一点。",
   "ksf_note": "更改后，应用可能要求重新登录。",

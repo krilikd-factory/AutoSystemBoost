@@ -4906,7 +4906,7 @@
   "inf_advice_observations": "Observations du journal",
   "inf_advice_observations_chip": "Observations",
   "lr_zy_zero_explain": "Ces compteurs mesurent les demandes facultatives de cycle de vie et de démarrage à froid, distinctes des événements de processus. Zéro peut signifier que la fonction est désactivée ou qu’aucune demande pertinente n’a été enregistrée ; vérifiez les états ci-dessous.",
-  "ksf_title": "L’application refuse de s’ouvrir",
+  "ksf_title": "Correctif de lancement",
   "ksf_desc": "Pour les applications bancaires et autres qui se ferment aussitôt ou affichent un refus à cause du certificat fourni par Tricky Store, TEESimulator, AlwaysStrong ou OhMyKeymint. ASB ouvre l’application avec chaque réglage de ce module et garde celui qui fonctionne, même après un redémarrage. Les autres causes, comme un root visible ou une keybox révoquée, demeurent.",
   "ksf_tee": "Le module considère le stockage de clés du téléphone comme défaillant et donne à chaque application un nouveau certificat. Certaines applications refusent précisément cela.",
   "ksf_note": "Après un changement, l’application peut demander une nouvelle connexion.",

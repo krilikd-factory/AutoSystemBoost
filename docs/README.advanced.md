@@ -1168,9 +1168,9 @@ Since dev59 the whole boot sequence lives in `asb_soter_fix.sh boot` (service.sh
 
 Since dev60 the settle after the unlock is 600 s (`ASB_SOTER_SETTLE`). In the owner's dev59 export the boot repair ran about a minute after the unlock, the SOTER server created new keys within three minutes, and fingerprint payment still failed until the manual repair about twelve minutes after boot. One data point: keys created in the first minutes after a reboot appear unusable on that phone, so the boot run now waits about ten minutes; the per-boot record and the log will show whether this helps.
 
-### 🗝️ 11.21. Infirmary: App refuses to open (V67)
+### 🗝️ 11.21. Infirmary: Launch fix (V67)
 
-**Settings → Infirmary → App refuses to open** is for an app that closes at once or shows a refusal because of the attestation certificate a keystore module hands it. `runtime/asb_keystore_fix.sh` supports the enabled module in this order: TEESimulator (`/data/adb/teesim/config.json`), Tricky Store with `config.ini`, Tricky Store and its forks with `target.txt` (Tricky Store OSS, TEESimulator-RS, AlwaysStrong), OhMyKeymint (`injector.toml`, only on or off).
+**Settings → Infirmary → Launch fix** is for an app that closes at once or shows a refusal because of the attestation certificate a keystore module hands it. `runtime/asb_keystore_fix.sh` supports the enabled module in this order: TEESimulator (`/data/adb/teesim/config.json`), Tricky Store with `config.ini`, Tricky Store and its forks with `target.txt` (Tricky Store OSS, TEESimulator-RS, AlwaysStrong), OhMyKeymint (`injector.toml`, only on or off).
 
 | Mode | `target.txt` / `config.ini` | TEESimulator | OhMyKeymint |
 |---|---|---|---|

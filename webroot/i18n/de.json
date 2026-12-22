@@ -4906,7 +4906,7 @@
   "inf_advice_observations": "Beobachtungen aus dem Protokoll",
   "inf_advice_observations_chip": "Beobachtungen",
   "lr_zy_zero_explain": "Diese Zähler erfassen optionale Lebenszyklus- und Kaltstartanfragen getrennt von Prozessereignissen. Null kann bedeuten, dass die Funktion aus ist oder keine passende Anfrage erfasst wurde; siehe Funktionsstatus unten.",
-  "ksf_title": "App öffnet sich nicht",
+  "ksf_title": "Start-Fix",
   "ksf_desc": "Für Banking- und andere Apps, die sich sofort schließen oder den Dienst verweigern, weil ihnen das Zertifikat von Tricky Store, TEESimulator, AlwaysStrong oder OhMyKeymint nicht passt. ASB öffnet die App mit jeder Einstellung dieses Moduls und behält die funktionierende, auch nach einem Neustart. Andere Gründe wie sichtbares Root oder eine gesperrte Keybox bleiben.",
   "ksf_tee": "Das Modul hält den Schlüsselspeicher des Telefons für defekt und gibt jeder App ein neues Zertifikat. Manche Apps lehnen genau das ab.",
   "ksf_note": "Nach einer Änderung verlangt die App eventuell eine neue Anmeldung.",
