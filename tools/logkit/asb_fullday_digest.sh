@@ -1215,7 +1215,7 @@ fi
   }
   END { if (n > 1) printf "wwake\tuni=%d\tmc=%d\tbc=%d\tfw=%d\tcmd=%d\tgap_min=%d\tgap_uni=%d\tgap_mc=%d\tgap_bc=%d\tgap_fw=%d\tact=%s\n",
       s["rxUnicast"], s["rxMulticast"], s["rxBroadcast"], s["totalDriverFwLocalWake"], s["totalCmdEventWake"], gm / 60,
-      b["rxUnicast"], b["rxMulticast"], b["rxBroadcast"], b["totalDriverFwLocalWake"], act == "" ? "-" : act }' "$_DIR/network_trace.txt" 2>/dev/null
+      b["rxUnicast"], b["rxMulticast"], b["rxBroadcast"], b["totalDriverFwLocalWake"], (act == "" ? "-" : act) }' "$_DIR/network_trace.txt" 2>/dev/null
 
 # 14.12: recommendations applied from an earlier report (the WebUI writes them with the rates they
 # were based on); the report compares those rates with this capture's.
