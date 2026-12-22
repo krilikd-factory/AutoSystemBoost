@@ -4228,6 +4228,9 @@ asb_gov_liveness() {
       if [ -s /data/adb/asb/notif_fix ] && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
         MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_notif_fix.sh" reapply >/dev/null 2>&1
       fi
+      if { [ -s /data/adb/asb/keystore_fix/apps ] || [ -s /data/adb/asb/keystore_fix/trial ]; } && [ -f "$MODDIR/runtime/asb_keystore_fix.sh" ]; then
+        MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_keystore_fix.sh" apply >/dev/null 2>&1
+      fi
       # Refresh an explicitly enabled automatic Zygisk allowlist after Package Manager is up.
       # This uses the existing five-minute service pass; it starts no worker and writes nothing
       # when the candidate list is unchanged or Package Manager is not ready.
@@ -4298,6 +4301,9 @@ asb_gov_liveness() {
     fi
     if [ -s /data/adb/asb/notif_fix ] && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
       MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_notif_fix.sh" reapply >/dev/null 2>&1
+    fi
+    if { [ -s /data/adb/asb/keystore_fix/apps ] || [ -s /data/adb/asb/keystore_fix/trial ]; } && [ -f "$MODDIR/runtime/asb_keystore_fix.sh" ]; then
+      MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_keystore_fix.sh" apply >/dev/null 2>&1
     fi
     # Plan E2: close the refresh-rate day once the date has changed. The SurfaceFlinger dump
     # is read only then (about once a day), never on the other passes.

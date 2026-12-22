@@ -186,6 +186,7 @@ One-tap repairs live in **Infirmary** (a button in Config), not among everyday s
 - **SOTER Repair** — for fingerprint payments that fail a device check;
 - **Activities & Services** — review and restore exact component limits;
 - **Screenshot fix** (experimental) — screenshots in apps you select; protected media stays protected;
+- **App refuses to open** — for apps that reject the certificate given by Tricky Store, TEESimulator, AlwaysStrong or OhMyKeymint: tries that module's settings per app and keeps the one that works;
 - **System Fixes** — HeyTap MCS / OPPO Push disable and the DocumentsUI / DSU picker repair;
 - guided fixes for **calls without 3G**, **wireless Android Auto**, **Google features on the Chinese ROM**, **GPS assistance certificates** (experiment) and **Infinite Log recommendations**.
 

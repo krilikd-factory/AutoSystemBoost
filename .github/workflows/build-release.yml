@@ -87,6 +87,7 @@ jobs:
             runtime/asb_pressure_snapshot.sh \
             runtime/asb_soter_fix.sh \
             runtime/asb_screenshot_policy.sh \
+            runtime/asb_keystore_fix.sh \
             runtime/asb_camera_tools.sh \
             runtime/asb_module_desc.sh \
             tools/asb_kernel_uv_coexist.sh \
@@ -263,6 +264,7 @@ jobs:
             "runtime/asb_pressure_snapshot.sh" \
             "runtime/asb_soter_fix.sh" \
             "runtime/asb_screenshot_policy.sh" \
+            "runtime/asb_keystore_fix.sh" \
             "runtime/asb_camera_tools.sh" \
             "runtime/asb_module_desc.sh" \
             src/zygisk/zygisk.hpp \

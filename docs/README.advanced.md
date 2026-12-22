@@ -1168,6 +1168,22 @@ Since dev59 the whole boot sequence lives in `asb_soter_fix.sh boot` (service.sh
 
 Since dev60 the settle after the unlock is 600 s (`ASB_SOTER_SETTLE`). In the owner's dev59 export the boot repair ran about a minute after the unlock, the SOTER server created new keys within three minutes, and fingerprint payment still failed until the manual repair about twelve minutes after boot. One data point: keys created in the first minutes after a reboot appear unusable on that phone, so the boot run now waits about ten minutes; the per-boot record and the log will show whether this helps.
 
+### 🗝️ 11.21. Infirmary: App refuses to open (V67)
+
+**Settings → Infirmary → App refuses to open** is for an app that closes at once or shows a refusal because of the attestation certificate a keystore module hands it. `runtime/asb_keystore_fix.sh` supports the enabled module in this order: TEESimulator (`/data/adb/teesim/config.json`), Tricky Store with `config.ini`, Tricky Store and its forks with `target.txt` (Tricky Store OSS, TEESimulator-RS, AlwaysStrong), OhMyKeymint (`injector.toml`, only on or off).
+
+| Mode | `target.txt` / `config.ini` | TEESimulator | OhMyKeymint |
+|---|---|---|---|
+| own certificate, edited (`edit`) | `package?` | profile `asb_edit`, `patch` | — |
+| new certificate (`gen`) | `package!` | profile `asb_gen`, `generation` | in `scoop` |
+| without the module (`off`) | not in the list | in no profile (impossible with `autoIncludeNewApps`) | not in `scoop` |
+
+A search sets each mode except the current one, stops and opens the app, and watches it for 10 seconds. A main process that dies twice in a row, or a logged crash, counts as a refusal and the next mode follows. Everything else is asked in the card: a running app that shows a refusal screen looks the same to a script. If nothing helps, the original setting is back. The kept choice is checked at boot, every half hour and when the card opens, because some modules rebuild their list; a replaced module gets the same choice in its own format. **Remove** and uninstalling ASB restore the setting the app had before.
+
+With `edit` and `gen`, Tricky Store OSS, TEESimulator-RS and AlwaysStrong also get `[package]` / `all=device_default` in `security_patch.txt`, so the certificate carries the phone's own patch dates. ASB adds it only while `ro.build.version.security_patch` equals the value in `/system/build.prop`, never over the owner's own section, and not for the original Tricky Store, which does not know per-app sections.
+
+The keybox is never opened. Limits: the fix does not hide root and does not repair a revoked keybox; the app may ask to sign in again, because keys made in one mode are not always usable in another. The formats are covered by host fixtures; on a phone the `?` setting with the phone's own dates is confirmed for one banking app with Tricky Store OSS on Android 17, the other modules are not confirmed yet.
+
 ## 🔐 12. Device information, privacy and evidence quality
 
 ### 🕵️ 12.1. Read-only, on-demand collection

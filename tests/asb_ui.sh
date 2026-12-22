@@ -20572,6 +20572,53 @@ JS
 echo 'PASS screenshot UI: capability gate, per-user selection and validated save'
 )
 
+t_webui_keystore_fix_runtime() (
+# Infirmary "App refuses to open": the card against the script's own output - no module, a search,
+# the question, the kept setting.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v node >/dev/null 2>&1 || { echo 'SKIP keystore fix UI: node missing'; return 0; }
+node - "$ROOT/webroot/index.html" "$ROOT/webroot/i18n" <<'JS'
+const fs=require('fs'),vm=require('vm'),h=fs.readFileSync(process.argv[2],'utf8');
+const chk=(v,m)=>{if(!v)throw Error(m)};
+const a=h.indexOf("const KEYSTORE_FIX_SCRIPT"), b=h.indexOf('function cfgRenderScreenshotFixCard(',a), src=h.slice(a,b);
+chk(a>0&&b>a,'card code'); chk(/cfgRenderScreenshotFixCard\(list\);\s+cfgRenderKeystoreFixCard\(list\);/.test(h),'the Infirmary does not draw it');
+const keys=[...new Set([...src.matchAll(/T\('(ksf_\w+)'/g)].map(m=>m[1]))]; chk(keys.length>=20,'keys');
+for(const f of fs.readdirSync(process.argv[3])){const d=JSON.parse(fs.readFileSync(process.argv[3]+'/'+f));for(const k of keys)chk(d[k],f+' '+k);for(const p of['{app}','{n}','{t}'])chk(d.ksf_run.includes(p),f+' '+p);}
+const nodes={};
+function el(tag){const n={tag,children:[],hidden:false,disabled:false,className:'',value:'',setAttribute(){},appendChild(x){this.children.push(x);if(x.id)nodes[x.id]=x;if(tag==='select'&&!this.value)this.value=x.value;},
+  set textContent(v){this.text=String(v);this.children=[];if(tag==='select')this.value='';},get textContent(){return (this.text||'')+this.children.map(c=>c.textContent).join('')},get options(){return this.children}};return n}
+let calls=[],toasts=[],timers=[],state='backend=none modes= dates=0 tee=unknown saved=0\nmodule|\ntrial|none\n',trial='';
+const bp=(()=>{const i=h.indexOf('function bfxParse('),e=h.indexOf('\n}',i);return h.slice(i,e+2)})();
+const ctx={console,MD:'/mod',document:{hidden:false},_el:id=>nodes[id]||null,T:(k,d)=>d,bfxEl:(t,c,x)=>{const n=el(t);n.className=c||'';if(x!=null)n.textContent=x;return n;},cfgCardTint(){},techIcon:()=>'',
+  cfgInfLater(){},shQuote:s=>"'"+s+"'",dozePkgOk:p=>/^[A-Za-z0-9_.]+$/.test(p),dozeKeepLabels:()=>({'com.bank.app':'Bank'}),toast:(m,t)=>toasts.push([m,t]),
+  setTimeout:f=>{timers.push(f);return timers.length},clearTimeout(){},
+  run:async c=>{calls.push(c);if(/ status;/.test(c))return {errno:0,stdout:state+'package:com.bank.app\npackage:com.other.app\n'};if(/ trial$/.test(c))return {errno:0,stdout:trial};return {errno:0,stdout:/ find | no'$|answer 'no'/.test(c)?'status=started\n':'status=saved mode=gen\n'}}};
+vm.createContext(ctx);vm.runInContext(bp+'\n'+src,ctx);
+(async()=>{
+  ctx.cfgRenderKeystoreFixCard(el('div')); await ctx.keystoreFixLoad();
+  chk(nodes.ksfPicker.hidden&&/^No Tricky Store/.test(nodes.ksfChip.textContent),'no module: '+nodes.ksfChip.textContent);
+  state='backend=txt modes=edit,gen,off dates=1 tee=broken saved=0\nmodule|Tricky Store OSS\ntrial|none\n'; await ctx.keystoreFixLoad();
+  chk(!nodes.ksfPicker.hidden&&nodes.ksfChip.textContent==='Tricky Store OSS'&&!nodes.ksfTee.hidden,'module name and TEE note');
+  chk(nodes.ksfApps.options.length===2&&!nodes.ksfFind.disabled&&nodes.ksfTrial.hidden,'picker');
+  nodes.ksfSearch.value='bank';ctx.keystoreFixFilter();chk(nodes.ksfApps.options.length===1,'search by name');
+  let n=calls.length;await ctx.keystoreFixAct('find','a;b');await ctx.keystoreFixAct('answer','maybe');await ctx.keystoreFixAct('rm','com.bank.app');chk(calls.length===n,'unsafe input');
+  state=state.replace('trial|none','trial|run|com.bank.app|edit|3|2|'); await ctx.keystoreFixAct('find','com.bank.app');
+  chk(calls.some(c=>c.endsWith(" find 'com.bank.app'")),'find'); chk(nodes.ksfTrial.textContent.includes('Checking Bank, option 1 of 3')&&nodes.ksfFind.disabled&&timers.length,'run: '+nodes.ksfTrial.textContent);
+  ctx.document.hidden=true;n=calls.length;await timers.pop()();chk(calls.length===n&&timers.length,'a hidden page must not poll');
+  ctx.document.hidden=false;trial='trial|ask|com.bank.app|gen|3|1|edit,\n';await timers.pop()();
+  chk(nodes.ksfTrial.textContent.startsWith('Did Bank open normally?')&&nodes.ksfTrial.children[1].children.length===3&&!timers.length,'ask');
+  state=state.replace(/trial\|.*/,'trial|none').replace('saved=0','saved=1')+'entry|com.bank.app|gen|0\n';
+  await nodes.ksfTrial.children[1].children[0].onclick();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  chk(calls.some(c=>c.endsWith(" answer 'yes'"))&&toasts.length===1,'answer');
+  chk(nodes.ksfTrial.hidden&&nodes.ksfRows.children.length===1&&/^Banknew certificate · not active now/.test(nodes.ksfRows.children[0].children[0].textContent),'row: '+nodes.ksfRows.textContent);
+  state=state.replace('trial|none','trial|none|com.bank.app|off|3|0|edit,gen,off,'); await ctx.keystoreFixLoad();
+  chk(/^No setting helped Bank/.test(nodes.ksfTrial.textContent)&&nodes.ksfTrial.children[1].children.length===1&&!nodes.ksfFind.disabled,'none');
+})().catch(e=>{console.error(e);process.exitCode=1});
+JS
+echo 'PASS keystore fix UI: module gate, search, question and kept setting'
+)
+
 t_webui_infinite_advice_freshness() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

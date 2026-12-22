@@ -63,6 +63,7 @@ jobs:
             runtime/asb_pressure_snapshot.sh \
             runtime/asb_soter_fix.sh \
             runtime/asb_screenshot_policy.sh \
+            runtime/asb_keystore_fix.sh \
             runtime/asb_camera_tools.sh \
             runtime/asb_module_desc.sh \
             tools/asb_kernel_uv_coexist.sh \
@@ -75,8 +76,10 @@ jobs:
           for tool in zip unzip curl file rsync jq; do
             command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
           done
+          # original-awk is Android's awk: t_awk_android_portable parses every awk program with it.
+          command -v original-awk >/dev/null 2>&1 || missing+=(original-awk)
           if [ "${#missing[@]}" -eq 0 ]; then
-            printf 'Runner tools already available: %s\n' 'zip unzip curl file rsync jq'
+            printf 'Runner tools already available: %s\n' 'zip unzip curl file rsync jq original-awk'
             exit 0
           fi
           echo "::warning::Installing missing runner tools: ${missing[*]}"

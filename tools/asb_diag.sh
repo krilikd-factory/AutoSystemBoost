@@ -6438,6 +6438,16 @@ if [ -s "$_nfx_ledger" ] && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
 $_nfx_out
 _NFX_EOF
 fi
+
+# Infirmary "App refuses to open": which keystore module, which setting per app, is it live.
+if [ -f "$MODDIR/runtime/asb_keystore_fix.sh" ]; then
+  _ksx="${ASB_DIAG_KEYSTORE_DIR:-/data/adb/asb/keystore_fix}"
+  if [ -s "$_ksx/apps" ] || [ -s "$_ksx/trial" ]; then
+    NOTE "Keystore module fix (app|mode|live; trial: state|app|mode|total|left|refused):"
+    { MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_keystore_fix.sh" status; MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_keystore_fix.sh" list; } 2>/dev/null \
+      | while IFS= read -r _ksx_l; do [ -n "$_ksx_l" ] && NOTE "  $_ksx_l"; done
+  fi
+fi
 # end notif readback
 
 SEC "8b. INTERFACE / SYSTEM TWEAKS"

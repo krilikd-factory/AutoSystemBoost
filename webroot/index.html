@@ -4621,6 +4621,10 @@ html[dir="rtl"] .bfx-bar > i { transform-origin: right center; }
 .screenshot-fix-card .wl-manual-name { min-width:0; overflow-wrap:anywhere; padding:6px 0; }
 .screenshot-fix-pkg { margin-top:2px; font-size:11px; font-weight:400; line-height:1.3; opacity:.66; }
 .screenshot-fix-pkg:empty { display:none; }
+.keystore-fix-card .screenshot-fix-picker[hidden], .keystore-fix-trial[hidden] { display:none; }
+.keystore-fix-trial { margin:8px 0; padding:9px 10px; border:1px solid rgba(128,160,150,.24); border-radius:12px; }
+.keystore-fix-say { margin-bottom:8px; font-size:13px; line-height:1.4; overflow-wrap:anywhere; }
+.keystore-fix-card .screenshot-fix-selected:empty { display:none; }
 .wl-components-app { margin:8px 0; padding:8px; border:1px solid var(--border); border-radius:14px; }
 .wl-components-app-title { padding:4px 4px 8px; font-weight:700; overflow-wrap:anywhere; color:var(--accent); }
 .lgr-screen-off-starts { margin:12px 0; padding:12px; border:1px solid color-mix(in srgb,var(--accent) 30%,var(--border)); border-radius:15px; background:color-mix(in srgb,var(--accent) 6%,transparent); }
@@ -8806,6 +8810,7 @@ const TECH_ICON_PATHS = {
      server being reset and restarted, not a generic wrench. */
   webcam: '<circle cx="12" cy="9.2" r="5.6"/><circle cx="12" cy="9.2" r="2.1"/><path d="M8.9 14l-1.7 5.6h9.6L15.1 14"/><path d="M5.2 19.6h13.6"/>',
   camera_launch: '<path d="M3.6 8.2h3.1l1.6-2.3h5.5l1.6 2.3h3a1.6 1.6 0 0 1 1.6 1.6v8.3a1.6 1.6 0 0 1-1.6 1.6H3.6A1.6 1.6 0 0 1 2 18.1V9.8a1.6 1.6 0 0 1 1.6-1.6z"/><path d="M12.8 10.2l-2.4 3.5h3.2l-2.3 3.7"/>',
+  keystore_fix: '<rect x="3" y="4" width="11" height="16" rx="2.4"/><path d="M7 16.8h3"/><circle cx="16.6" cy="10.4" r="2.7"/><path d="M16.6 13.1v6.2M16.6 16.4h2.6"/>',
   soter_fix: '<path d="M6.2 9.5a6 6 0 0 1 11.6 0"/><path d="M8.3 19.5c-.9-1.6-1.3-3.3-1.3-5.2a5 5 0 0 1 10 0v1"/><path d="M12 14.2v1.6c0 1.6.4 3 1.2 4.2"/><path d="M9.6 13.8a2.4 2.4 0 0 1 4.8 0"/><path d="M16.5 18.2a2.6 2.6 0 1 0 2.4-2.9"/><path d="M19.5 13.6v1.9h-1.9"/>',
   /* mmfeed: a telemetry bar-chart struck through - the feedback collector being shut
      off. Not an eye: this kills event reporting and dumps, not visibility. */
@@ -16136,6 +16141,134 @@ async function cnGmsToggle() {
   else toast(T('nf_failed', 'Could not apply the fix'), 'bad');
   await cnGmsLoad();
 }
+/* Infirmary: an app that refuses to open because of the certificate a keystore module (Tricky
+ * Store and its forks, TEESimulator, OhMyKeymint) hands it. runtime/asb_keystore_fix.sh tries the
+ * module's modes one by one and opens the app; what only the owner can see, the card asks. */
+const KEYSTORE_FIX_SCRIPT = MD + '/runtime/asb_keystore_fix.sh';
+let _ksf = { busy:false, seq:0, apps:[], saved:new Set(), labels:{}, trial:null, timer:0, ready:false };
+function cfgRenderKeystoreFixCard(list) {
+  const card = bfxEl('div', 'cfg-row bfx-card screenshot-fix-card keystore-fix-card'); card.id = 'keystoreFixCard'; cfgCardTint(card);
+  const head = bfxEl('div', 'bfx-head');
+  const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('keystore_fix'); head.appendChild(em);
+  const titles = bfxEl('div', 'bfx-titles');
+  titles.appendChild(bfxEl('div', 'bfx-title', T('ksf_title', 'App refuses to open')));
+  const chip = bfxEl('span', 'bfx-chip is-wait', T('screenshot_fix_checking', 'Checking…')); chip.id = 'ksfChip'; chip.setAttribute('aria-live', 'polite'); titles.appendChild(chip);
+  head.appendChild(titles); card.appendChild(head);
+  const picker = bfxEl('div', 'screenshot-fix-picker'); picker.id = 'ksfPicker'; picker.hidden = true;
+  const search = bfxEl('input', 'screenshot-fix-search'); search.type = 'search'; search.id = 'ksfSearch';
+  search.placeholder = T('screenshot_fix_search', 'Search apps'); search.setAttribute('aria-label', search.placeholder);
+  search.oninput = keystoreFixFilter; picker.appendChild(search);
+  const select = bfxEl('select', 'bfx-btn bfx-secondary'); select.id = 'ksfApps'; select.disabled = true;
+  select.setAttribute('aria-label', T('screenshot_fix_choose', 'Choose an app')); picker.appendChild(select);
+  const go = bfxEl('button', 'bfx-btn bfx-primary screenshot-fix-icon', '▶'); go.type = 'button'; go.id = 'ksfFind'; go.disabled = true;
+  go.title = T('ksf_find', 'Find a working setting'); go.setAttribute('aria-label', go.title);
+  go.onclick = function () { keystoreFixAct('find', select.value); }; picker.appendChild(go);
+  const refresh = bfxEl('button', 'bfx-btn bfx-secondary screenshot-fix-icon', '↻'); refresh.type = 'button';
+  refresh.title = T('dev_refresh', 'Refresh'); refresh.setAttribute('aria-label', refresh.title);
+  refresh.onclick = function () { keystoreFixLoad(); }; picker.appendChild(refresh);
+  card.appendChild(picker);
+  const trial = bfxEl('div', 'keystore-fix-trial'); trial.id = 'ksfTrial'; trial.hidden = true; trial.setAttribute('aria-live', 'polite'); card.appendChild(trial);
+  const rows = bfxEl('div', 'junk-cats screenshot-fix-selected'); rows.id = 'ksfRows'; card.appendChild(rows);
+  const more = bfxEl('details', 'screenshot-fix-more asb-disclosure');
+  more.appendChild(bfxEl('summary', '', T('kernel_more_show', 'Details')));
+  more.appendChild(bfxEl('div', 'bfx-desc', T('ksf_desc', 'For banking and other apps that close at once or show a refusal because of the certificate they get from Tricky Store, TEESimulator, AlwaysStrong or OhMyKeymint. ASB opens the app with each setting of that module and keeps the one that works, also after a reboot. Other reasons for a refusal, such as visible root or a revoked keybox, stay.')));
+  const tee = bfxEl('div', 'bfx-note', T('ksf_tee', 'The module considers the phone’s own key storage broken and gives every app a new certificate. Some apps refuse exactly that.')); tee.id = 'ksfTee'; tee.hidden = true; more.appendChild(tee);
+  more.appendChild(bfxEl('div', 'bfx-note', T('ksf_note', 'After a change the app may ask you to sign in again.')));
+  card.appendChild(more);
+  list.appendChild(card); cfgInfLater('keystorefix', keystoreFixLoad);
+}
+function keystoreFixApp(pkg) { return _ksf.labels[pkg] || pkg; }
+function keystoreFixMode(mode) {
+  if (mode === 'edit') return T('ksf_m_edit', 'own certificate, edited');
+  if (mode === 'gen') return T('ksf_m_gen', 'new certificate');
+  return T('ksf_m_off', 'without the module');
+}
+async function keystoreFixLoad() {
+  const card = _el('keystoreFixCard'); if (!card || _ksf.busy) return;
+  const seq = ++_ksf.seq, s = shQuote(KEYSTORE_FIX_SCRIPT);
+  let r; try { r = await run('sh ' + s + ' apply >/dev/null 2>&1; sh ' + s + ' status; sh ' + s + ' list; pm list packages -3 --user 0 2>/dev/null'); } catch (e) { r = null; }
+  if (seq !== _ksf.seq || _el('keystoreFixCard') !== card) return;
+  const out = String(r && r.stdout || ''), st = bfxParse(out.split('\n')[0]), chip = _el('ksfChip'), rows = _el('ksfRows');
+  const mod = (/^module\|(.*)$/m.exec(out) || [])[1] || '';
+  _ksf.ready = /^(txt|ini|json|toml)$/.test(st.backend || '');
+  chip.className = 'bfx-chip ' + (_ksf.ready ? 'is-ready' : 'is-off');
+  chip.textContent = _ksf.ready ? (mod || 'Tricky Store') : T('ksf_no_module', 'No Tricky Store or similar module');
+  _el('ksfTee').hidden = st.tee !== 'broken';
+  _el('ksfPicker').hidden = !_ksf.ready;
+  const pkgs = Array.from(new Set((out.match(/^package:.+$/gm) || []).map(function (x) { return x.slice(8).trim(); }).filter(function (x) { return dozePkgOk(x); }))).sort();
+  _ksf.labels = dozeKeepLabels(pkgs);
+  _ksf.apps = pkgs; _ksf.saved = new Set(); rows.textContent = '';
+  out.split('\n').forEach(function (line) {
+    const m = /^entry\|([A-Za-z0-9_.]+)\|(edit|gen|off)\|([01])$/.exec(line.trim()); if (!m) return;
+    _ksf.saved.add(m[1]);
+    const row = bfxEl('div', 'wl-manual-row screenshot-fix-row'), text = bfxEl('div', 'wl-manual-name'); row.appendChild(text);
+    text.appendChild(bfxEl('div', 'screenshot-fix-name', keystoreFixApp(m[1])));
+    text.appendChild(bfxEl('div', 'screenshot-fix-pkg', keystoreFixMode(m[2]) + (m[3] === '1' ? '' : ' · ' + T('ksf_not_live', 'not active now'))));
+    const remove = bfxEl('button', 'wl-manual-action is-restore', T('screenshot_fix_remove', 'Remove')); remove.type = 'button';
+    remove.onclick = function () { keystoreFixAct('remove', m[1]); }; row.appendChild(remove); rows.appendChild(row);
+  });
+  keystoreFixTrial(out);
+}
+function keystoreFixTrial(out) {
+  const m = /^trial\|([a-z]+)(?:\|([A-Za-z0-9_.]+)\|([a-z]*)\|(\d+)\|(\d+)\|)?/m.exec(out), box = _el('ksfTrial');
+  if (!box) return;
+  const state = m && m[2] ? m[1] : '';
+  const key = state + '|' + (m ? m.slice(2).join('|') : '');
+  if (_ksf.trial !== key || !state) {
+    _ksf.trial = key; box.textContent = ''; box.hidden = !state;
+    if (state) {
+      const app = keystoreFixApp(m[2]), step = Math.max(1, Number(m[4]) - Number(m[5]));
+      const say = state === 'run' ? T('ksf_run', 'Checking {app}, option {n} of {t}. The app opens by itself, do not close it.')
+        : state === 'ask' ? T('ksf_ask', 'Did {app} open normally?')
+        : state === 'none' ? T('ksf_none', 'No setting helped {app}. Everything is back as it was, so the reason is something else.')
+        : T('ksf_stopped', 'The check of {app} was interrupted. Cancel brings its setting back.');
+      box.appendChild(bfxEl('div', 'keystore-fix-say', say.replace('{app}', function () { return app; }).replace('{n}', step).replace('{t}', m[4])));
+      const act = bfxEl('div', 'bfx-actions');
+      const button = function (label, cls, verb, arg) { const b = bfxEl('button', 'bfx-btn ' + cls, label); b.type = 'button'; b.onclick = function () { keystoreFixAct(verb, arg); }; act.appendChild(b); };
+      if (state === 'ask') { button(T('ksf_yes', 'Yes, keep it'), 'bfx-primary', 'answer', 'yes'); button(T('ksf_no', 'No, try the next one'), 'bfx-secondary', 'answer', 'no'); }
+      button(state === 'none' ? T('ksf_close', 'Close') : T('ksf_cancel', 'Cancel'), 'bfx-secondary', 'cancel', '');
+      box.appendChild(act);
+    }
+  }
+  keystoreFixFilter();
+  if (_ksf.timer) { clearTimeout(_ksf.timer); _ksf.timer = 0; }
+  /* Only while a check runs: the app is in front meanwhile, so a hidden page asks nothing. */
+  if (state === 'run') _ksf.timer = setTimeout(keystoreFixPoll, 2000);
+}
+async function keystoreFixPoll() {
+  _ksf.timer = 0;
+  if (!_el('keystoreFixCard') || _ksf.busy) return;
+  if (document.hidden) { _ksf.timer = setTimeout(keystoreFixPoll, 2000); return; }
+  const seq = _ksf.seq; let r; try { r = await run('sh ' + shQuote(KEYSTORE_FIX_SCRIPT) + ' trial'); } catch (e) { r = null; }
+  if (seq !== _ksf.seq || _ksf.busy) return;
+  if (!r || r.errno !== 0) { _ksf.timer = setTimeout(keystoreFixPoll, 2000); return; }
+  keystoreFixTrial(String(r.stdout || ''));
+}
+function keystoreFixFilter() {
+  const search = _el('ksfSearch'), select = _el('ksfApps'), go = _el('ksfFind'); if (!search || !select || !go) return;
+  const term = String(search.value || '').trim().toLocaleLowerCase(), previous = select.value;
+  select.textContent = '';
+  _ksf.apps.forEach(function (p) {
+    const label = keystoreFixApp(p);
+    if (term && (label + ' ' + p).toLocaleLowerCase().indexOf(term) < 0) return;
+    const opt = bfxEl('option', '', label === p ? p : label + ' · ' + p); opt.value = p; select.appendChild(opt);
+  });
+  if (Array.from(select.options).some(function (o) { return o.value === previous; })) select.value = previous;
+  const running = /^(run|ask|stopped)\|/.test(_ksf.trial || '');
+  select.disabled = go.disabled = !_ksf.ready || running || _ksf.busy || !select.options.length;
+}
+async function keystoreFixAct(verb, arg) {
+  if (_ksf.busy || !/^(find|remove|answer|cancel)$/.test(verb)) return;
+  if (verb === 'answer' ? !/^(yes|no)$/.test(arg) : verb !== 'cancel' && !dozePkgOk(arg)) return;
+  _ksf.busy = true; ++_ksf.seq; keystoreFixFilter();
+  let r; try { r = await run('sh ' + shQuote(KEYSTORE_FIX_SCRIPT) + ' ' + verb + (arg ? ' ' + shQuote(arg) : '')); } catch (e) { r = null; }
+  _ksf.busy = false;
+  const o = String(r && r.stdout || '');
+  if (!r || r.errno !== 0 || !/^status=/m.test(o)) toast(T('ksf_error', 'Could not change the setting'), 'bad');
+  else if (/^status=saved/m.test(o)) toast(T('ksf_saved', 'Setting saved'), 'asb');
+  else if (/^status=removed/m.test(o)) toast(T('ksf_removed', 'The original setting is back'), 'asb');
+  await keystoreFixLoad();
+}
 function cfgRenderScreenshotFixCard(list) {
   /* V66 test38: half the height. Search, app list, add (+) and refresh share one row (the
    * buttons keep their full names as label/tooltip), description and notes fold under "Details". A chosen
@@ -19264,6 +19397,7 @@ function cfgRenderGroup(list, groupId) {
     else if (section.card === 'systemfixes') {
       cfgRenderComponentManagerCard(list);
       cfgRenderScreenshotFixCard(list);
+      cfgRenderKeystoreFixCard(list);
       cfgRenderSoterFixCard(list);
       cfgRenderCallsHint(list);
       cfgRenderGnssXtraCard(list);
@@ -22951,6 +23085,7 @@ function cfgRenderSearch(list) {
 const CFG_SEARCH_CARDS = [
   { id:'componentManagerCard', group:'infirmary', title:['cmp_card_title', 'Activities & Services'], words:'activity activities service services component компонент активност сервис' },
   { id:'screenshotFixCard', group:'infirmary', title:['screenshot_fix_title', 'Screenshot fix'], words:'screenshot screen capture скриншот скрин экрана' },
+  { id:'keystoreFixCard', group:'infirmary', title:['ksf_title', 'App refuses to open'], words:'tricky store teesimulator keymint keybox bank certificate банк приложение не открывается сертификат' },
   { id:'bfxCard', group:'infirmary', title:['bfx_title', 'Battery Fix'], words:'battery fix батаре' },
   { id:'soterCard', group:'infirmary', title:['soter_title', 'SOTER Repair'], words:'soter fingerprint отпечат' },
   { id:'junkCard', group:'infirmary', title:['junk_title', 'Junk Cleanup'], words:'junk cache clean мусор шлак очист' }

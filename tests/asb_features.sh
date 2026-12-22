@@ -23416,7 +23416,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'touch "$T/gate"; rm -rf "$T"' EXIT
 fail=0; f() { echo "FAIL uninstall defer: $*" >&2; fail=1; }
-HELPERS="asb_battery_saver asb_ui_scale asb_private_dns asb_own_tweaks asb_charge_extra asb_display_ui_apply asb_wifi_ps asb_app_card asb_vendor_cap asb_zygisk_guard asb_zygisk_aot asb_lsposed_lite asb_smart_authority asb_smart7 asb_notif_fix asb_touch_rate asb_calls_2g asb_aa_wifi"
+HELPERS="asb_battery_saver asb_ui_scale asb_private_dns asb_own_tweaks asb_charge_extra asb_display_ui_apply asb_wifi_ps asb_app_card asb_vendor_cap asb_zygisk_guard asb_zygisk_aot asb_lsposed_lite asb_smart_authority asb_smart7 asb_notif_fix asb_keystore_fix asb_touch_rate asb_calls_2g asb_aa_wifi"
 grep -q '^_asb_fw_helpers() {' "$ROOT/uninstall.sh" || f "no single helper list"
 [ "$(grep -c '^ *_asb_fw_helpers$' "$ROOT/uninstall.sh")" -ge 2 ] || f "both paths must call the one helper list"
 grep -q ': >' "$ROOT/uninstall.sh" && f "uses ': >'"
@@ -23433,6 +23433,7 @@ scenario() {
   echo 1 > "$S/data/adb/asb/battery_saver.ledger"; echo 420 > "$S/data/adb/asb/ui_scale.orig"
   echo x > "$S/data/adb/asb/app_card/com.example.sleep"; echo 1 > "$S/data/adb/asb/notif_fix"
   echo 1 > "$S/data/adb/asb/calls_2g.save"; echo 1 > "$S/data/adb/asb/touch_rate.save"
+  mkdir -p "$S/data/adb/asb/keystore_fix"; echo x > "$S/data/adb/asb/keystore_fix/apps"
   mkdir -p "$S/data/adb/asb/smart_auth" "$S/data/adb/asb/aa_wifi"
   echo 0 > "$S/boot"
   printf '#!/bin/sh\n[ "$1" = sys.boot_completed ] && cat "%s/boot"\nexit 0\n' "$S" > "$S/bin/getprop"
@@ -24318,6 +24319,162 @@ r="$(PATH="$T/bin:$PATH" FAKE_OPLUS=V17 FAKE_MAN=OPPO sh "$C" oplus)"; [ "$r" = 
 r="$(PATH="$T/bin:$PATH" FAKE_MAN=Google sh "$C" oplus)"; [ "$r" = 'absent|not_coloros' ] || fail "pixel: $r"
 grep -q '^coloros_feel|feel_gesture_mistouch,feel_game_memc,feel_dc_dimming|feel|cmd:asb_capabilities.sh oplus|' "$ROOT/runtime/asb_tweak_passport.tsv" || fail 'coloros passport row'
 echo "PASS capabilities telephony: modem from telephony feature files (noril wins), tablet hides mobile settings via the passport, manifest names form factor and ROM family, ColorOS-only cards hidden off ColorOS"
+)
+
+t_keystore_fix() (
+# Infirmary: an app that refuses to open because of the keystore module's certificate. The real
+# script against every config format; a stub phone where the app dies in every mode but one.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+S="$ROOT/runtime/asb_keystore_fix.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+bad=0; f() { echo "FAIL keystore fix [${AWKN:-}]: $*" >&2; bad=1; }
+[ -x "$S" ] || f 'lost its executable mode'
+grep -nE 'keybox\.xml|: >' "$S" && f 'must not touch the keybox / no ": >"'
+for _wf in build-test build-release; do grep -Fq '"runtime/asb_keystore_fix.sh"' "$ROOT/.github/workflows/$_wf.yml" || f "$_wf does not require it"; done
+[ "$(grep -c 'asb_keystore_fix.sh" apply' "$ROOT/service.sh")" -ge 2 ] || f 'no boot and periodic re-apply'
+grep -q 'asb_keystore_fix.sh" restore-all' "$ROOT/uninstall.sh" || f 'uninstall does not restore'
+mkdir -p "$T/bin"
+cat > "$T/bin/getprop" <<'E'
+#!/bin/sh
+[ "$1" = ro.build.version.security_patch ] && cat "$P/patch"
+E
+cat > "$T/bin/pidof" <<'E'
+#!/bin/sh
+n=$(cat "$P/looks" 2>/dev/null || echo 0); echo $((n+1)) > "$P/looks"
+m="$(sh "$S0" _mode "$1" 2>/dev/null)"
+[ "$(cat "$P/started" 2>/dev/null)" = "$1" ] || exit 1
+[ "$(cat "$P/good")" = never_seen ] && exit 1
+[ "$(cat "$P/good")" = "$m" ] && exit 0
+[ $n -lt 1 ]
+E
+cat > "$T/bin/am" <<'E'
+#!/bin/sh
+echo "am $*" >> "$P/calls"
+case "$1" in start) echo com.bank.app > "$P/started"; echo 0 > "$P/looks";; force-stop) echo - > "$P/started";; esac
+E
+printf '#!/bin/sh\ncase "$*" in *resolve-activity*) echo com.bank.app/.Main;; "package path com.none.app") exit 1;; "package path"*) echo package:/x;; esac\n' > "$T/bin/cmd"
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/pm"
+printf '#!/bin/sh\ncat "$P/log" 2>/dev/null\n' > "$T/bin/logcat"
+printf '#!/bin/sh\n/bin/sleep 0.01\n' > "$T/bin/sleep"
+chmod +x "$T/bin/"*
+# _mode: what the stub app would meet - the module config read by the script itself.
+sed 's/^case "${1:-status}" in$/&\n  _mode) detect; current "$2" ;;/' "$S" > "$T/kf.sh"; export S0="$T/kf.sh"
+grep -q '_mode) detect' "$T/kf.sh" || f 'test hook'
+k() { sh "$T/kf.sh" "$@"; }
+phone() {   # name module-id module-name
+  P="$T/$AWKN-$1"; export P; mkdir -p "$P/adb/modules/$2" "$P/adb/tricky_store" "$P/adb/teesim" "$P/omk"
+  printf 'id=%s\nname=%s\n' "$2" "$3" > "$P/adb/modules/$2/module.prop"
+  echo 2026-12-01 > "$P/patch"; echo ro.build.version.security_patch=2026-12-01 > "$P/build.prop"; echo boot-1 | tr -cd 'a-f0-9-' > "$P/boot"; echo 1 >> "$P/boot"
+  export MODDIR="$ROOT" ASB_KF_STATE_DIR="$P/state" ASB_KF_ADB="$P/adb" ASB_KF_OMK="$P/omk" ASB_KF_BOOT_ID="$P/boot" ASB_KF_SYSPROP="$P/build.prop" ASB_KF_WATCH=4 ASB_KF_SETTLE=0
+}
+settle() { _w=0; while k trial | grep -q '^trial|run' && [ $_w -lt 200 ]; do /bin/sleep 0.05; _w=$((_w+1)); done; k trial; }
+suite() {
+A=com.bank.app
+phone txt tricky_store 'Tricky Store OSS'; TG="$P/adb/tricky_store/target.txt"; SPF="$P/adb/tricky_store/security_patch.txt"
+printf '# list\ncom.android.vending!\n%s\ncom.bank.app2\n[other.xml]\ncom.x?\n' "$A" > "$TG"; printf 'system=no\nboot=no' > "$SPF"; cp "$TG" "$P/t0"
+echo teeBroken=true > "$P/adb/tricky_store/tee_status"
+k status | grep -q '^backend=txt modes=edit,gen,off dates=1 tee=broken saved=0$' || f "txt status: $(k status)"
+echo gen > "$P/good"
+k find "$A" | grep -q status=started || f 'find did not start'
+r="$(settle)"; [ "$r" = "trial|ask|$A|gen|3|1|edit," ] || f "txt trial: $r"
+k find "$A" | grep -q error=trial_running || f 'second trial while asking'
+k answer yes | grep -q 'status=saved mode=gen' || f 'answer yes'
+grep -qx "$A!" "$TG" && [ "$(grep -c bank.app "$TG")" = 2 ] && grep -qx com.bank.app2 "$TG" || f "txt target: $(cat "$TG")"
+[ "$(tail -n 2 "$SPF" | tr '\n' ' ')" = "[$A] all=device_default " ] && [ "$(sed -n 2p "$SPF")" = boot=no ] || f "dates: $(cat "$SPF")"
+[ "$(k list)" = "entry|$A|gen|1" ] || f "list: $(k list)"
+# The module rebuilt its list, then lost the line completely: the half-hour pass puts it back.
+cp "$P/t0" "$TG"; k list | grep -q '|0$' || f 'a lost setting is reported live'; k apply | grep -q changed=1 || f apply
+grep -qx "$A!" "$TG" || f 'apply after a rebuild'
+printf 'com.x\n' > "$TG"; k apply >/dev/null; [ "$(head -n 1 "$TG")" = "$A!" ] || f 'apply after a loss'
+k apply | grep -q changed=0 || f 'idle apply writes'
+cp "$P/t0" "$TG"; k apply >/dev/null; k remove "$A" | grep -q status=removed || f remove
+cmp -s "$TG" "$P/t0" && [ "$(tr '\n' ' ' < "$SPF")" = 'system=no boot=no ' ] && [ -z "$(k list)" ] || f "remove is not exact: $(cat "$TG" "$SPF")"
+# An app in another keybox section stays in it through "off".
+k set com.x off >/dev/null; [ "$(k _mode com.x)" = off ] || f 'off reads back'; k remove com.x >/dev/null; cmp -s "$TG" "$P/t0" || f 'section order'
+# Nothing helps: everything goes back.
+echo nothing > "$P/good"; k find "$A" >/dev/null; r="$(settle)"
+[ "$r" = "trial|none|$A|off|3|0|edit,gen,off," ] || f "none: $r"
+cmp -s "$TG" "$P/t0" && ! grep -q bank "$SPF" || f 'a failed search left traces'
+# The app is open but says no: the owner's "no" moves on; cancel gives everything back.
+echo edit > "$P/good"; k find "$A" >/dev/null; settle | grep -q '|ask|.*|edit|' || f 'edit not asked'
+k answer no >/dev/null; settle | grep -q '|none|' || f "after no: $(k trial)"
+echo off > "$P/good"; k find "$A" >/dev/null; settle | grep -q '|ask|.*|off|' || f off; grep -qx "$A" "$TG" && f 'off left the app listed'
+k cancel >/dev/null; cmp -s "$TG" "$P/t0" || f 'cancel is not exact'
+# An app whose main process never shows: ask, never guess. A logged crash is a refusal.
+echo never_seen > "$P/good"; k find "$A" >/dev/null; settle | grep -q '|ask|.*|edit|3|2||*$' || f "unseen: $(k trial)"
+# A reboot in the middle of a search ends it.
+echo 2-2 > "$P/boot"; k apply >/dev/null; [ "$(k trial)" = 'trial|none' ] && cmp -s "$TG" "$P/t0" || f 'reboot inside a search'
+echo "I am_crash: [1,0,$A,5,com.x.GuardException]" > "$P/log"; k find "$A" >/dev/null; settle | grep -q '|none|.*edit,gen,off,' || f "crash: $(k trial)"
+# Dates only while the system tells its real one; never over the owner's own section.
+echo 2026-05-01 > "$P/patch"; k set "$A" edit >/dev/null; grep -q bank "$SPF" && f 'dates under a changed property'; k remove "$A" >/dev/null
+echo 2026-12-01 > "$P/patch"; printf '[%s]\nall=no\n' "$A" > "$SPF"; k set "$A" edit >/dev/null; k remove "$A" >/dev/null
+[ "$(tr '\n' ' ' < "$SPF")" = "[$A] all=no " ] || f 'the owner section was changed'
+k set "$A" edit >/dev/null; k set "$A" gen >/dev/null; k restore-all >/dev/null; cmp -s "$TG" "$P/t0" || f 'restore-all'
+k set 'a;b' gen | grep -q error || f 'unsafe name'; k set com.google.android.gms gen | grep -q error || f protected; k set com.none.app gen | grep -q error=package || f absent
+# The closed Tricky Store has no per-app dates.
+phone closed tricky_store 'Tricky Store'; printf '%s\n' "$A" > "$P/adb/tricky_store/target.txt"; k set "$A" edit >/dev/null
+grep -qx "$A?" "$P/adb/tricky_store/target.txt" && [ ! -e "$P/adb/tricky_store/security_patch.txt" ] || f 'closed Tricky Store'
+# config.ini
+phone ini tricky_store 'Tricky Store'; I="$P/adb/tricky_store/config.ini"
+printf '; c\n[default_policy]\nos_patch=202612\n[target]\ncom.x!\n%s ; mine\n[extra]\n%s=1\n' "$A" "$A" > "$I"
+k status | grep -q '^backend=ini' || f 'ini status'; k set "$A" gen >/dev/null
+[ "$(sed -n 5,7p "$I" | tr '\n' ' ')" = "com.x! $A! [extra] " ] && grep -qx "$A=1" "$I" || f "ini: $(cat "$I")"
+k remove "$A" >/dev/null; grep -qx "$A" "$I" || f 'ini remove'
+k set com.new.app edit >/dev/null; [ "$(sed -n 5p "$I")" = 'com.new.app?' ] || f 'ini add'; k remove com.new.app >/dev/null; grep -q com.new "$I" && f 'ini add undo'
+# OhMyKeymint
+phone toml oh_my_keymint OhMyKeymint; O="$P/omk/injector.toml"
+printf 'version = 1\nscoop = [\n  # note "com.no"\n  "com.x", "%s",\n]\n\n[filter]\ndeny_packages = []\n' "$A" > "$O"
+k status | grep -q '^backend=toml modes=gen,off' || f 'toml status'; k set "$A" edit | grep -q mode_unsupported || f 'toml edit'
+k set "$A" off >/dev/null; grep -q "$A" "$O" && f 'toml off'; grep -q '"com.x",' "$O" && grep -q '# note' "$O" && grep -q '^deny_packages = \[\]$' "$O" || f "toml: $(cat "$O")"
+k remove "$A" >/dev/null; grep -q "\"$A\"," "$O" || f 'toml remove'
+# TEESimulator
+phone json teesim TEESimulator; J="$P/adb/teesim/config.json"
+cat > "$J" <<E
+{ // note
+  "version": 1, "future": {"a":[1,2,{"b":null}]},
+  "profiles": {
+    "default": { "keybox": "keybox.xml", "mode": "patch",
+      "patchLevel": { "system": "", "vendor": "YYYY-MM-05" }, "brand": "a\\"b, [c]", "applyProperties": true,
+      "apps": ["com.google.android.gms", "$A", "$A@10"] },
+    "work": { "keybox": "w.xml", "mode": "generation", "apps": [ "uid:10123" ] }
+  }
+}
+E
+cp "$J" "$P/j0"; k status | grep -q '^backend=json modes=edit,gen,off' || f 'json status'
+k set "$A" gen >/dev/null
+js() { python3 -I - "$J" "$P/j0" "$1" <<'Y' || f "json $1: $(cat "$J")"
+import json,re,sys
+n=json.load(open(sys.argv[1])); o=json.loads(re.sub(r'// note','',open(sys.argv[2]).read())); A='com.bank.app'
+if sys.argv[3]=='gen':
+    g=n['profiles'].pop('asb_gen'); d=o['profiles']['default']
+    assert g['apps']==[A,A+'@10'] and g['mode']=='generation' and g['brand']=='a"b, [c]' and g['patchLevel']==d['patchLevel'] and 'applyProperties' not in g
+    d['apps']=['com.google.android.gms']
+if sys.argv[3]=='off': o['profiles']['default']['apps']=['com.google.android.gms']
+assert n==o,(n,o)
+Y
+}
+js gen; [ "$(k list)" = "entry|$A|gen|1" ] || f 'json list'
+k set "$A" off >/dev/null; js off; k remove "$A" >/dev/null; [ "$(k _mode "$A")" = edit ] || f 'json remove'
+printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","autoIncludeNewApps":true,"apps":[]}}}' > "$J"
+k set "$A" off | grep -q write_failed || f 'json off under auto-include'; k set "$A" gen >/dev/null; [ "$(k _mode "$A")" = gen ] || f 'json auto'
+k remove "$A" >/dev/null; grep -q bank "$J" && f 'json auto remove'
+printf '{"version":1,"profiles":{"default":{' > "$J"; cp "$J" "$P/j1"; k set "$A" gen | grep -q error || f 'broken json accepted'; cmp -s "$J" "$P/j1" || f 'broken json rewritten'
+# The owner replaces the module: the saved choice follows to the new one.
+phone swap tricky_store AlwaysStrong; printf '%s\n' "$A" > "$P/adb/tricky_store/target.txt"; k set "$A" edit >/dev/null
+printf '{"version":1,"profiles":{"default":{"keybox":"k.xml","mode":"generation","apps":["com.x"]}}}' > "$P/adb/teesim/config.json"
+mkdir -p "$P/adb/modules/teesim"; k apply | grep -q changed=1 || f swap; [ "$(k _mode "$A")" = edit ] || f 'swap mode'; k remove "$A" >/dev/null; [ "$(k _mode "$A")" = gen ] || f 'swap remove'
+phone none x X; k status | grep -q '^backend=none' || f none; k apply; k restore-all
+}
+for AWKN in mawk original-awk busybox; do
+  command -v "$AWKN" >/dev/null 2>&1 || continue
+  mkdir -p "$T/$AWKN"; b="$(command -v "$AWKN")"; [ "$AWKN" = busybox ] && b="$b awk"
+  printf '#!/bin/sh\nexec %s "$@"\n' "$b" > "$T/$AWKN/awk"; chmod +x "$T/$AWKN/awk"
+  ( PATH="$T/$AWKN:$T/bin:$PATH"; export PATH; suite; exit $bad ) & pids="${pids:-} $!"
+done
+for _p in ${pids:-}; do wait "$_p" || bad=1; done
+[ $bad = 0 ] || exit 1
+echo 'PASS keystore fix: four formats, search, undo, re-apply and module change'
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

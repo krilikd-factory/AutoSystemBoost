@@ -76,6 +76,9 @@ _asb_fw_helpers() {
   if { [ -f /data/adb/asb/notif_fix ] || [ -f /data/adb/asb/notif_push_fix ]; } && [ -f "$MODDIR/runtime/asb_notif_fix.sh" ]; then
     MODDIR="$MODDIR" ASB_NF_UNINSTALL=1 sh "$MODDIR/runtime/asb_notif_fix.sh" restore-all >/dev/null 2>&1
   fi
+  if { [ -s /data/adb/asb/keystore_fix/apps ] || [ -s /data/adb/asb/keystore_fix/trial ]; } && [ -f "$MODDIR/runtime/asb_keystore_fix.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_keystore_fix.sh" restore-all >/dev/null 2>&1
+  fi
   if [ -s /data/adb/asb/touch_rate.save ] && [ -f "$MODDIR/runtime/asb_touch_rate.sh" ]; then
     MODDIR="$MODDIR" sh "$MODDIR/runtime/asb_touch_rate.sh" restore >/dev/null 2>&1
   fi
