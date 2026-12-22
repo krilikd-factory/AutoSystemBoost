@@ -996,7 +996,11 @@ int main(){
   assert(zval(s,"exits_pidfd")+zval(s,"exits_peer")-peer0==4 && zval(s,"observe_untracked")==0);
   close(lfd); unlink(g_comp_path.c_str());
   // The long-lived companion parsed one unchanged inode once, not once per frame/exit.
-  assert(zval(s,"policy_reads")==policy_reads0+1 && zval(s,"policy_cache_hits")>=policy_hits0+10);
+  // Lookups besides that read: four SPAWNs, b's START and close, and two to four exit passes (exits
+  // that come together share one). V67-test6: the close after a one-shot SPAWN is no longer one
+  // (it was: 13 or 14 lookups).
+  assert(zval(s,"policy_reads")==policy_reads0+1);
+  { const long hits=zval(s,"policy_cache_hits")-policy_hits0; assert(hits>=8 && hits<=11); }
   // No policy: the companion ignores late one-shot frames instead of acting on stale state.
   unlink(ASB_ZYGISK_POLICY_ABS); companion_send(g); s=state();
   assert(s.find("Z\tevents_policy_absent\t1\n")!=std::string::npos);
