@@ -24259,8 +24259,8 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 H="$ROOT/webroot/index.html"
 fail() { echo "FAIL dsp slider jump: $*" >&2; exit 1; }
-grep -qF "const _keepY = (cfgPage && !_cfgSearch && (_cfgGroup || 'hub') === _cfgShownScreen) ? cfgPage.scrollTop : -1;" "$H" || fail "cfgRender does not keep the scroll"
-grep -qF "  if (_keepY > 0) cfgPage.scrollTop = _keepY;" "$H" || fail "cfgRender does not restore the scroll"
+grep -qF "(_cfgGroup || 'hub') === _cfgShownScreen)) ? cfgKeepRead(cfgPage, list) : null;" "$H" || fail "cfgRender does not keep the scroll"
+[ "$(grep -c 'cfgKeepPut(cfgPage, list, _keep);' "$H")" = 2 ] || fail "cfgRender does not restore the scroll (category and search)"
 grep -qF "(/^dsp_eq_\w+_b\d_[fqg]\$/.test(key) || (CFG_ITEMS.find(function (x) { return x.key === key; }) || {}).type === 'range')) {" "$H" || fail "DSP slider still repaints the list"
 # V67-test4: loudness crossing 0 (DSP on/off) refreshed the page with a full cfgRender - the
 # WebUI jerked. Now the DSP rows follow in place and the function returns before cfgRender.
