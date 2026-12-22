@@ -1740,7 +1740,6 @@ body.live-active .page:not(.live-page) {
   justify-content: center;
   box-sizing: border-box;
 }
-.live-cell-full { grid-column: 1 / -1; }
 .live-cell-wide { grid-column: span 1; }
 .live-row:has(.live-cell-wide:nth-child(2):last-child) {
   grid-template-columns: 1fr 1fr;
@@ -1890,7 +1889,6 @@ html .smart-drain-half .smart-drain-eta { color:var(--text) !important; }
 .live-drain-val { font: 700 22px/1.1 var(--sans); color: var(--text); font-variant-numeric: tabular-nums; }
 .live-drain-basis { font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
 .live-drain-left { font-size: 12px; line-height: 1.4; color: var(--text); font-weight: 600; }
-.live-drain-note { font-size: 11px; line-height: 1.45; color: var(--text-tertiary); padding: 2px 2px 0; }
 .live-drain-done { margin-top: 12px; }
 .live-info-now { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 12px; padding: 12px 14px;
   border-radius: 14px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); }
@@ -2020,9 +2018,6 @@ html[data-asb-theme="light"] .lvs-seg.on { box-shadow: 0 0 0 1px rgba(0,0,0,.25)
 .lgr-verdict::before { content: ''; position: absolute; inset-inline-start: 0; top: 13px;
   width: 4px; height: 4px; border-radius: 50%; background: var(--text-tertiary); }
 .lgr-verdict-good::before { background: var(--bat); }
-.lgr-verdict-normal::before { background: var(--bal); }
-.lgr-verdict-problem::before { background: var(--perf); }
-.lgr-verdict-unknown::before { background: transparent; border: 1px solid var(--text-tertiary); width: 3px; height: 3px; }
 .lgr-summary-legend { margin-top: 5px; padding-top: 8px; border-top: 1px solid var(--border); }
 .lgr-details-anchor { scroll-margin-top: 12px; padding: 3px 3px 0; }
 .lgr-sec[id] { scroll-margin-top: 12px; }
@@ -2077,7 +2072,6 @@ html[data-asb-theme="light"] .lvs-seg.on { box-shadow: 0 0 0 1px rgba(0,0,0,.25)
 .zygisk-page .zy-custom-note { overflow-wrap:anywhere; }
 .cfg-zygisk-preset { margin:9px 2px 10px; padding:9px 11px; border:1px solid var(--border); border-radius:12px; color:var(--text-secondary); font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
 .cfg-zygisk-preset strong { color:var(--text); }
-.zygisk-page .zy-fine { margin-top: 10px; }
 .cfg-zygisk-card > .cfg-row + .cfg-row { border-top: 0 !important; }
 /* The four switches share one continuous card. No pseudo-element hairlines between rows:
  * state colour and spacing already separate the controls without looking like stray rules. */
@@ -2663,12 +2657,6 @@ button.lgr-todo-link { padding: 0; color: var(--accent); font-weight: 800; font-
 html[data-asb-effects="reduced"] .cfg-row.cfg-row-found { animation: none; box-shadow: 0 0 0 2px var(--accent); }
 /* Priority actions and wake holders as framed panels, like the Zygisk item panels: a numbered
  * badge, the advice, the recommended value and the reference link inside one frame. */
-#reportPage .lgr-action-card { margin:10px 0 0; padding:12px 12px 10px; border:1px solid var(--border); border-radius:16px;
-  background:color-mix(in srgb, var(--surface) 70%, transparent); align-items:start; }
-#reportPage .lgr-action-card .lgr-action-n { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px;
-  border-radius:11px; color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent);
-  border:1px solid color-mix(in srgb, var(--accent) 35%, transparent); font-size:11px; }
-#reportPage .lgr-action-card .lgr-ref { grid-column: 2; }
 #reportPage #lgr-wake > .lgr-package-row { margin:8px 0 0; padding:10px 12px; border:1px solid var(--border); border-radius:14px;
   background:color-mix(in srgb, var(--surface) 70%, transparent); }
 #reportPage #lgr-wake > .lgr-package-row + .lgr-row { border-top:0; }
@@ -2946,29 +2934,7 @@ html[data-asb-theme="light"] .lgr-hero { background: #f7f9fa; }
 .smart-banner-value.cap-clamp  { color: var(--perf); }
 
 /* Eight items on a fixed 4-column grid: two full rows, nothing hanging. An earlier
-   version put Modem LPM alone on a spanned second line, which sat right under Bucket and
-   read as clutter rather than structure. */
-.smart-banner-tag {
-  display: inline-block;
-  font: 600 9px/1 var(--mono);
-  padding: 3px 6px;
-  border-radius: 6px;
-  background: rgba(0,225,200,0.18);
-  border: 1px solid rgba(0,225,200,0.30);
-  color: #9ef2e4;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-}
-.smart-banner-tag.warn {
-  background: rgba(245,158,11,0.15);
-  border-color: rgba(245,158,11,0.35);
-  color: #fbbf24;
-}
-.smart-banner-tag.veto {
-  background: rgba(239,68,68,0.15);
-  border-color: rgba(239,68,68,0.35);
-  color: #fca5a5;
-}
+   version put Modem LPM alone on a spanned second line, which read as clutter. */
 /* Monitor (fix162, fix165). One rhythm with Home and Settings: a section title under the
  * profile row - at the same height on all three pages, 22 px under the header (18 + 4 here
  * and on Settings, Home's own margin below) - then the card, the live title, the tiles. The
@@ -3058,7 +3024,6 @@ html[data-asb-theme="light"] .smart-banner-pill.we { color: #007c63; background:
   .smart-banner-row { font-size: 13px; gap: 8px 14px; }
   .smart-banner-label { font-size: 10px; }
   .smart-banner-value { font-size: 15px; }
-  .smart-banner-tag { font-size: 11px; padding: 4px 9px; }
 }
 
 /* Large tablets / desktop browsers (≥ 1024 px) */
@@ -3071,7 +3036,6 @@ html[data-asb-theme="light"] .smart-banner-pill.we { color: #007c63; background:
    * when they would naturally be 1 column, to use horizontal space better */
   .live-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .live-row { width: 100%; }
-  .live-cell-full { grid-column: 1 / -1; }
 }
 
 /* Landscape orientation on phones (height < 500 px) — keep tighter spacing */
@@ -3290,7 +3254,6 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
   color: rgba(255,255,255,0.38);
   letter-spacing: 0.04em;
 }
-.cfg-tile-count.has-on { color: rgba(255,255,255,0.72); }
 .cfg-tile-active { display:inline-block; color:var(--cat,var(--accent)); white-space:nowrap; }
 .cfg-smart-live { display:inline-flex; min-width:0; max-width:100%; padding:2px 6px; border:1px solid color-mix(in srgb,var(--cat,var(--accent)) 24%,var(--border)); border-radius:8px; color:var(--text-secondary); font:600 9px/1.3 var(--mono); overflow-wrap:anywhere; }
 /* V66 test32: the codec state is one full-width line under the card's control row, with the
@@ -4608,31 +4571,47 @@ html[data-asb-effects="reduced"] .xp-tile, html[data-asb-effects="reduced"] .xp-
 html[dir="rtl"] .bfx-bar > i { transform-origin: right center; }
 .bfx-actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .bfx-btn { flex: 1 1 auto; min-height: 40px; padding: 9px 14px; border-radius: 12px; font: 700 13px/1.2 var(--sans); cursor: pointer; }
-.screenshot-fix-card select { width:100%; max-width:100%; margin:0; min-width:0; }
-.screenshot-fix-picker { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px 44px; gap:6px; margin:10px 0 8px; align-items:stretch; }
-.screenshot-fix-card .screenshot-fix-icon { min-width:44px; width:44px; padding:0; font-size:20px; line-height:1; }
-.screenshot-fix-picker .screenshot-fix-search, .screenshot-fix-picker select { min-height:44px; }
+.app-pick-open { display:flex; align-items:center; gap:10px; width:100%; min-height:46px; margin:10px 0 0; padding:6px 12px 6px 8px; text-align:left; border:1px solid var(--border); border-radius:14px; background:rgba(128,160,150,.07); color:var(--text); font:700 13px/1.25 var(--sans); }
+.app-pick-open::before { content:'+'; flex:0 0 auto; display:grid; place-items:center; width:32px; height:32px; border-radius:10px; font-size:19px; font-weight:600; color:var(--accent); background:color-mix(in srgb,var(--accent) 14%,transparent); }
+.app-pick-open.is-go::before { content:'▶'; font-size:12px; }
+.app-pick-open::after { content:'›'; margin-left:auto; font-size:20px; line-height:1; color:var(--text-tertiary); }
+.app-pick-open:active:not(:disabled) { background:rgba(128,160,150,.14); }
+.app-pick-open:disabled { opacity:.5; }
+.app-pick-ico { position:relative; flex:0 0 auto; display:grid; place-items:center; width:36px; height:36px; border-radius:11px; overflow:hidden; font-size:15px; font-weight:800; color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
+.app-pick-ico img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.app-pick-ico::before { content:attr(data-l); }
+.app-pick-ico.has-img { color:transparent; background:none; }
+.cfg-profile-sheet.app-pick-sheet { display:flex; flex-direction:column; overflow:hidden; height:min(84vh,760px); height:min(84dvh,760px); padding:16px 12px 14px; }
+.cfg-profile-sheet.app-pick-sheet > .cfg-profile-head { flex:0 0 auto; align-items:center; margin:0 4px 10px; }
+.cfg-profile-sheet.app-pick-sheet > .cfg-profile-name { flex:0 0 auto; border-radius:99px; padding:10px 16px; }
+.app-pick-list { flex:1 1 auto; min-height:0; margin-top:4px; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+.app-pick-cap { margin:12px 6px 6px; font:700 11px/1.3 var(--sans); color:var(--text-secondary); }
+.app-pick-group { border-radius:18px; overflow:hidden; background:rgba(128,160,150,.09); }
+.app-pick-row { display:flex; align-items:center; gap:12px; width:100%; min-height:56px; margin:0; padding:8px 12px; text-align:left; border:0; border-radius:0; background:none; color:var(--text); font:inherit; }
+.app-pick-row + .app-pick-row { border-top:1px solid rgba(128,160,150,.14); }
+.app-pick-row:active { background:rgba(128,160,150,.12); }
+.app-pick-row[hidden], .app-pick-group[hidden], .app-pick-cap[hidden], .app-pick-open[hidden] { display:none; }
+.app-pick-text { flex:1 1 auto; min-width:0; }
+.app-pick-name { font-size:13.5px; font-weight:700; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.app-pick-sub { margin-top:2px; font-size:11px; font-weight:400; line-height:1.3; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.app-pick-sub:empty { display:none; }
+.app-pick-row > .cfg-switch { pointer-events:none; }
+.app-pick-go { flex:0 0 auto; display:grid; place-items:center; width:34px; height:34px; border-radius:50%; font-size:12px; color:var(--accent); background:color-mix(in srgb,var(--accent) 13%,transparent); }
 .screenshot-fix-card .bfx-actions { margin-top:0; }
 .screenshot-fix-status { margin:6px 2px 0; font-size:11px; line-height:1.35; opacity:.72; }
 .screenshot-fix-more { margin-top:8px; }
 .screenshot-fix-more .bfx-desc { margin:6px 0; }
-.screenshot-fix-search { width:100%; min-width:0; box-sizing:border-box; margin:0; padding:9px 12px; border:1px solid var(--border, rgba(255,255,255,.13)); border-radius:13px; background:rgba(0,0,0,.12); color:inherit; font:inherit; outline:none; }
-.screenshot-fix-search:focus { border-color:var(--accent, #00d5a5); }
-.screenshot-fix-card .screenshot-fix-selected { gap:5px; margin-top:8px; }
-.screenshot-fix-row { padding:3px 4px 3px 10px; border:1px solid rgba(128,160,150,.18); border-radius:12px; background:rgba(128,160,150,.06); }
-.screenshot-fix-no-matches { margin:0 2px 10px; font-size:12px; opacity:.72; }
-.screenshot-fix-empty { padding:7px 10px; border:1px dashed rgba(128,160,150,.24); border-radius:12px; font-size:12px; opacity:.72; }
-.screenshot-fix-card .wl-manual-row { gap:0 8px; padding:2px 3px 2px 10px; }
+.screenshot-fix-card .screenshot-fix-selected { gap:0; margin-top:10px; border-radius:14px; overflow:hidden; background:rgba(128,160,150,.07); }
+.screenshot-fix-card .screenshot-fix-selected:empty { display:none; }
+.screenshot-fix-row { display:flex; align-items:center; gap:11px; min-height:52px; padding:6px 4px 6px 10px; }
+.screenshot-fix-row + .screenshot-fix-row { border-top:1px solid rgba(128,160,150,.14); }
+.screenshot-fix-drop { flex:0 0 auto; width:44px; height:44px; padding:0; border:0; border-radius:50%; background:none; color:var(--text-tertiary); font-size:20px; line-height:1; }
+.screenshot-fix-drop:active { color:var(--text); background:rgba(128,160,150,.16); }
 .screenshot-fix-card .bfx-head { gap:9px; }
 .screenshot-fix-card .bfx-btn { min-height:44px; padding:6px 12px; }
-.screenshot-fix-card .wl-manual-row > :first-child { grid-row:auto; }
-.screenshot-fix-card .wl-manual-name { min-width:0; overflow-wrap:anywhere; padding:6px 0; }
-.screenshot-fix-pkg { margin-top:2px; font-size:11px; font-weight:400; line-height:1.3; opacity:.66; }
-.screenshot-fix-pkg:empty { display:none; }
-.keystore-fix-card .screenshot-fix-picker[hidden], .keystore-fix-trial[hidden] { display:none; }
+.keystore-fix-trial[hidden] { display:none; }
 .keystore-fix-trial { margin:8px 0; padding:9px 10px; border:1px solid rgba(128,160,150,.24); border-radius:12px; }
 .keystore-fix-say { margin-bottom:8px; font-size:13px; line-height:1.4; overflow-wrap:anywhere; }
-.keystore-fix-card .screenshot-fix-selected:empty { display:none; }
 .wl-components-app { margin:8px 0; padding:8px; border:1px solid var(--border); border-radius:14px; }
 .wl-components-app-title { padding:4px 4px 8px; font-weight:700; overflow-wrap:anywhere; color:var(--accent); }
 .lgr-screen-off-starts { margin:12px 0; padding:12px; border:1px solid color-mix(in srgb,var(--accent) 30%,var(--border)); border-radius:15px; background:color-mix(in srgb,var(--accent) 6%,transparent); }
@@ -5291,7 +5270,6 @@ html[data-asb-theme="light"] .profile-card.active:not(asb-spec-pad) { border-col
 html[data-asb-theme="light"] .cfg-reset-choice.armed { color:#201300 !important; background:linear-gradient(135deg,#ffd166,#f6a623) !important; }
 html[data-asb-theme="light"] .app-name.app-name,
 html[data-asb-theme="light"] .status-val.status-val,
-html[data-asb-theme="light"] .cfg-tile-count.has-on,
 html[data-asb-theme="light"] .tg-link-main.tg-link-main,
 html[data-asb-theme="light"] .theme-choice.active { color:var(--accent) !important; }
 html[data-asb-theme="light"] .cfg-reset-choice.armed { color:#04120f !important; }
@@ -5392,12 +5370,9 @@ html[data-asb-theme="light"] .pbtn .pchk svg { fill:#fff; }
 html[data-asb-theme="light"] .smart-banner { background:linear-gradient(135deg,rgba(0,124,99,.12),rgba(0,111,155,.06),#fff 88%); border-color:rgba(0,124,99,.28); box-shadow:0 8px 22px rgba(20,50,42,.08); }
 html[data-asb-theme="light"] .smart-banner-label { color:var(--text-tertiary); }
 html[data-asb-theme="light"] .smart-banner-value { color:#006c56; }
-html[data-asb-theme="light"] .smart-banner-tag { color:#006c56; background:rgba(0,124,99,.12); border-color:rgba(0,124,99,.28); }
 html[data-asb-theme="light"] .cfg-section,
 html[data-asb-theme="light"] .cfg-section-hint,
 html[data-asb-theme="light"] .cfg-tile-count,
-html[data-asb-theme="light"] .cfg-sub-label,
-html[data-asb-theme="light"] .cfg-sub-hint,
 html[data-asb-theme="light"] .cfg-trial-info,
 html[data-asb-theme="light"] .cfg-desc-opt { color:var(--text-secondary) !important; opacity:1; }
 html[data-asb-theme="light"] .cfg-section-title { color:#a52620 !important; }
@@ -5411,7 +5386,6 @@ html[data-asb-theme="light"] .cfg-tile {
   border-color: color-mix(in srgb, var(--cat) 34%, var(--border)) !important;
   box-shadow: 0 1px 3px rgba(16,24,32,.06);
 }
-html[data-asb-theme="light"] .cfg-tile-count.has-on { color:var(--accent) !important; }
 html[data-asb-theme="light"] .cfg-row.is-on { background:linear-gradient(160deg,rgba(0,124,99,.10),#fff 78%) !important; border-color:rgba(0,124,99,.38) !important; }
 html[data-asb-theme="light"] .cfg-sub { border-top-color:rgba(21,35,32,.13); }
 html[data-asb-theme="light"] .cfg-icon { background:#f1f6f4; border-color:var(--border); }
@@ -5508,8 +5482,7 @@ html[data-asb-theme="light"] .smart-banner-value .load-high { color:#b42318 !imp
 html[data-asb-theme="light"] .live-drain-block { background:#f7f9fa !important; border-color:var(--border) !important; }
 html[data-asb-theme="light"] .live-drain-cmp { background:#f7f9fa !important; }
 html[data-asb-theme="light"] .live-drain-ico { color:#007c63 !important; background:rgba(0,124,99,.10) !important; }
-html[data-asb-theme="light"] .cfg-tile-count.cfg-tile-count,
-html[data-asb-theme="light"] .cfg-tile-count.has-on { color:var(--text-secondary) !important; }
+html[data-asb-theme="light"] .cfg-tile-count.cfg-tile-count { color:var(--text-secondary) !important; }
 html[data-asb-theme="light"] .cfg-tile-name { color:var(--text) !important; }
 html[data-asb-theme="light"] .cfg-reboot-tile { background:#ffffff !important; border-color:var(--border) !important; box-shadow:0 1px 2px rgba(16,24,32,.05); }
 html[data-asb-theme="light"] .cfg-reboot-ico { background:#f3f5f7 !important; border-color:rgba(16,24,32,.08) !important; }
@@ -5714,9 +5687,7 @@ body { padding-bottom: calc(var(--tabbar-space, 82px) + env(safe-area-inset-bott
    never reaches them - their last row would sit behind the bar. They scroll internally,
    so the room has to go on the scrolling child, not the container. */
 .live-page { padding-bottom: 0; }
-.live-page > *:last-child,
-.live-page .live-scroll,
-.live-page .cfg-scroll {
+.live-page > *:last-child {
   padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
 }
 /* test64 (owner): no bar means no 86 px end room, and no dock means no dock room - both were empty scroll. */
@@ -6386,7 +6357,6 @@ html[data-asb-glass="1"] .cfg-tile[class*="cat-"] .cfg-tile-ico {
   box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 5px 16px -10px color-mix(in srgb,var(--cat) 75%,transparent);
 }
 html[data-asb-glass="1"] .cfg-tile[class*="cat-"] .cfg-tile-count { color:color-mix(in srgb,var(--cat) 72%,var(--text)); }
-html[data-asb-glass="1"] .cfg-tile[class*="cat-"] .cfg-tile-count.has-on { color:var(--cat); }
 html[data-asb-glass="1"][data-asb-theme="light"] .cfg-tile[class*="cat-"] {
   background:linear-gradient(145deg,color-mix(in srgb,var(--cat) 17%,transparent),color-mix(in srgb,var(--cat) 7%,transparent) 60%,transparent),rgba(255,255,255,.58) !important;
   border-color:color-mix(in srgb,var(--cat) 38%,var(--border)) !important;
@@ -6397,8 +6367,7 @@ html[data-asb-glass="1"][data-asb-theme="light"] .cfg-tile[class*="cat-"] .cfg-t
   background:color-mix(in srgb,var(--cat) 12%,rgba(255,255,255,.68));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.72),0 5px 14px -10px color-mix(in srgb,var(--cat) 38%,transparent);
 }
-html[data-asb-glass="1"][data-asb-theme="light"] .cfg-tile[class*="cat-"] .cfg-tile-count.cfg-tile-count,
-html[data-asb-glass="1"][data-asb-theme="light"] .cfg-tile[class*="cat-"] .cfg-tile-count.has-on { color:var(--cat) !important; }
+html[data-asb-glass="1"][data-asb-theme="light"] .cfg-tile[class*="cat-"] .cfg-tile-count.cfg-tile-count { color:var(--cat) !important; }
 
 /* Device font (fix168, test variant): the variant build sets data-asb-font="device" on <html>,
  * and every text - the monospace labels included - follows the font the phone is set to.
@@ -7136,8 +7105,7 @@ html:not([data-asb-theme="light"]):not([data-asb-glass="1"]) .cfg-tile {
   background:linear-gradient(160deg,color-mix(in srgb,var(--cat,var(--accent)) 13%,transparent),color-mix(in srgb,var(--cat,var(--accent)) 4%,transparent) 52%,transparent 82%),rgba(255,255,255,.02);
   border-color:color-mix(in srgb,var(--cat,var(--accent)) 26%,var(--border));
 }
-html:not([data-asb-theme="light"]) .cfg-tile[class*="cat-"] .cfg-tile-count,
-html:not([data-asb-theme="light"]) .cfg-tile[class*="cat-"] .cfg-tile-count.has-on { color:color-mix(in srgb,var(--cat-ink,var(--cat)) 28%,var(--text)) !important; }
+html:not([data-asb-theme="light"]) .cfg-tile[class*="cat-"] .cfg-tile-count { color:color-mix(in srgb,var(--cat-ink,var(--cat)) 28%,var(--text)) !important; }
 html:not([data-asb-theme="light"]) #cfgActionsRow .cfg-backup.cfg-evolution-btn { box-shadow:inset 0 1px 0 rgba(225,235,255,.18),0 6px 16px -10px var(--evolution-accent) !important; }
 html:not([data-asb-theme="light"]) #cfgActionsRow .cfg-backup.cfg-infirmary-btn { box-shadow:inset 0 1px 0 rgba(210,255,235,.20),0 6px 16px -10px #2ed68c !important; }
 .cfg-lang-btn { --tech-icon:var(--tool); }
@@ -7439,7 +7407,7 @@ html:root .cfg-profile-sheet.live-info-sheet .live-info-disclosure .live-info-te
 html:root .cfg-profile-sheet.live-info-sheet .live-info-disclosure.is-plain { margin-top:12px; background:transparent; }
 html:root .cfg-profile-sheet.live-info-sheet .live-info-disclosure.is-plain .live-info-text { padding:0 2px; }
 html:root .cfg-profile-sheet.live-info-sheet .live-drain-done { margin-top:16px; }
-.live-drain-basis, .live-drain-note { margin-top:8px; padding:0; border:0; background:transparent; }
+.live-drain-basis { margin-top:8px; padding:0; border:0; background:transparent; }
 .zy-auto-card { padding:2px 0 0; }
 .zy-auto-badge { border:1px solid color-mix(in srgb,var(--accent) 24%,transparent); }
 .zy-auto-desc { color:var(--text-secondary); font:500 12px/1.5 var(--sans); }
@@ -11403,6 +11371,7 @@ const NAV_OVERLAYS = [
   { id: 'wlManualModal',    close: function () { wlManualClose(); } },
   { id: 'cfgFm',            close: function () { cfgFmClose(); } },
   { id: 'dozeKeepModal',    close: function () { dozeKeepClose(); } },
+  { id: 'appPickModal',     close: function () { appPickClose(); } },
   { id: 'cfgResetModal',    close: function () { cfgResetDialogClose(); } },
   { id: 'cfgProfileModal',  close: function () { cfgProfileClose(); } },
   { id: 'profileDetailsModal', close: function () { profileDetailsClose(); } }
@@ -16152,8 +16121,84 @@ async function cnGmsToggle() {
 /* Infirmary: an app that refuses to open because of the certificate a keystore module (Tricky
  * Store and its forks, TEESimulator, OhMyKeymint) hands it. runtime/asb_keystore_fix.sh tries the
  * module's modes one by one and opens the app; what only the owner can see, the card asks. */
+/* The app sheet of the two Infirmary fixes: switches for the screenshot fix, one tap to start
+ * the check for the launch fix. Chosen apps stand first; rows never move while it is open. */
+const _appPick = { opt: null };
+function appPickIcon(pkg, name) {
+  const ic = bfxEl('span', 'app-pick-ico'); ic.dataset.l = String(name || pkg).charAt(0).toUpperCase();
+  const img = bfxEl('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+  img.onload = function () { ic.classList.add('has-img'); }; img.onerror = function () { img.remove(); };
+  img.src = 'ksu://icon/' + pkg; ic.appendChild(img);
+  return ic;
+}
+function appPickText(name, sub) {
+  const t = bfxEl('div', 'app-pick-text');
+  t.appendChild(bfxEl('div', 'app-pick-name', name)); t.appendChild(bfxEl('div', 'app-pick-sub', sub || ''));
+  return t;
+}
+function appPickCardRow(pkg, name, sub, drop) {
+  const row = bfxEl('div', 'screenshot-fix-row');
+  row.appendChild(appPickIcon(pkg, name)); row.appendChild(appPickText(name, sub));
+  const x = bfxEl('button', 'screenshot-fix-drop', '×'); x.type = 'button';
+  x.title = T('screenshot_fix_remove', 'Remove'); x.setAttribute('aria-label', x.title + ': ' + name); x.onclick = drop; row.appendChild(x);
+  return row;
+}
+function appPickOpen(opt) {
+  let m = _el('appPickModal');
+  if (!m) {
+    m = bfxEl('div', 'cfg-profile-modal app-pick-modal'); m.id = 'appPickModal'; m.hidden = true;
+    m.onclick = function (e) { if (e.target === m) appPickClose(); };
+    document.body.appendChild(m);
+  }
+  m.textContent = ''; _appPick.opt = opt;
+  const sheet = bfxEl('div', 'cfg-profile-sheet app-pick-sheet'); sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', opt.title);
+  const head = bfxEl('div', 'cfg-profile-head'); head.appendChild(bfxEl('div', 'cfg-profile-title', opt.title));
+  const x = bfxEl('button', 'cfg-profile-close', '×'); x.type = 'button'; x.setAttribute('aria-label', T('ksf_close', 'Close')); x.onclick = appPickClose; head.appendChild(x); sheet.appendChild(head);
+  const search = bfxEl('input', 'cfg-profile-name'); search.type = 'search'; search.id = 'appPickSearch'; search.autocomplete = 'off'; search.spellcheck = false;
+  search.placeholder = T('screenshot_fix_search', 'Search apps'); search.setAttribute('aria-label', search.placeholder); search.oninput = appPickFilter; sheet.appendChild(search);
+  const list = bfxEl('div', 'app-pick-list'); list.id = 'appPickList'; sheet.appendChild(list);
+  const by = function (a, b) { return a.label.toLowerCase().localeCompare(b.label.toLowerCase()); };
+  const all = opt.apps.slice().sort(by);
+  [[T('screenshot_fix_selected', 'Selected apps'), all.filter(function (a) { return opt.on(a.pkg); })],
+   [T('doze_chip_all', 'All'), all.filter(function (a) { return !opt.on(a.pkg); })]].forEach(function (g) {
+    if (!g[1].length) return;
+    const cap = bfxEl('div', 'app-pick-cap', g[0]), box = bfxEl('div', 'app-pick-group');
+    g[1].forEach(function (a) {
+      const row = bfxEl('button', 'app-pick-row'); row.type = 'button'; row.dataset.pkg = a.pkg; row.dataset.q = (a.label + ' ' + a.pkg).toLocaleLowerCase();
+      row.appendChild(appPickIcon(a.pkg, a.label)); row.appendChild(appPickText(a.label, a.sub || (a.label === a.pkg ? '' : a.pkg)));
+      if (opt.go) { const go = bfxEl('span', 'app-pick-go', '▶'); go.setAttribute('aria-hidden', 'true'); row.appendChild(go); row.setAttribute('aria-label', a.label + ': ' + opt.go); }
+      else { row.appendChild(bfxEl('span', 'cfg-switch')); row.setAttribute('role', 'switch'); }
+      row.onclick = function () { opt.pick(a.pkg); };
+      box.appendChild(row);
+    });
+    list.appendChild(cap); list.appendChild(box);
+  });
+  const none = bfxEl('div', 'cfg-profile-empty', T('screenshot_fix_no_matches', 'No matching apps')); none.id = 'appPickNone'; none.hidden = !!all.length; list.appendChild(none);
+  m.appendChild(sheet);
+  m.hidden = false; appPickPaint();
+}
+function appPickPaint() {
+  const list = _el('appPickList'), opt = _appPick.opt; if (!list || !opt || opt.go) return;
+  list.querySelectorAll('.app-pick-row').forEach(function (r) {
+    const on = opt.on(r.dataset.pkg); r.setAttribute('aria-checked', on ? 'true' : 'false'); r.lastChild.classList.toggle('on', on);
+  });
+}
+function appPickFilter() {
+  const list = _el('appPickList'); if (!list) return;
+  const q = String(_el('appPickSearch').value || '').trim().toLocaleLowerCase(); let shown = 0;
+  list.querySelectorAll('.app-pick-group').forEach(function (g) {
+    let n = 0;
+    g.querySelectorAll('.app-pick-row').forEach(function (r) { r.hidden = r.dataset.q.indexOf(q) < 0; if (!r.hidden) n++; });
+    g.hidden = g.previousSibling.hidden = !n; shown += n;
+  });
+  _el('appPickNone').hidden = shown > 0; list.scrollTop = 0;
+}
+function appPickClose() {
+  const m = _el('appPickModal'); if (!m || m.hidden) return;
+  m.hidden = true; m.textContent = ''; _appPick.opt = null;
+}
 const KEYSTORE_FIX_SCRIPT = MD + '/runtime/asb_keystore_fix.sh';
-let _ksf = { busy:false, seq:0, apps:[], saved:new Set(), labels:{}, trial:null, timer:0, ready:false };
+let _ksf = { busy:false, seq:0, apps:[], saved:new Map(), labels:{}, trial:null, timer:0, ready:false };
 function cfgRenderKeystoreFixCard(list) {
   const card = bfxEl('div', 'cfg-row bfx-card screenshot-fix-card keystore-fix-card'); card.id = 'keystoreFixCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
@@ -16162,21 +16207,10 @@ function cfgRenderKeystoreFixCard(list) {
   titles.appendChild(bfxEl('div', 'bfx-title', T('ksf_title', 'Launch fix')));
   const chip = bfxEl('span', 'bfx-chip is-wait', T('screenshot_fix_checking', 'Checking…')); chip.id = 'ksfChip'; chip.setAttribute('aria-live', 'polite'); titles.appendChild(chip);
   head.appendChild(titles); card.appendChild(head);
-  const picker = bfxEl('div', 'screenshot-fix-picker'); picker.id = 'ksfPicker'; picker.hidden = true;
-  const search = bfxEl('input', 'screenshot-fix-search'); search.type = 'search'; search.id = 'ksfSearch';
-  search.placeholder = T('screenshot_fix_search', 'Search apps'); search.setAttribute('aria-label', search.placeholder);
-  search.oninput = keystoreFixFilter; picker.appendChild(search);
-  const select = bfxEl('select', 'bfx-btn bfx-secondary'); select.id = 'ksfApps'; select.disabled = true;
-  select.setAttribute('aria-label', T('screenshot_fix_choose', 'Choose an app')); picker.appendChild(select);
-  const go = bfxEl('button', 'bfx-btn bfx-primary screenshot-fix-icon', '▶'); go.type = 'button'; go.id = 'ksfFind'; go.disabled = true;
-  go.title = T('ksf_find', 'Find a working setting'); go.setAttribute('aria-label', go.title);
-  go.onclick = function () { keystoreFixAct('find', select.value); }; picker.appendChild(go);
-  const refresh = bfxEl('button', 'bfx-btn bfx-secondary screenshot-fix-icon', '↻'); refresh.type = 'button';
-  refresh.title = T('dev_refresh', 'Refresh'); refresh.setAttribute('aria-label', refresh.title);
-  refresh.onclick = function () { keystoreFixLoad(); }; picker.appendChild(refresh);
-  card.appendChild(picker);
   const trial = bfxEl('div', 'keystore-fix-trial'); trial.id = 'ksfTrial'; trial.hidden = true; trial.setAttribute('aria-live', 'polite'); card.appendChild(trial);
   const rows = bfxEl('div', 'junk-cats screenshot-fix-selected'); rows.id = 'ksfRows'; card.appendChild(rows);
+  const open = bfxEl('button', 'app-pick-open is-go', T('ksf_find', 'Find a working setting')); open.type = 'button'; open.id = 'ksfFind'; open.hidden = true;
+  open.onclick = keystoreFixPick; card.appendChild(open);
   const more = bfxEl('details', 'screenshot-fix-more asb-disclosure');
   more.appendChild(bfxEl('summary', '', T('kernel_more_show', 'Details')));
   more.appendChild(bfxEl('div', 'bfx-desc', T('ksf_desc', 'For banking and other apps that close at once or show a refusal because of the certificate they get from Tricky Store, TEESimulator, AlwaysStrong or OhMyKeymint. ASB opens the app with each setting of that module and keeps the one that works, also after a reboot. Other reasons for a refusal, such as visible root or a revoked keybox, stay.')));
@@ -16202,18 +16236,15 @@ async function keystoreFixLoad() {
   chip.className = 'bfx-chip ' + (_ksf.ready ? 'is-ready' : 'is-off');
   chip.textContent = _ksf.ready ? (mod || 'Tricky Store') : T('ksf_no_module', 'No Tricky Store or similar module');
   _el('ksfTee').hidden = st.tee !== 'broken';
-  _el('ksfPicker').hidden = !_ksf.ready;
+  _el('ksfFind').hidden = !_ksf.ready;
   const pkgs = Array.from(new Set((out.match(/^package:.+$/gm) || []).map(function (x) { return x.slice(8).trim(); }).filter(function (x) { return dozePkgOk(x); }))).sort();
   _ksf.labels = dozeKeepLabels(pkgs);
-  _ksf.apps = pkgs; _ksf.saved = new Set(); rows.textContent = '';
+  _ksf.apps = pkgs; _ksf.saved = new Map(); rows.textContent = '';
   out.split('\n').forEach(function (line) {
     const m = /^entry\|([A-Za-z0-9_.]+)\|(edit|gen|off)\|([01])$/.exec(line.trim()); if (!m) return;
-    _ksf.saved.add(m[1]);
-    const row = bfxEl('div', 'wl-manual-row screenshot-fix-row'), text = bfxEl('div', 'wl-manual-name'); row.appendChild(text);
-    text.appendChild(bfxEl('div', 'screenshot-fix-name', keystoreFixApp(m[1])));
-    text.appendChild(bfxEl('div', 'screenshot-fix-pkg', keystoreFixMode(m[2]) + (m[3] === '1' ? '' : ' · ' + T('ksf_not_live', 'not active now'))));
-    const remove = bfxEl('button', 'wl-manual-action is-restore', T('screenshot_fix_remove', 'Remove')); remove.type = 'button';
-    remove.onclick = function () { keystoreFixAct('remove', m[1]); }; row.appendChild(remove); rows.appendChild(row);
+    const sub = keystoreFixMode(m[2]) + (m[3] === '1' ? '' : ' · ' + T('ksf_not_live', 'not active now'));
+    _ksf.saved.set(m[1], sub);
+    rows.appendChild(appPickCardRow(m[1], keystoreFixApp(m[1]), sub, function () { keystoreFixAct('remove', m[1]); }));
   });
   keystoreFixTrial(out);
 }
@@ -16253,17 +16284,14 @@ async function keystoreFixPoll() {
   keystoreFixTrial(String(r.stdout || ''));
 }
 function keystoreFixFilter() {
-  const search = _el('ksfSearch'), select = _el('ksfApps'), go = _el('ksfFind'); if (!search || !select || !go) return;
-  const term = String(search.value || '').trim().toLocaleLowerCase(), previous = select.value;
-  select.textContent = '';
-  _ksf.apps.forEach(function (p) {
-    const label = keystoreFixApp(p);
-    if (term && (label + ' ' + p).toLocaleLowerCase().indexOf(term) < 0) return;
-    const opt = bfxEl('option', '', label === p ? p : label + ' · ' + p); opt.value = p; select.appendChild(opt);
-  });
-  if (Array.from(select.options).some(function (o) { return o.value === previous; })) select.value = previous;
-  const running = /^(run|ask|stopped)\|/.test(_ksf.trial || '');
-  select.disabled = go.disabled = !_ksf.ready || running || _ksf.busy || !select.options.length;
+  const open = _el('ksfFind'); if (!open) return;
+  open.disabled = !_ksf.ready || _ksf.busy || !_ksf.apps.length || /^(run|ask|stopped)\|/.test(_ksf.trial || '');
+}
+function keystoreFixPick() {
+  appPickOpen({ title: T('ksf_title', 'Launch fix'), go: T('ksf_find', 'Find a working setting'),
+    apps: _ksf.apps.map(function (p) { return { pkg: p, label: keystoreFixApp(p), sub: _ksf.saved.get(p) || '' }; }),
+    on: function (p) { return _ksf.saved.has(p); },
+    pick: function (p) { appPickClose(); keystoreFixAct('find', p); } });
 }
 async function keystoreFixAct(verb, arg) {
   if (_ksf.busy || !/^(find|remove|answer|cancel)$/.test(verb)) return;
@@ -16278,10 +16306,8 @@ async function keystoreFixAct(verb, arg) {
   await keystoreFixLoad();
 }
 function cfgRenderScreenshotFixCard(list) {
-  /* V66 test38: half the height. Search, app list, add (+) and refresh share one row (the
-   * buttons keep their full names as label/tooltip), description and notes fold under "Details". A chosen
-   * app is its name and its package; the line under the list appears only when the choice did not
-   * take effect. */
+  /* The card keeps the chosen apps and one button; the list itself opens in the app sheet.
+   * The line under the list appears only when the choice did not take effect. */
   const card = bfxEl('div', 'cfg-row bfx-card screenshot-fix-card'); card.id = 'screenshotFixCard'; cfgCardTint(card);
   const head = bfxEl('div', 'bfx-head');
   const em = bfxEl('div', 'bfx-emblem'); em.innerHTML = techIcon('camera'); head.appendChild(em);
@@ -16289,22 +16315,10 @@ function cfgRenderScreenshotFixCard(list) {
   titles.appendChild(bfxEl('div', 'bfx-title', T('screenshot_fix_title', 'Screenshot fix')));
   const chip = bfxEl('span', 'bfx-chip is-wait', T('screenshot_fix_checking', 'Checking…')); chip.id = 'screenshotFixChip'; chip.setAttribute('aria-live', 'polite'); titles.appendChild(chip);
   head.appendChild(titles); card.appendChild(head);
-  const picker = bfxEl('div', 'screenshot-fix-picker');
-  const search = bfxEl('input', 'screenshot-fix-search'); search.type = 'search'; search.id = 'screenshotFixSearch';
-  search.placeholder = T('screenshot_fix_search', 'Search apps'); search.setAttribute('aria-label', search.placeholder);
-  search.disabled = true; search.oninput = screenshotFixFilterApps; picker.appendChild(search);
-  const select = bfxEl('select', 'bfx-btn bfx-secondary'); select.id = 'screenshotFixApps'; select.disabled = true;
-  select.setAttribute('aria-label', T('screenshot_fix_choose', 'Choose an app')); picker.appendChild(select);
-  const add = bfxEl('button', 'bfx-btn bfx-primary screenshot-fix-icon', '+'); add.type = 'button'; add.id = 'screenshotFixAdd'; add.disabled = true;
-  add.title = T('screenshot_fix_add', 'Enable for app'); add.setAttribute('aria-label', add.title);
-  add.onclick = function () { screenshotFixChange('add', select.value); }; picker.appendChild(add);
-  const refresh = bfxEl('button', 'bfx-btn bfx-secondary screenshot-fix-icon', '↻'); refresh.type = 'button';
-  refresh.title = T('dev_refresh', 'Refresh'); refresh.setAttribute('aria-label', refresh.title);
-  refresh.onclick = function () { _screenshotAppCache = null; screenshotFixLoad(); }; picker.appendChild(refresh);
-  card.appendChild(picker);
-  const noMatches = bfxEl('div', 'screenshot-fix-no-matches', T('screenshot_fix_no_matches', 'No matching apps')); noMatches.id = 'screenshotFixNoMatches'; noMatches.hidden = true; card.appendChild(noMatches);
   const selected = bfxEl('div', 'junk-cats screenshot-fix-selected'); selected.id = 'screenshotFixSelected'; selected.setAttribute('aria-label', T('screenshot_fix_selected', 'Selected apps')); card.appendChild(selected);
   const status = bfxEl('div', 'screenshot-fix-status'); status.id = 'screenshotFixStatus'; status.hidden = true; card.appendChild(status);
+  const open = bfxEl('button', 'app-pick-open', T('screenshot_fix_choose', 'Choose an app')); open.type = 'button'; open.id = 'screenshotFixOpen'; open.disabled = true;
+  open.onclick = screenshotFixPick; card.appendChild(open);
   const more = bfxEl('details', 'screenshot-fix-more asb-disclosure');
   more.appendChild(bfxEl('summary', '', T('kernel_more_show', 'Details')));
   more.appendChild(bfxEl('div', 'bfx-desc', T('screenshot_fix_desc', 'Experimental: allows screenshots in selected apps on Android 15–17, 64-bit processes. Requires ASB Zygisk and an app restart; protected media may remain unavailable.')));
@@ -16314,8 +16328,8 @@ function cfgRenderScreenshotFixCard(list) {
 }
 async function screenshotFixLoad() {
   const card = _el('screenshotFixCard'); if (!card || _screenshotBusy) return;
-  const seq = ++_screenshotSeq, chip = _el('screenshotFixChip'), select = _el('screenshotFixApps'), search = _el('screenshotFixSearch'), add = _el('screenshotFixAdd'), selected = _el('screenshotFixSelected');
-  select.disabled = true; search.disabled = true; add.disabled = true; chip.textContent = T('screenshot_fix_checking', 'Checking…');
+  const seq = ++_screenshotSeq, chip = _el('screenshotFixChip'), open = _el('screenshotFixOpen'), selected = _el('screenshotFixSelected');
+  open.disabled = true; chip.textContent = T('screenshot_fix_checking', 'Checking…');
   await asbPaintYield();
   if (seq !== _screenshotSeq || _el('screenshotFixCard') !== card) return;
   const cmd = 'sh ' + shQuote(SCREENSHOT_FIX_SCRIPT) + ' status; echo __ASB_LIST__; sh ' + shQuote(SCREENSHOT_FIX_SCRIPT) + ' list; echo __ASB_USER__; am get-current-user 2>/dev/null; echo __ASB_SDK__; getprop ro.build.version.sdk; echo __ASB_ABI__; getprop ro.product.cpu.abilist64';
@@ -16332,20 +16346,15 @@ async function screenshotFixLoad() {
   String(parts[1] || '').split('\n').forEach(function (line) {
     const m = /^entry\|(\d{1,3})\|([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)$/.exec(line.trim()); if (!m) return;
     selectedEntries.push(m); if (m[1] === _screenshotUser) _screenshotSelected.add(m[2]);
-    const row = bfxEl('div', 'wl-manual-row screenshot-fix-row'), text = bfxEl('div', 'wl-manual-name'); row.appendChild(text);
-    text.appendChild(bfxEl('div', 'screenshot-fix-name', m[2]));
     /* The Android user is named only for another user's or a dual app's entry. */
-    text.appendChild(bfxEl('div', 'screenshot-fix-pkg', m[1] === _screenshotUser ? '' : 'u' + m[1]));
-    const remove = bfxEl('button', 'wl-manual-action is-restore', T('screenshot_fix_remove', 'Remove')); remove.type = 'button';
-    remove.onclick = function () { screenshotFixChange('remove', m[2], m[1]); }; row.appendChild(remove); selected.appendChild(row);
+    selected.appendChild(appPickCardRow(m[2], m[2], m[1] === _screenshotUser ? '' : 'u' + m[1], function () { screenshotFixChange('remove', m[2], m[1]); }));
   });
-  if (!selectedEntries.length) selected.appendChild(bfxEl('div', 'screenshot-fix-empty', T('screenshot_fix_empty', 'No apps selected')));
   const statusEl = _el('screenshotFixStatus');
   if (statusEl) {
     const dead = selectedEntries.length > 0 && status.policy_published !== '1';
     statusEl.textContent = dead ? T('screenshot_fix_policy_not_live', 'Selection is not confirmed as published') : ''; statusEl.hidden = !dead;
   }
-  select.textContent = ''; _screenshotApps = [];
+  _screenshotApps = [];
   if (!supported) return;
   await asbPaintYield();
   if (seq !== _screenshotSeq || _el('screenshotFixCard') !== card) return;
@@ -16362,25 +16371,26 @@ async function screenshotFixLoad() {
   const labels = dozeKeepLabels(pkgs);
   _screenshotApps = pkgs.map(function (p) { return { pkg:p, label:labels[p] || p }; });
   selectedEntries.forEach(function (m, i) {
-    const name = selected.children[i] && selected.children[i].children[0];
+    const name = selected.children[i] && selected.children[i].children[1];
     if (!name || !labels[m[2]] || labels[m[2]] === m[2]) return;
+    selected.children[i].children[0].dataset.l = labels[m[2]].charAt(0).toUpperCase();
     name.children[0].textContent = labels[m[2]];
     name.children[1].textContent = m[2] + (m[1] === _screenshotUser ? '' : ' · u' + m[1]);
   });
-  search.disabled = false; screenshotFixFilterApps();
+  open.disabled = false; appPickPaint();
 }
-function screenshotFixFilterApps() {
-  const search = _el('screenshotFixSearch'), select = _el('screenshotFixApps'), add = _el('screenshotFixAdd'), noMatches = _el('screenshotFixNoMatches');
-  if (!search || !select || !add || !noMatches) return;
-  const term = String(search.value || '').trim().toLocaleLowerCase(), previous = select.value;
-  select.textContent = '';
-  _screenshotApps.forEach(function (app) {
-    if (_screenshotSelected.has(app.pkg) || (term && (app.label + ' ' + app.pkg).toLocaleLowerCase().indexOf(term) < 0)) return;
-    const opt = bfxEl('option', '', app.label === app.pkg ? app.pkg : app.label + ' · ' + app.pkg); opt.value = app.pkg; select.appendChild(opt);
-  });
-  if (Array.from(select.options).some(function (o) { return o.value === previous; })) select.value = previous;
-  noMatches.hidden = !!select.options.length;
-  select.disabled = add.disabled = !select.options.length || _screenshotBusy;
+/* Taps queue up, so a second app is not lost while the first one is being saved. */
+let _screenshotQueue = Promise.resolve();
+function screenshotFixPick() {
+  _screenshotAppCache = null;
+  const want = {};
+  appPickOpen({ title: T('screenshot_fix_title', 'Screenshot fix'), apps: _screenshotApps,
+    on: function (p) { return p in want ? want[p] : _screenshotSelected.has(p); },
+    pick: function (p) {
+      const next = !this.on(p); want[p] = next; uiSound(next ? 'toggle_on' : 'toggle_off'); appPickPaint();
+      _screenshotQueue = _screenshotQueue.then(function () { return screenshotFixChange(next ? 'add' : 'remove', p); })
+        .then(function () { if (want[p] === next) delete want[p]; appPickPaint(); });
+    } });
 }
 async function screenshotFixChange(action, pkg, user) {
   if (_screenshotBusy || !/^(add|remove)$/.test(action) || !dozePkgOk(pkg)) return;
@@ -18595,7 +18605,7 @@ function cfgRenderInfirmaryAdvice(list) {
  * lets service.sh run the same repair once after every boot; the switch text says that
  * payment then has to be switched on again after each reboot. */
 const SOTER_FIX_SCRIPT = MD + '/runtime/asb_soter_fix.sh';
-let _soterBusy = false, _soterSeq = 0, _soterInstalled = '', _soterAuto = '';
+let _soterBusy = false, _soterGuide = false, _soterTimer = 0, _soterSeq = 0, _soterInstalled = '', _soterAuto = '';
 function soterParse(txt) {
   const out = { kind: '', f: {} };
   String(txt || '').split('\n').some(function (line) {
@@ -18617,8 +18627,8 @@ function soterServices(raw) {
 }
 function soterResultText(state) {
   const fb = {
-    done: 'SOTER data reset and service restart completed. The physical key is unverified: check AfterSale → Key Status → SOTER key',
-    done_no_service: 'SOTER data reset completed; no separate service is exposed. The physical key is unverified: check AfterSale → Key Status → SOTER key',
+    done: 'SOTER data reset and service restart completed. The physical key is unverified: check Key Status → SOTER key',
+    done_no_service: 'SOTER data reset completed; no separate service is exposed. The physical key is unverified: check Key Status → SOTER key',
     service_down: 'SOTER data reset, but its service did not start again - restart the phone',
     clear_failed: 'Android refused to clear the SOTER server data; its service was only restarted',
     not_installed: 'The SOTER server is not installed on this ROM - nothing to repair',
@@ -18660,7 +18670,7 @@ function soterPaint(parsed) {
     svcs.length ? svcs.map(function (x) { return x.name + ' · ' + (x.state === 'running' ? T('soter_svc_running', 'running') : x.state === 'stopped' ? T('soter_svc_stopped', 'stopped') : x.state); }).join(', ')
       : T('soter_no_service', 'not declared by the ROM'), down.length > 0);
   if (f.installed === '1') soterRow(host, T('soter_row_key', 'Physical SOTER key'),
-    T('soter_key_unverified', 'Unverified — confirm PASS in AfterSale → Key Status → SOTER key'), true);
+    T('soter_key_unverified', 'Unverified — confirm PASS in Key Status → SOTER key'), true);
   const lt = parseInt(f.last_time, 10);
   soterRow(historyHost, T('soter_row_last', 'Last repair'),
     (lt > 0 && f.last_result && f.last_result !== 'none')
@@ -18679,6 +18689,7 @@ function soterPaint(parsed) {
   }
   if (runBtn) runBtn.disabled = _soterBusy || f.installed !== '1';
   if (refresh) refresh.disabled = _soterBusy;
+  soterGuidePaint(f);
 }
 /* dev59: the boot run records itself per boot (boot_id), so the card can say whether it
  * already happened, is waiting for the first unlock, or never started in this boot. */
@@ -18712,7 +18723,7 @@ function soterLang() { return String((typeof ASB_LANG === 'string' && ASB_LANG) 
 function soterStoreTexts() {
   const cmd = 'sh ' + shQuote(SOTER_FIX_SCRIPT) + ' texts ' + shQuote(soterLang()) + ' '
     + shQuote(T('soter_notify_title', 'SOTER Repair')) + ' '
-    + shQuote(T('soter_notify_done', 'The automatic SOTER reset and service restart completed, but the physical key is unverified. Check AfterSale → Key Status → SOTER key. Switch fingerprint payment on again in your payment apps.')) + ' '
+    + shQuote(T('soter_notify_done', 'The automatic SOTER reset and service restart completed, but the physical key is unverified. Check CommercialEngineerMode → Others → Key Status → SOTER key. Switch fingerprint payment on again in your payment apps.')) + ' '
     + shQuote(T('soter_notify_failed', 'The automatic SOTER repair did not finish. Open ASB, Infirmary, SOTER Repair.'));
   return run(cmd).catch(function () { return null; });
 }
@@ -18761,16 +18772,16 @@ function cfgRenderSoterFixCard(list) {
   const chip = bfxEl('span', 'bfx-chip is-off', T('junk_scan', 'Scanning…')); chip.id = 'soterChip'; titles.appendChild(chip);
   head.appendChild(titles); card.appendChild(head);
   card.appendChild(bfxEl('div', 'bfx-desc', T('soter_summary', 'Rebuilds SOTER keys. Root and bootloader state stay visible.')));
-  card.appendChild(bfxEl('div', 'bfx-note', T('soter_prepare_aftersale', 'Before repair: open AfterSale using *#899#, visit Key Status → SOTER key, then exit AfterSale. Run the repair here, then reopen AfterSale to check the result. This sequence may be required on some devices; PASS is not guaranteed.')));
+  card.appendChild(bfxEl('div', 'bfx-note', T('soter_prepare_aftersale', 'One tap does it all: Key Status in CommercialEngineerMode opens and closes, the keys are renewed, then Key Status opens again. Look at the SOTER key line there; PASS is not guaranteed.')));
   const rows = bfxEl('div', 'junk-cats soter-primary-rows'); rows.id = 'soterRows'; card.appendChild(rows);
   /* Last repair and this-boot diagnostics are useful evidence, but do not need to dominate
    * the initial card. Server/service/physical-key warning remain visible at all times. */
   const secondary = bfxEl('details', 'soter-secondary asb-disclosure');
   secondary.appendChild(bfxEl('summary', '', T('kernel_more_show', 'Details')));
-  secondary.appendChild(bfxEl('div', 'bfx-desc', T('soter_desc', 'SOTER is the Tencent key server behind fingerprint payments in WeChat Pay, Alipay and many Chinese banking apps. If those apps report a failed device check although everything else works, the repair stops the SOTER service, clears only the SOTER server data so it creates fresh keys, and starts the service again. Afterwards switch fingerprint payment on again in those apps. It does not hide root or an unlocked bootloader. A successful clear and running service do not prove a physical PASS: confirm the key in AfterSale → Key Status → SOTER key.')));
+  secondary.appendChild(bfxEl('div', 'bfx-desc', T('soter_desc', 'SOTER is the Tencent key server behind fingerprint payments in WeChat Pay, Alipay and many Chinese banking apps. If those apps report a failed device check although everything else works, the repair stops the SOTER service, clears only the SOTER server data so it creates fresh keys, and starts the service again. Afterwards switch fingerprint payment on again in those apps. It does not hide root or an unlocked bootloader. A successful clear and running service do not prove a physical PASS: confirm the key in CommercialEngineerMode → Others → Key Status → SOTER key.')));
   const secondaryRows = bfxEl('div', 'junk-cats'); secondaryRows.id = 'soterSecondaryRows';
   secondary.appendChild(secondaryRows);
-  secondary.appendChild(bfxEl('div', 'soter-auto-note', T('soter_auto_note', 'After the first unlock, waits 90 seconds and runs a repair pass, then waits 60 seconds and runs one more bounded pass when automatic repair is still enabled and storage remains unlocked. Each pass can clear and restart the SOTER server twice. Completion means only that the reset/service workflow finished: check AfterSale → Key Status → SOTER key for physical PASS. A notification reports this distinction. Every clear creates new SOTER keys, so fingerprint payment has to be switched on again in affected apps.')));
+  secondary.appendChild(bfxEl('div', 'soter-auto-note', T('soter_auto_note', 'After the first unlock, waits 90 seconds and runs a repair pass, then waits 60 seconds and runs one more bounded pass when automatic repair is still enabled and storage remains unlocked. Each pass can clear and restart the SOTER server twice. Completion means only that the reset/service workflow finished: check CommercialEngineerMode → Others → Key Status → SOTER key for physical PASS. A notification reports this distinction. Every clear creates new SOTER keys, so fingerprint payment has to be switched on again in affected apps.')));
   card.appendChild(secondary);
   const actions = bfxEl('div', 'bfx-actions');
   const runBtn = bfxEl('button', 'bfx-btn bfx-primary', T('soter_run', 'Repair SOTER'));
@@ -18782,7 +18793,7 @@ function cfgRenderSoterFixCard(list) {
   const auto = bfxEl('div', 'soter-auto');
   const autoText = bfxEl('div', 'soter-auto-text');
   autoText.appendChild(bfxEl('div', 'soter-auto-title', T('soter_auto', 'Repair automatically after every reboot')));
-  autoText.appendChild(bfxEl('div', 'soter-auto-note', T('soter_auto_note_short', "After each reboot, runs two bounded automatic passes once storage is unlocked. Physical PASS still requires AfterSale verification; fingerprint payment must be enabled again in affected apps.")));
+  autoText.appendChild(bfxEl('div', 'soter-auto-note', T('soter_auto_note_short', "After each reboot, runs two bounded automatic passes once storage is unlocked. Physical PASS still requires a check in Key Status; fingerprint payment must be enabled again in affected apps.")));
   auto.appendChild(autoText);
   const sw = bfxEl('div', 'cfg-switch'); sw.id = 'soterAuto';
   sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', 'false'); sw.setAttribute('aria-disabled', 'true');
@@ -18809,14 +18820,39 @@ async function soterFixRun() {
   btn.disabled = true; if (_el('soterRefresh')) _el('soterRefresh').disabled = true;
   const chip = _el('soterChip'); if (chip) { chip.className = 'bfx-chip is-run'; chip.textContent = T('soter_running', 'Repairing…'); }
   let r = null;
-  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' run'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' guide'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _soterBusy = false;
   if (seq !== _soterSeq || !_el('soterCard')) return;
-  const res = soterParse(r && r.stdout != null ? String(r.stdout) : '');
-  const state = res.kind === 'result' ? (res.f.state || 'lock_error') : 'lock_error';
-  const note = _el('soterNote'); if (note) note.textContent = soterResultText(state);
-  if (state === 'done' || state === 'done_no_service') { uiSound('success'); toast(soterResultText(state), 'good'); }
-  else toast(soterResultText(state), state === 'busy' || state === 'not_installed' ? 'perf' : 'err');
+  const m = /^soter\|guide\|state=([a-z_]+)/m.exec(r && r.stdout != null ? String(r.stdout) : ''), state = m ? m[1] : 'lock_error';
+  if (state === 'started') { _soterGuide = true; const note = _el('soterNote'); if (note) note.textContent = ''; }
+  else soterFinish(state, '');
+  soterFixLoad(false);
+}
+function soterFinish(state, screen) {
+  const ok = state === 'done' || state === 'done_no_service';
+  const text = soterResultText(state) + (ok && screen !== 'key' ? '. ' + T('soter_open_self', 'Key Status did not open by itself: CommercialEngineerMode → Others → Key Status') : '');
+  const note = _el('soterNote'); if (note) note.textContent = text;
+  if (ok) uiSound('success');
+  toast(text, ok ? 'good' : state === 'busy' || state === 'not_installed' ? 'perf' : 'err');
+}
+/* The repair runs detached because CommercialEngineerMode covers this page meanwhile. */
+function soterGuidePaint(f) {
+  const step = f.guide || 'none', on = /^(start|look|repair|show)$/.test(step);
+  if (_soterTimer) { clearTimeout(_soterTimer); _soterTimer = 0; }
+  if (on) {
+    _soterGuide = true;
+    const chip = _el('soterChip'); if (chip) { chip.className = 'bfx-chip is-run'; chip.textContent = step === 'repair' ? T('soter_running', 'Repairing…') : 'Key Status…'; }
+    if (_el('soterRun')) _el('soterRun').disabled = true;
+    _soterTimer = setTimeout(soterGuidePoll, 1500);
+  } else if (_soterGuide) {
+    _soterGuide = false;
+    soterFinish(step === 'done' ? f.guide_result || 'lock_error' : 'lock_error', f.guide_screen || 'none');
+  }
+}
+function soterGuidePoll() {
+  _soterTimer = 0;
+  if (!_el('soterCard')) return;
+  if (document.hidden) { _soterTimer = setTimeout(soterGuidePoll, 1500); return; }
   soterFixLoad(false);
 }
 

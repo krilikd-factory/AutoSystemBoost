@@ -20,6 +20,12 @@ AUTO="$STATE/auto"
 JOURNAL="$STATE/log"
 BOOTREC="$STATE/boot"
 NOTIFY="$STATE/notify"
+GUIDE="$STATE/guide"
+EM_PKG=com.oplus.engineermode
+EM_KEY="$EM_PKG/.security.RPMBStatusActivity"
+EM_MENU="$EM_PKG/.aftersale.AfterSalePage"
+EM_OPEN="${ASB_SOTER_EM_OPEN:-8}"
+EM_VIEW="${ASB_SOTER_EM_VIEW:-8}"
 MODE="${1:-status}"
 
 _sf_now() { date +%s 2>/dev/null || echo 0; }
@@ -129,14 +135,38 @@ _sf_boot_fields() {
     "${_bs:-none}" "${_br:-none}" "${_bu:-0}" "${_bv:-none}" "${_bt:-0}" "${_bf:-none}"
 }
 
+_sf_gget() { sed -n "s/^$1=\([A-Za-z0-9_-]*\)$/\1/p" "$GUIDE" 2>/dev/null | head -n 1; }
+
+_sf_gput() {
+  printf 'boot_id=%s\npid=%s\nstep=%s\nscreen=%s\nresult=%s\n' "$(_sf_boot_id)" "$$" "$1" "${_gs:-none}" "${2:-none}" > "$GUIDE.tmp" 2>/dev/null &&
+    mv -f "$GUIDE.tmp" "$GUIDE" 2>/dev/null
+}
+
+_sf_gstep() {
+  [ -f "$GUIDE" ] && [ "$(_sf_gget boot_id)" = "$(_sf_boot_id)" ] || { printf none; return 0; }
+  _gt="$(_sf_gget step)"
+  case "$_gt" in
+    start|look|repair|show)
+      _gp="$(_sf_gget pid)"
+      [ -n "$_gp" ] && grep -q asb_soter_fix "/proc/$_gp/cmdline" 2>/dev/null || _gt=stopped ;;
+  esac
+  printf '%s' "${_gt:-none}"
+}
+
+_sf_guide_fields() {
+  _gn="$(_sf_gstep)"
+  if [ "$_gn" = none ]; then printf 'guide=none|guide_screen=none|guide_result=none'; return 0; fi
+  printf 'guide=%s|guide_screen=%s|guide_result=%s' "$_gn" "$(_sf_gget screen)" "$(_sf_gget result)"
+}
+
 _sf_notify_lang() { sed -n 's/^lang=\([A-Za-z_-]*\)$/\1/p' "$NOTIFY" 2>/dev/null | head -n 1; }
 
 _sf_status() {
   _sf_installed
   case $? in 0) _si=1 ;; 1) _si=0 ;; *) _si=unknown ;; esac
   _nl="$(_sf_notify_lang)"
-  printf 'soter|status|installed=%s|services=%s|%s|auto=%s|%s|key_status=unverified|after_sale=required|notify_lang=%s\n' \
-    "$_si" "$(_sf_services_line)" "$(_sf_last)" "$(_sf_auto)" "$(_sf_boot_fields)" "${_nl:-none}"
+  printf 'soter|status|installed=%s|services=%s|%s|auto=%s|%s|key_status=unverified|after_sale=required|notify_lang=%s|%s\n' \
+    "$_si" "$(_sf_services_line)" "$(_sf_last)" "$(_sf_auto)" "$(_sf_boot_fields)" "${_nl:-none}" "$(_sf_guide_fields)"
 }
 
 _sf_record() {
@@ -245,6 +275,69 @@ _sf_run() {
   _sf_result "$_st" "$_ok"
 }
 
+_sf_em_front() { dumpsys activity activities 2>/dev/null | grep 'ResumedActivity' | grep -Fq "$EM_PKG/"; }
+
+_sf_em_open() {
+  _eo="$(am start -n "$1" 2>&1)"
+  case "$_eo" in *Error*|*Exception*) _sf_log "guide: cannot open $1: $(printf '%s' "$_eo" | grep -m 1 -E 'Error|Exception')"; return 1 ;; esac
+  _ew=0
+  while [ "$_ew" -lt "$EM_OPEN" ]; do
+    sleep 1
+    _sf_em_front && return 0
+    _ew=$((_ew + 1))
+  done
+  _sf_log "guide: $1 did not come to the front in ${EM_OPEN}s"
+  return 1
+}
+
+_sf_em_close() {
+  if _sf_em_front; then input keyevent 4 >/dev/null 2>&1; sleep 1; fi
+  am force-stop "$EM_PKG" >/dev/null 2>&1
+}
+
+_sf_guide() {
+  _gs=none
+  _sf_gput look
+  am force-stop "$EM_PKG" >/dev/null 2>&1
+  if _sf_em_open "$EM_KEY"; then
+    _gs=key
+    sleep "$EM_VIEW"
+  fi
+  _sf_em_close
+  _sf_gput repair
+  TRIGGER=manual
+  _sf_run >/dev/null
+  trap - EXIT
+  case "$_st" in
+    done|done_no_service)
+      _sf_gput show
+      _gs=none
+      if _sf_em_open "$EM_KEY"; then _gs=key
+      elif _sf_em_open "$EM_MENU"; then _gs=menu
+      fi ;;
+  esac
+  _sf_log "guide: finished result=$_st screen=$_gs"
+  _sf_gput done "$_st"
+}
+
+_sf_guide_start() {
+  mkdir -p "$STATE" 2>/dev/null || { printf 'soter|guide|state=lock_error\n'; return 0; }
+  case "$(_sf_gstep)" in start|look|repair|show) printf 'soter|guide|state=busy\n'; return 0 ;; esac
+  if [ -d "$LOCK" ]; then
+    _lm="$(stat -c %Y "$LOCK" 2>/dev/null)"
+    case "$_lm" in ''|*[!0-9]*) _lm=0 ;; esac
+    [ $(( $(_sf_now) - _lm )) -gt 600 ] || { printf 'soter|guide|state=busy\n'; return 0; }
+  fi
+  _sf_installed || { printf 'soter|guide|state=not_installed\n'; return 0; }
+  _gs=none
+  _sf_gput start
+  if command -v setsid >/dev/null 2>&1; then setsid sh "$0" guide-run </dev/null >/dev/null 2>&1 &
+  else sh "$0" guide-run </dev/null >/dev/null 2>&1 & fi
+  _gw=0
+  while [ "$(_sf_gget step)" = start ] && [ "$_gw" -lt 5 ]; do sleep 1; _gw=$((_gw + 1)); done
+  printf 'soter|guide|state=started\n'
+}
+
 _sf_unlocked() {
   if [ "$(getprop sys.user.0.ce_available 2>/dev/null)" = true ]; then _bvia=ce_available; return 0; fi
   if [ "$1" = 1 ] && am get-started-user-state 0 2>/dev/null | grep -q RUNNING_UNLOCKED; then _bvia=user_state; return 0; fi
@@ -259,7 +352,7 @@ _sf_notify() {
   [ -n "$_nt" ] || _nt='SOTER'
   if [ -z "$_nb" ]; then
     case "$_nk" in
-      done) _nb='The automatic SOTER reset and service restart completed, but the physical key is unverified. Check AfterSale, Key Status, SOTER key. Switch fingerprint payment on again in your payment apps.' ;;
+      done) _nb='The automatic SOTER reset and service restart completed, but the physical key is unverified. Check CommercialEngineerMode, Others, Key Status, SOTER key. Switch fingerprint payment on again in your payment apps.' ;;
       *) _nb='The automatic SOTER repair did not finish. Open ASB, Infirmary, SOTER Repair.' ;;
     esac
   fi
@@ -408,6 +501,8 @@ _sf_show_log() {
 case "$MODE" in
   status) _sf_status ;;
   run) TRIGGER=manual; _sf_run ;;
+  guide) _sf_guide_start ;;
+  guide-run) mkdir -p "$STATE" 2>/dev/null; _sf_guide ;;
   boot) _sf_boot ;;
   auto) _sf_set_auto "${2:-}" ;;
   texts) _sf_texts "${2:-}" "${3:-}" "${4:-}" "${5:-}" ;;

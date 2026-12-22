@@ -14615,7 +14615,7 @@ export PATH="$T/bin:$PATH" PROPS="$T/props" LOG="$T/log" ASB_SOTER_STATE_DIR="$T
 ! grep -q '^[[:space:]]*#' <(tail -n +2 "$S") || fail 'comment lines in module shell code'
 printf 'com.android.shell 2000 0 /data/user_de/0/com.android.shell\n' > "$T/packages.list"
 OUT="$(sh "$S" status)"
-[ "$OUT" = 'soter|status|installed=0|services=none|last_time=0|last_result=none|last_trigger=manual|auto=0|boot_state=off|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|key_status=unverified|after_sale=required|notify_lang=none' ] || fail "absent status: $OUT"
+[ "$OUT" = 'soter|status|installed=0|services=none|last_time=0|last_result=none|last_trigger=manual|auto=0|boot_state=off|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|key_status=unverified|after_sale=required|notify_lang=none|guide=none|guide_screen=none|guide_result=none' ] || fail "absent status: $OUT"
 [ ! -e "$T/state" ] || fail 'status wrote state'
 OUT="$(sh "$S" run)"
 grep -q '^soter|result|state=not_installed|cleared=0|' <<<"$OUT" || fail "absent run: $OUT"
@@ -14684,6 +14684,67 @@ grep -q 'soter_fix/run.lock' "$ROOT/post-fs-data.sh" && grep -q 'junk_cleanup/ru
 grep -q '^soter|log|empty$' <<<"$(ASB_SOTER_STATE_DIR="$T/none" sh "$S" log)" || fail 'empty log not reported'
 [ "$(sh "$S" log 2 | wc -l | tr -d ' ')" = 2 ] || fail 'log tail is not bounded'
 echo "PASS soter fix: absent/present status, persistent per-run log, stale-lock recovery, two-pass force-stop/stop/clear/start sequence, bounded service stabilization, transient crash rejection, early stop on refusal or a dead service, opt-in boot repair, done/no-service/down/refused/busy/unknown states, no writes on status, boot-time stale lock removal"
+)
+
+t_soter_guided_repair_runtime() (
+# V67-test9: one tap opens Key Status in CommercialEngineerMode, leaves it, repairs and opens
+# it again. Without that app the repair still runs; the menu is the fallback for the last step.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"; S="$ROOT/runtime/asb_soter_fix.sh"
+fail() { echo "FAIL soter guided: $*" >&2; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
+mkdir -p "$T/bin"; export LOG="$T/log" FRONT="$T/front"
+cat > "$T/bin/am" <<'SH'
+#!/bin/sh
+echo "am $*" >> "$LOG"
+case "$1" in
+  start) if grep -qs "$3" "$LOG.missing"; then echo "Error: Activity class {$3} does not exist."; exit 0; fi; [ -f "$LOG.nofront" ] || echo "$3" > "$FRONT" ;;
+  force-stop) [ "$2" = com.oplus.engineermode ] && rm -f "$FRONT" ;;
+esac
+exit 0
+SH
+printf '#!/bin/sh\n[ -f "$FRONT" ] && echo "  topResumedActivity=ActivityRecord{1 u0 $(cat "$FRONT") t9}"\nexit 0\n' > "$T/bin/dumpsys"
+printf '#!/bin/sh\necho "input $*" >> "$LOG"\nrm -f "$FRONT"\n' > "$T/bin/input"
+printf '#!/bin/sh\necho "pm $*" >> "$LOG"\n[ -f "$LOG.clearfail" ] && echo Failed || echo Success\n' > "$T/bin/pm"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/getprop"
+printf '#!/bin/sh\n[ "$1" = 7 ] && { echo view >> "$LOG"; [ -f "$LOG.slow" ] && exec /bin/sleep 2; }\nexec /bin/sleep 0.02\n' > "$T/bin/sleep"
+chmod 0755 "$T/bin/"*
+echo b1 > "$T/boot"; echo 'com.tencent.soter.soterserver 10123 0 /x' > "$T/packages.list"
+export PATH="$T/bin:$PATH" ASB_SOTER_STATE_DIR="$T/state" ASB_SOTER_PACKAGES_LIST="$T/packages.list" ASB_SOTER_BOOT_ID="$T/boot" ASB_SOTER_CE_ROOT="$T/ce" ASB_SOTER_EM_OPEN=2 ASB_SOTER_EM_VIEW=7
+KEY=com.oplus.engineermode/.security.RPMBStatusActivity; MENU=com.oplus.engineermode/.aftersale.AfterSalePage
+for SH in sh mksh; do
+  command -v "$SH" >/dev/null 2>&1 || continue
+  go() { : > "$LOG"; rm -f "$FRONT"; "$SH" "$S" guide-run; }
+  go
+  [ "$(grep -v 'soterserver' "$LOG")" = "$(printf '%s\n' 'am force-stop com.oplus.engineermode' "am start -n $KEY" view 'input keyevent 4' 'am force-stop com.oplus.engineermode' "am start -n $KEY")" ] || fail "$SH steps: $(cat "$LOG")"
+  a="$(grep -n 'pm clear' "$LOG" | head -n 1 | cut -d: -f1)"; b="$(grep -n 'am start' "$LOG" | tail -n 1 | cut -d: -f1)"; c="$(grep -n 'input keyevent' "$LOG" | cut -d: -f1)"
+  [ "$c" -lt "$a" ] && [ "$a" -lt "$b" ] || fail "$SH the repair is not between the two visits"
+  grep -q '|guide=done|guide_screen=key|guide_result=done_no_service$' <<<"$("$SH" "$S" status)" || fail "$SH done: $("$SH" "$S" status)"
+  [ -f "$FRONT" ] || fail 'Key Status is not left open'
+  grep -qx 'trigger=manual' "$T/state/last" && [ ! -d "$T/state/run.lock" ] || fail 'record or lock'
+  echo "$KEY" > "$LOG.missing"; go
+  grep -q '|guide_screen=menu|guide_result=done_no_service$' <<<"$("$SH" "$S" status)" && grep -qx "$MENU" "$FRONT" || fail "$SH menu fallback"
+  ! grep -q '^view\|^input' "$LOG" || fail 'waited or pressed Back without the screen'
+  echo "$MENU" >> "$LOG.missing"; go
+  grep -q '|guide=done|guide_screen=none|guide_result=done_no_service$' <<<"$("$SH" "$S" status)" && grep -q 'pm clear' "$LOG" || fail 'no engineer mode: repair skipped'
+  grep -q 'guide: cannot open' "$T/state/log" || fail 'refusal not logged'
+  rm -f "$LOG.missing"; touch "$LOG.nofront"; go; rm -f "$LOG.nofront"
+  grep -q '|guide_screen=none|guide_result=done_no_service$' <<<"$("$SH" "$S" status)" || fail 'a screen that never came to the front was reported'
+  touch "$LOG.clearfail"; go; rm -f "$LOG.clearfail"
+  grep -q '|guide_result=clear_failed$' <<<"$("$SH" "$S" status)" && [ ! -f "$FRONT" ] || fail 'a refused clear opened Key Status as if repaired'
+done
+touch "$LOG.slow"; : > "$LOG"
+[ "$(sh "$S" guide)" = 'soter|guide|state=started' ] || fail 'start'
+grep -q '|guide=look|' <<<"$(sh "$S" status)" || fail "running step: $(sh "$S" status)"
+[ "$(sh "$S" guide)" = 'soter|guide|state=busy' ] || fail 'a second tap started a second repair'
+for i in $(seq 1 150); do grep -q '|guide=done|' <<<"$(sh "$S" status)" && break; /bin/sleep 0.1; done
+grep -q '|guide=done|guide_screen=key|guide_result=done_no_service$' <<<"$(sh "$S" status)" || fail 'the detached repair did not finish'
+printf 'boot_id=b1\npid=999999\nstep=repair\nscreen=key\nresult=none\n' > "$T/state/guide"
+grep -q '|guide=stopped|' <<<"$(sh "$S" status)" || fail 'a dead repair looks alive'
+echo b2 > "$T/boot"; grep -q '|guide=none|' <<<"$(sh "$S" status)" || fail 'a repair of the last boot is shown'
+mkdir "$T/state/run.lock"; [ "$(sh "$S" guide)" = 'soter|guide|state=busy' ] || fail 'ran next to the boot repair'
+rmdir "$T/state/run.lock"; : > "$T/packages.list"; [ "$(sh "$S" guide)" = 'soter|guide|state=not_installed' ] || fail 'absent server'
+echo 'PASS soter guided: Key Status opened, left, repair, opened again; menu fallback, no engineer mode, refusals, detached run, second tap, dead and old runs'
 )
 
 t_appops_transport_fallback() (
@@ -15146,12 +15207,12 @@ grep -q 'logcat: 11-15 10:00:01.000  1234  1240 E Soter   : ask generation faile
 ! grep -q 'unrelated' "$T/state/log" || fail 'unrelated logcat lines kept'
 grep -qx 'boot_id=boot-1' "$T/state/boot" && grep -qx 'state=done' "$T/state/boot" && grep -qx 'result=done' "$T/state/boot" || fail "boot record: $(cat "$T/state/boot")"
 grep -q '|boot_state=done|boot_result=done|boot_unlock=15|boot_via=ce_available|boot_time=[0-9]*|boot_first=done|key_status=unverified|after_sale=required|' <<<"$(sh "$S" status)" || fail "status boot fields: $(sh "$S" status)"
-grep -q '^notification post -S bigtext -t SOTER asb_soter The automatic SOTER reset and service restart completed, but the physical key is unverified. Check AfterSale, Key Status, SOTER key.' "$T/notify" || fail "default notification: $(cat "$T/notify" 2>/dev/null)"
+grep -q '^notification post -S bigtext -t SOTER asb_soter The automatic SOTER reset and service restart completed, but the physical key is unverified. Check CommercialEngineerMode, Others, Key Status, SOTER key.' "$T/notify" || fail "default notification: $(cat "$T/notify" 2>/dev/null)"
 grep -q 'trigger=boot' "$T/state/last" || fail 'trigger not recorded'
 reset_case; mkdir -p "$T/ce/com.tencent.soter.soterserver/shared_prefs"; : > "$T/ce/com.tencent.soter.soterserver/shared_prefs/k.xml"; printf '3\n' > "$T/dir_at"; touch "$T/am_unlocked"
 OUT="$(sh "$S" texts ru 'Ремонт SOTER' 'SOTER восстановлен|снова' 'Не удалось')"
 [ "$OUT" = 'soter|texts|state=1' ] || fail "texts: $OUT"
-grep -q '|notify_lang=ru$' <<<"$(sh "$S" status)" || fail 'stored language not reported'
+grep -q '|notify_lang=ru|' <<<"$(sh "$S" status)" || fail 'stored language not reported'
 OUT="$(sh "$S" boot)"
 grep -q 'via user_state' "$T/state/log" || fail "authoritative unlock not detected with a pre-existing CE directory: $(cat "$T/state/log")"
 ! grep -q 'via ce_storage' "$T/state/log" || fail 'CE directory existence was still treated as unlock evidence'

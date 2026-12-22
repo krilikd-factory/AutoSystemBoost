@@ -14977,8 +14977,8 @@ assert h.count('cfgRenderSoterFixCard(list);') == 1
 assert "card:'soterfix'" not in h
 assert "const SOTER_FIX_SCRIPT = MD + '/runtime/asb_soter_fix.sh';" in b
 assert b.count("run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' status')") == 1
-assert b.count("run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' run')") == 1
-assert 'setInterval(' not in b and 'setTimeout(' not in b
+assert b.count("run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' guide')") == 1
+assert 'setInterval(' not in b and b.count('setTimeout(') == 2 and 'if (document.hidden)' in b
 assert b.count('innerHTML =') == 1 and "em.innerHTML = techIcon('soter_fix')" in b
 assert '_soterArmed' not in b and 'Tap again' not in b and "_soterInstalled !== '1'" in b
 assert b.count("run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' auto ' + want)") == 1
@@ -14991,7 +14991,7 @@ fbm = dict(re.findall(r"\n    ([a-z_]+): '([^']*)'", b[b.index('const fb = {'):b
 assert set(fbm) == {'done','done_no_service','service_down','clear_failed','not_installed','busy','lock_error','unknown'}
 for k, v in fbm.items(): assert en['soter_res_' + k] == v, k
 keys = sorted(k for k in en if k.startswith('soter_'))
-assert len(keys) == 52, len(keys)
+assert len(keys) == 53, len(keys)
 assert {'soter_boot_recent_manual','soter_boot_auto_off','soter_boot_nothing'} <= set(keys)
 assert 'soter_confirm' not in en
 for p in sorted((root / 'webroot/i18n').glob('*.json')):
@@ -15010,7 +15010,7 @@ function el(tag){const n={tag,children:[],className:'',hidden:false,disabled:fal
  set textContent(v){this._t=String(v);this.children=[];},get textContent(){return this._t+this.children.map(c=>c.textContent).join(' ');},
  set innerHTML(v){this._html=v;},attrs:{},setAttribute(k,v){this.attrs[k]=String(v);},getAttribute(k){return k in this.attrs?this.attrs[k]:null;},
  appendChild(c){this.children.push(c);if(c.id)nodes[c.id]=c;return c;}};n.attrs={};return n;}
-global.document={createElement:el};
+global.document={createElement:el,hidden:false};let timers=[];global.setTimeout=f=>{timers.push(f);return timers.length};global.clearTimeout=()=>{};
 const T=(k,f)=>f;
 function bfxEl(tag,cls,text){const e=el(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function cfgCardTint(c){return c;}
@@ -15031,15 +15031,20 @@ const settle=()=>new Promise(r=>setImmediate(r));
  if(/Last repair|Automatic repair, this boot/.test(_el('soterRows').textContent))throw Error('secondary SOTER diagnostics were not collapsed');
  if(_el('soterChip').className!=='bfx-chip is-ready')throw Error('chip');
  const sw=_el('soterAuto'); if(!sw||sw.getAttribute('aria-disabled')!=='true')throw Error('auto switch must wait for a readable status');
- replies.run='soter|result|state=done|cleared=1|passes=2|services=vendor.soter:running';
- await soterFixRun(); await settle();
- if(cmds.filter(c=>/ run$/.test(c)).length!==1)throw Error('the first tap did not run the repair once');
- if(!/service restart completed/.test(_el('soterNote').textContent)||!/physical key is unverified/.test(_el('soterNote').textContent))throw Error('done note overclaims physical SOTER state: '+_el('soterNote').textContent);
- for(const [st,re] of [['service_down',/did not start again/],['clear_failed',/refused/],['busy',/already running/]]){
-  replies.run='soter|result|state='+st+'|cleared=0|passes=1|services=none';
+ const idle=replies.status, guided=async(st,scr)=>{replies.guide='soter|guide|state=started';replies.status=idle+'|guide=look|guide_screen=none|guide_result=none';
   _el('soterRun').disabled=false; await soterFixRun(); await settle();
-  if(!re.test(_el('soterNote').textContent))throw Error(st+' not shown');
- }
+  if(!_el('soterRun').disabled||_el('soterChip').className!=='bfx-chip is-run'||!timers.length)throw Error('a running repair is not shown');
+  document.hidden=true;let n=cmds.length;timers.pop()();await settle();if(cmds.length!==n||!timers.length)throw Error('a hidden page must not poll');document.hidden=false;
+  replies.status=idle+'|guide=done|guide_screen='+scr+'|guide_result='+st;timers.pop()();await settle();await settle();
+  if(_el('soterRun').disabled)throw Error('button stays off after '+st);};
+ await guided('done','key');
+ if(cmds.filter(c=>/ guide$/.test(c)).length!==1)throw Error('the first tap did not run the repair once');
+ if(/did not open by itself/.test(_el('soterNote').textContent))throw Error('screen note although Key Status opened');
+ if(!/service restart completed/.test(_el('soterNote').textContent)||!/physical key is unverified/.test(_el('soterNote').textContent))throw Error('done note overclaims physical SOTER state: '+_el('soterNote').textContent);
+ await guided('done','menu');if(!/Key Status did not open by itself/.test(_el('soterNote').textContent))throw Error('no way named when the screen did not open');
+ for(const [st,re] of [['service_down',/did not start again/],['clear_failed',/refused/]]){ await guided(st,'none'); if(!re.test(_el('soterNote').textContent)||/open by itself/.test(_el('soterNote').textContent))throw Error(st+' not shown'); }
+ replies.status=idle;replies.guide='soter|guide|state=busy';await soterFixRun();await settle();if(!/already running/.test(_el('soterNote').textContent))throw Error('busy not shown');
+ let nt=toasts.length;replies.status=idle+'|guide=done|guide_screen=key|guide_result=done';await soterFixLoad(true);if(toasts.length!==nt)throw Error('an old result was announced again');
  replies.status='soter|status|installed=1|services=vendor.soter:running|last_time=1700000000|last_result=done|last_trigger=boot|auto=0';
  await soterFixLoad(true);
  if(_el('soterAuto').getAttribute('aria-checked')!=='false'||_el('soterAuto').getAttribute('aria-disabled')!=='false')throw Error('auto off not offered');
@@ -15170,7 +15175,7 @@ const settle=()=>new Promise(r=>setImmediate(r));
  soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=done|boot_result=done|boot_unlock=35|boot_via=ce_available|boot_time=1700000000|boot_first=service_down|notify_lang=en'));
  const sr=host.textContent;
  if(!/Automatic repair, this boot/.test(sr)||!/unlocked 35 s after boot/.test(sr)||!/second try/.test(sr))throw Error('boot row: '+sr);
- if(!cmds.some(c=>/ texts 'ru' 'SOTER Repair' '.*physical key is unverified.*AfterSale/.test(c)))throw Error('honest notification texts not stored for the UI language: '+cmds.join(' | '));
+ if(!cmds.some(c=>/ texts 'ru' 'SOTER Repair' '.*physical key is unverified.*CommercialEngineerMode/.test(c)))throw Error('honest notification texts not stored for the UI language: '+cmds.join(' | '));
  cmds=[];
  soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=none|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|notify_lang=ru'));
  if(!/has not started in this boot/.test(host.textContent)||cmds.length)throw Error('none row / texts re-stored');
@@ -20533,6 +20538,55 @@ node "$T/s.js" "$T/rp.js" "$ROOT/webroot" || fail 'touch behaviour'
 echo 'PASS slider touch: smooth, nothing lost while saving or after a scroll, taps and cancels change nothing, keyboard works'
 )
 
+t_webui_app_sheet_runtime() (
+# V67-test9: the app sheet of the screenshot and launch fixes and the guided SOTER repair in
+# Chromium: quick taps are all saved, Back closes only the sheet, labels fit in every language.
+set -u
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP app sheet: no node or playwright'; exit 0; }
+{ _ui_realpage_js; cat <<'JS'
+const init=`(()=>{const names={'org.example.alpha':'Alpha','org.example.bravo':'Bravo','org.example.charlie':'Charlie','org.example.x.grid':'Delta','org.example.documents.reader':'Документы','org.example.echo':'Echo','org.example.foxtrot':'Foxtrot','org.example.golf.canary':'Golf','org.example.mail':'Hotel Mail','org.example.movies':'Movies','org.example.novels.client':'Novels','org.example.tango':'Tango','org.example.whiskey':'Whiskey'};
+window.__sel=['org.example.movies','org.example.novels.client'];window.__cmds=[];window.__soter='';window.__delay=5;
+window.ksu={toast(){},getPackagesInfo(j){return JSON.stringify(JSON.parse(j).map(p=>({packageName:p,appLabel:names[p]||p})))},exec(cmd,opt,cb){window.__cmds.push(cmd);let out='',m,d=5;
+if(/asb_screenshot_policy.sh' status/.test(cmd))out='backend=experimental selected=2 policy=ok zygisk_enabled=1 policy_published=1\\n__ASB_LIST__\\n'+__sel.map(x=>'entry|0|'+x).join('\\n')+'\\n__ASB_USER__\\n0\\n__ASB_SDK__\\n37\\n__ASB_ABI__\\narm64-v8a\\n';
+else if(m=/asb_screenshot_policy.sh' (add|remove) '0' '([^']+)'/.exec(cmd)){d=250;if(m[1]==='add')__sel.push(m[2]);else __sel=__sel.filter(x=>x!==m[2]);out='status=saved backend=experimental selected=1\\n';}
+else if(/asb_keystore_fix.sh' apply/.test(cmd))out='backend=txt modes=edit,gen,off dates=1 tee=broken saved=1\\nmodule|Tricky Store OSS\\ntrial|none\\nentry|org.example.tango|gen|1\\n'+Object.keys(names).map(x=>'package:'+x).join('\\n');
+else if(/pm list packages -3/.test(cmd))out=Object.keys(names).map(x=>'package:'+x).join('\\n');
+else if(/asb_soter_fix.sh' guide$/.test(cmd)){out='soter|guide|state=started\\n';window.__soter='repair';}
+else if(/asb_soter_fix.sh' status/.test(cmd))out='soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=0|guide='+(__soter||'none')+'|guide_screen=key|guide_result=done\\n';
+setTimeout(()=>window[cb]&&window[cb](0,out,''),d);}};})();`;
+(async () => {
+  const bad = []; const chk = (c, m) => { if (!c) bad.push(m); };
+  const h = await exports.open(process.argv[2], { lang: 'de', width: 360, height: 800, init }), p = h.p;
+  const on = () => p.evaluate(() => [...document.querySelectorAll('.app-pick-row[aria-checked=true]')].map(x => x.dataset.pkg).sort().join());
+  const row = async k => { await p.evaluate(k => { document.querySelector('.app-pick-row[data-pkg="' + k + '"]').scrollIntoView({ block: 'center' }); }, k); await p.waitForTimeout(450); await p.evaluate(k => document.querySelector('.app-pick-row[data-pkg="' + k + '"]').click(), k); };
+  await p.evaluate(() => openConfigPage()); await p.waitForTimeout(500); await p.evaluate(() => cfgShowGroup('infirmary')); await p.waitForSelector('#screenshotFixOpen:not(:disabled)'); await p.waitForTimeout(700);
+  chk(await p.evaluate(() => [...document.querySelectorAll('#screenshotFixSelected .app-pick-ico')].map(x => x.dataset.l).join('')) === 'MN', 'letters of the chosen apps');
+  chk(await p.evaluate(() => [...document.querySelectorAll('.app-pick-open,.screenshot-fix-row')].every(x => x.scrollWidth <= x.clientWidth + 1 && x.offsetHeight >= 44)), 'card rows overflow or are too low');
+  await p.evaluate(() => document.getElementById('screenshotFixOpen').click()); await p.waitForTimeout(300);
+  const g = await p.evaluate(() => { const r = document.querySelector('.app-pick-sheet').getBoundingClientRect(), l = document.getElementById('appPickList'); return [r.top >= 0 && r.bottom <= innerHeight, l.scrollHeight > l.clientHeight, l.scrollWidth <= l.clientWidth + 1, document.querySelectorAll('.app-pick-row').length].join(); });
+  chk(g === 'true,true,true,13', 'sheet: ' + g);
+  await p.evaluate(() => ['org.example.x.grid', 'org.example.mail', 'org.example.novels.client'].forEach(k => document.querySelector('.app-pick-row[data-pkg="' + k + '"]').click()));
+  const want = 'org.example.mail,org.example.movies,org.example.x.grid';
+  chk(await on() === want, 'taps not shown at once: ' + await on()); await p.waitForTimeout(1500);
+  chk(await p.evaluate(() => window.__sel.slice().sort().join()) === want && await on() === want, 'quick taps lost: ' + await p.evaluate(() => window.__sel.join()));
+  await p.fill('#appPickSearch', 'x.gr'); chk(await p.evaluate(() => [...document.querySelectorAll('.app-pick-row')].filter(x => x.offsetParent).length) === 1, 'search by package');
+  await p.fill('#appPickSearch', 'zzz'); chk(await p.evaluate(() => !!document.getElementById('appPickNone').offsetParent), 'nothing found is not said');
+  await p.goBack(); await p.waitForTimeout(400); chk(await p.evaluate(() => document.getElementById('appPickModal').hidden && !!document.getElementById('screenshotFixCard')), 'Back does not close just the sheet');
+  await p.evaluate(() => document.getElementById('ksfFind').click()); await p.waitForTimeout(300); await row('org.example.whiskey'); await p.waitForTimeout(200);
+  chk(await p.evaluate(() => document.getElementById('appPickModal').hidden && window.__cmds.some(c => c.endsWith("asb_keystore_fix.sh' find 'org.example.whiskey'"))), 'one tap does not start the check');
+  await p.evaluate(() => { document.getElementById('soterRun').click(); }); await p.waitForTimeout(400);
+  chk(await p.evaluate(() => document.getElementById('soterRun').disabled && /is-run/.test(document.getElementById('soterChip').className)), 'running SOTER repair not shown');
+  await p.evaluate(() => { window.__soter = 'done'; }); await p.waitForTimeout(1900);
+  chk(await p.evaluate(() => !document.getElementById('soterRun').disabled && /Key Status/.test(document.getElementById('soterNote').textContent)), 'SOTER result not shown');
+  chk(h.errs.length === 0, 'page errors: ' + h.errs[0]); await h.close();
+  if (bad.length) { console.error('FAIL app sheet:\n  ' + bad.join('\n  ')); process.exit(1); }
+  console.log('PASS app sheet: quick taps saved, search, Back, one-tap check, guided SOTER progress and result');
+})().catch(e => { console.error('FAIL app sheet: ' + e.stack); process.exit(1); });
+JS
+} | node - "$ROOT/webroot"
+)
+
 t_webui_back_to_top_runtime() (
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -20590,18 +20644,19 @@ let calls=[], toasts=[], sdk='37', published='1', user='0';
 const ctx={console,document:{createElement:el},MD:'/mod',nodes,_el:id=>nodes[id]||null,
   T:(k,d)=>d,bfxEl:(tag,cls,text)=>{let x=el(tag);x.className=cls||'';if(text!=null)x.textContent=text;return x;},cfgCardTint:c=>c,
   techIcon:()=>'',cfgAfterEnter:()=>{},asbPaintYield:async()=>{},shQuote:s=>"'"+s+"'",
+  uiSound(){},appPickPaint(){},appPickOpen:o=>{ctx.sheet=o},appPickCardRow:(p,n,s,d)=>{let x=el('div'),t=el('div'),a=el('b'),b=el('i');a.textContent=n;b.textContent=s;t.appendChild(a);t.appendChild(b);x.appendChild(el('span'));x.appendChild(t);x.drop=d;return x;},
   dozePkgOk:p=>/^[A-Za-z0-9_.]+$/.test(p),dozeKeepLabels:()=>({}),toast:(m,t)=>toasts.push([m,t]),
   run:async cmd=>{calls.push(cmd);if(cmd.includes(' status;'))return {errno:0,stdout:'backend=experimental selected=1 policy=ok zygisk_enabled=1 policy_published='+published+'\n__ASB_LIST__\nentry|0|org.example.one\n__ASB_USER__\n'+user+'\n__ASB_SDK__\n'+sdk+'\n__ASB_ABI__\narm64-v8a\n'};
     if(cmd.startsWith('pm list'))return {errno:0,stdout:'package:org.example.one\npackage:org.example.two\n'};
     return {errno:0,stdout:'status=saved backend=experimental selected=1\n'};}};
 vm.createContext(ctx);vm.runInContext("const SCREENSHOT_FIX_SCRIPT=MD+'/runtime/asb_screenshot_policy.sh'; let _screenshotUser='',_screenshotBusy=false,_screenshotSeq=0,_screenshotApps=[],_screenshotSelected=new Set(),_screenshotAppCache=null;\n"+
-  ['bfxParse','cfgRenderScreenshotFixCard','screenshotFixLoad','screenshotFixFilterApps','screenshotFixChange'].map(extract).join('\n'),ctx);
+  ['bfxParse','cfgRenderScreenshotFixCard','screenshotFixLoad','screenshotFixPick','screenshotFixChange'].map(extract).join('\n')+'\nlet _screenshotQueue=Promise.resolve();globalThis.queue=()=>_screenshotQueue;',ctx);
 (async()=>{let list=el('div');ctx.cfgRenderScreenshotFixCard(list);await ctx.screenshotFixLoad();
-  if(!nodes.screenshotFixCard || nodes.screenshotFixApps.options.length!==1 || nodes.screenshotFixAdd.disabled)throw Error('supported app picker');
+  if(!nodes.screenshotFixCard || nodes.screenshotFixOpen.disabled)throw Error('supported app picker');
   if(nodes.screenshotFixSelected.children.length!==1)throw Error('selected entry missing');
   let info=nodes.screenshotFixStatus.textContent;
   if(!nodes.screenshotFixStatus.hidden || info)throw Error('a working selection needs no status line');
-  const rowText=()=>nodes.screenshotFixSelected.children[0].children[0].children.map(x=>x.textContent).join('|');
+  const rowText=()=>nodes.screenshotFixSelected.children[0].children[1].children.map(x=>x.textContent).join('|');
   if(rowText()!=='org.example.one|')throw Error('row without a label: package only, got '+rowText());
   ctx.dozeKeepLabels=()=>({'org.example.one':'One'}); await ctx.screenshotFixLoad();
   if(rowText()!=='One|org.example.one')throw Error('row: name and package only, got '+rowText());
@@ -20609,17 +20664,16 @@ vm.createContext(ctx);vm.runInContext("const SCREENSHOT_FIX_SCRIPT=MD+'/runtime/
   info=nodes.screenshotFixStatus.textContent;
   if(nodes.screenshotFixStatus.hidden || !info.includes('Selection is not confirmed as published'))throw Error('unpublished selection was reported active');
   published='1';
-  nodes.screenshotFixSearch.value='missing';ctx.screenshotFixFilterApps();
-  if(nodes.screenshotFixApps.options.length || !nodes.screenshotFixAdd.disabled)throw Error('search should filter and disable');
-  nodes.screenshotFixSearch.value='two';ctx.screenshotFixFilterApps();
-  if(nodes.screenshotFixApps.options.length!==1)throw Error('search should match package');
   await ctx.screenshotFixChange('add','org.example.two');
   if(calls.filter(x=>x.startsWith('pm list')).length!==1)throw Error('refresh should reuse recent package list');
   if(!calls.some(x=>x.includes(" add '0' 'org.example.two'")) || !toasts.length)throw Error('validated save');
   let before=calls.length;await ctx.screenshotFixChange('add','org.example.two;bad');if(calls.length!==before)throw Error('unsafe input');
-  for (const supportedSdk of ['35','36','37']) { sdk=supportedSdk; await ctx.screenshotFixLoad(); if(nodes.screenshotFixSearch.disabled) throw Error('supported SDK '+sdk); }
+  for (const supportedSdk of ['35','36','37']) { sdk=supportedSdk; await ctx.screenshotFixLoad(); if(nodes.screenshotFixOpen.disabled) throw Error('supported SDK '+sdk); }
+  ctx.screenshotFixPick();if(ctx.sheet.apps.length!==2||!ctx.sheet.on('org.example.one')||ctx.sheet.on('org.example.two'))throw Error('sheet lists every app and its state');
+  before=calls.length;ctx.sheet.pick('org.example.two');ctx.sheet.pick('org.example.one');if(!ctx.sheet.on('org.example.two')||ctx.sheet.on('org.example.one'))throw Error('a tap shows at once');
+  await ctx.queue();if(calls.slice(before).filter(x=>/ (add|remove) '0' /.test(x)).map(x=>/ (add '0' 'org.example.two'|remove '0' 'org.example.one')$/.test(x)).join()!=='true,true')throw Error('two quick taps: '+calls.slice(before).join('|'));
   user='10'; await ctx.screenshotFixLoad(); if(rowText()!=='One|org.example.one · u0')throw Error('another user is named, got '+rowText()); user='0';
-  sdk='34';await ctx.screenshotFixLoad();if(!nodes.screenshotFixSearch.disabled || !nodes.screenshotFixAdd.disabled)throw Error('unsupported SDK');
+  sdk='34';await ctx.screenshotFixLoad();if(!nodes.screenshotFixOpen.disabled)throw Error('unsupported SDK');
 })().catch(e=>{console.error(e);process.exitCode=1});
 JS
 echo 'PASS screenshot UI: capability gate, per-user selection and validated save'
@@ -20638,8 +20692,8 @@ const a=h.indexOf("const KEYSTORE_FIX_SCRIPT"), b=h.indexOf('function cfgRenderS
 chk(a>0&&b>a,'card code'); chk(/cfgRenderScreenshotFixCard\(list\);\s+cfgRenderKeystoreFixCard\(list\);/.test(h),'the Infirmary does not draw it');
 const keys=[...new Set([...src.matchAll(/T\('(ksf_\w+)'/g)].map(m=>m[1]))]; chk(keys.length>=20,'keys');
 for(const f of fs.readdirSync(process.argv[3])){const d=JSON.parse(fs.readFileSync(process.argv[3]+'/'+f));for(const k of keys)chk(d[k],f+' '+k);for(const p of['{app}','{n}','{t}'])chk(d.ksf_run.includes(p),f+' '+p);}
-const nodes={};
-function el(tag){const n={tag,children:[],hidden:false,disabled:false,className:'',value:'',setAttribute(){},appendChild(x){this.children.push(x);if(x.id)nodes[x.id]=x;if(tag==='select'&&!this.value)this.value=x.value;},
+const nodes={};let sheet=null;
+function el(tag){const n={tag,children:[],dataset:{},hidden:false,disabled:false,className:'',value:'',setAttribute(){},appendChild(x){this.children.push(x);if(x.id)nodes[x.id]=x;if(tag==='select'&&!this.value)this.value=x.value;},
   set textContent(v){this.text=String(v);this.children=[];if(tag==='select')this.value='';},get textContent(){return (this.text||'')+this.children.map(c=>c.textContent).join('')},get options(){return this.children}};return n}
 let calls=[],toasts=[],timers=[],state='backend=none modes= dates=0 tee=unknown saved=0\nmodule|\ntrial|none\n',trial='';
 const bp=(()=>{const i=h.indexOf('function bfxParse('),e=h.indexOf('\n}',i);return h.slice(i,e+2)})();
@@ -20647,16 +20701,16 @@ const ctx={console,MD:'/mod',document:{hidden:false},_el:id=>nodes[id]||null,T:(
   cfgInfLater(){},shQuote:s=>"'"+s+"'",dozePkgOk:p=>/^[A-Za-z0-9_.]+$/.test(p),dozeKeepLabels:()=>({'com.bank.app':'Bank'}),toast:(m,t)=>toasts.push([m,t]),
   setTimeout:f=>{timers.push(f);return timers.length},clearTimeout(){},
   run:async c=>{calls.push(c);if(/ status;/.test(c))return {errno:0,stdout:state+'package:com.bank.app\npackage:com.other.app\n'};if(/ trial$/.test(c))return {errno:0,stdout:trial};return {errno:0,stdout:/ find | no'$|answer 'no'/.test(c)?'status=started\n':'status=saved mode=gen\n'}}};
-vm.createContext(ctx);vm.runInContext(bp+'\n'+src,ctx);
+vm.createContext(ctx);vm.runInContext(bp+'\n'+src,ctx);ctx.appPickOpen=o=>{sheet=o};ctx.appPickClose=()=>{};
+ctx.appPickCardRow=(p,n,s)=>{const r=el('div'),t=el('div');t.textContent=n+s;r.appendChild(t);return r;};
 (async()=>{
   ctx.cfgRenderKeystoreFixCard(el('div')); await ctx.keystoreFixLoad();
-  chk(nodes.ksfPicker.hidden&&/^No Tricky Store/.test(nodes.ksfChip.textContent),'no module: '+nodes.ksfChip.textContent);
+  chk(nodes.ksfFind.hidden&&/^No Tricky Store/.test(nodes.ksfChip.textContent),'no module: '+nodes.ksfChip.textContent);
   state='backend=txt modes=edit,gen,off dates=1 tee=broken saved=0\nmodule|Tricky Store OSS\ntrial|none\n'; await ctx.keystoreFixLoad();
-  chk(!nodes.ksfPicker.hidden&&nodes.ksfChip.textContent==='Tricky Store OSS'&&!nodes.ksfTee.hidden,'module name and TEE note');
-  chk(nodes.ksfApps.options.length===2&&!nodes.ksfFind.disabled&&nodes.ksfTrial.hidden,'picker');
-  nodes.ksfSearch.value='bank';ctx.keystoreFixFilter();chk(nodes.ksfApps.options.length===1,'search by name');
+  chk(!nodes.ksfFind.hidden&&nodes.ksfChip.textContent==='Tricky Store OSS'&&!nodes.ksfTee.hidden,'module name and TEE note');
+  nodes.ksfFind.onclick();chk(sheet.apps.length===2&&sheet.apps.some(a=>a.label==='Bank')&&sheet.go&&!nodes.ksfFind.disabled&&nodes.ksfTrial.hidden,'picker');
   let n=calls.length;await ctx.keystoreFixAct('find','a;b');await ctx.keystoreFixAct('answer','maybe');await ctx.keystoreFixAct('rm','com.bank.app');chk(calls.length===n,'unsafe input');
-  state=state.replace('trial|none','trial|run|com.bank.app|edit|3|2|'); await ctx.keystoreFixAct('find','com.bank.app');
+  state=state.replace('trial|none','trial|run|com.bank.app|edit|3|2|'); sheet.pick('com.bank.app');for(let i=0;i<6;i++)await new Promise(r=>setImmediate(r));
   chk(calls.some(c=>c.endsWith(" find 'com.bank.app'")),'find'); chk(nodes.ksfTrial.textContent.includes('Checking Bank, option 1 of 3')&&nodes.ksfFind.disabled&&timers.length,'run: '+nodes.ksfTrial.textContent);
   ctx.document.hidden=true;n=calls.length;await timers.pop()();chk(calls.length===n&&timers.length,'a hidden page must not poll');
   ctx.document.hidden=false;trial='trial|ask|com.bank.app|gen|3|1|edit,\n';await timers.pop()();
