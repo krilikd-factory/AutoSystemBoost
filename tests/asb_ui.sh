@@ -14954,6 +14954,8 @@ t_webui_soter_fix_runtime() (
 # text-only rows, no polling, 13 locales.
 # dev49: one tap runs the (now two-pass) repair; an opt-in switch drives `auto on|off`, shows
 # the state the script reads back, and says payment must be re-enabled after each reboot.
+# V67-test10: the card shows whether the SOTER key works (`key`), asked off the page's thread; the
+# switch of the automatic repair is offered only where the phone gives that answer.
 # buildfix26: the card follows Battery Fix directly inside System Fixes.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -14961,7 +14963,7 @@ fail() { echo "FAIL webui soter fix: $*" >&2; exit 1; }
 python3 - "$ROOT" <<'P' || fail 'static wiring and locales'
 import json, pathlib, re, sys
 root = pathlib.Path(sys.argv[1]); h = (root / 'webroot/index.html').read_text(encoding='utf-8')
-start = h.index('/* Infirmary → System Repairs → SOTER Repair (dev47).')
+start = h.index('/* Infirmary → SOTER Repair.')
 end = h.index('/* Infirmary → Junk Cleanup (dev32).', start)
 b = h[start:end]
 assert "keys:['heytap_mcs','documentsui_fix'], card:'systemfixes' }" in h
@@ -14976,23 +14978,24 @@ assert battery_at < battery_render < soter_at < group.index("else if (section.ca
 assert h.count('cfgRenderSoterFixCard(list);') == 1
 assert "card:'soterfix'" not in h
 assert "const SOTER_FIX_SCRIPT = MD + '/runtime/asb_soter_fix.sh';" in b
-assert b.count("run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' status')") == 1
+assert b.count("runAsync('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' status')") == 1
+assert b.count("runAsync('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' key'") == 1
 assert b.count("run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' guide')") == 1
 assert 'setInterval(' not in b and b.count('setTimeout(') == 2 and 'if (document.hidden)' in b
 assert b.count('innerHTML =') == 1 and "em.innerHTML = techIcon('soter_fix')" in b
 assert '_soterArmed' not in b and 'Tap again' not in b and "_soterInstalled !== '1'" in b
 assert b.count("run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' auto ' + want)") == 1
-assert "role', 'switch'" in b and 'after each reboot' in b
+assert "role', 'switch'" in b
 assert "soter_fix: '<path" in h
 en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
 for k, fb in re.findall(r"T\('(soter_[a-z_]+)', '([^']*)'\)", b):
     assert en.get(k) == fb, ('JS fallback differs from en.json', k)
 fbm = dict(re.findall(r"\n    ([a-z_]+): '([^']*)'", b[b.index('const fb = {'):b.index('};', b.index('const fb = {'))]))
-assert set(fbm) == {'done','done_no_service','service_down','clear_failed','not_installed','busy','lock_error','unknown'}
+assert set(fbm) == {'done','key_ok','key_fail','service_down','clear_failed','not_installed','busy','lock_error','unknown'}
 for k, v in fbm.items(): assert en['soter_res_' + k] == v, k
 keys = sorted(k for k in en if k.startswith('soter_'))
-assert len(keys) == 53, len(keys)
-assert {'soter_boot_recent_manual','soter_boot_auto_off','soter_boot_nothing'} <= set(keys)
+assert len(keys) == 54, len(keys)
+assert {'soter_boot_key_ok','soter_boot_auto_off','soter_key_pass','soter_key_fail'} <= set(keys)
 assert 'soter_confirm' not in en
 for p in sorted((root / 'webroot/i18n').glob('*.json')):
     d = json.loads(p.read_text(encoding='utf-8'))
@@ -15004,13 +15007,13 @@ command -v node >/dev/null 2>&1 || { echo 'SKIP webui soter fix: no node'; exit 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 cat > "$T/t.js" <<'JS'
 const fs=require('fs'),h=fs.readFileSync(process.argv[2],'utf8');
-const b=h.slice(h.indexOf('/* Infirmary → System Repairs → SOTER Repair (dev47).'),h.indexOf('/* Infirmary → Junk Cleanup (dev32).'));
+const b=h.slice(h.indexOf('/* Infirmary → SOTER Repair.'),h.indexOf('/* Infirmary → Junk Cleanup (dev32).'));
 const nodes={};
 function el(tag){const n={tag,children:[],className:'',hidden:false,disabled:false,style:{},_t:'',id:'',
  set textContent(v){this._t=String(v);this.children=[];},get textContent(){return this._t+this.children.map(c=>c.textContent).join(' ');},
  set innerHTML(v){this._html=v;},attrs:{},setAttribute(k,v){this.attrs[k]=String(v);},getAttribute(k){return k in this.attrs?this.attrs[k]:null;},
  appendChild(c){this.children.push(c);if(c.id)nodes[c.id]=c;return c;}};n.attrs={};return n;}
-global.document={createElement:el,hidden:false};let timers=[];global.setTimeout=f=>{timers.push(f);return timers.length};global.clearTimeout=()=>{};
+global.document={createElement:el,hidden:false,querySelector:()=>null};let timers=[];global.setTimeout=f=>{timers.push(f);return timers.length};global.clearTimeout=()=>{};
 const T=(k,f)=>f;
 function bfxEl(tag,cls,text){const e=el(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function cfgCardTint(c){return c;}
@@ -15019,15 +15022,18 @@ function cfgInfLater(k,fn){fn();}
 function techIcon(){return '<svg/>';} function uiSound(){} let toasts=[];function toast(t,k){toasts.push([t,k]);}
 function shQuote(v){return "'"+v+"'";} const MD='/m';
 let cmds=[],replies={};async function run(c){cmds.push(c);return {stdout:replies[c.split(' ').pop()]||''};}
+const runAsync=run;
 const list=el('div');
 function _el(id){const f=n=>{if(n.id===id)return n;for(const c of n.children||[]){const r=f(c);if(r)return r;}return null;};return f(list);}
 eval(b.replace(/^const /gm,'var ').replace(/^let /gm,'var '));
 const settle=()=>new Promise(r=>setImmediate(r));
 (async()=>{
- replies.status='soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none';
+ replies.status='soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|key_status=unverified|key_time=0';
  cfgRenderSoterFixCard(list); await settle();
  const run_=_el('soterRun'); if(run_.disabled)throw Error('installed SOTER cannot be repaired');
- if(!/vendor\.soter · running/.test(_el('soterRows').textContent)||!/not run yet/.test(_el('soterSecondaryRows').textContent))throw Error('rows: '+_el('soterRows').textContent+' / '+_el('soterSecondaryRows').textContent);
+ if(cmds.filter(c=>/ key$/.test(c)).length!==1)throw Error('the key is not asked for once');
+ if(/vendor\.soter/.test(_el('soterRows').textContent)||!_el('soterAutoBox').hidden)throw Error('healthy service in the card or a switch without an answer');
+ if(!/vendor\.soter · running/.test(_el('soterSecondaryRows').textContent)||!/not run yet/.test(_el('soterSecondaryRows').textContent))throw Error('rows: '+_el('soterRows').textContent+' / '+_el('soterSecondaryRows').textContent);
  if(/Last repair|Automatic repair, this boot/.test(_el('soterRows').textContent))throw Error('secondary SOTER diagnostics were not collapsed');
  if(_el('soterChip').className!=='bfx-chip is-ready')throw Error('chip');
  const sw=_el('soterAuto'); if(!sw||sw.getAttribute('aria-disabled')!=='true')throw Error('auto switch must wait for a readable status');
@@ -15040,20 +15046,23 @@ const settle=()=>new Promise(r=>setImmediate(r));
  await guided('done','key');
  if(cmds.filter(c=>/ guide$/.test(c)).length!==1)throw Error('the first tap did not run the repair once');
  if(/did not open by itself/.test(_el('soterNote').textContent))throw Error('screen note although Key Status opened');
- if(!/service restart completed/.test(_el('soterNote').textContent)||!/physical key is unverified/.test(_el('soterNote').textContent))throw Error('done note overclaims physical SOTER state: '+_el('soterNote').textContent);
+ if(!/keys are renewed\. Look at SOTER key/.test(_el('soterNote').textContent)||/works/.test(_el('soterNote').textContent))throw Error('done note overclaims physical SOTER state: '+_el('soterNote').textContent);
  await guided('done','menu');if(!/Key Status did not open by itself/.test(_el('soterNote').textContent))throw Error('no way named when the screen did not open');
- for(const [st,re] of [['service_down',/did not start again/],['clear_failed',/refused/]]){ await guided(st,'none'); if(!re.test(_el('soterNote').textContent)||/open by itself/.test(_el('soterNote').textContent))throw Error(st+' not shown'); }
+ for(const [st,re] of [['key_fail',/check still fails/],['service_down',/did not start again/],['clear_failed',/refused/]]){ await guided(st,'none'); if(!re.test(_el('soterNote').textContent)||/open by itself/.test(_el('soterNote').textContent))throw Error(st+' not shown'); }
  replies.status=idle;replies.guide='soter|guide|state=busy';await soterFixRun();await settle();if(!/already running/.test(_el('soterNote').textContent))throw Error('busy not shown');
  let nt=toasts.length;replies.status=idle+'|guide=done|guide_screen=key|guide_result=done';await soterFixLoad(true);if(toasts.length!==nt)throw Error('an old result was announced again');
- replies.status='soter|status|installed=1|services=vendor.soter:running|last_time=1700000000|last_result=done|last_trigger=boot|auto=0';
- await soterFixLoad(true);
+ replies.status='soter|status|installed=1|services=vendor.soter:running|last_time=1700000000|last_result=done|last_trigger=boot|auto=0|key_status=pass|key_time='+Math.floor(Date.now()/1000);
+ await soterFixLoad();
+ if(_el('soterAutoBox').hidden)throw Error('no switch although the key can be checked');
  if(_el('soterAuto').getAttribute('aria-checked')!=='false'||_el('soterAuto').getAttribute('aria-disabled')!=='false')throw Error('auto off not offered');
- if(!/after reboot · SOTER data reset and service restart completed/.test(_el('soterSecondaryRows').textContent)||!/Physical SOTER key/.test(_el('soterRows').textContent)||!/Unverified/.test(_el('soterRows').textContent))throw Error('boot trigger or unverified physical key not shown: '+_el('soterRows').textContent+' / '+_el('soterSecondaryRows').textContent);
+ if(!/after reboot · The keys are renewed/.test(_el('soterSecondaryRows').textContent)||!/SOTER key works/.test(_el('soterRows').textContent))throw Error('boot trigger or the key answer not shown: '+_el('soterRows').textContent+' / '+_el('soterSecondaryRows').textContent);
+ replies.status=replies.status.replace('=pass','=fail');await soterFixLoad();if(!/does not work/.test(_el('soterRows').textContent)||_el('soterChip').className!=='bfx-chip is-wait'||_el('soterAutoBox').hidden)throw Error('a broken key looks fine');
+ replies.status=replies.status.replace('=fail','=unknown');await soterFixLoad();if(!/look in Key Status/.test(_el('soterRows').textContent)||!_el('soterAutoBox').hidden)throw Error('an unreadable key keeps the switch');
  replies.on='soter|auto|state=1';
  replies.status='soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1';
  _el('soterAuto').onclick({stopPropagation(){}}); await settle(); await settle();
  if(!cmds.some(c=>/ auto on$/.test(c)))throw Error('switch did not call auto on');
- if(!/after every reboot/.test(toasts[toasts.length-1][0]))throw Error('auto on not confirmed');
+ if(!/After every reboot/.test(toasts[toasts.length-1][0]))throw Error('auto on not confirmed');
  if(_el('soterAuto').getAttribute('aria-checked')!=='true'||!/\bon\b/.test(_el('soterAuto').className))throw Error('auto on not painted');
  replies.off='soter|auto|state=1';
  _el('soterAuto').onclick({stopPropagation(){}}); await settle(); await settle();
@@ -15098,7 +15107,7 @@ for verb in ("' status'", "'webcam ' + want", "'webcam start'", "'webcam stop'",
     assert verb in b, verb
 assert "  webcam: '<circle" in h and "  camera_launch: '<path" in h
 en = json.loads((root / 'webroot/i18n/en.json').read_text(encoding='utf-8'))
-for k, fb in re.findall(r"T\('((?:ct|soter)_[a-z_]+)', '([^']*)'\)", b + h[h.index('/* Infirmary → System Repairs → SOTER Repair'):h.index('/* Infirmary → Junk Cleanup')]):
+for k, fb in re.findall(r"T\('((?:ct|soter)_[a-z_]+)', '([^']*)'\)", b + h[h.index('/* Infirmary → SOTER Repair.'):h.index('/* Infirmary → Junk Cleanup')]):
     assert en.get(k) == fb, ('JS fallback differs from en.json', k)
 for k, fb in re.findall(r"bfxT\('((?:ct|soter)_[a-z_]+)', '([^']*)'", h):
     assert en.get(k) == fb, ('bfxT fallback differs', k)
@@ -15116,7 +15125,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT HUP INT TERM
 cat > "$T/t.js" <<'JS'
 const fs=require('fs'),h=fs.readFileSync(process.argv[2],'utf8');
 const b=h.slice(h.indexOf('/* Camera → Camera Tools (dev59).'),h.indexOf('// null = the hub is showing'));
-const sb=h.slice(h.indexOf('/* Infirmary → System Repairs → SOTER Repair (dev47).'),h.indexOf('/* Infirmary → Junk Cleanup (dev32).'));
+const sb=h.slice(h.indexOf('/* Infirmary → SOTER Repair.'),h.indexOf('/* Infirmary → Junk Cleanup (dev32).'));
 function el(tag){const n={tag,children:[],className:'',disabled:false,style:{},_t:'',id:'',attrs:{},
  set textContent(v){this._t=String(v);this.children=[];},get textContent(){return this._t+this.children.map(c=>c.textContent).join(' ');},
  set innerHTML(v){this._html=v;},setAttribute(k,v){this.attrs[k]=String(v);},getAttribute(k){return k in this.attrs?this.attrs[k]:null;},
@@ -15172,26 +15181,26 @@ const settle=()=>new Promise(r=>setImmediate(r));
  const host=el('div'); host.id='soterRows'; list.appendChild(host);
  const chip=el('span'); chip.id='soterChip'; list.appendChild(chip);
  cmds=[];
- soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=done|boot_result=done|boot_unlock=35|boot_via=ce_available|boot_time=1700000000|boot_first=service_down|notify_lang=en'));
+ soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=done|boot_result=done|boot_unlock=35|boot_via=ce_available|boot_time=1700000000|boot_first=service_down|key_status=pass|key_time=9999999999|notify_lang=en'));
  const sr=host.textContent;
- if(!/Automatic repair, this boot/.test(sr)||!/unlocked 35 s after boot/.test(sr)||!/second try/.test(sr))throw Error('boot row: '+sr);
- if(!cmds.some(c=>/ texts 'ru' 'SOTER Repair' '.*physical key is unverified.*CommercialEngineerMode/.test(c)))throw Error('honest notification texts not stored for the UI language: '+cmds.join(' | '));
+ if(!/Automatic repair, this boot/.test(sr)||!/unlocked 35 s after boot/.test(sr)||!/SOTER repaired: the key works/.test(sr))throw Error('boot row: '+sr);
+ if(!cmds.some(c=>/ texts 'ru' 'SOTER Repair' 'The SOTER key stopped working after the reboot and was repaired\..*' 'The SOTER key still fails/.test(c)))throw Error('honest notification texts not stored for the UI language: '+cmds.join(' | '));
  cmds=[];
- soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=none|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|notify_lang=ru'));
+ soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=none|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|key_status=pass|key_time=9999999999|notify_lang=ru'));
  if(!/has not started in this boot/.test(host.textContent)||cmds.length)throw Error('none row / texts re-stored');
- soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=waiting|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|notify_lang=ru'));
+ soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=waiting|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|key_status=pass|key_time=9999999999|notify_lang=ru'));
  if(!/waiting for the first unlock/.test(host.textContent))throw Error('waiting row');
- soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=skipped|boot_result=recent_manual|boot_unlock=35|boot_via=ce_available|boot_time=1700000000|boot_first=none|notify_lang=ru'));
- if(!/not needed - a manual repair already completed in this boot/.test(host.textContent))throw Error('same-boot manual skip not shown');
- soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=skipped|boot_result=auto_off|boot_unlock=35|boot_via=ce_available|boot_time=1700000000|boot_first=none|notify_lang=ru'));
+ soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=skipped|boot_result=key_ok|boot_unlock=35|boot_via=ce_available|boot_time=1700000000|boot_first=none|key_status=pass|key_time=9999999999|notify_lang=ru'));
+ if(!/not needed - the key works/.test(host.textContent))throw Error('a working key at boot not shown');
+ soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=1|boot_state=skipped|boot_result=auto_off|boot_unlock=35|boot_via=ce_available|boot_time=1700000000|boot_first=none|key_status=pass|key_time=9999999999|notify_lang=ru'));
  if(!/cancelled - automatic repair was switched off/.test(host.textContent))throw Error('auto-off cancellation not shown');
- soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=0|boot_state=off|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|notify_lang=none'));
+ soterPaint(soterParse('soter|status|installed=1|services=vendor.soter:running|last_time=0|last_result=none|last_trigger=manual|auto=0|boot_state=off|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|key_status=pass|key_time=9999999999|notify_lang=none'));
  if(!/Automatic SOTER repair is off/.test(host.textContent))throw Error('auto-off state missing from the unified Details history');
  console.log('ok');
 })().catch(e=>{console.error(e.stack||e);process.exit(1);});
 JS
 OUT="$(node "$T/t.js" "$ROOT/webroot/index.html")" && [ "$OUT" = ok ] || fail "card runtime: $OUT"
-echo 'PASS webui camera tools / soter boot: Camera Tools section first on the Camera page (plan K8), webcam readiness rows and chip states, toggle/start/stop/refusal, compile switch with bounded polling only while compiling, measured cold-start history, unreadable state; SOTER per-boot row (waiting/none/done with unlock delay and retry), notification texts stored in the UI language, 13 locales'
+echo 'PASS webui camera tools / soter boot: Camera Tools section first on the Camera page (plan K8), webcam readiness rows and chip states, toggle/start/stop/refusal, compile switch with bounded polling only while compiling, measured cold-start history, unreadable state; SOTER per-boot row (waiting/none/done with unlock delay), notification texts stored in the UI language, 13 locales'
 )
 
 t_webui_camera_stage2_styles_live() (
@@ -19305,7 +19314,7 @@ assert s.count("bfxEl('details'")==1 and 'kernelMoreBlock(' not in s
 assert "secondaryRows.id = 'soterSecondaryRows'" in s
 p=h[h.index('function soterPaint(parsed) {'):];p=p[:p.index('\n}\n')]
 assert "T('soter_row_last'" in p and "T('soter_row_boot'" in p
-assert p.count('soterRow(historyHost')==2 and 'soterAutoPaint(' in p
+assert p.count('historyHost,')==4 and 'soterAutoPaint(' in p
 # One shared exact-component ledger powers the Infirmary card and dialog.
 assert 'cfgRenderComponentManagerCard(list);' in h
 for token in ('componentManagerCard','wlComponentsModal','component-ledger','activity|service',
@@ -20035,7 +20044,7 @@ assert "cfgRenderDspConsole(list, sectionItems)" in h
 for k in ('dsp_outputs','dsp_ring','dsp_ring_vendor','dsp_loudness','dsp_bass','dsp_voice','dsp_width','dsp_clarity','dsp_compressor','dsp_headroom','dsp_lookahead','dsp_rumble','dsp_true_peak','dsp_dc_protect'):
     assert "'" + k + "'" in h[h.index('const DSP_CONSOLE_GROUPS'):h.index('function cfgRenderDspConsole(')], k
 assert '<div class="dock-scrim" aria-hidden="true"></div>' in h
-assert 'nav._asbJumpPick = { id: it[0], top: page.scrollTop };' in h and "window.removeEventListener('resize', onResize)" in h
+assert 'nav._asbJumpPick = { id: it[0], top: page.scrollTop, at: Date.now() };' in h and "window.removeEventListener('resize', onResize)" in h
 D = {p.stem: json.loads(p.read_text(encoding='utf-8')) for p in (root / 'webroot/i18n').glob('*.json')}
 assert len(D) == 13
 keys = ('lv_scr_on_switch', 'lv_drain_on_switch_tip', 'dsp_console_title', 'dsp_console_on', 'dsp_console_off', 'dsp_grp_route', 'dsp_grp_tone', 'dsp_grp_dynamics')
@@ -20531,11 +20540,31 @@ const rp = require(process.argv[2]);
   chk(await val() === d && await text() === '+' + d + ' dB', 'a cancelled drag keeps the old value: ' + await val());
   await p.focus(S + ' input'); await p.keyboard.press('ArrowRight'); chk(Number(await val()) === Number(d) + 1, 'keyboard'); await p.waitForTimeout(900);
   chk((await writes()).split(',').pop() === String(Number(d) + 1), 'keyboard value saved: ' + await writes());
-  chk(!h.errs.length, 'page errors ' + h.errs); await h.close(); process.exit(bad ? 1 : 0);
+  chk(!h.errs.length, 'page errors ' + h.errs); await h.close();
+  /* V67-test10: a manager's ksu.exec holds the page until its shell ends, ksu.spawn only while it
+   * starts. With both modelled, the thumb must keep moving and nothing of a drag may use exec. */
+  { const h = await rp.open(process.argv[3], { lang: 'en', width: 400, height: 860, init: `(()=>{const hold=ms=>{const e=performance.now()+ms;while(performance.now()<e);},e=window.ksu.exec;window.__ex=[];window.__sp=[];
+    window.ksu.exec=(c,o,cb)=>{window.__ex.push(c);if(window.__sim)hold(130);return e(c,o,cb)};
+    window.ksu.spawn=(c,a,o,id)=>{window.__sp.push(c);if(window.__sim)hold(35);setTimeout(()=>{const x=window[id],m=/printf '\\\\n([^%]+)%s/.exec(c);if(!x)return;x.stdout.emit('data','\\x1f'+m[1]+'0\\x1f');x.emit('exit',0)},90)};})();` });
+    const p = h.p, c = await h.ctx.newCDPSession(p); await c.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await p.evaluate(() => { asbNavGo('config'); }); await p.waitForTimeout(500);
+    await p.evaluate(() => cfgShowGroup('audio')); await p.waitForSelector(S + ' input'); await p.waitForTimeout(1500);
+    const g = await p.evaluate(s => { const i = window.__i = document.querySelector(s + ' input'); i.scrollIntoView({ block: 'center' }); const r = i.getBoundingClientRect(), f = (i.value - i.min) / (i.max - i.min); return { w: r.width, y: r.top + r.height / 2, x: r.left + 8 + f * (r.width - 16) }; }, S);
+    await p.waitForTimeout(600);
+    await p.evaluate(() => { window.__sim = 1; __ex.length = __sp.length = 0; window.__g = []; let last = performance.now(), v = __i.value; const f = () => { const t = performance.now(); if (__i.value !== v) { v = __i.value; __g.push(Math.round(t - last)); last = t; } requestAnimationFrame(f); }; f(); });
+    const T = (type, x) => c.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y: g.y, id: 1 }] });
+    await T('touchStart', g.x); chk(await p.evaluate(s => document.querySelector(s).classList.contains('is-press'), S), 'the thumb does not answer the finger before it moves');
+    for (let i = 1; i <= 70; i++) { T('touchMove', g.x + (g.w - 20) * .8 * (.5 - .5 * Math.cos(i / 70 * Math.PI * 1.5))); await p.waitForTimeout(16); }
+    const live = await p.evaluate(() => __sp.filter(x => /live dsp_bass/.test(x)).length); await T('touchEnd'); await p.waitForTimeout(900);
+    const q = await p.evaluate(() => [__g.slice(1).sort((a, b) => a - b), __ex.filter(x => /asb_audio_apply|asb_config_safe/.test(x)).length, __sp.filter(x => /asb_config_safe.*dsp_bass/.test(x)).length]);
+    chk(q[1] === 0 && q[2] === 1, 'a drag or its save holds the page: ' + q.slice(1)); chk(live >= 2 && live <= 8, 'live sound requests: ' + live);
+    /* A half of the steps under one old block, with room for a slow test machine. */
+    chk(q[0].length > 20 && q[0][q[0].length >> 1] < 60, 'the thumb stands still: ' + q[0]); chk(!h.errs.length, 'page errors ' + h.errs); await h.close(); }
+  process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
 JS
 node "$T/s.js" "$T/rp.js" "$ROOT/webroot" || fail 'touch behaviour'
-echo 'PASS slider touch: smooth, nothing lost while saving or after a scroll, taps and cancels change nothing, keyboard works'
+echo 'PASS slider touch: smooth, nothing lost while saving or after a scroll, taps and cancels change nothing, keyboard works, root calls never hold the thumb'
 )
 
 t_webui_app_sheet_runtime() (
@@ -20579,6 +20608,17 @@ setTimeout(()=>window[cb]&&window[cb](0,out,''),d);}};})();`;
   chk(await p.evaluate(() => document.getElementById('soterRun').disabled && /is-run/.test(document.getElementById('soterChip').className)), 'running SOTER repair not shown');
   await p.evaluate(() => { window.__soter = 'done'; }); await p.waitForTimeout(1900);
   chk(await p.evaluate(() => !document.getElementById('soterRun').disabled && /Key Status/.test(document.getElementById('soterNote').textContent)), 'SOTER result not shown');
+  /* V67-test10: many chosen apps are one line of the same height; the own tweaks are the last tab. */
+  const shot = async a => { await p.evaluate(a => { window.__sel = a; screenshotFixLoad(); }, a); await p.waitForTimeout(500); return p.evaluate(() => [document.getElementById('screenshotFixCard').offsetHeight, document.querySelectorAll('#screenshotFixSelected .screenshot-fix-drop').length, (document.querySelector('.app-pick-strip b') || {}).textContent || '', document.querySelectorAll('.app-pick-strip .app-pick-ico').length].join()); };
+  const all = ['alpha', 'bravo', 'charlie', 'x.grid', 'echo', 'foxtrot', 'gone.app', 'movies', 'mail'].map(x => 'org.example.' + x), three = await shot(all.slice(0, 3)), four = await shot(all.slice(0, 4)), nine = await shot(all);
+  chk(/^\d+,3,,0$/.test(three) && /^\d+,0,4,4$/.test(four) && /^\d+,0,9,4$/.test(nine) && parseInt(four, 10) === parseInt(nine, 10) && parseInt(nine, 10) < parseInt(three, 10), 'the card grows with the choice: ' + [three, four, nine].join(' / '));
+  await p.evaluate(() => document.querySelector('.app-pick-strip').click()); await p.waitForTimeout(400);
+  chk(await p.evaluate(() => !document.getElementById('appPickModal').hidden && !!document.querySelector('.app-pick-row[aria-checked=true][data-pkg="org.example.gone.app"]')), 'the line does not open the list, or an uninstalled app cannot be taken out');
+  await p.evaluate(() => { appPickClose(); const o = tweakProbeOk; window.tweakProbeOk = k => k === 'own_tweaks' || o(k); cfgShowGroup('infirmary'); }); await p.waitForTimeout(1500);
+  const nav = await p.evaluate(() => { const b = [...document.querySelectorAll('.cfg-page-nav button')]; b[b.length - 1].click(); return b.map(x => x._asbJumpTarget.replace('cfg-sec-infirmary-', '')).join(); }); await p.waitForTimeout(400);
+  const cur = await p.evaluate(() => [...document.querySelectorAll('.cfg-page-nav button')].filter(x => x.hasAttribute('aria-current')).map(x => x._asbJumpTarget).join());
+  chk(nav === 'cleanup,battery,repairs,own' && cur === 'cfg-sec-infirmary-own', 'bottom bar: ' + nav + ' / ' + cur);
+  chk(await p.evaluate(() => { const n = document.querySelector('.cfg-page-nav').getBoundingClientRect(); return n.left >= 0 && n.right <= innerWidth && [...document.querySelectorAll('.cfg-page-nav button')].every(x => x.scrollWidth <= x.clientWidth + 1) && [...document.querySelectorAll('#rdOt details')].every(x => !x.open); }), 'bottom bar overflows or the tweak folds are open');
   chk(h.errs.length === 0, 'page errors: ' + h.errs[0]); await h.close();
   if (bad.length) { console.error('FAIL app sheet:\n  ' + bad.join('\n  ')); process.exit(1); }
   console.log('PASS app sheet: quick taps saved, search, Back, one-tap check, guided SOTER progress and result');
@@ -20650,7 +20690,7 @@ const ctx={console,document:{createElement:el},MD:'/mod',nodes,_el:id=>nodes[id]
     if(cmd.startsWith('pm list'))return {errno:0,stdout:'package:org.example.one\npackage:org.example.two\n'};
     return {errno:0,stdout:'status=saved backend=experimental selected=1\n'};}};
 vm.createContext(ctx);vm.runInContext("const SCREENSHOT_FIX_SCRIPT=MD+'/runtime/asb_screenshot_policy.sh'; let _screenshotUser='',_screenshotBusy=false,_screenshotSeq=0,_screenshotApps=[],_screenshotSelected=new Set(),_screenshotAppCache=null;\n"+
-  ['bfxParse','cfgRenderScreenshotFixCard','screenshotFixLoad','screenshotFixPick','screenshotFixChange'].map(extract).join('\n')+'\nlet _screenshotQueue=Promise.resolve();globalThis.queue=()=>_screenshotQueue;',ctx);
+  ['bfxParse','cfgRenderScreenshotFixCard','screenshotFixPaint','screenshotFixLoad','screenshotFixPick','screenshotFixChange'].map(extract).join('\n')+'\nlet _screenshotQueue=Promise.resolve();globalThis.queue=()=>_screenshotQueue;',ctx);
 (async()=>{let list=el('div');ctx.cfgRenderScreenshotFixCard(list);await ctx.screenshotFixLoad();
   if(!nodes.screenshotFixCard || nodes.screenshotFixOpen.disabled)throw Error('supported app picker');
   if(nodes.screenshotFixSelected.children.length!==1)throw Error('selected entry missing');
@@ -23786,8 +23826,8 @@ echo "PASS eternal log R4/P3/P6: setting verdicts from history (Evolution and ru
 )
 
 t_webui_own_tweaks_layout_runtime() (
-# test38 (owner's screenshot): My Android tweaks was tall and its fields touched. Now the table
-# sits beside the title, the value and Add share a row, the catcher's two buttons share a row,
+# test38 (owner's screenshot): My Android tweaks was tall and its fields touched. V67-test10: adding
+# and the catcher are folded away; the folds are opened here. The table has its own row, the value and Add share a row, the catcher's two buttons share a row,
 # no two controls touch (>= 6px) and nothing leaves the card. Browser fixture, 360 and 412 px.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -23799,11 +23839,11 @@ import json, re, sys
 h = open(sys.argv[1], encoding='utf-8').read()
 css = '\n'.join(re.findall(r'<style[^>]*>([\s\S]*?)</style>', h))
 fns = []
-for fn in ('bfxEl', 'rdCard', 'otCard'):
+for fn in ('bfxEl', 'rdCard', 'otFold', 'otCard'):
     i = h.index('function %s(' % fn); fns.append(h[i:h.index('\n}\n', i) + 3])
 ru = json.load(open(sys.argv[2], encoding='utf-8'))
 js = ('const RU=%s; function T(k,d){return RU[k]||d;} const _el=id=>document.getElementById(id); function techIcon(){return "";}'
-      'function cfgCardTint(){} function shQuote(x){return x;} function cfgInfLater(){} let _ot={o:"",diff:"",ns:"global",busy:false};'
+      'function cfgCardTint(){} function shQuote(x){return x;} function cfgInfLater(){} let _ot={o:"",diff:"",ns:"global",busy:false,open:{rdOtAdd:true,rdOtCat:true}};'
       'function otPaint(){} function otState(){return {on:false};}' % json.dumps(ru)) + '\n'.join(fns)
 print('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><style>%s</style></head><body>'
       '<div id="configPage" class="page config-page open" style="position:static;transform:none;opacity:1;visibility:visible"><div class="cfg-list" id="cfgList"></div></div>'
@@ -23829,7 +23869,7 @@ const { chromium } = require('playwright');
       const out = ctl.filter(x => x[1].left < card.left || x[1].right > card.right + 0.5).map(x => x[0]);
       const v = R(document.getElementById('rdOtVal')), add = R(document.querySelector('.ot-row .bfx-btn'));
       const p1 = R(document.querySelector('.ot-pair .bfx-btn:first-child')), p2 = R(document.querySelector('.ot-pair .bfx-btn:last-child'));
-      const t = R(document.querySelector('.ot-head .kernel-observe-title')), ns = R(document.getElementById('rdOtNs'));
+      const t = R(document.querySelector('#rdOtAdd > summary')), ns = R(document.getElementById('rdOtNs'));
       const d = document.querySelector('#rdOt .ot-desc'), dl = d ? d.getBoundingClientRect().height / parseFloat(getComputedStyle(d).lineHeight || 18) : 99;
       return { touch, out, valRow: Math.abs(v.top - add.top) < 2, pairRow: Math.abs(p1.top - p2.top) < 2, headRow: Math.abs((t.top + t.bottom) / 2 - (ns.top + ns.bottom) / 2) < 8 || ns.top > t.bottom, descLines: dl, h: card.height };
     });
@@ -24004,18 +24044,17 @@ echo "PASS webui rest pauses status dots: no running override outranks html.asb-
 )
 
 t_webui_soter_nothing_to_repair_test39() (
-# test39: the boot repair no longer clears anything when the SOTER server holds no data after the
-# unlock (an owner capture: files=0, then 4 pm clear and four service restarts). The boot record
-# says skipped/nothing_to_repair; the card shows it as "not needed" without a warning, 13 locales.
+# V67-test10: a boot repair that found a working key says "not needed" without a warning; no unlock,
+# no answer and a key that stayed broken keep their warning. 13 locales.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL webui soter nothing to repair: $*" >&2; exit 1; }
 python3 - "$ROOT" <<'PY' || fail 'locales'
 import json, pathlib, sys
 r = pathlib.Path(sys.argv[1]) / 'webroot/i18n'
-en = json.loads((r / 'en.json').read_text(encoding='utf-8'))['soter_boot_nothing']
+en = json.loads((r / 'en.json').read_text(encoding='utf-8'))['soter_boot_key_ok']
 for p in sorted(r.glob('*.json')):
-    v = json.loads(p.read_text(encoding='utf-8')).get('soter_boot_nothing')
+    v = json.loads(p.read_text(encoding='utf-8')).get('soter_boot_key_ok')
     assert isinstance(v, str) and v.strip() and (p.name == 'en.json' or v != en), p.name
 PY
 command -v node >/dev/null 2>&1 || { echo 'SKIP webui soter nothing to repair: no node'; exit 0; }
@@ -24024,13 +24063,14 @@ const fs = require('fs'), h = fs.readFileSync(process.argv[2], 'utf8'), en = JSO
 const cut = (n) => { const a = h.indexOf('function ' + n + '('); const b = h.indexOf('\n}\n', a); if (a < 0) throw new Error(n); return h.slice(a, b + 2); };
 const T = (k, fb) => (k in en ? en[k] : fb), bfxT = T, soterResultText = (s) => 'res:' + s;
 eval(cut('soterBootText') + cut('soterBootWarn') + ';globalThis.sbt=soterBootText;globalThis.sbw=soterBootWarn;');
-const f = { boot_state: 'skipped', boot_result: 'nothing_to_repair' };
-if (sbt(f) !== en.soter_boot_nothing) throw new Error('text: ' + sbt(f));
+const f = { boot_state: 'skipped', boot_result: 'key_ok' };
+if (sbt(f) !== en.soter_boot_key_ok) throw new Error('text: ' + sbt(f));
 if (sbw(f)) throw new Error('nothing to repair is shown as a warning');
-if (!sbw({ boot_state: 'skipped', boot_result: 'no_unlock' })) throw new Error('no_unlock lost its warning');
+for (const x of [['skipped','no_unlock'],['skipped','no_check'],['done','key_fail']]) if (!sbw({ boot_state: x[0], boot_result: x[1] })) throw new Error(x + ' lost its warning');
+if (sbw({ boot_state: 'done', boot_result: 'done' })) throw new Error('a repaired key is a warning');
 JS
-grep -q "soter_boot_nothing', 'not needed - no SOTER data to repair; the services were only checked'" "$ROOT/webroot/index.html" || fail 'JS fallback'
-echo "PASS webui soter nothing to repair: skipped/nothing_to_repair reads 'not needed' without a warning, no_unlock still warns, 13 locales"
+grep -q "soter_boot_key_ok', 'not needed - the key works'" "$ROOT/webroot/index.html" || fail 'JS fallback'
+echo "PASS webui soter nothing to repair: skipped/key_ok reads 'not needed' without a warning, no_unlock still warns, 13 locales"
 )
 
 t_webui_net_tune_n7_runtime() (

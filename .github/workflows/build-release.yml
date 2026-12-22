@@ -222,6 +222,7 @@ jobs:
             runtime/asb_vendor_cap.sh \
             src/btcodec/asb/BtCodec.java \
             src/btcodec/asb/Touch.java \
+            src/btcodec/asb/Soter.java \
             src/btcodec/build.sh \
             runtime/asb_ltpo_video.sh \
             runtime/asb_odm_rebind.sh \

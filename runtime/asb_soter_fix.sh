@@ -7,13 +7,17 @@ CE_ROOT="${ASB_SOTER_CE_ROOT:-/data/user/0}"
 BOOT_ID_FILE="${ASB_SOTER_BOOT_ID:-/proc/sys/kernel/random/boot_id}"
 UPTIME_FILE="${ASB_SOTER_UPTIME:-/proc/uptime}"
 WAIT_STEPS="${ASB_SOTER_WAIT_STEPS:-30}"
-READY_STEPS="${ASB_SOTER_READY_STEPS:-6}"
+READY_STEPS="${ASB_SOTER_READY_STEPS:-4}"
 PASSES="${ASB_SOTER_PASSES:-2}"
+TRIES="${ASB_SOTER_TRIES:-3}"
+ROUNDS="${ASB_SOTER_ROUNDS:-3}"
+KEY_RETRY="${ASB_SOTER_KEY_RETRY:-20}"
 UNLOCK_MAX="${ASB_SOTER_UNLOCK_MAX:-21600}"
 UNLOCK_STEP="${ASB_SOTER_UNLOCK_STEP:-5}"
-SETTLE="${ASB_SOTER_SETTLE:-90}"
+SETTLE="${ASB_SOTER_SETTLE:-20}"
 RETRY_WAIT="${ASB_SOTER_RETRY_WAIT:-60}"
 VERIFY_WAIT="${ASB_SOTER_VERIFY_WAIT:-120}"
+LATE_WAIT="${ASB_SOTER_LATE_WAIT:-600}"
 LOG_KEEP="${ASB_SOTER_LOG_KEEP:-120}"
 LOCK="$STATE/run.lock"
 AUTO="$STATE/auto"
@@ -21,11 +25,17 @@ JOURNAL="$STATE/log"
 BOOTREC="$STATE/boot"
 NOTIFY="$STATE/notify"
 GUIDE="$STATE/guide"
+KEYREC="$STATE/key"
+KEYSEEN="$STATE/key_seen"
+MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
+DEX="${ASB_SOTER_DEX:-$MODDIR/bin/asb_btcodec.dex}"
+JAR_DIRS="${ASB_SOTER_JAR_DIRS:-/system_ext/framework /system/system_ext/framework /product/framework /system/framework}"
 EM_PKG=com.oplus.engineermode
 EM_KEY="$EM_PKG/.security.RPMBStatusActivity"
 EM_MENU="$EM_PKG/.aftersale.AfterSalePage"
 EM_OPEN="${ASB_SOTER_EM_OPEN:-8}"
-EM_VIEW="${ASB_SOTER_EM_VIEW:-8}"
+EM_VIEW="${ASB_SOTER_EM_VIEW:-2}"
+EM_TICK="${ASB_SOTER_EM_TICK:-0.3}"
 MODE="${1:-status}"
 
 _sf_now() { date +%s 2>/dev/null || echo 0; }
@@ -159,33 +169,81 @@ _sf_guide_fields() {
   printf 'guide=%s|guide_screen=%s|guide_result=%s' "$_gn" "$(_sf_gget screen)" "$(_sf_gget result)"
 }
 
-_sf_notify_lang() { sed -n 's/^lang=\([A-Za-z_-]*\)$/\1/p' "$NOTIFY" 2>/dev/null | head -n 1; }
+_sf_ap() {
+  if [ -n "${ASB_SOTER_APP_PROCESS:-}" ] && [ -x "$ASB_SOTER_APP_PROCESS" ]; then echo "$ASB_SOTER_APP_PROCESS"
+  elif [ -x /system/bin/app_process64 ]; then echo /system/bin/app_process64
+  elif [ -x /system/bin/app_process ]; then echo /system/bin/app_process
+  fi
+}
+
+_sf_kget() { sed -n "s/^$1=\([A-Za-z0-9_.-]*\)$/\1/p" "$KEYREC" 2>/dev/null | head -n 1; }
+
+_sf_key() {
+  _klog="${1:-}"; _kv=unknown; _ko=''; _ka="$(_sf_ap)"
+  if [ ! -f "$DEX" ] || [ -z "$_ka" ]; then _ko='reason=no_helper'
+  else
+    _kp="$(pm path "$EM_PKG" 2>/dev/null | sed -n 's/^package:\(\/[A-Za-z0-9_./=~+-]*\.apk\)$/\1/p' | head -n 1)"
+    if [ -z "$_kp" ]; then _ko='reason=no_engineermode'
+    else
+      set --
+      for _kd in $JAR_DIRS; do
+        for _kj in "$_kd"/vendor.oplus.hardware.biometrics.fingerprintpay*.jar "$_kd"/vendor.oplus.hardware.engineer*.jar; do
+          [ -f "$_kj" ] && set -- "$@" "$_kj"
+        done
+        [ $# -gt 0 ] && break
+      done
+      _kt=''; command -v timeout >/dev/null 2>&1 && _kt='timeout 15'
+      _ko="$(CLASSPATH="$DEX" $_kt "$_ka" /system/bin asb.Soter check "$_kp" "$@" 2>/dev/null | tr -d '\r' | grep '^state=' | tail -n 1)"
+      case "$_ko" in state=pass*) _kv=pass ;; state=fail*) _kv=fail ;; '') _ko='reason=no_answer' ;; esac
+    fi
+  fi
+  _ko="$(_sf_clean "${_ko#state=unknown }" 120)"
+  mkdir -p "$STATE" 2>/dev/null
+  if [ "$_kv" = pass ]; then [ -f "$KEYSEEN" ] || printf '1\n' > "$KEYSEEN" 2>/dev/null
+  elif [ "$_kv" = fail ] && [ ! -f "$KEYSEEN" ]; then _kv=unknown; _ko="reason=never_passed_here $_ko"; fi
+  _kwas="$(_sf_key_now)"
+  printf 'boot_id=%s\ntime=%s\nstate=%s\n' "$(_sf_boot_id)" "$(_sf_now)" "$_kv" > "$KEYREC.tmp" 2>/dev/null && mv -f "$KEYREC.tmp" "$KEYREC" 2>/dev/null
+  chmod 0600 "$KEYREC" 2>/dev/null
+  [ "$_kwas" = "$_kv" ] && [ "$_klog" != log ] || _sf_log "key check: $_kv ($_ko)"
+}
+
+_sf_key_now() {
+  [ -f "$KEYREC" ] && [ "$(_sf_kget boot_id)" = "$(_sf_boot_id)" ] || { printf unverified; return 0; }
+  _kn="$(_sf_kget state)"; printf '%s' "${_kn:-unverified}"
+}
+
+_sf_key_fields() {
+  _kf="$(_sf_key_now)"; _ks=0
+  [ "$_kf" = unverified ] || _ks="$(_sf_kget time)"
+  printf 'key_status=%s|key_time=%s' "$_kf" "${_ks:-0}"
+}
+
+_sf_key_cmd() {
+  case "$(_sf_gstep)" in start|look|repair|show) printf 'soter|key|state=busy\n'; return 0 ;; esac
+  [ -d "$LOCK" ] && { printf 'soter|key|state=busy\n'; return 0; }
+  _sf_key
+  printf 'soter|key|state=%s|%s\n' "$_kv" "$(printf '%s' "$_ko" | tr ' ' '|')"
+}
+
+_sf_notify_lang() { [ "$(sed -n 's/^v=\([0-9]*\)$/\1/p' "$NOTIFY" 2>/dev/null | head -n 1)" = 2 ] && sed -n 's/^lang=\([A-Za-z_-]*\)$/\1/p' "$NOTIFY" 2>/dev/null | head -n 1; }
 
 _sf_status() {
   _sf_installed
   case $? in 0) _si=1 ;; 1) _si=0 ;; *) _si=unknown ;; esac
   _nl="$(_sf_notify_lang)"
-  printf 'soter|status|installed=%s|services=%s|%s|auto=%s|%s|key_status=unverified|after_sale=required|notify_lang=%s|%s\n' \
-    "$_si" "$(_sf_services_line)" "$(_sf_last)" "$(_sf_auto)" "$(_sf_boot_fields)" "${_nl:-none}" "$(_sf_guide_fields)"
+  printf 'soter|status|installed=%s|services=%s|%s|auto=%s|%s|%s|notify_lang=%s|%s\n' \
+    "$_si" "$(_sf_services_line)" "$(_sf_last)" "$(_sf_auto)" "$(_sf_boot_fields)" "$(_sf_key_fields)" "${_nl:-none}" "$(_sf_guide_fields)"
 }
 
 _sf_record() {
   mkdir -p "$STATE" 2>/dev/null || return 0
-  printf 'time=%s\nresult=%s\ntrigger=%s\npasses=%s\nboot_id=%s\nup=%s\nkey_status=unverified\nafter_sale=required\n' "$(_sf_now)" "$1" "${TRIGGER:-manual}" "${_pass:-0}" "$(_sf_boot_id)" "$(_sf_up)" > "$STATE/last.tmp" 2>/dev/null &&
+  printf 'time=%s\nresult=%s\ntrigger=%s\npasses=%s\nboot_id=%s\nup=%s\nkey_status=%s\n' "$(_sf_now)" "$1" "${TRIGGER:-manual}" "${_pass:-0}" "$(_sf_boot_id)" "$(_sf_up)" "$(_sf_key_now)" > "$STATE/last.tmp" 2>/dev/null &&
     mv -f "$STATE/last.tmp" "$STATE/last" 2>/dev/null
   chmod 0600 "$STATE/last" 2>/dev/null
 }
 
-_sf_manual_this_boot() {
-  [ -f "$STATE/last" ] || return 1
-  [ "$(sed -n 's/^trigger=//p' "$STATE/last" 2>/dev/null | head -n 1)" = manual ] || return 1
-  [ "$(sed -n 's/^boot_id=//p' "$STATE/last" 2>/dev/null | head -n 1)" = "$(_sf_boot_id)" ] || return 1
-  case "$(sed -n 's/^result=//p' "$STATE/last" 2>/dev/null | head -n 1)" in done|done_no_service) return 0 ;; esac
-  return 1
-}
-
 _sf_result() {
-  printf 'soter|result|state=%s|cleared=%s|passes=%s|services=%s|key_status=unverified|after_sale=required\n' "$1" "$2" "${_pass:-0}" "$(_sf_services_line)"
+  printf 'soter|result|state=%s|cleared=%s|passes=%s|services=%s|key_status=%s\n' "$1" "$2" "${_pass:-0}" "$(_sf_services_line)" "$(_sf_key_now)"
 }
 
 _sf_wait() {
@@ -257,15 +315,19 @@ _sf_run() {
   _svcs="$(_sf_services)"
   case "$PASSES" in 1|2|3) ;; *) PASSES=2 ;; esac
   case "$READY_STEPS" in 1|2|3|4|5|6|7|8|9|10|11|12) ;; *) READY_STEPS=6 ;; esac
-  _pass=0; _ok=0; _down=''; _clr=''
-  while [ "$_pass" -lt "$PASSES" ]; do
+  case "$TRIES" in 1|2|3|4|5) ;; *) TRIES=3 ;; esac
+  _pass=0; _ok=0; _down=''; _clr=''; _kv=unknown; _pmax="$PASSES"
+  while [ "$_pass" -lt "$_pmax" ]; do
     [ "$_pass" -gt 0 ] && sleep 2
     _pass=$((_pass + 1))
     _sf_pass
     [ "$_ok" = 1 ] && [ -z "$_down" ] || break
+    _sf_key log
+    case "$_kv" in pass) break ;; fail) _pmax="$TRIES" ;; esac
   done
   if [ "$_ok" != 1 ]; then _st=clear_failed
   elif [ -n "$_down" ]; then _st=service_down
+  elif [ "$_kv" = fail ]; then _st=key_fail
   elif [ -z "$_svcs" ]; then _st=done_no_service
   else _st=done
   fi
@@ -281,8 +343,8 @@ _sf_em_open() {
   _eo="$(am start -n "$1" 2>&1)"
   case "$_eo" in *Error*|*Exception*) _sf_log "guide: cannot open $1: $(printf '%s' "$_eo" | grep -m 1 -E 'Error|Exception')"; return 1 ;; esac
   _ew=0
-  while [ "$_ew" -lt "$EM_OPEN" ]; do
-    sleep 1
+  while [ "$_ew" -lt $((EM_OPEN * 3)) ]; do
+    sleep "$EM_TICK" 2>/dev/null || sleep 1
     _sf_em_front && return 0
     _ew=$((_ew + 1))
   done
@@ -291,7 +353,7 @@ _sf_em_open() {
 }
 
 _sf_em_close() {
-  if _sf_em_front; then input keyevent 4 >/dev/null 2>&1; sleep 1; fi
+  if _sf_em_front; then input keyevent 4 >/dev/null 2>&1; sleep "$EM_TICK" 2>/dev/null || sleep 1; fi
   am force-stop "$EM_PKG" >/dev/null 2>&1
 }
 
@@ -309,7 +371,7 @@ _sf_guide() {
   _sf_run >/dev/null
   trap - EXIT
   case "$_st" in
-    done|done_no_service)
+    done|done_no_service|key_fail)
       _sf_gput show
       _gs=none
       if _sf_em_open "$EM_KEY"; then _gs=key
@@ -352,8 +414,8 @@ _sf_notify() {
   [ -n "$_nt" ] || _nt='SOTER'
   if [ -z "$_nb" ]; then
     case "$_nk" in
-      done) _nb='The automatic SOTER reset and service restart completed, but the physical key is unverified. Check CommercialEngineerMode, Others, Key Status, SOTER key. Switch fingerprint payment on again in your payment apps.' ;;
-      *) _nb='The automatic SOTER repair did not finish. Open ASB, Infirmary, SOTER Repair.' ;;
+      done) _nb='The SOTER key stopped working after the reboot and was repaired: the check passes. Switch fingerprint payment on again in your payment apps.' ;;
+      *) _nb='The SOTER key still fails its check after the automatic repair. Open ASB, Infirmary, SOTER Repair.' ;;
     esac
   fi
   _nb="$(_sf_clean "$_nb" 600)"; _nt="$(_sf_clean "$_nt" 120)"
@@ -365,7 +427,6 @@ _sf_notify() {
 }
 
 _sf_verify() {
-  sleep "$VERIFY_WAIT"
   _vsvc=''
   for _s in $(_sf_services); do
     [ "$(_sf_state "$_s")" = running ] && continue
@@ -373,9 +434,9 @@ _sf_verify() {
     _vsvc="${_vsvc:+$_vsvc,}$_s"
   done
   if [ -n "$_vsvc" ]; then
-    _sf_log "boot: verify ${VERIFY_WAIT}s later restarted stopped service(s) $_vsvc; $(_sf_snapshot)"
+    _sf_log "boot: verify restarted stopped service(s) $_vsvc; $(_sf_snapshot)"
   else
-    _sf_log "boot: verify ${VERIFY_WAIT}s later $(_sf_snapshot)"
+    _sf_log "boot: verify $(_sf_snapshot)"
   fi
   command -v logcat >/dev/null 2>&1 || return 0
   logcat -d -t 3000 2>/dev/null | grep -i soter | tail -n 12 | while IFS= read -r _ll; do
@@ -414,60 +475,58 @@ _sf_boot() {
     [ $((_bw % 60)) -lt "$UNLOCK_STEP" ] && _bam=1
   done
   _sf_brec unlocked
-  _sf_log "boot: unlocked ${_bw}s after boot_completed (via $_bvia); repair in ${SETTLE}s; $(_sf_snapshot)"
+  _sf_log "boot: unlocked ${_bw}s after boot_completed (via $_bvia); key check in ${SETTLE}s; $(_sf_snapshot)"
   sleep "$SETTLE"
-  if ! _sf_unlocked 1; then
-    _sf_brec skipped no_unlock
-    _sf_log "boot: skipped because CE storage was no longer unlocked after the settle; no SOTER data was touched"
-    _pass=0; _sf_result no_unlock 0
-    return 0
-  fi
-  if [ ! -f "$AUTO" ]; then
-    _sf_brec skipped auto_off
-    _sf_log "boot: skipped because automatic repair was switched off during the settle"
-    _pass=0; _sf_result auto_off 0
-    return 0
-  fi
-  if _sf_manual_this_boot; then
-    _sf_brec skipped recent_manual
-    _sf_log "boot: skipped because a manual repair already completed in this boot"
-    _pass=0; _sf_result skipped_recent_manual 0
-    return 0
-  fi
-  if [ "$(_sf_files)" = 0 ]; then
-    _bfirst=none
-    _sf_brec skipped nothing_to_repair
-    _sf_log "boot: nothing to repair (files=0 services=$(_sf_services_line)); no automatic pass, verify only; key_status=unverified"
-    _pass=0; _sf_result nothing_to_repair 0
-    _sf_verify
-    return 0
-  fi
-  TRIGGER=boot
-  _sf_run
-  case "$_st" in
-    done|done_no_service|clear_failed|service_down)
-      _bfirst="$_st"
-      _sf_log "boot: first automatic pass $_st, second pass in ${RETRY_WAIT}s; key_status=unverified"
-      sleep "$RETRY_WAIT"
-      if [ ! -f "$AUTO" ]; then
-        _sf_log "boot: second pass skipped because automatic repair was switched off"
-      elif ! _sf_unlocked 1; then
-        _sf_log "boot: second pass skipped because CE storage was locked again; no SOTER data was touched"
-      elif _sf_manual_this_boot; then
-        _sf_log "boot: second pass skipped because a manual repair completed during the wait"
-      else
-        TRIGGER=boot
-        _sf_run
-      fi
-      ;;
-  esac
-  _sf_brec done "$_st"
-  case "$_st" in
-    done|done_no_service) _sf_notify done ;;
-    not_installed) ;;
-    *) _sf_notify failed ;;
-  esac
+  case "$ROUNDS" in 1|2|3|4|5|6) ;; *) ROUNDS=3 ;; esac
+  _brn=0; _bun=0; _brep=0; _blate=0; _bfa=0; TRIGGER=boot
+  while :; do
+    _sf_key
+    case "$_kv" in
+      pass)
+        _bfa=0
+        if [ "$_brep" = 1 ]; then _sf_brec 'done' 'done'; _sf_notify 'done'; _brep=2
+        elif [ "$_brep" = 0 ]; then _sf_brec skipped key_ok; fi
+        case "$_blate" in 0) _blate=1; sleep "$VERIFY_WAIT" ;; 1) _blate=2; sleep "$LATE_WAIT" ;; *) break ;; esac
+        [ -f "$AUTO" ] || break
+        continue ;;
+      unknown)
+        _bun=$((_bun + 1))
+        if [ "$_bun" -ge 3 ]; then
+          _sf_log "boot: the key cannot be checked on this phone ($_ko)"
+          if [ "$_brep" = 1 ]; then _sf_brec 'done' key_fail; _sf_notify failed
+          elif [ "$_brep$_blate" = 00 ]; then _sf_brec skipped no_check; fi
+          break
+        fi
+        sleep "$KEY_RETRY"
+        continue ;;
+      fail)
+        if [ "$_bfa" = 0 ]; then _bfa=1; sleep "$KEY_RETRY"; continue; fi ;;
+    esac
+    if [ "$_brn" -ge "$ROUNDS" ]; then
+      _sf_brec 'done' key_fail
+      _sf_notify failed
+      break
+    fi
+    [ "$_brn" -gt 0 ] && sleep "$RETRY_WAIT"
+    if [ ! -f "$AUTO" ]; then
+      _sf_brec skipped auto_off
+      _sf_log "boot: stopped because automatic repair was switched off"
+      break
+    fi
+    if ! _sf_unlocked 1; then
+      _sf_brec skipped no_unlock
+      _sf_log "boot: stopped because CE storage is locked again; no SOTER data was touched"
+      break
+    fi
+    _brn=$((_brn + 1)); _brep=1
+    _sf_run
+    trap - EXIT
+    _bfirst="${_bfirst#none}"; _bfirst="${_bfirst:-$_st}"
+    _sf_log "boot: repair round $_brn of $ROUNDS: $_st, key $_kv"
+    case "$_st" in not_installed) _sf_brec 'done' not_installed; break ;; esac
+  done
   _sf_verify
+  _sf_result "$(_sf_brec_get result)" "$([ "$_brep" = 0 ] && echo 0 || echo 1)"
   return 0
 }
 
@@ -484,7 +543,7 @@ _sf_texts() {
   case "$1" in ''|*[!A-Za-z_-]*) printf 'soter|error|bad_lang\n'; exit 2 ;; esac
   mkdir -p "$STATE" 2>/dev/null || { printf 'soter|texts|state=0\n'; return 0; }
   {
-    printf 'lang=%s\n' "$1"
+    printf 'v=2\nlang=%s\n' "$1"
     printf 'title=%s\n' "$(_sf_clean "$2" 120)"
     printf 'done=%s\n' "$(_sf_clean "$3" 600)"
     printf 'failed=%s\n' "$(_sf_clean "$4" 600)"
@@ -501,6 +560,7 @@ _sf_show_log() {
 case "$MODE" in
   status) _sf_status ;;
   run) TRIGGER=manual; _sf_run ;;
+  key) _sf_key_cmd ;;
   guide) _sf_guide_start ;;
   guide-run) mkdir -p "$STATE" 2>/dev/null; _sf_guide ;;
   boot) _sf_boot ;;

@@ -6641,6 +6641,7 @@ if [ -f "$_sfx" ]; then
   else
     P "  boot record           : none"
   fi
+  [ -f "$_sfd/key" ] && P "  last key check        : $(tr '\n' ' ' < "$_sfd/key" 2>/dev/null)"
   [ -f "$_sfd/last" ] && P "  last repair           : $(tr '\n' ' ' < "$_sfd/last" 2>/dev/null)"
   P "  unlock signals now    : ce_available=$(gp sys.user.0.ce_available) user0=$(am get-started-user-state 0 2>/dev/null | head -n 1 | tr -cd 'A-Z_')"
   P "  SOTER props           : $(getprop 2>/dev/null | grep -i soter | tr -d '[]' | tr '\n' ' ' | cut -c1-300)"

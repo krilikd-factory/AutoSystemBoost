@@ -4002,7 +4002,7 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
 .cfg-range.busy .cfg-range-val { opacity: 0.55; }
 .cfg-range.cfg-live.busy { opacity: 1; }
 .cfg-range.cfg-live.busy .cfg-range-val { opacity: 1; }
-.cfg-range.is-drag input[type="range"]::-webkit-slider-thumb { box-shadow: 0 0 0 7px color-mix(in srgb, var(--cat, var(--accent)) 22%, transparent); }
+.cfg-range:is(.is-press,.is-drag) input[type="range"]::-webkit-slider-thumb { box-shadow: 0 0 0 7px color-mix(in srgb, var(--cat, var(--accent)) 22%, transparent); }
 .cfg-range-val {
   min-width: 30px;
   font-size: 12px;
@@ -4493,9 +4493,15 @@ html[data-asb-effects="reduced"] .xp-tile, html[data-asb-effects="reduced"] .xp-
 .cfg-x4-extra .bfx-btn { width: 100%; }
 /* test38: My Android tweaks, compact. Fields never touch: 8px between every control. */
 #rdOt > .bfx-actions { margin-top: 10px; }
-#rdOt .ot-add, #rdOt .ot-cat { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+#rdOt .ot-add, #rdOt .ot-cat { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 10px; }
+#rdOt .ot-fold { margin-top: 6px; }
+#rdOtList .x4-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 0 8px; }
+#rdOtList .x4-name { overflow-wrap: anywhere; }
+#rdOtList .x4-why { grid-row: 2; }
+#rdOtList .ot-act { grid-area: 1 / 2 / 3; }
+#rdOt .bfx-actions[hidden] { display: none; }
 #rdOt .ot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-#rdOt .ot-head .cfg-seg { flex: 0 1 auto; }
+#rdOt .ot-head .cfg-seg { flex: 1 1 auto; }
 #rdOt .ot-row { display: flex; gap: 8px; align-items: stretch; }
 #rdOt .ot-row .cfg-profile-name { flex: 1 1 auto; min-width: 0; }
 #rdOt .cfg-profile-name { min-height: 40px; padding: 8px 12px; }
@@ -4503,7 +4509,7 @@ html[data-asb-effects="reduced"] .xp-tile, html[data-asb-effects="reduced"] .xp-
 #rdOt .ot-pair { margin-top: 0; flex-wrap: nowrap; }
 #rdOt .ot-pair .bfx-btn { width: auto; flex: 1 1 0; min-width: 0; min-height: 40px; padding: 8px 10px; }
 #rdOt .ot-cat .bfx-desc { margin: 0; }
-#rdOt .ot-desc:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; cursor: pointer; }
+#rdOt .ot-desc:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
 .cfg-host { min-width: 0; width: 13.5em; max-width: 58vw; text-align: start; }
 .anim-preview-stage { position: relative; height: 128px; margin-top: 10px; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
 .anim-preview-shade { position: absolute; inset: 0; background: rgba(0,0,0,.42); opacity: 0; pointer-events: none; }
@@ -4605,6 +4611,10 @@ html[dir="rtl"] .bfx-bar > i { transform-origin: right center; }
 .screenshot-fix-card .screenshot-fix-selected:empty { display:none; }
 .screenshot-fix-row { display:flex; align-items:center; gap:11px; min-height:52px; padding:6px 4px 6px 10px; }
 .screenshot-fix-row + .screenshot-fix-row { border-top:1px solid rgba(128,160,150,.14); }
+button.app-pick-strip { width:100%; margin:0; padding-right:14px; border:0; border-radius:0; background:none; color:var(--text); font:inherit; text-align:left; }
+.app-pick-strip .app-pick-text { font-size:12.5px; line-height:1.3; }
+.app-pick-icons { display:flex; gap:5px; }
+.app-pick-icons .app-pick-ico { width:30px; height:30px; border-radius:9px; }
 .screenshot-fix-drop { flex:0 0 auto; width:44px; height:44px; padding:0; border:0; border-radius:50%; background:none; color:var(--text-tertiary); font-size:20px; line-height:1; }
 .screenshot-fix-drop:active { color:var(--text); background:rgba(128,160,150,.16); }
 .screenshot-fix-card .bfx-head { gap:9px; }
@@ -4673,10 +4683,12 @@ html[data-asb-theme="light"] .bfx-step.is-fail .bfx-step-s { color: #b3261e; }
 .junk-cat.is-warn .junk-cat-meta { color:#ffd27a; }
 .junk-card .bfx-btn { min-height:54px; }
 .soter-card .bfx-btn { min-height:44px; }
-.soter-card .junk-cats { margin-top:10px; }
+.soter-card .junk-cats { margin-top:8px; }
+.soter-card .bfx-note:empty, .soter-auto[hidden] { display:none; }
+.soter-row.is-ok .junk-cat-meta { color:var(--accent); }
 .junk-disclosure .junk-cats, .soter-secondary .junk-cats { margin:0 0 7px; padding:0 2px; }
 .soter-primary-rows { margin-bottom:0 !important; }
-.soter-auto { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding-top:11px; border-top:1px solid var(--border); }
+.soter-auto { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px; }
 .soter-auto-text { min-width:0; }
 .soter-auto-title { font-size:13px; font-weight:680; color:var(--text); }
 .soter-auto-note { margin-top:3px; font-size:11.5px; line-height:1.4; color:var(--text-secondary); }
@@ -9082,17 +9094,11 @@ document.addEventListener('visibilitychange', function () {
   // Coming back: someone may have started music meanwhile (fix145).
   if (!document.hidden && _uiSoundOn) uiOtherAudioLater();
 });
-/* Interface sounds: switchable, and quiet while another app is playing (fix145).
- *
- * Each cue opens a second audio stream from the root manager's WebView for about 1.5 s. A
- * CPH2691 user listening over Bluetooth heard the music dip in loudness and bass for about a
- * second when he opened the Audio category, and recover - the length of that stream. The
- * WebUI does nothing else to audio when a category opens, and tuning sound while music
- * plays is exactly when a click in the mix is unwelcome. So: a switch beside the language
- * button (kept in this WebView's own storage), and no cue while dumpsys audio lists another
- * player as started - music, video, a game or a call. The look is lazy: at most every 15 s,
- * only when a cue is asked for, and never while this page's own stream could be the one
- * counted (its context running, or a cue in the last 4 s). */
+/* Interface sounds: switchable, and quiet while another app is playing (fix145). Each cue opens a
+ * second audio stream for about 1.5 s, and a CPH2691 user heard Bluetooth music dip when a
+ * category opened. So: a switch beside the language button, and no cue while dumpsys audio lists
+ * another player as started. The look is lazy: at most every 15 s, only when a cue is asked for,
+ * and never while this page's own stream could be the one counted. */
 let _uiSoundOn = (function () { try { return localStorage.getItem('asb_ui_sound') !== '0'; } catch (e) { return true; } })();
 let _uiOtherAudio = false, _uiOtherAudioAt = -1e9, _uiOtherAudioBusy = false, _uiLastCueAt = -1e9;
 function uiOtherAudioRefresh() {
@@ -9788,21 +9794,15 @@ function asbBridgeStuckCard(onRetry) {
   return card;
 }
 
-/* fix278: several reads through ONE root shell.
- *
- * KernelSU-family managers run ksu.exec synchronously on the WebView's JavaScript thread and
- * start a new root shell for every call, so each separate read froze the page for one shell
- * start plus the command - taps, the tab slide and the scroll all waited. A browser bench
- * with the bridge modelled that way counted 7 calls on Home -> Monitor, 16 on Monitor ->
- * Settings and 5 every 3 s on Monitor. Reads that belong to one screen now share one shell.
+/* fix278: several reads through ONE root shell. KernelSU-family managers run ksu.exec on the
+ * WebView's JavaScript thread and start a new root shell for every call, so each separate read
+ * froze the page. Reads that belong to one screen share one shell.
  *
  * Each part is printed after its own output with a per-session marker line, preceded by a
  * newline so output without a trailing newline cannot swallow the marker. A part comes back
- * exactly as its own run() would have returned it: lines joined by \n, no trailing newline,
- * errno 0 when its marker arrived (the individual exit code is not observable here; every
- * caller of a batched read uses its stdout only). A part whose marker never arrived - the
- * shell died, the bridge is absent - returns errno 1 and empty stdout, the same shape as a
- * failed run(). */
+ * exactly as its own run() would have returned it, errno 0 when its marker arrived (the individual
+ * exit code is not observable here; callers use stdout only). A part whose marker never arrived
+ * returns errno 1 and empty stdout, the same shape as a failed run(). */
 const _ASB_PART = '@@asb-part:' + Math.random().toString(36).slice(2, 10) + ':';
 function runBatchCmd(parts) {
   return parts.map(function (p) {
@@ -14459,7 +14459,7 @@ function s4Rows(o) {
   return rows;
 }
 /* S1: own Android tweaks and the settings catcher, in the Infirmary. */
-let _ot = { o:'', diff:'', ns:'global', busy:false };
+let _ot = { o:'', diff:'', ns:'global', busy:false, open:{} };
 function otSh(a) { return 'sh ' + shQuote(MD + '/runtime/asb_own_tweaks.sh') + ' ' + a; }
 async function otRun(a) { try { return ((await run(otSh(a))) || {}).stdout || ''; } catch (e) { return ''; } }
 function otRes(o) {
@@ -14482,8 +14482,14 @@ async function otDo(a, after) {
   if (r[1] === 'err') uiSound('error');
   _ot.o = await otRun('status'); _ot.busy = false; otPaint();
 }
+/* Adding and the catcher stay folded: the card is the list of tweaks and one button. */
+function otFold(card, id, title, body) {
+  const d = bfxEl('details', 'asb-disclosure ot-fold'); d.id = id; d.open = !!_ot.open[id];
+  d.ontoggle = function () { _ot.open[id] = d.open; };
+  d.appendChild(bfxEl('summary', '', title)); d.appendChild(body); card.appendChild(d);
+}
 function otCard(list) {
-  const card = rdCard(list, 'rdOt', 'wrench', T('ot_title', 'My Android tweaks'), T('ot_desc', ''));
+  const card = rdCard(list, 'rdOt', 'switches', T('ot_title', 'My Android tweaks'), T('ot_desc', ''));
   const dsc = card.querySelector('.bfx-desc');
   if (dsc) { dsc.classList.add('ot-desc'); dsc.setAttribute('role', 'button'); dsc.tabIndex = 0;
     dsc.onclick = function (e) { e.stopPropagation(); dsc.classList.toggle('open'); }; }
@@ -14491,10 +14497,8 @@ function otCard(list) {
   const acts = bfxEl('div', 'bfx-actions'), sw = bfxEl('button', 'bfx-btn bfx-primary');
   sw.type = 'button'; sw.id = 'rdOtSw'; sw.onclick = function (e) { e.stopPropagation(); otDo(otState().on ? 'off' : 'on'); };
   acts.appendChild(sw); card.appendChild(acts);
-  /* test38: compact - title and table on one line, the key on its own row, the value and
-     Add side by side; every field keeps an 8px gap (the owner's screenshot: edges touching). */
   const add = bfxEl('div', 'cfg-x4-extra ot-add'), ahd = bfxEl('div', 'ot-head');
-  ahd.appendChild(bfxEl('div', 'kernel-observe-title', T('ot_add_title', 'Add a tweak'))); add.appendChild(ahd);
+  add.appendChild(ahd);
   const seg = bfxEl('div', 'cfg-seg'); seg.id = 'rdOtNs';
   ['system', 'secure', 'global'].forEach(function (ns) {
     const b = bfxEl('button', ns === _ot.ns ? 'on' : '', ns); b.type = 'button';
@@ -14508,9 +14512,8 @@ function otCard(list) {
   [k, v].forEach(function (x) { x.type = 'text'; x.autocomplete = 'off'; x.spellcheck = false; x.setAttribute('autocapitalize', 'off'); x.onclick = function (e) { e.stopPropagation(); }; (x === k ? add : ab).appendChild(x); });
   b.type = 'button'; b.className += ' ot-act';
   b.onclick = async function (e) { e.stopPropagation(); await otDo('add ' + shQuote(_ot.ns) + ' ' + shQuote(k.value.trim()) + ' ' + shQuote(v.value)); if (!/refused/.test(_ot.o)) { k.value = ''; v.value = ''; } };
-  ab.appendChild(b); add.appendChild(ab); card.appendChild(add);
+  ab.appendChild(b); add.appendChild(ab); otFold(card, 'rdOtAdd', T('ot_add_title', 'Add a tweak'), add);
   const cat = bfxEl('div', 'cfg-x4-extra ot-cat');
-  cat.appendChild(bfxEl('div', 'kernel-observe-title', T('ot_catch_title', 'Settings catcher')));
   cat.appendChild(bfxEl('div', 'bfx-desc', T('ot_catch_desc', '')));
   const ca = bfxEl('div', 'bfx-actions ot-pair'), s1 = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_snap', 'Take a snapshot')), s2 = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_diff', 'What changed'));
   s1.type = s2.type = 'button';
@@ -14523,7 +14526,7 @@ function otCard(list) {
   s2.onclick = async function (e) { e.stopPropagation(); if (_ot.busy) return; _ot.busy = true; otPaint(); _ot.diff = await otRun('diff') || 'own|diff|no_snapshot'; _ot.busy = false; otPaint(); };
   ca.appendChild(s1); ca.appendChild(s2); cat.appendChild(ca);
   const dl = bfxEl('div'); dl.id = 'rdOtDiff'; cat.appendChild(dl);
-  card.appendChild(cat);
+  otFold(card, 'rdOtCat', T('ot_catch_title', 'Settings catcher'), cat);
   otPaint();
   cfgInfLater('rd_ot', async function () { _ot.o = await otRun('status'); otPaint(); });
 }
@@ -14537,7 +14540,7 @@ function otPaint() {
   const s = otState(), c = _el('rdOtChip'), sw = _el('rdOtSw'), f = _el('rdOtFuse');
   if (c) { c.hidden = !_ot.o; c.textContent = s.on ? T('ot_on', 'On') : T('ot_off', 'Off'); c.className = 'bfx-chip ' + (s.on ? 'is-ok' : 'is-off'); }
   if (f) { f.hidden = !s.fuse; f.textContent = T('ot_fused', ''); }
-  if (sw) { sw.textContent = s.on ? T('ot_turn_off', 'Give back the originals') : T('ot_turn_on', 'Apply my tweaks'); sw.disabled = _ot.busy || !_ot.o; }
+  if (sw) { sw.textContent = s.on ? T('ot_turn_off', 'Give back the originals') : T('ot_turn_on', 'Apply my tweaks'); sw.disabled = _ot.busy || !_ot.o; sw.parentNode.hidden = !s.on && !s.rows.length; }
   box.textContent = '';
   if (!s.rows.length) box.appendChild(bfxEl('div', 'bfx-desc', T('ot_none', 'No tweaks yet.')));
   const ul = bfxEl('ul', 'x4-list');
@@ -14545,7 +14548,7 @@ function otPaint() {
     const li = bfxEl('li', 'x4-item');
     li.appendChild(bfxEl('span', 'x4-name', r[2] + ' / ' + r[3] + ' = ' + r[5]));
     li.appendChild(bfxEl('span', 'x4-why', (r[4] === '1' ? T('ot_held', 'applied') : T('ot_waiting', 'not applied')) + ' · ' + bfxT('ot_live', '{v}', { v:r[6] || '' })));
-    const b = bfxEl('button', 'bfx-btn bfx-secondary ot-act', T('ot_remove', 'Remove'));
+    const b = bfxEl('button', 'screenshot-fix-drop ot-act', '×'); b.setAttribute('aria-label', T('ot_remove', 'Remove') + ': ' + r[3]);
     b.type = 'button'; b.onclick = function (e) { e.stopPropagation(); otDo('remove ' + shQuote(r[2]) + ' ' + shQuote(r[3])); };
     li.appendChild(b); ul.appendChild(li);
   });
@@ -15688,9 +15691,6 @@ const CFG_GROUP_SECTIONS = {
   ],
   infirmary: [
     /* Plan S1: the user's own Android settings, first, only after their probe passed. */
-    { id:'own', icon:'wrench', titleKey:'cfg_inf_section_own',
-      title:'My Android tweaks',
-      keys:[], card:'owntweaks' },
     { id:'cleanup', icon:'cleaner', titleKey:'cfg_inf_section_cleanup',
       title:'Cleanup',
       keys:[], card:'junkcleanup' },
@@ -15699,7 +15699,10 @@ const CFG_GROUP_SECTIONS = {
       keys:[], card:'batteryfix' },
     { id:'repairs', icon:'wrench', titleKey:'cfg_inf_section_repairs',
       title:'System Fixes',
-      keys:['heytap_mcs','documentsui_fix'], card:'systemfixes' }
+      keys:['heytap_mcs','documentsui_fix'], card:'systemfixes' },
+    { id:'own', icon:'switches', titleKey:'cfg_inf_section_own',
+      title:'My Android tweaks',
+      keys:[], card:'owntweaks' }
   ]
 };
 
@@ -16326,6 +16329,23 @@ function cfgRenderScreenshotFixCard(list) {
   card.appendChild(more);
   list.appendChild(card); cfgAfterEnter(function () { if (_el('screenshotFixCard')) screenshotFixLoad(); });
 }
+/* Up to three apps are rows; more become one line that opens the list, so the card keeps its height. */
+function screenshotFixPaint(box, entries, labels) {
+  const mine = entries.filter(function (m) { return m[1] === _screenshotUser; }), strip = mine.length > 3;
+  box.textContent = '';
+  if (strip) {
+    const b = bfxEl('button', 'screenshot-fix-row app-pick-strip'); b.type = 'button'; b.onclick = screenshotFixPick;
+    const ic = bfxEl('div', 'app-pick-icons');
+    mine.slice(0, 4).forEach(function (m) { ic.appendChild(appPickIcon(m[2], labels[m[2]] || m[2])); });
+    b.appendChild(ic); b.appendChild(bfxEl('div', 'app-pick-text', T('screenshot_fix_selected', 'Selected apps')));
+    b.appendChild(bfxEl('b', '', String(mine.length))); box.appendChild(b);
+  }
+  entries.forEach(function (m) {
+    const own = m[1] === _screenshotUser, name = labels[m[2]] || m[2];
+    /* The Android user is named only for another user's or a dual app's entry. */
+    if (!own || !strip) box.appendChild(appPickCardRow(m[2], name, [name === m[2] ? '' : m[2], own ? '' : 'u' + m[1]].filter(Boolean).join(' · '), function () { screenshotFixChange('remove', m[2], m[1]); }));
+  });
+}
 async function screenshotFixLoad() {
   const card = _el('screenshotFixCard'); if (!card || _screenshotBusy) return;
   const seq = ++_screenshotSeq, chip = _el('screenshotFixChip'), open = _el('screenshotFixOpen'), selected = _el('screenshotFixSelected');
@@ -16346,15 +16366,14 @@ async function screenshotFixLoad() {
   String(parts[1] || '').split('\n').forEach(function (line) {
     const m = /^entry\|(\d{1,3})\|([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)$/.exec(line.trim()); if (!m) return;
     selectedEntries.push(m); if (m[1] === _screenshotUser) _screenshotSelected.add(m[2]);
-    /* The Android user is named only for another user's or a dual app's entry. */
-    selected.appendChild(appPickCardRow(m[2], m[2], m[1] === _screenshotUser ? '' : 'u' + m[1], function () { screenshotFixChange('remove', m[2], m[1]); }));
   });
+  screenshotFixPaint(selected, selectedEntries, {});
+  _screenshotApps = Array.from(_screenshotSelected).map(function (p) { return { pkg:p, label:p }; });
   const statusEl = _el('screenshotFixStatus');
   if (statusEl) {
     const dead = selectedEntries.length > 0 && status.policy_published !== '1';
     statusEl.textContent = dead ? T('screenshot_fix_policy_not_live', 'Selection is not confirmed as published') : ''; statusEl.hidden = !dead;
   }
-  _screenshotApps = [];
   if (!supported) return;
   await asbPaintYield();
   if (seq !== _screenshotSeq || _el('screenshotFixCard') !== card) return;
@@ -16368,15 +16387,11 @@ async function screenshotFixLoad() {
     pkgs = Array.from(new Set(String(apps.stdout || '').split('\n').map(x => x.replace(/^package:/, '').trim()).filter(x => dozePkgOk(x)))).sort();
     _screenshotAppCache = { user: _screenshotUser, at: Date.now(), pkgs: pkgs };
   }
+  /* A chosen app that is no longer installed stays in the list, so it can be taken out. */
+  pkgs = Array.from(new Set(pkgs.concat(Array.from(_screenshotSelected)))).sort();
   const labels = dozeKeepLabels(pkgs);
   _screenshotApps = pkgs.map(function (p) { return { pkg:p, label:labels[p] || p }; });
-  selectedEntries.forEach(function (m, i) {
-    const name = selected.children[i] && selected.children[i].children[1];
-    if (!name || !labels[m[2]] || labels[m[2]] === m[2]) return;
-    selected.children[i].children[0].dataset.l = labels[m[2]].charAt(0).toUpperCase();
-    name.children[0].textContent = labels[m[2]];
-    name.children[1].textContent = m[2] + (m[1] === _screenshotUser ? '' : ' · u' + m[1]);
-  });
+  screenshotFixPaint(selected, selectedEntries, labels);
   open.disabled = false; appPickPaint();
 }
 /* Taps queue up, so a second app is not lost while the first one is being saved. */
@@ -16632,7 +16647,7 @@ em.innerHTML=techIcon(m.icon||'generic');top.appendChild(big);top.appendChild(tt
 tx.appendChild(top);tx.appendChild(E('div','inf-hero-sub',T('cat_hero_sub','Tap a tile to jump to its section.')));tx.appendChild(lg);
 hero.appendChild(em);hero.appendChild(tx);list.appendChild(hero);list.appendChild(grid);
 let sig='',raf=0;const tu=T('cat_lg_tuned','Tuned'),st=T('cat_lg_stock','Stock');
-const paint=function(){raf=0;if(!hero.isConnected){mo.disconnect();return;}
+const paint=function(){raf=0;if(!hero.isConnected){mo.disconnect();return;}if(typeof _cfgRangeHeld!=='undefined'&&_cfgRangeHeld)return;
 let rows=secs.map(x=>[document.getElementById(x[0]),x[1],x[2]]).filter(x=>x[0]);
 if(rows.length<2)rows=[].map.call(list.querySelectorAll('.asb-console-mname'),n=>[n.parentNode.parentNode,n.textContent,n.parentNode.parentNode._asbItems||[]]);
 const v=rows.map(x=>[x[1],x[2].length,cfgConsoleActiveCount(x[2])]),k=JSON.stringify(v);if(k===sig)return;sig=k;
@@ -18592,20 +18607,13 @@ function cfgRenderInfirmaryAdvice(list) {
   cfgInfLater('advice', function () { infAdviceLoad(false); });
 }
 
-/* Infirmary → System Repairs → SOTER Repair (dev47). Tencent SOTER is the TEE-backed key
- * server behind fingerprint payments in WeChat Pay, Alipay and many Chinese banking apps.
- * When it is stuck, those apps report a failed device check although everything else is in
- * order. The fixed shell owner (runtime/asb_soter_fix.sh, status|run only) stops the ROM's
- * SOTER services, clears the SOTER server's own data so it re-provisions its keys, starts the
- * services again and reads their state back. It hides nothing: a check that fails because of
- * root or an unlocked bootloader stays failed. Clearing removes the keys those apps enrolled,
- * so fingerprint payment has to be switched on again in each of them.
- * dev49: the owner saw the repair work only on the second tap-through, so one run now makes
- * both passes and starts on the first tap. An opt-in switch (status auto=1, `auto on|off`)
- * lets service.sh run the same repair once after every boot; the switch text says that
- * payment then has to be switched on again after each reboot. */
+/* Infirmary → SOTER Repair. SOTER is Tencent's TEE-backed key server behind fingerprint payments.
+ * runtime/asb_soter_fix.sh clears that server's own data so it makes new keys; the payment apps
+ * then need fingerprint payment switched on again. Root and the bootloader are not hidden.
+ * `key` asks the phone whether the key works without opening Key Status. The automatic repair
+ * depends on that answer, so its switch is hidden on a phone that does not give it. */
 const SOTER_FIX_SCRIPT = MD + '/runtime/asb_soter_fix.sh';
-let _soterBusy = false, _soterGuide = false, _soterTimer = 0, _soterSeq = 0, _soterInstalled = '', _soterAuto = '';
+let _soterBusy = false, _soterGuide = false, _soterTimer = 0, _soterSeq = 0, _soterInstalled = '', _soterAuto = '', _soterKeyBusy = false, _soterAsked = 0;
 function soterParse(txt) {
   const out = { kind: '', f: {} };
   String(txt || '').split('\n').some(function (line) {
@@ -18627,8 +18635,9 @@ function soterServices(raw) {
 }
 function soterResultText(state) {
   const fb = {
-    done: 'SOTER data reset and service restart completed. The physical key is unverified: check Key Status → SOTER key',
-    done_no_service: 'SOTER data reset completed; no separate service is exposed. The physical key is unverified: check Key Status → SOTER key',
+    done: 'The keys are renewed. Look at SOTER key in Key Status',
+    key_ok: 'SOTER repaired: the key works',
+    key_fail: 'The keys are renewed, but the check still fails',
     service_down: 'SOTER data reset, but its service did not start again - restart the phone',
     clear_failed: 'Android refused to clear the SOTER server data; its service was only restarted',
     not_installed: 'The SOTER server is not installed on this ROM - nothing to repair',
@@ -18636,10 +18645,11 @@ function soterResultText(state) {
     lock_error: 'The repair could not start',
     unknown: 'Could not check whether the SOTER server is installed'
   };
+  if (state === 'done_no_service') state = 'done';
   return T('soter_res_' + state, fb[state] || fb.lock_error);
 }
-function soterRow(host, label, value, warn) {
-  const row = bfxEl('div', 'junk-cat soter-row' + (warn ? ' is-warn' : ''));
+function soterRow(host, label, value, warn, ok) {
+  const row = bfxEl('div', 'junk-cat soter-row' + (warn ? ' is-warn' : ok ? ' is-ok' : ''));
   row.appendChild(bfxEl('div', 'junk-cat-name', label));
   row.appendChild(bfxEl('div', 'junk-cat-meta', value));
   host.appendChild(row);
@@ -18656,51 +18666,56 @@ function soterPaint(parsed) {
     if (chip) { chip.className = 'bfx-chip is-wait'; chip.textContent = T('soter_chip_unknown', 'Unknown'); }
     soterRow(host, T('soter_row_server', 'SOTER server'), T('soter_check_failed', 'Could not read the SOTER state'), true);
     if (runBtn) runBtn.disabled = true;
-    if (refresh) refresh.disabled = _soterBusy;
+    if (refresh) refresh.disabled = _soterBusy || _soterKeyBusy;
     soterAutoPaint('', false);
     return;
   }
   _soterInstalled = f.installed || '';
-  const svcs = soterServices(f.services);
+  const svcs = soterServices(f.services), key = f.key_status || 'unverified', known = key === 'pass' || key === 'fail';
   const down = svcs.filter(function (x) { return x.state !== 'running'; });
-  soterRow(host, T('soter_row_server', 'SOTER server'),
+  if (f.installed === '1') {
+    soterRow(host, T('soter_row_key', 'SOTER key'), key === 'pass' ? T('soter_key_pass', 'works') : key === 'fail' ? T('soter_key_fail', 'does not work')
+      : key === 'unverified' ? T('soter_key_checking', 'checking…') : T('soter_key_unknown', 'look in Key Status'), key === 'fail', key === 'pass');
+  }
+  soterRow(historyHost, T('soter_row_server', 'SOTER server'),
     f.installed === '1' ? T('soter_installed', 'installed') : f.installed === '0' ? T('soter_not_installed', 'not installed on this ROM') : T('soter_check_failed', 'Could not read the SOTER state'),
     f.installed !== '1' && f.installed !== '0');
-  soterRow(host, T('soter_row_service', 'Service'),
+  soterRow(down.length ? host : historyHost, T('soter_row_service', 'Service'),
     svcs.length ? svcs.map(function (x) { return x.name + ' · ' + (x.state === 'running' ? T('soter_svc_running', 'running') : x.state === 'stopped' ? T('soter_svc_stopped', 'stopped') : x.state); }).join(', ')
       : T('soter_no_service', 'not declared by the ROM'), down.length > 0);
-  if (f.installed === '1') soterRow(host, T('soter_row_key', 'Physical SOTER key'),
-    T('soter_key_unverified', 'Unverified — confirm PASS in Key Status → SOTER key'), true);
   const lt = parseInt(f.last_time, 10);
   soterRow(historyHost, T('soter_row_last', 'Last repair'),
     (lt > 0 && f.last_result && f.last_result !== 'none')
       ? new Date(lt * 1000).toLocaleString() + (f.last_trigger === 'boot' ? ' · ' + T('soter_trigger_boot', 'after reboot') : '') + ' · ' + soterResultText(f.last_result)
       : T('soter_never', 'not run yet'), false);
-  soterRow(historyHost, T('soter_row_boot', 'Automatic repair, this boot'),
+  if (known) soterRow(historyHost, T('soter_row_boot', 'Automatic repair, this boot'),
     f.auto === '1' ? soterBootText(f) : f.auto === '0' ? T('soter_auto_off', 'Automatic SOTER repair is off') : T('soter_chip_unknown', 'Unknown'),
     f.auto === '1' ? soterBootWarn(f) : f.auto !== '0');
+  const auto = _el('soterAutoBox'); if (auto) auto.hidden = !known;
   soterAutoPaint(f.auto === '1' ? '1' : f.auto === '0' ? '0' : '', f.installed === '1');
   if (f.auto === '1' && f.notify_lang !== soterLang()) soterStoreTexts();
   if (chip) {
     if (f.installed === '0') { chip.className = 'bfx-chip is-off'; chip.textContent = T('soter_chip_absent', 'Not installed'); }
     else if (f.installed !== '1') { chip.className = 'bfx-chip is-wait'; chip.textContent = T('soter_chip_unknown', 'Unknown'); }
     else if (down.length) { chip.className = 'bfx-chip is-wait'; chip.textContent = T('soter_chip_down', 'Service stopped'); }
+    else if (key === 'fail') { chip.className = 'bfx-chip is-wait'; chip.textContent = T('soter_chip_fail', 'Needs repair'); }
     else { chip.className = 'bfx-chip is-ready'; chip.textContent = T('soter_chip_ready', 'Ready'); }
   }
   if (runBtn) runBtn.disabled = _soterBusy || f.installed !== '1';
-  if (refresh) refresh.disabled = _soterBusy;
+  if (refresh) refresh.disabled = _soterBusy || _soterKeyBusy;
   soterGuidePaint(f);
+  /* The last answer of this boot is shown at once and asked again when it is over 10 minutes old. */
+  if (f.installed === '1' && !_soterGuide && Date.now() - _soterAsked > 60000 && Date.now() / 1000 - (parseInt(f.key_time, 10) || 0) > 600) soterKeyCheck();
 }
 /* dev59: the boot run records itself per boot (boot_id), so the card can say whether it
  * already happened, is waiting for the first unlock, or never started in this boot. */
 function soterBootText(f) {
   const st = f.boot_state || 'none', res = f.boot_result || 'none';
   if (st === 'waiting') return T('soter_boot_waiting', 'waiting for the first unlock');
-  if (st === 'unlocked') return T('soter_boot_unlocked', 'phone unlocked - the first automatic pass starts after a short settle');
+  if (st === 'unlocked') return T('soter_boot_unlocked', 'phone unlocked - the key is checked after a short pause');
   if (st === 'skipped') {
-    if (res === 'recent_manual') return T('soter_boot_recent_manual', 'not needed - a manual repair already completed in this boot');
-    /* test39: no SOTER data after the unlock - nothing to clear, the boot run only checks the services. */
-    if (res === 'nothing_to_repair') return T('soter_boot_nothing', 'not needed - no SOTER data to repair; the services were only checked');
+    if (res === 'key_ok') return T('soter_boot_key_ok', 'not needed - the key works');
+    if (res === 'no_check') return T('soter_key_unknown', 'look in Key Status');
     if (res === 'auto_off') return T('soter_boot_auto_off', 'cancelled - automatic repair was switched off');
     return res === 'no_boot' ? T('soter_boot_no_boot', 'skipped - Android did not finish booting') : T('soter_boot_no_unlock', 'skipped - the phone was not unlocked within 6 hours');
   }
@@ -18709,22 +18724,21 @@ function soterBootText(f) {
   const parts = [];
   if (t > 0) parts.push(new Date(t * 1000).toLocaleTimeString());
   if (u >= 0) parts.push(bfxT('soter_boot_unlock_after', 'unlocked {s} s after boot', { s: String(u) }));
-  parts.push(soterResultText(res));
-  if (f.boot_first && f.boot_first !== 'none') parts.push(T('soter_boot_retried', 'second try'));
+  parts.push(soterResultText(res === 'done' ? 'key_ok' : res));
   return parts.join(' · ');
 }
 function soterBootWarn(f) {
   const st = f.boot_state || 'none';
   if (st === 'waiting' || st === 'unlocked') return false;
-  if (st === 'skipped' && (f.boot_result === 'recent_manual' || f.boot_result === 'auto_off' || f.boot_result === 'nothing_to_repair')) return false;
-  return st !== 'done' || (f.boot_result !== 'done' && f.boot_result !== 'done_no_service');
+  if (st === 'skipped' && (f.boot_result === 'auto_off' || f.boot_result === 'key_ok')) return false;
+  return st !== 'done' || f.boot_result !== 'done';
 }
 function soterLang() { return String((typeof ASB_LANG === 'string' && ASB_LANG) || 'en').replace(/[^A-Za-z_-]/g, '').slice(0, 12) || 'en'; }
 function soterStoreTexts() {
   const cmd = 'sh ' + shQuote(SOTER_FIX_SCRIPT) + ' texts ' + shQuote(soterLang()) + ' '
     + shQuote(T('soter_notify_title', 'SOTER Repair')) + ' '
-    + shQuote(T('soter_notify_done', 'The automatic SOTER reset and service restart completed, but the physical key is unverified. Check CommercialEngineerMode → Others → Key Status → SOTER key. Switch fingerprint payment on again in your payment apps.')) + ' '
-    + shQuote(T('soter_notify_failed', 'The automatic SOTER repair did not finish. Open ASB, Infirmary, SOTER Repair.'));
+    + shQuote(T('soter_notify_done', 'The SOTER key stopped working after the reboot and was repaired. Switch fingerprint payment on again in your payment apps.')) + ' '
+    + shQuote(T('soter_notify_failed', 'The SOTER key still fails its check after the automatic repair. Open ASB, Infirmary, SOTER Repair.'));
   return run(cmd).catch(function () { return null; });
 }
 function soterAutoPaint(v, installed) {
@@ -18750,9 +18764,9 @@ async function soterAutoToggle() {
   if (m && m[1] === (want === 'on' ? '1' : '0')) {
     if (want === 'on') await soterStoreTexts();
     uiSound(want === 'on' ? 'toggle_on' : 'toggle_off');
-    toast(want === 'on' ? T('soter_auto_on', 'SOTER repair will run after every reboot') : T('soter_auto_off', 'Automatic SOTER repair is off'), want === 'on' ? 'good' : 'perf');
+    toast(want === 'on' ? T('soter_auto_on', 'After every reboot ASB checks the SOTER key and repairs it if it broke') : T('soter_auto_off', 'Automatic SOTER repair is off'), want === 'on' ? 'good' : 'perf');
   } else toast(T('soter_auto_failed', 'Could not change the automatic repair'), 'err');
-  soterFixLoad(false);
+  soterFixLoad();
 }
 function cfgRenderPackageFixCards(list, sectionItems) {
   sectionItems.forEach(function (it) {
@@ -18772,43 +18786,47 @@ function cfgRenderSoterFixCard(list) {
   const chip = bfxEl('span', 'bfx-chip is-off', T('junk_scan', 'Scanning…')); chip.id = 'soterChip'; titles.appendChild(chip);
   head.appendChild(titles); card.appendChild(head);
   card.appendChild(bfxEl('div', 'bfx-desc', T('soter_summary', 'Rebuilds SOTER keys. Root and bootloader state stay visible.')));
-  card.appendChild(bfxEl('div', 'bfx-note', T('soter_prepare_aftersale', 'One tap does it all: Key Status in CommercialEngineerMode opens and closes, the keys are renewed, then Key Status opens again. Look at the SOTER key line there; PASS is not guaranteed.')));
   const rows = bfxEl('div', 'junk-cats soter-primary-rows'); rows.id = 'soterRows'; card.appendChild(rows);
-  /* Last repair and this-boot diagnostics are useful evidence, but do not need to dominate
-   * the initial card. Server/service/physical-key warning remain visible at all times. */
   const secondary = bfxEl('details', 'soter-secondary asb-disclosure');
   secondary.appendChild(bfxEl('summary', '', T('kernel_more_show', 'Details')));
-  secondary.appendChild(bfxEl('div', 'bfx-desc', T('soter_desc', 'SOTER is the Tencent key server behind fingerprint payments in WeChat Pay, Alipay and many Chinese banking apps. If those apps report a failed device check although everything else works, the repair stops the SOTER service, clears only the SOTER server data so it creates fresh keys, and starts the service again. Afterwards switch fingerprint payment on again in those apps. It does not hide root or an unlocked bootloader. A successful clear and running service do not prove a physical PASS: confirm the key in CommercialEngineerMode → Others → Key Status → SOTER key.')));
+  secondary.appendChild(bfxEl('div', 'bfx-desc', T('soter_desc', "")));
   const secondaryRows = bfxEl('div', 'junk-cats'); secondaryRows.id = 'soterSecondaryRows';
   secondary.appendChild(secondaryRows);
-  secondary.appendChild(bfxEl('div', 'soter-auto-note', T('soter_auto_note', 'After the first unlock, waits 90 seconds and runs a repair pass, then waits 60 seconds and runs one more bounded pass when automatic repair is still enabled and storage remains unlocked. Each pass can clear and restart the SOTER server twice. Completion means only that the reset/service workflow finished: check CommercialEngineerMode → Others → Key Status → SOTER key for physical PASS. A notification reports this distinction. Every clear creates new SOTER keys, so fingerprint payment has to be switched on again in affected apps.')));
-  card.appendChild(secondary);
   const actions = bfxEl('div', 'bfx-actions');
   const runBtn = bfxEl('button', 'bfx-btn bfx-primary', T('soter_run', 'Repair SOTER'));
   runBtn.type = 'button'; runBtn.id = 'soterRun'; runBtn.disabled = true; runBtn.onclick = soterFixRun; actions.appendChild(runBtn);
   const refresh = bfxEl('button', 'bfx-btn bfx-secondary', T('soter_refresh', 'Check again'));
-  refresh.type = 'button'; refresh.id = 'soterRefresh'; refresh.disabled = true; refresh.onclick = function () { soterFixLoad(true); }; actions.appendChild(refresh);
+  refresh.type = 'button'; refresh.id = 'soterRefresh'; refresh.disabled = true; refresh.onclick = function () { uiSound('nav'); soterKeyCheck(true); }; actions.appendChild(refresh);
   card.appendChild(actions);
   const note = bfxEl('div', 'bfx-note'); note.id = 'soterNote'; card.appendChild(note);
-  const auto = bfxEl('div', 'soter-auto');
+  const auto = bfxEl('div', 'soter-auto'); auto.id = 'soterAutoBox'; auto.hidden = true;
   const autoText = bfxEl('div', 'soter-auto-text');
   autoText.appendChild(bfxEl('div', 'soter-auto-title', T('soter_auto', 'Repair automatically after every reboot')));
-  autoText.appendChild(bfxEl('div', 'soter-auto-note', T('soter_auto_note_short', "After each reboot, runs two bounded automatic passes once storage is unlocked. Physical PASS still requires a check in Key Status; fingerprint payment must be enabled again in affected apps.")));
+  autoText.appendChild(bfxEl('div', 'soter-auto-note', T('soter_auto_note_short', 'Checks the key and repairs it only if it broke.')));
   auto.appendChild(autoText);
   const sw = bfxEl('div', 'cfg-switch'); sw.id = 'soterAuto';
   sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', 'false'); sw.setAttribute('aria-disabled', 'true');
   sw.onclick = function (e) { if (e && e.stopPropagation) e.stopPropagation(); soterAutoToggle(); };
   auto.appendChild(sw);
-  card.appendChild(auto);
+  card.appendChild(auto); card.appendChild(secondary);
   list.appendChild(card);
-  cfgInfLater('soter', function () { soterFixLoad(false); });
+  cfgInfLater('soter', function () { soterFixLoad(); });
 }
-async function soterFixLoad(manual) {
+/* Asks the phone, off the page's thread; the answer is then read back with the status. */
+async function soterKeyCheck(manual) {
+  if (_soterKeyBusy || _soterBusy || _soterGuide || !_el('soterCard')) return;
+  _soterKeyBusy = true; _soterAsked = Date.now();
+  if (_el('soterRefresh')) _el('soterRefresh').disabled = true;
+  const v = document.querySelector('#soterRows .junk-cat-meta'); if (v && manual) v.textContent = T('soter_key_checking', 'checking…');
+  await runAsync('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' key', { deadline: 25000 });
+  _soterKeyBusy = false;
+  soterFixLoad();
+}
+async function soterFixLoad() {
   if (!_el('soterCard') || _soterBusy) return;
   const seq = ++_soterSeq;
-  if (manual) uiSound('nav');
   let r = null;
-  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' status'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  try { r = await runAsync('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' status'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   if (seq !== _soterSeq || !_el('soterCard')) return;
   soterPaint(soterParse(r && r.stdout != null ? String(r.stdout) : ''));
 }
@@ -18826,11 +18844,11 @@ async function soterFixRun() {
   const m = /^soter\|guide\|state=([a-z_]+)/m.exec(r && r.stdout != null ? String(r.stdout) : ''), state = m ? m[1] : 'lock_error';
   if (state === 'started') { _soterGuide = true; const note = _el('soterNote'); if (note) note.textContent = ''; }
   else soterFinish(state, '');
-  soterFixLoad(false);
+  soterFixLoad();
 }
-function soterFinish(state, screen) {
+function soterFinish(state, screen, key) {
   const ok = state === 'done' || state === 'done_no_service';
-  const text = soterResultText(state) + (ok && screen !== 'key' ? '. ' + T('soter_open_self', 'Key Status did not open by itself: CommercialEngineerMode → Others → Key Status') : '');
+  const text = soterResultText(ok && key === 'pass' ? 'key_ok' : state) + (ok && screen !== 'key' && key !== 'pass' ? '. ' + T('soter_open_self', 'Key Status did not open by itself: CommercialEngineerMode → Others → Key Status') : '');
   const note = _el('soterNote'); if (note) note.textContent = text;
   if (ok) uiSound('success');
   toast(text, ok ? 'good' : state === 'busy' || state === 'not_installed' ? 'perf' : 'err');
@@ -18843,17 +18861,17 @@ function soterGuidePaint(f) {
     _soterGuide = true;
     const chip = _el('soterChip'); if (chip) { chip.className = 'bfx-chip is-run'; chip.textContent = step === 'repair' ? T('soter_running', 'Repairing…') : 'Key Status…'; }
     if (_el('soterRun')) _el('soterRun').disabled = true;
-    _soterTimer = setTimeout(soterGuidePoll, 1500);
+    _soterTimer = setTimeout(soterGuidePoll, 800);
   } else if (_soterGuide) {
     _soterGuide = false;
-    soterFinish(step === 'done' ? f.guide_result || 'lock_error' : 'lock_error', f.guide_screen || 'none');
+    soterFinish(step === 'done' ? f.guide_result || 'lock_error' : 'lock_error', f.guide_screen || 'none', f.key_status);
   }
 }
 function soterGuidePoll() {
   _soterTimer = 0;
   if (!_el('soterCard')) return;
-  if (document.hidden) { _soterTimer = setTimeout(soterGuidePoll, 1500); return; }
-  soterFixLoad(false);
+  if (document.hidden) { _soterTimer = setTimeout(soterGuidePoll, 800); return; }
+  soterFixLoad();
 }
 
 /* Infirmary → Junk Cleanup (dev32). A manual dry-run/readback flow around one bounded shell
@@ -22275,20 +22293,15 @@ function cfgUpdatePendingBar() {
   bar.textContent = T('t_pending_reboot', '\u21BB Changes await a reboot') + ' \u00b7 ' + n;
 }
 
-/* V66 test32: the LDAC/LHDC helper's state for the two codec cards.
+/* V66 test32: the LDAC/LHDC helper's state for the two codec cards. ONE read of
+ * `asb_bt_codec.sh status` feeds both (single flight). A setting change asks for one delayed read;
+ * a request while a read is out sets one trailing read, never a queue or a repeating timer. A
+ * response only lands if no newer one did, and the parsed snapshot is frozen.
  *
- * ONE read of `asb_bt_codec.sh status` feeds both cards: the first card to appear on a
- * Settings entry starts it, the second finds it running (single flight). A setting change asks
- * for one delayed read; a request while a read is out sets one trailing read, never a queue,
- * never a timer that repeats. A response only lands if no newer one did (sequence guard). The
- * parsed snapshot is frozen, so both cards always show the same moment.
- *
- * Every state below comes from a real field: unknown stays unknown (no "pending" for a missing
- * verdict, no "system default" for a missing policy, no "no headset" for no attempt). Values
- * from the phone go in through textContent only, parsed strictly and length-capped. The main
- * line names the card's own axis in human terms (192 kHz, High 900, ABR); machine codes
- * (32775, retained_lower, kept_current, LHDC_V5/19) stay out of it. The status sits on its own
- * full-width line under the row's control - never in the narrow column next to the select. */
+ * Unknown stays unknown: no "pending" for a missing verdict, no "system default" for a missing
+ * policy, no "no headset" for no attempt. Values from the phone go in through textContent only,
+ * parsed strictly and length-capped. The main line names the card's axis in human terms; machine
+ * codes stay out of it. The status sits on its own full-width line under the row's control. */
 let _btLive = { seq: 0, applied: 0, state: 'idle', snap: null, at: 0, failed: false, trailing: false, pending: null, timer: 0, entry: -1, open: {} };
 let _cfgEntry = 0;
 function btCodecLiveParse(txt) {
@@ -22709,7 +22722,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
               if (_hv > 0) {
                 var _amp = Math.round(25 + (_hv / 10) * 230);
                 // vibrator_manager first: `cmd vibrator` answers "Can't find service" here.
-                run('cmd vibrator_manager synced oneshot 120 ' + _amp + ' 2>/dev/null' +
+                runAsync('cmd vibrator_manager synced oneshot 120 ' + _amp + ' 2>/dev/null' +
                     ' || cmd vibrator_manager vibrate 120 2>/dev/null' +
                     ' || cmd vibrator vibrate -f 120 -a ' + _amp + ' 2>/dev/null' +
                     ' || cmd vibrator vibrate 120 2>/dev/null');
@@ -22723,17 +22736,22 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       const _lv = /^dsp_(loudness|bass|voice|width|clarity)$/.test(it.key);
       /* The sound already follows the finger: no grey flash on release (busy still blocks a second drag). */
       if (_lv) wrap.classList.add('cfg-live');
-      let _lvBusy = false, _lvWant = null, _lvSent = null;
-      const _lvPush = (v) => {
+      /* V67-test10: every root call holds the page while its shell starts, so the thumb stood still.
+       * The sound is sent when the finger slows down (70 ms) or at the latest every 300 ms. */
+      let _lvBusy = false, _lvWant = null, _lvSent = null, _lvTimer = 0, _lvAt = 0;
+      const _lvGo = () => {
+        _lvTimer = 0;
+        const w = _lvWant;
+        if (_lvBusy || w === null) return;
+        _lvWant = null;
+        if (w === _lvSent) return;
+        _lvBusy = true; _lvSent = w; _lvAt = Date.now();
+        runAsync('sh ' + MD + '/runtime/asb_audio_apply.sh live ' + it.key + ' ' + shQuote(w) + ' >/dev/null 2>&1').then(() => { _lvBusy = false; _lvAt = Date.now(); if (_lvWant !== null && !_lvTimer) _lvPush(_lvWant); });
+      };
+      const _lvPush = (v, now) => {
         _lvWant = v;
-        if (_lvBusy) return;
-        const go = () => {
-          const w = _lvWant; _lvWant = null;
-          if (w === null || w === _lvSent) { _lvBusy = false; return; }
-          _lvBusy = true; _lvSent = w;
-          run('sh ' + MD + '/runtime/asb_audio_apply.sh live ' + it.key + ' ' + shQuote(w) + ' >/dev/null 2>&1').then(go);
-        };
-        go();
+        clearTimeout(_lvTimer);
+        _lvTimer = setTimeout(_lvGo, now ? 0 : Math.max(0, Math.min(70, _lvAt + 300 - Date.now())));
       };
       /* One write at a time; a value chosen while the last one is being saved follows it. */
       let _rngSaving = false, _rngWant = null;
@@ -22764,29 +22782,33 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       };
       const _rngDrop = (keep) => {
         const d = _drag; _drag = null;
-        if (!d || !d.on) return;
-        wrap.classList.remove('is-drag'); _cfgRangeHeld = null;
+        if (!d || !d.on) { wrap.classList.remove('is-press'); return; }
+        wrap.classList.remove('is-drag', 'is-press'); _cfgRangeHeld = null;
+        if (keep && _lvTimer) _lvPush(_lvWant, true);
         _rngPut(keep ? d.v : d.before);
-        if (!keep && d.v !== d.before) { if (_lvSent !== null) _lvPush(d.before); rng.dispatchEvent(new Event('input', { bubbles: true })); }
+        if (!keep && d.v !== d.before) { if (_lvSent !== null || _lvWant !== null) _lvPush(d.before, true); rng.dispatchEvent(new Event('input', { bubbles: true })); }
         if (keep) _rngCommit(); else cfgRangeRelease();
       };
       wrap.addEventListener('pointerdown', (e) => {
         if (_drag || e.isPrimary === false || e.button) return;
         _drag = { id: e.pointerId, x: e.clientX, y: e.clientY, before: rng.value, v: rng.value, on: false,
           far: typeof asbScrollRecent === 'function' && asbScrollRecent() };
+        const d = _drag, b = rng.getBoundingClientRect(), th = 16;
+        d.rtl = getComputedStyle(rng).direction === 'rtl';
+        d.lo = b.left + th / 2; d.span = Math.max(1, b.width - th);
+        const f = (Number(d.before) - _rMin) / ((_rMax - _rMin) || 1);
+        d.at = d.lo + (d.rtl ? 1 - f : f) * d.span; d.near = Math.abs(d.x - d.at) <= 28;
+        /* A finger on the thumb is answered at once, before it moves. */
+        if (d.near && !d.far) wrap.classList.add('is-press');
       });
       wrap.addEventListener('pointermove', (e) => {
         const d = _drag; if (!d || e.pointerId !== d.id) return;
         if (!d.on) {
           const dx = Math.abs(e.clientX - d.x), dy = Math.abs(e.clientY - d.y);
-          if (dy > 10 && dy > dx) { _drag = null; return; }
+          if (dy > 10 && dy > dx) { _drag = null; wrap.classList.remove('is-press'); return; }
           /* Right after a scroll only a clear sideways move counts. */
-          if (dx < (d.far ? 14 : 4) || dx <= dy * (d.far ? 2 : 1)) return;
-          const b = rng.getBoundingClientRect(), th = 16;
-          d.rtl = getComputedStyle(rng).direction === 'rtl';
-          d.lo = b.left + th / 2; d.span = Math.max(1, b.width - th);
-          const f = (Number(d.before) - _rMin) / ((_rMax - _rMin) || 1), at = d.lo + (d.rtl ? 1 - f : f) * d.span;
-          d.off = Math.abs(d.x - at) <= 28 ? at - e.clientX : 0;
+          if (dx < (d.far ? 14 : d.near ? 2 : 4) || dx <= dy * (d.far ? 2 : 1)) return;
+          d.off = d.near ? d.at - e.clientX : 0;
           d.on = true; _lvSent = null; _cfgRangeHeld = wrap; wrap.classList.add('is-drag');
           try { wrap.setPointerCapture(d.id); } catch (err) { if (typeof asbCaught === 'function') asbCaught(err); }
         }
@@ -23631,8 +23653,12 @@ async function cfgSet(key, val, ctl) {
        _fix.map(function(c) { return ' ' + shQuote(c.key) + ' ' + shQuote(c.val); }).join(''))
     : ('sh ' + shQuote(safeWriter) + ' set ' + shQuote(key) + ' ' +
        shQuote(val) + ' ' + shQuote(snap));
-  if (key=='dsp_loudness'&&!_fix.length) run('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)+' >/dev/null 2>&1 &');
-  const r = await run(cmd);
+  if (key=='dsp_loudness'&&!_fix.length) runAsync('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)+' >/dev/null 2>&1 &');
+  /* A slider can be taken again while its value is written: the write does not hold the page. */
+  const _slide = /\bcfg-range\b/.test((ctl && ctl.className) || '');
+  if (_slide) run.wgen = (run.wgen || 0) + 1;
+  const r = await (_slide ? runAsync(cmd, { deadline: 60000 }) : run(cmd));
+  if (_slide) run.wgen++;
   if (ctl) ctl.classList.remove('busy');
   if (r.errno === 0) {
     _cfgLoadSig = '';
@@ -24127,7 +24153,7 @@ async function cfgSet(key, val, ctl) {
       toast(cfgToastText(key, val) + T('t_cfg_audio_live', ' \u00b7 applying\u2026'), cfgToastType(key));
       /* A resolved audio_profile conflict needs the full pass. */
       var _m = ((AUDIO_DSP_KEYS.indexOf(key) >= 0 || key.indexOf('dsp_eq_') === 0) && !_fix.length) ? ' dsp' : '';
-      try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_audio_apply.sh' + _m + ' >/dev/null 2>&1 &'); } catch(e) {}
+      try { (_slide ? runAsync : run)('sh /data/adb/modules/AutoSystemBoost/runtime/asb_audio_apply.sh' + _m + ' >/dev/null 2>&1 &'); } catch(e) {}
     } else if (NET_KEYS.indexOf(key) >= 0) {
       // Handled INSIDE this chain instead of returning early above it: the tail of the chain
       // calls cfgRender(), and skipping it left the segment showing its previous selection
@@ -24152,7 +24178,7 @@ async function cfgSet(key, val, ctl) {
       try { await run('sh ' + MD + '/runtime/asb_doze_apply.sh >/dev/null 2>&1'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
       toast(cfgToastText(key, val) + T('t_cfg_live', ' \u00b7 applied'), cfgToastType(key));
     } else if (HAPTIC_KEYS.indexOf(key) >= 0) {
-      try { run('sh /data/adb/modules/AutoSystemBoost/runtime/asb_haptics_apply.sh'); } catch(e) {}
+      try { (_slide ? runAsync : run)('sh /data/adb/modules/AutoSystemBoost/runtime/asb_haptics_apply.sh'); } catch(e) {}
       // Say that it applied, like every other live branch does.
       //
       // This one printed only "key = value" - no verdict at all - so the card promised
@@ -27117,15 +27143,9 @@ function logReportTips(d, all) {
     !_sleptWell && logReportIdleAwake(s) > 15 && logReportIdleWindow(s) >= 20;
   if (_gest) tips.push({ ic: 'warn', key: 'lr_tip_awake_gesture', vars: { awake: String(logReportIdleAwake(s)), dur: logReportDur(logReportIdleWindow(s)), pct: String(d.wlive[0].pct) } });
   else if (idle && !_sleptWell && !logReportIdleIsPlayback(s, d) && (+idle.awake || 0) > 15 && (+idle.dur_min || 0) >= 20) {
-    /* fix206: name the culprit when the power-manager samples caught one - "something
-       prevents deep sleep" next to a named holder is a finding, without it a shrug.
-       fix210: and when even the samples are empty, the occurrence counts still know who
-       woke the phone - the top alarm source, else the top partial holder.
-       fix222: when the top holder is SystemUI and the panel was lit in a tenth or more of
-       the screen-off checks, the holder is almost certainly the always-on display (the
-       owner's Smart day: awake 64 %, holder com.android.systemui, AOD lit in 14 of 67
-       checks). Name the real cause and the remedy instead of blaming a system app the
-       user cannot - and should not - rein in. */
+    /* fix206: name the culprit: the sampled holder, else (fix210) the top alarm source or partial
+         holder by count. fix222: SystemUI on top with the panel lit in a tenth or more of the
+         screen-off checks is almost certainly the always-on display, so that is what is named. */
     if (d.wlive.length && !logReportWliveThin(d.wlive[0])) {
       const _top = d.wlive[0];
       const _who = _top.pkg || _top.tag;
@@ -28798,7 +28818,10 @@ function asbPageJumpWatch(nav, items) {
     const pick = nav._asbJumpPick;
     if (pick) {
       const atEnd = page.scrollTop + page.clientHeight >= page.scrollHeight - 4;
-      if (atEnd && Math.abs(page.scrollTop - pick.top) < 2 && _el(pick.id)) { asbPageJumpActive(nav, pick.id, true); return; }
+      const t = _el(pick.id);
+      /* Cards above may still be filling right after a tap and move the page under it. */
+      const fresh = t && Date.now() - pick.at < 1500 && t.getBoundingClientRect().top < page.getBoundingClientRect().bottom && t.getBoundingClientRect().top > -9;
+      if (t && (fresh || (atEnd && Math.abs(page.scrollTop - pick.top) < 2))) { asbPageJumpActive(nav, pick.id, true); return; }
       nav._asbJumpPick = null;
     }
     const targets = items.map(it => _el(it[0])).filter(Boolean);
@@ -28902,7 +28925,7 @@ function asbPageJump(items, label, extraClass) {
         /* buildfix44: a short last section cannot reach the top, and the end-of-page rule
          * then moved the highlight off the tapped button. At the end of the page the tap
          * keeps it until the page is scrolled away from where the jump left it. */
-        nav._asbJumpPick = { id: it[0], top: page.scrollTop };
+        nav._asbJumpPick = { id: it[0], top: page.scrollTop, at: Date.now() };
       } else if (target.scrollIntoView) target.scrollIntoView({ block: 'start', behavior: 'auto' });
     };
     parent.appendChild(b); nav._asbJumpButtons.push(b);
@@ -37690,15 +37713,10 @@ let _stockTrendLast = null;
  * there. Session-only on purpose: a delta across a page recreation could span a sleep,
  * and an hours-old average says nothing about right now. */
 let _stockCpuStatPrev = null;
-/* fix210: persist the trend across WebView recreations. A real phone throws the page
- * away on every visit, and the verdict needs three samples over a 30 s span - without
- * persistence the tile sat at "…" most of the time. Fresh to 115 s: the oldest restored
- * sample must still count at the next 10 s read (the window itself is 120 s).
- * fix214: the last VERDICT is restored for much longer than the samples (10 min). The
- * samples feed the two-minute slope and die with it; the verdict is the answer to "which
- * way was the temperature heading the last time anyone measured", and a minutes-old
- * answer beats "…" while the fresh window fills. A new verdict replaces it at the first
- * recomputation. */
+/* fix210: persist the trend across WebView recreations: the page is thrown away on every visit,
+   * and the verdict needs three samples over 30 s. Samples are fresh to 115 s: the oldest restored
+   * one must still count at the next 10 s read (the window is 120 s). fix214: the last VERDICT is
+   * kept for 10 min; a minutes-old answer beats "…" while the window fills. */
 function _stockTrendSave() {
   try {
     localStorage.setItem('asb_stock_trend', JSON.stringify({

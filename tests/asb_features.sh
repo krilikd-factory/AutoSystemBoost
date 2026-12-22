@@ -2581,14 +2581,14 @@ resetprop -n persist.asb.dsp.enable 0; ap live dsp_bass 2 >/dev/null; resetprop 
 grep -q "const _lv = /^dsp_(loudness|bass|voice|width|clarity)\$/.test(it.key);" "$ROOT/webroot/index.html" \
   && grep -q "if (_lv && _drag && _drag.on) _lvPush(rng.value);" "$ROOT/webroot/index.html" \
   && grep -q "asb_audio_apply.sh live ' + it.key + ' ' + shQuote(w)" "$ROOT/webroot/index.html" \
-  && grep -q "if (_lvSent !== null) _lvPush(d.before);" "$ROOT/webroot/index.html" \
+  && grep -q "if (_lvSent !== null || _lvWant !== null) _lvPush(d.before, true);" "$ROOT/webroot/index.html" \
   || fail 'the WebUI does not send DSP slider values while dragging (or does not take them back on revert)'
 # "dsp" wakes the daemon with the new gain before its first dumpsys
 sed -i 's/^dsp_loudness=.*/dsp_loudness=8/' "$MOD/config/governor.conf"; : > "$CALLS"
 ap dsp >/dev/null
 [ "$(prop persist.vendor.asb.dsp.gain_mb)" = 800 ] || fail "the dsp pass lost the gain: $(prop persist.vendor.asb.dsp.gain_mb)"
 [ "$(sed -n '1p' "$CALLS" | cut -d' ' -f1-2)" = 'pkill -USR1' ] || fail "the dsp pass did not wake the daemon first: $(head -n 3 "$CALLS" | tr '\n' ' ')"
-grep -q "if (key=='dsp_loudness'&&!_fix.length) run('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)" "$ROOT/webroot/index.html" \
+grep -q "if (key=='dsp_loudness'&&!_fix.length) runAsync('sh '+MD+'/runtime/asb_audio_apply.sh gain '+shQuote(val)" "$ROOT/webroot/index.html" \
   || fail 'the WebUI does not send the gain before the write'
 echo "PASS dsp gain fast: live and gain N and the start of dsp publish the gain and wake the daemon before any dumpsys/settings; unchanged = no signal; off/eq_compat/outputs off/bad values move nothing"
 )
@@ -14615,7 +14615,7 @@ export PATH="$T/bin:$PATH" PROPS="$T/props" LOG="$T/log" ASB_SOTER_STATE_DIR="$T
 ! grep -q '^[[:space:]]*#' <(tail -n +2 "$S") || fail 'comment lines in module shell code'
 printf 'com.android.shell 2000 0 /data/user_de/0/com.android.shell\n' > "$T/packages.list"
 OUT="$(sh "$S" status)"
-[ "$OUT" = 'soter|status|installed=0|services=none|last_time=0|last_result=none|last_trigger=manual|auto=0|boot_state=off|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|key_status=unverified|after_sale=required|notify_lang=none|guide=none|guide_screen=none|guide_result=none' ] || fail "absent status: $OUT"
+[ "$OUT" = 'soter|status|installed=0|services=none|last_time=0|last_result=none|last_trigger=manual|auto=0|boot_state=off|boot_result=none|boot_unlock=0|boot_via=none|boot_time=0|boot_first=none|key_status=unverified|key_time=0|notify_lang=none|guide=none|guide_screen=none|guide_result=none' ] || fail "absent status: $OUT"
 [ ! -e "$T/state" ] || fail 'status wrote state'
 OUT="$(sh "$S" run)"
 grep -q '^soter|result|state=not_installed|cleared=0|' <<<"$OUT" || fail "absent run: $OUT"
@@ -14626,27 +14626,26 @@ OUT="$(sh "$S" status)"
 grep -q '^soter|status|installed=1|services=vendor.soter:running|last_time=[0-9]*|last_result=not_installed|last_trigger=manual|auto=0|boot_state=off|' <<<"$OUT" || fail "present status: $OUT"
 : > "$LOG"
 OUT="$(sh "$S" run)"
-[ "$OUT" = 'soter|result|state=done|cleared=1|passes=2|services=vendor.soter:running|key_status=unverified|after_sale=required' ] || fail "done run: $OUT"
+[ "$OUT" = 'soter|result|state=done|cleared=1|passes=2|services=vendor.soter:running|key_status=unknown' ] || fail "done run: $OUT"
 _pass1="$(printf 'am force-stop com.tencent.soter.soterserver\nstop vendor.soter\npm clear com.tencent.soter.soterserver\nstart vendor.soter')"
 [ "$(grep -v '^pidof' "$LOG")" = "$(printf '%s\n%s' "$_pass1" "$_pass1")" ] || fail "wrong sequence: $(cat "$LOG")"
 grep -q ' run trigger=manual result=done passes=2 took=[0-9]*s clear=\[Success\] before=\[services=vendor.soter:running proc=- files=locked\] after=\[services=vendor.soter:running ' "$T/state/log" || fail "run not logged: $(cat "$T/state/log")"
 grep -q '^[0-9-]* [0-9:]* up=123s ' "$T/state/log" || fail 'log line lacks time and uptime'
 grep -qx 'result=done' "$T/state/last" && grep -qx 'trigger=manual' "$T/state/last" && grep -qx 'passes=2' "$T/state/last" || fail 'result not recorded'
-grep -qx 'key_status=unverified' "$T/state/last" && grep -qx 'after_sale=required' "$T/state/last" || fail 'clear was recorded as physical key evidence'
-! grep -Eiq 'key_status=(pass|passed|ok)|after_sale=(pass|passed|not_required)' "$S" || fail 'runtime fabricates physical PASS'
+grep -qx 'key_status=unknown' "$T/state/last" || fail 'clear was recorded as key evidence'
 [ ! -d "$T/state/run.lock" ] || fail 'lock left behind'
 : > "$LOG"; touch "$LOG.clearfail"; OUT="$(sh "$S" run)"; rm -f "$LOG.clearfail"
-grep -q '^soter|result|state=clear_failed|cleared=0|passes=1|services=vendor.soter:running|key_status=unverified|after_sale=required$' <<<"$OUT" || fail "clear failure: $OUT"
+grep -q '^soter|result|state=clear_failed|cleared=0|passes=1|services=vendor.soter:running|key_status=unknown$' <<<"$OUT" || fail "clear failure: $OUT"
 [ "$(grep -c '^pm clear' "$LOG")" = 1 ] || fail 'a refused clear was repeated'
 touch "$LOG.nostart"; OUT="$(sh "$S" run)"; rm -f "$LOG.nostart"
-grep -q '^soter|result|state=service_down|cleared=1|passes=1|services=vendor.soter:stopped|key_status=unverified|after_sale=required$' <<<"$OUT" || fail "service down: $OUT"
+grep -q '^soter|result|state=service_down|cleared=1|passes=1|services=vendor.soter:stopped|key_status=unknown$' <<<"$OUT" || fail "service down: $OUT"
 printf 'running' > "$T/props/init.svc.vendor.soter"; : > "$LOG"; touch "$LOG.transient"
 OUT="$(sh "$S" run)"; rm -f "$LOG.transient" "$LOG.crashed"
-grep -q '^soter|result|state=service_down|cleared=1|passes=1|services=vendor.soter:stopped|key_status=unverified|after_sale=required$' <<<"$OUT" || fail "transient running was accepted as stable: $OUT"
+grep -q '^soter|result|state=service_down|cleared=1|passes=1|services=vendor.soter:stopped|key_status=unknown$' <<<"$OUT" || fail "transient running was accepted as stable: $OUT"
 [ "$(grep -c '^pm clear' "$LOG")" = 1 ] || fail 'an unstable service was silently cleared again'
 printf 'running' > "$T/props/init.svc.vendor.soter"
 : > "$LOG"; OUT="$(ASB_SOTER_PASSES=1 sh "$S" run)"
-[ "$OUT" = 'soter|result|state=done|cleared=1|passes=1|services=vendor.soter:running|key_status=unverified|after_sale=required' ] && [ "$(grep -c '^pm clear' "$LOG")" = 1 ] || fail "single pass: $OUT"
+[ "$OUT" = 'soter|result|state=done|cleared=1|passes=1|services=vendor.soter:running|key_status=unknown' ] && [ "$(grep -c '^pm clear' "$LOG")" = 1 ] || fail "single pass: $OUT"
 OUT="$(sh "$S" boot)"
 grep -q '^soter|result|state=auto_off|cleared=0|passes=0|' <<<"$OUT" || fail "boot ran without the opt-in: $OUT"
 [ "$(grep -c '^pm clear' "$LOG")" = 1 ] || fail 'boot without the opt-in cleared data'
@@ -14654,9 +14653,9 @@ grep -q '^soter|result|state=auto_off|cleared=0|passes=0|' <<<"$OUT" || fail "bo
 grep -q '|auto=1|boot_state=none|' <<<"$(sh "$S" status)" || fail 'status does not show the opt-in'
 rm -f "$T/state/last"
 : > "$LOG"; OUT="$(sh "$S" boot)"
-[ "$(printf '%s\n' "$OUT" | tail -n 1)" = 'soter|result|state=done|cleared=1|passes=2|services=vendor.soter:running|key_status=unverified|after_sale=required' ] || fail "boot run: $OUT"
-grep -qx 'trigger=boot' "$T/state/last" || fail 'boot trigger not recorded'
-grep -q '|last_result=done|last_trigger=boot|auto=1|boot_state=done|boot_result=done|boot_unlock=0|boot_via=ce_available|' <<<"$(sh "$S" status)" || fail "status lacks the boot trigger: $(sh "$S" status)"
+[ "$(printf '%s\n' "$OUT" | tail -n 1)" = 'soter|result|state=no_check|cleared=0|passes=0|services=vendor.soter:running|key_status=unknown' ] || fail "boot run: $OUT"
+! grep -q '^pm clear' "$LOG" || fail 'keys renewed at boot on a phone whose key cannot be checked'
+grep -q '|auto=1|boot_state=skipped|boot_result=no_check|boot_unlock=0|boot_via=ce_available|' <<<"$(sh "$S" status)" || fail "status lacks the boot record: $(sh "$S" status)"
 printf 'boot-b\n' > "$T/boot_id"
 grep -q '|auto=1|boot_state=none|boot_result=none|' <<<"$(sh "$S" status)" || fail 'a record of an earlier boot is shown as this boot'
 printf 'boot-a\n' > "$T/boot_id"
@@ -14666,7 +14665,7 @@ set +e; OUT="$(sh "$S" auto maybe)"; rc=$?; set -e
 grep -q 'soter_fix/auto' "$ROOT/service.sh" && grep -q 'asb_soter_fix.sh" boot' "$ROOT/service.sh" || fail 'service.sh does not run the opted-in boot repair'
 rm -f "$T/props/init.svc.vendor.soter"; : > "$LOG"
 OUT="$(sh "$S" run)"
-[ "$OUT" = 'soter|result|state=done_no_service|cleared=1|passes=2|services=none|key_status=unverified|after_sale=required' ] || fail "no service: $OUT"
+[ "$OUT" = 'soter|result|state=done_no_service|cleared=1|passes=2|services=none|key_status=unknown' ] || fail "no service: $OUT"
 ! grep -q '^st' "$LOG" || fail 'started or stopped a service the ROM does not declare'
 mkdir "$T/state/run.lock"; touch "$T/state/run.lock"; OUT="$(sh "$S" run)"
 grep -q '^soter|result|state=busy|' <<<"$OUT" || fail "busy: $OUT"
@@ -14716,7 +14715,7 @@ for SH in sh mksh; do
   command -v "$SH" >/dev/null 2>&1 || continue
   go() { : > "$LOG"; rm -f "$FRONT"; "$SH" "$S" guide-run; }
   go
-  [ "$(grep -v 'soterserver' "$LOG")" = "$(printf '%s\n' 'am force-stop com.oplus.engineermode' "am start -n $KEY" view 'input keyevent 4' 'am force-stop com.oplus.engineermode' "am start -n $KEY")" ] || fail "$SH steps: $(cat "$LOG")"
+  [ "$(grep -v 'soterserver\|pm path' "$LOG")" = "$(printf '%s\n' 'am force-stop com.oplus.engineermode' "am start -n $KEY" view 'input keyevent 4' 'am force-stop com.oplus.engineermode' "am start -n $KEY")" ] || fail "$SH steps: $(cat "$LOG")"
   a="$(grep -n 'pm clear' "$LOG" | head -n 1 | cut -d: -f1)"; b="$(grep -n 'am start' "$LOG" | tail -n 1 | cut -d: -f1)"; c="$(grep -n 'input keyevent' "$LOG" | cut -d: -f1)"
   [ "$c" -lt "$a" ] && [ "$a" -lt "$b" ] || fail "$SH the repair is not between the two visits"
   grep -q '|guide=done|guide_screen=key|guide_result=done_no_service$' <<<"$("$SH" "$S" status)" || fail "$SH done: $("$SH" "$S" status)"
@@ -14744,6 +14743,7 @@ grep -q '|guide=stopped|' <<<"$(sh "$S" status)" || fail 'a dead repair looks al
 echo b2 > "$T/boot"; grep -q '|guide=none|' <<<"$(sh "$S" status)" || fail 'a repair of the last boot is shown'
 mkdir "$T/state/run.lock"; [ "$(sh "$S" guide)" = 'soter|guide|state=busy' ] || fail 'ran next to the boot repair'
 rmdir "$T/state/run.lock"; : > "$T/packages.list"; [ "$(sh "$S" guide)" = 'soter|guide|state=not_installed' ] || fail 'absent server'
+grep -q '^EM_VIEW="${ASB_SOTER_EM_VIEW:-2}"$' "$S" && grep -q '^EM_TICK="${ASB_SOTER_EM_TICK:-0.3}"$' "$S" || fail 'Key Status is held open for long again'
 echo 'PASS soter guided: Key Status opened, left, repair, opened again; menu fallback, no engineer mode, refusals, detached run, second tap, dead and old runs'
 )
 
@@ -15102,15 +15102,14 @@ echo "PASS diag kernel controls: one readable line per control, hrtimer explaine
 )
 
 t_soter_boot_sequence_dev59() (
-# dev57: the opted-in boot repair waits for the first unlock instead of running 45 s after
-# boot_completed (the SOTER server app is not direct-boot aware). dev59: the owner still had
-# to press the button after every reboot, and nothing on the phone said whether the boot run
-# had happened. The whole boot sequence now lives in asb_soter_fix.sh `boot` and leaves
-# evidence: a persistent per-boot record (boot_id) shown by `status`, a log line for every
-# phase, a verification pass a few minutes later (stopped services restarted, SOTER logcat
-# lines kept), and a notification text the WebUI stores in the user's language. The unlock is
-# detected by sys.user.0.ce_available or (every 60 s) by RUNNING_UNLOCKED. A pre-existing
-# credential-encrypted data directory alone is not unlock evidence and must not start repair.
+# V67-test10: the opted-in boot repair asks the phone whether the SOTER key works (asb.Soter through
+# app_process, no window) and acts on the answer. It used to stop when the server held no files, the
+# very state from which a manual repair helps, so it did nothing on the phones that needed it.
+# A working key is left alone, so fingerprint payment stays enrolled; a broken one is confirmed
+# twice, repaired until the check passes (three rounds at most) and checked again later. Where the
+# check cannot be read or never passed on this phone, nothing is changed.
+# dev57/dev59 stay: wait for the first unlock (ce_available, or RUNNING_UNLOCKED once a minute; a
+# data directory alone is no evidence), a per-boot record, a log line per phase, SOTER logcat lines.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 S="$ROOT/runtime/asb_soter_fix.sh"
@@ -15134,7 +15133,7 @@ cat > "$T/bin/sleep" <<'SH'
 #!/bin/sh
 echo "sleep $1" >> "$Q/log"
 if [ "$1" = "$VERIFY" ] && [ -f "$Q/crash_before_verify" ]; then printf 'stopped' > "$PROPS/init.svc.vendor.soter"; fi
-if [ "$1" = "${ASB_SOTER_SETTLE:-90}" ] && [ -f "$Q/relock_during_settle" ]; then printf '9999
+if [ "$1" = "${ASB_SOTER_SETTLE:-20}" ] && [ -f "$Q/relock_during_settle" ]; then printf '9999
 ' > "$Q/unlock_at"; rm -f "$Q/am_unlocked"; fi
 if [ "$1" = "${ASB_SOTER_RETRY_WAIT:-60}" ]; then
   [ -f "$Q/auto_off_between" ] && rm -f "$Q/state/auto"
@@ -15155,7 +15154,7 @@ SH
 cat > "$T/bin/pm" <<'SH'
 #!/bin/sh
 echo "pm $*" >> "$Q/log"
-case "$1" in clear)
+case "$1" in path) [ -f "$Q/no_em" ] || echo "package:$Q/em.apk" ;; clear)
   r="$(head -n 1 "$Q/clear" 2>/dev/null)"; sed -i 1d "$Q/clear" 2>/dev/null
   [ "$r" = fail ] && { echo 'Failed'; exit 1; }; echo 'Success' ;;
 esac
@@ -15180,90 +15179,97 @@ cat > "$T/bin/pidof" <<'SH'
 #!/bin/sh
 echo 4321
 SH
+cat > "$T/bin/ap" <<'SH'
+#!/bin/sh
+echo "ap $*" >> "$Q/log"; printf '%s\n' "$CLASSPATH" > "$Q/classpath"
+r="$(head -n 1 "$Q/key" 2>/dev/null)"; [ "$(wc -l < "$Q/key")" -gt 1 ] && sed -i 1d "$Q/key"
+case "$r" in pass) echo 'state=pass type=Boolean raw=true' ;; fail) echo 'state=fail type=Boolean raw=false' ;; none) ;; *) echo 'state=unknown reason=load_ClassNotFoundException' ;; esac
+SH
 chmod 0755 "$T/bin/"*
 printf 'com.tencent.soter.soterserver 10123 0 /data/user/0/com.tencent.soter.soterserver\n' > "$T/packages.list"
 printf 'boot-1\n' > "$T/boot_id"; printf '88.2 1.0\n' > "$T/uptime"
 export PATH="$T/bin:$PATH" PROPS="$T/props" Q="$T" CE="$T/ce" VERIFY=7 \
   ASB_SOTER_STATE_DIR="$T/state" ASB_SOTER_PACKAGES_LIST="$T/packages.list" ASB_SOTER_CE_ROOT="$T/ce" \
   ASB_SOTER_BOOT_ID="$T/boot_id" ASB_SOTER_UPTIME="$T/uptime" ASB_SOTER_WAIT_STEPS=2 ASB_SOTER_READY_STEPS=1 \
-  ASB_SOTER_SETTLE=5 ASB_SOTER_RETRY_WAIT=6 ASB_SOTER_VERIFY_WAIT=7 ASB_SOTER_UNLOCK_STEP=5 ASB_SOTER_UNLOCK_MAX=120
+  ASB_SOTER_SETTLE=5 ASB_SOTER_RETRY_WAIT=6 ASB_SOTER_VERIFY_WAIT=7 ASB_SOTER_UNLOCK_STEP=5 ASB_SOTER_UNLOCK_MAX=120 \
+  ASB_SOTER_APP_PROCESS="$T/bin/ap" ASB_SOTER_DEX="$T/h.dex" ASB_SOTER_JAR_DIRS="$T/fw0 $T/fw" ASB_SOTER_KEY_RETRY=8
+mkdir -p "$T/fw"; : > "$T/h.dex"; : > "$T/em.apk"; : > "$T/fw/vendor.oplus.hardware.biometrics.fingerprintpay-V1-java.jar"
 ! grep -q '^[[:space:]]*#' <(tail -n +2 "$S") || fail 'comment lines in module shell code'
 reset_case() {
   rm -rf "$T/state" "$T/ce"; mkdir -p "$T/state" "$T/ce"; : > "$T/state/auto"
-  rm -f "$T/log" "$T/notify" "$T/polls" "$T/sleeps" "$T/unlock_at" "$T/dir_at" "$T/am_unlocked" "$T/crash_before_verify" "$T/relock_during_settle" "$T/auto_off_between" "$T/relock_between" "$T/clear"
-  printf '1' > "$T/props/sys.boot_completed"; printf 'running' > "$T/props/init.svc.vendor.soter"; : > "$T/log"
+  rm -f "$T/log" "$T/notify" "$T/polls" "$T/sleeps" "$T/unlock_at" "$T/dir_at" "$T/am_unlocked" "$T/crash_before_verify" "$T/relock_during_settle" "$T/auto_off_between" "$T/relock_between" "$T/clear" "$T/no_em"
+  printf '1' > "$T/props/sys.boot_completed"; printf 'running' > "$T/props/init.svc.vendor.soter"; echo 1 > "$T/state/key_seen"; echo pass > "$T/key"; : > "$T/log"
 }
-reset_case; printf '4\n' > "$T/unlock_at"
-OUT="$(sh "$S" boot)"
-[ "$(printf '%s\n' "$OUT" | tail -n 1)" = 'soter|result|state=done|cleared=1|passes=2|services=vendor.soter:running|key_status=unverified|after_sale=required' ] || fail "prop unlock: $OUT"
-[ "$(grep -c '^pm clear' "$T/log")" = 4 ] || fail 'successful boot did not make two bounded two-clear passes'
-[ "$(grep -c '^sleep 5$' "$T/log")" -ge 4 ] || fail "settle/polls: $(cat "$T/log")"
-awk '/^sleep 5$/{s=NR} /^pm clear/{if(!c)c=NR} END{exit !(s && c && s < c)}' "$T/log" || fail 'repair ran before the settle'
-grep -q 'boot: unlocked 15s after boot_completed (via ce_available); repair in 5s' "$T/state/log" || fail "unlock log: $(cat "$T/state/log")"
-[ "$(grep -c 'run trigger=boot result=done passes=2' "$T/state/log")" = 2 ] || fail 'two automatic boot passes not logged'
-grep -q 'boot: first automatic pass done, second pass in 6s; key_status=unverified' "$T/state/log" || fail 'second automatic pass not scheduled honestly'
-grep -q 'boot: verify 7s later services=vendor.soter:running proc=4321 files=' "$T/state/log" || fail "verify log: $(cat "$T/state/log")"
+clears() { grep -c '^pm clear' "$T/log" || true; }
+boot() { OUT="$(sh "$S" boot)"; }
+rec() { grep -qx "state=$1" "$T/state/boot" && grep -qx "result=$2" "$T/state/boot" || fail "$3: $(tr '\n' ' ' < "$T/state/boot")"; }
+# A working key: nothing is touched, now or at the later look.
+reset_case; printf '4\n' > "$T/unlock_at"; boot
+[ "$(clears)" = 0 ] && ! grep -q '^stop \|^am force-stop' "$T/log" || fail "a working key was renewed: $(cat "$T/log")"
+rec skipped key_ok 'working key'; [ ! -s "$T/notify" ] || fail 'a notification although nothing happened'
+[ "$(printf '%s\n' "$OUT" | tail -n 1)" = 'soter|result|state=key_ok|cleared=0|passes=0|services=vendor.soter:running|key_status=pass' ] || fail "working key: $OUT"
+[ "$(grep -c '^ap ' "$T/log")" = 3 ] && grep -qx 'sleep 7' "$T/log" && grep -qx 'sleep 600' "$T/log" || fail 'the key is not looked at again later'
+grep -qx "ap /system/bin asb.Soter check $T/em.apk $T/fw/vendor.oplus.hardware.biometrics.fingerprintpay-V1-java.jar" "$T/log" && grep -qx "$T/h.dex" "$T/classpath" || fail "helper call: $(grep '^ap ' "$T/log")"
+awk '/^sleep 5$/{s=NR} /^ap /{if(!c)c=NR} END{exit !(s && c && s < c)}' "$T/log" || fail 'checked before the settle'
+grep -q 'boot: unlocked 15s after boot_completed (via ce_available); key check in 5s' "$T/state/log" || fail "unlock log: $(cat "$T/state/log")"
+grep -q 'boot: verify services=vendor.soter:running proc=4321 files=' "$T/state/log" || fail "verify log: $(cat "$T/state/log")"
 grep -q 'logcat: 11-15 10:00:01.000  1234  1240 E Soter   : ask generation failed code=-1' "$T/state/log" || fail 'SOTER logcat line not kept (or the separator survived)'
 ! grep -q 'unrelated' "$T/state/log" || fail 'unrelated logcat lines kept'
-grep -qx 'boot_id=boot-1' "$T/state/boot" && grep -qx 'state=done' "$T/state/boot" && grep -qx 'result=done' "$T/state/boot" || fail "boot record: $(cat "$T/state/boot")"
-grep -q '|boot_state=done|boot_result=done|boot_unlock=15|boot_via=ce_available|boot_time=[0-9]*|boot_first=done|key_status=unverified|after_sale=required|' <<<"$(sh "$S" status)" || fail "status boot fields: $(sh "$S" status)"
-grep -q '^notification post -S bigtext -t SOTER asb_soter The automatic SOTER reset and service restart completed, but the physical key is unverified. Check CommercialEngineerMode, Others, Key Status, SOTER key.' "$T/notify" || fail "default notification: $(cat "$T/notify" 2>/dev/null)"
-grep -q 'trigger=boot' "$T/state/last" || fail 'trigger not recorded'
-reset_case; mkdir -p "$T/ce/com.tencent.soter.soterserver/shared_prefs"; : > "$T/ce/com.tencent.soter.soterserver/shared_prefs/k.xml"; printf '3\n' > "$T/dir_at"; touch "$T/am_unlocked"
-OUT="$(sh "$S" texts ru 'Ремонт SOTER' 'SOTER восстановлен|снова' 'Не удалось')"
-[ "$OUT" = 'soter|texts|state=1' ] || fail "texts: $OUT"
-grep -q '|notify_lang=ru|' <<<"$(sh "$S" status)" || fail 'stored language not reported'
-OUT="$(sh "$S" boot)"
-grep -q 'via user_state' "$T/state/log" || fail "authoritative unlock not detected with a pre-existing CE directory: $(cat "$T/state/log")"
-! grep -q 'via ce_storage' "$T/state/log" || fail 'CE directory existence was still treated as unlock evidence'
-grep -q 'unlocked 60s after' "$T/state/log" || fail 'CE directory existence started the settle before authoritative unlock'
+grep -q '|boot_state=skipped|boot_result=key_ok|boot_unlock=15|boot_via=ce_available|boot_time=[0-9]*|boot_first=none|key_status=pass|key_time=[1-9][0-9]*|' <<<"$(sh "$S" status)" || fail "status: $(sh "$S" status)"
+echo boot-2 > "$T/boot_id"; grep -q '|key_status=unverified|key_time=0|' <<<"$(sh "$S" status)" || fail 'the answer of the last boot is shown'; echo boot-1 > "$T/boot_id"
+# One bad answer is asked again before keys are touched.
+reset_case; printf '1\n' > "$T/unlock_at"; printf 'fail\npass\n' > "$T/key"; boot
+[ "$(clears)" = 0 ] || fail 'one bad answer renewed the keys'; rec skipped key_ok 'false alarm'
+# A broken key with no server files (files=0): repaired, and the pass is what ends it.
+reset_case; printf '1\n' > "$T/unlock_at"; printf 'fail\nfail\npass\n' > "$T/key"; mkdir -p "$T/ce/com.tencent.soter.soterserver"; boot
+[ "$(clears)" = 1 ] || fail "broken key, clears: $(clears)"; rec 'done' 'done' 'broken key'
+grep -q 'files=0' "$T/state/log" && grep -q 'boot: repair round 1 of 3: done, key pass' "$T/state/log" || fail "repair log: $(cat "$T/state/log")"
+grep -q '^notification post -S bigtext -t SOTER asb_soter The SOTER key stopped working after the reboot and was repaired' "$T/notify" && [ "$(wc -l < "$T/notify")" = 1 ] || fail "notification: $(cat "$T/notify" 2>/dev/null)"
+grep -qx 'trigger=boot' "$T/state/last" && grep -qx 'key_status=pass' "$T/state/last" || fail 'result not recorded'
+# It takes four passes: more than one round, still ends in a pass.
+reset_case; printf '1\n' > "$T/unlock_at"; printf 'fail\nfail\nfail\nfail\nfail\nfail\npass\n' > "$T/key"; boot
+[ "$(clears)" = 4 ] && grep -qx 'sleep 6' "$T/log" || fail "stubborn key, clears: $(clears)"; rec 'done' 'done' 'stubborn key'
+grep -qx 'first=key_fail' "$T/state/boot" && ! grep -q 'still fails' "$T/notify" || fail 'stubborn key record'
+# Never repaired: bounded, said plainly.
+reset_case; printf '1\n' > "$T/unlock_at"; echo fail > "$T/key"; boot
+[ "$(clears)" = 9 ] || fail "not bounded: $(clears)"; rec 'done' key_fail 'hopeless key'
+grep -q 'asb_soter The SOTER key still fails its check' "$T/notify" && [ "$(wc -l < "$T/notify")" = 1 ] || fail 'failure notification'
+# Good at first, broken two minutes later.
+reset_case; printf '1\n' > "$T/unlock_at"; printf 'pass\nfail\nfail\npass\n' > "$T/key"; boot
+[ "$(clears)" = 1 ] || fail 'a key that broke later was not repaired'; rec 'done' 'done' 'later break'
+reset_case; printf '1\n' > "$T/unlock_at"; printf 'pass\npass\nfail\nfail\npass\n' > "$T/key"; boot
+[ "$(clears)" = 1 ] && [ "$(wc -l < "$T/notify")" = 1 ] || fail 'a key that broke ten minutes later was not repaired'
+# No answer, no engineer app, no helper, never passed here: nothing is changed.
+for c in unknown none; do reset_case; printf '1\n' > "$T/unlock_at"; echo $c > "$T/key"; boot; [ "$(clears)" = 0 ] || fail "$c renewed keys"; rec skipped no_check "$c"; [ ! -s "$T/notify" ] || fail "$c notified"; done
+reset_case; printf '1\n' > "$T/unlock_at"; touch "$T/no_em"; boot; [ "$(clears)" = 0 ] && grep -q 'reason=no_engineermode' "$T/state/log" || fail 'no engineer app'; rec skipped no_check 'no engineer app'
+reset_case; [ "$(ASB_SOTER_DEX="$T/none" sh "$S" key)" = 'soter|key|state=unknown|reason=no_helper' ] || fail 'no helper'
+reset_case; rm "$T/state/key_seen"; printf '1\n' > "$T/unlock_at"; echo fail > "$T/key"; boot
+[ "$(clears)" = 0 ] && grep -q 'reason=never_passed_here state=fail type=Boolean raw=false' "$T/state/log" || fail "an answer never proven here renewed keys: $(cat "$T/state/log")"
+echo pass > "$T/key"; [ "$(sh "$S" key)" = 'soter|key|state=pass|state=pass|type=Boolean|raw=true' ] && [ -f "$T/state/key_seen" ] || fail "key command: $(sh "$S" key)"
+echo fail > "$T/key"; grep -q '^soter|key|state=fail|' <<<"$(sh "$S" key)" && [ "$(clears)" = 0 ] || fail 'the check changed something'
+mkdir "$T/state/run.lock"; [ "$(sh "$S" key)" = 'soter|key|state=busy' ] || fail 'checked in the middle of a repair'; rmdir "$T/state/run.lock"
+# A manual repair stops at the first pass and goes on while the check fails.
+reset_case; OUT="$(sh "$S" run)"; [ "$(clears)" = 1 ] && grep -q '^soter|result|state=done|cleared=1|passes=1|.*|key_status=pass$' <<<"$OUT" || fail "manual pass: $OUT"
+reset_case; echo fail > "$T/key"; OUT="$(sh "$S" run)"; [ "$(clears)" = 3 ] && grep -q '^soter|result|state=key_fail|cleared=1|passes=3|' <<<"$OUT" || fail "manual fail: $OUT"
+# Stored texts, switched off or locked again meanwhile, refused clear.
+reset_case; mkdir -p "$T/ce/com.tencent.soter.soterserver/shared_prefs"; printf '3\n' > "$T/dir_at"; touch "$T/am_unlocked"; printf '9999\n' > "$T/unlock_at"; printf 'fail\nfail\npass\n' > "$T/key"
+[ "$(sh "$S" texts ru 'Ремонт SOTER' 'SOTER восстановлен|снова' 'Не удалось')" = 'soter|texts|state=1' ] || fail 'texts'
+grep -q '|notify_lang=ru|' <<<"$(sh "$S" status)" || fail 'stored language not reported'; boot
+grep -q 'via user_state' "$T/state/log" && grep -q 'unlocked 60s after' "$T/state/log" || fail "a data directory counted as an unlock: $(cat "$T/state/log")"
 grep -qx 'notification post -S bigtext -t Ремонт SOTER asb_soter SOTER восстановлен снова' "$T/notify" || fail "localized notification: $(cat "$T/notify")"
-reset_case; printf '1\n' > "$T/unlock_at"; printf 'fail\nok\nok\n' > "$T/clear"
-OUT="$(sh "$S" boot)"
-[ "$(printf '%s\n' "$OUT" | tail -n 1)" = 'soter|result|state=done|cleared=1|passes=2|services=vendor.soter:running|key_status=unverified|after_sale=required' ] || fail "retry result: $OUT"
-grep -q 'boot: first automatic pass clear_failed, second pass in 6s; key_status=unverified' "$T/state/log" && grep -qx 'sleep 6' "$T/log" || fail 'no bounded retry'
-grep -qx 'first=clear_failed' "$T/state/boot" || fail 'first try not recorded'
-reset_case; printf '1\n' > "$T/unlock_at"; printf 'fail\nfail\n' > "$T/clear"
-OUT="$(sh "$S" boot)"
-[ "$(grep -c '^pm clear' "$T/log")" = 2 ] || fail 'retry is not bounded to one'
-grep -q 'asb_soter The automatic SOTER repair did not finish' "$T/notify" || fail 'failure notification missing'
-reset_case; printf '1\n' > "$T/unlock_at"; touch "$T/auto_off_between"
-OUT="$(sh "$S" boot)"
-[ "$(grep -c '^pm clear' "$T/log")" = 2 ] || fail 'second pass ran after automatic repair was switched off'
-grep -q 'second pass skipped because automatic repair was switched off' "$T/state/log" || fail 'auto-off second-pass guard not logged'
-reset_case; printf '1\n' > "$T/unlock_at"; touch "$T/relock_between"
-OUT="$(sh "$S" boot)"
-[ "$(grep -c '^pm clear' "$T/log")" = 2 ] || fail 'second pass ran after CE storage was locked again'
-grep -q 'second pass skipped because CE storage was locked again' "$T/state/log" || fail 'relock second-pass guard not logged'
-# test39: an owner capture logged files=0 before the boot run, then 2 runs x 2 passes = 4 pm clear
-# and four vendor.soter restarts in the early boot for nothing. With no SOTER data after the unlock
-# the boot run clears nothing and restarts nothing - it only verifies; with data it keeps both passes.
-reset_case; printf '1\n' > "$T/unlock_at"; mkdir -p "$T/ce/com.tencent.soter.soterserver"
-OUT="$(sh "$S" boot)"
-! grep -q '^pm clear\|^stop \|^am force-stop' "$T/log" || fail "nothing to repair still cleared/restarted: $(cat "$T/log")"
-grep -q 'boot: nothing to repair (files=0 services=vendor.soter:running); no automatic pass, verify only; key_status=unverified' "$T/state/log" || fail "skip reason not logged: $(cat "$T/state/log")"
-grep -q 'boot: verify 7s later' "$T/state/log" || fail 'nothing to repair skipped the verification'
-grep -qx 'state=skipped' "$T/state/boot" && grep -qx 'result=nothing_to_repair' "$T/state/boot" || fail "nothing-to-repair record: $(cat "$T/state/boot")"
-grep -q '^soter|result|state=nothing_to_repair|cleared=0|passes=0|' <<<"$OUT" || fail "nothing-to-repair result: $OUT"
-[ ! -s "$T/notify" ] || fail "a notification claimed a repair that did not run: $(cat "$T/notify")"
-grep -q '|boot_state=skipped|boot_result=nothing_to_repair|' <<<"$(sh "$S" status)" || fail 'status does not report the skipped boot run'
-reset_case; printf '1\n' > "$T/unlock_at"; mkdir -p "$T/ce/com.tencent.soter.soterserver/shared_prefs"; : > "$T/ce/com.tencent.soter.soterserver/shared_prefs/k.xml"
-OUT="$(sh "$S" boot)"
-[ "$(grep -c '^pm clear' "$T/log")" = 4 ] && grep -q 'boot: first automatic pass done, second pass in 6s' "$T/state/log" || fail 'a first pass that cleared data lost its second pass'
-reset_case; printf '9999\n' > "$T/unlock_at"; touch "$T/am_unlocked"
-OUT="$(sh "$S" boot)"
-grep -q 'via user_state' "$T/state/log" && grep -q '^am get-started-user-state 0$' "$T/log" || fail "activity-manager unlock: $(cat "$T/state/log")"
-grep -q 'unlocked 60s after' "$T/state/log" || fail 'activity manager not asked once a minute'
-reset_case; printf '9999\n' > "$T/unlock_at"
-OUT="$(sh "$S" boot)"
+sed -i '/^v=/d' "$T/state/notify"; grep -q '|notify_lang=none|' <<<"$(sh "$S" status)" || fail 'texts of an older version are kept'
+reset_case; printf '1\n' > "$T/unlock_at"; echo fail > "$T/key"; touch "$T/auto_off_between"; boot
+[ "$(clears)" = 3 ] || fail 'went on after automatic repair was switched off'
+reset_case; printf '1\n' > "$T/unlock_at"; echo fail > "$T/key"; touch "$T/relock_during_settle"; boot
+[ "$(clears)" = 0 ] || fail 'touched SOTER data while storage was locked'; rec skipped no_unlock 'relocked'
+reset_case; printf '1\n' > "$T/unlock_at"; printf 'fail\nfail\nfail\npass\n' > "$T/key"; printf 'fail\nok\n' > "$T/clear"; boot
+[ "$(clears)" = 2 ] && grep -qx 'first=clear_failed' "$T/state/boot" || fail 'a refused clear was not tried again'; rec 'done' 'done' 'refused clear'
+reset_case; printf '9999\n' > "$T/unlock_at"; boot
 grep -q '^soter|result|state=no_unlock|' <<<"$OUT" || fail "give-up: $OUT"
-! grep -q '^pm clear' "$T/log" || fail 'repaired while the phone stayed locked'
-grep -qx 'state=skipped' "$T/state/boot" && grep -qx 'result=no_unlock' "$T/state/boot" || fail 'skip not recorded'
-reset_case; printf '1\n' > "$T/unlock_at"; touch "$T/crash_before_verify"
-OUT="$(sh "$S" boot)"
+! grep -q '^pm clear\|^ap ' "$T/log" || fail 'worked while the phone stayed locked'; rec skipped no_unlock 'never unlocked'
+reset_case; printf '1\n' > "$T/unlock_at"; touch "$T/crash_before_verify"; boot
 grep -q 'restarted stopped service(s) vendor.soter' "$T/state/log" && [ "$(cat "$T/props/init.svc.vendor.soter")" = running ] || fail 'verify did not restart a stopped service'
-reset_case; rm -f "$T/state/auto"; printf '1\n' > "$T/unlock_at"
-OUT="$(sh "$S" boot)"
+reset_case; rm -f "$T/state/auto"; printf '1\n' > "$T/unlock_at"; boot
 grep -q '^soter|result|state=auto_off|' <<<"$OUT" && [ ! -s "$T/log" ] || fail 'ran without the opt-in'
 python3 - "$ROOT/service.sh" <<'PY' || fail 'service.sh boot block'
 import sys
@@ -15273,30 +15279,40 @@ b = s.index('\n) &\n', a)
 blk = s[a:b]
 assert 'asb_soter_fix.sh" boot' in blk and 'sleep' not in blk and 'getprop' not in blk, blk
 PY
-python3 - "$ROOT/webroot/i18n" <<'PY' || fail 'note does not say the repair waits for the unlock'
-import json, sys, pathlib
-en = json.load(open(pathlib.Path(sys.argv[1]) / 'en.json', encoding='utf-8'))
-assert 'unlock' in en['soter_auto_note'], en['soter_auto_note']
-ru = json.load(open(pathlib.Path(sys.argv[1]) / 'ru.json', encoding='utf-8'))
-assert 'разблокир' in ru['soter_auto_note'], ru['soter_auto_note']
-PY
-# buildfix12: start the first bounded automatic pass 90 s after unlock instead of making the
-# user wait ten minutes and then repair manually. A second automatic pass follows after 60 s;
-# neither clear nor a running service is represented as a physical AfterSale PASS.
-reset_case; printf '1\n' > "$T/unlock_at"
-( unset ASB_SOTER_SETTLE; sh "$S" boot >/dev/null )
-grep -qx 'sleep 90' "$T/log" || fail "default settle after the unlock is not 90 s: $(grep '^sleep' "$T/log" | tr '\n' ' ')"
-grep -q 'repair in 90s' "$T/state/log" || fail 'the boot log does not say when the repair runs'
-grep -q '^SETTLE="${ASB_SOTER_SETTLE:-90}"$' "$S" || fail 'settle default'
-reset_case; printf '1\n' > "$T/unlock_at"
-sh "$S" run >/dev/null
-: > "$T/log"
-OUT="$(sh "$S" boot)"
-grep -q '^soter|result|state=skipped_recent_manual|' <<<"$OUT" || fail "manual repair did not supersede the pending boot repair: $OUT"
-! grep -q '^pm clear' "$T/log" || fail 'boot repair cleared SOTER again after a manual repair in the same boot'
-grep -q '|boot_state=skipped|boot_result=recent_manual|' <<<"$(sh "$S" status)" || fail 'manual-skip boot state is not visible'
-grep -q '^boot_id=boot-1$' "$T/state/last" && grep -q '^up=' "$T/state/last" || fail 'manual repair lacks same-boot evidence'
-echo 'PASS soter boot sequence: first unlock gates two bounded automatic passes (90 s settle, 60 s separation), auto-off/relock guards before pass two, clear/service completion kept distinct from unverified physical AfterSale PASS, per-boot evidence, bounded verification and localized notification'
+# The helper itself, against stand-ins for the engineer app's class.
+for w in build-test.yml build-release.yml; do grep -q 'src/btcodec/asb/Soter.java' "$ROOT/.github/workflows/$w" || fail "$w does not require Soter.java"; done
+[ "$(grep -o 'ask(api, "[A-Za-z]*")' "$ROOT/src/btcodec/asb/Soter.java" | tr '\n' ' ')" = 'ask(api, "isSoterKeySupport") ask(api, "verifyAttkKeyPair") ' ] || fail 'the helper does more than ask'
+if command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
+  J="$T/j"; mkdir -p "$J/dalvik/system" "$J/app/com/oplus/engineermode/security" "$J/out"
+  cat > "$J/dalvik/system/PathClassLoader.java" <<'X'
+package dalvik.system;
+public class PathClassLoader extends java.net.URLClassLoader {
+  static java.net.URL[] u(String p) { try { String[] s = p.split(":"); java.net.URL[] r = new java.net.URL[s.length]; for (int i = 0; i < r.length; i++) r[i] = new java.io.File(s[i]).toURI().toURL(); return r; } catch (Exception e) { throw new RuntimeException(e); } }
+  public PathClassLoader(String p, ClassLoader c) { super(u(p), c); }
+}
+X
+  javac -nowarn -d "$J/out" "$J/dalvik/system/PathClassLoader.java" "$ROOT/src/btcodec/asb/Soter.java" 2>"$J/err" || fail "Soter.java: $(cat "$J/err")"
+  ask() {
+    rm -rf "$J/cls"; mkdir -p "$J/cls"
+    printf 'package com.oplus.engineermode.security;\npublic class SecurityInterface { %s }\n' "$1" > "$J/app/com/oplus/engineermode/security/SecurityInterface.java"
+    javac -nowarn -d "$J/cls" "$J/app/com/oplus/engineermode/security/SecurityInterface.java" 2>"$J/err" || fail "stand-in: $(cat "$J/err")"
+    java -cp "$J/out" asb.Soter check "$J/cls/" "$J/none.jar" 2>/dev/null
+  }
+  S1='static boolean isSoterKeySupport() { return true; }'
+  is() { [ "$(ask "$2")" = "$1" ] || fail "java [$2]: $(ask "$2")"; }
+  is 'state=pass type=Boolean raw=true' "$S1 public static boolean verifyAttkKeyPair() { return true; }"
+  is 'state=fail type=Boolean raw=false' "$S1 public static boolean verifyAttkKeyPair() { return false; }"
+  is 'state=pass type=Integer raw=0' "$S1 static int verifyAttkKeyPair() { return 0; }"
+  is 'state=fail type=Integer raw=-1' "$S1 static int verifyAttkKeyPair() { return -1; }"
+  is 'state=unknown type=String raw=O_K' "$S1 static String verifyAttkKeyPair() { return \"O|K\"; }"
+  is 'state=unknown reason=not_supported' 'static boolean isSoterKeySupport() { return false; } static boolean verifyAttkKeyPair() { return true; }'
+  is 'state=unknown reason=verify_IllegalStateException' "$S1 static int verifyAttkKeyPair() { throw new IllegalStateException(\"x\"); }"
+  is 'state=unknown reason=verify_NoSuchMethodException' "$S1"
+  [ "$(java -cp "$J/out" asb.Soter check "$J/empty/" 2>/dev/null)" = 'state=unknown reason=load_ClassNotFoundException' ] || fail 'java: no such class'
+else
+  echo 'SKIP soter boot sequence: no host JDK, the helper is not run'
+fi
+echo 'PASS soter boot sequence: a working key is left alone, a broken one is confirmed, repaired until the check passes and looked at again, bounded, unreadable or unproven checks change nothing, unlock wait, records, texts, helper answers'
 )
 
 t_camera_tools_flags_dev60() (
