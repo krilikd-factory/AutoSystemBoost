@@ -2701,6 +2701,22 @@ body.config-category-active #configPage .cfg-list {
   box-sizing: border-box; width: auto; max-width: 416px; margin: 0 auto; padding: 0 4px;
   overflow: hidden; border: 1px solid var(--cap-edge); border-radius: 31px;
   background: var(--cap-wash), var(--tabbar-bg, #000000); box-shadow: var(--cap-shadow); }
+/* Back to the top of a long page: the dock's own material, above its right end, inside its width.
+ * It shows only for the page that is scrolled; that page gets room at its end, so the button
+ * never lies over the last row's switch. */
+.asb-top-btn { position:fixed; right:max(12px, calc(50% - 208px)); bottom:calc(env(safe-area-inset-bottom, 0px) + 82px); z-index:159;
+  display:none; align-items:center; justify-content:center; box-sizing:border-box; width:46px; height:46px; padding:0;
+  border:1px solid var(--cap-edge); border-radius:50%; background:var(--cap-wash), var(--tabbar-bg, #000000); box-shadow:var(--cap-shadow);
+  color:var(--accent, #00d5a5); -webkit-tap-highlight-color:transparent; }
+.asb-top-btn svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.asb-top-btn:active { transform:scale(.94); }
+body.report-active > .asb-top-btn.is-on[data-page="reportPage"], body.zygisk-active > .asb-top-btn.is-on[data-page="zygiskPage"],
+body.device-active:not(.zygisk-active) > .asb-top-btn.is-on[data-page="devicePage"],
+body.config-active:not(.report-active):not(.device-active):not(.zygisk-active) > .asb-top-btn.is-on[data-page="configPage"],
+body.live-active:not(.config-active):not(.report-active):not(.device-active):not(.zygisk-active) > .asb-top-btn.is-on[data-page="livePage"] { display:flex; }
+html[data-asb-theme="light"] .asb-top-btn { background:#ffffff; border-color:var(--border); box-shadow:0 10px 28px rgba(20,50,42,.16); }
+html:root[data-asb-glass="1"] .asb-top-btn { background:var(--glass-nav-wash),var(--glass-nav-surface); border-color:var(--glass-edge); }
+.live-page.asb-top-room::after { content:''; display:block; flex:0 0 auto; height:56px; }
 :is(.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav) .lgr-jump-head { display: none; }
 :is(.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav) .lgr-jump-track {
   position: relative; display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0;
@@ -36730,6 +36746,44 @@ function closeConfigPage(toMain) {
 
   document.addEventListener('touchstart', start, { passive: true });
   document.addEventListener('touchend', end, { passive: true });
+})();
+
+/* One button for every long page: after a jump to a section (or a long scroll) one tap returns to
+ * the start of the page. Made at the first need; the scroll listener does one check per frame. */
+(function () {
+  let btn = null, queued = null;
+  function make() {
+    btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'asb-top-btn'; btn.id = 'asbTopBtn';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>';
+    btn.onclick = function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      const page = _el(btn.getAttribute('data-page')); if (!page) return;
+      uiSound('nav');
+      const calm = document.documentElement.getAttribute('data-asb-effects') === 'reduced' ||
+        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (page._asbJumpNav) page._asbJumpNav._asbJumpPick = null;
+      page.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
+    };
+    document.body.appendChild(btn);
+  }
+  function check() {
+    const page = queued; queued = null;
+    if (!page || !page.isConnected) return;
+    const h = page.clientHeight, on = h > 0 && page.scrollTop > h * 0.8 && page.scrollHeight > h * 1.9;
+    if (!on && (!btn || btn.getAttribute('data-page') !== page.id)) return;
+    if (!btn) make();
+    if (on === btn.classList.contains('is-on') && btn.getAttribute('data-page') === page.id) return;
+    btn.setAttribute('data-page', page.id);
+    btn.classList.toggle('is-on', on);
+    page.classList.toggle('asb-top-room', on);
+    if (on) { const t = T('nav_to_top', 'Back to top'); btn.title = t; btn.setAttribute('aria-label', t); }
+  }
+  document.addEventListener('scroll', function (e) {
+    const p = e.target;
+    if (queued || !p || !p.classList || !p.classList.contains('live-page')) return;
+    queued = p; requestAnimationFrame(check);
+  }, { capture: true, passive: true });
 })();
 
 /* Scroll guard for every control on every page. */

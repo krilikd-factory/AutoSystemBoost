@@ -2164,7 +2164,10 @@ if [ -n "$_asb_mem" ]; then
   _asb_cpu="$(printf '%s\n' "$_asb_rows" | awk -v up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" '
     NF >= 22 { age = up - $22 / 100; if (age <= 0) next
       t[$1] += ($14 + $15 + $16 + $17) * 10; if (age > a[$1]) a[$1] = age }
-    END { for (x in a) printf " %s=%d", x, t[x] * 3600 / a[x] + 0.5
+    # V67-test7: a script started under a minute ago has no hourly figure (24 s of work read as
+    # 2463158 ms/h): its CPU so far is given with its age.
+    END { for (x in a) if (a[x] >= 60) printf " %s=%d", x, t[x] * 3600 / a[x] + 0.5
+          for (x in a) if (a[x] < 60) printf " %s=%dms-in-%ds(just-started)", x, t[x], a[x] + 0.5
           if (up + 0 < 900) printf " (uptime %d s: boot work counted over a few minutes, read it again later)", up }')"
   [ -n "$_asb_cpu" ] && NOTE "ASB CPU per script (ms/h incl. children):$_asb_cpu"
 else

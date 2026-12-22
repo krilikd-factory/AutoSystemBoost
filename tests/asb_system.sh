@@ -14200,6 +14200,10 @@ sed -i 's/"4400 1 asb_other_tool"/"4301 4300 sh \/data\/adb\/modules\/AutoSystem
 mkdir -p "$T/proc/4301"; echo '4301 (sh) S 4300 4300 4300 0 -1 4194560 10 0 0 0 10 0 0 0 20 0 1 0 719900 1000 50' > "$T/proc/4301/stat"
 _cl="$(each rmc.sh | grep 'ASB CPU per script')"
 printf '%s\n' "$_cl" | grep -q ' asb_ltpo_video.sh=300\( \|$\)' || fail "CPU per script: a fresh subshell extrapolated: $_cl"
+# 13R log, test6: a helper 24 s old read as 2463158 ms/h. Under a minute: the CPU so far and the age.
+echo '4300 (sh) S 1 4300 4300 0 -1 4194560 10 0 0 0 1000 600 0 0 20 0 1 0 717600 1000 50' > "$T/proc/4300/stat"
+_cl="$(each rmc.sh | grep 'ASB CPU per script')"
+printf '%s\n' "$_cl" | grep -q ' asb_ltpo_video.sh=16100ms-in-24s(just-started)' && printf '%s\n' "$_cl" | grep -q ' governor=1500\( \|$\)' || fail "CPU per script: a just started script extrapolated: $_cl"
 echo '120.00 10.00' > "$T/proc/uptime"; echo '4242 (asb) S 1 4242 4242 0 -1 4194560 10 0 0 0 100 50 0 0 20 0 1 0 0 1000 50' > "$T/proc/4242/stat"
 each rmc.sh | grep -q 'ASB CPU per script.* (uptime 120 s: boot work' || fail "CPU per script: no boot note: $(each rmc.sh)"
 echo "PASS asbdiag layout and reasons: 8a readback indented with one named column per field, 6 metamodule on one line, 0b names the stage behind a lifted prime (floor, lift now, escape, unlock-lift level), 5a2 tells a session with nothing to bank from a missing bank, the resident list names the governor"

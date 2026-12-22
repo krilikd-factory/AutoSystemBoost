@@ -1827,6 +1827,7 @@
   "dev_metamodule_version": "Versión del metamódulo",
   "dev_metamodule_version_code": "Código de versión del metamódulo",
   "dev_nav_title": "Ir a",
+  "nav_to_top": "Volver arriba",
   "dev_no": "no",
   "dev_open": "Abrir diagnóstico del dispositivo",
   "dev_ov_battery": "Batería",

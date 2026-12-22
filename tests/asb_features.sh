@@ -24003,6 +24003,28 @@ for sh in sh bash; do
   [ "$(tr '\n' ' ' < "$T/reads" 2>/dev/null)" = "2 " ] || f "$sh: rmnet reads/ticks: $(tr '\n' ' ' < "$T/reads" 2>/dev/null) (want one baseline read after the switch, no tick)"
 done
 grep -q '^  _prev=0; _mob=0; _lowN=0' "$ROOT/runtime/asb_lte_screenoff.sh" || f "_mob not initialised before the loop"
+# V67-test7: the tick was 16-19 s of CPU an hour on a 13R. Same answers with a few processes: the
+# setting (first match, blanks and CR dropped, the night value first), the screen line, the VPN route.
+_mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
+printf 'x=9\nnet_lte_light= 1 \r\nnet_lte_light=0\nother=\n' > "$T/mod/config/governor.conf"
+printf 'mode=3\nscreen=1\nscreen=0\n' > "$T/state"; printf 'net_screen_off_lte=1\n' > "$T/night"
+cat > "$T/bin/ip" <<'S'
+#!/bin/sh
+case "$1" in rule) printf '%s\n' '25000: from all fwmark 0x0/0xffff iif lo uidrange 1-2 lookup rmnet_data2' '31000: from all fwmark 0x0/0xffff iif lo lookup wlan0' ;; *) echo '1.1.1.1 dev tun0 table tun0 src 26.0.0.1 uid 0' ;; esac
+S
+for sh in sh bash $_mk; do
+  _r="$(PATH="$T/bin:$PATH" T="$T" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_STATE_FILE="$T/state" ASB_EVN_CFG="$T/night" $sh -c '. "$T/hdr.sh"
+    _state_screen; printf "%s|" "$(_cfg net_lte_light)" "$(_cfg net_screen_off_lte)" "$(_cfg other)" "$(_cfg none)" "$_sst"
+    _on_mobile && echo mobile || echo wifi')"
+  [ "$_r" = "1|1|||1|wifi" ] || f "$sh: the light reads answer $_r"
+done
+if command -v strace >/dev/null 2>&1 && [ -n "$_mk" ]; then
+  PATH="$T/bin:$PATH" T="$T" MODDIR="$T/mod" ASB_LTE_STATE_DIR="$T/st" ASB_STATE_FILE="$T/state" ASB_EVN_CFG="$T/none" \
+    strace -f -qq -e trace=execve -o "$T/tr" mksh -c '. "$T/hdr.sh"; _light_bursts_note() { :; }; _nt=0; wait() { _nt=$((_nt + 1)); [ "$_nt" -lt 11 ] || printf "screen=0\n" > "$T/state"; }
+      LIGHT_TICK_S=0; do_light_loop' >/dev/null 2>&1
+  _n="$(grep -c 'execve.*= 0' "$T/tr")"
+  [ "$_n" -gt 20 ] && [ "$_n" -lt 90 ] || f "11 ticks behind a VPN on Wi-Fi start $_n processes"
+fi
 [ "$fail" = 0 ] && echo "PASS lte light wifi tick: Wi-Fi keeps the 30 s tick without rmnet reads; back on mobile one tick re-baselines, then 10 s"
 exit "$fail"
 )

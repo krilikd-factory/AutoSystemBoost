@@ -132,9 +132,26 @@ _log() {
 # Evolution plan E5: the night experiment's value while the screen is off (smart_dynamic_tune.sh
 # writes it at screen-off inside the night's window and removes it at screen-on).
 _cfg() {
-  _ov="$(grep -m1 "^$1=" "${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}" 2>/dev/null | cut -d= -f2 | tr -d '\r ')"
-  [ -n "$_ov" ] && { printf '%s\n' "$_ov"; return 0; }
-  grep -m1 "^$1=" "$MODDIR/config/governor.conf" 2>/dev/null | cut -d= -f2 | tr -d '\r '
+  # V67-test7: the watcher asks this every tick; grep alone, the rest in the shell.
+  _ov=""; _of="${ASB_EVN_CFG:-/dev/.asb/evo_night_cfg}"
+  [ -s "$_of" ] && _ov="$(grep -m1 "^$1=" "$_of" 2>/dev/null)" && _cfg_out "$_ov" && return 0
+  _cfg_out "$(grep -m1 "^$1=" "$MODDIR/config/governor.conf" 2>/dev/null)"
+  return 0
+}
+_LCR="$(printf '\r')"
+_cfg_out() {   # $1 = a key=value line; 1 = nothing to print
+  case "$1" in *=*) _ov="${1#*=}" ;; *) return 1 ;; esac
+  while :; do case "$_ov" in *" "*) _ov="${_ov%% *}${_ov#* }" ;; *"$_LCR"*) _ov="${_ov%%"$_LCR"*}${_ov#*"$_LCR"}" ;; *) break ;; esac; done
+  [ -n "$_ov" ] || return 1
+  echo "$_ov"
+}
+# The governor's screen= line, read by the shell itself: 0, 1 or empty.
+_state_screen() {
+  _sst=""
+  [ -r "${ASB_STATE_FILE:-/dev/.asb/state}" ] || return 0
+  while IFS= read -r _ssl || [ -n "$_ssl" ]; do
+    case "$_ssl" in screen=*) _sst="${_ssl#screen=}"; break ;; esac
+  done < "${ASB_STATE_FILE:-/dev/.asb/state}"
 }
 
 _cmd_phone() {
@@ -278,8 +295,8 @@ _tethering() {
 _saved_reason() {
   _r=""
   [ -f "$SAVE" ] && IFS='|' read -r _x1 _x2 _r < "$SAVE" 2>/dev/null
-  _r="$(printf '%s' "$_r" | tr -d ' \r')"
-  printf '%s' "${_r:-off}"
+  case "$_r" in *" "*|*"$_LCR"*) _r="$(printf '%s' "$_r" | tr -d ' \r')" ;; esac
+  echo "${_r:-off}"
 }
 
 # KiB moved over the mobile data interfaces so far (rx + tx, every rmnet_data* - and every
@@ -310,7 +327,8 @@ done
 
 # Default route over mobile data (not Wi-Fi, not a VPN on Wi-Fi).
 _on_mobile() {
-  _dev="$("$_IPB" route get 1.1.1.1 2>/dev/null | grep -oE 'dev [a-z0-9_.-]+' | head -1 | cut -d' ' -f2)"
+  _dev=""; _rg="$("$_IPB" route get 1.1.1.1 2>/dev/null)"
+  case "$_rg" in *" dev "*) _dev="${_rg#* dev }"; _dev="${_dev%%[!a-z0-9_.-]*}" ;; esac
   # v4-rmnet*: 464XLAT on an IPv6-only mobile network - the IPv4 route is the CLAT interface
   # on top of rmnet (fix119; it read as "not mobile" and the light mode never engaged).
   case "$_dev" in rmnet*|ccmni*|v4-rmnet*|v4-ccmni*) return 0 ;; esac
@@ -323,8 +341,8 @@ _on_mobile() {
     # network's table (fix148) - the one the tunnel rides on. A Wi-Fi that is connected but
     # not the default (no internet, mobile preferred) keeps a default route in its own table,
     # which the table scan below took for "on Wi-Fi".
-    _sysdef="$("$_IPB" rule show 2>/dev/null | grep -E 'fwmark 0x0/0xffff iif lo .*lookup ' | grep -v uidrange \
-      | sed -n 's/.* lookup \([^ ]*\).*/\1/p' | head -1)"
+    _sysdef="$("$_IPB" rule show 2>/dev/null | awk '/fwmark 0x0\/0xffff iif lo .*lookup / && !/uidrange/ {
+      sub(/.* lookup /, ""); print $1; exit }')"
     case "$_sysdef" in
       rmnet*|ccmni*|v4-rmnet*|v4-ccmni*) return 0 ;;
       wlan*) return 1 ;;
@@ -698,7 +716,7 @@ do_light_loop() {
     [ -f "$UNSUP" ] && break
     # Screen off: the record (if any) simply stays; the tuner's "arm" stops this loop too.
     # The state file only - no dumpsys power every 30 s with the screen on.
-    [ "$(grep -m1 '^screen=' "${ASB_STATE_FILE:-/dev/.asb/state}" 2>/dev/null | cut -d= -f2)" = "0" ] && break
+    _state_screen; [ "$_sst" = "0" ] && break
     if ! _on_mobile; then _mob=0; _lowN=0; _busyN=0; _bhist=""; _highN=0; continue; fi
     if [ "$_mob" != 1 ]; then _mob=1; _prev="$(_rmnet_kib)"; continue; fi
     _cur="$(_rmnet_kib)"

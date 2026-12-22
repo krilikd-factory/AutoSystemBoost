@@ -78,22 +78,29 @@ _pkgok() {
 # keys from those copies; outside a tick every call reads the file as before.
 _cfg() {
   if [ "${_AU_SNAP:-0}" = 1 ]; then
-    # _au_cfg_snap: a newline, then key=value lines without blanks (_tick).
-    _cv=""
-    case "$_au_cfg_snap" in *"$NL$1="*) _cv="${_au_cfg_snap#*"$NL$1="}"; _cv="${_cv%%"$NL"*}" ;; esac
+    eval "_cv=\"\${_ac_$1-}\""
   else
     _cv="$(grep -E "^[[:space:]]*$1=" "$CONF" 2>/dev/null | head -n 1 | sed 's/^[^=]*=//' | tr -d ' \r')"
   fi
   printf '%s\n' "${_cv:-$2}"
 }
-# One pass reads each file once: key=value lines, blanks removed, a newline before every key.
+# One pass reads each file once into variables (_ac_KEY, _as_KEY); the first line of a key counts.
+# V67-test7: not one long string cut with ${x#*key=}. mksh tries that cut at every position, so a
+# key near the end of governor.conf cost 125 ms of CPU a look, dozens of looks a pass - a field
+# phone (13R) spent 250 s more in an hour on it than with awk.
+_snap_vars() {
+  awk -v p="$1" -v q="'" '{ sub(/^[ \t]+/, "") } /^[A-Za-z0-9_]+=/ {
+    i = index($0, "="); k = substr($0, 1, i - 1); if (k in seen) next; seen[k] = 1
+    v = substr($0, i + 1); gsub(/[ \r]/, "", v); gsub(q, "", v); print p k "=" q v q }' "$2" 2>/dev/null
+}
 _snap() {
-  _au_cfg_snap="$NL$(awk '{ sub(/^[ \t]+/, "") } /^[A-Za-z0-9_]+=/ { i = index($0, "="); v = substr($0, i); gsub(/[ \r]/, "", v); print substr($0, 1, i - 1) v }' "$CONF" 2>/dev/null)"
-  _au_st_snap="$NL$(tr -d ' \r' < "$RSTATE" 2>/dev/null)"; _au_s6_snap="$NL$(cat "$S6" 2>/dev/null)"; _AU_SNAP=1
+  eval "$(_snap_vars _ac_ "$CONF")"
+  eval "$(_snap_vars _as_ "$RSTATE")"
+  _au_s6_snap="$NL$(cat "$S6" 2>/dev/null)"; _AU_SNAP=1
 }
 _st() {
   if [ "${_AU_SNAP:-0}" = 1 ]; then
-    case "$_au_st_snap" in *"$NL$1="*) _cv="${_au_st_snap#*"$NL$1="}"; echo "${_cv%%"$NL"*}" ;; esac
+    eval "_cv=\"\${_as_$1-}\""; [ -z "$_cv" ] || printf '%s\n' "$_cv"
     return 0
   fi
   sed -n "s/^$1=//p" "$RSTATE" 2>/dev/null | head -n 1 | tr -d ' \r'
@@ -856,7 +863,7 @@ _tick() {
   _tick_cached
   _tick_warm
   _meter
-  _AU_SNAP=0; _au_cfg_snap=""; _au_st_snap=""; _au_s6_snap=""; _au_now=""; _au_mod=""
+  _AU_SNAP=0; _au_s6_snap=""; _au_now=""; _au_mod=""
   rmdir "$D/.tick" 2>/dev/null
   return 0
 }

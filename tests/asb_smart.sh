@@ -14987,10 +14987,10 @@ for sh in sh bash; do
   grep -qx 'night|0' "$T/f" || fail "$sh: other keys lost"
 done
 # Tick snapshot: _cfg/_st parse from the copies with the same default and leading-space match.
-{ sed -n "/^NL='/,/^'/p" "$A"; for f in _cfg _snap _st; do sed -n "/^$f() {/,/^}/p" "$A"; done; } > "$T/cs.sh"
+{ sed -n "/^NL='/,/^'/p" "$A"; for f in _cfg _snap_vars _snap _st; do sed -n "/^$f() {/,/^}/p" "$A"; done; } > "$T/cs.sh"
 _mk=""; command -v mksh >/dev/null 2>&1 && _mk=mksh
 for sh in sh bash $_mk; do
-  printf '  smart_doze=2\nsmart_radio = x\n' > "$T/conf"; printf 'state=IDLE\nscreen=1\n' > "$T/st"
+  printf '  smart_doze=2\nsmart_radio = x\nsmart_doze=7\nodd='"'"'$(touch %s/evil)\n' "$T" > "$T/conf"; printf 'state=IDLE\nscreen=1\n' > "$T/st"
   _r="$(T="$T" CONF="$T/conf" RSTATE="$T/st" $sh -c '. "$T/cs.sh"
     a="$(_cfg smart_doze 9)|$(_cfg missing 9)|$(_st state)|$(_st none)"
     S6=/dev/null; _snap
@@ -14999,9 +14999,10 @@ for sh in sh bash $_mk; do
     _AU_SNAP=0; c="$(_cfg smart_doze 9)"
     printf "%s / %s / %s" "$a" "$b" "$c"')"
   [ "$_r" = "2|9|IDLE| / 2|9|IDLE| / 0" ] || fail "$sh: snapshot answers: $_r"
+  [ ! -e "$T/evil" ] || fail "$sh: a config value ran as a command"
 done
 sed -n '/^_tick() {/,/^}/p' "$A" | grep -qx '  _snap' || fail "tick takes no snapshot"
-grep -q '_AU_SNAP=0; _au_cfg_snap=""; _au_st_snap=""' "$A" || fail "tick does not clear the snapshot"
+grep -q '_AU_SNAP=0; _au_s6_snap=""' "$A" || fail "tick does not clear the snapshot"
 # V67-test6: in Android's mksh an unquoted | inside ${x#*|} is a pattern, not a character: the
 # field came back empty and every class looked as if it had no report days.
 grep -nE '\$\{[A-Za-z0-9_]+(##?|%%?)[^}"\\]*\|[^}]*\}' "$ROOT"/runtime/*.sh "$ROOT/service.sh" && fail "an unquoted | in a trim pattern: mksh reads it as an alternation"
@@ -15013,6 +15014,13 @@ if command -v strace >/dev/null 2>&1 && [ -n "$_mk" ]; then
     _n="$(grep -c 'execve.*= 0' "$T/tr")"; [ "$_n" -lt 130 ] || fail "one pass starts $_n processes"
     grep -q '^refresh|1|' "$T/au/ladder" || fail "the pass did not count the day: $(cat "$T/au/ladder" 2>&1)"
   fi
+fi
+# V67-test7: fewer processes is not less work. test6 cut every key out of one 7 KB string in mksh and
+# a pass took seconds of CPU; 200 looks at the LAST key of the shipped config stay under half a second.
+if [ -n "$_mk" ]; then
+  _k="$(grep -E '^[A-Za-z0-9_]+=' "$ROOT/config/governor.conf" | tail -n 1 | cut -d= -f1)"
+  _c="$(T="$T" CONF="$ROOT/config/governor.conf" RSTATE=/dev/null S6=/dev/null K="$_k" bash -c 'TIMEFORMAT="%U %S"; { time mksh -c ". \"$T/cs.sh\"; _snap; i=0; while [ \$i -lt 200 ]; do _cfg $K 0 >/dev/null; i=\$((i + 1)); done"; } 2>&1' | awk '{ printf "%d", ($1 + $2) * 1000 }')"
+  [ "$_c" -lt 500 ] || fail "200 looks at $_k cost $_c ms of CPU"
 fi
 echo "PASS smart authority set_line: an unchanged line is not rewritten, an empty value removes the key; one config/state read per tick"
 )

@@ -20405,6 +20405,8 @@ const web = process.argv[2];
       await h.p.waitForTimeout(700);
       await h.p.evaluate(g => cfgShowGroup(g), g);
       await h.p.waitForTimeout(900);
+      /* The camera cards read their state after the paint; on a busy host that came during a press. */
+      if (g === 'camera') { await h.p.waitForFunction(() => { const c = document.getElementById('ctWcCardHero'); return c && c.children.length > 0; }, null, { timeout: 20000 }); await h.p.waitForTimeout(400); }
       const res = await h.p.evaluate(async () => {
         const pg = document.getElementById('configPage'), out = [], sl = ms => new Promise(f => setTimeout(f, ms));
         const row = k => pg.querySelector('#cfgList .cfg-row[data-key="' + k + '"]');
@@ -20435,7 +20437,9 @@ const web = process.argv[2];
           if (el.querySelector('input[type=range]')) return null;
           const b = el.querySelector('.cfg-switch') || [...el.querySelectorAll('.cfg-seg button')][n]; if (!b || b.disabled) return null;
           
-          b.addEventListener('click', () => { window.__taps++; }, { once: true });
+          /* After the page's guard on the same node: runs only for a tap the guard let through.
+           * Not on the button: a repaint may replace it between this line and the tap. */
+          if (!window.__cnt) { window.__cnt = 1; document.addEventListener('click', () => { window.__taps++; }, true); }
           const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
         }, [k, n]);
         await at(-1); await h.p.waitForTimeout(4200);
@@ -20459,6 +20463,52 @@ const web = process.argv[2];
 })().catch(e => { console.error('FAIL config scroll: ' + e.stack); process.exit(1); });
 JS
 NODE_PATH="$PW_DIR" node "$T/scroll.js" "$ROOT/webroot"
+)
+
+# The owner, 22.12: after a jump to a section far down a long page, one tap must return to its start.
+t_webui_back_to_top_runtime() (
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP back to top: no node/playwright'; exit 0; }
+{ _ui_realpage_js; cat <<'JS'
+const web = process.argv[2], shots = process.env.SHOTS || '';
+(async () => {
+  const bad = []; const chk = (c, m) => { if (!c) bad.push(m); };
+  const h = await exports.open(web, { lang: 'ru', width: 400, height: 860 }), p = h.p;
+  const st = () => p.evaluate(() => { const b = document.getElementById('asbTopBtn'), pg = document.getElementById('configPage');
+    const on = !!b && getComputedStyle(b).display !== 'none', r = on ? b.getBoundingClientRect() : null, d = document.querySelector('body > .cfg-page-nav'), dr = d ? d.getBoundingClientRect() : null;
+    return { on, y: Math.round(pg.scrollTop), label: b && b.getAttribute('aria-label'), w: r && r.width, gap: r && dr ? dr.top - r.bottom : null, right: r ? innerWidth - r.right : null }; });
+  await p.evaluate(() => openConfigPage()); await p.waitForTimeout(700);
+  let v = await st(); chk(!v.on, 'shown on the hub');
+  await p.evaluate(() => cfgShowGroup('audio')); await p.waitForTimeout(900);
+  v = await st(); chk(!v.on, 'shown at the top of a category');
+  /* The dock over a category is the jump the owner uses. */
+  const jumps = await p.$$('body > .cfg-page-nav .lgr-jump-btn'); chk(jumps.length > 1, 'section dock missing');
+  if (jumps.length) { await jumps[jumps.length - 1].click(); await p.waitForTimeout(1500); }
+  v = await st(); chk(v.on && v.y > 600 && v.label === 'Наверх', 'not shown after a jump: ' + JSON.stringify(v));
+  chk(v.w >= 40 && v.right >= 8 && (v.gap === null || v.gap >= 4), 'size or place: ' + JSON.stringify(v));
+  if (shots) await p.screenshot({ path: shots + '/top.png' });
+  /* At the very end the button must not lie over a control of the last row. */
+  for (let i = 0; i < 2; i++) { await p.evaluate(() => { const g = document.getElementById('configPage'); g.scrollTop = g.scrollHeight; }); await p.waitForTimeout(400); }
+  const over = await p.evaluate(() => { const el = document.getElementById('asbTopBtn'); if (!el) return -1; const b = el.getBoundingClientRect();
+    return [...document.querySelectorAll('#cfgList .cfg-switch, #cfgList .cfg-seg button, #cfgList .cfg-sel-btn, #cfgList .bfx-btn')].filter(x => x.offsetParent)
+      .filter(x => { const r = x.getBoundingClientRect(); return r.width && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top; }).length; });
+  chk(over === 0, over + ' controls under the button at the end of the page');
+  if (shots) await p.screenshot({ path: shots + '/end.png' });
+  await p.click('#asbTopBtn', { timeout: 5000 }); await p.waitForTimeout(2500);
+  v = await st(); chk(v.y === 0 && !v.on, 'one tap did not return to the top: ' + JSON.stringify(v));
+  /* Leaving the page takes the button away. */
+  await p.evaluate(() => { document.getElementById('configPage').scrollTop = 1500; }); await p.waitForTimeout(400);
+  chk((await st()).on, 'not shown after a long scroll');
+  await p.evaluate(() => cfgBack()); await p.waitForTimeout(700);
+  chk(!(await st()).on, 'left behind on the hub');
+  chk(h.errs.length === 0, 'page errors: ' + h.errs[0]);
+  await h.close();
+  if (bad.length) { console.error('FAIL back to top:\n  ' + bad.join('\n  ')); process.exit(1); }
+  console.log('PASS back to top: hidden at the top and on the hub, shown after a jump, clear of the dock and of the last row, one tap returns');
+})().catch(e => { console.error('FAIL back to top: ' + e.stack); process.exit(1); });
+JS
+} | node - "$ROOT/webroot"
 )
 
 t_webui_screenshot_fix_runtime() (
