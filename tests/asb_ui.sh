@@ -20397,7 +20397,7 @@ cat > "$T/scroll.js" <<'JS'
 const rp = require('./rp.js');
 const web = process.argv[2];
 (async () => {
-  const fails = []; let total = 0;
+  const fails = []; let total = 0, taps = 0;
   await Promise.all(['audio', 'camera', 'kernel', 'iface'].map(async g => {
     const h = await rp.open(web, { lang: 'ru', width: 400, height: 860 });
     try {
@@ -20425,14 +20425,37 @@ const web = process.argv[2];
         }
         return out;
       });
+      /* A real second tap soon after the first: the repaint's own scroll is not the user's, so the
+       * guard against taps on a moving page must let it through (V67-test7 dropped it). */
+      const lost = [];
+      for (const k of res.slice(-4).map(x => x[0])) for (const gap of [200, 1400]) {
+        const at = n => h.p.evaluate(([k, n]) => {
+          const pg = document.getElementById('configPage'), el = pg.querySelector('#cfgList .cfg-row[data-key="' + k + '"]');
+          if (n < 0) { pg.scrollTop += el.getBoundingClientRect().top - 420; return null; }
+          if (el.querySelector('input[type=range]')) return null;
+          const b = el.querySelector('.cfg-switch') || [...el.querySelectorAll('.cfg-seg button')][n]; if (!b || b.disabled) return null;
+          
+          b.addEventListener('click', () => { window.__taps++; }, { once: true });
+          const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }, [k, n]);
+        await at(-1); await h.p.waitForTimeout(4200);
+        const one = await at(0); if (!one) continue;
+        await h.p.evaluate(() => { window.__taps = 0; });
+        await h.p.mouse.click(one.x, one.y); await h.p.waitForTimeout(gap);
+        const two = await at(1); if (!two) continue;
+        await h.p.mouse.click(two.x, two.y); await h.p.waitForTimeout(60);
+        const n = await h.p.evaluate(() => window.__taps); taps++;
+        if (n < 2) lost.push(k + ' after ' + gap + ' ms');
+      }
+      if (lost.length) fails.push(g + ': second tap lost: ' + lost.join(', '));
       total += res.length;
       res.filter(x => x[3] > 4).forEach(x => fails.push(g + ': ' + x[0] + ' moved ' + x[3] + ' px (scroll ' + x[1] + ' -> ' + x[2] + ')'));
       if (h.errs.length) fails.push(g + ' page error: ' + h.errs[0]);
     } finally { await h.close(); }
   }));
-  if (total < 12) fails.push('only ' + total + ' controls were pressed');
+  if (total < 12 || taps < 8) fails.push('only ' + total + ' controls and ' + taps + ' double taps were pressed');
   if (fails.length) { console.error('FAIL config scroll:\n  ' + fails.join('\n  ')); process.exit(1); }
-  console.log('PASS config scroll: ' + total + ' switches far down four categories, the touched row stays in place');
+  console.log('PASS config scroll: ' + total + ' switches far down four categories, the touched row stays in place; ' + taps + ' quick second taps arrive');
 })().catch(e => { console.error('FAIL config scroll: ' + e.stack); process.exit(1); });
 JS
 NODE_PATH="$PW_DIR" node "$T/scroll.js" "$ROOT/webroot"
