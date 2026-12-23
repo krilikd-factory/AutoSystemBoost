@@ -109,6 +109,22 @@ _wait_event() {
     *) return 2 ;;
   esac
 }
+# V67-test10: the wait in the governor's own binary (src/asb_touchwait.h). A gesture of any length
+# is one process that looks twice a second, so nothing is started while a finger moves; the
+# silence is counted from the last touch report itself. Used when the installed binary answers the
+# probe; otherwise the FIFO window or the timeout loop below stays.
+TW="${ASB_LTPO_TOUCHWAIT:-$MODDIR/bin/asb}"
+# $1 = quiet|event, $2 = seconds (event: 0 = wait for good). The answers of _wait_event.
+# Smart's ceiling file is watched inside a gesture only: rewritten while the panel idles it
+# would read as a touch and lift the rate with nobody there.
+_native_wait() {
+  _nf=""; [ "$1" = quiet ] && _nf="$CHOICE"
+  "$TW" --touch-wait "$1" "$DEV" "$2" "$STOPFILE" "$_nf" >/dev/null 2>&1 &
+  CHILD=$!
+  wait "$CHILD" 2>/dev/null; _nw=$?
+  CHILD=""
+  case "$_nw" in 0) return 0 ;; 1|3) return 1 ;; *) return 2 ;; esac
+}
 # V67: the active state without a process per look. One getevent stays parked on the panel and
 # a 0.5 s look is a read timeout on our own FIFO (a shell builtin), so a continuous touch costs
 # one getevent per look instead of timeout + getevent + sleep, and the quiet countdown costs
@@ -315,12 +331,23 @@ _sf_probe="$(command settings get system peak_refresh_rate 2>/dev/null)"
 case "$_sf_probe" in *'Failure calling service'*|*'Exception occurred'*|*'Error:'*|*"Can't find service"*) ;; *) [ -n "$_sf_probe" ] && SETFAST=1 ;; esac
 if [ "$SETFAST" = 1 ] && command -v cmd >/dev/null 2>&1 && \
    [ "$(cmd settings get system peak_refresh_rate 2>/dev/null)" = "$_sf_probe" ]; then SETFAST=2; fi
-_nap_init || NAP=""
+if [ -x "$TW" ] && [ "$(timeout 5 "$TW" --touch-wait probe 2>/dev/null)" = touchwait1 ]; then NAP=native
+else _nap_init || NAP=""; fi
 state=active
 step=0
+HOLD=0
 _active
 while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
-  if [ "$state" = idle ]; then
+  if [ "$NAP" = native ]; then
+    case "$state" in
+      # held up by the camera or a game: the next touch, or another look in ten seconds
+      active) if [ "$HOLD" = 1 ]; then _native_wait event 10; else _native_wait quiet "$TIMEOUT"; fi ;;
+      settling) _native_wait event "$STEP_TIMEOUT" ;;
+      *) _native_wait event 0 ;;
+    esac
+    _event_rc=$?
+    HOLD=0
+  elif [ "$state" = idle ]; then
     _wait_event ""
     _event_rc=$?
   elif [ "$state" = settling ] && [ "$NAP" != read ]; then
@@ -345,13 +372,14 @@ while [ ! -f "$STOPFILE" ] && [ -e "$DEV" ]; do
       [ "$_was" = active ] && [ "$LASTW" = "$ACT.0" ] || _active
       # Consume a complete gesture at a bounded rate; this is an event wait, not a timer.
       # (The FIFO window already paces itself.)
-      [ "$NAP" = read ] || sleep "$SLEEP_STEP"
+      case "$NAP" in read|native) ;; *) sleep "$SLEEP_STEP" ;; esac
       ;;
     1)
       # Camera and games can animate without touch. The governor state is read only at
       # this transition, never in a polling loop.
       if grep -Eq '^camera_hold=1$|^state=GAMING$' "$RSTATE" 2>/dev/null; then
         if [ "$state" = settling ]; then state=active; step=0; _active; fi
+        HOLD=1
         continue
       fi
       if [ "$state" = active ]; then step=1; else step=$((step + 1)); fi

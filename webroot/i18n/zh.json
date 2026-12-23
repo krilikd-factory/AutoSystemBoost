@@ -5723,6 +5723,7 @@
   "evok_sleep_gate": "没有休眠区块开始：%s",
   "evok_sleep_evo": "休眠时间用于进化检查：%s 个窗口，进度见上方",
   "evok_sleep_none": "自启动以来屏幕尚未长时间关闭：还没有休眠区块",
+  "evok_g_held": "通话、录音/录屏或异常的一天",
   "evok_g_charging": "正在充电",
   "evok_g_bus_off": "内存总线未确认",
   "evok_g_records_busy": "记录器忙",

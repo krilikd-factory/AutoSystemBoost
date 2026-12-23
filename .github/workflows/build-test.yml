@@ -171,6 +171,7 @@ jobs:
             src/asb_glance.h \
             src/asb_pidscan.h \
             src/asb_noexp.h \
+            src/asb_touchwait.h \
             src/asb_nextapp.h \
             src/asb_multitask.h \
             src/asb_frameboost.h \

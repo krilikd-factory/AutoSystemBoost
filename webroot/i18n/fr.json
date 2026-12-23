@@ -5723,6 +5723,7 @@
   "evok_sleep_gate": "aucun bloc de veille n’a commencé : %s",
   "evok_sleep_evo": "le temps de veille est allé au contrôle d'Évolution : %s fenêtre(s), sa progression est plus haut",
   "evok_sleep_none": "l’écran n’a encore jamais été éteint longtemps depuis le démarrage : pas encore de blocs de veille",
+  "evok_g_held": "un appel, un enregistrement ou une journée inhabituelle",
   "evok_g_charging": "sur le chargeur",
   "evok_g_bus_off": "bus mémoire non confirmé",
   "evok_g_records_busy": "l’enregistreur était occupé",

@@ -43,6 +43,7 @@ static int g_unlock_lift_now;
 #include "asb_evonight.h"
 #include "asb_glance.h"
 #include "asb_noexp.h"       /* Smart V8 (G6) */
+#include "asb_touchwait.h"   /* the LTPO touch controller's wait */
 #include "asb_nextapp.h"     /* Smart V8 (U3) */
 #include "asb_multitask.h"   /* Smart V8 (T1) */
 #include "asb_frameboost.h"  /* Smart V8 (R3/A9) */
@@ -9119,6 +9120,7 @@ static int asb_smart_init(void) {
 int main(int argc, char **argv) {
     /* fix187: LSPosed's verbose-log switch, for runtime/asb_lsposed.sh - no daemon involved. */
     if (argc >= 3 && strcmp(argv[1], "--lspd") == 0) return asb_lspd_cli(argc - 2, argv + 2);
+    if (argc >= 3 && strcmp(argv[1], "--touch-wait") == 0) return asb_touchwait_cli(argc - 2, argv + 2);
     if (argc >= 2) {
         /*
          * expanded status JSON with 6 new thermal fields (skin_temp, surface_hotspot,
@@ -11818,9 +11820,12 @@ int main(int argc, char **argv) {
                     _nxi.soc = metrics.bat.capacity_pct;
                     _nxi.thermal = fsm.thermal_cap || g_smart_rt.thermal_veto || g_fsm_cooldown_active;
                     _nxi.nav_bg = g_cp_nav;                       /* Smart V8 (T8) */
-                    /* V67: lab blocks were still recorded while the full-day capture ran at ~33x the
-                     * governor's own CPU (07:58 log) - that load is ASB's, not the user's. */
-                    _nxi.capture = asb_bjank_capture_live(_ri.wall);
+                    /* V67: the full-day capture's own load must not sit in one half of a pair only. */
+                    {
+                        int _cflip = 0;
+                        _nxi.capture = asb_noexp_capture(asb_bjank_capture_live(_ri.wall), _ri.wall, &_cflip);
+                        if (_cflip) { asb_lab_unpair(); asb_rec_unpair(); }
+                    }
                     _nxi.wall = _ri.wall;
                     /* Smart V8 stage 5: the unusual day (U12) and the commute habit (U4) close the gate
                      * too, and a holdout session of the proof (U10) runs no experiment. */

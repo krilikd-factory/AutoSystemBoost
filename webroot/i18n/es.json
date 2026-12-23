@@ -5723,6 +5723,7 @@
   "evok_sleep_gate": "no empezó ningún bloque de reposo: %s",
   "evok_sleep_evo": "el tiempo de reposo se usó en la comprobación de Evolución: %s ventana(s), su progreso está arriba",
   "evok_sleep_none": "desde el inicio la pantalla no ha estado apagada mucho tiempo: aún no hay bloques de reposo",
+  "evok_g_held": "una llamada, una grabación o un día inusual",
   "evok_g_charging": "en el cargador",
   "evok_g_bus_off": "bus de memoria no confirmado",
   "evok_g_records_busy": "el registro estaba ocupado",

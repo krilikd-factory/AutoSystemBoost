@@ -38,6 +38,8 @@ KE="${ASB_AU_KE:-/sys/kernel/krilikd/energy}"
 NETD="${ASB_AU_NET:-/sys/class/net}"
 S7="${ASB_AU_S7:-$MODDIR/runtime/asb_smart7.sh}"
 EVO="${ASB_AU_EVO:-$MODDIR/runtime/asb_evolution.sh}"
+EVOX="${ASB_AU_EVOX:-$MODDIR/runtime/asb_evolution_exec.sh}"
+EVOD="${ASB_AU_EVOD:-/data/adb/asb/evolution}"
 DOZE="${ASB_AU_DOZE:-$MODDIR/runtime/asb_doze_apply.sh}"
 NCH="${ASB_AU_NC:-$MODDIR/runtime/asb_night_charge.sh}"
 SAFE="${ASB_AU_SAFE:-/dev/.asb/safe_mode}"
@@ -525,6 +527,22 @@ _tick_night() {
   fi
 }
 
+# The Evolution accuracy check (field A/A) with the autopilot on. The boot waiter asks for it once,
+# a minute after boot - when the phone is often still hot or the owner busy - and a refusal then
+# held until the next reboot: a field phone stood at "interrupted by a reboot, 0 pairs" for days
+# with nothing blocking it. Asked again every two hours of awake time while this phone has no
+# passed check and none is running; the Safety Gate decides as before.
+_tick_aa() {
+  [ -e "$EVOD/auto" ] && [ -f "$EVOX" ] || return 0
+  _aas="$(sed -n 's/^exp_state=//p' "$EVOD/exp/state" 2>/dev/null | head -n 1)"
+  case "$_aas" in aa_running|experiment_A|experiment_B|holdout_running|restoring) return 0 ;; esac
+  _aan="$(_now)"; _aal="$(_get_line aa)"; _num "$_aal" || _aal=0
+  _aap=7200; grep -q '^aa_state=passed$' "$EVOD/exp/state" 2>/dev/null && _aap=86400   # only a new generation asks again
+  [ $((_aan - _aal)) -ge "$_aap" ] || [ "$_aan" -lt "$_aal" ] || return 0
+  _put_last aa "$_aan"
+  MODDIR="$MODDIR" ASB_EXEC_WAIT_S=0 sh "$EVOX" auto-aa >/dev/null 2>&1 || true
+}
+
 _tick_unusual() {
   [ "$(_level unusual)" -ge 1 ] || return 0
   _uw="$(grep '^want|unusual|' "$S5" 2>/dev/null | head -n 1)"
@@ -862,6 +880,7 @@ _tick() {
   _tick_zram
   _tick_cached
   _tick_warm
+  _tick_aa
   _meter
   _AU_SNAP=0; _au_s6_snap=""; _au_now=""; _au_mod=""
   rmdir "$D/.tick" 2>/dev/null

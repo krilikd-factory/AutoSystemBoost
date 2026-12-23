@@ -5723,6 +5723,7 @@
   "evok_sleep_gate": "kein Schlafblock hat begonnen: %s",
   "evok_sleep_evo": "die Schlafzeit ging an die Evolutionsprüfung: %s Fenster, ihr Fortschritt steht oben",
   "evok_sleep_none": "der Bildschirm war seit dem Start noch nie lange aus: noch keine Schlafblöcke",
+  "evok_g_held": "Anruf, Aufnahme oder ein ungewöhnlicher Tag",
   "evok_g_charging": "am Ladegerät",
   "evok_g_bus_off": "Speicherbus nicht bestätigt",
   "evok_g_records_busy": "die Aufzeichnung war belegt",

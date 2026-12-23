@@ -14269,7 +14269,7 @@ kx|radio|trial|42|12|61|-8|60|150|250|0|-1
 kx|wake_lift|idle|0|2|0|0|-1|150|0|0|-1
 kx|membus_off|await_user|0|20|300|0|-1|150|0|1|120
 offw|begun=0|kept=0|short=0|climate=0|no_charge_counter=0|busy=0|traffic=0|out_of_range=0|bg_n=0|bg_adjusted=0
-offg|ticks=200|ok=0|charging=150|bus_off=0|records_busy=10|thermal=0|low_battery=0|settling=40|no_voter=0
+offg|ticks=200|ok=0|charging=150|bus_off=0|records_busy=10|thermal=0|low_battery=0|settling=20|no_voter=0|held=20
 kmode|holdouts=1|canary_back=0|recheck_back=2|autopilot=1|confirm_each=0
 E
 o="$(each)"
@@ -14279,8 +14279,8 @@ printf '%s\n' "$o" | grep -q '^    wake_lift   idle         pairs needed: not kn
 printf '%s\n' "$o" | grep -q 'wake_lift.*median' && fail "a median was shown for an idle knob: $o"
 printf '%s\n' "$o" | grep -q '^    membus_off  await_user   not measurable on this phone (noise ±30.0 % .*more than 150 pairs).* · waiting for your confirmation 120 s$' || fail "membus_off: $o"
 printf '%s\n' "$o" | grep -q '^    screen-off blocks: 0 begun, 0 kept$' || fail "offw: $o"
-printf '%s\n' "$o" | grep -q '^    screen-off ticks a block could start on: 0 % of 200 · not started because: charging 75 %, records_busy 5 %, settling 20 %$' || fail "offg: $o"
-printf '%s\n' "$o" | grep -q '^    why 0 pairs off screen: no screen-off block began (charging 75 %, records_busy 5 %, settling 20 %)$' || fail "why 0 pairs: $o"
+printf '%s\n' "$o" | grep -q '^    screen-off ticks a block could start on: 0 % of 200 · not started because: charging 75 %, records_busy 5 %, settling 10 %, held 10 %$' || fail "offg: $o"
+printf '%s\n' "$o" | grep -q '^    why 0 pairs off screen: no screen-off block began (charging 75 %, records_busy 5 %, settling 10 %, held 10 %)$' || fail "why 0 pairs: $o"
 printf '%s\n' "$o" | grep -q '^    holdouts 1, canary rolled back 0, recheck rolled back 2$' || fail "kmode: $o"
 printf '%s\n' "$o" | grep -q '^  Power Stats HAL      : not found (no VINTF declaration, no iio energy rails) - read-only check$' || fail "no HAL: $o"
 # Blocks that began and were all lost name the losses.

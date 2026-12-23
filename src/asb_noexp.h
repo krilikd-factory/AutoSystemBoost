@@ -52,6 +52,7 @@
 #define ASB_NOEXP_POLL_S     10      /* the microphone / tethering reads, at most this often */
 #define ASB_NOEXP_REC_ADJ    250
 #define ASB_NOEXP_MIC_STUCK_S (3L * 3600)
+#define ASB_NOEXP_CAPTURE_SETTLE_S 600L   /* the capture's first full snapshot, or its final report */
 
 enum { NOEXP_NONE = 0, NOEXP_CALL, NOEXP_MIC, NOEXP_NAV, NOEXP_CAMERA, NOEXP_SCREENREC, NOEXP_TETHER,
        NOEXP_LOWBAT, NOEXP_THERMAL, NOEXP_UNUSUAL, NOEXP_FIRMWARE, NOEXP_COMMUTE, NOEXP_CAPTURE, NOEXP_N };
@@ -64,7 +65,9 @@ typedef struct {
     const char *pkg;     /* the app in front, NULL / "" none */
     int  screen_on, camera, charging, soc, thermal;
     int  nav_bg;         /* Smart V8 (T8): a navigation app on screen next to another one */
-    int  capture;        /* V67: ASB's own full-day debug capture runs (its load is not the user's) */
+    int  capture;        /* V67: ASB's own full-day debug capture just started or ended
+                          * (asb_noexp_capture): while it runs steadily its load is in both halves
+                          * of every pair and the experiments go on */
     long wall;
 } asb_noexp_in_t;
 
@@ -202,6 +205,26 @@ static void asb_noexp_fw_check(const char *fwid, long wall) {
 
 static int asb_noexp_fw_new(long wall) {
     return g_noexp_fw_since > 0 && wall >= g_noexp_fw_since && wall - g_noexp_fw_since < ASB_NOEXP_FW_HOLD_S;
+}
+
+/* The full-day capture. Until V67-test9 it held every experiment for as long as it ran, and an
+ * endless log runs for days: two owners kept one on and their phones measured nothing at all
+ * (0 blocks, 0 pairs, "capture" on every tick). The capture is a steady load of about a tenth of
+ * one core, the same under both settings of a pair - it makes a saving look slightly smaller,
+ * never larger. What does spoil a pair is one block with the capture and one without: so the
+ * gate closes for ten minutes at each start and end, and *flip asks the caller to forget the
+ * blocks still waiting for their partner. */
+static int  g_noexp_cap_prev = -1;
+static long g_noexp_cap_ts = 0;
+static int asb_noexp_capture(int live, long wall, int *flip) {
+    live = live ? 1 : 0;
+    if (flip) *flip = 0;
+    if (live != g_noexp_cap_prev) {
+        if (live || g_noexp_cap_prev == 1) { g_noexp_cap_ts = wall > 0 ? wall : 1; if (flip) *flip = 1; }
+        g_noexp_cap_prev = live;
+    }
+    if (g_noexp_cap_ts && (wall < g_noexp_cap_ts || wall - g_noexp_cap_ts >= ASB_NOEXP_CAPTURE_SETTLE_S)) g_noexp_cap_ts = 0;
+    return g_noexp_cap_ts != 0;
 }
 
 /* The one gate: NOEXP_NONE when an experiment may run (or count), else the reason. */

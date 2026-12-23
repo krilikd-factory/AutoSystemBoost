@@ -1719,6 +1719,7 @@ const D = BASE.concat(kxs({ radio: 'kx|radio|idle|0|20|300|0|-1|150|250|1|-1' })
 const F = BASE.concat(kxs({ wake_lift: 'kx|wake_lift|trial|0|2|0|0|-1|40|250|0|-1' }), [
   'offw|begun=0|kept=0|short=0|climate=0|no_charge_counter=0|busy=0|traffic=0|out_of_range=0|bg_n=0|bg_adjusted=0',
   'offg|ticks=300|ok=0|charging=250|bus_off=0|records_busy=0|thermal=10|low_battery=0|settling=0|no_voter=0'], mode(0, 0)).join('\n');
+const H = F.replace('ok=0|charging=250', 'ok=0|charging=0').replace('thermal=10', 'thermal=0').replace('no_voter=0', 'no_voter=0|held=300');   /* held all night */
 const G = F.replace('bg_adjusted=0', 'bg_adjusted=0|evo=12');   /* the sleep time went to the Evolution check */
 const E = BASE.join('\n');   /* an older lab: none of the new lines */
 const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio|$(id)|1|1|1|1|1|1|1|0|-1', 'kx|app3|trial|NaN|x|1|1|1|1|1|0|-1',
@@ -1845,6 +1846,13 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     chk(en ? /not known yet: 2 same-setting pair\(s\)/.test(v.miss) && /no sleep block began: on the charger ×250 · too warm ×10/.test(v.miss)
            : /блоки сна не начинались: на зарядке ×250/.test(v.miss), lang + ' F missing: ' + v.miss);
     chk(!v.inf, lang + ' F: the Infirmary offered for a charger reason');
+    v = await show(H);
+    chk((en ? /no sleep block began: a call, a recording or an unusual day ×300/ : /блоки сна не начинались: звонок, запись или необычный день ×300/).test(v.miss) && !/ещё ни разу|never/.test(v.miss), lang + ' H held: ' + v.miss);
+    /* Coming back to a page left open: read again once it is a minute old, not before. */
+    { const n = await p.evaluate(async () => { const o = window.asbRunDetached; let c = 0; window.asbRunDetached = (t, x) => { if (/status$/.test(x)) c++; return o(t, x); };
+        const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 250)); return c; };
+        const a = await back(); _evoPg.at -= 7200000; const b = await back(); window.asbRunDetached = o; return [a, b, Date.now() - _evoPg.at < 5000]; });
+      chk(n[0] === 0 && n[1] === 1 && n[2], lang + ' a page left open is not read again: ' + n); }
     v = await show(G);
     chk((en ? /Evolution check: 12 window/ : /проверку Эволюции: окон 12/).test(v.miss), lang + ' G evo windows: ' + v.miss);
     /* E: an older lab - said so; the mode is unknown and nothing can be switched. */

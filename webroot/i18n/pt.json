@@ -5723,6 +5723,7 @@
   "evok_sleep_gate": "nenhum bloco de repouso começou: %s",
   "evok_sleep_evo": "o tempo de repouso foi para a verificação da Evolução: %s janela(s), o progresso está acima",
   "evok_sleep_none": "desde o início a tela ainda não ficou desligada por muito tempo: ainda sem blocos de repouso",
+  "evok_g_held": "uma chamada, uma gravação ou um dia incomum",
   "evok_g_charging": "no carregador",
   "evok_g_bus_off": "barramento de memória não confirmado",
   "evok_g_records_busy": "o registrador estava ocupado",

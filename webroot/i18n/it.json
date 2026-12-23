@@ -5723,6 +5723,7 @@
   "evok_sleep_gate": "nessun blocco di sonno è iniziato: %s",
   "evok_sleep_evo": "il tempo di sospensione è andato al controllo di Evoluzione: %s finestra/e, l'avanzamento è sopra",
   "evok_sleep_none": "dall’avvio lo schermo non è mai rimasto spento a lungo: ancora nessun blocco di sonno",
+  "evok_g_held": "una chiamata, una registrazione o un giorno insolito",
   "evok_g_charging": "in carica",
   "evok_g_bus_off": "bus di memoria non confermato",
   "evok_g_records_busy": "il registratore era occupato",

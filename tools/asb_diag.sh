@@ -4502,8 +4502,8 @@ if printf '%s\n' "$_evp_src" | grep -q -E '^(kx|offw|offg|kmode)[|]'; then
       }
       if (S["offg"]) {
         t = V["offg", "ticks"]
-        split("charging bus_off records_busy thermal low_battery settling no_voter", G, " "); why = ""
-        for (i = 1; i <= 7; i++) if (V["offg", G[i]] > 0) why = why (why ? ", " : "") G[i] " " (t > 0 ? sprintf("%d %%", V["offg", G[i]] * 100 / t) : V["offg", G[i]] "x")
+        split("charging bus_off records_busy thermal low_battery settling no_voter held", G, " "); why = ""
+        for (i = 1; i <= 8; i++) if (V["offg", G[i]] > 0) why = why (why ? ", " : "") G[i] " " (t > 0 ? sprintf("%d %%", V["offg", G[i]] * 100 / t) : V["offg", G[i]] "x")
         if (t > 0) printf "    screen-off ticks a block could start on: %d %% of %d%s\n", V["offg", "ok"] * 100 / t, t, (why != "" ? " · not started because: " why : "")
         else printf "    screen-off ticks a block could start on: none counted yet\n"
       }

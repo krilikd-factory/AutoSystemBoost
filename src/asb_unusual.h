@@ -8,7 +8,7 @@
  *    and no charger, over at least ASB_UN_OFF_MIN_S today, against the mean of the earlier days
  *    (ASB_UN_NORM_DAYS of them at least, each with that much screen-off time);
  *  - the phone is hot at rest: the battery at ASB_UN_HOT_DC or ASB_UN_HOT_OVER_DC above its own
- *    resting norm, screen off and no charger, for ASB_UN_HOT_S.
+ *    resting norm, screen off and no charger, for ASB_UN_HOT_S and not cooling down.
  * A signal marks the rest of the local day as unusual. On such a day no experiment starts or
  * counts (G6 reason "unusual_day"), the proof (U10) takes no holdout and its learned sessions are
  * not paired.
@@ -58,6 +58,9 @@
 #define ASB_UN_HOT_DC      400
 #define ASB_UN_HOT_OVER_DC 80
 #define ASB_UN_HOT_S       1200
+#define ASB_UN_COOLING_DC  10     /* 1 C lower over the window: the phone's own heat leaving */
+#define ASB_UN_COOL_DC     20     /* this far under the limit... */
+#define ASB_UN_COOL_S      600    /* ...for this long at rest: it was not a hot day */
 #define ASB_UN_LEAN        300
 #define ASB_UN_READ_S      60
 #define ASB_UN_SAVE_S      1800
@@ -90,7 +93,9 @@ static asb_un_pid_t g_un_pid[ASB_UN_TRACK];
 static int  g_un_npid = 0;
 static char g_un_hog_pkg[64] = "-";
 static int  g_un_prev_soc = -1;
-static long g_un_hot_since = 0;
+static long g_un_hot_since = 0, g_un_cool_since = 0;
+static uint32_t g_un_counted = 0;        /* the last day counted as unusual (it can end and return) */
+static int  g_un_hot_dc0 = 0;            /* the battery when the hot window began */
 static int  g_un_today = 0;              /* today is unusual */
 static int  g_un_held = 0;               /* the desk granted holding back today */
 static int  g_un_guarded = 0;            /* a G3 guard ended the hold today */
@@ -276,21 +281,34 @@ static void asb_un_tick(const asb_un_in_t *in) {
     int hot_lim = ASB_UN_HOT_DC;
     if (g_un.temp_days >= ASB_UN_NORM_DAYS && (int)g_un.norm_rest_dc + ASB_UN_HOT_OVER_DC < hot_lim) hot_lim = (int)g_un.norm_rest_dc + ASB_UN_HOT_OVER_DC;
     if (rest && in->bat_temp_dc >= hot_lim && in->bat_temp_dc < 800) {
-        if (!g_un_hot_since) g_un_hot_since = wall;
-        if (wall - g_un_hot_since >= ASB_UN_HOT_S) why |= UNW_HOT;
+        /* The norm comes from the nights, so a battery still warm from use sat over it for 20
+         * minutes after every long session and the whole day read "unusual" (field: 101 held
+         * days, a phone resting at 24.5 C on a 24.3 C norm). A battery that keeps cooling is
+         * giving off its own heat - the rule asb_thermal.h has for a hot room. */
+        if (!g_un_hot_since) { g_un_hot_since = wall; g_un_hot_dc0 = in->bat_temp_dc; }
+        if (wall - g_un_hot_since >= ASB_UN_HOT_S) {
+            if (in->bat_temp_dc + ASB_UN_COOLING_DC <= g_un_hot_dc0) { g_un_hot_since = wall; g_un_hot_dc0 = in->bat_temp_dc; }
+            else why |= UNW_HOT;
+        }
     } else g_un_hot_since = 0;
+    /* A phone that rests cool again takes the day back: what is measured from here is usual. */
+    if (rest && in->bat_temp_dc > -300 && in->bat_temp_dc <= hot_lim - ASB_UN_COOL_DC) {
+        if (!g_un_cool_since) g_un_cool_since = wall;
+        if (wall - g_un_cool_since >= ASB_UN_COOL_S) why &= ~(uint32_t)UNW_HOT;
+    } else g_un_cool_since = 0;
     if (!g_un_scan_ts || wall - g_un_scan_ts >= ASB_UN_SCAN_S || wall < g_un_scan_ts) {
         g_un_scan_ts = wall;
         int hog = (g_un_scan_fn ? g_un_scan_fn : asb_un_scan_impl)(wall);
         if (hog && !(in->screen_on && in->front_pkg && !strcmp(in->front_pkg, g_un_hog_pkg))) why |= UNW_HOG;
     }
     if (why != g_un.why) {
-        if (!g_un.why) g_un.unusual_days++;
+        if (!g_un.why && g_un_counted != g_un.day) { g_un.unusual_days++; g_un_counted = g_un.day; }
         g_un.why = why; g_un_dirty = 1; g_un_sum_dirty = 1;
         snprintf(g_un_event, sizeof(g_un_event), "unusual day:%s%s%s%s%s%s", (why & UNW_HOG) ? " an app holds the CPU (" : "",
                  (why & UNW_HOG) ? g_un_hog_pkg : "", (why & UNW_HOG) ? ")" : "",
                  (why & UNW_OFFDRAIN) ? " screen-off drain twice its norm" : "", (why & UNW_HOT) ? " hot at rest" : "",
                  (why & UNW_HEAT) ? " hot environment" : "");
+        if (!why) snprintf(g_un_event, sizeof(g_un_event), "unusual day: over, the phone rests cool again");
         g_un_event_new = 1;
     }
     g_un_today = g_un.why != 0;

@@ -12061,6 +12061,79 @@ fi
 echo "PASS LTPO FIFO window: $ran shell(s): ~2 getevent/s while touching, none while counting down, idle drop after lift, clean exit"
 )
 
+t_ltpo_touch_native_wait_runtime() (
+# V67-test10: the panel is waited on in ASB's own binary (asb --touch-wait, src/asb_touchwait.h).
+# The REAL command over a FIFO, alone and under the REAL controller: a gesture of any length is one
+# process (two getevents a second before), the silence counts from the last report, a touch in the
+# decay goes back to the top at once, Smart's changed ceiling is taken up inside a gesture, the stop
+# file and a lost device end it, and a binary without the command keeps the old window.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+W="$ROOT/runtime/asb_ltpo_touch.sh"
+fail() { echo "FAIL LTPO native wait: $*" >&2; exit 1; }
+CC="${CC:-cc}"; command -v "$CC" >/dev/null 2>&1 || CC=gcc
+command -v "$CC" >/dev/null 2>&1 || { echo 'SKIP LTPO native wait: no C compiler'; exit 0; }
+grep -q 'strcmp(argv\[1\], "--touch-wait") == 0) return asb_touchwait_cli(argc - 2, argv + 2);' "$ROOT/src/asb_governor.c" || fail 'the binary has no --touch-wait'
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/mod/config" "$T/mod/runtime" "$T/mod/bin" "$T/state"
+cat > "$T/tw.c" <<X
+#include "$ROOT/src/asb_touchwait.h"
+int main(int c, char **v) {
+    FILE *f = fopen("$T/calls", "a"); if (f) { for (int i = 2; i < c && i < 5; i++) if (i != 3) fprintf(f, "%s ", v[i]); fputc('\n', f); fclose(f); }
+    return c >= 3 && !strcmp(v[1], "--touch-wait") ? asb_touchwait_cli(c - 2, v + 2) : 9;
+}
+X
+"$CC" -O2 -Wall -Wextra -Werror -o "$T/mod/bin/asb" "$T/tw.c" || fail 'the helper did not compile'
+B="$T/mod/bin/asb"
+mkfifo "$T/event0"; exec 5<>"$T/event0"
+ms() { echo $(( $(date +%s%N) / 1000000 )); }
+rc() { _a="$(ms)"; "$B" --touch-wait "$@" && RC=0 || RC=$?; MS=$(( $(ms) - _a )); }
+[ "$("$B" --touch-wait probe)" = touchwait1 ] || fail 'no probe answer'
+rc event "$T/event0" 1 "$T/stop"; [ "$RC" = 1 ] && [ "$MS" -ge 950 ] || fail "no touch: rc=$RC after $MS ms"
+( sleep 0.2; echo x >&5 ) & rc event "$T/event0" 9 "$T/stop"; [ "$RC" = 0 ] && [ "$MS" -lt 2000 ] || fail "a touch: rc=$RC after $MS ms"
+( for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo x >&5; sleep 0.1; done ) & rc quiet "$T/event0" 1 "$T/stop"
+[ "$RC" = 1 ] && [ "$MS" -ge 2300 ] || fail "a gesture: rc=$RC after $MS ms"
+( sleep 0.2; echo y > "$T/watch"; echo x >&5 ) & rc quiet "$T/event0" 5 "$T/stop" "$T/watch"; [ "$RC" = 0 ] && [ "$MS" -lt 3000 ] || fail "a changed ceiling file: rc=$RC after $MS ms"
+: > "$T/stop"; rc quiet "$T/event0" 5 "$T/stop"; [ "$RC" = 3 ] || fail "the stop file: rc=$RC"; rm -f "$T/stop"
+rc event "$T/none" 1 "$T/stop"; [ "$RC" = 2 ] || fail "a missing device: rc=$RC"
+# the controller
+cp "$ROOT/runtime/asb_ltpo_lock.sh" "$T/mod/runtime/"
+printf 'ltpo_force=1\nltpo_idle_speed=fast\nltpo_idle_rate=60\n' > "$T/mod/config/governor.conf"
+printf 'DisplayMode{id=1, width=1440, peakRefreshRate=165.0}\nDisplayMode{id=2, width=1440, peakRefreshRate=120.0}\nDisplayMode{id=3, width=1440, peakRefreshRate=60.0}\n' > "$T/display"
+printf '#!/bin/sh\n[ "$1" = -pl ] && { echo ABS_MT_POSITION_X; exit 0; }\necho x >> "%s/spawns"; exec sleep 30\n' "$T" > "$T/bin/getevent"
+cat > "$T/bin/settings" <<'X'
+#!/bin/sh
+if [ "$1" = get ]; then cat "$ASB_TEST_CURRENT" 2>/dev/null || echo null; exit 0; fi
+if [ "$1" = put ]; then printf '%s\n' "$4" > "$ASB_TEST_CURRENT"; printf '%s\n' "$4" >> "$ASB_TEST_WRITES"; fi
+X
+chmod +x "$T/bin/"*
+for shl in sh bash mksh; do
+  command -v "$shl" >/dev/null 2>&1 || continue
+  rm -rf "$T/state"; mkdir -p "$T/state"; : > "$T/current"; : > "$T/writes"; : > "$T/spawns"; : > "$T/calls"; rm -f "$T/choice"
+  ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
+    ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_CHOICE="$T/choice" ASB_LTPO_MANUAL="$T/manual" ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" "$shl" "$W" & P=$!
+  _i=0; while [ "$_i" -lt 30 ]; do echo x >&5; sleep 0.1; _i=$((_i + 1)); done
+  [ "$(grep -c '^quiet' "$T/calls")" = 1 ] && [ ! -s "$T/spawns" ] || { kill $P; fail "$shl: a 3 s gesture started more than one wait: $(cat "$T/calls" "$T/spawns")"; }
+  [ "$(cat "$T/writes")" = 165.0 ] || { kill $P; fail "$shl: writes during the gesture: $(cat "$T/writes")"; }
+  sleep 1.6; [ "$(tail -n 1 "$T/writes")" = 120.0 ] || { kill $P; fail "$shl: no first step down after the lift: $(cat "$T/writes")"; }
+  echo x >&5; sleep 0.3; [ "$(tail -n 1 "$T/writes")" = 165.0 ] || { kill $P; fail "$shl: a touch in the decay did not go back to the top"; }
+  sleep 3.4; [ "$(tail -n 1 "$T/writes")" = 60.0 ] || { kill $P; fail "$shl: not idle: $(cat "$T/writes")"; }
+  printf 'cap=90\n' > "$T/choice"; sleep 0.7   # a new ceiling while idle is not a touch
+  [ "$(tail -n 1 "$T/writes")" = 60.0 ] || { kill $P; fail "$shl: Smart's file lifted an idle panel"; }
+  _n="$(wc -l < "$T/calls")"; sleep 1.2; [ "$(wc -l < "$T/calls")" = "$_n" ] || { kill $P; fail "$shl: the idle wait starts processes"; }
+  kill -TERM $P; wait $P 2>/dev/null || true
+  [ ! -e "$T/state/ltpo_touch.pid" ] && [ ! -e "$T/state/ltpo_touch.nap" ] || fail "$shl: cleanup"
+  pgrep -f "$T/mod/bin/asb --touch-wait" >/dev/null 2>&1 && fail "$shl: a wait survived the controller" || true
+done
+# the camera keeps the top rate without a new process every second
+printf 'camera_hold=1\n' > "$T/rstate"; rm -rf "$T/state"; mkdir -p "$T/state"; : > "$T/writes"; : > "$T/calls"
+ASB_TEST_CURRENT="$T/current" ASB_TEST_WRITES="$T/writes" ASB_LTPO_TOUCH_DEVICE="$T/event0" ASB_LTPO_STATE_DIR="$T/state" \
+  ASB_LTPO_RSTATE="$T/rstate" ASB_LTPO_CHOICE="$T/choice" ASB_LTPO_MANUAL="$T/manual" ASB_LTPO_DISPLAY_DUMP="$T/display" MODDIR="$T/mod" PATH="$T/bin:$PATH" sh "$W" & P=$!
+sleep 3.5; kill -TERM $P; wait $P 2>/dev/null || true
+[ "$(cat "$T/writes")" = 165.0 ] && [ "$(grep -c '^quiet\|^event' "$T/calls")" = 2 ] || fail "camera hold: $(cat "$T/writes" "$T/calls")"
+echo 'PASS LTPO native wait: one process per gesture, silence from the last report, instant return to the top, idle without processes, stop file, lost device and camera hold'
+)
+
 t_ltpo_touch_smart_ceiling_runtime() (
 # Smart V8 stage 4 (R1): the touch controller is the one owner of the refresh rate. It publishes
 # the panel's modes for the governor, applies Smart's CHOICE (/dev/.asb/smart_refresh_choice) as

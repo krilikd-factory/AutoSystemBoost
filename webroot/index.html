@@ -16935,7 +16935,7 @@ const EVOK_NOW_TEXT = {"await_user": "%s: waiting for your confirmation", "await
 const EVOK_STAGE_TEXT = {"await_user": "waiting for you", "await_engine": "waiting for the check", "canary": "canary", "holdout": "repeat check",
   "recheck": "quick re-check", "trial": "experiment", "idle": "decided"};
 const EVOK_OFFW = ['busy', 'short', 'climate', 'traffic', 'no_charge_counter', 'out_of_range'];
-const EVOK_GATE_TEXT = {"charging": "on the charger", "bus_off": "memory bus not confirmed", "records_busy": "the recorder was busy", "thermal": "too warm",
+const EVOK_GATE_TEXT = {"held": "a call, a recording or an unusual day", "charging": "on the charger", "bus_off": "memory bus not confirmed", "records_busy": "the recorder was busy", "thermal": "too warm",
   "low_battery": "battery low", "settling": "settling after the screen went off", "no_voter": "no memory-bus voter"};
 function evokInt(v, lo, hi) {
   if (!/^-?\d{1,13}$/.test(String(v))) return null;
@@ -36609,6 +36609,7 @@ document.addEventListener('visibilitychange', function () {
   if (document.hidden) { clearTimeout(_asbSheenTimer); _asbSheenTimer = 0; return; }
   asbSheenArm(1200);
   if (_cfgOpen && _cfgGroup === 'infirmary' && typeof batteryFixPaint === 'function') batteryFixPaint();
+  if (_cfgOpen && _cfgGroup === 'evolution' && !_evoPg.busy && Date.now() - _evoPg.at > 60000) evolutionPageLoad();
 });
 asbSheenArm(1200);
 

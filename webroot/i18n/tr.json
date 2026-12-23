@@ -5723,6 +5723,7 @@
   "evok_sleep_gate": "hiçbir uyku bloğu başlamadı: %s",
   "evok_sleep_evo": "uyku süresi Evrim denetimine gitti: %s pencere, ilerlemesi yukarıda",
   "evok_sleep_none": "başlangıçtan beri ekran hiç uzun süre kapalı kalmadı: henüz uyku bloğu yok",
+  "evok_g_held": "arama, kayıt veya olağan dışı bir gün",
   "evok_g_charging": "şarjda",
   "evok_g_bus_off": "bellek veri yolu doğrulanmadı",
   "evok_g_records_busy": "kayıt meşguldü",

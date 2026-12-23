@@ -323,6 +323,13 @@ static void asb_rec_store_init(asb_rec_store_t *s) {
     for (int i = 0; i < ASB_REC_CTX_N; i++) asb_rec_ctx_init(&s->ctx[i], i);
 }
 
+/* As asb_lab_unpair: blocks still waiting for a partner are forgotten when the full-day capture
+ * starts or ends. */
+static void asb_rec_unpair(void) {
+    for (int i = 0; i < ASB_REC_CTX_N; i++) g_rec.ctx[i].last[0].ts = g_rec.ctx[i].last[1].ts = 0;
+    g_rec_dirty = 1;
+}
+
 static void asb_rec_stat_add(asb_rec_stat_t *st, double mw, double ma, double press) {
     st->n++;
     st->mean    += (mw - st->mean) / st->n;

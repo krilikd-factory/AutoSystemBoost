@@ -10838,6 +10838,19 @@ int main(int argc, char **argv) {
         asb_lab_summary_write(&in);
         return 0;
     }
+    if (!strcmp(mode, "held")) {
+        /* a screen-off tick held by a no-experiment state is counted, and a capture that starts
+         * or ends drops the blocks waiting for a partner, never the pairs already made */
+        asb_lab_in_t in; memset(&in, 0, sizeof(in)); in.enabled = 1; in.mem_ok = 1; in.soc = 60; in.noexp = 1; in.unplug_age_s = 99999;
+        for (int i = 0; i < 7; i++) { in.wall = g_wall += 60; in.now_ms += 60000; asb_lab_tick(&in); }
+        asb_lab_summary_write(&in);
+        r->champion = 0; r->challenger = 1; r->tried = 1; r->trials = 1;
+        feed(LAB_RADIO, 1000, 990, 0, 5);
+        unsigned p = r->pairs; int waiting = r->last[0].ts || r->last[1].ts;
+        asb_lab_unpair();
+        printf("held waiting=%d left=%d pairs_kept=%d\n", waiting, r->last[0].ts || r->last[1].ts || x->aa_last.ts, r->pairs == p && p == 2);
+        return 0;
+    }
     if (!strcmp(mode, "reload")) {
         printf("reload aa_n=%u need=%u\n", g_labx.k[LAB_MEM_ON].aa_n, asb_labx_need(LAB_MEM_ON));
         return 0;
@@ -10878,11 +10891,15 @@ echo "$out" | grep -q 'unmeasurable=1 trial_started=0' || fail "a trial started 
 grep -q '^kx|membus_on|idle|[0-9]*|20|[0-9]*|0|-1|150|[0-9]*|1|-1$' "$T/lab.txt" || fail "kx line wrong: $(grep '^kx|membus_on' "$T/lab.txt")"
 grep -q '^knob|membus_on|unmeasurable|' "$T/lab.txt" || fail "the knob is not shown as unmeasurable"
 grep -q '^offw|begun=[0-9]*|kept=[0-9]*|short=[0-9]*|climate=[0-9]*|no_charge_counter=[0-9]*|busy=[0-9]*|traffic=[0-9]*|out_of_range=[0-9]*|bg_n=[0-9]*|bg_adjusted=[0-9]*|evo=[0-9]*$' "$T/lab.txt" || fail "offw line missing"
-grep -q '^offg|ticks=[0-9]*|ok=' "$T/lab.txt" || fail "offg line missing"
+grep -q '^offg|ticks=[0-9]*|ok=.*|held=[0-9]*$' "$T/lab.txt" || fail "offg line missing"
 grep -q '^kmode|holdouts=[0-9]*|canary_back=[0-9]*|recheck_back=[0-9]*|autopilot=0|confirm_each=0|goal=battery$' "$T/lab.txt" || fail "kmode line missing"
 tail -n 1 "$T/lab.txt" | grep -q '^now|.*|followups=[0-9]*$' || fail "the summary no longer ends with now|"
 [ "$(grep -c '^knob|' "$T/lab.txt")" = "$(grep -c '^kx|' "$T/lab.txt")" ] || fail "one kx line per knob"
-out="$("$T/st" reload)"
+out="$("$T/st" reload)"; cp "$T/lab.bin" "$T/k1"; cp "$T/labx.bin" "$T/k2"; rm -f "$T/lab.bin" "$T/labx.bin"
+hld="$("$T/st" held)"
+echo "$hld" | grep -q '^held waiting=1 left=0 pairs_kept=1$' || fail "a capture's start did not drop just the waiting blocks: $hld"
+grep -q '^offg|ticks=7|ok=0|.*|held=7$' "$T/lab.txt" || fail "held screen-off ticks are not counted: $(grep '^offg' "$T/lab.txt")"
+mv "$T/k1" "$T/lab.bin"; mv "$T/k2" "$T/labx.bin"
 echo "$out" | grep -q '^reload aa_n=20 ' || fail "the second store did not survive a restart: $out"
 printf 'junk' > "$T/labx.bin"; out="$("$T/st" reload)"
 echo "$out" | grep -q '^reload aa_n=0 need=0$' || fail "a damaged second store was not dropped: $out"
@@ -11720,6 +11737,18 @@ int main(void) {
     in.screen_on = 0; CHK(R(NOEXP_NONE), "recording counted with the screen off"); in.screen_on = 1; REC = 0;
     TET = 1; CHK(R(NOEXP_TETHER), "tethering"); TET = 0;
     in.capture = 1; CHK(R(NOEXP_CAPTURE) && !strcmp(g_noexp_names[NOEXP_CAPTURE], "capture"), "ASB's full-day capture (V67)"); in.capture = 0;
+    /* V67-test10: a capture holds only while it starts or ends; an endless one held every
+     * experiment for days (two field phones: 0 blocks, 0 pairs) */
+    { int fl = 9; long c = w + 100000;
+      CHK(!asb_noexp_capture(0, c, &fl) && fl == 0, "no capture at the start holds nothing");
+      CHK(asb_noexp_capture(1, c + 1, &fl) && fl == 1, "a capture that starts holds and unpairs");
+      CHK(asb_noexp_capture(1, c + 599, &fl) && fl == 0, "still settling");
+      CHK(!asb_noexp_capture(1, c + 602, &fl) && fl == 0, "a steady capture lets the experiments run");
+      CHK(!asb_noexp_capture(1, c + 90000, &fl) && fl == 0, "... for days");
+      CHK(asb_noexp_capture(0, c + 90001, &fl) && fl == 1, "its end holds and unpairs");
+      CHK(!asb_noexp_capture(0, c + 90700, &fl) && fl == 0, "and passes");
+      g_noexp_cap_prev = -1; g_noexp_cap_ts = 0;
+      CHK(asb_noexp_capture(1, c, &fl) && fl == 1, "a governor that starts inside a capture settles first"); }
     in.soc = 8; CHK(R(NOEXP_LOWBAT), "battery under 10 %"); in.charging = 1; CHK(R(NOEXP_NONE), "low battery on the charger"); in.charging = 0; in.soc = 60;
     in.thermal = 1; CHK(R(NOEXP_THERMAL), "thermal"); in.thermal = 0;
     g_noexp_unusual = 1; CHK(R(NOEXP_UNUSUAL), "unusual day"); g_noexp_unusual = 0;
@@ -13531,6 +13560,20 @@ static void t_unusual(void) {
     CHK(!(g_un.why & UNW_HOT), "19 min hot is not yet");
     for (int m = 0; m < 3; m++) { UW += 60; un_tick(0, 0, 90, 410, NULL); }
     CHK(g_un_today && (g_un.why & UNW_HOT), "41 C at rest for 20 min: unusual (hot)");
+    /* V67-test10: its own heat leaving after use is not a hot day, and a cool rest takes it back */
+    for (int m = 0; m < 8; m++) { UW += 60; un_tick(0, 0, 90, 300, NULL); }
+    CHK(g_un_today, "a few cool minutes do not take the day back yet");
+    for (int m = 0; m < 4; m++) { UW += 60; un_tick(0, 0, 90, 300, NULL); }
+    CHK(!g_un_today && strstr(g_un_event, "over"), "ten minutes of cool rest take the hot day back");
+    { float nr = g_un.norm_rest_dc; uint32_t td = g_un.temp_days, ud = g_un.unusual_days; g_un.norm_rest_dc = 243; g_un.temp_days = 9;
+      for (int m = 0; m < 60; m++) { UW += 60; un_tick(0, 0, 90, 390 - m, NULL); }
+      CHK(!g_un_today && g_un.unusual_days == ud, "39 C cooling to 33 C over an hour on a 24.3 C norm is the phone's own heat");
+      for (int m = 0; m < 25; m++) { UW += 60; un_tick(0, 0, 90, 340, NULL); }
+      CHK(g_un_today, "34 C that stays is still a hot day on that norm");
+      g_un.norm_rest_dc = nr; g_un.temp_days = td; }
+    UW = (UW / 86400 + 1) * 86400 + 3600; un_tick(0, 0, 90, 300, NULL);
+    for (int m = 0; m < 22; m++) { UW += 60; un_tick(0, 0, 90, 410, NULL); }
+    CHK(g_un_today && (g_un.why & UNW_HOT), "hot again the next day");
     /* 14.12 (owner log): hot_env follows A7 - a saved bit from before a reboot (A7 forgot its heat
      * day) or from a false reading is dropped; the day's own reasons stay */
     g_un.why |= UNW_HEAT; g_un_ext_why = 0;
@@ -15015,6 +15058,23 @@ if command -v strace >/dev/null 2>&1 && [ -n "$_mk" ]; then
     grep -q '^refresh|1|' "$T/au/ladder" || fail "the pass did not count the day: $(cat "$T/au/ladder" 2>&1)"
   fi
 fi
+# V67-test10: with the Evolution autopilot on, the pass asks for a missing accuracy check again every
+# two hours of awake time (the boot waiter asks once, a minute after boot); not while one runs, not
+# without the autopilot, once a day after a passed one.
+{ awk '/^(_line|_set_line)\(\) \{/ { f = 1 } f { print } f && /^}/ { f = 0 }' "$A"; for f in _num _get_line _put_last _f2; do sed -n "/^$f() {.*}$/p; /^$f() {$/,/^}/p" "$A"; done; sed -n '/^_tick_aa() {/,/^}/p' "$A"; } > "$T/aa.sh"
+grep -qx '  _tick_aa' "$A" || fail "the pass does not run the accuracy-check retry"
+for sh in bash $_mk; do
+  rm -rf "$T/e" "$T/d"; mkdir -p "$T/e/exp" "$T/d"; : > "$T/runs"
+  printf 'echo "$1" >> "%s/runs"\n' "$T" > "$T/evx.sh"
+  aa() { T="$T" N="$1" $sh -c 'D="$T/d"; EVOD="$T/e"; EVOX="$T/evx.sh"; MODDIR=/x; . "$T/aa.sh"; _now() { echo "$N"; }; _tick_aa'; }
+  aa 1000000; [ ! -s "$T/runs" ] || fail "$sh: asked without the autopilot"
+  : > "$T/e/auto"; printf 'exp_state=rolled_back\naa_state=inconclusive\n' > "$T/e/exp/state"
+  aa 1000000; aa 1003000; [ "$(cat "$T/runs")" = auto-aa ] || fail "$sh: not asked exactly once: $(cat "$T/runs")"
+  aa 1007300; [ "$(wc -l < "$T/runs")" = 2 ] || fail "$sh: not asked again after two hours"
+  printf 'exp_state=aa_running\n' > "$T/e/exp/state"; aa 1050000; [ "$(wc -l < "$T/runs")" = 2 ] || fail "$sh: asked while one runs"
+  printf 'exp_state=ready_for_manual_aba\naa_state=passed\n' > "$T/e/exp/state"; aa 1050000; [ "$(wc -l < "$T/runs")" = 2 ] || fail "$sh: a passed check asked again the same day"
+  aa 1100000; [ "$(wc -l < "$T/runs")" = 3 ] || fail "$sh: a passed check is never looked at again"
+done
 # V67-test7: fewer processes is not less work. test6 cut every key out of one 7 KB string in mksh and
 # a pass took seconds of CPU; 200 looks at the LAST key of the shipped config stay under half a second.
 if [ -n "$_mk" ]; then

@@ -436,7 +436,7 @@ static unsigned long g_lab_holdouts = 0, g_lab_canary_back = 0, g_lab_quick_back
 /* F3: what became of each screen-off block this run, and what kept one from starting. */
 enum { OFFW_BEGUN = 0, OFFW_KEPT, OFFW_SHORT, OFFW_CLIMATE, OFFW_CC, OFFW_BUSY, OFFW_TRAFFIC, OFFW_RANGE, OFFW_N };
 static unsigned long g_lab_off_why[OFFW_N];
-enum { OFFG_TICKS = 0, OFFG_OK, OFFG_CHARGING, OFFG_MEM, OFFG_RECORDS, OFFG_THERMAL, OFFG_SOC, OFFG_SETTLE, OFFG_VOTER, OFFG_N };
+enum { OFFG_TICKS = 0, OFFG_OK, OFFG_CHARGING, OFFG_MEM, OFFG_RECORDS, OFFG_THERMAL, OFFG_SOC, OFFG_SETTLE, OFFG_VOTER, OFFG_HELD, OFFG_N };
 static unsigned long g_lab_off_gate[OFFG_N];
 static unsigned long g_lab_off_evo;   /* screen-off windows the Evolution check used */
 
@@ -2275,10 +2275,10 @@ static void asb_lab_summary_write(const asb_lab_in_t *in) {
             g_lab_off_why[OFFW_BEGUN], g_lab_off_why[OFFW_KEPT], g_lab_off_why[OFFW_SHORT], g_lab_off_why[OFFW_CLIMATE],
             g_lab_off_why[OFFW_CC], g_lab_off_why[OFFW_BUSY], g_lab_off_why[OFFW_TRAFFIC], g_lab_off_why[OFFW_RANGE],
             g_labx.bg.n, g_lab_bg_adjusted, g_lab_off_evo);
-    fprintf(f, "offg|ticks=%lu|ok=%lu|charging=%lu|bus_off=%lu|records_busy=%lu|thermal=%lu|low_battery=%lu|settling=%lu|no_voter=%lu\n",
+    fprintf(f, "offg|ticks=%lu|ok=%lu|charging=%lu|bus_off=%lu|records_busy=%lu|thermal=%lu|low_battery=%lu|settling=%lu|no_voter=%lu|held=%lu\n",
             g_lab_off_gate[OFFG_TICKS], g_lab_off_gate[OFFG_OK], g_lab_off_gate[OFFG_CHARGING], g_lab_off_gate[OFFG_MEM],
             g_lab_off_gate[OFFG_RECORDS], g_lab_off_gate[OFFG_THERMAL], g_lab_off_gate[OFFG_SOC], g_lab_off_gate[OFFG_SETTLE],
-            g_lab_off_gate[OFFG_VOTER]);
+            g_lab_off_gate[OFFG_VOTER], g_lab_off_gate[OFFG_HELD]);
     fprintf(f, "pairx|temp_delta=%lu|charge_delta=%lu|other=%lu\n",
             g_lab_pair_rej_temp, g_lab_pair_rej_soc, g_lab_pair_rej_other);
     fprintf(f, "kmeter|kernel=%d|blocks=%lu|fallback=%lu|agree=%lu|disagree=%lu|sleep_share_pct=%.0f|sleep_ma=%.1f\n",
@@ -2386,6 +2386,18 @@ static int asb_lab_pick_on(const int *c, int n, long wall) {
     for (int i = 0; i < n; i++)
         if (want < 0 || g_lab.k[c[i]].last_ts < g_lab.k[want].last_ts) want = c[i];
     return want;
+}
+
+/* The load around the blocks changed (the full-day capture started or ended): a block that still
+ * waits for its partner is not compared with one measured under the other load. Pairs already
+ * made stay. */
+static void asb_lab_unpair(void) {
+    for (int k = 0; k < LAB_N; k++) {
+        g_lab.k[k].last[0].ts = g_lab.k[k].last[1].ts = 0;
+        g_labx.k[k].aa_last.ts = 0;
+    }
+    g_lab_evo.have_a = 0;
+    g_lab_dirty = 1; g_labx_dirty = 1;
 }
 
 static void asb_lab_reset_outputs(void) {
@@ -2502,13 +2514,14 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
         if (off_k == LAB_MEM_OFF) asb_lab_evo_check(in);
         if (off_k == LAB_MEM_OFF || !g_lab_evo.active) asb_lab_blk_begin(&g_lab_off, off_k, in, NULL);
     }
-    if (!in->screen_on && !in->noexp) {
+    if (!in->screen_on) {
         /* F3: the screen-off ticks, and the first reason no screen-off block could run in them.
-         * A tick in a no-experiment state (G6) is counted there, by its own reason. */
+         * V67-test10: a tick in a no-experiment state (G6) counts as "held" - left out, a phone
+         * held all day read "the screen has never been off for long" on the Evolution page. */
         g_lab_off_gate[OFFG_TICKS]++;
         int why = off_ok || g_lab_off.active ? OFFG_OK : in->charging ? OFFG_CHARGING : !in->mem_ok ? OFFG_MEM :
                   in->rec_off_busy ? OFFG_RECORDS : (in->cooldown || in->thermal_cap) ? OFFG_THERMAL :
-                  in->soc < 10 ? OFFG_SOC : in->unplug_age_s < ASB_LAB_SETTLE_S ? OFFG_SETTLE : OFFG_VOTER;
+                  in->soc < 10 ? OFFG_SOC : in->noexp ? OFFG_HELD : in->unplug_age_s < ASB_LAB_SETTLE_S ? OFFG_SETTLE : OFFG_VOTER;
         g_lab_off_gate[why]++;
     }
 
