@@ -21115,8 +21115,9 @@ echo 'PASS webui header vitals: CPU temperature after Zygisk in every header fro
 )
 
 t_webui_profile_confirm_runtime() (
-# test11 (owner): a stray touch must not change the profile. A tap on a card only arms it; the
-# separate "Turn on" button applies, and only later than the second half of a double tap.
+# test11 (owner): a stray touch must not change the profile. The first tap on a card only
+# arms it (the card breathes, a ring shows the time left); a second tap on the same card applies,
+# and only later than the second half of a double tap.
 # The switch itself runs through spawn (the page stays alive) in its own session.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -21127,31 +21128,33 @@ cat > "$T/t.js" <<'JS'
 const h = require('fs').readFileSync(process.argv[2], 'utf8');
 let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
 let now = 1000, timers = {}, tid = 0, went = [], blocked = false, asked = [];
-const mk = () => { const s = new Set(); const e = { kids: [], attrs: {}, set className(v) { s.clear(); v.split(' ').forEach(x => s.add(x)); }, get className() { return [...s].join(' '); },
-  classList: { add: x => s.add(x), remove: x => s.delete(x), contains: x => s.has(x) }, setAttribute(k, v) { e.attrs[k] = v; },
+const mk = () => { const s = new Set(); const e = { kids: [], attrs: {}, style: {}, offsetHeight: 88, set className(v) { s.clear(); v.split(' ').forEach(x => s.add(x)); }, get className() { return [...s].join(' '); },
+  classList: { add: x => s.add(x), remove: x => s.delete(x), contains: x => s.has(x) }, setAttribute(k, v) { e.attrs[k] = v; }, querySelector: () => e,
   appendChild(k) { k.up = e; e.kids.push(k); }, remove() { e.up.kids = e.up.kids.filter(x => x !== e); } }; return e; };
 const cards = {}; ['smart', 'balanced', 'stock'].forEach(p => { cards[p] = mk(); });
 cards.smart.classList.add('on');
-const env = { document: { querySelector: q => cards[/data-p="(\w+)"/.exec(q)[1]] || null, createElement: mk }, performance: { now: () => now },
-  setTimeout: f => { timers[++tid] = f; return tid; }, clearTimeout: i => { delete timers[i]; }, go: p => went.push(p), homeSnapBlocked: () => blocked,
+const env = { document: { querySelector: q => cards[/data-p="(\w+)"/.exec(q)[1]] || null, createElement: mk, createElementNS: mk }, performance: { now: () => now },
+  setTimeout: (f, ms) => { timers[++tid] = f; life = ms; return tid; }, clearTimeout: i => { delete timers[i]; }, go: p => went.push(p), homeSnapBlocked: () => blocked,
   T: (k, d) => d, uiSound: () => {}, MD: '/m', run: {}, runAsync: (c, o) => { asked.push([c, o]); return Promise.resolve({ errno: 0 }); } };
+let life = 0;
 const i = h.indexOf('let _goAsk = null;'), j = h.indexOf('\nasync function go(p)', i);
 const m = new Function(...Object.keys(env), 'let switching = false;' + h.slice(i, j) + '; return { goAsk, goApply, sw: v => { switching = v; } };')(...Object.values(env));
-const tap = p => m.goAsk(p), btn = p => cards[p].kids[0], ev = { stopPropagation() { ev.s = 1; } };
+const tap = p => m.goAsk(p), waits = p => cards[p].classList.contains('ask') && cards[p].kids.length === 2;
 tap('stock');
-chk(went.length === 0 && btn('stock') && btn('stock').textContent === 'Turn on' && cards.stock.classList.contains('ask'), 'one tap switched the profile or offered no button');
-now += 120; btn('stock').onclick(ev);
-chk(went.length === 0 && btn('stock') && ev.s, 'a double tap switched the profile');
-now += 400; btn('stock').onclick(ev);
-chk(went.join() === 'stock' && !btn('stock') && !Object.keys(timers).length, 'the button does not switch, or stays');
-tap('balanced'); tap('balanced');
-chk(went.length === 1 && !btn('balanced') && !cards.balanced.classList.contains('ask'), 'a second tap on the card does not take the question back');
-tap('balanced'); tap('stock');
-chk(!btn('balanced') && btn('stock') && went.length === 1, 'two cards ask at once');
-timers[tid](); chk(!btn('stock') && !cards.stock.classList.contains('ask'), 'the question does not expire');
-tap('smart'); chk(went.join() === 'stock,smart' && !btn('smart'), 'the active card must open its sheet without a question');
-blocked = true; tap('stock'); chk(!btn('stock'), 'a card asks while the saved snapshot is shown'); blocked = false;
-m.sw(true); tap('stock'); chk(!btn('stock'), 'a card asks during a switch'); m.sw(false);
+chk(went.length === 0 && waits('stock') && cards.stock.kids[0].textContent === 'Tap again to confirm' && cards.stock.style.minHeight === '88px', 'one tap switched the profile or the card does not say it waits');
+now += 120; tap('stock');
+chk(went.length === 0 && waits('stock'), 'a double tap switched the profile');
+now += 400; tap('stock');
+chk(went.join() === 'stock' && !waits('stock') && !cards.stock.kids.length && !cards.stock.style.minHeight && !Object.keys(timers).length, 'the second tap does not switch, or the card keeps waiting');
+tap('balanced'); now += 900; tap('stock');
+chk(!waits('balanced') && !cards.balanced.kids.length && waits('stock') && went.length === 1, 'a tap on another card confirms, or two cards wait at once');
+timers[tid](); chk(!waits('stock') && !cards.stock.kids.length, 'the question does not expire');
+now += 900; tap('stock'); chk(went.length === 1 && waits('stock'), 'a tap after the time ran out switched the profile'); timers[tid]();
+const ring = +(/\.pring circle:last-child \{[^}]*askRing (\d+)s linear/.exec(h) || [])[1];
+chk(ring * 1000 === life, 'the ring runs out at another time than the question: ' + ring + ' s / ' + life + ' ms');
+tap('smart'); chk(went.join() === 'stock,smart' && !waits('smart'), 'the active card must open its sheet without a question');
+blocked = true; tap('stock'); chk(!waits('stock'), 'a card asks while the saved snapshot is shown'); blocked = false;
+m.sw(true); tap('stock'); chk(!waits('stock'), 'a card asks during a switch'); m.sw(false);
 m.goApply('stock');
 chk(/setsid sh \/m\/apply_profile\.sh stock <\/dev\/null/.test(asked[0][0]) && /else sh \/m\/apply_profile\.sh stock; fi$/.test(asked[0][0]) && asked[0][1].deadline >= 60000, 'the switch does not run detached: ' + asked[0]);
 require('fs').writeFileSync(process.argv[3], asked[0][0].replace(/\/m\//g, process.argv[4] + '/'));
@@ -21165,7 +21168,7 @@ printf 'echo "$1" > "%s/got"; exit "$(cat "%s/rc")"\n' "$T" "$T" > "$T/apply_pro
 node "$T/t.js" "$H" "$T/cmd" "$T" || { echo "FAIL webui profile confirm" >&2; exit 1; }
 for rc in 0 7; do echo "$rc" > "$T/rc"; got=0; sh -c "$(cat "$T/cmd")" || got=$?
   [ "$got" = "$rc" ] && [ "$(cat "$T/got")" = stock ] || { echo "FAIL webui profile confirm: exit code $rc read as $got" >&2; exit 1; }; done
-echo 'PASS webui profile confirm: a tap only asks, a double tap is not an answer, one question at a time, it expires, the active card opens its sheet, the switch runs detached with its exit code'
+echo 'PASS webui profile confirm: a tap only arms the card, a double tap is not an answer, a second tap applies, one card waits at a time, the ring and the question end together, the active card opens its sheet, the switch runs detached with its exit code'
 )
 
 t_webui_thermal_map_runtime() (
@@ -23473,7 +23476,7 @@ const home = p => p.evaluate(() => {
   await p.waitForTimeout(400);
   await p.click('.pbtn[data-p="battery"]'); await p.waitForTimeout(450);
   chk((await p.evaluate(() => window.__cmds.filter(c => /apply_profile/.test(c)).length)) === 0, 'one tap changed the profile (test11)');
-  await p.click('.pbtn[data-p="battery"] .pask'); await p.waitForTimeout(850);
+  await p.click('.pbtn[data-p="battery"]'); await p.waitForTimeout(850);
   chk((await p.evaluate(() => window.__cmds.filter(c => /apply_profile\.sh battery/.test(c)).length)) > 0, 'cards still inert after fresh data');
   chk(s.errs.length === 0, 'page errors (2): ' + s.errs.slice(0, 3).join(' | '));
   await s.close();

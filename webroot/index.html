@@ -1077,10 +1077,21 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
   z-index: 1;
 }
 
-.pbtn.ask .pchk { display: none; }
-.pask { flex: 0 0 auto; position: relative; z-index: 2; min-height: 38px; max-width: 44%; padding: 0 16px; border-radius: 19px;
-  font: 700 13px/1.15 var(--sans); color: var(--c); background: var(--cg); border: 1.5px solid var(--c); animation: asbRowIn .16s ease-out; }
-html[data-asb-theme="light"] .pask { color: color-mix(in srgb, var(--c) 62%, #0c1c16); }
+/* The first tap arms the card (goAsk): it breathes in its own colour and the mark becomes a ring
+ * that runs out in 5 s, the time left for the second tap. */
+html:root:root .pbtn.pbtn.ask { border-color: var(--c) !important; box-shadow: 0 0 0 1px var(--c), 0 0 22px var(--cg-strong) !important; }
+html:root:root .pbtn.pbtn.ask::before { background: radial-gradient(circle at 80% 50%, var(--cg-strong), transparent 72%) !important; animation: askGlow .8s ease-in-out infinite alternate; }
+.pbtn.ask .pico { border-color: var(--c); animation: askIcon .8s ease-in-out infinite alternate; }
+.pbtn.ask .psub, .pbtn.ask .pdesc, .pbtn.ask .pmeta { display: none; }
+.pbtn.ask .pchk { border-color: transparent; }
+.pbtn.ask .pchk > svg { display: none; }
+.pbtn.ask .pchk .pring { display: block; position: absolute; inset: -4px; width: 28px; height: 28px; opacity: 1; transform: rotate(-90deg); fill: none; stroke: var(--c); stroke-width: 3; stroke-linecap: round; }
+.pring circle:first-child { opacity: .2; }
+.pring circle:last-child { stroke-dasharray: 100; animation: askRing 5s linear forwards; }
+.pask { font: 600 12px/1.3 var(--sans); color: var(--c); margin-top: 3px; animation: asbRowIn .18s ease-out; }
+@keyframes askGlow { from { opacity: .25; } to { opacity: 1; } }
+@keyframes askIcon { from { transform: scale(1); } to { transform: scale(1.07); } }
+@keyframes askRing { to { stroke-dashoffset: 100; } }
 .pbtn.ld .pload { display: block; }
 .pbtn.ld .pchk  { display: none; }
 /* Stock is committed visually before its terminal restore transaction begins. Keep its
@@ -9799,13 +9810,10 @@ function asbBridgeStuckCard(onRetry) {
 
 /* fix278: several reads through ONE root shell. KernelSU-family managers run ksu.exec on the
  * WebView's JavaScript thread and start a new root shell for every call, so each separate read
- * froze the page. Reads that belong to one screen share one shell.
- *
- * Each part is printed after its own output with a per-session marker line, preceded by a
- * newline so output without a trailing newline cannot swallow the marker. A part comes back
- * exactly as its own run() would have returned it, errno 0 when its marker arrived (the individual
- * exit code is not observable here; callers use stdout only). A part whose marker never arrived
- * returns errno 1 and empty stdout, the same shape as a failed run(). */
+ * froze the page.
+ * Each part is printed after its own output with a per-session marker line, preceded by a newline.
+ * A part comes back as its own run() would have returned it, errno 0 when its marker arrived (the
+ * exit code is not observable here; callers use stdout only), else errno 1 and empty stdout. */
 const _ASB_PART = '@@asb-part:' + Math.random().toString(36).slice(2, 10) + ':';
 function runBatchCmd(parts) {
   return parts.map(function (p) {
@@ -10499,8 +10507,7 @@ let switching = false;
 const _profileDetails = { profile:'', data:null, effective:null, state:null, auth:null, filter:'all', noteOpen:false, request:0, disclosures:Object.create(null), opener:null };
 function profileCardKey(e, p) {
   if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
-  if (e.target && /\bpask\b/.test(e.target.className || '')) return;
-  e.preventDefault(); goAsk(p);
+  e.preventDefault(); if (!e.repeat) goAsk(p);   /* a held key is one tap */
 }
 function profileDetailsNode(tag, cls, text) {
   const n = document.createElement(tag); if (cls) n.className = cls;
@@ -10831,26 +10838,37 @@ function profileDetailsPaint() {
   ledgerBox._section.id = 'profileDetailsLedger';
 }
 
-/* A profile changes only by a second, separate button: the tap on a card puts "Turn on" in place
- * of its mark for 6 s; the same card again, another card or time takes it back. */
+/* A profile changes only by a second tap on the same card within 5 s: the first one arms it, and
+ * the card shows that it waits. Another card or time takes the question back. */
 let _goAsk = null;
 function goAskDrop() {
   const a = _goAsk; if (!a) return;
-  _goAsk = null; clearTimeout(a.timer); a.b.remove(); a.card.classList.remove('ask');
+  _goAsk = null; clearTimeout(a.timer); a.hint.remove(); a.ring.remove();
+  a.card.classList.remove('ask'); a.card.style.minHeight = '';
 }
 function goAsk(p) {
-  const card = document.querySelector('[data-p="' + p + '"]'), had = _goAsk && _goAsk.p;
+  const card = document.querySelector('[data-p="' + p + '"]'), had = _goAsk;
+  if (had && had.p === p) {
+    /* The second half of a double tap is not a confirmation. */
+    if (performance.now() - had.at < 350) return;
+    goAskDrop(); go(p); return;
+  }
   goAskDrop();
-  if (!card || switching || had === p) return;
+  if (!card || switching) return;
   if (card.classList.contains('on')) { go(p); return; }
   if (homeSnapBlocked()) return;
-  const b = document.createElement('button'), at = performance.now();
-  b.type = 'button'; b.className = 'pask'; b.textContent = T('inf_aa_on', 'Turn on');
-  b.setAttribute('aria-label', b.textContent + ': ' + T('prof_' + p, p));
-  /* The second half of a double tap is not a confirmation. */
-  b.onclick = function (e) { e.stopPropagation(); if (performance.now() - at < 350) return; goAskDrop(); go(p); };
-  card.classList.add('ask'); card.appendChild(b);
-  _goAsk = { p: p, card: card, b: b, timer: setTimeout(goAskDrop, 6000) };
+  const NS = 'http://www.w3.org/2000/svg', hint = document.createElement('div'), ring = document.createElementNS(NS, 'svg');
+  hint.className = 'pask'; hint.setAttribute('role', 'status'); hint.textContent = T('cfg_reset_confirm', 'Tap again to confirm');
+  ring.setAttribute('class', 'pring'); ring.setAttribute('viewBox', '0 0 36 36');
+  for (let i = 0; i < 2; i++) {
+    const c = document.createElementNS(NS, 'circle');
+    [['cx', 18], ['cy', 18], ['r', 15.9], ['pathLength', 100]].forEach(function (a) { c.setAttribute(a[0], a[1]); });
+    ring.appendChild(c);
+  }
+  card.style.minHeight = card.offsetHeight + 'px';   /* the hint may be shorter than the text it replaces */
+  card.querySelector('.pinfo').appendChild(hint); card.querySelector('.pchk').appendChild(ring);
+  card.classList.add('ask');
+  _goAsk = { p: p, card: card, hint: hint, ring: ring, at: performance.now(), timer: setTimeout(goAskDrop, 5000) };
   uiSound('option');
 }
 /* Through ksu.spawn, so the page stays alive for the 4-9 s a switch takes; in its own session,
@@ -10891,12 +10909,7 @@ async function go(p) {
   if (r.errno === 0) {
     haptic();
     uiSound('profile');
-    /* One code path for every language.
-     * This branched on ASB_LANG === 'ru': Russian got a translated profile name and
-     * "применён", everyone else got a capitalised key and "applied" - so nine languages
-     * saw English here no matter what their locale file contained. T() already falls
-     * back to English on its own; the special case only prevented the other nine from
-     * ever being used. */
+    /* One code path for every language: T() falls back to English on its own. */
     if (p === 'stock') {
       toast('\u2713 ' + T('t_stock_applied', 'Stock active · ASB policy stopped'), 'warn');
       // A successful Stock transaction invalidates all values sampled under Smart/other ASB
@@ -27401,13 +27414,9 @@ function logReportTips(d, all) {
   }
   if (cost && (+cost.cpu_msh || 0) > 0) {
     /* The unit travels with the number: "{ms} of CPU per hour" reads "1851 ms of ...".
-       fix211: per hour is the wrong ruler - a day that is 87 % screen-on ticks far more
-       often, and the same healthy tick costs more per hour (a BATTERY-profile capture:
-       3627 ms/h over 1203 wakeups/h = 3.0 ms a tick, perfectly normal, yet the sheet
-       said "send the log"). What separates a runaway is the price of ONE wakeup: 3-4 ms
-       across every field capture, on every device. Past 8 ms a tick is doing work it
-       should not - that is the "send the log" case - and an outright spin (10 s of CPU
-       an hour) still trips on the absolute figure alone. */
+       fix211: per hour is the wrong ruler - a screen-on day ticks far more often. What separates
+       a runaway is the price of ONE wakeup: 3-4 ms across every field capture; past 8 ms is the
+       "send the log" case, and an outright spin (10 s of CPU an hour) trips on its own. */
     const ms = logReportT('lr_ms', '{n} ms', { n: String(cost.cpu_msh) });
     const _wk = +cost.wakes_h || 0;
     const _msPerWake = _wk > 0 ? (+cost.cpu_msh || 0) / _wk : 99;
@@ -36269,17 +36278,10 @@ function asbFitPagesNow() {
         root.classList.toggle('asb-fit-c2', t >= 2);
       }
     };
-    /* How far the visible page's content runs past the fit line, in px: positive means the
-     * user has to scroll that much, negative is spare room. Every page is a fixed,
-     * self-scrolling overlay now (home included, fix206) - and a fixed box's scrollHeight
-     * never reads below its own clientHeight, so a page shorter than the screen would
-     * report a full bar's height of overflow it does not have. The content bottom is
-     * measured with the box unclamped (bottom/height auto for one synchronous layout, then
-     * restored). It reads WITHOUT the bottom padding - that padding is the reserved strip
-     * for the floating bar, counting it (fix202 did, through scrollHeight) reports a full
-     * bar's height of overflow on a page that fits exactly.
-     *
-     * Coordinates: rects come back zoomed (--asb-ui-scale), scroll sizes do not. */
+    /* How far the visible page's content runs past the fit line, in px (negative: spare room). A
+     * fixed box's scrollHeight never reads below its clientHeight, so the content bottom is
+     * measured with the box unclamped for one synchronous layout, then restored; without the
+     * bottom padding, which is the strip reserved for the floating bar. */
     const naturalOverflow = function () {
       let el = null;
       if (document.body.classList.contains('zygisk-active')) el = _el('zygiskPage');
