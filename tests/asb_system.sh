@@ -6931,6 +6931,33 @@ P
 echo "PASS stock switch fast: Stock returns after the sysfs restore, the settings follow in an epoch-guarded background pass"
 )
 
+t_bg_trim_level_boot_runtime() (
+# test11 (log of 23.12): the boot pass read a variable nobody set, so "off" and "aggressive" ran
+# as "safe" after every reboot. The REAL function runs over a config file with stubs around it.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/config"; MODDIR="$T"; unset BG_TRIM_LEVEL
+fail() { echo "FAIL bg trim level: $1" >&2; exit 1; }
+sed -n '/^apply_bg_trim_runtime() {/,/^}/p' "$ROOT/service.sh" | sed "s#/data/adb/asb/#$T/#g" > "$T/f.sh"
+grep -q '^}' "$T/f.sh" || fail 'function not found'
+. "$T/f.sh"
+am() { :; }; pm() { :; }
+asb_bg_bucket_restore() { echo restore >> "$T/c"; }
+asb_bg_trim_apply_buckets() { echo buckets >> "$T/c"; }
+asb_bg_trim_apply_memcg() { echo "memcg=$_bg_level" >> "$T/c"; }
+asb_bg_trim_periodic() { echo periodic >> "$T/c"; }
+asb_log() { echo "$*" >> "$T/log"; }
+want() { : > "$T/c"; printf '%s\n' "$1" > "$T/config/governor.conf"; apply_bg_trim_runtime
+  got="$(tr '\n' ' ' < "$T/c")"; [ "$got" = "$2" ] || fail "[$1] ran: $got"; }
+want 'BG_TRIM_LEVEL=off' 'restore '
+want 'BG_TRIM_LEVEL=safe' 'buckets memcg=safe '
+want 'BG_TRIM_LEVEL=aggressive' 'buckets memcg=aggressive periodic '
+want 'BG_TRIM_LEVEL = x' 'buckets memcg=safe '
+want 'other=1' 'buckets memcg=safe '
+echo 'PASS bg trim level: the boot pass follows the setting (off hands the buckets back, aggressive adds the 6 h pass), anything else is safe'
+)
+
 t_stock_profile_contract() (
 # Contract: Stock is an explicit, persistent no-intervention profile. It must never silently
 # become Balanced, restart the native governor, or move the three-button debug support rail.
@@ -7023,7 +7050,7 @@ need "$INSTALL" 'asb_stock_policy.sh'
 # WebUI: shipped markup must not invent a selected Stock card before the stored profile is
 # known. The neutral first frame is replaced by live load with the actual stored profile.
 # Compact spacing retains the support rail's three equal controls.
-need "$UI" "class=\"pbtn pbtn-stock\" data-p=\"stock\" onclick=\"go('stock')\""
+need "$UI" "class=\"pbtn pbtn-stock\" data-p=\"stock\" onclick=\"goAsk('stock')\""
 need "$UI" '<div class="pico" data-tech-icon="stock"></div>'
 need "$UI" 'data-i18n="prof_stock"'
 need "$UI" 'data-i18n="prof_stock_sub"'
@@ -7108,11 +7135,11 @@ require("const previousProfile = _selectedProfile;")
 require('ui(p);')
 require('stockMonitorReset();')
 require('await profilePaintFrame();')
-require("const r = await run('sh ' + MD + '/apply_profile.sh ' + p);")
+require("const r = await goApply(p);")
 require('ui(previousProfile);')
 before('ui(p);', 'await profilePaintFrame();')
-before('await profilePaintFrame();', "const r = await run('sh ' + MD + '/apply_profile.sh ' + p);")
-before("const r = await run('sh ' + MD + '/apply_profile.sh ' + p);", 'ui(previousProfile);')
+before('await profilePaintFrame();', "const r = await goApply(p);")
+before("const r = await goApply(p);", 'ui(previousProfile);')
 # Stock must return from pollLive before it can parse stale governor state or learner data.
 poll = s[s.index('async function pollLive(visible, prefetch) {'):s.index('\nfunction fmtStock', s.index('async function pollLive(visible, prefetch) {')) if '\nfunction fmtStock' in s[s.index('async function pollLive(visible, prefetch) {'):] else len(s)]
 terminal = poll.index("if (_selectedProfile === 'stock') {")
@@ -11801,6 +11828,9 @@ t_debug_log_bundle_runtime() (
   echo 'id=AutoSystemBoost' > "$T/mod/module.prop"
   run() { ASB_DEBUG_SUPPORT_MODDIR="$T/mod" ASB_DEBUG_SUPPORT_STATE_DIR="$T/st" ASB_DEBUG_SUPPORT_DIAG_OUTDIR="$T/logs" \
     ASB_DEBUG_SUPPORT_BUNDLE_DIR="$T/out" sh "$ROOT/runtime/asb_debug_support.sh" "$@"; }
+  # test11: with nothing set, the archive lies beside the logs it was made from, in the ASB folder.
+  grep -q '_bo="${ASB_DEBUG_SUPPORT_BUNDLE_DIR:-$DIAG_OUTDIR}"' "$ROOT/runtime/asb_debug_support.sh" \
+    && grep -q 'DIAG_OUTDIR:-/sdcard/ASB/logs}"' "$ROOT/runtime/asb_debug_support.sh" || fail 'the archive does not go to the ASB folder'
   # Same version and installation timestamp permit an older manual diagnostic.
   printf 'id=AutoSystemBoost\nversion=V66-test27\nversionCode=660\n' > "$T/mod/module.prop"
   touch -d '-10 days' "$T/mod/module.prop"
@@ -12005,7 +12035,7 @@ BROKEN_TAR
   out="$(REAL_TAR="$real_tar" PATH="$T/broken-bin:$PATH" run bundle)"
   printf '%s\n' "$out" | grep -qx 'error=bundle_failed' || fail "a corrupt archive was accepted: $out"
   [ ! -f "$T/st/bundle.last" ] || fail 'a broken archive was recorded as reusable'
-  echo 'PASS debug log bundle: newest asbdiag and infinite log packed into Download, partial files skipped, empty folder refused, old dumps ignored, running capture first, oversize trimmed'
+  echo 'PASS debug log bundle: newest asbdiag and infinite log packed into the ASB folder, partial files skipped, empty folder refused, old dumps ignored, running capture first, oversize trimmed'
 )
 
 t_mksh_flock_runtime() (

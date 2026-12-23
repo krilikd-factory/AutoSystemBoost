@@ -13562,7 +13562,7 @@ cat > "$T/mod/runtime/asb_wakelock_watch.sh" <<'X'
 echo "$*" >> "$NF_ST/wlcalls"
 X
 printf 'org.telegram.messenger 10234\ncom.whatsapp 10300\n' > "$T/st/pkgs"
-printf 'org.telegram.messenger|RUN_ANY_IN_BACKGROUND|ignore|default\norg.telegram.messenger|WAKE_LOCK|default|ignore\norg.telegram.messenger|POST_NOTIFICATION|ignore|default\n' > "$T/st/ops"
+printf 'org.telegram.messenger|RUN_ANY_IN_BACKGROUND|ignore|default\norg.telegram.messenger|WAKE_LOCK|default|ignore\norg.telegram.messenger|POST_NOTIFICATION|ignore|default\norg.telegram.messenger|USE_FULL_SCREEN_INTENT|ignore|default\n' > "$T/st/ops"
 printf 'system,com.google.android.gms,10120\nuser,com.whatsapp,10300\n' > "$T/st/wl"
 printf '10234\n' > "$T/st/deny"; : > "$T/st/allow"; echo enabled > "$T/st/saver"; echo 0 > "$T/st/lowpower"
 printf 'com.whatsapp\n' > "$T/d/doze_whitelist_keep"
@@ -13628,11 +13628,19 @@ out="$(run apps)"
 printf '%s\n' "$out" | grep -x 'A org.telegram.messenger' >/dev/null && printf '%s\n' "$out" | grep -x 'A com.whatsapp' >/dev/null || fail "apps: $out"
 out="$(run set org.telegram.messenger com.whatsapp 'bad;pkg' com.not.installed)"
 printf '%s\n' "$out" | grep -x 'result=ok' >/dev/null && printf '%s\n' "$out" | grep -x 'selected=2' >/dev/null || fail "set: $out"
-printf '%s\n' "$out" | grep -x 'row|org.telegram.messenger|0|user|allow|default|allow|ignore|20|ok|-|na' >/dev/null || fail "telegram not fixed (rare bucket must be lifted): $out"
+printf '%s\n' "$out" | grep -x 'row|org.telegram.messenger|0|user|allow|default|allow|ignore|20|ok|-|na|allow' >/dev/null || fail "telegram not fixed (rare bucket must be lifted): $out"
 echo 45 > "$T/st/bucket.com.whatsapp.probe"
 printf '%s\n' "$out" | grep '^row|com.whatsapp|1|user|' >/dev/null || fail "whatsapp: $out"
 grep -qx 'user,org.telegram.messenger,10234' "$T/st/wl" || fail "no Doze exemption"
 [ "$(mode org.telegram.messenger RUN_ANY_IN_BACKGROUND)" = allow/default ] || fail "background restriction kept: $(mode org.telegram.messenger RUN_ANY_IN_BACKGROUND)"
+[ "$(mode org.telegram.messenger USE_FULL_SCREEN_INTENT)" = allow/default ] || fail "calls still cannot open full screen: $(mode org.telegram.messenger USE_FULL_SCREEN_INTENT)"
+[ -z "$(mode com.whatsapp USE_FULL_SCREEN_INTENT)" ] || fail "an app that was not switched off must be left alone"
+# A record made before test11 has no such fields: the first pass adds what was there.
+cp "$T/d/notif_fix" "$T/led"; cp "$T/st/ops" "$T/ops.k"; cut -d'|' -f1-14 "$T/led" > "$T/d/notif_fix"
+awk -F'|' -v OFS='|' '$2 == "USE_FULL_SCREEN_INTENT" { $3 = "deny" } { print }' "$T/ops.k" > "$T/st/ops"; run reapply
+[ "$(awk -F'|' '$1 == "org.telegram.messenger" { print $15 "/" $16 }' "$T/d/notif_fix")" = deny/default ] || fail "an older record did not keep the call mode: $(cat "$T/d/notif_fix")"
+[ "$(mode org.telegram.messenger USE_FULL_SCREEN_INTENT)" = allow/default ] || fail "an older record is not repaired"
+cp "$T/led" "$T/d/notif_fix"; cp "$T/ops.k" "$T/st/ops"
 [ "$(mode org.telegram.messenger WAKE_LOCK)" = default/allow ] || fail "uid WAKE_LOCK ignore kept: $(mode org.telegram.messenger WAKE_LOCK)"
 [ "$(mode org.telegram.messenger POST_NOTIFICATION)" = ignore/default ] || fail "the notification permission is the owner's: it must be reported, never changed"
 grep -qx 10234 "$T/st/deny" && fail "background data still denied"
@@ -13642,8 +13650,8 @@ grep -qx 'manual-set org.telegram.messenger restore' "$T/st/wlcalls" || fail "AS
 grep -q 'bad;pkg\|com.not.installed' "$T/d/notif_fix" && fail "invalid package recorded"
 mkdir -p "$T/zrun"; printf 'L\torg.telegram.messenger\t7\t2\t1\t3\n' > "$T/zrun/state.arm64-v8a.tsv"; printf 'L\torg.telegram.messenger\t2\t0\t0\t1\n' > "$T/zrun/state.armeabi-v7a.tsv"
 out="$(ASB_ZYGISK_RUN_DIR="$T/zrun" run status)"
-printf '%s\n' "$out" | grep '^row|org.telegram.messenger|0|.*|9|na$' >/dev/null || fail "Zygisk screen-off starts not joined: $(printf '%s\n' "$out" | grep telegram)"
-printf '%s\n' "$out" | grep -q '^row|com.whatsapp|.*|-|na$' || fail "an app without ledger rows must read '-'"
+printf '%s\n' "$out" | grep '^row|org.telegram.messenger|0|.*|9|na|allow$' >/dev/null || fail "Zygisk screen-off starts not joined: $(printf '%s\n' "$out" | grep telegram)"
+printf '%s\n' "$out" | grep -q '^row|com.whatsapp|.*|-|na|default$' || fail "an app without ledger rows must read '-'"
 printf '%s\n' "$out" | grep -qx 'findings=gms_strict doze_aggressive athena_on data_saver' || fail "findings: $(printf '%s\n' "$out" | grep findings)"
 printf '%s\n' "$out" | grep -x 'selected=2' >/dev/null || fail "status count: $out"
 printf 'org.telegram.messenger|RUN_ANY_IN_BACKGROUND|ignore|default\n' >> "$T/st/ops.x"
@@ -13654,6 +13662,7 @@ run reapply
 out="$(run set com.whatsapp)"
 printf '%s\n' "$out" | grep -x 'selected=1' >/dev/null || fail "untick: $out"
 [ "$(mode org.telegram.messenger RUN_ANY_IN_BACKGROUND)" = ignore/default ] || fail "background mode not restored: $(mode org.telegram.messenger RUN_ANY_IN_BACKGROUND)"
+[ "$(mode org.telegram.messenger USE_FULL_SCREEN_INTENT)" = ignore/default ] || fail "the call mode was not given back: $(mode org.telegram.messenger USE_FULL_SCREEN_INTENT)"
 [ "$(mode org.telegram.messenger WAKE_LOCK)" = default/ignore ] || fail "uid WAKE_LOCK not restored: $(mode org.telegram.messenger WAKE_LOCK)"
 grep -q '^user,org.telegram.messenger,' "$T/st/wl" && fail "the Doze exemption ASB gave was not withdrawn"
 grep -qx 10234 "$T/st/deny" || fail "background data denial not restored"
@@ -17504,7 +17513,7 @@ run() { PATH="$T/bin:$PATH" NF_ST="$T/st" MODDIR="$T/mod" ASB_NF_DIR="$T/d" sh "
 out="$(run set org.telegram.messenger com.whatsapp)"
 printf '%s\n' "$out" | grep -qx 'result=ok' || fail "set: $out"
 [ "$(cat "$T/st/nfz")" = 'com.whatsapp,com.oplus.ota,org.telegram.messenger' ] || fail "list after set: $(cat "$T/st/nfz")"
-printf '%s\n' "$out" | grep -q '^row|org.telegram.messenger|1|.*|yes$' || fail "row: $out"
+printf '%s\n' "$out" | grep -q '^row|org.telegram.messenger|1|.*|yes|default$' || fail "row: $out"
 [ "$(awk -F'|' '$1 == "org.telegram.messenger" { print $14 }' "$T/d/notif_fix")" = 1 ] || fail 'ASB-added flag'
 [ "$(awk -F'|' '$1 == "com.whatsapp" { print $14 }' "$T/d/notif_fix")" = 0 ] || fail 'owner entry flagged as ASB'
 grep -q '^user,org.telegram.messenger,' "$T/st/wl" || fail 'Doze exemption missing'
@@ -17512,7 +17521,7 @@ out="$(run status)"
 printf '%s\n' "$out" | grep -q 'findings=.*athena_nofrozen' || fail "finding: $out"
 # Athena drops the entry: status says so, the boot reapply puts it back.
 printf 'com.whatsapp,com.oplus.ota' > "$T/st/nfz"
-run status | grep -q '^row|org.telegram.messenger|0|.*|no$' || fail 'dropped entry not reported'
+run status | grep -q '^row|org.telegram.messenger|0|.*|no|default$' || fail 'dropped entry not reported'
 run reapply
 tr ',' '\n' < "$T/st/nfz" | grep -qx org.telegram.messenger || fail 'reapply did not put it back'
 # Untick: only what ASB added goes; the owner's own entries stay.
@@ -17526,7 +17535,7 @@ run restore-all; [ ! -e "$T/st/nfz" ] || fail "empty list left: '$(cat "$T/st/nf
 rm -f "$T/st/athena"; printf 'x' > "$T/st/nfz"
 out="$(run set org.telegram.messenger)"
 [ "$(cat "$T/st/nfz")" = x ] || fail 'written without Athena'
-printf '%s\n' "$out" | grep -q '^row|org.telegram.messenger|1|.*|na$' || fail "na row: $out"
+printf '%s\n' "$out" | grep -q '^row|org.telegram.messenger|1|.*|na|default$' || fail "na row: $out"
 run status | grep -q 'findings=.*athena_on' || fail 'athena_on finding without Athena'
 # A record from before L5 (13 fields) restores without touching the list.
 run restore-all; : > "$T/st/athena"; printf 'org.telegram.messenger' > "$T/st/nfz"
@@ -22943,7 +22952,12 @@ for name in ('X1_SETS', 'S4_SETS'):
 comment = ''.join(re.findall(r'/\*.*?\*/', blk, re.S))
 GOALS = ('battery', 'smooth', 'games', 'sound', 'night', 'care', 'online', 'video', 'swift', 'geek', 'balance', 'stock')
 assert re.findall(r'(?m)^  (\w+): \{ icon:', blk[blk.index('const X1_SETS = {'):blk.index('const S4_SETS = {')]) == list(GOALS), 'goal presets or their order changed'
-for pid in GOALS + ('more', 'fast'):
+# test11: the reasons for the goals live in the README, the comment points there.
+doc = (root / 'docs/README.advanced.md').read_text(encoding='utf-8')
+assert 'docs/README.advanced.md, "Goal presets"' in comment, 'the comment lost the way to the reasons'
+for pid in GOALS:
+    assert re.search(r'(?m)^  - `%s`: \S' % pid, doc), 'no reason for ' + pid
+for pid in ('more', 'fast'):
     assert re.search(r'\* %s: ' % pid, comment), 'no reason for ' + pid
 langs = sorted((root / 'webroot/i18n').glob('*.json')); assert len(langs) == 13
 keys = set(re.findall(r"\bT\('([a-z0-9_]+)'\s*[,)]", blk)) | set(re.findall(r"\bbfxT\('([a-z0-9_]+)'\s*[,)]", blk))

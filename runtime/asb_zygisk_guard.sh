@@ -69,7 +69,7 @@ _protected() {
     *truecaller*|*callerid*|*callblock*|*vpn*|*wireguard*|*.clock*|*alarm*|*maps*|*navi*|*waze*|\
     org.telegram.*|org.thunderdog.*|com.whatsapp*|org.thoughtcrime.securesms|im.vector.*|\
     com.viber.*|com.discord|com.Slack|com.microsoft.teams*|com.skype.*|jp.naver.line.*|\
-    com.facebook.orca|com.instagram.android|com.kakao.talk|com.tencent.mm|com.wire|ch.threema.*|\
+    com.facebook.orca|com.instagram.android|com.kakao.talk|com.tencent.mm|com.wire|ch.threema.*|ru.oneme.*|\
     com.google.android.gm|com.microsoft.office.outlook|*.mail*|*.email*|com.zoom.*|us.zoom.*)
       return 0 ;;
   esac

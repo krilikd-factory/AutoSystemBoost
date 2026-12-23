@@ -1311,7 +1311,8 @@ lk_emit_mobile_traffic_context() {
   #
   # Names come from the same dump where available. A bare uid= means the package map in
   # that dump did not cover it - "pm list packages --uid N" resolves it in one command.
-  _ns_file="$LK_OUT_DIR/netstats_uid_latest.txt"
+  _ns_file="$LK_OUT_DIR/netstats_uid_end.txt"
+  [ -s "$_ns_file" ] && [ ! "$LK_OUT_DIR/netstats_uid_latest.txt" -nt "$_ns_file" ] || _ns_file="$LK_OUT_DIR/netstats_uid_latest.txt"
   [ -s "$_ns_file" ] || _ns_file="$LK_OUT_DIR/netstats_uid_start.txt"
   if [ -s "$_ns_file" ] && [ -s "$LK_OUT_DIR/phase_ledger.tsv" ]; then
     echo "===== SCREEN-OFF TRAFFIC BY APP ====="
@@ -2773,7 +2774,6 @@ lk_finalize() {
     lk_stage() { :; }
     LK_SUBTAG=.a
     lk_snapshot_state "after"
-    lk_netstats_uid_capture "end"
     lk_oem_ram_expand_probe "end"
     lk_finalize_mark state_done
   ) &
@@ -2783,6 +2783,9 @@ lk_finalize() {
     LK_SUBTAG=.b
     lk_bt_reconnect_snapshot "end"
     lk_zygisk_snapshot latest
+    # In this group the report waits for: a morning stop has only the start dump otherwise, and
+    # the report could not name the app behind the night's traffic (23.12).
+    lk_netstats_uid_capture "end"
     command -v lk_stack_snapshot >/dev/null 2>&1 && { lk_codec_observe "$(date +%s)"; lk_kstate_tick "$(date +%s)"; lk_stack_snapshot end; }
     lk_finalize_mark stack_done
   ) &

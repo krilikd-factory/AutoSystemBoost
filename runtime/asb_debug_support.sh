@@ -1289,7 +1289,7 @@ bundle_id_new() {
 }
 
 bundle_logs() {
-  _bo="${ASB_DEBUG_SUPPORT_BUNDLE_DIR:-/sdcard/Download}"
+  _bo="${ASB_DEBUG_SUPPORT_BUNDLE_DIR:-$DIAG_OUTDIR}"
   _d="$(bundle_current_diag 2>/dev/null || true)"
   _l="$(bundle_log_dir 2>/dev/null || true)"
   _r="$(bundle_newest 'asb_report_*.txt' f 259200 2>/dev/null || true)"

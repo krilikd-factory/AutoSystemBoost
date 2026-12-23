@@ -2266,7 +2266,12 @@ asb_bg_trim_reclaim_once() {
 }
 
 apply_bg_trim_runtime() {
-  local _bg_level="${BG_TRIM_LEVEL:-safe}"
+  # The level the user chose, read from the file: nothing in this script ever set the variable,
+  # so every boot ran as "safe" and both "off" and "aggressive" were ignored (log of 23.12).
+  local _bg_level
+  _bg_level="$(grep -E '^[[:space:]]*BG_TRIM_LEVEL=' "$MODDIR/config/governor.conf" 2>/dev/null \
+    | head -1 | sed 's/^[^=]*=//; s/#.*//' | tr -d ' \r')"
+  case "$_bg_level" in off|safe|aggressive) : ;; *) _bg_level=safe ;; esac
 
   # off means do nothing at all.
   #

@@ -408,16 +408,21 @@ html.asb-hidden *, html.asb-hidden *::before, html.asb-hidden *::after {
   animation-play-state: paused !important;
 }
 
-/* dev66/buildfix3: calm never changes any visible header animation clock. The dev61 ticker
- * made the UFO and status dots judder, while the remaining calm rule still removed the
- * wordmark sweep after exactly ten seconds. The Smart card's decorative glow now pauses
- * directly through CSS; there is no Web Animations ticker. All header loops remain on the
- * native CSS clock and are paused only by closed-page, reduced-effects and reduced-motion rules. */
-/* buildfix42: the Smart halo no longer calms either. Paused at ten idle seconds it stood
- * still on Home as a half-lit ring, which read as a frozen, broken profile icon. The header
- * keeps producing frames while Home is visible anyway, so the halo's own rotation is one
- * small composited layer; it still stops off-screen and for reduced motion. */
+/* Behind an open window the page is blurred anyway: its loops stand still, so the window's own
+ * blur is not computed again for every frame. The clocks go on when it closes. The class comes from
+ * asbWinMark: a :has() here made every change of the page 4 times dearer to lay out. */
+html:root:root:root body.asb-win .page .logo-sphere-a,
+html:root:root:root body.asb-win .page .logo-sphere-b,
+html:root:root:root body.asb-win .page .logo-inner,
+html:root:root:root body.asb-win .page .ai-glow,
+html:root:root:root body.asb-win .page .dot,
+html:root:root:root body.asb-win .page .zygisk-header-dot,
+html:root:root:root body.asb-win .page .dot::after,
+html:root:root:root body.asb-win .page .zygisk-header-dot::after { animation-play-state: paused !important; }
 
+/* dev66/buildfix3: calm never changes any visible header animation clock: a ticker made the UFO
+ * judder, and a stopped halo (buildfix42) read as a broken profile icon. Header loops stop only
+ * for a closed page, an open window, reduced effects and reduced motion. */
 /* dev61: the GPU tile's clock, small beside the busy share. */
 .live-cell-value .lv-sub { font-size: 11px; font-weight: 600; letter-spacing: 0; margin-left: 5px; opacity: .62;
   -webkit-text-fill-color: currentColor; }
@@ -1072,6 +1077,10 @@ html[dir="rtl"][data-asb-glass="1"] .theme-toggle::before { transform: translate
   z-index: 1;
 }
 
+.pbtn.ask .pchk { display: none; }
+.pask { flex: 0 0 auto; position: relative; z-index: 2; min-height: 38px; max-width: 44%; padding: 0 16px; border-radius: 19px;
+  font: 700 13px/1.15 var(--sans); color: var(--c); background: var(--cg); border: 1.5px solid var(--c); animation: asbRowIn .16s ease-out; }
+html[data-asb-theme="light"] .pask { color: color-mix(in srgb, var(--c) 62%, #0c1c16); }
 .pbtn.ld .pload { display: block; }
 .pbtn.ld .pchk  { display: none; }
 /* Stock is committed visually before its terminal restore transaction begins. Keep its
@@ -6391,15 +6400,10 @@ html[data-asb-font="device"] body { font-variant-numeric: tabular-nums; }
 html[data-asb-font="device"] .sec-label { letter-spacing: 2.4px; }
 
 /* ── fix202: fit without scrolling, the shrink direction ─────────────────────────────
- * asbFitPages always GREW the cards into free space (fix168) but on a short or dense
- * screen it hit its floors and the page had to scroll - the "cut off, doesn't scroll
- * down" reports. The missing half is compaction: when the page the user is looking at
- * measures taller than its viewport, asbFitPages raises asb-fit-c1, then asb-fit-c2 on
- * <html>, and these rules take the height back out of the chrome (top gap, logo,
- * wordmark, capsule row), the cards and the Monitor cells. Two tiers, applied only while
- * the page actually overflows - with room to spare they come off again (a trial fit with
- * a small margin, so the layout cannot flip-flop at a boundary). If even tier 2
- * overflows, the fix201 scroll remains as the fallback: nothing is ever clipped away. */
+ * When the visible page measures taller than its viewport, asbFitPages raises asb-fit-c1, then
+ * asb-fit-c2 on <html>, and these rules take the height back out of the chrome, the cards and the
+ * Monitor cells. With room to spare they come off again (a trial fit with a small margin, so the
+ * layout cannot flip-flop). If tier 2 still overflows, the page scrolls: nothing is clipped. */
 html.asb-fit-c1 { --page-top: clamp(30px, 5vh, 48px); }
 html.asb-fit-c1 .logo-c { --k: .4186; margin-top: 0; margin-bottom: 6px; }
 html.asb-fit-c1 .app-name { font-size: 23px; margin-bottom: 4px; }
@@ -6511,8 +6515,7 @@ html:root[data-asb-glass="1"] #zygiskPage {
   background:var(--glass-canvas-image) !important;
 }
 html:root[data-asb-glass="1"] .status-bar-scrim {
-  background:var(--glass-scrim);
-  -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px);
+  background:var(--glass-scrim); -webkit-backdrop-filter:none; backdrop-filter:none;
 }
 html:root[data-asb-glass="1"] .hdr-cap,
 html:root[data-asb-glass="1"] .theme-toggle,
@@ -6549,7 +6552,9 @@ html:root[data-asb-glass="1"] .live-info-hist {
   background:var(--glass-wash),var(--glass-surface) !important;
   border-color:var(--glass-edge) !important;
   box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-highlight),inset 0 -1px 0 var(--glass-underlight),inset 0 0 0 1px rgba(255,255,255,.025) !important;
-  -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
+  /* In-flow cards lie on the plain canvas: a live blur there changes no visible pixel, and
+   * WebView redrew all of them for every frame of the header loop (test11). */
+  -webkit-backdrop-filter:none; backdrop-filter:none;
 }
 /* Floating surfaces must remain legible over scrolling content; inline cards need less
  * density. These rules change material only, never the measured header/dock geometry. */
@@ -6598,7 +6603,6 @@ html:root[data-asb-glass="1"] .theme-toggle,
 html:root[data-asb-glass="1"] .status-row {
   background:var(--glass-wash),var(--glass-surface-quiet) !important;
   box-shadow:var(--cap-shadow) !important;
-  -webkit-backdrop-filter:blur(20px) saturate(1.24); backdrop-filter:blur(20px) saturate(1.24);
 }
 html:root[data-asb-glass="1"] .log-menu { border-radius:20px; }
 /* #zygiskPage .lgr-note used to reset all padding after .dev-evidence had created
@@ -7214,7 +7218,6 @@ html:root[data-asb-glass="1"] .evo-mode .evo-pg-btn.evo-mode-opt[aria-checked="t
 html:root[data-asb-glass="1"] #cfgActionsRow .cfg-backup.cfg-evolution-btn {
   background: linear-gradient(135deg, var(--evolution-tint-strong), rgba(255,255,255,.03) 64%), var(--glass-wash), var(--glass-surface) !important;
   border-color: var(--evolution-rim) !important;
-  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
 }
 html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.stop { color: #8a1c12; }
 html:root[data-asb-glass="1"][data-asb-theme="light"] .evo-pg-btn.armed { color: #7a4100; border-color: rgba(138,75,0,.55) !important; }
@@ -7825,7 +7828,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
   </div>
   <div class="profiles">
 
-    <div class="pbtn pbtn-smart" data-p="smart" onclick="go('smart')" role="button" tabindex="0" onkeydown="profileCardKey(event,'smart')">
+    <div class="pbtn pbtn-smart" data-p="smart" onclick="goAsk('smart')" role="button" tabindex="0" onkeydown="profileCardKey(event,'smart')">
       <div class="pico pico-smart">
         <div class="ai-glow"></div>
         <span class="tech-icon-slot" data-tech-icon="smart"></span>
@@ -7839,7 +7842,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="pchk"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div>
     </div>
 
-    <div class="pbtn" data-p="performance" onclick="go('performance')" role="button" tabindex="0" onkeydown="profileCardKey(event,'performance')">
+    <div class="pbtn" data-p="performance" onclick="goAsk('performance')" role="button" tabindex="0" onkeydown="profileCardKey(event,'performance')">
       <div class="pico" data-tech-icon="performance"></div>
       <div class="pinfo">
         <div class="pname" data-i18n="prof_performance">Performance</div>
@@ -7851,7 +7854,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
     </div>
 
 
-    <div class="pbtn" data-p="balanced" onclick="go('balanced')" role="button" tabindex="0" onkeydown="profileCardKey(event,'balanced')">
+    <div class="pbtn" data-p="balanced" onclick="goAsk('balanced')" role="button" tabindex="0" onkeydown="profileCardKey(event,'balanced')">
       <div class="pico" data-tech-icon="balanced"></div>
       <div class="pinfo">
         <div class="pname" data-i18n="prof_balanced">Balanced</div>
@@ -7862,7 +7865,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="pchk"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div>
     </div>
 
-    <div class="pbtn" data-p="battery" onclick="go('battery')" role="button" tabindex="0" onkeydown="profileCardKey(event,'battery')">
+    <div class="pbtn" data-p="battery" onclick="goAsk('battery')" role="button" tabindex="0" onkeydown="profileCardKey(event,'battery')">
       <div class="pico" data-tech-icon="battery"></div>
       <div class="pinfo">
         <div class="pname" data-i18n="prof_battery">Battery</div>
@@ -7873,7 +7876,7 @@ html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
       <div class="pchk"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div>
     </div>
 
-    <div class="pbtn pbtn-stock" data-p="stock" onclick="go('stock')">
+    <div class="pbtn pbtn-stock" data-p="stock" onclick="goAsk('stock')" role="button" tabindex="0" onkeydown="profileCardKey(event,'stock')">
       <div class="pico" data-tech-icon="stock"></div>
       <div class="pinfo">
         <div class="pname" data-i18n="prof_stock">Stock</div>
@@ -10217,7 +10220,7 @@ async function asbDebugStopFullDay() {
 
 /* Logs for the developer leave the phone only by the user's own hand: the module carries no
  * token, so it packs the newest asbdiag from the installed build (or a fresh one), the newest
- * infinite-log folder and report into Download, then opens the group's Bugs topic, where the
+ * infinite-log folder and report into ASB/logs, then opens the group's Bugs topic, where the
  * user attaches the archive. A bot collects archives from Bugs and General for analysis. */
 const ASB_BUGS_URL = 'https://t.me/KRILIKD/3';
 let _asbSendArmed = 0;
@@ -10496,7 +10499,8 @@ let switching = false;
 const _profileDetails = { profile:'', data:null, effective:null, state:null, auth:null, filter:'all', noteOpen:false, request:0, disclosures:Object.create(null), opener:null };
 function profileCardKey(e, p) {
   if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
-  e.preventDefault(); go(p);
+  if (e.target && /\bpask\b/.test(e.target.className || '')) return;
+  e.preventDefault(); goAsk(p);
 }
 function profileDetailsNode(tag, cls, text) {
   const n = document.createElement(tag); if (cls) n.className = cls;
@@ -10827,6 +10831,36 @@ function profileDetailsPaint() {
   ledgerBox._section.id = 'profileDetailsLedger';
 }
 
+/* A profile changes only by a second, separate button: the tap on a card puts "Turn on" in place
+ * of its mark for 6 s; the same card again, another card or time takes it back. */
+let _goAsk = null;
+function goAskDrop() {
+  const a = _goAsk; if (!a) return;
+  _goAsk = null; clearTimeout(a.timer); a.b.remove(); a.card.classList.remove('ask');
+}
+function goAsk(p) {
+  const card = document.querySelector('[data-p="' + p + '"]'), had = _goAsk && _goAsk.p;
+  goAskDrop();
+  if (!card || switching || had === p) return;
+  if (card.classList.contains('on')) { go(p); return; }
+  if (homeSnapBlocked()) return;
+  const b = document.createElement('button'), at = performance.now();
+  b.type = 'button'; b.className = 'pask'; b.textContent = T('inf_aa_on', 'Turn on');
+  b.setAttribute('aria-label', b.textContent + ': ' + T('prof_' + p, p));
+  /* The second half of a double tap is not a confirmation. */
+  b.onclick = function (e) { e.stopPropagation(); if (performance.now() - at < 350) return; goAskDrop(); go(p); };
+  card.classList.add('ask'); card.appendChild(b);
+  _goAsk = { p: p, card: card, b: b, timer: setTimeout(goAskDrop, 6000) };
+  uiSound('option');
+}
+/* Through ksu.spawn, so the page stays alive for the 4-9 s a switch takes; in its own session,
+ * so closing the manager in the middle does not cut the switch short. */
+function goApply(p) {
+  const s = 'sh ' + MD + '/apply_profile.sh ' + p;
+  run.wgen = (run.wgen || 0) + 1;
+  return runAsync('if command -v setsid >/dev/null 2>&1; then setsid ' + s + ' </dev/null >/dev/null 2>&1 & wait $!; else ' + s + '; fi',
+    { deadline: 180000, tag: 'apply_profile_' + p });
+}
 async function go(p) {
   const btn = document.querySelector('[data-p="' + p + '"]');
   /* test64 (owner): the active Smart card opens Smart's sheet, like the SMART pill in the header. */
@@ -10850,7 +10884,8 @@ async function go(p) {
   // Do not enter the synchronous root bridge in the same event turn as ui(p). On slower
   // WebViews the bridge wins that race and the Stock card appears unchanged until restore ends.
   await profilePaintFrame();
-  const r = await run('sh ' + MD + '/apply_profile.sh ' + p);
+  const r = await goApply(p);
+  run.wgen++;
   document.querySelectorAll('.pbtn').forEach(b => b.classList.remove('ld'));
   if (p === 'stock') stockRestoreToastClose();
   if (r.errno === 0) {
@@ -11410,6 +11445,10 @@ function navSyncSoon() {
   if (_nav.queued) return;
   _nav.queued = true;
   Promise.resolve().then(function () { _nav.queued = false; navSync(); });
+}
+function asbWinMark() {
+  const b = document.body, on = !!b.querySelector(':scope > :is(.cfg-profile-modal,.cfg-reset-modal,.cfg-modal,.cfg-fm):not([hidden])');
+  if (on !== b.classList.contains('asb-win')) b.classList.toggle('asb-win', on);
 }
 function navBackAction() {
   const o = navOverlaysOpen();
@@ -13479,8 +13518,9 @@ window.addEventListener('popstate', function (e) {
 });
 (function navWatch() {
   try {
-    const mo = new MutationObserver(navSyncSoon);
+    const mo = new MutationObserver(function () { navSyncSoon(); asbWinMark(); });
     mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'hidden'], subtree: true });
+    new MutationObserver(asbWinMark).observe(document.body, { childList: true });   /* windows built already open */
   } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
 })();
 document.addEventListener('keydown', (e) => {
@@ -14141,30 +14181,8 @@ async function pdnsExclude() {
  * and the app card. A preset only sets existing ASB settings, one by one, through cfgSet (the
  * normal save path with its own apply and read-back); runtime/asb_goal_presets.sh remembers
  * "value before -> value set" so one button gives it back. No timer, no polling. */
-/* X1. Why each value (docs/README.advanced.md, "Goal presets"):
- * battery: Smart leans to battery, the prime lift rests, Wi-Fi sleeps with the screen off, Doze
- *   "moderate" (strict levels can delay messages), light GPS/Google trims, LTPO at rest, LTE with
- *   the screen off, Auto Battery on. Left out: strict trims, freezing Google services, a CPU cap.
- * smooth: the Smooth animation preset, Smart leans to responsiveness, MGLRU with one second of
- *   protection for the apps just used, LTPO peak on touch, the media guard off.
- * games: game cooling and the game guard step back, no CPU ceiling, heat stays on Smart (vendor
- *   thermal protection always stays), Wi-Fi power save Live, charging pauses in games.
- * sound: LDAC at its best quality and rate, the high-quality resampler, true-peak and DC guards.
- * night: Doze "night", the quiet night window with charging, LTE and Wi-Fi sleep with the screen
- *   off, GPS trimmed; nothing that delays alarms.
- * care: night charging with the 80 percent limit at night and the heat pause; slower wear, the
- *   battery is still full by the alarm.
- * online: Wi-Fi power save Live (Off where not offered), smart TX queue, MTU probing, leave a weak
- *   Wi-Fi, per-network settings, RPS on all cores; steadier calls and streams.
- * video: LTPO matches the video rate, the media guard holds the GPU, the high-quality resampler
- *   and the true-peak limiter.
- * swift: 0.5x animations, no blur, LTPO peak on touch, the prime lift; snappier, a bit more power.
- * geek: everything at its maximum for those who want it: Smart fully on speed, the vendor CPU
- *   ceiling always lifted, no ASB caps or game cooling, 0.5x animations, touch rate extreme
- *   (experimental, skipped where the probe failed), best audio and network. Vendor thermal
- *   protection always stays; costs battery and warmth.
- * balance: every key the presets touch back to ASB's default.
- * stock: every row of the Changed page back to its stock value (X3). */
+/* X1. Why each value: docs/README.advanced.md, "Goal presets". Vendor thermal protection always
+ * stays; nothing here delays alarms. balance puts every key the presets touch back to its default. */
 const X1_SETS = {
   battery: { icon:'battery', v:[['smart_goal','50'], ['heavy_prime_escape','0'], ['smart_media_guard','1'], ['cpu_vendor_unlock','off'],
     ['wifi_powersave','screen_off'], ['wifi_scan_throttle','1'], ['doze_level','moderate'], ['gnss_trim','1'], ['gms_trim','lite'],
@@ -15925,7 +15943,7 @@ function cfgRenderCallsHint(list) {
   list.appendChild(card);
   cfgInfLater('calls', async function () {
     let o = '';
-    try { o = ((await run('sh ' + MD + '/runtime/asb_calls_2g.sh status')) || {}).stdout || ''; } catch (e) { return; }
+    try { o = ((await runAsync('sh ' + MD + '/runtime/asb_calls_2g.sh status')) || {}).stdout || ''; } catch (e) { return; }
     const blocked = (o.match(/^slot-?\d+=blocked/mg) || []).length;
     const on = /^enabled=1$/m.test(o);
     const c = _el('callsHintCard'), t = _el('callsHintText');
@@ -18838,7 +18856,7 @@ async function soterFixRun() {
   btn.disabled = true; if (_el('soterRefresh')) _el('soterRefresh').disabled = true;
   const chip = _el('soterChip'); if (chip) { chip.className = 'bfx-chip is-run'; chip.textContent = T('soter_running', 'Repairing…'); }
   let r = null;
-  try { r = await run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' guide'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  try { r = await runAsync('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' guide'); } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
   _soterBusy = false;
   if (seq !== _soterSeq || !_el('soterCard')) return;
   const m = /^soter\|guide\|state=([a-z_]+)/m.exec(r && r.stdout != null ? String(r.stdout) : ''), state = m ? m[1] : 'lock_error';
@@ -25414,7 +25432,7 @@ const DOZE_MESSENGERS = [
   'com.facebook.orca', 'com.facebook.mlite', 'com.instagram.android', 'com.snapchat.android',
   'com.discord', 'com.skype', 'com.microsoft.teams', 'com.slack', 'com.google.android.apps.messaging',
   'com.google.android.talk', 'com.tencent.mm', 'jp.naver.line.android', 'com.kakao.talk',
-  'com.imo.android.imoim', 'com.zhiliaoapp.musically', 'ru.ok.messages', 'com.vkontakte.android',
+  'com.imo.android.imoim', 'com.zhiliaoapp.musically', 'ru.ok.messages', 'com.vkontakte.android', 'ru.oneme.app',
   'com.icq.mobile.client', 'im.vector.app', 'chat.rocket.android', 'com.wire',
   'ch.threema.app', 'org.briarproject.briar.android', 'com.sgiggle.production',
   'com.bbm', 'com.hike.chat.stickers', 'com.tencent.mobileqq', 'com.linkedin.android',
@@ -25752,7 +25770,7 @@ function nfParse(out) {
     const f = ln.split('|');
     if (f[0] === 'row' && f.length >= 10 && dozePkgOk(f[1]))
       d.rows[f[1]] = { ok: f[2] === '1', doze: f[3], ra: f[4], rb: f[5], wk: f[6], post: f[7], bucket: f[8], bg: f[9],
-        zoff: /^\d+$/.test(f[10] || '') ? parseInt(f[10], 10) : -1, nfz: f[11] || 'na' };
+        zoff: /^\d+$/.test(f[10] || '') ? parseInt(f[10], 10) : -1, nfz: f[11] || 'na', fsi: f[12] || '' };
   });
   return d;
 }
@@ -25771,6 +25789,7 @@ function nfRowProblems(r) {
   if (/^(40|45|rare|restricted)$/.test(String(r.bucket || ''))) out.push(T('nf_part_bucket', 'Android keeps it in a rare-use standby bucket'));
   /* Plan 4 L5: Athena present and the app not on its no_frozen list (Athena can drop entries). */
   if (r.nfz === 'no') out.push(T('nf_part_frozen', 'not on Athena’s no-freeze list'));
+  if (/^(ignore|deny|errored)$/.test(r.fsi)) out.push(T('nf_part_fsi', 'calls cannot open full screen'));
   return out;
 }
 function nfLedgerLoad(r) {
@@ -27400,7 +27419,7 @@ function logReportTips(d, all) {
   const lteIdle = logReportLteIdle(s);
   if (lteIdle) tips.push({ ic: 'warn', key: 'lr_tip_lte_idle', vars: lteIdle });
   const radioT = s.radio || null;
-  if (radioT && (+radioT.mib || 0) >= 256 && d.rapps && d.rapps.length) {
+  if (radioT && ((+radioT.mib || 0) >= 256 || (+(s.sradio || {}).mib || 0) >= 64) && d.rapps && d.rapps.length) {
     /* Traffic is measured context, not a per-UID or radio-energy attribution. Its volume
        alone must not create a red warning or a priority action. */
     tips.push({ ic: 'info', key: 'lr_tip_net_heavy',
@@ -29211,7 +29230,7 @@ function thmParse(out) {
     if (f[0] === 'Z') {
       let v = +f[2]; v = v >= 1000 ? v / 1000 : v > 200 ? v / 10 : v;
       const ty = String(f[1]).toLowerCase(), c = THM_NOT_TEMP.test(ty) ? null : THM_CAT.find(function (x) { return x[1].test(ty); });
-      if (c && v > -20 && v < 130) { const e = d.cat[c[0]] || (d.cat[c[0]] = { t: -99, n: 0, z: '', s: 0 }); e.n++; e.s += v; if (v > e.t) { e.t = v; e.z = ty; } }
+      if (c && v && v > -20 && v < 130) { const e = d.cat[c[0]] || (d.cat[c[0]] = { t: -99, n: 0, z: '', s: 0 }); e.n++; e.s += v; if (v > e.t) { e.t = v; e.z = ty; } }
     } else if (f[0] === 'C' && d.cool.length < 8) d.cool.push(f[1] + ' ' + f[2] + '/' + f[3]);
     else if (f[0] === 'B' && +f[1]) { const e = d.cat.bat || (d.cat.bat = { t: -99, n: 0, z: 'battery', s: 0 }); e.t = Math.max(e.t, +f[1] / 10); if (!e.n) { e.n = 1; e.s = e.t; } }
     else { const m = /Thermal Status:\s*(\d)/.exec(l); if (m) d.st = +m[1]; }
@@ -30656,14 +30675,10 @@ function zyCompact(body) {
   });
 }
 
-/* fix280: the restart-loop guard - the Zygisk start ledger drives an action. With the screen
- * off, an app that starts again and again (runtime/asb_zygisk_guard.sh: 6+ process starts in
- * five minutes between two service ticks) gets its background activity restricted until the
- * screen turns on; the previous AppOps mode is recorded and given back. Protected classes,
- * the Doze keep list and notification-fix apps are never touched. fix282: a second level,
- * "loops + night wakers", restricts an app whose process starts 8+ times in one screen-off
- * period at any pace; each restriction reports the starts that still happened while it held,
- * and every screen-off period of 15 min or more leaves a summary of process starts. */
+/* fix280: the restart-loop guard (runtime/asb_zygisk_guard.sh): with the screen off, an app that
+ * starts 6+ times in five minutes gets its background activity restricted until the screen turns
+ * on; the previous mode is given back. Protected classes, the Doze keep list and notification-fix
+ * apps are never touched. fix282: "loops + night wakers" also takes 8+ starts in one period. */
 let _zyGuard = null;
 function zygiskGuardParse(out) {
   const g = { ok: false, enabled: false, level: 'off', ledger: false, threshold: 6, wakerMin: 8, ghostMin: 30, ghostDays: 3, histDays10: 0, sessionsRequired: 2,
@@ -31177,16 +31192,10 @@ async function zygiskAotPackage(action, pkg) {
   toast(msg, ok ? 'good' : 'bad');
   if (_zygiskOpen) zygiskPageRender(window._asbZygiskLinkData || null);
 }
-/* V66: a lighter LSPosed. runtime/asb_lsposed_lite.sh reads LSPosed's own module/scope
- * database and joins it with Android's usage history, the Zygisk start ledger and crash
- * records whose stack runs through a module. Each module gets its reach (the framework,
- * SystemUI or apps), a verdict and the reasons for it. Lightening removes the scope of a
- * module from apps it should not run in - apps unused for weeks that still start in the
- * background, and apps its hooks keep crashing - or switches a module off; every change is
- * journaled, undone with one tap, takes effect after a reboot and is given back on
- * uninstall. The automatic pass is opt-in, daily, and only ever removes such scopes from
- * unprotected apps; it never switches a whole module off. The A/B test measures one module:
- * a day with it, a reboot, a day without it, and the module given back. */
+/* V66: a lighter LSPosed (runtime/asb_lsposed_lite.sh): each module's reach, a verdict and its
+ * reasons. Lightening removes scopes or switches a module off, journaled, undone with one tap and
+ * given back on uninstall. The automatic pass is opt-in, daily and only removes scopes of
+ * unprotected apps. The A/B test: a day with one module, a reboot, a day without it. */
 let _zyLsp = null, _lspArm = '', _lspArmAt = 0, _lspRefreshAsked = false;
 function lspLiteParse(out) {
   const g = { ok: false, lspd: false, db: 'unknown', auto: false, pending: false, age: -1, refreshing: false, unusedDays: 21,
@@ -32971,7 +32980,7 @@ function logReportDxT(key, vars) {
     lr_dx_fix_label: "What to do:",
     lr_dx_cl_main: "main cores",
     lr_dx_cl_prime: "prime cores",
-    lr_dx_send: "This needs the developer: save the report and send the file from Download to the ASB chat or channel.",
+    lr_dx_send: "This needs the developer: save the report and send the file from the ASB/logs folder to the ASB chat or channel.",
     lr_dx_idle_short: "The screen went off only for short pauses (the longest quiet stretch: {min}) - too short to judge idle drain. An hour or more without touching the phone gives a reliable figure.",
     lr_dx_idle_good: "Idle is healthy: {pct}%/h with {deep}% deep sleep.",
     lr_dx_idle_sync: "{pct}%/h with the screen off - too much (healthy is about 1%/h). The phone stayed awake {awake}% of the time because {app} kept its {what} sync running in {hpct}% of the checks: a sync that never finishes.",

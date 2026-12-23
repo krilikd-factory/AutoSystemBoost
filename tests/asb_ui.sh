@@ -8217,6 +8217,11 @@ const dacts = logReportAnalyze(dataDay).actions.map(t => t.key);
 chk(dacts[0] === 'lr_tip_lte_idle' && dacts.indexOf('lr_tip_net_heavy') < 0 &&
     logReportAnalyze(dataDay).observations.some(t => t.key === 'lr_tip_net_heavy' && t.ic === 'info'),
   'the real fault stays actionable; traffic volume is neutral observation context: ' + dacts.join(','));
+/* test11: a small total still names the app when much of it moved with the screen off. */
+const small = JSON.parse(JSON.stringify(dataDay)); small.sections.radio.mib = 166.1;
+const heavyIn = d => { const a = logReportAnalyze(d); return a.actions.concat(a.observations).some(t => t.key === 'lr_tip_net_heavy'); };
+small.sections.sradio = { mib: 10 }; chk(!heavyIn(small), 'ordinary traffic is called heavy');
+small.sections.sradio = { mib: 139.6 }; chk(heavyIn(small), 'heavy traffic with the screen off is not named');
 const lteTip = logReportTipText(logReportTips(dataDay, true).find(t => t.key === 'lr_tip_lte_idle'));
 chk(lteTip.indexOf(I18N.ru.cfg.net_lte_light.name) >= 0 && lteTip.indexOf('{') < 0, 'the action names the switch: ' + lteTip);
 logReportRender(dataDay);
@@ -14980,7 +14985,7 @@ assert "card:'soterfix'" not in h
 assert "const SOTER_FIX_SCRIPT = MD + '/runtime/asb_soter_fix.sh';" in b
 assert b.count("runAsync('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' status')") == 1
 assert b.count("runAsync('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' key'") == 1
-assert b.count("run('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' guide')") == 1
+assert b.count("runAsync('sh ' + shQuote(SOTER_FIX_SCRIPT) + ' guide')") == 1
 assert 'setInterval(' not in b and b.count('setTimeout(') == 2 and 'if (document.hidden)' in b
 assert b.count('innerHTML =') == 1 and "em.innerHTML = techIcon('soter_fix')" in b
 assert '_soterArmed' not in b and 'Tap again' not in b and "_soterInstalled !== '1'" in b
@@ -19135,7 +19140,8 @@ python3 - "$H" <<'PY' || fail 'accessibility/navigation source contract'
 import sys
 h=open(sys.argv[1],encoding='utf-8').read()
 for p in ('smart','performance','balanced','battery'):
-    assert f'onclick="go(\'{p}\')"' in h,p
+    assert f'onclick="goAsk(\'{p}\')"' in h,p
+    assert f'onclick="go(\'{p}\')"' not in h,p
     assert f'onkeydown="profileCardKey(event,\'{p}\')"' in h,p
     assert f"profileCardTap('{p}')" not in h,p
 assert 'id="curProfile" type="button" onclick="profileDetailsOpen(_selectedProfile)"' in h
@@ -19174,8 +19180,8 @@ header.isConnected=true;global.shQuote=s=>"'"+s+"'";
 global._el=id=>nodes[id]||null;global.T=(k,f)=>f||k;global.MD='/module';global.navSync=()=>{};
 global.setTimeout=f=>{f();return 1};
 global.asbCosmicLoading=(b,o)=>{b.replaceChildren();const n=new E('div');n.className='asb-cosmic-loading';n.textContent=o.sub;b.appendChild(n);};global.asbPaintYield=()=>Promise.resolve();
-let switched=[];global.go=p=>switched.push(p);
-const start=h.indexOf('let switching = false;\nconst _profileDetails'),end=h.indexOf('\nasync function go(p)',start);
+let switched=[];global.goAsk=p=>switched.push(p);
+const start=h.indexOf('let switching = false;\nconst _profileDetails'),end=h.indexOf('\n/* A profile changes only by a second',start);
 chk(start>=0&&end>start,'production dialog block missing');eval(h.slice(start,end));
 const details={schema:1,profile:'smart',intent_base:'balanced',epoch:410,intent:[{key:'CPU_MIN_LITTLE',value:'300000'},{key:'WALT_IDLE',value:'1'}],io:[{device:'sda',active:'mq-deadline',scheduler:'none [mq-deadline] adios'}],ledger:{scope:'current_profile_transaction',shown:6,summary:{applied:1,already_set:1,unsupported:1,not_writable:1,readback_mismatch:1,lease_denied:0,safety_veto:0,deferred:0},entries:[
  {ts:'200',domain:'cpu',key:'DUP',requested:'1',previous:'0',readback:'1',result:'applied',reason:'old'},
@@ -21108,6 +21114,60 @@ node "$T/t.js" "$H" || { echo "FAIL webui header vitals" >&2; exit 1; }
 echo 'PASS webui header vitals: CPU temperature after Zygisk in every header from readings already taken, ASB glyph, coloured, hidden when stale, opens the thermal map; no charge; Logs/Channel filled chips'
 )
 
+t_webui_profile_confirm_runtime() (
+# test11 (owner): a stray touch must not change the profile. A tap on a card only arms it; the
+# separate "Turn on" button applies, and only later than the second half of a double tap.
+# The switch itself runs through spawn (the page stays alive) in its own session.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+H="$ROOT/webroot/index.html"
+command -v node >/dev/null 2>&1 || { echo "SKIP webui profile confirm: no node"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/t.js" <<'JS'
+const h = require('fs').readFileSync(process.argv[2], 'utf8');
+let bad = 0; const chk = (c, m) => { if (!c) { console.log('FAIL ' + m); bad++; } };
+let now = 1000, timers = {}, tid = 0, went = [], blocked = false, asked = [];
+const mk = () => { const s = new Set(); const e = { kids: [], attrs: {}, set className(v) { s.clear(); v.split(' ').forEach(x => s.add(x)); }, get className() { return [...s].join(' '); },
+  classList: { add: x => s.add(x), remove: x => s.delete(x), contains: x => s.has(x) }, setAttribute(k, v) { e.attrs[k] = v; },
+  appendChild(k) { k.up = e; e.kids.push(k); }, remove() { e.up.kids = e.up.kids.filter(x => x !== e); } }; return e; };
+const cards = {}; ['smart', 'balanced', 'stock'].forEach(p => { cards[p] = mk(); });
+cards.smart.classList.add('on');
+const env = { document: { querySelector: q => cards[/data-p="(\w+)"/.exec(q)[1]] || null, createElement: mk }, performance: { now: () => now },
+  setTimeout: f => { timers[++tid] = f; return tid; }, clearTimeout: i => { delete timers[i]; }, go: p => went.push(p), homeSnapBlocked: () => blocked,
+  T: (k, d) => d, uiSound: () => {}, MD: '/m', run: {}, runAsync: (c, o) => { asked.push([c, o]); return Promise.resolve({ errno: 0 }); } };
+const i = h.indexOf('let _goAsk = null;'), j = h.indexOf('\nasync function go(p)', i);
+const m = new Function(...Object.keys(env), 'let switching = false;' + h.slice(i, j) + '; return { goAsk, goApply, sw: v => { switching = v; } };')(...Object.values(env));
+const tap = p => m.goAsk(p), btn = p => cards[p].kids[0], ev = { stopPropagation() { ev.s = 1; } };
+tap('stock');
+chk(went.length === 0 && btn('stock') && btn('stock').textContent === 'Turn on' && cards.stock.classList.contains('ask'), 'one tap switched the profile or offered no button');
+now += 120; btn('stock').onclick(ev);
+chk(went.length === 0 && btn('stock') && ev.s, 'a double tap switched the profile');
+now += 400; btn('stock').onclick(ev);
+chk(went.join() === 'stock' && !btn('stock') && !Object.keys(timers).length, 'the button does not switch, or stays');
+tap('balanced'); tap('balanced');
+chk(went.length === 1 && !btn('balanced') && !cards.balanced.classList.contains('ask'), 'a second tap on the card does not take the question back');
+tap('balanced'); tap('stock');
+chk(!btn('balanced') && btn('stock') && went.length === 1, 'two cards ask at once');
+timers[tid](); chk(!btn('stock') && !cards.stock.classList.contains('ask'), 'the question does not expire');
+tap('smart'); chk(went.join() === 'stock,smart' && !btn('smart'), 'the active card must open its sheet without a question');
+blocked = true; tap('stock'); chk(!btn('stock'), 'a card asks while the saved snapshot is shown'); blocked = false;
+m.sw(true); tap('stock'); chk(!btn('stock'), 'a card asks during a switch'); m.sw(false);
+m.goApply('stock');
+chk(/setsid sh \/m\/apply_profile\.sh stock <\/dev\/null/.test(asked[0][0]) && /else sh \/m\/apply_profile\.sh stock; fi$/.test(asked[0][0]) && asked[0][1].deadline >= 60000, 'the switch does not run detached: ' + asked[0]);
+require('fs').writeFileSync(process.argv[3], asked[0][0].replace(/\/m\//g, process.argv[4] + '/'));
+['smart', 'performance', 'balanced', 'battery', 'stock'].forEach(p => {
+  chk(h.includes('onclick="goAsk(\'' + p + '\')"') && h.includes('onkeydown="profileCardKey(event,\'' + p + '\')"'), p + ': the card does not ask or has no keyboard way'); });
+chk(/\nhtml:root:root:root body\.asb-win \.page [^{]*\{ animation-play-state: paused !important; \}/.test(h) && /navSyncSoon\(\); asbWinMark\(\);/.test(h), 'the page keeps animating behind an open window');
+chk(!/body:has\(/.test(h.slice(h.indexOf('<style'), h.indexOf('</style>'))), 'a body:has() rule is back: it makes every change of the page dearer to lay out');
+process.exit(bad ? 1 : 0);
+JS
+printf 'echo "$1" > "%s/got"; exit "$(cat "%s/rc")"\n' "$T" "$T" > "$T/apply_profile.sh"
+node "$T/t.js" "$H" "$T/cmd" "$T" || { echo "FAIL webui profile confirm" >&2; exit 1; }
+for rc in 0 7; do echo "$rc" > "$T/rc"; got=0; sh -c "$(cat "$T/cmd")" || got=$?
+  [ "$got" = "$rc" ] && [ "$(cat "$T/got")" = stock ] || { echo "FAIL webui profile confirm: exit code $rc read as $got" >&2; exit 1; }; done
+echo 'PASS webui profile confirm: a tap only asks, a double tap is not an answer, one question at a time, it expires, the active card opens its sheet, the switch runs detached with its exit code'
+)
+
 t_webui_thermal_map_runtime() (
 # test53 (owner): the header temperature opens a thermal map - zones sorted into phone parts,
 # Android status, active cooling limits, CPU trend from Monitor's history; one read-only shell
@@ -21127,12 +21187,13 @@ chk(!/setTimeout|setInterval/.test(h.slice(h.indexOf('const THM_CMD = '), h.inde
 chk(/runBatch\(\[\['thm', THM_CMD\]\], \{ spawn: true \}\)/.test(h), 'the read does not go through a spawned batch');
 global.T = (k, d) => d;
 eval(blk.replace(/^const /gm, 'var '));
-const d = thmParse(['Z|cpu-0-0-0|48200', 'Z|cpu-hw-trip-0|95000', 'Z|cpu-hw-trip-1|95000', 'Z|socd|1', 'Z|cpu-1-2-1|61500', 'Z|gpuss-0|52000', 'Z|skin-msm-therm|38900', 'Z|pm8550b_charger|35', 'Z|bogus|900000',
+const d = thmParse(['Z|cpu-0-0-0|48200', 'Z|cpu-hw-trip-0|95000', 'Z|cpu-hw-trip-1|95000', 'Z|socd|1', 'Z|cpu-1-2-1|61500', 'Z|gpuss-0|52000', 'Z|skin-msm-therm|38900', 'Z|pm8550b_charger|35', 'Z|chg_therm_2|0', 'Z|bogus|900000',
   'Z|modem-pa0|412', 'C|cpufreq-cpu7|3|10', 'B|335', '  Thermal Status: 2', ''].join('\n'));
 chk(Math.abs(d.cat.cpu.t - 61.5) < .01 && d.cat.cpu.n === 2, 'CPU zones not folded to their hottest');
 // owner 12.12: 95 C on a phone at 45 C came from the OP15's cpu-hw-trip-0/1 zones (a constant trip point).
 chk(Math.abs(d.cat.cpu.s / d.cat.cpu.n - 54.85) < .01, 'a trip point was read as a CPU temperature or the CPU average is wrong');
 chk(/thmRead\(m\)/.test(h.slice(h.indexOf('function thmRender('), h.indexOf('function thmClose()'))) && /dev_refresh/.test(h.slice(h.indexOf('function thmRender('), h.indexOf('function thmClose()'))), 'the map has no Refresh that reads again');
+chk(d.cat.chg.n === 1 && d.cat.chg.s === 35, 'a sensor that reads 0 spoils the average');
 chk(d.cat.gpu.t === 52 && Math.abs(d.cat.skin.t - 38.9) < .01 && d.cat.chg.t === 35 && Math.abs(d.cat.modem.t - 41.2) < .01, 'zones not sorted into parts or units not normalised');
 chk(!Object.values(d.cat).some(e => e.t > 130), 'an impossible reading was kept');
 chk(d.cat.bat.t === 33.5 && d.st === 2 && d.cool.length === 1 && d.cool[0] === 'cpufreq-cpu7 3/10', 'battery, Android status or cooling limit lost');
@@ -23410,8 +23471,10 @@ const home = p => p.evaluate(() => {
   chk(v.cur === 'balanced' && v.on === 'balanced' && !v.curDisabled && v.inert === 0 && v.old === 0 && v.busy === null && v.sub === RU.smart_disabled, 'fresh data did not replace the snapshot: ' + JSON.stringify(v));
   chk(JSON.parse(v.snap).profile.v === 'balanced', 'fresh profile not saved: ' + v.snap);
   await p.waitForTimeout(400);
-  await p.click('.pbtn[data-p="battery"]'); await p.waitForTimeout(850);
-  chk((await p.evaluate(() => window.__cmds.filter(c => /battery/.test(c)).length)) > 0, 'cards still inert after fresh data');
+  await p.click('.pbtn[data-p="battery"]'); await p.waitForTimeout(450);
+  chk((await p.evaluate(() => window.__cmds.filter(c => /apply_profile/.test(c)).length)) === 0, 'one tap changed the profile (test11)');
+  await p.click('.pbtn[data-p="battery"] .pask'); await p.waitForTimeout(850);
+  chk((await p.evaluate(() => window.__cmds.filter(c => /apply_profile\.sh battery/.test(c)).length)) > 0, 'cards still inert after fresh data');
   chk(s.errs.length === 0, 'page errors (2): ' + s.errs.slice(0, 3).join(' | '));
   await s.close();
   /* 3. Older than a day, or another version or build: not shown. */
@@ -24299,7 +24362,7 @@ const PROPS = ['display', 'background-color', 'background-image', 'color', 'font
       return { lb: l.backgroundImage, sb: s.backgroundImage, lf: l.backdropFilter, sf: s.backdropFilter, ls: l.boxShadow, ss: s.boxShadow }; });
     if (theme === 'glass') {
       chk(lead.lb === lead.sb && /gradient/.test(lead.lb), 'glass: the first card has no glass wash: ' + lead.lb + ' vs ' + lead.sb);
-      chk(lead.lf === lead.sf && lead.lf !== 'none', 'glass (full effects): the first card has no glass blur: ' + lead.lf + ' vs ' + lead.sf);
+      chk(lead.lf === 'none' && lead.sf === 'none', 'glass: a card on the plain canvas is blurred again (test11: costs every frame): ' + lead.lf + ' vs ' + lead.sf);
       const red = await p.evaluate(() => { document.documentElement.setAttribute('data-asb-effects', 'reduced'); const a = getComputedStyle(document.getElementById('lgr-lead')).backdropFilter, b = getComputedStyle(document.querySelector('#reportBody > .lgr-sec')).backdropFilter; document.documentElement.removeAttribute('data-asb-effects'); return [a, b]; });
       chk(red[0] === 'none' && red[1] === 'none', 'glass (reduced effects): the first card keeps its blur: ' + red.join(' vs '));
       chk(lead.ls === lead.ss, 'glass: the first card has another shadow: ' + lead.ls);

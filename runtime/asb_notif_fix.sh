@@ -96,6 +96,16 @@ _keep_del() {
   grep -vxF "$1" "$KEEP" > "$KEEP.tmp" 2>/dev/null
   mv -f "$KEEP.tmp" "$KEEP" 2>/dev/null
 }
+# An incoming call in a messenger opens over the lock screen through a full-screen notification.
+# Android 14+ lets that be switched off per app (USE_FULL_SCREEN_INTENT), and the call then
+# arrives as an ordinary banner. A chosen app gets it back; fields 15 and 16 keep what was there
+# (added on the first pass over an older record). How long the app rings or vibrates is its own.
+_fsi_keep() {
+  [ -n "$(_line "$1" | cut -d'|' -f15)" ] && return 0
+  awk -F'|' -v OFS='|' -v p="$1" -v a="$(_pmode "$2" USE_FULL_SCREEN_INTENT)" -v b="$(_umode "$2" USE_FULL_SCREEN_INTENT)" '
+    $1 == p { $15 = (a == "" ? "default" : a); $16 = (b == "" ? "default" : b) } { print }' "$LED" > "$LED.tmp" 2>/dev/null \
+    && mv -f "$LED.tmp" "$LED"
+}
 _record() {
   _ro="$(_ops "$1")" || return 1
   _rw="$(_wlist)"
@@ -110,12 +120,13 @@ _record() {
     "$(_pmode "$_ro" RUN_IN_BACKGROUND | sed 's/^$/default/')" "$(_umode "$_ro" RUN_IN_BACKGROUND | sed 's/^$/default/')" \
     "$(_pmode "$_ro" WAKE_LOCK | sed 's/^$/default/')" "$(_umode "$_ro" WAKE_LOCK | sed 's/^$/default/')" \
     "$_rdn" "$_raw" "$_rk" "$_rnf" >> "$LED"
+  _fsi_keep "$1" "$_ro"
 }
 _apply() {
   _ap="$1"; _au="$2"
   [ "$(_wl_kind "$(_wlist)" "$_ap")" = none ] && dumpsys deviceidle whitelist "+$_ap" >/dev/null 2>&1
-  _ao="$(_ops "$_ap")"
-  for _aop in RUN_ANY_IN_BACKGROUND RUN_IN_BACKGROUND WAKE_LOCK; do
+  _ao="$(_ops "$_ap")" && _fsi_keep "$_ap" "$_ao"
+  for _aop in RUN_ANY_IN_BACKGROUND RUN_IN_BACKGROUND WAKE_LOCK USE_FULL_SCREEN_INTENT; do
     case "$(_pmode "$_ao" "$_aop")" in ignore|deny|errored) asb_appops set "$_ap" "$_aop" allow >/dev/null 2>&1 ;; esac
     case "$(_umode "$_ao" "$_aop")" in ignore|deny|errored) asb_appops set --uid "$_ap" "$_aop" allow >/dev/null 2>&1 ;; esac
   done
@@ -139,13 +150,14 @@ _check() {
   _cra="$(_eff "$_co" RUN_ANY_IN_BACKGROUND)"; _crb="$(_eff "$_co" RUN_IN_BACKGROUND)"; _cwk="$(_eff "$_co" WAKE_LOCK)"
   _cpn="$(_eff "$_co" POST_NOTIFICATION)"
   [ "$_co" != unavailable ] || _cpn=unknown
+  _cfs="$(_eff "$_co" USE_FULL_SCREEN_INTENT)"
   _cbg=ok
   _np_list deny | grep -qx "$2" && _cbg=denied
   [ "$_cbg" = ok ] && [ "$(_np_saver)" = on ] && ! _np_list allow | grep -qx "$2" && _cbg=saver
   _cok=1
   case "$_cpn" in ignore|deny|errored|unknown) _cok=0 ;; esac
   [ "$_cd" = none ] && _cok=0
-  case "$_cra$_crb$_cwk" in *ignore*|*deny*|*errored*) _cok=0 ;; esac
+  case "$_cra$_crb$_cwk$_cfs" in *ignore*|*deny*|*errored*) _cok=0 ;; esac
   [ "$_cbg" = ok ] || _cok=0
   _cbk="$(_bucket "$1")"
   case "$_cbk" in 40|45|rare|restricted) _cok=0 ;; esac
@@ -153,7 +165,7 @@ _check() {
   if [ "$_CATH" = 1 ]; then _cnf=no; printf '%s\n' "$_CNFZ" | grep -qxF "$1" && _cnf=yes; fi
   [ "$_cnf" = no ] && _cok=0
   _czo="$(cat "${ASB_ZYGISK_RUN_DIR:-/dev/.asb/zygisk}"/state.*.tsv 2>/dev/null | awk -F'\t' -v p="$1" '$1 == "L" && $2 == p { s += $3; f = 1 } END { print (f ? s : "-") }')"
-  printf 'row|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$1" "$_cok" "$_cd" "$_cra" "$_crb" "$_cwk" "$_cpn" "$_cbk" "$_cbg" "${_czo:--}" "$_cnf"
+  printf 'row|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$1" "$_cok" "$_cd" "$_cra" "$_crb" "$_cwk" "$_cpn" "$_cbk" "$_cbg" "${_czo:--}" "$_cnf" "$_cfs"
 }
 _rop() {
   [ "$(_pmode "$_ro" "$1" | sed 's/^$/default/')" = "$2" ] || asb_appops set "$_rp" "$1" "$2" >/dev/null 2>&1
@@ -168,6 +180,7 @@ _restore() {
   _rop RUN_ANY_IN_BACKGROUND "${4:-default}" "${5:-default}"
   _rop RUN_IN_BACKGROUND "${6:-default}" "${7:-default}"
   _rop WAKE_LOCK "${8:-default}" "${9:-default}"
+  [ -z "${15:-}" ] || _rop USE_FULL_SCREEN_INTENT "${15}" "${16:-default}"
   if [ "$_rdz" = 0 ] && [ "$_rk" = 1 ]; then
     [ "$(_wl_kind "$(_wlist)" "$_rp")" = user ] && dumpsys deviceidle whitelist "-$_rp" >/dev/null 2>&1
   fi

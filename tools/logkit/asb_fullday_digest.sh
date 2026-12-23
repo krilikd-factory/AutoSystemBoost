@@ -894,7 +894,10 @@ if [ "$_HAVE_LEDGER" = "1" ]; then
     }' 2>/dev/null
 fi
 
-if [ -s "$_DIR/netstats_uid_latest.txt" ] && [ -n "${_fs0:-}" ]; then
+# The dump taken at the stop is the freshest one; a capture stopped in the morning has no hourly one.
+_rn_f="$_DIR/netstats_uid_end.txt"
+[ -s "$_rn_f" ] && [ ! "$_DIR/netstats_uid_latest.txt" -nt "$_rn_f" ] || _rn_f="$_DIR/netstats_uid_latest.txt"
+if [ -s "$_rn_f" ] && [ -n "${_fs0:-}" ]; then
   _rn_out="$(awk -v A="$_fs0" -v MAP="$_DIR/uid_map.txt" '
       BEGIN { while ((getline ln < MAP) > 0) { split(ln, f, " "); if (f[1] != "") NAME[f[1] + 0] = f[2] } close(MAP) }
       NR == 1 && /epoch=[0-9]+/ { z = $0; sub(/.*epoch=/, "", z); sub(/[^0-9].*/, "", z); Z = z + 0 }
@@ -936,7 +939,7 @@ if [ -s "$_DIR/netstats_uid_latest.txt" ] && [ -n "${_fs0:-}" ]; then
           printf "rapp\tpkg=%s\tmib=%.1f\n", p, bv / 1048576
           delete BY[best]
         }
-      }' "$_DIR/netstats_uid_latest.txt" 2>/dev/null)"
+      }' "$_rn_f" 2>/dev/null)"
   if [ -n "$_rn_out" ]; then
     _rn_s="$(printf '%s\n' "$_rn_out" | sed -n 's/^rnet\t.*since=\([0-9]*\).*/\1/p')"
     _rn_h="$(date -d "@$_rn_s" '+%H:%M' 2>/dev/null || date -r "$_rn_s" '+%H:%M' 2>/dev/null)"
