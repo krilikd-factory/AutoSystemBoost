@@ -14695,7 +14695,7 @@ echo "PASS soter fix: absent/present status, persistent per-run log, stale-lock 
 )
 
 t_soter_guided_repair_runtime() (
-# V67-test9: one tap opens Key Status in CommercialEngineerMode, leaves it, repairs and opens
+# V67-test8: one tap opens Key Status in CommercialEngineerMode, leaves it, repairs and opens
 # it again. Without that app the repair still runs; the menu is the fallback for the last step.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"; S="$ROOT/runtime/asb_soter_fix.sh"
@@ -15111,7 +15111,7 @@ echo "PASS diag kernel controls: one readable line per control, hrtimer explaine
 )
 
 t_soter_boot_sequence_dev59() (
-# V67-test10: the opted-in boot repair asks the phone whether the SOTER key works (asb.Soter through
+# V67-test8: the opted-in boot repair asks the phone whether the SOTER key works (asb.Soter through
 # app_process, no window) and acts on the answer. It used to stop when the server held no files, the
 # very state from which a manual repair helps, so it did nothing on the phones that needed it.
 # A working key is left alone, so fingerprint payment stays enrolled; a broken one is confirmed

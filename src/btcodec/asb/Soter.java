@@ -5,7 +5,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
 /*
- * SOTER key check (V67-test10), started by runtime/asb_soter_fix.sh through app_process as root.
+ * SOTER key check (V67-test8), started by runtime/asb_soter_fix.sh through app_process as root.
  *
  * CommercialEngineerMode's Key Status page shows whether the phone's SOTER key works. The same
  * question can be asked without opening the page: the app's own class

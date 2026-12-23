@@ -6564,7 +6564,7 @@ html:root[data-asb-glass="1"] .live-info-hist {
   border-color:var(--glass-edge) !important;
   box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-highlight),inset 0 -1px 0 var(--glass-underlight),inset 0 0 0 1px rgba(255,255,255,.025) !important;
   /* In-flow cards lie on the plain canvas: a live blur there changes no visible pixel, and
-   * WebView redrew all of them for every frame of the header loop (test11). */
+   * WebView redrew all of them for every frame of the header loop (test8). */
   -webkit-backdrop-filter:none; backdrop-filter:none;
 }
 /* Floating surfaces must remain legible over scrolling content; inline cards need less
@@ -22767,7 +22767,7 @@ const _unav = ASB_CAP_REQUIRES[it.key];
       const _lv = /^dsp_(loudness|bass|voice|width|clarity)$/.test(it.key);
       /* The sound already follows the finger: no grey flash on release (busy still blocks a second drag). */
       if (_lv) wrap.classList.add('cfg-live');
-      /* V67-test10: every root call holds the page while its shell starts, so the thumb stood still.
+      /* V67-test8: every root call holds the page while its shell starts, so the thumb stood still.
        * The sound is sent when the finger slows down (70 ms) or at the latest every 300 ms. */
       let _lvBusy = false, _lvWant = null, _lvSent = null, _lvTimer = 0, _lvAt = 0;
       const _lvGo = () => {

@@ -14959,7 +14959,7 @@ t_webui_soter_fix_runtime() (
 # text-only rows, no polling, 13 locales.
 # dev49: one tap runs the (now two-pass) repair; an opt-in switch drives `auto on|off`, shows
 # the state the script reads back, and says payment must be re-enabled after each reboot.
-# V67-test10: the card shows whether the SOTER key works (`key`), asked off the page's thread; the
+# V67-test8: the card shows whether the SOTER key works (`key`), asked off the page's thread; the
 # switch of the automatic repair is offered only where the phone gives that answer.
 # buildfix26: the card follows Battery Fix directly inside System Fixes.
 set -eu
@@ -20547,7 +20547,7 @@ const rp = require(process.argv[2]);
   await p.focus(S + ' input'); await p.keyboard.press('ArrowRight'); chk(Number(await val()) === Number(d) + 1, 'keyboard'); await p.waitForTimeout(900);
   chk((await writes()).split(',').pop() === String(Number(d) + 1), 'keyboard value saved: ' + await writes());
   chk(!h.errs.length, 'page errors ' + h.errs); await h.close();
-  /* V67-test10: a manager's ksu.exec holds the page until its shell ends, ksu.spawn only while it
+  /* V67-test8: a manager's ksu.exec holds the page until its shell ends, ksu.spawn only while it
    * starts. With both modelled, the thumb must keep moving and nothing of a drag may use exec. */
   { const h = await rp.open(process.argv[3], { lang: 'en', width: 400, height: 860, init: `(()=>{const hold=ms=>{const e=performance.now()+ms;while(performance.now()<e);},e=window.ksu.exec;window.__ex=[];window.__sp=[];
     window.ksu.exec=(c,o,cb)=>{window.__ex.push(c);if(window.__sim)hold(130);return e(c,o,cb)};
@@ -20574,7 +20574,7 @@ echo 'PASS slider touch: smooth, nothing lost while saving or after a scroll, ta
 )
 
 t_webui_app_sheet_runtime() (
-# V67-test9: the app sheet of the screenshot and launch fixes and the guided SOTER repair in
+# V67-test8: the app sheet of the screenshot and launch fixes and the guided SOTER repair in
 # Chromium: quick taps are all saved, Back closes only the sheet, labels fit in every language.
 set -u
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -20614,7 +20614,7 @@ setTimeout(()=>window[cb]&&window[cb](0,out,''),d);}};})();`;
   chk(await p.evaluate(() => document.getElementById('soterRun').disabled && /is-run/.test(document.getElementById('soterChip').className)), 'running SOTER repair not shown');
   await p.evaluate(() => { window.__soter = 'done'; }); await p.waitForTimeout(1900);
   chk(await p.evaluate(() => !document.getElementById('soterRun').disabled && /Key Status/.test(document.getElementById('soterNote').textContent)), 'SOTER result not shown');
-  /* V67-test10: many chosen apps are one line of the same height; the own tweaks are the last tab. */
+  /* V67-test8: many chosen apps are one line of the same height; the own tweaks are the last tab. */
   const shot = async a => { await p.evaluate(a => { window.__sel = a; screenshotFixLoad(); }, a); await p.waitForTimeout(500); return p.evaluate(() => [document.getElementById('screenshotFixCard').offsetHeight, document.querySelectorAll('#screenshotFixSelected .screenshot-fix-drop').length, (document.querySelector('.app-pick-strip b') || {}).textContent || '', document.querySelectorAll('.app-pick-strip .app-pick-ico').length].join()); };
   const all = ['alpha', 'bravo', 'charlie', 'x.grid', 'echo', 'foxtrot', 'gone.app', 'movies', 'mail'].map(x => 'org.example.' + x), three = await shot(all.slice(0, 3)), four = await shot(all.slice(0, 4)), nine = await shot(all);
   chk(/^\d+,3,,0$/.test(three) && /^\d+,0,4,4$/.test(four) && /^\d+,0,9,4$/.test(nine) && parseInt(four, 10) === parseInt(nine, 10) && parseInt(nine, 10) < parseInt(three, 10), 'the card grows with the choice: ' + [three, four, nine].join(' / '));
@@ -23475,7 +23475,7 @@ const home = p => p.evaluate(() => {
   chk(JSON.parse(v.snap).profile.v === 'balanced', 'fresh profile not saved: ' + v.snap);
   await p.waitForTimeout(400);
   await p.click('.pbtn[data-p="battery"]'); await p.waitForTimeout(450);
-  chk((await p.evaluate(() => window.__cmds.filter(c => /apply_profile/.test(c)).length)) === 0, 'one tap changed the profile (test11)');
+  chk((await p.evaluate(() => window.__cmds.filter(c => /apply_profile/.test(c)).length)) === 0, 'one tap changed the profile (test8)');
   await p.click('.pbtn[data-p="battery"]'); await p.waitForTimeout(850);
   chk((await p.evaluate(() => window.__cmds.filter(c => /apply_profile\.sh battery/.test(c)).length)) > 0, 'cards still inert after fresh data');
   chk(s.errs.length === 0, 'page errors (2): ' + s.errs.slice(0, 3).join(' | '));
@@ -23892,7 +23892,7 @@ echo "PASS eternal log R4/P3/P6: setting verdicts from history (Evolution and ru
 )
 
 t_webui_own_tweaks_layout_runtime() (
-# test38 (owner's screenshot): My Android tweaks was tall and its fields touched. V67-test10: adding
+# test38 (owner's screenshot): My Android tweaks was tall and its fields touched. V67-test8: adding
 # and the catcher are folded away; the folds are opened here. The table has its own row, the value and Add share a row, the catcher's two buttons share a row,
 # no two controls touch (>= 6px) and nothing leaves the card. Browser fixture, 360 and 412 px.
 set -eu
@@ -24110,7 +24110,7 @@ echo "PASS webui rest pauses status dots: no running override outranks html.asb-
 )
 
 t_webui_soter_nothing_to_repair_test39() (
-# V67-test10: a boot repair that found a working key says "not needed" without a warning; no unlock,
+# V67-test8: a boot repair that found a working key says "not needed" without a warning; no unlock,
 # no answer and a key that stayed broken keep their warning. 13 locales.
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -24365,7 +24365,7 @@ const PROPS = ['display', 'background-color', 'background-image', 'color', 'font
       return { lb: l.backgroundImage, sb: s.backgroundImage, lf: l.backdropFilter, sf: s.backdropFilter, ls: l.boxShadow, ss: s.boxShadow }; });
     if (theme === 'glass') {
       chk(lead.lb === lead.sb && /gradient/.test(lead.lb), 'glass: the first card has no glass wash: ' + lead.lb + ' vs ' + lead.sb);
-      chk(lead.lf === 'none' && lead.sf === 'none', 'glass: a card on the plain canvas is blurred again (test11: costs every frame): ' + lead.lf + ' vs ' + lead.sf);
+      chk(lead.lf === 'none' && lead.sf === 'none', 'glass: a card on the plain canvas is blurred again (test8: costs every frame): ' + lead.lf + ' vs ' + lead.sf);
       const red = await p.evaluate(() => { document.documentElement.setAttribute('data-asb-effects', 'reduced'); const a = getComputedStyle(document.getElementById('lgr-lead')).backdropFilter, b = getComputedStyle(document.querySelector('#reportBody > .lgr-sec')).backdropFilter; document.documentElement.removeAttribute('data-asb-effects'); return [a, b]; });
       chk(red[0] === 'none' && red[1] === 'none', 'glass (reduced effects): the first card keeps its blur: ' + red.join(' vs '));
       chk(lead.ls === lead.ss, 'glass: the first card has another shadow: ' + lead.ls);
