@@ -21114,6 +21114,59 @@ node "$T/t.js" "$H" || { echo "FAIL webui header vitals" >&2; exit 1; }
 echo 'PASS webui header vitals: CPU temperature after Zygisk in every header from readings already taken, ASB glyph, coloured, hidden when stale, opens the thermal map; no charge; Logs/Channel filled chips'
 )
 
+t_webui_place_after_turn_runtime() (
+# A user (23.12): the phone turned while they were in Settings and ASB was back on Home. KernelSU
+# Next's WebUI activity has no android:configChanges, so a turn loads the page from nothing. A new
+# browser context with the old storage and another screen is that new WebView.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+command -v node >/dev/null 2>&1 || { echo "SKIP webui place: no node"; exit 0; }
+node -e 'require("playwright")' 2>/dev/null || { echo "SKIP webui place: no playwright"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cat > "$T/rot.js" <<'JS'
+const { chromium } = require('playwright'); const http=require('http'),fs=require('fs'),path=require('path');
+const W=process.argv[2];
+(async()=>{
+ const srv=http.createServer((q,r)=>{const f=path.join(W,decodeURIComponent(q.url.split('?')[0]));fs.readFile(f,(e,d)=>{if(e){r.statusCode=404;return r.end()}r.setHeader('content-type',/html$/.test(f)?'text/html':/json$/.test(f)?'application/json':/js$/.test(f)?'text/javascript':'application/octet-stream');r.end(d)})});
+ await new Promise(r=>srv.listen(0,'127.0.0.1',r)); const url='http://127.0.0.1:'+srv.address().port+'/index.html';
+ const b=await chromium.launch(); let bad=0; const chk=(c,m)=>{if(!c){console.error('BAD '+m);bad++}};
+ const stub=()=>{window.ksu={toast(){},exec(c,o,cb){const d=/governor\.conf/.test(c)?'A=1\n':'';setTimeout(()=>window[cb]&&window[cb](0,d,''),15)}}};
+ let st; const errs=[];
+ /* a new context with the old storage = the manager's new WebView */
+ const open=async(w,h,o)=>{o=o||{};const c=await b.newContext({viewport:{width:w,height:h},screen:{width:w,height:h},storageState:st,colorScheme:o.dark?'dark':'light',locale:'ru-RU'});const p=await c.newPage();p.on('pageerror',e=>errs.push(String(e)));
+  await p.addInitScript(()=>{localStorage.setItem('asb_lang','ru')});await p.addInitScript(stub);if(o.age)await p.addInitScript(()=>{const k='asb_place_v1',v=JSON.parse(localStorage.getItem(k)||'null');if(v){v.at-=31*60000;localStorage.setItem(k,JSON.stringify(v))}});
+  await p.goto(url);await p.waitForFunction(()=>typeof asbPlaceBack==='function');await p.waitForTimeout(o.wait==null?3400:o.wait);
+  return {p,close:async()=>{st=await c.storageState();await c.close()}}};
+ const at=p=>p.evaluate(()=>[asbNavCurrent(),_cfgGroup||'',_cfgSearch].join('|'));
+ const top=(p,a)=>p.evaluate(a=>{const e=document.querySelector('#configPage [data-key="'+a+'"]');return e?Math.round(e.getBoundingClientRect().top):null},a);
+ let v=await open(400,860,{wait:900});
+ await v.p.evaluate(()=>{asbNavGo('config');cfgShowGroup('battery')});await v.p.waitForTimeout(700);
+ await v.p.evaluate(()=>{_el('configPage').scrollTop=900});await v.p.waitForTimeout(600);
+ const rec=await v.p.evaluate(()=>JSON.parse(localStorage.getItem('asb_place_v1')));
+ chk(rec&&rec.g==='battery'&&rec.a,'the place is kept');const y0=await top(v.p,rec.a);await v.close();
+ v=await open(860,400);chk(await at(v.p)==='config|battery|','turned: '+await at(v.p));let y=await top(v.p,rec.a);chk(y!=null&&y>=0&&y<400,'the row is on the screen: '+y);
+ chk(await v.p.evaluate(()=>!_place.busy&&!document.documentElement.classList.contains('asb-place')),'restore ended');
+ await v.close();v=await open(400,860,{wait:60});await v.close();   /* turned again while loading */
+ v=await open(860,400,{wait:60});await v.close();
+ v=await open(400,860);chk(await at(v.p)==='config|battery|','quick turns: '+await at(v.p));y=await top(v.p,rec.a);chk(y!=null&&Math.abs(y-y0)<=3,'the row moved: '+y0+' -> '+y);
+ await v.p.goBack();await v.p.waitForTimeout(500);chk(await at(v.p)==='config||','Back leads to the hub: '+await at(v.p));
+ await v.p.goBack();await v.p.waitForTimeout(500);chk(await at(v.p)==='home||','then Home: '+await at(v.p));
+ await v.close();v=await open(860,400);chk(await at(v.p)==='home||','Home stays Home');
+ await v.p.evaluate(()=>{asbNavGo('config');cfgShowGroup('net')});await v.p.waitForTimeout(600);await v.close();
+ v=await open(860,400,{wait:900});chk(await at(v.p)==='home||','the same screen opens on Home: '+await at(v.p));
+ await v.p.evaluate(()=>{asbNavGo('config');cfgShowGroup('net')});await v.p.waitForTimeout(600);await v.close();
+ v=await open(400,860,{age:1,wait:900});chk(await at(v.p)==='home||','an old place is dropped: '+await at(v.p));
+ await v.p.evaluate(()=>{asbNavGo('config');const i=document.querySelector('.cfg-search');i.value='wi';i.oninput()});await v.p.waitForTimeout(800);await v.close();
+ v=await open(860,400,{wait:900});chk(await at(v.p)==='config||wi'&&await v.p.evaluate(()=>document.querySelector('.cfg-search').value==='wi'),'search: '+await at(v.p));
+ for(const [n,f] of [['live',()=>{_cfgSearch='';asbNavGo('live')}],['report',()=>{asbNavGo('config');openReportPage()}],['device',()=>{asbNavGo('home');openDevicePage()}],['zygisk',()=>{closeDevicePage();openZygiskPage()}]]){
+  await v.p.evaluate(f);await v.p.waitForTimeout(800);const s=v.p.viewportSize();await v.close();v=await open(s.height,s.width,{wait:1200});chk((await at(v.p)).startsWith(n),n+': '+await at(v.p));}
+ await v.close();v=await open(860,400,{dark:1,wait:900});chk((await at(v.p)).startsWith('zygisk'),'theme change');
+ if(errs.length)console.error('page errors: '+errs[0]);await b.close();srv.close();process.exit(bad||errs.length?1:0)})();
+JS
+node "$T/rot.js" "$ROOT/webroot" || { echo 'FAIL webui place after a turn' >&2; exit 1; }
+echo 'PASS webui place after a turn: the category, search, page and top row come back on another screen, also after two quick turns; Back still leads to the hub and Home; the same screen or an old place opens on Home'
+)
+
 t_webui_profile_confirm_runtime() (
 # test11 (owner): a stray touch must not change the profile. The first tap on a card only
 # arms it (the card breathes, a ring shows the time left); a second tap on the same card applies,
