@@ -222,6 +222,7 @@ T_S_WL_APP="mantém a CPU acordada: %s · %s min desde que desligou o carregador
 T_S_NIGHT_WIN="janela de sono aprendida: %s–%s · %s noites"
 T_WLV_RESTRICTED="restringido pelo ASB"
 T_WLV_PROTECTED="protegido — decida nas Configurações"
+T_WLV_MUTED="notificações desativadas, mas acorda o telefone"
 T_WLV_INUSE="em uso — não alterado"
 T_WLV_REPORT="apenas relatório"
 T_WLV_LIMITED="wakelocks limitados pela sua definição de fitness"

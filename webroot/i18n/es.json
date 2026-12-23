@@ -4300,6 +4300,7 @@
   "wl_manual_confirm": "¿Bloquear WAKE_LOCK para toda la app %s?\n\nEsta restricción package/uid AppOps no selecciona ni congela un servicio individual. Los mensajes, llamadas, alarmas, actividad física, VPN o trabajo en primer plano pueden detenerse o llegar tarde. ASB registrará y restaurará los modos originales de package y uid.",
   "wl_manual_confirm_tap": "Toca de nuevo para bloquear",
   "wl_manual_critical": "Clase crítica: mensajes, llamadas, alarmas, fitness, VPN o tareas en primer plano pueden fallar",
+  "wl_muted": "Sus notificaciones están desactivadas en Android, pero despierta el teléfono. Actívalas o duerme la app en su ficha",
   "wl_manual_empty": "Ninguna app de usuario retuvo un wakelock lo bastante en los últimos 7 días. Android solo cuenta los wakelocks de apps con batería y la pantalla apagada, así que una noche en el cargador no suma nada; ASB lleva su propio historial de 7 días que sobrevive a cargas y reinicios. Aun así puedes elegir cualquier app abajo.",
   "wl_manual_enforced": "Bloqueado · lectura confirmada",
   "wl_manual_external": "Ya ignorado fuera de esta lista",

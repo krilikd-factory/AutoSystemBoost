@@ -4300,6 +4300,7 @@
   "wl_manual_confirm": "Tüm %s uygulaması için WAKE_LOCK engellensin mi?\n\nBu package/uid AppOps kısıtlaması tek bir hizmet seçmez veya dondurmaz. Mesajlar, aramalar, alarmlar, fitness takibi, VPN veya ön plan çalışması durabilir ya da gecikebilir. ASB özgün package ve uid modlarını kaydedip geri yükleyecektir.",
   "wl_manual_confirm_tap": "Engellemek için yeniden dokun",
   "wl_manual_critical": "Kritik sınıf: mesajlar, aramalar, alarmlar, fitness, VPN veya ön plan işleri bozulabilir",
+  "wl_muted": "Bildirimleri Android'de kapalı ama telefonu uyandırıyor. Açın ya da uygulamayı kartından uyutun",
   "wl_manual_empty": "Son 7 günde hiçbir kullanıcı uygulaması yeterince uzun wakelock tutmadı. Android uygulama wakelock'larını yalnızca pildeyken ve ekran kapalıyken sayar, bu yüzden şarjda geçen bir gece hiçbir şey eklemez; ASB şarjlardan ve yeniden başlatmalardan etkilenmeyen kendi 7 günlük geçmişini tutar. Yine de aşağıdan herhangi bir uygulamayı seçebilirsiniz.",
   "wl_manual_enforced": "Engellendi · tekrar okuma doğrulandı",
   "wl_manual_external": "Bu listenin dışında zaten yok sayılıyor",

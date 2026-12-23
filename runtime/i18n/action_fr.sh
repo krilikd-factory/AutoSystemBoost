@@ -222,6 +222,7 @@ T_S_WL_APP="empêche le CPU de dormir : %s · %s min depuis le débranchement (%
 T_S_NIGHT_WIN="fenêtre de sommeil apprise : %s–%s · %s nuits"
 T_WLV_RESTRICTED="restreinte par ASB"
 T_WLV_PROTECTED="protégée - à vous de décider dans les Paramètres"
+T_WLV_MUTED="notifications désactivées, mais réveille le téléphone"
 T_WLV_INUSE="en cours d’utilisation - laissée telle quelle"
 T_WLV_REPORT="rapport seulement"
 T_WLV_LIMITED="wakelocks limités par votre réglage fitness"

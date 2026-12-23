@@ -4300,6 +4300,7 @@
   "wl_manual_confirm": "WAKE_LOCK für die gesamte App %s blockieren?\n\nDiese package/uid-AppOps-Beschränkung wählt keinen einzelnen Dienst aus und friert ihn nicht ein. Nachrichten, Anrufe, Alarme, Fitness-Tracking, VPN oder Vordergrundarbeit können ausfallen oder verspätet eintreffen. ASB speichert und stellt die ursprünglichen package- und uid-Modi wieder her.",
   "wl_manual_confirm_tap": "Zum Blockieren erneut tippen",
   "wl_manual_critical": "Kritische Klasse: Nachrichten, Anrufe, Wecker, Fitness, VPN oder Vordergrundarbeit können ausfallen",
+  "wl_muted": "Benachrichtigungen sind in Android aus, trotzdem weckt sie das Telefon. Schalten Sie sie ein oder legen Sie die App in ihrer Karte schlafen",
   "wl_manual_empty": "Keine Nutzer-App hat in den letzten 7 Tagen lange genug einen Wakelock gehalten. Android zählt App-Wakelocks nur im Akkubetrieb bei ausgeschaltetem Bildschirm, eine Nacht am Ladegerät zählt also nicht; ASB führt einen eigenen 7-Tage-Verlauf, der Ladevorgänge und Neustarts übersteht. Unten kannst du trotzdem jede App wählen.",
   "wl_manual_enforced": "Blockiert · Rücklesen bestätigt",
   "wl_manual_external": "Wird bereits außerhalb dieser Liste ignoriert",

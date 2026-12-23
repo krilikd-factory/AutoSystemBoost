@@ -58,7 +58,11 @@ fi
 _netd="${ASB_SCREENOFF_NET:-/sys/class/net}"
 _tun=0
 for _i in "$_netd"/tun* "$_netd"/ppp* "$_netd"/ipsec*; do
-  [ -d "$_i" ] && _tun=1
+  [ -d "$_i" ] || continue
+  # tunl0 is the kernel's own IPIP device, present and down on every phone built with it.
+  case "${_i##*/}" in tunl*) continue ;; esac
+  [ "$(cat "$_i/operstate" 2>/dev/null)" = down ] && continue
+  _tun=1
 done
 # The baseline is this screen-off stretch's own (field log 16729). It used to be whatever the
 # previous run left - an hour earlier, often in the previous stretch - so everything received
@@ -103,6 +107,20 @@ ASB_SCREENOFF_NOISY_AWAKE_PCT=15
 _noisy=0
 [ "$_awake" -gt "$ASB_SCREENOFF_NOISY_AWAKE_PCT" ] 2>/dev/null && _noisy=1
 
+# Who it was. The wakelock watcher runs just before this script and keeps what every user app
+# held since its previous pass (wakelock_hist: epoch|package|seconds). An app that held the CPU
+# for 40 % of this stretch's awake time or more is the explanation; a field night read "19 % with
+# nothing explaining it" while one app had held 36 of the 41 minutes.
+_who=""; _whom=0
+if [ "$_noisy" = 1 ] && [ "$_win" -ge 10 ] 2>/dev/null; then
+  _wl="$(awk -F'|' -v from="$_stretch" -v aw="$((_win * _awake * 60 / 100))" '
+    NF == 3 && $1 + 0 >= from && $2 ~ /^[A-Za-z0-9_.]+$/ { s[$2] += $3 }
+    END { for (p in s) if (s[p] > m) { m = s[p]; b = p }
+          if (m > aw) m = aw
+          if (m >= 120 && m >= aw * 0.4) printf "%s %d", b, m / 60 }' "${ASB_SCREENOFF_WLHIST:-/data/adb/asb/wakelock_hist}" 2>/dev/null)"
+  [ -n "$_wl" ] && { _who="${_wl% *}"; _whom="${_wl##* }"; }
+fi
+
 # --- classify --------------------------------------------------------------------------
 #
 # Order matters and is not arbitrary. Charging invalidates drain reasoning, so it wins.
@@ -115,7 +133,9 @@ elif [ "$_netkind" = "tunnel" ]; then _class=network; _why="VPN tunnel moved dat
 elif [ "$_net" = "1" ];      then _class=network;  _why="active mobile transfer - current reflects the radio"
 elif [ "$_awake" -lt 0 ] 2>/dev/null || [ "$_win" -lt 10 ] 2>/dev/null; then
   _class=unknown; _why="no measured screen-off window yet"
-elif [ "$_noisy" = "1" ];    then _class=noisy;    _why="awake ${_awake}% with nothing explaining it"
+elif [ "$_noisy" = "1" ];    then _class=noisy
+  if [ -n "$_who" ]; then _why="awake ${_awake}% - $_who held the CPU $_whom of $((_win * _awake / 100)) min"
+  else _why="awake ${_awake}% with nothing explaining it"; fi
 else                              _class=quiet;    _why="low awake, no media or network - valid night reference"
 fi
 # An idle tunnel does not name the stretch, but its keepalives are the first suspect when it
@@ -134,6 +154,7 @@ mkdir -p "$(dirname "$OUT")" "$(dirname "$STATE")" 2>/dev/null
   echo "network=$_net"
   echo "network_kind=$_netkind"
   echo "tunnel=$_tun"
+  echo "holder=$_who"
   echo "ts=$(date +%s 2>/dev/null || echo 0)"
 } > "$OUT.tmp" 2>/dev/null && mv -f "$OUT.tmp" "$OUT" 2>/dev/null
 

@@ -4300,6 +4300,7 @@
   "wl_manual_confirm": "阻止整个 %s 应用的 WAKE_LOCK？\n\n此 package/uid AppOps 限制不会选择或冻结单个服务。消息、通话、闹钟、健身跟踪、VPN 或前台工作可能停止或延迟。ASB 会记录并恢复原始 package 和 uid 模式。",
   "wl_manual_confirm_tap": "再次点按以阻止",
   "wl_manual_critical": "关键类别：消息、通话、闹钟、健身、VPN 或前台任务可能失效",
+  "wl_muted": "其通知已在 Android 中关闭，但仍在唤醒手机。请开启通知，或在卡片中让应用休眠",
   "wl_manual_empty": "最近 7 天内没有用户应用持有 wakelock 足够长的时间。Android 只在使用电池且屏幕关闭时统计应用的 wakelock，所以充电过的一夜不会增加任何数据；ASB 会保留自己的 7 天记录，不受充电和重启影响。你仍可以在下方选择任何应用。",
   "wl_manual_enforced": "已阻止 · 回读已确认",
   "wl_manual_external": "已在此列表之外被忽略",

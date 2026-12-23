@@ -1089,6 +1089,7 @@ T_S_WL_APP="keeps the CPU awake: %s · %s min since unplug (%s)"
 T_S_NIGHT_WIN="sleep window learned: %s–%s · %s nights"
 T_WLV_RESTRICTED="restricted by ASB"
 T_WLV_PROTECTED="protected - your call in Settings"
+T_WLV_MUTED="notifications are off, yet it wakes the phone"
 T_WLV_INUSE="in use - left alone"
 T_WLV_REPORT="report only"
 T_WLV_LIMITED="wakelocks limited by your fitness setting"
@@ -2853,6 +2854,7 @@ echo "  🌙  ${H_SLEEP}"
       case "$_wv" in
         restricted) _wvt="$T_WLV_RESTRICTED" ;;
         protected)  _wvt="$T_WLV_PROTECTED" ;;
+        muted)      _wvt="$T_WLV_MUTED" ;;
         in_use)     _wvt="$T_WLV_INUSE" ;;
         limited)    _wvt="$T_WLV_LIMITED" ;;
         limit_ignored) _wvt="$T_WLV_LIMIT_IGNORED" ;;

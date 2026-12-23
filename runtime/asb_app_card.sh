@@ -15,6 +15,11 @@
 # before the first change; undo puts back only what still reads as ASB left it. The app is
 # taken off the never-trim list while asleep and put back on undo if it was there. Nothing
 # is killed or uninstalled.
+#
+# An app outside battery optimisation cannot be put to sleep at all: Android keeps it in bucket
+# 5 (exempted), ignores set-standby-bucket for it without an error, and does not apply the
+# background restriction. The user's exemption is therefore lifted first (field 6 of the record)
+# and given back by undo; Android leaves bucket 5 a moment later, so the write is repeated.
 MODDIR="${MODDIR:-/data/adb/modules/AutoSystemBoost}"
 D="${ASB_AC_DIR:-/data/adb/asb}"
 CD="$D/app_card"
@@ -65,9 +70,20 @@ _status() {
   return 0
 }
 
+# Restricted, read back. Repeated while Android still shows the old bucket (up to 8 tries).
+_restrict() {
+  _rn=0
+  while :; do
+    am set-standby-bucket "$1" restricted >/dev/null 2>&1
+    [ "$(_bucket "$1")" = 45 ] && return 0
+    _rn=$((_rn + 1)); [ "$_rn" -lt "$2" ] || return 1
+    sleep "${ASB_AC_WAIT:-1}"
+  done
+}
+
 _wake() {
   [ -f "$CD/$1.sleep" ] || return 0
-  IFS='|' read -r _wb _wm _wk _wsb _wsm < "$CD/$1.sleep"
+  IFS='|' read -r _wb _wm _wk _wsb _wsm _wd < "$CD/$1.sleep"
   _wrc=0
   if [ "$(_bucket "$1")" = 45 ]; then
     case "$_wb" in 10|20|30|40) am set-standby-bucket "$1" "$_wb" >/dev/null 2>&1 ;; *) am set-standby-bucket "$1" active >/dev/null 2>&1 ;; esac
@@ -76,6 +92,10 @@ _wake() {
     asb_appops set "$1" RUN_ANY_IN_BACKGROUND "${_wm:-default}" >/dev/null 2>&1
     [ "$(asb_appops_mode "$1" RUN_ANY_IN_BACKGROUND 2>/dev/null)" = "${_wm:-default}" ] || _wrc=1
   fi
+  if [ "${_wd:-0}" = 1 ] && [ "$(_wl_kind "$1")" = none ]; then
+    dumpsys deviceidle whitelist "+$1" >/dev/null 2>&1
+    [ "$(_wl_kind "$1")" != none ] || _wrc=1
+  fi
   if [ "$_wk" = 1 ] && ! _in "$1" "$KEEP"; then mkdir -p "${KEEP%/*}" 2>/dev/null; printf '%s\n' "$1" >> "$KEEP"; fi
   [ "$_wrc" = 0 ] || { echo 'card|result|restore_failed'; return 1; }
   rm -f "$CD/$1.sleep"
@@ -83,15 +103,20 @@ _wake() {
 }
 
 _sleep() {
+  # Bucket 5 now, exemption gone or about to go: Android needs a moment to leave it.
+  _st=1; [ "$(_bucket "$1")" = 5 ] && _st=8
   if _nf_has "$1"; then _nf_set $(_nf_list | grep -vxF "$1"); fi
+  _sd="$(_wl_kind "$1")"; [ "$_sd" = system ] && _st=1
   if [ ! -f "$CD/$1.sleep" ]; then
     _sb="$(_bucket "$1")"; _sm="$(asb_appops_mode "$1" RUN_ANY_IN_BACKGROUND 2>/dev/null)" || { echo 'card|result|unavailable'; return 1; }
     _sk=0; _in "$1" "$KEEP" && _sk=1
     mkdir -p "$CD" 2>/dev/null
-    printf '%s|%s|%s|45|ignore\n' "$_sb" "$_sm" "$_sk" > "$CD/$1.sleep" || { echo 'card|result|ledger_failed'; return 1; }
+    _sx=0; [ "$_sd" = user ] && _sx=1
+    printf '%s|%s|%s|45|ignore|%s\n' "$_sb" "$_sm" "$_sk" "$_sx" > "$CD/$1.sleep" || { echo 'card|result|ledger_failed'; return 1; }
   fi
   if [ -f "$KEEP" ] && _in "$1" "$KEEP"; then grep -vxF "$1" "$KEEP" > "$KEEP.tmp" 2>/dev/null; mv -f "$KEEP.tmp" "$KEEP"; fi
-  am set-standby-bucket "$1" restricted >/dev/null 2>&1
+  [ "$_sd" = user ] && dumpsys deviceidle whitelist "-$1" >/dev/null 2>&1
+  _restrict "$1" "$_st"
   asb_appops set "$1" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1
   if [ "$(_bucket "$1")" != 45 ] || [ "$(asb_appops_mode "$1" RUN_ANY_IN_BACKGROUND 2>/dev/null)" != ignore ]; then
     _wake "$1" >/dev/null

@@ -8652,6 +8652,89 @@ printf '%s\n' "$out" | sed -n 2p | grep -q '|network|3|61|' || f "the next obser
 exit "$fail"
 )
 
+t_wake_holder_named_runtime() (
+# Field log 23.12 (Ace 6): the phone was awake 19 % of a 366-minute night; one messenger with its
+# notifications switched off had held the CPU for most of it, the classifier said "nothing
+# explaining it" and the report sent the reader to dumpsys. The holder is named everywhere now.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+fail=0; f() { echo "FAIL wake holder: $*" >&2; fail=1; }
+mkdir -p "$T/bin" "$T/net/tunl0" "$T/ps" "$T/mod/config" "$T/mod/runtime" "$T/d"
+cp "$ROOT/runtime/asb_appops.sh" "$T/mod/runtime/"
+printf 'wakelock_action=1\nwakelock_fitness=protect\n' > "$T/mod/config/governor.conf"
+echo down > "$T/net/tunl0/operstate"
+cat > "$T/bin/dumpsys" <<'S'
+#!/bin/sh
+case "$1 ${2:-}" in
+  batterystats*) cat <<'B'
+  Wake lock u0a329 *job*r/PushWorker: 36m 19s 0ms (90 times) realtime
+  Wake lock u0a394 *job*r/SyncManager: 12m 0s 0ms (9 times) realtime
+  Wake lock u0a400 Tunnel: 20m 0s 0ms (9 times) realtime
+B
+  ;;
+  'deviceidle whitelist') echo 'user,org.messenger.muted,10329' ;;
+  deviceidle*) echo false ;;
+  'activity services') [ "$3" = org.example.vpn ] && echo 'isForeground=true' ;;
+esac
+exit 0
+S
+cat > "$T/bin/pm" <<'S'
+#!/bin/sh
+printf 'package:org.messenger.muted uid:10329\npackage:org.messenger.loud uid:10394\npackage:org.example.vpn uid:10400\n'
+S
+cat > "$T/bin/appops" <<'S'
+#!/bin/sh
+case "$1 $2 $3" in
+  'get org.messenger.muted POST_NOTIFICATION'|'get org.example.vpn POST_NOTIFICATION') printf 'Uid mode: POST_NOTIFICATION: ignore\n' ;;
+  'get org.messenger.loud POST_NOTIFICATION') printf 'POST_NOTIFICATION: allow\n' ;;
+  *) echo 'No operations.' ;;
+esac
+S
+printf '#!/bin/sh\necho "$*" >> "%s/am.log"\n' "$T" > "$T/bin/am"
+chmod +x "$T/bin/"*; : > "$T/am.log"
+run() { PATH="$T/bin:$PATH" MODDIR="$T/mod" ASB_WL_DIR="$T/d" ASB_WL_STATE="$T/state" sh "$ROOT/runtime/asb_wakelock_watch.sh" "$@"; }
+printf 'awake_pct_screenoff=19\nawake_window_min=366\n' > "$T/state"
+run >/dev/null 2>&1
+grep -qx 'org.messenger.muted|2179|0|muted' "$T/d/wakelock_apps" || f "a muted messenger is not named: $(cat "$T/d/wakelock_apps" 2>/dev/null)"
+grep -qx 'org.messenger.loud|720|0|protected' "$T/d/wakelock_apps" || f 'a messenger with notifications changed its verdict'
+grep -qx 'org.example.vpn|1200|0|protected' "$T/d/wakelock_apps" || f 'a VPN with its notification off was called muted'
+printf 'awake_pct_screenoff=60\nawake_window_min=366\n' > "$T/state"; run >/dev/null 2>&1
+! grep -q 'standby-bucket org.messenger' "$T/am.log" || f "a messenger was restricted: $(cat "$T/am.log")"
+o="$(run manual-status)"
+printf '%s\n' "$o" | grep -q '^row|org.messenger.muted|2179|0|0|[a-z]*|1|[0-9]*|muted$' || f "the page list lacks the mark: $o"
+printf '%s\n' "$o" | grep '^row|org.messenger.loud|' | grep -q muted && f 'a loud messenger carries the mark'
+# The classifier: the history rows of this stretch, against its awake minutes (366 * 19 % = 69).
+now="$(date +%s)"
+cls() {
+  printf 'awake_pct_screenoff=%s\nawake_window_min=%s\n' "$1" "$2" > "$T/state"
+  PATH="$T/bin:$PATH" ASB_SCREENOFF_OUT="$T/class" ASB_SCREENOFF_HIST="$T/hist" ASB_SCREENOFF_STATE="$T/state" ASB_SCREENOFF_SUPPLY="$T/ps" \
+    ASB_SCREENOFF_NET="$T/net" ASB_SCREENOFF_RX="$T/rx" ASB_SCREENOFF_WLHIST="$T/wlh" MODDIR="$T" sh "$ROOT/runtime/asb_screenoff_class.sh" >/dev/null 2>&1
+  sed -n 's/^reason=//p' "$T/class"
+}
+printf '%s|org.messenger.muted|1200\n%s|org.messenger.muted|979\n%s|org.messenger.loud|300\n%s|org.messenger.loud|9000\n' $((now - 9000)) $((now - 60)) $((now - 60)) $((now - 90000)) > "$T/wlh"
+[ "$(cls 19 366)" = 'awake 19% - org.messenger.muted held the CPU 36 of 69 min' ] || f "classifier: $(cat "$T/class")"
+grep -qx 'holder=org.messenger.muted' "$T/class" && grep -qx 'tunnel=0' "$T/class" || f "holder or the kernel's own tunl0: $(cat "$T/class")"
+printf '%s|org.messenger.loud|600\n' $((now - 60)) > "$T/wlh"
+[ "$(cls 19 366)" = 'awake 19% with nothing explaining it' ] || f "10 of 69 minutes counted as the explanation: $(cat "$T/class")"
+printf '%s|org.messenger.loud|99999\n' $((now - 60)) > "$T/wlh"
+[ "$(cls 20 100)" = 'awake 20% - org.messenger.loud held the CPU 20 of 20 min' ] || f "more than the awake time: $(cat "$T/class")"
+[ "$(cls 3 366)" = 'low awake, no media or network - valid night reference' ] || f "a quiet night: $(cat "$T/class")"
+# asbdiag 5a4: the same history, over the kept night.
+sed -n '/^      # Named from the watcher.s own hourly history/,/^      fi$/p' "$ROOT/tools/asb_diag.sh" > "$T/d.sh"
+printf '%s|org.messenger.muted|2160\n%s|org.messenger.loud|9000\n' $((now - 5000)) $((now + 9000)) > "$T/wlh"
+o="$(NOTE() { echo "$*"; }; ASB_WL_HIST="$T/wlh"; _aw_end=$now; _awk_win=366; _awk_pct=19; . "$T/d.sh")"
+printf '%s' "$o" | grep -q 'Mostly one app: org.messenger.muted held the CPU about 36 of these 69 min' || f "asbdiag: $o"
+: > "$T/wlh"
+o="$(NOTE() { echo "$*"; }; ASB_WL_HIST="$T/wlh"; _aw_end=$now; _awk_win=366; _awk_pct=19; . "$T/d.sh")"
+printf '%s' "$o" | grep -q "check 'dumpsys batterystats'" || f "asbdiag without a holder: $o"
+grep -q '^      muted)  ' "$ROOT/tools/asb_diag.sh" && grep -q 'muted)      _wvt="$T_WLV_MUTED"' "$ROOT/action.sh" || f 'the reports do not know the verdict'
+for l in "$ROOT"/runtime/i18n/action_*.sh "$ROOT/action.sh"; do grep -q '^T_WLV_MUTED="..*"$' "$l" || f "no text in ${l##*/}"; done
+for l in "$ROOT"/webroot/i18n/*.json; do grep -q '"wl_muted": "' "$l" || f "no page text in ${l##*/}"; done
+[ "$fail" = 0 ] && echo 'PASS wake holder: the app that held most of a noisy night is named by the classifier and asbdiag, a messenger with its notifications off is marked but never restricted, VPNs are not, tunl0 is not a VPN'
+exit "$fail"
+)
+
 t_wakelock_bs_fallback_runtime() (
 # Runtime (field log 16729): without debugfs, wakelock_top came from batterystats with the
 # "(N times)" count dropped - asbdiag printed "0x" on every row - and the rows in dump order.
@@ -22836,7 +22919,14 @@ cat > "$T/bin/am" <<S
 #!/bin/sh
 case "\$1" in
   get-standby-bucket) cat "$F/bk.\$2" 2>/dev/null || echo 10 ;;
-  set-standby-bucket) [ -f "$F/nobucket" ] && exit 0; case "\$3" in restricted) echo 45 ;; active) echo 10 ;; *) echo "\$3" ;; esac > "$F/bk.\$2" ;;
+  # Android: an app in bucket 5 (exempted) keeps it without an error; once off the exemption
+  # list it leaves bucket 5 a moment later ("late" = how many writes come before that).
+  set-standby-bucket) [ -f "$F/nobucket" ] && exit 0
+    if [ "\$(cat "$F/bk.\$2" 2>/dev/null)" = 5 ]; then
+      grep -q ",\$2," "$F/wl" && exit 0
+      n=\$(cat "$F/late" 2>/dev/null || echo 0); [ "\$n" -gt 0 ] && { echo \$((n - 1)) > "$F/late"; exit 0; }
+    fi
+    case "\$3" in restricted) echo 45 ;; active) echo 10 ;; *) echo "\$3" ;; esac > "$F/bk.\$2" ;;
 esac
 S
 cat > "$T/bin/pm" <<S
@@ -22846,7 +22936,11 @@ grep -qx "\$3" "$F/installed" && echo "package:\$3"; exit 0
 S
 cat > "$T/bin/dumpsys" <<S
 #!/bin/sh
-cat "$F/wl" 2>/dev/null
+case "\$3" in
+  -?*) grep -v "^user,\${3#-}," "$F/wl" > "$F/wl.n"; mv "$F/wl.n" "$F/wl" ;;
+  +?*) echo "user,\${3#+},10001" >> "$F/wl"; echo 5 > "$F/bk.\${3#+}" ;;
+  *) cat "$F/wl" 2>/dev/null ;;
+esac
 S
 cat > "$T/bin/appops" <<S
 #!/bin/sh
@@ -22873,7 +22967,7 @@ if A sleep com.android.phone > "$T/o"; then fail 'a system app was put to sleep'
 [ "$(A sleep org.chat.app)" = 'card|result|ok' ] || fail 'sleep'
 [ "$(cat "$F/bk.org.chat.app")" = 45 ] && [ "$(cat "$F/op.org.chat.app.RUN_ANY_IN_BACKGROUND")" = ignore ] || fail 'sleep did not restrict'
 ! grep -qx org.chat.app "$T/d/doze_whitelist_keep" || fail 'asleep but still on the never-trim list'
-[ "$(cat "$T/d/app_card/org.chat.app.sleep")" = '20|default|1|45|ignore' ] || fail "ledger: $(cat "$T/d/app_card/org.chat.app.sleep")"
+[ "$(cat "$T/d/app_card/org.chat.app.sleep")" = '20|default|1|45|ignore|0' ] || fail "ledger: $(cat "$T/d/app_card/org.chat.app.sleep")"
 [ "$(A undo org.chat.app)" = 'card|result|ok' ] && [ "$(cat "$F/bk.org.chat.app")" = 20 ] && [ "$(cat "$F/op.org.chat.app.RUN_ANY_IN_BACKGROUND")" = default ] || fail 'undo did not give the bucket and mode back'
 grep -qx org.chat.app "$T/d/doze_whitelist_keep" && [ ! -e "$T/d/app_card/org.chat.app.sleep" ] || fail 'undo did not put the keep entry back'
 [ "$(A messenger org.chat.app)" = 'card|result|ok' ] && grep -q '^org.chat.app|' "$T/d/notif_fix" || fail 'messenger'
@@ -22884,7 +22978,21 @@ A messenger org.chat.app >/dev/null; [ "$(cat "$F/bk.org.chat.app")" = 20 ] && [
 : > "$F/nobucket"
 if A sleep org.chat.app > "$T/o"; then fail 'a bucket that did not stick counted as asleep'; fi
 [ "$(cat "$T/o")" = 'card|result|not_kept' ] && [ "$(cat "$F/op.org.chat.app.RUN_ANY_IN_BACKGROUND")" = default ] && [ ! -e "$T/d/app_card/org.chat.app.sleep" ] || fail 'a failed sleep must give everything back'
-rm "$F/nobucket"; A sleep org.chat.app >/dev/null; A undo-all; [ "$(cat "$F/bk.org.chat.app")" = 20 ] || fail 'undo-all (uninstall)'
+rm "$F/nobucket"
+# The user's battery exemption (Ace 6, 23.12): Android ignores the bucket and the background
+# restriction for such an app, so sleep lifts it first, waits for bucket 5 to end, undo returns it.
+export ASB_AC_WAIT=0
+echo 'user,org.chat.app,10001' >> "$F/wl"; echo 5 > "$F/bk.org.chat.app"; echo 3 > "$F/late"
+[ "$(A sleep org.chat.app)" = 'card|result|ok' ] && [ "$(cat "$F/bk.org.chat.app")" = 45 ] && ! grep -q org.chat.app "$F/wl" || fail 'an app outside battery optimisation was not put to sleep'
+[ "$(cut -d'|' -f6 "$T/d/app_card/org.chat.app.sleep")" = 1 ] || fail 'the lifted exemption is not recorded'
+[ "$(A undo org.chat.app)" = 'card|result|ok' ] && grep -q '^user,org.chat.app,' "$F/wl" || fail 'undo did not give the exemption back'
+echo 99 > "$F/late"
+if A sleep org.chat.app > "$T/o"; then fail 'a bucket Android kept at 5 counted as asleep'; fi
+grep -q '^user,org.chat.app,' "$F/wl" && [ "$(cat "$F/op.org.chat.app.RUN_ANY_IN_BACKGROUND")" = default ] || fail 'a failed sleep lost the exemption'
+rm -f "$F/late"; grep -v org.chat.app "$F/wl" > "$F/wl.n"; mv "$F/wl.n" "$F/wl"; echo 20 > "$F/bk.org.chat.app"
+printf '20|default|1|45|ignore\n' > "$T/d/app_card/org.chat.app.sleep"; echo 45 > "$F/bk.org.chat.app"
+[ "$(A undo org.chat.app)" = 'card|result|ok' ] && ! grep -q org.chat.app "$F/wl" || fail 'a record of the earlier build (five fields) was read wrong'
+A sleep org.chat.app >/dev/null; A undo-all; [ "$(cat "$F/bk.org.chat.app")" = 20 ] || fail 'undo-all (uninstall)'
 grep -q 'asb_app_card.sh" undo-all' "$ROOT/uninstall.sh" || fail 'uninstall hook missing'
 python3 - "$ROOT" <<'PY' || fail 'Zygisk lists do not pass the package to the card'
 import pathlib, re, sys

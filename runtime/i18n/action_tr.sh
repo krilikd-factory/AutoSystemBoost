@@ -222,6 +222,7 @@ T_S_WL_APP="CPU’yu uyanık tutuyor: %s · şarjdan çıkarıldığından beri 
 T_S_NIGHT_WIN="öğrenilen uyku aralığı: %s–%s · %s gece"
 T_WLV_RESTRICTED="ASB tarafından kısıtlandı"
 T_WLV_PROTECTED="korumalı - karar Ayarlarda sizin"
+T_WLV_MUTED="bildirimleri kapalı ama telefonu uyandırıyor"
 T_WLV_INUSE="kullanımda - dokunulmadı"
 T_WLV_REPORT="yalnızca rapor"
 T_WLV_LIMITED="uyanık tutma fitness ayarınızla sınırlandı"

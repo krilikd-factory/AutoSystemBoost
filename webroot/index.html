@@ -24822,12 +24822,7 @@ const DOZE_KEEP_PATH = '/data/adb/asb/doze_whitelist_keep';
 /* Editor for the Doze exemption list. */
 function dozePkgOk(p) { return /^[A-Za-z0-9_.]+$/.test(p); }
 
-/* Messengers, ranked right after the exempt apps in the picker.
- *
- * The list is prefixes, not exact names: forks and regional builds append suffixes
- * (org.telegram.plus, com.whatsapp.w4b), and matching the prefix catches them without
- * naming every variant.
- */
+/* Messengers, ranked right after the exempt apps in the picker (prefixes: forks add suffixes). */
 /* Explicit, reversible per-package WAKE_LOCK manager (fix276).
  * Evidence collection is on demand and read-only. The only mutation is Android's AppOps
  * WAKE_LOCK mode for a user-installed package after an explicit risk confirmation. */
@@ -24863,7 +24858,7 @@ function wlManualParse(out) {
     if (f[0] === 'app' && f.length === 2) { d.others.push(f[1]); return; }
     if (f[0] !== 'row') return;
     d.rows.push({ pkg:f[1], secs:Math.max(0,parseInt(f[2],10)||0), held:f[3]==='1', selected:f[4]==='1',
-      eff:/^[a-z_]+$/.test(f[5]||'') ? f[5] : 'unknown', protected:f[6]==='1', week:Math.max(0,parseInt(f[7],10)||0) });
+      eff:/^[a-z_]+$/.test(f[5]||'') ? f[5] : 'unknown', protected:f[6]==='1', week:Math.max(0,parseInt(f[7],10)||0), muted:f[8]==='muted' });
   });
   return d;
 }
@@ -24900,7 +24895,7 @@ function wlManualRow(a) {
   if (_wlManual.labels[a.pkg] || a.protected) {
     const sub2 = document.createElement('div'); sub2.className = 'wl-manual-sub' + (a.protected ? ' wl-manual-risk' : '');
     const bits = []; if (_wlManual.labels[a.pkg]) bits.push(a.pkg);
-    if (a.protected) bits.push(T('wl_manual_critical', 'Critical class: messages, calls, alarms, fitness, VPN or foreground work may break'));
+    if (a.protected && !a.muted) bits.push(T('wl_manual_critical', 'Critical class: messages, calls, alarms, fitness, VPN or foreground work may break'));
     sub2.textContent = bits.join(' · '); tx.appendChild(sub2);
   }
   row.appendChild(tx);
@@ -24916,6 +24911,11 @@ function wlManualRow(a) {
   }
   b.disabled = _wlManual.busy || (!a.selected && a.eff === 'ignore');
   b.onclick = function () { wlManualSet(a); }; row.appendChild(b);
+  if (a.muted) {
+    tx.appendChild(bfxEl('div', 'wl-manual-sub wl-manual-risk', T('wl_muted', 'Its notifications are off in Android, yet it wakes the phone. Turn them on, or put it to sleep in its card')));
+    const c = acButton(a.pkg, _wlManual.labels[a.pkg]);
+    if (c) { c.className = 'wl-manual-action wl-manual-services'; row.appendChild(c); }
+  }
   const services = document.createElement('button'); services.type = 'button';
   services.className = 'wl-manual-action wl-manual-services';
   services.textContent = T('wl_services_open', 'Services');
@@ -24939,11 +24939,8 @@ function wlManualPaint(d) {
   if (others.length) list.appendChild(wlManualOthers(others, !d.rows.length));
   _el('wlManualMeta').textContent = T('wl_manual_meta', '%s app(s) selected · ranked by held time since last unplug, not by proven energy cost').replace('%s', String(d.selected));
 }
-/* fix287: the picker showed nothing to choose after a night on the charger - Android counts app
- * wakelocks only on battery with the screen off and starts over after a charge. Besides the ranked
- * apps (now also from ASB's own 7-day history), every other user app can be chosen explicitly:
- * no wakelock evidence is claimed for them, and the same two-tap confirmation, read-back and
- * exact restore apply. The rows are built when the list is opened, labels included. */
+/* fix287: every other user app can be chosen too, with the same two-tap confirmation; rows are
+ * built when the list is opened. */
 function wlManualOthers(pkgs, open) {
   const box = document.createElement('details'); box.className = 'wl-manual-others';
   const sm = document.createElement('summary');

@@ -5061,9 +5061,19 @@ case "${_awk_pct:--1}" in
       NOTE "-> does not match the measured screen-off drain ($((_aw_odx / 100)).$(printf '%02d' $((_aw_odx % 100)))%/h, normal): the window likely mixes screen-on time; no verdict."
     elif [ "${_awk_pct:-0}" -gt 15 ] 2>/dev/null; then
       NOTE "-> the phone is NOT suspending properly. This costs more than any tuning here can save."
-      NOTE "   Something holds a wakelock: check 'dumpsys batterystats' for the holder,"
-      NOTE "   or run tools/logkit/asb_log_full_day.sh for an attributed report."
-      NOTE "   Common causes: a connected Bluetooth device, a sync-heavy app, a bad alarm."
+      # Named from the watcher's own hourly history (epoch|package|seconds) over this stretch.
+      _aw_who="$(awk -F'|' -v a="$(( ${_aw_end:-0} - ${_awk_win:-0} * 60 ))" -v b="$(( ${_aw_end:-0} + 60 ))" -v aw="$(( ${_awk_win:-0} * ${_awk_pct:-0} * 60 / 100 ))" '
+        NF == 3 && $1 + 0 >= a && $1 + 0 <= b { s[$2] += $3 }
+        END { for (p in s) if (s[p] > m) { m = s[p]; w = p }
+              if (m > aw) m = aw
+              if (m >= 120 && m >= aw * 0.4) printf "%s held the CPU about %d of these %d min", w, m / 60, aw / 60 }' "${ASB_WL_HIST:-/data/adb/asb/wakelock_hist}" 2>/dev/null)"
+      if [ -n "$_aw_who" ]; then
+        NOTE "   Mostly one app: $_aw_who (section 5a5 says what ASB may do about it)."
+      else
+        NOTE "   Something holds a wakelock: check 'dumpsys batterystats' for the holder,"
+        NOTE "   or run tools/logkit/asb_log_full_day.sh for an attributed report."
+        NOTE "   Common causes: a connected Bluetooth device, a sync-heavy app, a bad alarm."
+      fi
     elif [ "${_awk_pct:-0}" -gt 5 ] 2>/dev/null; then
       NOTE "-> higher than ideal but not alarming; one chatty app can account for this."
     else
@@ -5510,6 +5520,7 @@ if [ -s /data/adb/asb/wakelock_apps ]; then
     case "$_av" in
       restricted) _avt="restricted by ASB (undone on uninstall)" ;;
       protected)  _avt="protected: messenger/alarm/fitness class or on the battery-optimisation whitelist - never auto-restricted" ;;
+      muted)      _avt="protected as a messenger, but its notifications are switched off in Android: it wakes the phone for messages nobody sees - turn them on, or put the app to sleep (WebUI: App wakelock blocking > App card)" ;;
       in_use)     _avt="visible or audible to you - left alone" ;;
       limited)    _avt="wakelocks ignored by your wakelock_fitness=limit (undone on protect/uninstall)" ;;
       manual)     _avt="WAKE_LOCK=ignore from your explicit app list; read-back confirms it (restorable)" ;;

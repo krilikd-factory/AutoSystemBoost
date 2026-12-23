@@ -492,6 +492,19 @@ _wl_fgs_running() {
   dumpsys activity services "$1" 2>/dev/null | grep -q 'isForeground=true'
 }
 
+# Notifications switched off in Android for an app that is protected as a messenger. A field night
+# (Ace 6) had such an app hold the CPU 36 of the 41 minutes the phone was awake, on push messages
+# Android then threw away. It is still never restricted without the user - but it is named, so
+# they can turn its notifications on or put it to sleep. A foreground service (VPN, call) and a
+# step counter work without notifications and are not reported.
+_wl_muted() {
+  _mt_o="$(asb_appops get "$1" POST_NOTIFICATION 2>/dev/null)" || return 1
+  _mt="$(printf '%s\n' "$_mt_o" | sed -n 's/.*Uid mode: POST_NOTIFICATION: \([a-z_]*\).*/\1/p' | head -1)"
+  case "$_mt" in ''|default) _mt="$(printf '%s\n' "$_mt_o" | grep -v 'Uid mode' | sed -n 's/.*POST_NOTIFICATION: \([a-z_]*\).*/\1/p' | head -1)" ;; esac
+  case "$_mt" in ignore|deny|errored) : ;; *) return 1 ;; esac
+  ! _wl_fitness "$1" && ! _wl_fgs_running "$1" </dev/null
+}
+
 # Apps Android itself exempts from battery optimisation (fix136): the user's own "not
 # optimised" list and the system's. A messenger is put there for exactly this reason - Signal
 # asks for it at setup - and a watcher that restricts it from the side undoes the user's
@@ -872,10 +885,9 @@ asb_wl_relax() {
         # awake-share gate the generic path needs: that gate exists because the generic
         # path acts on apps nobody named.
         _v=limited
-      elif _wl_protected "$_p"; then
+      elif _wl_protected "$_p" || _wl_doze_exempt "$_p"; then
         _v=protected
-      elif _wl_doze_exempt "$_p"; then
-        _v=protected
+        [ "$_s" -ge 600 ] 2>/dev/null && _wl_muted "$_p" && _v=muted
       elif _wl_in_use "$_p"; then
         _v=in_use
       elif [ "$_act" = 1 ] && [ "$_s" -lt 600 ] 2>/dev/null && [ "$_h" != 1 ]; then
@@ -1440,7 +1452,9 @@ if [ "${1:-}" = manual-status ]; then
       *) _sel=0; [ -n "$(_wl_man_line "$_a")" ] && _sel=1
          _eff=unknown; _has appops && _eff="$(_wl_man_eff "$_a" </dev/null)"
          _prot=0; _wl_protected "$_a" && _prot=1
-         printf 'row|%s|%s|%s|%s|%s|%s|%s\n' "$_a" "${_b:-0}" "${_c:-0}" "$_sel" "${_eff:-unknown}" "$_prot" "${_d:-0}" ;;
+         _mut=''
+         [ "$_prot" = 1 ] && { [ "${_b:-0}" -ge 600 ] || [ "${_d:-0}" -ge 600 ]; } 2>/dev/null && _wl_muted "$_a" && _mut='|muted'
+         printf 'row|%s|%s|%s|%s|%s|%s|%s%s\n' "$_a" "${_b:-0}" "${_c:-0}" "$_sel" "${_eff:-unknown}" "$_prot" "${_d:-0}" "$_mut" ;;
     esac
   done
   exit 0

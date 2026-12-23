@@ -4300,6 +4300,7 @@
   "wl_manual_confirm": "Blokir WAKE_LOCK untuk seluruh aplikasi %s?\n\nPembatasan package/uid AppOps ini tidak memilih atau membekukan layanan individual. Pesan, panggilan, alarm, pelacakan kebugaran, VPN, atau pekerjaan latar depan dapat berhenti atau terlambat. ASB akan mencatat dan memulihkan mode package dan uid asli.",
   "wl_manual_confirm_tap": "Ketuk lagi untuk memblokir",
   "wl_manual_critical": "Kelas penting: pesan, panggilan, alarm, kebugaran, VPN, atau pekerjaan latar depan bisa terganggu",
+  "wl_muted": "Notifikasinya mati di Android, tetapi membangunkan ponsel. Nyalakan, atau tidurkan aplikasi di kartunya",
   "wl_manual_empty": "Tidak ada aplikasi pengguna yang menahan wakelock cukup lama dalam 7 hari terakhir. Android hanya menghitung wakelock aplikasi saat memakai baterai dengan layar mati, jadi semalam di pengisi daya tidak menambah apa pun; ASB menyimpan riwayat 7 harinya sendiri yang bertahan melewati pengisian dan mulai ulang. Anda tetap dapat memilih aplikasi apa pun di bawah.",
   "wl_manual_enforced": "Diblokir · pembacaan ulang terkonfirmasi",
   "wl_manual_external": "Sudah diabaikan di luar daftar ini",
