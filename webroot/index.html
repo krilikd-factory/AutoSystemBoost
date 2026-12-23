@@ -9161,7 +9161,7 @@ function uiSoundToggle() {
 // dev2, the page that tap opened. Until the first look has finished no cue plays at all.
 if (_uiSoundOn) uiOtherAudioLater();
 function uiSound(kind) {
-  if (!_uiSoundOn || (_place && _place.busy) || (typeof _x1Q !== 'undefined' && _x1Q.on)) return;
+  if (!_uiSoundOn || (typeof _x1Q !== 'undefined' && _x1Q.on) || (typeof _place !== 'undefined' && _place.busy)) return;
   if (_uiOtherAudioAt < 0) { uiOtherAudioLater(); return; }
   if (_uiOtherAudio) return;
   _uiLastCueAt = performance.now();
@@ -11458,7 +11458,105 @@ function navSync() {
 function navSyncSoon() {
   if (_nav.queued) return;
   _nav.queued = true;
-  Promise.resolve().then(function () { _nav.queued = false; navSync(); asbPlaceNote(); });
+  Promise.resolve().then(function () { _nav.queued = false; navSync(); if (typeof asbPlaceNote === 'function') asbPlaceNote(); });
+}
+/* A manager without android:configChanges (KernelSU Next) rebuilds the whole WebUI when the phone
+ * turns, folds or changes its theme, and ASB came back on Home. The open page, the category, the
+ * search and the row at the top are kept in localStorage; a page that loads on ANOTHER screen
+ * within 30 min goes back there. The same screen is an ordinary opening and starts on Home. */
+var _place = { key: 'asb_place_v1', busy: false, rec: null, last: '', timer: 0 };
+function asbPlaceScreen() {
+  const dark = !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  return { s: [screen.width, screen.height, window.devicePixelRatio, dark, navigator.language].join(), w: window.innerWidth || 0 };
+}
+function asbPlacePage() {
+  return _el(_zygiskOpen ? 'zygiskPage' : _deviceOpen ? 'devicePage' : _rpOpen ? 'reportPage' : _cfgOpen ? 'configPage' : 'livePage');
+}
+function asbPlaceNow() {
+  const under = _cfgOpen ? 'config' : _liveOpen ? 'live' : '';
+  if (!under && !_rpOpen && !_deviceOpen && !_zygiskOpen) return null;
+  return { p: under, g: _cfgOpen ? _cfgGroup || '' : '', q: _cfgOpen ? _cfgSearch : '', r: _rpOpen, d: _deviceOpen, z: _zygiskOpen };
+}
+function asbPlaceWrite(rec) {
+  try {
+    if (!rec) { localStorage.removeItem(_place.key); return; }
+    localStorage.setItem(_place.key, JSON.stringify(Object.assign(rec, { at: Date.now(), tag: ASB_WEBUI_TAG, scr: asbPlaceScreen() })));
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+}
+function asbPlaceFind(page, id) {
+  return page.querySelector(id.charAt(0) === '#' ? '[id="' + CSS.escape(id.slice(1)) + '"]' : '[data-key="' + CSS.escape(id) + '"]');
+}
+function asbPlaceSave() {
+  _place.timer = 0;
+  if (_place.busy) return;
+  const rec = asbPlaceNow(), page = rec && asbPlacePage();
+  if (page && page.scrollTop > 0) {
+    rec.y = page.scrollTop;
+    for (let y = 110, vh = window.innerHeight; y < vh * .7 && !rec.a; y += 45) {
+      const hit = document.elementFromPoint(window.innerWidth / 2, y);
+      const el = hit && page.contains(hit) ? hit.closest('[data-key],[id]') : null, b = el && el !== page && el.getBoundingClientRect();
+      if (b && b.height < vh * .8) { rec.a = el.getAttribute('data-key') || '#' + el.id; rec.o = Math.round(b.top); }
+    }
+  }
+  asbPlaceWrite(rec);
+}
+function asbPlaceSoon() { if (_place && !_place.busy && !_place.timer) _place.timer = setTimeout(asbPlaceSave, 250); }
+function asbPlaceNote() {
+  if (!_place || _place.busy) return;
+  const k = JSON.stringify(asbPlaceNow());
+  if (k !== _place.last) { _place.last = k; asbPlaceSoon(); }
+}
+/* Runs while the script loads: a second turn during the load must still find the place. */
+(function asbPlaceTake() {
+  let rec = null;
+  try { rec = JSON.parse(localStorage.getItem(_place.key) || 'null'); } catch (e) { rec = null; }
+  const now = asbPlaceScreen(), was = rec && rec.scr;
+  const other = !!was && (was.s !== now.s || (was.w > 0 && now.w > 0 && Math.abs(was.w - now.w) > 40));
+  if (other && rec.tag === ASB_WEBUI_TAG && Math.abs(Date.now() - rec.at) < 18e5) { _place.rec = rec; _place.busy = true; asbPlaceWrite(rec); }
+  else if (rec) asbPlaceWrite(null);
+  document.addEventListener('scroll', asbPlaceSoon, { capture: true, passive: true });
+  window.addEventListener('resize', asbPlaceSoon);
+})();
+function asbPlaceBack() {
+  const rec = _place.rec, root = document.documentElement;
+  if (!rec) return;
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', asbPlaceBack, { once: true }); return; }
+  _place.rec = null;
+  root.classList.add('asb-place');   /* no slide: the page was already open */
+  try {
+    if (rec.p === 'live') openLivePage();
+    if (rec.p === 'config') {
+      openConfigPage();
+      if (rec.q) {
+        _cfgSearch = String(rec.q);
+        const inp = document.querySelector('.cfg-search'); if (inp) inp.value = _cfgSearch;
+        cfgRender();
+      } else if (rec.g && cfgGroupMeta(rec.g)) cfgShowGroup(rec.g);
+    }
+    if (rec.r) openReportPage();
+    if (rec.d) openDevicePage();
+    if (rec.z) openZygiskPage();
+  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
+  const page = asbPlacePage(), t0 = performance.now(), stop = ['pointerdown', 'wheel', 'keydown'];
+  let off = false;
+  const end = function () {
+    if (off) return;
+    off = true; stop.forEach(function (n) { document.removeEventListener(n, end, true); });
+    root.classList.remove('asb-place'); _place.busy = false; asbPlaceNote(); asbPlaceSoon();
+  };
+  stop.forEach(function (n) { document.addEventListener(n, end, true); });
+  /* The rows arrive with the first reads, so the row is put back until the page has settled. */
+  (function put() {
+    if (off) return;
+    const ms = performance.now() - t0, el = rec.a && page ? asbPlaceFind(page, rec.a) : null;
+    if (page && rec.y > 0) {
+      const b = el && el.getBoundingClientRect(), k = page.offsetWidth ? page.getBoundingClientRect().width / page.offsetWidth : 1;
+      const d = b && b.height ? (b.top - Math.min(rec.o, window.innerHeight * .4)) / (k || 1) : rec.a ? 0 : rec.y - page.scrollTop;
+      if (Math.abs(d) > 1) { asbOwnScroll(); page.scrollTop += d; }
+    }
+    if (ms > 6000 || (ms > 2500 && (!rec.a || el)) || !(rec.y > 0) && ms > 500) { end(); return; }
+    setTimeout(put, 120);
+  })();
 }
 function asbWinMark() {
   const b = document.body, on = !!b.querySelector(':scope > :is(.cfg-profile-modal,.cfg-reset-modal,.cfg-modal,.cfg-fm):not([hidden])');
@@ -38800,105 +38898,6 @@ function asbHomeReveal() {
  * local request must never leave the ordinary interface transparent indefinitely. */
 window.addEventListener('load', asbHomeReveal, { once:true });
 setTimeout(asbHomeReveal, 1600);
-
-/* A manager without android:configChanges (KernelSU Next) rebuilds the whole WebUI when the phone
- * turns, folds or changes its theme, and ASB came back on Home. The open page, the category, the
- * search and the row at the top are kept in localStorage; a page that loads on ANOTHER screen
- * within 30 min goes back there. The same screen is an ordinary opening and starts on Home. */
-var _place = { key: 'asb_place_v1', busy: false, rec: null, last: '', timer: 0 };
-function asbPlaceScreen() {
-  const dark = !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-  return { s: [screen.width, screen.height, window.devicePixelRatio, dark, navigator.language].join(), w: window.innerWidth || 0 };
-}
-function asbPlacePage() {
-  return _el(_zygiskOpen ? 'zygiskPage' : _deviceOpen ? 'devicePage' : _rpOpen ? 'reportPage' : _cfgOpen ? 'configPage' : 'livePage');
-}
-function asbPlaceNow() {
-  const under = _cfgOpen ? 'config' : _liveOpen ? 'live' : '';
-  if (!under && !_rpOpen && !_deviceOpen && !_zygiskOpen) return null;
-  return { p: under, g: _cfgOpen ? _cfgGroup || '' : '', q: _cfgOpen ? _cfgSearch : '', r: _rpOpen, d: _deviceOpen, z: _zygiskOpen };
-}
-function asbPlaceWrite(rec) {
-  try {
-    if (!rec) { localStorage.removeItem(_place.key); return; }
-    localStorage.setItem(_place.key, JSON.stringify(Object.assign(rec, { at: Date.now(), tag: ASB_WEBUI_TAG, scr: asbPlaceScreen() })));
-  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-}
-function asbPlaceFind(page, id) {
-  return page.querySelector(id.charAt(0) === '#' ? '[id="' + CSS.escape(id.slice(1)) + '"]' : '[data-key="' + CSS.escape(id) + '"]');
-}
-function asbPlaceSave() {
-  _place.timer = 0;
-  if (_place.busy) return;
-  const rec = asbPlaceNow(), page = rec && asbPlacePage();
-  if (page && page.scrollTop > 0) {
-    rec.y = page.scrollTop;
-    for (let y = 110, vh = window.innerHeight; y < vh * .7 && !rec.a; y += 45) {
-      const hit = document.elementFromPoint(window.innerWidth / 2, y);
-      const el = hit && page.contains(hit) ? hit.closest('[data-key],[id]') : null, b = el && el !== page && el.getBoundingClientRect();
-      if (b && b.height < vh * .8) { rec.a = el.getAttribute('data-key') || '#' + el.id; rec.o = Math.round(b.top); }
-    }
-  }
-  asbPlaceWrite(rec);
-}
-function asbPlaceSoon() { if (_place && !_place.busy && !_place.timer) _place.timer = setTimeout(asbPlaceSave, 250); }
-function asbPlaceNote() {
-  if (!_place || _place.busy) return;
-  const k = JSON.stringify(asbPlaceNow());
-  if (k !== _place.last) { _place.last = k; asbPlaceSoon(); }
-}
-/* Runs while the script loads: a second turn during the load must still find the place. */
-(function asbPlaceTake() {
-  let rec = null;
-  try { rec = JSON.parse(localStorage.getItem(_place.key) || 'null'); } catch (e) { rec = null; }
-  const now = asbPlaceScreen(), was = rec && rec.scr;
-  const other = !!was && (was.s !== now.s || (was.w > 0 && now.w > 0 && Math.abs(was.w - now.w) > 40));
-  if (other && rec.tag === ASB_WEBUI_TAG && Math.abs(Date.now() - rec.at) < 18e5) { _place.rec = rec; _place.busy = true; asbPlaceWrite(rec); }
-  else if (rec) asbPlaceWrite(null);
-  document.addEventListener('scroll', asbPlaceSoon, { capture: true, passive: true });
-  window.addEventListener('resize', asbPlaceSoon);
-})();
-function asbPlaceBack() {
-  const rec = _place.rec, root = document.documentElement;
-  if (!rec) return;
-  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', asbPlaceBack, { once: true }); return; }
-  _place.rec = null;
-  root.classList.add('asb-place');   /* no slide: the page was already open */
-  try {
-    if (rec.p === 'live') openLivePage();
-    if (rec.p === 'config') {
-      openConfigPage();
-      if (rec.q) {
-        _cfgSearch = String(rec.q);
-        const inp = document.querySelector('.cfg-search'); if (inp) inp.value = _cfgSearch;
-        cfgRender();
-      } else if (rec.g && cfgGroupMeta(rec.g)) cfgShowGroup(rec.g);
-    }
-    if (rec.r) openReportPage();
-    if (rec.d) openDevicePage();
-    if (rec.z) openZygiskPage();
-  } catch (e) { if (typeof asbCaught === 'function') asbCaught(e); }
-  const page = asbPlacePage(), t0 = performance.now(), stop = ['pointerdown', 'wheel', 'keydown'];
-  let off = false;
-  const end = function () {
-    if (off) return;
-    off = true; stop.forEach(function (n) { document.removeEventListener(n, end, true); });
-    root.classList.remove('asb-place'); _place.busy = false; asbPlaceNote(); asbPlaceSoon();
-  };
-  stop.forEach(function (n) { document.addEventListener(n, end, true); });
-  /* The rows arrive with the first reads, so the row is put back until the page has settled. */
-  (function put() {
-    if (off) return;
-    const ms = performance.now() - t0, el = rec.a && page ? asbPlaceFind(page, rec.a) : null;
-    if (page && rec.y > 0) {
-      const b = el && el.getBoundingClientRect(), k = page.offsetWidth ? page.getBoundingClientRect().width / page.offsetWidth : 1;
-      const d = b && b.height ? (b.top - Math.min(rec.o, window.innerHeight * .4)) / (k || 1) : rec.a ? 0 : rec.y - page.scrollTop;
-      if (Math.abs(d) > 1) { asbOwnScroll(); page.scrollTop += d; }
-    }
-    if (ms > 6000 || (ms > 2500 && (!rec.a || el)) || !(rec.y > 0) && ms > 500) { end(); return; }
-    setTimeout(put, 120);
-  })();
-}
 
 // ── localized boot: wait for the non-blocking locale pair, including when
 // DOMContentLoaded happened before the local files finished reading ──
