@@ -11405,61 +11405,6 @@ function closeLivePage() {
   asbUiFrame.request(asbFitPages);
 }
 
-/* Back gesture inside the WebUI (fix159). */
-const NAV_OVERLAYS = [
-  { id: 'logMenu',          close: function () { asbCloseLogMenu(); } },
-  { id: 'thmModal', close: function () { thmClose(); } },
-  { id: 'acModal', close: function () { acClose(); } },
-  { id: 'nfModal', close: function () { nfClose(); } },
-  { id: 'liveDrainSheet',   close: function () { liveDrainClose(); } },
-  { id: 'liveInfoSheet',    close: function () { liveInfoClose(); } },
-  { id: 'wlCmpPickModal',   close: function () { wlCmpPickClose(); } },
-  { id: 'wlServiceModal',   close: function () { wlServiceClose(); } },
-  { id: 'wlComponentsModal', close: function () { wlComponentsClose(); } },
-  { id: 'kernelWakeupSourcesModal', close: function () { kernelWakeupSourceDialogClose(); } },
-  { id: 'wlManualModal',    close: function () { wlManualClose(); } },
-  { id: 'cfgFm',            close: function () { cfgFmClose(); } },
-  { id: 'dozeKeepModal',    close: function () { dozeKeepClose(); } },
-  { id: 'appPickModal',     close: function () { appPickClose(); } },
-  { id: 'cfgResetModal',    close: function () { cfgResetDialogClose(); } },
-  { id: 'cfgProfileModal',  close: function () { cfgProfileClose(); } },
-  { id: 'profileDetailsModal', close: function () { profileDetailsClose(); } }
-];
-const _nav = { depth: 0, pending: false, queued: false };
-function navOverlaysOpen() {
-  return NAV_OVERLAYS.filter(function (o) { const m = _el(o.id); return !!m && !m.hidden; });
-}
-function navUiDepth() {
-  let d = 0;
-  if (_liveOpen || _cfgOpen) d++;
-  if (_cfgOpen && _cfgGroup) d++;
-  /* The log report is a page of its own above whichever page opened it (fix197) - it owns
-   * a history entry like the others, so the back gesture closes the report instead of
-   * leaving the WebUI. */
-  if (_rpOpen) d++;
-  /* Device diagnostics is the top page and owns its own Back/history level. */
-  if (_deviceOpen) d++;
-  if (_zygiskOpen) d++;
-  return d + navOverlaysOpen().length;
-}
-function navSync() {
-  if (_nav.pending || !window.history || !history.pushState) return;
-  const want = navUiDepth();
-  try {
-    while (_nav.depth < want) { _nav.depth++; history.pushState({ asbNav: _nav.depth }, ''); }
-    if (_nav.depth > want) {
-      const n = _nav.depth - want;
-      _nav.depth = want;
-      _nav.pending = true;
-      history.go(-n);
-    }
-  } catch (e) { _nav.pending = false; }
-}
-function navSyncSoon() {
-  if (_nav.queued) return;
-  _nav.queued = true;
-  Promise.resolve().then(function () { _nav.queued = false; navSync(); if (typeof asbPlaceNote === 'function') asbPlaceNote(); });
-}
 /* A manager without android:configChanges (KernelSU Next) rebuilds the whole WebUI when the phone
  * turns, folds or changes its theme, and ASB came back on Home. The open page, the category, the
  * search and the row at the top are kept in localStorage; a page that loads on ANOTHER screen
@@ -11557,6 +11502,62 @@ function asbPlaceBack() {
     if (ms > 6000 || (ms > 2500 && (!rec.a || el)) || !(rec.y > 0) && ms > 500) { end(); return; }
     setTimeout(put, 120);
   })();
+}
+
+/* Back gesture inside the WebUI (fix159). */
+const NAV_OVERLAYS = [
+  { id: 'logMenu',          close: function () { asbCloseLogMenu(); } },
+  { id: 'thmModal', close: function () { thmClose(); } },
+  { id: 'acModal', close: function () { acClose(); } },
+  { id: 'nfModal', close: function () { nfClose(); } },
+  { id: 'liveDrainSheet',   close: function () { liveDrainClose(); } },
+  { id: 'liveInfoSheet',    close: function () { liveInfoClose(); } },
+  { id: 'wlCmpPickModal',   close: function () { wlCmpPickClose(); } },
+  { id: 'wlServiceModal',   close: function () { wlServiceClose(); } },
+  { id: 'wlComponentsModal', close: function () { wlComponentsClose(); } },
+  { id: 'kernelWakeupSourcesModal', close: function () { kernelWakeupSourceDialogClose(); } },
+  { id: 'wlManualModal',    close: function () { wlManualClose(); } },
+  { id: 'cfgFm',            close: function () { cfgFmClose(); } },
+  { id: 'dozeKeepModal',    close: function () { dozeKeepClose(); } },
+  { id: 'appPickModal',     close: function () { appPickClose(); } },
+  { id: 'cfgResetModal',    close: function () { cfgResetDialogClose(); } },
+  { id: 'cfgProfileModal',  close: function () { cfgProfileClose(); } },
+  { id: 'profileDetailsModal', close: function () { profileDetailsClose(); } }
+];
+const _nav = { depth: 0, pending: false, queued: false };
+function navOverlaysOpen() {
+  return NAV_OVERLAYS.filter(function (o) { const m = _el(o.id); return !!m && !m.hidden; });
+}
+function navUiDepth() {
+  let d = 0;
+  if (_liveOpen || _cfgOpen) d++;
+  if (_cfgOpen && _cfgGroup) d++;
+  /* The log report is a page of its own above whichever page opened it (fix197) - it owns
+   * a history entry like the others, so the back gesture closes the report instead of
+   * leaving the WebUI. */
+  if (_rpOpen) d++;
+  /* Device diagnostics is the top page and owns its own Back/history level. */
+  if (_deviceOpen) d++;
+  if (_zygiskOpen) d++;
+  return d + navOverlaysOpen().length;
+}
+function navSync() {
+  if (_nav.pending || !window.history || !history.pushState) return;
+  const want = navUiDepth();
+  try {
+    while (_nav.depth < want) { _nav.depth++; history.pushState({ asbNav: _nav.depth }, ''); }
+    if (_nav.depth > want) {
+      const n = _nav.depth - want;
+      _nav.depth = want;
+      _nav.pending = true;
+      history.go(-n);
+    }
+  } catch (e) { _nav.pending = false; }
+}
+function navSyncSoon() {
+  if (_nav.queued) return;
+  _nav.queued = true;
+  Promise.resolve().then(function () { _nav.queued = false; navSync(); if (typeof asbPlaceNote === 'function') asbPlaceNote(); });
 }
 function asbWinMark() {
   const b = document.body, on = !!b.querySelector(':scope > :is(.cfg-profile-modal,.cfg-reset-modal,.cfg-modal,.cfg-fm):not([hidden])');
