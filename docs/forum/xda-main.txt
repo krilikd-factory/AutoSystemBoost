@@ -1,112 +1,153 @@
 [CENTER][IMG]https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand/social/asb-xda.png[/IMG]
 
-[SIZE=6][B]AutoSystemBoost (ASB)[/B][/SIZE]
-[SIZE=4][B]The adaptive brain of your OnePlus: it learns how you use the phone and tunes the system to each moment[/B][/SIZE]
+[SIZE=6][B]🛸 AutoSystemBoost (ASB) — {{VERSION}}[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]The adaptive brain of your OnePlus[/B][/COLOR][/SIZE]
+[I]Reference device: OnePlus 15 (SM8850) · also 15R / 13 / 13R / 12 / Ace 5 / Ace 6 and every other OnePlus by model code[/I]
 
-[URL='{{ZIP_URL}}'][B]⬇️ Download {{VERSION}}[/B][/URL]  ·  [URL='https://github.com/krilikd-factory/AutoSystemBoost'][B]Source (GPL-3.0)[/B][/URL]  ·  [URL='{{RELEASE_URL}}'][B]Changelog[/B][/URL]  ·  [URL='https://t.me/KRILIKD'][B]Telegram[/B][/URL][/CENTER]
+[SIZE=4][URL='{{ZIP_URL}}'][B]⬇️ Download {{VERSION}}[/B][/URL]  ·  [URL='https://t.me/KRILIKD'][B]💬 Telegram[/B][/URL]  ·  [URL='{{RELEASE_URL}}'][B]📝 Changelog[/B][/URL]  ·  [URL='https://github.com/krilikd-factory/AutoSystemBoost'][B]📚 Source[/B][/URL][/SIZE][/CENTER]
+[HR][/HR]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]⚡ What is ASB?[/B][/COLOR][/SIZE]
+[B]Not a pack of random "speed" tweaks.[/B] ASB is a root module that watches workload, temperature, battery, charging and the screen, and applies the behaviour that fits the moment. Profiles, a native CPU governor, a built-in audio DSP, Bluetooth, camera, network, battery tools and diagnostics work as one system behind one WebUI.
 
-ASB is not a pack of random "speed" tweaks. It watches load, temperature, charge and the screen, and applies what fits the moment: it saves energy while the phone rests and keeps headroom while it works.
+The goal is not maximum speed at any cost. It is a balance of responsiveness, heat and battery life that you control, with evidence you can check yourself.
 
-[SIZE=5][B]Why ASB[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]💎 Why ASB[/B][/COLOR][/SIZE]
 [TABLE]
-[TR][TH]What you get[/TH][TH]How[/TH][/TR]
-[TR][TD]🧠 [B]Learns on your phone[/B][/TD][TD]{{SMART}} tries one setting at a time and keeps only what measured better here[/TD][/TR]
-[TR][TD]🧬 [B]Checks itself[/B][/TD][TD]The Evolution engine recomputes every experiment from the raw measurements and can roll back[/TD][/TR]
-[TR][TD]🔎 [B]Says what did not work[/B][/TD][TD]A setting the firmware does not expose is shown as such, and so is an experiment with no difference[/TD][/TR]
-[TR][TD]↩️ [B]Everything is reversible[/B][/TD][TD]Stock values are kept, Smart's changes have an Undo, the Stock profile returns the firmware's behaviour[/TD][/TR]
-[TR][TD]🎛 [B]One module instead of ten[/B][/TD][TD]Battery, audio with a DSP, Bluetooth, camera, network, display, kernel and repairs in one WebUI[/TD][/TR]
-[TR][TD]🛡 [B]Careful[/B][/TD][TD]The vendor's thermal protection stays on, the system partition is not written, reports carry no IMEI, serial number or account[/TD][/TR]
+[TR][TD]🧠 [B]Learns on your phone[/B][/TD][TD]{{SMART}} tests one setting at a time and keeps it only when it measured better [I]here[/I], not on someone else's device[/TD][/TR]
+[TR][TD]🧬 [B]Checks itself[/B][/TD][TD]The Evolution Engine measures the phone's own noise first, repeats the check before any win and can always roll back[/TD][/TR]
+[TR][TD]🔎 [B]Says what did not work[/B][/TD][TD]Results are read back, not assumed: requested, effective, unavailable and unknown stay different things[/TD][/TR]
+[TR][TD]↩️ [B]Reversible[/B][/TD][TD]Stock values are stored and restored on uninstall, Smart's changes have an Undo, the Stock profile withdraws ASB's policy[/TD][/TR]
+[TR][TD]🎛 [B]One module instead of ten[/B][/TD][TD]More than 180 settings in nine categories, in 13 languages, with a monitor and a thermal map[/TD][/TR]
+[TR][TD]🛡 [B]Careful[/B][/TD][TD]Stock thermal protection stays on, no system partition is written, no telemetry[/TD][/TR]
 [/TABLE]
 
-[SIZE=5][B]Requirements[/B][/SIZE]
-[LIST]
-[*][B]OnePlus 15[/B] is the development device (ColorOS 17 / Android 17)
-[*]OnePlus 15R / 13 / 13R / 13s / 13T / 12 / 12R, Ace 5 / Ace 6 and other OnePlus phones by model code; what works depends on ROM and kernel
-[*]OxygenOS / ColorOS 15–17 (Android 15–17)
-[*]Root: KernelSU, KernelSU Next, SukiSU Ultra, YukiSU, WildKSU, APatch, Magisk and compatible forks
-[*]On KernelSU and forks a mount metamodule (Mountify, meta-overlayfs or similar), or the DSP, camera and audio files are not mounted
-@<67 [*]Zygisk is optional: for the Zygisk page, best with [URL='https://github.com/krilikd-factory/KriZygisk']KriZygisk[/URL]
-@>=67 [*]Zygisk is optional: for the Zygisk page and the screenshot fix, best with [URL='https://github.com/krilikd-factory/KriZygisk']KriZygisk[/URL]
-[/LIST]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]🆕 New in {{VERSION}}[/B][/COLOR][/SIZE]
+{{NEWS_EN}}
 
-[SIZE=5][B]Five profiles[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]🎯 Five profiles[/B][/COLOR][/SIZE]
 [TABLE]
-[TR][TH]Profile[/TH][TH]Choose it when[/TH][/TR]
-[TR][TD]✨ Smart[/TD][TD]you want ASB to adapt by itself: time of day, app, load, charge, heat[/TD][/TR]
-[TR][TD]🔥 Performance[/TD][TD]responsiveness matters most (more heat and drain)[/TD][/TR]
-[TR][TD]⚖️ Balanced[/TD][TD]you want a predictable everyday mode[/TD][/TR]
-[TR][TD]🔋 Battery[/TD][TD]battery life and a cooler phone come first[/TD][/TR]
-[TR][TD]📱 Stock[/TD][TD]you want the firmware's own behaviour for a fair comparison[/TD][/TR]
+[TR][TH]Profile[/TH][TH]What it does[/TH][TH]Pick it for[/TH][/TR]
+[TR][TD]✨ [B]Smart[/B][/TD][TD]Adapts by itself; heat and safety checks always win[/TD][TD]Every day, hands off[/TD][/TR]
+[TR][TD]⚖️ [B]Balanced[/B][/TD][TD]One predictable mode[/TD][TD]A calm first start[/TD][/TR]
+[TR][TD]🔥 [B]Performance[/B][/TD][TD]More headroom, and by design more heat and drain[/TD][TD]Games and heavy work[/TD][/TR]
+[TR][TD]🔋 [B]Battery[/B][/TD][TD]Restrains needless peaks, calmer standby[/TD][TD]A long day away from the charger[/TD][/TR]
+[TR][TD]📱 [B]Stock[/B][/TD][TD]ASB's policy withdrawn, the ROM's own behaviour[/TD][TD]A fair comparison[/TD][/TR]
 [/TABLE]
 @>=67 A profile is switched by a second tap on its card, so a stray touch changes nothing.
 
-[SPOILER="🧠 {{SMART}} and the Evolution engine"]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]🔍 In detail[/B][/COLOR][/SIZE]
+[SPOILER="🧠 {{SMART}} and the Evolution Engine"]
 [LIST]
-[*]Decides by situation and by app; the most expensive apps get their own mode
-[*]Splits jank by cause: CPU, drawing, memory, heat or the app itself
+[*]Reads the part of the day, weekday or weekend, the app on screen, workload, battery / SoC / surface temperature, heating speed, charge level and charging state
+[*]Smart Lab tests one setting at a time next to the best so far and keeps it only when it measured cheaper without more janky frames, more time at the ceiling or faster warming
+[*]Splits janky frames by cause: CPU, drawing, memory, heat or the app itself
 [*]One goal slider from responsiveness to battery life
-[*]Proof of benefit: some sessions run on stock settings to show what the learning is worth, or that it makes no difference
-[*]A list of everything Smart changed, with Undo and "don't touch this app"
-[*]Evolution recomputes each verdict, measures the phone's own noise first, repeats the check and keeps a hash-chained journal
-[*]Your own setting always wins over Smart
+[*][B]Proof of benefit:[/B] some sessions run on the defaults to show what the learning is worth, or that it makes no difference
+[*]"What Smart changed" log with Undo and "don't touch this app"
+[*]Lever classes (refresh ceiling per app, background apps, Doze by the learned night, charging to wake time, quiet night charging, sustainable point in games, memory, Wi-Fi and radio) are each Off / Report only / Ask / Autopilot
+@<67 [*][B]Please note:[/B] V66 starts every class on Autopilot with Full trust (no 14 report-only days, up to 10 changes a day). An update turns Ask into Autopilot and keeps a manual Off or Report only
+@>=67 [*][B]Please note:[/B] every class starts on Autopilot with Full trust (up to 10 changes a day); a manual Off or Report only is kept on updates
+[*]Your own settings and Safe mode always win
 [/LIST]
 [/SPOILER]
 [SPOILER="🔋 Battery, sleep and charging"]
 [LIST]
-[*]Doze levels, including one that follows the learned night and ends 30 minutes before the alarm
-[*]Night charge limit, pause charging in games or when hot, gentle night charging: each only after a check on your phone
-[*]Battery passport: cycles, capacity, time spent hot
-[*]Wakelocks and wake sources explained: whose they are, what they do, what breaks if you block them
-[*]A fix for late notifications
+[*]Doze: stock, night, moderate, aggressive and an experimental extreme level; night Doze ends 30 minutes before your next alarm
+[*]Night Charge Limit, Pause Charging (games / hot battery), Gentle Night Charging: each enabled only after a live test on the phone
+[*]Battery passport: cycles, capacity, time hot, time at 90 %+
+[*]Notification fix for apps with late push
+@>=67 [*]Gives an app its full-screen incoming call window back when the ROM took it away
+[*]Wakelocks and wakeup sources explained: whose it is, what it does, what breaks if you block it. ASB never blocks anything on its own
+[*]Background GPS, memory profile, optional app freezer
 [/LIST]
 [/SPOILER]
 [SPOILER="🎵 DSP, audio and Bluetooth"]
 [LIST]
-[*]Loudness, bass, voice, clarity, stereo width, compressor, true-peak limiter with 4x oversampling
-[*]Three-band parametric EQ for each output, switched by audio events and not by timers
-[*]A DSP of its own for ringtones and notifications
-[*]LDAC/LHDC quality and rate up to 192 kHz that survive reconnects, calls and reboots where headset and firmware support them
+[*]Loudness, bass, voice, clarity, stereo width, compressor, 4× oversampled true-peak limiter, look-ahead, DC / infrasonic protection
+[*]Three-band parametric EQ [B]per output[/B] (speaker / wired / Bluetooth) with a live response curve; it follows the output on route-change events, not timers
+[*]A DSP of its own for ringtones and notifications, music untouched
+[*]Hi-Fi audio profiles, Hi-Fi DAC amplifier class (H or AB), media volume curve and steps, resampler
+[*]LDAC/LHDC quality (Auto / 990 / 660 / 330 / ABR) and a fixed sample rate up to 192 kHz that stay after calls, reconnects and reboots, where ROM and headset support them; ASB shows the rate Android really outputs
+[*]The system headphone-volume limit stays untouched unless you change its separate setting
 [/LIST]
 [/SPOILER]
-[SPOILER="📷 Camera, 🌐 network, ✨ display and kernel"]
+[SPOILER="📷 Camera"]
 [LIST]
-[*]Photo styles, contrast, grain, portrait, sharpening and preview noise reduction, built from your phone's own stock files
-[*]The phone as a USB webcam and a fast camera start
-[*]Congestion control and packet queue per network type, "find the best network" with one button, private DNS with exceptions
-[*]LTPO and touch refresh, DC dimming, extra dimming at night, animation presets, ColorOS interface settings
-[*]BORE, I/O scheduler, MGLRU, LPM prediction and wakeup rules on kernels that have them
+[*]Six photo styles plus up to eight of your own: grade, contrast and colour depth, film grain, portrait AI, macro and low-light sharpening, preview noise reduction
+[*]Built from your phone's own stock files, not copied from another model
+[*]The phone as a USB webcam (Android's own webcam service, where the ROM has it) and Fast Camera Start with measured launch times
+[*]If another module ships the same camera files, ASB steps aside
+[/LIST]
+[/SPOILER]
+[SPOILER="🌐 Network and Wi-Fi"]
+[LIST]
+[*]Download algorithm (BBR / CUBIC / auto) and packet queue per network type
+[*]"Best Setting Per Network": one tap measures and applies only a clear winner
+[*]Private DNS, with plain DNS kept on the Wi-Fi networks you choose
+[*]5G only when needed, Wi-Fi power saving, fallback away from weak Wi-Fi
+[*]Calls Without 3G for SIMs where a call cannot fall back
+[/LIST]
+[/SPOILER]
+[SPOILER="✨ Display, interface and kernel"]
+[LIST]
+[*]LTPO, panel maximum on touch, touch report rate (experimental), DC dimming, Extra Dim at Night
+[*]Animation presets, blur, back-gesture width per edge, quieter status bar, screen size and text
+[*]ColorOS interface settings, each with an exact way back to stock
+[*]Kernel: BORE, per-queue I/O scheduler, MGLRU, LPM prediction, timer migration, exact-name wakeup rules (on kernels that support them)
+[*]Vendor CPU Ceiling card: off / in Performance / always
 [/LIST]
 [/SPOILER]
 [SPOILER="🩹 Infirmary, 🧾 logs and WebUI"]
 [LIST]
-[*]One-tap repairs: junk cleanup, battery statistics, SOTER, HeyTap push, DocumentsUI, wireless Android Auto
-@>=67 [*]Launch fix for apps that refuse to start because of a certificate module, and a screenshot fix with its own method per app
-[*]Infinite Log: a recording that survives reboots, with facts, hypotheses and advice kept apart
-[*]WebUI in 13 languages with more than 180 settings, a monitor, a heat map of the phone, ready-made goals, a "changed from stock" list, saved configs and Liquid Glass
+[*][B]Infirmary:[/B] one-tap repairs on one screen: junk cleanup, battery statistics, SOTER, push fixes, DocumentsUI, Android Auto over Wi-Fi
+@>=67 [*]Launch fix for apps that refuse to start because of a certificate module, a screenshot fix with its own method per app, and SOTER repair that can repeat itself after a reboot
+[*][B]Infinite Log:[/B] facts, hypotheses and recommendations kept apart; survives reboots, names what kept the phone awake, checks whether its own advice helped; HTML export and a "no app names" mode
+[*][ICODE]asbdiag[/ICODE] and one-tap "Send logs"
+[*][B]WebUI:[/B] monitor, thermal map, goal presets, "Changed from stock", named configs, dark and light themes, Liquid Glass
 [/LIST]
 [/SPOILER]
-
-[SIZE=5][B]Installation[/B][/SIZE]
-[LIST=1]
-[*]Download the ZIP, flash it in the root manager and reboot
-[*]Open the module's WebUI and pick Balanced or Smart
-[*]Change one group of settings at a time and watch the Monitor or the Infinite Log
-[/LIST]
-[B]Updating:[/B] flash over the old version and reboot. Never install two ASB builds at once.
-
-[SPOILER="🆕 What's new in {{VERSION}}"]
-{{NEWS_EN}}
-[/SPOILER]
-
-[SIZE=5][B]Download[/B][/SIZE]
-[URL='{{ZIP_URL}}']{{ZIP_NAME}}[/URL] ({{SIZE}})
-SHA-256: [ICODE]{{SHA256}}[/ICODE]
-
-[SIZE=5][B]Source and support[/B][/SIZE]
+[SPOILER="🧩 Works with KriZygisk and KRILIKD Kernel (both optional)"]
 [LIST]
-[*]Source: [URL]https://github.com/krilikd-factory/AutoSystemBoost[/URL] (GPL-3.0-or-later)
-[*]Companions, each works on its own: [URL='https://github.com/krilikd-factory/KriZygisk']KriZygisk[/URL], [URL='https://github.com/krilikd-factory/KRILIKD-KERNEL']KRILIKD Kernel[/URL]
-[*]Bug reports: WebUI → Logs → Send logs, then describe the problem in the [URL='https://t.me/KRILIKD']group[/URL] or in a [URL='https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose']GitHub issue[/URL]
+[*]ASB works fully without Zygisk. With [URL='https://github.com/krilikd-factory/KriZygisk']KriZygisk[/URL], Magisk's Zygisk or another provider, the Zygisk page adds an app start/exit observer, an evidence-gated background guard, module costs and a provider tester
+[*][URL='https://github.com/krilikd-factory/KRILIKD-KERNEL']KRILIKD Kernel[/URL] opens extra controls and its own battery accounting; every write is read back
+[/LIST]
+[/SPOILER]
+[SPOILER="📱 Screenshots (OnePlus 15, Russian WebUI)"]
+[CENTER][B]Power profiles · Live monitor · Settings[/B]
+{{IMG:xda_screens}}
+[I]Real screenshots. Monitor figures are a snapshot of that phone at the time, not guaranteed battery life.[/I][/CENTER]
+[/SPOILER]
+
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]📱 Requirements[/B][/COLOR][/SIZE]
+[TABLE]
+[TR][TD][B]Device[/B][/TD][TD]OnePlus, Ace models included. Device bounds cover Snapdragon 8 Gen 2 … 8 Elite Gen 5 (SM8550–SM8850); other OnePlus models, MediaTek included, are recognised by model code. Other brands install in a generic-safe mode and are untested[/TD][/TR]
+[TR][TD][B]Firmware[/B][/TD][TD]OxygenOS / ColorOS 15–17 (Android 15–17)[/TD][/TR]
+[TR][TD][B]Root[/B][/TD][TD]KernelSU, KernelSU Next, APatch, Magisk and compatible forks (SukiSU Ultra, YukiSU, WildKSU…)[/TD][/TR]
+[TR][TD][B]KernelSU family[/B][/TD][TD]A mount metamodule (Mountify, meta-overlayfs or similar), so the DSP, camera and audio files can be mounted[/TD][/TR]
+[TR][TD][B]Kernel[/B][/TD][TD]Stock or custom[/TD][/TR]
+[/TABLE]
+
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]📦 Install[/B][/COLOR][/SIZE]
+[LIST=1]
+[*]Make a backup and download [URL='{{ZIP_URL}}'][B]{{ZIP_NAME}}[/B][/URL] ({{SIZE}})
+[*]Flash it in your root manager and reboot
+[*]Open the module's WebUI and pick [B]Balanced[/B] or [B]Smart[/B] (or a goal preset)
+[*]Change one group at a time and watch Monitor or the Infinite Log
+[/LIST]
+[B]Updating:[/B] flash over the old version, or let your root manager offer the update. Don't install two ASB builds at the same time.
+[B]SHA-256:[/B] [ICODE]{{SHA256}}[/ICODE]
+
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]🛡 Safety and privacy[/B][/COLOR][/SIZE]
+[LIST]
+[*]Stock thermal protection and platform limits are not disabled
+[*]Baselines are stored, and restored on uninstall
+[*]No telemetry; no serial number, IMEI, account or network identifiers in reports
 [/LIST]
 
-[I]ASB is tuned best for the OnePlus 15. On other OnePlus phones it does what ROM and kernel allow. Battery life depends on the screen, signal, apps and temperature, so no percentages are promised. Make a backup first; you install it at your own risk.[/I]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]🐞 Bugs and questions[/B][/COLOR][/SIZE]
+WebUI → Logs → [B]Send logs[/B], then describe the problem (phone, firmware, root manager, steps) in the Bugs topic of the [URL='https://t.me/KRILIKD']Telegram group[/URL] or in [URL='https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose']GitHub Issues[/URL]. [B]Please never attach logs to a public issue.[/B]
+[HR][/HR]
+[I]ASB changes system behaviour on a rooted device; use it at your own risk. Results depend on the phone, firmware, apps, signal and temperature, and ASB does not promise a battery or performance percentage.[/I]
+
+[CENTER][B]No magic and no random tweaks: adaptation, control and verifiable results.[/B]
+Open source · GPL-3.0-or-later · {{VERSION}}, {{DATE_EN}}[/CENTER]

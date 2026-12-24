@@ -11,5 +11,6 @@
       "zip": ["36787145:ASB-V66.zip"]
     }
   },
-  "files": { "banner": "asb-4pda.png", "screens": "WebUI: Профили, Монитор, Настройки", "zip": "{{ZIP_NAME}}" }
+  "files": { "banner": "asb-4pda.png", "screens": "WebUI: Профили, Монитор, Настройки", "zip": "{{ZIP_NAME}}",
+             "xda_screens": "ASB Profiles, Monitor, Settings (кнопка Full image у вложений поста)" }
 }

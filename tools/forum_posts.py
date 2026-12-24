@@ -7,11 +7,11 @@ usage: forum_posts.py VERSION ZIP RELEASE_URL OUT_DIR [--build N] [--date YYYY-M
 4pda-main.txt, 4pda-update.txt   the post in the 4PDA module catalog and the update notice (Russian)
 xda-main.txt, xda-update.txt     the first post of an XDA thread and a post in it (English)
 
-In a template {{KEY}} is a value, {{IMG:x}} the 4PDA attachments of docs/forum/attachments.json (or a
-marked place to upload one at), and a line that starts with "@>=4.9 " or "@<67 " stays only for such
+In a template {{KEY}} is a value, {{IMG:x}} the attachments of docs/forum/attachments.json (xda_* on
+XDA; without an id a marked place to put one at), and a line that starts with "@>=4.9 " or "@<67 " stays only for such
 a version, so a post never promises what its release does not have. What is new comes from the
 project's own files: docs/CHANGELOG.md (KriZygisk), or docs/TELEGRAM_RELEASE.txt and the table of
-CHANGELOG.md (ASB); docs/forum/news-VERSION.txt, when there is one, takes its place on 4PDA. The owner reads and posts them by hand; for XDA in their own words, because the
+CHANGELOG.md (ASB); docs/forum/news-VERSION.txt (4PDA) and news-VERSION-xda.txt take its place when they exist. The owner reads and posts them by hand; for XDA in their own words, because the
 forum does not accept texts written by an AI.
 
 The same file is used by AutoSystemBoost and KriZygisk.
@@ -110,6 +110,8 @@ def fill(text, version, values, attach):
         kind = m.group(1)
         ids = attach["versions"].get(version, {}).get(kind) or attach["all"].get(kind) or []
         ids = [i for i in ids if kind == "zip" or not i.endswith(":" + values["ZIP_NAME"])]
+        if ids and kind.startswith("xda_"):
+            return " ".join(f'[ATTACH type="full"]{i}[/ATTACH]' for i in ids)
         if ids:
             return " ".join(f'[attachment="{i}"]' for i in ids)
         return f"[b][color=red]>>> ВСТАВЬТЕ СЮДА ВЛОЖЕНИЕ: {attach['files'].get(kind, kind)} <<<[/color][/b]"
@@ -165,9 +167,9 @@ def main():
     size = f"{kb / 1024:.1f}" if kb >= 1000 else f"{kb:.0f}"
     unit = ("МБ", "MB") if kb >= 1000 else ("КБ", "KB")
     values.update((news_blocks if is_asb else news_list)(a.version))
-    own = os.path.join(ROOT, "docs", "forum", f"news-{a.version}.txt")
-    if os.path.exists(own):
-        values["NEWS"] = read("docs", "forum", f"news-{a.version}.txt").strip()
+    for key, own in (("NEWS", f"news-{a.version}.txt"), ("NEWS_EN", f"news-{a.version}-xda.txt")):
+        if os.path.exists(os.path.join(ROOT, "docs", "forum", own)):
+            values[key] = read("docs", "forum", own).strip()
     os.makedirs(a.out, exist_ok=True)
     for forum in ("4pda", "xda"):
         values["SIZE"] = f"{size.replace('.', ',')} {unit[0]}" if forum == "4pda" else f"{size} {unit[1]}"

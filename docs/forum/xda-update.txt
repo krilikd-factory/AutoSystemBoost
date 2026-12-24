@@ -1,4 +1,4 @@
-[SIZE=5][B]AutoSystemBoost {{VERSION}} is out[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]AutoSystemBoost {{VERSION}} is out[/B][/COLOR][/SIZE]
 [I]{{DATE_EN}} · adaptive tuning for OnePlus[/I]
 
 {{NEWS_EN}}
