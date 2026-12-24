@@ -53,6 +53,11 @@ on:
         required: false
         default: false
         type: boolean
+      krizygisk_fix_ids:
+        description: 'KriZygisk only, with krizygisk_fix_post: message ids to search (first-last, at most 60) when the post is not the newest pinned message'
+        required: false
+        default: ''
+        type: string
       krizygisk_debug:
         description: 'KriZygisk only: build the debug ZIP (full logs, fd-trace) instead of the release ZIP; with krizygisk_group it goes to the Zygisk topic as a debug post (owner''s command only).'
         required: false
@@ -1299,11 +1304,12 @@ jobs:
           TG_PIN: ${{ inputs.telegram_pin }}
           TG_PREVIEW: ${{ inputs.krizygisk_preview && !inputs.krizygisk_group }}
           TG_FIX: ${{ inputs.krizygisk_fix_post && !inputs.krizygisk_group && !inputs.krizygisk_preview }}
+          TG_FIX_IDS: ${{ inputs.krizygisk_fix_ids }}
           TG_PRIVATE_CHAT: ${{ inputs.telegram_private_chat }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python3 - <<'PYKZG'
-          import html, importlib.util, json, os, subprocess, sys
+          import html, importlib.util, json, os, re, subprocess, sys
           spec = importlib.util.spec_from_file_location("post", "asb/.github/scripts/telegram_post.py")
           post = importlib.util.module_from_spec(spec); spec.loader.exec_module(post)
           token, chat, anchor = os.environ["TG_TOKEN"], os.environ["TG_CHAT"], os.environ["TG_ANCHOR"]
@@ -1335,9 +1341,9 @@ jobs:
                   "Тот же код, что и в обычной сборке этого коммита, плюс подробные логи (logcat, fd-trace)",
                   "Ставьте её, только когда нужно прислать логи в Bugs; на каждый день — обычная сборка",
                   "Вечный лог ASB соберёт строки KriZygisk вместе со снимками связки с ядром KRILIKD"])]
-          # The version goes into the title once: a title that already names it is left as it is.
+          # The version goes into the title once: a title that already names a version is left as it is.
           title = title or "🧬 KriZygisk — новый релиз!"
-          if e("KZ_VERSION") and e("KZ_VERSION") not in title:
+          if e("KZ_VERSION") and not re.search(r"\bv\d+\.\d+", title):
               title = title.replace("KriZygisk", "KriZygisk " + e("KZ_VERSION"), 1)
           # The GitHub release of this version (tag = first word of the version), when it exists;
           # otherwise the repository page. Public API, no token.
@@ -1386,20 +1392,40 @@ jobs:
               cap = render()
           print(cap)
           if fix:
-              # The post of this version is the chat's newest pinned message (the post step pins it).
-              # Its text is replaced only when it is the bot's own KriZygisk post of this version;
-              # the buttons are sent again, because an edit without them removes them.
+              # The post of this version is normally the chat's newest pinned message (the post step
+              # pins it). An older post is looked for in the given message ids: each one is forwarded
+              # silently to the owner's private chat, read from Telegram's answer and deleted there
+              # at once, because the Bot API cannot read a message by its id. The text is replaced only
+              # on this bot's own KriZygisk post of this version; the buttons are sent again, because
+              # an edit without them removes them.
               if debug or not tag:
                   sys.exit("Fix mode is for the release post only - nothing changed")
+              me = (post.api(token, "getMe", {}).get("result") or {}).get("id")
+              def is_post(m):
+                  first = (m.get("caption") or "").split("\n", 1)[0]
+                  return bool(me and first.startswith("🧬 KriZygisk") and tag in first and m.get("photo"))
               pin = (post.api(token, "getChat", {"chat_id": chat}).get("result") or {}).get("pinned_message") or {}
-              old = pin.get("caption", "")
-              if not ((pin.get("from") or {}).get("is_bot") and old.startswith("🧬 KriZygisk") and tag in old.split("\n", 1)[0]):
-                  sys.exit("The newest pinned message is not the KriZygisk " + tag + " post - nothing changed")
-              r = post.api(token, "editMessageCaption", {"chat_id": chat, "message_id": str(pin.get("message_id", "")),
+              target = str(pin.get("message_id", "")) if (pin.get("from") or {}).get("id") == me and is_post(pin) else ""
+              span = re.fullmatch(r"(\d{1,9})-(\d{1,9})", os.environ.get("TG_FIX_IDS", "").strip())
+              priv = os.environ.get("TG_PRIVATE_CHAT", "")
+              if not target and span and priv.isdecimal() and 0 <= int(span[2]) - int(span[1]) < 60:
+                  for mid in range(int(span[1]), int(span[2]) + 1):
+                      got = post.api(token, "forwardMessage", {"chat_id": priv, "from_chat_id": chat, "message_id": str(mid),
+                                                               "disable_notification": "true"}).get("result") or {}
+                      if not got:
+                          continue
+                      post.api(token, "deleteMessage", {"chat_id": priv, "message_id": str(got.get("message_id", ""))})
+                      origin = got.get("forward_origin") or {}
+                      if origin.get("type") == "user" and (origin.get("sender_user") or {}).get("id") == me and is_post(got):
+                          target = str(mid)
+                          break
+              if not target:
+                  sys.exit("The KriZygisk " + tag + " post was not found - nothing changed")
+              r = post.api(token, "editMessageCaption", {"chat_id": chat, "message_id": target,
                                                          "caption": cap, "parse_mode": "HTML", "reply_markup": kb})
               if not r.get("ok"):
                   sys.exit("Telegram refused the edit: " + str(r.get("description", "request error"))[:160])
-              print("Corrected the text of the pinned KriZygisk " + tag + " post")
+              print("Corrected the text of the KriZygisk " + tag + " post (message " + target + ")")
               sys.exit(0)
           where = ["--form-string", "chat_id=" + chat] + ([] if preview else ["--form-string", "message_thread_id=" + topic])
           def send(method, fields, ff, path):
