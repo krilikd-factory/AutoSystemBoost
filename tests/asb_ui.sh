@@ -24833,6 +24833,7 @@ H="$ROOT/webroot/index.html"
 grep -q '^\.cat-audio { --plate:#b8283e; --plate-ink:#fff5f3; }' "$H" || fail "the audio plate is not the burgundy red"
 grep -q '^html \.tech-icon { filter:none; }$' "$H" || fail "the glow filter is back on the icons"
 grep -q '^html\[data-asb-theme="light"\] { --tech-icon:var(--accent); }$' "$H" || fail "the light theme lost its own icon colour"
+grep -q '^html\[data-asb-theme="light"\] \.asb-sheen > \.asb-sheen-t\.asb-sheen-t { color: rgba(20, 164, 130, 0\.94) !important;' "$H" || fail "the pass over the name is white again on the light page (it wiped letters of the name out)"
 command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui icon plates (page part): no node/playwright'; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 _ui_realpage_js > "$T/rp.js"

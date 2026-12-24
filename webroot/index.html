@@ -348,7 +348,9 @@ html .asb-sheen > .asb-sheen-t.asb-sheen-t {
   color: rgba(255, 255, 255, 0.92) !important; -webkit-text-fill-color: rgba(255, 255, 255, 0.92) !important;
 }
 html .asb-sheen > .asb-sheen-t.asb-sheen-t * { color: inherit !important; -webkit-text-fill-color: inherit !important; }
-html[data-asb-theme="light"] .asb-sheen > .asb-sheen-t.asb-sheen-t { color: rgba(255, 255, 255, 0.78) !important; -webkit-text-fill-color: rgba(255, 255, 255, 0.78) !important; }
+/* V67-test14: on a light page the pass is a lighter green, not white: the white copy wiped two
+ * or three letters of the name off the near-white page while it went by. */
+html[data-asb-theme="light"] .asb-sheen > .asb-sheen-t.asb-sheen-t { color: rgba(20, 164, 130, 0.94) !important; -webkit-text-fill-color: rgba(20, 164, 130, 0.94) !important; }
 
 /* Entrance motion for freshly rendered lists. The class goes on only for hub/category
  * renders - never for search, which rebuilds on every keystroke and would flicker. */
@@ -5507,11 +5509,9 @@ html[data-asb-theme="light"] {
   --text:#15191e; --text-secondary:#4a5561; --text-tertiary:#6b7581;
   --border:rgba(16,24,32,.12); --border-active:rgba(16,24,32,.24);
 }
-/* V67-test14: the glint over the name is a brighter green here, not white: a white band on a
- * near-white page wiped two or three letters of the name out while it passed. */
 html[data-asb-theme="light"] .app-name {
   background:
-    linear-gradient(105deg, transparent 0%, rgba(34,201,160,0) 40%, rgba(34,201,160,.92) 50%, rgba(34,201,160,0) 60%, transparent 100%),
+    linear-gradient(105deg, transparent 0%, rgba(255,255,255,0) 40%, rgba(255,255,255,.78) 50%, rgba(255,255,255,0) 60%, transparent 100%),
     linear-gradient(180deg, #0e7a65 0%, #0b6a6f 55%, #0b5877 100%) !important;
   background-size: 300% 100%, 100% 100% !important;
   background-repeat: no-repeat !important;
@@ -6241,7 +6241,7 @@ html[data-asb-glass="1"][data-asb-theme="light"] .cfg-zygisk-card > .cfg-row {
   box-shadow:none !important;
 }
 html[data-asb-glass="1"][data-asb-theme="light"] .app-name {
-  background:linear-gradient(105deg,transparent 0%,rgba(34,201,160,0) 40%,rgba(34,201,160,.92) 50%,rgba(34,201,160,0) 60%,transparent 100%),
+  background:linear-gradient(105deg,transparent 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,.78) 50%,rgba(255,255,255,0) 60%,transparent 100%),
     linear-gradient(180deg,#00866b 0%,#007c63 58%,#005f4c 100%) !important;
   background-size:300% 100%,100% 100% !important; -webkit-background-clip:text !important; background-clip:text !important;
 }
