@@ -669,6 +669,24 @@ _finish_kind() {  # how why
   tail -n 60 "$X/history" > "$X/history.t" 2>/dev/null && mv -f "$X/history.t" "$X/history"
 }
 
+# V67-test14: how long the autopilot waits before it starts the accuracy check again, in seconds.
+# It was asked for every two hours until one passed, and a run holds the screen-off windows for
+# up to 36 h: on a phone that seldom rests 20 minutes off the charger the check never passed and
+# never stopped either - two field phones gave every screen-off stretch to it for two weeks,
+# and the Smart records and the lab's own trial got none. Now each run that ended without a pass
+# makes the next automatic one wait longer: 6 h, a day, three days, then a week (runs older than
+# 14 days are forgotten, a pass clears it; a run a reboot or the user cut short is not counted -
+# 32 field reports show such runs, and they say nothing about the phone). The button on the page
+# is not held by this.
+_auto_wait() {
+  [ -s "$X/history" ] || { echo 0; return 0; }
+  awk -F'|' -v now="$(_now)" '
+    $1 == "hist" && $4 == "aa" && $2 ~ /^[0-9]+$/ {
+      if ($9 == "user_stop" || $9 ~ /^interrupted/) next      # a reboot or a stop says nothing about the phone
+      if ($5 == "passed" || now - $2 > 1209600 || $2 > now) n = 0; else { n++; last = $2 } }
+    END { w = (n == 0) ? 0 : (n == 1) ? 21600 : (n == 2) ? 86400 : (n == 3) ? 259200 : 604800
+          r = (n > 0) ? last + w - now : 0; print (r > 0) ? r : 0 }' "$X/history" 2>/dev/null || echo 0
+}
 # Evolution plan E14: an A/A a reboot cut short goes on where it stopped instead of being judged
 # "inconclusive" on the windows it had - it changes nothing (the champion against itself), so
 # continuing it is safe. The same run (same id, same deadline), from its next window, only when
@@ -858,6 +876,8 @@ _status() {
   echo "x_owner=$([ -n "$OWNER" ] && echo reachable || echo unreachable)"
   [ -n "$OWNER" ] && echo "x_owner_phase=$(_ow phase)" && echo "x_owner_window=$(_ow window)" && echo "x_owner_cap_now=$(_ow cap_now)"
   echo "x_canary=locked"
+  # V67-test14: with the autopilot on and no passed check, when it will try by itself again.
+  if [ -e "$D/auto" ] && ! { [ "$(_get aa_state)" = passed ] && [ "$(_get aa_gen)" = "$GEN" ]; }; then echo "x_auto_wait_s=$(_auto_wait)"; fi
   echo "x_passport_stack=$(_pp stack_gen)"
   echo "x_passport_cap=$(_pp cap_gen)"
   echo "x_bus_kind=$(_pp bus_kind)"
@@ -957,6 +977,8 @@ case "${1:-status}" in
     _xlock start_aa || _busy; _snap_drop
     _action_prelude
     [ "$(_get aa_state)" = passed ] && [ "$(_get aa_gen)" = "$GEN" ] && { echo 'result=skipped'; echo 'reason=aa_current'; exit 0; }
+    _aw="$(_auto_wait)"; case "$_aw" in ''|*[!0-9]*) _aw=0 ;; esac
+    [ "$_aw" -gt 0 ] && { echo 'result=skipped'; echo 'reason=auto_backoff'; echo "retry_in_s=$_aw"; exit 0; }
     _gate start_aa || { echo 'result=blocked'; echo "reason=$GATE_WHY"; exit 1; }
     _note gate "decision=allow;action=start_aa;why=autopilot" >/dev/null
     _c="$(_lab_champ)"; _start aa "${XP_aa_plan:-AAAAAAAA}" "$_c" "$_c" ;;

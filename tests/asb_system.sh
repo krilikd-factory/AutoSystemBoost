@@ -155,6 +155,31 @@ grep -qx 'last_error=none' "$LEASE" || fail 'last error state missing'
 grep -q '"action":"claim"' "$ASB_ARBITER_EVENTS" || fail 'claim telemetry missing'
 grep -q '"resource":"cpuset_fg"' "$ASB_ARBITER_EVENTS" || fail 'write telemetry missing'
 
+# V67-test14: the lock sets no trap. It is sourced into the profile worker, whose own EXIT/TERM
+# traps it replaced and then reset to nothing - the worker lock was never released at exit and a
+# TERM killed the worker mid-write. In every shell the device may run: the caller's traps survive
+# a claim and a note, and a lock left behind by a killed process is broken after a minute.
+grep -q "trap " "$ROOT_DIR/runtime/asb_arbiter.sh" && grep -v '^#' "$ROOT_DIR/runtime/asb_arbiter.sh" | grep -q 'trap ' && fail 'the arbiter sets a trap in its caller again'
+for sh in sh dash mksh "busybox ash"; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  rm -rf "$TMP/t14"; mkdir -p "$TMP/t14"
+  out="$(ASB_ARBITER_DIR="$TMP/t14/l" ASB_ARBITER_EVENTS="$TMP/t14/e" ASB_ARBITER_LOCK="$TMP/t14/l/.lock" $sh -c '
+    trap "echo exit-trap" EXIT
+    trap "echo term-trap; exit 0" TERM
+    . "$1"
+    asb_arbiter_claim cpu_cap profile 30 60 t || echo claim-failed
+    asb_arbiter_note cpu_cap profile t 1 1 applied || echo note-failed
+    kill -TERM $$
+    sleep 1
+    echo not-reached' x "$ROOT_DIR/runtime/asb_arbiter.sh" 2>&1)" || true
+  [ "$out" = "$(printf 'term-trap\nexit-trap')" ] || fail "$sh: the caller's traps did not survive the arbiter: $(printf '%s' "$out" | tr '\n' ' ')"
+  [ ! -d "$TMP/t14/l/.lock" ] || fail "$sh: the lock was left behind"
+  mkdir -p "$TMP/t14/l/.lock"; touch -d '3 minutes ago' "$TMP/t14/l/.lock"
+  ASB_ARBITER_DIR="$TMP/t14/l" ASB_ARBITER_EVENTS="$TMP/t14/e" ASB_ARBITER_LOCK="$TMP/t14/l/.lock" $sh -c '. "$1"; asb_arbiter_claim cpu_cap profile 30 60 t' x "$ROOT_DIR/runtime/asb_arbiter.sh" ||
+    fail "$sh: a lock left by a killed process blocks every later claim"
+  [ ! -d "$TMP/t14/l/.lock" ] || fail "$sh: the stale lock was taken and not released"
+done
+
 echo 'PASS arbiter'
 )
 
@@ -3131,7 +3156,33 @@ grep -q "s/^full .*avg10=" "$D" || fail "screen-on swappiness ignores memory sta
 grep -q 'if \[ "$_psf_i" -ge 2 \] 2>/dev/null && \[ "$_swp" -lt $((_base + 20)) \]; then' "$D" || fail "stall gate changed"
 sh -n "$D" || fail "smart_dynamic_tune.sh syntax"
 grep -q 'fsm.state == ASB_STATE_MODERATE ? "MODERATE" : "HEAVY"' "$ROOT/src/asb_governor.c" || fail "lift log does not name the state"
-echo "PASS: fix107 contract"
+# V67-test14: the stall rule on the REAL block of the tuner. A stall that waits for app memory
+# coming back out of zram (anon refaults twice the file ones) keeps the profile's value; a stall
+# on dropped file pages, no counters, a first run or a stale sample raise it as before.
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+{ echo 'set -u; _base=35; _swp=35'
+  sed -n '/^    _psf="\$(sed -n .s\/\^full /,/^    # Smart V8 (T5)/p' "$D" | sed '$d' | sed 's#/proc/pressure/memory#"$PSI"#'
+  echo 'echo "$_swp"'; } > "$T/blk.sh"
+grep -q 'workingset_refault_anon' "$T/blk.sh" && grep -q '_swp=\$((_base + 20))' "$T/blk.sh" || fail "the stall block was not found in the tuner"
+vm() { printf 'nr_free_pages 1\nworkingset_refault_anon %s\nworkingset_refault_file %s\n' "$1" "$2" > "$T/vmstat"; }
+st() { printf 'some avg10=%s avg60=0 avg300=0 total=1\nfull avg10=%s avg60=0 avg300=0 total=1\n' "$1" "$1" > "$T/psi"; echo "$2 0" > "$T/uptime"
+  PSI="$T/psi" ASB_VMSTAT="$T/vmstat" ASB_UPTIME="$T/uptime" ASB_SDT_REFAULT="$T/rf" ASB_SDT_STALL="$T/stall" $3 "$T/blk.sh"; }
+for sh in sh dash mksh "busybox ash"; do
+  command -v "${sh%% *}" >/dev/null 2>&1 || continue
+  rm -f "$T/rf" "$T/stall"
+  vm 1000 1000; o="$(st 0.10 100 "$sh")"                 # calm: the sample is taken, nothing changes
+  vm 9000 1500; o="$o $(st 3.50 400 "$sh")"              # 8000 anon vs 500 file refaults in 5 min
+  s1="$(cat "$T/stall" 2>/dev/null)"
+  vm 9100 9500; o="$o $(st 3.50 500 "$sh")"              # 100 anon vs 8000 file
+  vm 9150 9520; o="$o $(st 3.50 600 "$sh")"              # too few pages to tell: as before
+  vm 99000 9520; o="$o $(st 3.50 3000 "$sh")"            # the sample is 40 min old: as before
+  rm -f "$T/rf"; vm 99000 9520; o="$o $(st 3.50 3100 "$sh")"   # no earlier sample
+  printf 'workingset_refault 5\n' > "$T/vmstat"; o="$o $(st 3.50 3200 "$sh")"   # an older kernel: one counter
+  [ "$o" = "35 35 55 55 55 55 55" ] || fail "$sh: stall rule: $o"
+  case "$s1" in "kept|swp=35|anon=8000|file=500|up=400") : ;; *) fail "$sh: the kept stall is not noted: $s1" ;; esac
+  grep -q '^raised|swp=55|' "$T/stall" || fail "$sh: the raised stall is not noted: $(cat "$T/stall")"
+done
+echo "PASS: fix107 contract (+ runtime: a stall on app memory from zram keeps swappiness, a stall on file pages raises it)"
 ) || exit 1
 # ---- fix108 ---------------------------------------------------------------
 (
@@ -3813,7 +3864,7 @@ grep -q '^asb_gov_liveness() {' "$ROOT/service.sh" || fail "no governor liveness
 grep -q '^    asb_gov_liveness$' "$ROOT/service.sh" || fail "liveness check not on the housekeeping tick"
 grep -q 'stopped cleanly (pid %d)' "$G" || fail "a clean stop leaves no trace"
 grep -q '^asb_gov_starts() {' "$ROOT/tools/asb_diag.sh" || fail "asbdiag cannot tell crashes from boots"
-grep -q 'not set at boot with the native governor' "$ROOT/tools/asb_diag.sh" || fail "asbdiag still names a gmin target nothing applies"
+grep -q "with the native governor the ROM's value stays" "$ROOT/tools/asb_diag.sh" || fail "asbdiag still names a gmin target nothing applies"
 asb_has_test test_gov_liveness_runtime.sh || fail "liveness test missing"
 cmp -s "$ROOT/tools/asb_diag.sh" "$ROOT/system/bin/asbdiag" || fail "asbdiag copies differ"
 echo "PASS: fix144 contract"
@@ -4832,7 +4883,7 @@ grep -qF '.cfg-row.is-on[class*="cat-"] {' "$H" || fail "enabled cards lost the 
 grep -qF 'color-mix(in srgb, var(--cat, var(--accent)) 17%, transparent) 0%' "$H" || fail "enabled cards lost the hub-tile gradient"
 grep -qF '0 4px 16px -8px color-mix(in srgb, var(--cat, var(--accent)) 55%, transparent)' "$H" || fail "enabled cards lost the category glow"
 grep -qF 'html[data-asb-theme="light"] .cfg-row.is-on[class*="cat-"] {' "$H" || fail "the light enabled-card rule is gone"
-grep -qF 'html[data-asb-theme="light"] .cfg-row.cat-audio   { --cat:#9e2441; }' "$H" || fail "light rows lost the deepened hues"
+grep -qF 'html[data-asb-theme="light"] .cfg-row.cat-audio   { --cat:#981836; }' "$H" || fail "light rows lost the deepened hues"
 grep -qF 'color-mix(in srgb, var(--cat) 13%, #ffffff) 0%' "$H" || fail "light enabled cards lost the hub-tile tint"
 echo "PASS: fix217 contract"
 ) || exit 1
@@ -7841,6 +7892,79 @@ need "$LINT" 'locales missing global WebUI strings'
 # Explicit blur-off and an explicit WebUI return-to-stock action remain supported.
 need "$PROFILE_CORE" '0) : ;;  # stock mode does not touch WindowManager or display configuration'
 absent "$PROFILE_CORE" '0) asb_settings_put global disable_window_blurs 0'
+# V67-test14: with blur off chosen, the profile pass writes the setting and pokes WindowManager
+# only when the setting is not there yet, and never in the first minutes of a boot - it ran
+# `wm disable-blur true` on every boot and four times on every profile switch.
+_bl="$(mktemp -d)"
+sed -n '/^_asb_ux_uptime_s() {$/,/^}$/p' "$PROFILE_CORE" > "$_bl/f.sh"
+awk '/_blur_want="\$\(grep/ { on = 1 } on { print } on && /^  esac$/ { exit }' "$PROFILE_CORE" > "$_bl/b.sh"
+grep -q 'wm disable-blur true' "$_bl/b.sh" && grep -q '^_asb_ux_uptime_s() {$' "$_bl/f.sh" || { echo "FAIL: the profile blur block was not extracted" >&2; exit 1; }
+for _bsh in sh dash mksh "busybox ash"; do
+  command -v ${_bsh%% *} >/dev/null 2>&1 || continue
+  for _bc in "1 1 1 600 -" "1 null 1 600 put,wm" "1 0 1 600 put,wm" "1 0 1 60 put" "1 0 0 600 put" "0 0 1 600 -" "0 1 1 600 -"; do
+    set -- $_bc
+    printf 'disable_blur=%s\n' "$1" > "$_bl/conf"
+    : > "$_bl/log"
+    _bo="$(BL_LIVE="$2" BL_BOOT="$3" BL_UP="$4" BL_LOG="$_bl/log" $_bsh -c '
+      settings() { [ "$1" = get ] && echo "$BL_LIVE"; return 0; }
+      asb_settings_put() { printf "put," >> "$BL_LOG"; }
+      wm() { printf "wm," >> "$BL_LOG"; }
+      getprop() { echo "$BL_BOOT"; }
+      . "$1"; [ "$(_asb_ux_uptime_s)" -ge 0 ] || echo bad-uptime
+      _asb_ux_uptime_s() { echo "$BL_UP"; }
+      _ux_conf="$2"; . "$3"; :' x "$_bl/f.sh" "$_bl/conf" "$_bl/b.sh" 2>&1)" || true
+    _bo="$_bo$(cat "$_bl/log")"; _bo="${_bo%,}"; [ -n "$_bo" ] || _bo=-
+    [ "$_bo" = "$5" ] || { echo "FAIL: $_bsh: blur want=$1 live=$2 boot=$3 uptime=$4 did '$_bo', expected '$5'" >&2; rm -rf "$_bl"; exit 1; }
+  done
+done
+rm -rf "$_bl"
+# V67-test14: a profile that forces the Wi-Fi power save (Performance: off, Battery: on) notes
+# what was there, and the next "auto" profile puts it back - Performance used to leave the radio
+# awake between beacons on every later profile.
+_wf="$(mktemp -d)"
+sed -n '/^asb_apply_wifi() {$/,/^}$/p' "$PROFILE_CORE" > "$_wf/f.sh"
+grep -q 'wifipm_profile' "$_wf/f.sh" || { echo "FAIL: asb_apply_wifi was not extracted" >&2; exit 1; }
+for _wsh in sh dash mksh "busybox ash"; do
+  command -v ${_wsh%% *} >/dev/null 2>&1 || continue
+  rm -rf "$_wf/d"; mkdir -p "$_wf/d"; echo on > "$_wf/iw"; echo 1 > "$_wf/pm"
+  _wo="$(ASB_DATA_DIR="$_wf/d" ASB_WLAN_PM_NODE="$_wf/pm" WF_IW="$_wf/iw" $_wsh -c '
+    has() { return 0; }; asb_feature_enabled() { return 0; }; ip() { :; }
+    writef_retry() { echo "$2" > "$1"; }
+    iw() { if [ "$3" = get ]; then echo "Power save: $(cat "$WF_IW")"; elif [ "$3" = set ] && [ "$4" = power_save ]; then echo "$5" > "$WF_IW"; fi; }
+    st() { printf "%s:%s%s " "$(cat "$WF_IW")" "$(cat "$ASB_WLAN_PM_NODE")" "$([ -s "$ASB_DATA_DIR/wifipm_profile" ] && echo m)"; }
+    . "$1"; WIFI_TXQLEN=1000; WIFI_COUNTRY=
+    WIFI_PM_MODE=auto; asb_apply_wifi; st          # nothing forced yet: untouched
+    WIFI_PM_MODE=off;  asb_apply_wifi; st          # Performance
+    WIFI_PM_MODE=off;  asb_apply_wifi; st          # applied again: the note keeps the first state
+    WIFI_PM_MODE=auto; asb_apply_wifi; st          # Smart: back to what it was
+    WIFI_PM_MODE=auto; asb_apply_wifi; st
+    echo off > "$WF_IW"; echo 0 > "$ASB_WLAN_PM_NODE"   # a ROM that ships it off
+    WIFI_PM_MODE=on;   asb_apply_wifi; st          # Battery
+    WIFI_PM_MODE=off;  asb_apply_wifi; st          # Battery -> Performance: still the ROM state noted
+    WIFI_PM_MODE=auto; asb_apply_wifi; st' x "$_wf/f.sh" 2>&1)" || true
+  [ "$_wo" = "on:1 off:0m off:0m on:1 on:1 on:1m off:0m off:0 " ] || { echo "FAIL: $_wsh: Wi-Fi power save across profiles: '$_wo'" >&2; rm -rf "$_wf"; exit 1; }
+done
+rm -rf "$_wf"
+# V67-test14: the boot reinforce does not write the profile watermark over the Smart tuner's
+# screen-off hold (the rule profile_core.sh already had).
+_vm="$(mktemp -d)"
+sed -n '/^apply_vm() {$/,/^}$/p' "$SERVICE" > "$_vm/f.sh"
+grep -q 'wmark_restore' "$_vm/f.sh" || { echo "FAIL: apply_vm does not know the tuner's watermark hold" >&2; exit 1; }
+for _vsh in sh dash mksh "busybox ash"; do
+  command -v ${_vsh%% *} >/dev/null 2>&1 || continue
+  for _vc in "smart 1 hold:60" "smart 0 write:60" "balanced 1 write:60"; do
+    set -- $_vc
+    rm -f "$_vm/wr" "$_vm/log"; [ "$2" = 1 ] && echo 10 > "$_vm/wr"
+    ASB_PROFILE="$1" ASB_WMARK_RESTORE="$_vm/wr" VM_LOG="$_vm/log" MODDIR="$_vm/none" $_vsh -c '
+      asb_cam_guard_active() { return 1; }; asb_apply_io_vm() { :; }; asb_log() { :; }; writef_retry() { :; }
+      sysctlw() { [ "$1" = vm.watermark_scale_factor ] && echo "write:$2" > "$VM_LOG"; return 0; }
+      _P_SWAP=35; _P_DEXP=1; _P_DWB=1; _P_VFS=1; _P_STATINT=1; _P_WMARK=60; _P_MINFREE=1; VM_PAGE_CLUSTER=0
+      . "$1"; apply_vm' x "$_vm/f.sh" >/dev/null 2>&1 || true
+    _vo="$(cat "$_vm/log" 2>/dev/null || true)"; [ -n "$_vo" ] || _vo="hold:$(cat "$_vm/wr" 2>/dev/null || true)"
+    [ "$_vo" = "$3" ] || { echo "FAIL: $_vsh: apply_vm profile=$1 hold=$2 did '$_vo', expected '$3'" >&2; rm -rf "$_vm"; exit 1; }
+  done
+done
+rm -rf "$_vm"
 need "$BLUR_APPLY" 'ASB_BLUR_BOOT_SYNC=0'
 need "$BLUR_APPLY" '[ "${1:-}" = "--boot" ] && ASB_BLUR_BOOT_SYNC=1'
 need "$BLUR_APPLY" 'elif [ "$ASB_BLUR_BOOT_SYNC" != "1" ]; then'
@@ -9233,11 +9357,18 @@ awk '/^static int asb_smart_tick\(const asb_metrics_t \*m, const asb_fsm_t \*fsm
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
 if [ -n "$CC" ]; then
-  sed -n '/^static int g_manual_tune_screen = -1;$/,/^}$/p' "$G" > "$T/h.c"
+  awk '/^static int g_manual_tune_screen = -1;$/ { on = 1 } on { print } on && /^static void asb_manual_screen_tune\(/ { last = 1 } last && /^}$/ { exit }' "$G" > "$T/h.c"
   grep -q 'asb_run_modscript("runtime/smart_dynamic_tune.sh", args);' "$T/h.c" || fail 'hook extraction failed'
+  grep -q '^static int asb_evn_tune_slot(time_t now, int screen_on) {$' "$T/h.c" || fail 'the night slot of the hook is gone'
   cat > "$T/t.c" <<X
+#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
+#define ASB_EVN_ON "$T/night_on"
+#define ASB_EVN_TO_H 6
 typedef struct { struct { int screen_on; } misc; } asb_metrics_t;
 static struct { int app_hint; } g_smart_rt;
 static int g_smart_last_tune_sig = 7;
@@ -9258,6 +9389,14 @@ int main(void) {
     g_manual_tune_screen = -1;
     asb_manual_screen_tune(&m);
     if (runs != 3) { printf("a return from Smart did not re-run the switches\n"); bad = 1; }
+    /* V67-test14: the night slot - the screen off inside 18:00-06:00 with night experiments on. */
+    setenv("TZ", "UTC", 1); tzset();
+    time_t d0 = 1798070400;   /* 2026-12-24 00:00 UTC */
+    if (asb_evn_tune_slot(d0 + 19 * 3600, 0) || asb_evn_tune_slot(d0 + 3 * 3600, 0)) { printf("the night slot is on with the experiments off\n"); bad = 1; }
+    FILE *nf = fopen(ASB_EVN_ON, "w"); if (nf) fclose(nf);
+    if (!asb_evn_tune_slot(d0 + 18 * 3600, 0) || !asb_evn_tune_slot(d0 + 23 * 3600 + 3599, 0) || !asb_evn_tune_slot(d0 + 5 * 3600 + 3599, 0)) { printf("no night slot inside 18:00-06:00\n"); bad = 1; }
+    if (asb_evn_tune_slot(d0 + 6 * 3600, 0) || asb_evn_tune_slot(d0 + 12 * 3600, 0) || asb_evn_tune_slot(d0 + 17 * 3600 + 3599, 0)) { printf("a night slot in the daytime\n"); bad = 1; }
+    if (asb_evn_tune_slot(d0 + 19 * 3600, 1)) { printf("a night slot with the screen on\n"); bad = 1; }
     return bad;
 }
 X

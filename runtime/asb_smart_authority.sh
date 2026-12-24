@@ -428,7 +428,11 @@ _r5_cands() {
 }
 _budget() { _bn="$(_get_line budget)"; _num "$_bn" || _bn=4; echo "$_bn"; }
 _qn_release() {
-  [ -s "$D/qn_active" ] || return 0
+  # V67-test14: a night that found nobody to hold leaves this file empty; "nothing to release"
+  # then kept it, and a file that is there means "this night is already set up" - the quiet night
+  # never held anything again after its first empty night.
+  [ -f "$D/qn_active" ] || return 0
+  [ -s "$D/qn_active" ] || { rm -f "$D/qn_active"; return 0; }
   while IFS='|' read -r _qp _qi; do
     _num "$_qi" || continue
     MODDIR="$MODDIR" sh "$S7" undo "$_qi" >/dev/null 2>&1
@@ -493,19 +497,29 @@ _tick_r5() {
 }
 _tick_night() {
   _night
-  [ "$NREADY" = 1 ] || return 0
-  if [ "$(_level doze)" -ge 1 ] && [ "$(_cfg doze_level stock)" = stock ]; then
-    _offer doze night fast learned_sleep_window
-  fi
+  # V67-test14: both of these sat behind the "night is known" line below. The owner's own setting
+  # takes a grant back whether or not the night is known; and a night that stops being known
+  # (the governor is still learning after a restart, or it lost the window) lets go of what
+  # the last one holds - the night Doze, the charge window and the quiet-night apps stayed held
+  # into the day until the window was learned again.
   if [ "$(_cfg doze_level stock)" != stock ]; then
     _is_granted doze night && _revoke doze night restore user_setting user
+  fi
+  if [ "$(_cfg night_charge_enable 0)" = 1 ]; then
+    _is_granted charging wake && _revoke charging wake restore user_setting user
+  fi
+  if [ "$NREADY" != 1 ]; then
+    _doze_sync
+    _charge_sync
+    _qn_release
+    return 0
+  fi
+  if [ "$(_level doze)" -ge 1 ] && [ "$(_cfg doze_level stock)" = stock ]; then
+    _offer doze night fast learned_sleep_window
   fi
   if [ "$(_level charging)" -ge 1 ] && [ "$(_cfg night_charge_enable 0)" != 1 ] && ! _is_granted charging wake; then
     _ncif="$(MODDIR="$MODDIR" sh "$NCH" status 2>/dev/null | sed -n 's/^interface=//p' | head -n 1)"
     case "$_ncif" in limit|switch|mmi|mmi_psy) _offer charging wake 80 learned_wake ;; esac
-  fi
-  if [ "$(_cfg night_charge_enable 0)" = 1 ]; then
-    _is_granted charging wake && _revoke charging wake restore user_setting user
   fi
   if [ "$(_level quiet_night)" -ge 1 ]; then
     _offer quiet_night night on learned_sleep_window
@@ -852,6 +866,20 @@ _expire() {
   [ -s "$D/proposals" ] || return 0
   awk -F'|' -v OFS='|' -v now="$(_now)" '$7 == "pending" && now - $6 > 7 * 86400 { $7 = "expired" } { print }' "$D/proposals" | tail -n 60 > "$D/proposals.t" && mv -f "$D/proposals.t" "$D/proposals"
 }
+# V67-test14: the warm-return guard of the builds before could not tell a drop from the scatter of
+# a few returns (src/asb_guard.h) and stopped both memory levers on the phones that granted them.
+# The governor lets its own record of that go once (asb_memnight.h); the 14-day hold this desk
+# wrote for the same rollback is let go once here, or the lever would wait it out all the same.
+# Only the guard's hold: an owner's Undo or "don't touch" (30 days) stays.
+_rel14() {
+  [ -f "$D/.rel14" ] && return 0
+  if [ -s "$D/held" ]; then
+    awk -F'|' '!(($1 == "cached" && $2 == "procs") || ($1 == "zram" && $2 == "night")) || $4 != 1209600' "$D/held" > "$D/held.t" 2>/dev/null &&
+      mv -f "$D/held.t" "$D/held" 2>/dev/null
+  fi
+  true > "$D/.rel14" 2>/dev/null
+  return 0
+}
 _tick() {
   [ -f "$SAFE" ] && return 0
   mkdir -p "$D" 2>/dev/null || return 0
@@ -860,6 +888,7 @@ _tick() {
   fi
   AUTO_DONE=0
   _au_now=""; _au_mod=""; _au_now="$(_now)"; _au_mod="$(_mod)"
+  _rel14
   _snap
   _ladder
   _expire

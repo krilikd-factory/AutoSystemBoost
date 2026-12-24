@@ -73,6 +73,7 @@
 #define ASB_TH_LEN_SES_S      300           /* a session the habitual length learns from */
 #define ASB_TH_GAP_S          60            /* this long away from the game ends its session */
 #define ASB_TH_STATE_S        120           /* the GAMING state this long makes an app a game */
+#define ASB_TH_GS_GAP_S       45            /* ticks this far apart are not one sitting (the phone slept) */
 #define ASB_TH_FPS_S          5
 #define ASB_TH_RING           128
 #define ASB_TH_MIN_SAMPLES    24
@@ -308,7 +309,8 @@ static int asb_th_find(uint64_t h) {
     return -1;
 }
 /* A place for a game: its own, a free one, or the one seen least recently that has no point and
- * no grant (a decided game is never pushed out by a new one). */
+ * no grant (a decided game is never pushed out by a new one). A slot that taught nothing goes
+ * before any that did, however recent it is. */
 static int asb_th_slot(uint64_t h, const char *pkg, long wall) {
     int i = asb_th_find(h);
     if (i >= 0 || !h || !pkg || !*pkg) return i;
@@ -318,7 +320,9 @@ static int asb_th_slot(uint64_t h, const char *pkg, long wall) {
         const asb_th_game_t *x = &g_th.g[j];
         if (pick >= 0 && !g_th.g[pick].hash) break;
         if (x->applied || x->granted || (x->flags & TH_F_GUARD)) continue;
-        if (pick < 0 || x->last_ts < g_th.g[pick].last_ts) pick = j;
+        if (pick < 0) { pick = j; continue; }
+        int xe = asb_th_slot_empty(x), pe = asb_th_slot_empty(&g_th.g[pick]);
+        if (xe != pe ? xe : x->last_ts < g_th.g[pick].last_ts) pick = j;
     }
     if (pick < 0) return -1;
     memset(&g_th.g[pick], 0, sizeof(g_th.g[pick]));
@@ -627,6 +631,7 @@ static void asb_th_tick(const asb_th_in_t *in) {
     if (!g_th_loaded || !in) return;
     long wall = in->wall;
     long dt = g_th_tick_wall > 0 && wall >= g_th_tick_wall ? wall - g_th_tick_wall : 0;
+    long gap = dt;
     if (dt > 60) dt = 60;
     g_th_tick_wall = wall;
     g_th_cfg = in->cfg;
@@ -634,13 +639,20 @@ static void asb_th_tick(const asb_th_in_t *in) {
     /* which app is a game: the table's at once; a guess (the heat inference, the GAMING state) only
      * after two minutes of the same app in front, since the heat may be the app's before it */
     int game = 0;
-    if (in->screen_on && in->hash && in->pkg && *in->pkg) {
-        int named = in->game_hint && !in->inferred;
+    int front = in->screen_on && in->hash && in->pkg && *in->pkg;
+    int named = front && in->game_hint && !in->inferred;
+    int guess = front && !named && (in->gaming_state || in->game_hint);
+    /* The two minutes are minutes in front, in one sitting: another app, a named game, the
+     * launcher, the screen off or a pause of the ticks starts them again. The count used to
+     * survive all of those, so an app seen for one tick after a game - with the game's GAMING
+     * state still standing - was a game at once when it came back five minutes later. */
+    if (!guess || g_th_gs_hash != in->hash || gap > ASB_TH_GS_GAP_S || wall < g_th_gs_since) {
+        g_th_gs_hash = guess ? in->hash : 0;
+        g_th_gs_since = guess ? wall : 0;
+    }
+    if (front) {
         if (named) game = 1;
-        else if (in->gaming_state || in->game_hint) {
-            if (g_th_gs_hash != in->hash) { g_th_gs_hash = in->hash; g_th_gs_since = wall; }
-            if (wall - g_th_gs_since >= ASB_TH_STATE_S) game = 1;
-        } else { g_th_gs_hash = 0; g_th_gs_since = 0; }
+        else if (guess && wall - g_th_gs_since >= ASB_TH_STATE_S) game = 1;
         if (!game && asb_th_find(in->hash) >= 0 && g_th_cur >= 0 && g_th.g[g_th_cur].hash == in->hash) game = 1;
         if (game && !named && asb_th_never_game(in->pkg)) game = 0;   /* test39 */
     }

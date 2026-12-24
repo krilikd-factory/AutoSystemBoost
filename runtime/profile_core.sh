@@ -320,7 +320,23 @@ asb_apply_uclamp() {
     case "$_gcur" in
       ''|*[!0-9]*) _gcur=1024 ;;
     esac
-    if [ "$_gcur" -ne "$_gmin" ]; then
+    # V67-test14: one rule for a boot and for a switch. With the native governor running nothing
+    # writes this node at boot (the ROM's value stays), yet a profile switch lowered it here and
+    # it stayed lowered until the next reboot: the same profile behaved in two ways depending on
+    # whether the phone had been restarted since it was chosen. Under a live governor the node
+    # is left as the ROM has it, and a value an earlier switch of this boot lowered goes back.
+    _gkeep="${ASB_UCLAMP_GMIN_ROM:-/dev/.asb/uclamp_gmin_rom}"
+    if asb_profile_gov_alive; then
+      if [ -s "$_gkeep" ]; then
+        read -r _grom < "$_gkeep" 2>/dev/null || _grom=""
+        case "$_grom" in ''|*[!0-9]*) : ;; *)
+          [ "$_gcur" -ne "$_grom" ] && { writef_retry /proc/sys/kernel/sched_util_clamp_min "$_grom" 2 0.06 || true
+            asb_log "uclamp: global min ceiling ${_gcur} -> ${_grom} (the ROM's value, as at boot with the governor)"; } ;;
+        esac
+        rm -f "$_gkeep" 2>/dev/null
+      fi
+    elif [ "$_gcur" -ne "$_gmin" ]; then
+      [ -s "$_gkeep" ] || printf '%s\n' "$_gcur" > "$_gkeep" 2>/dev/null
       writef_retry /proc/sys/kernel/sched_util_clamp_min "$_gmin" 2 0.06 || true
       asb_log "uclamp: global min ceiling ${_gcur} -> ${_gmin} (profile top-app min ${UCL_TOP_MIN:-50}%)"
     fi
@@ -670,6 +686,10 @@ asb_ram_expand_apply() {
   fi
 }
 
+_asb_ux_uptime_s() {
+  _u="$(cut -d. -f1 /proc/uptime 2>/dev/null)"
+  case "$_u" in ''|*[!0-9]*) echo 0 ;; *) echo "$_u" ;; esac
+}
 asb_apply_ux() {
   asb_feature_enabled FPS || asb_feature_enabled VM || return 0
   has settings || return 0
@@ -822,9 +842,16 @@ asb_apply_ux() {
   # deliberately changes the card back to stock.
   _blur_want="$(grep -E '^[[:space:]]*disable_blur=' "$_ux_conf" 2>/dev/null \
                 | head -1 | sed 's/.*=//' | tr -d ' \r')"
+  # V67-test14: only when the setting is not there yet. This ran `wm disable-blur true` on every
+  # boot and four times on a profile switch; asb_blur_apply.sh was guarded against exactly that
+  # (the late WindowManager transaction makes ColorOS/OxygenOS re-resolve the display scale: an
+  # Ace 5 lost its screen-scale choice at every reboot) and this copy of the write was not. The
+  # setting persists by itself and the framework reads it as it starts.
   case "$_blur_want" in
-    1) asb_settings_put global disable_window_blurs 1
-       wm disable-blur true >/dev/null 2>&1 || true ;;
+    1) if [ "$(settings get global disable_window_blurs 2>/dev/null | tr -d ' \r')" != "1" ]; then
+         asb_settings_put global disable_window_blurs 1
+         [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && [ "$(_asb_ux_uptime_s)" -ge 180 ] && { wm disable-blur true >/dev/null 2>&1 || true; }
+       fi ;;
     0) : ;;  # stock mode does not touch WindowManager or display configuration
   esac
 
@@ -894,11 +921,33 @@ asb_apply_wifi() {
   [ -e /sys/class/net/wlan0/tx_queue_len ] && writef_retry /sys/class/net/wlan0/tx_queue_len "$WIFI_TXQLEN" 2 0.06 || true
   ip link set wlan0 txqueuelen "$WIFI_TXQLEN" >/dev/null 2>&1 || true
   has iw && [ -n "$WIFI_COUNTRY" ] && iw reg set "$WIFI_COUNTRY" >/dev/null 2>&1 || true
+  # V67-test14: a profile that forces the Wi-Fi power save notes what was there before, and the
+  # next profile that leaves it alone ("auto": Smart, Balanced, Stock) puts that back. Performance
+  # wrote "off" and nothing ever undid it: after one visit to Performance the radio stayed awake
+  # between beacons on every other profile until Wi-Fi reconnected or the phone rebooted.
+  _wpf="${ASB_DATA_DIR:-/data/adb/asb}/wifipm_profile"
+  _wpn="${ASB_WLAN_PM_NODE:-/sys/module/wlan/parameters/wlan_pm}"
   case "$WIFI_PM_MODE" in
-    off) has iw && iw dev wlan0 set power_save off >/dev/null 2>&1 || true; [ -e /sys/module/wlan/parameters/wlan_pm ] && writef_retry /sys/module/wlan/parameters/wlan_pm 0 2 0.06 || true ;;
-    on)  has iw && iw dev wlan0 set power_save on  >/dev/null 2>&1 || true; [ -e /sys/module/wlan/parameters/wlan_pm ] && writef_retry /sys/module/wlan/parameters/wlan_pm 1 2 0.06 || true ;;
-    auto) : ;;
+    off|on)
+      if [ ! -s "$_wpf" ]; then
+        _wp_iw=""; has iw && _wp_iw="$(iw dev wlan0 get power_save 2>/dev/null | grep -oE 'on|off' | head -n 1)"
+        _wp_pm=""; [ -r "$_wpn" ] && _wp_pm="$(tr -d ' \r\n' < "$_wpn" 2>/dev/null)"
+        case "$_wp_pm" in 0|1) : ;; *) _wp_pm="" ;; esac
+        [ -n "$_wp_iw$_wp_pm" ] && printf '%s|%s\n' "$_wp_iw" "$_wp_pm" > "$_wpf" 2>/dev/null
+      fi ;;
   esac
+  case "$WIFI_PM_MODE" in
+    off) has iw && iw dev wlan0 set power_save off >/dev/null 2>&1 || true; [ -e "$_wpn" ] && writef_retry "$_wpn" 0 2 0.06 || true ;;
+    on)  has iw && iw dev wlan0 set power_save on  >/dev/null 2>&1 || true; [ -e "$_wpn" ] && writef_retry "$_wpn" 1 2 0.06 || true ;;
+    auto)
+      if [ -s "$_wpf" ]; then
+        IFS='|' read -r _wp_iw _wp_pm < "$_wpf" 2>/dev/null || true
+        case "$_wp_iw" in on|off) has iw && iw dev wlan0 set power_save "$_wp_iw" >/dev/null 2>&1 || true ;; esac
+        case "$_wp_pm" in 0|1) [ -e "$_wpn" ] && writef_retry "$_wpn" "$_wp_pm" 2 0.06 || true ;; esac
+        rm -f "$_wpf" 2>/dev/null
+      fi ;;
+  esac
+  return 0
 }
 
 asb_load_profile() {

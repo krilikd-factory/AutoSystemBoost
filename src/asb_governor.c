@@ -3915,6 +3915,17 @@ static time_t g_unlock_dark_ts = 0;
 static int asb_unlock_die_over(int die_c, int enter_c) {
     return die_c > 0 && enter_c > 0 && die_c >= enter_c;
 }
+/* test14: one reading at the mark is the burst of the wake or of the switch itself. On the
+ * SM8850 a single core's sensor passes 65 C for a tick on a phone whose skin is at 14 C; an
+ * owner's 2.6 hours read "die at the sustained-heat mark: 272 tick(s)" and 51 of 315 wakes
+ * not lifted at a 41 C die. Heat that is there holds for more than a tick: the mark counts
+ * from the second reading in a row, or at once five degrees above it. */
+#define ASB_UNLOCK_OVER_AT_ONCE_C 5
+static int asb_unlock_die_over_held(int die_c, int enter_c, int *streak) {
+    if (!asb_unlock_die_over(die_c, enter_c)) { if (streak) *streak = 0; return 0; }
+    if (streak && *streak < 1000) (*streak)++;
+    return (streak && *streak >= 2) || die_c >= enter_c + ASB_UNLOCK_OVER_AT_ONCE_C;
+}
 static int asb_unlock_gate_die(int die_now, int dark_c, time_t dark_ts, time_t now) {
     if (die_now <= 0 || dark_c <= 0 || dark_ts <= 0 || now < dark_ts ||
         now - dark_ts > ASB_UNLOCK_DARK_MAX_AGE_S) return die_now;
@@ -7960,11 +7971,18 @@ static void asb_smart_night_awake(int screen_on, int daypart, int is_weekend, ti
  * the app before: Settings opened after a stress test was "a game" at once, with the loosest
  * rails ASB has. An app has to be in front this long before heat can make it one. */
 #define ASB_GAME_INFER_FRONT_S 45
+/* A look at the launcher or the keyboard this short is still the same sitting: the heat is the
+ * app's own, and a game that came back from the home screen used to wait the 45 s over again.
+ * Longer than that without the app in front - another app, the screen off (this is only asked
+ * with the screen on, so the pause itself is the sign), a clock step - starts the count again.
+ * The class is re-read every ten seconds, so 30 s is two missed looks, not one. */
+#define ASB_GAME_INFER_AWAY_S  30
 static int asb_game_infer_settled(uint64_t hash, time_t now) {
     static uint64_t _h = 0;
-    static time_t _since = 0;
-    if (!hash) { _h = 0; _since = 0; return 0; }
-    if (hash != _h || now < _since) { _h = hash; _since = now; }
+    static time_t _since = 0, _seen = 0;
+    if (!hash) return 0;
+    if (hash != _h || now < _since || now < _seen || now - _seen > ASB_GAME_INFER_AWAY_S) { _h = hash; _since = now; }
+    _seen = now;
     return now - _since >= ASB_GAME_INFER_FRONT_S;
 }
 static void asb_fg_classify_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
@@ -8097,10 +8115,24 @@ static void asb_fg_classify_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
  * the profile's. -1 means "run at the next manual tick": Smart owned the screen until now. */
 static int g_manual_tune_screen = -1;
 
+/* E5: the tuner sets a night experiment's value when it runs at a screen-off inside the night
+ * window (18:00-06:00) - and it only ran at a screen change. A screen that went off before the
+ * window and stayed off slept the whole night on the user's own value: the night was written,
+ * marked "not applied" and could not count. With night experiments on, a screen that is off
+ * across 18:00 or 06:00 runs the tuner once more (it also takes the value back at 06:00). One
+ * access() per screen-off tick, nothing with the experiments off. */
+static int asb_evn_tune_slot(time_t now, int screen_on) {
+    if (screen_on || access(ASB_EVN_ON, F_OK) != 0) return 0;
+    struct tm tmv;
+    if (!localtime_r(&now, &tmv)) return 0;
+    return (tmv.tm_hour >= 18 || tmv.tm_hour < ASB_EVN_TO_H) ? 1 : 0;
+}
+
 static void asb_manual_screen_tune(const asb_metrics_t *m) {
     int on = m->misc.screen_on ? 1 : 0;
-    if (on == g_manual_tune_screen) return;
-    g_manual_tune_screen = on;
+    int key = on | (asb_evn_tune_slot(time(NULL), on) << 1);
+    if (key == g_manual_tune_screen) return;
+    g_manual_tune_screen = key;
     /* Smart's tuner re-runs at its first tick when Smart comes back: the screen state it
      * last saw is no longer the one the switches were left in. */
     g_smart_last_tune_sig = -1;
@@ -8739,7 +8771,8 @@ static int asb_smart_tick(const asb_metrics_t *m, const asb_fsm_t *fsm) {
             _mem_stall = 0;
         }
         g_mem_stall_now = _mem_stall;
-        int sig = (g_smart_rt.app_hint << 4) | (therm_bucket << 2) | (_mem_stall << 1) | screen_on_v;
+        int sig = (asb_evn_tune_slot(now, screen_on_v) << 12) |
+                  (g_smart_rt.app_hint << 4) | (therm_bucket << 2) | (_mem_stall << 1) | screen_on_v;
         int screen_changed = (g_smart_last_tune_sig < 0) ||
                                  ((sig & 1) != (g_smart_last_tune_sig & 1));
             if (sig != g_smart_last_tune_sig &&
@@ -9138,6 +9171,82 @@ static int asb_smart_init(void) {
     g_smart_last_save_ts = time(NULL);
     g_smart_last_backup_ts = g_smart_last_save_ts;
     return flag;
+}
+
+/* Smart V8 (U6): the screen-off window queue, one step per governor tick. Returns 1 when this
+ * tick's screen-off stretch is the lab's: the records then hold their champion and measure
+ * nothing, and the lab is not told to wait for them.
+ *
+ * Smart V9: as it stood the queue gave the lab a stretch on paper only. Three things kept the
+ * records in every one of them - 73 of 74 field reports read "turns given to the lab 0", and
+ * "records_busy" was the first reason no screen-off experiment began:
+ *  - "a records block is running" also meant the on-screen block still open at the first
+ *    screen-off tick, which ends at that very tick;
+ *  - the lab's "I could use this" is last tick's, so on the first screen-off tick it always
+ *    read "no" - and from the second tick on the records' new block was running;
+ *  - the records and the lab each end a block and begin the next inside one tick, so the
+ *    queue never saw a gap to hand the stretch over in.
+ * Now a block that has run its time no longer holds the stretch (the turn can change at that
+ * tick, the block itself is never cut), a new stretch asks the lab once before the records
+ * begin, and a lab with nothing to learn there (its knob settled, or known to be too noisy to
+ * measure on this phone) is not given stretches at all. Suspended time inside a block counts
+ * as block time: with the 2-minute cap a phone that sleeps well never reached the first second. */
+#define ASB_Q_DT_MAX_MS 3600000LL
+static long long g_q_prev_ms = 0;
+static int g_q_owner = 0;       /* 1 records, 2 lab: the last stretch given */
+static int g_q_miss = 0;
+static int g_q_prev_off = 0;
+
+static int asb_q_lab_useful(void) {
+    const asb_lab_knob_t *kn = &g_lab.k[LAB_MEM_OFF];
+    if (kn->challenger != kn->champion) return 1;          /* a trial is under way */
+    if (kn->converged) return 0;
+    return !asb_labx_unmeasurable(LAB_MEM_OFF);
+}
+
+static int asb_q_step(int screen_on, long long now_ms, int rec_busy_off, int bc) {
+    long long dt = g_q_prev_ms > 0 ? now_ms - g_q_prev_ms : 0;
+    g_q_prev_ms = now_ms;
+    if (dt < 0 || dt > ASB_Q_DT_MAX_MS) dt = 0;
+    int rec_off_blk = g_rec_blk.active && asb_rec_is_off(g_rec_blk.ctx);
+    if (!screen_on) {
+        if (rec_off_blk) g_rec_q_rec_s += (double)dt / 1000.0;
+        if (g_lab_off.active && !g_lab_off.evo) g_rec_q_lab_s += (double)dt / 1000.0;
+        if (g_rec_q_rec_s + g_rec_q_lab_s > 345600.0) { g_rec_q_rec_s /= 2; g_rec_q_lab_s /= 2; }
+    }
+    int fresh = !screen_on && !g_q_prev_off;        /* the first tick of a screen-off stretch */
+    g_q_prev_off = !screen_on;
+    if (!rec_busy_off || bc < 0 || bc >= ASB_REC_CTX_N) return 0;
+    const asb_rec_ctx_t *qc = &g_rec.ctx[bc];
+    g_rec_q_cap_pct = (qc->trials >= 4 && qc->wins == 0) ? 25 : 50;
+    /* Smart V8 stage 5 (U11): the fleet's hint for the lab's screen-off knob - only
+     * the share of the stretches moves; the knob still has to win here */
+    {
+        int fr = asb_fleet_rank("membus_off");
+        if (fr > 0 && g_rec_q_cap_pct > 25) g_rec_q_cap_pct = 25;
+        else if (fr < 0 && g_rec_q_cap_pct < 75 && !(qc->trials >= 4 && qc->wins == 0)) g_rec_q_cap_pct = 75;
+    }
+    double tot = g_rec_q_rec_s + g_rec_q_lab_s;
+    /* A block holds the stretch until it has run its time - never cut, by either side. */
+    int rec_holds = rec_off_blk && (now_ms - g_rec_blk.t0_ms) / 1000 < asb_rec_off_block_s(g_rec_blk.ctx);
+    long lab_max = g_lab_off.knob == LAB_MEM_MUS ? ASB_LAB_MUS_BLOCK_S : ASB_LAB_OFF_BLOCK_S;
+    int lab_holds = g_lab_off.active && (now_ms - g_lab_off.t0_ms) / 1000 < lab_max;
+    int lab_turn = 0;
+    if (rec_holds) lab_turn = 0;
+    else if (lab_holds) lab_turn = 1;
+    else if ((g_lab_off_wants || fresh) && asb_q_lab_useful() && tot >= 1.0 &&
+             g_rec_q_rec_s * 100.0 > g_rec_q_cap_pct * tot) lab_turn = 1;
+    /* A turn the lab does not take (no block started in three ticks: the music knob under an
+     * Evolution run, a meter that will not read) goes back to the records, so neither side can
+     * hold the other. */
+    if (g_lab_off.active || rec_off_blk) g_q_miss = 0;
+    else if (lab_turn && ++g_q_miss > 3) lab_turn = 0;
+    if (lab_turn) {
+        if (g_q_owner != 2) { g_q_owner = 2; g_rec_q_lab_turns++; }
+    } else if (g_q_owner != 1 && rec_off_blk) {
+        g_q_owner = 1; g_rec_q_rec_turns++;
+    }
+    return lab_turn;
 }
 
 int main(int argc, char **argv) {
@@ -11631,8 +11740,9 @@ int main(int argc, char **argv) {
                     ? asb_unlock_gate_die(metrics.therm.cpu_max_c, g_unlock_dark_c,
                                           g_unlock_dark_ts, _ul_now)
                     : metrics.therm.cpu_max_c;
-                int _ul_over = asb_unlock_die_over(_ul_die,
-                    asb_config_profile_sustained_temp_enter(&g_asb_cfg, fsm.profile_idx));
+                static int _ul_over_n = 0;
+                int _ul_over = asb_unlock_die_over_held(_ul_die,
+                    asb_config_profile_sustained_temp_enter(&g_asb_cfg, fsm.profile_idx), &_ul_over_n);
                 if (_ul_over && metrics.misc.screen_on) g_unlock_hot_die++;
                 /* L12: not on a battery goal - there the warm die vetoes the lift again. */
                 if (_ul_die > 0 && asb_trend_body_cool(metrics.therm.temp_valid,
@@ -11780,47 +11890,9 @@ int main(int argc, char **argv) {
                      * a situation lost four trials without a win), the lab gets the rest when it
                      * can use it. A block already running is never cut: a records block keeps
                      * its window, a lab block keeps its own. */
-                    {
-                        static long long _q_prev_ms = 0;
-                        long long _q_dt = _q_prev_ms > 0 ? _ri.now_ms - _q_prev_ms : 0;
-                        _q_prev_ms = _ri.now_ms;
-                        if (_q_dt < 0 || _q_dt > 120000) _q_dt = 0;
-                        if (!metrics.misc.screen_on) {
-                            if (g_rec_blk.active && asb_rec_is_off(g_rec_blk.ctx)) g_rec_q_rec_s += (double)_q_dt / 1000.0;
-                            if (g_lab_off.active && !g_lab_off.evo) g_rec_q_lab_s += (double)_q_dt / 1000.0;
-                            if (g_rec_q_rec_s + g_rec_q_lab_s > 345600.0) { g_rec_q_rec_s /= 2; g_rec_q_lab_s /= 2; }
-                        }
-                        static int _q_owner = 0;   /* 1 records, 2 lab: the last stretch given */
-                        if (_lab_off_busy) {
-                            const asb_rec_ctx_t *_qc = &g_rec.ctx[_bc];
-                            g_rec_q_cap_pct = (_qc->trials >= 4 && _qc->wins == 0) ? 25 : 50;
-                            /* Smart V8 stage 5 (U11): the fleet's hint for the lab's screen-off knob - only
-                             * the share of the stretches moves; the knob still has to win here */
-                            {
-                                int _fr = asb_fleet_rank("membus_off");
-                                if (_fr > 0 && g_rec_q_cap_pct > 25) g_rec_q_cap_pct = 25;
-                                else if (_fr < 0 && g_rec_q_cap_pct < 75 && !(_qc->trials >= 4 && _qc->wins == 0)) g_rec_q_cap_pct = 75;
-                            }
-                            double _tot = g_rec_q_rec_s + g_rec_q_lab_s;
-                            int _lab_turn = 0;
-                            if (g_rec_blk.active) _lab_turn = 0;
-                            else if (g_lab_off.active) _lab_turn = 1;
-                            else if (g_lab_off_wants && _tot >= 1.0 &&
-                                     g_rec_q_rec_s * 100.0 > g_rec_q_cap_pct * _tot) _lab_turn = 1;
-                            /* A turn the lab does not take (no block started in three ticks:
-                             * the music knob under an Evolution run, a meter that will not read)
-                             * goes back to the records, so neither side can hold the other. */
-                            static int _q_miss = 0;
-                            if (g_lab_off.active || g_rec_blk.active) _q_miss = 0;
-                            else if (_lab_turn && ++_q_miss > 3) _lab_turn = 0;
-                            if (_lab_turn) {
-                                _ri.lab_off_turn = 1;
-                                _lab_off_busy = 0;
-                                if (_q_owner != 2) { _q_owner = 2; g_rec_q_lab_turns++; }
-                            } else if (_q_owner != 1 && g_rec_blk.active) {
-                                _q_owner = 1; g_rec_q_rec_turns++;
-                            }
-                        }
+                    if (asb_q_step(metrics.misc.screen_on, _ri.now_ms, _lab_off_busy, _bc)) {
+                        _ri.lab_off_turn = 1;
+                        _lab_off_busy = 0;
                     }
                     int _sl = asb_lab_app_slot(g_pkg_detect_ok ? g_smart_rt.app_hash : 0);
                     _lab_front = g_asb_cfg.smart_lab && fsm.profile_idx == PROFILE_SMART && g_smart_rt.enabled &&
@@ -12066,7 +12138,7 @@ int main(int argc, char **argv) {
                     if (!_psi_ts || _sw - _psi_ts >= 30 || _sw < _psi_ts) { _psi_ts = _sw; _psi = asb_read_mem_psi_x100(); }
                     asb_mem_in_t _mi;
                     memset(&_mi, 0, sizeof(_mi));
-                    _mi.cfg = asb_s3_cfg(g_asb_cfg.smart_memory, g_asb_cfg.smart_cached_procs);
+                    _mi.cfg = asb_s3_cfg(g_asb_cfg.smart_memory, asb_s3_user_no("cached", "procs", _sw) ? 0 : g_asb_cfg.smart_cached_procs);
                     _mi.smart = _smart;
                     _mi.screen_on = metrics.misc.screen_on;
                     _mi.idle = _ri.idle_state;

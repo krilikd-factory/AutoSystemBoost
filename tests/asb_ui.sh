@@ -1749,7 +1749,8 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
       const row = k => { const e = sum && sum.querySelector('[data-evok=' + k + ']'); return e ? e.textContent : null; };
       const modes = [...r.querySelectorAll('[data-evo-mode]')].map(e => e.getAttribute('data-evo-mode') + ':' + e.getAttribute('aria-checked') + (e.disabled ? ':off' : ':on')).join();
       return { first: [...r.children].find(c => c.classList.contains('lgr-sec')) === sum, rows: sum ? sum.querySelectorAll('.lgr-row').length : 0,
-        keys: sum ? [...sum.querySelectorAll('.lgr-row')].map(e => e.getAttribute('data-evok')).join() : '', now: row('now'), miss: row('miss'), last: row('last'), mode: row('mode'),
+        keys: sum ? [...sum.querySelectorAll('.lgr-row')].map(e => e.getAttribute('data-evok')).join() : '', now: row('now'), miss: row('miss'), last: row('last'), mode: row('mode'), res: row('res'),
+        wait: (r.querySelector('[data-evox=auto-wait]') || {}).textContent || '',
         sumTxt: sum ? sum.textContent : '', asks: [...r.querySelectorAll('[data-evo-ask]')].map(e => e.getAttribute('data-evo-ask')).join(),
         confirm: [...r.querySelectorAll('[data-evo-confirm]')].map(e => e.getAttribute('data-evo-confirm') + (e.disabled ? ':off' : ':on')).join(),
         modes, switches: r.querySelectorAll('[data-evo-sw], .evo-sw, [role=switch]').length, found: [...r.querySelectorAll('[data-evo-found]')].map(e => e.getAttribute('data-evo-found')).join(),
@@ -1762,7 +1763,10 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     const en = lang === 'en';
     let v = await look();
     /* A: the four lines, E23's reason, the Details block. */
-    chk(v.first && v.rows === 4 && v.keys === 'now,miss,last,mode', lang + ' A: not one card of four rows on top: ' + JSON.stringify([v.first, v.rows, v.keys]));
+    chk(v.first && v.rows === 5 && v.keys === 'now,miss,last,res,mode', lang + ' A: not one card of five rows on top: ' + JSON.stringify([v.first, v.rows, v.keys]));
+    /* V67-test14: the outcome so far, per setting, and no automatic-wait note without a wait. */
+    chk(en ? /^Resultsdecided: 6 · being tested: 1$/.test(v.res) : /^Итогирешено: 6 · проверяется: 1$/.test(v.res), lang + ' A results: ' + v.res);
+    chk(v.wait === '', lang + ' A: a wait note without a wait: ' + v.wait);
     chk(en ? /Memory bus, screen off: experiment running/.test(v.now) : /Шина памяти.*идёт опыт/.test(v.now), lang + ' A now: ' + v.now);
     chk(en ? /about 24 pairs needed on this phone, 0 measured/.test(v.miss) && /sleep blocks: 9 begun, 0 counted; lost: the phone was not asleep ×8 · the block was too short ×1/.test(v.miss)
            : /нужно около 24 пар, есть 0/.test(v.miss) && /блоков сна начато 9, засчитано 0; потеряны: телефон не спал ×8/.test(v.miss), lang + ' A missing: ' + v.miss);
@@ -1840,7 +1844,32 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     /* D: all decided, one knob beyond the phone's noise. */
     v = await show(D);
     chk(v.modes === 'report:false:on,ask:false:on,auto:true:on', lang + ' D: no switch is not Autopilot (the lab applies a change itself): ' + v.modes);
+    chk(en ? /^Resultsdecided: 6 · too noisy to measure on this phone: 1$/.test(v.res) : /^Итогирешено: 6 · на этом телефоне не измерить \(шум\): 1$/.test(v.res), lang + ' D results: ' + v.res);
     chk((en ? /Nothing is being tested now/ : /Сейчас ничего не проверяется/).test(v.now) && (en ? /too large to see 3\s%.*5G only when needed is not tested/ : /слишком велик, чтобы увидеть 3\s%/).test(v.miss), lang + ' D: ' + v.now + ' / ' + v.miss);
+    /* V67-test14: after a check that did not pass, the page says when the autopilot tries again. */
+    v = await show(D.replace(/^x_state=[a-z_]+$/m, 'x_state=aa_required') + '\nx_auto_wait_s=18000');
+    chk((en ? /starts the next one by itself in 5 h/ : /сам запустит следующую через 5 ч/).test(v.wait), lang + ' the automatic wait is not shown: ' + v.wait);
+    v = await show(B);
+    chk(en ? /^Resultsdecided: 5 · being tested: 2$/.test(v.res) : /^Итогирешено: 5 · проверяется: 2$/.test(v.res), lang + ' B results: ' + v.res);
+    /* V67-test14: the night experiments say how many nights could not count and why the last
+     * one did not, and that a setting changed by the user stands; a line of another shape or
+     * an unknown reason adds nothing. */
+    const night = await p.evaluate(() => {
+      const paint = (extra) => {
+        _evon.data = evonParse(['night_on=1', 'mode=auto', 'kernel_energy=0', 'nights=6', 'need_pairs=0', 'stack=X/37/6.6/s',
+          'nplan|knob=night_lte|key=net_screen_off_lte|champ=0|chal=1|state=running|night=2|of=14|next_arm=B|pairs=1|mean_x1000=-100|median_x1000=-100|t_x100=0',
+          'nknob|night_lte|running|0|1|nights=2|pairs=1|median_x1000=-100|verdict=-'].concat(extra).join('\n'));
+        const b = document.createElement('div'); evonNightPaint(b);
+        return { skip: (b.querySelector('[data-evon=skipped]') || {}).textContent || '', changed: (b.querySelector('[data-evon=changed]') || {}).textContent || '' };
+      };
+      return { a: paint(['nskip|knob=night_lte|skipped=3|last=not_applied|changed=1']), none: paint(['nskip|knob=night_lte|skipped=0|last=-|changed=0']),
+        odd: paint(['nskip|knob=night_lte|skipped=2|last=<b>x</b>|changed=0']), bad: paint(['nskip|knob=night_lte|skipped=2|last=short|changed=0|x=1']),
+        other: paint(['nskip|knob=night_wifi_ps|skipped=2|last=short|changed=1']), verdicts: EVON_VERDICTS.indexOf('setting_changed') >= 0 };
+    });
+    chk(en ? /^Nights not counted3 · the last one: the night's setting was not in force the whole time$/.test(night.a.skip) && /^You changed this setting after the experiment began\./.test(night.a.changed)
+           : /^Ночи не засчитаны3 · последняя: настройка ночи действовала не всё время$/.test(night.a.skip) && /^Вы изменили эту настройку после начала опыта\./.test(night.a.changed), lang + ' night skips: ' + JSON.stringify(night.a));
+    chk(night.none.skip === '' && night.none.changed === '' && night.bad.skip === '' && night.other.skip === '' && night.other.changed === '', lang + ' night skips shown without a reason to: ' + JSON.stringify(night));
+    chk((en ? night.odd.skip === 'Nights not counted2' : night.odd.skip === 'Ночи не засчитаны2') && night.verdicts, lang + ' an unknown reason is printed: ' + night.odd.skip);
     /* F: need unknown, no block ever began: the charger is named. */
     v = await show(F);
     chk(en ? /not known yet: 2 same-setting pair\(s\)/.test(v.miss) && /no sleep block began: on the charger ×250 · too warm ×10/.test(v.miss)
@@ -1857,7 +1886,8 @@ const HOSTILE = A + '\n' + ['kx|<img src=x>|trial|1|1|1|1|1|1|1|0|-1', 'kx|radio
     chk((en ? /Evolution check: 12 window/ : /проверку Эволюции: окон 12/).test(v.miss), lang + ' G evo windows: ' + v.miss);
     /* E: an older lab - said so; the mode is unknown and nothing can be switched. */
     v = await show(E);
-    chk(v.rows === 4 && (en ? /publishes no progress yet/ : /пока не публикует/).test(v.now) && v.modes === 'report:false:off,ask:false:off,auto:false:off'
+    chk((en ? /^Resultsno results yet$/ : /^Итогиитогов пока нет$/).test(v.res), lang + ' E results: ' + v.res);
+    chk(v.rows === 5 && (en ? /publishes no progress yet/ : /пока не публикует/).test(v.now) && v.modes === 'report:false:off,ask:false:off,auto:false:off'
       && (en ? /^Modeunknown$/ : /^Режимнеизвестно$/).test(v.mode), lang + ' E: ' + v.now + ' ' + v.modes + ' ' + v.mode);
     await p.evaluate(() => { __ev.length = 0; evolutionPageMode('auto'); document.querySelector('#evoPageRoot [data-evo-mode=auto]').click(); }); await p.waitForTimeout(150);
     chk((await p.evaluate(() => __ev.length)) === 0, lang + ' E: a mode ran while unknown');
@@ -5623,7 +5653,7 @@ assert oncard and 'color-mix(in srgb, var(--cat, var(--accent)) 17%, transparent
 assert oncard and 'box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 4px 16px -8px color-mix(in srgb, var(--cat, var(--accent)) 55%, transparent);' in oncard.group(1), "enabled tweak cards lost the category glow"
 lon = re.search(r'html\[data-asb-theme="light"\] \.cfg-row\.is-on\[class\*="cat-"\] \{([^}]*)\}', s, re.S)
 assert lon and 'color-mix(in srgb, var(--cat) 13%, #ffffff) 0%' in lon.group(1), "light enabled cards lost the hub-tile tint"
-assert re.search(r'html\[data-asb-theme="light"\] \.cfg-row\.cat-audio\s*\{ --cat:#9e2441; \}', s), "light tweak rows lost the deepened hues"
+assert re.search(r'html\[data-asb-theme="light"\] \.cfg-row\.cat-audio\s*\{ --cat:#981836; \}', s), "light tweak rows lost the deepened hues"
 assert re.search(r'\.cfg-seg button\.on \{[^}]*var\(--pill-wash\)', s), "the selected segment option is not the bar's pill"
 assert 'background: linear-gradient(135deg, rgba(255,255,255,0.065), rgba(255,255,255,0.024));' in s, "Monitor tiles lost their stronger fill"
 prim = re.search(r'\.cfg-profile-primary \{([^}]*)\}', s).group(1)
@@ -14596,7 +14626,7 @@ for token in (
  "function cfgCatClass(key){ return cfgGroupCatClass(cfgGroupOf(key)); }",
  "groupId ? ' ' + cfgGroupCatClass(groupId)",
  "card.className = 'cfg-zygisk-card cat-zygisk dsp-console asb-console';",
- ":is(.cfg-section,.cfg-tile).cat-audio   { --cat: #d4475f; }",
+ ":is(.cfg-section,.cfg-tile).cat-audio   { --cat: #b8283e; }",
  ":is(.cfg-section,.cfg-tile).cat-camera  { --cat: #82b8ff; }",
  ":is(.cfg-section,.cfg-tile).cat-kernel  { --cat: #b0704a; }",
  ":is(.cfg-section,.cfg-tile).cat-feel    { --cat: #b3d65a; }",
@@ -15669,7 +15699,7 @@ import re, sys
 h = open(sys.argv[1], encoding='utf-8').read()
 ink = dict(re.findall(r'html:not\(\[data-asb-theme="light"\]\) :is\(\.cfg-section,\.cfg-tile,\.cfg-icon,\.cfg-row\)\.cat-(kernel|audio)\s+\{ --cat-ink:(#[0-9a-f]{6}); \}', h))
 assert set(ink) == {'kernel', 'audio'}, ink
-cat = {'kernel': '#b0704a', 'audio': '#d4475f'}
+cat = {'kernel': '#b0704a', 'audio': '#b8283e'}
 def lin(c):
     c /= 255
     return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
@@ -15680,9 +15710,14 @@ def mix(a, b, t):
 def cr(a, b):
     x, y = sorted((lum(a), lum(b)), reverse=True)
     return (x + 0.05) / (y + 0.05)
+# test14 (owner): Audio is a burgundy red and its ink must stay a red, not the pink a 7:1 tint is.
+need = {'kernel': (7, 6), 'audio': (5.5, 4.5)}
 for k, v in ink.items():
-    assert cr(v, '#000000') >= 7, (k, cr(v, '#000000'))
-    assert cr(v, mix(cat[k], '#17120f', 0.16)) >= 6, (k, 'badge')
+    assert cr(v, '#000000') >= need[k][0], (k, cr(v, '#000000'))
+    assert cr(v, mix(cat[k], '#17120f', 0.16)) >= need[k][1], (k, 'badge')
+    if k == 'audio':
+        r, g, b_ = (int(v[i:i + 2], 16) for i in (1, 3, 5))
+        assert g < 0.45 * r and b_ < 0.5 * r, (k, 'the audio ink is a pink or an orange again', v)
     assert cr(v, '#000000') > cr(cat[k], '#000000') + 2, (k, 'not brighter than the hue')
     h_ink = int(v[1:3], 16) >= int(v[3:5], 16) >= 0 and int(v[1:3], 16) == max(int(v[i:i + 2], 16) for i in (1, 3, 5))
     assert h_ink, (k, 'ink left the red/copper family')
@@ -15693,9 +15728,9 @@ for token in ('--tech-icon:var(--cat-ink)', '--section-accent:var(--cat-ink)', '
     assert token in block, token
 for other in ('cat-camera', 'cat-battery', 'cat-ux', 'cat-net', 'cat-feel', 'cat-zygisk'):
     assert other not in block, other
-assert ':is(.cfg-icon,.cfg-row).cat-kernel  { --cat: #b0704a; }' in h and ':is(.cfg-icon,.cfg-row).cat-audio   { --cat: #d4475f; }' in h
+assert ':is(.cfg-icon,.cfg-row).cat-kernel  { --cat: #b0704a; }' in h and ':is(.cfg-icon,.cfg-row).cat-audio   { --cat: #b8283e; }' in h
 PY
-echo "PASS webui category ink: Kernel and Audio text/icons use a lighter same-hue ink on dark and glass (>=7:1), fills and the light theme keep the hue, other categories untouched"
+echo "PASS webui category ink: Kernel (>=7:1) and Audio (a burgundy red, >=5.5:1, never a pink) text/icons use a lighter same-hue ink on dark and glass, fills and the light theme keep the hue, other categories untouched"
 )
 
 t_webui_wakeup_confirm_dev55_runtime() (
@@ -24772,6 +24807,135 @@ if (!rows[0].classList.has('is-on') || rows[0].badge.textContent !== 'on') { con
 JS
 node "$T/f.js" || fail "in-place DSP refresh"
 echo "PASS dsp slider jump: sliders keep the row, loudness on/off refreshes the DSP rows in place, repaints keep the scroll"
+)
+
+t_webui_icon_plates_runtime() (
+# V67-test14: the icon plates on the REAL index.html in Chromium, in the four looks (black, light,
+# glass over black, glass over light). The owner sent back three renders of the earlier attempts:
+# dark glyphs on dark badges in the glass look, a pink audio badge, a green cross on a green
+# plate in the light theme. This test LOOKS at the page: every icon badge and every free-standing
+# icon that is on screen is cut out of a screenshot and the glyph must stand out from what is
+# under it (luminance contrast of the 3rd and 97th percentile of its pixels, 3.0 or more). The
+# Infirmary cross that was reported reads 2.1 by this measure.
+#  - home (one profile chosen), the hub, a category with rows on and at stock, the Infirmary,
+#    the Zygisk page;
+#  - text and tiles the same sweep found written for the black theme only: the wide buttons of
+#    the Battery category, the kicker of the profile sheet, the Monitor's tiles;
+#  - the plate is a gradient, carries no glow filter, and takes the category's one hue; audio is
+#    the burgundy the owner asked for; the sliding pill of the bar is the brand plate with an
+#    inked icon.
+# Host Chromium, not ColorOS WebView: colours and geometry, not the phone's compositor.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+WEB="${ASB_UI_WEBROOT:-$ROOT/webroot}"
+fail() { echo "FAIL webui icon plates: $*" >&2; exit 1; }
+H="$ROOT/webroot/index.html"
+grep -q '^\.cat-audio { --plate:#b8283e; --plate-ink:#fff5f3; }' "$H" || fail "the audio plate is not the burgundy red"
+grep -q '^html \.tech-icon { filter:none; }$' "$H" || fail "the glow filter is back on the icons"
+grep -q '^html\[data-asb-theme="light"\] { --tech-icon:var(--accent); }$' "$H" || fail "the light theme lost its own icon colour"
+command -v node >/dev/null 2>&1 && node -e 'require("playwright")' 2>/dev/null || { echo 'SKIP webui icon plates (page part): no node/playwright'; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+_ui_realpage_js > "$T/rp.js"
+cat > "$T/t.js" <<'JS'
+const rp = require(process.argv[2]); const WEB = process.argv[3]; const zlib = require('zlib');
+/* An 8-bit RGB/RGBA PNG (what Chromium writes) to { w, h, at(x, y) -> [r, g, b] }. */
+function png(buf) {
+  let o = 8, w = 0, h = 0, ct = 0; const idat = [];
+  while (o < buf.length) { const len = buf.readUInt32BE(o), typ = buf.toString('latin1', o + 4, o + 8), d = buf.subarray(o + 8, o + 8 + len);
+    if (typ === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); ct = d[9]; if (d[8] !== 8 || (ct !== 2 && ct !== 6) || d[12]) throw new Error('png kind'); }
+    else if (typ === 'IDAT') idat.push(d); o += 12 + len; }
+  const bpp = ct === 6 ? 4 : 3, raw = zlib.inflateSync(Buffer.concat(idat)), st = w * bpp, px = Buffer.alloc(st * h);
+  for (let y = 0; y < h; y++) { const f = raw[y * (st + 1)], a = y * (st + 1) + 1, b = y * st;
+    for (let x = 0; x < st; x++) { const l = x >= bpp ? px[b + x - bpp] : 0, u = y ? px[b - st + x] : 0, ul = (y && x >= bpp) ? px[b - st + x - bpp] : 0; let v = raw[a + x];
+      if (f === 1) v += l; else if (f === 2) v += u; else if (f === 3) v += (l + u) >> 1; else if (f === 4) { const pa = Math.abs(u - ul), pb = Math.abs(l - ul), pc = Math.abs(l + u - 2 * ul); v += (pa <= pb && pa <= pc) ? l : (pb <= pc ? u : ul); }
+      px[b + x] = v & 255; } }
+  return { w, h, at: (x, y) => { const i = y * st + x * bpp; return [px[i], px[i + 1], px[i + 2]]; } };
+}
+const lum = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+const BOX = '.cfg-tile-ico, .pbtn .pico, .cfg-row-top > .cfg-icon, .inf-hero-emblem, .bfx-emblem, .asb-tab-ico, .cfg-inf-emblem';
+const RECTS = BOX => [...document.querySelectorAll(BOX + ', svg')].map(e => {
+  const r = e.getBoundingClientRect(), isSvg = e.tagName.toLowerCase() === 'svg';
+  if (r.width < 12 || r.height < 12 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) return null;
+  if (!isSvg && !e.querySelector('svg')) return null;
+  if (isSvg && e.parentElement.closest(BOX + ', svg')) return null;
+  const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || +cs.opacity < .2) return null;
+  if (e.closest('[disabled], [aria-disabled="true"], .is-disabled, .is-locked')) return null;
+  /* fully on top: the centre and four inner points all belong to it */
+  for (const [fx, fy] of [[.5, .5], [.25, .25], [.75, .25], [.25, .75], [.75, .75]]) { const t = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy); if (!t || !(e.contains(t) || t.contains(e))) return null; }
+  const h = e.closest('.cfg-row,.cfg-tile,.pbtn,.inf-hero,.bfx-card,.asb-tab,.lgr-jump-btn,button');
+  return { x: r.left, y: r.top, w: r.width, h: r.height, id: (String(e.className.baseVal != null ? e.className.baseVal : e.className) + ' < ' + (h ? String(h.className) + (h.id ? '#' + h.id : '') + (h.getAttribute('data-key') ? ' key=' + h.getAttribute('data-key') : '') : '')).replace(/\s+/g, ' ').slice(0, 100) }; }).filter(Boolean);
+(async () => {
+  const bad = []; let seen = 0, words = 0;
+  for (const th of ['dark', 'light', 'glass', 'glassl']) {
+    const s = await rp.open(WEB, { lang: 'ru', width: 412, height: 900, init: "localStorage.setItem('asb_theme', " + JSON.stringify(th === 'glassl' ? 'glass' : th) + ");localStorage.setItem('asb_glass_base', " + JSON.stringify(th === 'glassl' ? 'light' : 'dark') + ");" }); const p = s.p;
+    await p.addStyleTag({ content: '*,*::before,*::after{animation-play-state:paused !important;transition:none !important}' });
+    const look = async name => {
+      await p.waitForTimeout(350);
+      const rects = await p.evaluate(RECTS, BOX), im = png(await p.screenshot());
+      const k = im.w / 412;
+      for (const r of rects) {
+        const x0 = Math.round((r.x + r.w * .14) * k), y0 = Math.round((r.y + r.h * .14) * k), x1 = Math.round((r.x + r.w * .86) * k), y1 = Math.round((r.y + r.h * .86) * k), v = [];
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) v.push(lum(im.at(x, y)));
+        if (v.length < 30) continue; v.sort((a, b) => a - b); seen++;
+        const cr = (v[Math.floor(v.length * .97)] + .05) / (v[Math.floor(v.length * .03)] + .05);
+        if (cr < 3.0) bad.push(th + ' ' + name + ' ' + cr.toFixed(2) + ' ' + r.id);
+      }
+      return rects.length;
+    };
+    const n = {};
+    /* home, one profile chosen */
+    await p.evaluate(() => { const b = document.querySelectorAll('.pbtn'); if (b[1]) b[1].classList.add('on'); }); n.home = await look('home');
+    await p.evaluate(() => asbNavGo('config')); n.hub = await look('hub');
+    await p.evaluate(() => cfgShowGroup('audio')); await p.waitForTimeout(500);
+    await p.evaluate(() => { document.querySelectorAll('.cfg-row').forEach((r, i) => { if (i % 3 !== 2) r.classList.add('is-on'); }); }); n.cat = await look('audio');
+    await p.evaluate(() => { let best = null; document.querySelectorAll('*').forEach(e => { if (e.scrollHeight > e.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.offsetParent !== null && (!best || e.scrollHeight > best.scrollHeight)) best = e; }); if (best) best.scrollTop = 700; }); n.rows = await look('audio rows');
+    /* the plates themselves */
+    const st = await p.evaluate(() => {
+      const on = document.querySelector('.cfg-row.is-on > .cfg-row-top > .cfg-icon'), off = document.querySelector('.cfg-row:not(.is-on) > .cfg-row-top > .cfg-icon');
+      const g = e => e ? { bg: getComputedStyle(e).backgroundImage, plate: getComputedStyle(e).getPropertyValue('--plate').trim(), ink: getComputedStyle(e.querySelector('svg')).color, filter: getComputedStyle(e.querySelector('svg')).filter } : null;
+      return { on: g(on), off: g(off) }; });
+    if (!st.on || st.on.bg.indexOf('gradient') < 0) bad.push(th + ': a row that is on has no plate');
+    else { if (st.on.plate !== '#b8283e') bad.push(th + ': the audio plate is ' + st.on.plate); if (st.on.ink !== 'rgb(255, 245, 243)') bad.push(th + ': the audio glyph is ' + st.on.ink); if (st.on.filter !== 'none') bad.push(th + ': a glow filter on a plated glyph'); }
+    if (!st.off || st.off.bg.indexOf('linear-gradient(135deg') >= 0) bad.push(th + ': a row at stock wears the filled plate');
+    await p.evaluate(() => { openConfigPage(); cfgOpenInfirmary(); }); await p.waitForTimeout(400); n.inf = await look('infirmary');
+    const cross = await p.evaluate(() => { const e = document.querySelector('.inf-hero-emblem .inf-stop-a'); return e ? getComputedStyle(e).stopColor : ''; });
+    if (cross !== 'rgb(2, 19, 14)') bad.push(th + ': the Infirmary cross is not inked: ' + cross);
+    await p.evaluate(() => openZygiskPage()); await p.waitForTimeout(500); n.zy = await look('zygisk');
+    const pill = await p.evaluate(() => { const i = document.querySelector('.asb-tab.is-active .asb-tab-ico .tech-icon, .lgr-jump-btn.is-active .asb-tab-ico .tech-icon'); return i ? getComputedStyle(i).color : ''; });
+    if (pill !== 'rgb(2, 19, 14)') bad.push(th + ': the icon on the bar pill is not inked: ' + pill);
+    /* Text and tiles that were written for the black theme only (found by the same pixel sweep):
+     * the wide buttons of the Battery category and the kicker of the profile sheet had near-white
+     * or mint text on a near-white ground in the light looks, and the Monitor's tiles were
+     * near-black slabs in the glass over the light base. */
+    const cut = async sel => { await p.waitForTimeout(350);
+      const rs = await p.evaluate(sel => [...document.querySelectorAll(sel)].map(e => { const r = e.getBoundingClientRect(); if (r.width < 12 || r.height < 7 || r.top < 0 || r.bottom > innerHeight) return null; const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!t || !(e.contains(t) || t.contains(e))) return null; return { x: r.left + 3, y: r.top + 2, w: r.width - 6, h: r.height - 4 }; }).filter(Boolean), sel), im = png(await p.screenshot()), k = im.w / 412;
+      return rs.map(r => { const v = []; for (let y = Math.round(r.y * k); y < Math.round((r.y + r.h) * k); y++) for (let x = Math.round(r.x * k); x < Math.round((r.x + r.w) * k); x++) v.push(lum(im.at(x, y))); v.sort((a, b) => a - b); return { cr: (v[Math.floor(v.length * .985)] + .05) / (v[Math.floor(v.length * .015)] + .05), mid: v[v.length >> 1] }; }); };
+    const lightLook = th === 'light' || th === 'glassl';
+    await p.evaluate(() => { asbNavGo('config'); cfgShowGroup('battery'); }); await p.waitForTimeout(500);
+    await p.evaluate(() => { const b = document.querySelector('.doze-edit-btn'); if (b) b.scrollIntoView({ block: 'center' }); });
+    let w = await cut('.doze-edit-btn'); words += w.length;
+    if (!w.length) bad.push(th + ': no wide button of the Battery category on screen');
+    for (const x of w) if (x.cr < 4.0) bad.push(th + ': the wide button of the Battery category reads ' + x.cr.toFixed(2));
+    await p.evaluate(() => profileDetailsOpen('smart')); await p.waitForTimeout(500);
+    w = await cut('.profile-details-kicker'); words += w.length;
+    if (!w.length) bad.push(th + ': the profile sheet shows no kicker');
+    for (const x of w) if (x.cr < 2.4) bad.push(th + ': the kicker of the profile sheet reads ' + x.cr.toFixed(2));
+    await p.evaluate(() => { profileDetailsClose(); asbNavGo('live'); }); await p.waitForTimeout(900);
+    w = await cut('.live-page .live-cell'); words += w.length;
+    if (w.length < 6) bad.push(th + ': the Monitor shows ' + w.length + ' tile(s)');
+    for (const x of w) if (lightLook ? x.mid < .55 : x.mid > .2) { bad.push(th + ': a Monitor tile is ' + (lightLook ? 'dark' : 'light') + ' (luminance ' + x.mid.toFixed(2) + ')'); break; }
+    for (const k in n) if (n[k] < 3) bad.push(th + ' ' + k + ': only ' + n[k] + ' icon(s) looked at');
+    if (s.errs.length) bad.push(th + ' page errors: ' + s.errs.slice(0, 2).join(' | '));
+    await s.close();
+  }
+  if (seen < 300) bad.push('only ' + seen + ' icons were measured');
+  if (words < 30) bad.push('only ' + words + ' buttons, kickers and tiles were measured');
+  if (bad.length) { console.log(bad.slice(0, 14).join('\n')); process.exit(1); }
+  console.log('icons measured: ' + seen + ', buttons/kickers/tiles: ' + words);
+})().catch(e => { console.log(String(e && e.stack || e).slice(0, 400)); process.exit(1); });
+JS
+out="$(node "$T/t.js" "$T/rp.js" "$WEB" 2>&1)" || fail "$out"
+echo "PASS webui icon plates: every icon of five pages stands out in the four looks ($out); the plate is a gradient without a glow, audio is burgundy, rows at stock stay neutral; the Battery buttons and the sheet kicker read in the light looks, the Monitor's tiles follow the base"
 )
 
 _asb_tests() { declare -F | awk '$3 ~ /^t_/ { print substr($3, 3) }'; }

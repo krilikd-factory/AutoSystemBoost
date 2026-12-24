@@ -52,6 +52,8 @@ static const uint32_t g_g3_unmeasured = G3B(G3_NOTIF_DELAY);
 #define ASB_G3_WARM_DROP   10     /* points: the warm share may not fall by this much */
 #define ASB_G3_MIN_FR      240    /* post-switch frames (about three sampled windows) */
 #define ASB_G3_JANK_RISE   20     /* tenths of a point: post-switch janky share may not rise by 2.0 */
+#define ASB_G3_Z2          6.63   /* (z 2.58) squared: how far beyond its own scatter a share must move */
+#define ASB_G3_JANK_RUN    4.0    /* late frames come in runs: this many frames make one independent one */
 #define ASB_G3_PSI_RISE    500    /* memory PSI some avg10 x100: 5 points more stalled time ... */
 #define ASB_G3_PSI_FLOOR   1000   /* ... and at least the jank diagnosis's own memory threshold */
 #define ASB_G3_JANK_X10    20     /* lift class: janky share may not rise by 2.0 points */
@@ -94,13 +96,16 @@ static int asb_g3_check(int cls, const asb_g3_read_t *base, const asb_g3_read_t 
         if (bn >= ASB_G3_MIN_RET && sn >= ASB_G3_MIN_RET) {
             judged = 1;
             double bp = 100.0 * (double)base->warm / (double)bn, sp = 100.0 * (double)sw / (double)sn;
-            /* ... and by more than that many returns scatter by themselves: the standard error of
-             * the difference at the one-sided 5 % line (z 1.64). Eight returns of a 65 % share
-             * scatter by 17 points and the guard is asked again at every pass, so the bare 10
-             * points stopped the cached-process lever on both phones that granted it. */
+            /* ... and by more than that many returns scatter by themselves. Eight returns of a
+             * 65 % share scatter by 17 points, so the bare 10 points stopped the cached-process
+             * lever on both phones that granted it. The guard is asked again at every return, and
+             * a line that is right for one look is wrong for a hundred: at the one-sided 5 % line
+             * (z 1.64) a lever that changed nothing was still stopped in 24 of 100 grants within
+             * its first hundred returns. At z 2.58 that is 4-7, and a real drop of 20 points is
+             * still caught within about thirty returns (ASB_G3_Z2 = z squared). */
             double pp = (double)(base->warm + sw) / (double)(bn + sn);
             double var = 10000.0 * pp * (1.0 - pp) * (1.0 / (double)bn + 1.0 / (double)sn);
-            if (sp <= bp - ASB_G3_WARM_DROP && (bp - sp) * (bp - sp) >= 2.7 * var) return G3_WARM_RETURN;
+            if (sp <= bp - ASB_G3_WARM_DROP && (bp - sp) * (bp - sp) >= ASB_G3_Z2 * var) return G3_WARM_RETURN;
         }
     }
     if ((m & G3B(G3_POST_SWITCH_JANK)) && base->jank_frames > 0 && base->jank_janky >= 0 && at->jank_frames >= 0 &&
@@ -109,7 +114,13 @@ static int asb_g3_check(int cls, const asb_g3_read_t *base, const asb_g3_read_t 
         if (base->jank_frames >= ASB_G3_MIN_FR && sf >= ASB_G3_MIN_FR) {
             judged = 1;
             double bp = 1000.0 * (double)base->jank_janky / (double)base->jank_frames, sp = 1000.0 * (double)sj / (double)sf;
-            if (sp >= bp + ASB_G3_JANK_RISE) return G3_POST_SWITCH_JANK;
+            /* The same question as above: late frames come in runs (one heavy switch is a whole
+             * window of them), so a window counts as far fewer independent frames than it has -
+             * ASB_G3_JANK_RUN of them per independent one. One bad window out of three is not a
+             * lever's doing; a rise that holds over many windows is. */
+            double jp = (double)(base->jank_janky + sj) / (double)(base->jank_frames + sf);
+            double jvar = 1000000.0 * jp * (1.0 - jp) * (1.0 / (double)base->jank_frames + 1.0 / (double)sf) * ASB_G3_JANK_RUN;
+            if (sp >= bp + ASB_G3_JANK_RISE && (sp - bp) * (sp - bp) >= ASB_G3_Z2 * jvar) return G3_POST_SWITCH_JANK;
         }
     }
     if ((m & G3B(G3_MEM_STALL)) && base->psi_some_x100 >= 0 && now->psi_some_x100 >= 0) {

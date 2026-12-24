@@ -1469,10 +1469,10 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
   box-shadow: 0 0 25px rgba(198,163,245,0.14), 0 8px 32px rgba(0,0,0,0.4);
 }
 .toast.t-cat-audio {
-  background: rgba(34,11,16,0.95);
-  color: #ec8697;
-  border-color: rgba(212,71,95,0.42);
-  box-shadow: 0 0 25px rgba(212,71,95,0.16), 0 8px 32px rgba(0,0,0,0.4);
+  background: rgba(32,9,13,0.95);
+  color: #ee6c7c;
+  border-color: rgba(184,40,62,0.5);
+  box-shadow: 0 0 25px rgba(184,40,62,0.18), 0 8px 32px rgba(0,0,0,0.4);
 }
 .toast.t-cat-camera {
   background: rgba(12,22,36,0.95);
@@ -1537,10 +1537,10 @@ html[data-asb-theme="light"] .tg-link-sub { color:#315a4f !important; }
   box-shadow: 0 0 25px rgba(185,165,255,0.14), 0 8px 32px rgba(0,0,0,0.4);
 }
 .toast.t-cat-motion {
-  background: rgba(36,14,24,0.95);
-  color: #ffa3cc;
-  border-color: rgba(255,143,192,0.38);
-  box-shadow: 0 0 25px rgba(255,143,192,0.14), 0 8px 32px rgba(0,0,0,0.4);
+  background: rgba(14,18,38,0.95);
+  color: #aab7ff;
+  border-color: rgba(147,164,255,0.38);
+  box-shadow: 0 0 25px rgba(147,164,255,0.14), 0 8px 32px rgba(0,0,0,0.4);
 }
 .toast.t-cat-haptic {
   background: rgba(36,24,10,0.95);
@@ -3251,7 +3251,7 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
  * neon set - same identity, pastel over the near-black capsule instead of a slab. */
 /* Tile and heading share one literal rule, so neither can lose or drift from the hue.
  * Zygisk stays quiet slate rather than falling back to the bright ASB accent. */
-:is(.cfg-section,.cfg-tile).cat-audio   { --cat: #d4475f; }
+:is(.cfg-section,.cfg-tile).cat-audio   { --cat: #b8283e; }
 :is(.cfg-section,.cfg-tile).cat-camera  { --cat: #82b8ff; }
 :is(.cfg-section,.cfg-tile).cat-battery { --cat: #63daa3; }
 :is(.cfg-section,.cfg-tile).cat-ux      { --cat: #f0cd4e; }
@@ -3261,7 +3261,7 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
 :is(.cfg-section,.cfg-tile).cat-kernel  { --cat: #b0704a; }
 :is(.cfg-section,.cfg-tile).cat-feel    { --cat: #b3d65a; }
 :is(.cfg-section,.cfg-tile).cat-zygisk  { --cat: #b1b6bc; }
-.xg-sec.cat-audio,.xg-chip.cat-audio{--cat:#d4475f} .xg-sec.cat-camera,.xg-chip.cat-camera{--cat:#82b8ff} .xg-sec.cat-battery,.xg-chip.cat-battery{--cat:#63daa3} .xg-sec.cat-ux,.xg-chip.cat-ux{--cat:#f0cd4e} .xg-sec.cat-net,.xg-chip.cat-net{--cat:#4cd3e8} .xg-sec.cat-iface,.xg-chip.cat-iface{--cat:#c6a3f5} .xg-sec.cat-system,.xg-chip.cat-system{--cat:#a7b7c6} .xg-sec.cat-kernel,.xg-chip.cat-kernel{--cat:#b0704a} .xg-sec.cat-feel,.xg-chip.cat-feel{--cat:#b3d65a} .xg-sec.cat-zygisk,.xg-chip.cat-zygisk{--cat:#b1b6bc}
+.xg-sec.cat-audio,.xg-chip.cat-audio{--cat:#b8283e} .xg-sec.cat-camera,.xg-chip.cat-camera{--cat:#82b8ff} .xg-sec.cat-battery,.xg-chip.cat-battery{--cat:#63daa3} .xg-sec.cat-ux,.xg-chip.cat-ux{--cat:#f0cd4e} .xg-sec.cat-net,.xg-chip.cat-net{--cat:#4cd3e8} .xg-sec.cat-iface,.xg-chip.cat-iface{--cat:#c6a3f5} .xg-sec.cat-system,.xg-chip.cat-system{--cat:#a7b7c6} .xg-sec.cat-kernel,.xg-chip.cat-kernel{--cat:#b0704a} .xg-sec.cat-feel,.xg-chip.cat-feel{--cat:#b3d65a} .xg-sec.cat-zygisk,.xg-chip.cat-zygisk{--cat:#b1b6bc}
 .cfg-section[class*="cat-"] { --section-accent: var(--cat); --tech-icon: var(--cat); }
 .cfg-tile[class*="cat-"] { --tech-icon: var(--cat); }
 
@@ -3404,7 +3404,7 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
 /* Active tweaks: the icon takes its category's tonal pill (fix193). One rule fed by
  * --cat replaces fourteen hand-tuned pairs - and a tweak whose category hue changes
  * can never keep the old colour behind its back. The icon-only hues stay matched to
- * what the tweak does: lavender for the glass-like blur, pink for motion, amber for
+ * what the tweak does: lavender for the glass-like blur, indigo for motion, amber for
  * the physical buzz. */
 .cfg-row.is-on .cfg-icon[class*="cat-"] {
   background: color-mix(in srgb, var(--cat) 13%, transparent);
@@ -3412,7 +3412,7 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
 }
 /* The hue map feeds both the tweak icon and (fix217) the tweak row itself: the row
  * carries its cat-* class, so an enabled card lights up in its category colour. */
-:is(.cfg-icon,.cfg-row).cat-audio   { --cat: #d4475f; }
+:is(.cfg-icon,.cfg-row).cat-audio   { --cat: #b8283e; }
 :is(.cfg-icon,.cfg-row).cat-camera  { --cat: #82b8ff; }
 :is(.cfg-icon,.cfg-row).cat-battery { --cat: #63daa3; }
 :is(.cfg-icon,.cfg-row).cat-perf    { --cat: #bfa1f7; }
@@ -3424,7 +3424,7 @@ html[data-asb-theme="light"] .cfg-zygisk-card { background:#fff; }
 :is(.cfg-icon,.cfg-row).cat-net     { --cat: #4cd3e8; }
 :is(.cfg-icon,.cfg-row).cat-iface   { --cat: #c6a3f5; }
 :is(.cfg-icon,.cfg-row).cat-blur    { --cat: #b9a5ff; }
-:is(.cfg-icon,.cfg-row).cat-motion  { --cat: #ff8fc0; }
+:is(.cfg-icon,.cfg-row).cat-motion  { --cat: #93a4ff; }
 :is(.cfg-icon,.cfg-row).cat-haptic  { --cat: #f5b45e; }
 :is(.cfg-icon,.cfg-row).cat-kernel  { --cat: #b0704a; }
 :is(.cfg-icon,.cfg-row).cat-feel    { --cat: #b3d65a; }
@@ -3737,6 +3737,9 @@ html[dir="rtl"] .cfg-row.desc-open .cfg-caret.cfg-caret-lead::before { content:'
   border-radius: 10px; border: 1px solid var(--border, rgba(255,255,255,0.12));
   background: rgba(255,255,255,0.04); color: #e7eaee; font-size: 12.5px; font-weight: 600;
 }
+/* V67-test14: the button is written for the black theme (near-white text). In the light theme
+ * and in the glass over the light base that text stood on a near-white button. */
+html[data-asb-theme="light"] .doze-edit-btn { background:rgba(255,255,255,.72); color:var(--text); border-color:var(--border-active); }
 .doze-keep-sheet { display: flex; flex-direction: column; overflow: hidden;
   height: min(88vh, 780px); height: min(88dvh, 780px); }
 .doze-keep-sheet > .cfg-profile-head, .doze-keep-copy, .doze-keep-off, .doze-keep-search,
@@ -4065,11 +4068,13 @@ html[data-asb-theme="light"] .nf-sel-row.warn .nf-sel-why { color: #8a5a00 !impo
 .cfg-row[class*="cat-"] .cfg-sel-pop button.active { background:color-mix(in srgb,var(--cat) 10%,transparent) !important; }
 .cfg-row[class*="cat-"] .cfg-apply-live { color:var(--cat); }
 /* dev49: on the black and AMOLED surfaces the two darkest category hues - Kernel copper and
- * Audio crimson - were hard to read as text (badges, the chosen segment, slider values,
+ * Audio's red - were hard to read as text (badges, the chosen segment, slider values,
  * section headings: about 4.3-4.7:1). Their fills and edges keep the category hue; text
- * and line icons take a lighter ink of the same hue (about 8:1). Light theme unchanged. */
+ * and line icons take a lighter ink of the same hue (about 8:1). Light theme unchanged.
+ * test14 (owner): Audio is a burgundy red, and its ink stays a red - a tint light enough for
+ * 8:1 is a pink, which is what the owner asked to be rid of. About 6:1 on black. */
 html:not([data-asb-theme="light"]) :is(.cfg-section,.cfg-tile,.cfg-icon,.cfg-row).cat-kernel { --cat-ink:#e6a074; }
-html:not([data-asb-theme="light"]) :is(.cfg-section,.cfg-tile,.cfg-icon,.cfg-row).cat-audio  { --cat-ink:#ff8095; }
+html:not([data-asb-theme="light"]) :is(.cfg-section,.cfg-tile,.cfg-icon,.cfg-row).cat-audio  { --cat-ink:#ec5262; }
 html:not([data-asb-theme="light"]) :is(.cfg-section,.cfg-tile,.cfg-icon).cat-kernel,
 html:not([data-asb-theme="light"]) :is(.cfg-section,.cfg-tile,.cfg-icon).cat-audio { --tech-icon:var(--cat-ink); }
 html:not([data-asb-theme="light"]) .cfg-section:is(.cat-kernel,.cat-audio) { --section-accent:var(--cat-ink); }
@@ -4176,8 +4181,8 @@ html[data-asb-theme="light"] .kernel-card.cat-kernel .kernel-clear:not(:disabled
 }
 .cfg-inf-emblem svg { width: 17px; height: 17px; display: block; filter: drop-shadow(0 0 3px rgba(70,240,160,.70)) drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
 .cfg-inf-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: normal; overflow-wrap: break-word; line-height: 1.12; text-align: left; }
-html[data-asb-theme="light"] .inf-stop-a { stop-color: #33d07f; }
-html[data-asb-theme="light"] .inf-stop-b { stop-color: #08906c; }
+html[data-asb-theme="light"] .inf-stop-a { stop-color: #14a868; }
+html[data-asb-theme="light"] .inf-stop-b { stop-color: #056f52; }
 html[data-asb-theme="light"] #cfgActionsRow .cfg-infirmary-btn {
   color: #06704f !important; background: linear-gradient(135deg, #dcfaea 0%, #d2f4ec 60%, #d4ecf7 100%) !important;
   border-color: rgba(8,150,100,.50) !important; box-shadow: inset 0 1px 0 #fff, 0 4px 14px rgba(8,150,100,.20) !important;
@@ -5251,11 +5256,14 @@ html:not([data-asb-theme="light"]):not([data-asb-glass="1"]) .live-page .live-ce
   background:radial-gradient(130% 110% at 0% 0%,rgba(0,225,200,.045),transparent 60%),linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,.02));
   border-color:rgba(160,255,230,.075);
 }
-html:root[data-asb-glass="1"] .live-page .smart-banner {
+/* V67-test14: the two rules below are the glass over the BLACK base. They held for the glass over
+ * the light base as well and beat its own material: the Monitor's tiles and the Smart banner
+ * were near-black slabs with the light theme's dark text on them. */
+html:root[data-asb-glass="1"]:not([data-asb-theme="light"]) .live-page .smart-banner {
   background:radial-gradient(140% 120% at 0% 0%,rgba(0,240,180,.10),transparent 62%),linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018)),rgba(8,13,10,.90) !important;
   border-color:rgba(0,240,180,.30) !important; box-shadow:0 8px 22px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.12);
 }
-html:root[data-asb-glass="1"] .live-page .live-cell {
+html:root[data-asb-glass="1"]:not([data-asb-theme="light"]) .live-page .live-cell {
   background:radial-gradient(130% 110% at 0% 0%,rgba(0,240,180,.035),transparent 60%),linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015)),rgba(8,13,10,.90) !important;
   border-color:rgba(108,151,133,.30) !important; box-shadow:0 4px 12px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.07);
 }
@@ -5499,9 +5507,11 @@ html[data-asb-theme="light"] {
   --text:#15191e; --text-secondary:#4a5561; --text-tertiary:#6b7581;
   --border:rgba(16,24,32,.12); --border-active:rgba(16,24,32,.24);
 }
+/* V67-test14: the glint over the name is a brighter green here, not white: a white band on a
+ * near-white page wiped two or three letters of the name out while it passed. */
 html[data-asb-theme="light"] .app-name {
   background:
-    linear-gradient(105deg, transparent 0%, rgba(255,255,255,0) 40%, rgba(255,255,255,.78) 50%, rgba(255,255,255,0) 60%, transparent 100%),
+    linear-gradient(105deg, transparent 0%, rgba(34,201,160,0) 40%, rgba(34,201,160,.92) 50%, rgba(34,201,160,0) 60%, transparent 100%),
     linear-gradient(180deg, #0e7a65 0%, #0b6a6f 55%, #0b5877 100%) !important;
   background-size: 300% 100%, 100% 100% !important;
   background-repeat: no-repeat !important;
@@ -5566,7 +5576,7 @@ html[data-asb-theme="light"] .cfg-reboot-tile.soft  { --rb:#b25b00; }
 html[data-asb-theme="light"] .cfg-reboot-tile.sysui { --rb:#9a7300; }
 /* Light deepens --cat once for every consumer - tile, heading and tweak icon - instead
  * of restating the same colour on each of them (fix193). */
-html[data-asb-theme="light"] :is(.cfg-section,.cfg-tile,.cfg-icon).cat-audio   { --cat:#9e2441; }
+html[data-asb-theme="light"] :is(.cfg-section,.cfg-tile,.cfg-icon).cat-audio   { --cat:#981836; }
 html[data-asb-theme="light"] :is(.cfg-section,.cfg-tile,.cfg-icon).cat-camera  { --cat:#2f62b0; }
 html[data-asb-theme="light"] :is(.cfg-section,.cfg-tile,.cfg-icon).cat-battery { --cat:#127a45; }
 html[data-asb-theme="light"] :is(.cfg-section,.cfg-tile,.cfg-icon).cat-ux      { --cat:#946400; }
@@ -5583,7 +5593,7 @@ html[data-asb-theme="light"] .cfg-row.is-on { background:linear-gradient(160deg,
  * enabled card lights up exactly like its hub tile - same gradient, same border tint,
  * plus a soft category-coloured glow. Higher specificity + !important beats the teal
  * is-on rules above; those stay as the fallback for rows without a category. */
-html[data-asb-theme="light"] .cfg-row.cat-audio   { --cat:#9e2441; }
+html[data-asb-theme="light"] .cfg-row.cat-audio   { --cat:#981836; }
 html[data-asb-theme="light"] .cfg-row.cat-camera  { --cat:#2f62b0; }
 html[data-asb-theme="light"] .cfg-row.cat-battery { --cat:#127a45; }
 html[data-asb-theme="light"] .cfg-row.cat-ux      { --cat:#946400; }
@@ -6231,7 +6241,7 @@ html[data-asb-glass="1"][data-asb-theme="light"] .cfg-zygisk-card > .cfg-row {
   box-shadow:none !important;
 }
 html[data-asb-glass="1"][data-asb-theme="light"] .app-name {
-  background:linear-gradient(105deg,transparent 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,.78) 50%,rgba(255,255,255,0) 60%,transparent 100%),
+  background:linear-gradient(105deg,transparent 0%,rgba(34,201,160,0) 40%,rgba(34,201,160,.92) 50%,rgba(34,201,160,0) 60%,transparent 100%),
     linear-gradient(180deg,#00866b 0%,#007c63 58%,#005f4c 100%) !important;
   background-size:300% 100%,100% 100% !important; -webkit-background-clip:text !important; background-clip:text !important;
 }
@@ -7374,6 +7384,7 @@ html[data-asb-theme="light"] .profile-details-more,
 html[data-asb-theme="light"] .profile-details-link { color:#087a4d; }
 html[data-asb-theme="light"] .profile-details-now-row.warn .profile-details-now-v { color:#8a5700; }
 html[data-asb-theme="light"] .profile-details-head { background:rgba(246,251,248,.96); }
+html[data-asb-theme="light"] .profile-details-kicker { color:#087a4d; }
 html[data-asb-theme="light"] .profile-details-hero { background:radial-gradient(circle at 90% 0,rgba(30,190,125,.16),transparent 52%),linear-gradient(145deg,#e4fff1,#f8fffb); }
 html[data-asb-theme="light"] .profile-details-hero-name { color:#087a4d; }
 html[data-asb-theme="light"] .profile-details-entry { background:rgba(255,255,255,.55); }
@@ -7581,10 +7592,6 @@ html:root[data-asb-glass="1"] .dsp-console .dsp-console-panel .cfg-row.cfg-row +
 html .dsp-console .dsp-console-panel .cfg-row .cfg-icon.cfg-icon { display:flex !important; width:30px; height:30px; min-width:30px;
   margin:0; border-radius:9px; align-self:center; justify-self:start; }
 .dsp-console .dsp-console-panel .cfg-icon .tech-icon { width:17px; height:17px; }
-html .dsp-console .dsp-console-panel .cfg-row.is-on .cfg-icon[class*="cat-"],
-html:root[data-asb-glass="1"] .dsp-console .dsp-console-panel .cfg-row.is-on .cfg-icon[class*="cat-"] {
-  background:color-mix(in srgb,var(--cat-ink,var(--cat)) 15%,transparent) !important;
-  border-color:color-mix(in srgb,var(--cat-ink,var(--cat)) 38%,transparent) !important; }
 .dsp-console .dsp-console-panel .cfg-row.asb-wide-ctl .cfg-row-top { grid-template-columns:30px minmax(0,1fr); }
 .dsp-console .dsp-console-panel .cfg-row.asb-wide-ctl .cfg-row-top > :not(.cfg-icon):not(.cfg-main) { grid-column:1 / -1; }
 /* What is really applied: every console row keeps its status pill (the live kernel value, the
@@ -7729,6 +7736,100 @@ html:root[data-asb-glass="1"][data-asb-theme="light"] .log-menu {
   background: var(--glass-wash), linear-gradient(var(--glass-surface-strong), var(--glass-surface-strong)), #fafcfb !important;
 }
 html:root[data-asb-glass="1"] .log-menu { border-radius: 18px; }
+/* ── Icon plates (V67-test14, owner: "in the spirit of the organisation's artwork, only without
+ * that neon in the icons"). The product marks on GitHub are one object: a plate that runs from a
+ * bright corner to a deep one, a soft light across its upper half, and a dark glyph on it. Every
+ * icon badge of the page is that plate now - a category tile, a profile, an enabled tweak, a page
+ * emblem, the pill of a bar - and the thin glowing outline is gone from every glyph, which also
+ * takes a hundred drop-shadow filters off a long page.
+ * A plate has ONE hue and it is never invented at the place of use: a category and its tweaks
+ * take the category's, a profile its own, everything else the brand emerald. A tweak left at
+ * stock keeps the quiet neutral badge it had, so a filled plate means "this one is on".
+ * Audio is a burgundy red (owner): a deep plate, so its glyph is the light one.
+ * The repeated :root only lifts these rules over the three themes' own icon rules, which they
+ * replace. */
+:root { --plate:#00cc99; --plate-ink:#02130e; }
+.cat-audio { --plate:#b8283e; --plate-ink:#fff5f3; } .cat-camera { --plate:#4f9dff; } .cat-battery { --plate:#2fd08a; }
+.cat-ux { --plate:#f0c02e; } .cat-net { --plate:#27c4de; } .cat-iface { --plate:#a988ff; }
+.cat-system { --plate:#9db1c6; } .cat-kernel { --plate:#e08c55; } .cat-feel { --plate:#a6d23c; }
+.cat-zygisk { --plate:#aab2bb; } .cat-perf { --plate:#b093ff; } .cat-display { --plate:#b7c1d3; }
+.cat-memory { --plate:#2dd4c0; } .cat-thermal, .cat-haptic { --plate:#f4a640; } .cat-blur { --plate:#a392ff; }
+.cat-motion { --plate:#7e94ff; }
+.pbtn[data-p="smart"] { --plate:#12d4b2; } .pbtn[data-p="performance"] { --plate:#f23a3a; }
+.pbtn[data-p="balanced"] { --plate:#ffad1f; } .pbtn[data-p="battery"] { --plate:#38d47c; }
+.pbtn[data-p="stock"] { --plate:#b3bfcb; }
+html .tech-icon { filter:none; }
+html:root:root:root:root:root .cfg-tile-ico.cfg-tile-ico.cfg-tile-ico.cfg-tile-ico,
+html:root:root:root:root:root .pbtn .pico.pico.pico,
+html:root:root:root:root:root .cfg-row.is-on > .cfg-row-top > .cfg-icon,
+html:root:root:root:root:root .inf-hero-emblem.inf-hero-emblem.inf-hero-emblem.inf-hero-emblem,
+html:root:root:root:root:root .bfx-emblem.bfx-emblem.bfx-emblem.bfx-emblem {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.32), rgba(255,255,255,0) 54%),
+    linear-gradient(135deg, var(--plate), color-mix(in srgb, var(--plate) 54%, #000)) !important;
+  border:1px solid color-mix(in srgb, var(--plate) 72%, #fff) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.26), 0 6px 14px -9px var(--plate) !important;
+  --tech-icon:var(--plate-ink) !important;
+  color:var(--plate-ink) !important;
+}
+html:root:root:root:root:root :is(.cfg-tile-ico, .pbtn .pico, .cfg-row.is-on > .cfg-row-top > .cfg-icon, .inf-hero-emblem, .bfx-emblem) .tech-icon {
+  color:var(--plate-ink) !important; stroke-width:2.05; filter:none !important;
+}
+/* The Infirmary's cross is a drawing of its own, not a line icon: on the plate it is inked like
+ * one. Its two greens were chosen for a bare background, and the light theme's pair on the
+ * emerald plate was a green cross on green. */
+html:root:root .inf-hero-emblem .inf-stop-a,
+html:root:root .inf-hero-emblem .inf-stop-b { stop-color:var(--plate-ink); }
+html:root:root:root:root:root .inf-hero-emblem svg { filter:none !important; }
+/* The light theme (V67-test14, a pixel sweep of every icon in the four looks). An icon nobody
+ * gave a colour falls back to the bright mint made for the black page: on white that was pale on
+ * pale (the section icons of the Zygisk page, contrast 1.5). The light page's own accent is the
+ * fallback there. The three tool buttons beside the search carry pastel inks for the same black
+ * page (1.6-1.8 on white): same hues, deepened. */
+html[data-asb-theme="light"] { --tech-icon:var(--accent); }
+html:root:root[data-asb-theme="light"] .cfg-lang-btn {
+  --tool-ink:color-mix(in srgb, var(--tool) 46%, #062a24); --tech-icon:var(--tool-ink);
+  color:var(--tool-ink) !important;
+}
+/* A chosen profile: its plate wears a ring in its own hue. */
+html:root:root:root:root:root .pbtn.on .pico { box-shadow:inset 0 1px 0 rgba(255,255,255,.3), 0 0 0 2px color-mix(in srgb, var(--plate) 36%, transparent), 0 8px 18px -8px var(--plate) !important; }
+/* The compact console rows carry a small plate: a lighter stroke at 26-30 px. */
+html:root:root:root:root:root .dsp-console .dsp-console-panel .cfg-row-top > .cfg-icon .tech-icon { stroke-width:1.85; }
+/* The bars, every one of them (the tabs and the docks of the category, report, Zygisk and device
+ * pages): the sliding pill is the brand plate and the icon standing on it is inked like any
+ * other; the icons beside it are plain and neutral, not accent-coloured outlines. */
+html:root:root:root:root:root .asb-tab-ind::before {
+  background:linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,0) 56%), linear-gradient(135deg, #00cc99, #008a6c) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28), 0 6px 14px -9px #00cc99 !important;
+}
+html:root:root:root:root:root :is(.asb-tab, .lgr-jump-btn).is-active .asb-tab-ico,
+html:root:root:root:root:root :is(.asb-tab, .lgr-jump-btn).is-active .asb-tab-ico .tech-icon { color:var(--plate-ink) !important; }
+html:root:root:root:root:root .asb-tab.is-active .asb-tab-ico .f { fill-opacity:.16; }
+html:root:root:root:root:root :is(.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav) .lgr-jump-btn:not(.is-active) .asb-tab-ico .tech-icon { color:var(--text-secondary) !important; }
+/* In the light theme a dock button was an opaque chip that covered the pill sliding under it. */
+html[data-asb-theme="light"] :is(.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav) .lgr-jump-btn { background:transparent; }
+/* The glass look over the light base also washed the whole active dock button; under a filled
+ * pill that read as two highlights, one inside the other. */
+html:root:root[data-asb-glass="1"][data-asb-theme="light"] :is(.report-nav,.zy-page-nav,.dev-page-nav,.cfg-page-nav) .lgr-jump-btn.is-active { background:transparent !important; box-shadow:none !important; }
+/* A slider at rest was a lone dot: the black theme drew its groove at 7 % white and both glass
+ * looks painted it with the text field's own glass. One groove that is there in all four. */
+html:root:root:root:root .cfg-range input[type="range"] {
+  height:5px; border:0 !important; border-radius:999px; background:rgba(255,255,255,.18) !important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.05) !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+}
+html:root:root:root:root[data-asb-theme="light"] .cfg-range input[type="range"] {
+  height:6px; background:linear-gradient(90deg,#a9bfb8,#d9e6e2) !important; box-shadow:inset 0 1px 2px rgba(20,50,42,.18) !important;
+}
+/* On white, a category hue at half strength is a pastel - and the pastel of a red is a pink.
+ * In the light looks an enabled switch and the chosen option are the hue itself. */
+html:root:root[data-asb-theme="light"] .cfg-row[class*="cat-"] .cfg-switch.on {
+  background:linear-gradient(135deg, color-mix(in srgb, var(--cat) 84%, #fff), var(--cat)) !important;
+  border-color:var(--cat) !important; box-shadow:0 3px 9px -4px var(--cat), inset 0 1px 0 rgba(255,255,255,.3) !important;
+}
+html:root:root[data-asb-theme="light"] .cfg-row[class*="cat-"] .cfg-seg button.on {
+  color:#fff !important; background:linear-gradient(135deg, color-mix(in srgb, var(--cat) 86%, #fff), var(--cat)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.26), 0 2px 7px -4px var(--cat) !important;
+}
 </style>
 </head>
 <body>
@@ -9232,6 +9333,25 @@ function uiSoundToggle() {
 // page comes back from the background, never on a tap: dumpsys audio held the tap and, in
 // dev2, the page that tap opened. Until the first look has finished no cue plays at all.
 if (_uiSoundOn) uiOtherAudioLater();
+/* V67-test14: one output bus for the cues instead of every oscillator on the speaker itself: a
+ * soft low-pass that takes the buzz of the triangle and sawtooth notes off a phone speaker (the
+ * error cue carried a fiftieth of its energy above 4 kHz and the sharpest edge of the set). The
+ * level of a cue is not changed - a compressor was tried on this bus and its automatic make-up
+ * gain made single cues up to 1.8 times louder. Built once per context; where a WebView lacks
+ * the node the cues play straight to the output as before. */
+let _uiBus = null, _uiBusCtx = null;
+function uiSoundBus(ctx) {
+  if (_uiBusCtx === ctx) return _uiBus || ctx.destination;
+  _uiBusCtx = ctx; _uiBus = null;
+  try {
+    if (typeof ctx.createBiquadFilter !== 'function') return ctx.destination;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = 0.5;
+    lp.connect(ctx.destination);
+    _uiBus = lp;
+  } catch (e) { _uiBus = null; }
+  return _uiBus || ctx.destination;
+}
 function uiSound(kind) {
   if (!_uiSoundOn || (typeof _x1Q !== 'undefined' && _x1Q.on) || (typeof _place !== 'undefined' && _place.busy)) return;
   if (_uiOtherAudioAt < 0) { uiOtherAudioLater(); return; }
@@ -9244,7 +9364,7 @@ function uiSound(kind) {
     if (!_uiAudioCtx) _uiAudioCtx = new AC();
     const ctx = _uiAudioCtx;
     if (ctx.state === 'suspended') ctx.resume();
-    const start = ctx.currentTime + 0.008;
+    const start = ctx.currentTime + 0.008, bus = uiSoundBus(ctx);
     let offset = 0, endAt = start;
     seq.forEach(function(part) {
       const f0 = part[0], dur = part[1], type = part[2], f1 = part[3];
@@ -9262,7 +9382,7 @@ function uiSound(kind) {
         gain.gain.setValueAtTime(0.0001, t0);
         gain.gain.exponentialRampToValueAtTime(layer[1], t0 + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        osc.connect(gain); gain.connect(ctx.destination);
+        osc.connect(gain); gain.connect(bus);
         osc.start(t0); osc.stop(t0 + dur + 0.015);
       });
       if (t0 + dur + 0.015 > endAt) endAt = t0 + dur + 0.015;
@@ -16969,7 +17089,7 @@ const EVOX_STATE_TEXT = {"shadow": "shadow only", "blocked": "memory-bus experim
   "restore_failed": "restore failed", "owner_conflict": "owner conflict", "safe_mode": "Safe mode", "journal_damaged": "journal damaged", "evaluator_untrusted": "evaluator untrusted"};
 const EVOX_REASON_TEXT = {"incomplete_identity": "build identity incomplete", "journal_damaged": "journal damaged", "evaluator_untrusted": "the evaluator's self-check failed",
   "record_busy": "journal busy: this reading was not recorded", "no_lab": "the Smart lab has written no summary", "stale_evidence": "the evidence is too old",
-  "unproven_pair_identity": "no pairs proven to be from this build", "generation_mismatch": "measured on another build, ROM, kernel or capability set", "aa_current": "the accuracy check already passed on this build", "not_autopilot": "autopilot is off", "gen_changed_measure": "the measuring code changed", "gen_changed_stack": "the platform changed", "gen_changed_rom": "the firmware changed", "gen_changed_kernel": "the kernel changed", "gen_changed_caps": "the system capabilities changed", "gen_changed_owner": "the Smart lab build changed", "gen_changed_unknown": "what changed was not recorded by the earlier check", "gen_changed_none": "the check is of an earlier key format",
+  "unproven_pair_identity": "no pairs proven to be from this build", "generation_mismatch": "measured on another build, ROM, kernel or capability set", "aa_current": "the accuracy check already passed on this build", "not_autopilot": "autopilot is off", "auto_backoff": "the autopilot is waiting before another accuracy check", "gen_changed_measure": "the measuring code changed", "gen_changed_stack": "the platform changed", "gen_changed_rom": "the firmware changed", "gen_changed_kernel": "the kernel changed", "gen_changed_caps": "the system capabilities changed", "gen_changed_owner": "the Smart lab build changed", "gen_changed_unknown": "what changed was not recorded by the earlier check", "gen_changed_none": "the check is of an earlier key format",
   "too_few_pairs": "too few pairs", "insufficient_jank_coverage": "frames not counted", "meter_inconsistent": "charge counter and SOC disagree",
   "mixed_context": "windows not comparable (temperature, charge, traffic or time)", "field_AA_missing": "no accuracy check on this build yet",
   "field_AA_failed": "the accuracy check saw a difference between two identical runs", "holdout_missing": "no repeat check yet", "holdout_failed": "the repeat check did not confirm the result",
@@ -17861,6 +17981,24 @@ function evokLast(g) {
   if (km.holdouts) out.push(T('evok_holdouts', 'repeat checks: %s').replace('%s', String(km.holdouts)));
   return out.length ? out.join(' · ') : T('evok_last_none', 'no decision yet');
 }
+/* V67-test14: the outcome so far, counted per setting - what is decided, what is running, what
+ * this phone's noise does not let it measure, and where the check turned a new value down. */
+function evokResults(g) {
+  if (!g.kx.length) return T('evok_res_none', 'no results yet');
+  let dec = 0, run = 0, unm = 0;
+  g.kx.forEach(function (x) {
+    const e = g.ev.filter(function (v) { return v.knob === x.knob; })[0];
+    if (e && e.verdict === 'blocked') return;                 /* switched off, or no app assigned */
+    if (x.unm) unm++; else if (x.stage === 'idle') dec++; else run++;
+  });
+  const rej = g.ev.filter(function (v) { return v.verdict === 'rejected'; }).length;
+  const out = [];
+  if (dec) out.push(T('evok_res_dec', 'decided: %s').replace('%s', String(dec)));
+  if (run) out.push(T('evok_res_run', 'being tested: %s').replace('%s', String(run)));
+  if (rej) out.push(T('evok_res_rej', 'new value rejected: %s').replace('%s', String(rej)));
+  if (unm) out.push(T('evok_res_unm', 'too noisy to measure on this phone: %s').replace('%s', String(unm)));
+  return out.length ? out.join(' · ') : T('evok_res_none', 'no results yet');
+}
 function evokModeName(m) { return m ? T('evok_m_' + m, EVOK_MODE_TEXT[m]) : T('evo_unknown', 'unknown'); }
 /* The mode as one choice of three (radio buttons in the page's own button style). */
 function evokModePick(sec, mode, enabled) {
@@ -17911,6 +18049,7 @@ function evokSummary(root, g, fresh) {
   row('miss', T('evok_r_miss', 'Missing'), miss.length ? miss.join(' · ') : (g.kx.length ? T('evok_miss_none', 'nothing: no experiment is waiting for data') : T('evo_unknown', 'unknown')), short);
   /* 3. The last decision. 4. The mode. */
   row('last', T('evok_r_last', 'Last decision'), evokLast(g));
+  row('res', T('evok_r_res', 'Results'), evokResults(g));
   row('mode', T('evok_r_mode', 'Mode'), evokModeName(mode));
   /* E23: a phone that never falls asleep is named, with the page that can tell why. */
   if (sleep && sleep.busy && miss.indexOf(sleep.text) >= 0) {
@@ -18030,7 +18169,8 @@ const EVON_CMD = function (a) { return 'MODDIR=' + shQuote(MD) + ' sh ' + shQuot
 const EVON_GOALS = ['battery', 'balance', 'performance'];
 const EVON_STATES = ['running', 'canary', 'await', 'done', 'stopped'];
 const EVON_VERDICTS = ['won', 'lost_dearer', 'no_clear_saving', 'unmeasurable', 'awaiting_confirmation', 'await_write_failed',
-  'canary_passed', 'canary_rolled_back', 'too_few_nights', 'stopped', 'denied'];
+  'canary_passed', 'canary_rolled_back', 'too_few_nights', 'stopped', 'denied', 'setting_changed'];
+const EVON_SKIPS = ['not_applied', 'short', 'music', 'no_meter', 'mixed'];
 const EVON_KNOBS = ['night_lte', 'night_wifi_ps'];
 let _evon = { data: null, busy: '', msg: '', seq: 0, tried: false };
 function evonKv(parts) {
@@ -18039,13 +18179,14 @@ function evonKv(parts) {
   return o;
 }
 function evonParse(txt) {
-  const d = { ok: false, kv: {}, plan: null, knobs: [], nights: [], reg: [], hints: [], goal: 'battery' };
+  const d = { ok: false, kv: {}, plan: null, skip: null, knobs: [], nights: [], reg: [], hints: [], goal: 'battery' };
   String(txt || '').split('\n').forEach(function (ln) {
     ln = ln.trim(); if (!ln) return;
     const m = /^([a-z_]+)=([A-Za-z0-9_.+\/*?-]{0,64})$/.exec(ln);
     if (m) { d.kv[m[1]] = m[2]; if (m[1] === 'night_on') d.ok = true; if (m[1] === 'goal' && EVON_GOALS.indexOf(m[2]) >= 0) d.goal = m[2]; return; }
     const f = ln.split('|');
     if (f[0] === 'nplan' && f.length === 13) d.plan = evonKv(f.slice(1));
+    else if (f[0] === 'nskip' && f.length === 5) d.skip = evonKv(f.slice(1));
     else if (f[0] === 'nknob' && f.length === 9 && EVON_KNOBS.indexOf(f[1]) >= 0)
       d.knobs.push({ knob: f[1], state: evoxCode(f[2]), champ: f[3].slice(0, 16), chal: f[4].slice(0, 16), o: evonKv(f.slice(5)) });
     else if (f[0] === 'nnight' && f.length >= 3 && f.length <= 16) d.nights.push(evonKv(f.slice(1)));
@@ -18141,6 +18282,18 @@ function evonNightPaint(b) {
     evoxRow(b, evonKnobName(p.knob), [T('evon_st_' + p.state, p.state), String(p.champ) + ' → ' + String(p.chal),
       T('evon_night_of', 'night %1 of %2').replace('%1', String(p.night)).replace('%2', String(p.of)),
       T('evok_k_have', '%s pair(s) measured').replace('%s', String(p.pairs))].concat(parseInt(p.pairs, 10) > 0 ? [T('evok_k_med', 'median of pairs %s %').replace('%s', evonPct(p.median_x1000).replace(' %', ''))] : []).join(' · '));
+    /* V67-test14: nights of this plan that could not count, with the last one's reason - a plan
+     * that stood still for a week used to show nothing but its unchanged night number. */
+    const sk = d.skip;
+    if (sk && sk.knob === p.knob) {
+      const nsk = parseInt(sk.skipped, 10) || 0;
+      if (nsk > 0) {
+        const r = evoxRow(b, T('evon_skipped', 'Nights not counted'), String(nsk) + (EVON_SKIPS.indexOf(sk.last) >= 0
+          ? ' · ' + T('evon_sk_last', 'the last one: %s').replace('%s', T('evon_sk_' + sk.last, sk.last.replace(/_/g, ' '))) : ''));
+        r.setAttribute('data-evon', 'skipped');
+      }
+      if (sk.changed === '1') evoxNote(b, T('evon_changed', 'You changed this setting after the experiment began. Your choice stays in force at night; the experiment starts over from it after the next night.')).setAttribute('data-evon', 'changed');
+    }
   }
   d.knobs.forEach(function (k) {
     if (k.state === 'not_applicable') { evoxRow(b, evonKnobName(k.knob), T('evon_na', 'not available on this phone')); return; }
@@ -18245,6 +18398,9 @@ function evolutionPagePaint() {
   /* A short word on what A/A is, only while A/A is the step (from the same manual status read). */
   if (st === 'aa_required' || st === 'aa_running')
     evoxNote(hero, T('evox_aa_hint', 'The accuracy check measures the same setting several times in a row: if the phone reads a difference where there is none, the measurement cannot be trusted yet. Wait for it to finish and do not run other tests at the same time. Then the engine offers the comparison: current setting, new setting, current setting again, in turns.'));
+  /* V67-test14: after a check that did not pass, the autopilot waits before the next one. */
+  const aw = evokInt(kv.x_auto_wait_s, 1, 1e7);
+  if (aw && st !== 'aa_running') { const an = evoxNote(hero, T('evox_auto_wait', 'The last accuracy check did not pass. The autopilot starts the next one by itself in %s; until then the screen-off time goes to the Smart records and the lab. The button starts it now.').replace('%s', evokDur(aw))); if (an) an.setAttribute('data-evox', 'auto-wait'); }
   if (st === 'blocked' || st === 'capability_pending' || st === 'owner_conflict')
     evoxNote(hero, T('evox_scope_mem', 'Only the memory-bus experiment waits; everything else on the page works.'));
   evoxFold(hero, 'how', T('evox_how_t', 'How it works'), function (b) {
@@ -29091,7 +29247,7 @@ function asbPageJumpIcon(id) {
     'lgr-drain-dev': 'battery_auto', 'lgr-wake-dev': 'doze', 'lgr-smooth-dev': 'refresh_peak',
     'lgr-stackx': 'hardware', 'lgr-watch': 'headroom', 'lgr-ksleep': 'theme_moon',
     'lgr-kpi': 'fitness_pulse', 'lgr-settings': 'oem_switches', 'lgr-tev': 'power_cycle', 'lgr-timeline': 'charge_pct',
-    'zy-mode': 'zygisk_mode', 'zy-auto': 'zygisk_auto', 'zy-controls': 'switches',
+    'zy-mode': 'zygisk_mode', 'zy-auto': 'zygisk_auto', 'zy-controls': 'switches', 'zy-status': 'switches',
     'zy-activity': 'zygisk_activity', 'zy-guard': 'zygisk_guard', 'zy-aot': 'zygisk_art',
     'zy-apps': 'zygisk_apps', 'zy-lsp': 'zygisk_hooks', 'zy-s7': 'smart', 'zy-engine': 'zygisk_engine', 'zy-evo': 'balance_spark'
   };

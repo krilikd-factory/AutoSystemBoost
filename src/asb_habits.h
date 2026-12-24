@@ -53,6 +53,14 @@
 #define ASB_HB_SCORE_DECAY  0.98f
 #define ASB_HB_AHEAD_MIN    10
 #define ASB_HB_COMMUTE_MIN  15
+/* V67-test14: a commute is a stretch between two places - at most two hours in a row, and six
+ * hours of such stretches in a day. Mobile data with no Wi-Fi for longer is where the phone lives
+ * (no Wi-Fi at home, or at work), not the road. An owner's phone on mobile data all day had 37
+ * "commute" half hours predicted at 98 % precision, and the experiments were held on every tick
+ * of every day: "ticks held by ... commute:4213" of 4244, no block begun, an accuracy check that
+ * never got a window. */
+#define ASB_HB_COMMUTE_RUN  4
+#define ASB_HB_COMMUTE_DAY  12
 #define ASB_HB_LONG_DAY_H   8
 #define ASB_HB_APPS         16
 #define ASB_HB_MORNING_APPS 3
@@ -231,6 +239,16 @@ static void asb_hb_morning_app(uint64_t hash, const char *pkg, long wall) {
     if (g_hb_m_n >= ASB_HB_MORNING_APPS) asb_hb_morning_end(wall);
 }
 
+/* Whether the predicted mobile-only half hour `slot` of day type `we` is a road and not the place
+ * the phone stays in: its run of predicted slots and the day's total are both short. */
+static int asb_hb_commute_is_road(int we, int slot) {
+    int day = 0, run = 1;
+    for (int i = 0; i < ASB_HB_SLOTS; i++) if (asb_hb_predicts(HB_COMMUTE, we, i)) day++;
+    if (day > ASB_HB_COMMUTE_DAY) return 0;
+    for (int i = 1; i < ASB_HB_SLOTS && asb_hb_predicts(HB_COMMUTE, we, (slot + i) % ASB_HB_SLOTS); i++) run++;
+    for (int i = 1; i < ASB_HB_SLOTS && asb_hb_predicts(HB_COMMUTE, we, (slot - i + ASB_HB_SLOTS) % ASB_HB_SLOTS); i++) run++;
+    return run <= ASB_HB_COMMUTE_RUN;
+}
 static void asb_hb_tick(const asb_hb_in_t *in) {
     if (!g_hb_loaded || !in) return;
     long wall = in->wall;
@@ -260,8 +278,9 @@ static void asb_hb_tick(const asb_hb_in_t *in) {
     if (ahead && g_hb_ahead_slot != ns) { g_hb_ahead_slot = ns; g_hb_ahead_n++; g_hb_sum_dirty = 1; }
     g_hb_heavy_ahead = ahead;
     /* commute: no experiment starts in it or just before it */
-    int cm = asb_hb_trusted(HB_COMMUTE) &&
-             (asb_hb_predicts(HB_COMMUTE, we, slot) || (to_next <= ASB_HB_COMMUTE_MIN && asb_hb_predicts(HB_COMMUTE, nwe, ns)));
+    int cs = asb_hb_predicts(HB_COMMUTE, we, slot) ? slot :
+             (to_next <= ASB_HB_COMMUTE_MIN && asb_hb_predicts(HB_COMMUTE, nwe, ns)) ? ns : -1;
+    int cm = asb_hb_trusted(HB_COMMUTE) && cs >= 0 && asb_hb_commute_is_road(we, cs);
     if (cm && !g_hb_commute) { g_hb_commute_n++; g_hb_sum_dirty = 1; }
     g_hb_commute = cm;
     /* away: the run of predicted away slots from now */
@@ -317,7 +336,13 @@ static void asb_hb_lines(FILE *f, long wall) {
                 asb_hb_trusted(k) ? "trusted" : "shadow", (int)(g_hb.yes[k] + 0.5f), asb_hb_precision(k), (int)ASB_HB_TRUST_N, ASB_HB_TRUST_PCT, slots);
         if (next >= 0) fprintf(f, "%02d:%02d", next / 2, (next % 2) * 30); else fprintf(f, "-");
         if (k == HB_HEAVY) fprintf(f, "|ahead=%d|ahead_n=%lu", g_hb_heavy_ahead, g_hb_ahead_n);
-        if (k == HB_COMMUTE) fprintf(f, "|now=%d|n=%lu|weak_signal=unmeasured", g_hb_commute, g_hb_commute_n);
+        if (k == HB_COMMUTE) {
+            /* road: the predicted half hours that are a road by the rule above, both day types */
+            int road = 0;
+            for (int w = 0; w < 2; w++) for (int i = 0; i < ASB_HB_SLOTS; i++)
+                if (asb_hb_predicts(k, w, i) && asb_hb_commute_is_road(w, i)) road++;
+            fprintf(f, "|now=%d|n=%lu|weak_signal=unmeasured|road=%d", g_hb_commute, g_hb_commute_n, road);
+        }
         if (k == HB_AWAY) fprintf(f, "|long_day_min=%d|n=%lu", g_hb_away_min, g_hb_long_n);
         fprintf(f, "\n");
     }

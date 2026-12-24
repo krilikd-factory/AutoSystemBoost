@@ -720,11 +720,23 @@ static int asb_rec_save(void);
 
 /* Persist what changed - blocks, decisions, night wakes, smoothness - at most every 15
  * minutes, at once after a decision. */
+static long g_rec_sum_ts = 0;
 static void asb_rec_maybe_save(long wall) {
-    if (!g_rec_loaded || !g_rec_dirty) return;
+    if (!g_rec_loaded) return;
+    if (!g_rec_dirty) {
+        /* The summary also carries what no decision marks dirty - the window queue's seconds
+         * and turns, the rejects. Written only with the store, a phone whose records had
+         * nothing new to save kept the first minutes' "records 0 s, lab 0 s" for days. */
+        if (g_rec_sum_ts != 0 && (wall - g_rec_sum_ts >= ASB_REC_SAVE_EVERY_S || wall < g_rec_sum_ts)) {
+            asb_rec_summary_write();
+            g_rec_sum_ts = wall;
+        } else if (g_rec_sum_ts == 0) g_rec_sum_ts = wall;
+        return;
+    }
     if (g_rec_saved_ts != 0 && wall - g_rec_saved_ts < ASB_REC_SAVE_EVERY_S) return;
     if (asb_rec_save() == 0) { g_rec_dirty = 0; g_rec_saved_ts = wall; }
     asb_rec_summary_write();
+    g_rec_sum_ts = wall;
 }
 
 /* Once per governor tick. */

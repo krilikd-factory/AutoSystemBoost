@@ -283,6 +283,7 @@ static char  g_lab_event_msg[200];
 static asb_lab_store_t g_lab;
 static int   g_lab_loaded = 0, g_lab_dirty = 0;
 static long  g_lab_saved_ts = 0;
+static long  g_lab_sum_ts = 0;      /* when the summary file was last written (wall) */
 static asb_lab_blk_t g_lab_on, g_lab_off, g_lab_lift;
 static int g_lab_off_wants = 0;   /* Smart V8: the lab could use the screen-off stretch (last tick) */
 static int   g_lab_prev_on = -1;
@@ -791,13 +792,37 @@ static void asb_lab_watch_back(int k, long wall) {
     g_lab_dirty = 1; g_lab_saved_ts = 0; g_lab_record_ask = 1;
 }
 
+/* asb_lab_nmax: a trial past ASB_LAB_CURTAIL_X times its old count (12-16 pairs) goes on only
+ * while its own difference, kept up to ASB_LAB_NEED_MAX pairs, would reach t 1.0. */
+#define ASB_LAB_CURTAIL_X       3u
+#define ASB_LAB_CURTAIL_T2      1.0
 static unsigned asb_lab_nmax(int k) {
-    unsigned nmax = asb_lab_is_off(k) ? 12u : (k == LAB_LIFT ? 14u : 16u);
+    unsigned base = asb_lab_is_off(k) ? 12u : (k == LAB_LIFT ? 14u : 16u), nmax = base;
     unsigned need = asb_labx_need(k);
     /* E3: a trial runs as long as this phone's own noise says a 3 % saving takes to show, up to
      * ASB_LAB_NEED_MAX pairs - it used to stop at 12-16 whatever the noise, so on a noisy phone
      * every trial ended "no clear saving". */
     if (need > nmax) nmax = need > ASB_LAB_NEED_MAX ? ASB_LAB_NEED_MAX : need;
+    /* V67-test14: a trial that cannot end in a verdict is not run to the end. E3 keeps a trial
+     * from STARTING on a knob whose noise would take more than ASB_LAB_NEED_MAX pairs, but one
+     * already running when the noise became known (the self-pairs are made beside it) went on to
+     * the full 150. An owner's phone, weeks in: four trials "not measurable on this phone ...
+     * stops at 150 pairs" at 15, 61, 8 and 27 pairs, the challenger in force for half of every
+     * block and not one verdict.
+     * Cutting such a trial at the old count was tried first and is wrong: the simulation of
+     * tests/asb_smart.sh then found a 10 % saving at 20 % pair noise in 7 % of trials instead
+     * of 98 %. The trial's own pairs decide instead: from three times the old count on it goes
+     * on only while the difference seen so far, kept up to 150 pairs, would reach t 1.0 - far
+     * below either test, so a setting with a real effect is not stopped by it (same simulation:
+     * 97 % and 20 % found at 20 % and 35 % noise, 98 % and 20 % before), while one with no
+     * effect drifts to zero and ends after about half the blocks (150-160 instead of 290-300). */
+    if (need > ASB_LAB_NEED_MAX) {
+        const asb_lab_knob_t *kn = &g_lab.k[k];
+        unsigned n = kn->pairs;
+        if (n >= base * ASB_LAB_CURTAIL_X && n < ASB_LAB_NEED_MAX &&
+            asb_lab_t2(kn->pr_mean, kn->pr_m2, n, 1, 0.0) * (double)ASB_LAB_NEED_MAX / (double)n < ASB_LAB_CURTAIL_T2)
+            return n;
+    }
     return nmax;
 }
 static void asb_lab_verdict(int k, long wall) {
@@ -2544,9 +2569,20 @@ static void asb_lab_tick(const asb_lab_in_t *in) {
     if (g_lab_dirty && (g_lab_saved_ts == 0 || in->wall - g_lab_saved_ts >= ASB_LAB_SAVE_EVERY_S || in->wall < g_lab_saved_ts)) {
         if (asb_lab_save() == 0) { g_lab_dirty = 0; g_lab_saved_ts = in->wall; }
         asb_lab_summary_write(in);
+        g_lab_sum_ts = in->wall;
         g_mem_probe_unpublished = 0;
     } else if (g_mem_probe_unpublished) {
         asb_lab_summary_write(in);              /* the bus probe's result, once, not on a timer */
+        g_lab_sum_ts = in->wall;
         g_mem_probe_unpublished = 0;
+    } else if (g_lab_sum_ts == 0 || in->wall - g_lab_sum_ts >= ASB_LAB_SAVE_EVERY_S || in->wall < g_lab_sum_ts) {
+        /* V67-test14: the summary also says what did NOT happen - the ticks no block could start
+         * on and why, the blocks lost. It was written only when the lab's own data changed, so a
+         * phone whose experiments were all held kept the file of the first minute after boot:
+         * the page read "the screen has never been off for long" after a day (57 of 81 field
+         * reports, 13 of them 5-29 h up) and the Evolution check called the evidence stale.
+         * Nothing is stored here, only the text file is rewritten. */
+        asb_lab_summary_write(in);
+        g_lab_sum_ts = in->wall;
     }
 }

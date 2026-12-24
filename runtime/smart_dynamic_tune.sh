@@ -37,24 +37,51 @@ SCREEN="${3:-1}"
 MODE="${4:-smart}"
 
 _evn_field() { printf '%s\n' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -n 1; }
+# Why this screen-off did or did not run the night's setting - one line for asbdiag; nights
+# that did not count used to leave no trace of the reason.
+EVN_WHY="${ASB_EVN_WHY:-/dev/.asb/evo_night_why}"
+_evn_why() { printf 'why=%s|ts=%s\n' "$1" "${_en:-0}" > "$EVN_WHY" 2>/dev/null; return 0; }
 _evn_set() {
   rm -f "$EVN_CFG" "$EVN_APP" 2>/dev/null
   [ "$SCREEN" = "0" ] || return 0
-  [ -f "$EVN_ON" ] && [ ! -f /dev/.asb/safe_mode ] || return 0
+  [ -f "$EVN_ON" ] || return 0
+  _en="$(date +%s 2>/dev/null)"
+  [ ! -f /dev/.asb/safe_mode ] || { _evn_why safe_mode; return 0; }
   _el="$(head -n 1 "$EVN_ARM" 2>/dev/null)"
-  case "$_el" in night1\|*) : ;; *) return 0 ;; esac
+  case "$_el" in night1\|*) : ;; *) _evn_why no_plan; return 0 ;; esac
   _ek="$(_evn_field "$_el" key)"; _ev="$(_evn_field "$_el" value)"
   _ef="$(_evn_field "$_el" from)"; _eu="$(_evn_field "$_el" until)"
   case "$_ek=$_ev" in
     net_screen_off_lte=0|net_screen_off_lte=1|wifi_powersave=off|wifi_powersave=screen_off) : ;;
-    *) return 0 ;;
+    *) _evn_why bad_plan; return 0 ;;
   esac
-  _en="$(date +%s 2>/dev/null)"
-  case "$_ef$_eu$_en" in ''|*[!0-9]*) return 0 ;; esac
-  [ "$_en" -ge "$_ef" ] && [ "$_en" -lt "$_eu" ] || return 0
+  case "$_ef$_eu$_en" in ''|*[!0-9]*) _evn_why bad_plan; return 0 ;; esac
+  # The planner writes tomorrow night's window when a night is closed. A night that left no
+  # line (the phone on the charger, under three hours with the screen off, switched off) closes
+  # nothing, so the window stayed yesterday's and the following night ran without its setting
+  # and could not count: on one phone every night after a gap was lost that way. The same
+  # window repeats each night until the planner writes the next (two weeks at most).
+  if [ "$_en" -ge "$_eu" ] && [ $((_en - _eu)) -lt 1209600 ]; then
+    _ed=$(( (_en - _eu) / 86400 + 1 ))
+    _eu=$((_eu + _ed * 86400)); _ef=$((_eu - 43200))
+  fi
+  [ "$_en" -ge "$_ef" ] && [ "$_en" -lt "$_eu" ] || { _evn_why outside_window; return 0; }
+  # The setting the experiment compares against is the user's own. Changed since the plan was
+  # made (by hand, by a preset), the user's new choice stands tonight and the planner starts
+  # over from it at its next close.
+  _ec="$(_evn_field "$_el" champ)"
+  if [ -n "$_ec" ]; then
+    _eo="$(_cfg "$_ek")"
+    case "$_ek" in
+      net_screen_off_lte) [ "$_eo" = 1 ] || _eo=0 ;;
+      wifi_powersave) case "$_eo" in screen_off|always) : ;; *) _eo=off ;; esac ;;
+    esac
+    [ "$_eo" = "$_ec" ] || { _evn_why setting_changed; return 0; }
+  fi
   mkdir -p "${EVN_CFG%/*}" 2>/dev/null
-  printf '%s=%s\n' "$_ek" "$_ev" > "$EVN_CFG" 2>/dev/null || return 0
+  printf '%s=%s\n' "$_ek" "$_ev" > "$EVN_CFG" 2>/dev/null || { _evn_why write_failed; return 0; }
   printf 'exp=%s|arm=%s|ts=%s\n' "$(_evn_field "$_el" exp)" "$(_evn_field "$_el" arm)" "$_en" > "$EVN_APP" 2>/dev/null
+  _evn_why applied
 }
 _evn_set
 
@@ -88,8 +115,8 @@ esac
 
 # Smart V8 (T5) helpers begin
 # Smart's memory policy (src/asb_memory.h) only CHOOSES: a trial value or a kept winner per RAM
-# size, in /dev/.asb/smart_mem_choice, written only once the user said yes after the report
-# period. This script stays the owner - it applies the choice, reads it back and puts its own
+# size, in /dev/.asb/smart_mem_choice, written only after the report period and with the yes
+# (the desk class on Autopilot, or smart_memory=2). This script stays the owner - it applies the choice, reads it back and puts its own
 # value back when the file is gone. Smart mode only (writef does nothing in manual mode).
 SMC_FILE="${ASB_SMC_FILE:-/dev/.asb/smart_mem_choice}"
 SMC_WBASE="${ASB_SMC_WBASE:-/data/adb/asb/wmark_smart_base}"
@@ -430,8 +457,38 @@ if [ "$SCREEN" = "0" ] && { [ -n "$_psi_i" ] && [ "$_psi_i" -ge 5 ] 2>/dev/null 
     _psf="$(sed -n 's/^full .*avg10=\([0-9.]*\).*/\1/p' /proc/pressure/memory 2>/dev/null | head -1)"
     _psf_i="${_psf%%.*}"
     case "$_psf_i" in ''|*[!0-9]*) _psf_i=0 ;; esac
+    # V67-test14: which pages the stall is waiting for. The rule above assumes the phone
+    # stalls on file pages it dropped. An OP15 report shows the other case: 6.5 GiB of app
+    # memory in zram (four fifths of all of it) beside 7 GiB of free cache, 52 GiB of swap
+    # slots turned over in 2.6 h and "full" at 0.7 % - the phone waits for app pages to come
+    # back OUT of zram. Raising swappiness there evicts more of exactly what is being faulted
+    # back. The kernel counts both kinds (workingset_refault_anon / _file); the change since
+    # this script's previous run says which it is. Mostly app memory (twice the file
+    # refaults, 1 MiB or more together): the profile's value stays. No counters, or a sample
+    # older than 15 minutes: the rule as it was.
+    _rfd=file
+    _rfn="$(awk '$1 == "workingset_refault_anon" { a = $2 } $1 == "workingset_refault_file" { f = $2 }
+                 END { if (a != "" && f != "") print a, f }' "${ASB_VMSTAT:-/proc/vmstat}" 2>/dev/null)"
+    _rfs="${ASB_SDT_REFAULT:-/dev/.asb/sdt_refault}"
+    _rfu=0; [ -r "${ASB_UPTIME:-/proc/uptime}" ] && { read -r _rfu _rfx < "${ASB_UPTIME:-/proc/uptime}" || _rfu=0; }; _rfu="${_rfu%%.*}"
+    case "$_rfu" in ''|*[!0-9]*) _rfu=0 ;; esac
+    if [ -n "$_rfn" ] && [ "$_rfu" -gt 0 ]; then
+      _rfp=""; [ -r "$_rfs" ] && { read -r _rfp < "$_rfs" || _rfp=""; }
+      set -- $_rfn $_rfp
+      case "${3:-x}${4:-x}${5:-x}" in *[!0-9]*) : ;; *)
+        _rda=$(($1 - $3)); _rdf=$(($2 - $4)); _rdt=$((_rfu - $5))
+        if [ "$_rdt" -ge 0 ] && [ "$_rdt" -le 900 ] && [ "$_rda" -ge 0 ] && [ "$_rdf" -ge 0 ] && \
+           [ $((_rda + _rdf)) -ge 256 ] && [ "$_rda" -ge $((_rdf * 2)) ]; then _rfd=anon; fi ;;
+      esac
+      printf '%s %s %s\n' "$1" "$2" "$_rfu" > "$_rfs" 2>/dev/null
+    fi
     if [ "$_psf_i" -ge 2 ] 2>/dev/null && [ "$_swp" -lt $((_base + 20)) ]; then
-      _swp=$((_base + 20))
+      if [ "$_rfd" = anon ]; then
+        printf 'kept|swp=%s|anon=%s|file=%s|up=%s\n' "$_swp" "$_rda" "$_rdf" "$_rfu" > "${ASB_SDT_STALL:-/dev/.asb/sdt_stall}" 2>/dev/null
+      else
+        _swp=$((_base + 20))
+        printf 'raised|swp=%s|anon=%s|file=%s|up=%s\n' "$_swp" "${_rda:--}" "${_rdf:--}" "$_rfu" > "${ASB_SDT_STALL:-/dev/.asb/sdt_stall}" 2>/dev/null
+      fi
     fi
     # Smart V8 (T5): Smart's swappiness trial or winner for this RAM size, a nudge of at most
     # 20 either way on a calm screen-on phone - never against the stall rule above.

@@ -32,20 +32,30 @@ asb_arbiter_priority() {
   esac
 }
 
+# V67-test14: no trap in here. This file is sourced into long-running callers that own EXIT and
+# TERM traps of their own (the profile worker of apply_profile.sh: "unlock, and on TERM stop").
+# A trap set by a sourced helper replaces the caller's, and the unlock then reset them to nothing:
+# from the first lease of a profile switch on, the worker's lock was never released at its exit
+# and a TERM from a newer switch killed it in the middle of a settings call instead of letting
+# that call finish. The critical section is a handful of file operations; a lock left behind by a
+# process killed inside it is broken after a minute.
 asb_arbiter_lock() {
   mkdir -p "$ASB_ARBITER_DIR" 2>/dev/null || return 1
   _arb_i=0
   while ! mkdir "$ASB_ARBITER_LOCK" 2>/dev/null; do
     _arb_i=$((_arb_i + 1))
-    [ "$_arb_i" -lt 30 ] || return 1
+    if [ "$_arb_i" -ge 30 ]; then
+      [ -n "$(find "$ASB_ARBITER_LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1
+      rmdir "$ASB_ARBITER_LOCK" 2>/dev/null
+      mkdir "$ASB_ARBITER_LOCK" 2>/dev/null || return 1
+      return 0
+    fi
     sleep 0.1
   done
-  trap 'rmdir "$ASB_ARBITER_LOCK" 2>/dev/null' EXIT HUP INT TERM
 }
 
 asb_arbiter_unlock() {
   rmdir "$ASB_ARBITER_LOCK" 2>/dev/null || true
-  trap - EXIT HUP INT TERM
 }
 
 asb_arbiter_lease_path() {

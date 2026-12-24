@@ -219,7 +219,10 @@ static const char *g_cmp_why = "not_probed";
 static long g_mem_off_since = 0;
 static char g_cmp_last[200];
 static int  g_mem_psi_n = 0;
-static long g_mem_psi_sum = 0, g_mem_psi_base = -1;
+static long g_mem_psi_sum = 0, g_mem_psi_base = -1, g_mem_psi_t0 = 0;
+#ifndef ASB_MEM_PSI_BASE_S
+#define ASB_MEM_PSI_BASE_S 600
+#endif
 /* the fake syscall layer the tests use; NULL = the real syscalls */
 static int  (*g_cmp_pidfd_fn)(int pid) = NULL;
 static long (*g_cmp_madv_fn)(int pidfd, const struct iovec *iov, int n) = NULL;
@@ -328,6 +331,7 @@ static int asb_mem_load(long wall) {
         fclose(f);
     }
     if (rc) { asb_mem_init(wall); g_mem_dirty = 1; }
+    g_mem_psi_base = g_mem.act_since && g_mem.pad1 ? (long)g_mem.pad1 - 1 : -1;
     g_mem_g3_cmp = asb_g3_lever("compress_cold", G3C_MEMORY);
     g_mem_g3_t5 = asb_g3_lever("memory_policy", G3C_MEMORY);
     asb_t5_probe();
@@ -350,13 +354,46 @@ static int asb_ws_size_for(long kb) {
 /* The yes of a stage-3 lever. smart_memory / smart_background = 2 was the only yes, and nothing
  * on the phone could write it: after 17 days two owners' logs read "would page out 952 app(s),
  * paged out 0" and "background cap would_s=32351 acted_s=0" with every class on Autopilot. The
- * desk class next to the lever is the answer the owner did give: Autopilot there is the yes
- * (memory: Cached processes by RAM; background windows: Background apps). 0 stays off, the 14
- * report days and every guard stay as they are. */
+ * desk class next to the lever decides: Autopilot there (the shipped level since 14.12, "Smart
+ * runs on autopilot out of the box"; an owner can lower it on the page) is the yes - memory:
+ * Cached processes by RAM; background windows: Background apps. 0 stays off, the 14 report
+ * days and every guard stay as they are. */
 __attribute__((unused))
 static int asb_s3_cfg(int cfg, int desk_level) {
     if (cfg <= 0) return 0;
     return cfg >= 2 || desk_level >= 3 ? 2 : 1;
+}
+/* Autopilot is the level; the owner's own no on the page is a fact on top of it. An Undo or
+ * "don't touch" of the class's lever leaves a 30-day line in the desk's ledger of holds
+ * ("cached|procs|<since>|<seconds>"), and for those 30 days the desk grants nothing there -
+ * so the levers that take the class's Autopilot as their yes do not act either (they report).
+ * A hold of the desk's own guard (14 days) is that lever's verdict, not the owner's answer,
+ * and every stage-3 lever has its guards of its own. Read at most once in five minutes. */
+#ifndef ASB_S3_HELD
+#define ASB_S3_HELD       "/data/adb/asb/smart_auth/held"
+#endif
+#define ASB_S3_USER_HOLD_S 2592000L
+__attribute__((unused))
+static int asb_s3_user_no(const char *cls, const char *target, long wall) {
+    static long ts = 0;
+    static int no = 0;
+    static char key[48];
+    char want[48];
+    snprintf(want, sizeof(want), "%s|%s|", cls ? cls : "", target ? target : "");
+    if (ts && wall >= ts && wall - ts < 300 && !strcmp(key, want)) return no;
+    ts = wall; snprintf(key, sizeof(key), "%s", want);
+    no = 0;
+    FILE *f = fopen(ASB_S3_HELD, "r");
+    if (!f) return 0;
+    char line[160];
+    size_t wl = strlen(want);
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, want, wl)) continue;
+        long since = 0, dur = 0;
+        if (sscanf(line + wl, "%ld|%ld", &since, &dur) == 2 && dur >= ASB_S3_USER_HOLD_S && wall >= since && wall - since < dur) { no = 1; break; }
+    }
+    fclose(f);
+    return no;
 }
 static int asb_mem_mode(int cfg) {
     if (cfg <= 0) return MM_OFF;
@@ -857,10 +894,17 @@ static void asb_mem_tick(const asb_mem_in_t *in) {
     }
     int psi = g_mem_psi_n ? (int)(g_mem_psi_sum / g_mem_psi_n) : -1;
     /* acceptance: the stage-0 measurement grows until the levers first act, then it is frozen */
-    if (mode == MM_ACT && in->smart && !g_mem.act_since) {
+    /* The stall guard's baseline is the average while nothing acted. It is kept in the store
+     * (pad1 = the value + 1): in RAM alone it was gone after the first restart and the guard
+     * judged nothing from then on. And it is an average, not the first reading after a start:
+     * where the kernel has PSI, the levers' first day waits ten minutes of readings. */
+    if (in->psi_some_x100 >= 0 && !g_mem_psi_t0) g_mem_psi_t0 = wall;
+    if (mode == MM_ACT && in->smart && !g_mem.act_since &&
+        (in->psi_some_x100 < 0 || wall - g_mem_psi_t0 >= ASB_MEM_PSI_BASE_S || wall < g_mem_psi_t0)) {
         g_mem.act_since = (uint32_t)wall;
         g_mem.cmp_base = asb_mem_cnt_now(0);
         g_mem_psi_base = psi;
+        g_mem.pad1 = psi >= 0 ? (uint32_t)psi + 1 : 0;
         g_mem_dirty = 1;
     }
     if (!g_mem.act_since) {

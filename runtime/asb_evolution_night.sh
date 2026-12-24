@@ -116,8 +116,21 @@ _arm_write() {
   fi
   _from=$((MIDNIGHT + 64800)); [ "$NOW" -gt "$_from" ] && _from=$NOW
   if [ "$HOUR" -lt 6 ]; then _until=$((MIDNIGHT + 21600)); _from=$NOW; else _until=$((MIDNIGHT + 86400 + 21600)); fi
-  printf 'night1|exp=%s|knob=%s|arm=%s|key=%s|value=%s|from=%s|until=%s\n' \
-    "$(_plan_get exp)" "$_k" "$_a" "$_key" "$_v" "$_from" "$_until" > "$ARM.t" && mv -f "$ARM.t" "$ARM"
+  # champ: the user's own setting when the plan was made - the tuner leaves the night alone
+  # once the user has changed it (see _user_changed).
+  printf 'night1|exp=%s|knob=%s|arm=%s|key=%s|value=%s|from=%s|until=%s|champ=%s\n' \
+    "$(_plan_get exp)" "$_k" "$_a" "$_key" "$_v" "$_from" "$_until" "$(_plan_get champ)" > "$ARM.t" && mv -f "$ARM.t" "$ARM"
+}
+
+# The experiment compares against the user's own setting. One phone's plan read champ=0 a week
+# after its owner had set the switch to 1 (a preset): every champion night took the choice back
+# with the screen off, and the comparison was no longer about what the user has. A setting
+# changed under a running plan ends it - "setting_changed", no winner, nothing written - and the
+# knob starts over from the new value.
+_user_changed() {
+  case "$(_plan_get state)" in running|canary) : ;; *) return 1 ;; esac
+  _knob "$(_plan_get knob)" || return 0      # the knob no longer applies (Wi-Fi power save "always")
+  [ "$K_A" != "$(_plan_get champ)" ]
 }
 
 # This phone's stack, the way the fleet names it.
@@ -244,25 +257,25 @@ _next_knob() {
   return 1
 }
 
-# A night line counts for the plan when it belongs to it and is clean.
+# A night line counts for the plan when it belongs to it and is clean. NWHY says why it did not.
 _take_night() {
-  _l="$1"
+  _l="$1"; NWHY=
   _exp="$(_plan_get exp)"; _st="$(_plan_get state)"
-  [ "$(_f "$_l" exp)" = "$_exp" ] || return 1
+  [ "$(_f "$_l" exp)" = "$_exp" ] || { NWHY=other_plan; return 1; }
   _a="$(_f "$_l" arm)"; _segs="$(_f "$_l" segs)"; _ap="$(_f "$_l" applied)"
   _h="$(_f "$_l" h_x100)"; _mu="$(_f "$_l" music_s)"; _mw="$(_f "$_l" mw)"
-  case "$_a" in A|B) : ;; *) return 1 ;; esac
-  [ "${_segs:-0}" -ge 1 ] && [ "${_ap:-0}" -ge "${_segs:-1}" ] 2>/dev/null || return 1
-  [ "${_h:-0}" -ge 300 ] 2>/dev/null || return 1
-  [ $(( ${_mu:-0} * 1000 )) -lt $(( ${_h:-0} * 360 )) ] 2>/dev/null || return 1
-  case "$_mw" in ''|-*) return 1 ;; esac
+  case "$_a" in A|B) : ;; *) NWHY=mixed; return 1 ;; esac
+  [ "${_segs:-0}" -ge 1 ] && [ "${_ap:-0}" -ge "${_segs:-1}" ] 2>/dev/null || { NWHY=not_applied; return 1; }
+  [ "${_h:-0}" -ge 300 ] 2>/dev/null || { NWHY=short; return 1; }
+  [ $(( ${_mu:-0} * 1000 )) -lt $(( ${_h:-0} * 360 )) ] 2>/dev/null || { NWHY=music; return 1; }
+  case "$_mw" in ''|-*) NWHY=no_meter; return 1 ;; esac
   if [ "$_st" = canary ]; then
     printf 'nres|exp=%s|idx=c%s|arm=C|date=%s|mw=%s|awake_x1000=%s|kibps_x10=%s|h_x100=%s\n' "$_exp" "$(_plan_get cidx)" \
       "$(_f "$_l" date)" "$_mw" "$(_f "$_l" awake_x1000)" "$(_f "$_l" kibps_x10)" "$_h" >> "$RES"
     return 0
   fi
   _i="$(_plan_get idx)"
-  [ "$(_arm_at "${_i:-0}")" = "$_a" ] || return 1
+  [ "$(_arm_at "${_i:-0}")" = "$_a" ] || { NWHY=other_plan; return 1; }
   printf 'nres|exp=%s|idx=%s|arm=%s|date=%s|mw=%s|awake_x1000=%s|kibps_x10=%s|h_x100=%s|ksleep_uah=%s|ksleep_vms=%s\n' "$_exp" "$_i" "$_a" \
     "$(_f "$_l" date)" "$_mw" "$(_f "$_l" awake_x1000)" "$(_f "$_l" kibps_x10)" "$_h" "$(_f "$_l" ksleep_uah)" "$(_f "$_l" ksleep_vms)" >> "$RES"
   return 0
@@ -320,6 +333,10 @@ cmd_close() {
   fi
   [ -f "$ON" ] || { rm -f "$ARM"; return 0; }
   [ -s "$PLAN" ] || _next_knob || { rm -f "$ARM"; return 0; }
+  if _user_changed; then
+    _plan_set state done; _verdict setting_changed
+    _next_knob || { rm -f "$ARM"; return 0; }
+  fi
   _last="$(_plan_get last_date)"
   _clock
   _started="$(_plan_get started)"
@@ -329,6 +346,10 @@ cmd_close() {
     if _take_night "$_l"; then
       if [ "$(_plan_get state)" = canary ]; then _plan_set cidx $(( $(_plan_get cidx) + 1 ))
       else _plan_set idx $(( $(_plan_get idx) + 1 )); fi
+    elif [ "$NWHY" != other_plan ]; then
+      # a night of this plan that could not count: how many, and why the last one
+      _sk="$(_plan_get skipped)"; case "$_sk" in ''|*[!0-9]*) _sk=0 ;; esac
+      _plan_set skipped $((_sk + 1)) last_skip "$NWHY"
     fi
     _plan_set last_date "$_dt"
   done
@@ -403,6 +424,12 @@ cmd_status() {
       "$((MAX_PAIRS * 2))" "$(_arm_at "${_i:-0}")" "${1:-0}" \
       "$(awk -v m="${2:-0}" 'BEGIN { printf "%d", m * 1000 }')" "$(awk -v m="${3:-0}" 'BEGIN { printf "%d", m * 1000 }')" \
       "$(awk -v m="${4:-0}" 'BEGIN { printf "%d", m * 100 }')"
+    _np="${1:-0}"; _nmx="$(awk -v m="${3:-0}" 'BEGIN { printf "%d", m * 1000 }')"
+    # Nights of this plan that could not count and why the last one did not; "changed" when the
+    # user's setting is no longer the one the plan compares against (it ends at the next close).
+    _sk="$(_plan_get skipped)"; case "$_sk" in ''|*[!0-9]*) _sk=0 ;; esac
+    _ch=0; _user_changed && _ch=1
+    printf 'nskip|knob=%s|skipped=%s|last=%s|changed=%s\n' "$(_plan_get knob)" "$_sk" "$(_plan_get last_skip | grep . || echo -)" "$_ch"
   fi
   # One line per night knob for the fleet: what it is, how it stands, never when or where.
   for _k in $KNOBS; do
@@ -410,6 +437,14 @@ cmd_status() {
     _v="$(grep "|knob=$_k|" "$VERD" 2>/dev/null | tail -n 1)"
     _st=idle
     [ -s "$PLAN" ] && [ "$(_plan_get knob)" = "$_k" ] && _st="$(_plan_get state)"
+    # A knob under way reports its plan: the verdict file only knows finished experiments, so
+    # the line read nights=0 pairs=0 for as long as an experiment ran - on the page and for the
+    # fleet alike.
+    case "$_st" in running|canary|await)
+      printf 'nknob|%s|%s|%s|%s|nights=%s|pairs=%s|median_x1000=%s|verdict=%s\n' "$_k" "$_st" \
+        "$(_plan_get champ)" "$(_plan_get chal)" "$(_count_nights)" "${_np:-0}" "${_nmx:-0}" "$(_f "$_v" verdict | grep . || echo -)"
+      continue ;;
+    esac
     printf 'nknob|%s|%s|%s|%s|nights=%s|pairs=%s|median_x1000=%s|verdict=%s\n' "$_k" "$_st" \
       "$(_f "$_v" champ | grep . || echo "$K_A")" "$(_f "$_v" chal | grep . || echo "$K_B")" "$(_f "$_v" nights | grep . || echo 0)" \
       "$(_f "$_v" pairs | grep . || echo 0)" "$(_f "$_v" median_x1000 | grep . || echo 0)" "$(_f "$_v" verdict | grep . || echo -)"

@@ -304,11 +304,17 @@ _saved_reason() {
 # read 0 kbit/s forever, so the light mode dropped 5G under any download and never gave it
 # back). Summed in awk: the byte counters pass 2^31 within a day, and mksh arithmetic is
 # 32-bit.
+# V67-test14: one awk over the counter files instead of a subshell and a cat per interface. A
+# Qualcomm phone lists a dozen and more rmnet_data* links, and the light-traffic watcher reads
+# this every 10 s while it holds LTE: the owner's report had this script at 30 s of CPU an hour.
 _rmnet_kib() {
+  set --
   for _ri in "${ASB_NET_SYS:-/sys/class/net}"/rmnet_data* "${ASB_NET_SYS:-/sys/class/net}"/ccmni*; do
-    [ -d "$_ri" ] || continue
-    cat "$_ri/statistics/rx_bytes" "$_ri/statistics/tx_bytes" 2>/dev/null
-  done | awk '/^[0-9]+$/ { s += $1 } END { printf "%d", s / 1024 }'
+    [ -r "$_ri/statistics/rx_bytes" ] && [ -r "$_ri/statistics/tx_bytes" ] || continue
+    set -- "$@" "$_ri/statistics/rx_bytes" "$_ri/statistics/tx_bytes"
+  done
+  [ "$#" -gt 0 ] || { printf 0; return 0; }
+  awk '/^[0-9]+$/ { s += $1 } END { printf "%d", s / 1024 }' "$@" 2>/dev/null
 }
 # Whether there is any mobile data interface to count at all.
 _mobile_counters() {

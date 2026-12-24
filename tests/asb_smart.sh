@@ -5221,6 +5221,31 @@ _gm=$(grep -nF '_reason="uclamp-gmin"' "$REC" | head -1 | cut -d: -f1)
 need "$DIAG" 'global sched_util_clamp_min'
 cmp -s "$DIAG" "$DIAG2" || fail "tools/asb_diag.sh and system/bin/asbdiag differ"
 
+# V67-test14: one rule for a boot and for a profile switch. Beside a live governor nothing sets
+# the node at boot, so a switch does not lower it either (it stayed lowered until the next
+# reboot: one profile, two behaviours); a value lowered while the governor was down goes back.
+_gt="$(mktemp -d)"
+awk '/^  if \[ -w \/proc\/sys\/kernel\/sched_util_clamp_min \]; then$/ { on = 1 } on { print } on && /^  fi$/ { exit }' "$PC" \
+  | sed "s#/proc/sys/kernel/sched_util_clamp_min#$_gt/gmin#g" > "$_gt/b.sh"
+grep -q 'asb_profile_gov_alive' "$_gt/b.sh" || fail "the global-ceiling block does not ask whether the governor is alive"
+for _gsh in sh dash mksh "busybox ash"; do
+  command -v ${_gsh%% *} >/dev/null 2>&1 || continue
+  rm -f "$_gt/keep"; echo 1024 > "$_gt/gmin"
+  _go="$(ASB_UCLAMP_GMIN_ROM="$_gt/keep" GT="$_gt" $_gsh -c '
+    writef_retry() { echo "$2" > "$1"; }; asb_log() { :; }
+    asb_profile_gov_alive() { [ "$GOV" = 1 ]; }
+    st() { printf "%s%s " "$(cat "$GT/gmin")" "$([ -s "$GT/keep" ] && echo k)"; }
+    GOV=1; UCL_TOP_MIN=50; . "$1"; st       # a switch beside the governor: the ROM value stays
+    GOV=0; UCL_TOP_MIN=50; . "$1"; st       # no governor: lowered, the ROM value noted
+    GOV=0; UCL_TOP_MIN=30; . "$1"; st       # another profile: the note keeps the ROM value
+    GOV=1; UCL_TOP_MIN=30; . "$1"; st       # the governor is back: the ROM value returns
+    echo 512 > "$GT/gmin"
+    GOV=1; UCL_TOP_MIN=30; . "$1"; st       # a value that is not ours is left alone
+    GOV=0; UCL_TOP_MIN=10; . "$1"; st' x "$_gt/b.sh" 2>&1)" || true
+  [ "$_go" = "1024 512k 307k 1024 512 205k " ] || { rm -rf "$_gt"; fail "$_gsh: global uclamp.min ceiling across switches: '$_go'"; }
+done
+rm -rf "$_gt"
+
 echo "PASS uclamp-gmin drift contract"
 )
 
@@ -5374,6 +5399,7 @@ grep -qF 'unlock_smart_lean=%d' "$G" || fail "L12: the lean state is not exporte
 # V67-test6: the cool body excuses a warm die only below the profile's sustained-heat mark.
 grep -qF '_ul_over ||' "$G" && grep -qF '!_ul_over &&' "$G" && grep -q 'unlock_hot_die=%lu' "$G" ||
   fail "V67-test6: a die at the sustained-heat mark still lifts on a cool skin"
+grep -qF 'int _ul_over = asb_unlock_die_over_held(_ul_die,' "$G" || fail "test14: one tick at the sustained-heat mark still refuses a lift"
 grep -q '_ul_hot, _ul_die);' "$G" || fail "test44: the cool-body die does not reach the update"
 # L12: ASB's own cooling (SUSTAINED, cooldown, Smart veto) refuses lifts; the dark die judges the
 # wake only; a warm die stops a cold-start carry-over.
@@ -5468,6 +5494,12 @@ int main(void) {
     CHK(up(0, 0, 2000) == 0, "screen off");
     CHK(asb_unlock_die_over(65, 65) && asb_unlock_die_over(80, 65) && !asb_unlock_die_over(64, 65) &&
         !asb_unlock_die_over(0, 65) && !asb_unlock_die_over(90, 0), "sustained-heat mark");
+    { int st = 0;   /* test14: one reading at the mark is the burst; two in a row, or 5 C above, is heat */
+      CHK(!asb_unlock_die_over_held(66, 65, &st) && st == 1, "one tick at the mark refused the lift");
+      CHK(asb_unlock_die_over_held(65, 65, &st) && st == 2, "two ticks at the mark still lift");
+      CHK(!asb_unlock_die_over_held(64, 65, &st) && st == 0, "a cooler reading did not end the streak");
+      CHK(asb_unlock_die_over_held(70, 65, &st), "five degrees above the mark waits for a second tick");
+      st = 0; CHK(!asb_unlock_die_over_held(0, 65, &st) && !asb_unlock_die_over_held(90, 0, &st), "an unknown reading is over the mark"); }
     CHK(up(1, 0, 10000) == 1 && g_unlock_lifts == 1, "a wake lifts");
     asb_profile_caps_t c = { { 1996800, 1862400, 0 }, { 0, 0, 0 }, 50, 32 };
     asb_unlock_lift_apply(&c);
@@ -7743,7 +7775,7 @@ awk '/^static void asb_fg_classify_tick/,/^}/' "$G" > "$T/f.c"
 grep -q 'asb_fg_classify_tick' "$T/f.c" || fail "extraction failed"
 # V67-test14: heat can make an app a game only after it has been in front for a while (the die
 # and the GPU still carry the app before it); the real helper is run by itself below.
-{ grep '^#define ASB_GAME_INFER_FRONT_S ' "$G"; awk '/^static int asb_game_infer_settled/,/^}/' "$G"; } > "$T/settle.c"
+{ grep -E '^#define ASB_GAME_INFER_(FRONT|AWAY)_S ' "$G"; awk '/^static int asb_game_infer_settled/,/^}/' "$G"; } > "$T/settle.c"
 grep -q 'return now - _since >= ASB_GAME_INFER_FRONT_S;' "$T/settle.c" || fail "no settle time before the heat inference"
 [ "$(grep -c 'int infer_ok = asb_game_infer_settled(m->misc.screen_on ? g_smart_rt.app_hash : 0, now);' "$G")" -eq 2 ] || fail "both inference twins must wait for the app to settle"
 cat > "$T/s.c" <<'C'
@@ -7753,11 +7785,25 @@ cat > "$T/s.c" <<'C'
 #include "settle.c"
 int main(void) {
     time_t t = 1800000000;
-    if (asb_game_infer_settled(7, t) || asb_game_infer_settled(7, t + 44)) { puts("settled too early"); return 1; }
+    /* the class is re-read about every ten seconds: look(h, a, b) asks at a, a+10, ... up to b and
+     * returns the last answer */
+#define LOOK(h, a, b, r) do { for (time_t q = (a); q <= (b); q += 10) r = asb_game_infer_settled((h), q); } while (0)
+    int r = 0;
+    LOOK(7, t, t + 40, r);
+    if (r) { puts("settled too early"); return 1; }
     if (!asb_game_infer_settled(7, t + 45)) { puts("not settled after the time"); return 1; }
-    if (asb_game_infer_settled(8, t + 50) || asb_game_infer_settled(8, t + 90)) { puts("a new app inherited the old one's time"); return 1; }
+    LOOK(8, t + 50, t + 90, r);
+    if (r) { puts("a new app inherited the old one's time"); return 1; }
     if (!asb_game_infer_settled(8, t + 95)) { puts("the new app never settles"); return 1; }
-    if (asb_game_infer_settled(0, t + 100) || asb_game_infer_settled(8, t + 101)) { puts("screen off did not restart the count"); return 1; }
+    /* test14: a short look at the launcher (no app, hash 0) is the same sitting ... */
+    if (asb_game_infer_settled(0, t + 105) || asb_game_infer_settled(0, t + 115) || !asb_game_infer_settled(8, t + 120)) {
+        puts("twenty seconds on the launcher restarted the count"); return 1; }
+    /* ... the screen off is not: with the screen off nothing asks at all, so the pause is the sign */
+    if (asb_game_infer_settled(8, t + 4000)) { puts("an hour with the screen off did not restart the count"); return 1; }
+    LOOK(8, t + 4010, t + 4040, r);
+    if (r || !asb_game_infer_settled(8, t + 4045)) { puts("the count after the pause is wrong"); return 1; }
+    if (asb_game_infer_settled(0, t + 4055) || asb_game_infer_settled(0, t + 4065) || asb_game_infer_settled(0, t + 4075) ||
+        asb_game_infer_settled(8, t + 4085)) { puts("40 s away was still the same sitting"); return 1; }
     if (asb_game_infer_settled(8, t + 60)) { puts("a clock step back was not a restart"); return 1; }
     puts("ok"); return 0;
 }
@@ -9693,6 +9739,33 @@ NOW=$((W + 16000)) out="$(NOW=$((W + 16000)) x status)"
 case "$(ctl "$out" start_aba)" in 0:*field_AA_missing*) : ;; *) fail "A/B/A allowed after a failed A/A" ;; esac
 r="$(NOW=$((W + 16000)) x start-aba confirm || true)"; printf '%s\n' "$r" | grep -q '^result=blocked' && [ ! -e "$T/dev/pin" ] || fail "start-aba after a failed A/A: $r"
 grep -q "|note:verdict|exp=$E1;kind=aa;verdict=failed;why=field_AA_failed;" "$T/d/journal" || fail "the failed A/A is not in the journal"
+# V67-test14: after a check that did not pass the autopilot waits before it starts the next one
+# by itself (6 h, a day, three days, a week) - the button is not held, and the page is told when.
+hts="$(awk -F'|' '$1 == "hist" && $4 == "aa" { t = $2 } END { print t + 0 }' "$T/d/exp/history")"
+[ "$hts" -gt 0 ] || fail "the failed A/A left no history line"
+: > "$T/d/auto"
+r="$(NOW=$((hts + 3600)) x auto-aa)"; printf '%s\n' "$r" | grep -qx 'reason=auto_backoff' && printf '%s\n' "$r" | grep -qx "retry_in_s=$((21600 - 3600))" && [ ! -e "$T/dev/pin" ] || fail "the autopilot started the check again an hour after one failed: $r"
+out="$(NOW=$((hts + 3600)) x status)"
+[ "$(kv "$out" x_auto_wait_s)" = $((21600 - 3600)) ] || fail "the wait is not shown: $(kv "$out" x_auto_wait_s)"
+case "$(ctl "$out" start_aa)" in *auto_backoff*) fail "the autopilot's wait holds the button: $(ctl "$out" start_aa)" ;; esac
+out="$(NOW=$((hts + 90000)) x status)"; [ "$(ctl "$out" start_aa)" = 1:- ] || fail "the button is closed a day after a failed check: $(ctl "$out" start_aa)"
+out="$(NOW=$((hts + 21600)) x status)"; [ "$(kv "$out" x_auto_wait_s)" = 0 ] || fail "the wait after one run is not six hours: $(kv "$out" x_auto_wait_s)"
+cp "$T/d/exp/history" "$T/hist.keep"
+for i in 1 2 3; do printf 'hist|%s|%016x|aa|inconclusive|too_few_windows|0|0|expired|proven\n' "$((hts + i))" "$i" >> "$T/d/exp/history"; done
+aw() { NOW="$1" x status | sed -n 's/^x_auto_wait_s=//p'; }
+[ "$(aw $((hts + 3 + 86400)))" = $((604800 - 86400)) ] || fail "four runs without a pass do not wait a week: $(aw $((hts + 3 + 86400)))"
+sed -i '$d' "$T/d/exp/history"; [ "$(aw $((hts + 2 + 86400)))" = $((259200 - 86400)) ] || fail "three runs do not wait three days"
+sed -i '$d' "$T/d/exp/history"; [ "$(aw $((hts + 1 + 3600)))" = $((86400 - 3600)) ] || fail "two runs do not wait a day"
+# a run cut short by a reboot or stopped by the user is not a run without a pass
+printf 'hist|%s|%016x|aa|inconclusive|too_few_windows|0|0|interrupted_by_reboot|proven\nhist|%s|%016x|aa|inconclusive|too_few_windows|0|0|user_stop|proven\nhist|%s|%016x|aa|inconclusive|too_few_windows|0|0|interrupted:%016x|proven\n' \
+  "$((hts + 2))" 7 "$((hts + 3))" 8 "$((hts + 4))" 6 6 >> "$T/d/exp/history"
+[ "$(aw $((hts + 1 + 3600)))" = $((86400 - 3600)) ] || fail "runs a reboot or the user cut short lengthen the wait: $(aw $((hts + 1 + 3600)))"
+sed -i '$d' "$T/d/exp/history"; sed -i '$d' "$T/d/exp/history"; sed -i '$d' "$T/d/exp/history"
+[ "$(aw $((hts + 1 + 1300000)))" = 0 ] || fail "runs older than 14 days still hold the autopilot"
+printf 'hist|%s|%016x|aa|passed|no_systematic_difference|3|0.01|plan_done|proven\n' "$((hts + 5))" 9 >> "$T/d/exp/history"
+[ "$(aw $((hts + 60)))" = 0 ] || fail "a pass did not clear the wait"
+cp "$T/hist.keep" "$T/d/exp/history"; rm -f "$T/d/auto" "$T/hist.keep"
+out="$(NOW=$((hts + 3600)) x status)"; [ -z "$(kv "$out" x_auto_wait_s)" ] || fail "a wait is shown without the autopilot"
 # --- A healthy A/A the next day.
 NOW=$((W + 90000)) x start-aa >/dev/null; E2="$(pinexp)"; emit "$E2" AAAAAAAA 60 60 $((W + 90000))
 # V66 test36: this healthy A/A drifts all night (50 -> 85 mW, 5 mW a window, as one owner night
@@ -10502,6 +10575,96 @@ static void pairs(asb_rec_ctx_t *c, int n, double m, double sd) {
     c->pairs = (uint32_t)n; c->pr_mean = m; c->pr_m2 = sd * sd * (double)(n - 1); c->pr_press = 0;
     c->trial[0].n = c->trial[1].n = (uint32_t)n;
 }
+/* Smart V9: the queue itself, tick by tick, with the REAL records and the lab's screen-off
+ * block emulated the way asb_lab_tick runs it (end and begin inside one tick). */
+static long q_cc = 9000000;
+static long q_cc_read(void) { q_cc -= 500; return q_cc; }
+static int q_bright(void) { return 30; }
+static int q_lab_can = 1, q_turns = 0, q_rec_first_ms_set = 0;
+static long long q_now = 1000000, q_rec_t0 = 0;
+static void q_tick(int screen_on, long step_s) {
+    q_now += (long long)step_s * 1000;
+    asb_rec_in_t in; memset(&in, 0, sizeof(in));
+    in.enabled = 1; in.explore = 1; in.unplug_age_s = 99999; in.soc = 80; in.idle_state = 1;
+    in.screen_on = screen_on; in.now_ms = q_now; in.wall = (long)(q_now / 1000) + 1700000000L;
+    asb_rec_in_t rq = in;
+    int bc = asb_rec_ctx_of(&rq, 0);
+    int off_busy = bc >= 0 && !g_rec.ctx[bc].converged && asb_rec_is_off(bc);
+    int turn = asb_q_step(screen_on, q_now, off_busy, bc);
+    if (turn) { in.lab_off_turn = 1; off_busy = 0; q_turns++; }
+    int was = g_rec_blk.active && asb_rec_is_off(g_rec_blk.ctx);
+    asb_rec_tick(&in);
+    if (!was && g_rec_blk.active && asb_rec_is_off(g_rec_blk.ctx) && !q_rec_first_ms_set) { q_rec_first_ms_set = 1; q_rec_t0 = q_now; }
+    int off_base = !screen_on && q_lab_can;
+    g_lab_off_wants = off_base;
+    int off_ok = off_base && !off_busy;
+    if (g_lab_off.active) {
+        long dur = (long)((q_now - g_lab_off.t0_ms) / 1000);
+        if (!off_ok || dur >= ASB_LAB_OFF_BLOCK_S) g_lab_off.active = 0;
+    }
+    if (!g_lab_off.active && off_ok) { memset(&g_lab_off, 0, sizeof(g_lab_off)); g_lab_off.active = 1; g_lab_off.knob = LAB_MEM_OFF; g_lab_off.t0_ms = q_now; }
+}
+static void q_on(int ticks) { for (int i = 0; i < ticks; i++) q_tick(1, 10); }
+/* A screen-off stretch of `minutes`, a tick every `step_s`; returns the ticks the lab had it. */
+static int q_off(int minutes, long step_s) {
+    int t0 = q_turns;
+    q_rec_first_ms_set = 0;
+    for (long s = 0; s < minutes * 60L; s += step_s) q_tick(0, step_s);
+    return q_turns - t0;
+}
+static int q_sim(void) {
+    int bad = 0;
+    g_rec_loaded = 1; g_rec_read_cc = q_cc_read; g_rec_read_bright_pct = q_bright; g_rec_read_net = NULL;
+    memset(&g_rec, 0, sizeof(g_rec)); memset(&g_rec_blk, 0, sizeof(g_rec_blk)); memset(&g_lab_off, 0, sizeof(g_lab_off));
+    g_rec_q_rec_s = g_rec_q_lab_s = 0; g_rec_q_lab_turns = g_rec_q_rec_turns = 0;
+    g_lab.k[LAB_MEM_OFF].champion = 0; g_lab.k[LAB_MEM_OFF].challenger = 1; g_lab.k[LAB_MEM_OFF].converged = 0;
+    /* 1: a fresh governor - nothing counted yet, the records take the first stretch. */
+    q_on(6);
+    int t = q_off(30, 60);
+    if (t != 0 || g_rec_q_rec_s < 1700 || g_rec_q_lab_s != 0) { printf("FAIL q1: lab ticks %d rec %.0f lab %.0f\n", t, g_rec_q_rec_s, g_rec_q_lab_s); bad++; }
+    /* 2: the next stretch is the lab's from its first tick - with a records block of the
+     * screen-on situation still open at that tick (the case that kept the lab out). */
+    q_on(6);
+    if (!g_rec_blk.active || asb_rec_is_off(g_rec_blk.ctx)) { puts("FAIL q2: no on-screen records block before the stretch"); bad++; }
+    t = q_off(30, 60);
+    if (t != 30 || g_rec_q_lab_turns != 1 || g_rec_q_lab_s < 1700) { printf("FAIL q2: lab ticks %d turns %lu lab %.0f\n", t, g_rec_q_lab_turns, g_rec_q_lab_s); bad++; }
+    if (q_rec_first_ms_set) { puts("FAIL q2: the records measured inside the lab's stretch"); bad++; }
+    /* 3: the shares are even again - the records' turn. */
+    q_on(6);
+    g_rec_q_rec_s = g_rec_q_lab_s;
+    t = q_off(30, 60);
+    if (t != 0) { printf("FAIL q3: lab ticks %d\n", t); bad++; }
+    /* 4: a lab that cannot use the stretch costs the records one tick, not the stretch. */
+    q_lab_can = 0;
+    q_on(6);
+    long long s0 = q_now;
+    t = q_off(30, 60);
+    if (t != 1 || !q_rec_first_ms_set || q_rec_t0 - s0 != 120000) { printf("FAIL q4: lab ticks %d rec start +%lld ms\n", t, q_rec_first_ms_set ? q_rec_t0 - s0 : -1LL); bad++; }
+    q_lab_can = 1;
+    /* 5: nothing to learn (the knob is settled): the lab is given no stretch. */
+    g_lab.k[LAB_MEM_OFF].challenger = 0; g_lab.k[LAB_MEM_OFF].converged = 1;
+    q_on(6);
+    t = q_off(30, 60);
+    if (t != 0) { printf("FAIL q5: lab ticks %d for a settled knob\n", t); bad++; }
+    g_lab.k[LAB_MEM_OFF].challenger = 1; g_lab.k[LAB_MEM_OFF].converged = 0;
+    /* 6: one long stretch: the turn changes where a block has run its time, never inside one. */
+    g_rec_q_rec_s = 100; g_rec_q_lab_s = 100;       /* even: the records begin */
+    q_on(6);
+    int lab_at[3] = { 0, 0, 0 };
+    for (int m = 1; m <= 125; m++) {
+        q_tick(0, 60);
+        if (m == 39) lab_at[0] = g_lab_off.active;                       /* inside the records' 40 minutes */
+        if (m == 42) lab_at[1] = g_lab_off.active && !g_rec_blk.active;   /* handed over at the boundary */
+        if (m == 84) lab_at[2] = g_rec_blk.active && !g_lab_off.active;   /* and back when the lab's block is done */
+    }
+    if (lab_at[0] || !lab_at[1] || !lab_at[2]) { printf("FAIL q6: inside=%d handed=%d back=%d\n", lab_at[0], lab_at[1], lab_at[2]); bad++; }
+    /* 7: a phone that sleeps between ticks: 20 minutes apart still counts as block time. */
+    double r0 = g_rec_q_rec_s + g_rec_q_lab_s;
+    q_on(6);
+    q_off(60, 1200);
+    if (g_rec_q_rec_s + g_rec_q_lab_s - r0 < 2300) { printf("FAIL q7: %.0f s counted of a sleeping hour\n", g_rec_q_rec_s + g_rec_q_lab_s - r0); bad++; }
+    return bad;
+}
 int main(void) {
     int bad = 0;
     asb_rec_in_t in; memset(&in, 0, sizeof(in));
@@ -10539,19 +10702,21 @@ int main(void) {
     /* Neither meter moved: rejected as before. */
     b.ke0 = -1; ke_now = 100000;
     if (asb_lab_off_measure(&b, 2400, &s, NULL) != OFFM_CC) { puts("FAIL no meter: kept"); bad++; }
+    bad += q_sim();
     return bad;
 }
 X
   "$CC" -O0 -w -I "$ROOT/src" -o "$T/t" "$T/t.c" -lm -lpthread >/dev/null 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "compile"; }
   "$T/t" || fail "runtime"
   G="$ROOT/src/asb_governor.c"
-  grep -q 'g_rec_q_rec_s \* 100.0 > g_rec_q_cap_pct \* _tot' "$G" || fail "no share rule in the queue"
-  grep -q '(_qc->trials >= 4 && _qc->wins == 0) ? 25 : 50' "$G" || fail "no lower cap after lost trials"
-  grep -q 'if (g_rec_blk.active) _lab_turn = 0;' "$G" || fail "a records block could be cut"
-  grep -q '++_q_miss > 3' "$G" || fail "an unused lab turn could starve the records"
+  grep -q 'g_rec_q_rec_s \* 100.0 > g_rec_q_cap_pct \* tot' "$G" || fail "no share rule in the queue"
+  grep -q '(qc->trials >= 4 && qc->wins == 0) ? 25 : 50' "$G" || fail "no lower cap after lost trials"
+  grep -q 'if (rec_holds) lab_turn = 0;' "$G" || fail "a records block could be cut"
+  grep -q '++g_q_miss > 3' "$G" || fail "an unused lab turn could starve the records"
+  grep -q 'if (asb_q_step(metrics.misc.screen_on, _ri.now_ms, _lab_off_busy, _bc)) {' "$G" || fail "the governor does not run the queue"
   grep -q 'g_lab_read_ke = asb_lab_ke_impl;' "$G" || fail "the kernel meter is not wired"
   grep -q 'g_lab_off_wants = off_base;' "$ROOT/src/asb_lab.h" || fail "the lab does not say it could use the window"
-  echo "PASS smart v8 window queue: lab turn takes screen-off from the records (champion kept), futile trials close early, noisy ones stay open, clear wins promote, kernel meter fallback measures, no meter rejects; share caps and no-cut rule in the governor"
+  echo "PASS smart v8 window queue: lab turn takes screen-off from the records (champion kept), futile trials close early, noisy ones stay open, clear wins promote, kernel meter fallback measures, no meter rejects; share caps and no-cut rule in the governor; tick by tick: first stretch to the records, the next to the lab past an open on-screen block, turn back when even, an unused turn costs one tick, a settled knob gets none, handover only at a block boundary, sleeping time counted"
 )
 
 t_smart_v8_glance_runtime() (
@@ -10643,6 +10808,7 @@ cat >> "$T/sim.c" <<'X'
 static unsigned long long g_s = 88172645463325252ULL;
 static double u01(void) { g_s ^= g_s << 13; g_s ^= g_s >> 7; g_s ^= g_s << 17; return (double)(g_s >> 11) / 9007199254740992.0; }
 static double gauss(void) { double a = u01(), b = u01(); if (a < 1e-12) a = 1e-12; return sqrt(-2.0 * log(a)) * cos(6.283185307179586 * b); }
+static int g_len;
 static int trial(double pair_sd, double effect, int *why) {
     asb_lab_init(); asb_labx_init(1);
     int k = LAB_RADIO; asb_lab_knob_t *kn = &g_lab.k[k];
@@ -10656,6 +10822,7 @@ static int trial(double pair_sd, double effect, int *why) {
         wall += 600; s.ts = (uint32_t)wall; s.temp_dc = 300; s.soc = 60; s.band = 0;
         s.mw = (float)(mw < 50.0 ? 50.0 : mw); s.jank = -1.0f; s.traffic = -1.0f;
         asb_lab_sample(k, slot, arm, &s, wall);
+        g_len = n + 1;
         if (kn->champion == 1) { *why = kn->last_verdict; return 1; }
         if (kn->challenger == kn->champion) { *why = kn->last_verdict; return 0; }
     }
@@ -10664,9 +10831,9 @@ static int trial(double pair_sd, double effect, int *why) {
 int main(void) {
     const double sds[3] = { 0.10, 0.20, 0.35 }, effs[3] = { 0.0, -0.10, 0.10 };
     for (int e = 0; e < 3; e++) for (int i = 0; i < 3; i++) {
-        int wins = 0, dearer = 0, open = 0, reps = 400;
-        for (int r = 0; r < reps; r++) { int w; wins += trial(sds[i], effs[e], &w); if (w == LAB_V_DEARER) dearer++; if (w < 0) open++; }
-        printf("sim effect=%+.2f sd=%.2f wins_pm=%d dearer_pm=%d open=%d\n", effs[e], sds[i], wins * 1000 / reps, dearer * 1000 / reps, open);
+        int wins = 0, dearer = 0, open = 0, reps = 400; long tot = 0;
+        for (int r = 0; r < reps; r++) { int w; wins += trial(sds[i], effs[e], &w); tot += g_len; if (w == LAB_V_DEARER) dearer++; if (w < 0) open++; }
+        printf("sim effect=%+.2f sd=%.2f wins_pm=%d dearer_pm=%d open=%d blocks=%ld\n", effs[e], sds[i], wins * 1000 / reps, dearer * 1000 / reps, open, tot / reps);
     }
     return 0;
 }
@@ -10680,6 +10847,12 @@ for sd in 0.10 0.20 0.35; do
 done
 [ "$(v -0.10 0.10 wins_pm)" -ge 950 ] || fail "10 % at 10 % noise found too rarely: $out"
 [ "$(v -0.10 0.20 wins_pm)" -ge 900 ] || fail "10 % at 20 % noise found too rarely: $out"
+# V67-test14: a trial with nothing to find is not run to the full 150 pairs (it took 290-300
+# blocks on average), and the rule that ends it does not cost the real savings above.
+[ "$(v +0.00 0.20 blocks)" -le 215 ] || fail "a trial with no effect at 20 % noise runs too long: $out"
+[ "$(v +0.00 0.35 blocks)" -le 205 ] || fail "a trial with no effect at 35 % noise runs too long: $out"
+[ "$(v -0.10 0.35 wins_pm)" -ge 150 ] || fail "10 % at 35 % noise is found less often than before: $out"
+grep -q 'if (need > ASB_LAB_NEED_MAX) return nmax;' "$ROOT/src/asb_lab.h" && fail "the cut at the old count is back (it lost nine savings in ten at 20 % noise)"
 [ "$(v +0.00 0.20 dearer_pm)" -le 50 ] || fail "no-worse stopped as dearer too often at 20 % noise: $out"
 [ "$(v +0.00 0.35 dearer_pm)" -le 80 ] || fail "no-worse stopped as dearer too often at 35 % noise: $out"
 [ "$(v +0.10 0.20 wins_pm)" = 0 ] || fail "a dearer setting won: $out"
@@ -10875,6 +11048,49 @@ int main(int argc, char **argv) {
         asb_lab_summary_write(&in);
         return 0;
     }
+    if (!strcmp(mode, "noisy_trial")) {
+        /* test14: a trial that was already running when the knob's own noise turned out too loud
+         * to show 3 % is ended by its own pairs once they cannot give a verdict by 150 - not at
+         * the old count (16), and not at the full 150 it used to run to. */
+        asb_lab_knob_t *m = &g_lab.k[LAB_MEM_ON]; asb_labx_knob_t *xm = &g_labx.k[LAB_MEM_ON];
+        m->champion = 0; m->challenger = 1; m->converged = 0; m->tried = 1; m->alt = 1; m->trials = 1;
+        asb_lab_trial_reset(m); m->alt = 1;
+        int ended_at = -1;
+        for (int i = 0; i < 400 && ended_at < 0; i++) {
+            int slot = (m->challenger != m->champion) ? m->alt : 0;
+            asb_lab_last_t s; memset(&s, 0, sizeof(s));
+            g_wall += 600; s.ts = (uint32_t)g_wall; s.temp_dc = 300; s.soc = 60; s.band = 0; s.jank = -1.0f; s.traffic = -1.0f;
+            s.mw = (float)(1000.0 * (1.0 + 0.30 * noise()));
+            unsigned before = m->pairs;
+            asb_lab_sample(LAB_MEM_ON, slot, slot ? m->challenger : m->champion, &s, g_wall);
+            if (m->challenger == m->champion) ended_at = (int)before + 1;
+        }
+        printf("noisy_trial unmeasurable=%d nmax=%u ended_at=%d last=%s state_testing=%d aa_n=%u\n", asb_labx_unmeasurable(LAB_MEM_ON),
+               asb_lab_nmax(LAB_MEM_ON), ended_at, g_lab_verdict_names[m->last_verdict], m->challenger != m->champion, xm->aa_n);
+        /* a real, large saving at the same noise is still found: -35 % */
+        asb_lab_knob_t *r = &g_lab.k[LAB_RADIO]; asb_labx_knob_t *xr = &g_labx.k[LAB_RADIO];
+        for (int i = 0; i < 40; i++) {
+            asb_lab_last_t s; memset(&s, 0, sizeof(s));
+            g_wall += 600; s.ts = (uint32_t)g_wall; s.temp_dc = 300; s.soc = 60; s.band = 0; s.jank = -1.0f; s.traffic = -1.0f;
+            s.mw = (float)(1000.0 * (1.0 + 0.30 * noise()));
+            r->champion = r->challenger = 0;
+            asb_lab_sample(LAB_RADIO, 0, 0, &s, g_wall);
+        }
+        r->champion = 0; r->challenger = 1; r->converged = 0; r->tried = 1; r->trials = 1;
+        asb_lab_trial_reset(r); r->alt = 1;
+        int found = -1;
+        for (int i = 0; i < 200 && found < 0; i++) {
+            int slot = r->alt;
+            asb_lab_last_t s; memset(&s, 0, sizeof(s));
+            g_wall += 600; s.ts = (uint32_t)g_wall; s.temp_dc = 300; s.soc = 60; s.band = 0; s.jank = -1.0f; s.traffic = -1.0f;
+            s.mw = (float)((slot ? 650.0 : 1000.0) * (1.0 + 0.30 * noise()));
+            asb_lab_sample(LAB_RADIO, slot, slot ? r->challenger : r->champion, &s, g_wall);
+            if (xr->stage == 1 || r->challenger == r->champion) found = (int)r->pairs;
+        }
+        printf("big_saving unmeasurable=%d nmax=%u stage=%d last=%s\n", asb_labx_unmeasurable(LAB_RADIO), asb_lab_nmax(LAB_RADIO),
+               xr->stage, g_lab_verdict_names[r->last_verdict]);
+        return 0;
+    }
     if (!strcmp(mode, "held")) {
         /* a screen-off tick held by a no-experiment state is counted, and a capture that starts
          * or ends drops the blocks waiting for a partner, never the pairs already made */
@@ -10890,6 +11106,22 @@ int main(int argc, char **argv) {
     }
     if (!strcmp(mode, "reload")) {
         printf("reload aa_n=%u need=%u\n", g_labx.k[LAB_MEM_ON].aa_n, asb_labx_need(LAB_MEM_ON));
+        return 0;
+    }
+    if (!strcmp(mode, "quiet_summary")) {
+        /* V67-test14: a phone whose experiments are all held changes nothing in the lab's own
+         * data; the summary is still rewritten every quarter of an hour, by the tick itself */
+        asb_lab_in_t in; memset(&in, 0, sizeof(in)); in.enabled = 1; in.mem_ok = 1; in.soc = 60; in.noexp = 1; in.unplug_age_s = 99999;
+        int seen[3] = { -1, -1, -1 };
+        for (int i = 1; i <= 35; i++) {
+            in.wall = g_wall += 60; in.now_ms += 60000; asb_lab_tick(&in);
+            if (i == 1 || i == 20 || i == 35) {
+                FILE *sf = fopen(ASB_LAB_SUMMARY, "r"); char ln[512]; int tk = -1;
+                if (sf) { while (fgets(ln, sizeof(ln), sf)) if (!strncmp(ln, "offg|ticks=", 11)) tk = atoi(ln + 11); fclose(sf); }
+                seen[i == 1 ? 0 : (i == 20 ? 1 : 2)] = tk;
+            }
+        }
+        printf("quiet_summary dirty=%d first=%d after20=%d after35=%d\n", g_lab_dirty, seen[0], seen[1], seen[2]);
         return 0;
     }
     return 2;
@@ -10932,10 +11164,19 @@ grep -q '^offg|ticks=[0-9]*|ok=.*|held=[0-9]*$' "$T/lab.txt" || fail "offg line 
 grep -q '^kmode|holdouts=[0-9]*|canary_back=[0-9]*|recheck_back=[0-9]*|autopilot=0|confirm_each=0|goal=battery$' "$T/lab.txt" || fail "kmode line missing"
 tail -n 1 "$T/lab.txt" | grep -q '^now|.*|followups=[0-9]*$' || fail "the summary no longer ends with now|"
 [ "$(grep -c '^knob|' "$T/lab.txt")" = "$(grep -c '^kx|' "$T/lab.txt")" ] || fail "one kx line per knob"
+rm -f "$T/lab.bin" "$T/labx.bin"
+nt="$("$T/st" noisy_trial)"
+echo "$nt" | grep -q '^noisy_trial unmeasurable=1 nmax=[0-9]* ended_at=[0-9]* last=no_clear_saving state_testing=0 ' || fail "a trial too noisy to show 3 % did not end with a verdict: $nt"
+_nte="$(echo "$nt" | sed -n 's/^noisy_trial .* ended_at=\([0-9]*\) .*/\1/p')"
+[ "${_nte:-0}" -ge 48 ] && [ "$_nte" -lt 150 ] || fail "a trial with nothing to find should end between 48 and 149 pairs, not at $_nte: $nt"
+echo "$nt" | grep -q '^big_saving unmeasurable=1 nmax=[0-9]* stage=1 last=holdout_running$' || fail "a large saving was not found on a noisy knob: $nt"
+rm -f "$T/lab.bin" "$T/labx.bin"; "$T/st" noise >/dev/null
 out="$("$T/st" reload)"; cp "$T/lab.bin" "$T/k1"; cp "$T/labx.bin" "$T/k2"; rm -f "$T/lab.bin" "$T/labx.bin"
 hld="$("$T/st" held)"
 echo "$hld" | grep -q '^held waiting=1 left=0 pairs_kept=1$' || fail "a capture's start did not drop just the waiting blocks: $hld"
 grep -q '^offg|ticks=7|ok=0|.*|held=7$' "$T/lab.txt" || fail "held screen-off ticks are not counted: $(grep '^offg' "$T/lab.txt")"
+rm -f "$T/lab.txt"; qs="$("$T/st" quiet_summary)"
+echo "$qs" | grep -q '^quiet_summary dirty=0 first=1 after20=16 after35=31$' || fail "the summary of a phone held all day is not rewritten every 15 min: $qs"
 mv "$T/k1" "$T/lab.bin"; mv "$T/k2" "$T/labx.bin"
 echo "$out" | grep -q '^reload aa_n=20 ' || fail "the second store did not survive a restart: $out"
 printf 'junk' > "$T/labx.bin"; out="$("$T/st" reload)"
@@ -11052,7 +11293,56 @@ printf 'night1|exp=n1|knob=night_wifi_ps|arm=B|key=wifi_powersave|value=screen_o
 printf 'night1|exp=n1|knob=x|arm=B|key=cpu_max_freq|value=1|from=%s|until=%s\n' $((now - 60)) $((now + 3600)) > "$T/d/night_arm"
 tn 0 >/dev/null; [ ! -e "$T/run/cfg" ] || fail "a key outside the night knobs was applied"
 grep -q 'ASB_EVN_CFG:-/dev/.asb/evo_night_cfg' "$ROOT/runtime/asb_lte_screenoff.sh" || fail "the LTE script does not read the night's value"
-echo "PASS evolution night: fleet order, ABBA, clean win applied + canary, confirm path, dirty nights ignored, dearer stops at 3 pairs, unmeasurable, Safe mode, stop/resume, tuner override only screen-off in the window"
+# 8. V67-test14, from the field. A night that leaves no line (charger, too short) closes
+# nothing, so the window is not rewritten: the same window repeats on the following nights
+# instead of leaving them without the setting (every night after a gap was lost on one phone).
+why() { sed -n 's/^why=\([a-z_]*\)|.*/\1/p' "$T/run/why"; }
+tn() { ASB_CONF="$T/conf" ASB_EVN_CFG="$T/run/cfg" ASB_EVN_ARM="$T/d/night_arm" ASB_EVN_ON="$T/d/night_on" ASB_EVN_APPLIED="$T/run/applied" ASB_EVN_WHY="$T/run/why" sh "$T/tune.sh" 2 0 "$1" smart; }
+# the window ended 18 h ago (06:00 yesterday, now midnight): hour 6 of 12 of the night after
+printf 'night1|exp=n1|knob=night_wifi_ps|arm=B|key=wifi_powersave|value=screen_off|from=%s|until=%s|champ=off\n' $((now - 108000)) $((now - 64800)) > "$T/d/night_arm"
+[ "$(tn 0)" = 'lte=0 wifi=screen_off' ] && [ "$(why)" = applied ] || fail "the night after a missed one ran without its setting: $(why)"
+# ... and by day, between two windows, nothing is applied
+printf 'night1|exp=n1|knob=night_wifi_ps|arm=B|key=wifi_powersave|value=screen_off|from=%s|until=%s|champ=off\n' $((now - 64800)) $((now - 21600)) > "$T/d/night_arm"
+[ "$(tn 0)" = 'lte=0 wifi=off' ] && [ "$(why)" = outside_window ] || fail "a past window applied by day: $(why)"
+# a window older than two weeks is not carried on
+printf 'night1|exp=n1|knob=night_wifi_ps|arm=B|key=wifi_powersave|value=screen_off|from=%s|until=%s|champ=off\n' $((now - 1317600)) $((now - 1274400)) > "$T/d/night_arm"
+[ "$(tn 0)" = 'lte=0 wifi=off' ] || fail "a window from weeks ago still applies"
+# The user changed the setting the plan compares against: their choice stands tonight.
+printf 'night1|exp=n1|knob=night_lte|arm=A|key=net_screen_off_lte|value=0|from=%s|until=%s|champ=0\n' $((now - 60)) $((now + 3600)) > "$T/d/night_arm"
+printf 'net_screen_off_lte=1\nwifi_powersave=off\n' > "$T/conf"
+[ "$(tn 0)" = 'lte=1 wifi=off' ] && [ "$(why)" = setting_changed ] && [ ! -e "$T/run/applied" ] || fail "the night took back a setting the user changed: $(why)"
+printf 'net_screen_off_lte=0\nwifi_powersave=off\n' > "$T/conf"
+[ "$(tn 0)" = 'lte=0 wifi=off' ] && [ "$(why)" = applied ] || fail "an unchanged setting was not applied: $(why)"
+rm -f "$T/d/night_on"; rm -f "$T/run/why"; tn 0 >/dev/null; [ ! -e "$T/run/why" ] || fail "the tuner wrote a note with night experiments off"
+# The planner: the plan ends as "setting_changed" at the next close and starts over from the
+# user's value; nights that could not count are counted with their reason; a running knob
+# reports its own nights and pairs.
+fresh; true > "$T/d/auto"; rm -f "$T/fleet.none"
+ASB_EVO_FLEET="$T/fleet.none"; run2() { TZ=UTC ASB_EVO_DIR="$T/d" ASB_CONF="$T/conf" ASB_EVO_CFGW="$T/cfgw.sh" ASB_EVO_FLEET="$T/fleet.none" ASB_EVO_SAFE="$T/safe" \
+  MODDIR="$T/mod" ASB_EVO_NOW="${NOW:-$((BASE + DAY * 86400 + 79200))}" sh "$N" "$@"; }
+out="$(run2 start night_lte)"; echo "$out" | grep -q '^knob=night_lte$' || fail "start night_lte: $out"
+grep -q '|champ=0$' "$T/d/night_arm" || fail "the night's line does not carry the user's value: $(cat "$T/d/night_arm")"
+night2() { a="$(pf arm night_arm)"; e="$(pf exp night_arm)"; DAY=$((DAY + 1))
+  printf 'n1|date=%s|exp=%s|knob=night_lte|arm=%s|h_x100=%s|mw=%s|pph_x100=0|awake_x1000=40|kibps_x10=5|suspends=12|temp_dc=300|soc0=80|soc1=75|segs=2|applied=%s|music_s=0|ksrc=none|ksleep_ms=0|kawake_ms=0|ksleep_uah=0|kawake_uah=0|ksleep_vms=0|kawake_vms=0\n' \
+    "$((20270100 + DAY))" "$e" "$a" "${3:-550}" "$1" "${2:-2}" >> "$T/d/nights.tsv"
+  NOW=$((BASE + DAY * 86400 + 25200)) run2 close >/dev/null; }
+night2 100; night2 90                       # A then B: one pair
+night2 90 0                                 # the setting did not run: not counted
+night2 90 2 250                             # under three hours: not counted
+st="$(NOW=$((BASE + DAY * 86400 + 30000)) run2 status)"
+echo "$st" | grep -q '^nskip|knob=night_lte|skipped=2|last=short|changed=0$' || fail "skipped nights not reported: $(echo "$st" | grep nskip)"
+echo "$st" | grep -q '^nknob|night_lte|running|0|1|nights=2|pairs=1|median_x1000=-100|verdict=-$' || fail "a running knob does not report its plan: $(echo "$st" | grep 'nknob|night_lte')"
+echo "$st" | grep -q '^nplan|knob=night_lte|key=net_screen_off_lte|champ=0|chal=1|state=running|night=2|of=14|next_arm=B|pairs=1|' || fail "plan line: $(echo "$st" | grep nplan)"
+[ "$(echo "$st" | grep -c '^nplan|')" = 1 ] && [ "$(echo "$st" | grep '^nplan|' | tr '|' '\n' | wc -l)" = 13 ] || fail "the plan line changed shape (the page reads 13 fields)"
+e1="$(pf exp)"
+printf 'net_screen_off_lte=1\nwifi_powersave=off\n' > "$T/conf"
+NOW=$((BASE + DAY * 86400 + 30000)) run2 status | grep -q '^nskip|.*|changed=1$' || fail "a changed setting is not reported"
+night2 90                                   # the close sees the change
+grep -q "|exp=$e1|.*|verdict=setting_changed|" "$T/d/night_verdicts.tsv" || fail "no setting_changed verdict: $(cat "$T/d/night_verdicts.tsv")"
+[ "$(pf exp)" != "$e1" ] && [ "$(pf knob)" = night_lte ] && [ "$(pf champ)|$(pf chal)|$(pf idx)" = '1|0|0' ] || fail "the knob did not start over from the user's value: $(cat "$T/d/night_plan")"
+[ "$(cf net_screen_off_lte)" = 1 ] || fail "the planner wrote over the user's change"
+grep -q '|value=1|.*|champ=1$' "$T/d/night_arm" || fail "the next night is not the user's value: $(cat "$T/d/night_arm")"
+echo "PASS evolution night: fleet order, ABBA, clean win applied + canary, confirm path, dirty nights ignored, dearer stops at 3 pairs, unmeasurable, Safe mode, stop/resume, tuner override only screen-off in the window; a missed night keeps the window (not by day, not after two weeks), a setting the user changed stands and restarts the plan, skipped nights and a running knob are reported"
 )
 
 t_lab_evolution_e17_e20_runtime() (
@@ -12582,9 +12872,9 @@ static void t_t5(void) {
     long w1 = w0 + k * 86400L;
     day(&in, w1, 0, 0);
     CHK(g_mem.knob[T5K_WMARK].state == T5S_TRIAL, "next knob");
-    day(&in, w1 + 86400L - 60, 5, 5); day(&in, w1 + 86400L, 0, 0);
+    day(&in, w1 + 86400L - 60, 15, 15); day(&in, w1 + 86400L, 0, 0);
     CHK(g_mem.t5_arm == 1 && has(ASB_MEM_CHOICE, "watermark_on=30\n"), "watermark B");
-    day(&in, w1 + 86400L + 7200, 1, 9);
+    day(&in, w1 + 86400L + 7200, 1, 19);   /* test14: twenty returns, ten no longer tell a drop from scatter */
     CHK(g_mem.knob[T5K_WMARK].state == T5S_GUARD && g_mem.knob[T5K_WMARK].guard == G3_WARM_RETURN && !has(ASB_MEM_CHOICE, "watermark_on") &&
         has(ASB_MEM_CHOICE, "swappiness_delta=-10"), "the guard did not stop the trial");
     day(&in, w1 + 86400L + 7300, 0, 0);
@@ -13536,6 +13826,42 @@ static void t_habits(void) {
     asb_hb_save(HW, 1);
     g_hb_loaded = 0; memset(&g_hb, 0, sizeof(g_hb));
     CHK(asb_hb_load() == 0 && asb_hb_trusted(HB_HEAVY), "the habits survive a restart");
+    /* test14: mobile data with no Wi-Fi all day is where the phone lives, not a road. An owner's
+     * phone had 37 "commute" half hours at 98 % precision and every experiment held on every tick. */
+    asb_hb_init();
+    for (int d = 0; d < 24; d++) {
+        for (int m = 0; m < 1440; m++) {
+            asb_hb_in_t in; memset(&in, 0, sizeof(in));
+            in.wall = HW + m * 60L; in.charging = m < 6 * 60; in.night_ready = 1; in.wake_min = 420;
+            in.mobile_only = m >= 6 * 60;            /* 06:00-24:00 on mobile data, every day */
+            asb_hb_tick(&in);
+        }
+        HW += 86400;
+    }
+    CHK(asb_hb_trusted(HB_COMMUTE) && asb_hb_predicts(HB_COMMUTE, 0, 26) && asb_hb_predicts(HB_COMMUTE, 1, 26), "mobile data all day: predicted and trusted");
+    hb_at(13 * 60 + 5, 0); CHK(g_hb_commute == 0, "mobile data all day held the experiments as a commute");
+    hb_at(5 * 60 + 50, 0); CHK(g_hb_commute == 0, "the half hour before an all-day stretch is not a commute either");
+    CHK(!asb_hb_commute_is_road(0, 26) && !asb_hb_commute_is_road(1, 40), "an 18-hour stretch is a road");
+    asb_s5_summary_write(HW, 1);
+    CHK(has(TD "/goal.txt", "|weak_signal=unmeasured|road=0\n"), "the habit line does not say how many half hours are a road");
+    /* a morning and an evening road of an hour each, and three hours on mobile data at noon */
+    asb_hb_init();
+    for (int d = 0; d < 24; d++) {
+        for (int m = 0; m < 1440; m++) {
+            asb_hb_in_t in; memset(&in, 0, sizeof(in));
+            in.wall = HW + m * 60L; in.charging = m < 6 * 60; in.night_ready = 1; in.wake_min = 420;
+            in.mobile_only = (m >= 8 * 60 && m < 9 * 60) || (m >= 18 * 60 && m < 19 * 60) || (m >= 12 * 60 && m < 15 * 60);
+            asb_hb_tick(&in);
+        }
+        HW += 86400;
+    }
+    CHK(asb_hb_trusted(HB_COMMUTE), "three stretches: trusted");
+    hb_at(8 * 60 + 20, 0); CHK(g_hb_commute == 1, "the morning hour on the road no longer holds the experiments");
+    hb_at(18 * 60 + 40, 0); CHK(g_hb_commute == 1, "the evening hour on the road no longer holds the experiments");
+    hb_at(13 * 60 + 5, 0); CHK(g_hb_commute == 0, "three hours without Wi-Fi at noon were a road");
+    hb_at(11 * 60 + 50, 0); CHK(g_hb_commute == 0, "the minutes before the three hours were a road");
+    hb_at(10 * 60, 0); CHK(g_hb_commute == 0, "a half hour on Wi-Fi was a commute");
+    asb_hb_init();
 }
 
 /* ---- U12: the unusual day ---- */
@@ -14874,6 +15200,27 @@ int main(void) {
     in.hash = 24; in.pkg = "com.android.settings";
     for (long w = 1800002000L; w <= 1800002300L; w += 10) { in.wall = w; asb_th_tick(&in); }
     CHECK(asb_th_find(24) < 0, "Settings became a game by a guess");
+    /* test14: the two minutes are one sitting. An app seen for a tick after a game, with the
+     * game's GAMING state still standing, is not a game when it comes back minutes later ... */
+    in.hash = 26; in.pkg = "com.example.chat"; in.game_hint = 0; in.inferred = 0; in.gaming_state = 1;
+    in.wall = 1800002400L; asb_th_tick(&in);
+    in.hash = 28; in.pkg = "com.example.othergame"; in.game_hint = 1;
+    for (long w = 1800002410L; w <= 1800002700L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    in.hash = 26; in.pkg = "com.example.chat"; in.game_hint = 0; in.gaming_state = 1;
+    for (long w = 1800002710L; w <= 1800002800L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(26) < 0, "an app seen for one tick five minutes ago was a game at once on its return");
+    /* ... nor after the launcher, or after the phone slept between two looks */
+    in.hash = 27; in.pkg = "com.example.reader"; in.game_hint = 1; in.inferred = 1; in.gaming_state = 0;
+    for (long w = 1800002900L; w <= 1800002960L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    in.hash = 0; in.pkg = NULL;
+    in.wall = 1800002970L; asb_th_tick(&in);
+    in.hash = 27; in.pkg = "com.example.reader";
+    for (long w = 1800002980L; w <= 1800003080L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(27) < 0, "the launcher in between did not restart the two minutes");
+    in.wall = 1800006700L; asb_th_tick(&in);
+    CHECK(asb_th_find(27) < 0, "an hour asleep counted as an hour in front");
+    for (long w = 1800006710L; w <= 1800006830L; w += 10) { in.wall = w; asb_th_tick(&in); }
+    CHECK(asb_th_find(27) >= 0, "a guess that did stay two minutes in front never became a game");
     in.hash = 25; in.pkg = "com.google.android.googlequicksearchbox"; in.game_hint = 0; in.inferred = 0; in.gaming_state = 1;
     for (long w = 1800003000L; w <= 1800003300L; w += 10) { in.wall = w; asb_th_tick(&in); }
     CHECK(asb_th_find(25) < 0, "the Google app became a game by the GAMING state");
@@ -14918,13 +15265,27 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fail() { echo "FAIL smart stage3 yes: $*" >&2; exit 1; }
 G="$ROOT/src/asb_governor.c"
 grep -q '_bi.cfg = asb_s3_cfg(g_asb_cfg.smart_background, g_asb_cfg.smart_bg_apps);' "$G" || fail "background windows do not take the desk's Autopilot as the yes"
-grep -q '_mi.cfg = asb_s3_cfg(g_asb_cfg.smart_memory, g_asb_cfg.smart_cached_procs);' "$G" || fail "the memory levers do not take the desk's Autopilot as the yes"
+grep -qF '_mi.cfg = asb_s3_cfg(g_asb_cfg.smart_memory, asb_s3_user_no("cached", "procs", _sw) ? 0 : g_asb_cfg.smart_cached_procs);' "$G" ||
+  fail "the memory levers do not take the desk's Autopilot as the yes, or ignore the owner's Undo"
 CC=""; for c in gcc clang cc; do command -v "$c" >/dev/null 2>&1 && { CC="$c"; break; }; done
 [ -n "$CC" ] || { echo "SKIP smart stage3 yes: no C compiler"; exit 0; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-{ echo '#include <stdio.h>'; awk '/^static int asb_s3_cfg/,/^}/' "$ROOT/src/asb_memory.h"; cat <<'X'
+{ echo '#include <stdio.h>'; echo '#include <string.h>'; echo "#define ASB_S3_HELD \"$T/held\"";
+  awk '/^static int asb_s3_cfg/,/^}/' "$ROOT/src/asb_memory.h"; echo '#define ASB_S3_USER_HOLD_S 2592000L';
+  awk '/^static int asb_s3_user_no/,/^}/' "$ROOT/src/asb_memory.h"; cat <<'X'
+static void put(const char *txt) { FILE *f = fopen(ASB_S3_HELD, "w"); if (f) { fputs(txt, f); fclose(f); } }
 int main(void) {
     int bad = 0;
+    /* the owner's Undo (a 30-day line of the desk) is a no; the desk's own 14-day guard hold is not */
+    long W = 1800000000L;
+    if (asb_s3_user_no("cached", "procs", W)) { puts("no ledger read as a no"); bad = 1; }
+    put("zram|night|1799999000|2592000\ncached|procs|1799999000|1209600\n");
+    if (asb_s3_user_no("cached", "procs", W + 400)) { puts("the guard's 14-day hold read as the owner's no"); bad = 1; }
+    put("cached|procs|1799999000|1209600\ncached|procs|1799990000|2592000\n");
+    if (!asb_s3_user_no("cached", "procs", W + 800)) { puts("the owner's Undo is not a no"); bad = 1; }
+    if (!asb_s3_user_no("cached", "procs", W + 900)) { puts("the no did not hold between reads"); bad = 1; }
+    if (asb_s3_user_no("cached", "procs", 1799990000L + 2592000L + 5)) { puts("the no outlived its 30 days"); bad = 1; }
+    if (asb_s3_cfg(1, asb_s3_user_no("cached", "procs", W + 1300) ? 0 : 3) != 1) { puts("an Undo did not put the levers back to report"); bad = 1; }
     for (int d = 0; d <= 3; d++) if (asb_s3_cfg(0, d) != 0) { puts("off was overridden by the desk"); bad = 1; }
     if (asb_s3_cfg(1, 0) != 1 || asb_s3_cfg(1, 1) != 1 || asb_s3_cfg(1, 2) != 1) { puts("report/ask on the desk acted"); bad = 1; }
     if (asb_s3_cfg(1, 3) != 2) { puts("Autopilot on the desk is not the yes"); bad = 1; }
@@ -14935,11 +15296,27 @@ int main(void) {
 X
 } > "$T/t.c"
 "$CC" -std=gnu11 -Wall -Werror -o "$T/t" "$T/t.c" || fail "fixture does not compile"
-[ "$("$T/t")" = ok ] || fail "$("$T/t")"
+out="$("$T/t")" || true
+[ "$out" = ok ] || fail "$out"
 for f in tools/asb_diag.sh system/bin/asbdiag; do
   grep -q 'yes = class cached on Autopilot' "$ROOT/$f" && grep -q 'yes = class background on Autopilot' "$ROOT/$f" || fail "$f does not say where the yes comes from"
 done
-echo "PASS smart stage3 yes: the desk class on Autopilot lets the stage-3 memory levers and background windows act, off stays off, report and ask stay"
+# the desk lets its own guard hold of the two memory levers go once; an owner's Undo stays
+A="$ROOT/runtime/asb_smart_authority.sh"
+sed -n '/^_rel14() {$/,/^}$/p' "$A" > "$T/rel.sh"
+grep -q '^  _rel14$' "$A" || fail "the desk never runs the one-time release"
+for sh in sh dash mksh "busybox ash"; do
+  command -v ${sh%% *} >/dev/null 2>&1 || continue
+  rm -rf "$T/d"; mkdir -p "$T/d"
+  printf 'cached|procs|100|1209600\nzram|night|100|1209600\nwarm|apps|100|1209600\ncached|procs|90|2592000\nbackground|a.b|100|1209600\n' > "$T/d/held"
+  D="$T/d" $sh -c '. "$1"; _rel14; _rel14' x "$T/rel.sh" || fail "$sh: the release failed"
+  [ "$(cat "$T/d/held")" = "$(printf 'warm|apps|100|1209600\ncached|procs|90|2592000\nbackground|a.b|100|1209600')" ] || fail "$sh: the release took the wrong lines: $(tr '\n' ' ' < "$T/d/held")"
+  [ -f "$T/d/.rel14" ] || fail "$sh: the release is not one-time"
+  printf 'cached|procs|200|1209600\n' > "$T/d/held"
+  D="$T/d" $sh -c '. "$1"; _rel14' x "$T/rel.sh"
+  [ "$(cat "$T/d/held")" = 'cached|procs|200|1209600' ] || fail "$sh: a later guard hold was released again"
+done
+echo "PASS smart stage3 yes: the desk class on Autopilot lets the stage-3 memory levers and background windows act, off stays off, report and ask stay; an owner's Undo holds them, the old guard's hold is let go once"
 )
 
 t_g3_warm_guard_noise_test14() (
@@ -14962,6 +15339,12 @@ static int chk(long bw, long bc, long sw, long sc) {
     b.warm = bw; b.cold = bc; a.warm = bw; a.cold = bc; n.warm = bw + sw; n.cold = bc + sc;
     return asb_g3_check(G3C_MEMORY, &b, &a, &n);
 }
+static int jchk(long bf, long bj, long sf, long sj) {
+    asb_g3_read_t b, a, n;
+    asb_g3_unknown(&b); asb_g3_unknown(&a); asb_g3_unknown(&n);
+    b.jank_frames = bf; b.jank_janky = bj; a.jank_frames = bf; a.jank_janky = bj; n.jank_frames = bf + sf; n.jank_janky = bj + sj;
+    return asb_g3_check(G3C_MEMORY, &b, &a, &n);
+}
 int main(void) {
     int bad = 0;
 #define CHECK(c, m) do { if (!(c)) { printf("FAIL %s\n", m); bad = 1; } } while (0)
@@ -14971,8 +15354,33 @@ int main(void) {
     CHECK(chk(903, 489, 11, 9) == -1, "20 returns at 55 %: inside their scatter, yet a breach");
     CHECK(chk(903, 489, 104, 96) == G3_WARM_RETURN, "200 returns 13 points lower is not a breach");
     CHECK(chk(903, 489, 120, 80) == -1, "200 returns 5 points lower is a breach");
-    CHECK(chk(5, 5, 1, 9) == G3_WARM_RETURN, "a day at 10 % after a day at 50 % is not a breach");
+    CHECK(chk(5, 5, 1, 9) == -1, "ten returns against ten: 40 points is inside what so few scatter, yet a breach");
+    CHECK(chk(15, 15, 1, 19) == G3_WARM_RETURN, "5 % over twenty returns after 50 % is not a breach");
+    /* the guard is asked at every return: over the first hundred returns of a lever that changed
+     * nothing it may stop few (the 5 % line stopped 24 of 100), and a real drop it must catch */
+    {
+        unsigned long long x = 88172645463325252ULL; int fa = 0, hit = 0, late = 0;
+#define RND() (x ^= x << 13, x ^= x >> 7, x ^= x << 17, (double)(x >> 11) / 9007199254740992.0)
+        for (int t = 0; t < 2000; t++) {
+            long sw = 0, sc = 0; int f = 0;
+            for (int n = 1; n <= 100 && !f; n++) { if (RND() < 0.65) sw++; else sc++; if (chk(903, 489, sw, sc) == G3_WARM_RETURN) f = 1; }
+            fa += f;
+        }
+        for (int t = 0; t < 1000; t++) {
+            long sw = 0, sc = 0; int f = 0, n;
+            for (n = 1; n <= 80 && !f; n++) { if (RND() < 0.40) sw++; else sc++; if (chk(903, 489, sw, sc) == G3_WARM_RETURN) f = 1; }
+            hit += f; if (f && n > 60) late++;
+        }
+        if (fa > 200) { printf("FAIL a lever that changed nothing was stopped in %d of 2000 grants\n", fa); bad = 1; }
+        if (hit < 950) { printf("FAIL a 25-point drop was caught in only %d of 1000\n", hit); bad = 1; }
+    }
     CHECK(chk(903, 489, 7, 1) == -1, "more warm returns is a breach");
+    /* post-switch jank: late frames come in runs, so one bad window among three is not a breach */
+    CHECK(jchk(20000, 400, 240, 15) == -1, "one window at 6 % after 2 %: a single heavy switch, yet a breach");
+    CHECK(jchk(20000, 400, 240, 40) == G3_POST_SWITCH_JANK, "a window at 17 % after 2 % is not a breach");
+    CHECK(jchk(20000, 400, 2400, 120) == G3_POST_SWITCH_JANK, "ten windows at 5 % after 2 % is not a breach");
+    CHECK(jchk(20000, 400, 2400, 60) == -1, "ten windows half a point up is a breach");
+    CHECK(jchk(20000, 400, 200, 60) == -2, "under 240 frames were judged");
     if (!bad) printf("ok\n");
     return bad;
 }
@@ -14980,7 +15388,7 @@ X
 "$CC" -std=gnu11 -O0 -w -I"$ROOT/src" -o "$T/t" "$T/t.c" 2>"$T/cc.err" || { cat "$T/cc.err" >&2; fail "fixture does not compile"; }
 out="$("$T/t")" || fail "$out"
 [ "$out" = ok ] || fail "$out"
-echo "PASS g3 warm guard noise: a warm-return drop inside the scatter of that many returns is not a breach, a drop beyond it is, many returns decide by the 10 points"
+echo "PASS g3 warm guard noise: a warm-return drop inside the scatter of that many returns is not a breach, a drop beyond it is, many returns decide by the 10 points; asked at every return it stops few levers that changed nothing; one janky window is not a breach"
 )
 
 t_odm_camera_yield_runtime() (

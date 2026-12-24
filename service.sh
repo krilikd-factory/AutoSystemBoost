@@ -1198,7 +1198,15 @@ apply_vm() {
     ''|*[!0-9]*) asb_log "vm: profile has no valid VM_PAGE_CLUSTER; leaving kernel value unchanged" ;;
     *) writef_retry /proc/sys/vm/page-cluster "$VM_PAGE_CLUSTER" 1 0 || true ;;
   esac
-  sysctlw vm.watermark_scale_factor $_P_WMARK
+  # V67-test14: on Smart with the screen off the tuner holds the sleep watermark and keeps the
+  # screen-on value in wmark_restore (profile_core.sh has this rule since fix161; this copy of
+  # the write did not). The reinforce pass four minutes after boot wrote the profile value over
+  # the hold whenever the screen was off by then, and it stayed until the next screen-off.
+  if [ "${ASB_PROFILE:-}" = smart ] && [ -f "${ASB_WMARK_RESTORE:-/data/adb/asb/wmark_restore}" ]; then
+    [ -n "$_P_WMARK" ] && echo "$_P_WMARK" > "${ASB_WMARK_RESTORE:-/data/adb/asb/wmark_restore}" 2>/dev/null
+  else
+    sysctlw vm.watermark_scale_factor $_P_WMARK
+  fi
   sysctlw vm.min_free_kbytes $_P_MINFREE
   # Do not set vm.oom_kill_allocating_task=1 (see boot-time reset above).
 }

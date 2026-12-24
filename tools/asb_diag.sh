@@ -2424,7 +2424,7 @@ case "$_gmin_live" in
     # skipped) and the reconcile pass that was meant to watch it never ran - 23 of 24 field
     # reports read 1024. Say what is true instead of naming a target nobody applies.
     if [ -f /dev/.asb/governor.pid ] && [ ! -f /data/adb/asb/allow_boot_shell_policy ]; then
-      NOTE "global sched_util_clamp_min = $_gmin_live (not set at boot with the native governor - the ROM's value; a shell-side profile apply lowers it to the profile floor until the next reboot)"
+      NOTE "global sched_util_clamp_min = $_gmin_live (with the native governor the ROM's value stays, at boot and on a profile switch alike; without it a profile apply lowers it to the profile floor)"
     else
       NOTE "global sched_util_clamp_min = $_gmin_live (ASB target: (UCL_TOP_MIN*1024)/100, floor 205; OxygenOS default 1024)"
     fi ;;
@@ -4447,6 +4447,9 @@ if [ -r "$MODDIR/runtime/asb_evolution_exec.sh" ]; then
       $1 == "debt" { printf "    evidence debt %s: %s of %s\n", $2, $3, $4 }
       $1 == "hist" { n++; last = sprintf("    last run: %s %s (%s, %s pair(s), restore %s)", $4, $5, $6, $7, $10) } END { if (n) print last }' \
       | while IFS= read -r _evl; do P "$_evl"; done
+    # V67-test14: after a check that did not pass the autopilot waits before the next one.
+    _evw="$(printf '%s\n' "$_evx" | sed -n 's/^x_auto_wait_s=\([0-9]\{1,8\}\)$/\1/p' | head -n 1)"
+    [ "${_evw:-0}" -gt 0 ] 2>/dev/null && P "    autopilot: the next accuracy check starts by itself in $(( (_evw + 1799) / 3600 )) h (the last did not pass; until then the screen-off windows go to the records and the lab)"
     # Live progress of the running experiment (windows the Smart lab measured so far), so a night
     # that measured windows but finished no run still shows what was counted and why not.
     printf '%s\n' "$_evx" | awk -F= '$1 ~ /^x_prog_/ { v[substr($1, 8)] = $2 }
@@ -4527,7 +4530,33 @@ if [ -r "$MODDIR/runtime/asb_evolution_night.sh" ]; then
   case "$_evg" in balance|performance) : ;; *) _evg=battery ;; esac
   P "  Evolution goal       : ${_evg:-battery}"
   P "  Night experiments    : $(printf '%s\n' "$_evn" | awk -F= '$1 ~ /^(night_on|kernel_energy|nights|need_pairs|stack)$/ { printf "%s=%s ", $1, $2 }')"
-  printf '%s\n' "$_evn" | grep -E '^(nplan|nknob|nnight)[|]' | while IFS= read -r _evl; do P "    $_evl"; done
+  printf '%s\n' "$_evn" | grep -E '^(nplan|nknob|nnight|nskip)[|]' | while IFS= read -r _evl; do P "    $_evl"; done
+  # V67-test14: why nights did not count, in words - until now a night marked applied=0 said
+  # nothing about the cause, and a plan could stand still for a week unexplained.
+  printf '%s\n' "$_evn" | awk -F'|' '$1 == "nskip" {
+      n = 0; why = "-"; ch = 0
+      for (i = 2; i <= NF; i++) { split($i, p, "="); if (p[1] == "skipped") n = p[2] + 0; if (p[1] == "last") why = p[2]; if (p[1] == "changed") ch = p[2] + 0 }
+      w["not_applied"] = "the night ran without its setting in at least one screen-off stretch"
+      w["short"] = "under 3 h with the screen off between 00:00 and 06:00"
+      w["music"] = "playback for a tenth of the night or more"
+      w["no_meter"] = "the charge counter gave no reading"
+      w["mixed"] = "the setting changed in the middle of the night"
+      if (n > 0) printf "    (i) nights of this plan that could not count: %d - the last one: %s\n", n, (why in w) ? w[why] : why
+      if (ch) print "    (i) the setting this plan compares against was changed on the phone since: your choice stands at night, and the plan ends and starts over from it at the next close"
+    }' | while IFS= read -r _evl; do P "$_evl"; done
+  _evw="$(head -n 1 /dev/.asb/evo_night_why 2>/dev/null)"
+  case "$_evw" in why=*) _eww="${_evw#why=}"; _eww="${_eww%%\|*}"; _ewt="${_evw##*\|ts=}"
+    case "$_ewt" in ''|*[!0-9]*) _ewa=- ;; *) _ewa=$(( ($(date +%s) - _ewt) / 60 )) ;; esac
+    case "$_eww" in
+      applied) _ewx="the night's setting was applied" ;;
+      outside_window) _ewx="outside the night window (18:00-06:00): your own setting" ;;
+      setting_changed) _ewx="you changed the setting since the plan was made: your own setting" ;;
+      safe_mode) _ewx="Safe mode: your own setting" ;;
+      no_plan) _ewx="no night planned: your own setting" ;;
+      *) _ewx="not applied ($(printf '%s' "$_eww" | tr -cd 'a-z_'))" ;;
+    esac
+    P "    (i) last screen-off, $_ewa min ago: $_ewx" ;;
+  esac
   _kel="$(grep '^kenergy|' /dev/.asb/evo_night.txt 2>/dev/null | head -n 1)"
   [ -n "$_kel" ] && P "    $_kel"
 fi
@@ -4751,7 +4780,7 @@ if [ -r "$_s5f" ]; then
   P "  goal (U9)            : smart_goal=$(_s5v "$_go" value) · lean $(_s5v "$_go" lean_x1000)/1000 · worth in % power x100: launch $(_s5v "$_go" rate_launch_x100), jank $(_s5v "$_go" rate_jank_x100), heat $(_s5v "$_go" rate_heat_x100), at ceiling $(_s5v "$_go" rate_press_x100) · may cost $(_s5v "$_go" power_allow_x1000)/1000 more power · goal-score wins $(_s5v "$_go" score_wins) of $(_s5v "$_go" score_candidates) (last $(_s5v "$_go" last)) · warm returns: needs device data"
   P "  fleet hints (U11)    : $(_s5v "$_fl" hints) hint(s), match $(_s5v "$_fl" match) · moved first $(_s5v "$_fl" moved_first), later $(_s5v "$_fl" moved_later) · trial order only, never applied without a local check"
   awk -F'|' '$1 == "habit" { o = "    habit"; for (i = 2; i <= NF; i++) o = o " " $i; print o }' "$_s5f" | while IFS= read -r _ml; do P "$_ml"; done
-  NOTE "habits stay shadow until their half-hour predictions hit often enough; then: background work finishes before a heavy session, no experiment starts in a commute half hour, a long day away from the charger starts saving earlier; weak signal is not measured (needs device data)"
+  NOTE "habits stay shadow until their half-hour predictions hit often enough; then: background work finishes before a heavy session, no experiment starts in a commute half hour (a stretch of at most 2 h on mobile data without Wi-Fi, 6 h of them a day: road= counts those; mobile data all day is not a commute and holds nothing), a long day away from the charger starts saving earlier; weak signal is not measured (needs device data)"
   P "  unusual day (U12)    : today $(_s5v "$_un" today) ($(_s5v "$_un" why)) · hog $(_s5v "$_un" hog) · screen-off drain $(_s5v "$_un" offdrain_x100) vs usual $(_s5v "$_un" norm_x100) (%/h x100, $(_s5v "$_un" norm_days) day(s)) · held $(_s5v "$_un" held), guard $(_s5v "$_un" guard) · smart_unusual=$(_s5v "$_un" level)"
   P "  battery goal (A3)    : source $(_s5v "$_bu" source) · need $(_s5v "$_bu" need_min) min, left $(_s5v "$_bu" left_min) min · lean $(_s5v "$_bu" lean_x1000)/1000 (steps up $(_s5v "$_bu" steps_up), down $(_s5v "$_bu" steps_down)) · last until $(_s5v "$_bu" until) · checked every $(_s5v "$_bu" check_s) s"
   P "  morning (A10)        : learned wake $(_s5v "$_mo" wake) · window now $(_s5v "$_mo" window) · trusted $(_s5v "$_mo" trusted) (hit3 $(_s5v "$_mo" hit3) of $(_s5v "$_mo" scored)) · apps $(_s5v "$_mo" apps)"
@@ -6197,7 +6226,18 @@ if [ -r /proc/pressure/memory ]; then
   # raised to profile+20 while PSI full avg10 >= 2.
   _msn="$(grep -m1 '^mem_stall_now=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
   _mse="$(grep -m1 '^mem_stall_entries=' /dev/.asb/state 2>/dev/null | cut -d= -f2)"
-  [ -n "$_mse" ] && NOTE "  screen-on memory stalls since governor start: ${_mse} (now: ${_msn:-0}) - swappiness raised while one lasts"
+  [ -n "$_mse" ] && NOTE "  screen-on memory stalls since governor start: ${_mse} (now: ${_msn:-0}) - swappiness raised while one lasts, unless the stall is the phone waiting for app memory to come back out of zram"
+  # V67-test14: what the last stall was waiting for (the tuner's own note; refaults since its previous run).
+  _mst="$(head -n 1 /dev/.asb/sdt_stall 2>/dev/null)"
+  case "$_mst" in
+    kept\|*|raised\|*)
+      _msa="$(printf '%s\n' "$_mst" | sed -n 's/.*|anon=\([0-9-]*\)|.*/\1/p')"; _msf="$(printf '%s\n' "$_mst" | sed -n 's/.*|file=\([0-9-]*\)|.*/\1/p')"
+      _msw="$(printf '%s\n' "$_mst" | sed -n 's/.*|swp=\([0-9]*\)|.*/\1/p')"
+      case "$_mst" in
+        kept*) NOTE "  last stall: waiting for app memory from zram (${_msa:-?} app page(s) faulted back, ${_msf:-?} file) - swappiness kept at ${_msw:-?}" ;;
+        *) NOTE "  last stall: file pages (${_msf:-?} faulted back, ${_msa:-?} app) or no counters - swappiness raised to ${_msw:-?}" ;;
+      esac ;;
+  esac
 else
   NOTE "memory PSI unavailable on this kernel (no policy is changed)"
 fi

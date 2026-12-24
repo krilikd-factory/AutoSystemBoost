@@ -9796,7 +9796,33 @@ eval(fs.readFileSync(process.argv[2], 'utf8') + fs.readFileSync(process.argv[3],
 X
 r="$(node "$T/run.js" "$T/u.js" "$T/s.js")"
 [ "$r" = "t1=0 t2=1 resumed=1 t3=1 t4=2 hidden=suspended" ] || fail "release timing wrong: $r"
-echo "PASS webui audio release: suspended 1.5 s after the last sound, held for long sounds, released when hidden"
+# V67-test14: the cues go through one low-pass bus (built once per context) and straight to the
+# output where the WebView has no such node - the run above is that case. No compressor on it:
+# its make-up gain made single cues louder.
+grep -q "createDynamicsCompressor" "$T/s.js" && fail "a compressor is back on the cue bus"
+cat > "$T/bus.js" <<'X'
+const fs = require('fs');
+global.setTimeout = () => 0; global.clearTimeout = () => {};
+global.document = { hidden: false, addEventListener() {} };
+const made = [], links = [];
+class Ctx {
+  constructor() { this.state = 'running'; this.destination = { name: 'out' }; this.currentTime = 0; }
+  suspend() {} resume() {}
+  createOscillator() { return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop() {} }; }
+  createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect(to) { links.push(to.name); } }; }
+  createBiquadFilter() { const f = { name: 'lp', type: '', frequency: { value: 0 }, Q: { value: 0 }, connect(to) { f.to = to.name; } }; made.push(f); return f; }
+}
+global.window = { AudioContext: Ctx };
+global.asbStartupLater = () => {};
+eval(fs.readFileSync(process.argv[2], 'utf8') + fs.readFileSync(process.argv[3], 'utf8') + `
+  _uiOtherAudioAt = performance.now();
+  uiSound('nav'); uiSound('error'); uiSound('success');
+  console.log('filters=' + made.length + ' type=' + made[0].type + ' hz=' + made[0].frequency.value + ' to=' + made[0].to + ' links=' + [...new Set(links)].join(',') + ' n=' + links.length);
+`);
+X
+rb="$(node "$T/bus.js" "$T/u.js" "$T/s.js")"
+[ "$rb" = "filters=1 type=lowpass hz=4200 to=out links=lp n=14" ] || fail "cue bus: $rb"
+echo "PASS webui audio release: suspended 1.5 s after the last sound, held for long sounds, released when hidden; cues share one low-pass bus"
 )
 
 t_wifi_default_vpn_runtime() (
@@ -12414,6 +12440,18 @@ printf 'contract=1\nsource=battery\nsleep_uah=3500000\nawake_uah=300000\n' > "$T
 NOW=$((NOW + 8 * 3600)); MIN=450; run tick
 [ "$(wc -l < "$T/desk/nights")" = "$nn" ] || fail "$SH: a night with 20 min of screen-on was recorded: $(tail -n 1 "$T/desk/nights")"
 grep -q 'note:verdict|.*class=night;result=skipped;reason=screen_on;screen_on_s=1200' "$T/desk/journal" || fail "$SH: the screen-on skip is not journaled"
+# ---- V67-test14: a night with nobody to hold does not end the quiet night for good, and a night
+# that stops being known lets go of what it holds ----
+: > "$T/desk/qn_active"
+NOW=$((NOW + 600)); MIN=460; run tick
+[ ! -f "$T/desk/qn_active" ] || fail "$SH: an empty quiet-night file stayed after the window (no later night would hold anything)"
+NOW=$((NOW + 46800)); MIN=1410; run tick
+[ -s "$T/desk/qn_active" ] && [ -f "$T/desk/doze_night" ] || fail "$SH: the night after an empty one held nothing: $(ls "$T/desk")"
+setst night_auto_ready 0; NOW=$((NOW + 600)); MIN=1420; run tick
+[ ! -f "$T/desk/qn_active" ] || fail "$SH: the quiet-night apps stayed held when the night stopped being known"
+[ ! -f "$T/desk/doze_night" ] && tail -n 1 "$T/doze.log" | grep -qx off || fail "$SH: the night Doze stayed when the night stopped being known"
+grep -q '^doze|night|' "$T/desk/granted" || fail "$SH: an unknown night took the grant itself away"
+setst night_auto_ready 1; NOW=$((NOW + 8 * 3600)); MIN=450; run tick
 # ---- R5: the user opens the restricted app ----
 gts="$(grep "^background|$bgp|" "$T/desk/granted" | cut -d'|' -f5)"
 printf '# x\nopened|%s|%s\n' "$bgp" "$((gts + 5))" > "$T/sum"
