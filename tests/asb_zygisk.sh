@@ -3393,6 +3393,10 @@ printf '%s\n' "$o" | grep -q "$(printf '\033')" && f "control byte kept: $o"
 D="$ROOT/tools/asb_diag.sh"
 grep -q '_kz_ev="${_kz_dir:-/data/system_de/kzd}/events.log"' "$D" || f "asbdiag does not read events.log"
 grep -q '/data/system_de/kzd /data/system_de/nyazygisk /data/system_de/neozygisk' "$D" || f "asbdiag does not probe KriZygisk work dir"
+# A work directory of another Zygisk under a known name is passed over.
+mkdir -p "$T/w/kzd" "$T/w/nyazygisk"; echo 'name=OtherZygisk' > "$T/w/kzd/module.prop"; echo 'name=KriZygisk (v4)' > "$T/w/nyazygisk/module.prop"
+sed -n '/^_asb_krz_dir() {/,/^}/p' "$ROOT/runtime/asb_zygisk_info.sh" | sed "s#/data/system_de#$T/w#g" > "$T/kd.sh"
+[ "$(unset ASB_KRZ_DIR; . "$T/kd.sh"; _asb_krz_dir)" = "$T/w/nyazygisk" ] || f "a foreign kzd directory is taken for KriZygisk's"
 grep -q 'tail -n 10 "$_kz_ev" 2>/dev/null | kz_events_fmt' "$D" || f "asbdiag does not show the last 10 events"
 cmp -s "$D" "$ROOT/system/bin/asbdiag" || f "system/bin/asbdiag differs from tools/asb_diag.sh"
 [ "$fail" = 0 ] && echo 'PASS kz events: asbdiag shows KriZygisk events.log tail with packages masked'

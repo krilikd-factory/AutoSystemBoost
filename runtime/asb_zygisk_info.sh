@@ -60,12 +60,13 @@ _krz_val() {  # file key -> sanitized first value
 # KriZygisk's work directory. It moved from the inherited name /data/system_de/nyazygisk to
 # /data/system_de/kzd in KriZygisk v4.5 (the status interface lives inside it). ASB must not
 # hard-code either: when ASB_KRZ_DIR is set we honour it verbatim; otherwise probe the known
-# names in order (current first), choosing the first that holds a readable module.prop, and
+# names in order (current first), choosing the first whose module.prop names KriZygisk, and
 # fall back to the current name so a not-yet-created dir is still reported as such downstream.
 _asb_krz_dir() {
   if [ -n "${ASB_KRZ_DIR:-}" ]; then printf '%s\n' "$ASB_KRZ_DIR"; return 0; fi
   for _d in /data/system_de/kzd /data/system_de/nyazygisk /data/system_de/neozygisk; do
-    [ -r "$_d/module.prop" ] && { printf '%s\n' "$_d"; return 0; }
+    # A directory of that name can belong to another Zygisk: its module.prop has to say KriZygisk.
+    [ "$(sed -n 's/^name=KriZygisk.*/y/p' "$_d/module.prop" 2>/dev/null | head -n 1)" = y ] && { printf '%s\n' "$_d"; return 0; }
   done
   printf '%s\n' /data/system_de/kzd
 }

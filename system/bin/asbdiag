@@ -7329,7 +7329,7 @@ if [ -r "$MODDIR/tools/asb_device_info.sh" ]; then
       esac
       _kz_dir="${ASB_KRZ_DIR:-}"
       [ -n "$_kz_dir" ] || for _kzc in /data/system_de/kzd /data/system_de/nyazygisk /data/system_de/neozygisk; do
-        [ -r "$_kzc/module.prop" ] && { _kz_dir="$_kzc"; break; }
+        grep -q '^name=KriZygisk' "$_kzc/module.prop" 2>/dev/null && { _kz_dir="$_kzc"; break; }
       done
       _kz_ev="${_kz_dir:-/data/system_de/kzd}/events.log"
       if [ -s "$_kz_ev" ]; then
