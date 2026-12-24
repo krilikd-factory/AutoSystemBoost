@@ -1164,7 +1164,14 @@ jobs:
           set -euo pipefail
           variant=release
           [ "${{ inputs.krizygisk_debug }}" = true ] && variant=debug
-          if [ "$variant" = debug ]; then ./gradlew --no-daemon zipDebug; else ./gradlew --no-daemon zipRelease; fi
+          task=zipRelease; [ "$variant" = debug ] && task=zipDebug
+          # Maven Central answers 429 to a busy runner now and then: only a failed download is retried.
+          for try in 1 2 3 4; do
+            ./gradlew --no-daemon "$task" 2>&1 | tee "$RUNNER_TEMP/gradle.log" && break
+            [ "$try" -lt 4 ] && grep -qE "Could not (GET|HEAD|resolve|download)" "$RUNNER_TEMP/gradle.log" || exit 1
+            echo "::warning::dependency download failed (attempt $try of 4); trying again"
+            sleep $((try * 45))
+          done
           echo "KZ_VARIANT=$variant" >> "$GITHUB_ENV"
           cd module/build/outputs/release
           set -- KriZygisk-v*-"$variant".zip
