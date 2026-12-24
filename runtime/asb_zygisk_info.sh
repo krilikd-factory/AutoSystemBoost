@@ -4,7 +4,7 @@
 
 # Provider identity comes from the shared registry (asb_zygisk_providers.sh, V66 test31), the
 # same result the parking decision, the Passport and asbdiag use. IDs are not sufficient:
-# zygisksu is shared by Zygisk Next, NeoZygisk, NyaZygisk and KriZygisk, rezygisk by ReZygisk-derived builds.
+# zygisksu is shared by Zygisk Next, NeoZygisk, NyaZygisk and KriZygisk up to v4.8, rezygisk by ReZygisk-derived builds.
 # No process maps, account data or secrets are read.
 # Unified link verdict (V66 test32). Pure function: no file, process or socket access, so the
 # collector, asb_zygisk.sh link-status, the module card, Actions, asbdiag and the capture digest

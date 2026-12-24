@@ -6,7 +6,7 @@
 # Evidence, strongest first; nothing here is runtime proof (runtime_state stays
 # not_runtime-discoverable unless a provider documents a read-only interface, none does yet):
 #   exact        module.prop id + name match one provider (reviewed sources below)
-#   family       a shared id (zygisksu: Zygisk Next / NeoZygisk / NyaZygisk / KriZygisk; rezygisk:
+#   family       a shared id (zygisksu: Zygisk Next / NeoZygisk / NyaZygisk, KriZygisk up to v4.8; rezygisk:
 #                ReZygisk / BreZygisk) without a name that tells them apart
 #   name_only    a known provider name under another id
 #   path_marker  YukiSU's built-in YukiZygisk files under /data/adb/ksu (no module directory)
@@ -18,7 +18,7 @@
 #   NyaZygisk    bily31/NyaZygisk-rootfix 469546ac531bc4c530a2ca21c7e9c7f15ea5d906 (a fork; the
 #                original repository was not found; same id zygisksu, name NyaZygisk)
 #   KriZygisk    krilikd-factory/KriZygisk cd14127ac236b597e05ba71c3d78e8bee406cd41 (ASB's own fork of
-#                NeoZygisk via NyaZygisk; id zygisksu, name KriZygisk; documents a read-only
+#                NeoZygisk via NyaZygisk; id krizygisk, up to v4.8 zygisksu; documents a read-only
 #                status interface in its work directory, read by asb_zygisk_info.sh)
 #   OnyxZygisk   OnyxZygisk/OnyxZygisk 88140aae2f948e4804fcb493ca0423dc9ebe0daf (onyxzygisk)
 #   YukiZygisk   Rouyashiki/YukiZygisk 0ba2cce21cef76e3a21a20eb7346f755adbc0e55 (yukizygisk)
@@ -73,6 +73,8 @@ _zp_classify() {  # id name
         rezygisk*) echo 'rezygisk rezygisk exact' ;;
         *) echo 'ambiguous rezygisk family' ;;
       esac ;;
+    # KriZygisk's own id (after v4.8). The family stays zygisksu: the same line of code and API.
+    krizygisk) case "$2" in krizygisk*) echo 'krizygisk zygisksu exact' ;; *) echo 'krizygisk zygisksu family' ;; esac ;;
     onyxzygisk) case "$2" in onyxzygisk*) echo 'onyxzygisk onyxzygisk exact' ;; *) echo 'onyxzygisk onyxzygisk family' ;; esac ;;
     yukizygisk) case "$2" in yukizygisk*) echo 'yukizygisk yukizygisk_standalone exact' ;; *) echo 'yukizygisk yukizygisk_standalone family' ;; esac ;;
     *)

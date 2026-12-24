@@ -39,7 +39,9 @@ else
   done
 fi
 LKS_KZ_DIAG="${ASB_LKS_KZ_DIAG:-/data/adb/krizygisk}"
-LKS_KZ_MOD="${ASB_LKS_KZ_MOD:-/data/adb/modules/zygisksu}"
+LKS_KZ_MOD="${ASB_LKS_KZ_MOD:-/data/adb/modules/krizygisk}"
+# KriZygisk up to v4.8 is installed as zygisksu.
+[ -n "${ASB_LKS_KZ_MOD:-}" ] || [ -d "$LKS_KZ_MOD" ] || LKS_KZ_MOD=/data/adb/modules/zygisksu
 LKS_GATE="${ASB_LKS_GATE:-/dev/krilikd_exec_gate}"
 LKS_CAPS="${ASB_LKS_CAPS:-/sys/kernel/krilikd/caps}"
 LKS_PROC="${ASB_LKS_PROC:-/proc}"
