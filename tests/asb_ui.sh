@@ -3479,6 +3479,16 @@ printf '%s\n' "$OUT" | grep -x 'stage=dumpsys:batterystats' >/dev/null || fail "
 OUT="$(HS full-day)"
 printf '%s\n' "$OUT" | grep -x 'status=already_running' >/dev/null || fail "repeated start did not preserve the single recorder: $OUT"
 printf '%s\n' "$OUT" | grep -x 'capture_state=stale' >/dev/null || fail "already_running hid stale progress: $OUT"
+# Owner 24.12: ten minutes on the wall, most of them asleep: the recorder waits, it is not stalled.
+cp "$CAP/recorder_heartbeat.env" "$TMP/hb.keep"
+sed -i 's/^stage=.*/stage=sleep/' "$CAP/recorder_heartbeat.env"; echo 'awake=500' >> "$CAP/recorder_heartbeat.env"
+HA() { printf 'Timer List Version: v0.10\nHRTIMER_MAX_CLOCK_BASES: 8\nnow at %s nsecs\n' "$1" > "$TMP/timer"
+  env "${ENV[@]}" ASB_DEBUG_SUPPORT_UPTIME_FILE="$TMP/uptime" ASB_DEBUG_SUPPORT_TIMER_FILE="$TMP/timer" sh "$HELPER" status 2>/dev/null || true; }
+OUT="$(HA 540123456789)"; printf '%s\n' "$OUT" | grep -x 'capture_state=running' >/dev/null || fail "a phone asleep reads as a stalled log: $OUT"
+printf '%s\n' "$OUT" | grep -x 'heartbeat_age_s=40' >/dev/null || fail "sleep counted into the age: $OUT"
+OUT="$(HA 900123456789)"; printf '%s\n' "$OUT" | grep -x 'capture_state=stale' >/dev/null || fail "a recorder that never wakes is not stale: $OUT"
+OUT="$(HA junk)"; printf '%s\n' "$OUT" | grep -x 'capture_state=stale' >/dev/null || fail "an unreadable awake clock hid a stall: $OUT"
+cp "$TMP/hb.keep" "$CAP/recorder_heartbeat.env"
 sed -i 's/^mono=.*/mono=10x00/' "$CAP/recorder_heartbeat.env"
 OUT="$(HS status)"; printf '%s\n' "$OUT" | grep -x 'capture_state=unknown' >/dev/null || fail "malformed monotonic evidence was repaired into a timestamp: $OUT"
 rm -f "$CAP/recorder_heartbeat.env"
@@ -7065,6 +7075,14 @@ printf '%s\n' "$stallout" | grep -E '^recorder	state=stale	process_alive=1	heart
 printf '%s\n' "$stallout" | grep '	stage=dumpsys:batterystats	tick=7	collector_timeouts=1	last_collector=dumpsys:batterystats$'  >/dev/null || fail "stale stage/timeout evidence missing"
 printf '%s\n' "$stallout" | grep -Eq '^crash	count=1	asb=0	latest=fresh.crash' || fail "a fresh crash was discarded with stale measurements: $(printf '%s' "$stallout" | grep '^crash')"
 [ ! -e "$T/state3-stale/report_history.tsv" ] || fail "a live but stalled capture entered finished history"
+# Owner 24.12: the same ten minutes, most of them in deep sleep, are a running capture.
+sed -i 's/^stage=.*/stage=sleep/' "$FRESH/recorder_heartbeat.env"; echo 'awake=500' >> "$FRESH/recorder_heartbeat.env"
+for w in 540:running:1:40 900:stale:0:400; do
+  printf 'Timer List Version: v0.10\nHRTIMER_MAX_CLOCK_BASES: 8\nnow at %s123456789 nsecs\n' "${w%%:*}" > "$T/timer"; w="${w#*:}"
+  sleptout="$(ASB_LK_TIMER_FILE="$T/timer" ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/lock2" ASB_LK_STATE_DIR="$T/state3-slept" sh "$D" "$FRESH")"
+  printf '%s\n' "$sleptout" | grep "^recorder	state=${w%%:*}	process_alive=1	heartbeat_age_s=${w##*:}	stage=sleep" >/dev/null || fail "awake age $w: $(printf '%s' "$sleptout" | grep '^recorder')"
+  w="${w#*:}"; printf '%s\n' "$sleptout" | grep "^meta	elapsed_min=[0-9]*	target_h=0	running=${w%%:*}" >/dev/null || fail "running flag after sleep: $(printf '%s' "$sleptout" | head -1)"
+done
 rm -f "$FRESH/recorder_heartbeat.env"
 unknownout="$(ASB_TOMBSTONE_DIR="$T/tomb" ASB_LK_LOCK="$T/lock2" ASB_LK_STATE_DIR="$T/state3-unknown" sh "$D" "$FRESH")"
 printf '%s\n' "$unknownout" | grep '^meta	elapsed_min=0	target_h=0	running=0'  >/dev/null || fail "a legacy live PID without heartbeat reads as running"

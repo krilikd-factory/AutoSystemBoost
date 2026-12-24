@@ -615,6 +615,21 @@ lk_uptime_s() {
   awk '{printf "%d", $1}' "${ASB_LK_UPTIME_FILE:-/proc/uptime}" 2>/dev/null || echo 0
 }
 
+# Seconds the phone has been awake since boot (CLOCK_MONOTONIC, "now at" in timer_list). It stands
+# still during suspend like the recorder's own `sleep`, while /proc/uptime goes on. Sets _aw_s,
+# empty when it cannot be read; the shell reads three lines, no process is started. Only the
+# sleep stage needs it: every other one runs under a wakelock and cannot span a suspend.
+lk_awake_read() {
+  _aw_s=; _aw_n=0
+  [ "$1" = sleep ] || return 0
+  while [ "$_aw_n" -lt 6 ] && read -r _aw_a _aw_b _aw_v _aw_r; do
+    _aw_n=$(( _aw_n + 1 ))
+    [ "$_aw_a $_aw_b" = "now at" ] || continue
+    case "$_aw_v" in ''|*[!0-9]*) ;; *) _aw_s="${_aw_v%?????????}"; [ "$_aw_s" != "$_aw_v" ] || _aw_s= ;; esac
+    break
+  done 2>/dev/null < "${ASB_LK_TIMER_FILE:-/proc/timer_list}" || :
+}
+
 # Process liveness is not capture progress. Publish an atomic monotonic heartbeat in the
 # existing recorder loop, plus the stage about to run. If a binder call or snapshot blocks,
 # the file deliberately stops advancing and its stage names the last operation entered.
@@ -637,10 +652,11 @@ lk_stage() {
   read -r _lhs_up _lhs_rest 2>/dev/null < "${ASB_LK_UPTIME_FILE:-/proc/uptime}" || :
   _lhs_up="${_lhs_up%%.*}"
   case "$_lhs_up" in ''|*[!0-9]*) _lhs_up=0 ;; esac
+  lk_awake_read "$_lhs_stage"
   {
     printf '%s\n' 'schema=1' "pid=$$" "epoch=$(date +%s 2>/dev/null || echo 0)" \
       "mono=$_lhs_up" "tick=${LK_TICK_COUNT:-0}" "poll_s=${LK_SLEEP_S:-${LK_POLL_S:-45}}" \
-      "stage=${_lhs_stage:-unknown}" "boot_id=$LK_HB_BOOT_ID"
+      "stage=${_lhs_stage:-unknown}" "boot_id=$LK_HB_BOOT_ID" ${_aw_s:+"awake=$_aw_s"}
   } > "$_lhs_tmp" 2>/dev/null && mv -f "$_lhs_tmp" "$_lhs_file" 2>/dev/null || rm -f "$_lhs_tmp" 2>/dev/null || true
 }
 
@@ -3095,7 +3111,7 @@ while : ; do
   LK_SLEEP_PID=""
   # Publish progress at the wake boundary as well as before sleeping. After a normal
   # suspend this immediately replaces the old sleep-stage heartbeat; a recorder that
-  # never resumes still becomes stale instead of receiving an unlimited sleep grace.
+  # never resumes still becomes stale: the readers age a sleep stage by awake time only.
   lk_stage wake
 done
 

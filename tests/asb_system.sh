@@ -10263,6 +10263,13 @@ printf '%s\n' "$out" | grep -x 'stage=dumpsys:power' >/dev/null || fail 'current
 printf '%s\n' "$out" | grep -x 'tick=4' >/dev/null || fail 'recorder tick missing'
 printf '%s\n' "$out" | grep -x 'boot_id=boot-test' >/dev/null || fail 'boot identity missing'
 find "$T/cap" -name 'recorder_heartbeat.env.tmp.*' | grep . >/dev/null && fail 'atomic heartbeat temporary file remained'
+# Owner 24.12: after a night the menu said "stalled": the phone slept, so did the recorder's own
+# `sleep`, and only /proc/uptime went on. The sleep stage carries the awake clock.
+printf 'Timer List Version: v0.10\nHRTIMER_MAX_CLOCK_BASES: 8\nnow at 700123456789 nsecs\n\ncpu: 0\n' > "$T/timer"
+hb_sleep() { sh -c '. "$1"; LK_OUT_DIR="$2"; ASB_LK_UPTIME_FILE="$3"; ASB_DEBUG_SUPPORT_BOOT_ID=b; ASB_LK_TIMER_FILE="$4"; lk_stage "$5"; cat "$2/recorder_heartbeat.env"' x "$T/heartbeat.sh" "$T/cap" "$T/uptime" "$1" "$2"; }
+hb_sleep "$T/timer" sleep | grep -x 'awake=700' >/dev/null || fail 'the sleep stage lacks the awake clock'
+! hb_sleep "$T/timer" sampling | grep '^awake=' >/dev/null || fail 'a sampling stage reads the awake clock'
+! hb_sleep "$T/absent" sleep | grep '^awake=' >/dev/null || fail 'an unreadable awake clock was invented'
 # The heartbeat runs about a dozen times per poll, so its own cost is pinned: after the first
 # stage of a recorder only `date` and the atomic `mv` start a process. The boot identity is
 # read once, the uptime is read by the shell, and an odd stage name is still sanitized.

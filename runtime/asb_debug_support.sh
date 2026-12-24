@@ -221,6 +221,17 @@ full_day_output_missing() {
   [ -n "$_fdom_path" ] && [ ! -d "$_fdom_path" ]
 }
 
+# Seconds awake since boot, see lk_awake_read in tools/logkit/asb_log_full_day.sh. Sets _aw_s.
+full_day_awake_read() {
+  _aw_s=; _aw_n=0
+  while [ "$_aw_n" -lt 6 ] && read -r _aw_a _aw_b _aw_v _aw_r; do
+    _aw_n=$(( _aw_n + 1 ))
+    [ "$_aw_a $_aw_b" = "now at" ] || continue
+    case "$_aw_v" in ''|*[!0-9]*) ;; *) _aw_s="${_aw_v%?????????}"; [ "$_aw_s" != "$_aw_v" ] || _aw_s= ;; esac
+    break
+  done 2>/dev/null < "${ASB_DEBUG_SUPPORT_TIMER_FILE:-/proc/timer_list}" || :
+}
+
 # Additional status fields, deliberately separate from status=running: the latter keeps the
 # stop control available for a live process, while capture_state says whether samples advance.
 full_day_progress_fields() {
@@ -253,6 +264,12 @@ full_day_progress_fields() {
   if [ "$_fpf_hpid" = "$_fpf_pid" ] && [ -n "$_fpf_mono" ] && [ "$_fpf_now" -ge "$_fpf_mono" ] && \
      { [ -z "$_fpf_lockboot" ] || [ -z "$_fpf_boot" ] || [ "$_fpf_boot" = "$_fpf_lockboot" ]; }; then
     _fpf_age=$(( _fpf_now - _fpf_mono ))
+    # A phone in deep sleep stops the recorder's `sleep` too: that time is not a stall.
+    _fpf_awake="$(sed -n 's/^awake=//p' "$_fpf_hb" 2>/dev/null | head -n 1 | tr -d '\t\r\n')"
+    case "$_fpf_stage:$_fpf_awake" in sleep:|sleep:*[!0-9]*) ;; sleep:*)
+      full_day_awake_read
+      if [ -n "$_aw_s" ] && [ "$_aw_s" -ge "$_fpf_awake" ]; then _fpf_age=$(( _aw_s - _fpf_awake )); fi ;;
+    esac
     _fpf_limit="${ASB_DEBUG_SUPPORT_STALE_AFTER_S:-180}"
     case "$_fpf_limit" in ''|*[!0-9]*|0) _fpf_limit=180 ;; esac
     case "$_fpf_poll" in ''|*[!0-9]*) _fpf_poll=0 ;; esac

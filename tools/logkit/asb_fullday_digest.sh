@@ -390,6 +390,16 @@ _hb_stage=-
 _hb_tick=0
 _hb_poll=0
 _HB="$_DIR/recorder_heartbeat.env"
+# Seconds awake since boot, see lk_awake_read in asb_log_full_day.sh. Sets _aw_s.
+_awake_read() {
+  _aw_s=; _aw_n=0
+  while [ "$_aw_n" -lt 6 ] && read -r _aw_a _aw_b _aw_v _aw_r; do
+    _aw_n=$(( _aw_n + 1 ))
+    [ "$_aw_a $_aw_b" = "now at" ] || continue
+    case "$_aw_v" in ''|*[!0-9]*) ;; *) _aw_s="${_aw_v%?????????}"; [ "$_aw_s" != "$_aw_v" ] || _aw_s= ;; esac
+    break
+  done 2>/dev/null < "${ASB_LK_TIMER_FILE:-/proc/timer_list}" || :
+}
 _hb_value() { sed -n "s/^$1=//p" "$_HB" 2>/dev/null | head -n 1 | tr -d '\t\r\n'; }
 if [ "$_process_alive" = 1 ]; then
   _recorder_state=unknown
@@ -411,6 +421,12 @@ if [ "$_process_alive" = 1 ]; then
      [ -n "$_hb_mono" ] && [ "$_now_mono" -ge "$_hb_mono" ] && \
      { [ -z "${_lrb:-}" ] || [ -z "$_hb_boot" ] || [ "$_hb_boot" = "$_lrb" ]; }; then
     _hb_age=$(( _now_mono - _hb_mono ))
+    # A phone in deep sleep stops the recorder's `sleep` too: that time is not a stall.
+    _hb_awake="$(_hb_value awake)"
+    case "$_hb_stage:$_hb_awake" in sleep:|sleep:*[!0-9]*) ;; sleep:*)
+      _awake_read
+      if [ -n "$_aw_s" ] && [ "$_aw_s" -ge "$_hb_awake" ]; then _hb_age=$(( _aw_s - _hb_awake )); fi ;;
+    esac
     _stale_after="${ASB_LK_STALE_AFTER_S:-180}"
     case "$_stale_after" in ''|*[!0-9]*|0) _stale_after=180 ;; esac
     case "$_hb_poll" in ''|*[!0-9]*) _hb_poll=0 ;; esac
