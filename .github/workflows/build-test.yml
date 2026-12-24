@@ -48,6 +48,11 @@ on:
         required: false
         default: false
         type: boolean
+      krizygisk_fix_post:
+        description: 'KriZygisk only: correct the text of the pinned Zygisk-topic post of this version in place. No new post, no notification.'
+        required: false
+        default: false
+        type: boolean
       krizygisk_debug:
         description: 'KriZygisk only: build the debug ZIP (full logs, fd-trace) instead of the release ZIP; with krizygisk_group it goes to the Zygisk topic as a debug post (owner''s command only).'
         required: false
@@ -1190,7 +1195,7 @@ jobs:
           if-no-files-found: error
 
       - name: Send KriZygisk privately
-        if: ${{ !inputs.krizygisk_group && !inputs.krizygisk_preview }}
+        if: ${{ !inputs.krizygisk_group && !inputs.krizygisk_preview && !inputs.krizygisk_fix_post }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_PRIVATE_CHAT: ${{ inputs.telegram_private_chat }}
@@ -1233,7 +1238,7 @@ jobs:
       # module when the KriZygisk commit has one (tools/bti_probe). It is a separate ZIP with
       # its own short instruction; nothing goes to the group.
       - name: Send the KriZygisk BTI probe privately
-        if: ${{ inputs.krizygisk_debug && !inputs.krizygisk_group && !inputs.krizygisk_preview && hashFiles('kz/tools/bti_probe/build.sh') != '' }}
+        if: ${{ inputs.krizygisk_debug && !inputs.krizygisk_group && !inputs.krizygisk_preview && !inputs.krizygisk_fix_post && hashFiles('kz/tools/bti_probe/build.sh') != '' }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_PRIVATE_CHAT: ${{ inputs.telegram_private_chat }}
@@ -1278,14 +1283,14 @@ jobs:
       # krizygisk_preview sends that same post to the private chat instead, for review: no topic,
       # no pin, and the step fails unless Telegram answers with a private chat.
       - name: Checkout ASB scripts (post helpers)
-        if: ${{ inputs.krizygisk_group || inputs.krizygisk_preview }}
+        if: ${{ inputs.krizygisk_group || inputs.krizygisk_preview || inputs.krizygisk_fix_post }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: asb
           persist-credentials: false
 
       - name: Post KriZygisk to the Zygisk topic
-        if: ${{ inputs.krizygisk_group || inputs.krizygisk_preview }}
+        if: ${{ inputs.krizygisk_group || inputs.krizygisk_preview || inputs.krizygisk_fix_post }}
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_CHAT: '@KRILIKD'
@@ -1293,6 +1298,7 @@ jobs:
           TG_TOPIC_SET: ${{ secrets.TELEGRAM_TOPIC_ZYGISK || vars.TELEGRAM_TOPIC_ZYGISK }}
           TG_PIN: ${{ inputs.telegram_pin }}
           TG_PREVIEW: ${{ inputs.krizygisk_preview && !inputs.krizygisk_group }}
+          TG_FIX: ${{ inputs.krizygisk_fix_post && !inputs.krizygisk_group && !inputs.krizygisk_preview }}
           TG_PRIVATE_CHAT: ${{ inputs.telegram_private_chat }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -1304,7 +1310,10 @@ jobs:
           if not token:
               sys.exit("Missing bot token")
           preview = os.environ.get("TG_PREVIEW", "").lower() == "true"
-          if preview:
+          fix = os.environ.get("TG_FIX", "").lower() == "true"
+          if fix:
+              topic = ""
+          elif preview:
               chat, topic = os.environ.get("TG_PRIVATE_CHAT", ""), ""
               if not chat.isdecimal() or int(chat) <= 0:
                   sys.exit("Invalid private chat ID - nothing sent")
@@ -1326,7 +1335,10 @@ jobs:
                   "Тот же код, что и в обычной сборке этого коммита, плюс подробные логи (logcat, fd-trace)",
                   "Ставьте её, только когда нужно прислать логи в Bugs; на каждый день — обычная сборка",
                   "Вечный лог ASB соберёт строки KriZygisk вместе со снимками связки с ядром KRILIKD"])]
-          title = (title or "🧬 KriZygisk — новый релиз!").replace("KriZygisk", "KriZygisk " + e("KZ_VERSION"), 1)
+          # The version goes into the title once: a title that already names it is left as it is.
+          title = title or "🧬 KriZygisk — новый релиз!"
+          if e("KZ_VERSION") and e("KZ_VERSION") not in title:
+              title = title.replace("KriZygisk", "KriZygisk " + e("KZ_VERSION"), 1)
           # The GitHub release of this version (tag = first word of the version), when it exists;
           # otherwise the repository page. Public API, no token.
           home, home_text = "https://github.com/krilikd-factory/KriZygisk", "KriZygisk на GitHub"
@@ -1373,6 +1385,22 @@ jobs:
               else: blocks[longest][1].pop()
               cap = render()
           print(cap)
+          if fix:
+              # The post of this version is the chat's newest pinned message (the post step pins it).
+              # Its text is replaced only when it is the bot's own KriZygisk post of this version;
+              # the buttons are sent again, because an edit without them removes them.
+              if debug or not tag:
+                  sys.exit("Fix mode is for the release post only - nothing changed")
+              pin = (post.api(token, "getChat", {"chat_id": chat}).get("result") or {}).get("pinned_message") or {}
+              old = pin.get("caption", "")
+              if not ((pin.get("from") or {}).get("is_bot") and old.startswith("🧬 KriZygisk") and tag in old.split("\n", 1)[0]):
+                  sys.exit("The newest pinned message is not the KriZygisk " + tag + " post - nothing changed")
+              r = post.api(token, "editMessageCaption", {"chat_id": chat, "message_id": str(pin.get("message_id", "")),
+                                                         "caption": cap, "parse_mode": "HTML", "reply_markup": kb})
+              if not r.get("ok"):
+                  sys.exit("Telegram refused the edit: " + str(r.get("description", "request error"))[:160])
+              print("Corrected the text of the pinned KriZygisk " + tag + " post")
+              sys.exit(0)
           where = ["--form-string", "chat_id=" + chat] + ([] if preview else ["--form-string", "message_thread_id=" + topic])
           def send(method, fields, ff, path):
               cmd = ["curl", "-sS"] + where + ["--form-string", "parse_mode=HTML"]
