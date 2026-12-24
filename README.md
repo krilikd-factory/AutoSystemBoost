@@ -183,7 +183,7 @@ One-tap repairs live in **Infirmary** (a button in Config), not among everyday s
 - **My Android tweaks** — your own values for Android settings keys, with the original saved and put back;
 - **Junk Cleanup** — crash reports, traces, diagnostic caches and trash; screenshots and working files stay;
 - **Battery Fix** — resets Android's battery statistics at the next reboot (a record fix, not extra capacity);
-- **SOTER Repair** — for fingerprint payments that fail a device check; the result is checked again after a reboot;
+- **SOTER Repair** — for fingerprint payments that fail a device check; with automatic repair on, the key is also checked after every reboot;
 - **Activities & Services** — review and restore exact component limits;
 - **Screenshot fix** (experimental) — screenshots in apps you select; protected media stays protected; every app has its own card with the ways to try;
 - **Launch fix** — for apps that reject the certificate given by Tricky Store, TEESimulator, AlwaysStrong or OhMyKeymint: tries that module's settings per app and keeps the one that works;
